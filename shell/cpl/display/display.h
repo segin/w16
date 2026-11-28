@@ -1,5 +1,5 @@
 /*
- * display.h - w16's DISPLAY.CPL: Control Panel's "Display" applet, which
+ * display.h - w16's DISPCPL.CPL: Control Panel's "Display" applet, which
  * chooses the display driver (VGA.DRV, or SVGA.DRV in one of the modes
  * the VESA BIOS offers), writes SYSTEM.INI and restarts w16. A w16
  * extension: Windows 3.1 changed display drivers only through Windows

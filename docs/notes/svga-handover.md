@@ -36,9 +36,9 @@ status), ARCHITECTURE.md 6.10 (scope), 11.14 (GDI's palette manager),
   set its mode (BDA kept) before its VGA state goes back: undoes the
   Super VGA mode's extended registers. The driver sets its mode again at
   INT 2Fh 4002h.
-- DISPLAY.CPL (14.8).
+- DISPCPL.CPL (14.8).
 - tests/cpucheck.py (branch w16-286, not in master yet) finds no 386
-  instruction in SVGA.DRV, DISPLAY.CPL, GDI.EXE, USER.EXE.
+  instruction in SVGA.DRV, DISPCPL.CPL, GDI.EXE, USER.EXE.
 
 ## Test state
 

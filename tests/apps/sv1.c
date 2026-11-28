@@ -293,6 +293,14 @@ static void sec_palette(void)
     for (i = 0; i < 256; i++)
         hs = mix(hs, *(DWORD *)&sys[i]);
     obs("pal.sys0", hs);
+    for (i = 0; i < 256; i++) {           /* (unchecked: every entry) */
+        out("SYS ");
+        outhex((WORD)i);
+        out(" ");
+        outhex(HIWORD(*(DWORD *)&sys[i]));
+        outhex(LOWORD(*(DWORD *)&sys[i]));
+        out("\r\n");
+    }
     for (i = 0; i < 10; i++) {
         wsprintf(n, "pal.sys.%d", i);
         obsl(n, *(DWORD *)&sys[i]);

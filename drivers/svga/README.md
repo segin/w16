@@ -8,7 +8,7 @@ interface as the Windows 3.1 DDK documents it, no w16-only interface; it
 boots Windows 3.1's own GDI and USER in every mode below. `make` builds
 `build/dos/SVGA.DRV` and puts it in the install tree beside VGA.DRV;
 VGA.DRV stays the default (`display.drv=vga.drv`), and the Display applet
-(`DISPLAY.CPL`, `shell/cpl/display`) switches between them.
+(`DISPCPL.CPL`, `shell/cpl/display`) switches between them.
 
 ## The modes
 

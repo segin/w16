@@ -1,4 +1,4 @@
-# wlink directives for DISPLAY.CPL (objects and output come from the Makefile)
+# wlink directives for DISPCPL.CPL (objects and output come from the Makefile)
 format windows dll
 option quiet
 option start=libentry

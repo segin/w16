@@ -128,7 +128,7 @@
 #              Prompt, Standard mode), e386 (full screen, windowed, full
 #              screen, EXIT under w16's WIN386): text screens, Windows back
 #              as before (0 pixels)
-#   svgacpl    the Display applet (DISPLAY.CPL): a Super VGA mode chosen,
+#   svgacpl    the Display applet (DISPCPL.CPL): a Super VGA mode chosen,
 #              its test pattern, OK, Restart: SYSTEM.INI and the new mode
 #   gdidib     GD7 (DIBs: every format, colour use and call; RLE) with
 #              Microsoft's GDI and VGA.DRV, w16's GDI, w16's VGA.DRV, both: no FAIL
@@ -7106,7 +7106,7 @@ serial1=nullmodem server:127.0.0.1 port:$port" "$root/tests/inputrun.sh" "$@" -i
         elif [ "$r" = ok ]; then echo "ok   svgados"
         else echo "FAIL svgados: $r ($out)"; fails=$((fails + 1)); fi ;;
     svgacpl)
-        # the Display applet (DISPLAY.CPL) on w16's tree in VGA, from
+        # the Display applet (DISPCPL.CPL) on w16's tree in VGA, from
         # Control Panel (WIN.INI run=CONTROL.EXE;
         # tests/scripts/input/svgacpl.txt): the
         # mode list, 800 x 600 with 256 colours chosen, its test pattern

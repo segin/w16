@@ -169,7 +169,7 @@ is newer. Neither mode needs anything of Microsoft's.
                           (master, wave, MIDI, CD, line) as auxiliary
                           devices; Standard mode only. Enabled in
                           SYSTEM.INI [drivers] (see below)
-  SYSTEM\DISPLAY.CPL      Control Panel's Display applet (w16's own;
+  SYSTEM\DISPCPL.CPL      Control Panel's Display applet (w16's own;
                           Windows 3.1 had none): chooses VGA or a Super
                           VGA mode, tests it, and restarts w16 in it
   SYSTEM\MAIN.CPL         Control Panel's applets: Color, Desktop,

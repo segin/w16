@@ -83,9 +83,20 @@ void pal_open(NPDEVICE d)
         sflag[i] = (BYTE)(is_static(i) ? SF_STATIC : 0);
         sown[i] = 0;
     }
+    /* the free entries hold a colour cube (Windows 3.1's GDI on SVGA.DRV,
+       probe SV1: entry 10 + k is level (k + 1) % 7, (k + 1) / 7 % 7 and
+       (k + 1) / 49 of red, green and blue, each 3Fh + 20h a level, set at
+       its start: 24-bit DIBs and RGBs find them until palettes take them) */
+    for (i = nstatic / 2; i < nsys - nstatic / 2; i++) {
+        WORD j = i - nstatic / 2 + 1;
+        sys[i].peRed = (BYTE)(0x3F + 0x20 * (j % 7));
+        sys[i].peGreen = (BYTE)(0x3F + 0x20 * (j / 7 % 7));
+        sys[i].peBlue = (BYTE)(0x3F + 0x20 * (j / 49 % 7));
+    }
+    pal_dev = 1;
+    drv_put(nstatic / 2, nsys - nstatic);
     mem_copy(before, sys, sizeof sys);
     mem_copy(first, sys, sizeof sys);
-    pal_dev = 1;
 }
 
 static DWORD dist(const PALETTEENTRY __far *a, BYTE r, BYTE g, BYTE b)

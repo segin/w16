@@ -20,7 +20,7 @@
 #               build/dos/VGA.DRV, for the comparison of 640x480x4)
 #     -S        no SV1
 #     -t SECS   time limit a boot (default 90; with -X 300)
-#     -c ARGS   more of WIN's command line (e.g. "CONTROL.EXE DISPLAY.CPL")
+#     -c ARGS   more of WIN's command line (e.g. "CONTROL.EXE DISPCPL.CPL")
 #     -X SCRIPT real input instead of a plain boot: tests/inputrun.sh with
 #               SCRIPT (its boot wait -s), the shots in OUTDIR/MODE/ (the
 #               boot-test cases check them); the line printed says only

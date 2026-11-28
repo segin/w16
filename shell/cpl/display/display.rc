@@ -1,4 +1,4 @@
-/* display.rc - w16 DISPLAY.CPL resources. The applet is w16's own (3.1
+/* display.rc - w16 DISPCPL.CPL resources. The applet is w16's own (3.1
    had none); its dialogs follow Control Panel's applets in 3.1's style
    (8-point Helv, buttons down the right, a restart dialog like the 386
    Enhanced applet's). User-facing "Windows" reads "w16" (ARCHITECTURE.md

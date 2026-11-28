@@ -1,4 +1,4 @@
-; The Display applet (DISPLAY.CPL) on w16's tree in VGA, from Control
+; The Display applet (DISPCPL.CPL) on w16's tree in VGA, from Control
 ; Panel (WIN.INI run=CONTROL.EXE; Display is its last icon): the list of
 ; modes, the test pattern of a Super VGA mode, OK and Restart w16; Windows
 ; comes back in that mode (the boot-test case svgacpl checks SYSTEM.INI

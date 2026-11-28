@@ -1,5 +1,5 @@
 /*
- * display.c - the Display applet (DISPLAY.CPL, a w16 extension: Windows
+ * display.c - the Display applet (DISPCPL.CPL, a w16 extension: Windows
  * 3.1 had none; its Setup changed display drivers).
  *
  * The dialog lists VGA (VGA.DRV, 640 x 480 with 16 colours, w16's
