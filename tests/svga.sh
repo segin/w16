@@ -19,7 +19,12 @@
 #     -D FILE   this display driver instead of SVGA.DRV (as SVGA.DRV: e.g.
 #               build/dos/VGA.DRV, for the comparison of 640x480x4)
 #     -S        no SV1
-#     -t SECS   time limit a boot (default 90)
+#     -t SECS   time limit a boot (default 90; with -X 300)
+#     -c ARGS   more of WIN's command line (e.g. "CONTROL.EXE DISPLAY.CPL")
+#     -X SCRIPT real input instead of a plain boot: tests/inputrun.sh with
+#               SCRIPT (its boot wait -s), the shots in OUTDIR/MODE/ (the
+#               boot-test cases check them); the line printed says only
+#               that it ran
 #     -f SRC=DST, -i S:K=V   passed on to tests/dropin.sh
 # OUTDIR/MODE.png is the screenshot, OUTDIR/MODE.txt dropin's report,
 # OUTDIR/MODE.log SV1's log. Prints one line a mode:
@@ -28,11 +33,12 @@
 # Exit status: the number of failures.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
-tree= mode3= emu=x msres= drv=$root/build/dos/SVGA.DRV sv1=1 secs=90 extra=
-while getopts T3dMD:St:f:i: opt; do
+tree= mode3= emu=x msres= drv=$root/build/dos/SVGA.DRV sv1=1 secs= extra= args= script=
+while getopts T3dMD:St:f:i:c:X: opt; do
     case $opt in
     T) tree=1 ;; 3) mode3=1 ;; d) emu=d ;; M) msres=1 ;; D) drv=$OPTARG ;;
-    S) sv1= ;; t) secs=$OPTARG ;;
+    S) sv1= ;; t) secs=$OPTARG ;; c) args=" $OPTARG" ;;
+    X) script=$(cd "$(dirname "$OPTARG")" && pwd)/$(basename "$OPTARG") ;;
     f) extra="$extra
 -f
 $OPTARG" ;;
@@ -61,8 +67,8 @@ for m in "$@"; do
         wd=WINDOWS
         set -- -r
     fi
-    if [ -n "$mode3" ]; then set -- "$@" -c "WIN /3 /B"; [ -n "$tree" ] || set -- "$@" -K "$root/.tools/ref/win31/cdrive/WINDOWS/SYSTEM/KRNL386.EXE"
-    else set -- "$@" -c "WIN /S /B"; fi
+    if [ -n "$mode3" ]; then set -- "$@" -c "WIN /3 /B$args"; [ -n "$tree" ] || set -- "$@" -K "$root/.tools/ref/win31/cdrive/WINDOWS/SYSTEM/KRNL386.EXE"
+    else set -- "$@" -c "WIN /S /B$args"; fi
     [ $emu = d ] || set -- "$@" -p 386
     case $m in
     vga) w=640 h=480 ;;
@@ -88,10 +94,20 @@ allow high definition vesa modes=true
 vesa modelist width limit=0
 vesa modelist height limit=0"
     [ $emu = x ] || conf=
+    if [ -n "$script" ]; then
+        rm -rf "${out:?}/$m"
+        XVFB_SCREEN=2048x1280x24 DROPIN_CONF=$conf DROPIN_NOREDIR=1 INPUTRUN_KEYDELAY=${INPUTRUN_KEYDELAY:-250} \
+            "$root/tests/inputrun.sh" -s -b 200 -t "${secs:-300}" "$script" "$out/$m" "$@" \
+            > "$out/$m.txt" 2>&1 || true
+        echo "ran  $m: $script ($out/$m)"
+        continue
+    fi
     rm -rf "$out/$m.dir"
-    XVFB_SCREEN=2048x1280x24 DROPIN_CONF=$conf "$root/tests/dropin.sh" "$@" -t "$secs" \
+    XVFB_SCREEN=2048x1280x24 DROPIN_CONF=$conf "$root/tests/dropin.sh" "$@" -t "${secs:-90}" \
         -s "$out/$m.png" -o "$out/$m.dir" > "$out/$m.txt" 2>&1 || true
-    [ -f "$out/$m.dir/c/TK.LOG" ] && tr -d '\r' < "$out/$m.dir/c/TK.LOG" > "$out/$m.log"
+    for l in "$out/$m.dir/c/TK.LOG" "$out/$m.dir/c/$wd/TK.LOG"; do
+        [ -f "$l" ] && tr -d '\r' < "$l" > "$out/$m.log"
+    done
     [ -n "${SVGA_KEEP:-}" ] || rm -rf "$out/$m.dir"
     size=$(magick identify -format '%wx%h' "$out/$m.png" 2>/dev/null || echo none)
     if ! grep -q '^boot: complete' "$out/$m.txt"; then

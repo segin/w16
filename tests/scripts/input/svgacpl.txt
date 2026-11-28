@@ -1,0 +1,34 @@
+; The Display applet (DISPLAY.CPL) on w16's tree in VGA, from Control
+; Panel (WIN.INI run=CONTROL.EXE; Display is its last icon): the list of
+; modes, the test pattern of a Super VGA mode, OK and Restart w16; Windows
+; comes back in that mode (the boot-test case svgacpl checks SYSTEM.INI
+; and the screen's size)
+settle 40 3
+key End
+key Return
+settle 20 3
+shot 01-dialog
+; the list: VGA, then DOSBox-X's modes by width, height and colours;
+; 800 x 600 with 256 colours is the seventh
+key Home
+key Down Down Down Down Down Down
+settle 10 2
+shot 02-chosen
+key alt+t
+settle 10 2
+shot 03-testask
+key Return
+sleep 2
+shot 04-pattern
+sleep 6
+settle 20 2
+shot 05-testdone
+key Return
+settle 10 2
+key Return
+settle 10 2
+shot 06-restart
+key Return
+sleep 10
+settle 60 5
+shot 07-restarted

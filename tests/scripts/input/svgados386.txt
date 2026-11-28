@@ -1,0 +1,24 @@
+; A full-screen DOS box on w16's tree in 386 Enhanced mode with SVGA.DRV
+; (dosbox386tree.txt with the screen before it; tests/svga.sh -X): 01-full
+; and 03-full text screens, 02-window the box in a window on the Super
+; VGA screen, 04-back Windows repainted as 00-before
+sleep 4
+shot 00-before
+key alt+f
+sleep 1
+key r
+sleep 2
+type command.com
+key Return
+sleep 15
+shot 01-full
+key alt+Return
+sleep 8
+shot 02-window
+key alt+Return
+sleep 8
+shot 03-full
+type exit
+key Return
+sleep 12
+shot 04-back

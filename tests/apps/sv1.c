@@ -60,6 +60,39 @@ static WORD hash(HDC dc, int x0, int y0, int w, int h)
     return hs;
 }
 
+/* the pixels as letters (each new colour the next letter, the colours
+   listed): where two runs part (unchecked) */
+static void rows(HDC dc, int x0, int y0, int w, int h, const char *name)
+{
+    DWORD seen[26];
+    int ns = 0, x, y, k;
+    char row[80];
+    for (y = y0; y < y0 + h; y++) {
+        for (x = 0; x < w && x < 79; x++) {
+            DWORD c = GetPixel(dc, x0 + x, y);
+            for (k = 0; k < ns && seen[k] != c; k++)
+                ;
+            if (k == ns && ns < 26)
+                seen[ns++] = c;
+            row[x] = (char)('a' + k);
+        }
+        row[x] = 0;
+        out("ROW ");
+        out(name);
+        out(" ");
+        out(row);
+        out("\r\n");
+    }
+    for (k = 0; k < ns; k++) {
+        out("COLOR ");
+        out(name);
+        out(" ");
+        outhex(HIWORD(seen[k]));
+        outhex(LOWORD(seen[k]));
+        out("\r\n");
+    }
+}
+
 static const COLORREF probe_colors[] = {
     0x000000L, 0xFFFFFFL, 0x808080L, 0xC0C0C0L, 0x0000FFL, 0x00FF00L, 0xFF0000L, 0x00FFFFL,
     0x123456L, 0x7F7F7FL, 0x408040L, 0xA0A0A4L, 0xF0FBFFL, 0xC0DCC0L, 0xF0CAA6L, 0x010203L,
@@ -165,6 +198,8 @@ static void sec_rops(void)
     TextOut(mdc, 1, 1, "Ag", 2);
     SetTextColor(mdc, 0L);
     obs("text", hash(mdc, 0, 0, 32, 16));
+    rows(mdc, 0, 0, 32, 16, "text");
+    PatBlt(mdc, 0, 0, 32, 16, WHITENESS);
     {
         HPEN p = CreatePen(PS_DOT, 1, 0x008000L), op = SelectObject(mdc, p);
         MoveTo(mdc, 0, 0);
@@ -174,6 +209,7 @@ static void sec_rops(void)
         DeleteObject(p);
     }
     obs("lines", hash(mdc, 0, 0, 32, 16));
+    rows(mdc, 0, 0, 32, 16, "lines");
     SelectObject(sdc, so);
     DeleteObject(sb);
     DeleteDC(sdc);
@@ -204,7 +240,9 @@ static void sec_dibs(void)
     bi.h.biPlanes = 1;
     bi.h.biBitCount = 24;
     SetDIBits(mdc, mbm, 0, 16, bits, (BITMAPINFO FAR *)&bi, DIB_RGB_COLORS);
-    obs("dib24.set", hash(mdc, 0, 0, 16, 16));
+    /* (a 16-line DIB's lines are the bitmap's bottom 16) */
+    obs("dib24.set", hash(mdc, 0, 16, 16, 16));
+    rows(mdc, 0, 16, 16, 16, "dib24");
     for (i = 0; i < 4; i++) {
         WORD hs = 0;
         bi.h.biBitCount = counts[i];

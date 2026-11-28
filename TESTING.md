@@ -152,6 +152,13 @@ w16's install tree alone; the boot-test case `scrnsave`),
 PIFs against Microsoft's: file reads, SHELL's block, the switcher's
 record, what the program got; fixtures `tests/scripts/pifread/mkpifs.py`),
 `tests/grabber.sh` (w16's VGACOLOR.2GR against Microsoft's),
+`tests/svga.sh [-T] [-3] [-d] [-X SCRIPT] OUTDIR WxHxBITS...` (w16's
+SVGA.DRV booted in each mode, in DOSBox-X as `svga_s3` with 16 MB and
+its HD modes, `-d` DOSBox 0.74; on the reference install with Microsoft's
+GDI and USER, `-T` on w16's tree; the screen's size checked, probe SV1's
+log kept; `-X` runs an input script instead; `XVFB_SCREEN` makes the
+virtual display big enough for 1920x1080; the boot-test cases `svga`,
+`svgatree`, `svgados`, `svgacpl`),
 `tests/grabber3cmp.sh` (w16's VGA.3GR against Microsoft's, 386 Enhanced mode),
 `tests/installers.sh OUTDIR [NAME...]` (third-party Windows 3.x
 installers on w16's install tree in 386 Enhanced mode, driven by keys
