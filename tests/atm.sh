@@ -35,7 +35,7 @@
 #            of the GDI functions it hooks) Reader said "Adobe Type
 #            Manager was not found." on w16; then its page sat 9 pixels
 #            lower and to the right without its vertical scroll bar and
-#            status bar (USER's WM_NCCALCSIZE, US44), its text was
+#            status bar (USER's WM_NCCALCSIZE, US45), its text was
 #            TrueType's, not ATM's (GDI's device fonts), and coloured
 #            text lost runs of letters (VGA.DRV's BitBlt)
 #

@@ -613,8 +613,8 @@
 #              as on 3.1 (Adobe Type Manager 3.0's installer writes the
 #              names it lists into ATM.INI)
 #   nccalc     WM_NCCALCSIZE's wParam and parameters and the order of the
-#              position messages for each way a window moves: US44 as the
-#              shell (tests/apps/us44.c), its log with w16's USER the same
+#              position messages for each way a window moves: US45 as the
+#              shell (tests/apps/us45.c), its log with w16's USER the same
 #              as on 3.1 (Acrobat Reader 2.0 lays out its scroll bar and
 #              status bar in WM_NCCALCSIZE)
 #   strstack   how much of the caller's stack lstrcpy, lstrcat, lstrlen and
@@ -4646,7 +4646,7 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         rsrchandler) p=${part:-k286}; prs="TK81 TK83"; [ "$p" != user ] || prs="US40 US41" ;;
         strstack) prs=TK84 p=${part:-k286} ;;
         lbdir) prs=US42 p=${part:-user} ;;
-        nccalc) prs=US44 p=${part:-user} ;;
+        nccalc) prs=US45 p=${part:-user} ;;
         *) prs=US37 p=${part:-user} ;;
         esac
         # pbrun NAME [dropin.sh options]: the probe's TK.LOG in NAME.log

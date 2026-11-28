@@ -1,13 +1,13 @@
 /*
- * us44.c - probe US44: WM_NCCALCSIZE's wParam and NCCALCSIZE_PARAMS, and
+ * us45.c - probe US45: WM_NCCALCSIZE's wParam and NCCALCSIZE_PARAMS, and
  * the order of the position messages, for each way a window moves.
  * Found with Acrobat Reader 2.0: its page view lays out its vertical
  * scroll bar and status bar (children of the view's parent) in its own
  * WM_NCCALCSIZE when wParam is TRUE; w16 sent FALSE always, and Reader's
  * scroll bar and status bar stayed at 0,0 behind the page.
  *
- * A top-level window (class US44, its own procedure) holds children
- * (class US44C) with IDs; every child's position message is logged with
+ * A top-level window (class US45, its own procedure) holds children
+ * (class US45C) with IDs; every child's position message is logged with
  * its ID: WM_WINDOWPOSCHANGING (P), WM_NCCALCSIZE (N), WM_WINDOWPOSCHANGED
  * (C), WM_MOVE (M), WM_SIZE (S), WM_GETMINMAXINFO (G). N logs wParam and
  * rgrc[0], and with wParam TRUE rgrc[1], rgrc[2] and the WINDOWPOS
@@ -29,7 +29,7 @@
 
 extern BOOL FAR PASCAL InitApp(HINSTANCE);
 
-#define TK_REF "us44ref.h"
+#define TK_REF "us45ref.h"
 #include "tklog.h"
 
 static HWND top;
@@ -105,7 +105,7 @@ static void tag(HWND h, const char *what)
     out(what);
 }
 
-LRESULT FAR PASCAL __export __loadds US44C(HWND h, UINT m, WPARAM w, LPARAM l)
+LRESULT FAR PASCAL __export __loadds US45C(HWND h, UINT m, WPARAM w, LPARAM l)
 {
     if (!logging)
         return DefWindowProc(h, m, w, l);
@@ -170,7 +170,7 @@ LRESULT FAR PASCAL __export __loadds US44C(HWND h, UINT m, WPARAM w, LPARAM l)
     return DefWindowProc(h, m, w, l);
 }
 
-LRESULT FAR PASCAL __export __loadds US44W(HWND h, UINT m, WPARAM w, LPARAM l)
+LRESULT FAR PASCAL __export __loadds US45W(HWND h, UINT m, WPARAM w, LPARAM l)
 {
     return DefWindowProc(h, m, w, l);
 }
@@ -211,7 +211,7 @@ static void state(const char *step)
 
 static HWND child(int id, DWORD style, int x, int y, int cx, int cy)
 {
-    return CreateWindow("US44C", "", WS_CHILD | style, x, y, cx, cy, top, (HMENU)id,
+    return CreateWindow("US45C", "", WS_CHILD | style, x, y, cx, cy, top, (HMENU)id,
                         (HINSTANCE)init_regs[5], NULL);
 }
 
@@ -220,10 +220,10 @@ int __cdecl tmain(void)
     HINSTANCE hi = (HINSTANCE)init_regs[5];
     WNDCLASS wc;
     HDWP d;
-    out("US44 start\r\n");
+    out("US45 start\r\n");
     InitApp(hi);                        /* a message queue (no C runtime) */
     wc.style = 0;
-    wc.lpfnWndProc = (WNDPROC)US44W;
+    wc.lpfnWndProc = (WNDPROC)US45W;
     wc.cbClsExtra = 0;
     wc.cbWndExtra = 0;
     wc.hInstance = hi;
@@ -231,12 +231,12 @@ int __cdecl tmain(void)
     wc.hCursor = 0;
     wc.hbrBackground = GetStockObject(WHITE_BRUSH);
     wc.lpszMenuName = NULL;
-    wc.lpszClassName = "US44";
+    wc.lpszClassName = "US45";
     RegisterClass(&wc);
-    wc.lpfnWndProc = (WNDPROC)US44C;
-    wc.lpszClassName = "US44C";
+    wc.lpfnWndProc = (WNDPROC)US45C;
+    wc.lpszClassName = "US45C";
     RegisterClass(&wc);
-    top = CreateWindow("US44", "US44", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 20, 20, 400, 300,
+    top = CreateWindow("US45", "US45", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 20, 20, 400, 300,
                        0, 0, hi, NULL);
     logging = 1;
     out("STEP create\r\n");
@@ -288,6 +288,6 @@ int __cdecl tmain(void)
     state("restore");
     logging = 0;
     DestroyWindow(top);
-    out("US44 end\r\n");
+    out("US45 end\r\n");
     return failures;
 }

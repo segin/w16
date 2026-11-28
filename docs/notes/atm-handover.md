@@ -25,7 +25,7 @@
 1. Done (branch acrodisp): Reader's display now matches 3.1's; the acro
    part compares the document pane pixel for pixel. Causes: USER sent
    WM_NCCALCSIZE with wParam FALSE from SetWindowPos (Reader's page view
-   lays out its scroll bar and status bar there: US44, boot-test case
+   lays out its scroll bar and status bar there: US45, boot-test case
    nccalc); GDI never used a driver's device fonts, which is how ATM
    provides its Type 1 faces (Reader's text was TrueType, the trademark
    sign another glyph); VGA.DRV's BitBlt read no source byte past

@@ -25,7 +25,7 @@ void savebits_show(HWND h);
 BOOL savebits_restore(HWND h, const RECT *oldwin);
 void savebits_forget(HWND h);
 
-/* WM_NCCALCSIZE (3.1, US44). From SetWindowPos (pos set): wParam TRUE,
+/* WM_NCCALCSIZE (3.1, US45). From SetWindowPos (pos set): wParam TRUE,
    rgrc[0] the new window rectangle, rgrc[1] the old one and rgrc[2] the
    old client area, all in the parent's client coordinates, and lppos the
    new place (the WINDOWPOS of WM_WINDOWPOSCHANGING with the place filled
@@ -71,7 +71,7 @@ void calc_client(PWND w)
     nc_calc(w, 0, 0, 0, FALSE);
 }
 
-/* CreateWindow's WM_NCCALCSIZE: in screen coordinates (3.1, US44: a
+/* CreateWindow's WM_NCCALCSIZE: in screen coordinates (3.1, US45: a
    child at 10,10 in a window whose client area starts at 24,43 was asked
    for 34,53,134,103) */
 void calc_client_create(PWND w)
@@ -83,7 +83,7 @@ void calc_client_create(PWND w)
    1800h (cleared in WM_WINDOWPOSCHANGED's as the client area moves or
    changes size), SWP_NOMOVE and SWP_NOSIZE when the window keeps its
    place or size, and SWP_NOREDRAW when it is hidden or nothing on screen
-   changes (3.1, US44: MoveWindow to the same place 181Fh, a hidden
+   changes (3.1, US45: MoveWindow to the same place 181Fh, a hidden
    child's 181Ch, SWP_FRAMECHANGED alone 1827h) */
 static void nc_calc_pos(PWND w, const WINDOWPOS *changing, const RECT *oldwin, const RECT *oldcli,
                         int x, int y, int cx, int cy, UINT flags, BOOL wasvis)
@@ -287,7 +287,7 @@ static int ndeferred;
 
 /* EndDeferWindowPos: the WM_WINDOWPOSCHANGED of its windows held back
    until all of them have had WM_WINDOWPOSCHANGING and WM_NCCALCSIZE
-   (3.1, US44); only the deferred windows' own, not those of windows their
+   (3.1, US45); only the deferred windows' own, not those of windows their
    messages move (dwp_hold_next marks the next set_window_pos as one) */
 static BOOL dwp_hold_next;
 static WINDOWPOS __far *dwp_held;
@@ -494,7 +494,7 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
     /* place */
     if (!(flags & SWP_NOMOVE) || !(flags & SWP_NOSIZE)) {
         SetRect(&w->rcWindow, x + px, y + py, x + px + cx, y + py + cy);
-        /* WM_NCCALCSIZE only for a call that may size it (3.1, US44: a
+        /* WM_NCCALCSIZE only for a call that may size it (3.1, US45: a
            move with SWP_NOSIZE gets none, its client area moves with it;
            MoveWindow to the same size does get one) */
         if (!(flags & SWP_NOSIZE) || (flags & SWP_FRAMECHANGED))
@@ -687,14 +687,14 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
         }
     }
     /* the client area kept its size, its place: 0800h, 1000h (3.1, US43:
-       1803h for a window only brought up; US44: 0815h for a window
+       1803h for a window only brought up; US45: 0815h for a window
        moved, 1006h for one sized in place) */
     if (oldcli.left == w->rcClient.left && oldcli.top == w->rcClient.top)
         wp.flags |= 0x1000;
     if (oldcli.right - oldcli.left == w->rcClient.right - w->rcClient.left &&
         oldcli.bottom - oldcli.top == w->rcClient.bottom - w->rcClient.top)
         wp.flags |= 0x0800;
-    /* (and SWP_NOREDRAW for a window hidden before and after: US44,
+    /* (and SWP_NOREDRAW for a window hidden before and after: US45,
        a hidden child moved, 001Ch) */
     if (!wasvis && !nowvis)
         wp.flags |= SWP_NOREDRAW;
@@ -1574,7 +1574,7 @@ BOOL WINAPI EndDeferWindowPos(HDWP d)
     GlobalUnlock((HGLOBAL)d);
     /* every window's WM_WINDOWPOSCHANGING and WM_NCCALCSIZE, in the
        order given, then their WM_WINDOWPOSCHANGED in the same order
-       (3.1, US44; Acrobat Reader's page view lays out its scroll bar
+       (3.1, US45; Acrobat Reader's page view lays out its scroll bar
        and status bar in its WM_NCCALCSIZE) */
     g = GlobalAlloc(GMEM_MOVEABLE, (DWORD)(n ? n : 1) * sizeof(WINDOWPOS));
     held = g ? (WINDOWPOS __far *)GlobalLock(g) : 0;
