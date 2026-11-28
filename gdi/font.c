@@ -1019,6 +1019,121 @@ LPFONT dc_font(LPDC dc)
     return dc->xFont ? (LPFONT)xptr(dc->xFont) : (LPFONT)0;
 }
 
+/* ---- device fonts (DDK: RealizeObject with OBJ_FONT) ----
+   A driver may realize a font of its own for a LOGFONT: asked with no
+   output object it gives the physical font's size (0: none, VGA's), then
+   it fills the physical font, a FONTINFO, and the TEXTXFORM. GDI hands
+   that FONTINFO and TEXTXFORM back to the driver's ExtTextOut, StrBlt and
+   GetCharWidth, and takes the text metrics from its header. Adobe Type
+   Manager provides its Type 1 fonts so, through the display driver's
+   entries it hands GDI (ARCHITECTURE.md 11.13): on 3.1 Acrobat Reader's
+   Helvetica and Times are ATM's (tmFirstChar 20h, tmDefaultChar 95h);
+   w16 asked for the size only and drew TrueType Arial and Times New
+   Roman, with other widths and another trademark sign. Device fonts are
+   kept with the scaled copies (dropped when no DC has them, the most
+   recent few kept), one for each PDEVICE and LOGFONT. */
+typedef struct { LPVOID pdev; LOGFONT lf; TEXTXFORM tx; } DEVKEY;
+
+static DEVKEY __far *dev_key(LPFONT f)
+{
+    return (DEVKEY __far *)((BYTE __far *)f->fi + f->devsize);
+}
+
+static XP dev_font(LPDC dc, const LOGFONT __far *lf)
+{
+    DRVREALIZE rz = (DRVREALIZE)dc->dev->fn[DRV_REALIZEOBJECT];
+    TEXTXFORM tx;
+    DWORD size;
+    HGLOBAL h;
+    BYTE __far *p;
+    LPFONTINFO fi;
+    DEVKEY __far *k;
+    LPFONT f;
+    XP x;
+    WORD i;
+    for (x = scaled; x; x = f->next) {
+        f = xptr(x);
+        if (f->dev) {
+            const BYTE __far *a, __far *b;
+            k = dev_key(f);
+            if (k->pdev != dc->lpPDevice)
+                continue;
+            a = (const BYTE __far *)&k->lf;
+            b = (const BYTE __far *)lf;
+            for (i = 0; i < sizeof(LOGFONT) && a[i] == b[i]; i++)
+                ;
+            if (i == sizeof(LOGFONT))
+                return x;
+        }
+    }
+    if (!rz)
+        return 0;
+    mem_set(&tx, 0, sizeof tx);
+    /* (the size in AX: Adobe Type Manager's leaves DX as it was) */
+    size = LOWORD(rz(dc->lpPDevice, OBJ_FONT, (LPVOID)lf, 0, (TEXTXFORM __far *)&tx));
+    if (!size || size < sizeof(FONTINFO) || size > 0xF000L)
+        return 0;
+    h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT | GMEM_SHARE, size + sizeof(DEVKEY));
+    p = h ? GlobalLock(h) : 0;
+    if (!p) {
+        if (h)
+            GlobalFree(h);
+        return 0;
+    }
+    mem_set(&tx, 0, sizeof tx);
+    /* (its result not looked at, as for pens and brushes: dc.c) */
+    rz(dc->lpPDevice, OBJ_FONT, (LPVOID)lf, p, (TEXTXFORM __far *)&tx);
+    if (!(x = xalloc(sizeof(FONTENT)))) {
+        GlobalUnlock(h);
+        GlobalFree(h);
+        return 0;
+    }
+    f = xptr(x);
+    mem_set(f, 0, sizeof(FONTENT));
+    fi = (LPFONTINFO)p;
+    f->hMem = h;
+    f->fi = fi;
+    f->dev = 1;
+    f->devsize = (WORD)size;
+    k = dev_key(f);
+    k->pdev = dc->lpPDevice;
+    mem_copy(&k->lf, lf, sizeof(LOGFONT));
+    k->tx = tx;
+    /* (dfFace: the name's offset in the physical font) */
+    if (fi->dfFace && fi->dfFace < size)
+        for (i = 0; i < LF_FACESIZE - 1 && fi->dfFace + i < size && p[(WORD)fi->dfFace + i]; i++)
+            f->face[i] = p[(WORD)fi->dfFace + i];
+    gdi_log("dev_font: ");
+    gdi_log(lf->lfFaceName);
+    gdi_log(" -> ");
+    gdi_log(f->face);
+    gdi_log("\r\n");
+    /* only a font of the face asked (or of any face, none asked): a
+       driver that realizes every LOGFONT (a printer's) does not take the
+       place of the TrueType and raster faces (UNVERIFIED: 3.1's mapper
+       weighs device fonts against GDI's; Adobe Type Manager's faces are
+       the ones asked) */
+    if (lf->lfFaceName[0] && str_icmp(f->face, lf->lfFaceName)) {
+        xfree(x);
+        GlobalUnlock(h);
+        GlobalFree(h);
+        return 0;
+    }
+    f->height = fi->dfPixHeight;
+    f->avgWidth = fi->dfAvgWidth;
+    f->weight = fi->dfWeight;
+    f->italic = fi->dfItalic;
+    f->underline = fi->dfUnderline;
+    f->strikeout = fi->dfStrikeOut;
+    f->charset = fi->dfCharSet;
+    f->pitch = fi->dfPitchAndFamily;
+    f->sx = f->sy = 1;
+    f->bits = 1;
+    f->next = scaled;
+    scaled = x;
+    return x;
+}
+
 LPFONT font_realize(LPDC dc)
 {
     LPFONTOBJ fo = obj_get(dc->hFont, FONT_MAGIC);
@@ -1060,14 +1175,19 @@ LPFONT font_realize(LPDC dc)
     lf.lfWidth = dw;
     for (i = 0; i < LF_FACESIZE - 1 && fo->lf.lfFaceName[i]; i++)
         lf.lfFaceName[i] = fo->lf.lfFaceName[i];
-    /* the driver first: device fonts (none on VGA: RealizeObject gives 0) */
-    ((DRVREALIZE)dc->dev->fn[DRV_REALIZEOBJECT])(dc->lpPDevice, OBJ_FONT, &lf, 0, 0);
+    /* the driver first: a device font (none on VGA: RealizeObject gives
+       0) */
+    sx = sy = 1;
+    x = dev_font(dc, &lf);
     /* lfHeight 0: a 12-point character height (GD11 on 3.1: 16 pixels
        on VGA, MS Sans Serif's 20-pixel font) */
-    x = font_map(&lf, -mul_div(12, dc->dev->info.dpLogPixelsY, 72), &sx, &sy);
+    if (!x)
+        x = font_map(&lf, -mul_div(12, dc->dev->info.dpLogPixelsY, 72), &sx, &sy);
     if (!x)
         return 0;
-    if (((LPFONT)xptr(x))->tt) {
+    if (((LPFONT)xptr(x))->dev) {
+        /* (as the driver made it) */
+    } else if (((LPFONT)xptr(x))->tt) {
         /* TrueType: a size of its own, at the ppem the height asks */
         WORD xppem;
         int ppem = tt_ppem(x, lf.lfHeight ? lf.lfHeight : -mul_div(12, dc->dev->info.dpLogPixelsY, 72),
@@ -1112,6 +1232,10 @@ void font_xform(LPDC dc, LPFONT f, TEXTXFORM __far *tx)
 {
     LPFONTOBJ fo = obj_get(dc->hFont, FONT_MAGIC);
     LPFONTINFO fi = f->fi;
+    if (f->dev) {                       /* a device font's, the driver's */
+        *tx = dev_key(f)->tx;
+        return;
+    }
     mem_set(tx, 0, sizeof *tx);
     tx->txfHeight = fi->dfPixHeight;
     tx->txfWidth = fi->dfAvgWidth;

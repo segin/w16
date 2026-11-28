@@ -633,6 +633,11 @@ typedef struct FONTENT {
     WORD ppem, xppem;                   /* (xppem: across, for lfWidth; 0 the same) */
     XP ttf;
     BYTE done[32];
+    /* a device font (font.c dev_font): the driver's physical font in
+       hMem, fi its start, devsize its size; after it a DEVKEY (the
+       PDEVICE, LOGFONT and TEXTXFORM it was realized with) */
+    BYTE dev;
+    WORD devsize;
 } FONTENT;
 typedef FONTENT __far *LPFONT;
 void font_init(void);
