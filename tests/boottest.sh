@@ -41,7 +41,9 @@
 #              $W16_ATM_DIR): the same fonts, ATM.INI and SYSTEM.INI, and
 #              Windows restarted with ATMSYS.DRV; then Acrobat Reader 2.0
 #              shows its help document through ATM on both (ATM's
-#              interoperability interface, ARCHITECTURE.md 11.13)
+#              interoperability interface, ARCHITECTURE.md 11.13); and
+#              through Reader's own private ATM 3.01 alone (its installed
+#              files, $W16_ACROATM_DIR)
 #   kexedir    TK69 (tests/apps/tk69.c) as the shell: where KERNEL finds
 #              the DLLs a program in a directory of its own imports, what
 #              LoadModule and WinExec make of OS/2 and other foreign NE,
@@ -1867,8 +1869,8 @@ runcase() {
         if grep -q '^FAIL' "$out/atm.txt"; then
             echo "FAIL atm: $(grep -m1 '^FAIL' "$out/atm.txt" | sed 's/^FAIL *atm *//') ($out/atm.txt)"; fails=$((fails + 1))
         elif grep -q '^skip atm:' "$out/atm.txt"; then echo "ok   atm: $(grep -m1 '^skip' "$out/atm.txt")"
-        elif grep -q '^ok   atm install' "$out/atm.txt"; then
-            echo "ok   atm: $(grep -m1 '^ok   atm install' "$out/atm.txt" | sed 's/^ok *atm install: //'); $(grep -m1 '^ok   atm acro\|^skip atm acro' "$out/atm.txt" | sed 's/^[a-z]* *atm acro: //')"
+        elif grep -q '^ok   atm ' "$out/atm.txt"; then
+            echo "ok   atm: $(grep '^ok   atm \|^skip atm ' "$out/atm.txt" | sed 's/^[a-z]* *atm [a-z]*: //' | paste -sd '|' | sed 's/|/; /g')"
         else echo "FAIL atm: no result ($out/atm.txt)"; fails=$((fails + 1)); fi ;;
     acroread)
         # Acrobat Reader 2.0 (tests/acroread.sh; skip without $W16_ACROREAD_DIR)

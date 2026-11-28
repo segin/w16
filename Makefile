@@ -2221,11 +2221,12 @@ $(B)/gdi/%.o: gdi/%.asm
 $(B)/gdi/%.o: gdi/%.c gdi/gdi.h
 	@mkdir -p $(@D)
 	$(WCC) $(GCFLAGS) -fo=$@ $<
-$(DOS)/GDI.EXE: $(GOBJS) gdi/gdi.lnk $(B)/gdi/exports.lnk tools/nemark.py
+$(DOS)/GDI.EXE: $(GOBJS) gdi/gdi.lnk $(B)/gdi/exports.lnk tools/nemark.py tools/neframe.py
 	@mkdir -p $(@D)
 	$(WLINK) @gdi/gdi.lnk @$(B)/gdi/exports.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/gdi/gdi.map file { $(GOBJS) }
 	python3 tools/nemark.py $@ 3.10
+	python3 tools/neframe.py $@
 # GD3.EXE: the drawing probe (tests/apps/gd3.c), as the shell
 gdprobes: $(DOS)/GD3.EXE
 $(DOS)/GD3.EXE: $(B)/tests/start.o $(B)/tests/gd3.o tests/apps/app.lnk tests/apps/gd3.lnk

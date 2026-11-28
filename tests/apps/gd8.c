@@ -343,6 +343,33 @@ static void sec_text(void)
     DeleteDC(tdc);
 }
 
+/* Escape(h, QUERYESCSUPPORT, 2, q, NULL) entered 3 bytes into its exported
+   entry, past the `mov ax, DGROUP` an exported procedure of a DLL begins
+   with, and with AX holding the DC: as Adobe Type Manager 3.01 calls a
+   GDI function it hooked (it moves the instructions after those 3 bytes
+   into its own code and jumps back after them; from its CreateDC hook AX
+   is the new DC, ARCHITECTURE.md 11.13) */
+static FARPROC esc3;
+static int escape_at3(HDC h, int FAR *q)
+{
+    WORD qs = (WORD)((DWORD)q >> 16), qo = (WORD)(DWORD)q, r = 0;
+    if (!esc3)
+        esc3 = (FARPROC)((DWORD)GetProcAddress(GetModuleHandle("GDI"), "Escape") + 3);
+    _asm {
+        push h
+        push 8                          ; QUERYESCSUPPORT
+        push 2
+        push qs
+        push qo
+        push 0                          ; NULL
+        push 0
+        mov ax, h
+        call dword ptr esc3
+        mov r, ax
+    }
+    return r;
+}
+
 /* ---- for GD1's log: a memory DC's compatible bitmap, Escape ---- */
 
 static void sec_driver(void)
@@ -384,6 +411,7 @@ static void sec_driver(void)
     mark(hscr, 6);                      /* and on the screen */
     q = 5;
     obs("Escape screen QUERYESCSUPPORT", Escape(hscr, QUERYESCSUPPORT, 2, (LPCSTR)&q, NULL));
+    obs("Escape screen QUERYESCSUPPORT at +3, AX the DC", escape_at3(hscr, &q));
     mark(hscr, 7);
     SelectObject(m, oa);
     DeleteObject(c);
