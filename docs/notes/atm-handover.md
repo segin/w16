@@ -84,13 +84,17 @@ strstack, lbdir, gdi, gdik, gdifont, writefonts, kernel, k286, k386 ok.
 Full boot test: 203 ok, 1 failure, lzexpand (quirks: eof, zero, long
 matches), which fails the same way on a clean master build.
 
-Branch atm301 (ATM 3.01): make test passes; boot-test cases atm (install,
-acro: 3457 red pixels, 3.1 3406; reader: 3457, 3.1 3507), acroread, gdi,
-gdik, gdifont, writefonts, gdiconv, gdiaudit (GD8's Escape at + 3), staroff,
-kernel, k386 ok, with W16_ATM_DIR=/mnt/build/w16-atm-in,
+Branch atm301 (ATM 3.01, master merged at fc9479c): make test passes;
+boot-test case atm: install ok, acro ok (the pane pixel for pixel), reader
+ok (3519 red pixels, 3.1 3507; the pane 1735 pixels off: Reader's private
+set has no Times or Helvetica Type 1 face and Reader takes the Multiple
+Master instances from the TrueType faces those map to, w16 Sans and Serif
+on w16; with Liberation substituted the text changed again; so the
+reader part counts the link text). Run with W16_ATM_DIR=/mnt/build/w16-atm-in,
 W16_ACROREAD_DIR=/mnt/build/w16-acro-in/acroread,
 W16_ACROATM_DIR=/mnt/build/w16-acro-in/c and
 W16_STAROFF_ISO=/mnt/build/w16-staroff/STAROFF.ISO (`-e` to remote-test.sh).
-Full boot test: 212 ok, 3 failures: lzexpand (as on master), toolhelp
-(tree386: the reference's group e did not finish) and holdbtn (timing),
-see below.
+Full boot test after the merge: 212 ok; failures lzexpand (as on master),
+holdbtn, treek386 and trails (all pass rerun alone on the branch, as on
+master: timing under the host's load), and atm reader's pane (since
+counted, above).
