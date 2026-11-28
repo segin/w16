@@ -29,7 +29,12 @@
 #            document pane, 490x380+148+70 (the page, the vertical
 #            scroll bar), must be the same pixel for pixel, the pointer
 #            moved off it (OUTDIR/acro-cmp.png has the two screens side
-#            by side, acro-diff.png the pane's differences). Before
+#            by side, acro-diff.png the pane's differences). Then Alt+F4
+#            closes Reader and Alt+F4 and Return end Windows: both sides
+#            must end Windows, w16 without an exception and with code
+#            0000 (Reader's document window faulted in its window
+#            procedure as it was destroyed: USER sent each child
+#            WM_NCDESTROY right after its WM_DESTROY, US44). Before
 #            ATM's interoperability interface (ARCHITECTURE.md 11.13:
 #            LoadModule's and CreateDC's entries, the first instructions
 #            of the GDI functions it hooks) Reader said "Adobe Type
@@ -161,6 +166,11 @@ acro)
     if [ ! -f "$a" ] || [ ! -f "$b" ]; then echo "FAIL atm acro: no screens ($out/acro-ref, acro-w16)"; rc=1
     elif grep -q '^w16: exception' "$out/acro-w16/work/c/OUT.TXT" 2>/dev/null; then
         echo "FAIL atm acro: $(grep -m1 '^w16: exception' "$out/acro-w16/work/c/OUT.TXT")"; rc=1
+    elif ! grep -q '^Windows ended' "$out/acro-ref/input.log" 2>/dev/null; then
+        echo "FAIL atm acro: Windows 3.1 did not end after Reader was closed ($out/acro-ref)"; rc=1
+    elif ! grep -q '^Windows ended' "$out/acro-w16/input.log" 2>/dev/null ||
+         ! grep -q '^w16: back to DOS, code 0000' "$out/acro-w16/work/c/OUT.TXT" 2>/dev/null; then
+        echo "FAIL atm acro: Reader closed and Windows ended on 3.1, not on w16 ($out/acro-w16, 02-closed.png)"; rc=1
     else
         # the document pane (the page, its outline-pane edge, the vertical
         # scroll bar) pixel for pixel: no w16 artwork in it (the pointer
@@ -180,7 +190,7 @@ acro)
         elif [ "$nd" != 0 ]; then
             echo "FAIL atm acro: Reader's document pane differs from 3.1's in ${nd:-?} pixels ($out/acro-diff.png, $out/acro-cmp.png)"; rc=1
         else
-            echo "ok   atm acro: Acrobat Reader 2.0 shows its help document through ATM as on 3.1, the document pane pixel for pixel ($ra red pixels of link text; $out/acro-cmp.png)"
+            echo "ok   atm acro: Acrobat Reader 2.0 shows its help document through ATM as on 3.1, the document pane pixel for pixel ($ra red pixels of link text; $out/acro-cmp.png), closes, Windows ends"
         fi
     fi ;;
 *) echo "atm.sh: no part $p" >&2; exit 2 ;;

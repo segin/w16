@@ -3053,6 +3053,14 @@ $(DOS)/US42.EXE: $(B)/tests/start.o $(B)/tests/us42.o tests/apps/app.lnk
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/us42.map file { $(B)/tests/start.o $(B)/tests/us42.o }
 dos: $(DOS)/US42.EXE
+# US44: DestroyWindow's WM_DESTROY and WM_NCDESTROY through a tree, WM_MDIDESTROY
+# (tests/apps/us44.c; Acrobat Reader 2.0's close)
+$(B)/tests/us44.o: tests/apps/us44ref.h tests/apps/tklog.h
+$(DOS)/US44.EXE: $(B)/tests/start.o $(B)/tests/us44.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/us44.map file { $(B)/tests/start.o $(B)/tests/us44.o }
+dos: $(DOS)/US44.EXE
 # US45: WM_NCCALCSIZE's wParam and parameters, the position messages' order (tests/apps/us45.c)
 $(B)/tests/us45.o: tests/apps/us45ref.h tests/apps/tklog.h
 $(DOS)/US45.EXE: $(B)/tests/start.o $(B)/tests/us45.o tests/apps/app.lnk

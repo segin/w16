@@ -666,7 +666,17 @@ static void free_window(PWND w)
     free_wnd(h);
 }
 
-static void destroy_tree(HWND h)
+/* A window and its descendants are destroyed in two passes, as Windows
+   3.1 does (US44 on 3.1; Acrobat Reader 2.0's document window closed,
+   seen with a WH_CALLWNDPROC hook): first WM_DESTROY to the window and
+   then to each descendant, parent before children, while every window
+   of the tree still exists; then, children before parent, WM_NCDESTROY
+   and the window freed. An MFC program's window object goes at its
+   WM_NCDESTROY: w16 sent each child WM_NCDESTROY right after its own
+   WM_DESTROY, and Reader, closing its document, sent a message from a
+   later sibling's WM_DESTROY to a window whose object was gone (an
+   exception 0Dh in its window procedure, ES 0). */
+static void destroy_send(HWND h)
 {
     PWND w = valid_wnd(h);
     HWND c;
@@ -679,11 +689,30 @@ static void destroy_tree(HWND h)
         savebits_forget(h);
     }
     send_message(h, WM_DESTROY, 0, 0);
+    /* the children not yet told, from the first each time: a WM_DESTROY
+       can destroy or add windows */
+    for (;;) {
+        if ((w = valid_wnd(h)) == 0)
+            return;
+        for (c = w->hwndChild; c && (PW(c)->flags & WF_DESTROYING); c = PW(c)->hwndNext)
+            ;
+        if (!c)
+            break;
+        destroy_send(c);
+    }
+}
+
+static void destroy_free(HWND h, BOOL root)
+{
+    PWND w;
+    HWND c;
     while ((w = valid_wnd(h)) != 0 && (c = w->hwndChild) != 0) {
         PWND cw = valid_wnd(c);
         if (!cw)
             break;
-        destroy_tree(c);
+        if (!(cw->flags & WF_DESTROYING))
+            destroy_send(c);            /* made during the first pass */
+        destroy_free(c, FALSE);
         if (valid_wnd(c)) {             /* still there: unlink it anyway */
             unlink_window(PW(c));
         }
@@ -695,12 +724,24 @@ static void destroy_tree(HWND h)
         dlg_free_editseg(h);
     }
     free_place(h);
+    /* the window destroyed is no longer among its parent's children at
+       its WM_NCDESTROY (US44 on 3.1; GetParent still names the parent).
+       Reader's MDI child, its object deleted there, has its frame update
+       its descendants, and w16 sent the child itself the frame's message */
+    if (root)
+        unlink_window(w);
     send_message(h, WM_NCDESTROY, 0, 0);
     if ((w = valid_wnd(h)) == 0)
         return;
     purge_window_msgs(w->hq, h);
     unlink_window(w);
     free_window(w);
+}
+
+static void destroy_tree(HWND h)
+{
+    destroy_send(h);
+    destroy_free(h, TRUE);
 }
 
 /* A window whose destruction will never finish: its task ended inside
