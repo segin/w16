@@ -245,7 +245,7 @@ must reach that instruction (past WIN87EM); part of the
 boot-test case `fp286`, which also runs WIN87EM's probes TK6, TK8 and TK9
 there; `DROPIN_FPU=false` with `tests/dropin.sh -p CPU` is a machine
 without a coprocessor),
-`tests/atm.sh [-o OUTDIR] [install] [acro]` (Adobe Type Manager 3.0's
+`tests/atm.sh [-o OUTDIR] [install] [acro] [reader]` (Adobe Type Manager 3.0's
 installer from its two disk images in `$W16_ATM_DIR`, default
 `~/Downloads/atm` (DISK1.IMG, DISK2.IMG, read with mtools), run from
 C:\INSTALL\ATM\DISK1 on w16's tree and on 3.1 in 386 Enhanced mode, the
@@ -257,7 +257,14 @@ side's installed drive: both must show the document, its red link text
 (a Type 1 face ATM draws) counted in the document pane, w16 within 10% of
 3.1, `OUTDIR/acro-cmp.png` the two screens side by side; then Alt+F4
 closes Reader and Windows is ended, on both sides, w16 without a fault;
-skipped without the images; the boot-test case `atm`),
+skipped without the images; part `reader`: Reader's own private ATM 3.01
+alone, as Reader's Setup installed it, from `$W16_ACROATM_DIR`, default
+`~/Downloads/acroatm` (the drive's `ACROREAD/` and the Windows directory's
+files in a directory of any name holding ATM.INI, `SYSTEM/ATMSYS.DRV` and
+`ATM32.NDL`, the fonts, `PFM/` and ACROREAD.INI), the same checks but
+the document compared by its red link text's pixels (w16 within 10%),
+`OUTDIR/reader-cmp.png`; it needs no disk images and is skipped without
+its files; the boot-test case `atm`),
 `tests/dropin.sh`'s `DROPIN_FLOPPY="IMG ..."` mounts copies of disk
 images as floppy drive B: (`DROPIN_FLOPPYA` as A:), and
 `tests/inputrun.sh`'s `typex TEXT` types text exactly (`type` adds a

@@ -175,7 +175,12 @@ static BOOL at_top(PWND w)
 {
     HWND s, h = HW(w);
     for (s = PW(w->hwndParent)->hwndChild; s && s != h; s = PW(s)->hwndNext)
-        if (!(PW(s)->exstyle & WS_EX_TOPMOST) || (w->exstyle & WS_EX_TOPMOST) ||
+        /* (a child icon's own title just above it does not count: US46
+           on 3.1, an MDI child made minimised stayed under its title) */
+        if (w->hwndParent != hwndDesktop && PW(s)->hwndOwner == h &&
+            ((PCLS)PW(s)->cls)->atom == 32772)
+            continue;
+        else if (!(PW(s)->exstyle & WS_EX_TOPMOST) || (w->exstyle & WS_EX_TOPMOST) ||
             w->hwndParent != hwndDesktop)
             return FALSE;
     return s == h;
@@ -291,6 +296,7 @@ static int ndeferred;
    messages move (dwp_hold_next marks the next set_window_pos as one) */
 static BOOL dwp_hold_next;
 static WINDOWPOS __far *dwp_held;
+static HWND dwp_activate;           /* its child's WM_CHILDACTIVATE, held */
 static WORD dwp_nheld, dwp_room;
 
 static void send_changed_msg(HWND h, WINDOWPOS *p)
@@ -323,6 +329,7 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
     int px = 0, py = 0;
     BOOL client_rule = max_client_rule;     /* (this call's only) */
     BOOL hold = dwp_hold_next;              /* (EndDeferWindowPos's) */
+    HWND oldnext = 0;
     max_client_rule = FALSE;
     dwp_hold_next = FALSE;
     if (!w || h == hwndDesktop)
@@ -382,7 +389,10 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
     if (!(flags & SWP_NOSENDCHANGING) || 1) {
         if (k > 0)
             wp.hwndInsertAfter = grp[k - 1];
-        if ((flags & (SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_SHOWWINDOW | SWP_HIDEWINDOW)) !=
+        /* (SWP_FRAMECHANGED alone too: US46 on 3.1, DrawMenuBar's
+           0037h) */
+        if ((flags & (SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_SHOWWINDOW | SWP_HIDEWINDOW |
+                      SWP_FRAMECHANGED)) !=
             (SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER) || !(flags & SWP_NOACTIVATE))
             send_message(h, WM_WINDOWPOSCHANGING, 0, (LPARAM)(WINDOWPOS __far *)&wp);
         if (!(w = valid_wnd(h)))
@@ -405,32 +415,7 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
         cx = w->rcWindow.right - w->rcWindow.left;
         cy = w->rcWindow.bottom - w->rcWindow.top;
     }
-    /* a new size for an overlapped or thick-framed window: WM_GETMINMAXINFO,
-       and the size kept within its tracking sizes, an icon's and a
-       maximised window's excepted
-       (TK75 on 3.1: WM_WINDOWPOSCHANGING, WM_GETMINMAXINFO,
-       WM_NCCALCSIZE; an overlapped window sized to 20 x 5 stayed
-       102 x 26, a thick-framed popup came out 20 x 8; minimised to
-       36 x 36 it was asked too) */
-    if (!(flags & SWP_NOSIZE) && (!(w->style & (WS_CHILD | WS_POPUP)) || (w->style & WS_THICKFRAME)) &&
-        (cx != w->rcWindow.right - w->rcWindow.left || cy != w->rcWindow.bottom - w->rcWindow.top)) {
-        MINMAXINFO mm;
-        void minmax(PWND w, MINMAXINFO __far *mm);
-        minmax(w, &mm);
-        send_message(h, WM_GETMINMAXINFO, 0, (LPARAM)(MINMAXINFO __far *)&mm);
-        if (!(w = valid_wnd(h)))
-            return FALSE;
-        if (!(w->style & (WS_MINIMIZE | WS_MAXIMIZE))) {
-            if (cx > mm.ptMaxTrackSize.x)
-                cx = mm.ptMaxTrackSize.x;
-            if (cy > mm.ptMaxTrackSize.y)
-                cy = mm.ptMaxTrackSize.y;
-            if (cx < mm.ptMinTrackSize.x)
-                cx = mm.ptMinTrackSize.x;
-            if (cy < mm.ptMinTrackSize.y)
-                cy = mm.ptMinTrackSize.y;
-        }
-    }
+    /* (the tracking sizes: DefWindowProc's WM_WINDOWPOSCHANGING, defwnd.c) */
     if (cx < 0) cx = 0;
     if (cy < 0) cy = 0;
     oldwin = w->rcWindow;
@@ -458,6 +443,7 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
                         DeleteObject(t);
                     }
             }
+            oldnext = w->hwndNext;
             unlink_window(w);
             link_window(w, after == (HWND)-1 ? HWND_TOP : (after == (HWND)-2 ? HWND_TOP : after));
             if (w->hwndParent == hwndDesktop)
@@ -466,7 +452,12 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
             /* (a top-level window put back where it was has not moved:
                3.1, US43, SetWindowPos(HWND_TOP) of the window already on
                top sent no WM_WINDOWPOSCHANGED) */
-            zmoved = w->hwndParent != hwndDesktop || above_of(h) != was_above;
+            /* (nor has a child sent to the bottom it is at: US46 on
+               3.1, SetWindowPos(HWND_BOTTOM) of a child sent it
+               WM_WINDOWPOSCHANGING alone, and so for an MDI child sent
+               down under the one activated in its place) */
+            zmoved = w->hwndParent != hwndDesktop ? w->hwndNext != oldnext :
+                     above_of(h) != was_above;
         }
     }
     /* Alt+Esc: the window going down, its WM_WINDOWPOSCHANGING after this
@@ -534,7 +525,10 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
            place from the image, and the box stayed on screen) */
         if (wasvis)
             restored = savebits_restore(h, &oldwin);
-        if (h == hwndFocus || IsChild(h, hwndFocus)) {
+        /* (a child keeps it: US46 on 3.1, SetWindowPos(SWP_HIDEWINDOW)
+           of a child with the focus left it there; ShowWindow(SW_HIDE)
+           gives it to the parent, below) */
+        if (!(w->style & WS_CHILD) && (h == hwndFocus || IsChild(h, hwndFocus))) {
             set_focus(0);
             /* WM_KILLFOCUS can destroy it (USER audit, sweep) */
             if (!(w = valid_wnd(h)))
@@ -659,15 +653,47 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
        send it, its show and hide and MoveWindow do not; US18:
        WM_MDIMAXIMIZE or ShowWindow SW_SHOWMAXIMIZED on a child that is
        not the active one activates it before its WM_SIZE) */
-    if (!(flags & SWP_NOACTIVATE) && (w->style & WS_CHILD))
-        send_message(h, WM_CHILDACTIVATE, 0, 0);
+    /* the client area kept its size, its place: 0800h, 1000h (3.1, US43:
+       1803h for a window only brought up; US45: 0815h for a window
+       moved, 1006h for one sized in place). Decided before
+       WM_CHILDACTIVATE, whose MDI activation can move the window (US46
+       on 3.1: the MDI child brought up in a destroyed maximised one's
+       place, maximised in its WM_CHILDACTIVATE, 180Bh with its old
+       place) */
+    if (oldcli.left == w->rcClient.left && oldcli.top == w->rcClient.top)
+        wp.flags |= 0x1000;
+    if (oldcli.right - oldcli.left == w->rcClient.right - w->rcClient.left &&
+        oldcli.bottom - oldcli.top == w->rcClient.bottom - w->rcClient.top)
+        wp.flags |= 0x0800;
+    /* (and SWP_NOREDRAW for a window hidden before and after: US45,
+       a hidden child moved, 001Ch) */
+    if (!wasvis && !nowvis)
+        wp.flags |= SWP_NOREDRAW;
+    /* (and SWP_NOZORDER for a place in the Z order asked for that it had
+       already: US46 on 3.1, an MDI child maximised with HWND_TOP while on
+       top, 0020h, then 002Ch) */
+    if (!(flags & SWP_NOZORDER) && !zmoved)
+        wp.flags |= SWP_NOZORDER;
+    /* (in EndDeferWindowPos after every window's WM_WINDOWPOSCHANGING:
+       US46 on 3.1, the MDI child brought up in a destroyed one's place
+       and the destroyed one sent down, both WM_WINDOWPOSCHANGING, then
+       the first one's WM_CHILDACTIVATE) */
+    if (!(flags & SWP_NOACTIVATE) && (w->style & WS_CHILD)) {
+        if (hold && dwp_held)
+            dwp_activate = h;
+        else
+            send_message(h, WM_CHILDACTIVATE, 0, 0);
+    }
     if ((w = valid_wnd(h)) != 0 && (w->style & WS_MINIMIZE) && !(flags & SWP_NOMOVE))
         follow_icon_title(h);
     /* an icon moved in the Z order takes its title along, just above it
        (3.1: a minimised Calculator sent to the bottom left its title
        under Program Manager with it; w16's stayed on top: boot-test case
        taskman. TM1 and TM2 on 3.1 list a title right before its icon) */
-    if (zmoved && (w = valid_wnd(h)) != 0 && (w->style & WS_MINIMIZE))
+    /* (a top-level icon's: an MDI child's icon brought up stays above its
+       title, US46 on 3.1, the icon brought up in a destroyed child's
+       place and the child sent to the bottom under the title) */
+    if (zmoved && (w = valid_wnd(h)) != 0 && (w->style & WS_MINIMIZE) && !(w->style & WS_CHILD))
         icon_title_above(h);
     if (!(w = valid_wnd(h)))
         return TRUE;
@@ -686,18 +712,6 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
                 return TRUE;
         }
     }
-    /* the client area kept its size, its place: 0800h, 1000h (3.1, US43:
-       1803h for a window only brought up; US45: 0815h for a window
-       moved, 1006h for one sized in place) */
-    if (oldcli.left == w->rcClient.left && oldcli.top == w->rcClient.top)
-        wp.flags |= 0x1000;
-    if (oldcli.right - oldcli.left == w->rcClient.right - w->rcClient.left &&
-        oldcli.bottom - oldcli.top == w->rcClient.bottom - w->rcClient.top)
-        wp.flags |= 0x0800;
-    /* (and SWP_NOREDRAW for a window hidden before and after: US45,
-       a hidden child moved, 001Ch) */
-    if (!wasvis && !nowvis)
-        wp.flags |= SWP_NOREDRAW;
     for (i = 0; i < k; i++)
         group_changed(grp, gprev, i);
     if (send_changed && valid_wnd(h)) {
@@ -898,7 +912,7 @@ static BOOL same_size(const RECT *a, const RECT *b)
    WM_SHOWWINDOW whenever ShowWindow shows or hides a window, top-level
    or child; documented in the 2.1 SDK as sent just before a window is
    made visible or invisible). FALSE: the window is gone */
-static BOOL show_msgs(HWND h, BOOL show)
+BOOL show_msgs(HWND h, BOOL show)
 {
     send_message(h, WM_SHOWWINDOW, show, 0);
     if (!valid_wnd(h))
@@ -938,6 +952,10 @@ BOOL WINAPI ShowWindow(HWND h, int cmd)
         if (!show_msgs(h, FALSE))
             return wasvis;
         set_window_pos(h, 0, 0, 0, 0, 0, f | SWP_HIDEWINDOW | SWP_NOACTIVATE);
+        /* a child with the focus gives it to its parent, after the move;
+           one whose child has it does not (US46 on 3.1) */
+        if ((w = valid_wnd(h)) != 0 && (w->style & WS_CHILD) && h == hwndFocus)
+            set_focus(w->hwndParent);
         /* the active window hidden by ShowWindow: its owner becomes
            active if it can take it, else the next visible, enabled
            top-level window, or none. SetWindowPos(SWP_HIDEWINDOW), with
@@ -1070,6 +1088,7 @@ BOOL WINAPI ShowWindow(HWND h, int cmd)
     case SW_SHOWMAXIMIZED:
         if (!(w->style & WS_MAXIMIZE)) {
             MINMAXINFO mm;
+            BOOL wasmin;
             void minmax(PWND w, MINMAXINFO __far *mm);
             pl = place_of(h, TRUE);
             if (pl && !(w->style & WS_MINIMIZE)) {
@@ -1110,6 +1129,7 @@ BOOL WINAPI ShowWindow(HWND h, int cmd)
                MDI child is maximised from its icon. Program Manager's
                groups answer it, and without it a group maximised from its
                icon kept scroll bars it had no need of) */
+            wasmin = (w->style & WS_MINIMIZE) != 0;
             if (w->style & WS_MINIMIZE) {
                 if (!send_message(h, WM_QUERYOPEN, 0, 0) || !(w = valid_wnd(h)))
                     return wasvis;
@@ -1129,9 +1149,17 @@ BOOL WINAPI ShowWindow(HWND h, int cmd)
                 return wasvis;
             sized = w->rcWindow;
             max_client_rule = TRUE;     /* (for this call alone) */
-            set_window_pos(h, 0, mm.ptMaxPosition.x, mm.ptMaxPosition.y,
-                           mm.ptMaxSize.x, mm.ptMaxSize.y, SWP_NOZORDER | SWP_FRAMECHANGED |
-                           (max_hidden ? SWP_NOACTIVATE : SWP_SHOWWINDOW));
+            /* a visible child: to the top in the same call, and from its
+               icon SWP_NOCOPYBITS (US46 on 3.1: an MDI child maximised in
+               a destroyed one's place, 0020h, from its icon 0120h) */
+            if (wasvis && (w->style & WS_CHILD) && !max_hidden)
+                set_window_pos(h, HWND_TOP, mm.ptMaxPosition.x, mm.ptMaxPosition.y,
+                               mm.ptMaxSize.x, mm.ptMaxSize.y, SWP_FRAMECHANGED |
+                               (wasmin ? SWP_NOCOPYBITS : 0));
+            else
+                set_window_pos(h, 0, mm.ptMaxPosition.x, mm.ptMaxPosition.y,
+                               mm.ptMaxSize.x, mm.ptMaxSize.y, SWP_NOZORDER | SWP_FRAMECHANGED |
+                               (max_hidden ? SWP_NOACTIVATE : SWP_SHOWWINDOW));
             /* WM_SIZE comes from DefWindowProc's WM_WINDOWPOSCHANGED, once
                (US18: one WM_SIZE per maximise or restore on 3.1; w16 sent
                a second here); here only when the size stayed the same */
@@ -1145,6 +1173,13 @@ BOOL WINAPI ShowWindow(HWND h, int cmd)
             if ((w = valid_wnd(h)) != 0 && !(w->style & WS_CHILD) && h != hwndActive &&
                 !max_hidden)
                 activate_window(h, FALSE);
+            /* a child opened from its icon takes the focus, its window
+               active (US46 on 3.1: an MDI child maximised from its icon
+               in a destroyed one's place, after its WM_SIZE; as when
+               restored, below) */
+            else if (w && (w->style & WS_CHILD) && wasmin && wasvis &&
+                     top_level(h) == hwndActive && hwndFocus != h)
+                set_focus(h);
         } else if (!wasvis && !max_hidden) {
             if (!show_msgs(h, TRUE))
                 return wasvis;
@@ -1178,7 +1213,10 @@ BOOL WINAPI ShowWindow(HWND h, int cmd)
             if (pl && pl->title)
                 hide_icon_title(pl);
             w->style &= ~(WS_MINIMIZE | WS_MAXIMIZE);
-            if (!wasvis && !max_hidden)
+            /* (not when restored without activation, whose window may be
+               hidden by WM_SETREDRAW: US46 on 3.1, an MDI child giving
+               its maximised state away, 0074h with no WM_SHOWWINDOW) */
+            if (!wasvis && !max_hidden && !restore_noact)
                 show_msgs(h, TRUE);
             if (!(w = valid_wnd(h)))        /* (USER audit, sweep) */
                 return wasvis;
@@ -1448,6 +1486,14 @@ static void icon_title_above(HWND h)
                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
 
+/* an MDI child made minimised: its title just above it once it is on top
+   (US46 on 3.1: the title first in the client's list, the icon next) */
+void icon_title_up(HWND h)
+{
+    if (valid_wnd(h))
+        icon_title_above(h);
+}
+
 void WINAPI CloseWindow(HWND h)
 {
     ShowWindow(h, SW_MINIMIZE);
@@ -1567,6 +1613,7 @@ BOOL WINAPI EndDeferWindowPos(HDWP d)
     WORD i, n;
     HGLOBAL g;
     WINDOWPOS __far *held, __far *outer = dwp_held;
+    HWND outer_act = dwp_activate, act;
     WORD outer_n = dwp_nheld, outer_room = dwp_room;
     if (!p)
         return FALSE;
@@ -1581,6 +1628,7 @@ BOOL WINAPI EndDeferWindowPos(HDWP d)
     dwp_held = held;
     dwp_nheld = 0;
     dwp_room = held ? n : 0;
+    dwp_activate = 0;
     for (i = 0; i < n; i++) {
         DWPENT e;
         p = (DWPHDR __far *)GlobalLock((HGLOBAL)d);
@@ -1593,9 +1641,13 @@ BOOL WINAPI EndDeferWindowPos(HDWP d)
         }
     }
     n = dwp_nheld;
+    act = dwp_activate;
+    dwp_activate = outer_act;
     dwp_held = outer;
     dwp_nheld = outer_n;
     dwp_room = outer_room;
+    if (act && valid_wnd(act))
+        send_message(act, WM_CHILDACTIVATE, 0, 0);
     for (i = 0; i < n; i++) {
         WINDOWPOS c = held[i];
         if (valid_wnd(c.hwnd))

@@ -6,6 +6,7 @@
 { "GETCOLORTABLE 0 lo", 0x5555 },
 { "GETCOLORTABLE 0 hi", 0x5555 },
 { "Escape screen QUERYESCSUPPORT", 0x0001 },
+{ "Escape screen QUERYESCSUPPORT at +3, AX the DC", 0x0001 },
 { "SetTextJustification", 0x0001 },
 { "extent 1", 0x0035 },
 { "extent 2", 0x0035 },

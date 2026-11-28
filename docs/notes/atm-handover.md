@@ -1,4 +1,4 @@
-# Adobe Type Manager 3.0 on w16: handover (2026-11-28, branch atm2)
+# Adobe Type Manager 3.0 and 3.01 on w16: handover (2026-11-28, branches atm2, atm301)
 
 ## Where it stands
 
@@ -19,6 +19,17 @@
   `mov ax,DGROUP` + that frame); every GDI export begins with 5+ bytes of
   movable whole instructions (stubs changed, EnumFontFamilies split from
   EnumFonts); GDI's code segments moveable.
+
+- ATM 3.01, Acrobat Reader 2.0's private one (branch atm301): runs too
+  (`tests/atm.sh` part reader, inputs `$W16_ACROATM_DIR`: the drive
+  Reader's Setup left, ACROREAD\ and the Windows directory's files; on
+  installation-05 /mnt/build/w16-acro-in/c). It moves GDI's frame from
+  entry + 3, decodes `mov bp,sp` only as 8B EC, and calls the hooked
+  functions through its copy with AX not GDI's DGROUP (from its CreateDC
+  hook, Escape with AX = the new DC), so `tools/neframe.py` rewrites the
+  exported C entries after linking: 8B EC, and `mov ds,ax` at + 8 as
+  `mov ax,ax` (the `__loadds` load follows). GD8 checks Escape at + 3 with
+  AX the DC: 3.1's GDI returns 1 (ARCHITECTURE.md 11.13).
 
 ## Open (next steps)
 
@@ -72,3 +83,18 @@ acro ok: 3455 red pixels of link text, 3.1 3406), acroread, appexit,
 strstack, lbdir, gdi, gdik, gdifont, writefonts, kernel, k286, k386 ok.
 Full boot test: 203 ok, 1 failure, lzexpand (quirks: eof, zero, long
 matches), which fails the same way on a clean master build.
+
+Branch atm301 (ATM 3.01, master merged at fc9479c): make test passes;
+boot-test case atm: install ok, acro ok (the pane pixel for pixel), reader
+ok (3519 red pixels, 3.1 3507; the pane 1735 pixels off: Reader's private
+set has no Times or Helvetica Type 1 face and Reader takes the Multiple
+Master instances from the TrueType faces those map to, w16 Sans and Serif
+on w16; with Liberation substituted the text changed again; so the
+reader part counts the link text). Run with W16_ATM_DIR=/mnt/build/w16-atm-in,
+W16_ACROREAD_DIR=/mnt/build/w16-acro-in/acroread,
+W16_ACROATM_DIR=/mnt/build/w16-acro-in/c and
+W16_STAROFF_ISO=/mnt/build/w16-staroff/STAROFF.ISO (`-e` to remote-test.sh).
+Full boot test after the merge: 212 ok; failures lzexpand (as on master),
+holdbtn, treek386 and trails (all pass rerun alone on the branch, as on
+master: timing under the host's load), and atm reader's pane (since
+counted, above).

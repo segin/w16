@@ -2239,11 +2239,12 @@ $(B)/gdi/%.o: gdi/%.asm
 $(B)/gdi/%.o: gdi/%.c gdi/gdi.h
 	@mkdir -p $(@D)
 	$(WCC) $(GCFLAGS) -fo=$@ $<
-$(DOS)/GDI.EXE: $(GOBJS) gdi/gdi.lnk $(B)/gdi/exports.lnk tools/nemark.py
+$(DOS)/GDI.EXE: $(GOBJS) gdi/gdi.lnk $(B)/gdi/exports.lnk tools/nemark.py tools/neframe.py
 	@mkdir -p $(@D)
 	$(WLINK) @gdi/gdi.lnk @$(B)/gdi/exports.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/gdi/gdi.map file { $(GOBJS) }
 	python3 tools/nemark.py $@ 3.10
+	python3 tools/neframe.py $@
 # GD3.EXE: the drawing probe (tests/apps/gd3.c), as the shell
 gdprobes: $(DOS)/GD3.EXE
 $(DOS)/GD3.EXE: $(B)/tests/start.o $(B)/tests/gd3.o tests/apps/app.lnk tests/apps/gd3.lnk
@@ -3086,6 +3087,14 @@ $(DOS)/US45.EXE: $(B)/tests/start.o $(B)/tests/us45.o tests/apps/app.lnk
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/us45.map file { $(B)/tests/start.o $(B)/tests/us45.o }
 dos: $(DOS)/US45.EXE
+# US46: every message of WM_MDIDESTROY, the frame's bar and caption after it
+# (tests/apps/us46.c)
+$(B)/tests/us46.o: tests/apps/us46ref.h tests/apps/tklog.h
+$(DOS)/US46.EXE: $(B)/tests/start.o $(B)/tests/us46.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/us46.map file { $(B)/tests/start.o $(B)/tests/us46.o }
+dos: $(DOS)/US46.EXE
 # US43: Alt+Tab, Alt+Esc and the switch box under real keys (tests/apps/us43.c)
 $(B)/tests/us43/us43-1.ico: tests/apps/us43icons.py tools/mkicons.py
 	python3 tests/apps/us43icons.py $(@D)

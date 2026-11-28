@@ -983,6 +983,39 @@ LRESULT WINAPI DefWindowProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         if ((wp == VK_MENU || wp == VK_F10) && wp == lastkey && !(w->style & WS_CHILD))
             send_message(h, WM_SYSCOMMAND, SC_KEYMENU, 0);
         return 0;
+    case WM_WINDOWPOSCHANGING: {
+        /* a new size for an overlapped or thick-framed window:
+           WM_GETMINMAXINFO, and the size kept within its tracking sizes,
+           an icon's and a maximised window's excepted (3.1 SDK: sent by
+           DefWindowProc's WM_WINDOWPOSCHANGING; US46 on 3.1, inside it.
+           TK75 on 3.1: WM_WINDOWPOSCHANGING, WM_GETMINMAXINFO,
+           WM_NCCALCSIZE; an overlapped window sized to 20 x 5 stayed
+           102 x 26, a thick-framed popup came out 20 x 8; minimised to
+           36 x 36 it was asked too) */
+        WINDOWPOS __far *p = (WINDOWPOS __far *)lp;
+        if (!(p->flags & SWP_NOSIZE) &&
+            (!(w->style & (WS_CHILD | WS_POPUP)) || (w->style & WS_THICKFRAME)) &&
+            (p->cx != w->rcWindow.right - w->rcWindow.left ||
+             p->cy != w->rcWindow.bottom - w->rcWindow.top)) {
+            MINMAXINFO mm;
+            void minmax(PWND w, MINMAXINFO __far *mm);
+            minmax(w, &mm);
+            send_message(h, WM_GETMINMAXINFO, 0, (LPARAM)(MINMAXINFO __far *)&mm);
+            if (!(w = valid_wnd(h)))
+                return 0;
+            if (!(w->style & (WS_MINIMIZE | WS_MAXIMIZE))) {
+                if (p->cx > mm.ptMaxTrackSize.x)
+                    p->cx = mm.ptMaxTrackSize.x;
+                if (p->cy > mm.ptMaxTrackSize.y)
+                    p->cy = mm.ptMaxTrackSize.y;
+                if (p->cx < mm.ptMinTrackSize.x)
+                    p->cx = mm.ptMinTrackSize.x;
+                if (p->cy < mm.ptMinTrackSize.y)
+                    p->cy = mm.ptMinTrackSize.y;
+            }
+        }
+        return 0;
+    }
     case WM_WINDOWPOSCHANGED: {
         WINDOWPOS __far *p = (WINDOWPOS __far *)lp;
         if (!(p->flags & SWP_NOMOVE)) {
