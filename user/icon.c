@@ -187,6 +187,17 @@ static HGLOBAL block_from_resource(const BYTE __far *p, WORD size, BOOL cursor)
     if (is_dib(p, cursor))
         return make_block(p, cursor);
     n = (WORD)GlobalSize(GlobalHandle(FP_SEG(p)));
+    /* the resource's own size is that of the DIB in the file; a block the
+       DIB handler made (below) is in the device's format, which may be
+       bigger (256 colours: a 32 x 32 icon of 16 colours takes 744 bytes in
+       the file and 1166 as the device's): the whole of it, then */
+    {
+        const ICONHDR __far *h = (const ICONHDR __far *)p;
+        DWORD need = sizeof(ICONHDR) + (DWORD)h->wbytes * h->cy +
+                     (DWORD)(((h->cx * h->bpp + 15) / 16) * 2) * h->cy * h->planes;
+        if (size && need > size && need <= n)
+            size = (WORD)need;
+    }
     if (size && size < n)
         n = size;
     g = GlobalAlloc(GMEM_MOVEABLE | GMEM_SHARE, n);
