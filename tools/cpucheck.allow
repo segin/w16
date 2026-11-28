@@ -1,0 +1,14 @@
+# tools/cpucheck.py: 386 code in the 80286 modules that only a 386 runs.
+# FILE  WHERE  WHAT  reason (see cpucheck.py)
+#
+# kernel/kstr.asm, macro TOP: the 32-bit LSL (limits above 64K) behind
+# "cmp byte [cs:_str386], 0", which str_init (selector.c) sets on a 386
+KRNL286.EXE  sym:LSTRCPY,LSTRCAT,LSTRLEN,LSTRCPYN  660FB7D3,660F03C2,663DFFFF0000,660FB7D1  _str386 set: a 386
+# kernel/selector.c, lsl32 and lar32 (#pragma aux, inlined where used):
+# called only when is386() (dpmi_cpu_type() >= 3)
+KRNL286.EXE  *  6633C0,660FB7D3,660F03C2,668BD0,66C1EA10,660F02C2,662500FFF000,66C1E808  selector.c: behind is386()
+# dosx/: the 32-bit code is in "cpu 386" blocks run only with [is386]
+# set (init.inc's processor check: the 386's flags test comes first) or
+# after XMS 3.0 was found there; dosx.asm is "cpu 286" otherwise, so NASM
+# makes no 386 instruction outside those blocks (its source is checked)
+DOSX.EXE  *  O32  cpu 386 blocks behind [is386]
