@@ -515,11 +515,16 @@ BOOL WINAPI SetMenu(HWND h, HMENU menu)
     return TRUE;
 }
 
+/* the frame changed: SetWindowPos(SWP_FRAMECHANGED), so that the menu
+   bar's height is taken again and the frame drawn (US46 on 3.1:
+   WM_WINDOWPOSCHANGING 0037h, WM_NCCALCSIZE, WM_NCPAINT,
+   WM_WINDOWPOSCHANGED 1837h) */
 void WINAPI DrawMenuBar(HWND h)
 {
     PWND w = valid_wnd(h);
     if (w && !(w->style & WS_CHILD) && w->hMenu && is_visible(w))
-        send_message(h, WM_NCPAINT, 1, 0);
+        set_window_pos(h, 0, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOSIZE | SWP_NOMOVE |
+                       SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 /* ---- loading ----

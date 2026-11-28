@@ -131,35 +131,69 @@ static void bar_add(HWND client, HWND child)
     AppendMenu(bar, MF_HELP | MF_BITMAP, SC_RESTORE, (LPCSTR)MAKELONG(frame_bitmap(1), 0));
 }
 
-static void bar_remove_from(HMENU bar, HWND child)
+static BOOL bar_remove_from(HMENU bar, HWND child)
 {
     PWND w = valid_wnd(child);
     int n;
+    BOOL was = FALSE;
     if (!bar || !IsMenu(bar))
-        return;
-    if (w && w->hSysMenu && GetSubMenu(bar, 0) == (HMENU)w->hSysMenu)
+        return FALSE;
+    if (w && w->hSysMenu && GetSubMenu(bar, 0) == (HMENU)w->hSysMenu) {
         RemoveMenu(bar, 0, MF_BYPOSITION);
+        was = TRUE;
+    }
     n = GetMenuItemCount(bar);
     if (n > 0 && GetMenuItemID(bar, n - 1) == SC_RESTORE &&
         (GetMenuState(bar, n - 1, MF_BYPOSITION) & MF_BITMAP))
         RemoveMenu(bar, n - 1, MF_BYPOSITION);
+    return was;
 }
 
-static void bar_remove(HWND client, HWND child)
+static BOOL bar_remove(HWND client, HWND child)
 {
-    bar_remove_from(GetMenu(GetParent(client)), child);
+    return bar_remove_from(GetMenu(GetParent(client)), child);
 }
 
-/* child stops being the maximised one: its controls leave the bar */
-static void unmax(HWND client, HWND child, BOOL restored)
+/* SetWindowPos(SWP_FRAMECHANGED) alone: a child whose system menu went
+   to the bar or came back, the frame whose caption changed (US46 on 3.1:
+   WM_WINDOWPOSCHANGING 0037h, WM_NCCALCSIZE, WM_WINDOWPOSCHANGED) */
+static void frame_changed(HWND h)
+{
+    if (valid_wnd(h))
+        set_window_pos(h, 0, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOSIZE | SWP_NOMOVE |
+                       SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+/* child stops being the maximised one: its controls leave the bar, its
+   system menu comes back, its frame is drawn again (US46 on 3.1: the
+   bar's items gone at the child's WM_WINDOWPOSCHANGING 0037h; not for a
+   child being destroyed, drawn: DRAWN FALSE) */
+static void unmax(HWND client, HWND child, BOOL restored, BOOL drawn)
 {
     PWND w;
+    BOOL was;
     SetWindowWord(client, MDI_MAXED, 0);
-    if ((w = valid_wnd(child)) != 0 && GetMenu(GetParent(client)))
+    was = bar_remove(client, child);
+    /* (a child without a system menu had none in the bar, and its frame
+       stays as it is: US46 on 3.1, MDIS_ALLCHILDSTYLES, WS_CAPTION alone) */
+    if ((w = valid_wnd(child)) != 0 && was)
         w->style |= WS_SYSMENU;
     if (restored)
         child_sys_states(child, FALSE);
-    bar_remove(client, child);
+    if (drawn && was)
+        frame_changed(child);
+}
+
+/* the frame's caption and bar after a change of the maximised child (US46
+   on 3.1: SetWindowPos(SWP_FRAMECHANGED) of the frame, once more when a
+   child stops being maximised with none in its place) */
+static void frame_redraw(HWND client, BOOL twice)
+{
+    HWND frame = GetParent(client);
+    if (twice)
+        DrawMenuBar(frame);
+    frame_text(client);
+    frame_changed(frame);
 }
 
 /* DefMDIChildProc's WM_SIZE */
@@ -171,20 +205,47 @@ static void child_size(HWND client, HWND h, WPARAM how)
         PWND w;
         if (m == h)
             return;
-        if (m)
-            unmax(client, m, TRUE);
+        /* the one maximised before is restored here, without being
+           drawn meanwhile, or goes back to its icon if it was one (US46
+           on 3.1, in the new one's WM_SIZE: WM_SETREDRAW FALSE, its
+           frame, its restore with SWP_NOACTIVATE, WM_SETREDRAW TRUE;
+           US18: back to its icon, WM_SIZE minimised, 36 x 36) */
+        if (m) {
+            void restore_noactivate(HWND h);
+            BOOL oldicon = (HWND)GetWindowWord(client, MDI_FROMICON) == m;
+            send_message(m, WM_SETREDRAW, FALSE, 0);
+            unmax(client, m, TRUE, TRUE);
+            if (valid_wnd(m)) {
+                if (oldicon)
+                    ShowWindow(m, SW_SHOWMINNOACTIVE);
+                else
+                    restore_noactivate(m);
+            }
+            if (valid_wnd(m))
+                send_message(m, WM_SETREDRAW, TRUE, 0);
+            if (!valid_wnd(h))
+                return;
+        }
         SetWindowWord(client, MDI_MAXED, (WORD)h);
         /* (its system menu goes to the frame's bar: a frame without a
-           menu leaves it WS_SYSMENU, TK75 on 3.1) */
-        if ((w = valid_wnd(h)) != 0 && GetMenu(frame))
+           menu leaves it WS_SYSMENU, TK75 on 3.1; one without a system
+           menu puts nothing there, US46 on 3.1) */
+        if ((w = valid_wnd(h)) != 0 && GetMenu(frame) && (w->style & WS_SYSMENU)) {
             w->style &= ~WS_SYSMENU;
-        child_sys_states(h, TRUE);
-        bar_add(client, h);
+            child_sys_states(h, TRUE);
+            bar_add(client, h);
+            frame_changed(h);
+        } else if (w)
+            child_sys_states(h, TRUE);
+        frame_redraw(client, FALSE);
+        return;
     } else if (m == h) {
         /* its states stay (US18: only a child that gives the maximised
            state to another gets Restore grayed again) */
-        unmax(client, h, FALSE);
+        unmax(client, h, FALSE, TRUE);
         SetWindowWord(client, MDI_FROMICON, 0);
+        frame_redraw(client, TRUE);
+        return;
     } else if (how == SIZE_MINIMIZED) {
         /* minimised (not from maximised): Size and Minimize grayed (US18) */
         HMENU s = GetSystemMenu(h, FALSE);
@@ -194,10 +255,7 @@ static void child_size(HWND client, HWND h, WPARAM how)
         EnableMenuItem(s, SC_MINIMIZE, MF_GRAYED);
         EnableMenuItem(s, SC_MAXIMIZE, MF_ENABLED);
         return;
-    } else
-        return;
-    frame_text(client);
-    DrawMenuBar(frame);
+    }
 }
 
 static HWND next_child(HWND client, HWND h);
@@ -273,12 +331,13 @@ static void winmenu_update(HWND client, HWND skip)
 {
     HMENU wm = (HMENU)GetWindowWord(client, MDI_WINMENU);
     UINT first = GetWindowWord(client, MDI_FIRSTID), k;
+    UINT count = GetWindowWord(client, MDI_COUNT);
     HWND s, act = active_child(client);
     BOOL sep = FALSE;
     if (!wm || !IsMenu(wm))
         return;
     winmenu_clear(client, wm);
-    for (k = 0; k < MDI_LISTMAX; k++)
+    for (k = 0; k < MDI_LISTMAX && k < count; k++)
         for (s = GetWindow(client, GW_CHILD); s; s = GetWindow(s, GW_HWNDNEXT))
             if (s != skip && is_mdi_child(s) && GetWindowWord(s, GWW_ID) == first + k) {
                 char t[90];
@@ -289,7 +348,11 @@ static void winmenu_update(HWND client, HWND skip)
                 t[0] = '&';
                 t[1] = (char)('1' + k);
                 t[2] = ' ';
-                GetWindowText(s, t + 3, sizeof t - 3);
+                /* (its own text: no WM_GETTEXT, US46 on 3.1) */
+                if (valid_wnd(s))
+                    def_gettext(valid_wnd(s), sizeof t - 3, t + 3);
+                else
+                    t[3] = 0;
                 n = lstr_len(t);
                 (void)n;
                 AppendMenu(wm, MF_STRING | (s == act ? MF_CHECKED : 0), first + k, t);
@@ -319,47 +382,63 @@ static HWND next_child(HWND client, HWND h)
 static void child_activate(HWND client, HWND child)
 {
     HWND old = active_child(client);
+    BOOL frame_active;
     if (old == child)
         return;
+    frame_active = top_level(client) == hwndActive;
     SetWindowWord(client, MDI_ACTIVE, (WORD)child);
     if (old && valid_wnd(old)) {
         send_message(old, WM_NCACTIVATE, FALSE, 0);
         send_message(old, WM_MDIACTIVATE, FALSE, MAKELONG(child, old));
     }
-    /* the maximised child deactivated: the new one is maximised, then the
-       old one restored (US18, 3.1's order: old WM_MDIACTIVATE(0), new
-       WM_SIZE maximised, old WM_SIZE restored, new WM_MDIACTIVATE(1)) */
-    /* A child maximised so from its icon goes back to its icon when it
-       gives the state away (US18: WM_SIZE minimised, 36 x 36, in place
-       of restored) */
+    /* the maximised child deactivated: the new one is maximised, and the
+       old one restored in the new one's WM_SIZE (child_size; US18, 3.1's
+       order: old WM_MDIACTIVATE(0), new WM_SIZE maximised, old WM_SIZE
+       restored, new WM_MDIACTIVATE(1); US46 on 3.1, the old one's WM_SIZE
+       inside the new one's). A child maximised so from its icon goes back
+       to its icon when it gives the state away (US18: WM_SIZE minimised,
+       36 x 36, in place of restored) */
     if (old && child && old == maxed_child(client) && valid_wnd(child)) {
-        void restore_noactivate(HWND h);
-        BOOL wasicon = IsIconic(child), oldicon = (HWND)GetWindowWord(client, MDI_FROMICON) == old;
+        BOOL wasicon = IsIconic(child);
         ShowWindow(child, SW_SHOWMAXIMIZED);
         SetWindowWord(client, MDI_FROMICON, wasicon ? (WORD)child : 0);
-        if (valid_wnd(old)) {
-            if (oldicon)
-                ShowWindow(old, SW_SHOWMINNOACTIVE);
-            else
-                restore_noactivate(old);
+    }
+    if (!child || !valid_wnd(child)) {
+        /* none in its place: the focus to the client (US46 on 3.1: the
+           last child destroyed, its WM_MDIACTIVATE(0), then the client's
+           WM_SETFOCUS) */
+        if (frame_active && !mdi_creating && valid_wnd(client))
+            set_focus(client);
+        if (!mdi_creating)
+            winmenu_update(client, 0);
+        return;
+    }
+    set_window_pos(child, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    /* the frame active: WM_NCACTIVATE, then the focus to the client,
+       which gives it to its active child unless that is an icon (US46
+       on 3.1: from the old child, the client's WM_SETFOCUS, then the new
+       child's). With the focus on the client already, its WM_SETFOCUS
+       (wParam itself) when another child was active before, nothing
+       when none was (US46 on 3.1, the active icon destroyed with the
+       focus on the client: the next child got it; TK75 on 3.1, a child
+       made or activated with the focus on the frame got WM_NCACTIVATE,
+       WM_SETFOCUS, WM_MDIACTIVATE, with it on the client, as a child
+       destroyed leaves it, the new active child did not get it. w16
+       gave it after WM_MDICREATE had returned, and File Manager's
+       directory window, whose tree had taken the focus by then, put it
+       back and read the root of the drive). With the frame inactive
+       neither, and the new child's caption stays inactive (US46) */
+    if (frame_active) {
+        send_message(child, WM_NCACTIVATE, TRUE, 0);
+        if (valid_wnd(client) && valid_wnd(child)) {
+            if (hwndFocus != client)
+                set_focus(client);
+            else if (old)
+                send_message(client, WM_SETFOCUS, (WPARAM)client, 0);
         }
     }
-    if (child && valid_wnd(child)) {
-        set_window_pos(child, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        send_message(child, WM_NCACTIVATE, TRUE, 0);
-        /* the focus to the child when the frame is active, before its
-           WM_MDIACTIVATE, unless the MDI client has it (TK75 on 3.1: with
-           the focus on the frame a child made or activated got
-           WM_NCACTIVATE, WM_SETFOCUS, WM_MDIACTIVATE; with it on the
-           client, as a child destroyed leaves it, the new active child
-           did not get it. w16 gave it after WM_MDICREATE had returned,
-           and File Manager's directory window, whose tree had taken the
-           focus by then, put it back and read the root of the drive) */
-        if (top_level(client) == hwndActive && hwndFocus != client && valid_wnd(child))
-            set_focus(child);
-        if (valid_wnd(child))
-            send_message(child, WM_MDIACTIVATE, TRUE, MAKELONG(child, old));
-    }
+    if (valid_wnd(child))
+        send_message(child, WM_MDIACTIVATE, TRUE, MAKELONG(child, old));
     if (!mdi_creating)
         winmenu_update(client, 0);          /* the check mark */
 }
@@ -463,6 +542,10 @@ static HWND mdi_create(HWND client, MDICREATESTRUCT __far *mc)
         ShowWindow(h, SW_SHOW);
     if (vis && valid_wnd(h))
         set_window_pos(h, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    if (vis && valid_wnd(h) && IsIconic(h)) {
+        void icon_title_up(HWND h);
+        icon_title_up(h);
+    }
     mdi_creating = FALSE;
     if (!valid_wnd(h))
         return 0;
@@ -470,43 +553,78 @@ static HWND mdi_create(HWND client, MDICREATESTRUCT __far *mc)
     return h;
 }
 
-/* WM_MDIDESTROY. The active child is deactivated and the next one
-   activated first - maximised in its place if it was (US18: old
-   WM_MDIACTIVATE(0), next WM_SIZE maximised, old WM_SIZE restored, next
-   WM_MDIACTIVATE(1)); the last child is only deactivated, and its
-   controls leave the bar */
+/* WM_MDIDESTROY (US46 on 3.1, every message in order):
+   - the active child gives the activation to the next one: that one to
+     the top and the child to the bottom in one deferred move (both
+     WM_WINDOWPOSCHANGING, the next one's WM_CHILDACTIVATE and with it
+     its activation, both WM_WINDOWPOSCHANGED), the client hidden
+     meanwhile when the child was maximised (its WS_VISIBLE taken away,
+     no message; the next one maximised there, the child restored), then
+     the client shown again (WM_SHOWWINDOW, WM_SETVISIBLE, the show);
+   - the last child: hidden (ShowWindow), its controls out of the frame's
+     bar if it was maximised (its frame, the frame's twice), deactivated
+     (WM_NCACTIVATE, WM_MDIACTIVATE(0)), the focus to the client;
+   - the children's ids: the child gets the last one, those after it move
+     down one (its WM_PARENTNOTIFY carries the last id);
+   - WM_MDISETMENU(TRUE) to the client, the window menu's list made again
+     without it;
+   - DestroyWindow, which hides it if it is still visible. */
 static void mdi_destroy(HWND client, HWND child)
 {
-    UINT id;
+    UINT id, first, count;
     HWND s;
     if (!valid_wnd(child))
         return;
     if (active_child(client) == child) {
         HWND next = next_child(client, child);
-        if (next)
-            child_activate(client, next);
-        else {
-            SetWindowWord(client, MDI_ACTIVE, 0);
-            send_message(child, WM_NCACTIVATE, FALSE, 0);
-            send_message(child, WM_MDIACTIVATE, FALSE, MAKELONG(0, child));
+        if (next) {
+            PWND cw = valid_wnd(client);
+            BOOL hid = FALSE;
+            HDWP d;
+            if (maxed_child(client) == child && cw && (cw->style & WS_VISIBLE)) {
+                cw->style &= ~WS_VISIBLE;
+                hid = TRUE;
+            }
+            d = BeginDeferWindowPos(2);
+            if (d)
+                d = DeferWindowPos(d, next, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+            if (d)
+                d = DeferWindowPos(d, child, HWND_BOTTOM, 0, 0, 0, 0,
+                                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            if (d)
+                EndDeferWindowPos(d);
+            if (hid && (cw = valid_wnd(client)) != 0) {
+                if (!(cw->style & WS_VISIBLE))
+                    ShowWindow(client, SW_SHOW);
+            }
         }
-    }
-    if (maxed_child(client) == child) {
-        unmax(client, child, FALSE);
-        frame_text(client);
-        DrawMenuBar(GetParent(client));
+        if (valid_wnd(child) && active_child(client) == child) {
+            ShowWindow(child, SW_HIDE);
+            if (valid_wnd(child) && maxed_child(client) == child) {
+                unmax(client, child, FALSE, TRUE);
+                frame_redraw(client, TRUE);
+            }
+            if (valid_wnd(child))
+                child_activate(client, 0);
+        }
     }
     if (!valid_wnd(child))
         return;
+    first = GetWindowWord(client, MDI_FIRSTID);
+    count = GetWindowWord(client, MDI_COUNT);
     id = GetWindowWord(child, GWW_ID);
-    DestroyWindow(child);
-    SetWindowWord(client, MDI_COUNT, GetWindowWord(client, MDI_COUNT) - 1);
-    /* the ids after it move down one */
+    /* the ids after it move down one, it takes the last */
     for (s = GetWindow(client, GW_CHILD); s; s = GetWindow(s, GW_HWNDNEXT))
-        if (is_mdi_child(s) && GetWindowWord(s, GWW_ID) > id &&
-            GetWindowWord(s, GWW_ID) < GetWindowWord(client, MDI_FIRSTID) + 0x1000)
+        if (s != child && is_mdi_child(s) && GetWindowWord(s, GWW_ID) > id &&
+            GetWindowWord(s, GWW_ID) < first + count)
             SetWindowWord(s, GWW_ID, GetWindowWord(s, GWW_ID) - 1);
-    winmenu_update(client, 0);
+    if (id >= first && id < first + count && count)
+        SetWindowWord(child, GWW_ID, first + count - 1);
+    if (count)
+        SetWindowWord(client, MDI_COUNT, count - 1);
+    send_message(client, WM_MDISETMENU, TRUE, 0);
+    if (valid_wnd(child))
+        DestroyWindow(child);
 }
 
 void WINAPI U_SCROLLCHILDREN(HWND h, UINT msg, WPARAM wp, LPARAM lp);
@@ -845,9 +963,8 @@ LRESULT WINAPI DefMDIChildProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_DESTROY:
         /* destroyed while maximised, not by WM_MDIDESTROY */
         if (client && maxed_child(client) == h) {
-            unmax(client, h, FALSE);
-            frame_text(client);
-            DrawMenuBar(GetParent(client));
+            unmax(client, h, FALSE, FALSE);
+            frame_redraw(client, TRUE);
         }
         break;
     case WM_WINDOWPOSCHANGED:
@@ -1264,7 +1381,14 @@ HWND make_icon_title(HWND h)
         return 0;
     PW(t)->hwndOwner = h;
     title_place(t, PW(h));
-    set_window_pos(t, h, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOACTIVATE);
+    /* (a child icon's just above it: US46 on 3.1, an MDI child made
+       minimised, its title before it in the client's list) */
+    if (w->style & WS_CHILD) {
+        HWND prev = GetWindow(h, GW_HWNDPREV);
+        set_window_pos(t, prev ? prev : HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE |
+                       SWP_SHOWWINDOW | SWP_NOACTIVATE);
+    } else
+        set_window_pos(t, h, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOACTIVATE);
     return t;
 }
 

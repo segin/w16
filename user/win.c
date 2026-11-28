@@ -688,6 +688,14 @@ static void destroy_send(HWND h)
         void savebits_forget(HWND h);
         savebits_forget(h);
     }
+    /* a child with the focus gives it to its parent before its
+       WM_DESTROY (US46 on 3.1: a child of the window destroyed, with the
+       focus, WM_KILLFOCUS, the parent's WM_SETFOCUS, then WM_DESTROY) */
+    if (h == hwndFocus && (w->style & WS_CHILD) && w->hwndParent) {
+        set_focus(w->hwndParent);
+        if (!valid_wnd(h))
+            return;
+    }
     send_message(h, WM_DESTROY, 0, 0);
     /* the children not yet told, from the first each time: a WM_DESTROY
        can destroy or add windows */
@@ -740,7 +748,15 @@ static void destroy_free(HWND h, BOOL root)
 
 static void destroy_tree(HWND h)
 {
+    PWND w;
     destroy_send(h);
+    /* a child: the focus still in its tree (a window the focus went to
+       in the first pass) to its parent, before any WM_NCDESTROY (US46 on
+       3.1) */
+    if ((w = valid_wnd(h)) != 0 && (w->style & WS_CHILD) && w->hwndParent &&
+        hwndFocus && (hwndFocus == h || IsChild(h, hwndFocus)) &&
+        valid_wnd(w->hwndParent) && !(PW(w->hwndParent)->flags & WF_DESTROYING))
+        set_focus(w->hwndParent);
     destroy_free(h, TRUE);
 }
 
@@ -843,9 +859,21 @@ BOOL destroy_window(HWND h)
     wasvis = is_visible(w);
     rc = w->rcWindow;
     hadfocus = hwndFocus && (hwndFocus == h || IsChild(h, hwndFocus));
+    /* a child is hidden as ShowWindow(SW_HIDE) would: WM_SHOWWINDOW,
+       WM_SETVISIBLE, the move, then the focus to its parent if it has it
+       (not if a child of it has; US46 on 3.1); a top-level window
+       without the first two, its focus gone with the move */
+    if (wasvis && (w->style & WS_CHILD)) {
+        BOOL show_msgs(HWND h, BOOL show);
+        if (!show_msgs(h, FALSE))
+            return TRUE;
+    }
     if (wasvis)
         set_window_pos(h, 0, 0, 0, 0, 0, SWP_HIDEWINDOW | SWP_NOACTIVATE | SWP_NOMOVE |
                        SWP_NOSIZE | SWP_NOZORDER);
+    if (wasvis && (w = valid_wnd(h)) != 0 && (w->style & WS_CHILD) && h == hwndFocus && parent &&
+        valid_wnd(parent) && !(PW(parent)->flags & WF_DESTROYING))
+        set_focus(parent);
     if (!(w = valid_wnd(h)))
         return TRUE;
     if (hwndCapture && (h == hwndCapture || IsChild(h, hwndCapture)))
