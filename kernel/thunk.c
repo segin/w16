@@ -240,21 +240,28 @@ u32 __cdecl trace_ret_note(u16 ss, u16 sp, u16 ax, u16 dx)
                     s[n++] = hx[(ax >> (12 - 4 * j)) & 15];
                 s[n++] = '\r'; s[n++] = '\n'; s[n] = 0;
                 kdbg_file(s);
-                if (trace_dump && tpend[best].pseg && (u32)tpend[best].poff + 7 <=
-                    sel_lim16(tpend[best].pseg)) {
-                    char t[40];
-                    u16 FAR *q = MK_FP(tpend[best].pseg, tpend[best].poff);
-                    u16 k, v;
-                    n = 0;
-                    t[n++] = ' '; t[n++] = '='; t[n++] = '>';
-                    for (k = 0; k < 4; k++) {
-                        t[n++] = ' ';
-                        v = q[k];
-                        for (j = 0; j < 4; j++)
-                            t[n++] = hx[(v >> (12 - 4 * j)) & 15];
+                /* tracedump=1: 4 words; =N (2..64): N words, 16 a line */
+                {
+                    u16 nw = trace_dump > 64 ? 64 : trace_dump > 1 ? trace_dump : 4, k0;
+                    if (trace_dump && tpend[best].pseg)
+                        while (nw && (u32)tpend[best].poff + 2 * nw - 1 >
+                               sel_lim16(tpend[best].pseg))
+                            nw--;
+                    for (k0 = 0; trace_dump && tpend[best].pseg && k0 < nw; k0 += 16) {
+                        char t[96];
+                        u16 FAR *q = MK_FP(tpend[best].pseg, tpend[best].poff);
+                        u16 k, v;
+                        n = 0;
+                        t[n++] = ' '; t[n++] = '='; t[n++] = '>';
+                        for (k = k0; k < nw && k < k0 + 16; k++) {
+                            t[n++] = ' ';
+                            v = q[k];
+                            for (j = 0; j < 4; j++)
+                                t[n++] = hx[(v >> (12 - 4 * j)) & 15];
+                        }
+                        t[n++] = '\r'; t[n++] = '\n'; t[n] = 0;
+                        kdbg_file(t);
                     }
-                    t[n++] = '\r'; t[n++] = '\n'; t[n] = 0;
-                    kdbg_file(t);
                 }
             }
         }
