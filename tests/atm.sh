@@ -53,9 +53,13 @@
 #            and SYSTEM\ATMSYS.DRV and ATM32.NDL, the fonts and PFM\,
 #            ACROREAD.INI); ATM.INI's paths are made each side's, and
 #            SYSTEM.INI gets Setup's system.drv=atmsys.drv and
-#            atm.system.drv=system.drv. Reader started, its document
-#            compared, Reader closed and Windows ended as in acro
-#            (OUTDIR/reader-cmp.png, reader-diff.png). Before w16's GDI
+#            atm.system.drv=system.drv. Reader started, closed and
+#            Windows ended as in acro; its document is compared by its
+#            red link text's pixels (w16 within 10% of 3.1): with no
+#            Times or Helvetica Type 1 face Reader draws them with
+#            Multiple Master instances taken from the TrueType faces
+#            they map to, w16's own on w16 (OUTDIR/reader-cmp.png,
+#            reader-diff.png). Before w16's GDI
 #            exports had the frame ATM 3.01 decodes and moves
 #            (ARCHITECTURE.md 11.13:
 #            mov bp,sp as 8B EC, no AX load after it) it said "Cannot
@@ -121,8 +125,14 @@ windir() { [ "$1" = ref ] && echo WINDOWS || echo W16; }
 # show it (3.1's links, red text in its Type 1 face drawn through ATM),
 # and the document pane (the page, its outline-pane edge, the vertical
 # scroll bar) must be the same pixel for pixel: no w16 artwork in it; the
-# status bar's and the captions' text is in w16's own fonts. Then Reader
-# closed and Windows ended on both, w16 without a fault
+# status bar's and the captions' text is in w16's own fonts. With
+# Reader's own ATM (part reader, no Times or Helvetica among its Type 1
+# faces) Reader takes the Multiple Master instances it draws them with
+# from the TrueType fonts Times New Roman, Arial and Helvetica map to
+# (w16's own faces, Microsoft's on 3.1), so its text there differs
+# slightly in weight and width: the red link text's pixels are counted
+# instead (w16 within 10% of 3.1). Then Reader closed and Windows ended
+# on both, w16 without a fault
 pane=490x380+148+70
 red() { convert "$1" -crop $pane +repage -fill white +opaque red \
             -fill black -opaque red -negate -format '%[fx:round(w*h*mean)]' info: 2>/dev/null ||
@@ -149,8 +159,15 @@ document() {
         done
         nd=$(compare -metric AE "$out/$1-ref-pane.png" "$out/$1-w16-pane.png" null: 2>&1 | sed 's/ .*//') || :
         compare "$out/$1-ref-pane.png" "$out/$1-w16-pane.png" "$out/$1-diff.png" 2>/dev/null || :
+        rb=$(red "$b")
         if [ "$ra" -lt 1000 ]; then
             echo "FAIL atm $1: 3.1 shows no document ($a)"; rc=1
+        elif [ "$1" = reader ]; then
+            if [ $((rb * 10)) -lt $((ra * 9)) ] || [ $((rb * 10)) -gt $((ra * 11)) ]; then
+                echo "FAIL atm $1: Reader shows no document through $2 on w16 ($rb red pixels of link text, 3.1 $ra; $out/$1-cmp.png)"; rc=1
+            else
+                echo "ok   atm $1: Acrobat Reader 2.0 shows its help document through $2 as on 3.1 ($rb red pixels of link text, 3.1 $ra; the pane ${nd:-?} pixels off, $out/$1-diff.png), closes, Windows ends"
+            fi
         elif [ "$nd" != 0 ]; then
             echo "FAIL atm $1: Reader's document pane differs from 3.1's in ${nd:-?} pixels ($out/$1-diff.png, $out/$1-cmp.png)"; rc=1
         else

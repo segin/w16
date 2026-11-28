@@ -255,7 +255,8 @@ skipped without the images; part `reader`: Reader's own private ATM 3.01
 alone, as Reader's Setup installed it, from `$W16_ACROATM_DIR`, default
 `~/Downloads/acroatm` (the drive's `ACROREAD/` and the Windows directory's
 files in a directory of any name holding ATM.INI, `SYSTEM/ATMSYS.DRV` and
-`ATM32.NDL`, the fonts, `PFM/` and ACROREAD.INI), the same checks,
+`ATM32.NDL`, the fonts, `PFM/` and ACROREAD.INI), the same checks but
+the document compared by its red link text's pixels (w16 within 10%),
 `OUTDIR/reader-cmp.png`; it needs no disk images and is skipped without
 its files; the boot-test case `atm`),
 `tests/dropin.sh`'s `DROPIN_FLOPPY="IMG ..."` mounts copies of disk
