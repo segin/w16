@@ -24,16 +24,20 @@
 #            $W16_ACROREAD_DIR/FONTS and their .PFM and .MMM files in
 #            FONTS/PFM, put in the Windows directory and listed in
 #            ATM.INI's [Fonts] and [MMFonts] as Reader's Setup does).
-#            Both sides must show the document: its links, red text in a
-#            Type 1 face that ATM draws, are counted in the document pane
-#            (w16 within 10% of 3.1; OUTDIR/acro-cmp.png has the two
-#            screens side by side). Before ATM's interoperability
-#            interface (ARCHITECTURE.md 11.13: LoadModule's and
-#            CreateDC's entries, the first instructions of the GDI
-#            functions it hooks) Reader said "Adobe Type Manager was not
-#            found." on w16. Not compared yet: the page's place (w16
-#            shows no vertical scroll bar and no status bar there) and
-#            the spacing of ATM's text
+#            Both sides must show the document (3.1's links, red text in
+#            a Type 1 face that ATM draws, in the document pane), and the
+#            document pane, 490x380+148+70 (the page, the vertical
+#            scroll bar), must be the same pixel for pixel, the pointer
+#            moved off it (OUTDIR/acro-cmp.png has the two screens side
+#            by side, acro-diff.png the pane's differences). Before
+#            ATM's interoperability interface (ARCHITECTURE.md 11.13:
+#            LoadModule's and CreateDC's entries, the first instructions
+#            of the GDI functions it hooks) Reader said "Adobe Type
+#            Manager was not found." on w16; then its page sat 9 pixels
+#            lower and to the right without its vertical scroll bar and
+#            status bar (USER's WM_NCCALCSIZE, US44), its text was
+#            TrueType's, not ATM's (GDI's device fonts), and coloured
+#            text lost runs of letters (VGA.DRV's BitBlt)
 #
 # The disks are never in the repository: $W16_ATM_DIR (default
 # ~/Downloads/atm) must hold DISK1.IMG and DISK2.IMG, the two 1.44 MB
@@ -158,20 +162,25 @@ acro)
     elif grep -q '^w16: exception' "$out/acro-w16/work/c/OUT.TXT" 2>/dev/null; then
         echo "FAIL atm acro: $(grep -m1 '^w16: exception' "$out/acro-w16/work/c/OUT.TXT")"; rc=1
     else
-        # the document's links, red text in its Type 1 face drawn through
-        # ATM, counted in the document pane: the page sits elsewhere on
-        # w16 (ARCHITECTURE.md 11.13), so counts are compared, not pixels
-        red() { convert "$1" -crop 490x380+148+70 +repage -fill white +opaque red \
+        # the document pane (the page, its outline-pane edge, the vertical
+        # scroll bar) pixel for pixel: no w16 artwork in it (the pointer
+        # was moved off it); the status bar's and the captions' text is in
+        # w16's own fonts. 3.1's links, red text in its Type 1 face drawn
+        # through ATM, must be there
+        pane=490x380+148+70
+        red() { convert "$1" -crop $pane +repage -fill white +opaque red \
                     -fill black -opaque red -negate -format '%[fx:round(w*h*mean)]' info: 2>/dev/null ||
                     echo 0; }
         convert "$a" "$b" +append "$out/acro-cmp.png" 2>/dev/null || :
-        ra=$(red "$a") rb=$(red "$b")
+        ra=$(red "$a")
+        nd=$(compare -metric AE -extract $pane "$a" "$b" null: 2>&1 | sed 's/ .*//') || :
+        compare -extract $pane "$a" "$b" "$out/acro-diff.png" 2>/dev/null || :
         if [ "$ra" -lt 1000 ]; then
             echo "FAIL atm acro: 3.1 shows no document ($a)"; rc=1
-        elif [ $((rb * 10)) -lt $((ra * 9)) ] || [ $((rb * 10)) -gt $((ra * 11)) ]; then
-            echo "FAIL atm acro: Reader shows no document through ATM on w16 ($rb red pixels of link text, 3.1 $ra; $out/acro-cmp.png)"; rc=1
+        elif [ "$nd" != 0 ]; then
+            echo "FAIL atm acro: Reader's document pane differs from 3.1's in ${nd:-?} pixels ($out/acro-diff.png, $out/acro-cmp.png)"; rc=1
         else
-            echo "ok   atm acro: Acrobat Reader 2.0 shows its help document through ATM as on 3.1 ($rb red pixels of link text, 3.1 $ra; $out/acro-cmp.png)"
+            echo "ok   atm acro: Acrobat Reader 2.0 shows its help document through ATM as on 3.1, the document pane pixel for pixel ($ra red pixels of link text; $out/acro-cmp.png)"
         fi
     fi ;;
 *) echo "atm.sh: no part $p" >&2; exit 2 ;;
