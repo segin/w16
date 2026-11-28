@@ -68,7 +68,9 @@ CheckCursor, 400-403 PExtTextOut, PStrBlt, RExtTextOut, RStrBlt (here
 ExtTextOut and StrBlt), 500 UserRepaintDisable, 501 and 502 (no names).
 The driver imports KERNEL's `__A000H`, `__AHINCR`, `__WINFLAGS`,
 `__0040H`, and GetProfileInt and WriteProfileString (mouse trails' WIN.INI
-setting; Microsoft's imports them too).
+setting; Microsoft's imports them too), and GetSelectorLimit (BitBlt
+reads a source line past bmWidthBytes up to its selector's limit, as
+Adobe Type Manager's glyph images need: blt.c).
 
 What crosses the interface was observed with **VGREC**
 (`tests/vgaprobe.sh -l`, `make vgaprobes`): a recording DISPLAY in front

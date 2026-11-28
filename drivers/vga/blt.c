@@ -21,27 +21,45 @@
 static BYTE srow[4][ROWB];
 static BYTE tmp[4][ROWB];
 
+DWORD __far __pascal GetSelectorLimit(WORD sel);    /* KERNEL.188 */
+
+/* the last source selector's limit (each BitBlt asks again) */
+static WORD lim_sel;
+static DWORD lim_val;
+
 /* nb bytes of source plane p of line y, bit 7 of byte i being pixel
-   off + 8 i (pixels outside the line are 0); caller selects VGA plane */
+   off + 8 i (pixels left of the line are 0); caller selects VGA plane.
+   Bytes right of bmWidthBytes are read as they are, up to the segment's
+   end: Adobe Type Manager hands BitBlt PBITMAPs whose bmBits, bmWidth and
+   bmHeight are made up so that the source rectangle lands on its glyph
+   image (bmWidthBytes the image's, bmWidth the source x plus the width),
+   which 3.1's driver draws; w16 took the bytes past bmWidthBytes as 0
+   and Acrobat Reader's coloured text through ATM lost pieces */
 static void fetch_raw(SURF *s, int y, int p, int off, int nb, BYTE *out)
 {
     BYTE __far *l = surf_line(s, y, p);
-    int i, idx, sh, wb = s->wbytes;
+    int i, idx, sh;
+    DWORD lim, lo = OFFSETOF(l);
     BYTE b0, b1;
+    if (SELECTOROF(l) != lim_sel) {
+        lim_sel = SELECTOROF(l);
+        lim_val = GetSelectorLimit(lim_sel);
+    }
+    lim = lim_val;
     idx = off >= 0 ? off >> 3 : -((-off + 7) >> 3);
     sh = off - idx * 8;
     if (!sh) {
-        if (idx >= 0 && idx + nb <= wb) {
+        if (idx >= 0 && lo + idx + nb - 1 <= lim) {
             memcpyf(out, l + idx, (WORD)nb);
             return;
         }
         for (i = 0; i < nb; i++, idx++)
-            out[i] = idx >= 0 && idx < wb ? l[idx] : 0;
+            out[i] = idx >= 0 && lo + idx <= lim ? l[idx] : 0;
         return;
     }
     for (i = 0; i < nb; i++, idx++) {
-        b0 = idx >= 0 && idx < wb ? l[idx] : 0;
-        b1 = idx + 1 >= 0 && idx + 1 < wb ? l[idx + 1] : 0;
+        b0 = idx >= 0 && lo + idx <= lim ? l[idx] : 0;
+        b1 = idx + 1 >= 0 && lo + idx + 1 <= lim ? l[idx + 1] : 0;
         out[i] = (BYTE)((b0 << sh) | (b1 >> (8 - sh)));
     }
 }
@@ -480,6 +498,7 @@ WORD EXPORT BitBlt(LPVOID lpDst, short dx, short dy, LPVOID lpSrc, short sx, sho
     }
     if (uses_pat(rop))
         pattern_planes(brush, dm, D.planes == 1, pat, NULL, NULL);
+    lim_sel = 0;
     blt(&D, r.left, r.top, hasS ? &S : NULL, sx, sy, r.right - r.left, r.bottom - r.top,
         rop, uses_pat(rop) ? pat : NULL, dm);
     if (scr)

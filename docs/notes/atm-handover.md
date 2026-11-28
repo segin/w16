@@ -6,8 +6,8 @@
   `tests/atm.sh`), and now runs: ATMSYS.DRV hooks w16's KERNEL LoadModule,
   sees GDI load, hooks w16's GDI, loads ATM32.DLL when USER creates the
   display's DC, and Acrobat Reader 2.0 shows its help document with its
-  Type 1 text drawn through ATM (part acro: a real check now, the red link
-  text counted in the document pane against 3.1's).
+  Type 1 text drawn through ATM (part acro: the document pane compared
+  with 3.1's pixel for pixel; GDI takes ATM's faces as device fonts).
 - The interface ATM checks, how it was observed, what w16 carries and
   what w16's code behind it does: ARCHITECTURE.md 11.13 (an
   interoperability interface, the user's decision: minimal bytes learnt at
@@ -33,14 +33,18 @@
 
 ## Open (next steps)
 
-1. Reader's page on w16 sits 9 px lower and to the right: Reader's
-   vertical scroll bar and its status bar ("1 of 18", "100%") are missing
-   on w16 (USER or Reader's layout; not looked into: another agent works
-   in USER). Compare atmtest/acro-cmp.png.
-2. ATM's text spacing differs slightly from 3.1's (same glyphs, other
-   advances; GDI's GetCharWidth/GetTextExtent/ExtTextOut with ATM's
-   realized fonts, the DDK's device-font interface). ™ (99h) shows another
-   glyph, also in Reader's outline pane (a raster face: GDI's mapping).
+1. Done (branch acrodisp): Reader's display now matches 3.1's; the acro
+   part compares the document pane pixel for pixel. Causes: USER sent
+   WM_NCCALCSIZE with wParam FALSE from SetWindowPos (Reader's page view
+   lays out its scroll bar and status bar there: US45, boot-test case
+   nccalc); GDI never used a driver's device fonts, which is how ATM
+   provides its Type 1 faces (Reader's text was TrueType, the trademark
+   sign another glyph); VGA.DRV's BitBlt read no source byte past
+   bmWidthBytes (ATM's glyph-image PBITMAPs); EnableScrollBar was a stub.
+   ARCHITECTURE.md 11.13, 10.4. Tracing Reader: it is a self-loading
+   program; KERNEL's EntryAddrProc now binds traced imports too.
+2. Still different on w16's tree: w16's own fonts and art (the caption,
+   the status bar's text in w16's small font).
 3. Not checked: ATM's Control Panel (ATMCNTRL.EXE) showing ATM on, Type 1
    text in Write or other programs, printing (ATM hooks StartDoc..AbortDoc).
 4. Two other pairs of GDI exports share their code (CreateBitmap and

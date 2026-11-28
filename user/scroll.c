@@ -15,8 +15,10 @@
 
 typedef struct SBINFO {
     int min, max, pos;
-    WORD disabled;              /* shown with nothing to scroll (no thumb,
-                                   greyed arrows): sb_show_disabled */
+    WORD disabled;              /* 1: shown with nothing to scroll (no
+                                   thumb, greyed arrows): sb_show_disabled;
+                                   100h, 200h: EnableScrollBar's left/up
+                                   and right/down arrows disabled */
 } SBINFO;
 
 typedef struct SBS {            /* a window's two bars (WND.scroll) */
@@ -99,9 +101,13 @@ void draw_scrollbar(HDC hdc, RECT *rc, BOOL vert, SBINFO *s)
     int thick = vert ? rc->right - rc->left : rc->bottom - rc->top;
     int arrow = vert ? sysmet[SM_CYVSCROLL] : sysmet[SM_CXHSCROLL];
     int t, ath = thick;         /* the arrows' thickness */
-    int g = s->disabled && bmArrow[8] ? 8 : 0;      /* greyed arrows */
+    int g, g1, g2;              /* greyed: all, the left/up arrow, the other */
     load_arrows();
-    g = s->disabled && bmArrow[8] ? 8 : 0;
+    g = (s->disabled & 1) || (s->disabled & 0x300) == 0x300 ? 8 : 0;
+    g1 = (g || (s->disabled & 0x100)) && bmArrow[8] ? 8 : 0;
+    g2 = (g || (s->disabled & 0x200)) && bmArrow[8] ? 8 : 0;
+    if (!bmArrow[8])
+        g = 0;
     if (len < 2 * arrow + 2)
         arrow = len > 2 ? (len - 2) / 2 : 0;
     /* a bar thicker than the arrows: they keep their size at the near
@@ -117,24 +123,24 @@ void draw_scrollbar(HDC hdc, RECT *rc, BOOL vert, SBINFO *s)
         fillc(hdc, rc->right - arrow, rc->top + ath, arrow, thick - ath, COLOR_WINDOWFRAME);
     }
     if (vert) {
-        blt(hdc, rc->left, rc->top, ath, arrow, bmArrow[g + 0]);
-        blt(hdc, rc->left, rc->bottom - arrow, ath, arrow, bmArrow[g + 1]);
+        blt(hdc, rc->left, rc->top, ath, arrow, bmArrow[g1 + 0]);
+        blt(hdc, rc->left, rc->bottom - arrow, ath, arrow, bmArrow[g2 + 1]);
         /* disabled: a white shaft (3.1, File Manager's tree; UNVERIFIED
            that it is the window colour) */
         fillc(hdc, rc->left, rc->top + arrow, thick, len - 2 * arrow, g ? COLOR_WINDOW : COLOR_SCROLLBAR);
         fillc(hdc, rc->left, rc->top + arrow, 1, len - 2 * arrow, COLOR_WINDOWFRAME);
         fillc(hdc, rc->right - 1, rc->top + arrow, 1, len - 2 * arrow, COLOR_WINDOWFRAME);
-        if (s->max > s->min && len > 3 * arrow - 2) {
+        if (!g && s->max > s->min && len > 3 * arrow - 2) {
             t = thumb_pos(len, arrow, s);
             draw_thumb(hdc, rc->left, rc->top + t, thick, arrow);
         }
     } else {
-        blt(hdc, rc->left, rc->top, arrow, ath, bmArrow[g + 3]);
-        blt(hdc, rc->right - arrow, rc->top, arrow, ath, bmArrow[g + 2]);
+        blt(hdc, rc->left, rc->top, arrow, ath, bmArrow[g1 + 3]);
+        blt(hdc, rc->right - arrow, rc->top, arrow, ath, bmArrow[g2 + 2]);
         fillc(hdc, rc->left + arrow, rc->top, len - 2 * arrow, thick, g ? COLOR_WINDOW : COLOR_SCROLLBAR);
         fillc(hdc, rc->left + arrow, rc->top, len - 2 * arrow, 1, COLOR_WINDOWFRAME);
         fillc(hdc, rc->left + arrow, rc->bottom - 1, len - 2 * arrow, 1, COLOR_WINDOWFRAME);
-        if (s->max > s->min && len > 3 * arrow - 2) {
+        if (!g && s->max > s->min && len > 3 * arrow - 2) {
             t = thumb_pos(len, arrow, s);
             draw_thumb(hdc, rc->left + t, rc->top, arrow, thick);
         }
@@ -273,8 +279,8 @@ void WINAPI SetScrollRange(HWND hwnd, int bar, int min, int max, BOOL redraw)
     WORD was;
     if (!s)
         return;
-    was = s->disabled;
-    s->disabled = 0;
+    was = s->disabled & 1;
+    s->disabled &= ~1;
     s->min = min;
     s->max = max;
     if (s->pos < min)
@@ -329,15 +335,48 @@ void sb_show_disabled(HWND hwnd, int bar)
     if (!s || bar == SB_CTL)
         return;
     s->min = s->max = s->pos = 0;
-    if (s->disabled && (w->style & f))
+    if ((s->disabled & 1) && (w->style & f))
         return;
-    s->disabled = 1;
+    s->disabled |= 1;
     if (!(w->style & f)) {
         w->style |= f;
         set_window_pos(hwnd, 0, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
                        SWP_NOACTIVATE | SWP_FRAMECHANGED);
     } else
         redraw_bar(hwnd, bar);
+}
+
+/* EnableScrollBar (USER.482; 3.1 SDK): a window's bar (SB_HORZ, SB_VERT,
+   SB_BOTH) or a scroll-bar control (SB_CTL), its arrows disabled
+   (ESB_DISABLE_LTUP 1, ESB_DISABLE_RTDN 2, both 3) or enabled (0); TRUE
+   when anything changed. Both disabled, the bar is drawn as one with
+   nothing to scroll: greyed arrows, a white shaft, no thumb (3.1:
+   Acrobat Reader 2.0's status bar disables its horizontal bar so;
+   UNVERIFIED: one arrow alone, drawn greyed here), and a press on it, or
+   on a disabled arrow, does nothing. The range and position are kept. */
+BOOL WINAPI EnableScrollBar(HWND hwnd, int which, UINT arrows)
+{
+    BOOL changed = FALSE;
+    int i;
+    for (i = 0; i < 2; i++) {
+        int bar = which == SB_BOTH ? (i ? SB_VERT : SB_HORZ) : which;
+        PWND w;
+        SBINFO *s;
+        WORD was;
+        if ((i && which != SB_BOTH) || bar > SB_CTL)
+            break;
+        s = info(hwnd, bar, &w);
+        if (!s)
+            continue;
+        was = s->disabled;
+        s->disabled = (s->disabled & ~0x300) | ((arrows & 3) << 8);
+        if (s->disabled != was) {
+            changed = TRUE;
+            if (bar == SB_CTL || (w->style & (bar == SB_VERT ? WS_VSCROLL : WS_HSCROLL)))
+                redraw_bar(hwnd, bar);
+        }
+    }
+    return changed;
 }
 
 void WINAPI GetScrollRange(HWND hwnd, int bar, int __far *min, int __far *max)
@@ -549,6 +588,10 @@ void track_scrollbar(HWND hwnd, HWND notify, int bar, RECT *rc, POINT pt)
     RECT near_, arect;
     BOOL in = TRUE, line = part == SB_LINEUP || part == SB_LINEDOWN;
     UINT tid = 0;
+    /* (disabled: EnableScrollBar) */
+    if ((s->disabled & 0x300) == 0x300 || (part == SB_LINEUP && (s->disabled & 0x100)) ||
+        (part == SB_LINEDOWN && (s->disabled & 0x200)))
+        return;
     SetCapture(hwnd);
     if (part != SB_THUMBTRACK) {
         /* an arrow or the shaft held down (3.1, US26): the code sent at

@@ -109,10 +109,13 @@ void nc_calcsize(PWND w, RECT *r)
     }
     if (has_menu(w))
         r->top += menu_bar_height(w, r->right - r->left) ;
+    /* a bar's outer line on the frame's, if there is one (US45 on 3.1:
+       a borderless 100 x 80 child with both bars has an 83 x 63 client
+       area) */
     if (w->style & WS_VSCROLL)
-        r->right -= sysmet[SM_CXVSCROLL] - sysmet[SM_CXBORDER];
+        r->right -= sysmet[SM_CXVSCROLL] - (fx ? sysmet[SM_CXBORDER] : 0);
     if (w->style & WS_HSCROLL)
-        r->bottom -= sysmet[SM_CYHSCROLL] - sysmet[SM_CYBORDER];
+        r->bottom -= sysmet[SM_CYHSCROLL] - (fy ? sysmet[SM_CYBORDER] : 0);
     if (r->bottom < r->top)
         r->bottom = r->top;
     if (r->right < r->left)

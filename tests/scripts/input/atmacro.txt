@@ -1,9 +1,10 @@
 ; Acrobat Reader 2.0 with Adobe Type Manager 3.0 (tests/atm.sh): started
 ; from Program Manager's File > Run with its help document; on 3.1 it
-; shows the document's first page, on w16 (2026-11-28) the box "Adobe
-; Type Manager was not found." Then Alt+F4 closes Reader (on w16 its
-; window procedure faulted while its document window was destroyed,
-; 2026-11-28) and Alt+F4 and Return end Windows from Program Manager
+; shows the document's first page; on w16 before ATM's interoperability
+; interface (2026-11-28) the box "Adobe Type Manager was not found." Then
+; Alt+F4 closes Reader (on w16 its window procedure faulted while its
+; document window was destroyed, 2026-11-28) and Alt+F4 and Return end
+; Windows from Program Manager
 key alt+f
 sleep 1
 key r

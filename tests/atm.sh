@@ -24,21 +24,26 @@
 #            $W16_ACROREAD_DIR/FONTS and their .PFM and .MMM files in
 #            FONTS/PFM, put in the Windows directory and listed in
 #            ATM.INI's [Fonts] and [MMFonts] as Reader's Setup does).
-#            Both sides must show the document: its links, red text in a
-#            Type 1 face that ATM draws, are counted in the document pane
-#            (w16 within 10% of 3.1; OUTDIR/acro-cmp.png has the two
-#            screens side by side). Then Alt+F4 closes Reader and Alt+F4
-#            and Return end Windows: both sides must end Windows, w16
-#            without an exception and with code 0000 (Reader's document
-#            window faulted in its window procedure as it was destroyed:
-#            USER sent each child WM_NCDESTROY right after its
-#            WM_DESTROY, US44). Before ATM's interoperability
-#            interface (ARCHITECTURE.md 11.13: LoadModule's and
-#            CreateDC's entries, the first instructions of the GDI
-#            functions it hooks) Reader said "Adobe Type Manager was not
-#            found." on w16. Not compared yet: the page's place (w16
-#            shows no vertical scroll bar and no status bar there) and
-#            the spacing of ATM's text
+#            Both sides must show the document (3.1's links, red text in
+#            a Type 1 face that ATM draws, in the document pane), and the
+#            document pane, 490x380+148+70 (the page, the vertical
+#            scroll bar), must be the same pixel for pixel but for the
+#            pointer's square in the screen's middle (OUTDIR/acro-cmp.png
+#            has the two screens side by side, acro-diff.png the pane's
+#            differences). Then Alt+F4
+#            closes Reader and Alt+F4 and Return end Windows: both sides
+#            must end Windows, w16 without an exception and with code
+#            0000 (Reader's document window faulted in its window
+#            procedure as it was destroyed: USER sent each child
+#            WM_NCDESTROY right after its WM_DESTROY, US44). Before
+#            ATM's interoperability interface (ARCHITECTURE.md 11.13:
+#            LoadModule's and CreateDC's entries, the first instructions
+#            of the GDI functions it hooks) Reader said "Adobe Type
+#            Manager was not found." on w16; then its page sat 9 pixels
+#            lower and to the right without its vertical scroll bar and
+#            status bar (USER's WM_NCCALCSIZE, US45), its text was
+#            TrueType's, not ATM's (GDI's device fonts), and coloured
+#            text lost runs of letters (VGA.DRV's BitBlt)
 #   reader   Acrobat Reader 2.0's own private ATM 3.01, as Reader's Setup
 #            installs it, without ATM 3.0: $W16_ACROATM_DIR (default
 #            ~/Downloads/acroatm) holds what Setup left on the drive,
@@ -49,8 +54,10 @@
 #            ACROREAD.INI); ATM.INI's paths are made each side's, and
 #            SYSTEM.INI gets Setup's system.drv=atmsys.drv and
 #            atm.system.drv=system.drv. Reader started, its document
-#            counted, Reader closed and Windows ended as in acro. Before w16's GDI exports had
-#            the frame ATM 3.01 decodes and moves (ARCHITECTURE.md 11.13:
+#            compared, Reader closed and Windows ended as in acro
+#            (OUTDIR/reader-cmp.png, reader-diff.png). Before w16's GDI
+#            exports had the frame ATM 3.01 decodes and moves
+#            (ARCHITECTURE.md 11.13:
 #            mov bp,sp as 8B EC, no AX load after it) it said "Cannot
 #            install ATM system hooks." on w16; with the first alone w16
 #            faulted in Escape called through ATM's copy of its frame
@@ -110,11 +117,14 @@ files() {
 }
 side() { [ "$1" = ref ] && echo "-r -3" || echo "-T $root/build/w16 -3"; }
 windir() { [ "$1" = ref ] && echo WINDOWS || echo W16; }
-# Reader's document on both sides (part P, the ATM named N): its links,
-# red text in its Type 1 face drawn through ATM, counted in the document
-# pane: the page sits elsewhere on w16 (ARCHITECTURE.md 11.13), so counts
-# are compared, not pixels
-red() { convert "$1" -crop 490x380+148+70 +repage -fill white +opaque red \
+# Reader's document on both sides (part P, the ATM named N): both must
+# show it (3.1's links, red text in its Type 1 face drawn through ATM),
+# and the document pane (the page, its outline-pane edge, the vertical
+# scroll bar) must be the same pixel for pixel: no w16 artwork in it; the
+# status bar's and the captions' text is in w16's own fonts. Then Reader
+# closed and Windows ended on both, w16 without a fault
+pane=490x380+148+70
+red() { convert "$1" -crop $pane +repage -fill white +opaque red \
             -fill black -opaque red -negate -format '%[fx:round(w*h*mean)]' info: 2>/dev/null ||
             echo 0; }
 document() {
@@ -129,13 +139,22 @@ document() {
         echo "FAIL atm $1: Reader closed and Windows ended on 3.1, not on w16 ($out/$1-w16, 02-closed.png)"; rc=1
     else
         convert "$a" "$b" +append "$out/$1-cmp.png" 2>/dev/null || :
-        ra=$(red "$a") rb=$(red "$b")
+        ra=$(red "$a")
+        # (the pointer masked: it stays where DOSBox-X put it, the screen's
+        # middle, on the page; real mouse motion does not reach the guest
+        # there, TESTING.md)
+        for s in ref w16; do
+            convert "$out/$1-$s/01-reader.png" -fill black -draw 'rectangle 296,216 343,263' \
+                -crop $pane +repage "$out/$1-$s-pane.png" 2>/dev/null || :
+        done
+        nd=$(compare -metric AE "$out/$1-ref-pane.png" "$out/$1-w16-pane.png" null: 2>&1 | sed 's/ .*//') || :
+        compare "$out/$1-ref-pane.png" "$out/$1-w16-pane.png" "$out/$1-diff.png" 2>/dev/null || :
         if [ "$ra" -lt 1000 ]; then
             echo "FAIL atm $1: 3.1 shows no document ($a)"; rc=1
-        elif [ $((rb * 10)) -lt $((ra * 9)) ] || [ $((rb * 10)) -gt $((ra * 11)) ]; then
-            echo "FAIL atm $1: Reader shows no document through $2 on w16 ($rb red pixels of link text, 3.1 $ra; $out/$1-cmp.png)"; rc=1
+        elif [ "$nd" != 0 ]; then
+            echo "FAIL atm $1: Reader's document pane differs from 3.1's in ${nd:-?} pixels ($out/$1-diff.png, $out/$1-cmp.png)"; rc=1
         else
-            echo "ok   atm $1: Acrobat Reader 2.0 shows its help document through $2 as on 3.1 ($rb red pixels of link text, 3.1 $ra; $out/$1-cmp.png), closes, Windows ends"
+            echo "ok   atm $1: Acrobat Reader 2.0 shows its help document through $2 as on 3.1, the document pane pixel for pixel ($ra red pixels of link text; $out/$1-cmp.png), closes, Windows ends"
         fi
     fi
 }

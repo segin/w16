@@ -509,8 +509,13 @@ static int target(module FAR *m, const ne_reloc FAR *rr, u16 *tsel, u16 *toff)
             return thunk_make(name, rr->t2, NULL, tsel, toff);
         }
         if (tm && mod_find_name(tm, imported_name(m, rr->t2), &ord) &&
-            module_entry(tm, ord, tsel, toff, &is_const))
+            module_entry(tm, ord, tsel, toff, &is_const)) {
+            /* imports by name are traced too (Acrobat Reader's DLLs
+               import USER's functions so) */
+            if (!is_const && trace_wanted(name, ord & 0x7FFF))
+                thunk_trace(name, ord & 0x7FFF, tsel, toff);
             return 1;
+        }
         return thunk_make(name, 0, imported_name(m, rr->t2), tsel, toff);
 
     default:
@@ -1088,6 +1093,9 @@ u32 __cdecl __far sl_entry_c(u16 hblock, u16 entry, u16 FAR *rec)
         sel = 0xFFFF;
     else if (!sel)
         off = 0;
+    else if (trace_wanted(m->name, entry))
+        thunk_trace(m->name, entry, &sel, &off);   /* [w16] trace=: a
+                                    self-loader's imports (Acrobat Reader) */
     t = m->ne_sel;
     for (b = MDB_W(t, MDB_ENTRY); b; b = MDB_W(t, b + 4))
         if (entry > MDB_W(t, b) && entry <= MDB_W(t, b + 2)) {
