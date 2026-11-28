@@ -27,7 +27,12 @@
 #            Both sides must show the document: its links, red text in a
 #            Type 1 face that ATM draws, are counted in the document pane
 #            (w16 within 10% of 3.1; OUTDIR/acro-cmp.png has the two
-#            screens side by side). Before ATM's interoperability
+#            screens side by side). Then Alt+F4 closes Reader and Alt+F4
+#            and Return end Windows: both sides must end Windows, w16
+#            without an exception and with code 0000 (Reader's document
+#            window faulted in its window procedure as it was destroyed:
+#            USER sent each child WM_NCDESTROY right after its
+#            WM_DESTROY, US44). Before ATM's interoperability
 #            interface (ARCHITECTURE.md 11.13: LoadModule's and
 #            CreateDC's entries, the first instructions of the GDI
 #            functions it hooks) Reader said "Adobe Type Manager was not
@@ -157,6 +162,11 @@ acro)
     if [ ! -f "$a" ] || [ ! -f "$b" ]; then echo "FAIL atm acro: no screens ($out/acro-ref, acro-w16)"; rc=1
     elif grep -q '^w16: exception' "$out/acro-w16/work/c/OUT.TXT" 2>/dev/null; then
         echo "FAIL atm acro: $(grep -m1 '^w16: exception' "$out/acro-w16/work/c/OUT.TXT")"; rc=1
+    elif ! grep -q '^Windows ended' "$out/acro-ref/input.log" 2>/dev/null; then
+        echo "FAIL atm acro: Windows 3.1 did not end after Reader was closed ($out/acro-ref)"; rc=1
+    elif ! grep -q '^Windows ended' "$out/acro-w16/input.log" 2>/dev/null ||
+         ! grep -q '^w16: back to DOS, code 0000' "$out/acro-w16/work/c/OUT.TXT" 2>/dev/null; then
+        echo "FAIL atm acro: Reader closed and Windows ended on 3.1, not on w16 ($out/acro-w16, 02-closed.png)"; rc=1
     else
         # the document's links, red text in its Type 1 face drawn through
         # ATM, counted in the document pane: the page sits elsewhere on
@@ -171,7 +181,7 @@ acro)
         elif [ $((rb * 10)) -lt $((ra * 9)) ] || [ $((rb * 10)) -gt $((ra * 11)) ]; then
             echo "FAIL atm acro: Reader shows no document through ATM on w16 ($rb red pixels of link text, 3.1 $ra; $out/acro-cmp.png)"; rc=1
         else
-            echo "ok   atm acro: Acrobat Reader 2.0 shows its help document through ATM as on 3.1 ($rb red pixels of link text, 3.1 $ra; $out/acro-cmp.png)"
+            echo "ok   atm acro: Acrobat Reader 2.0 shows its help document through ATM as on 3.1 ($rb red pixels of link text, 3.1 $ra; $out/acro-cmp.png), closes, Windows ends"
         fi
     fi ;;
 *) echo "atm.sh: no part $p" >&2; exit 2 ;;
