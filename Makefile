@@ -3054,6 +3054,14 @@ $(DOS)/US42.EXE: $(B)/tests/start.o $(B)/tests/us42.o tests/apps/app.lnk
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/us42.map file { $(B)/tests/start.o $(B)/tests/us42.o }
 dos: $(DOS)/US42.EXE
+# US44: DestroyWindow's WM_DESTROY and WM_NCDESTROY through a tree, WM_MDIDESTROY
+# (tests/apps/us44.c; Acrobat Reader 2.0's close)
+$(B)/tests/us44.o: tests/apps/us44ref.h tests/apps/tklog.h
+$(DOS)/US44.EXE: $(B)/tests/start.o $(B)/tests/us44.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/us44.map file { $(B)/tests/start.o $(B)/tests/us44.o }
+dos: $(DOS)/US44.EXE
 # US43: Alt+Tab, Alt+Esc and the switch box under real keys (tests/apps/us43.c)
 $(B)/tests/us43/us43-1.ico: tests/apps/us43icons.py tools/mkicons.py
 	python3 tests/apps/us43icons.py $(@D)

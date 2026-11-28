@@ -249,14 +249,15 @@ ATMSYS.DRV; then Acrobat Reader 2.0 from `$W16_ACROREAD_DIR`, whose
 .PFB, their .PFM and .MMM in `FONTS/PFM`), with its help document on each
 side's installed drive: both must show the document, its red link text
 (a Type 1 face ATM draws) counted in the document pane, w16 within 10% of
-3.1, `OUTDIR/acro-cmp.png` the two screens side by side; skipped
-without the images; part `reader`: Reader's own private ATM 3.01 alone,
-as Reader's Setup installed it, from `$W16_ACROATM_DIR`, default
+3.1, `OUTDIR/acro-cmp.png` the two screens side by side; then Alt+F4
+closes Reader and Windows is ended, on both sides, w16 without a fault;
+skipped without the images; part `reader`: Reader's own private ATM 3.01
+alone, as Reader's Setup installed it, from `$W16_ACROATM_DIR`, default
 `~/Downloads/acroatm` (the drive's `ACROREAD/` and the Windows directory's
 files in a directory of any name holding ATM.INI, `SYSTEM/ATMSYS.DRV` and
-`ATM32.NDL`, the fonts, `PFM/` and ACROREAD.INI), the same document
-check, `OUTDIR/reader-cmp.png`; it needs no disk images and is skipped
-without its files; the boot-test case `atm`),
+`ATM32.NDL`, the fonts, `PFM/` and ACROREAD.INI), the same checks,
+`OUTDIR/reader-cmp.png`; it needs no disk images and is skipped without
+its files; the boot-test case `atm`),
 `tests/dropin.sh`'s `DROPIN_FLOPPY="IMG ..."` mounts copies of disk
 images as floppy drive B: (`DROPIN_FLOPPYA` as A:), and
 `tests/inputrun.sh`'s `typex TEXT` types text exactly (`type` adds a

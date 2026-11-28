@@ -27,7 +27,12 @@
 #            Both sides must show the document: its links, red text in a
 #            Type 1 face that ATM draws, are counted in the document pane
 #            (w16 within 10% of 3.1; OUTDIR/acro-cmp.png has the two
-#            screens side by side). Before ATM's interoperability
+#            screens side by side). Then Alt+F4 closes Reader and Alt+F4
+#            and Return end Windows: both sides must end Windows, w16
+#            without an exception and with code 0000 (Reader's document
+#            window faulted in its window procedure as it was destroyed:
+#            USER sent each child WM_NCDESTROY right after its
+#            WM_DESTROY, US44). Before ATM's interoperability
 #            interface (ARCHITECTURE.md 11.13: LoadModule's and
 #            CreateDC's entries, the first instructions of the GDI
 #            functions it hooks) Reader said "Adobe Type Manager was not
@@ -43,8 +48,8 @@
 #            and SYSTEM\ATMSYS.DRV and ATM32.NDL, the fonts and PFM\,
 #            ACROREAD.INI); ATM.INI's paths are made each side's, and
 #            SYSTEM.INI gets Setup's system.drv=atmsys.drv and
-#            atm.system.drv=system.drv. Reader started as in acro, its
-#            document counted the same way. Before w16's GDI exports had
+#            atm.system.drv=system.drv. Reader started, its document
+#            counted, Reader closed and Windows ended as in acro. Before w16's GDI exports had
 #            the frame ATM 3.01 decodes and moves (ARCHITECTURE.md 11.13:
 #            mov bp,sp as 8B EC, no AX load after it) it said "Cannot
 #            install ATM system hooks." on w16; with the first alone w16
@@ -117,6 +122,11 @@ document() {
     if [ ! -f "$a" ] || [ ! -f "$b" ]; then echo "FAIL atm $1: no screens ($out/$1-ref, $1-w16)"; rc=1
     elif grep -q '^w16: exception' "$out/$1-w16/work/c/OUT.TXT" 2>/dev/null; then
         echo "FAIL atm $1: $(grep -m1 '^w16: exception' "$out/$1-w16/work/c/OUT.TXT")"; rc=1
+    elif ! grep -q '^Windows ended' "$out/$1-ref/input.log" 2>/dev/null; then
+        echo "FAIL atm $1: Windows 3.1 did not end after Reader was closed ($out/$1-ref)"; rc=1
+    elif ! grep -q '^Windows ended' "$out/$1-w16/input.log" 2>/dev/null ||
+         ! grep -q '^w16: back to DOS, code 0000' "$out/$1-w16/work/c/OUT.TXT" 2>/dev/null; then
+        echo "FAIL atm $1: Reader closed and Windows ended on 3.1, not on w16 ($out/$1-w16, 02-closed.png)"; rc=1
     else
         convert "$a" "$b" +append "$out/$1-cmp.png" 2>/dev/null || :
         ra=$(red "$a") rb=$(red "$b")
@@ -125,7 +135,7 @@ document() {
         elif [ $((rb * 10)) -lt $((ra * 9)) ] || [ $((rb * 10)) -gt $((ra * 11)) ]; then
             echo "FAIL atm $1: Reader shows no document through $2 on w16 ($rb red pixels of link text, 3.1 $ra; $out/$1-cmp.png)"; rc=1
         else
-            echo "ok   atm $1: Acrobat Reader 2.0 shows its help document through $2 as on 3.1 ($rb red pixels of link text, 3.1 $ra; $out/$1-cmp.png)"
+            echo "ok   atm $1: Acrobat Reader 2.0 shows its help document through $2 as on 3.1 ($rb red pixels of link text, 3.1 $ra; $out/$1-cmp.png), closes, Windows ends"
         fi
     fi
 }
