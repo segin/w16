@@ -253,7 +253,25 @@ static void sec_dibs(void)
             (WORD)GetDIBits(mdc, mbm, 0, 16, back, (BITMAPINFO FAR *)&bi, DIB_RGB_COLORS));
         for (j = 0; j < (int)sizeof back; j++)
             hs = mix(hs, back[j]);
-        wsprintf(n, "dib.bits%d", counts[i]);
+        {   /* (unchecked: the first lines' bytes) */
+            int nb = counts[i] == 24 ? 96 : counts[i] == 8 ? 32 : 16;
+            out("BITS ");
+            for (j = 0; j < nb; j++) {
+                char h[3];
+                h[0] = "0123456789ABCDEF"[back[j] >> 4];
+                h[1] = "0123456789ABCDEF"[back[j] & 15];
+                h[2] = 0;
+                out(h);
+            }
+            out("\r\n");
+        }
+        /* on a palette device the pixels of colours outside the DC's
+           palette (here the default one) came out of 3.1's GDI as
+           black or as bytes that look like memory never set (24 bits:
+           444546h, 40 41 42h, ...; 1 and 4 bits differ as much): its
+           translation table holds nothing for them, so they are not
+           compared (~; the 8-bit indexes and the colour tables are) */
+        wsprintf(n, pal_dev && counts[i] != 8 ? "~dib.bits%d" : "dib.bits%d", counts[i]);
         obs(n, hs);
         if (counts[i] <= 8) {
             hs = 0;
