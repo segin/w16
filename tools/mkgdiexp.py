@@ -99,11 +99,15 @@ def main():
             # (the entry begins with whole instructions that can run
             # elsewhere, at least 5 bytes, as a C function's: Adobe Type
             # Manager moves them to hook the function, ARCHITECTURE.md
-            # 11.13; a near call there made it give up)
+            # 11.13; a near call there made it give up; ATM 3.01 decodes
+            # the frame's mov bp,sp too and knows only its 8B EC form)
             A.append(f'global S_{o}')
             A.append(f'S_{o}:  mov ax, {o}')
             A.append('        inc bp')
             A.append('        push bp')
+            A.append('        db 8Bh, 0ECh                    ; mov bp, sp')
+            A.append('        push ds')
+            A.append('        pop ds')
             A.append('        pop bp')
             A.append('        dec bp')
             A.append('        push ax')

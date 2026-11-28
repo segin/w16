@@ -1,4 +1,4 @@
-# Adobe Type Manager 3.0 on w16: handover (2026-11-28, branch atm2)
+# Adobe Type Manager 3.0 and 3.01 on w16: handover (2026-11-28, branches atm2, atm301)
 
 ## Where it stands
 
@@ -19,6 +19,17 @@
   `mov ax,DGROUP` + that frame); every GDI export begins with 5+ bytes of
   movable whole instructions (stubs changed, EnumFontFamilies split from
   EnumFonts); GDI's code segments moveable.
+
+- ATM 3.01, Acrobat Reader 2.0's private one (branch atm301): runs too
+  (`tests/atm.sh` part reader, inputs `$W16_ACROATM_DIR`: the drive
+  Reader's Setup left, ACROREAD\ and the Windows directory's files; on
+  installation-05 /mnt/build/w16-acro-in/c). It moves GDI's frame from
+  entry + 3, decodes `mov bp,sp` only as 8B EC, and calls the hooked
+  functions through its copy with AX not GDI's DGROUP (from its CreateDC
+  hook, Escape with AX = the new DC), so `tools/neframe.py` rewrites the
+  exported C entries after linking: 8B EC, and `mov ds,ax` at + 8 as
+  `mov ax,ax` (the `__loadds` load follows). GD8 checks Escape at + 3 with
+  AX the DC: 3.1's GDI returns 1 (ARCHITECTURE.md 11.13).
 
 ## Open (next steps)
 

@@ -2,7 +2,7 @@
 # Adobe Type Manager 3.0 on w16's install tree and on Windows 3.1 (386
 # Enhanced mode, DOSBox-X), and Acrobat Reader 2.0 with it.
 #
-#   usage: tests/atm.sh [-o OUTDIR] [install] [acro]
+#   usage: tests/atm.sh [-o OUTDIR] [install] [acro] [reader]
 #
 #   install  the installer (INSTALL.EXE) run from C:\INSTALL\ATM\DISK1 with
 #            the second disk's files in C:\INSTALL\ATM\DISK2 (keys:
@@ -34,13 +34,29 @@
 #            found." on w16. Not compared yet: the page's place (w16
 #            shows no vertical scroll bar and no status bar there) and
 #            the spacing of ATM's text
+#   reader   Acrobat Reader 2.0's own private ATM 3.01, as Reader's Setup
+#            installs it, without ATM 3.0: $W16_ACROATM_DIR (default
+#            ~/Downloads/acroatm) holds what Setup left on the drive,
+#            ACROREAD\ (Reader, its HELP\HELP_R.PDF) and the Windows
+#            directory's files in a directory of any name (W16 or
+#            WINDOWS: the one with ATM.INI, Version=3.01, Private=On,
+#            and SYSTEM\ATMSYS.DRV and ATM32.NDL, the fonts and PFM\,
+#            ACROREAD.INI); ATM.INI's paths are made each side's, and
+#            SYSTEM.INI gets Setup's system.drv=atmsys.drv and
+#            atm.system.drv=system.drv. Reader started as in acro, its
+#            document counted the same way. Before w16's GDI exports had
+#            the frame ATM 3.01 decodes and moves (ARCHITECTURE.md 11.13:
+#            mov bp,sp as 8B EC, no AX load after it) it said "Cannot
+#            install ATM system hooks." on w16; with the first alone w16
+#            faulted in Escape called through ATM's copy of its frame
 #
 # The disks are never in the repository: $W16_ATM_DIR (default
 # ~/Downloads/atm) must hold DISK1.IMG and DISK2.IMG, the two 1.44 MB
-# disk images; their files are taken out with mtools' mcopy. Skipped
-# without them (and acro without Reader). Prints "ok", "xfail", "FAIL"
-# or "skip" lines; OUTDIR/install-ref and install-w16 (inputrun.sh's,
-# the drives), acro-ref and acro-w16.
+# disk images; their files are taken out with mtools' mcopy. Install
+# and acro are skipped without them (acro without Reader too), reader
+# without its set. Prints "ok", "xfail", "FAIL" or "skip" lines;
+# OUTDIR/install-ref and install-w16 (inputrun.sh's, the drives),
+# acro-ref and acro-w16, reader-ref and reader-w16.
 set -eu
 unset DISPLAY WAYLAND_DISPLAY
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -52,12 +68,22 @@ while getopts o: opt; do
     esac
 done
 shift $((OPTIND - 1))
-parts=${*:-install acro}
+parts=${*:-install acro reader}
 atm=${W16_ATM_DIR:-$HOME/Downloads/atm}
 acro=${W16_ACROREAD_DIR:-$HOME/Downloads/acroread}
+rset=${W16_ACROATM_DIR:-$HOME/Downloads/acroatm}
 if [ ! -f "$atm/DISK1.IMG" ] || [ ! -f "$atm/DISK2.IMG" ]; then
-    echo "skip atm: no Adobe Type Manager disk images at $atm (W16_ATM_DIR)"
-    exit 0
+    # (reader needs no disks)
+    np=
+    for p in $parts; do case $p in install|acro) ;; *) np="$np $p" ;; esac; done
+    if [ -z "$np" ] || [ ! -f "$rset/ACROREAD/ACROREAD.EXE" ]; then
+        echo "skip atm: no Adobe Type Manager disk images at $atm (W16_ATM_DIR)"
+        exit 0
+    fi
+    # shellcheck disable=SC2086
+    [ "$np" = "$(printf ' %s' $parts)" ] ||
+        echo "skip atm install: no Adobe Type Manager disk images at $atm (W16_ATM_DIR)"
+    parts=$np
 fi
 [ -n "$out" ] || out=$(mktemp -d "${TMPDIR:-/tmp}/atm.XXXXXX")
 mkdir -p "$out"
@@ -67,7 +93,7 @@ rc=0
 
 # the disks' files, for C:\INSTALL\ATM\DISKn
 rm -rf "$out/disks"
-for d in 1 2; do
+[ ! -f "$atm/DISK1.IMG" ] || for d in 1 2; do
     mkdir -p "$out/disks/DISK$d"
     mcopy -s -n -i "$atm/DISK$d.IMG" '::*' "$out/disks/DISK$d/" > /dev/null
 done
@@ -79,6 +105,30 @@ files() {
 }
 side() { [ "$1" = ref ] && echo "-r -3" || echo "-T $root/build/w16 -3"; }
 windir() { [ "$1" = ref ] && echo WINDOWS || echo W16; }
+# Reader's document on both sides (part P, the ATM named N): its links,
+# red text in its Type 1 face drawn through ATM, counted in the document
+# pane: the page sits elsewhere on w16 (ARCHITECTURE.md 11.13), so counts
+# are compared, not pixels
+red() { convert "$1" -crop 490x380+148+70 +repage -fill white +opaque red \
+            -fill black -opaque red -negate -format '%[fx:round(w*h*mean)]' info: 2>/dev/null ||
+            echo 0; }
+document() {
+    a=$out/$1-ref/01-reader.png b=$out/$1-w16/01-reader.png
+    if [ ! -f "$a" ] || [ ! -f "$b" ]; then echo "FAIL atm $1: no screens ($out/$1-ref, $1-w16)"; rc=1
+    elif grep -q '^w16: exception' "$out/$1-w16/work/c/OUT.TXT" 2>/dev/null; then
+        echo "FAIL atm $1: $(grep -m1 '^w16: exception' "$out/$1-w16/work/c/OUT.TXT")"; rc=1
+    else
+        convert "$a" "$b" +append "$out/$1-cmp.png" 2>/dev/null || :
+        ra=$(red "$a") rb=$(red "$b")
+        if [ "$ra" -lt 1000 ]; then
+            echo "FAIL atm $1: 3.1 shows no document ($a)"; rc=1
+        elif [ $((rb * 10)) -lt $((ra * 9)) ] || [ $((rb * 10)) -gt $((ra * 11)) ]; then
+            echo "FAIL atm $1: Reader shows no document through $2 on w16 ($rb red pixels of link text, 3.1 $ra; $out/$1-cmp.png)"; rc=1
+        else
+            echo "ok   atm $1: Acrobat Reader 2.0 shows its help document through $2 as on 3.1 ($rb red pixels of link text, 3.1 $ra; $out/$1-cmp.png)"
+        fi
+    fi
+}
 
 for p in $parts; do
 case $p in
@@ -153,27 +203,33 @@ acro)
             $(side $s) > "$out/acro-$s.txt" 2>&1 &
     done
     wait
-    a=$out/acro-ref/01-reader.png b=$out/acro-w16/01-reader.png
-    if [ ! -f "$a" ] || [ ! -f "$b" ]; then echo "FAIL atm acro: no screens ($out/acro-ref, acro-w16)"; rc=1
-    elif grep -q '^w16: exception' "$out/acro-w16/work/c/OUT.TXT" 2>/dev/null; then
-        echo "FAIL atm acro: $(grep -m1 '^w16: exception' "$out/acro-w16/work/c/OUT.TXT")"; rc=1
-    else
-        # the document's links, red text in its Type 1 face drawn through
-        # ATM, counted in the document pane: the page sits elsewhere on
-        # w16 (ARCHITECTURE.md 11.13), so counts are compared, not pixels
-        red() { convert "$1" -crop 490x380+148+70 +repage -fill white +opaque red \
-                    -fill black -opaque red -negate -format '%[fx:round(w*h*mean)]' info: 2>/dev/null ||
-                    echo 0; }
-        convert "$a" "$b" +append "$out/acro-cmp.png" 2>/dev/null || :
-        ra=$(red "$a") rb=$(red "$b")
-        if [ "$ra" -lt 1000 ]; then
-            echo "FAIL atm acro: 3.1 shows no document ($a)"; rc=1
-        elif [ $((rb * 10)) -lt $((ra * 9)) ] || [ $((rb * 10)) -gt $((ra * 11)) ]; then
-            echo "FAIL atm acro: Reader shows no document through ATM on w16 ($rb red pixels of link text, 3.1 $ra; $out/acro-cmp.png)"; rc=1
-        else
-            echo "ok   atm acro: Acrobat Reader 2.0 shows its help document through ATM as on 3.1 ($rb red pixels of link text, 3.1 $ra; $out/acro-cmp.png)"
-        fi
-    fi ;;
+    document acro "ATM 3.0" ;;
+reader)
+    if [ ! -f "$rset/ACROREAD/ACROREAD.EXE" ]; then
+        echo "skip atm reader: no Acrobat Reader with its ATM at $rset (W16_ACROATM_DIR)"
+        continue
+    fi
+    # the set's Windows directory: the one with ATM.INI
+    rw=$(cd "$rset" && for d in */; do [ -f "$d/ATM.INI" ] && echo "${d%/}"; done | head -n 1)
+    if [ -z "$rw" ] || [ ! -f "$rset/$rw/SYSTEM/ATMSYS.DRV" ]; then
+        echo "FAIL atm reader: no ATM.INI and SYSTEM/ATMSYS.DRV in a directory of $rset"; rc=1
+        continue
+    fi
+    for s in ref w16; do
+        w=$(windir $s) d=$out/reader-$s.in
+        rm -rf "$d" "$out/reader-$s"
+        mkdir -p "$d/$w"
+        cp -a "$rset/ACROREAD" "$d/"
+        cp -a "$rset/$rw/." "$d/$w/"
+        python3 -I "$root/tests/scripts/atmfonts.py" -d "$d/$w/ATM.INI" "$rw" "$w"
+        # shellcheck disable=SC2046
+        timeout 1200 "$root/tests/inputrun.sh" -s -b 150 -t 600 \
+            "$root/tests/scripts/input/atmacro.txt" "$out/reader-$s" -p 386 -c "WIN /3 /B" \
+            $(side $s) -i boot:system.drv=atmsys.drv -i boot:atm.system.drv=system.drv \
+            $(files "$d/ACROREAD" ACROREAD) $(files "$d/$w" "$w") > "$out/reader-$s.txt" 2>&1 &
+    done
+    wait
+    document reader "its own ATM 3.01" ;;
 *) echo "atm.sh: no part $p" >&2; exit 2 ;;
 esac
 done
