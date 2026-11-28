@@ -204,6 +204,7 @@ u16 trace_stop;         /* [w16] tracestop=N (winboot.c): the ring printed
    lies nearest below the stack pointer at the return is the one. */
 #define TP_N 64
 static struct { u16 ss, slot, ip, cs, rec, seq, poff, pseg; } tpend[TP_N];
+u16 trace_dump_arg;     /* [w16] tracedumparg=N (winboot.c) */
 u16 trace_dump;         /* [w16] tracedump=1 (winboot.c): with int21log and
                            traceret, the 8 bytes at the far pointer in the
                            call's last two argument words (GetWindowRect's
@@ -317,8 +318,9 @@ u32 __cdecl trace_note(u16 idx, u16 FAR *frame, u16 ax, u16 bx, u16 cx, u16 dx)
             for (k = 10000; k; k /= 10)
                 if (v >= k || k == 1 || n && s[n - 1] != '.')
                     s[n++] = (char)('0' + (v / k) % 10);
-            /* 12 argument words in the live line (BitBlt has 10) */
-            for (k = 0; k < 18; k++) {
+            /* 20 argument words in the live line (a driver's ExtTextOut has
+               20, its BitBlt 16) */
+            for (k = 0; k < 26; k++) {
                 v = k == 0 ? r->cs : k == 1 ? r->ip : k == 2 ? r->ax :
                     k == 3 ? r->bx : k == 4 ? r->cx : k == 5 ? r->dx :
                     (u32)FP_OFF(frame) + 2 * (k - 4) + 1 <= sel_lim16(FP_SEG(frame)) ?
@@ -343,8 +345,12 @@ u32 __cdecl trace_note(u16 idx, u16 FAR *frame, u16 ax, u16 bx, u16 cx, u16 dx)
             tpend[i].ip = frame[0];
             tpend[i].cs = frame[1];
             tpend[i].rec = (u16)(r - trring);
-            tpend[i].poff = r->arg[0];
-            tpend[i].pseg = r->arg[1];
+            /* [w16] tracedumparg=N: the far pointer N words up (0: the
+               last argument's two words, a Pascal call's last) */
+            tpend[i].poff = (u32)FP_OFF(frame) + 2 * (3 + trace_dump_arg) + 1 <=
+                            sel_lim16(FP_SEG(frame)) ? frame[2 + trace_dump_arg] : 0;
+            tpend[i].pseg = (u32)FP_OFF(frame) + 2 * (3 + trace_dump_arg) + 1 <=
+                            sel_lim16(FP_SEG(frame)) ? frame[3 + trace_dump_arg] : 0;
             tpend[i].seq = r->ret = (trcount & 0x7FFF) | 1;
             frame[0] = FP_OFF((void __far *)trace_ret);
             frame[1] = FP_SEG((void __far *)trace_ret);

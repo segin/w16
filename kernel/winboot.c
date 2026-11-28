@@ -298,7 +298,9 @@ u16 winboot(void)
         }
         {
             extern u16 trace_dump;          /* thunk.c */
+            extern u16 trace_dump_arg;      /* thunk.c */
             trace_dump = GetPrivateProfileInt("w16", "tracedump", 0, sysini);
+            trace_dump_arg = GetPrivateProfileInt("w16", "tracedumparg", 0, sysini) & 31;
         }
         profile_log = GetPrivateProfileInt("w16", "profilelog", 0, sysini) != 0;
         {
