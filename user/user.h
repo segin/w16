@@ -330,6 +330,7 @@ void link_window(PWND w, HWND after);
 void unlink_window(PWND w);
 HWND top_level(HWND h);
 void calc_client(PWND w);
+void calc_client_create(PWND w);
 
 /* ---- default window procedure, frames (defwnd.c, nc.c) ---- */
 LONG def_window_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp);

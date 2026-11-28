@@ -553,7 +553,7 @@ HWND create_window(DWORD exstyle, LPCSTR clsname, LPCSTR title, DWORD style,
         }
         return 0;
     }
-    calc_client(w);
+    calc_client_create(w);
     byte_align(w, TRUE);
     r = send_message(h, WM_CREATE, 0, (LPARAM)(CREATESTRUCT __far *)&cs);
     if (!(w = valid_wnd(h)))
