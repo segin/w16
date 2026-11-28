@@ -1,0 +1,105 @@
+#!/bin/sh
+# SVGA.DRV (drivers/svga) booted in the modes asked for, a screenshot of
+# each (Program Manager, the boot settled), its size checked against the
+# mode, and the probe SV1's log (tests/apps/sv1.c: the device's caps, the
+# palette, colours, DIBs and blits at that depth, C:\TK.LOG), run from
+# WIN.INI's load= line, kept beside it.
+#
+#   usage: tests/svga.sh [options] OUTDIR MODE...
+#     MODE      WIDTHxHEIGHTxBITS (BITS 4, 8, 15, 16, 24), e.g. 800x600x8;
+#               "vga": the install's own VGA.DRV, as it is
+#     -T        w16's install tree (build/w16) alone, under its KRNL386 in
+#               Standard mode (default: the reference Windows 3.1 install
+#               with Microsoft's KERNEL, GDI and USER: the driver under
+#               the real GDI)
+#     -3        386 Enhanced mode (WIN /3)
+#     -d        DOSBox 0.74 (its own VBE; default DOSBox-X, machine
+#               svga_s3 with 16 MB of video memory and its HD modes listed)
+#     -M        Microsoft's resources linked into SVGA.DRV (tests/vgamsres.sh)
+#     -D FILE   this display driver instead of SVGA.DRV (as SVGA.DRV: e.g.
+#               build/dos/VGA.DRV, for the comparison of 640x480x4)
+#     -S        no SV1
+#     -t SECS   time limit a boot (default 90)
+#     -f SRC=DST, -i S:K=V   passed on to tests/dropin.sh
+# OUTDIR/MODE.png is the screenshot, OUTDIR/MODE.txt dropin's report,
+# OUTDIR/MODE.log SV1's log. Prints one line a mode:
+#   ok   MODE: 800x600 (the boot completes, the screen that size)
+#   FAIL MODE: ...
+# Exit status: the number of failures.
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+tree= mode3= emu=x msres= drv=$root/build/dos/SVGA.DRV sv1=1 secs=90 extra=
+while getopts T3dMD:St:f:i: opt; do
+    case $opt in
+    T) tree=1 ;; 3) mode3=1 ;; d) emu=d ;; M) msres=1 ;; D) drv=$OPTARG ;;
+    S) sv1= ;; t) secs=$OPTARG ;;
+    f) extra="$extra
+-f
+$OPTARG" ;;
+    i) extra="$extra
+-i
+$OPTARG" ;;
+    *) sed -n '2,/^set -eu/p' "$0" | sed '$d'; exit 2 ;;
+    esac
+done
+shift $((OPTIND - 1))
+[ $# -ge 2 ] || { sed -n '2,/^set -eu/p' "$0" | sed '$d'; exit 2; }
+out=$1; shift
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
+if [ -n "$msres" ]; then
+    VGAMSRES_LINK=build/svga/link.lnk "$root/tests/vgamsres.sh" "$out/SVGA-msres.drv" > /dev/null
+    drv=$out/SVGA-msres.drv
+fi
+fails=0
+for m in "$@"; do
+    set --
+    if [ -n "$tree" ]; then
+        wd=W16
+        set -- -T "$root/build/w16" -3
+    else
+        wd=WINDOWS
+        set -- -r
+    fi
+    if [ -n "$mode3" ]; then set -- "$@" -c "WIN /3 /B"; [ -n "$tree" ] || set -- "$@" -K "$root/.tools/ref/win31/cdrive/WINDOWS/SYSTEM/KRNL386.EXE"
+    else set -- "$@" -c "WIN /S /B"; fi
+    [ $emu = d ] || set -- "$@" -p 386
+    case $m in
+    vga) w=640 h=480 ;;
+    *x*x*)
+        w=${m%%x*} r=${m#*x} h=${r%%x*} b=${r#*x}
+        set -- "$@" -f "$drv=$wd/SYSTEM/SVGA.DRV" -i boot:display.drv=svga.drv \
+            -i svga:Width=$w -i svga:Height=$h -i svga:BitsPerPixel=$b ;;
+    *) echo "FAIL $m: not a mode"; fails=$((fails + 1)); continue ;;
+    esac
+    if [ -n "$sv1" ]; then
+        set -- "$@" -f "$root/build/dos/SV1.EXE=SV1.EXE" -i 'WIN.INI:windows:load=C:\SV1.EXE'
+    fi
+    # (dropin's -f and -i from the command line)
+    oldifs=$IFS; IFS='
+'
+    for a in $extra; do set -- "$@" "$a"; done
+    IFS=$oldifs
+    conf="[dosbox]
+machine=svga_s3
+[video]
+vmemsize=16
+allow high definition vesa modes=true
+vesa modelist width limit=0
+vesa modelist height limit=0"
+    [ $emu = x ] || conf=
+    rm -rf "$out/$m.dir"
+    XVFB_SCREEN=2048x1280x24 DROPIN_CONF=$conf "$root/tests/dropin.sh" "$@" -t "$secs" \
+        -s "$out/$m.png" -o "$out/$m.dir" > "$out/$m.txt" 2>&1 || true
+    [ -f "$out/$m.dir/c/TK.LOG" ] && tr -d '\r' < "$out/$m.dir/c/TK.LOG" > "$out/$m.log"
+    [ -n "${SVGA_KEEP:-}" ] || rm -rf "$out/$m.dir"
+    size=$(magick identify -format '%wx%h' "$out/$m.png" 2>/dev/null || echo none)
+    if ! grep -q '^boot: complete' "$out/$m.txt"; then
+        echo "FAIL $m: the boot did not complete ($out/$m.txt)"; fails=$((fails + 1))
+    elif [ "$size" != "${w}x$h" ]; then
+        echo "FAIL $m: the screen is $size, not ${w}x$h ($out/$m.png)"; fails=$((fails + 1))
+    else
+        echo "ok   $m: ${w}x$h"
+    fi
+done
+exit "$fails"

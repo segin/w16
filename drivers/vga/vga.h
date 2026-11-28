@@ -166,9 +166,33 @@ typedef struct {
    the colour's value on a monochrome bitmap (1 white). Both are kept
    whatever device the colour was realized for: a colour-to-monochrome
    BitBlt compares colour pixels with the destination DC's background. */
+#define MKPC(idx, mono) ((DWORD)((idx) & 15) | ((DWORD)((mono) & 1) << 8))
+
+/* SVGA.DRV (drivers/svga) is built from these sources too, with SVGA
+   defined: the screen's size is then a variable, and in its packed-pixel
+   modes (pk_mode: 8, 16 or 24 bits a pixel) the colour surfaces, the
+   physical colours, pens and brushes are its own (svga.h) and the
+   drawing primitives below hand them to it. A colour value (PIXV) is
+   then a pixel of up to 24 bits. VGA.DRV's build is unchanged by it. */
+#ifdef SVGA
+typedef long PIXV;
+#define PC_INDEX(pc) (pk_mode ? pk_pcpix(pc) : (PIXV)((BYTE)(pc) & 15))
+#define PC_MONO(pc) (pk_mode ? pk_pcmono(pc) : (int)(((WORD)(pc) >> 8) & 1))
+#define SCR_W scr_w
+#define SCR_H scr_h
+#define SCR_WB scr_wb
+#define SCR_WB_MAX 128                  /* the widest planar mode's bytes a line */
+#define PKC(s) (pk_mode && (s).planes != 1)     /* a packed-pixel colour surface */
+#else
+typedef int PIXV;
 #define PC_INDEX(pc) ((BYTE)(pc) & 15)
 #define PC_MONO(pc) (((WORD)(pc) >> 8) & 1)
-#define MKPC(idx, mono) ((DWORD)((idx) & 15) | ((DWORD)((mono) & 1) << 8))
+#define SCR_W 640
+#define SCR_H 480
+#define SCR_WB 80
+#define SCR_WB_MAX 80
+#define PKC(s) 0
+#endif
 
 /* a physical brush */
 typedef struct {
@@ -190,7 +214,15 @@ typedef PBRUSH __far *LPPBRUSH;
 typedef struct {
     WORD style;                         /* LS_* */
     BYTE color, mono;                   /* colour index, mono value */
+#ifdef SVGA
+    DWORD pc;                           /* packed modes: the physical colour */
+#endif
 } PPEN;
+#ifdef SVGA
+#define PEN_COLOR(pen) (pk_mode ? pk_pcpix((pen)->pc) : (PIXV)(pen)->color)
+#else
+#define PEN_COLOR(pen) ((pen)->color)
+#endif
 typedef PPEN __far *LPPPEN;
 
 /* the PDEVICE: pdType nonzero (0 is a PBITMAP); the rest is w16's */
@@ -250,6 +282,10 @@ typedef struct {
     WORD scanseg;                       /* lines per 64K segment (0: one segment) */
     WORD segincr;                       /* selector increment between 64K segments */
     WORD fill;                          /* bytes left at a segment's end */
+#ifdef SVGA
+    BYTE bpp;                           /* bits a pixel: 1, or the packed mode's */
+    BYTE Bpp;                           /* bytes a pixel of a packed colour surface */
+#endif
 } SURF;
 
 /* globals (vga.c, entry.asm) */
@@ -302,7 +338,7 @@ extern const BYTE dib_to_index[16], index_to_dib[16];
 /* blt.c */
 void pattern_planes(LPPBRUSH b, LPDRAWMODE dm, int mono, BYTE pat[4][8], BYTE *mask, BYTE *transp);
 void fill_rect(SURF *s, int x0, int y0, int x1, int y1, BYTE rop, LPPBRUSH b, LPDRAWMODE dm);
-void fill_solid(SURF *s, int x0, int y0, int x1, int y1, BYTE rop, int idx, int mono);
+void fill_solid(SURF *s, int x0, int y0, int x1, int y1, BYTE rop, PIXV idx, int mono);
 void scr_fill_solid(int x0, int y0, int x1, int y1, int idx);
 void row_op(SURF *D, int y, int x0, int x1, BYTE rop, BYTE pat[4][8], int smask);
 
@@ -331,5 +367,9 @@ void __cdecl __far unhook2f(void);
 
 /* save screen (misc.c) */
 void save_discard(void);
+
+#ifdef SVGA
+#include "svga.h"
+#endif
 
 #endif

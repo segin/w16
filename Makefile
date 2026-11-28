@@ -2302,6 +2302,14 @@ $(DOS)/GD15.EXE: $(B)/tests/start.o $(B)/tests/gd15.o tests/apps/app.lnk
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/gd15.map file { $(B)/tests/start.o $(B)/tests/gd15.o }
+# SV1.EXE: the display's depth, colours, DIBs and palette as programs see
+# them (tests/apps/sv1.c; tests/svga.sh, the boot-test cases svga*)
+dos: $(DOS)/SV1.EXE
+$(B)/tests/sv1.o: tests/apps/tklog.h tests/apps/sv1ref.h
+$(DOS)/SV1.EXE: $(B)/tests/start.o $(B)/tests/sv1.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/sv1.map file { $(B)/tests/start.o $(B)/tests/sv1.o }
 # GD13.EXE: the TrueType probe (tests/apps/gd13.c; tests/gd13.sh)
 gdprobes: $(DOS)/GD13.EXE
 dos: $(DOS)/GD13.EXE
@@ -3810,6 +3818,38 @@ $(DOS)/VGA.DRV: $(VOBJS) $(B)/vga/link.lnk $(B)/vga/vga.res tools/nenoname.py to
 dos: $(DOS)/VGA.DRV
 install-tree: $(W16SYS)/VGA.DRV
 $(W16SYS)/VGA.DRV: $(DOS)/VGA.DRV
+	@mkdir -p $(@D)
+	cp $< $@
+
+# ---- SVGA.DRV: w16's Super VGA display driver (drivers/svga; README.md
+# there): VGA.DRV's sources built again with SVGA defined, the VBE code and
+# the packed-pixel modes; VGA.DRV's resources. In the install tree, not
+# named by its SYSTEM.INI (the Display applet chooses it).
+SVCFLAGS := $(VCFLAGS) -dSVGA -Idrivers/svga
+SVOBJS  := $(B)/vga/entry.o $(patsubst %,$(B)/svga/v%.o,vga surf rop color blt output text dib cursor) \
+           $(patsubst %,$(B)/svga/%.o,vbe pkscr pkblt pkobj pkdib pkcur svgaasm) $(B)/gdi/i4.o
+SVHDRS  := drivers/vga/vga.h drivers/svga/svga.h
+$(B)/svga/v%.o: drivers/vga/%.c $(SVHDRS)
+	@mkdir -p $(@D)
+	$(WCC) $(SVCFLAGS) -fo=$@ $<
+$(B)/svga/%.o: drivers/svga/%.c $(SVHDRS)
+	@mkdir -p $(@D)
+	$(WCC) $(SVCFLAGS) -fo=$@ $<
+$(B)/svga/svgaasm.o: drivers/svga/svgaasm.asm
+	@mkdir -p $(@D)
+	$(NASM) $(NFLAGS) -o $@ $<
+$(B)/svga/link.lnk: drivers/svga/svga.lnk Makefile
+	@mkdir -p $(@D)
+	{ echo '@drivers/svga/svga.lnk'; echo 'file { $(SVOBJS) }'; } > $@
+$(DOS)/SVGA.DRV: $(SVOBJS) $(B)/svga/link.lnk $(B)/vga/vga.res tools/nenoname.py tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @$(B)/svga/link.lnk name $@ option map=$(B)/svga/svga.map \
+	    option resource=$(B)/vga/vga.res
+	python3 tools/nenoname.py $@ 501-502
+	python3 tools/nemark.py $@ 3.10
+dos: $(DOS)/SVGA.DRV
+install-tree: $(W16SYS)/SVGA.DRV
+$(W16SYS)/SVGA.DRV: $(DOS)/SVGA.DRV
 	@mkdir -p $(@D)
 	cp $< $@
 

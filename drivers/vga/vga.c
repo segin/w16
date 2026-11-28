@@ -13,7 +13,12 @@
 /* The GDIINFO, value for value as Windows 3.1's VGA.DRV gives it to GDI
    (VGREC: Enable(style 1) returned 6Eh and these 55 words; GDI's
    GetDeviceCaps reads them back, so programs see every one). */
+#ifdef SVGA
+GDIINFO gdiinfo;                        /* svga.c: made at the first Enable */
+GDIINFO vga_gdiinfo = {
+#else
 GDIINFO gdiinfo = {
+#endif
     0x030A,             /* dpVersion */
     1,                  /* dpTechnology: DT_RASDISPLAY */
     208, 156,           /* dpHorzSize, dpVertSize (mm) */
@@ -50,6 +55,11 @@ static BYTE repaint_due;                /* RepaintScreen postponed (UserRepaintD
 static BYTE first_enable = 1;
 static void trail_boot(void);          /* mouse trails: below */
 static BYTE bios_rows;                  /* 0040:0084 when Windows started */
+#ifdef SVGA
+#define STATIC_PAL
+#else
+#define STATIC_PAL static
+#endif
 
 static BYTE __far *bios_data(WORD off)
 {
@@ -74,7 +84,7 @@ static const BYTE attr_pal[16] = {
 };
 static const BYTE dac7[3] = { 0x21, 0x22, 0x23 }, dac15[3] = { 0x30, 0x31, 0x32 };
 
-static void set_palette(void)
+STATIC_PAL void set_palette(void)
 {
     int i;
     inb(0x3DA);
@@ -93,8 +103,12 @@ static void set_palette(void)
 
 static void hw_enable(void)
 {
+#ifdef SVGA
+    svga_hw_enable();                   /* the mode SYSTEM.INI chose */
+#else
     int10(0x0012, 0, 0, 0);             /* 640 x 480, 16 colours */
     set_palette();
+#endif
     scr_reset();
 }
 
@@ -109,14 +123,17 @@ WORD EXPORT Enable(LPVOID lpDevice, WORD style, LPCSTR type, LPCSTR file, LPVOID
     (void)file;
     (void)data;
     if (style & 1) {
+#ifdef SVGA
+        svga_gdiinfo();
+#endif
         memcpyf(lpDevice, &gdiinfo, sizeof gdiinfo);
         return sizeof gdiinfo;
     }
     {
         LPPDEV d = (LPPDEV)lpDevice;
         d->pdType = PDEV_TYPE;
-        d->width = 640;
-        d->height = 480;
+        d->width = SCR_W;
+        d->height = SCR_H;
         d->magic = PDEV_MAGIC;
     }
     if (first_enable) {
@@ -266,6 +283,7 @@ WORD EXPORT Control(LPVOID lpDevice, WORD fn, LPVOID in, LPVOID out)
         case QUERYESCSUPPORT:
         case GETCOLORTABLE:
             return 1;
+
         case MOUSETRAILS:
             return (WORD)trail_state();
         }
@@ -279,6 +297,10 @@ WORD EXPORT Control(LPVOID lpDevice, WORD fn, LPVOID in, LPVOID out)
             return 0;
         {
             int i = *(LPSHORT)in;
+#ifdef SVGA
+            if (pk_mode)
+                return pk_getcolortable(i, (DWORD __far *)out);
+#endif
             if (i < 0 || i > 15)
                 return 0;
             *(DWORD __far *)out = index_rgb(dib_to_index[i]);
@@ -426,6 +448,10 @@ void __cdecl __far scr_switch(WORD ax)
         if (!enabled && !background)
             return;
         background = 0;
+#ifdef SVGA
+        /* the VDD gave back the VGA's registers only: the mode set again */
+        svga_hw_enable();
+#endif
         scr_reset();
         cursor_init();
         if (repaint_off)

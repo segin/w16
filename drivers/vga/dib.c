@@ -38,18 +38,30 @@
 #define CHUNK 512
 #define DBATCH 8
 
-static BYTE ibuf[CHUNK];                /* colour indices, or mono values */
+/* a colour index or mono value (SVGA.DRV's packed modes: a pixel) */
+#ifdef SVGA
+typedef PIXV IVAL;
+#else
+typedef BYTE IVAL;
+#endif
+static IVAL ibuf[CHUNK];                /* colour indices, or mono values */
 static BYTE lbuf[CHUNK * 3 + 4];        /* the bytes of a DIB line across 64K */
 static BYTE pbuf[4][CHUNK / 8 + 2];     /* packed planar bytes for one chunk */
-static BYTE sbatch[DBATCH][4][80];      /* batched screen rows for DIBScreenBlt */
+static BYTE sbatch[DBATCH][4][SCR_WB_MAX];  /* batched screen rows for DIBScreenBlt */
 static short sbatch_y[DBATCH];
-static BYTE map_idx[256], map_mono[256];
+static IVAL map_idx[256], map_mono[256];
 
 static void build_map(LPBITMAPINFOHEADER bi)
 {
     RGBQUAD __far *t = (RGBQUAD __far *)((BYTE __far *)bi + (WORD)bi->biSize);
     int n, i;
     COLORREF c;
+#ifdef SVGA
+    if (pk_mode) {
+        pk_build_map(bi, map_idx, map_mono);
+        return;
+    }
+#endif
     if (bi->biBitCount > 8)
         return;
     n = 1 << bi->biBitCount;
@@ -118,7 +130,14 @@ static BYTE __far *dib_line(LPBYTE bits, DWORD off, WORD bpp, int x, int n, WORD
 static void dib_read(const BYTE __far *row, LPBITMAPINFOHEADER bi, int x, int n, int mono)
 {
     int i;
-    const BYTE *map = mono ? map_mono : map_idx;
+#ifdef SVGA
+    if (pk_mode && !mono) {
+        pk_dib_read(row, bi, x, n, map_idx, ibuf);
+        return;
+    }
+#endif
+    {
+    const IVAL *map = mono ? map_mono : map_idx;
     switch (bi->biBitCount) {
     case 1:
         for (i = 0; i < n; i++) {
@@ -151,6 +170,7 @@ static void dib_read(const BYTE __far *row, LPBITMAPINFOHEADER bi, int x, int n,
         return;
     }
     }
+    }
 }
 
 /* pixels [x, x + n) of the line at off (bytes into the bits) to ibuf */
@@ -165,7 +185,7 @@ static void dib_read_at(LPBYTE bits, DWORD off, LPBITMAPINFOHEADER bi, int x, in
 
 /* pack n 4-bit colour indices from src (starting at pixel x) into planar
    buffers out0..out3 (indexed 0..nb-1 for screen bytes b0..b1) */
-static void pack_planes_4(const BYTE *src, int x, int n,
+static void pack_planes_4(const IVAL *src, int x, int n,
                           BYTE *out0, BYTE *out1, BYTE *out2, BYTE *out3)
 {
     int px = 0, bi = 0, bit;
@@ -186,7 +206,7 @@ static void pack_planes_4(const BYTE *src, int x, int n,
         bi++;
     }
     while (px + 8 <= n) {
-        const BYTE *s = src + px;
+        const IVAL *s = src + px;
         BYTE p0 = 0, p1 = 0, p2 = 0, p3 = 0, c;
         c = s[0]; if (c & 1) p0 |= 0x80; if (c & 2) p1 |= 0x80; if (c & 4) p2 |= 0x80; if (c & 8) p3 |= 0x80;
         c = s[1]; if (c & 1) p0 |= 0x40; if (c & 2) p1 |= 0x40; if (c & 4) p2 |= 0x40; if (c & 8) p3 |= 0x40;
@@ -241,11 +261,17 @@ static void write_plane_run(BYTE __far *d, const BYTE *src, int nb, BYTE lmask, 
 }
 
 /* the n pixels of src to line y of D from x */
-static void put_indices(SURF *D, int y, int x, int n, const BYTE *src)
+static void put_indices(SURF *D, int y, int x, int n, const IVAL *src)
 {
     int p, b0 = x >> 3, b1 = (x + n - 1) >> 3, nb = b1 - b0 + 1;
     BYTE lmask = (BYTE)(0xFF >> (x & 7));
     BYTE rmask = (BYTE)(0xFF << (7 - ((x + n - 1) & 7)));
+#ifdef SVGA
+    if (PKC(*D)) {
+        pk_put_pixels(D, y, x, n, src);
+        return;
+    }
+#endif
     if (D->planes == 1) {
         int px = 0, bi = 0, bit, lbit = x & 7;
         if (lbit) {
@@ -256,7 +282,7 @@ static void put_indices(SURF *D, int y, int x, int n, const BYTE *src)
             pbuf[0][bi++] = v;
         }
         while (px + 8 <= n) {
-            const BYTE *s = src + px;
+            const IVAL *s = src + px;
             BYTE v = 0;
             if (s[0]) v |= 0x80;
             if (s[1]) v |= 0x40;
@@ -291,6 +317,12 @@ static void put_indices(SURF *D, int y, int x, int n, const BYTE *src)
 static void get_indices(SURF *S, int y, int x, int n)
 {
     int p, i;
+#ifdef SVGA
+    if (PKC(*S)) {
+        pk_get_pixels(S, y, x, n, ibuf);
+        return;
+    }
+#endif
     for (i = 0; i < n; i++)
         ibuf[i] = 0;
     for (p = 0; p < S->planes; p++) {
@@ -319,7 +351,7 @@ typedef struct {
     SURF *D;
     long xbase, ybase, shift;
     long x0, y0, x1, y1;
-    const BYTE *map;
+    const IVAL *map;
 } RLEDST;
 
 static void rle_put(RLEDST *t, int line, int x, int n)
@@ -474,6 +506,10 @@ static WORD rle_get(SURF *S, LPBYTE bits, LPBITMAPINFOHEADER bi, WORD start, WOR
     int rle4 = bi->biCompression == BI_RLE4, step = rle4 ? 2 * CHUNK : CHUNK;
     int y, x, cw, k, n, i;
     WORD j;
+#ifdef SVGA
+    if (PKC(*S))
+        return 0;                       /* UNVERIFIED: GetDIBits in RLE, packed modes */
+#endif
     rle_out = 0;
     rle_bits = bits;
     for (j = 0; j < scans; j++) {
@@ -510,6 +546,12 @@ static void get_table(SURF *S, LPBITMAPINFOHEADER bi)
 {
     RGBQUAD __far *t = (RGBQUAD __far *)((BYTE __far *)bi + (WORD)bi->biSize);
     int nt = bi->biBitCount == 24 ? 0 : 1 << bi->biBitCount, i;
+#ifdef SVGA
+    if (PKC(*S)) {
+        pk_get_table(bi);
+        return;
+    }
+#endif
     /* a monochrome bitmap: black first, white last, the rest 0
        (VG7: 3.1's driver for 4- and 8-bit DIBs) */
     for (i = 0; i < nt; i++) {
@@ -606,8 +648,16 @@ WORD EXPORT DeviceBitmapBits(LPVOID lpBitmap, WORD get, WORD start, WORD scans, 
             if (row + b0 == (BYTE __far *)lbuf)
                 memsetf(lbuf, 0, nb);
             get_indices(&S, y, k, n);
+#ifdef SVGA
+            if (PKC(S)) {
+                pk_dib_write(row, k, n, ibuf, bi, xlate);
+                if (row + b0 == (BYTE __far *)lbuf)
+                    dib_copy(bits, off + b0, lbuf, nb, 1);
+                continue;
+            }
+#endif
             for (i = 0; i < n; i++) {
-                int px = k + i, v = ibuf[i];
+                int px = k + i, v = (int)ibuf[i];
                 if (S.planes == 1) {
                     /* white is the table's last entry */
                     v = v ? 15 : 0;
@@ -741,7 +791,7 @@ WORD EXPORT DIBScreenBlt(LPVOID lpDev, short X, short Y, WORD scan, WORD scans, 
         scr_begin(r.left, r.top, r.right, r.bottom);
     x0 = r.left;
     x1 = r.right;
-    if (D.screen) {
+    if (D.screen && !PKC(D)) {
         int b0 = x0 >> 3, b1 = (x1 - 1) >> 3, nb = b1 - b0 + 1;
         BYTE lmask = (BYTE)(0xFF >> (x0 & 7));
         BYTE rmask = (BYTE)(0xFF << (7 - ((x1 - 1) & 7)));
@@ -768,7 +818,7 @@ WORD EXPORT DIBScreenBlt(LPVOID lpDev, short X, short Y, WORD scan, WORD scans, 
                 for (p = 0; p < 4; p++) {
                     scr_plane(p);
                     for (ri = 0; ri < nbatch; ri++)
-                        write_plane_run((BYTE __far *)MK_FP(vga_sel, (WORD)sbatch_y[ri] * 80 + b0),
+                        write_plane_run((BYTE __far *)MK_FP(vga_sel, (WORD)sbatch_y[ri] * SCR_WB + b0),
                                         sbatch[ri][p], nb, lmask, rmask);
                 }
                 nbatch = 0;
@@ -778,7 +828,7 @@ WORD EXPORT DIBScreenBlt(LPVOID lpDev, short X, short Y, WORD scan, WORD scans, 
             for (p = 0; p < 4; p++) {
                 scr_plane(p);
                 for (ri = 0; ri < nbatch; ri++)
-                    write_plane_run((BYTE __far *)MK_FP(vga_sel, (WORD)sbatch_y[ri] * 80 + b0),
+                    write_plane_run((BYTE __far *)MK_FP(vga_sel, (WORD)sbatch_y[ri] * SCR_WB + b0),
                                     sbatch[ri][p], nb, lmask, rmask);
             }
         }

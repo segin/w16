@@ -1,5 +1,6 @@
 #!/bin/sh
-# Run a command on a virtual X display of its own (Xvfb, 1024x768x24),
+# Run a command on a virtual X display of its own (Xvfb, 1024x768x24;
+# XVFB_SCREEN=WxHxD in the environment: that size, e.g. for SVGA.DRV),
 # never the user's desktop: tests/dropin.sh and tests/inputrun.sh start
 # DOSBox through this.
 #
@@ -18,7 +19,7 @@ set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only: never the user's desktop
 [ $# -ge 1 ] || { sed -n '2,/^set -eu/p' "$0" | sed '$d'; exit 2; }
 d=$(mktemp -d "${TMPDIR:-/tmp}/w16xvfb.XXXXXX")
-Xvfb -displayfd 3 -screen 0 1024x768x24 -nolisten tcp 3> "$d/display" 2> "$d/err" &
+Xvfb -displayfd 3 -screen 0 "${XVFB_SCREEN:-1024x768x24}" -nolisten tcp 3> "$d/display" 2> "$d/err" &
 xpid=$!
 # killed itself (a boot test stopped by hand), it ends its server too
 cpid=

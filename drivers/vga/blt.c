@@ -26,6 +26,11 @@ DWORD __far __pascal GetSelectorLimit(WORD sel);    /* KERNEL.188 */
 /* the last source selector's limit (each BitBlt asks again) */
 static WORD lim_sel;
 static DWORD lim_val;
+#ifdef SVGA
+/* the brush of the BitBlt, FastBorder or fill under way (blt has only
+   its planar pattern) */
+static LPPBRUSH pk_brush;
+#endif
 
 /* nb bytes of source plane p of line y, bit 7 of byte i being pixel
    off + 8 i (pixels left of the line are 0); caller selects VGA plane.
@@ -89,8 +94,8 @@ void scr_fill_solid(int x0, int y0, int x1, int y1, int idx)
     outw(0x3CE, 0x0005);                            /* write mode 0, read mode 0 */
     if (lmask != 0xFF) {
         outw(0x3CE, (WORD)(lmask << 8) | 0x08);
-        vl = (volatile BYTE __far *)MK_FP(vga_sel, (WORD)y0 * 80 + b0);
-        for (y = y0; y < y1; y++, vl += 80) {
+        vl = (volatile BYTE __far *)MK_FP(vga_sel, (WORD)y0 * SCR_WB + b0);
+        for (y = y0; y < y1; y++, vl += SCR_WB) {
             vga_latch(vl);
             *vl = 0xFF;
         }
@@ -99,15 +104,15 @@ void scr_fill_solid(int x0, int y0, int x1, int y1, int idx)
     ib1 = rmask == 0xFF ? b1 : b1 - 1;
     if (ib0 <= ib1) {
         WORD cnt = (WORD)(ib1 - ib0 + 1);
-        BYTE __far *dl = (BYTE __far *)MK_FP(vga_sel, (WORD)y0 * 80 + ib0);
+        BYTE __far *dl = (BYTE __far *)MK_FP(vga_sel, (WORD)y0 * SCR_WB + ib0);
         outw(0x3CE, 0xFF08);
-        for (y = y0; y < y1; y++, dl += 80)
+        for (y = y0; y < y1; y++, dl += SCR_WB)
             memsetf(dl, 0xFF, cnt);
     }
     if (nb > 1 && rmask != 0xFF) {
         outw(0x3CE, (WORD)(rmask << 8) | 0x08);
-        vl = (volatile BYTE __far *)MK_FP(vga_sel, (WORD)y0 * 80 + b1);
-        for (y = y0; y < y1; y++, vl += 80) {
+        vl = (volatile BYTE __far *)MK_FP(vga_sel, (WORD)y0 * SCR_WB + b1);
+        for (y = y0; y < y1; y++, vl += SCR_WB) {
             vga_latch(vl);
             *vl = 0xFF;
         }
@@ -176,8 +181,8 @@ static int scr_copy_aligned(int dx, int dy, int sx, int sy, int w, int h)
     y = ystart;
     for (yi = 0; yi < h; yi++, y += ystep) {
         int srcy = sy + (y - dy);
-        volatile BYTE __far *d = (volatile BYTE __far *)MK_FP(vga_sel, (WORD)y * 80 + x0 + ib0);
-        volatile BYTE __far *s = (volatile BYTE __far *)MK_FP(vga_sel, (WORD)srcy * 80 + sx0 + ib0);
+        volatile BYTE __far *d = (volatile BYTE __far *)MK_FP(vga_sel, (WORD)y * SCR_WB + x0 + ib0);
+        volatile BYTE __far *s = (volatile BYTE __far *)MK_FP(vga_sel, (WORD)srcy * SCR_WB + sx0 + ib0);
         if (dx > sx) {
             for (i = icnt - 1; i >= 0; i--) {
                 BYTE t = s[i];
@@ -197,8 +202,8 @@ static int scr_copy_aligned(int dx, int dy, int sx, int sy, int w, int h)
             y = ystart;
             for (yi = 0; yi < h; yi++, y += ystep) {
                 int srcy = sy + (y - dy);
-                BYTE __far *d = (BYTE __far *)MK_FP(vga_sel, (WORD)y * 80 + x0);
-                BYTE __far *s = (BYTE __far *)MK_FP(vga_sel, (WORD)srcy * 80 + sx0);
+                BYTE __far *d = (BYTE __far *)MK_FP(vga_sel, (WORD)y * SCR_WB + x0);
+                BYTE __far *s = (BYTE __far *)MK_FP(vga_sel, (WORD)srcy * SCR_WB + sx0);
                 *d = (BYTE)((*s & lmask) | (*d & ~lmask));
             }
         }
@@ -210,8 +215,8 @@ static int scr_copy_aligned(int dx, int dy, int sx, int sy, int w, int h)
             y = ystart;
             for (yi = 0; yi < h; yi++, y += ystep) {
                 int srcy = sy + (y - dy);
-                BYTE __far *d = (BYTE __far *)MK_FP(vga_sel, (WORD)y * 80 + rx);
-                BYTE __far *s = (BYTE __far *)MK_FP(vga_sel, (WORD)srcy * 80 + srx);
+                BYTE __far *d = (BYTE __far *)MK_FP(vga_sel, (WORD)y * SCR_WB + rx);
+                BYTE __far *s = (BYTE __far *)MK_FP(vga_sel, (WORD)srcy * SCR_WB + srx);
                 *d = (BYTE)((*s & rmask) | (*d & ~rmask));
             }
         }
@@ -266,7 +271,16 @@ static void blt(SURF *D, int dx, int dy, SURF *S, int sx, int sy, int w, int h,
 {
     int nb, x0, y, ystart, yi, ystep, p, i, maxw, c;
     BYTE lmask, rmask;
-    int fgi = dm ? PC_INDEX(dm->TextColor) : 0, bgi = dm ? PC_INDEX(dm->bkColor) : 15;
+    int fgi, bgi;
+#ifdef SVGA
+    /* a packed-pixel colour surface on either side */
+    if (pk_mode && (D->planes != 1 || (S && S->planes != 1))) {
+        pk_blt(D, dx, dy, S, sx, sy, w, h, rop, pat ? pk_brush : NULL, dm);
+        return;
+    }
+#endif
+    fgi = dm ? (int)PC_INDEX(dm->TextColor) : 0;
+    bgi = dm ? (int)PC_INDEX(dm->bkColor) : 15;
     if (D->planes == 1 && dm) {
         fgi = PC_MONO(dm->TextColor) * 15;
         bgi = PC_MONO(dm->bkColor) * 15;
@@ -391,15 +405,24 @@ static void blt(SURF *D, int dx, int dy, SURF *S, int sx, int sy, int w, int h,
 void fill_rect(SURF *s, int x0, int y0, int x1, int y1, BYTE rop, LPPBRUSH b, LPDRAWMODE dm)
 {
     BYTE pat[4][8];
+#ifdef SVGA
+    pk_brush = b;
+#endif
     pattern_planes(b, dm, s->planes == 1, pat, NULL, NULL);
     blt(s, x0, y0, NULL, 0, 0, x1 - x0, y1 - y0, rop, pat, dm);
 }
 
 /* a rectangle in one colour (index idx, or mono value on a mono bitmap) */
-void fill_solid(SURF *s, int x0, int y0, int x1, int y1, BYTE rop, int idx, int mono)
+void fill_solid(SURF *s, int x0, int y0, int x1, int y1, BYTE rop, PIXV idx, int mono)
 {
     BYTE pat[4][8];
     int p, y;
+#ifdef SVGA
+    if (PKC(*s)) {
+        pk_fill(s, x0, y0, x1, y1, rop, idx);
+        return;
+    }
+#endif
     if (s->screen && (rop == 0xF0 || rop == 0x00 || rop == 0xFF)) {
         scr_fill_solid(x0, y0, x1, y1, rop == 0x00 ? 0 : rop == 0xFF ? 15 : idx);
         return;
@@ -496,6 +519,9 @@ WORD EXPORT BitBlt(LPVOID lpDst, short dx, short dy, LPVOID lpSrc, short sx, sho
         }
         scr_begin(u.left, u.top, u.right, u.bottom);
     }
+#ifdef SVGA
+    pk_brush = brush;
+#endif
     if (uses_pat(rop))
         pattern_planes(brush, dm, D.planes == 1, pat, NULL, NULL);
     lim_sel = 0;
@@ -537,6 +563,9 @@ WORD EXPORT FastBorder(LPRECT rc, short hw, short vh, DWORD rop3, LPVOID lpDev,
     parts[3].top = rc->top + vh; parts[3].bottom = rc->bottom - vh;
     if (D.screen)
         scr_begin(all.left, all.top, all.right, all.bottom);
+#ifdef SVGA
+    pk_brush = brush;
+#endif
     pattern_planes(brush, dm, D.planes == 1, pat, NULL, NULL);
     for (i = 0; i < 4; i++) {
         RECT r = parts[i];

@@ -245,7 +245,7 @@ static void put_row_scr(int y, int x0, int x1, int bx0)
 {
     int i, b0 = x0 >> 3, b1 = (x1 - 1) >> 3, o = b0 - (bx0 >> 3);
     BYTE lm = (BYTE)(0xFF >> (x0 & 7)), rm = (BYTE)(0xFF << (7 - ((x1 - 1) & 7)));
-    volatile BYTE __far *l = (volatile BYTE __far *)MK_FP(vga_sel, (WORD)y * 80);
+    volatile BYTE __far *l = (volatile BYTE __far *)MK_FP(vga_sel, (WORD)y * SCR_WB);
     BYTE m;
     for (i = b0; i <= b1; i++) {
         m = tbuf[o + i - b0];
@@ -261,12 +261,18 @@ static void put_row_scr(int y, int x0, int x1, int bx0)
 }
 
 /* the text colour where tbuf has 1 bits, within [x0, x1) of line y */
-static void put_row(SURF *D, int y, int x0, int x1, int bx0, int fg)
+static void put_row(SURF *D, int y, int x0, int x1, int bx0, PIXV fg)
 {
     int p, i, b0 = x0 >> 3, b1 = (x1 - 1) >> 3, o = b0 - (bx0 >> 3);
     BYTE lm = (BYTE)(0xFF >> (x0 & 7)), rm = (BYTE)(0xFF << (7 - ((x1 - 1) & 7)));
     BYTE __far *l;
     BYTE m, set;
+#ifdef SVGA
+    if (PKC(*D)) {
+        pk_put_row(D, y, x0, x1, bx0, tbuf, fg);
+        return;
+    }
+#endif
     for (p = 0; p < D->planes; p++) {
         if (D->screen)
             scr_plane(p);
@@ -291,7 +297,8 @@ static DWORD text_out(LPVOID lpDev, short x, short y, LPRECT clip, LPCSTR s, sho
     SURF D;
     FONTCTX c;
     RECT cr, box, op_rc;
-    int fg, bg, r, k, has_op = 0, has_text = 0;
+    PIXV fg, bg;
+    int r, k, has_op = 0, has_text = 0;
     if (!f)
         return 0x80000000L;
     if (n < 0) {
@@ -393,7 +400,7 @@ static DWORD text_out(LPVOID lpDev, short x, short y, LPRECT clip, LPCSTR s, sho
     if (has_text) {
         if (dm->bkMode == OPAQUE)
             fill_solid(&D, box.left, box.top, box.right, box.bottom, 0xF0, bg, bg != 0);
-        if (D.screen) {
+        if (D.screen && !PKC(D)) {
             outw(0x3C4, 0x0F02);                        /* map mask: all 4 planes */
             outw(0x3CE, (WORD)((fg & 15) << 8) | 0x00); /* set/reset: fg */
             outw(0x3CE, 0x0003);                        /* rotate 0, replace */
@@ -411,7 +418,7 @@ static DWORD text_out(LPVOID lpDev, short x, short y, LPRECT clip, LPCSTR s, sho
                     build_row_fast(&c, ng, r - y, nbuf);
                 else
                     build_row(&c, s, n, x, r - y, bx0, nbuf, widths, dm);
-                if (D.screen)
+                if (D.screen && !PKC(D))
                     put_row_scr(r, k, x1, bx0);
                 else
                     put_row(&D, r, k, x1, bx0, fg);

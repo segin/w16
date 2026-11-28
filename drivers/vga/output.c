@@ -13,17 +13,23 @@ static SURF D;
 static RECT clipr;
 
 /* one pixel through rop (a ROP3 with the colour as the pattern) */
-static void put_pixel(int x, int y, BYTE rop, int idx)
+static void put_pixel(int x, int y, BYTE rop, PIXV idx)
 {
     BYTE m, v;
     BYTE __far *l;
     int p;
     if (x < clipr.left || x >= clipr.right || y < clipr.top || y >= clipr.bottom)
         return;
+#ifdef SVGA
+    if (PKC(D)) {
+        pk_pixel(&D, x, y, rop, idx);
+        return;
+    }
+#endif
     m = (BYTE)(0x80 >> (x & 7));
     if (D.screen && (rop == 0xF0 || rop == 0x00 || rop == 0xFF)) {
-        int c = rop == 0x00 ? 0 : rop == 0xFF ? 15 : idx;
-        volatile BYTE __far *vl = (volatile BYTE __far *)MK_FP(vga_sel, (WORD)y * 80 + (x >> 3));
+        int c = rop == 0x00 ? 0 : rop == 0xFF ? 15 : (int)idx;
+        volatile BYTE __far *vl = (volatile BYTE __far *)MK_FP(vga_sel, (WORD)y * SCR_WB + (x >> 3));
         outw(0x3C4, 0x0F02);
         outw(0x3CE, (WORD)((c & 15) << 8) | 0x00);
         outw(0x3CE, 0x0003);
@@ -96,7 +102,7 @@ static int style_next(void)
    along the longer axis (the y axis at 45 degrees), the other coordinate
    rounded to the nearest; exactly half way it goes to the side of the
    line's upper end (the start when y0 <= y1, else the end). */
-static void line(int x0, int y0, int x1, int y1, BYTE rop, int fg, BYTE bgrop, int bg)
+static void line(int x0, int y0, int x1, int y1, BYTE rop, PIXV fg, BYTE bgrop, PIXV bg)
 {
     long dx, dy, sx, sy, i, n, dmaj, dmin, rem = 0, cx, cy, cbase;
     int up, xmaj, wm3 = 0, fgc = 0, bgc = 0, cur_c = 0;
@@ -115,8 +121,14 @@ static void line(int x0, int y0, int x1, int y1, BYTE rop, int fg, BYTE bgrop, i
                 hx1 = clipr.right;
             if (hx0 >= hx1)
                 return;
+#ifdef SVGA
+            if (PKC(D)) {
+                pk_fill(&D, hx0, y0, hx1, y0 + 1, rop, fg);
+                return;
+            }
+#endif
             if (D.screen && (rop == 0xF0 || rop == 0x00 || rop == 0xFF)) {
-                scr_fill_solid(hx0, y0, hx1, y0 + 1, rop == 0x00 ? 0 : rop == 0xFF ? 15 : fg);
+                scr_fill_solid(hx0, y0, hx1, y0 + 1, rop == 0x00 ? 0 : rop == 0xFF ? 15 : (int)fg);
             } else {
                 int b0 = hx0 >> 3, nb = ((hx1 - 1) >> 3) - b0 + 1, p;
                 BYTE lm = (BYTE)(0xFF >> (hx0 & 7)), rm = (BYTE)(0xFF << (7 - ((hx1 - 1) & 7)));
@@ -144,16 +156,22 @@ static void line(int x0, int y0, int x1, int y1, BYTE rop, int fg, BYTE bgrop, i
                 return;
             m = (BYTE)(0x80 >> (x0 & 7));
             bx = (WORD)(x0 >> 3);
+#ifdef SVGA
+            if (PKC(D)) {
+                pk_fill(&D, x0, vy0, x0 + 1, vy1, rop, fg);
+                return;
+            }
+#endif
             if (D.screen && (rop == 0xF0 || rop == 0x00 || rop == 0xFF)) {
-                int c = rop == 0x00 ? 0 : rop == 0xFF ? 15 : fg, yy;
-                volatile BYTE __far *vl = (volatile BYTE __far *)MK_FP(vga_sel, (WORD)vy0 * 80 + bx);
+                int c = rop == 0x00 ? 0 : rop == 0xFF ? 15 : (int)fg, yy;
+                volatile BYTE __far *vl = (volatile BYTE __far *)MK_FP(vga_sel, (WORD)vy0 * SCR_WB + bx);
                 outw(0x3C4, 0x0F02);
                 outw(0x3CE, (WORD)((c & 15) << 8) | 0x00);
                 outw(0x3CE, 0x0F01);
                 outw(0x3CE, 0x0003);
                 outw(0x3CE, 0x0005);
                 outw(0x3CE, (WORD)(m << 8) | 0x08);
-                for (yy = vy0; yy < vy1; yy++, vl += 80) {
+                for (yy = vy0; yy < vy1; yy++, vl += SCR_WB) {
                     vga_latch(vl);
                     *vl = 0xFF;
                 }
@@ -197,11 +215,11 @@ static void line(int x0, int y0, int x1, int y1, BYTE rop, int fg, BYTE bgrop, i
         cbase = x0;
     }
     n = dmaj;
-    if (D.screen && (rop == 0xF0 || rop == 0x00 || rop == 0xFF) &&
+    if (D.screen && !PKC(D) && (rop == 0xF0 || rop == 0x00 || rop == 0xFF) &&
         (bg < 0 || bgrop == 0xF0 || bgrop == 0x00 || bgrop == 0xFF)) {
         wm3 = 1;
-        fgc = rop == 0x00 ? 0 : rop == 0xFF ? 15 : fg;
-        bgc = bg >= 0 ? (bgrop == 0x00 ? 0 : bgrop == 0xFF ? 15 : bg) : 0;
+        fgc = rop == 0x00 ? 0 : rop == 0xFF ? 15 : (int)fg;
+        bgc = bg >= 0 ? (bgrop == 0x00 ? 0 : bgrop == 0xFF ? 15 : (int)bg) : 0;
         cur_c = fgc;
         outw(0x3C4, 0x0F02);
         outw(0x3CE, (WORD)((cur_c & 15) << 8) | 0x00);
@@ -230,7 +248,7 @@ static void line(int x0, int y0, int x1, int y1, BYTE rop, int fg, BYTE bgrop, i
                         outw(0x3CE, (WORD)((want & 15) << 8) | 0x00);
                         cur_c = want;
                     }
-                    vl = (volatile BYTE __far *)MK_FP(vga_sel, (WORD)py * 80 + (px >> 3));
+                    vl = (volatile BYTE __far *)MK_FP(vga_sel, (WORD)py * SCR_WB + (px >> 3));
                     vga_latch(vl);
                     *vl = (BYTE)(0x80 >> (px & 7));
                 }
@@ -277,13 +295,13 @@ WORD EXPORT Output(LPVOID lpDev, WORD ostyle, WORD count, LPPOINT pts, LPPPEN pe
         return 1;
     case OS_POLYLINE: {
         BYTE rop, bgrop;
-        int fg, bg = -1;
+        PIXV fg, bg = -1;
         if (!pen || !dm || count < 2 || pen->style == LS_NOLINE)
             return 1;
         if (!set_clip(clip))
             return 1;
         rop = rop2_to_rop3(dm->Rop2);
-        fg = D.planes == 1 ? pen->mono * 15 : pen->color;
+        fg = D.planes == 1 ? pen->mono * 15 : PEN_COLOR(pen);
         bgrop = rop;
         if (dm->bkMode == OPAQUE && pen->style >= LS_DASHED && pen->style <= LS_DASHDOTDOT)
             bg = D.planes == 1 ? PC_MONO(dm->bkColor) * 15 : PC_INDEX(dm->bkColor);
@@ -306,6 +324,12 @@ WORD EXPORT Output(LPVOID lpDev, WORD ostyle, WORD count, LPPOINT pts, LPPPEN pe
         y = pts[0].y;
         if (y < clipr.top || y >= clipr.bottom)
             return 1;
+#ifdef SVGA
+        if (PKC(D)) {
+            pk_scanlines(&D, &clipr, pts, count, pen, brush, dm);
+            return 1;
+        }
+#endif
         if (brush) {
             if (brush->flags & PBF_HOLLOW)
                 return 1;
@@ -371,10 +395,14 @@ DWORD EXPORT Pixel(LPVOID lpDev, short x, short y, DWORD pc, LPDRAWMODE dm)
     clipr.left = clipr.top = 0;
     clipr.right = D.width;
     clipr.bottom = D.height;
+#ifdef SVGA
+    if (PKC(D))
+        return pk_Pixel(&D, x, y, pc, dm);
+#endif
     if (D.screen)
         scr_begin(x, y, x + 1, y + 1);
     if (dm) {
-        int c = D.planes == 1 ? PC_MONO(pc) * 15 : PC_INDEX(pc);
+        PIXV c = D.planes == 1 ? PC_MONO(pc) * 15 : PC_INDEX(pc);
         put_pixel(x, y, rop2_to_rop3(dm->Rop2), c);
         if (D.screen)
             scr_end();
@@ -419,10 +447,14 @@ WORD EXPORT ScanLR(LPVOID lpDev, short x, short y, DWORD pc, WORD sstyle)
         return 0x8000;
     if (x < 0 || y < 0 || x >= D.width || y >= D.height)
         return 0x8000;
-    want = D.planes == 1 ? (PC_MONO(pc) ? 1 : 0) : PC_INDEX(pc);
+#ifdef SVGA
+    if (PKC(D))
+        return pk_ScanLR(&D, x, y, pc, sstyle);
+#endif
+    want = D.planes == 1 ? (PC_MONO(pc) ? 1 : 0) : (int)PC_INDEX(pc);
     step = sstyle & 2 ? -1 : 1;
     if (D.screen)
-        scr_begin(0, y, 640, y + 1);
+        scr_begin(0, y, SCR_W, y + 1);
     for (; x >= 0 && x < D.width; x += step) {
         c = pixel_of(x, y);
         if ((c == want) == ((sstyle & 1) != 0))

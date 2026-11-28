@@ -194,6 +194,10 @@ static int is_mono(LPVOID dev)
    to its logical one */
 DWORD EXPORT ColorInfo(LPVOID lpDevice, DWORD c, DWORD __far *pc)
 {
+#ifdef SVGA
+    if (pk_mode)
+        return pk_ColorInfo(lpDevice, c, pc);
+#endif
     if (pc) {
         if (is_mono(lpDevice)) {
             int m = rgb_mono(c);
@@ -320,6 +324,10 @@ DWORD EXPORT RealizeObject(LPVOID lpDevice, short style, LPVOID in, LPVOID out, 
 {
     if (style < 0)
         return 1;
+#ifdef SVGA
+    if (pk_mode)
+        return pk_RealizeObject(lpDevice, style, in, out, xform);
+#endif
     switch (style) {
     case OBJ_PEN:
         if (!out)
