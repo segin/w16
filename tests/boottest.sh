@@ -613,6 +613,14 @@
 #              messages: US44 as the shell (tests/apps/us44.c), its log with
 #              w16's USER the same as on 3.1 (Acrobat Reader 2.0 faulted
 #              closing its document window)
+#   mdidestroy every message WM_MDIDESTROY sends to the frame, the MDI
+#              client, the child destroyed, its controls and the others, in
+#              order, and the frame's bar, caption, focus and pixels after
+#              it (active or not, maximised, the last child, with and
+#              without a window menu, the focus in a control,
+#              WS_EX_NOPARENTNOTIFY, MDIS_ALLCHILDSTYLES): US46 as the
+#              shell (tests/apps/us46.c), its log with w16's USER (@user)
+#              and on w16's tree (@tree) the same as on 3.1
 #   lbdir      LB_DIR's names and a sorted list box's order: US42 as the
 #              shell (tests/apps/us42.c), its log with w16's USER the same
 #              as on 3.1 (Adobe Type Manager 3.0's installer writes the
@@ -1244,7 +1252,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m rsrchandler strstack lbdir destroytree nccalc exitexec pestart kcmdline k286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat swapdos swapalt swapall swapesc pmkeys kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak win386xms win386memload win386mcb win386exit win386dpmi vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultrep msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
+cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m rsrchandler strstack lbdir destroytree nccalc mdidestroy exitexec pestart kcmdline k286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat swapdos swapalt swapall swapesc pmkeys kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak win386xms win386memload win386mcb win386exit win386dpmi vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultrep msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -4641,7 +4649,7 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         if [ -n "$part" ]; then partdone "$r"
         elif [ "$r" = ok ]; then echo "ok   sb16"
         else echo "FAIL sb16: $r ($out)"; fails=$((fails + 1)); fi ;;
-    nametable|dlgfocus|rsrchandler|strstack|lbdir|destroytree|nccalc)
+    nametable|dlgfocus|rsrchandler|strstack|lbdir|destroytree|nccalc|mdidestroy)
         # a probe as the shell on 3.1 and with w16's KERNEL or USER: the
         # logs (TK.LOG) must be equal (rsrchandler: two probes, each part
         # runs both)
@@ -4653,20 +4661,38 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         lbdir) prs=US42 p=${part:-user} ;;
         destroytree) prs=US44 p=${part:-user} ;;
         nccalc) prs=US45 p=${part:-user} ;;
+        mdidestroy) prs=US46 p=${part:-user} pbt=400 ;;
         *) prs=US37 p=${part:-user} ;;
         esac
         # pbrun NAME [dropin.sh options]: the probe's TK.LOG in NAME.log
         pbrun() {
             _pn=$1; shift
             rm -rf "$out/$_pn"
-            "$root/tests/dropin.sh" -t 120 -o "$out/$_pn" -f "$root/build/dos/$pr.EXE=$pr.EXE" \
+            "$root/tests/dropin.sh" -t "${pbt:-120}" -o "$out/$_pn" -f "$root/build/dos/$pr.EXE=$pr.EXE" \
                 -i "boot:shell=C:\\$pr.EXE" -W WINDOWS/TK.LOG "$@" > "$out/$_pn.out" 2>&1 || true
             tr -d '\r' < "$out/$_pn/c/WINDOWS/TK.LOG" > "$out/$_pn.log" 2>/dev/null || : > "$out/$_pn.log"
+            # (US46: painting left out, NCPAINT, ERASEBKGND, the caption's
+            # GETTEXT and 0035h; its pixels are compared instead, H lines)
+            if [ "$pr" = US46 ]; then
+                mv "$out/$_pn.log" "$out/$_pn.raw"
+                grep -Ev '^ *[A-Z0-9?-]+ (NCPAINT|ERASEBKGND|GETTEXT|msg 0035) ' "$out/$_pn.raw" |
+                    { if [ "$p" = tree ]; then sed 's/^H .*/H -/'; else cat; fi; } > "$out/$_pn.log" || :
+            fi
+            # (US46's pictures of its frame, as PNG)
+            for _b in "$out/$_pn/c/"US46-*.BMP; do
+                [ -f "$_b" ] || continue
+                magick "$_b" "$out/$_pn-$(basename "$_b" .BMP | tr A-Z a-z).png" 2>/dev/null || true
+            done
             rm -rf "$out/$_pn/c"
         }
         case $p in
         k386) set -- -3 ;;
         user) set -- -r -f "$user=WINDOWS/SYSTEM/USER.EXE" ;;
+        # (w16's tree as C:\WINDOWS, so that the log is where 3.1's is)
+        # (US46 without its pictures there: w16's GDI draws captions and
+        # menus otherwise, and stopped after a few of them)
+        tree) export DROPIN_TREEDIR=WINDOWS; set -- -T "$root/build/w16" -3 -c 'WIN /3'
+            [ "$c" = mdidestroy ] && set -- "$@" -f "$root/tests/apps/us46ref.h=US46.NOP" ;;
         *) set -- ;;
         esac
         for pr in $prs; do
@@ -7197,6 +7223,7 @@ caseparts() {
     bigmem) echo "$1@s128 $1@s256 $1@s256ms $1@e128 $1@e256 $1@stock $1@ref" ;;
     filecdr) echo "$1@k286 $1@k386 $1@userk" ;;
     nametable|strstack) echo "$1@k286 $1@k386" ;;
+    mdidestroy) echo "$1@user $1@tree" ;;
     rsrchandler) echo "$1@k286 $1@k386 $1@user" ;;
     installers) echo "$1@WEP1 $1@WEP2 $1@WEP3 $1@BW $1@W4 $1@JOHNNY $1@WP3 $1@MP52" ;;
     win32s) echo "$1@k386 $1@treems $1@tree" ;;
