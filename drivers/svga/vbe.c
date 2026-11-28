@@ -354,9 +354,17 @@ int pk_getcolortable(int i, DWORD __far *out)
     return 1;
 }
 
-/* ---- the palette functions (DDK: a palette device exports them) ---- */
+/* ---- the palette functions (DDK: a palette device exports them) ----
 
-/* VOID SetPalette(nStartIndex, nNumEntries, lpPalette): RGBQUADs */
+   The DDK's reference pages give their buffers as LPRGBQUAD, but Windows
+   3.1's GDI hands SetPalette and takes from GetPalette entries of red,
+   green, blue and a flags byte, a PALETTEENTRY's order (probe SV1 on this
+   driver, tests/svga.sh: with blue first, GetSystemPaletteEntries showed
+   static entry 1 as 000080h and 246 as F0FBFFh, the components turned
+   round); the DDK's own table of the static colours is in that order too.
+   (pk_pal keeps the hardware's copy as RGBQUADs.) */
+
+/* VOID SetPalette(nStartIndex, nNumEntries, lpPalette) */
 void EXPORT SetPalette(WORD start, WORD n, BYTE __far *pal)
 {
     WORD i;
@@ -365,9 +373,9 @@ void EXPORT SetPalette(WORD start, WORD n, BYTE __far *pal)
     if (n > 256 - start)
         n = 256 - start;
     for (i = 0; i < n; i++) {
-        pk_pal[start + i][0] = pal[4 * i];
+        pk_pal[start + i][2] = pal[4 * i];
         pk_pal[start + i][1] = pal[4 * i + 1];
-        pk_pal[start + i][2] = pal[4 * i + 2];
+        pk_pal[start + i][0] = pal[4 * i + 2];
         pk_pal[start + i][3] = 0;
     }
     pk_near_reset();
@@ -384,9 +392,9 @@ void EXPORT GetPalette(WORD start, WORD n, BYTE __far *pal)
     if (n > 256 - start)
         n = 256 - start;
     for (i = 0; i < n; i++) {
-        pal[4 * i] = pk_pal[start + i][0];
+        pal[4 * i] = pk_pal[start + i][2];
         pal[4 * i + 1] = pk_pal[start + i][1];
-        pal[4 * i + 2] = pk_pal[start + i][2];
+        pal[4 * i + 2] = pk_pal[start + i][0];
         pal[4 * i + 3] = 0;
     }
 }
