@@ -78,8 +78,10 @@ NPDEVICE dev_open(LPCSTR name)
     d->refs = 1;
     d->next = devices;
     devices = d;
-    if (!str_icmp(name, "DISPLAY"))
+    if (!str_icmp(name, "DISPLAY")) {
         display = d;
+        pal_open(d);
+    }
     return d;
 fail:
     if (d->hPDevice)
@@ -122,7 +124,9 @@ WORD GDIAPI GetPaletteEntries(HPALETTE, WORD, WORD, PALENTRY __far *);
 DWORD dev_colorinfo(LPDC dc, COLORREF c)
 {
     DWORD pc = 0;
-    if ((BYTE)(c >> 24) == 1) {
+    if (pal_on(dc))                     /* a palette device: pal.c */
+        c = pal_color(dc, c);
+    else if ((BYTE)(c >> 24) == 1) {
         PALENTRY e;
         HPALETTE pal = dc->hPal;
         if (!GetPaletteEntries(pal, LOWORD(c), 1, &e) && !GetPaletteEntries(pal, 0, 1, &e))

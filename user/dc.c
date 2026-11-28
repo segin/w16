@@ -406,6 +406,29 @@ void free_class_dc(PCLS c)
         own_dce_gone(dh);
 }
 
+/* the window a DC from the cache was given out for, 0 for any other DC
+   (a memory DC, CreateDC's) */
+HWND dc_window(HDC hdc)
+{
+    PDCE d;
+    WORD dh;
+    for (dh = dces; dh; dh = d->next) {
+        d = DC_(dh);
+        if (d->hdc == hdc && (d->flags & (DCE_INUSE | DCE_OWN)) && d->hwnd && valid_wnd(d->hwnd))
+            return d->hwnd;
+    }
+    return 0;
+}
+
+/* the display is a palette device (RC_PALETTE: SVGA.DRV at 256 colours) */
+BOOL palette_device(void)
+{
+    static int pd = -1;
+    if (pd < 0 && hdcScreen)
+        pd = (GetDeviceCaps(hdcScreen, RASTERCAPS) & RC_PALETTE) != 0;
+    return pd > 0;
+}
+
 /* windows moved: DCs out for them see the new place */
 void refresh_dcs(void)
 {

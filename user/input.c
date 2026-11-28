@@ -751,6 +751,15 @@ void activate_window(HWND h, BOOL mouse)
     }
     if (!(w = valid_wnd(h)) || hwndActive != h)
         return;
+    /* a palette device: the window may realize its palette in the
+       foreground now (SDK, WM_QUERYNEWPALETTE). UNVERIFIED: where in the
+       activation 3.1 sends it, and whether it does on VGA too (not sent
+       there, so VGA's message logs stay as observed) */
+    if (palette_device()) {
+        send_message(h, WM_QUERYNEWPALETTE, 0, 0);
+        if (!(w = valid_wnd(h)) || hwndActive != h)
+            return;
+    }
     send_message(h, WM_NCACTIVATE, TRUE, 0);
     if (!(w = valid_wnd(h)))
         return;

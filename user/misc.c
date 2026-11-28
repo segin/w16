@@ -1043,16 +1043,31 @@ UINT WINAPI GlobalGetAtomName(ATOM a, LPSTR buf, int n)
     return ga_name(a, buf, n);
 }
 
-/* UNVERIFIED: 3.1's USER may also track the foreground palette and send
-   WM_PALETTECHANGED; on VGA (no RC_PALETTE) nothing is ever mapped */
+/* SelectPalette: on a palette device a palette not forced into the
+   background is a foreground palette when the DC is a window's and that
+   window is (in) the active one (SDK: "when the window has the input
+   focus"; memory DCs: background); on VGA nothing is ever mapped and the
+   flag goes to GDI as it came */
 HPALETTE WINAPI SelectPalette(HDC hdc, HPALETTE h, BOOL bk)
 {
+    if (!bk && palette_device()) {
+        HWND w = dc_window(hdc), top = w;
+        while (top && (PW(top)->style & WS_CHILD) && PW(top)->hwndParent)
+            top = PW(top)->hwndParent;
+        bk = !top || top != hwndActive;
+    }
     return G_GDISELECTPALETTE(hdc, h, bk);
 }
 
+/* RealizePalette: GDI's DX nonzero when the system palette changed
+   (GD2: 3.1's USER takes it so); then every top-level window gets
+   WM_PALETTECHANGED with the window that realized */
 UINT WINAPI RealizePalette(HDC hdc)
 {
-    return LOWORD(G_GDIREALIZEPALETTE(hdc));
+    DWORD r = G_GDIREALIZEPALETTE(hdc);
+    if (HIWORD(r) && palette_device())
+        SendMessage(HWND_BROADCAST, WM_PALETTECHANGED, (WPARAM)dc_window(hdc), 0);
+    return LOWORD(r);
 }
 
 WORD WINAPI U_WNETENABLE(void)                                  /* 521 */

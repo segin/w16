@@ -392,7 +392,11 @@ COLORREF GDIAPI SetPixel(HDC hdc, int x, int y, COLORREF c)        /* GDI.31 */
     dc_lp_to_dp(dc, p, 1);
     p[0] += dc->dcOrg.x;
     p[1] += dc->dcOrg.y;
-    rgb = ((DRVCOLORINFO)dc->dev->fn[DRV_COLORINFO])(dc->lpPDevice, c, &pc);
+    if (pal_on(dc))                     /* a palette device: pal.c */
+        rgb = pal_rgb(((DRVCOLORINFO)dc->dev->fn[DRV_COLORINFO])(dc->lpPDevice,
+                                                                 pal_color(dc, c), &pc));
+    else
+        rgb = ((DRVCOLORINFO)dc->dev->fn[DRV_COLORINFO])(dc->lpPDevice, c, &pc);
     if (!PtInRegion(dc->hRao, p[0], p[1]))
         return (COLORREF)-1L;
     ((DRVPIXEL)dc->dev->fn[DRV_PIXEL])(dc->lpPDevice, p[0], p[1], pc, &dc->dm);
@@ -417,6 +421,8 @@ COLORREF GDIAPI GetPixel(HDC hdc, int x, int y)                    /* GDI.83 */
     if (!PtInRegion(dc->hRao, p[0], p[1]))
         return (COLORREF)-1L;
     pc = ((DRVPIXEL)dc->dev->fn[DRV_PIXEL])(dc->lpPDevice, p[0], p[1], 0, 0);
+    if (pal_on(dc))
+        return pal_rgb(((DRVCOLORINFO)dc->dev->fn[DRV_COLORINFO])(dc->lpPDevice, pc, 0));
     return ((DRVCOLORINFO)dc->dev->fn[DRV_COLORINFO])(dc->lpPDevice, pc, 0);
 }
 

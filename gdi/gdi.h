@@ -439,6 +439,7 @@ typedef struct {                        /* 12h */
     WORD palVersion;                    /* 0Ah: LOGPALETTE's (Schulman ch. 8), 300h */
     WORD nEntries;                      /* 0Ch palNumEntries */
     XP xEntries;                        /* palPalEntry: in GDI's heaps, not here */
+    XP xXlat;                           /* w16, a palette device: the system index of each entry (pal.c) */
 } PALOBJ;
 typedef PALOBJ __far *LPPALOBJ;
 
@@ -517,6 +518,7 @@ typedef DC __far *LPDC;
 #define DCF_MEMORY 0x0002
 #define DCF_IC 0x0004
 #define DCF_STATE 0x0010                /* GetDCState copy */
+#define DCF_PALBK 0x0020                /* the palette realizes in the background (pal.c) */
 typedef char dc_size_check[sizeof(DC) == 0xCE ? 1 : -1];   /* Schulman: CEh */
 
 /* a saved state (SaveDC), in GDI's heaps */
@@ -600,6 +602,25 @@ LPDC dc_out(HDC hdc);
 int dc_uses(HANDLE h);
 HPALETTE pal_default(void);
 void pal_free(HPALETTE h);
+/* pal.c: a palette device's palette manager */
+#define PC_RESERVED 0x01
+#define PC_EXPLICIT 0x02
+#define PC_NOCOLLAPSE 0x04
+void pal_open(struct DEVICE NEAR *d);
+int pal_on(LPDC dc);
+DWORD pal_realize(LPDC dc, int bk);
+WORD pal_index(LPDC dc, WORD i);
+COLORREF pal_color(LPDC dc, COLORREF c);
+COLORREF pal_rgb(COLORREF c);
+WORD pal_match(BYTE r, BYTE g, BYTE b);
+void pal_animate(HPALETTE h, WORD start, WORD n);
+void pal_gone(HPALETTE h);
+WORD pal_sysentries(WORD start, WORD n, PALETTEENTRY __far *pe);
+int pal_iscurrent(LPDC dc);
+WORD pal_getuse(void);
+WORD pal_setuse(WORD u);
+int pal_update(LPDC dc);
+void dc_palette_changed(HPALETTE h);
 void stock_init(void);
 extern HBITMAP stock_bitmap;
 
