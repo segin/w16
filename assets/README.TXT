@@ -69,6 +69,11 @@ is newer. Neither mode needs anything of Microsoft's.
                           program full screen (Alt+Tab, Alt+Esc and
                           Ctrl+Esc switch away from it)
   SYSTEM\VGA.DRV         the display driver (VGA, 640x480, 16 colours)
+  SYSTEM\SVGA.DRV        a Super VGA display driver for any card with a
+                          VESA BIOS: 640x480 up to 1920x1080 with 16,
+                          256, 32,768, 65,536 or 16.7 million colours.
+                          Not used unless chosen: Control Panel's
+                          Display applet (see below)
   SYSTEM\VGACOLOR.2GR     the display grabber for DOS programs in
                           Standard mode: saves and restores a DOS
                           program's screen when it is switched away
@@ -164,6 +169,9 @@ is newer. Neither mode needs anything of Microsoft's.
                           (master, wave, MIDI, CD, line) as auxiliary
                           devices; Standard mode only. Enabled in
                           SYSTEM.INI [drivers] (see below)
+  SYSTEM\DISPLAY.CPL      Control Panel's Display applet (w16's own;
+                          Windows 3.1 had none): chooses VGA or a Super
+                          VGA mode, tests it, and restarts w16 in it
   SYSTEM\MAIN.CPL         Control Panel's applets: Color, Desktop,
                           Keyboard and Mouse work; Fonts, Ports,
                           Printers, International and Date/Time are not
@@ -252,6 +260,24 @@ Write's help is your WRITE.HLP (Windows directory).
 32-bit programs (PE files) run only with Microsoft's Win32s
 installed; without it Program Manager says so instead of starting
 them.
+
+The display: w16 starts in VGA (SYSTEM.INI [boot] display.drv=vga.drv).
+Control Panel's Display applet lists the Super VGA modes your card's
+VESA BIOS offers; its Test button shows the chosen one for five seconds,
+and OK writes these lines and restarts w16:
+
+  [boot]
+  display.drv=svga.drv
+  [svga]
+  Width=800
+  Height=600
+  BitsPerPixel=8
+
+(BitsPerPixel 4, 8, 15, 16 or 24; LinearFrameBuffer=0 in [svga] keeps
+the card's 64K window in 386 Enhanced mode too.) A mode the card does
+not have starts w16 at 640x480 with 16 colours instead. Every resolution
+uses the small (VGA) fonts; large fonts are not there yet. To go back by
+hand, put display.drv=vga.drv in [boot].
 
 SB16.DRV is enabled by these lines in SYSTEM.INI's [drivers] section, for
 a Sound Blaster 16 (or a compatible card, or an emulator's); to use
