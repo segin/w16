@@ -1,0 +1,12 @@
+# wlink directives for DISPLAY.CPL (objects and output come from the Makefile)
+format windows dll
+option quiet
+option start=libentry
+option heapsize=2k
+option modname=DISPCPL
+option description 'w16 Display applet'
+library windows.lib
+export CPLAPPLET.1
+export WEP resident
+import DEATH GDI.121
+import RESURRECTION GDI.122

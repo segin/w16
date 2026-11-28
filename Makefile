@@ -3223,7 +3223,7 @@ $(DOS)/CP1.CPL: $(B)/shell/cpl/libentry.o $(B)/tests/cp1/cp1.o $(B)/tests/cp1/cp
 	    file { $(B)/shell/cpl/libentry.o $(B)/tests/cp1/cp1.o }
 # CONTROL.EXE: medium model like the other shell programs (shell/start.asm)
 CPICONS := $(patsubst %,$(B)/shell/cpl/res/%.ico,control color fonts ports mouse \
-             desktop keyboard printers intl datetime drivers sound enh386)
+             desktop keyboard printers intl datetime drivers sound enh386 display)
 dos: $(DOS)/CONTROL.EXE
 $(CPICONS) &: tools/cplicons.py tools/mkicons.py
 	python3 tools/cplicons.py $(B)/shell/cpl/res
@@ -3282,6 +3282,23 @@ $(DOS)/CPWIN386.CPL: $(CPWIN386_O) $(B)/shell/cpl/win386/cpwin386.res shell/cpl/
 	$(WLINK) @shell/cpl/win386/cpwin386.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/shell/cpl/win386/cpwin386.map \
 	    option resource=$(B)/shell/cpl/win386/cpwin386.res file { $(CPWIN386_O) }
+
+# DISPLAY.CPL (shell/cpl/display): w16's Display applet (a w16 extension:
+# the display driver, VGA.DRV or SVGA.DRV in a VBE mode; ARCHITECTURE.md 14.8)
+DISPCPL_O := $(B)/shell/cpl/libentry.o $(B)/shell/cpl/display/display.o $(B)/svga/svgaasm.o $(B)/gdi/i4.o
+dos: $(DOS)/DISPLAY.CPL
+$(B)/shell/cpl/display/%.o: shell/cpl/display/%.c shell/cpl/display/display.h shell/cpl/cpl.h
+	@mkdir -p $(@D)
+	$(WCC) $(CPCFLAGS) -fo=$@ $<
+$(B)/shell/cpl/display/display.res: shell/cpl/display/display.rc shell/cpl/display/display.h $(CPICONS)
+	@mkdir -p $(@D)
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/cpl/display -i=shell/cpl \
+	    -i=$(B)/shell/cpl/res -fo=$@ $<
+$(DOS)/DISPLAY.CPL: $(DISPCPL_O) $(B)/shell/cpl/display/display.res shell/cpl/display/display.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @shell/cpl/display/display.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/shell/cpl/display/display.map \
+	    option resource=$(B)/shell/cpl/display/display.res file { $(DISPCPL_O) }
 
 # ---- OLE (ARCHITECTURE.md 16): OLECLI.DLL (ole/olecli/) and its probes ----
 # OC1.EXE: scripted OLE client probe; OCSPY.DLL: its log and DDE spy
@@ -3879,11 +3896,14 @@ vxprobes: $(DOS)/VX10.EXE
 
 # Control Panel in the install tree: CONTROL.EXE in the Windows directory,
 # MAIN.CPL in SYSTEM, as on 3.1
-install-tree: $(W16)/CONTROL.EXE $(W16SYS)/MAIN.CPL $(W16SYS)/CPWIN386.CPL
+install-tree: $(W16)/CONTROL.EXE $(W16SYS)/MAIN.CPL $(W16SYS)/CPWIN386.CPL $(W16SYS)/DISPLAY.CPL
 $(W16)/CONTROL.EXE: $(DOS)/CONTROL.EXE
 	@mkdir -p $(@D)
 	cp $< $@
 $(W16SYS)/MAIN.CPL: $(DOS)/MAIN.CPL
+	@mkdir -p $(@D)
+	cp $< $@
+$(W16SYS)/DISPLAY.CPL: $(DOS)/DISPLAY.CPL
 	@mkdir -p $(@D)
 	cp $< $@
 $(W16SYS)/CPWIN386.CPL: $(DOS)/CPWIN386.CPL

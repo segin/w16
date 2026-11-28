@@ -210,12 +210,30 @@ def enh386(i):
                 i.rect(x, y, x + 2, y + 1, YELLOW)
 
 
+def display(i):
+    """Display: a monitor showing colour bars over a grey scale, a
+    resolution's corner marks"""
+    i.rect(2, 3, 29, 23, SILVER)
+    i.frame(2, 3, 29, 23, BLACK)
+    i.rect(4, 5, 27, 20, BLACK)
+    for k, c in enumerate((WHITE, YELLOW, CYAN, LIME, FUCHSIA, RED, BLUE)):
+        i.rect(5 + 3 * k, 6, 7 + 3 * k, 14, c)
+    for k, c in enumerate((GRAY, SILVER, WHITE)):
+        i.rect(5 + 7 * k, 16, 11 + 7 * k, 19, c)
+    i.set(4, 5, WHITE)
+    i.set(27, 5, WHITE)
+    i.set(4, 20, WHITE)
+    i.set(27, 20, WHITE)
+    i.poly([(10, 24), (21, 24), (24, 28), (7, 28)], GRAY, BLACK)
+
+
 ICONS = {
     'control': control,
     'color': color, 'fonts': fonts, 'ports': ports, 'mouse': mouse,
     'desktop': desktop, 'keyboard': keyboard, 'printers': printers,
     'intl': intl, 'datetime': datetime,
     'drivers': drivers, 'sound': sound, 'enh386': enh386,
+    'display': display,
 }
 
 

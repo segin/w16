@@ -1,0 +1,61 @@
+/* display.rc - w16 DISPLAY.CPL resources. The applet is w16's own (3.1
+   had none); its dialogs follow Control Panel's applets in 3.1's style
+   (8-point Helv, buttons down the right, a restart dialog like the 386
+   Enhanced applet's). User-facing "Windows" reads "w16" (ARCHITECTURE.md
+   3, branding); the icon is w16's (tools/cplicons.py). */
+#include <windows.h>
+#include "display.h"
+
+IDI_DISPLAY ICON "display.ico"
+
+STRINGTABLE
+BEGIN
+    IDS_NAME,       "Display"
+    IDS_INFO,       "Changes the display's resolution and colors."
+    IDS_TITLE,      "Control Panel - Display"
+    IDS_VGA,        "VGA, 640 x 480, 16 colors"
+    IDS_SVGA,       "Super VGA, %d x %d, %s"
+    IDS_C4,         "16 colors"
+    IDS_C8,         "256 colors"
+    IDS_C15,        "32,768 colors"
+    IDS_C16,        "65,536 colors"
+    IDS_C24,        "16.7 million colors"
+    IDS_OTHER,      "(another display driver)"
+    IDS_NOVBE,      "No VESA BIOS Extensions were found: only VGA is offered."
+    IDS_TESTASK,    "The screen will show a test pattern for five seconds: eight colored bars above, a gray scale below, a white frame round them. Then w16 comes back."
+    IDS_TESTDONE,   "Did the test pattern look right?"
+    IDS_TESTBAD,    "This mode may not work with your display. Choose another one, or keep your current settings."
+    IDS_SVGADESC,   "w16 Super VGA (VESA)"
+    IDS_VGADESC,    "VGA"
+END
+
+DLG_DISPLAY DIALOG 20, 20, 236, 118
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Display"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "Current Display:", -1, "static", SS_LEFT | WS_CHILD | WS_VISIBLE, 6, 6, 160, 8
+    CONTROL "", IDC_DP_CURRENT, "static", SS_LEFT | SS_NOPREFIX | WS_CHILD | WS_VISIBLE, 12, 16, 154, 8
+    CONTROL "&Display:", -1, "static", SS_LEFT | WS_CHILD | WS_VISIBLE, 6, 30, 160, 8
+    CONTROL "", IDC_DP_LIST, "listbox", LBS_NOTIFY | WS_VSCROLL | WS_BORDER | WS_TABSTOP | WS_CHILD | WS_VISIBLE, 6, 40, 160, 62
+    CONTROL "", IDC_DP_NOTE, "static", SS_LEFT | WS_CHILD | WS_VISIBLE, 6, 104, 224, 10
+    CONTROL "OK", IDOK, "button", BS_DEFPUSHBUTTON | WS_TABSTOP | WS_CHILD | WS_VISIBLE, 174, 6, 56, 14
+    CONTROL "Cancel", IDCANCEL, "button", BS_PUSHBUTTON | WS_TABSTOP | WS_CHILD | WS_VISIBLE, 174, 24, 56, 14
+    CONTROL "&Test", IDC_DP_TEST, "button", BS_PUSHBUTTON | WS_TABSTOP | WS_CHILD | WS_VISIBLE, 174, 46, 56, 14
+    CONTROL "&Help", IDC_DP_HELP, "button", BS_PUSHBUTTON | WS_TABSTOP | WS_CHILD | WS_VISIBLE, 174, 64, 56, 14
+END
+
+DLG_RESTART DIALOG 76, 34, 224, 83
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Display"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "", IDC_RS_ICON, "static", SS_ICON | WS_CHILD | WS_VISIBLE, 11, 7, 18, 20
+    CONTROL "You need to quit and restart w16 so that the", -1, "static", SS_LEFT | WS_CHILD | WS_VISIBLE, 44, 4, 170, 8
+    CONTROL "new display settings will take effect. Do not press", -1, "static", SS_LEFT | WS_CHILD | WS_VISIBLE, 44, 13, 176, 8
+    CONTROL "CTRL+ALT+DEL to restart w16--this will", -1, "static", SS_LEFT | WS_CHILD | WS_VISIBLE, 44, 22, 170, 8
+    CONTROL "result in loss of information.", -1, "static", SS_LEFT | WS_CHILD | WS_VISIBLE, 44, 31, 170, 8
+    CONTROL "Restart w16 now?", -1, "static", SS_LEFT | WS_CHILD | WS_VISIBLE, 76, 49, 110, 8
+    CONTROL "&Restart w16", IDC_RS_RESTART, "button", BS_DEFPUSHBUTTON | WS_TABSTOP | WS_CHILD | WS_VISIBLE, 30, 65, 71, 14
+    CONTROL "&Continue", IDC_RS_CONTINUE, "button", BS_PUSHBUTTON | WS_TABSTOP | WS_CHILD | WS_VISIBLE, 121, 65, 71, 14
+END
