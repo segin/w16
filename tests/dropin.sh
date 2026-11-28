@@ -56,6 +56,9 @@
 # DROPIN_CYCLES in the environment: DOSBox's cycles= (default max, as
 # fast as the host allows; "fixed N" runs N instructions per millisecond)
 # DROPIN_CPUTYPE: DOSBox's cputype= instead (e.g. 486_slow, pentium_slow)
+# DROPIN_FPU: with -p (DOSBox-X), its fpu= setting: false for a machine
+# without a coprocessor (BIOS equipment word bit 1 clear, so WF_80x87 is
+# clear and WIN87EM's emulator runs); default DOSBox-X's (a coprocessor)
 # DROPIN_MEMSIZE: DOSBox's memsize= in MB (default 16; more than 64 needs
 # DOSBox-X, -p: boot-test case bigmem)
 # DROPIN_CONF: more dosbox.conf lines (sections and settings), e.g. a
@@ -308,7 +311,8 @@ ${DROPIN_MACHINE:+machine=$DROPIN_MACHINE}
 [cpu]
 core=normal
 cputype=${DROPIN_CPUTYPE:-$cpu}
-cycles=${DROPIN_CYCLES:-max}
+cycles=${DROPIN_CYCLES:-max}${usex:+${DROPIN_FPU:+
+fpu=$DROPIN_FPU}}
 $snd
 [autoexec]
 mount d \"$work/clock\"

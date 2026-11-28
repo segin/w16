@@ -92,7 +92,7 @@ display, so they never open windows on your desktop.
 
 | Command | What it does | Time |
 |---|---|---|
-| `make test` | the default group files against their definitions and w16's icons (`grpcheck`; with a reference install also `tests/grpref.py`, `tools/mkgrp.py` against Setup's group files), `tools/castcheck.py`, then the probe programs under w16's KERNEL, on HDPMI16 and on w16's own DOS extender (`tests/run-tests.sh`); with a reference install also the WIN.COM scenarios (`tests/wincom.sh`) and the font checks (`tests/fonts.sh -q`); all of it in parallel | ~12 s on a 20-core, 40-thread server; ~1 min at 8 threads; ~2 min one at a time |
+| `make test` | the default group files against their definitions and w16's icons (`grpcheck`; with a reference install also `tests/grpref.py`, `tools/mkgrp.py` against Setup's group files), `tools/castcheck.py`, `tools/cpucheck.py` (no 386 instruction in what Standard mode runs on an 80286, `make cpucheck`; the 386-only paths it lets go are in `tools/cpucheck.allow`), then the probe programs under w16's KERNEL, on HDPMI16 and on w16's own DOS extender (`tests/run-tests.sh`); with a reference install also the WIN.COM scenarios (`tests/wincom.sh`) and the font checks (`tests/fonts.sh -q`); all of it in parallel | ~12 s on a 20-core, 40-thread server; ~1 min at 8 threads; ~2 min one at a time |
 | `make boot-test` | boots real Windows 3.1 on w16's parts and compares every screen with the same boot on Microsoft's, pixel for pixel (`tests/boottest.sh`) | ~15 min at 3 jobs on a desktop; ~3.5 min at 12 or more jobs on a 20-core, 40-thread server, with `make test` beside it (`tools/remote-test.sh`) |
 | `tests/boottest.sh CASE ...` | only those boot-test cases (names and descriptions at the top of `tests/boottest.sh`) | |
 | `RUNTESTS_DPMI=dosx tests/run-tests.sh` | the probe programs on w16's own DOS extender only (`hdpmi` only HDPMI16; `make test` uses `"hdpmi dosx"`) | |
@@ -238,7 +238,13 @@ the installer, Apple's, comes from `$W16_QTDIR`, default
 and optionally Setup's ACROREAD.INI; without Adobe Type Manager it shows its
 box and ends itself, on w16's tree and on 3.1 in 386 Enhanced mode, and
 Windows must go on and end without a fault; skipped without it; the
-boot-test case `acroread`),
+boot-test case `acroread`; with `-2` on an emulated 80286 in Standard
+mode, 3.1 and w16's tree with a coprocessor and without one: Reader needs
+a 386, 3.1 shows an Application Error at its first 386 instruction and w16
+must reach that instruction (past WIN87EM); part of the
+boot-test case `fp286`, which also runs WIN87EM's probes TK6, TK8 and TK9
+there; `DROPIN_FPU=false` with `tests/dropin.sh -p CPU` is a machine
+without a coprocessor),
 `tests/atm.sh [-o OUTDIR] [install] [acro]` (Adobe Type Manager 3.0's
 installer from its two disk images in `$W16_ATM_DIR`, default
 `~/Downloads/atm` (DISK1.IMG, DISK2.IMG, read with mtools), run from
