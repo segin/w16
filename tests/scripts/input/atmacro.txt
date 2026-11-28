@@ -13,11 +13,6 @@ typex c:\acroread\acroread.exe c:\acroread\help\help_r.pdf
 key Return
 sleep 20
 settle 180 8
-; the pointer off the document (over the system menu box), so that the
-; document pane can be compared pixel for pixel
-home
-sleep 2
-settle 30 3
 shot 01-reader
 key alt+F4
 sleep 5

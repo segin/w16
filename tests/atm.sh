@@ -27,9 +27,10 @@
 #            Both sides must show the document (3.1's links, red text in
 #            a Type 1 face that ATM draws, in the document pane), and the
 #            document pane, 490x380+148+70 (the page, the vertical
-#            scroll bar), must be the same pixel for pixel, the pointer
-#            moved off it (OUTDIR/acro-cmp.png has the two screens side
-#            by side, acro-diff.png the pane's differences). Then Alt+F4
+#            scroll bar), must be the same pixel for pixel but for the
+#            pointer's square in the screen's middle (OUTDIR/acro-cmp.png
+#            has the two screens side by side, acro-diff.png the pane's
+#            differences). Then Alt+F4
 #            closes Reader and Alt+F4 and Return end Windows: both sides
 #            must end Windows, w16 without an exception and with code
 #            0000 (Reader's document window faulted in its window
@@ -173,18 +174,24 @@ acro)
         echo "FAIL atm acro: Reader closed and Windows ended on 3.1, not on w16 ($out/acro-w16, 02-closed.png)"; rc=1
     else
         # the document pane (the page, its outline-pane edge, the vertical
-        # scroll bar) pixel for pixel: no w16 artwork in it (the pointer
-        # was moved off it); the status bar's and the captions' text is in
-        # w16's own fonts. 3.1's links, red text in its Type 1 face drawn
-        # through ATM, must be there
+        # scroll bar) pixel for pixel: no w16 artwork in it; the status
+        # bar's and the captions' text is in w16's own fonts. 3.1's links,
+        # red text in its Type 1 face drawn through ATM, must be there
         pane=490x380+148+70
         red() { convert "$1" -crop $pane +repage -fill white +opaque red \
                     -fill black -opaque red -negate -format '%[fx:round(w*h*mean)]' info: 2>/dev/null ||
                     echo 0; }
         convert "$a" "$b" +append "$out/acro-cmp.png" 2>/dev/null || :
         ra=$(red "$a")
-        nd=$(compare -metric AE -extract $pane "$a" "$b" null: 2>&1 | sed 's/ .*//') || :
-        compare -extract $pane "$a" "$b" "$out/acro-diff.png" 2>/dev/null || :
+        # (the pointer masked: it stays where DOSBox-X put it, the screen's
+        # middle, on the page; real mouse motion does not reach the guest
+        # there, TESTING.md)
+        for s in ref w16; do
+            convert "$out/acro-$s/01-reader.png" -fill black -draw 'rectangle 296,216 343,263' \
+                -crop $pane +repage "$out/acro-$s-pane.png" 2>/dev/null || :
+        done
+        nd=$(compare -metric AE "$out/acro-ref-pane.png" "$out/acro-w16-pane.png" null: 2>&1 | sed 's/ .*//') || :
+        compare "$out/acro-ref-pane.png" "$out/acro-w16-pane.png" "$out/acro-diff.png" 2>/dev/null || :
         if [ "$ra" -lt 1000 ]; then
             echo "FAIL atm acro: 3.1 shows no document ($a)"; rc=1
         elif [ "$nd" != 0 ]; then
