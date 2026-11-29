@@ -14,7 +14,10 @@
 # tests/qtplay.sh; "fixed 30000" for the emulated machine's speed alone),
 # VX16_DOSBOX=x for DOSBox-X (default plain DOSBox, as qtplay.sh -T 386
 # -E), VX16_EXTRA more dropin.sh arguments, VX16_COM1=1 COM1 to
-# OUTDIR/com1.txt (DOSBox-X: w16's VMM trace with -i w16:vmmtrace=1).
+# OUTDIR/com1.txt (DOSBox-X: w16's VMM trace with -i w16:vmmtrace=1),
+# VX16_SVGA=WxHxBITS the tree on SVGA.DRV in that mode (DOSBox-X, svga_s3
+# with 16 MB as tests/svga.sh; VX16_EXTRA="-i svga:LinearFrameBuffer=0"
+# for the banked windows in 386 Enhanced mode).
 # Prints OUTDIR/VX16.LOG (lines "VX16 NAME=COUNT").
 set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -41,9 +44,23 @@ set -- "$@" -c "$mode" -t ${VX16_TIME:-300} -o "$o/c" -W VX16.LOG \
     -i "WIN.INI:windows:run=C:\\$win\\VX16.EXE" \
     -i "WIN.INI:vx16:secs=${VX16_SECS:-4}" -i "WIN.INI:vx16:only=${VX16_ONLY:-}" ${VX16_EXTRA:-}
 dconf=
+if [ -n "${VX16_SVGA:-}" ]; then
+    VX16_DOSBOX=x
+    sw=${VX16_SVGA%%x*} sr=${VX16_SVGA#*x}
+    set -- "$@" -i boot:display.drv=svga.drv -i svga:Width=$sw -i svga:Height=${sr%%x*} \
+        -i svga:BitsPerPixel=${sr#*x}
+    dconf="[dosbox]
+machine=svga_s3
+[video]
+vmemsize=16
+allow high definition vesa modes=true
+vesa modelist width limit=0
+vesa modelist height limit=0"
+fi
 if [ -n "${VX16_COM1:-}" ]; then
     VX16_DOSBOX=x
-    dconf="[serial]
+    dconf="$dconf
+[serial]
 serial1=file file:$o/com1.txt"
     rm -f "$o/com1.txt"
 fi

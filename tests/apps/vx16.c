@@ -22,14 +22,17 @@
  *          DPMI host's translation)
  *   blt    BitBlt of a 128 x 128 memory bitmap to the screen
  *   dib    SetDIBitsToDevice of a 160 x 120 8-bit DIB to the screen
+ *   dib24  the same with a 40 x 30 24-bit DIB of many colours
  *   peek   PeekMessage(PM_REMOVE) calls with no message waiting
  *   msgs   message round trips (PostAppMessage, GetMessage)
- *   text, textdx, ttsize, fill, line, scroll, stretch, getdc, lbsort, edit,
- *   xsend, galloc, prof   drawing, USER and KERNEL work (the performance
- *          audit: see each)
- * WIN.INI [vx16]: secs=4, wait=5 (seconds of messages before the first
- * phase), only=LIST (the phases to run, default all), ttface=NAME (the
- * ttsize phase's face, default w16 Sans).
+ *   text, textdx, ttsize, fill, line, scroll, stretch, getdc, ttext, hatch,
+ *   invert, mono, cursor, lbsort, edit, xsend, galloc, prof   drawing, USER
+ *          and KERNEL work (the performance audits: see each)
+ * WIN.INI [vx16]: secs=4, count=0 (N: each phase until it has asked N
+ * times whether it is done, not for secs: the same screen every run),
+ * wait=5 (seconds of messages before the first phase), only=LIST (the
+ * phases to run, default all), ttface=NAME (the ttsize phase's face,
+ * default w16 Sans).
  * Output: TK.LOG as it goes; C:\VX16.LOG at the
  * end: lines "VX16 NAME=COUNT".
  * Black box (ARCHITECTURE.md 3): only the published API, the clock and
@@ -130,14 +133,21 @@ static void report(const char *name, DWORD n)
     out(line);
 }
 
-/* the phases: a counter run for `secs` seconds; each step does some work
- * and returns how much */
-static int k_left;
+/* the phases: a counter run for `secs` seconds (or, with count=N, until
+ * done has been asked N times: the same drawing every run); each step
+ * does some work and returns how much */
+static int k_left, count;
 static BYTE k_sec;
-static void start(void) { align(); k_sec = rtc(); k_left = secs; }
+static void start(void)
+{
+    if (count) { k_left = count; return; }
+    align(); k_sec = rtc(); k_left = secs;
+}
 static int done(void)
 {
-    BYTE t = rtc();
+    BYTE t;
+    if (count) return --k_left == 0;
+    t = rtc();
     if (t != k_sec) { k_sec = t; if (--k_left == 0) return 1; }
     return 0;
 }
@@ -208,6 +218,7 @@ int __cdecl tmain(void)
     WaitEvent(0);
     InitApp((HINSTANCE)init_regs[5]);
     secs = GetProfileInt("vx16", "secs", 4);
+    count = GetProfileInt("vx16", "count", 0);
     GetProfileString("vx16", "only", "", only, sizeof(only));
     hmm = LoadLibrary("MMSYSTEM.DLL");
     if ((UINT)hmm >= 32) {
@@ -366,6 +377,40 @@ int __cdecl tmain(void)
         GlobalFree(hb);
         ReleaseDC(0, sdc);
         report("dib", n);
+    }
+    /* a 40 x 30 24-bit DIB of many colours (on a palette device each
+       matched to the palette: a call can take seconds) */
+    if (want("dib24")) {
+        HDC sdc = GetDC(0);
+        BITMAPINFO FAR *bi = (BITMAPINFO FAR *)bmi_buf;
+        HGLOBAL hb = GlobalAlloc(GMEM_MOVEABLE, 40L * 30 * 3);
+        BYTE FAR *bits = (BYTE FAR *)GlobalLock(hb);
+        WORD i;
+        bi->bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        bi->bmiHeader.biWidth = 40;
+        bi->bmiHeader.biHeight = 30;
+        bi->bmiHeader.biPlanes = 1;
+        bi->bmiHeader.biBitCount = 24;
+        bi->bmiHeader.biCompression = BI_RGB;
+        bi->bmiHeader.biClrUsed = 0;
+        for (i = 0; bits && i < 40u * 30u; i++) {
+            bits[i * 3u] = (BYTE)(i * 7);
+            bits[i * 3u + 1] = (BYTE)(i >> 2);
+            bits[i * 3u + 2] = (BYTE)((i % 40u) * 6);
+        }
+        n = 0;
+        if (bits) {
+            start();
+            for (;;) {
+                SetDIBitsToDevice(sdc, 200, 260, 40, 30, 0, 0, 0, 30, bits, bi, DIB_RGB_COLORS);
+                n++;
+                if (done()) break;
+            }
+        }
+        GlobalUnlock(hb);
+        GlobalFree(hb);
+        ReleaseDC(0, sdc);
+        report("dib24", n);
     }
     if (want("peek")) {
         MSG m;
@@ -533,6 +578,85 @@ int __cdecl tmain(void)
         }
         DestroyWindow(w);
         report("getdc", n);
+    }
+    /* the same line as text, transparent (glyphs over what is there) */
+    if (want("ttext")) {
+        HDC sdc = GetDC(0);
+        SetBkMode(sdc, TRANSPARENT);
+        n = 0;
+        start();
+        for (;;) {
+            TextOut(sdc, 20 + (int)(n & 7), 330,
+                    "The quick brown fox jumps over the lazy dog 0123456789", 54);
+            n++;
+            if (!(n & 3) && done()) break;
+        }
+        ReleaseDC(0, sdc);
+        report("ttext", n);
+    }
+    /* a hatched brush's fill (a pattern on every row) */
+    if (want("hatch")) {
+        HDC sdc = GetDC(0);
+        HBRUSH b = CreateHatchBrush(HS_DIAGCROSS, RGB(0, 128, 0)), ob = SelectObject(sdc, b);
+        n = 0;
+        start();
+        for (;;) {
+            PatBlt(sdc, 101 + (int)(n & 7), 50, 300, 200, PATCOPY);
+            n++;
+            if (!(n & 3) && done()) break;
+        }
+        SelectObject(sdc, ob);
+        DeleteObject(b);
+        ReleaseDC(0, sdc);
+        report("hatch", n);
+    }
+    /* a rectangle inverted (InvertRect, a selection's highlight) */
+    if (want("invert")) {
+        HDC sdc = GetDC(0);
+        n = 0;
+        start();
+        for (;;) {
+            PatBlt(sdc, 101 + (int)(n & 7), 50, 300, 200, DSTINVERT);
+            n++;
+            if (!(n & 3) && done()) break;
+        }
+        ReleaseDC(0, sdc);
+        report("invert", n);
+    }
+    /* a monochrome bitmap to the screen (the colours of the DC: masks,
+       check boxes, glyph images) */
+    if (want("mono")) {
+        HDC sdc = GetDC(0), mdc = CreateCompatibleDC(sdc);
+        HBITMAP bm = CreateBitmap(128, 128, 1, 1, NULL), ob = SelectObject(mdc, bm);
+        int i;
+        for (i = 0; i < 128; i += 4) PatBlt(mdc, 0, i, 128, 2, (i & 4) ? BLACKNESS : WHITENESS);
+        PatBlt(mdc, 32, 0, 16, 128, DSTINVERT);
+        n = 0;
+        start();
+        for (;;) {
+            BitBlt(sdc, 300 + (int)(n & 7), 100, 128, 128, mdc, 0, 0, SRCCOPY);
+            n++;
+            if (!(n & 3) && done()) break;
+        }
+        SelectObject(mdc, ob);
+        DeleteObject(bm);
+        DeleteDC(mdc);
+        ReleaseDC(0, sdc);
+        report("mono", n);
+    }
+    /* the pointer moved back and forth (the display driver's MoveCursor:
+       the image taken off and drawn again), its mouse messages taken */
+    if (want("cursor")) {
+        MSG m;
+        n = 0;
+        start();
+        for (;;) {
+            SetCursorPos(200 + (int)(n & 1) * 37, 200 + (int)(n & 1) * 23);
+            while (PeekMessage(&m, 0, 0, 0, PM_REMOVE | PM_NOYIELD)) DispatchMessage(&m);
+            n++;
+            if (!(n & 15) && done()) break;
+        }
+        report("cursor", n);
     }
     if (want("lbsort")) {
         HWND w = CreateWindow("LISTBOX", "", WS_POPUP | LBS_SORT | LBS_HASSTRINGS, 0, 0, 100, 100,
