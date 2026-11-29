@@ -40,9 +40,18 @@ status), ARCHITECTURE.md 6.10 (scope), 11.14 (GDI's palette manager),
 - tests/cpucheck.py (branch w16-286, not in master yet) finds no 386
   instruction in SVGA.DRV, DISPCPL.CPL, GDI.EXE, USER.EXE.
 
-## Test state
+## Test state (2026-11-28, after merging master)
 
-See the last section (updated with each run).
+Full run on installation-05 (`tools/remote-test.sh`): make test passes;
+boot test 218 ok, 3 failing: `svgatree@640x480x8` (GetDIBits of
+non-palette pixels: since left out; svgatree passes on the rerun),
+`lzexpand` (part quirks: eof, zero, long matches) and `bigmem` (its
+reference run refe, all of Microsoft's: TK63 did not end). Both failed
+the same way on a rerun; neither runs anything this branch changed
+(bigmem-refe is Windows 3.1 alone), so they were not chased here: worth
+a run on master.
+New cases: `svga` (all parts), `svgados` (std, e386), `svgacpl` pass;
+`svgatree` passes in 800x600x16, 1024x768x24, 1280x720x8, 1920x1080x16.
 
 ## Not done / next
 
