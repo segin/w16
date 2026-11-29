@@ -62,6 +62,19 @@ static void fetch_raw(SURF *s, int y, int p, int off, int nb, BYTE *out)
             out[i] = idx >= 0 && lo + idx <= lim ? l[idx] : 0;
         return;
     }
+    /* (the bytes wholly inside the line and the segment without a check
+       for each: a screen read back into a bitmap at a window's place,
+       not on a byte boundary, spent most of its time on the checks) */
+    if (idx >= 0 && lo + idx + nb <= lim) {
+        const BYTE __far *q = l + idx;
+        b0 = *q++;
+        for (i = 0; i < nb; i++) {
+            b1 = *q++;
+            out[i] = (BYTE)((b0 << sh) | (b1 >> (8 - sh)));
+            b0 = b1;
+        }
+        return;
+    }
     for (i = 0; i < nb; i++, idx++) {
         b0 = idx >= 0 && lo + idx <= lim ? l[idx] : 0;
         b1 = idx + 1 >= 0 && lo + idx + 1 <= lim ? l[idx + 1] : 0;

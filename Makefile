@@ -2352,6 +2352,14 @@ $(DOS)/GD16.EXE: $(B)/tests/start.o $(B)/tests/gd16.o $(B)/gdi/i4.o tests/apps/a
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/fn.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/gd16.map file { $(B)/tests/start.o $(B)/tests/gd16.o $(B)/gdi/i4.o }
+# GD17.EXE: the screen read back round after round, BitBlt to a memory
+# bitmap and GetDIBits (tests/apps/gd17.c; the boot-test case gdiread)
+gdprobes: $(DOS)/GD17.EXE
+dos: $(DOS)/GD17.EXE
+$(DOS)/GD17.EXE: $(B)/tests/start.o $(B)/tests/gd17.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/gd17.map file { $(B)/tests/start.o $(B)/tests/gd17.o }
 # GD12.EXE: integer-scaled fonts drawn for GD1's log (tests/apps/gd12.c;
 # tests/gdiboot.sh -l with it as the shell)
 gdprobes: $(DOS)/GD12.EXE

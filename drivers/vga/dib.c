@@ -336,6 +336,96 @@ static void get_indices(SURF *S, int y, int x, int n)
     }
 }
 
+/* ---- GetDIBits of a colour bitmap in 4 or 8 bits a pixel, a byte of
+   each plane (eight pixels) at a time ----
+   get_indices above tests each pixel's bit in each plane, and a program
+   that reads its window back after every step (probe US46: BitBlt into a
+   bitmap, then GetDIBits) spent three times 3.1's time in it: a 500 x 360
+   window took 0.6 s, and the probe's log went quiet long enough for the
+   tests to take it as stopped. Here a plane's byte is looked up four
+   pixels at a time: sp4[v] is the four pixels of nibble v (bit 3 the
+   leftmost) as two 4-bit DIB bytes, sp8[v] as four 8-bit DIB bytes, each
+   pixel's value 0 or 1; the planes' lookups shifted by the plane number
+   and ORed are the pixels' colour indices. The DIB's colour indices are
+   the device's (index_to_dib is the identity: color.c). */
+static WORD sp4[16];
+static DWORD sp8[16];
+static BYTE sp_made;
+
+static void sp_make(void)
+{
+    int v;
+    for (v = 0; v < 16; v++) {
+        int b3 = (v >> 3) & 1, b2 = (v >> 2) & 1, b1 = (v >> 1) & 1, b0 = v & 1;
+        sp4[v] = (WORD)((b3 << 4) | b2 | (((b1 << 4) | b0) << 8));
+        sp8[v] = (DWORD)b3 | ((DWORD)b2 << 8) | ((DWORD)b1 << 16) | ((DWORD)b0 << 24);
+    }
+    sp_made = 1;
+}
+
+/* line y of S (a colour memory bitmap) as a DIB line of bpp 4 or 8 bits
+   at dst: w pixels, then 0 up to stride bytes */
+static void get_line_fast(SURF *S, int y, BYTE __far *dst, int w, int bpp, WORD stride)
+{
+    const BYTE __far *l0 = surf_line(S, y, 0), __far *l1 = surf_line(S, y, 1);
+    const BYTE __far *l2 = surf_line(S, y, 2), __far *l3 = surf_line(S, y, 3);
+    BYTE __far *d = dst;
+    int i, nb = (w + 7) >> 3;
+    WORD used;
+    if (!sp_made)
+        sp_make();
+    for (i = 0; i < nb; i++) {
+        BYTE b0 = l0[i], b1 = l1[i], b2 = l2[i], b3 = l3[i];
+        int rem = w - (i << 3);
+        if (rem < 8) {
+            /* the pixels past the width: 0 */
+            BYTE m = (BYTE)(0xFF << (8 - rem));
+            b0 &= m;
+            b1 &= m;
+            b2 &= m;
+            b3 &= m;
+        }
+        if (bpp == 4) {
+            WORD hi = sp4[b0 >> 4] | (sp4[b1 >> 4] << 1) | (sp4[b2 >> 4] << 2) |
+                      (sp4[b3 >> 4] << 3);
+            WORD lo = sp4[b0 & 15] | (sp4[b1 & 15] << 1) | (sp4[b2 & 15] << 2) |
+                      (sp4[b3 & 15] << 3);
+            if (rem >= 8) {
+                ((WORD __far *)d)[0] = hi;
+                ((WORD __far *)d)[1] = lo;
+                d += 4;
+            } else {
+                BYTE t[4];
+                int k, n = (rem + 1) >> 1;
+                *(WORD *)t = hi;
+                *(WORD *)(t + 2) = lo;
+                for (k = 0; k < n; k++)
+                    *d++ = t[k];
+            }
+        } else {
+            DWORD hi = sp8[b0 >> 4] | (sp8[b1 >> 4] << 1) | (sp8[b2 >> 4] << 2) |
+                       (sp8[b3 >> 4] << 3);
+            DWORD lo = sp8[b0 & 15] | (sp8[b1 & 15] << 1) | (sp8[b2 & 15] << 2) |
+                       (sp8[b3 & 15] << 3);
+            if (rem >= 8) {
+                ((DWORD __far *)d)[0] = hi;
+                ((DWORD __far *)d)[1] = lo;
+                d += 8;
+            } else {
+                BYTE t[8];
+                int k;
+                *(DWORD *)t = hi;
+                *(DWORD *)(t + 4) = lo;
+                for (k = 0; k < rem; k++)
+                    *d++ = t[k];
+            }
+        }
+    }
+    used = (WORD)(d - dst);
+    if (used < stride)
+        memsetf(d, 0, stride - used);
+}
+
 /* ---- RLE ---- */
 
 static int is_rle(LPBITMAPINFOHEADER bi)
@@ -627,6 +717,19 @@ WORD EXPORT DeviceBitmapBits(LPVOID lpBitmap, WORD get, WORD start, WORD scans, 
     /* get: the image size (VG1: 32 for an 8 x 8 4-bit DIB), the colour
        table, then the pixels */
     bi->biSizeImage = (DWORD)stride * (bi->biHeight < 0 ? -bi->biHeight : bi->biHeight);
+    if (!S.screen && !PKC(S) && S.planes == 4 && (bi->biBitCount == 4 || bi->biBitCount == 8) &&
+        stride <= sizeof lbuf) {
+        for (j = 0; j < scans; j++) {
+            DWORD off = (DWORD)j * stride;
+            BYTE __far *p = dib_at(bits, off);
+            int whole = (DWORD)OFFSETOF(p) + stride <= 0x10000L;
+            get_line_fast(&S, S.height - 1 - (start + j), whole ? p : (BYTE __far *)lbuf, w,
+                          bi->biBitCount, stride);
+            if (!whole)
+                dib_copy(bits, off, lbuf, stride, 1);
+        }
+        return scans;
+    }
     for (j = 0; j < scans; j++) {
         DWORD off = (DWORD)j * stride;
         y = S.height - 1 - (start + j);

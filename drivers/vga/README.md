@@ -45,7 +45,8 @@ See "Stages" below.
 - `text.c` - ExtTextOut, StrBlt, GetCharWidth for raster fonts.
 - `dib.c` - DeviceBitmapBits (SetDIBits/GetDIBits), SetDIBitsToDevice;
   RLE4/RLE8 decoded and (GetDIBits) encoded, as 3.1's driver does (the
-  file's head comment; GD7).
+  file's head comment; GD7); GetDIBits of a colour bitmap in 4 or 8 bits
+  a plane's byte at a time, about as fast as 3.1's (GD17).
 - `cursor.c` - the software cursor and its exclusion, Inquire,
   SaveScreenBitmap.
 - `vga.lnk` - the module: name DISPLAY, Microsoft's ordinals and names,
