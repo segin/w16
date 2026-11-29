@@ -12,6 +12,7 @@
 #include "user.h"
 
 void refresh_dcs(void);
+void caret_hidden_with(HWND h);
 HWND icon_title_of(HWND h);
 void byte_align(PWND w, BOOL made);
 void pointer_changed(const RECT *r);
@@ -659,6 +660,16 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
            window is activated and comes up over its place (Windows
            Write's File > Open box: the owner, brought up first, hid the
            place from the image, and the box stayed on screen) */
+        /* the caret of a window hidden here no longer shows: what was
+           under the window comes back (the image put back, or painted
+           again) without it. Left counted as shown, it was drawn again
+           over the image through a DC whose visible region was still the
+           window's, and stayed there: Control Panel's Keyboard dialog,
+           closed while its scroll bar's gray caret was on, left the thumb
+           over the icon list (boot-test control, tree, KRNL286 only,
+           where the blink phase fell that way) */
+        caret_hidden_with(h);
+        refresh_dcs();
         if (wasvis)
             restored = savebits_restore(h, &oldwin);
         /* (the focus stays: US46 on 3.1, SetWindowPos(SWP_HIDEWINDOW) of

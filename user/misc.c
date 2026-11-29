@@ -246,6 +246,14 @@ BOOL caret_screen_rect(RECT *r)
     return TRUE;
 }
 
+/* window h is being hidden: if the caret is in it, it is off the screen
+   now (pos.c) */
+void caret_hidden_with(HWND h)
+{
+    if (hwndCaret && caret_on && (hwndCaret == h || IsChild(h, hwndCaret)))
+        caret_on = 0;
+}
+
 void caret_toggle(void)
 {
     caret_draw();
