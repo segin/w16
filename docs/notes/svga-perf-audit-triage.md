@@ -118,3 +118,6 @@ gained most there (the per-line conversions gone).
   control: 21 ok, 0 failures. svgatree's ten SV1 logs all complete (222
   or 557 lines, both sides).
 - The pixel comparisons above (tests/svga.sh with `-D`, VX16 count=5).
+- Full boot test at 06fba74 on installation-05: 225 ok, 1 failure,
+  lzexpand (quirks: eof, zero, long matches), known on master and
+  untouched here.
