@@ -337,15 +337,20 @@ static int dib_ncolors(WORD bpp)
 
 /* a BITMAPINFO the driver can take: the caller's, or a converted copy in
    buf (header and up to 256 RGBQUADs) for a core header or DIB_PAL_COLORS
-   (the indices made the DC's palette's colours) */
-static void __far *dib_info(const void __far *bmi, WORD usage, BYTE __far *buf, HPALETTE hpal)
+   (the indices made the DC's palette's colours). Setting bits on a
+   palette device (pdc not 0), the copy's table is the colours' system
+   palette indexes, 16 bits each, as the DDK has the driver take them
+   (DIB_PAL_COLORS: the DC palette's mapping; RGB: the nearest colour
+   there; pal.c) */
+static void __far *dib_info(const void __far *bmi, WORD usage, BYTE __far *buf, HPALETTE hpal,
+                            LPDC pdc)
 {
     const BITMAPCOREHEADER __far *bc = bmi;
     BITMAPINFOHEADER __far *bi = (BITMAPINFOHEADER __far *)buf;
     const BYTE __far *src;
     BYTE __far *dst;
     int n, i, core = bc->bcSize == sizeof(BITMAPCOREHEADER);
-    if (!core && usage != 1)
+    if (!core && usage != 1 && !pdc)
         return (void __far *)bmi;
     if (core) {
         mem_set(buf, 0, sizeof(BITMAPINFOHEADER));
@@ -366,6 +371,19 @@ static void __far *dib_info(const void __far *bmi, WORD usage, BYTE __far *buf, 
     if (!core && bi->biClrUsed && bi->biClrUsed < (DWORD)n) {
         mem_set(dst + (WORD)bi->biClrUsed * 4, 0, (n - (WORD)bi->biClrUsed) * 4);
         n = (int)bi->biClrUsed;
+    }
+    if (pdc) {
+        WORD __far *w = (WORD __far *)dst;
+        for (i = 0; i < n; i++) {
+            if (usage == 1) {
+                w[i] = pal_index(pdc, *(const WORD __far *)src);
+                src += 2;
+            } else {
+                w[i] = pal_match(src[2], src[1], src[0]);
+                src += core ? 3 : 4;
+            }
+        }
+        return buf;
     }
     for (i = 0; i < n; i++) {
         if (usage == 1) {               /* DIB_PAL_COLORS: indices (WORDs) */
@@ -391,10 +409,11 @@ static void __far *dib_info(const void __far *bmi, WORD usage, BYTE __far *buf, 
 /* the block dib_info converts into, from GDI's heaps (not 1064 bytes of
    the caller's stack); *x 0 when the caller's BITMAPINFO goes as it is.
    FALSE: no room */
-static BOOL dib_buf(const void __far *bmi, WORD usage, XP *x)
+static BOOL dib_buf(const void __far *bmi, WORD usage, XP *x, int pal)
 {
     *x = 0;
-    if (((const BITMAPCOREHEADER __far *)bmi)->bcSize != sizeof(BITMAPCOREHEADER) && usage != 1)
+    if (((const BITMAPCOREHEADER __far *)bmi)->bcSize != sizeof(BITMAPCOREHEADER) && usage != 1 &&
+        !pal)
         return TRUE;
     *x = xalloc(sizeof(BITMAPINFOHEADER) + 256 * 4);
     return *x != 0;
@@ -434,12 +453,12 @@ static int dib_bits(HDC hdc, HBITMAP hbm, WORD start, WORD n, void __far *bits,
     if (!dc || !pb || !bmi)
         return 0;
     fn = (DRVDEVBMBITS)dc->dev->fn[DRV_DEVICEBITMAPBITS];
-    if (!fn || !dib_buf(bmi, usage, &xi))
+    if (!fn || !dib_buf(bmi, usage, &xi, !get && pal_on(dc)))
         return 0;
     dc = dc_get(hdc);
     pb = bm_pbitmap(hbm);
     hpal = dc->hPal;
-    bi = dib_info(bmi, usage, xi ? xptr(xi) : 0, hpal);
+    bi = dib_info(bmi, usage, xi ? xptr(xi) : 0, hpal, !get && pal_on(dc) ? dc : 0);
     r = fn(pb, get, start, n, bits, bi, &dc->dm, 0);
     dib_log(get ? "GetDIBits" : "SetDIBits", bmi, usage, r);
     if (get && bi != bmi)
@@ -543,10 +562,10 @@ int GDIAPI SetDIBitsToDevice(HDC hdc, int x, int y, int cx, int cy, int xs, int 
     if (dc->flags & DCF_MEMORY)
         return -1;
     fn = (DRVSETDIBTODEV)dc->dev->fn[DRV_SETDIBITSTODEVICE];
-    if (!fn || !dib_buf(bmi, usage, &xi))
+    if (!fn || !dib_buf(bmi, usage, &xi, pal_on(dc)))
         return 0;
     dc = dc_get(hdc);
-    bi = dib_info(bmi, usage, xi ? xptr(xi) : 0, dc->hPal);
+    bi = dib_info(bmi, usage, xi ? xptr(xi) : 0, dc->hPal, pal_on(dc) ? dc : 0);
     p[0] = x;
     p[1] = y;
     dc_lp_to_dp(dc, p, 1);

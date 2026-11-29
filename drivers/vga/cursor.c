@@ -94,6 +94,13 @@ extern BYTE __cdecl __far xchg_busy(void);
    bytes */
 static void footprint(short x, short *x0, short *x1)
 {
+#ifdef SVGA
+    if (pk_mode) {                      /* (pixels, not bytes of eight) */
+        *x0 = x;
+        *x1 = x + 32;
+        return;
+    }
+#endif
     *x0 = (short)(x >= 0 ? x & ~7 : -((-x + 7) & ~7));
     *x1 = *x0 + 40;
 }
@@ -140,25 +147,34 @@ static void draw_at(short x, short y)
     BYTE __far *l;
     BYTE v;
     BYTE (*sv)[32][5];
-    if (y >= 480 || y <= -32 || x >= 640 || x <= -40)
+    if (y >= SCR_H || y <= -32 || x >= SCR_W || x <= -40)
         return;
+#ifdef SVGA
+    if (pk_mode) {
+        pk_cursor_draw(nd, x, y, andm, xorm, ch < 32 ? ch : 32);
+        ix[nd] = x;
+        iy[nd] = y;
+        nd++;
+        return;
+    }
+#endif
     sv = save[nd];
     bx = x >= 0 ? x >> 3 : -((-x + 7) >> 3);
     sh = x - bx * 8;
     if (!(mvalid & (1 << sh)))
         masks(sh);
     c0 = bx < 0 ? -bx : 0;
-    c1 = bx + 5 > 80 ? 80 - bx : 5;
+    c1 = bx + 5 > SCR_WB ? SCR_WB - bx : 5;
     r0 = y < 0 ? -y : 0;
     r1 = ch < 32 ? ch : 32;
-    if (y + r1 > 480)
-        r1 = 480 - y;
+    if (y + r1 > SCR_H)
+        r1 = SCR_H - y;
     scr_reset();
     for (p = 0; p < 4; p++) {
         scr_plane(p);
         for (r = r0; r < r1; r++) {
             sy = y + r;
-            l = (BYTE __far *)MK_FP(vga_sel, (WORD)sy * 80 + bx);
+            l = (BYTE __far *)MK_FP(vga_sel, (WORD)sy * SCR_WB + bx);
             for (c = c0; c < c1; c++) {
                 v = l[c];
                 sv[p][r][c] = v;
@@ -178,6 +194,15 @@ static void erase(void)
     BYTE __far *l;
     if (!nd)
         return;
+#ifdef SVGA
+    if (pk_mode) {
+        while (nd) {
+            nd--;
+            pk_cursor_erase(nd, ix[nd], iy[nd], ch < 32 ? ch : 32);
+        }
+        return;
+    }
+#endif
     scr_reset();
     while (nd) {
         BYTE (*sv)[32][5];
@@ -188,12 +213,12 @@ static void erase(void)
             scr_plane(p);
             for (r = 0; r < ch && r < 32; r++) {
                 sy = iy[nd] + r;
-                if (sy < 0 || sy >= 480)
+                if (sy < 0 || sy >= SCR_H)
                     continue;
-                l = (BYTE __far *)MK_FP(vga_sel, (WORD)sy * 80);
+                l = (BYTE __far *)MK_FP(vga_sel, (WORD)sy * SCR_WB);
                 for (c = 0; c < 5; c++) {
                     col = bx + c;
-                    if (col >= 0 && col < 80)
+                    if (col >= 0 && col < SCR_WB)
                         l[col] = sv[p][r][c];
                 }
             }
@@ -478,7 +503,11 @@ WORD EXPORT Inquire(short __far *ci)
 /* ---- SaveScreenBitmap: the screen under a menu, kept in the video
    memory past the visible screen (mode 12h uses 38400 bytes of each
    64K plane), copied through the VGA's latches (write mode 1) ---- */
+#ifdef SVGA
+#define SAVE_BASE ((WORD)SCR_WB * (WORD)SCR_H)
+#else
 #define SAVE_BASE 38400U
+#endif
 #define SAVE_SIZE (65535U - SAVE_BASE)
 static BYTE saved;
 static RECT saverc;
@@ -486,6 +515,9 @@ static RECT saverc;
 void save_discard(void)
 {
     saved = 0;
+#ifdef SVGA
+    pk_save_discard();
+#endif
 }
 
 static void latch_copy(WORD from, WORD to, WORD n)
@@ -505,6 +537,10 @@ WORD EXPORT SaveScreenBitmap(LPRECT rc, WORD cmd)
 {
     int x0, x1, y, nb, h;
     WORD off;
+#ifdef SVGA
+    if (pk_mode)
+        return pk_SaveScreenBitmap(rc, cmd);
+#endif
     if (cmd == 2) {
         saved = 0;
         return 1;
@@ -518,10 +554,10 @@ WORD EXPORT SaveScreenBitmap(LPRECT rc, WORD cmd)
         r = *rc;
         if (r.left < 0 || r.top < 0)
             return 0;
-        if (r.right > 640)
-            r.right = 640;
-        if (r.bottom > 480)
-            r.bottom = 480;
+        if (r.right > SCR_W)
+            r.right = SCR_W;
+        if (r.bottom > SCR_H)
+            r.bottom = SCR_H;
         if (r.left >= r.right || r.top >= r.bottom)
             return 0;
         x0 = r.left >> 3;
@@ -535,7 +571,7 @@ WORD EXPORT SaveScreenBitmap(LPRECT rc, WORD cmd)
         outw(0x3C4, 0x0F02);
         off = SAVE_BASE;
         for (y = r.top; y < r.bottom; y++, off += nb)
-            latch_copy((WORD)y * 80 + x0, off, nb);
+            latch_copy((WORD)y * SCR_WB + x0, off, nb);
         outw(0x3CE, 0x0005);
         scr_end();
         saverc = r;
@@ -561,7 +597,7 @@ WORD EXPORT SaveScreenBitmap(LPRECT rc, WORD cmd)
             outw(0x3C4, 0x0F02);
             off = SAVE_BASE;
             for (y = saverc.top; y < saverc.bottom; y++, off += nb)
-                latch_copy(off + i0, (WORD)y * 80 + x0 + i0, (WORD)mid);
+                latch_copy(off + i0, (WORD)y * SCR_WB + x0 + i0, (WORD)mid);
             outw(0x3CE, 0x0005);
         }
         if (nb == 1 ? (BYTE)(lmask & rmask) != 0xFF : (lmask != 0xFF || rmask != 0xFF)) {
@@ -572,15 +608,15 @@ WORD EXPORT SaveScreenBitmap(LPRECT rc, WORD cmd)
                 off = SAVE_BASE;
                 for (y = saverc.top; y < saverc.bottom; y++, off += nb) {
                     if (nb == 1) {
-                        WORD dst = (WORD)y * 80 + x0;
+                        WORD dst = (WORD)y * SCR_WB + x0;
                         v[dst] = (BYTE)((v[dst] & ~m1) | (v[off] & m1));
                     } else {
                         if (lmask != 0xFF) {
-                            WORD dst = (WORD)y * 80 + x0;
+                            WORD dst = (WORD)y * SCR_WB + x0;
                             v[dst] = (BYTE)((v[dst] & ~lmask) | (v[off] & lmask));
                         }
                         if (rmask != 0xFF) {
-                            WORD dst = (WORD)y * 80 + x1;
+                            WORD dst = (WORD)y * SCR_WB + x1;
                             v[dst] = (BYTE)((v[dst] & ~rmask) | (v[off + nb - 1] & rmask));
                         }
                     }

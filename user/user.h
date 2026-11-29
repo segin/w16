@@ -52,6 +52,8 @@ extern void  __far __pascal G_MAKEOBJECTPRIVATE(HANDLE, BOOL);       /* 463 */
 void delete_private(HANDLE h);          /* init.c: DeleteObject of a private object */
 extern HPALETTE __far __pascal G_GDISELECTPALETTE(HDC, HPALETTE, BOOL); /* 361 */
 extern DWORD __far __pascal G_GDIREALIZEPALETTE(HDC);              /* 362 */
+HWND dc_window(HDC hdc);                /* dc.c */
+BOOL palette_device(void);
 extern BOOL  __far __pascal G_ISGDIOBJECT(HANDLE);                   /* 462 */
 extern void  __far __pascal G_FINALGDIINIT(HBRUSH);                  /* 405 */
 extern int   __far __pascal G_DEATH(HDC);                            /* 121 */

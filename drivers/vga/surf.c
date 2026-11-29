@@ -24,6 +24,12 @@ int surf_get(SURF *s, LPVOID dev)
     LPPBITMAP b = (LPPBITMAP)dev;
     if (!dev)
         return 0;
+#ifdef SVGA
+    if (pk_mode)
+        return pk_surf_get(s, dev);
+    s->bpp = 1;
+    s->Bpp = 0;
+#endif
     if (b->bmType != 0) {
         /* the screen is not Windows' (Disable; a full-screen DOS VM in
            386 Enhanced mode, vga.c scr_switch): nothing to draw on */
@@ -31,9 +37,9 @@ int surf_get(SURF *s, LPVOID dev)
             return 0;
         s->planes = 4;
         s->screen = 1;
-        s->width = 640;
-        s->height = 480;
-        s->wbytes = 80;
+        s->width = SCR_W;
+        s->height = SCR_H;
+        s->wbytes = SCR_WB;
         s->sel = vga_sel;
         s->off = 0;
         s->scanseg = 0;
@@ -63,7 +69,7 @@ BYTE __far *surf_line(SURF *s, int y, int plane)
 {
     WORD line = s->wbytes * s->planes;
     if (s->screen)
-        return (BYTE __far *)MK_FP(s->sel, (WORD)y * 80);
+        return (BYTE __far *)MK_FP(s->sel, (WORD)y * SCR_WB);
     if (!s->scanseg)
         return (BYTE __far *)MK_FP(s->sel, s->off + (WORD)y * line + plane * s->wbytes);
     {
@@ -77,6 +83,10 @@ BYTE __far *surf_line(SURF *s, int y, int plane)
 /* the screen's plane for the next reads and writes */
 void scr_plane(int plane)
 {
+#ifdef SVGA
+    if (pk_mode)
+        return;                         /* (no planes: nothing to select) */
+#endif
     outw(0x3C4, (WORD)(0x0100 << plane) | 0x02);  /* map mask */
     outw(0x3CE, (WORD)(plane << 8) | 0x04);       /* read map select */
 }
@@ -84,6 +94,10 @@ void scr_plane(int plane)
 /* the graphics controller and sequencer as the drawing code expects */
 void scr_reset(void)
 {
+#ifdef SVGA
+    if (pk_mode)
+        return;                         /* a packed mode's registers are the BIOS's */
+#endif
     outw(0x3CE, 0x0000);                /* set/reset 0 */
     outw(0x3CE, 0x0001);                /* enable set/reset: none */
     outw(0x3CE, 0x0003);                /* rotate 0, function replace */

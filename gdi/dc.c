@@ -112,6 +112,8 @@ LPVOID dc_ppen(LPDC dc)
     if (dc->hPPenOf != dc->hPen || !dc->xPPen) {
         LOGPEN lp = p->lp;
         XP x;
+        if (pal_on(dc))                 /* PALETTEINDEX, PALETTERGB: system indexes */
+            lp.lopnColor = pal_color(dc, lp.lopnColor);
         phys_free(dc, &dc->xPPen, OBJ_PEN);
         x = phys_realize(dc, OBJ_PEN, &lp, &lp);
         dc->xPPen = x;
@@ -147,6 +149,8 @@ LPVOID dc_pbrush(LPDC dc)
             lb.lbHatch = b->hPatBits;
         } else if (lb.lbStyle != 2)
             lb.lbHatch = 0;
+        if (pal_on(dc) && lb.lbStyle != 3)
+            lb.lbColor = pal_color(dc, lb.lbColor);
         /* the origin: the DC's brush origin when the brush is first
            realized, then kept, in this DC and others of the same kind,
            until UnrealizeObject (GD15 on 3.1: SetBrushOrg alone changed
@@ -171,6 +175,20 @@ void dc_brush_changed(HBRUSH h)
     for (l = dcs; l && (dc = dc_get(l)) != 0; l = dc->hLink)
         if (dc->hPBrushOf == h)
             dc->hPBrushOf = 0;
+}
+
+/* a palette device: the palette h was selected or realized again: the
+   DCs using it map their colours, pens and brushes again */
+void dc_palette_changed(HPALETTE h)
+{
+    HDC l;
+    LPDC dc;
+    for (l = dcs; l && (dc = dc_get(l)) != 0; l = dc->hLink)
+        if (dc->hPal == h && pal_on(dc)) {
+            dc->hPPenOf = 0;
+            dc->hPBrushOf = 0;
+            dc_set_device_colors(dc);
+        }
 }
 
 void dc_set_device_colors(LPDC dc)
@@ -697,6 +715,9 @@ COLORREF GDIAPI GetNearestColor(HDC hdc, COLORREF c)               /* GDI.154 */
         return 0x80000000L;
     if (!dc->dev->fn[DRV_COLORINFO])
         return 0;                       /* robustness: a driver without ColorInfo */
+    if (pal_on(dc))
+        return pal_rgb(((DRVCOLORINFO)dc->dev->fn[DRV_COLORINFO])(dc->lpPDevice,
+                                                                  pal_color(dc, c), &pc));
     /* UNVERIFIED: whether 3.1 resolves PALETTEINDEX here as SetTextColor
        does (dev_colorinfo); w16 passes the COLORREF to ColorInfo as is */
     return ((DRVCOLORINFO)dc->dev->fn[DRV_COLORINFO])(dc->lpPDevice, c, &pc);

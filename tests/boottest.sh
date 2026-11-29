@@ -118,6 +118,20 @@
 #   gdimeta    GD9 (metafiles: every record's bytes, disk files, playback,
 #              EnumMetaFile, errors, the clipboard) with Microsoft's GDI and
 #              w16's: no FAIL
+#   svga       SVGA.DRV (drivers/svga) under Windows 3.1's own GDI and
+#              USER (tests/svga.sh): parts std, hd (up to 1920 x 1080 at 8,
+#              15, 16, 24 bits), enh (386 Enhanced mode), dosbox (DOSBox
+#              0.74): every mode boots at its size; vga: 640x480x4 the same
+#              screen as w16's VGA.DRV, supervga: 800x600x4 as Windows
+#              3.1's SUPERVGA.DRV (its resources linked in): 0 pixels
+#   svgatree   w16's tree on SVGA.DRV, one part a mode: SV1's log
+#              (tests/apps/sv1.c) as under Windows 3.1's GDI and USER
+#   svgados    DOS programs under SVGA.DRV on the tree: std (the MS-DOS
+#              Prompt, Standard mode), e386 (full screen, windowed, full
+#              screen, EXIT under w16's WIN386): text screens, Windows back
+#              as before (0 pixels)
+#   svgacpl    the Display applet (DISPCPL.CPL): a Super VGA mode chosen,
+#              its test pattern, OK, Restart: SYSTEM.INI and the new mode
 #   gdidib     GD7 (DIBs: every format, colour use and call; RLE) with
 #              Microsoft's GDI and VGA.DRV, w16's GDI, w16's VGA.DRV, both: no FAIL
 #   gdiconv    GD15 (colour <-> monochrome BitBlt, StarView's disabled icons,
@@ -1254,7 +1268,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m rsrchandler strstack lbdir destroytree nccalc mdidestroy exitexec pestart kcmdline k286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat swapdos swapalt swapall swapesc pmkeys kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak win386xms win386memload win386mcb win386exit win386dpmi vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultrep msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
+cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m rsrchandler strstack lbdir destroytree nccalc mdidestroy exitexec pestart kcmdline k286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat swapdos swapalt swapall swapesc pmkeys kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak win386xms win386memload win386mcb win386exit win386dpmi vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultrep msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -7003,6 +7017,147 @@ serial1=nullmodem server:127.0.0.1 port:$port" "$root/tests/inputrun.sh" "$@" -i
         if [ -n "$part" ]; then partdone "$r"
         elif [ "$r" = ok ]; then echo "ok   vga: 0 pixels (12 scripts with w16's VGA.DRV)"
         else echo "FAIL vga: $r ($out)"; fails=$((fails + 1)); fi ;;
+    svga)
+        # SVGA.DRV (drivers/svga) under Windows 3.1's own GDI and USER
+        # (tests/svga.sh): every mode boots to Program Manager at its size
+        # (std: up to 1280 x 1024; hd: 1280 x 720 and 1920 x 1080; enh: 386
+        # Enhanced mode, the linear frame buffer; dosbox: DOSBox 0.74's
+        # VBE); vga: 640 x 480 x 4 the same screen as w16's VGA.DRV, and
+        # supervga: 800 x 600 x 4 the same as Windows 3.1's SUPERVGA.DRV
+        # (both with that driver's resources), 0 pixels
+        r=ok
+        d=$out/svga-${part:-std}
+        case ${part:-std} in
+        std) "$root/tests/svga.sh" "$d" 640x480x8 800x600x8 1024x768x8 1280x1024x8 800x600x15 \
+                 1024x768x16 800x600x24 > "$d.txt" 2>&1 || r="std: $(grep -m1 FAIL "$d.txt") ($d)" ;;
+        hd) "$root/tests/svga.sh" "$d" 1280x720x8 1280x720x16 1920x1080x8 1920x1080x16 \
+                1920x1080x24 > "$d.txt" 2>&1 || r="hd: $(grep -m1 FAIL "$d.txt") ($d)" ;;
+        enh) "$root/tests/svga.sh" -3 "$d" 800x600x8 1024x768x16 1920x1080x24 800x600x4 \
+                 > "$d.txt" 2>&1 || r="enh: $(grep -m1 FAIL "$d.txt") ($d)" ;;
+        dosbox) "$root/tests/svga.sh" -d "$d" 640x480x8 800x600x16 1024x768x8 800x600x4 \
+                    > "$d.txt" 2>&1 || r="dosbox: $(grep -m1 FAIL "$d.txt") ($d)" ;;
+        vga)
+            "$root/tests/svga.sh" -S "$d" 640x480x4 > "$d.txt" 2>&1 || r="vga: $(grep -m1 FAIL "$d.txt") ($d)"
+            "$root/tests/svga.sh" -S -D "$root/build/dos/VGA.DRV" "$d/vga" 640x480x4 >> "$d.txt" 2>&1 ||
+                r="vga: VGA.DRV's boot: $(grep -m1 FAIL "$d.txt") ($d)"
+            if [ "$r" = ok ]; then
+                n=$(magick compare -metric AE "$d/640x480x4.png" "$d/vga/640x480x4.png" "$d-diff.png" 2>&1 >/dev/null || true)
+                n=${n%%[. ]*}
+                [ "${n:-1}" = 0 ] || r="vga: $n pixels differ from VGA.DRV's ($d-diff.png)"
+            fi ;;
+        supervga)
+            sv=$root/.tools/ref/win31/src/SUPERVGA.DR_
+            if [ -f "$sv" ]; then
+                mkdir -p "$d"
+                python3 "$root/tools/szdd.py" "$sv" "$d/SUPERVGA.DRV"
+                VGAMSRES_LINK=build/svga/link.lnk VGAMSRES_FROM=$d/SUPERVGA.DRV \
+                    "$root/tests/vgamsres.sh" "$d/SVGAMS.DRV" > "$d.txt" 2>&1
+                "$root/tests/svga.sh" -S -D "$d/SVGAMS.DRV" "$d/w16" 800x600x4 >> "$d.txt" 2>&1 ||
+                    r="supervga: w16: $(grep -m1 FAIL "$d.txt") ($d)"
+                "$root/tests/svga.sh" -S -D "$d/SUPERVGA.DRV" "$d/ms" 800x600x4 >> "$d.txt" 2>&1 ||
+                    r="supervga: Microsoft's: $(grep -m1 FAIL "$d.txt") ($d)"
+                rm -f "$d/SUPERVGA.DRV" "$d/SVGAMS.DRV"
+                if [ "$r" = ok ]; then
+                    n=$(magick compare -metric AE "$d/w16/800x600x4.png" "$d/ms/800x600x4.png" "$d-diff.png" 2>&1 >/dev/null || true)
+                    n=${n%%[. ]*}
+                    [ "${n:-1}" = 0 ] || r="supervga: $n pixels differ from SUPERVGA.DRV's ($d-diff.png)"
+                fi
+            fi ;;
+        esac
+        if [ -n "$part" ]; then partdone "$r"
+        elif [ "$r" = ok ]; then echo "ok   svga"
+        else echo "FAIL svga: $r ($out)"; fails=$((fails + 1)); fi ;;
+    svgatree)
+        # w16's tree (GDI, USER, PROGMAN; KRNL386 in Standard mode) on
+        # SVGA.DRV in a mode, and Windows 3.1's own GDI and USER on it:
+        # both boot at the mode's size, and SV1's logs (tests/apps/sv1.c:
+        # caps, colours, ROPs, DIBs, the palette manager at 256 colours)
+        # are the same (its ~ values and the pixel rows that show where two
+        # runs part are not compared)
+        m=${part:-640x480x8}
+        d=$out/svgatree-$m r=ok
+        # (Windows 3.1's side with w16's System, Fixedsys, Terminal and MS
+        # Sans Serif fonts: SV1's text is then the same glyphs)
+        set --
+        for f in VGASYS VGAFIX VGAOEM SSERIFE; do
+            set -- "$@" -f "$root/build/fonts/$f.FON=WINDOWS/SYSTEM/$f.FON"
+        done
+        "$root/tests/svga.sh" "$@" "$d/ref" "$m" > "$d.txt" 2>&1 || r="$m: Windows 3.1: $(grep -m1 FAIL "$d.txt")"
+        "$root/tests/svga.sh" -T "$d/w16" "$m" >> "$d.txt" 2>&1 || r="$m: the tree: $(grep -m1 FAIL "$d.txt")"
+        if [ "$r" = ok ]; then
+            if [ ! -s "$d/ref/$m.log" ] || [ ! -s "$d/w16/$m.log" ]; then r="$m: no SV1 log ($d)"
+            elif ! diff "$d/ref/$m.log" "$d/w16/$m.log" > "$d.all.diff" &&
+                 ! diff "$d/ref/$m.log" "$d/w16/$m.log" -I '^OBS ~' -I '^BITS ' -I '^ROW ' -I '^COLOR ' \
+                     > "$d.diff"; then
+                r="$m: SV1's log differs: $(grep -m1 '^[<>]' "$d.diff") ($d.diff)"
+            fi
+        fi
+        if [ -n "$part" ]; then partdone "$r"
+        elif [ "$r" = ok ]; then echo "ok   svgatree"
+        else echo "FAIL svgatree: $r ($out)"; fails=$((fails + 1)); fi ;;
+    svgados)
+        # DOS programs under SVGA.DRV on w16's tree: std, the MS-DOS Prompt
+        # in Standard mode (GDI's Disable and Enable); e386, a full-screen
+        # box in 386 Enhanced mode under w16's WIN386 (the driver's INT 2Fh
+        # 4001h/4002h, the VDD's mode set before a box's state), windowed
+        # and full screen again. The DOS screens must be text (720x400),
+        # Windows' the mode's size, and Windows when it is back the same as
+        # before the box (0 pixels); std runs in DOSBox 0.74 (its keys
+        # arrive whole, its text screen 640x400), e386 in DOSBox-X
+        r=ok
+        d=$out/svgados-${part:-std}
+        case ${part:-std} in
+        std) m=800x600x8 w=800x600
+             "$root/tests/svga.sh" -d -T -S -X "$root/tests/scripts/input/svgadosstd.txt" \
+                 -i 'NonWindowsApp:SwapDisk=C:\W16' "$d" $m > "$d.txt" 2>&1 || true
+             shots="00-before:$w 01-dos:640x400 03-back:$w" same="00-before 03-back" ;;
+        e386) m=800x600x16 w=800x600
+              ms=$root/.tools/ref/win31/cdrive/WINDOWS/SYSTEM
+              set --
+              for f in WINOA386.MOD EGA80WOA.FON EGA40WOA.FON CGA80WOA.FON CGA40WOA.FON; do
+                  set -- "$@" -f "$ms/$f=W16/SYSTEM/$f"
+              done
+              "$root/tests/svga.sh" -T -3 -S -X "$root/tests/scripts/input/svgados386.txt" "$@" "$d" $m \
+                  > "$d.txt" 2>&1 || true
+              shots="00-before:$w 01-full:720x400 02-window:$w 03-full:720x400 04-back:$w"
+              same="00-before 04-back" ;;
+        esac
+        for s in $shots; do
+            f=$d/$m/${s%%:*}.png
+            g=$(magick identify -format '%wx%h' "$f" 2>/dev/null || echo none)
+            [ "$g" = "${s#*:}" ] || { r="${part:-std}: ${s%%:*} is $g, not ${s#*:} ($d/$m)"; break; }
+        done
+        if [ "$r" = ok ]; then
+            set -- $same
+            n=$(magick compare -metric AE "$d/$m/$1.png" "$d/$m/$2.png" "$d-diff.png" 2>&1 >/dev/null || true)
+            n=${n%%[. ]*}
+            [ "${n:-1}" = 0 ] || r="${part:-std}: Windows back: $n pixels differ from before ($d-diff.png)"
+        fi
+        if [ -n "$part" ]; then partdone "$r"
+        elif [ "$r" = ok ]; then echo "ok   svgados"
+        else echo "FAIL svgados: $r ($out)"; fails=$((fails + 1)); fi ;;
+    svgacpl)
+        # the Display applet (DISPCPL.CPL) on w16's tree in VGA, from
+        # Control Panel (WIN.INI run=CONTROL.EXE;
+        # tests/scripts/input/svgacpl.txt): the
+        # mode list, 800 x 600 with 256 colours chosen, its test pattern
+        # (800x600), OK, Restart w16: SYSTEM.INI names svga.drv and the
+        # mode, and Windows comes back at 800 x 600
+        d=$out/svgacpl r=ok
+        "$root/tests/svga.sh" -T -S -X "$root/tests/scripts/input/svgacpl.txt" \
+            -i 'WIN.INI:windows:run=CONTROL.EXE' "$d" vga > "$d.txt" 2>&1 || true
+        ini=$d/vga/work/c/W16/SYSTEM.INI
+        for s in 01-dialog:640x480 04-pattern:800x600 07-restarted:800x600; do
+            g=$(magick identify -format '%wx%h' "$d/vga/${s%%:*}.png" 2>/dev/null || echo none)
+            [ "$g" = "${s#*:}" ] || { r="${s%%:*} is $g, not ${s#*:} ($d/vga)"; break; }
+        done
+        if [ "$r" = ok ]; then
+            for k in display.drv=svga.drv Width=800 Height=600 BitsPerPixel=8; do
+                tr -d '\r' < "$ini" | grep -qix "$k" || { r="SYSTEM.INI has no $k ($ini)"; break; }
+            done
+        fi
+        if [ "$r" = ok ]; then echo "ok   svgacpl: the Display applet's test pattern, SYSTEM.INI and the restart in 800 x 600 x 256"
+        else echo "FAIL svgacpl: $r"; fails=$((fails + 1)); fi ;;
     vgaboot)
         # plain boots: w16's VGA.DRV with Microsoft's resources against the
         # all-Microsoft boot (0 pixels), and with its own resources (w16's
@@ -7217,6 +7372,9 @@ caseparts() {
     olesvr) printf '%s@tree ' "$1"; for v in $(cd "$root/tests/olesvr/scripts" && ls *.os2 | sed 's/\.os2$//'); do printf '%s@%s ' "$1" "$v"; done ;;
     ddeml) printf '%s@tree286 %s@tree386 %s@term ' "$1" "$1" "$1"; for v in $(cd "$root/tests/ddeml/scripts" && ls *.dm | grep -v '^x' | sed 's/\.dm$//'); do printf '%s@%s ' "$1" "$v"; grep -q '^start ' "$root/tests/ddeml/scripts/$v.dm" && printf '%s@%s+x ' "$1" "$v"; done ;;
     lzexpand) echo "$1@s $1@3 $1@tree286 $1@tree386 $1@quirks" ;;
+    svga) echo "$1@std $1@hd $1@enh $1@dosbox $1@vga $1@supervga" ;;
+    svgatree) echo "$1@640x480x8 $1@800x600x16 $1@1024x768x24 $1@1280x720x8 $1@1920x1080x16" ;;
+    svgados) echo "$1@std $1@e386" ;;
     ver) echo "$1@s $1@3 $1@x $1@tree286 $1@tree386 $1@mods $1@fonts $1@fontsnew $1@w32s" ;;
     timer) echo "$1@s $1@3 $1@qt" ;;
     quicktime) echo "$1@over $1@tree $1@tree386 $1@enh $1@cpl" ;;
@@ -7337,6 +7495,15 @@ partsummary() {
     timer)
         if [ $pbad = 0 ]; then echo "ok   timer: TPR's log and TMS's record of every message as with Microsoft's TIMER.DRV (Standard, 386 Enhanced), the timings within their limits; QuickTime's movie as on 3.1"
         else echo "FAIL timer: $pfirst ($out)"; fi ;;
+    svga)
+        if [ $pbad = 0 ]; then echo "ok   svga: SVGA.DRV under Windows 3.1's GDI and USER up to 1920 x 1080 at 8, 15, 16, 24 bits (Standard, 386 Enhanced, DOSBox 0.74); 640x480x4 as VGA.DRV, 800x600x4 as SUPERVGA.DRV, 0 pixels"
+        else echo "FAIL svga: $pfirst ($out)"; fi ;;
+    svgatree)
+        if [ $pbad = 0 ]; then echo "ok   svgatree: w16's tree on SVGA.DRV in $pt modes: SV1's log as under Windows 3.1's GDI and USER"
+        else echo "FAIL svgatree: $pfirst ($out)"; fi ;;
+    svgados)
+        if [ $pbad = 0 ]; then echo "ok   svgados: DOS programs under SVGA.DRV (Standard mode; 386 Enhanced mode full screen and windowed): text screens, Windows back as before"
+        else echo "FAIL svgados: $pfirst ($out)"; fi ;;
     lzexpand)
         if [ $pbad = 0 ]; then echo "ok   lzexpand: LZEXPAND's probe log as with Microsoft's (Standard and 386 Enhanced mode, the tree under both kernels, VerInstallFile), and its quirk sections too"
         else echo "FAIL lzexpand: $pfirst ($out)"; fi ;;

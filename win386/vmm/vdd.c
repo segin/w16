@@ -351,6 +351,37 @@ void vdd_window(struct vm *v, int on)
  * Section: the VDD postpones saving the video state) */
 static struct vm *pend;                 /* the VM the display waits to go to */
 static u32 pend_ticks;
+/* A DOS VM gets back the display Windows had: its saved VGA state written
+ * back, in that VM, after its BIOS has set its video mode again (without
+ * clearing the memory: bit 7). The registers a VGA has are all the VDD
+ * saves, and a Super VGA mode (SVGA.DRV through the VESA BIOS) leaves the
+ * card's own extended registers set, which no VGA register undoes: the
+ * BIOS's mode set does (the user's request, 2026-11-28: DOS boxes under
+ * SVGA.DRV). The VM's BIOS data (its video fields: mode, columns, page
+ * size, cursor, rows, character height) is kept across the call. The
+ * display driver sets its own mode again when it is told 4002h. */
+static void restore_ev(struct vm *v, void *arg)
+{
+    struct vsave *s = arg;
+    struct cregs r;
+    u8 bda1[0x467 - 0x449], bda2[0x48B - 0x484];
+    u8 mode = *(u8 *)0x449;
+    if (owner != v || !s->valid)
+        return;
+    memcpy(bda1, (void *)0x449, sizeof bda1);
+    memcpy(bda2, (void *)0x484, sizeof bda2);
+    if (mode > 0x13)
+        mode = 3;
+    memset(&r, 0, sizeof(r));
+    r.eax = 0x80 | mode;
+    r.eflags = EFL_IF;
+    trace("VDD: VM %d's BIOS mode %x before its state\n", v->id, mode);
+    v86_int(&r, 0x10);
+    memcpy((void *)0x449, bda1, sizeof bda1);
+    memcpy((void *)0x484, bda2, sizeof bda2);
+    vga_restore(s->g);
+}
+
 static void vdd_focus_now(struct vm *v);
 
 static void pend_run(struct vm *sys, void *arg)
@@ -393,13 +424,18 @@ static void vdd_focus_now(struct vm *v)
         s->valid = 1;
     }
     /* the VM that gets it */
+    {
+    struct vm *was = owner;
     owner = v;
     if (v == &sysvm) {
         if (saved_sys) vga_restore(saved_sys);
         vm_event(&sysvm, notify_sys, (void *)0x4002);
     } else if ((s = save_of(v, 0)) != NULL && s->valid) {
         from_ram(s);
-        vga_restore(s->g);
+        if (was == &sysvm)              /* (Windows' mode may be a Super VGA one) */
+            vm_event(v, restore_ev, s);
+        else
+            vga_restore(s->g);
     } else if (s && s->windowed) {
         /* windowed since it started: no VGA state of its own yet. Its
          * BIOS sets the mode, then its text comes back (before, its video
@@ -420,6 +456,7 @@ static void vdd_focus_now(struct vm *v)
     else if (v->started)
         vm_event(v, bios_mode, NULL);
     /* a VM not started yet sets its mode at its VM_Init (vdd_vm_init) */
+    }
 }
 
 /* VM_Init of a DOS VM (in that VM) */

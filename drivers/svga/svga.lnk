@@ -1,0 +1,68 @@
+# wlink directives for w16's SVGA.DRV (drivers/svga/). Object files,
+# resources and the output name come from the Makefile (build/svga/link.lnk).
+# VGA.DRV's module name, ordinals and names (drivers/vga/vga.lnk), and the
+# palette device's five (the DDK: SetPalette 22, GetPalette 23, SetPalTrans
+# 24, GetPalTrans 25, UpdateColors 26). Every segment fixed: MoveCursor and
+# CheckCursor run at interrupt time (tools/irqcheck.py --fixed).
+format windows dll
+option modname=DISPLAY
+option description 'DISPLAY : 100, 96, 96 : w16 Super VGA (VESA BIOS Extensions)'
+option start=vga_libentry
+option quiet
+segment type code fixed preload
+segment type data fixed preload
+export BITBLT.1
+export COLORINFO.2
+export CONTROL.3
+export DISABLE.4
+export ENABLE.5
+export ENUMDFONTS.6
+export ENUMOBJ.7
+export OUTPUT.8
+export PIXEL.9
+export REALIZEOBJECT.10
+export STRBLT.11
+export SCANLR.12
+export DEVICEMODE.13
+export EXTTEXTOUT.14
+export GETCHARWIDTH.15
+export DEVICEBITMAP.16
+export FASTBORDER.17
+export SETATTRIBUTE.18
+export DEVICEBITMAPBITS.19
+export CREATEBITMAP.20
+export DIBSCREENBLT.21
+export SETPALETTE.22
+export GETPALETTE.23
+export SETPALTRANS.24
+export GETPALTRANS.25
+export UPDATECOLORS.26
+export DO_POLYLINES.90
+export DO_SCANLINES.91
+export SAVESCREENBITMAP.92
+export INQUIRE.101
+export SETCURSOR.102
+export MOVECURSOR.103
+export CHECKCURSOR.104
+export PEXTTEXTOUT.400=EXTTEXTOUT
+export PSTRBLT.401=STRBLT
+export REXTTEXTOUT.402=EXTTEXTOUT
+export RSTRBLT.403=STRBLT
+export USERREPAINTDISABLE.500
+export ORD501.501
+export ORD502.502
+import __A000H KERNEL.174
+import __AHINCR KERNEL.114
+import __WINFLAGS KERNEL.178
+import __0040H KERNEL.193
+import GETPROFILEINT KERNEL.57
+import WRITEPROFILESTRING KERNEL.59
+import GETPRIVATEPROFILEINT KERNEL.127
+import GETMODULEHANDLE KERNEL.47
+import GETPROCADDRESS KERNEL.50
+import GETSELECTORLIMIT KERNEL.188
+import GLOBALDOSALLOC KERNEL.184
+import GLOBALALLOC KERNEL.15
+import GLOBALLOCK KERNEL.18
+import GLOBALUNLOCK KERNEL.19
+import GLOBALFREE KERNEL.17

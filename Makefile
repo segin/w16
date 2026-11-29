@@ -2195,7 +2195,7 @@ $(DOS)/GD2.EXE: $(B)/gdi/gdlog.o $(B)/gdi/gd2stubs.o $(B)/gdi/gd2log.o $(B)/gdi/
 GCFLAGS := -q -bt=windows -ml -zu -zp1 -2 -s -zl -ox -wx -we -wcd=201 -Igdi
 GOBJS   := $(B)/gdi/entry.o $(B)/gdi/atm.o $(B)/gdi/i4.o $(B)/gdi/stubs.o $(B)/gdi/util.o $(B)/gdi/heap.o $(B)/gdi/object.o \
            $(B)/gdi/driver.o $(B)/gdi/dc.o $(B)/gdi/rgn.o $(B)/gdi/bitmap.o \
-           $(B)/gdi/blt.o $(B)/gdi/font.o $(B)/gdi/text.o $(B)/gdi/misc.o $(B)/gdi/draw.o \
+           $(B)/gdi/blt.o $(B)/gdi/font.o $(B)/gdi/text.o $(B)/gdi/misc.o $(B)/gdi/pal.o $(B)/gdi/draw.o \
            $(B)/gdi/meta.o $(B)/gdi/ttfont.o $(B)/gdi/ttfx.o $(B)/gdi/ttfhint.o $(B)/gdi/ttfbc.o
 gdi: $(DOS)/GDI.EXE
 $(B)/gdi/ttfx.o: gdi/ttf/ttfx.c gdi/ttf/ttfx.h
@@ -2303,6 +2303,14 @@ $(DOS)/GD15.EXE: $(B)/tests/start.o $(B)/tests/gd15.o tests/apps/app.lnk
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/gd15.map file { $(B)/tests/start.o $(B)/tests/gd15.o }
+# SV1.EXE: the display's depth, colours, DIBs and palette as programs see
+# them (tests/apps/sv1.c; tests/svga.sh, the boot-test cases svga*)
+dos: $(DOS)/SV1.EXE
+$(B)/tests/sv1.o: tests/apps/tklog.h tests/apps/sv1ref.h
+$(DOS)/SV1.EXE: $(B)/tests/start.o $(B)/tests/sv1.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/sv1.map file { $(B)/tests/start.o $(B)/tests/sv1.o }
 # GD13.EXE: the TrueType probe (tests/apps/gd13.c; tests/gd13.sh)
 gdprobes: $(DOS)/GD13.EXE
 dos: $(DOS)/GD13.EXE
@@ -3224,7 +3232,7 @@ $(DOS)/CP1.CPL: $(B)/shell/cpl/libentry.o $(B)/tests/cp1/cp1.o $(B)/tests/cp1/cp
 	    file { $(B)/shell/cpl/libentry.o $(B)/tests/cp1/cp1.o }
 # CONTROL.EXE: medium model like the other shell programs (shell/start.asm)
 CPICONS := $(patsubst %,$(B)/shell/cpl/res/%.ico,control color fonts ports mouse \
-             desktop keyboard printers intl datetime drivers sound enh386)
+             desktop keyboard printers intl datetime drivers sound enh386 display)
 dos: $(DOS)/CONTROL.EXE
 $(CPICONS) &: tools/cplicons.py tools/mkicons.py
 	python3 tools/cplicons.py $(B)/shell/cpl/res
@@ -3283,6 +3291,23 @@ $(DOS)/CPWIN386.CPL: $(CPWIN386_O) $(B)/shell/cpl/win386/cpwin386.res shell/cpl/
 	$(WLINK) @shell/cpl/win386/cpwin386.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/shell/cpl/win386/cpwin386.map \
 	    option resource=$(B)/shell/cpl/win386/cpwin386.res file { $(CPWIN386_O) }
+
+# DISPCPL.CPL (shell/cpl/display): w16's Display applet (a w16 extension:
+# the display driver, VGA.DRV or SVGA.DRV in a VBE mode; ARCHITECTURE.md 14.8)
+DISPCPL_O := $(B)/shell/cpl/libentry.o $(B)/shell/cpl/display/display.o $(B)/svga/svgaasm.o $(B)/gdi/i4.o
+dos: $(DOS)/DISPCPL.CPL
+$(B)/shell/cpl/display/%.o: shell/cpl/display/%.c shell/cpl/display/display.h shell/cpl/cpl.h
+	@mkdir -p $(@D)
+	$(WCC) $(CPCFLAGS) -fo=$@ $<
+$(B)/shell/cpl/display/display.res: shell/cpl/display/display.rc shell/cpl/display/display.h $(CPICONS)
+	@mkdir -p $(@D)
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/cpl/display -i=shell/cpl \
+	    -i=$(B)/shell/cpl/res -fo=$@ $<
+$(DOS)/DISPCPL.CPL: $(DISPCPL_O) $(B)/shell/cpl/display/display.res shell/cpl/display/display.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @shell/cpl/display/display.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/shell/cpl/display/display.map \
+	    option resource=$(B)/shell/cpl/display/display.res file { $(DISPCPL_O) }
 
 # ---- OLE (ARCHITECTURE.md 16): OLECLI.DLL (ole/olecli/) and its probes ----
 # OC1.EXE: scripted OLE client probe; OCSPY.DLL: its log and DDE spy
@@ -3822,6 +3847,38 @@ $(W16SYS)/VGA.DRV: $(DOS)/VGA.DRV
 	@mkdir -p $(@D)
 	cp $< $@
 
+# ---- SVGA.DRV: w16's Super VGA display driver (drivers/svga; README.md
+# there): VGA.DRV's sources built again with SVGA defined, the VBE code and
+# the packed-pixel modes; VGA.DRV's resources. In the install tree, not
+# named by its SYSTEM.INI (the Display applet chooses it).
+SVCFLAGS := $(VCFLAGS) -dSVGA -Idrivers/svga
+SVOBJS  := $(B)/vga/entry.o $(patsubst %,$(B)/svga/v%.o,vga surf rop color blt output text dib cursor) \
+           $(patsubst %,$(B)/svga/%.o,vbe pkscr pkblt pkobj pkdib pkcur svgaasm) $(B)/gdi/i4.o
+SVHDRS  := drivers/vga/vga.h drivers/svga/svga.h
+$(B)/svga/v%.o: drivers/vga/%.c $(SVHDRS)
+	@mkdir -p $(@D)
+	$(WCC) $(SVCFLAGS) -fo=$@ $<
+$(B)/svga/%.o: drivers/svga/%.c $(SVHDRS)
+	@mkdir -p $(@D)
+	$(WCC) $(SVCFLAGS) -fo=$@ $<
+$(B)/svga/svgaasm.o: drivers/svga/svgaasm.asm
+	@mkdir -p $(@D)
+	$(NASM) $(NFLAGS) -o $@ $<
+$(B)/svga/link.lnk: drivers/svga/svga.lnk Makefile
+	@mkdir -p $(@D)
+	{ echo '@drivers/svga/svga.lnk'; echo 'file { $(SVOBJS) }'; } > $@
+$(DOS)/SVGA.DRV: $(SVOBJS) $(B)/svga/link.lnk $(B)/vga/vga.res tools/nenoname.py tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @$(B)/svga/link.lnk name $@ option map=$(B)/svga/svga.map \
+	    option resource=$(B)/vga/vga.res
+	python3 tools/nenoname.py $@ 501-502
+	python3 tools/nemark.py $@ 3.10
+dos: $(DOS)/SVGA.DRV
+install-tree: $(W16SYS)/SVGA.DRV
+$(W16SYS)/SVGA.DRV: $(DOS)/SVGA.DRV
+	@mkdir -p $(@D)
+	cp $< $@
+
 # MD3.EXE: the mouse stress probe (tests/apps/md3.c, tests/mousestress.sh)
 $(B)/tests/md3.o: tests/apps/md1ref.h tests/apps/tklog.h
 $(DOS)/MD3.EXE: $(B)/tests/start.o $(B)/tests/md3.o tests/apps/app.lnk tests/apps/md3.lnk
@@ -3848,11 +3905,14 @@ vxprobes: $(DOS)/VX10.EXE
 
 # Control Panel in the install tree: CONTROL.EXE in the Windows directory,
 # MAIN.CPL in SYSTEM, as on 3.1
-install-tree: $(W16)/CONTROL.EXE $(W16SYS)/MAIN.CPL $(W16SYS)/CPWIN386.CPL
+install-tree: $(W16)/CONTROL.EXE $(W16SYS)/MAIN.CPL $(W16SYS)/CPWIN386.CPL $(W16SYS)/DISPCPL.CPL
 $(W16)/CONTROL.EXE: $(DOS)/CONTROL.EXE
 	@mkdir -p $(@D)
 	cp $< $@
 $(W16SYS)/MAIN.CPL: $(DOS)/MAIN.CPL
+	@mkdir -p $(@D)
+	cp $< $@
+$(W16SYS)/DISPCPL.CPL: $(DOS)/DISPCPL.CPL
 	@mkdir -p $(@D)
 	cp $< $@
 $(W16SYS)/CPWIN386.CPL: $(DOS)/CPWIN386.CPL

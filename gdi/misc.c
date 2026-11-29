@@ -55,6 +55,7 @@ void pal_free(HPALETTE h)
     LPPALOBJ p = obj_get(h, PAL_MAGIC);
     if (!p)
         return;
+    pal_gone(h);
     mf_palette_gone(h);
     p = obj_get(h, PAL_MAGIC);
     xfree(p->xEntries);
@@ -129,8 +130,9 @@ static void pal_record(HPALETTE h, WORD fn, WORD start, WORD n, const PALETTEENT
     xfree(x);
 }
 
-/* VGA has no palette: the entries of a PC_RESERVED entry change, nothing
-   is drawn again (UNVERIFIED on a palette device) */
+/* the entries of a PC_RESERVED entry change; on VGA nothing is drawn
+   again, on a palette device the system palette's entry changes too
+   (pal.c) */
 void GDIAPI AnimatePalette(HPALETTE h, WORD start, WORD n, const PALETTEENTRY __far *pe) /* GDI.367 */
 {
     LPPALOBJ p = obj_get(h, PAL_MAGIC);
@@ -142,6 +144,7 @@ void GDIAPI AnimatePalette(HPALETTE h, WORD start, WORD n, const PALETTEENTRY __
     for (i = 0; i < n && start + i < p->nEntries; i++)
         if (pal_entries(p)[start + i].peFlags & 1)      /* PC_RESERVED */
             pal_entries(p)[start + i] = pe[i];
+    pal_animate(h, start, n);
 }
 
 BOOL GDIAPI ResizePalette(HPALETTE h, WORD n)                      /* GDI.368 */
@@ -168,13 +171,16 @@ HPALETTE GDIAPI GDISelectPalette(HDC hdc, HPALETTE h, BOOL bk)     /* GDI.361 */
 {
     LPDC dc = dc_get(hdc);
     HPALETTE old;
-    (void)bk;
     if (mf_dc(hdc))
         return obj_get(h, PAL_MAGIC) ? mf_select_palette(hdc, h) : 0;
     if (!dc || !obj_get(h, PAL_MAGIC))
         return 0;
     old = dc->hPal;
     dc->hPal = h;
+    /* realized in the background: the flag USER passes (pal.c) */
+    dc->flags = (WORD)(bk ? dc->flags | DCF_PALBK : dc->flags & ~DCF_PALBK);
+    if (pal_on(dc) && old != h)
+        dc_palette_changed(h);
     return old;
 }
 
@@ -183,40 +189,61 @@ HPALETTE GDIAPI GDISelectPalette(HDC hdc, HPALETTE h, BOOL bk)     /* GDI.361 */
    took a nonzero DX as a palette change (GD2, Calculator's menu) */
 DWORD GDIAPI GDIRealizePalette(HDC hdc)                            /* GDI.362 */
 {
+    LPDC dc;
+    DWORD r;
     if (mf_dc(hdc))                     /* GD9: 1 through USER's RealizePalette */
         return mf_rec0(hdc, MR_REALIZEPALETTE);
-    return 0;
+    dc = dc_get(hdc);
+    if (!pal_on(dc))
+        return 0;
+    r = pal_realize(dc, (dc->flags & DCF_PALBK) != 0);
+    if (LOWORD(r) && (dc = dc_get(hdc)) != 0)
+        dc_palette_changed(dc->hPal);
+    return r;
 }
 
+/* UNVERIFIED on a palette device: what 3.1's USER uses it for (here the
+   default palette selected and realized) */
 int GDIAPI RealizeDefaultPalette(HDC hdc)                          /* GDI.365 */
 {
-    (void)hdc;
-    return 0;
+    LPDC dc = dc_get(hdc);
+    if (!pal_on(dc))
+        return 0;
+    GDISelectPalette(hdc, stock[15], TRUE);
+    return LOWORD(GDIRealizePalette(hdc));
 }
 
 BOOL GDIAPI IsDCCurrentPalette(HDC hdc)                            /* GDI.412 */
 {
-    (void)hdc;
-    return FALSE;
+    LPDC dc = dc_get(hdc);
+    return dc && pal_iscurrent(dc);
 }
 
 WORD GDIAPI GetSystemPaletteUse(HDC hdc)                           /* GDI.374 */
 {
     (void)hdc;
-    return 1;                           /* SYSPAL_STATIC */
+    return pal_getuse();                /* SYSPAL_STATIC on VGA */
 }
 
 WORD GDIAPI SetSystemPaletteUse(HDC hdc, WORD u)                   /* GDI.373 */
 {
-    (void)hdc;
-    (void)u;
-    return 1;
+    if (!pal_on(dc_get(hdc)))
+        return 1;
+    return pal_setuse(u);
 }
 
 WORD GDIAPI GetSystemPaletteEntries(HDC hdc, WORD start, WORD n, PALETTEENTRY __far *pe) /* GDI.375 */
 {
-    (void)hdc; (void)start; (void)n; (void)pe;
-    return 0;
+    (void)hdc;
+    return pal_sysentries(start, n, pe);
+}
+
+/* UpdateColors: the window's pixels mapped to the system palette as it is
+   now (a palette device; VGA: nothing) */
+int GDIAPI UpdateColors(HDC hdc)                                   /* GDI.366 */
+{
+    LPDC dc = dc_get(hdc);
+    return dc ? pal_update(dc) : 0;
 }
 
 WORD GDIAPI GetNearestPaletteIndex(HPALETTE h, COLORREF c)         /* GDI.370 */
