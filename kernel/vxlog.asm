@@ -7,7 +7,10 @@
 ; Up to 8 devices.
 
         bits 16
-        cpu 386
+        cpu 286                         ; KRNL286 links it in: its INT 2Fh
+                                        ; hook runs on an 80286 too; the
+                                        ; thunks (PUSHAD) only where 1684h
+                                        ; hands out an entry (386 Enhanced)
 
 segment _TEXT  public align=16 class=CODE use16
 segment _DATA  public align=16 class=DATA use16
@@ -154,7 +157,9 @@ vx_common:
 ; (near call: [sp+2]). Keeps every register and the flags.
 vx_log:
         pushf
+        cpu 386
         pushad
+        cpu 286
         push ds
         push es
         mov si, sp                      ; SS:SI: ES, DS, EDI ... EAX, FLAGS
@@ -167,7 +172,9 @@ vx_log:
         jmp vx_log_common
 vx_log2:                                ; the same with [bp+4] slot, IP, CS
         pushf
+        cpu 386
         pushad
+        cpu 286
         push ds
         push es
         mov si, sp
@@ -189,6 +196,8 @@ vx_log_common:
 .no:    add sp, 12
         pop es
         pop ds
+        cpu 386
         popad
+        cpu 286
         popf
         ret

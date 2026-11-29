@@ -92,6 +92,17 @@
 #   k286       on an emulated 80286 (DOSBox-X, -p 286): w16's KRNL286 on
 #              Microsoft's DOSX and on w16's, against Microsoft's KRNL286
 #              there                                must be 0
+#   fp286      floating point on an emulated 80286 (DOSBox-X -p 286,
+#              Standard mode), with a coprocessor and without one
+#              (DROPIN_FPU=false): TK6, TK8 and TK9 (WIN87EM's probes,
+#              which import it) as the shell with w16's KRNL286 and
+#              WIN87EM, TK8 on w16's tree alone; each must end with no
+#              FAIL against 3.1's tables and no exception (w16's WIN87EM
+#              ran a 386's near conditional jump in __fpMath: exception 6
+#              there); then Acrobat Reader 2.0 on 3.1 and the tree, both
+#              ways (tests/acroread.sh -2; skipped without its files): it
+#              needs a 386, and must get past WIN87EM to its own 386
+#              instruction, where 3.1 shows an Application Error
 #   k386       w16's KRNL386 in the KRNL386.EXE slot (Standard mode on a
 #              386: DOSX starts it), Microsoft's DOSX, USER, GDI and the
 #              rest, against Microsoft's KRNL386     must be 0
@@ -1268,7 +1279,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m rsrchandler strstack lbdir destroytree nccalc mdidestroy exitexec pestart kcmdline k286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat swapdos swapalt swapall swapesc pmkeys kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak win386xms win386memload win386mcb win386exit win386dpmi vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultrep msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
+cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m rsrchandler strstack lbdir destroytree nccalc mdidestroy exitexec pestart kcmdline k286 fp286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat swapdos swapalt swapall swapesc pmkeys kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak win386xms win386memload win386mcb win386exit win386dpmi vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultrep msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -2031,6 +2042,52 @@ runcase() {
             boot k286 -p 286; check k286 k286 ref286
             boot k286x -x -p 286; check k286x k286x ref286
             expect= secs=$_s ;;
+    fp286)  # an emulated 80286 with an 80287 and without one: WIN87EM's
+            # probes as the shell (they import it), on Microsoft's USER,
+            # GDI and DOSX with w16's KRNL286 and WIN87EM, and TK8 on
+            # w16's tree alone; then Acrobat Reader 2.0 (tests/acroread.sh -2)
+            d=$root/build/dos r=ok
+            # fprun NAME LOG FPU PROBE [dropin.sh options]: PROBE's TK.LOG
+            # (LOG, under the scratch C:) in NAME.log
+            fprun() {
+                _n=$1 _lg=$2 _f=$3 _p=$4; shift 4
+                rm -rf "$out/$_n"
+                DROPIN_FPU=$_f "$root/tests/dropin.sh" -t 180 -p 286 -o "$out/$_n" \
+                    -f "$d/$_p.EXE=$_p.EXE" -i "boot:shell=C:\\$_p.EXE" -W "$_lg" "$@" \
+                    > "$out/$_n.out" 2>&1 || true
+                tr -d '\r' < "$out/$_n/c/$_lg" > "$out/$_n.log" 2>/dev/null || : > "$out/$_n.log"
+                rm -rf "$out/$_n/c"
+            }
+            for f in true false; do
+                for p in TK6 TK8 TK9; do
+                    fprun "fp286-$p-$f" WINDOWS/TK.LOG $f $p \
+                        -f "$d/WIN87EM.DLL=WINDOWS/SYSTEM/WIN87EM.DLL" &
+                done
+                fprun "fp286-tree-$f" W16/TK.LOG $f TK8 -T "$root/build/w16" &
+            done
+            "$root/tests/acroread.sh" -2 -o "$out/fp286-acro" > "$out/fp286-acro.txt" 2>&1 &
+            wait
+            for f in true false; do
+                for p in TK6 TK8 TK9 tree; do
+                    pr=$p; [ $p != tree ] || pr=TK8
+                    n=fp286-$p-$f
+                    [ "$r" = ok ] || break
+                    if grep -q '^w16: exception' "$out/$n.out"; then
+                        r="$n: $(grep -m1 '^w16: exception' "$out/$n.out") ($out/$n.out)"
+                    elif ! grep -q "^$pr done, failures=0000$" "$out/$n.log"; then
+                        r="$n: $(grep -m1 '^FAIL' "$out/$n.log" || echo "$pr did not end") ($out/$n.log)"
+                    fi
+                done
+            done
+            if [ "$r" = ok ] && grep -q '^FAIL' "$out/fp286-acro.txt"; then
+                r="$(grep -m1 '^FAIL' "$out/fp286-acro.txt" | sed 's/^FAIL *acroread: //') ($out/fp286-acro.txt)"
+            elif [ "$r" = ok ] && ! grep -q '^ok\|^skip' "$out/fp286-acro.txt"; then
+                r="Acrobat Reader: no result ($out/fp286-acro.txt)"
+            fi
+            acro=$(grep -m1 '^skip' "$out/fp286-acro.txt" | sed 's/^skip acroread: /; Acrobat Reader skipped: /' || true)
+            [ -n "$acro" ] || acro="; $(grep -m1 '^ok' "$out/fp286-acro.txt" | sed 's/^ok *acroread: //')"
+            if [ "$r" = ok ]; then echo "ok   fp286: TK6, TK8, TK9 (w16's KRNL286 and WIN87EM) and TK8 on the tree on an 80286 with and without a coprocessor$acro"
+            else echo "FAIL fp286: $r"; fails=$((fails + 1)); fi ;;
     k386|k386all)
             # Standard mode on a 386 runs KRNL386.EXE (DOSX takes it when
             # it is there): Microsoft's KRNL386 is the reference

@@ -16,7 +16,7 @@
 ; them, and only the register interface below and Save/Restore are needed.
 
         bits 16
-        cpu 386                         ; 387 instructions: only with have87
+        cpu 286                         ; KRNL286 runs it on an 80286 (no 0F 8x jumps)
 
 segment _TEXT  public align=16 class=CODE use16
 segment _DATA  public align=16 class=DATA use16

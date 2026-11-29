@@ -2025,7 +2025,25 @@ $(B)/host/ttfbctest: tests/ttf/ttfbctest.c gdi/ttf/ttfx.c gdi/ttf/ttfx.h gdi/ttf
 	@mkdir -p $(@D)
 	$(HOSTCC) -O2 -o $@ tests/ttf/ttfbctest.c gdi/ttf/ttfx.c gdi/ttf/ttfhint.c gdi/ttf/ttfbc.c
 
-test: dos fonts grpcheck $(B)/host/pwtest $(B)/hlpdump $(B)/host/ttfxtest $(B)/host/ttfbctest $(B)/host/ttvhost
+# 386 instructions in what Standard mode runs on an 80286 (tools/cpucheck.py,
+# allowed ranges in tools/cpucheck.allow): KRNL286, DOSX, WIN.COM, the task
+# switchers and everything Standard mode loads; and the NASM sources of all
+# of them ("cpu 286" before their code). KRNL386, WIN386 and its VxDs,
+# VGA.3GR and WINOA386 run on a 386 only.
+CPU286 := KRNL286.EXE DOSX.EXE WIN.CNF WSWAP.EXE DSWAP.EXE USER.EXE GDI.EXE SYSTEM.DRV \
+          KEYBOARD.DRV MOUSE.DRV VGA.DRV COMM.DRV TIMER.DRV MMSOUND.DRV SB16.DRV \
+          VGACOLOR.2GR WIN87EM.DLL COMMDLG.DLL SHELL.DLL DDEML.DLL LZEXPAND.DLL VER.DLL \
+          TOOLHELP.DLL MMSYSTEM.DLL MMTASK.TSK OLECLI.DLL OLESVR.DLL MAIN.CPL CPWIN386.CPL \
+          WINOLDAP.MOD PROGMAN.EXE NOTEPAD.EXE CALC.EXE CLOCK.EXE CARDFILE.EXE CONTROL.EXE \
+          PIFEDIT.EXE REGEDIT.EXE TASKMAN.EXE VMTASK.EXE WINFILE.EXE WINHELP.EXE WRITE.EXE \
+          SSSTARS.SCR TK6.EXE TK8.EXE TK9.EXE
+CPU286ASM = $(filter-out kernel/k386.asm kernel/kpad.asm drivers/grabber/vga3gr/%, \
+            $(shell find kernel dosx win win87em user gdi drivers shell ole swap winoldap -name '*.asm'))
+.PHONY: cpucheck
+cpucheck: $(CPU286:%=$(DOS)/%)
+	python3 tools/cpucheck.py -m $(B) $^ $(CPU286ASM)
+
+test: dos fonts grpcheck cpucheck $(B)/host/pwtest $(B)/hlpdump $(B)/host/ttfxtest $(B)/host/ttfbctest $(B)/host/ttvhost
 	python3 tests/scripts/ss/pwtest.py $(B)/host/pwtest
 	$(B)/host/ttfxtest tests/fixtures/fonts/LiberationSans-Regular.ttf
 	$(B)/host/ttfbctest
