@@ -798,6 +798,9 @@ HWND WINAPI SetActiveWindow(HWND h)
 /* ---- turning events into messages ---- */
 static HWND key_target(void)
 {
+    extern HWND hwndErrorBox;           /* msgbox.c: SysErrorBox's */
+    if (hwndErrorBox && valid_wnd(hwndErrorBox))
+        return hwndErrorBox;
     if (hwndFocus && valid_wnd(hwndFocus))
         return hwndFocus;
     return hwndActive;
