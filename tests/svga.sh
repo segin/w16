@@ -79,7 +79,10 @@ for m in "$@"; do
     *) echo "FAIL $m: not a mode"; fails=$((fails + 1)); continue ;;
     esac
     if [ -n "$sv1" ]; then
+        # (the screenshot once SV1 has ended: its sections leave the
+        # screen still for seconds at the larger sizes)
         set -- "$@" -f "$root/build/dos/SV1.EXE=SV1.EXE" -i 'WIN.INI:windows:load=C:\SV1.EXE'
+        [ -n "$script" ] || set -- "$@" -W SV1.END
     fi
     # (dropin's -f and -i from the command line)
     oldifs=$IFS; IFS='

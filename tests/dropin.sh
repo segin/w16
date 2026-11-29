@@ -48,7 +48,9 @@
 #                C:\, e.g. a probe's log; several, comma-separated: all of
 #                them) exists and has not changed for 2
 #                seconds (DROPIN_WSECS in the environment: that many), at
-#                the latest after SECS seconds
+#                the latest after SECS seconds; with -s (settling): the
+#                screen counts as settled only once they all exist (a
+#                probe's end, while its screen stays the same)
 #     -n         only prepare the scratch drive (with -o) and dosbox.conf;
 #                do not start DOSBox
 # DROPIN_NOREDIR=1 in the environment: the command's output is not
@@ -389,6 +391,7 @@ for t in ${DROPIN_SHOTS:-}; do
 done
 grab() { w=\$(xdotool search --name DOSBox 2>/dev/null | head -1); timeout 30 import -window "\${w:-root}" "\$1" 2>/dev/null; }
 same() { [ "\$(magick compare -metric AE "\$1" "\$2" null: 2>&1 | cut -d' ' -f1)" = 0 ]; }
+endfiles() { for _ef in $(printf '%s' "$endfile" | tr ',' ' '); do [ -e "$work/c/\$_ef" ] || return 1; done; }
 t0=\$(date +%s) how=$mode
 if [ $mode = fixed ]; then
     sleep $secs
@@ -405,6 +408,7 @@ else
         if [ $mode = expect ]; then
             same "$work/cur.png" "$expect" && ok=\$now
         elif [ -n "\$prevt" ] && { [ -z "$bootlog" ] || grep -aq 'INITDONE=Final USER' "$bootlog" 2>/dev/null; } &&
+             endfiles &&
              [ "\$(magick identify -format '%k' "$work/cur.png" 2>/dev/null)" != 1 ]; then
             same "$work/cur.png" "$work/prev.png" && ok=\$prevt
         fi

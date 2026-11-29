@@ -11,7 +11,8 @@
  * read back with GetPixel (an RGB each: what the program sees, whatever
  * the device's format). Run from WIN.INI's load= line: a window of its
  * own is shown and activated (its palette in the foreground), and gone
- * at the end.
+ * at the end; then C:\SV1.END is made (tests/svga.sh waits for it: the
+ * screen does not change while the sections run).
  */
 #include <windows.h>
 
@@ -446,5 +447,6 @@ int __cdecl tmain(void)
     ReleaseDC(hw, wdc);
     DestroyWindow(hw);
     out("SV1 done\r\n");
+    _lclose(_lcreat("C:\\SV1.END", 0));
     return failures;
 }
