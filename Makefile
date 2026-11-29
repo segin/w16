@@ -44,7 +44,7 @@ TESTS   := TK1 TK2 TK3 TK4 TK5 TK6 TK6N TK7 TK8 TK8T1 TK8T2 TK8T3 TK8T4 TK8T5 TK
 # probes for the Windows boot (tests/dropin.sh); not in make test
 # DX probes (tests/dosxtest.sh): DOS extender probes in the KERNEL slot
 DXPROBES := DX1 DX2 DX4 DX5 DX8 DX9
-DROPIN   := TK20 TK21 TK22 TK23 TK24 TK25 TK26 TK27 TK28 TK29 TK30 TK31 TK32 TK33 TK34 TK35 TK36 TK37 TK38 TK39 TK40 TK41 TK42 TK43 TK44 TK45 TK46 TK47 TK48 TK49 TK50 TK51 TK51C TK52 TK53 TK55 TK55X TK56 TK57 TK59 TK63 TK68 TK68W TK73 TK74 TK69 TK69A TK70 TK71 TK75 TK78 TK77 TK79 TK80 TK81 TK82 TK83 TK84
+DROPIN   := TK20 TK21 TK22 TK23 TK24 TK25 TK26 TK27 TK28 TK29 TK30 TK31 TK32 TK33 TK34 TK35 TK36 TK37 TK38 TK39 TK40 TK41 TK42 TK43 TK44 TK45 TK46 TK47 TK48 TK49 TK50 TK51 TK51C TK52 TK53 TK55 TK55X TK56 TK57 TK59 TK63 TK68 TK68W TK73 TK74 TK69 TK69A TK70 TK71 TK75 TK78 TK77 TK79 TK80 TK81 TK82 TK83 TK84 TK85
 # TK65's import DLLs (TK65IMP below)
 TK65I   := TK65I1.DLL TK65I2.DLL TK65I3.DLL TK65I4.DLL TK65I5.DLL TK65I6.DLL TK65I7.DLL TK65I8.DLL TK65I9.DLL
 # DLLs and files TK5 uses
@@ -437,6 +437,40 @@ $(DOS)/TK80D.DLL: $(B)/tests/dllstart.o $(B)/tests/dll/tk80d.o tests/apps/dll.ln
 	$(WLINK) @tests/apps/tk80d.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/tk80d.map file { $(B)/tests/dllstart.o $(B)/tests/dll/tk80d.o }
 dos: $(DOS)/TK80D.DLL
+# TK85.EXE: a program's fault, the Application Error box and what follows
+# (tests/apps/tk85.c, the faults and TOOLHELP callback tk85s.asm); TK85A.EXE
+# the same program as the cases' module; TK85D/L/W.DLL (tk85d.asm) fault
+# when called, in their initialisation, in their WEP
+$(DOS)/TK85.EXE: $(B)/tests/start.o $(B)/tests/tk85.o $(B)/tests/tk85s.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win import INITAPP USER.5 \
+	    option map=$(B)/tests/tk85.map file { $(B)/tests/start.o $(B)/tests/tk85.o $(B)/tests/tk85s.o }
+$(DOS)/TK85A.EXE: $(B)/tests/start.o $(B)/tests/tk85.o $(B)/tests/tk85s.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win import INITAPP USER.5 \
+	    option map=$(B)/tests/tk85a.map file { $(B)/tests/start.o $(B)/tests/tk85.o $(B)/tests/tk85s.o }
+$(B)/tests/tk85d.o: tests/apps/tk85d.asm
+	@mkdir -p $(@D)
+	$(NASM) $(NFLAGS) -o $@ $<
+$(B)/tests/tk85l.o: tests/apps/tk85d.asm
+	@mkdir -p $(@D)
+	$(NASM) $(NFLAGS) -DLIBFAULT -o $@ $<
+$(B)/tests/tk85w.o: tests/apps/tk85d.asm
+	@mkdir -p $(@D)
+	$(NASM) $(NFLAGS) -DWEPFAULT -o $@ $<
+$(DOS)/TK85D.DLL: $(B)/tests/tk85d.o tests/apps/tk85d.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/tk85d.lnk name $@ libpath $(WATCOM)/lib286/win option modname=TK85D \
+	    option map=$(B)/tests/tk85d.map file { $< }
+$(DOS)/TK85L.DLL: $(B)/tests/tk85l.o tests/apps/tk85d.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/tk85d.lnk name $@ libpath $(WATCOM)/lib286/win option modname=TK85L \
+	    option map=$(B)/tests/tk85l.map file { $< }
+$(DOS)/TK85W.DLL: $(B)/tests/tk85w.o tests/apps/tk85d.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/tk85d.lnk name $@ libpath $(WATCOM)/lib286/win option modname=TK85W \
+	    option map=$(B)/tests/tk85w.map file { $< }
+dos: $(DOS)/TK85A.EXE $(DOS)/TK85D.DLL $(DOS)/TK85L.DLL $(DOS)/TK85W.DLL
 # TK84.EXE: the stack KERNEL's string functions use below their caller's
 # (tests/apps/tk84.c, the meter tk84s.asm)
 $(B)/tests/tk84.o: tests/apps/tk84ref.h tests/apps/tklog.h
