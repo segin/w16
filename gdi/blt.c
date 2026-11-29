@@ -55,13 +55,45 @@ static void blt_out(LPDC dc, int x, int y, int w, int h, DC __far *src, int sx, 
         dm.TextColor = src->dm.TextColor;
     }
     rao = rgn_ptr(dc->hRao);
-    for (k = 0; k < rao->n; k++) {
-        int l = x, t = y, r = x + w, b = y + h;
-        if (!clip_to(rao, k, &l, &t, &r, &b))
-            continue;
-        fn(dc->lpPDevice, l, t, src ? src->lpPDevice : 0, sx + (l - x), sy + (t - y),
-           r - l, b - t, rop, pbr, &dm);
-        rao = rgn_ptr(dc->hRao);
+    /* A copy within one surface (the screen to itself: USER moving a
+       window's bits) through several clip rectangles must not overwrite
+       pixels a later rectangle still reads: the region's bands (top to
+       bottom, each left to right) are taken bottom up when the bits move
+       down, and a band's rectangles right to left when they move right,
+       as the driver orders the lines and bytes of each call. */
+    {
+        WORD n = rao->n, pos, s, e, kk;
+        int up = 0, rl = 0;
+        if (src && src->lpPDevice == dc->lpPDevice && n > 1) {
+            up = y > sy;
+            rl = x > sx;
+        }
+        pos = up ? n : 0;
+        while (up ? pos > 0 : pos < n) {
+            /* the next band, rectangles [s, e) */
+            if (up) {
+                e = pos;
+                s = e - 1;
+                while (s > 0 && rao->r[s - 1].top == rao->r[e - 1].top)
+                    s--;
+                pos = s;
+            } else {
+                s = pos;
+                e = s + 1;
+                while (e < n && rao->r[e].top == rao->r[s].top)
+                    e++;
+                pos = e;
+            }
+            for (kk = 0; kk < e - s; kk++) {
+                int l = x, t = y, r = x + w, b = y + h;
+                k = rl ? e - 1 - kk : s + kk;
+                if (!clip_to(rao, k, &l, &t, &r, &b))
+                    continue;
+                fn(dc->lpPDevice, l, t, src ? src->lpPDevice : 0, sx + (l - x), sy + (t - y),
+                   r - l, b - t, rop, pbr, &dm);
+                rao = rgn_ptr(dc->hRao);
+            }
+        }
     }
     dc_update_bounds(dc, x, y, x + w, y + h);
 }
