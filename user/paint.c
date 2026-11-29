@@ -33,60 +33,151 @@ static void no_paint(PWND w)
     }
 }
 
-/* add rgn (screen coordinates, or NULL for the whole window) to the
+/* SetWindowPos's region for the windows it touches (pos.c): upd_skip's
+   tree is left out, and upd_partial keeps a region, not "the whole
+   window", whatever it covers */
+HWND upd_skip, upd_partial, upd_clip, upd_noclip;
+
+/* A window whose children each keep their own places: upd_clip, or one
+   with WS_CLIPCHILDREN whose visible children all have WS_CLIPSIBLINGS
+   (an MDI client). Its own region leaves out what they cover, and each
+   child's what the siblings above it cover (3.1, US46: an MDI client
+   shown again over its maximised child, only that child painted; US47:
+   with children without WS_CLIPSIBLINGS a WS_CLIPCHILDREN parent keeps
+   the region under them, WM_ERASEBKGND with an empty clip box) */
+static BOOL clips_kids(PWND w)
+{
+    HWND c;
+    if (HW(w) == upd_clip)
+        return TRUE;
+    if (HW(w) == upd_noclip)
+        return FALSE;
+    if (!w->hwndParent || !(w->style & WS_CLIPCHILDREN) || !w->hwndChild)
+        return FALSE;
+    for (c = w->hwndChild; c; c = PW(c)->hwndNext)
+        if ((PW(c)->style & (WS_VISIBLE | WS_CLIPSIBLINGS)) == WS_VISIBLE)
+            return FALSE;
+    return TRUE;
+}
+
+/* Add rgn (screen coordinates, or NULL for the whole window) to the
    window's update region; with children, also to every visible child it
-   touches */
+   touches. As on 3.1 (US47) the region is kept as given, not cut to the
+   window: WM_NCPAINT's region is the whole of what the call invalidated
+   (a window under one that went away gets that window's rectangle, past
+   its own edges). A window the region covers entirely is invalid as a
+   whole (WF_UPDATEALL: WM_NCPAINT's wParam 1). Top-level windows take
+   what is left after the ones above them; a child gets its parent's
+   region within the parent's client area. */
 static void add_update(PWND w, HRGN rgn, BOOL erase, BOOL children)
 {
-    HRGN r;
+    HRGN r, inwin, own;
     HWND c;
+    RECT box;
+    BOOL all;
     if (!(w->style & WS_VISIBLE))
         return;
-    r = CreateRectRgnIndirect(&w->rcWindow);
-    if (rgn)
-        CombineRgn(r, r, rgn, RGN_AND);
-    savebits_invalidated(HW(w), r);     /* an image kept under a menu goes */
-    {
-        RECT box;
-        if (GetRgnBox(r, &box) == NULLREGION)
-            goto kids;
-        if (!w->hwndParent) {
-            paint_desktop(r);
-            goto kids;
-        }
-        if (!w->hrgnUpdate) {
-            w->hrgnUpdate = CreateRectRgn(0, 0, 0, 0);
-            G_MAKEOBJECTPRIVATE(w->hrgnUpdate, TRUE);
-        }
-        CombineRgn(w->hrgnUpdate, w->hrgnUpdate, r, RGN_OR);
-        if (box.left < w->rcClient.left || box.top < w->rcClient.top ||
-            box.right > w->rcClient.right || box.bottom > w->rcClient.bottom)
-            w->flags |= WF_UPDATENC;
-        if (erase)
-            w->flags |= WF_ERASEBKGND;
-        need_paint(w);
+    inwin = CreateRectRgnIndirect(&w->rcWindow);
+    if (rgn) {
+        r = CreateRectRgn(0, 0, 0, 0);
+        CombineRgn(r, rgn, 0, RGN_COPY);
+        CombineRgn(inwin, inwin, rgn, RGN_AND);
+    } else
+        r = CreateRectRgnIndirect(&w->rcWindow);
+    savebits_invalidated(HW(w), inwin);     /* an image kept under a menu goes */
+    if (GetRgnBox(inwin, &box) == NULLREGION)
+        goto done;
+    if (!w->hwndParent) {
+        paint_desktop(inwin);
+        goto kids;
     }
+    own = r;
+    if (clips_kids(w)) {
+        /* (what its children cover is theirs) */
+        own = CreateRectRgn(0, 0, 0, 0);
+        CombineRgn(own, r, 0, RGN_COPY);
+        for (c = w->hwndChild; c; c = PW(c)->hwndNext)
+            if (PW(c)->style & WS_VISIBLE) {
+                SetRectRgn(hrgnTmp1, PW(c)->rcWindow.left, PW(c)->rcWindow.top,
+                           PW(c)->rcWindow.right, PW(c)->rcWindow.bottom);
+                CombineRgn(own, own, hrgnTmp1, RGN_DIFF);
+                CombineRgn(inwin, inwin, hrgnTmp1, RGN_DIFF);
+            }
+        if (GetRgnBox(inwin, &box) == NULLREGION) {
+            DeleteObject(own);
+            own = 0;
+            goto kids;
+        }
+    }
+    /* the whole window: no part of it that shows in its parent left out
+       (3.1, US47: children partly outside a window sized smaller) */
+    {
+        RECT wr = w->rcWindow;
+        PWND pw = PW(w->hwndParent);
+        if (pw->hwndParent)
+            IntersectRect(&wr, &wr, &pw->rcClient);
+        SetRectRgn(hrgnTmp1, wr.left, wr.top, wr.right, wr.bottom);
+    }
+    all = HW(w) != upd_partial && CombineRgn(hrgnTmp1, hrgnTmp1, own, RGN_DIFF) == NULLREGION;
+    if (!w->hrgnUpdate) {
+        w->hrgnUpdate = CreateRectRgn(0, 0, 0, 0);
+        G_MAKEOBJECTPRIVATE(w->hrgnUpdate, TRUE);
+        w->flags &= ~WF_UPDATEALL;
+        if (all)
+            w->flags |= WF_UPDATEALL;
+    } else if (all)
+        w->flags |= WF_UPDATEALL;
+    CombineRgn(w->hrgnUpdate, w->hrgnUpdate, own, RGN_OR);
+    if (own != r)
+        DeleteObject(own);
+    /* the frame too, when the region reaches it */
+    SetRectRgn(hrgnTmp1, w->rcClient.left, w->rcClient.top, w->rcClient.right, w->rcClient.bottom);
+    if ((all && !EqualRect(&w->rcWindow, &w->rcClient)) ||
+        CombineRgn(hrgnTmp1, inwin, hrgnTmp1, RGN_DIFF) != NULLREGION)
+        w->flags |= WF_UPDATENC;
+    if (erase)
+        w->flags = (w->flags | WF_ERASEBKGND) & ~WF_ERASEFAILED;
+    need_paint(w);
 kids:
     /* a minimised window's children are not shown (3.1: only the icon,
        or what the window paints itself; Notepad's edit control, Program
        Manager's groups and Character Map's controls were painted over
        their icons) */
-    if (children && !(w->style & WS_MINIMIZE))
-        for (c = w->hwndChild; c; c = PW(c)->hwndNext) {
+    if (children && !(w->style & WS_MINIMIZE)) {
+        HRGN k = CreateRectRgnIndirect(&w->rcClient);
+        BOOL top = !w->hwndParent, clip = clips_kids(w);
+        HWND n;
+        CombineRgn(k, k, r, RGN_AND);
+        for (c = w->hwndChild; c; c = n) {
             PWND cw = PW(c);
-            RECT rc;
+            n = cw->hwndNext;
             if (!(cw->style & WS_VISIBLE))
                 continue;
-            if (rgn) {
+            SetRectRgn(hrgnTmp2, cw->rcWindow.left, cw->rcWindow.top,
+                       cw->rcWindow.right, cw->rcWindow.bottom);
+            if (c != upd_skip && CombineRgn(hrgnTmp2, hrgnTmp2, k, RGN_AND) != NULLREGION)
+                add_update(cw, k, erase, TRUE);
+            /* (a top-level window hides what is under it; in upd_clip, a
+               child what is under it of its WS_CLIPSIBLINGS siblings) */
+            if (top || (clip && n && (PW(n)->style & WS_CLIPSIBLINGS))) {
                 SetRectRgn(hrgnTmp2, cw->rcWindow.left, cw->rcWindow.top,
                            cw->rcWindow.right, cw->rcWindow.bottom);
-                if (CombineRgn(hrgnTmp2, hrgnTmp2, r, RGN_AND) == NULLREGION)
-                    continue;
-            } else if (!IntersectRect(&rc, &cw->rcWindow, &w->rcWindow))
-                continue;
-            add_update(cw, r, erase, TRUE);
+                if (CombineRgn(k, k, hrgnTmp2, RGN_DIFF) == NULLREGION)
+                    break;
+            }
         }
+        DeleteObject(k);
+    }
+done:
+    DeleteObject(inwin);
     DeleteObject(r);
+}
+
+/* SetWindowPos's region (screen) in a window and, with children, in its
+   children (pos.c) */
+void add_update_rgn(PWND w, HRGN rgn, BOOL children)
+{
+    add_update(w, rgn, TRUE, children);
 }
 
 /* rgn/rc in client coordinates of h (both NULL: the client area);
@@ -152,7 +243,7 @@ void validate_all(PWND w)
         delete_private(w->hrgnUpdate);
         w->hrgnUpdate = 0;
     }
-    w->flags &= ~(WF_UPDATENC | WF_ERASEBKGND | WF_INTERNALPAINT);
+    w->flags &= ~(WF_UPDATENC | WF_ERASEBKGND | WF_ERASEFAILED | WF_UPDATEALL | WF_INTERNALPAINT);
     no_paint(w);
 }
 
@@ -203,10 +294,11 @@ static void validate(HWND h, HRGN rgn, const RECT *rc)
     if (CombineRgn(w->hrgnUpdate, w->hrgnUpdate, r, RGN_DIFF) == NULLREGION) {
         delete_private(w->hrgnUpdate);
         w->hrgnUpdate = 0;
-        w->flags &= ~(WF_UPDATENC | WF_ERASEBKGND);
+        w->flags &= ~(WF_UPDATENC | WF_ERASEBKGND | WF_ERASEFAILED | WF_UPDATEALL);
         if (!(w->flags & WF_INTERNALPAINT))
             no_paint(w);
-    }
+    } else
+        w->flags &= ~WF_UPDATEALL;
     DeleteObject(r);
 }
 
@@ -234,9 +326,17 @@ BOOL WINAPI GetUpdateRect(HWND h, RECT __far *rc, BOOL erase)
             SetRectEmpty(rc);
         return FALSE;
     }
+    /* the box of the region's part in the client area; with none, the
+       region's bounding box within the client area (3.1, US47: a child
+       whose frame alone was invalid got its whole client area, the
+       window under one made smaller only its uncovered part) */
     SetRectRgn(hrgnTmp1, w->rcClient.left, w->rcClient.top, w->rcClient.right, w->rcClient.bottom);
-    CombineRgn(hrgnTmp1, hrgnTmp1, w->hrgnUpdate, RGN_AND);
-    GetRgnBox(hrgnTmp1, &r);
+    if (CombineRgn(hrgnTmp1, hrgnTmp1, w->hrgnUpdate, RGN_AND) != NULLREGION)
+        GetRgnBox(hrgnTmp1, &r);
+    else {
+        GetRgnBox(w->hrgnUpdate, &r);
+        IntersectRect(&r, &r, &w->rcClient);
+    }
     OffsetRect(&r, -w->rcClient.left, -w->rcClient.top);
     if (rc)
         *rc = r;
@@ -335,6 +435,20 @@ BOOL paint_message(HQUEUE hq, HWND hf, MSG __far *m)
     return TRUE;
 }
 
+/* WM_NCPAINT: wParam 1 when the whole window is invalid, else a copy of
+   the update region (3.1, US47) */
+static void send_ncpaint(HWND h)
+{
+    PWND w = PW(h);
+    if (w->hrgnUpdate && !(w->flags & WF_UPDATEALL)) {
+        HRGN nc = CreateRectRgn(0, 0, 0, 0);
+        CombineRgn(nc, w->hrgnUpdate, 0, RGN_COPY);
+        send_message(h, WM_NCPAINT, (WPARAM)nc, 0);
+        DeleteObject(nc);
+    } else
+        send_message(h, WM_NCPAINT, 1, 0);
+}
+
 /* a bad PAINTSTRUCT: 0, the update region left (3.1, US27) */
 HDC WINAPI BeginPaint(HWND h, PAINTSTRUCT __far *ps)
 {
@@ -346,13 +460,7 @@ HDC WINAPI BeginPaint(HWND h, PAINTSTRUCT __far *ps)
     HideCaret(h);
     if (w->flags & WF_UPDATENC) {
         w->flags &= ~WF_UPDATENC;
-        if (w->hrgnUpdate) {
-            HRGN nc = CreateRectRgn(0, 0, 0, 0);
-            CombineRgn(nc, w->hrgnUpdate, 0, RGN_COPY);
-            send_message(h, WM_NCPAINT, (WPARAM)nc, 0);
-            DeleteObject(nc);
-        } else
-            send_message(h, WM_NCPAINT, 1, 0);
+        send_ncpaint(h);
         if (!(w = valid_wnd(h)))
             return 0;
     }
@@ -367,13 +475,18 @@ HDC WINAPI BeginPaint(HWND h, PAINTSTRUCT __far *ps)
     /* USER's own controls paint in their own area, as they did before
        GetDC gave them their parent's (CS_PARENTDC, dc.c) */
     ps->hdc = get_dc(h, FALSE, upd, ((PCLS)w->cls)->hModule == hModUser ? DCX_OWNCLIENT : 0);
-    GetRgnBox(upd, &ps->rcPaint);
-    OffsetRect(&ps->rcPaint, -w->rcClient.left, -w->rcClient.top);
     DeleteObject(upd);
-    ps->fErase = TRUE;
-    if (erase)
-        ps->fErase = !send_message(h, ((w->style & WS_MINIMIZE) && ((PCLS)w->cls)->hIcon) ?
-                                   WM_ICONERASEBKGND : WM_ERASEBKGND, (WPARAM)ps->hdc, 0);
+    /* rcPaint is the DC's clip box, and the background is erased only
+       when it is not empty; fErase is 4 when WM_ERASEBKGND answered 0
+       (3.1, US47: a parent with WS_CLIPCHILDREN whose update region lies
+       under its children got rcPaint 0,0,0,0 and no WM_ERASEBKGND; a
+       class without a brush, fErase 4; Pietrek's InternalBeginPaint) */
+    ps->fErase = 0;
+    if (GetClipBox(ps->hdc, &ps->rcPaint) == NULLREGION)
+        SetRectEmpty(&ps->rcPaint);
+    else if (erase && !send_message(h, ((w->style & WS_MINIMIZE) && ((PCLS)w->cls)->hIcon) ?
+                                    WM_ICONERASEBKGND : WM_ERASEBKGND, (WPARAM)ps->hdc, 0))
+        ps->fErase = 4;
     ps->fRestore = 0;
     ps->fIncUpdate = 0;
     return ps->hdc;
@@ -431,6 +544,119 @@ void update_window(HWND h, BOOL children)
                 break;
         }
     }
+}
+
+/* ---- the painting within SetWindowPos (3.1, US46 and US47: the frames
+   and backgrounds of the windows it moved, showed or uncovered get
+   WM_NCPAINT and WM_ERASEBKGND before its WM_WINDOWPOSCHANGED, after the
+   activation; WM_PAINT comes later from the queue, the update region
+   left as it was). Pietrek's EndDeferWindowPos calls DoSyncPaint between
+   SwpActivate and SendChangedMsgs. A window of another task gets
+   WM_SYNCPAINT (0088h, wParam 17h) instead, which its DefWindowProc
+   turns into the same for it and its children (Schulman, Undocumented
+   Windows ch. 4: File Manager's frame, uncovered by another program's
+   window, sent WM_SYNCPAINT, its MDI client and child WM_NCPAINT and
+   WM_ERASEBKGND from DefFrameProc). ---- */
+
+/* the window's own frame and background, if they wait */
+static void send_ncpaint(HWND h);
+static void sync_self(HWND h)
+{
+    PWND w = valid_wnd(h);
+    if (!w)
+        return;
+    if (w->flags & WF_UPDATENC) {
+        w->flags &= ~WF_UPDATENC;
+        send_ncpaint(h);
+        if (!(w = valid_wnd(h)))
+            return;
+    }
+    /* the background whether any of it is invalid or not (3.1, US47: a
+       window sized smaller, its client area kept, WM_ERASEBKGND with an
+       empty clip box), once; answered 0, BeginPaint erases again */
+    if ((w->flags & (WF_ERASEBKGND | WF_ERASEFAILED)) == WF_ERASEBKGND && w->hrgnUpdate) {
+        HRGN upd = CreateRectRgnIndirect(&w->rcClient);
+        HDC hdc;
+        BOOL icon = (w->style & WS_MINIMIZE) && ((PCLS)w->cls)->hIcon;
+        LRESULT r;
+        CombineRgn(upd, upd, w->hrgnUpdate, RGN_AND);
+        hdc = get_dc(h, FALSE, upd, ((PCLS)w->cls)->hModule == hModUser ? DCX_OWNCLIENT : 0);
+        r = send_message(h, icon ? WM_ICONERASEBKGND : WM_ERASEBKGND, (WPARAM)hdc, 0);
+        release_dc(h, hdc);
+        DeleteObject(upd);
+        if (!(w = valid_wnd(h)))
+            return;
+        if (r)
+            w->flags &= ~WF_ERASEBKGND;
+        else
+            w->flags |= WF_ERASEFAILED;
+    }
+    /* nothing left in the client area: no WM_PAINT (3.1, US47: a frame
+       changed, its client area kept) */
+    if (w->hrgnUpdate && !(w->flags & WF_INTERNALPAINT)) {
+        SetRectRgn(hrgnTmp1, w->rcClient.left, w->rcClient.top, w->rcClient.right, w->rcClient.bottom);
+        if (CombineRgn(hrgnTmp1, hrgnTmp1, w->hrgnUpdate, RGN_AND) == NULLREGION)
+            validate_all(w);
+    }
+}
+
+/* the children sync_tree goes on to: a WS_CLIPCHILDREN window's (and
+   the desktop's) alone. A plain parent's background, erased, covers its
+   children's places, which paint later (3.1, US46: a child shown over a
+   parent without WS_CLIPCHILDREN gave the parent WM_ERASEBKGND and the
+   child nothing within the call; an MDI client shown in a frame with
+   WS_CLIPCHILDREN, its maximised child WM_NCPAINT and WM_ERASEBKGND;
+   DoSyncPaint's flags 4, Pietrek, read as "the clipped windows") */
+static BOOL sync_kids(PWND w)
+{
+    return !w->hwndParent || (w->style & WS_CLIPCHILDREN);
+}
+
+/* anything waiting in the window or in the windows sync_tree visits */
+static BOOL sync_waits(PWND w)
+{
+    HWND c;
+    if (!(w->style & WS_VISIBLE))
+        return FALSE;
+    if (w->flags & (WF_UPDATENC | WF_ERASEBKGND))
+        return TRUE;
+    if ((w->style & WS_MINIMIZE) || !sync_kids(w))
+        return FALSE;
+    for (c = w->hwndChild; c; c = PW(c)->hwndNext)
+        if (sync_waits(PW(c)))
+            return TRUE;
+    return FALSE;
+}
+
+/* the window, then those of its children it clips, in Z order (not a
+   minimised window's); cross: another task's window gets WM_SYNCPAINT */
+static void sync_tree(HWND h, BOOL cross)
+{
+    PWND w = valid_wnd(h);
+    HWND c, n;
+    if (!w || !sync_waits(w))
+        return;
+    if (cross && booted && w->hq && cur_hq() && w->hq != cur_hq()) {
+        send_message(h, WM_SYNCPAINT, 0x17, 0);
+        return;
+    }
+    if (h != hwndDesktop)
+        sync_self(h);
+    if (!(w = valid_wnd(h)) || (w->style & WS_MINIMIZE) || !sync_kids(w))
+        return;
+    for (c = w->hwndChild; c; c = n) {
+        n = PW(c)->hwndNext;
+        sync_tree(c, cross);
+        if (n && (!valid_wnd(n) || PW(n)->hwndParent != h))
+            break;
+    }
+}
+
+/* SetWindowPos's, from the parent of the window it moved (cross), and
+   DefWindowProc's WM_SYNCPAINT, in its own window */
+void sync_paint(HWND h, BOOL cross)
+{
+    sync_tree(h ? h : hwndDesktop, cross);
 }
 
 void WINAPI UpdateWindow(HWND h)

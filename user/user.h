@@ -154,6 +154,9 @@ typedef WND __far *PWND;
 #define WF_SENDSIZE     0x0800  /* WM_SIZE and WM_MOVE wait for the first show */
 #define WF_LISTBOX      0x1000  /* a list box (ListBoxWndProc made it) */
 #define WF_PAINTPENDING 0x2000  /* WM_PAINT sent, BeginPaint not called yet */
+#define WF_ERASEFAILED  0x4000L /* SetWindowPos's WM_ERASEBKGND answered 0 */
+#define WF_UPDATEALL    0x00100000L /* the whole window invalid (WM_NCPAINT 1) */
+/* (0x8000: the WND freed, win.c) */
 #define WF_TEXTHEAP     0x000F0000L     /* which string heap holds the text */
 #define TEXTHEAP(w)     ((WORD)((w)->flags >> 16) & 15)
 
@@ -310,6 +313,8 @@ void invalidate(HWND h, HRGN rgn, const RECT *rc, BOOL erase, BOOL children, BOO
 void validate_all(PWND w);
 BOOL paint_message(HQUEUE hq, HWND hfilter, MSG __far *m);
 void update_window(HWND h, BOOL children);
+void sync_paint(HWND h, BOOL cross);            /* paint.c: SetWindowPos's painting */
+#define WM_SYNCPAINT 0x0088             /* (Schulman, Undocumented Windows) */
 void redraw_screen(void);
 extern HDC hdcScreen, hdcMem, hdcState;
 extern HRGN hrgnTmp1, hrgnTmp2;
