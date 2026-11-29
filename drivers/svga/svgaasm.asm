@@ -131,3 +131,56 @@ dsel:   push bp
         inc ax
 .f:     pop bp
         retf
+
+; void __cdecl far pk_to32(const void far *in, void far *out, WORD n): n
+; pixels of 3 bytes to 4 (a 0 byte after each: a 32-bit screen's)
+global _pk_to32
+_pk_to32:
+        push bp
+        mov bp, sp
+        push si
+        push di
+        push ds
+        push es
+        lds si, [bp + 6]
+        les di, [bp + 10]
+        mov cx, [bp + 14]
+        cld
+        jcxz .e
+.l:     movsw
+        movsb
+        mov byte [es:di], 0
+        inc di
+        loop .l
+.e:     pop es
+        pop ds
+        pop di
+        pop si
+        pop bp
+        retf
+
+; void __cdecl far pk_from32(const void far *in, void far *out, WORD n): n
+; pixels of 4 bytes to 3 (the fourth dropped)
+global _pk_from32
+_pk_from32:
+        push bp
+        mov bp, sp
+        push si
+        push di
+        push ds
+        push es
+        lds si, [bp + 6]
+        les di, [bp + 10]
+        mov cx, [bp + 14]
+        cld
+        jcxz .e
+.l:     movsw
+        movsb
+        inc si
+        loop .l
+.e:     pop es
+        pop ds
+        pop di
+        pop si
+        pop bp
+        retf

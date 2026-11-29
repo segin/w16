@@ -260,6 +260,13 @@ static void put_row_scr(int y, int x0, int x1, int bx0)
     }
 }
 
+#ifdef SVGA
+/* a packed colour surface with an opaque background: put_row writes the
+   background colour too (text_out fills no box first) */
+static PIXV pk_tbg;
+static BYTE pk_topq;
+#endif
+
 /* the text colour where tbuf has 1 bits, within [x0, x1) of line y */
 static void put_row(SURF *D, int y, int x0, int x1, int bx0, PIXV fg)
 {
@@ -269,7 +276,7 @@ static void put_row(SURF *D, int y, int x0, int x1, int bx0, PIXV fg)
     BYTE m, set;
 #ifdef SVGA
     if (PKC(*D)) {
-        pk_put_row(D, y, x0, x1, bx0, tbuf, fg);
+        pk_put_row(D, y, x0, x1, bx0, (const BYTE __near *)tbuf, fg, pk_tbg, pk_topq);
         return;
     }
 #endif
@@ -398,7 +405,14 @@ static DWORD text_out(LPVOID lpDev, short x, short y, LPRECT clip, LPCSTR s, sho
     if (has_op)
         fill_solid(&D, op_rc.left, op_rc.top, op_rc.right, op_rc.bottom, 0xF0, bg, bg != 0);
     if (has_text) {
+#ifdef SVGA
+        /* (every pixel of the box is one of a row below) */
+        pk_topq = (BYTE)(PKC(D) && dm->bkMode == OPAQUE);
+        pk_tbg = bg;
+        if (dm->bkMode == OPAQUE && !pk_topq)
+#else
         if (dm->bkMode == OPAQUE)
+#endif
             fill_solid(&D, box.left, box.top, box.right, box.bottom, 0xF0, bg, bg != 0);
         if (D.screen && !PKC(D)) {
             outw(0x3C4, 0x0F02);                        /* map mask: all 4 planes */

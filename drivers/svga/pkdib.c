@@ -81,20 +81,43 @@ void pk_dib_read(const BYTE __far *row, LPBITMAPINFOHEADER bi, int x, int n, con
     }
 }
 
+/* (a loop for each pixel size: no call a pixel) */
 void pk_put_pixels(SURF *s, int y, int x, int n, const PIXV *src)
 {
-    int i, B = pk_Bpp;
-    for (i = 0; i < n; i++)
-        pk_pix_store(pbytes + i * B, src[i]);
+    BYTE *p = pbytes;
+    int i;
+    if (pk_Bpp == 1)
+        for (i = 0; i < n; i++)
+            *p++ = (BYTE)src[i];
+    else if (pk_Bpp == 2)
+        for (i = 0; i < n; i++, p += 2) {
+            p[0] = (BYTE)src[i];
+            p[1] = (BYTE)(src[i] >> 8);
+        }
+    else
+        for (i = 0; i < n; i++, p += 3) {
+            PIXV v = src[i];
+            p[0] = (BYTE)v;
+            p[1] = (BYTE)(v >> 8);
+            p[2] = (BYTE)(v >> 16);
+        }
     pk_row_put(s, y, x, n, pbytes);
 }
 
 void pk_get_pixels(SURF *s, int y, int x, int n, PIXV *out)
 {
-    int i, B = pk_Bpp;
+    const BYTE *p = pbytes;
+    int i;
     pk_row_get(s, y, x, n, pbytes);
-    for (i = 0; i < n; i++)
-        out[i] = pk_pix_load(pbytes + i * B);
+    if (pk_Bpp == 1)
+        for (i = 0; i < n; i++)
+            out[i] = *p++;
+    else if (pk_Bpp == 2)
+        for (i = 0; i < n; i++, p += 2)
+            out[i] = p[0] | (PIXV)p[1] << 8;
+    else
+        for (i = 0; i < n; i++, p += 3)
+            out[i] = p[0] | (PIXV)p[1] << 8 | (PIXV)p[2] << 16;
 }
 
 /* the colour table of a DIB got from a colour bitmap (on a palette

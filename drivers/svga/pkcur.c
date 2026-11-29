@@ -22,7 +22,7 @@ static BYTE crow[32 * 4];
 
 void pk_cursor_draw(int slot, short x, short y, BYTE andm[32][4], BYTE xorm[32][4], int rows)
 {
-    int r, cx0, cx1, n, i, k, B = pk_sBpp;
+    int r, cx0, cx1, n, k, B = pk_sBpp;
     BYTE __far *sv = cursave[slot];
     cx0 = x < 0 ? 0 : x;
     cx1 = x + 32 > scr_w ? scr_w : x + 32;
@@ -35,13 +35,27 @@ void pk_cursor_draw(int slot, short x, short y, BYTE andm[32][4], BYTE xorm[32][
             continue;
         pk_scr_raw(sy, cx0, n, sv + r * 128, 0);
         memcpyf(crow, sv + r * 128, (WORD)(n * B));
-        for (i = 0; i < n; i++) {
-            int col = cx0 - x + i;
-            BYTE bit = (BYTE)(0x80 >> (col & 7));
-            BYTE a = (BYTE)(andm[r][col >> 3] & bit ? 0xFF : 0);
-            BYTE xo = (BYTE)(xorm[r][col >> 3] & bit ? 0xFF : 0);
-            for (k = 0; k < B; k++)
-                crow[i * B + k] = (BYTE)((crow[i * B + k] & a) ^ xo);
+        {
+            /* the masks a byte (eight pixels) at a time: AND 1s and XOR
+               0s leave the screen as it is */
+            BYTE *p = crow;
+            int col = cx0 - x, end = col + n;
+            while (col < end) {
+                BYTE am = andm[r][col >> 3], xm = xorm[r][col >> 3], bit;
+                int lim = (col | 7) + 1;
+                if (lim > end)
+                    lim = end;
+                if (am == 0xFF && !xm) {
+                    p += (lim - col) * B;
+                    col = lim;
+                    continue;
+                }
+                for (bit = (BYTE)(0x80 >> (col & 7)); col < lim; col++, bit >>= 1) {
+                    BYTE a = (BYTE)(am & bit ? 0xFF : 0), xo = (BYTE)(xm & bit ? 0xFF : 0);
+                    for (k = 0; k < B; k++, p++)
+                        *p = (BYTE)((*p & a) ^ xo);
+                }
+            }
         }
         pk_scr_raw(sy, cx0, n, (BYTE __far *)crow, 1);
     }

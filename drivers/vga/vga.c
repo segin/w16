@@ -145,6 +145,9 @@ WORD EXPORT Enable(LPVOID lpDevice, WORD style, LPCSTR type, LPCSTR file, LPVOID
         trail_boot();
     }
     hw_enable();
+#ifdef SVGA
+    pk_band_alloc();                    /* (not at a switch back: no allocation there) */
+#endif
     background = 0;
     cursor_init();
     if (winflags & WF_ENHANCED)

@@ -17,10 +17,8 @@
  */
 #include "vga.h"
 
-#define BUFPIX 1920                     /* pixels of a line done at once */
-
-static BYTE dbuf[BUFPIX * 3], sbuf[BUFPIX * 3], pbuf[BUFPIX * 3];
-static BYTE mbits[BUFPIX / 8 + 4];
+static BYTE __near dbuf[BUFPIX * 3], __near sbuf[BUFPIX * 3], __near pbuf[BUFPIX * 3];
+static BYTE __near mbits[BUFPIX / 8 + 4];
 
 DWORD __far __pascal GetSelectorLimit(WORD sel);
 
@@ -29,22 +27,43 @@ static int uses_p(BYTE rop) { return ((rop >> 4) ^ rop) & 0x0F; }
 static int uses_d(BYTE rop) { return ((rop >> 1) ^ rop) & 0x55; }
 
 /* d[i] = rop(p[i], s[i], d[i]) for n bytes (s or p may be NULL when the
-   operation does not use them) */
-void pk_rop(BYTE rop, BYTE *d, const BYTE *s, const BYTE *p, WORD n)
+   operation does not use them); the buffers in DGROUP (near: no segment
+   loaded a byte), the commonest operations a word at a time */
+void pk_rop(BYTE rop, BYTE __near *d, const BYTE __near *s, const BYTE __near *p, WORD n)
 {
-    WORD i;
+    WORD i, nw = n >> 1;
+    WORD __near *dw = (WORD __near *)d;
+    const WORD __near *sw = (const WORD __near *)s, __near *pw = (const WORD __near *)p;
     switch (rop) {
     case 0x00: memsetf(d, 0, n); return;
     case 0xFF: memsetf(d, 0xFF, n); return;
     case 0xCC: memcpyf(d, s, n); return;
     case 0xF0: memcpyf(d, p, n); return;
     case 0xAA: return;
-    case 0x55: for (i = 0; i < n; i++) d[i] = (BYTE)~d[i]; return;
-    case 0x33: for (i = 0; i < n; i++) d[i] = (BYTE)~s[i]; return;
-    case 0x66: for (i = 0; i < n; i++) d[i] ^= s[i]; return;
-    case 0x88: for (i = 0; i < n; i++) d[i] &= s[i]; return;
-    case 0xEE: for (i = 0; i < n; i++) d[i] |= s[i]; return;
-    case 0x5A: for (i = 0; i < n; i++) d[i] ^= p[i]; return;
+    case 0x55:
+        for (i = 0; i < nw; i++) dw[i] = ~dw[i];
+        if (n & 1) d[n - 1] = (BYTE)~d[n - 1];
+        return;
+    case 0x33:
+        for (i = 0; i < nw; i++) dw[i] = ~sw[i];
+        if (n & 1) d[n - 1] = (BYTE)~s[n - 1];
+        return;
+    case 0x66:
+        for (i = 0; i < nw; i++) dw[i] ^= sw[i];
+        if (n & 1) d[n - 1] ^= s[n - 1];
+        return;
+    case 0x88:
+        for (i = 0; i < nw; i++) dw[i] &= sw[i];
+        if (n & 1) d[n - 1] &= s[n - 1];
+        return;
+    case 0xEE:
+        for (i = 0; i < nw; i++) dw[i] |= sw[i];
+        if (n & 1) d[n - 1] |= s[n - 1];
+        return;
+    case 0x5A:
+        for (i = 0; i < nw; i++) dw[i] ^= pw[i];
+        if (n & 1) d[n - 1] ^= p[n - 1];
+        return;
     case 0xBB: for (i = 0; i < n; i++) d[i] |= (BYTE)~s[i]; return;
     case 0x44: for (i = 0; i < n; i++) d[i] = (BYTE)(s[i] & ~d[i]); return;
     case 0xC0: for (i = 0; i < n; i++) d[i] = (BYTE)(s[i] & p[i]); return;
@@ -91,10 +110,15 @@ void pk_brush_row(LPPKBRUSH b, LPDRAWMODE dm, int y, int x, int n, BYTE *out)
             pk_pix_store(eight + i * B, (m & (0x80 >> i)) ? bg : fg);
     } else
         memcpyf(eight, b->pix[y & 7], (WORD)(8 * B));
-    /* rotated to start at x, then repeated */
+    /* rotated to start at x (two pieces), then repeated */
     k = x & 7;
-    for (i = 0; i < 8 && i < n; i++)
-        memcpyf(out + i * B, eight + ((k + i) & 7) * B, (WORD)B);
+    i = n < 8 ? n : 8;
+    if (i <= 8 - k)
+        memcpyf(out, eight + k * B, (WORD)(i * B));
+    else {
+        memcpyf(out, eight + k * B, (WORD)((8 - k) * B));
+        memcpyf(out + (8 - k) * B, eight, (WORD)((i - 8 + k) * B));
+    }
     for (k = 8; k < n; k += i) {
         i = k < n - k ? k : n - k;
         memcpyf(out + k * B, out, (WORD)(i * B));
@@ -120,19 +144,33 @@ static void translate(SURF *D, SURF *S, BYTE *buf, int n)
 }
 
 /* bits of a monochrome surface's line y, pixels [x, x + n): pixel x + i
-   at bit 7 - ((i + sh) & 7) of out[(i + sh) >> 3]. Bytes past the line
-   are read up to the segment's limit (Adobe Type Manager's glyph images:
-   vga/blt.c fetch_raw) */
-static void mono_get(SURF *s, int y, int x, int n, int sh, BYTE *out)
+   at bit 7 - (i & 7) of out[i >> 3], the bits after the last 0. Bytes
+   past the line are read up to the segment's limit (Adobe Type Manager's
+   glyph images: vga/blt.c fetch_raw); bits past it are 0 */
+static void mono_get(SURF *s, int y, int x, int n, BYTE __near *out)
 {
     BYTE __far *l = surf_line(s, y, 0);
     DWORD lim = GetSelectorLimit(SELECTOROF(l)), lo = OFFSETOF(l);
     int i;
-    memsetf(out, 0, (WORD)((n + sh + 7) >> 3));
+    if (x >= 0 && lo + (WORD)((x + (long)n - 1) >> 3) <= lim) {
+        /* all of them there: a byte at a time */
+        const BYTE __far *q = l + (x >> 3);
+        int k = x & 7, nb = (n + 7) >> 3;
+        for (i = 0; i < nb; i++) {
+            BYTE v = (BYTE)(q[i] << k);
+            if (k && i * 8 + 8 - k < n)
+                v |= (BYTE)(q[i + 1] >> (8 - k));
+            out[i] = v;
+        }
+        if (n & 7)
+            out[nb - 1] &= (BYTE)(0xFF << (8 - (n & 7)));
+        return;
+    }
+    memsetf(out, 0, (WORD)((n + 7) >> 3));
     for (i = 0; i < n; i++) {
         long px = (long)x + i;
         if (px >= 0 && lo + (px >> 3) <= lim && (l[(WORD)(px >> 3)] & (0x80 >> (int)(px & 7))))
-            out[(i + sh) >> 3] |= (BYTE)(0x80 >> ((i + sh) & 7));
+            out[i >> 3] |= (BYTE)(0x80 >> (i & 7));
     }
 }
 
@@ -164,6 +202,7 @@ void pk_blt(SURF *D, int dx, int dy, SURF *S, int sx, int sy, int w, int h, BYTE
             LPPBRUSH b, LPDRAWMODE dm)
 {
     LPPKBRUSH pb = (LPPKBRUSH)b;
+    static BYTE __near fgb[4], __near bgb[4];
     int B = pk_Bpp, j, ystart, ystep, i, solid = 0;
     PIXV fg = 0, bg = 0xFFFFFFL, sp = 0;
     WORD nb;
@@ -193,25 +232,40 @@ void pk_blt(SURF *D, int dx, int dy, SURF *S, int sx, int sy, int w, int h, BYTE
         fg = PC_INDEX(dm->TextColor);
         bg = PC_INDEX(dm->bkColor);
     }
+    pk_pix_store(fgb, fg);
+    pk_pix_store(bgb, bg);
     ystart = dy;
     ystep = 1;
     if (same_surface(D, S) && dy > sy) {
         ystart = dy + h - 1;
         ystep = -1;
     }
-    /* a solid brush (every pixel of its rows the same): one fill row */
-    if (!S && uses_p(rop) && pb && !(pb->v.flags & (PBF_MONOPAT | PBF_HOLLOW))) {
+    /* a solid brush (every pixel of its rows the same: realize_brush): one
+       fill row */
+    if (!S && uses_p(rop) && pb && (pb->v.flags & PBF_SOLID)) {
         solid = 1;
-        for (j = 0; j < 8 && solid; j++)
-            for (i = 0; i < 8 * B; i++)
-                if (pb->pix[j][i] != pb->pix[0][i % B]) {
-                    solid = 0;
-                    break;
-                }
-        if (solid) {
-            sp = pk_pix_load(pb->pix[0]);
-            fill_pix(pbuf, sp, w);
+        sp = pk_pix_load(pb->pix[0]);
+        fill_pix(pbuf, sp, w);
+        if (!uses_d(rop)) {
+            /* the same row on every line */
+            const BYTE *row = pbuf;
+            if (rop != 0xF0) {
+                pk_rop(rop, dbuf, sbuf, pbuf, nb);
+                row = dbuf;
+            }
+            if (D->screen)
+                pk_scr_fill(dy, dy + h, dx, w, row);
+            else
+                for (j = 0; j < h; j++)
+                    pk_row_put(D, dy + j, dx, w, row);
+            return;
         }
+    }
+    /* the screen to the screen unchanged: in the screen's format, through
+       the band buffer */
+    if (rop == 0xCC && S && S->screen && D->screen) {
+        pk_scr_move(dx, dy, sx, sy, w, h);
+        return;
     }
     for (j = 0; j < h; j++) {
         int y = ystart + j * ystep, srcy = sy + (y - dy);
@@ -219,9 +273,32 @@ void pk_blt(SURF *D, int dx, int dy, SURF *S, int sx, int sy, int w, int h, BYTE
             pk_brush_row(pb, dm, y, dx, w, pbuf);
         if (S) {
             if (S->planes == 1) {
-                mono_get(S, srcy, sx, w, 0, mbits);
-                for (i = 0; i < w; i++)
-                    pk_pix_store(sbuf + i * B, (mbits[i >> 3] & (0x80 >> (i & 7))) ? bg : fg);
+                /* 1 bits the background colour, 0 bits the text colour */
+                BYTE __near *q = sbuf, m = 0x80, v;
+                const BYTE __near *mb = mbits;
+                mono_get(S, srcy, sx, w, mbits);
+                v = *mb;
+                for (i = 0; i < w; i++, q += B) {
+                    const BYTE __near *c = (v & m) ? bgb : fgb;
+                    q[0] = c[0];
+                    if (B > 1) {
+                        q[1] = c[1];
+                        if (B > 2)
+                            q[2] = c[2];
+                    }
+                    if (!(m >>= 1) && i + 1 < w) {
+                        m = 0x80;
+                        v = *++mb;
+                    }
+                }
+            } else if (rop == 0xCC && pk_sBpp == pk_Bpp && S->screen != D->screen &&
+                       (pk_Bpp != 1 || pk_xid)) {
+                /* a memory bitmap's line straight to or from the screen */
+                if (S->screen)
+                    pk_scr_raw(srcy, sx, w, pk_line(D, y) + (WORD)dx * B, 0);
+                else
+                    pk_scr_raw(y, dx, w, pk_line(S, srcy) + (WORD)sx * B, 1);
+                continue;
             } else {
                 pk_row_get(S, srcy, sx, w, sbuf);
                 translate(D, S, sbuf, w);
@@ -230,10 +307,6 @@ void pk_blt(SURF *D, int dx, int dy, SURF *S, int sx, int sy, int w, int h, BYTE
                 pk_row_put(D, y, dx, w, sbuf);
                 continue;
             }
-        }
-        if (!S && solid && rop == 0xF0) {
-            pk_row_put(D, y, dx, w, pbuf);
-            continue;
         }
         if (uses_d(rop))
             pk_row_get(D, y, dx, w, dbuf);
@@ -255,13 +328,22 @@ void pk_fill(SURF *s, int x0, int y0, int x1, int y1, BYTE rop, PIXV c)
     }
     fill_pix(pbuf, c, w);
     k = w * pk_Bpp;
-    for (y = y0; y < y1; y++) {
-        if (rop == 0xF0) {
-            pk_row_put(s, y, x0, w, pbuf);
-            continue;
+    if (!uses_d(rop)) {
+        /* the same row on every line */
+        const BYTE *row = pbuf;
+        if (rop != 0xF0) {
+            pk_rop(rop, dbuf, NULL, pbuf, (WORD)k);
+            row = dbuf;
         }
-        if (uses_d(rop))
-            pk_row_get(s, y, x0, w, dbuf);
+        if (s->screen)
+            pk_scr_fill(y0, y1, x0, w, row);
+        else
+            for (y = y0; y < y1; y++)
+                pk_row_put(s, y, x0, w, row);
+        return;
+    }
+    for (y = y0; y < y1; y++) {
+        pk_row_get(s, y, x0, w, dbuf);
         pk_rop(rop, dbuf, NULL, pbuf, (WORD)k);
         pk_row_put(s, y, x0, w, dbuf);
     }
@@ -269,8 +351,12 @@ void pk_fill(SURF *s, int x0, int y0, int x1, int y1, BYTE rop, PIXV c)
 
 void pk_pixel(SURF *s, int x, int y, BYTE rop, PIXV c)
 {
-    BYTE p[4], d[4];
+    static BYTE __near p[4], __near d[4];   /* (pk_rop's pointers are near) */
     pk_pix_store(p, c);
+    if (s->screen) {
+        pk_scr_pixel(y, x, rop, p, uses_d(rop) != 0);
+        return;
+    }
     if (uses_d(rop))
         pk_row_get(s, y, x, 1, d);
     pk_rop(rop, d, NULL, p, pk_Bpp);
@@ -386,31 +472,70 @@ WORD pk_ScanLR(SURF *s, int x, int y, DWORD pc, WORD sstyle)
     return found >= 0 ? (WORD)found : (WORD)-1;
 }
 
-/* a text row: fg where bits (pixels from bx0, bit 7 first) have 1s,
-   within [x0, x1) */
-void pk_put_row(SURF *s, int y, int x0, int x1, int bx0, const BYTE *bits, PIXV fg)
+/* fg on the pixels of d (n of them) whose bits are 1, bit r of bits (bit
+   7 of a byte first) the first; a byte of 0 bits passed over whole */
+static void stamp(BYTE __near *d, int r, int n, const BYTE __near *bits, PIXV fg)
 {
-    BYTE f[4];
-    int B = pk_Bpp, x, any = 0;
-    if (x1 <= x0)
-        return;
-    pk_pix_store(f, fg);
-    for (x = x0; x < x1; x++) {
-        int r = x - bx0;
-        if (bits[r >> 3] & (0x80 >> (r & 7))) {
-            any = 1;
-            break;
+    const BYTE __near *b = bits + (r >> 3);
+    BYTE f0 = (BYTE)fg, f1 = (BYTE)(fg >> 8), f2 = (BYTE)(fg >> 16), v;
+    int B = pk_Bpp, k = r & 7, c;
+    while (n > 0) {
+        v = (BYTE)(*b++ << k);          /* this byte's pixels from bit k on */
+        c = 8 - k;
+        if (c > n)
+            c = n;
+        n -= c;
+        k = 0;
+        if (!v) {
+            d += c * B;
+            continue;
         }
+        for (; c > 0; c--, v <<= 1, d += B)
+            if (v & 0x80) {
+                d[0] = f0;
+                if (B > 1) {
+                    d[1] = f1;
+                    if (B > 2)
+                        d[2] = f2;
+                }
+            }
     }
-    if (!any)
+}
+
+/* a text row: fg where bits (pixels from bx0, bit 7 first) have 1s,
+   within [x0, x1); opaque: bg on the others (the whole row written, none
+   read); else the screen's pixels kept, only the span from the first 1 to
+   the last read and written */
+void pk_put_row(SURF *s, int y, int x0, int x1, int bx0, const BYTE __near *bits, PIXV fg,
+                PIXV bg, int opaque)
+{
+    int r0, r1;
+    if (x1 <= x0)
         return;
     if (x1 - x0 > BUFPIX)
         x1 = x0 + BUFPIX;
-    pk_row_get(s, y, x0, x1 - x0, dbuf);
-    for (x = x0; x < x1; x++) {
-        int r = x - bx0;
-        if (bits[r >> 3] & (0x80 >> (r & 7)))
-            memcpyf(dbuf + (x - x0) * B, f, (WORD)B);
+    r0 = x0 - bx0;
+    r1 = x1 - bx0;
+    if (opaque) {
+        fill_pix(dbuf, bg, r1 - r0);
+        stamp(dbuf, r0, r1 - r0, bits, fg);
+        pk_row_put(s, y, x0, r1 - r0, dbuf);
+        return;
     }
-    pk_row_put(s, y, x0, x1 - x0, dbuf);
+    /* the first 1 (bytes of 0s passed over whole) and the last */
+    for (;;) {
+        if (r0 >= r1)
+            return;
+        if (!(bits[r0 >> 3] & (BYTE)(0xFF >> (r0 & 7))))
+            r0 = (r0 | 7) + 1;
+        else if (bits[r0 >> 3] & (0x80 >> (r0 & 7)))
+            break;
+        else
+            r0++;
+    }
+    while (!(bits[(r1 - 1) >> 3] & (0x80 >> ((r1 - 1) & 7))))
+        r1--;
+    pk_row_get(s, y, bx0 + r0, r1 - r0, dbuf);
+    stamp(dbuf, r0, r1 - r0, bits, fg);
+    pk_row_put(s, y, bx0 + r0, r1 - r0, dbuf);
 }

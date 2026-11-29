@@ -171,6 +171,19 @@ static void realize_brush(LBRUSH __far *lb, LPPKBRUSH pb, DWORD org)
         break;
     }
     }
+    /* one pixel everywhere (not a monochrome pattern, whose colours are
+       the DRAWMODE's): pk_blt fills with a single row */
+    {
+        int i, n = 8 * B, solid = 1;
+        for (y = 0; y < 8 && solid; y++)
+            for (i = 0; i < n; i++)
+                if (pb->pix[y][i] != pb->pix[0][i < B ? i : i % B]) {
+                    solid = 0;
+                    break;
+                }
+        if (solid && !(pb->v.flags & PBF_MONOPAT))
+            pb->v.flags |= PBF_SOLID;
+    }
     /* aligned to the brush origin: row y of the result is the device's
        row y (vga/color.c) */
     for (y = 0; y < 8; y++) {

@@ -45,7 +45,13 @@ line may cross from one window position to the next anywhere, even inside
 a pixel; separate read and write windows are used when the BIOS has
 them), or, in 386 Enhanced mode with VBE 2.0, into one of the 64K
 selectors the driver sets over the linear frame buffer (DPMI 0800h, 0000h,
-0007h, 0008h; no BIOS call then). The VBE calls that take a buffer (00h,
+0007h, 0008h; no BIOS call then). A granularity that is a power of two
+splits the offset with shifts (any other with a division). With one
+window for reading and writing, a copy from the screen to the screen goes
+a band of lines at a time through a buffer the size of the window (a
+GMEM_SHARE block taken at Enable), so the window moves a few times a band
+instead of twice a line (in Standard mode on an 80286 every move is a
+return to real mode). The VBE calls that take a buffer (00h,
 01h) go through DPMI 0300h with a GlobalDosAlloc buffer: neither DOSX nor
 WIN386 translates their ES:DI. Only 286 instructions (Standard mode on an
 80286, banked: `tools/cpucheck.py` on the w16-286 branch finds none).

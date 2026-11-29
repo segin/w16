@@ -36,6 +36,17 @@ extern BYTE pk_rs, pk_rp, pk_gs, pk_gp, pk_bs, pk_bp;   /* direct colour fields 
 
 #define PC_IDXFLAG 0x80000000L
 
+#define BUFPIX 1920                     /* pixels of a line done at once (pkblt.c) */
+
+/* 286 code inline: a 16 x 16 -> 32-bit product (no call to the compiler's
+   32-bit multiply), and a copy of n bytes a word at a time (VRAM on a
+   16-bit bus; the regions do not overlap) */
+DWORD pk_mulw(WORD a, WORD b);
+#pragma aux pk_mulw = "mul dx" __parm [__ax] [__dx] __value [__dx __ax] __modify exact [__ax __dx]
+void pk_movs(void __far *d, const void __far *s, WORD n);
+#pragma aux pk_movs = "push ds" "mov ds, dx" "cld" "shr cx, 1" "rep movsw" "adc cx, cx" \
+    "rep movsb" "pop ds" __parm [__es __di] [__dx __si] [__cx] __modify exact [__si __di __cx]
+
 /* a packed-mode brush: VGA's PBRUSH (pattern_planes reads its flags and
    monochrome rows) followed by the pattern's pixels in the device's
    format, 8 x 8, aligned to the device's x and y 0 */
@@ -44,6 +55,7 @@ typedef struct {
     BYTE pix[8][8 * 3];
 } PKBRUSH;
 typedef PKBRUSH __far *LPPKBRUSH;
+#define PBF_SOLID 0x100                 /* every pixel of pix the same (pkobj.c) */
 
 /* vbe.c */
 void svga_gdiinfo(void);
@@ -65,6 +77,10 @@ BYTE __far *pk_line(SURF *s, int y);    /* a memory bitmap's line */
 void pk_scr_read(int y, int x, int n, BYTE *buf);
 void pk_scr_write(int y, int x, int n, const BYTE *buf);
 void pk_scr_raw(int y, int x, int n, BYTE __far *buf, int write);
+void pk_scr_fill(int y0, int y1, int x, int n, const BYTE *row);
+void pk_scr_move(int dx, int dy, int sx, int sy, int w, int h);
+void pk_scr_pixel(int y, int x, BYTE rop, const BYTE __near *pat, int read);
+void pk_band_alloc(void);
 void pk_row_get(SURF *s, int y, int x, int n, BYTE *buf);
 void pk_row_put(SURF *s, int y, int x, int n, const BYTE *buf);
 void pk_pix_store(BYTE *p, PIXV v);
@@ -86,8 +102,9 @@ void pk_scanlines(SURF *s, RECT *clip, LPPOINT pts, WORD count, LPPPEN pen, LPPB
                   LPDRAWMODE dm);
 DWORD pk_Pixel(SURF *s, int x, int y, DWORD pc, LPDRAWMODE dm);
 WORD pk_ScanLR(SURF *s, int x, int y, DWORD pc, WORD sstyle);
-void pk_put_row(SURF *s, int y, int x0, int x1, int bx0, const BYTE *bits, PIXV fg);
-void pk_rop(BYTE rop, BYTE *d, const BYTE *s, const BYTE *p, WORD n);
+void pk_put_row(SURF *s, int y, int x0, int x1, int bx0, const BYTE __near *bits, PIXV fg,
+                PIXV bg, int opaque);
+void pk_rop(BYTE rop, BYTE __near *d, const BYTE __near *s, const BYTE __near *p, WORD n);
 void pk_brush_row(LPPKBRUSH b, LPDRAWMODE dm, int y, int x, int n, BYTE *out);
 
 /* pkobj.c */
@@ -122,6 +139,8 @@ DWORD __cdecl __far dpmi_map(DWORD phys, DWORD size);
 WORD __cdecl __far dpmi_alloc(WORD n);
 int __cdecl __far dpmi_base(WORD sel, DWORD base);
 int __cdecl __far dpmi_limit(WORD sel, DWORD limit);
+void __cdecl __far pk_to32(const void __far *in, void __far *out, WORD n);
+void __cdecl __far pk_from32(const void __far *in, void __far *out, WORD n);
 
 /* KERNEL */
 DWORD __far __pascal GlobalDosAlloc(DWORD size);

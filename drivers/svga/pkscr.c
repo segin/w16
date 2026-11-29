@@ -20,6 +20,12 @@
  * kept, so a switch costs a BIOS call only when the position changes;
  * the cursor (at interrupt time) only draws when no drawing is under way
  * (cursor.c's busy), so it never moves a window under the drawing code.
+ * A granularity that is a power of two (every BIOS seen) splits the
+ * offset with shifts; any other with a division. With one window for
+ * reading and writing, a copy from the screen to the screen goes a band
+ * of lines at a time through a buffer the size of the window, so the
+ * window does not move back and forth at every line (in Standard mode on
+ * an 80286 each move is a return to real mode).
  */
 #include "vga.h"
 
@@ -29,10 +35,16 @@ WORD pk_win_sel[2];
 DWORD pk_gran = 0x10000L, pk_winsize = 0x10000L;
 BYTE pk_rwin, pk_wwin;
 static long bank[2] = { -1, -1 };
+static BYTE gshift;                     /* pk_gran's log2 when a power of two, else 0 */
 
 void pk_bank_reset(void)
 {
+    BYTE i;
     bank[0] = bank[1] = -1;
+    gshift = 0;
+    for (i = 10; i <= 16; i++)
+        if (pk_gran == 1L << i)
+            gshift = i;
 }
 
 /* ---- pixels ---- */
@@ -128,14 +140,19 @@ void pk_near_reset(void)
 
 int pk_near_any(COLORREF c)
 {
-    int i, best = 0, h;
+    int i, best = 0, h, r, g, b;
     DWORD bd = 0xFFFFFFFFL;
     c &= 0xFFFFFFL;
-    h = (int)((GetRValue(c) * 7 + GetGValue(c) * 3 + GetBValue(c)) & (NCACHE - 1));
+    r = GetRValue(c);
+    g = GetGValue(c);
+    b = GetBValue(c);
+    h = (r * 7 + g * 3 + b) & (NCACHE - 1);
     if (nvalid[h] && ncol[h] == c)
         return nidx[h];
+    /* (dist's sum, the components taken from the palette as they are) */
     for (i = 0; i < 256; i++) {
-        DWORD d = dist(c, RGB(pk_pal[i][2], pk_pal[i][1], pk_pal[i][0]));
+        int dr = r - pk_pal[i][2], dg = g - pk_pal[i][1], db = b - pk_pal[i][0];
+        DWORD d = (DWORD)((WORD)(dr * dr)) + (WORD)(dg * dg) + (WORD)(db * db);
         if (d < bd) {
             bd = d;
             best = i;
@@ -235,15 +252,26 @@ static BYTE __far *scr_at(DWORD off, int write, WORD *avail)
     }
     {
         int w = write ? pk_wwin : pk_rwin;
-        long b = (long)(off / pk_gran);
-        DWORD r = off - (DWORD)b * pk_gran, left = pk_winsize - r;
+        WORD hi = (WORD)(off >> 16), lo = (WORD)off;
+        long b;
+        DWORD left;
+        if (gshift == 16) {
+            b = hi;
+            o = lo;
+        } else if (gshift && hi < (WORD)(1 << gshift)) {
+            b = (WORD)((hi << (16 - gshift)) | (lo >> gshift));
+            o = lo & (WORD)(pk_gran - 1);
+        } else {
+            b = (long)(off / pk_gran);
+            o = (WORD)(off - (DWORD)b * pk_gran);
+        }
         if (bank[w] != b) {
             int10(0x4F05, w, 0, (WORD)b);
             bank[w] = b;
             if (pk_rwin == pk_wwin)
                 bank[!w] = -1;
         }
-        o = (WORD)r;
+        left = pk_winsize - o;
         *avail = left >= 0xFFFFL ? 0xFFFF : (WORD)left;
         return (BYTE __far *)MK_FP(pk_win_sel[w], o);
     }
@@ -258,26 +286,51 @@ static void scr_copy(DWORD off, BYTE __far *buf, WORD n, int write)
         if (k > n)
             k = n;
         if (write)
-            memcpyf(p, buf, k);
+            pk_movs(p, buf, k);
         else
-            memcpyf(buf, p, k);
+            pk_movs(buf, p, k);
         n -= k;
         off += k;
         buf += k;
     }
 }
 
+/* the screen's byte offset of pixel x of line y */
+static DWORD scr_off(int y, int x)
+{
+    return pk_mulw((WORD)y, pk_pitch) + pk_mulw((WORD)x, pk_sBpp);
+}
+
 /* n pixels of line y from x, in the screen's own format (cursor.c) */
 void pk_scr_raw(int y, int x, int n, BYTE __far *buf, int write)
 {
     if (n > 0)
-        scr_copy((DWORD)y * pk_pitch + (DWORD)x * pk_sBpp, buf, (WORD)n * pk_sBpp, write);
+        scr_copy(scr_off(y, x), buf, (WORD)n * pk_sBpp, write);
+}
+
+/* a line in the screen's format, made from one in the bitmaps' (a 32-bit
+   screen: a 0 byte after each pixel), and a band of lines (the size of
+   the window: pk_band_alloc) */
+static BYTE __far rawrow[BUFPIX * 4];
+static BYTE __far *band;
+static WORD bandsz;
+
+/* Enable: the band buffer, with one window for reading and writing (a
+   block of this module's: GMEM_SHARE; kept for good) */
+void pk_band_alloc(void)
+{
+    WORD h;
+    if (band || !pk_mode || pk_lfb || pk_rwin != pk_wwin)
+        return;
+    h = GlobalAlloc(0x2000, pk_winsize);        /* GMEM_FIXED | GMEM_SHARE */
+    if (h) {
+        band = (BYTE __far *)GlobalLock(h);
+        bandsz = pk_winsize > 0xFFFFL ? 0xFFFF : (WORD)pk_winsize;
+    }
 }
 
 /* n pixels of line y from x in the bitmaps' format: a 32-bit screen's
-   pixels a piece at a time through a buffer */
-static BYTE conv[256 * 4];
-
+   pixels a piece at a time through rawrow */
 void pk_scr_read(int y, int x, int n, BYTE *buf)
 {
     if (pk_sBpp == pk_Bpp) {
@@ -285,13 +338,9 @@ void pk_scr_read(int y, int x, int n, BYTE *buf)
         return;
     }
     while (n > 0) {
-        int k = n > 256 ? 256 : n, i;
-        pk_scr_raw(y, x, k, (BYTE __far *)conv, 0);
-        for (i = 0; i < k; i++) {
-            buf[3 * i] = conv[4 * i];
-            buf[3 * i + 1] = conv[4 * i + 1];
-            buf[3 * i + 2] = conv[4 * i + 2];
-        }
+        int k = n > BUFPIX ? BUFPIX : n;
+        pk_scr_raw(y, x, k, rawrow, 0);
+        pk_from32(rawrow, buf, (WORD)k);
         buf += 3 * k;
         x += k;
         n -= k;
@@ -305,18 +354,70 @@ void pk_scr_write(int y, int x, int n, const BYTE *buf)
         return;
     }
     while (n > 0) {
-        int k = n > 256 ? 256 : n, i;
-        for (i = 0; i < k; i++) {
-            conv[4 * i] = buf[3 * i];
-            conv[4 * i + 1] = buf[3 * i + 1];
-            conv[4 * i + 2] = buf[3 * i + 2];
-            conv[4 * i + 3] = 0;
-        }
-        pk_scr_raw(y, x, k, (BYTE __far *)conv, 1);
+        int k = n > BUFPIX ? BUFPIX : n;
+        pk_to32(buf, rawrow, (WORD)k);
+        pk_scr_raw(y, x, k, rawrow, 1);
         buf += 3 * k;
         x += k;
         n -= k;
     }
+}
+
+/* the same row (n pixels in the bitmaps' format) on lines [y0, y1) from x
+   (n at most BUFPIX) */
+void pk_scr_fill(int y0, int y1, int x, int n, const BYTE *row)
+{
+    BYTE __far *src = (BYTE __far *)row;
+    WORD nb = (WORD)n * pk_sBpp;
+    DWORD off;
+    if (n <= 0 || y0 >= y1)
+        return;
+    if (pk_sBpp != pk_Bpp) {
+        pk_to32(row, rawrow, (WORD)n);
+        src = rawrow;
+    }
+    off = scr_off(y0, x);
+    for (; y0 < y1; y0++, off += pk_pitch)
+        scr_copy(off, src, nb, 1);
+}
+
+/* w x h pixels from (sx, sy) of the screen to (dx, dy), in the screen's
+   format (w at most BUFPIX); overlapping, the source is read before it is
+   written over: a band at a time, from the bottom when moving down */
+void pk_scr_move(int dx, int dy, int sx, int sy, int w, int h)
+{
+    WORD nb = (WORD)w * pk_sBpp, per = 1;
+    BYTE __far *buf = rawrow;
+    int j, k, i, r0;
+    if (w <= 0 || h <= 0)
+        return;
+    if (band && bandsz / nb > 1) {
+        buf = band;
+        per = bandsz / nb;
+    }
+    for (j = 0; j < h; j += k) {
+        k = h - j < (int)per ? h - j : (int)per;
+        r0 = dy > sy ? h - j - k : j;
+        for (i = 0; i < k; i++)
+            scr_copy(scr_off(sy + r0 + i, sx), buf + i * nb, nb, 0);
+        for (i = 0; i < k; i++)
+            scr_copy(scr_off(dy + r0 + i, dx), buf + i * nb, nb, 1);
+    }
+}
+
+/* one pixel through rop with pat (the bitmaps' format) as the pattern;
+   read: the operation uses the screen's pixel */
+void pk_scr_pixel(int y, int x, BYTE rop, const BYTE __near *pat, int read)
+{
+    static BYTE __near d[4];            /* (pk_rop's pointers are near) */
+    DWORD off = scr_off(y, x);
+    WORD n = pk_sBpp;
+    if (read)
+        scr_copy(off, (BYTE __far *)d, n, 0);
+    pk_rop(rop, d, NULL, pat, pk_Bpp);
+    if (n == 4)
+        d[3] = 0;
+    scr_copy(off, (BYTE __far *)d, n, 1);
 }
 
 /* n pixels of a colour surface's line y from x, to or from buf */
@@ -327,7 +428,7 @@ void pk_row_get(SURF *s, int y, int x, int n, BYTE *buf)
     if (s->screen)
         pk_scr_read(y, x, n, buf);
     else
-        memcpyf(buf, pk_line(s, y) + (WORD)x * pk_Bpp, (WORD)n * pk_Bpp);
+        pk_movs(buf, pk_line(s, y) + (WORD)x * pk_Bpp, (WORD)n * pk_Bpp);
 }
 
 void pk_row_put(SURF *s, int y, int x, int n, const BYTE *buf)
@@ -337,5 +438,5 @@ void pk_row_put(SURF *s, int y, int x, int n, const BYTE *buf)
     if (s->screen)
         pk_scr_write(y, x, n, buf);
     else
-        memcpyf(pk_line(s, y) + (WORD)x * pk_Bpp, buf, (WORD)n * pk_Bpp);
+        pk_movs(pk_line(s, y) + (WORD)x * pk_Bpp, buf, (WORD)n * pk_Bpp);
 }
