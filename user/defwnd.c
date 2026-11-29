@@ -352,6 +352,19 @@ void track_scrollbar(HWND hwnd, HWND notify, int bar, RECT *rc, POINT pt);
 void scrollbar_menu(HWND hwnd, HWND notify, int bar, RECT *rc, POINT pt);
 extern WORD sb_menu_on;
 
+/* The caption's text asked for with WM_GETTEXT, 79 characters at most,
+   before it is drawn (3.1, US46 and US47: WM_NCPAINT's and
+   WM_NCACTIVATE's caption sends it, nested in them). FALSE: the window
+   went away. */
+static BOOL caption_gettext(HWND h)
+{
+    char t[80];
+    PWND w = valid_wnd(h);
+    if (w && has_caption(w))
+        send_message(h, WM_GETTEXT, sizeof t - 1, (LPARAM)(LPSTR)t);
+    return valid_wnd(h) != 0;
+}
+
 void nc_paint(HWND h, HRGN rgn, BOOL active)
 {
     PWND w = valid_wnd(h);
@@ -405,6 +418,8 @@ static void nc_activate_paint(HWND h, BOOL active)
     RECT cr;
     int frame;
     if (!w || !is_visible(w) || (w->style & WS_MINIMIZE))
+        return;
+    if (!caption_gettext(h) || !(w = valid_wnd(h)))
         return;
     hdc = get_dc(h, TRUE, 0, 0);
     cr = w->rcClient;
@@ -780,7 +795,15 @@ LRESULT WINAPI DefWindowProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         return nc_hittest(w, pt);
     }
     case WM_NCPAINT:
+        /* (not WM_SETTEXT's caption: US46 on 3.1, DefFrameProc's new
+           title sent no WM_GETTEXT) */
+        if (is_visible(w) && !(w->style & WS_MINIMIZE) && (!caption_gettext(h) || !(w = valid_wnd(h))))
+            return 0;
         nc_paint(h, (HRGN)wp, (w->flags & WF_ACTIVEFRAME) != 0);
+        return 0;
+    case WM_SYNCPAINT:
+        /* SetWindowPos's painting, from another task (paint.c) */
+        sync_paint(h, FALSE);
         return 0;
     case WM_NCACTIVATE:
         if (wp)

@@ -4,10 +4,10 @@
  * SetWindowPos is the one place windows move (3.1 SDK): it asks the window
  * (WM_WINDOWPOSCHANGING), recomputes the client area (WM_NCCALCSIZE),
  * relinks the Z order, and tells it (WM_WINDOWPOSCHANGED, which
- * DefWindowProc turns into WM_MOVE and WM_SIZE). What it uncovers or
- * changes on screen is invalidated and repainted by the windows concerned
- * (w16 does not copy screen bits as Windows does; the result is the same
- * when windows paint the same: UNVERIFIED for all cases).
+ * DefWindowProc turns into WM_MOVE and WM_SIZE). The window's bits that
+ * stay on screen are copied to its new place, the rest is invalidated,
+ * and frames and backgrounds are painted before WM_WINDOWPOSCHANGED
+ * (swp_paint, paint.c sync_paint; 3.1, US47).
  */
 #include "user.h"
 
@@ -24,6 +24,9 @@ void invalidate_window_screen_rgn(HWND h, HRGN rgn);
 void savebits_show(HWND h);
 BOOL savebits_restore(HWND h, const RECT *oldwin);
 void savebits_forget(HWND h);
+HRGN visible_rgn(PWND w, BOOL client, BOOL clipchildren);
+void add_update_rgn(PWND w, HRGN rgn, BOOL children);
+static BOOL same_size(const RECT *a, const RECT *b);
 
 /* WM_NCCALCSIZE (3.1, US45). From SetWindowPos (pos set): wParam TRUE,
    rgrc[0] the new window rectangle, rgrc[1] the old one and rgrc[2] the
@@ -262,10 +265,6 @@ static void group_changed(HWND *grp, HWND *gprev, int i)
     PWND gw = valid_wnd(grp[i]);
     if (!gw || above_of(grp[i]) == gprev[i])
         return;
-    /* where it went in the Z order, the screen there drawn again (what it
-       covers now, what it covered before) */
-    if (is_visible(gw))
-        invalidate_screen(&gw->rcWindow);
     g.hwnd = grp[i];
     g.hwndInsertAfter = i ? grp[i - 1] : 0;
     if (!i) {
@@ -281,6 +280,15 @@ static void group_changed(HWND *grp, HWND *gprev, int i)
     g.cy = gw->rcWindow.bottom - gw->rcWindow.top;
     g.flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | 0x1800;
     send_changed_msg(grp[i], &g);
+}
+
+/* where a group window went in the Z order, the screen there drawn again
+   (what it covers now, what it covered before) */
+static void group_invalidate(HWND *grp, HWND *gprev, int i)
+{
+    PWND gw = valid_wnd(grp[i]);
+    if (gw && above_of(grp[i]) != gprev[i] && is_visible(gw))
+        invalidate_screen(&gw->rcWindow);
 }
 
 /* Alt+Esc's window going down (switch.c), and the WM_WINDOWPOSCHANGED
@@ -312,6 +320,140 @@ static void send_changed_msg(HWND h, WINDOWPOS *p)
     send_message(h, WM_WINDOWPOSCHANGED, 0, (LPARAM)(WINDOWPOS __far *)p);
 }
 
+extern HWND upd_skip, upd_partial, upd_clip, upd_noclip;
+
+/* What SetWindowPos invalidates, as on 3.1 (US47). The window's bits that
+   stay on screen are copied to its new place (all of it when its size
+   stays, else its client area; none with SWP_NOCOPYBITS, from or to an
+   icon, or across a CS_HREDRAW / CS_VREDRAW size change), and the rest
+   of the old and new places, R, is invalidated: in the window (the whole
+   window when it was hidden, or sized with nothing kept) and in its
+   parent and the parent's other children (top-level windows less those
+   above them). A window only moved in the Z order invalidates in itself
+   what it shows now and did not, and in the others what it showed and no
+   longer does. A window shown gives R to its parent alone (a child shown
+   over a sibling: the sibling got nothing). TRUE when anything was
+   invalidated. */
+static BOOL swp_paint(HWND h, HRGN oldvis, const RECT *oldwin, const RECT *oldcli, UINT flags,
+                      BOOL wasvis, BOOL nowvis, BOOL wasmin, BOOL restored)
+{
+    RECT oldcli_box;
+    PWND w = PW(h), p = PW(w->hwndParent);
+    HRGN newvis, valid, r, t;
+    int dx = w->rcWindow.left - oldwin->left, dy = w->rcWindow.top - oldwin->top;
+    int cdx = w->rcClient.left - oldcli->left, cdy = w->rcClient.top - oldcli->top;
+    BOOL nowmin = (w->style & WS_MINIMIZE) != 0;
+    BOOL sizechg = !same_size(oldwin, &w->rcWindow);
+    BOOL zonly = wasvis && nowvis && !dx && !dy && !sizechg && !(flags & SWP_FRAMECHANGED);
+    BOOL whole, any = FALSE, clipped;
+    newvis = nowvis ? visible_rgn(w, FALSE, FALSE) : CreateRectRgn(0, 0, 0, 0);
+    valid = CreateRectRgn(0, 0, 0, 0);
+    r = CreateRectRgn(0, 0, 0, 0);
+    if (wasvis && nowvis && oldvis && !(flags & SWP_NOCOPYBITS) && !wasmin && !nowmin) {
+        UINT cs = ((PCLS)w->cls)->style;
+        BOOL wch = oldcli->right - oldcli->left != w->rcClient.right - w->rcClient.left;
+        BOOL hch = oldcli->bottom - oldcli->top != w->rcClient.bottom - w->rcClient.top;
+        if (!sizechg && !(flags & SWP_FRAMECHANGED)) {
+            CombineRgn(valid, oldvis, 0, RGN_COPY);
+            OffsetRgn(valid, dx, dy);
+            CombineRgn(valid, valid, newvis, RGN_AND);
+        } else if (!((cs & CS_HREDRAW) && wch) && !((cs & CS_VREDRAW) && hch)) {
+            t = CreateRectRgnIndirect(oldcli);
+            CombineRgn(valid, oldvis, t, RGN_AND);
+            OffsetRgn(valid, cdx, cdy);
+            SetRectRgn(t, w->rcClient.left, w->rcClient.top, w->rcClient.right, w->rcClient.bottom);
+            CombineRgn(valid, valid, t, RGN_AND);
+            CombineRgn(valid, valid, newvis, RGN_AND);
+            DeleteObject(t);
+        }
+        /* the bits moved with it */
+        if ((dx || dy || cdx || cdy) && GetRgnBox(valid, &oldcli_box) != NULLREGION) {
+            int ox = sizechg || (flags & SWP_FRAMECHANGED) ? cdx : dx;
+            int oy = sizechg || (flags & SWP_FRAMECHANGED) ? cdy : dy;
+            /* (through the screen's DC from the cache, its visible
+               region the bits kept: w16's GDI stopped in BitBlt on
+               USER's own screen DC with a clip region selected) */
+            HDC sdc = get_dc(hwndDesktop, TRUE, valid, 0);
+            if (sdc) {
+                BitBlt(sdc, oldcli_box.left, oldcli_box.top, oldcli_box.right - oldcli_box.left,
+                       oldcli_box.bottom - oldcli_box.top, sdc, oldcli_box.left - ox,
+                       oldcli_box.top - oy, SRCCOPY);
+                release_dc(hwndDesktop, sdc);
+            }
+        }
+    }
+    whole = nowvis && (!wasvis || ((sizechg || wasmin != nowmin) &&
+                                   GetRgnBox(valid, &oldcli_box) == NULLREGION));
+    if (zonly) {
+        /* in the window, what it shows now and did not */
+        CombineRgn(r, newvis, oldvis, RGN_DIFF);
+        if (CombineRgn(hrgnTmp2, r, 0, RGN_COPY) != NULLREGION) {
+            upd_partial = h;
+            invalidate_window_screen_rgn(h, r);
+            upd_partial = 0;
+            any = TRUE;
+        }
+        /* in the others, what it showed and no longer does */
+        t = CreateRectRgn(0, 0, 0, 0);
+        CombineRgn(t, oldvis, newvis, RGN_DIFF);
+        CombineRgn(r, r, t, RGN_OR);
+        DeleteObject(t);
+    } else {
+        if (wasvis && oldvis)
+            CombineRgn(r, oldvis, newvis, RGN_OR);
+        else
+            CombineRgn(r, newvis, 0, RGN_COPY);
+        CombineRgn(r, r, valid, RGN_DIFF);
+        /* (the image under it put back: nothing uncovered) */
+        if (restored && !nowvis)
+            SetRectRgn(r, 0, 0, 0, 0);
+        if (whole) {
+            invalidate(h, 0, 0, TRUE, TRUE, TRUE);
+            any = TRUE;
+        } else if (nowvis && CombineRgn(hrgnTmp2, r, 0, RGN_COPY) != NULLREGION) {
+            upd_partial = h;
+            invalidate_window_screen_rgn(h, r);
+            upd_partial = 0;
+            any = TRUE;
+        }
+    }
+    /* (in a WS_CLIPCHILDREN parent a WS_CLIPSIBLINGS child's own region
+       stays its own: US47 on 3.1, such a child grown or brought up gave
+       its parent and sibling nothing; the others get what it uncovered) */
+    clipped = p && p->hwndParent && (p->style & WS_CLIPCHILDREN) && (w->style & WS_CLIPSIBLINGS);
+    if (clipped && wasvis) {
+        if (oldvis)
+            CombineRgn(r, oldvis, newvis, RGN_DIFF);
+        else
+            SetRectRgn(r, 0, 0, 0, 0);
+        if (restored && !nowvis)
+            SetRectRgn(r, 0, 0, 0, 0);
+    }
+    /* (a top-level window shown hides the desktop under it: nothing
+       there to paint, and an image kept under another window there
+       stays, savebits.c) */
+    if (p && !(!wasvis && !p->hwndParent) && GetRgnBox(r, &oldcli_box) != NULLREGION) {
+        upd_skip = h;
+        if (clipped && wasvis)
+            upd_clip = HW(p);
+        /* (a child shown: its parent gets its place whatever the
+           other children cover, US47 on 3.1) */
+        if (!wasvis) {
+            upd_noclip = HW(p);
+            add_update_rgn(p, r, FALSE);
+            upd_noclip = 0;
+        }
+        else
+            add_update_rgn(p, r, TRUE);
+        upd_skip = upd_clip = 0;
+        any = TRUE;
+    }
+    DeleteObject(r);
+    DeleteObject(valid);
+    DeleteObject(newvis);
+    return any;
+}
+
 /* SetWindowPos's activation, made before WM_WINDOWPOSCHANGED (input.c) */
 extern BOOL activate_in_pos;
 static HWND pos_activate;
@@ -322,12 +464,13 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
     WINDOWPOS wp;
     RECT oldwin, oldcli;
     BOOL wasvis, nowvis, changed, send_changed, restored = FALSE, zmoved = FALSE;
-    HRGN above = 0;             /* what covered it before it came up */
+    HRGN oldvis = 0;            /* what of it showed before */
     HWND shown_after;
     HWND grp[NGRP], gprev[NGRP];
     int ng = 0, k = 0, i;
     int px = 0, py = 0;
     BOOL client_rule = max_client_rule;     /* (this call's only) */
+    BOOL wasmin = w && (w->style & WS_MINIMIZE), painted = FALSE;
     BOOL hold = dwp_hold_next;              /* (EndDeferWindowPos's) */
     HWND oldnext = 0;
     max_client_rule = FALSE;
@@ -421,6 +564,8 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
     oldwin = w->rcWindow;
     oldcli = w->rcClient;
     wasvis = is_visible(w);
+    if (wasvis && !(flags & SWP_NOREDRAW))
+        oldvis = visible_rgn(w, FALSE, FALSE);
 
     for (i = 0; i < ng; i++)
         gprev[i] = valid_wnd(grp[i]) ? above_of(grp[i]) : 0;
@@ -433,16 +578,7 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
     }
     if (!(flags & SWP_NOZORDER) && after != h && w->hwndParent) {
         if (!(after == HWND_TOP && at_top(w)) || ng) {
-            HWND s, was_above = w->hwndParent == hwndDesktop ? above_of(h) : 0;
-            if (wasvis) {
-                above = CreateRectRgn(0, 0, 0, 0);
-                for (s = PW(w->hwndParent)->hwndChild; s && s != h; s = PW(s)->hwndNext)
-                    if (PW(s)->style & WS_VISIBLE) {
-                        HRGN t = CreateRectRgnIndirect(&PW(s)->rcWindow);
-                        CombineRgn(above, above, t, RGN_OR);
-                        DeleteObject(t);
-                    }
-            }
+            HWND was_above = w->hwndParent == hwndDesktop ? above_of(h) : 0;
             oldnext = w->hwndNext;
             unlink_window(w);
             link_window(w, after == (HWND)-1 ? HWND_TOP : (after == (HWND)-2 ? HWND_TOP : after));
@@ -525,15 +661,11 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
            place from the image, and the box stayed on screen) */
         if (wasvis)
             restored = savebits_restore(h, &oldwin);
-        /* (a child keeps it: US46 on 3.1, SetWindowPos(SWP_HIDEWINDOW)
-           of a child with the focus left it there; ShowWindow(SW_HIDE)
-           gives it to the parent, below) */
-        if (!(w->style & WS_CHILD) && (h == hwndFocus || IsChild(h, hwndFocus))) {
-            set_focus(0);
-            /* WM_KILLFOCUS can destroy it (USER audit, sweep) */
-            if (!(w = valid_wnd(h)))
-                return TRUE;
-        }
+        /* (the focus stays: US46 on 3.1, SetWindowPos(SWP_HIDEWINDOW) of
+           a child with the focus left it there, US47 of a top-level
+           window too, no WM_KILLFOCUS; ShowWindow(SW_HIDE) gives a
+           child's to the parent, below, and a top-level window's goes
+           with the activation) */
         /* the active window hidden by SetWindowPos stays the active one
            (ShowWindow(SW_HIDE) moves the activation, see there) */
     }
@@ -590,39 +722,11 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
     }
     if (wasvis && nowvis && !EqualRect(&oldwin, &w->rcWindow))
         savebits_forget(h);
-    if (changed && !(flags & SWP_NOREDRAW)) {
-        if (nowvis && ((flags & SWP_NOZORDER) || !w->hwndParent ||
-                       PW(w->hwndParent)->hwndChild == h)) {
-            /* above its siblings: what it left uncovered, and the window
-               itself; not what it now covers. Observed on 3.1 (throwaway
-               probe, a child moved with MoveWindow(..., FALSE) and shown
-               over its parent, which has no WS_CLIPCHILDREN): the parent
-               got no WM_PAINT for it. Windows Write shows its ruler that
-               way and paints it at once (UpdateWindow); w16 also gave the
-               main window the ruler's place, and its paint then erased the
-               ruler */
-            if (wasvis)
-                invalidate_screen_except(&oldwin, &w->rcWindow);
-            if (wasvis && above && EqualRect(&oldwin, &w->rcWindow) &&
-                !(flags & SWP_FRAMECHANGED)) {
-                /* only brought up: what was covered (3.1, the same probe:
-                   a window activated again after a popup over it went
-                   was painted only where the popup had been) */
-                invalidate_window_screen_rgn(h, above);
-            } else
-                invalidate(h, 0, 0, TRUE, TRUE, TRUE);
-        } else {
-            /* what was under the old place (unless the image under it was
-               put back), and the window in its new one */
-            if (wasvis && !restored)
-                invalidate_screen(&oldwin);
-            if (nowvis)
-                invalidate_screen(&w->rcWindow);
-        }
-    }
-    if (above) {
-        DeleteObject(above);
-        above = 0;
+    if (!(flags & SWP_NOREDRAW) && (wasvis || nowvis))
+        painted = swp_paint(h, oldvis, &oldwin, &oldcli, flags, wasvis, nowvis, wasmin, restored);
+    if (oldvis) {
+        DeleteObject(oldvis);
+        oldvis = 0;
     }
     if ((flags & SWP_SHOWWINDOW) && (w->flags & WF_SENDSIZE)) {
         /* the WM_SIZE and WM_MOVE CreateWindow held back */
@@ -712,6 +816,16 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
                 return TRUE;
         }
     }
+    for (i = 0; i < ng; i++)
+        if (i != k)
+            group_invalidate(grp, gprev, i);
+    /* the frames and backgrounds of what changed on screen painted now,
+       before WM_WINDOWPOSCHANGED (3.1, US47; EndDeferWindowPos's after
+       all its windows) */
+    if (painted && !(hold && dwp_held) && (w = valid_wnd(h)) != 0)
+        sync_paint(w->hwndParent, TRUE);
+    if (!(w = valid_wnd(h)))
+        return TRUE;
     for (i = 0; i < k; i++)
         group_changed(grp, gprev, i);
     if (send_changed && valid_wnd(h)) {
@@ -758,6 +872,12 @@ BOOL WINAPI SetWindowPos(HWND h, HWND after, int x, int y, int cx, int cy, UINT 
 
 BOOL WINAPI MoveWindow(HWND h, int x, int y, int cx, int cy, BOOL repaint)
 {
+    PWND w = valid_wnd(h);
+    /* repaint FALSE is SWP_NOREDRAW for a child only (3.1, US47: a
+       top-level window moved with FALSE got 0014h and painted as with
+       TRUE; a child 001Ch and nothing) */
+    if (w && !(w->style & WS_CHILD))
+        repaint = TRUE;
     return set_window_pos(h, 0, x, y, cx, cy, SWP_NOZORDER | SWP_NOACTIVATE | (repaint ? 0 : SWP_NOREDRAW));
 }
 
@@ -1007,7 +1127,7 @@ BOOL WINAPI ShowWindow(HWND h, int cmd)
                 return wasvis;
             sized = w->rcWindow;
             set_window_pos(h, 0, pt.x, pt.y, sysmet[SM_CXICON] + 4, sysmet[SM_CYICON] + 4,
-                           SWP_NOZORDER | SWP_SHOWWINDOW | SWP_FRAMECHANGED |
+                           SWP_NOZORDER | SWP_SHOWWINDOW | SWP_FRAMECHANGED | SWP_NOCOPYBITS |
                            (cmd == SW_MINIMIZE || cmd == SW_SHOWMINNOACTIVE ? SWP_NOACTIVATE : 0));
             if ((w = valid_wnd(h)) != 0) {
                 /* with the icon's client size, as from WM_WINDOWPOSCHANGED
@@ -1158,7 +1278,7 @@ BOOL WINAPI ShowWindow(HWND h, int cmd)
                                (wasmin ? SWP_NOCOPYBITS : 0));
             else
                 set_window_pos(h, 0, mm.ptMaxPosition.x, mm.ptMaxPosition.y,
-                               mm.ptMaxSize.x, mm.ptMaxSize.y, SWP_NOZORDER | SWP_FRAMECHANGED |
+                               mm.ptMaxSize.x, mm.ptMaxSize.y, SWP_NOZORDER | SWP_FRAMECHANGED | (wasmin ? SWP_NOCOPYBITS : 0) |
                                (max_hidden ? SWP_NOACTIVATE : SWP_SHOWWINDOW));
             /* WM_SIZE comes from DefWindowProc's WM_WINDOWPOSCHANGED, once
                (US18: one WM_SIZE per maximise or restore on 3.1; w16 sent
@@ -1229,7 +1349,7 @@ BOOL WINAPI ShowWindow(HWND h, int cmd)
                w16 sent a second WM_CHILDACTIVATE after them) */
             set_window_pos(h, (w->style & WS_CHILD) && !restore_noact ? HWND_TOP : 0,
                            r.left, r.top, r.right - r.left, r.bottom - r.top,
-                           SWP_SHOWWINDOW | SWP_FRAMECHANGED |
+                           SWP_SHOWWINDOW | SWP_FRAMECHANGED | (wasicon ? SWP_NOCOPYBITS : 0) |
                            ((w->style & WS_CHILD) && !restore_noact ? 0 : SWP_NOZORDER) |
                            (restore_noact ? SWP_NOACTIVATE : 0));
             if ((w = valid_wnd(h)) != 0 && same_size(&sized, &w->rcWindow))
@@ -1286,9 +1406,11 @@ BOOL WINAPI ShowWindow(HWND h, int cmd)
            SW_SHOW, SW_SHOWNORMAL and SW_SHOWNA of a hidden child sent
            WM_SHOWWINDOW, WM_SETVISIBLE, WM_WINDOWPOSCHANGING,
            WM_WINDOWPOSCHANGED; an MDI child shown so stays inactive) */
-        set_window_pos(h, (cmd == SW_SHOWNA || cmd == SW_SHOWNOACTIVATE) ? 0 : HWND_TOP,
+        /* (a top-level window to the top, SW_SHOWNA too: US47 on 3.1,
+           0053h after the window on top) */
+        set_window_pos(h, HWND_TOP,
                        0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW |
-                       ((cmd == SW_SHOWNA || cmd == SW_SHOWNOACTIVATE) ? SWP_NOACTIVATE | SWP_NOZORDER : 0) |
+                       ((cmd == SW_SHOWNA || cmd == SW_SHOWNOACTIVATE) ? SWP_NOACTIVATE : 0) |
                        ((w->style & WS_CHILD) ? SWP_NOZORDER | SWP_NOACTIVATE : 0));
         return FALSE;
     }
@@ -1459,9 +1581,13 @@ void free_place(HWND h)
    repainted whole */
 void redraw_icon_title(HWND h)
 {
+    extern BOOL icon_title_known;
     PLACE *p = place_of(h, FALSE);
-    if (p && p->title && valid_wnd(p->title))
+    if (p && p->title && valid_wnd(p->title)) {
+        icon_title_known = TRUE;
         RedrawWindow(p->title, NULL, 0, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
+        icon_title_known = FALSE;
+    }
 }
 
 /* a minimised window moved: its title follows */
@@ -1615,6 +1741,7 @@ BOOL WINAPI EndDeferWindowPos(HDWP d)
     WINDOWPOS __far *held, __far *outer = dwp_held;
     HWND outer_act = dwp_activate, act;
     WORD outer_n = dwp_nheld, outer_room = dwp_room;
+    HWND dwp_parent = 0;
     if (!p)
         return FALSE;
     n = p->count;
@@ -1635,6 +1762,10 @@ BOOL WINAPI EndDeferWindowPos(HDWP d)
         e = ((DWPENT __far *)(p + 1))[i];
         GlobalUnlock((HGLOBAL)d);
         if (valid_wnd(e.h)) {
+            /* (their parent, where the painting starts: the desktop when
+               they have different ones) */
+            HWND pa = PW(e.h)->hwndParent;
+            dwp_parent = !i || pa == dwp_parent ? pa : 0;
             dwp_hold_next = TRUE;
             SetWindowPos(e.h, e.after, e.x, e.y, e.cx, e.cy, e.flags);
             dwp_hold_next = FALSE;
@@ -1648,6 +1779,7 @@ BOOL WINAPI EndDeferWindowPos(HDWP d)
     dwp_room = outer_room;
     if (act && valid_wnd(act))
         send_message(act, WM_CHILDACTIVATE, 0, 0);
+    sync_paint(dwp_parent, TRUE);
     for (i = 0; i < n; i++) {
         WINDOWPOS c = held[i];
         if (valid_wnd(c.hwnd))

@@ -1398,44 +1398,73 @@ void move_icon_title(HWND t, HWND h)
         title_place(t, PW(h));
 }
 
+/* set while WM_NCACTIVATE redraws an icon's title (pos.c) */
+BOOL icon_title_known;
+
+static BOOL title_drawn;
+
+/* the title: the owner asked whether it is the active icon (0035h,
+   WM_ISACTIVEICON: Schulman, Undocumented Windows), unless its
+   WM_NCACTIVATE redraws the title, and for its text with WM_GETTEXT, 80
+   characters (3.1, US46: an MDI child's icon; WM_GETTEXT alone from its
+   WM_NCACTIVATE); then the owner's own text drawn */
+static void title_draw(HWND h, HDC hdc)
+{
+    PWND w = valid_wnd(h), o;
+    HWND oh;
+    char text[80];
+    RECT r;
+    BOOL active;
+    HFONT old;
+    title_drawn = TRUE;
+    if (!w || !(o = valid_wnd(oh = w->hwndOwner)))
+        return;
+    if (!icon_title_known)
+        send_message(oh, 0x0035, 0, 0);
+    if (valid_wnd(oh))
+        send_message(oh, WM_GETTEXT, sizeof text, (LPARAM)(LPSTR)text);
+    if (!(w = valid_wnd(h)) || !(o = valid_wnd(oh)))
+        return;
+    active = (o->flags & WF_ACTIVEFRAME) != 0;
+    old = SelectObject(hdc, icon_font());
+    GetClientRect(h, &r);
+    FillRect(hdc, &r, sysbrush[active ? COLOR_ACTIVECAPTION :
+                                (w->style & WS_CHILD) ? COLOR_APPWORKSPACE : COLOR_BACKGROUND]);
+    /* the owner's own text, not what it answers to WM_GETTEXT (3.1:
+       WINOLDAP's window gives GetWindowText "" - probe TM1, and the
+       Task List leaves it out - while its icon is titled with the
+       program's name: ARCHITECTURE.md 15.5) */
+    def_gettext(o, sizeof text, text);
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, syscolor[active ? COLOR_CAPTIONTEXT : COLOR_WINDOWTEXT]);
+    /* the text one pixel in from the left (Program Manager's icon titles,
+       pixel-compared), centred in one pixel more than the text's width:
+       Paintbrush's second line "(Untitled)", an odd number of pixels
+       narrower, lands half a pixel right (3.1, pixel-compared) */
+    r.left += 1;
+    r.right -= 2;
+    DrawText(hdc, text, -1, &r, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
+    SelectObject(hdc, old);
+}
+
 LRESULT WINAPI __loadds IconTitleWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
-    PWND w = valid_wnd(h);
     switch (msg) {
+    /* drawn with its background (3.1, US46: the title of an MDI child's
+       icon uncovered asked its owner 0035h and WM_GETTEXT within the
+       SetWindowPos that uncovered it, when backgrounds are erased) */
+    case WM_ERASEBKGND:
+        title_draw(h, (HDC)wp);
+        return 1;
     case WM_PAINT: {
         PAINTSTRUCT ps;
-        HDC hdc = BeginPaint(h, &ps);
-        PWND o = valid_wnd(w->hwndOwner);
-        if (o) {
-            char text[80];
-            RECT r;
-            BOOL active = (o->flags & WF_ACTIVEFRAME) != 0;
-            HFONT old = SelectObject(hdc, icon_font());
-            GetClientRect(h, &r);
-            FillRect(hdc, &r, sysbrush[active ? COLOR_ACTIVECAPTION :
-                                        (w->style & WS_CHILD) ? COLOR_APPWORKSPACE : COLOR_BACKGROUND]);
-            /* the owner's own text, not what it answers to WM_GETTEXT (3.1:
-               WINOLDAP's window gives GetWindowText "" - probe TM1, and the
-               Task List leaves it out - while its icon is titled with the
-               program's name: ARCHITECTURE.md 15.5) */
-            def_gettext(o, sizeof text, text);
-            SetBkMode(hdc, TRANSPARENT);
-            SetTextColor(hdc, syscolor[active ? COLOR_CAPTIONTEXT : COLOR_WINDOWTEXT]);
-            /* the text one pixel in from the left (Program Manager's
-               icon titles, pixel-compared), centred in one pixel more than
-               the text's width: Paintbrush's second line "(Untitled)",
-               an odd number of pixels narrower, lands half a pixel right
-               (3.1, pixel-compared) */
-            r.left += 1;
-            r.right -= 2;
-            DrawText(hdc, text, -1, &r, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
-            SelectObject(hdc, old);
-        }
+        title_drawn = FALSE;
+        BeginPaint(h, &ps);
+        if (!title_drawn && valid_wnd(h))
+            title_draw(h, ps.hdc);
         EndPaint(h, &ps);
         return 0;
     }
-    case WM_ERASEBKGND:
-        return 1;
     case WM_NCHITTEST:
         return HTTRANSPARENT;
     }
