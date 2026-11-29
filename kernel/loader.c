@@ -648,6 +648,27 @@ static u16 entry_ds(module FAR *m);
    whatever it imports), but never freed. */
 static u16 walk_gen;            /* marks modules already counted */
 static u16 load_depth;          /* nested load_file calls */
+static u16 load_task;           /* the task the outermost one runs in */
+
+static int unused_dll(module FAR *m);
+
+/* task.c: task t ends. A task ended inside a load (a DLL's
+   initialisation faulted, and the task ended after its Application
+   Error box: TK85 case L) leaves its load unfinished; no DLL was freed
+   from then on (sweep waits for the outermost load), where 3.1 went on
+   freeing them (TK85 case W after L). The half-loaded DLLs (the only
+   ones nobody uses between loads) stay, as on 3.1 (no NFY_DELMODULE
+   for TK85L.DLL): marked as ending, the sweep leaves them */
+void loader_task_end(u16 t)
+{
+    module FAR *m;
+    if (!load_depth || load_task != t)
+        return;
+    load_depth = 0;
+    for (m = module_first; m; m = m->next)
+        if (unused_dll(m))
+            m->ending = 1;
+}
 
 static void closure_walk(module FAR *m, int delta)
 {
@@ -770,6 +791,9 @@ static void destroy(module FAR *m)
     GlobalFree(m->self);
 }
 
+extern u16 __cdecl wep_call(u16 cs, u16 ip, u16 ds, u16 di, u16 arg);
+extern u16 wep_task;                            /* fault.c */
+
 /* A DLL nobody uses any more gets its WEP called (observed on Windows
    3.1: with 0, WEP_FREE_DLL) before it is freed. */
 static void call_wep(module FAR *m)
@@ -779,8 +803,13 @@ static void call_wep(module FAR *m)
     int is_const;
 
     if (mod_find_name(m, (const u8 FAR *)wep, &ord) &&
-        module_entry(m, ord, &sel, &off, &is_const) && !is_const)
-        mod_call(sel, off, entry_ds(m), 0, module_instance(m), 1, 0);
+        module_entry(m, ord, &sel, &off, &is_const) && !is_const) {
+        /* (a fault in it returns 0 here: fault.c, wep_task) */
+        u16 was = wep_task;
+        wep_task = cur_task ? cur_task : 0xFFFF;
+        wep_call(sel, off, entry_ds(m), module_instance(m), 0);
+        wep_task = was;
+    }
 }
 
 /* One use less of a DLL (FreeLibrary, FreeModule); KERNEL and programs
@@ -918,7 +947,8 @@ static module FAR *load_file(const char FAR *name, const char *ext, int program,
         *err = LE_NOMEM;
         return NULL;
     }
-    load_depth++;
+    if (!load_depth++)
+        load_task = cur_task;
     m = load_body(name, ext, program, err);
     load_depth--;
     if (defer_sel != saved) {

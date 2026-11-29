@@ -3,9 +3,12 @@
  * module and segment faulted, and the registers) and leave to DOS,
  * instead of DOSX's "Fault outside of MS-DOS Extender". A debugging aid
  * for the drop-in boot (tests/dropin.sh); Windows' own KERNEL hooks these
- * exceptions too (Pietrek, ch. 1), to handle them. w16 handles one kind:
- * a fault inside a module's "__GP" range resumes at its recovery code
- * (gp_handler below); the rest are reported.
+ * exceptions too (Pietrek, ch. 1), to handle them. A fault inside a
+ * module's "__GP" range resumes at its recovery code (gp_handler below);
+ * a program's fault gets Windows 3.1's Application Error box and ends the
+ * program, Windows going on (fault_box_prep, fault_box: [w16] FaultBox);
+ * the rest (KERNEL's own faults, a fault while one is handled, no USER
+ * yet) are reported and end Windows. Every fault goes to the crash log.
  */
 #include "kernel.h"
 #include "kfile.h"
@@ -359,6 +362,9 @@ static u16 rpt_count;                   /* faults in the report */
 static u16 rpt_test;                    /* [w16] faultreptest: steps that
                                            fault on purpose, once each */
 static u32 rpt_host21;                  /* the host's INT 21h vector */
+static u8 fbox_on;                      /* [w16] FaultBox (default 1) */
+static u8 rpt_boxing;                   /* the crash log of a fault that
+                                           gets the box is being written */
 static u32 rpt_irq[16];                 /* the IRQ vectors at the boot */
 static u16 lim_words, lim_frames;       /* the pass's stack words, frames */
 
@@ -384,6 +390,7 @@ static u16 lim_words, lim_frames;       /* the pass's stack words, frames */
    silently. "w16: report written to ..." is printed only when the
    whole log was written. */
 static char rpt_path[DOS_PATHMAX];      /* the log; "" with CrashLog=0 */
+static const char *rpt_trailer;         /* the log's last line, if any */
 static u16 rpt_fh;                      /* its handle while open */
 static u8 rpt_fopen;                    /* open */
 static u8 rpt_file;                     /* the log's pass is running */
@@ -451,6 +458,7 @@ static void rpt_init(void)
     }
     rpt_host21 = old21;
     rpt_test = GetPrivateProfileInt("w16", "faultreptest", 0, sysini);
+    fbox_on = GetPrivateProfileInt("w16", "FaultBox", 1, sysini) != 0;
     /* the crash log's path, made now: nothing of Windows is asked once
        it has faulted */
     rpt_path[0] = 0;
@@ -624,6 +632,8 @@ static void oem_off(void)
 }
 
 static void report_body(void);
+extern void __far fault_box_go(void);
+#pragma aux fault_box_go "_*"
 static void report_lines(void);
 static void report_end(void);
 static void fault_note(void);
@@ -672,6 +682,15 @@ void __cdecl fault_report_again(void)
     kmemcpy(rpt_nest, fault_regs, sizeof rpt_nest);
     rpt_skip |= rpt_step;
     rpt_step = RS_PRINT;
+    if (rpt_file && rpt_boxing) {
+        /* the crash log of a program's fault: the log as far as it got,
+           then the box all the same */
+        if (rpt_fcount++ < 3)
+            log_close();
+        log_end();
+        kputs_hook = 0;
+        fault_box_go();
+    }
     if (rpt_file) {
         /* in the crash log's pass: the screen has the report already */
         if (++rpt_fcount <= 3 && rpt_fopen && !(rpt_skip & RS_FILE)) {
@@ -936,6 +955,8 @@ static void crash_log(void)
         kputs_hook = log_put;
         log_header();
         report_lines();
+        if (rpt_trailer)
+            kputs(rpt_trailer);
         log_close();
     }
     log_end();
@@ -1291,4 +1312,407 @@ void __cdecl __far i21_note(u16 FAR *in, u16 FAR *out)
     b[n] = 0;
     kdbg_file(b);
     dos_psp_restore(real);
+}
+
+/* ---- a program's fault: Windows 3.1's Application Error box ----
+   Observed on 3.1 (probe TK85, tests/apps/tk85.c, boot-test case
+   faultbox: KRNL286, KRNL386 in Standard and 386 Enhanced mode; the
+   screens pixel for pixel the same under both kernels). A fault in a
+   program, in a DLL it calls (TK85D.DLL, a DLL's initialisation), in
+   USER (LB_ADDSTRING with a freed selector: a Not Present Fault in
+   USER.EXE), in a callback USER calls (EnumWindows, a TIMERPROC, a window
+   procedure in another task's SendMessage, which returns 0 to it): the
+   box SysErrorBox("NAME caused KIND in\nmodule FILE at SSSS:OOOO.\n\n",
+   "Application Error", 0, Close (default), 0), NAME the task's module
+   name, FILE the faulting module's file name, SSSS its logical segment
+   number, KIND "a General Protection Fault", "an Illegal Instruction",
+   "a Stack Fault", "a Not Present Fault"; no other button. Once it is
+   closed the task ends with exit code FFh (TOOLHELP: NFY_STARTTASK, then
+   NFY_EXITTASK FFh, NFY_DELMODULE; no NFY_RIP), its windows destroyed,
+   the other tasks going on. In 386 Enhanced mode a general protection
+   fault (and a read from memory freed with DPMI 0502h) first gets
+   SysErrorBox("An error has occurred in your application.\nIf you choose
+   Ignore, ...\nIf you choose Close, your application will terminate.",
+   NAME, Close (default), 0, Ignore); Close then gives the Application
+   Error box, Ignore goes on past the faulting instruction. A divide by
+   zero (no INT 0 handler of the program's) gets SysErrorBox("Divide By
+   Zero or Overflow Error", "System Error", 0, OK (default), 0) and the
+   task ends with exit code 0. INT 3 does nothing visible. A fault in a
+   DLL's WEP and the bad pointers KERNEL (hmemcpy) and GDI (Polyline,
+   LogParamError 7007h) validate show no box at all.
+   w16 differs where 3.1 shows a box for its KERNEL's own fault (3.1:
+   "... in module KRNL386.EXE"): w16's KERNEL reports its own faults and
+   ends Windows (its faults are w16's bugs). [w16] FaultBox=0: every
+   fault reported, Windows ended, as before. */
+u16 __cdecl box_regs[17];       /* the fault, [16]: 1 Ignore can resume,
+                                   2 a WEP's fault */
+u16 __cdecl box_ss, box_sp;     /* the stack the box runs on */
+static u16 box_tasks[8];        /* tasks with their box up */
+u16 wep_task;           /* loader.c: a WEP runs in this task (FFFFh: none) */
+extern u16 __cdecl wep_ss;                              /* kentry.asm */
+
+u32 task_int0(void);                                    /* task.c */
+u16 task_box_stack(u16 t, u16 *ss, u16 *sp);
+
+static u16 kds(void);
+#pragma aux kds = "mov ax, ds" value [ax] modify exact [ax];
+
+/* the module and logical segment number of code selector cs */
+static module FAR *mod_of_cs(u16 cs, u16 *segno)
+{
+    module FAR *m;
+    u16 i, n;
+    for (m = mod_ok(module_first), n = 0; m && n < 1024; m = mod_ok(m->next), n++)
+        for (i = 0; i < m->seg_count; i++)
+            if (m->seg[i].sel && (m->seg[i].sel | 7) == (cs | 7)) {
+                *segno = i + 1;
+                return m;
+            }
+    return 0;
+}
+
+/* set > 0: mark t (0: it was not marked), < 0: unmark; 0: ask */
+static int box_busy(u16 t, int set)
+{
+    u16 i;
+    for (i = 0; i < 8; i++)
+        if (box_tasks[i] == t) {
+            if (set < 0)
+                box_tasks[i] = 0;
+            return 1;
+        }
+    if (set > 0)
+        for (i = 0; i < 8; i++)
+            if (!box_tasks[i]) {
+                box_tasks[i] = t;
+                return 0;
+            }
+    return set > 0;             /* (no room: as if busy) */
+}
+
+/* a writable, present data segment that is not expand-down, with room
+   for the box below sp */
+static int stack_ok(u16 ss, u16 sp)
+{
+    u16 ar = lar_any(ss);
+    if (!ss || !seg_ok(ss) || (ar & 0x0800) || !(ar & 0x0200) || (ar & 0x0400))
+        return 0;
+    return sp >= 0x600 && (u32)sp <= (u32)lsl(ss) + 1;
+}
+
+static u32 user_proc(u16 ord)
+{
+    module FAR *u = module_find("USER");
+    u16 sel, off;
+    int is_const;
+    if (!u || !module_entry(u, ord, &sel, &off, &is_const) || is_const || !sel)
+        return 0;
+    return ((u32)sel << 16) | off;
+}
+
+/* kentry.asm, fault_exit, exception 0: the task's own INT 0 handler to
+   pass the divide error to (as the processor would through INT 0), or 0 */
+u32 __cdecl __far fault_int0(void)
+{
+    if (fault_regs[0] || !fbox_on || !winboot_active)
+        return 0;
+    return task_int0();
+}
+
+static int is_kernel(module FAR *m)
+{
+    static const char k[] = "KERNEL";
+    u16 i;
+    for (i = 0; k[i]; i++)
+        if (m->name[i] != k[i])
+            return 0;
+    return !m->name[i];
+}
+
+/* kentry.asm, fault_exit: 1 when the fault gets the box (box_regs,
+   box_ss and box_sp set), 0 when it is reported and ends Windows */
+u16 __cdecl __far fault_box_prep(void)
+{
+    u16 *f = fault_regs, t = cur_task, n;
+    module FAR *m;
+    if (!fbox_on || !winboot_active)
+        return 0;
+    switch (f[0]) {
+    case 0x00: case 0x06: case 0x0B: case 0x0C: case 0x0D: case 0x0E:
+        break;
+    default:
+        return 0;
+    }
+    m = mod_of_cs(f[3], &n);
+    if (m && is_kernel(m))
+        return 0;               /* KERNEL's own */
+    if (wep_task && wep_ss && wep_task == (t ? t : 0xFFFF)) {
+        kmemcpy(box_regs, f, 32);
+        box_regs[16] = 2;       /* a DLL's WEP: it returns 0 (3.1: no box) */
+        rpt_boxing = 1;
+        return 1;
+    }
+    if (!t || !*(u16 FAR *)MK_FP(t, 0x20))
+        return 0;               /* (no USER, or a task without a queue) */
+    if ((f[6] | 7) == (kds() | 7))
+        return 0;               /* on KERNEL's stacks: its exit path */
+    if (!user_proc(320) || box_busy(t, 0))
+        return 0;               /* a fault while its box is up */
+    kmemcpy(box_regs, f, 32);
+    box_regs[16] = 0;
+    if (f[0] != 0x0C && stack_ok(f[6], f[5])) {
+        box_ss = f[6];
+        box_sp = (f[5] - 32) & ~1u;     /* below the faulting frames */
+        box_regs[16] = 1;
+    } else if (!task_box_stack(t, &box_ss, &box_sp))
+        return 0;
+    box_busy(t, 1);
+    rpt_boxing = 1;
+    return 1;
+}
+
+/* kentry.asm: the crash log of a fault that gets the box, on the
+   report's stack (a fault in it: fault_report_again, then the box) */
+void __cdecl __far fault_box_log(void)
+{
+    kmemcpy(rpt_regs, box_regs, sizeof rpt_regs);
+    rpt_pos = i21_pos;
+    kmemcpy(ring, i21_ring, sizeof ring);
+    rpt_skip = rpt_count = rpt_fcount = 0;
+    rpt_logged = rpt_written = rpt_fail = 0;
+    rpt_step = RS_PRINT;
+    rpt_trailer = box_regs[16] == 2 ? "w16: a fault in a DLL's WEP: the WEP returns"
+                                      " ([w16] FaultBox=1)\r\n" :
+                  box_regs[0] ? "w16: the program ends after Windows' Application Error box"
+                                " ([w16] FaultBox=1)\r\n"
+                              : "w16: the program ends after Windows' divide error box"
+                                " ([w16] FaultBox=1)\r\n";
+    crash_log();
+    rpt_trailer = 0;
+    rpt_boxing = 0;
+}
+
+#ifdef KRNL386
+/* ---- the length of the instruction at cs:ip (Ignore steps over it):
+   16-bit code, the 8086-80386 integer instructions; 0 when unknown;
+   KRNL386 only: Ignore is 386 Enhanced mode's) ---- */
+static u8 code_at(u16 cs, u16 ip, int *ok)
+{
+    if (!*ok || !readable(cs, ip, 1)) {
+        *ok = 0;
+        return 0;
+    }
+    return *(const u8 FAR *)MK_FP(cs, ip);
+}
+
+/* the bytes a ModR/M byte and what follows it take (16- or 32-bit
+   addressing) */
+static u16 modrm_len(u16 cs, u16 ip, int a32, int *ok)
+{
+    u8 m = code_at(cs, ip, ok), mod = m >> 6, rm = m & 7;
+    u16 n = 1;
+    if (mod == 3)
+        return 1;
+    if (!a32) {
+        if (mod == 1)
+            return 2;
+        if (mod == 2 || (mod == 0 && rm == 6))
+            return 3;
+        return 1;
+    }
+    if (rm == 4) {                      /* SIB */
+        u8 sib = code_at(cs, ip + 1, ok);
+        n++;
+        if (mod == 0 && (sib & 7) == 5)
+            n += 4;
+    }
+    if (mod == 1)
+        n += 1;
+    else if (mod == 2 || (mod == 0 && rm == 5))
+        n += 4;
+    return n;
+}
+
+/* one-byte opcodes: 0 the opcode alone, 1 ModR/M, 2 imm8, 3 imm16/32,
+   4 ModR/M + imm8, 5 ModR/M + imm16/32, 6 special, 9 none */
+static const char op1[] =
+    /*0*/ "1111236611112369"
+    /*1*/ "1111236611112300"
+    /*2*/ "1111230011112300"
+    /*3*/ "1111230011112300"
+    /*4*/ "0000000000000000"
+    /*5*/ "0000000000000000"
+    /*6*/ "0011000035240000"
+    /*7*/ "2222222222222222"
+    /*8*/ "4544111111111111"
+    /*9*/ "0000000000600000"
+    /*A*/ "6666000023000000"
+    /*B*/ "2222222233333333"
+    /*C*/ "4460114560600200"
+    /*D*/ "1111220011111111"
+    /*E*/ "2222222266620000"
+    /*F*/ "0090006600000011";
+
+static u16 insn_len(u16 cs, u16 ip)
+{
+    u16 n = 0, len;
+    int ok = 1, o32 = 0, a32 = 0;
+    u8 op;
+    for (;;) {
+        op = code_at(cs, ip + n, &ok);
+        if (!ok || n > 14)
+            return 0;
+        if (op == 0x26 || op == 0x2E || op == 0x36 || op == 0x3E || op == 0x64 ||
+            op == 0x65 || op == 0xF0 || op == 0xF2 || op == 0xF3)
+            n++;
+        else if (op == 0x66)
+            o32 = 1, n++;
+        else if (op == 0x67)
+            a32 = 1, n++;
+        else
+            break;
+    }
+    n++;
+    if (op == 0x0F) {                   /* two-byte opcodes */
+        op = code_at(cs, ip + n, &ok);
+        n++;
+        if (op >= 0x80 && op <= 0x8F)                   /* Jcc near */
+            len = n + (o32 ? 4 : 2);
+        else if ((op >= 0xA0 && op <= 0xA2) || (op >= 0xA8 && op <= 0xAA) ||
+                 op == 0x06 || op == 0x08 || op == 0x09 || (op >= 0xC8 && op <= 0xCF))
+            len = n;            /* PUSH/POP FS, GS; CPUID; CLTS; INVD; BSWAP */
+        else if (op == 0xA4 || op == 0xAC || op == 0xBA)
+            len = n + modrm_len(cs, ip + n, a32, &ok) + 1;      /* + imm8 */
+        else if (op == 0x0B || op == 0xFF)
+            return 0;                                   /* no instruction */
+        else
+            len = n + modrm_len(cs, ip + n, a32, &ok);
+        return ok ? len : 0;
+    }
+    switch (op1[op]) {
+    case '0': len = n; break;
+    case '1': len = n + modrm_len(cs, ip + n, a32, &ok); break;
+    case '2': len = n + 1; break;
+    case '3': len = n + (o32 ? 4 : 2); break;
+    case '4': len = n + modrm_len(cs, ip + n, a32, &ok) + 1; break;
+    case '5': len = n + modrm_len(cs, ip + n, a32, &ok) + (o32 ? 4 : 2); break;
+    case '6':
+        switch (op) {
+        case 0x9A: case 0xEA: len = n + (o32 ? 6 : 4); break;   /* far */
+        case 0xA0: case 0xA1: case 0xA2: case 0xA3: len = n + (a32 ? 4 : 2); break;
+        case 0xC2: case 0xCA: len = n + 2; break;               /* RET n */
+        case 0xC8: len = n + 3; break;                          /* ENTER */
+        case 0xE8: case 0xE9: len = n + (o32 ? 4 : 2); break;
+        case 0xF6: case 0xF7:                                   /* TEST imm */
+            len = n + modrm_len(cs, ip + n, a32, &ok);
+            if (!(code_at(cs, ip + n, &ok) & 0x30))
+                len += op == 0xF6 ? 1 : (o32 ? 4 : 2);
+            break;
+        default: len = n; break;
+        }
+        break;
+    default:
+        return 0;
+    }
+    return ok ? len : 0;
+}
+
+#endif
+
+/* the task's module name (TDB F2h, 8 bytes) */
+static void task_name(char *b)
+{
+    u16 i;
+    for (i = 0; i < 8; i++) {
+        char c = *(const char FAR *)MK_FP(cur_task, 0xF2 + i);
+        if (!c)
+            break;
+        b[i] = c;
+    }
+    b[i] = 0;
+}
+
+static char *cat(char *d, const char FAR *s)
+{
+    while (*s)
+        *d++ = *s++;
+    *d = 0;
+    return d;
+}
+
+static char *cathex(char *d, u16 v)
+{
+    u16 i;
+    for (i = 0; i < 4; i++)
+        *d++ = "0123456789ABCDEF"[(v >> (12 - 4 * i)) & 15];
+    *d = 0;
+    return d;
+}
+
+typedef u16 (__far __pascal *seb_fn)(const char FAR *msg, const char FAR *title,
+                                     u16 b1, u16 b2, u16 b3);
+
+/* kentry.asm, on the faulting task's stack (r: the fault as box_regs
+   had it): the box; returns 0 (the task ends, code FFh), 1 (Ignore:
+   r[2] the next instruction) or 2 (the task ends, code 0) */
+u16 __cdecl __far fault_box(u16 FAR *r)
+{
+    seb_fn seb = (seb_fn)user_proc(320);
+    char text[160], name[9], *p;
+    const char FAR *file;
+    module FAR *m;
+    u16 seg = 0, res = 0, i;
+    task_name(name);
+    if (!r[0]) {
+        seb("Divide By Zero or Overflow Error", "System Error", 0, 0x8001, 0);
+        res = 2;
+        goto out;
+    }
+#ifdef KRNL386
+    if ((r[0] == 0x0D || r[0] == 0x0E) && k386_enhanced &&
+        seb("An error has occurred in your application.\n"
+            "If you choose Ignore, you should save your work in a new file.\n"
+            "If you choose Close, your application will terminate.",
+            name, 0x8008, 0, 7) == 3 && (r[16] & 1)) {
+        u16 len = insn_len(r[3], r[2]);
+        if (len) {
+            r[2] += len;
+            res = 1;
+            goto out;
+        }
+    }
+#endif
+    p = cat(text, name);
+    p = cat(p, r[0] == 0x06 ? " caused an Illegal Instruction in\nmodule " :
+               r[0] == 0x0C ? " caused a Stack Fault in\nmodule " :
+               r[0] == 0x0B ? " caused a Not Present Fault in\nmodule " :
+               r[0] == 0x0E ? " caused a Page Fault in\nmodule " :
+                              " caused a General Protection Fault in\nmodule ");
+    m = mod_of_cs(r[3], &seg);
+    if (m) {
+        file = m->path;
+        for (i = 0; m->path[i]; i++)
+            if (m->path[i] == '\\' || m->path[i] == ':')
+                file = m->path + i + 1;
+        if (!*file) {
+            p = cat(p, m->name);
+            file = (m->flags & 0x8000) ? ".DLL" : ".EXE";
+        }
+        p = cat(p, file);
+    } else {
+        p = cat(p, "<unknown>");
+        seg = r[3];
+    }
+    p = cat(p, " at ");
+    p = cathex(p, seg);
+    p = cat(p, ":");
+    p = cathex(p, r[2]);
+    /* (and an empty third line: 3.1's box puts two lines from its
+       second line cell, three from its first, TK85 cases 4-9; its fault
+       text starts in the first) */
+    cat(p, ".\n\n");
+    seb(text, "Application Error", 0, 0x8008, 0);
+out:
+    box_busy(cur_task, -1);
+    return res;
 }

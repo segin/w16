@@ -611,6 +611,39 @@ static void int_vec_switch(u16 t)
     }
 }
 
+static u16 seg_limit(u16 sel);
+#pragma aux seg_limit = ".286p" "lsl ax, dx" parm [dx] value [ax];
+
+/* fault.c: the running task's own INT 0 handler (INT 21h AH=25h: a C
+   runtime's), 0 while its vector is still the one tasks start with */
+u32 task_int0(void)
+{
+    u32 v;
+    if (!cur_task || !int_vec_have)
+        return 0;
+    v = *(u32 FAR *)MK_FP(cur_task, 0x32);
+    return v != int_vec_default[0] ? v : 0;
+}
+
+/* fault.c: a stack for task t's Application Error box when the faulting
+   one is not to be trusted: its own stack's top (its DGROUP, the
+   instance data's pStackBot at 0Eh, else the SP it started with) */
+u16 task_box_stack(u16 t, u16 *ss, u16 *sp)
+{
+    taskx FAR *x = tx_of(t);
+    u16 top;
+    if (!x || !x->dg_sel || seg_limit(x->dg_sel) < 0x10)
+        return 0;
+    top = *(u16 FAR *)MK_FP(x->dg_sel, 0x0E);
+    if (top < 0x400 || top - 1 > seg_limit(x->dg_sel))
+        top = x->sp;
+    if (top < 0x400)
+        return 0;
+    *ss = x->dg_sel;
+    *sp = (top - 2) & ~1u;
+    return 1;
+}
+
 static void switch_to(u16 t)
 {
     u16 from = cur_task;
@@ -862,8 +895,6 @@ u16 task_create(module FAR *m, u16 dg_sel, u16 dg_hnd, u16 hprev,
     return t;
 }
 
-static u16 seg_limit(u16 sel);
-#pragma aux seg_limit = ".286p" "lsl ax, dx" parm [dx] value [ax];
 
 /* Give task t a copy of the environment at env:0 (LoadModule's parameter
    block). Observed: the task gets a new block (32 bytes for "TK16=YES"
@@ -934,6 +965,8 @@ u16 task_boot(void)
    are freed, a DLL it loaded with LoadLibrary stays; the other tasks keep
    their directories. Order as in Pietrek: free the task's blocks, unlink
    it, close its files, free its module, then its PDB and TDB. */
+void loader_task_end(u16 t);            /* loader.c */
+
 void __cdecl task_exit_c(u16 code)
 {
     u16 t = cur_task, pdb = cur_pdb, i;
@@ -943,6 +976,7 @@ void __cdecl task_exit_c(u16 code)
 
     if (boot_tdb && t == boot_tdb)
         kexit_to_dos((u8)code);         /* while booting: back to DOS */
+    loader_task_end(t);
 
     /* KRNL386: FS and GS 0 before the task's blocks go (as its
        GlobalFree): a task ending with one of its blocks in FS lived on
