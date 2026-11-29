@@ -102,7 +102,8 @@
 #              there); then Acrobat Reader 2.0 on 3.1 and the tree, both
 #              ways (tests/acroread.sh -2; skipped without its files): it
 #              needs a 386, and must get past WIN87EM to its own 386
-#              instruction, where 3.1 shows an Application Error
+#              instruction, where w16 shows 3.1's Application Error box
+#              and Windows goes on
 #   k386       w16's KRNL386 in the KRNL386.EXE slot (Standard mode on a
 #              386: DOSX starts it), Microsoft's DOSX, USER, GDI and the
 #              rest, against Microsoft's KRNL386     must be 0
@@ -278,8 +279,17 @@
 #              (tests/msvcvxd.sh wps ole2view heapwalk; skipped without
 #              $W16_MSVC_DIR): no fault, and their frames as under 3.1;
 #              HeapWalk's list painted within twice 3.1's time and 4 s
+#   faultbox   a program's fault gets Windows 3.1's Application Error box
+#              and Windows goes on (kernel/fault.c, fault_box; TK85,
+#              tests/apps/tk85.c, through tests/faultbox.sh): each fault
+#              kind (general protection, invalid opcode, divide by zero,
+#              stack, not present, page), in a DLL, its LibMain and WEP,
+#              USER, a callback, a SendMessage, the shell; the screens and
+#              TK85's log against 3.1's in Standard mode (parts k286,
+#              k386, tree) and 386 Enhanced mode (e386, etree; ign: its
+#              Ignore button), every fault in the crash log
 #   faultrep   KERNEL's fault report (kernel/fault.c) with TK79
-#              (tests/apps/tk79.c) on w16's tree: a fault with SS a
+#              (tests/apps/tk79.c) on w16's tree, [w16] FaultBox=0: a fault with SS a
 #              32-byte segment (WIN /3 and WIN /S), at SP 0, with SS
 #              expand-down, and with [w16] faultreptest
 #              making the report's own steps fault: the whole report must
@@ -1294,7 +1304,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m rsrchandler strstack lbdir destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat swapdos swapalt swapall swapesc pmkeys kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak win386xms win386memload win386mcb win386exit win386dpmi vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultrep msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
+cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m rsrchandler strstack lbdir destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat swapdos swapalt swapall swapesc pmkeys kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak win386xms win386memload win386mcb win386exit win386dpmi vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -2591,9 +2601,99 @@ runcase() {
         elif grep -q '^skip' "$out/msvcapps.txt"; then
             echo "ok   msvcapps: $(grep '^\(ok\|skip\)' "$out/msvcapps.txt" | tr '\n' ' ')"
         else echo "FAIL msvcapps: no result ($out/msvcapps.txt)"; fails=$((fails + 1)); fi ;;
+    faultbox)
+        # a program's fault: Windows 3.1's Application Error box, and
+        # Windows going on (kernel/fault.c, fault_box). TK85
+        # (tests/apps/tk85.c) as the shell runs each fault in a program
+        # of its own (tests/faultbox.sh): every box's screen and the
+        # screen after it, and TK85's log (what returned, the program
+        # gone, its window destroyed, TOOLHELP's notifications), against
+        # 3.1's; then the shell faults and Windows ends. Parts: k286, k386
+        # (w16's KRNL286, KRNL386 on Microsoft's rest), tree (w16's tree)
+        # against 3.1 in Standard mode; e386 (w16's KRNL386 under
+        # Microsoft's WIN386), etree against 3.1 in 386 Enhanced mode
+        # (a general protection fault's first box: Close or Ignore); ign:
+        # Ignore there, twice in a row, and on a page fault. TK85's case D
+        # (GDI's Polyline given a freed selector) is left out: Microsoft's
+        # GDI recovers through K327, which returns on w16 (ARCHITECTURE.md
+        # 9.4), and its display driver then faults where 3.1's returned 0.
+        # In 386 Enhanced mode case U (LB_ADDSTRING given a freed
+        # selector) is left out too: 3.1's freed selector is not present
+        # (a Not Present Fault, no Ignore box), w16's no longer valid (a
+        # general protection fault, whose first box offers Ignore)
+        d=$root/build/dos
+        set -- -f "$d/TK85.EXE=TK85.EXE" -f "$d/TK85A.EXE=TK85A.EXE" -f "$d/TK85D.DLL=TK85D.DLL" \
+            -f "$d/TK85L.DLL=TK85L.DLL" -f "$d/TK85W.DLL=TK85W.DLL"
+        fa=
+        case ${part:-k286} in
+        k286|k386|tree) fr=faultbox-refstd fc=guzZsn3GLWKUCTMX fo= ;;
+        e386|etree) fr=faultbox-refenh fc=guzZspGLCMX fo=1 ;;
+        ign) fr=faultbox-refign fc=g2p fo=1 fa="i i Return" ;;
+        esac
+        if [ -n "$fo" ]; then
+            refrun $fr faultbox "$root/tests/faultbox.sh" ${fa:+-a "$fa"} "$out/$fr" $fc -r -3 -c 'WIN /3 /B' "$@"
+        else
+            refrun $fr faultbox "$root/tests/faultbox.sh" ${fa:+-a "$fa"} "$out/$fr" $fc -r "$@"
+        fi
+        p=${part:-k286} w=$out/faultbox-${part:-k286}
+        case $p in
+        k286) o= ;;
+        k386) o=-3 ;;
+        tree) o="-T $root/build/w16" ;;
+        e386) o=-3 ;;
+        etree|ign) o="-T $root/build/w16 -3" ;;
+        esac
+        # (each screen taken once it equals 3.1's, but on the tree, whose
+        # own fonts and pointer never let it: there once it holds still)
+        fe="-E $out/$fr"
+        [ "${o#-T}" = "$o" ] || fe=
+        if [ -n "$fo" ]; then
+            "$root/tests/faultbox.sh" ${fa:+-a "$fa"} $fe "$w" $fc $o -c 'WIN /3 /B' "$@" > "$w.txt" 2>&1 || true
+        else
+            "$root/tests/faultbox.sh" ${fa:+-a "$fa"} $fe "$w" $fc $o "$@" > "$w.txt" 2>&1 || true
+        fi
+        r=ok
+        grep -q '^T done' "$out/$fr/tk85.log" 2>/dev/null || r="3.1's run did not finish ($out/$fr/tk85.log)"
+        [ "$r" != ok ] || cmp -s "$out/$fr/tk85.log" "$w/tk85.log" ||
+            r="TK85's log differs from 3.1's ($out/$fr/tk85.log, $w/tk85.log)"
+        [ "$r" != ok ] || ! grep -q '^w16: exception' "$w/out.txt" ||
+            r="$(grep -m1 '^w16: exception' "$w/out.txt") ($w/out.txt)"
+        # the screens: pixel for pixel on Microsoft's USER and GDI; on the
+        # tree (its own fonts and pointer) the box, its buttons and the
+        # case's window where 3.1's are (tests/faultboxcmp.py)
+        if [ "$r" = ok ] && [ "${o#-T}" != "$o" ]; then
+            m=$(python3 -I "$root/tests/faultboxcmp.py" "$out/$fr" "$w" 2>&1) ||
+                r="the screens differ from 3.1's: $(printf '%s' "$m" | head -1) ($w)"
+        elif [ "$r" = ok ]; then
+            for f in "$out/$fr"/[0-9]*.png; do
+                s=$(basename "$f")
+                [ -f "$w/$s" ] || { r="no $s ($w)"; break; }
+                n=$(magick compare -metric AE "$w/$s" "$f" "$w-${s%.png}-diff.png" 2>&1 >/dev/null || true)
+                [ "${n%% *}" = 0 ] || { r="$s: ${n%% *} pixels differ ($w-${s%.png}-diff.png)"; break; }
+                rm -f "$w-${s%.png}-diff.png"
+            done
+        fi
+        # every fault in the crash log, each with the box's line
+        if [ "$r" = ok ]; then
+            nb=$(grep -c "^w16: the program ends after Windows' \|^w16: a fault in a DLL's WEP" "$w/w16crash.txt" 2>/dev/null || true)
+            ne=$(grep -c '^w16: exception' "$w/w16crash.txt" 2>/dev/null || true)
+            [ "${ne:-0}" -gt 0 ] && [ "${nb:-0}" = "${ne:-0}" ] ||
+                r="the crash log has ${ne:-0} faults, ${nb:-0} of them with the box's line ($w/w16crash.txt)"
+        fi
+        # the shell's fault (X) ends Windows on both
+        case $fc in
+        *X) [ "$r" != ok ] || { grep -q '^Windows ended\|^DOSBox ended' "$out/$fr/run/input.log" &&
+                grep -q '^Windows ended\|^DOSBox ended' "$w/run/input.log"; } ||
+                r="Windows did not end after the shell's fault ($w/run/input.log)" ;;
+        esac
+        if [ -n "$part" ]; then partdone "$r"
+        elif [ "$r" = ok ]; then echo "ok   faultbox: a program's faults get 3.1's Application Error box, the program ends and Windows goes on ($p: $fc)"
+        else echo "FAIL faultbox: $p: $r"; fails=$((fails + 1)); fi ;;
     faultrep)
         # TK79's faults on w16's tree: KERNEL's report must come out whole,
-        # on the screen (80x50) and in the crash log (C:\W16\W16CRASH.TXT)
+        # on the screen (80x50) and in the crash log (C:\W16\W16CRASH.TXT);
+        # [w16] FaultBox=0, so that a program's fault is reported and ends
+        # Windows (by default it gets 3.1's box: case faultbox)
         #   V VX  the screen (TXTDUMP.COM after WIN, nothing redirected;
         #         VX in DOSBox-X): 50 rows, the report from the first row
         #   A     a 70 KB log emptied, then two faults appended
@@ -2624,6 +2724,7 @@ runcase() {
             esac
             printf '%s' "$a" > "$out/faultrep-$k.arg"
             env $nr "$root/tests/dropin.sh" "$@" -t 120 -o "$out/faultrep-$k" -f "$out/faultrep-$k.arg=TK79.ARG" \
+                -i w16:FaultBox=0 \
                 -f "$root/build/dos/TK79.EXE=TK79.EXE" -i 'WIN.INI:windows:run=C:\TK79.EXE' \
                 > "$out/faultrep-$k.txt" 2>&1 &
         done
@@ -4326,8 +4427,9 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
             done
             # both boxes there, where every w16 part's run above has them
             # (centred on the screen; their insides are not compared: the
-            # tree's fonts and pointer are w16's): their active captions
-            for b in "02-fileerror 03-fileerror 300 188" "03-execerror 04-execerror 480 168"; do
+            # tree's fonts and pointer are w16's): the File Error box's blue frame
+            # (SysErrorBox, 3.1's look), Program Manager's box's active caption
+            for b in "02-fileerror 03-fileerror 93 240" "03-execerror 04-execerror 480 168"; do
                 [ "$r" = ok ] || break
                 set -- $b
                 for k in t386/$1 all/$2; do
@@ -7483,6 +7585,7 @@ caseparts() {
     nametable|strstack) echo "$1@k286 $1@k386" ;;
     mdidestroy) echo "$1@user $1@tree" ;;
     gdiread) echo "$1@gdi $1@tree" ;;
+    faultbox) echo "$1@k286 $1@k386 $1@tree $1@e386 $1@etree $1@ign" ;;
     rsrchandler) echo "$1@k286 $1@k386 $1@user" ;;
     installers) echo "$1@WEP1 $1@WEP2 $1@WEP3 $1@BW $1@W4 $1@JOHNNY $1@WP3 $1@MP52" ;;
     win32s) echo "$1@k386 $1@treems $1@tree" ;;
@@ -7618,6 +7721,9 @@ partsummary() {
     ddeml)
         if [ $pbad = 0 ]; then echo "ok   ddeml: DDEML in the tree under both kernels as with Microsoft's DDEML, the termination dialog as Microsoft's; $((pt - 3)) DDEML scenarios as with Microsoft's DDEML in every client/server combination"
         else echo "FAIL ddeml: $pfirst ($out)"; fi ;;
+    faultbox)
+        if [ $pbad = 0 ]; then echo "ok   faultbox: a program's faults get 3.1's Application Error box (and in 386 Enhanced mode its Close or Ignore box), the program ends or goes on as on 3.1 and Windows goes on (w16's KRNL286, KRNL386 in both modes, the tree in both modes)"
+        else echo "FAIL faultbox: $pfirst ($out)"; fi ;;
     missingdll)
         if [ $pbad = 0 ]; then echo "ok   missingdll: a missing DLL as on 3.1: Program Manager (w16's KRNL286, KRNL386, every w16 part), TK59's boxes and return codes (both kernels), the tree under both kernels"
         else echo "FAIL missingdll: $pfirst ($out)"; fi ;;

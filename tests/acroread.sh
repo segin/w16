@@ -16,11 +16,14 @@
 #          DROPIN_FPU=false). Reader 2.0 needs a 386: on 3.1 it stops at
 #          once with "ACROBAT caused an Illegal Instruction in module
 #          ACROREAD.EXE at 0010:1806" (Application Error, Close; Windows
-#          goes on). w16 has no Application Error for a program's fault
-#          yet: its report ends Windows. So w16 must fault where 3.1 said,
-#          exception 6 in ACROBAT's segment 16 at 1806h, having loaded
-#          WIN87EM (whose __fpMath ran a 386 near Jcc there until
-#          2026-11-28: exception 6 in WIN87EM before Reader got that far)
+#          goes on). w16 must show the same box (where 3.1's is, with
+#          its button, tests/faultboxcmp.py), log the fault in its crash log
+#          (W16CRASH.TXT: exception 6 in ACROBAT's segment 16 at 1806h),
+#          having loaded WIN87EM (whose __fpMath ran a 386 near Jcc there
+#          until 2026-11-28: exception 6 in WIN87EM before Reader got that
+#          far), and go on, Windows then ended from Program Manager with
+#          "back to DOS, code 0000" (until 2026-11-28 w16's KERNEL had no
+#          Application Error box: its report ended Windows)
 #
 # Reader is never in the repository: $W16_ACROREAD_DIR (default
 # ~/Downloads/acroread) must hold the installed C:\ACROREAD directory's
@@ -103,16 +106,30 @@ if [ -n "$on286" ]; then
         w=$out/acro-$s/work/c
         [ "$r" = ok ] || break
         e=$(grep -m1 '^w16: exception' "$w/OUT.TXT" 2>/dev/null || true)
-        case $e in
+        [ -z "$e" ] || { r="$s: $e ($w/OUT.TXT)"; break; }
+        l=$(grep -m1 '^w16: exception' "$w/W16/W16CRASH.TXT" 2>/dev/null || true)
+        case $l in
         "w16: exception 0006 at "*":1806 (ACROBAT:16 "*) ;;
-        "") r="$s: Reader ran on, though it needs a 386 ($out/acro-$s)" ;;
-        *) r="$s: $e ($w/OUT.TXT)" ;;
+        "") r="$s: no fault in the crash log, though Reader needs a 386 ($w/W16/W16CRASH.TXT)" ;;
+        *) r="$s: $l ($w/W16/W16CRASH.TXT)" ;;
         esac
+        [ "$r" != ok ] || grep -q "^w16: the program ends after Windows' Application Error box" "$w/W16/W16CRASH.TXT" ||
+            r="$s: the crash log does not say the program got the box ($w/W16/W16CRASH.TXT)"
+        # the box where 3.1's is, its button too (the tree's own fonts and
+        # pointer keep the screens from comparing pixel for pixel)
+        if [ "$r" = ok ]; then
+            m=$(python3 -I "$root/tests/faultboxcmp.py" --box "$out/acro-ref286/01-atm.png" \
+                "$out/acro-$s/01-atm.png" 2>&1) ||
+                r="$s: the Application Error box differs from 3.1's: $m ($out/acro-$s/01-atm.png)"
+        fi
+        [ "$r" != ok ] || { grep -q '^Windows ended' "$out/acro-$s/input.log" 2>/dev/null &&
+            grep -q '^w16: back to DOS, code 0000' "$w/OUT.TXT"; } ||
+            r="$s: Windows did not go on after Reader's box and end from Program Manager ($out/acro-$s)"
         # (its file opened, [w16] int21log)
         [ "$r" != ok ] || grep -q 'SYSTEM.WIN87EM.DLL"' "$w/W16DBG.LOG" 2>/dev/null ||
             r="$s: WIN87EM was not loaded ($w/W16DBG.LOG)"
     done
-    if [ "$r" = ok ]; then echo "ok   acroread: Acrobat Reader 2.0 on an 80286 (Standard mode, with a coprocessor and without one) gets past WIN87EM to its own 386 instruction at 0010:1806, where 3.1 shows its Application Error"
+    if [ "$r" = ok ]; then echo "ok   acroread: Acrobat Reader 2.0 on an 80286 (Standard mode, with a coprocessor and without one) gets past WIN87EM to its own 386 instruction at 0010:1806 and 3.1's Application Error box there; Windows goes on"
     else echo "FAIL acroread: $r"; exit 1; fi
     exit 0
 fi

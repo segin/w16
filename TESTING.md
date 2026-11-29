@@ -240,7 +240,7 @@ the installer, Apple's, comes from `$W16_QTDIR`, default
 `~/Downloads/qtw16`, which must hold `QTINSTAL.EXE`; skipped without it;
 `-m FILE` puts Microsoft's file back for bisection, `-t FILE` lays only that file of the tree over 3.1; the boot-test case
 `quicktime`, parts `over`, `tree` and `tree386`),
-`tests/acroread.sh` (Adobe Acrobat Reader 2.0, installed, from
+`tests/faultbox.sh OUTDIR CASES [dropin.sh options]` (a program's faults: probe TK85 as the shell runs each fault kind in a program of its own, `tests/apps/tk85.c` lists the case letters; every box's screen and the screen after it, TK85's log, KERNEL's output and crash log in OUTDIR; `-a KEYS` the answers to the boxes, e.g. `"i Return"` for Ignore, `-E DIR` waits for another run's screens; `tests/faultboxcmp.py` compares a tree's screens with 3.1's by the box and its buttons; the boot-test case `faultbox`), `tests/acroread.sh` (Adobe Acrobat Reader 2.0, installed, from
 `$W16_ACROREAD_DIR`, default `~/Downloads/acroread`: the C:\ACROREAD files
 and optionally Setup's ACROREAD.INI; without Adobe Type Manager it shows its
 box and ends itself, on w16's tree and on 3.1 in 386 Enhanced mode, and
@@ -248,7 +248,7 @@ Windows must go on and end without a fault; skipped without it; the
 boot-test case `acroread`; with `-2` on an emulated 80286 in Standard
 mode, 3.1 and w16's tree with a coprocessor and without one: Reader needs
 a 386, 3.1 shows an Application Error at its first 386 instruction and w16
-must reach that instruction (past WIN87EM); part of the
+must show the same box there (past WIN87EM) and go on; part of the
 boot-test case `fp286`, which also runs WIN87EM's probes TK6, TK8 and TK9
 there; `DROPIN_FPU=false` with `tests/dropin.sh -p CPU` is a machine
 without a coprocessor),

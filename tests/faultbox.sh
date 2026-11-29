@@ -15,7 +15,7 @@
 #            its box, 99-X-2.png the next; Return closes each and Windows
 #            ends)
 #     -a     the answers, e.g. "i Return" (i: Ignore)
-#     -t     the run's time limit (default 150 + 60 a case)
+#     -t     the run's time limit (default 180 + 120 a case)
 #     -E DIR another run's OUTDIR (3.1's): each screen is taken once it
 #            equals that run's (inputrun.sh's match), at most 30 s
 #     -k     keep the scratch drive (OUTDIR/run/work)
@@ -80,7 +80,7 @@ case $cases in
     done
     echo "waitexit 60" >> "$s" ;;
 esac
-[ -n "$limit" ] || limit=$((150 + 60 * n))
+[ -n "$limit" ] || limit=$((180 + 120 * n))
 rc=0
 set -- ${ref:+-E "$ref"} -s -b 60 -t "$limit" "$s" "$out/run" "$@"
 "$root/tests/inputrun.sh" "$@" \
