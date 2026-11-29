@@ -38,6 +38,15 @@ static void bwd(u16 ds, u16 doff, u16 ss, u16 soff, u16 n);
     "pop ds" \
     parm [es] [di] [dx] [si] [cx] modify exact [si di cx];
 
+/* a selector that can be read (writable: written) through: VERR (VERW).
+   3.1's hmemcpy recovers through KERNEL's "__GP" table when a selector
+   is bad (TK85 case K: from a freed selector it returned, no box, no
+   LogParamError); w16's looks first and stops there */
+static u16 sel_r(u16 sel);
+#pragma aux sel_r = "xor ax, ax" "verr dx" "jnz l1" "inc ax" "l1:" parm [dx] value [ax];
+static u16 sel_w(u16 sel);
+#pragma aux sel_w = "xor ax, ax" "verw dx" "jnz l1" "inc ax" "l1:" parm [dx] value [ax];
+
 /* a huge pointer moved on by n bytes (__AHINCR per 64K) */
 static void hadd(u16 *sel, u16 *off, u32 n)
 {
@@ -48,7 +57,8 @@ static void hadd(u16 *sel, u16 *off, u32 n)
 
 /* Observed (TK50): copies across 64K boundaries, overlapping blocks
    correctly in both directions (memmove); DX:AX = 0; keeps SI, DI, BP,
-   DS, clears the carry (BX, CX, DX, ES changed on 3.1). */
+   DS, clears the carry (BX, CX, DX, ES changed on 3.1). A bad selector:
+   returns (TK85, above). */
 u32 KAPI hmemcpy(void FAR *dst, const void FAR *src, u32 n)
 {
     u16 ds = FP_SEG(dst), doff = FP_OFF(dst), ss = FP_SEG(src), soff = FP_OFF(src);
@@ -64,6 +74,8 @@ u32 KAPI hmemcpy(void FAR *dst, const void FAR *src, u32 n)
         while (n) {
             u16 c = (doff < soff ? doff : soff);
             u32 k = (u32)c + 1;
+            if (!sel_w(ds) || !sel_r(ss))
+                return 0;
             if (k > n)
                 k = n;
             if (k == 0x10000UL) {       /* one byte, then the rest */
@@ -94,6 +106,8 @@ u32 KAPI hmemcpy(void FAR *dst, const void FAR *src, u32 n)
     while (n) {
         u32 room = 0x10000UL - (doff > soff ? doff : soff);
         u32 k = room < n ? room : n;
+        if (!sel_w(ds) || !sel_r(ss))
+            return 0;
         if (k == 0x10000UL) {
             fwd(ds, doff, ss, soff, 0x8000);
             fwd(ds, doff + 0x8000, ss, soff + 0x8000, 0x8000);

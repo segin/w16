@@ -776,7 +776,10 @@ HWND WINAPI SetSysModalWindow(HWND h)
    h is kept from it (h is not it and not owned by it) */
 BOOL sysmodal_blocks(HWND h)
 {
+    extern HWND hwndErrorBox;           /* msgbox.c: SysErrorBox's */
     HWND o;
+    if (hwndErrorBox && valid_wnd(hwndErrorBox) && h)
+        return h != hwndErrorBox;
     if (hwndSysModal && !valid_wnd(hwndSysModal))
         hwndSysModal = 0;
     if (!hwndSysModal || !h)

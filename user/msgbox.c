@@ -158,11 +158,188 @@ int WINAPI MessageBox(HWND owner, LPCSTR text, LPCSTR caption, UINT type)
 /* USER.320, SysErrorBox(text, caption, left, middle, right): up to three
    buttons, each an SEB_ code (1 OK, 2 Cancel, 3 Yes, 4 No, 5 Retry,
    6 Abort, 7 Ignore, 8 Close; 8000h: the default) or 0 for none; returns
-   1, 2 or 3, the position chosen (Schulman ch. 6). KERNEL's FatalAppExit
-   and the fault report use it ("Application Error", one Close button:
-   ARCHITECTURE.md 9). UNVERIFIED: the box's look (here MessageBox's
-   layout, no icon, system modal); Schulman says 3.1 runs its own event
-   loop for it. The text goes to USER.LOG too. */
+   1, 2 or 3, the position chosen (Schulman ch. 6). KERNEL's FatalAppExit,
+   its "File Error" and its Application Error boxes use it
+   (ARCHITECTURE.md 9.7). The text goes to USER.LOG too.
+   As Windows 3.1 draws it on VGA (measured: probe TK85's fault boxes,
+   KERNEL's "Cannot find OLECLI.DLL", TK85 cases 4-7 calling it with
+   its texts; screen coordinates on 640 x 480): a window 160 high and 459
+   wide (wider for a longer line: the widest line + 48), centred on the
+   screen; a black line round it, inside it 4 pixels of dark blue, the
+   rest white; the caption (system font, black) centred in the line cell
+   at 16 from the top; the text's lines (apart at each LF, a last LF
+   making no line, not wrapped) centred, in three line cells at 48, 64
+   and 80, a fourth line left out: one or two lines from the second cell
+   on, three from the first (probe TK85, cases 4-9: "A\n\nB", "\nA\nB",
+   "A\nB\n\n" from the first, "A\nB" and "A\nB\n" from the second; a
+   line wider than the screen widens the box past it); push buttons 89 x 32 at
+   112, centred at a quarter, half and three quarters of the width (the
+   quarter rounded down), the default one bold with the focus rectangle.
+   It takes neither the activation (the captions stay as they were) nor
+   the focus: the keys go to it whichever window has the focus (Return:
+   the default button; a button's mnemonic, with Alt or without), the
+   mouse to it alone, and only its own messages are dispatched while it
+   is up (the program behind it may have just faulted). UNVERIFIED: its
+   colours under another colour scheme (fixed here), Escape and Tab,
+   the mouse's clicks on 3.1, other screen sizes. */
+static int seb_n, seb_result;
+static const char __far *seb_text;
+static const char __far *seb_cap;
+HWND hwndErrorBox;              /* input.c: the keys go to it */
+
+static BOOL CALLBACK __loadds seb_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    (void)lp;
+    switch (msg) {
+    case WM_COMMAND:
+        if (wp >= 1 && wp <= 3 && HIWORD(lp) == BN_CLICKED)
+            seb_result = wp;
+        return TRUE;
+    case WM_MOUSEACTIVATE:
+        SetWindowLong(h, 0, MA_NOACTIVATE);
+        return TRUE;
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(h, &ps);
+        RECT c, r;
+        HBRUSH b = CreateSolidBrush(RGB(0, 0, 128));
+        int i, y, first;
+        const char __far *s;
+        GetClientRect(h, &c);
+        SetRect(&r, 0, 0, c.right, 4);
+        FillRect(dc, &r, b);
+        SetRect(&r, 0, c.bottom - 4, c.right, c.bottom);
+        FillRect(dc, &r, b);
+        SetRect(&r, 0, 0, 4, c.bottom);
+        FillRect(dc, &r, b);
+        SetRect(&r, c.right - 4, 0, c.right, c.bottom);
+        FillRect(dc, &r, b);
+        DeleteObject(b);
+        SelectObject(dc, GetStockObject(SYSTEM_FONT));
+        SetTextColor(dc, RGB(0, 0, 0));
+        SetBkColor(dc, RGB(255, 255, 255));
+        SetBkMode(dc, TRANSPARENT);
+        SetRect(&r, 0, 15, c.right, 31);
+        DrawText(dc, seb_cap, -1, &r, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
+        first = seb_n >= 3 ? 0 : 1;
+        for (i = 0, s = seb_text, y = 47 + 16 * first; i < seb_n && y < 47 + 48; i++, y += 16) {
+            int n = 0;
+            while (s[n] && s[n] != '\n')
+                n++;
+            SetRect(&r, 0, y, c.right, y + 16);
+            DrawText(dc, s, n, &r, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
+            s += n + (s[n] != 0);
+        }
+        EndPaint(h, &ps);
+        return TRUE;
+    }
+    }
+    return FALSE;
+}
+
+/* the mnemonic of a button's name ('C' for "&Close"), 0 for none */
+static char seb_key(const char *name)
+{
+    for (; *name; name++)
+        if (name[0] == '&' && name[1])
+            return (char)(name[1] >= 'a' && name[1] <= 'z' ? name[1] - 32 : name[1]);
+    return 0;
+}
+
+static int seb_run(LPCSTR text, LPCSTR caption, const char *const *names, const BYTE *ids,
+                   UINT n, UINT def)
+{
+    HDC hdc;
+    RECT tr;
+    int w = 459, ww, i, x;
+    const char __far *s;
+    HWND dlg, btn[3], oldbox = hwndErrorBox;
+    const char __far *otext = seb_text, __far *ocap = seb_cap;
+    int on = seb_n, ores = seb_result;
+    MSG m;
+    if (!text)
+        text = "";
+    if (!caption)
+        caption = "";
+    /* the lines and the widest of them */
+    hdc = GetDC(0);
+    SelectObject(hdc, GetStockObject(SYSTEM_FONT));
+    SetRect(&tr, 0, 0, 0, 0);
+    DrawText(hdc, caption, -1, &tr, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+    ww = tr.right;
+    for (seb_n = 0, s = text;; seb_n++) {
+        int k = 0;
+        while (s[k] && s[k] != '\n')
+            k++;
+        SetRect(&tr, 0, 0, 0, 0);
+        DrawText(hdc, s, k, &tr, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+        if (tr.right > ww)
+            ww = tr.right;
+        if (!s[k] || !s[k + 1])         /* (a last LF: no line more) */
+            break;
+        s += k + 1;
+    }
+    seb_n++;
+    ReleaseDC(0, hdc);
+    if (ww + 48 > w)
+        w = ww + 48;
+    seb_text = text;
+    seb_cap = caption;
+    seb_result = 0;
+    dlg = create_window(0, MAKEINTRESOURCE(32770), caption, WS_POPUP | WS_BORDER,
+                        (sysmet[SM_CXSCREEN] - w + 1) / 2, (sysmet[SM_CYSCREEN] - 160) / 2, w, 160,
+                        0, 0, hInstUser, NULL);
+    if (!dlg) {
+        seb_text = otext, seb_cap = ocap, seb_n = on, seb_result = ores;
+        return ids[0];
+    }
+    PW(dlg)->flags |= WF_DLG;
+    SetWindowLong(dlg, 4, (LONG)(DLGPROC)seb_proc);        /* DWL_DLGPROC */
+    for (i = 0; i < (int)n; i++) {
+        x = ids[i] * (w / 4) - 44 - 1;          /* (client coordinates) */
+        btn[i] = create_window(0, "Button", names[i],
+                               WS_CHILD | WS_VISIBLE | (i == (int)def ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON),
+                               x, 111, 89, 32, dlg, (HMENU)ids[i], hInstUser, NULL);
+    }
+    /* (the focus rectangle without the focus) */
+    if (btn[def])
+        send_message(btn[def], WM_SETFOCUS, 0, 0);
+    hwndErrorBox = dlg;
+    /* (placed again: the dialog class put its left edge on 8 pixels as
+       it was made, CS_BYTEALIGNWINDOW; 3.1's box is not) */
+    SetWindowPos(dlg, 0, (sysmet[SM_CXSCREEN] - w + 1) / 2, (sysmet[SM_CYSCREEN] - 160) / 2, 0, 0,
+                 SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    UpdateWindow(dlg);
+    while (!seb_result && valid_wnd(dlg)) {
+        if (!PeekMessage(&m, dlg, 0, 0, PM_REMOVE)) {
+            WaitMessage();
+            continue;
+        }
+        if (m.message == WM_KEYDOWN && m.wParam == VK_RETURN) {
+            seb_result = ids[def];
+            continue;
+        }
+        if (m.message == WM_CHAR || m.message == WM_SYSCHAR) {
+            char k = (char)(m.wParam >= 'a' && m.wParam <= 'z' ? m.wParam - 32 : m.wParam);
+            for (i = 0; i < (int)n; i++)
+                if (k && seb_key(names[i]) == k)
+                    seb_result = ids[i];
+            continue;
+        }
+        if (m.message >= WM_KEYFIRST && m.message <= WM_KEYLAST) {
+            TranslateMessage(&m);
+            continue;
+        }
+        DispatchMessage(&m);
+    }
+    hwndErrorBox = oldbox;
+    i = seb_result ? seb_result : ids[def];
+    if (valid_wnd(dlg))
+        DestroyWindow(dlg);
+    seb_text = otext, seb_cap = ocap, seb_n = on, seb_result = ores;
+    return i;
+}
+
 int WINAPI U_SYSERRORBOX(LPCSTR text, LPCSTR caption, WORD b1, WORD b2, WORD b3)
 {
     static const char *const seb[] = { "", "OK", "Cancel", "&Yes", "&No", "&Retry", "&Abort",
@@ -192,9 +369,9 @@ int WINAPI U_SYSERRORBOX(LPCSTR text, LPCSTR caption, WORD b1, WORD b2, WORD b3)
     }
     if (!n) {
         names[0] = seb[1];
-        ids[0] = 1;
+        ids[0] = 2;
         n = 1;
     }
-    r = box(0, text, caption, 0, names, ids, n, def, TRUE);
+    r = seb_run(text, caption, names, ids, n, def);
     return r >= 1 && r <= 3 ? r : ids[0];
 }

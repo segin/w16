@@ -1,0 +1,9 @@
+# TK85D.DLL, TK85L.DLL, TK85W.DLL (tests/apps/tk85d.asm): probe TK85's
+# DLLs; the module name comes from the Makefile
+format windows dll
+option quiet
+option start=libentry
+option heapsize=1k
+library windows.lib
+export WEP.1 resident
+export D_GP.2

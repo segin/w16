@@ -747,6 +747,60 @@ _mod_call:
         pop bp
         retf
 
+; u16 __cdecl wep_call(u16 cs, u16 ip, u16 ds, u16 di, u16 arg)
+; A DLL's WEP, called as mod_call calls it with one argument. A fault in
+; it (fault.c, fault_box_prep: the task calling it) comes back here
+; through wep_catch, the WEP's frames dropped, with AX = 0: Windows 3.1
+; showed no box for a WEP that faults and went on (probe TK85, case W).
+global _wep_call
+_wep_call:
+        push bp
+        mov bp, sp
+        push si
+        push di
+        push ds
+        push es
+        push word [_wep_ss wrt DGROUP]  ; (a WEP that frees another DLL)
+        push word [_wep_sp wrt DGROUP]
+        mov [_wep_ss wrt DGROUP], ss
+        mov [_wep_sp wrt DGROUP], sp
+        push word [bp + 6]              ; far call target: cs
+        push word [bp + 8]              ;                   ip
+        mov bx, sp
+        push word [bp + 14]
+        mov di, [bp + 12]
+        mov dx, [bp + 10]
+        xor cx, cx
+        xor si, si
+        mov es, si
+        mov ax, 1
+        mov ds, dx
+        call far [ss:bx]
+wep_back:
+        lea sp, [bp - 12]
+        mov bx, DGROUP
+        mov ds, bx
+        pop word [_wep_sp wrt DGROUP]
+        pop word [_wep_ss wrt DGROUP]
+        pop es
+        pop ds
+        pop di
+        pop si
+        pop bp
+        retf
+wep_catch:                              ; (fault_exit, DS = DGROUP)
+        cli
+        mov byte [_rpt_active wrt DGROUP], 0
+        mov byte [in_fault wrt DGROUP], 0
+        mov ss, [_wep_ss wrt DGROUP]
+        mov sp, [_wep_sp wrt DGROUP]
+        sti
+        cld
+        mov bp, sp
+        add bp, 12
+        xor ax, ax
+        jmp wep_back
+
 ; u32 __cdecl sl_call(u16 cs, u16 ip, u16 sel1, u16 hnd1, u16 nargs,
 ;                     u16 a0, u16 a1, u16 a2)
 ; A self-loading program's BootApp or LoadAppSeg (loader.c boot_app): the
@@ -1071,9 +1125,13 @@ _i21_pos        resw 1
 global _i21_log, _i21_in
 _i21_log        resw 1          ; [w16] int21log: log every call (i21_note)
 _i21_in         resw 1          ; i21_note is running (its own calls not logged)
+global _wep_ss, _wep_sp
+_wep_ss         resw 1          ; wep_call's frame while a WEP runs
+_wep_sp         resw 1
 _fault_regs    resw 16         ; exc err ip cs fl sp ss ax bx cx dx si di bp ds es
 in_fault        resb 1          ; set while a fault is being handled
 gp_ip           resw 1
+int0_cs         resw 1
 segment _TEXT
 
 %macro FAULTENTRY 1
@@ -1188,6 +1246,25 @@ fault_exit:
         call far _gp_handler            ; a "__GP" table entry for CS:IP?
         test ax, ax
         jnz .gp
+        call far _fault_int0            ; a divide error, the task's INT 0?
+        mov cx, ax
+        or cx, dx
+        jnz .int0
+        call far _fault_box_prep        ; a program's fault: the box?
+        test ax, ax
+        jz .report
+        ; its crash log first, on the report's stack (a fault there comes
+        ; back through fault_report_again to fault_box_go)
+        mov byte [_rpt_active wrt DGROUP], 1
+        mov ax, DGROUP
+        mov ss, ax
+        mov sp, report_stack_top wrt DGROUP
+        call far _fault_box_log
+        mov ax, DGROUP
+        mov ds, ax
+        cmp word [_box_regs + 32 wrt DGROUP], 2
+        je wep_catch                    ; a fault in a WEP: WEP returns
+        jmp _fault_box_go
 .report:
         mov byte [_rpt_active wrt DGROUP], 1
         mov ax, DGROUP
@@ -1226,6 +1303,100 @@ fault_exit:
         mov bp, [_fault_regs + 26 wrt DGROUP]
         mov byte [in_fault wrt DGROUP], 0
         pop ds
+        iret
+
+; pass a divide error to the task's own INT 0 handler (DX:AX), as INT 0:
+; on the faulting stack its flags, CS and the faulting IP (the handler
+; steps over the DIV or ends the program, as under DOS)
+.int0:  mov [gp_ip wrt DGROUP], ax
+        mov [int0_cs wrt DGROUP], dx
+        mov ss, [_fault_regs + 12 wrt DGROUP]
+        mov sp, [_fault_regs + 10 wrt DGROUP]
+        push word [_fault_regs + 8 wrt DGROUP]          ; flags
+        push word [_fault_regs + 6 wrt DGROUP]          ; cs
+        push word [_fault_regs + 4 wrt DGROUP]          ; ip
+        push word [int0_cs wrt DGROUP]
+        push word [gp_ip wrt DGROUP]
+        jmp fault_resume_far
+
+; A program's fault (fault.c, fault_box_prep): the box on the task's
+; stack (box_ss:box_sp), with the fault's 17 words pushed there and a far
+; pointer to them; fault_box returns 0 (the task ends, code FFh), 2 (code
+; 0) or 1 (Ignore: the task goes on at the IP fault_box put in the copy)
+extern _fault_box_prep          ; u16 __cdecl __far fault_box_prep(void)
+extern _fault_box_log           ; void __cdecl __far fault_box_log(void)
+extern _fault_box               ; u16 __cdecl __far fault_box(u16 far *)
+extern _fault_int0              ; u32 __cdecl __far fault_int0(void)
+extern _box_regs, _box_ss, _box_sp
+global _fault_box_go
+_fault_box_go:
+        cli
+        mov ax, DGROUP
+        mov ds, ax
+        mov es, ax
+        mov byte [_rpt_active wrt DGROUP], 0
+        mov ss, [_box_ss wrt DGROUP]
+        mov sp, [_box_sp wrt DGROUP]
+        mov si, _box_regs + 32 wrt DGROUP
+        mov cx, 17
+.push:  push word [si]
+        sub si, 2
+        loop .push
+        mov byte [in_fault wrt DGROUP], 0
+        mov bx, sp
+        sti
+        cld
+        push ss
+        push bx
+        call far _fault_box
+        add sp, 4
+        cmp ax, 1
+        je .ignore
+        mov dx, ax
+        mov ax, 4CFFh
+        cmp dx, 2
+        jne .end
+        mov ax, 4C00h
+.end:   jmp task_exit_al
+.ignore:                                ; the copy at SS:SP: back to the fault
+        cli
+        mov ax, DGROUP
+        mov ds, ax
+        mov si, sp
+        xor bx, bx
+.copy:  mov ax, [ss:si + bx]
+        mov [_fault_regs + bx wrt DGROUP], ax
+        add bx, 2
+        cmp bx, 32
+        jb .copy
+        mov ss, [_fault_regs + 12 wrt DGROUP]
+        mov sp, [_fault_regs + 10 wrt DGROUP]
+        push word [_fault_regs + 8 wrt DGROUP]          ; flags
+        push word [_fault_regs + 6 wrt DGROUP]          ; cs
+        push word [_fault_regs + 4 wrt DGROUP]          ; ip (the next)
+        ; IF as at the fault, here: the IRET does not set it in 386
+        ; Enhanced mode (as POPF, 12.14), and the program went on with
+        ; interrupts off, its GetTickCount standing still
+        test byte [_fault_regs + 9 wrt DGROUP], 2
+        jz .noif
+        sti
+.noif:  ; every register as at the fault, then IRET
+        push cs
+        push word fault_iret
+fault_resume_far:                       ; [sp] the far target
+        push word [_fault_regs + 28 wrt DGROUP]         ; ds
+        mov es, [_fault_regs + 30 wrt DGROUP]
+        mov ax, [_fault_regs + 14 wrt DGROUP]
+        mov bx, [_fault_regs + 16 wrt DGROUP]
+        mov cx, [_fault_regs + 18 wrt DGROUP]
+        mov dx, [_fault_regs + 20 wrt DGROUP]
+        mov si, [_fault_regs + 22 wrt DGROUP]
+        mov di, [_fault_regs + 24 wrt DGROUP]
+        mov bp, [_fault_regs + 26 wrt DGROUP]
+        mov byte [in_fault wrt DGROUP], 0
+        pop ds
+        retf
+fault_iret:
         iret
 
 ; ---------------------------------------------------------------------------
