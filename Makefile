@@ -2362,7 +2362,8 @@ $(B)/tests/sv1.o: tests/apps/tklog.h tests/apps/sv1ref.h
 $(DOS)/SV1.EXE: $(B)/tests/start.o $(B)/tests/sv1.o tests/apps/app.lnk
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
-	    option map=$(B)/tests/sv1.map file { $(B)/tests/start.o $(B)/tests/sv1.o }
+	    option map=$(B)/tests/sv1.map file { $(B)/tests/start.o $(B)/tests/sv1.o } \
+	    library shell.lib import DUMPICON USER.459
 # GD13.EXE: the TrueType probe (tests/apps/gd13.c; tests/gd13.sh)
 gdprobes: $(DOS)/GD13.EXE
 dos: $(DOS)/GD13.EXE

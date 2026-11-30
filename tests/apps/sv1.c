@@ -15,11 +15,14 @@
  * screen does not change while the sections run).
  */
 #include <windows.h>
+#include <shellapi.h>
 
 #define TK_REF "sv1ref.h"
 #include "tklog.h"
 
 extern WORD FAR PASCAL WaitEvent(HTASK);
+/* USER.459 (undocumented: Schulman et al., Undocumented Windows, ch. 6) */
+extern DWORD FAR PASCAL DUMPICON(LPVOID, WORD FAR *, LPBYTE FAR *, LPBYTE FAR *);
 extern BOOL FAR PASCAL InitApp(HINSTANCE);
 
 static HINSTANCE hinst;
@@ -413,6 +416,122 @@ static void sec_palette(void)
     DeleteObject(pal2);
 }
 
+/* an icon block (USER's HICON: a 12-byte header, the AND mask, the XOR
+   bits; Program Manager copies it into .GRP files): its header, and its
+   size as GlobalSize gives it (rounded by the global heap: unchecked) */
+static void icon_block(const char *name, HICON h)
+{
+    char n[24];
+    const WORD FAR *w;
+    int i, k;
+    for (k = 0; name[k] && k < 16; k++)
+        n[k] = name[k];
+    n[k++] = '.';
+    n[k + 1] = 0;
+    if (!h) {
+        n[k] = '0';
+        obs(n, 0);
+        return;
+    }
+    w = (const WORD FAR *)GlobalLock((HGLOBAL)h);
+    for (i = 0; i < 6; i++) {
+        n[k] = (char)('a' + i);
+        obs(n, w ? w[i] : 0xFFFF);
+    }
+    GlobalUnlock((HGLOBAL)h);
+    out("OBS ~");
+    out(name);
+    out(".size=");
+    outhex((WORD)GlobalSize((HGLOBAL)h));
+    out("\r\n");
+}
+
+/* a bitmap's GetObject: its row bytes, planes and bits (then deleted) */
+static void bitmap_obj(const char *name, HBITMAP b)
+{
+    BITMAP bm;
+    char n[24];
+    int k;
+    for (k = 0; name[k] && k < 16; k++)
+        n[k] = name[k];
+    n[k++] = '.';
+    n[k + 1] = 0;
+    zero(&bm, sizeof bm);
+    n[k] = 'g';
+    obs(n, b ? GetObject(b, sizeof bm, (LPSTR)&bm) : 0xFFFF);
+    n[k] = 'w';
+    obs(n, bm.bmWidthBytes);
+    n[k] = 'p';
+    obs(n, bm.bmPlanes);
+    n[k] = 'b';
+    obs(n, bm.bmBitsPixel);
+    if (b)
+        DeleteObject(b);
+}
+
+/* icons and monochrome bitmaps at the display's depth: what Program
+   Manager reads to cache icons in group files (ARCHITECTURE.md 9.6) */
+static void sec_icons(void)
+{
+    static BYTE andb[128], xorb[32 * 32 * 4];
+    struct { BITMAPINFOHEADER h; RGBQUAD c[2]; } mono;
+    int planes = GetDeviceCaps(wdc, PLANES), bits = GetDeviceCaps(wdc, BITSPIXEL);
+    char path[160];
+    int n;
+    HDC m;
+    unsigned i;
+    for (i = 0; i < sizeof andb; i++)
+        andb[i] = (BYTE)(i * 7);
+    for (i = 0; i < sizeof xorb; i++)
+        xorb[i] = (BYTE)(i * 13);
+    {
+        HICON h = CreateIcon(hinst, 32, 32, (BYTE)planes, (BYTE)bits, andb, xorb);
+        icon_block("ic.create", h);
+        if (h) {
+            /* DumpIcon: the header's length, where the AND mask and the
+               XOR bits are (offsets in the block), and the sizes: low word
+               the AND mask's, high word the XOR bits' (Program Manager's
+               cbANDPlane and cbXORPlane, observed in its group files) */
+            LPBYTE p = (LPBYTE)GlobalLock((HGLOBAL)h), a = 0, x = 0;
+            WORD len = 0;
+            DWORD r = DUMPICON(p, &len, &a, &x);
+            obs("ic.dump.len", len);
+            obs("ic.dump.and", (WORD)(a - p));
+            obs("ic.dump.xor", (WORD)(x - p));
+            obs("ic.dump.lo", LOWORD(r));
+            obs("ic.dump.hi", HIWORD(r));
+            GlobalUnlock((HGLOBAL)h);
+            DestroyIcon(h);
+        }
+    }
+    n = GetSystemDirectory(path, sizeof path - 16);
+    lstrcpy(path + n, "\\SVGA.DRV");
+    {
+        /* (its second icon: three images, 4-bit with 8 and 16 colours
+           and 1-bit; the first is a lone 64 x 64 1-bit image, which 3.1
+           makes a 32 x 32 1-bit icon and w16's USER a 64 x 64 one in the
+           display's format: not looked into) */
+        HICON h = ExtractIcon(hinst, path, 1);
+        icon_block("ic.extract", (UINT)h > 1 ? h : 0);
+        if ((UINT)h > 1)
+            DestroyIcon(h);
+    }
+    bitmap_obj("bm.mono", CreateBitmap(32, 32, 1, 1, NULL));
+    m = CreateCompatibleDC(wdc);
+    bitmap_obj("bm.memcompat", CreateCompatibleBitmap(m, 32, 32));
+    DeleteDC(m);
+    bitmap_obj("bm.compat", CreateCompatibleBitmap(wdc, 32, 32));
+    zero(&mono, sizeof mono);
+    mono.h.biSize = sizeof(BITMAPINFOHEADER);
+    mono.h.biWidth = 32;
+    mono.h.biHeight = 32;
+    mono.h.biPlanes = 1;
+    mono.h.biBitCount = 1;
+    mono.c[1].rgbRed = mono.c[1].rgbGreen = mono.c[1].rgbBlue = 255;
+    bitmap_obj("bm.dibmono", CreateDIBitmap(wdc, &mono.h, CBM_INIT, andb,
+                                            (BITMAPINFO FAR *)&mono, DIB_RGB_COLORS));
+}
+
 int __cdecl tmain(void)
 {
     MSG m;
@@ -437,6 +556,8 @@ int __cdecl tmain(void)
     sec_rops();
     out("SV1 dibs\r\n");
     sec_dibs();
+    out("SV1 icons\r\n");
+    sec_icons();
     if (pal_dev) {
         out("SV1 palette\r\n");
         sec_palette();

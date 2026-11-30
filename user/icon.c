@@ -258,10 +258,15 @@ static HGLOBAL dib_handler(HGLOBAL hmem, HMODULE mod, HRSRC res, BOOL cursor)
    show, not the XOR image's as written there): the parts of an icon/cursor
    block (CURSORICONINFO, which is the
    ICONHDR above): the header's length, where the XOR image and the AND
-   mask are; the result's low word the bytes of one plane, its high word
-   those of the whole image. Program Manager writes its .GRP icons with
-   it - a stub answering 0 left its pointers unset, and it faulted on
-   w16's USER when an item was dropped on it. */
+   mask are; the result's low word the AND mask's bytes, its high word
+   the XOR image's (all planes). Program Manager writes its .GRP icons
+   with it (cbANDPlane, cbXORPlane) - a stub answering 0 left its pointers
+   unset, and it faulted on w16's USER when an item was dropped on it.
+   Observed on Windows 3.1 on SVGA.DRV (SV1's icon section, and 3.1's
+   group files at 8, 16 and 24 bits per pixel): the low word stays 128
+   for a 32 x 32 icon at any depth (w16 gave the bytes of one plane of
+   the XOR image, the same only at VGA's 1 bit per plane, so 3.1's
+   Program Manager on w16's USER wrote 3072-byte AND masks at 24 bits). */
 DWORD WINAPI U_DUMPICON(BYTE __far *info, WORD __far *len, BYTE __far * __far *andp,
                         BYTE __far * __far *xorp)
 {
@@ -270,14 +275,14 @@ DWORD WINAPI U_DUMPICON(BYTE __far *info, WORD __far *len, BYTE __far * __far *a
     if (!info)
         return 0;
     andsize = (DWORD)h->wbytes * h->cy;
-    plane = (DWORD)(((h->cx * h->bpp + 15) / 16) * 2) * h->cy;
+    plane = (DWORD)(((h->cx * h->bpp + 15) / 16) * 2) * h->cy;   /* one plane */
     if (len)
         *len = sizeof(ICONHDR);
     if (andp)
         *andp = info + sizeof(ICONHDR);
     if (xorp)
         *xorp = info + sizeof(ICONHDR) + andsize;
-    return MAKELONG((WORD)plane, (WORD)(plane * h->planes));
+    return MAKELONG((WORD)andsize, (WORD)(plane * h->planes));
 }
 
 /* USER.455, GetIconID(hRes, type): the id of the image LoadIcon would
