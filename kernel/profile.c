@@ -532,21 +532,54 @@ static int splice(pcache *pc, u32 a, u32 b, const piece *pcs, u16 np)
 }
 
 /* write the whole copy back; 0 if the file cannot be made or not all of
-   it was written (a full disk: the copy is dropped, to be read again) */
+   it was written (a full disk: the copy is dropped, to be read again).
+   Observed on 3.1 (TK86 "cdrprof", both kernels): a file that is there is
+   written without a FileCdr call (w16 made it again with INT 21h 3Ch,
+   which calls FileCdr's callback: File Manager heard of every profile
+   write); a new one is made (3Ch, one call). The callback runs inside
+   that create and may use the profiles itself: the copy is taken out of
+   the cache meanwhile, and the cache dropped after it if the callback
+   used it. (3.1 lost both its own write and the callback's there; w16
+   keeps both: the second KERNEL audit, H4) */
 static int flush_out(pcache *pc)
 {
-    u16 err, fh = dos_create(pc->path, 0, &err);
-    if (fh == HFILE_ERROR) {
+    u16 err, fh, hnd = pc->hnd, sel = pc->sel;
+    u32 len = pc->len, put;
+    int ok, touched;
+
+    pc->hnd = pc->sel = 0;
+    pc->len = 0;
+    pc->valid = 0;
+    fh = dos_open(pc->path, 1, &err);           /* write only */
+    if (fh == HFILE_ERROR && (err == DOSE_NOFILE || err == DOSE_NOPATH))
+        fh = dos_create(pc->path, 0, &err);
+    touched = pc->hnd || pc->valid;
+    if (touched) {
+        /* the callback loaded a profile: ours is written, the cache is
+           read again when next used */
         drop(pc);
-        return 0;
+        pc->path[0] = 0;
+    } else {
+        pc->hnd = hnd;
+        pc->sel = sel;
+        pc->len = len;
+        hnd = 0;
     }
-    if (pc->len && dos_rw(0x40, fh, pc->sel, 0, pc->len) != pc->len) {
+    ok = fh != HFILE_ERROR;
+    if (ok) {
+        put = len ? dos_rw(0x40, fh, sel, 0, len) : 0;
+        /* (a write of 0 bytes ends the file there: what was longer) */
+        ok = put == len && dos_rw(0x40, fh, FP_SEG((void FAR *)&put), 0, 0) == 0;
         dos_close(fh);
+    }
+    if (hnd)
+        GlobalFree(hnd);
+    if (!ok) {
         drop(pc);
         return 0;
     }
-    dos_close(fh);
-    pc->valid = 1;
+    if (!touched)
+        pc->valid = 1;
     return 1;
 }
 
