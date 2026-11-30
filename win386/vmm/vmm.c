@@ -1199,23 +1199,6 @@ int __cdecl sti_ok(void)
     return vpicd && vpicd->pending && !vpicd->pending() && !bint_sel;
 }
 
-static int cli_sti_fast(struct tframe *f)
-{
-    u32 cs = f->cs & 0xFFFF, lin, big = seg_32(cs);
-    u8 op;
-    lin = sel_base(cs) + (big ? f->eip : (f->eip & 0xFFFF));
-    if (!lin_user_ok(lin, 1, 0)) return 0;
-    op = *(u8 *)lin;
-    if (op == 0xFA) f->eflags &= ~EFL_IF;
-    else if (op == 0xFB) {
-        if (!(f->eflags & EFL_IF) && (!vpicd || !vpicd->pending || vpicd->pending() || bint_sel)) return 0;
-        f->eflags |= EFL_IF;
-    } else return 0;
-    f->eip = big ? f->eip + 1 : ((f->eip & 0xFFFF0000u) | (u16)(f->eip + 1));
-    tk_count[TK_CLISTI]++;
-    return 1;
-}
-
 /* A heartbeat in the trace every 20 s of system time: where the
  * System VM is, how deep the nested calls go and how many of each
  * hardware interrupt came, so that a hang shows where it is. */
@@ -1307,17 +1290,13 @@ void __cdecl trap(struct tframe *f)
         panic("exception %x err %x at %x:%x cr2 %x eax %x esi %x edi %x",
               vec, f->err, f->cs, f->eip, get_cr2(), f->eax, f->esi, f->edi);
     }
-    /* CLI and STI from a protected-mode client (IOPL 0, 12.3), the
-     * commonest trap of all (some 9,000 a second while Windows passes
-     * messages): done here, without the rest of a trap's work, when
-     * nothing can follow from it: CLI always; STI when interrupts were on
-     * already or VPICD has nothing the VM would take and no frame waits
-     * (Build_Int_Stack_Frame). A VM switch the scheduler wants then waits
-     * for the next trap (the next tick at the latest). Before, each one
-     * cost the whole trap path, and Windows passed a tenth of the messages
-     * a second it passes under Windows 3.1's WIN386 (VX13, ARCHITECTURE.md
-     * 12.12) */
-    if (vec == 13 && !f->err && (f->cs & 3) == 3 && !(f->eflags & EFL_VM) && cli_sti_fast(f)) return;
+    /* (CLI and STI from a protected-mode client, the commonest trap of
+     * all, never come here when they can be done at once: vmmasm.asm's
+     * gp_fast does them for every LDT code segment, CLI always, STI when
+     * interrupts were on or sti_ok. The C copy of that test here found
+     * nothing gp_fast had not, and cost every other #GP from ring 3 (the
+     * host's breakpoints, trapped I/O) a descriptor and page-table walk:
+     * gone, an outside audit's P1) */
     dpmi_stack_forget();                /* (the stack page dpmi.c checked) */
     r->edi = f->edi; r->esi = f->esi; r->ebp = f->ebp; r->ebx = f->ebx;
     r->edx = f->edx; r->ecx = f->ecx; r->eax = f->eax;
@@ -1382,6 +1361,11 @@ void __cdecl trap(struct tframe *f)
          * BIOS's 18.2 Hz, VTD) */
         if (irq == 0 && vmm_last_time() - hb_ticks >= 20000) heartbeat(r);
         vpicd->hw_int(irq);
+    } else if (vec == 13 && !f->err && !(r->eflags & EFL_VM) && r->cs == SEL_PMBP && r->eip < info->pmbp_count) {
+        /* the host's breakpoint segment holds HLT bytes only: no need
+         * to read the instruction (P1) */
+        tk_count[TK_PMBP]++;
+        dpmi_pmbp(r, r->eip);
     } else if (vec == 13 && !(r->eflags & EFL_VM) && (op = code_ptr(r)) == NULL) {
         vxd_pm_fault(r, 13, f->err);    /* code the VMM cannot read: the client's fault */
     } else if (vec == 13) {
