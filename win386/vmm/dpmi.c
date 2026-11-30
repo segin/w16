@@ -110,22 +110,29 @@ int seg_32(u32 sel)
  * bytes past ES's limit). The offset is 16 bits for a 16-bit client. */
 u8 *cl_ptr(u32 sel, u32 off, u32 len, int write)
 {
-    u8 *d;
     u32 lin;
+    if (!cl_sel_ok(sel)) return NULL;
+    lin = sel_base(sel) + (cur_vm->client32 ? off : (off & 0xFFFF));
+    return lin_user_ok(lin, len, write) ? (u8 *)lin : NULL;
+}
+
+/* cl_ptr's test of the selector alone */
+int cl_sel_ok(u32 sel)
+{
+    u8 *d;
     sel &= 0xFFFF;
-    if (!(sel & ~3u)) return NULL;
+    if (!(sel & ~3u)) return 0;
     if (sel & 4) {
-        if (sel >= ldt_limit + 1) return NULL;
+        if (sel >= ldt_limit + 1) return 0;
         d = ldt_desc(sel);
     } else if ((sel & ~3u) == (SEL_PMBP & ~3u)) {
-        return NULL;
+        return 0;
     } else {
-        if (sel >> 3 >= GDT_ENTRIES) return NULL;
+        if (sel >> 3 >= GDT_ENTRIES) return 0;
         d = gdt + (sel & ~7u);
     }
-    if ((d[5] & 0x90) != 0x90 || ((d[5] >> 5) & 3) != 3) return NULL;
-    lin = desc_base(d) + (cur_vm->client32 ? off : (off & 0xFFFF));
-    return lin_user_ok(lin, len, write) ? (u8 *)lin : NULL;
+    if ((d[5] & 0x90) != 0x90 || ((d[5] >> 5) & 3) != 3) return 0;
+    return 1;
 }
 
 static void ldt_grow(void)
@@ -246,29 +253,52 @@ static u32 stack_lin(struct cregs *r)
     return sel_base(r->ss) + (stack_big(r) ? r->esp : (r->esp & 0xFFFF));
 }
 
+/* A word the host pushes or pops on the client's stack is one the client
+ * could have reached itself: SS a ring-3 stack segment, the bytes on pages
+ * ring 3 may use (lin_user_touch). Before, the VMM wrote and read there at
+ * ring 0 unchecked: a stack selector whose base a client had set into the
+ * VMM's own memory (0007h) had the host's frames written over it, an
+ * unmapped one ended Windows with a ring-0 page fault (an outside audit:
+ * docs/notes/win386-audit-a-triage.md, C2). A push or pop that fails is
+ * not made and noted here; whoever pushed then gives the client a fault
+ * (its stack fault, 0Ch) instead, or puts the frame on the host stack */
+static int stack_bad;
+
+static u32 stack_at(struct cregs *r, u32 n, int write)
+{
+    u32 lin = stack_lin(r);
+    if (!pm_stack_sel_ok(r->ss) || !lin_user_touch(lin, n, write)) {
+        stack_bad = 1;
+        return 0;
+    }
+    return lin;
+}
+
 static void pm_push(struct cregs *r, u32 v)
 {
+    u32 a;
     if (cur_vm->client32) {
         r->esp -= 4;
-        *(u32 *)stack_lin(r) = v;
+        if ((a = stack_at(r, 4, 1)) != 0) *(u32 *)a = v;
     } else {
         if (stack_big(r)) r->esp -= 2; else SETW(r->esp, r->esp - 2);
-        *(u16 *)stack_lin(r) = (u16)v;
+        if ((a = stack_at(r, 2, 1)) != 0) *(u16 *)a = (u16)v;
     }
 }
 
 static u32 pm_pop(struct cregs *r)
 {
-    u32 v;
+    u32 v = 0, a;
     if (cur_vm->client32) {
-        v = *(u32 *)stack_lin(r);
+        if ((a = stack_at(r, 4, 0)) != 0) v = *(u32 *)a;
         r->esp += 4;
     } else {
-        v = *(u16 *)stack_lin(r);
+        if ((a = stack_at(r, 2, 0)) != 0) v = *(u16 *)a;
         if (stack_big(r)) r->esp += 2; else SETW(r->esp, r->esp + 2);
     }
     return v;
 }
+
 
 static void set_cf(struct cregs *r, int c)
 {
@@ -1486,7 +1516,7 @@ int int2f_pm(struct cregs *r)
 }
 
 /* ---- interrupts in protected mode ---- */
-static void run_hw_handler(int vec, struct cregs *intr, u32 ccs, u32 cip, u32 cds, u32 cflags);
+static int run_hw_handler(int vec, struct cregs *intr, u32 ccs, u32 cip, u32 cds, u32 cflags);
 static int pmvec_default(int vec)
 {
     return cur_vm->pmvec_sel[vec] == SEL_PMBP && cur_vm->pmvec_off[vec] == (u32)vec;
@@ -1753,19 +1783,31 @@ void dpmi_int(struct cregs *r, int vec, int hw)
      * WISPy in Schulman's Undocumented Windows ch. 4); w16 answered them
      * before any handler */
     if (!hw && vec == 0x2F && pmvec_default(vec) && int2f_pm(r)) return;
-    if (hw && !pmvec_default(vec)) {
-        /* on the host's stack, as for an interrupt in V86 mode (VX4) */
-        run_hw_handler(vec, r, r->cs, r->eip, r->ds, r->eflags);
+    /* on the host's stack, as for an interrupt in V86 mode (VX4); a
+     * vector a client set to a selector ring 3 cannot run goes to the
+     * host's handler (run_hw_handler) */
+    if (hw && !pmvec_default(vec) && run_hw_handler(vec, r, r->cs, r->eip, r->ds, r->eflags))
         return;
-    }
-    if (!pmvec_default(vec)) {
+    if (!hw && !pmvec_default(vec)) {
         /* the client's handler: an interrupt frame on its stack. A
          * software interrupt keeps the caller's IF (VX6 under Windows 3.1:
          * the handler and the frame both show the caller's flags; with
-         * IOPL 0 the handler's IRET could not set IF again anyway) */
+         * IOPL 0 the handler's IRET could not set IF again anyway). A
+         * vector that is not ring-3 code, or a stack the frame cannot go
+         * on: the client's own fault there (general protection with the
+         * selector, a stack fault), as the processor's INT would give.
+         * Before, the VMM resumed ring 0 at the vector's selector or wrote
+         * the frame wherever SS pointed (an outside audit, C1 and C2) */
+        struct cregs o = *r;
+        if (!pm_code_sel_ok(cur_vm->pmvec_sel[vec])) {
+            vxd_pm_fault(r, 13, cur_vm->pmvec_sel[vec] & 0xFFFC);
+            return;
+        }
+        stack_bad = 0;
         pm_push(r, r->eflags);
         pm_push(r, r->cs);
         pm_push(r, r->eip);
+        if (stack_bad) { *r = o; vxd_pm_fault(r, 12, 0); return; }
         r->eflags &= ~EFL_TF;
         r->cs = cur_vm->pmvec_sel[vec];
         r->eip = cur_vm->pmvec_off[vec];
@@ -1782,15 +1824,32 @@ void dpmi_int(struct cregs *r, int vec, int hw)
     pm_v86_reflect(r, vec, hw);
 }
 
+/* a frame the host's breakpoint code took from the client's stack: was
+ * every word there (stack_bad), and are the CS (and SS: ss) it returns to
+ * ones ring 3 may run with? Else the client's fault at the breakpoint,
+ * r as it was (o): before, a frame a client had written with a ring-0 CS
+ * or SS ended Windows when the VMM resumed it (an outside audit, C1) */
+static int frame_ok(struct cregs *r, const struct cregs *o, int ss)
+{
+    if (!stack_bad && pm_code_sel_ok(r->cs) && (!ss || pm_stack_sel_ok(r->ss))) return 1;
+    *r = *o;
+    if (stack_bad) vxd_pm_fault(r, 12, 0);
+    else vxd_pm_fault(r, 13, 0);
+    return 0;
+}
+
 /* A breakpoint in the host's ring-3 segment (a HLT executed there). */
 void dpmi_pmbp(struct cregs *r, u32 index)
 {
+    struct cregs o = *r;
+    stack_bad = 0;
     if (index < 256) {
         /* the default handler of INT index, reached by the client chaining
          * to it: its interrupt frame is on the stack */
         r->eip = pm_pop(r);
         r->cs = pm_pop(r);
         r->eflags = (pm_pop(r) & 0xFFFF & ~EFL_IOPL) | (r->eflags & 0xFFFF0000u);
+        if (!frame_ok(r, &o, 0)) return;
         if (index == 0x21 && is_exit(r)) { terminate_client(r); return; }
         if (index == 0x31) { dpmi_call(r); return; }
         if (index == 0x2F && int2f_pm(r)) return;
@@ -1815,6 +1874,7 @@ void dpmi_pmbp(struct cregs *r, u32 index)
         ip = pm_pop(r); cs = pm_pop(r); fl = pm_pop(r); sp = pm_pop(r); ss = pm_pop(r);
         r->eip = ip; r->cs = cs; r->eflags = (fl & 0xFFFF & ~EFL_IOPL) | (r->eflags & 0xFFFF0000u);
         r->esp = sp; r->ss = ss;
+        if (!frame_ok(r, &o, 1)) return;
         exc_default(r, exc_last, err);
         return;
     }
@@ -1828,6 +1888,7 @@ void dpmi_pmbp(struct cregs *r, u32 index)
     }
     if (index >= PMBP_API && index < PMBP_API_END) {
         u32 ip = pm_pop(r), cs = pm_pop(r);
+        if (stack_bad || !pm_code_sel_ok(cs)) { r->cs = cs; frame_ok(r, &o, 0); return; }
         vxdapi_call(r, index, ip, cs);
         return;
     }
@@ -1838,6 +1899,7 @@ void dpmi_pmbp(struct cregs *r, u32 index)
     if (index == PMBP_SAVE) {           /* 0305h's routine: called far */
         r->eip = pm_pop(r);
         r->cs = pm_pop(r);
+        frame_ok(r, &o, 0);
         return;
     }
     if (index == PMBP_RAW) {
@@ -1857,6 +1919,7 @@ void dpmi_pmbp(struct cregs *r, u32 index)
          * KRNL386 calls it with AX=0100h and expects the selector of a
          * writable alias of the LDT in AX, carry clear). Called far. */
         u32 ip = pm_pop(r), cs = pm_pop(r);
+        if (stack_bad || !pm_code_sel_ok(cs)) { r->cs = cs; frame_ok(r, &o, 0); return; }
         set_cf(r, 1);
         if (AX(r) == 0x0100) {
             if (!ldt_alias) {
@@ -1878,7 +1941,11 @@ void dpmi_pmbp(struct cregs *r, u32 index)
         err = pm_pop(r);                /* the handler's RETF took our address */
         ip = pm_pop(r); cs = pm_pop(r); fl = pm_pop(r); sp = pm_pop(r); ss = pm_pop(r);
         (void)err;
-        r->eip = ip; r->cs = cs; r->eflags = fl & 0xFFFF & ~EFL_IOPL; r->esp = sp; r->ss = ss;
+        /* (the flags' upper half as at the breakpoint, as in the other
+         * frames here: before, it was cleared, an outside audit's L4) */
+        r->eip = ip; r->cs = cs; r->eflags = (fl & 0xFFFF & ~EFL_IOPL) | (r->eflags & 0xFFFF0000u);
+        r->esp = sp; r->ss = ss;
+        frame_ok(r, &o, 1);
         return;
     }
     panic("unknown PM breakpoint %x", index);
@@ -2029,26 +2096,54 @@ static int nest_stack(struct cregs *intr, u32 *ss, u32 *sp)
  * and ES are the client's DS; interrupts off. Synchronous: returns when
  * the handler has returned. intr: the interrupted state. A nested one's
  * frame may go on another stack (nest_stack). */
-static void run_hw_handler(int vec, struct cregs *intr, u32 ccs, u32 cip, u32 cds, u32 cflags)
+/* the frame of a handler the host runs to its return: the n words w[]
+ * (w[0] first) on the host stack, or for a nested one on the stack the VM
+ * is on (nest_stack); when that is not a stack ring 3 could push the
+ * words on (stack_at), on the host stack after all */
+static void frame_push(struct cregs *p, struct cregs *intr, const u32 *w, int n)
+{
+    int i;
+    hstk_make();
+    stack_bad = 0;
+    if (nest_stack(intr, &p->ss, &p->esp)) {
+        for (i = 0; i < n; i++) pm_push(p, w[i]);
+        if (!stack_bad) return;
+        stack_bad = 0;
+    }
+    p->esp = hstk_base(intr);
+    p->ss = hstk_sel;
+    for (i = 0; i < n; i++) pm_push(p, w[i]);
+}
+
+static int run_hw_handler(int vec, struct cregs *intr, u32 ccs, u32 cip, u32 cds, u32 cflags)
 {
     struct cregs p;
+    u32 w[5];
 
-    memset(&p, 0, sizeof(p));
-    hstk_make();
-    if (!nest_stack(intr, &p.ss, &p.esp)) {
-        p.esp = hstk_base(intr);
-        p.ss = hstk_sel;
+    /* a vector a client set (0205h, INT 21h 25h) to a selector ring 3
+     * cannot run code with: the host's own handler takes the interrupt.
+     * Before, the VMM resumed the VM there: CS 08h, the VMM's own code
+     * selector, ran the client's address at ring 0 (an outside audit,
+     * C1). 0205h itself keeps whatever selector it is given, as Windows
+     * 3.1's (VX11 vec) */
+    if (!pm_code_sel_ok(cur_vm->pmvec_sel[vec])) {
+        trace("DPMI: VM %d: INT %x's vector %x:%x is not ring-3 code: the host's handler\n",
+              cur_vm->id, vec, cur_vm->pmvec_sel[vec], cur_vm->pmvec_off[vec]);
+        return 0;
     }
+    memset(&p, 0, sizeof(p));
     p.ds = p.es = cds;
-    pm_push(&p, ccs);
-    pm_push(&p, cip);
-    pm_push(&p, (cflags & 0x0FD5) | EFL_IF | 2);
-    pm_push(&p, SEL_PMBP);
-    pm_push(&p, PMBP_IRQRET);
+    w[0] = ccs;
+    w[1] = cip;
+    w[2] = (cflags & 0x0FD5) | EFL_IF | 2;
+    w[3] = SEL_PMBP;
+    w[4] = PMBP_IRQRET;
+    frame_push(&p, intr, w, 5);
     p.eflags = (cflags & 0x0FD5 & ~(EFL_TF | EFL_IF)) | 2;
     p.cs = cur_vm->pmvec_sel[vec];
     p.eip = cur_vm->pmvec_off[vec];
     hstk_run(&p);
+    return 1;
 }
 
 /* INT vec for the VMM's devices in the System VM (the VDD's INT 2Fh
@@ -2060,7 +2155,7 @@ static void run_hw_handler(int vec, struct cregs *intr, u32 ccs, u32 cip, u32 cd
 void dpmi_pm_int(int vec, struct cregs *r)
 {
     struct cregs p;
-    if (cur_vm != &sysvm || !cur_vm->pm || pmvec_default(vec)) {
+    if (cur_vm != &sysvm || !cur_vm->pm || pmvec_default(vec) || !pm_code_sel_ok(cur_vm->pmvec_sel[vec])) {
         r->ss = 0; r->esp = 0;
         v86_int(r, vec);
         return;
@@ -2091,6 +2186,12 @@ void dpmi_pm_farcall_regs(const struct cregs *in, u32 sel, u32 off, const u16 *a
 {
     struct cregs p;
     int i;
+    /* (a device's selector that ring 3 cannot run: not called) */
+    if (!pm_code_sel_ok(sel)) {
+        trace("DPMI: a far call to %x:%x: not ring-3 code\n", sel, off);
+        if (r) *r = *in;
+        return;
+    }
     p = *in;
     p.esp = hstk_base(NULL);
     p.ss = hstk_sel;
@@ -2108,6 +2209,11 @@ void dpmi_pm_farcall(u32 sel, u32 off, const u16 *args, int n, struct cregs *r)
 {
     struct cregs p;
     int i;
+    if (!pm_code_sel_ok(sel)) {
+        trace("DPMI: a far call to %x:%x: not ring-3 code\n", sel, off);
+        if (r) memset(r, 0, sizeof(*r));
+        return;
+    }
     memset(&p, 0, sizeof(p));
     p.esp = hstk_base(NULL);
     p.ss = hstk_sel;
@@ -2128,9 +2234,14 @@ void dpmi_pm_farcall(u32 sel, u32 off, const u16 *args, int n, struct cregs *r)
 /* an interrupt frame on the client's stack and CS:IP at sel:off */
 void dpmi_build_int(struct cregs *r, u32 sel, u32 off)
 {
+    struct cregs o = *r;
+    /* (not where the client's stack or the selector cannot take it) */
+    if (!pm_code_sel_ok(sel)) return;
+    stack_bad = 0;
     pm_push(r, r->eflags & ~EFL_IOPL);
     pm_push(r, r->cs);
     pm_push(r, r->eip);
+    if (stack_bad) { *r = o; return; }
     /* IF stays as it was: with IOPL 0 the routine's IRET cannot set it
      * again, and the VM would go on with interrupts off (UNVERIFIED what
      * Windows 3.1 does; KERNEL's Ctrl+Alt+Del procedure is short) */
@@ -2149,8 +2260,7 @@ int dpmi_v86_hook(struct cregs *r, int vec, int hw)
      * their handlers (VX4 looked at INT 08h only), and whether the flags
      * they return (INT 24h's AL, INT 23h's CF) come back to V86 mode */
     (void)hw;
-    run_hw_handler(vec, r, cur_vm->last_cs, cur_vm->last_ip, cur_vm->last_ds, r->eflags);
-    return 1;
+    return run_hw_handler(vec, r, cur_vm->last_cs, cur_vm->last_ip, cur_vm->last_ds, r->eflags);
 }
 
 /* ---- the PS/2 pointing device handler (INT 15h AX=C207h) ----
@@ -2229,20 +2339,14 @@ void dpmi_ps2cb(struct cregs *r)
      * mouse over CodeView ended the emulator ("IRET: Illegal descriptor
      * type 12": MOUSE.DRV's code selector named a type 0Ch descriptor
      * in the DOS VM's LDT) */
-    if (cur_vm != &sysvm || !cur_vm->pm || !ps2_sel) return;
+    if (cur_vm != &sysvm || !cur_vm->pm || !ps2_sel || !pm_code_sel_ok(ps2_sel)) return;
     memset(&p, 0, sizeof(p));
-    hstk_make();
-    if (!nest_stack(r, &p.ss, &p.esp)) {
-        p.esp = hstk_base(r);
-        p.ss = hstk_sel;
+    {
+        u32 w[6];
+        w[0] = status; w[1] = x; w[2] = y; w[3] = z; w[4] = SEL_PMBP; w[5] = PMBP_IRQRET;
+        frame_push(&p, r, w, 6);
     }
     p.ds = p.es = cur_vm->last_ds;
-    pm_push(&p, status);
-    pm_push(&p, x);
-    pm_push(&p, y);
-    pm_push(&p, z);
-    pm_push(&p, SEL_PMBP);
-    pm_push(&p, PMBP_IRQRET);
     p.eflags = (r->eflags & 0x0FD5 & ~(EFL_TF | EFL_IF)) | 2;
     p.cs = ps2_sel;
     p.eip = ps2_off;
@@ -2295,22 +2399,23 @@ static void rmcb_call(struct cregs *r, u32 n)
     s->ip = (u16)r->eip; s->cs = (u16)r->cs; s->sp = (u16)r->esp; s->ss = (u16)r->ss;
     /* DS for this call only (a nested client EXECed after callbacks ran
      * got the same selectors as under Windows 3.1 so: DPMIPRB N) */
+    /* (0303h keeps whatever DS:SI it is given, as it keeps vectors: a
+     * procedure ring 3 cannot run ends the VM as a callback freed would,
+     * never runs at ring 0: an outside audit, C1) */
+    if (!pm_code_sel_ok(DP.rmcb[n].sel)) { rm_bad(r, "a real-mode callback's procedure is not ring-3 code"); return; }
     if ((rsel = ldt_alloc(1)) == 0) { rm_bad(r, "no selector for a callback"); return; }
     set_desc(ldt_desc(rsel), (r->ss & 0xFFFF) << 4, 0xFFFF, 0xF2, 0);
     memset(&p, 0, sizeof(p));
-    hstk_make();
-    if (!nest_stack(r, &p.ss, &p.esp)) {
-        p.esp = hstk_base(r);
-        p.ss = hstk_sel;
+    {
+        u32 w[3];
+        w[0] = (r->eflags & 0x0FD5 & ~EFL_TF) | 2; w[1] = SEL_PMBP; w[2] = PMBP_IRQRET;
+        frame_push(&p, r, w, 3);
     }
     p.eax = r->eax; p.ebx = r->ebx; p.ecx = r->ecx; p.edx = r->edx; p.ebp = r->ebp;
     p.ds = rsel;
     p.esi = r->esp & 0xFFFF;
     p.es = DP.rmcb[n].ssel;
     p.edi = DP.rmcb[n].soff;
-    pm_push(&p, (r->eflags & 0x0FD5 & ~EFL_TF) | 2);
-    pm_push(&p, SEL_PMBP);
-    pm_push(&p, PMBP_IRQRET);
     p.eflags = (r->eflags & 0x0FD5 & ~(EFL_TF | EFL_IF)) | 2;
     p.cs = DP.rmcb[n].sel;
     p.eip = DP.rmcb[n].off;
@@ -2326,15 +2431,20 @@ static void rmcb_call(struct cregs *r, u32 n)
 }
 
 /* a selector a raw switch may load (0 for DS and ES) */
-static int raw_sel_ok(u32 sel, int code, int null_ok)
+static int raw_sel_ok(u32 sel, int code, int stack, int null_ok)
 {
     u8 *d;
     sel &= 0xFFFF;
     if (!(sel & ~3u)) return null_ok;
     if ((sel & 3) != 3 || !sel_present(sel) || sel == SEL_PMBP) return 0;
+    /* CS and SS: as the processor takes them at ring 3 (before, the
+     * GDT's ring-0 selectors with RPL 3 passed: an outside audit, C1) */
+    if (code) return pm_code_sel_ok(sel);
+    if (stack) return pm_stack_sel_ok(sel);
     d = (sel & 4) ? ldt_desc(sel) : gdt + (sel & ~7u);
     if (!(d[5] & 0x10)) return 0;
-    return code ? (d[5] & 0x08) != 0 : (d[5] & 0x08) == 0 || (d[5] & 0x02);
+    if ((d[5] & 0x08) && !(d[5] & 0x02)) return 0;             /* execute-only code */
+    return (d[5] & 0x0C) == 0x0C || ((d[5] >> 5) & 3) == 3;    /* conforming, or DPL 3 */
 }
 
 /* the breakpoint W386_BP_DPMIRM: which entry by the segment */
@@ -2370,8 +2480,8 @@ void dpmi_rm_entry(struct cregs *r)
     if (k != W386_DPMIRM_RAW) { rmcb_call(r, k - W386_DPMIRM_CB); return; }
     /* 0306h, real to protected mode (jumped to): AX DS, CX ES, DX SS,
      * (E)BX (E)SP, SI CS, (E)DI (E)IP; FS and GS 0 */
-    if (!cur_vm->pm || !raw_sel_ok(SI(r), 1, 0) || !raw_sel_ok(DX(r), 0, 0)
-        || !raw_sel_ok(AX(r), 0, 1) || !raw_sel_ok(CX(r), 0, 1)) { rm_bad(r, "a raw switch to bad selectors"); return; }
+    if (!cur_vm->pm || !raw_sel_ok(SI(r), 1, 0, 0) || !raw_sel_ok(DX(r), 0, 1, 0)
+        || !raw_sel_ok(AX(r), 0, 0, 1) || !raw_sel_ok(CX(r), 0, 0, 1)) { rm_bad(r, "a raw switch to bad selectors"); return; }
     n = *r;
     n.ds = AX(r); n.es = CX(r); n.ss = DX(r); n.cs = SI(r);
     n.esp = cur_vm->client32 ? r->ebx : BX(r);
@@ -2383,7 +2493,9 @@ void dpmi_rm_entry(struct cregs *r)
 
 void dpmi_exception(struct cregs *r, int vec, u32 err)
 {
-    if (vec < 32 && cur_vm->excvec_sel[vec]) {
+    /* (a handler 0203h was given a selector ring 3 cannot run: as if
+     * there were none, never ring 0 at its address: an outside audit, C1) */
+    if (vec < 32 && cur_vm->excvec_sel[vec] && pm_code_sel_ok(cur_vm->excvec_sel[vec])) {
         /* the DPMI 0.9 exception frame: return address, error code, IP,
          * CS, FLAGS, SP, SS (words for a 16-bit client), on the host's
          * locked stack (DPMI 0.9: exception handlers are called on a
@@ -2429,17 +2541,23 @@ static void exc_default(struct cregs *r, int vec, u32 err)
         r->eflags &= ~EFL_TF;
         return;
     }
-    if (vec < 8 && !pmvec_default(vec)) {
+    if (vec < 8 && !pmvec_default(vec) && pm_code_sel_ok(cur_vm->pmvec_sel[vec])) {
         /* no exception handler: exceptions 0-7 go to the client's
-         * protected-mode interrupt handler (DPMI 0.9) */
+         * protected-mode interrupt handler (DPMI 0.9); a frame its stack
+         * cannot take: as without a handler */
+        struct cregs o = *r;
         if (dpmi_verbose) trace("[EXC %x -> INT %x at %x:%x]", vec, vec, r->cs, r->eip);
+        stack_bad = 0;
         pm_push(r, r->eflags & ~EFL_IOPL);
         pm_push(r, r->cs);
         pm_push(r, r->eip);
-        r->eflags &= ~(EFL_IF | EFL_TF);
-        r->cs = cur_vm->pmvec_sel[vec];
-        r->eip = cur_vm->pmvec_off[vec];
-        return;
+        if (!stack_bad) {
+            r->eflags &= ~(EFL_IF | EFL_TF);
+            r->cs = cur_vm->pmvec_sel[vec];
+            r->eip = cur_vm->pmvec_off[vec];
+            return;
+        }
+        *r = o;
     }
     if (cur_vm != &sysvm) {
         /* Windows 3.1 in a DOS box (DPMIPRB G16, G32): a general protection

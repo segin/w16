@@ -237,6 +237,10 @@ int map_page_noflush(u32 lin, u32 phys, u32 flags);
 u32 lin_to_phys(u32 lin);
 u32 lin_to_phys_x(u32 lin);          /* ~0: not present */
 int lin_user_ok(u32 lin, u32 len, int write);   /* ring 3 could reach it all */
+int lin_user_touch(u32 lin, u32 len, int write);    /* the same, a hooked V86 page mapped first */
+int pm_code_sel_ok(u32 sel);            /* ring 3 may run with it in CS */
+int pm_stack_sel_ok(u32 sel);           /* ... in SS */
+int io_trap_bit_on(u32 port);           /* the port is trapped */
 u32 vmm_pdir_entry(u32 i, u32 v);   /* set a page directory entry; the old one */
 u32 vmm_pdir_entry_get(u32 i);
 void make_user(u32 lin, u32 size);
@@ -458,6 +462,7 @@ u32 sel_base(u32 sel);
 int seg_32(u32 sel);
 int sel_present(u32 sel);                /* a code segment's D bit, a stack's B bit */
 u8 *cl_ptr(u32 sel, u32 off, u32 len, int write);   /* the client's sel:off, or NULL */
+int cl_sel_ok(u32 sel);                  /* cl_ptr's test of the selector */
 void sel_gone(struct cregs *r, u32 sel);            /* freed: out of r's segment registers */
 int dpmi_dosmem(struct cregs *r);   /* INT 21h 48h, 49h, 4Ah from protected mode */
 int pm_v86_reflect(struct cregs *r, int vec, int hw);

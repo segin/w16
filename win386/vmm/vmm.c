@@ -45,6 +45,44 @@ void io_trap_bit(u32 port, int on)
     else tss.iomap[port >> 3] &= (u8)~(1 << (port & 7));
 }
 
+/* is port trapped (its bit set: an IN, OUT, INS or OUTS to it from V86
+ * mode or ring 3 raises #GP) */
+int io_trap_bit_on(u32 port)
+{
+    return port <= 0xFFFF && (tss.iomap[port >> 3] & (1 << (port & 7)));
+}
+
+/* a selector's descriptor, NULL for a null selector or an index past its
+ * table */
+static u8 *sel_desc(u32 sel)
+{
+    sel &= 0xFFFF;
+    if (!(sel & ~3u)) return NULL;
+    if (sel & 4) return sel < ldt_limit + 1 ? ldt + (sel & ~7u) : NULL;
+    return (sel >> 3) < GDT_ENTRIES ? gdt + (sel & ~7u) : NULL;
+}
+
+/* Could the processor return to ring 3 with sel in CS (an IRETD from ring
+ * 0 with RPL 3): present code, DPL 3 or conforming. The VMM builds frames
+ * from selectors a client gave it (DPMI 0203h, 0205h, 0303h, INT 21h 25h,
+ * the frames its handlers return through), and resuming with a ring-0
+ * one would run the client's code at ring 0 */
+int pm_code_sel_ok(u32 sel)
+{
+    u8 *d = sel_desc(sel);
+    if (!d || (sel & 3) != 3) return 0;
+    if (!(d[5] & 0x80) || (d[5] & 0x18) != 0x18) return 0;
+    return (d[5] & 4) || ((d[5] >> 5) & 3) == 3;
+}
+
+/* the same for SS at ring 3: present writable data of DPL 3 */
+int pm_stack_sel_ok(u32 sel)
+{
+    u8 *d = sel_desc(sel);
+    if (!d || (sel & 3) != 3) return 0;
+    return (d[5] & 0x9A) == 0x92 && ((d[5] >> 5) & 3) == 3;
+}
+
 static void tss_set_esp0(u32 v)
 {
     tss.esp0 = v;
@@ -388,6 +426,20 @@ int lin_user_ok(u32 lin, u32 len, int write)
     return 1;
 }
 
+/* lin_user_ok for an access the VMM makes in the client's place (the
+ * frames it pushes on a client's stack, string I/O): a hooked V86 page
+ * that is not mapped yet is mapped first (Hook_V86_Page: the VMM's own
+ * access would have faulted there and been retried) */
+int lin_user_touch(u32 lin, u32 len, int write)
+{
+    u32 a, end;
+    if (lin_user_ok(lin, len, write)) return 1;
+    if (!len || (end = lin + len - 1) < lin || end >= 0x110000) return 0;
+    for (a = lin & ~0xFFFu; a <= end; a += 4096)
+        if (!lin_user_ok(a, 1, write)) memsvc_page_fault(a, write ? 2 : 0, NULL);
+    return lin_user_ok(lin, len, write);
+}
+
 /* lin_to_phys, ~0 when the page is not present (physical page 0 is) */
 u32 lin_to_phys_x(u32 lin)
 {
@@ -553,6 +605,11 @@ void exec_v86(struct cregs *v)
     /* after k_longjmp only memory (c, through EBP/ESP) is trustworthy:
      * scratch registers holding v or anything else are gone */
     volatile struct execctx c;
+    /* protected-mode code the VMM runs to its return (a handler on the
+     * host stack): never with a ring-0 or non-code CS (dpmi.c checks the
+     * client's selectors before; this is the last line) */
+    if (!(v->eflags & EFL_VM) && (!pm_code_sel_ok(v->cs) || !pm_stack_sel_ok(v->ss)))
+        panic("running PM code at %x:%x ss %x: not a ring-3 code and stack segment", v->cs, v->eip, v->ss);
     c.v = v;
     c.prev = cur_exec;
     c.saved_esp0 = kesp0;
@@ -1323,15 +1380,12 @@ void __cdecl trap(struct tframe *f)
             { tk_count[TK_EXC]++; vxd_pm_fault(r, vec, f->err); }
     } else
         software_int(r, vec);           /* through a DPL 3 gate */
-    if (!(r->eflags & EFL_VM)) {
-        /* catch a bad state before the processor does (a GDT index past
-         * the table: its first descriptor, the null one, fails the test) */
-        u8 *d = (r->cs & 4) ? ldt + (r->cs & ~7u)
-              : ((r->cs >> 3) < GDT_ENTRIES ? gdt + (r->cs & ~7u) : gdt);
-        if ((r->cs & 3) != 3 || !(d[5] & 0x80) || (d[5] & 0x18) != 0x18
-            || (!(d[5] & 4) && ((d[5] >> 5) & 3) != 3))
-            panic("resuming PM at %x:%x with a bad CS (access %x) after vector %x err %x from %x:%x",
-                  r->cs, r->eip, d[5], vec, f->err, f->cs, f->eip);
+    if (!(r->eflags & EFL_VM) && (!pm_code_sel_ok(r->cs) || !pm_stack_sel_ok(r->ss))) {
+        /* catch a bad state before the processor does (dpmi.c turns the
+         * ones a client can make into its own faults first) */
+        u8 *d = sel_desc(r->cs);
+        panic("resuming PM at %x:%x ss %x with a bad CS or SS (access %x) after vector %x err %x from %x:%x",
+              r->cs, r->eip, r->ss, d ? d[5] : 0, vec, f->err, f->cs, f->eip);
     }
     vmm_build_int_pending(r);
     if (vpicd) vpicd->resume();         /* virtual interrupts VPICD has pending */
