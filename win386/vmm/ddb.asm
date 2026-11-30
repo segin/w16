@@ -1,8 +1,8 @@
 ; ddb.asm - the VMM's Device Descriptor Block, as in Windows 3.1's WIN386
 ; module: name "VMM", device ID 0001h, version 3.10, SDK 3.10, init order 0.
 ; Layout: Windows 3.1 DDK (VxD_Desc_Block), checked against the reference
-; (docs/win386-vxds.md). The service table (242 services in 3.1) is still
-; empty: ARCHITECTURE.md 12.4.
+; (docs/win386-vxds.md). The service table (242 services in 3.1) is filled
+; in by vxd.c (vxd_init): its stubs are made there.
 
         bits 32
 

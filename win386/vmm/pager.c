@@ -155,8 +155,42 @@ static void slot_free(u32 s)
  * that many pages go in one DOS call (one page per call made paging a
  * program larger than the memory too slow: bigmem e128) */
 
+/* A transfer is under way (its DOS calls): a page fault while it runs (a
+ * hardware interrupt's handler in the VM touching a page that is out) may
+ * not start another. DOS is not reentrant, and the inner one's seek moved
+ * the file's one pointer between the outer one's seek and its read or
+ * write: the outer one then read or wrote the wrong slot. Windows 3.1 asks
+ * interrupt handlers to lock what they touch (DPMI 0600h; KRNL386
+ * page-locks its fixed memory), so a valid program never pages in there;
+ * w16 now refuses the nested transfer (the fault is the client's) rather
+ * than corrupt DOS or the file (an outside audit, C5) */
+static int swap_busy;
+
+/* is MS-DOS busy in the current VM (its InDOS flag, the byte after the
+ * swappable data area's first: MS-DOS Programmer's Reference, 5D06h)?
+ * Paging I/O is not valid then (PageSwap_Test_IO_Valid) */
+static int dos_busy(void)
+{
+    return info->sda_lin && *(u8 *)(info->sda_lin + 1) != 0;
+}
+
 /* n pages (phys[]) of the file from slot on, in or out */
+static int swap_io_dos(u32 slot, const u32 *phys, u32 n, int write);
 static int swap_io(u32 slot, const u32 *phys, u32 n, int write)
+{
+    int r;
+    static int told;
+    if (swap_busy) {
+        if (!told++) trace("VMM: a page fault during paging I/O: not paged (a handler touched pageable memory)\n");
+        return 0;
+    }
+    swap_busy = 1;
+    r = swap_io_dos(slot, phys, n, write);
+    swap_busy = 0;
+    return r;
+}
+
+static int swap_io_dos(u32 slot, const u32 *phys, u32 n, int write)
 {
     u32 *pt = (u32 *)phys_to_lin(cur_vm->ptab_phys) + (win_lin >> 12);
     u32 old[WIN_MAX], i;
@@ -402,6 +436,9 @@ int pager_drop(u32 lin)
     }
     if (!(e & 1) && (e & PTE_TRANSIT)) {
         *pte = (e & ~(PTE_TRANSIT | 0xFFu)) | (e & 6) | 1;  /* its write is dropped when it ends */
+        /* (present again: the caller frees it, as one present; before,
+         * it stayed counted resident: an outside audit, M4) */
+        if (resident) resident--;
         return 0;
     }
     if (!(e & 1)) {                     /* never used */
@@ -463,6 +500,9 @@ int pager_lock(u32 lin, u32 size, int lock)
     u32 a, end;
     struct lock *k;
     if (!size) return 1;
+    /* (a range past 4 GB fails: before, it wrapped and the loop went over
+     * the whole address space, an outside audit's M2) */
+    if (lin + size - 1 < lin) return 0;
     end = (lin + size - 1) & ~0xFFFu;
     for (a = lin & ~0xFFFu; ; a += 4096) {
         u32 *pte = pte_of(a);
@@ -475,7 +515,14 @@ int pager_lock(u32 lin, u32 size, int lock)
                     k->next = locks[(a >> 12) & 63];
                     locks[(a >> 12) & 63] = k;
                 }
-                if (k) k->count++;
+                if (!k) {
+                    /* no memory to count the lock: the pages locked so
+                     * far unlocked again, and a failure (before, it
+                     * succeeded with the page not locked: M2) */
+                    if (a != (lin & ~0xFFFu)) pager_lock(lin & ~0xFFFu, a - (lin & ~0xFFFu), 0);
+                    return 0;
+                }
+                k->count++;
             } else if ((k = lock_find(a)) != NULL && k->count && !--k->count) {
                 struct lock **pp;
                 for (pp = &locks[(a >> 12) & 63]; *pp != k; pp = &(*pp)->next)
@@ -574,7 +621,9 @@ int pager_service(u32 dev, u32 svc, struct svcregs *s)
         else s->eflags |= EFL_CF;
         break;
     case 2:                             /* PageSwap_Test_IO_Valid */
-        if (nslots) s->eflags &= ~EFL_CF;
+        /* (carry also while a transfer runs or DOS is busy in this VM:
+         * paging could not be done then; C5) */
+        if (nslots && !swap_busy && !dos_busy()) s->eflags &= ~EFL_CF;
         else s->eflags |= EFL_CF;
         break;
     }

@@ -1,0 +1,24 @@
+; what the clock takes of the processor (busy counts) and a repaint's time
+setdate 03/14/1993
+settime 10:09:20.00
+busy 10000
+run CLOCK.EXE
+wait 2000
+busy 10000
+paintbench 20
+movewin 10 10 400 400
+wait 2000
+busy 10000
+paintbench 20
+cmd 1
+wait 2000
+busy 10000
+paintbench 20
+syscmd F020
+wait 2000
+busy 10000
+syscmd F120
+wait 1000
+close
+wait 1000
+busy 10000

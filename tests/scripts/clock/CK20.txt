@@ -1,0 +1,15 @@
+; minimized: the icon shows the new minute soon after it comes (time runs)
+setdate 03/14/1993
+settime 10:09:20.00
+run CLOCK.EXE
+wait 2000
+syscmd F020
+wait 3000
+snap C:\I1.BMP
+wait 50000
+time
+snap C:\I2.BMP
+syscmd F120
+wait 1000
+close
+wait 1000

@@ -59,6 +59,8 @@ static u32 cb_next = VM_CB_RESERVED;    /* _Allocate_Device_CB_Area */
 
 struct vmev { struct vmev *next; struct vm *vm; void (*fn)(struct vm *, void *); void *arg; };
 static struct vmev *events;             /* VM events (vm_event) */
+static void devev_run(struct vm *v, void *arg);
+static void crit_gone(struct vm *v);
 static struct vm *boost;                /* a VM with events: next to run */
 static int resched;
 static struct vm *cwd_owner;            /* the VM DOS's current directory is (vm_dos_cwd) */
@@ -371,7 +373,12 @@ struct vm *vm_create(void)
             pt[a >> 12] = pg | 7;
             own[(a - priv_start) >> 12] = pg;
         }
-        if (!own) a = priv_start;
+        if (!own) {
+            /* (the run back too: before, it was lost, some 600 KB each
+             * time: an outside audit, M10) */
+            if (run) for (a = priv_start; a < priv_end; a += 4096) page_free(run + (a - priv_start));
+            a = priv_start;
+        }
     }
     if (!pt || a < priv_end) {
         if (pt) {
@@ -530,9 +537,15 @@ void vm_destroy(struct vm *v)
     {   /* its events */
         struct vmev **ep, *e;
         for (ep = &events; (e = *ep) != NULL; )
-            if (e->vm == v) { *ep = e->next; kfree(e); } else ep = &e->next;
+            if (e->vm == v) {
+                *ep = e->next;
+                if (e->fn == devev_run) kfree(e->arg);  /* (a device's event: M9) */
+                kfree(e);
+            } else ep = &e->next;
         if (boost == v) boost = NULL;
     }
+    crit_gone(v);
+    vxd_nest_drop(v);
     if (vm_focus == v) vm_focus = &sysvm;
     if (cwd_owner == v) cwd_owner = NULL;
     trace("VMM: VM %d destroyed\n", v->id);
@@ -558,8 +571,10 @@ static int runnable(struct vm *v)
 static void dos_frames_check(struct cregs *r)
 {
     struct vm *v = cur_vm;
+    /* (in 32 bits: SP FFFAh and above wrapped to 0-5, and every SP was
+     * above it: an outside audit, L5) */
     while (v->ndos && (r->eflags & EFL_VM) && (u16)r->ss == v->dos_ss[v->ndos - 1]
-           && (u16)r->esp >= (u16)(v->dos_sp[v->ndos - 1] + 6))
+           && (u32)(u16)r->esp >= (u32)v->dos_sp[v->ndos - 1] + 6)
         v->ndos--;
 }
 
@@ -934,10 +949,15 @@ static int event_service(u32 svc, struct svcregs *s)
         vm_event(v, devev_run, d);
         s->esi = (u32)d;
         return 1;
-    case 0x12: case 0x13: case 0x15:    /* Cancel_*: ESI the handle (0: nothing) */
-        if (s->esi) ((struct devev *)s->esi)->cancelled = 1;
-        s->esi = 0;
+    case 0x12: case 0x13: case 0x15: {  /* Cancel_*: ESI the handle (0: nothing) */
+        /* only an event still waiting (the DDK: never one whose callback
+         * has run; before, such a handle's memory, freed then, was written
+         * to), and ESI kept (the DDK: Uses Flags; an outside audit, M9) */
+        struct vmev *e;
+        for (e = events; e; e = e->next)
+            if (e->fn == devev_run && e->arg == (void *)s->esi) { ((struct devev *)e->arg)->cancelled = 1; break; }
         return 1;
+    }
     }
     return 0;
 }
@@ -1195,15 +1215,32 @@ static void crit_claim(u32 n)
     crit_count += n;
 }
 
+static void crit_free(void);
+
 static void crit_release(u32 n)
+{
+    if (crit_owner != cur_vm || !n) return;
+    if (n < crit_count) { crit_count -= n; return; }
+    cur_vm->exec_prio -= CRIT_BOOST;
+    crit_free();
+}
+
+/* a VM that is destroyed holding the critical section gives it up: its
+ * control block is used again for the next VM, which would have held it
+ * without ever claiming it, and every claim waited on that VM for good
+ * (an outside audit, H7) */
+static void crit_gone(struct vm *v)
+{
+    if (crit_owner == v) crit_free();
+}
+
+/* no owner now; the most recent Call_When_Not_Critical callback runs */
+static void crit_free(void)
 {
     struct vmcb *c;
     struct svcregs s;
-    if (crit_owner != cur_vm || !n) return;
-    if (n < crit_count) { crit_count -= n; return; }
     crit_count = 0;
     crit_owner = NULL;
-    cur_vm->exec_prio -= CRIT_BOOST;
     resched = 1;
     /* the most recent Call_When_Not_Critical callback, removed as called */
     if ((c = notcrit_cbs) != NULL) {

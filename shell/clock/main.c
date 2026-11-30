@@ -24,8 +24,10 @@
  *   resources for Clock. Close other applications and try again." in a
  *   system-modal box titled Clock and does not start.
  * - A second Clock activates the first and ends.
- * - The timer ticks every second; minimized the clock shows minutes and
- *   is redrawn far less often (UNVERIFIED: here once a minute).
+ * - The original reads the time every 450 ms; minimized, in steps that
+ *   shorten towards the next minute (aim_timer). Here the timer is aimed
+ *   at the next second, or minimized at the next minute.
+ * - When Windows ends it writes CLOCK.INI as on exit (WM_ENDSESSION).
  */
 #include "clock.h"
 
@@ -34,7 +36,7 @@ HWND g_wnd;
 OPTIONS g_opt;
 LOGFONT g_lf;
 HBRUSH g_brshadow, g_brface, g_brteal;
-HPEN g_pnhand, g_pnshadow, g_pnface, g_pncyan, g_pnred;
+HPEN g_pnhand, g_pnface, g_pncyan, g_pnred;
 int g_aspv, g_asph;
 
 static char s_class[] = "Clock";
@@ -44,7 +46,6 @@ static char s_sect[] = "Clock";
 static HMENU menu;
 static CLOCKTIME now;
 static BOOL started;                    /* the window is up: save on exit */
-static BOOL timer_icon;                 /* the timer runs at the icon rate */
 
 #define TIMER_ID 1
 
@@ -55,20 +56,30 @@ static DWORD dos_time(void);
 static DWORD dos_date(void);
 #pragma aux dos_date = "mov ah, 2Ah" "int 21h" value [cx dx] modify [ax];
 
+/* The date, then the time: midnight can have come between the two only
+   if the time is 00:00, and only then is the date read again (until it
+   stays the same), so a day's date never goes with the next day's time.
+   Two DOS calls a second, not three: each is a switch to real mode in
+   Standard mode. */
 void time_now(CLOCKTIME *t)
 {
-    DWORD d1, tm, d2;
-    do {
-        d1 = dos_date();
+    DWORD d = dos_date(), tm, d2;
+    for (;;) {
         tm = dos_time();
+        if (HIWORD(tm) != 0)            /* hour and minute not 00:00 */
+            break;
         d2 = dos_date();
-    } while (d1 != d2);
+        if (d2 == d)
+            break;
+        d = d2;
+    }
     t->hour = HIBYTE(HIWORD(tm));
     t->minute = LOBYTE(HIWORD(tm));
     t->second = HIBYTE(LOWORD(tm));
-    t->year = (int)HIWORD(d2);
-    t->month = HIBYTE(LOWORD(d2));
-    t->day = LOBYTE(LOWORD(d2));
+    t->hundredths = LOBYTE(LOWORD(tm));
+    t->year = (int)HIWORD(d);
+    t->month = HIBYTE(LOWORD(d));
+    t->day = LOBYTE(LOWORD(d));
 }
 
 /* ---- colours ---- */
@@ -79,7 +90,6 @@ static void make_colors(void)
     g_brface = CreateSolidBrush(GetSysColor(COLOR_BTNFACE));
     g_brteal = CreateSolidBrush(RGB(0, 128, 128));
     g_pnhand = CreatePen(PS_SOLID, 1, GetSysColor(COLOR_WINDOWTEXT));
-    g_pnshadow = CreatePen(PS_SOLID, 1, GetSysColor(COLOR_BTNSHADOW));
     g_pnface = CreatePen(PS_SOLID, 1, GetSysColor(COLOR_BTNFACE));
     g_pncyan = CreatePen(PS_SOLID, 1, RGB(0, 255, 255));
     g_pnred = CreatePen(PS_SOLID, 1, RGB(255, 0, 0));
@@ -91,7 +101,6 @@ static void free_colors(void)
     DeleteObject(g_brface);
     DeleteObject(g_brteal);
     DeleteObject(g_pnhand);
-    DeleteObject(g_pnshadow);
     DeleteObject(g_pnface);
     DeleteObject(g_pncyan);
     DeleteObject(g_pnred);
@@ -261,14 +270,35 @@ static void set_topmost(BOOL on)
     set_menu_checks();
 }
 
+/* The timer is aimed, from the time t just read, at just after the next
+   second, or minimized at the next minute in steps of at most 6 s (a
+   time set from outside shows as soon as in 3.1). A fixed 1000 ms timer
+   runs a little slow (USER's 55 ms ticks: 1044 ms here), so a second
+   was skipped about every 23 s and shown up to a second late; a fixed
+   60 s one left the icon up to a minute behind. Windows 3.1's Clock
+   (observed: its SetTimer calls and time reads, [w16] trace and
+   int21log) ticks every 450 ms, and minimized starts with 20 s and then
+   shortens the steps towards the minute (6100, 5500 ... 200 ms), so
+   its icon is up to 20 s late after minimizing and changes within
+   0.2 s of the minute afterwards. Here: one tick per change, on time.
+   SetTimer on the same window and ID replaces the timer (no new one
+   is taken, so it cannot run out of timers). */
+static void aim_timer(const CLOCKTIME *t)
+{
+    UINT ms = (100 - t->hundredths) * 10 + 20;
+    if (IsIconic(g_wnd)) {
+        ms += (59 - t->second) * 1000u;
+        if (ms > 6000)                  /* a time set meanwhile is shown */
+            ms = 6000;                  /* within 6 s (3.1: 6.1 s) */
+    }
+    SetTimer(g_wnd, TIMER_ID, ms, NULL);
+}
+
 static void start_timer(void)
 {
-    BOOL ic = IsIconic(g_wnd);
-    if (ic != timer_icon || !started) {
-        KillTimer(g_wnd, TIMER_ID);
-        timer_icon = ic;
-        SetTimer(g_wnd, TIMER_ID, ic ? 60000u : 1000u, NULL);
-    }
+    CLOCKTIME t;
+    time_now(&t);
+    aim_timer(&t);
 }
 
 static void relayout(void)
@@ -324,9 +354,21 @@ static void command(UINT id)
 
 /* ---- painting ---- */
 
+static BOOL same_day(const CLOCKTIME *a, const CLOCKTIME *b)
+{
+    return a->day == b->day && a->month == b->month && a->year == b->year;
+}
+
 static void paint(HDC dc)
 {
+    CLOCKTIME old = now;
     time_now(&now);                     /* the timer may be a minute away */
+    /* the day changed since the last tick (a paint can come before the
+       timer: WM_PAINT is taken before WM_TIMER): the digital face is
+       laid out for the new date and drawn whole again, as 3.1's is
+       (observed; the date was clipped to the old one's width before) */
+    if (!same_day(&old, &now) && !g_opt.analog)
+        relayout();
     set_title();
     if (IsIconic(g_wnd)) {
         if (g_opt.analog) {
@@ -343,15 +385,14 @@ static void paint(HDC dc)
     }
 }
 
-static void tick(void)
+/* what changed since old (now just read) drawn */
+static void draw_tick(CLOCKTIME old)
 {
-    CLOCKTIME old = now;
     HDC dc;
-    time_now(&now);
     if (old.second == now.second && old.minute == now.minute && old.hour == now.hour &&
-        old.day == now.day && old.month == now.month && old.year == now.year)
+        same_day(&old, &now))
         return;
-    if (old.day != now.day || old.month != now.month || old.year != now.year) {
+    if (!same_day(&old, &now)) {
         set_title();
         if (!g_opt.analog) {
             relayout();
@@ -375,6 +416,14 @@ static void tick(void)
         digi_paint(dc, &now, FALSE);
     }
     ReleaseDC(g_wnd, dc);
+}
+
+static void tick(void)
+{
+    CLOCKTIME old = now;
+    time_now(&now);
+    draw_tick(old);
+    aim_timer(&now);
 }
 
 /* ---- the window ---- */
@@ -405,6 +454,16 @@ LRESULT FAR PASCAL __export ClockWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         break;
     case WM_TIMER:
         tick();
+        return 0;
+    case WM_TIMECHANGE:                 /* the time was set: shown now */
+        if (started)
+            tick();
+        return 0;
+    case WM_ENDSESSION:
+        /* Windows ends: no WM_DESTROY comes; 3.1's Clock writes CLOCK.INI
+           here as on exit (observed: SNAP's exitwin) */
+        if (wp && started)
+            save_settings();
         return 0;
     case WM_COMMAND:
         command(wp);

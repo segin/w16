@@ -72,6 +72,8 @@ global %1
         ret
 %endmacro
 
+        CCALL __HeapAllocate, 4Fh, 2
+        CCALL __HeapFree, 51h, 2
         CCALL __PageAllocate, 53h, 8
         CCALL __PageReAllocate, 54h, 3
         CCALL __PageFree, 55h, 2

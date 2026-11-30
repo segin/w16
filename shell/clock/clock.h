@@ -60,12 +60,12 @@ extern LOGFONT g_lf;                    /* the digital font (face, pitch...) */
 
 /* system colours as the clock uses them (main.c) */
 extern HBRUSH g_brshadow, g_brface, g_brteal;
-extern HPEN g_pnhand, g_pnshadow, g_pnface, g_pncyan, g_pnred;
+extern HPEN g_pnhand, g_pnface, g_pncyan, g_pnred;
 extern int g_aspv, g_asph;              /* pixels per 100 mm */
 
 /* ---- the time ---- */
 typedef struct {
-    int hour, minute, second;
+    int hour, minute, second, hundredths;
     int day, month, year;
 } CLOCKTIME;
 

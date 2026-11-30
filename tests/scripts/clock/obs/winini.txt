@@ -1,0 +1,32 @@
+; WM_WININICHANGE: which sections the clock reads again, and repaints
+setdate 03/14/1993
+run CLOCK.EXE
+freeze 10:09:30.50 1500
+blank 0 470 1 471
+wininichange intl
+freeze 10:09:30.50 1000
+blank 0 470 1 471
+wininichange colors
+freeze 10:09:30.50 1000
+blank 0 470 1 471
+wininichange -
+freeze 10:09:30.50 1000
+blank 0 470 1 471
+wininichange windows
+freeze 10:09:30.50 1000
+blank 0 470 1 471
+wininichange fonts
+freeze 10:09:30.50 1000
+blank 0 470 1 471
+wininichange Clock
+freeze 10:09:30.50 1000
+cmd 1
+freeze 10:09:30.50 1000
+blank 0 470 1 471
+wininichange colors
+freeze 10:09:30.50 1000
+blank 0 470 1 471
+wininichange intl
+freeze 10:09:30.50 1000
+close
+wait 1000
