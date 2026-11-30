@@ -371,7 +371,12 @@ struct vm *vm_create(void)
             pt[a >> 12] = pg | 7;
             own[(a - priv_start) >> 12] = pg;
         }
-        if (!own) a = priv_start;
+        if (!own) {
+            /* (the run back too: before, it was lost, some 600 KB each
+             * time: an outside audit, M10) */
+            if (run) for (a = priv_start; a < priv_end; a += 4096) page_free(run + (a - priv_start));
+            a = priv_start;
+        }
     }
     if (!pt || a < priv_end) {
         if (pt) {

@@ -465,14 +465,79 @@ u32 lin_to_phys(u32 lin)
 static u32 *klists[9];                  /* 16 .. 4096 */
 static u32 kbump, kbump_end;
 
+/* A block of whole pages when the window's never-used end has too few
+ * left: pages from anywhere (the free list) at linear space of its own
+ * after the window (vxd.c's vmm_lin_reserve), each mapped there. Before,
+ * once every page had been used once (the clients' memory paged to the
+ * limit and given back), no block of more than a page could be had again
+ * though most of the memory was free: no DOS VM could start, no device
+ * could _HeapAllocate more than 4 KB (an outside audit, H1). A freed
+ * block's pages go back to the free list and its linear range is kept for
+ * the next block of its size */
+u32 vmm_lin_reserve(u32 n);             /* vxd.c */
+struct kvfree { struct kvfree *next; u32 lin, n; };
+static struct kvfree *kvfrees;
+
+static int kv_block(u32 lin)
+{
+    return lin >= W386_VMM_LIN + info->xms_size;
+}
+
+static void kv_unmap(u32 lin, u32 n)
+{
+    u32 i, p;
+    struct kvfree *f;
+    for (i = 0; i < n; i++) {
+        p = lin_to_phys_x(lin + i * 4096);
+        if (p == ~0u) continue;
+        map_page(lin + i * 4096, 0, 0);
+        page_free(p & ~0xFFFu);
+    }
+    f = kmalloc(sizeof(*f));
+    if (!f) return;                     /* (the range is lost, not the pages) */
+    f->lin = lin;
+    f->n = n;
+    f->next = kvfrees;
+    kvfrees = f;
+}
+
+static u32 *kv_alloc(u32 n)
+{
+    struct kvfree **pp, *f;
+    u32 lin = 0, i, p;
+    if (n > nfree_pages) return NULL;
+    for (pp = &kvfrees; (f = *pp) != NULL; pp = &f->next)
+        if (f->n == n) {
+            lin = f->lin;
+            *pp = f->next;
+            kfree(f);
+            break;
+        }
+    if (!lin && (lin = vmm_lin_reserve(n)) == 0) return NULL;
+    for (i = 0; i < n; i++) {
+        p = page_alloc();               /* (zeroed) */
+        if (!p || !map_page(lin + i * 4096, p, 3)) {
+            if (p) page_free(p);
+            kv_unmap(lin, n);           /* (what was mapped goes back) */
+            return NULL;
+        }
+    }
+    return (u32 *)lin;
+}
+
 void *kmalloc(u32 size)
 {
     u32 need = size + 16, cls = 0, sz = 16, *b;
     if (size > info->xms_size) return NULL;     /* (and no wrap below) */
     if (need > 4096) {
         u32 n = (need + 4095) / 4096, first;
-        /* contiguous pages from the never-used end; all or none */
-        if (n > (info->xms_size - next_page) / 4096) return NULL;
+        /* contiguous pages from the never-used end; all or none; else
+         * pages from anywhere (kv_alloc) */
+        if (n > (info->xms_size - next_page) / 4096) {
+            if ((b = kv_alloc(n)) == NULL) return NULL;
+            b[0] = n * 4096;
+            return b + 4;
+        }
         first = info->xms_phys + next_page;
         next_page += n * 4096;
         nfree_pages -= n;
@@ -509,6 +574,7 @@ void kfree(void *p)
     if (sz > 4096) {
         /* whole pages: each back to the free list */
         u32 i, phys = info->xms_phys + ((u32)b - W386_VMM_LIN);
+        if (kv_block((u32)b)) { kv_unmap((u32)b, sz / 4096); return; }
         for (i = 0; i < sz / 4096; i++) page_free(phys + i * 4096);
         return;
     }
