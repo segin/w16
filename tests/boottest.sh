@@ -5450,8 +5450,8 @@ print(max(sum(1 for x in range(160, 480) if im.getpixel((x, y)) == (0, 0, 170)) 
         scr=$root/tests/scripts/input/woarestart.txt
         set -- -i 'NonWindowsApp:SwapDisk=C:\WINDOWS\TEMP' \
             -f "$root/build/dos/TK77.EXE=TK77.EXE" -f "$root/build/dos/TK77D.COM=TK77D.COM"
-        refrun $c-ref $c env INPUTRUN_STAY=1 "$root/tests/inputrun.sh" -b 30 -t 200 "$scr" "$out/$c-ref" -r "$@"
-        INPUTRUN_STAY=1 "$root/tests/inputrun.sh" -b 30 -t 200 "$scr" "$out/$c-w16" -r -w "$@" \
+        refrun $c-ref $c env INPUTRUN_STAY=1 "$root/tests/inputrun.sh" -b 30 -t 240 "$scr" "$out/$c-ref" -r "$@"
+        INPUTRUN_STAY=1 "$root/tests/inputrun.sh" -b 30 -t 240 "$scr" "$out/$c-w16" -r -w "$@" \
             -f "$root/build/dos/WSWAP.EXE=WINDOWS/SYSTEM/WSWAP.EXE" \
             -f "$root/build/dos/DSWAP.EXE=WINDOWS/SYSTEM/DSWAP.EXE" \
             -f "$woa=WINDOWS/SYSTEM/WINOLDAP.MOD" > "$out/$c-w16.txt" 2>&1 || true

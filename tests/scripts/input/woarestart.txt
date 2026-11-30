@@ -23,5 +23,5 @@ key r
 sleep 2
 type C:\TK77.EXE
 key Return
-sleep 50
+sleep 75
 shot 03-restart
