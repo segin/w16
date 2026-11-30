@@ -1745,6 +1745,12 @@ show_logo:
         mov al, [bios_rows]
         mov [es:84h], al
         pop es
+        mov ah, 0Fh                     ; a VGA only: mode 12h, the DAC and
+        int 10h                         ; the sequencer are VGA's (Windows
+        cmp al, 12h                     ; 3.1's WIN.COM sets the mode on an
+        jne .r                          ; EGA, CGA or Hercules card too, the
+                                        ; screen staying in text: DOSBox-X,
+                                        ; tests/wincom.sh ega, cga, hercules)
         ; palette registers 0-15 -> DAC 0-15, then the bitmap's colours
         push cs
         pop es
@@ -1785,6 +1791,16 @@ show_logo:
         add ax, [lg_h]
         dec ax
         mov [lg_y], ax                  ; screen row of the bottom line
+        mov ax, [lg_x0]                 ; the bytes of a plane's row the
+        mov cl, 3                       ; logo covers: from lg_xb, lg_nb
+        shr ax, cl
+        mov [lg_xb], ax
+        mov bx, [lg_x0]
+        add bx, [lg_w]
+        add bx, 7
+        shr bx, cl
+        sub bx, ax
+        mov [lg_nb], bx
         call rle4_draw
 .r:     ret
 
@@ -1829,13 +1845,22 @@ own_size:
 .no:    stc
         ret
 
-; decode the BI_RLE4 bits into a line at a time and draw each line
+; decode the BI_RLE4 bits into a line at a time and draw each line.
+; The line holds a byte a pixel (line + lg_x0 + x); DI points at pixel x,
+; BP is the room left in the bitmap's width (lg_w - x, at least -8000h):
+; pixels at x >= lg_w are dropped. Runs are written a word (two pixels) at
+; a time; line_out turns the line into the four planes in one pass and
+; copies only the bytes the logo covers. (It took about 11 s at DOSBox's
+; cycles=1500, an 8-10 MHz 80286, a call and a bit test a pixel; less than
+; a second now: tests/wclogo.sh, docs/notes/win-audit-triage.md P1. The
+; screen is the same, byte for byte.)
 rle4_draw:
         mov si, [lg_bmp]
         add si, [si + 10]               ; bfOffBits
+        jc .done
         call line_clear
-        xor bx, bx                      ; BX = x within the line
         mov word [lg_rows], 0
+        call .bol
 .next:  mov ax, [lg_rows]
         cmp ax, [lg_h]
         jae .done
@@ -1844,14 +1869,22 @@ rle4_draw:
         lodsb
         test al, al
         jz .esc
-        mov cl, al                      ; encoded run: CL pixels, colours
-        xor ch, ch                      ; alternating from the next byte
+        ; encoded run: AL pixels, colours alternating from the next byte
+        mov cl, al
+        xor ch, ch
         lodsb
-.run:   call put_hi
-        dec cx
-        jz .next
-        call put_lo
-        loop .run
+        mov ah, al
+        and ah, 0Fh                     ; AH = the second colour
+        shr al, 1
+        shr al, 1
+        shr al, 1
+        shr al, 1                       ; AL = the first
+        call .room                      ; CX = the pixels that fit
+        shr cx, 1
+        rep stosw
+        jnc .rd
+        stosb
+.rd:    mov di, bx
         jmp .next
 .esc:   lodsb
         cmp al, 0                       ; end of line
@@ -1860,62 +1893,84 @@ rle4_draw:
         je .eob
         cmp al, 2                       ; delta: right, up
         je .delta
-        mov cl, al                      ; absolute: CL pixels follow,
-        xor ch, ch                      ; in (CL + 1) / 2 bytes, padded
-        mov dx, cx                      ; to a whole word
-        inc dx
-        shr dx, 1
-.abs:   lodsb
-        call put_hi
-        dec cx
-        jz .ae
-        call put_lo
-        loop .abs
-.ae:    test dl, 1
-        jz .next
-        inc si
+        ; absolute: AL pixels follow, in (AL + 1) / 2 bytes, padded to a
+        ; whole word
+        mov cl, al
+        xor ch, ch
+        mov ax, cx
+        inc ax
+        shr ax, 1
+        inc ax
+        and al, 0FEh
+        add ax, si
+        jc .done
+        push ax                         ; where the next code is
+        call .room
+        shr cx, 1
+        pushf                           ; (an odd pixel last)
+        jcxz .ao
+.ap:    lodsb
+        mov ah, al
+        and ah, 0Fh
+        shr al, 1
+        shr al, 1
+        shr al, 1
+        shr al, 1
+        stosw
+        loop .ap
+.ao:    popf
+        jnc .ad
+        lodsb
+        shr al, 1
+        shr al, 1
+        shr al, 1
+        shr al, 1
+        stosb
+.ad:    mov di, bx
+        pop si
         jmp .next
 .eol:   call line_out
-        xor bx, bx
+        call .bol
         jmp .next
 .delta: lodsb
         xor ah, ah
-        add bx, ax
-        lodsb
+        add di, ax
+        sub bp, ax
+        jno .dy
+        mov bp, 8000h
+.dy:    lodsb
         mov cl, al
         xor ch, ch
-        jcxz .next
-.dl:    call line_out
+        jcxz .dn
+.dl:    mov ax, [lg_rows]               ; (no further than the bitmap's top)
+        cmp ax, [lg_h]
+        jae .done
+        call line_out
         loop .dl
-        jmp .next
+.dn:    jmp .next
 .eob:   call line_out
 .done:  ret
+; the start of a line: DI -> its pixel 0, BP = lg_w
+.bol:   mov di, line
+        add di, [lg_x0]
+        mov bp, [lg_w]
+        ret
+; CX = a run's pixels: BX = DI after all of them, BP less them, CX = those
+; that fit (0 if none)
+.room:  mov bx, di
+        add bx, cx
+        sub bp, cx
+        jno .r1
+        mov bp, 8000h
+.r1:    test bp, bp
+        jns .r2
+        add cx, bp
+        jg .r2
+        xor cx, cx
+.r2:    ret
 
-put_hi: push ax
-        shr al, 1
-        shr al, 1
-        shr al, 1
-        shr al, 1
-        call put_px
-        pop ax
-        ret
-put_lo: push ax
-        and al, 0Fh
-        call put_px
-        pop ax
-        ret
-; colour AL at x = BX of the line; BX advances
-put_px:
-        cmp bx, [lg_w]
-        jae .r
-        push bx
-        add bx, [lg_x0]
-        mov [line + bx], al
-        pop bx
-.r:     inc bx
-        ret
-
-; (line_out calls it with ES on the screen: it cleared 640 bytes of video
+; clear the line's pixels the logo covers (lg_xb, lg_nb). (line_out calls
+; it with ES on the screen: until 2026-11 it cleared 640 bytes of video
 ; memory at A000:line instead of the line, a black band across the logo)
 line_clear:
         push es
@@ -1924,17 +1979,30 @@ line_clear:
         push di
         push cx
         push ax
-        mov di, line
-        mov cx, 640
-        xor al, al
-        rep stosb
+        call line_at
+        mov di, ax
+        mov cx, [lg_nb]
+        shl cx, 1
+        shl cx, 1                       ; 8 bytes a plane byte: 4 words
+        xor ax, ax
+        rep stosw
         pop ax
         pop cx
         pop di
         pop es
         ret
 
-; draw the line at screen row lg_y (planar: 4 planes x 80 bytes), go up
+; AX = the line's first pixel the logo's bytes cover
+line_at:
+        mov ax, [lg_xb]
+        shl ax, 1
+        shl ax, 1
+        shl ax, 1
+        add ax, line
+        ret
+
+; draw the line at screen row lg_y (planar: the four planes' bytes from
+; lg_xb, lg_nb of them), go up, clear the line
 line_out:
         push ax
         push bx
@@ -1943,47 +2011,59 @@ line_out:
         push si
         push di
         push es
+        ; the planes: each pixel's four bits into BL, BH, DL, DH (8 pixels:
+        ; a byte of each plane, the first pixel in bit 7)
+        call line_at
+        mov si, ax
+        mov di, planes
+        mov cx, [lg_nb]
+.cv:
+%rep 8
+        lodsb
+        shr al, 1
+        rcl bl, 1
+        shr al, 1
+        rcl bh, 1
+        shr al, 1
+        rcl dl, 1
+        shr al, 1
+        rcl dh, 1
+%endrep
+        mov [di], bl
+        mov [di + 80], bh
+        mov [di + 160], dl
+        mov [di + 240], dh
+        inc di
+        dec cx
+        jz .cvd
+        jmp .cv
+.cvd:
+        ; to the screen, a plane at a time (the sequencer's map mask)
         mov ax, [lg_y]
         mov cx, 80
         mul cx
-        mov di, ax                      ; A000:DI = the row
+        add ax, [lg_xb]
+        mov bx, ax                      ; A000:BX = the row's first byte
         mov ax, 0A000h
         mov es, ax
-        mov ah, 1                       ; plane mask
-.plane: mov dx, 3C4h                    ; sequencer: map mask
-        mov al, 2
-        out dx, al
-        inc dx
-        mov al, ah
-        out dx, al
-        push di
-        mov si, line
-        mov cx, 80
-.byte:  push cx
-        xor bl, bl
-        mov cx, 8
-.bit:   lodsb
-        test al, ah                     ; this plane's bit of the colour
-        jz .z
-        stc
-        jmp .s
-.z:     clc
-.s:     rcl bl, 1
-        loop .bit
-        mov [es:di], bl
-        inc di
-        pop cx
-        loop .byte
-        pop di
+        mov dx, 3C4h
+        mov ax, 0102h                   ; map mask: plane 0
+        mov si, planes
+.plane: out dx, ax
+        push si
+        mov di, bx
+        mov cx, [lg_nb]
+        shr cx, 1
+        rep movsw
+        adc cx, cx
+        rep movsb
+        pop si
+        add si, 80
         shl ah, 1
         cmp ah, 10h
         jb .plane
-        mov dx, 3C4h                    ; all planes again
-        mov al, 2
-        out dx, al
-        inc dx
-        mov al, 0Fh
-        out dx, al
+        mov ax, 0F02h                   ; all planes again
+        out dx, ax
         dec word [lg_y]
         inc word [lg_rows]
         call line_clear
@@ -2031,9 +2111,12 @@ lg_h:       dw 0
 lg_x0:      dw 0
 lg_y:       dw 0
 lg_rows:    dw 0
+lg_xb:      dw 0                        ; the first byte of a plane's row
+lg_nb:      dw 0                        ;   the logo covers, how many
 pal_regs:   db 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0
 dac:        times 48 db 0
 line:       times 640 db 0
+planes:     times 4 * 80 db 0           ; a row of each plane
 
 n_win386:   db 'win386.exe', 0
 n_dosx:     db 'dosx.exe', 0
