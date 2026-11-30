@@ -2554,7 +2554,7 @@ runcase() {
         MEMSVC_INI="386Enh:VXHExhaust=1" "$root/tests/memsvc.sh" -o "$out/memsvc-exh" "$@" w16 > "$out/memsvc-exh.txt" 2>&1 &
         wait
         r=$("$root/tests/memsvc.sh" -c "$out/memsvc-ref" "$out/memsvc-w16" 2>&1); rc=$?
-        if [ $rc = 0 ] && ! { grep -q 'VXHExhaust heap64k after 1' "$out/memsvc-exh/vxh.txt" &&
+        if [ $rc = 0 ] && ! { grep -q 'VXHExhaust heap64k after 01' "$out/memsvc-exh/vxh.txt" &&
                               grep -q '^VXH System_Exit' "$out/memsvc-exh/vxh.txt"; }; then
             r="VXHExhaust: no 64 KB heap block after every page was freed, or no System_Exit ($out/memsvc-exh/vxh.txt)"; rc=1
         fi
