@@ -160,20 +160,27 @@ void __cdecl vsbd_iohandler(struct vregs *r)
     else r->eax = (r->eax & ~0xFFu) | inb(r->edx);
 }
 
-/* the IRQ: to the owner (nobody's: the System VM) */
+/* the IRQ: to the owner (nobody's: the System VM), physically ended when
+ * that VM ends it (pend_vm), or for it when it goes first: before, a box
+ * ended in the card's interrupt left the IRQ masked until Windows ended,
+ * and no sound played again */
+static vu32 pend_vm;
 void __cdecl vsbd_hw_int(struct vregs *r)
 {
     struct vregs s;
     clr(&s);
     s.eax = irq_h;
-    s.ebx = owner ? owner : sys_vm;
+    s.ebx = pend_vm = owner ? owner : sys_vm;
     vpicd_set_req(&s);
 }
 void __cdecl vsbd_eoi_proc(struct vregs *r)
 {
     struct vregs s;
-    clr(&s); s.eax = irq_h; s.ebx = r->ebx;
-    vpicd_phys_eoi(&s);
+    if (r->ebx == pend_vm) {
+        pend_vm = 0;
+        clr(&s); s.eax = irq_h; s.ebx = r->ebx;
+        vpicd_phys_eoi(&s);
+    }
     clr(&s); s.eax = irq_h; s.ebx = r->ebx;
     vpicd_clear_req(&s);
 }
@@ -311,6 +318,13 @@ void __cdecl vsbd_control(struct vregs *r)
         break;
     case DESTROY_VM:
         unwarn(r->ebx);
+        if (irq_h && pend_vm == r->ebx) {
+            pend_vm = 0;
+            clr(&s); s.eax = irq_h; s.ebx = r->ebx;
+            vpicd_clear_req(&s);
+            clr(&s); s.eax = irq_h;
+            vpicd_phys_eoi(&s);
+        }
         if (owner == r->ebx) {
             owner = 0;                  /* (its trapping goes with it) */
             if (irq_h) { clr(&s); s.eax = irq_h; vpicd_phys_mask(&s); }
