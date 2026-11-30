@@ -499,6 +499,10 @@ static int find_in_table(const u8 FAR *p, const u8 FAR *pname, u16 *ordinal)
             }
         }
         first = 0;
+        /* (an entry ending at FFFFh: the next offset wraps to 0, where
+           the walk began again: the second KERNEL audit, medium 5) */
+        if ((u32)FP_OFF(p) + 1 + n + 2 > lim)
+            return 0;
         p += 1 + n + 2;
     }
     return 0;
@@ -523,7 +527,8 @@ static u8 fo_name[256];         /* (not on the caller's stack) */
 
 int mod_find_name(module FAR *m, const u8 FAR *pname, u16 *ordinal)
 {
-    u8 n = pname[0], i;
+    u8 n = pname[0];
+    u16 i;              /* (a u8 wrapped at 255 characters: audit, low 6) */
 
     if (n && pname[1] == '#') {
         u16 v = 0;
