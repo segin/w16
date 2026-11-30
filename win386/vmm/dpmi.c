@@ -1077,11 +1077,13 @@ static u32 reg_ofs(struct cregs *r, u32 e)
  * return to the client cannot load a descriptor that is gone */
 void sel_gone(struct cregs *r, u32 sel)
 {
-    sel &= 0xFFF8;
-    if ((r->ds & 0xFFF8) == sel) r->ds = 0;
-    if ((r->es & 0xFFF8) == sel) r->es = 0;
-    if ((r->fs & 0xFFF8) == sel) r->fs = 0;
-    if ((r->gs & 0xFFF8) == sel) r->gs = 0;
+    /* (the table bit too: LDT 47h is not GDT 40h, the BIOS data
+     * selector, which an outside audit found zeroed so, M6) */
+    sel &= 0xFFFC;
+    if ((r->ds & 0xFFFC) == sel) r->ds = 0;
+    if ((r->es & 0xFFFC) == sel) r->es = 0;
+    if ((r->fs & 0xFFFC) == sel) r->fs = 0;
+    if ((r->gs & 0xFFFC) == sel) r->gs = 0;
 }
 
 /* 0100h-0102h: DOS memory through INT 21h 48h/49h/4Ah in V86 mode; the
