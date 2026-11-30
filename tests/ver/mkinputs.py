@@ -316,6 +316,25 @@ def main():
     # modules loaded while installing over them (module name = file name)
     t.mod('VT\\POOL\\VUSE.DLL', [ver(vi('3.0.0.0'))], module='VUSE')
     t.mod('VT\\POOL\\VUSEX.DLL', [ver(vi('3.0.0.0'))], module='XUSE')
+    # version resources 60000 bytes long (the block, then zeros): reading
+    # one for VerInstallFile's comparison needs that much memory in one
+    # piece (probe section o, out of memory)
+    t.mod('VT\\POOL\\VBIG.DLL', [ver(vi().ljust(60000, b'\0'))], module='VTEST')
+    t.mod('VT\\SRC\\VBIG.DLL', [ver(vi().ljust(60000, b'\0'))], module='VTEST')
+    # how far into its resource the destination's Translation is read: a
+    # block of language 0, code page 0 whose Translation claims FFFFh
+    # bytes, in a resource of 60000, with one entry (0407h, 1252) about X
+    # bytes in (VTRX1-6: X = 1024 ... 59000; probe section c: installed over
+    # by VNEU, also language 0)
+    for i, x in enumerate((1024, 4096, 8192, 16384, 32768, 59000)):
+        b = bytearray(vi(lang=0, cp=0).ljust(60000, b'\0'))
+        k = bytes(b).index(b'Translation\0')
+        struct.pack_into('<H', b, k - 2, 0xFFFF)
+        at = (k + len(b'Translation\0') + 3) & ~3
+        struct.pack_into('<HH', b, at + ((x - at) & ~3), 0x407, 1252)
+        t.mod('VT\\POOL\\VTRX%d.DLL' % (i + 1), [ver(bytes(b))], module='VTEST')
+    t.mod('VT\\SRC\\VBIG4.DLL', [ver(vi('4.0.0.0').ljust(60000, b'\0'))], module='VTEST')
+    t.mod('VT\\SRC\\VBIG3.DLL', [ver(vi('3.0.0.0').ljust(60000, b'\0'))], module='VTEST')
 
     # ---- VerFindFile: copies in the places OpenFile searches
     for p in ('WINDOWS\\VFWIN.DLL', 'WINDOWS\\SYSTEM\\VFSYS.DLL', 'VT\\APP\\VFAPP.DLL',

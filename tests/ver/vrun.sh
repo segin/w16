@@ -7,6 +7,8 @@
 # OUTDIR/vrp.log is its log.
 #   usage: tests/ver/vrun.sh OUTDIR [ms|w16] [mode]
 # mode: WIN's switch, /S (default) or /3.
+# B: is a floppy whose root directory is full (tests/scripts/mkfloppy.py
+# --fullroot).
 # VRUN_ARG: the sections to run (C:\VRP.ARG; letters, vrp.c's header);
 # VRUN_LZ=w16: w16's LZEXPAND.DLL too; VRUN_X=1: in DOSBox-X (which keeps
 # read-only attributes); VRUN_EXTRA: more HOSTPATH=PATH
@@ -19,6 +21,7 @@ dos=$root/build/dos
 mkdir -p "$out"
 rm -rf "$out/in" "$out/VRP.LOG" "$out/vrp.log" "$out/VRP.ARG"
 python3 "$root/tests/ver/mkinputs.py" "$out/in"
+python3 "$root/tests/scripts/mkfloppy.py" --fullroot "$out/in/full.img"
 files=
 for f in $(cd "$out/in/c" && find . -type f | sed 's|^\./||'); do
     files="$files $out/in/c/$f=$f"
@@ -31,7 +34,7 @@ if [ -n "${VRUN_ARG:-}" ]; then
     files="$files $out/VRP.ARG"
 fi
 REFRUN_X=${VRUN_X:-} REFRUN_FILES="$files" REFRUN_OUT=$out REFRUN_GET="VRP.LOG" \
-    REFRUN_DDRIVE=$out/in/d \
+    REFRUN_DDRIVE=$out/in/d REFRUN_FLOPPY=$out/in/full.img \
     REFRUN_PRE='SET PATH=C:\VT\PATH;Z:\' \
     REFRUN_TIMEOUT=${VRUN_TIMEOUT:-300} "$root/tests/refrun.sh" "$dos/VRP.EXE" "$mode" \
     > "$out/refrun.txt" 2>&1 || true

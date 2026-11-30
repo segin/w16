@@ -14,6 +14,7 @@
 # REFRUN_PRE = DOS commands (one per line) run before WIN, e.g. SET PATH=...
 # REFRUN_INI = SYSTEM.INI settings, SECTION:KEY=VALUE, one per line
 # REFRUN_DDRIVE = a host directory whose copy is mounted as D: as well
+# REFRUN_FLOPPY = a 1.44 MB disk image whose copy is mounted as B:
 # REFRUN_GDLOG=1: log every GDI call to C:\GD.LOG (see below).
 # REFRUN_CYCLES: DOSBox's cycles= (default max; e.g. "fixed 10000" to time
 # a program by the emulated machine's speed alone)
@@ -86,6 +87,9 @@ fi
 if [ -n "${REFRUN_DDRIVE:-}" ]; then
     cp -r "$REFRUN_DDRIVE" "$work/d"
 fi
+if [ -n "${REFRUN_FLOPPY:-}" ]; then
+    cp "$REFRUN_FLOPPY" "$work/b.img"
+fi
 cputype=386
 if [ -n "${REFRUN_CPU:-}" ]; then
     REFRUN_X=1 cputype=$REFRUN_CPU
@@ -112,7 +116,8 @@ nosound=true
 pcspeaker=false
 [autoexec]
 mount c "$work/c"${REFRUN_DDRIVE:+
-mount d $work/d}
+mount d $work/d}${REFRUN_FLOPPY:+
+imgmount b "$work/b.img" -t floppy}
 c:
 ${REFRUN_KRNL286:+COPY C:\\WINDOWS\\SYSTEM\\KRNL286.EXE C:\\WINDOWS\\SYSTEM\\KRNL386.EXE > NUL}
 ${REFRUN_PRE:-}

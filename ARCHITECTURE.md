@@ -3339,9 +3339,18 @@ w16's is in `shell/ver/`, installed as `SYSTEM\VER.DLL`.
   VerInstallFile the destination and current directories (names,
   attributes, contents), to `C:\VRP.LOG`, in sections (`== NAME`:
   exports, resource, size, query, language, find, install, modules,
-  audit: malformed input and corners, 20.8).
-  `C:\VRP.ARG` selects sections (`k`: KERNEL's GetModuleHandle with file
-  names, an exploration not compared).
+  audit: malformed input and corners, 20.8; corners: the second audit's,
+  20.9).
+  `C:\VRP.ARG` selects sections. Explorations, not compared, run only
+  when named: `k` (KERNEL's GetModuleHandle with file names), `t` (how
+  many bytes of its caller's stack each function takes: a pattern laid
+  below SP, the bytes changed counted, the least of three calls), `p`
+  (an OpenFile of `C:\VT\MARK.n` between single calls, so that `[w16]
+  int21log=1` on w16's tree counts each call's INT 21h requests, Microsoft's
+  VER.DLL too), `o` (out of memory, Standard mode: the global heap filled
+  with fixed blocks and every other 64K block cut to 16K, so that no
+  60000 bytes are free in one piece, then VerInstallFile on files with
+  60000-byte version resources).
 - Its files are made at test time by `tests/ver/mkinputs.py`: version
   blocks by `tools/mkver.py` (now importable: `fixed()`, `versioninfo()`),
   well formed and broken (OpenWatcom's lengths, root lengths from 0 to
@@ -3352,7 +3361,9 @@ w16's is in `shell/ver/`, installed as `SYSTEM\VER.DLL`.
   compressed copies by `tools/szddenc.py`; sources and destinations for
   every VerInstallFile case; copies for VerFindFile in the application,
   Windows, system, current, program and PATH directories; a D: drive
-  (`tests/refrun.sh`'s new `REFRUN_DDRIVE`).
+  (`tests/refrun.sh`'s new `REFRUN_DDRIVE`); a B: floppy whose root
+  directory is full (`tests/scripts/mkfloppy.py --fullroot`,
+  `REFRUN_FLOPPY`, dropin.sh's `DROPIN_FLOPPY`).
 - `tests/ver/vscen.sh` runs both libraries per mode and
   `tests/ver/vcmp.py` compares the logs per section. Two runs of
   Microsoft's library give identical logs: nothing is masked.
@@ -3405,6 +3416,13 @@ end without a NUL loses its last character). The value is after the
 key, wValueLength bytes, however many that claims (FFFFh is returned as
 it is); nothing is written when the path is not found. A block whose
 root runs past its segment loses what lies past it, without a fault.
+A name is compared whole, at any length (keys of 255 to 1000 characters
+found by the same name, not by one a character shorter or longer or
+differing in its last character), character by character as USER's
+lstrcmpi takes characters, nothing skipped or expanded: "a-b", "a b"
+and "'ab" are not "ab", C6h is not "AE" nor DFh "ss"; A-Z and a-z,
+C9h and E9h, C0h and E0h, DEh and FEh are the same; 8Ah and 9Ah, 9Fh and
+FFh, D7h and F7h, C0h and "A" are not (section corners).
 
 VerLanguageName: 45 identifiers have names (the SDK's list, with
 "Croato-Serbian (latin)" and "Serbo-Croatian (cyrillic)" in lower case),
@@ -3446,7 +3464,15 @@ VerInstallFile:
   hexadecimal (a directory of that name counts as used; the name is not
   searched for elsewhere, also with an empty destination directory; all
   4096 used, or a missing directory: VIF_CANNOTCREATE; data that does
-  not expand: VIF_CANNOTREADSRC, the file deleted). The second call's
+  not expand: VIF_CANNOTREADSRC, the file deleted). A temporary file
+  MS-DOS refuses to create adds that error's bit: DOSBox-X's Z: (error
+  5) gives VIF_CANNOTCREATE | VIF_ACCESSVIOLATION, DOSBox's Z: and a
+  full root directory (error 2 in both emulators) VIF_CANNOTCREATE
+  alone. LZEXPAND's 16 handles all taken (LZOpenFile returning
+  LZERROR_GLOBALLOC): VIF_CANNOTREADSRC. A directory that is a drive
+  alone ("D:") is that drive's current directory: no backslash is put
+  after the colon ("D:temp.000", "D:T.DLL"), for the destination, the
+  current copy and VerFindFile's application directory alike. The second call's
   name is looked for the same way (a directory of that name is
   "installed": renamed to the destination).
 - Unless forced, it is compared with the destination file (never with the
@@ -3462,7 +3488,10 @@ VerInstallFile:
   compared by the fixed part after it), the fixed part whatever the
   root's wValueLength, and every entry the Translation's wValueLength
   claims (one of 2 bytes has none: the old file's languages are all
-  missing; one past the block in the old file gives VIF_DIFFLANG).
+  missing; one past the block in the old file gives VIF_DIFFLANG), as far
+  as the resource goes (an entry 59000 bytes into a 60000-byte resource
+  counts). Two files with 60000-byte version resources were compared
+  with no 60000 bytes free in one piece (section o).
 - A read-only destination: VIF_WRITEPROT alone (forced too), the
   temporary file deleted. A destination in use (a loaded module's file):
   VIF_FILEINUSE alone, forced too. Differences: those bits, VIF_TEMPFILE
@@ -3529,7 +3558,11 @@ to be one whose system directory is not inside its Windows directory
 segment (KERNEL's GetSelectorLimit), where 3.1 too finds nothing; the
 comparison reads each file's resource into a zeroed block 64 bytes
 longer, so that a fixed part or Translation entries past the resource
-read as zeros (20.8).
+read as zeros (20.8), opening the file and looking the resource up once;
+when there is no memory for that block VerInstallFile returns
+VIF_OUTOFMEMORY (the SDK's bit) and deletes its temporary file, where
+3.1 needs less memory and compares (20.9). VerQueryValue compares names
+where they are, nothing copied.
 
 ### 20.4 Tests and results
 
@@ -3549,7 +3582,8 @@ read as zeros (20.8).
   the section audit, 20.8): every part passes.
   s and 3: all eight sections equal Microsoft's (about 50 files sized and
   read, 2000 VerQueryValue calls, 140 VerFindFile, 190 VerInstallFile);
-  x: the install section equal in DOSBox-X; tree286 and tree386: w16's VER
+  x: the install section (and since the second audit, 20.9, corners)
+  equal in DOSBox-X; tree286 and tree386: w16's VER
   on w16's KERNELs gives 3.1's own log. w16's VER with w16's LZEXPAND on
   the reference install gives the same log too. Since 2026-11-18 (20.6)
   tree286 and tree386 run Microsoft's VER.DLL on w16's tree as well: its
@@ -3616,8 +3650,14 @@ give their fixed part, translation and eight strings, identically.
   files then go to the Windows directory (SDK), were not observed.
 - VIF_OUTOFSPACE (assumed for a failing write), VIF_OUTOFMEMORY,
   VIF_SHARINGVIOLATION, VIF_CANNOTREADDST and VIF_DIFFCODEPG were not
-  provoked, nor a rename failing other than with "path not found"; a read-only copy in lpszCurDir
-  neither (DOSBox-X deletes read-only files).
+  provoked, nor a rename failing other than with "path not found"; a
+  read-only copy in lpszCurDir neither (DOSBox-X deletes read-only
+  files). 3.1 compares two files whose version resources are 60000
+  bytes long with no 60000 bytes free in one piece (section o); w16 needs
+  a block of each resource's length and returns VIF_OUTOFMEMORY there.
+  A temporary file refused with error 32 (a sharing violation,
+  which a name not there cannot give) was not seen; w16 adds
+  VIF_SHARINGVIOLATION then by the same rule as error 5's bit.
 - Names with characters above 127 (ANSI/OEM conversion): DOSBox's host
   file names make them unreliable.
 - Dates: whether the installed file keeps the source's date was not
@@ -3634,7 +3674,8 @@ section `audit` (`C:\VT\AUD` and the install pool, `tests/ver/
 mkinputs.py`), compared like every other section in the boot-test case
 **ver** (parts s, 3, tree286, tree386); every verdict, its evidence and
 commit are in its triage file, `docs/notes/ver-audit-triage.md`, which
-is in git history (removed once the audit was complete). 3.1's VER.DLL lived
+is in git history (removed once the audit was complete; the second
+audit's triage, 20.9, has that name now). 3.1's VER.DLL lived
 through every malformed case (keys and roots at a segment's end, values
 claiming 64K, NULL output pointers), so w16 answers as it does rather
 than merely surviving. Fixed: a child's key read past its parent's end
@@ -3649,6 +3690,28 @@ the 24 bytes GetFileVersionInfoSize reads past a short resource, a
 matched key's value placed by its parent's end. Left out of the probe:
 a resource whose table length leaves out the fixed part (3.1 then
 compares what its buffer held before; w16 compares zeros).
+
+### 20.9 The second VER audit
+
+An outside audit of `shell/ver/ver.c` (correctness and 80286
+performance; verdicts, evidence and commits in
+`docs/notes/ver-audit-triage.md`), checked with the probe's new section
+**corners** (compared in parts s, 3, x, tree286, tree386) and the
+explorations t, p and o (20.1). Fixed: VerQueryValue's names copied into
+fixed buffers (keys of 256 characters or more were never found, one of
+255 matched a name of 256; the buffers took 620 bytes of its caller's
+stack where 3.1 takes 70: now 70 too, the names compared where they are); a
+temporary file MS-DOS refuses to create without the error's bit
+(VIF_ACCESSVIOLATION for error 5); a comparison that found no memory
+taken for a file without a version (VIF_SRCOLD, or the destination
+overwritten unchecked: now VIF_OUTOFMEMORY); a destination "D:" taken
+for D:'s root; each compared file opened three times (VerInstallFile 116
+INT 21h requests where 3.1 makes 62: now 68). Kept as 3.1 has it: an
+LZOpenFile out of memory (or handles) is VIF_CANNOTREADSRC. Measured on
+the same KERNEL, bytes of the caller's stack, 3.1 / w16: VerFindFile
+1374-1402 / 1174-1366, VerInstallFile 1574-1790 / 1234, GetFileResource
+754 / 466, GetFileVersionInfoSize 688 / 480, VerQueryValue 70 / 70,
+VerLanguageName 392 / 34 (section t).
 
 ## 21. TIMER.DRV
 

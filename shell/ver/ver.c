@@ -25,13 +25,14 @@ extern WORD __cdecl ver_ahincr;                 /* entry.asm: KERNEL's __AHINCR 
 
 /* dir and name as one path: the name alone for an empty dir (observed:
    VerInstallFile's source is then found by OpenFile's search), no second
-   backslash after one that ends dir */
+   backslash after one that ends dir, none after a drive's colon (observed:
+   a destination "D:" is D:'s current directory, "D:temp.000") */
 static void join(LPSTR out, LPCSTR dir, LPCSTR name)
 {
     int n = 0;
     while (dir && *dir && n < PATHMAX - 2)
         out[n++] = *dir++;
-    if (n && out[n - 1] != '\\')
+    if (n && out[n - 1] != '\\' && out[n - 1] != ':')
         out[n++] = '\\';
     while (*name && n < PATHMAX - 1)
         out[n++] = *name++;
@@ -264,10 +265,12 @@ static BOOL pe_copy(HFILE h, LPCSTR type, LPCSTR id, DWORD n, void FAR *buf)
 {
     HGLOBAL r = pe_res(h, type, id);
     void FAR *s;
+    DWORD sz;
     if (!r)
         return FALSE;
-    if (n > GlobalSize(r))
-        n = GlobalSize(r);
+    sz = GlobalSize(r);
+    if (n > sz)
+        n = sz;
     s = GlobalLock(r);
     if (s)
         hmemcpy(buf, s, n);
@@ -389,34 +392,22 @@ BOOL VAPI GetFileVersionInfo(LPCSTR lpszFileName, DWORD handle, DWORD cbBuf, voi
 /* ---- VerQueryValue ---- */
 #define W(o) (*(const WORD FAR *)(b + (o)))
 
-/* where a node's value starts: after its key, on a 4-byte boundary from
-   the block's start (observed: the same offsets at any address). The key
-   is read no further than lim, the end of the node's parent (for the
-   root, of the root itself: observed, a root length of 5 or 8 puts its
-   value at 8), nor past the block's segment (avail bytes from b) */
-static DWORD valoff(const BYTE FAR *b, DWORD node, DWORD lim, DWORD avail)
+/* two characters the same regardless of case, as USER's lstrcmpi takes
+   them (observed through VerQueryValue on 3.1: names are compared
+   character by character, whole, at any length, no character skipped or
+   expanded: "a-b" is not "ab", C6h not "AE"; A-Z and a-z, C9h and E9h
+   are the same, 8Ah and 9Ah are not). ASCII here, others by lstrcmpi. */
+static BOOL samech(BYTE c, BYTE d)
 {
-    DWORD k = node + 4;
-    while (k < lim && k < avail && b[k])
-        k++;
-    if (k < lim)
-        k++;
-    return (k + 3) & ~3L;
-}
-
-/* a child's key against a name, regardless of case. The key is read no
-   further than one byte before its parent's end, lim (observed: a key
-   that runs to its parent's end without a NUL matches the key without
-   its last character), nor past the segment. A key longer than any
-   name cannot match: the copy stops there. */
-static BOOL keyis(const BYTE FAR *b, DWORD k, DWORD lim, DWORD avail, LPCSTR name)
-{
-    char key[258];
-    int n = 0;
-    while (k + 1 < lim && k < avail && b[k] && n < (int)sizeof key - 1)
-        key[n++] = b[k++];
-    key[n] = 0;
-    return !lstrcmpi(key, name);
+    char x[2], y[2];
+    if (c == d)
+        return TRUE;
+    if (c < 0x80 && d < 0x80)
+        return (c | 0x20) == (d | 0x20) && (c | 0x20) >= 'a' && (c | 0x20) <= 'z';
+    x[0] = c;
+    y[0] = d;
+    x[1] = y[1] = 0;
+    return !lstrcmpi(x, y);
 }
 
 /* VerQueryValue (VER.11): the path's names, separated by backslashes
@@ -436,9 +427,9 @@ BOOL VAPI VerQueryValue(const void FAR *lpvBlock, LPCSTR lpszSubBlock, void FAR 
 {
     const BYTE FAR *b = lpvBlock;
     LPCSTR s = lpszSubBlock;
-    DWORD node = 0, lim, end, c, avail;
-    char name[256];
-    int n;
+    DWORD node = 0, lim, end, c, avail, k;
+    LPCSTR name, q;
+    BYTE x, y;
     avail = GetSelectorLimit(SELECTOROF(b));
     if (avail < OFFSETOF(b))
         return FALSE;
@@ -449,23 +440,48 @@ BOOL VAPI VerQueryValue(const void FAR *lpvBlock, LPCSTR lpszSubBlock, void FAR 
         return FALSE;
     lim = W(0);
     for (;;) {
+        /* where the node's value starts: after its key, on a 4-byte
+           boundary from the block's start (observed: the same offsets at
+           any address). The key is read no further than lim, the end of
+           the node's parent (for the root, of the root itself: observed,
+           a root length of 5 or 8 puts its value at 8), nor past the
+           block's segment (avail bytes from b) */
+        for (k = node + 4; k < lim && k < avail && b[k]; k++)
+            ;
+        if (k < lim)
+            k++;
+        k = (k + 3) & ~3L;
         while (*s == '\\')
             s++;
         if (!*s) {
-            *lplpBuffer = (void FAR *)(b + valoff(b, node, lim, avail));
+            *lplpBuffer = (void FAR *)(b + k);
             *lpcb = W(node + 2);
             return TRUE;
         }
-        for (n = 0; *s && *s != '\\'; s++)
-            if (n < (int)sizeof name - 1)
-                name[n++] = *s;
-        name[n] = 0;
+        name = s;
+        while (*s && *s != '\\')
+            s++;
         end = node + W(node);
-        c = (valoff(b, node, lim, avail) + W(node + 2) + 3) & ~3L;
+        c = (k + W(node + 2) + 3) & ~3L;
         for (;;) {
             if (c + 4 > end || c + 4 > avail || W(c) <= 4 || c + W(c) > end)
                 return FALSE;
-            if (keyis(b, c + 4, end, avail, name))
+            /* the child's key against the name, regardless of case,
+               where they are (nothing copied: no length is too long,
+               observed with keys of 1000); the key is read no further
+               than one byte before its parent's end (observed: a key
+               that runs to its parent's end without a NUL matches the
+               key without its last character), nor past the segment.
+               Here, not in functions, as the value's offset above:
+               3.1's VerQueryValue takes 70 bytes of its caller's stack
+               (probe section t) */
+            for (k = c + 4, q = name;; k++, q++) {
+                x = k + 1 < end && k < avail ? b[k] : 0;
+                y = *q == '\\' ? 0 : (BYTE)*q;
+                if (!x || !y || !samech(x, y))
+                    break;
+            }
+            if (!x && !y)
                 break;
             c = (c + W(c) + 3) & ~3L;
         }
@@ -509,8 +525,10 @@ UINT VAPI VerLanguageName(UINT uLang, LPSTR lpszLang, UINT cbLang)
     const char *s = "Unknown Language";
     UINT i, n;
     for (i = 0; i < sizeof langs / sizeof langs[0]; i++)
-        if (langs[i].id == uLang)
+        if (langs[i].id == uLang) {
             s = langs[i].name;
+            break;
+        }
     n = lstrlen(s);
     for (i = 0; s[i] && i + 1 < (cbLang ? cbLang : 0xFFFFU); i++)
         lpszLang[i] = s[i];
@@ -609,7 +627,7 @@ UINT VAPI VerFindFile(UINT flags, LPCSTR lpszFilename, LPCSTR lpszWinDir, LPCSTR
     else
         found = try_dir(lpszAppDir, lpszFilename, full) || try_dir(win, lpszFilename, full) ||
                 try_dir(sys, lpszFilename, full);
-    if (!found)
+    if (!found && *lpszAppDir)        /* "" was that search already */
         found = try_dir("", lpszFilename, full);
     cur[0] = 0;
     if (found)
@@ -648,26 +666,65 @@ UINT VAPI VerFindFile(UINT flags, LPCSTR lpszFilename, LPCSTR lpszWinDir, LPCSTR
    resource of 384 is compared by its fixed part after those 20; with a
    table length of 20 the fixed part is zeros). The block is zeroed and
    64 bytes longer, so that a fixed part after a short root is read from
-   it; *size gets its size. */
+   it; *size gets its size. What GetFileVersionInfoSize,
+   GetFileResourceSize and GetFileVersionInfo would give, with the file
+   opened and its resource looked up once. No memory for the block:
+   *oom (3.1 compared files of 60000-byte resources where w16 found no
+   room for them: VIF_OUTOFMEMORY rather than a comparison skipped). */
 #define VERSLACK 64
-static HGLOBAL getver(LPCSTR path, DWORD *size)
+#define VERMAX   (0xFFF0L - VERSLACK)
+static BOOL verok(const BYTE FAR *b, DWORD len)
 {
-    DWORD h, off, n = GetFileVersionInfoSize(path, &h);
-    HGLOBAL g;
-    if (!n)
+    return *(const WORD FAR *)b && *(const WORD FAR *)b <= len &&
+           *(const DWORD FAR *)(b + VS_SIGOFF) == VS_SIG;
+}
+
+static HGLOBAL getver(LPCSTR path, DWORD *size, BOOL *oom)
+{
+    HFILE h = vopen(path);
+    DWORD off, len, n = 0;
+    BYTE b[VS_SIGOFF + 4];
+    HGLOBAL g = 0, r;
+    BYTE FAR *p = 0;
+    const BYTE FAR *q;
+    int f;
+    *oom = FALSE;
+    if (h < 0)
         return 0;
-    n = GetFileResourceSize(path, MAKEINTRESOURCE(RT_VER), MAKEINTRESOURCE(VER_ID), &off);
-    if (n > 0xFFF0L - VERSLACK)
-        n = 0xFFF0L - VERSLACK;
-    g = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, n + VERSLACK);
-    if (!g)
-        return 0;
-    if (!GetFileVersionInfo(path, h, n, GlobalLock(g))) {
-        GlobalUnlock(g);
-        GlobalFree(g);
+    f = find_res(h, MAKEINTRESOURCE(RT_VER), MAKEINTRESOURCE(VER_ID), &off, &len);
+    if (f > 0) {
+        if (rd(h, off, b, sizeof b) && verok(b, len)) {
+            n = len > VERMAX ? VERMAX : len;
+            g = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, n + VERSLACK);
+            if (g && (p = GlobalLock(g)) != 0 && !rd(h, off, p, n)) {
+                GlobalUnlock(g);
+                GlobalFree(g);
+                g = 0;
+            } else if (!p)
+                *oom = TRUE;
+        }
+    } else if (f < 0 && (r = pe_res(h, MAKEINTRESOURCE(RT_VER), MAKEINTRESOURCE(VER_ID))) != 0) {
+        len = GlobalSize(r);
+        q = GlobalLock(r);
+        if (q && len >= sizeof b && verok(q, len)) {
+            n = len > VERMAX ? VERMAX : len;
+            g = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, n + VERSLACK);
+            if (g && (p = GlobalLock(g)) != 0)
+                hmemcpy(p, q, n);
+            else
+                *oom = TRUE;
+        }
+        GlobalUnlock(r);
+        GlobalFree(r);
+    }
+    LZClose(h);
+    if (*oom) {
+        if (g)
+            GlobalFree(g);
         return 0;
     }
-    GlobalUnlock(g);
+    if (g)
+        GlobalUnlock(g);
     *size = n + VERSLACK;
     return g;
 }
@@ -701,32 +758,14 @@ static BOOL hastrans(const DWORD FAR *tn, UINT nreal, UINT n, WORD lang, WORD cp
     return n > nreal && !lang && !cp;
 }
 
-/* the new file against the one it replaces (observed): nothing if that
-   has no version; the new one older (file version only) or without a
-   version: VIF_SRCOLD; another file type or subtype (not OS):
-   VIF_DIFFTYPE; a language and code page of the old one's Translation
-   missing from the new one's (both having one, of any length: one of 2
-   bytes has no entries): VIF_DIFFLANG (any code page, but code page 0 in
-   the old file's matches any; VIF_DIFFCODEPG was never seen);
-   VIF_MISMATCH with any of them */
-static DWORD compare(LPCSTR newf, LPCSTR oldf)
+/* the differences between two version blocks (compare): bo, so the old
+   file's and its size, bn, sn the new one's */
+static DWORD diffs(const void FAR *bo, DWORD so, const void FAR *bn, DWORD sn)
 {
-    DWORD so, sn;
-    HGLOBAL go = getver(oldf, &so), gn;
-    const void FAR *bo, *bn;
     FIXEDINFO FAR *fo, FAR *fn;
     const DWORD FAR *to, FAR *tn;
     UINT lo, ln, ro, rn, i;
     DWORD r = 0;
-    if (!go)
-        return 0;
-    gn = getver(newf, &sn);
-    if (!gn) {
-        GlobalFree(go);
-        return VIF_SRCOLD | VIF_MISMATCH;
-    }
-    bo = GlobalLock(go);
-    bn = GlobalLock(gn);
     /* the fixed part lies inside the block: its offset is at most the
        root's length + 3, and the block is VERSLACK longer than that */
     if (VerQueryValue(bo, "\\", (void FAR * FAR *)&fo, &lo) &&
@@ -747,12 +786,40 @@ static DWORD compare(LPCSTR newf, LPCSTR oldf)
         if (lo > ro && !hastrans(tn, rn, ln, 0, 0))
             r |= VIF_DIFFLANG;
     }
+    return r ? r | VIF_MISMATCH : 0;
+}
+
+/* the new file against the one it replaces (observed): nothing if that
+   has no version; the new one older (file version only) or without a
+   version: VIF_SRCOLD; another file type or subtype (not OS):
+   VIF_DIFFTYPE; a language and code page of the old one's Translation
+   missing from the new one's (both having one, of any length: one of 2
+   bytes has no entries): VIF_DIFFLANG (any code page, but code page 0 in
+   the old file's matches any; VIF_DIFFCODEPG was never seen);
+   VIF_MISMATCH with any of them. No memory to read them:
+   VIF_OUTOFMEMORY (SDK) */
+static DWORD compare(LPCSTR newf, LPCSTR oldf)
+{
+    DWORD so, sn, r;
+    BOOL oom;
+    HGLOBAL go = getver(oldf, &so, &oom), gn;
+    const void FAR *bo, *bn;
+    if (oom)
+        return VIF_OUTOFMEMORY;
+    if (!go)
+        return 0;
+    gn = getver(newf, &sn, &oom);
+    if (!gn) {
+        GlobalFree(go);
+        return oom ? VIF_OUTOFMEMORY : VIF_SRCOLD | VIF_MISMATCH;
+    }
+    bo = GlobalLock(go);
+    bn = GlobalLock(gn);
+    r = bo && bn ? diffs(bo, so, bn, sn) : VIF_OUTOFMEMORY;
     GlobalUnlock(go);
     GlobalUnlock(gn);
     GlobalFree(go);
     GlobalFree(gn);
-    if (r)
-        r |= VIF_MISMATCH;
     return r;
 }
 
@@ -829,10 +896,12 @@ DWORD VAPI VerInstallFile(UINT flags, LPCSTR lpszSrcFilename, LPCSTR lpszDestFil
             LZClose(hs);
             return VIF_CANNOTCREATE;
         }
+        /* observed: DOSBox-X's Z:, where MS-DOS refuses the creation
+           with error 5, gives VIF_ACCESSVIOLATION too */
         ht = OpenFile(tpath, &of, OF_CREATE | OF_WRITE);
         if (ht == HFILE_ERROR) {
             LZClose(hs);
-            return VIF_CANNOTCREATE;
+            return VIF_CANNOTCREATE | errbits(of.nErrCode);
         }
         c = LZCopy(hs, ht);
         LZClose(hs);
@@ -848,6 +917,10 @@ DWORD VAPI VerInstallFile(UINT flags, LPCSTR lpszSrcFilename, LPCSTR lpszDestFil
         }
         if (!(flags & VIFF_FORCEINSTALL))
             r = compare(tpath, dpath);
+        if (r & VIF_OUTOFMEMORY) {
+            dos_delete(tpath);
+            return VIF_OUTOFMEMORY;
+        }
     }
     /* a read-only destination: VIF_WRITEPROT alone, before anything else
        is looked at, forced or not (observed in DOSBox-X, which keeps the
