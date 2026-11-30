@@ -171,7 +171,9 @@ void swap_setup(struct w386_info *in, const char *windir)
             strcpy(swappath, windir);
             strcat(swappath, "WIN386.SWP");
         }
-        drive = (swappath[0] | 0x20) - 'a' + 1;
+        /* (a path without a drive: the current one, 0; it was taken for a
+         * drive letter: an outside audit's L2) */
+        drive = swappath[1] == ':' ? (swappath[0] | 0x20) - 'a' + 1 : 0;
         free = disk_free_kb(drive);
         minfree = ini_kb("MinUserDiskSpace", 500);
         /* half the free space (Control Panel's recommended size), leaving

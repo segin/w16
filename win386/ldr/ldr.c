@@ -482,22 +482,32 @@ static int load_le(int h, unsigned long leoff, unsigned long lesize,
     }
     for (o = 0; o < nobj; o++) {
         for (k = 0; k * PAGE < obj[o].vsize; k++) {
-            unsigned long pg = 0, start, end, j;
+            unsigned long pg = 0, start, end, j, lp = 0;
             _fmemset(page, 0, (unsigned)PAGE);
             if (k < obj[o].pmcnt) {
-                unsigned char __far *pm = ldr + objmap + (obj[o].pmidx - 1 + k) * 4;
-                if ((obj[o].pmidx - 1 + k) * 4 + 4 > lesize - objmap) goto bad;
+                unsigned char __far *pm;
+                /* (an object with pages names its first map entry, 1 on;
+                 * a last page of 0 bytes is a whole one: an outside
+                 * audit's L1) */
+                if (!obj[o].pmidx) goto bad;
+                lp = obj[o].pmidx - 1 + k;
+                pm = ldr + objmap + lp * 4;
+                if (lp * 4 + 4 > lesize - objmap) goto bad;
                 pg = ((unsigned long)pm[0] << 16) | ((unsigned long)pm[1] << 8) | pm[2];
                 if (pg > npages) goto bad;
                 if (pg && pm[3] == 0) {
-                    unsigned len = (unsigned)(pg == npages && lastpage < PAGE ? lastpage : PAGE);
+                    unsigned len = (unsigned)(pg == npages && lastpage && lastpage < PAGE ? lastpage : PAGE);
                     if (!readat(h, datapages + (pg - 1) * PAGE, page, len)) goto bad;
                 }
             }
             if (pg) {
-                /* fixups of this page */
-                start = ld32(ldr + fpt + (pg - 1) * 4);
-                end = ld32(ldr + fpt + pg * 4);
+                /* fixups of this page: the fixup page table is by the
+                 * logical page (the object's map entry), as the LE format
+                 * has it, not by the page's place in the file (the same
+                 * in every VxD seen so far) */
+                if (lp + 1 > npages) goto bad;
+                start = ld32(ldr + fpt + lp * 4);
+                end = ld32(ldr + fpt + (lp + 1) * 4);
                 j = frt + start;
                 if (start > end || end > lesize - frt) goto bad;
                 while (j < frt + end) {
