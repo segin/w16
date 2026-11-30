@@ -50,6 +50,11 @@ static u16 defer_sel;
 static u16 last_libinit;        /* the list the last program load made */
 static int last_not_ne;         /* the last load's file was no NE file */
 static int last_pe;             /* ... but a PE file (a 32-bit program) */
+static u16 load_base;           /* load_depth when LoadModule began: its
+                                   own file is read one deeper (a
+                                   LoadModule from a DLL's LibMain runs
+                                   deeper than 1: the second KERNEL audit,
+                                   medium 8) */
 
 /* [w16] PEError (winboot.c; default 1): WinExec of a 32-bit program (a
    PE file) when Win32s is not installed gives 21 instead of running the
@@ -1238,6 +1243,11 @@ static int boot_app(module FAR *m, u16 *e)
     }
     f_seek(fh, pos);
     thhook_sync();
+    /* (the selectors MyAlloc gave the programs before: their handles
+       may be another block's by now; a nested BootApp keeps the outer
+       one's: the second KERNEL audit, medium 7) */
+    if (!outer)
+        sl_n = 0;
     sl_mod = m;
     use = MOD_USAGE(m);
     MOD_USAGE(m) = 1;
@@ -1294,7 +1304,7 @@ static module FAR *load_body(const char FAR *name, const char *ext, int program,
         !f_seek(fh, ne_base) || !f_read(fh, &h, sizeof h) || h.magic != NE_MAGIC) {
         f_close(fh);
         *err = LE_BADFORMAT;
-        if (load_depth == 1) {
+        if (load_depth == load_base + 1) {
             last_not_ne = 1;
             /* "PE\0\0" where the NE header would be: a 32-bit Windows
                program (the published PE format) */
@@ -2074,7 +2084,12 @@ static u16 load_module(const char FAR *name, void FAR *params, int oldapp)
     outer = !load_depth;        /* not from a DLL's initialisation */
     if (outer)
         prog_dir_wanted = 1;
-    m = load_file(name, NULL, 1, &err);
+    {
+        u16 base = load_base;
+        load_base = load_depth;
+        m = load_file(name, NULL, 1, &err);
+        load_base = base;
+    }
     if (outer) {
         prog_dir_wanted = 0;
         prog_dir[0] = 0;
