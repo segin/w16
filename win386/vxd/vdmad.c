@@ -610,14 +610,17 @@ static void scatter_lock(struct vregs *r, struct dds *d, vu32 lin)
 {
     vu32 n = d->size, used = 0, need = 0, done = 0, a = lin, ph, c;
     if (r->eax & 1) {                   /* page table entries */
-        vu32 first = lin & ~0xFFFu, last = (lin + n + 4095) & ~0xFFFu, p;
-        for (p = first; p < last; p += 4096) {
-            ph = phys_of(p);
+        /* (the pages counted so that a size near 4 GB cannot wrap) */
+        vu32 first = lin & ~0xFFFu, pages = (n >> 12) + ((lin & 0xFFF) + (n & 0xFFF) + 4095) / 4096, i;
+        for (i = 0; i < pages; i++) {
+            ph = phys_of(first + i * 4096);
             if (need < d->avail) { d->e[need] = ph == ~0u ? 0 : ((ph & ~0xFFFu) | 1); used++; }
             need++;
         }
         r->esi = lin & 0xFFF;
-        done = used == need ? n : used * 4096 - (lin & 0xFFF);
+        /* (none in the table: none locked; before, 0 entries less the
+         * first page's offset wrapped to a size near 4 GB) */
+        done = used == need ? n : used ? used * 4096 - (lin & 0xFFF) : 0;
     } else {
         r->esi = 0;
         while (done < n) {
@@ -637,6 +640,7 @@ static void scatter_lock(struct vregs *r, struct dds *d, vu32 lin)
     r->edx = need;
     ok(r);
     if (done >= n) r->eflags |= VF_ZF; else { r->eflags &= ~VF_ZF; d->size = done; }
+    if (n && !done) CF(r);              /* the DDK: carry, nothing locked */
 }
 
 void __cdecl vdmad_service(struct vregs *r)
@@ -799,6 +803,20 @@ static void vds_err(struct client_regs *c, vu32 e)
     c->eax = (c->eax & ~0xFFu) | e;
     c->eflags |= VF_CF;
 }
+/* a region of n bytes at seg:off that VDMAD copies to or from: within
+ * what V86 mode reaches (the first MB and the HMA, 110000h), past which
+ * the VM has no memory and the copy faulted in the VMM. Windows 3.1 did
+ * not survive 810Ah into FFFF:FFF0 (VX19 D); w16 refuses with 07h, the
+ * specification's invalid memory region */
+#define V86_END 0x110000u
+static vu32 v86_off(vu32 seg, vu32 off)
+{
+    return ((seg & 0xFFFF) << 4) + (off & 0xFFFF);
+}
+static int vreg_ok(vu32 seg, vu32 off, vu32 n)
+{
+    return n <= V86_END - v86_off(seg, off);
+}
 void __cdecl vdmad_vds_hook(struct vregs *r)
 {
     struct client_regs *c = (struct client_regs *)r->ebp;
@@ -821,9 +839,15 @@ void __cdecl vdmad_vds_hook(struct vregs *r)
     case 0x03: {                        /* lock DMA region: DX flags */
         vu32 lin = vlin(vm, d->seg, d->off), fl = c->edx, al = (fl & 0x10) ? 1 : (fl & 0x20) ? 2 : 0;
         d->id = 0;
-        if (lock_region(lin, d->size, al, &cnt, &ph, &e) && ph + d->size <= ISA_LIMIT) {
-            *(vu32 *)&d->avail = ph;
-            return;
+        if (lock_region(lin, d->size, al, &cnt, &ph, &e)) {
+            if (ph < ISA_LIMIT && d->size <= ISA_LIMIT - ph) {
+                *(vu32 *)&d->avail = ph;
+                return;
+            }
+            /* locked, but not all below 16 MB: what is (before, the error
+             * code was whatever the stack held) */
+            e = DMA_NOT_CONTIGUOUS;
+            cnt = ph < ISA_LIMIT ? ISA_LIMIT - ph : 0;
         }
         if (fl & 4) {                   /* no buffer: the error, the lockable size */
             d->size = cnt;
@@ -832,6 +856,7 @@ void __cdecl vdmad_vds_hook(struct vregs *r)
         }
         if (d->size > buf_size) { vds_err(c, DMA_BUFFER_TOO_SMALL); return; }
         if (buf_used) { vds_err(c, DMA_BUFFER_IN_USE); return; }
+        if ((fl & 2) && !vreg_ok(d->seg, d->off, d->size)) { vds_err(c, DMA_INVALID_REGION); return; }
         buf_used = 1;
         d->id = BUF_ID;
         *(vu32 *)&d->avail = buf_phys;
@@ -841,16 +866,37 @@ void __cdecl vdmad_vds_hook(struct vregs *r)
     case 0x04:                          /* unlock: DX bit 1 copies out */
         if (d->id) {
             if (d->id != BUF_ID || !buf_used) { vds_err(c, DMA_INVALID_BUFFER); return; }
-            if ((c->edx & 2) && d->size <= buf_size)
+            if ((c->edx & 2) && d->size <= buf_size) {
+                if (!vreg_ok(d->seg, d->off, d->size)) { vds_err(c, DMA_INVALID_REGION); return; }
                 memcpy_((void *)vlin(vm, d->seg, d->off), (void *)buf_lin, d->size);
+            }
             buf_used = 0;
         }
         return;
     case 0x05: {                        /* scatter/gather lock */
+        /* Windows 3.1 (VX19 S): a table too small for the region is no
+         * error: the entries it has room for filled, NumUsed the entries
+         * the whole region needs, the size the whole region's; with no
+         * room at all carry, AL 03h, size and NumUsed 0. (Before, w16 gave
+         * the entries filled and the bytes they cover) */
         struct vregs s;
+        vu32 n = d->size, avail = d->avail, room;
         vregs_clear(&s);
         s.eax = (c->edx >> 6) & 1;      /* bit 6: page table entries */
+        /* (no entry written past 110000h: a table that would run there
+         * has room for what fits) */
+        room = (V86_END - 16 - v86_off(c->es, c->edi)) / (s.eax ? 4 : 8);
+        if (d->avail > room) d->avail = (vu16)room;
         scatter_lock(&s, d, vlin(vm, d->seg, d->off));
+        d->avail = (vu16)avail;
+        if (s.eflags & VF_CF) {
+            d->size = 0;
+            d->used = 0;
+            vds_err(c, DMA_LOCK_FAILED);
+            return;
+        }
+        d->used = (vu16)s.edx;
+        d->size = n;
         if (s.eax & 1) c->ebx = (c->ebx & 0xFFFF0000u) | (s.esi & 0xFFFF);
         return;
     }
@@ -859,6 +905,7 @@ void __cdecl vdmad_vds_hook(struct vregs *r)
     case 0x07:                          /* request DMA buffer: DX bit 1 copies in */
         if (d->size > buf_size || !buf_size) { vds_err(c, DMA_BUFFER_TOO_SMALL); return; }
         if (buf_used) { vds_err(c, DMA_BUFFER_IN_USE); return; }
+        if ((c->edx & 2) && !vreg_ok(d->seg, d->off, d->size)) { vds_err(c, DMA_INVALID_REGION); return; }
         buf_used = 1;
         d->id = BUF_ID;
         *(vu32 *)&d->avail = buf_phys;
@@ -866,15 +913,20 @@ void __cdecl vdmad_vds_hook(struct vregs *r)
         return;
     case 0x08:                          /* release DMA buffer: DX bit 1 copies out */
         if (d->id != BUF_ID || !buf_used) { vds_err(c, DMA_INVALID_BUFFER); return; }
-        if ((c->edx & 2) && d->size <= buf_size)
+        if ((c->edx & 2) && d->size <= buf_size) {
+            if (!vreg_ok(d->seg, d->off, d->size)) { vds_err(c, DMA_INVALID_REGION); return; }
             memcpy_((void *)vlin(vm, d->seg, d->off), (void *)buf_lin, d->size);
+        }
         buf_used = 0;
         return;
     case 0x09:                          /* copy into the buffer: BX:CX its offset */
     case 0x0A: {                        /* copy out of it */
         vu32 off = ((c->ebx & 0xFFFF) << 16) | (c->ecx & 0xFFFF);
         if (d->id != BUF_ID || !buf_used) { vds_err(c, DMA_INVALID_BUFFER); return; }
-        if (off + d->size > buf_size) { vds_err(c, DMA_COPY_OUT_RANGE); return; }
+        /* (by subtraction: BX:CX FFFF0000h and 64 KB wrapped the sum to
+         * 0 and copied 64 KB below the buffer; Windows 3.1: 0Bh, VX19 C) */
+        if (off > buf_size || d->size > buf_size - off) { vds_err(c, DMA_COPY_OUT_RANGE); return; }
+        if (!vreg_ok(d->seg, d->off, d->size)) { vds_err(c, DMA_INVALID_REGION); return; }
         if (fn == 9) memcpy_((void *)(buf_lin + off), (void *)vlin(vm, d->seg, d->off), d->size);
         else memcpy_((void *)vlin(vm, d->seg, d->off), (void *)(buf_lin + off), d->size);
         return;

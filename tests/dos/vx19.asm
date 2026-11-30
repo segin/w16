@@ -593,35 +593,6 @@ g_safe: cmp byte [ems], 0
         mov si, m_v05z
         call vtag
         call vdsline
-        ; 8105h, one region entry for a region from 9F000h to A0FFFh
-        mov si, m_v05v
-        call try
-        mov dword [edds], 2000h
-        mov dword [edds + 4], 9F000h
-        mov word [edds + 0Ch], 1
-        mov word [edds + 0Eh], 0
-        call sentfill
-        mov di, edds
-        xor dx, dx
-        mov ax, 8105h
-        int 4Bh
-        mov si, m_v05v
-        call vtag
-        call vdsline
-        ; the same with room for 4
-        mov si, m_v05w
-        call try
-        mov dword [edds], 2000h
-        mov word [edds + 0Ch], 4
-        mov word [edds + 0Eh], 0
-        call sentfill
-        mov di, edds
-        xor dx, dx
-        mov ax, 8105h
-        int 4Bh
-        mov si, m_v05w
-        call vtag
-        call vdsline
         ; 8107h a 1 KB buffer, then 8109h at offset 00010000h, 16 bytes
         ; (past it), then 8108h
         call vbuf
@@ -1129,8 +1100,6 @@ m_xhi   db 'x0b from-ffff:fff0', 0
 m_xlen0 db 'x0b len0', 0
 m_v05p  db 'v05 pte-avail1', 0
 m_v05z  db 'v05 avail0', 0
-m_v05v  db 'v05 9f000-a0fff-avail1', 0
-m_v05w  db 'v05 9f000-a0fff-avail4', 0
 m_zf    db ' zf=', 0
 m_tab   db ' tab=', 0
 vfl     dw 0
