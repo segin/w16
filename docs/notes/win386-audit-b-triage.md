@@ -232,4 +232,25 @@ on-demand allocation would need a fallback as large. Kept.
 
 ## Tests
 
-(see below: filled in as the runs finish)
+On installation-05 (`tools/remote-test.sh`):
+- `make test`: pass (twice).
+- The targeted set (every win386* case, win386args, vsd, vdmad, memsvc,
+  sb16, quicktime, woados, swapdos, mouse, mouseall, cvdos, win32s, w32m,
+  vmtasksoak, k386cad, alttab, alttabdos): 54 ok; win386dpmi's two-box
+  part (d) once found box X's log missing (the box never wrote it); 10
+  runs of that part after (and 6 with master's WIN386) all passed, so it
+  is counted as load (the host ran at load 60 on 40 threads). cvdos skips
+  there (no CodeView on the host).
+- VX11W under the master WIN386 ended Windows at the first call; with the
+  fix every call is refused (carry, C0000005h) and VX11 finishes.
+- VX19 under the master WIN386: groups A and T did not finish, C copied
+  past the buffer (CF 0); with the fixes S, A, B and C equal 3.1's logs,
+  D, E and H finish.
+- Full boot test, run 1 (load 60-70): 223 ok, 9 failed, none of them in
+  WIN386's code: gdiread (tree), input, control (tree), cplclick
+  (co-tree), lzexpand quirks, toolhelp tree386, sysclock, trails timed,
+  svgatree 1920x1080x16. All seven not on the known-flaky list passed when
+  run again at 6 jobs, and cplclick's co-tree part failed the same way with
+  master's WIN386 there. Every WIN386, DOS-box, mouse, sound, Win32s and
+  Alt+Tab case passed.
+- Full boot test, run 2: see the commit log's last test note (below).
