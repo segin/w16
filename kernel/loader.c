@@ -2173,6 +2173,8 @@ static int has_ext(const char *name)
     return dot;
 }
 
+extern u32 ptr_room(const void FAR *p, int write);   /* kmisc.c */
+
 u16 KAPI WinExec(const char FAR *cmd, u16 show)                /* KERNEL.166 */
 {
     char name[DOS_PATHMAX];
@@ -2181,6 +2183,11 @@ u16 KAPI WinExec(const char FAR *cmd, u16 show)                /* KERNEL.166 */
     loadparms lp;
     u16 i = 0, n = 0;
 
+    /* observed (TK86 "winexec", 3.1 both kernels): NULL gives 2; w16
+       read through it (a fault on a processor that checks: the second
+       KERNEL audit, low 5) */
+    if (!ptr_room(cmd, 0))
+        return LE_NOTFOUND;
     while (cmd[n])
         if (++n > 0xFF)
             return 0;
