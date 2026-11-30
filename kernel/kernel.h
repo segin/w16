@@ -162,6 +162,7 @@ void KAPI FarSetOwner(u16 h, u16 owner);
 u16  KAPI FarGetOwner(u16 h);
 int  gset_code(u16 sel);                    /* make a block executable */
 u32  gsize_of_sel(u16 sel);
+int  gdiscarded(u16 sel);
 u16  KAPI GlobalReAlloc(u16 h, u32 size, u16 flags);
 u16  global_grow_heap(u16 h, u32 size);   /* global.c: a local heap grows */
 u16  KAPI GlobalFree(u16 h);

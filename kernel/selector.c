@@ -278,7 +278,11 @@ u16 KAPI FreeSelector(u16 sel)                                /* KERNEL.176 */
        at most an LDT's worth: a 4 GB limit wrapped to 0. KERNEL audit,
        H18) */
     sel = (sel & ~3u) | cpl;
-    if ((u16)(GlobalHandle(sel) >> 16) == sel) {
+    /* (a discarded block's selector too: freeing only its descriptor
+       left the block's entry naming a selector DPMI could give to
+       another, which GlobalFree would then free: the second KERNEL
+       audit, medium 4) */
+    if ((u16)(GlobalHandle(sel) >> 16) == sel || gdiscarded(sel)) {
         GlobalFree(sel);
     } else {
         if ((seg_rights(sel) & AR_PRESENT) && (seg_limit(sel) >> 16) < 0x2000UL)
@@ -408,9 +412,15 @@ u16 KAPI AllocDStoCSAlias(u16 sel)                            /* KERNEL.171 */
         return raw_selector();          /* observed: not 0; UNVERIFIED what
                                            Windows copies from a free slot */
     a = copy_selector(sel | 1, 1);
-    if (a)
-        GlobalFix(sel);                 /* observed: a moveable block's
-                                           lock count stays 1 */
+    /* observed: a moveable block's lock count is 1 after it, also after
+       a second alias (TK86 "dscs", both kernels; w16 counted each:
+       the second KERNEL audit, medium 3). Pietrek, ch. 2: GlobalFix
+       only for a block that is not fixed and has no lock count */
+    if (a) {
+        u16 h = (u16)GlobalHandle(sel);
+        if (h && !(h & 1) && !(GlobalFlags(h) & 0xFF))
+            GlobalFix(h);
+    }
     return a;
 }
 

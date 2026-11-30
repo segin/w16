@@ -1507,6 +1507,14 @@ int gset_code(u16 sel)
     return set_tiles(AR(a)->handle | 1, tiles(AR(a)->size), AR(a)->addr, AR(a)->size, 1);
 }
 
+/* a discarded block's selector or handle? (FreeSelector; no API's side
+   effects on FS) */
+int gdiscarded(u16 sel)
+{
+    aid a;
+    return find(sel, &a) == FB_DISC;
+}
+
 u32 gsize_of_sel(u16 sel)
 {
     aid a;
