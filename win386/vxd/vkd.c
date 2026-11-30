@@ -111,7 +111,7 @@ static int hot_off(struct hotkey *h, vu32 vm)
 
 static int hot_key(vu32 code, int up)
 {
-    vu32 i;
+    vu32 i, how;
     struct vregs r;
     for (i = 0; i < NHOT; i++) {
         struct hotkey *h = &hot[i];
@@ -121,17 +121,22 @@ static int hot_key(vu32 code, int up)
         if (up) {
             if (!h->down) continue;
             h->down = 0;
+            how = 1;                    /* Hot_Key_Released */
         } else if (h->down) {
             /* the keyboard's repeat of a hot key held down: its callback
-             * only when it asked for repeats (the DDK's CallOnRepeat) */
+             * only when it asked for repeats (the DDK's CallOnRepeat),
+             * with AH 2 (Hot_Key_Repeated; before, a repeat called it only
+             * if it also asked for presses, as a press) */
             if (!(h->flags & HK_REPEAT) || !h->proc) return 1;
+            how = 2;
         } else {
             if ((shift & (h->shift >> 16)) != (h->shift & 0xFFFF)) continue;
             h->down = 1;
+            how = 0;                    /* Hot_Key_Pressed */
         }
-        if ((h->flags & (up ? HK_RELEASE : HK_PRESS)) && h->proc) {
+        if ((h->flags & (how == 1 ? HK_RELEASE : how == 2 ? HK_REPEAT : HK_PRESS)) && h->proc) {
             vregs_clear(&r);
-            r.eax = code | ((up ? 1 : 0) << 8);
+            r.eax = code | (how << 8);
             r.ebx = (vu32)h;
             r.ecx = shift;
             r.edx = h->ref;
@@ -349,7 +354,7 @@ void __cdecl vkd_port60(struct vregs *r)
  * controller's byte too (the replies to its commands) */
 void __cdecl vkd_port64(struct vregs *r)
 {
-    vu32 st;
+    vu32 st, aux;
     struct kq *k = KQ(r->ebx);
     if (r->ecx & ~4u) { vmm_simulate_io(r); return; }
     if (r->ecx & 4) {
@@ -368,6 +373,11 @@ void __cdecl vkd_port64(struct vregs *r)
         st = inb(0x64);
     }
     present(r->ebx);
+    /* a mouse byte waiting is OBF and AUXB together; AUXB alone (a
+     * controller that leaves it set once its buffer is empty) is none:
+     * before, it was taken for one, and a polling driver read port 60h's
+     * old byte again */
+    aux = (st & 0x21) == 0x21;
     st &= ~0x01u;
     /* the VM's own output buffer first: while it holds a keyboard byte
      * the status says so (OBF, AUXB clear), as an 8042 shows the byte in
@@ -377,7 +387,7 @@ void __cdecl vkd_port64(struct vregs *r)
      * byte for the mouse's (UNVERIFIED against Windows 3.1: the two never
      * met in a probe) */
     if (k->obf) st = (st & ~0x20u) | 0x01;
-    else if (st & 0x20) st |= 0x01;
+    else if (aux) st |= 0x01;
     r->eax = (r->eax & ~0xFFu) | st;
 }
 
@@ -508,6 +518,9 @@ void __cdecl vkd_control(struct vregs *r)
             for (i = 0; i < NHOT; i++) hot[i].off[id >> 5] &= ~(1u << (id & 31));
         if (kfocus == r->ebx) { kfocus = sys_vm; sync_mods(kfocus); }
         if (cmd_vm == r->ebx) cmd_d1 = 0;
+        /* nor message mode with it (its keys would go on to its queue,
+         * and the next VM in its control block would start in it) */
+        if (msg_vm == r->ebx) { msg_vm = 0; mq_head = mq_len = 0; }
         return;
     }
     if (r->eax == BEGIN_MESSAGE_MODE) {
