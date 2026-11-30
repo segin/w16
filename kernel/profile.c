@@ -35,7 +35,12 @@ typedef struct pcache {
 
 static pcache win_ini, priv_ini;
 
-#define AT(pc, off) HUGE_AT((pc)->sel, (off))
+/* a byte of the copy: inline in its first 64K (a far call to huge_at
+   and a multiplication for every byte read made a GetProfileString scan
+   of WIN.INI cost much: the second KERNEL audit, performance 1). off
+   must have no side effects (it is evaluated twice). */
+#define AT(pc, off) ((u16)((u32)(off) >> 16) ? HUGE_AT((pc)->sel, (off)) \
+                     : (u8 FAR *)MK_FP((pc)->sel, (u16)(off)))
 
 typedef struct line {
     u32 start, cend, next;      /* content [start, cend), next line */
@@ -102,14 +107,19 @@ static void normalise(pcache *pc)
             u32 k = q;
             while (k > ln.start && blank(*AT(pc, k - 1)))
                 k--;
-            for (; i < k; i++)
-                *AT(pc, w++) = *AT(pc, i);
-            *AT(pc, w++) = '=';
+            for (; i < k; i++) {
+                *AT(pc, w) = *AT(pc, i);
+                w++;
+            }
+            *AT(pc, w) = '=';
+            w++;
             for (i = q + 1; i < ln.cend && blank(*AT(pc, i)); i++)
                 ;
         }
-        for (; i < ln.next; i++)
-            *AT(pc, w++) = *AT(pc, i);
+        for (; i < ln.next; i++) {
+            *AT(pc, w) = *AT(pc, i);
+            w++;
+        }
         r = ln.next;
     }
     pc->len = w;
@@ -312,9 +322,13 @@ static u32 section_end(const pcache *pc, const line *hdr)
 /* the line of key `key` in the section after hdr; *eq = its '=' */
 static int find_key(const pcache *pc, const line *hdr, str key, line *ln, u32 *eq)
 {
-    u32 pos = hdr->next, end = section_end(pc, hdr);
-    while (pos < end) {
+    u32 pos = hdr->next;
+    /* to the section's end as section_end finds it, in the same walk
+       (it was walked twice: performance 1) */
+    while (pos < pc->len) {
         get_line(pc, pos, ln);
+        if (ln->start < ln->cend && *AT(pc, ln->start) == '[')
+            break;
         *eq = equals_of(pc, ln);
         if (*eq != 0xFFFFFFFFUL && name_is(pc, ln->start, *eq, key))
             return 1;

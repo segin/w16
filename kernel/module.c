@@ -306,9 +306,13 @@ module FAR *module_of(u16 h)
     u16 s;
     if (!h)
         return NULL;
-    for (m = module_first; m; m = m->next) {
+    /* the module tables first: most callers have an hModule (each import
+       relocation's), which used to be found after every segment of the
+       modules before it (the second KERNEL audit, performance 5) */
+    for (m = module_first; m; m = m->next)
         if (same_sel(m->ne_sel, h))
             return m;
+    for (m = module_first; m; m = m->next) {
         for (s = 0; s < m->seg_count; s++)
             if (m->seg[s].sel && same_sel(m->seg[s].sel, h))  /* (an empty slot is not 1-3: audit, low) */
                 return m;

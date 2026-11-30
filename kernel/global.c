@@ -706,11 +706,12 @@ static int grow(u16 tot, int dos)
 
 static int where_ok(u16 f, u16 tot, int where)
 {
-    u32 l = lin_of(f);
+    /* (no DPMI call for WHERE_ANY: the second KERNEL audit, performance
+       2) */
     if (where == WHERE_DOS)
-        return l + ((u32)tot << 4) <= ONE_MB;
+        return lin_of(f) + ((u32)tot << 4) <= ONE_MB;
     if (where == WHERE_EXT)
-        return l >= ONE_MB;
+        return lin_of(f) >= ONE_MB;
     return 1;
 }
 

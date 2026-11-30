@@ -170,28 +170,36 @@ typedef struct lheap {
 
 /* limit of a selector (LSL); returns 0 if it is not accessible */
 
+/* (string instructions: they were C loops a byte at a time, the second
+   KERNEL audit, performance 7) */
+static void mback(u16 seg, u16 to, u16 from, u16 n);
+#pragma aux mback = \
+    "push ds" \
+    "mov ds, ax" \
+    "mov es, ax" \
+    "std" \
+    "rep movsb" \
+    "cld" \
+    "pop ds" \
+    parm [ax] [di] [si] [cx] modify exact [es si di cx];
+
 static void kmemmove(u16 seg, u16 to, u16 from, u16 n)
 {
-    u8 FAR *d = MK_FP(seg, to);
-    const u8 FAR *s = MK_FP(seg, from);
-    if (to < from) {
-        while (n--)
-            *d++ = *s++;
-    } else {
-        d += n;
-        s += n;
-        while (n--)
-            *--d = *--s;
-    }
+    if (!n)
+        return;
+    if (to < from)
+        kmemcpy(MK_FP(seg, to), MK_FP(seg, from), n);
+    else
+        mback(seg, to + n - 1, from + n - 1, n);
 }
 
 static int heap_of(u16 seg, lheap *hp)
 {
-    u16 info;
-    if (!seg || sel_lim16(seg) < 0x0F)
-        return 0;
+    u16 info, lim;
+    if (!seg || (lim = sel_lim16(seg)) < 0x0F)      /* (one LSL: the second */
+        return 0;                                   /* KERNEL audit, perf 13) */
     info = W(seg, 6);
-    if (!info || (u32)info + LI_SIZE > (u32)sel_lim16(seg) + 1)
+    if (!info || (u32)info + LI_SIZE > (u32)lim + 1)
         return 0;
     hp->seg = seg;
     hp->info = info;
