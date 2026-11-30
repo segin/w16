@@ -1,0 +1,11 @@
+; Windows ends with Clock running (analog, no seconds, moved): CLOCK.INI?
+setdate 03/14/1993
+run CLOCK.EXE
+freeze 10:09:30.50 1500
+cmd 1
+cmd 7
+movewin 30 40 250 230
+freeze 10:09:30.50 1500
+snap C:\E1.BMP
+exitwin
+wait 3000
