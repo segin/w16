@@ -340,6 +340,9 @@
 #              (tests/vmpollrun.sh), Microsoft's WIN386 alongside
 #   win386xms  w16's WIN386: VX15's XMS and EMS calls in a DOS box (3 PIFs)
 #              give the same log as under Microsoft's WIN386
+#   win386args VX19 (tests/dos/vx19.asm): bad EMS, XMS and VDS arguments
+#              from a DOS box as under Microsoft's WIN386; the calls 3.1 does
+#              not survive must finish under w16
 #   vmtasksoak the VM Task Manager left running (tests/vmtasksoak.sh, the
 #              tree, DOSBox-X): VMTASK.EXE at 0.5 s for 20 cycles of a
 #              program started and closed and, every other cycle, a busy
@@ -1334,7 +1337,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m rsrchandler strstack lbdir destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak win386xms win386memload win386mcb win386exit win386dpmi vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
+cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m rsrchandler strstack lbdir destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak win386xms win386args win386memload win386mcb win386exit win386dpmi vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -3028,6 +3031,30 @@ PY
         done
         if [ "$r" = ok ]; then echo "ok   win386xms: XMS and EMS in a DOS box as under Microsoft's WIN386 (3 PIFs)"
         else echo "FAIL win386xms: $r"; fails=$((fails + 1)); fi ;;
+    win386args)
+        # VX19 (tests/dos/vx19.asm, tests/v86mmrun.sh): EMS, XMS and VDS
+        # calls with bad arguments (docs/notes/win386-audit-b-triage.md):
+        # groups S, A, B and C give the same log as under Microsoft's
+        # WIN386; D, E and H, which 3.1 does not survive, must finish
+        r=ok
+        for g in S A B C; do
+            refrun win386args-ref$g win386args env V86MM_PROG=VX19 V86MM_TAIL=$g \
+                sh "$root/tests/v86mmrun.sh" "$out/win386args-ref$g" ms "$root/build/dos/VX19.COM" &
+        done
+        for g in S A B C D E H; do
+            V86MM_PROG=VX19 V86MM_TAIL=$g sh "$root/tests/v86mmrun.sh" "$out/win386args-w16$g" w16 > "$out/win386args-w16$g.txt" 2>&1 &
+        done
+        wait
+        for g in S A B C D E H; do
+            b=$out/win386args-w16$g/VX19.LOG
+            if ! grep -q '^VX19 end' "$b" 2>/dev/null; then r="$g: VX19 did not finish under w16 ($b)"; break; fi
+            case $g in D|E|H) continue ;; esac
+            a=$out/win386args-ref$g/VX19.LOG
+            if ! grep -q '^VX19 end' "$a" 2>/dev/null; then r="$g: no reference log ($a)"; break; fi
+            cmp -s "$a" "$b" || { r="$g: the logs differ (diff $a $b)"; break; }
+        done
+        if [ "$r" = ok ]; then echo "ok   win386args: bad EMS, XMS and VDS arguments as under Microsoft's WIN386; 3 that end it survived"
+        else echo "FAIL win386args: $r"; fails=$((fails + 1)); fi ;;
     win386memload)
         # V86MMGR under load (ARCHITECTURE.md 12.13): MEMLOAD.EXE
         # (tests/dos/memload.c, tests/memloadrun.sh), XMS and EMS used as
