@@ -111,9 +111,14 @@ segment BOOT_TEXT
 extern _k386_cad                ; u16 __cdecl __far k386_cad(void)
 global reboot_proc
 reboot_proc:
-        pusha
+        ; (the whole 32-bit registers, and FS and GS: the C below is
+        ; compiled for a 386 and the task interrupted may use them; pusha
+        ; kept only their low halves: the second KERNEL audit, medium 10)
+        pushad
         push ds
         push es
+        push fs
+        push gs
         mov ax, DGROUP
         mov ds, ax
         mov byte [_k386_sane wrt DGROUP], 1
@@ -121,9 +126,11 @@ reboot_proc:
         call far _k386_cad
         or ax, ax
         jnz .end
+        pop gs
+        pop fs
         pop es
         pop ds
-        popa
+        popad
         iret
 .end:   sti                             ; end the running task (Enter)
         mov ax, 4C00h
