@@ -132,6 +132,7 @@ struct vtimer {
     u8 mode, rw;            /* the control word's mode and access (1 low, 2 high, 3 both) */
     u8 wstate, wlow;        /* a count's low byte written, waiting for the high */
     u8 rstate, latched;     /* the next byte read is the high one; latched bytes left */
+    u8 status_latched, status;  /* a read-back command's status byte, waiting to be read */
 };
 
 struct vm {

@@ -532,6 +532,26 @@ u32 vtd_io(u32 port, u32 out, u32 data)
     u32 b = data & 0xFF, rw = t->count ? t->rw : 3, c;
     if (port == 0x43) {
         if (!out) return data;          /* write-only (the 8254) */
+        if ((b >> 6) == 3 && (b & 2)) {
+            /* read-back with channel 0 among those it names (8254): its
+             * count and/or status latched here, the VM's own channel, as
+             * a counter latch is; the real channel 0's latch is VTD's
+             * (phys_elapsed), which a latch made by the VM's command
+             * would have thrown off by one read (an outside audit, M11).
+             * Channels 1 and 2 still go to the hardware. The status: the
+             * access and mode as programmed (OUT and null count 0:
+             * UNVERIFIED what Windows 3.1 gives) */
+            if (!(b & 0x10) && !t->status_latched) {
+                t->status = (u8)(((t->count ? t->rw : 3) << 4) | ((t->count ? t->mode : 3) << 1));
+                t->status_latched = 1;
+            }
+            if (!(b & 0x20) && !t->latched) {
+                t->latch = (u16)vt_value(cur_vm);
+                t->latched = rw == 3 ? 2 : 1;
+            }
+            if (b & 0x0C) outb(0x43, b & ~2u);
+            return data;
+        }
         if ((b >> 6) != 0) {            /* channels 1 and 2, read-back: the hardware */
             outb(0x43, b);
             return data;
@@ -548,6 +568,7 @@ u32 vtd_io(u32 port, u32 out, u32 data)
         t->mode = (u8)((b >> 1) & 7);
         t->wstate = t->rstate = 0;
         t->latched = 0;
+        t->status_latched = 0;
         return data;
     }
     if (out) {
@@ -566,6 +587,10 @@ u32 vtd_io(u32 port, u32 out, u32 data)
         t->acc = 0;
         phys_program(phys_wanted());
         return data;
+    }
+    if (t->status_latched) {            /* (read-back: the status first) */
+        t->status_latched = 0;
+        return (data & ~0xFFu) | t->status;
     }
     if (t->latched) {
         u32 v = t->latch;
