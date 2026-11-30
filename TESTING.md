@@ -141,13 +141,19 @@ on w16's install tree alone, with three of the reference install's help
 files as input; `tests/whobs.sh` for observing the original; `make build/hlpdump` builds the .HLP reader for the host,
 `tests/winhelp/hlpdump.c`),
 `tests/pmscenarios.sh` (`;ini SECTION|KEY|VALUE` and `;grp NAME` lines set
-up PROGMAN.INI and `tools/mkbadgrp.py`'s group files),
+up PROGMAN.INI and `tools/mkbadgrp.py`'s group files; `tools/mkbadicon.py`
+makes malformed icon files for Program Manager's own icon reader, and
+PMPERF, `tests/apps/pmperf.c`, started from `load=` with
+`REFRUN_SHELL=PROGMAN.EXE`, times its group repaints),
 `tests/ddescenario.sh` (Program Manager's DDE interface, TDDE scripts in
 `tests/scripts/dde/`; the boot-test case `ddescen`), `tests/calcscenarios.sh`, `tests/clockscenarios.sh`,
 `tests/ssscenarios.sh` (w16's SSSTARS.SCR against Microsoft's: dialogs,
 INI files, the running saver, USER starting it; `tests/sstree.sh`: on
 w16's install tree alone; the boot-test case `scrnsave`),
 `tests/winoldap.sh`, `tests/swap.sh` (w16's WSWAP/DSWAP against Microsoft's),
+`tests/wclogo.sh [-c CYCLES] [-m MACHINE] WIN.COM...` (WIN.COM's start-up
+logo: its time at a fixed DOSBox-X cycle count and a hash of the screen it
+leaves; a faster logo must leave the same screen),
 `tests/pifread.sh -c -m std|386` (how w16's WINOLDAP and WINOA386 read
 PIFs against Microsoft's: file reads, SHELL's block, the switcher's
 record, what the program got; fixtures `tests/scripts/pifread/mkpifs.py`),

@@ -231,7 +231,9 @@ sw_api:
         jne .other
 .s67:   ; ES:AX (and DX:SI) -> the name of the record BX steps after 17Eh
         ; in the ring (DSWAP's Alt+Tab title); SI=7 makes it the current
-        ; one and moves it to the ring's front, after record 15 (3.1: SW1)
+        ; one and moves it to the ring's front, after record 15 (3.1: SW1),
+        ; and returns DX:AX = DX:SI without ES (3.1: WC6, tests/wincom.sh
+        ; ring)
         push bx
         push cx
         mov cx, bx
@@ -247,14 +249,17 @@ sw_api:
 .found: cmp si, 7
         jne .name
         mov [cs:block + SB_17E], bl
+        push bx                         ; (sw_rotate changes BX)
         call sw_rotate
-.name:  call sw_rec                     ; BX -> the record (its name first)
+        pop bx
+        jmp .n7
+.name:  push cs
+        pop es
+.n7:    call sw_rec                     ; BX -> the record (its name first)
         mov ax, bx
         mov si, bx
         pop cx
         pop bx
-        push cs
-        pop es
         mov dx, cs
         mov di, block                   ; DI -> the block (3.1, SW1)
         iret
@@ -415,8 +420,16 @@ launch:
         mov bx, pblock
         call exec
         jnc .ran
-        mov si, m_notfound              ; UNVERIFIED: the message when
-        call print                      ; EXEC fails
+        ; EXEC failed (WC1's execfail scenarios: an .EXE DOS cannot load):
+        ; Windows 3.1's WIN.COM writes "<WSWAP's path>: Missing/unable to
+        ; load." in standard mode, the same without a name in 386 enhanced
+        ; mode, and exits with FFh, the screen left as it is (the logo's
+        ; mode 12h too)
+        mov si, prog_path
+        cmp byte [mode], 2
+        je .nf
+        xor si, si
+.nf:    call unable
         mov al, 0FFh
         jmp .exit
 .ran:   mov ah, 4Dh
@@ -474,7 +487,15 @@ launch:
         mov dx, dswap_path
         mov bx, pblock
         call exec
-        jmp .std
+        jnc .std
+        ; DSWAP could not be started: Windows 3.1's WIN.COM writes
+        ; "<DSWAP's path>: Missing/unable to load." and goes back to
+        ; Windows, the program ended (its icon gone; an unloadable DSWAP.EXE
+        ; in tests/worun.sh); w16 ran it again and again before (an outside
+        ; audit, docs/notes/win-audit-triage.md H2)
+        mov si, dswap_path
+        call unable
+        jmp .ended
 .direct:
         ; without DSWAP.EXE: the program at 189h itself (no banner, no
         ; switching), then its record freed as DSWAP's SI=2 does
@@ -488,7 +509,7 @@ launch:
         mov bx, exec_pb
         call exec
         mov word [exec_pb + 2], exec_tail
-        call sw_free
+.ended: call sw_free
         or byte [block + SB_K1], 08h
         jmp .std
 .noapp: ; WSWAP leaves Windows' exit code in the block; if it did not end
@@ -597,6 +618,7 @@ exec:
         mov ss, [cs:save_ss]
         mov sp, [cs:save_sp]
         sti
+        cld
         push cs
         pop ds
         push cs
@@ -630,7 +652,10 @@ exec_program:
 .r:     ret
 
 ; Build the environment for Windows at env_area: ours, then
-; "windir=<dir>". Returns DI = its end (offset in our segment).
+; "windir=<dir>". Returns DI = its end (offset in our segment). The strings
+; that do not fit in our memory block (and our segment) with windir= after
+; them are left out (an outside audit, docs/notes/win-audit-triage.md M4:
+; nothing bounded the copy).
 build_env:
         mov ax, env_area                ; (a paragraph boundary)
         mov cl, 4
@@ -638,6 +663,13 @@ build_env:
         mov bx, cs
         add ax, bx
         mov [env_seg], ax
+        mov dx, [2]                     ; DX = the end of our memory block
+        sub dx, bx                      ; in our segment, less windir=,
+        cmp dx, 0FFFh                   ; the directory, its NUL and the
+        jbe .lim                        ; environment's
+        mov dx, 0FFFh
+.lim:   shl dx, cl
+        sub dx, 7 + PATHMAX + 1
         mov di, env_area
         mov ax, [2Ch]
         mov [env_src], ax
@@ -648,11 +680,15 @@ build_env:
         xor si, si
 .c:     cmp byte [si], 0                ; copy each string
         je .end
-.s:     lodsb
+        mov bx, di
+.s:     cmp di, dx
+        jae .full
+        lodsb
         stosb
         test al, al
         jnz .s
         jmp .c
+.full:  mov di, bx                      ; (this one and the rest left out)
 .end:   pop ds
 .none:  mov si, s_windir
 .w:     lodsb
@@ -685,7 +721,15 @@ print:
         pop ax
         ret
 
-m_notfound: db 'Executable Not Found', 0Dh, 0Ah, 0
+; "<DS:SI>: Missing/unable to load." (SI = 0: no name), as Windows 3.1's
+; WIN.COM says it when EXEC fails
+unable: test si, si
+        jz .u
+        call print
+.u:     mov si, m_unable
+        jmp print
+
+m_unable:   db ': Missing/unable to load.', 0Ah, 0Dh, 0
 
         align 2
         times 384 db 0
@@ -699,7 +743,8 @@ env_area:                               ; the environment goes here, over
 ; ========================================================================
 
 init:
-        mov sp, stack_top
+        cld                             ; (Windows 3.1's WIN.COM hangs when
+        mov sp, stack_top               ; started with DF set: WCE -d)
         call check_dos_version
         call get_original_vectors
         mov ah, 0Fh
@@ -738,9 +783,10 @@ init:
         cmp byte [mode], 3
         je .enh
         ; standard mode: DOSX.EXE, then WSWAP.EXE
-        mov si, n_dosx
-        mov di, block + SB_DOSX
-        call find_file
+        mov si, n_dosx                  ; (the block's field holds 80 bytes,
+        mov di, block + SB_DOSX         ; a DOS path's: a longer one is
+        mov cx, B_RECS - SB_DOSX        ; not taken)
+        call find_file_n
         jnc .dosx
         mov si, m_nodosx
         jmp fail
@@ -1114,6 +1160,9 @@ get_cwd:
 ; the current directory (UNVERIFIED: seen only where both were the same),
 ; each PATH directory, each PATH directory's SYSTEM. CF set if not found.
 find_file:
+        mov cx, PATHMAX
+find_file_n:                            ; (CX = the buffer's size)
+        mov [ff_lim], cx
         mov [ff_name], si
         mov [ff_out], di
         mov si, windir                  ; <windir>\name
@@ -1209,7 +1258,8 @@ find_path_var:
 try_dir:
         mov di, [ff_out]
         mov dx, di
-        add dx, PATHMAX - 1             ; (the end of the buffer)
+        add dx, [ff_lim]                ; (the end of the buffer)
+        dec dx
 .d:     lodsb
         test al, al
         jz .de
@@ -1368,8 +1418,21 @@ swap_dirs:
         stosw
         xor al, al
         stosb
-        ; TEMP
-        mov byte [temp_dir], 0
+        ; SwapDisk=, then TEMP: each is made current to see that it is a
+        ; directory. As with Windows 3.1's WIN.COM, a TEMP on another drive
+        ; stays that drive's current directory, SwapDisk='s does not
+        ; (tests/wincom.sh otherdrive, otherdrive2, otherdrive3)
+        mov di, swap_dir
+        mov byte [di], 0
+        call read_swapdisk
+        mov byte [swap_ok], 0
+        mov si, swap_dir
+        cmp byte [si], 0
+        je .temp
+        call is_dir_drv
+        jc .temp
+        mov byte [swap_ok], 1
+.temp:  mov byte [temp_dir], 0
         mov si, n_temp
         call find_env_var
         jc .notemp
@@ -1380,19 +1443,10 @@ swap_dirs:
         jnc .notemp
         mov byte [temp_dir], 0
 .notemp:
-        ; SwapDisk=
-        mov di, swap_dir
-        mov byte [di], 0
-        call read_swapdisk
-        mov byte [swap_ok], 0
         mov si, swap_dir
-        cmp byte [si], 0
-        je .t
-        call is_dir
-        jc .t
-        mov byte [swap_ok], 1
-        jmp .s1
-.t:     mov si, temp_dir
+        cmp byte [swap_ok], 0
+        jne .s1
+        mov si, temp_dir
         cmp byte [si], 0
         jne .s1
         mov si, root_dir
@@ -1458,7 +1512,10 @@ copy_slash:
         ret
 
 ; CF clear if DS:SI names a directory (it can be made current: as
-; Windows 3.1's WIN.COM tests it, with INT 21h 47h/3Bh)
+; Windows 3.1's WIN.COM tests it, with INT 21h 47h/3Bh). Only the current
+; drive's directory is put back: TEMP on another drive stays its current
+; one, as with Windows 3.1's (tests/wincom.sh otherdrive; an outside
+; audit's L3, docs/notes/win-audit-triage.md)
 is_dir:
         push si
         mov di, isdir_save              ; the current directory, to go back
@@ -1479,6 +1536,40 @@ is_dir:
         int 21h
         popf
         pop si
+        ret
+
+; is_dir, but the current directory of DS:SI's own drive is put back
+is_dir_drv:
+        push si
+        mov ah, 19h
+        int 21h                         ; DL = the drive (1 = A:)
+        mov dl, al
+        inc dl
+        cmp byte [si + 1], ':'
+        jne .d
+        mov dl, [si]
+        and dl, 0DFh
+        sub dl, 'A' - 1
+.d:     mov di, isdir_save              ; "D:\" and its current directory
+        mov al, dl
+        add al, 'A' - 1
+        mov [di], al
+        mov word [di + 1], '\' * 256 + ':'
+        lea si, [di + 3]
+        mov ah, 47h
+        int 21h
+        pop si
+        push si
+        jc .r                           ; (no such drive)
+        mov dx, si
+        mov ah, 3Bh
+        int 21h
+        pushf
+        mov dx, isdir_save
+        mov ah, 3Bh
+        int 21h
+        popf
+.r:     pop si
         ret
 
 ; ES:SI = a variable's value: copy to DS:DI (at most PATHMAX - 1 bytes)
@@ -1745,6 +1836,12 @@ show_logo:
         mov al, [bios_rows]
         mov [es:84h], al
         pop es
+        mov ah, 0Fh                     ; a VGA only: mode 12h, the DAC and
+        int 10h                         ; the sequencer are VGA's (Windows
+        cmp al, 12h                     ; 3.1's WIN.COM sets the mode on an
+        jne .r                          ; EGA, CGA or Hercules card too, the
+                                        ; screen staying in text: DOSBox-X,
+                                        ; tests/wincom.sh ega, cga, hercules)
         ; palette registers 0-15 -> DAC 0-15, then the bitmap's colours
         push cs
         pop es
@@ -1785,6 +1882,16 @@ show_logo:
         add ax, [lg_h]
         dec ax
         mov [lg_y], ax                  ; screen row of the bottom line
+        mov ax, [lg_x0]                 ; the bytes of a plane's row the
+        mov cl, 3                       ; logo covers: from lg_xb, lg_nb
+        shr ax, cl
+        mov [lg_xb], ax
+        mov bx, [lg_x0]
+        add bx, [lg_w]
+        add bx, 7
+        shr bx, cl
+        sub bx, ax
+        mov [lg_nb], bx
         call rle4_draw
 .r:     ret
 
@@ -1829,13 +1936,22 @@ own_size:
 .no:    stc
         ret
 
-; decode the BI_RLE4 bits into a line at a time and draw each line
+; decode the BI_RLE4 bits into a line at a time and draw each line.
+; The line holds a byte a pixel (line + lg_x0 + x); DI points at pixel x,
+; BP is the room left in the bitmap's width (lg_w - x, at least -8000h):
+; pixels at x >= lg_w are dropped. Runs are written a word (two pixels) at
+; a time; line_out turns the line into the four planes in one pass and
+; copies only the bytes the logo covers. (It took about 11 s at DOSBox's
+; cycles=1500, an 8-10 MHz 80286, a call and a bit test a pixel; less than
+; a second now: tests/wclogo.sh, docs/notes/win-audit-triage.md P1. The
+; screen is the same, byte for byte.)
 rle4_draw:
         mov si, [lg_bmp]
         add si, [si + 10]               ; bfOffBits
+        jc .done
         call line_clear
-        xor bx, bx                      ; BX = x within the line
         mov word [lg_rows], 0
+        call .bol
 .next:  mov ax, [lg_rows]
         cmp ax, [lg_h]
         jae .done
@@ -1844,14 +1960,22 @@ rle4_draw:
         lodsb
         test al, al
         jz .esc
-        mov cl, al                      ; encoded run: CL pixels, colours
-        xor ch, ch                      ; alternating from the next byte
+        ; encoded run: AL pixels, colours alternating from the next byte
+        mov cl, al
+        xor ch, ch
         lodsb
-.run:   call put_hi
-        dec cx
-        jz .next
-        call put_lo
-        loop .run
+        mov ah, al
+        and ah, 0Fh                     ; AH = the second colour
+        shr al, 1
+        shr al, 1
+        shr al, 1
+        shr al, 1                       ; AL = the first
+        call .room                      ; CX = the pixels that fit
+        shr cx, 1
+        rep stosw
+        jnc .rd
+        stosb
+.rd:    mov di, bx
         jmp .next
 .esc:   lodsb
         cmp al, 0                       ; end of line
@@ -1860,75 +1984,116 @@ rle4_draw:
         je .eob
         cmp al, 2                       ; delta: right, up
         je .delta
-        mov cl, al                      ; absolute: CL pixels follow,
-        xor ch, ch                      ; in (CL + 1) / 2 bytes, padded
-        mov dx, cx                      ; to a whole word
-        inc dx
-        shr dx, 1
-.abs:   lodsb
-        call put_hi
-        dec cx
-        jz .ae
-        call put_lo
-        loop .abs
-.ae:    test dl, 1
-        jz .next
-        inc si
+        ; absolute: AL pixels follow, in (AL + 1) / 2 bytes, padded to a
+        ; whole word
+        mov cl, al
+        xor ch, ch
+        mov ax, cx
+        inc ax
+        shr ax, 1
+        inc ax
+        and al, 0FEh
+        add ax, si
+        jc .done
+        push ax                         ; where the next code is
+        call .room
+        shr cx, 1
+        pushf                           ; (an odd pixel last)
+        jcxz .ao
+.ap:    lodsb
+        mov ah, al
+        and ah, 0Fh
+        shr al, 1
+        shr al, 1
+        shr al, 1
+        shr al, 1
+        stosw
+        loop .ap
+.ao:    popf
+        jnc .ad
+        lodsb
+        shr al, 1
+        shr al, 1
+        shr al, 1
+        shr al, 1
+        stosb
+.ad:    mov di, bx
+        pop si
         jmp .next
 .eol:   call line_out
-        xor bx, bx
+        call .bol
         jmp .next
 .delta: lodsb
         xor ah, ah
-        add bx, ax
-        lodsb
+        add di, ax
+        sub bp, ax
+        jno .dy
+        mov bp, 8000h
+.dy:    lodsb
         mov cl, al
         xor ch, ch
-        jcxz .next
-.dl:    call line_out
+        jcxz .dn
+.dl:    mov ax, [lg_rows]               ; (no further than the bitmap's top)
+        cmp ax, [lg_h]
+        jae .done
+        call line_out
         loop .dl
-        jmp .next
+.dn:    jmp .next
 .eob:   call line_out
 .done:  ret
+; the start of a line: DI -> its pixel 0, BP = lg_w
+.bol:   mov di, line
+        add di, [lg_x0]
+        mov bp, [lg_w]
+        ret
+; CX = a run's pixels: BX = DI after all of them, BP less them, CX = those
+; that fit (0 if none)
+.room:  mov bx, di
+        add bx, cx
+        sub bp, cx
+        jno .r1
+        mov bp, 8000h
+.r1:    test bp, bp
+        jns .r2
+        add cx, bp
+        jg .r2
+        xor cx, cx
+.r2:    ret
 
-put_hi: push ax
-        shr al, 1
-        shr al, 1
-        shr al, 1
-        shr al, 1
-        call put_px
-        pop ax
-        ret
-put_lo: push ax
-        and al, 0Fh
-        call put_px
-        pop ax
-        ret
-; colour AL at x = BX of the line; BX advances
-put_px:
-        cmp bx, [lg_w]
-        jae .r
-        push bx
-        add bx, [lg_x0]
-        mov [line + bx], al
-        pop bx
-.r:     inc bx
-        ret
-
+; clear the line's pixels the logo covers (lg_xb, lg_nb). (line_out calls
+; it with ES on the screen: until 2026-11 it cleared 640 bytes of video
+; memory at A000:line instead of the line, a black band across the logo)
 line_clear:
+        push es
+        push cs
+        pop es
         push di
         push cx
         push ax
-        mov di, line
-        mov cx, 640
-        xor al, al
-        rep stosb
+        call line_at
+        mov di, ax
+        mov cx, [lg_nb]
+        shl cx, 1
+        shl cx, 1                       ; 8 bytes a plane byte: 4 words
+        xor ax, ax
+        rep stosw
         pop ax
         pop cx
         pop di
+        pop es
         ret
 
-; draw the line at screen row lg_y (planar: 4 planes x 80 bytes), go up
+; AX = the line's first pixel the logo's bytes cover
+line_at:
+        mov ax, [lg_xb]
+        shl ax, 1
+        shl ax, 1
+        shl ax, 1
+        add ax, line
+        ret
+
+; draw the line at screen row lg_y (planar: the four planes' bytes from
+; lg_xb, lg_nb of them), go up, clear the line
 line_out:
         push ax
         push bx
@@ -1937,47 +2102,59 @@ line_out:
         push si
         push di
         push es
+        ; the planes: each pixel's four bits into BL, BH, DL, DH (8 pixels:
+        ; a byte of each plane, the first pixel in bit 7)
+        call line_at
+        mov si, ax
+        mov di, planes
+        mov cx, [lg_nb]
+.cv:
+%rep 8
+        lodsb
+        shr al, 1
+        rcl bl, 1
+        shr al, 1
+        rcl bh, 1
+        shr al, 1
+        rcl dl, 1
+        shr al, 1
+        rcl dh, 1
+%endrep
+        mov [di], bl
+        mov [di + 80], bh
+        mov [di + 160], dl
+        mov [di + 240], dh
+        inc di
+        dec cx
+        jz .cvd
+        jmp .cv
+.cvd:
+        ; to the screen, a plane at a time (the sequencer's map mask)
         mov ax, [lg_y]
         mov cx, 80
         mul cx
-        mov di, ax                      ; A000:DI = the row
+        add ax, [lg_xb]
+        mov bx, ax                      ; A000:BX = the row's first byte
         mov ax, 0A000h
         mov es, ax
-        mov ah, 1                       ; plane mask
-.plane: mov dx, 3C4h                    ; sequencer: map mask
-        mov al, 2
-        out dx, al
-        inc dx
-        mov al, ah
-        out dx, al
-        push di
-        mov si, line
-        mov cx, 80
-.byte:  push cx
-        xor bl, bl
-        mov cx, 8
-.bit:   lodsb
-        test al, ah                     ; this plane's bit of the colour
-        jz .z
-        stc
-        jmp .s
-.z:     clc
-.s:     rcl bl, 1
-        loop .bit
-        mov [es:di], bl
-        inc di
-        pop cx
-        loop .byte
-        pop di
+        mov dx, 3C4h
+        mov ax, 0102h                   ; map mask: plane 0
+        mov si, planes
+.plane: out dx, ax
+        push si
+        mov di, bx
+        mov cx, [lg_nb]
+        shr cx, 1
+        rep movsw
+        adc cx, cx
+        rep movsb
+        pop si
+        add si, 80
         shl ah, 1
         cmp ah, 10h
         jb .plane
-        mov dx, 3C4h                    ; all planes again
-        mov al, 2
-        out dx, al
-        inc dx
-        mov al, 0Fh
-        out dx, al
+        mov ax, 0F02h                   ; all planes again
+        out dx, ax
         dec word [lg_y]
         inc word [lg_rows]
         call line_clear
@@ -2000,6 +2177,7 @@ xms_free:   dw 0
 ff_name:    dw 0
 ff_out:     dw 0
 ff_sub:     dw 0
+ff_lim:     dw PATHMAX
 ff_dir:     times PATHMAX db 0
 ff_cwd:     times PATHMAX db 0
 ini_path:   times PATHMAX db 0
@@ -2025,9 +2203,12 @@ lg_h:       dw 0
 lg_x0:      dw 0
 lg_y:       dw 0
 lg_rows:    dw 0
+lg_xb:      dw 0                        ; the first byte of a plane's row
+lg_nb:      dw 0                        ;   the logo covers, how many
 pal_regs:   db 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0
 dac:        times 48 db 0
 line:       times 640 db 0
+planes:     times 4 * 80 db 0           ; a row of each plane
 
 n_win386:   db 'win386.exe', 0
 n_dosx:     db 'dosx.exe', 0
@@ -2043,6 +2224,7 @@ n_swapdisk: db 'SwapDisk', 0
 ; ---- messages: as Windows 3.1's WIN.COM writes them (WC2, redirected
 ; output), line ends and all, except that the product is called w16
 ; (ARCHITECTURE.md 3, branding; tests/wincom.sh maps it back) ----
+m_notfound: db 'Executable Not Found', 0Dh, 0Ah, 0
 m_dosver:   db 'Must have MS-DOS version 3.10 or greater', 0Ah, 0Dh, 0
 m_dosver_d: db 'Must have MS-DOS version 3.10 or greater', 0Ah, 0Dh, '$'
 m_cannot:   db 'Your computer cannot run w16 in either standard or 386', 0Ah, 0Dh

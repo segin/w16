@@ -63,28 +63,38 @@ static LPSTR profile_path(LPCSTR file)
     return p;
 }
 
+/* The whole file, NUL-terminated, its length in *len. NULL with *len 0:
+   there is no such file (a new one may be written); NULL with *len
+   FFFFh: it is there but could not be read whole (too large, out of
+   memory, a read error, a file that cannot be opened for another
+   reason): the writer must leave it alone, not replace it with the one
+   key it was asked to write. */
 static LPSTR read_all(LPCSTR path, WORD *len)
 {
     OFSTRUCT of;
     HFILE f = OpenFile(path, &of, OF_READ);
     long n;
     LPSTR buf;
-    *len = 0;
-    if (f == HFILE_ERROR)
+    *len = 0xFFFF;
+    if (f == HFILE_ERROR) {
+        if (of.nErrCode == 2 || of.nErrCode == 3)
+            *len = 0;                   /* file or path not found */
         return NULL;
+    }
     n = _llseek(f, 0, 2);
     _llseek(f, 0, 0);
     /* offsets below are ints: a larger file is not read, and not
-       rewritten (*len FFFFh tells the writer) */
+       rewritten */
     if (n < 0 || n > 0x7FF0L || (buf = mem_alloc(n + 1)) == NULL) {
-        if (n > 0x7FF0L)
-            *len = 0xFFFF;
         _lclose(f);
         return NULL;
     }
-    *len = _lread(f, buf, (WORD)n);
-    if (*len == (WORD)-1)
-        *len = 0;
+    if (_lread(f, buf, (WORD)n) != (WORD)n) {
+        mem_free(buf);
+        _lclose(f);
+        return NULL;
+    }
+    *len = (WORD)n;
     buf[*len] = 0;
     _lclose(f);
     return buf;
@@ -231,7 +241,7 @@ BOOL FAR pm_WritePrivateProfileString(LPCSTR sec, LPCSTR key, LPCSTR value, LPCS
         goto done;
     text = read_all(path, &len);
     if (!text && len == 0xFFFF)
-        goto done;                      /* too large to rewrite safely */
+        goto done;                      /* there, but not read: kept */
     if (!text) {
         text = s_dup("");
         len = 0;

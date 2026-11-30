@@ -240,10 +240,20 @@ LRESULT CALLBACK __export MdiClientWndProc(HWND client, UINT msg, WPARAM wp, LPA
     case WM_MDIGETACTIVE:
         return MAKELONG(active_of(client), active_of(client) && IsZoomed(active_of(client)));
     case WM_MDINEXT: {
-        HWND last = NULL, c;
+        HWND last = NULL, c, act = active_of(client);
+        if (lp) {                       /* the previous one (3.x: lParam nonzero) */
+            /* the active one goes to the bottom, the one behind it comes
+               forward: the reverse of the next one's step below */
+            if (act && (c = GetWindow(act, GW_HWNDNEXT)) != NULL) {
+                SetWindowPos(act, (HWND)1, 0, 0, 0, 0,     /* HWND_BOTTOM */
+                             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                activate(client, c);
+            }
+            return 0;
+        }
         for (c = GetWindow(client, GW_CHILD); c; c = GetWindow(c, GW_HWNDNEXT))
             last = c;
-        if (last && last != active_of(client))
+        if (last && last != act)
             activate(client, last);     /* the bottom one comes forward */
         return 0;
     }
@@ -369,7 +379,9 @@ LRESULT FAR pm_DefMDIChildProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     return DefWindowProc(w, msg, wp, lp);
 }
 
-/* Ctrl+F6: next window; Ctrl+F4: close (minimize, for a group). */
+/* Ctrl+F6 and Ctrl+Tab: next window, with Shift the previous one (as
+   Windows 3.x MDI, whose Ctrl+Tab the 3.x build's users know: boot-test
+   case pmitems); Ctrl+F4: close (minimize, for a group). */
 BOOL FAR pm_TranslateMDISysAccel(HWND client, MSG FAR *m)
 {
     HWND act;
@@ -377,8 +389,8 @@ BOOL FAR pm_TranslateMDISysAccel(HWND client, MSG FAR *m)
         GetKeyState(VK_CONTROL) >= 0)
         return FALSE;
     act = active_of(client);
-    if (m->wParam == VK_F6) {
-        SendMessage(client, WM_MDINEXT, 0, 0);
+    if (m->wParam == VK_F6 || m->wParam == VK_TAB) {
+        SendMessage(client, WM_MDINEXT, 0, GetKeyState(VK_SHIFT) < 0);
         return TRUE;
     }
     if (m->wParam == VK_F4 && act) {

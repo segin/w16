@@ -36,6 +36,8 @@ minimized" on the second) and breaks one thing:
   HOTKEYS   twelve items with Ctrl+Alt shortcut keys (Home, Insert,
             Delete, Page Up, Left, keypad 7, keypad /, keypad *, F5, 1,
             =, Pause), as Program Item Properties names them
+  HOTMODS   eight items with the shortcut key Q under each modifier byte
+            from 00h to 07h (Shift 01h, Ctrl 02h, Alt 04h), titled by it
 """
 import os
 import struct
@@ -200,6 +202,10 @@ def main():
     hk = [('K%02X' % k, 'CLOCK.EXE', 'CLOCK.EXE', icon) for k in keys]
     files['HOTKEYS'] = checksum(build(hk, name='Hot Keys', tags=[
         (0x8102, i, struct.pack('<H', 0x0600 | k)) for i, k in enumerate(keys)]))
+    mods = list(range(8))
+    hm = [('M%02X' % m, 'CLOCK.EXE', 'CLOCK.EXE', icon) for m in mods]
+    files['HOTMODS'] = checksum(build(hm, name='Hot Mods', tags=[
+        (0x8102, i, struct.pack('<H', (m << 8) | 0x51)) for i, m in enumerate(mods)]))
     for k, v in files.items():
         assert len(v) <= 0xFFF0, k
         with open(os.path.join(outdir, k + '.GRP'), 'wb') as f:

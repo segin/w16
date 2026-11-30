@@ -7,7 +7,12 @@
 ; calls AX=4A05h SI=5 itself. Appends each call's registers out and the flags to
 ; C:\WC.LOG with the block's bytes 160h-18Fh and 32 bytes at ES:BX, ES:DI
 ; DX:AX (32) and DX:CX (64) as returned, then exits 0. Its own command tail
-; goes on the first line.
+; goes on the first line. A line "=OOOO VVVV" (hex) writes the byte VVVV's
+; low half at the block's offset OOOO instead (a task ring set up for the
+; SI=6/7 calls); after each call a line " rel" gives AX, SI and DI as
+; offsets from the block when DX is WIN.COM's segment (they compare
+; between WIN.COMs whose blocks are at different offsets); the bytes at
+; ES:BX and ES:DI only when ES is WIN.COM's segment.
 ; Black-box probe for w16's WIN.COM (ARCHITECTURE.md 9.5).
 
         bits 16
@@ -44,7 +49,7 @@ start:
         jc .done
         mov bx, ax
         mov dx, list
-        mov cx, 4000
+        mov cx, 12000
         mov ah, 3Fh
         int 21h
         mov si, list
@@ -54,7 +59,22 @@ start:
         int 21h
 .next:  cmp si, [list_end]
         jae .done
+        cmp byte [si], '='
+        jne .call
+        inc si                          ; "=OOOO VVVV": poke the block
         call hex4
+        jc .skipline
+        push ax
+        call hex4
+        pop bx
+        jc .skipline
+        push es
+        mov es, [winseg]
+        add bx, [blk]
+        mov [es:bx], al
+        pop es
+        jmp .skipline
+.call:  call hex4
         jc .skipline
         mov [c_ax], ax
         call hex4
@@ -121,7 +141,25 @@ start:
         loop .bl
         pop ds
         call log_nl
-        mov si, s_esbx
+        mov ax, [r_dx]                  ; the pointers into the block
+        cmp ax, [winseg]
+        jne .norel
+        mov si, s_rel
+        call log_str
+        mov ax, [r_ax]
+        call relw
+        mov ax, [r_si]
+        call relw
+        mov ax, [r_di]
+        call relw
+        call log_nl
+.norel: mov ax, [r_es]                  ; (ES not WIN.COM's: its bytes there
+        cmp ax, [winseg]                ; depend on where WC6 is)
+        je .es
+        mov si, s_esx
+        call log_str
+        jmp .dxax
+.es:    mov si, s_esbx
         call log_str
         mov ax, [r_es]
         mov bx, [r_bx]
@@ -131,7 +169,7 @@ start:
         mov ax, [r_es]
         mov bx, [r_di]
         call bytes32
-        mov si, s_dxax
+.dxax:  mov si, s_dxax
         call log_str
         mov ax, [r_dx]
         mov bx, [r_ax]
@@ -200,6 +238,16 @@ bytes32x:
         add bx, 32
         jmp bytes32
 
+; " +XXXX": AX less the block's offset
+relw:   sub ax, [blk]
+        push ax
+        mov al, ' '
+        call log_chr
+        mov al, '+'
+        call log_chr
+        pop ax
+        jmp log_hex4
+
 words:
 .l:     mov al, ' '
         call log_chr
@@ -214,7 +262,9 @@ s_head:   db '== WC6', 0
 s_in:     db 'ax si bx cx dx di:', 0
 s_out:    db ' -> ax bx cx dx si di es fl:', 0
 s_tail:   db ' block+160h: ', 0
+s_rel:    db '  rel ax si di:', 0
 s_esbx:   db '  es:bx ', 0
+s_esx:    db '  es (not WIN.COM', 27h, 's)', 0
 s_esdi:   db ' es:di ', 0
 s_dxax:   db ' dx:ax ', 0
 s_dxcx:   db ' dx:cx ', 0
@@ -236,7 +286,7 @@ r_si:     dw 0
 r_di:     dw 0
 r_es:     dw 0
 r_fl:     dw 0
-list:     times 4000 db 0
+list:     times 12000 db 0
 
         align 2
         times 256 db 0

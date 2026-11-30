@@ -108,7 +108,9 @@ static BOOL group_choice(int fd, DWORD off, DWORD len, WORD FAR *id)
     if (len < 6 || !get(fd, off, head, 6) || rw(head + 2) != 1)
         return FALSE;
     n = rw(head + 4);
-    if (!n || 6 + (DWORD)n * 14 > len)
+    /* (the directory is read in one go: it must fit one segment, or
+       n * 14 would wrap in the WORD get() takes) */
+    if (!n || 6 + (DWORD)n * 14 > len || (DWORD)n * 14 > 0xFFF0UL)
         return FALSE;
     dir = mem_alloc((DWORD)n * 14);
     if (!dir)
@@ -117,7 +119,7 @@ static BOOL group_choice(int fd, DWORD off, DWORD len, WORD FAR *id)
         mem_free(dir);
         return FALSE;
     }
-    *id = rw((BYTE FAR *)dir + best_entry((BYTE FAR *)dir, n, 14) * 14 + 12);
+    *id = rw((BYTE FAR *)dir + (WORD)best_entry((BYTE FAR *)dir, n, 14) * 14 + 12);
     mem_free(dir);
     return TRUE;
 }
@@ -134,15 +136,15 @@ static int ico_find(int fd, int index, image FAR *im)
         return 0;
     if (index < 0)
         return 1;                       /* a .ICO file is one icon */
-    if (index > 0 || !(dir = mem_alloc((DWORD)n * 16)))
-        return 0;
+    if (index > 0 || (DWORD)n * 16 > 0xFFF0UL || !(dir = mem_alloc((DWORD)n * 16)))
+        return 0;                       /* (one segment, as in group_choice) */
     if (!get(fd, 6, dir, n * 16)) {
         mem_free(dir);
         return 0;
     }
     b = best_entry((BYTE FAR *)dir, n, 16);
-    im->len = rd((BYTE FAR *)dir + b * 16 + 8);
-    im->off = rd((BYTE FAR *)dir + b * 16 + 12);
+    im->len = rd((BYTE FAR *)dir + (WORD)b * 16 + 8);
+    im->off = rd((BYTE FAR *)dir + (WORD)b * 16 + 12);
     im->mono2x = FALSE;
     mem_free(dir);
     return 1;
@@ -178,8 +180,10 @@ static int ne_find(int fd, DWORD ne, int index, image FAR *im)
         return 0;
     }
 
-    /* First pass: count the group icons (Windows 3.x) and plain icons. */
-    for (p = (BYTE FAR *)tab + 2; p + 8 <= end && (t = rw(p)) != 0; p += 8 + n * 12) {
+    /* First pass: count the group icons (Windows 3.x) and plain icons.
+       (The loops test the room left, (WORD)(end - p): p + 8 would wrap
+       past 64K at the end of a table of nearly a segment.) */
+    for (p = (BYTE FAR *)tab + 2; (WORD)(end - p) >= 8 && (t = rw(p)) != 0; p += 8 + n * 12) {
         n = rw(p + 2);
         if ((DWORD)n * 12 > (WORD)(end - p) - 8)
             break;                      /* the type's entries past the table */
@@ -195,7 +199,7 @@ static int ne_find(int fd, DWORD ne, int index, image FAR *im)
     }
 
     /* Second pass: the index-th group (or 2.x icon) in table order. */
-    for (p = (BYTE FAR *)tab + 2; p + 8 <= end && (t = rw(p)) != 0; p += 8 + n * 12) {
+    for (p = (BYTE FAR *)tab + 2; (WORD)(end - p) >= 8 && (t = rw(p)) != 0; p += 8 + n * 12) {
         n = rw(p + 2);
         if ((DWORD)n * 12 > (WORD)(end - p) - 8)
             break;                      /* the type's entries past the table */
@@ -226,7 +230,7 @@ static int ne_find(int fd, DWORD ne, int index, image FAR *im)
         return 0;
     }
     found = -1;
-    for (p = (BYTE FAR *)tab + 2; p + 8 <= end && (t = rw(p)) != 0; p += 8 + n * 12) {
+    for (p = (BYTE FAR *)tab + 2; (WORD)(end - p) >= 8 && (t = rw(p)) != 0; p += 8 + n * 12) {
         n = rw(p + 2);
         if ((DWORD)n * 12 > (WORD)(end - p) - 8)
             break;                      /* the type's entries past the table */

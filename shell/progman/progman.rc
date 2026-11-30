@@ -125,7 +125,6 @@ BEGIN
     IDS_DELGROUP,       "Are you sure you want to delete the group '%s'?"
     IDS_NOGROUP,        "There is no program group to add the item to."
     IDS_HOTKEYNONE,     "None"
-    IDS_HOTKEYPREFIX,   "Ctrl + Alt + "
     IDS_CANTWRITE,      "Cannot write the group file %s."
     IDS_DLGFAIL,        "The dialog box could not be opened."
     IDS_MOVETITLE,      "Move Program Item"

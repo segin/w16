@@ -87,6 +87,8 @@ typedef struct item {
     WORD iorder;                        /* their order there */
     WORD rec;                           /* serialize: the record's offset */
     BOOL written;                       /* serialize: late bits written */
+    int tw, th;                         /* its title's text size; th 0: not
+                                           measured since the name was set */
 } item;
 
 typedef struct group {
@@ -278,6 +280,9 @@ static void make_icon(item FAR *t)
     /* CreateIcon reads as many bits as the header's size asks for: the
        cached blocks must hold them (a damaged file's might not) */
     if (h && t->cbhdr >= 12 && rd16(h, 4) && rd16(h, 6) &&
+        /* a row of all planes within a segment (65024 bytes, which keeps
+           the sizes below from wrapping in DWORDs: a damaged header) */
+        (DWORD)rd16(h, 4) * h[10] * h[11] <= 0x7F000UL &&
         t->cband >= (DWORD)((rd16(h, 4) + 15UL) / 16) * 2 * rd16(h, 6) &&
         t->cbxor >= ((rd16(h, 4) * (DWORD)h[11] + 15) / 16) * 2 * rd16(h, 6) * h[10]) {
         dc = GetDC(NULL);
@@ -334,6 +339,8 @@ static BOOL grow_slots(group FAR *g)
     item FAR * FAR *z;
     if (g->nz < g->cap)
         return TRUE;
+    if ((DWORD)(g->cap + 1) * sizeof(item FAR *) > 0xFFF0UL)
+        return FALSE;                   /* one segment of slots, as in parse */
     z = (item FAR * FAR *)mem_realloc((LPSTR)g->z, (DWORD)(g->cap + 1) * sizeof(item FAR *));
     if (!z)
         return FALSE;
@@ -518,6 +525,11 @@ static BOOL parse(group FAR *g, const BYTE FAR *p, WORD fsize)
     }
     size = rd16(p, 6);
     n = rd16(p, 0x20);
+    /* the slot arrays (far pointers) fit one segment: past 16380 slots
+       their offsets would wrap (only a made-up file has that many: the
+       slots' item records could not all fit the group's 64K) */
+    if ((DWORD)n * sizeof(item FAR *) > 0xFFF0UL)
+        return FALSE;
     g->name = dup_at(p, rd16(p, 0x16));
     g->show = rd16(p, 8);
     g->rc.left = (int)rd16(p, 0x0A);
@@ -806,15 +818,18 @@ static BOOL write_file(group FAR *g, BOOL full)
     OFSTRUCT of;
     HFILE f;
     BOOL ok = FALSE;
+    /* the file read (its full name): a bare PROGMAN.INI name would be
+       made anew in the current directory, which COMMDLG's Browse moves */
+    LPCSTR path = g->full ? g->full : g->path;
     if (!buf)
         return FALSE;
     /* The file is rewritten in place: on a disk that cannot hold the new
        one, writing would leave it cut short, the group lost. So not
        without room for it (the clusters it needs beyond its own). */
-    if (g->path[0] && g->path[1] == ':') {
+    if (path[0] && path[1] == ':') {
         unsigned cl = 0;
-        long freec = dos_freeclusters((g->path[0] | 0x20) - 'a' + 1, &cl), old = 0;
-        f = OpenFile(g->path, &of, OF_READ);
+        long freec = dos_freeclusters((path[0] | 0x20) - 'a' + 1, &cl), old = 0;
+        f = OpenFile(path, &of, OF_READ);
         if (f != HFILE_ERROR) {
             old = _llseek(f, 0, 2);
             _lclose(f);
@@ -825,10 +840,12 @@ static BOOL write_file(group FAR *g, BOOL full)
             return FALSE;
         }
     }
-    f = OpenFile(g->path, &of, OF_CREATE | OF_WRITE);
+    f = OpenFile(path, &of, OF_CREATE | OF_WRITE);
     if (f != HFILE_ERROR) {
         ok = _lwrite(f, buf, size) == size;
         _lclose(f);
+        if (ok && !g->full)             /* a new file: its full name from now */
+            g->full = s_dup(of.szPathName);
     }
     mem_free(buf);
     if (ok && full)
@@ -1211,38 +1228,69 @@ static int wrap_title(HDC dc, const char FAR *s, int width, int cx, int top, BOO
 
 static void title_rect(HDC dc, item FAR *t, RECT *r)
 {
-    HFONT old = title_font ? SelectObject(dc, title_font) : NULL;
     int cx = t->x + ICON_DX + 16;
     r->left = cx - CX_SPACING / 2 + 1;
     r->right = cx + CX_SPACING / 2 - 1;
     r->top = t->y + TITLE_DY;
     r->bottom = r->top + 100;
+    /* The text's size depends only on the name (and the one title font):
+       measured once, not at every paint, hit test and rescroll (each
+       a DrawText for every item of the group) */
+    if (!t->th) {
+        HFONT old = title_font ? SelectObject(dc, title_font) : NULL;
 #ifdef W16_WIN2
-    {
-        int w;
-        r->bottom = r->top + wrap_title(dc, t->name, r->right - r->left, cx, r->top, FALSE, &w);
-        r->right = r->left + w;
-    }
+        {
+            int w;
+            r->bottom = r->top + wrap_title(dc, t->name, r->right - r->left, cx, r->top, FALSE, &w);
+            r->right = r->left + w;
+        }
 #else
-    DrawText(dc, t->name, -1, r, DT_CALCRECT | DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
+        DrawText(dc, t->name, -1, r, DT_CALCRECT | DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
 #endif
-    /* DT_CALCRECT keeps the left edge; centre the result under the icon */
-    {
-        int w = r->right - r->left;
-        r->left = cx - w / 2;
-        r->right = r->left + w;
+        if (old)
+            SelectObject(dc, old);
+        t->tw = r->right - r->left;
+        t->th = r->bottom - r->top;
+        if (!t->th)
+            t->th = -1;                 /* (measured: nothing) */
     }
+    r->bottom = r->top + (t->th > 0 ? t->th : 0);
+    /* DT_CALCRECT keeps the left edge; centre the result under the icon */
+    r->left = cx - t->tw / 2;
+    r->right = r->left + t->tw;
     /* observed highlight: 2 pixels either side of the text and 2 extra
        rows below it (seen for one-line titles) */
     InflateRect(r, 2, 0);
     r->bottom += 2;
-    if (old)
-        SelectObject(dc, old);
 }
 
 #ifndef W16_WIN2
 static BOOL dragging_item(HWND hwnd, item FAR *t);
 #endif
+
+/* Do two rectangles share a pixel? (Our own test: Windows 2.x's
+   IntersectRect is not relied on for a result.) */
+static BOOL overlaps(const RECT *a, const RECT *b)
+{
+    return a->left < b->right && b->left < a->right && a->top < b->bottom && b->top < a->bottom;
+}
+
+/* u grows to take in r (u->right < u->left: nothing yet) */
+static void extend(RECT *u, const RECT *r)
+{
+    if (u->right < u->left) {
+        *u = *r;
+        return;
+    }
+    if (r->left < u->left)
+        u->left = r->left;
+    if (r->top < u->top)
+        u->top = r->top;
+    if (r->right > u->right)
+        u->right = r->right;
+    if (r->bottom > u->bottom)
+        u->bottom = r->bottom;
+}
 
 static void paint(HWND hwnd, group FAR *g)
 {
@@ -1253,23 +1301,31 @@ static void paint(HWND hwnd, group FAR *g)
        while Program Manager itself is the active window */
     BOOL active = (HWND)(WORD)SendMessage(g_client, WM_MDIGETACTIVE, 0, 0) == hwnd &&
                   GetActiveWindow() == g_frame;
+    COLORREF hl = GetSysColor(PM_COLOR_HIGHLIGHT), hltext = GetSysColor(PM_COLOR_HIGHLIGHTTEXT),
+             text = GetSysColor(COLOR_WINDOWTEXT);
     WORD i;
 
+    SetBkColor(dc, hl);
     for (i = g->nz; i-- > 0;) {         /* bottom first */
         item FAR *t = g->z[i];
-        RECT r;
+        RECT r, ir;
         BOOL hi = active && t == g->sel;
 #ifndef W16_WIN2
         if (dragging_item(hwnd, t))
             continue;
 #endif
-        DrawIcon(dc, t->x + ICON_DX, t->y + ICON_DY, t->hicon);
+        /* only the items in the area to paint (a selection's change
+           repaints two items, not all of them; drawing outside it would
+           be clipped away anyway) */
         title_rect(dc, t, &r);
+        SetRect(&ir, t->x + ICON_DX, t->y + ICON_DY, t->x + ICON_DX + 32, t->y + ICON_DY + 32);
+        if (!overlaps(&ir, &ps.rcPaint) && !overlaps(&r, &ps.rcPaint))
+            continue;
+        DrawIcon(dc, t->x + ICON_DX, t->y + ICON_DY, t->hicon);
         SetBkMode(dc, hi ? OPAQUE : TRANSPARENT);
-        SetBkColor(dc, GetSysColor(PM_COLOR_HIGHLIGHT));
-        SetTextColor(dc, GetSysColor(hi ? PM_COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT));
+        SetTextColor(dc, hi ? hltext : text);
         if (hi) {
-            HBRUSH b = CreateSolidBrush(GetSysColor(PM_COLOR_HIGHLIGHT));
+            HBRUSH b = CreateSolidBrush(hl);
             FillRect(dc, &r, b);
             DeleteObject(b);
         }
@@ -1406,8 +1462,15 @@ static int grid_cols(HWND hwnd)
    third row cut off, shows a vertical bar with the thumb at the top and
    no horizontal one; w16 showed none). Scrolling moves the items, as
    USER's ScrollChildren moves MDI children; the range is worked out
-   again when it ends. UNVERIFIED: the range's exact ends, the step of
-   the arrows (8 pixels here) and of a page (the client area). */
+   again when it ends. Which bars: decided once, from the client area
+   without bars; a bar one direction needs takes room from the other,
+   which may then need its own (observed on 3.1, the second Program
+   Manager audit, tests/scripts/pm/audscroll.txt: Main dragged to a size
+   its items fill with no bar but not beside either bar shows none,
+   whichever bars it had; deciding bar by bar from the current client
+   area went back and forth there for ever). UNVERIFIED: the range's
+   exact ends, the step of the arrows (8 pixels here) and of a page (the
+   client area). */
 static BOOL in_rescroll;
 
 void group_rescroll(HWND hwnd)
@@ -1416,35 +1479,52 @@ void group_rescroll(HWND hwnd)
     RECT c, u, r;
     HDC dc;
     WORD i;
-    int bar;
+    int bar, cxv = GetSystemMetrics(SM_CXVSCROLL), cyh = GetSystemMetrics(SM_CYHSCROLL);
+    DWORD style;
+    BOOL need[2];
     if (!g || IsIconic(hwnd) || in_rescroll)
         return;
     in_rescroll = TRUE;
+    /* the client area without bars */
     GetClientRect(hwnd, &c);
-    u = c;
+    style = GetWindowLong(hwnd, GWL_STYLE);
+    if (style & WS_VSCROLL)
+        c.right += cxv;
+    if (style & WS_HSCROLL)
+        c.bottom += cyh;
+    SetRect(&u, 0, 0, -1, 0);           /* the items' extent: none yet */
     dc = GetDC(hwnd);
     for (i = 0; i < g->nz; i++) {
         item FAR *t = g->z[i];
         title_rect(dc, t, &r);
-        UnionRect(&u, &u, &r);
+        extend(&u, &r);
         SetRect(&r, t->x + ICON_DX, t->y + ICON_DY, t->x + ICON_DX + 32, t->y + ICON_DY + 32);
-        UnionRect(&u, &u, &r);
+        extend(&u, &r);
     }
     ReleaseDC(hwnd, dc);
+    if (u.right < u.left)               /* no items */
+        SetRectEmpty(&u);
+    need[SB_HORZ] = u.left < 0 || u.right > c.right;
+    need[SB_VERT] = u.top < 0 || u.bottom > c.bottom;
+    if (need[SB_HORZ] && !need[SB_VERT])
+        need[SB_VERT] = u.bottom > c.bottom - cyh;
+    if (need[SB_VERT] && !need[SB_HORZ])
+        need[SB_HORZ] = u.right > c.right - cxv;
+    if (need[SB_VERT])                  /* the client area they leave */
+        c.right -= cxv;
+    if (need[SB_HORZ])
+        c.bottom -= cyh;
+    extend(&u, &c);                     /* the ranges: over both */
     for (bar = SB_HORZ; bar <= SB_VERT; bar++) {
         int lo = bar == SB_HORZ ? u.left : u.top;
         int hi = bar == SB_HORZ ? u.right - c.right : u.bottom - c.bottom;
-        if (lo < 0 || hi > 0) {
+        if (need[bar]) {
             SetScrollRange(hwnd, bar, lo, hi, FALSE);
             SetScrollPos(hwnd, bar, 0, TRUE);
         } else
             SetScrollRange(hwnd, bar, 0, 0, TRUE);      /* hides it */
     }
     in_rescroll = FALSE;
-    /* a bar shown or hidden changed the client area: once more */
-    GetClientRect(hwnd, &r);
-    if (r.right != c.right || r.bottom != c.bottom)
-        group_rescroll(hwnd);
 }
 
 static void group_scroll(HWND hwnd, int bar, WPARAM code, int thumb)
@@ -1575,8 +1655,11 @@ static void free_cell(HWND hwnd, group FAR *g, int FAR *x, int FAR *y)
 
 static BOOL add_tag(item FAR *t, WORD id, const void FAR *data, WORD n)
 {
-    LPSTR nb = mem_realloc(t->tags, (DWORD)t->cbtags + 6 + n);
+    LPSTR nb;
     BYTE FAR *p;
+    if ((DWORD)t->cbtags + 6 + n > 0xFFF0UL)
+        return FALSE;                   /* (cbtags is a WORD: a group's 64K) */
+    nb = mem_realloc(t->tags, (DWORD)t->cbtags + 6 + n);
     if (!nb)
         return FALSE;
     p = (BYTE FAR *)nb + t->cbtags;
@@ -1892,6 +1975,7 @@ static BOOL set_fields(item FAR *t, const char FAR *desc, const char FAR *cmd,
     t->cmd = stored;
     mem_free(t->name);
     t->name = name;
+    t->th = 0;                          /* the title measured anew */
 
     /* observed order: hotkey, minimized, path */
     drop_own_tags(t);
@@ -2769,6 +2853,11 @@ LRESULT CALLBACK __export GroupWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
         return 0;
     case WM_LBUTTONDOWN:
         SendMessage(g_client, WM_MDIACTIVATE, (WPARAM)hwnd, 0);
+#ifndef W16_WIN2
+        /* a press off the items starts no drag (the last press's square
+           stays set when its button came up outside the group) */
+        SetRectEmpty(&drag_rc);
+#endif
         if (g && (t = hit(hwnd, g, (short)LOWORD(lp), (short)HIWORD(lp))) != NULL) {
             select_item(hwnd, g, t);
 #ifndef W16_WIN2

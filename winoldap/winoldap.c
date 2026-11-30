@@ -453,6 +453,15 @@ static void do_switch(void)
     debug_block();
     DisableOEMLayer();
     woa_switch();
+    /* DOSX's path back at 189h: Microsoft's WINOLDAP leaves it there
+       after the program, and WSWAP, started again for a restart
+       (ExitWindows(EW_RESTARTWINDOWS), ExitWindowsExec), runs what 189h
+       names. With the program's path left there, a restart after an
+       MS-DOS Prompt ran COMMAND.COM instead of DOSX, with Windows 3.1's
+       WIN.COM too (boot-test woarestart; WIN.COM's audit,
+       docs/notes/win-audit-triage.md H1) */
+    if (dosx_path[0])
+        put_string(B_PROGRAM, dosx_path, B_RECORDS - B_PROGRAM);
     EnableOEMLayer();
     GlobalUnlock(hbuf);
     GlobalFree(hbuf);

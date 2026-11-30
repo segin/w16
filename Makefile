@@ -56,7 +56,7 @@ TESTDLLS := TKDLL.DLL TKDLB.DLL TKID.TPL TKBAD.DLL TKNODEP.DLL TKNOD.DLL \
             TK67H.EXE TK69L.DLL \
             TKEA.DLL TKEB.DLL TKEC.DLL TKED.DLL TKEE.DLL
 # tools that run inside a (reference) Windows: tests/refrun.sh
-WINTOOLS := SNAP SNAP2 TW2 TEXP3 TEXP2 TDDE TICONS THELP CA1
+WINTOOLS := SNAP SNAP2 TW2 TEXP3 TEXP2 TDDE TICONS THELP PMPERF CA1
 SHELL_PM := $(B)/shell/start.o $(B)/shell/progman/main.o \
             $(B)/shell/progman/group.o $(B)/shell/progman/dialogs.o \
             $(B)/shell/progman/util.o $(B)/shell/progman/hotkey.o \
@@ -1087,6 +1087,12 @@ $(DOS)/THELP.EXE: $(B)/tests/start.o $(B)/tests/thelp.o tests/apps/app.lnk
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/thelp.map file { $(B)/tests/start.o $(B)/tests/thelp.o }
 
+# PMPERF.EXE: times Program Manager's group repaints (tests/apps/pmperf.c)
+$(DOS)/PMPERF.EXE: $(B)/tests/start.o $(B)/tests/pmperf.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/pmperf.map file { $(B)/tests/start.o $(B)/tests/pmperf.o }
+
 # TDDE.EXE: Program Manager DDE probe
 $(DOS)/TDDE.EXE: $(B)/tests/start.o $(B)/tests/tdde.o tests/apps/app.lnk
 	@mkdir -p $(@D)
@@ -1229,16 +1235,24 @@ dos: $(DOS)/WIN.COM
 # WC1-WC8.COM: the WIN.COM probes (tests/wincom.sh; ARCHITECTURE.md 9.5);
 # WC3E.COM: WC3 writing its record after every call; WCB.COM: the BIOS
 # data area to C:\BDA.LOG (boot test winprompt);
-# WC9.EXE: ExitWindowsExec as the shell
+# WC9.EXE: ExitWindowsExec as the shell; WCE.COM: a program run with an
+# empty environment, WCV.COM: the logo's time and screen (tests/wclogo.sh)
 WCPROBES := $(DOS)/WC1.COM $(DOS)/WC2.COM $(DOS)/WC3.COM $(DOS)/WC3B.COM \
             $(DOS)/WC4.COM $(DOS)/WC5.COM $(DOS)/WC6.COM $(DOS)/WC7.COM \
-            $(DOS)/WC8.COM $(DOS)/WC9.EXE $(DOS)/WCB.COM $(DOS)/WC3E.COM
+            $(DOS)/WC8.COM $(DOS)/WC9.EXE $(DOS)/WCB.COM $(DOS)/WC3E.COM \
+            $(DOS)/WCE.COM $(DOS)/WCV.COM
 wcprobes: $(WCPROBES)
 dos: $(WCPROBES)
 $(DOS)/WC%.COM: tests/dos/wc%.asm tests/dos/wclib.inc
 	@mkdir -p $(@D)
 	$(NASM) -f bin -Itests/dos/ -o $@ $<
 $(DOS)/WCB.COM: tests/dos/wcb.asm
+	@mkdir -p $(@D)
+	$(NASM) -f bin -o $@ $<
+$(DOS)/WCE.COM: tests/dos/wce.asm
+	@mkdir -p $(@D)
+	$(NASM) -f bin -o $@ $<
+$(DOS)/WCV.COM: tests/dos/wcv.asm
 	@mkdir -p $(@D)
 	$(NASM) -f bin -o $@ $<
 $(DOS)/WC3E.COM: tests/dos/wc3.asm tests/dos/wclib.inc
@@ -2063,7 +2077,8 @@ $(B)/host/ttfbctest: tests/ttf/ttfbctest.c gdi/ttf/ttfx.c gdi/ttf/ttfx.h gdi/ttf
 # allowed ranges in tools/cpucheck.allow): KRNL286, DOSX, WIN.COM, the task
 # switchers and everything Standard mode loads; and the NASM sources of all
 # of them ("cpu 286" before their code). KRNL386, WIN386 and its VxDs,
-# VGA.3GR and WINOA386 run on a 386 only.
+# VGA.3GR and WINOA386 run on a 386 only. WIN.COM (WIN.CNF, win/win.asm)
+# must run on an 8086 too (-8: no 80186 or 80286 instruction either).
 CPU286 := KRNL286.EXE DOSX.EXE WIN.CNF WSWAP.EXE DSWAP.EXE USER.EXE GDI.EXE SYSTEM.DRV \
           KEYBOARD.DRV MOUSE.DRV VGA.DRV COMM.DRV TIMER.DRV MMSOUND.DRV SB16.DRV \
           VGACOLOR.2GR WIN87EM.DLL COMMDLG.DLL SHELL.DLL DDEML.DLL LZEXPAND.DLL VER.DLL \
@@ -2075,7 +2090,7 @@ CPU286ASM = $(filter-out kernel/k386.asm kernel/kpad.asm drivers/grabber/vga3gr/
             $(shell find kernel dosx win win87em user gdi drivers shell ole swap winoldap -name '*.asm'))
 .PHONY: cpucheck
 cpucheck: $(CPU286:%=$(DOS)/%)
-	python3 tools/cpucheck.py -m $(B) $^ $(CPU286ASM)
+	python3 tools/cpucheck.py -m $(B) -8 WIN.CNF -8 win.asm $^ $(CPU286ASM)
 
 test: dos fonts grpcheck cpucheck $(B)/host/pwtest $(B)/hlpdump $(B)/host/ttfxtest $(B)/host/ttfbctest $(B)/host/ttvhost
 	python3 tests/scripts/ss/pwtest.py $(B)/host/pwtest

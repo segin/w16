@@ -1,0 +1,29 @@
+;ini Groups|Group1|MAIN.GRP
+; A group named by a bare file name in PROGMAN.INI, written after File >
+; Run's Browse left the current directory at C:\ (the second Program
+; Manager audit): which file is written, C:\WINDOWS\MAIN.GRP or a new
+; C:\MAIN.GRP (copied to C:\WINDOWS\STUP2.GRP to be seen)
+run PROGMAN.EXE
+wait 3000
+menu f
+char r
+wait 800
+alt b
+wait 1500
+type C:\
+key 0D
+wait 1000
+type SNAP.EXE
+key 0D
+wait 1000
+dump
+key 1B
+wait 500
+key 2E
+wait 800
+key 0D
+wait 1000
+copyfile C:\MAIN.GRP C:\WINDOWS\STUP2.GRP
+menu f
+char x
+wait 1500

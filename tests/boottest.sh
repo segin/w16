@@ -485,6 +485,20 @@
 #              part. Text mode (640x400) after Exit Windows: w16's ended in
 #              VGA graphics with the BIOS's text on it (WIN.COM set no mode
 #              after WSWAP, DOSX set back the logo's mode 12h)
+#   woarestart an MS-DOS Prompt (File > Run COMMAND.COM, EXIT), then
+#              ExitWindowsExec (TK77 from File > Run: TK77D.COM, Windows
+#              restarted; tests/scripts/input/woarestart.txt) with w16's
+#              WIN.COM, WSWAP, DSWAP and WINOLDAP on Microsoft's stack
+#              against all of Microsoft's: TK77D ran, Windows came back
+#              (w16's WINOLDAP left the prompt's path where WSWAP looks
+#              for DOSX's, and the restart ran COMMAND.COM: WIN.COM's
+#              audit, docs/notes/win-audit-triage.md H1)
+#   dswapfail  the MS-DOS Prompt (File > Run COMMAND.COM) with a DSWAP.EXE
+#              that DOS cannot load (an MZ header asking for FFFFh
+#              paragraphs), w16's WIN.COM and WSWAP on Microsoft's stack
+#              against all of Microsoft's: back in Windows, the program
+#              ended (tests/scripts/input/dswapfail.txt; w16's WIN.COM ran
+#              DSWAP again and again: WIN.COM's audit, H2)
 #   swapdos    the woados script with w16's WSWAP.EXE and DSWAP.EXE (the
 #              rest Microsoft's) against all of Microsoft's: the DOS screens
 #              the same but for the banner box (it says "w16"), Windows back
@@ -809,6 +823,14 @@
 #   pmkeys     Program Manager's arrow keys straight after it starts, then
 #              after a click on the workspace (pmkeys.txt): w16 USER+GDI and
 #              w16 PROGMAN against Microsoft's; the group icons left out
+#   pmhotkey   Program Item Properties' Shortcut Key field under real keys
+#              (pmhotkey.txt): keys with each set of Ctrl, Shift and Alt,
+#              Alt+F4 and Alt+B (Browse's mnemonic) in the field; w16
+#              PROGMAN's screens against Microsoft's (the group icons left
+#              out; a screen may differ by the field's caret, 16 pixels)
+#   pmendsess  Windows ended by another program's ExitWindows (SNAP from
+#              load=, Program Manager the shell, its frame moved first):
+#              w16 PROGMAN saves Window= as Microsoft's does
 #   mdimax     a maximised MDI child's controls in the frame's menu bar:
 #              probe US18 as the shell on 3.1 and on w16's USER (its OBS
 #              lines identical), and US28 (where CW_USEDEFAULT children go
@@ -1310,7 +1332,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m rsrchandler strstack lbdir destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat swapdos swapalt swapall swapesc pmkeys kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak win386xms win386memload win386mcb win386exit win386dpmi vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
+cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m rsrchandler strstack lbdir destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak win386xms win386memload win386mcb win386exit win386dpmi vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -5437,6 +5459,59 @@ print(max(sum(1 for x in range(160, 480) if im.getpixel((x, y)) == (0, 0, 170)) 
             else echo "FAIL woadosbat: $r ($out/$c-w16)"; fails=$((fails + 1)); fi
         elif [ "$r" = ok ]; then echo "ok   woados: the MS-DOS Prompt in text mode and back, text mode after Exit Windows"
         else echo "FAIL woados: $r ($out/woados-w16)"; fails=$((fails + 1)); fi ;;
+    woarestart)
+        # an MS-DOS Prompt, then ExitWindowsExec: Windows must come back
+        scr=$root/tests/scripts/input/woarestart.txt
+        set -- -i 'NonWindowsApp:SwapDisk=C:\WINDOWS\TEMP' \
+            -f "$root/build/dos/TK77.EXE=TK77.EXE" -f "$root/build/dos/TK77D.COM=TK77D.COM"
+        refrun $c-ref $c env INPUTRUN_STAY=1 "$root/tests/inputrun.sh" -b 30 -t 240 "$scr" "$out/$c-ref" -r "$@"
+        INPUTRUN_STAY=1 "$root/tests/inputrun.sh" -b 30 -t 240 "$scr" "$out/$c-w16" -r -w "$@" \
+            -f "$root/build/dos/WSWAP.EXE=WINDOWS/SYSTEM/WSWAP.EXE" \
+            -f "$root/build/dos/DSWAP.EXE=WINDOWS/SYSTEM/DSWAP.EXE" \
+            -f "$woa=WINDOWS/SYSTEM/WINOLDAP.MOD" > "$out/$c-w16.txt" 2>&1 || true
+        a=$out/$c-w16 b=$out/$c-ref r=ok
+        for s in 01-dos:640x400:t 02-back:640x480:w 03-restart:640x480:r; do
+            f=${s%%:*} rest=${s#*:} want=${rest%%:*} how=${rest#*:}
+            [ -f "$a/$f.png" ] && [ -f "$b/$f.png" ] || { r="no $f"; break; }
+            sz=$(magick identify -format '%wx%h' "$a/$f.png" 2>/dev/null)
+            [ "$sz" = "$want" ] || { r="$f: screen $sz, not $want"; break; }
+            case $how in
+            w)  n=$(magick compare -metric AE "$a/$f.png" "$a/00-before.png" "$out/$c-$f-diff.png" 2>&1 >/dev/null || true) ;;
+            t)  magick "$a/$f.png" -fill black -draw 'rectangle 0,16 639,95' "$out/$c-a.png"
+                magick "$b/$f.png" -fill black -draw 'rectangle 0,16 639,95' "$out/$c-b.png"
+                n=$(magick compare -metric AE "$out/$c-a.png" "$out/$c-b.png" "$out/$c-$f-diff.png" 2>&1 >/dev/null || true) ;;
+            *)  n=$(magick compare -metric AE "$a/$f.png" "$b/$f.png" "$out/$c-$f-diff.png" 2>&1 >/dev/null || true) ;;
+            esac
+            n=${n%%[. ]*}
+            [ "${n:-99999}" -le 40 ] || { r="$f: $n pixels differ"; break; }
+        done
+        rm -f "$out/$c-a.png" "$out/$c-b.png"
+        for d in "$a" "$b"; do
+            [ "$r" = ok ] || break
+            tr -d '\r' < "$d/work/c/TK77.LOG" 2>/dev/null | grep -q '^D \[one  two/x\]' ||
+                r="TK77D did not run ($d/work/c/TK77.LOG)"
+        done
+        if [ "$r" = ok ]; then echo "ok   woarestart: Windows restarted after an MS-DOS Prompt (w16's WIN.COM, WSWAP, DSWAP, WINOLDAP)"
+        else echo "FAIL woarestart: $r ($out/$c-w16)"; fails=$((fails + 1)); fi ;;
+    dswapfail)
+        # an MS-DOS Prompt with an unloadable DSWAP.EXE: back to Windows
+        scr=$root/tests/scripts/input/dswapfail.txt
+        printf 'MZ\040\000\001\000\000\000\002\000\377\377\377\377\000\000\000\001\000\000\000\000\000\000\034\000\000\000\000\000\000\000' > "$out/BADDSWAP.EXE"
+        set -- -i 'NonWindowsApp:SwapDisk=C:\WINDOWS\TEMP' -f "$out/BADDSWAP.EXE=WINDOWS/SYSTEM/DSWAP.EXE"
+        refrun $c-ref $c env INPUTRUN_STAY=1 "$root/tests/inputrun.sh" -b 30 -t 150 "$scr" "$out/$c-ref" -r "$@"
+        INPUTRUN_STAY=1 "$root/tests/inputrun.sh" -b 30 -t 150 "$scr" "$out/$c-w16" -r -w "$@" \
+            -f "$root/build/dos/WSWAP.EXE=WINDOWS/SYSTEM/WSWAP.EXE" > "$out/$c-w16.txt" 2>&1 || true
+        a=$out/$c-w16 b=$out/$c-ref r=ok
+        for f in 01-back 02-back; do
+            [ -f "$a/$f.png" ] && [ -f "$b/$f.png" ] || { r="no $f"; break; }
+            sz=$(magick identify -format '%wx%h' "$a/$f.png" 2>/dev/null)
+            [ "$sz" = 640x480 ] || { r="$f: screen $sz, not 640x480"; break; }
+            n=$(magick compare -metric AE "$a/$f.png" "$b/$f.png" "$out/$c-$f-diff.png" 2>&1 >/dev/null || true)
+            n=${n%%[. ]*}
+            [ "${n:-99999}" -le 40 ] || { r="$f: $n pixels differ"; break; }
+        done
+        if [ "$r" = ok ]; then echo "ok   dswapfail: an unloadable DSWAP.EXE, back to Windows as with 3.1 (w16's WIN.COM, WSWAP)"
+        else echo "FAIL dswapfail: $r ($out/$c-w16)"; fails=$((fails + 1)); fi ;;
     swapdos|swapalt|swapall)
         # w16's WSWAP.EXE and DSWAP.EXE (ARCHITECTURE.md 9.9). swapdos: the
         # woados script (prompt, VER, EXIT, Exit Windows) with only them
@@ -5594,6 +5669,44 @@ print(max(sum(1 for x in range(160, 480) if im.getpixel((x, y)) == (0, 0, 170)) 
         done
         if [ "$r" = ok ]; then echo "ok   pmkeys: arrow keys move Program Manager's selection from the start (w16 USER+GDI; and w16 PROGMAN)"
         else echo "FAIL pmkeys: $r ($out)"; fails=$((fails + 1)); fi ;;
+    pmhotkey)
+        scr=$root/tests/scripts/input/pmhotkey.txt
+        m="rectangle 60,310 300,342"
+        refrun pmhotkey-ref pmhotkey "$root/tests/inputrun.sh" -s -b 40 -t 180 "$scr" "$out/pmhotkey-ref" -r
+        "$root/tests/inputrun.sh" -s -b 40 -t 180 "$scr" "$out/pmhotkey-pm" -r \
+            -f "$root/build/dos/PROGMAN.EXE=WINDOWS/PROGMAN.EXE" > "$out/pmhotkey-pm.txt" 2>&1 || true
+        r=ok
+        ls "$out/pmhotkey-ref"/[01]*.png > /dev/null 2>&1 || r="the reference has no screens"
+        for f in "$out/pmhotkey-ref"/[01]*.png; do
+            [ "$r" = ok ] || break
+            s=$(basename "$f")
+            [ -f "$out/pmhotkey-pm/$s" ] || { r="no $s"; break; }
+            magick "$f" -fill black -draw "$m" "$out/pmhotkey-a.png"
+            magick "$out/pmhotkey-pm/$s" -fill black -draw "$m" "$out/pmhotkey-b.png"
+            n=$(magick compare -metric AE "$out/pmhotkey-b.png" "$out/pmhotkey-a.png" "$out/pmhotkey-${s%.png}-diff.png" 2>&1 >/dev/null || true)
+            n=${n%% *}
+            n=${n%%.*}
+            [ -n "$n" ] && [ "$n" -le 16 ] 2>/dev/null || { r="$s: $n pixels differ"; break; }
+        done
+        if [ "$r" = ok ]; then echo "ok   pmhotkey: the Shortcut Key field takes keys, Alt+F4 and Alt+B as 3.1's (w16 PROGMAN)"
+        else echo "FAIL pmhotkey: $r ($out)"; fails=$((fails + 1)); fi ;;
+    pmendsess)
+        printf 'wait 6000\r\nplace Progman 20 20 500 330\r\nwait 1000\r\nexitwin\r\nwait 3000\r\n' > "$out/pmendsess.txt"
+        for k in ref pm; do
+            d=$out/pmendsess-$k
+            rm -rf "$d"; mkdir -p "$d"
+            cp "$out/pmendsess.txt" "$d/SNAP.TXT"
+            x=; [ $k = pm ] && x="$root/build/dos/PROGMAN.EXE=WINDOWS/PROGMAN.EXE"
+            REFRUN_SHELL=PROGMAN.EXE REFRUN_FILES="$d/SNAP.TXT $x" REFRUN_OUT=$d REFRUN_GET=WINDOWS/PROGMAN.INI \
+                "$root/tests/refrun.sh" "$root/build/dos/SNAP.EXE" /S > "$d/log.txt" 2>&1 || true
+        done
+        r=ok
+        grep -q '^Window=20 20 520 350 ' "$out/pmendsess-ref/PROGMAN.INI" 2>/dev/null ||
+            r="the reference did not save its window ($out/pmendsess-ref)"
+        [ "$r" != ok ] || cmp -s "$out/pmendsess-ref/PROGMAN.INI" "$out/pmendsess-pm/PROGMAN.INI" ||
+            r="PROGMAN.INI differs from 3.1's ($out/pmendsess-pm)"
+        if [ "$r" = ok ]; then echo "ok   pmendsess: ended by another program, w16 PROGMAN saves its settings as 3.1's"
+        else echo "FAIL pmendsess: $r ($out)"; fails=$((fails + 1)); fi ;;
     lbclip)
         # a list box's height and its partly shown item (tests/apps/us32.c)
         lb32() {   # LABEL dropin.sh options...: US32's run, its log in LABEL.log
