@@ -95,7 +95,7 @@ helpers 3a15ee6 and 2c18b50, CPWIN386.CPL d293136, CONTROL.EXE 3d40cfe.
 New scenarios (tests/scripts/cpl): wnports, fnadddeep, fnaddtt,
 fnaddttnc, fnremtt, fnttfail, fnttonly2, fnhelp, fnaddhelp, cphelp,
 cphelpco, cphelpfn, cphelp386, cphelpcp, envmown. New tools: SNAP `exists`;
-cplscenarios `;! repo`, `;! ttfstub` (tests/scripts/ttfstub.py), the
+cplscenarios `;! repo`, `;! ttfstub` (tools/ttfstub.py), the
 WinHelp request comparison, CPL_OUT/CPL_GET; GD2 decodes
 CreateScalableFontResource's and RemoveFontResource's strings;
 REFRUN_CYCLES; svga.sh -P; VBELFB.COM; boot-test case svgacpl's parts

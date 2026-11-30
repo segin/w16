@@ -20,7 +20,7 @@
 #                           a Liberation font)
 #   ;! ttfstub DEST NAME    a TrueType file with only a 'name' table, full
 #                           name NAME, as C:\DEST (both runs;
-#                           tests/scripts/ttfstub.py)
+#                           tools/ttfstub.py)
 #   ;! w16 FILE DEST        build/dos/FILE (a path with a slash: build/FILE,
 #                           e.g. win386/WIN386.EXE) to C:\DEST in the w16 run
 #   ;! ini FILE SEC:KEY=VAL set a key in the reference's C:\FILE (both runs;
@@ -98,7 +98,7 @@ for n in $names; do
         ref)  common="$common $ref/$b=$c" ;;
         repo) common="$common $root/$b=$c" ;;
         ttfstub)
-            python3 -I "$root/tests/scripts/ttfstub.py" "$pre/$(echo "$b" | tr / _)" $c
+            python3 -I "$root/tools/ttfstub.py" "$pre/$(echo "$b" | tr / _)" $c
             common="$common $pre/$(echo "$b" | tr / _)=$b" ;;
         kbrec)                          # KBREC.DRV in front of 3.1's driver
             cp "$ref/WINDOWS/SYSTEM/KEYBOARD.DRV" "$pre/KBTARGET.DLL"
