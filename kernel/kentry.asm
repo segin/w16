@@ -788,6 +788,8 @@ wep_back:
         pop si
         pop bp
         retf
+global _fault_wep_go                    ; (fault.c, fault_report_again)
+_fault_wep_go:
 wep_catch:                              ; (fault_exit, DS = DGROUP)
         cli
         mov byte [_rpt_active wrt DGROUP], 0
