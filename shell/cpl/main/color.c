@@ -132,22 +132,43 @@ static void format_scheme(char *buf, const COLORREF *c)
 
 /* ---- drawing helpers ---- */
 
+/* the brush of the last colour drawn, kept while the next fills are of
+   that colour (a paint draws runs of one colour: frames, bevels, the
+   grids' black outlines); fill_done deletes it at the end of a paint */
+static HBRUSH fill_br;
+static COLORREF fill_c;
+
+static HBRUSH brush(COLORREF c)
+{
+    if (!fill_br || fill_c != c) {
+        if (fill_br)
+            DeleteObject(fill_br);
+        fill_br = CreateSolidBrush(c);
+        fill_c = c;
+    }
+    return fill_br;
+}
+
+static void fill_done(void)
+{
+    if (fill_br)
+        DeleteObject(fill_br);
+    fill_br = NULL;
+}
+
 static void fill(HDC dc, int l, int t, int r, int b, COLORREF c)
 {
     RECT rc;
-    HBRUSH br = CreateSolidBrush(c);
     SetRect(&rc, l, t, r, b);
-    FillRect(dc, &rc, br);
-    DeleteObject(br);
+    FillRect(dc, &rc, brush(c));
 }
 
 /* a one-pixel rectangle outline, inclusive coordinates */
 static void frame(HDC dc, int l, int t, int r, int b, COLORREF c)
 {
-    fill(dc, l, t, r + 1, t + 1, c);
-    fill(dc, l, b, r + 1, b + 1, c);
-    fill(dc, l, t, l + 1, b + 1, c);
-    fill(dc, r, t, r + 1, b + 1, c);
+    RECT rc;
+    SetRect(&rc, l, t, r + 1, b + 1);
+    FrameRect(dc, &rc, brush(c));
 }
 
 static void hline(HDC dc, int l, int r, int y, COLORREF c) { fill(dc, l, y, r + 1, y + 1, c); }
@@ -280,6 +301,15 @@ static void draw_sample(HDC dc, RECT *rc)
    every 29 across and 22 down; the selected one framed twice, one pixel
    further out ---- */
 
+/* cell k of a grid whose control's top left (in the dialog) is o */
+static void cell_at(POINT o, int k, RECT *r)
+{
+    r->left = o.x + 3 + (k % 8) * 29;
+    r->top = o.y + 3 + (k / 8) * 22;
+    r->right = r->left + 24;
+    r->bottom = r->top + 17;
+}
+
 static void cell_rect(HWND ctl, int k, RECT *r)
 {
     GetWindowRect(ctl, r);
@@ -295,9 +325,15 @@ static void draw_grid(HDC dc, int id, const COLORREF *c, int n, int sel)
 {
     HWND ctl = GetDlgItem(hdlg, id);
     int k, fk = GetFocus() == ctl ? (id == IDC_CO_BASIC ? basic_focus : custom_focus) : -1;
+    RECT w;
+    POINT o;
+    GetWindowRect(ctl, &w);
+    o.x = w.left;
+    o.y = w.top;
+    ScreenToClient(hdlg, &o);
     for (k = 0; k < n; k++) {
         RECT r;
-        cell_rect(ctl, k, &r);
+        cell_at(o, k, &r);
         fill(dc, r.left + 1, r.top + 1, r.right - 1, r.bottom - 1, c[k]);
         frame(dc, r.left, r.top, r.right - 1, r.bottom - 1, RGB(0, 0, 0));
         if (k == sel) {
@@ -626,7 +662,7 @@ BOOL FAR PASCAL __loadds SaveSchemeProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp
             EndDialog(dlg, IDCANCEL);
             return TRUE;
         case IDC_HELP:
-            cpl_help(dlg, AP_COLOR);
+            cpl_help(dlg, HC_SAVESCHEME);
             return TRUE;
         }
         break;
@@ -1119,7 +1155,7 @@ BOOL FAR PASCAL __loadds CustomColorProc(HWND dlg, UINT msg, WPARAM wp, LPARAM l
             EndDialog(dlg, IDOK);
             return TRUE;
         case IDC_HELP:
-            cpl_help(dlg, AP_COLOR);
+            cpl_help(dlg, HC_CUSTOMCOLOR);
             return TRUE;
         }
         break;
@@ -1200,6 +1236,7 @@ BOOL FAR PASCAL __loadds ColorProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
             draw_grid(ps.hdc, IDC_CO_BASIC, basic, 48, basic_sel);
             draw_grid(ps.hdc, IDC_CO_CUSTOM, custom, 16, custom_sel);
         }
+        fill_done();
         EndPaint(dlg, &ps);
         return TRUE;
     }
@@ -1312,7 +1349,7 @@ BOOL FAR PASCAL __loadds ColorProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
             EndDialog(dlg, IDCANCEL);
             return TRUE;
         case IDC_HELP:
-            cpl_help(dlg, AP_COLOR);
+            cpl_help(dlg, HC_COLOR);
             return TRUE;
         }
         break;

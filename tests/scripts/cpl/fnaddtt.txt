@@ -1,0 +1,26 @@
+;! w16 MAIN.CPL WINDOWS/SYSTEM/MAIN.CPL
+;! repo assets/fonts/liberation/LiberationSans-Regular.ttf NEWFONTS/LIBSANS.TTF
+; Fonts, Add a TrueType font with Copy Fonts on (the second CPL audit):
+; C:\NEWFONTS\LIBSANS.TTF to SYSTEM, its .FOT made there, [fonts]
+; Liberation Sans (TrueType)=LIBSANS.FOT; the files there afterwards
+blinktime 65535
+run CONTROL.EXE FONTS
+wait 5000
+alt a
+wait 4000
+dblitem 0
+wait 3000
+dblitem 1
+wait 5000
+snap A0.BMP
+alt s
+wait 1000
+key 0D
+wait 6000
+snap A1.BMP
+key 1B
+wait 3000
+exists C:\CMP.LOG C:\WINDOWS\SYSTEM\LIBSANS.TTF
+exists C:\CMP.LOG C:\WINDOWS\SYSTEM\LIBSANS.FOT
+exists C:\CMP.LOG C:\NEWFONTS\LIBSANS.TTF
+exists C:\CMP.LOG C:\NEWFONTS\LIBSANS.FOT

@@ -57,9 +57,11 @@ static int dlg_box(HWND parent, int id, DLGPROC proc)
     return DialogBox(g_hinst, MAKEINTRESOURCE(id), parent, proc);
 }
 
-static void help(HWND dlg)
+/* observed (cphelp386): HELP_CONTEXT of "control.hlp", 0x77 for 386
+   Enhanced, 0x25B for Virtual Memory */
+static void help(HWND dlg, DWORD topic)
 {
-    WinHelp(dlg, "CONTROL.HLP", HELP_KEY, (DWORD)(LPSTR)"386 Enhanced");
+    WinHelp(dlg, "control.hlp", HELP_CONTEXT, topic);
 }
 
 static int msg(HWND dlg, int text, int title, UINT flags)
@@ -196,10 +198,11 @@ static long avail_kb(char drive)
     return f;
 }
 
-static long recommended(char drive)
+/* the recommended size from the space available (avail_kb) */
+static long recommended_of(long f)
 {
     char t[16];
-    long f = avail_kb(drive), max;
+    long max;
     if (f < 0)
         return 0;
     f /= 2;
@@ -207,6 +210,11 @@ static long recommended(char drive)
     if (t[0] && cpl_atol(t, &max) && max >= 0 && max < f)
         f = max;
     return f;
+}
+
+static long recommended(char drive)
+{
+    return recommended_of(avail_kb(drive));
 }
 
 static void read_swap(SWAP *s)
@@ -225,7 +233,7 @@ static void read_swap(SWAP *s)
         s->type = 0;
         s->drive = w[0];
         get_ini("PermSwapSizeK", "0", t, sizeof t);
-        s->size = cpl_atol(t, &v) ? v : 0;
+        s->size = cpl_atol(t, &v) && v > 0 ? v : 0;     /* (a hand-made -1: none) */
     } else {
         s->type = 1;
         cpl_windir(w, sizeof w);
@@ -297,7 +305,7 @@ static void show_new(HWND dlg)
 {
     int type = (int)SendDlgItemMessage(dlg, IDC_VM_TYPE, CB_GETCURSEL, 0, 0);
     char d = drive_of(dlg);
-    long f = avail_kb(d), rec = recommended(d);
+    long f = avail_kb(d), rec = recommended_of(f);   /* (one pass over the drive) */
     set_num(dlg, IDC_VM_AVAIL, f < 0 ? 0 : f);
     set_str(dlg, IDC_VM_L3, 0);
     set_str(dlg, IDC_VM_V3, 0);
@@ -447,14 +455,13 @@ BOOL FAR PASCAL __loadds VmemProc(HWND dlg, UINT m, WPARAM wp, LPARAM lp)
                    lstrlen(t), NULL);
         {
             RECT b;
-            HBRUSH gray = CreateSolidBrush(RGB(192, 192, 192));
+            HBRUSH gray = GetStockObject(LTGRAY_BRUSH);         /* 192, 192, 192 */
             SetRect(&b, d->rcItem.left + 5, d->rcItem.top + 4, d->rcItem.left + 21,
                     d->rcItem.top + 12);
             FillRect(d->hDC, &b, gray);
             FrameRect(d->hDC, &b, GetStockObject(BLACK_BRUSH));
             SetRect(&b, b.left + 2, b.bottom - 3, b.left + 5, b.bottom - 2);
             FillRect(d->hDC, &b, GetStockObject(BLACK_BRUSH));
-            DeleteObject(gray);
         }
         if (d->itemState & ODS_FOCUS)
             DrawFocusRect(d->hDC, &d->rcItem);
@@ -514,7 +521,7 @@ BOOL FAR PASCAL __loadds VmemProc(HWND dlg, UINT m, WPARAM wp, LPARAM lp)
             EndDialog(dlg, IDCANCEL);
             return TRUE;
         case IDC_VM_HELP:
-            help(dlg);
+            help(dlg, 0x25B);
             return TRUE;
         }
         break;
@@ -659,7 +666,7 @@ BOOL FAR PASCAL __loadds EnhProc(HWND dlg, UINT m, WPARAM wp, LPARAM lp)
             EndDialog(dlg, IDCANCEL);
             return TRUE;
         case IDC_HELP:
-            help(dlg);
+            help(dlg, 0x77);
             return TRUE;
         }
         break;

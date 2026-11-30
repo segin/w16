@@ -1,0 +1,58 @@
+;! build THELP.EXE WINDOWS/WINHELP.EXE
+;! w16 MAIN.CPL WINDOWS/SYSTEM/MAIN.CPL
+; The applets' Help buttons (the second CPL audit): THELP.EXE stands in for
+; WINHELP.EXE and logs each request (command, topic, help file); SNAP's
+; "mark N" labels them (tests/cplscenarios.sh compares them): Ports,
+; Settings, Advanced, Mouse, Desktop, Edit Pattern, Keyboard (Color:
+; cphelpco, Fonts: cphelpfn, 386 Enhanced: cphelp386; THELP's log lost
+; the first runs' requests when they shared a scenario with these)
+blinktime 65535
+run CONTROL.EXE PORTS
+wait 4000
+mark 6
+alt h
+wait 1500
+alt s
+wait 2500
+mark 7
+alt h
+wait 1500
+alt a
+wait 2500
+mark 8
+alt h
+wait 1500
+key 1B
+wait 1500
+key 1B
+wait 1500
+key 1B
+wait 2000
+run CONTROL.EXE MOUSE
+wait 4000
+mark 9
+alt h
+wait 1500
+key 1B
+wait 2000
+run CONTROL.EXE DESKTOP
+wait 4000
+mark 10
+alt h
+wait 1500
+alt p
+wait 2500
+mark 11
+alt h
+wait 1500
+key 1B
+wait 1500
+key 1B
+wait 2000
+run CONTROL.EXE KEYBOARD
+wait 4000
+mark 12
+alt h
+wait 1500
+key 1B
+wait 2000

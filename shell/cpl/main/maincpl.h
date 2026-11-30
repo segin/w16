@@ -222,7 +222,21 @@ extern HINSTANCE g_hinst;
 
 /* main.c */
 int cpl_dialog(HWND parent, int id, DLGPROC proc);
-void cpl_help(HWND dlg, int applet);
+/* CONTROL.HLP's topics of the Help buttons (observed) */
+#define HC_COLOR        0x1388
+#define HC_FONTS        0x138A
+#define HC_PORTS        0x138C
+#define HC_KEYBOARD     0x138D
+#define HC_MOUSE        0x138E
+#define HC_DESKTOP      0x1390
+#define HC_ADDFONTS     0x1B5A
+#define HC_PORTSET      0x1F53
+#define HC_PORTADV      0x1F61
+#define HC_EDITPATTERN  0x1F62
+#define HC_CUSTOMCOLOR  0x1F63
+#define HC_TRUETYPE     0x1F64
+#define HC_SAVESCHEME   0x1F5B
+void cpl_help(HWND dlg, DWORD topic);
 
 /* applets */
 void keyboard_applet(HWND parent);

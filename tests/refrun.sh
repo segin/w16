@@ -15,6 +15,8 @@
 # REFRUN_INI = SYSTEM.INI settings, SECTION:KEY=VALUE, one per line
 # REFRUN_DDRIVE = a host directory whose copy is mounted as D: as well
 # REFRUN_GDLOG=1: log every GDI call to C:\GD.LOG (see below).
+# REFRUN_CYCLES: DOSBox's cycles= (default max; e.g. "fixed 10000" to time
+# a program by the emulated machine's speed alone)
 # REFRUN_X=1: run in DOSBox-X instead of DOSBox (its FPU keeps the status
 # flags); REFRUN_FPU=false then runs without a coprocessor.
 # Standard mode (/S) on a 386 or later runs KRNL386.EXE; KRNL286.EXE only
@@ -102,7 +104,7 @@ $xdos
 [cpu]
 core=normal
 cputype=$cputype
-cycles=max
+cycles=${REFRUN_CYCLES:-max}
 $xcpu
 [mixer]
 nosound=true

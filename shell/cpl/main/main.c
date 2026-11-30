@@ -22,17 +22,13 @@ int cpl_dialog(HWND parent, int id, DLGPROC proc)
     return DialogBox(g_hinst, MAKEINTRESOURCE(id), parent, proc);
 }
 
-/* UNVERIFIED: the original's help contexts in CONTROL.HLP are not known;
-   the Help buttons open CONTROL.HLP at the applet's keyword */
-void cpl_help(HWND dlg, int applet)
+/* observed (cphelp, cphelpco, cphelpfn: THELP standing in for WinHelp):
+   each Help button asks HELP_CONTEXT of "control.hlp" with its dialog's
+   topic (HC_* in maincpl.h); the applet never sends HELP_QUIT (Control
+   Panel does, as it closes) */
+void cpl_help(HWND dlg, DWORD topic)
 {
-    char key[32], *s = key, *d = key;
-    LoadString(g_hinst, name_ids[applet], key, sizeof key);
-    for (; *s; s++)
-        if (*s != '&')
-            *d++ = *s;
-    *d = 0;
-    WinHelp(dlg, "CONTROL.HLP", HELP_KEY, (DWORD)(LPSTR)key);
+    WinHelp(dlg, "control.hlp", HELP_CONTEXT, topic);
 }
 
 static void not_yet(HWND parent, int applet)

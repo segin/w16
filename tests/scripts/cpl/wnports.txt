@@ -1,0 +1,83 @@
+;! cp1
+;! file cp1-mon.ini CP1.INI
+;! w16 MAIN.CPL WINDOWS/SYSTEM/MAIN.CPL
+;! ref WINDOWS/SYSTEM/EGA40WOA.FON NEWFONTS/EGA40WOA.FON
+; What Ports and Fonts tell other programs (the second CPL audit): CP1's
+; monitor window logs every WM_WININICHANGE (with its section),
+; WM_SYSCOLORCHANGE, WM_DEVMODECHANGE and WM_FONTCHANGE it gets: a port's
+; Settings OK and Cancel, TrueType OK with nothing changed, Show Only
+; toggled and OK, Cancel, Enable toggled and OK (the restart prompt: Don't
+; Restart Now), a font added and removed
+blinktime 65535
+append C:\CP1.LOG ---- Ports Settings OK
+run CONTROL.EXE PORTS
+wait 5000
+alt s
+wait 3000
+key 0D
+wait 2500
+key 1B
+wait 2500
+append C:\CP1.LOG ---- Ports Settings Cancel
+run CONTROL.EXE PORTS
+wait 5000
+alt s
+wait 3000
+key 1B
+wait 2500
+key 1B
+wait 2500
+append C:\CP1.LOG ---- TrueType OK unchanged
+run CONTROL.EXE FONTS
+wait 5000
+alt t
+wait 3000
+key 0D
+wait 2500
+append C:\CP1.LOG ---- TrueType OK
+alt t
+wait 3000
+alt s
+wait 500
+key 0D
+wait 2500
+append C:\CP1.LOG ---- TrueType Cancel
+alt t
+wait 3000
+alt s
+wait 500
+key 1B
+wait 2500
+append C:\CP1.LOG ---- TrueType Enable OK
+alt t
+wait 3000
+alt e
+wait 500
+key 0D
+wait 3000
+append C:\CP1.LOG ---- restart prompt up
+key 1B
+wait 2500
+key 1B
+wait 2500
+append C:\CP1.LOG ---- Fonts Add
+run CONTROL.EXE FONTS
+wait 5000
+alt a
+wait 4000
+dblitem 0
+wait 3000
+dblitem 1
+wait 5000
+alt s
+wait 1000
+key 0D
+wait 5000
+append C:\CP1.LOG ---- Fonts Remove
+alt r
+wait 2000
+key 0D
+wait 3000
+append C:\CP1.LOG ---- Fonts closed
+key 1B
+wait 3000

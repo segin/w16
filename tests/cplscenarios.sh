@@ -16,6 +16,11 @@
 #   ;! build FILE DEST      build/dos/FILE to C:\DEST (both runs)
 #   ;! ref FILE DEST        the reference install's C:\FILE to C:\DEST (both
 #                           runs; e.g. a font file to add from another directory)
+#   ;! repo PATH DEST       the repository's PATH to C:\DEST (both runs; e.g.
+#                           a Liberation font)
+#   ;! ttfstub DEST NAME    a TrueType file with only a 'name' table, full
+#                           name NAME, as C:\DEST (both runs;
+#                           tools/ttfstub.py)
 #   ;! w16 FILE DEST        build/dos/FILE (a path with a slash: build/FILE,
 #                           e.g. win386/WIN386.EXE) to C:\DEST in the w16 run
 #   ;! ini FILE SEC:KEY=VAL set a key in the reference's C:\FILE (both runs;
@@ -30,10 +35,16 @@
 #                           crashes): the w16 run must still finish (any
 #                           run must when 3.1's did)
 #   ;! mode /3              WIN.COM switch (default /S)
+# WinHelp requests, when a scenario has THELP.EXE stand in for WINHELP.EXE
+# (;! build THELP.EXE WINDOWS/WINHELP.EXE; tests/apps/thelp.c), must be
+# the same: command, topic and help file after each SNAP "mark N"
+# (tests/rehelp.sh's method).
 # C:\CMP.LOG, when a scenario writes one (SNAP's append, blinkrate,
 # caretblink, kbrlog), must match too (tests/scripts/cmplog.py: blink
 # counts within a tolerance).
-# Output: build/ref/cpl/<scenario>/{orig,w16}/
+# Output: build/ref/cpl/<scenario>/{orig,w16}/ (CPL_OUT: another directory;
+# CPL_GET: more files to fetch, e.g. GD.LOG with REFRUN_GDLOG=1, which
+# reaches tests/refrun.sh: every GDI call of both runs logged)
 #   usage: tests/cplscenarios.sh [scenario...]    (default: all)
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only: never the user's desktop
@@ -60,6 +71,19 @@ inifilter() {
     if [ -n "$survive" ]; then grep -av '^[XYWH]=' | tr -d '\r'; else cat; fi
 }
 
+# the WinHelp requests THELP logged in a run's log.txt (as tests/rehelp.sh)
+helpreqs() {
+    grep -a '^HELP \(msg 0477\|block\|text\)' "$1" | awk '
+        /msg 0477/ { mark = substr($4, 4); next }
+        /block/    { cmd = $8 $7
+                     t = (cmd == "0101" || cmd == "0105" || cmd == "0003" ||
+                          cmd == "0004" || cmd == "0002") ? "-" : $12 $11 $10 $9
+                     printf "%smark %s cmd %s topic %s", sep, mark, cmd, t; sep = "\n"; next }
+        /text/     { if (sep == "") next
+                     sub(/^HELP text @[0-9A-F]+ /, ""); printf " %s", $0 }
+        END { print "" }'
+}
+
 for n in $names; do
     s=$dir/$n.txt
     common="" w16="$root/build/dos/CONTROL.EXE=WINDOWS/CONTROL.EXE" mode=/S
@@ -72,6 +96,10 @@ for n in $names; do
         file) common="$common $dir/$b=$c" ;;
         build) common="$common $root/build/dos/$b=$c" ;;
         ref)  common="$common $ref/$b=$c" ;;
+        repo) common="$common $root/$b=$c" ;;
+        ttfstub)
+            python3 -I "$root/tools/ttfstub.py" "$pre/$(echo "$b" | tr / _)" $c
+            common="$common $pre/$(echo "$b" | tr / _)=$b" ;;
         kbrec)                          # KBREC.DRV in front of 3.1's driver
             cp "$ref/WINDOWS/SYSTEM/KEYBOARD.DRV" "$pre/KBTARGET.DLL"
             python3 -I "$root/tools/nerename.py" "$pre/KBTARGET.DLL" --module KBTARGET > /dev/null
@@ -100,7 +128,7 @@ for n in $names; do
         rm -rf "$d"; mkdir -p "$d"
         extra=$common
         [ $who = w16 ] && extra="$extra $w16"
-        CPOBS_FILES="$extra" CPOBS_GET="WINDOWS/CONTROL.INI WINDOWS/WIN.INI WINDOWS/SYSTEM.INI CP1.LOG CMP.LOG" \
+        CPOBS_FILES="$extra" CPOBS_GET="WINDOWS/CONTROL.INI WINDOWS/WIN.INI WINDOWS/SYSTEM.INI CP1.LOG CMP.LOG ${CPL_GET:-}" \
             "$root/tests/cpobs.sh" "$s" "$d" $mode) &
     done
     wait
@@ -122,6 +150,13 @@ for n in $names; do
         normlog "$out/$n/orig/CP1.LOG" > "$out/$n/orig/cp1.norm" 2>/dev/null || :
         normlog "$out/$n/w16/CP1.LOG" > "$out/$n/w16/cp1.norm" 2>/dev/null || :
         cmp -s "$out/$n/orig/cp1.norm" "$out/$n/w16/cp1.norm" || { result=FAIL; echo "  $n: CP1.LOG differs"; }
+    fi
+    if grep -q '^;! build THELP.EXE' "$s"; then
+        helpreqs "$out/$n/orig/log.txt" > "$out/$n/orig/help.txt"
+        helpreqs "$out/$n/w16/log.txt" > "$out/$n/w16/help.txt"
+        cmp -s "$out/$n/orig/help.txt" "$out/$n/w16/help.txt" || {
+            result=FAIL; echo "  $n: the WinHelp requests differ"
+            diff "$out/$n/orig/help.txt" "$out/$n/w16/help.txt" | sed 's/^/    /' | head -30; }
     fi
     if [ -f "$out/$n/orig/CMP.LOG" ] || [ -f "$out/$n/w16/CMP.LOG" ]; then
         python3 -I "$root/tests/scripts/cmplog.py" "$out/$n/orig/CMP.LOG" "$out/$n/w16/CMP.LOG" \

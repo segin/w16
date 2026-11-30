@@ -87,7 +87,7 @@ BOOL FAR PASCAL __loadds KeyboardProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
             EndDialog(dlg, IDCANCEL);
             return TRUE;
         case IDC_HELP:
-            cpl_help(dlg, AP_KEYBOARD);
+            cpl_help(dlg, HC_KEYBOARD);
             return TRUE;
         }
         break;

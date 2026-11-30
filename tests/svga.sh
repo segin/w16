@@ -21,6 +21,8 @@
 #     -S        no SV1
 #     -t SECS   time limit a boot (default 90; with -X 300)
 #     -c ARGS   more of WIN's command line (e.g. "CONTROL.EXE DISPCPL.CPL")
+#     -P CMD    a DOS command line run before WIN (e.g. C:\VBELFB.COM, a
+#               TSR; the file copied with -f)
 #     -X SCRIPT real input instead of a plain boot: tests/inputrun.sh with
 #               SCRIPT (its boot wait -s), the shots in OUTDIR/MODE/ (the
 #               boot-test cases check them); the line printed says only
@@ -33,11 +35,13 @@
 # Exit status: the number of failures.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
-tree= mode3= emu=x msres= drv=$root/build/dos/SVGA.DRV sv1=1 secs= extra= args= script=
-while getopts T3dMD:St:f:i:c:X: opt; do
+tree= mode3= emu=x msres= drv=$root/build/dos/SVGA.DRV sv1=1 secs= extra= args= script= pre=
+while getopts T3dMD:St:f:i:c:X:P: opt; do
     case $opt in
     T) tree=1 ;; 3) mode3=1 ;; d) emu=d ;; M) msres=1 ;; D) drv=$OPTARG ;;
     S) sv1= ;; t) secs=$OPTARG ;; c) args=" $OPTARG" ;;
+    P) pre="$OPTARG
+" ;;
     X) script=$(cd "$(dirname "$OPTARG")" && pwd)/$(basename "$OPTARG") ;;
     f) extra="$extra
 -f
@@ -67,8 +71,8 @@ for m in "$@"; do
         wd=WINDOWS
         set -- -r
     fi
-    if [ -n "$mode3" ]; then set -- "$@" -c "WIN /3 /B$args"; [ -n "$tree" ] || set -- "$@" -K "$root/.tools/ref/win31/cdrive/WINDOWS/SYSTEM/KRNL386.EXE"
-    else set -- "$@" -c "WIN /S /B$args"; fi
+    if [ -n "$mode3" ]; then set -- "$@" -c "${pre}WIN /3 /B$args"; [ -n "$tree" ] || set -- "$@" -K "$root/.tools/ref/win31/cdrive/WINDOWS/SYSTEM/KRNL386.EXE"
+    else set -- "$@" -c "${pre}WIN /S /B$args"; fi
     [ $emu = d ] || set -- "$@" -p 386
     case $m in
     vga) w=640 h=480 ;;

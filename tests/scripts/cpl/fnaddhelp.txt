@@ -1,0 +1,18 @@
+;! w16 MAIN.CPL WINDOWS/SYSTEM/MAIN.CPL
+; Fonts, Add, its Help button (the second CPL audit): does Help open?
+blinktime 65535
+run CONTROL.EXE FONTS
+wait 5000
+alt a
+wait 4000
+snap AH0.BMP
+alt h
+wait 5000
+snap AH1.BMP
+close
+wait 2000
+snap AH2.BMP
+key 1B
+wait 2000
+key 1B
+wait 2000

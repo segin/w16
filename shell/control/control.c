@@ -68,7 +68,7 @@ static char s_mmcpl[] = "MMCPL";
 static char cls_frame[] = "CtlPanelClass";
 static char cls_list[] = "lb";
 static char cls_text[] = "Text";
-static char s_helpfile[] = "CONTROL.HLP";
+static char s_helpfile[] = "control.hlp";  /* observed (cphelpcp): lower case */
 
 /* ---- the applets ---- */
 

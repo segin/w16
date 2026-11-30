@@ -144,6 +144,7 @@
 #              as before (0 pixels)
 #   svgacpl    the Display applet (DISPCPL.CPL): a Super VGA mode chosen,
 #              its test pattern, OK, Restart: SYSTEM.INI and the new mode
+#              (parts vga; lfb and lfbstd: modes with a frame buffer alone)
 #   gdidib     GD7 (DIBs: every format, colour use and call; RLE) with
 #              Microsoft's GDI and VGA.DRV, w16's GDI, w16's VGA.DRV, both: no FAIL
 #   gdiconv    GD15 (colour <-> monochrome BitBlt, StarView's disabled icons,
@@ -7451,26 +7452,57 @@ serial1=nullmodem server:127.0.0.1 port:$port" "$root/tests/inputrun.sh" "$@" -i
         else echo "FAIL svgados: $r ($out)"; fails=$((fails + 1)); fi ;;
     svgacpl)
         # the Display applet (DISPCPL.CPL) on w16's tree in VGA, from
-        # Control Panel (WIN.INI run=CONTROL.EXE;
-        # tests/scripts/input/svgacpl.txt): the
-        # mode list, 800 x 600 with 256 colours chosen, its test pattern
-        # (800x600), OK, Restart w16: SYSTEM.INI names svga.drv and the
-        # mode, and Windows comes back at 800 x 600
-        d=$out/svgacpl r=ok
-        "$root/tests/svga.sh" -T -S -X "$root/tests/scripts/input/svgacpl.txt" \
-            -i 'WIN.INI:windows:run=CONTROL.EXE' "$d" vga > "$d.txt" 2>&1 || true
-        ini=$d/vga/work/c/W16/SYSTEM.INI
-        for s in 01-dialog:640x480 04-pattern:800x600 07-restarted:800x600; do
-            g=$(magick identify -format '%wx%h' "$d/vga/${s%%:*}.png" 2>/dev/null || echo none)
-            [ "$g" = "${s#*:}" ] || { r="${s%%:*} is $g, not ${s#*:} ($d/vga)"; break; }
-        done
-        if [ "$r" = ok ]; then
-            for k in display.drv=svga.drv Width=800 Height=600 BitsPerPixel=8; do
-                tr -d '\r' < "$ini" | grep -qix "$k" || { r="SYSTEM.INI has no $k ($ini)"; break; }
+        # Control Panel (WIN.INI run=CONTROL.EXE). Parts:
+        #   vga     tests/scripts/input/svgacpl.txt in Standard mode: the
+        #           mode list, 800 x 600 with 256 colours chosen, its test
+        #           pattern (800x600), OK, Restart w16: SYSTEM.INI names
+        #           svga.drv and the mode, and Windows comes back at
+        #           800 x 600
+        #   lfb     the same in 386 Enhanced mode with VBELFB.COM loaded
+        #           (tests/dos/vbelfb.asm: the modes with a linear frame
+        #           buffer show it alone, no banked windows): the pattern
+        #           and the restarted driver through the frame buffer
+        #   lfbstd  VBELFB.COM in Standard mode, where SVGA.DRV cannot use
+        #           a frame buffer: those modes are not listed
+        #           (tests/scripts/input/svgacpllfb.txt: the seventh item,
+        #           else the last, 800 x 600 x 16, is tested) and Windows
+        #           is back after the pattern (the second CPL audit's C1:
+        #           the pattern was once drawn through segment 0, over the
+        #           interrupt vectors)
+        for pk in ${part:-vga lfb lfbstd}; do
+            d=$out/svgacpl-$pk r=ok
+            case $pk in
+            vga)    o= scr=svgacpl.txt
+                    shots="01-dialog:640x480 04-pattern:800x600 07-restarted:800x600" ;;
+            lfb)    o=-3 scr=svgacpl.txt
+                    shots="01-dialog:640x480 04-pattern:800x600 07-restarted:800x600" ;;
+            lfbstd) o= scr=svgacpllfb.txt
+                    shots="01-dialog:640x480 04-pattern:800x600 05-testdone:640x480 06-closed:640x480" ;;
+            esac
+            if [ $pk = vga ]; then
+                "$root/tests/svga.sh" -T $o -S -X "$root/tests/scripts/input/$scr" \
+                    -i 'WIN.INI:windows:run=CONTROL.EXE' "$d" vga > "$d.txt" 2>&1 || true
+            else
+                "$root/tests/svga.sh" -T $o -S -X "$root/tests/scripts/input/$scr" \
+                    -P 'C:\VBELFB.COM' -f "$root/build/dos/VBELFB.COM=VBELFB.COM" \
+                    -i 'WIN.INI:windows:run=CONTROL.EXE' "$d" vga > "$d.txt" 2>&1 || true
+            fi
+            ini=$d/vga/work/c/W16/SYSTEM.INI
+            for s in $shots; do
+                g=$(magick identify -format '%wx%h' "$d/vga/${s%%:*}.png" 2>/dev/null || echo none)
+                [ "$g" = "${s#*:}" ] || { r="${s%%:*} is $g, not ${s#*:} ($d/vga)"; break; }
             done
-        fi
-        if [ "$r" = ok ]; then echo "ok   svgacpl: the Display applet's test pattern, SYSTEM.INI and the restart in 800 x 600 x 256"
-        else echo "FAIL svgacpl: $r"; fails=$((fails + 1)); fi ;;
+            if [ "$r" = ok ] && [ $pk != lfbstd ]; then
+                for k in display.drv=svga.drv Width=800 Height=600 BitsPerPixel=8; do
+                    tr -d '\r' < "$ini" | grep -qix "$k" || { r="SYSTEM.INI has no $k ($ini)"; break; }
+                done
+            elif [ "$r" = ok ] && tr -d '\r' < "$ini" | grep -qix 'display.drv=svga.drv'; then
+                r="SYSTEM.INI names svga.drv ($ini)"
+            fi
+            if [ -n "$part" ]; then partdone "$r"
+            elif [ "$r" = ok ]; then echo "ok   svgacpl ($pk): the Display applet's mode list, test pattern and SYSTEM.INI"
+            else echo "FAIL svgacpl ($pk): $r"; fails=$((fails + 1)); fi
+        done ;;
     vgaboot)
         # plain boots: w16's VGA.DRV with Microsoft's resources against the
         # all-Microsoft boot (0 pixels), and with its own resources (w16's
@@ -7687,6 +7719,7 @@ caseparts() {
     lzexpand) echo "$1@s $1@3 $1@tree286 $1@tree386 $1@quirks" ;;
     svga) echo "$1@std $1@hd $1@enh $1@dosbox $1@vga $1@supervga" ;;
     svgatree) echo "$1@640x480x8 $1@800x600x16 $1@1024x768x24 $1@1280x720x8 $1@1920x1080x16" ;;
+    svgacpl) echo "$1@vga $1@lfb $1@lfbstd" ;;
     svgados) echo "$1@std $1@e386" ;;
     ver) echo "$1@s $1@3 $1@x $1@tree286 $1@tree386 $1@mods $1@fonts $1@fontsnew $1@w32s" ;;
     timer) echo "$1@s $1@3 $1@qt" ;;

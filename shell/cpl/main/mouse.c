@@ -291,7 +291,7 @@ BOOL FAR PASCAL __loadds MouseProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
             EndDialog(dlg, IDCANCEL);
             return TRUE;
         case IDC_HELP:
-            cpl_help(dlg, AP_MOUSE);
+            cpl_help(dlg, HC_MOUSE);
             return TRUE;
         }
         break;

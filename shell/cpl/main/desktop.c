@@ -639,7 +639,7 @@ BOOL FAR PASCAL __loadds EditPatternProc(HWND dlg, UINT msg, WPARAM wp, LPARAM l
             EndDialog(dlg, IDCANCEL);
             return TRUE;
         case IDC_HELP:
-            cpl_help(dlg, AP_DESKTOP);
+            cpl_help(dlg, HC_EDITPATTERN);
             return TRUE;
         }
         break;
@@ -754,7 +754,7 @@ BOOL FAR PASCAL __loadds DesktopProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
             EndDialog(dlg, IDCANCEL);
             return TRUE;
         case IDC_HELP:
-            cpl_help(dlg, AP_DESKTOP);
+            cpl_help(dlg, HC_DESKTOP);
             return TRUE;
         }
         break;

@@ -1,0 +1,17 @@
+;! w16 MAIN.CPL WINDOWS/SYSTEM/MAIN.CPL
+; Fonts' Help (the second CPL audit): Help opens CONTROL.HLP (H0); the
+; Fonts dialog closed with WinHelp still open (H1: is WinHelp told to
+; quit?), then Control Panel gone (H2)
+blinktime 65535
+run CONTROL.EXE FONTS
+wait 5000
+alt h
+wait 5000
+snap H0.BMP
+postwin #32770 0111 0002 0
+wait 4000
+snap H1.BMP
+wait 4000
+snap H2.BMP
+close
+wait 2000

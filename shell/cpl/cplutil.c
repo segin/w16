@@ -60,8 +60,11 @@ BOOL cpl_find(const char FAR *spec, WORD attr, CPLFIND FAR *f, BOOL first)
 
 static int dir_slash(char *buf, int n, int size)
 {
-    if (!n || n >= size - 1)
+    if (!n || n >= size - 1) {
+        if (size > 0)
+            buf[0] = 0;
         return 0;
+    }
     if (buf[n - 1] != '\\')
         buf[n++] = '\\';
     buf[n] = 0;
@@ -76,6 +79,44 @@ int cpl_windir(char *buf, int size)
 int cpl_sysdir(char *buf, int size)
 {
     return dir_slash(buf, GetSystemDirectory(buf, size - 1), size);
+}
+
+BOOL cpl_curdir(char *buf, int size)
+{
+    char d[64];                         /* DOS: at most 64 bytes */
+    WORD dseg = SELECTOROF((char FAR *)d), doff = OFFSETOF((char FAR *)d);
+    BYTE drive = 0;
+    WORD ok = 0;
+    _asm {
+        mov ah, 19h
+        call DOS3Call
+        mov drive, al
+        push ds
+        push si
+        mov dl, al
+        inc dl
+        mov si, doff
+        mov ds, dseg
+        mov ah, 47h
+        call DOS3Call
+        pop si
+        pop ds
+        mov ax, 1
+        jnc cdok
+        xor ax, ax
+    cdok:
+        mov ok, ax
+    }
+    if (size > 0)
+        buf[0] = 0;
+    if (!ok || size < 4)
+        return FALSE;
+    buf[0] = (char)('A' + drive);
+    buf[1] = ':';
+    buf[2] = '\\';
+    d[sizeof d - 1] = 0;
+    lstrcpyn(buf + 3, d, size - 3);
+    return TRUE;
 }
 
 void cpl_join(char *buf, int size, const char *dir, const char *name)

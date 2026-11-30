@@ -1,0 +1,20 @@
+;! mode /3
+;! build THELP.EXE WINDOWS/WINHELP.EXE
+;! w16 CPWIN386.CPL WINDOWS/SYSTEM/CPWIN386.CPL
+; 386 Enhanced's Help buttons (the second CPL audit; as cphelp): 386
+; Enhanced, Virtual Memory
+blinktime 65535
+run CONTROL.EXE 386 Enhanced
+wait 5000
+mark 1
+alt h
+wait 1500
+alt v
+wait 4000
+mark 2
+alt h
+wait 1500
+key 1B
+wait 2000
+key 1B
+wait 2000
