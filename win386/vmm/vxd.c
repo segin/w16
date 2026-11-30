@@ -848,6 +848,11 @@ void vxd_init(void)
     if (!devs || !sys_acb) panic("no memory for the devices");
     /* the System VM's control block: vm.c (vm_sys_init) */
     vmm_slots = make_slots(1, VMM_SERVICES);
+    /* the VMM's DDB names its service table as any device's does (as
+     * Windows 3.1's: 242 services); it was left empty (an outside
+     * audit's L7) */
+    VMM_DDB.svc_table = (u32)vmm_slots;
+    VMM_DDB.svc_count = VMM_SERVICES;
     devs[ndevs++] = &VMM_DDB;
     /* w16's own devices (C, in this module), each with its service table */
     vtd_ddb.svc_table = (u32)make_slots(5, vtd_ddb.svc_count);
@@ -1551,6 +1556,9 @@ static u32 map_phys(u32 phys, u32 bytes)
 {
     u32 first = phys & ~0xFFFu, n = ((phys & 0xFFF) + bytes + 0xFFF) >> 12, i, lin;
     if (bytes && phys + bytes - 1 < phys) return 0xFFFFFFFFu;   /* past 4 GB (3.1: -1, VXH) */
+    /* (a range of nearly 4 GB: its page count wrapped to 0, an outside
+     * audit's L8; more than the linear space can hold anyway) */
+    if (bytes > 0xFFFFF000u - (phys & 0xFFF)) return 0xFFFFFFFFu;
     if (!bytes) n = 1;
     if (watch_on && !watch_lin && first >= info->xms_phys
         && phys + bytes <= info->xms_phys + info->xms_size) {
