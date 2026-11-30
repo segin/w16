@@ -402,12 +402,26 @@ u16 KAPI LNDEFAULT(u16 ds, u16 msg, u16 h, u16 arg)
     return msg == LN_DISCARD;
 }
 
+/* the highest free arena above `a` of at least `need` bytes, else 0 */
+static u16 fit_above(const lheap *hp, u16 a, u16 need)
+{
+    u16 first = I(hp, LI_FIRST), last = I(hp, LI_LAST), f;
+    for (f = W(hp->seg, last + LA_FREEPREV); f != first && f > a; f = W(hp->seg, f + LA_FREEPREV))
+        if (a_size(hp, f) >= need)
+            return f;
+    return 0;
+}
+
 /* Move unlocked moveable blocks up into free space directly above them
-   (observed: LocalCompact moves a block into the hole above it).
+   (observed: LocalCompact moves a block into the hole above it); a block
+   whose upper neighbour is in use goes to the highest free arena above
+   it that holds it, past locked and fixed blocks (observed on 3.1, TK86
+   "lcompact", both kernels: a block below a locked one went to the hole
+   above it; w16 left it: the second KERNEL audit, H1).
    UNVERIFIED: the order in which Windows visits blocks. */
 static void compact(const lheap *hp)
 {
-    u16 first = I(hp, LI_FIRST), a, f, s, fs, n, p, h;
+    u16 first = I(hp, LI_FIRST), a, f, s, fs, n, p, h, t;
     int moved;
 
     do {
@@ -417,12 +431,29 @@ static void compact(const lheap *hp)
                 continue;
             f = a_next(hp, a);
             h = W(hp->seg, a + LA_HANDLE);
-            if (!a_free(hp, f) || h_lock(hp, h))
+            if (h_lock(hp, h))
                 continue;
             s = a_size(hp, a);
+            p = a_prev(hp, a);
+            if (!a_free(hp, f)) {
+                f = fit_above(hp, a, s);
+                if (!f)
+                    continue;
+                t = take(hp, f, s, 1);
+                /* the handle word and the data (the arena's own header
+                   stays) */
+                kmemmove(hp->seg, t + LA_HANDLE, a + LA_HANDLE, s - LA_HANDLE);
+                W(hp->seg, h + HE_ADDR) = t + 6;
+                release(hp, a);
+                notify(hp, LN_MOVE, h, a + 6);
+                moved = 1;
+                /* on from the arena below the one that moved (now free,
+                   perhaps merged with it) */
+                a = a_next(hp, p);
+                continue;
+            }
             fs = a_size(hp, f);
             n = a_next(hp, f);
-            p = a_prev(hp, a);
             fl_unlink(hp, f);
             kmemmove(hp->seg, a + fs, a, s);
             /* block now at a + fs, a free arena of fs bytes below it */
