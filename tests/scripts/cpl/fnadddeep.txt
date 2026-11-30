@@ -1,0 +1,32 @@
+;! w16 MAIN.CPL WINDOWS/SYSTEM/MAIN.CPL
+;! ref WINDOWS/SYSTEM/EGA40WOA.FON AAAAAAAA/BBBBBBBB/CCCCCCCC/DDDDDDDD/EEEEEEEE/EGA40WOA.FON
+; Fonts, Add from a directory whose path is longer than the dialog's
+; Directories: line (the second CPL audit): C:\AAAAAAAA\...\EEEEEEEE; the
+; path shown, the font listed, Copy off, OK: [fonts] Terminal= its path
+blinktime 65535
+run CONTROL.EXE FONTS
+wait 5000
+alt a
+wait 4000
+dblitem 0
+wait 3000
+dblitem 1
+wait 3000
+dblitem 2
+wait 3000
+dblitem 3
+wait 3000
+dblitem 4
+wait 3000
+dblitem 5
+wait 5000
+snap D0.BMP
+alt c
+wait 500
+alt s
+wait 1000
+key 0D
+wait 5000
+snap D1.BMP
+key 1B
+wait 3000

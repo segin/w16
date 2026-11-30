@@ -1,0 +1,28 @@
+;! w16 MAIN.CPL WINDOWS/SYSTEM/MAIN.CPL
+;! ttfstub NEWFONTS/BROKEN.TTF Broken Sans
+; Fonts, Add a TrueType file GDI cannot use (the second CPL audit): only a
+; 'name' table (tests/scripts/ttfstub.py), Copy on: is it listed, what
+; does OK say, which files are left in SYSTEM
+blinktime 65535
+run CONTROL.EXE FONTS
+wait 5000
+alt a
+wait 4000
+dblitem 0
+wait 3000
+dblitem 1
+wait 5000
+snap A0.BMP
+alt s
+wait 1000
+key 0D
+wait 6000
+snap A1.BMP
+key 0D
+wait 3000
+snap A2.BMP
+key 1B
+wait 3000
+exists C:\CMP.LOG C:\WINDOWS\SYSTEM\BROKEN.TTF
+exists C:\CMP.LOG C:\WINDOWS\SYSTEM\BROKEN.FOT
+exists C:\CMP.LOG C:\NEWFONTS\BROKEN.FOT

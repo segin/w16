@@ -1,0 +1,28 @@
+;! build THELP.EXE WINDOWS/WINHELP.EXE
+;! w16 MAIN.CPL WINDOWS/SYSTEM/MAIN.CPL
+; The Color applet's Help buttons (the second CPL audit; as cphelp): Color,
+; Define Custom Colors, Save Scheme
+blinktime 65535
+run CONTROL.EXE COLOR
+wait 4000
+mark 1
+alt h
+wait 1500
+alt p
+wait 2000
+alt d
+wait 2500
+mark 2
+alt h
+wait 1500
+key 1B
+wait 1500
+alt a
+wait 2500
+mark 3
+alt h
+wait 1500
+key 1B
+wait 1500
+key 1B
+wait 2000

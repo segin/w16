@@ -1,0 +1,31 @@
+; The Display applet (DISPCPL.CPL) with VBELFB.COM loaded (tests/dos/
+; vbelfb.asm: the VBE modes with a linear frame buffer show it alone, no
+; banked windows), in Standard mode, where SVGA.DRV cannot use a frame
+; buffer: only the modes it can reach are listed (VGA and the 16-colour
+; ones), and the test pattern of the seventh item (or the last), with
+; Windows back afterwards (the boot-test case svgacpl, part lfbstd: the
+; second CPL audit's C1, the pattern once drawn through a window at
+; segment 0, over the interrupt vectors)
+settle 40 3
+key End
+key Return
+settle 20 3
+shot 01-dialog
+key Home
+key Down Down Down Down Down Down
+settle 10 2
+shot 02-chosen
+key alt+t
+settle 10 2
+shot 03-testask
+key Return
+sleep 2
+shot 04-pattern
+sleep 6
+settle 20 2
+shot 05-testdone
+key Return
+settle 10 2
+key Escape
+settle 10 2
+shot 06-closed

@@ -648,8 +648,12 @@ static void enter_detail(struct ent *e, u16 far *args)
         dump("driver bytes", P(0), 16);
         str("device", P(1), -1);
         str("output", P(2), -1);
-    } else if (same(n, "ADDFONTRESOURCE")) {
+    } else if (same(n, "ADDFONTRESOURCE") || same(n, "REMOVEFONTRESOURCE")) {
         str("file", P(0), -1);
+    } else if (same(n, "CREATESCALABLEFONTRESOURCE")) {
+        str("fot", P(1), -1);
+        str("ttf", P(2), -1);
+        str("path", P(3), -1);
     } else if (same(n, "SETDIBITS") || same(n, "GETDIBITS")) {
         dump("bmi", P(5), 40);
     } else if (same(n, "STRETCHDIBITS")) {

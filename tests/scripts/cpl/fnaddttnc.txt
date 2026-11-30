@@ -1,0 +1,49 @@
+;! w16 MAIN.CPL WINDOWS/SYSTEM/MAIN.CPL
+;! repo assets/fonts/liberation/LiberationSans-Regular.ttf NEWFONTS/LIBSANS.TTF
+; Fonts, Add a TrueType font without copying (the second CPL audit): the
+; .FOT in SYSTEM names C:\NEWFONTS\LIBSANS.TTF; Control Panel closed and
+; opened again, the font selected: its size on disk (R0: the .TTF found
+; through the .FOT?); Remove with Delete Font File From Disk: which files
+; go
+blinktime 65535
+run CONTROL.EXE FONTS
+wait 5000
+alt a
+wait 4000
+dblitem 0
+wait 3000
+dblitem 1
+wait 5000
+snap A0.BMP
+alt c
+wait 500
+alt s
+wait 1000
+key 0D
+wait 6000
+key 1B
+wait 3000
+run CONTROL.EXE FONTS
+wait 5000
+key 28
+key 28
+key 28
+key 28
+key 28
+key 28
+key 28
+key 28
+key 28
+wait 1500
+snap R0.BMP
+alt r
+wait 2000
+alt d
+wait 500
+key 0D
+wait 3000
+key 1B
+wait 3000
+exists C:\CMP.LOG C:\WINDOWS\SYSTEM\LIBSANS.FOT
+exists C:\CMP.LOG C:\WINDOWS\SYSTEM\LIBSANS.TTF
+exists C:\CMP.LOG C:\NEWFONTS\LIBSANS.TTF

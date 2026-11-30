@@ -3882,6 +3882,12 @@ $(DOS)/MS5.COM: tests/dos/ms5.asm
 	@mkdir -p $(@D)
 	$(NASM) -f bin -o $@ $<
 dos: $(DOS)/MS5.COM
+# VBELFB.COM: the VBE modes with a linear frame buffer shown as having it
+# alone, no banked windows (tests/dos/vbelfb.asm; boot-test case svgacpl)
+$(DOS)/VBELFB.COM: tests/dos/vbelfb.asm
+	@mkdir -p $(@D)
+	$(NASM) -f bin -o $@ $<
+dos: $(DOS)/VBELFB.COM
 
 # ---- VGA.DRV: w16's VGA display driver (drivers/vga; README.md there):
 # C (large model, SS != DS, exports __loadds) and entry.asm, every segment

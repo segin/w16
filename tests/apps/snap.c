@@ -104,6 +104,8 @@
  *                            <ms> ms and append "blinkrate ...: <n>
  *                            changes in <ms> ms" to <file>
  *     caretblink <file>      append GetCaretBlinkTime to <file>
+ *     exists <file> <path>   append "exists <path>: yes, N bytes" or
+ *                            "exists <path>: no" to <file>
  *     kbrlog <file>          append the KEYBOARD.SetSpeed calls KBREC.DRV
  *                            (tests/apps/kbrec.asm) recorded (since the
  *                            last kbrlog) to <file>
@@ -988,6 +990,32 @@ static void blink_rate(char *arg)
     append_to(file, b);
 }
 
+/* exists <file> <path>: whether <path> is there, and its size */
+static void file_exists(char *arg)
+{
+    char b[200], *p;
+    OFSTRUCT of;
+    HFILE f;
+    while (*arg == ' ')
+        arg++;
+    for (p = arg; *p && *p != ' '; p++)
+        ;
+    if (*p)
+        *p++ = 0;
+    while (*p == ' ')
+        p++;
+    f = OpenFile(p, &of, OF_READ | OF_SHARE_DENY_NONE);
+    if (f == HFILE_ERROR)
+        wsprintf(b, "exists %s: no", (LPSTR)p);
+    else {
+        wsprintf(b, "exists %s: yes, %ld bytes", (LPSTR)p, _llseek(f, 0, 2));
+        _lclose(f);
+    }
+    out(" -> ");
+    out(b);
+    append_to(arg, b);
+}
+
 /* caretblink <file>: append "GetCaretBlinkTime=<n>" */
 static void caret_blink(char *arg)
 {
@@ -1792,6 +1820,8 @@ static void run_line(char *l)
         blink_rate(arg);
     } else if (same(l, "caretblink")) {
         caret_blink(arg);
+    } else if (same(l, "exists")) {
+        file_exists(arg);
     } else if (same(l, "kbrlog")) {
         kbr_log(arg);
 #endif

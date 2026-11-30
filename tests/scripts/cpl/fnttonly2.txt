@@ -1,0 +1,26 @@
+;! w16 MAIN.CPL WINDOWS/SYSTEM/MAIN.CPL
+; Fonts, TrueType (the second CPL audit, wnports): Show Only TrueType
+; Fonts checked, then Enable TrueType Fonts cleared (T0: Show Only
+; disabled; still checked?), Enable checked again (T1), cleared, OK, Don't
+; Restart Now: [TrueType] TTEnable=0 and TTOnly as 3.1 writes it
+blinktime 65535
+run CONTROL.EXE FONTS
+wait 5000
+alt t
+wait 3000
+alt s
+wait 500
+alt e
+wait 500
+snap T0.BMP
+alt e
+wait 500
+snap T1.BMP
+alt e
+wait 500
+key 0D
+wait 3000
+key 1B
+wait 2500
+key 1B
+wait 2000

@@ -1,0 +1,26 @@
+;! build THELP.EXE WINDOWS/WINHELP.EXE
+;! w16 MAIN.CPL WINDOWS/SYSTEM/MAIN.CPL
+; The Fonts applet's Help buttons (the second CPL audit; as cphelp): Fonts,
+; TrueType, Add Fonts (COMMDLG's Help button, OFN_SHOWHELP)
+blinktime 65535
+run CONTROL.EXE FONTS
+wait 4000
+mark 1
+alt h
+wait 1500
+alt t
+wait 2500
+mark 2
+alt h
+wait 1500
+key 1B
+wait 1500
+alt a
+wait 3000
+mark 3
+alt h
+wait 1500
+key 1B
+wait 1500
+key 1B
+wait 2000
