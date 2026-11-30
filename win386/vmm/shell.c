@@ -295,6 +295,7 @@ static void post_now(struct vm *sys, void *arg)
     (void)sys;
     if (!s || !s->cb_sel || !evs) { kfree(a); return; }
     e = &evs[ev_next++ % NEVENTS];
+    if (e == sw_rec) sw_rec = NULL;     /* (its slot used again) */
     memset(e, 0, sizeof(*e));
     e->vm = VMH(a->vm);
     e->hwnd = (u16)s->hwnd;
@@ -591,6 +592,16 @@ static void destroy(struct vm *v)
         suspend_vm(v);
         vxd_send(VM_NOT_EXECUTEABLE, v, 2, 0, 0);
     }
+    /* a switch begun in it ends with it (function 10h would otherwise
+     * read the keys of a VM that is gone; its title's screen is left to
+     * the display's next owner) */
+    if (sw_vm == v) {
+        sw_vm = 0;
+        sw_wait = 0;
+        sw_saved = 0;
+        switch_key = 0;
+        switch_wnd = 0;
+    }
     vxd_send(DESTROY_VM, v, 0, 0x0F20, 0);
     vdd_vm_destroy(v);
     for (pp = &shvms; (s = *pp) != NULL; pp = &s->next)
@@ -828,7 +839,7 @@ void shell_api(struct cregs *r)
          * the System VM's either way, as on 3.1) */
         if (AX(r) == 1 || (sw_to_windows && (struct shev *)r->edi == sw_rec)) {
             sw_to_windows = 0;
-            sw_rec = NULL;
+            if ((struct shev *)r->edi == sw_rec) sw_rec = NULL;
             focus3(&sysvm, 0, 1);
             vm_set_focus(&sysvm);
             r->eax = 1;
@@ -842,7 +853,10 @@ void shell_api(struct cregs *r)
              * 0 too, a message's (SHELL_Message: its box would go behind
              * the VM) or an ended program's) */
             if (b && sh_of(b) && !sh_of(b)->ended_posted && b->id) set_focus(b, 0);
-            sw_rec = NULL;
+            /* (another event's record leaves the switching key's waiting:
+             * before, any record forgot it, and the VM's focus did not come
+             * back when that one came after) */
+            if (e == sw_rec) sw_rec = NULL;
             r->eax = 0;
         }
         return;
