@@ -263,9 +263,13 @@ static vu32 run_of(vu32 vm, const struct rt *t)
 static vu32 sys_busy(void)
 {
     struct rt t;
+    vu32 run;
     if (!sys_vm || !cb_off) return 0;
     rt_now(&t);
-    return run_of(sys_vm, &t) - idle_ms;
+    run = run_of(sys_vm, &t);
+    /* (the two are rounded apart: idle may pass the run time by a
+     * millisecond, which wrapped to near 4 billion) */
+    return run > idle_ms ? run - idle_ms : 0;
 }
 
 static void record(struct vmt_vm *o, vu32 vm, const struct rt *t, vu32 curvm)
