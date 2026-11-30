@@ -985,6 +985,11 @@ void __cdecl task_exit_c(u16 code)
        KRNL286 leaves them (3.1's KRNL286 ended Windows there: "Fault in
        MS-DOS Extender") */
     api_fsgs0();
+    /* DOS's context the ending task's now, while its blocks are there:
+       the handles below are closed in its PSP, and a lazy switch after
+       gfree_owner set its DTA from a block it had freed (a fault in
+       KERNEL: the second KERNEL audit, C1; TK86 "dta") */
+    sync_dos_context();
     in_sched = 1;
     if (TW(t, TDB_LIBINIT))
         GlobalFree(TW(t, TDB_LIBINIT));
