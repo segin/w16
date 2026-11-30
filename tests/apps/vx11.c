@@ -5,9 +5,10 @@
  * (tests/refrun.sh VX11.EXE /3) under Windows 3.1's WIN386 and under
  * w16's; logs to TK.LOG.
  * The file name picks the run: VX11.EXE the main one (calls a program may
- * make); VX11E, VX11P, VX11L, VX11S, VX11M the ones that might end
+ * make); VX11E, VX11P, VX11L, VX11S, VX11M, VX11W the ones that might end
  * Windows (a freed selector in ES, a pointer into nothing, past a limit,
- * a huge 0300h copy, a huge 0800h size). Black box: only what the calls
+ * a huge 0300h copy, a huge 0800h size, Win32s's device API with bad
+ * pointers: run_w). Black box: only what the calls
  * return and what they leave in the probe's own memory (ARCHITECTURE.md 3).
  *
  * Main run, sections:
@@ -591,6 +592,55 @@ static void run_s(void)
 
 /* K: the bytes the System VM's keyboard handler reads at port 60h for
  * 20 s (the input script presses Ctrl+Alt+Del with the grey Delete) */
+/* W: w16's Win32s device (W32S, 002Dh; a Win32s reference install, whose
+ * SYSTEM.INI loads it) called with pointers ring 3 could not follow:
+ * into nothing (BFFF0000h, the arena's top) and into the VMM's memory
+ * (80000000h). Each call must fail (w16: carry, EAX C0000005h) and leave
+ * Windows running: before, the device read or wrote them in ring 0 */
+extern int __cdecl __far vx_w32s(DWORD __far *regs);
+static DWORD wr[7];
+static void w32call(const char *name, DWORD eax, DWORD ecx, DWORD edx, DWORD esi)
+{
+    char n[40];
+    int i = 0, j = 0;
+    wr[0] = eax; wr[1] = 0; wr[2] = ecx; wr[3] = edx; wr[4] = esi; wr[5] = 0; wr[6] = 0;
+    out(name);
+    out("\r\n");
+    if (!vx_w32s(wr)) { obs("w.none", 1); return; }
+    while (name[j]) n[i++] = name[j++];
+    n[i++] = '.'; n[i++] = 'c'; n[i++] = 'f'; n[i] = 0;
+    obs(n, (WORD)(wr[6] & 1));
+    n[i - 2] = 'a'; n[i - 1] = 'x';
+    obs(n, HIWORD(wr[0]));
+}
+static void run_w(void)
+{
+    static DWORD blk[8];
+    DWORD lin;
+    out("w\r\n");
+    clr(); r[1] = SELECTOROF((void FAR *)blk); call31(0x0006);
+    lin = MAKELONG(r[3], r[2]) + OFFSETOF((void FAR *)blk);
+    /* VirtualQuery (09h): the block good, its MEMORY_BASIC_INFORMATION
+     * into nothing, then into the VMM */
+    blk[0] = lin + 7 * 4; blk[1] = 0; blk[3] = 0x1C;
+    blk[2] = 0xBFFF0000UL;
+    w32call("w.vq.none", 0x09, 0, lin, 0);
+    blk[2] = 0x80000000UL;
+    w32call("w.vq.vmm", 0x09, 0, lin, 0);
+    /* VirtualProtect (08h) and VirtualAlloc (06h) with the block itself
+     * in nothing */
+    w32call("w.vp.blk", 0x08, 0, 0xBFFF0000UL, 0);
+    w32call("w.va.blk", 0x06, 0, 0xBFFF0000UL, 0);
+    /* VirtualAlloc from 16-bit code (1Dh): SS:SP a selector past the LDT */
+    w32call("w.va16.sel", 0x1D, 0, 0x0000FFF4UL, 0);
+    /* an image (04h): its record (Win32 address) in nothing */
+    w32call("w.img", 0x04, 0, 0, 0xBFFF0000UL + 0x10000UL);
+    /* a CONTEXT's debug registers (14h) and FNSAVE (15h) into the VMM */
+    w32call("w.dr", 0x14, 0, 0x80000000UL, 0);
+    w32call("w.fpu", 0x15, 0, 1, 0x80000000UL + 0x10000UL - 0x1C);
+    out("w survived\r\n");
+}
+
 extern void __cdecl __far vx_kbhook(int on);
 extern BYTE __far vx_kbbuf[];
 extern WORD __far vx_kbn;
@@ -648,6 +698,7 @@ int __cdecl tmain(void)
     case 's': run_s(); break;
     case 'm': run_m(); break;
     case 'k': run_k(); break;
+    case 'w': run_w(); break;
     }
     out("VX11 done\r\n");
     return 0;

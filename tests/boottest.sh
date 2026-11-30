@@ -234,7 +234,8 @@
 #              VX11 (tests/apps/vx11.c) as the shell in 386 Enhanced mode
 #              under Windows 3.1's WIN386 and under w16's, the OBS lines
 #              identical (runs main, E, L, M); runs P and S, which 3.1 does
-#              not survive, must finish under w16; VXP.386's two
+#              not survive, must finish under w16, and run W (Win32s's
+#              device with bad pointers, on the Win32s reference) too; VXP.386's two
 #              VPICD_Call_When_Hw_Int callbacks both called and chained as
 #              under 3.1, its DDB_Next set (DOSBox-X, COM1)
 #   vsd        the Virtual Sound Device (win386/vxd/vsd.c): tests/vsdprobe.sh
@@ -3281,6 +3282,20 @@ PY
             cmp -s "$out/win386audit-ref$m.obs" "$out/win386audit-w16$m.obs" || [ "$r" != ok ] ||
                 r="VX11$m: $(diff "$out/win386audit-ref$m.obs" "$out/win386audit-w16$m.obs" | grep -c '^[<>]') observation line(s) differ from 3.1's ($out/win386audit-ref$m.obs, win386audit-w16$m.obs)"
         done
+        # VX11W: w16's Win32s device called with pointers ring 3 cannot
+        # follow, on the Win32s reference install (skipped without it):
+        # every call refused, Windows still running (it ended before)
+        if [ "$r" = ok ] && [ -d "$root/.tools/ref/win31s/cdrive" ]; then
+            cp "$root/build/dos/VX11.EXE" "$out/w386a/VX11W.EXE"
+            REFRUN_FILES="$w386=WINDOWS/SYSTEM/WIN386.EXE" "$root/tests/refrun.sh" "$out/w386a/VX11W.EXE" /3 \
+                "$root/.tools/ref/win31s/cdrive" > "$out/win386audit-w16W.txt" 2>&1 || true
+            tr -d '\r' < "$out/win386audit-w16W.txt" > "$out/win386audit-w16W.log"
+            if ! grep -q '^VX11 done' "$out/win386audit-w16W.log"; then
+                r="VX11W did not finish under w16's WIN386 ($out/win386audit-w16W.log)"
+            elif grep '^OBS w\..*\.cf=' "$out/win386audit-w16W.log" | grep -qv 'cf=0001'; then
+                r="VX11W: a W32S call with a bad pointer was not refused ($out/win386audit-w16W.log)"
+            fi
+        fi
         # VXP.386 through a session under w16's WIN386 (tests/vxpprobe.sh's
         # run): Windows 3.1 gave 1 1 1 1 and DDB_Next set
         k386=$root/.tools/ref/win31/cdrive/WINDOWS/SYSTEM/KRNL386.EXE
