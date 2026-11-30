@@ -361,6 +361,10 @@
 #              nested client, two boxes' clients at once and the end of a
 #              box on a fault no handler takes, under w16's WIN386 as under
 #              Microsoft's; the probe's lines on the tree alone as well
+#   win386hard  HRD.COM (tests/dos/hrd.asm) in DOS boxes: a client's bad
+#              selectors, stacks and string I/O addresses go to it as the
+#              processor's faults, never to ring 0 (docs/notes/
+#              win386-audit-a-triage.md)
 #   win386exit  what Windows leaves DOS with (DOSST.EXE, tests/
 #              dosstrun.sh: the interrupt vectors, MCB chain and UMBs, PIC
 #              masks, BIOS data, INT 33h handler, XMS, before WIN and after
@@ -1334,7 +1338,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m rsrchandler strstack lbdir destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak win386xms win386memload win386mcb win386exit win386dpmi vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
+cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m rsrchandler strstack lbdir destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak win386xms win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -3149,6 +3153,27 @@ PY
         done
         if [ "$r" = ok ]; then echo "ok   win386dpmi: DPMI clients in DOS boxes (16- and 32-bit, nested, two boxes, a fault, one DOS ended) as under Microsoft's WIN386; the tree too; each box its own current directory"
         else echo "FAIL win386dpmi: $r"; fails=$((fails + 1)); fi ;;
+    win386hard)
+        # an outside audit's part A (docs/notes/win386-audit-a-triage.md):
+        # HRD.COM (tests/dos/hrd.asm) in five boxes at once, each one step
+        # a valid program never makes: a 32-bit INSB address in V86 mode,
+        # INSB with a null ES, a vector with the ring-0 code selector (an
+        # INT and IRQ 0), a stack in the VMM's half. Under w16's WIN386
+        # every box must go on, the processor's faults given to the
+        # client; Windows 3.1's lines are kept beside them (not compared)
+        refrun win386hard-ref win386hard \
+            sh "$root/tests/dpmirun.sh" "$out/win386hard-ref" h ms x "$root/build/dos/HRD.COM" "$root/tests/dpmirun.sh" &
+        sh "$root/tests/dpmirun.sh" "$out/win386hard-w16" h w16 > "$out/win386hard-w16.txt" 2>&1
+        wait
+        r=ok
+        for k in "1:edi=7FF00000" "2:faults=00000001" "3:faults=00000001" "4:ticks=0000000[4-9]" "5:stackfaults=00000001"; do
+            l=$out/win386hard-w16/HR${k%%:*}.LOG
+            grep -q "^${k#*:}" "$l" 2>/dev/null && grep -q '^done' "$l" ||
+                { r="step ${k%%:*}: not ${k#*:}, done ($(tr '\n' ' ' < "$l" 2>/dev/null))"; break; }
+        done
+        [ "$r" != ok ] || ! grep -q 'changed' "$out/win386hard-w16/HR2.LOG" || r="step 2 wrote the interrupt vectors"
+        if [ "$r" = ok ]; then echo "ok   win386hard: bad selectors, stacks and string I/O addresses from DOS boxes: each box went on (3.1: $(cat "$out"/win386hard-ref/HR?.LOG 2>/dev/null | grep -c '^done') of 5 steps done)"
+        else echo "FAIL win386hard: $r ($out/win386hard-w16)"; fails=$((fails + 1)); fi ;;
     cmdprompt)
         # Main's first item runs CMD.PIF (assets/CMD.PIF: COMMAND.COM,
         # windowed in 386 Enhanced mode; Standard mode's WINOLDAP reads its
