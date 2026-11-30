@@ -20,13 +20,13 @@ void paste_command(int id, int fromkey);
 
 /* draw.c */
 void draw_paint(HWND w);
+void draw_free(void);
 void mouse_down(HWND w, int x, int y);
-void mouse_move(HWND w, int x, int y);
-void mouse_up(HWND w, int x, int y);
 
 /* stat.c */
 void stat_open(void);
 void stat_close(void);
+void stat_end(void);
 
 /* clip.c */
 void clip_copy(void);

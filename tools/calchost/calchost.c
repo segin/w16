@@ -20,8 +20,8 @@
 static char disp414[64] = " 0.", disp413[64] = "", clip[256] = "";
 static int m401, m402;
 static void sync_display(void);
-static double stats[512];
-static char stattext[512][32];
+static double stats[4096];
+static char stattext[4096][32];
 static int nstats, statsel = -1;
 
 /* system font advance widths (fonts/vgasys.txt, Windows 3.1's) */
@@ -35,6 +35,16 @@ static int charw(char c)
     }
 }
 
+void *ui_alloc(unsigned bytes)
+{
+    return malloc(bytes);
+}
+
+void ui_free(void *p)
+{
+    free(p);
+}
+
 int ui_toowide(const char *s)
 {
     int w = 0;
@@ -45,7 +55,7 @@ int ui_toowide(const char *s)
 
 void ui_stat_add(double v, const char *t)
 {
-    if (nstats < 512) {
+    if (nstats < 4096) {
         stats[nstats] = v;
         snprintf(stattext[nstats], 32, "%s", t);
         statsel = nstats++;

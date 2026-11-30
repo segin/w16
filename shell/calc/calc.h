@@ -130,12 +130,18 @@ typedef unsigned int U32;
 
 /* ---- engine state ---- */
 #define MAXPAREN        25
-#define MAXOPS          8           /* pending operators per parenthesis level */
+
+/* the pending operators: one stack for every parenthesis level (only the
+   innermost level grows), as long as memory lasts (observed: 3.1 kept
+   hundreds of pending operators without evaluating early) */
+typedef struct {
+    double v;                       /* left operand */
+    int op;                         /* its operator */
+} PENDING;
 
 typedef struct {
-    double v[MAXOPS];
-    int op[MAXOPS];
-    int n;
+    int base;                       /* this level's first entry */
+    int n;                          /* its pending operators */
 } FRAME;
 
 typedef struct {
@@ -199,6 +205,8 @@ void ui_stat_add(double v, const char *text);  /* Dat */
 int ui_stat_count(void);
 double ui_stat_get(int i);
 void ui_beep(void);
+void *ui_alloc(unsigned bytes);     /* 0 when there is no memory */
+void ui_free(void *p);
 
 #ifndef __WATCOMC__
 #define far

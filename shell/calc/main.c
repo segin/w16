@@ -31,13 +31,32 @@ static const char s_section[] = "SciCalc";
 
 /* ---- the display and indicators ---- */
 
+/* a control's text or check only when it changes (each change repaints
+   the control; unchanged, the screen is the same either way) */
+static void set_text(int id, const char *t)
+{
+    char old[80];
+    int i;
+    GetDlgItemText(g_wnd, id, old, sizeof old);
+    for (i = 0; old[i] == t[i]; i++)
+        if (!t[i])
+            return;
+    SetDlgItemText(g_wnd, id, t);
+}
+
+static void set_check(int id, int on)
+{
+    if ((IsDlgButtonChecked(g_wnd, id) != 0) != (on != 0))
+        CheckDlgButton(g_wnd, id, on);
+}
+
 void ui_update(void)
 {
     char t[80];
     int disp = g.sci ? IDD_DISPSCI : IDD_DISPSTD;
     if (g.err && g.err != ERR_SILENT) {
         LoadString(g_hinst, g.err, t, sizeof t);
-        SetDlgItemText(g_wnd, disp, t);
+        set_text(disp, t);
     } else if (g.err) {
         /* the display keeps its text */
     } else if (g.showparen) {
@@ -45,12 +64,12 @@ void ui_update(void)
         for (i = 0; i < g.showparen && i < MAXPAREN; i++)
             t[i] = '(';
         t[i] = 0;
-        SetDlgItemText(g_wnd, disp, t);
+        set_text(disp, t);
     } else {
-        SetDlgItemText(g_wnd, disp, g.disp);
+        set_text(disp, g.disp);
     }
     if (g.sci) {
-        SetDlgItemText(g_wnd, IDD_MEMSCI, g.mem != 0 ? " M" : "");
+        set_text(IDD_MEMSCI, g.mem != 0 ? " M" : "");
         if (g.depth) {
             t[0] = '(';
             t[1] = '=';
@@ -65,11 +84,11 @@ void ui_update(void)
         } else {
             t[0] = 0;
         }
-        SetDlgItemText(g_wnd, IDD_PARENS, t);
-        CheckDlgButton(g_wnd, IDC_INV, g.inv);
-        CheckDlgButton(g_wnd, IDC_HYP, g.hyp);
+        set_text(IDD_PARENS, t);
+        set_check(IDC_INV, g.inv);
+        set_check(IDC_HYP, g.hyp);
     } else {
-        SetDlgItemText(g_wnd, IDD_MEMSTD, g.mem != 0 ? " M" : "");
+        set_text(IDD_MEMSTD, g.mem != 0 ? " M" : "");
     }
 }
 
@@ -83,7 +102,7 @@ static void update_radios(void)
                      g.radix == 8 ? IDC_OCT : IDC_BIN);
     for (i = 0; i < 3; i++) {
         LoadString(g_hinst, base + i, t, sizeof t);
-        SetDlgItemText(g_wnd, IDC_SIZE1 + i, t);
+        set_text(IDC_SIZE1 + i, t);
     }
     CheckRadioButton(g_wnd, IDC_SIZE1, IDC_SIZE3,
                      IDC_SIZE1 + (g.radix == 10 ? g.angle : g.wordsize));
@@ -108,6 +127,17 @@ int ui_toowide(const char *s)
     /* observed: 176 pixels fit the 186 pixel display, 184 do not;
        UNVERIFIED where between the limit lies */
     return (int)LOWORD(ext) > r.right - 8;
+}
+
+/* the engine's pending operators (engine.c): fixed local blocks */
+void *ui_alloc(unsigned bytes)
+{
+    return (void *)LocalAlloc(LMEM_FIXED, bytes);
+}
+
+void ui_free(void *p)
+{
+    LocalFree((HLOCAL)p);
 }
 
 void ui_beep(void)
@@ -229,8 +259,7 @@ static void on_command(HWND w, WPARAM wp, LPARAM lp)
             SetFocus(g_wnd);
             return;
         }
-        do_command(id);
-        update_radios();
+        do_command(id);                 /* (radios updated there) */
         SetFocus(g_wnd);
         return;
     }
@@ -245,12 +274,6 @@ LRESULT CALLBACK __export CalcWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_LBUTTONDOWN:
         mouse_down(w, (short)LOWORD(lp), (short)HIWORD(lp));
-        return 0;
-    case WM_MOUSEMOVE:
-        mouse_move(w, (short)LOWORD(lp), (short)HIWORD(lp));
-        return 0;
-    case WM_LBUTTONUP:
-        mouse_up(w, (short)LOWORD(lp), (short)HIWORD(lp));
         return 0;
     case WM_COMMAND:
         on_command(w, wp, lp);
@@ -272,6 +295,11 @@ LRESULT CALLBACK __export CalcWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         DestroyWindow(w);
         return 0;
     case WM_DESTROY:
+        /* the Statistics Box (no owner) and its thunk, and the pens, go
+           with the window (USER would destroy the box at the task's end
+           anyway: observed, the screen is the same) */
+        stat_end();
+        draw_free();
         help_quit(w);
         PostQuitMessage(0);
         return 0;
