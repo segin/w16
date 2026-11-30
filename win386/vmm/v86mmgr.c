@@ -54,6 +54,7 @@
 #define XMS_HANDLES     32
 #define EMS_HANDLES     255
 #define EMS_PAGES_MAX   2048            /* per handle (32 MB): w16's own bound */
+#define V86_END         0x110000u       /* what a V86 seg:off reaches: the first MB and the HMA */
 
 struct emb {                            /* an XMS block */
     int known, used;
@@ -249,9 +250,14 @@ static struct emb *emb_of(struct mmvm *m, u32 h)
     return &m->emb[h - 1];
 }
 
-/* the linear address of a move's end: handle 0 a seg:off in the VM, else
- * a block and an offset (each page through the VMM's window); NULL if
- * the range is not all there. The copy goes page by page (cb) */
+/* XMS 0Bh: handle 0 a seg:off in the VM, else a block and an offset
+ * (each page through the VMM's window). Every end is checked before a
+ * byte moves, by subtraction (a length near 4 GB wrapped the sums: a
+ * 1 KB block's offset 16 and FFFFFFF0h bytes passed, and the copy read
+ * and wrote past the block's pages; Windows 3.1 did not survive that
+ * one, and gave A7h for a conventional end past 110000h). The copy goes
+ * page by page, forward: an overlapping move inside a block is Windows
+ * 3.1's byte-by-byte result (ARCHITECTURE.md 12.13, MEMLOAD) */
 static int xmove(struct mmvm *m, u32 len, u32 sh, u32 so, u32 dh, u32 doff, u32 *bl)
 {
     struct emb *s = NULL, *d = NULL;
@@ -260,9 +266,11 @@ static int xmove(struct mmvm *m, u32 len, u32 sh, u32 so, u32 dh, u32 doff, u32 
     if (dh && ((d = emb_of(m, dh)) == NULL || !d->used)) { *bl = 0xA5; return 0; }
     if (s && so >= s->kb * 1024 && len) { *bl = 0xA4; return 0; }
     if (d && doff >= d->kb * 1024 && len) { *bl = 0xA6; return 0; }
-    if ((s && so + len > s->kb * 1024) || (d && doff + len > d->kb * 1024)) { *bl = 0xA7; return 0; }
+    if ((s && (so > s->kb * 1024 || len > s->kb * 1024 - so))
+        || (d && (doff > d->kb * 1024 || len > d->kb * 1024 - doff))) { *bl = 0xA7; return 0; }
     if (!sh) so = ((so >> 16) << 4) + (so & 0xFFFF);
     if (!dh) doff = ((doff >> 16) << 4) + (doff & 0xFFFF);
+    if ((!s && len > V86_END - so) || (!d && len > V86_END - doff)) { *bl = 0xA7; return 0; }
     while (done < len) {
         u32 a = so + done, b = doff + done, n = len - done, k;
         u8 *pa, *pb;
@@ -270,7 +278,6 @@ static int xmove(struct mmvm *m, u32 len, u32 sh, u32 so, u32 dh, u32 doff, u32 
         else pa = (u8 *)a;
         if (d) { k = 4096 - (b & 0xFFF); if (n > k) n = k; pb = (u8 *)phys_to_lin(d->pg[b >> 12]) + (b & 0xFFF); }
         else pb = (u8 *)b;
-        if ((!s && (a + n > 0x110000)) || (!d && (b + n > 0x110000))) { *bl = 0xA7; return 0; }
         memcpy(pb, pa, n);
         done += n;
     }
