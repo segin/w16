@@ -467,7 +467,8 @@ int seg_32(u32 sel);
 int sel_present(u32 sel);                /* a code segment's D bit, a stack's B bit */
 u8 *cl_ptr(u32 sel, u32 off, u32 len, int write);   /* the client's sel:off, or NULL */
 int cl_sel_ok(u32 sel);                  /* cl_ptr's test of the selector */
-void dpmi_stack_forget(void);           /* trap(): the stack page dpmi.c checked last is stale */
+extern u32 dpmi_sc_page;                /* the stack page dpmi.c checked last; trap() forgets it: */
+#define dpmi_stack_forget() (dpmi_sc_page = ~0u)
 void sel_gone(struct cregs *r, u32 sel);            /* freed: out of r's segment registers */
 int dpmi_dosmem(struct cregs *r);   /* INT 21h 48h, 49h, 4Ah from protected mode */
 int pm_v86_reflect(struct cregs *r, int vec, int hw);

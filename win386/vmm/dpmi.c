@@ -273,16 +273,43 @@ static u32 stack_lin(struct cregs *r)
  * (its stack fault, 0Ch) instead, or puts the frame on the host stack */
 static int stack_bad;
 
+/* what a frame pushed or popped here changes in the client's state, kept
+ * to put back when the frame fails (cheaper than the whole state: these
+ * paths run at every reflected interrupt) */
+struct fsave { u32 eip, cs, eflags, esp, ss; };
+
+static void fsave(struct fsave *o, const struct cregs *r)
+{
+    o->eip = r->eip; o->cs = r->cs; o->eflags = r->eflags; o->esp = r->esp; o->ss = r->ss;
+}
+
+static void frestore(struct cregs *r, const struct fsave *o)
+{
+    r->eip = o->eip; r->cs = o->cs; r->eflags = o->eflags; r->esp = o->esp; r->ss = o->ss;
+}
+
 /* the page checked last (its SS and whether for writing): the words of a
  * frame are mostly on one page, and the full test cost a DOS call from
  * protected mode a third of its speed (VX16 dos). Forgotten at every trap
- * (dpmi_stack_forget), so the page tables and the LDT cannot have changed
+ * (dpmi_stack_forget, vmm.h), so the page tables and the LDT cannot have changed
  * under it */
-static u32 sc_page = ~0u, sc_ss, sc_write;
+u32 dpmi_sc_page = ~0u;
+static u32 sc_ss, sc_write;
+#define sc_page dpmi_sc_page
 
-void dpmi_stack_forget(void)
+/* lin_user_ok's test for n bytes within one present page, inline: the
+ * common case, without its calls (the page directory at the window's
+ * start, the tables through the window or the first megabyte, as
+ * phys_to_lin); 0: lin_user_touch decides */
+static int page_ok(u32 lin, u32 n, int write)
 {
-    sc_page = ~0u;
+    u32 pde, pte, need = write ? 7 : 5;
+    if (((lin + n - 1) ^ lin) & ~0xFFFu) return 0;
+    pde = ((u32 *)W386_VMM_LIN)[lin >> 22];
+    if ((pde & need) != need) return 0;
+    pde &= ~0xFFFu;
+    pte = ((u32 *)(pde < 0x110000 ? pde : W386_VMM_LIN + (pde - info->xms_phys)))[(lin >> 12) & 0x3FF];
+    return (pte & need) == need;
 }
 
 static u32 stack_at(struct cregs *r, u32 n, int write)
@@ -291,7 +318,7 @@ static u32 stack_at(struct cregs *r, u32 n, int write)
     if ((lin & ~0xFFFu) == sc_page && ((lin + n - 1) & ~0xFFFu) == sc_page
         && (r->ss & 0xFFFF) == sc_ss && sc_write >= (u32)write)
         return lin;
-    if (!pm_stack_sel_ok(r->ss) || !lin_user_touch(lin, n, write)) {
+    if (!page_ok(lin, n, write) && !lin_user_touch(lin, n, write)) {
         stack_bad = 1;
         return 0;
     }
@@ -1846,16 +1873,17 @@ void dpmi_int(struct cregs *r, int vec, int hw)
          * selector, a stack fault), as the processor's INT would give.
          * Before, the VMM resumed ring 0 at the vector's selector or wrote
          * the frame wherever SS pointed (an outside audit, C1 and C2) */
-        struct cregs o = *r;
+        struct fsave o;
         if (!pm_code_sel_ok(cur_vm->pmvec_sel[vec])) {
             vxd_pm_fault(r, 13, cur_vm->pmvec_sel[vec] & 0xFFFC);
             return;
         }
+        fsave(&o, r);
         stack_bad = 0;
         pm_push(r, r->eflags);
         pm_push(r, r->cs);
         pm_push(r, r->eip);
-        if (stack_bad) { *r = o; vxd_pm_fault(r, 12, 0); return; }
+        if (stack_bad) { frestore(r, &o); vxd_pm_fault(r, 12, 0); return; }
         r->eflags &= ~EFL_TF;
         r->cs = cur_vm->pmvec_sel[vec];
         r->eip = cur_vm->pmvec_off[vec];
@@ -1877,10 +1905,10 @@ void dpmi_int(struct cregs *r, int vec, int hw)
  * ones ring 3 may run with? Else the client's fault at the breakpoint,
  * r as it was (o): before, a frame a client had written with a ring-0 CS
  * or SS ended Windows when the VMM resumed it (an outside audit, C1) */
-static int frame_ok(struct cregs *r, const struct cregs *o, int ss)
+static int frame_ok(struct cregs *r, const struct fsave *o, int ss)
 {
     if (!stack_bad && pm_code_sel_ok(r->cs) && (!ss || pm_stack_sel_ok(r->ss))) return 1;
-    *r = *o;
+    frestore(r, o);
     if (stack_bad) vxd_pm_fault(r, 12, 0);
     else vxd_pm_fault(r, 13, 0);
     return 0;
@@ -1889,7 +1917,8 @@ static int frame_ok(struct cregs *r, const struct cregs *o, int ss)
 /* A breakpoint in the host's ring-3 segment (a HLT executed there). */
 void dpmi_pmbp(struct cregs *r, u32 index)
 {
-    struct cregs o = *r;
+    struct fsave o;
+    fsave(&o, r);
     stack_bad = 0;
     if (index < 256) {
         /* the default handler of INT index, reached by the client chaining

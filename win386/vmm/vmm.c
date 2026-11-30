@@ -1447,10 +1447,12 @@ void __cdecl trap(struct tframe *f)
             { tk_count[TK_EXC]++; vxd_pm_fault(r, vec, f->err); }
     } else
         software_int(r, vec);           /* through a DPL 3 gate */
-    /* (SS: when it is not the one the processor came from, which it had
-     * loaded itself) */
-    if (!(r->eflags & EFL_VM) && (!pm_code_sel_ok(r->cs)
-        || ((r->ss != (f->ss & 0xFFFF) || (f->eflags & EFL_VM)) && !pm_stack_sel_ok(r->ss)))) {
+    /* (each only when it is not the one the processor came from with,
+     * which it had loaded itself: most traps go back where they came
+     * from, and a call per trap was a tenth of a trapped IN's time, VX16) */
+    if (!(r->eflags & EFL_VM)
+        && (((r->cs != (f->cs & 0xFFFF) || (f->eflags & EFL_VM)) && !pm_code_sel_ok(r->cs))
+            || ((r->ss != (f->ss & 0xFFFF) || (f->eflags & EFL_VM)) && !pm_stack_sel_ok(r->ss)))) {
         /* catch a bad state before the processor does (dpmi.c turns the
          * ones a client can make into its own faults first) */
         u8 *d = sel_desc(r->cs);
