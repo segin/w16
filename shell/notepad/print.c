@@ -22,6 +22,7 @@
 #include <commdlg.h>
 
 #define STR_MAX     64
+#define STARTDOC_MAX 31                 /* SDK: a job's name, at most */
 
 static char header[STR_MAX], footer[STR_MAX];
 static char margin[4][16];              /* left, right, top, bottom */
@@ -76,7 +77,7 @@ static long margin_mils(const char *s)
     return in * 1000 + mils;
 }
 
-static HDC printer_dc(void);
+static HDC printer_dc_quiet(void);
 
 /* Margins (as typed: left, right, top, bottom) that leave room on the
    printer's page: on 3.1 with Generic / Text Only (8.5 x 11 inches)
@@ -87,7 +88,7 @@ static HDC printer_dc(void);
    end). */
 static BOOL margins_fit(char m[4][16])
 {
-    HDC dc = printer_dc();
+    HDC dc = printer_dc_quiet();
     long w, h;
     BOOL ok;
     if (!dc)
@@ -207,6 +208,19 @@ static HDC printer_dc(void)
     return CreateDC(d, n, p, NULL);
 }
 
+/* The printer's DC, with KERNEL's "Cannot find" box kept away (a
+   printer whose driver file is missing: 3.1's Notepad shows only its own
+   "Cannot print the %% file..."; w16's stopped at a system-modal box
+   while CreateDC looked for the driver; Notepad audit 2, beyond its
+   findings) */
+static HDC printer_dc_quiet(void)
+{
+    UINT mode = SetErrorMode(SEM_NOOPENFILEERRORBOX);
+    HDC dc = printer_dc();
+    SetErrorMode(mode);
+    return dc;
+}
+
 void print_setup(void)
 {
     PRINTDLG pd;
@@ -226,6 +240,17 @@ void print_setup(void)
         dev_mode = pd.hDevMode;         /* PrintDlg may have made them */
         dev_names = pd.hDevNames;
     }
+}
+
+/* Print Setup's DEVMODE and DEVNAMES, which Notepad owns, freed when it
+   ends (KERNEL would free them with the task; Notepad audit 2, L3) */
+void print_end(void)
+{
+    if (dev_mode)
+        GlobalFree(dev_mode);
+    if (dev_names)
+        GlobalFree(dev_names);
+    dev_mode = dev_names = NULL;
 }
 
 /* ---- printing ---- */
@@ -344,6 +369,8 @@ static void print_hf(HDC dc, const char *spec, int page, int y, int left, int ri
    tabs, a line with tabs ran past the right margin). The extent of up to
    twice what fits is asked, so its 16 bits do not wrap (and a line of
    32768 characters or more is not a negative count, audit H3). */
+#define FIT_WHOLE   128
+
 static WORD fit(HDC dc, LPSTR s, WORD count, int width)
 {
     WORD lo = 0, hi = 1, mid;
@@ -351,6 +378,12 @@ static WORD fit(HDC dc, LPSTR s, WORD count, int width)
         return 0;
     if (count > 0x7FFF)
         count = 0x7FFF;
+    /* most lines fit whole: one call (Notepad audit 2, P4: the doubling
+       asked about 12 extents a line, 3.1's Notepad about 2). Only for
+       lines whose extent cannot pass 16 bits: FIT_WHOLE characters, a
+       tab at most 8 widths, so up to 64 pixels a character) */
+    if (count <= FIT_WHOLE && LOWORD(GetTabbedTextExtent(dc, s, count, 0, NULL)) <= (WORD)width)
+        return count;
     while (hi <= count && LOWORD(GetTabbedTextExtent(dc, s, hi, 0, NULL)) <= (WORD)width) {
         lo = hi;
         if (hi == count)
@@ -375,12 +408,19 @@ void print_file(void)
     TEXTMETRIC tm;
     int lh, dpx, dpy, left, right, top, bottom, y, page = 1, err = 0;
     FARPROC abortp, dlgp;
-    char docname[DOS_PATH];
+    char docname[DOS_PATH + 32], name[DOS_PATH];
+    int n;
 
     load_setup();
-    dc = printer_dc();
+    /* the messages name an untitled text "(Untitled)" (observed: "Cannot
+       print the (Untitled) file...", Notepad audit 2, L1) */
+    if (g_file[0])
+        s_cpy(name, g_file, sizeof name);
+    else
+        LoadString(g_hinst, IDS_UNTITLED, name, sizeof name);
+    dc = printer_dc_quiet();
     if (!dc) {
-        msg_box(g_main, IDS_CANTPRINT, g_file, MB_OK | MB_ICONEXCLAMATION);
+        msg_box(g_main, IDS_CANTPRINT, name, MB_OK | MB_ICONEXCLAMATION);
         return;
     }
     text = edit_text(&len);
@@ -413,7 +453,19 @@ void print_file(void)
     abort_dlg = CreateDialog(g_hinst, MAKEINTRESOURCE(IDD_PRINTING), g_main, (DLGPROC)dlgp);
     abortp = MakeProcInstance((FARPROC)AbortProc, g_hinst);
     Escape(dc, SETABORTPROC, 0, (LPSTR)abortp, NULL);
-    s_cpy(docname, g_file[0] ? s_basename(g_file) : "", sizeof docname);
+    /* the job's name, which Print Manager shows: as the window's title,
+       "Notepad - PR50.TXT", "Notepad - (Untitled)" (observed with GDI's
+       calls logged, REFRUN_GDLOG; L1), at most 31 characters (SDK,
+       STARTDOC: the most a name holds; a file named longer than DOS
+       keeps it on the command line) */
+    n = LoadString(g_hinst, IDS_TITLEPREFIX, docname, sizeof docname);
+    if (g_file[0]) {
+        s_cpy(docname + n, s_basename(g_file), sizeof docname - n);
+        AnsiUpper(docname + n);
+    } else {
+        LoadString(g_hinst, IDS_UNTITLED, docname + n, sizeof docname - n);
+    }
+    docname[STARTDOC_MAX] = 0;
     if (Escape(dc, STARTDOC, s_len(docname), docname, NULL) > 0) {
         while (!aborted) {
             print_hf(dc, header, page, top - 2 * lh, left, right);
@@ -447,10 +499,12 @@ void print_file(void)
            (SP_NOTREPORTED, Petzold ch. 15) with the original's strings:
            IDS_PRINTDISK, IDS_PRINTMEM, otherwise IDS_CANTPRINT (audit M3;
            UNVERIFIED on 3.1: a full disk was not tried) */
-        if (aborted || err < 0)
-            Escape(dc, ABORTDOC, 0, NULL, NULL);
-        else
-            Escape(dc, ENDDOC, 0, NULL, NULL);
+        /* a page that failed (Cancel included: AbortProc's FALSE makes
+           NEWFRAME fail) ended the job in GDI: no ENDDOC or ABORTDOC then
+           (SDK, ABORTDOC and STARTDOC; Notepad audit 2, M1); Cancel
+           between pages, ABORTDOC */
+        if (err >= 0)
+            Escape(dc, aborted ? ABORTDOC : ENDDOC, 0, NULL, NULL);
     } else {
         err = SP_ERROR;
     }
@@ -464,13 +518,13 @@ void print_file(void)
         case SP_USERABORT:
             break;
         case SP_OUTOFDISK:
-            msg_box(g_main, IDS_PRINTDISK, g_file, MB_OK | MB_ICONEXCLAMATION);
+            msg_box(g_main, IDS_PRINTDISK, name, MB_OK | MB_ICONEXCLAMATION);
             break;
         case SP_OUTOFMEMORY:
             msg_box(g_main, IDS_PRINTMEM, NULL, MB_OK | MB_ICONEXCLAMATION);
             break;
         default:
-            msg_box(g_main, IDS_CANTPRINT, g_file, MB_OK | MB_ICONEXCLAMATION);
+            msg_box(g_main, IDS_CANTPRINT, name, MB_OK | MB_ICONEXCLAMATION);
             break;
         }
     }

@@ -17,49 +17,68 @@ static BOOL down = TRUE, match_case;
 
 static FINDREPLACE fr;
 
-static char lower(char c)
+/* Each character as Find compares it: AnsiLower's (USER's language
+   driver: accented letters too) unless Match Case is on, then itself.
+   Made once a search, AnsiLower called once a character code, not twice
+   for every character of the text (Notepad audit 2, P1: about 100000
+   far calls for a search through 50K on an 80286). */
+static BYTE fold[256];
+
+static void make_fold(void)
 {
-    return (char)(DWORD)AnsiLower((LPSTR)(DWORD)(BYTE)c);
+    int c;
+    fold[0] = 0;                        /* (a NULL pointer to AnsiLower) */
+    for (c = 1; c < 256; c++)
+        fold[c] = match_case ? (BYTE)c : (BYTE)(DWORD)AnsiLower((LPSTR)(DWORD)(BYTE)c);
 }
 
-static BOOL same_at(const char FAR *t, const char *w)
+/* the n characters at t match w (folded) */
+static BOOL same_at(const BYTE FAR *t, const BYTE *w, WORD n)
 {
-    for (; *w; t++, w++)
-        if (*t != *w && (match_case || lower(*t) != lower(*w)))
+    for (; n; t++, w++, n--)
+        if (fold[*t] != *w)
             return FALSE;
     return TRUE;
 }
 
-/* Search from the selection; select the match or say there is none. */
+/* Search from the selection; select the match or say there is none.
+   The text is searched in the control's block (edit_lock), not a copy
+   (P3: 64K copied for every Find Next). */
 static void search(HWND owner)
 {
     WORD len, n = s_len(what), i;
     DWORD sel = SendMessage(g_edit, EM_GETSEL, 0, 0);
-    LPSTR text;
+    const BYTE FAR *text;
+    BYTE w[sizeof what], w0;
     BOOL found = FALSE;
     if (!n)
         return;
-    text = edit_text(&len);
+    make_fold();
+    for (i = 0; i < n; i++)
+        w[i] = fold[(BYTE)what[i]];
+    w0 = w[0];
+    text = (const BYTE FAR *)edit_lock(&len);
     if (!text) {
-        msg_box(owner, IDS_NOMEMORY, NULL, MB_OK | MB_ICONEXCLAMATION);
+        /* a control with no block: nothing to find */
+        msg_box(owner, IDS_CANTFIND, what, MB_OK | MB_ICONINFORMATION);
         return;
     }
     if (down) {
         /* n <= len - i, not i + n <= len: that wraps past 64K near the
            end of a big text (audit H1) */
         for (i = HIWORD(sel); i <= len && n <= len - i; i++)
-            if (same_at(text + i, what)) {
+            if (fold[text[i]] == w0 && same_at(text + i + 1, w + 1, n - 1)) {
                 found = TRUE;
                 break;
             }
     } else if (LOWORD(sel) >= n && LOWORD(sel) <= len) {
         for (i = LOWORD(sel) - n + 1; i-- > 0;)
-            if (same_at(text + i, what)) {
+            if (fold[text[i]] == w0 && same_at(text + i + 1, w + 1, n - 1)) {
                 found = TRUE;
                 break;
             }
     }
-    mem_free(text);
+    edit_unlock();
     if (found) {
         SendMessage(g_edit, EM_SETSEL, 0, MAKELONG(i, i + n));
         sync_scroll();
@@ -67,7 +86,6 @@ static void search(HWND owner)
         msg_box(owner, IDS_CANTFIND, what, MB_OK | MB_ICONINFORMATION);
     }
 }
-
 
 void find_dialog(void)
 {

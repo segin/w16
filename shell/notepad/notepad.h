@@ -108,8 +108,10 @@ extern BOOL g_wrap;
 extern char g_file[DOS_PATH];           /* the file, as opened; "" untitled */
 void set_title(void);
 void sync_scroll(void);
-HWND make_edit(BOOL wrap);
 LPSTR edit_text(WORD *len);             /* a copy of the text; mem_free it */
+LPSTR edit_lock(WORD *len);             /* the text in place; edit_unlock */
+void edit_unlock(void);
+void edit_empty(void);                  /* the old text's block freed */
 int msg_box(HWND owner, int ids, const char FAR *arg, UINT flags);
 
 /* ---- file.c ---- */
@@ -118,7 +120,10 @@ BOOL file_query_end(void);              /* WM_QUERYENDSESSION */
 void file_new(void);
 void file_open(void);
 BOOL file_save(BOOL as);
-BOOL file_load(const char FAR *path, BOOL ask_create);
+#define LOAD_OPEN           0           /* Open, a drop: "Cannot open" */
+#define LOAD_ASK            1           /* the command line: create it? */
+#define LOAD_PRINT          2           /* /P: "Cannot open ... print" */
+BOOL file_load(const char FAR *path, int how);
 void file_drop(HANDLE hdrop);
 void insert_time_date(void);
 void time_part(char *buf);
@@ -137,6 +142,7 @@ void page_setup(void);
 void print_setup(void);
 void print_file(void);
 BOOL can_print(void);
+void print_end(void);                   /* Print Setup's blocks freed */
 
 /* ---- help.c ---- */
 void help(UINT cmd);
@@ -144,6 +150,8 @@ void help(UINT cmd);
 /* ---- util.c ---- */
 LPSTR mem_alloc(DWORD n);
 void mem_free(LPSTR p);
+void mem_copy(char FAR *d, const char FAR *s, WORD n);
+WORD mem_chr0(const char FAR *s, WORD n);
 int s_len(const char FAR *s);
 void s_cpy(char FAR *d, const char FAR *s, int max);
 void s_cat(char FAR *d, const char FAR *s, int max);

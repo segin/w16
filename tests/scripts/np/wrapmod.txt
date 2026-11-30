@@ -1,0 +1,108 @@
+; NP15: Word Wrap marks a text changed (3.1, on and off; closing then asks
+; to save) and an empty one unchanged, also one typed and deleted (Notepad
+; audit 2, beyond its findings); 24000 bytes wrapped (the new edit control
+; made where it goes, H1)
+; gen 24000 64 W24.TXT
+; files SMALL.TXT
+; log
+run NOTEPAD.EXE
+wait 3000
+menu e
+char w
+wait 1000
+info
+menu e
+char w
+wait 1000
+info
+close
+wait 1000
+dump
+key 09
+key 0D
+wait 1000
+run NOTEPAD.EXE C:\SMALL.TXT
+wait 3000
+menu e
+char w
+wait 1000
+info
+menu e
+char w
+wait 1000
+info
+close
+wait 1000
+dump
+key 09
+key 0D
+wait 1000
+run NOTEPAD.EXE C:\SMALL.TXT
+wait 3000
+menu e
+char w
+wait 1000
+menu f
+char s
+wait 1500
+info
+menu e
+char w
+wait 1000
+info
+close
+wait 1000
+dump
+key 09
+key 0D
+wait 1000
+run NOTEPAD.EXE
+wait 3000
+type a
+key 08
+wait 500
+info
+menu e
+char w
+wait 1000
+info
+close
+wait 1000
+dump
+key 09
+key 0D
+wait 1000
+run NOTEPAD.EXE C:\SMALL.TXT
+wait 3000
+key 23
+type z
+wait 500
+menu e
+char w
+wait 1000
+info
+menu e
+wait 500
+dumpmenu
+key 1B
+key 1B
+wait 500
+close
+wait 1000
+dump
+key 09
+key 0D
+wait 1000
+run NOTEPAD.EXE C:\W24.TXT
+wait 3000
+menu e
+char w
+wait 3000
+info
+snap C:\W24.BMP
+close
+wait 1000
+dump
+key 09
+key 0D
+wait 1000

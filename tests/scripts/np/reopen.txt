@@ -1,0 +1,40 @@
+; NP14: a file opened while another is open (Notepad audit 2, H2): 30000
+; bytes of a, then 30000 of c (the same length), 40000 of b (3.1 opens
+; it; w16's said "too large", the old text's block still in the segment),
+; 45000 of d
+; gen 30000 64 A30.TXT a
+; gen 40000 64 B40.TXT b
+; gen 30000 64 C30.TXT c
+; gen 45000 64 D45.TXT d
+; log
+run NOTEPAD.EXE C:\A30.TXT
+wait 3000
+menu f
+char o
+wait 1500
+type C:\C30.TXT
+key 0D
+wait 3000
+dump
+snap C:\RE1.BMP
+info
+menu f
+char o
+wait 1500
+type C:\B40.TXT
+key 0D
+wait 3000
+dump
+snap C:\RE2.BMP
+info
+menu f
+char o
+wait 1500
+type C:\D45.TXT
+key 0D
+wait 3000
+dump
+snap C:\RE3.BMP
+info
+close
+wait 1500
