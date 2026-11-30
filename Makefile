@@ -39,7 +39,7 @@ KOBJS   := $(B)/kernel/kentry.o $(B)/kernel/kmain.o $(B)/kernel/util.o \
 BOBJS   := $(B)/boot/boot0.o $(B)/boot/boot.o
 W87OBJS := $(B)/win87em/win87em.o $(B)/win87em/emu.o
 TESTS   := TK1 TK2 TK3 TK4 TK5 TK6 TK6N TK7 TK8 TK8T1 TK8T2 TK8T3 TK8T4 TK8T5 TK9 TK10 \
-           TK11 TK12 TK13 TK14 TK15 TK16 TK17 TK17A TK19 TK54 TK58 TK60 TK61 TK62 TK64 TK65 TK66 TK76 \
+           TK11 TK12 TK13 TK14 TK15 TK16 TK17 TK17A TK19 TK54 TK58 TK60 TK61 TK62 TK64 TK65 TK66 TK76 TK86 \
            TK67P1 TK67P2 TK67P3 TK67P4 TK67P5 TK67P6 TK67P7 TK67P8 TK67P9 TK67P10 TK67P11 TK67P12 TK67P13
 # probes for the Windows boot (tests/dropin.sh); not in make test
 # DX probes (tests/dosxtest.sh): DOS extender probes in the KERNEL slot
@@ -51,7 +51,7 @@ TK65I   := TK65I1.DLL TK65I2.DLL TK65I3.DLL TK65I4.DLL TK65I5.DLL TK65I6.DLL TK6
 TESTDLLS := TKDLL.DLL TKDLB.DLL TKID.TPL TKBAD.DLL TKNODEP.DLL TKNOD.DLL \
             TKUSEX.DLL TKEXEM.EXE TK15A.EXE TK16A.EXE TK16B.EXE TK16C.EXE TK16S.EXE TK16I.EXE TK61A.EXE \
             TK62A.EXE TKENT.DLL TKENT2.DLL TKBADNE.DLL TKBIGDG.DLL TKDG.DLL TKWA.DLL TKWB.DLL \
-            TK64A.EXE TK64M.EXE TK64O.EXE TK64P.EXE TK65D.DLL $(TK65I) \
+            TK64A.EXE TK64M.EXE TK64O.EXE TK64P.EXE TK65D.DLL $(TK65I) TK86A.EXE \
             TK66L.EXE TK66S.EXE TK66R.EXE TK66F.EXE TK66I.EXE TK66N.EXE TK66E.EXE TKBADNM.DLL \
             TK67H.EXE TK69L.DLL \
             TKEA.DLL TKEB.DLL TKEC.DLL TKED.DLL TKEE.DLL
@@ -819,6 +819,20 @@ $(DOS)/TKWB.DLL: $(B)/tests/dllstart.o $(B)/tests/dll/tkwb.o tests/apps/dll.lnk 
 $(DOS)/TKDG.DLL: tools/mkne.py
 	@mkdir -p $(@D)
 	python3 tools/mkne.py $@ --module TKDG --dgroup 0x100
+# TK86.EXE: the second KERNEL audit's regressions and observations
+# (tests/apps/tk86.c); TK86A.EXE, the task it starts
+$(B)/tests/tk86.o: tests/apps/tk86ref.h tests/apps/tk86ref286.h tests/apps/tklog.h tests/apps/tk86.h
+$(B)/tests/tk86a.o: tests/apps/tk86.h
+$(DOS)/TK86.EXE: $(B)/tests/start.o $(B)/tests/tk86.o $(B)/tests/tk86s.o tests/apps/app.lnk tests/apps/tk86.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/tk86.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/tk86.map \
+	    file { $(B)/tests/start.o $(B)/tests/tk86.o $(B)/tests/tk86s.o }
+$(DOS)/TK86A.EXE: $(B)/tests/start.o $(B)/tests/tk86a.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/tk86a.map file { $(B)/tests/start.o $(B)/tests/tk86a.o }
+
 # TK64.EXE: KERNEL's FileCdr (tests/apps/tk64.c); TK64A.EXE, the task it
 # starts. Its callback runs on other tasks' stacks: SS != DS (-zu).
 $(B)/tests/tk64.o: tests/apps/tk64.c tests/apps/tk64ref.h tests/apps/tklog.h tests/apps/tk64.h
