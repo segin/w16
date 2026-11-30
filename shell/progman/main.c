@@ -176,10 +176,11 @@ LPSTR order_string(BOOL leading)
 static void write_order(BOOL leading)
 {
     LPSTR buf = order_string(leading);
-    if (buf) {
+    /* no groups: no Order= (observed: 3.1 with an empty [Groups] wrote
+       none, tests/scripts/pm/audnogrp.txt) */
+    if (buf && buf[0])
         WritePrivateProfileString(s_settings, "Order", buf, g_ini);
-        mem_free(buf);
-    }
+    mem_free(buf);
 }
 
 /* Record a new group file under the lowest free GroupN (observed: with
@@ -367,20 +368,22 @@ static void read_restrictions(void)
     g_editlevel = GetPrivateProfileInt(s_restr, "EditLevel", 0, g_ini);
 }
 
-/* Is File menu command id grayed for the active group? Observed (also
+/* Is File menu command id grayed for the active group g? Observed (also
    without restrictions): Move and Copy are grayed unless an open group
-   has a selected item; Open is grayed in an open group without items. */
-static BOOL file_grayed(WORD id)
+   has a selected item; Open is grayed in an open group without items;
+   with no group at all, Open, Move, Copy, Delete and Properties are
+   grayed (tests/scripts/pm/audnogrp.txt). */
+static BOOL file_grayed(HWND g, WORD id)
 {
-    HWND g = (HWND)(WORD)SendMessage(g_client, WM_MDIGETACTIVE, 0, 0);
     BOOL iconic = g && IsIconic(g);
     BOOL item = g && !iconic && group_selected_name(g) != NULL;
     switch (id) {
     case IDM_NEW:    return g_editlevel >= 2 || (g_editlevel >= 1 && (!g || iconic));
-    case IDM_OPEN:   return g && !iconic && !item;
+    case IDM_OPEN:   return !g || (!iconic && !item);
     case IDM_MOVE:
     case IDM_COPY:   return g_editlevel >= 2 || !item;
-    case IDM_DELETE: return g_editlevel >= 2 || (g_editlevel >= 1 && !item);
+    case IDM_DELETE: return !g || g_editlevel >= 2 || (g_editlevel >= 1 && !item);
+    case IDM_PROPERTIES: return !g;
     case IDM_RUN:    return g_norun;
     case IDM_EXIT:   return g_noclose;
     }
@@ -389,13 +392,14 @@ static BOOL file_grayed(WORD id)
 
 static void file_menu_state(HMENU m)
 {
-    static const UINT ids[7] = { IDM_NEW, IDM_OPEN, IDM_MOVE, IDM_COPY, IDM_DELETE,
-                                 IDM_RUN, IDM_EXIT };
+    static const UINT ids[8] = { IDM_NEW, IDM_OPEN, IDM_MOVE, IDM_COPY, IDM_DELETE,
+                                 IDM_PROPERTIES, IDM_RUN, IDM_EXIT };
+    HWND g = (HWND)(WORD)SendMessage(g_client, WM_MDIGETACTIVE, 0, 0);   /* (once) */
     int i;
-    for (i = 0; i < 7; i++)
+    for (i = 0; i < 8; i++)
         /* observed: grayed and disabled (state 3, tests/scripts/pm/audmaxmenu.txt) */
         EnableMenuItem(m, ids[i], MF_BYCOMMAND |
-                       (file_grayed(ids[i]) ? MF_GRAYED | MF_DISABLED : MF_ENABLED));
+                       (file_grayed(g, ids[i]) ? MF_GRAYED | MF_DISABLED : MF_ENABLED));
 }
 
 /* May this command run under [Restrictions]? (Accelerators reach us
@@ -518,6 +522,8 @@ static void command(HWND hwnd, WORD id)
     }
 }
 
+static BOOL exiting;                    /* our own ExitWindows under way */
+
 LRESULT CALLBACK __export FrameWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
 #ifdef PM_DEBUGLOG
@@ -628,7 +634,9 @@ LRESULT CALLBACK __export FrameWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
             if (run_dialog(hwnd, (FARPROC)ExitWinDlgProc, IDD_EXITWIN) != IDOK)
                 return 0;
             save_settings(FALSE);
+            exiting = TRUE;             /* saved: not again at WM_ENDSESSION */
             ExitWindows(0, 0);          /* returns if an application refused */
+            exiting = FALSE;
             return 0;
         }
         save_settings(FALSE);
@@ -639,6 +647,15 @@ LRESULT CALLBACK __export FrameWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
            shell, nothing is saved (as the shell, it saved before
            ExitWindows) */
         return TRUE;
+    case WM_ENDSESSION:
+        /* As the shell, Windows ended by another program's ExitWindows:
+           the settings are saved as on File > Exit Windows (observed: 3.1
+           wrote its moved window's Window=; the second Program Manager
+           audit, a probe from load= moving the frame and calling
+           ExitWindows) */
+        if (wp && g_isshell && !exiting)
+            save_settings(FALSE);
+        return 0;
     case WM_DESTROY:
         help_quit(hwnd);               /* UNVERIFIED: the original's */
         help_done();
@@ -712,10 +729,6 @@ int PASCAL WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int show)
     g_minonrun = ini_bool("MinOnRun", FALSE);
     g_savesettings = ini_bool("SaveSettings", TRUE);
     read_restrictions();
-    /* w16's extension (ARCHITECTURE.md 6.8): none of 3.1's DDE limits
-       (group names of 30 characters, titles of 40, 50 items a group);
-       0 is stock 3.1 */
-    g_stock_limits = !GetPrivateProfileInt("w16", "ProgmanUnlimited", 1, "SYSTEM.INI");
     if (g_nosave)                       /* observed: shown unchecked */
         g_savesettings = FALSE;
     if (GetPrivateProfileString(s_settings, "Window", "", buf, sizeof buf, g_ini)) {
@@ -739,6 +752,12 @@ int PASCAL WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int show)
 
     /* "Exit Windows..." when we are the shell, otherwise "Exit" */
     file = GetSubMenu(GetMenu(g_frame), MENU_FILE);
+    /* w16's extension (ARCHITECTURE.md 6.8): none of 3.1's DDE limits
+       (group names of 30 characters, titles of 40, 50 items a group);
+       0 is stock 3.1. (Read beside shell=: KERNEL keeps one private
+       profile in memory, so PROGMAN.INI and SYSTEM.INI are not read
+       in turns, each read again from disk.) */
+    g_stock_limits = !GetPrivateProfileInt("w16", "ProgmanUnlimited", 1, "SYSTEM.INI");
     {
         LPSTR sh = profile_get("boot", "shell", "SYSTEM.INI");
         int k = sh ? s_len(sh) : 0;

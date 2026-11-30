@@ -130,7 +130,6 @@ BOOL iconlist_register(void);            /* 2.x: pmiconlist, pmicon */
 #define IDS_DELGROUP        8
 #define IDS_NOGROUP         9
 #define IDS_HOTKEYNONE      10
-#define IDS_HOTKEYPREFIX    11
 #define IDS_CANTWRITE       12
 #define IDS_DLGFAIL         13
 #define IDS_MOVETITLE       14

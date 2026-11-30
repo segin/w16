@@ -790,7 +790,13 @@ static void fill_drives(HWND dlg)
         /* the volume label; not of removable drives (no disk spun up) */
         spec[0] = (char)('A' + d);
         s_cpy(spec + 1, ":\\*.*", 6);
-        if (t != 0 && dos_findfirst(spec, A_LABEL, &f) == 0 && (f.attr & A_LABEL)) {
+        /* (DOS 3 and later return only the label for this attribute;
+           DOS 2 returned files too: those are passed over) */
+        f.attr = 0;
+        if (t != 0 && dos_findfirst(spec, A_LABEL, &f) == 0)
+            while (!(f.attr & A_LABEL) && dos_findnext(&f) == 0)
+                ;
+        if (f.attr & A_LABEL) {
             int i, j = 3;
             text[2] = ' ';
             for (i = 0; f.name[i] && j < (int)sizeof text - 1; i++)
@@ -818,6 +824,28 @@ static void refresh(HWND dlg)
     fill_files(dlg, filter_pattern(t < 0 ? 0 : t));
 }
 
+/* The drive a name starts with ("c:..."), 0 for A; -1 if it names none
+   (DOS is never asked for a "drive" that is no letter). */
+static int drive_of(LPCSTR s)
+{
+    char c = (char)(s[0] | 0x20);
+    return s[0] && s[1] == ':' && c >= 'a' && c <= 'z' ? c - 'a' : -1;
+}
+
+/* The drive list shows the current drive (after a drive that could not
+   be made current, the one that still is). */
+static void show_drive(HWND dlg)
+{
+    int i, n = (int)SendDlgItemMessage(dlg, IDC_B_DRIVES, CB_GETCOUNT, 0, 0);
+    char t[20];
+    for (i = 0; i < n; i++)
+        if (SendDlgItemMessage(dlg, IDC_B_DRIVES, CB_GETLBTEXT, i, (LPARAM)(LPSTR)t) > 0 &&
+            drive_of(t) == dos_getdrive()) {
+            SendDlgItemMessage(dlg, IDC_B_DRIVES, CB_SETCURSEL, i, 0);
+            return;
+        }
+}
+
 static BOOL has_wild(LPCSTR s)
 {
     for (; *s; s++)
@@ -838,8 +866,9 @@ static BOOL take_name(HWND dlg)
         mem_free(name);
         return FALSE;
     }
-    if (name[1] == ':' && !name[2]) {   /* "a:": that drive */
-        dos_setdrive((name[0] | 0x20) - 'a');
+    if (drive_of(name) >= 0 && !name[2]) {  /* "a:": that drive */
+        dos_setdrive(drive_of(name));
+        show_drive(dlg);
         refresh(dlg);
     } else if (has_wild(name)) {
         LPSTR slash = NULL, p;
@@ -848,8 +877,10 @@ static BOOL take_name(HWND dlg)
                 slash = p;
         if (slash) {                    /* a directory part: go there */
             char c = slash[1];
-            if (name[1] == ':')         /* "c:*.exe", "c:\\dir\\*.exe" */
-                dos_setdrive((name[0] | 0x20) - 'a');
+            if (drive_of(name) >= 0) {  /* "c:*.exe", "c:\\dir\\*.exe" */
+                dos_setdrive(drive_of(name));
+                show_drive(dlg);
+            }
             if (slash[0] == '\\') {
                 /* the directory without its last backslash, but a root
                    ("\\", "c:\\") keeps it */
@@ -868,8 +899,10 @@ static BOOL take_name(HWND dlg)
             fill_files(dlg, name);
         }
     } else if (dos_chdir(name) == 0) {  /* a directory */
-        if (name[1] == ':')
-            dos_setdrive((name[0] | 0x20) - 'a');
+        if (drive_of(name) >= 0) {
+            dos_setdrive(drive_of(name));
+            show_drive(dlg);
+        }
         refresh(dlg);
         SetDlgItemText(dlg, IDC_B_NAME, filter_pattern(
             (int)SendDlgItemMessage(dlg, IDC_B_TYPES, CB_GETCURSEL, 0, 0)));
@@ -962,8 +995,11 @@ BOOL CALLBACK __export BrowseDlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
             if (HIWORD(lp) == CBN_SELCHANGE) {
                 char t[20];
                 i = (int)SendDlgItemMessage(dlg, IDC_B_DRIVES, CB_GETCURSEL, 0, 0);
-                SendDlgItemMessage(dlg, IDC_B_DRIVES, CB_GETLBTEXT, i, (LPARAM)(LPSTR)t);
-                dos_setdrive(t[0] - 'a');
+                if (i >= 0 &&
+                    SendDlgItemMessage(dlg, IDC_B_DRIVES, CB_GETLBTEXT, i, (LPARAM)(LPSTR)t) > 0 &&
+                    drive_of(t) >= 0)
+                    dos_setdrive(drive_of(t));
+                show_drive(dlg);        /* (a drive DOS refused: still the old one) */
                 refresh(dlg);
             }
             return TRUE;

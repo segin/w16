@@ -29,15 +29,19 @@ LPSTR mem_realloc(LPSTR p, DWORD n)
        GlobalReAlloc, a compaction may move it, so a failed call would
        leave the caller's pointer stale. Copy into a new block instead
        (every block of ours stays locked). */
-    DWORD have, k;
+    DWORD have;
+    WORD k, m;
     LPSTR q;
     if (!p)
         return mem_alloc(n);
     have = GlobalSize(handle_of(p));
     if ((q = mem_alloc(n)) == NULL)
         return NULL;
-    for (k = 0; k < have && k < n; k++)
-        q[(WORD)k] = p[(WORD)k];
+    /* a WORD count (a DWORD one costs two words a byte on the 8086);
+       the pointers are not huge, so a segment's worth is all they reach */
+    m = (WORD)(have < n ? (have > 0xFFFFUL ? 0xFFFF : have) : (n > 0xFFFFUL ? 0xFFFF : n));
+    for (k = 0; k < m; k++)
+        q[k] = p[k];
     mem_free(p);
     return q;
 }

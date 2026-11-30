@@ -4,12 +4,24 @@
  * Observed: a control of class "pmhotkey" (style WS_BORDER | WS_TABSTOP)
  * showing "None", or "Ctrl + Alt + Q" after Q is pressed; Tab still moves
  * on. The value is kept as .GRP stores it: low byte the virtual key, high
- * byte the modifiers (06h = Ctrl+Alt; 01h taken to be Shift, as in that
- * bit layout - UNVERIFIED). Backspace and Delete clear it (UNVERIFIED).
+ * byte the modifiers, 01h Shift, 02h Ctrl, 04h Alt (observed: items of
+ * every modifier byte 00h-07h, tools/mkbadgrp.py HOTMODS, show "Q",
+ * "Shift + Q", "Ctrl + Q", "Ctrl + Shift + Q", "Alt + Q", "Shift + Alt +
+ * Q", "Ctrl + Alt + Q", "Ctrl + Shift + Alt + Q":
+ * tests/scripts/pm/audhotmods.txt). Keys typed (real keys, boot-test case
+ * pmhotkey): with two or more of Ctrl, Shift and Alt held the key takes
+ * them as they are (Ctrl+Shift+W "Ctrl + Shift + W", Alt+Shift+E "Shift
+ * + Alt + E"); with none, Ctrl or Shift alone, Ctrl and Alt are added
+ * (Q, Ctrl+R "Ctrl + Alt + ..", Shift+T "Ctrl + Shift + Alt + T"); with
+ * Alt alone nothing changes (Alt+B is Browse's mnemonic only, Alt+F4
+ * neither a key nor the dialog's Close). Backspace and Delete clear it
+ * (UNVERIFIED).
  */
 #include "progman.h"
 
-#define HK_SHIFT        0x0100
+#define HK_SHIFT        0x0100          /* the modifier byte's bits */
+#define HK_CTRL         0x0200
+#define HK_ALT          0x0400
 #define GWW_VALUE       0
 #define GWW_FONT        2
 
@@ -36,9 +48,13 @@ static void text_of(HWND w, char *buf, int size)
         LoadString(g_hinst, IDS_HOTKEYNONE, buf, size);
         return;
     }
-    LoadString(g_hinst, IDS_HOTKEYPREFIX, buf, size);     /* "Ctrl + Alt + " */
+    buf[0] = 0;                         /* observed order: Ctrl, Shift, Alt */
+    if (v & HK_CTRL)
+        s_cat(buf, "Ctrl + ", size);
     if (v & HK_SHIFT)
         s_cat(buf, "Shift + ", size);
+    if (v & HK_ALT)
+        s_cat(buf, "Alt + ", size);
     key_name(LOBYTE(v), name, sizeof name);
     s_cat(buf, name, size);
 }
@@ -94,10 +110,16 @@ LRESULT CALLBACK __export HotkeyWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         if (wp == VK_BACK || wp == VK_DELETE) {
             SendMessage(w, HKM_SETHOTKEY, 0, 0);
         } else if (is_hotkey(wp)) {
-            WORD v = HOTKEY_CTRLALT | (BYTE)wp;
-            if (GetKeyState(VK_SHIFT) < 0)
-                v |= HK_SHIFT;
-            SendMessage(w, HKM_SETHOTKEY, v, 0);
+            WORD mods = (GetKeyState(VK_SHIFT) < 0 ? HK_SHIFT : 0) |
+                        (GetKeyState(VK_CONTROL) < 0 ? HK_CTRL : 0) |
+                        (GetKeyState(VK_MENU) < 0 || (lp & 0x20000000L) ? HK_ALT : 0);
+            /* (lp's bit 29: Alt down; F10 alone is a WM_SYSKEYDOWN too) */
+            if (mods == HK_ALT)
+                return 0;               /* Alt alone: a mnemonic, Alt+F4: nothing */
+            if (mods != (HK_SHIFT | HK_CTRL) && mods != (HK_SHIFT | HK_ALT) &&
+                mods != (HK_SHIFT | HK_CTRL | HK_ALT))
+                mods |= HOTKEY_CTRLALT; /* none, or one: Ctrl and Alt added */
+            SendMessage(w, HKM_SETHOTKEY, mods | (BYTE)wp, 0);
         } else if (msg == WM_SYSKEYDOWN) {
             break;                      /* Alt+letter: dialog mnemonics */
         }

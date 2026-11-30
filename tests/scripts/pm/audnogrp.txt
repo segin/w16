@@ -1,0 +1,19 @@
+;ini Groups|Group1
+;ini Groups|Group2
+;ini Groups|Group3
+;ini Groups|Group4
+;ini Settings|Order
+; Program Manager with no groups at all (the second Program Manager
+; audit): which File menu items are grayed
+run PROGMAN.EXE
+wait 3000
+menu f
+wait 500
+snap C:\N1.BMP
+dumpmenu
+key 1B
+key 1B
+wait 300
+menu f
+char x
+wait 1500
