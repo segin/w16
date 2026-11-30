@@ -20,6 +20,7 @@ snap C:\S5.BMP
 cmd 8
 freeze 10:09:30.50 1500
 snap C:\S6.BMP
+freeze 10:09:30.50 1100
 menu s
 freeze 10:09:30.50 800
 snap C:\MSET.BMP

@@ -5,11 +5,13 @@ freeze 10:09:30.50 1500
 snap C:\D1.BMP
 dump
 dumpmenu
+freeze 10:09:30.50 1100
 menu s
 freeze 10:09:30.50 800
 snap C:\MSET.BMP
 key 1B
 key 1B
+freeze 10:09:30.50 1100
 menu  
 freeze 10:09:30.50 800
 snap C:\MSYS.BMP
