@@ -1,0 +1,27 @@
+; An MS-DOS Prompt by File > Run COMMAND.COM in Program Manager, EXIT, then
+; File > Run C:\TK77.EXE (tests/apps/tk77.c: ExitWindowsExec of TK77D.COM)
+; restarts Windows (tests/boottest.sh case woarestart: WSWAP started again
+; must find DOSX's path in WIN.COM's switcher block, not the prompt's)
+click 1
+sleep 1
+shot 00-before
+key alt+f
+sleep 1
+key r
+sleep 2
+type COMMAND.COM
+key Return
+sleep 15
+shot 01-dos
+type exit
+key Return
+sleep 15
+shot 02-back
+key alt+f
+sleep 1
+key r
+sleep 2
+type C:\TK77.EXE
+key Return
+sleep 50
+shot 03-restart
