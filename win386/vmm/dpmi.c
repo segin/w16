@@ -163,6 +163,15 @@ static u32 ldt_alloc(u32 n)
     }
 }
 
+/* are n descriptors free (or to be had by growing the LDT)? */
+static int ldt_room(u32 n)
+{
+    u32 i, k = (0x10000 - ldt_top) / 8;
+    for (i = LDT_FIRST; i < ldt_top / 8 && k < n; i++)
+        if (desc_free(i)) k++;
+    return k >= n;
+}
+
 /* a data selector of the current VM's LDT for base and limit (memsvc.c's
  * Map_Lin_To_VM_Addr); 0 if none is free */
 u32 dpmi_ldt_sel(u32 base, u32 limit)
@@ -456,7 +465,10 @@ void dpmi_switch(struct cregs *r)
     ip = v86_pop16(r);
     cs = v86_pop16(r);
     if (cur_vm != &sysvm) {
-        if (!client_start(AX(r) & 1)) {
+        /* (the switch's selectors, up to 6, must be there: a nested
+         * client in a full LDT got selector 0's entry before, written
+         * over LDT entry 0: an outside audit's L3) */
+        if ((DP.level && !ldt_room(6)) || !client_start(AX(r) & 1)) {
             trace("DPMI: VM %d: no memory for a client\n", cur_vm->id);
             r->eip = ip;
             r->cs = cs;
@@ -967,7 +979,7 @@ static void mem_free_level(struct vm *v, u32 level)
  * selectors). UNVERIFIED: the last selector's limit of a block that ends
  * inside it (FFFFh here too only when it is full), BX=0 (one paragraph
  * here) ---- */
-struct dosblk { struct dosblk *next; u32 sel, tiles, handle; };
+struct dosblk { struct dosblk *next; u32 sel, tiles, handle, level; };
 
 static u32 dosblk_largest(void)
 {
@@ -992,6 +1004,18 @@ static void dosblks_drop(struct vm *v)
         kfree(v->dp.x_dosblks);
         v->dp.x_dosblks = n;
     }
+}
+
+/* a nested client ends: its blocks' records go (mem_free_level frees
+ * their memory; the LDT goes back to the outer client's, so a selector
+ * the outer one gets later matched a dead record before: an outside
+ * audit's M7) */
+static void dosblks_drop_level(struct vm *v, u32 level)
+{
+    struct dosblk **pp = &v->dp.x_dosblks, *k;
+    while ((k = *pp) != NULL)
+        if (k->level >= level) { *pp = k->next; kfree(k); }
+        else pp = &k->next;
 }
 
 static struct dosblk *dosblk_of(u32 sel)
@@ -1019,6 +1043,7 @@ int dpmi_dosmem(struct cregs *r)
             b = k->sel ? mem_alloc(bytes) : NULL;
             if (b) {
                 k->handle = b->handle;
+                k->level = DP.level;
                 dosblk_descs(k, b->lin, bytes);
                 k->next = dosblks;
                 dosblks = k;
@@ -1626,6 +1651,7 @@ static void client_cleanup(struct cregs *r, int psp_ok)
     vxd_pm_app(0, r);
     mem_free_level(v, DP.level);
     rmcb_free_level(v, DP.level);
+    dosblks_drop_level(v, DP.level);
     if ((o = DP.outer) != NULL) {
         /* back to the outer client */
         memcpy(ldt, o->ldt, o->o_ldt_top);
