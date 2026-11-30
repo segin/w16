@@ -14,9 +14,14 @@ typedef struct {
 BOOL cpl_find(const char FAR *spec, WORD attr, CPLFIND FAR *f, BOOL first);
 
 /* the Windows and System directories with a trailing backslash; the
-   length (0: does not fit) */
+   length (0: does not fit, buf then empty) */
 int cpl_windir(char *buf, int size);
 int cpl_sysdir(char *buf, int size);
+
+/* the current drive and directory (INT 21h 19h, 47h), "C:\" or
+   "C:\DIR\SUB" (no backslash at the end); FALSE (buf empty) if DOS
+   refuses */
+BOOL cpl_curdir(char *buf, int size);
 
 /* "path\name" into buf (size bytes), a backslash added when needed */
 void cpl_join(char *buf, int size, const char *dir, const char *name);

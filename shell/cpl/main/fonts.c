@@ -93,14 +93,15 @@ static DWORD be32(BYTE *p)
     return ((DWORD)be16(p) << 16) | be16(p + 2);
 }
 
-/* the font directory (RT_FONTDIR) of an NE font file, in a global block;
-   NULL if none */
-static HGLOBAL read_fontdir(const char *path, UINT *len)
+/* the first resource of a type (0x8000 | its number) of an NE file, in
+   a global block; NULL if none (a resource is at most a segment: the
+   size and alignment shift held to that) */
+static HGLOBAL read_resource(const char *path, WORD rtype, UINT *len)
 {
     HFILE f;
     OFSTRUCT of;
     BYTE h[64], t[8], n[12];
-    DWORD ne;
+    DWORD ne, size;
     WORD rsrc, shift;
     HGLOBAL g = NULL;
     f = OpenFile(path, &of, OF_READ | OF_SHARE_DENY_NONE);
@@ -114,22 +115,24 @@ static HGLOBAL read_fontdir(const char *path, UINT *len)
         goto done;
     rsrc = rd16(h + 0x24);
     _llseek(f, ne + rsrc, 0);
-    if (_lread(f, h, 2) != 2)
+    if (_lread(f, h, 2) != 2 || (shift = rd16(h)) > 15)
         goto done;
-    shift = rd16(h);
     for (;;) {
         WORD type, count;
         if (_lread(f, t, 8) != 8 || !(type = rd16(t)))
             goto done;
         count = rd16(t + 2);
-        if (type != 0x8007) {
+        if (type != rtype) {
             _llseek(f, (long)count * 12, 1);
             continue;
         }
         if (!count || _lread(f, n, 12) != 12)
             goto done;
-        *len = rd16(n + 2) << shift;
-        g = GlobalAlloc(GMEM_MOVEABLE, *len ? *len : 1);
+        size = (DWORD)rd16(n + 2) << shift;
+        if (!size || size > 0xFFF0L)
+            goto done;
+        *len = (UINT)size;
+        g = GlobalAlloc(GMEM_MOVEABLE, size);
         if (g) {
             BYTE FAR *p = (BYTE FAR *)GlobalLock(g);
             _llseek(f, (long)rd16(n) << shift, 0);
@@ -147,11 +150,20 @@ done:
     return g;
 }
 
+/* the font directory (RT_FONTDIR) of an NE font file */
+static HGLOBAL read_fontdir(const char *path, UINT *len)
+{
+    return read_resource(path, 0x8007, len);
+}
+
 /* entry k of a font directory; FALSE past the end */
 static BOOL fontdir_entry(BYTE FAR *p, UINT len, int k, FACEINFO *fi)
 {
     UINT off = 2, i;
-    int n = rd16(p);
+    int n;
+    if (len < 2)
+        return FALSE;
+    n = rd16(p);
     if (k >= n)
         return FALSE;
     for (;;) {
@@ -184,16 +196,20 @@ static BOOL fontdir_entry(BYTE FAR *p, UINT len, int k, FACEINFO *fi)
 }
 
 /* a TrueType file's full name (name ID 4: Microsoft Unicode, else
-   Macintosh Roman), from the TrueType specification's tables */
+   Macintosh Roman), from the TrueType specification's tables; FALSE also
+   for a file without the tables a font is drawn from (3.1 does not list a
+   file with a 'name' table alone: fnttfail). The table directory, the
+   name records and the string are each read a buffer at a time. */
 static BOOL ttf_name(const char *path, char *buf, int size)
 {
+    static const char need[][5] = { "cmap", "glyf", "head", "hhea", "hmtx", "loca", "maxp" };
     HFILE f;
     OFSTRUCT of;
-    BYTE h[12], r[16];
-    WORD n, i, count, strs;
+    BYTE h[12], r[192];
+    WORD n, i, k, count, strs, got = 0;
     DWORD off = 0;
     BOOL ok = FALSE;
-    int best = 0;
+    int best = 0, o = 0;
     DWORD boff = 0;
     WORD blen = 0;
     f = OpenFile(path, &of, OF_READ | OF_SHARE_DENY_NONE);
@@ -202,54 +218,70 @@ static BOOL ttf_name(const char *path, char *buf, int size)
     if (_lread(f, h, 12) != 12)
         goto done;
     n = be16(h + 4);
-    for (i = 0; i < n; i++) {
-        if (_lread(f, r, 16) != 16)
+    for (i = 0; i < n; i += k) {        /* 16 bytes an entry */
+        WORD j, t;
+        k = n - i < sizeof r / 16 ? n - i : sizeof r / 16;
+        if (_lread(f, r, k * 16) != k * 16)
             goto done;
-        if (r[0] == 'n' && r[1] == 'a' && r[2] == 'm' && r[3] == 'e')
-            off = be32(r + 8);
+        for (j = 0; j < k; j++) {
+            BYTE *e = r + j * 16;
+            if (e[0] == 'n' && e[1] == 'a' && e[2] == 'm' && e[3] == 'e')
+                off = be32(e + 8);
+            for (t = 0; t < sizeof need / sizeof need[0]; t++)
+                if (e[0] == need[t][0] && e[1] == need[t][1] && e[2] == need[t][2] &&
+                    e[3] == need[t][3])
+                    got |= 1 << t;
+        }
     }
-    if (!off)
+    if (!off || got != (1 << (sizeof need / sizeof need[0])) - 1)
         goto done;
     _llseek(f, off, 0);
     if (_lread(f, h, 6) != 6)
         goto done;
     count = be16(h + 2);
     strs = be16(h + 4);
-    for (i = 0; i < count; i++) {
-        int score = 0;
-        if (_lread(f, r, 12) != 12)
+    for (i = 0; i < count; i += k) {    /* 12 bytes a record */
+        WORD j;
+        k = count - i < sizeof r / 12 ? count - i : sizeof r / 12;
+        if (_lread(f, r, k * 12) != k * 12)
             goto done;
-        if (be16(r + 6) != 4)
-            continue;
-        if (be16(r) == 3 && be16(r + 2) == 1)
-            score = be16(r + 4) == 0x409 ? 3 : 2;
-        else if (be16(r) == 1 && be16(r + 2) == 0)
-            score = 1;
-        if (score > best) {
-            best = score;
-            blen = be16(r + 8);
-            boff = off + strs + be16(r + 10);
+        for (j = 0; j < k; j++) {
+            BYTE *e = r + j * 12;
+            int score = 0;
+            if (be16(e + 6) != 4)
+                continue;
+            if (be16(e) == 3 && be16(e + 2) == 1)
+                score = be16(e + 4) == 0x409 ? 3 : 2;
+            else if (be16(e) == 1 && be16(e + 2) == 0)
+                score = 1;
+            if (score > best) {
+                best = score;
+                blen = be16(e + 8);
+                boff = off + strs + be16(e + 10);
+            }
         }
     }
     if (best) {
-        int k = 0;
-        BYTE c[2];
         _llseek(f, boff, 0);
-        while (blen && k < size - 1) {
+        /* Unicode: whole characters only (an even count a read) */
+        while (blen && o < size - 1) {
+            WORD m = blen < sizeof r ? blen : sizeof r, j, got_n;
+            got_n = _lread(f, r, m);
+            if (got_n == HFILE_ERROR || !got_n)
+                break;
+            blen -= got_n;
             if (best >= 2) {
-                if (_lread(f, c, 2) != 2)
+                for (j = 0; j + 1 < got_n && o < size - 1; j += 2)
+                    buf[o++] = r[j] ? '?' : r[j + 1];
+                if (got_n & 1)
                     break;
-                blen = blen >= 2 ? blen - 2 : 0;
-                buf[k++] = c[0] ? '?' : c[1];
             } else {
-                if (_lread(f, c, 1) != 1)
-                    break;
-                blen--;
-                buf[k++] = c[0];
+                for (j = 0; j < got_n && o < size - 1; j++)
+                    buf[o++] = r[j];
             }
         }
-        buf[k] = 0;
-        ok = k > 0;
+        buf[o] = 0;
+        ok = o > 0;
     }
 done:
     _lclose(f);
@@ -295,21 +327,49 @@ static BOOL font_path(const char *value, char *path)
     return TRUE;
 }
 
-/* the .TTF that goes with a .FOT: the same name beside it, else in the
-   System directory (UNVERIFIED: 3.1 may read the name out of the .FOT) */
+/* the .TTF that goes with a .FOT: the name its resource 204 holds (the
+   font file as CreateScalableFontResource was given it, tools/mkfot.py),
+   found as GDI finds it (OpenFile: a bare name in the current, Windows
+   and System directories, the PATH). 3.1 counts it in the size on disk
+   wherever it is (fnaddttnc). */
 static BOOL ttf_of(const char *fot, char *ttf)
 {
     OFSTRUCT of;
-    char *b;
-    int n;
-    lstrcpy(ttf, fot);
-    n = lstrlen(ttf);
-    lstrcpy(ttf + n - 4, ".TTF");
-    if (OpenFile(ttf, &of, OF_EXIST) != HFILE_ERROR)
-        return TRUE;
-    for (b = ttf + n; b > ttf && b[-1] != '\\' && b[-1] != ':'; b--)
-        ;
-    return OpenFile(b, &of, OF_EXIST) != HFILE_ERROR && (lstrcpy(ttf, of.szPathName), TRUE);
+    UINT len, i;
+    char name[128];
+    HGLOBAL g = read_resource(fot, 0x8000 | 204, &len);
+    BYTE FAR *p;
+    if (!g)
+        return FALSE;
+    p = (BYTE FAR *)GlobalLock(g);
+    for (i = 0; i < len && i < sizeof name - 1 && p[i]; i++)
+        name[i] = p[i];
+    name[i] = 0;
+    GlobalUnlock(g);
+    GlobalFree(g);
+    if (!name[0] || OpenFile(name, &of, OF_EXIST) == HFILE_ERROR)
+        return FALSE;
+    lstrcpy(ttf, of.szPathName);
+    return TRUE;
+}
+
+/* are two paths' files in the same directory? */
+static BOOL same_dir(const char *a, const char *b)
+{
+    int i, la = 0, lb = 0;
+    for (i = 0; a[i]; i++)
+        if (a[i] == '\\' || a[i] == ':')
+            la = i + 1;
+    for (i = 0; b[i]; i++)
+        if (b[i] == '\\' || b[i] == ':')
+            lb = i + 1;
+    if (la != lb)
+        return FALSE;
+    for (i = 0; i < la; i++)
+        if ((char)(DWORD)AnsiUpper((LPSTR)(DWORD)(BYTE)a[i]) !=
+            (char)(DWORD)AnsiUpper((LPSTR)(DWORD)(BYTE)b[i]))
+            return FALSE;
+    return TRUE;
 }
 
 static long kb_of(const char *path)
@@ -394,15 +454,17 @@ static void sample_of(HWND dlg, const char *path)
     int k;
     if (!g)
         return;
-    for (k = 0; fontdir_entry((BYTE FAR *)GlobalLock(g), len, k, &fi); k++) {
+    for (k = 0;; k++) {
+        BOOL more = fontdir_entry((BYTE FAR *)GlobalLock(g), len, k, &fi);
         GlobalUnlock(g);
+        if (!more)
+            break;
         if (tt)
             fi.vector = 0;      /* a .FOT's entry: drawn at 24 points */
         sample_add(dlg, &fi, tt || fi.vector);
         if (tt || fi.vector)
             break;
     }
-    GlobalUnlock(g);
     GlobalFree(g);
 }
 
@@ -457,6 +519,14 @@ static void show_selection(HWND dlg)
     wsprintf(t, fmt, kb);
     SetDlgItemText(dlg, IDC_FN_SIZE, t);
     EnableWindow(GetDlgItem(dlg, IDC_FN_REMOVE), n > 0);
+}
+
+/* observed (wnports, CP1's monitor): after fonts are added or removed,
+   WM_WININICHANGE for "fonts", then WM_FONTCHANGE */
+static void fonts_changed(void)
+{
+    SendMessage(HWND_BROADCAST, WM_WININICHANGE, 0, (LPARAM)(LPSTR)s_fonts);
+    SendMessage(HWND_BROADCAST, WM_FONTCHANGE, 0, 0);
 }
 
 /* ---- Remove ---- */
@@ -524,7 +594,12 @@ static void remove_fonts(HWND dlg)
             RemoveFontResource(have ? path : value);
         WriteProfileString(s_fonts, rm_name, NULL);
         if (have && rm_delete) {
-            if (has_ext(path, ".FOT") && ttf_of(path, ttf))
+            /* observed (fnremtt, fnaddttnc): a TrueType font's .TTF goes
+               with its .FOT when it is beside it (copied to the System
+               directory), not when it is elsewhere (added without copying:
+               C:\NEWFONTS\LIBSANS.TTF stays). UNVERIFIED: a .FOT naming
+               the System directory's .TTF by its full path */
+            if (has_ext(path, ".FOT") && ttf_of(path, ttf) && same_dir(path, ttf))
                 cpl_delete(ttf);
             cpl_delete(path);
         }
@@ -537,7 +612,7 @@ static void remove_fonts(HWND dlg)
            the list not scrolled */
         int k = last > 0 ? last - 1 : 0;
         SendMessage(list, LB_SETCARETINDEX, k, 0);
-        SendMessage(HWND_BROADCAST, WM_FONTCHANGE, 0, 0);
+        fonts_changed();
     }
     show_selection(dlg);
 }
@@ -550,7 +625,9 @@ typedef struct {
 } ADDITEM;
 
 static HGLOBAL add_items;       /* ADDITEM: the directory's font files */
-static int add_count;
+static int add_count, add_room;
+/* the items one block holds (a segment: the bound of a far pointer) */
+#define ADD_MAX ((int)(0xFFF0u / sizeof(ADDITEM)))
 static HGLOBAL add_chosen;      /* indexes into add_items */
 static int add_nchosen;
 static char add_dir[160];
@@ -563,26 +640,36 @@ static void add_free(void)
     if (add_chosen)
         GlobalFree(add_chosen);
     add_items = add_chosen = NULL;
-    add_count = add_nchosen = 0;
+    add_count = add_nchosen = add_room = 0;
 }
 
 static BOOL add_item(const char *name, const char *file)
 {
-    HGLOBAL g = add_items ? GlobalReAlloc(add_items, (DWORD)(add_count + 1) * sizeof(ADDITEM), GMEM_MOVEABLE)
-                          : GlobalAlloc(GMEM_MOVEABLE, sizeof(ADDITEM));
     ADDITEM FAR *a;
-    if (!g)
-        return FALSE;
-    add_items = g;
-    a = (ADDITEM FAR *)GlobalLock(g);
+    if (add_count >= add_room) {
+        /* room doubled (a reallocation a few times, not one an item) */
+        int n = add_room ? (add_room > ADD_MAX / 2 ? ADD_MAX : add_room * 2) : 16;
+        HGLOBAL g;
+        if (add_count >= ADD_MAX)
+            return FALSE;
+        g = add_items ? GlobalReAlloc(add_items, (DWORD)n * sizeof(ADDITEM), GMEM_MOVEABLE)
+                      : GlobalAlloc(GMEM_MOVEABLE, (DWORD)n * sizeof(ADDITEM));
+        if (!g)
+            return FALSE;
+        add_items = g;
+        add_room = n;
+    }
+    a = (ADDITEM FAR *)GlobalLock(add_items);
     lstrcpyn(a[add_count].name, name, sizeof a->name);
     lstrcpyn(a[add_count].file, file, sizeof a->file);
-    GlobalUnlock(g);
+    GlobalUnlock(add_items);
     add_count++;
     return TRUE;
 }
 
-/* the font files of the dialog's current directory (stc1 shows it) */
+/* the font files of the dialog's current directory: DOS's (the dialog
+   changes it as a directory is chosen), not stc1's text, which COMMDLG
+   shortens to fit ("c:\...\dddddddd\eeeeeeee": fnadddeep) */
 static void add_scan(HWND dlg)
 {
     static const char *pats[] = { "*.TTF", "*.FON" };
@@ -594,8 +681,9 @@ static void add_scan(HWND dlg)
     if (add_items)
         GlobalFree(add_items);
     add_items = NULL;
-    add_count = 0;
-    GetDlgItemText(dlg, IDC_AF_DIR, add_dir, sizeof add_dir);
+    add_count = add_room = 0;
+    if (!cpl_curdir(add_dir, sizeof add_dir))
+        GetDlgItemText(dlg, IDC_AF_DIR, add_dir, sizeof add_dir);
     SendMessage(list, WM_SETREDRAW, FALSE, 0);
     SendMessage(list, LB_RESETCONTENT, 0, 0);
     for (p = 0; p < 2; p++) {
@@ -646,6 +734,9 @@ UINT FAR PASCAL __loadds AddHook(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
             break;
         case IDC_AF_SELALL:
             SendDlgItemMessage(dlg, IDC_AF_LIST, LB_SETSEL, TRUE, -1L);
+            return TRUE;
+        case 0x40E:             /* COMMDLG's Help (pshHelp; cphelpfn) */
+            cpl_help(dlg, HC_ADDFONTS);
             return TRUE;
         case IDOK: {
             HWND list = GetDlgItem(dlg, IDC_AF_LIST);
@@ -709,7 +800,8 @@ static BOOL free_name(const char *dir, const char *file, char *out, int size)
 /* install one font; 0 done, 1 skipped, -1 stop */
 static int install(HWND dlg, const char *name, const char *dir, const char *file, BOOL copy)
 {
-    char t[300], fmt[200], src[180], sys[160], value[180], target[13], ttf[180], fot[180];
+    char t[300], fmt[200], src[180], sys[160], value[180], target[13], ttf[180], fot[180],
+         path[180];
     int k;
     GetProfileString(s_fonts, name, "", t, sizeof t);
     if (t[0]) {
@@ -721,6 +813,14 @@ static int install(HWND dlg, const char *name, const char *dir, const char *file
     cpl_join(src, sizeof src, dir, file);
     AnsiUpper(src);
     cpl_sysdir(sys, sizeof sys);
+    fot[0] = 0;
+    /* observed (fnadd, fnaddtt, fnaddttnc; GDI's calls logged): GDI is
+       given full paths, whatever the current directory (the Add dialog's
+       leaves it in the source directory, which may hold a file of the
+       same name): AddFontResource("C:\WINDOWS\SYSTEM\EGA40WO0.FON"),
+       CreateScalableFontResource(0, "C:\WINDOWS\SYSTEM\LIBSANS.FOT",
+       "LIBSANS.TTF", "C:\WINDOWS\SYSTEM") for a copy (the .FOT names the
+       file alone), (..., "C:\NEWFONTS\LIBSANS.TTF", NULL) without */
     if (copy) {
         if (!free_name(sys, file, target, sizeof target))
             return 1;
@@ -731,13 +831,14 @@ static int install(HWND dlg, const char *name, const char *dir, const char *file
            copied */
         WritePrivateProfileString("installed", "3.1", "yes", "CONTROL.INI");
         lstrcpy(value, target);
+        lstrcpy(path, ttf);
     } else {
         lstrcpy(value, src);
-        lstrcpy(ttf, src);
+        lstrcpy(path, src);
     }
     if (has_ext(value, ".TTF")) {
         /* the .FOT GDI loads, in the System directory */
-        char base[13];
+        char base[13], dir_only[160];
         const char *b = copy ? target : file;
         for (k = 0; b[k] && b[k] != '.' && k < 8; k++)
             base[k] = b[k];
@@ -745,17 +846,25 @@ static int install(HWND dlg, const char *name, const char *dir, const char *file
         AnsiUpper(base);
         lstrcat(base, ".FOT");
         if (!free_name(sys, base, target, sizeof target))
-            return 1;
+            goto failed;
         cpl_join(fot, sizeof fot, sys, target);
-        if (!CreateScalableFontResource(0, fot, copy ? value : src, NULL))
-            return 1;
+        /* the System directory without its last backslash, as 3.1 */
+        lstrcpy(dir_only, sys);
+        k = lstrlen(dir_only);
+        if (k > 3 && dir_only[k - 1] == '\\')
+            dir_only[k - 1] = 0;
+        if (!CreateScalableFontResource(0, fot, copy ? value : src, copy ? dir_only : NULL)) {
+            fot[0] = 0;
+            goto failed;
+        }
         if (copy)
             lstrcpy(value, target);
         else
             lstrcpy(value, fot);
+        lstrcpy(path, fot);
     }
-    if (!AddFontResource(value))
-        return 1;
+    if (!AddFontResource(path))
+        goto failed;
     WriteProfileString(s_fonts, name, value);
     k = (int)SendDlgItemMessage(dlg, IDC_FN_LIST, LB_ADDSTRING, 0, (LPARAM)(LPSTR)name);
     if (k >= 0) {
@@ -763,6 +872,15 @@ static int install(HWND dlg, const char *name, const char *dir, const char *file
         SendDlgItemMessage(dlg, IDC_FN_LIST, LB_SETCARETINDEX, k, 0);
     }
     return 0;
+failed:
+    /* nothing left behind of a font GDI would not take: the copy and the
+       .FOT made for it (3.1 never got this far in fnttfail: it does not
+       list such a file) */
+    if (fot[0])
+        cpl_delete(fot);
+    if (copy)
+        cpl_delete(ttf);
+    return 1;
 }
 
 static void add_fonts(HWND dlg)
@@ -812,7 +930,7 @@ static void add_fonts(HWND dlg)
     add_free();
     if (added) {
         set_close();
-        SendMessage(HWND_BROADCAST, WM_FONTCHANGE, 0, 0);
+        fonts_changed();
     }
     show_selection(dlg);
 }
@@ -839,14 +957,14 @@ static void drop_fonts(HWND dlg, HDROP drop)
     DragFinish(drop);
     if (added) {
         set_close();
-        SendMessage(HWND_BROADCAST, WM_FONTCHANGE, 0, 0);
+        fonts_changed();
     }
     show_selection(dlg);
 }
 
 /* ---- TrueType ---- */
 
-static BOOL tt_enable0;
+static BOOL tt_enable0, tt_only0, tt_only_kept;
 
 BOOL FAR PASCAL __loadds TrueTypeProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 {
@@ -854,26 +972,44 @@ BOOL FAR PASCAL __loadds TrueTypeProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
     switch (msg) {
     case WM_INITDIALOG:
         tt_enable0 = GetProfileInt(s_tt, "TTEnable", 1) != 0;
+        tt_only0 = GetProfileInt(s_tt, "TTOnly", 0) != 0;
         CheckDlgButton(dlg, IDC_TT_ENABLE, tt_enable0);
-        CheckDlgButton(dlg, IDC_TT_ONLY, GetProfileInt(s_tt, "TTOnly", 0) != 0);
+        CheckDlgButton(dlg, IDC_TT_ONLY, tt_only0);
+        tt_only_kept = tt_only0;
         EnableWindow(GetDlgItem(dlg, IDC_TT_ONLY), tt_enable0);
         return TRUE;
     case WM_COMMAND:
         switch (wp) {
-        case IDC_TT_ENABLE:
-            EnableWindow(GetDlgItem(dlg, IDC_TT_ONLY), IsDlgButtonChecked(dlg, IDC_TT_ENABLE));
+        case IDC_TT_ENABLE: {
+            /* observed (fnttonly2): Enable cleared also clears Show Only
+               (disabled), so OK then writes TTOnly=0; Enable checked again
+               gives Show Only back as it was */
+            BOOL en = IsDlgButtonChecked(dlg, IDC_TT_ENABLE);
+            if (!en)
+                tt_only_kept = IsDlgButtonChecked(dlg, IDC_TT_ONLY) != 0;
+            CheckDlgButton(dlg, IDC_TT_ONLY, en ? tt_only_kept : FALSE);
+            EnableWindow(GetDlgItem(dlg, IDC_TT_ONLY), en);
             set_close();
             return TRUE;
+        }
         case IDC_TT_ONLY:
             set_close();
             return TRUE;
         case IDOK: {
             BOOL en = IsDlgButtonChecked(dlg, IDC_TT_ENABLE);
+            BOOL only = IsDlgButtonChecked(dlg, IDC_TT_ONLY) != 0;
             WriteProfileString(s_tt, "TTEnable", en ? "1" : "0");
-            WriteProfileString(s_tt, "TTOnly", IsDlgButtonChecked(dlg, IDC_TT_ONLY) ? "1" : "0");
+            WriteProfileString(s_tt, "TTOnly", only ? "1" : "0");
             set_close();
             if (en != tt_enable0)
                 cpl_restart_prompt(dlg, IDS_RS_TRUETYPE);
+            /* observed (wnports): when either changed, WM_WININICHANGE for
+               "TrueType" and "fonts", then WM_FONTCHANGE (after the
+               restart prompt); nothing when neither did */
+            if (en != tt_enable0 || only != tt_only0) {
+                SendMessage(HWND_BROADCAST, WM_WININICHANGE, 0, (LPARAM)(LPSTR)s_tt);
+                fonts_changed();
+            }
             EndDialog(dlg, IDOK);
             return TRUE;
         }
@@ -881,7 +1017,7 @@ BOOL FAR PASCAL __loadds TrueTypeProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
             EndDialog(dlg, IDCANCEL);
             return TRUE;
         case IDC_HELP:
-            cpl_help(dlg, AP_FONTS);
+            cpl_help(dlg, HC_TRUETYPE);
             return TRUE;
         }
         break;
@@ -962,7 +1098,7 @@ BOOL FAR PASCAL __loadds FontsProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
             cpl_dialog(dlg, DLG_TRUETYPE, TrueTypeProc);
             return TRUE;
         case IDC_HELP:
-            cpl_help(dlg, AP_FONTS);
+            cpl_help(dlg, HC_FONTS);
             return TRUE;
         case IDOK:
         case IDCANCEL:

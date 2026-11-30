@@ -177,7 +177,7 @@ BOOL FAR PASCAL __loadds AdvancedProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
             EndDialog(dlg, IDCANCEL);
             return TRUE;
         case IDC_HELP:
-            cpl_help(dlg, AP_PORTS);
+            cpl_help(dlg, HC_PORTADV);
             return TRUE;
         }
         break;
@@ -234,6 +234,9 @@ BOOL FAR PASCAL __loadds SettingsProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
                      (LPSTR)(f == 0 ? ",x" : f == 1 ? ",p" : ""));
             wsprintf(key, "COM%d:", cur_port + 1);
             WriteProfileString(s_ports, key, val);
+            /* observed (wnports): WM_WININICHANGE for "ports" on OK, even
+               with nothing changed; Cancel sends none */
+            SendMessage(HWND_BROADCAST, WM_WININICHANGE, 0, (LPARAM)(LPSTR)s_ports);
             LoadString(g_hinst, IDS_CLOSE, t, sizeof t);
             SetDlgItemText(ports_dlg, IDOK, t);
             EndDialog(dlg, IDOK);
@@ -246,7 +249,7 @@ BOOL FAR PASCAL __loadds SettingsProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
             cpl_dialog(dlg, DLG_PORTADV, AdvancedProc);
             return TRUE;
         case IDC_HELP:
-            cpl_help(dlg, AP_PORTS);
+            cpl_help(dlg, HC_PORTSET);
             return TRUE;
         }
         break;
@@ -313,7 +316,7 @@ BOOL FAR PASCAL __loadds PortsProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
             cpl_dialog(dlg, DLG_PORTSET, SettingsProc);
             return TRUE;
         case IDC_HELP:
-            cpl_help(dlg, AP_PORTS);
+            cpl_help(dlg, HC_PORTS);
             return TRUE;
         }
         break;
