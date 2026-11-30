@@ -15,6 +15,13 @@
 ;            "I".
 ;   SW2 F    install, but every notification returns with the direction
 ;            flag set (a careless client).
+;   SW2 N    install, with a second callback-info structure in front of
+;            its own whose notification function is 0000:0000 (WIN.COM's
+;            audit: does the switcher call a client's NULL entry point?).
+;   SW2 G    install, with a structure in front of its own whose function
+;            only returns with the direction flag set; SW2's own then logs
+;            " DF" after a notification it was sent with DF set (does the
+;            switcher clear DF between clients?).
 ;   SW2 L    log the byte ("V x").
 ;   SW2 S    set the byte to 'D', log "S".
 ;   SW2 K    log the BIOS keyboard flags: 0040:0017h, 0018h, 0096h.
@@ -49,6 +56,10 @@ s_null: dw 3
 cbinfo: dd 0                    ; callback info: next, notification
         dd notify               ; function, reserved, API list
         dd 0, 0
+cbfront: dd cbinfo              ; SW2 N, G: in front of cbinfo
+        dd 0                    ;   (N: 0000:0000, G: setdf)
+        dd 0, 0
+front:  db 0
 logp:   dw 0
 
 int2f:  cmp ax, 4B05h
@@ -90,10 +101,21 @@ int2f:  cmp ax, 4B05h
         push cs
         pop es
         mov bx, cbinfo
-        iret
+        cmp byte [cs:front], 0
+        je .bret
+        mov bx, cbfront
+.bret:  iret
+
+; SW2 G's front structure: a client that returns with DF set
+setdf:  xor ax, ax
+        std
+        retf
 
 ; the notification function: AX function, BX session, CX; AX=0 back
-notify: push si
+notify: push bp
+        pushf
+        mov bp, sp
+        push si
         push ax
         mov si, m_n
         call logs
@@ -104,9 +126,17 @@ notify: push si
         mov ax, cx
         call logsp
         call loghex
-        call logcr
+        cmp byte [cs:front], 'G'
+        jne .nodf
+        test word [bp], 0400h           ; entered with DF set
+        jz .nodf
+        mov si, m_df
+        call logs
+.nodf:  call logcr
         pop ax
         pop si
+        popf
+        pop bp
         xor ax, ax
         cmp byte [cs:stdflag], 0
         je .r
@@ -168,6 +198,7 @@ loghex: push ax
 m_x:    db 'X', 0Dh, 0Ah, 0
 m_i:    db 'I', 0Dh, 0Ah, 0
 m_n:    db 'N ', 0
+m_df:   db ' DF', 0
 m_s:    db 'S', 0Dh, 0Ah, 0
 m_v:    db 'V ', 0
 m_k:    db 'K', 0
@@ -187,15 +218,27 @@ init:   cld                             ; (3.1's DSWAP starts a program with
         int 2Fh
         cmp ax, MAGIC
         je have
-        ; not resident: install (plain or F)
+        ; not resident: install (plain, F, N or G)
         mov al, [cmd]
         cmp al, 'F'
+        je .inst
+        cmp al, 'N'
+        je .inst
+        cmp al, 'G'
         je .inst
         cmp al, 0Dh & 0DFh
         jne no_res
 .inst:  cmp al, 'F'
-        jne .i2
+        jne .i1
         mov byte [stdflag], 1
+.i1:    cmp al, 'N'
+        je .fr
+        cmp al, 'G'
+        jne .i2
+        mov word [cbfront + 4], setdf
+        mov [cbfront + 4 + 2], cs
+.fr:    mov [front], al
+        mov [cbfront + 2], cs
 .i2:    mov [inst + 2], cs
         mov [s_item + 0Eh + 2], cs
         mov [s_null + 2 + 2], cs
