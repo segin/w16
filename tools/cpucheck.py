@@ -33,6 +33,14 @@ Flagged is every instruction an 80286 with an 80287 does not have:
 A NASM source given (FILE.asm) must set "cpu 286" (or 186, 8086) before
 its first instruction.
 
+Files named with -8 (a file name, any case; repeatable) must run on an
+8086 or 8088 as well: WIN.COM (WIN.CNF), which says on an 8086 that
+Windows cannot run there, as Windows 3.1's does. In them every 80186 and
+80286 instruction is flagged too: PUSHA, POPA, BOUND, ARPL, PUSH
+immediate, IMUL immediate, INS, OUTS, shifts and rotates by an immediate
+count (C0h, C1h), ENTER, LEAVE and every 0Fh opcode (POP CS on an 8086);
+their NASM source must say "cpu 8086".
+
 Code that runs on a 386 only (behind a processor check) is listed in the
 allow file (default tools/cpucheck.allow), one rule per line:
     FILE  WHERE  WHAT  reason...
@@ -46,7 +54,7 @@ registers). For a NASM source, any rule naming it lets it go. A rule for
 a file that is checked but matches nothing is reported too (what it
 named is gone).
 
-usage: cpucheck.py [-a ALLOW] [-m MAPDIR] [-v] FILE...
+usage: cpucheck.py [-a ALLOW] [-m MAPDIR] [-8 NAME]... [-v] FILE...
   -v   also list each part's entry points and the bytes reached
 exit status 1 when anything not allowed is flagged
 """
@@ -221,6 +229,18 @@ def why286(d, i, ln, op, modrm):
     return None
 
 
+def why86(d, i, ln, op, modrm):
+    """the reason an 8086 cannot run it, or None"""
+    r = why286(d, i, ln, op, modrm)
+    if r:
+        return r
+    if op >= 0x0F00:
+        return "0F %02X (80286)" % (op & 0xFF)
+    if 0x60 <= op <= 0x6F or op in (0xC0, 0xC1, 0xC8, 0xC9):
+        return "%02X (80186)" % op
+    return None
+
+
 def rel(d, i, ln, size):
     """a relative branch's target"""
     if size == 1:
@@ -232,7 +252,7 @@ def rel(d, i, ln, size):
     return (i + ln + r) & (0xFFFF if size != 4 else 0xFFFFFFFF)
 
 
-def walk(d, seeds):
+def walk(d, seeds, why=why286):
     """follow the code from seeds: {offset: (length, reason or None)}"""
     seen = {}
     covered = set()
@@ -262,7 +282,7 @@ def walk(d, seeds):
                 seen[i] = (1, None)
                 break
             ln, _, op, modrm = r
-            seen[i] = (ln, why286(d, i, ln, op, modrm))
+            seen[i] = (ln, why(d, i, ln, op, modrm))
             covered.update(range(i, i + ln))
             osz = 0x66 in d[i:i + ln - 1]
             nxt = i + ln
@@ -497,16 +517,17 @@ def allowed(rules, name, where, off, syms, insn, why, used):
     return False
 
 
-def check_asm(path, rules, used):
+def check_asm(path, rules, used, levels=("8086", "186", "286")):
     """a NASM source: its first cpu directive must come before its first
-    instruction and name an 80286 or earlier; [(line, text)] otherwise"""
+    instruction and name an 80286 or earlier (one of levels); [(line,
+    text)] otherwise"""
     name = os.path.basename(path)
     for n, line in enumerate(open(path, encoding="latin-1"), 1):
         t = line.split(";", 1)[0].strip()
         m = re.match(r"^(?:\[\s*)?cpu\s+(\S+)", t, re.I)
         if m:
             lvl = m.group(1).rstrip("]").lower()
-            if lvl in ("8086", "186", "286"):
+            if lvl in levels:
                 return []
             break
         if t and not re.match(r"^(%|\[|bits\b|section\b|segment\b|group\b|global\b|"
@@ -519,6 +540,8 @@ def check_asm(path, rules, used):
         if fn == name.upper():
             used.add(k)
             return []
+    if levels == ("8086",):
+        return [(n, "no 'cpu 8086' before its code: it must run on an 8086")]
     return [(n, "no 'cpu 286' (or lower) before its code: NASM then takes"
                 " every 386 instruction, and its near Jcc for a far target")]
 
@@ -527,6 +550,7 @@ def main(argv):
     allow = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cpucheck.allow")
     mapdir = None
     verbose = False
+    only86 = set()
     while argv and argv[0].startswith("-"):
         if argv[0] == "-a":
             allow, argv = argv[1], argv[2:]
@@ -534,6 +558,9 @@ def main(argv):
             mapdir, argv = argv[1], argv[2:]
         elif argv[0] == "-v":
             verbose, argv = True, argv[1:]
+        elif argv[0] == "-8":
+            only86.add(argv[1].upper())
+            argv = argv[2:]
         else:
             print(__doc__)
             return 2
@@ -550,12 +577,13 @@ def main(argv):
         name = os.path.basename(path)
         if path.lower().endswith(".asm"):
             nasm += 1
-            for n, msg in check_asm(path, rules, used):
+            lv = ("8086",) if name.upper() in only86 else ("8086", "186", "286")
+            for n, msg in check_asm(path, rules, used, lv):
                 print("%s:%d: %s" % (path, n, msg))
                 bad += 1
             continue
         for where, base, data, seeds, syms in units(path, mapdir, verbose):
-            seen = walk(data, seeds)
+            seen = walk(data, seeds, why86 if name.upper() in only86 else why286)
             nb = sum(ln for ln, _ in seen.values())
             total += nb
             if verbose:

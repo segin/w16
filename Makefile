@@ -2071,7 +2071,8 @@ $(B)/host/ttfbctest: tests/ttf/ttfbctest.c gdi/ttf/ttfx.c gdi/ttf/ttfx.h gdi/ttf
 # allowed ranges in tools/cpucheck.allow): KRNL286, DOSX, WIN.COM, the task
 # switchers and everything Standard mode loads; and the NASM sources of all
 # of them ("cpu 286" before their code). KRNL386, WIN386 and its VxDs,
-# VGA.3GR and WINOA386 run on a 386 only.
+# VGA.3GR and WINOA386 run on a 386 only. WIN.COM (WIN.CNF, win/win.asm)
+# must run on an 8086 too (-8: no 80186 or 80286 instruction either).
 CPU286 := KRNL286.EXE DOSX.EXE WIN.CNF WSWAP.EXE DSWAP.EXE USER.EXE GDI.EXE SYSTEM.DRV \
           KEYBOARD.DRV MOUSE.DRV VGA.DRV COMM.DRV TIMER.DRV MMSOUND.DRV SB16.DRV \
           VGACOLOR.2GR WIN87EM.DLL COMMDLG.DLL SHELL.DLL DDEML.DLL LZEXPAND.DLL VER.DLL \
@@ -2083,7 +2084,7 @@ CPU286ASM = $(filter-out kernel/k386.asm kernel/kpad.asm drivers/grabber/vga3gr/
             $(shell find kernel dosx win win87em user gdi drivers shell ole swap winoldap -name '*.asm'))
 .PHONY: cpucheck
 cpucheck: $(CPU286:%=$(DOS)/%)
-	python3 tools/cpucheck.py -m $(B) $^ $(CPU286ASM)
+	python3 tools/cpucheck.py -m $(B) -8 WIN.CNF -8 win.asm $^ $(CPU286ASM)
 
 test: dos fonts grpcheck cpucheck $(B)/host/pwtest $(B)/hlpdump $(B)/host/ttfxtest $(B)/host/ttfbctest $(B)/host/ttvhost
 	python3 tests/scripts/ss/pwtest.py $(B)/host/pwtest
