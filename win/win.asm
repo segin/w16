@@ -1915,7 +1915,12 @@ put_px:
 .r:     inc bx
         ret
 
+; (line_out calls it with ES on the screen: it cleared 640 bytes of video
+; memory at A000:line instead of the line, a black band across the logo)
 line_clear:
+        push es
+        push cs
+        pop es
         push di
         push cx
         push ax
@@ -1926,6 +1931,7 @@ line_clear:
         pop ax
         pop cx
         pop di
+        pop es
         ret
 
 ; draw the line at screen row lg_y (planar: 4 planes x 80 bytes), go up
