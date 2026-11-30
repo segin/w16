@@ -1,0 +1,32 @@
+; Scroll bars of a group resized into the band where both bars or none
+; fit (the second Program Manager audit): Main (416 x 202, its items
+; reaching about 360 x 135 into a 408 x 175 client area) dragged by its
+; corner to 376 x 170 from each state: no bar, the horizontal bar only
+; (340 x 202), the vertical bar only (408 x 150), both bars (340 x 150).
+; Observed on 3.1: no bar in every case
+run PROGMAN.EXE
+wait 3000
+drag 487 291 447 259
+wait 800
+snap C:\C1.BMP
+drag 447 259 411 291
+wait 800
+snap C:\C2.BMP
+drag 411 291 447 259
+wait 800
+snap C:\C3.BMP
+drag 447 259 479 239
+wait 800
+snap C:\C4.BMP
+drag 479 239 447 259
+wait 800
+snap C:\C5.BMP
+drag 447 259 411 239
+wait 800
+snap C:\C6.BMP
+drag 411 239 447 259
+wait 800
+snap C:\C7.BMP
+menu f
+char x
+wait 1500

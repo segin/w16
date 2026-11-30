@@ -1,0 +1,15 @@
+run C:\PROGMAN.EXE
+wait 4000
+snap C:\START.DDB
+ckey c 09
+wait 1000
+snap C:\TAB1.DDB
+ckey c 09
+wait 1000
+snap C:\TAB2.DDB
+ckey cs 09
+wait 1000
+snap C:\BACK1.DDB
+ckey c 75
+wait 1000
+snap C:\F6.DDB

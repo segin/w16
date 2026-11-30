@@ -1,0 +1,55 @@
+; Program Manager's Shortcut Key field under real keys (the second
+; Program Manager audit): File > Properties of the selected item, Alt+S
+; to the field, then keys with each modifier, then Alt+F4 in the field;
+; the dialog again, Alt+B (Browse's mnemonic) in the field. Escape
+; cancels every dialog: nothing is saved
+sleep 2
+key alt+f
+sleep 0.7
+key p
+sleep 2
+key alt+s
+sleep 0.7
+key q
+sleep 1.2
+shot 01-q
+key ctrl+shift+w
+sleep 1.2
+shot 02-ctrlshift
+key alt+shift+e
+sleep 1.2
+shot 03-altshift
+key shift+t
+sleep 1.2
+shot 04-shift
+key ctrl+r
+sleep 1.2
+shot 05-ctrl
+key ctrl+alt+shift+y
+sleep 1.2
+shot 06-all
+key alt+F4
+sleep 2
+shot 07-altf4
+key Escape
+sleep 1.5
+key Escape
+sleep 1.5
+shot 08-closed
+key alt+f
+sleep 0.7
+key p
+sleep 2
+key alt+s
+sleep 0.7
+key alt+b
+sleep 2.5
+shot 09-altb
+key Escape
+sleep 1.5
+shot 10-esc
+key Escape
+sleep 1.5
+key Escape
+sleep 1.5
+shot 11-end

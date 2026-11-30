@@ -125,16 +125,21 @@ static BOOL parse_command(const char FAR *base, const char FAR **ps, LPSTR *name
             goto closed;
         }
         for (;;) {                      /* one argument per round */
-            LPSTR one = s_dup("");
-            char c[2];
+            LPSTR one;
             BOOL quoted = FALSE, any = FALSE;
-            const char FAR *end, FAR *cut = NULL;
+            const char FAR *end, FAR *cut = NULL, FAR *q;
             WORD keep = 0, len = 0;     /* up to the last quoted or non-blank */
             WORD limit = arg_limit(*name, a->argc);
             while (*s == ' ')
                 s++;
             end = s;
-            c[1] = 0;
+            /* the argument's text is at most its span in the block: one
+               block for it (not one reallocation per character) */
+            for (q = s; *q && (quoted || (*q != ',' && *q != ')')); q++)
+                if (*q == '"')
+                    quoted = !quoted;
+            quoted = FALSE;
+            one = mem_alloc((DWORD)(WORD)(q - s) + 1);
             while (*s && one) {
                 if (*s == '"') {
                     quoted = !quoted;
@@ -159,12 +164,7 @@ static BOOL parse_command(const char FAR *base, const char FAR **ps, LPSTR *name
                     keep = len + 1;
                 }
                 any = TRUE;
-                c[0] = *s++;
-                len++;
-                if (!s_append(&one, c)) {
-                    mem_free(one);
-                    one = NULL;
-                }
+                one[len++] = *s++;
             }
             if (!one)
                 return FALSE;
