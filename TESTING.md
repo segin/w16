@@ -148,6 +148,9 @@ up PROGMAN.INI and `tools/mkbadgrp.py`'s group files),
 INI files, the running saver, USER starting it; `tests/sstree.sh`: on
 w16's install tree alone; the boot-test case `scrnsave`),
 `tests/winoldap.sh`, `tests/swap.sh` (w16's WSWAP/DSWAP against Microsoft's),
+`tests/wclogo.sh [-c CYCLES] [-m MACHINE] WIN.COM...` (WIN.COM's start-up
+logo: its time at a fixed DOSBox-X cycle count and a hash of the screen it
+leaves; a faster logo must leave the same screen),
 `tests/pifread.sh -c -m std|386` (how w16's WINOLDAP and WINOA386 read
 PIFs against Microsoft's: file reads, SHELL's block, the switcher's
 record, what the program got; fixtures `tests/scripts/pifread/mkpifs.py`),
