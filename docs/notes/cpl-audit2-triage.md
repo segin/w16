@@ -111,3 +111,13 @@ svgacpl (vga, lfb, lfbstd), svga, w16groups, win386, win386hdd: ok;
 cplclickus fails on master too (1de5d28: the scroll arrows of the
 Keyboard, Mouse and Color dialogs under w16's USER, 216 pixels of
 kb-us's first screen): not this branch's.
+
+Full boot test (installation-05, load about 50 from other runs): 217
+ok, 9 failures. lzexpand quirks and trails timednl are master's known
+ones; swppaint, sbdrag, w16write (tree), olesvr (wredit), svgatree
+(1920x1080x16) and win386dosprobe passed when run again at 4 jobs;
+bigmem's 386 Enhanced reference (Microsoft's Windows 3.1, TK63 at 128
+MB) does not end when run afresh, on master too (master's cache hid it):
+the branch had changed every reference's key by putting ttfstub.py in
+tests/scripts (moved to tools/, 7c2a29d). cplclickus, failing on master
+as well, passed in this run.
