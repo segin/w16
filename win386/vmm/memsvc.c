@@ -285,9 +285,13 @@ static void page_allocate(u32 *a, struct svcregs *s)
     if (flags & PageMapFreePhysReg) return;
     if (flags & PageUseAlign) {
         if (!(flags & PageFixed) || vmm_running()) return;
+        /* (an alignment past 2 GB and page numbers past 4 GB fail: the
+         * alignment's bytes wrapped to 0, a division by zero, and the
+         * page numbers' addresses wrapped: an outside audit, M3) */
+        if (a[3] >= 0x80000u || a[4] > 0xFFFFFu) return;
         align = a[3] + 1;
         minp = a[4] << 12;
-        maxp = a[5] ? a[5] << 12 : 0;
+        maxp = a[5] && a[5] <= 0xFFFFFu ? a[5] << 12 : 0;
     }
     h = block_new(n, type, vm, flags, align, minp, maxp, &phys);
     if (!h) return;
@@ -317,6 +321,10 @@ static void page_reallocate(u32 *a, struct svcregs *s)
         for (i = 0; i < keep; i++) {
             u32 *e = (h->flags & H_WINDOW) ? NULL : pte_at(h->lin + i * 4096);
             if (e && !(*e & 1)) continue;           /* never touched: zeros */
+            /* the new page there first: out of memory fails the call (the
+             * DDK: EAX and EDX 0). Before, the copy's ring-0 page fault
+             * found no page and ended Windows (an outside audit, M1) */
+            if (!block_page(nh, i)) { block_free(nh); return; }
             memcpy((void *)(nh->lin + i * 4096), (void *)(h->lin + i * 4096), 4096);
         }
     for (i = 0; i < keep; i++) nh->lk[i] = h->lk[i];
@@ -759,7 +767,9 @@ int memsvc_service(u32 svc, struct svcregs *s)
         s->eax = 1;
         if (lin >= 0x00400000u && lin < W386_VMM_LIN) {
             if ((a[2] & PageLockedIfDP) && !dos_pager()) break;
-            s->eax = pager_lock(lin, a[1] << 12, svc == 0x63);
+            /* (a count past the address space fails: a[1] << 12 wrapped,
+             * an outside audit's M2) */
+            s->eax = a[1] < 0x100000u ? pager_lock(lin, a[1] << 12, svc == 0x63) : 0;
         } else if (svc == 0x63 && (h = block_at(lin)) != NULL)
             for (i = 0; i < a[1] && block_at(lin + i * 4096) == h; i++)
                 if (!block_page(h, (lin - h->lin) / 4096 + i)) { s->eax = 0; break; }
