@@ -286,7 +286,7 @@ static void free_link(u32 a);
 static void link_after(u32 p, u32 a);
 static void unlink(u32 a);
 static void free_unlink(u32 a);
-static void page_lock(u32 a, u16 fn);
+static int page_lock(u32 a, u16 fn);
 
 /* ---- arena slots ---- */
 
@@ -1527,18 +1527,18 @@ u32 gsize_of_sel(u16 sel)
 
 /* Under WIN386 the block's pages are locked in memory too (DPMI 0600h,
    unlocked with 0601h when the count is 0 again); DOSX does not page. */
-static void page_lock(aid a, u16 fn)
+static int page_lock(aid a, u16 fn)    /* 1: done (or nothing to do) */
 {
     regs16 r;
     if (!k386_enhanced || !AR(a)->size)
-        return;
+        return 1;
     r.ax = fn;
     r.bx = (u16)(AR(a)->addr >> 16);
     r.cx = (u16)AR(a)->addr;
     r.si = (u16)(AR(a)->size >> 16);
     r.di = (u16)AR(a)->size;
     r.ds = r.es = 0;
-    dpmi31(&r);
+    return !dpmi31(&r);
 }
 
 /* GlobalPageLock/GlobalPageUnlock (selector.c): observed (tk58.c,
@@ -1550,10 +1550,13 @@ u16 gpage_lock(u16 h, int up)
     if (find(h, &a) != FB_BLOCK)
         return 0;
     if (up) {
+        /* observed (TK86 "pagelock", KRNL386): the 256th lock returns 0,
+           and so does a DPMI refusal (Pietrek, ch. 2); w16 gave FFh
+           (the second KERNEL audit, medium 2) */
         if (AR(a)->pglock == 0xFF || AR(a)->count == 0xFF)
-            return AR(a)->pglock;
-        if (!AR(a)->pglock)
-            page_lock(a, 0x0600);
+            return 0;
+        if (!AR(a)->pglock && !page_lock(a, 0x0600))
+            return 0;
         AR(a)->pglock++;
         AR(a)->count++;
     } else {
@@ -1974,20 +1977,32 @@ u16 KAPI GlobalReAlloc(u16 h, u32 size, u16 flags)            /* KERNEL.16 */
     if (want < old) {
         aid r = slot_get();
         if (r) {
+            /* a page-locked block's lock follows its size in place (its
+               tail's pages were left locked: the second KERNEL audit,
+               medium 1; a move takes it along, transplant) */
+            if (AR(a)->pglock)
+                page_lock(a, 0x0601);
             AR(r)->addr = AR(a)->addr + want;
             AR(r)->size = old - want;
             link_after(a, r);
             AR(a)->size = want;
+            if (AR(a)->pglock)
+                page_lock(a, 0x0600);
             release(r);
         }
     } else if (want > old) {
         aid nx = AR(a)->next;
-        if (is_free(nx) && old + AR(nx)->size >= want) {
-            if (!take_next(a, want - old))
+        if ((is_free(nx) && old + AR(nx)->size >= want) || make_room_after(a, want)) {
+            /* (the grown tail locked too: medium 1) */
+            if (AR(a)->pglock)
+                page_lock(a, 0x0601);
+            if (!take_next(a, want - old)) {
+                if (AR(a)->pglock)
+                    page_lock(a, 0x0600);
                 return 0;
-        } else if (make_room_after(a, want)) {
-            if (!take_next(a, want - old))
-                return 0;
+            }
+            if (AR(a)->pglock)
+                page_lock(a, 0x0600);
         } else if (!is_fixed(s) || (flags & GMEM_MOVEABLE)) {
             aid f;
             u8 hold;

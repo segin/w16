@@ -511,7 +511,9 @@ static u16 gpageunlock(u16 h)
 #ifdef KRNL386
     return h ? gpage_lock(h, 0) : 0;
 #else
-    if (h && GlobalHandle(h))
+    /* (a lock count at FFh stays: observed, TK86 "pagelock", KRNL286
+       after 260 locks) */
+    if (h && GlobalHandle(h) && (GlobalFlags(h) & 0xFF) != 0xFF)
         GlobalUnfix(h);
     return 0;
 #endif
