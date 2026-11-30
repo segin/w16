@@ -605,6 +605,19 @@ static u32 ems_move(struct mmvm *m, const u8 *d, u32 al)
     return st;
 }
 
+/* a caller's buffer of n bytes at seg:off, or NULL if it runs past what
+ * V86 mode reaches (110000h): its end is past the VM's memory, and the
+ * VMM faulted there. Windows 3.1 did not survive 5400h with ES:DI at
+ * FFFF:FFF8 (VX19 E); w16 gives 80h, the specification's internal
+ * error, for any such buffer (4Dh, 50h, 5400h, 57h's structure; the
+ * others' fixed sizes end below 110000h) */
+#define EMS_BAD_BUF 0x80
+static u8 *vbuf(u32 seg, u32 off, u32 n)
+{
+    u32 a = v86_lin(seg, off);
+    return n > V86_END - a ? NULL : (u8 *)a;
+}
+
 /* INT 67h in a DOS VM with EMS: 1 if done */
 int v86mm_ems(struct cregs *r)
 {
@@ -675,7 +688,8 @@ int v86mm_ems(struct cregs *r)
         EAH(r, 0);
         return 1;
     case 0x4D:                                          /* ES:DI: handle, pages each */
-        buf = (u8 *)v86_lin(r->es, DI(r));
+        for (h = 0, i = 0; i < EMS_HANDLES; i++) if (m->eh[i].used) h++;
+        if ((buf = vbuf(r->es, DI(r), h * 4)) == NULL) { EAH(r, EMS_BAD_BUF); return 1; }
         for (h = 0, i = 0; i < EMS_HANDLES; i++)
             if (m->eh[i].used) { *(u16 *)(buf + h * 4) = (u16)i; *(u16 *)(buf + h * 4 + 2) = (u16)m->eh[i].n; h++; }
         SETW(r->ebx, h);
@@ -712,11 +726,13 @@ int v86mm_ems(struct cregs *r)
         int changed = 0;
         if ((e = eh_of(m, DX(r))) == NULL) { EAH(r, 0x83); return 1; }
         if (al > 1) { EAH(r, 0x8F); return 1; }
-        buf = (u8 *)v86_lin(r->ds, SI(r));
+        if ((buf = vbuf(r->ds, SI(r), CX(r) * 4)) == NULL) { EAH(r, EMS_BAD_BUF); return 1; }
         for (i = 0; i < CX(r); i++) {
             l = *(u16 *)(buf + i * 4);
             p = *(u16 *)(buf + i * 4 + 2);
-            if (al == 1) p = (p - info->ems_frame) >> 10;   /* a segment */
+            /* a segment: a frame page's own (Windows 3.1: 8Bh for one
+             * 100h past it, VX19 S) */
+            if (al == 1) p = (p - info->ems_frame) & 0x3FF ? 4 : (p - info->ems_frame) >> 10;
             if (p > 3) { if (changed && v == cur_vm) vmm_flush_tlb(); EAH(r, 0x8B); return 1; }
             if (l == 0xFFFF) { ems_map_noflush(v, p, -1, 0); changed = 1; }
             else if (l >= e->n) { if (changed && v == cur_vm) vmm_flush_tlb(); EAH(r, 0x8A); return 1; }
@@ -754,7 +770,8 @@ int v86mm_ems(struct cregs *r)
         return 1;
     case 0x54:                                          /* the handle directory */
         if (al == 0) {
-            buf = (u8 *)v86_lin(r->es, DI(r));
+            for (h = 0, i = 0; i < EMS_HANDLES; i++) if (m->eh[i].used) h++;
+            if ((buf = vbuf(r->es, DI(r), h * 10)) == NULL) { EAH(r, EMS_BAD_BUF); return 1; }
             for (h = 0, i = 0; i < EMS_HANDLES; i++)
                 if (m->eh[i].used) { *(u16 *)(buf + h * 10) = (u16)i; memcpy(buf + h * 10 + 2, m->eh[i].name, 8); h++; }
             SETLO(r->eax, h);
@@ -770,7 +787,8 @@ int v86mm_ems(struct cregs *r)
         EAH(r, 0);
         return 1;
     case 0x57:                                          /* move/exchange a region: DS:SI */
-        EAH(r, ems_move(m, (u8 *)v86_lin(r->ds, SI(r)), al));
+        if ((buf = vbuf(r->ds, SI(r), 18)) == NULL) { EAH(r, EMS_BAD_BUF); return 1; }
+        EAH(r, ems_move(m, buf, al));
         return 1;
     case 0x58:                                          /* the mappable pages: the frame */
         if (al == 1) { SETW(r->ecx, 4); EAH(r, 0); return 1; }
