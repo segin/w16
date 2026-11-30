@@ -57,3 +57,8 @@ after: digital 200x180 265610 / 265795 / 265804; embossed 400x400 262957 /
   before the fixes and is pixel- and CLOCK.INI-identical with 3.1 after.
 - All of CK1-CK20 (`tests/clockscenarios.sh`), `make test`, the boot
   test.
+- CK1, CK2, CK4, CK9 and CK10 hold the time again (`freeze`) just before
+  a menu opens (40aae3d): between two freezes the time ran on through
+  snap, dump and menu, over half a second on a loaded host, and the
+  Clock, now ticking just after each second, showed the next second in
+  the menu shots (seen once in the boot test's sysclock).
