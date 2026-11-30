@@ -1308,6 +1308,17 @@ static module FAR *load_body(const char FAR *name, const char *ext, int program,
        version of 0 (OS/2 1.x); 3 gives 13; 4 and 5 give 14; 0 loads it as
        2 does. UNVERIFIED: the values above 5 (taken as 4 and 5). Before,
        w16 loaded such a file as a Windows module. */
+    /* Pietrek (LoadExeHeader): a file whose linker marked errors in the
+       image (flag 2000h), or older than the first linker that made NE
+       files (version 4), is not loaded. Observed on 3.1 (TK86 "nehdr",
+       KRNL386): 11 for both; w16 loaded them (the second KERNEL audit,
+       low 7). (A compressed "SZDD" file gives 11 there too, as here,
+       not Pietrek's 19.) */
+    if ((h.flags & 0x2000) || h.linker_ver < 4) {
+        f_close(fh);
+        *err = LE_BADEXE;
+        return NULL;
+    }
     if (h.target_os != NEOS_WINDOWS && h.target_os != 0) {
         f_close(fh);
         *err = h.target_os == NEOS_OS2 ? LE_OS2 : h.target_os == NEOS_DOS4 ? LE_DOS4 : LE_UNKNOWNEXE;
