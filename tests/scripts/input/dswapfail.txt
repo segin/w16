@@ -1,0 +1,16 @@
+; The MS-DOS Prompt by File > Run COMMAND.COM in Program Manager with a
+; DSWAP.EXE that DOS cannot load (tests/boottest.sh case dswapfail):
+; WIN.COM says so and goes back to Windows, the program ended
+click 1
+sleep 1
+shot 00-before
+key alt+f
+sleep 1
+key r
+sleep 2
+type COMMAND.COM
+key Return
+sleep 20
+shot 01-back
+sleep 10
+shot 02-back

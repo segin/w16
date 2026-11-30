@@ -231,7 +231,9 @@ sw_api:
         jne .other
 .s67:   ; ES:AX (and DX:SI) -> the name of the record BX steps after 17Eh
         ; in the ring (DSWAP's Alt+Tab title); SI=7 makes it the current
-        ; one and moves it to the ring's front, after record 15 (3.1: SW1)
+        ; one and moves it to the ring's front, after record 15 (3.1: SW1),
+        ; and returns DX:AX = DX:SI without ES (3.1: WC6, tests/wincom.sh
+        ; ring)
         push bx
         push cx
         mov cx, bx
@@ -247,14 +249,17 @@ sw_api:
 .found: cmp si, 7
         jne .name
         mov [cs:block + SB_17E], bl
+        push bx                         ; (sw_rotate changes BX)
         call sw_rotate
-.name:  call sw_rec                     ; BX -> the record (its name first)
+        pop bx
+        jmp .n7
+.name:  push cs
+        pop es
+.n7:    call sw_rec                     ; BX -> the record (its name first)
         mov ax, bx
         mov si, bx
         pop cx
         pop bx
-        push cs
-        pop es
         mov dx, cs
         mov di, block                   ; DI -> the block (3.1, SW1)
         iret
@@ -415,8 +420,16 @@ launch:
         mov bx, pblock
         call exec
         jnc .ran
-        mov si, m_notfound              ; UNVERIFIED: the message when
-        call print                      ; EXEC fails
+        ; EXEC failed (WC1's execfail scenarios: an .EXE DOS cannot load):
+        ; Windows 3.1's WIN.COM writes "<WSWAP's path>: Missing/unable to
+        ; load." in standard mode, the same without a name in 386 enhanced
+        ; mode, and exits with FFh, the screen left as it is (the logo's
+        ; mode 12h too)
+        mov si, prog_path
+        cmp byte [mode], 2
+        je .nf
+        xor si, si
+.nf:    call unable
         mov al, 0FFh
         jmp .exit
 .ran:   mov ah, 4Dh
@@ -474,7 +487,15 @@ launch:
         mov dx, dswap_path
         mov bx, pblock
         call exec
-        jmp .std
+        jnc .std
+        ; DSWAP could not be started: Windows 3.1's WIN.COM writes
+        ; "<DSWAP's path>: Missing/unable to load." and goes back to
+        ; Windows, the program ended (its icon gone; an unloadable DSWAP.EXE
+        ; in tests/worun.sh); w16 ran it again and again before (an outside
+        ; audit, docs/notes/win-audit-triage.md H2)
+        mov si, dswap_path
+        call unable
+        jmp .ended
 .direct:
         ; without DSWAP.EXE: the program at 189h itself (no banner, no
         ; switching), then its record freed as DSWAP's SI=2 does
@@ -488,7 +509,7 @@ launch:
         mov bx, exec_pb
         call exec
         mov word [exec_pb + 2], exec_tail
-        call sw_free
+.ended: call sw_free
         or byte [block + SB_K1], 08h
         jmp .std
 .noapp: ; WSWAP leaves Windows' exit code in the block; if it did not end
@@ -597,6 +618,7 @@ exec:
         mov ss, [cs:save_ss]
         mov sp, [cs:save_sp]
         sti
+        cld
         push cs
         pop ds
         push cs
@@ -630,7 +652,10 @@ exec_program:
 .r:     ret
 
 ; Build the environment for Windows at env_area: ours, then
-; "windir=<dir>". Returns DI = its end (offset in our segment).
+; "windir=<dir>". Returns DI = its end (offset in our segment). The strings
+; that do not fit in our memory block (and our segment) with windir= after
+; them are left out (an outside audit, docs/notes/win-audit-triage.md M4:
+; nothing bounded the copy).
 build_env:
         mov ax, env_area                ; (a paragraph boundary)
         mov cl, 4
@@ -638,6 +663,13 @@ build_env:
         mov bx, cs
         add ax, bx
         mov [env_seg], ax
+        mov dx, [2]                     ; DX = the end of our memory block
+        sub dx, bx                      ; in our segment, less windir=,
+        cmp dx, 0FFFh                   ; the directory, its NUL and the
+        jbe .lim                        ; environment's
+        mov dx, 0FFFh
+.lim:   shl dx, cl
+        sub dx, 7 + PATHMAX + 1
         mov di, env_area
         mov ax, [2Ch]
         mov [env_src], ax
@@ -648,11 +680,15 @@ build_env:
         xor si, si
 .c:     cmp byte [si], 0                ; copy each string
         je .end
-.s:     lodsb
+        mov bx, di
+.s:     cmp di, dx
+        jae .full
+        lodsb
         stosb
         test al, al
         jnz .s
         jmp .c
+.full:  mov di, bx                      ; (this one and the rest left out)
 .end:   pop ds
 .none:  mov si, s_windir
 .w:     lodsb
@@ -685,7 +721,15 @@ print:
         pop ax
         ret
 
-m_notfound: db 'Executable Not Found', 0Dh, 0Ah, 0
+; "<DS:SI>: Missing/unable to load." (SI = 0: no name), as Windows 3.1's
+; WIN.COM says it when EXEC fails
+unable: test si, si
+        jz .u
+        call print
+.u:     mov si, m_unable
+        jmp print
+
+m_unable:   db ': Missing/unable to load.', 0Ah, 0Dh, 0
 
         align 2
         times 384 db 0
@@ -699,7 +743,8 @@ env_area:                               ; the environment goes here, over
 ; ========================================================================
 
 init:
-        mov sp, stack_top
+        cld                             ; (Windows 3.1's WIN.COM hangs when
+        mov sp, stack_top               ; started with DF set: WCE -d)
         call check_dos_version
         call get_original_vectors
         mov ah, 0Fh
@@ -738,9 +783,10 @@ init:
         cmp byte [mode], 3
         je .enh
         ; standard mode: DOSX.EXE, then WSWAP.EXE
-        mov si, n_dosx
-        mov di, block + SB_DOSX
-        call find_file
+        mov si, n_dosx                  ; (the block's field holds 80 bytes,
+        mov di, block + SB_DOSX         ; a DOS path's: a longer one is
+        mov cx, B_RECS - SB_DOSX        ; not taken)
+        call find_file_n
         jnc .dosx
         mov si, m_nodosx
         jmp fail
@@ -1114,6 +1160,9 @@ get_cwd:
 ; the current directory (UNVERIFIED: seen only where both were the same),
 ; each PATH directory, each PATH directory's SYSTEM. CF set if not found.
 find_file:
+        mov cx, PATHMAX
+find_file_n:                            ; (CX = the buffer's size)
+        mov [ff_lim], cx
         mov [ff_name], si
         mov [ff_out], di
         mov si, windir                  ; <windir>\name
@@ -1209,7 +1258,8 @@ find_path_var:
 try_dir:
         mov di, [ff_out]
         mov dx, di
-        add dx, PATHMAX - 1             ; (the end of the buffer)
+        add dx, [ff_lim]                ; (the end of the buffer)
+        dec dx
 .d:     lodsb
         test al, al
         jz .de
@@ -1368,8 +1418,21 @@ swap_dirs:
         stosw
         xor al, al
         stosb
-        ; TEMP
-        mov byte [temp_dir], 0
+        ; SwapDisk=, then TEMP: each is made current to see that it is a
+        ; directory. As with Windows 3.1's WIN.COM, a TEMP on another drive
+        ; stays that drive's current directory, SwapDisk='s does not
+        ; (tests/wincom.sh otherdrive, otherdrive2, otherdrive3)
+        mov di, swap_dir
+        mov byte [di], 0
+        call read_swapdisk
+        mov byte [swap_ok], 0
+        mov si, swap_dir
+        cmp byte [si], 0
+        je .temp
+        call is_dir_drv
+        jc .temp
+        mov byte [swap_ok], 1
+.temp:  mov byte [temp_dir], 0
         mov si, n_temp
         call find_env_var
         jc .notemp
@@ -1380,19 +1443,10 @@ swap_dirs:
         jnc .notemp
         mov byte [temp_dir], 0
 .notemp:
-        ; SwapDisk=
-        mov di, swap_dir
-        mov byte [di], 0
-        call read_swapdisk
-        mov byte [swap_ok], 0
         mov si, swap_dir
-        cmp byte [si], 0
-        je .t
-        call is_dir
-        jc .t
-        mov byte [swap_ok], 1
-        jmp .s1
-.t:     mov si, temp_dir
+        cmp byte [swap_ok], 0
+        jne .s1
+        mov si, temp_dir
         cmp byte [si], 0
         jne .s1
         mov si, root_dir
@@ -1458,7 +1512,10 @@ copy_slash:
         ret
 
 ; CF clear if DS:SI names a directory (it can be made current: as
-; Windows 3.1's WIN.COM tests it, with INT 21h 47h/3Bh)
+; Windows 3.1's WIN.COM tests it, with INT 21h 47h/3Bh). Only the current
+; drive's directory is put back: TEMP on another drive stays its current
+; one, as with Windows 3.1's (tests/wincom.sh otherdrive; an outside
+; audit's L3, docs/notes/win-audit-triage.md)
 is_dir:
         push si
         mov di, isdir_save              ; the current directory, to go back
@@ -1479,6 +1536,40 @@ is_dir:
         int 21h
         popf
         pop si
+        ret
+
+; is_dir, but the current directory of DS:SI's own drive is put back
+is_dir_drv:
+        push si
+        mov ah, 19h
+        int 21h                         ; DL = the drive (1 = A:)
+        mov dl, al
+        inc dl
+        cmp byte [si + 1], ':'
+        jne .d
+        mov dl, [si]
+        and dl, 0DFh
+        sub dl, 'A' - 1
+.d:     mov di, isdir_save              ; "D:\" and its current directory
+        mov al, dl
+        add al, 'A' - 1
+        mov [di], al
+        mov word [di + 1], '\' * 256 + ':'
+        lea si, [di + 3]
+        mov ah, 47h
+        int 21h
+        pop si
+        push si
+        jc .r                           ; (no such drive)
+        mov dx, si
+        mov ah, 3Bh
+        int 21h
+        pushf
+        mov dx, isdir_save
+        mov ah, 3Bh
+        int 21h
+        popf
+.r:     pop si
         ret
 
 ; ES:SI = a variable's value: copy to DS:DI (at most PATHMAX - 1 bytes)
@@ -2086,6 +2177,7 @@ xms_free:   dw 0
 ff_name:    dw 0
 ff_out:     dw 0
 ff_sub:     dw 0
+ff_lim:     dw PATHMAX
 ff_dir:     times PATHMAX db 0
 ff_cwd:     times PATHMAX db 0
 ini_path:   times PATHMAX db 0
@@ -2132,6 +2224,7 @@ n_swapdisk: db 'SwapDisk', 0
 ; ---- messages: as Windows 3.1's WIN.COM writes them (WC2, redirected
 ; output), line ends and all, except that the product is called w16
 ; (ARCHITECTURE.md 3, branding; tests/wincom.sh maps it back) ----
+m_notfound: db 'Executable Not Found', 0Dh, 0Ah, 0
 m_dosver:   db 'Must have MS-DOS version 3.10 or greater', 0Ah, 0Dh, 0
 m_dosver_d: db 'Must have MS-DOS version 3.10 or greater', 0Ah, 0Dh, '$'
 m_cannot:   db 'Your computer cannot run w16 in either standard or 386', 0Ah, 0Dh

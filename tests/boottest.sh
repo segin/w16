@@ -487,6 +487,12 @@
 #              (w16's WINOLDAP left the prompt's path where WSWAP looks
 #              for DOSX's, and the restart ran COMMAND.COM: WIN.COM's
 #              audit, docs/notes/win-audit-triage.md H1)
+#   dswapfail  the MS-DOS Prompt (File > Run COMMAND.COM) with a DSWAP.EXE
+#              that DOS cannot load (an MZ header asking for FFFFh
+#              paragraphs), w16's WIN.COM and WSWAP on Microsoft's stack
+#              against all of Microsoft's: back in Windows, the program
+#              ended (tests/scripts/input/dswapfail.txt; w16's WIN.COM ran
+#              DSWAP again and again: WIN.COM's audit, H2)
 #   swapdos    the woados script with w16's WSWAP.EXE and DSWAP.EXE (the
 #              rest Microsoft's) against all of Microsoft's: the DOS screens
 #              the same but for the banner box (it says "w16"), Windows back
@@ -1312,7 +1318,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m rsrchandler strstack lbdir destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart swapdos swapalt swapall swapesc pmkeys kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak win386xms win386memload win386mcb win386exit win386dpmi vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
+cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m rsrchandler strstack lbdir destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak win386xms win386memload win386mcb win386exit win386dpmi vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -5473,6 +5479,25 @@ print(max(sum(1 for x in range(160, 480) if im.getpixel((x, y)) == (0, 0, 170)) 
         done
         if [ "$r" = ok ]; then echo "ok   woarestart: Windows restarted after an MS-DOS Prompt (w16's WIN.COM, WSWAP, DSWAP, WINOLDAP)"
         else echo "FAIL woarestart: $r ($out/$c-w16)"; fails=$((fails + 1)); fi ;;
+    dswapfail)
+        # an MS-DOS Prompt with an unloadable DSWAP.EXE: back to Windows
+        scr=$root/tests/scripts/input/dswapfail.txt
+        printf 'MZ\040\000\001\000\000\000\002\000\377\377\377\377\000\000\000\001\000\000\000\000\000\000\034\000\000\000\000\000\000\000' > "$out/BADDSWAP.EXE"
+        set -- -i 'NonWindowsApp:SwapDisk=C:\WINDOWS\TEMP' -f "$out/BADDSWAP.EXE=WINDOWS/SYSTEM/DSWAP.EXE"
+        refrun $c-ref $c env INPUTRUN_STAY=1 "$root/tests/inputrun.sh" -b 30 -t 150 "$scr" "$out/$c-ref" -r "$@"
+        INPUTRUN_STAY=1 "$root/tests/inputrun.sh" -b 30 -t 150 "$scr" "$out/$c-w16" -r -w "$@" \
+            -f "$root/build/dos/WSWAP.EXE=WINDOWS/SYSTEM/WSWAP.EXE" > "$out/$c-w16.txt" 2>&1 || true
+        a=$out/$c-w16 b=$out/$c-ref r=ok
+        for f in 01-back 02-back; do
+            [ -f "$a/$f.png" ] && [ -f "$b/$f.png" ] || { r="no $f"; break; }
+            sz=$(magick identify -format '%wx%h' "$a/$f.png" 2>/dev/null)
+            [ "$sz" = 640x480 ] || { r="$f: screen $sz, not 640x480"; break; }
+            n=$(magick compare -metric AE "$a/$f.png" "$b/$f.png" "$out/$c-$f-diff.png" 2>&1 >/dev/null || true)
+            n=${n%%[. ]*}
+            [ "${n:-99999}" -le 40 ] || { r="$f: $n pixels differ"; break; }
+        done
+        if [ "$r" = ok ]; then echo "ok   dswapfail: an unloadable DSWAP.EXE, back to Windows as with 3.1 (w16's WIN.COM, WSWAP)"
+        else echo "FAIL dswapfail: $r ($out/$c-w16)"; fails=$((fails + 1)); fi ;;
     swapdos|swapalt|swapall)
         # w16's WSWAP.EXE and DSWAP.EXE (ARCHITECTURE.md 9.9). swapdos: the
         # woados script (prompt, VER, EXIT, Exit Windows) with only them
