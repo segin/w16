@@ -20,7 +20,7 @@ tools/grpdump.py):
     word, cItems and the item offsets (an array of offsets, 0 for an
     empty slot; the book calls it an array of ITEMDATA);
   - the checksum makes the sum of every word of the file zero (an odd
-    last byte padded with zero);
+    last byte left out, as 3.1 sums it);
   - an item's pt is its icon's TOP-left corner (the book: lower-left);
   - the icon header's size field is 12, the size of the cached header
     written (the book: the resource's size in the executable).
@@ -301,7 +301,7 @@ def build(g, dirs):
     head = struct.pack('<4sHHH4h2hH2H2BH', b'PMCC', 0, at, g['show'], l, t, r, b,
                        g['min'][0], g['min'][1], 0x22 + 2 * slots, 32, 32, 1, 4, 0)
     data = bytearray(head + struct.pack('<H', slots) + struct.pack('<%dH' % slots, *offsets) + body)
-    pad = data + b'\0' if len(data) & 1 else data
+    pad = data[:-1] if len(data) & 1 else data
     total = sum(struct.unpack('<%dH' % (len(pad) // 2), pad)) & 0xFFFF
     struct.pack_into('<H', data, 4, -total & 0xFFFF)
     return bytes(data)
