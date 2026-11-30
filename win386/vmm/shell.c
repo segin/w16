@@ -456,7 +456,11 @@ static void create(struct cregs *r)
     struct shvm *s;
 
     /* (WINOA386's block and its strings; a pointer the VMM cannot
-     * follow fails the call: UNVERIFIED what Windows 3.1 does) */
+     * follow fails the call: UNVERIFIED what Windows 3.1 does). The block
+     * is read up to its title's last byte (+2Eh, 32 with the zero) and
+     * written in its first 22h (the pointers made linear): before, only
+     * those 22h were checked */
+    if (b && !cl_ptr(r->es, r->edi, 0x2E + sizeof(((struct shvm *)0)->title) - 1, 0)) b = NULL;
     if (!b) { r->eax = 0; r->eflags |= EFL_CF; return; }
     prog = (char *)fptr_lin(b + 0x08, 0x80);
     tail = (u8 *)fptr_lin(b + 0x0E, 0x80);
@@ -612,8 +616,16 @@ static void destroy(struct vm *v)
 static void sw_show(struct cregs *r)
 {
     u16 *t = (u16 *)phys_to_lin(0xB8000);
-    const char *p = (const char *)cl_ptr(r->es, r->edi, 1, 0) ? (const char *)pm_lin(r->es, r->edi) : "";
+    static char p[79];
     u32 i, n, x;
+    /* the title, as far as the client could read it (before, one byte was
+     * checked and up to 78 read) */
+    for (n = 0; n < 78; n++) {
+        const char *q = (const char *)cl_ptr(r->es, r->edi + n, 1, 0);
+        if (!q || !*q) break;
+        p[n] = *q;
+    }
+    p[n] = 0;
     if (!sw_saved) {
         for (i = 0; i < 80 * 25; i++) sw_screen[i] = t[i];
         outb(0x3D4, 0x0A);
@@ -624,8 +636,6 @@ static void sw_show(struct cregs *r)
     outb(0x3D5, sw_cursor | 0x20);          /* no cursor */
     for (i = 0; i < 80 * 25; i++) t[i] = 0x7020;
     for (i = 1; i <= 78; i++) t[80 + i] = 0x1F20;
-    for (n = 0; n < 78 && p[n]; n++)
-        ;
     x = (81 - n) / 2;
     for (i = 0; i < n; i++) t[80 + x + i] = 0x1F00 | (u8)p[i];
     sw_ebx = r->ebx;
