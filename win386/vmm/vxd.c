@@ -1892,8 +1892,45 @@ static char *prof_find(const char *sec, const char *key, char *from)
     return NULL;
 }
 
+/* Get_Next_Profile_String: the next entry key after the one whose value
+ * is at from, in from's own section (the DDK: the entry that follows the
+ * one given; before, always looked for in [386Enh], an outside audit's
+ * M12), or NULL */
+static char *prof_next(const char *key, char *from)
+{
+    u32 i = 0, kn = slen(key);
+    int seen = 0;
+    prof_init();
+    if (!prof || from < prof || from >= prof + prof_len) return NULL;
+    while (i < prof_len) {
+        char *l = prof + i, *p = l;
+        u32 n = slen(l);
+        i += n + 1;
+        if (from >= l && from <= l + n) { seen = 1; continue; }
+        if (!seen) continue;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p == '[') return NULL;
+        if (!prof_eq(p, key, kn)) continue;
+        p += kn;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p != '=') continue;
+        p++;
+        while (*p == ' ' || *p == '\t') p++;
+        return p;
+    }
+    return NULL;
+}
+
+/* a whole word of a value: w, then its end, a blank or a comment */
+static int prof_word(const char *v, const char *w)
+{
+    u32 n = slen(w);
+    return prof_eq(v, w, n) && (!v[n] || v[n] == ' ' || v[n] == '\t' || v[n] == ';');
+}
+
 static int prof_service(u32 svc, struct svcregs *s)
 {
+    int neg = 0;
     char *v;
     u32 n = 0;
     int any = 0, ok = 1;
@@ -1903,7 +1940,7 @@ static int prof_service(u32 svc, struct svcregs *s)
         if (v) s->edx = (u32)v; else s->eflags |= EFL_CF;
         return 1;
     case 0xB4:                          /* Get_Next_Profile_String: EDX the last, EDI */
-        v = prof_find(NULL, (const char *)s->edi, (char *)s->edx);
+        v = prof_next((const char *)s->edi, (char *)s->edx);
         if (v) s->edx = (u32)v; else s->eflags |= EFL_CF;
         return 1;
     case 0xAB:                          /* Get_Profile_Decimal_Int: EAX default */
@@ -1914,11 +1951,17 @@ static int prof_service(u32 svc, struct svcregs *s)
         if (!v) { s->eflags |= EFL_CF; return 1; }
         if (!*v) { s->eflags |= EFL_ZF; return 1; }   /* there, no value */
         if (svc == 0xB1) {
-            if (prof_eq(v, "yes", 3) || prof_eq(v, "on", 2) || prof_eq(v, "true", 4) || *v == '1') s->eax = ~0u;
-            else if (prof_eq(v, "no", 2) || prof_eq(v, "off", 3) || prof_eq(v, "false", 5) || *v == '0') s->eax = 0;
+            /* the DDK's strings, whole (before, "on" took "only" and Y
+             * and N were not taken: M12) */
+            if (prof_word(v, "yes") || prof_word(v, "y") || prof_word(v, "on") || prof_word(v, "true")
+                || prof_word(v, "1")) s->eax = ~0u;
+            else if (prof_word(v, "no") || prof_word(v, "n") || prof_word(v, "off") || prof_word(v, "false")
+                     || prof_word(v, "0")) s->eax = 0;
             else s->eflags |= EFL_CF;
             return 1;
         }
+        /* a decimal number may have a sign (the DDK) */
+        if (svc == 0xAB && (*v == '+' || *v == '-')) neg = *v++ == '-';
         for (; *v; v++) {
             int d = *v >= '0' && *v <= '9' ? *v - '0'
                   : svc == 0xAF && lc(*v) >= 'a' && lc(*v) <= 'f' ? lc(*v) - 'a' + 10 : -1;
@@ -1926,7 +1969,7 @@ static int prof_service(u32 svc, struct svcregs *s)
             n = n * (svc == 0xAF ? 16 : 10) + d;
             any = 1;
         }
-        if (any && ok) s->eax = n; else s->eflags |= EFL_CF;
+        if (any && ok) s->eax = neg ? (u32)-(s32)n : n; else s->eflags |= EFL_CF;
         return 1;
     }
     return 0;
