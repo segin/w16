@@ -1318,6 +1318,7 @@ void __cdecl trap(struct tframe *f)
      * a second it passes under Windows 3.1's WIN386 (VX13, ARCHITECTURE.md
      * 12.12) */
     if (vec == 13 && !f->err && (f->cs & 3) == 3 && !(f->eflags & EFL_VM) && cli_sti_fast(f)) return;
+    dpmi_stack_forget();                /* (the stack page dpmi.c checked) */
     r->edi = f->edi; r->esi = f->esi; r->ebp = f->ebp; r->ebx = f->ebx;
     r->edx = f->edx; r->ecx = f->ecx; r->eax = f->eax;
     r->eip = f->eip; r->eflags = f->eflags; r->esp = f->esp;
@@ -1446,7 +1447,10 @@ void __cdecl trap(struct tframe *f)
             { tk_count[TK_EXC]++; vxd_pm_fault(r, vec, f->err); }
     } else
         software_int(r, vec);           /* through a DPL 3 gate */
-    if (!(r->eflags & EFL_VM) && (!pm_code_sel_ok(r->cs) || !pm_stack_sel_ok(r->ss))) {
+    /* (SS: when it is not the one the processor came from, which it had
+     * loaded itself) */
+    if (!(r->eflags & EFL_VM) && (!pm_code_sel_ok(r->cs)
+        || ((r->ss != (f->ss & 0xFFFF) || (f->eflags & EFL_VM)) && !pm_stack_sel_ok(r->ss)))) {
         /* catch a bad state before the processor does (dpmi.c turns the
          * ones a client can make into its own faults first) */
         u8 *d = sel_desc(r->cs);

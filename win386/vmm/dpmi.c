@@ -273,12 +273,32 @@ static u32 stack_lin(struct cregs *r)
  * (its stack fault, 0Ch) instead, or puts the frame on the host stack */
 static int stack_bad;
 
+/* the page checked last (its SS and whether for writing): the words of a
+ * frame are mostly on one page, and the full test cost a DOS call from
+ * protected mode a third of its speed (VX16 dos). Forgotten at every trap
+ * (dpmi_stack_forget), so the page tables and the LDT cannot have changed
+ * under it */
+static u32 sc_page = ~0u, sc_ss, sc_write;
+
+void dpmi_stack_forget(void)
+{
+    sc_page = ~0u;
+}
+
 static u32 stack_at(struct cregs *r, u32 n, int write)
 {
     u32 lin = stack_lin(r);
+    if ((lin & ~0xFFFu) == sc_page && ((lin + n - 1) & ~0xFFFu) == sc_page
+        && (r->ss & 0xFFFF) == sc_ss && sc_write >= (u32)write)
+        return lin;
     if (!pm_stack_sel_ok(r->ss) || !lin_user_touch(lin, n, write)) {
         stack_bad = 1;
         return 0;
+    }
+    if ((lin & ~0xFFFu) == ((lin + n - 1) & ~0xFFFu)) {
+        sc_page = lin & ~0xFFFu;
+        sc_ss = r->ss & 0xFFFF;
+        sc_write = (u32)write;
     }
     return lin;
 }
