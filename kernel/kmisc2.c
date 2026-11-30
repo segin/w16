@@ -287,9 +287,11 @@ u16 KAPI KOpenPathname(const char FAR *path, u16 mode)
    exported procedures in a code segment, as the loader does. Observed
    (TK50): for a program's code segment AX = its handle, DX = its
    selector, and an exported "push ds / pop ax / nop" prologue reads "nop
-   nop nop" afterwards; 0 gives DX:AX = 0. w16's loader patches every
-   exported prologue when it loads the module (loader.c), so nothing is
-   left to do here. */
+   nop nop" afterwards; 0 gives DX:AX = 0. The loader patches every
+   exported prologue when it loads a module, but for a self-loading
+   program's, whose loader calls this (loader.c, loader_patch_seg). */
+void loader_patch_seg(u16 sel);
+
 u32 KAPI PatchCodeHandle(u16 h)
 {
     u32 gh;
@@ -298,6 +300,7 @@ u32 KAPI PatchCodeHandle(u16 h)
     gh = GlobalHandle(h);
     if (!(u16)gh)
         return 0;
+    loader_patch_seg((u16)(gh >> 16));
     return gh;
 }
 

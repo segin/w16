@@ -4,6 +4,8 @@
 @tests/apps/app.lnk
 export TK78_EXP.1
 export TK78_LDREXP.2
+export TK78_LDRPRO.3
+export TK78_PRO.4
 option packcode=0
 segment type code moveable preload
 segment type data moveable preload

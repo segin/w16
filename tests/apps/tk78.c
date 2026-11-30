@@ -42,6 +42,20 @@ void FAR PASCAL tk78_exp(void)
 {
 }
 
+/* exported (ordinal 4, tk78.lnk) with the prologue a Windows compiler
+   gives an exported far procedure, push ds / pop ax / nop (this file is
+   compiled without one): whether KERNEL patches it in a segment the
+   program's loader loaded (tk78l.c late_eap) */
+void __declspec(naked) FAR PASCAL tk78_pro(void)
+{
+    __asm {
+        push ds
+        pop ax
+        nop
+        retf
+    }
+}
+
 static void text(const char *s)
 {
     WORD n = 0;

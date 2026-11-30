@@ -594,10 +594,11 @@ static int relocate_segment(module FAR *m, u16 fh, u16 i, u32 data_end)
    Internals", describe the same.)
    UNVERIFIED: entries that are not exported, and DLLs without DGROUP
    (left alone here). */
-static void patch_prologues(module FAR *m)
+static void patch_prologues(module FAR *m, u16 only)
 {
     ne_header FAR *h = NE_HDR(m);
-    u16 t = m->ne_sel, b;
+    u16 t = m->ne_sel, b, last = 0, w = 0;
+    u32 size = 0;
     int lib = (m->flags & NEF_LIBRARY) != 0;
     u16 dgroup = h->auto_data && h->auto_data <= m->seg_count
                  ? m->seg[h->auto_data - 1].sel : 0;
@@ -612,14 +613,27 @@ static void patch_prologues(module FAR *m)
             u16 segno = e[2], off = *(const u16 FAR *)(e + 3);
             u8 FAR *c;
             if (e[0] == NEB_CONSTANT || !(e[1] & NEE_EXPORTED) ||
-                segno < 1 || segno > m->seg_count ||
-                (MOD_SEG(m, segno - 1)->flags & NESEG_DATA) ||
-                (u32)off + 3 > gsize_of_sel(m->seg[segno - 1].sel))
+                segno < 1 || segno > m->seg_count || (only && segno != only) ||
+                (MOD_SEG(m, segno - 1)->flags & NESEG_DATA))
+                continue;
+            if (segno != last) {        /* (once a segment: the second
+                                           KERNEL audit, performance 16) */
+                last = segno;
+                size = gsize_of_sel(m->seg[segno - 1].sel);
+            }
+            if ((u32)off + 3 > size)
                 continue;
             c = MK_FP(m->seg[segno - 1].sel, off);
             if (!((c[0] == 0x8C && c[1] == 0xD8 && c[2] == 0x90) ||
                   (c[0] == 0x1E && c[1] == 0x58 && c[2] == 0x90)))
                 continue;
+            /* a loaded code segment through a data alias (its selector
+               cannot be written through: PatchCodeHandle) */
+            if (only) {
+                if (!w && (w = AllocCStoDSAlias(m->seg[segno - 1].sel)) == 0)
+                    return;
+                c = MK_FP(w, off);
+            }
             if (lib) {
                 c[0] = 0xB8;
                 c[1] = (u8)dgroup;
@@ -629,6 +643,30 @@ static void patch_prologues(module FAR *m)
             }
         }
     }
+    if (w)
+        FreeSelector(w);
+}
+
+/* PatchCodeHandle (kmisc2.c): the prologues of the segment whose
+   selector is sel, as patch_prologues does at load. A self-loading
+   program's loader calls it for the segments it loads: KERNEL patches
+   none of a self-loading program's segments itself (observed on 3.1,
+   TK78: an exported "push ds / pop ax / nop" in the loader segment and
+   in one the loader loaded stayed so until PatchCodeHandle, which made
+   both three NOPs; w16 patched them at load through their code
+   selectors, a fault on a processor that checks: the second KERNEL
+   audit, H2) */
+void loader_patch_seg(u16 sel)
+{
+    module FAR *m = module_of(sel);
+    u16 i;
+    if (!m)
+        return;
+    for (i = 0; i < m->seg_count; i++)
+        if (m->seg[i].sel && ((m->seg[i].sel ^ sel) & ~3u) == 0) {
+            patch_prologues(m, i + 1);
+            return;
+        }
 }
 
 /* ---- loading and freeing ---- */
@@ -1511,7 +1549,8 @@ static module FAR *load_body(const char FAR *name, const char *ext, int program,
         *err = LE_NOMEM;
         return load_fail(m, path, "out of memory");
     }
-    patch_prologues(m);
+    if (!(h.flags & NEF_SELFLOAD))      /* (its loader's: PatchCodeHandle) */
+        patch_prologues(m, 0);
     for (i = (h.flags & NEF_SELFLOAD) ? 1 : 0; i < h.seg_count; i++)
         if (!(MOD_SEG(m, i)->flags & NESEG_DATA))
             gset_code(m->seg[i].sel);

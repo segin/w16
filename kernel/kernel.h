@@ -172,6 +172,9 @@ u16  galias_code(u16 sel, u16 owner);
 void gfree_owner(u16 owner);
 u16  gowner(u16 h);
 u16  KAPI GlobalFix(u16 h);
+u16  KAPI GlobalFlags(u16 h);
+u16  KAPI AllocCStoDSAlias(u16 sel);
+u16  KAPI FreeSelector(u16 sel);
 u16  KAPI GlobalUnfix(u16 h);
 
 /* ---- local.c ---- */

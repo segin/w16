@@ -62,8 +62,10 @@
 #              shell on 3.1 (KRNL386), w16's KRNL286 and KRNL386 and w16's
 #              tree: what its BootApp gets (registers, the loader table,
 #              the module table, the file position) and what KERNEL's
-#              MyAlloc, EntryAddrProc and SetOwner give it; the logs the
-#              same but the "~" lines (selectors, sizes)
+#              MyAlloc, EntryAddrProc and SetOwner give it, and its
+#              exported prologues before and after PatchCodeHandle (KERNEL
+#              patches none at load); the logs the same but the "~" lines
+#              (selectors, sizes)
 #   mdistyle   TK75 (tests/apps/tk75.c) as the shell on 3.1 and on w16's
 #              tree: what WM_MDICREATE makes of the child's style (with
 #              and without MDIS_ALLCHILDSTYLES, hidden, maximised,
