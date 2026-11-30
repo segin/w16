@@ -328,9 +328,11 @@ static BOOL font_path(const char *value, char *path)
 }
 
 /* the .TTF that goes with a .FOT: the name its resource 204 holds (the
-   font file as CreateScalableFontResource was given it, tools/mkfot.py),
-   found as GDI finds it (OpenFile: a bare name in the current, Windows
-   and System directories, the PATH). 3.1 counts it in the size on disk
+   font file as CreateScalableFontResource was given it, tools/mkfot.py):
+   a bare name (a copied font's) in the System directory, where Control
+   Panel copied it (not the current directory first: after Add it is the
+   source's, which holds a file of that name: fnremtt), else through
+   OpenFile's search; a path as it is. 3.1 counts it in the size on disk
    wherever it is (fnaddttnc). */
 static BOOL ttf_of(const char *fot, char *ttf)
 {
@@ -347,7 +349,18 @@ static BOOL ttf_of(const char *fot, char *ttf)
     name[i] = 0;
     GlobalUnlock(g);
     GlobalFree(g);
-    if (!name[0] || OpenFile(name, &of, OF_EXIST) == HFILE_ERROR)
+    if (!name[0])
+        return FALSE;
+    for (i = 0; name[i] && name[i] != '\\' && name[i] != ':'; i++)
+        ;
+    if (!name[i]) {
+        char sys[160];
+        cpl_sysdir(sys, sizeof sys);
+        cpl_join(ttf, 160, sys, name);      /* (the callers' size) */
+        if (OpenFile(ttf, &of, OF_EXIST) != HFILE_ERROR)
+            return TRUE;
+    }
+    if (OpenFile(name, &of, OF_EXIST) == HFILE_ERROR)
         return FALSE;
     lstrcpy(ttf, of.szPathName);
     return TRUE;

@@ -1,0 +1,20 @@
+;! build THELP.EXE WINDOWS/WINHELP.EXE
+; Control Panel's own Help menu (the second CPL audit; as cphelp):
+; Contents, Search for Help On, then Control Panel closed (HELP_QUIT)
+blinktime 65535
+run CONTROL.EXE
+wait 5000
+mark 1
+menu h
+wait 500
+key 0D
+wait 1500
+mark 2
+menu h
+wait 500
+key 28
+key 0D
+wait 1500
+mark 3
+close
+wait 3000
