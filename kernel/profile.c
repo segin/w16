@@ -136,6 +136,9 @@ static int resolve(const char FAR *file, char *path)
         tmp[n++] = '\\';
     while (*file && n < sizeof rs_tmp - 1)
         tmp[n++] = *file++;
+    if (*file)
+        return 0;       /* (cut short it named another file: the second
+                           KERNEL audit, low 13) */
     tmp[n] = 0;
     return file_canon(tmp, path, &err);
 }
