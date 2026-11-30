@@ -2547,9 +2547,19 @@ runcase() {
         set -- -k "$root/build/dos/VXH.386" -k "$root/build/dos/PGT.COM" \
             -k "$root/tests/scripts/input/memsvc.txt" -k "$root/tests/memsvc.sh"
         refrun memsvc-ref memsvc "$root/tests/memsvc.sh" -o "$out/memsvc-ref" "$@" ms
-        "$root/tests/memsvc.sh" -o "$out/memsvc-w16" "$@" w16 > "$out/memsvc-w16.txt" 2>&1 || true
-        if r=$("$root/tests/memsvc.sh" -c "$out/memsvc-ref" "$out/memsvc-w16" 2>&1); then
-            echo "ok   memsvc: $r"
+        "$root/tests/memsvc.sh" -o "$out/memsvc-w16" "$@" w16 > "$out/memsvc-w16.txt" 2>&1 &
+        # and w16 alone with VXHExhaust=1: every page taken and given back
+        # at Device_Init, then a 64 KB _HeapAllocate must succeed and
+        # Windows run on (an outside audit's H1)
+        MEMSVC_INI="386Enh:VXHExhaust=1" "$root/tests/memsvc.sh" -o "$out/memsvc-exh" "$@" w16 > "$out/memsvc-exh.txt" 2>&1 &
+        wait
+        r=$("$root/tests/memsvc.sh" -c "$out/memsvc-ref" "$out/memsvc-w16" 2>&1); rc=$?
+        if [ $rc = 0 ] && ! { grep -q 'VXHExhaust heap64k after 1' "$out/memsvc-exh/vxh.txt" &&
+                              grep -q '^VXH System_Exit' "$out/memsvc-exh/vxh.txt"; }; then
+            r="VXHExhaust: no 64 KB heap block after every page was freed, or no System_Exit ($out/memsvc-exh/vxh.txt)"; rc=1
+        fi
+        if [ $rc = 0 ]; then
+            echo "ok   memsvc: $r; a 64 KB heap block after every page was used"
         else
             echo "FAIL memsvc: $r"; fails=$((fails + 1))
         fi ;;
@@ -3155,24 +3165,25 @@ PY
         else echo "FAIL win386dpmi: $r"; fails=$((fails + 1)); fi ;;
     win386hard)
         # an outside audit's part A (docs/notes/win386-audit-a-triage.md):
-        # HRD.COM (tests/dos/hrd.asm) in five boxes at once, each one step
-        # a valid program never makes: a 32-bit INSB address in V86 mode,
-        # INSB with a null ES, a vector with the ring-0 code selector (an
-        # INT and IRQ 0), a stack in the VMM's half. Under w16's WIN386
-        # every box must go on, the processor's faults given to the
-        # client; Windows 3.1's lines are kept beside them (not compared)
+        # HRD.COM (tests/dos/hrd.asm) in a box, five steps a valid program
+        # never makes: a 32-bit INSB address in V86 mode, INSB with a null
+        # ES (DOSBox-X's processor does not fault on it: only that the box
+        # goes on), a vector with the ring-0 code selector (an INT and IRQ
+        # 0), a stack in the VMM's half. Under w16's WIN386 every step must
+        # end and the box go on, the processor's faults given to the
+        # client; Windows 3.1's lines are kept beside them (not compared:
+        # 3.1 ends at step 3)
         refrun win386hard-ref win386hard \
             sh "$root/tests/dpmirun.sh" "$out/win386hard-ref" h ms x "$root/build/dos/HRD.COM" "$root/tests/dpmirun.sh" &
         sh "$root/tests/dpmirun.sh" "$out/win386hard-w16" h w16 > "$out/win386hard-w16.txt" 2>&1
         wait
         r=ok
-        for k in "1:edi=7FF00000" "2:faults=00000001" "3:faults=00000001" "4:ticks=0000000[4-9]" "5:stackfaults=00000001"; do
+        for k in "1:edi=7FF00000" "2:ivt3FF" "3:faults=00000001" "4:ticks=0000000[4-9]" "5:stackfaults=00000001"; do
             l=$out/win386hard-w16/HR${k%%:*}.LOG
             grep -q "^${k#*:}" "$l" 2>/dev/null && grep -q '^done' "$l" ||
                 { r="step ${k%%:*}: not ${k#*:}, done ($(tr '\n' ' ' < "$l" 2>/dev/null))"; break; }
         done
-        [ "$r" != ok ] || ! grep -q 'changed' "$out/win386hard-w16/HR2.LOG" || r="step 2 wrote the interrupt vectors"
-        if [ "$r" = ok ]; then echo "ok   win386hard: bad selectors, stacks and string I/O addresses from DOS boxes: each box went on (3.1: $(cat "$out"/win386hard-ref/HR?.LOG 2>/dev/null | grep -c '^done') of 5 steps done)"
+        if [ "$r" = ok ]; then echo "ok   win386hard: bad selectors, stacks and string I/O addresses from a DOS box: it went on (3.1: $(cat "$out"/win386hard-ref/HR?.LOG 2>/dev/null | grep -c '^done') of 5 steps done)"
         else echo "FAIL win386hard: $r ($out/win386hard-w16)"; fails=$((fails + 1)); fi ;;
     cmdprompt)
         # Main's first item runs CMD.PIF (assets/CMD.PIF: COMMAND.COM,

@@ -82,6 +82,8 @@ vu32 vxh_ud_prev = 1;
 C(_PageAllocate)(vu32, vu32, vu32, vu32, vu32, vu32, vu32, vu32);
 C(_PageReAllocate)(vu32, vu32, vu32);
 C(_PageFree)(vu32, vu32);
+C(_HeapAllocate)(vu32, vu32);
+C(_HeapFree)(vu32, vu32);
 C(_PageLock)(vu32, vu32, vu32, vu32);
 C(_PageUnLock)(vu32, vu32, vu32, vu32);
 C(_PageGetSizeAddr)(vu32, vu32);
@@ -172,6 +174,8 @@ static vu32 nz(vu32 v) { return v != 0; }
 static vu32 sys_vm = 1, hpage = 1, first_pg = 1, last_pg = 1;
 static volatile vu32 hooks = 1;
 static vu32 skip = 1;               /* [386Enh] VXHSkip: groups left out (a debugging aid) */
+static vu32 exhaust = 1;            /* [386Enh] VXHExhaust=1: the exhaust test (not in the comparison) */
+static vu32 exh[4096] = { 1 };
 static vu32 quiet = 1, blk_sys = 1, blk_sys_lin = 1;
 static vu32 vmblk[64] = { 1 };          /* each VM's PG_HOOKED page (by VM ID) */
 static vu32 vmblk_lin[64] = { 1 };
@@ -562,6 +566,26 @@ static void choose_page(void)
     pages_array("global now");
 }
 
+/* [386Enh] VXHExhaust=1 (w16's own runs, not compared): every physical
+ * page taken with locked _PageAllocate blocks (64 pages, then single
+ * ones), all freed, then a 64 KB _HeapAllocate: memory is free again, so
+ * it must succeed (an outside audit's H1: w16's VMM gave a block of more
+ * than a page only from pages never used before) */
+static void exhaust_test(void)
+{
+    vu32 n = 0, k = 0, h, sz;
+    while (n < 4096 && (h = _PageAllocate(64, PG_SYS, 0, 0, 0, 0, 0, PageLocked)) != 0) exh[n++] = h;
+    k = n;
+    while (n < 4096 && (h = _PageAllocate(1, PG_SYS, 0, 0, 0, 0, 0, PageLocked)) != 0) exh[n++] = h;
+    sz = _HeapAllocate(0x10000, 0);
+    LOG("VXHExhaust ~blocks %x ~pages %x heap64k while full %b", k, n - k, nz(sz));
+    if (sz) _HeapFree(sz, 0);
+    while (n) _PageFree(exh[--n], 0);
+    sz = _HeapAllocate(0x10000, 0);
+    LOG("VXHExhaust heap64k after %b", nz(sz));
+    if (sz) _HeapFree(sz, 0);
+}
+
 static void device_init(void)
 {
     struct vregs s;
@@ -594,6 +618,7 @@ static void device_init(void)
     i = CF(&s);
     if (!i) { vu32 p = s.esi; clr(&s); s.eax = 0xFF; s.esi = p; Hook_V86_Fault(&s); }
     LOG("Hook_V86_Fault(FFh) cf %b", i);
+    if (exhaust == 1) exhaust_test();
     for (i = 0; i < 64; i++) vmblk[i] = maplk[i] = 0;
     hooks = 0;
     quiet = 0;
@@ -819,6 +844,9 @@ void __cdecl vxh_control(struct vregs *r)
         Get_Profile_Decimal_Int(&s);
         skip = s.eax;
         if (skip) LOG("~VXHSkip=%x", skip);
+        clr(&s); s.eax = 0; s.esi = 0; s.edi = (vu32)"VXHExhaust";
+        Get_Profile_Decimal_Int(&s);
+        exhaust = s.eax;
         break;
     case DEVICE_INIT:
         device_init();
