@@ -325,12 +325,19 @@ void dos_pm(struct cregs *r)
         }
         if (al == 0x0C || al == 0x0D) {
             /* the parameter block, 256 bytes at most, in and out as it
-             * was (the track I/O forms above) */
-            u8 *d = cptr(r, r->ds, r->edx, 256, 1);
+             * was (the track I/O forms above): as much of it as the
+             * client's segment and pages hold (a small block near the end
+             * of either failed: an outside audit, M8), back only when the
+             * call succeeded */
+            u32 n = 256;
+            u8 *d;
+            if (!cur_vm->client32 && (DX(r) + n) > 0x10000) n = 0x10000 - DX(r);
+            d = cptr(r, r->ds, r->edx, 1, 1);
             if (!d) { bad_ptr(r); return; }
-            memcpy((void *)XB, d, 256);
+            if (!cptr(r, r->ds, r->edx, n, 1)) n = 4096 - ((u32)d & 0xFFF) < n ? 4096 - ((u32)d & 0xFFF) : n;
+            memcpy((void *)XB, d, n);
             call21(r, XSEG, 0, 0, 0, 0, K_DX);
-            memcpy(d, (void *)XB, 256);
+            if (!(r->eflags & EFL_CF)) memcpy(d, (void *)XB, n);
             return;
         }
         break;
@@ -489,7 +496,11 @@ void disk_pm(struct cregs *r, int vec)
     if (!max) max = 1;
     do {
         n = count - done < max ? count - done : max;
-        if (vec == 0x26) memcpy((void *)XB, cl_ptr(bsel, boff + done * SECTOR, n * SECTOR, 0), n * SECTOR);
+        if (vec == 0x26) {
+            u8 *src = cptr(r, bsel, boff + done * SECTOR, n * SECTOR, 0);
+            if (!src) { bad_ptr(&pm); *r = pm; return; }
+            memcpy((void *)XB, src, n * SECTOR);
+        }
         v = pm;
         v.ss = 0; v.esp = 0;
         v.ds = XSEG; v.es = 0; v.fs = v.gs = 0;
@@ -507,7 +518,15 @@ void disk_pm(struct cregs *r, int vec)
         }
         v86_int(&v, vec);
         if (v.eflags & EFL_CF) break;
-        if (vec == 0x25) memcpy(cl_ptr(bsel, boff + done * SECTOR, n * SECTOR, 1), (void *)XB, n * SECTOR);
+        if (vec == 0x25) {
+            /* (as the check above: present and ring 3's, written at ring
+             * 0 also where read-only, cptr. Before, a read-only page gave
+             * cl_ptr's NULL and the sectors went over the interrupt
+             * vectors at linear 0: an outside audit, H6) */
+            u8 *dst = cptr(r, bsel, boff + done * SECTOR, n * SECTOR, 1);
+            if (!dst) { bad_ptr(&pm); *r = pm; return; }
+            memcpy(dst, (void *)XB, n * SECTOR);
+        }
         done += n;
     } while (done < count);
     *r = pm;
