@@ -14,8 +14,14 @@
  * modules (the files named in C:\VT\MODS.TXT, if any: their versions),
  * audit (the VER audit's cases: malformed blocks and NE headers, NULL
  * pointers, VerInstallFile's corners; files in C:\VT\AUD).
+ * corners (c: the second audit's: a temporary file that cannot be
+ * created, LZEXPAND's handles all taken, long names and the case rule in
+ * VerQueryValue's path).
  * C:\VRP.ARG (the shell has no arguments) names the sections to run
- * (letters: e r s q l f i m a; default all).
+ * (letters: e r s q l f i m a c; default all). Explorations, not
+ * compared, only when named: k (KERNEL's GetModuleHandle), t (stack
+ * depth of each function), p (marks for [w16] int21log=1's INT 21h
+ * counts), o (out of memory; Standard mode).
  *
  * Sources: Windows 3.1 SDK, Programmer's Reference Vol. 2 (the Ver*
  * functions, GetFileResource*, OpenFile), Vol. 1 ch. 9 (installation);
@@ -23,6 +29,7 @@
  */
 #include <windows.h>
 #include <ver.h>
+#include <lzexpand.h>
 
 static const char logname[] = "C:\\VRP.LOG";
 static char line[700];
@@ -1706,9 +1713,429 @@ static void t_mods(void)
     }
 }
 
+/* ---- the corners of the second VER audit: a temporary file that
+   cannot be created, LZEXPAND out of handles, long names in
+   VerQueryValue's path, the case rule of its names ---- */
+
+/* a block of a root ("R") and one child, its key klen bytes of key */
+static void mkblk(BYTE FAR *b, const char *key, int klen)
+{
+    unsigned c = 8, v, i;
+    fill(b, 0, 2048);
+    b[4] = 'R';
+    for (i = 0; i < (unsigned)klen; i++)
+        b[c + 4 + i] = key[i];
+    v = (c + 4 + klen + 1 + 3) & ~3;
+    b[v] = 'v';
+    *(WORD FAR *)(b + c) = v + 2 - c;
+    *(WORD FAR *)(b + c + 2) = 2;
+    *(WORD FAR *)b = (WORD)(v + 2);
+}
+
+static void rep(char *d, int c, int n)
+{
+    while (n-- > 0)
+        *d++ = (char)c;
+    *d = 0;
+}
+
+static void lq(const char *what, const char *path)
+{
+    void FAR *v = (void FAR *)MAKELP(0x1234, 0x5678);
+    UINT len = 0xBEEF;
+    BOOL r = VerQueryValue(buf2, path, &v, &len);
+    lg("  %s = %d off %ld len %u", (LPSTR)what, r,
+       v == (void FAR *)MAKELP(0x1234, 0x5678) ? -99999L :
+       (long)OFFSETOF(v) - (long)OFFSETOF(buf2), len);
+}
+
+static void t_corner(void)
+{
+    static const int lens[] = { 8, 64, 127, 128, 129, 254, 255, 256, 257, 258, 300, 511,
+                                512, 1000, 0 };
+    static const char *const pairs[] = {
+        "a-b", "ab", "ab", "a-b", "\xC6", "AE", "\xDF", "ss", "\x8A", "\x9A", "\x9F", "\xFF",
+        "\xE9", "\xC9", "\xD7", "\xF7", "a b", "ab", "'ab", "ab", "\xC0", "A", "\xE0", "\xC0",
+        "\xFE", "\xDE", "Ab\xE7", "aB\xC7", "x\xFF", "X\x9F", 0 };
+    static char key[1100], path[1100];
+    char tmp[300], w[80];
+    HFILE lz[20];
+    OFSTRUCT of;
+    HFILE h;
+    DWORD r, hd;
+    int i, k, n;
+    fill(tmp, 0x55, sizeof tmp);        /* the bytes after a name: logged */
+    lg("== corners");
+    /* a temporary file that cannot be created: on DOSBox's Z: (MS-DOS
+       error 2 there), in the full root directory of B: (tests/scripts/
+       mkfloppy.py --fullroot), forced with no temporary name */
+    clean();
+    h = OpenFile("Z:\\TEMP.000", &of, OF_CREATE | OF_WRITE);
+    lg(" OpenFile(Z:\\TEMP.000, OF_CREATE) = %d err %u", h, of.nErrCode);
+    if (h != HFILE_ERROR)
+        _lclose(h);
+    tmp[0] = 0;
+    vi(0, "V310.DLL", "T.DLL", "C:\\VT\\SRC", "Z:\\", "Z:\\", tmp, 144);
+    tmp[0] = 0;
+    vi(VIFF_FORCEINSTALL, "V310.DLL", "T.DLL", "C:\\VT\\SRC", "Z:\\", "C:\\VT\\DST", tmp, 144);
+    lstrcpy(tmp, "NOTHERE.TMP");
+    vi(VIFF_FORCEINSTALL, "V310.DLL", "T.DLL", "C:\\VT\\SRC", "Z:\\", "C:\\VT\\DST", tmp, 144);
+    if (dos_getattr("B:\\FULL000.TXT") >= 0) {
+        h = OpenFile("B:\\TEMP.000", &of, OF_CREATE | OF_WRITE);
+        lg(" OpenFile(B:\\TEMP.000, OF_CREATE) = %d err %u", h, of.nErrCode);
+        if (h != HFILE_ERROR) {
+            _lclose(h);
+            dos_unlink("B:\\TEMP.000");
+        }
+        tmp[0] = 0;
+        vi(0, "V310.DLL", "T.DLL", "C:\\VT\\SRC", "B:\\", "B:\\", tmp, 144);
+        tmp[0] = 0;
+        vi(VIFF_FORCEINSTALL, "V310.DLL", "T.DLL", "C:\\VT\\SRC", "B:\\", "C:\\VT\\DST", tmp, 144);
+    } else
+        lg(" (no full B:)");
+    /* a destination directory that is a drive alone: its current
+       directory (D:'s set to \VT\DST) */
+    if (hasd) {
+        dos_chdir("D:\\VT\\DST");
+        clean();
+        tmp[0] = 0;
+        vi(0, "V310.DLL", "T.DLL", "C:\\VT\\SRC", "D:", "D:", tmp, 144);
+        lg("  D:\\T.DLL %d, D:\\TEMP.000 %d", dos_getattr("D:\\T.DLL"),
+           dos_getattr("D:\\TEMP.000"));
+        place("V300.DLL", "D:\\VT\\DST", "T.DLL");
+        tmp[0] = 0;
+        vi(0, "V310.DLL", "T.DLL", "C:\\VT\\SRC", "D:", "D:", tmp, 144);
+        lg("  D:\\T.DLL %d, D:\\TEMP.000 %d", dos_getattr("D:\\T.DLL"),
+           dos_getattr("D:\\TEMP.000"));
+        /* VerFindFile with "D:" for the application's directory: the
+           copy in D:'s current directory, and one in D:\ only */
+        {
+            char cur[200], dst[200];
+            UINT cl = sizeof cur, dl = sizeof dst, fr;
+            fr = VerFindFile(0, "T.DLL", windir, "D:", cur, &cl, dst, &dl);
+            lg("  VerFindFile(T.DLL, D:) = %X cur \"%s\" %u dest \"%s\" %u", fr, (LPSTR)cur, cl,
+               (LPSTR)dst, dl);
+            place("V300.DLL", "D:", "TD.DLL");
+            cl = sizeof cur, dl = sizeof dst;
+            fr = VerFindFile(0, "TD.DLL", windir, "D:", cur, &cl, dst, &dl);
+            lg("  VerFindFile(TD.DLL, D:) = %X cur \"%s\" %u dest \"%s\" %u", fr, (LPSTR)cur, cl,
+               (LPSTR)dst, dl);
+            dos_unlink("D:\\TD.DLL");
+        }
+        dos_setattr("D:\\T.DLL", 0);
+        dos_unlink("D:\\T.DLL");
+        dos_unlink("D:\\TEMP.000");
+        dos_chdir("D:\\");
+    }
+    clean();
+    /* LZEXPAND's 16 handles taken: a compressed source cannot be opened */
+    for (n = 0; n < 17; n++) {
+        lz[n] = LZOpenFile("C:\\VT\\SRC\\C400.DL_", &of, OF_READ);
+        if (lz[n] < 0)
+            break;
+    }
+    lg(" LZOpenFile: %d handles, then %d", n, n < 17 ? lz[n] : 0);
+    clean();
+    place("V310.DLL", "C:\\VT\\DST", "T.DLL");
+    tmp[0] = 0;
+    vi(0, "C400.DL_", "T.DLL", "C:\\VT\\SRC", "C:\\VT\\DST", "C:\\VT\\DST", tmp, 144);
+    clean();
+    place("V310.DLL", "C:\\VT\\DST", "T.DLL");
+    tmp[0] = 0;
+    vi(0, "V400.DLL", "T.DLL", "C:\\VT\\SRC", "C:\\VT\\DST", "C:\\VT\\DST", tmp, 144);
+    hd = 0xDEADBEEFL;
+    r = GetFileVersionInfoSize("C:\\VT\\GOOD.DL_", &hd);
+    lg(" GetFileVersionInfoSize(GOOD.DL_) = %ld handle %08lX", r, hd);
+    for (k = 0; k < n && k < 17; k++)
+        LZClose(lz[k]);
+    clean();
+    /* how much of the destination's resource is compared: an entry of
+       its Translation about X bytes into a resource of 60000 (VTRX1-6:
+       X = 1024, 4096, 8192, 16384, 32768, 59000) */
+    {
+        char pn[40];
+        for (i = 1; i <= 6; i++) {
+            wsprintf(pn, "VTRX%d.DLL", i);
+            icase(0, "VNEU.DLL", "T.DLL", pn, 0, tmp);
+        }
+    }
+    clean();
+    /* long names: a child's key of L bytes against paths of L-1, L, L+1 */
+    lg(" -- long keys");
+    for (i = 0; lens[i]; i++) {
+        int L = lens[i];
+        rep(key, 'A', L);
+        mkblk(buf2, key, L);
+        path[0] = '\\';
+        rep(path + 1, 'A', L);
+        wsprintf(w, "key A*%d, path A*%d", L, L);
+        lq(w, path);
+        rep(path + 1, 'a', L);
+        wsprintf(w, "key A*%d, path a*%d", L, L);
+        lq(w, path);
+        rep(path + 1, 'A', L - 1);
+        wsprintf(w, "key A*%d, path A*%d", L, L - 1);
+        lq(w, path);
+        rep(path + 1, 'A', L + 1);
+        wsprintf(w, "key A*%d, path A*%d", L, L + 1);
+        lq(w, path);
+        rep(path + 1, 'A', L - 1);
+        path[L] = 'B';
+        path[L + 1] = 0;
+        wsprintf(w, "key A*%d, path A*%d+B", L, L - 1);
+        lq(w, path);
+        lstrcat(path, "\\X");
+        wsprintf(w, "key A*%d, path A*%d+B\\X", L, L - 1);
+        lq(w, path);
+        rep(key, 'A', L - 1);
+        key[L - 1] = 'B';
+        mkblk(buf2, key, L);
+        rep(path + 1, 'A', L);
+        wsprintf(w, "key A*%d+B, path A*%d", L - 1, L);
+        lq(w, path);
+    }
+    /* which names are the same regardless of case */
+    lg(" -- case");
+    for (i = 0; pairs[i]; i += 2) {
+        mkblk(buf2, pairs[i], lstrlen(pairs[i]));
+        path[0] = '\\';
+        lstrcpy(path + 1, pairs[i + 1]);
+        lstrcpy(w, "key ");
+        lstrcat(w, shows((const BYTE *)pairs[i], lstrlen(pairs[i])));
+        lstrcat(w, " path ");
+        lstrcat(w, shows((const BYTE *)pairs[i + 1], lstrlen(pairs[i + 1])));
+        lq(w, path);
+    }
+}
+
+/* ---- stack: how deep each function goes below its caller's SP (the
+   bytes it changed in a pattern laid below; interrupts may add to it, so
+   the least of three calls). Not compared: an exploration (VRP.ARG t). ---- */
+static WORD stk_sp;
+WORD getsp(void);
+#pragma aux getsp = "mov ax, sp" value [ax];
+
+static WORD stk_top(void)
+{
+    WORD top = *(WORD __near *)0x0A, s = getsp();
+    if (top < 16 || top >= s)
+        top = s - 12000;
+    return top + 16;
+}
+
+static void stk_fill(void)
+{
+    WORD s = getsp(), p;
+    for (p = stk_top(); p < s - 32; p++)
+        *(BYTE __near *)p = 0xA7;
+    stk_sp = s;
+}
+
+static WORD stk_used(void)
+{
+    WORD p = stk_top();
+    while (*(BYTE __near *)p == 0xA7)
+        p++;
+    return stk_sp - p;
+}
+
+static void stk_log(const char *what, WORD *d)
+{
+    WORD lo = d[0], hi = d[0];
+    int i;
+    for (i = 1; i < 3; i++) {
+        if (d[i] < lo)
+            lo = d[i];
+        if (d[i] > hi)
+            hi = d[i];
+    }
+    lg(" %s: %u bytes (max %u)", (LPSTR)what, lo, hi);
+}
+
+static void t_stack(void)
+{
+    WORD d[3];
+    int i;
+    DWORD h, n;
+    UINT len, cl, dl;
+    void FAR *v;
+    char cur[200], dst[200], tmp[300];
+    lg("== stack");
+    {
+        WORD s = getsp();
+        lg(" SP %04X, stack top %04X", s, *(WORD __near *)0x0A);
+    }
+#define STK(what, call, setup)                                                               \
+    for (i = 0; i < 3; i++) {                                                                \
+        setup;                                                                               \
+        stk_fill();                                                                          \
+        call;                                                                                \
+        d[i] = stk_used();                                                                   \
+    }                                                                                        \
+    stk_log(what, d);
+    STK("GetFileResourceSize", GetFileResourceSize("C:\\VT\\GOOD.DLL", MAKEINTRESOURCE(16),
+                                                   MAKEINTRESOURCE(1), &h), (void)0)
+    STK("GetFileResource", GetFileResource("C:\\VT\\GOOD.DLL", MAKEINTRESOURCE(16),
+                                           MAKEINTRESOURCE(1), 0, 400, buf), (void)0)
+    STK("GetFileVersionInfoSize", n = GetFileVersionInfoSize("C:\\VT\\GOOD.DLL", &h), (void)0)
+    STK("GetFileVersionInfo", GetFileVersionInfo("C:\\VT\\GOOD.DLL", h, n, buf), (void)0)
+    STK("GetFileVersionInfoSize compressed", GetFileVersionInfoSize("C:\\VT\\GOOD.DL_", &h),
+        (void)0)
+    STK("GetFileVersionInfo compressed", GetFileVersionInfo("C:\\VT\\GOOD.DL_", 0, n, buf),
+        (void)0)
+    GetFileVersionInfo("C:\\VT\\GOOD.DLL", 0, n, buf);
+    STK("VerQueryValue", VerQueryValue(buf, "\\StringFileInfo\\040904E4\\CompanyName", &v, &len),
+        (void)0)
+    STK("VerQueryValue Translation", VerQueryValue(buf, "\\VarFileInfo\\Translation", &v, &len),
+        (void)0)
+    STK("VerLanguageName", VerLanguageName(0x409, tmp, sizeof tmp), (void)0)
+    STK("VerFindFile", VerFindFile(0, "VFAPP.DLL", windir, "C:\\VT\\APP", cur, &cl, dst, &dl),
+        (cl = sizeof cur, dl = sizeof dst))
+    STK("VerFindFile shared", VerFindFile(VFFF_ISSHAREDFILE, "VFSYS.DLL", windir, "C:\\VT\\APP",
+                                          cur, &cl, dst, &dl), (cl = sizeof cur, dl = sizeof dst))
+    STK("VerFindFile not found", VerFindFile(0, "NOWHERE.DLL", windir, "", cur, &cl, dst, &dl),
+        (cl = sizeof cur, dl = sizeof dst))
+    STK("VerInstallFile differences",
+        VerInstallFile(0, "V300.DLL", "T.DLL", "C:\\VT\\SRC", "C:\\VT\\DST", "C:\\VT\\DST", tmp,
+                       &len),
+        (clean(), place("V310.DLL", "C:\\VT\\DST", "T.DLL"), len = sizeof tmp))
+    STK("VerInstallFile newer",
+        VerInstallFile(0, "V400.DLL", "T.DLL", "C:\\VT\\SRC", "C:\\VT\\DST", "C:\\VT\\CUR", tmp,
+                       &len),
+        (clean(), place("V310.DLL", "C:\\VT\\DST", "T.DLL"),
+         place("V310.DLL", "C:\\VT\\CUR", "T.DLL"), len = sizeof tmp))
+    STK("VerInstallFile compressed",
+        VerInstallFile(0, "C400.DL_", "T.DLL", "C:\\VT\\SRC", "C:\\VT\\DST", "C:\\VT\\DST", tmp,
+                       &len),
+        (clean(), place("V310.DLL", "C:\\VT\\DST", "T.DLL"), len = sizeof tmp))
+    STK("VerInstallFile forced",
+        VerInstallFile(VIFF_FORCEINSTALL, "V300.DLL", "T.DLL", "C:\\VT\\SRC", "C:\\VT\\DST",
+                       "C:\\VT\\DST", tmp, &len),
+        (clean(), place("V310.DLL", "C:\\VT\\DST", "T.DLL"), len = sizeof tmp))
+#undef STK
+    clean();
+}
+
+/* ---- INT 21h counts: marks (an _lopen of C:\VT\MARK.n, not there)
+   around single calls, for [w16] int21log=1's log. An exploration
+   (VRP.ARG p). ---- */
+static void mark(int n)
+{
+    char p[40];
+    OFSTRUCT of;
+    wsprintf(p, "C:\\VT\\MARK.%d", n);
+    OpenFile(p, &of, OF_EXIST);
+}
+
+static void t_perf(void)
+{
+    DWORD h, n;
+    UINT len, cl, dl;
+    void FAR *v;
+    char cur[200], dst[200], tmp[300];
+    lg("== perf");
+    mark(1);
+    n = GetFileVersionInfoSize("C:\\VT\\RICH.DLL", &h);
+    mark(2);
+    GetFileVersionInfo("C:\\VT\\RICH.DLL", h, n, buf);
+    mark(3);
+    VerQueryValue(buf, "\\StringFileInfo\\040704E4\\FileDescription", &v, &len);
+    mark(4);
+    clean();
+    place("V310.DLL", "C:\\VT\\DST", "T.DLL");
+    len = sizeof tmp;
+    mark(5);
+    VerInstallFile(0, "V400.DLL", "T.DLL", "C:\\VT\\SRC", "C:\\VT\\DST", "C:\\VT\\DST", tmp, &len);
+    mark(6);
+    clean();
+    place("V310.DLL", "C:\\VT\\DST", "T.DLL");
+    len = sizeof tmp;
+    mark(7);
+    VerInstallFile(0, "V300.DLL", "T.DLL", "C:\\VT\\SRC", "C:\\VT\\DST", "C:\\VT\\DST", tmp, &len);
+    mark(8);
+    cl = sizeof cur, dl = sizeof dst;
+    VerFindFile(0, "VFAPP.DLL", windir, "C:\\VT\\APP", cur, &cl, dst, &dl);
+    mark(9);
+    cl = sizeof cur, dl = sizeof dst;
+    VerFindFile(0, "NOWHERE.DLL", windir, "", cur, &cl, dst, &dl);
+    mark(10);
+    n = GetFileVersionInfoSize("C:\\VT\\MIXED.DLL", &h);
+    mark(11);
+    clean();
+    lg(" done");
+}
+
+/* ---- out of memory: the global heap filled with fixed blocks (which
+   discards whatever can be), then every other 64K block cut to 16K, so
+   that about 48K at most is free in one piece; VER's comparison of a
+   60000-byte version resource (VBIG) then has no room. An exploration
+   (VRP.ARG o; Standard mode). ---- */
+static HGLOBAL oom_h[1200];
+static int oom_n;
+
+static void oom_fill(void)
+{
+    DWORD sz;
+    int i, cut = 0;
+    oom_n = 0;
+    for (sz = 0xFFF0L; sz >= 32; sz >>= 1)
+        while (oom_n < 1200 && (oom_h[oom_n] = GlobalAlloc(GMEM_FIXED, sz)) != 0)
+            GlobalFix(oom_h[oom_n++]);
+    for (i = 0; i < oom_n && cut < 12; i += 2, cut++)
+        if (GlobalSize(oom_h[i]) >= 0xFFF0L)
+            GlobalReAlloc(oom_h[i], 0x4000, 0);
+}
+
+static void oom_free(void)
+{
+    while (oom_n) {
+        GlobalUnfix(oom_h[--oom_n]);
+        GlobalFree(oom_h[oom_n]);
+    }
+}
+
+static void oom_case(const char *src, const char *dpool)
+{
+    char tmp[300];
+    UINT len = sizeof tmp;
+    DWORD r, fr;
+    int nb;
+    HGLOBAL t;
+    clean();
+    place(dpool, "C:\\VT\\DST", "T.DLL");
+    tmp[0] = 0;
+    oom_fill();
+    fr = GetFreeSpace(0);
+    nb = oom_n;
+    t = GlobalAlloc(GMEM_MOVEABLE, 60064L);
+    if (t)
+        GlobalFree(t);
+    r = VerInstallFile(0, src, "T.DLL", "C:\\VT\\SRC", "C:\\VT\\DST", "C:\\VT\\DST", tmp, &len);
+    oom_free();
+    lg(" %s over %s (%d blocks, %ld free, 60064 bytes %s): %08lX tmp \"%s\" len %u", (LPSTR)src,
+       (LPSTR)dpool, nb, fr, (LPSTR)(t ? "there" : "not there"), r, (LPSTR)tmp, len);
+    lists();
+}
+
+static void t_oom(void)
+{
+    lg("== oom");
+    /* an older source over the big file; the big file over the same
+       version, and over itself; neither big */
+    oom_case("V300.DLL", "VBIG.DLL");
+    oom_case("VBIG.DLL", "V310.DLL");
+    oom_case("VBIG.DLL", "VBIG.DLL");
+    oom_case("V300.DLL", "V310.DLL");
+    oom_case("VBIG4.DLL", "V310.DLL");
+    /* both big, the source older: VIF_SRCOLD only if both were read */
+    oom_case("VBIG3.DLL", "VBIG.DLL");
+    oom_case("VBIG3.DLL", "VBIG.DLL");
+    clean();
+}
+
 int __cdecl __far tmain(void)
 {
-    static char arg[40] = "ersqlfima";
+    static char arg[40] = "ersqlfimac";
     HGLOBAL g1 = GlobalAlloc(GMEM_FIXED, 8192L), g2 = GlobalAlloc(GMEM_FIXED, 8192L);
     HFILE f;
     buf = (BYTE __far *)GlobalLock(g1);
@@ -1743,6 +2170,10 @@ int __cdecl __far tmain(void)
             case 'm': t_mods(); break;
             case 'k': t_kernel(); break;
             case 'a': t_audit(); break;
+            case 'c': t_corner(); break;
+            case 't': t_stack(); break;
+            case 'p': t_perf(); break;
+            case 'o': t_oom(); break;
             }
         }
     }

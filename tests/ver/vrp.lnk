@@ -2,3 +2,4 @@
 @tests/apps/app.lnk
 option stack=16k
 library ver.lib
+library lzexpand.lib

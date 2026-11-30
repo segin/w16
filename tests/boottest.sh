@@ -728,10 +728,11 @@
 #              as the shell with Microsoft's VER.DLL and with w16's, the
 #              logs compared section by section (tests/ver/vscen.sh,
 #              vcmp.py); parts s and 3: the reference install in Standard
-#              and 386 Enhanced mode, every section; x: the install section
-#              in DOSBox-X (which keeps read-only attributes); tree286 and
-#              tree386: w16's install tree alone under its KRNL286 / KRNL386
-#              at C:\WINDOWS (tests/ver/vtree.sh), Microsoft's VER.DLL there
+#              and 386 Enhanced mode, every section; x: the sections install
+#              and corners in DOSBox-X (which keeps read-only attributes);
+#              tree286 and tree386: w16's install tree alone under its
+#              KRNL286 / KRNL386 at C:\WINDOWS (tests/ver/vtree.sh),
+#              Microsoft's VER.DLL there
 #              against 3.1's own log and w16's against Microsoft's;
 #              mods: every file of the install tree read through both
 #              VER.DLLs, all ten version resources readable by 3.1's
@@ -5219,7 +5220,7 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
                 r="$part: $(grep -m1 'FAIL' "$d.txt" || echo 'no result') ($d)" ;;
         x)
             for l in ms w16; do
-                VRUN_X=1 VRUN_ARG=i "$root/tests/ver/vrun.sh" "$d/$l" "$l" > /dev/null 2>&1 || true
+                VRUN_X=1 VRUN_ARG=ic "$root/tests/ver/vrun.sh" "$d/$l" "$l" > /dev/null 2>&1 || true
                 grep -q '^VRP end' "$d/$l/vrp.log" 2>/dev/null || { r="x: no complete log from $l ($d/$l)"; break; }
             done
             [ "$r" = ok ] && { python3 "$root/tests/ver/vcmp.py" "$d/ms/vrp.log" "$d/w16/vrp.log" "$d/cmp" \

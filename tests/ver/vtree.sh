@@ -6,7 +6,7 @@
 # tree is put at C:\WINDOWS (tests/dropin.sh's DROPIN_TREEDIR), so that
 # the log compares with the reference install's as it is: the probe's
 # files (tests/ver/mkinputs.py) go to C:\VT, C:\WINDOWS and D:\VT;
-# C:\VT\PATH is on the PATH. OUTDIR/vrp.log is the log.
+# C:\VT\PATH is on the PATH; B: is a floppy whose root directory is full. OUTDIR/vrp.log is the log.
 # The boot test (case ver, parts tree286 and tree386) compares LIB ms's
 # log with tests/ver/vrun.sh's of 3.1, and LIB w16's with LIB ms's.
 #   usage: tests/ver/vtree.sh OUTDIR [ms|w16] [286|386]
@@ -21,6 +21,7 @@ dos=$root/build/dos
 mkdir -p "$out"
 rm -rf "$out/work" "$out/in" "$out/vrp.log" "$out/VRP.ARG"
 python3 "$root/tests/ver/mkinputs.py" "$out/in"
+python3 "$root/tests/scripts/mkfloppy.py" --fullroot "$out/in/full.img"
 set -- -f "$dos/VRP.EXE=VRP.EXE"
 for f in $(cd "$out/in/c" && find . -type f | sed 's|^\./||'); do
     set -- "$@" -f "$out/in/c/$f=$f"
@@ -35,7 +36,7 @@ for f in ${VTREE_FILES:-}; do set -- "$@" -f "$f"; done
 if [ "$k" = 386 ]; then set -- "$@" -3; fi
 # the probe started as C:\VRP.EXE, as tests/refrun.sh starts it (its
 # directory is one OpenFile searches)
-DROPIN_TREEDIR=WINDOWS DROPIN_DDRIVE=$out/in/d "$root/tests/dropin.sh" -T "$root/build/w16" \
+DROPIN_TREEDIR=WINDOWS DROPIN_DDRIVE=$out/in/d DROPIN_FLOPPY=$out/in/full.img "$root/tests/dropin.sh" -T "$root/build/w16" \
     -t "${VTREE_TIMEOUT:-400}" -o "$out/work" -c 'SET PATH=C:\VT\PATH;Z:\
 WIN /S /B' -i 'boot:shell=C:\VRP.EXE' "$@" > "$out/dropin.txt" 2>&1 || true
 if [ -f "$out/work/c/VRP.LOG" ]; then
