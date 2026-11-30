@@ -36,6 +36,7 @@ VDMAD_DDB:
         VXDCALL _vmm_get_cur_vm, 1, 1
         VXDCALL _vmm_crash_cur_vm, 1, 2Fh
         VXDCALL _vmm_hook_v86_int, 1, 41h
+        VXDCALL _vmm_simulate_io, 1, 94h
         VXDCALLC _vmm_alloc_cb_area, 1, 0A7h, 2
 
 extern _vdmad_link

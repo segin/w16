@@ -33,6 +33,7 @@ VSBD_DDB:
         SERVICES _vsbd_service, 2
 
         VXDCALL _vmm_install_io, 1, 96h
+        VXDCALL _vmm_simulate_io, 1, 94h
         VXDCALL _vmm_enable_local, 1, 98h
         VXDCALL _vmm_disable_local, 1, 9Ah
         VXDCALL _vmm_get_sys_vm, 1, 3

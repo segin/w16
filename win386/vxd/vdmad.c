@@ -61,6 +61,7 @@ void __cdecl vmm_get_sys_vm(struct vregs *r);
 void __cdecl vmm_get_cur_vm(struct vregs *r);
 void __cdecl vmm_crash_cur_vm(struct vregs *r);
 void __cdecl vmm_hook_v86_int(struct vregs *r);
+void __cdecl vmm_simulate_io(struct vregs *r);
 vu32 __cdecl vmm_alloc_cb_area(vu32 size, vu32 flags);
 extern char vdmad_io[], vdmad_def[], vdmad_vds[];
 #pragma aux vdmad_io "*"
@@ -399,6 +400,7 @@ static void changed(vu32 vm, vu32 c, vu32 ebp)
 
 /* ---- the ports ---- */
 #define IO_OUTPUT 0x04
+#define IO_STRING 0x20
 
 /* the address the VM reads back of channel c: its own while the channel
  * runs for it, from the physical controller's progress */
@@ -560,6 +562,10 @@ static void port_out(vu32 vm, vu32 port, vu32 val, vu32 ebp)
 /* the I/O handler: EBX the VM, ECX the type, EDX the port, EAX the data */
 void __cdecl vdmad_iohandler(struct vregs *r)
 {
+    /* INS/OUTS: the VMM's Simulate_IO, which calls this handler again for
+     * each element with its plain type (before, a string was taken for
+     * one byte, EAX's) */
+    if (r->ecx & IO_STRING) { vmm_simulate_io(r); return; }
     if ((r->ecx & 0x18) == 0) {
         if (r->ecx & IO_OUTPUT) port_out(r->ebx, r->edx & 0xFFFF, r->eax, r->ebp);
         else r->eax = (r->eax & ~0xFFu) | port_in(r->ebx, r->edx & 0xFFFF);

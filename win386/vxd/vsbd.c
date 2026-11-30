@@ -47,6 +47,7 @@
 #include "w16vxd.h"
 
 void __cdecl vmm_install_io(struct vregs *r);
+void __cdecl vmm_simulate_io(struct vregs *r);
 void __cdecl vmm_enable_local(struct vregs *r);
 void __cdecl vmm_disable_local(struct vregs *r);
 void __cdecl vmm_get_sys_vm(struct vregs *r);
@@ -145,6 +146,10 @@ static void contention(vu32 vm)
 void __cdecl vsbd_iohandler(struct vregs *r)
 {
     vu32 vm = r->ebx, out = r->ecx & 4;
+    /* a word, a dword or a string (OUT DX,AX to the mixer's index and
+     * data ports, say): the VMM's Simulate_IO, which calls this handler
+     * for each byte (before, only the low byte went to the card) */
+    if (r->ecx & 0x38) { vmm_simulate_io(r); return; }
     if (!owner) set_owner(vm);
     if (owner != vm) {
         contention(vm);
