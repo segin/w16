@@ -771,6 +771,10 @@ static void link_log(const char *s)
 {
     trace("%s", s);
 }
+static int link_user_ok(vu32 lin, vu32 len, int write)
+{
+    return lin_user_ok(lin, len, write);
+}
 static void link_ldt_user(void)
 {
     make_user((u32)ldt, ldt_limit + 1);
@@ -881,6 +885,7 @@ void vxd_init(void)
             l->window_end_pde = (W386_VMM_LIN + ((info->xms_size + 0x3FFFFFu) & ~0x3FFFFFu)) >> 22;
             l->trace = info->trace;
             l->ldt_user = link_ldt_user;
+            l->user_ok = link_user_ok;
         }
     for (i = 0; i < ndevs; i++)                     /* REBOOT's link (w16vxd.h) */
         if (devs[i]->device_id == 9 && devs[i]->ref_data) reboot_link_of(devs[i]->ref_data);
