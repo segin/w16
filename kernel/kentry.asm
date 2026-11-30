@@ -1663,7 +1663,8 @@ GETEXEPTR:
         push bx
         push dx
         push ds
-        mov ax, DGROUP
+        push es                         ; (the C below may change ES: the
+        mov ax, DGROUP                  ; second KERNEL audit, medium 9)
         mov ds, ax
         push word [bp + 6]
         call far GETEXEPTRC             ; (pascal: takes its argument)
@@ -1680,8 +1681,9 @@ GETEXEPTR:
         or dx, 3
         cmp bx, dx
         jne .task
-        mov es, ax                      ; a task handle: AX = CX = 0, DX = ES = it
-        mov dx, ax
+        mov dx, ax                      ; a task handle: AX = CX = 0, DX = ES = it
+        add sp, 2
+        mov es, ax
         pop ds
         add sp, 2                       ; (DX not restored)
         pop bx
@@ -1689,10 +1691,14 @@ GETEXEPTR:
         xor cx, cx
         pop bp
         retf 2
-.task:  mov es, ax                      ; the task the handle belongs to
+.task:  add sp, 2
+        mov es, ax                      ; the task the handle belongs to
         jmp .done
-.mod:   jcxz .done                      ; nothing: ES kept
+.mod:   jcxz .none                      ; nothing: ES kept
+        add sp, 2
         mov es, cx                      ; an hModule: itself
+        jmp .done
+.none:  pop es
 .done:  mov ax, cx
         pop ds
         pop dx
