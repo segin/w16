@@ -1,0 +1,22 @@
+; Program Manager: a new program item in the active group (File > New,
+; Program Item, "probe", notepad.exe), then Windows ended (File > Exit
+; Windows, OK): the group file is written in the display's mode
+settle 40 3
+shot 00-boot
+key alt+f
+key n
+settle 10 2
+key Return
+settle 10 2
+typex probe
+key Tab
+typex notepad.exe
+key Return
+settle 20 3
+shot 01-added
+key alt+f
+key x
+settle 10 2
+shot 02-exitbox
+key Return
+waitexit 60

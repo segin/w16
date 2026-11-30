@@ -577,8 +577,8 @@ static LPSTR to_device(const picture FAR *pic, WORD FAR *cband, WORD FAR *cbxor)
     out[5] = (BYTE)(pic->cx >> 8);
     out[6] = (BYTE)pic->cy;
     out[7] = (BYTE)(pic->cy >> 8);
-    out[8] = (BYTE)b.bmWidthBytes;
-    out[9] = (BYTE)(b.bmWidthBytes >> 8);
+    out[8] = (BYTE)arow;                /* the AND mask's row bytes, as */
+    out[9] = (BYTE)(arow >> 8);         /* USER's (and 3.1's) at any depth */
     out[10] = b.bmPlanes;
     out[11] = b.bmBitsPixel;
     for (y = 0; y < pic->cy; y++)

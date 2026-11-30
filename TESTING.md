@@ -164,7 +164,12 @@ its HD modes, `-d` DOSBox 0.74; on the reference install with Microsoft's
 GDI and USER, `-T` on w16's tree; the screen's size checked, probe SV1's
 log kept; `-X` runs an input script instead; `XVFB_SCREEN` makes the
 virtual display big enough for 1920x1080; the boot-test cases `svga`,
-`svgatree`, `svgados`, `svgacpl`),
+`svgatree`, `svgados`, `svgacpl`, `pmformat`),
+`tests/pmformat.sh OUTDIR` (Program Manager's group files across display
+modes on w16's tree: an item added at 24 bits per pixel, then VGA, an
+item added at 8, then 24; every group file in each session's format, as
+3.1 converts them, and the same with Microsoft's PROGMAN.EXE on the tree;
+`tools/grpdump.py -f BITS,PLANES` checks a file's format),
 `tests/grabber3cmp.sh` (w16's VGA.3GR against Microsoft's, 386 Enhanced mode),
 `tests/installers.sh OUTDIR [NAME...]` (third-party Windows 3.x
 installers on w16's install tree in 386 Enhanced mode, driven by keys

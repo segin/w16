@@ -110,10 +110,8 @@ def checksum(b):
     b = bytearray(b)
     b[4:6] = b'\0\0'
     s = 0
-    for i in range(0, len(b) - 1, 2):
+    for i in range(0, len(b) - 1, 2):      # an odd last byte left out (3.1)
         s += b[i] | b[i + 1] << 8
-    if len(b) & 1:
-        s += b[-1]
     struct.pack_into('<H', b, 4, -s & 0xFFFF)
     return b
 

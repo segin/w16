@@ -5,21 +5,23 @@
  * the original Program Manager (offsets in bytes, little-endian):
  *   00  "PMCC"
  *   04  checksum: makes the 16-bit word sum of the file zero (an odd
- *       final byte is summed as a word with a zero high byte)
+ *       final byte is not summed: see checksum)
  *   06  cbGroup: size of the group data (tags excluded)
  *   08  nCmdShow of the group window
  *   0A  rcNormal: window rectangle in MDI client coordinates
  *   12  ptMin: position when minimized (-1,-1 = not set)
  *   16  pName: offset of the group name
- *   18  cxIcon, cyIcon (32, 32), then bytes 01 04 and a word 0000
- *       (preserved; their meaning is not yet known)
+ *   18  cxIcon, cyIcon (32, 32), then the cached icons' format: bits
+ *       per pixel and planes as bytes (VGA 01 04, 24 bits 18 01: see
+ *       needs_convert), and a word 0000 (preserved)
  *   20  cItems: number of item slots
  *   22  rgiItems[cItems]: item offsets, 0 = empty slot
  * Item record (24 bytes): x, y (position in client coordinates), iIcon,
  *   cbHeader, cbANDPlane, cbXORPlane, pHeader, pANDPlane, pXORPlane,
  *   pName, pCommand, pIconPath. The icon header is 12 bytes: hotspot x,
- *   y, cx, cy, row bytes, planes, bits per pixel; the bits are in the
- *   display driver's format (VGA: 4 planes of 1 bit).
+ *   y, cx, cy, row bytes (the AND mask's, 4 at any depth), planes,
+ *   bits per pixel; the bits are in the display driver's format (VGA: 4
+ *   planes of 1 bit; 24 bits: 1 plane, 96 bytes a row).
  * Layout of a file Program Manager writes: header, rgiItems, group name,
  *   then for each item its record, name, command, icon path, icon header,
  *   AND bits and XOR bits.
@@ -81,6 +83,10 @@ typedef struct item {
     HICON hicon;
     BOOL own_icon;
     WORD lorder;                        /* place in a DDE request's list */
+    BOOL late;                          /* icon bits after the records */
+    WORD iorder;                        /* their order there */
+    WORD rec;                           /* serialize: the record's offset */
+    BOOL written;                       /* serialize: late bits written */
     int tw, th;                         /* its title's text size; th 0: not
                                            measured since the name was set */
 } item;
@@ -108,15 +114,31 @@ typedef struct group {
     WORD replaced_z;
     LPSTR path;                         /* the .GRP file, as PROGMAN.INI names it */
     LPSTR full;                         /* its full name (NULL: path is) */
+    BOOL rewrite;                       /* converted on loading: write it */
 } group;
 
 static group FAR *first;
 
 static void remove_item(HWND hwnd, group FAR *g, item FAR *t);
+static BOOL fetch_bits(item FAR *t, const char FAR *name, int index);
 static HFONT title_font;
 static HICON def_icon;
 static char cls_group[] = "PMGroup";
+/* a new group's header bytes 18h..1Fh: the icon size, then the display's
+   bits per pixel and planes (display_format) */
 static const BYTE new_hdr18[8] = { 32, 0, 32, 0, 1, 4, 0, 0 };
+
+/* The display's bits per pixel and planes, as group files keep them
+   (header bytes 1Ch, 1Dh; each icon header's last two bytes, the other
+   way round). Observed on Windows 3.1 at 4 (VGA: 1, 4), 8, 16 and 24 bits
+   per pixel (8, 1; 16, 1; 24, 1). */
+static void display_format(BYTE FAR *bits, BYTE FAR *planes)
+{
+    HDC dc = GetDC(NULL);
+    *bits = (BYTE)GetDeviceCaps(dc, BITSPIXEL);
+    *planes = (BYTE)GetDeviceCaps(dc, PLANES);
+    ReleaseDC(NULL, dc);
+}
 
 /* ---- little helpers ---- */
 
@@ -150,13 +172,15 @@ static BOOL str_ok(const BYTE FAR *p, WORD size, WORD off)
     return FALSE;
 }
 
+/* The 16-bit sum of the file's words. An odd last byte is left out
+   (observed, ARCHITECTURE.md 9.6: 3.1 took an odd-sized file whose last
+   byte was 79h only with the checksum made without it; summed as a low
+   byte or as a high byte, the file was invalid or damaged). */
 static WORD checksum(const BYTE FAR *p, WORD size)
 {
     WORD sum = 0, i;
     for (i = 0; i + 1 < size; i += 2)
         sum += rd16(p, i);
-    if (size & 1)
-        sum += p[size - 1];
     return sum;
 }
 
@@ -295,6 +319,7 @@ static void data_append(group FAR *g, item FAR *t)
         pp = &(*pp)->dnext;
     t->dnext = NULL;
     *pp = t;
+    t->late = FALSE;                    /* the whole item at the end */
     t->lorder = 0x7FFF - g->nadded++;
 }
 
@@ -379,8 +404,16 @@ static LPSTR dup_at(const BYTE FAR *p, WORD off)
    header's size asks for, a tag running past the file, and tags without
    their closing FFFFh record (one shorter than its own 6 bytes hangs
    3.1; w16 calls it damaged too). It takes a group name past cbGroup
-   (read from the tags) and icon blocks that overlap. */
-static BOOL valid_file(const BYTE FAR *p, WORD fsize)
+   (read from the tags) and icon blocks that overlap.
+   The icon bits' size (observed, ARCHITECTURE.md 9.6): their header's
+   row bytes x height x planes, its bits per pixel left out (the row
+   bytes are the AND mask's, 4 at any depth: so 128 bytes pass for a
+   24-bit icon); an AND mask a byte short passes. Only icons that are used as they are
+   are checked (icons true): at VGA's planes, in a group whose header
+   names the display's format. 3.1 converts the others (needs_convert):
+   on SVGA.DRV at 24 bits per pixel a 24-bit item's 127 bytes were
+   converted, not called damaged. */
+static BOOL valid_file(const BYTE FAR *p, WORD fsize, BOOL icons)
 {
     WORD size, n, slot, at;
     if (fsize < HDR_SIZE || p[0] != 'P' || p[1] != 'M' || p[2] != 'C' || p[3] != 'C' ||
@@ -392,18 +425,16 @@ static BOOL valid_file(const BYTE FAR *p, WORD fsize)
         !str_ok(p, fsize, rd16(p, 0x16)))
         return FALSE;
     for (slot = 0; slot < n; slot++) {
-        WORD it = rd16(p, HDR_SIZE + 2 * slot), cx, cy;
+        WORD it = rd16(p, HDR_SIZE + 2 * slot), cy;
         if (!it)
             continue;
         if (it > size - ITEM_SIZE || !str_ok(p, size, rd16(p, it + 18)) ||
             !str_ok(p, size, rd16(p, it + 20)))
             return FALSE;
-        if (rd16(p, it + 6) >= 12 && (DWORD)rd16(p, it + 12) + 12 <= size) {
+        if (icons && rd16(p, it + 6) >= 12 && (DWORD)rd16(p, it + 12) + 12 <= size) {
             const BYTE FAR *h = p + rd16(p, it + 12);
-            cx = rd16(h, 4);
             cy = rd16(h, 6);
-            if (rd16(p, it + 8) < ((cx + 15UL) / 16) * 2 * cy ||
-                rd16(p, it + 10) < ((cx * (DWORD)h[11] + 15) / 16) * 2 * cy * h[10])
+            if (rd16(p, it + 10) < (DWORD)rd16(h, 8) * cy * h[10])
                 return FALSE;
         }
     }
@@ -421,14 +452,77 @@ static BOOL valid_file(const BYTE FAR *p, WORD fsize)
     return at == size;                  /* no tags at all */
 }
 
+/* Are g's cached icons for another display? Observed on Windows 3.1 on
+   SVGA.DRV and VGA (ARCHITECTURE.md 9.6; tests/pmformat.sh): a group
+   whose header names another format than the display's (bytes 1Ch, 1Dh)
+   is converted, whatever its items hold; at 8, 16 and 24 bits per pixel
+   so is one with any item whose cached bits are not the display's
+   format and size (a 24-bit icon's XOR bits a byte short too),
+   minimised or not. At VGA's
+   4 planes, a group whose header says VGA keeps items of other formats
+   as they are: 3.1 drew an 8- or 24-bit item's bits as garbage and
+   faulted in GDI on a 24-bit one cut short; w16 keeps them too but
+   shows the icon from its file (make_icon). */
+static BOOL needs_convert(group FAR *g)
+{
+    BYTE bits, planes;
+    WORD i;
+    display_format(&bits, &planes);
+    if (g->hdr18[4] != bits || g->hdr18[5] != planes)
+        return TRUE;
+    if (planes > 1)
+        return FALSE;
+    for (i = 0; i < g->nz; i++) {
+        item FAR *t = g->s[i];
+        const BYTE FAR *h = (const BYTE FAR *)t->icon;
+        if (!h || t->cbhdr < 12)
+            continue;
+        if (h[10] != planes || h[11] != bits ||
+            t->cbxor != ((rd16(h, 4) * (DWORD)bits + 15) / 16) * 2 * rd16(h, 6) * planes)
+            return TRUE;
+    }
+    return FALSE;
+}
+
+/* Convert g's cached icons to the display's format, as 3.1 does on
+   loading (observed): every item, in the slot order, gets its icon again
+   from its icon file (an icon that cannot be read: Program Manager's
+   own icon 6, the path kept, as DDE AddItem's); the header names the
+   display's format, and the file is written at once. Its layout then:
+   the items' records and strings as before, every icon's bits after
+   them in the slot order, items added later after those. */
+static void convert_icons(group FAR *g)
+{
+    WORD i;
+    display_format(&g->hdr18[4], &g->hdr18[5]);
+    for (i = 0; i < g->nz; i++) {
+        item FAR *t = g->s[i];
+        mem_free(t->icon);
+        t->icon = NULL;
+        t->cbhdr = t->cband = t->cbxor = 0;
+        if (!t->iconpath[0] || !fetch_bits(t, t->iconpath, t->iicon)) {
+            t->iicon = 6;
+            fetch_bits(t, "PROGMAN.EXE", 6);
+        }
+        t->late = TRUE;
+        t->iorder = i;
+    }
+    g->rewrite = TRUE;
+}
+
 static BOOL parse(group FAR *g, const BYTE FAR *p, WORD fsize)
 {
     WORD size, n, i, slot;
     item FAR * FAR *byslot;
     BOOL ok = FALSE;
 
-    if (!valid_file(p, fsize))
-        return FALSE;
+    {
+        BYTE bits, planes;
+        display_format(&bits, &planes);
+        if (!valid_file(p, fsize, planes > 1 && fsize > 0x1D &&
+                                  p[0x1C] == bits && p[0x1D] == planes))
+            return FALSE;
+    }
     size = rd16(p, 6);
     n = rd16(p, 0x20);
     /* the slot arrays (far pointers) fit one segment: past 16380 slots
@@ -485,6 +579,14 @@ static BOOL parse(group FAR *g, const BYTE FAR *p, WORD fsize)
             copy(t->icon, p + ph, t->cbhdr);
             copy(t->icon + t->cbhdr, p + pa, t->cband);
             copy(t->icon + t->cbhdr + t->cband, p + px, t->cbxor);
+            /* icon bits apart from their item, after the records (a
+               group converted to another display's format, see
+               convert_icons): written back there, in their order */
+            if (ph > rd16(p, it + 22) + (DWORD)s_len(t->iconpath) + 1 &&
+                ph > rd16(p, it + 20) + (DWORD)s_len(t->cmd) + 1) {
+                t->late = TRUE;
+                t->iorder = ph;
+            }
         } else {
             t->cbhdr = t->cband = t->cbxor = 0;
         }
@@ -543,6 +645,8 @@ static BOOL parse(group FAR *g, const BYTE FAR *p, WORD fsize)
             at += cb;
         }
     }
+    if (needs_convert(g))
+        convert_icons(g);
     for (i = 0; i < g->nz; i++)
         make_icon(g->z[i]);
     ok = TRUE;
@@ -553,6 +657,37 @@ out:
 
 /* ---- serializing ---- */
 
+/* Item t's icon bits at `at` (its record at rec). */
+static void put_icon(BYTE FAR *p, WORD at, WORD rec, item FAR *t)
+{
+    wr16(p, rec + 12, at);
+    wr16(p, rec + 14, at + t->cbhdr);
+    wr16(p, rec + 16, at + t->cbhdr + t->cband);
+    copy(p + at, t->icon, t->cbhdr + t->cband + t->cbxor);
+}
+
+/* The icon bits of the late items from `from` up to `to` (not included)
+   in the data order, at `at`, in their own order (iorder; the records
+   are written, t->rec holds each one's offset); returns the end. */
+static WORD put_late(BYTE FAR *p, WORD at, item FAR *from, item FAR *to)
+{
+    item FAR *t, FAR *best;
+    for (;;) {
+        best = NULL;
+        for (t = from; t && t != to; t = t->dnext)
+            if (t->late && !t->written && (!best || t->iorder < best->iorder))
+                best = t;
+        if (!best)
+            break;
+        best->written = TRUE;
+        put_icon(p, at, best->rec, best);
+        at += best->cbhdr + best->cband + best->cbxor;
+    }
+    for (t = from; t && t != to; t = t->dnext)
+        t->written = FALSE;
+    return at;
+}
+
 /* Build the .GRP file for g in a new global block; *size receives its
    length. NULL if it would not fit the format (64K) or memory. */
 static LPSTR serialize(group FAR *g, WORD *size, BOOL full)
@@ -560,6 +695,7 @@ static LPSTR serialize(group FAR *g, WORD *size, BOOL full)
     DWORD total, cb;
     item FAR *t;
     BOOL anytags = g->cbgtags != 0;
+    item FAR *late = NULL;              /* the first late item not written */
     LPSTR buf;
     BYTE FAR *p;
     WORD at, i;
@@ -602,7 +738,13 @@ static LPSTR serialize(group FAR *g, WORD *size, BOOL full)
     at += s_len(g->name) + 1;
 
     for (t = g->dfirst; t; t = t->dnext) {
-        WORD rec = at, n;
+        WORD rec, n;
+        if (late && !t->late) {         /* the late bits before this item */
+            at = put_late(p, at, late, t);
+            late = NULL;
+        }
+        rec = at;
+        t->rec = rec;
         at += ITEM_SIZE;
         wr16(p, rec, t->x);
         wr16(p, rec + 2, t->y);
@@ -622,14 +764,17 @@ static LPSTR serialize(group FAR *g, WORD *size, BOOL full)
         n = s_len(t->iconpath) + 1;
         copy(p + at, t->iconpath, n);
         at += n;
-        wr16(p, rec + 12, at);
-        wr16(p, rec + 14, at + t->cbhdr);
-        wr16(p, rec + 16, at + t->cbhdr + t->cband);
-        copy(p + at, t->icon, t->cbhdr + t->cband + t->cbxor);
-        at += t->cbhdr + t->cband + t->cbxor;
         i = full ? zindex(g, t) : sindex(g, t);
         wr16(p, HDR_SIZE + 2 * i, rec);
+        if (t->late) {                  /* with the others, after them */
+            if (!late)
+                late = t;
+            continue;
+        }
+        put_icon(p, at, rec, t);
+        at += t->cbhdr + t->cband + t->cbxor;
     }
+    at = put_late(p, at, late, NULL);
 
     if (anytags) {
         wr16(p, at, 0x8000);
@@ -778,6 +923,10 @@ static int read_file(group FAR *g)
         mem_free(buf);
     }
     _lclose(f);
+    if (ok && g->rewrite) {
+        g->rewrite = FALSE;
+        write_group(g);
+    }
     return ok ? 0 : 2;
 }
 
@@ -935,6 +1084,7 @@ HWND group_create(const char FAR *name, const char FAR *path, int ininum)
     g->show = 0;
     g->pmin.x = g->pmin.y = 0;
     copy(g->hdr18, new_hdr18, 8);
+    display_format(&g->hdr18[4], &g->hdr18[5]);     /* observed at 24 bits */
     /* and one empty item slot (observed: cItems 1 in a new group's file,
        tests/scripts/dde/names.txt), which its first item takes */
     g->z = (item FAR * FAR *)mem_alloc(sizeof(item FAR *));
@@ -1536,8 +1686,12 @@ static BOOL icon_bits(item FAR *t, HICON hicon)
     BOOL ok = FALSE;
     if (!h)
         return FALSE;
-    rowb = rd16(h, 8);
+    /* the header's row bytes are the AND mask's (4 for 32 pixels at any
+       depth, observed in 3.1's files at 8, 16 and 24 bits per pixel); the
+       XOR bits' rows are the display's: cx * bits per pixel, in words,
+       for each plane */
     cy = rd16(h, 6);
+    rowb = ((rd16(h, 4) * h[11] + 15) / 16) * 2;
     cband = ((rd16(h, 4) + 15) / 16) * 2 * cy;
     cbxor = rowb * cy * h[10];
     if (rowb && cy && (DWORD)12 + cband + cbxor <= have &&

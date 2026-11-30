@@ -1,0 +1,5 @@
+; Program Manager started and left alone: the shot of its first screen
+; (a group file it calls damaged: its message box)
+settle 40 3
+shot 00-boot
+sleep 3
