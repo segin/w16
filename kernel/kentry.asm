@@ -1485,6 +1485,17 @@ wd_fire:
 ; before the call, and the C function's own epilogue reloaded the dead
 ; selector.
 ;   GHEAPAPI exported-name, c-function, nargs, after
+; GlobalLock(-1) and GlobalUnlock(-1): the caller's DS (Pietrek, ch. 2;
+; observed on 3.1, TK86 "glock": DS:0000, and 0; w16 gave NULL: the
+; second KERNEL audit, low 4). The one argument is on top.
+%macro DSARG 0
+        cmp word [bp + 6], 0FFFFh
+        jne %%h
+        add sp, 2
+        push word [bp - 2]
+%%h:
+%endmacro
+
 %macro GHEAPAPI 4
 extern %2
 global %1
@@ -1506,6 +1517,11 @@ global %1
         push word [bp + 4 + 2 * i]
 %assign i i - 1
 %endrep
+%ifidn %4, AFTER_LOCK
+        DSARG
+%elifidn %4, AFTER_UNLOCK
+        DSARG
+%endif
         call far %2
         %4
         push ax
@@ -1546,7 +1562,10 @@ global %1
         ; discardable block). Win32s's WIN32S16.DLL hands that DX to
         ; W32S.386 as the selector of the buffer it just unlocked.
         mov dx, [bp + 6]
-        and dx, 0FFFEh
+        cmp dx, 0FFFFh                  ; (-1: the caller's DS, DSARG)
+        jne %%u
+        mov dx, [bp - 2]
+%%u:    and dx, 0FFFEh
 %endif
 %endmacro
 %macro AFTER_FLAGS 0
