@@ -34,5 +34,6 @@ VMD_DDB:
         VXDCALL _vpicd_set_int_request, 3, 02h
         VXDCALL _vpicd_clear_int_request, 3, 03h
         VXDCALL _vpicd_phys_eoi, 3, 04h
+        VXDCALL _vpicd_get_complete_status, 3, 05h
         VXDCALL _vpicd_physically_unmask, 3, 09h
         VXDCALL _vpicd_convert_int_to_irq, 3, 0Eh

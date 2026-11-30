@@ -27,6 +27,9 @@ void __cdecl vpicd_virtualize_irq(struct vregs *r);
 void __cdecl vpicd_set_int_request(struct vregs *r);
 void __cdecl vpicd_clear_int_request(struct vregs *r);
 void __cdecl vpicd_phys_eoi(struct vregs *r);
+void __cdecl vpicd_get_complete_status(struct vregs *r);
+static vu32 inb(vu32 port);
+#pragma aux inb = "in al, dx" "movzx eax, al" parm [edx] value [eax] modify exact [eax];
 void __cdecl vpicd_physically_unmask(struct vregs *r);
 extern char vmd_eoi[];
 #pragma aux vmd_eoi "*"
@@ -67,6 +70,48 @@ static vu32 take_irq(vu32 irq)
     return irq;
 }
 
+/* The physical interrupt in service is ended (VPICD_Phys_EOI) when the
+ * VM it went to ends it, so that the next mouse byte waits for the VM's
+ * handler. pend_vm is that VM. Before, IRQ 12 stayed masked until
+ * Windows ended when that VM went before its EOI: a box ended in a mouse
+ * interrupt took the mouse with it. Now an interrupt the VM has not
+ * taken yet goes to the mouse's new owner (its handler reads the byte
+ * and ends it), when the VM goes and when it loses the mouse; one it is
+ * handling stays its own while it lives, and when it goes the interrupt
+ * is ended for it, the byte it may not have read taken from the
+ * controller (else the controller's buffer stays full, the keyboard's
+ * bytes behind it). Handing the new owner an interrupt whose byte is
+ * gone would put a BIOS mouse handler's packets out of step */
+static vu32 pend_vm;
+#define ST_IN_SERVICE 0x02              /* VPICD_Get_Complete_Status (vpicd.c) */
+
+static void pend_move(vu32 from, vu32 to, int gone)
+{
+    struct vregs s;
+    if (!pend_vm || pend_vm != from || from == to) return;
+    vregs_clear(&s);
+    s.eax = irq_handle;
+    s.ebx = from;
+    vpicd_get_complete_status(&s);
+    if (s.ecx & ST_IN_SERVICE) {
+        if (!gone) return;
+        vregs_clear(&s);
+        s.eax = irq_handle;
+        s.ebx = from;
+        vpicd_clear_int_request(&s);
+        pend_vm = 0;
+        if ((inb(0x64) & 0x21) == 0x21) inb(0x60);
+        vpicd_phys_eoi(&s);
+        return;
+    }
+    vregs_clear(&s);
+    s.eax = irq_handle;
+    s.ebx = from;
+    vpicd_clear_int_request(&s);
+    pend_vm = s.ebx = to;
+    vpicd_set_int_request(&s);
+}
+
 /* VID_EOI_Proc: the VM's handler is done; the next mouse byte may come */
 void __cdecl vmd_eoi_proc(struct vregs *r)
 {
@@ -75,7 +120,10 @@ void __cdecl vmd_eoi_proc(struct vregs *r)
     s.eax = r->eax;
     s.ebx = r->ebx;
     vpicd_clear_int_request(&s);
-    vpicd_phys_eoi(&s);
+    if (r->ebx == pend_vm) {            /* (not one ended for it already) */
+        pend_vm = 0;
+        vpicd_phys_eoi(&s);
+    }
     r->eflags &= ~VF_CF;
 }
 
@@ -85,7 +133,7 @@ void __cdecl vmd_hw_int(struct vregs *r)
     struct vregs s;
     vregs_clear(&s);
     s.eax = r->eax;
-    s.ebx = owner ? owner : sys_vm;
+    s.ebx = pend_vm = owner ? owner : sys_vm;
     vpicd_set_int_request(&s);
     r->eflags &= ~VF_CF;
 }
@@ -135,10 +183,14 @@ void __cdecl vmd_control(struct vregs *r)
          * own): SHELL gives it to a full-screen DOS VM and to the System
          * VM for a windowed one (shell.c focus3; the DDK: the VM with the
          * focus owns the mouse) */
-        if (irq_handle && (r->edx == 0 || r->edx == VMD_ID)) owner = r->ebx;
+        if (irq_handle && (r->edx == 0 || r->edx == VMD_ID) && owner != r->ebx) {
+            pend_move(owner ? owner : sys_vm, r->ebx, 0);
+            owner = r->ebx;
+        }
         break;
     case DESTROY_VM:
         if (owner == r->ebx) owner = sys_vm;
+        pend_move(r->ebx, owner ? owner : sys_vm, 1);
         break;
     case DEVICE_INIT:
         /* the PS/2 mouse's IRQ (UNVERIFIED: the message; Windows 3.1's VMD
