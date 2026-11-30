@@ -225,6 +225,10 @@ static u16 copy_selector(u16 sel, int code)
         return 0;
     lim = seg_limit(sel);
     n = code < 0 ? (u16)(lim >> 16) + 1 : 1;
+    if (!n)
+        return 0;       /* (a 4 GB limit: n wrapped to 0, and what DPMI
+                           does with 0 descriptors is the host's: the
+                           second KERNEL audit, low 3) */
 #ifdef KRNL386
     /* observed (TK66 "sels"): KRNL386 keeps the other type bits, so a
        conforming code segment's data alias is expand-down (F6h), its code
