@@ -1,0 +1,24 @@
+; the date changes and a paint comes before the clock's timer
+setdate 01/09/1993
+run CLOCK.EXE
+freeze 23:59:59.50 1500
+snap C:\Z0.BMP
+setdate 01/10/1993
+settime 00:00:00.20
+repaint
+freeze 00:00:00.50 1500
+snap C:\Z1.BMP
+freeze 00:00:01.50 1500
+snap C:\Z2.BMP
+setdate 12/31/1993
+freeze 23:59:59.50 1500
+cmd 7
+freeze 23:59:59.50 1500
+snap C:\Z3.BMP
+setdate 01/01/1994
+settime 00:00:00.20
+repaint
+freeze 00:00:00.50 1500
+snap C:\Z4.BMP
+close
+wait 1000

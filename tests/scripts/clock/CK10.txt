@@ -19,6 +19,7 @@ key 1B
 wait 500
 cmd 1
 freeze 10:09:30.50 1500
+freeze 10:09:30.50 1100
 menu s
 freeze 10:09:30.50 800
 snap C:\MSET.BMP

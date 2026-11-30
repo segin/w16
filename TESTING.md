@@ -146,7 +146,7 @@ makes malformed icon files for Program Manager's own icon reader, and
 PMPERF, `tests/apps/pmperf.c`, started from `load=` with
 `REFRUN_SHELL=PROGMAN.EXE`, times its group repaints),
 `tests/ddescenario.sh` (Program Manager's DDE interface, TDDE scripts in
-`tests/scripts/dde/`; the boot-test case `ddescen`), `tests/calcscenarios.sh`, `tests/clockscenarios.sh`,
+`tests/scripts/dde/`; the boot-test case `ddescen`), `tests/calcscenarios.sh`, `tests/clockscenarios.sh` (`tests/clockobs.sh` for observing the original: a SNAP script with its GDI calls, `-g`, or under w16's KRNL386 with `[w16]` tracing, `-k -i w16:int21log=1`; SNAP's `busy` and `paintbench` with `-c "fixed 6000"` measure what a Clock takes),
 `tests/ssscenarios.sh` (w16's SSSTARS.SCR against Microsoft's: dialogs,
 INI files, the running saver, USER starting it; `tests/sstree.sh`: on
 w16's install tree alone; the boot-test case `scrnsave`),

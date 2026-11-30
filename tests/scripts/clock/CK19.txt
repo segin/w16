@@ -1,0 +1,18 @@
+; embossed digital: its discardable bitmap discarded (GlobalCompact(-1))
+setdate 03/14/1993
+run CLOCK.EXE
+movewin 10 10 400 400
+freeze 10:09:30.50 1500
+snap C:\H0.BMP
+compact
+freeze 10:09:31.50 1500
+snap C:\H1.BMP
+compact
+repaint
+freeze 10:09:31.50 1500
+snap C:\H2.BMP
+compact
+freeze 10:10:32.50 1500
+snap C:\H3.BMP
+close
+wait 1000

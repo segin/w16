@@ -1,0 +1,29 @@
+; how often the clock reads the time and redraws: normal, minimized
+setdate 03/14/1993
+settime 10:09:20.00
+run CLOCK.EXE
+time
+wait 10000
+time
+syscmd F020
+time
+wait 4000
+snap C:\I0.BMP
+time
+wait 40000
+time
+snap C:\I1.BMP
+wait 10000
+time
+snap C:\I2.BMP
+wait 10000
+time
+snap C:\I3.BMP
+wait 60000
+time
+snap C:\I4.BMP
+syscmd F120
+wait 3000
+time
+close
+wait 1000
