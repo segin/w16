@@ -144,6 +144,12 @@
 #              as before (0 pixels)
 #   svgacpl    the Display applet (DISPCPL.CPL): a Super VGA mode chosen,
 #              its test pattern, OK, Restart: SYSTEM.INI and the new mode
+#   pmformat   Program Manager's group files across display modes
+#              (tests/pmformat.sh): w16's tree on SVGA.DRV, an item added at
+#              24 bits per pixel, Windows started at VGA, an item added at 8,
+#              started at 24: every group file in each session's format
+#              (converted on loading, as 3.1 does) with all its items, and
+#              the same files with Microsoft's PROGMAN.EXE on the tree
 #   gdidib     GD7 (DIBs: every format, colour use and call; RLE) with
 #              Microsoft's GDI and VGA.DRV, w16's GDI, w16's VGA.DRV, both: no FAIL
 #   gdiconv    GD15 (colour <-> monochrome BitBlt, StarView's disabled icons,
@@ -1304,7 +1310,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m rsrchandler strstack lbdir destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat swapdos swapalt swapall swapesc pmkeys kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak win386xms win386memload win386mcb win386exit win386dpmi vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
+cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m rsrchandler strstack lbdir destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat swapdos swapalt swapall swapesc pmkeys kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak win386xms win386memload win386mcb win386exit win386dpmi vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -7358,6 +7364,12 @@ serial1=nullmodem server:127.0.0.1 port:$port" "$root/tests/inputrun.sh" "$@" -i
         fi
         if [ "$r" = ok ]; then echo "ok   svgacpl: the Display applet's test pattern, SYSTEM.INI and the restart in 800 x 600 x 256"
         else echo "FAIL svgacpl: $r"; fails=$((fails + 1)); fi ;;
+    pmformat)
+        if "$root/tests/pmformat.sh" "$out/pmformat" > "$out/pmformat.txt" 2>&1; then
+            tail -n 1 "$out/pmformat.txt"
+        else
+            echo "$(tail -n 1 "$out/pmformat.txt") ($out/pmformat)"; fails=$((fails + 1))
+        fi ;;
     vgaboot)
         # plain boots: w16's VGA.DRV with Microsoft's resources against the
         # all-Microsoft boot (0 pixels), and with its own resources (w16's
