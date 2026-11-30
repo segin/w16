@@ -386,7 +386,18 @@ static void tmo_tick(void)
 {
     struct tmo **pp, *t;
     struct svcregs s;
+    /* EBP the client registers: the state the tick interrupted (the
+     * trap's, when it came from the VM), the VM's own put back after.
+     * Before, they were whatever the VM's block last held (another trap's,
+     * a device call's): a callback's Begin_Nest_Exec took a stale mode
+     * and DS from there (an outside audit, H10). What a callback changes
+     * there does not reach the interrupted state (as before) */
+    struct cregs *tr = vmm_trap_state(NULL);
+    struct client_regs *c = cur_vm->client, outer;
+    vmm_trap_state(tr);
     tmo_ticks++;
+    if (!tmos) return;
+    outer = *c;
     for (pp = &tmos; (t = *pp) != NULL; ) {
         /* one set during this tick (by a callback here: a 0 ms time-out
          * set again each time ran for ever) waits for the next */
@@ -398,11 +409,13 @@ static void tmo_tick(void)
         s.ebx = VMH(cur_vm);
         s.ecx = sys_ms - t->due;
         s.edx = t->ref;
-        s.ebp = (u32)cur_vm->client;
+        s.ebp = (u32)c;
+        if (tr) client_fill(c, tr);
         vmm_call_proc(t->proc, &s);
         kfree(t);
         pp = &tmos;                         /* the callback may have changed the list */
     }
+    *c = outer;
 }
 
 /* the real channel 0: counts gone in its period (interrupts off) */
@@ -1160,25 +1173,47 @@ static int list_service(u32 svc, struct svcregs *s)
  * Begin_Nest_Exec block of a VM with a protected-mode program runs in
  * protected mode, on the host stack. UNVERIFIED: Exec_Int in such a block
  * (w16 runs it in V86 mode) ---- */
-static int nest_level;
+/* One block (Begin_Nest_Exec .. End_Nest_Exec) per entry, the innermost
+ * on top, per VM: a time-out's callback can begin a block of its own
+ * while an outer one's far call runs (VTDAPI.386's timer callbacks, the
+ * tick coming during the call). Before, the blocks shared one set of
+ * globals: the inner one's Simulate_Push words went after the outer one's
+ * and both were pushed for the inner call, and its End_Nest_Exec ended the
+ * outer block's protected mode (an outside audit, H9) */
+struct nestf {
+    struct nestf *prev;
+    int pm, nargs, call;
+    u32 sel, off;
+    u16 args[16];
+};
 
-static u16 nest_args[16];
-static int nest_nargs, nest_call, nest_pm;
-static u32 nest_sel, nest_off;
+/* a VM is destroyed: blocks it left open */
+void vxd_nest_drop(struct vm *v)
+{
+    while (v->nestblk) {
+        struct nestf *f = v->nestblk;
+        v->nestblk = f->prev;
+        kfree(f);
+    }
+}
+
 static int nest_service(u32 svc, struct svcregs *s)
 {
     struct cregs v;
     struct client_regs *c = cur_vm->client;
+    struct nestf *f = cur_vm->nestblk;
     switch (svc) {
     case 0x82:                          /* Begin_Nest_V86_Exec */
-        nest_pm = 0;
-        nest_level++;
-        return 1;
     case 0x83:                          /* Begin_Nest_Exec: protected mode */
-        /* when the VM runs a protected-mode program, whatever mode it was
-         * interrupted in (the DDK) */
-        nest_pm = cur_vm->pm;
-        nest_level++;
+        /* (no memory for the block: Simulate_Push and the rest act on
+         * the client's stack as outside one) */
+        if ((f = kmalloc(sizeof(*f))) == NULL) return 1;
+        /* protected mode when the VM runs a protected-mode program,
+         * whatever mode it was interrupted in (the DDK) */
+        f->pm = svc == 0x83 ? cur_vm->pm : 0;
+        f->nargs = f->call = 0;
+        f->prev = cur_vm->nestblk;
+        cur_vm->nestblk = f;
         return 1;
     case 0x84: {                        /* Exec_Int: EAX the vector */
         /* a VM in protected mode: its DS and ES are selectors, which V86
@@ -1203,15 +1238,15 @@ static int nest_service(u32 svc, struct svcregs *s)
         return 1;
     }
     case 0x4D:                          /* Simulate_Push: EAX (a word: 16-bit clients) */
-        if (!nest_level) return 0;      /* outside a nested block: sim_service */
-        if (nest_nargs < (int)(sizeof(nest_args) / sizeof(nest_args[0])))
-            nest_args[nest_nargs++] = (u16)s->eax;
+        if (!f) return 0;               /* outside a nested block: sim_service */
+        if (f->nargs < (int)(sizeof(f->args) / sizeof(f->args[0])))
+            f->args[f->nargs++] = (u16)s->eax;
         return 1;
     case 0x48:                          /* Simulate_Far_Call: CX:EDX */
-        if (!nest_level) return 0;
-        nest_sel = s->ecx & 0xFFFF;
-        nest_off = s->edx;
-        nest_call = 1;
+        if (!f) return 0;
+        f->sel = s->ecx & 0xFFFF;
+        f->off = s->edx;
+        f->call = 1;
         return 1;
     case 0x85:                          /* Resume_Exec: a far call simulated in
                                          * protected mode runs now, to its return
@@ -1226,28 +1261,36 @@ static int nest_service(u32 svc, struct svcregs *s)
          * the tick came during a DOS call, stopped QuickTime's movie with
          * sound at "play" for good (sbaudio.sh qtw16e, ARCHITECTURE.md
          * 12.14) */
-        if (nest_call && (nest_pm || !(c->eflags & EFL_VM)) && cur_vm->pm) {
+        if (!f) return 1;
+        if (f->call && (f->pm || !(c->eflags & EFL_VM)) && cur_vm->pm) {
             struct cregs in, out;
-            int v86 = (c->eflags & EFL_VM) != 0;
+            int v86 = (c->eflags & EFL_VM) != 0, nargs = f->nargs;
+            u32 sel = f->sel, off = f->off;
+            u16 args[sizeof(f->args) / sizeof(f->args[0])];
+            /* the call taken from the block before it runs (interrupts
+             * are on in it) */
+            memcpy(args, f->args, sizeof(args));
+            f->call = 0;
+            f->nargs = 0;
             memset(&in, 0, sizeof(in));
             in.eax = c->eax; in.ebx = c->ebx; in.ecx = c->ecx; in.edx = c->edx;
             in.esi = c->esi; in.edi = c->edi; in.ebp = c->ebp;
             in.ds = v86 ? cur_vm->last_ds : c->ds;
             in.es = v86 ? cur_vm->last_ds : c->es;
             hb_nest++;
-            dpmi_pm_farcall_regs(&in, nest_sel, nest_off, nest_args, nest_nargs, &out);
+            dpmi_pm_farcall_regs(&in, sel, off, args, nargs, &out);
             c->eax = out.eax; c->ebx = out.ebx; c->ecx = out.ecx; c->edx = out.edx;
             c->esi = out.esi; c->edi = out.edi;
-        } else if (nest_call)
-            trace("VMM: Resume_Exec of %x:%x in V86 mode not done\n", nest_sel, nest_off);
-        nest_call = 0;
-        nest_nargs = 0;
+        } else if (f->call)
+            trace("VMM: Resume_Exec of %x:%x in V86 mode not done\n", f->sel, f->off);
+        f->call = 0;
+        f->nargs = 0;
         return 1;
     case 0x86:                          /* End_Nest_Exec */
-        if (nest_level) nest_level--;
-        nest_pm = 0;
-        nest_call = 0;
-        nest_nargs = 0;
+        if (f) {
+            cur_vm->nestblk = f->prev;
+            kfree(f);
+        }
         return 1;
     case 0x8D:                          /* Save_Client_State: EDI a buffer */
         memcpy((void *)s->edi, c, sizeof(*c));

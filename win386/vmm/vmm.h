@@ -191,6 +191,7 @@ struct vm {
     struct vtimer vt;       /* its timer (VTD) */
     char cwd[68];           /* its current drive and directory, "C:\X" (vm_dos_cwd) */
     struct dpmi_vm dp;      /* its DPMI host (dpmi.c) */
+    struct nestf *nestblk;    /* its open Begin_Nest_Exec blocks, the innermost first (vxd.c) */
 };
 
 extern struct w386_info *info;
@@ -310,6 +311,8 @@ void vxd_exit(struct cregs *r);
 void vxd_link(struct tframe *f);
 int vxd_step(struct tframe *f);      /* [w16] vmmtrace=4 */
 void vxd_pm_fault(struct cregs *r, int vec, u32 err);
+void vxd_nest_drop(struct vm *v);       /* a VM destroyed: its nested execution blocks */
+struct cregs *vmm_trap_state(struct cregs *r);  /* the state VPICD delivers into: set r, the old back */
 int vxd_v86_fault(struct cregs *r, int vec, u32 err);  /* Hook_V86_Fault's chain: 1 if a device took it */
 int vxd_vmm_fault(void *frame, int vec);                 /* Hook_VMM_Fault's */
 int vxd_watch_fault(u32 vec, u32 *eflags, u32 eip);    /* [w16] vmmtrace=3 */   /* Hook_PM_Fault's chain, then DPMI */
