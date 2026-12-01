@@ -298,7 +298,7 @@ int shell_display_changed(struct vm *v, int cursor)
 
 /* SHELL's event: WINOA386's procedure in the System VM, (hwnd, msg,
  * wParam, lParam = the record) */
-struct postarg { u32 msg, wparam; struct vm *vm; u32 gen; u32 data; };
+struct postarg { u32 msg, wparam; struct vm *vm; u32 gen; u32 data; int norec; };
 
 static void post_now(struct vm *sys, void *arg)
 {
@@ -320,8 +320,8 @@ static void post_now(struct vm *sys, void *arg)
     args[0] = (u16)s->hwnd;
     args[1] = (u16)a->msg;
     args[2] = (u16)a->wparam;
-    args[3] = (u16)((u32)e >> 16);
-    args[4] = (u16)(u32)e;
+    args[3] = a->norec ? 0 : (u16)((u32)e >> 16);
+    args[4] = a->norec ? 0 : (u16)(u32)e;
     trace("SHELL: event %x (%x) for VM %d to %x:%x\n", a->msg, a->wparam,
           a->vm->id, s->cb_sel, s->cb_off);
     dpmi_pm_farcall(s->cb_sel, s->cb_off, args, 5, NULL);
@@ -338,7 +338,75 @@ static void post(struct vm *v, u32 msg, u32 wparam)
     a->data = wparam;
     a->vm = v;
     a->gen = v->gen;
+    a->norec = 0;
     vm_event(&sysvm, post_now, a);
+}
+
+/* ---- Edit > Paste (function 0Fh). Windows 3.1's WINOA386 (VXSP.386
+ * under tests/woaobs.sh, tests/scripts/woaobs/woapaste*.txt): EBX the
+ * VM, ES:EDI its entries (4 bytes each: the OEM character, its scan code,
+ * the shift state: 'D' 44h 20h 0002h, 'a' 61h 1Eh 0, CR 0Dh 1Ch 0, a
+ * character no key gives BAh FFh FFFFh; no LF), ECX how many, ESI the
+ * clipboard text's length with its NUL; EAX 0 back. SHELL hands them to
+ * VKD_Start_Paste (EAX the entries' linear address, EBX the VM, ECX, ESI
+ * a procedure of its own, EDX 0) and, when VKD has given the last one,
+ * posts event 41Ch (wParam 0, lParam 0: no record to hand back), after
+ * which WINOA386 takes "Paste" off its caption. Here the entries are
+ * copied first (WINOA386's buffer may go); UNVERIFIED what 3.1's SHELL
+ * answers when VKD refuses, and wParam for a paste cancelled ---- */
+extern char shell_paste_entry[];
+#pragma aux shell_paste_entry "_*"
+struct pasting { struct vm *vm; u32 gen; void *buf; };
+
+void __cdecl shell_paste_done(struct svcregs *r)
+{
+    struct pasting *p = (struct pasting *)r->edx;
+    struct postarg *a;
+    r->eflags &= ~EFL_CF;
+    if (!p) return;
+    trace("SHELL: paste into VM %d done (%x)\n", p->vm->id, r->eax);
+    if (p->vm->gen == p->gen && p->vm->id && sh_of(p->vm) && (a = kmalloc(sizeof(*a))) != NULL) {
+        last_fault = 0;
+        a->msg = 0x41C;
+        a->wparam = r->eax ? 1 : 0;
+        a->data = 0;
+        a->vm = p->vm;
+        a->gen = p->gen;
+        a->norec = 1;
+        vm_event(&sysvm, post_now, a);
+    }
+    kfree(p->buf);
+    kfree(p);
+}
+
+static void paste(struct cregs *r)
+{
+    struct vm *v = vm_of(r->ebx);
+    struct pasting *p;
+    struct svcregs k;
+    u32 n = r->ecx, bytes = n * 4;
+    u8 *src;
+    r->eax = 1;
+    if (!v || v == &sysvm || !sh_of(v) || !n || n > 0x10000) return;
+    src = cl_ptr(r->es, r->edi, bytes, 0);
+    if (!src || (p = kmalloc(sizeof(*p))) == NULL) return;
+    if ((p->buf = kmalloc(bytes)) == NULL) { kfree(p); return; }
+    memcpy(p->buf, src, bytes);
+    p->vm = v;
+    p->gen = v->gen;
+    memset(&k, 0, sizeof(k));
+    k.eax = (u32)p->buf;
+    k.ebx = VMH(v);
+    k.ecx = n;
+    k.esi = (u32)shell_paste_entry;
+    k.edx = (u32)p;
+    if (!vxd_service_call(0x000D, 0x0A, &k) || (k.eflags & EFL_CF)) {
+        kfree(p->buf);
+        kfree(p);
+        return;
+    }
+    trace("SHELL: paste of %d keys into VM %d\n", n, v->id);
+    r->eax = 0;
 }
 
 /* SHELL_Message (SHELL service 4: EBX the VM, EAX the MB_ flags, ECX the
@@ -956,6 +1024,9 @@ void shell_api(struct cregs *r)
         switch_wnd = 0;
         return;
     case 0x14:                          /* (seen after a switch: nothing back) */
+        return;
+    case 0x0F:                          /* Edit > Paste */
+        paste(r);
         return;
     case 0x16:
         /* after the fault event (41Bh) Windows 3.1 answered EAX 00010004h,

@@ -31,6 +31,7 @@ VKD_DDB:
         ENTRY vkd_io60, _vkd_port60
         ENTRY vkd_io64, _vkd_port64
         ENTRY vkd_io92, _vkd_port92
+        ENTRY vkd_ptmo, _vkd_paste_tick
         SERVICES _vkd_service, 15
 
         VXDCALL _vpicd_virtualize_irq, 3, 01h
@@ -42,3 +43,4 @@ VKD_DDB:
         VXDCALL _vmm_simulate_io, 1, 94h
         VXDCALLC _vmm_alloc_cb_area, 1, 0A7h, 2
         VXDCALL _vmm_validate_vm, 1, 05h
+        VXDCALL _vmm_set_global_time_out, 1, 3Ch

@@ -25,8 +25,7 @@
  * UNVERIFIED: the numeric values of VKD_Define_Hot_Key's flags and shift
  * state bits in Windows 3.1 (w16's own below, used by w16's REBOOT);
  * VKD_Reflect_Hot_Key's shift-state keystrokes (not made here); the queue's
- * size (Force_Keys reports an overflow, as the DDK says it can); pasting
- * and message mode (not yet: they come with DOS boxes).
+ * size (Force_Keys reports an overflow, as the DDK says it can).
  */
 #include "w16vxd.h"
 
@@ -50,6 +49,9 @@ vu32 __cdecl vmm_alloc_cb_area(vu32 size, vu32 flags);
 void __cdecl vmm_validate_vm(struct vregs *r);
 extern char vkd_hw[];
 #pragma aux vkd_hw "*"
+extern char vkd_ptmo[];
+#pragma aux vkd_ptmo "*"
+void __cdecl vmm_set_global_time_out(struct vregs *r);
 
 static vu32 inb(vu32 port);
 static void outb(vu32 port, vu32 v);
@@ -157,9 +159,21 @@ struct kq {
     int obf;                /* the VM's output buffer full (status bit 0) */
     vu32 mods;              /* the shift keys the VM was given down (MOD_*) */
     int ext;                /* the last byte it was given was E0h */
+    /* a paste (VKD_Start_Paste) into this VM */
+    struct paste_rec *paste;    /* its entries (the caller's), 0: none */
+    vu32 p_count, p_next;
+    vu32 p_proc, p_ref;         /* the callback, its reference data */
+    int p_shift;                /* Left Shift given down for it */
+    int p_slow;                 /* VKD_Define_Paste_Mode: AL 1 */
 };
+/* a paste entry (VKD_Start_Paste's buffer, as SHELL gets it from
+ * WINOA386: Windows 3.1, VXSP.386 under tests/woaobs.sh): the character
+ * (OEM), its scan code (FFh: no key gives it), the shift state (2 for
+ * Shift; FFFFh with scan code FFh) */
+struct paste_rec { vu8 ch, scan; vu16 shift; };
 static vu32 cb_off;
 #define KQ(vm) ((struct kq *)((vm) + cb_off))
+static void paste_tick_arm(void);
 
 static void request(vu32 vm, int on)
 {
@@ -402,6 +416,114 @@ void __cdecl vkd_port92(struct vregs *r)
     else r->eax = (r->eax & ~0xFFu) | inb(0x92);
 }
 
+/* ---- pasting (VKD_Start_Paste). Windows 3.1, observed with PK1.COM in a
+ * windowed box (tests/dos/pk1.asm, tests/scripts/woaobs/woapaste*.txt):
+ * the program gets each character through its keyboard (INT 9 with the
+ * scan code's press and release, Left Shift pressed before a shifted
+ * character and let go before an unshifted one), one key after the other
+ * has been read, about two keys a timer tick (55 ms) for a program that
+ * waits in INT 16h; the same with Allow Fast Paste on or off. Here: every
+ * 25 ms, when the VM's keyboard queue and its BIOS keyboard buffer are
+ * empty, the next entry; a character no key gives (scan code FFh) goes
+ * into the BIOS buffer as it is (UNVERIFIED how Windows 3.1 gives it).
+ * At the end the callback: EAX 0 (done) or 1 (cancelled), EBX the VM,
+ * EDX the reference data (UNVERIFIED Windows 3.1's values) ---- */
+#define NPASTE 16
+static vu32 paste_vm[NPASTE];               /* the VMs being pasted into */
+static int paste_armed;
+
+static int valid_vm(vu32 vm);
+
+static void paste_end(vu32 vm, vu32 how)
+{
+    struct kq *k = KQ(vm);
+    struct vregs c;
+    vu32 i, proc = k->p_proc;
+    if (!k->paste) return;
+    k->paste = 0;
+    for (i = 0; i < NPASTE; i++)
+        if (paste_vm[i] == vm) paste_vm[i] = 0;
+    if (k->p_shift) { q_put(vm, 0xAA); k->p_shift = 0; present(vm); }
+    if (proc) {
+        vregs_clear(&c);
+        c.eax = how;
+        c.ebx = vm;
+        c.edx = k->p_ref;
+        vxd_call_proc(proc, &c);
+    }
+}
+
+/* the BIOS keyboard buffer of the VM (its data area through its high
+ * linear address): empty? */
+static vu16 *bda16(vu32 vm, vu32 off)
+{
+    return (vu16 *)(CB_HIGH_LINEAR(vm) + 0x400 + off);
+}
+
+static void paste_one(vu32 vm)
+{
+    struct kq *k = KQ(vm);
+    struct paste_rec *e;
+    vu32 head, tail, start, end, next;
+    if (k->q_len || k->obf) return;         /* the last key still going in */
+    head = *bda16(vm, 0x1A);
+    tail = *bda16(vm, 0x1C);
+    if (head != tail) return;               /* not read yet */
+    if (k->p_next >= k->p_count) {
+        if (k->p_shift) {                   /* Shift let go, then the end */
+            q_put(vm, 0xAA);
+            k->p_shift = 0;
+            present(vm);
+            return;
+        }
+        paste_end(vm, 0);
+        return;
+    }
+    e = &k->paste[k->p_next++];
+    if (e->scan == 0xFF || !e->scan) {
+        /* no key: the character straight into the BIOS buffer */
+        start = *bda16(vm, 0x80);
+        end = *bda16(vm, 0x82);
+        if (!start || end <= start) { start = 0x1E; end = 0x3E; }
+        next = tail + 2 >= end ? start : tail + 2;
+        if (next != head) {
+            *bda16(vm, tail) = e->ch;
+            *bda16(vm, 0x1C) = (vu16)next;
+        }
+        return;
+    }
+    if ((e->shift & 2) && !k->p_shift) { q_put(vm, 0x2A); k->p_shift = 1; }
+    else if (!(e->shift & 2) && k->p_shift) { q_put(vm, 0xAA); k->p_shift = 0; }
+    q_put(vm, e->scan);
+    q_put(vm, e->scan | 0x80);
+    present(vm);
+}
+
+/* the time-out: each paste a step; again while any goes on */
+void __cdecl vkd_paste_tick(struct vregs *r)
+{
+    vu32 i;
+    paste_armed = 0;
+    for (i = 0; i < NPASTE; i++)
+        if (paste_vm[i] && valid_vm(paste_vm[i])) paste_one(paste_vm[i]);
+        else paste_vm[i] = 0;
+    for (i = 0; i < NPASTE && !paste_vm[i]; i++)
+        ;
+    if (i < NPASTE) paste_tick_arm();
+    r->eflags &= ~VF_CF;
+}
+
+static void paste_tick_arm(void)
+{
+    struct vregs t;
+    if (paste_armed) return;
+    vregs_clear(&t);
+    t.eax = 25;
+    t.esi = (vu32)vkd_ptmo;
+    vmm_set_global_time_out(&t);
+    paste_armed = t.esi != 0;
+}
+
 void __cdecl vkd_service(struct vregs *r)
 {
     vu32 i;
@@ -441,8 +563,14 @@ void __cdecl vkd_service(struct vregs *r)
         }
         return;
     case 0x06:                              /* VKD_Cancel_Hot_Key_State */
-    case 0x09:                              /* VKD_Define_Paste_Mode */
-    case 0x0B:                              /* VKD_Cancel_Paste */
+        return;
+    case 0x09:                              /* VKD_Define_Paste_Mode: AL, EBX the VM */
+        /* (Windows 3.1's SHELL: AL 1 at the VM's creation for a PIF
+         * without Allow Fast Paste; nothing for one with it) */
+        if (valid_vm(r->ebx)) KQ(r->ebx)->p_slow = (r->eax & 0xFF) != 0;
+        return;
+    case 0x0B:                              /* VKD_Cancel_Paste: EBX the VM */
+        if (valid_vm(r->ebx)) paste_end(r->ebx, 1);
         return;
     case 0x0E:                              /* VKD_Flush_Msg_Key_Queue */
         mq_head = mq_len = 0;
@@ -497,9 +625,28 @@ void __cdecl vkd_service(struct vregs *r)
         present(kfocus);
         return;
     }
-    case 0x0A:                              /* VKD_Start_Paste: not yet (DOS boxes) */
-        r->eflags |= VF_CF;
+    case 0x0A: {                            /* VKD_Start_Paste */
+        /* EAX the entries (linear), EBX the VM, ECX how many, ESI the
+         * callback, EDX its reference data (Windows 3.1's SHELL, VXSP.386:
+         * EAX WINOA386's buffer, ESI SHELL's procedure, EDX 0); one paste
+         * at a time in a VM */
+        struct kq *k;
+        if (!valid_vm(r->ebx) || r->ebx == sys_vm || !r->ecx) { r->eflags |= VF_CF; return; }
+        k = KQ(r->ebx);
+        if (k->paste) { r->eflags |= VF_CF; return; }
+        k->paste = (struct paste_rec *)r->eax;
+        k->p_count = r->ecx;
+        k->p_next = 0;
+        k->p_proc = r->esi;
+        k->p_ref = r->edx;
+        k->p_shift = 0;
+        for (i = 0; i < NPASTE && paste_vm[i]; i++)
+            ;
+        if (i == NPASTE) { k->paste = 0; r->eflags |= VF_CF; return; }
+        paste_vm[i] = r->ebx;
+        paste_tick_arm();
         return;
+    }
     }
     r->eflags |= VF_CF;
 }
@@ -521,6 +668,8 @@ void __cdecl vkd_control(struct vregs *r)
         /* nor message mode with it (its keys would go on to its queue,
          * and the next VM in its control block would start in it) */
         if (msg_vm == r->ebx) { msg_vm = 0; mq_head = mq_len = 0; }
+        /* nor a paste (its caller is told: cancelled) */
+        paste_end(r->ebx, 1);
         return;
     }
     if (r->eax == BEGIN_MESSAGE_MODE) {

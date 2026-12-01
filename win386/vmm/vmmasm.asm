@@ -438,6 +438,22 @@ _shell_hk_entry:
         lea esp, [esp+4]
         ret
 
+; VKD_Start_Paste's callback (SHELL function 0Fh): shell_paste_done
+global _shell_paste_entry
+extern _shell_paste_done
+_shell_paste_entry:
+        push dword 0
+        pushfd
+        pushad
+        cld
+        push esp
+        call _shell_paste_done
+        add esp, 4
+        popad
+        popfd
+        lea esp, [esp+4]
+        ret
+
 ; u32 vxd_control(proc, msg, ebx, esi, edx, edi, ebp): call a VxD's
 ; control procedure with EAX = msg and those registers; returns its carry
 global _vxd_control
