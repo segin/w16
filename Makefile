@@ -2595,6 +2595,10 @@ $(DOS)/CB1.EXE: $(B)/tests/start.o $(B)/tests/cb1.o tests/apps/app.lnk tests/app
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/cb1.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/cb1.map file { $(B)/tests/start.o $(B)/tests/cb1.o }
+# WM.COM, text screens of known sizes (tests/woaobs.sh; the boot-test case
+# win386woamenu makes it)
+$(DOS)/WM.COM: tests/dos/wm.asm
+	@mkdir -p $(@D) && $(NASM) -f bin -o $@ tests/dos/wm.asm
 
 # ---- install-tree: build/w16, a Windows 3.1-style directory with w16's
 # programs only, each where Windows 3.1 keeps it (the reference install:

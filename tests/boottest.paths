@@ -28,6 +28,9 @@ LICENSE                 -
 .gitignore              -
 tests/boottest.paths      -
 tests/boottest.flaky    -
+tests/woaobs.sh         -
+tests/scripts/woaobs/   -
+tests/apps/db1.*        -
 tests/README*           -
 */README.TXT            about deskver tree treealone w16groups
 
@@ -113,7 +116,7 @@ ole/olesvr/             =build/dos/OLESVR.DLL olesvr
 # 386 Enhanced mode
 win386/                 =build/win386/WIN386.EXE win386* k386* dosx* vsd vdmad memsvc vmprobe msvc* cvdos msquery
 win386/                 faultbox bigmem vmtasksoak vmtaskinst alttabdos exittree installers win32s atm acroread
-winoa386/               =build/dos/WINOA386.MOD win386woa win386dos* win386switch win386two win386exitbox cvdos alttabdos
+winoa386/               =build/dos/WINOA386.MOD win386woa win386woamenu win386dos* win386switch win386two win386exitbox cvdos alttabdos
 winoldap/               =build/dos/WINOLDAP.MOD winoldap* woa* dswapfail swap* kbdwoados vgawoados sysdrvwoados alttabdos winprompt
 win87em/                =build/dos/WIN87EM.DLL fp286 acroread atm
 

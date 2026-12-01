@@ -13,6 +13,8 @@ library windows.lib
 segment WOAFIX_TEXT fixed
 export WNDPROC.1
 export DIALOGPROC.2
+export SETTINGSPROC.3
+export TERMINATEPROC.4
 import PAINTSCREEN GRABBER.1
 import SCREENFREE GRABBER.2
 import GETFONTLIST GRABBER.10

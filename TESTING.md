@@ -176,6 +176,12 @@ item added at 8, then 24; every group file in each session's format, as
 3.1 converts them, and the same with Microsoft's PROGMAN.EXE on the tree;
 `tools/grpdump.py -f BITS,PLANES` checks a file's format),
 `tests/grabber3cmp.sh` (w16's VGA.3GR against Microsoft's, 386 Enhanced mode),
+`tests/woaobs.sh [-w] [-W] [-g] [-s] [-k] OUT SCRIPT` (the windowed DOS
+box on Windows 3.1, observed: DB1.EXE logs the box window's style, sizes,
+scroll bars, WM_GETMINMAXINFO answer, control menu and dialogs, CB1.EXE
+the clipboard; `-w`, `-W`, `-g` w16's WINOA386, WIN386, VGA.3GR, `-s`
+SHELL's calls in OUT/com1.txt, `-k` w16's KRNL386 for its import trace;
+scripts in `tests/scripts/woaobs/`; the boot-test case `win386woamenu`),
 `tests/installers.sh OUTDIR [NAME...]` (third-party Windows 3.x
 installers on w16's install tree in 386 Enhanced mode, driven by keys
 from `tests/scripts/installers/NAME.txt`, the files each installs

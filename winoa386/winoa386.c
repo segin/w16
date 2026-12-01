@@ -92,6 +92,20 @@ static char tail[130];                  /* length, text, CR */
 static char directory[68];
 static EPS eps;                         /* the grabber's (EXTPAINTSTRUC) */
 static int scrw = 640, scrh = 300;      /* the DOS screen in pixels (SetPaintFnt) */
+static BOOL sized;                      /* scrw, scrh known: the window has shown the VM */
+static BOOL fresh;                      /* windowed from the start: no display event yet */
+static BOOL in_syscmd;                  /* Move or Size tracking */
+/* EPStatusFlags while windowed: bit 16 (GR3). Windows 3.1's WINOA386
+   has 00019088h there by its first display event (tests/grabber3.sh -r:
+   the EXTPAINTSTRUC's bytes at 236h); setting those low bits too changed
+   nothing seen, and what they mean is UNVERIFIED */
+#define EPS_WINDOWED 0x00010000L
+static BOOL allowclose;                 /* the PIF's Allow Close When Active */
+static WORD prio_fg, prio_bg;           /* the box's priorities */
+static int emode;                       /* Edit's modes: */
+#define EM_NONE   0
+#define EM_MARK   1
+#define EM_SCROLL 2
 
 #pragma pack(1)
 static struct {                         /* SHELL function 9's block */
@@ -147,6 +161,8 @@ static void focus(DWORD v, DWORD edi)
 
 static void handback(LPARAM rec)
 {
+    if (!rec)                           /* (Settings: no event to hand back) */
+        return;
     shell_call(0x0C, 0, 0, 0, 0, rec);
 }
 
@@ -397,6 +413,28 @@ static void free_fonts(void)
 }
 
 /* ---- the window ---- */
+static void scroll_ranges(void);
+static void track_cursor(void);
+
+/* the frame's parts (3.1 VGA: frame 4, caption 20, scroll bars 17: a
+   bar takes 16 pixels of the client, its outer line on the frame's) */
+#define FX  GetSystemMetrics(SM_CXFRAME)
+#define FY  GetSystemMetrics(SM_CYFRAME)
+#define CAP GetSystemMetrics(SM_CYCAPTION)
+#define VS  (GetSystemMetrics(SM_CXVSCROLL) - 1)
+#define HS  (GetSystemMetrics(SM_CYHSCROLL) - 1)
+
+/* the whole DOS screen with both scroll bars: Windows 3.1's WINOA386's
+   answer to WM_GETMINMAXINFO for the maximised and the largest tracking
+   size (DB1: 664 x 344 for 80 x 25 with the 8 x 12 font, 664 x 444 for
+   80 x 50, 664 x 524 for 640 x 480 graphics, 824 x 494 for the 10 x 18
+   font, 344 x 194 for 4 x 6) */
+static void full_window(int *w, int *h)
+{
+    *w = scrw + 2 * FX + VS;
+    *h = scrh + 2 * FY + CAP + HS;
+}
+
 static void window_size(void)
 {
     RECT r;
@@ -419,17 +457,92 @@ static void window_size(void)
                  SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
+/* WM_GETMINMAXINFO (3.1, DB1: the maximised and the largest tracking
+   size are the whole DOS screen with both scroll bars, no larger than
+   USER's own; when that fits on Windows' screen, the window maximises
+   where it is; before the window has shown the VM, USER's) */
+static void get_minmax(MINMAXINFO FAR *mm)
+{
+    int w, h;
+    RECT r;
+    if (!sized)
+        return;
+    full_window(&w, &h);
+    if (mm->ptMaxSize.x > w) mm->ptMaxSize.x = w;
+    if (mm->ptMaxSize.y > h) mm->ptMaxSize.y = h;
+    if (mm->ptMaxTrackSize.x > w) mm->ptMaxTrackSize.x = w;
+    if (mm->ptMaxTrackSize.y > h) mm->ptMaxTrackSize.y = h;
+    if (w <= GetSystemMetrics(SM_CXSCREEN) + 2 * FX && h <= GetSystemMetrics(SM_CYSCREEN) + 2 * FY) {
+        GetWindowRect(hwnd, &r);
+        mm->ptMaxPosition.x = r.left;
+        mm->ptMaxPosition.y = r.top;
+    }
+}
+
+/* a maximised window no bigger than the DOS screen needs (3.1, DB1:
+   80 x 25 maximises to 648 x 328, 80 x 50 to 648 x 428, the 10 x 18 font
+   to 648 x 478 with both scroll bars, 640 x 480 graphics to 648 x 488):
+   the client area without scroll bars no larger than the DOS screen */
+static void trim_maximised(void)
+{
+    RECT r;
+    int w, h, nw, nh;
+    GetWindowRect(hwnd, &r);
+    w = nw = r.right - r.left;
+    h = nh = r.bottom - r.top;
+    if (w - 2 * FX > scrw) nw = scrw + 2 * FX;
+    if (h - 2 * FY - CAP > scrh) nh = scrh + 2 * FY + CAP;
+    if (nw != w || nh != h)
+        SetWindowPos(hwnd, NULL, 0, 0, nw, nh, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+/* scroll bars: shown where the client area is smaller than the DOS
+   screen, their ranges in pixels, rounded up to whole character cells
+   (3.1, DB1: a 608 x 157 client on 640 x 300 has 0-32 and 0-144); in
+   graphics modes the cells of the font for 80 x 25 (3.1: 640 x 480 in a
+   428 x 121 client 0-216 and 0-360, a line down 12, a page 120) */
+static int cell_w(void) { return eps.FntWid ? eps.FntWid : (eps.DefFont.width ? eps.DefFont.width : 8); }
+static int cell_h(void) { return eps.FntHgt ? eps.FntHgt : (eps.DefFont.height ? eps.DefFont.height : 12); }
+
+static int round_up(int v, int c)
+{
+    return (v + c - 1) / c * c;
+}
+
+static BOOL has_bars(void)
+{
+    DWORD st = GetWindowLong(hwnd, GWL_STYLE);
+    return (st & (WS_HSCROLL | WS_VSCROLL)) != 0;
+}
+
 static void scroll_ranges(void)
 {
-    RECT c;
-    GetClientRect(hwnd, &c);
-    SetScrollRange(hwnd, SB_HORZ, 0, c.right < scrw ? scrw - c.right : 0, FALSE);
-    SetScrollRange(hwnd, SB_VERT, 0, c.bottom < scrh ? scrh - c.bottom : 0, FALSE);
-    if (eps.ColOrg > (WORD)(scrw > c.right ? scrw - c.right : 0))
-        eps.ColOrg = 0;
-    if (eps.RowOrg > (WORD)(scrh > c.bottom ? scrh - c.bottom : 0))
-        eps.RowOrg = 0;
+    RECT r;
+    int cw, ch, hmax, vmax;
+    BOOL hb, vb;
+    if (IsIconic(hwnd))
+        return;
+    GetWindowRect(hwnd, &r);
+    /* the client area without scroll bars */
+    cw = r.right - r.left - 2 * FX;
+    ch = r.bottom - r.top - 2 * FY - (CAP - GetSystemMetrics(SM_CYBORDER));
+    hb = cw < scrw;
+    vb = ch - (hb ? HS : 0) < scrh;
+    if (vb && !hb)
+        hb = cw - VS < scrw;
+    if (hb) ch -= HS;
+    if (vb) cw -= VS;
+    hmax = hb ? round_up(scrw - cw, cell_w()) : 0;
+    vmax = vb ? round_up(scrh - ch, cell_h()) : 0;
+    if ((int)eps.ColOrg > hmax || (int)eps.RowOrg > vmax) {
+        /* (the window grew: what it shows moves, all of it repainted) */
+        if ((int)eps.ColOrg > hmax) eps.ColOrg = hmax;
+        if ((int)eps.RowOrg > vmax) eps.RowOrg = vmax;
+        InvalidateRect(hwnd, NULL, FALSE);
+    }
+    SetScrollRange(hwnd, SB_HORZ, 0, hmax, FALSE);
     SetScrollPos(hwnd, SB_HORZ, eps.ColOrg, TRUE);
+    SetScrollRange(hwnd, SB_VERT, 0, vmax, FALSE);
     SetScrollPos(hwnd, SB_VERT, eps.RowOrg, TRUE);
 }
 
@@ -437,12 +550,77 @@ static void paint_font(void)
 {
     int w = scrw, h = scrh;
     SetPaintFnt(&eps, (int __far *)&w, (int __far *)&h);
-    if (w > 0 && h > 0 && (w != scrw || h != scrh)) {
+    if (w > 0 && h > 0 && (w != scrw || h != scrh || !sized)) {
         scrw = w;
         scrh = h;
-        window_size();
+        sized = TRUE;
         scroll_ranges();
+        InvalidateRect(hwnd, NULL, TRUE);
     }
+}
+
+/* ---- the control menu (3.1: GetSystemMenu, its own texts for the
+   standard items, without accelerators, then the Edit popup (its MENU
+   resource 500), Settings and Fonts appended: w16's import trace of
+   Windows 3.1's WINOA386) ---- */
+static void build_menu(void)
+{
+    static const UINT std[] = { SC_RESTORE, SC_MOVE, SC_SIZE, SC_MINIMIZE, SC_MAXIMIZE, SC_CLOSE };
+    HMENU m = GetSystemMenu(hwnd, FALSE);
+    HMENU e = LoadMenu(hinst, MAKEINTRESOURCE(IDM_EDIT));
+    char edit[16], t[40];
+    int i;
+    LoadString(hinst, IDS_EDIT, edit, sizeof edit);
+    for (i = 0; i < 6; i++) {
+        LoadString(hinst, std[i], t, sizeof t);
+        ModifyMenu(m, std[i], MF_BYCOMMAND | MF_STRING, std[i], t);
+    }
+    if (e)
+        AppendMenu(m, MF_POPUP, (UINT)e, edit);
+    LoadString(hinst, IDM_SETTINGS, t, sizeof t);
+    AppendMenu(m, MF_STRING, IDM_SETTINGS, t);
+    LoadString(hinst, IDM_FONTS, t, sizeof t);
+    AppendMenu(m, MF_STRING, IDM_FONTS, t);
+}
+
+/* the items' states when the menu opens (3.1, DB1): Close grayed while
+   the program runs unless the PIF allows it; Copy only with something
+   marked; Paste not while marking; Scroll only with scroll bars and not
+   while marking; a maximised window smaller than the screen can be
+   moved (USER grays Move for every maximised window) */
+static BOOL selection;                  /* something marked (Mark) */
+
+static void init_menu(void)
+{
+    HMENU m = GetSystemMenu(hwnd, FALSE);
+    RECT r;
+    BOOL win = windowed && !IsIconic(hwnd);
+    EnableMenuItem(m, SC_CLOSE, (allowclose || ended) ? MF_ENABLED : MF_GRAYED);
+    EnableMenuItem(m, IDM_COPY, (emode == EM_MARK && selection) ? MF_ENABLED : MF_GRAYED);
+    EnableMenuItem(m, IDM_PASTE, emode == EM_MARK || ended ? MF_GRAYED : MF_ENABLED);
+    EnableMenuItem(m, IDM_SCROLL, (win && emode != EM_MARK && has_bars()) ? MF_ENABLED : MF_GRAYED);
+    EnableMenuItem(m, IDM_MARK, win ? MF_ENABLED : MF_GRAYED);
+    EnableMenuItem(m, IDM_FONTS, win ? MF_ENABLED : MF_GRAYED);
+    if (IsZoomed(hwnd)) {
+        GetWindowRect(hwnd, &r);
+        if (r.right - r.left < GetSystemMetrics(SM_CXSCREEN) + 2 * FX ||
+            r.bottom - r.top < GetSystemMetrics(SM_CYSCREEN) + 2 * FY)
+            EnableMenuItem(m, SC_MOVE, MF_ENABLED);
+    }
+}
+
+/* the caption: the title, with "Mark " or "Scroll " before it in those
+   modes (3.1, DB1: "Scroll MS-DOS Prompt", "Mark MS-DOS Prompt") */
+static void set_caption(void)
+{
+    char t[64], p[16];
+    if (emode == EM_NONE) {
+        SetWindowText(hwnd, title);
+        return;
+    }
+    LoadString(hinst, emode == EM_MARK ? IDS_MARK : IDS_SCROLL, p, sizeof p);
+    wsprintf(t, "%s %s", (LPSTR)p, (LPSTR)title);
+    SetWindowText(hwnd, t);
 }
 
 /* full screen -> window (Alt+Enter: event 414h; 3.1's order of calls) */
@@ -451,9 +629,9 @@ static void to_window(LPARAM rec)
     focus(sysvm, rec);
     shell_call(6, 1, vm, 1, 0x500, (DWORD)(WORD)&cblk);
     shell_call(6, 1, vm, 0xFFFF, 0x500, (DWORD)(WORD)&cblk);
-    shell_call(7, 4, vm, 0, 0x500, (DWORD)(WORD)&cblk);
+    shell_call(7, 4 | (cblk.flags[0] & 0x03), vm, 0, 0x500, (DWORD)(WORD)&cblk);
     windowed = TRUE;
-    eps.EPStatusFlags |= 0x00010000L;
+    eps.EPStatusFlags |= EPS_WINDOWED;
     eps.EPStatusFlags &= ~EPS_STATEVALID;
     paint_font();
     ShowWindow(hwnd, SW_SHOWNORMAL);
@@ -472,9 +650,9 @@ static void to_full(LPARAM rec)
     focus(sysvm, rec);
     shell_call(6, 0, vm, 1, 0x500, (DWORD)(WORD)&cblk);
     shell_call(6, 0x10, vm, 0xFFFF, 0x500, (DWORD)(WORD)&cblk);
-    shell_call(7, 0, vm, 0, 0x500, (DWORD)(WORD)&cblk);
+    shell_call(7, cblk.flags[0] & 0x03, vm, 0, 0x500, (DWORD)(WORD)&cblk);
     windowed = FALSE;
-    eps.EPStatusFlags &= ~0x00010000L;
+    eps.EPStatusFlags &= ~EPS_WINDOWED;
     CursorOff(&eps);
     handback(rec);
     ShowWindow(hwnd, SW_SHOWMINNOACTIVE);
@@ -499,6 +677,13 @@ static void update(LPARAM rec)
            (typed characters outside it were never painted) */
         GetClientRect(hwnd, &eps.ps.rcPaint);
         paint_font();
+        paint_font();                   /* (3.1: SetPaintFnt twice, GR3) */
+        if (fresh) {
+            window_size();
+            scroll_ranges();
+            CursorOn(&eps);
+            GetClientRect(hwnd, &eps.ps.rcPaint);
+        }
         UpdateScreen(&eps, 0, rec);
         ReleaseDC(hwnd, dc);
         CursorPosit(&eps);
@@ -508,6 +693,12 @@ static void update(LPARAM rec)
             CursorPosit(&eps);
     }
     handback(rec);
+    if (fresh) {
+        fresh = FALSE;
+        InvalidateRect(hwnd, NULL, FALSE);
+    }
+    if (LOWORD(f) & fDisp_Curs)
+        track_cursor();
 }
 
 /* the program has ended (event 418h) */
@@ -548,7 +739,7 @@ static void program_ended(LPARAM rec)
         SetWindowText(hwnd, t);
         if (!windowed) {
             windowed = TRUE;
-            eps.EPStatusFlags |= 0x00010000L;
+            eps.EPStatusFlags |= EPS_WINDOWED;
             eps.EPStatusFlags &= ~EPS_STATEVALID;
             paint_font();
         }
@@ -645,7 +836,12 @@ static void paint(void)
 {
     PAINTSTRUCT ps;
     BeginPaint(hwnd, &ps);
-    if (windowed && !IsIconic(hwnd)) {
+    /* (a box windowed from the start: nothing painted before the VM's
+       first display event, as Windows 3.1's WINOA386, whose first
+       WM_PAINT is BeginPaint and EndPaint alone; a PaintScreen before
+       the VM had set its mode left the screen black, the events after it
+       bringing only what changed) */
+    if (windowed && !IsIconic(hwnd) && !fresh) {
         eps.ps = ps;
         TranslateWinToFScreen(&eps);
         GetDisplayUpd(&eps, 0xFFFF, 0);
@@ -655,24 +851,31 @@ static void paint(void)
     EndPaint(hwnd, &ps);
 }
 
+/* scrolling: a line is a character cell, a page the client area in
+   whole cells (3.1, DB1: 120 in 121 rows of 8-pixel cells), the thumb
+   in pixels; SetScrollPos, then ScrollWindow and UpdateWindow (w16's
+   import trace of 3.1's WINOA386) */
 static void do_scroll(int bar, WORD code, int pos)
 {
     RECT c;
-    int max, page, *cur, old;
+    int min, max, page, *cur, old, cell;
     GetClientRect(hwnd, &c);
+    GetScrollRange(hwnd, bar, &min, &max);
     if (bar == SB_HORZ) {
         cur = (int *)&eps.ColOrg;
-        page = c.right;
-        max = scrw > c.right ? scrw - c.right : 0;
+        cell = cell_w();
+        page = c.right / cell * cell;
     } else {
         cur = (int *)&eps.RowOrg;
-        page = c.bottom;
-        max = scrh > c.bottom ? scrh - c.bottom : 0;
+        cell = cell_h();
+        page = c.bottom / cell * cell;
     }
+    if (page < cell)
+        page = cell;
     old = *cur;
     switch (code) {
-    case SB_LINEUP: *cur -= bar == SB_HORZ ? eps.FntWid : eps.FntHgt; break;
-    case SB_LINEDOWN: *cur += bar == SB_HORZ ? eps.FntWid : eps.FntHgt; break;
+    case SB_LINEUP: *cur -= cell; break;
+    case SB_LINEDOWN: *cur += cell; break;
     case SB_PAGEUP: *cur -= page; break;
     case SB_PAGEDOWN: *cur += page; break;
     case SB_THUMBPOSITION: *cur = pos; break;
@@ -680,13 +883,264 @@ static void do_scroll(int bar, WORD code, int pos)
     case SB_BOTTOM: *cur = max; break;
     default: return;
     }
-    if (*cur < 0) *cur = 0;
     if (*cur > max) *cur = max;
+    if (*cur < 0) *cur = 0;
     if (*cur != old) {
+        UpdateWindow(hwnd);
         SetScrollPos(hwnd, bar, *cur, TRUE);
-        InvalidateRect(hwnd, NULL, FALSE);
+        if (bar == SB_HORZ)
+            ScrollWindow(hwnd, old - *cur, 0, NULL, NULL);
+        else
+            ScrollWindow(hwnd, 0, old - *cur, NULL, NULL);
+        UpdateWindow(hwnd);
         CursorPosit(&eps);
     }
+}
+
+/* the VM's cursor kept in view (3.1, DB1: the cursor's row moved out of
+   the window brings that row to the top, its column to the left edge) */
+static void track_cursor(void)
+{
+    RECT c;
+    int x, y, cw = cell_w(), ch = cell_h(), min, max;
+    if (!eps.FntWid || !eps.FntHgt || emode != EM_NONE || IsIconic(hwnd))
+        return;
+    GetClientRect(hwnd, &c);
+    x = eps.state.curx * cw;
+    y = eps.state.cury * ch;
+    if (y < (int)eps.RowOrg || y + ch > (int)eps.RowOrg + c.bottom) {
+        GetScrollRange(hwnd, SB_VERT, &min, &max);
+        if (max > 0)
+            do_scroll(SB_VERT, SB_THUMBPOSITION, y > max ? max : y);
+    }
+    if (x < (int)eps.ColOrg || x + cw > (int)eps.ColOrg + c.right) {
+        GetScrollRange(hwnd, SB_HORZ, &min, &max);
+        if (max > 0)
+            do_scroll(SB_HORZ, SB_THUMBPOSITION, x > max ? max : x);
+    }
+}
+
+/* ---- Edit > Scroll: the keys scroll the window (3.1, DB1: Up and Down
+   a row, Left and Right a column, Page Up and Page Down a page down,
+   Home and End to the left and right end; Ctrl changes nothing; Esc
+   ends it) ---- */
+static void end_mode(void)
+{
+    if (emode == EM_NONE)
+        return;
+    emode = EM_NONE;
+    selection = FALSE;
+    set_caption();
+    if (running && !ended && windowed && GetActiveWindow() == hwnd)
+        focus(vm, 0);                   /* the keys to the VM again */
+}
+
+static void scroll_key(WORD vk)
+{
+    switch (vk) {
+    case VK_UP: do_scroll(SB_VERT, SB_LINEUP, 0); break;
+    case VK_DOWN: do_scroll(SB_VERT, SB_LINEDOWN, 0); break;
+    case VK_PRIOR: do_scroll(SB_VERT, SB_PAGEUP, 0); break;
+    case VK_NEXT: do_scroll(SB_VERT, SB_PAGEDOWN, 0); break;
+    case VK_LEFT: do_scroll(SB_HORZ, SB_LINEUP, 0); break;
+    case VK_RIGHT: do_scroll(SB_HORZ, SB_LINEDOWN, 0); break;
+    case VK_HOME: do_scroll(SB_HORZ, SB_TOP, 0); break;
+    case VK_END: do_scroll(SB_HORZ, SB_BOTTOM, 0); break;
+    case VK_ESCAPE:
+    case VK_RETURN: end_mode(); break;
+    }
+}
+
+static void begin_mode(int m)
+{
+    end_mode();
+    emode = m;
+    selection = FALSE;
+    set_caption();
+    if (running && !ended && windowed && focused != sysvm)
+        focus(sysvm, 0);                /* the keys to the window */
+}
+
+/* the VM's program ended by the user (Settings' Terminate, Close with
+   Allow Close When Active): the VM goes as when its program ends
+   (UNVERIFIED: the call Windows 3.1's WINOA386 makes; here VMM's
+   Nuke_VM through SHELL's event, as w16's SHELL does for a VM closed) */
+static void destroy_vm(void);
+
+static void terminate_vm(void)
+{
+    if (!running || ended)
+        return;
+    /* (3.1, Close with Allow Close When Active, under w16's SHELL:
+       function 12h with AX 10h, the focus to the System VM, function 4) */
+    shell_call(0x12, 0x10, vm, 0, (DWORD)(WORD)hwnd, 0);
+    ended = TRUE;
+    focus(sysvm, 0);
+    destroy_vm();
+}
+
+/* ---- Settings (3.1's template 4; w16's import trace of 3.1's
+   WINOA386: CheckRadioButton(5, 6), CheckDlgButton 9 and 8, the two
+   priorities with SetDlgItemInt, the title; a number that is not one
+   (or out of 1-10000) beeps and its old value comes back; OK reads the
+   buttons and the numbers and ends the dialog) ---- */
+#ifndef STM_SETICON
+#define STM_SETICON (WM_USER + 0)
+#endif
+
+static void check_prio(HWND h, int id, WORD old)
+{
+    BOOL ok;
+    UINT v = GetDlgItemInt(h, id, &ok, FALSE);
+    if (!ok || v < 1 || v > 10000) {
+        MessageBeep(MB_ICONEXCLAMATION);
+        SetDlgItemInt(h, id, old, FALSE);
+    }
+}
+
+BOOL FAR PASCAL SettingsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    switch (msg) {
+    case WM_INITDIALOG:
+        CheckRadioButton(h, IDC_WINDOW, IDC_FULLSCREEN, windowed ? IDC_WINDOW : IDC_FULLSCREEN);
+        CheckDlgButton(h, IDC_EXCLUSIVE, (cblk.flags[0] & 0x01) != 0);
+        CheckDlgButton(h, IDC_BACKGROUND, (cblk.flags[0] & 0x02) != 0);
+        SetDlgItemInt(h, IDC_FGPRIO, prio_fg, FALSE);
+        SetDlgItemInt(h, IDC_BGPRIO, prio_bg, FALSE);
+        SetWindowText(h, title);
+        return TRUE;
+    case WM_COMMAND:
+        switch (wp) {
+        case IDC_WINDOW:
+        case IDC_FULLSCREEN:
+            CheckRadioButton(h, IDC_WINDOW, IDC_FULLSCREEN, wp);
+            return TRUE;
+        case IDC_EXCLUSIVE:
+        case IDC_BACKGROUND:
+            CheckDlgButton(h, wp, !IsDlgButtonChecked(h, wp));
+            return TRUE;
+        case IDC_FGPRIO:
+        case IDC_BGPRIO:
+            if (HIWORD(lp) == EN_KILLFOCUS)
+                check_prio(h, wp, wp == IDC_FGPRIO ? prio_fg : prio_bg);
+            return TRUE;
+        case IDC_TERMINATE:
+            EndDialog(h, IDC_TERMINATE);
+            return TRUE;
+        case IDOK: {
+            UINT f;
+            check_prio(h, IDC_FGPRIO, prio_fg);
+            check_prio(h, IDC_BGPRIO, prio_bg);
+            f = (IsDlgButtonChecked(h, IDC_EXCLUSIVE) ? 0x01 : 0) |
+                (IsDlgButtonChecked(h, IDC_WINDOW) ? 0x04 : 0) |
+                (IsDlgButtonChecked(h, IDC_BACKGROUND) ? 0x02 : 0);
+            prio_fg = GetDlgItemInt(h, IDC_FGPRIO, NULL, FALSE);
+            prio_bg = GetDlgItemInt(h, IDC_BGPRIO, NULL, FALSE);
+            EndDialog(h, 0x100 | f);
+            return TRUE;
+        }
+        case IDCANCEL:
+            EndDialog(h, 0);
+            return TRUE;
+        }
+        break;
+    }
+    return FALSE;
+}
+
+BOOL FAR PASCAL TerminateProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    (void)lp;
+    switch (msg) {
+    case WM_INITDIALOG:
+        SetWindowText(h, title);
+        SendDlgItemMessage(h, 970, STM_SETICON, (WPARAM)LoadIcon(NULL, IDI_HAND), 0);
+        return TRUE;
+    case WM_COMMAND:
+        if (wp == IDOK || wp == IDCANCEL) {
+            EndDialog(h, wp == IDOK);
+            return TRUE;
+        }
+        break;
+    }
+    return FALSE;
+}
+
+static void to_full(LPARAM rec);
+static void to_window(LPARAM rec);
+static void apply_settings(UINT f);
+
+/* Settings' OK: the display (as Alt+Enter), the tasking options and
+   the priorities into SHELL's block (UNVERIFIED: how Windows 3.1's
+   WINOA386 tells SHELL of them) */
+static void apply_settings(UINT f)
+{
+    BOOL prio = *(WORD *)(cblk.mem + D386_FG) != prio_fg || *(WORD *)(cblk.mem + D386_BG) != prio_bg;
+    UINT st;
+    cblk.flags[0] = (BYTE)((cblk.flags[0] & ~0x03) | (f & 0x03));
+    *(WORD *)(cblk.mem + D386_FG) = prio_fg;
+    *(WORD *)(cblk.mem + D386_BG) = prio_bg;
+    if (!running || ended)
+        return;
+    /* SHELL: the status (function 7: 01h Exclusive, 02h Background, 04h
+       windowed), new priorities with function 6 (AX the background, CX
+       the foreground one) and the status again, as Windows 3.1's
+       WINOA386 ends its calls (tests/woaobs.sh -s: 7 with 5, 7; 6 with
+       32h, C8h, then 7 with CX C8h) */
+    st = (f & 0x03) | (windowed ? 0x04 : 0);
+    shell_call(7, st, vm, 0, (DWORD)(WORD)hwnd, (DWORD)(WORD)&cblk);
+    if (prio) {
+        shell_call(6, prio_bg, vm, prio_fg, (DWORD)(WORD)hwnd, (DWORD)(WORD)&cblk);
+        shell_call(7, st, vm, prio_fg, (DWORD)(WORD)hwnd, (DWORD)(WORD)&cblk);
+    }
+    if ((f & 0x04) && !windowed)
+        to_window(0);
+    else if (!(f & 0x04) && windowed)
+        to_full(0);
+}
+
+static BOOL settings(void)
+{
+    int r;
+    end_mode();
+    /* the keys to Windows while the dialog is up, to the VM after (3.1:
+       SHELL 5 to the System VM with EDI 4, after it 5 to the VM with
+       EDI 1) */
+    if (running && !ended && windowed)
+        focus(sysvm, 4);
+    r = DialogBox(hinst, MAKEINTRESOURCE(IDD_SETTINGS), hwnd,
+                  (DLGPROC)MakeProcInstance((FARPROC)SettingsProc, hinst));
+    if (r == IDC_TERMINATE) {
+        if (DialogBox(hinst, MAKEINTRESOURCE(IDD_TERMINATE), hwnd,
+                      (DLGPROC)MakeProcInstance((FARPROC)TerminateProc, hinst)) == 1)
+            terminate_vm();
+        return TRUE;
+    }
+    if (r & 0x100)
+        apply_settings(r & 0xFF);
+    if (running && !ended && windowed && GetActiveWindow() == hwnd)
+        focus(vm, 1);
+    return TRUE;
+}
+
+static BOOL sys_command(WPARAM wp)
+{
+    switch (wp) {
+    case IDM_MARK:
+        if (windowed) begin_mode(EM_MARK);
+        return TRUE;
+    case IDM_SCROLL:
+        if (windowed) begin_mode(EM_SCROLL);
+        return TRUE;
+    case IDM_COPY:
+    case IDM_PASTE:
+    case IDM_FONTS:
+        return TRUE;                    /* (stage 2) */
+    case IDM_SETTINGS:
+        settings();
+        return TRUE;
+    }
+    return FALSE;
 }
 
 LRESULT FAR PASCAL WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
@@ -719,6 +1173,47 @@ LRESULT FAR PASCAL WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_PAINT:
         paint();
         return 0;
+    case WM_GETMINMAXINFO:
+        get_minmax((MINMAXINFO FAR *)lp);
+        return 0;
+    case WM_SIZE:
+        if (wp == SIZE_MAXIMIZED)
+            trim_maximised();
+        if (wp != SIZE_MINIMIZED && sized && windowed) {
+            scroll_ranges();
+            if (emode == EM_SCROLL && !has_bars())
+                end_mode();
+        }
+        break;
+    case WM_INITMENU:
+        init_menu();
+        break;
+    case WM_MENUSELECT:
+        /* the menu closed (Alt+Space gave Windows the keys: SHELL):
+           the VM has them again */
+        /* (posted twice: the command the menu chose, posted after this,
+           comes first; Move and Size track the keys in it) */
+        if (LOWORD(lp) == 0xFFFF && !HIWORD(lp) && running && !ended && windowed &&
+            emode == EM_NONE && GetActiveWindow() == h)
+            PostMessage(h, WM_START + 2, 0, 0);
+        break;
+    case WM_START + 2:
+        PostMessage(h, WM_START + 1, 0, 0);
+        return 0;
+    case WM_START + 1:
+        if (running && !ended && windowed && emode == EM_NONE && !in_syscmd && GetActiveWindow() == h)
+            focus(vm, 0);
+        return 0;
+    case WM_KEYDOWN:
+        if (emode == EM_SCROLL) {
+            scroll_key(wp);
+            return 0;
+        }
+        if (emode == EM_MARK && wp == VK_ESCAPE) {
+            end_mode();
+            return 0;
+        }
+        break;
     case WM_HSCROLL:
         do_scroll(SB_HORZ, wp, LOWORD(lp));
         return 0;
@@ -752,8 +1247,27 @@ LRESULT FAR PASCAL WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             focus(vm, (DWORD)(WORD)&cblk);
         return 0;
     case WM_SYSCOMMAND:
+        if (sys_command(wp))
+            return 0;
+        if ((wp & 0xFFF0) == SC_MOVE || (wp & 0xFFF0) == SC_SIZE) {
+            /* the keys stay Windows' while the window is moved or sized
+               (they went on to the VM: the arrows wrote into it) */
+            LRESULT r;
+            in_syscmd = TRUE;
+            r = DefWindowProc(h, msg, wp, lp);
+            in_syscmd = FALSE;
+            if (running && !ended && windowed && emode == EM_NONE && GetActiveWindow() == h)
+                focus(vm, 0);
+            return r;
+        }
         if ((wp & 0xFFF0) == SC_CLOSE && !ended) {
-            message(IDS_STILLACTIVE, MB_OK | MB_ICONEXCLAMATION);
+            /* Allow Close When Active (3.1: "Application still active.
+               Choose OK to end it.", OK and Cancel; OK ends the program) */
+            if (allowclose) {
+                if (message(IDS_CLOSEACTIVE, MB_OKCANCEL | MB_ICONEXCLAMATION) == IDOK)
+                    terminate_vm();
+            } else
+                message(IDS_STILLACTIVE, MB_OK | MB_ICONEXCLAMATION);
             return 0;
         }
         if (((wp & 0xFFF0) == SC_RESTORE || (wp & 0xFFF0) == SC_MAXIMIZE) && !windowed && running && !ended) {
@@ -894,6 +1408,8 @@ static BOOL setup(LPSTR cmd)
         directory[2] = 0;
     }
     make_block();
+    prio_fg = *(WORD *)(cblk.mem + D386_FG);
+    prio_bg = *(WORD *)(cblk.mem + D386_BG);
     return TRUE;
 }
 
@@ -917,7 +1433,7 @@ int PASCAL WinMain(HINSTANCE hi, HINSTANCE hprev, LPSTR cmd, int show)
         wc.hCursor = LoadCursor(NULL, IDC_ARROW);
         wc.hbrBackground = GetStockObject(BLACK_BRUSH);
         wc.lpszMenuName = NULL;
-        wc.lpszClassName = "WOA386";
+        wc.lpszClassName = "tty";      /* Windows 3.1's (DB1) */
         RegisterClass(&wc);
     }
     if (!setup(cmd))
@@ -947,7 +1463,7 @@ int PASCAL WinMain(HINSTANCE hi, HINSTANCE hprev, LPSTR cmd, int show)
     eps.hThisInst = (WORD)hi;
 
     /* the window: an icon while the VM is full screen */
-    hwnd = CreateWindow("WOA386", title,
+    hwnd = CreateWindow("tty", title,
                         WS_OVERLAPPEDWINDOW | WS_HSCROLL | WS_VSCROLL | WS_CLIPSIBLINGS | WS_MINIMIZE,
                         0, 0, CW_USEDEFAULT, 0, NULL, NULL, hi, NULL);
     if (!hwnd) {
@@ -957,6 +1473,8 @@ int PASCAL WinMain(HINSTANCE hi, HINSTANCE hprev, LPSTR cmd, int show)
     eps.WindHand = (WORD)hwnd;
     SetScrollRange(hwnd, SB_HORZ, 0, 0, FALSE);
     SetScrollRange(hwnd, SB_VERT, 0, 0, FALSE);
+    build_menu();
+    allowclose = (pif.d386[D386_F0] & 0x01) != 0;
     ShowWindow(hwnd, SW_SHOWMINNOACTIVE);
 
     /* SHELL: our event procedure and the flat selector (function 9) */
@@ -999,14 +1517,17 @@ int PASCAL WinMain(HINSTANCE hi, HINSTANCE hprev, LPSTR cmd, int show)
         focus(vm, 1);
         shell_call(0x15, 0, vm, 0, (DWORD)(WORD)hwnd, 0);
         windowed = TRUE;
-        eps.EPStatusFlags |= 0x00010000L;
+        fresh = TRUE;
+        eps.EPStatusFlags |= EPS_WINDOWED;
         eps.EPStatusFlags &= ~EPS_STATEVALID;
-        paint_font();
+        /* (3.1: the window shown at USER's size, painted empty; sized,
+           its scroll bars set and the caret made at the VM's first
+           display event: no grabber call before that one, whose
+           GetDisplayUpd and SetPaintFnt then see the VM's own mode and
+           paint its whole screen; w16 called SetPaintFnt first and the
+           grabber then painted only the cells changed after it) */
         ShowWindow(hwnd, SW_SHOWNORMAL);
-        window_size();
-        scroll_ranges();
-        CursorOn(&eps);
-        InvalidateRect(hwnd, NULL, TRUE);
+        UpdateWindow(hwnd);
     } else {
         focus(vm, MAKELONG(1, ds_));
         shell_call(0x15, 0, vm, 0, (DWORD)(WORD)hwnd, 0);
