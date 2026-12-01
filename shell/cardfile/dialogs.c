@@ -129,7 +129,7 @@ static BOOL contains(LPCSTR line, LPCSTR s)
    contains the text. UNVERIFIED: substring or prefix. */
 void dlg_goto(void)
 {
-    WORD k;
+    DWORD k;                            /* (65535 cards: an outside audit, M4) */
     if (!run_dlg(IDD_GOTO))
         return;
     for (k = 1; k <= g_ncards; k++) {
@@ -150,45 +150,50 @@ BOOL find_has_text(void)
     return find_text[0] != 0;
 }
 
-/* Search card texts from the caret on, then the following cards. */
-static BOOL search_text(LPCSTR text, WORD start, WORD *at)
+/* Does the text at t start with what Find looks for (case as the box
+   says; each character as AnsiUpper makes it otherwise)? */
+static BOOL match_at(LPCSTR t, WORD n)
 {
-    int n = s_len(find_text), len = s_len(text);
-    int i;
-    if (!n)
+    WORD k;
+    if (find_case) {
+        for (k = 0; k < n; k++)
+            if (t[k] != find_text[k])
+                return FALSE;
+    } else {
+        for (k = 0; k < n; k++)
+            if (up_char(t[k]) != up_char(find_text[k]))
+                return FALSE;
+    }
+    return TRUE;
+}
+
+/* Search a card's text (len bytes) from start on, and up from before.
+   Each place is tried once: Find Up used to search the whole rest of
+   the text from every place (O(L^2)), with two calls of AnsiUpper per
+   character (an outside audit, P1). */
+static BOOL search_text(LPCSTR text, WORD len, WORD start, WORD *at)
+{
+    WORD n = s_len(find_text), i;
+    if (!n || len < n)
         return FALSE;
-    for (i = start; i + n <= len; i++) {
-        BOOL eq = TRUE;
-        int k;
-        for (k = 0; k < n && eq; k++) {
-            char a[2], b[2];
-            a[0] = text[i + k];
-            b[0] = find_text[k];
-            a[1] = b[1] = 0;
-            if (!find_case) {
-                AnsiUpper(a);
-                AnsiUpper(b);
-            }
-            eq = a[0] == b[0];
-        }
-        if (eq) {
-            *at = (WORD)i;
+    for (i = start; i <= len - n; i++)
+        if (match_at(text + i, n)) {
+            *at = i;
             return TRUE;
         }
-    }
     return FALSE;
 }
 
-static BOOL search_text_up(LPCSTR text, int before, WORD *at)
+static BOOL search_text_up(LPCSTR text, WORD before, WORD *at)
 {
-    int n = s_len(find_text), i;
-    for (i = before - n; i >= 0; i--) {
-        WORD w;
-        if (search_text(text + i, 0, &w) && w == 0) {
-            *at = (WORD)i;
+    WORD n = s_len(find_text), i;
+    if (!n || before < n)
+        return FALSE;
+    for (i = before - n + 1; i-- > 0; )
+        if (match_at(text + i, n)) {
+            *at = i;
             return TRUE;
         }
-    }
     return FALSE;
 }
 
@@ -211,7 +216,7 @@ void find_next(void)
     t = LocalLock(h);
     GetWindowText(g_edit, t, n + 1);
     sel = SendMessage(g_edit, EM_GETSEL, 0, 0);
-    if (find_up ? search_text_up(t, LOWORD(sel), &at) : search_text(t, HIWORD(sel), &at)) {
+    if (find_up ? search_text_up(t, LOWORD(sel), &at) : search_text(t, n, HIWORD(sel), &at)) {
         SendMessage(g_edit, EM_SETSEL, 0, MAKELPARAM(at, at + s_len(find_text)));
         LocalUnlock(h);
         LocalFree(h);
@@ -233,7 +238,8 @@ void find_next(void)
         if (!body_text(card_hdr(i), &g, &cb) || !g)
             continue;
         gt = GlobalLock(g);
-        hit = find_up ? search_text_up(gt, cb, &at) : search_text(gt, 0, &at);
+        cb = s_len(gt);                 /* the text as the card shows it */
+        hit = find_up ? search_text_up(gt, cb, &at) : search_text(gt, cb, 0, &at);
         GlobalUnlock(g);
         GlobalFree(g);
         if (hit) {
@@ -306,7 +312,9 @@ static void dial_load(void)
     /* Modem=COMn,T|P,baud (the index of the baud rate button: 2 is
        1200, the default) */
     GetProfileString(s_section, "Modem", "COM1,T,2", b, sizeof b);
-    dial_port = (b[3] >= '1' && b[3] <= '4') ? b[3] - '1' : 0;
+    /* (a value shorter than "COMn" leaves b[3] unread: an outside audit,
+       L3) */
+    dial_port = (s_len(b) > 3 && b[3] >= '1' && b[3] <= '4') ? b[3] - '1' : 0;
     for (i = 0; b[i] && b[i] != ','; i++)
         ;
     dial_pulse = b[i] == ',' && (b[i + 1] == 'P' || b[i + 1] == 'p');
@@ -463,6 +471,16 @@ BOOL CALLBACK __export DialDlgProc(HWND d, UINT msg, WPARAM wp, LPARAM lp)
     return FALSE;
 }
 
+/* s appended to cmd without the blanks, dashes and parentheses */
+static void dial_digits(char *cmd, const char *s, int size)
+{
+    int j = s_len(cmd);
+    for (; *s && j < size - 1; s++)
+        if (*s != ' ' && *s != '-' && *s != '(' && *s != ')')
+            cmd[j++] = *s;
+    cmd[j] = 0;
+}
+
 /* dial through the modem: Hayes commands on the chosen port */
 static void dial(void)
 {
@@ -483,11 +501,16 @@ static void dial(void)
         dcb.StopBits = ONESTOPBIT;
         SetCommState(&dcb);
     }
+    /* Observed on 3.1 (COM1 written to a file, Cardfile audit M6): "Ann
+       555-1234" dialed as "ATDT5551234;\r", "(555) 123-4567" as
+       "ATDT5551234567;\r" (the number as offered keeps its punctuation,
+       the modem gets none), then after "Pick up the phone." "ATH0\r" and
+       a NUL. UNVERIFIED: the prefix's punctuation (taken the same way). */
     s_cpy(cmd, dial_pulse ? "ATDP" : "ATDT", sizeof cmd);
     if (dial_useprefix)
-        s_cat(cmd, dial_prefix, sizeof cmd);
-    s_cat(cmd, dial_number, sizeof cmd);
-    s_cat(cmd, "\r", sizeof cmd);
+        dial_digits(cmd, dial_prefix, sizeof cmd);
+    dial_digits(cmd, dial_number, sizeof cmd);
+    s_cat(cmd, ";\r", sizeof cmd);
     if (WriteComm(c, cmd, s_len(cmd)) < 0) {
         COMSTAT st;
         GetCommError(c, &st);
@@ -496,8 +519,10 @@ static void dial(void)
         return;
     }
     msg_box(IDS_PICKUP, NULL, MB_OK);
-    WriteComm(c, "ATH0\r", 5);
-    FlushComm(c, 0);
+    /* the hang-up goes out whole: FlushComm(c, 0) here emptied the
+       transmit queue before it was sent (one byte reached the modem);
+       CloseComm sends what is queued (SDK) */
+    WriteComm(c, "ATH0\r", 6);
     FlushComm(c, 1);
     CloseComm(c);
 }

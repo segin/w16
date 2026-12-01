@@ -26,37 +26,73 @@ void page_defaults(void)
         LoadString(g_hinst, IDS_DEFLEFT + i, g_margin[i], sizeof g_margin[i]);
 }
 
-/* "1.25" in hundredths of an inch; -1 if not a positive number */
-static int hundredths(LPCSTR s)
+/* "1.25" in hundredths of an inch; -1 if not a positive number. Any size
+   is taken: 3.1's Page Setup takes 700, 400, 32.8 and 3000 inches (an
+   outside audit, M10: w16 counted in an int, refused 400 and 3000 and
+   took 700 as 44.64). Past HUNDREDTHS_MAX it stays there. */
+#define HUNDREDTHS_MAX  1000000L        /* 10000 inches */
+
+static long hundredths(LPCSTR s)
 {
-    int v = 0, frac = -1;
+    long v = 0;
+    int frac = -1;
     BOOL any = FALSE;
     while (*s == ' ')
         s++;
     for (; *s; s++) {
         if (*s >= '0' && *s <= '9') {
             any = TRUE;
-            if (frac < 0)
+            if (frac < 2) {
                 v = v * 10 + (*s - '0');
-            else if (frac < 2) {
-                v = v * 10 + (*s - '0');
-                frac++;
+                if (frac >= 0)
+                    frac++;
             }
+            if (v > HUNDREDTHS_MAX)
+                v = HUNDREDTHS_MAX;
         } else if (*s == '.' && frac < 0) {
             frac = 0;
         } else if (*s != ' ') {
             return -1;
         }
-        if (v > 3000)
-            return -1;
     }
     if (!any)
-        return -1;
+        return frac < 0 ? 0 : -1;       /* empty: 0 (3.1 takes it); "." not */
     if (frac < 0)
         frac = 0;
-    while (frac++ < 2)
+    for (; frac < 2; frac++)
         v *= 10;
-    return v;
+    return v > HUNDREDTHS_MAX ? HUNDREDTHS_MAX : v;
+}
+
+/* a margin in the printer's pixels (dpi per inch), at most limit */
+static int margin_px(LPCSTR s, int dpi, int limit)
+{
+    long h = hundredths(s);
+    DWORD v = h < 0 ? 0 : (DWORD)h * (WORD)dpi / 100;   /* (unsigned: __U4D) */
+    return v > (DWORD)limit ? limit : (int)v;
+}
+
+static HDC printer_dc(void);
+
+/* Do the margins leave room on the printer's page? Observed on 3.1:
+   with no printer Page Setup takes 700, 400, 32.8 and 3000 inches; with
+   Generic / Text Only it refuses them with string 12, as for "abc" and
+   "-1" (Cardfile audit, M10). The rule is taken to be Notepad's (left +
+   right less than the page's width, top + bottom less than its height:
+   ARCHITECTURE.md 15.1); UNVERIFIED for Cardfile beyond these values. */
+static BOOL margins_fit(char m[4][16])
+{
+    UINT mode = SetErrorMode(SEM_NOOPENFILEERRORBOX);
+    HDC dc = printer_dc();
+    DWORD w, h;
+    SetErrorMode(mode);
+    if (!dc)
+        return TRUE;
+    w = (DWORD)GetDeviceCaps(dc, HORZRES) * 100 / (WORD)GetDeviceCaps(dc, LOGPIXELSX);
+    h = (DWORD)GetDeviceCaps(dc, VERTRES) * 100 / (WORD)GetDeviceCaps(dc, LOGPIXELSY);
+    DeleteDC(dc);
+    return (DWORD)hundredths(m[0]) + hundredths(m[1]) < w &&
+           (DWORD)hundredths(m[2]) + hundredths(m[3]) < h;
 }
 
 BOOL CALLBACK __export PageDlgProc(HWND d, UINT msg, WPARAM wp, LPARAM lp)
@@ -80,6 +116,11 @@ BOOL CALLBACK __export PageDlgProc(HWND d, UINT msg, WPARAM wp, LPARAM lp)
                     SetFocus(GetDlgItem(d, IDC_LEFT + i));
                     return TRUE;
                 }
+            }
+            if (!margins_fit(m)) {
+                msg_box(IDS_BADMARGINS, NULL, MB_OK | MB_ICONEXCLAMATION);
+                SetFocus(GetDlgItem(d, IDC_LEFT));
+                return TRUE;
             }
             GetDlgItemText(d, IDC_HEADER, g_header, sizeof g_header);
             GetDlgItemText(d, IDC_FOOTER, g_footer, sizeof g_footer);
@@ -123,19 +164,36 @@ void print_setup(void)
     }
 }
 
+/* The printer Print Setup chose, else the default one. PD_RETURNDEFAULT
+   wants hDevMode and hDevNames NULL (SDK, PRINTDLG): passing the ones
+   kept from Print Setup or the last print made the next print fail (an
+   outside audit, H7). */
 static HDC printer_dc(void)
 {
     PRINTDLG pd;
+    if (dev_names) {
+        DEVNAMES FAR *dn = (DEVNAMES FAR *)GlobalLock(dev_names);
+        LPSTR base = (LPSTR)dn;
+        HDC dc;
+        if (!dn)
+            return NULL;
+        dc = CreateDC(base + dn->wDriverOffset, base + dn->wDeviceOffset,
+                      base + dn->wOutputOffset, dev_mode ? GlobalLock(dev_mode) : NULL);
+        if (dev_mode)
+            GlobalUnlock(dev_mode);
+        GlobalUnlock(dev_names);
+        return dc;
+    }
     mem_set(&pd, 0, sizeof pd);
     pd.lStructSize = sizeof pd;
     pd.hwndOwner = g_frame;
-    pd.hDevMode = dev_mode;
-    pd.hDevNames = dev_names;
     pd.Flags = PD_RETURNDC | PD_RETURNDEFAULT;
     if (!PrintDlg(&pd))
         return NULL;
-    dev_mode = pd.hDevMode;
-    dev_names = pd.hDevNames;
+    if (pd.hDevMode)
+        GlobalFree(pd.hDevMode);
+    if (pd.hDevNames)
+        GlobalFree(pd.hDevNames);
     return pd.hDC;
 }
 
@@ -228,13 +286,15 @@ static void hf_line(HDC dc, LPCSTR fmt, int y, int left, int right, int page)
             buf, s_len(buf));
 }
 
-/* print card i at y; returns its height */
+/* print card i at y; returns its height. The front card's picture is
+   g_pic, already loaded: loading it again would make a second object of
+   the same name in the document (an outside audit, H9). */
 static int print_one(HDC dc, WORD i, int x, int y, int cx, int cy)
 {
     int w = 40 * cx + 3, h = 12 * cy + 5;
     HGLOBAL text = NULL;
     WORD cb = 0;
-    PICTURE pic;
+    PICTURE pic, *pp = &pic;
     LPCARD c = card_hdr(i);
     mem_set(&pic, 0, sizeof pic);
     Rectangle(dc, x, y, x + w, y + h);
@@ -243,8 +303,12 @@ static int print_one(HDC dc, WORD i, int x, int y, int cx, int cy)
     MoveTo(dc, x, y + cy + 3);
     LineTo(dc, x + w, y + cy + 3);
     TextOut(dc, x + 1, y + 1, c->index, s_len(c->index));
-    if (c->where != WHERE_BLANK)
+    if (i == g_cur) {
+        body_text(c, &text, &cb);
+        pp = &g_pic;
+    } else if (c->where != WHERE_BLANK) {
         body_read(body_file(c), c->fmt, c->pos, &text, &cb, &pic);
+    }
     if (text) {
         RECT r;
         LPSTR t = GlobalLock(text);
@@ -253,21 +317,21 @@ static int print_one(HDC dc, WORD i, int x, int y, int cx, int cy)
         GlobalUnlock(text);
         GlobalFree(text);
     }
-    if (pic.kind == PIC_BITMAP && pic.bmp) {
+    if (pp->kind == PIC_BITMAP && pp->bmp) {
         HDC mem = CreateCompatibleDC(dc);
-        HBITMAP old = SelectObject(mem, pic.bmp);
-        StretchBlt(dc, x + 1 + MulDiv(pic.x, cx, g_cx), y + cy + 4 + MulDiv(pic.y, cy, g_cy),
-                   MulDiv(pic.cx, cx, g_cx), MulDiv(pic.cy, cy, g_cy), mem, 0, 0, pic.cx,
-                   pic.cy, SRCCOPY);
+        HBITMAP old = SelectObject(mem, pp->bmp);
+        StretchBlt(dc, x + 1 + MulDiv(pp->x, cx, g_cx), y + cy + 4 + MulDiv(pp->y, cy, g_cy),
+                   MulDiv(pp->cx, cx, g_cx), MulDiv(pp->cy, cy, g_cy), mem, 0, 0, pp->cx,
+                   pp->cy, SRCCOPY);
         SelectObject(mem, old);
         DeleteDC(mem);
     }
-    else if (pic.kind == PIC_OBJECT) {
+    else if (pp->kind == PIC_OBJECT) {
         RECT r;
-        SetRect(&r, x + 1 + MulDiv(pic.x, cx, g_cx), y + cy + 4 + MulDiv(pic.y, cy, g_cy), 0, 0);
-        r.right = r.left + MulDiv(pic.cx, cx, g_cx);
-        r.bottom = r.top + MulDiv(pic.cy, cy, g_cy);
-        ole_draw(&pic, dc, &r);
+        SetRect(&r, x + 1 + MulDiv(pp->x, cx, g_cx), y + cy + 4 + MulDiv(pp->y, cy, g_cy), 0, 0);
+        r.right = r.left + MulDiv(pp->cx, cx, g_cx);
+        r.bottom = r.top + MulDiv(pp->cy, cy, g_cy);
+        ole_draw(pp, dc, &r);
     }
     pic_free(&pic);
     return h;
@@ -281,6 +345,7 @@ void print_cards(BOOL all)
     int ppx, ppy, left, right, top, bottom, y, page = 1, cx, cy;
     WORD i, first, last;
     char doc[40];
+    BOOL failed = FALSE;
 
     if (!dc) {
         msg_box(IDS_CANTPRINT, NULL, MB_OK | MB_ICONEXCLAMATION);
@@ -303,18 +368,25 @@ void print_cards(BOOL all)
     cy = tm.tmHeight + tm.tmExternalLeading;
     ppx = GetDeviceCaps(dc, LOGPIXELSX);
     ppy = GetDeviceCaps(dc, LOGPIXELSY);
-    left = MulDiv(hundredths(g_margin[0]), ppx, 100);
-    right = GetDeviceCaps(dc, HORZRES) - MulDiv(hundredths(g_margin[1]), ppx, 100);
-    top = MulDiv(hundredths(g_margin[2]), ppy, 100);
-    bottom = GetDeviceCaps(dc, VERTRES) - MulDiv(hundredths(g_margin[3]), ppy, 100);
+    left = margin_px(g_margin[0], ppx, GetDeviceCaps(dc, HORZRES));
+    right = GetDeviceCaps(dc, HORZRES) - margin_px(g_margin[1], ppx, GetDeviceCaps(dc, HORZRES));
+    top = margin_px(g_margin[2], ppy, GetDeviceCaps(dc, VERTRES));
+    bottom = GetDeviceCaps(dc, VERTRES) - margin_px(g_margin[3], ppy, GetDeviceCaps(dc, VERTRES));
     first = all ? 0 : g_cur;
     last = all ? g_ncards - 1 : g_cur;
     y = top;
     hf_line(dc, g_header, top - cy - cy / 2, left, right, page);
-    for (i = first; !user_abort; i++) {
+    /* A page that failed (NEWFRAME below 0: an error, or Cancel seen
+       while it went out) has ended the job in GDI: neither ENDDOC nor
+       ABORTDOC follows. Cancel between pages: ABORTDOC. (SDK, NEWFRAME
+       and ABORTDOC; an outside audit, M9.) */
+    for (i = first; !user_abort && !failed; i++) {
         if (y + 12 * cy + 5 > bottom && y > top) {
             hf_line(dc, g_footer, bottom + cy / 2, left, right, page);
-            Escape(dc, NEWFRAME, 0, NULL, NULL);
+            if (Escape(dc, NEWFRAME, 0, NULL, NULL) < 0) {
+                failed = TRUE;
+                break;
+            }
             page++;
             y = top;
             hf_line(dc, g_header, top - cy - cy / 2, left, right, page);
@@ -323,10 +395,12 @@ void print_cards(BOOL all)
         if (i == last)
             break;
     }
-    hf_line(dc, g_footer, bottom + cy / 2, left, right, page);
-    if (!user_abort) {
-        Escape(dc, NEWFRAME, 0, NULL, NULL);
-        Escape(dc, ENDDOC, 0, NULL, NULL);
+    if (!failed) {
+        hf_line(dc, g_footer, bottom + cy / 2, left, right, page);
+        if (user_abort)
+            Escape(dc, ABORTDOC, 0, NULL, NULL);
+        else if (Escape(dc, NEWFRAME, 0, NULL, NULL) >= 0)
+            Escape(dc, ENDDOC, 0, NULL, NULL);
     }
 done:
     EnableWindow(g_frame, TRUE);

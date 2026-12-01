@@ -13,7 +13,9 @@
 # count above the baseline fails; one below it is reported so the
 # baseline can be tightened. CF_BASELINE=update rewrites the baseline.
 # Input files a scenario needs are named on its "; needs:" line and come
-# from tests/scripts/cf/ (card files made by the original, see there).
+# from tests/scripts/cf/ (card files made by the original, see there);
+# a "; mkcrd: NAME.CRD ARGS..." line makes one with tools/mkcrd.py (many
+# cards, a file cut short, a bad 3.0 picture), copied to C:\NAME.CRD.
 # CF_COMMDLG=w16 runs ours on w16's COMMDLG.DLL (its own baseline,
 # tests/scripts/cf-commdlg.baseline).
 #   usage: tests/cardscenarios.sh [scenario...]   (default: all)
@@ -40,6 +42,15 @@ mkdir -p "$out"
 echo "output: $out"
 for n in $names; do
     needs=$(sed -n 's/^; needs: *//p' "$dir/$n.txt" | tr ' ' '\n' | sed "s|^|$dir/|" | tr '\n' ' ')
+    mkdir -p "$out/$n/in"
+    while read -r f args; do
+        [ -n "$f" ] || continue
+        # (eval: ARGS may quote a text with blanks, -t 'a b|c')
+        eval "python3 -I \"\$root/tools/mkcrd.py\" $args \"\$out/\$n/in/\$f\""
+        needs="$needs $out/$n/in/$f"
+    done <<EOF
+$(sed -n 's/^; mkcrd: *//p' "$dir/$n.txt")
+EOF
     CFRUN_GET=WINDOWS/WIN.INI "$root/tests/cfrun.sh" "$dir/$n.txt" "$out/$n/orig" $needs > /dev/null &
     CFRUN_OURS=1 CFRUN_GET=WINDOWS/WIN.INI "$root/tests/cfrun.sh" "$dir/$n.txt" "$out/$n/w16" $needs $w16dlls > /dev/null
     wait

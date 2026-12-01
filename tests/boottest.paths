@@ -125,3 +125,5 @@ tests/dropin.sh         *
 tests/xvfb.sh           *
 tools/remote-test.sh    -
 tools/cases.py          -
+# Cardfile's test files (tests/cardscenarios.sh, not the boot test)
+tools/mkcrd.py          -

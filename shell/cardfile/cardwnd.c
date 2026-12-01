@@ -45,7 +45,9 @@ int card_visible(void)
     RECT r;
     GetClientRect(g_card, &r);
     front_pos(&x, &y);
-    while (n < (int)g_ncards && y + card_h() > 0 && x < r.right) {
+    /* (WORD)n: from 32768 cards on, (int)g_ncards is negative (an
+       outside audit, M3) */
+    while ((WORD)n < g_ncards && y + card_h() > 0 && x < r.right) {
         n++;
         x += 2 * g_cx;
         y -= g_cy + 1;
@@ -148,17 +150,15 @@ void go_next(int delta)
    UNVERIFIED: the search starts after the front card and wraps. */
 void go_letter(char c)
 {
-    WORD i, k;
-    char want[2], got[2];
-    want[0] = c;
-    want[1] = 0;
-    AnsiUpper(want);
+    WORD i = g_cur;
+    DWORD k;
+    BYTE want = up_char(c);
+    /* k a DWORD: with 65535 cards a WORD's k <= g_ncards never ends (an
+       outside audit, M4) */
     for (k = 1; k <= g_ncards; k++) {
-        i = (WORD)(((DWORD)g_cur + k) % g_ncards);
-        got[0] = card_hdr(i)->index[0];
-        got[1] = 0;
-        AnsiUpper(got);
-        if (got[0] == want[0]) {
+        if (++i >= g_ncards)
+            i = 0;
+        if (up_char(card_hdr(i)->index[0]) == want) {
             go_card(i);
             return;
         }
@@ -204,7 +204,11 @@ LRESULT CALLBACK __export CardWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         {
             RECT r;
             card_front_rect(&r);
-            if ((int)HIWORD(lp) >= r.top && (int)HIWORD(lp) < r.top + g_cy + 2)
+            /* on the front card's index line only: 3.1 does nothing for
+               a double-click beside the card at that height (Cardfile
+               audit, L1) */
+            if ((int)HIWORD(lp) >= r.top && (int)HIWORD(lp) < r.top + g_cy + 2 &&
+                (int)LOWORD(lp) >= r.left && (int)LOWORD(lp) < r.right)
                 do_command(IDM_INDEX);
         }
         return 0;

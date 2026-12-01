@@ -12,6 +12,14 @@ static OPENFILENAME ofn;                /* kept: the filter choice stays */
 static char filter[3][160];
 static char title[40];
 static DWORD save_index = 1;           /* Save As remembers the type */
+static char next_name[144];            /* the File Name box, next time only */
+
+/* the next dialog starts with this name in its File Name box (Save As
+   after a save that failed, as 3.1's) */
+void file_dialog_name(LPCSTR name)
+{
+    s_cpy(next_name, name, sizeof next_name);
+}
 
 /* "Name|*.crd|..." with the bars made NULs (COMMDLG's filter form) */
 static void make_filter(char *f, int size, UINT a, UINT b, LPCSTR pat_b)
@@ -52,7 +60,8 @@ BOOL file_dialog(int which, LPSTR path, int *fmt)
         make_filter(filter[FD_SAVEAS], sizeof filter[0], IDS_FILTERCRD, IDS_FILTER30, "*.crd");
         make_filter(filter[FD_MERGE], sizeof filter[0], IDS_FILTERCRD, IDS_FILTER30, "*.crd");
     }
-    file[0] = 0;
+    s_cpy(file, next_name, sizeof file);
+    next_name[0] = 0;
     ofn.lStructSize = sizeof ofn;
     ofn.hwndOwner = g_frame;
     ofn.hInstance = g_hinst;

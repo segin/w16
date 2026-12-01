@@ -37,8 +37,12 @@ static void pic_changed(void)
 
 /* ---- the picture on the clipboard ---- */
 
-static void pic_copy(void)
+/* FALSE when the picture did not get there (an outside audit, M5: Cut
+   then deleted it all the same, and a bitmap the clipboard refused was
+   left behind) */
+static BOOL pic_copy(void)
 {
+    BOOL ok = FALSE;
     if (g_pic.kind == PIC_BITMAP && g_pic.bmp) {
         HDC dc = GetDC(NULL), a = CreateCompatibleDC(dc), b = CreateCompatibleDC(dc);
         HBITMAP copy = CreateBitmap(g_pic.cx, g_pic.cy, 1, 1, NULL);
@@ -50,18 +54,19 @@ static void pic_copy(void)
             SelectObject(b, ob);
             if (OpenClipboard(g_frame)) {
                 EmptyClipboard();
-                SetClipboardData(CF_BITMAP, copy);
+                ok = SetClipboardData(CF_BITMAP, copy) != NULL;
                 CloseClipboard();
-            } else {
-                DeleteObject(copy);
             }
+            if (!ok)
+                DeleteObject(copy);
         }
         DeleteDC(a);
         DeleteDC(b);
     }
     else if (g_pic.kind == PIC_OBJECT) {
-        ole_copy(&g_pic);
+        ok = ole_copy(&g_pic);
     }
+    return ok;
 }
 
 
@@ -71,9 +76,8 @@ void edit_cut(void)
         SendMessage(g_edit, WM_CUT, 0, 0);
         return;
     }
-    if (g_pic.kind == PIC_NONE)
+    if (g_pic.kind == PIC_NONE || !pic_copy())
         return;
-    pic_copy();
     pic_free(&g_pic);
     pic_changed();
 }
@@ -92,22 +96,28 @@ void edit_paste(void)
         /* text that does not fit the card is refused (string 61) */
         WORD before = GetWindowTextLength(g_edit);
         DWORD sel = SendMessage(g_edit, EM_GETSEL, 0, 0);
-        DWORD len = 0;
-        if (OpenClipboard(g_frame)) {
-            HGLOBAL h = GetClipboardData(CF_TEXT);
-            if (h) {
-                LPSTR p = GlobalLock(h);
-                len = s_len(p);
-                GlobalUnlock(h);
-            }
-            CloseClipboard();
-            if (!h) {
-                msg_box(IDS_NOTEXTCLIP, NULL, MB_OK | MB_ICONEXCLAMATION);
-                return;
-            }
+        WORD len = 0;
+        HGLOBAL h;
+        LPSTR p;
+        /* (an outside audit, H6: the block not locked, a text of 32K
+           or more, one of 64K without a NUL, and a clipboard that could
+           not be opened were not handled) */
+        if (!OpenClipboard(g_frame))
+            return;                     /* the control's paste could not either */
+        h = GetClipboardData(CF_TEXT);
+        p = h ? GlobalLock(h) : NULL;
+        if (p) {
+            DWORD size = GlobalSize(h);
+            len = s_nlen(p, size < 0xFFFFul ? (WORD)size : 0xFFFF);
+            GlobalUnlock(h);
+        }
+        CloseClipboard();
+        if (!p) {
+            msg_box(IDS_NOTEXTCLIP, NULL, MB_OK | MB_ICONEXCLAMATION);
+            return;
         }
         SendMessage(g_edit, WM_PASTE, 0, 0);
-        if (len && GetWindowTextLength(g_edit) - before + (HIWORD(sel) - LOWORD(sel)) < len) {
+        if (len && (DWORD)GetWindowTextLength(g_edit) - before + (HIWORD(sel) - LOWORD(sel)) < len) {
             SendMessage(g_edit, WM_UNDO, 0, 0);
             msg_box(IDS_TEXTTOOLONG, NULL, MB_OK | MB_ICONEXCLAMATION);
         }
@@ -152,6 +162,9 @@ BOOL pic_mouse(UINT msg, int x, int y)
         SetCapture(g_edit);
         break;
     case WM_MOUSEMOVE:
+        /* the capture may have been taken away (an outside audit, L2) */
+        if (dragging && GetCapture() != g_edit)
+            dragging = FALSE;
         if (dragging) {
             g_pic.x = x - grab.x;
             g_pic.y = y - grab.y;

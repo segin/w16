@@ -33,7 +33,11 @@ stays for the rest of the session (CF6, CF8). Saving a file with pictures as
 monochrome bitmap (below).
 
 The card count is a WORD: **65535 cards** is the format's bound, and
-w16's only one.
+w16's only one. Windows 3.1's Cardfile itself opens at most 1260 cards
+(65535 / 52: its index in one segment); a file of 1261 or more gives
+"Not enough memory to perform this operation." (Cardfile audit,
+`docs/notes/cardfile-audit-triage.md`). Such files are valid all the
+same, and w16 reads and writes them.
 
 ## The index
 

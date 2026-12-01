@@ -1,0 +1,19 @@
+; savebad: X.CRD's last body is cut short; card 1 changed and saved in
+; place: "Not enough disk space to save file.", then Save As with the
+; name in the box, cancelled; X.CRD as it was (Cardfile audit C2: w16
+; deleted it)
+; mkcrd: X.CRD -n 5 --cut -3
+blink 60000
+run CARDFILE.EXE C:\X.CRD
+wait 3000
+type changed
+menu f
+char s
+wait 4000
+snap C:\S1.BMP
+key 1B
+wait 1500
+snap C:\S2.BMP
+key 1B
+wait 1500
+snap C:\S3.BMP

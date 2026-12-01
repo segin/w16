@@ -1,0 +1,41 @@
+; findup: Find with Up from the front card's start (the last card, from
+; its end), then Find Next (F3) up through the cards and around, then
+; Down (Cardfile audit P1: Find Up searched each place's whole rest)
+; mkcrd: FU.CRD -n 3 -t 'apple one apple two|no fruit here|apple three'
+blink 60000
+run CARDFILE.EXE C:\FU.CRD
+wait 3000
+menu s
+char f
+wait 1000
+type apple
+alt u
+wait 300
+key 0D
+wait 1500
+snap C:\FU1.BMP
+key 1B
+wait 800
+key 72
+wait 1500
+snap C:\FU2.BMP
+key 72
+wait 1500
+snap C:\FU3.BMP
+key 72
+wait 1500
+snap C:\FU4.BMP
+key 72
+wait 1500
+snap C:\FU5.BMP
+key 0D
+wait 800
+menu s
+char f
+wait 1000
+alt d
+key 0D
+wait 1500
+snap C:\FU6.BMP
+key 1B
+wait 500

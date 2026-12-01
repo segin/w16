@@ -1,0 +1,33 @@
+; mergeend: File > Merge of a card file whose last body is cut short:
+; "This card cannot be viewed. Delete the card.", the other cards merged,
+; a merged card before the file's own of the same index line (Cardfile
+; audit H5); saved as MERGED.CRD
+; mkcrd: BASE.CRD -n 1 -t 'Base card'
+; mkcrd: CUT.CRD -n 5 --cut -3
+blink 60000
+run CARDFILE.EXE C:\BASE.CRD
+wait 3000
+menu f
+char m
+wait 1500
+type C:\CUT.CRD
+key 0D
+wait 3000
+snap C:\M1.BMP
+key 1B
+wait 1500
+snap C:\M2.BMP
+menu v
+char l
+wait 800
+snap C:\M3.BMP
+menu v
+char c
+wait 500
+menu f
+char a
+wait 1500
+type C:\MERGED.CRD
+key 0D
+wait 3000
+snap C:\M4.BMP
