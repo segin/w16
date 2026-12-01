@@ -2,8 +2,9 @@
 ; win386woamenu, part gfx): Alt+Enter to a window, GV1.COM's mode 12h
 ; screen (each plane a pattern of its own, then "GV1 12" through the BIOS),
 ; maximised and restored, a line of BIOS text ("t"), full screen and back
-; to the window (Alt+Enter twice), then the prompt in graphics (q) and
-; EXIT. The window's client area is compared (Windows
+; to the window (Alt+Enter twice), then the prompt in graphics (q),
+; GV1's 320 x 200 screen (mode 13h: "This application cannot run in a
+; window ...", then full screen with its picture) and EXIT. The window's client area is compared (Windows
 ; 3.1's own screen in DOSBox-X is cleared by the emulator's BIOS at the
 ; mode set: ARCHITECTURE.md 12.11).
 sleep 4
@@ -41,7 +42,16 @@ sleep 8
 shot 06-window
 typex q
 sleep 3
+typex c:\gv1 13
+key Return
+sleep 8
+shot 07-box
+key Return
+sleep 8
+shot 08-full13
+typex q
+sleep 3
 typex exit
 key Return
 sleep 10
-shot 07-end
+shot 09-end

@@ -793,11 +793,12 @@ static void update(LPARAM rec)
     if (eps.state.mode == 0x13 && !no_window) {
         /* 320 x 200 in 256 colours (Windows 3.1: "This application cannot
            run in a window due to the way it uses the display. ...", then
-           the box full screen) */
+           the box full screen; system modal: 3.1 passes 1030h, its import
+           trace) */
         no_window = TRUE;
         GrbUnLockApp(&eps);
         handback(rec);
-        message(IDS_NOWINDOW, MB_OK | MB_ICONEXCLAMATION);
+        message(IDS_NOWINDOW, MB_OK | MB_ICONEXCLAMATION | MB_SYSTEMMODAL);
         if (running && !ended && windowed)
             to_full(0);
         no_window = FALSE;

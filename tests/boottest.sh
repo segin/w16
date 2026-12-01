@@ -3632,10 +3632,11 @@ serial1=file file:$out/win386audit-vxp.com1" timeout 400 "$root/tests/inputrun.s
         # (ARCHITECTURE.md 12.11 "The window"): w16's WINOA386, WIN386 and
         # VGA.3GR against Microsoft's, every shot 0 pixels but the
         # minimised icon's place (w16's artwork); part gfx: 640 x 480
-        # graphics in the window (GV1.COM), its first shot compared
-        # within the window only (DOSBox-X's BIOS clears the VGA's memory
-        # at the mode set: Windows 3.1's screen around the window is
-        # black until it is painted again). (w16's WINOA386 with
+        # graphics in the window (GV1.COM) and mode 13h's box, the first
+        # shot compared within the window and the box's within the box
+        # only (DOSBox-X's BIOS clears the VGA's memory at the mode set:
+        # Windows 3.1's screen around them is black until it is painted
+        # again). (w16's WINOA386 with
         # Microsoft's VGA.3GR paints the window black in DOSBox-X but for
         # what changes later: UNVERIFIED why)
         k386=$root/.tools/ref/win31/cdrive/WINDOWS/SYSTEM/KRNL386.EXE
@@ -3650,7 +3651,7 @@ serial1=file file:$out/win386audit-vxp.com1" timeout 400 "$root/tests/inputrun.s
             elif [ $c = mode ]; then
                 shots="01-80x50 02-max 03-restored 04-end"
             elif [ $c = gfx ]; then
-                shots="01-g12 02-max 03-restored 04-text 05-full 06-window 07-end"
+                shots="01-g12 02-max 03-restored 04-text 05-full 06-window 07-box 08-full13 09-end"
             else
                 shots="01-mark 02-moved 03-marked 04-editmenu 05-copied 06-escaped 07-pasted 08-end"
             fi
@@ -3668,6 +3669,9 @@ serial1=file file:$out/win386audit-vxp.com1" timeout 400 "$root/tests/inputrun.s
                 if [ ! -f "$a" ] || [ ! -f "$b" ]; then r="$c: no $s screen"; break; fi
                 m="rectangle 0,400 90,479"
                 [ "$c$s" != gfx01-g12 ] || m="rectangle 0,0 3,479 rectangle 636,0 639,479 rectangle 0,344 639,479"
+                # (the mode 13h box: its inside only, 3.1's frame is lost
+                # with the rest of its screen)
+                [ "$c$s" != gfx07-box ] || m="rectangle 0,0 639,160 rectangle 0,319 639,479 rectangle 0,161 128,318 rectangle 516,161 639,318"
                 magick "$a" -fill black -draw "$m" "$out/woa$c-a.png"
                 magick "$b" -fill black -draw "$m" "$out/woa$c-b.png"
                 n=$(magick compare -metric AE "$out/woa$c-a.png" "$out/woa$c-b.png" "$out/woa$c-$s-diff.png" 2>&1 >/dev/null || true)

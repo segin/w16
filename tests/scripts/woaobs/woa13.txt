@@ -1,0 +1,26 @@
+; 320 x 200 graphics (mode 13h) in the window: the "cannot run in a
+; window" box, then full screen; EXIT
+sleep 4
+key alt+f
+key r
+sleep 2
+type c:\winpr.pif
+key Return
+sleep 15
+type gv1 13
+key Return
+sleep 8
+shot 01-box
+key Return
+sleep 8
+shot 02-full
+key q
+sleep 2
+type exit
+key Return
+sleep 10
+shot 03-end
+key alt+F4
+sleep 3
+key Return
+sleep 15

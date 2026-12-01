@@ -374,6 +374,15 @@ static void from_ram(struct vsave *d)
     if (is_planar(d->g) && d->plin[0]) {
         /* graphics: the planes as the window had them */
         for (i = 0; i < 4; i++) memcpy(d->g->planes[i], d->plin[i], 65536);
+    } else if ((d->g->gc[6] & 1) && (d->g->seq[4] & 8)) {
+        /* chain 4 (mode 13h, which cannot run in a window: the picture
+         * the program drew meanwhile, in its RAM at A0000h, goes full
+         * screen with it): CPU address a is plane a & 3's byte a & ~3 */
+        for (i = 0; i < 16; i++) {
+            u8 *pg = (u8 *)phys_to_lin(d->vram[i]);
+            for (k = 0; k < 4096; k++)
+                d->g->planes[k & 3][(i * 4096 + k) & ~3u] = pg[k];
+        }
     } else
     for (i = 0; i < 8; i++) {
         u8 *pg = (u8 *)phys_to_lin(d->vram[0x18 + i]);
@@ -1213,8 +1222,8 @@ static void vdd_focus_now(struct vm *v)
     if (v == &sysvm) {
         if (saved_sys) vga_restore(saved_sys);
         vm_event(&sysvm, notify_sys, (void *)0x4002);
-    } else if ((s = save_of(v, 0)) != NULL && s->windowed && !s->valid && is_planar(s->g) && s->plin[0]) {
-        /* windowed since it started, now in a planar graphics mode: its
+    } else if ((s = save_of(v, 0)) != NULL && s->windowed && !s->valid && (s->g->gc[6] & 1)) {
+        /* windowed since it started, now in a graphics mode: its
          * registers and planes are its state (from_ram) */
         s->valid = 1;
         from_ram(s);
