@@ -96,7 +96,7 @@
 #     matchnow NAME MAX S  "shot NAME" for a screen with a blinking caret:
 #                       the reference waits until the screen has held
 #                       still but for a caret's blink (30 pixels) for S
-#                       seconds, at most MAX, and shoots (until 2026-12-01
+#                       seconds, at most S + 5 (or MAX), and shoots (until 2026-12-01
 #                       it slept S: a dialog half drawn on a loaded host);
 #                       a w16 run takes as the shot the first frame equal
 #                       to the reference's (the caret in the same phase),
@@ -325,11 +325,16 @@ ms() { echo \$((\$(date +%s%N) / 1000000)); }
 matchnow() {
     if [ -z "$refdir" ] || [ ! -f "$refdir/\$1.png" ]; then
         # (the reference: still but for a caret's blink for S seconds, at
-        # most MAX, then the shot: a plain sleep S shot a dialog half
-        # drawn on a loaded host, cplclick co-tree's 02-palette; the
-        # caret's phase is then any, and the w16 side waits for the frame
-        # in the same one)
-        t0=\$(date +%s); settlefor "\$2" "\$3" 30; shot "\$1"; return
+        # most S + 5 (or MAX), then the shot: a plain sleep S shot a
+        # dialog half drawn on a loaded host, cplclick co-tree's
+        # 02-palette; the caret's phase is then any, and the w16 side
+        # waits for the frame in the same one. Not all of MAX: a screen
+        # with more than a caret blinking, Control Panel's Desktop dialog
+        # with its blink-rate sample, never holds still, and nine waits of
+        # 20 s took cplclick dk-tree past its time limit)
+        t0=\$(date +%s)
+        settlefor "\$(awk "BEGIN { m = int(\$3 + 5); print (m < \$2) ? m : \$2 }")" "\$3" 30
+        shot "\$1"; return
     fi
     hold=0 keep=1 match "\$1" "\$2"
     # the frame that matched (or the last one) is the shot: a new capture
