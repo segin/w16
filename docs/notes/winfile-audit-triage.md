@@ -16,7 +16,8 @@ left). Performance: WORTHWHILE or NOT-WORTHWHILE, on an emulated 80286.
 Commits (branch `wfaudit`): A = "copies of 32 KB and more, directories
 copied as 3.1 does", B = "Search with no match as 3.1, the search's stack
 bounded", C = "the rest of an outside audit's findings, and its speed
-items", T = "Tests: WF08 masks the copy's date and time".
+items", R = "brushes and pens made at each use again", T = "Tests: WF08
+masks the copy's date and time".
 
 ## New observations of 3.1 (obs WF22-WF25; WF26, WF27 time it; `tests/scripts/winfile/obs/`)
 
@@ -141,7 +142,7 @@ Managers: 3.1's, master's and this branch's (see "Measurements").
 | P2 | WORTHWHILE | A DOS call and two profile lookups at each result's paint: the picture is the item's data now | B |
 | P3 | WORTHWHILE | INT 21h 36h at each status-bar paint (a FAT read on a floppy). Kept per drive until a window reads the drive (3.1 keeps it too: WF21) | C |
 | P4 | WORTHWHILE | A volume-label search at each drive-bar paint (a floppy read). Kept with P3 | C |
-| P5 | WORTHWHILE | Two or three brushes and pens made and deleted for each line drawn: one of each system colour kept, made again on WM_SYSCOLORCHANGE. The same colours: screens unchanged | C |
+| P5 | NOT-WORTHWHILE | Two or three brushes and pens made and deleted for each line drawn. Kept ones (C) held six GDI objects for File Manager's life, which 3.1's does not: About's "System Resources" read 85% against 3.1's 86% (WF06 S08). Reverted (R); the repaint gain measured with P6 was 7%. A fill without a brush (ExtTextOut ETO_OPAQUE) would draw a dithered system colour solid, unlike 3.1 | C, R |
 | P6 | WORTHWHILE | `GetClassName` and a compare at each WM_DRAWITEM/WM_COMPAREITEM: the panes read their window's record directly | C |
 | P7 | WORTHWHILE | FM_GETFILESEL looked up every entry before the one asked (an extension asking for each: N²); the one asked only now | B |
 | P8 | NOT-WORTHWHILE | INT 21h 47h per mouse move over the drive bar reads no disk; unchanged | |
@@ -168,8 +169,9 @@ ticks). 3.1's File Manager yields during a copy and a search, so its
 
 - Opening a big directory: 53% less time than master (P1, P9, P6),
   and less than 3.1's own.
-- Repainting: 7% less (P5, P6; P3 and P4 save a disk read each paint on
-  a floppy, which DOSBox's hard disk does not show).
+- Repainting: 7% less, measured with P5 and P6 together (P5 then
+  reverted, see its row; P3 and P4 save a disk read each paint on a
+  floppy, which DOSBox's hard disk does not show).
 - Search: the same within a tick or two: the pictures are now worked out
   for all results at search time (P2) instead of for the visible ones at
   each paint; scrolling the results makes no DOS or profile calls now.
