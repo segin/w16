@@ -1,0 +1,52 @@
+; NP16: printing errors (Notepad audit 2, L1, L3): a printer whose driver
+; file is missing; Print untitled ("Cannot print the (Untitled) file", and
+; no KERNEL box: w16's stopped at one) and named; /P with a file that does
+; not exist (the window up, untitled, under IDS_PRINTOPEN, then Notepad
+; ends); /P with one that does
+; ini windows:device=Generic / Text Only,NOSUCH,C:\NP.PRN
+; ini devices:Generic / Text Only=NOSUCH,C:\NP.PRN
+; ini PrinterPorts:Generic / Text Only=NOSUCH,C:\NP.PRN,15,45
+; ini ports:C:\NP.PRN=
+; files SMALL.TXT
+; log
+run NOTEPAD.EXE
+wait 3000
+type abc
+menu f
+char p
+wait 2000
+dump
+snap C:\PU.BMP
+key 0D
+wait 800
+close
+wait 1000
+dump
+key 09
+key 0D
+wait 1000
+run NOTEPAD.EXE C:\SMALL.TXT
+wait 3000
+menu f
+char p
+wait 2000
+dump
+snap C:\PN.BMP
+key 0D
+wait 800
+close
+wait 1000
+run NOTEPAD.EXE /P C:\NOSUCH.TXT
+wait 3000
+dump
+snap C:\PX.BMP
+key 0D
+wait 1500
+dump
+run NOTEPAD.EXE /P C:\SMALL.TXT
+wait 3000
+dump
+snap C:\PA.BMP
+key 0D
+wait 1500
+dump

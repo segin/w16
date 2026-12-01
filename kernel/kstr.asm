@@ -40,10 +40,13 @@ global _str386
 ; 1 on a 386 or later (str_init, selector.c, writes it through an alias)
 _str386: db 0
 
-; TOP SEL, WRITE, FAIL: AX = the highest offset SEL (a register other than
-; AX and DX) can be read at (WRITE 0) or written at (WRITE 1), else jump to
-; FAIL. Changes AX and DX (EAX and EDX on a 386) and the flags.
-%macro TOP 3
+; TOP SEL, WRITE, FAIL, OFF: AX = the highest offset SEL (a register other
+; than AX and DX) can be read at (WRITE 0) or written at (WRITE 1), else
+; jump to FAIL; for an expand-down segment also FAIL when OFF (the
+; string's offset, not AX or DX) is at or below its limit, where such a
+; segment has nothing (the second KERNEL audit, low 9: the copy faulted
+; in KERNEL). Changes AX and DX (EAX and EDX on a 386) and the flags.
+%macro TOP 4
         lar ax, %1
         jnz %3
         test ah, 80h                    ; present
@@ -65,8 +68,24 @@ _str386: db 0
         jz %3
 %endif
         and ah, 0Ch
-        cmp ah, 04h                     ; expand-down: every offset
-        jne %%lim
+        cmp ah, 04h                     ; expand-down: every offset above
+        jne %%lim                       ; its limit
+        cmp byte [cs:_str386], 0
+        je %%d16
+        cpu 386
+        movzx edx, %1
+        lsl edx, edx
+        cpu 286
+        jnz %3
+        cpu 386
+        cmp edx, 0FFFFh                 ; (a big one: no 16-bit offset)
+        cpu 286
+        jae %3
+        jmp %%dcmp
+%%d16:  lsl dx, %1
+        jnz %3
+%%dcmp: cmp %4, dx
+        jbe %3
         mov ax, 0FFFFh
         jmp %%done
 %%lim:
@@ -113,13 +132,13 @@ LSTRCPY:
         or ax, si
         jnz .src
         ; s NULL: an empty string, if d has a byte to write
-        TOP bx, 1, .zero
+        TOP bx, 1, .zero, di
         cmp di, ax
         ja .zero
         mov es, bx
         mov byte [es:di], 0
         jmp .retd
-.src:   TOP cx, 0, .zero
+.src:   TOP cx, 0, .zero, si
         cmp si, ax
         ja .zero
         mov ds, cx
@@ -135,7 +154,7 @@ LSTRCPY:
         je .zero
         mov cx, si
         mov si, dx
-        TOP bx, 1, .zero
+        TOP bx, 1, .zero, di
         mov dx, di
         add dx, cx
         jc .zero
@@ -168,7 +187,7 @@ LSTRCPY:
 ; DSCAN FAIL: d = BX:DI, a string to read: ES = its selector, BX its
 ; offset, DI its NUL, AX the highest offset readable (FAIL: not a string)
 %macro DSCAN 1
-        TOP bx, 0, %1
+        TOP bx, 0, %1, di
         cmp di, ax
         ja %1
         mov es, bx
@@ -206,7 +225,7 @@ LSTRCAT:
         ; s NULL: d is returned if it is a string
         DSCAN .zero
         jmp .retd
-.src:   TOP cx, 0, .zero
+.src:   TOP cx, 0, .zero, si
         cmp si, ax
         ja .zero
         mov ds, cx
@@ -259,7 +278,7 @@ LSTRLEN:
         mov ax, bx
         or ax, [bp+6]
         jz .zero                        ; NULL
-        TOP bx, 0, .zero
+        TOP bx, 0, .zero, [bp+6]
         cmp [bp+6], ax
         ja .zero
         mov dx, es                      ; the caller's ES, in DX meanwhile
@@ -300,7 +319,7 @@ LSTRCPYN:
         dec cx                          ; m = n - 1 characters at most
         ; how many bytes of s can be read (at most FFFFh; 0: none)
         mov bx, ax
-        TOP bx, 0, .rd0
+        TOP bx, 0, .rd0, si
         cmp si, ax
         ja .rd0
         sub ax, si
@@ -316,7 +335,7 @@ LSTRCPYN:
         jae .wr
         mov cx, ax                      ; lim = min(m, rd, wr)
 .wr:    mov bx, [bp+14]
-        TOP bx, 1, .wr0
+        TOP bx, 1, .wr0, di
         cmp di, ax
         ja .wr0
         sub ax, di

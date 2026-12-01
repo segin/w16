@@ -104,11 +104,20 @@ void sync_scroll(void)
     }
 }
 
+/* the edit control's place in the client area: (8, 2), 15 pixels
+   narrower and 4 shorter */
+static void edit_rect(RECT *r)
+{
+    GetClientRect(g_main, r);
+    r->right -= 15;
+    r->bottom -= 4;
+}
+
 static void place_edit(void)
 {
     RECT r;
-    GetClientRect(g_main, &r);
-    MoveWindow(g_edit, 8, 2, r.right - 15, r.bottom - 4, TRUE);
+    edit_rect(&r);
+    MoveWindow(g_edit, 8, 2, r.right, r.bottom, TRUE);
 }
 
 /* The edit control keeps its text in the local heap of the segment its
@@ -173,41 +182,126 @@ static void unlock_in(WORD sel, HLOCAL h)
     }
 }
 
+/* LocalAlloc and LocalFree in segment `sel` (as lock_in) */
+static HLOCAL alloc_in(WORD sel, UINT flags, UINT size)
+{
+    HLOCAL r = 0;
+    _asm {
+        push ds
+        mov ax, sel
+        mov ds, ax
+        push flags
+        push size
+        call LocalAlloc
+        pop ds
+        mov r, ax
+    }
+    return r;
+}
+
+static void free_in(WORD sel, HLOCAL h)
+{
+    _asm {
+        push ds
+        mov ax, sel
+        mov ds, ax
+        push h
+        call LocalFree
+        pop ds
+    }
+}
+
+/* The edit control's text in place, locked (edit_unlock after, with
+   nothing sent to the control between): its characters up to the
+   control's length or a NUL, how many in *len; NULL if it has no block.
+   Read from the control's block (EM_GETHANDLE), not with GetWindowText,
+   whose count w16's USER took as an int until probe US36 (3.1's copies
+   past 32767; Notepad audit C1, ARCHITECTURE.md 15.1). */
+static HLOCAL locked;
+
+LPSTR edit_lock(WORD *len)
+{
+    WORD n = (WORD)SendMessage(g_edit, WM_GETTEXTLENGTH, 0, 0), off;
+    HLOCAL h = (HLOCAL)SendMessage(g_edit, EM_GETHANDLE, 0, 0);
+    LPSTR t;
+    *len = 0;
+    if (!h)
+        return NULL;
+    off = text_sel ? lock_in(text_sel, h) : (WORD)(LocalLock(h));
+    if (!off)
+        return NULL;
+    locked = h;
+    t = text_sel ? (LPSTR)MAKELP(text_sel, off) : (LPSTR)(char NEAR *)off;
+    *len = mem_chr0(t, n);
+    return t;
+}
+
+void edit_unlock(void)
+{
+    if (!locked)
+        return;
+    if (text_sel)
+        unlock_in(text_sel, locked);
+    else
+        LocalUnlock(locked);
+    locked = 0;
+}
+
 /* A copy of the edit control's text (mem_free it), its length in *len;
-   NULL if there is no memory for it. Read from the control's block
-   (EM_GETHANDLE), not with GetWindowText, whose count w16's USER took
-   as an int until probe US36 (3.1's copies past 32767; Notepad audit C1,
-   ARCHITECTURE.md 15.1). */
+   NULL if there is no memory for it. */
 LPSTR edit_text(WORD *len)
 {
-    WORD n = (WORD)SendMessage(g_edit, WM_GETTEXTLENGTH, 0, 0), i;
-    HLOCAL h = (HLOCAL)SendMessage(g_edit, EM_GETHANDLE, 0, 0);
+    WORD n = (WORD)SendMessage(g_edit, WM_GETTEXTLENGTH, 0, 0);
     LPSTR p = mem_alloc((DWORD)n + 1), t;
     *len = 0;
     if (!p)
         return NULL;
-    if (h) {
-        WORD off = text_sel ? lock_in(text_sel, h) : (WORD)(LocalLock(h));
-        if (off) {
-            t = text_sel ? (LPSTR)MAKELP(text_sel, off) : (LPSTR)(char NEAR *)off;
-            for (i = 0; i < n && t[i]; i++)
-                p[i] = t[i];
-            *len = i;
-            if (text_sel)
-                unlock_in(text_sel, h);
-            else
-                LocalUnlock(h);
-        }
+    t = edit_lock(len);
+    if (t) {
+        mem_copy(p, t, *len);           /* (audit 2 P3: not a byte at a time) */
+        edit_unlock();
     }
     return p;
 }
 
-HWND make_edit(BOOL wrap)
+/* Before a file's text goes in: the control's block, which holds the
+   old text, swapped for an empty one and freed, so that the new text
+   needs room for itself only (WM_SETTEXT grows the block, and with the
+   old text still in it a 40000-byte file did not fit after a 30000-byte
+   one where 3.1's Notepad opened it; Notepad audit 2, H2). As Word Wrap,
+   by EM_SETHANDLE (SDK: the application frees the old block). */
+void edit_empty(void)
 {
-    HWND e = CreateWindow("Edit", "",
-                          WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_AUTOVSCROLL | ES_NOHIDESEL |
-                          (wrap ? 0 : ES_AUTOHSCROLL),
-                          0, 0, 0, 0, g_main, (HMENU)IDC_EDIT, edit_ds(), NULL);
+    HLOCAL old = (HLOCAL)SendMessage(g_edit, EM_GETHANDLE, 0, 0), h;
+    if (!old)
+        return;
+    h = text_sel ? alloc_in(text_sel, LMEM_MOVEABLE | LMEM_ZEROINIT, 1)
+                 : LocalAlloc(LMEM_MOVEABLE | LMEM_ZEROINIT, 1);
+    if (!h)
+        return;
+    SendMessage(g_edit, EM_SETHANDLE, (WPARAM)h, 0);
+    if (text_sel)
+        free_in(text_sel, old);
+    else
+        LocalFree(old);
+}
+
+/* `placed`: made where it goes (Word Wrap's new control: its text is
+   laid out once, at its width; made 0 x 0 and moved after, a wrapping
+   control laid the text out at no width first, a line a character, then
+   again: Notepad audit 2, H1). The first, empty one is placed by WM_SIZE. */
+static HWND make_edit(BOOL wrap, BOOL placed)
+{
+    RECT r;
+    HWND e;
+    r.right = r.bottom = 0;
+    if (placed)
+        edit_rect(&r);
+    e = CreateWindow("Edit", "",
+                     WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_AUTOVSCROLL | ES_NOHIDESEL |
+                     (wrap ? 0 : ES_AUTOHSCROLL),
+                     placed ? 8 : 0, placed ? 2 : 0, r.right, r.bottom, g_main,
+                     (HMENU)IDC_EDIT, edit_ds(), NULL);
     if (e) {
         SendMessage(e, WM_SETFONT, (WPARAM)GetStockObject(SYSTEM_FIXED_FONT), 0);
         /* observed: the original takes typing and pasting past 30000
@@ -233,14 +327,23 @@ static BOOL swapping;                   /* no EN_ERRSPACE message now */
 static void toggle_wrap(void)
 {
     HWND old = g_edit, e;
-    BOOL modified = (BOOL)SendMessage(old, EM_GETMODIFY, 0, 0);
     WORD len = (WORD)SendMessage(old, WM_GETTEXTLENGTH, 0, 0);
     HLOCAL text = (HLOCAL)SendMessage(old, EM_GETHANDLE, 0, 0), empty;
-    e = text ? make_edit(!g_wrap) : NULL;
+    /* turning it on, the horizontal bar goes first, so the client area
+       has its final size when the wrapping control is made (hidden after,
+       it resized that control, which laid the text out again: 17 s for
+       20000 bytes on an emulated 80286, 4.4 s with the control made in
+       place, 2.4 s so; 3.1's 0.9 s; Notepad audit 2, H1); turning it off, it comes
+       back after (the old wrapping control is not resized either) */
+    if (!g_wrap)
+        SetScrollRange(g_main, SB_HORZ, 0, 0, TRUE);
+    e = text ? make_edit(!g_wrap, TRUE) : NULL;
     empty = e ? (HLOCAL)SendMessage(e, EM_GETHANDLE, 0, 0) : NULL;
     if (!empty) {
         if (e)
             DestroyWindow(e);
+        if (!g_wrap)
+            SetScrollRange(g_main, SB_HORZ, 0, 100, TRUE);
         msg_box(g_main, IDS_WRAPLARGE, NULL, MB_OK | MB_ICONEXCLAMATION);
         return;
     }
@@ -251,6 +354,8 @@ static void toggle_wrap(void)
         SendMessage(e, EM_SETHANDLE, (WPARAM)empty, 0);
         DestroyWindow(e);
         swapping = FALSE;
+        if (!g_wrap)
+            SetScrollRange(g_main, SB_HORZ, 0, 100, TRUE);
         msg_box(g_main, IDS_WRAPLARGE, NULL, MB_OK | MB_ICONEXCLAMATION);
         return;
     }
@@ -258,10 +363,14 @@ static void toggle_wrap(void)
     swapping = FALSE;
     g_wrap = !g_wrap;
     g_edit = e;
-    place_edit();
-    SendMessage(e, EM_SETMODIFY, modified, 0);
+    /* observed: 3.1's Word Wrap, on or off, marks a text changed
+       (closing then asks to save it) and an empty one unchanged, even
+       one typed and deleted (Notepad audit 2, beyond its findings;
+       tests/scripts/np/wrapmod.txt) */
+    SendMessage(e, EM_SETMODIFY, len != 0, 0);
     DestroyWindow(old);
-    SetScrollRange(g_main, SB_HORZ, 0, g_wrap ? 0 : 100, TRUE);
+    if (!g_wrap)
+        SetScrollRange(g_main, SB_HORZ, 0, 100, TRUE);
     vthumb = hthumb = -1;
     sync_scroll();
     SetFocus(e);
@@ -363,7 +472,7 @@ LRESULT FAR PASCAL __export NPWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     switch (msg) {
     case WM_CREATE:
         g_main = hwnd;
-        g_edit = make_edit(FALSE);
+        g_edit = make_edit(FALSE, FALSE);
         if (!g_edit)
             return -1;
         SetScrollRange(hwnd, SB_VERT, 0, 100, FALSE);
@@ -397,7 +506,12 @@ LRESULT FAR PASCAL __export NPWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             init_menu(GetMenu(hwnd));
         return 0;
     case WM_COMMAND:
-        if (LOWORD(wp) == IDC_EDIT && (HWND)LOWORD(lp) == g_edit) {
+        /* a control's notification (lp its window): only the edit
+           control's count; Word Wrap's other control, while the two
+           swap, is not a command (Notepad audit 2, L2) */
+        if (LOWORD(lp)) {
+            if ((HWND)LOWORD(lp) != g_edit)
+                return 0;
             if ((HIWORD(lp) == EN_ERRSPACE || HIWORD(lp) == EN_MAXTEXT) && !file_is_loading() &&
                 !swapping)
                 msg_box(hwnd, IDS_NOMEMORY, NULL, MB_OK | MB_ICONEXCLAMATION);
@@ -418,6 +532,7 @@ LRESULT FAR PASCAL __export NPWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return file_query_end();
     case WM_DESTROY:
         help(0);                        /* HELP_QUIT */
+        print_end();
         DragAcceptFiles(hwnd, FALSE);
         PostQuitMessage(0);
         return 0;
@@ -462,6 +577,9 @@ static BOOL parse_cmdline(LPSTR cmd, char *file)
     s_cpy(file, cmd, DOS_PATH);
     for (n = s_len(file); n > 0 && (file[n - 1] == ' ' || file[n - 1] == '\t'); n--)
         file[n - 1] = 0;
+    /* observed: in capitals ("c:\abc...z.txt" is "Cannot find the
+       C:\ABC...Z.TXT file"; Notepad audit 2, beyond its findings) */
+    AnsiUpper(file);
     return print;
 }
 
@@ -494,16 +612,22 @@ int PASCAL WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int show)
     if (file[0]) {
         if (print) {
             /* observed: the window shows the file while it prints (with
-               no printer: "Cannot print..." over it), then Notepad ends */
-            if (file_load(file, FALSE)) {
-                ShowWindow(g_main, show);
+               no printer: "Cannot print..." over it), then Notepad ends;
+               a file that cannot be opened: the window is up, untitled,
+               under "Cannot open the %% file ... Cannot print the file
+               ..." (IDS_PRINTOPEN), then Notepad ends (Notepad audit 2,
+               L3). So the window shows first. UNVERIFIED: a file too
+               large with /P */
+            ShowWindow(g_main, show);
+            UpdateWindow(g_main);
+            if (file_load(file, LOAD_PRINT)) {
                 UpdateWindow(g_main);
                 print_file();
             }
             DestroyWindow(g_main);
             return 0;
         }
-        file_load(file, TRUE);
+        file_load(file, LOAD_ASK);
     }
     ShowWindow(g_main, show);
     UpdateWindow(g_main);

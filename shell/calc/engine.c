@@ -30,6 +30,40 @@ CALC g;
 
 static double lastres;
 
+/* the pending operators of every level (calc.h); the first entries need
+   no allocation */
+#define PEND0 16
+static PENDING pend0[PEND0];
+static PENDING *pend = pend0;
+static unsigned pendcap = PEND0;
+
+/* room for n entries; FALSE when memory runs out */
+static int pend_room(unsigned n)
+{
+    PENDING *p;
+    unsigned cap = pendcap, i;
+    if (n <= pendcap)
+        return 1;
+    while (cap < n) {
+        if (cap > 0xFFF0u / sizeof(PENDING) / 2)
+            return 0;
+        cap *= 2;
+    }
+    p = (PENDING *)ui_alloc(cap * sizeof(PENDING));
+    if (!p)
+        return 0;
+    for (i = 0; i < pendcap; i++)
+        p[i] = pend[i];
+    if (pend != pend0)
+        ui_free(pend);
+    pend = p;
+    pendcap = cap;
+    return 1;
+}
+
+#define PV(f, i)        (pend[(f)->base + (i)].v)
+#define POP(f, i)       (pend[(f)->base + (i)].op)
+
 /* ---- precedence ---- */
 static int prec(int op)
 {
@@ -44,9 +78,11 @@ static int prec(int op)
     }
 }
 
+/* the first error of an evaluation is the one shown */
 static void set_error(int e)
 {
-    g.err = e;
+    if (!g.err)
+        g.err = e;
 }
 
 /* integer operand for the bitwise operators: the low 32 bits */
@@ -129,35 +165,40 @@ static double apply(double a, int op, double b)
 }
 
 /* evaluate the pending operators of a level with x as the last operand:
-   leftmost highest precedence first */
+   leftmost highest precedence first; the level's entries are used up
+   (the caller empties it). x goes in the entry after the level's last
+   (binop and lparen keep room for it). */
 static double eval_frame(FRAME *f, double x)
 {
-    double v[MAXOPS + 1];
-    int op[MAXOPS];
+    PENDING *p = pend + f->base;
     int n = f->n, i, j, best;
-    for (i = 0; i < n; i++) {
-        v[i] = f->v[i];
-        op[i] = f->op[i];
-    }
-    v[n] = x;
+    double r;
+    p[n].v = x;
     while (n > 0) {
         best = 0;
         for (i = 1; i < n; i++)
-            if (prec(op[i]) > prec(op[best]))
+            if (prec(p[i].op) > prec(p[best].op))
                 best = i;
-        g.lastop = op[best];
-        g.lastopnd = v[best + 1];
-        v[best] = apply(v[best], op[best], v[best + 1]);
-        if (g.err)
-            return 0;
+        g.lastop = p[best].op;
+        g.lastopnd = p[best + 1].v;
+        r = apply(p[best].v, p[best].op, p[best + 1].v);
+        /* observed: an operation that fails shows its error, counts as
+           0 (x^y too large: as 1.797693134862e+308, calc_pow) and the
+           rest is evaluated ("1x307+1x307*1000-" CE 5 = is 1.e+307,
+           "1x307*1000*" CE 5 = is 0) */
+        if (fp_isinf(r)) {              /* (a NaN too) */
+            set_error(ERR_BIG);
+            r = 0;
+        }
+        p[best].v = r;
         for (j = best + 1; j < n; j++) {
-            v[j] = v[j + 1];
-            op[j - 1] = op[j];
+            p[j].v = p[j + 1].v;
+            p[j - 1].op = p[j].op;
         }
         n--;
     }
     g.havelast = 1;
-    return v[0];
+    return p[0].v;
 }
 
 /* ---- display ---- */
@@ -285,6 +326,7 @@ static void start_entry(void)
     g.point = 0;
     g.lastzero = 0;
     g.expmode = 0;
+    g.xfixed = 0;
     g.x = 0;
 }
 
@@ -524,7 +566,7 @@ static double operand(void)
     FRAME *f = &g.fr[g.depth];
     if (g.newnum || f->n == 0)
         return g.x;
-    return f->v[f->n - 1];
+    return PV(f, f->n - 1);
 }
 
 /* a function's result becomes x */
@@ -544,6 +586,11 @@ static void result(double r)
     show_x();
 }
 
+/* observed: an operator evaluates the pending operators of its level
+   when its precedence is not above any of theirs (then the result is
+   shown); otherwise it evaluates only those at the end whose precedence is
+   not below its own, and the display keeps the number typed ("2+3*4*"
+   shows 4, but x^3 then shows 1728, and "2+4/0*" is an error at once) */
 static void binop(int op)
 {
     FRAME *f = &g.fr[g.depth];
@@ -553,29 +600,44 @@ static void binop(int op)
     g.xfixed = 0;
     /* observed: an operator leaves Inv and Hyp set ("8.8659iy47hs=" is 8.8659^asinh 47) */
     if (g.opjust && f->n > 0) {
-        f->op[f->n - 1] = op;
+        POP(f, f->n - 1) = op;
         return;
     }
     if (f->n > 0) {
-        int i, low = 99;
-        for (i = 0; i < f->n; i++)
-            if (prec(f->op[i]) < low)
-                low = prec(f->op[i]);
-        if (prec(op) <= low || f->n >= MAXOPS) {
+        int i, low = 99, t = 0;
+        for (i = 0; i < f->n; i++) {
+            if (prec(POP(f, i)) < low)
+                low = prec(POP(f, i));
+            if (prec(POP(f, i)) < prec(op))
+                t = i + 1;
+        }
+        /* (without memory for one more: evaluate now) */
+        if (prec(op) <= low || !pend_room((unsigned)(f->base + f->n + 2))) {
             double v = eval_frame(f, g.x);
-            if (g.err)
-                return;
             if (g.radix != 10)
                 v = int_result(v);
-            if (g.err)
-                return;
             f->n = 0;
             g.x = v;
             show_x();
+        } else if (t < f->n) {
+            FRAME tail;
+            int lop = g.lastop, hl = g.havelast;
+            double lopnd = g.lastopnd;
+            tail.base = f->base + t;
+            tail.n = f->n - t;
+            g.x = eval_frame(&tail, g.x);
+            f->n = t;
+            g.lastop = lop;
+            g.lastopnd = lopnd;
+            g.havelast = hl;
         }
     }
-    f->v[f->n] = g.x;
-    f->op[f->n] = op;
+    if (!pend_room((unsigned)(f->base + f->n + 2))) {
+        ui_beep();
+        return;
+    }
+    PV(f, f->n) = g.x;
+    POP(f, f->n) = op;
     f->n++;
     g.x = 0;
     g.newnum = 0;
@@ -595,24 +657,22 @@ static void equals(void)
            ("2+3*=" is 4) */
         if (!g.newnum)
             f->n = 1;
-        v = eval_frame(f, g.newnum ? g.x : f->v[0]);
+        /* an error shows; its value is kept for = and CE (observed:
+           "1x307*1000=" CE 5 = is 0) */
+        v = eval_frame(f, g.newnum ? g.x : PV(f, 0));
         f->n = 0;
-    } else if (g.havelast && !g.newnum) {
+    } else if (g.havelast && (!g.newnum || g.ceafter)) {
         v = apply(lastres, g.lastop, g.lastopnd);
-    } else if (g.havelast && g.ceafter) {
-        v = apply(lastres, g.lastop, g.lastopnd);
+        if (g.err)
+            return;
     } else {
         g.opjust = 0;
         if (g.showparen)
             show_x();
         return;
     }
-    if (g.err)
-        return;
     if (g.radix != 10)
         v = int_result(v);
-    if (g.err)
-        return;
     g.x = v;
     lastres = v;
     g.havelast = 1;
@@ -628,11 +688,16 @@ static void lparen(void)
     int i;
     if (g.depth >= MAXPAREN)
         return;
+    if (!pend_room((unsigned)(g.fr[g.depth].base + g.fr[g.depth].n + 1))) {
+        ui_beep();
+        return;
+    }
     if (!g.entering) {
         int pt = g.point;
         entry_from_x();
         g.point = pt && g.nfdig;
     }
+    g.fr[g.depth + 1].base = g.fr[g.depth].base + g.fr[g.depth].n;
     g.depth++;
     g.fr[g.depth].n = 0;
     g.opjust = 0;
@@ -654,9 +719,14 @@ static void rparen(void)
         g.opjust = 0;
         return;
     }
-    v = f->n ? eval_frame(f, g.newnum || g.opjust == 0 ? g.x : f->v[0]) : g.x;
-    if (g.err)
-        return;
+    v = f->n ? eval_frame(f, g.newnum || g.opjust == 0 ? g.x : PV(f, 0)) : g.x;
+    /* observed: in hex, octal and binary a parenthesis' value is chopped
+       and checked like any result ("(FFFFFFFF+1)" is too large, "(7/2)*2"
+       is 6) */
+    if (g.radix != 10)
+        v = int_result(v);
+    /* an error shows; the level is closed with the value (observed:
+       "2*(1x307*1000)" CE 5= is 10) */
     f->n = 0;
     g.depth--;
     g.x = v;
@@ -715,8 +785,10 @@ double calc_pow(double a, double b)
         r = fp_pow(a, b);
     }
     if (fp_isinf(r) || r != r) {
+        /* observed: too large, and as an operand afterwards the largest
+           double ("2y1x5+" CE 5*0= shows 1.797693134862e+308) */
         set_error(ERR_BIG);
-        return 0;
+        return 1.7976931348623157e308;
     }
     return r;
 }
@@ -746,22 +818,34 @@ static void trig(int id)
             else
                 r = fp_isinf(e) ? 1 : (e - ei) / (e + ei);
         } else {
-            if (id == IDC_SIN) {
-                r = fp_ln(v + fp_sqrt(v * v + 1));
-                if (v < 0)
-                    r = -fp_ln(-v + fp_sqrt(v * v + 1));
-            } else if (id == IDC_COS) {
-                if (v < 1) {
-                    set_error(ERR_INVALID);
-                    return;
-                }
-                r = fp_ln(v + fp_sqrt(v * v - 1));
-            } else {
+            /* ln(x + sqrt(x*x +- 1)) with x*x+-1 rounded to double
+               (observed): too large once x*x is (|x| > 1.34e154; for a
+               negative x invalid); for a negative x the sum cancels
+               (asinh -1e5 is -12.20607376219) and from about -1e8 on is 0:
+               undefined, as ln 0. (Not passing an infinity to FSQRT keeps
+               WIN87EM's emulator from reporting 88h.) */
+            if (id == IDC_TAN) {
                 if (v <= -1 || v >= 1) {
                     set_error(ERR_INVALID);
                     return;
                 }
                 r = fp_ln((1 + v) / (1 - v)) / 2;
+            } else {
+                double a;
+                if (id == IDC_COS && v < 1) {
+                    set_error(ERR_INVALID);
+                    return;
+                }
+                if (fp_isinf(id == IDC_SIN ? v * v + 1 : v * v - 1)) {
+                    set_error(v < 0 ? ERR_INVALID : ERR_BIG);
+                    return;
+                }
+                a = v + fp_sqrt(id == IDC_SIN ? v * v + 1 : v * v - 1);
+                if (a <= 0) {
+                    set_error(ERR_UNDEF);
+                    return;
+                }
+                r = fp_ln(a);
             }
         }
     } else if (!g.inv) {
@@ -960,7 +1044,7 @@ static void function(int id)
         break;
     case IDC_PERCENT: {
         FRAME *f = &g.fr[g.depth];
-        double acc = f->n ? f->v[0] : 0;
+        double acc = f->n ? PV(f, 0) : 0;
         r = acc * operand() / 100;
         break;
     }
@@ -1059,6 +1143,12 @@ static void stat_fn(int id)
             break;
         }
         v = (s2 - s * s / n) / (n - (inv ? 0 : 1));
+        if (fp_isinf(v)) {               /* (a NaN too) */
+            /* observed: too large (1e200 twice); not through FSQRT,
+               whose emulator reports 88h for these */
+            set_error(ERR_BIG);
+            return;
+        }
         if (v <= 0) {
             set_error(ERR_INVALID);
             return;
@@ -1081,6 +1171,10 @@ void calc_load(double v)
     g.newnum = 1;
     g.opjust = 0;
     g.lastzero = 0;
+    /* observed: in hex, octal and binary the value is chopped (1.5 LOADed
+       in hex, then *2= is 2) */
+    if (g.radix != 10)
+        g.x = int_result(g.x);
     show_x();
 }
 
@@ -1143,10 +1237,15 @@ void calc_command(int id)
         if (id == IDC_CLEAR) {
             calc_clear();
         } else if (id == IDC_CE) {
+            /* the failed result stays the last one for = (observed:
+               "1x307*1000=" CE 5 = is 0) */
+            int hl = g.havelast;
             g.err = 0;
             g.x = 0;
             start_entry();
             g.newnum = 0;
+            g.havelast = hl;
+            g.ceafter = 1;
             show_x();
         }
         return;

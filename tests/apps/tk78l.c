@@ -662,6 +662,30 @@ void FAR PASCAL tk78_ldrexp(void)
 {
 }
 
+/* the first three bytes of exported entry ord (a "push ds / pop ax /
+   nop" prologue: 1E 58 90; patched for a program: 90 90 90) */
+static B __far *entry_of(W hb, W ord)
+{
+    W o[9];
+    /* (EntryAddrProc: GetProcAddress gives 0 for a self-loading
+       program's own entries, on 3.1 and w16) */
+    return (B __far *)kcall(TBLD(0x14), o, 2, hb, ord, 0);
+}
+
+static void prologue(line __far *l, const char __far *name, W hb, W ord)
+{
+    B __far *c = entry_of(hb, ord);
+    put(l, name);
+    put(l, "=");
+    if (c) {
+        hex(l, ((W)c[0] << 8) | c[1]);
+        hex(l, c[2]);
+    } else {
+        put(l, "none");
+    }
+    end(l);
+}
+
 /* EntryAddrProc again, from the program (tk78.c), with every segment
    loaded */
 void __cdecl late_eap(void)
@@ -677,4 +701,23 @@ void __cdecl late_eap(void)
     segtab(&l, "late", hb);
     obs(&l, "late.mt.flags", MW(hb, 0x0C));
     obs(&l, "late.table+10_kept", TBL(0x12) != 0x5A5A);
+    /* exported prologues in the loader segment (KERNEL loaded it) and in
+       one the loader loaded: KERNEL leaves both to the program's loader,
+       which has PatchCodeHandle (KERNEL.110) for them (Schulman, ch. 5);
+       w16 patched them through their code selectors and faulted. Then
+       PatchCodeHandle on each segment */
+    prologue(&l, "late.pro.ldr", hb, 3);
+    prologue(&l, "late.pro.prog", hb, 4);
+    {
+        typedef DWORD (FAR PASCAL *pch_t)(W);
+        pch_t pch = (pch_t)GetProcAddress((HINSTANCE)modh("KERNEL"), (LPCSTR)MAKELP(0, 110));
+        B __far *p3 = entry_of(hb, 3);
+        B __far *p4 = entry_of(hb, 4);
+        if (pch && p3 && p4) {
+            obs(&l, "late.pch.ldr_ok", (W)(pch(SELECTOROF(p3)) >> 16) == SELECTOROF(p3));
+            obs(&l, "late.pch.prog_ok", (W)(pch(SELECTOROF(p4)) >> 16) == SELECTOROF(p4));
+        }
+    }
+    prologue(&l, "late.pro.ldr_after", hb, 3);
+    prologue(&l, "late.pro.prog_after", hb, 4);
 }

@@ -50,6 +50,11 @@ static u16 defer_sel;
 static u16 last_libinit;        /* the list the last program load made */
 static int last_not_ne;         /* the last load's file was no NE file */
 static int last_pe;             /* ... but a PE file (a 32-bit program) */
+static u16 load_base;           /* load_depth when LoadModule began: its
+                                   own file is read one deeper (a
+                                   LoadModule from a DLL's LibMain runs
+                                   deeper than 1: the second KERNEL audit,
+                                   medium 8) */
 
 /* [w16] PEError (winboot.c; default 1): WinExec of a 32-bit program (a
    PE file) when Win32s is not installed gives 21 instead of running the
@@ -594,10 +599,11 @@ static int relocate_segment(module FAR *m, u16 fh, u16 i, u32 data_end)
    Internals", describe the same.)
    UNVERIFIED: entries that are not exported, and DLLs without DGROUP
    (left alone here). */
-static void patch_prologues(module FAR *m)
+static void patch_prologues(module FAR *m, u16 only)
 {
     ne_header FAR *h = NE_HDR(m);
-    u16 t = m->ne_sel, b;
+    u16 t = m->ne_sel, b, last = 0, w = 0;
+    u32 size = 0;
     int lib = (m->flags & NEF_LIBRARY) != 0;
     u16 dgroup = h->auto_data && h->auto_data <= m->seg_count
                  ? m->seg[h->auto_data - 1].sel : 0;
@@ -612,14 +618,27 @@ static void patch_prologues(module FAR *m)
             u16 segno = e[2], off = *(const u16 FAR *)(e + 3);
             u8 FAR *c;
             if (e[0] == NEB_CONSTANT || !(e[1] & NEE_EXPORTED) ||
-                segno < 1 || segno > m->seg_count ||
-                (MOD_SEG(m, segno - 1)->flags & NESEG_DATA) ||
-                (u32)off + 3 > gsize_of_sel(m->seg[segno - 1].sel))
+                segno < 1 || segno > m->seg_count || (only && segno != only) ||
+                (MOD_SEG(m, segno - 1)->flags & NESEG_DATA))
+                continue;
+            if (segno != last) {        /* (once a segment: the second
+                                           KERNEL audit, performance 16) */
+                last = segno;
+                size = gsize_of_sel(m->seg[segno - 1].sel);
+            }
+            if ((u32)off + 3 > size)
                 continue;
             c = MK_FP(m->seg[segno - 1].sel, off);
             if (!((c[0] == 0x8C && c[1] == 0xD8 && c[2] == 0x90) ||
                   (c[0] == 0x1E && c[1] == 0x58 && c[2] == 0x90)))
                 continue;
+            /* a loaded code segment through a data alias (its selector
+               cannot be written through: PatchCodeHandle) */
+            if (only) {
+                if (!w && (w = AllocCStoDSAlias(m->seg[segno - 1].sel)) == 0)
+                    return;
+                c = MK_FP(w, off);
+            }
             if (lib) {
                 c[0] = 0xB8;
                 c[1] = (u8)dgroup;
@@ -629,6 +648,30 @@ static void patch_prologues(module FAR *m)
             }
         }
     }
+    if (w)
+        FreeSelector(w);
+}
+
+/* PatchCodeHandle (kmisc2.c): the prologues of the segment whose
+   selector is sel, as patch_prologues does at load. A self-loading
+   program's loader calls it for the segments it loads: KERNEL patches
+   none of a self-loading program's segments itself (observed on 3.1,
+   TK78: an exported "push ds / pop ax / nop" in the loader segment and
+   in one the loader loaded stayed so until PatchCodeHandle, which made
+   both three NOPs; w16 patched them at load through their code
+   selectors, a fault on a processor that checks: the second KERNEL
+   audit, H2) */
+void loader_patch_seg(u16 sel)
+{
+    module FAR *m = module_of(sel);
+    u16 i;
+    if (!m)
+        return;
+    for (i = 0; i < m->seg_count; i++)
+        if (m->seg[i].sel && ((m->seg[i].sel ^ sel) & ~3u) == 0) {
+            patch_prologues(m, i + 1);
+            return;
+        }
 }
 
 /* ---- loading and freeing ---- */
@@ -1200,6 +1243,11 @@ static int boot_app(module FAR *m, u16 *e)
     }
     f_seek(fh, pos);
     thhook_sync();
+    /* (the selectors MyAlloc gave the programs before: their handles
+       may be another block's by now; a nested BootApp keeps the outer
+       one's: the second KERNEL audit, medium 7) */
+    if (!outer)
+        sl_n = 0;
     sl_mod = m;
     use = MOD_USAGE(m);
     MOD_USAGE(m) = 1;
@@ -1256,7 +1304,7 @@ static module FAR *load_body(const char FAR *name, const char *ext, int program,
         !f_seek(fh, ne_base) || !f_read(fh, &h, sizeof h) || h.magic != NE_MAGIC) {
         f_close(fh);
         *err = LE_BADFORMAT;
-        if (load_depth == 1) {
+        if (load_depth == load_base + 1) {
             last_not_ne = 1;
             /* "PE\0\0" where the NE header would be: a 32-bit Windows
                program (the published PE format) */
@@ -1270,6 +1318,17 @@ static module FAR *load_body(const char FAR *name, const char *ext, int program,
        version of 0 (OS/2 1.x); 3 gives 13; 4 and 5 give 14; 0 loads it as
        2 does. UNVERIFIED: the values above 5 (taken as 4 and 5). Before,
        w16 loaded such a file as a Windows module. */
+    /* Pietrek (LoadExeHeader): a file whose linker marked errors in the
+       image (flag 2000h), or older than the first linker that made NE
+       files (version 4), is not loaded. Observed on 3.1 (TK86 "nehdr",
+       KRNL386): 11 for both; w16 loaded them (the second KERNEL audit,
+       low 7). (A compressed "SZDD" file gives 11 there too, as here,
+       not Pietrek's 19.) */
+    if ((h.flags & 0x2000) || h.linker_ver < 4) {
+        f_close(fh);
+        *err = LE_BADEXE;
+        return NULL;
+    }
     if (h.target_os != NEOS_WINDOWS && h.target_os != 0) {
         f_close(fh);
         *err = h.target_os == NEOS_OS2 ? LE_OS2 : h.target_os == NEOS_DOS4 ? LE_DOS4 : LE_UNKNOWNEXE;
@@ -1511,7 +1570,8 @@ static module FAR *load_body(const char FAR *name, const char *ext, int program,
         *err = LE_NOMEM;
         return load_fail(m, path, "out of memory");
     }
-    patch_prologues(m);
+    if (!(h.flags & NEF_SELFLOAD))      /* (its loader's: PatchCodeHandle) */
+        patch_prologues(m, 0);
     for (i = (h.flags & NEF_SELFLOAD) ? 1 : 0; i < h.seg_count; i++)
         if (!(MOD_SEG(m, i)->flags & NESEG_DATA))
             gset_code(m->seg[i].sel);
@@ -2024,7 +2084,12 @@ static u16 load_module(const char FAR *name, void FAR *params, int oldapp)
     outer = !load_depth;        /* not from a DLL's initialisation */
     if (outer)
         prog_dir_wanted = 1;
-    m = load_file(name, NULL, 1, &err);
+    {
+        u16 base = load_base;
+        load_base = load_depth;
+        m = load_file(name, NULL, 1, &err);
+        load_base = base;
+    }
     if (outer) {
         prog_dir_wanted = 0;
         prog_dir[0] = 0;
@@ -2108,6 +2173,8 @@ static int has_ext(const char *name)
     return dot;
 }
 
+extern u32 ptr_room(const void FAR *p, int write);   /* kmisc.c */
+
 u16 KAPI WinExec(const char FAR *cmd, u16 show)                /* KERNEL.166 */
 {
     char name[DOS_PATHMAX];
@@ -2116,6 +2183,11 @@ u16 KAPI WinExec(const char FAR *cmd, u16 show)                /* KERNEL.166 */
     loadparms lp;
     u16 i = 0, n = 0;
 
+    /* observed (TK86 "winexec", 3.1 both kernels): NULL gives 2; w16
+       read through it (a fault on a processor that checks: the second
+       KERNEL audit, low 5) */
+    if (!ptr_room(cmd, 0))
+        return LE_NOTFOUND;
     while (cmd[n])
         if (++n > 0xFF)
             return 0;

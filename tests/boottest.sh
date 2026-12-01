@@ -62,8 +62,10 @@
 #              shell on 3.1 (KRNL386), w16's KRNL286 and KRNL386 and w16's
 #              tree: what its BootApp gets (registers, the loader table,
 #              the module table, the file position) and what KERNEL's
-#              MyAlloc, EntryAddrProc and SetOwner give it; the logs the
-#              same but the "~" lines (selectors, sizes)
+#              MyAlloc, EntryAddrProc and SetOwner give it, and its
+#              exported prologues before and after PatchCodeHandle (KERNEL
+#              patches none at load); the logs the same but the "~" lines
+#              (selectors, sizes)
 #   mdistyle   TK75 (tests/apps/tk75.c) as the shell on 3.1 and on w16's
 #              tree: what WM_MDICREATE makes of the child's style (with
 #              and without MDIS_ALLCHILDSTYLES, hidden, maximised,
@@ -234,7 +236,8 @@
 #              VX11 (tests/apps/vx11.c) as the shell in 386 Enhanced mode
 #              under Windows 3.1's WIN386 and under w16's, the OBS lines
 #              identical (runs main, E, L, M); runs P and S, which 3.1 does
-#              not survive, must finish under w16; VXP.386's two
+#              not survive, must finish under w16, and run W (Win32s's
+#              device with bad pointers, on the Win32s reference) too; VXP.386's two
 #              VPICD_Call_When_Hw_Int callbacks both called and chained as
 #              under 3.1, its DDB_Next set (DOSBox-X, COM1)
 #   vsd        the Virtual Sound Device (win386/vxd/vsd.c): tests/vsdprobe.sh
@@ -340,6 +343,9 @@
 #              (tests/vmpollrun.sh), Microsoft's WIN386 alongside
 #   win386xms  w16's WIN386: VX15's XMS and EMS calls in a DOS box (3 PIFs)
 #              give the same log as under Microsoft's WIN386
+#   win386args VX19 (tests/dos/vx19.asm): bad EMS, XMS and VDS arguments
+#              from a DOS box as under Microsoft's WIN386; the calls 3.1 does
+#              not survive must finish under w16
 #   vmtasksoak the VM Task Manager left running (tests/vmtasksoak.sh, the
 #              tree, DOSBox-X): VMTASK.EXE at 0.5 s for 20 cycles of a
 #              program started and closed and, every other cycle, a busy
@@ -361,6 +367,10 @@
 #              nested client, two boxes' clients at once and the end of a
 #              box on a fault no handler takes, under w16's WIN386 as under
 #              Microsoft's; the probe's lines on the tree alone as well
+#   win386hard  HRD.COM (tests/dos/hrd.asm) in DOS boxes: a client's bad
+#              selectors, stacks and string I/O addresses go to it as the
+#              processor's faults, never to ring 0 (docs/notes/
+#              win386-audit-a-triage.md)
 #   win386exit  what Windows leaves DOS with (DOSST.EXE, tests/
 #              dosstrun.sh: the interrupt vectors, MCB chain and UMBs, PIC
 #              masks, BIOS data, INT 33h handler, XMS, before WIN and after
@@ -1352,7 +1362,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m rsrchandler strstack lbdir destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak win386xms win386memload win386mcb win386exit win386dpmi vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
+cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m rsrchandler strstack lbdir destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -2710,9 +2720,19 @@ runcase() {
         set -- -k "$root/build/dos/VXH.386" -k "$root/build/dos/PGT.COM" \
             -k "$root/tests/scripts/input/memsvc.txt" -k "$root/tests/memsvc.sh"
         refrun memsvc-ref memsvc "$root/tests/memsvc.sh" -o "$out/memsvc-ref" "$@" ms
-        "$root/tests/memsvc.sh" -o "$out/memsvc-w16" "$@" w16 > "$out/memsvc-w16.txt" 2>&1 || true
-        if r=$("$root/tests/memsvc.sh" -c "$out/memsvc-ref" "$out/memsvc-w16" 2>&1); then
-            echo "ok   memsvc: $r"
+        "$root/tests/memsvc.sh" -o "$out/memsvc-w16" "$@" w16 > "$out/memsvc-w16.txt" 2>&1 &
+        # and w16 alone with VXHExhaust=1: every page taken and given back
+        # at Device_Init, then a 64 KB _HeapAllocate must succeed and
+        # Windows run on (an outside audit's H1)
+        MEMSVC_INI="386Enh:VXHExhaust=1" "$root/tests/memsvc.sh" -o "$out/memsvc-exh" "$@" w16 > "$out/memsvc-exh.txt" 2>&1 &
+        wait
+        r=$("$root/tests/memsvc.sh" -c "$out/memsvc-ref" "$out/memsvc-w16" 2>&1); rc=$?
+        if [ $rc = 0 ] && ! { grep -q 'VXHExhaust heap64k after 01' "$out/memsvc-exh/vxh.txt" &&
+                              grep -q '^VXH System_Exit' "$out/memsvc-exh/vxh.txt"; }; then
+            r="VXHExhaust: no 64 KB heap block after every page was freed, or no System_Exit ($out/memsvc-exh/vxh.txt)"; rc=1
+        fi
+        if [ $rc = 0 ]; then
+            echo "ok   memsvc: $r; a 64 KB heap block after every page was used"
         else
             echo "FAIL memsvc: $r"; fails=$((fails + 1))
         fi ;;
@@ -3195,6 +3215,30 @@ PY
         done
         if [ "$r" = ok ]; then echo "ok   win386xms: XMS and EMS in a DOS box as under Microsoft's WIN386 (3 PIFs)"
         else echo "FAIL win386xms: $r"; fails=$((fails + 1)); fi ;;
+    win386args)
+        # VX19 (tests/dos/vx19.asm, tests/v86mmrun.sh): EMS, XMS and VDS
+        # calls with bad arguments (docs/notes/win386-audit-b-triage.md):
+        # groups S, A, B and C give the same log as under Microsoft's
+        # WIN386; D, E and H, which 3.1 does not survive, must finish
+        r=ok
+        for g in S A B C; do
+            refrun win386args-ref$g win386args env V86MM_PROG=VX19 V86MM_TAIL=$g \
+                sh "$root/tests/v86mmrun.sh" "$out/win386args-ref$g" ms "$root/build/dos/VX19.COM" &
+        done
+        for g in S A B C D E H; do
+            V86MM_PROG=VX19 V86MM_TAIL=$g sh "$root/tests/v86mmrun.sh" "$out/win386args-w16$g" w16 > "$out/win386args-w16$g.txt" 2>&1 &
+        done
+        wait
+        for g in S A B C D E H; do
+            b=$out/win386args-w16$g/VX19.LOG
+            if ! grep -q '^VX19 end' "$b" 2>/dev/null; then r="$g: VX19 did not finish under w16 ($b)"; break; fi
+            case $g in D|E|H) continue ;; esac
+            a=$out/win386args-ref$g/VX19.LOG
+            if ! grep -q '^VX19 end' "$a" 2>/dev/null; then r="$g: no reference log ($a)"; break; fi
+            cmp -s "$a" "$b" || { r="$g: the logs differ (diff $a $b)"; break; }
+        done
+        if [ "$r" = ok ]; then echo "ok   win386args: bad EMS, XMS and VDS arguments as under Microsoft's WIN386; 3 that end it survived"
+        else echo "FAIL win386args: $r"; fails=$((fails + 1)); fi ;;
     win386memload)
         # V86MMGR under load (ARCHITECTURE.md 12.13): MEMLOAD.EXE
         # (tests/dos/memload.c, tests/memloadrun.sh), XMS and EMS used as
@@ -3316,6 +3360,28 @@ PY
         done
         if [ "$r" = ok ]; then echo "ok   win386dpmi: DPMI clients in DOS boxes (16- and 32-bit, nested, two boxes, a fault, one DOS ended) as under Microsoft's WIN386; the tree too; each box its own current directory"
         else echo "FAIL win386dpmi: $r"; fails=$((fails + 1)); fi ;;
+    win386hard)
+        # an outside audit's part A (docs/notes/win386-audit-a-triage.md):
+        # HRD.COM (tests/dos/hrd.asm) in a box, five steps a valid program
+        # never makes: a 32-bit INSB address in V86 mode, INSB with a null
+        # ES (DOSBox-X's processor does not fault on it: only that the box
+        # goes on), a vector with the ring-0 code selector (an INT and IRQ
+        # 0), a stack in the VMM's half. Under w16's WIN386 every step must
+        # end and the box go on, the processor's faults given to the
+        # client; Windows 3.1's lines are kept beside them (not compared:
+        # 3.1 ends at step 3)
+        refrun win386hard-ref win386hard \
+            sh "$root/tests/dpmirun.sh" "$out/win386hard-ref" h ms x "$root/build/dos/HRD.COM" "$root/tests/dpmirun.sh" &
+        sh "$root/tests/dpmirun.sh" "$out/win386hard-w16" h w16 > "$out/win386hard-w16.txt" 2>&1
+        wait
+        r=ok
+        for k in "1:edi=7FF00000" "2:ivt3FF" "3:faults=00000001" "4:ticks=0000000[4-9]" "5:stackfaults=00000001"; do
+            l=$out/win386hard-w16/HR${k%%:*}.LOG
+            grep -q "^${k#*:}" "$l" 2>/dev/null && grep -q '^done' "$l" ||
+                { r="step ${k%%:*}: not ${k#*:}, done ($(tr '\n' ' ' < "$l" 2>/dev/null))"; break; }
+        done
+        if [ "$r" = ok ]; then echo "ok   win386hard: bad selectors, stacks and string I/O addresses from a DOS box: it went on (3.1: $(cat "$out"/win386hard-ref/HR?.LOG 2>/dev/null | grep -c '^done') of 5 steps done)"
+        else echo "FAIL win386hard: $r ($out/win386hard-w16)"; fails=$((fails + 1)); fi ;;
     cmdprompt)
         # Main's first item runs CMD.PIF (assets/CMD.PIF: COMMAND.COM,
         # windowed in 386 Enhanced mode; Standard mode's WINOLDAP reads its
@@ -3421,6 +3487,20 @@ PY
             cmp -s "$out/win386audit-ref$m.obs" "$out/win386audit-w16$m.obs" || [ "$r" != ok ] ||
                 r="VX11$m: $(diff "$out/win386audit-ref$m.obs" "$out/win386audit-w16$m.obs" | grep -c '^[<>]') observation line(s) differ from 3.1's ($out/win386audit-ref$m.obs, win386audit-w16$m.obs)"
         done
+        # VX11W: w16's Win32s device called with pointers ring 3 cannot
+        # follow, on the Win32s reference install (skipped without it):
+        # every call refused, Windows still running (it ended before)
+        if [ "$r" = ok ] && [ -d "$root/.tools/ref/win31s/cdrive" ]; then
+            cp "$root/build/dos/VX11.EXE" "$out/w386a/VX11W.EXE"
+            REFRUN_FILES="$w386=WINDOWS/SYSTEM/WIN386.EXE" "$root/tests/refrun.sh" "$out/w386a/VX11W.EXE" /3 \
+                "$root/.tools/ref/win31s/cdrive" > "$out/win386audit-w16W.txt" 2>&1 || true
+            tr -d '\r' < "$out/win386audit-w16W.txt" > "$out/win386audit-w16W.log"
+            if ! grep -q '^VX11 done' "$out/win386audit-w16W.log"; then
+                r="VX11W did not finish under w16's WIN386 ($out/win386audit-w16W.log)"
+            elif grep '^OBS w\..*\.cf=' "$out/win386audit-w16W.log" | grep -qv 'cf=0001'; then
+                r="VX11W: a W32S call with a bad pointer was not refused ($out/win386audit-w16W.log)"
+            fi
+        fi
         # VXP.386 through a session under w16's WIN386 (tests/vxpprobe.sh's
         # run): Windows 3.1 gave 1 1 1 1 and DDB_Next set
         k386=$root/.tools/ref/win31/cdrive/WINDOWS/SYSTEM/KRNL386.EXE

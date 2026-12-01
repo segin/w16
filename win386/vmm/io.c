@@ -149,12 +149,23 @@ static u32 simulate(u32 port, u32 type, u32 data, struct client_regs *c)
             count = c->ecx & mask;
             c->ecx &= ~mask;            /* observed: 0 before the elements */
         }
+        /* a protected-mode selector the processor would not take (null,
+         * not present, not ring 3's): nothing done (io_trap leaves such
+         * a #GP to the client) */
+        if (!(c->eflags & EFL_VM) && !cl_sel_ok(seg)) {
+            if (type & IO_REP) c->ecx = (c->ecx & ~mask) | (count & mask);
+            return data;
+        }
         for (i = 0; i < count; i++) {
             u32 off = *idx & mask;
             u8 *p = (u8 *)(base + off);
             /* memory the client cannot reach ends the string here (its
-             * count and index say how far it got) */
-            if (!(c->eflags & EFL_VM) && !lin_user_ok((u32)p, step, !out)) {
+             * count and index say how far it got): in V86 mode also an
+             * element past the segment's 64 KB (an address-size prefix
+             * gives a 32-bit index there, which the processor faults on;
+             * before, any 32-bit address was read or written at ring 0:
+             * an outside audit, C4) */
+            if (((c->eflags & EFL_VM) && off > 0x10000 - step) || !lin_user_touch((u32)p, step, !out)) {
                 if (type & IO_REP) c->ecx = (c->ecx & ~mask) | ((count - i) & mask);
                 break;
             }
@@ -221,14 +232,15 @@ int io_trap(struct cregs *r, u8 *op)
     struct client_regs outer, *c = cur_vm->client;
     struct cregs *held;
     int v86 = (r->eflags & EFL_VM) != 0;
+    u32 cs32 = v86 ? 0 : seg_32(r->cs);     /* (looked up once) */
 
     /* the operand and address sizes of the code segment (its D bit) */
-    opsize32 = addr32 = v86 ? 0 : seg_32(r->cs);
+    opsize32 = addr32 = cs32;
     for (;; n++) {
         if (n >= 14) return 0;
         /* a size prefix gives the other size, however often it comes */
-        if (op[n] == 0x66) opsize32 = v86 ? 1 : !seg_32(r->cs);
-        else if (op[n] == 0x67) addr32 = v86 ? 1 : !seg_32(r->cs);
+        if (op[n] == 0x66) opsize32 = v86 ? 1 : !cs32;
+        else if (op[n] == 0x67) addr32 = v86 ? 1 : !cs32;
         else if (op[n] == 0xF2 || op[n] == 0xF3) rep = 1;
         else if (op[n] == 0x26) { seg = r->es; segset = 1; }
         else if (op[n] == 0x2E) { seg = r->cs; segset = 1; }
@@ -252,6 +264,18 @@ int io_trap(struct cregs *r, u8 *op)
         return 0;
     }
     type = (op[n] & 1) ? (opsize32 ? IO_DWORD : IO_WORD) : IO_BYTE;
+    /* the #GP came from a trapped port (one of the access's bytes), or it
+     * is the processor's own: an INS or OUTS with a segment or offset it
+     * faults on. That one is the program's (a protected-mode client's
+     * exception; in V86 mode as any #GP there). Before, any such #GP
+     * was taken as trapped I/O, done (to linear 0 + DI for a null ES)
+     * and stepped over (an outside audit, H8) */
+    {
+        u32 k, w = type == IO_DWORD ? 4 : type == IO_WORD ? 2 : 1;
+        for (k = 0; k < w && !io_trap_bit_on((port + k) & 0xFFFF); k++)
+            ;
+        if (k == w) return 0;
+    }
     if (op[n] == 0xE6 || op[n] == 0xE7 || op[n] == 0xEE || op[n] == 0xEF
         || op[n] == 0x6E || op[n] == 0x6F)
         type |= IO_OUTPUT;
@@ -265,14 +289,17 @@ int io_trap(struct cregs *r, u8 *op)
         type |= (seg & 0xFFFF) << 16;
         /* REP with a count of 0 does nothing */
         if (rep && !((addr32 ? r->ecx : (r->ecx & 0xFFFF)))) {
-            if (v86 || !seg_32(r->cs)) r->eip = (r->eip & 0xFFFF0000u) | (u16)(r->eip + len);
+            if (!cs32) r->eip = (r->eip & 0xFFFF0000u) | (u16)(r->eip + len);
             else r->eip += len;
             return 1;
         }
+        /* a protected-mode segment the processor would fault on: the
+         * client's #GP (simulate checks it again for Simulate_IO) */
+        if (!v86 && !cl_sel_ok(seg & 0xFFFF)) return 0;
     }
     /* past the instruction first: Windows 3.1's handlers see Client_EIP
      * after it (VXI: IN AL,DX at 1A6h gave 1A7h, IN EAX,DX 2 bytes on) */
-    if (v86 || !seg_32(r->cs)) r->eip = (r->eip & 0xFFFF0000u) | (u16)(r->eip + len);
+    if (!cs32) r->eip = (r->eip & 0xFFFF0000u) | (u16)(r->eip + len);
     else r->eip += len;
     io_traps++;
     /* the handler's EBP is the VM's client registers (the control

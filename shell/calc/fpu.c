@@ -23,6 +23,7 @@
 extern void far pascal FPMATH(void);    /* WIN87EM.1, register interface */
 
 static const short ten = 10;
+static const double p2lim = 2048.0;
 static const double quarter_ulp = 1.3552527156068805425e-20;     /* 2^-66 */
 static short cw_save, cw_tmp;
 
@@ -132,28 +133,81 @@ double fp_floor(double x)
     return r;
 }
 
+/* 10^n in extended precision, as n multiplications by 10 from 1 give it
+   (the display's and typed exponents' last bits depend on that). Every
+   32nd power is kept once computed, so that no more than 31
+   multiplications are left to do: under WIN87EM's emulator each one is
+   an interrupt, and 1e-300 took about 940 of them to show. */
+#define P10STEP 32
+static EXT p10[16];                     /* 10^0, 10^32, ... 10^480 */
+static int p10n;                        /* how many of them are known */
+
+static void pow10x(int n, EXT *out)
+{
+    EXT far *src;
+    EXT far *dst = out;
+    short k = (short)(n / P10STEP), rest = (short)(n % P10STEP);
+    if (k >= (int)(sizeof p10 / sizeof p10[0]))     /* not reached: |n| < 400 */
+        k = (short)(sizeof p10 / sizeof p10[0]) - 1, rest = (short)(n - k * P10STEP);
+    if (p10n == 0) {
+        src = &p10[0];
+        _asm {
+            les bx, src
+            fld1
+            fstp tbyte ptr es:[bx]
+            fwait
+        }
+        p10n = 1;
+    }
+    while (p10n <= k) {
+        EXT far *from = &p10[p10n - 1];
+        EXT far *to = &p10[p10n];
+        _asm {
+            les bx, from
+            fld tbyte ptr es:[bx]
+            mov cx, P10STEP
+        p10loop:
+            fimul ten
+            loop p10loop
+            les bx, to
+            fstp tbyte ptr es:[bx]
+            fwait
+        }
+        p10n++;
+    }
+    src = &p10[k];
+    _asm {
+        les bx, src
+        fld tbyte ptr es:[bx]
+        mov cx, rest
+        jcxz p10done
+    p10more:
+        fimul ten
+        loop p10more
+    p10done:
+        les bx, dst
+        fstp tbyte ptr es:[bx]
+        fwait
+    }
+}
+
 /* the decimal digits of round(a * 10^n) (a >= 0, nearest even, extended
    precision); returns the number of digits (at least 1) */
 int fp_digits(double a, int n, char *out)
 {
     unsigned short q[4];
     unsigned short far *pq = q;
-    short nn = (short)(n < 0 ? -n : n);
+    EXT pw;
+    EXT far *ppw = &pw;
     char t[24];
     int k = 0, i;
+    pow10x(n < 0 ? -n : n, &pw);
     _asm {
-        fld1
-        mov cx, nn
-        jcxz done10
-    loop10:
-        fimul ten
-        loop loop10
-    done10:
+        les bx, ppw
+        fld tbyte ptr es:[bx]
         fld a
-        cmp nn, 0
+        cmp n, 0
         je nomul
-        mov ax, n
-        or ax, ax
         js divide
         fmul st, st(1)
         jmp nomul
@@ -166,18 +220,29 @@ int fp_digits(double a, int n, char *out)
         fstp st(0)
         fwait
     }
-    /* 64-bit integer to decimal: repeated division by 10 on words */
+    /* 64-bit integer to decimal: four digits at a time, dividing the
+       words by 10000 (the remainder stays below 10000, so each DIV's
+       quotient fits a word) */
     for (;;) {
-        unsigned long rem = 0;
+        unsigned short rem = 0, w, d10k = 10000;
         int z = 1;
         for (i = 3; i >= 0; i--) {
-            unsigned long cur = (rem << 16) | q[i];
-            q[i] = (unsigned short)(cur / 10);
-            rem = cur % 10;
-            if (q[i])
+            w = q[i];
+            _asm {
+                mov dx, rem
+                mov ax, w
+                div d10k
+                mov w, ax
+                mov rem, dx
+            }
+            q[i] = w;
+            if (w)
                 z = 0;
         }
-        t[k++] = (char)('0' + (int)rem);
+        for (i = 0; i < 4 && (!z || rem || i == 0); i++) {
+            t[k++] = (char)('0' + rem % 10);
+            rem /= 10;
+        }
         if (z)
             break;
     }
@@ -226,8 +291,27 @@ double fp_log10(double x)
 }
 
 /* 2^ST(0) in place (extended): split into integer and fraction (nearest),
-   F2XM1 on |f| <= 0.5 (a negative fraction through 1/2^-f), FSCALE */
+   F2XM1 on |f| <= 0.5 (a negative fraction through 1/2^-f), FSCALE.
+   Beyond +-2048 the result overflows or underflows a double anyway, and
+   it is taken as +-2048 first: WIN87EM's emulator scales by only the top
+   16 bits of a scale of 2^16 or more (observed: 2^100000 came out as 2
+   without a coprocessor, ARCHITECTURE.md 9.2 FSCALE) */
 #define POW2_ST                                                          \
+    _asm { fld st(0) }                                                   \
+    _asm { fabs }                                                        \
+    _asm { fcomp p2lim }                                                 \
+    _asm { fstsw sw }                                                    \
+    _asm { fwait }                                                       \
+    if (!(sw & 0x4500)) {               /* |x| > 2048 */                 \
+        _asm { ftst }                                                    \
+        _asm { fstsw sw }                                                \
+        _asm { fstp st(0) }                                              \
+        _asm { fld p2lim }                                               \
+        _asm { fwait }                                                   \
+        if (sw & 0x0100) {                                               \
+            _asm { fchs }                                                \
+        }                                                                \
+    }                                                                    \
     _asm { fld st(0) }                                                   \
     _asm { frndint }                    /* i z */                        \
     _asm { fsub st(1), st }             /* i f */                        \
@@ -303,15 +387,12 @@ double fp_pow(double x, double y)
 double fp_pow10i(double m, int e)
 {
     double r;
-    short ae = (short)(e < 0 ? -e : e);
+    EXT pw;
+    EXT far *ppw = &pw;
+    pow10x(e < 0 ? -e : e, &pw);
     _asm {
-        fld1
-        mov cx, ae
-        jcxz pdone
-    ploop:
-        fimul ten
-        loop ploop
-    pdone:
+        les bx, ppw
+        fld tbyte ptr es:[bx]
         fld m
         mov ax, e
         or ax, ax

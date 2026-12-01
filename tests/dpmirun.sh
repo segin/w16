@@ -16,6 +16,10 @@
 #        d  two boxes at once, CWDPRB.COM (tests/dos/cwdprb.asm): each
 #           changes to a directory of its own and watches it for 15 s
 #           (CWX.LOG, CWY.LOG: how often it found another)
+#        h  one box, HRD.COM (tests/dos/hrd.asm) steps 2, 1, 5, 3, 4 in
+#           turn: a client's bad selectors, stacks and string I/O
+#           addresses (HR1.LOG .. HR5.LOG: each ends "done" when the box
+#           went on; a step that ends the box or Windows stops the rest)
 #   MODE ms    Windows 3.1 with Microsoft's WIN386.EXE and KRNL386
 #        w16   the same with w16's WIN386.EXE
 #        tree  w16's install tree alone (build/w16), WIN /3
@@ -59,12 +63,16 @@ c)  logs="X Y" boxes="X Y"
     printf 'DPMIPRB C16 X\r\n' > "$o/DPX.BAT"
     printf 'DPMIPRB C32 Y\r\n' > "$o/DPY.BAT"
     wait=$wd/DPX.LOG,$wd/DPY.LOG ;;
-*)  echo "kind: p, g, c or d" >&2; exit 2 ;;
+h)  logs="2 1 5 3 4" boxes=P lp=HR
+    printf 'HRD 2\r\nHRD 1\r\nHRD 5\r\nHRD 3\r\nHRD 4\r\nECHO done>HRDONE.TXT\r\n' > "$o/DPP.BAT"
+    wait=$wd/HRDONE.TXT ;;
+*)  echo "kind: p, g, c, d or h" >&2; exit 2 ;;
 esac
 tl=240
 [ "$kind" = g ] && tl=100           # (nothing to wait for: the box ends)
 set -- -o "$o/c" -t "${DPMIRUN_TIME:-$tl}" -s "$o/shot.png" \
-    -f "$root/build/dos/DPMIPRB.COM=$wd/DPMIPRB.COM" -f "$root/build/dos/CWDPRB.COM=$wd/CWDPRB.COM"
+    -f "$root/build/dos/DPMIPRB.COM=$wd/DPMIPRB.COM" -f "$root/build/dos/CWDPRB.COM=$wd/CWDPRB.COM" \
+    -f "$root/build/dos/HRD.COM=$wd/HRD.COM"
 run=
 for b in $boxes; do
     # shellcheck disable=SC2086

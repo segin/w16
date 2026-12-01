@@ -512,8 +512,10 @@ void __cdecl reboot_cad(struct vregs *r)
 }
 
 /* KERNEL's procedure, where the VM is now (a second call with the same
- * address makes the VMM build the frame at once) */
-static void run_kernel_proc(void)
+ * address makes the VMM build the frame at once); 0 if it could not be
+ * (carry: the time-out came while another VM ran, a DOS box in the
+ * background) */
+static int run_kernel_proc(void)
 {
     struct vregs s;
     int i;
@@ -522,7 +524,9 @@ static void run_kernel_proc(void)
         s.ecx = kern_sel;
         s.edx = kern_off;
         vmm_build_int_stack_frame(&s);
+        if (s.eflags & VF_CF) return 0;
     }
+    return 1;
 }
 
 /* the time-out (Set_Global_Time_Out) */
@@ -533,7 +537,10 @@ void __cdecl reboot_time_out(struct vregs *r)
     if (cad_state == 1) {
         if (*sane) { screen_a(); return; }
         if (++polls < 36) { time_out(55); return; }
-        run_kernel_proc();
+        /* not made (another VM ran): at the next time-out again. Before,
+         * the wait for KERNEL's answer went on regardless, and screen C
+         * ("not responding") came for a Windows that was never asked */
+        if (!run_kernel_proc()) { time_out(55); return; }
         cad_state = 4;
         time_out(750);
         return;

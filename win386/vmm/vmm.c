@@ -45,6 +45,44 @@ void io_trap_bit(u32 port, int on)
     else tss.iomap[port >> 3] &= (u8)~(1 << (port & 7));
 }
 
+/* is port trapped (its bit set: an IN, OUT, INS or OUTS to it from V86
+ * mode or ring 3 raises #GP) */
+int io_trap_bit_on(u32 port)
+{
+    return port <= 0xFFFF && (tss.iomap[port >> 3] & (1 << (port & 7)));
+}
+
+/* a selector's descriptor, NULL for a null selector or an index past its
+ * table */
+static u8 *sel_desc(u32 sel)
+{
+    sel &= 0xFFFF;
+    if (!(sel & ~3u)) return NULL;
+    if (sel & 4) return sel < ldt_limit + 1 ? ldt + (sel & ~7u) : NULL;
+    return (sel >> 3) < GDT_ENTRIES ? gdt + (sel & ~7u) : NULL;
+}
+
+/* Could the processor return to ring 3 with sel in CS (an IRETD from ring
+ * 0 with RPL 3): present code, DPL 3 or conforming. The VMM builds frames
+ * from selectors a client gave it (DPMI 0203h, 0205h, 0303h, INT 21h 25h,
+ * the frames its handlers return through), and resuming with a ring-0
+ * one would run the client's code at ring 0 */
+int pm_code_sel_ok(u32 sel)
+{
+    u8 *d = sel_desc(sel);
+    if (!d || (sel & 3) != 3) return 0;
+    if (!(d[5] & 0x80) || (d[5] & 0x18) != 0x18) return 0;
+    return (d[5] & 4) || ((d[5] >> 5) & 3) == 3;
+}
+
+/* the same for SS at ring 3: present writable data of DPL 3 */
+int pm_stack_sel_ok(u32 sel)
+{
+    u8 *d = sel_desc(sel);
+    if (!d || (sel & 3) != 3) return 0;
+    return (d[5] & 0x9A) == 0x92 && ((d[5] >> 5) & 3) == 3;
+}
+
 static void tss_set_esp0(u32 v)
 {
     tss.esp0 = v;
@@ -388,6 +426,20 @@ int lin_user_ok(u32 lin, u32 len, int write)
     return 1;
 }
 
+/* lin_user_ok for an access the VMM makes in the client's place (the
+ * frames it pushes on a client's stack, string I/O): a hooked V86 page
+ * that is not mapped yet is mapped first (Hook_V86_Page: the VMM's own
+ * access would have faulted there and been retried) */
+int lin_user_touch(u32 lin, u32 len, int write)
+{
+    u32 a, end;
+    if (lin_user_ok(lin, len, write)) return 1;
+    if (!len || (end = lin + len - 1) < lin || end >= 0x110000) return 0;
+    for (a = lin & ~0xFFFu; a <= end; a += 4096)
+        if (!lin_user_ok(a, 1, write)) memsvc_page_fault(a, write ? 2 : 0, NULL);
+    return lin_user_ok(lin, len, write);
+}
+
 /* lin_to_phys, ~0 when the page is not present (physical page 0 is) */
 u32 lin_to_phys_x(u32 lin)
 {
@@ -413,14 +465,79 @@ u32 lin_to_phys(u32 lin)
 static u32 *klists[9];                  /* 16 .. 4096 */
 static u32 kbump, kbump_end;
 
+/* A block of whole pages when the window's never-used end has too few
+ * left: pages from anywhere (the free list) at linear space of its own
+ * after the window (vxd.c's vmm_lin_reserve), each mapped there. Before,
+ * once every page had been used once (the clients' memory paged to the
+ * limit and given back), no block of more than a page could be had again
+ * though most of the memory was free: no DOS VM could start, no device
+ * could _HeapAllocate more than 4 KB (an outside audit, H1). A freed
+ * block's pages go back to the free list and its linear range is kept for
+ * the next block of its size */
+u32 vmm_lin_reserve(u32 n);             /* vxd.c */
+struct kvfree { struct kvfree *next; u32 lin, n; };
+static struct kvfree *kvfrees;
+
+static int kv_block(u32 lin)
+{
+    return lin >= W386_VMM_LIN + info->xms_size;
+}
+
+static void kv_unmap(u32 lin, u32 n)
+{
+    u32 i, p;
+    struct kvfree *f;
+    for (i = 0; i < n; i++) {
+        p = lin_to_phys_x(lin + i * 4096);
+        if (p == ~0u) continue;
+        map_page(lin + i * 4096, 0, 0);
+        page_free(p & ~0xFFFu);
+    }
+    f = kmalloc(sizeof(*f));
+    if (!f) return;                     /* (the range is lost, not the pages) */
+    f->lin = lin;
+    f->n = n;
+    f->next = kvfrees;
+    kvfrees = f;
+}
+
+static u32 *kv_alloc(u32 n)
+{
+    struct kvfree **pp, *f;
+    u32 lin = 0, i, p;
+    if (n > nfree_pages) return NULL;
+    for (pp = &kvfrees; (f = *pp) != NULL; pp = &f->next)
+        if (f->n == n) {
+            lin = f->lin;
+            *pp = f->next;
+            kfree(f);
+            break;
+        }
+    if (!lin && (lin = vmm_lin_reserve(n)) == 0) return NULL;
+    for (i = 0; i < n; i++) {
+        p = page_alloc();               /* (zeroed) */
+        if (!p || !map_page(lin + i * 4096, p, 3)) {
+            if (p) page_free(p);
+            kv_unmap(lin, n);           /* (what was mapped goes back) */
+            return NULL;
+        }
+    }
+    return (u32 *)lin;
+}
+
 void *kmalloc(u32 size)
 {
     u32 need = size + 16, cls = 0, sz = 16, *b;
     if (size > info->xms_size) return NULL;     /* (and no wrap below) */
     if (need > 4096) {
         u32 n = (need + 4095) / 4096, first;
-        /* contiguous pages from the never-used end; all or none */
-        if (n > (info->xms_size - next_page) / 4096) return NULL;
+        /* contiguous pages from the never-used end; all or none; else
+         * pages from anywhere (kv_alloc) */
+        if (n > (info->xms_size - next_page) / 4096) {
+            if ((b = kv_alloc(n)) == NULL) return NULL;
+            b[0] = n * 4096;
+            return b + 4;
+        }
         first = info->xms_phys + next_page;
         next_page += n * 4096;
         nfree_pages -= n;
@@ -457,6 +574,7 @@ void kfree(void *p)
     if (sz > 4096) {
         /* whole pages: each back to the free list */
         u32 i, phys = info->xms_phys + ((u32)b - W386_VMM_LIN);
+        if (kv_block((u32)b)) { kv_unmap((u32)b, sz / 4096); return; }
         for (i = 0; i < sz / 4096; i++) page_free(phys + i * 4096);
         return;
     }
@@ -553,6 +671,11 @@ void exec_v86(struct cregs *v)
     /* after k_longjmp only memory (c, through EBP/ESP) is trustworthy:
      * scratch registers holding v or anything else are gone */
     volatile struct execctx c;
+    /* protected-mode code the VMM runs to its return (a handler on the
+     * host stack): never with a ring-0 or non-code CS (dpmi.c checks the
+     * client's selectors before; this is the last line) */
+    if (!(v->eflags & EFL_VM) && (!pm_code_sel_ok(v->cs) || !pm_stack_sel_ok(v->ss)))
+        panic("running PM code at %x:%x ss %x: not a ring-3 code and stack segment", v->cs, v->eip, v->ss);
     c.v = v;
     c.prev = cur_exec;
     c.saved_esp0 = kesp0;
@@ -1076,23 +1199,6 @@ int __cdecl sti_ok(void)
     return vpicd && vpicd->pending && !vpicd->pending() && !bint_sel;
 }
 
-static int cli_sti_fast(struct tframe *f)
-{
-    u32 cs = f->cs & 0xFFFF, lin, big = seg_32(cs);
-    u8 op;
-    lin = sel_base(cs) + (big ? f->eip : (f->eip & 0xFFFF));
-    if (!lin_user_ok(lin, 1, 0)) return 0;
-    op = *(u8 *)lin;
-    if (op == 0xFA) f->eflags &= ~EFL_IF;
-    else if (op == 0xFB) {
-        if (!(f->eflags & EFL_IF) && (!vpicd || !vpicd->pending || vpicd->pending() || bint_sel)) return 0;
-        f->eflags |= EFL_IF;
-    } else return 0;
-    f->eip = big ? f->eip + 1 : ((f->eip & 0xFFFF0000u) | (u16)(f->eip + 1));
-    tk_count[TK_CLISTI]++;
-    return 1;
-}
-
 /* A heartbeat in the trace every 20 s of system time: where the
  * System VM is, how deep the nested calls go and how many of each
  * hardware interrupt came, so that a hang shows where it is. */
@@ -1184,17 +1290,14 @@ void __cdecl trap(struct tframe *f)
         panic("exception %x err %x at %x:%x cr2 %x eax %x esi %x edi %x",
               vec, f->err, f->cs, f->eip, get_cr2(), f->eax, f->esi, f->edi);
     }
-    /* CLI and STI from a protected-mode client (IOPL 0, 12.3), the
-     * commonest trap of all (some 9,000 a second while Windows passes
-     * messages): done here, without the rest of a trap's work, when
-     * nothing can follow from it: CLI always; STI when interrupts were on
-     * already or VPICD has nothing the VM would take and no frame waits
-     * (Build_Int_Stack_Frame). A VM switch the scheduler wants then waits
-     * for the next trap (the next tick at the latest). Before, each one
-     * cost the whole trap path, and Windows passed a tenth of the messages
-     * a second it passes under Windows 3.1's WIN386 (VX13, ARCHITECTURE.md
-     * 12.12) */
-    if (vec == 13 && !f->err && (f->cs & 3) == 3 && !(f->eflags & EFL_VM) && cli_sti_fast(f)) return;
+    /* (CLI and STI from a protected-mode client, the commonest trap of
+     * all, never come here when they can be done at once: vmmasm.asm's
+     * gp_fast does them for every LDT code segment, CLI always, STI when
+     * interrupts were on or sti_ok. The C copy of that test here found
+     * nothing gp_fast had not, and cost every other #GP from ring 3 (the
+     * host's breakpoints, trapped I/O) a descriptor and page-table walk:
+     * gone, an outside audit's P1) */
+    dpmi_stack_forget();                /* (the stack page dpmi.c checked) */
     r->edi = f->edi; r->esi = f->esi; r->ebp = f->ebp; r->ebx = f->ebx;
     r->edx = f->edx; r->ecx = f->ecx; r->eax = f->eax;
     r->eip = f->eip; r->eflags = f->eflags; r->esp = f->esp;
@@ -1258,6 +1361,11 @@ void __cdecl trap(struct tframe *f)
          * BIOS's 18.2 Hz, VTD) */
         if (irq == 0 && vmm_last_time() - hb_ticks >= 20000) heartbeat(r);
         vpicd->hw_int(irq);
+    } else if (vec == 13 && !f->err && !(r->eflags & EFL_VM) && r->cs == SEL_PMBP && r->eip < info->pmbp_count) {
+        /* the host's breakpoint segment holds HLT bytes only: no need
+         * to read the instruction (P1) */
+        tk_count[TK_PMBP]++;
+        dpmi_pmbp(r, r->eip);
     } else if (vec == 13 && !(r->eflags & EFL_VM) && (op = code_ptr(r)) == NULL) {
         vxd_pm_fault(r, 13, f->err);    /* code the VMM cannot read: the client's fault */
     } else if (vec == 13) {
@@ -1323,15 +1431,17 @@ void __cdecl trap(struct tframe *f)
             { tk_count[TK_EXC]++; vxd_pm_fault(r, vec, f->err); }
     } else
         software_int(r, vec);           /* through a DPL 3 gate */
-    if (!(r->eflags & EFL_VM)) {
-        /* catch a bad state before the processor does (a GDT index past
-         * the table: its first descriptor, the null one, fails the test) */
-        u8 *d = (r->cs & 4) ? ldt + (r->cs & ~7u)
-              : ((r->cs >> 3) < GDT_ENTRIES ? gdt + (r->cs & ~7u) : gdt);
-        if ((r->cs & 3) != 3 || !(d[5] & 0x80) || (d[5] & 0x18) != 0x18
-            || (!(d[5] & 4) && ((d[5] >> 5) & 3) != 3))
-            panic("resuming PM at %x:%x with a bad CS (access %x) after vector %x err %x from %x:%x",
-                  r->cs, r->eip, d[5], vec, f->err, f->cs, f->eip);
+    /* (each only when it is not the one the processor came from with,
+     * which it had loaded itself: most traps go back where they came
+     * from, and a call per trap was a tenth of a trapped IN's time, VX16) */
+    if (!(r->eflags & EFL_VM)
+        && (((r->cs != (f->cs & 0xFFFF) || (f->eflags & EFL_VM)) && !pm_code_sel_ok(r->cs))
+            || ((r->ss != (f->ss & 0xFFFF) || (f->eflags & EFL_VM)) && !pm_stack_sel_ok(r->ss)))) {
+        /* catch a bad state before the processor does (dpmi.c turns the
+         * ones a client can make into its own faults first) */
+        u8 *d = sel_desc(r->cs);
+        panic("resuming PM at %x:%x ss %x with a bad CS or SS (access %x) after vector %x err %x from %x:%x",
+              r->cs, r->eip, r->ss, d ? d[5] : 0, vec, f->err, f->cs, f->eip);
     }
     vmm_build_int_pending(r);
     if (vpicd) vpicd->resume();         /* virtual interrupts VPICD has pending */

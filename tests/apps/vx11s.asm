@@ -176,3 +176,58 @@ kbint:  sub sp, 4
         pop ds
         pop bp
         retf
+
+; ---- W: w16's Win32s device's PM API with bad pointers (VX11W) ----
+; int __cdecl __far vx_w32s(DWORD __far *regs): INT 2Fh 1684h BX=002Dh's
+; entry called with EAX EBX ECX EDX ESI EDI from regs[0..5]; they come
+; back there, the flags in regs[6]. 0 if the device has no PM API
+global _vx_w32s
+segment _DATA
+w32ent  dd 0
+segment _TEXT
+_vx_w32s:
+        push bp
+        mov bp, sp
+        push ds
+        push si
+        push di
+        push es
+        mov ax, 1684h
+        mov bx, 002Dh
+        xor di, di
+        mov es, di
+        int 2Fh
+        mov ax, es
+        or ax, di
+        jz .none
+        mov [w32ent], di
+        mov [w32ent + 2], es
+        les bx, [bp+6]
+        mov eax, [es:bx]
+        mov ecx, [es:bx+8]
+        mov edx, [es:bx+12]
+        mov esi, [es:bx+16]
+        mov edi, [es:bx+20]
+        mov ebx, [es:bx+4]
+        push ds
+        call far [w32ent]
+        pop ds
+        pushfd
+        push ebx
+        les bx, [bp+6]
+        mov [es:bx], eax
+        pop dword [es:bx+4]
+        mov [es:bx+8], ecx
+        mov [es:bx+12], edx
+        mov [es:bx+16], esi
+        mov [es:bx+20], edi
+        pop dword [es:bx+24]
+        mov ax, 1
+        jmp .r
+.none:  xor ax, ax
+.r:     pop es
+        pop di
+        pop si
+        pop ds
+        pop bp
+        retf

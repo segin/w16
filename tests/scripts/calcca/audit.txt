@@ -1,0 +1,276 @@
+run CALC.EXE
+{305}
+# outside audit: operator chains (how many pending operators a level keeps)
+c 1+2*3*4*5*6*7*8*9*10=
+c 1+2*3*4*5*6*7*8*
+c 1+2*3*4*5*6*7*8*9*
+c 1+2*3*4*5*6*7*8*9*10*
+c 1+2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*1=
+c 1+2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*
+c 1+2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*
+c 1+2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*
+c 1+2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*
+c 1+2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*
+c 1+2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*1=
+c 1|2&3+4*5y1y1y1y1y1y1y1y1y1y1y1y1y1y1y1y1y1y1y1y1y1y1y1y1y1y1y1y1y1y1y1y1y1y1y1y1y1y1y1y1y1=
+c 1+(1+2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*1)=
+# asinh and acosh of large values
+c 1x153ihs
+c 1x154ihs
+c 1.3x154ihs
+c 1.4x154ihs
+c 1x200ihs
+c 1x300ihs
+c 1.7x307ihs
+c 1x200=Nihs
+c 1.7x307=Nihs
+c 1x153iho
+c 1.4x154iho
+c 1x200iho
+c 1.7x307iho
+c 1x200ihs*2=
+# statistics of large values
+c T
+c 1x200X1x200XW
+c iW
+c U
+c iU
+c V
+c iV
+{S405}
+c 1x300X1X2XW
+c iW
+c V
+{S405}
+c 1x160X3x160XW
+c iW
+{S405}
+c 1.5X
+J
+H
+{S410}
+c 1.5X
+{S410}
+c 1x20X
+{S410}
+c 3J
+{S405}
+# hex, octal, binary: parentheses
+H w c (FFFFFFFF+1)
+H w c (FFFFFFFF+1)-1=
+H w c (FFFFFFFF+1)=
+H w c FFFFFFFF+1=
+H w c (1/2)
+H w c (1/2)*2=
+H w c (1/2)=
+H w c (7/2)*2=
+H w c (1/2)+(1/2)=
+K w c (1/2)*2=
+K w c (37777777777+1)
+G w c (1/10)*10=
+G w c (1/10)
+J w c
+# an operator whose evaluation overflows, then CE
+c 1x307*1000+
+c 1x307*1000+e
+c 1x307*1000+e5=
+c 1x307*1000+e5
+c 2+1x307*1000*e5=
+c 1x307*1000*e5=
+c 1x307*1000+eJ
+# the point after a number in e-notation
+c 1x20=Ne.
+c 1x20=Ne.5
+c 1x20=Ne5
+c 1x20=Ne.5=
+c 1x20=Ne0.5
+c 1x20=N.
+c 1x20=e.5
+c 1x20N=e.5
+c 1x20=Ne.5+1=
+# longer chains (a line carries on from the one before)
+c 1+2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*
+c 2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*2*1=
+c 1+2*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*
+1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*1*3=
+c 1|1&1|1&1|1&1|1&1|1&1|1&1|1&1|1&1|1&1|1&1|1&1|1&1|1&1|1&1|1&1|1&1|1&1|1&1|1&1|1&1|1&1|1&1|1&1|1&1|1&1|1&1|1&1|1&1|1&1|1&1|1&1|1&1|1&2=
+c 1+(2*(3+(4*(5+(6*(7+(8*(9+(1*(2+(3*(4+(5*(6+(7*(8+(9*(1+(2*(3+(4*(5+(6*(7+(8*(9+(1*(2+3)))))))))))))))))))))))))=
+c 1+(2*(3+(4*(5+(6*(7+(8*(9+(1*(2+(3*(4+(5*(6+(7*(8+(9*(1+(2*(3+(4*(5+(6*(7+(8*(9+(1*(2
+c 1+(2*(3+(4*(5+(6*(7+(8*(9+(1*(2+(3*(4+(5*(6+(7*(8+(9*(1+(2*(3+(4*(5+(6*(7+(8*(9+(1*(2+(3
+# asinh of negative values
+c 1=Nihs
+c 100=Nihs
+c 1x5=Nihs
+c 1x8=Nihs
+c 1x10=Nihs
+c 1x15=Nihs
+c 1x20=Nihs
+c 1x50=Nihs
+c 1x100=Nihs
+c 1x153=Nihs
+c 1x154=Nihs
+c 1.3x154=Nihs
+c 1.4x154=Nihs
+c 1x5ihs
+c 1x10ihs
+c 1x20ihs
+c 1x100ihs
+c 1.34x154ihs
+c 1.341x154ihs
+c 1.34x154iho
+c 1.341x154iho
+c 1x5=Nihs+1x5ihs=
+c 1x10=Nihs+1x10ihs=
+# errors in a pending evaluation, then CE
+c 1x307*1000+e5*3=
+c 1x307*1000+e=
+c 2+1x307*1000*5=
+c 2+1x307*1000*5+
+c 2+1x307*1000*5+1=
+c 1x307*1000=
+c 1x307*1000=e=
+c 1x307*1000=e5=
+c 3*1x307*1000=e
+c 2*(1x307*1000)
+c 2*(1x307*1000)e5=
+c 2*(1x307*1000)e5)=
+c 1x307+1x307*1000-e5=
+c 1x307*1000*e5+1=
+c 1x307*1000ye2=
+c 1x307*1000y2=
+c 1x307/1x-10+e5=
+c 4/0+e5=
+c 4/0+
+c 2+4/0*e5=
+c 4/0*e5=
+c 4/0*e5+1=
+c 5+4/0-e3=
+c 2y1x5+e5=
+c 2y1x5*e5=
+c 9+2y1x5*e5=
+c 3-1x307*1000/e5=
+# Statistics LOAD in hex
+c T
+J c 1.5X
+H
+{S410}
+*2=
+J c 1x20X
+H
+{S410}
+*2=
+J c 2.5NX
+H
+{S410}
+*2=
+J
+{S405}
+# errors inside an evaluation: with and without CE before
+c 2+4/0*5=
+c 2+4/0*0e5=
+c 2+4/0*e5=
+c 2+4/0*e5*1=
+c 2+4/0*e5==
+c 2+3*e4/0=
+c e4/0=
+c 4/0=
+c 5e4/0=
+c e2+4/0*5=
+c 2+4/0*5e5=
+c 2+4/0*5N5=
+c 2+4/0*5b5=
+c 2+4/0*e5+
+c 3*e4/0+
+c 2+e4/0*5=
+c 2+4/0*5+
+c 2+4/0*5+1=
+c 2+4/0*e5+1=
+c 2+1x307*1000*e5=
+c 2+1x307*1000*5e5=
+c 2+1x307*1000*e5+
+c 1x307*1000=
+c 1x307*e1000=
+c 1x307*1000e1000=
+c 2+3*e4=
+c 2+3*4=e
+c 2+3*e
+c 2+3*e=
+c 2+3*e5=
+c 2+3*e5/0=
+c 2+3*5/0=
+c 2+3*5e5/0=
+c 2*3+e4/0=
+c 2*3+e4/0+
+c 6+e4/0*
+c 6+e4/0*1=
+c (2+4/0*e5)
+c (2+4/0*5)
+c (e4/0)
+c 2y1x5=
+c 2y1x5=e5=
+c 2y1x5+e5*0=
+c 2y1x5*e0=
+c 3+2y1x5*e0=
+c 1x307*1000+e5*0=
+c 1x307y2+e5=
+c 1x307*1000ye2=
+c 2+1x307*1000*e5+1=
+c 1x200*1x200*1x-200+
+c 1x200*1x200/1x200=
+c 1x-200*1x-200*1x200=
+c 4/0+e5=
+c 5+4/0-e3=
+c 1x307+1x307*1000-e5=
+# is the tail evaluated at an operator of lower precedence than none?
+c 1+8y3*i2=
+c 1+8y3*2i=
+c 2+3*4*#
+c 2+3*4*#=
+c 2+3*4*r
+c 2+3*4*=
+c 2+3*4*==
+c 2+3*4*5==
+c 2+3*4*5=e=
+c 2+3*4*=e=
+c 1+2y3*%
+c 2+6/4*@=
+c 1|6&3+
+c 1|6&3+=
+c 1|2+3y2*=
+c 1|2+3y2*@
+c 2+3y2y
+c 2+3y2*4y
+c 2+3y2*4y=
+c 2+3*4*Q
+c 2+3*4*R
+c 2+3*4*SQR
+c 2+3*4*e=
+c 2+3*4*b
+c 2+3*4*N
+c 2+3*4*N=
+# a minus right after Exp
+c 1x-2=
+c 1x-200
+c 1x-200*
+c 1x-200*3=
+c 2x+3=
+c 2x*3=
+c 1x-2N=
+c 3*1x-2=
+c 3*1x-2
+c 3*1x-
+c 3+1x-2=
+c 3*1x-200*1x200=
+c 1x-200*1x200=
+c 2y1x5=
+c 1x5in
+c 1x5il
+c 2y-1x5=
+# more than 512 statistics values
+c T
+{S405}
+c 1XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+statdump
+c W W
+{S405}{S405}

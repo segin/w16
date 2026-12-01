@@ -119,6 +119,7 @@ gp_fast:
         mov ax, SEL_DATA
         mov ds, ax
         mov es, ax
+        cld                             ; (the client's DF is in its flags)
         call _sti_ok
         pop es
         pop ds
@@ -460,8 +461,11 @@ _vxd_control:
         or dword [esp], 100h
         popfd
 .go:    call ecx
+        ; back in the VMM: TF, IF and DF clear (a device's procedure may
+        ; have enabled interrupts or set the direction; the VMM's C runs
+        ; with both clear, as _vmm_call_proc leaves it); CF kept
         pushfd
-        and dword [esp], ~100h
+        and dword [esp], ~700h
         popfd
         mov eax, 0
         setc al

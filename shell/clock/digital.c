@@ -20,8 +20,10 @@
  *   line is cleared first.
  * - From a height of 54 the time is embossed: white at (0,0), opaque;
  *   then, transparent, button shadow at (4,4) and button face at (2,2).
- *   Parts no wider than "88" go through a bitmap that size; wider ones
- *   are drawn in place.
+ *   Parts no wider than "88" go through a bitmap that size (4 pixels
+ *   more each way; discardable: made again when GDI discarded it, the
+ *   parts drawn in place when none can be made); wider ones are drawn in
+ *   place.
  * - Minimized: "88:88" (no seconds, no AM/PM, no date) in a width of 28,
  *   then the frame (util.c).
  */
@@ -146,13 +148,11 @@ static void layout(HDC dc, const CLOCKTIME *t)
     }
     height = h;
     embossed = !icon && h >= 54;        /* UNVERIFIED: 53 is flat, 54 embossed */
+    /* the embossed parts' bitmap is made when they are drawn (digi_paint) */
     if (bm)
         DeleteObject(bm);
+    bm = NULL;
     bmcx = ext[2];
-    bm = (bmcx > 0 && tcy > 0)
-        ? CreateDiscardableBitmap(dc, embossed ? bmcx + 4 : bmcx,
-                                  embossed ? tcy + 4 : tcy)
-        : NULL;
     dcy = 0;
     if (withdate) {
         int hd = LOWORD(de) ? MulDiv(1000, w, LOWORD(de)) : (h * 3 / 4);
@@ -212,7 +212,7 @@ static void part(HDC dc, int a, int b, const char *s)
     if (!embossed) {
         SetTextColor(dc, GetSysColor(COLOR_BTNTEXT));
         text(dc, l, y0, ETO_OPAQUE | ETO_CLIPPED, l, r, s);
-    } else if (mem && bm && r - l <= bmcx) {
+    } else if (mem && r - l <= bmcx) {
         rc.left = 0;
         rc.top = 0;
         rc.right = r - l + 4;
@@ -266,13 +266,26 @@ void digi_paint(HDC dc, const CLOCKTIME *t, BOOL all)
     SetBkColor(dc, GetSysColor(COLOR_BTNFACE));
     SetTextAlign(dc, TA_TOP | TA_LEFT);
     mem = NULL;
-    if (embossed && bm) {
+    if (embossed && bmcx > 0 && tcy > 0) {
         mem = CreateCompatibleDC(dc);
         if (mem) {
-            obm = SelectObject(mem, bm);
-            omfont = SelectObject(mem, tfont);
-            SetBkColor(mem, GetSysColor(COLOR_BTNFACE));
-            SetTextAlign(mem, TA_TOP | TA_LEFT);
+            /* the bitmap is discardable: GDI may have thrown it away while
+               it was not selected (SelectObject fails then); made again */
+            obm = bm ? SelectObject(mem, bm) : NULL;
+            if (!obm) {
+                if (bm)
+                    DeleteObject(bm);
+                bm = CreateDiscardableBitmap(dc, bmcx + 4, tcy + 4);
+                obm = bm ? SelectObject(mem, bm) : NULL;
+            }
+            if (obm) {
+                omfont = SelectObject(mem, tfont);
+                SetBkColor(mem, GetSysColor(COLOR_BTNFACE));
+                SetTextAlign(mem, TA_TOP | TA_LEFT);
+            } else {                    /* no bitmap: drawn in place */
+                DeleteDC(mem);
+                mem = NULL;
+            }
         }
     }
     if (all) {

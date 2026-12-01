@@ -1,0 +1,3 @@
+# TK86.EXE (tests/apps/tk86.c): FileCdr
+@tests/apps/app.lnk
+import FILECDR KERNEL.130

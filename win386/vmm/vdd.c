@@ -657,9 +657,11 @@ int vdd_api(struct cregs *r)
 {
     struct vm *v = vm_of(r->ebx);
     struct vsave *d = v ? save_of(v, 0) : NULL;
-    /* the caller's buffer (the grabber's), as long as Get_Mem's 28h
-     * bytes: functions 1-3 fail without one */
-    u8 *b = cl_ptr(r->es, r->edi, 0x28, 1);
+    /* the caller's buffer (the grabber's), as long as what the function
+     * writes: Get_Mem 28h bytes, Get_State 1Ch, Get_Mod 8 (before, 28h
+     * for all three: a shorter one at the end of the client's memory
+     * failed); functions 1-3 fail without one */
+    u8 *b = cl_ptr(r->es, r->edi, AX(r) == 2 ? 0x1C : AX(r) == 3 ? 8 : 0x28, 1);
     if (vm_trace) trace("(VDD %x)", AX(r));
     if (!b && AX(r) >= 1 && AX(r) <= 3) return 0;
     switch (AX(r)) {

@@ -54,6 +54,7 @@
 #define XMS_HANDLES     32
 #define EMS_HANDLES     255
 #define EMS_PAGES_MAX   2048            /* per handle (32 MB): w16's own bound */
+#define V86_END         0x110000u       /* what a V86 seg:off reaches: the first MB and the HMA */
 
 struct emb {                            /* an XMS block */
     int known, used;
@@ -203,6 +204,7 @@ static u32 *resize_pages(u32 *pg, u32 n, u32 nn)
     u32 *np, i;
     if (nn <= n) {
         free_pages(pg + nn, n - nn);
+        for (i = nn; i < n; i++) pg[i] = 0;     /* (no stale entry left to map) */
         return pg;
     }
     if (nn - n > pages_free()) return NULL;
@@ -249,9 +251,14 @@ static struct emb *emb_of(struct mmvm *m, u32 h)
     return &m->emb[h - 1];
 }
 
-/* the linear address of a move's end: handle 0 a seg:off in the VM, else
- * a block and an offset (each page through the VMM's window); NULL if
- * the range is not all there. The copy goes page by page (cb) */
+/* XMS 0Bh: handle 0 a seg:off in the VM, else a block and an offset
+ * (each page through the VMM's window). Every end is checked before a
+ * byte moves, by subtraction (a length near 4 GB wrapped the sums: a
+ * 1 KB block's offset 16 and FFFFFFF0h bytes passed, and the copy read
+ * and wrote past the block's pages; Windows 3.1 did not survive that
+ * one, and gave A7h for a conventional end past 110000h). The copy goes
+ * page by page, forward: an overlapping move inside a block is Windows
+ * 3.1's byte-by-byte result (ARCHITECTURE.md 12.13, MEMLOAD) */
 static int xmove(struct mmvm *m, u32 len, u32 sh, u32 so, u32 dh, u32 doff, u32 *bl)
 {
     struct emb *s = NULL, *d = NULL;
@@ -260,9 +267,11 @@ static int xmove(struct mmvm *m, u32 len, u32 sh, u32 so, u32 dh, u32 doff, u32 
     if (dh && ((d = emb_of(m, dh)) == NULL || !d->used)) { *bl = 0xA5; return 0; }
     if (s && so >= s->kb * 1024 && len) { *bl = 0xA4; return 0; }
     if (d && doff >= d->kb * 1024 && len) { *bl = 0xA6; return 0; }
-    if ((s && so + len > s->kb * 1024) || (d && doff + len > d->kb * 1024)) { *bl = 0xA7; return 0; }
+    if ((s && (so > s->kb * 1024 || len > s->kb * 1024 - so))
+        || (d && (doff > d->kb * 1024 || len > d->kb * 1024 - doff))) { *bl = 0xA7; return 0; }
     if (!sh) so = ((so >> 16) << 4) + (so & 0xFFFF);
     if (!dh) doff = ((doff >> 16) << 4) + (doff & 0xFFFF);
+    if ((!s && len > V86_END - so) || (!d && len > V86_END - doff)) { *bl = 0xA7; return 0; }
     while (done < len) {
         u32 a = so + done, b = doff + done, n = len - done, k;
         u8 *pa, *pb;
@@ -270,7 +279,6 @@ static int xmove(struct mmvm *m, u32 len, u32 sh, u32 so, u32 dh, u32 doff, u32 
         else pa = (u8 *)a;
         if (d) { k = 4096 - (b & 0xFFF); if (n > k) n = k; pb = (u8 *)phys_to_lin(d->pg[b >> 12]) + (b & 0xFFF); }
         else pb = (u8 *)b;
-        if ((!s && (a + n > 0x110000)) || (!d && (b + n > 0x110000))) { *bl = 0xA7; return 0; }
         memcpy(pb, pa, n);
         done += n;
     }
@@ -502,6 +510,114 @@ static int ems_alloc(struct cregs *r, struct mmvm *m, u32 n, int raw)
     return 1;
 }
 
+/* ---- 57h: one end of a move, conventional (type 0: a linear address
+ * in the VM) or expanded (type 1: a byte offset into the handle's
+ * pages) ---- */
+#define EMS_PAGE        0x4000u         /* LIM's 16 KB page */
+#define EMS_REGION_MAX  0x100000u       /* LIM 4.0: a region is at most 1 MB */
+struct mend { u32 type, at; struct eh *e; };
+
+/* the byte at pos of an end, and how many follow it in the same VMM page */
+static u8 *mend_ptr(const struct mend *x, u32 pos, u32 *room)
+{
+    u32 a = x->at + pos;
+    if (!x->type) { *room = 0xFFFFFFFFu; return (u8 *)a; }
+    *room = 4096 - (a & 0xFFF);
+    return (u8 *)phys_to_lin(x->e->pg[a >> 12]) + (a & 0xFFF);
+}
+
+/* LIM 4.0 function 24 (57h) with the structure at d: its status. Every
+ * argument is checked before a byte moves, as Windows 3.1's driver
+ * answered them (VX19 S under Windows 3.1, docs/notes/win386-audit-b-
+ * triage.md): length 0: 00h; past 1 MB: 96h; a type other than 0 or 1,
+ * and two conventional ends: 98h; a handle not there: 83h; an offset
+ * past the page: 95h; a region past the handle's pages: 93h; a
+ * conventional region past 1 MB: A2h; a conventional region that shows
+ * the expanded one through the frame: 94h; an exchange within one
+ * handle that overlaps: 97h; a move that overlaps: done as if through a
+ * buffer, 92h. Before, each byte was looked up and copied on its own and
+ * nothing was checked but the handle and the page: a length of 2 MB
+ * walked conventional addresses into the VMM's memory */
+static u32 ems_move(struct mmvm *m, const u8 *d, u32 al)
+{
+    u32 len = *(const u32 *)d, side, pos, n, rs, rd, st = 0;
+    struct mend x[2];
+    if (al > 1) return 0x8F;
+    if (!len) return 0;
+    if (len > EMS_REGION_MAX) return 0x96;
+    for (side = 0; side < 2; side++) {
+        const u8 *q = d + 4 + side * 7;
+        x[side].type = q[0];
+        if (x[side].type > 1) return 0x98;
+    }
+    if (!x[0].type && !x[1].type) return 0x98;  /* (3.1: conventional to conventional) */
+    for (side = 0; side < 2; side++) {
+        const u8 *q = d + 4 + side * 7;
+        u32 hh = *(const u16 *)(q + 1), off = *(const u16 *)(q + 3), seg = *(const u16 *)(q + 5);
+        if (x[side].type) {
+            if ((x[side].e = eh_of(m, hh)) == NULL) return 0x83;
+            if (off >= EMS_PAGE) return 0x95;
+            x[side].at = seg * EMS_PAGE + off;      /* (below 2^30) */
+            if (x[side].at + len > x[side].e->n * EMS_PAGE) return 0x93;
+        } else {
+            x[side].e = NULL;
+            x[side].at = seg * 16 + off;
+            if (x[side].at + len > 0x100000) return 0xA2;
+        }
+    }
+    if (x[0].type != x[1].type) {   /* a conventional region in the frame showing the expanded one */
+        struct mend *c = x[0].type ? &x[1] : &x[0], *e = x[0].type ? &x[0] : &x[1];
+        u32 fb = (u32)info->ems_frame << 4, p;
+        for (p = 0; p < 4; p++) {
+            u32 lo = fb + p * EMS_PAGE, hi = lo + EMS_PAGE, a, b, l;
+            if (m->map[p] < 0 || &m->eh[(u32)m->map[p] >> 16] != e->e) continue;
+            a = c->at > lo ? c->at : lo;
+            b = c->at + len < hi ? c->at + len : hi;
+            if (a >= b) continue;
+            l = ((u32)m->map[p] & 0xFFFF) * EMS_PAGE;   /* the bytes of the handle shown there */
+            if (l + (a - lo) < e->at + len && e->at < l + (b - lo)) return 0x94;
+        }
+    }
+    if (x[0].type && x[1].type && x[0].e == x[1].e
+        && x[0].at < x[1].at + len && x[1].at < x[0].at + len) {
+        if (al) return 0x97;
+        st = 0x92;
+        if (x[1].at > x[0].at) {                /* upwards: from the end, a byte at a time */
+            for (pos = len; pos-- > 0; ) {
+                u8 *ps = mend_ptr(&x[0], pos, &rs), *pd = mend_ptr(&x[1], pos, &rd);
+                *pd = *ps;
+            }
+            return st;
+        }
+    }
+    for (pos = 0; pos < len; pos += n) {
+        u8 *ps = mend_ptr(&x[0], pos, &rs), *pd = mend_ptr(&x[1], pos, &rd);
+        n = len - pos;
+        if (n > rs) n = rs;
+        if (n > rd) n = rd;
+        if (!al) memcpy(pd, ps, n);
+        else {
+            u32 i;
+            for (i = 0; i + 4 <= n; i += 4) { u32 t = *(u32 *)(pd + i); *(u32 *)(pd + i) = *(u32 *)(ps + i); *(u32 *)(ps + i) = t; }
+            for (; i < n; i++) { u8 t = pd[i]; pd[i] = ps[i]; ps[i] = t; }
+        }
+    }
+    return st;
+}
+
+/* a caller's buffer of n bytes at seg:off, or NULL if it runs past what
+ * V86 mode reaches (110000h): its end is past the VM's memory, and the
+ * VMM faulted there. Windows 3.1 did not survive 5400h with ES:DI at
+ * FFFF:FFF8 (VX19 E); w16 gives 80h, the specification's internal
+ * error, for any such buffer (4Dh, 50h, 5400h, 57h's structure; the
+ * others' fixed sizes end below 110000h) */
+#define EMS_BAD_BUF 0x80
+static u8 *vbuf(u32 seg, u32 off, u32 n)
+{
+    u32 a = v86_lin(seg, off);
+    return n > V86_END - a ? NULL : (u8 *)a;
+}
+
 /* INT 67h in a DOS VM with EMS: 1 if done */
 int v86mm_ems(struct cregs *r)
 {
@@ -550,9 +666,13 @@ int v86mm_ems(struct cregs *r)
     case 0x48:                                          /* restore it */
         if ((e = eh_of(m, DX(r))) == NULL) { EAH(r, 0x83); return 1; }
         if (!e->saved) { EAH(r, 0x8E); return 1; }
-        for (p = 0; p < 4; p++)
-            ems_map_noflush(v, p, e->save[p] < 0 || !eh_of(m, (u32)e->save[p] >> 16) ? -1 : (s32)((u32)e->save[p] >> 16),
-                    (u32)e->save[p] & 0xFFFF);
+        /* a page the handle no longer has (51h since 47h) is unmapped:
+         * before, its freed physical page came back into the frame
+         * (Windows 3.1: AH 0, the page not shown; VX19 S) */
+        for (p = 0; p < 4; p++) {
+            u32 sh = (u32)e->save[p] >> 16, sl = (u32)e->save[p] & 0xFFFF;
+            ems_map_noflush(v, p, e->save[p] < 0 || !eh_of(m, sh) || sl >= m->eh[sh].n ? -1 : (s32)sh, sl);
+        }
         if (v == cur_vm) vmm_flush_tlb();
         e->saved = 0;
         EAH(r, 0);
@@ -568,7 +688,8 @@ int v86mm_ems(struct cregs *r)
         EAH(r, 0);
         return 1;
     case 0x4D:                                          /* ES:DI: handle, pages each */
-        buf = (u8 *)v86_lin(r->es, DI(r));
+        for (h = 0, i = 0; i < EMS_HANDLES; i++) if (m->eh[i].used) h++;
+        if ((buf = vbuf(r->es, DI(r), h * 4)) == NULL) { EAH(r, EMS_BAD_BUF); return 1; }
         for (h = 0, i = 0; i < EMS_HANDLES; i++)
             if (m->eh[i].used) { *(u16 *)(buf + h * 4) = (u16)i; *(u16 *)(buf + h * 4 + 2) = (u16)m->eh[i].n; h++; }
         SETW(r->ebx, h);
@@ -605,11 +726,13 @@ int v86mm_ems(struct cregs *r)
         int changed = 0;
         if ((e = eh_of(m, DX(r))) == NULL) { EAH(r, 0x83); return 1; }
         if (al > 1) { EAH(r, 0x8F); return 1; }
-        buf = (u8 *)v86_lin(r->ds, SI(r));
+        if ((buf = vbuf(r->ds, SI(r), CX(r) * 4)) == NULL) { EAH(r, EMS_BAD_BUF); return 1; }
         for (i = 0; i < CX(r); i++) {
             l = *(u16 *)(buf + i * 4);
             p = *(u16 *)(buf + i * 4 + 2);
-            if (al == 1) p = (p - info->ems_frame) >> 10;   /* a segment */
+            /* a segment: a frame page's own (Windows 3.1: 8Bh for one
+             * 100h past it, VX19 S) */
+            if (al == 1) p = (p - info->ems_frame) & 0x3FF ? 4 : (p - info->ems_frame) >> 10;
             if (p > 3) { if (changed && v == cur_vm) vmm_flush_tlb(); EAH(r, 0x8B); return 1; }
             if (l == 0xFFFF) { ems_map_noflush(v, p, -1, 0); changed = 1; }
             else if (l >= e->n) { if (changed && v == cur_vm) vmm_flush_tlb(); EAH(r, 0x8A); return 1; }
@@ -647,7 +770,8 @@ int v86mm_ems(struct cregs *r)
         return 1;
     case 0x54:                                          /* the handle directory */
         if (al == 0) {
-            buf = (u8 *)v86_lin(r->es, DI(r));
+            for (h = 0, i = 0; i < EMS_HANDLES; i++) if (m->eh[i].used) h++;
+            if ((buf = vbuf(r->es, DI(r), h * 10)) == NULL) { EAH(r, EMS_BAD_BUF); return 1; }
             for (h = 0, i = 0; i < EMS_HANDLES; i++)
                 if (m->eh[i].used) { *(u16 *)(buf + h * 10) = (u16)i; memcpy(buf + h * 10 + 2, m->eh[i].name, 8); h++; }
             SETLO(r->eax, h);
@@ -662,34 +786,10 @@ int v86mm_ems(struct cregs *r)
         else { EAH(r, 0x8F); return 1; }
         EAH(r, 0);
         return 1;
-    case 0x57: {                                        /* move/exchange a region: DS:SI */
-        u8 *d = (u8 *)v86_lin(r->ds, SI(r));
-        u32 len = *(u32 *)d, k;
-        u8 *src, *dst;
-        if (al > 1) { EAH(r, 0x8F); return 1; }
-        for (k = 0; k < len; k++) {
-            u8 *ends[2];
-            u32 side;
-            for (side = 0; side < 2; side++) {
-                u8 *q = d + 4 + side * 7;
-                u32 type = q[0], hh = *(u16 *)(q + 1), off = *(u16 *)(q + 3), seg = *(u16 *)(q + 5);
-                if (type == 0) ends[side] = (u8 *)(seg * 16 + off + k);
-                else {
-                    u32 a = off + k, pg = seg + (a >> 14);
-                    if ((e = eh_of(m, hh)) == NULL) { EAH(r, 0x83); return 1; }
-                    if (pg >= e->n) { EAH(r, 0x93); return 1; }
-                    a &= 0x3FFF;
-                    ends[side] = (u8 *)phys_to_lin(e->pg[pg * 4 + (a >> 12)]) + (a & 0xFFF);
-                }
-            }
-            src = ends[0];
-            dst = ends[1];
-            if (al == 0) *dst = *src;
-            else { u8 t = *dst; *dst = *src; *src = t; }
-        }
-        EAH(r, 0);
+    case 0x57:                                          /* move/exchange a region: DS:SI */
+        if ((buf = vbuf(r->ds, SI(r), 18)) == NULL) { EAH(r, EMS_BAD_BUF); return 1; }
+        EAH(r, ems_move(m, buf, al));
         return 1;
-    }
     case 0x58:                                          /* the mappable pages: the frame */
         if (al == 1) { SETW(r->ecx, 4); EAH(r, 0); return 1; }
         if (al) { EAH(r, 0x8F); return 1; }

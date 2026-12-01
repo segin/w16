@@ -386,7 +386,18 @@ static void tmo_tick(void)
 {
     struct tmo **pp, *t;
     struct svcregs s;
+    /* EBP the client registers: the state the tick interrupted (the
+     * trap's, when it came from the VM), the VM's own put back after.
+     * Before, they were whatever the VM's block last held (another trap's,
+     * a device call's): a callback's Begin_Nest_Exec took a stale mode
+     * and DS from there (an outside audit, H10). What a callback changes
+     * there does not reach the interrupted state (as before) */
+    struct cregs *tr = vmm_trap_state(NULL);
+    struct client_regs *c = cur_vm->client, outer;
+    vmm_trap_state(tr);
     tmo_ticks++;
+    if (!tmos) return;
+    outer = *c;
     for (pp = &tmos; (t = *pp) != NULL; ) {
         /* one set during this tick (by a callback here: a 0 ms time-out
          * set again each time ran for ever) waits for the next */
@@ -398,11 +409,13 @@ static void tmo_tick(void)
         s.ebx = VMH(cur_vm);
         s.ecx = sys_ms - t->due;
         s.edx = t->ref;
-        s.ebp = (u32)cur_vm->client;
+        s.ebp = (u32)c;
+        if (tr) client_fill(c, tr);
         vmm_call_proc(t->proc, &s);
         kfree(t);
         pp = &tmos;                         /* the callback may have changed the list */
     }
+    *c = outer;
 }
 
 /* the real channel 0: counts gone in its period (interrupts off) */
@@ -519,6 +532,26 @@ u32 vtd_io(u32 port, u32 out, u32 data)
     u32 b = data & 0xFF, rw = t->count ? t->rw : 3, c;
     if (port == 0x43) {
         if (!out) return data;          /* write-only (the 8254) */
+        if ((b >> 6) == 3 && (b & 2)) {
+            /* read-back with channel 0 among those it names (8254): its
+             * count and/or status latched here, the VM's own channel, as
+             * a counter latch is; the real channel 0's latch is VTD's
+             * (phys_elapsed), which a latch made by the VM's command
+             * would have thrown off by one read (an outside audit, M11).
+             * Channels 1 and 2 still go to the hardware. The status: the
+             * access and mode as programmed (OUT and null count 0:
+             * UNVERIFIED what Windows 3.1 gives) */
+            if (!(b & 0x10) && !t->status_latched) {
+                t->status = (u8)(((t->count ? t->rw : 3) << 4) | ((t->count ? t->mode : 3) << 1));
+                t->status_latched = 1;
+            }
+            if (!(b & 0x20) && !t->latched) {
+                t->latch = (u16)vt_value(cur_vm);
+                t->latched = rw == 3 ? 2 : 1;
+            }
+            if (b & 0x0C) outb(0x43, b & ~2u);
+            return data;
+        }
         if ((b >> 6) != 0) {            /* channels 1 and 2, read-back: the hardware */
             outb(0x43, b);
             return data;
@@ -535,6 +568,7 @@ u32 vtd_io(u32 port, u32 out, u32 data)
         t->mode = (u8)((b >> 1) & 7);
         t->wstate = t->rstate = 0;
         t->latched = 0;
+        t->status_latched = 0;
         return data;
     }
     if (out) {
@@ -553,6 +587,10 @@ u32 vtd_io(u32 port, u32 out, u32 data)
         t->acc = 0;
         phys_program(phys_wanted());
         return data;
+    }
+    if (t->status_latched) {            /* (read-back: the status first) */
+        t->status_latched = 0;
+        return (data & ~0xFFu) | t->status;
     }
     if (t->latched) {
         u32 v = t->latch;
@@ -771,6 +809,10 @@ static void link_log(const char *s)
 {
     trace("%s", s);
 }
+static int link_user_ok(vu32 lin, vu32 len, int write)
+{
+    return lin_user_ok(lin, len, write);
+}
 static void link_ldt_user(void)
 {
     make_user((u32)ldt, ldt_limit + 1);
@@ -810,6 +852,11 @@ void vxd_init(void)
     if (!devs || !sys_acb) panic("no memory for the devices");
     /* the System VM's control block: vm.c (vm_sys_init) */
     vmm_slots = make_slots(1, VMM_SERVICES);
+    /* the VMM's DDB names its service table as any device's does (as
+     * Windows 3.1's: 242 services); it was left empty (an outside
+     * audit's L7) */
+    VMM_DDB.svc_table = (u32)vmm_slots;
+    VMM_DDB.svc_count = VMM_SERVICES;
     devs[ndevs++] = &VMM_DDB;
     /* w16's own devices (C, in this module), each with its service table */
     vtd_ddb.svc_table = (u32)make_slots(5, vtd_ddb.svc_count);
@@ -881,6 +928,7 @@ void vxd_init(void)
             l->window_end_pde = (W386_VMM_LIN + ((info->xms_size + 0x3FFFFFu) & ~0x3FFFFFu)) >> 22;
             l->trace = info->trace;
             l->ldt_user = link_ldt_user;
+            l->user_ok = link_user_ok;
         }
     for (i = 0; i < ndevs; i++)                     /* REBOOT's link (w16vxd.h) */
         if (devs[i]->device_id == 9 && devs[i]->ref_data) reboot_link_of(devs[i]->ref_data);
@@ -1160,25 +1208,47 @@ static int list_service(u32 svc, struct svcregs *s)
  * Begin_Nest_Exec block of a VM with a protected-mode program runs in
  * protected mode, on the host stack. UNVERIFIED: Exec_Int in such a block
  * (w16 runs it in V86 mode) ---- */
-static int nest_level;
+/* One block (Begin_Nest_Exec .. End_Nest_Exec) per entry, the innermost
+ * on top, per VM: a time-out's callback can begin a block of its own
+ * while an outer one's far call runs (VTDAPI.386's timer callbacks, the
+ * tick coming during the call). Before, the blocks shared one set of
+ * globals: the inner one's Simulate_Push words went after the outer one's
+ * and both were pushed for the inner call, and its End_Nest_Exec ended the
+ * outer block's protected mode (an outside audit, H9) */
+struct nestf {
+    struct nestf *prev;
+    int pm, nargs, call;
+    u32 sel, off;
+    u16 args[16];
+};
 
-static u16 nest_args[16];
-static int nest_nargs, nest_call, nest_pm;
-static u32 nest_sel, nest_off;
+/* a VM is destroyed: blocks it left open */
+void vxd_nest_drop(struct vm *v)
+{
+    while (v->nestblk) {
+        struct nestf *f = v->nestblk;
+        v->nestblk = f->prev;
+        kfree(f);
+    }
+}
+
 static int nest_service(u32 svc, struct svcregs *s)
 {
     struct cregs v;
     struct client_regs *c = cur_vm->client;
+    struct nestf *f = cur_vm->nestblk;
     switch (svc) {
     case 0x82:                          /* Begin_Nest_V86_Exec */
-        nest_pm = 0;
-        nest_level++;
-        return 1;
     case 0x83:                          /* Begin_Nest_Exec: protected mode */
-        /* when the VM runs a protected-mode program, whatever mode it was
-         * interrupted in (the DDK) */
-        nest_pm = cur_vm->pm;
-        nest_level++;
+        /* (no memory for the block: Simulate_Push and the rest act on
+         * the client's stack as outside one) */
+        if ((f = kmalloc(sizeof(*f))) == NULL) return 1;
+        /* protected mode when the VM runs a protected-mode program,
+         * whatever mode it was interrupted in (the DDK) */
+        f->pm = svc == 0x83 ? cur_vm->pm : 0;
+        f->nargs = f->call = 0;
+        f->prev = cur_vm->nestblk;
+        cur_vm->nestblk = f;
         return 1;
     case 0x84: {                        /* Exec_Int: EAX the vector */
         /* a VM in protected mode: its DS and ES are selectors, which V86
@@ -1203,15 +1273,15 @@ static int nest_service(u32 svc, struct svcregs *s)
         return 1;
     }
     case 0x4D:                          /* Simulate_Push: EAX (a word: 16-bit clients) */
-        if (!nest_level) return 0;      /* outside a nested block: sim_service */
-        if (nest_nargs < (int)(sizeof(nest_args) / sizeof(nest_args[0])))
-            nest_args[nest_nargs++] = (u16)s->eax;
+        if (!f) return 0;               /* outside a nested block: sim_service */
+        if (f->nargs < (int)(sizeof(f->args) / sizeof(f->args[0])))
+            f->args[f->nargs++] = (u16)s->eax;
         return 1;
     case 0x48:                          /* Simulate_Far_Call: CX:EDX */
-        if (!nest_level) return 0;
-        nest_sel = s->ecx & 0xFFFF;
-        nest_off = s->edx;
-        nest_call = 1;
+        if (!f) return 0;
+        f->sel = s->ecx & 0xFFFF;
+        f->off = s->edx;
+        f->call = 1;
         return 1;
     case 0x85:                          /* Resume_Exec: a far call simulated in
                                          * protected mode runs now, to its return
@@ -1226,28 +1296,36 @@ static int nest_service(u32 svc, struct svcregs *s)
          * the tick came during a DOS call, stopped QuickTime's movie with
          * sound at "play" for good (sbaudio.sh qtw16e, ARCHITECTURE.md
          * 12.14) */
-        if (nest_call && (nest_pm || !(c->eflags & EFL_VM)) && cur_vm->pm) {
+        if (!f) return 1;
+        if (f->call && (f->pm || !(c->eflags & EFL_VM)) && cur_vm->pm) {
             struct cregs in, out;
-            int v86 = (c->eflags & EFL_VM) != 0;
+            int v86 = (c->eflags & EFL_VM) != 0, nargs = f->nargs;
+            u32 sel = f->sel, off = f->off;
+            u16 args[sizeof(f->args) / sizeof(f->args[0])];
+            /* the call taken from the block before it runs (interrupts
+             * are on in it) */
+            memcpy(args, f->args, sizeof(args));
+            f->call = 0;
+            f->nargs = 0;
             memset(&in, 0, sizeof(in));
             in.eax = c->eax; in.ebx = c->ebx; in.ecx = c->ecx; in.edx = c->edx;
             in.esi = c->esi; in.edi = c->edi; in.ebp = c->ebp;
             in.ds = v86 ? cur_vm->last_ds : c->ds;
             in.es = v86 ? cur_vm->last_ds : c->es;
             hb_nest++;
-            dpmi_pm_farcall_regs(&in, nest_sel, nest_off, nest_args, nest_nargs, &out);
+            dpmi_pm_farcall_regs(&in, sel, off, args, nargs, &out);
             c->eax = out.eax; c->ebx = out.ebx; c->ecx = out.ecx; c->edx = out.edx;
             c->esi = out.esi; c->edi = out.edi;
-        } else if (nest_call)
-            trace("VMM: Resume_Exec of %x:%x in V86 mode not done\n", nest_sel, nest_off);
-        nest_call = 0;
-        nest_nargs = 0;
+        } else if (f->call)
+            trace("VMM: Resume_Exec of %x:%x in V86 mode not done\n", f->sel, f->off);
+        f->call = 0;
+        f->nargs = 0;
         return 1;
     case 0x86:                          /* End_Nest_Exec */
-        if (nest_level) nest_level--;
-        nest_pm = 0;
-        nest_call = 0;
-        nest_nargs = 0;
+        if (f) {
+            cur_vm->nestblk = f->prev;
+            kfree(f);
+        }
         return 1;
     case 0x8D:                          /* Save_Client_State: EDI a buffer */
         memcpy((void *)s->edi, c, sizeof(*c));
@@ -1483,6 +1561,9 @@ static u32 map_phys(u32 phys, u32 bytes)
 {
     u32 first = phys & ~0xFFFu, n = ((phys & 0xFFF) + bytes + 0xFFF) >> 12, i, lin;
     if (bytes && phys + bytes - 1 < phys) return 0xFFFFFFFFu;   /* past 4 GB (3.1: -1, VXH) */
+    /* (a range of nearly 4 GB: its page count wrapped to 0, an outside
+     * audit's L8; more than the linear space can hold anyway) */
+    if (bytes > 0xFFFFF000u - (phys & 0xFFF)) return 0xFFFFFFFFu;
     if (!bytes) n = 1;
     if (watch_on && !watch_lin && first >= info->xms_phys
         && phys + bytes <= info->xms_phys + info->xms_size) {
@@ -1824,8 +1905,45 @@ static char *prof_find(const char *sec, const char *key, char *from)
     return NULL;
 }
 
+/* Get_Next_Profile_String: the next entry key after the one whose value
+ * is at from, in from's own section (the DDK: the entry that follows the
+ * one given; before, always looked for in [386Enh], an outside audit's
+ * M12), or NULL */
+static char *prof_next(const char *key, char *from)
+{
+    u32 i = 0, kn = slen(key);
+    int seen = 0;
+    prof_init();
+    if (!prof || from < prof || from >= prof + prof_len) return NULL;
+    while (i < prof_len) {
+        char *l = prof + i, *p = l;
+        u32 n = slen(l);
+        i += n + 1;
+        if (from >= l && from <= l + n) { seen = 1; continue; }
+        if (!seen) continue;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p == '[') return NULL;
+        if (!prof_eq(p, key, kn)) continue;
+        p += kn;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p != '=') continue;
+        p++;
+        while (*p == ' ' || *p == '\t') p++;
+        return p;
+    }
+    return NULL;
+}
+
+/* a whole word of a value: w, then its end, a blank or a comment */
+static int prof_word(const char *v, const char *w)
+{
+    u32 n = slen(w);
+    return prof_eq(v, w, n) && (!v[n] || v[n] == ' ' || v[n] == '\t' || v[n] == ';');
+}
+
 static int prof_service(u32 svc, struct svcregs *s)
 {
+    int neg = 0;
     char *v;
     u32 n = 0;
     int any = 0, ok = 1;
@@ -1835,7 +1953,7 @@ static int prof_service(u32 svc, struct svcregs *s)
         if (v) s->edx = (u32)v; else s->eflags |= EFL_CF;
         return 1;
     case 0xB4:                          /* Get_Next_Profile_String: EDX the last, EDI */
-        v = prof_find(NULL, (const char *)s->edi, (char *)s->edx);
+        v = prof_next((const char *)s->edi, (char *)s->edx);
         if (v) s->edx = (u32)v; else s->eflags |= EFL_CF;
         return 1;
     case 0xAB:                          /* Get_Profile_Decimal_Int: EAX default */
@@ -1846,11 +1964,17 @@ static int prof_service(u32 svc, struct svcregs *s)
         if (!v) { s->eflags |= EFL_CF; return 1; }
         if (!*v) { s->eflags |= EFL_ZF; return 1; }   /* there, no value */
         if (svc == 0xB1) {
-            if (prof_eq(v, "yes", 3) || prof_eq(v, "on", 2) || prof_eq(v, "true", 4) || *v == '1') s->eax = ~0u;
-            else if (prof_eq(v, "no", 2) || prof_eq(v, "off", 3) || prof_eq(v, "false", 5) || *v == '0') s->eax = 0;
+            /* the DDK's strings, whole (before, "on" took "only" and Y
+             * and N were not taken: M12) */
+            if (prof_word(v, "yes") || prof_word(v, "y") || prof_word(v, "on") || prof_word(v, "true")
+                || prof_word(v, "1")) s->eax = ~0u;
+            else if (prof_word(v, "no") || prof_word(v, "n") || prof_word(v, "off") || prof_word(v, "false")
+                     || prof_word(v, "0")) s->eax = 0;
             else s->eflags |= EFL_CF;
             return 1;
         }
+        /* a decimal number may have a sign (the DDK) */
+        if (svc == 0xAB && (*v == '+' || *v == '-')) neg = *v++ == '-';
         for (; *v; v++) {
             int d = *v >= '0' && *v <= '9' ? *v - '0'
                   : svc == 0xAF && lc(*v) >= 'a' && lc(*v) <= 'f' ? lc(*v) - 'a' + 10 : -1;
@@ -1858,7 +1982,7 @@ static int prof_service(u32 svc, struct svcregs *s)
             n = n * (svc == 0xAF ? 16 : 10) + d;
             any = 1;
         }
-        if (any && ok) s->eax = n; else s->eflags |= EFL_CF;
+        if (any && ok) s->eax = neg ? (u32)-(s32)n : n; else s->eflags |= EFL_CF;
         return 1;
     }
     return 0;

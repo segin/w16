@@ -149,6 +149,8 @@ probes() {
     cp "$dos/TK61.EXE" "$dos/TK61A.EXE" "$stage/"
     # TK62 (the KERNEL audit) starts TK62A and loads TKENT.DLL, TKENT2.DLL
     cp "$dos/TK62.EXE" "$dos/TK62A.EXE" "$stage/"
+    # TK86 (the second KERNEL audit) starts TK86A and copies it
+    cp "$dos/TK86.EXE" "$dos/TK86A.EXE" "$stage/"
     cp "$dos/TKENT.DLL" "$dos/TKENT2.DLL" "$dos/TKBADNE.DLL" "$dos/TKBIGDG.DLL" "$dos/TKDG.DLL" "$dos/TKWA.DLL" "$dos/TKWB.DLL" "$stage/WINDOWS/"
     # TK64 (FileCdr; TK64O and TK64P, copies, one case each) starts TK64A;
     # TK65 (GetProcAddress by name) loads
@@ -175,6 +177,7 @@ probes() {
     DOSRUN_PRE="$DOSRUN_PRE
 MOUNT F $stage -t floppy"
     run TK62 0
+    run TK86 0
     run TK66 0
     for c in L S R F I N E; do run TK66$c 0; done
     DOSRUN_PRE='SET PATH=C:\TKPATH;Z:\'

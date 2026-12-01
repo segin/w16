@@ -65,10 +65,26 @@
  *     setdate mm/dd/yyyy     set the DOS date (INT 21h AH=2Bh)
  *     freeze hh:mm:ss <ms>   keep setting the DOS time to hh:mm:ss.00 every
  *                            50 ms for <ms> ms: a clock shows a known time
+ *     time                   log the DOS time (3.x only)
+ *     compact                GlobalCompact(-1): discardable memory, a
+ *                            discardable bitmap's included, goes (3.x)
+ *     repaint                InvalidateRect (erasing) and UpdateWindow on
+ *                            the active window: a paint now (3.x)
+ *     wininichange <sect>|-  send WM_WININICHANGE naming <sect> (- NULL)
+ *                            to the active window; GetProfileString of
+ *                            [snapmark] <sect> first marks it in [w16]
+ *                            profilelog's record (3.x)
+ *     busy <ms>              count a loop that lets other tasks run (a
+ *                            PeekMessage each time) for <ms> ms; logs the
+ *                            count in hex: what they leave of the CPU (3.x)
+ *     paintbench <n>         repaint the active window n times (as
+ *                            repaint); logs the milliseconds (3.x)
  *     syscmd <hex>           post WM_SYSCOMMAND <hex> to the active window
  *     movewin x y cx cy      MoveWindow the active window (decimal)
  *     post <msg> <wp> <lp>   post a message (hex) to the active window
  *     send <msg> <wp> <lp>   send it and log the result
+ *     sendtime <msg> <wp> <lp>   send it and log the result and how
+ *                            long SendMessage took (GetTickCount, ms)
  *     postwin <class> <msg> <wp> <lp>   post it to the top-level window
  *                            of that class (one behind a modal dialog too)
  *     timers                 take every timer USER has left (and log how
@@ -1335,6 +1351,44 @@ static WORD dos_settime(WORD hm, WORD sc);
 #pragma aux dos_settime = "mov ah, 2Dh" "int 21h" "xor ah, ah" parm [cx] [dx] value [ax];
 static WORD dos_setdate(WORD y, WORD md);
 #pragma aux dos_setdate = "mov ah, 2Bh" "int 21h" "xor ah, ah" parm [cx] [dx] value [ax];
+static DWORD dos_gettime(void);
+#pragma aux dos_gettime = "mov ah, 2Ch" "int 21h" value [cx dx] modify [ax];
+
+#ifndef SNAP_WIN2
+/* busy <ms>: how much of the processor the other tasks leave: a loop that
+   lets them run whenever they have messages (PeekMessage yields), counted
+   for <ms> ms; logs the count */
+static void busy_count(char *arg)
+{
+    DWORD end = GetTickCount() + parse_num(arg, 10), n = 0;
+    MSG msg;
+    while ((long)(GetTickCount() - end) < 0) {
+        if (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&msg);
+            DispatchMessage(&msg);
+        }
+        n++;
+    }
+    out(" -> ");
+    outhex(n, 8);
+}
+
+/* paintbench <n>: the active window repainted whole n times
+   (InvalidateRect with erase, UpdateWindow); logs the milliseconds */
+static void paint_bench(char *arg)
+{
+    WORD n = parse_num(arg, 10), i;
+    HWND w = top_window();
+    DWORD t0 = GetTickCount();
+    for (i = 0; i < n; i++) {
+        InvalidateRect(w, NULL, TRUE);
+        UpdateWindow(w);
+    }
+    out(" -> ");
+    outint((int)(GetTickCount() - t0));
+    out(" ms");
+}
+#endif
 
 /* the next number in *s (decimal or hex), skipping what is not a digit */
 static WORD next_num(char **s, WORD base)
@@ -1908,6 +1962,38 @@ static void run_line(char *l)
         }
         s = arg;
         set_time(&s);
+#ifndef SNAP_WIN2
+    } else if (same(l, "time")) {
+        DWORD t = dos_gettime();
+        out(" -> ");
+        outint(HIBYTE(HIWORD(t)));
+        out(":");
+        outint(LOBYTE(HIWORD(t)));
+        out(":");
+        outint(HIBYTE(LOWORD(t)));
+        out(".");
+        outint(LOBYTE(LOWORD(t)));
+    } else if (same(l, "compact")) {
+        out(" -> ");
+        outhex(GlobalCompact((DWORD)-1), 8);
+    } else if (same(l, "repaint")) {
+        HWND w = top_window();
+        InvalidateRect(w, NULL, TRUE);
+        UpdateWindow(w);
+    } else if (same(l, "wininichange")) {
+        /* WM_WININICHANGE with the section named ("-": NULL), sent to
+           the active window; the section is first asked for under
+           [snapmark] (a mark in [w16] profilelog's record) */
+        char b[2];
+        GetProfileString("snapmark", arg, "", b, sizeof b);
+        SendMessage(top_window(), WM_WININICHANGE, 0,
+                    same(arg, "-") ? 0L : (LPARAM)(LPSTR)arg);
+        pump(300);
+    } else if (same(l, "busy")) {
+        busy_count(arg);
+    } else if (same(l, "paintbench")) {
+        paint_bench(arg);
+#endif
     } else if (same(l, "syscmd")) {
         PostMessage(top_window(), WM_SYSCOMMAND, parse_num(arg, 16), 0);
         pump(300);
@@ -1917,10 +2003,11 @@ static void run_line(char *l)
         int cx = next_num(&s, 10), cy = next_num(&s, 10);
         MoveWindow(top_window(), x, y, cx, cy, TRUE);
         pump(300);
-    } else if (same(l, "post") || same(l, "send")) {
+    } else if (same(l, "post") || same(l, "send") || same(l, "sendtime")) {
         char *s = arg;
         WORD msg = next_num(&s, 16), wp = next_num(&s, 16), lh, ll;
         LONG r;
+        DWORD t0;
         ll = next_num(&s, 16);
         lh = 0;
         if (*s == ':') {                /* lp as hi:lo */
@@ -1930,9 +2017,15 @@ static void run_line(char *l)
         if (l[0] == 'p') {
             PostMessage(top_window(), msg, wp, MAKELONG(ll, lh));
         } else {
+            t0 = GetTickCount();
             r = SendMessage(top_window(), msg, wp, MAKELONG(ll, lh));
+            t0 = GetTickCount() - t0;
             out(" -> ");
             outhex(r, 8);
+            if (l[4]) {                 /* sendtime: the ms it took */
+                out(" ms=");
+                outhex(t0, 8);
+            }
         }
         pump(300);
     } else if (same(l, "postwin")) {
@@ -2251,7 +2344,8 @@ static int verb_is(const char FAR *l, const char *v)
 static int no_window(const char FAR *l)
 {
     static const char *const v[] = { "run", "wait", "settime", "setdate", "freeze",
-                                     "timers", "freetimers", "mark", "dump" };
+                                     "timers", "freetimers", "mark", "dump", "time",
+                                     "compact", "busy" };
     int i;
     for (i = 0; i < (int)(sizeof v / sizeof v[0]); i++)
         if (verb_is(l, v[i]))
@@ -2562,6 +2656,7 @@ static const char *const help[] = {
     "syscmd <hex>             post WM_SYSCOMMAND <hex> to the window",
     "post <msg> <wp> <lp>     post a message (hex; lp also hi:lo)",
     "send <msg> <wp> <lp>     send it and log the result",
+    "sendtime <msg> <wp> <lp> send it, log the result and the ms taken",
     "postwin CLASS msg wp lp  post it to that class's window",
     "settime hh:mm:ss[.cc]    set the DOS time",
     "setdate mm/dd/yyyy       set the DOS date",

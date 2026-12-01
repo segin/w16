@@ -407,14 +407,16 @@ static void virt_eoi(vu32 vm, vu32 irq)
     int was = (vp->isr >> irq) & 1;
     vp->isr &= ~(1u << irq);
     if (irq == 2) return;
+    /* a specific EOI for an IRQ not in service ends nothing, as on an
+     * 8259: the physical IRQ would otherwise be opened while its
+     * interrupt still waits. (Before, a device's VID_EOI_Proc was called
+     * all the same, and VMD and VSBD ended the physical interrupt) */
+    if (!was) return;
     if (v) {
         if (v->d.eoi_proc) call_vid(v->d.eoi_proc, v, vm, 0, 0);
         return;
     }
-    /* VPICD's own: the request done, the IRQ open again (a specific EOI
-     * for one not in service ends nothing, as on an 8259: the physical
-     * IRQ would otherwise be opened while its interrupt still waits) */
-    if (!was) return;
+    /* VPICD's own: the request done, the IRQ open again */
     vp->def_req &= ~(1u << irq);
     phys_isr &= ~(1u << irq);
     phys_update();
@@ -788,7 +790,16 @@ void __cdecl vpicd_control(struct vregs *r)
             }
         vp->n_irets = 0;
         for (i = 0; i < NIRQ; i++) {
-            if (def_owner[i] == r->ebx) def_owner[i] = 0;
+            if (def_owner[i] == r->ebx) {
+                /* (and an interrupt of it waiting for this VM's EOI ended:
+                 * before, the IRQ stayed masked until Windows ended) */
+                def_owner[i] = 0;
+                if (!owner[i] && (vp->def_req >> i) & 1) {
+                    vp->def_req &= ~(1u << i);
+                    phys_isr &= ~(1u << i);
+                    phys_update();
+                }
+            }
             if (local_owner[i] == r->ebx) {
                 /* its IRQ is nobody's again: masked as at the start,
                  * a request of its own forgotten */

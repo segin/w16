@@ -3,19 +3,39 @@
  */
 #include "kernel.h"
 
+/* words, then the odd byte (they were C loops a byte at a time: the
+   second KERNEL audit, performance 7) */
+static void mset(u16 dseg, u16 doff, u16 v, u16 n);
+#pragma aux mset = \
+    "cld" \
+    "mov ah, al" \
+    "shr cx, 1" \
+    "rep stosw" \
+    "adc cx, cx" \
+    "rep stosb" \
+    parm [es] [di] [ax] [cx] modify exact [ax di cx];
+
+static void mcpy(u16 dseg, u16 doff, u16 sseg, u16 soff, u16 n);
+#pragma aux mcpy = \
+    "push ds" \
+    "mov ds, dx" \
+    "cld" \
+    "shr cx, 1" \
+    "rep movsw" \
+    "adc cx, cx" \
+    "rep movsb" \
+    "pop ds" \
+    parm [es] [di] [dx] [si] [cx] modify exact [si di cx];
+
 void kmemset(void FAR *d, u8 v, u16 n)
 {
-    u8 FAR *p = d;
-    while (n--)
-        *p++ = v;
+    mset(FP_SEG(d), FP_OFF(d), v, n);
 }
 
+/* (forward, as before: an overlap with d above s is not for it) */
 void kmemcpy(void FAR *d, const void FAR *s, u16 n)
 {
-    u8 FAR *dp = d;
-    const u8 FAR *sp = s;
-    while (n--)
-        *dp++ = *sp++;
+    mcpy(FP_SEG(d), FP_OFF(d), FP_SEG(s), FP_OFF(s), n);
 }
 
 u16 kstrlen(const char FAR *s)

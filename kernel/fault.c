@@ -634,6 +634,9 @@ static void oem_off(void)
 static void report_body(void);
 extern void __far fault_box_go(void);
 #pragma aux fault_box_go "_*"
+extern void __far fault_wep_go(void);  /* kentry.asm wep_catch */
+#pragma aux fault_wep_go "_*"
+extern u16 __cdecl box_regs[17];
 static void report_lines(void);
 static void report_end(void);
 static void fault_note(void);
@@ -684,11 +687,17 @@ void __cdecl fault_report_again(void)
     rpt_step = RS_PRINT;
     if (rpt_file && rpt_boxing) {
         /* the crash log of a program's fault: the log as far as it got,
-           then the box all the same */
+           then the box all the same; for a fault in a DLL's WEP the WEP
+           returns, as when its log was written (box_ss:box_sp were never
+           set for it, and a later report is no box's: the second KERNEL
+           audit, H5) */
+        rpt_boxing = 0;
         if (rpt_fcount++ < 3)
             log_close();
         log_end();
         kputs_hook = 0;
+        if (box_regs[16] == 2)
+            fault_wep_go();
         fault_box_go();
     }
     if (rpt_file) {

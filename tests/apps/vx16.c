@@ -28,6 +28,9 @@
  *   text, textdx, ttsize, fill, line, scroll, stretch, getdc, ttext, hatch,
  *   invert, mono, cursor, lbsort, edit, xsend, galloc, prof   drawing, USER
  *          and KERNEL work (the performance audits: see each)
+ *   boot   GetTickCount when VX16 started (WIN.INI run=, after the shell)
+ *   wini, lmove, hmem, load   KERNEL: a WIN.INI scan, LocalReAlloc moves,
+ *          hmemcpy, LoadLibrary (the second KERNEL audit: see each)
  * WIN.INI [vx16]: secs=4, count=0 (N: each phase until it has asked N
  * times whether it is done, not for secs: the same screen every run),
  * wait=5 (seconds of messages before the first phase), only=LIST (the
@@ -44,6 +47,7 @@ extern void __cdecl log_write(const char FAR *buf, WORD len);
 extern WORD __cdecl init_regs[7];
 extern WORD FAR PASCAL WaitEvent(HTASK);
 extern BOOL FAR PASCAL InitApp(HINSTANCE);
+extern DWORD __cdecl call_ds(WORD ds, void FAR *fn, WORD nargs, WORD a1, WORD a2, WORD a3);
 
 BYTE rtc_read(BYTE reg);
 #pragma aux rtc_read = "out 70h,al" "in al,71h" parm [al] value [al];
@@ -215,6 +219,8 @@ int __cdecl tmain(void)
     static BYTE buf[8192];
     char line[96];
 
+    DWORD boot = GetTickCount();        /* (the boot: phase "boot") */
+
     WaitEvent(0);
     InitApp((HINSTANCE)init_regs[5]);
     secs = GetProfileInt("vx16", "secs", 4);
@@ -230,6 +236,11 @@ int __cdecl tmain(void)
     }
     wsprintf(line, "VX16 start winflags=%lx secs=%d\r\n", GetWinFlags(), secs);
     out(line);
+    /* GetTickCount as this program started (from WIN.INI's run=, after
+       the shell): the boot's milliseconds, at fixed cycles the
+       emulated machine's work (the second KERNEL audit) */
+    if (want("boot"))
+        report("boot", boot);
     ifcheck();
     pump(GetProfileInt("vx16", "wait", 5));
     ifnote("pump");
@@ -744,6 +755,74 @@ int __cdecl tmain(void)
             if (!(n & 15) && done()) break;
         }
         report("prof", n);
+    }
+    if (want("wini")) {
+        /* GetProfileString of a key that is not there in WIN.INI's
+         * [windows]: the profile scan (the second KERNEL audit,
+         * performance 1) */
+        char t[32];
+        n = 0;
+        start();
+        for (;;) {
+            GetProfileString("windows", "vx16none", "", t, sizeof(t));
+            n++;
+            if (!(n & 15) && done()) break;
+        }
+        report("wini", n);
+    }
+    if (want("lmove")) {
+        /* a 12000-byte block grown to 30000 where the block above it
+         * leaves no room: LocalReAlloc moves it (the copies: performance
+         * 7); then freed and made again below that one */
+        HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 0xF000L);
+        WORD sel = g ? SELECTOROF(GlobalLock(g)) : 0;
+        n = 0;
+        if (sel && LocalInit(sel, 16, 0xEFFF)) {
+            WORD a = (WORD)call_ds(sel, (void FAR *)LocalAlloc, 2, LMEM_MOVEABLE, 12000, 0);
+            (void)a;
+            start();
+            for (;;) {
+                WORD c = (WORD)call_ds(sel, (void FAR *)LocalAlloc, 2, LMEM_MOVEABLE, 12000, 0);
+                if (!c) break;
+                call_ds(sel, (void FAR *)LocalReAlloc, 3, c, 30000, LMEM_MOVEABLE);
+                call_ds(sel, (void FAR *)LocalFree, 1, c, 0, 0);
+                n++;
+                if (!(n & 3) && done()) break;
+            }
+        }
+        if (g) { GlobalUnlock(g); GlobalFree(g); }
+        report("lmove", n);
+    }
+    if (want("hmem")) {
+        /* hmemcpy of 30000 bytes (performance 9) */
+        HGLOBAL g1 = GlobalAlloc(GMEM_MOVEABLE, 30000L), g2 = GlobalAlloc(GMEM_MOVEABLE, 30000L);
+        void FAR *p1 = g1 ? GlobalLock(g1) : NULL, FAR *p2 = g2 ? GlobalLock(g2) : NULL;
+        n = 0;
+        if (p1 && p2) {
+            start();
+            for (;;) {
+                hmemcpy(p1, p2, 30000L);
+                n++;
+                if (!(n & 3) && done()) break;
+            }
+        }
+        if (g1) { GlobalUnlock(g1); GlobalFree(g1); }
+        if (g2) { GlobalUnlock(g2); GlobalFree(g2); }
+        report("hmem", n);
+    }
+    if (want("load")) {
+        /* LoadLibrary and FreeLibrary of OLECLI.DLL (not loaded
+         * otherwise): a module loaded (its file, its imports'
+         * relocations: performance 5, 6) */
+        n = 0;
+        start();
+        for (;;) {
+            HINSTANCE h = LoadLibrary("OLECLI.DLL");
+            if ((UINT)h >= 32) FreeLibrary(h);
+            n++;
+            if (done()) break;
+        }
+        report("load", n);
     }
     if ((UINT)hmm >= 32) FreeLibrary(hmm);
     out("VX16 done\r\n");

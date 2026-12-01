@@ -178,6 +178,10 @@ struct w32s_link {
      * Windows 3.1's is (its system pages carry the user bit): Win32s's
      * WIN32S16.DLL reads descriptors there through its flat selector */
     void (*ldt_user)(void);
+    /* could ring 3 reach [lin, lin + len) (write: and write it)? Pages in
+     * the paging file are brought back first, as for the VMM's own checks
+     * of a client's pointers; a range that wraps is not */
+    int (*user_ok)(vu32 lin, vu32 len, int write);
 };
 
 /* the VM control block's fields the devices read (the DDK's CB_VM_Status,

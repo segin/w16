@@ -295,6 +295,7 @@ static void post_now(struct vm *sys, void *arg)
     (void)sys;
     if (!s || !s->cb_sel || !evs) { kfree(a); return; }
     e = &evs[ev_next++ % NEVENTS];
+    if (e == sw_rec) sw_rec = NULL;     /* (its slot used again) */
     memset(e, 0, sizeof(*e));
     e->vm = VMH(a->vm);
     e->hwnd = (u16)s->hwnd;
@@ -456,7 +457,11 @@ static void create(struct cregs *r)
     struct shvm *s;
 
     /* (WINOA386's block and its strings; a pointer the VMM cannot
-     * follow fails the call: UNVERIFIED what Windows 3.1 does) */
+     * follow fails the call: UNVERIFIED what Windows 3.1 does). The block
+     * is read up to its title's last byte (+2Eh, 32 with the zero) and
+     * written in its first 22h (the pointers made linear): before, only
+     * those 22h were checked */
+    if (b && !cl_ptr(r->es, r->edi, 0x2E + sizeof(((struct shvm *)0)->title) - 1, 0)) b = NULL;
     if (!b) { r->eax = 0; r->eflags |= EFL_CF; return; }
     prog = (char *)fptr_lin(b + 0x08, 0x80);
     tail = (u8 *)fptr_lin(b + 0x0E, 0x80);
@@ -587,6 +592,16 @@ static void destroy(struct vm *v)
         suspend_vm(v);
         vxd_send(VM_NOT_EXECUTEABLE, v, 2, 0, 0);
     }
+    /* a switch begun in it ends with it (function 10h would otherwise
+     * read the keys of a VM that is gone; its title's screen is left to
+     * the display's next owner) */
+    if (sw_vm == v) {
+        sw_vm = 0;
+        sw_wait = 0;
+        sw_saved = 0;
+        switch_key = 0;
+        switch_wnd = 0;
+    }
     vxd_send(DESTROY_VM, v, 0, 0x0F20, 0);
     vdd_vm_destroy(v);
     for (pp = &shvms; (s = *pp) != NULL; pp = &s->next)
@@ -612,8 +627,16 @@ static void destroy(struct vm *v)
 static void sw_show(struct cregs *r)
 {
     u16 *t = (u16 *)phys_to_lin(0xB8000);
-    const char *p = (const char *)cl_ptr(r->es, r->edi, 1, 0) ? (const char *)pm_lin(r->es, r->edi) : "";
+    static char p[79];
     u32 i, n, x;
+    /* the title, as far as the client could read it (before, one byte was
+     * checked and up to 78 read) */
+    for (n = 0; n < 78; n++) {
+        const char *q = (const char *)cl_ptr(r->es, r->edi + n, 1, 0);
+        if (!q || !*q) break;
+        p[n] = *q;
+    }
+    p[n] = 0;
     if (!sw_saved) {
         for (i = 0; i < 80 * 25; i++) sw_screen[i] = t[i];
         outb(0x3D4, 0x0A);
@@ -624,8 +647,6 @@ static void sw_show(struct cregs *r)
     outb(0x3D5, sw_cursor | 0x20);          /* no cursor */
     for (i = 0; i < 80 * 25; i++) t[i] = 0x7020;
     for (i = 1; i <= 78; i++) t[80 + i] = 0x1F20;
-    for (n = 0; n < 78 && p[n]; n++)
-        ;
     x = (81 - n) / 2;
     for (i = 0; i < n; i++) t[80 + x + i] = 0x1F00 | (u8)p[i];
     sw_ebx = r->ebx;
@@ -818,7 +839,7 @@ void shell_api(struct cregs *r)
          * the System VM's either way, as on 3.1) */
         if (AX(r) == 1 || (sw_to_windows && (struct shev *)r->edi == sw_rec)) {
             sw_to_windows = 0;
-            sw_rec = NULL;
+            if ((struct shev *)r->edi == sw_rec) sw_rec = NULL;
             focus3(&sysvm, 0, 1);
             vm_set_focus(&sysvm);
             r->eax = 1;
@@ -832,7 +853,10 @@ void shell_api(struct cregs *r)
              * 0 too, a message's (SHELL_Message: its box would go behind
              * the VM) or an ended program's) */
             if (b && sh_of(b) && !sh_of(b)->ended_posted && b->id) set_focus(b, 0);
-            sw_rec = NULL;
+            /* (another event's record leaves the switching key's waiting:
+             * before, any record forgot it, and the VM's focus did not come
+             * back when that one came after) */
+            if (e == sw_rec) sw_rec = NULL;
             r->eax = 0;
         }
         return;

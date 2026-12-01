@@ -6,6 +6,7 @@ syscmd 5
 wait 300
 dump
 dumpmenu
+freeze 10:09:30.50 1100
 menu  
 freeze 10:09:30.50 800
 snap C:\T1.BMP

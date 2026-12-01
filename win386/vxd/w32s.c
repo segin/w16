@@ -206,20 +206,44 @@ static vu32 reserve(vu32 lin, vu32 n, vu32 prot, vu32 sys)
 /* commit [lin, lin + n) with prot: each page not committed gets a zeroed
  * physical page; committed ones keep theirs and get the protection. 0 if
  * a page is outside a reservation or memory ran out */
+/* [lin, lin + n) does not wrap, nor reach the last page (whose end would:
+ * before, a size near 4 GB made the page loops below run no times and
+ * succeed) */
+static int range_ok(vu32 lin, vu32 n)
+{
+    return lin + n >= lin && lin + n <= 0xFFFFF000u;
+}
+
+/* An uncommitted page's entry is W_RES alone (its frame bits 0): commit
+ * first gives each such page a frame there, still not committed, so that
+ * memory running out takes back the frames it gave and leaves the range
+ * as it was (before, the pages committed until then stayed committed,
+ * and the protection changes made stayed without a TLB flush) */
 static int commit(vu32 lin, vu32 n, vu32 prot)
 {
-    vu32 a, end = (lin + n + PAGE - 1) & ~(PAGE - 1), bits;
+    vu32 a, end, bits;
     int ok;
     bits = prot_bits(prot, &ok);
-    if (!ok) return 0;
+    if (!ok || !range_ok(lin, n)) return 0;
+    end = (lin + n + PAGE - 1) & ~(PAGE - 1);
     for (a = lin & ~(PAGE - 1); a < end; a += PAGE)
-        if (!region_of(a)) return 0;
+        if (!region_of(a) || !pte_of(a, 0)) return 0;
     for (a = lin & ~(PAGE - 1); a < end; a += PAGE) {
         vu32 *p = pte_of(a, 0), f;
-        if (!p) return 0;
-        if (*p & W_COM) f = *p & ~0xFFFu;
-        else if (!(f = L->page_alloc())) return 0;
-        *p = f | W_RES | W_COM | bits;
+        if (*p & W_COM) continue;
+        if (!(f = L->page_alloc())) {
+            vu32 b;
+            for (b = lin & ~(PAGE - 1); b < a; b += PAGE) {
+                p = pte_of(b, 0);
+                if (!(*p & W_COM) && (*p & ~0xFFFu)) { L->page_free(*p & ~0xFFFu); *p = W_RES; }
+            }
+            return 0;
+        }
+        *p = f | W_RES;
+    }
+    for (a = lin & ~(PAGE - 1); a < end; a += PAGE) {
+        vu32 *p = pte_of(a, 0);
+        *p = (*p & ~0xFFFu) | W_RES | W_COM | bits;
     }
     L->flush();
     return 1;
@@ -227,7 +251,9 @@ static int commit(vu32 lin, vu32 n, vu32 prot)
 
 static void decommit(vu32 lin, vu32 n)
 {
-    vu32 a, end = (lin + n + PAGE - 1) & ~(PAGE - 1);
+    vu32 a, end;
+    if (!range_ok(lin, n)) return;
+    end = (lin + n + PAGE - 1) & ~(PAGE - 1);
     for (a = lin & ~(PAGE - 1); a < end; a += PAGE) {
         struct region *g = region_of(a);
         vu32 *p = g ? pte_of(a, 0) : NULL;
@@ -280,7 +306,6 @@ static vu32 virtual_alloc(vu32 lin, vu32 n, vu32 type, vu32 prot)
 }
 
 /* ---- module images (function 04h) and their sections (02h) ---- */
-#define NIMG 32
 struct image {
     vu32 base, size;                    /* linear */
     vu32 delta;                         /* where it is (Win32) - its preferred base */
@@ -288,12 +313,29 @@ struct image {
     vu8 *rel;                           /* them, read at the first section (heap) */
     char path[128];
 };
-static struct image img[NIMG];
+/* the images, a table in the VMM's heap that doubles when full (before,
+ * 32 in a fixed one, and the 33rd image took the first's place while the
+ * first was still loaded) */
+static struct image *img;
+static vu32 nimg;
+
+static int img_grow(void)
+{
+    vu32 n = nimg ? nimg * 2 : 32, i;
+    struct image *t = (struct image *)vmm_heap_alloc(n * sizeof(struct image), 0);
+    if (!t) return 0;
+    vclear(t, n * sizeof(struct image));
+    for (i = 0; i < nimg; i++) t[i] = img[i];
+    if (img) vmm_heap_free((vu32)img, 0);
+    img = t;
+    nimg = n;
+    return 1;
+}
 
 static struct image *image_of(vu32 lin)
 {
     vu32 i;
-    for (i = 0; i < NIMG; i++)
+    for (i = 0; i < nimg; i++)
         if (img[i].size && lin >= img[i].base && lin - img[i].base < img[i].size) return &img[i];
     return NULL;
 }
@@ -326,9 +368,17 @@ static void relocate(struct image *m, vu32 sva, vu32 n)
         if (len < 8 || o + len > m->rsize) break;
         if (page + 0x1000u > sva && page < sva + n)
             for (k = 8; k + 2 <= len; k += 2) {
-                vu32 e = *(const vu16 *)(m->rel + o + k), rva = page + (e & 0xFFF);
+                vu32 e = *(const vu16 *)(m->rel + o + k), rva = page + (e & 0xFFF), w = e >> 12 == 3 ? 4 : 2;
                 vu8 *at = (vu8 *)(m->base + rva);
                 if (rva < sva || rva >= sva + n) continue;
+                /* a fixup in the section's last bytes that runs past them:
+                 * only onto a page that is there (before, a malformed image
+                 * made the device write into a reserved page, a fault in
+                 * the VMM) */
+                if (rva + w > sva + n) {
+                    vu32 *p = pte_of(m->base + rva + w - 1, 0);
+                    if (!p || (*p & (W_COM | PTE_P)) != (W_COM | PTE_P)) continue;
+                }
                 switch (e >> 12) {
                 case 3: *(vu32 *)at += m->delta; break;                     /* HIGHLOW */
                 case 2: *(vu16 *)at += (vu16)m->delta; break;               /* LOW */
@@ -349,17 +399,34 @@ struct dtr { vu16 lim; vu32 base; };
 #pragma pack()
 static vu32 d_base(const vu32 *d) { return d[0] >> 16 | (d[1] & 0xFF) << 16 | (d[1] & 0xFF000000u); }
 
-static vu32 sel_base(vu32 sel)
+static vu32 d_limit(const vu32 *d)
+{
+    vu32 l = (d[0] & 0xFFFF) | (d[1] & 0xF0000);
+    return d[1] & 0x800000 ? l << 12 | 0xFFF : l;
+}
+/* sel's base in *base; 0 for a null selector, one past its table's
+ * limit (the LDT's too) or one not present. (Before, any selector was
+ * looked up wherever its index pointed, past the tables' ends too) */
+static int sel_base_ok(vu32 sel, vu32 *base)
 {
     struct dtr g;
     const vu32 *t;
+    vu32 lim, i;
+    sel &= 0xFFFF;
+    i = sel >> 3;
+    if (!(sel & ~3u)) return 0;
     sgdt_(&g);
     t = (const vu32 *)g.base;
+    lim = g.lim;
     if (sel & 4) {
         vu32 l = sldt_();
+        if (!(l & ~7u) || (l | 7) > lim || !(t[(l >> 3 << 1) + 1] & 0x8000)) return 0;
+        lim = d_limit(t + (l >> 3 << 1));
         t = (const vu32 *)d_base(t + (l >> 3 << 1));
     }
-    return d_base(t + (sel >> 3 << 1));
+    if ((i << 3 | 7) > lim || !(t[(i << 1) + 1] & 0x8000)) return 0;
+    *base = d_base(t + (i << 1));
+    return 1;
 }
 
 /* ---- DOS from the device: nested execution in the System VM ----
@@ -512,13 +579,13 @@ static void trace_call(const char *what, const struct client_regs *c)
 static vu32 task_psp_in(void)
 {
     vu32 a, tdb, pdb, base, old;
-    if (!k_curtdb) return 0;
-    a = sel_base(k_curtdb >> 16) + (k_curtdb & 0xFFFF);
+    if (!k_curtdb || !sel_base_ok(k_curtdb >> 16, &a)) return 0;
+    a += k_curtdb & 0xFFFF;
+    if (!L->user_ok(a, 2, 0)) return 0;
     tdb = *(const vu16 *)a;
-    if (!tdb) return 0;
-    pdb = *(const vu16 *)(sel_base(tdb) + 0x60);
-    base = sel_base(pdb);
-    if (!pdb || base >= 0x100000 || (base & 15)) return 0;
+    if (!tdb || !sel_base_ok(tdb, &a) || !L->user_ok(a + 0x60, 2, 0)) return 0;
+    pdb = *(const vu16 *)(a + 0x60);
+    if (!pdb || !sel_base_ok(pdb, &base) || base >= 0x100000 || (base & 15)) return 0;
     if (!dos(0x5100, 0, 0, 0, NULL)) return 0;
     old = cur_bx;
     dos(0x5000, base >> 4, 0, 0, NULL);
@@ -550,6 +617,15 @@ static void fpu_save(void *p);
 #define CF_CLR(c)   ((c)->eflags &= ~VF_CF)
 #define BLK(c)      ((vu32 *)(c)->edx)    /* a 32-bit call's block (linear) */
 #define W32LIN(a)   ((a) - 0x10000u)      /* a Win32 address's linear one */
+/* The client's pointers (linear) are its own to give: what ring 3 could
+ * not read or write there fails the call, EAX STATUS_ACCESS_VIOLATION and
+ * carry (UNVERIFIED: what Microsoft's W32S.386 does; before, the device
+ * read and wrote them in ring 0 as given, a pointer into the VMM or into
+ * nothing too) */
+#define RD(p, n)    L->user_ok((vu32)(p), (n), 0)
+#define WR(p, n)    L->user_ok((vu32)(p), (n), 1)
+#define STATUS_ACCESS_VIOLATION 0xC0000005u
+#define BAD(c)      ((c)->eax = STATUS_ACCESS_VIOLATION, CF_SET(c))
 
 void __cdecl w32s_api(struct vregs *r)
 {
@@ -576,7 +652,11 @@ void __cdecl w32s_api(struct vregs *r)
     case 0x1D:                          /* VirtualAlloc from 16-bit code: EDX SP:SS, a far
                                            pointer (offset high) to address, size, type,
                                            protection */
-        b = (vu32 *)(sel_base(c->edx & 0xFFFF) + (c->edx >> 16));
+        {
+            vu32 base;
+            if (!sel_base_ok(c->edx & 0xFFFF, &base) || !RD(base + (c->edx >> 16), 16)) { BAD(c); break; }
+            b = (vu32 *)(base + (c->edx >> 16));
+        }
         c->edx = virtual_alloc(b[0], b[1], b[2], b[3]);
         c->eax = c->edx ? 0 : 8;        /* (UNVERIFIED: the error code) */
         break;
@@ -594,6 +674,7 @@ void __cdecl w32s_api(struct vregs *r)
          * STATUS_CONFLICTING_ADDRESSES for an address it would not give;
          * [5] left as it was), which Win32s turns into the error code */
         b = BLK(c);
+        if (!WR(b, 6 * 4)) { BAD(c); break; }
         if (!b[2]) { c->eax = 0xC000000Du; break; }
         {
             vu32 a = virtual_alloc(b[1], b[2], b[3], b[4]);
@@ -606,7 +687,9 @@ void __cdecl w32s_api(struct vregs *r)
         vu32 a, end, *p, old = 0, bits;
         int ok;
         b = BLK(c);
+        if (!WR(b, 6 * 4) || (b[4] && !WR(b[4], 4))) { BAD(c); break; }
         bits = prot_bits(b[3], &ok);
+        if (!range_ok(b[1], b[2])) ok = 0;  /* (a size that wrapped changed nothing, and succeeded) */
         end = (b[1] + b[2] + PAGE - 1) & ~(PAGE - 1);
         for (a = b[1] & ~(PAGE - 1); ok && a < end; a += PAGE) {
             p = region_of(a) ? pte_of(a, 0) : NULL;
@@ -631,9 +714,11 @@ void __cdecl w32s_api(struct vregs *r)
         vu32 a, *mbi, e, st, pr, run;
         struct region *g;
         b = BLK(c);
+        if (!RD(b, 4 * 4) || !WR(b[0], 4)) { BAD(c); break; }
         a = b[1] & ~(PAGE - 1);
         mbi = (vu32 *)b[2];
         if (b[3] < 0x1C) { *(vu32 *)b[0] = 0; break; }
+        if (!WR(mbi, 0x1C)) { BAD(c); break; }
         g = region_of(a);
         if (!g) {
             /* free: up to the next reservation */
@@ -673,9 +758,17 @@ void __cdecl w32s_api(struct vregs *r)
                                            (MEM_DECOMMIT 4000h, MEM_RELEASE 8000h); the
                                            result at [0] */
         vu32 ok = 0;
+        struct region *g;
         b = BLK(c);
-        if (b[3] & 0x8000) ok = release(b[1]);
-        else if ((b[3] & 0x4000) && region_of(b[1])) { decommit(b[1], b[2]); ok = 1; }
+        if (!RD(b, 4 * 4) || !WR(b[0], 4)) { BAD(c); break; }
+        g = region_of(b[1]);
+        /* (a view of a mapping is not this call's to free: UnmapViewOfFile
+         * (13h, 12h) is. Released here it kept its mapping's count of
+         * views, and the mapping its pages for good: UNVERIFIED what
+         * Windows 3.1 answers) */
+        if (g && g->view) ok = 0;
+        else if (b[3] & 0x8000) ok = release(b[1]);
+        else if ((b[3] & 0x4000) && g && range_ok(b[1], b[2])) { decommit(b[1], b[2]); ok = 1; }
         *(vu32 *)b[0] = ok;
         c->eax = ok ? 0 : 0xC00000A0u;  /* STATUS_MEMORY_NOT_ALLOCATED (3.1, W32M's "freebad") */
         break;
@@ -699,6 +792,7 @@ void __cdecl w32s_api(struct vregs *r)
         vu32 i, size = 0, dup = 0, ax, psp, h, n;
         struct fobj *f = NULL;
         b = BLK(c);
+        if (!RD(b, 8 * 4) || !WR(b[0], 4) || (b[3] && !RD(b[3], 4))) { BAD(c); break; }
         h = b[6];
         for (i = 0; i < NFILE && fobj[i].used; i++) ;
         if (i < NFILE) f = &fobj[i];
@@ -762,6 +856,7 @@ void __cdecl w32s_api(struct vregs *r)
         vu32 *v, off, n, a = 0, i, bits, top;
         int ok;
         b = BLK(c);
+        if (!RD(b, 6 * 4) || !WR(b[2], 4) || (b[5] && !WR(b[5], 4 * 4))) { BAD(c); break; }
         f = fobj_of(b[0]);
         v = (vu32 *)b[5];
         bits = prot_bits(c->edi, &ok);
@@ -799,8 +894,12 @@ void __cdecl w32s_api(struct vregs *r)
                                            12h): [1] the view (linear); [2] -> its size */
         struct region *g;
         b = BLK(c);
+        if (!RD(b, 3 * 4)) { BAD(c); break; }
         g = region_of(b[1]);
-        if (g && g->view && g->base == b[1]) *(vu32 *)b[2] = g->size;
+        if (g && g->view && g->base == b[1]) {
+            if (!WR(b[2], 4)) { BAD(c); break; }
+            *(vu32 *)b[2] = g->size;
+        }
         c->eax = 0;
         break;
     }
@@ -808,6 +907,7 @@ void __cdecl w32s_api(struct vregs *r)
         struct region *g;
         struct fobj *f;
         b = BLK(c);
+        if (!RD(b, 2 * 4)) { BAD(c); break; }
         g = region_of(b[1]);
         if (g && g->view && g->base == b[1]) {
             f = (struct fobj *)g->view;
@@ -822,6 +922,7 @@ void __cdecl w32s_api(struct vregs *r)
                                            [2] given back */
         struct fobj *f;
         b = BLK(c);
+        if (!RD(b, 2 * 4) || (b[1] && !WR(b[1], 4))) { BAD(c); break; }
         f = fobj_of(b[0]);
         if (f) {
             if (f->dos) {
@@ -844,6 +945,7 @@ void __cdecl w32s_api(struct vregs *r)
                                            processor's), 1 to set them (UNVERIFIED: kept) */
         if ((c->ecx & 0xFF) == 0 && c->edx) {
             vu32 *d = (vu32 *)c->edx;
+            if (!WR(d, 6 * 4)) { BAD(c); break; }
             d[0] = get_dr0(); d[1] = get_dr1(); d[2] = get_dr2(); d[3] = get_dr3();
             d[4] = get_dr6(); d[5] = get_dr7();
         }
@@ -853,7 +955,10 @@ void __cdecl w32s_api(struct vregs *r)
                                            it at the CONTEXT's FloatSave (ESI + 1Ch, Win32;
                                            3.1: control word 037Fh after Windows's FNINIT)
                                            and keeps it; EDX 0: nothing seen (UNVERIFIED) */
-        if (c->edx == 1 && c->esi) fpu_save((void *)(W32LIN(c->esi) + 0x1C));
+        if (c->edx == 1 && c->esi) {
+            if (!WR(W32LIN(c->esi) + 0x1C, 108)) { BAD(c); break; }    /* FNSAVE's 108 bytes */
+            fpu_save((void *)(W32LIN(c->esi) + 0x1C));
+        }
         c->eax = 0x15;
         break;
     case 0x0B:                          /* (at a process's end: UNVERIFIED) */
@@ -870,8 +975,12 @@ void __cdecl w32s_api(struct vregs *r)
         const char *path;
         const vu32 *rec = (const vu32 *)W32LIN(c->esi);
         const vu8 *pe = (const vu8 *)W32LIN(c->edi), *sec;
-        for (i = 0; i < NIMG && img[i].size; i++) ;
-        if (i == NIMG) i = 0;
+        if (!RD(rec, 6 * 4) || !RD(pe, 0xA8)) { BAD(c); break; }
+        nsec = *(const vu16 *)(pe + 6);
+        sec = pe + 0x18 + *(const vu16 *)(pe + 0x14);
+        if (!RD(sec, nsec * 40)) { BAD(c); break; }
+        for (i = 0; i < nimg && img[i].size; i++) ;
+        if (i == nimg && !img_grow()) { c->eax = 0; CF_SET(c); break; }   /* (no memory: UNVERIFIED) */
         if (img[i].rel) vmm_heap_free((vu32)img[i].rel, 0);
         img[i].rel = NULL;
         img[i].base = W32LIN(rec[5]);
@@ -880,8 +989,6 @@ void __cdecl w32s_api(struct vregs *r)
         /* the base relocations' directory (entry 5) and its place in the file */
         img[i].roff = img[i].rsize = 0;
         rva = *(const vu32 *)(pe + 0x74) > 5 ? *(const vu32 *)(pe + 0xA0) : 0;
-        nsec = *(const vu16 *)(pe + 6);
-        sec = pe + 0x18 + *(const vu16 *)(pe + 0x14);
         for (j = 0; rva && j < nsec; j++, sec += 40) {
             vu32 va = *(const vu32 *)(sec + 12), raw = *(const vu32 *)(sec + 16);
             if (rva >= va && rva - va < raw) {
@@ -892,7 +999,7 @@ void __cdecl w32s_api(struct vregs *r)
             }
         }
         path = (const char *)W32LIN(rec[3]);
-        for (j = 0; j < sizeof img[i].path - 1 && path[j]; j++) img[i].path[j] = path[j];
+        for (j = 0; j < sizeof img[i].path - 1 && RD(path + j, 1) && path[j]; j++) img[i].path[j] = path[j];
         img[i].path[j] = 0;
         if (trace_on) {
             tput("W32S: image ");
@@ -915,7 +1022,7 @@ void __cdecl w32s_api(struct vregs *r)
         struct image *m = image_of(c->edx);
         const vu32 *sh = (const vu32 *)W32LIN(c->esi);
         vu32 raw = c->edi;
-        int why = !m ? 1 : !commit(c->edx, c->ecx > raw ? c->ecx : raw, 0x04) ? 2
+        int why = !m ? 1 : raw && !RD(sh, 6 * 4) ? 4 : !commit(c->edx, c->ecx > raw ? c->ecx : raw, 0x04) ? 2
                   : raw && !file_read(m->path, sh[5], raw, c->edx) ? 3 : 0;  /* PointerToRawData */
         if (why) {
             if (trace_on) {
