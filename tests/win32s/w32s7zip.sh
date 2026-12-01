@@ -85,9 +85,11 @@ import re, sys
 pos = re.findall(r'^  \[\d+\] @\w+ x=(-?\d+) y=(-?\d+)', open(sys.argv[1]).read(), re.M)
 sys.exit(not (len(pos) == 2 and len(set(pos)) == 2 and all(x != '-1' for x, y in pos)))
 PY
-    w=$(count fm '#0000AA' 640x20+0+0)
+    # (the caption's blue: 0000AAh in DOSBox-X's shot of 16 colours, 000080h at
+    # more colours: SVGA.DRV at 1024x768x24 with W32S7ZIP_ARGS)
+    w=$(( $(count fm '#0000AA' 640x20+0+0) + $(count fm '#000080' 640x20+0+0) ))
     [ "$w" -ge 5000 ] || { echo "7-Zip's File Manager did not come up ($w pixels of its caption in fm.png's top rows)"; return; }
-    [ "$(count fmend '#0000AA' 640x20+0+0)" -lt 1000 ] || { echo "7-Zip's File Manager did not end (fmend.png)"; return; }
+    [ $(( $(count fmend '#0000AA' 640x20+0+0) + $(count fmend '#000080' 640x20+0+0) )) -lt 1000 ] || { echo "7-Zip's File Manager did not end (fmend.png)"; return; }
     [ ! -e "$c/$2/W16CRASH.TXT" ] || { echo "a crash log ($c/$2/W16CRASH.TXT)"; return; }
     echo ok
 }
