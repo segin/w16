@@ -3087,7 +3087,10 @@ PY
             if [ ! -f "$a" ] || [ ! -f "$b" ]; then r="no $s screen"; break; fi
             n=$(magick compare -metric AE "$a" "$b" "$out/win386dosprobe-$s-diff.png" 2>&1 >/dev/null || true)
             n=${n%%[. ]*}
-            lim=0; [ "$(magick identify -format '%wx%h' "$b")" = 720x400 ] && lim=40
+            # (up to 40 pixels: the DOS cursor's blink, full screen and
+            # in the window, 16 x 2 there; the shots are taken once the
+            # screen is still but for it, in either of its phases)
+            lim=40
             [ "${n:-99999}" -le $lim ] || r="$s: $n pixels differ ($out/win386dosprobe-$s-diff.png)"
         done
         for p in a b; do
