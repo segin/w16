@@ -1,5 +1,9 @@
 ; VX12 V, T, F (tests/dos/vx12.asm) in the MS-DOS Prompt: the V86 API entries;
 ; 80x50 and 40x25 text full screen, in a window (Alt+Enter) and full screen again
+; Each shot once the screen has held still but for the cursor's blink: a
+; reference rebuilt on a loaded host took 02-t50 after a fixed 4 s, in the
+; middle of the switch to 80x50 (garbage over the whole screen, 40047
+; pixels against w16's finished one)
 sleep 4
 key Right
 key Right
@@ -11,33 +15,42 @@ sleep 15
 type vx12 v
 key Return
 sleep 4
+settlecaret 20 2
 shot 01-v
 type vx12 t
 key Return
 sleep 4
+settlecaret 20 2
 shot 02-t50
 key alt+Return
 sleep 8
+settlecaret 20 2
 shot 03-t50w
 key alt+Return
 sleep 6
+settlecaret 20 2
 shot 04-t50f
 key Return
 sleep 3
 type vx12 f
 key Return
 sleep 4
+settlecaret 20 2
 shot 05-f40
 key alt+Return
 sleep 8
+settlecaret 20 2
 shot 06-f40w
 key alt+Return
 sleep 6
+settlecaret 20 2
 shot 07-f40f
 key Return
 sleep 3
+settlecaret 20 2
 shot 08-end
 type exit
 key Return
 sleep 8
+settlecaret 20 2
 shot 09-back
