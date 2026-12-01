@@ -202,13 +202,13 @@ ticks). 3.1's File Manager yields during a copy and a search, so its
   WF23 (directories, both error boxes, Cancel); `tests/wfobs.sh` takes
   `; mkfile:`, `; mkmany:`, `; ddrive:`, `; dosbox-x:`.
 - `tools/cpucheck.py` on the new WINFILE.EXE: 0 problems (286-clean).
-- Remote run on installation-05 (`tools/remote-test.sh -c master`, at
-  commit B): pmdrop ok, winfile ok (0 pixels, no fault), w16winfile
-  WF01-WF10, WF13, WF14, WF21, WF22, WF23 each within its baseline (WF22
-  and WF23 at the numbers in tests/scripts/winfile.baseline). Then the
-  host's /mnt/build filled up (1.1 TB, 100%: 427 run directories of other
-  work): make test, w16winfile WF11, WF12, WF20 and win386close died
-  writing their files, and the boot test waited on them (stopped by PID).
-  Still to run on the last commit, once the host has room: make test and
-  `tools/cases.py --changed master` (pmdrop winfile w16winfile
-  win386close).
+- Runs on installation-05 (`tools/remote-test.sh`):
+  - at B, `-c master`: /mnt/build filled up (100%, 1.1 TB of run
+    directories of other work) and make test, WF11, WF12, WF20 and
+    win386close died writing their files (the boot test stopped by PID);
+  - at C, `-b -c master`: pmdrop ok, winfile ok (0 pixels, no fault),
+    win386close ok, w16winfile 17 of 18: WF06 S08 14 pixels (About's
+    "System Resources" 85% against 86%: P5, reverted in R);
+  - at R, `-b w16winfile@wf06` ok, then `-b w16winfile` 18 of 18 within
+    the baseline (WF22 and WF23 at their new lines);
+  - at R, `-t`: make test pass.
