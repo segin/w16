@@ -641,6 +641,34 @@ static void fpu_save(void *p);
 #define STATUS_ACCESS_VIOLATION 0xC0000005u
 #define BAD(c)      ((c)->eax = STATUS_ACCESS_VIOLATION, CF_SET(c))
 
+/* Win32s starting again (function 1Ah, once per start of WIN32S.EXE):
+ * what the last run left goes. Win32s ends with its last Win32 program
+ * (0Bh, then 01h with all 0) and starts again for the next, asking for
+ * W32SKRNL's image at B0090000h again (1Dh); w16's device still had the
+ * last run's reservation there, refused it (8), and the next Win32
+ * program after 7-Zip's installer did not start ("requires Win32s, which
+ * is not installed": WinExec gave 21). Views go first: their pages are
+ * their mappings'. The DOS handles of the mappings were the ended
+ * program's (its PSP gone with it). */
+static void session_reset(void)
+{
+    vu32 i;
+    for (i = nreg; i-- > 0; )
+        if (reg[i].view) release(reg[i].base);
+    while (nreg)
+        release(reg[nreg - 1].base);
+    for (i = 0; i < NFILE; i++) {
+        fobj[i].used = 0;
+        fobj[i].store = 0;
+    }
+    for (i = 0; i < nimg; i++) {
+        if (img[i].rel) vmm_heap_free((vu32)img[i].rel, 0);
+        img[i].rel = NULL;
+        img[i].size = 0;
+    }
+    k_entry = k_entry2 = k_flatsel = k_proc = k_curtdb = 0;
+}
+
 void __cdecl w32s_api(struct vregs *r)
 {
     struct client_regs *c = (struct client_regs *)r->ebp;
@@ -660,6 +688,7 @@ void __cdecl w32s_api(struct vregs *r)
         else dos_block = c->ebx;
         break;
     case 0x1A:                          /* the arena's base; EDX as Microsoft's */
+        session_reset();
         c->ecx = arena_pde << 22;
         c->edx = 0xFFFDFFFFu;
         break;
