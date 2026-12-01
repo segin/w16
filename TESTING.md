@@ -106,11 +106,13 @@ runs in a scratch copy of its directory, so runs never share files.
 
 Boot-test settings:
 
-- `BOOTTEST_JOBS=N`: cases run at once (default 3). On a busy machine use fewer; timing-sensitive cases can fail under heavy load. Cases made of independent sessions run as parts that are scheduled separately (`allw16nolock@1` ... `@6`, `pmdrop@pm`, `winfile@cmp`, `kbd@kbtype`, ...; a part can be run by name) and are reported as one line; the longest cases of the last run start first.
+- `BOOTTEST_JOBS=N`: cases run at once (default 3). On a busy machine use fewer; timing-sensitive cases can fail under heavy load. Cases made of independent sessions run as parts that are scheduled separately (`allw16nolock@1` ... `@6`, `pmdrop@pm`, `winfile@cmp`, `kbd@kbtype`, ...; a part can be run by name) and are reported as one line; the longest cases of the last run start first (their times are kept in `build/boottest-times.txt`, or the file `BOOTTEST_TIMES` names).
 - `INPUTRUN_KEYDELAY=MS`: time between keys typed into DOSBox (default 50; with xdotool's 12 a loaded DOSBox lost keys).
 - `INPUTRUN_HDD=1`: `tests/inputrun.sh` boots the scratch drive as a hard disk image with MS-DOS 4.00 (`.tools/msdos`, `tools/msdos-build.sh`) and the install's HIMEM.SYS, in DOSBox-X (dropin's `-p 386`); needed for 386 Enhanced mode DOS boxes, which do not run on DOSBox's own DOS. DOSBox-X loses typed letters at the default delay: `INPUTRUN_KEYDELAY=150`.
 - `BOOTTEST_REFRESH=1`: rerun the Windows 3.1 reference boots instead of using the cache in `build/refcache/` (the cache is keyed on everything a reference depends on, so you rarely need this).
-- Results go to `build/boottest-HHMMSS/`: for a failing case, `CASE-*-diff.png` shows the differing pixels, and the case's `-ref` and `-w16` directories hold both sides' screens and logs. Retries are logged to `build/boottest-retries.log`. A test that fails only sometimes is a bug, not noise: report it.
+- The reference cache's keys: a reference run is followed with `strace`, and its result is stored with the list of every file it read (`deps.txt` beside it: the scripts and probes it ran, the w16 files it dropped in, the reference install's listing; `tools/refdeps.py`). It is reused while every one of them is unchanged and the run's command line, environment and the emulators are the same. So a change to one case's script or probe rebuilds only the references that read it, and a change to w16's KERNEL only those that boot it. Results stored before these keys (under the old key, which hashed every harness script) are still used while nothing of the old key changed. Without `strace`, or with `BOOTTEST_REFTRACE=0`, only the old key is used. `build/boottest-HHMMSS/refcache.log` says what came from the cache, and why a stored result was not used is in `.refchk-NAME`.
+- Quarantine: `tests/boottest.flaky` lists cases (`CASE`) and parts (`CASE@PART`) known to fail now and then, each with its reason. They still run; a failure of one is printed as `FLAKY` and not counted. The aim is an empty list: an entry is a bug to fix, in w16 or in the test.
+- Results go to `build/boottest-HHMMSS/`: for a failing case, `CASE-*-diff.png` shows the differing pixels, and the case's `-ref` and `-w16` directories hold both sides' screens and logs. Retries are logged to `build/boottest-retries.log`. A test that fails only sometimes is a bug, not noise: report it (and quarantine it with its reason until it is fixed).
 
 Other test scripts, each documented at its top: `tests/gd16.sh` (the font-substitution probe GD16 as the shell, `-r` on Microsoft's GDI, on the reference install with w16's Liberation fonts and `[FontSubstitutes]` lines, `-m` keeping Microsoft's Arial, Times New Roman and Courier New; boot-test case `gdisubst`), `tests/gd13.sh` (the TrueType probe GD13 as the shell, `-r` on Microsoft's GDI, with the free test font installed through CreateScalableFontResource; `tools/gd13.py REF LOG` compares two logs, `tools/gd11.py tt REF LOG` GD11's TrueType answers), `tests/ttview.sh` (TTVIEW.EXE, the TrueType viewer that rasterises with w16's fixed-point `gdi/ttf/ttfx.c`, on Windows/386 2.11, 3.1 Standard and 386 Enhanced, w16 and an emulated 80286: its page, hinted by the font's own instructions (`gdi/ttf/ttfbc.c`; `-a` w16's autohinter `gdi/ttf/ttfhint.c`) and unhinted, against the host's drawing bit for bit; `-2` the 8-24 pixel specimen, `-u` shows the unhinted page, `-g` the specimen as 3.1 draws it with its own rasteriser, whose TTVIEW.SCR `tests/ttf/ttvspec.py FONT PAGE.PG TTVIEW.SCR` compares line by line with w16's page (`build/host/ttvhost -2`); `tests/ttf/pg2png.py` makes images of the pages; `build/host/ttbcshow` prints a glyph or line with the instructions, the autohinter or neither; `make test` runs `tests/ttf/ttfxtest.c`, the rasteriser against floating-point stb_truetype, the hinted bitmaps against the scan-conversion rules on the hinted outline and every glyph through the bytecode interpreter, `tests/ttf/ttfbctest.c`, each instruction against the specification, and `ttvspec.py` on Liberation Sans against 3.1's committed rendering), `tests/ttfonts.sh` (w16's TrueType fonts on 3.1 through probe FN4: every width, metric and kerning pair against Microsoft's faces, and the .FOT files 3.1 writes), `tests/ttshow.sh` (FN4's show pages, w16's fonts at 8-24 pt, on 3.1 and on w16's tree: the lines in w16's faces compared pixel for pixel, `-o DIR` keeps the screens), `tests/npscenarios.sh` (`NP_W16FILES="$PWD/build/dos/USER.EXE=WINDOWS/SYSTEM/USER.EXE"` runs w16's Notepad on w16's edit control too), `tests/npqes.sh` (Notepad when Windows ends: whole-screen captures of its system-modal boxes),
 `tests/wfscenarios.sh` and `tests/wfhelp.sh` (w16's File Manager against
@@ -333,6 +335,33 @@ does raise IRQ 13 (ARCHITECTURE.md 9.2).
 Run the boot test from a copy if you will edit the scripts while it runs:
 `cp tests/boottest.sh build/boottest-snapshot.sh && sh build/boottest-snapshot.sh`.
 
+### Running only the cases a change touches
+
+`tools/cases.py` prints the boot-test cases a change can affect:
+
+```sh
+tools/cases.py --changed master          # this checkout's changes since master
+tools/cases.py --why --changed master    # and why each case was picked
+tools/cases.py user/win.c tests/apps/tk56.c   # for these paths
+tests/boottest.sh $(tools/cases.py --changed master)
+tools/cases.py --check                   # validate the mapping
+```
+
+It reads `tests/boottest.paths`, which maps source paths to cases (names or
+globs: `user/` picks the USER cases and the screens USER draws,
+`win386/` the `win386*`, `k386*` and `dosx*` cases, ...), and derives the
+rest from `tests/boottest.sh` itself: a script, input script or probe
+under `tests/` or `tools/` picks the cases whose commands name it (or name
+a script that does), a probe's source (`tests/apps/tk56.c`) the cases that
+use its output (`TK56.EXE`), and a change to `tests/boottest.sh` the cases
+whose code it touches. A path nothing maps runs every case; so does a
+change to the harness that every case shares. A case the map does not
+know yet (one another branch just added) is picked for every change, and
+named on standard error, until it has a line; `--check` fails then, and
+when a map line names no case or a source directory has no line. A
+targeted run is for the work in progress: after a merge, run the whole
+boot test.
+
 ## 4. Trying w16 interactively
 
 `tests/dropin.sh` prepares a scratch C: drive (a copy of the reference
@@ -501,12 +530,18 @@ tools/remote-test.sh -b -e DROPIN_INI=w16:ExtendedUserHeap=1 user write   # with
 - Each checkout or worktree gets its own directory there,
   `$W16_REMOTE_DIR/NAME` (default `/mnt/build/w16-runs/NAME`); the reference
   cache is shared between them.
+- `-c BASE` (or `--changed BASE`) runs only the boot-test cases the
+  checkout's changes since BASE can affect (`tools/cases.py`, above),
+  committed or not: `tools/remote-test.sh -b --changed master`.
 - `-j N` sets the boot test's jobs (default: a third of the host's threads,
   3 to 16; 13 on installation-05); at most `W16_REMOTE_SLOTS` runs (default 3)
   use the host at once. With both suites asked for, `make test` runs beside
   the boot test (at 8 probes at once) instead of before it.
 - The summaries and the failing cases' diffs come back to
   `build/remote-NAME/`; the host keeps its last 3 result directories.
+- The case times that order the boot test (the longest first) are shared
+  by every run directory on the host (`/mnt/build/w16-boottest-times.txt`),
+  so that a new run directory starts in a good order too.
 
 The project's own runs use `installation-05`, the script's default host.
 
@@ -514,7 +549,9 @@ The project's own runs use `installation-05`, the script's default host.
 
 - `make test` ends with exit status 0; the log has no `FAIL` lines.
 - `make boot-test` ends with `boottest: 0 failure(s)`. Cases marked `xfail`
-  are known, expected failures (each states why).
+  are known, expected failures (each states why); `FLAKY` lines are
+  quarantined cases (`tests/boottest.flaky`), not counted, each to be
+  fixed.
 - After every merge into master, both are run; see ARCHITECTURE.md §9.2 for
   how the tests are built and what each kind of check means.
 - A case that passes or fails with where code lands is a bug, not a flake.
