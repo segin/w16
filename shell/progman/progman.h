@@ -234,6 +234,8 @@ void cmd_properties(HWND frame);
 void cmd_movecopy(HWND frame, BOOL copy_only);
 HWND create_group_named(const char FAR *name, const char FAR *file);
 LRESULT dde_message(HWND frame, UINT msg, WPARAM wp, LPARAM lp);  /* dde.c */
+void dde_launched(HINSTANCE inst, const itemprops FAR *ip);       /* dde.c: an item started */
+extern HINSTANCE pm_last_inst;          /* dialogs.c: pm_exec's program (0: none) */
 void delete_group(HWND g);
 BOOL CALLBACK __export MoveCopyDlgProc(HWND, UINT, WPARAM, LPARAM);
 BOOL CALLBACK __export ExitWinDlgProc(HWND, UINT, WPARAM, LPARAM);

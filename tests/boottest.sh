@@ -411,7 +411,7 @@
 #              80 x 50 set in the window, maximised (dosbox386mode.txt);
 #              640 x 480 graphics in the window (dosbox386gfx.txt, GV1.COM);
 #              with w16's VGA.3GR, against
-#              Microsoft's three (the icon masked)
+#              Microsoft's three
 #   win386w16dos  w16's install tree over Windows 3.1 with w16's WIN386.EXE
 #              (plain DOSBox, the user's set-up): the MS-DOS Prompt, VER and
 #              EXIT typed, as with Microsoft's (banner and cursor masked)
@@ -3630,8 +3630,9 @@ serial1=file file:$out/win386audit-vxp.com1" timeout 400 "$root/tests/inputrun.s
         # the windowed box's control menu, Settings, scroll bars, Edit >
         # Scroll and maximise (part menu), Edit > Mark and Copy (part mark)
         # (ARCHITECTURE.md 12.11 "The window"): w16's WINOA386, WIN386 and
-        # VGA.3GR against Microsoft's, every shot 0 pixels but the
-        # minimised icon's place (w16's artwork); part gfx: 640 x 480
+        # VGA.3GR against Microsoft's, every shot 0 pixels (the
+        # minimised box shows Program Manager's icon for the item, as 3.1's
+        # asks for it by DDE); part gfx: 640 x 480
         # graphics in the window (GV1.COM) and mode 13h's box, the first
         # shot compared within the window and the box's within the box
         # only (DOSBox-X's BIOS clears the VGA's memory at the mode set:
@@ -3667,13 +3668,18 @@ serial1=file file:$out/win386audit-vxp.com1" timeout 400 "$root/tests/inputrun.s
             for s in $shots; do
                 a=$out/woa$c-w16/$s.png b=$out/woa$c-ref/$s.png
                 if [ ! -f "$a" ] || [ ! -f "$b" ]; then r="$c: no $s screen"; break; fi
-                m="rectangle 0,400 90,479"
+                m=
                 [ "$c$s" != gfx01-g12 ] || m="rectangle 0,0 3,479 rectangle 636,0 639,479 rectangle 0,344 639,479"
                 # (the mode 13h box: its inside only, 3.1's frame is lost
                 # with the rest of its screen)
                 [ "$c$s" != gfx07-box ] || m="rectangle 0,0 639,160 rectangle 0,319 639,479 rectangle 0,161 128,318 rectangle 516,161 639,318"
-                magick "$a" -fill black -draw "$m" "$out/woa$c-a.png"
-                magick "$b" -fill black -draw "$m" "$out/woa$c-b.png"
+                if [ -n "$m" ]; then
+                    magick "$a" -fill black -draw "$m" "$out/woa$c-a.png"
+                    magick "$b" -fill black -draw "$m" "$out/woa$c-b.png"
+                else
+                    cp "$a" "$out/woa$c-a.png"
+                    cp "$b" "$out/woa$c-b.png"
+                fi
                 n=$(magick compare -metric AE "$out/woa$c-a.png" "$out/woa$c-b.png" "$out/woa$c-$s-diff.png" 2>&1 >/dev/null || true)
                 n=${n%%[. ]*}
                 [ "${n:-1}" = 0 ] || { r="$c $s: $n pixels differ ($out/woa$c-$s-diff.png)"; break; }

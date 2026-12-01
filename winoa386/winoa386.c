@@ -37,6 +37,7 @@
  * program has ended.
  */
 #include <windows.h>
+#include <dde.h>
 #include "winoa386.h"
 #include "../winoldap/pifread.h"
 #include "../drivers/grabber/vga3gr/grab.h"
@@ -92,6 +93,8 @@ extern DWORD __far __pascal AdjustInitEndPt(LPEPS, int, int);      /* 17: (Y, X)
 
 static HINSTANCE hinst;
 static HWND hwnd;
+static HICON box_icon;                  /* drawn while iconic: Program Manager's or ours */
+static char dde_dir[80];                /* GETWORKINGDIR's answer (UNVERIFIED use) */
 static DWORD shell, vkd, vmd;          /* API entries */
 static DWORD sysvm, vm;                /* VM handles */
 static BOOL windowed, ended, running;
@@ -776,6 +779,100 @@ static void to_full(LPARAM rec)
 static BOOL no_window;                  /* the "cannot run in a window" box is up */
 
 /* a windowed VM's screen changed (event 41Ah) */
+/* ---- Program Manager's answers about the program it started (3.1's
+   WINOA386, w16's import trace of it and DB1's DDE questions, ARCHITECTURE.md
+   12.11): right after its window is made it broadcasts WM_DDE_INITIATE
+   (app "SHELL", topic "APPPROPERTIES"), takes the first server whose ACK
+   names that topic, posts it WM_DDE_REQUEST for GETICON, GETDESCRIPTION
+   and GETWORKINGDIR with its instance handle as the format word (Program
+   Manager answers the instance an item of its started), takes the DDE
+   messages that come in a loop of PeekMessage, then posts
+   WM_DDE_TERMINATE and deletes its atoms. Program Manager's data (status
+   3000h, CF_TEXT): GETICON the icon (+4 width, +6 height, +8 planes, +9
+   bits per pixel, +0Ah the AND mask's offset, +0Eh the XOR image's, from
+   the block's start; CreateIcon makes it), GETDESCRIPTION the item's
+   description (the window's title then), GETWORKINGDIR its working
+   directory. A program started otherwise (File > Run) gets NACKs. ---- */
+static const char *const dde_names[5] = { "SHELL", "APPPROPERTIES", "GETICON", "GETDESCRIPTION", "GETWORKINGDIR" };
+static ATOM dde_atom[5];
+static HWND dde_srv;
+static int dde_answers;
+static BOOL dde_asking;
+
+static void dde_data(LPARAM lp)
+{
+    HGLOBAL h = (HGLOBAL)LOWORD(lp);
+    ATOM item = (ATOM)HIWORD(lp);
+    BYTE FAR *d = h ? (BYTE FAR *)GlobalLock(h) : NULL;
+    WORD status;
+    if (!d)
+        return;
+    status = *(WORD FAR *)d;
+    if (item == dde_atom[2] && GlobalSize(h) >= 18) {
+        DWORD oa = *(DWORD FAR *)(d + 10), ox = *(DWORD FAR *)(d + 14);
+        if (oa < GlobalSize(h) && ox < GlobalSize(h)) {
+            HICON i = CreateIcon(hinst, *(WORD FAR *)(d + 4), *(WORD FAR *)(d + 6), d[8], d[9],
+                                 d + (WORD)oa, d + (WORD)ox);
+            if (i)
+                box_icon = i;
+        }
+    } else if (item == dde_atom[3] && d[4]) {
+        lstrcpyn(title, (LPCSTR)(d + 4), sizeof title);
+        SetWindowText(hwnd, title);
+    } else if (item == dde_atom[4])
+        lstrcpyn(dde_dir, (LPCSTR)(d + 4), sizeof dde_dir);
+    GlobalUnlock(h);
+    if (status & 0x8000)                /* fAckReq */
+        PostMessage(dde_srv, WM_DDE_ACK, (WPARAM)hwnd, MAKELONG(0x8000, item));
+    if (status & 0x2000)                /* fRelease */
+        GlobalFree(h);
+}
+
+static void dde_message(UINT msg, WPARAM wp, LPARAM lp)
+{
+    char t[20];
+    if (!dde_asking)
+        return;
+    if (msg == WM_DDE_ACK && !dde_srv) {
+        /* an answer to the INITIATE: the topic must be ours */
+        if (HIWORD(lp) && GlobalGetAtomName((ATOM)HIWORD(lp), t, sizeof t)) {
+            AnsiUpper(t);
+            if (!lstrcmp(t, dde_names[1]))
+                dde_srv = (HWND)wp;
+        }
+    } else if ((HWND)wp == dde_srv && msg == WM_DDE_DATA) {
+        dde_data(lp);
+        dde_answers++;
+    } else if ((HWND)wp == dde_srv && msg == WM_DDE_ACK)
+        dde_answers++;                  /* (a NACK: our own icon stays) */
+}
+
+static void dde_ask(void)
+{
+    MSG m;
+    int i, n;
+    for (i = 0; i < 5; i++)
+        dde_atom[i] = GlobalAddAtom(dde_names[i]);
+    dde_srv = 0;
+    dde_answers = 0;
+    dde_asking = TRUE;
+    SendMessage((HWND)0xFFFF, WM_DDE_INITIATE, (WPARAM)hwnd, MAKELONG(dde_atom[0], dde_atom[1]));
+    if (dde_srv) {
+        for (i = 2; i < 5; i++)
+            PostMessage(dde_srv, WM_DDE_REQUEST, (WPARAM)hwnd, MAKELONG((WORD)hinst, dde_atom[i]));
+        /* (3.1: about 16 rounds of PeekMessage for the DDE messages) */
+        for (n = 0; n < 64 && dde_answers < 3; n++)
+            while (PeekMessage(&m, hwnd, WM_DDE_FIRST, WM_DDE_LAST, PM_REMOVE)) {
+                TranslateMessage(&m);
+                DispatchMessage(&m);
+            }
+        PostMessage(dde_srv, WM_DDE_TERMINATE, (WPARAM)hwnd, 0);
+    }
+    dde_asking = FALSE;
+    for (i = 0; i < 5; i++)
+        GlobalDeleteAtom(dde_atom[i]);
+}
+
 static void paint_rects(const RECT *rc);
 
 static void update(LPARAM rec)
@@ -999,6 +1096,15 @@ static void paint(void)
 {
     PAINTSTRUCT ps;
     BeginPaint(hwnd, &ps);
+    /* the icon: the class has none, WINOA386 draws it (3.1's import
+       trace: the desktop behind it through DefWindowProc's
+       WM_ICONERASEBKGND, then DrawIcon at 0,0 with Program Manager's icon,
+       or its own; WM_ERASEBKGND is left alone meanwhile) */
+    if (IsIconic(hwnd)) {
+        DefWindowProc(hwnd, WM_ICONERASEBKGND, (WPARAM)ps.hdc, 0);
+        if (box_icon)
+            DrawIcon(ps.hdc, 0, 0, box_icon);
+    }
     /* (a box windowed from the start: nothing painted before the VM's
        first display event, as Windows 3.1's WINOA386, whose first
        WM_PAINT is BeginPaint and EndPaint alone; a PaintScreen before
@@ -1968,6 +2074,18 @@ LRESULT FAR PASCAL WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_PAINT:
         paint();
         return 0;
+    case WM_ERASEBKGND:
+        if (IsIconic(h))
+            return 1;
+        break;
+    case WM_QUERYDRAGICON:
+        return (LRESULT)(WORD)box_icon;
+    case WM_DDE_INITIATE:
+    case WM_DDE_TERMINATE:
+    case WM_DDE_ACK:
+    case WM_DDE_DATA:
+        dde_message(msg, wp, lp);
+        return 0;
     case WM_GETMINMAXINFO:
         get_minmax((MINMAXINFO FAR *)lp);
         return 0;
@@ -2233,7 +2351,7 @@ int PASCAL WinMain(HINSTANCE hi, HINSTANCE hprev, LPSTR cmd, int show)
         wc.cbClsExtra = 0;
         wc.cbWndExtra = 4;          /* the VM's handle (switching) */
         wc.hInstance = hi;
-        wc.hIcon = LoadIcon(hi, MAKEINTRESOURCE(1));
+        wc.hIcon = NULL;            /* (drawn at WM_PAINT: paint) */
         wc.hCursor = LoadCursor(NULL, IDC_ARROW);
         wc.hbrBackground = GetStockObject(BLACK_BRUSH);
         wc.lpszMenuName = NULL;
@@ -2287,6 +2405,8 @@ int PASCAL WinMain(HINSTANCE hi, HINSTANCE hprev, LPSTR cmd, int show)
     eps.WindHand = (WORD)hwnd;
     SetScrollRange(hwnd, SB_HORZ, 0, 0, FALSE);
     SetScrollRange(hwnd, SB_VERT, 0, 0, FALSE);
+    box_icon = LoadIcon(hi, MAKEINTRESOURCE(1));
+    dde_ask();                          /* (3.1: before the control menu) */
     build_menu();
     allowclose = (pif.d386[D386_F0] & 0x01) != 0;
     ShowWindow(hwnd, SW_SHOWMINNOACTIVE);

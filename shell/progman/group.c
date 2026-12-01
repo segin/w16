@@ -1432,6 +1432,8 @@ BOOL group_open_selected(HWND hwnd)
         return FALSE;
     /* run the program from its own path, in the working directory */
     ok = pm_exec(g_frame, ip.cmd, ip.dir, ip.minimized, FALSE);
+    if (ok)
+        dde_launched(pm_last_inst, &ip);    /* (WINOA386 asks for these) */
     itemprops_free(&ip);
     if (ok && g_minonrun)
         ShowWindow(g_frame, SW_MINIMIZE);
@@ -2370,7 +2372,8 @@ void group_run_all(HWND hwnd)
         got = group_get_props(hwnd, &ip);
         g->sel = keep;
         if (got) {
-            pm_exec(g_frame, ip.cmd, ip.dir, ip.minimized, FALSE);
+            if (pm_exec(g_frame, ip.cmd, ip.dir, ip.minimized, FALSE))
+                dde_launched(pm_last_inst, &ip);
             itemprops_free(&ip);
         }
         if ((g = grp_of(hwnd)) != NULL && zindex(g, keep) < 0)

@@ -429,6 +429,8 @@ static LPSTR groups_text(void)
     return s;
 }
 
+static BOOL answer_props(HWND frame, HWND client, WORD inst, ATOM item, const char *name);
+
 static void answer_request(HWND frame, HWND client, WORD fmt, ATOM item)
 {
     char name[256];                     /* atom names are at most 255 */
@@ -440,6 +442,8 @@ static void answer_request(HWND frame, HWND client, WORD fmt, ATOM item)
 
     name[0] = 0;                        /* (an atom that is no atom) */
     GlobalGetAtomName(item, name, sizeof name);
+    if (answer_props(frame, client, fmt, item, name))
+        return;
     if (fmt == CF_TEXT) {
         if (!s_icmp(name, "Groups") || !s_icmp(name, "Progman"))
             text = groups_text();
@@ -479,6 +483,137 @@ static void answer_request(HWND frame, HWND client, WORD fmt, ATOM item)
     }
 }
 
+/* ---- the programs started from items: their properties for WINOA386
+   (topic APPPROPERTIES). Observed on Windows 3.1 (WINOA386's import
+   trace, tests/woaobs.sh with DB1's DDE questions): Program Manager
+   answers WM_DDE_INITIATE for app "Shell" (any case) and topic
+   APPPROPERTIES; a WM_DDE_REQUEST whose format word is the instance of a
+   program it started from an item gets WM_DDE_DATA (status 3000h:
+   fResponse and fRelease; format CF_TEXT) for GETICON (the item's icon:
+   +4 width, +6 height, +8 planes, +9 bits per pixel, +0Ah and +0Eh the
+   offsets of the AND mask and the XOR image from the block's start, 12h
+   and 92h for VGA's 32 x 32 icon, then the bits as the display keeps
+   them), GETDESCRIPTION (the item's description) and GETWORKINGDIR (its
+   working directory, "" for none); any other format word (CF_TEXT, a
+   program started from File > Run) gets a NACK (status 0). Asked again
+   later, the same answers come. ---- */
+#define NLAUNCH 8
+static struct {
+    HINSTANCE inst;
+    LPSTR desc, dir;
+    HICON icon;                         /* a copy of the item's */
+} launched[NLAUNCH];
+static int nlaunch;
+
+void dde_launched(HINSTANCE inst, const itemprops FAR *ip)
+{
+    int i;
+    if ((UINT)inst <= 32)
+        return;
+    for (i = 0; i < NLAUNCH && launched[i].inst != inst; i++)
+        ;
+    if (i == NLAUNCH)
+        i = nlaunch++ % NLAUNCH;
+    mem_free(launched[i].desc);
+    mem_free(launched[i].dir);
+    if (launched[i].icon)
+        DestroyIcon(launched[i].icon);
+    launched[i].inst = inst;
+    launched[i].desc = s_dup(ip->desc ? ip->desc : "");
+    launched[i].dir = s_dup(ip->dir ? ip->dir : "");
+    launched[i].icon = ip->icon ? CopyIcon(g_hinst, ip->icon) : NULL;
+}
+
+/* an icon as 3.1's Program Manager hands it over: from the icon's own
+   block (USER's CURSORICONINFO: hot spot, width, height, the AND mask's
+   bytes a line, planes, bits per pixel; the AND mask, then the XOR
+   image, plane after plane) */
+static HGLOBAL icon_block(HICON icon)
+{
+    const BYTE FAR *ic = icon ? (const BYTE FAR *)GlobalLock((HGLOBAL)icon) : NULL;
+    HGLOBAL h;
+    BYTE FAR *p;
+    WORD cx, cy, wb, andsize, xorsize, k;
+    BYTE planes, bpp;
+    if (!ic)
+        return 0;
+    cx = *(const WORD FAR *)(ic + 4);
+    cy = *(const WORD FAR *)(ic + 6);
+    wb = *(const WORD FAR *)(ic + 8);
+    planes = ic[10];
+    bpp = ic[11];
+    andsize = wb * cy;
+    xorsize = (WORD)(((cx * bpp + 15) / 16) * 2) * cy * planes;
+    h = GlobalAlloc(GMEM_MOVEABLE | GMEM_DDESHARE, 18L + andsize + xorsize);
+    p = h ? (BYTE FAR *)GlobalLock(h) : NULL;
+    if (p) {
+        p[0] = 0x00;                    /* fResponse | fRelease */
+        p[1] = 0x30;
+        *(WORD FAR *)(p + 2) = CF_TEXT;
+        *(WORD FAR *)(p + 4) = cx;
+        *(WORD FAR *)(p + 6) = cy;
+        p[8] = planes;
+        p[9] = bpp;
+        *(DWORD FAR *)(p + 10) = 18;
+        *(DWORD FAR *)(p + 14) = 18L + andsize;
+        for (k = 0; k < andsize + xorsize; k++)
+            p[18 + k] = ic[12 + k];
+        GlobalUnlock(h);
+    } else if (h) {
+        GlobalFree(h);
+        h = 0;
+    }
+    GlobalUnlock((HGLOBAL)icon);
+    return h;
+}
+
+static HGLOBAL text_block(const char FAR *t)
+{
+    WORD n = s_len(t), k;
+    HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE | GMEM_DDESHARE, (DWORD)n + 5);
+    BYTE FAR *p = h ? (BYTE FAR *)GlobalLock(h) : NULL;
+    if (!p) {
+        if (h)
+            GlobalFree(h);
+        return 0;
+    }
+    p[0] = 0x00;
+    p[1] = 0x30;
+    *(WORD FAR *)(p + 2) = CF_TEXT;
+    for (k = 0; k <= n; k++)
+        p[4 + k] = t[k];
+    GlobalUnlock(h);
+    return h;
+}
+
+/* a request of topic APPPROPERTIES: TRUE if the item is one of its */
+static BOOL answer_props(HWND frame, HWND client, WORD inst, ATOM item, const char *name)
+{
+    int i, which;
+    HGLOBAL h = 0;
+    if (!s_icmp(name, "GETICON"))
+        which = 0;
+    else if (!s_icmp(name, "GETDESCRIPTION"))
+        which = 1;
+    else if (!s_icmp(name, "GETWORKINGDIR"))
+        which = 2;
+    else
+        return FALSE;
+    for (i = 0; i < NLAUNCH; i++)
+        if (launched[i].inst && (WORD)launched[i].inst == inst)
+            break;
+    if (i < NLAUNCH)
+        h = which == 0 ? icon_block(launched[i].icon)
+          : text_block(which == 1 ? launched[i].desc : launched[i].dir);
+    if (!h || !PostMessage(client, WM_DDE_DATA, (WPARAM)frame, MAKELPARAM(h, item))) {
+        if (h)
+            GlobalFree(h);
+        if (!PostMessage(client, WM_DDE_ACK, (WPARAM)frame, MAKELPARAM(0, item)))
+            GlobalDeleteAtom(item);
+    }
+    return TRUE;
+}
+
 /* ---- the messages ---- */
 
 LRESULT dde_message(HWND frame, UINT msg, WPARAM wp, LPARAM lp)
@@ -495,6 +630,10 @@ LRESULT dde_message(HWND frame, UINT msg, WPARAM wp, LPARAM lp)
         if ((!app[0] || !s_icmp(app, "PROGMAN")) && (!topic[0] || !s_icmp(topic, "PROGMAN")))
             SendMessage((HWND)wp, WM_DDE_ACK, (WPARAM)frame,
                         MAKELPARAM(GlobalAddAtom("PROGMAN"), GlobalAddAtom("PROGMAN")));
+        /* (WINOA386's questions: above) */
+        if ((!app[0] || !s_icmp(app, "Shell")) && topic[0] && !s_icmp(topic, "APPPROPERTIES"))
+            SendMessage((HWND)wp, WM_DDE_ACK, (WPARAM)frame,
+                        MAKELPARAM(GlobalAddAtom("Shell"), GlobalAddAtom("APPPROPERTIES")));
         return 0;
     case WM_DDE_EXECUTE: {
         HGLOBAL h = (HGLOBAL)HIWORD(lp);

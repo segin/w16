@@ -103,6 +103,8 @@ static void exec_error(HWND owner, BOOL run, int ids, const char FAR *arg)
 
 static BOOL exec_here(HWND owner, const char FAR *cmd, BOOL minimized, BOOL run);
 
+HINSTANCE pm_last_inst;                 /* the instance the last pm_exec started */
+
 extern int __cdecl dos_getcwd(int drive, char FAR *buf);
 extern int __cdecl dos_getdrive(void);
 
@@ -193,6 +195,7 @@ static BOOL exec_here(HWND owner, const char FAR *cmd, BOOL minimized, BOOL run)
         }
     }
     r = (UINT)ShellExecute(owner, NULL, line, *params ? params : NULL, rdir, show);
+    pm_last_inst = r > 32 ? (HINSTANCE)r : 0;
     if (rdir)
         mem_free(rdir);
     if (r == 31) {
