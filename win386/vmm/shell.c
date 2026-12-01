@@ -118,11 +118,13 @@ struct hk { u8 scan; u32 shift; u32 code; };
 #define HK_ALTTAB   2
 #define HK_ALTESC   3
 #define HK_CTRLESC  4
+#define HK_ALTSPACE 5
 static const struct hk hks[] = {
     { 0x1C, 0x00070004, HK_ALTENTER },
     { 0x0F, 0x00070004, HK_ALTTAB },
     { 0x01, 0x00070004, HK_ALTESC },
     { 0x01, 0x00070002, HK_CTRLESC },
+    { 0x39, 0x00070004, HK_ALTSPACE },
 };
 static u32 switch_key;                  /* the switching key being acted on (function 10h) */
 static u32 switch_wnd;                  /* function 10h's first ECX */
@@ -212,6 +214,18 @@ void __cdecl shell_hot_key(struct svcregs *r)
         s->hk_pending = 0;
         return;
     }
+    if (!(sh_of(v)->flags & SHELL_WINDOWED) && r->edx == HK_ALTSPACE) {
+        /* Alt+Space in a full-screen VM: the program's (UNVERIFIED what
+         * Windows 3.1 does there) */
+        struct svcregs k;
+        memset(&k, 0, sizeof(k));
+        k.eax = r->ebx;
+        k.ebx = VMH(v);
+        k.ecx = 4;
+        vxd_service_call(0x000D, 0x05, &k);     /* VKD_Reflect_Hot_Key */
+        sh_of(v)->hk_pending = 0;
+        return;
+    }
     if ((sh_of(v)->flags & SHELL_WINDOWED) && r->edx == HK_ALTESC) {
         /* Alt+Esc in a window: nothing (Windows 3.1: the MS-DOS Prompt's
          * window stayed active, the screen as it was; UNVERIFIED whether
@@ -222,7 +236,8 @@ void __cdecl shell_hot_key(struct svcregs *r)
     if (sh_of(v)->flags & SHELL_WINDOWED) {
         /* in a window (Windows 3.1: Alt+Tab from the MS-DOS Prompt's
          * window showed USER's switch box over Windows; let go, Program
-         * Manager active): the keys are Windows', as Ctrl+Esc's above -
+         * Manager active; Alt+Space opened the window's control menu, as
+         * for any window): the keys are Windows', as Ctrl+Esc's above -
          * the System VM gets the keyboard, Alt down and the key's press,
          * and USER switches. UNVERIFIED how Windows 3.1 does it */
         static const u8 alt_down = 0x38;
@@ -724,7 +739,7 @@ void shell_api(struct cregs *r)
     struct shvm *s;
     r->eflags &= ~EFL_CF;
     if (fn != 0x0C && dpmi_verbose)
-        trace("SHELL: %x eax %x ebx %x ecx %x esi %x edi %x\n", fn, r->eax, r->ebx, r->ecx, r->esi, r->edi);
+        trace("SHELL: %x eax %x ebx %x ecx %x edx %x esi %x edi %x\n", fn, r->eax, r->ebx, r->ecx, r->edx, r->esi, r->edi);
     switch (fn) {
     case 0x00:                          /* the version */
         SETW(r->eax, 0x030A);
@@ -789,6 +804,23 @@ void shell_api(struct cregs *r)
                 s->flags2 = AX(r);
                 return;
             }
+            /* Settings' OK (Windows 3.1's WINOA386 under w16's SHELL,
+             * tests/woaobs.sh -s, one change at a time): (AX 110h, CX its
+             * DS) every time; (AX 1, CX its DS) with Background on; the
+             * priorities changed: (AX the background one, CX the
+             * foreground one, here 32h, C8h), then function 7 with the
+             * status. None of these is the display: AX 0 and 1 are (to
+             * full screen and to a window); a background priority of 1 is
+             * taken for the window's (UNVERIFIED what 3.1's SHELL makes
+             * of each) */
+            if (AX(r) > 1) {
+                struct vm *pv = s->vm;
+                if (AX(r) != 0x110 && AX(r) <= 10000 && CX(r) >= 1 && CX(r) <= 10000) {
+                    pv->prio_bg = AX(r);
+                    pv->prio_fg = CX(r);
+                }
+                return;
+            }
             s->flags = AX(r);
             if ((old ^ s->flags) & SHELL_WINDOWED)
                 vdd_window(s->vm, (s->flags & SHELL_WINDOWED) != 0);
@@ -796,8 +828,38 @@ void shell_api(struct cregs *r)
         }
         return;
     case 0x07:                          /* the block's status word */
-        if ((s = sh_of(vm_of(r->ebx))) != NULL && lin_user_ok(s->block, 2, 1))
-            *(u16 *)s->block = (u16)((*(u16 *)s->block & ~0x000Fu) | (AX(r) & 0x000F));
+        /* its bits as the block's +00h byte: 01h Exclusive, 02h
+         * Background, 04h windowed (3.1's WINOA386: 7 at a window, 5
+         * and 7 after Settings turned Exclusive and Background on, 3
+         * full screen with both); 10h while Edit > Mark holds the
+         * window (14h) */
+        if ((s = sh_of(vm_of(r->ebx))) != NULL) {
+            if (lin_user_ok(s->block, 2, 1))
+                *(u16 *)s->block = (u16)((*(u16 *)s->block & ~0x001Fu) | (AX(r) & 0x001F));
+            s->pif_excl = (AX(r) & 1) != 0;
+            s->vm->background = (AX(r) & 2) != 0;
+            sh_mode(s);
+        }
+        return;
+    case 0x12:                          /* end the VM's program */
+        /* Close on a box whose PIF allows Close When Active, after its
+         * "Application still active" box (3.1's WINOA386 under w16's
+         * SHELL: AX 10h, then functions 5 and 4, no event 418h waited
+         * for): the VM stops here; WINOA386 destroys it (UNVERIFIED
+         * what Windows 3.1's SHELL does and returns) */
+        if ((v = vm_of(r->ebx)) != NULL && v != &sysvm && (s = sh_of(v)) != NULL && (AX(r) & 0x10)) {
+            s->ended_posted = 1;
+            if (!v->ended) {
+                v->ended = 1;
+                if (vm_focus == v) {
+                    focus3(&sysvm, 0, 1);
+                    vm_set_focus(&sysvm);
+                }
+                suspend_vm(v);
+                vxd_send(VM_NOT_EXECUTEABLE, v, 2, 0, 0);
+            }
+        }
+        r->eax = 0;
         return;
     case 0x15: {                        /* WINOA386's window, for the VM just created */
         /* which VM: EBX the VM's handle (w16's WINOA386), else the one

@@ -1,0 +1,108 @@
+; the windowed MS-DOS Prompt's control menu, Settings, scroll bars and
+; maximise (boot-test case win386woamenu): the prompt full screen from
+; Program Manager, Alt+Enter to a window, WM.COM's 80 x 25 screen (cursor
+; hidden), the control menu and its Edit submenu, the Settings dialog,
+; the window made smaller (scroll bars) and scrolled with Edit > Scroll,
+; maximised and restored, Exclusive turned on in Settings and the dialog
+; opened again, EXIT
+sleep 4
+key Right
+key Right
+key Right
+key Right
+sleep 1
+key Return
+sleep 15
+typex c:\wm 3 h
+key Return
+sleep 5
+key alt+Return
+sleep 8
+shot 01-window
+key alt+space
+sleep 3
+shot 02-menu
+key e
+sleep 3
+shot 03-edit
+key Escape
+sleep 1
+key Escape
+sleep 1
+key Escape
+sleep 2
+key alt+space
+sleep 2
+key t
+sleep 4
+shot 04-settings
+key Escape
+sleep 3
+key alt+space
+sleep 2
+key s
+sleep 1
+key Down
+key Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up
+key Return
+sleep 2
+key alt+space
+sleep 2
+key s
+sleep 1
+key Right
+key Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left
+key Return
+sleep 4
+shot 05-small
+key alt+space
+sleep 2
+key e
+sleep 1
+key l
+sleep 2
+key Down
+sleep 1
+key Down
+sleep 1
+key Right
+sleep 2
+shot 06-scrolled
+key Next
+sleep 1
+key End
+sleep 2
+shot 07-scrollend
+key Escape
+sleep 2
+key alt+space
+sleep 2
+key x
+sleep 4
+shot 08-max
+key alt+space
+sleep 2
+key r
+sleep 4
+shot 09-restored
+key alt+space
+sleep 2
+key t
+sleep 4
+key alt+x
+sleep 1
+key Return
+sleep 4
+key alt+space
+sleep 2
+key t
+sleep 4
+shot 10-exclusive
+key Escape
+sleep 3
+typex q
+sleep 2
+typex exit
+key Return
+sleep 10
+shot 11-end

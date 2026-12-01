@@ -18,8 +18,86 @@ BEGIN
     CONTROL "OK", IDOK, "BUTTON", BS_DEFPUSHBUTTON | WS_CHILD | WS_VISIBLE | WS_TABSTOP, 87, 20, 32, 11
 END
 
+/* the Edit popup of the control menu (Windows 3.1's items, ids and
+   texts as its system menu shows them: tests/woaobs.sh, DB1) */
+IDM_EDIT MENU
+BEGIN
+    MENUITEM "Mar&k", IDM_MARK
+    MENUITEM "Cop&y\tEnter", IDM_COPY
+    MENUITEM "&Paste", IDM_PASTE
+    MENUITEM "Scro&ll", IDM_SCROLL
+END
+
+/* Settings (the control menu's Settings...): Windows 3.1's dialog as
+   DB1 measured it on its screen (tests/woaobs.sh: the controls' ids,
+   styles, order and rectangles; MS Sans Serif 8 bold, whose dialog base
+   units are 7 x 13: every rectangle maps back exactly). The dialog's
+   window came at 16,43, 343 x 258, the box's client area's corner at
+   8,23: no x in units of 7/4 gives that 13-pixel offset of its client
+   area, so it comes a pixel to the left (UNVERIFIED how 3.1 places it) */
+IDD_SETTINGS DIALOG 7, 27, 190, 141
+STYLE DS_MODALFRAME | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
+FONT 8, "MS Sans Serif"
+BEGIN
+    CONTROL "OK", IDOK, "Button", 0x50030001, 55, 120, 32, 14
+    CONTROL "Cancel", IDCANCEL, "Button", 0x50010000, 97, 120, 32, 14
+    CONTROL "Display Options", 2000, "Button", 0x50020007, 10, 11, 75, 45
+    CONTROL "&Window", IDC_WINDOW, "Button", 0x50030004, 15, 23, 64, 12
+    CONTROL "F&ull Screen", IDC_FULLSCREEN, "Button", 0x50000004, 15, 35, 64, 12
+    CONTROL "Tasking Options", 3000, "Button", 0x50020007, 10, 62, 75, 43
+    CONTROL "E&xclusive", IDC_EXCLUSIVE, "Button", 0x50030002, 15, 75, 54, 12
+    CONTROL "&Background", IDC_BACKGROUND, "Button", 0x50010002, 15, 87, 57, 12
+    CONTROL "Special", 4000, "Button", 0x50020007, 92, 62, 83, 33
+    CONTROL "&Terminate...", IDC_TERMINATE, "Button", 0x50030000, 106, 74, 57, 14
+    CONTROL "Priority", 5000, "Button", 0x50020007, 93, 11, 83, 45
+    CONTROL "&Foreground:", 6000, "Static", 0x50020000, 97, 24, 44, 10
+    CONTROL "", IDC_FGPRIO, "Edit", 0x50830000, 143, 23, 28, 12
+    CONTROL "B&ackground:", 7000, "Static", 0x50020000, 97, 39, 44, 10
+    CONTROL "", IDC_BGPRIO, "Edit", 0x50810000, 143, 38, 28, 12
+END
+
+/* Terminate's warning (3.1's, DB1: its window at 24,32, 343 x 296; the
+   stop icon) */
+IDD_TERMINATE DIALOG 12, 20, 190, 164
+STYLE DS_MODALFRAME | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
+FONT 8, "MS Sans Serif"
+BEGIN
+    CONTROL "WARNING!", 100, "Static", 0x50020000, 32, 10, 168, 10
+    CONTROL "Use the Terminate button only as a last resort", 200, "Static", 0x50020000, 32, 20, 168, 10
+    CONTROL "to quit an application that has stopped", 300, "Static", 0x50020000, 32, 30, 168, 10
+    CONTROL "responding to the system.", 400, "Static", 0x50020000, 32, 40, 168, 10
+    CONTROL "To quit an application, use the application's", 500, "Static", 0x50020000, 32, 55, 168, 10
+    CONTROL "quit or exit command.", 600, "Static", 0x50020000, 32, 65, 168, 10
+    CONTROL "*", 900, "Static", 0x50020000, 32, 80, 8, 10
+    CONTROL "Choose Cancel to return to your non-", 910, "Static", 0x50020000, 40, 80, 160, 10
+    CONTROL "Windows application.", 920, "Static", 0x50020000, 40, 90, 160, 10
+    CONTROL "*", 930, "Static", 0x50020000, 32, 105, 8, 10
+    CONTROL "Choose the OK button to terminate this", 940, "Static", 0x50020000, 40, 105, 160, 10
+    CONTROL "application. You will lose any unsaved", 950, "Static", 0x50020000, 40, 115, 160, 10
+    CONTROL "information in this application.", 960, "Static", 0x50020000, 40, 125, 160, 10
+    CONTROL "", 970, "Static", 0x50000003, 7, 14, 18, 20
+    CONTROL "Cancel", IDCANCEL, "Button", 0x50030001, 99, 144, 32, 14
+    CONTROL "OK", IDOK, "Button", 0x50010000, 59, 144, 32, 14
+END
+
 STRINGTABLE
 BEGIN
+    /* the control menu's items: the standard ones without their
+       accelerators (3.1: "&Close", no "Alt+F4") */
+    0xF120          "&Restore"
+    0xF010          "&Move"
+    0xF000          "&Size"
+    0xF020          "Mi&nimize"
+    0xF030          "Ma&ximize"
+    0xF060          "&Close"
+    IDS_EDIT        "&Edit"
+    IDM_SETTINGS    "Se&ttings..."
+    IDM_FONTS       "&Fonts..."
+    IDS_MARK        "Mark"
+    IDS_SCROLL      "Scroll"
+    IDS_SELECT      "Select"
+    IDS_CLOSEACTIVE "Application still active.\n\nChoose OK to end it."
+
     IDS_QUITFIRST   "Application still active.\n\nQuit the application before quitting w16."
     IDS_STILLACTIVE "Application still active.\n\nQuit the application before quitting w16."
     IDS_NOFILE      "Cannot find file.\n\nCheck to ensure the path and filename are correct."

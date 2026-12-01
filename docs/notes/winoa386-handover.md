@@ -176,3 +176,89 @@ the PIF's own title. Two causes:
   windowed PIF made with tools/mkpif.py from the reference's DOSPRMPT.PIF,
   File > Run it, VER): the window must show text and equal Microsoft's
   WINOA386's (caret allowed); DOSBox-X was checked by hand (equal too).
+
+### The windowed box's menu, sizing, scroll bars, Edit, Settings, Fonts (the user's report, 2026-12-01)
+
+The user: no control-menu items of 3.1's (Settings, Edit, Fonts), no
+scroll bars, the window could be sized past the DOS screen. Work in two
+stages: (1) control menu, Settings, sizing limits, scroll bars; (2)
+Edit (Mark, Copy, Paste, Scroll) and Fonts. Facts: ARCHITECTURE.md 12.11
+"The window" (kept there, not here).
+
+How it was observed (all at run time, nothing of Microsoft's files read):
+- `tests/woaobs.sh [-w] [-W] [-s] [-k] OUT SCRIPT` (scripts in
+  `tests/scripts/woaobs/`): 3.1 in DOSBox-X with C:\WINPR.PIF (the
+  reference's DOSPRMPT.PIF made windowed), WM.COM (`tests/dos/wm.asm`:
+  text modes of 25/28/43/50 rows, each cell telling where it is), GV1.COM,
+  CB1.EXE (clipboard) and DB1.EXE (`tests/apps/db1.c`: the box window's
+  class, style, rectangles, scroll ranges, WM_GETMINMAXINFO answer, every
+  system-menu item's id, state and text, and its dialogs' controls,
+  logged whenever they change: OUT/db1.log). `-w` w16's WINOA386, `-W`
+  w16's WIN386, `-s` w16's WIN386 with `vmmtrace=1` (SHELL's calls in
+  OUT/com1.txt: how Microsoft's WINOA386 drives SHELL), `-k` w16's
+  KRNL386 for `-i "w16:trace=USER.*" -i w16:tracefrom=WINOLDAP -i
+  w16:int21log=1` (Microsoft's WINOA386's USER calls in OUT/w16dbg.log;
+  with `traceret=1` the session hung after the first dialog; without it
+  some runs still stopped early: enough for the menu, the scroll calls
+  and the Settings dialog).
+- Helpers kept out of the repository (rewrite as needed): a DB1 log
+  summariser (one line per change of the box window), a decoder of the
+  trace's `USER.n caller AX BX CX DX args...` lines (ordinals and
+  argument sizes from user/ordinals.txt; the first argument word is the
+  last parameter).
+
+Scripts: `tests/scripts/woaobs/woa*.txt` (menus, modes, scroll,
+scroll2, mark2, settings3, fonts, full, start). Close with Allow Close
+When Active was observed with a PIF whose 386 flags dword (+10h of the
+"WINDOWS 386 3.0" data) had bit 01h set (tools/mkpif.py has no setting
+for it: set the bit by hand into a copy and pass it with WOAOBS_PIF's
+tools or -f).
+
+**Stage 1: done** (boot-test case `win386woamenu`: 11 shots, 0 pixels
+from Microsoft's, with w16's WINOA386, WIN386 and VGA.3GR): class "tty";
+the control menu as 3.1 builds it; item states at WM_INITMENU;
+WM_GETMINMAXINFO; the maximised window trimmed; scroll bars, ranges,
+line, page, thumb (ScrollWindow), cursor tracking; Edit > Scroll and
+its keys; Settings and Terminate (templates to the pixel: base units 7
+x 13, the dialog class byte-aligned); Close with Allow Close When
+Active; Alt+Space in a windowed VM (SHELL hot key 5, reflected to the
+System VM); the keys stay Windows' while the window is moved or sized;
+w16's SHELL: function 7's Exclusive/Background bits, 6's priorities
+(AX background, CX foreground), 12h (end the program).
+
+Test run 2026-12-01 (29f4fe7 + the Mark commit, after a rebase on
+master 5a9a2bd): make test pass; the 77 cases tools/cases.py picks,
+0 failures.
+
+**Left (stage 2 and found on the way)**, in order:
+1. Mark and Copy by keyboard: done (2026-12-01, part `mark` of
+   win386woamenu, 0 pixels). Left: the mouse in Mark mode (and whether a
+   drag starts marking outside it), Shift+End/Page and Ctrl keys while
+   marking (3.1's answer not observed), scrolling to keep the block in
+   view, SHELL status 4 around the menu while marking (3.1 does it),
+   the clipboard compared (CB1's log: add it to the case).
+2. Paste: caption "Paste TITLE"; SHELL function 0Fh (EAX 0, ECX 18h, ESI
+   1Ch for 3 lines of 7 characters; the buffer's format is to be found:
+   run woamark2.txt with -s and dump ES:EDI/ESI in shell.c's trace); w16's
+   SHELL does not have 0Fh yet (VKD paste).
+3. Fonts: the dialog (template measured: ARCHITECTURE.md 12.11; base
+   units 7 x 13 again), the list from the DOS-box fonts (DOSAPP.FON and
+   the four *WOA.FON), WOAWinPreview and WOAFontPreview (pixels: compare
+   tests/scripts/woaobs/woafonts.txt's shots), the window resized for the
+   new font (10 x 18 from 632 x 344: 648 x 477; then 4 x 6: 256 x 172 -
+   the rule is not found yet), Save Settings on Exit and DOSAPP.INI.
+4. w16's WINOA386 with Microsoft's VGA.3GR paints black in DOSBox-X (the
+   same on master before this work): GR3 (`tests/grabber3.sh -r -x
+   tests/scripts/woaobs/...`) shows UpdateScreen clearing far fewer
+   changes (VDD function 4, ECX 0Dh against 212h) and PaintScreen
+   painting nothing; 3.1's WINOA386 has EPStatusFlags 00019088h and
+   stores the event (message, wParam, lParam) at its EXTPAINTSTRUC +48Ah
+   (its DS beyond the 242h bytes w16 knows): look there first.
+5. w16's VDD: a windowed VM that sets a mode (even mode 3), loads a font
+   (50 rows) or sets a graphics mode corrupts Windows' screen; 3.1 keeps
+   it in the window (graphics too) and stops a 320 x 200 one with "This
+   application cannot run in a window due to the way it uses the
+   display." and goes full screen.
+6. Program Manager's icon by DDE at start; 3.1's other function 6 calls
+   (110h, 1 with its DS) and what they mean; Alt+Space in a full-screen
+   VM (passed to the program now).

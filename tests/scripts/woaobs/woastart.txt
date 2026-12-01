@@ -1,0 +1,24 @@
+; the windowed MS-DOS Prompt started, VER typed, the control menu
+sleep 4
+key alt+f
+key r
+sleep 2
+typex c:\winpr.pif
+key Return
+sleep 15
+shot 01-window
+typex ver
+key Return
+sleep 4
+shot 02-ver
+key alt+space
+sleep 3
+shot 03-menu
+key Escape
+sleep 1
+key Escape
+sleep 2
+typex exit
+key Return
+sleep 6
+shot 04-end

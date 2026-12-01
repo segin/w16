@@ -401,6 +401,13 @@
 #              open (dosbox386x.txt), against Microsoft's WINOA386 and
 #              WIN386 (the icon, the banner and the "still active" box's
 #              branded text masked)
+#   win386woamenu  w16's WINOA386.MOD and WIN386 on Windows 3.1, the
+#              windowed MS-DOS Prompt (tests/scripts/input/dosbox386menu.txt,
+#              WM.COM's screen): the control menu and its Edit submenu,
+#              Settings, a smaller window's scroll bars, Edit > Scroll,
+#              maximise and restore, Exclusive set in Settings; Edit > Mark
+#              and Copy (dosbox386mark.txt); with w16's VGA.3GR, against
+#              Microsoft's three (the icon masked)
 #   win386w16dos  w16's install tree over Windows 3.1 with w16's WIN386.EXE
 #              (plain DOSBox, the user's set-up): the MS-DOS Prompt, VER and
 #              EXIT typed, as with Microsoft's (banner and cursor masked)
@@ -1370,7 +1377,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m rsrchandler strstack lbdir destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
+cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m rsrchandler strstack lbdir destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -3600,6 +3607,46 @@ serial1=file file:$out/win386audit-vxp.com1" timeout 400 "$root/tests/inputrun.s
         done
         if [ "$r" = ok ]; then echo "ok   win386woa: w16's WINOA386 switching and Exit Windows with a box open, as Microsoft's"
         else echo "FAIL win386woa: $r"; fails=$((fails + 1)); fi ;;
+    win386woamenu)
+        # the windowed box's control menu, Settings, scroll bars, Edit >
+        # Scroll and maximise (part menu), Edit > Mark and Copy (part mark)
+        # (ARCHITECTURE.md 12.11 "The window"): w16's WINOA386, WIN386 and
+        # VGA.3GR against Microsoft's, every shot 0 pixels but the
+        # minimised icon's place (w16's artwork). (w16's WINOA386 with
+        # Microsoft's VGA.3GR paints the window black in DOSBox-X but for
+        # what changes later: UNVERIFIED why)
+        k386=$root/.tools/ref/win31/cdrive/WINDOWS/SYSTEM/KRNL386.EXE
+        make -C "$root" -s build/dos/WM.COM >/dev/null
+        r=ok
+        for c in menu mark; do
+            scr=$root/tests/scripts/input/dosbox386$c.txt
+            if [ $c = menu ]; then
+                shots="01-window 02-menu 03-edit 04-settings 05-small 06-scrolled 07-scrollend 08-max 09-restored 10-exclusive 11-end"
+            else
+                shots="01-mark 02-moved 03-marked 04-editmenu 05-copied 06-escaped 07-end"
+            fi
+            set -- -r -p 386 -c "WIN /3 /B" -f "$k386=WINDOWS/SYSTEM/KRNL386.EXE" -f "$root/build/dos/WM.COM=WM.COM"
+            refrun woa$c-ref win386woamenu env DROPIN_NOREDIR=1 INPUTRUN_KEYDELAY=150 INPUTRUN_STAY=1 \
+                "$root/tests/inputrun.sh" -s -b 200 -t 400 "$scr" "$out/woa$c-ref" "$@"
+            rm -rf "$out/woa$c-w16"
+            DROPIN_NOREDIR=1 INPUTRUN_KEYDELAY=150 INPUTRUN_STAY=1 "$root/tests/inputrun.sh" -s -b 200 -t 400 "$scr" \
+                "$out/woa$c-w16" "$@" -f "$root/build/win386/WIN386.EXE=WINDOWS/SYSTEM/WIN386.EXE" \
+                -f "$root/build/dos/WINOA386.MOD=WINDOWS/SYSTEM/WINOA386.MOD" -f "$root/build/dos/VGA.3GR=WINDOWS/SYSTEM/VGA.3GR" \
+                > "$out/woa$c-w16.txt" 2>&1 || true
+            for s in $shots; do
+                a=$out/woa$c-w16/$s.png b=$out/woa$c-ref/$s.png
+                if [ ! -f "$a" ] || [ ! -f "$b" ]; then r="$c: no $s screen"; break; fi
+                m="rectangle 0,400 90,479"
+                magick "$a" -fill black -draw "$m" "$out/woa$c-a.png"
+                magick "$b" -fill black -draw "$m" "$out/woa$c-b.png"
+                n=$(magick compare -metric AE "$out/woa$c-a.png" "$out/woa$c-b.png" "$out/woa$c-$s-diff.png" 2>&1 >/dev/null || true)
+                n=${n%%[. ]*}
+                [ "${n:-1}" = 0 ] || { r="$c $s: $n pixels differ ($out/woa$c-$s-diff.png)"; break; }
+            done
+            [ "$r" = ok ] || break
+        done
+        if [ "$r" = ok ]; then echo "ok   win386woamenu: the windowed box's menu, Settings, scroll bars, maximise, Mark and Copy as Microsoft's WINOA386"
+        else echo "FAIL win386woamenu: $r"; fails=$((fails + 1)); fi ;;
     win386tree)
         # the user's report (2026-11-20): with w16's tree, WIN386, VGA.DRV
         # and VGA.3GR, Microsoft's WINOA386.MOD added, a DOS box did not go
