@@ -12,7 +12,9 @@
  * one (dir.N), the sorted one after LB_ADDSTRING of "zzz", "[aaa]",
  * "[-b-]", "_x" and "1a" (add.N), and of a sorted combo box after CB_DIR (cb.N); then the drive items
  * of LB_DIR with DDL_DRIVES | DDL_EXCLUSIVE, the first one only (drv.first:
- * the drives differ between set-ups). Run as the shell on 3.1 and with
+ * the drives differ between set-ups); then LB_DIR and CB_DIR with a spec
+ * that is no pointer (bad.*: what each returns, and the count after). Run
+ * as the shell on 3.1 and with
  * w16's USER, the logs equal (boot-test case lbdir).
  */
 #include <windows.h>
@@ -97,6 +99,20 @@ int __cdecl tmain(void)
         out(b);
         out("\"\r\n");
     }
+    /* a spec that is no pointer: 8870:F024, a GDT selector past the
+       GDT's end, as 7-Zip's File Manager (Win32, through Win32s) sends it
+       with its ComboBoxEx message CBEM_SETITEMA, WM_USER+5, which Win32s
+       passes on unchanged and a 16-bit combo box takes for CB_DIR (the
+       file manager runs on 3.1; w16's USER faulted reading the spec) */
+    out("OBS bad.lb=");
+    outhex((WORD)SendMessage(ub, LB_DIR, DDL_DIRECTORY, MAKELPARAM(0xF024, 0x8870)));
+    out("\r\nOBS bad.lbcount=");
+    outhex((WORD)SendMessage(ub, LB_GETCOUNT, 0, 0));
+    out("\r\nOBS bad.cb=");
+    outhex((WORD)SendMessage(cb, CB_DIR, 0, MAKELPARAM(0xF024, 0x8870)));
+    out("\r\nOBS bad.cbcount=");
+    outhex((WORD)SendMessage(cb, CB_GETCOUNT, 0, 0));
+    out("\r\n");
     DestroyWindow(top);
     /* the order the sorted boxes show, against lstrcmpi's and lstrcmp's */
     out("OBS cmpi.br=");
