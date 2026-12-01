@@ -321,10 +321,14 @@ static BOOL run_command(HWND frame, const char FAR *name, const args *a)
         ip.dir = s_dup(arg(a, 6));
         ip.iconpath = a->argc > 2 && arg(a, 2)[0] ? s_dup(arg(a, 2)) : NULL;
         ip.iconindex = arg_int(a, 3);
-        /* observed: x and y given, even empty (0), place the item */
-        ip.has_pos = a->argc >= 6;
+        /* observed: x and y given, even empty (0), place the item; but
+           x -1 is no position, whatever y (negpos.txt: -1,-1 and -1,40
+           placed side by side as without one; -2,-2 and 40,-1 kept).
+           7-Zip's installer (Win32, through Win32s) adds its two items
+           at -1,-1: w16 had them one over the other */
         ip.x = arg_int(a, 4);
         ip.y = arg_int(a, 5);
+        ip.has_pos = a->argc >= 6 && ip.x != -1;
         ip.hotkey = (WORD)arg_int(a, 7);
         ip.minimized = arg_int(a, 8) != 0;
         ip.icon = NULL;
