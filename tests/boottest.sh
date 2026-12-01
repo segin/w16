@@ -4978,8 +4978,21 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
                     r="$part: $(grep -m1 'FAIL' "$d.txt") ($d.txt)"
             fi ;;
         quirks)
+            # the known differences (docs/notes/lzexpand-handover.md: 3.1
+            # returns stale ring bytes after a second failure, expands from
+            # uninitialised buffers after a first read of 0 bytes, and its
+            # passes over 18-byte matches): both runs must finish these
+            # sections; their differing is printed, not failed (until
+            # 2026-12-01 it failed every run, a failure everyone learnt to
+            # ignore)
             "$root/tests/lzexpand/lzscen.sh" -m /S -o "$d" eof zero "long matches" > "$d.txt" 2>&1 || true
-            grep -q 'FAIL' "$d.txt" && r="quirks: $(grep -c FAIL "$d.txt") section(s) differ: $(grep FAIL "$d.txt" | sed 's/^== [^ ]* //; s/: FAIL.*//' | tr '\n' ' ')($d)" ;;
+            if grep -q 'FAIL (no log\|FAIL (Microsoft.s run did not\|did not finish' "$d.txt"; then
+                r="quirks: $(grep -m1 FAIL "$d.txt") ($d)"
+            elif ! grep -q '^== ' "$d.txt"; then
+                r="quirks: no result ($d.txt)"
+            elif grep -q 'FAIL' "$d.txt"; then
+                echo "     lzexpand@quirks: known differences: $(grep FAIL "$d.txt" | sed 's/^== [^ ]* //; s/: FAIL.*//' | tr '\n' ' ')($d)"
+            fi ;;
         esac
         if [ -n "$part" ]; then partdone "$r"
         elif [ "$r" = ok ]; then echo "ok   lzexpand"
@@ -5610,7 +5623,12 @@ print(max(sum(1 for x in range(160, 480) if im.getpixel((x, y)) == (0, 0, 170)) 
         set -- -i 'NonWindowsApp:SwapDisk=C:\WINDOWS\TEMP' \
             -f "$root/build/dos/TK77.EXE=TK77.EXE" -f "$root/build/dos/TK77D.COM=TK77D.COM"
         refrun $c-ref $c env INPUTRUN_STAY=1 "$root/tests/inputrun.sh" -b 30 -t 240 "$scr" "$out/$c-ref" -r "$@"
-        INPUTRUN_STAY=1 "$root/tests/inputrun.sh" -b 30 -t 240 "$scr" "$out/$c-w16" -r -w "$@" \
+        # (the restarted Program Manager's frame: its top two rows, 51 and
+        # 52, at times without their black line, on either side, after the
+        # restart: Microsoft's USER, the same stray repaint as woaref's in
+        # check(); left out of 03-restart, the -M of its match too)
+        wm="rectangle 0,50 639,53"
+        INPUTRUN_STAY=1 "$root/tests/inputrun.sh" -E "$out/$c-ref" -M "$wm" -b 30 -t 240 "$scr" "$out/$c-w16" -r -w "$@" \
             -f "$root/build/dos/WSWAP.EXE=WINDOWS/SYSTEM/WSWAP.EXE" \
             -f "$root/build/dos/DSWAP.EXE=WINDOWS/SYSTEM/DSWAP.EXE" \
             -f "$woa=WINDOWS/SYSTEM/WINOLDAP.MOD" > "$out/$c-w16.txt" 2>&1 || true
@@ -5625,7 +5643,9 @@ print(max(sum(1 for x in range(160, 480) if im.getpixel((x, y)) == (0, 0, 170)) 
             t)  magick "$a/$f.png" -fill black -draw 'rectangle 0,16 639,95' "$out/$c-a.png"
                 magick "$b/$f.png" -fill black -draw 'rectangle 0,16 639,95' "$out/$c-b.png"
                 n=$(magick compare -metric AE "$out/$c-a.png" "$out/$c-b.png" "$out/$c-$f-diff.png" 2>&1 >/dev/null || true) ;;
-            *)  n=$(magick compare -metric AE "$a/$f.png" "$b/$f.png" "$out/$c-$f-diff.png" 2>&1 >/dev/null || true) ;;
+            *)  magick "$a/$f.png" -fill black -draw "$wm" "$out/$c-a.png"
+                magick "$b/$f.png" -fill black -draw "$wm" "$out/$c-b.png"
+                n=$(magick compare -metric AE "$out/$c-a.png" "$out/$c-b.png" "$out/$c-$f-diff.png" 2>&1 >/dev/null || true) ;;
             esac
             n=${n%%[. ]*}
             [ "${n:-99999}" -le 40 ] || { r="$f: $n pixels differ"; break; }
@@ -6701,9 +6721,20 @@ open(sys.argv[1], "w", newline="\r\n").write("".join("Line %03d: the quick brown
         # pressed while held, raised when the pointer leaves, nothing done
         # on a release off the button); US26's log identical but for the
         # times and the number of SB_LINEDOWNs, which depend on how long
-        # the host held the button; and on w16 the arrow's repeats 200-250
-        # ms after the press, then 50-60 ms apart, none while the pointer
-        # was off it
+        # the host held the button; and on w16 the arrow's first repeat 200
+        # ms after the press (3 or 4 ticks of 55 ms as GetTickCount counts
+        # them, by where in a tick the press came: 160-250), then a tick
+        # apart (50-60 ms; on a loaded host a tick now and then missed, so
+        # at least 7 of the next 10 one tick, the others whole ticks, up to
+        # four: 164 seen), none
+        # while the pointer was off it. While the arrow is held (shots
+        # 09-11) the thumb's place depends on how many repeats the host's
+        # time gave, and the pointer over the arrow is there or not as the
+        # shot falls before or within a repeat's redraw (the driver takes
+        # it off while it draws under it): the bar below the up arrow and
+        # the pointer beside it are left out there (the rest compared;
+        # 2026-12-01, the thumb 14 rows apart and the pointer in one shot
+        # only, 116 pixels)
         scr=$root/tests/scripts/input/holdbtn.txt
         refrun holdbtn-ref holdbtn "$root/tests/inputrun.sh" -s -b 40 -t 250 "$scr" "$out/holdbtn-ref" -r \
             -f "$root/build/dos/US26.EXE=US26.EXE" -i 'boot:shell=C:\US26.EXE'
@@ -6723,7 +6754,9 @@ open(sys.argv[1], "w", newline="\r\n").write("".join("Line %03d: the quick brown
         else
             # the arrow's repeat times on w16
             t=$(awk '/^VSCROLL 1 /{split($5, a, "="); t = a[2] + 0; if (n) d[n] = t - p; p = t; n++}
-                END {ok = n > 12 && d[1] >= 190 && d[1] <= 250; for (i = 2; i <= 11; i++) if (d[i] < 50 || d[i] > 60) ok = 0
+                END {ok = n > 12 && d[1] >= 160 && d[1] <= 250; one = 0
+                     for (i = 2; i <= 11; i++) { if (d[i] >= 50 && d[i] <= 60) one++; else { k = int((d[i] + 27) / 55); if (k < 2 || k > 4 || d[i] - 55 * k > 6 || 55 * k - d[i] > 6) ok = 0 } }
+                     if (one < 7) ok = 0
                      g = 0; for (i = 2; i < n; i++) if (d[i] > 500) g = 1; print (ok && g) ? "ok" : "bad"}' "$out/holdbtn-w16.log")
             [ "$t" = ok ] || r="the arrow's repeats are not 200 ms then a tick apart, stopping off the arrow ($out/holdbtn-w16.log)"
         fi
@@ -6731,7 +6764,11 @@ open(sys.argv[1], "w", newline="\r\n").write("".join("Line %03d: the quick brown
             [ "$r" = ok ] || break
             s=$(basename "$g" .png)
             [ -f "$out/holdbtn-w16/$s.png" ] || { r="no $s"; break; }
-            n=$(magick compare -metric AE "$out/holdbtn-w16/$s.png" "$g" "$out/holdbtn-$s-diff.png" 2>&1 >/dev/null || true)
+            m="rectangle 0,0 0,0"
+            case $s in 09-*|10-*|11-*) m="rectangle 338,79 380,300" ;; esac
+            magick "$g" -fill black -draw "$m" "$out/holdbtn-a.png"
+            magick "$out/holdbtn-w16/$s.png" -fill black -draw "$m" "$out/holdbtn-b.png"
+            n=$(magick compare -metric AE "$out/holdbtn-b.png" "$out/holdbtn-a.png" "$out/holdbtn-$s-diff.png" 2>&1 >/dev/null || true)
             n=${n%% *}
             [ "$n" = 0 ] || r="$s: $n pixels differ ($out/holdbtn-$s-diff.png)"
         done
@@ -7774,19 +7811,27 @@ serial1=nullmodem server:127.0.0.1 port:$port" "$root/tests/inputrun.sh" "$@" -i
         # the cursor calls (CURREC.DRV in front of the driver) and a frame at
         # each timer message under a steady stream of moves and two stops
         # (tests/scripts/input/trailmove*.txt); tools/cr1stat.py --check:
-        # moves and ticks within 10%,
+        # the pointer's path within 2% (not the number of moves, which
+        # follows the host's load) and ticks within 10%,
         # the trail's length within one image (the tick's
         # phase against the frames), no positions missing from it, the same
-        # run-downs within a frame.
+        # run-downs within a frame. How many moves DOSBox makes of the
+        # stream (it adds up the motion of the host events it is late
+        # with) follows the host's load, and the trail's length, its gaps
+        # and run-downs follow the moves: the reference is not cached but
+        # runs beside the w16 run, under the same load (until 2026-12-01 a
+        # cached reference of 230 moves met a w16 run of 164 and the
+        # trail's length, gaps and run-downs differed for that alone).
         r=ok
         for pt in ${part:-det escape boot input cpl timed timednl}; do
             case $pt in
             timed|timednl)
                 ts=$root/tests/scripts/input/trailmove.txt nl=
                 [ $pt = timednl ] && ts=$root/tests/scripts/input/trailmove-nolock.txt nl=1
-                refrun trails-$pt-ref trails env INPUTRUN_NOLOCK=$nl "$root/tests/currec.sh" -s ms -F -t 14 "$ts" "$out/trails-$pt-ref"
-                rm -rf "$out/trails-$pt-w16"
+                rm -rf "$out/trails-$pt-ref" "$out/trails-$pt-w16"
+                INPUTRUN_NOLOCK=$nl "$root/tests/currec.sh" -s ms -F -t 14 "$ts" "$out/trails-$pt-ref" > "$out/trails-$pt-ref.txt" 2>&1 &
                 INPUTRUN_NOLOCK=$nl "$root/tests/currec.sh" -s tree -F -t 14 "$ts" "$out/trails-$pt-w16" > "$out/trails-$pt-w16.txt" 2>&1 || true
+                wait
                 python3 "$root/tools/cr1stat.py" --check "$out/trails-$pt-ref" "$out/trails-$pt-w16" > "$out/trails-$pt.txt" 2>&1 \
                     || r="$pt: $(grep -m1 -E 'DIFF|Error|rror' "$out/trails-$pt.txt") ($out/trails-$pt.txt)" ;;
             det|escape|boot)
