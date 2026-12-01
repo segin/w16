@@ -230,35 +230,85 @@ Test run 2026-12-01 (29f4fe7 + the Mark commit, after a rebase on
 master 5a9a2bd): make test pass; the 77 cases tools/cases.py picks,
 0 failures.
 
-**Left (stage 2 and found on the way)**, in order:
-1. Mark and Copy by keyboard: done (2026-12-01, part `mark` of
-   win386woamenu, 0 pixels). Left: the mouse in Mark mode (and whether a
-   drag starts marking outside it), Shift+End/Page and Ctrl keys while
-   marking (3.1's answer not observed), scrolling to keep the block in
-   view, SHELL status 4 around the menu while marking (3.1 does it),
-   the clipboard compared (CB1's log: add it to the case).
-2. Paste: caption "Paste TITLE"; SHELL function 0Fh (EAX 0, ECX 18h, ESI
-   1Ch for 3 lines of 7 characters; the buffer's format is to be found:
-   run woamark2.txt with -s and dump ES:EDI/ESI in shell.c's trace); w16's
-   SHELL does not have 0Fh yet (VKD paste).
-3. Fonts: the dialog (template measured: ARCHITECTURE.md 12.11; base
-   units 7 x 13 again), the list from the DOS-box fonts (DOSAPP.FON and
-   the four *WOA.FON), WOAWinPreview and WOAFontPreview (pixels: compare
-   tests/scripts/woaobs/woafonts.txt's shots), the window resized for the
-   new font (10 x 18 from 632 x 344: 648 x 477; then 4 x 6: 256 x 172 -
-   the rule is not found yet), Save Settings on Exit and DOSAPP.INI.
-4. w16's WINOA386 with Microsoft's VGA.3GR paints black in DOSBox-X (the
-   same on master before this work): GR3 (`tests/grabber3.sh -r -x
-   tests/scripts/woaobs/...`) shows UpdateScreen clearing far fewer
-   changes (VDD function 4, ECX 0Dh against 212h) and PaintScreen
-   painting nothing; 3.1's WINOA386 has EPStatusFlags 00019088h and
-   stores the event (message, wParam, lParam) at its EXTPAINTSTRUC +48Ah
-   (its DS beyond the 242h bytes w16 knows): look there first.
-5. w16's VDD: a windowed VM that sets a mode (even mode 3), loads a font
-   (50 rows) or sets a graphics mode corrupts Windows' screen; 3.1 keeps
-   it in the window (graphics too) and stops a 320 x 200 one with "This
-   application cannot run in a window due to the way it uses the
-   display." and goes full screen.
-6. Program Manager's icon by DDE at start; 3.1's other function 6 calls
-   (110h, 1 with its DS) and what they mean; Alt+Space in a full-screen
-   VM (passed to the program now).
+**Stage 2 (2026-12-01, second agent)**: Paste, Fonts, DOSAPP.INI, the
+VDD's VGA registers, mode 13h's box. Facts: ARCHITECTURE.md 12.11 "The
+window" (Paste, Fonts, DOSAPP.INI). How they were observed:
+- Paste: `tests/woaobs.sh -v VXSP.386` (VXS.386 built with PASTE: SHELL's
+  PM API in and out with 96 bytes at ES:EDI, and VKD_Start_Paste /
+  Define_Paste_Mode / Cancel_Paste from every caller with the buffer)
+  and PK1.COM (`tests/dos/pk1.asm`: every key INT 16h AH=0 gives and every
+  INT 9, or with `h` INT 9 left alone and the BIOS buffer's tail per key),
+  scripts `woapaste.txt`, `woapaste2.txt`, `woapaste3.txt`, with and
+  without the PIF's Allow Fast Paste (`WOAOBS_PIF=fastpaste=0`). VXS stops
+  logging a service after 600 calls (SVCMAX): events late in a run are
+  missing from its log (the big paste's 41Ch). In these runs a second
+  WM.COM in the same box never redrew the window (Microsoft's side too)
+  and a large paste's part was lost twice: keep scripts short.
+- Fonts: DB1 (`woafonts.txt`) for the dialog's controls (pixels: its
+  base units are 6 x 13, see ARCHITECTURE.md), screenshots measured with
+  small helpers (a pixel map and a run-length dump of a rectangle, kept
+  out of the repository) for the previews' geometry; `woafonts2.txt` with
+  `-n` for DOSAPP.INI (DB1's log writes corrupted DOSBox-X's MCB chain at
+  the box's EXIT: "DOS fatal memory error", DOSBox-X dumped core). The
+  import trace (`-k`, `trace=GDI.*,USER.*,KERNEL.*`, `tracefrom=WINOLDAP`,
+  `int21log=1`) stopped logging after WINOA386's start (466 calls), so
+  the dialog's own calls were not seen: only the start (each *WOA.FON
+  loaded as a library and its resource read, CreateFontIndirect;
+  GetPrivateProfileString then AddFontResource of dosapp.fon; VGAFIX.FON
+  opened).
+
+Done (w16's WINOA386, WIN386):
+1. Paste: SHELL 0Fh in w16's SHELL, VKD_Start_Paste in w16's VKD (INT 9
+   stuffing, a key at a time), WINOA386's Edit > Paste with 3.1's calls
+   and caption. win386woamenu part `mark` pastes the marked block at the
+   prompt (07-pasted: 0 pixels).
+2. Fonts: the dialog (template plus each control moved to 3.1's pixel
+   rectangle), the list (dosapp.fon's and the grabber fonts' sizes, the
+   fixed system font), both previews, the numbers, OK's resize, Save
+   Settings on Exit; DOSAPP.INI written at the end and read when the box
+   first shows its window (font and WINDOWPLACEMENT). win386woamenu part
+   `font` (dosbox386font.txt).
+3. The VDD: while a DOS VM is windowed and not the display's owner its
+   VGA ports are trapped (io.c's dispatch, vdd.c `vdd_io`) and kept in its
+   saved state; DOSBox's own BIOS honours the I/O bitmap in V86 mode, so
+   its INT 10h mode sets and font loads stay virtual. win386woamenu part
+   `mode` (dosbox386mode.txt: 80 x 50 set in the window, maximised,
+   restored: 0 pixels from 3.1's).
+4. Mode 13h in a window: the box ("This application cannot run in a
+   window ...") and full screen.
+
+**Left**, in order:
+1. Graphics in a window under w16's VDD: the VM's video memory is RAM of
+   its own taken as text; a planar mode's writes (map mask, write modes,
+   latches) are not emulated, and GV1 12 in the window (w16's WIN386,
+   WINOA386 and VGA.3GR on 3.1) painted junk at the window's top and
+   ended in USER's "An error has occurred in your application" box for
+   the WINOLDAP task (fault not located: w16's WINOA386 or its grabber).
+   Needs planar memory per VM (pages mapped per plane while one plane is
+   enabled, or trapped writes) and the VDD's graphics Get_Mem/Get_Mod.
+   No reference either: Microsoft's own run of the same script in
+   DOSBox-X showed the window's picture without its frame on a black
+   screen (dropped from the `mode` part).
+2. Microsoft's VGA.3GR with w16's WINOA386 in DOSBox-X still paints only
+   what changes (tried: the EXTPAINTSTRUC given 600h bytes and the event
+   stored at +48Ah as 3.1 does: no change). Next: GR3 (`tests/
+   grabber3.sh -r`) on both WINOA386s with the same script, comparing the
+   EXTPAINTSTRUC's bytes before PaintScreen and UpdateScreen.
+3. Paste details: how 3.1 gives a character without a key (FFh), what
+   Allow Fast Paste changes (no difference seen: INT 9 both ways), what a
+   cancelled paste posts, the speed beyond "a key after the last was
+   read" (w16: every 25 ms).
+4. Fonts: why the dialog's base units are 6 x 13 (the controls are moved
+   to their pixels instead); the list's LBS_NOINTEGRALHEIGHT (added: 3.1's
+   style lacks it but its list keeps 137 pixels); DOSAPP.INI's first
+   field (1) and what 3.1 writes for a box never windowed (the pifread
+   runs saw 36 bytes).
+5. Mark with the mouse; Shift+End/Page and Ctrl while marking; SHELL
+   status 4 around the menu while marking; the clipboard compared in the
+   case (CB1's log).
+6. Program Manager's icon by DDE at start (3.1: WM_DDE_INITIATE broadcast,
+   then WM_DDE_REQUEST; the trace showed GlobalAddAtom of five atoms and a
+   SendMessage to FFFFh); 3.1's other function 6 calls (110h, 1 with its
+   DS); Alt+Space in a full-screen VM.
+7. Under Microsoft's WIN386 w16's WINOA386's control menu did not take
+   "f" for Fonts in one run (the menu stayed open): not looked into.
