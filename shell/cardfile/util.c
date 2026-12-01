@@ -2,6 +2,7 @@
  * util.c - w16 Cardfile: strings, memory and file helpers (no C runtime).
  */
 #include "cardfile.h"
+#include <string.h>                     /* _fmemcpy, _fmemset: intrinsics */
 
 int s_len(const char FAR *s)
 {
@@ -33,8 +34,7 @@ void mem_cpy(void FAR *d, const void FAR *s, WORD n)
     char FAR *dd = d;
     const char FAR *ss = s;
     if (dd < ss || SELECTOROF(dd) != SELECTOROF(ss)) {
-        while (n--)
-            *dd++ = *ss++;
+        _fmemcpy(dd, ss, n);            /* rep movsw, inline: no C library */
     } else {                            /* overlapping, upwards */
         dd += n;
         ss += n;
@@ -45,9 +45,34 @@ void mem_cpy(void FAR *d, const void FAR *s, WORD n)
 
 void mem_set(void FAR *d, int c, WORD n)
 {
-    char FAR *dd = d;
-    while (n--)
-        *dd++ = (char)c;
+    _fmemset(d, c, n);                  /* rep stosw, inline */
+}
+
+/* a character as AnsiUpper makes it, from a table made once (AnsiUpper
+   is a call into USER: one per character made Find, Go To and
+   Ctrl+Shift+letter slow on large cards and decks; an outside audit, P1,
+   P7) */
+BYTE up_char(char c)
+{
+    static BYTE up[256];
+    static BOOL made;
+    if (!made) {
+        int i;
+        for (i = 0; i < 256; i++)
+            up[i] = (BYTE)i;
+        AnsiUpperBuff((LPSTR)up, 256);
+        made = TRUE;
+    }
+    return up[(BYTE)c];
+}
+
+/* the length of s, at most max (a clipboard block without a NUL) */
+WORD s_nlen(const char FAR *s, WORD max)
+{
+    WORD n = 0;
+    while (n < max && s[n])
+        n++;
+    return n;
 }
 
 int s_cmpn(const char FAR *a, const char FAR *b, int n)
@@ -80,27 +105,58 @@ const char FAR *base_name(const char FAR *path)
     return b;
 }
 
+/* _lread and _lwrite a piece of at most 32K at a time: a count of 0xFFFF
+   cannot be told from HFILE_ERROR (an outside audit, H3: a 65535-byte
+   card text read as a success when the read failed). buf + n stays in
+   buf's segment. */
 BOOL f_read(HFILE f, void FAR *buf, WORD n)
 {
-    return n == 0 || _lread(f, buf, n) == n;
+    char FAR *p = buf;
+    while (n) {
+        WORD k = n > 0x8000u ? 0x8000u : n;
+        if (_lread(f, p, k) != k)
+            return FALSE;
+        p += k;
+        n -= k;
+    }
+    return TRUE;
 }
 
 BOOL f_write(HFILE f, const void FAR *buf, WORD n)
 {
-    return n == 0 || _lwrite(f, buf, n) == n;
-}
-
-/* copy n bytes from the current position of one file to another's */
-BOOL f_copy(HFILE from, HFILE to, DWORD n)
-{
-    static char buf[512];
+    const char FAR *p = buf;
     while (n) {
-        WORD k = n > sizeof buf ? sizeof buf : (WORD)n;
-        if (!f_read(from, buf, k) || !f_write(to, buf, k))
+        WORD k = n > 0x8000u ? 0x8000u : n;
+        if (_lwrite(f, p, k) != k)
             return FALSE;
+        p += k;
         n -= k;
     }
     return TRUE;
+}
+
+/* copy n bytes from the current position of one file to another's: in
+   pieces of 32K when a global block is to be had (each _lread and
+   _lwrite is a DOS call, and on a 286 a trip to real mode), else of 512 */
+BOOL f_copy(HFILE from, HFILE to, DWORD n)
+{
+    static char small[512];
+    HGLOBAL h = n > sizeof small ? GlobalAlloc(GMEM_MOVEABLE, n < 0x8000ul ? n : 0x8000ul) : NULL;
+    char FAR *buf = h ? (char FAR *)GlobalLock(h) : NULL;
+    WORD size = buf ? (WORD)(n < 0x8000ul ? n : 0x8000ul) : sizeof small;
+    BOOL ok = TRUE;
+    if (!buf)
+        buf = small;
+    while (n && ok) {
+        WORD k = n > size ? size : (WORD)n;
+        ok = f_read(from, buf, k) && f_write(to, buf, k);
+        n -= k;
+    }
+    if (h) {
+        GlobalUnlock(h);
+        GlobalFree(h);
+    }
+    return ok;
 }
 
 /* The original's message strings mark the place of the file name with

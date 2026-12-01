@@ -1,0 +1,18 @@
+; bigdeck: a file of 1100 cards (3.1 opens up to 1260): the stack, the
+; last card, Save As OUT.CRD, the same bytes (Cardfile audit C1: w16's
+; 66-byte headers ran past their segment from card 992 on)
+; mkcrd: D.CRD -n 1100
+blink 60000
+run CARDFILE.EXE C:\D.CRD
+wait 20000
+snap C:\D1.BMP
+ckey c 23
+wait 3000
+snap C:\D2.BMP
+menu f
+char a
+wait 2000
+type C:\OUT.CRD
+key 0D
+wait 40000
+snap C:\D3.BMP

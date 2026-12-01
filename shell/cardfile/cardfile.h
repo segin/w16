@@ -249,16 +249,22 @@ int WINAPI ShellAbout(HWND, LPCSTR, LPCSTR, HICON);
 #define FMT_MGC             0           /* Cardfile 3.0 and before */
 #define FMT_RRG             1           /* 3.1: with OLE objects */
 
-typedef struct {                        /* 64 bytes: 1024 per segment */
+/* 64 bytes, so that a 64K segment holds 1024 headers exactly and none
+   crosses its end. The DWORDs come before the odd-sized index field:
+   after it, -zp2 padding made the header 66 bytes, and header 992 ran
+   past the segment (an outside audit, C1). */
+typedef struct {
     DWORD pos;
+    DWORD newpos;                       /* while saving */
     BYTE where;
     BYTE fmt;
     WORD spare;
     char index[INDEX_BYTES + 1];
-    DWORD newpos;                       /* while saving */
     BYTE pad[64 - 12 - INDEX_BYTES - 1];
 } CARDHDR;
 typedef CARDHDR FAR *LPCARD;
+/* compile-time check: an array of -1 elements if the size is not 64 */
+typedef char cardhdr_is_64_bytes[sizeof(CARDHDR) == 64 ? 1 : -1];
 
 /* the current card's picture */
 #define PIC_NONE            0
@@ -309,6 +315,7 @@ BOOL cards_init(void);
 void cards_reset(void);
 LPCARD card_hdr(WORD i);
 WORD card_insert(LPCSTR index);        /* sorted; returns its position */
+WORD card_insert_at(LPCSTR index, BOOL before_equal);
 void card_remove(WORD i);
 WORD card_resort(WORD i);              /* after its index changed */
 int  index_cmp(LPCSTR a, LPCSTR b);
@@ -324,12 +331,16 @@ void temp_grew(void);                  /* after appending to it */
 
 /* crd.c */
 BOOL crd_open(LPCSTR path, BOOL merge);
-BOOL crd_save(LPCSTR path, int fmt);
+int  crd_save(LPCSTR path, int fmt);   /* SAVE_OK, SAVE_FAILED, SAVE_RETRY */
+#define SAVE_OK             0
+#define SAVE_FAILED         1
+#define SAVE_RETRY          2           /* a card could not be read: Save As */
 BOOL crd_has_objects(void);
 BOOL body_read(HFILE f, int fmt, DWORD pos, HGLOBAL FAR *text, WORD FAR *cb, PICTURE *pic);
 DWORD body_write(HFILE f, int fmt, LPCSTR text, WORD cb, PICTURE *pic);
 BOOL body_copy(HFILE from, int ffmt, DWORD pos, HFILE to, int tfmt, DWORD FAR *newpos);
 extern char g_srcpath[];
+extern BOOL g_nomem;                   /* body_read failed for want of memory */
 BOOL merge_body(HFILE f, LPCARD c);
 BOOL body_text(LPCARD c, HGLOBAL FAR *text, WORD FAR *cb);
 
@@ -355,6 +366,7 @@ void find_next(void);
 void dlg_autodial(void);
 void dlg_pagesetup(void);
 BOOL file_dialog(int which, LPSTR path, int *fmt);   /* FD_OPEN, ... */
+void file_dialog_name(LPCSTR name);    /* the next one's File Name box */
 #define FD_OPEN             0
 #define FD_SAVEAS           1
 #define FD_MERGE            2
@@ -399,9 +411,10 @@ void ole_draw(PICTURE *p, HDC dc, RECT *r);
 void ole_free(PICTURE *p);
 BOOL ole_clone(PICTURE *from, PICTURE *to);
 void ole_activate(PICTURE *p, int verb);
-void ole_copy(PICTURE *p);
+BOOL ole_copy(PICTURE *p);
 void ole_rename(LPCSTR path);
 void ole_saved(void);
+BOOL ole_update_open(void);            /* before a save; FALSE: cancelled */
 
 /* help.c */
 void help_contents(void);
@@ -419,6 +432,8 @@ void s_cat(char FAR *d, const char FAR *s, int n);
 void mem_cpy(void FAR *d, const void FAR *s, WORD n);
 void mem_set(void FAR *d, int c, WORD n);
 int  s_cmpn(const char FAR *a, const char FAR *b, int n);
+BYTE up_char(char c);                  /* as AnsiUpper makes it */
+WORD s_nlen(const char FAR *s, WORD max);
 LPSTR s_utoa(LPSTR d, DWORD v);
 const char FAR *base_name(const char FAR *path);
 BOOL f_read(HFILE f, void FAR *buf, WORD n);

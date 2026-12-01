@@ -1,0 +1,30 @@
+; resort: the third of five cards given an index line that sorts first
+; goes to the front of the index (Cardfile audit H1: w16 left it in its
+; place); List view; saved as RSOUT.CRD
+; mkcrd: R5.CRD -n 5
+blink 60000
+run CARDFILE.EXE C:\R5.CRD
+wait 3000
+key 22
+wait 300
+key 22
+wait 300
+key 75
+wait 800
+type A new first
+key 0D
+wait 1000
+snap C:\RS1.BMP
+menu v
+char l
+wait 800
+snap C:\RS2.BMP
+menu v
+char c
+wait 500
+menu f
+char a
+wait 1500
+type C:\RSOUT.CRD
+key 0D
+wait 2000

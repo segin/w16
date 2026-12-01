@@ -246,6 +246,7 @@ int io_trap_bit_on(u32 port);           /* the port is trapped */
 u32 vmm_pdir_entry(u32 i, u32 v);   /* set a page directory entry; the old one */
 u32 vmm_pdir_entry_get(u32 i);
 void make_user(u32 lin, u32 size);
+void make_user_ro(u32 lin, u32 size, u32 keep, u32 keep_size);
 void memset(void *d, int c, u32 n);
 void memcpy(void *d, const void *s, u32 n);
 int memcmp(const void *a, const void *b, u32 n);

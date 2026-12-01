@@ -106,6 +106,12 @@ void layout(void)
    view does the same. */
 static BOOL fitting;
 
+/* The list holds the index lines only while it is shown; in Card view a
+   change marks it stale, and List view fills it (an outside audit, P4:
+   every Add, Delete, Duplicate and Index refilled it, card by card). */
+static BOOL list_stale;
+void list_fill(void);
+
 static void fit_list(void)
 {
     RECT c, l, w;
@@ -129,6 +135,10 @@ void show_view(BOOL list)
     g_listview = list;
     if (list) {
         body_store();
+        if (list_stale) {
+            list_stale = FALSE;
+            list_fill();
+        }
         SendMessage(g_list, LB_SETCURSEL, g_cur, 0);
         ShowWindow(g_list, SW_SHOW);
         ShowWindow(g_card, SW_HIDE);
@@ -158,7 +168,10 @@ void list_fill(void)
 /* the cards changed: the stack, the list and the count */
 void card_changed(void)
 {
-    list_fill();
+    if (g_listview)
+        list_fill();
+    else
+        list_stale = TRUE;
     InvalidateRect(g_card, NULL, TRUE);
     update_status();
 }
@@ -203,6 +216,7 @@ static void file_new(void)
     g_dirty = FALSE;
     set_title();
     card_changed();
+    ole_rename(load_str(IDS_UNTITLED));
 }
 
 static void file_open(LPCSTR path)
@@ -218,25 +232,48 @@ static void file_open(LPCSTR path)
         card_insert(blank);
     }
     g_cur = 0;
-    body_load(0);
     g_dirty = FALSE;
+    /* OLECLI's document is the file: what Copy puts on the clipboard
+       names it ("Cardfile%OBJ.CRD%..." in 3.1's Paste Special; Cardfile
+       audit, M2) */
+    ole_rename(base_name(g_path));
+    /* the title and the stack first: 3.1 shows them behind "This card
+       cannot be viewed" when the front card cannot be read (Cardfile
+       audit, C3) */
     set_title();
     card_changed();
+    if (IsWindowVisible(g_frame))
+        UpdateWindow(g_frame);
+    body_load(0);
 }
 
 static void file_save(LPCSTR path, int fmt)
 {
     HCURSOR old;
-    if (!body_store())
+    int r;
+    if (!ole_update_open() || !body_store())
         return;
     old = SetCursor(LoadCursor(NULL, IDC_WAIT));
-    if (crd_save(path, fmt)) {
+    r = crd_save(path, fmt);
+    SetCursor(old);
+    if (r == SAVE_OK) {
+        /* OLECLI is told of the document's new name and of the save
+           (the objects' servers show the name; an outside audit, M2) */
+        if (lstrcmpi(path, g_path))
+            ole_rename(base_name(path));
+        ole_saved();
         s_cpy(g_path, path, sizeof g_path);
         AnsiUpper(g_path);
         g_dirty = FALSE;
         set_title();
+    } else if (r == SAVE_RETRY) {
+        /* a card could not be read, or the disk filled: 3.1 then offers
+           Save As, the file's name in the box, and the front card's
+           caret is at its start afterwards (an outside audit, C2) */
+        SendMessage(g_edit, EM_SETSEL, 0, MAKELPARAM(0, 0));
+        file_dialog_name(base_name(path));
+        do_command(IDM_SAVEAS);
     }
-    SetCursor(old);
 }
 
 /* ---- cards ---- */
@@ -554,6 +591,11 @@ LRESULT CALLBACK __export FrameWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         return query_save();
     case WM_DESTROY:
         help_quit();
+        /* the front card's picture: its object, before the document is
+           revoked (OLECLI refuses to revoke one that still has objects:
+           OLE_ERROR_NOT_EMPTY), or its bitmap, which 3.1's GDI would
+           keep after the task ends (an outside audit, H4) */
+        pic_free(&g_pic);
         temp_close();
         PostQuitMessage(0);
         return 0;
@@ -634,12 +676,12 @@ static BOOL init(HINSTANCE hinst, HINSTANCE prev, LPSTR cmd, int show)
     card_place_edit();
 
     file_new();
+    ShowWindow(g_frame, show);
+    UpdateWindow(g_frame);
     while (*cmd == ' ')
         cmd++;
     if (*cmd)
         file_open(cmd);
-    ShowWindow(g_frame, show);
-    UpdateWindow(g_frame);
     SetFocus(g_edit);
     return TRUE;
 }

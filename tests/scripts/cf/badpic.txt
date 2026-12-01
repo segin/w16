@@ -1,0 +1,26 @@
+; badpic: a 3.0 picture whose header claims 2000 x 2000 over 4 bytes:
+; "This card cannot be viewed. Delete the card." and the card empty; the
+; next card; Save As refused with the same message (Cardfile audit C3:
+; w16 read past the bits and hung)
+; mkcrd: BADPIC.CRD -n 2 --pic 2000,2000,0,0,4
+blink 60000
+run CARDFILE.EXE C:\BADPIC.CRD
+wait 4000
+snap C:\B1.BMP
+key 1B
+wait 1500
+snap C:\B2.BMP
+key 22
+wait 1500
+snap C:\B3.BMP
+key 1B
+wait 1000
+menu f
+char a
+wait 1500
+type C:\BPOUT.CRD
+key 0D
+wait 3000
+snap C:\B4.BMP
+key 1B
+wait 1000

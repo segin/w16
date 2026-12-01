@@ -12,6 +12,12 @@
  *   X  SS an expand-down segment (its valid offsets above its limit,
  *      0FFFh), SP FF00h (a word pushed), BP FF10h, DS and ES null, then
  *      a divide by zero
+ *   W  SS a 32-bit stack as Win32s's flat selectors are (base FFFF0000h,
+ *      limit 4 GB, the B bit), ESP F8D0h, BP F954h: the push faults (a
+ *      page fault, 0Eh: linear FFFFF8CEh is not present). 7-Zip's Win32
+ *      installer under Win32s ended so in KERNEL, and the report read
+ *      SS:SP and faulted in turn; KERNEL's error box then pushed at ESP
+ *      with its high word whatever ring 0 had left
  * The boot-test case faultrep runs each from WIN.INI run= on w16's tree
  * and reads KERNEL's report from WIN's standard output. Nothing of 3.1 is
  * compared: Windows 3.1 shows its own box for a fault and goes on.
@@ -63,6 +69,16 @@ static void fault_ss_div(WORD sel, WORD sp, WORD bp);
     "l2: jmp l2" \
     parm [ax] [dx] [bx] aborts;
 
+/* SS = sel (a 32-bit stack), ESP = F8D0h, BP = F954h, then a push */
+static void fault_ss32(WORD sel);
+#pragma aux fault_ss32 = \
+    "mov ss, ax" \
+    0x66 0xBC 0xD0 0xF8 0x00 0x00   /* mov esp, 0000F8D0h */ \
+    "mov bp, 0F954h" \
+    "push ax" \
+    "l4: jmp l4" \
+    parm [ax] aborts;
+
 /* SP = 0 on the own stack, then a divide by zero */
 static void fault_sp0(void);
 #pragma aux fault_sp0 = \
@@ -106,6 +122,15 @@ int __cdecl tmain(void)
     case 'X': case 'x':
         fault_ss_div(seg(0x0FFF, 0xF6), 0xFF00, 0xFF10);
         break;
+    case 'W': case 'w': {
+        /* (DPMI 0009h: CL the access byte, CH the G and B bits) */
+        WORD s = dpmi_alloc();
+        dpmi_set_rights(s, 0xC0F2);
+        dpmi_set_base(s, 0xFFFF, 0);
+        dpmi_set_limit(s, 0xFFFF, 0xFFFF);
+        fault_ss32(s);
+        break;
+    }
     }
     return 0;
 }

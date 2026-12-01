@@ -16,13 +16,14 @@
  */
 #include "cardfile.h"
 
-#define PER_SEG     1024                /* 64K / sizeof(CARDHDR) */
+#define PER_SEG     1024                /* 64K / sizeof(CARDHDR) (64) */
 
 WORD g_ncards;
 WORD g_cur;
 
-static LPCARD *segs;                    /* locked blocks of PER_SEG headers */
-static HLOCAL hsegs;
+/* one pointer per block of PER_SEG headers, in a fixed local block that
+   grows with the cards (at most 64 blocks: the format's 65535 cards) */
+static LPCARD *segs;
 static WORD nsegs;
 
 static char temp_path[144];             /* the scratch file */
@@ -34,24 +35,27 @@ LPCARD card_hdr(WORD i)
     return segs[i / PER_SEG] + i % PER_SEG;
 }
 
-/* room for n cards */
+/* room for n cards. The block of pointers is fixed (its handle is its
+   address), so nothing stays locked; a failure leaves what was there
+   (an outside audit, H2: the lock count grew with every card added, and
+   a failed GlobalAlloc after the pointers' block had grown left it
+   unlocked but in use). */
 static BOOL reserve(DWORD n)
 {
     while ((DWORD)nsegs * PER_SEG < n) {
-        HGLOBAL h;
-        HLOCAL nh = hsegs ? LocalReAlloc(hsegs, (nsegs + 1) * sizeof(LPCARD), LMEM_MOVEABLE)
-                          : LocalAlloc(LMEM_MOVEABLE, sizeof(LPCARD));
-        if (!nh)
-            return FALSE;
-        hsegs = nh;
-        h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, (DWORD)PER_SEG * sizeof(CARDHDR));
+        HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, (DWORD)PER_SEG * sizeof(CARDHDR));
+        HLOCAL nh;
         if (!h)
             return FALSE;
-        segs = (LPCARD *)LocalLock(hsegs);
+        nh = segs ? LocalReAlloc((HLOCAL)segs, (nsegs + 1) * sizeof(LPCARD), LMEM_MOVEABLE)
+                  : LocalAlloc(LMEM_FIXED, sizeof(LPCARD));
+        if (!nh) {
+            GlobalFree(h);
+            return FALSE;
+        }
+        segs = (LPCARD *)nh;
         segs[nsegs++] = (LPCARD)GlobalLock(h);
-        LocalUnlock(hsegs);
     }
-    segs = (LPCARD *)LocalLock(hsegs);  /* stays locked: a fixed local view */
     return TRUE;
 }
 
@@ -81,13 +85,24 @@ static void move_hdr(WORD to, WORD from)
 }
 
 /* Where a card with this index goes: after the cards that sort before
-   or equal to it. UNVERIFIED: the place among equal index lines. */
-static WORD sorted_pos(LPCSTR index, WORD skip)
+   it and, unless before_equal, after those equal to it; card skip (one
+   being moved, 0xFFFF for none) left out of the search. Returns the
+   place among the others, which is the card's place once it is moved
+   there. A merged card goes before an equal one (3.1 put a merged "Card
+   00001" before the file's own; an outside audit, H5); UNVERIFIED for
+   Add. (H1: the search used to step over skip by dropping the half below
+   it, so a card given an index that sorts earlier could stay where it
+   was.) */
+static WORD sorted_pos(LPCSTR index, WORD skip, BOOL before_equal)
 {
     WORD lo = 0, hi = g_ncards;
+    if (skip < g_ncards)
+        hi--;
     while (lo < hi) {
         WORD mid = lo + (hi - lo) / 2;
-        if (mid == skip || index_cmp(card_hdr(mid)->index, index) <= 0)
+        WORD real = skip < g_ncards && mid >= skip ? mid + 1 : mid;
+        int d = index_cmp(card_hdr(real)->index, index);
+        if (d < 0 || (d == 0 && !before_equal))
             lo = mid + 1;
         else
             hi = mid;
@@ -99,11 +114,16 @@ static WORD sorted_pos(LPCSTR index, WORD skip)
    blank. Returns its position, or 0xFFFF when there is no room. */
 WORD card_insert(LPCSTR index)
 {
+    return card_insert_at(index, FALSE);
+}
+
+WORD card_insert_at(LPCSTR index, BOOL before_equal)
+{
     WORD at, i;
     LPCARD c;
     if (g_ncards == 0xFFFF || !reserve((DWORD)g_ncards + 1))
         return 0xFFFF;
-    at = sorted_pos(index, 0xFFFF);
+    at = sorted_pos(index, 0xFFFF, before_equal);
     for (i = g_ncards; i > at; i--)
         move_hdr(i, i - 1);
     g_ncards++;
@@ -128,9 +148,7 @@ WORD card_resort(WORD i)
     CARDHDR save;
     WORD to, k;
     mem_cpy(&save, card_hdr(i), sizeof save);
-    to = sorted_pos(save.index, i);
-    if (to > i)
-        to--;                           /* counted with i still in place */
+    to = sorted_pos(save.index, i, FALSE);
     if (to > i)
         for (k = i; k < to; k++)
             move_hdr(k, k + 1);
@@ -216,8 +234,13 @@ BOOL body_load(WORD i)
     if (c->where != WHERE_BLANK) {
         HFILE f = body_file(c);
         ok = f != HFILE_ERROR && body_read(f, c->fmt, c->pos, &text, &cb, &g_pic);
+        /* a body that cannot be read: "This card cannot be viewed.
+           Delete the card." and the card empty, as 3.1 (a bad 3.0
+           picture; an outside audit, C3); "Not enough memory to read
+           card." only when memory ran out */
         if (!ok)
-            msg_box(IDS_NOMEMREAD, NULL, MB_OK | MB_ICONEXCLAMATION);
+            msg_box(f != HFILE_ERROR && g_nomem ? IDS_NOMEMREAD : IDS_CANTVIEW, NULL,
+                    MB_OK | MB_ICONEXCLAMATION);
     }
     if (text) {
         LPSTR p = GlobalLock(text);

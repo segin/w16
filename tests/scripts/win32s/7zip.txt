@@ -1,0 +1,31 @@
+; 7-Zip's Win32 installer (7zsetw32.exe, through Win32s 1.30c), started
+; from WIN.INI run= (tests/win32s/w32s7zip.sh): its dialog (the default
+; button Install), Return; the files are written (the screen can hold
+; still a while: 7zFM.exe), "7-Zip ... is installed" with Close the
+; default, Return; Program Manager has the group "7-Zip 26.06" (DDE).
+; Then 7-Zip's File Manager (7zFM.exe, Win32) from File > Run, and
+; Alt+F4 ends it.
+sleep 10
+settle 120 8
+shot setup
+key Return
+sleep 30
+settle 900 40
+shot installed
+key Return
+sleep 5
+settle 60 5
+shot closed
+key alt+f
+sleep 1
+key r
+sleep 2
+type C:\7-ZIP\7ZFM.EXE
+key Return
+sleep 15
+settle 200 10
+shot fm
+key alt+F4
+sleep 5
+settle 60 5
+shot fmend
