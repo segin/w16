@@ -354,6 +354,14 @@
 #              the global blocks and VMTASK's own stay within a small
 #              margin (w16 lost four fonts per DOS box, a DC per run of
 #              Write and an icon per program run)
+#   vmtaskinst the VM Task Manager as one program among others (tests/
+#              vmtaskinst.sh, the tree, DOSBox-X; parts tree, novxd,
+#              std): a second start leaves one running, its window
+#              active; WM_ENDSESSION saves its place and takes its INT
+#              2Fh handler out; the Drivers... list shows a module at a
+#              long path whole; Windows ends cleanly with it running; the
+#              busy counts (what it takes of the processor, open and
+#              minimised) are printed
 #   win386memload  w16's WIN386: MEMLOAD's XMS and EMS workloads, XMS 3.0 calls
 #              and three boxes at once, as under Microsoft's WIN386
 #   win386mcb  the DOS memory arena in a DOS box (MCBCHK.EXE, tests/
@@ -1362,7 +1370,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m rsrchandler strstack lbdir destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
+cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m rsrchandler strstack lbdir destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -3189,6 +3197,20 @@ PY
             echo "ok   vmtasksoak: $(grep -c '^VMTSOAK sample' "$out/vmtasksoak.txt") cycles, VMTASK up, resources steady"
         else echo "FAIL vmtasksoak: $(grep -m1 -e '^CHECK FAIL' -e '^no VMTSOAK' "$out/vmtasksoak.txt" || echo 'no result') ($out/vmtasksoak.txt)"
             fails=$((fails + 1)); fi ;;
+    vmtaskinst)
+        # an outside audit of VMTASK.EXE (docs/notes/vmtask-audit-triage.md):
+        # a second instance, WM_ENDSESSION, a long module path, the busy
+        # counts; tests/vmtaskinst.sh's checks
+        rc=0
+        sh "$root/tests/vmtaskinst.sh" "$out/vmtaskinst-$part" "$part" > "$out/vmtaskinst-$part.txt" 2>&1 || rc=$?
+        b=$(grep -m1 '^VMTSOAK busy none' "$out/vmtaskinst-$part.txt" | sed 's/.*none=//')
+        b2=$(grep -m1 '^VMTSOAK busy open' "$out/vmtaskinst-$part.txt" | sed 's/^VMTSOAK busy //')
+        if [ $rc = 0 ]; then r=ok
+            echo "ok   vmtaskinst@$part: one instance, WM_ENDSESSION clean, the long path shown, Windows ended; busy none=$b $b2"
+        else r="$(grep -m1 -e '^CHECK FAIL' -e '^no VMTSOAK' "$out/vmtaskinst-$part.txt" || echo 'no result') ($out/vmtaskinst-$part.txt)"
+            echo "     vmtaskinst@$part: $r"
+        fi
+        partdone "$r" ;;
     win386xms)
         # V86MMGR (ARCHITECTURE.md 12.13): VX15 (tests/dos/vx15.asm,
         # tests/v86mmrun.sh) in a DOS box calls the XMS driver and INT 67h
@@ -7994,6 +8016,7 @@ caseparts() {
     gpuser) echo "$1@u286 $1@u386 $1@t286 $1@t386" ;;
     winfile) echo "$1@cmp $1@all" ;;
     exittree) echo "$1@e386 $1@e386ms $1@std" ;;
+    vmtaskinst) echo "$1@tree $1@novxd $1@std" ;;
     cmdprompt) echo "$1@e386 $1@std" ;;
     swapesc) echo "$1@k386 $1@k286 $1@mswoa" ;;
     alttab) echo "$1@np $1@cool $1@nocool $1@close $1@tree" ;;

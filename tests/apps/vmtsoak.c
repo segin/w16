@@ -25,6 +25,24 @@
  * WIN.INI [vmtsoak]: launch= apps=A,B,... box= cycles=N wait=S (before
  * the first cycle) appsecs=S boxsecs=S; gdifill=N userfill=N memfill=KB
  * (fill_heaps: the heaps or global memory nearly full first)
+ * The single-program checks (tests/vmtaskinst.sh; inst_checks), each
+ * after launch= has started the VM Task Manager:
+ *   busy=S     what the VM Task Manager takes of the processor: a loop
+ *              that yields at each turn, counted for S seconds without
+ *              it (before launch=), with its window open and minimised
+ *   drvpath=P  P (a module file, at a long path) loaded with LoadLibrary;
+ *              the Drivers... and Virtual Devices... dialogs opened
+ *              through its menu and their lists read: P's line whole
+ *   twice=1    launch= started a second time: still one VM Task Manager,
+ *              its window active; if there are two, the second is closed
+ *              and the first must outlive it (its INT 2Fh handler and
+ *              TOOLHELP callback are in a code segment the two share)
+ *   endsession=1  its window moved, then WM_ENDSESSION (TRUE) sent as
+ *              ExitWindows sends it: the window's place saved and the
+ *              protected-mode INT 2Fh vector back to what it was before
+ *              launch=
+ *   exitwin=1  at the end, after VMTSOAK.LOG is written, ExitWindows
+ *              with the VM Task Manager still running
  * Output: VMTSOAK.LOG at the end (current directory), TK.LOG as it goes.
  * Black box (ARCHITECTURE.md 3): the published API, TOOLHELP, VMTASK's
  * own interface and the clock.
@@ -42,6 +60,9 @@ extern BOOL FAR PASCAL IsWinOldApTask(HTASK);           /* KERNEL.158 */
 
 BYTE rtc_read(BYTE reg);
 #pragma aux rtc_read = "out 70h,al" "in al,71h" parm [al] value [al];
+/* the protected-mode INT 2Fh vector (DPMI 0.9 0204h): CX:DX */
+DWORD pm_vec2f(void);
+#pragma aux pm_vec2f = "mov ax,0204h" "mov bl,2Fh" "int 31h" value [cx dx] modify [ax bx];
 
 #pragma pack(1)
 struct vmt_head {
@@ -316,6 +337,200 @@ static void find_vmtask(void)
         }
 }
 
+/* ---- the single-program checks (inst_checks) ---- */
+
+/* the VM Task Manager's tasks */
+static int vmt_tasks(void)
+{
+    TASKENTRY te;
+    BOOL any;
+    int n = 0;
+    te.dwSize = sizeof(te);
+    for (any = TaskFirst(&te); any; any = TaskNext(&te))
+        if (!lstrcmpi(te.szModule, "VMTASK")) n++;
+    return n;
+}
+
+/* its main windows (class VMTask); *first: the top one, *other: one of
+   another task than ref's (ref 0: none) */
+static int vmt_windows(HWND ref, HWND *first, HWND *other)
+{
+    HWND w;
+    char cls[16];
+    int n = 0;
+    *first = *other = 0;
+    for (w = GetWindow(GetDesktopWindow(), GW_CHILD); w; w = GetWindow(w, GW_HWNDNEXT)) {
+        GetClassName(w, cls, sizeof(cls));
+        if (lstrcmpi(cls, "VMTask")) continue;
+        n++;
+        if (!*first) *first = w;
+        if (ref && GetWindowTask(w) != GetWindowTask(ref)) *other = w;
+    }
+    return n;
+}
+
+/* a loop that yields at each turn, counted for secs seconds: what the
+   other tasks leave of the processor */
+static DWORD busy(int secs)
+{
+    DWORD end = GetTickCount() + secs * 1000L, n = 0;
+    MSG m;
+    while ((long)(GetTickCount() - end) < 0) {
+        if (PeekMessage(&m, NULL, 0, 0, PM_REMOVE)) DispatchMessage(&m);
+        n++;
+    }
+    return n;
+}
+
+/* the visible top-level window owner o owns (a dialog) */
+static HWND owned_by(HWND o)
+{
+    HWND w;
+    for (w = GetWindow(GetDesktopWindow(), GW_CHILD); w; w = GetWindow(w, GW_HWNDNEXT))
+        if (GetWindow(w, GW_OWNER) == o && IsWindowVisible(w)) return w;
+    return 0;
+}
+
+/* the dialog the VM Task Manager's menu command cmd opens: its list
+   (IDC_ITEMS 312) logged; the number of lines, -1 for no dialog; *hit:
+   a line that holds want (no case) was there, whole */
+static int read_list(HWND vw, WORD cmd, LPCSTR what, LPCSTR want, int *hit)
+{
+    char line[300], up[300], w2[128];
+    HWND d, lb;
+    int i, n, len;
+    *hit = 0;
+    PostMessage(vw, WM_COMMAND, cmd, 0);
+    pump(2);
+    d = owned_by(vw);
+    if (!d) {
+        wsprintf(line, "VMTSOAK %s: no dialog\r\n", what);
+        out(line);
+        return -1;
+    }
+    lb = GetDlgItem(d, 312);
+    n = lb ? (int)SendMessage(lb, LB_GETCOUNT, 0, 0) : -1;
+    wsprintf(line, "VMTSOAK %s: %d lines\r\n", what, n);
+    out(line);
+    lstrcpyn(w2, want ? want : "", sizeof(w2));
+    AnsiUpper(w2);
+    for (i = 0; i < n; i++) {
+        len = (int)SendMessage(lb, LB_GETTEXTLEN, i, 0);
+        if (len < 0 || len >= sizeof(line) - 20) {
+            wsprintf(line, "VMTSOAK   %d: length %d\r\n", i, len);
+            out(line);
+            continue;
+        }
+        lstrcpy(line, "VMTSOAK   ");
+        SendMessage(lb, LB_GETTEXT, i, (LPARAM)(LPSTR)(line + 10));
+        lstrcpy(up, line + 10);
+        AnsiUpper(up);
+        if (w2[0]) {
+            char *p;
+            int k = lstrlen(w2);
+            for (p = up; *p; p++) {
+                int j;
+                for (j = 0; j < k && p[j] == w2[j]; j++)
+                    ;
+                if (j == k) { *hit = 1; break; }
+            }
+        }
+        lstrcat(line, "\r\n");
+        out(line);
+    }
+    PostMessage(d, WM_COMMAND, IDOK, 0);
+    pump(1);
+    return n;
+}
+
+static void inst_checks(DWORD vec0, LPCSTR launch)
+{
+    char line[200], path[128];
+    HWND vw, other;
+    int secs = GetProfileInt("vmtsoak", "busy", 0), n, hit;
+    DWORD vec1;
+    vmt_windows(0, &vw, &other);
+    if (!vw) {
+        check(0, "the VM Task Manager's window is there");
+        return;
+    }
+    vec1 = pm_vec2f();
+    wsprintf(line, "VMTSOAK int 2fh %04X:%04X before, %04X:%04X with it\r\n", HIWORD(vec0), LOWORD(vec0),
+             HIWORD(vec1), LOWORD(vec1));
+    out(line);
+    if (secs) {
+        DWORD open, mini;
+        open = busy(secs);
+        ShowWindow(vw, SW_MINIMIZE);
+        pump(2);
+        mini = busy(secs);
+        ShowWindow(vw, SW_RESTORE);
+        pump(2);
+        wsprintf(line, "VMTSOAK busy open=%lu minimised=%lu\r\n", open, mini);
+        out(line);
+    }
+    GetProfileString("vmtsoak", "drvpath", "", path, sizeof(path));
+    if (path[0]) {
+        HINSTANCE h = LoadLibrary(path);
+        char got[128];
+        got[0] = 0;
+        if ((WORD)h >= 32) GetModuleFileName(h, got, sizeof(got));
+        wsprintf(line, "VMTSOAK loaded %s: %u %s\r\n", (LPSTR)path, (WORD)h, (LPSTR)got);
+        out(line);
+        n = read_list(vw, 148, "drivers", path, &hit);
+        wsprintf(line, "the Drivers list shows the module at the %d-character path whole", lstrlen(path));
+        check(n > 0 && hit, line);
+        if ((WORD)h >= 32) FreeLibrary(h);
+        n = read_list(vw, 147, "devices", NULL, &hit);
+        check(n > 0, "the Virtual Devices list has lines");
+    }
+    if (GetProfileInt("vmtsoak", "twice", 0)) {
+        HWND first = vw;
+        UINT rc;
+        out("VMTSOAK twice: a second start\r\n");
+        rc = WinExec(launch, SW_SHOWNORMAL);
+        pump(3);
+        n = vmt_tasks();
+        vmt_windows(first, &vw, &other);
+        wsprintf(line, "VMTSOAK twice: WinExec %u, %d tasks, active %04X (the first %04X)\r\n", rc, n,
+                 (WORD)GetActiveWindow(), (WORD)first);
+        out(line);
+        check(n == 1, "one VM Task Manager after a second start");
+        check(GetActiveWindow() == first, "the first one's window active after a second start");
+        if (other) {
+            /* the second ends; the first's handlers must outlive it */
+            out("VMTSOAK twice: the second closed\r\n");
+            PostMessage(other, WM_CLOSE, 0, 0);
+            pump(3);
+            rc = WinExec("CLOCK.EXE", SW_SHOWMINNOACTIVE);
+            pump(3);
+            if (rc >= 32) close_app((HINSTANCE)rc);
+            pump(2);
+        }
+        vmt_windows(first, &vw, &other);
+        check(IsWindow(first), "the first VM Task Manager still runs");
+        vw = first;
+    }
+    if (GetProfileInt("vmtsoak", "endsession", 0) && IsWindow(vw)) {
+        RECT r;
+        DWORD vec2;
+        int x, y;
+        GetWindowRect(vw, &r);
+        MoveWindow(vw, 37, 23, r.right - r.left, r.bottom - r.top, TRUE);
+        pump(1);
+        SendMessage(vw, WM_ENDSESSION, TRUE, 0);
+        vec2 = pm_vec2f();
+        x = GetProfileInt("VMTask", "Left", -1);
+        y = GetProfileInt("VMTask", "Top", -1);
+        wsprintf(line, "VMTSOAK endsession: int 2fh %04X:%04X, [VMTask] Left=%d Top=%d\r\n", HIWORD(vec2),
+                 LOWORD(vec2), x, y);
+        out(line);
+        if (vec1 != vec0) check(vec2 == vec0, "the INT 2Fh handler removed at WM_ENDSESSION");
+        else out("VMTSOAK endsession: INT 2Fh was not hooked (the device counts)\r\n");
+        check(x == 37 && y == 23, "the window's place saved at WM_ENDSESSION");
+    }
+}
+
 int __cdecl tmain(void)
 {
     char launch[128], apps[256], box[128], line[200], app[16][80];
@@ -324,6 +539,7 @@ int __cdecl tmain(void)
     WORD r[8];
     HFILE f;
     char *p;
+    DWORD vec0;
 
     WaitEvent(0);
     InitApp((HINSTANCE)init_regs[5]);
@@ -350,12 +566,21 @@ int __cdecl tmain(void)
     if (!r[6] && !r[5]) entry = NULL;
     wsprintf(line, "VMTSOAK device %s\r\n", (LPSTR)(entry ? "there" : "not there"));
     out(line);
+    vec0 = pm_vec2f();
+    if (GetProfileInt("vmtsoak", "busy", 0)) {
+        wsprintf(line, "VMTSOAK busy none=%lu\r\n", busy(GetProfileInt("vmtsoak", "busy", 0)));
+        out(line);
+    }
     if (launch[0]) {
         wsprintf(line, "VMTSOAK launch %s %u\r\n", (LPSTR)launch, WinExec(launch, SW_SHOWNORMAL));
         out(line);
         pump(3);
     }
     find_vmtask();
+    if (launch[0]) {
+        inst_checks(vec0, launch);
+        alive = FindWindow("VMTask", NULL) != 0;
+    }
     base = GetNumTasks();
     fill_heaps();
     for (c = 0; c < cycles; c++) {
@@ -413,6 +638,11 @@ int __cdecl tmain(void)
     if (f != HFILE_ERROR) {
         _lwrite(f, res, nres);
         _lclose(f);
+    }
+    if (GetProfileInt("vmtsoak", "exitwin", 0)) {
+        log_write("VMTSOAK ExitWindows\r\n", 21);
+        ExitWindows(0, 0);
+        log_write("VMTSOAK ExitWindows refused\r\n", 29);
     }
     return 0;
 }

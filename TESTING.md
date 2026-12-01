@@ -476,6 +476,17 @@ e.g. `-i WIN.INI:vmtsoak:memfill=600`: fill global memory to 600 KB
 free first; `gdifill=N`, `userfill=N`: GDI and USER objects until N per
 cent are free, -1 until one fails). The boot-test case `vmtasksoak`
 runs it on the tree under DOSBox-X for 20 cycles.
+`tests/vmtaskinst.sh OUTDIR tree|novxd|std` runs VMTSOAK.EXE's
+single-program checks on the tree in DOSBox-X at fixed 30,000 cycles
+(`novxd` without VMTASK.386, `std` Standard mode): a busy count (a loop
+that yields, `VMTASK_BUSY` seconds, default 10) without VMTASK.EXE and
+with its window open and minimised; a module loaded from a 75-character
+path and the Drivers... and Virtual Devices... lists read back; a second
+start of VMTASK.EXE (one must stay, its window active); WM_ENDSESSION
+(its place saved, the protected-mode INT 2Fh vector back as before);
+then ExitWindows with it running ("w16: back to DOS, code 0000"). The
+boot-test case `vmtaskinst` runs the three as parts and prints the busy
+counts.
 `tests/qtplay.sh` takes `QTPLAY_W16OPTS` and
 `tests/sb16/sbaudio.sh` `SBAUDIO_OPTS`/`SBAUDIO_CONF` (more dropin.sh
 options, a COM1 for the VMM's trace) for the w16 side. XMS and EMS in a DOS box:

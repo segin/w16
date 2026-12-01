@@ -99,7 +99,7 @@ shell/shelldll/         =build/dos/SHELL.DLL shell shellk about runassoc pmdrop 
 shell/taskman/          taskman* alttab alttabdos
 shell/toolhelp/         toolhelp
 shell/ver/              =build/dos/VER.DLL ver
-shell/vmtask/           vmtasksoak
+shell/vmtask/           vmtasksoak vmtaskinst
 shell/winfile/          winfile w16winfile pmdrop win386close
 shell/winhelp/          helpmenus cpclose
 shell/write/            =build/dos/WRITE.EXE write w16write writefonts kbdwrite
@@ -112,7 +112,7 @@ ole/olesvr/             =build/dos/OLESVR.DLL olesvr
 
 # 386 Enhanced mode
 win386/                 =build/win386/WIN386.EXE win386* k386* dosx* vsd vdmad memsvc vmprobe msvc* cvdos msquery
-win386/                 faultbox bigmem vmtasksoak alttabdos exittree installers win32s atm acroread
+win386/                 faultbox bigmem vmtasksoak vmtaskinst alttabdos exittree installers win32s atm acroread
 winoa386/               =build/dos/WINOA386.MOD win386woa win386dos* win386switch win386two win386exitbox cvdos alttabdos
 winoldap/               =build/dos/WINOLDAP.MOD winoldap* woa* dswapfail swap* kbdwoados vgawoados sysdrvwoados alttabdos winprompt
 win87em/                =build/dos/WIN87EM.DLL fp286 acroread atm
