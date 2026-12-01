@@ -30,7 +30,9 @@
 # and passes ("skip").
 #
 #   usage: tests/win32s/w32s7zip.sh [-o OUTDIR] [PART ...]  (default: ref tree)
-# W32S7ZIP_ARGS: more tests/dropin.sh options for the tree part (blanks
+# W32S7ZIP_REFARGS: more tests/dropin.sh options for the parts ref and
+# refuser (e.g. SVGA.DRV and its settings);
+# W32S7ZIP_ARGS: more tests/dropin.sh options for the parts tree and refuser (blanks
 # split them); W32S7ZIP_SECS: the time limit (default 1200).
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only: never the user's desktop
@@ -123,14 +125,15 @@ PY
 for p in $parts; do
     case $p in
     ref)
-        DROPIN_REF=$ref run ref -3 -r
+        # shellcheck disable=SC2086
+        DROPIN_REF=$ref run ref -3 -r ${W32S7ZIP_REFARGS:-}
         r=$(check ref WINDOWS)
         if [ "$r" = ok ]; then echo "ok   ref: 7-Zip installed and its File Manager ran on 3.1 with Win32s"
         else echo "FAIL ref: $r ($out/ref)"; fails=$((fails + 1)); fi ;;
     refuser)
         # shellcheck disable=SC2086
         DROPIN_REF=$ref run refuser -3 -r -f "$root/build/dos/USER.EXE=WINDOWS/SYSTEM/USER.EXE" \
-            ${W32S7ZIP_ARGS:-}
+            ${W32S7ZIP_REFARGS:-} ${W32S7ZIP_ARGS:-}
         r=$(check refuser WINDOWS)
         if [ "$r" = ok ]; then echo "ok   refuser: 7-Zip installed and its File Manager ran on 3.1 with w16's USER"
         else echo "FAIL refuser: $r ($out/refuser)"; fails=$((fails + 1)); fi ;;
