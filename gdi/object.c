@@ -575,6 +575,18 @@ int GDIAPI GetObject(HGDIOBJ h, int n, void __far *buf)            /* GDI.82 */
     }
     if (!buf)
         return size;
+    /* a bitmap's BITMAP and zeros up to the count asked, which comes
+       back (US48 on 3.1: 15, 3Ch, 300h bytes asked give 15, 3Ch, 300h,
+       none of the bytes past the 14th nonzero). Win32s, making an image
+       list's icons, asks 3Ch of the bitmap it drew an icon into and reads
+       GetBitmapBits' count from it: with 0Eh back it asked for 0 bytes,
+       and 7-Zip's file list on w16's tree had no icons.
+       UNVERIFIED for the other objects */
+    if (n > size && (o->wMagic & MAGIC_MASK) == BITMAP_MAGIC) {
+        mem_copy(buf, src, size);
+        mem_set((BYTE __far *)buf + size, 0, n - size);
+        return n;
+    }
     if (n > size)
         n = size;
     mem_copy(buf, src, n);

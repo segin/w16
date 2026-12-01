@@ -291,6 +291,34 @@ DWORD GDIAPI GetBitmapDimension(HBITMAP h)                         /* GDI.162 */
     return b ? MAKELONG(b->sizeX, b->sizeY) : 0;
 }
 
+/* the "Ex" forms (SDK 3.1; dc.c): the old or current dimensions
+   through a SIZE (as a POINT), TRUE; FALSE for a handle that is not a bitmap */
+BOOL GDIAPI SetBitmapDimensionEx(HBITMAP h, int x, int y, POINT __far *sz) /* GDI.478 */
+{
+    DWORD v;
+    if (!obj_get(h, BITMAP_MAGIC))
+        return FALSE;
+    v = SetBitmapDimension(h, x, y);
+    if (sz) {
+        sz->x = (int)LOWORD(v);
+        sz->y = (int)HIWORD(v);
+    }
+    return TRUE;
+}
+
+BOOL GDIAPI GetBitmapDimensionEx(HBITMAP h, POINT __far *sz)         /* GDI.468 */
+{
+    DWORD v;
+    if (!obj_get(h, BITMAP_MAGIC))
+        return FALSE;
+    v = GetBitmapDimension(h);
+    if (sz) {
+        sz->x = (int)LOWORD(v);
+        sz->y = (int)HIWORD(v);
+    }
+    return TRUE;
+}
+
 /* ---- DIBs ---- */
 
 typedef struct {

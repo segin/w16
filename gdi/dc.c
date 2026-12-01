@@ -991,6 +991,98 @@ BOOL GDIAPI MoveToEx(HDC hdc, int x, int y, POINT __far *pt)          /* GDI.483
     return TRUE;
 }
 
+/* ---- the "Ex" forms 3.1 added for Win32's sake (SDK 3.1): the plain
+   form's result (the old or current value) through a POINT or SIZE
+   (NULL: none), TRUE; FALSE for a bad DC, the POINT left alone (US48 on
+   3.1: SetWindowExtEx with an extent of 0 is TRUE and gives 0,0). They were
+   stubs returning 0: Win32s's COMCTL32 calls SetWindowOrgEx around
+   drawing an image list's images (7-Zip's File Manager on w16's tree had
+   no icons in its toolbar and file list), and a POINT left as it was
+   restored nothing. UNVERIFIED: 3.1's results for a metafile DC ---- */
+static BOOL ex_out(DWORD v, POINT __far *pt)
+{
+    if (pt) {
+        pt->x = (int)LOWORD(v);
+        pt->y = (int)HIWORD(v);
+    }
+    return TRUE;
+}
+
+static BOOL ex_dc(HDC hdc)
+{
+    return mf_dc(hdc) || dc_get(hdc);
+}
+
+BOOL GDIAPI GetCurrentPositionEx(HDC hdc, POINT __far *pt)          /* GDI.470 */
+{
+    return dc_get(hdc) ? ex_out(GetCurrentPosition(hdc), pt) : FALSE;
+}
+
+BOOL GDIAPI GetViewportExtEx(HDC hdc, POINT __far *pt)              /* GDI.472 */
+{
+    return dc_get(hdc) ? ex_out(GetViewportExt(hdc), pt) : FALSE;
+}
+
+BOOL GDIAPI GetViewportOrgEx(HDC hdc, POINT __far *pt)              /* GDI.473 */
+{
+    return dc_get(hdc) ? ex_out(GetViewportOrg(hdc), pt) : FALSE;
+}
+
+BOOL GDIAPI GetWindowExtEx(HDC hdc, POINT __far *pt)                /* GDI.474 */
+{
+    return dc_get(hdc) ? ex_out(GetWindowExt(hdc), pt) : FALSE;
+}
+
+BOOL GDIAPI GetWindowOrgEx(HDC hdc, POINT __far *pt)                /* GDI.475 */
+{
+    return dc_get(hdc) ? ex_out(GetWindowOrg(hdc), pt) : FALSE;
+}
+
+BOOL GDIAPI OffsetViewportOrgEx(HDC hdc, int x, int y, POINT __far *pt) /* GDI.476 */
+{
+    return ex_dc(hdc) ? ex_out(OffsetViewportOrg(hdc, x, y), pt) : FALSE;
+}
+
+BOOL GDIAPI OffsetWindowOrgEx(HDC hdc, int x, int y, POINT __far *pt) /* GDI.477 */
+{
+    return ex_dc(hdc) ? ex_out(OffsetWindowOrg(hdc, x, y), pt) : FALSE;
+}
+
+BOOL GDIAPI SetViewportExtEx(HDC hdc, int x, int y, POINT __far *pt) /* GDI.479 */
+{
+    return ex_dc(hdc) ? ex_out(SetViewportExt(hdc, x, y), pt) : FALSE;
+}
+
+BOOL GDIAPI SetViewportOrgEx(HDC hdc, int x, int y, POINT __far *pt) /* GDI.480 */
+{
+    return ex_dc(hdc) ? ex_out(SetViewportOrg(hdc, x, y), pt) : FALSE;
+}
+
+BOOL GDIAPI SetWindowExtEx(HDC hdc, int x, int y, POINT __far *pt)  /* GDI.481 */
+{
+    return ex_dc(hdc) ? ex_out(SetWindowExt(hdc, x, y), pt) : FALSE;
+}
+
+BOOL GDIAPI SetWindowOrgEx(HDC hdc, int x, int y, POINT __far *pt)  /* GDI.482 */
+{
+    return ex_dc(hdc) ? ex_out(SetWindowOrg(hdc, x, y), pt) : FALSE;
+}
+
+BOOL GDIAPI ScaleViewportExtEx(HDC hdc, int xn, int xd, int yn, int yd, POINT __far *pt) /* GDI.484 */
+{
+    return ex_dc(hdc) ? ex_out(ScaleViewportExt(hdc, xn, xd, yn, yd), pt) : FALSE;
+}
+
+BOOL GDIAPI ScaleWindowExtEx(HDC hdc, int xn, int xd, int yn, int yd, POINT __far *pt) /* GDI.485 */
+{
+    return ex_dc(hdc) ? ex_out(ScaleWindowExt(hdc, xn, xd, yn, yd), pt) : FALSE;
+}
+
+BOOL GDIAPI GetBrushOrgEx(HDC hdc, POINT __far *pt)                 /* GDI.469 */
+{
+    return dc_get(hdc) ? ex_out(GetBrushOrg(hdc), pt) : FALSE;
+}
+
 /* ---- selecting objects ---- */
 
 HGDIOBJ GDIAPI SelectObject(HDC hdc, HGDIOBJ h)                    /* GDI.45 */
