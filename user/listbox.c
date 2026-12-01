@@ -1799,6 +1799,11 @@ LRESULT WINAPI __loadds ListBoxWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     }
     case LB_DIR: {
         extern LRESULT lb_dir(HWND lb, UINT attr, LPCSTR spec);   /* dirlist.c */
+        /* a spec that cannot be read: 0, nothing added (US42 bad.*, 3.1;
+           CB_DIR too, which comes here: 7-Zip's File Manager, Win32,
+           sends a combo box WM_USER+5 with a Win32 pointer) */
+        if (lp && (GP_BAD(lp) || HIWORD(gp_strlen((LPCSTR)lp, 0x100))))
+            return 0;
         return lb_dir(h, (UINT)wp, (LPCSTR)lp);
     }
     case LB_GETHORIZONTALEXTENT:

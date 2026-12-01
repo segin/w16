@@ -1,0 +1,16 @@
+; AddItem with x and y -1: 7-Zip's Win32 installer (through Win32s) adds
+; its items so, and Windows 3.1's Program Manager put them side by side,
+; as items without a position (w16's had them all at -1,-1, one over the
+; other). Also -1 with another value and other negative positions.
+;get WINDOWS/NEG.GRP
+run PROGMAN.EXE
+connect
+exec [CreateGroup(Neg)]
+exec [AddItem(NOTEPAD.EXE,One,,,-1,-1)]
+exec [AddItem(CLOCK.EXE,Two,NOTEPAD.EXE,0,-1,-1)]
+exec [AddItem(CALC.EXE,Three,,,-1,40)]
+exec [AddItem(CALC.EXE,Four,,,-2,-2)]
+exec [AddItem(CLOCK.EXE,Five,,,40,-1)]
+request Neg
+exec [ExitProgman(1)]
+wait 2000

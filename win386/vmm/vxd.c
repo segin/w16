@@ -816,7 +816,9 @@ static int link_user_ok(vu32 lin, vu32 len, int write)
 static void link_ldt_user(void)
 {
     make_user((u32)ldt, ldt_limit + 1);
-    make_user((u32)gdt, GDT_ENTRIES * 8);
+    /* the GDT read-only: Win32s reads its descriptors (12.20), nothing in
+     * ring 3 writes them, and its page holds the VMM's own data */
+    make_user_ro((u32)gdt, GDT_ENTRIES * 8, (u32)ldt, ldt_limit + 1);
 }
 
 static u32 watch_on;                    /* [w16] vmmtrace=3: map_phys's watch (below) */

@@ -19,7 +19,16 @@ u32 pmbp_lin;
 
 /* ---- descriptor tables ---- */
 u8 gdt[GDT_ENTRIES * 8];
-static u8 idt[256 * 8];
+/* The IDT in a page of its own (idt_space: two pages, the IDT at the
+ * first page boundary in it): the LDT's and the GDT's pages are made
+ * user-accessible for Win32s (make_user, vxd.c link_ldt_user), and a
+ * ring-3 write that strayed into a page the IDT shared with them put a
+ * TSS descriptor in gate 0Dh (DOSBox-X: "Illegal descriptor type 11 for
+ * int D"; 7-Zip's installer under Win32s, KERNEL's error box pushing at a
+ * 32-bit stack's ESP) */
+static u8 idt_space[2 * 4096];
+#define idt ((u8 *)(((u32)idt_space + 4095) & ~4095u))
+#define IDT_SIZE (256 * 8)
 #define LDT_MAX 8192                    /* the architecture's limit: 64 KB of descriptors */
 static u8 ldt_store[LDT_MAX * 8];
 u8 *ldt = ldt_store;
@@ -398,6 +407,28 @@ void make_user(u32 lin, u32 size)
         pd[a >> 22] |= 4;
         pt = (u32 *)phys_to_lin(pd[a >> 22] & ~0xFFFu);
         pt[(a >> 12) & 0x3FF] |= 4;
+    }
+    flush_tlb();
+}
+
+/* Let ring 3 read VMM memory but not write it (the GDT, for Win32s, which
+ * reads descriptors through its flat selector): pages that also hold
+ * keep..keep+keep_size-1 (the LDT, written through KRNL386's alias), and
+ * pages ring 3 could reach already (another make_user's), are left as they
+ * are. Ring 0 still writes them (CR0.WP is clear). */
+void make_user_ro(u32 lin, u32 size, u32 keep, u32 keep_size)
+{
+    u32 a, *pd = pdir(), *pt, *e;
+    for (a = lin & ~0xFFFu; a < lin + size; a += 4096) {
+        if (!(pd[a >> 22] & 1)) continue;
+        pd[a >> 22] |= 4;
+        pt = (u32 *)phys_to_lin(pd[a >> 22] & ~0xFFFu);
+        e = &pt[(a >> 12) & 0x3FF];
+        if ((*e & 4) || (a + 4096 > keep && a < keep + keep_size)) {
+            *e |= 4;
+            continue;
+        }
+        *e = (*e | 4) & ~2u;
     }
     flush_tlb();
 }
@@ -1500,7 +1531,7 @@ void __cdecl vmm_main(struct w386_info *inf)
      * DPL 3 for the rest */
     for (i = 0; i < 256; i++)
         set_gate(i, trap_stubs[i], (i < 32 || (i >= IRQ_BASE && i < IRQ_BASE + 16)) ? 0 : 3);
-    idtr.limit = sizeof(idt) - 1;
+    idtr.limit = IDT_SIZE - 1;
     idtr.base = (u32)idt;
     lidt(&idtr);
     /* TSS: the ring-0 stack, every I/O port allowed */

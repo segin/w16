@@ -136,6 +136,39 @@ static u16 lsl(u16 sel);
     "lsl ax, dx" \
     parm [dx] value [ax] modify exact [ax];
 
+#ifdef KRNL386
+/* A 32-bit segment (the descriptor's D/B bit): Win32 code and its stack
+   and data run on Win32s's flat selectors (base FFFF0000h, limit 4 GB,
+   ARCHITECTURE.md 12.20). The 16-bit exception frame KERNEL gets holds
+   only the low words of such a fault's EIP and ESP, so its IP, SP and
+   BP are not where the program was: no word is read there (Win32
+   address 0-FFFFh, linear FFFF0000h up, is not present), and nothing
+   runs on such a stack (SS:SP with SS a 32-bit stack pushes at ESP,
+   whose high word is whatever ring 0 left: the box's frames went into
+   the VMM's memory, 7-Zip's installer under Win32s). lar_hi: the
+   descriptor's upper dword's high word (D/B its bit 6, G bit 7), 0 when
+   LAR fails */
+static u16 lar_hi(u16 sel);
+#pragma aux lar_hi = \
+    0x66 0x33 0xC0              /* xor eax, eax */          \
+    0x66 0x0F 0xB7 0xD3         /* movzx edx, bx */         \
+    0x66 0x0F 0x02 0xC2         /* lar eax, edx */          \
+    0x66 0xC1 0xE8 0x10         /* shr eax, 16 */           \
+    parm [bx] value [ax] modify exact [ax dx];
+/* the 32-bit limit (0 when LSL fails) */
+static u32 lsl_32(u16 sel);
+#pragma aux lsl_32 = \
+    0x66 0x33 0xC0              /* xor eax, eax */          \
+    0x66 0x0F 0xB7 0xD3         /* movzx edx, bx */         \
+    0x66 0x0F 0x03 0xC2         /* lsl eax, edx */          \
+    0x66 0x8B 0xD0              /* mov edx, eax */          \
+    0x66 0xC1 0xEA 0x10         /* shr edx, 16 */           \
+    parm [bx] value [dx ax] modify exact [ax dx];
+#define seg_32(sel) ((lar_hi(sel) & 0x40) != 0)
+#else
+#define seg_32(sel) 0
+#endif
+
 /* ---- "__GP" tables (Schulman, Undocumented Windows ch. 5, _GP and
    HasGPHandler): a module that validates parameters by letting a load
    fault exports "__GP", a table of { code selector, low offset, high
@@ -204,6 +237,8 @@ u16 __cdecl __far gp_handler(void)
     u16 *f = fault_regs, r;
     if (f[0] != 0x0B && f[0] != 0x0C && f[0] != 0x0D)
         return 0;
+    if (seg_32(f[3]) || seg_32(f[6]))
+        return 0;               /* (resumed on SS:SP: never a 32-bit stack) */
     r = gp_find(f[3], f[2]);
     if (r) {
         if (f[14] && !seg_ok(f[14]))
@@ -219,14 +254,15 @@ u16 __cdecl __far gp_handler(void)
    names in it: any of them can be what went wrong. Every read is checked
    first: the selector must be readable and present (VERR, LAR), not an
    expand-down segment (whose valid offsets lie above its limit), and the
-   bytes inside the limit (LSL). A read that does not pass is not made;
-   the raw value is printed instead. */
+   bytes inside the limit (LSL), and not a 32-bit segment (seg_32: a
+   16-bit offset there is not the program's). A read that does not pass
+   is not made; the raw value is printed instead. */
 static int readable(u16 sel, u16 off, u16 len)
 {
     u16 ar;
     if (!len)
         return 1;
-    if ((u32)off + len - 1 > 0xFFFFUL || !seg_ok(sel))
+    if ((u32)off + len - 1 > 0xFFFFUL || !seg_ok(sel) || seg_32(sel))
         return 0;
     ar = lar_any(sel);
     if (!(ar & 0x0800) && (ar & 0x0400))        /* expand-down data */
@@ -282,7 +318,20 @@ static void wbase(u16 sel)
     wputhex((u16)(b >> 16));
     wputhex((u16)b);
     wputs(" limit ");
+#ifdef KRNL386
+    {
+        /* the whole limit (Win32s's flat selectors': 4 GB); "32-bit": the
+           report's offsets there are the low words of EIP, ESP, EBP */
+        u32 l = lsl_32(sel);
+        if (l > 0xFFFFUL)
+            wputhex((u16)(l >> 16));
+        wputhex((u16)l);
+        if (seg_32(sel))
+            wputs(" 32-bit");
+    }
+#else
     wputhex(lsl(sel));
+#endif
 }
 
 void where(u16 sel)
@@ -520,7 +569,7 @@ static void print_stack(u16 ss, u16 sp, u16 bp)
             kputhex(*(u16 __far *)MK_FP(ss, sp + 2 * i));
         }
         if (!i)
-            kputs(" (not readable)");
+            kputs(seg_32(ss) ? " (a 32-bit stack: SP is ESP's low word, not read)" : " (not readable)");
         kputs("\r\n");
         /* (the crash log: more words, 16 a line, "stack+0020:" for the
            words from SP+20h) */
@@ -1404,7 +1453,8 @@ static int box_busy(u16 t, int set)
 static int stack_ok(u16 ss, u16 sp)
 {
     u16 ar = lar_any(ss);
-    if (!ss || !seg_ok(ss) || (ar & 0x0800) || !(ar & 0x0200) || (ar & 0x0400))
+    if (!ss || !seg_ok(ss) || (ar & 0x0800) || !(ar & 0x0200) || (ar & 0x0400) ||
+        seg_32(ss))
         return 0;
     return sp >= 0x600 && (u32)sp <= (u32)lsl(ss) + 1;
 }
@@ -1423,7 +1473,7 @@ static u32 user_proc(u16 ord)
    pass the divide error to (as the processor would through INT 0), or 0 */
 u32 __cdecl __far fault_int0(void)
 {
-    if (fault_regs[0] || !fbox_on || !winboot_active)
+    if (fault_regs[0] || !fbox_on || !winboot_active || seg_32(fault_regs[6]))
         return 0;
     return task_int0();
 }
