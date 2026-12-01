@@ -97,10 +97,14 @@ static int interval = 1000, ontop, showtasks = 1, showgraph = 1, showids = 1;
 static HWND hbtn[3];                    /* Switch To, End Task, End VM */
 static int btn_h;
 static FARPROC old_list, list_thunk;
-/* a task asked to close (End Task): asked again after END_WAIT ms */
+static int was_iconic;                  /* (WM_SIZE: back from minimised) */
+static void unhook(void);
+/* a task asked to close (End Task): asked again after END_WAIT ms, by a
+   timer of its own whose ID is the task's handle (a selector: never
+   the refresh timer's 1), so that each of several tasks ended one after
+   the other gets its offer */
 #define END_WAIT 5000
-static WORD end_task_h;
-static char end_name[48];
+#define T_REFRESH 1
 /* the columns' x (pixels): name, CPU's right edge, time's right edge,
    status, priority, the end without the IDs; ID's right edge, handle,
    module, window, the end with them */
@@ -184,11 +188,31 @@ static void fmt_time(char *s, DWORD ms)
     wsprintf(s, "%lu:%02u:%02u", sec / 3600, (WORD)(sec / 60 % 60), (WORD)(sec % 60));
 }
 
+/* part of whole in tenths of a per cent. Both are shifted down (the
+   ratio kept) until part * 1000 fits 32 bits: an interval of over 71
+   minutes, a program that held the processor that long, overflowed */
 static int pct10(DWORD part, DWORD whole)
 {
     if (!whole) return 0;
     if (part > whole) part = whole;
+    while (whole > 0xFFFFFFFFul / 1000) {
+        whole >>= 1;
+        part >>= 1;
+    }
     return (int)((part * 1000 + whole / 2) / whole);
+}
+
+/* a * b / c for b < c, without the 32-bit product overflowing (a task's
+   time scaled to Windows' share: both over 65 s when a program held the
+   processor that long) */
+static DWORD scale(DWORD a, DWORD b, DWORD c)
+{
+    while (c > 0xFFFFul) {
+        c >>= 1;
+        b >>= 1;
+    }
+    if (!c) return 0;
+    return a / c * b + a % c * b / c;
 }
 
 static struct row *add_row(int kind, int indent, LPCSTR name, DWORD key)
@@ -324,6 +348,7 @@ static void task_rows(DWORD dwall, DWORD scale_num, DWORD scale_den)
     int i, any;
     char name[48];
     struct row *r;
+    WORD me = (WORD)GetCurrentTask();
     if (!showtasks) return;
     te.dwSize = sizeof(te);
     for (any = TaskFirst(&te); any; any = TaskNext(&te)) {
@@ -341,11 +366,10 @@ static void task_rows(DWORD dwall, DWORD scale_num, DWORD scale_den)
         r->hmod = (WORD)te.hModule;
         r->hinst = (WORD)te.hInst;
         if (mem_done) r->mem_kb = task_kb(r->task);
-        if (scale_den && scale_num < scale_den) d = d * scale_num / scale_den;
+        if (scale_den && scale_num < scale_den) d = scale(d, scale_num, scale_den);
         r->pct = have_prev ? pct10(d, dwall) : -1;
         r->ms = total;
-        lstrcpy(r->status, (WORD)te.hTask == (WORD)GetCurrentTask() ? "Running" : "Ready");
-        if (!te.wcEvents && (WORD)te.hTask != (WORD)GetCurrentTask()) lstrcpy(r->status, "Waiting");
+        lstrcpy(r->status, (WORD)te.hTask == me ? "Running" : te.wcEvents ? "Ready" : "Waiting");
     }
 }
 
@@ -378,8 +402,9 @@ static void walk_memory(void)
     te.dwSize = sizeof(te);
     for (any = TaskFirst(&te); any && ntmem < NTMEM; any = TaskNext(&te)) {
         tmem[ntmem].task = (WORD)te.hTask;
-        tmem[ntmem].pdb = task_pdb((WORD)te.hTask);
-        tmem[ntmem].hmod = (WORD)te.hModule;
+        /* (a handle's low bit: the block's handle or its selector) */
+        tmem[ntmem].pdb = task_pdb((WORD)te.hTask) | 1;
+        tmem[ntmem].hmod = (WORD)te.hModule | 1;
         tmem[ntmem].bytes = 0;
         ntmem++;
     }
@@ -389,8 +414,10 @@ static void walk_memory(void)
         WORD o = (WORD)ge.hOwner;
         if (ge.wType == GT_FREE) continue;
         win_bytes += ge.dwBlockSize;
+        if (!o) continue;
+        o |= 1;
         for (i = 0; i < ntmem; i++)
-            if (o && ((o | 1) == (tmem[i].pdb | 1) || (o | 1) == (tmem[i].hmod | 1)))
+            if (o == tmem[i].pdb || o == tmem[i].hmod)
                 tmem[i].bytes += ge.dwBlockSize;
     }
     mem_done = TRUE;
@@ -436,7 +463,9 @@ static void sample(void)
     flush_self();
     tsum = task_deltas();
     wall = wall_ms();
-    if (!mem_done || wall - mem_when >= MEM_EVERY) {
+    /* (not while minimised: nothing shows it; WM_SIZE refreshes when
+       the window is back) */
+    if (!mem_done || (wall - mem_when >= MEM_EVERY && !IsIconic(hwnd))) {
         walk_memory();
         mem_when = wall;
     }
@@ -449,6 +478,10 @@ static void sample(void)
         r[3] = r[4] = 0;
         r[5] = OFFSETOF((void FAR *)&snap);
         r[6] = SELECTOROF((void FAR *)&snap);
+        /* (carry with records: more VMs than fit, those that did are
+           shown; carry with none written must not show the last
+           snapshot's again) */
+        snap.h.rec_count = snap.h.rec_size = 0;
         ok = vmt_api(r) || snap.h.rec_count;
         /* (a device whose records differ is not this program's) */
         if (snap.h.rec_size != sizeof(struct vmt_vm)) ok = 0;
@@ -564,12 +597,22 @@ static void sample(void)
 
 static struct row shown[MAXROWS];       /* what the list shows */
 
+/* the per cent and the seconds draw_item shows */
+#define SHOWN_PCT(r) ((r)->pct < 0 ? -1 : ((r)->pct + 5) / 10)
+#define SHOWN_SEC(r) ((r)->ms == 0xFFFFFFFFul ? 0xFFFFFFFFul : (r)->ms / 1000)
+
+/* whether two rows look the same in the list: only what draw_item draws
+   (a row's milliseconds and tenths of a per cent change every interval,
+   its text far less often) */
 static int same(const struct row *a, const struct row *b)
 {
-    const BYTE *p = (const BYTE *)a, *q = (const BYTE *)b;
-    int i;
-    for (i = 0; i < sizeof(*a); i++)
-        if (p[i] != q[i]) return 0;
+    if (a->kind != b->kind || a->indent != b->indent || SHOWN_PCT(a) != SHOWN_PCT(b)
+        || SHOWN_SEC(a) != SHOWN_SEC(b) || a->mem_kb != b->mem_kb
+        || lstrcmp(a->name, b->name) || lstrcmp(a->status, b->status) || lstrcmp(a->prio, b->prio))
+        return 0;
+    if (showids && (a->vmid != b->vmid || a->vmh != b->vmh || a->task != b->task
+                    || a->hmod != b->hmod || a->hwnd != b->hwnd))
+        return 0;
     return 1;
 }
 
@@ -585,13 +628,14 @@ static void fill_list(void)
                 if (rows[i].key == shown[sel].key) { SendMessage(hlist, LB_SETCURSEL, i, 0); break; }
         /* only the rows that changed (w16's GDI is slow enough that
            redrawing them all each second showed as busy time) */
-        for (i = 0; i < nrows; i++)
+        for (i = 0; i < nrows; i++) {
             if (!same(&rows[i], &shown[i])) {
                 RECT r;
                 if (SendMessage(hlist, LB_GETITEMRECT, i, (LPARAM)(LPRECT)&r) != LB_ERR)
                     InvalidateRect(hlist, &r, FALSE);
-                shown[i] = rows[i];
             }
+            shown[i] = rows[i];         /* (Details: the fields not drawn too) */
+        }
         return;
     }
     top = (int)SendMessage(hlist, LB_GETTOPINDEX, 0, 0);
@@ -634,6 +678,10 @@ static void refresh(void)
     RECT rc, g;
     int added = nhist, i;
     sample();
+    /* minimised: only the counts and the history go on (the list, the
+       buttons, the graph and the status line are brought up to date by
+       WM_SIZE when the window is back) */
+    if (IsIconic(hwnd)) return;
     fill_list();
     set_buttons();
     /* the graph: what is there moves left a step, and only the new step
@@ -671,31 +719,28 @@ static void draw_item(DRAWITEMSTRUCT FAR *d)
     RECT rc = d->rcItem;
     char s[24];
     int sel = (d->itemState & ODS_SELECTED) != 0, y;
-    COLORREF bk = GetSysColor(sel ? COLOR_HIGHLIGHT : COLOR_WINDOW);
     COLORREF fg = GetSysColor(sel ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT);
-    HBRUSH br;
-    if ((int)d->itemID < 0 || (int)d->itemID >= nrows) {
-        br = CreateSolidBrush(GetSysColor(COLOR_WINDOW));
-        FillRect(dc, &rc, br);
-        DeleteObject(br);
-        return;
-    }
+    /* the background: an opaque ExtTextOut of no text (no brush to make
+       and delete for each row) */
+    if ((int)d->itemID < 0 || (int)d->itemID >= nrows) sel = 0;
+    SetBkColor(dc, GetSysColor(sel ? COLOR_HIGHLIGHT : COLOR_WINDOW));
+    ExtTextOut(dc, rc.left, rc.top, ETO_OPAQUE, &rc, NULL, 0, NULL);
+    if ((int)d->itemID < 0 || (int)d->itemID >= nrows) return;
     r = &rows[d->itemID];
-    br = CreateSolidBrush(bk);
-    FillRect(dc, &rc, br);
-    DeleteObject(br);
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, r->kind == R_MSG && !sel ? GetSysColor(COLOR_GRAYTEXT) : fg);
     y = rc.top;
     if (r->kind == R_MSG) {
         text_at(dc, rc.left + cw, y, r->name, 0);
     } else {
-        int x = rc.left + COL(X_NAME) + r->indent * 2 * cw;
-        HRGN clip = CreateRectRgn(rc.left, rc.top, rc.left + COL(X_CPU) - 5 * cw, rc.bottom);
-        SelectClipRgn(dc, clip);
-        text_at(dc, x, y, r->name, 0);
-        SelectClipRgn(dc, NULL);
-        DeleteObject(clip);
+        /* the name cut at the CPU column: ExtTextOut's own clipping (a
+           clip region selected and then taken away with SelectClipRgn's
+           NULL would also take away any the list box's DC had) */
+        RECT nc;
+        nc = rc;
+        nc.right = rc.left + COL(X_CPU) - 5 * cw;
+        ExtTextOut(dc, rc.left + COL(X_NAME) + r->indent * 2 * cw, y, ETO_CLIPPED, &nc, r->name,
+                   lstrlen(r->name), NULL);
         if (r->pct >= 0) {
             wsprintf(s, "%d%%", (r->pct + 5) / 10);
             text_at(dc, rc.left + COL(X_CPU), y, s, 1);
@@ -732,49 +777,80 @@ static void draw_item(DRAWITEMSTRUCT FAR *d)
     if (d->itemState & ODS_FOCUS) DrawFocusRect(dc, &d->rcItem);
 }
 
+/* the window's own brush and pens, made once (the system colours'
+   again after WM_SYSCOLORCHANGE: free_gdi): paint runs at each interval
+   for the graph's new step */
+static HBRUSH g_face;
+static HPEN g_shadow, g_grid, g_line;
+
+static void make_gdi(void)
+{
+    if (!g_face) g_face = CreateSolidBrush(GetSysColor(COLOR_BTNFACE));
+    if (!g_shadow) g_shadow = CreatePen(PS_SOLID, 1, GetSysColor(COLOR_BTNSHADOW));
+    if (!g_grid) g_grid = CreatePen(PS_SOLID, 1, RGB(0, 128, 0));
+    if (!g_line) g_line = CreatePen(PS_SOLID, 1, RGB(0, 255, 0));
+}
+
+static void free_gdi(void)
+{
+    if (g_face) DeleteObject(g_face);
+    if (g_shadow) DeleteObject(g_shadow);
+    if (g_grid) DeleteObject(g_grid);
+    if (g_line) DeleteObject(g_line);
+    g_face = 0;
+    g_shadow = g_grid = g_line = 0;
+}
+
+/* (a brush or pen that could not be made: a stock one) */
+#define OBJ(o, stock) ((o) ? (HGDIOBJ)(o) : GetStockObject(stock))
+
 static void paint(HWND h)
 {
     PAINTSTRUCT ps;
-    RECT rc, r;
+    RECT rc, r, f;
     HDC dc = BeginPaint(h, &ps);
-    HBRUSH face = CreateSolidBrush(GetSysColor(COLOR_BTNFACE));
-    HPEN shadow = CreatePen(PS_SOLID, 1, GetSysColor(COLOR_BTNSHADOW)), old;
+    HBRUSH face;
+    HPEN shadow, old;
     RECT g;
     int i, n;
     char s[24];
+    make_gdi();
+    face = (HBRUSH)OBJ(g_face, LTGRAY_BRUSH);
+    shadow = (HPEN)OBJ(g_shadow, BLACK_PEN);
     GetClientRect(h, &rc);
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, GetSysColor(COLOR_BTNTEXT));
-    /* the column titles */
+    /* the column titles (only when the update region reaches them: the
+       graph's step at each interval does not) */
     r = rc;
     r.bottom = hdr_h;
-    FillRect(dc, &r, face);
-    text_at(dc, COL(X_NAME), 2, "Name", 0);
-    text_at(dc, COL(X_CPU), 2, "CPU", 1);
-    text_at(dc, COL(X_TIME), 2, "Time", 1);
-    text_at(dc, COL(X_STAT), 2, "Status", 0);
-    text_at(dc, COL(X_PRIO), 2, "Priority", 0);
-    text_at(dc, COL(X_MEM), 2, "Memory", 1);
-    if (showids) {
-        text_at(dc, COL(X_ID), 2, "ID", 1);
-        text_at(dc, COL(X_HAND), 2, "Handle", 0);
-        text_at(dc, COL(X_MOD), 2, "Module", 0);
-        text_at(dc, COL(X_WIN), 2, "Window", 0);
+    if (IntersectRect(&f, &r, &ps.rcPaint)) {
+        FillRect(dc, &f, face);
+        text_at(dc, COL(X_NAME), 2, "Name", 0);
+        text_at(dc, COL(X_CPU), 2, "CPU", 1);
+        text_at(dc, COL(X_TIME), 2, "Time", 1);
+        text_at(dc, COL(X_STAT), 2, "Status", 0);
+        text_at(dc, COL(X_PRIO), 2, "Priority", 0);
+        text_at(dc, COL(X_MEM), 2, "Memory", 1);
+        if (showids) {
+            text_at(dc, COL(X_ID), 2, "ID", 1);
+            text_at(dc, COL(X_HAND), 2, "Handle", 0);
+            text_at(dc, COL(X_MOD), 2, "Module", 0);
+            text_at(dc, COL(X_WIN), 2, "Window", 0);
+        }
     }
     /* the graph and the status line */
     r = rc;
     r.top = rc.bottom - stat_h - graph_h;
-    FillRect(dc, &r, face);
+    if (IntersectRect(&f, &r, &ps.rcPaint)) FillRect(dc, &f, face);
     old = SelectObject(dc, shadow);
-    MoveTo(dc, 0, r.top);
-    LineTo(dc, rc.right, r.top);
+    if (ps.rcPaint.top <= r.top) {
+        MoveTo(dc, 0, r.top);
+        LineTo(dc, rc.right, r.top);
+    }
     if (graph_rect(&g)) {
         /* (only what the update region needs: see refresh) */
         int x0 = ps.rcPaint.left - 4, x1 = ps.rcPaint.right + 4, gy, gh2;
-        RECT f;
-        HPEN grid = CreatePen(PS_SOLID, 1, RGB(0, 128, 0));
-        HPEN line = CreatePen(PS_SOLID, 1, RGB(0, 255, 0));
-        HPEN white = GetStockObject(WHITE_PEN);
         gy = g.top;
         gh2 = g.bottom - g.top;
         if (IntersectRect(&f, &g, &ps.rcPaint))
@@ -785,35 +861,34 @@ static void paint(HWND h)
             MoveTo(dc, g.left - 1, g.bottom);
             LineTo(dc, g.left - 1, g.top - 1);
             LineTo(dc, g.right, g.top - 1);
-            SelectObject(dc, white);
+            SelectObject(dc, GetStockObject(WHITE_PEN));
             MoveTo(dc, g.right, g.top - 1);
             LineTo(dc, g.right, g.bottom);
             LineTo(dc, g.left - 1, g.bottom);
         }
         if (x0 < g.left) x0 = g.left;
         if (x1 > g.right) x1 = g.right;
-        SelectObject(dc, grid);
+        SelectObject(dc, OBJ(g_grid, WHITE_PEN));
         for (i = 1; i < 4 && x0 < x1; i++) {
             MoveTo(dc, x0, gy + gh2 * i / 4);
             LineTo(dc, x1, gy + gh2 * i / 4);
         }
-        SelectObject(dc, line);
+        SelectObject(dc, OBJ(g_line, WHITE_PEN));
         for (i = 0, n = 0; i < nhist && i * 4 < g.right - g.left; i++) {
-            int x = g.right - 1 - i * 4, y = gy + gh2 - 1 - (int)((DWORD)hist[i] * (DWORD)(gh2 - 1) / 100);
+            /* (16 bits: a per cent times the graph's height, three lines
+               of the system font) */
+            int x = g.right - 1 - i * 4, y = gy + gh2 - 1 - (int)((WORD)hist[i] * (WORD)(gh2 - 1) / 100);
             if (x > x1 + 4) continue;
             if (x < x0 - 4) break;
             if (!n++) MoveTo(dc, x, y); else LineTo(dc, x, y);
         }
-        SelectObject(dc, shadow);
-        DeleteObject(grid);
-        DeleteObject(line);
     }
     SelectObject(dc, old);
-    text_at(dc, cw, rc.bottom - stat_h + 3, statline, 0);
-    wsprintf(s, "Every %s s", (LPSTR)(interval == 500 ? "0.5" : interval == 1000 ? "1" : interval == 2000 ? "2" : "5"));
-    text_at(dc, rc.right - cw, rc.bottom - stat_h + 3, s, 1);
-    DeleteObject(face);
-    DeleteObject(shadow);
+    if (ps.rcPaint.bottom > rc.bottom - stat_h) {
+        text_at(dc, cw, rc.bottom - stat_h + 3, statline, 0);
+        wsprintf(s, "Every %s s", (LPSTR)(interval == 500 ? "0.5" : interval == 1000 ? "1" : interval == 2000 ? "2" : "5"));
+        text_at(dc, rc.right - cw, rc.bottom - stat_h + 3, s, 1);
+    }
     EndPaint(h, &ps);
 }
 
@@ -874,8 +949,8 @@ static void save_place(void)
 static void set_interval(int ms)
 {
     interval = ms;
-    KillTimer(hwnd, 1);
-    SetTimer(hwnd, 1, interval, NULL);
+    KillTimer(hwnd, T_REFRESH);
+    SetTimer(hwnd, T_REFRESH, interval, NULL);
     put_int("Interval", interval);
     set_checks();
     InvalidateRect(hwnd, NULL, FALSE);
@@ -893,10 +968,13 @@ static void set_ontop(int on)
 
 static void fill_vxds(HWND lb)
 {
-    static BYTE buf[2 + 96 * sizeof(struct vmt_dev)];
-    WORD r[7];
-    char t[96];
-    int i, n;
+    WORD r[7], want = 0, n, i;
+    /* a line: the longest each field can be */
+    char t[sizeof("12345678\tFFFF\t255.255\tFFFFFFFF\t4294967295\tV86 PM")];
+    HGLOBAL g = 0;
+    BYTE FAR *buf = NULL;
+    WORD size = 0;
+    int ok = 0;
     SendMessage(lb, LB_RESETCONTENT, 0, 0);
     if (!enhanced) {
         SendMessage(lb, LB_ADDSTRING, 0, (LPARAM)(LPSTR)"Standard mode: there are no virtual devices.");
@@ -906,16 +984,36 @@ static void fill_vxds(HWND lb)
         SendMessage(lb, LB_ADDSTRING, 0, (LPARAM)(LPSTR)"VMTASK.386 is not loaded: the devices cannot be listed.");
         return;
     }
-    r[0] = 4;
-    r[1] = 0;
-    r[2] = sizeof(buf);
-    r[3] = r[4] = 0;
-    r[5] = OFFSETOF((void FAR *)buf);
-    r[6] = SELECTOROF((void FAR *)buf);
-    vmt_api(r);
-    n = *(WORD *)buf;
+    /* the buffer from the count: first room for the count alone, then for
+       as many as AX said there are (carry: not all fitted) */
+    for (;;) {
+        DWORD sz = 2 + (DWORD)want * sizeof(struct vmt_dev);
+        if (sz > 0xFFF0ul) sz = 0xFFF0ul;           /* (one segment) */
+        size = (WORD)sz;
+        g = GlobalAlloc(GMEM_MOVEABLE, size);
+        buf = g ? (BYTE FAR *)GlobalLock(g) : NULL;
+        if (!buf) break;
+        *(WORD FAR *)buf = 0;
+        r[0] = 4;
+        r[1] = 0;
+        r[2] = size;
+        r[3] = r[4] = 0;
+        r[5] = OFFSETOF(buf);
+        r[6] = SELECTOROF(buf);
+        ok = vmt_api(r);
+        if (ok || r[0] <= want || size == 0xFFF0) break;
+        want = r[0];
+        GlobalUnlock(g);
+        GlobalFree(g);
+        g = 0;
+        buf = NULL;
+    }
+    n = buf ? *(WORD FAR *)buf : 0;
+    if (n > (size - 2) / sizeof(struct vmt_dev)) n = (size - 2) / sizeof(struct vmt_dev);
+    if (!n)
+        SendMessage(lb, LB_ADDSTRING, 0, (LPARAM)(LPSTR)"The devices could not be listed.");
     for (i = 0; i < n; i++) {
-        struct vmt_dev *d = (struct vmt_dev *)(buf + 2) + i;
+        struct vmt_dev FAR *d = (struct vmt_dev FAR *)(buf + 2) + i;
         char name[9];
         int k;
         for (k = 0; k < 8 && d->name[k] && d->name[k] != ' '; k++) name[k] = d->name[k];
@@ -923,6 +1021,38 @@ static void fill_vxds(HWND lb)
         wsprintf(t, "%s\t%04X\t%u.%02u\t%08lX\t%lu\t%s%s", (LPSTR)name, d->id, d->major, d->minor,
                  d->init_order, d->services, (LPSTR)(d->flags & 1 ? "V86 " : ""), (LPSTR)(d->flags & 2 ? "PM" : ""));
         SendMessage(lb, LB_ADDSTRING, 0, (LPARAM)(LPSTR)t);
+    }
+    if (g) {
+        GlobalUnlock(g);
+        GlobalFree(g);
+    }
+}
+
+/* SYSTEM.INI [boot] drivers=, upper case, in a block as long as the line
+   (NULL: none could be had); GlobalFree it */
+static LPSTR boot_drivers(HGLOBAL *pg)
+{
+    WORD size = 128;
+    *pg = 0;
+    for (;;) {
+        HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, size);
+        LPSTR s = g ? (LPSTR)GlobalLock(g) : NULL;
+        int n;
+        if (!s) {
+            if (g) GlobalFree(g);
+            return NULL;
+        }
+        n = GetPrivateProfileString("boot", "drivers", "", s, size, "SYSTEM.INI");
+        /* (a value that filled the buffer may have been cut: again,
+           twice as big, up to a segment) */
+        if (n < (int)size - 1 || size >= 0x8000) {
+            AnsiUpper(s);
+            *pg = g;
+            return s;
+        }
+        GlobalUnlock(g);
+        GlobalFree(g);
+        size *= 2;
     }
 }
 
@@ -932,12 +1062,19 @@ static void fill_drivers(HWND lb)
     DRIVERINFOSTRUCT di;
     MODULEENTRY me;
     BOOL any;
-    char t[200], mod[16], boot[128];
+    HGLOBAL bg;
+    LPSTR boot;
+    /* a line: the longer of the two kinds, each field as long as its
+       structure lets it be */
+#define DRV_LINE1 (sizeof(di.szAliasName) + sizeof(mod) + sizeof("  \t\tFFFF\tFFFF"))
+#define DRV_LINE2 (sizeof(me.szModule) + sizeof(me.szExePath) + sizeof("  \t\t65535\tFFFF"))
+    char mod[sizeof(me.szModule)], t[DRV_LINE1 > DRV_LINE2 ? DRV_LINE1 : DRV_LINE2];
     int k;
     SendMessage(lb, LB_RESETCONTENT, 0, 0);
     SendMessage(lb, LB_ADDSTRING, 0, (LPARAM)(LPSTR)"Installable drivers:");
     k = 0;
-    while ((d = GetNextDriver(d, GND_FORWARD)) != 0 && k++ < 64) {
+    while ((d = GetNextDriver(d, GND_FORWARD)) != 0) {
+        k++;
         di.length = sizeof(di);
         if (!GetDriverInfo(d, &di)) continue;
         mod[0] = 0;
@@ -948,21 +1085,20 @@ static void fill_drivers(HWND lb)
     }
     if (!k) SendMessage(lb, LB_ADDSTRING, 0, (LPARAM)(LPSTR)"  (none)");
     SendMessage(lb, LB_ADDSTRING, 0, (LPARAM)(LPSTR)"Drivers loaded as modules (.DRV, [boot] drivers=):");
-    GetPrivateProfileString("boot", "drivers", "", boot, sizeof(boot), "SYSTEM.INI");
-    AnsiUpper(boot);
+    boot = boot_drivers(&bg);
     me.dwSize = sizeof(me);
     for (any = ModuleFirst(&me); any; any = ModuleNext(&me)) {
         int n = lstrlen(me.szExePath), drv;
-        char m2[12];
+        char m2[sizeof(me.szModule)];
         drv = n > 4 && !lstrcmpi(me.szExePath + n - 4, ".DRV");
         lstrcpyn(m2, me.szModule, sizeof(m2));
         AnsiUpper(m2);
-        if (!drv && boot[0]) {
+        if (!drv && boot && boot[0]) {
             /* a module whose name [boot] drivers= names */
-            char *p = boot;
+            LPSTR p = boot;
             int ml = lstrlen(m2);
             while (*p) {
-                char *q = p;
+                LPSTR q = p;
                 int j;
                 while (*q && *q != ' ' && *q != ',' && *q != '.') q++;
                 for (j = 0; j < ml && p + j < q && p[j] == m2[j]; j++)
@@ -977,6 +1113,12 @@ static void fill_drivers(HWND lb)
         wsprintf(t, "  %s\t%s\t%u\t%04X", (LPSTR)me.szModule, (LPSTR)me.szExePath, me.wcUsage, (WORD)me.hModule);
         SendMessage(lb, LB_ADDSTRING, 0, (LPARAM)(LPSTR)t);
     }
+    if (bg) {
+        GlobalUnlock(bg);
+        GlobalFree(bg);
+    }
+#undef DRV_LINE1
+#undef DRV_LINE2
 }
 
 BOOL CALLBACK __export ListDlgProc(HWND d, UINT msg, WPARAM wp, LPARAM lp)
@@ -1044,8 +1186,12 @@ static int can(struct row *r)
 
 static void set_buttons(void)
 {
+    static int was = -1;                /* (what they were last set for) */
     int c = can(sel_row());
-    HMENU m = GetMenu(hwnd);
+    HMENU m;
+    if (c == was) return;
+    was = c;
+    m = GetMenu(hwnd);
     EnableWindow(hbtn[0], (c & CAN_SWITCH) != 0);
     EnableWindow(hbtn[1], (c & CAN_ENDTASK) != 0);
     EnableWindow(hbtn[2], (c & CAN_ENDVM) != 0);
@@ -1135,7 +1281,6 @@ static void end_task(struct row *r)
         PostMessage(hwnd, WM_CLOSE, 0, 0);
         return;
     }
-    lstrcpyn(end_name, r->name, sizeof(end_name));
     for (w = GetWindow(GetDesktopWindow(), GW_CHILD); w; w = next) {
         next = GetWindow(w, GW_HWNDNEXT);
         if ((WORD)GetWindowTask(w) == task && !GetWindow(w, GW_OWNER)) {
@@ -1144,11 +1289,10 @@ static void end_task(struct row *r)
         }
     }
     if (!n) {
-        force_end(task, end_name);
+        force_end(task, r->name);
         return;
     }
-    end_task_h = task;
-    SetTimer(hwnd, 2, END_WAIT, NULL);
+    SetTimer(hwnd, task, END_WAIT, NULL);
 }
 
 /* the warning 3.1's DOS box Settings dialog shows for Terminate */
@@ -1251,8 +1395,9 @@ static void copy_details(struct row *r)
         lstrcpy(q, t);
         GlobalUnlock(g);
         EmptyClipboard();
-        SetClipboardData(CF_TEXT, g);
+        if (SetClipboardData(CF_TEXT, g)) g = 0;   /* (the clipboard's now) */
     }
+    if (g) GlobalFree(g);
     CloseClipboard();
 }
 
@@ -1392,6 +1537,9 @@ LRESULT CALLBACK __export WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_SIZE:
         layout();
+        /* back from minimised: the list and the rest brought up to date */
+        if (wp != SIZE_MINIMIZED && was_iconic) refresh();
+        was_iconic = wp == SIZE_MINIMIZED;
         return 0;
     case WM_SETFOCUS:
         SetFocus(hlist);
@@ -1406,14 +1554,20 @@ LRESULT CALLBACK __export WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         paint(h);
         return 0;
     case WM_TIMER:
-        if (wp == 2) {
-            /* End Task's wait is over: still there, it is offered an end
-               by force */
-            WORD t = end_task_h;
-            KillTimer(h, 2);
-            end_task_h = 0;
+        if (wp != T_REFRESH) {
+            /* End Task's wait for task wp is over: still there, it is
+               offered an end by force; while one of this program's
+               message boxes or dialogs is up (the window disabled), a
+               second later, not in the middle of it */
+            TASKENTRY te;
+            if (!IsWindowEnabled(h)) {
+                SetTimer(h, wp, 1000, NULL);
+                return 0;
+            }
+            KillTimer(h, wp);
             refresh();
-            if (t && IsTask((HTASK)t)) force_end(t, end_name);
+            te.dwSize = sizeof(te);
+            if (IsTask((HTASK)wp) && TaskFindHandle(&te, (HTASK)wp)) force_end(wp, te.szModule);
             return 0;
         }
         refresh();
@@ -1473,20 +1627,43 @@ LRESULT CALLBACK __export WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         ((MINMAXINFO FAR *)lp)->ptMinTrackSize.y = 10 * ch;
         return 0;
     case WM_SYSCOLORCHANGE:
+        free_gdi();                     /* (made again in the new colours) */
         InvalidateRect(h, NULL, TRUE);
+        return 0;
+    case WM_ENDSESSION:
+        /* Windows ends: no WM_DESTROY comes, and WinMain's end is never
+           reached (the SDK: what has to be done for the end is done
+           before returning from WM_ENDSESSION) */
+        if (wp) {
+            save_place();
+            unhook();
+        }
         return 0;
     case WM_CLOSE:
         save_place();
         DestroyWindow(h);
         return 0;
     case WM_DESTROY:
-        KillTimer(h, 1);
-        KillTimer(h, 2);
+        KillTimer(h, T_REFRESH);
         if (old_list) SetWindowLong(hlist, GWL_WNDPROC, (LONG)old_list);
+        if (list_thunk) FreeProcInstance(list_thunk);
+        list_thunk = 0;
+        free_gdi();
         PostQuitMessage(0);
         return 0;
     }
     return DefWindowProc(h, msg, wp, lp);
+}
+
+/* the INT 2Fh handler and TOOLHELP's callback out, each once: at the
+   end of WinMain, or at WM_ENDSESSION when Windows ends */
+static int hooked, notified;
+
+static void unhook(void)
+{
+    if (notified) NotifyUnRegister(NULL);
+    if (hooked) vmt_hook(0);
+    notified = hooked = 0;
 }
 
 static void find_device(void)
@@ -1512,7 +1689,19 @@ int PASCAL WinMain(HINSTANCE hi, HINSTANCE hprev, LPSTR cmd, int show)
     HACCEL acc;
     (void)cmd;
     hinst = hi;
-    if (!hprev) {
+    if (hprev) {
+        /* one VM Task Manager, the one there activated (as Task Manager
+           and Control Panel do): the INT 2Fh handler and TOOLHELP's
+           callback keep DGROUP's selector and the previous handler in
+           the code segment every instance shares, so a second one would
+           take them over (the first's callback then wrote into the
+           second's DGROUP and faulted once it was gone; without
+           VMTASK.386 the handler chained to itself and Windows hung) */
+        HWND w = FindWindow(APPNAME, NULL);
+        if (w) SwitchToThisWindow(GetLastActivePopup(w), TRUE);
+        return 0;
+    }
+    {
         wc.style = 0;
         wc.lpfnWndProc = WndProc;
         wc.cbClsExtra = wc.cbWndExtra = 0;
@@ -1563,17 +1752,23 @@ int PASCAL WinMain(HINSTANCE hi, HINSTANCE hprev, LPSTR cmd, int show)
     hgt = GetProfileInt(APPNAME, "Height", 25 * ch);
     x = GetProfileInt(APPNAME, "Left", CW_USEDEFAULT);
     y = GetProfileInt(APPNAME, "Top", 0);
-    vmt_init();
+    if (!vmt_init()) {
+        MessageBox(NULL, "There is not enough memory to start the VM Task Manager.", "VM Task Manager",
+                   MB_ICONSTOP | MB_OK);
+        return 0;
+    }
     find_device();
-    if (!have_vxd) vmt_hook(1);
-    NotifyRegister(NULL, (LPFNNOTIFYCALLBACK)NotifyProc, NF_TASKSWITCH);
+    if (!have_vxd) {
+        vmt_hook(1);
+        hooked = 1;
+    }
+    notified = NotifyRegister(NULL, (LPFNNOTIFYCALLBACK)NotifyProc, NF_TASKSWITCH);
     vmt_tin = busy_ms();
     vmt_cur = (WORD)GetCurrentTask();
     hwnd = CreateWindow(APPNAME, "VM Task Manager", WS_OVERLAPPEDWINDOW, x, y, w, hgt,
                         NULL, NULL, hi, NULL);
     if (!hwnd) {
-        NotifyUnRegister(NULL);
-        if (!have_vxd) vmt_hook(0);
+        unhook();
         return 0;
     }
     set_checks();
@@ -1581,14 +1776,13 @@ int PASCAL WinMain(HINSTANCE hi, HINSTANCE hprev, LPSTR cmd, int show)
     ShowWindow(hwnd, show);
     UpdateWindow(hwnd);
     if (ontop) set_ontop(1);
-    SetTimer(hwnd, 1, interval, NULL);
+    SetTimer(hwnd, T_REFRESH, interval, NULL);
     acc = LoadAccelerators(hi, MAKEINTRESOURCE(IDM_MENU));
     while (GetMessage(&m, NULL, 0, 0)) {
         if (acc && TranslateAccelerator(hwnd, acc, &m)) continue;
         TranslateMessage(&m);
         DispatchMessage(&m);
     }
-    NotifyUnRegister(NULL);
-    if (!have_vxd) vmt_hook(0);
+    unhook();
     return m.wParam;
 }

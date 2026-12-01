@@ -74,7 +74,7 @@ extern struct vmt_slot __cdecl vmt_slots[VMT_NSLOTS];
 extern WORD __cdecl vmt_cur;
 extern DWORD __cdecl vmt_tin;
 extern DWORD __cdecl vmt_hidle, vmt_hcalls;
-extern void __cdecl __far vmt_init(void);
+extern int __cdecl __far vmt_init(void);
 extern void __cdecl __far vmt_hook(int on);
 extern int __cdecl __far vmt_api(WORD FAR *regs);
 extern DWORD __cdecl __far vmt_find(WORD id);

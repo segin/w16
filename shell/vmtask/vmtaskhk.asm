@@ -189,8 +189,9 @@ h2f:    cmp ax, 1689h
         pop ds
 .go:    jmp far [cs:old2f]
 
-; void __cdecl __far vmt_init(void): DGROUP's selector and the INT 2Fh
-; vector into this segment
+; int __cdecl __far vmt_init(void): DGROUP's selector and the INT 2Fh
+; vector into this segment; 0 when the data alias could not be made
+; (AllocCStoDSAlias returns 0 then: nothing written, the handlers unusable)
 global _vmt_init
 _vmt_init:
         push bp
@@ -200,6 +201,8 @@ _vmt_init:
         push es
         push cs
         call far ALLOCCSTODSALIAS
+        test ax, ax
+        jz .x
         push ax
         mov es, ax
         mov [es:dsel], ds
@@ -209,7 +212,8 @@ _vmt_init:
         mov [es:old2f], dx
         mov [es:old2f + 2], cx
         call far FREESELECTOR           ; (the alias, pushed above)
-        pop es
+        mov ax, 1
+.x:     pop es
         pop di
         pop si
         pop bp
