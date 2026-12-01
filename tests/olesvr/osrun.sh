@@ -33,7 +33,9 @@ for f in ${OSRUN_FILES:-}; do files="$files $f"; done
 rm -f "$out/OS.LOG" "$out/os.log" "$out"/*.BMP
 get="OS.LOG ${OSRUN_GET:-}"
 if [ -f "$s/$name.get" ]; then get="$get $(cat "$s/$name.get")"; fi   # files the scenario saves
-REFRUN_FILES="$files" REFRUN_OUT=$out REFRUN_GET="$get" \
+# (the run ends 10 s after "OS2 end" if Windows has not ended by then: the
+# server stays in some scenarios, which waited out the time limit)
+REFRUN_FILES="$files" REFRUN_OUT=$out REFRUN_GET="$get" REFRUN_DONE="OS.LOG:OS2 end" REFRUN_DONEWAIT=10 \
     REFRUN_TIMEOUT=${OSRUN_TIMEOUT:-180} "$root/tests/refrun.sh" "$dos/OS2.EXE" "$mode" \
     > "$out/refrun.txt" 2>&1 || true
 if [ -f "$out/OS.LOG" ]; then

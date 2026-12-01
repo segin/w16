@@ -17,8 +17,10 @@ get="OC.LOG"
 for n in $(grep -o 'C:\\[A-Za-z0-9_]*\.[A-Za-z]*' "$script" | sed 's/^C:\\//' | sort -u); do
     get="$get $n"
 done
+# (the run ends 15 s after "OC1 done" if Windows has not ended by then:
+# scenario delete leaves it running, and waited out the time limit)
 REFRUN_SHELL=${OCRUN_SHELL:-PROGMAN.EXE} REFRUN_FILES="$files" REFRUN_OUT="$out" REFRUN_GET="$get ${OCRUN_GET:-}" \
-    REFRUN_TIMEOUT=${OCRUN_TIMEOUT:-180} \
+    REFRUN_DONE="OC.LOG:OC1 done" REFRUN_DONEWAIT=15 REFRUN_TIMEOUT=${OCRUN_TIMEOUT:-180} \
     "$root/tests/refrun.sh" "$root/build/dos/OC1.EXE" "${OCRUN_MODE:-/S}" > "$out/refrun.txt" || true
 [ -f "$out/OC.LOG" ] && tr -d '\r' < "$out/OC.LOG" > "$out/oc.log"
 exit 0

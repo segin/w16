@@ -16,6 +16,9 @@
 # REFRUN_DDRIVE = a host directory whose copy is mounted as D: as well
 # REFRUN_FLOPPY = a 1.44 MB disk image whose copy is mounted as B:
 # REFRUN_GDLOG=1: log every GDI call to C:\GD.LOG (see below).
+# REFRUN_DONE=FILE:TEXT: the run ends REFRUN_DONEWAIT seconds (default 5)
+# after C:\FILE holds TEXT (the program's last line, for a program after
+# which Windows goes on: another task stays), not at the time limit.
 # REFRUN_CYCLES: DOSBox's cycles= (default max; e.g. "fixed 10000" to time
 # a program by the emulated machine's speed alone)
 # REFRUN_X=1: run in DOSBox-X instead of DOSBox (its FPU keeps the status
@@ -126,7 +129,24 @@ WIN $mode > C:\\OUT.TXT
 echo WINEXIT >> C:\\OUT.TXT
 exit
 CONF
-SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout -k 10 ${REFRUN_TIMEOUT:-120} $emu -conf "$work/dosbox.conf" >/dev/null 2>&1 || true
+if [ -n "${REFRUN_DONE:-}" ]; then
+    # the program's own end: C:\FILE holds TEXT; DOSBox is ended
+    # REFRUN_DONEWAIT seconds (default 5) later. For a program that leaves
+    # Windows running (another task stays: TDDE's Program Manager, OS2's
+    # server), which otherwise waited out the whole time limit
+    df=$work/c/${REFRUN_DONE%%:*} dt=${REFRUN_DONE#*:}
+    SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout -k 10 ${REFRUN_TIMEOUT:-120} $emu -conf "$work/dosbox.conf" >/dev/null 2>&1 &
+    dpid=$!
+    while kill -0 "$dpid" 2>/dev/null; do
+        if grep -aq "$dt" "$df" 2>/dev/null; then
+            sleep "${REFRUN_DONEWAIT:-5}"; kill "$dpid" 2>/dev/null || true; break
+        fi
+        sleep 1
+    done
+    wait "$dpid" 2>/dev/null || true
+else
+    SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout -k 10 ${REFRUN_TIMEOUT:-120} $emu -conf "$work/dosbox.conf" >/dev/null 2>&1 || true
+fi
 # the files asked for are collected even after a timeout (to see how far
 # a hung session got)
 if [ -n "${REFRUN_OUT:-}" ]; then

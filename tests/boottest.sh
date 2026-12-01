@@ -5295,8 +5295,10 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
                 bmcheck bigmem-stocke total 114688 262144
             fi ;;
         ref)
-            refrun bigmem-refs bigmem bmrun bigmem-refs 128 -3 -r
-            refrun bigmem-refe bigmem bmrun bigmem-refe 128 -3 -r -c 'WIN /3 /B'
+            # (side by side: each can take minutes when it is not cached)
+            refrun bigmem-refs bigmem bmrun bigmem-refs 128 -3 -r &
+            refrun bigmem-refe bigmem bmrun bigmem-refe 128 -3 -r -c 'WIN /3 /B' &
+            wait
             for k in s e; do
                 echo "   bigmem ref $k: $(grep '^OBS' "$out/bigmem-ref$k.log" | tr '\n' ' ')"
             done
@@ -8114,7 +8116,8 @@ running() {
 # build/boottest-times.txt; a case not timed yet counts as long), so that
 # the run does not end with one long case alone; the output keeps the
 # case order. Each case is "N CASE": N its place in that order.
-timesfile=$root/build/boottest-times.txt
+timesfile=${BOOTTEST_TIMES:-$root/build/boottest-times.txt}
+started=$(date +%s)
 order=$(i=0; for c in $cases; do
     i=$((i + 1))
     t=
@@ -8168,5 +8171,6 @@ if [ -s "$retrylog" ]; then
     done
 fi
 [ "$flaky" = 0 ] || echo "boottest: $flaky quarantined case(s) failed, not counted (FLAKY above; tests/boottest.flaky)"
+echo "boottest: wall time $(($(date +%s) - started)) s at $jobs jobs"
 echo "boottest: $fails failure(s); results in $out"
 exit "$fails"

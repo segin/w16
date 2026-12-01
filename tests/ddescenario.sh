@@ -42,6 +42,7 @@ for n in $names; do
         for f in $nfiles; do [ -f "$d/$(basename $f)" ] && mv "$d/$(basename $f)" "$d/$(basename $f).old"; done
         rm -f "$d/TK.LOG"
         REFRUN_FILES="$d/DDE.TXT $extra$grp" REFRUN_OUT=$d REFRUN_GET="$nfiles WINDOWS/TK.LOG" \
+            REFRUN_DONE="WINDOWS/TK.LOG:TDDE done" \
             REFRUN_TIMEOUT=120 "$root/tests/refrun.sh" "$root/build/dos/TDDE.EXE" /S > "$d/log.txt" || true
         # Windows did not end (a Program Manager hung, or left a box up):
         # the log so far, marked
