@@ -100,6 +100,19 @@ HGLOBAL data_block(INST NEAR *in, const void FAR *p, DWORD cb, BOOL header, WORD
     return h;
 }
 
+/* a copy of a DDE block (fixed, shareable) */
+HGLOBAL block_copy(HGLOBAL from)
+{
+    DWORD n = GlobalSize(from);
+    HGLOBAL h = n ? GlobalAlloc(GMEM_FIXED | GMEM_DDESHARE, n) : NULL;
+    if (h) {
+        hcopy(GlobalLock(h), GlobalLock(from), n);
+        GlobalUnlock(from);
+        GlobalUnlock(h);
+    }
+    return h;
+}
+
 /* the block to post for a handle given to DDEML, its header flags or'ed
    with FLAGS: an application-owned handle's block is copied (the
    application keeps it), any other handle is used up */
@@ -108,13 +121,7 @@ HGLOBAL data_take(DATA NEAR *d, WORD flags)
     HGLOBAL h;
     WORD df = d->flags;
     if (df & DF_APPOWNED) {
-        DWORD n = GlobalSize(d->h);
-        h = GlobalAlloc(GMEM_FIXED | GMEM_DDESHARE, n);
-        if (h) {
-            hcopy(GlobalLock(h), GlobalLock(d->h), n);
-            GlobalUnlock(d->h);
-            GlobalUnlock(h);
-        }
+        h = block_copy(d->h);
         d->flags |= DF_USED;
     } else {
         h = d->h;
@@ -192,6 +199,10 @@ HDDEDATA DMLAPI DdeAddData(HDDEDATA hd, LPVOID p, DWORD cb, DWORD off)
         return 0;
     }
     need = off + cb + hdr(d);
+    if (need < off || need < cb) {      /* past 4 GB: no block that big */
+        seterr(d->inst, DMLERR_MEMORY_ERROR);
+        return 0;
+    }
     if (need > GlobalSize(d->h)) {
         HGLOBAL h = GlobalReAlloc(d->h, need, GMEM_MOVEABLE | GMEM_ZEROINIT);
         if (!h) {
@@ -219,7 +230,9 @@ DWORD DMLAPI DdeGetData(HDDEDATA hd, LPVOID p, DWORD max, DWORD off)
     size = dsize(d);
     if (!p)
         return size;
-    if (off > size) {
+    /* a handle with no block (a transaction's that brought no data):
+       nothing to copy, INVALIDPARAMETER (3.1, xaud7.dm) */
+    if (off > size || !d->h) {
         seterr(d->inst, DMLERR_INVALIDPARAMETER);
         return 0;
     }
@@ -248,6 +261,10 @@ BYTE FAR * DMLAPI DmlAccessData(HDDEDATA hd, DWORD FAR *pcb)
         seterr(d->inst, DMLERR_INVALIDPARAMETER);
         return NULL;
     }
+    /* locked once however often it is accessed (DdeUnaccessData
+       unlocks once) */
+    if (d->flags & DF_LOCKED)
+        GlobalUnlock(d->h);
     d->flags |= DF_LOCKED;
     if (pcb)
         *pcb = dsize(d);

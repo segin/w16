@@ -131,7 +131,6 @@ struct tagCONV {
     UINT ltype, lfmt;                   /* CONVINFO's transaction fields */
     ATOM litem;
     BOOL dead;                          /* TERMINATE sent or received */
-    BOOL incb;                          /* a callback of this conv is running */
     BOOL initiating;                    /* its INITIATE is being sent */
     BOOL runposted;                     /* WM_DMG_RUN is on its way */
     HWND enumwin;                       /* the window its INITIATE went to last */
@@ -179,7 +178,6 @@ extern INST NEAR *ddeml_insts;
 extern WORD ddeml_seq;
 extern WORD ddeml_lasterr;              /* for an invalid instance */
 extern WORD ddeml_kbcp;                 /* GetKBCodePage */
-extern int ddeml_syncs;                 /* tasks in a synchronous transaction */
 
 /* inst.c */
 INST NEAR *inst_find(DWORD id);
@@ -201,7 +199,6 @@ void bcopy(void FAR *d, const void FAR *s, WORD n);
 void hcopy(void FAR *d, const void FAR *s, DWORD n);
 void FAR *hadd(void FAR *p, DWORD off);
 extern WORD __cdecl ddeml_ahincr;
-void modal(BOOL *until);
 
 /* hsz.c */
 void str_freeall(INST NEAR *in);
@@ -217,6 +214,7 @@ DATA NEAR *data_new(INST NEAR *in, HGLOBAL h, WORD flags, ATOM item, WORD fmt);
 void data_free(DATA NEAR *d, BOOL block);
 void data_freeall(INST NEAR *in);
 HGLOBAL data_take(DATA NEAR *d, WORD flags);
+HGLOBAL block_copy(HGLOBAL from);
 HDDEDATA data_wrap(INST NEAR *in, HGLOBAL h, BOOL header, ATOM item);
 HGLOBAL data_block(INST NEAR *in, const void FAR *p, DWORD cb, BOOL header, WORD fmt);
 

@@ -3021,6 +3021,52 @@ Monitors (`monitor.dm`, `xmon.dm`, `xmon2.dm`, `xstr.dm`):
 - Errors: NO_CONV_ESTABLISHED is reported; NOTPROCESSED from a NACK is
   not.
 
+Seen while checking an outside audit (2026-12, `tests/ddeml/scripts/
+xaud*.dm`; docs/notes/ddeml-audit-triage.md):
+- Who frees a DATA block: a REQUEST's answer without fRelease stays the
+  server's (still allocated after the client freed its handle, and after
+  XACT_COMPLETE); advise data with fAckReq and fRelease that the client
+  refuses (NACK or busy) stays the server's, and a DDEML server does not
+  free it either; DATA reaching a client after its own TERMINATE is left
+  alone, block and item. Messages reaching a server after its TERMINATE
+  are left alone too (atoms and blocks).
+- A raw POKE with no data handle: XTYP_POKE with no data and an ACK
+  8000; the format the callback gets is read through a NULL pointer
+  (DOSBox does not fault and shows F000, the IVT's INT 0 segment).
+- UNADVISE with no format (every link of the item) or no item (every
+  link of the format, or all): every matching link goes first (the
+  monitors see each go, newest first), then XTYP_ADVSTOP for each, the
+  newest match last; only that last one has the message's item in
+  dwData2, the others 0; one ACK 8000 with the message's item (0 for
+  none).
+- `DdeReconnect` (in XTYP_DISCONNECT) brings the advise loops back: an
+  asynchronous plain ADVSTART per link, newest first (NODATA and ACKREQ
+  are not asked again), each ending in XTYP_XACT_COMPLETE.
+- A disabled conversation's XTYP_XACT_COMPLETE waits too (EC_ENABLEONE
+  gives one). `DdeEnableCallback(0, EC_ENABLEALL)` goes on with the
+  other conversations when a callback ends one.
+- `DdeUninitialize` leaves a WM_QUIT for the application (with its
+  wParam). The last instance's `DdeUninitialize` lets go of the
+  "Progman" atom (one reference; it is not added again).
+- A monitor freeing its event handle: TRUE, and the events go on. A
+  monitor uninitialising in XTYP_MONITOR: the monitors after it do not
+  see that event. An instance uninitialising in XTYP_REGISTER: the
+  instances after it in the z-order hear nothing.
+- XTYP_WILDCONNECT's handle is left to the application (it can still
+  read and free it, owned or not).
+- `DdeGetData` with a buffer on the no-data handle of an
+  XACT_COMPLETE: 0, INVALIDPARAMETER. `DdeQueryConvInfo` and
+  `DdeClientTransaction` clear the instance's last error; a smaller cb comes back as given. An
+  asynchronous transaction leaves CONVINFO's item, format and type as
+  they were. `DdeQueryString` takes the code pages
+  `DdeCreateStringHandle` takes (850, 1200: 0, INVALIDPARAMETER). A
+  string handle freed once too often: 0, no error.
+- Not matched yet: a burst of messages (several ADVISEs, several ACKs)
+  is taken from the queue whole before the first callback; and
+  `DdeDisconnect` lets go of a client's link items at once (w16: when
+  the answer comes). 3.1's own `DdePostAdvise` stops (the log ends) when
+  XTYP_ADVREQ lets the conversation end (`xaud5.dm`).
+
 ### 18.3 w16's DDEML.DLL
 
 `shell/ddeml/`: `inst.c` (instances, DMGClass/DMGFrame, errors, name
@@ -3053,7 +3099,10 @@ w16's wording) after 3 s and after each 30 s Retry, as 3.1.
   flags, advise, monitor, uninit, transact (the client transactions),
   raw: DDEML against raw DDE both ways, progman: a
   DDEML client driving 3.1's Program Manager with CreateGroup, AddItem,
-  ShowGroup, DeleteItem, Groups and group requests, ExitProgman) as NAME
+  ShowGroup, DeleteItem, Groups and group requests, ExitProgman;
+  audit1, audit2, audit3: the cases of the 2026-12 audit, who frees
+  which DATA block, wildcard UNADVISE, DdeEnableCallback, DdeReconnect,
+  WM_QUIT, monitors and REGISTER callbacks that end things) as NAME
   (one library) and NAME+x (the other copies on the other library), with
   Microsoft's DDEML and w16's in every client/server combination
   (ms-ms is the reference), and compares the logs after

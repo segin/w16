@@ -51,15 +51,25 @@ void hsz_dec(ATOM a)
     GlobalDeleteAtom(a);
 }
 
-static void str_add(INST NEAR *in, ATOM a)
+/* one entry more; FALSE when the heap has no room for it. The array
+   grows by half (the one bound: what DDEML's 64K heap holds) */
+#define STRS_MAX  ((WORD)(0xFFF0u / sizeof(ATOM)))
+
+static BOOL str_add(INST NEAR *in, ATOM a)
 {
     if (!in || !a)
-        return;
+        return TRUE;
     if (in->nstrs == in->maxstrs) {
-        WORD n = in->maxstrs ? in->maxstrs * 2 : 8;
-        ATOM NEAR *p = (ATOM NEAR *)nalloc(n * sizeof(ATOM));
+        WORD n;
+        ATOM NEAR *p;
+        if (in->maxstrs >= STRS_MAX)
+            return FALSE;
+        n = in->maxstrs < 8 ? 8 : in->maxstrs + in->maxstrs / 2;
+        if (n > STRS_MAX || n < in->maxstrs)
+            n = STRS_MAX;
+        p = (ATOM NEAR *)nalloc(n * sizeof(ATOM));
         if (!p)
-            return;
+            return FALSE;
         if (in->strs) {
             bcopy(p, in->strs, in->nstrs * sizeof(ATOM));
             nfree(in->strs);
@@ -68,6 +78,7 @@ static void str_add(INST NEAR *in, ATOM a)
         in->maxstrs = n;
     }
     in->strs[in->nstrs++] = a;
+    return TRUE;
 }
 
 static void str_take(INST NEAR *in, ATOM a)
@@ -130,8 +141,12 @@ HSZ DMLAPI DdeCreateStringHandle(DWORD id, LPSTR s, int cp)
         seterr(in, DMLERR_SYS_ERROR);
         return 0;
     }
+    if (!str_add(in, a)) {
+        GlobalDeleteAtom(a);
+        seterr(in, DMLERR_MEMORY_ERROR);
+        return 0;
+    }
     hsz_event(a, MH_ADDATOM);
-    str_add(in, a);
     hsz_event(a, MH_CREATE);
     return (HSZ)MAKELONG(a, 0);
 }
@@ -143,6 +158,13 @@ BOOL DMLAPI DdeFreeStringHandle(DWORD id, HSZ h)
         return FALSE;
     if (!LOWORD(h))
         return TRUE;
+    /* a string that is gone (freed once too often): FALSE and no
+       error, as 3.1 (xaud2.dm) */
+    {
+        char b[2];
+        if (!GlobalGetAtomName(LOWORD(h), b, sizeof b))
+            return FALSE;
+    }
     str_take(in, LOWORD(h));
     hsz_event(LOWORD(h), MH_DELETE);
     hsz_dec(LOWORD(h));
@@ -164,7 +186,11 @@ BOOL DMLAPI DdeKeepStringHandle(DWORD id, HSZ h)
     }
     hsz_event(LOWORD(h), MH_KEEP);
     a = hsz_inc(LOWORD(h));
-    str_add(in, a);
+    if (!str_add(in, a)) {
+        hsz_dec(a);
+        seterr(in, DMLERR_MEMORY_ERROR);
+        return FALSE;
+    }
     return (BOOL)a;                     /* 3.1 returns the atom */
 }
 
@@ -172,33 +198,34 @@ DWORD DMLAPI DdeQueryString(DWORD id, HSZ h, LPCSTR cbuf, DWORD max, int cp)
 {
     LPSTR buf = (LPSTR)cbuf;           /* the header has it const */
     INST NEAR *in = inst_arg(id);
-    char b[256], t[300];
-    WORD n, i;
-    (void)cp;
+    char b[256 + 8];                    /* an atom's name, ":(hwnd)" */
+    WORD n;
     if (!in)
         return 0;
+    /* the code pages DdeCreateStringHandle takes (3.1, xaud2.dm) */
+    if (cp != 0 && cp != CP_WINANSI && cp != (int)ddeml_kbcp) {
+        seterr(in, DMLERR_INVALIDPARAMETER);
+        return 0;
+    }
     if (!LOWORD(h)) {
         if (buf && max)
             buf[0] = 0;
         return 0;
     }
-    if (!GlobalGetAtomName(LOWORD(h), b, sizeof b)) {
+    n = (WORD)GlobalGetAtomName(LOWORD(h), b, 256);
+    if (!n) {
         seterr(in, DMLERR_INVALIDPARAMETER);
         return 0;
     }
     if (HIWORD(h))
-        wsprintf(t, "%s:(%04x)", (LPSTR)b, HIWORD(h));
-    else
-        lstrcpy(t, b);
-    n = (WORD)lstrlen(t);
+        n += (WORD)wsprintf(b + n, ":(%04x)", HIWORD(h));
     if (!buf)
         return n;
     if (!max)
         return 0;
     if (max - 1 < n)
         n = (WORD)(max - 1);
-    for (i = 0; i < n; i++)
-        buf[i] = t[i];
+    bcopy(buf, b, n);
     buf[n] = 0;
     return n;
 }

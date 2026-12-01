@@ -251,26 +251,37 @@ BOOL conv_initiate(INST NEAR *in, HWND dmg, ATOM app, ATOM topic, HWND from)
             made = TRUE;
         }
     } else {
+        /* the pairs are read one at a time, the handle found again for
+           each: the callbacks of each accept may free it or end the
+           client's conversation */
         HDDEDATA r = callback(in, XTYP_WILDCONNECT, 0, NULL, hsz(topic), hsz(app), 0, (DWORD)pcc,
                               same);
-        DATA NEAR *d = data_find(r);
-        if (d) {
-            HSZPAIR FAR *p = (HSZPAIR FAR *)GlobalLock(d->h);
-            DWORD n = GlobalSize(d->h) - ((d->flags & DF_NOHEADER) ? 0 : 4);
-            WORD i, k = (WORD)(n / sizeof(HSZPAIR));
-            if (p) {
-                if (!(d->flags & DF_NOHEADER))
-                    p = (HSZPAIR FAR *)((BYTE FAR *)p + 4);
-                for (i = 0; i < k && (p[i].hszSvc || p[i].hszTopic); i++) {
-                    if (cc && cc->mode == CM_SINGLE && !IsWindow(from))
-                        break;
-                    server_accept(in, from, LOWORD(p[i].hszSvc), LOWORD(p[i].hszTopic), same, pcc);
-                    made = TRUE;
-                }
-                GlobalUnlock(d->h);
-            }
-            data_free(d, TRUE);
+        BOOL single = cc && cc->mode == CM_SINGLE;
+        CONVCONTEXT ctx;
+        DATA NEAR *d;
+        WORD i;
+        if (pcc)
+            bcopy(&ctx, pcc, sizeof ctx);
+        for (i = 0; (d = data_find(r)) != NULL; i++) {
+            WORD hd = (d->flags & DF_NOHEADER) ? 0 : 4;
+            DWORD n = d->h ? GlobalSize(d->h) : 0;
+            HSZPAIR FAR *p;
+            HSZPAIR pr;
+            if (n < hd + (DWORD)(i + 1) * sizeof(HSZPAIR) ||
+                (p = (HSZPAIR FAR *)GlobalLock(d->h)) == NULL)
+                break;
+            pr = ((HSZPAIR FAR *)((BYTE FAR *)p + hd))[i];
+            GlobalUnlock(d->h);
+            if (!pr.hszSvc && !pr.hszTopic)
+                break;
+            if (single && !IsWindow(from))
+                break;
+            server_accept(in, from, LOWORD(pr.hszSvc), LOWORD(pr.hszTopic), same, pcc ? &ctx : NULL);
+            made = TRUE;
         }
+        /* the handle is left as it is, whoever owns it: 3.1 lets the
+           application still read and free it (xaud5.dm, audit2.dm);
+           DdeUninitialize frees what is left */
     }
     return made;
 }
@@ -671,22 +682,36 @@ BOOL DMLAPI DdeDisconnect(HCONV hc)
     return TRUE;
 }
 
+/* the advise loops come back as 3.1 brings them (xaud2.dm, xaud6.dm):
+   an asynchronous plain ADVSTART for each link, newest first, so the
+   client hears XTYP_XACT_COMPLETE of each; NODATA and ACKREQ are not
+   asked again */
 HCONV DMLAPI DdeReconnect(HCONV hc)
 {
     CONV NEAR *c = conv_find(hc), NEAR *n;
+    INST NEAR *in;
+    HCONV nh;
     if (!c || !(c->status & ST_CLIENT)) {
         seterr(c ? c->inst : inst_of_task(), DMLERR_NO_CONV_ESTABLISHED);
         return 0;
     }
-    n = client_start(c->inst, hsz(c->svcreq ? c->svcreq : c->svcpartner), hsz(c->topic), &c->cc,
-                     CM_SINGLE, c->inst->dmg);
+    in = c->inst;
+    n = client_start(in, hsz(c->svcreq ? c->svcreq : c->svcpartner), hsz(c->topic), &c->cc,
+                     CM_SINGLE, in->dmg);
     if (!n || !n->partner) {
         if (n)
             conv_free(n);
-        seterr(c->inst, DMLERR_NO_CONV_ESTABLISHED);
+        seterr(in, DMLERR_NO_CONV_ESTABLISHED);
         return 0;
     }
-    return conv_handle(n);
+    nh = conv_handle(n);
+    if ((c = conv_find(hc)) != NULL) {
+        LINK NEAR *l;
+        for (l = c->links; l; l = l->next)
+            DdeClientTransaction(NULL, 0, nh, hsz(l->item), l->fmt, XTYP_ADVSTART, TIMEOUT_ASYNC,
+                                 NULL);
+    }
+    return nh;
 }
 
 static void run_queue(CONV NEAR *c, BOOL one);
@@ -850,14 +875,21 @@ static XACT NEAR *xact_match(CONV NEAR *c, UINT msg, ATOM item, HGLOBAL h, WORD 
     return NULL;
 }
 
-static void client_ack(CONV NEAR *c, WORD status, WORD hi)
+static BOOL blocked(CONV NEAR *c);
+
+/* an ACK for a transaction: FALSE (the message is held) when it would
+   give a blocked conversation XTYP_XACT_COMPLETE (3.1 holds those too:
+   xaud2.dm, xaud6.dm) */
+static BOOL client_ack(CONV NEAR *c, WORD status, WORD hi)
 {
     XACT NEAR *x = xact_match(c, WM_DDE_ACK, hi, (HGLOBAL)hi, 0);
     UINT t;
     if (!x) {
         /* an advise DATA's acknowledgment we did not ask for, or late */
-        return;
+        return TRUE;
     }
+    if (x->async && !x->abandoned && blocked(c))
+        return FALSE;
     t = x->type & ~(XTYPF_NODATA | XTYPF_ACKREQ);
     x->status = status;
     if (status & DDE_FACK)
@@ -885,6 +917,7 @@ static void client_ack(CONV NEAR *c, WORD status, WORD hi)
             link_drop(c, x->item, x->fmt);
     }
     xact_done(c, x, NULL);
+    return TRUE;
 }
 
 static BOOL blocked(CONV NEAR *c)
@@ -925,6 +958,8 @@ static BOOL client_data(CONV NEAR *c, WPARAM wp, LPARAM lp)
     }
     if (flags & 0x1000) {               /* fResponse: a REQUEST's answer */
         XACT NEAR *x = xact_match(c, WM_DDE_DATA, item, h, fmt);
+        if (x && x->async && !x->abandoned && blocked(c))
+            return FALSE;               /* its XACT_COMPLETE waits */
         if (flags & 0x8000)
             PostMessage(c->partner, WM_DDE_ACK, (WPARAM)c->hwnd,
                         MAKELPARAM(DDE_FACK, hsz_inc_quiet(item)));
@@ -936,6 +971,13 @@ static BOOL client_data(CONV NEAR *c, WPARAM wp, LPARAM lp)
         }
         x->status = 0;                  /* XACT_COMPLETE's dwData2 (3.1) */
         x->err = 0;
+        /* without fRelease the block stays the server's: 3.1 leaves it
+           (xaud1.dm); the transaction's handle gets a copy */
+        if (h && !(flags & 0x2000)) {
+            HGLOBAL k = block_copy(h);
+            if (k)
+                h = k;
+        }
         xact_done(c, x, h);
         return TRUE;
     }
@@ -973,7 +1015,10 @@ static BOOL client_data(CONV NEAR *c, WPARAM wp, LPARAM lp)
             PostMessage(c->partner, WM_DDE_ACK, (WPARAM)c->hwnd, MAKELPARAM(mask_status(r), item));
         else
             GlobalDeleteAtom(item);
-        if (h && (flags & 0x2000))
+        /* fRelease: the block is the client's to free, unless it asked
+           for an ACK and refused it (busy too): then the server's, as
+           3.1 leaves it (xaud1.dm) */
+        if (h && (flags & 0x2000) && (!(flags & 0x8000) || (mask_status(r) & DDE_FACK)))
             GlobalFree(h);
         return TRUE;
     }
@@ -1026,15 +1071,13 @@ LRESULT FAR PASCAL __loadds ClientWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp
             GlobalDeleteAtom(HIWORD(lp));
             return 0;
         }
-        if (!InSendMessage())
-            client_ack(c, LOWORD(lp), HIWORD(lp));
+        if (!InSendMessage() && !client_ack(c, LOWORD(lp), HIWORD(lp)))
+            queue_msg(c, msg, wp, lp, FALSE);
         return 0;
     case WM_DDE_DATA:
         if (c->dead) {
-            HGLOBAL h = (HGLOBAL)LOWORD(lp);
-            if (h)
-                GlobalFree(h);
-            GlobalDeleteAtom(HIWORD(lp));
+            /* after its TERMINATE: neither the block nor the item is
+               freed (3.1: xaud1.dm) */
             return 0;
         }
         {
@@ -1049,10 +1092,15 @@ LRESULT FAR PASCAL __loadds ClientWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp
                 return 0;
             }
             /* advise data: held, and given to the callback once the
-               DATA messages already posted have been taken (as 3.1) */
+               DATA messages already posted have been taken (as 3.1);
+               with the queue full, now */
             queue_msg(c, msg, wp, lp, FALSE);
-            if (!c->runposted && PostMessage(w, WM_DMG_RUN, 0, 0))
-                c->runposted = TRUE;
+            if (!c->runposted) {
+                if (PostMessage(w, WM_DMG_RUN, 0, 0))
+                    c->runposted = TRUE;
+                else if (!blocked(c))
+                    run_queue(c, FALSE);
+            }
         }
         return 0;
     case WM_DMG_RUN:
@@ -1120,6 +1168,21 @@ static BOOL local_refuses(CONV NEAR *c, UINT t)
     return FALSE;
 }
 
+/* a message that could not be posted: its block and item go */
+static void post_undo(UINT msg, LPARAM lp)
+{
+    if (msg == WM_DDE_EXECUTE) {
+        GlobalFree((HGLOBAL)HIWORD(lp));
+        return;
+    }
+    if (msg != WM_DDE_REQUEST && msg != WM_DDE_UNADVISE && LOWORD(lp))
+        GlobalFree((HGLOBAL)LOWORD(lp));
+    if (msg == WM_DDE_REQUEST)
+        hsz_dec(HIWORD(lp));            /* its reference was told (MH_INCATOM) */
+    else
+        GlobalDeleteAtom(HIWORD(lp));
+}
+
 HDDEDATA DMLAPI DdeClientTransaction(LPVOID pData, DWORD cb, HCONV hc, HSZ item, UINT fmt, UINT type,
                                   DWORD timeout, DWORD FAR *pres)
 {
@@ -1137,6 +1200,9 @@ HDDEDATA DMLAPI DdeClientTransaction(LPVOID pData, DWORD cb, HCONV hc, HSZ item,
         return 0;
     }
     in = c->inst;
+    /* 3.1 clears the instance's last error here (transact.dm: none
+       left from a no-data XACT_COMPLETE handle's DdeGetData) */
+    in->lasterr = 0;
     if (in->flags & IF_MONITOR) {
         seterr(in, DMLERR_DLL_USAGE);
         return 0;
@@ -1214,6 +1280,7 @@ HDDEDATA DMLAPI DdeClientTransaction(LPVOID pData, DWORD cb, HCONV hc, HSZ item,
     }
     x = (XACT NEAR *)nalloc(sizeof(XACT));
     if (!x) {
+        post_undo(msg, lp);
         seterr(in, DMLERR_MEMORY_ERROR);
         return 0;
     }
@@ -1230,11 +1297,16 @@ HDDEDATA DMLAPI DdeClientTransaction(LPVOID pData, DWORD cb, HCONV hc, HSZ item,
             ;
         *pp = x;
     }
-    c->ltype = type;
-    c->lfmt = fmt;
-    c->litem = a;
+    if (!async) {
+        /* CONVINFO's transaction fields: 3.1 leaves them as they were
+           for an asynchronous transaction (xaud8.dm) */
+        c->ltype = type;
+        c->lfmt = fmt;
+        c->litem = a;
+    }
     if (!PostMessage(c->partner, msg, (WPARAM)c->hwnd, lp)) {
         xact_drop(c, x);
+        post_undo(msg, lp);
         seterr(in, DMLERR_POSTMSG_FAILED);
         return 0;
     }
@@ -1245,7 +1317,7 @@ HDDEDATA DMLAPI DdeClientTransaction(LPVOID pData, DWORD cb, HCONV hc, HSZ item,
     }
     {
         HCONV keep = hc;
-        BOOL done = FALSE;
+        BOOL done = FALSE, ab;
         HDDEDATA r;
         WORD err, status;
         set_sync(TRUE);
@@ -1274,9 +1346,12 @@ HDDEDATA DMLAPI DdeClientTransaction(LPVOID pData, DWORD cb, HCONV hc, HSZ item,
         err = x->err;
         status = x->status;
         r = x->result;
+        ab = x->abandoned;
         ok = x->state == XS_DONE && !err;
-        if (x->abandoned) {
-            /* timed out: the record stays to swallow a late answer */
+        if (ab || x->state != XS_DONE) {
+            /* timed out, or WM_QUIT came: the record stays to swallow
+               (and free) a late answer */
+            x->abandoned = TRUE;
             x->state = XS_WAIT;
         } else
             xact_drop(c, x);
@@ -1284,7 +1359,7 @@ HDDEDATA DMLAPI DdeClientTransaction(LPVOID pData, DWORD cb, HCONV hc, HSZ item,
             seterr_quiet(in, err);      /* 3.1: no MF_ERRORS event (monitor.dm) */
         else if (err)
             seterr(in, err);
-        if (pres && !(err && x->abandoned) && !(t == XTYP_REQUEST && ok))
+        if (pres && !(err && ab) && !(t == XTYP_REQUEST && ok))
             *(WORD FAR *)pres = status;
         if (!ok)
             return 0;
@@ -1317,6 +1392,33 @@ BOOL DMLAPI DdeAbandonTransaction(DWORD id, HCONV hc, DWORD xid)
 }
 
 /* ---- the server side ---- */
+
+typedef struct {                        /* a link an UNADVISE stops */
+    ATOM item;
+    WORD fmt, opts;
+} UNADV;
+
+static BOOL unadv_match(LINK NEAR *l, ATOM item, WORD fmt)
+{
+    return (!item || l->item == item) && (!fmt || l->fmt == fmt);
+}
+
+/* one link goes (UNADVISE): the monitors are told, then its item goes,
+   as link_drop does on the server's side */
+static void link_unlink(CONV NEAR *c, LINK NEAR *l)
+{
+    LINK NEAR * NEAR *pp;
+    for (pp = &c->links; *pp; pp = &(*pp)->next)
+        if (*pp == l) {
+            *pp = l->next;
+            break;
+        }
+    mon_link(c, l, FALSE);
+    hsz_dec(l->item);
+    nfree(l);
+    if (!c->links)
+        c->status &= ~ST_ADVISE;
+}
 
 static void server_reply(CONV NEAR *c, UINT msg, LPARAM lp)
 {
@@ -1366,22 +1468,26 @@ static BOOL server_msg(CONV NEAR *c, UINT msg, WPARAM wp, LPARAM lp)
         BOOL poke = msg == WM_DDE_POKE;
         HGLOBAL h = poke ? (HGLOBAL)LOWORD(lp) : (HGLOBAL)HIWORD(lp);
         HDDEDATA hd;
-        WORD st, flags = 0;
+        WORD st, flags = 0, fmt = 0;
         if (f & (poke ? CBF_FAIL_POKES : CBF_FAIL_EXECUTES)) {
             server_reply(c, WM_DDE_ACK, poke ? MAKELPARAM(0, item) : MAKELPARAM(0, h));
             return TRUE;
         }
-        if (poke && h) {
+        if (poke) {
+            /* a POKE with no block: XTYP_POKE with no data, the format
+               whatever GlobalLock(NULL) shows (3.1 the same: xaud1.dm),
+               0 where it gives no pointer */
             WORD FAR *p = (WORD FAR *)GlobalLock(h);
-            flags = p ? p[0] : 0;
-            if (p)
+            if (p) {
+                if (h)
+                    flags = p[0];
+                fmt = p[1];
                 GlobalUnlock(h);
+            }
         }
         hd = data_wrap(in, h, poke, poke ? item : 0);
-        r = callback(in, poke ? XTYP_POKE : XTYP_EXECUTE, poke ? ((WORD FAR *)GlobalLock(h))[1] : 0,
-                     c, hsz(c->topic), poke ? hsz(item) : 0, hd, 0, 0);
-        if (poke)
-            GlobalUnlock(h);
+        r = callback(in, poke ? XTYP_POKE : XTYP_EXECUTE, fmt, c, hsz(c->topic),
+                     poke ? hsz(item) : 0, hd, 0, 0);
         if (hd) {
             DATA NEAR *d = data_find(hd);
             if (d)
@@ -1427,43 +1533,81 @@ static BOOL server_msg(CONV NEAR *c, UINT msg, WPARAM wp, LPARAM lp)
         return TRUE;
     }
     case WM_DDE_UNADVISE: {
+        /* no format: every link of the item; no item: every link (of
+           the format). As 3.1 (xaud1.dm, xaud6.dm, xaud7.dm): every
+           matching link goes first (the monitors see them go, newest
+           first), then XTYP_ADVSTOP for each, the newest last; only that
+           last one has the message's item in dwData2, the others 0 */
         WORD fmt = LOWORD(lp);
+        UNADV few[8], FAR *all = few;
+        WORD n = 0, i;
         LINK NEAR *l;
-        if (f & CBF_FAIL_ADVISES) {
-            server_reply(c, WM_DDE_ACK, MAKELPARAM(0, item));
-            return TRUE;
-        }
         for (l = c->links; l; l = l->next)
-            if (l->item == item && (!fmt || l->fmt == fmt))
-                break;
-        if (!l) {
+            if (unadv_match(l, item, fmt))
+                n++;
+        if (f & CBF_FAIL_ADVISES || !n) {
             server_reply(c, WM_DDE_ACK, MAKELPARAM(0, item));
             return TRUE;
         }
-        {
-            /* 3.1 drops the link (the monitors see it go) before
-               XTYP_ADVSTOP (xmon.dm) */
-            WORD lfmt = l->fmt, lopts = l->opts;
-            link_drop(c, item, fmt);
-            r = callback(in, XTYP_ADVSTOP, lfmt, c, hsz(c->topic), hsz(item), 0, 0,
-                         (DWORD)hsz(item));
+        if (n > sizeof few / sizeof few[0]) {
+            UNADV NEAR *big = (UNADV NEAR *)nalloc(n * sizeof(UNADV));
+            if (!big) {
+                server_reply(c, WM_DDE_ACK, MAKELPARAM(0, item));
+                return TRUE;
+            }
+            all = big;
+        }
+        /* each item is held (quietly) until its callback has run */
+        for (i = 0, l = c->links; l && i < n;) {
+            LINK NEAR *nx = l->next;
+            if (unadv_match(l, item, fmt)) {
+                all[i].item = hsz_inc_quiet(l->item);
+                all[i].fmt = l->fmt;
+                all[i].opts = l->opts;
+                i++;
+                link_unlink(c, l);
+            }
+            l = nx;
+        }
+        n = i;
+        for (i = 1; i <= n; i++) {
+            WORD k = i < n ? i : 0;     /* the first match last */
+            r = callback(in, XTYP_ADVSTOP, all[k].fmt, c, hsz(c->topic), hsz(all[k].item), 0, 0,
+                         i == n ? (DWORD)hsz(item) : 0);
+            c = conv_find(hc);
             if (r == CBR_BLOCK) {
-                /* held: the link is back for when it runs again */
-                if ((c = conv_find(hc)) != NULL) {
-                    LINK NEAR *k = (LINK NEAR *)nalloc(sizeof(LINK));
-                    if (k) {
-                        k->item = hsz_inc_quiet(item);
-                        k->fmt = lfmt;
-                        k->opts = lopts;
-                        k->next = c->links;
-                        c->links = k;
+                /* held: the links not yet stopped are back for when it
+                   runs again */
+                WORD j;
+                for (j = i; j <= n; j++) {
+                    WORD m = j < n ? j : 0;
+                    LINK NEAR *b = c ? (LINK NEAR *)nalloc(sizeof(LINK)) : (LINK NEAR *)0;
+                    if (b) {
+                        b->item = all[m].item;
+                        b->fmt = all[m].fmt;
+                        b->opts = all[m].opts;
+                        b->next = c->links;
+                        c->links = b;
                         c->status |= ST_ADVISE;
-                    }
+                    } else if (all[m].item)
+                        GlobalDeleteAtom(all[m].item);
                 }
+                if (all != few)
+                    nfree(all);
                 return FALSE;
             }
+            if (all[k].item)
+                GlobalDeleteAtom(all[k].item);
+            if (!c) {
+                for (i++; i <= n; i++)
+                    if (all[i < n ? i : 0].item)
+                        GlobalDeleteAtom(all[i < n ? i : 0].item);
+                break;
+            }
         }
-        if (!(c = conv_find(hc)))
+        if (all != few)
+            nfree(all);
+        if (!c)
             return TRUE;
         server_reply(c, WM_DDE_ACK, MAKELPARAM(DDE_FACK, item));
         return TRUE;
@@ -1472,29 +1616,56 @@ static BOOL server_msg(CONV NEAR *c, UINT msg, WPARAM wp, LPARAM lp)
     return TRUE;
 }
 
-/* advise data for one link */
+static LINK NEAR *link_find(CONV NEAR *c, ATOM item, WORD fmt)
+{
+    LINK NEAR *l;
+    for (l = c->links; l; l = l->next)
+        if (l->item == item && l->fmt == fmt)
+            return l;
+    return NULL;
+}
+
+/* advise data for one link. XTYP_ADVREQ may end the conversation or
+   the link (it can dispatch messages): both are found again after it */
 static void advise_send(CONV NEAR *c, LINK NEAR *l, WORD count)
 {
     HGLOBAL h = NULL;
     HCONV hc = conv_handle(c);
-    if (!(l->opts & 0x4000)) {
-        HDDEDATA r = callback(c->inst, XTYP_ADVREQ, l->fmt, c, hsz(c->topic), hsz(l->item), 0, count, 0);
+    ATOM item = l->item;
+    WORD fmt = l->fmt, opts = l->opts;
+    if (!(opts & 0x4000)) {
+        HDDEDATA r = callback(c->inst, XTYP_ADVREQ, fmt, c, hsz(c->topic), hsz(item), 0, count, 0);
         if (!(c = conv_find(hc)) || !r || r == CBR_BLOCK)
             return;
-        h = reply_block(r, 0x2000 | (l->opts & 0x8000));
+        h = reply_block(r, 0x2000 | (opts & 0x8000));
         if (!h)
             return;
+        if ((l = link_find(c, item, fmt)) == NULL) {
+            GlobalFree(h);              /* the client has stopped it meanwhile */
+            return;
+        }
     }
-    if (l->opts & 0x8000)
+    if (opts & 0x8000)
         l->pending = TRUE;
-    server_reply(c, WM_DDE_DATA, MAKELPARAM(h, hsz_inc(l->item)));
+    server_reply(c, WM_DDE_DATA, MAKELPARAM(h, hsz_inc(item)));
 }
+
+/* DdePostAdvise's list of the links to serve, taken before the first
+   XTYP_ADVREQ (the callbacks may end conversations and links) */
+typedef struct {
+    HCONV hc;
+    ATOM topic, item;
+    WORD fmt;
+} PALINK;
 
 BOOL DMLAPI DdePostAdvise(DWORD id, HSZ topic, HSZ item)
 {
     INST NEAR *in = inst_arg(id);
-    CONV NEAR *c, NEAR *s, NEAR *order[1];
-    (void)order;
+    CONV NEAR *c;
+    LINK NEAR *l;
+    PALINK few[8], FAR *all = few;
+    CONV NEAR *stop;
+    WORD n = 0, i, j;
     if (!in)
         return FALSE;
     if (in->flags & IF_CLIENTONLY) {
@@ -1503,52 +1674,58 @@ BOOL DMLAPI DdePostAdvise(DWORD id, HSZ topic, HSZ item)
     }
     /* the server conversations newest first, each one's links newest
        first; ADVREQ's count is how many links with the same item and
-       format are still to come */
-    {
-        WORD n = 0, i;
-        CONV NEAR * NEAR *all;
-        HLOCAL big;
-        for (c = in->convs; c; c = c->next)
-            n++;
-        big = LocalAlloc(LMEM_FIXED, (n ? n : 1) * sizeof(CONV NEAR *));
-        if (!big)
+       format are still to come (in a conversation of the same topic).
+       A few links fit on the stack, more take a block of the heap */
+    for (c = in->convs; c; c = c->next)
+        if (!(c->status & ST_CLIENT) && !c->dead && (!LOWORD(topic) || c->topic == LOWORD(topic)))
+            for (l = c->links; l; l = l->next)
+                if (!LOWORD(item) || l->item == LOWORD(item))
+                    n++;
+    if (n > sizeof few / sizeof few[0]) {
+        PALINK NEAR *big = n <= 0xFFF0u / sizeof(PALINK)
+                               ? (PALINK NEAR *)nalloc(n * sizeof(PALINK)) : (PALINK NEAR *)0;
+        if (!big) {
+            seterr(in, DMLERR_MEMORY_ERROR);
             return FALSE;
-        all = (CONV NEAR * NEAR *)big;
-        i = 0;
-        for (c = in->convs; c; c = c->next)
-            all[i++] = c;
-        for (i = n; i-- > 0;) {
-            LINK NEAR *l;
-            s = all[i];
-            if ((s->status & ST_CLIENT) || s->dead)
-                continue;
-            if (LOWORD(topic) && s->topic != LOWORD(topic))
-                continue;
-            for (l = s->links; l; l = l->next) {
-                WORD count = 0, j;
-                LINK NEAR *m;
-                if (LOWORD(item) && l->item != LOWORD(item))
-                    continue;
-                if (l->pending) {
-                    l->late = TRUE;
-                    continue;
-                }
-                for (m = l->next; m; m = m->next)
-                    if (m->item == l->item && m->fmt == l->fmt)
-                        count++;
-                for (j = i; j-- > 0;) {
-                    CONV NEAR *o = all[j];
-                    if ((o->status & ST_CLIENT) || o->dead || o->topic != s->topic)
-                        continue;
-                    for (m = o->links; m; m = m->next)
-                        if (m->item == l->item && m->fmt == l->fmt)
-                            count++;
-                }
-                advise_send(s, l, count);
-            }
         }
-        LocalFree(big);
+        all = big;
     }
+    /* the conversations, newest (the list's last) first */
+    i = 0;
+    for (stop = NULL; stop != in->convs; stop = c) {
+        CONV NEAR *s;
+        for (c = in->convs; c->next != stop; c = c->next)
+            ;
+        s = c;
+        if ((s->status & ST_CLIENT) || s->dead || (LOWORD(topic) && s->topic != LOWORD(topic)))
+            continue;
+        for (l = s->links; l && i < n; l = l->next)
+            if (!LOWORD(item) || l->item == LOWORD(item)) {
+                all[i].hc = conv_handle(s);
+                all[i].topic = s->topic;
+                all[i].item = l->item;
+                all[i].fmt = l->fmt;
+                i++;
+            }
+    }
+    n = i;
+    for (i = 0; i < n; i++) {
+        WORD count = 0;
+        c = conv_find(all[i].hc);
+        if (!c || c->inst != in || c->dead || !(l = link_find(c, all[i].item, all[i].fmt)))
+            continue;
+        if (l->pending) {
+            l->late = TRUE;
+            continue;
+        }
+        for (j = i + 1; j < n; j++)
+            if (all[j].item == all[i].item && all[j].fmt == all[i].fmt &&
+                all[j].topic == all[i].topic)
+                count++;
+        advise_send(c, l, count);
+    }
+    if (all != few)
+        nfree(all);
     return TRUE;
 }
 
@@ -1606,7 +1783,8 @@ static void run_queue(CONV NEAR *c, BOOL one)
         BOOL ok;
         c->queue = q->next;
         if (c->status & ST_CLIENT)
-            ok = client_data(c, q->wp, q->lp);
+            ok = q->msg == WM_DDE_ACK ? client_ack(c, LOWORD(q->lp), HIWORD(q->lp))
+                                      : client_data(c, q->wp, q->lp);
         else
             ok = server_msg(c, q->msg, q->wp, q->lp);
         c = conv_find(hc);
@@ -1700,6 +1878,8 @@ BOOL DMLAPI DdeEnableCallback(DWORD id, HCONV hc, UINT cmd)
 {
     INST NEAR *in = inst_arg(id);
     CONV NEAR *c;
+    HCONV few[8], FAR *all = few;
+    WORD n = 0, i;
     if (!in)
         return FALSE;
     if (hc) {
@@ -1720,18 +1900,26 @@ BOOL DMLAPI DdeEnableCallback(DWORD id, HCONV hc, UINT cmd)
         return FALSE;
     }
     in->blockall = cmd == EC_DISABLE;
-    for (c = in->convs; c; c = c->next) {
-        HCONV h = conv_handle(c);
-        CONV NEAR *n = c->next;
-        conv_unblock(c, cmd);
-        if (!conv_find(h))
-            c = NULL;
-        if (!c) {
-            c = n;
-            if (!c)
-                break;
+    /* every conversation there is now, oldest first, each found again
+       before its turn: a callback may end any of them (3.1 goes on
+       with the rest: xaud2.dm). A few fit on the stack */
+    for (c = in->convs; c; c = c->next)
+        n++;
+    if (n > sizeof few / sizeof few[0]) {
+        HCONV NEAR *big = (HCONV NEAR *)nalloc(n * sizeof(HCONV));
+        if (!big) {
+            seterr(in, DMLERR_MEMORY_ERROR);
+            return FALSE;
         }
+        all = big;
     }
+    for (c = in->convs, i = 0; c && i < n; c = c->next)
+        all[i++] = conv_handle(c);
+    for (i = 0; i < n; i++)
+        if ((c = conv_find(all[i])) != NULL && c->inst == in)
+            conv_unblock(c, cmd);
+    if (all != few)
+        nfree(all);
     return TRUE;
 }
 
@@ -1745,6 +1933,8 @@ UINT DMLAPI DdeQueryConvInfo(HCONV hc, DWORD xid, CONVINFO FAR *pci)
         seterr(c ? c->inst : inst_of_task(), DMLERR_NO_CONV_ESTABLISHED);
         return 0;
     }
+    /* 3.1 clears the instance's last error here (xaud8.dm) */
+    c->inst->lasterr = 0;
     if (xid != QID_SYNC) {
         CONV NEAR *xc;
         x = xact_find(xid, &xc);
@@ -1778,7 +1968,10 @@ UINT DMLAPI DdeQueryConvInfo(HCONV hc, DWORD xid, CONVINFO FAR *pci)
         ci.hConvList = l ? list_handle(l) : 0;
     }
     bcopy(&ci.ConvCtxt, &c->cc, sizeof(CONVCONTEXT));
+    /* cb says what was copied (3.1: a smaller cb comes back as it was,
+       xaud2.dm) */
     n = (UINT)(pci->cb < sizeof ci ? pci->cb : sizeof ci);
+    ci.cb = n;
     bcopy(pci, &ci, n);
     return n;
 }

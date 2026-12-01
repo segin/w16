@@ -49,6 +49,10 @@ static DWORD wanted(void)
     return f;
 }
 
+/* the event to each monitor, newest first. Its handle is lent
+   (DF_TEMP): DdeFreeDataHandle leaves it, the block is the instance's.
+   A monitor that uninitialises in its callback ends the round: the
+   monitors after it do not see that event (3.1, xaud4.dm) */
 static void deliver(DWORD ev, const void FAR *p, WORD n)
 {
     INST NEAR *in;
@@ -59,15 +63,17 @@ static void deliver(DWORD ev, const void FAR *p, WORD n)
         HGLOBAL h;
         HDDEDATA hd;
         DATA NEAR *d;
+        DWORD id;
         if (!(in->flags & IF_MONITOR) || !(in->afCmd & ev) || !in->dmg)
             continue;
         h = mon_block(in, p, n);
         if (!h)
             continue;
-        d = data_new(in, h, DF_USED | DF_NOHEADER, 0, 0);
+        d = data_new(in, h, DF_TEMP | DF_USED | DF_NOHEADER, 0, 0);
         if (d)
             d->size = ((DWORD)n + 31) & ~31L;
         hd = data_handle(d);
+        id = inst_id(in);
         {
             DWORD a[2];
             a[0] = ev;
@@ -77,6 +83,8 @@ static void deliver(DWORD ev, const void FAR *p, WORD n)
         d = data_find(hd);
         if (d)
             data_free(d, FALSE);        /* the block stays */
+        if (inst_find(id) != in)
+            break;
     }
     inmon = FALSE;
 }
@@ -110,6 +118,8 @@ void mon_hsz(INST NEAR *in, HSZ h, WORD action)
 void mon_msg(BOOL post, HWND to, UINT msg, WPARAM wp, LPARAM lp)
 {
     MONMSGSTRUCT m;
+    if (!(wanted() & (post ? MF_POSTMSGS : MF_SENDMSGS)))
+        return;
     bzero(&m, sizeof m);
     m.cb = sizeof m;
     m.hwndTo = to;

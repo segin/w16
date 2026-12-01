@@ -12,7 +12,6 @@ INST NEAR *ddeml_insts;
 WORD ddeml_seq = 2;                     /* the first DdeInitialize gets 2 */
 WORD ddeml_lasterr = DMLERR_DLL_NOT_INITIALIZED;
 WORD ddeml_kbcp;
-int ddeml_syncs;
 
 /* ---- memory ---- */
 
@@ -28,19 +27,26 @@ void nfree(void *p)
         LocalFree((HLOCAL)p);
 }
 
+/* clearing and copying with the string instructions, a word at a time
+   (a byte loop through two far pointers reloads a segment register for
+   every byte, slow in protected mode on an 80286) */
+static void fill0(void FAR *p, WORD n);
+#pragma aux fill0 = \
+    "xor ax, ax" "shr cx, 1" "rep stosw" "adc cx, cx" "rep stosb" \
+    parm [es di] [cx] modify exact [ax cx di];
+static void move(void FAR *d, const void FAR *s, WORD n);
+#pragma aux move = \
+    "push ds" "mov ds, dx" "shr cx, 1" "rep movsw" "adc cx, cx" "rep movsb" "pop ds" \
+    parm [es di] [dx si] [cx] modify exact [cx si di];
+
 void bzero(void FAR *p, WORD n)
 {
-    BYTE FAR *b = (BYTE FAR *)p;
-    while (n--)
-        *b++ = 0;
+    fill0(p, n);
 }
 
 void bcopy(void FAR *d, const void FAR *s, WORD n)
 {
-    BYTE FAR *t = (BYTE FAR *)d;
-    const BYTE FAR *f = (const BYTE FAR *)s;
-    while (n--)
-        *t++ = *f++;
+    move(d, s, n);
 }
 
 void hcopy(void FAR *d, const void FAR *s, DWORD n)
@@ -54,24 +60,6 @@ void FAR *hadd(void FAR *p, DWORD off)
 {
     DWORD lin = (DWORD)OFFSETOF(p) + off;
     return MAKELP(SELECTOROF(p) + (WORD)(lin >> 16) * ddeml_ahincr, (WORD)lin);
-}
-
-/* a modal loop until *until (a synchronous transaction, waiting for
-   TERMINATEs): messages are dispatched, the message filter hook sees
-   them as MSGF_DDEMGR */
-void modal(BOOL *until)
-{
-    MSG m;
-    while (!*until) {
-        if (!GetMessage(&m, NULL, 0, 0)) {
-            PostQuitMessage((int)m.wParam);
-            break;
-        }
-        if (!CallMsgFilter(&m, MSGF_DDEMGR)) {
-            TranslateMessage(&m);
-            DispatchMessage(&m);
-        }
-    }
 }
 
 /* ---- instances ---- */
@@ -140,13 +128,10 @@ HDDEDATA callback_hc(INST NEAR *in, UINT type, UINT fmt, CONV NEAR *c, HCONV hc,
                      HDDEDATA d, DWORD d1, DWORD d2)
 {
     HDDEDATA r;
+    (void)c;
     if (!in || !in->cb || filtered(in, type))
         return 0;
-    if (c)
-        c->incb = TRUE;
     r = in->cb(type, fmt, hc, h1, h2, d, d1, d2);
-    if (c)
-        c->incb = FALSE;
     mon_cb(in, type, fmt, hc, h1, h2, d, d1, d2, (DWORD)r);
     return r;
 }
@@ -171,7 +156,9 @@ static void remote_callback(INST NEAR *in, UINT type, HSZ h1, HSZ h2)
 }
 
 /* XTYP_REGISTER / XTYP_UNREGISTER to every instance, in the z-order of
-   their DMGClass windows (newest first), as 3.1 does */
+   their DMGClass windows (newest first), as 3.1 does. An instance that
+   uninitialises in the callback takes its window away, and the windows
+   after it hear nothing: 3.1 the same (tests/ddeml/scripts/xaud6.dm) */
 static void broadcast_reg(INST NEAR *from, UINT type, ATOM a, BOOL self)
 {
     HWND h;
@@ -180,7 +167,6 @@ static void broadcast_reg(INST NEAR *from, UINT type, ATOM a, BOOL self)
         INST NEAR *in;
         if (!local_window(h, CLS_DMG))
             continue;
-        in = (INST NEAR *)GetWindowWord(h, 0);
         for (in = ddeml_insts; in; in = in->next)
             if (in->dmg == h)
                 break;
@@ -267,6 +253,10 @@ UINT DMLAPI DdeInitialize(DWORD FAR *pid, PFNCALLBACK cb, DWORD afCmd, DWORD res
             in->flags |= IF_CLIENTONLY;
         else
             in->flags &= ~IF_CLIENTONLY;
+        /* a monitor's new MF_ flags: the hooks they need */
+        if ((in->flags & IF_MONITOR) && (afCmd & MF_MASK) && !in->monblk)
+            mon_init(in);
+        mon_update();
         return DMLERR_NO_ERROR;
     }
     if (!ddeml_kbcp) {
@@ -298,11 +288,14 @@ UINT DMLAPI DdeInitialize(DWORD FAR *pid, PFNCALLBACK cb, DWORD afCmd, DWORD res
        04C00000 and 84000000, as 3.1's are */
     in->dmg = CreateWindow(CLS_DMG, "", WS_OVERLAPPED, 0, 0, 0, 0, NULL, NULL,
                            ddeml_inst, NULL);
-    if (in->dmg) {
-        SetWindowWord(in->dmg, 0, (WORD)in);
-        SetWindowWord(in->dmg, 2, 0);
-        SetWindowWord(in->dmg, 4, 0);
+    if (!in->dmg) {                     /* USER's heap is full */
+        ddeml_insts = in->next;
+        nfree(in);
+        return DMLERR_SYS_ERROR;
     }
+    SetWindowWord(in->dmg, 0, (WORD)in);
+    SetWindowWord(in->dmg, 2, 0);
+    SetWindowWord(in->dmg, 4, 0);
     if (!(in->flags & IF_MONITOR)) {
         in->frame = CreateWindow(CLS_FRAME, "", WS_POPUP, 0, 0, 0, 0, NULL, NULL,
                                  ddeml_inst, NULL);
@@ -336,12 +329,17 @@ BOOL DMLAPI DdeUninitialize(DWORD id)
         seterr(NULL, id ? DMLERR_INVALIDPARAMETER : DMLERR_DLL_NOT_INITIALIZED);
         return FALSE;
     }
+    /* called again from a callback or a message it dispatches: the
+       first call finishes the work */
+    if (in->flags & IF_DYING)
+        return FALSE;
     in->flags |= IF_DYING;
     /* the names go first (the others are told), then the conversations
-       (in the order they were made), then everything else */
+       (in the order they were made), then everything else. Each name
+       leaves the list before the others hear of it */
     while ((n = in->names) != NULL) {
-        broadcast_reg(in, XTYP_UNREGISTER, n->atom, FALSE);
         in->names = n->next;
+        broadcast_reg(in, XTYP_UNREGISTER, n->atom, FALSE);
         hsz_dec(n->atom);
         nfree(n);
     }
@@ -354,8 +352,11 @@ BOOL DMLAPI DdeUninitialize(DWORD id)
            and the task lets them run again after each TERMINATE one of
            its client windows takes */
         {
+            /* a WM_QUIT taken here is posted again at the end: 3.1
+               leaves it for the application (xaud3.dm) */
             DWORD end = GetCurrentTime() + TERM_WAIT;
-            BOOL forever = FALSE;
+            BOOL forever = FALSE, quit = FALSE;
+            int code = 0;
             MSG m;
             Yield();
             for (;;) {
@@ -382,7 +383,13 @@ BOOL DMLAPI DdeUninitialize(DWORD id)
                     continue;
                 }
                 if (PeekMessage(&m, NULL, 0, 0, PM_REMOVE)) {
-                    BOOL cl = m.message == WM_DDE_TERMINATE && local_window(m.hwnd, CLS_CLIENT);
+                    BOOL cl;
+                    if (m.message == WM_QUIT) {
+                        quit = TRUE;
+                        code = (int)m.wParam;
+                        continue;
+                    }
+                    cl = m.message == WM_DDE_TERMINATE && local_window(m.hwnd, CLS_CLIENT);
                     TranslateMessage(&m);
                     DispatchMessage(&m);
                     if (cl)
@@ -391,9 +398,16 @@ BOOL DMLAPI DdeUninitialize(DWORD id)
                     Yield();
             }
             while (PeekMessage(&m, NULL, 0, 0, PM_REMOVE)) {
+                if (m.message == WM_QUIT) {
+                    quit = TRUE;
+                    code = (int)m.wParam;
+                    break;
+                }
                 TranslateMessage(&m);
                 DispatchMessage(&m);
             }
+            if (quit)
+                PostQuitMessage(code);
         }
         while (in->convs)
             conv_free(in->convs);
@@ -423,6 +437,13 @@ BOOL DMLAPI DdeUninitialize(DWORD id)
             break;
         }
     nfree(in);
+    /* the last instance gone: 3.1 lets go of the "Progman" atom its
+       first DdeInitialize added (and adds it no more): xaud10.dm */
+    if (!ddeml_insts) {
+        ATOM a = GlobalFindAtom("Progman");
+        if (a)
+            GlobalDeleteAtom(a);
+    }
     mon_update();
     return TRUE;
 }
