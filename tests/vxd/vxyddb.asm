@@ -289,10 +289,37 @@ fault_common:
         add esp, 4
         popad
         popfd
+        cmp dword [_vxy_after_on], 0
+        jne .after
         xchg eax, [esp]                 ; (the index; flags kept)
         mov eax, [_vxy_fault_prev + eax * 4]
         xchg eax, [esp]
         ret
+; VXYFaultsAfter=1: the previous handler called (it returns once it has
+; dealt with the fault, its own or by its previous one), then
+; vxy_fault_after(struct vregs *) logs the client's registers as it left
+; them (where the fault goes on)
+.after: pushfd
+        push eax
+        mov eax, [esp + 8]
+        mov eax, [_vxy_fault_prev + eax * 4]
+        mov [esp + 8], eax              ; (the index's slot: the target)
+        pop eax
+        popfd
+        call [esp]
+        pushfd
+        pushad
+        cld
+        push esp
+        call _vxy_fault_after
+        add esp, 4
+        popad
+        popfd
+        add esp, 4
+        ret
+global _vxy_after_on
+extern _vxy_fault_after
+_vxy_after_on: dd 0
 
 ; vu32 vmm_hook_pm_fault(vu32 n, vu32 proc): Hook_PM_Fault; the previous
 ; handler (0 when there was none or it failed)

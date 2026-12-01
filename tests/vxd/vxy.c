@@ -759,15 +759,28 @@ extern vu32 vxy_fault_prev[8];          /* vxyddb.asm */
 extern vu32 vxy_fault_stub[8];
 vu32 __cdecl vmm_hook_pm_fault(vu32 n, vu32 proc);
 static vu32 fault_n, fault_max, fault_np, fault_early, fault_dumpcs;
+static vu32 fault_skipcs, fault_onlycs, fault_logged;
+static vu32 fault_eip, scan_lo, scan_hi, scan_n, scan_max, scan_vlo, scan_vhi;
+static vu32 rec_dump;                   /* VXYRecDump: 256 bytes there before and after */
+extern vu32 vxy_after_on;               /* vxyddb.asm: VXYFaultsAfter */
 
 void __cdecl vxy_fault(struct vregs *r)
 {
     const struct client_regs *c = (const struct client_regs *)r->ebp;
     vu32 sl;
+    fault_logged = 0;
     /* not-present page faults (demand paging) only with VXYFaultsNP=1 */
     if (fault_nums[r->arg & 7] == 0x0E && !(c->error & 1) && !fault_np) return;
     if (!api_n && !fault_early) return;         /* (from the first API call on) */
+    /* VXYFaultSkipCS: not faults at that code selector (a busy trap's);
+     * VXYFaultOnlyCS: only those */
+    if (fault_skipcs && (c->cs & 0xFFFF) == fault_skipcs) return;
+    if (fault_onlycs && (c->cs & 0xFFFF) != fault_onlycs) return;
     if (fault_n++ >= fault_max) return;
+    fault_logged = 1;
+    fault_eip = c->eip;
+    if (w_np && vxy_pf_on) watch_rescan();     /* (pages made present since: watched from here on) */
+    if (rec_dump && readable(rec_dump, 0x100)) dump("rec before", rec_dump, (const vu8 *)rec_dump, 0x100);
     puts_("VXY fault ");
     hex(fault_nums[r->arg & 7], 2);
     puts_(" err ");
@@ -793,9 +806,66 @@ void __cdecl vxy_fault(struct vregs *r)
     }
 }
 
+/* VXYFaultsAfter=1: a logged fault's client registers as the handlers
+ * behind VXY's left them (vxyddb.asm calls the previous handler, then
+ * this), and 64 bytes at the client's SS:ESP then: where and on what a
+ * fault the handlers took goes on */
+
+void __cdecl vxy_fault_after(struct vregs *r)
+{
+    const struct client_regs *c = (const struct client_regs *)r->ebp;
+    vu32 sl, a, i;
+    if (!fault_logged) return;
+    fault_logged = 0;
+    puts_("VXY after");
+    cregs(c);
+    seg_notes(c);
+    sl = ptr_lin(c->ss, c->esp);
+    if (readable(sl, 64)) dump("stack", sl, (const vu8 *)sl, 64);
+    if (rec_dump && readable(rec_dump, 0x100)) dump("rec after", rec_dump, (const vu8 *)rec_dump, 0x100);
+    if (c->eip != fault_eip) {
+        /* sent elsewhere: the client registers' address (EBP) and the VM
+         * control block's first dwords (EBX: its CB_Client_Pointer at +8) */
+        puts_("VXY  vm ");
+        hex(r->ebx, 8);
+        puts_(" client ");
+        hex(r->ebp, 8);
+        puts_("\r\n");
+        if (readable(r->ebx, 64)) dump("vmcb", r->ebx, (const vu8 *)r->ebx, 64);
+        if (readable(r->ebp - 64, 0x80 + 64)) dump("client-64", r->ebp - 64, (const vu8 *)(r->ebp - 64), 0x80 + 64);
+    }
+    /* VXYScanLo..VXYScanHi (VXYScanMax times, default 4): when the
+     * handlers sent the client elsewhere, where the faulting EIP is kept
+     * in memory (each hit with 64 bytes before and after it); with
+     * VXYScanVLo..VXYScanVHi, dwords in that range of values instead
+     * (pointers to a place found so) */
+    if (!scan_hi || c->eip == fault_eip || scan_n >= scan_max) return;
+    scan_n++;
+    for (a = scan_lo & ~0xFFFu; a < scan_hi; a += 0x1000) {
+        if (!present(a)) continue;
+        for (i = 0; i < 0x1000; i += 4)
+            if ((scan_vhi ? *(const vu32 *)(a + i) >= scan_vlo && *(const vu32 *)(a + i) < scan_vhi
+                          : *(const vu32 *)(a + i) == fault_eip) && a + i >= 64 && readable(a + i - 64, 128)) {
+                puts_("VXY  scan hit ");
+                hex(a + i, 8);
+                puts_("\r\n");
+                dump("at-64", a + i - 64, (const vu8 *)(a + i - 64), 128);
+            }
+    }
+}
+
 static void fault_hook(void)
 {
     vu32 i;
+    vxy_after_on = vmm_profile_hex(0, "VXYFaultsAfter");
+    scan_lo = vmm_profile_hex(0, "VXYScanLo");
+    scan_hi = vmm_profile_hex(0, "VXYScanHi");
+    scan_max = vmm_profile_hex(4, "VXYScanMax");
+    scan_vlo = vmm_profile_hex(0, "VXYScanVLo");
+    scan_vhi = vmm_profile_hex(0, "VXYScanVHi");
+    rec_dump = vmm_profile_hex(0, "VXYRecDump");
+    fault_skipcs = vmm_profile_hex(0, "VXYFaultSkipCS");
+    fault_onlycs = vmm_profile_hex(0, "VXYFaultOnlyCS");
     fault_max = vmm_profile_hex(2000, "VXYFaultMax");
     fault_np = vmm_profile_hex(0, "VXYFaultsNP");
     fault_early = vmm_profile_hex(0, "VXYFaultsEarly");

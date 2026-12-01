@@ -40,8 +40,8 @@ void __cdecl vmm_hook_pm_fault(struct vregs *r);
 void __cdecl vmm_get_profile_hex(struct vregs *r);
 vu32 __cdecl vmm_heap_alloc(vu32 n, vu32 flags);
 vu32 __cdecl vmm_heap_free(vu32 p, vu32 flags);
-extern vu32 w32s_pf_prev[2];            /* w32sddb.asm */
-extern vu32 w32s_pf_entry[2];
+extern vu32 w32s_pf_prev[4];            /* w32sddb.asm */
+extern vu32 w32s_pf_entry[4];
 
 static void vclear(void *p, vu32 n)
 {
@@ -569,6 +569,20 @@ static void trace_call(const char *what, const struct client_regs *c)
     tput(" di "); thex(c->edi);
     tput(" f "); thex(c->eflags);
     tend();
+    tput("W32S  bp "); thex(c->ebp);
+    tput(" sp "); thex(c->ss); tput(":"); thex(c->esp);
+    tput(" cs:ip "); thex(c->cs); tput(":"); thex(c->eip);
+    tput(" ds "); thex(c->ds); tput(" es "); thex(c->es);
+    tput(" fs "); thex(c->fs); tput(" gs "); thex(c->gs);
+    tend();
+    if (c->edx >= 0x400000u && L->user_ok(c->edx, 8 * 4, 0)) {
+        /* a 32-bit call's block: its first 8 dwords */
+        const vu32 *b = (const vu32 *)c->edx;
+        int i;
+        tput("W32S  blk");
+        for (i = 0; i < 8; i++) { tput(" "); thex(b[i]); }
+        tend();
+    }
 }
 
 /* DOS's current PSP made the current task's (CurTDB through 01h's EDI,
@@ -660,7 +674,9 @@ void __cdecl w32s_api(struct vregs *r)
         c->edx = virtual_alloc(b[0], b[1], b[2], b[3]);
         c->eax = c->edx ? 0 : 8;        /* (UNVERIFIED: the error code) */
         break;
-    case 0x01:                          /* W32SKRNL's entries (all 0: it is gone) */
+    case 0x01:                          /* W32SKRNL's: EBX its exception buffer (linear),
+                                           EDX its exception entry (Win32), ECX the flat
+                                           DS:CS (to_win32s); all 0: it is gone */
         k_entry = c->ebx;
         k_flatsel = c->ecx;
         k_entry2 = c->edx;
@@ -954,8 +970,13 @@ void __cdecl w32s_api(struct vregs *r)
     case 0x15:                          /* the coprocessor's state for a CONTEXT: EDX 1 saves
                                            it at the CONTEXT's FloatSave (ESI + 1Ch, Win32;
                                            3.1: control word 037Fh after Windows's FNINIT)
-                                           and keeps it; EDX 0: nothing seen (UNVERIFIED) */
-        if (c->edx == 1 && c->esi) {
+                                           and keeps it; EDX 0: nothing seen (UNVERIFIED).
+                                           ECX 3 (an exception's context being resumed:
+                                           ESI a frame of registers, not a CONTEXT):
+                                           nothing changes in memory (3.1, 7-Zip's
+                                           installer); a save there overwrote the frame's
+                                           ESP and Win32s resumed at ESP 0 */
+        if ((c->ecx & 0xFF) == 0 && c->edx == 1 && c->esi) {
             if (!WR(W32LIN(c->esi) + 0x1C, 108)) { BAD(c); break; }    /* FNSAVE's 108 bytes */
             fpu_save((void *)(W32LIN(c->esi) + 0x1C));
         }
@@ -1047,49 +1068,110 @@ void __cdecl w32s_api(struct vregs *r)
     trace_call("out", c);
 }
 
-/* faults: none taken yet (carry: on to the previous handler) */
 /* Protected-mode faults (Hook_PM_Fault, w32sddb.asm's stubs: arg 0 the
  * page fault): a page fault on a reserved page of a reservation whose
  * next page up is committed commits it, with that page's protection, and
  * the client goes on: a thread's stack growing down (Windows 3.1's W32S.386
  * commits the reserved pages below a stack's committed top when they are
- * touched; a reservation with nothing committed faults: W32M). Anything
- * else goes on to the previous handler (carry). */
+ * touched; a reservation with nothing committed faults: W32M). A fault
+ * in Win32 code the device does not resolve goes to Win32s (to_win32s);
+ * anything else goes on to the previous handler (carry). */
 static vu32 get_cr2(void);
 #pragma aux get_cr2 = "mov eax, cr2" value [eax] modify exact [eax];
 
-void __cdecl w32s_fault(struct vregs *r)
+/* The faults hooked (w32sddb.asm's stubs 0-3) */
+static const vu32 fault_vec[4] = { 0x0E, 0x0D, 0x00, 0x06 };
+
+/* A fault in Win32 code (the flat code selector of function 01h's ECX)
+ * that the device does not resolve goes to Win32s's kernel, as Windows
+ * 3.1's W32S.386 sends it (observed with VXY's fault hook in front of it
+ * and its VXYFaultsAfter log behind it, 7-Zip's installer and Freecell;
+ * black box): at the linear address function 01h gave in EBX it writes
+ * the fault's number (a dword) and right after it the client registers
+ * as the VMM's fault handlers get them (the DDK's Client_Reg_Struc: EDI,
+ * ESI, EBP, ESP of ring 0, EBX, EDX, ECX, EAX, the error code, EIP, CS,
+ * EFLAGS, ESP, SS, ES, DS, FS, GS and the VM's V86 registers, 6Ch
+ * bytes), then CR2 (the page fault's address: Win32s's heap commits that
+ * page) and DR6, and the client goes on at function 01h's EDX (a Win32
+ * address) with every other register as it was. Win32s's kernel then builds the exception
+ * (functions 14h and 15h) and runs the program's handlers. Without this a
+ * fault Win32 code takes for granted went on to KERNEL: 7-Zip's installer
+ * touches a reserved page (Win32s's heap commits it from its exception
+ * handler) and ended in KERNEL's error box. */
+static int to_win32s(struct client_regs *c, vu32 vec)
 {
-    vu32 a = get_cr2() & ~(PAGE - 1), *p, *up;
+    vu32 *rec = (vu32 *)k_entry;
+    if (!k_entry || !k_entry2 || (c->cs & 0xFFFF) != (k_flatsel & 0xFFFF)) return 0;
+    if (!L->user_ok(k_entry, 4 + sizeof *c + 8, 1)) return 0;
+    rec[0] = vec;
+    vcopy(rec + 1, c, sizeof *c);
+    rec[1 + sizeof *c / 4] = get_cr2();
+    rec[2 + sizeof *c / 4] = get_dr6();
+    c->eip = k_entry2;
+    if (trace_on) {
+        tput("W32S: fault ");
+        thex(vec);
+        tput(" at ");
+        thex(rec[1 + 9]);
+        tput(" to Win32s at ");
+        thex(k_entry2);
+        tput(" cr2 ");
+        thex(rec[1 + sizeof *c / 4]);
+        tend();
+        trace_call("flt", c);
+    }
+    return 1;
+}
+
+/* a page fault at page a that the device resolves itself (1: done, the
+ * client goes on) */
+static int page_fault(vu32 a, const struct client_regs *c)
+{
+    vu32 *p, *up;
     struct region *g;
     vu32 prot;
-    r->eflags |= VF_CF;
-    if (r->arg != 0) return;
     g = region_of(a);
-    if (trace_on && g) {
+    if (trace_on) {
+        p = pte_of(a, 0);
         tput("W32S: fault at ");
         thex(get_cr2());
         tput(" eip ");
-        thex(((struct client_regs *)r->ebp)->eip);
+        thex(c->eip);
+        tput(" region ");
+        thex(g ? g->base : 0);
+        tput(" view ");
+        thex(g ? g->view : 0);
+        tput(" pte ");
+        thex(p ? *p : 0);
         tend();
     }
-    if (!g) return;
+    if (!g) return 0;
     p = pte_of(a, 0);
     up = a + PAGE < g->base + g->size ? pte_of(a + PAGE, 0) : NULL;
-    if (!p || (*p & W_COM)) return;
+    if (!p || (*p & W_COM)) return 0;
     if (up && (*up & W_COM))
         prot = pte_prot(*up) == 0x01 ? 0x04 : pte_prot(*up);    /* a stack's next page */
     else if ((g->prot & 0xFF) != 0x01)
         prot = g->prot;                 /* reserved with access: committed when touched */
     else
-        return;
-    if (!commit(a, PAGE, prot)) return;
+        return 0;
+    if (!commit(a, PAGE, prot)) return 0;
     if (trace_on) {
         tput("W32S: stack page committed at ");
         thex(a);
         tend();
     }
-    r->eflags &= ~VF_CF;
+    return 1;
+}
+
+void __cdecl w32s_fault(struct vregs *r)
+{
+    struct client_regs *c = (struct client_regs *)r->ebp;
+    vu32 n = r->arg;
+    r->eflags |= VF_CF;
+    if (n >= 4) return;
+    if ((n == 0 && page_fault(get_cr2() & ~(PAGE - 1), c)) || to_win32s(c, fault_vec[n]))
+        r->eflags &= ~VF_CF;
 }
 
 void __cdecl w32s_service(struct vregs *r)
@@ -1116,12 +1198,17 @@ void __cdecl w32s_control(struct vregs *r)
         tend();
     }
     if (r->eax == INIT_COMPLETE) {
+        /* Hook_PM_Fault: page faults, general protection faults, divide
+         * errors and invalid opcodes (Win32 code's go to Win32s) */
         struct vregs v;
-        vclear(&v, sizeof v);
-        v.eax = 0x0E;                   /* Hook_PM_Fault: page faults */
-        v.esi = w32s_pf_entry[0];
-        vmm_hook_pm_fault(&v);
-        w32s_pf_prev[0] = (v.eflags & VF_CF) ? 0 : v.esi;
+        int i;
+        for (i = 0; i < 4; i++) {
+            vclear(&v, sizeof v);
+            v.eax = fault_vec[i];
+            v.esi = w32s_pf_entry[i];
+            vmm_hook_pm_fault(&v);
+            w32s_pf_prev[i] = (v.eflags & VF_CF) ? 0 : v.esi;
+        }
     }
     r->eflags &= ~VF_CF;
 }
