@@ -1,0 +1,65 @@
+; Mark with the mouse: a drag in the window outside Mark mode, then
+; Edit > Mark and a drag, the button let go, a click elsewhere, a second
+; drag, Enter (Copy); WM.COM's screen
+sleep 4
+key alt+f
+key r
+sleep 2
+type c:\winpr.pif
+key Return
+sleep 15
+type wm 3
+key Return
+sleep 4
+home
+sleep 0.5
+glide 2,0 40,0.02
+glide 0,2 30,0.02
+sleep 1
+down 1
+sleep 0.5
+glide 2,0 20,0.02
+glide 0,2 10,0.02
+sleep 1
+shot 01-dragnomark
+up 1
+sleep 2
+shot 02-upnomark
+key alt+space
+sleep 2
+key e
+sleep 1
+key k
+sleep 2
+shot 03-mark
+down 1
+sleep 0.5
+glide 2,0 20,0.02
+glide 0,2 10,0.02
+sleep 1
+shot 04-dragging
+up 1
+sleep 2
+shot 05-released
+glide 2,0 30,0.02
+sleep 0.5
+click 1
+sleep 2
+shot 06-click
+down 1
+sleep 0.5
+glide -2,0 40,0.02
+glide 0,-2 8,0.02
+sleep 1
+up 1
+sleep 2
+shot 07-drag2
+key Return
+sleep 3
+shot 08-copied
+key q
+sleep 2
+type exit
+key Return
+sleep 8
+shot 09-end

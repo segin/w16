@@ -120,6 +120,7 @@ static BOOL in_syscmd;                  /* Move or Size tracking */
 static BOOL allowclose;                 /* the PIF's Allow Close When Active */
 static WORD prio_fg, prio_bg;           /* the box's priorities */
 static int emode;                       /* Edit's modes: */
+static BOOL mk_select, mk_drag;         /* Mark: with the mouse ("Select"); its button down */
 #define EM_NONE   0
 #define EM_MARK   1
 #define EM_SCROLL 2
@@ -729,7 +730,8 @@ static void set_caption(void)
         SetWindowText(hwnd, title);
         return;
     }
-    LoadString(hinst, emode == EM_MARK ? IDS_MARK : emode == EM_SCROLL ? IDS_SCROLL : IDS_PASTE, p, sizeof p);
+    LoadString(hinst, emode == EM_MARK ? (mk_select ? IDS_SELECT : IDS_MARK) : emode == EM_SCROLL ? IDS_SCROLL : IDS_PASTE,
+               p, sizeof p);
     wsprintf(t, "%s %s", (LPSTR)p, (LPSTR)title);
     SetWindowText(hwnd, t);
 }
@@ -1315,6 +1317,71 @@ static void mark_key(WORD vk)
     selection = TRUE;
 }
 
+/* ---- Mark with the mouse (3.1, tests/scripts/woaobs/woamouse.txt: a
+   drag outside Mark mode does nothing; in Mark mode the left button
+   makes the caption "Select ..." and takes away the block cursor, the
+   selection starting at the cell under the pointer and following it while
+   the button is down; it stays when the button is let go (the caption
+   too), a new press starts another, Enter copies it). The grabber is
+   called as for the keyboard's marking. UNVERIFIED: what 3.1 shows of
+   the selection while dragging, scrolling at the window's edge ---- */
+static void mouse_cell(LPARAM lp, int *x, int *y)
+{
+    int cw = cell_w(), ch = cell_h();
+    int px = (int)(short)LOWORD(lp) + (int)eps.ColOrg, py = (int)(short)HIWORD(lp) + (int)eps.RowOrg;
+    if (px < 0) px = 0;
+    if (py < 0) py = 0;
+    if (px > scrw - 1) px = scrw - 1;
+    if (py > scrh - 1) py = scrh - 1;
+    *x = px / cw * cw;
+    *y = py / ch * ch;
+}
+
+static void mark_mouse_down(LPARAM lp)
+{
+    int x, y;
+    mouse_cell(lp, &x, &y);
+    if (mk_shown)
+        mk_invert();
+    EndSelection(&eps);
+    mk_x0 = mk_x1 = x;
+    mk_y0 = mk_y1 = y;
+    BeginSelection(&eps, y, x);
+    MakeSelctRect(&eps, y + cell_h(), x + cell_w());
+    InvertSelection(&eps);
+    mk_invert();
+    selection = TRUE;
+    mk_drag = TRUE;
+    SetCapture(hwnd);
+    if (!mk_select) {
+        mk_select = TRUE;
+        set_caption();
+    }
+}
+
+static void mark_mouse_move(LPARAM lp)
+{
+    int x, y;
+    mouse_cell(lp, &x, &y);
+    if (x == mk_x1 && y == mk_y1)
+        return;
+    InvertSelection(&eps);
+    if (mk_shown)
+        mk_invert();
+    ConsSelecRec(&eps);
+    mk_x1 = x;
+    mk_y1 = y;
+    MakeSelctRect(&eps, mk_y1 + cell_h(), mk_x1 + cell_w());
+    InvertSelection(&eps);
+    mk_invert();
+}
+
+static void mark_mouse_up(void)
+{
+    mk_drag = FALSE;
+    ReleaseCapture();
+}
+
 static void end_mode_copy(BOOL copy)
 {
     if (emode == EM_MARK)
@@ -1326,8 +1393,11 @@ static void end_mode(void)
     if (emode == EM_NONE)
         return;
     end_mode_copy(FALSE);
+    if (mk_drag)
+        mark_mouse_up();
     emode = EM_NONE;
     selection = FALSE;
+    mk_select = FALSE;
     set_caption();
     if (running && !ended && windowed && GetActiveWindow() == hwnd)
         focus(vm, 0);                   /* the keys to the VM again */
@@ -1354,6 +1424,7 @@ static void begin_mode(int m)
     end_mode();
     emode = m;
     selection = FALSE;
+    mk_select = FALSE;
     set_caption();
     if (running && !ended && windowed && focused != sysvm)
         focus(sysvm, 0);                /* the keys to the window */
@@ -1367,8 +1438,11 @@ static void copy_mark(void)
     if (emode != EM_MARK)
         return;
     end_mode_copy(TRUE);
+    if (mk_drag)
+        mark_mouse_up();
     emode = EM_NONE;
     selection = FALSE;
+    mk_select = FALSE;
     set_caption();
     if (running && !ended && windowed && GetActiveWindow() == hwnd)
         focus(vm, 0);
@@ -2117,6 +2191,22 @@ LRESULT FAR PASCAL WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         if (running && !ended && windowed && emode == EM_NONE && !in_syscmd && GetActiveWindow() == h)
             focus(vm, 0);
         return 0;
+    case WM_LBUTTONDOWN:
+        if (emode == EM_MARK && windowed) {
+            mark_mouse_down(lp);
+            return 0;
+        }
+        break;
+    case WM_MOUSEMOVE:
+        if (emode == EM_MARK && mk_drag)
+            mark_mouse_move(lp);
+        break;
+    case WM_LBUTTONUP:
+        if (mk_drag) {
+            mark_mouse_up();
+            return 0;
+        }
+        break;
     case WM_KEYDOWN:
         if (emode == EM_SCROLL) {
             scroll_key(wp);
