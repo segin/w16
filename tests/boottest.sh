@@ -762,6 +762,15 @@
 #              by side, the file manager up and ended, no crash log
 #              (tests/win32s/w32s7zip.sh; skipped without the installer or
 #              .tools/ref/win31s)
+#   w32fault   Win32 programs under Win32s that fault, or end while another
+#              runs, and Windows going on (W32F.EXE, tests/win32s/w32f.c):
+#              on 3.1 with Microsoft's W32S.386 and on w16's tree alone
+#              with w16's W32S, three runs at once: e (two programs, the
+#              first ending while the second runs: each a module of its
+#              own), p with W32FW beside (a page fault), g (a general
+#              protection fault); each must end, another Win32 program
+#              start after them, and no crash report end Windows
+#              (tests/win32s/w32fault.sh; skipped without .tools/ref/win31s)
 #   dlgfocus  the focus after CreateDialog of a dialog not shown or shown
 #              without activation, Return on a focused push button,
 #              DM_GETDEFID: US37 as the shell (tests/apps/us37.c), its log
@@ -1389,7 +1398,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32s7zip rsrchandler strstack lbdir destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
+cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32s7zip rsrchandler strstack lbdir destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -5403,6 +5412,27 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         elif grep -q '^ok   ref' "$out/w32s7zip.txt" && grep -q '^ok   tree' "$out/w32s7zip.txt"; then
             echo "ok   w32s7zip: 7-Zip's installer and File Manager on w16's tree with w16's W32S as on 3.1"
         else echo "FAIL w32s7zip: $(grep -m1 FAIL "$out/w32s7zip.txt" || echo 'no result') ($out/w32s7zip.txt)"; fails=$((fails + 1)); fi ;;
+    w32fault)
+        # Win32 programs that fault or end beside another under Win32s,
+        # 3.1 and w16's tree (tests/win32s/w32fault.sh; skipped without
+        # the Win32s reference install)
+        for m in e p g; do
+            a=; [ $m = p ] && a=-w
+            "$root/tests/win32s/w32fault.sh" -m $m $a -o "$out/w32fault-$m" > "$out/w32fault-$m.txt" 2>&1 &
+        done
+        wait
+        r=ok
+        for m in e p g; do
+            if grep -q '^skip' "$out/w32fault-$m.txt"; then :
+            elif ! grep -q '^ok   ref' "$out/w32fault-$m.txt" || ! grep -q '^ok   tree' "$out/w32fault-$m.txt"; then
+                r="$m: $(grep -m1 FAIL "$out/w32fault-$m.txt" || echo 'no result') ($out/w32fault-$m.txt)"
+                break
+            fi
+        done
+        if grep -q '^skip' "$out/w32fault-e.txt"; then
+            echo "ok   w32fault: skipped ($(sed -n 's/^skip: //p' "$out/w32fault-e.txt"))"
+        elif [ "$r" = ok ]; then echo "ok   w32fault: Win32 programs' faults and ends on w16's tree as on 3.1, Win32s going on"
+        else echo "FAIL w32fault: $r"; fails=$((fails + 1)); fi ;;
     installers)
         # third-party installers on the install tree against 3.1
         # (tests/installers.sh); skipped where $W16_INSTDIR lacks them

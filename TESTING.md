@@ -211,6 +211,13 @@ items, the file manager up and ended, no crash log; the installer is
 third-party, never committed, `$W16_7ZIP_SETUP` or
 `.tools/win32s/apps/7zsetw32.exe`; skipped without it or without
 `.tools/ref/win31s`; the boot-test case `w32s7zip`),
+`tests/win32s/w32fault.sh [-o OUTDIR] [-m e|p|g] [-w] [ref|tree]` (W32F,
+w16's own Win32 probe, under Win32s on the Win32s reference install and
+on w16's tree: two Win32 programs, the first ending while the second
+runs (e), or one faulting (p: a page fault, g: a GP fault; -w with
+another beside it); every program must end and another Win32 program
+start after them, with no crash report ending Windows; skipped without
+`.tools/ref/win31s`; the boot-test case `w32fault`),
 `tests/lzexpand/lzscen.sh` (w16's LZEXPAND.DLL against Microsoft's, the
 probe's log section by section; the boot-test case `lzexpand` runs it),
 `tests/ver/vscen.sh` (w16's VER.DLL against Microsoft's, the probe's log
