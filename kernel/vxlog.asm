@@ -71,7 +71,8 @@ _vx_i2f:
         pop bp
         retf
 .back:                                  ; ES:DI the entry (0:0: none)
-        push ds
+        pushf                           ; (the handler's flags, kept: the
+        push ds                         ; second KERNEL audit, low 8)
         push ax
         push si
         mov ax, DGROUP
@@ -100,6 +101,7 @@ _vx_i2f:
 .done:  pop si
         pop ax
         pop ds
+        popf
         retf 2                          ; the flags as the handler left them
 
 ; the thunks: the slot (times 4) and the common part

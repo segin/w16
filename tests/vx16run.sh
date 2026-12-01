@@ -9,6 +9,8 @@
 #   tree     w16's install tree alone (tests/dropin.sh -T, KRNL386), WIN /3
 #   treems   the same with Microsoft's WIN386.EXE in place of the tree's
 #   treestd  the tree, WIN /S
+#   tree286  the tree on its KRNL286 (no -3), WIN /S (without /B: no
+#            BOOTLOG.TXT; the "boot" phase is the boot's time)
 # Environment: VX16_SECS (seconds a phase, default 4), VX16_ONLY (the
 # phases, comma-separated: vx16.c), DROPIN_CYCLES (default max, as
 # tests/qtplay.sh; "fixed 30000" for the emulated machine's speed alone),
@@ -37,7 +39,10 @@ tree|treems|treestd)
     set -- -T "$root/build/w16" -3
     [ "$conf" = treems ] && set -- "$@" -f "$ref/WINDOWS/SYSTEM/WIN386.EXE=W16/SYSTEM/WIN386.EXE"
     [ "$conf" = treestd ] && mode="WIN /S /B" ;;
-*) echo "vx16run.sh OUTDIR ms|w16|std|tree|treems|treestd" >&2; exit 2 ;;
+tree286)
+    win=W16 mode="WIN /S"
+    set -- -T "$root/build/w16" ;;
+*) echo "vx16run.sh OUTDIR ms|w16|std|tree|treems|treestd|tree286" >&2; exit 2 ;;
 esac
 set -- "$@" -c "$mode" -t ${VX16_TIME:-300} -o "$o/c" -W VX16.LOG \
     -f "$root/build/dos/VX16.EXE=$win/VX16.EXE" \

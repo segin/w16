@@ -444,7 +444,12 @@ u16 KAPI OpenFile(const char FAR *name, ofstruct FAR *of, u16 flags)  /* KERNEL.
         return 0;
     }
     if (flags & OF_CREATE) {
+        /* the path into the OFSTRUCT first, and back from it: FileCdr's
+           callback runs inside the create and may call OpenFile, whose
+           paths are these (the second KERNEL audit, H4; TK86 "cdrof") */
+        str_to(of->szPathName, path);
         fh = dos_create(path, 0, &err);
+        kmemcpy(path, of->szPathName, sizeof of_path);
     } else if (file_has_path(name)) {
         fh = dos_open(path, (flags & (OF_EXIST | OF_DELETE)) ? 0 : mode, &err);
         /* OF_SEARCH (the same bit as OF_VERIFY): a file that is not at
@@ -473,12 +478,14 @@ u16 KAPI OpenFile(const char FAR *name, ofstruct FAR *of, u16 flags)  /* KERNEL.
     if (fh == HFILE_ERROR) {
         /* OF_PROMPT: KERNEL's "Cannot find" box (kmisc2.c; KERNEL audit,
            L32), then the failure as without it */
+        /* observed: cBytes and fFixedDisk are left alone. (The path
+           before the box: other tasks run while it is up, and their
+           OpenFile uses the same buffers: H4) */
+        of->nErrCode = err;
+        str_to(of->szPathName, path);
         if ((flags & OF_PROMPT) && !(flags & OF_CREATE) &&
             (err == DOSE_NOFILE || err == 3))
             cannot_find_box(name, NULL);
-        /* observed: cBytes and fFixedDisk are left alone */
-        of->nErrCode = err;
-        str_to(of->szPathName, path);
         return HFILE_ERROR;
     }
     stamp_of(fh, &date, &time);

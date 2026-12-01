@@ -19,11 +19,16 @@ u32 KAPI GlobalHandle(u16 sel);
 
 /* ---- hmemcpy (KERNEL.348) ---- */
 
+/* forward: words, then the odd byte (rep movsb was a byte at a time:
+   the second KERNEL audit, performance 9) */
 static void fwd(u16 ds, u16 doff, u16 ss, u16 soff, u16 n);
 #pragma aux fwd = \
     "push ds" \
     "mov ds, dx" \
     "cld" \
+    "shr cx, 1" \
+    "rep movsw" \
+    "adc cx, cx" \
     "rep movsb" \
     "pop ds" \
     parm [es] [di] [dx] [si] [cx] modify exact [si di cx];
@@ -38,14 +43,14 @@ static void bwd(u16 ds, u16 doff, u16 ss, u16 soff, u16 n);
     "pop ds" \
     parm [es] [di] [dx] [si] [cx] modify exact [si di cx];
 
-/* a selector that can be read (writable: written) through: VERR (VERW).
-   3.1's hmemcpy recovers through KERNEL's "__GP" table when a selector
-   is bad (TK85 case K: from a freed selector it returned, no box, no
-   LogParamError); w16's looks first and stops there */
-static u16 sel_r(u16 sel);
-#pragma aux sel_r = "xor ax, ax" "verr dx" "jnz l1" "inc ax" "l1:" parm [dx] value [ax];
-static u16 sel_w(u16 sel);
-#pragma aux sel_w = "xor ax, ax" "verw dx" "jnz l1" "inc ax" "l1:" parm [dx] value [ax];
+/* the bytes from sel:off on that can be read (write 0) or written (1):
+   kmisc.c, VERR or VERW with present and the limit. 3.1's hmemcpy
+   recovers through KERNEL's "__GP" table when a selector is bad (TK85
+   case K: from a freed selector it returned, no box, no LogParamError)
+   or a copy runs past a limit; w16's looks first and copies what fits:
+   VERR and VERW alone let a not-present selector or a limit fault in
+   KERNEL (the second KERNEL audit, medium 11) */
+extern u32 ptr_room(const void FAR *p, int write);
 
 /* a huge pointer moved on by n bytes (__AHINCR per 64K) */
 static void hadd(u16 *sel, u16 *off, u32 n)
@@ -65,8 +70,13 @@ u32 KAPI hmemcpy(void FAR *dst, const void FAR *src, u32 n)
     u32 dl, sl;
     if (!n)
         return 0;
-    dl = dpmi_get_base(ds) + doff;
-    sl = dpmi_get_base(ss) + soff;
+    if (ds == ss) {                     /* (no DPMI call for these) */
+        dl = doff;
+        sl = soff;
+    } else {
+        dl = dpmi_get_base(ds) + doff;
+        sl = dpmi_get_base(ss) + soff;
+    }
     if (dl > sl && dl < sl + n) {
         /* backwards, from the last byte */
         hadd(&ds, &doff, n - 1);
@@ -74,7 +84,7 @@ u32 KAPI hmemcpy(void FAR *dst, const void FAR *src, u32 n)
         while (n) {
             u16 c = (doff < soff ? doff : soff);
             u32 k = (u32)c + 1;
-            if (!sel_w(ds) || !sel_r(ss))
+            if (!ptr_room(MK_FP(ds, doff), 1) || !ptr_room(MK_FP(ss, soff), 0))
                 return 0;
             if (k > n)
                 k = n;
@@ -105,8 +115,19 @@ u32 KAPI hmemcpy(void FAR *dst, const void FAR *src, u32 n)
     }
     while (n) {
         u32 room = 0x10000UL - (doff > soff ? doff : soff);
-        u32 k = room < n ? room : n;
-        if (!sel_w(ds) || !sel_r(ss))
+        u32 k = room < n ? room : n, rd, rs;
+        int last = 0;
+        rd = ptr_room(MK_FP(ds, doff), 1);
+        rs = ptr_room(MK_FP(ss, soff), 0);
+        if (k > rd) {
+            k = rd;
+            last = 1;
+        }
+        if (k > rs) {
+            k = rs;
+            last = 1;
+        }
+        if (!k)
             return 0;
         if (k == 0x10000UL) {
             fwd(ds, doff, ss, soff, 0x8000);
@@ -114,6 +135,8 @@ u32 KAPI hmemcpy(void FAR *dst, const void FAR *src, u32 n)
         } else {
             fwd(ds, doff, ss, soff, (u16)k);
         }
+        if (last)
+            return 0;
         n -= k;
         hadd(&ds, &doff, k);
         hadd(&ss, &soff, k);
@@ -287,9 +310,11 @@ u16 KAPI KOpenPathname(const char FAR *path, u16 mode)
    exported procedures in a code segment, as the loader does. Observed
    (TK50): for a program's code segment AX = its handle, DX = its
    selector, and an exported "push ds / pop ax / nop" prologue reads "nop
-   nop nop" afterwards; 0 gives DX:AX = 0. w16's loader patches every
-   exported prologue when it loads the module (loader.c), so nothing is
-   left to do here. */
+   nop nop" afterwards; 0 gives DX:AX = 0. The loader patches every
+   exported prologue when it loads a module, but for a self-loading
+   program's, whose loader calls this (loader.c, loader_patch_seg). */
+void loader_patch_seg(u16 sel);
+
 u32 KAPI PatchCodeHandle(u16 h)
 {
     u32 gh;
@@ -298,6 +323,7 @@ u32 KAPI PatchCodeHandle(u16 h)
     gh = GlobalHandle(h);
     if (!(u16)gh)
         return 0;
+    loader_patch_seg((u16)(gh >> 16));
     return gh;
 }
 

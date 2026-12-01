@@ -706,11 +706,12 @@ static int grow(u16 tot, int dos)
 
 static int where_ok(u16 f, u16 tot, int where)
 {
-    u32 l = lin_of(f);
+    /* (no DPMI call for WHERE_ANY: the second KERNEL audit, performance
+       2) */
     if (where == WHERE_DOS)
-        return l + ((u32)tot << 4) <= ONE_MB;
+        return lin_of(f) + ((u32)tot << 4) <= ONE_MB;
     if (where == WHERE_EXT)
-        return l >= ONE_MB;
+        return lin_of(f) >= ONE_MB;
     return 1;
 }
 
@@ -1411,6 +1412,14 @@ int gset_code(u16 sel)
         return 0;
     return set_tiles(AR(a)->handle | 1, tiles((u32)AR(a)->size << 4),
                      lin_of(a) + 0x10, (u32)AR(a)->size << 4, 1);
+}
+
+/* a discarded block's selector or handle? (FreeSelector; no API's side
+   effects on FS) */
+int gdiscarded(u16 sel)
+{
+    u16 a;
+    return find(sel, &a) == FB_DISC;
 }
 
 u32 gsize_of_sel(u16 sel)

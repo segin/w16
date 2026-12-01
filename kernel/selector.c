@@ -225,6 +225,10 @@ static u16 copy_selector(u16 sel, int code)
         return 0;
     lim = seg_limit(sel);
     n = code < 0 ? (u16)(lim >> 16) + 1 : 1;
+    if (!n)
+        return 0;       /* (a 4 GB limit: n wrapped to 0, and what DPMI
+                           does with 0 descriptors is the host's: the
+                           second KERNEL audit, low 3) */
 #ifdef KRNL386
     /* observed (TK66 "sels"): KRNL386 keeps the other type bits, so a
        conforming code segment's data alias is expand-down (F6h), its code
@@ -278,7 +282,11 @@ u16 KAPI FreeSelector(u16 sel)                                /* KERNEL.176 */
        at most an LDT's worth: a 4 GB limit wrapped to 0. KERNEL audit,
        H18) */
     sel = (sel & ~3u) | cpl;
-    if ((u16)(GlobalHandle(sel) >> 16) == sel) {
+    /* (a discarded block's selector too: freeing only its descriptor
+       left the block's entry naming a selector DPMI could give to
+       another, which GlobalFree would then free: the second KERNEL
+       audit, medium 4) */
+    if ((u16)(GlobalHandle(sel) >> 16) == sel || gdiscarded(sel)) {
         GlobalFree(sel);
     } else {
         if ((seg_rights(sel) & AR_PRESENT) && (seg_limit(sel) >> 16) < 0x2000UL)
@@ -408,9 +416,15 @@ u16 KAPI AllocDStoCSAlias(u16 sel)                            /* KERNEL.171 */
         return raw_selector();          /* observed: not 0; UNVERIFIED what
                                            Windows copies from a free slot */
     a = copy_selector(sel | 1, 1);
-    if (a)
-        GlobalFix(sel);                 /* observed: a moveable block's
-                                           lock count stays 1 */
+    /* observed: a moveable block's lock count is 1 after it, also after
+       a second alias (TK86 "dscs", both kernels; w16 counted each:
+       the second KERNEL audit, medium 3). Pietrek, ch. 2: GlobalFix
+       only for a block that is not fixed and has no lock count */
+    if (a) {
+        u16 h = (u16)GlobalHandle(sel);
+        if (h && !(h & 1) && !(GlobalFlags(h) & 0xFF))
+            GlobalFix(h);
+    }
     return a;
 }
 
@@ -501,7 +515,9 @@ static u16 gpageunlock(u16 h)
 #ifdef KRNL386
     return h ? gpage_lock(h, 0) : 0;
 #else
-    if (h && GlobalHandle(h))
+    /* (a lock count at FFh stays: observed, TK86 "pagelock", KRNL286
+       after 260 locks) */
+    if (h && GlobalHandle(h) && (GlobalFlags(h) & 0xFF) != 0xFF)
         GlobalUnfix(h);
     return 0;
 #endif

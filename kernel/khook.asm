@@ -206,97 +206,104 @@ INITLIB:
 ; 0Ch and 0Eh wSP; the caller's frame below BP (BP - SP bytes) is copied
 ; to just below wSP; it returns with SS = wSeg, BP = wSP, SP = wSP less
 ; the frame, BX = wSP, CX = 0, DS kept.
-segment _DATA
-sw_ds   dw 0
-sw_ip   dw 0
-sw_cs   dw 0
-sw_top  dw 0
-sw_sp   dw 0
-sw_seg  dw 0
-sw_si   dw 0
-sw_di   dw 0
-sw_es   dw 0
-sw_new  dw 0
+; The state is kept on the stacks, not in KERNEL's data: an interrupt
+; handler that switched stacks while a task was in here overwrote it
+; (the second KERNEL audit, H3). DX is kept.
 segment BOOT_TEXT
 global SWITCHSTACKTO, SWITCHSTACKBACK
 SWITCHSTACKTO:
+        push bp
+        mov bp, sp      ; [bp] BP, [bp+2] IP, [bp+4] CS, [bp+6] wTop,
+                        ; [bp+8] wSP, [bp+10] wSeg
         push ds
-        push ax
-        mov ax, DGROUP
-        mov ds, ax
-        pop ax
-        pop word [sw_ds wrt DGROUP]
-        pop word [sw_ip wrt DGROUP]
-        pop word [sw_cs wrt DGROUP]
-        pop word [sw_top wrt DGROUP]
-        pop word [sw_sp wrt DGROUP]
-        pop word [sw_seg wrt DGROUP]
-        mov [sw_si wrt DGROUP], si
-        mov [sw_di wrt DGROUP], di
-        mov [sw_es wrt DGROUP], es
-        push bp                         ; the caller's BP, for SwitchStackBack
-        mov es, [sw_seg wrt DGROUP]
-        mov [es:2], sp
+        push es
+        push si
+        push di
+        mov es, [bp+10]
+        lea ax, [bp+10]                 ; the caller's SP (its arguments
+        mov [es:2], ax                  ; popped) less 2
         mov [es:4], ss
-        mov ax, [sw_top wrt DGROUP]
+        mov ax, [bp+6]
         mov [es:0Ah], ax
-        mov ax, [sw_sp wrt DGROUP]
+        mov ax, [bp+8]
         mov [es:0Ch], ax
         mov [es:0Eh], ax
-        mov si, sp
-        add si, 2                       ; the caller's SP
-        mov cx, bp
+        mov ax, [bp]
+        mov [bp+10], ax                 ; the caller's BP there, for
+                                        ; SwitchStackBack
+        lea si, [bp+12]                 ; the caller's SP
+        mov cx, ax
         sub cx, si                      ; the frame below BP
         jae .frame
         xor cx, cx
-.frame: mov di, ax
+.frame: mov di, [bp+8]
         sub di, cx
-        mov [sw_new wrt DGROUP], di
         push ss
         pop ds
         cld
-        rep movsb
-        mov ax, DGROUP
-        mov ds, ax
-        mov bx, [sw_sp wrt DGROUP]
+        rep movsb                       ; the frame to just below wSP
+        lea ax, [bp+12]
+        sub si, ax                      ; its length
+        mov di, [bp+8]
+        sub di, si
+        sub di, 12                      ; below it the registers and the
+        push word [bp-8]                ; return address, popped there
+        pop word [es:di]
+        push word [bp-6]
+        pop word [es:di+2]
+        push word [bp-4]
+        pop word [es:di+4]
+        push word [bp-2]
+        pop word [es:di+6]
+        push word [bp+2]
+        pop word [es:di+8]
+        push word [bp+4]
+        pop word [es:di+10]
+        mov bx, [bp+8]
         mov bp, bx
         ; (no cli/sti: a move to SS holds interrupts off for the next
         ; instruction, and the caller's interrupt flag stays as it was;
         ; sti enabled them for a caller that had them off: KERNEL audit,
         ; H15)
-        mov ss, [sw_seg wrt DGROUP]
-        mov sp, [sw_new wrt DGROUP]
-        push word [sw_cs wrt DGROUP]
-        push word [sw_ip wrt DGROUP]
-        mov si, [sw_si wrt DGROUP]
-        mov di, [sw_di wrt DGROUP]
-        mov es, [sw_es wrt DGROUP]
-        mov ds, [sw_ds wrt DGROUP]
+        mov ax, es
+        mov ss, ax
+        mov sp, di
+        pop di
+        pop si
+        pop es
+        pop ds
         retf
 
 ; SwitchStackBack (KERNEL.109, SDK): back to the stack SwitchStackTo
 ; left. Observed (TK50): AX and DX kept, BX = the old SS, CX = the
 ; stored SP (the stack segment's words 04h and 02h), SS back, SP = that +
 ; 2: the BP saved there is popped. UNVERIFIED: whether 3.1 copies any of
-; the frame back (w16 does not).
+; the frame back (w16 does not). The return address, DS and DI go below
+; the stored SP on the old stack (free there) and are popped from it.
 SWITCHSTACKBACK:
+        push bp
+        mov bp, sp                      ; [bp+2] IP, [bp+4] CS
         push ds
-        push ax
-        mov ax, DGROUP
-        mov ds, ax
-        pop ax
-        pop word [sw_ds wrt DGROUP]
-        pop word [sw_ip wrt DGROUP]
-        pop word [sw_cs wrt DGROUP]
-        mov bx, [ss:4]
-        mov cx, [ss:2]
+        push di
+        mov di, [ss:2]
+        mov ds, [ss:4]
+        push word [bp+4]
+        pop word [di-2]
+        push word [bp+2]
+        pop word [di-4]
+        push word [bp-2]
+        pop word [di-6]
+        push word [bp-4]
+        pop word [di-8]
+        mov bp, [di]                    ; the caller's BP
+        mov cx, di
+        mov bx, ds
+        lea di, [di-8]
         mov ss, bx                      ; (as in SwitchStackTo)
-        mov sp, cx
-        pop bp
-        push word [sw_cs wrt DGROUP]
-        push word [sw_ip wrt DGROUP]
-        mov ds, [sw_ds wrt DGROUP]
-        retf
+        mov sp, di
+        pop di
+        pop ds
+        retf 2                          ; (its BP's word)
 
 ; DefineHandleTable (KERNEL.94, SDK): a private handle table in the
 ; caller's DGROUP, for real mode. Observed (TK50, wOffset 0): AX = the

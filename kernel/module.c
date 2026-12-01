@@ -306,9 +306,13 @@ module FAR *module_of(u16 h)
     u16 s;
     if (!h)
         return NULL;
-    for (m = module_first; m; m = m->next) {
+    /* the module tables first: most callers have an hModule (each import
+       relocation's), which used to be found after every segment of the
+       modules before it (the second KERNEL audit, performance 5) */
+    for (m = module_first; m; m = m->next)
         if (same_sel(m->ne_sel, h))
             return m;
+    for (m = module_first; m; m = m->next) {
         for (s = 0; s < m->seg_count; s++)
             if (m->seg[s].sel && same_sel(m->seg[s].sel, h))  /* (an empty slot is not 1-3: audit, low) */
                 return m;
@@ -499,6 +503,10 @@ static int find_in_table(const u8 FAR *p, const u8 FAR *pname, u16 *ordinal)
             }
         }
         first = 0;
+        /* (an entry ending at FFFFh: the next offset wraps to 0, where
+           the walk began again: the second KERNEL audit, medium 5) */
+        if ((u32)FP_OFF(p) + 1 + n + 2 > lim)
+            return 0;
         p += 1 + n + 2;
     }
     return 0;
@@ -523,7 +531,8 @@ static u8 fo_name[256];         /* (not on the caller's stack) */
 
 int mod_find_name(module FAR *m, const u8 FAR *pname, u16 *ordinal)
 {
-    u8 n = pname[0], i;
+    u8 n = pname[0];
+    u16 i;              /* (a u8 wrapped at 255 characters: audit, low 6) */
 
     if (n && pname[1] == '#') {
         u16 v = 0;

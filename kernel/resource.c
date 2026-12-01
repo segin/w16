@@ -368,7 +368,11 @@ static u16 nametable_id(module FAR *m, const char FAR *name, u16 type)
     if (!t)
         return 0;
     r = t + sizeof(ne_rsrc_type);
-    len = size_of(m, r) > 0xFFF0UL ? 0xFFF0 : (u16)size_of(m, r);
+    /* (res_read reads the whole resource: one past FFF0h bytes ran past
+       the block: the second KERNEL audit, medium 6) */
+    if (size_of(m, r) > 0xFFF0UL)
+        return 0;
+    len = (u16)size_of(m, r);
     if (len < 2 || !galloc(GMEM_FIXED, len, 0, &sel))
         return 0;
     if (!res_read(m, r, sel)) {

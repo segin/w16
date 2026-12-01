@@ -116,6 +116,8 @@ u16 task_handles(u16 n)
     return *p;
 }
 
+static u16 bios;                        /* 0040h's selector */
+
 u16 get_winflags(void)
 {
     u16 f = WF_PMODE | WF_STANDARD;
@@ -126,8 +128,12 @@ u16 get_winflags(void)
         f |= WF_CPU386;
     else
         f |= WF_CPU286;
-    /* BIOS equipment word (0040:0010), bit 1: math coprocessor present */
-    if (*(u16 FAR *)MK_FP(dpmi_seg_to_desc(0x0040), 0x0010) & 2)
+    /* BIOS equipment word (0040:0010), bit 1: math coprocessor present
+       (the selector asked for once; DPMI's refusal, 0, is not used:
+       the second KERNEL audit, medium 14) */
+    if (!bios)
+        bios = dpmi_seg_to_desc(0x0040);
+    if (bios && (*(u16 FAR *)MK_FP(bios, 0x0010) & 2))
         f |= WF_80x87;
 #ifdef KRNL386
     /* 386 Enhanced mode (TK57: 0C29h there, 0419h in Standard mode;
@@ -611,8 +617,13 @@ static void int_vec_switch(u16 t)
     }
 }
 
+/* LSL's limit, 0 when the selector has none (LSL leaves AX alone then:
+   the second KERNEL audit, medium 12) */
 static u16 seg_limit(u16 sel);
-#pragma aux seg_limit = ".286p" "lsl ax, dx" parm [dx] value [ax];
+#pragma aux seg_limit = ".286p" "xor ax, ax" "lsl ax, dx" parm [dx] value [ax];
+static int seg_readable(u16 sel);
+#pragma aux seg_readable = ".286p" "xor ax, ax" "verr dx" "jnz l1" "inc ax" "l1:" \
+    parm [dx] value [ax];
 
 /* fault.c: the running task's own INT 0 handler (INT 21h AH=25h: a C
    runtime's), 0 while its vector is still the one tasks start with */
@@ -907,8 +918,11 @@ void task_set_env(u16 t, u16 env)
     u32 lim = gsize_of_sel(env);
     u16 n = 0, sel;
     const u8 FAR *e = MK_FP(env, 0);
-    if (!lim)
+    if (!lim) {
+        if (!seg_readable(env))
+            return;             /* (not an environment: medium 12) */
         lim = (u32)seg_limit(env) + 1;
+    }
     while ((u32)n + 1 < lim && n < 0x7FFF && (e[n] || e[n + 1]))
         n++;
     /* KERNEL's: it outlives the task (observed, TK16 "env: block size":
@@ -917,6 +931,9 @@ void task_set_env(u16 t, u16 env)
     if (!galloc(GMEM_FIXED, n + 2, 0, &sel))
         return;
     kmemcpy(MK_FP(sel, 0), e, n + 2 <= lim ? n + 2 : (u16)lim);
+    /* ends in two NULs also when it ran to its segment's end or 32K
+       without them (medium 12) */
+    *(u16 FAR *)MK_FP(sel, n) = 0;
     *(u16 FAR *)MK_FP(TW(t, TDB_PDB), 0x2C) = sel;
 }
 
@@ -985,6 +1002,11 @@ void __cdecl task_exit_c(u16 code)
        KRNL286 leaves them (3.1's KRNL286 ended Windows there: "Fault in
        MS-DOS Extender") */
     api_fsgs0();
+    /* DOS's context the ending task's now, while its blocks are there:
+       the handles below are closed in its PSP, and a lazy switch after
+       gfree_owner set its DTA from a block it had freed (a fault in
+       KERNEL: the second KERNEL audit, C1; TK86 "dta") */
+    sync_dos_context();
     in_sched = 1;
     if (TW(t, TDB_LIBINIT))
         GlobalFree(TW(t, TDB_LIBINIT));
@@ -1176,6 +1198,11 @@ void KAPI FatalExit(u16 code)                                 /* KERNEL.1 */
     kdbg("w16: FatalExit ");
     kdbghex(code);
     kdbg("\r\n");
+    /* with no task running, INT 21h 4Ch would end KERNEL's own process
+       without putting the machine back (the second KERNEL audit, low
+       11) */
+    if (!cur_task)
+        kexit_to_dos(0xFF);
     r.ax = 0x4CFF;              /* ends the task through our INT 21h hook */
     r.ds = r.es = 0;
     dos21(&r);
@@ -1240,6 +1267,11 @@ u16 KAPI WaitEvent(u16 htask)                                 /* KERNEL.30 */
         }
         if (t != cur_task || t == boot_tdb)
             return 0;           /* UNVERIFIED: another task's, the boot's */
+        /* no switch possible (a DLL's WEP as its task ends): reschedule
+           returns at once, and this looped for ever (the second KERNEL
+           audit, medium 13; UNVERIFIED what 3.1 does there) */
+        if (in_sched)
+            return 0;
         sched_why = "WaitEvent";
         reschedule();
     }
@@ -1251,11 +1283,12 @@ static u16 lsl_tdb(u16 s);
 #pragma aux lsl_tdb = "lsl ax, ax" "jz l5" "xor ax, ax" "l5:" "cmp ax, 0FFh" "mov ax, 0" "jb l4" "inc ax" "l4:" parm [ax] value [ax];
 static int tdb_writable(u16 s);
 #pragma aux tdb_writable = "verw ax" "mov ax, 0" "jnz l6" "inc ax" "l6:" parm [ax] value [ax];
-/* not an expand-down segment, whose limit counts from the other end: a
-   bogus handle that was one faulted on the read at FAh (KERNEL audit,
-   L22) */
+/* present and not an expand-down segment, whose limit counts from the
+   other end: a bogus handle that was one faulted on the read at FAh
+   (KERNEL audit, L22), a not-present one there too (the second KERNEL
+   audit, low 10) */
 static int not_down(u16 s);
-#pragma aux not_down = ".286p" "lar ax, ax" "jnz l7" "and ah, 04h" "jnz l7" "mov ax, 1" "jmp l8" "l7:" "xor ax, ax" "l8:" parm [ax] value [ax];
+#pragma aux not_down = ".286p" "lar ax, ax" "jnz l7" "test ah, 80h" "jz l7" "and ah, 04h" "jnz l7" "mov ax, 1" "jmp l8" "l7:" "xor ax, ax" "l8:" parm [ax] value [ax];
 
 /* A TDB is taken as it is when it looks like one (writable, "TD" at
    FAh): PostEvent is called at interrupt time (USER's input), when the

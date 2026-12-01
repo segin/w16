@@ -244,6 +244,24 @@ _dos_pos:
 .ok:    pop bp
         retf
 
+; exported (ordinal 3) with the prologue a Windows compiler gives an
+; exported far procedure (push ds / pop ax / nop): whether KERNEL patches
+; it in a self-loaded segment (tk78l.c late_eap)
+global TK78_LDRPRO
+TK78_LDRPRO:
+        push ds
+        pop ax
+        nop
+        inc bp
+        push bp
+        mov bp, sp
+        push ds
+        mov ds, ax
+        pop ds
+        pop bp
+        dec bp
+        retf
+
 ; WORD __cdecl get_cs(void)
 global _get_cs
 _get_cs:
