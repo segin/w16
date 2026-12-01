@@ -305,6 +305,7 @@ static int selected(int want, LPFMS_GETFILESEL f)
 {
     HWND a = active_child();
     LPDIRWIN d = dirwin_of(a);
+    LPDENTRY at = NULL;
     int n, i, k = 0;
     if (is_search(a))
         return search_sel(want, f ? f->szName : NULL, f ? (LPVOID)f : NULL);
@@ -318,14 +319,16 @@ static int selected(int want, LPFMS_GETFILESEL f)
         e = dir_item(d, i);
         if (!e || e->pic == BM_PARENT)
             continue;
-        if (f && k <= want) {
-            f->wTime = e->time;
-            f->wDate = e->date;
-            f->dwSize = e->size;
-            f->bAttr = e->attr;
-            full_path(d, e->name, f->szName);
-        }
+        if (k <= want)
+            at = e;
         k++;
+    }
+    if (f && at) {
+        f->wTime = at->time;
+        f->wDate = at->date;
+        f->dwSize = at->size;
+        f->bAttr = at->attr;
+        full_path(d, at->name, f->szName);
     }
     return k;
 }
@@ -377,12 +380,19 @@ LRESULT ext_message(UINT msg, WPARAM wp, LPARAM lp)
         LPCSTR path;
         if (is_search(a)) {
             path = search_start();
-            drive = path[0] - 'A';
+            drive = (path[0] | 0x20) - 'a';
         } else if (d) {
             path = d->path;
             drive = d->drive;
         } else {
+            /* no window: nothing known (UNVERIFIED what 3.1 gives) */
+            g->dwTotalSpace = g->dwFreeSpace = 0;
+            g->szPath[0] = g->szVolume[0] = g->szShare[0] = 0;
             return 1;
+        }
+        if (drive < 0 || drive >= 26) {
+            /* a search started from no drive ("\X"): the current one */
+            drive = dos_getdrive();
         }
         if (dos_freespace(drive + 1, &fr, &tot) != 0)
             fr = tot = 0;
