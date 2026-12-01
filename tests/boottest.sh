@@ -1565,13 +1565,14 @@ refkeep() {
 }
 # What the narrow keys below share: the emulator and tools (path, size,
 # time), and the environment variables the harness reads (those any script
-# of tests/ or tools/ names, but for the boot test's own and the job
-# counts, which change no run)
+# of tests/ or tools/ names, but for the boot test's own, the job counts,
+# which change no run, and W16_BUILD, tools/remote-test.sh's commit for
+# the build's version stamp, which is in the files themselves)
 reftools=$(for t in dosbox dosbox-x Xvfb magick import xdotool; do
     p=$(command -v "$t" 2>/dev/null) && stat -L -c "$t %n %s %Y" "$p"
 done)
 refenv=$(grep -rhoE '[A-Z][A-Z0-9]*_[A-Z0-9_]*' --include='*.sh' "$root/tests" "$root/tools" 2>/dev/null |
-    grep -vE '^(BOOTTEST_|W16_REMOTE_)|_JOBS$' | sort -u | tr '\n' '|')
+    grep -vE '^(BOOTTEST_|W16_REMOTE_|W16_BUILD$)|_JOBS$' | sort -u | tr '\n' '|')
 refenv="^(${refenv%|})="
 # reftrace: refrun follows each reference run with strace and keys the
 # result on what it read; with BOOTTEST_REFTRACE=0, or without strace,
