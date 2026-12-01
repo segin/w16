@@ -18,6 +18,7 @@
  * Sources: XMS 2.0 and 3.0; IBM's LX format description (LE layout); Windows 3.1
  * DDK, INT 2Fh 1605h/1606h; black-box observation (tests/vxobs.sh).
  */
+#include <conio.h>
 #include <dos.h>
 #include <fcntl.h>
 #include <io.h>
@@ -56,6 +57,7 @@ static unsigned xms_nmore;
  * (info.xms_phys), xms_skew bytes in */
 static unsigned long xms_blk_off[17], xms_blk_len[17];
 static unsigned long xms_skew;
+static unsigned char pic_mask1, pic_mask2;   /* DOS's PIC masks (pm_go) */
 static unsigned v86cb_off, v86cb_seg;   /* Enable/Disable V86 mode callback (1605h) */
 static char fatalmsg[W386_FATAL_SIZE];  /* the VMM's message when it ends Windows early */
 
@@ -1166,7 +1168,16 @@ int main(int argc, char **argv)
     info.ini_lin = ((unsigned long)FP_SEG(ini) << 4) + FP_OFF(ini);
     info.ini_len = inilen;
 
+    /* the interrupt controllers' masks as DOS had them, put back when
+     * Windows ends: after a fault report had ended Windows (KERNEL's exit
+     * with the drivers still enabled) IRQ 7, which the sound driver
+     * unmasks, stayed unmasked in DOS (DOSST before and after; after
+     * ExitWindows the masks were DOS's) */
+    pic_mask1 = (unsigned char)inp(0x21);
+    pic_mask2 = (unsigned char)inp(0xA1);
     if (pm_go(&info) == (int)W386_FATAL) {
+        outp(0x21, pic_mask1);
+        outp(0xA1, pic_mask2);
         /* the VMM ended Windows before the System VM ran: its message */
         x.ax = 0x0400; xms_call(&x);
         xms_free_all();
@@ -1179,6 +1190,8 @@ int main(int argc, char **argv)
     code = run_kernel();
     code = pm_exit(code);
     /* ---- real mode again ---- */
+    outp(0x21, pic_mask1);
+    outp(0xA1, pic_mask2);
     swap_cleanup();
     x.ax = 0x0400; xms_call(&x);        /* global A20 off */
     xms_free_all();

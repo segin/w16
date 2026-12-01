@@ -260,6 +260,8 @@ void kexit_to_dos(u8 code)
        went back into its caller and Program Manager faulted in USER
        (boot-test case exittree) */
     kernel_psp(1);
+    if (winboot_active)
+        tasks_dos_release();            /* task.c: the tasks' files and tables */
     r.ax = 0x4C00 | code;
     r.ds = r.es = 0;
     dos21(&r);
