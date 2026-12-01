@@ -235,6 +235,10 @@ state (1Ch bytes), 1D2/1D4 the caret shape the grabber made, 1D6 the VDD
 modification buffer, 21A the mode painted (FFh: caret off), 21C.. the
 graphics memory DC, bitmap, buffer; 236 EPStatusFlags (bit 16 set while
 windowed, bit 17 "state current"), 23A VerStrng[8]; size 242h.
+WINOLDAP itself fills PGVDRect, PTVDRect and TDXpos/TDYpos before each
+PaintScreen (rcPaint's rectangle) and UpdateScreen (the whole client
+area), and Microsoft's grabber paints within PTVDRect (ARCHITECTURE.md
+12.11 "Paint rectangles"; GR3 with tests/grabber3/paint.txt).
 
 ### The VDD's protected-mode API (INT 2Fh AX=1684h BX=000Ah)
 

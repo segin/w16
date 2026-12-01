@@ -282,7 +282,8 @@ fix): make test pass; the 82 cases tools/cases.py picks (100 results with
 their parts), 0 failures, win386woamenu's parts menu, mark (with Paste),
 font and mode all 0 pixels.
 
-**Left**, in order:
+**Left after stage 2** (items 1, 2 and 6 and part of 5 done in stage 3,
+below; kept for the details):
 1. Graphics in a window under w16's VDD: the VM's video memory is RAM of
    its own taken as text; a planar mode's writes (map mask, write modes,
    latches) are not emulated, and GV1 12 in the window (w16's WIN386,
@@ -317,3 +318,74 @@ font and mode all 0 pixels.
    DS); Alt+Space in a full-screen VM.
 7. Under Microsoft's WIN386 w16's WINOA386's control menu did not take
    "f" for Fonts in one run (the menu stayed open): not looked into.
+
+### Stage 3 (2026-12-01, third agent): graphics, the black window, the icon, the mouse
+
+Facts: ARCHITECTURE.md 12.11 "The window" (Graphics, Other, Paint
+rectangles, Program Manager's icon and description, Mark with the mouse)
+and the stage-3 paragraph after it.
+
+How it was observed (run time only):
+- Graphics: `tests/scripts/input/dosbox386gfx.txt` (now win386woamenu part
+  `gfx`) run under 3.1 and w16's three, compared shot by shot. 3.1 in
+  DOSBox-X does show the window's picture; what goes black is the rest of
+  its screen, because DOSBox-X's BIOS mode set clears the VGA's whole
+  memory directly (its int10 sources: a memset of the VGA's memory for EGA
+  and VGA modes). Its later screens (maximised, restored, full screen and
+  back) are whole again and equal to w16's. The first shot and mode 13h's
+  box are compared within the window and the box.
+- The black window with Microsoft's VGA.3GR: `tests/grabber3.sh -r` with
+  `tests/grabber3/text.txt` and the new `paint.txt` (a window painted
+  whole, made smaller, scrolled, minimised, restored) under both WINOA386s;
+  a scratch tracker of the EXTPAINTSTRUC over the GR3 log (its S-/S+
+  records applied in order to the first full dump) showed 3.1's WINOA386
+  setting PGVDRect, PTVDRect and TDXpos/TDYpos before every PaintScreen and
+  UpdateScreen. With them, text.txt's five screens equal 3.1's with
+  Microsoft's grabber. (Its Mark shots still differ: under Microsoft's
+  WIN386 w16's WINOA386's control menu does not take the letter keys:
+  stage-2 left item 7.)
+- The box of mode 13h and the icon: woaobs's `-k` import trace needs
+  `-i w16:int21log=1` as well, or nothing is written (the trace goes to
+  the debuglog only with it; `tracedump`, `trace=KERNEL.n` work too):
+  `tests/scripts/woaobs/woa13.txt` (MessageBox 1030h) and `woaicon.txt`
+  (the DDE conversation, CreateIcon's arguments, SetWindowText, DrawIcon
+  after DefWindowProc 27h). DB1 now asks Program Manager the same DDE
+  questions in the box's name (its instance as the format word) and keeps
+  the data (OUTDIR/DB1DDE*.BIN): the bytes w16's Program Manager gives
+  equal 3.1's for the MS-DOS Prompt item.
+- The mouse: `tests/scripts/woaobs/woamouse.txt`. The harness's pointer
+  did not move while a button was held (both WINOA386s), so only the
+  press, the caption, the copy are observed.
+
+Done: the VDD's planar memory, emulation and INT 10h graphics (vdd.c),
+the paint rectangles, the window kept after full screen, mode 13h's box
+and picture, the icon and title by DDE (WINOA386 and w16's Program
+Manager), Mark with the mouse; win386woamenu part gfx; the corner mask
+of win386woamenu gone (w16's WINOA386 draws Program Manager's icon).
+
+**Left**, in order:
+1. 3.1's other Settings calls into SHELL (function 6 with AX 110h and CX
+   its DS every time, AX 1 with its DS with Background on; stage-1 notes
+   in ARCHITECTURE.md 12.11 "Settings"): what they mean, observed with
+   VXS.386 or `-s` around Settings' OK (the VM's state before and after,
+   e.g. with Background or Exclusive toggled while a counter runs in the
+   box), then w16's SHELL acting on them.
+2. Program Manager's working directory (GETWORKINGDIR): an item with a
+   working directory and a PIF with or without a start-up directory, the
+   program's current directory under 3.1 (WC1.COM as in tests/pifread.sh).
+   w16's WINOA386 keeps the answer unused.
+3. The mouse while dragging: what 3.1 shows of a growing selection, and
+   the edges (a drag out of the window); needs pointer motion with a
+   button held in tests/inputrun.sh (try `down 1` then `move`, or
+   xdotool with the button held). With DB1 running w16's WINOA386 got no
+   button press in one run; without it, it did.
+4. The open Paste and Fonts questions (stage-2 left items 3, 4: Paste's
+   character without a key, fast paste, a cancelled paste; DOSAPP.INI's
+   leading "1", the Fonts dialog's base units).
+5. Under Microsoft's WIN386, w16's WINOA386's control menu does not take
+   letter keys (stage-2 left item 7).
+6. Graphics in a window, not covered: mode 11h, other pages than 0 in
+   0Dh/0Eh/10h, INT 10h 13h (write string), C++ code of DOSBox other than
+   INT 10h touching video memory (a DOS read into A000h: the plane the
+   map mask names is mapped instead, logged once), latches across a VM
+   switch (the planes are RAM: they stay).
