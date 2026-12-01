@@ -3842,7 +3842,11 @@ serial1=file file:$out/win386audit-vxp.com1" timeout 400 "$root/tests/inputrun.s
             s=$root/tests/scripts/input/cplclick-$ap.txt
             # Desktop: the cursor blink sample blinks, and once the bar
             # has moved its focused thumb's caret blinks at the new rate
-            # (as on 3.1, 2026-11-22): both left out of the screens
+            # (as on 3.1, 2026-11-22): both left out of the screens. Each
+            # session may take 450 s (300 until 2026-12-01: the Desktop
+            # script, whose shots on the reference side wait for a screen
+            # that never holds still, ran past it on a loaded host and
+            # Control Panel was not closed)
             clkmask="rectangle 0,0 0,0"
             [ "$ap" = dk ] && clkmask="rectangle 205,346 332,366 rectangle 339,334 348,356"
             case $st in
@@ -3850,10 +3854,10 @@ serial1=file file:$out/win386audit-vxp.com1" timeout 400 "$root/tests/inputrun.s
                 set -- -T "$root/build/w16" -i 'WIN.INI:windows:run=CONTROL.EXE' \
                     -i 'WIN.INI:windows:MouseSpeed=0'
                 rm -rf "$out/cplclick-$ap-t286" "$out/cplclick-$ap-t386"
-                "$root/tests/inputrun.sh" -s -b 40 -t 300 "$s" "$out/cplclick-$ap-t286" "$@" \
+                "$root/tests/inputrun.sh" -s -b 40 -t 450 "$s" "$out/cplclick-$ap-t286" "$@" \
                     > "$out/cplclick-$ap-t286.txt" 2>&1 || true
                 "$root/tests/inputrun.sh" -e "$out/cplclick-$ap-t286/boot.png" -E "$out/cplclick-$ap-t286" \
-                    -M "$clkmask" -b 40 -t 300 "$s" "$out/cplclick-$ap-t386" "$@" -3 > "$out/cplclick-$ap-t386.txt" 2>&1 || true
+                    -M "$clkmask" -b 40 -t 450 "$s" "$out/cplclick-$ap-t386" "$@" -3 > "$out/cplclick-$ap-t386.txt" 2>&1 || true
                 clkcmp "$out/cplclick-$ap-t286" "$out/cplclick-$ap-t386" "$pk" 1 W16 ;;
             *)
                 cp "$root/.tools/ref/win31/cdrive/WINDOWS/WIN.INI" "$out/cplclick-$ap-WIN.INI"
@@ -3863,20 +3867,20 @@ serial1=file file:$out/win386audit-vxp.com1" timeout 400 "$root/tests/inputrun.s
                 w16cp="-f $root/build/dos/CONTROL.EXE=WINDOWS/CONTROL.EXE -f $root/build/dos/MAIN.CPL=WINDOWS/SYSTEM/MAIN.CPL"
                 if [ "$st" = us ]; then
                     # shellcheck disable=SC2086
-                    refrun cplclick-$ap-ref cplclick "$root/tests/inputrun.sh" -s -b 25 -t 300 "$s" \
+                    refrun cplclick-$ap-ref cplclick "$root/tests/inputrun.sh" -s -b 25 -t 450 "$s" \
                         "$out/cplclick-$ap-ref" -r "$@" $w16cp
                     rm -rf "$out/cplclick-$ap-us"
                     # shellcheck disable=SC2086
                     "$root/tests/inputrun.sh" -e "$out/cplclick-$ap-ref/boot.png" -E "$out/cplclick-$ap-ref" \
-                        -M "$clkmask" -b 25 -t 300 "$s" "$out/cplclick-$ap-us" -r "$@" $w16cp \
+                        -M "$clkmask" -b 25 -t 450 "$s" "$out/cplclick-$ap-us" -r "$@" $w16cp \
                         -f "$user=WINDOWS/SYSTEM/USER.EXE" > "$out/cplclick-$ap-us.txt" 2>&1 || true
                     clkcmp "$out/cplclick-$ap-ref" "$out/cplclick-$ap-us" "$pk" 1 WINDOWS
                 else
-                    refrun cplclick-$ap-msref cplclick "$root/tests/inputrun.sh" -s -b 25 -t 300 "$s" \
+                    refrun cplclick-$ap-msref cplclick "$root/tests/inputrun.sh" -s -b 25 -t 450 "$s" \
                         "$out/cplclick-$ap-msref" -r "$@"
                     rm -rf "$out/cplclick-$ap-ms"
                     # shellcheck disable=SC2086
-                    "$root/tests/inputrun.sh" -e "$out/cplclick-$ap-msref/boot.png" -b 25 -t 300 "$s" \
+                    "$root/tests/inputrun.sh" -e "$out/cplclick-$ap-msref/boot.png" -b 25 -t 450 "$s" \
                         "$out/cplclick-$ap-ms" -r "$@" $w16cp > "$out/cplclick-$ap-ms.txt" 2>&1 || true
                     clkcmp "$out/cplclick-$ap-msref" "$out/cplclick-$ap-ms" "$pk" 0 WINDOWS
                 fi ;;
