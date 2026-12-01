@@ -497,7 +497,11 @@ def changed(base, head):
         # untracked files too (a new probe, a new script)
         u = subprocess.run(['git', '-C', ROOT, 'ls-files', '--others', '--exclude-standard'],
                            capture_output=True, text=True).stdout.split()
-        paths += u
+        # only those in a directory the repository already has: a scratch
+        # directory of the user's (capture/, say) is not part of the build
+        tops = {f.split('/', 1)[0] for f in subprocess.run(
+            ['git', '-C', ROOT, 'ls-files'], capture_output=True, text=True).stdout.split() if '/' in f}
+        paths += [f for f in u if '/' in f and f.split('/', 1)[0] in tops]
     return sorted(set(paths))
 
 
