@@ -42,11 +42,21 @@
  *   access dN | unaccess dN | freedata dN | hdata dN HEX (name a value)
  *   ret TYPE RESPONSE  (callback answers: 0 1 ack busy block nack
  *        text:STR data:dN pairs:SVC/TOPIC,... hex:N; default per type)
- *   cbdo TYPE COMMAND (run COMMAND once inside the next TYPE callback)
+ *   cbdo TYPE COMMAND (run COMMAND once inside the next TYPE callback;
+ *        MONITOR too: freemon frees that event's handle)
+ *   uninitq CODE (PostQuitMessage(CODE), DdeUninitialize, then is WM_QUIT
+ *        still there) | infocb cN CB (DdeQueryConvInfo with cb CB)
+ *   qstrcp STR CP | freehszx STR (free STR's handle, any instance's)
+ *   bench cN N ITEM | benchconn SVC TOPIC N | benchpost TOPIC ITEM N
+ *        (N synchronous requests, connects, DdePostAdvise calls: the time)
  * Raw DDE (a plain window, class DMRaw):
  *   rinit APP TOPIC | rexec CMDS | rreq ITEM FMT | rpoke ITEM FMT TEXT |
  *   radv ITEM FMT FLAGS | runadv ITEM FMT | rterm | rack pos|neg|busy|none
  *   rserve APP TOPIC (answer INITIATEs; * = any) | radvdata ITEM FMT TEXT
+ *   rpokenull ITEM (a POKE with no data handle) | rdflags HEX (the flags
+ *   of the raw window's DATA blocks; 0: as before) | rcheck (is each block
+ *   the raw window posted since the last rcheck still allocated); ITEM -
+ *   in rreq and runadv: no item (atom 0)
  */
 #include <windows.h>
 #include <dde.h>
@@ -89,6 +99,16 @@ static void pump(DWORD ms, BOOL *until)
             DispatchMessage(&m);
         }
         Yield();
+    }
+}
+
+/* every message waiting, then on */
+static void drain(void)
+{
+    MSG m;
+    while (PeekMessage(&m, NULL, 0, 0, PM_REMOVE)) {
+        TranslateMessage(&m);
+        DispatchMessage(&m);
     }
 }
 
@@ -485,10 +505,11 @@ static HDDEDATA answer(UINT type, UINT fmt, HSZ h2)
         P("%c   (DdeCreateDataHandle %q) -> %s", letter, (LPSTR)b, (LPSTR)snew('d', (DWORD)d));
         return d;
     }
-    if (prefix(r, "pairs:")) {
+    if (prefix(r, "pairs:") || prefix(r, "opairs:")) {
         HSZPAIR pr[9];
         int n = 0;
-        char *s = r + 6, *e, sv[64];
+        BOOL own = r[0] == 'o';
+        char *s = r + (own ? 7 : 6), *e, sv[64];
         while (*s && n < 8) {
             for (e = s; *e && *e != '/'; e++)
                 ;
@@ -504,8 +525,10 @@ static HDDEDATA answer(UINT type, UINT fmt, HSZ h2)
         }
         pr[n].hszSvc = pr[n].hszTopic = 0;
         {
-            HDDEDATA d = DdeCreateDataHandle(ID, (LPVOID)pr, (n + 1) * sizeof(HSZPAIR), 0, 0, fmt, 0);
-            P("%c   (DdeCreateDataHandle pairs %d) -> %s", letter, n, (LPSTR)snew('d', (DWORD)d));
+            HDDEDATA d = DdeCreateDataHandle(ID, (LPVOID)pr, (n + 1) * sizeof(HSZPAIR), 0, 0, fmt,
+                                             own ? HDATA_APPOWNED : 0);
+            P("%c   (DdeCreateDataHandle pairs %d%s) -> %s", letter, n, (LPSTR)(own ? " own" : ""),
+              (LPSTR)snew('d', (DWORD)d));
             return d;
         }
     }
@@ -566,6 +589,8 @@ static char *d1name(UINT type, DWORD d1)
     return b;
 }
 
+static HDDEDATA curmon;                 /* the monitor event being shown */
+
 static HDDEDATA cbcommon(int slot, UINT type, UINT fmt, HCONV conv, HSZ h1, HSZ h2, HDDEDATA d,
                          DWORD d1, DWORD d2)
 {
@@ -580,6 +605,15 @@ static HDDEDATA cbcommon(int slot, UINT type, UINT fmt, HCONV conv, HSZ h1, HSZ 
     depth++;
     if (type == XTYP_MONITOR) {
         monitor(d, d2);
+        if (cbdo[t][0]) {
+            char l[160];
+            HDDEDATA was = curmon;
+            curmon = d;
+            lstrcpy(l, cbdo[t]);
+            cbdo[t][0] = 0;
+            step(l);
+            curmon = was;
+        }
         depth--;
         ci = saved;
         return 0;
@@ -762,6 +796,31 @@ static char rapp[64], rtopic[64];
 static BOOL serving;
 static struct { ATOM item; WORD cf; HWND to; WORD flags; } radvs[32];
 static WORD nradv;
+static WORD rdflags;                    /* "rdflags": the DATA blocks' flags */
+static HGLOBAL rblk[16];                /* "rcheck": blocks posted or kept */
+static WORD rsum[16], nrblk;
+
+/* a block's first 16 bytes, summed (another block in its place) */
+static WORD blksum(HGLOBAL h)
+{
+    BYTE FAR *p = (BYTE FAR *)GlobalLock(h);
+    WORD i, n = 0;
+    if (!p)
+        return 0;
+    for (i = 0; i < 16 && i < (WORD)GlobalSize(h); i++)
+        n = (n << 1) + p[i] + (n >> 15);
+    GlobalUnlock(h);
+    return n;
+}
+
+static HGLOBAL rkeep(HGLOBAL h)
+{
+    if (h && nrblk < 16) {
+        rsum[nrblk] = blksum(h);
+        rblk[nrblk++] = h;
+    }
+    return h;
+}
 
 static void addpart(HWND h)
 {
@@ -843,6 +902,8 @@ LRESULT CALLBACK __export RawWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             PostMessage(from, WM_DDE_ACK, (WPARAM)w, MAKELPARAM(ackstatus(), HIWORD(lp)));
         if (h && (flags & 0x2000) && rack == 0)
             GlobalFree(h);
+        else if (h && (flags & 0x2000))
+            rkeep(h);                   /* refused: whose is it now (rcheck) */
         return 0;
     }
     case WM_DDE_REQUEST: {
@@ -856,7 +917,7 @@ LRESULT CALLBACK __export RawWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         }
         wsprintf(t, "raw-%c-%s", letter, (LPSTR)it);
         PostMessage(from, WM_DDE_DATA, (WPARAM)w,
-                    MAKELPARAM(ddeblock(0x3000, LOWORD(lp), t), HIWORD(lp)));
+                    MAKELPARAM(rkeep(ddeblock(rdflags ? rdflags : 0x3000, LOWORD(lp), t)), HIWORD(lp)));
         return 0;
     }
     case WM_DDE_POKE:
@@ -1337,6 +1398,101 @@ static void step(char *l)
         P("%c DdeEnableCallback(%s, %x) ...", letter, (LPSTR)sname('c', (DWORD)c), cmd);
         P("%c DdeEnableCallback -> %d", letter, DdeEnableCallback(ID, c, cmd));
         err();
+    } else if (eq(w, "uninitq")) {
+        /* is a WM_QUIT posted before DdeUninitialize still there after it */
+        int code = (int)num(tok(&a, NULL));
+        MSG m;
+        BOOL r, seen = FALSE;
+        PostQuitMessage(code);
+        r = DdeUninitialize(ID);
+        P("%c DdeUninitialize(%s) -> %d", letter, (LPSTR)sname('i', ID), r);
+        while (PeekMessage(&m, NULL, 0, 0, PM_REMOVE)) {
+            if (m.message == WM_QUIT) {
+                P("%c   WM_QUIT there, wParam %u", letter, m.wParam);
+                seen = TRUE;
+                break;
+            }
+            TranslateMessage(&m);
+            DispatchMessage(&m);
+        }
+        if (!seen)
+            P("%c   no WM_QUIT", letter);
+    } else if (eq(w, "infocb")) {
+        HCONV c = (HCONV)svalue('c', tok(&a, NULL));
+        CONVINFO i;
+        UINT r;
+        DWORD cb = num(tok(&a, NULL));
+        BYTE *z = (BYTE *)&i;
+        WORD k;
+        for (k = 0; k < sizeof i; k++)
+            z[k] = 0;
+        i.cb = cb;
+        r = DdeQueryConvInfo(c, QID_SYNC, &i);
+        P("%c DdeQueryConvInfo(%s, cb %lu) -> %u cb=%lu user=%lx svcpartner=%s topic=%s status=%x",
+          letter, (LPSTR)sname('c', (DWORD)c), cb, r, i.cb, i.hUser,
+          (LPSTR)hszname(i.hszSvcPartner), (LPSTR)hszname(i.hszTopic), i.wStatus);
+        err();
+    } else if (eq(w, "qstrcp")) {
+        HSZ h = arghsz(&a);
+        int cp = (int)num(tok(&a, NULL));
+        char b[80];
+        DWORD r;
+        lstrcpy(b, "########");
+        r = DdeQueryString(ID, h, b, sizeof b, cp);
+        P("%c DdeQueryString(%s, cp %d) -> %lu %q", letter, (LPSTR)hszname(h), cp, r, (LPSTR)b);
+        err();
+    } else if (eq(w, "freehszx")) {
+        char *s = tok(&a, NULL);
+        WORD i;
+        HSZ h = 0;
+        for (i = 0; i < nhsz; i++)
+            if (!lstrcmp(hsz[i].s, s))
+                h = hsz[i].h;
+        P("%c DdeFreeStringHandle(%s) -> %x", letter, (LPSTR)hszname(h), DdeFreeStringHandle(ID, h));
+        err();
+    } else if (eq(w, "freemon")) {
+        P("%c DdeFreeDataHandle(monitor event) -> %d", letter, DdeFreeDataHandle(curmon));
+        err();
+    } else if (eq(w, "bench") || eq(w, "benchconn") || eq(w, "benchpost")) {
+        /* timing (exploration scripts only: the times vary) */
+        DWORD t0, n, i, bad = 0;
+        if (eq(w, "bench")) {
+            HCONV c = (HCONV)svalue('c', tok(&a, NULL));
+            HSZ it;
+            n = num(tok(&a, NULL));
+            it = arghsz(&a);
+            t0 = GetTickCount();
+            for (i = 0; i < n; i++) {
+                DWORD res;
+                HDDEDATA r = DdeClientTransaction(NULL, 0, c, it, CF_TEXT, XTYP_REQUEST, 5000, &res);
+                if (!r)
+                    bad++;
+                else
+                    DdeFreeDataHandle(r);
+            }
+        } else if (eq(w, "benchconn")) {
+            HSZ s = arghsz(&a), t = arghsz(&a);
+            n = num(tok(&a, NULL));
+            t0 = GetTickCount();
+            for (i = 0; i < n; i++) {
+                HCONV c = DdeConnect(ID, s, t, NULL);
+                if (!c)
+                    bad++;
+                else
+                    DdeDisconnect(c);
+                drain();
+            }
+        } else {
+            HSZ t = arghsz(&a), it = arghsz(&a);
+            n = num(tok(&a, NULL));
+            t0 = GetTickCount();
+            for (i = 0; i < n; i++) {
+                if (!DdePostAdvise(ID, t, it))
+                    bad++;
+                drain();
+            }
+        }
+        P("%c %s: %lu in %lu ms, %lu failed", letter, (LPSTR)w, n, GetTickCount() - t0, bad);
     } else if (eq(w, "mkdata")) {
         char *n = tok(&a, NULL), *t = tok(&a, &q);
         HSZ it = arghsz(&a);
@@ -1428,17 +1584,30 @@ static void step(char *l)
             LPSTR p = GlobalLock(h);
             lstrcpy(p, a);
             GlobalUnlock(h);
-            rawpost(WM_DDE_EXECUTE, MAKELPARAM(0, h));
+            rawpost(WM_DDE_EXECUTE, MAKELPARAM(0, rkeep(h)));
         }
     } else if (eq(w, "rreq") || eq(w, "runadv")) {
         char *it = tok(&a, NULL);
         UINT f = parsefmt(tok(&a, NULL));
-        rawpost(eq(w, "rreq") ? WM_DDE_REQUEST : WM_DDE_UNADVISE, MAKELPARAM(f, GlobalAddAtom(it)));
+        rawpost(eq(w, "rreq") ? WM_DDE_REQUEST : WM_DDE_UNADVISE,
+                MAKELPARAM(f, eq(it, "-") ? 0 : GlobalAddAtom(it)));
     } else if (eq(w, "rpoke")) {
         char *it = tok(&a, NULL);
         UINT f = parsefmt(tok(&a, NULL));
         char *t = tok(&a, &q);
-        rawpost(WM_DDE_POKE, MAKELPARAM(ddeblock(0x2000, f, t), GlobalAddAtom(it)));
+        rawpost(WM_DDE_POKE, MAKELPARAM(rkeep(ddeblock(rdflags ? rdflags : 0x2000, f, t)),
+                                        GlobalAddAtom(it)));
+    } else if (eq(w, "rpokenull")) {
+        rawpost(WM_DDE_POKE, MAKELPARAM(0, GlobalAddAtom(tok(&a, NULL))));
+    } else if (eq(w, "rdflags")) {
+        rdflags = (WORD)hexnum(tok(&a, NULL));
+    } else if (eq(w, "rcheck")) {
+        WORD i;
+        for (i = 0; i < nrblk; i++)
+            /* another block in its place: it was freed too */
+            P("%c   block %u %s", letter, i + 1,
+              (LPSTR)(GlobalSize(rblk[i]) && blksum(rblk[i]) == rsum[i] ? "allocated" : "freed"));
+        nrblk = 0;
     } else if (eq(w, "radv")) {
         char *it = tok(&a, NULL);
         UINT f = parsefmt(tok(&a, NULL));
@@ -1448,7 +1617,7 @@ static void step(char *l)
         p[0] = fl;
         p[1] = f;
         GlobalUnlock(h);
-        rawpost(WM_DDE_ADVISE, MAKELPARAM(h, GlobalAddAtom(it)));
+        rawpost(WM_DDE_ADVISE, MAKELPARAM(rkeep(h), GlobalAddAtom(it)));
     } else if (eq(w, "radvdata")) {
         char *it = tok(&a, NULL);
         UINT f = parsefmt(tok(&a, NULL));
@@ -1460,7 +1629,8 @@ static void step(char *l)
             if (eq(b, it) && radvs[i].cf == f && IsWindow(radvs[i].to))
                 PostMessage(radvs[i].to, WM_DDE_DATA, (WPARAM)rawwnd,
                             MAKELPARAM((radvs[i].flags & 0x4000) ? 0
-                                       : ddeblock((radvs[i].flags & 0x8000) | 0x2000, f, t),
+                                       : rkeep(ddeblock(rdflags ? rdflags
+                                                        : (radvs[i].flags & 0x8000) | 0x2000, f, t)),
                                        GlobalAddAtom(it)));
         }
     } else if (eq(w, "rterm")) {
