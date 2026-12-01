@@ -727,6 +727,10 @@
 #              shell (tests/apps/us42.c), its log with w16's USER the same
 #              as on 3.1 (Adobe Type Manager 3.0's installer writes the
 #              names it lists into ATM.INI)
+#   menuw32    what 7-Zip's Win32 programs through Win32s showed wrong on
+#              w16's USER and GDI: US48 as the shell (tests/apps/us48.c,
+#              its US48.EXE), its log with w16's USER (part user) and with
+#              w16's GDI and VGA.DRV (part gdi) the same as on 3.1
 #   nccalc     WM_NCCALCSIZE's wParam and parameters and the order of the
 #              position messages for each way a window moves: US45 as the
 #              shell (tests/apps/us45.c), its log with w16's USER the same
@@ -1389,7 +1393,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32s7zip rsrchandler strstack lbdir destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
+cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32s7zip rsrchandler strstack lbdir menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -5229,7 +5233,7 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         if [ -n "$part" ]; then partdone "$r"
         elif [ "$r" = ok ]; then echo "ok   sb16"
         else echo "FAIL sb16: $r ($out)"; fails=$((fails + 1)); fi ;;
-    nametable|dlgfocus|rsrchandler|strstack|lbdir|destroytree|nccalc|mdidestroy|gdiread|swppaint)
+    nametable|dlgfocus|rsrchandler|strstack|lbdir|menuw32|destroytree|nccalc|mdidestroy|gdiread|swppaint)
         # a probe as the shell on 3.1 and with w16's KERNEL, USER or GDI:
         # the logs (TK.LOG) must be equal (rsrchandler: two probes, each
         # part runs both)
@@ -5239,6 +5243,7 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         rsrchandler) p=${part:-k286}; prs="TK81 TK83"; [ "$p" != user ] || prs="US40 US41" ;;
         strstack) prs=TK84 p=${part:-k286} ;;
         lbdir) prs=US42 p=${part:-user} ;;
+        menuw32) prs=US48 p=${part:-user} ;;
         destroytree) prs=US44 p=${part:-user} ;;
         nccalc) prs=US45 p=${part:-user} ;;
         # (US46's case not alike yet: ARCHITECTURE.md 10.4, US46)
@@ -8147,6 +8152,7 @@ caseparts() {
     exitexec) echo "$1@k386 $1@user $1@wincom $1@tree" ;;
     toolhelp) echo "$1@ref286 $1@ref386 $1@ref3 $1@tree286 $1@tree386 $1@watson $1@qt" ;;
     treek386) echo "$1@items $1@desk" ;;
+    menuw32) echo "$1@user $1@gdi" ;;
     zipsetup) echo "$1@pm $1@tree" ;;
     ddescen) for v in $(cd "$root/tests/scripts/dde" && ls *.txt | sed 's/\.txt$//'); do printf '%s@%s ' "$1" "$v"; done ;;
     scrnsave) for v in $(cd "$root/tests/scripts/ss" && ls *.txt | sed 's/\.txt$//') tree286 tree386; do printf '%s@%s ' "$1" "$v"; done ;;
@@ -8240,6 +8246,9 @@ partsummary() {
     rsrchandler)
         if [ $pbad = 0 ]; then echo "ok   rsrchandler: TK81's calls of KERNEL's default resource handler and TK83's module table made by a program as on 3.1 (w16's KRNL286, KRNL386); US40's LoadBitmap of 1-bit DIBs in colour and US41's WM_NCACTIVATE (w16's USER)"
         else echo "FAIL rsrchandler: $pfirst ($out)"; fi ;;
+    menuw32)
+        if [ $pbad = 0 ]; then echo "ok   menuw32: US48 as on 3.1 with w16's USER (LoadMenuIndirect of an extended template, a dialog font whose face is missing, disabled edits) and w16's GDI (the Ex forms, GetObject of a bitmap)"
+        else echo "FAIL menuw32: $pfirst ($out)"; fi ;;
     strstack)
         if [ $pbad = 0 ]; then echo "ok   strstack: lstrcpy, lstrcat, lstrlen and lstrcpyn use as much of their caller's stack as on 3.1 (TK84; w16's KRNL286, KRNL386)"
         else echo "FAIL strstack: $pfirst ($out)"; fi ;;

@@ -516,6 +516,13 @@ $(DOS)/US41.EXE: $(B)/tests/start.o $(B)/tests/us41.o tests/apps/app.lnk
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/us41.map file { $(B)/tests/start.o $(B)/tests/us41.o }
 dos: $(DOS)/US41.EXE
+# US48.EXE: what 7-Zip's Win32 programs through Win32s showed wrong (menus, edits)
+$(B)/tests/us48.o: tests/apps/us48ref.h tests/apps/tklog.h
+$(DOS)/US48.EXE: $(B)/tests/start.o $(B)/tests/us48.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/us48.map file { $(B)/tests/start.o $(B)/tests/us48.o }
+dos: $(DOS)/US48.EXE
 
 # TK79.EXE: faults with a stack the fault report must not trust
 $(DOS)/TK79.EXE: $(B)/tests/start.o $(B)/tests/tk79.o tests/apps/app.lnk

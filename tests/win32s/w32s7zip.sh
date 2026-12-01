@@ -9,6 +9,7 @@
 #   ref    the Win32s reference install (.tools/ref/win31s/cdrive: 3.1 with
 #          Win32s installed by its own Setup), Microsoft's KRNL386, WIN386
 #          and W32S.386: the reference
+#   refuser  the reference with w16's USER.EXE (build/dos) over Microsoft's
 #   tree   w16's install tree alone (its WIN386 and W32S device) with
 #          Win32s's files taken from the reference install at test time,
 #          as tests/win32s/w32mrun.sh does
@@ -16,7 +17,9 @@
 # and sizes), the group file 7ZIP*.GRP was made with its two items side by
 # side (x not -1, no two at one place), 7-Zip's File Manager came up (its
 # window at the top of the screen: 5,000 pixels of the active caption's
-# blue in the top 20 rows, where the desktop is otherwise) and ended; and on w16's tree no crash log. Until 2026-12-01 the installer's
+# blue in the top 20 rows, where the desktop is otherwise), its File menu
+# opened (fmmenu.png) is laid out as on 3.1 (the highlight's and the
+# popup's lines, at the reference's screen size), and it ended; and on w16's tree no crash log. Until 2026-12-01 the installer's
 # window came up and KERNEL's error box (and a crash report that faulted
 # itself) followed: Win32s's heap touches a reserved page and commits it
 # from its exception handler, and w16's W32S did not send the fault to
@@ -68,6 +71,21 @@ count() {
         -format '%[fx:int(mean*w*h+0.5)]' info: 2>/dev/null || echo 0
 }
 
+# menu PNG: where fmmenu.png's open File menu lies at VGA (one line): the
+# highlight's box in the bar and the popup's first item (COLOR_HIGHLIGHT,
+# 0000AAh at 16 colours), the black lines down column 100 and across row
+# 300 of the popup (its frame, separators: its height and width). Not the
+# pixels: w16's tree draws its own System font
+menu() {
+    m=$(magick "$1" -crop 230x40+0+22 +repage -fill white -opaque '#0000AA' -fill black +opaque white \
+        -format '%@' info: 2>/dev/null)
+    v=$(magick "$1" -crop 240x440+0+40 +repage -fill white -opaque black -fill black +opaque white \
+        -crop 1x440+100+0 +repage -format '%@' info: 2>/dev/null)
+    h=$(magick "$1" -crop 240x440+0+40 +repage -fill white -opaque black -fill black +opaque white \
+        -crop 240x1+0+300 +repage -format '%@' info: 2>/dev/null)
+    echo "$m $v $h"
+}
+
 # PART WINDIR: what is wrong with the part's result, or "ok"
 check() {
     p=$1 c=$out/$1/work/c
@@ -90,6 +108,14 @@ PY
     w=$(( $(count fm '#0000AA' 640x20+0+0) + $(count fm '#000080' 640x20+0+0) ))
     [ "$w" -ge 5000 ] || { echo "7-Zip's File Manager did not come up ($w pixels of its caption in fm.png's top rows)"; return; }
     [ $(( $(count fmend '#0000AA' 640x20+0+0) + $(count fmend '#000080' 640x20+0+0) )) -lt 1000 ] || { echo "7-Zip's File Manager did not end (fmend.png)"; return; }
+    # its File menu as on 3.1 (the shots at the same size: VGA; until
+    # 2026-12-01 the popups' items were in the bar, US48)
+    r=$out/ref/fmmenu.png
+    if [ "$p" != ref ] && [ -f "$r" ] && [ -f "$out/$p/fmmenu.png" ] &&
+       [ "$(magick identify -format %wx%h "$r")" = "$(magick identify -format %wx%h "$out/$p/fmmenu.png")" ] &&
+       [ "$(menu "$r")" != "$(menu "$out/$p/fmmenu.png")" ]; then
+        echo "7-Zip's File menu not as on 3.1 (fmmenu.png: $(menu "$out/$p/fmmenu.png"); 3.1: $(menu "$r"))"; return
+    fi
     [ ! -e "$c/$2/W16CRASH.TXT" ] || { echo "a crash log ($c/$2/W16CRASH.TXT)"; return; }
     echo ok
 }
@@ -101,6 +127,13 @@ for p in $parts; do
         r=$(check ref WINDOWS)
         if [ "$r" = ok ]; then echo "ok   ref: 7-Zip installed and its File Manager ran on 3.1 with Win32s"
         else echo "FAIL ref: $r ($out/ref)"; fails=$((fails + 1)); fi ;;
+    refuser)
+        # shellcheck disable=SC2086
+        DROPIN_REF=$ref run refuser -3 -r -f "$root/build/dos/USER.EXE=WINDOWS/SYSTEM/USER.EXE" \
+            ${W32S7ZIP_ARGS:-}
+        r=$(check refuser WINDOWS)
+        if [ "$r" = ok ]; then echo "ok   refuser: 7-Zip installed and its File Manager ran on 3.1 with w16's USER"
+        else echo "FAIL refuser: $r ($out/refuser)"; fails=$((fails + 1)); fi ;;
     tree)
         set --
         # (and the OLE 2 libraries Win32s's Setup installs: the installer

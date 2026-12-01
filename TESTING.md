@@ -205,9 +205,11 @@ compared with addresses relative to the first reservation's by
 `tests/win32s/w32mcmp.py`; skipped without `.tools/ref/win31s`; the
 boot-test case `w32m`),
 `tests/win32s/w32s7zip.sh [-o OUTDIR] [ref|tree]` (7-Zip's Win32
-installer and File Manager under Win32s, on the Win32s reference install
-and on w16's tree with w16's W32S: the files installed, the group's
-items, the file manager up and ended, no crash log; the installer is
+installer and File Manager under Win32s, on the Win32s reference install,
+on it with w16's USER (part `refuser`, not in the default run) and on
+w16's tree with w16's W32S: the files installed, the group's items, the
+file manager up (shot `fm`, then `fmmenu` with its File menu open) and
+ended, no crash log; the installer is
 third-party, never committed, `$W16_7ZIP_SETUP` or
 `.tools/win32s/apps/7zsetw32.exe`; skipped without it or without
 `.tools/ref/win31s`; the boot-test case `w32s7zip`),

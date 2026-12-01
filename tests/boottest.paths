@@ -55,7 +55,7 @@ swap/                   =build/dos/WSWAP.EXE =build/dos/DSWAP.EXE swap* dswapfai
 user/                   =build/dos/USER.EXE user* uaudit shell shellk allw16* tree treealone treek386 w16groups w32s7zip
 user/                   about dragoff* pmdrop tabs alttab* helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor
 user/                   trackmove gpuser deskver icons runfront* exitwin exittree destroytree nccalc mdidestroy mdimax
-user/                   swppaint lbdir lbclip lbdraw combo menutab editwrap edit32k dlgfocus input mouseall commuser
+user/                   swppaint lbdir menuw32 lbclip lbdraw combo menutab editwrap edit32k dlgfocus input mouseall commuser
 user/                   rsrchandler drivers runbrowse winfile pmitems pmarrange pmkeys pmhotkey pmendsess pmclose
 user/                   control cplclick cpclose woarestart kbdall vgaall sysdrvall
 

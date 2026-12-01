@@ -3,8 +3,9 @@
 ; button Install), Return; the files are written (the screen can hold
 ; still a while: 7zFM.exe), "7-Zip ... is installed" with Close the
 ; default, Return; Program Manager has the group "7-Zip 26.06" (DDE).
-; Then 7-Zip's File Manager (7zFM.exe, Win32) from File > Run, and
-; Alt+F4 ends it.
+; Then 7-Zip's File Manager (7zFM.exe, Win32) from File > Run, its File
+; menu opened with Alt+F (fmmenu) and closed with Esc twice, and Alt+F4
+; ends it.
 sleep 10
 settle 120 8
 shot setup
@@ -25,6 +26,14 @@ key Return
 sleep 15
 settle 200 10
 shot fm
+key alt+f
+sleep 2
+settle 30 3
+shot fmmenu
+key Escape
+sleep 1
+key Escape
+sleep 2
 key alt+F4
 sleep 5
 settle 60 5
