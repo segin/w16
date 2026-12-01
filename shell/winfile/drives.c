@@ -199,8 +199,9 @@ static void paint(HWND w)
                 DrawFocusRect(dc, &r);
                 SetTextColor(dc, GetSysColor(COLOR_BTNTEXT));
             } else {
-                frame = sys_brush(COLOR_HIGHLIGHT);
+                frame = CreateSolidBrush(GetSysColor(COLOR_HIGHLIGHT));
                 FrameRect(dc, &r, frame);
+                DeleteObject(frame);
             }
         }
     }

@@ -337,50 +337,14 @@ BOOL is_document(LPCSTR name)
     return found;
 }
 
-/* ---- a brush and a pen of each system colour, made when first drawn
-   with and kept until the colours change (each line drawn made and
-   deleted two or three) ---- */
-#define SYS_COLORS  (COLOR_BTNHIGHLIGHT + 1)    /* COLOR_* are 0 to 20 */
-static HBRUSH sys_brushes[SYS_COLORS];
-static HPEN sys_pens[SYS_COLORS];
-
-HBRUSH sys_brush(int color)
-{
-    if (color < 0 || color >= SYS_COLORS)
-        return GetStockObject(WHITE_BRUSH);
-    if (!sys_brushes[color])
-        sys_brushes[color] = CreateSolidBrush(GetSysColor(color));
-    return sys_brushes[color];
-}
-
-HPEN sys_pen(int color)
-{
-    if (color < 0 || color >= SYS_COLORS)
-        return GetStockObject(BLACK_PEN);
-    if (!sys_pens[color])
-        sys_pens[color] = CreatePen(PS_SOLID, 1, GetSysColor(color));
-    return sys_pens[color];
-}
-
-void sys_gdi_forget(void)
-{
-    int i;
-    for (i = 0; i < SYS_COLORS; i++) {
-        if (sys_brushes[i])
-            DeleteObject(sys_brushes[i]);
-        if (sys_pens[i])
-            DeleteObject(sys_pens[i]);
-        sys_brushes[i] = NULL;
-        sys_pens[i] = NULL;
-    }
-}
-
 /* fill with a system colour (USER's FillRect takes no colour index) */
 void fill_sys(HDC dc, const RECT FAR *r, int color)
 {
-    HBRUSH b = sys_brush(color);
-    if (b)
-        FillRect(dc, r, b);
+    /* made and deleted each time: kept brushes cost 3.1's File Manager
+       no resources, and showed in About's "System Resources" (WF06) */
+    HBRUSH b = CreateSolidBrush(GetSysColor(color));
+    FillRect(dc, r, b);
+    DeleteObject(b);
 }
 
 void util_init(void)

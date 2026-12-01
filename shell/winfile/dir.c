@@ -459,9 +459,10 @@ static void draw_item(LPDIRWIN d, DRAWITEMSTRUCT FAR *di)
     }
     if (sel && !filled) {
         /* a pixel in from the line's sides (WF03 S12) */
-        HBRUSH hb = sys_brush(COLOR_HIGHLIGHT);
+        HBRUSH hb = CreateSolidBrush(GetSysColor(COLOR_HIGHLIGHT));
         InflateRect(&box, -1, 0);
         FrameRect(dc, &box, hb);
+        DeleteObject(hb);
     }
     SelectObject(dc, of);
     if (focus) {

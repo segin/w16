@@ -290,9 +290,10 @@ static void draw_item(DRAWITEMSTRUCT FAR *di)
     TextOut(dc, r.left + 19, r.top + (g_dyitem - g_dytext + 1) / 2, t, s_len(t));
     SelectObject(dc, of);
     if (sel && !filled) {
-        HBRUSH hb = sys_brush(COLOR_HIGHLIGHT);
+        HBRUSH hb = CreateSolidBrush(GetSysColor(COLOR_HIGHLIGHT));
         InflateRect(&r, -1, 0);
         FrameRect(dc, &r, hb);
+        DeleteObject(hb);
         r = di->rcItem;
     }
     if (di->itemState & ODS_FOCUS) {

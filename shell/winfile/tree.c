@@ -525,7 +525,7 @@ static void draw_item(LPDIRWIN d, DRAWITEMSTRUCT FAR *di)
         ;                               /* drawn with the item below */
     x = pic_x(n->level);
     /* the lines */
-    pen = sys_pen(COLOR_WINDOWTEXT);
+    pen = CreatePen(PS_SOLID, 1, GetSysColor(COLOR_WINDOWTEXT));
     op = SelectObject(dc, pen);
     fill_sys(dc, &r, COLOR_WINDOW);
     if (n->level > 0) {
@@ -543,6 +543,7 @@ static void draw_item(LPDIRWIN d, DRAWITEMSTRUCT FAR *di)
         }
     }
     SelectObject(dc, op);
+    DeleteObject(pen);
 
     /* the picture */
     plus = (d->view & VIEW_PLUSES) != 0;
@@ -575,8 +576,9 @@ static void draw_item(LPDIRWIN d, DRAWITEMSTRUCT FAR *di)
         box.right = x + CX_BM + 3 + tw + 3;
         box.bottom = r.bottom;
         if (sel && focus) {
-            HBRUSH hb = sys_brush(COLOR_HIGHLIGHT);
+            HBRUSH hb = CreateSolidBrush(GetSysColor(COLOR_HIGHLIGHT));
             FillRect(dc, &box, hb);
+            DeleteObject(hb);
             SetTextColor(dc, GetSysColor(COLOR_HIGHLIGHTTEXT));
         } else {
             SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
@@ -594,8 +596,9 @@ static void draw_item(LPDIRWIN d, DRAWITEMSTRUCT FAR *di)
             SetBkColor(dc, GetSysColor(COLOR_WINDOW));
             DrawFocusRect(dc, &box);
         } else {
-            HBRUSH hb = sys_brush(COLOR_HIGHLIGHT);
+            HBRUSH hb = CreateSolidBrush(GetSysColor(COLOR_HIGHLIGHT));
             FrameRect(dc, &box, hb);
+            DeleteObject(hb);
         }
     }
 }

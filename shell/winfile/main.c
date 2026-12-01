@@ -260,8 +260,8 @@ void status_set(LPDIRWIN d, int what)
 
 static void sunken(HDC dc, RECT FAR *r)
 {
-    HPEN gray = sys_pen(COLOR_BTNSHADOW);
-    HPEN white = sys_pen(COLOR_BTNHIGHLIGHT);
+    HPEN gray = CreatePen(PS_SOLID, 1, GetSysColor(COLOR_BTNSHADOW));
+    HPEN white = CreatePen(PS_SOLID, 1, GetSysColor(COLOR_BTNHIGHLIGHT));
     HPEN op = SelectObject(dc, gray);
     /* the light edges take the corners (WF01) */
     MoveTo(dc, r->left, r->bottom - 2);
@@ -272,6 +272,8 @@ static void sunken(HDC dc, RECT FAR *r)
     LineTo(dc, r->right - 1, r->bottom - 1);
     LineTo(dc, r->right - 1, r->top - 1);
     SelectObject(dc, op);
+    DeleteObject(gray);
+    DeleteObject(white);
 }
 
 static void status_text(LPSTR left, LPSTR right)
@@ -310,8 +312,9 @@ static void status_paint(HDC dc)
     HBRUSH face;
     HFONT of;
     status_rects(&bar, &l, &r);
-    face = sys_brush(COLOR_BTNFACE);
+    face = CreateSolidBrush(GetSysColor(COLOR_BTNFACE));
     FillRect(dc, &bar, face);
+    DeleteObject(face);
     sunken(dc, &l);
     sunken(dc, &r);
     status_text(left, right);
@@ -629,7 +632,6 @@ LRESULT CALLBACK _export FrameWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         doc_forget();
         break;
     case WM_SYSCOLORCHANGE:
-        sys_gdi_forget();
         bm_load();
         repaint_all();
         InvalidateRect(w, NULL, TRUE);  /* the status bar, the split */
@@ -713,7 +715,6 @@ static void cleanup(void)
     if (status_font)
         DeleteObject(status_font);
     status_font = NULL;
-    sys_gdi_forget();
     bm_free();
 }
 
