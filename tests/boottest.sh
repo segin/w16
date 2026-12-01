@@ -409,6 +409,7 @@
 #              and Copy, Edit > Paste (dosbox386mark.txt); the Fonts
 #              dialog, its previews, a font chosen (dosbox386font.txt);
 #              80 x 50 set in the window, maximised (dosbox386mode.txt);
+#              640 x 480 graphics in the window (dosbox386gfx.txt, GV1.COM);
 #              with w16's VGA.3GR, against
 #              Microsoft's three (the icon masked)
 #   win386w16dos  w16's install tree over Windows 3.1 with w16's WIN386.EXE
@@ -3630,13 +3631,17 @@ serial1=file file:$out/win386audit-vxp.com1" timeout 400 "$root/tests/inputrun.s
         # Scroll and maximise (part menu), Edit > Mark and Copy (part mark)
         # (ARCHITECTURE.md 12.11 "The window"): w16's WINOA386, WIN386 and
         # VGA.3GR against Microsoft's, every shot 0 pixels but the
-        # minimised icon's place (w16's artwork). (w16's WINOA386 with
+        # minimised icon's place (w16's artwork); part gfx: 640 x 480
+        # graphics in the window (GV1.COM), its first shot compared
+        # within the window only (DOSBox-X's BIOS clears the VGA's memory
+        # at the mode set: Windows 3.1's screen around the window is
+        # black until it is painted again). (w16's WINOA386 with
         # Microsoft's VGA.3GR paints the window black in DOSBox-X but for
         # what changes later: UNVERIFIED why)
         k386=$root/.tools/ref/win31/cdrive/WINDOWS/SYSTEM/KRNL386.EXE
-        make -C "$root" -s build/dos/WM.COM >/dev/null
+        make -C "$root" -s build/dos/WM.COM build/dos/GV1.COM >/dev/null
         r=ok
-        for c in menu mark font mode; do
+        for c in menu mark font mode gfx; do
             scr=$root/tests/scripts/input/dosbox386$c.txt
             if [ $c = menu ]; then
                 shots="01-window 02-menu 03-edit 04-settings 05-small 06-scrolled 07-scrollend 08-max 09-restored 10-exclusive 11-end"
@@ -3644,10 +3649,13 @@ serial1=file file:$out/win386audit-vxp.com1" timeout 400 "$root/tests/inputrun.s
                 shots="01-fonts 02-8x8 03-4x6 04-10x18 05-applied 06-fonts 07-4x6 08-end"
             elif [ $c = mode ]; then
                 shots="01-80x50 02-max 03-restored 04-end"
+            elif [ $c = gfx ]; then
+                shots="01-g12 02-max 03-restored 04-text 05-full 06-window 07-end"
             else
                 shots="01-mark 02-moved 03-marked 04-editmenu 05-copied 06-escaped 07-pasted 08-end"
             fi
             set -- -r -p 386 -c "WIN /3 /B" -f "$k386=WINDOWS/SYSTEM/KRNL386.EXE" -f "$root/build/dos/WM.COM=WM.COM"
+            [ $c != gfx ] || set -- "$@" -f "$root/build/dos/GV1.COM=GV1.COM"
             refrun woa$c-ref win386woamenu env DROPIN_NOREDIR=1 INPUTRUN_KEYDELAY=150 INPUTRUN_STAY=1 \
                 "$root/tests/inputrun.sh" -s -b 200 -t 400 "$scr" "$out/woa$c-ref" "$@"
             rm -rf "$out/woa$c-w16"
@@ -3659,6 +3667,7 @@ serial1=file file:$out/win386audit-vxp.com1" timeout 400 "$root/tests/inputrun.s
                 a=$out/woa$c-w16/$s.png b=$out/woa$c-ref/$s.png
                 if [ ! -f "$a" ] || [ ! -f "$b" ]; then r="$c: no $s screen"; break; fi
                 m="rectangle 0,400 90,479"
+                [ "$c$s" != gfx01-g12 ] || m="rectangle 0,0 3,479 rectangle 636,0 639,479 rectangle 0,344 639,479"
                 magick "$a" -fill black -draw "$m" "$out/woa$c-a.png"
                 magick "$b" -fill black -draw "$m" "$out/woa$c-b.png"
                 n=$(magick compare -metric AE "$out/woa$c-a.png" "$out/woa$c-b.png" "$out/woa$c-$s-diff.png" 2>&1 >/dev/null || true)
@@ -3667,7 +3676,7 @@ serial1=file file:$out/win386audit-vxp.com1" timeout 400 "$root/tests/inputrun.s
             done
             [ "$r" = ok ] || break
         done
-        if [ "$r" = ok ]; then echo "ok   win386woamenu: the windowed box's menu, Settings, scroll bars, maximise, Mark, Copy, Paste and Fonts as Microsoft's WINOA386"
+        if [ "$r" = ok ]; then echo "ok   win386woamenu: the windowed box's menu, Settings, scroll bars, maximise, Mark, Copy, Paste, Fonts and graphics as Microsoft's WINOA386"
         else echo "FAIL win386woamenu: $r"; fails=$((fails + 1)); fi ;;
     win386tree)
         # the user's report (2026-11-20): with w16's tree, WIN386, VGA.DRV

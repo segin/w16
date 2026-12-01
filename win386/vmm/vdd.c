@@ -72,9 +72,26 @@ struct vsave {
      * attribute controller's flip-flop, the DAC's indexes */
     int v_ff, v_dac_rc, v_dac_wc;
     u8 v_dac_r;
+    /* 16-colour graphics in a window (the planar modes 0Dh-12h): the four
+     * planes in pages of their own (Get_Mem gives the grabber their
+     * linear addresses), the latches, and how the VM's A0000h-AFFFFh is
+     * mapped (planar_map) */
+    u32 pl[4];                          /* physical: 16 contiguous pages a plane */
+    u8 *plin[4];                        /* their linear addresses (ring 3 reads them) */
+    u8 latch[4];
+    int amap;                           /* AMAP_* */
+    u32 gdirty, gseen;                  /* the plane's 4 KB pages changed, reported */
+    int gfull;                          /* everything to be painted again */
+    int in_bios;                        /* an INT 10h the VDD runs for it */
 };
+#define AMAP_TEXT   0                   /* its RAM (vram): text and CGA modes */
+#define AMAP_PLANE  1                   /* + n: plane n, read and written directly */
+#define AMAP_NONE   5                   /* not present: every access emulated */
 static struct vsave *saves;
 static u32 mod_check(struct vsave *d);
+static void planar_map(struct vsave *d);
+static int is_planar(const struct vga *g);
+static void planar_alloc(struct vsave *d);
 
 static struct vsave *save_of(struct vm *v, int make)
 {
@@ -84,6 +101,7 @@ static struct vsave *save_of(struct vm *v, int make)
     if (!make) return NULL;
     s = kmalloc(sizeof(*s));
     if (!s) return NULL;
+    memset(s, 0, sizeof(*s));
     s->vm = v;
     s->g = kmalloc(sizeof(struct vga));
     if (!s->g) { kfree(s); return NULL; }      /* (linked without it, it was found later) */
@@ -269,7 +287,7 @@ static void dac_table(struct vsave *d)
     u8 *t = (u8 *)d->zero;
     for (i = 0; i < 64; i++) {
         t[i * 4] = (u8)i;
-        if (d->valid) {
+        if (d->valid || (d->windowed && is_planar(d->g))) {
             t[i * 4 + 1] = d->g->dac[i * 3] & 0x3F;
             t[i * 4 + 2] = d->g->dac[i * 3 + 1] & 0x3F;
             t[i * 4 + 3] = d->g->dac[i * 3 + 2] & 0x3F;
@@ -334,6 +352,18 @@ static void to_ram(struct vsave *d)
     d->mod_ok = 0;
     d->win_dirty = 1;
     map_video(d, 1);
+    /* a planar graphics screen: its planes as they were full screen */
+    d->amap = AMAP_TEXT;
+    d->gfull = 1;
+    d->gdirty = 0;
+    if (is_planar(d->g)) {
+        planar_alloc(d);
+        if (d->valid && d->plin[0]) {
+            u32 p;
+            for (p = 0; p < 4; p++) memcpy(d->plin[p], d->g->planes[p], 65536);
+        }
+    }
+    planar_map(d);
 }
 
 /* full screen again: the text back into the planes */
@@ -341,6 +371,10 @@ static void from_ram(struct vsave *d)
 {
     u32 i, k;
     if (!d->windowed) return;
+    if (is_planar(d->g) && d->plin[0]) {
+        /* graphics: the planes as the window had them */
+        for (i = 0; i < 4; i++) memcpy(d->g->planes[i], d->plin[i], 65536);
+    } else
     for (i = 0; i < 8; i++) {
         u8 *pg = (u8 *)phys_to_lin(d->vram[0x18 + i]);
         for (k = 0; k < 4096; k += 2) {
@@ -348,10 +382,585 @@ static void from_ram(struct vsave *d)
             d->g->planes[1][i * 4096 + k] = pg[k + 1];
         }
     }
+    d->amap = AMAP_TEXT;
     map_video(d, 0);
     for (i = 0; i < 32; i++) page_free(d->vram[i]);
     d->windowed = 0;
     d->mod_ok = 0;
+}
+
+/* ---- 16-colour graphics in a window (the user's report, 2026-12-01:
+ * 640 x 480 graphics in a windowed box). A planar mode's video memory is
+ * four 64 KB planes behind one address range, and what a byte written
+ * there does depends on the VGA's registers (map mask, write mode, set/
+ * reset, rotate and logical operation, bit mask, the latches a read
+ * loads: IBM's VGA register descriptions). While the VM is windowed its
+ * registers are virtual (vdd_io), so its planes are kept in RAM of its
+ * own here, which the grabber reads through Get_Mem. The VM's A0000h-
+ * AFFFFh maps one plane when the registers make an access touch that
+ * plane alone (one plane in the map mask, read from that plane, write
+ * mode 0 without set/reset, rotation, logical operation or bit mask: a
+ * program filling a plane at a time), and is otherwise not present: each
+ * access faults and the instruction is emulated here (vdd_page_fault).
+ *
+ * DOSBox's BIOS does its graphics in the emulator (C++, not V86 code), so
+ * a fault there has no instruction to emulate; its INT 10h is therefore
+ * done here for a windowed planar VM (vdd_int10): the characters,
+ * teletype, pixels and scrolling, as DOSBox's own BIOS draws them, into
+ * the VM's planes. Its mode set clears the VGA's whole memory directly
+ * (Windows' screen too), so Windows' VGA memory is saved around it. ---- */
+
+static int is_planar(const struct vga *g)
+{
+    /* graphics, chain 4 and odd/even off, A0000h */
+    return (g->gc[6] & 1) && !(g->seq[4] & 8) && (g->seq[4] & 4) && ((g->gc[6] >> 2) & 3) <= 1;
+}
+
+static void planar_alloc(struct vsave *d)
+{
+    u32 p;
+    if (d->plin[0]) return;
+    for (p = 0; p < 4; p++) {
+        d->pl[p] = page_alloc_run(16, 16, 0);
+        if (!d->pl[p]) { d->plin[0] = NULL; return; }
+        d->plin[p] = (u8 *)phys_to_lin(d->pl[p]);
+        make_user((u32)d->plin[p], 65536);
+    }
+}
+
+/* the pages of a plane written directly since the last look (their
+ * page-table entries' dirty bits) */
+static void planar_harvest(struct vsave *d)
+{
+    u32 *pt = (u32 *)phys_to_lin(d->vm->ptab_phys), i;
+    int f = 0;
+    if (d->amap < AMAP_PLANE || d->amap >= AMAP_NONE) return;
+    for (i = 0; i < 16; i++)
+        if (pt[0xA0 + i] & 0x40) {
+            pt[0xA0 + i] &= ~0x40u;
+            d->gdirty |= 1u << i;
+            f = 1;
+        }
+    if (f && d->vm == cur_vm) vmm_flush_tlb();
+}
+
+/* A0000h-AFFFFh as the VM's registers now need it */
+static void planar_map(struct vsave *d)
+{
+    struct vga *g = d->g;
+    u32 *pt, i;
+    int want;
+    if (!d->windowed || d->vm == owner) return;
+    if (!is_planar(g)) want = AMAP_TEXT;
+    else {
+        planar_alloc(d);
+        if (!d->plin[0]) want = AMAP_TEXT;
+        else {
+            u8 mm = g->seq[2] & 0xF, rm = g->gc[4] & 3;
+            if (mm == (1u << rm) && !(g->gc[5] & 0x0B) && !(g->gc[1] & mm) && !(g->gc[3] & 0x1F) && g->gc[8] == 0xFF)
+                want = AMAP_PLANE + rm;
+            else if (d->in_bios)        /* (DOSBox's own accesses must not fault) */
+                want = AMAP_PLANE + (mm & 1 ? 0 : mm & 2 ? 1 : mm & 4 ? 2 : mm & 8 ? 3 : rm);
+            else
+                want = AMAP_NONE;
+        }
+    }
+    if (want == d->amap) return;
+    planar_harvest(d);
+    pt = (u32 *)phys_to_lin(d->vm->ptab_phys);
+    for (i = 0; i < 16; i++) {
+        if (want == AMAP_TEXT) pt[0xA0 + i] = d->vram[i] | 7;
+        else if (want == AMAP_NONE) pt[0xA0 + i] = (d->vram[i] | 7) & ~1u;
+        else pt[0xA0 + i] = (d->pl[want - AMAP_PLANE] + i * 4096) | 7;
+    }
+    if (want == AMAP_TEXT || d->amap == AMAP_TEXT) d->gfull = 1;
+    d->amap = want;
+    if (d->vm == cur_vm) vmm_flush_tlb();
+}
+
+/* a byte read from plane memory: the latches loaded, then read mode 0
+ * (the plane Read Map Select names) or 1 (colour compare) */
+static u8 vga_rd(struct vsave *d, u32 off)
+{
+    struct vga *g = d->g;
+    u32 p;
+    u8 r;
+    off &= 0xFFFF;
+    for (p = 0; p < 4; p++) d->latch[p] = d->plin[p][off];
+    if (!(g->gc[5] & 8)) return d->latch[g->gc[4] & 3];
+    r = 0xFF;
+    for (p = 0; p < 4; p++)
+        if (g->gc[7] & (1u << p))
+            r &= (u8)~(d->latch[p] ^ ((g->gc[2] >> p) & 1 ? 0xFF : 0));
+    return r;
+}
+
+/* a byte written: write modes 0-3, rotation, set/reset, the logical
+ * operation with the latches, the bit mask, the map mask */
+static void vga_wr(struct vsave *d, u32 off, u8 v)
+{
+    struct vga *g = d->g;
+    u32 p, wm = g->gc[5] & 3, op = (g->gc[3] >> 3) & 3, rot = g->gc[3] & 7;
+    u8 mm = g->seq[2] & 0xF, rv = (u8)((v >> rot) | (v << ((8 - rot) & 7))), x, mask;
+    off &= 0xFFFF;
+    for (p = 0; p < 4; p++) {
+        if (!(mm & (1u << p))) continue;
+        if (wm == 1) { d->plin[p][off] = d->latch[p]; continue; }
+        mask = g->gc[8];
+        if (wm == 0) x = (g->gc[1] >> p) & 1 ? ((g->gc[0] >> p) & 1 ? 0xFF : 0) : rv;
+        else if (wm == 2) x = (v >> p) & 1 ? 0xFF : 0;
+        else { x = (g->gc[0] >> p) & 1 ? 0xFF : 0; mask &= rv; }
+        switch (op) {
+        case 1: x &= d->latch[p]; break;
+        case 2: x |= d->latch[p]; break;
+        case 3: x ^= d->latch[p]; break;
+        }
+        d->plin[p][off] = (u8)((x & mask) | (d->latch[p] & ~mask));
+    }
+    d->gdirty |= 1u << (off >> 12);
+}
+
+/* ---- emulating the instruction that touched plane memory (V86 mode) ---- */
+
+static u32 *greg(struct cregs *r, u32 n)
+{
+    switch (n & 7) {
+    case 0: return &r->eax;
+    case 1: return &r->ecx;
+    case 2: return &r->edx;
+    case 3: return &r->ebx;
+    case 4: return &r->esp;
+    case 5: return &r->ebp;
+    case 6: return &r->esi;
+    }
+    return &r->edi;
+}
+
+static u32 reg_get(struct cregs *r, u32 n, u32 sz)
+{
+    if (sz == 1) return n < 4 ? *greg(r, n) & 0xFF : (*greg(r, n - 4) >> 8) & 0xFF;
+    return sz == 2 ? *greg(r, n) & 0xFFFF : *greg(r, n);
+}
+
+static void reg_set(struct cregs *r, u32 n, u32 sz, u32 v)
+{
+    u32 *p;
+    if (sz == 1) {
+        p = greg(r, n & 3);
+        if (n < 4) *p = (*p & ~0xFFu) | (v & 0xFF);
+        else *p = (*p & ~0xFF00u) | ((v & 0xFF) << 8);
+    } else if (sz == 2) {
+        p = greg(r, n);
+        *p = (*p & ~0xFFFFu) | (v & 0xFFFF);
+    } else
+        *greg(r, n) = v;
+}
+
+static u8 mem_b(struct vsave *d, u32 lin)
+{
+    lin &= 0xFFFFF;
+    if (lin >= 0xA0000 && lin < 0xB0000) return vga_rd(d, lin - 0xA0000);
+    return *(u8 *)vm_lin(d->vm, lin);
+}
+
+static void mem_wb(struct vsave *d, u32 lin, u8 v)
+{
+    lin &= 0xFFFFF;
+    if (lin >= 0xA0000 && lin < 0xB0000) vga_wr(d, lin - 0xA0000, v);
+    else *(u8 *)vm_lin(d->vm, lin) = v;
+}
+
+static u32 mem_r(struct vsave *d, u32 lin, u32 sz)
+{
+    u32 v = 0, i;
+    for (i = 0; i < sz; i++) v |= (u32)mem_b(d, lin + i) << (8 * i);
+    return v;
+}
+
+static void mem_w(struct vsave *d, u32 lin, u32 sz, u32 v)
+{
+    u32 i;
+    for (i = 0; i < sz; i++) mem_wb(d, lin + i, (u8)(v >> (8 * i)));
+}
+
+#define FL_ARITH 0x08D5u                /* OF SF ZF AF PF CF */
+
+/* the arithmetic flags of op (ADD 0, OR 1, ADC 2, SBB 3, AND 4, SUB 5,
+ * XOR 6, CMP 7) on a and b; the result */
+static u32 alu(struct cregs *r, u32 op, u32 a, u32 b, u32 sz, u32 keep_cf)
+{
+    u32 mask = sz == 1 ? 0xFF : sz == 2 ? 0xFFFF : 0xFFFFFFFFu, sign = mask ^ (mask >> 1);
+    u32 c = (op == 2 || op == 3) ? r->eflags & 1 : 0, res, f = 0, pb, i;
+    a &= mask; b &= mask;
+    switch (op) {
+    case 0: case 2:
+        res = (a + b + c) & mask;
+        if (c ? res <= a : res < a) f |= 1;
+        if ((a ^ res) & (b ^ res) & sign) f |= 0x800;
+        if ((a ^ b ^ res) & 0x10) f |= 0x10;
+        break;
+    case 3: case 5: case 7:
+        res = (a - b - c) & mask;
+        if (c ? a <= b : a < b) f |= 1;
+        if ((a ^ b) & (a ^ res) & sign) f |= 0x800;
+        if ((a ^ b ^ res) & 0x10) f |= 0x10;
+        break;
+    case 1: res = a | b; break;
+    case 4: res = a & b; break;
+    default: res = a ^ b; break;
+    }
+    if (!res) f |= 0x40;
+    if (res & sign) f |= 0x80;
+    for (pb = 1, i = 0; i < 8; i++) pb ^= (res >> i) & 1;
+    if (pb) f |= 4;
+    if (keep_cf) f = (f & ~1u) | (r->eflags & 1);
+    r->eflags = (r->eflags & ~FL_ARITH) | f;
+    return res;
+}
+
+/* the instruction at CS:IP, which touched plane memory: done here, and
+ * the VM goes on after it. 0: not one this knows (DOSBox's own code, a
+ * rare instruction) */
+static int planar_emulate(struct vsave *d, struct cregs *r)
+{
+    u8 *op = (u8 *)v86_lin(r->cs, r->eip & 0xFFFF), o, m;
+    u32 n = 0, sz, osz = 2, a32 = 0, rep = 0, seg = 0, segset = 0, len, lin, reg, mod, rm;
+    u32 off, defss = 0, imm = 0, immsz = 0, v, w;
+    for (;; n++) {
+        if (n >= 14) return 0;
+        if (op[n] == 0x66) osz = 4;
+        else if (op[n] == 0x67) a32 = 1;
+        else if (op[n] == 0xF2 || op[n] == 0xF3) rep = 1;
+        else if (op[n] == 0x26) { seg = r->es; segset = 1; }
+        else if (op[n] == 0x2E) { seg = r->cs; segset = 1; }
+        else if (op[n] == 0x36) { seg = r->ss; segset = 1; }
+        else if (op[n] == 0x3E) { seg = r->ds; segset = 1; }
+        else if (op[n] == 0x64) { seg = r->fs; segset = 1; }
+        else if (op[n] == 0x65) { seg = r->gs; segset = 1; }
+        else break;
+    }
+    o = op[n++];
+    sz = (o & 1) ? osz : 1;
+    /* string instructions: MOVS, STOS, LODS (REP: the whole count) */
+    if (o == 0xA4 || o == 0xA5 || o == 0xAA || o == 0xAB || o == 0xAC || o == 0xAD) {
+        u32 amask = a32 ? 0xFFFFFFFFu : 0xFFFF, cnt = 1, step;
+        u32 src = segset ? seg : r->ds;
+        step = (r->eflags & EFL_DF) ? (u32)-(int)sz : sz;
+        if (rep) cnt = r->ecx & amask;
+        while (cnt--) {
+            u32 si = r->esi & amask, di = r->edi & amask;
+            if (o >= 0xAC) reg_set(r, 0, sz, mem_r(d, (src << 4) + si, sz));
+            else if (o >= 0xAA) mem_w(d, (r->es << 4) + di, sz, reg_get(r, 0, sz));
+            else mem_w(d, (r->es << 4) + di, sz, mem_r(d, (src << 4) + si, sz));
+            if (o < 0xAA || o >= 0xAC) r->esi = (r->esi & ~amask) | ((si + step) & amask);
+            if (o < 0xAC) r->edi = (r->edi & ~amask) | ((di + step) & amask);
+            if (rep) r->ecx = (r->ecx & ~amask) | ((r->ecx - 1) & amask);
+        }
+        r->eip = (r->eip & 0xFFFF0000u) | (u16)(r->eip + n);
+        return 1;
+    }
+    /* MOV AL/AX with a memory offset */
+    if (o >= 0xA0 && o <= 0xA3) {
+        off = a32 ? *(u32 *)(op + n) : *(u16 *)(op + n);
+        n += a32 ? 4 : 2;
+        lin = ((segset ? seg : r->ds) << 4) + (off & 0xFFFF);
+        if (o < 0xA2) reg_set(r, 0, sz, mem_r(d, lin, sz));
+        else mem_w(d, lin, sz, reg_get(r, 0, sz));
+        r->eip = (r->eip & 0xFFFF0000u) | (u16)(r->eip + n);
+        return 1;
+    }
+    /* the rest have a ModR/M byte with a memory operand */
+    if (!((o < 0x40 && (o & 7) < 4) || (o >= 0x80 && o <= 0x8B && o != 0x82)
+          || o == 0xC6 || o == 0xC7 || o == 0xF6 || o == 0xF7 || o == 0xFE || o == 0xFF))
+        return 0;
+    m = op[n++];
+    mod = m >> 6; reg = (m >> 3) & 7; rm = m & 7;
+    if (mod == 3) return 0;
+    if (!a32) {
+        static const u8 b1[8] = { 3, 3, 5, 5, 6, 7, 5, 3 }, b2[8] = { 6, 7, 6, 7, 8, 8, 8, 8 };
+        if (mod == 0 && rm == 6) { off = *(u16 *)(op + n); n += 2; }
+        else {
+            off = *greg(r, b1[rm]) + (b2[rm] < 8 ? *greg(r, b2[rm]) : 0);
+            if (rm == 2 || rm == 3 || rm == 6) defss = 1;
+            if (mod == 1) off += (u32)(int)(signed char)op[n++];
+            else if (mod == 2) { off += *(u16 *)(op + n); n += 2; }
+        }
+    } else {
+        if (rm == 4) {
+            u8 sib = op[n++];
+            u32 base = sib & 7, idx = (sib >> 3) & 7;
+            off = idx != 4 ? *greg(r, idx) << (sib >> 6) : 0;
+            if (base == 5 && mod == 0) { off += *(u32 *)(op + n); n += 4; }
+            else { off += *greg(r, base); if (base == 4 || base == 5) defss = 1; }
+        } else if (rm == 5 && mod == 0) { off = *(u32 *)(op + n); n += 4; }
+        else { off = *greg(r, rm); if (rm == 5) defss = 1; }
+        if (mod == 1) off += (u32)(int)(signed char)op[n++];
+        else if (mod == 2) { off += *(u32 *)(op + n); n += 4; }
+    }
+    lin = ((segset ? seg : defss ? r->ss : r->ds) << 4) + (off & 0xFFFF);
+    if (o == 0x80 || o == 0x83 || o == 0xC6 || o == 0xF6) immsz = 1;
+    else if (o == 0x81 || o == 0xC7 || o == 0xF7) immsz = osz;
+    if ((o == 0xF6 || o == 0xF7) && reg != 0) immsz = 0;
+    if (immsz == 1) imm = o == 0x83 ? (u32)(int)(signed char)op[n] : op[n];
+    else if (immsz == 2) imm = *(u16 *)(op + n);
+    else if (immsz == 4) imm = *(u32 *)(op + n);
+    len = n + immsz;
+    if (o < 0x40) {                     /* ADD ... CMP */
+        u32 aop = o >> 3;
+        v = mem_r(d, lin, sz);
+        if (o & 2) {
+            w = alu(r, aop, reg_get(r, reg, sz), v, sz, 0);
+            if (aop != 7) reg_set(r, reg, sz, w);
+        } else {
+            w = alu(r, aop, v, reg_get(r, reg, sz), sz, 0);
+            if (aop != 7) mem_w(d, lin, sz, w);
+        }
+    } else if (o <= 0x83) {             /* group 1 with an immediate */
+        v = mem_r(d, lin, sz);
+        w = alu(r, reg, v, imm, sz, 0);
+        if (reg != 7) mem_w(d, lin, sz, w);
+    } else if (o <= 0x85) {             /* TEST */
+        alu(r, 4, mem_r(d, lin, sz), reg_get(r, reg, sz), sz, 0);
+    } else if (o <= 0x87) {             /* XCHG */
+        v = mem_r(d, lin, sz);
+        mem_w(d, lin, sz, reg_get(r, reg, sz));
+        reg_set(r, reg, sz, v);
+    } else if (o <= 0x89) mem_w(d, lin, sz, reg_get(r, reg, sz));
+    else if (o <= 0x8B) reg_set(r, reg, sz, mem_r(d, lin, sz));
+    else if (o <= 0xC7) {               /* MOV with an immediate */
+        if (reg) return 0;
+        mem_w(d, lin, sz, imm);
+    } else if (o <= 0xF7) {             /* TEST, NOT, NEG */
+        if (reg == 1 || reg > 3) return 0;
+        v = mem_r(d, lin, sz);
+        if (reg == 0) alu(r, 4, v, imm, sz, 0);
+        else if (reg == 2) mem_w(d, lin, sz, ~v);
+        else mem_w(d, lin, sz, alu(r, 5, 0, v, sz, 0));
+    } else {                            /* INC, DEC */
+        if (reg > 1) return 0;
+        v = mem_r(d, lin, sz);
+        mem_w(d, lin, sz, alu(r, reg ? 5 : 0, v, 1, sz, 1));
+    }
+    r->eip = (r->eip & 0xFFFF0000u) | (u16)(r->eip + len);
+    return 1;
+}
+
+/* a page fault in V86 mode: plane memory of a windowed VM? */
+int vdd_page_fault(struct cregs *r, u32 lin, u32 err)
+{
+    struct vsave *d = save_of(cur_vm, 0);
+    static int told;
+    (void)err;
+    if (!d || !d->windowed || d->amap != AMAP_NONE || cur_vm == owner || !(r->eflags & EFL_VM)) return 0;
+    if (lin < 0xA0000 || lin >= 0xB0000) return 0;
+    if (planar_emulate(d, r)) return 1;
+    /* not an instruction this emulates (DOSBox's own code, whose access
+     * is made again when this returns): the plane it most likely means
+     * mapped until the registers change */
+    if (told++ < 8) trace("VDD: VM %d's access to %x at %x:%x not emulated\n", cur_vm->id, lin, r->cs, r->eip);
+    d->in_bios++;
+    planar_map(d);
+    d->in_bios--;
+    return 1;
+}
+
+/* ---- INT 10h in a windowed VM: DOSBox's BIOS graphics, done on its
+ * planes (as DOSBox's int10 sources draw them in the EGA modes: a
+ * character pixel by pixel from the INT 43h font, a pixel set through all
+ * planes' set/reset, or XORed when the colour has bit 7; the background
+ * black, or left as it is when the colour has bit 7; teletype handles
+ * BS, CR and LF, wraps, and scrolls the whole screen up with black;
+ * scrolling copies all four planes' bytes of the rows and fills with the
+ * attribute's colour) ---- */
+
+static u8 bda8(struct vm *v, u32 o) { return *(u8 *)vm_lin(v, 0x400 + o); }
+static u16 bda16(struct vm *v, u32 o) { return *(u16 *)vm_lin(v, 0x400 + o); }
+
+static void pl_fill(struct vsave *d, u32 off, u8 bits, u8 colour)
+{
+    u32 p;
+    off &= 0xFFFF;
+    for (p = 0; p < 4; p++) {
+        u8 *b = d->plin[p] + off;
+        if (colour & 0x80) { if ((colour >> p) & 1) *b ^= bits; }
+        else if ((colour >> p) & 1) *b |= bits;
+        else *b &= (u8)~bits;
+    }
+    d->gdirty |= 1u << (off >> 12);
+}
+
+static u32 page_base(struct vm *v, u32 page)
+{
+    u32 ps = bda16(v, 0x4C), pt = ps ? 0x10000 / ps : 1;
+    if (!pt) pt = 1;
+    return ps * (page % pt);
+}
+
+/* a planar screen's bytes in each plane */
+static u32 planar_bytes(struct vsave *d)
+{
+    switch (bda8(d->vm, 0x49)) {
+    case 0x0D: return 8000;
+    case 0x0E: return 16000;
+    case 0x0F: case 0x10: return 28000;
+    }
+    return 38400;
+}
+
+static void g_char(struct vsave *d, u32 col, u32 row, u32 page, u8 chr, u8 attr)
+{
+    struct vm *v = d->vm;
+    u32 ch = bda8(v, 0x85), cols = bda16(v, 0x4A), h, off;
+    u16 fo = *(u16 *)vm_lin(v, 0x43 * 4), fs = *(u16 *)vm_lin(v, 0x43 * 4 + 2);
+    u8 *font;
+    if (!ch) ch = 16;
+    font = (u8 *)vm_lin(v, ((u32)fs << 4) + fo + (u32)chr * ch);
+    off = page_base(v, page) + row * ch * cols + col;
+    for (h = 0; h < ch; h++, off += cols) {
+        u8 b = font[h];
+        pl_fill(d, off, b, attr);
+        if (!(attr & 0x80)) pl_fill(d, off, (u8)~b, 0);
+    }
+}
+
+static void g_scroll(struct vsave *d, u32 top, u32 left, u32 bottom, u32 right, int lines, u8 attr)
+{
+    struct vm *v = d->vm;
+    u32 ch = bda8(v, 0x85), cols = bda16(v, 0x4A), rows = bda8(v, 0x84) + 1, base = bda16(v, 0x4E);
+    u32 hgt, nl, r, h, p, src, dst, w;
+    int up = lines <= 0;
+    if (!ch) ch = 16;
+    if (bottom >= rows) bottom = rows - 1;
+    if (right >= cols) right = cols - 1;
+    if (top > bottom || left > right) return;
+    hgt = bottom - top + 1;
+    w = right - left + 1;
+    nl = (u32)(lines < 0 ? -lines : lines);
+    if (!nl || nl > hgt) nl = hgt;
+    for (r = 0; r < hgt - nl; r++) {
+        u32 to = up ? top + r : bottom - r, from = up ? to + nl : to - nl;
+        for (h = 0; h < ch; h++) {
+            dst = (base + (to * ch + h) * cols + left) & 0xFFFF;
+            src = (base + (from * ch + h) * cols + left) & 0xFFFF;
+            for (p = 0; p < 4; p++) memcpy(d->plin[p] + dst, d->plin[p] + src, w);  /* (rows apart: no overlap) */
+        }
+    }
+    for (r = 0; r < nl; r++) {
+        u32 to = up ? bottom - r : top + r;
+        for (h = 0; h < ch; h++) {
+            dst = (base + (to * ch + h) * cols + left) & 0xFFFF;
+            for (p = 0; p < 4; p++) memset(d->plin[p] + dst, (attr >> p) & 1 ? 0xFF : 0, w);
+        }
+    }
+    d->gdirty = 0xFFFF;
+}
+
+static void g_teletype(struct vsave *d, u8 chr, u8 attr)
+{
+    struct vm *v = d->vm;
+    u32 page = bda8(v, 0x62), cols = bda16(v, 0x4A), rows = bda8(v, 0x84) + 1;
+    u16 *cur = (u16 *)vm_lin(v, 0x450 + (page & 7) * 2);
+    u32 col = *cur & 0xFF, row = *cur >> 8;
+    switch (chr) {
+    case 8: if (col) col--; break;
+    case 13: col = 0; break;
+    case 10: row++; break;
+    default:
+        g_char(d, col, row, page, chr, attr);
+        col++;
+    }
+    if (col >= cols) { col = 0; row++; }
+    if (row >= rows) {
+        g_scroll(d, 0, 0, rows - 1, cols - 1, -1, 0);
+        row--;
+    }
+    *cur = (u16)((row << 8) | col);
+}
+
+static void dac_table(struct vsave *d);
+
+/* a mode set, run here with Windows' VGA memory saved around it (DOSBox's
+ * BIOS clears all of the VGA's memory for a graphics mode) and no other
+ * VM running meanwhile */
+static void int10_mode(struct vsave *d, struct cregs *r)
+{
+    struct cregs c = *r;
+    struct vga *save = NULL;
+    u8 mode = (u8)r->eax & 0x7F;
+    if (mode >= 4 && mode != 7 && !(r->eax & 0x80)) {
+        save = kmalloc(sizeof(struct vga));
+        if (save) vga_save(save);
+    }
+    d->in_bios++;
+    planar_map(d);
+    cur_vm->crit++;
+    v86_int(&c, 0x10);
+    cur_vm->crit--;
+    if (save) { vga_restore(save); kfree(save); }
+    d->in_bios--;
+    planar_map(d);
+    if (is_planar(d->g) && d->plin[0] && !(r->eax & 0x80)) {
+        u32 p;
+        for (p = 0; p < 4; p++) memset(d->plin[p], 0, 65536);
+    }
+    if (d->zero) dac_table(d);
+    d->gfull = 1;
+    r->eax = c.eax; r->ebx = c.ebx; r->ecx = c.ecx; r->edx = c.edx;
+    r->esi = c.esi; r->edi = c.edi; r->ebp = c.ebp;
+    r->eflags = (r->eflags & ~FL_ARITH) | (c.eflags & FL_ARITH);
+}
+
+/* INT 10h from a windowed VM: 1 if done here */
+int vdd_int10(struct cregs *r)
+{
+    struct vsave *d = save_of(cur_vm, 0);
+    u8 ah = (u8)(r->eax >> 8), al = (u8)r->eax;
+    if (!d || !d->windowed || cur_vm == owner) return 0;
+    if (ah == 0) { int10_mode(d, r); return 1; }
+    if (!is_planar(d->g) || !d->plin[0] || d->amap == AMAP_TEXT) return 0;
+    switch (ah) {
+    case 0x06: case 0x07:               /* scroll a window up, down */
+        g_scroll(d, (r->ecx >> 8) & 0xFF, r->ecx & 0xFF, (r->edx >> 8) & 0xFF, r->edx & 0xFF,
+                 ah == 6 ? -(int)al : al, (u8)(r->ebx >> 8));
+        break;
+    case 0x09: case 0x0A: {             /* characters at the cursor (no move) */
+        struct vm *v = d->vm;
+        u32 page = (r->ebx >> 8) & 0xFF, cols = bda16(v, 0x4A), rows = bda8(v, 0x84) + 1, n = r->ecx & 0xFFFF;
+        u16 cur = *(u16 *)vm_lin(v, 0x450 + (page & 7) * 2);
+        u32 col = cur & 0xFF, row = cur >> 8;
+        while (n-- && row < rows) {
+            g_char(d, col, row, page, al, (u8)r->ebx);
+            if (++col >= cols) { col = 0; row++; }
+        }
+        d->g->gc[3] = 0;
+        d->g->seq[2] = 0x0F;
+        break;
+    }
+    case 0x0C: {                        /* a pixel */
+        u32 x = r->ecx & 0xFFFF, y = r->edx & 0xFFFF;
+        u32 off = page_base(d->vm, (r->ebx >> 8) & 0xFF) + y * bda16(d->vm, 0x4A) + (x >> 3);
+        pl_fill(d, off, (u8)(0x80 >> (x & 7)), al & 0x8F);
+        break;
+    }
+    case 0x0D: {                        /* a pixel's colour */
+        u32 x = r->ecx & 0xFFFF, y = r->edx & 0xFFFF, p;
+        u32 off = (page_base(d->vm, (r->ebx >> 8) & 0xFF) + y * bda16(d->vm, 0x4A) + (x >> 3)) & 0xFFFF;
+        u8 c = 0;
+        for (p = 0; p < 4; p++) if (d->plin[p][off] & (0x80 >> (x & 7))) c |= (u8)(1u << p);
+        SETLO(r->eax, c);
+        break;
+    }
+    case 0x0E:
+        if (al == 7) return 0;          /* the bell: the BIOS's */
+        g_teletype(d, al, (u8)r->ebx);
+        d->g->gc[3] = 0;
+        d->g->seq[2] = 0x0F;
+        break;
+    default:
+        return 0;
+    }
+    planar_map(d);
+    return 1;
 }
 
 /* ---- a windowed VM's VGA registers (the user's report, 2026-12-01: in a
@@ -428,7 +1037,11 @@ u32 vdd_io(u32 port, int out, u32 data)
         if (out) g->seq_i = v;
         return out ? data : g->seq_i;
     case 0x3C5:
-        if (out) { if (g->seq_i < sizeof g->seq) g->seq[g->seq_i] = v; return data; }
+        if (out) {
+            if (g->seq_i < sizeof g->seq) g->seq[g->seq_i] = v;
+            if (g->seq_i == 2 || g->seq_i == 4) planar_map(d);
+            return data;
+        }
         return g->seq_i < sizeof g->seq ? g->seq[g->seq_i] : 0xFF;
     case 0x3C6:
         if (out) g->dac_mask = v;
@@ -460,7 +1073,11 @@ u32 vdd_io(u32 port, int out, u32 data)
         if (out) g->gc_i = v;
         return out ? data : g->gc_i;
     case 0x3CF:
-        if (out) { if (g->gc_i < sizeof g->gc) g->gc[g->gc_i] = v; return data; }
+        if (out) {
+            if (g->gc_i < sizeof g->gc) g->gc[g->gc_i] = v;
+            if (g->gc_i != 2 && g->gc_i != 7) planar_map(d);
+            return data;
+        }
         return g->gc_i < sizeof g->gc ? g->gc[g->gc_i] : 0xFF;
     case 0x3D4:
         if (out) g->crtc_i = v;
@@ -596,7 +1213,13 @@ static void vdd_focus_now(struct vm *v)
     if (v == &sysvm) {
         if (saved_sys) vga_restore(saved_sys);
         vm_event(&sysvm, notify_sys, (void *)0x4002);
-    } else if ((s = save_of(v, 0)) != NULL && s->valid) {
+    } else if ((s = save_of(v, 0)) != NULL && s->windowed && !s->valid && is_planar(s->g) && s->plin[0]) {
+        /* windowed since it started, now in a planar graphics mode: its
+         * registers and planes are its state (from_ram) */
+        s->valid = 1;
+        from_ram(s);
+        vm_event(v, restore_ev, s);
+    } else if (s && s->valid) {
         from_ram(s);
         if (was == &sysvm)              /* (Windows' mode may be a Super VGA one) */
             vm_event(v, restore_ev, s);
@@ -731,6 +1354,12 @@ void vdd_tick(void)
         int mem, cur;
         u32 nb;
         if (!d->windowed || d->pending || !d->vm->id || d->vm->ended) continue;
+        if (d->amap != AMAP_TEXT) {
+            /* graphics: a page of a plane written, or a new mode */
+            planar_harvest(d);
+            if (d->gdirty || d->gfull) d->pending = shell_display_changed(d->vm, 0);
+            continue;
+        }
         nb = text_bytes(d, NULL, NULL);
         mem = !d->shadow_ok || d->shadow_bytes != nb;
         if (!mem && d->win_dirty) {
@@ -833,6 +1462,18 @@ int vdd_api(struct cregs *r)
     switch (AX(r)) {
     case 0x0001:                        /* Get_Mem: the planes' linear addresses */
         if (!d || !d->windowed) return 0;
+        if (d->amap != AMAP_TEXT) {
+            /* graphics: the four planes, each 0A000h bytes (Windows 3.1
+             * for mode 12h, GR3's records) */
+            u32 *m = (u32 *)b, p;
+            planar_harvest(d);
+            for (p = 0; p < 4; p++) { m[p] = (u32)d->plin[p]; m[5 + p] = 0xA000; }
+            m[4] = 0;
+            m[9] = (u32)d->zero;
+            SETW(r->ecx, 0x28);
+            r->eflags &= ~EFL_CF;
+            return 1;
+        }
         {
             u32 *m = (u32 *)b;
             m[0] = (u32)text_of(d);
@@ -864,7 +1505,7 @@ int vdd_api(struct cregs *r)
             /* the cursor's first and last scan lines as the VGA has them
              * (CRTC 0Ah, 0Bh: Windows 3.1 0Dh, 0Eh for the MS-DOS Prompt,
              * whose BIOS data has the CGA-style 06h, 07h) */
-            if (d && d->valid) {
+            if (d && (d->valid || d->amap != AMAP_TEXT)) {
                 *(u16 *)(b + 8) = d->g->crtc[0x0A] & 0x1F;
                 *(u16 *)(b + 10) = d->g->crtc[0x0B] & 0x1F;
             } else {
@@ -872,7 +1513,7 @@ int vdd_api(struct cregs *r)
                 *(u16 *)(b + 10) = shape & 0xFF;
             }
             for (i = 0; i < 16; i++)
-                b[12 + i] = d && d->valid ? d->g->attr[i] : (u8)(i < 8 ? (i == 6 ? 0x14 : i) : i + 0x30);
+                b[12 + i] = d && (d->valid || d->amap != AMAP_TEXT) ? d->g->attr[i] : (u8)(i < 8 ? (i == 6 ? 0x14 : i) : i + 0x30);
         }
         SETW(r->ecx, 0x1C);
         r->eflags &= ~EFL_CF;
@@ -887,6 +1528,26 @@ int vdd_api(struct cregs *r)
          * word 0; the first answer after the window opens: everything (38h,
          * AX and BX FFFFh); ECX 5 with a memory change, else 4; EDX 0Ch */
         if (!d || !d->windowed) return 0;
+        if (d->amap != AMAP_TEXT) {
+            /* graphics (Windows 3.1, GR3: the count the 4 KB pages of a
+             * plane, 0Ah for mode 12h, and a bit for each at +4): the
+             * pages written since Clear_Mod, all of them the first time
+             * and after a mode set */
+            u32 np = (planar_bytes(d) + 0xFFF) >> 12, all = (1u << np) - 1;
+            u16 flags;
+            planar_harvest(d);
+            d->gseen = d->gfull ? all : d->gdirty & all;
+            flags = d->gfull ? 0x38 : d->gseen ? 0x10 : 0;
+            SETW(r->eax, 0xFFFF);
+            SETW(r->ebx, d->gfull ? 0xFFFF : 0);
+            *(u16 *)b = flags;
+            *(u16 *)(b + 2) = (u16)np;
+            *(u32 *)(b + 4) = d->gseen;
+            SETW(r->ecx, (flags & 0x10) ? 5 : 4);
+            SETW(r->edx, 0x000C);
+            r->eflags &= ~EFL_CF;
+            return 1;
+        }
         {
             u8 *t = text_of(d);
             u16 flags = 0;
@@ -951,6 +1612,14 @@ int vdd_api(struct cregs *r)
         return 1;
     case 0x0004:                        /* Clear_Mod */
         if (!d || !d->windowed) return 0;
+        if (d->amap != AMAP_TEXT) {
+            d->gdirty &= ~d->gseen;
+            d->gseen = 0;
+            d->gfull = 0;
+            d->pending = 0;
+            r->eflags &= ~EFL_CF;
+            return 1;
+        }
         {
             u32 bytes = d->seen_ok ? d->seen_bytes : text_bytes(d, NULL, NULL);
             if (!d->shadow) d->shadow = kmalloc(TEXT_MAX);

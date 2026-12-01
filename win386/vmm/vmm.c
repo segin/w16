@@ -1125,6 +1125,7 @@ static void software_int(struct cregs *r, int vec)
     if (vm_trace && cur_vm != &sysvm) trace("[%d:%x/%x b%x %x:%x]", cur_vm->id, vec, r->eax & 0xFFFF, r->ebx & 0xFFFF, r->cs, r->eip);
     if ((r->eflags & EFL_VM) && vxd_v86_int_hooks(r, vec)) return;  /* a device serviced it */
     if (r->eflags & EFL_VM) {
+        if (vec == 0x10 && cur_vm != &sysvm && vdd_int10(r)) return;  /* a windowed VM's (vdd.c) */
         if (vec == 0x2F && int2f_v86(r)) return;
         if (vec == 0x2F && v86mm_int2f(r)) return;     /* a DOS VM's XMS driver */
         if (vec == 0x67 && cur_vm != &sysvm && v86mm_ems(r)) return;   /* its EMS */
@@ -1446,7 +1447,9 @@ void __cdecl trap(struct tframe *f)
             v86_reflect(r, 6);
     } else if (vec < 32) {
         if (r->eflags & EFL_VM) {
-            if (vec == 14 && memsvc_page_fault(get_cr2(), f->err, NULL))
+            if (vec == 14 && vdd_page_fault(r, get_cr2(), f->err))
+                ;                       /* a windowed VM's plane memory (vdd.c) */
+            else if (vec == 14 && memsvc_page_fault(get_cr2(), f->err, NULL))
                 ;                       /* a hooked page (Hook_V86_Page) */
             else if (vxd_v86_fault(r, vec, f->err))
                 ;                       /* a device's handler (Hook_V86_Fault) */

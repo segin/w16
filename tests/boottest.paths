@@ -117,6 +117,9 @@ ole/olesvr/             =build/dos/OLESVR.DLL olesvr
 win386/                 =build/win386/WIN386.EXE win386* k386* dosx* vsd vdmad memsvc vmprobe msvc* cvdos msquery
 win386/                 faultbox bigmem vmtasksoak vmtaskinst alttabdos exittree installers win32s atm acroread w32m w32s7zip
 winoa386/               =build/dos/WINOA386.MOD win386woa win386woamenu win386dos* win386switch win386two win386exitbox cvdos alttabdos
+tests/scripts/input/dosbox386m*.txt win386woamenu
+tests/scripts/input/dosbox386font.txt win386woamenu
+tests/scripts/input/dosbox386gfx.txt win386woamenu
 winoldap/               =build/dos/WINOLDAP.MOD winoldap* woa* dswapfail swap* kbdwoados vgawoados sysdrvwoados alttabdos winprompt
 win87em/                =build/dos/WIN87EM.DLL fp286 acroread atm
 

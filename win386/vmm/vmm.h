@@ -418,6 +418,8 @@ void vdd_window(struct vm *v, int on);   /* SHELL: windowed or full screen */
 int vdd_virtual_io(struct vm *v);       /* its VGA ports are the VDD's (windowed) */
 void vdd_trap_bits(struct vm *v);
 u32 vdd_io(u32 port, int out, u32 data);
+int vdd_page_fault(struct cregs *r, u32 lin, u32 err);   /* a windowed VM's plane memory: emulated */
+int vdd_int10(struct cregs *r);         /* a windowed VM's INT 10h: 1 if the VDD did it */
 void vdd_tick(void);
 int shell_display_changed(struct vm *v, int cursor);
 #define SEL_FLAT7B  0x7B            /* SHELL's flat selector (its function 9; GDT index 15) */
