@@ -226,12 +226,17 @@ System VM); the keys stay Windows' while the window is moved or sized;
 w16's SHELL: function 7's Exclusive/Background bits, 6's priorities
 (AX background, CX foreground), 12h (end the program).
 
+Test run 2026-12-01 (29f4fe7 + the Mark commit, after a rebase on
+master 5a9a2bd): make test pass; the 77 cases tools/cases.py picks,
+0 failures.
+
 **Left (stage 2 and found on the way)**, in order:
-1. Mark (BeginSelection, KeySelection, AdjustInitEndPt, MakeSelctRect,
-   InvertSelection: the sequences in docs/notes/grabber-handover.md
-   "Call sequences"), Copy (RenderSelection -> SetClipboardData:
-   CF_OEMTEXT, a bitmap in graphics), the mouse in Mark mode; SHELL status
-   bit 10h while marking (function 7 with 14h, and 4 around the menu).
+1. Mark and Copy by keyboard: done (2026-12-01, part `mark` of
+   win386woamenu, 0 pixels). Left: the mouse in Mark mode (and whether a
+   drag starts marking outside it), Shift+End/Page and Ctrl keys while
+   marking (3.1's answer not observed), scrolling to keep the block in
+   view, SHELL status 4 around the menu while marking (3.1 does it),
+   the clipboard compared (CB1's log: add it to the case).
 2. Paste: caption "Paste TITLE"; SHELL function 0Fh (EAX 0, ECX 18h, ESI
    1Ch for 3 lines of 7 characters; the buffer's format is to be found:
    run woamark2.txt with -s and dump ES:EDI/ESI in shell.c's trace); w16's
