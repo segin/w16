@@ -68,6 +68,14 @@ extern DWORD __far __pascal GetDisplayUpd(LPEPS, WORD, DWORD);      /* 18 */
 extern DWORD __far __pascal GrbGetTextColor(LPEPS, DWORD);          /* 21 */
 extern void  __far __pascal GrbUnLockApp(LPEPS);                    /* 22 */
 extern DWORD __far __pascal TranslateWinToFScreen(LPEPS);           /* 23 */
+extern DWORD __far __pascal BeginSelection(LPEPS, int, int);       /* 3: (Y, X) */
+extern DWORD __far __pascal KeySelection(LPEPS, int, int);         /* 4: (start/end, way) */
+extern DWORD __far __pascal MakeSelctRect(LPEPS, int, int);        /* 5: (Y, X) */
+extern DWORD __far __pascal InvertSelection(LPEPS);                /* 6 */
+extern DWORD __far __pascal RenderSelection(LPEPS, WORD, DWORD);   /* 7 */
+extern void  __far __pascal ConsSelecRec(LPEPS);                   /* 8 */
+extern void  __far __pascal EndSelection(LPEPS);                   /* 9 */
+extern DWORD __far __pascal AdjustInitEndPt(LPEPS, int, int);      /* 17: (Y, X) */
 
 #define WM_SHELL_HOTKEY 0x414
 #define WM_SHELL_FAULT  0x41B          /* a fault ended the VM (wParam 4: #GP) */
@@ -924,10 +932,134 @@ static void track_cursor(void)
    a row, Left and Right a column, Page Up and Page Down a page down,
    Home and End to the left and right end; Ctrl changes nothing; Esc
    ends it) ---- */
+/* ---- Edit > Mark and Copy (3.1's calls of the grabber, GR3: docs/notes/
+   grabber-handover.md "Call sequences"): Mark is BeginSelection at the
+   window's corner and CursorOff, a block cursor (WINOA386 inverts the
+   cells itself: the grabber's InvertSelection only answers); an arrow
+   moves it (KeySelection with 0, EndSelection, BeginSelection there);
+   Shift and an arrow marks (KeySelection with 1, AdjustInitEndPt the
+   first time, the old block inverted back, ConsSelecRec, MakeSelctRect,
+   the new block inverted); Enter copies (RenderSelection(-1, 0) gives
+   the clipboard's format and data: CF_OEMTEXT, a bitmap in graphics),
+   then ConsSelecRec, the block inverted back, EndSelection, CursorOn.
+   SHELL's status gets 10h while marking (3.1: function 6 with AX 0, CX
+   FFFFh, then 7 with 14h; 4 again after) ---- */
+static int mk_x0, mk_y0, mk_x1, mk_y1;  /* the anchor and the end cell's corner, screen pixels */
+static BOOL mk_shown;
+
+static void mk_invert(void)
+{
+    HDC dc;
+    RECT r;
+    int cw = cell_w(), ch = cell_h();
+    r.left = (mk_x0 < mk_x1 ? mk_x0 : mk_x1) - (int)eps.ColOrg;
+    r.top = (mk_y0 < mk_y1 ? mk_y0 : mk_y1) - (int)eps.RowOrg;
+    r.right = (mk_x0 > mk_x1 ? mk_x0 : mk_x1) + cw - (int)eps.ColOrg;
+    r.bottom = (mk_y0 > mk_y1 ? mk_y0 : mk_y1) + ch - (int)eps.RowOrg;
+    dc = GetDC(hwnd);
+    InvertRect(dc, &r);
+    ReleaseDC(hwnd, dc);
+    mk_shown = !mk_shown;
+}
+
+static void mk_status(BOOL on)
+{
+    shell_call(6, 0, vm, 0xFFFF, (DWORD)(WORD)hwnd, (DWORD)(WORD)&cblk);
+    shell_call(7, (on ? 0x10 : 0) | (windowed ? 0x04 : 0) | (cblk.flags[0] & 0x03), vm, 0,
+               (DWORD)(WORD)hwnd, (DWORD)(WORD)&cblk);
+}
+
+static void mark_begin(void)
+{
+    DWORD p;
+    mk_shown = FALSE;
+    mk_x0 = mk_x1 = (int)eps.ColOrg / cell_w() * cell_w();
+    mk_y0 = mk_y1 = (int)eps.RowOrg / cell_h() * cell_h();
+    p = BeginSelection(&eps, mk_y0, mk_x0);
+    (void)p;
+    CursorOff(&eps);
+    mk_invert();
+    mk_status(TRUE);
+}
+
+static void mark_end(BOOL copy)
+{
+    if (copy) {
+        DWORD r = RenderSelection(&eps, 0xFFFF, 0);
+        if (LOWORD(r) && OpenClipboard(hwnd)) {
+            EmptyClipboard();
+            SetClipboardData(HIWORD(r), (HANDLE)LOWORD(r));
+            CloseClipboard();
+        }
+    }
+    ConsSelecRec(&eps);
+    InvertSelection(&eps);
+    if (mk_shown)
+        mk_invert();
+    EndSelection(&eps);
+    CursorOn(&eps);
+    mk_status(FALSE);
+}
+
+static void mark_key(WORD vk)
+{
+    int way;
+    DWORD p;
+    BOOL shift = GetKeyState(VK_SHIFT) < 0;
+    switch (vk) {
+    case VK_RIGHT: way = 0; break;
+    case VK_LEFT: way = 1; break;
+    case VK_DOWN: way = 2; break;
+    case VK_UP: way = 3; break;
+    default: return;
+    }
+    if (!shift) {
+        p = KeySelection(&eps, 0, way);
+        if (mk_shown)
+            mk_invert();
+        EndSelection(&eps);
+        mk_x0 = mk_x1 = LOWORD(p);
+        mk_y0 = mk_y1 = HIWORD(p);
+        BeginSelection(&eps, mk_y0, mk_x0);
+        selection = FALSE;
+        mk_invert();
+        return;
+    }
+    p = KeySelection(&eps, 1, way);
+    if (!selection)
+        AdjustInitEndPt(&eps, mk_y0, mk_x0);
+    InvertSelection(&eps);
+    if (mk_shown)
+        mk_invert();
+    ConsSelecRec(&eps);
+    /* the end point the grabber gives is the far corner of the end cell */
+    mk_x1 = (int)LOWORD(p) - cell_w();
+    mk_y1 = (int)HIWORD(p) - cell_h();
+    if (!selection) {
+        mk_x1 = mk_x0 + (way == 0 ? cell_w() : way == 1 ? -cell_w() : 0);
+        mk_y1 = mk_y0 + (way == 2 ? cell_h() : way == 3 ? -cell_h() : 0);
+    }
+    if (mk_x1 < 0) mk_x1 = 0;
+    if (mk_y1 < 0) mk_y1 = 0;
+    if (mk_x1 > scrw - cell_w()) mk_x1 = scrw - cell_w();
+    if (mk_y1 > scrh - cell_h()) mk_y1 = scrh - cell_h();
+    MakeSelctRect(&eps, mk_y1 + cell_h(), mk_x1 + cell_w());
+    InvertSelection(&eps);
+    mk_invert();
+    selection = TRUE;
+}
+
+static void end_mode_copy(BOOL copy)
+{
+    if (emode == EM_MARK)
+        mark_end(copy);
+}
+
 static void end_mode(void)
 {
     if (emode == EM_NONE)
         return;
+    end_mode_copy(FALSE);
     emode = EM_NONE;
     selection = FALSE;
     set_caption();
@@ -959,6 +1091,21 @@ static void begin_mode(int m)
     set_caption();
     if (running && !ended && windowed && focused != sysvm)
         focus(sysvm, 0);                /* the keys to the window */
+    if (m == EM_MARK)
+        mark_begin();
+}
+
+/* Copy (Enter in Mark mode, or Edit > Copy) */
+static void copy_mark(void)
+{
+    if (emode != EM_MARK)
+        return;
+    end_mode_copy(TRUE);
+    emode = EM_NONE;
+    selection = FALSE;
+    set_caption();
+    if (running && !ended && windowed && GetActiveWindow() == hwnd)
+        focus(vm, 0);
 }
 
 /* the VM's program ended by the user (Settings' Terminate, Close with
@@ -1133,6 +1280,8 @@ static BOOL sys_command(WPARAM wp)
         if (windowed) begin_mode(EM_SCROLL);
         return TRUE;
     case IDM_COPY:
+        copy_mark();
+        return TRUE;
     case IDM_PASTE:
     case IDM_FONTS:
         return TRUE;                    /* (stage 2) */
@@ -1209,8 +1358,13 @@ LRESULT FAR PASCAL WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             scroll_key(wp);
             return 0;
         }
-        if (emode == EM_MARK && wp == VK_ESCAPE) {
-            end_mode();
+        if (emode == EM_MARK) {
+            if (wp == VK_ESCAPE)
+                end_mode();
+            else if (wp == VK_RETURN)
+                copy_mark();
+            else
+                mark_key(wp);
             return 0;
         }
         break;
