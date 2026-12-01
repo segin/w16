@@ -62,8 +62,12 @@ static OLESTATUS wait_for(LPOLEOBJECT o, OLESTATUS st)
     if (st != OLE_WAIT_FOR_RELEASE)
         return st;
     while (OleQueryReleaseStatus(o) == OLE_BUSY) {
-        if (!GetMessage(&m, NULL, 0, 0))
+        if (!GetMessage(&m, NULL, 0, 0)) {
+            /* WM_QUIT is the main loop's: put it back (an outside
+               audit, H10) */
+            PostQuitMessage(m.wParam);
             break;
+        }
         TranslateMessage(&m);
         DispatchMessage(&m);
     }
@@ -168,11 +172,35 @@ void ole_rename(LPCSTR path)
         OleRenameClientDoc(doc, path);
 }
 
+/* Before a save: the front card's embedded object open in its server.
+   3.1 asks "Update Embedded object?" (string 777; Yes, No, Cancel, no
+   icon) after the file's name is chosen and before it writes (an
+   outside audit, M2; w16 wrote at once and the open object made the save
+   fail). FALSE: Cancel, no save. */
+BOOL ole_update_open(void)
+{
+    int r;
+    if (g_pic.kind != PIC_OBJECT || !g_pic.obj || g_pic.otype != 0 ||
+        OleQueryOpen(g_pic.obj) != OLE_OK)
+        return TRUE;
+    r = msg_box(IDS_UPDATEEMB, NULL, MB_YESNOCANCEL);
+    if (r == IDCANCEL)
+        return FALSE;
+    if (r == IDYES) {
+        wait_for(g_pic.obj, OleUpdate(g_pic.obj));
+        g_carddirty = TRUE;
+    }
+    return TRUE;
+}
+
 void ole_saved(void)
 {
     if (doc)
         OleSavedClientDoc(doc);
 }
+
+/* a name no object of ours has ("Object #-1"), for a moment */
+#define TEMP_ID     0xFFFFFFFFul
 
 /* the name an object gets: "Object #n" (string 776) */
 static LPSTR obj_name(DWORD id)
@@ -239,6 +267,7 @@ BOOL ole_load(HFILE f, PICTURE *p, DWORD FAR *pos)
 {
     STREAM st;
     OLESTATUS r;
+    DWORD end;
     st.s.lpstbl = &stream_vtbl;
     st.f = f;
     _llseek(f, *pos, 0);
@@ -247,13 +276,17 @@ BOOL ole_load(HFILE f, PICTURE *p, DWORD FAR *pos)
         _llseek(f, *pos, 0);
         r = OleLoadFromStream(&st.s, s_static, &client, doc, obj_name(p->id), &p->obj);
     }
+    /* where the stream ended, before messages are dispatched: something
+       done meanwhile may move the file's position (an outside audit,
+       H10) */
+    end = _llseek(f, 0, 1);
     if (r == OLE_WAIT_FOR_RELEASE)
         r = wait_for(p->obj, r);
     if (r != OLE_OK || !p->obj) {
         p->obj = NULL;
         return FALSE;
     }
-    *pos = _llseek(f, 0, 1);
+    *pos = end;
     p->kind = PIC_OBJECT;
     return TRUE;
 }
@@ -360,11 +393,15 @@ void ole_draw(PICTURE *p, HDC dc, RECT *r)
         OleDraw(p->obj, dc, r, NULL, NULL);
 }
 
+/* The picture no longer holds the object before the release is waited
+   for: messages dispatched meanwhile (a paint, a command) must not draw
+   or release it again (an outside audit, H10). */
 void ole_free(PICTURE *p)
 {
-    if (p->obj)
-        wait_for(p->obj, OleRelease(p->obj));
-    p->obj = NULL;
+    LPOLEOBJECT o = p->obj;
+    p->obj = NULL;                      /* ole_draw draws nothing now */
+    if (o)
+        wait_for(o, OleRelease(o));
 }
 
 BOOL ole_clone(PICTURE *from, PICTURE *to)
@@ -379,13 +416,15 @@ BOOL ole_clone(PICTURE *from, PICTURE *to)
     return TRUE;
 }
 
-void ole_copy(PICTURE *p)
+BOOL ole_copy(PICTURE *p)
 {
+    BOOL ok;
     if (!OpenClipboard(g_frame))
-        return;
+        return FALSE;
     EmptyClipboard();
-    OleCopyToClipboard(p->obj);
+    ok = OleCopyToClipboard(p->obj) == OLE_OK;
     CloseClipboard();
+    return ok;
 }
 
 void ole_activate(PICTURE *p, int verb)
@@ -431,19 +470,33 @@ static BOOL new_object(LPOLEOBJECT o, DWORD id)
     return TRUE;
 }
 
+/* how to paste: as the clipboard offers (an object if it can be one,
+   else a picture), as a link, or as a picture (a static object) */
+#define PASTE_AUTO      0
+#define PASTE_LINK      1
+#define PASTE_STATIC    2
+
+static BOOL paste_as(int how);
+
 BOOL ole_paste(BOOL link)
 {
+    return paste_as(link ? PASTE_LINK : PASTE_AUTO);
+}
+
+static BOOL paste_as(int how)
+{
     LPOLEOBJECT o = NULL;
-    OLESTATUS st;
+    OLESTATUS st = OLE_ERROR_GENERIC;
     DWORD id = g_lastobj;
     if (!OpenClipboard(g_frame)) {
         msg_box(IDS_NOCLIP, NULL, MB_OK | MB_ICONEXCLAMATION);
         return FALSE;
     }
-    if (link)
+    if (how == PASTE_LINK)
         st = OleCreateLinkFromClip(s_stdfile, &client, doc, obj_name(id), &o, olerender_draw, 0);
     else {
-        st = OleCreateFromClip(s_stdfile, &client, doc, obj_name(id), &o, olerender_draw, 0);
+        if (how == PASTE_AUTO)
+            st = OleCreateFromClip(s_stdfile, &client, doc, obj_name(id), &o, olerender_draw, 0);
         if (st != OLE_OK && st != OLE_WAIT_FOR_RELEASE)
             st = OleCreateFromClip(s_static, &client, doc, obj_name(id), &o, olerender_draw, 0);
     }
@@ -546,6 +599,9 @@ void ole_insert(void)
 
 /* ---- Links ---- */
 
+#define LINKS_ACTIVATE  2               /* DialogBox's results */
+#define LINKS_EDIT      3
+
 BOOL CALLBACK __export LinksDlgProc(HWND d, UINT msg, WPARAM wp, LPARAM lp)
 {
     (void)lp;
@@ -575,15 +631,22 @@ BOOL CALLBACK __export LinksDlgProc(HWND d, UINT msg, WPARAM wp, LPARAM lp)
             return TRUE;
         case IDC_ACTIVATE:
         case IDC_EDITLINK:
-            EndDialog(d, TRUE);
-            ole_activate(&g_pic, wp == IDC_EDITLINK ? 1 : 0);
+            /* activated once the dialog is gone (ole_links): 3.1's
+               "Link unavailable." comes with the Link dialog closed
+               (Cardfile audit, M8) */
+            EndDialog(d, wp == IDC_EDITLINK ? LINKS_EDIT : LINKS_ACTIVATE);
             return TRUE;
         case IDC_CANCELLINK:
             {
+                /* the static copy is made under a name of its own (an
+                   object's name is unique in its document, SDK
+                   OleObjectConvert; an outside audit, H9), and takes the
+                   link's once the link is gone */
                 LPOLEOBJECT o = NULL;
                 if (wait_for(g_pic.obj, OleObjectConvert(g_pic.obj, s_static, &client, doc,
-                                                         obj_name(g_pic.id), &o)) == OLE_OK && o) {
+                                                         obj_name(TEMP_ID), &o)) == OLE_OK && o) {
                     ole_free(&g_pic);
+                    OleRename(o, obj_name(g_pic.id));
                     g_pic.obj = o;
                     g_pic.otype = 2;
                     g_carddirty = TRUE;
@@ -604,32 +667,89 @@ BOOL CALLBACK __export LinksDlgProc(HWND d, UINT msg, WPARAM wp, LPARAM lp)
 void ole_links(void)
 {
     FARPROC p;
+    int r;
     if (g_pic.kind != PIC_OBJECT || g_pic.otype != 1)
         return;
     p = MakeProcInstance((FARPROC)LinksDlgProc, g_hinst);
-    DialogBox(g_hinst, MAKEINTRESOURCE(IDD_LINKS), g_frame, (DLGPROC)p);
+    r = DialogBox(g_hinst, MAKEINTRESOURCE(IDD_LINKS), g_frame, (DLGPROC)p);
     FreeProcInstance(p);
+    if (r == LINKS_ACTIVATE || r == LINKS_EDIT)
+        ole_activate(&g_pic, r == LINKS_EDIT ? 1 : 0);
 }
 
 /* ---- Paste Special ---- */
 
+static BOOL reg_text(LPCSTR key, char *out, int size);
+
+/* a type for the list, with what pasting it makes */
+static void ps_add(HWND d, LPCSTR name, int how)
+{
+    int i = (int)SendDlgItemMessage(d, IDC_TYPELIST, LB_ADDSTRING, 0, (LPARAM)name);
+    if (i >= 0)
+        SendDlgItemMessage(d, IDC_TYPELIST, LB_SETITEMDATA, i, how);
+}
+
+/* Observed on 3.1 (Cardfile audit, M7): with an embedded Paintbrush
+   picture copied, the list is "Paintbrush Picture Object" (the class's
+   name and string 783), "Picture"; Source: the class's name, then the
+   owner's document and item. "Picture" pasted makes a static object of
+   the metafile (class METAFILEPICT); w16 pasted the object whatever was
+   chosen. UNVERIFIED: "Bitmap" when a metafile is offered too (OLECLI's
+   static object takes the metafile first), and how document and item
+   are joined (here: one after the other). */
 BOOL CALLBACK __export PasteSpecialDlgProc(HWND d, UINT msg, WPARAM wp, LPARAM lp)
 {
     (void)lp;
     switch (msg) {
     case WM_INITDIALOG:
-        if (ole_can_paste())
-            SendDlgItemMessage(d, IDC_TYPELIST, LB_ADDSTRING, 0, (LPARAM)(LPSTR)load_str(IDS_OBJECT));
+        {
+            char name[80], obj[120];
+            name[0] = 0;
+            if (OpenClipboard(d)) {
+                HGLOBAL h = GetClipboardData(RegisterClipboardFormat("OwnerLink"));
+                LPSTR p = h ? GlobalLock(h) : NULL;
+                if (p) {
+                    DWORD size = GlobalSize(h);
+                    WORD n = size < 0xFFFFul ? (WORD)size : 0xFFFF, a, b;
+                    a = s_nlen(p, n);           /* class \0 document \0 item \0 */
+                    b = a < n ? a + 1 + s_nlen(p + a + 1, n - a - 1) : a;
+                    if (!reg_text(p, name, sizeof name))
+                        s_cpy(name, p, sizeof name);
+                    SetDlgItemText(d, IDC_PSSOURCE, name);
+                    if (b < n) {
+                        s_cpy(obj, p + a + 1, sizeof obj);
+                        s_cat(obj, p + b + 1, sizeof obj);
+                        SetDlgItemText(d, IDC_PSITEM, obj);
+                    }
+                    GlobalUnlock(h);
+                }
+                CloseClipboard();
+            }
+            if (ole_can_paste()) {
+                s_cpy(obj, name, sizeof obj);
+                if (obj[0])
+                    s_cat(obj, " ", sizeof obj);
+                s_cat(obj, load_str(IDS_OBJECT), sizeof obj);
+                ps_add(d, obj, PASTE_AUTO);
+            }
+        }
         if (IsClipboardFormatAvailable(CF_BITMAP))
-            SendDlgItemMessage(d, IDC_TYPELIST, LB_ADDSTRING, 0, (LPARAM)(LPSTR)load_str(IDS_BITMAP));
+            ps_add(d, load_str(IDS_BITMAP), PASTE_STATIC);
         if (IsClipboardFormatAvailable(CF_METAFILEPICT))
-            SendDlgItemMessage(d, IDC_TYPELIST, LB_ADDSTRING, 0, (LPARAM)(LPSTR)load_str(IDS_PICTURE));
+            ps_add(d, load_str(IDS_PICTURE), PASTE_STATIC);
         SendDlgItemMessage(d, IDC_TYPELIST, LB_SETCURSEL, 0, 0);
         EnableWindow(GetDlgItem(d, IDC_PSLINK), ole_can_link());
         return TRUE;
     case WM_COMMAND:
-        if (wp == IDC_PSPASTE || wp == IDC_PSLINK || wp == IDOK) {
-            EndDialog(d, wp == IDC_PSLINK ? 2 : 1);
+        if (wp == IDC_PSLINK) {
+            EndDialog(d, 1 + PASTE_LINK);
+            return TRUE;
+        }
+        if (wp == IDC_PSPASTE || wp == IDOK) {
+            int i = (int)SendDlgItemMessage(d, IDC_TYPELIST, LB_GETCURSEL, 0, 0);
+            int how = i >= 0 ? (int)SendDlgItemMessage(d, IDC_TYPELIST, LB_GETITEMDATA, i, 0)
+                             : PASTE_AUTO;
+            EndDialog(d, 1 + how);
             return TRUE;
         }
         if (wp == IDCANCEL) {
@@ -646,7 +766,7 @@ void ole_paste_special(void)
     FARPROC p = MakeProcInstance((FARPROC)PasteSpecialDlgProc, g_hinst);
     int r = DialogBox(g_hinst, MAKEINTRESOURCE(IDD_PASTESPECIAL), g_frame, (DLGPROC)p);
     FreeProcInstance(p);
-    if (r > 0 && ole_paste(r == 2)) {
+    if (r > 0 && paste_as(r - 1)) {
         g_carddirty = TRUE;
         InvalidateRect(g_edit, NULL, TRUE);
     }
@@ -660,29 +780,37 @@ static BOOL obj_class(PICTURE *p, char *cls, int size)
     static UINT owner, objlink;
     HANDLE h = NULL;
     LPSTR d;
+    OLESTATUS st;
     if (!owner) {
         owner = RegisterClipboardFormat("OwnerLink");
         objlink = RegisterClipboardFormat("ObjectLink");
     }
-    if (OleGetData(p->obj, p->otype == 1 ? objlink : owner, &h) != OLE_OK || !h)
+    st = OleGetData(p->obj, p->otype == 1 ? objlink : owner, &h);
+    /* OLE_WARN_DELETE_DATA: the data is ours to free (SDK OleGetData;
+       an outside audit, M11) */
+    if ((st != OLE_OK && st != OLE_WARN_DELETE_DATA) || !h)
         return FALSE;
     d = GlobalLock(h);
     s_cpy(cls, d, size);
     GlobalUnlock(h);
+    if (st == OLE_WARN_DELETE_DATA)
+        GlobalFree(h);
     return cls[0] != 0;
 }
 
-/* a registry value without its '&' */
+/* a registry value without its '&', read straight into out (an outside
+   audit, C4: it was read into an 80-byte buffer allowed out's size, 200
+   for a verb's menu text) */
 static BOOL reg_text(LPCSTR key, char *out, int size)
 {
     LONG n = size;
-    char t[80];
     int i, j = 0;
-    if (RegQueryValue(HKEY_CLASSES_ROOT, key, t, &n) != ERROR_SUCCESS || !t[0])
+    if (RegQueryValue(HKEY_CLASSES_ROOT, key, out, &n) != ERROR_SUCCESS || !out[0])
         return FALSE;
-    for (i = 0; t[i] && j < size - 1; i++)
-        if (t[i] != '&')
-            out[j++] = t[i];
+    out[size - 1] = 0;
+    for (i = 0; out[i]; i++)
+        if (out[i] != '&')
+            out[j++] = out[i];
     out[j] = 0;
     return TRUE;
 }
@@ -698,12 +826,17 @@ static HMENU verbs_popup;
    observed). */
 static void object_item(HMENU edit, BOOL obj)
 {
-    char cls[64], name[80], key[120], verb[40], text[200];
+    char cls[64], name[80], key[120], verb[200], text[200];
     int nverbs = 0, i;
     HMENU pop = NULL;
     if (verbs_popup) {
-        ModifyMenu(edit, EDIT_OBJECT_POS, MF_BYPOSITION | MF_STRING, IDM_OBJECT, load_str(IDS_OBJECTMENU));
-        DestroyMenu(verbs_popup);
+        /* the verbs' popup goes with its item: DeleteMenu destroys it.
+           ModifyMenu over a popup item destroys the popup too on 3.1's
+           USER (SDK, ModifyMenu), and DestroyMenu after it destroyed it
+           twice (an outside audit, H8) */
+        DeleteMenu(edit, EDIT_OBJECT_POS, MF_BYPOSITION);
+        InsertMenu(edit, EDIT_OBJECT_POS, MF_BYPOSITION | MF_STRING, IDM_OBJECT,
+                   load_str(IDS_OBJECTMENU));
         verbs_popup = NULL;
     }
     if (!obj || g_pic.otype == 2 || !obj_class(&g_pic, cls, sizeof cls) ||
@@ -750,6 +883,9 @@ static void object_item(HMENU edit, BOOL obj)
 void ole_menu(HMENU edit)
 {
     BOOL obj = !g_listview && g_pic.kind == PIC_OBJECT;
+    /* the object's verb in Picture mode only: 3.1 grays "&Object" in Text
+       mode, the object on the card or not (Cardfile audit, with C4) */
+    BOOL verbs = obj && g_picmode;
     EnableMenuItem(edit, IDM_PASTELINK, MF_BYCOMMAND |
                    (!g_listview && g_picmode && ole_can_link() ? MF_ENABLED : MF_GRAYED));
     /* grayed with an empty clipboard (dialogs scenario); UNVERIFIED: in
@@ -760,7 +896,7 @@ void ole_menu(HMENU edit)
                         ? MF_ENABLED : MF_GRAYED));
     EnableMenuItem(edit, IDM_LINKS, MF_BYCOMMAND |
                    (obj && g_pic.otype == 1 ? MF_ENABLED : MF_GRAYED));
-    object_item(edit, obj);
+    object_item(edit, verbs);
     /* Picture mode only (grayed in Text mode, enabled in Picture mode) */
     EnableMenuItem(edit, IDM_INSERTOBJECT, MF_BYCOMMAND | (!g_listview && g_picmode ? MF_ENABLED : MF_GRAYED));
 }

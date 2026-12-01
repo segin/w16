@@ -54,6 +54,9 @@ static BOOL wr_word(HFILE f, WORD w)
 
 /* ---- bodies ---- */
 
+/* set by a body read that failed for want of memory (not a bad body) */
+BOOL g_nomem;
+
 /* MGC pictures: WORD size, width, height, x, y, then the bitmap's bits
    (monochrome, rows of whole words: what GetBitmapBits gives for a
    one-plane bitmap). UNVERIFIED beyond the 3.0 files we made (CF6). */
@@ -62,18 +65,37 @@ static BOOL mgc_pic_read(HFILE f, WORD size, PICTURE *p)
     WORD hdr[4];
     HGLOBAL h;
     LPSTR bits;
+    HBITMAP bm;
     if (!f_read(f, hdr, sizeof hdr))
         return FALSE;
-    h = GlobalAlloc(GMEM_MOVEABLE, size ? size : 1);
-    if (!h)
+    /* The header must describe the bits that follow: a width and height
+       of 1 to 32767 whose rows of whole words fit in size bytes. A file
+       whose header claims 2000 x 2000 over 4 bytes made CreateBitmap read
+       past the block (an outside audit, C3); 3.1 says "This card cannot
+       be viewed. Delete the card." and shows the card empty. */
+    if (!hdr[0] || !hdr[1] || hdr[0] > 0x7FFF || hdr[1] > 0x7FFF ||
+        ((DWORD)hdr[0] + 15) / 16 * 2 * hdr[1] > size)
         return FALSE;
+    h = GlobalAlloc(GMEM_MOVEABLE, size);
+    if (!h) {
+        g_nomem = TRUE;
+        return FALSE;
+    }
     bits = GlobalLock(h);
     if (!f_read(f, bits, size)) {
         GlobalUnlock(h);
         GlobalFree(h);
         return FALSE;
     }
+    bm = CreateBitmap(hdr[0], hdr[1], 1, 1, bits);
+    GlobalUnlock(h);
+    GlobalFree(h);
+    if (!bm) {
+        g_nomem = TRUE;
+        return FALSE;
+    }
     p->kind = PIC_BITMAP;
+    p->bmp = bm;
     p->cx = hdr[0];
     p->cy = hdr[1];
     /* a 3.0 file places pictures in eighths of a character cell: a picture
@@ -81,10 +103,7 @@ static BOOL mgc_pic_read(HFILE f, WORD size, PICTURE *p)
        UNVERIFIED: reading back (convert scenario, PIC30Y.CRD) */
     p->x = MulDiv(hdr[2], g_cx, 8);
     p->y = MulDiv(hdr[3], g_cy, 8);
-    p->bmp = CreateBitmap(p->cx, p->cy, 1, 1, bits);
-    GlobalUnlock(h);
-    GlobalFree(h);
-    return p->bmp != NULL;
+    return TRUE;
 }
 
 static BOOL text_read(HFILE f, HGLOBAL FAR *text, WORD FAR *cb)
@@ -95,8 +114,10 @@ static BOOL text_read(HFILE f, HGLOBAL FAR *text, WORD FAR *cb)
         return FALSE;
     *cb = n;
     *text = GlobalAlloc(GMEM_MOVEABLE, (DWORD)n + 1);
-    if (!*text)
+    if (!*text) {
+        g_nomem = TRUE;
         return FALSE;
+    }
     t = GlobalLock(*text);
     if (!f_read(f, t, n)) {
         GlobalUnlock(*text);
@@ -109,8 +130,21 @@ static BOOL text_read(HFILE f, HGLOBAL FAR *text, WORD FAR *cb)
     return TRUE;
 }
 
-/* Read a body at pos: its text (a global block with a NUL) and picture. */
+static BOOL body_parts(HFILE f, int fmt, DWORD pos, HGLOBAL FAR *text, WORD FAR *cb, PICTURE *p);
+
+/* Read a body at pos: its text (a global block with a NUL) and picture.
+   On a failure the picture read so far is freed (an outside audit, M1:
+   a bitmap or object read before a short text was left behind). */
 BOOL body_read(HFILE f, int fmt, DWORD pos, HGLOBAL FAR *text, WORD FAR *cb, PICTURE *p)
+{
+    g_nomem = FALSE;
+    if (body_parts(f, fmt, pos, text, cb, p))
+        return TRUE;
+    pic_free(p);
+    return FALSE;
+}
+
+static BOOL body_parts(HFILE f, int fmt, DWORD pos, HGLOBAL FAR *text, WORD FAR *cb, PICTURE *p)
 {
     WORD w;
     *text = NULL;
@@ -346,10 +380,14 @@ BOOL body_text(LPCARD c, HGLOBAL FAR *text, WORD FAR *cb)
     return _llseek(f, at, 0) == (LONG)at && text_read(f, text, cb);
 }
 
+/* set when body_copy failed because a body to convert could not be read */
+static BOOL bad_body;
+
 /* Copy a body from one file to another (the same format), or convert it
    when the formats differ. */
 BOOL body_copy(HFILE from, int ffmt, DWORD pos, HFILE to, int tfmt, DWORD FAR *newpos)
 {
+    bad_body = FALSE;
     *newpos = _llseek(to, 0, 1);
     if (ffmt == tfmt) {
         DWORD n = body_len(from, ffmt, pos);
@@ -361,8 +399,10 @@ BOOL body_copy(HFILE from, int ffmt, DWORD pos, HFILE to, int tfmt, DWORD FAR *n
         BOOL ok;
         LPSTR t;
         mem_set(&pic, 0, sizeof pic);
-        if (!body_read(from, ffmt, pos, &text, &cb, &pic))
+        if (!body_read(from, ffmt, pos, &text, &cb, &pic)) {
+            bad_body = !g_nomem;
             return FALSE;
+        }
         t = GlobalLock(text);
         ok = body_write(to, tfmt, t, cb, &pic) != (DWORD)-1;
         GlobalUnlock(text);
@@ -383,6 +423,7 @@ BOOL crd_open(LPCSTR path, BOOL merge)
     WORD n, i;
     DWORD next = 0;
     int fmt;
+    BOOL cut = FALSE;
     static BYTE entry[ENTRY_SIZE];
 
     if (f == HFILE_ERROR) {
@@ -412,12 +453,29 @@ BOOL crd_open(LPCSTR path, BOOL merge)
         WORD at;
         LPCARD c;
         DWORD pos;
-        if (!f_read(f, entry, ENTRY_SIZE))
-            goto bad;
-        at = card_insert((LPCSTR)entry + 11);
-        if (at == 0xFFFF) {
-            msg_box(IDS_NOMEM, NULL, MB_OK | MB_ICONEXCLAMATION);
+        if (!f_read(f, entry, ENTRY_SIZE)) {
+            if (!merge)
+                goto bad;
+            cut = TRUE;                 /* Merge: the cards so far */
             break;
+        }
+        at = card_insert_at((LPCSTR)entry + 11, merge);
+        if (at == 0xFFFF) {
+            /* no room for the headers: the file is not taken, as 3.1
+               refuses one of more cards than it keeps ("Not enough
+               memory to perform this operation.", (Untitled)); w16 kept
+               the cards read so far, and a save then lost the rest */
+            msg_box(IDS_NOMEM, NULL, MB_OK | MB_ICONEXCLAMATION);
+            if (merge) {
+                WORD k;
+                for (k = g_ncards; k-- > 0; )
+                    if (card_hdr(k)->spare)
+                        card_remove(k);
+                if (g_cur >= g_ncards)
+                    g_cur = 0;
+            }
+            _lclose(f);
+            return FALSE;
         }
         c = card_hdr(at);
         pos = *(DWORD FAR *)(entry + 6);
@@ -434,16 +492,33 @@ BOOL crd_open(LPCSTR path, BOOL merge)
         }
     }
     if (merge) {
-        /* copy the new cards' bodies out of the merged file now */
-        WORD k;
-        for (k = 0; k < g_ncards; k++) {
+        /* Copy the new cards' bodies out of the merged file now. Observed
+           on 3.1 (an outside audit, H5): a merged file cut short in its
+           last body gave "This card cannot be viewed. Delete the card."
+           (string 261) once, and the cards before it merged, that one
+           left out; cut short in its index, the same message and no card
+           merged (their bodies were gone too). So the first card that
+           cannot be read goes, with the merged ones after it, and the
+           message is said once. w16 used to keep such cards, blank or
+           pointing into the wrong file. */
+        WORD k = 0;
+        BOOL failed = FALSE;
+        while (k < g_ncards) {
             LPCARD c = card_hdr(k);
-            if (c->spare) {
+            if (!c->spare) {
+                k++;
+            } else if (!failed && merge_body(f, c)) {
                 c->spare = 0;
-                if (!merge_body(f, c))
-                    c->where = WHERE_BLANK;
+                k++;
+            } else {
+                failed = TRUE;
+                card_remove(k);
             }
         }
+        if (g_cur >= g_ncards)
+            g_cur = 0;
+        if (failed || cut)
+            msg_box(IDS_CANTVIEW, NULL, MB_OK | MB_ICONEXCLAMATION);
         if (fmt == FMT_RRG && next > g_lastobj)
             g_lastobj = next;
         _lclose(f);
@@ -491,36 +566,56 @@ BOOL crd_has_objects(void)
 }
 
 /* Write all cards to the file f (positioned at 0) in format fmt; the
-   bodies' new offsets go to each header's newpos. */
-static BOOL write_cards(HFILE f, int fmt)
+   bodies' new offsets go to each header's newpos. Returns WC_OK,
+   WC_HEAD when the file's first bytes could not be written (no room at
+   all), WC_LATER when something failed after them, WC_VIEW when a card
+   to convert could not be read (a bad picture). */
+#define WC_OK       0
+#define WC_HEAD     1
+#define WC_LATER    2
+#define WC_VIEW     3
+
+#define BLOCK_ENTRIES   10              /* index entries written at once */
+
+static int write_cards(HFILE f, int fmt)
 {
-    static BYTE entry[ENTRY_SIZE];
+    static BYTE block[BLOCK_ENTRIES * ENTRY_SIZE];
     DWORD pos;
-    WORD i;
+    WORD i, k;
     static const BYTE blank[4] = { 0, 0, 0, 0 };
 
     if (fmt == FMT_MGC) {
         if (!f_write(f, "MGC", 3))
-            return FALSE;
+            return WC_HEAD;
     } else if (!f_write(f, "RRG", 3) || !f_write(f, &g_lastobj, 4)) {
-        return FALSE;
+        return WC_HEAD;
     }
     if (!wr_word(f, g_ncards))
-        return FALSE;
-    /* the index comes first; its offsets are filled in afterwards */
+        return WC_HEAD;
+    /* The index comes first, written as zeros now and filled in at the
+       end: written, not skipped by a seek past the end of the file,
+       which a FAT floppy in DOSBox refuses (w16's saves to B: failed) */
+    mem_set(block, 0, sizeof block);
+    for (i = 0; i < g_ncards; i += k) {
+        k = g_ncards - i < BLOCK_ENTRIES ? g_ncards - i : BLOCK_ENTRIES;
+        if (!f_write(f, block, k * ENTRY_SIZE))
+            return WC_HEAD;
+    }
     pos = (fmt == FMT_MGC ? 5 : 9) + (DWORD)g_ncards * ENTRY_SIZE;
-    if (_llseek(f, pos, 0) != (LONG)pos)
-        return FALSE;
+    if (_llseek(f, 0, 1) != (LONG)pos)
+        return WC_LATER;
     for (i = 0; i < g_ncards; i++) {
         LPCARD c = card_hdr(i);
         if (c->where == WHERE_BLANK) {
             c->newpos = _llseek(f, 0, 1);
             if (!f_write(f, blank, 4))
-                return FALSE;
+                return WC_LATER;
         } else {
             HFILE from = body_file(c);
-            if (from == HFILE_ERROR || !body_copy(from, c->fmt, c->pos, f, fmt, &c->newpos))
-                return FALSE;
+            if (from == HFILE_ERROR)
+                return WC_LATER;
+            if (!body_copy(from, c->fmt, c->pos, f, fmt, &c->newpos))
+                return bad_body ? WC_VIEW : WC_LATER;
         }
     }
     /* the object counter as it is after the bodies (conversions number
@@ -528,73 +623,139 @@ static BOOL write_cards(HFILE f, int fmt)
     if (fmt == FMT_RRG) {
         _llseek(f, 3, 0);
         if (!f_write(f, &g_lastobj, 4))
-            return FALSE;
+            return WC_LATER;
     }
     _llseek(f, fmt == FMT_MGC ? 5 : 9, 0);
-    for (i = 0; i < g_ncards; i++) {
-        LPCARD c = card_hdr(i);
-        mem_set(entry, 0, ENTRY_SIZE);
-        *(DWORD FAR *)(entry + 6) = c->newpos;
-        mem_cpy(entry + 11, c->index, INDEX_BYTES);
-        if (!f_write(f, entry, ENTRY_SIZE))
-            return FALSE;
+    for (i = 0; i < g_ncards; i += k) {
+        k = g_ncards - i < BLOCK_ENTRIES ? g_ncards - i : BLOCK_ENTRIES;
+        mem_set(block, 0, sizeof block);
+        for (pos = 0; pos < k; pos++) {
+            LPCARD c = card_hdr(i + (WORD)pos);
+            BYTE *e = block + (WORD)pos * ENTRY_SIZE;
+            *(DWORD *)(e + 6) = c->newpos;
+            mem_cpy(e + 11, c->index, INDEX_BYTES);
+        }
+        if (!f_write(f, block, k * ENTRY_SIZE))
+            return WC_LATER;
     }
-    return TRUE;
+    return WC_OK;
 }
 
-/* Save the cards to path. fmt -1: RRG if a card has an object, else MGC
-   (as the original chooses, CF2/CF6); FMT_MGC: the 3.0 format. */
-BOOL crd_save(LPCSTR path, int fmt)
-{
-    OFSTRUCT of;
-    char full[144], tmp[144];
-    HFILE f;
-    BOOL same, ok;
-    WORD i;
+/* ---- saving ----
+   Observed on Windows 3.1 (an outside audit, C2; the probes are in
+   docs/notes/cardfile-audit-triage.md): a failed save leaves the file it
+   would replace as it was. With TEMP on a full disk an in-place save
+   still works: the new file is not made in TEMP. When the new file
+   cannot be made, or not even its first bytes written (a full floppy),
+   or the old one is read-only: "Cardfile cannot save B:\X.CRD." (string
+   54, the full path) in place, and for Save As to another file string 55
+   ("... Try using the Save As command ..."). When writing fails later
+   (room for some of it), or a card cannot be read (a body cut short):
+   "Not enough disk space to save file." (26), then Save As with the
+   file's name in the box. So the new file is written beside the old one
+   under a scratch name and replaces it only once complete (a DOS
+   rename). w16 used to write it to TEMP and copy it over the old one: it
+   deleted the old one when the writing failed, and left it cut short
+   when the copy did. */
 
-    if (fmt < 0)
-        fmt = crd_has_objects() ? FMT_RRG : FMT_MGC;
-    /* is the target the file the bodies are read from? */
-    if (OpenFile(path, &of, OF_PARSE) == HFILE_ERROR) {
-        msg_box(IDS_BADNAME, path, MB_OK | MB_ICONEXCLAMATION);
+extern void FAR PASCAL DOS3Call(void);     /* KERNEL.102: INT 21h */
+
+/* DOS rename (INT 21h AH=56h): from and to in the same drive */
+static BOOL dos_rename(LPCSTR from, LPCSTR to)
+{
+    WORD fsel = SELECTOROF(from), foff = OFFSETOF(from);
+    WORD tsel = SELECTOROF(to), toff = OFFSETOF(to);
+    WORD bad = 0;
+    _asm {
+        push ds
+        push es
+        push di
+        mov dx, foff
+        mov di, toff
+        mov es, tsel
+        mov ds, fsel
+        mov ah, 56h
+        call DOS3Call
+        pop di
+        pop es
+        pop ds
+        jnc done
+        mov bad, 1
+    done:
+    }
+    return !bad;
+}
+
+/* Is the file read-only (DOS INT 21h AX=4300h, its attributes)? Opening
+   it for writing does not tell on every file system: DOSBox's FAT
+   floppy allows it. */
+static BOOL dos_readonly(LPCSTR path)
+{
+    WORD psel = SELECTOROF(path), poff = OFFSETOF(path);
+    WORD attr = 0;
+    _asm {
+        push ds
+        mov dx, poff
+        mov ds, psel
+        mov ax, 4300h
+        call DOS3Call
+        pop ds
+        jc done
+        mov attr, cx
+    done:
+    }
+    return (attr & 1) != 0;
+}
+
+/* Has the drive of path no free cluster at all (DOS INT 21h AH=36h)? 3.1
+   says it cannot save before writing anything when a floppy is full,
+   and writes (and fails part way) when one cluster is free; DOSBox's
+   FAT floppy took w16's writes on a full disk. UNVERIFIED: 3.1's exact
+   threshold. */
+static BOOL dos_disk_full(LPCSTR path)
+{
+    BYTE drive = (BYTE)(path[0] | 0x20) - 'a' + 1;
+    WORD spc = 0xFFFF, clusters = 1;
+    if (path[1] != ':')
         return FALSE;
+    _asm {
+        mov dl, drive
+        mov ah, 36h
+        call DOS3Call
+        mov spc, ax
+        mov clusters, bx
     }
-    s_cpy(full, of.szPathName, sizeof full);
-    same = g_srcpath[0] && !lstrcmpi(full, g_srcpath);
-    if (same) {
-        GetTempFileName(0, "CRD", 0, tmp);
-        f = OpenFile(tmp, &of, OF_CREATE | OF_READWRITE);
-    } else {
-        f = OpenFile(full, &of, OF_CREATE | OF_READWRITE);
-    }
-    if (f == HFILE_ERROR) {
-        msg_box(IDS_CANTSAVE2, base_name(full), MB_OK | MB_ICONEXCLAMATION);
+    return spc != 0xFFFF && clusters == 0;
+}
+
+/* a scratch name beside full: "~CRDnnnn.TMP" in its directory, unused */
+static BOOL temp_beside(const char *full, char *tmp, int size)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    OFSTRUCT of;
+    int d = OFFSETOF(base_name(full)) - OFFSETOF(full), k;
+    WORD n = (WORD)GetCurrentTime();
+    if (d + 13 > size)
         return FALSE;
+    for (k = 0; k < 256; k++, n++) {
+        mem_cpy(tmp, full, d);
+        s_cpy(tmp + d, "~CRD0000.TMP", size - d);
+        tmp[d + 4] = hex[(n >> 12) & 15];
+        tmp[d + 5] = hex[(n >> 8) & 15];
+        tmp[d + 6] = hex[(n >> 4) & 15];
+        tmp[d + 7] = hex[n & 15];
+        if (OpenFile(tmp, &of, OF_EXIST) == HFILE_ERROR)
+            return TRUE;
     }
-    ok = write_cards(f, fmt);
-    if (ok && same) {
-        /* copy the new file over the old one */
-        HFILE t;
-        DWORD n = _llseek(f, 0, 2);
-        src_close();
-        t = OpenFile(full, &of, OF_CREATE | OF_WRITE);
-        ok = t != HFILE_ERROR && _llseek(f, 0, 0) == 0 && f_copy(f, t, n);
-        if (t != HFILE_ERROR)
-            _lclose(t);
-        _lclose(f);
-        OpenFile(tmp, &of, OF_DELETE);
-    } else {
-        _lclose(f);
-        if (!ok)
-            OpenFile(full, &of, OF_DELETE);
-    }
-    if (!ok) {
-        msg_box(IDS_DISKFULL, NULL, MB_OK | MB_ICONEXCLAMATION);
-        return FALSE;
-    }
-    /* the saved file is now where the bodies are */
+    return FALSE;
+}
+
+/* the bodies are in the file just written: point the headers there */
+static void now_in(LPCSTR path, int fmt)
+{
+    WORD i;
     src_close();
-    s_cpy(g_srcpath, full, sizeof g_srcpath);
+    s_cpy(g_srcpath, path, sizeof g_srcpath);
     for (i = 0; i < g_ncards; i++) {
         LPCARD c = card_hdr(i);
         if (c->where != WHERE_BLANK) {
@@ -605,7 +766,80 @@ BOOL crd_save(LPCSTR path, int fmt)
     }
     temp_reset();
     g_fmt = fmt;
-    return TRUE;
+}
+
+/* Save the cards to path. fmt -1: RRG if a card has an object, else MGC
+   (as the original chooses, CF2/CF6); FMT_MGC: the 3.0 format. Returns
+   SAVE_OK, SAVE_FAILED (said), or SAVE_RETRY (said; the caller offers
+   Save As, as 3.1 does). */
+int crd_save(LPCSTR path, int fmt)
+{
+    OFSTRUCT of;
+    char full[144], tmp[144];
+    HFILE f;
+    BOOL same, exists;
+    int r;
+    UINT cant;
+    DWORD lastobj = g_lastobj;
+
+    if (fmt < 0)
+        fmt = crd_has_objects() ? FMT_RRG : FMT_MGC;
+    if (OpenFile(path, &of, OF_PARSE) == HFILE_ERROR) {
+        msg_box(IDS_BADNAME, path, MB_OK | MB_ICONEXCLAMATION);
+        return SAVE_FAILED;
+    }
+    s_cpy(full, of.szPathName, sizeof full);
+    /* is the target the file the bodies are read from? */
+    same = g_srcpath[0] && !lstrcmpi(full, g_srcpath);
+    cant = same ? IDS_CANTSAVE2 : IDS_CANTSAVE3;
+    /* a file there must be one we may replace (read-only: left alone) */
+    exists = OpenFile(full, &of, OF_EXIST) != HFILE_ERROR;
+    if (exists) {
+        f = dos_readonly(full) ? HFILE_ERROR : OpenFile(full, &of, OF_WRITE | OF_SHARE_DENY_NONE);
+        if (f == HFILE_ERROR) {
+            msg_box(cant, full, MB_OK | MB_ICONEXCLAMATION);
+            return SAVE_FAILED;
+        }
+        _lclose(f);
+    }
+    if (dos_disk_full(full) || !temp_beside(full, tmp, sizeof tmp) ||
+        (f = OpenFile(tmp, &of, OF_CREATE | OF_READWRITE)) == HFILE_ERROR) {
+        msg_box(cant, full, MB_OK | MB_ICONEXCLAMATION);
+        return SAVE_FAILED;
+    }
+    r = write_cards(f, fmt);
+    _lclose(f);
+    if (r == WC_OK) {
+        if (same)
+            src_close();
+        if (exists && OpenFile(full, &of, OF_DELETE) == HFILE_ERROR) {
+            r = WC_HEAD;
+        } else if (!dos_rename(tmp, full)) {
+            /* (the old file is gone: the cards stay in the new one) */
+            now_in(tmp, fmt);
+            msg_box(cant, full, MB_OK | MB_ICONEXCLAMATION);
+            return SAVE_FAILED;
+        }
+    }
+    if (r != WC_OK) {
+        OpenFile(tmp, &of, OF_DELETE);
+        g_lastobj = lastobj;            /* conversions numbered nothing */
+        if (r == WC_HEAD) {
+            msg_box(cant, full, MB_OK | MB_ICONEXCLAMATION);
+            return SAVE_FAILED;
+        }
+        if (r == WC_VIEW) {
+            /* 3.1 saving a file with a bad 3.0 picture (as 3.1, the
+               picture converted): "This card cannot be viewed. Delete
+               the card." and no file */
+            msg_box(IDS_CANTVIEW, NULL, MB_OK | MB_ICONEXCLAMATION);
+            return SAVE_FAILED;
+        }
+        msg_box(IDS_DISKFULL, NULL, MB_OK | MB_ICONEXCLAMATION);
+        return SAVE_RETRY;
+    }
+    now_in(full, fmt);
+    return SAVE_OK;
 }
 
 /* a merged card's body: from the merged file into the scratch file */
