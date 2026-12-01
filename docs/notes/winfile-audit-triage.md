@@ -199,4 +199,14 @@ ticks). 3.1's File Manager yields during a copy and a search, so its
 - New scenarios WF22 (C1, every way, the copies compared with 3.1's) and
   WF23 (directories, both error boxes, Cancel); `tests/wfobs.sh` takes
   `; mkfile:`, `; mkmany:`, `; ddrive:`, `; dosbox-x:`.
-- Runs: see the end of this note.
+- `tools/cpucheck.py` on the new WINFILE.EXE: 0 problems (286-clean).
+- Remote run on installation-05 (`tools/remote-test.sh -c master`, at
+  commit B): pmdrop ok, winfile ok (0 pixels, no fault), w16winfile
+  WF01-WF10, WF13, WF14, WF21, WF22, WF23 each within its baseline (WF22
+  and WF23 at the numbers in tests/scripts/winfile.baseline). Then the
+  host's /mnt/build filled up (1.1 TB, 100%: 427 run directories of other
+  work): make test, w16winfile WF11, WF12, WF20 and win386close died
+  writing their files, and the boot test waited on them (stopped by PID).
+  Still to run on the last commit, once the host has room: make test and
+  `tools/cases.py --changed master` (pmdrop winfile w16winfile
+  win386close).
