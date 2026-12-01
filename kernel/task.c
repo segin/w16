@@ -976,6 +976,85 @@ u16 task_boot(void)
 
 /* ---- ending a task ---- */
 
+/* Windows ends with tasks still running (a fault report, FatalExit,
+   ExitKernel without USER's ExitWindows): what each one holds in DOS
+   goes with it, as at a task's own end (task_exit_c below): the files
+   open in its PDB's handle table, and the DOS memory blocks it owns.
+   DOS ends only KERNEL's own PSP at KERNEL's 4Ch; the tasks' PDBs are not
+   its children, so their files stayed open in DOS's file table and their
+   blocks allocated (DOSST before and after Windows: after a fault report
+   ended it a 16 KB block owned by the faulting task's PDB was left in
+   the middle of DOS's memory, 4FB4h of 9105h paragraphs free; after
+   ExitWindows nothing). The next Windows then started in a DOS whose
+   free memory was cut in two, with file handles fewer by each crash.
+   Called on KERNEL's way out (util.c, kexit_to_dos), its own PSP current,
+   which it leaves current. */
+static int is_task_pdb(u16 seg)
+{
+    u16 t, n = 0;
+    for (t = task_head; t && n < 256; t = TW(t, TDB_NEXT), n++)
+        if (TW(t, TDB_PDB) && TW(t, TDB_PDB) != psp_sel && seg_of(TW(t, TDB_PDB)) == seg)
+            return 1;
+    return 0;
+}
+
+void tasks_dos_release(void)
+{
+    u16 t, n = 0, sel, mcb, first;
+    regs16 r;
+    rmcall rmc;
+    for (t = task_head; t && n < 256; t = TW(t, TDB_NEXT), n++) {
+        u16 pdb = TW(t, TDB_PDB), i, cnt, jseg;
+        if (!pdb || pdb == psp_sel || sel_lim16(pdb) < 0x37)
+            continue;
+        set_psp(pdb);
+        cnt = *(u16 FAR *)MK_FP(pdb, 0x32);
+        for (i = 0; i < cnt && i < 255; i++) {
+            kmemset(&r, 0, sizeof r);
+            r.ax = 0x3E00;
+            r.bx = i;
+            dos21(&r);
+        }
+        jseg = *(u16 FAR *)MK_FP(pdb, 0x36);
+        if (jseg && jseg != seg_of(pdb))
+            rm_int_es(0x21, 0x4900, jseg);
+    }
+    set_psp(psp_sel);
+    /* the blocks the tasks own: DOS's memory arena from its first MCB
+       (INT 21h 52h: the word before ES:BX), read through one selector */
+    kmemset(&rmc, 0, sizeof rmc);
+    rmc.eax = 0x5200;
+    r.ax = 0x0300;
+    r.bx = 0x21;
+    r.cx = 0;
+    r.di = FP_OFF((void FAR *)&rmc);
+    r.es = FP_SEG((void FAR *)&rmc);
+    r.ds = 0;
+    if (dpmi31(&r) || !(sel = dpmi_alloc_desc(1)))
+        return;
+    if (dpmi_set_desc(sel, ((u32)rmc.es << 4) + (u16)rmc.ebx - 2, 1, 0)) {
+        first = *(u16 FAR *)MK_FP(sel, 0);
+        for (mcb = first, n = 0; n < 4096; n++) {
+            u8 kind;
+            u16 owner, size;
+            if (!dpmi_set_desc(sel, (u32)mcb << 4, 15, 0))
+                break;
+            kind = *(u8 FAR *)MK_FP(sel, 0);
+            owner = *(u16 FAR *)MK_FP(sel, 1);
+            size = *(u16 FAR *)MK_FP(sel, 3);
+            if (kind != 'M' && kind != 'Z')
+                break;
+            if (owner > 8 && is_task_pdb(owner))
+                rm_int_es(0x21, 0x4900, mcb + 1);       /* (DOS merges free blocks
+                                                           after it, not this one) */
+            if (kind == 'Z' || (u32)mcb + size + 1 > 0xFFFFUL)
+                break;
+            mcb += size + 1;
+        }
+    }
+    dpmi_free_desc(sel);
+}
+
 /* INT 21h AH=4Ch from a task (kentry.asm), on KERNEL's exit stack.
    Observed on Windows 3.1 when a task ends: the blocks it allocated, its
    DGROUP and (with its last instance) its module and the DLLs it imports

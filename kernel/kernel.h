@@ -119,6 +119,7 @@ void kdbg_init(const char FAR *path);
 extern u16 win_screen;
 void kputdec(u16 v);
 void kexit_to_dos(u8 code);
+void tasks_dos_release(void);           /* task.c: Windows ending with tasks */
 
 /* ---- dpmi.c ---- */
 extern u16 cpl;                 /* privilege level we run at */

@@ -63,13 +63,17 @@ static int kconst_lookup(u16 ordinal, u16 *value)
 
 /* ---- module list ---- */
 
+/* (the module table's resident name in upper case too, as 3.1's loader
+   leaves it: TK87, TOOLHELP's ModuleFirst/Next on 3.1 gave WIN32S16 and
+   W32SXXXX for the files' "win32s16" and "W32Sxxxx") */
 void mod_set_name(module FAR *m)
 {
-    const u8 FAR *p = MK_FP(m->ne_sel, NE_HDR(m)->resname_off);
+    u8 FAR *p = MK_FP(m->ne_sel, NE_HDR(m)->resname_off);
     u8 n = p[0] > MODNAME_MAX ? MODNAME_MAX : p[0], i;
     for (i = 0; i < n; i++) {
         char c = (char)p[1 + i];
         m->name[i] = (c >= 'a' && c <= 'z') ? (char)(c - 32) : c;
+        p[1 + i] = (u8)m->name[i];
     }
     m->name[n] = 0;
 }
@@ -241,11 +245,70 @@ void module_register_kernel(const bootinfo FAR *bi)
 
 /* The loaded module whose module name is name, regardless of case (the
    whole string: no path, no extension). */
+/* The names KERNEL looks a loaded module up by are the ones in its module
+   table, read at each lookup, not the copies w16 keeps beside it (m->name,
+   m->path): Win32s rewrites them. Observed (TK87, tests/apps/tk87.c, with
+   two Win32 programs, W32F, running): WIN32S16 changes the resident name
+   of WIN32S.EXE's module (W32SXXXX) to "W32Sxxxx" and its load file's
+   path (the OFSTRUCT at 0Ah) to the Win32 program's ("C:/W32FW.EXE"), so
+   that the next Win32 program's LoadModule of WIN32S.EXE finds no module
+   and loads one of its own: on 3.1 each Win32 program is a module of its
+   own. w16 compared its copies, found the first program's module, and
+   started the second as another instance of it: their window classes
+   were one module's, so the second program's RegisterClass failed and
+   its windows got the first one's window procedure; once the first
+   program ended, a message to them went into Win32s for a process that
+   was gone and faulted there (a GP fault in WIN32S16, in USER's
+   GetMessage, after which Windows ended). */
+static char upc(char c);
+
+static u8 FAR *mod_table(module FAR *m, u16 *lim)
+{
+    if (!m->ne_sel)
+        return NULL;
+    *lim = sel_lim16(m->ne_sel);        /* (0 for a selector not valid) */
+    return *lim < 0x3F ? NULL : (u8 FAR *)MK_FP(m->ne_sel, 0);
+}
+
+/* the resident name in m's table equals name (regardless of case), or,
+   where the table cannot be read, w16's copy does */
+static int mod_name_is(module FAR *m, const char FAR *name)
+{
+    u16 lim, o, i;
+    u8 FAR *t = mod_table(m, &lim);
+    if (!t)
+        return kstricmp(m->name, name) == 0;
+    o = ((ne_header FAR *)t)->resname_off;
+    if (!o || o >= lim || (u32)o + t[o] > lim)
+        return kstricmp(m->name, name) == 0;
+    for (i = 0; i < t[o]; i++)
+        if (!name[i] || upc((char)t[o + 1 + i]) != upc(name[i]))
+            return 0;
+    return !name[i];
+}
+
+/* the path in m's load file information, as its table has it now
+   (into b), or w16's copy where the table cannot be read */
+static const char FAR *mod_path_now(module FAR *m, char *b, u16 size)
+{
+    u16 lim, o, k;
+    u8 FAR *t = mod_table(m, &lim);
+    if (!t)
+        return m->path;
+    o = MDB_W(m->ne_sel, MDB_LOADFILE);
+    if (!o || o >= lim || t[o] <= 8 || (u32)o + t[o] > (u32)lim + 1)
+        return m->path;
+    for (k = 0; k + 1 < size && 8 + k < t[o] && t[o + 8 + k]; k++)
+        b[k] = (char)t[o + 8 + k];
+    b[k] = 0;
+    return b;
+}
+
 module FAR *module_find(const char FAR *name)
 {
     module FAR *m;
     for (m = module_first; m; m = m->next)
-        if (kstricmp(m->name, name) == 0)
+        if (mod_name_is(m, name))
             return m;
     return NULL;
 }
@@ -279,8 +342,9 @@ module FAR *module_find_file(const char FAR *name)
 {
     const char FAR *n = last_part(name);
     module FAR *m;
+    char b[DOS_PATHMAX];
     for (m = module_first; m; m = m->next) {
-        const char FAR *f = last_part(m->path);
+        const char FAR *f = last_part(mod_path_now(m, b, sizeof b));
         u16 i;
         if (!f[0])
             continue;

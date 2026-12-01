@@ -1,0 +1,22 @@
+; W32F.EXE (tests/win32s/w32f.c) started from WIN.INI run= as W32FP.EXE
+; or W32FG.EXE (tests/win32s/w32fault.sh): its window comes up and faults
+; a second later; then W32FO.EXE from Program Manager's File > Run:
+; another Win32 program starting after the fault, which makes C:\W32F.END
+; and ends.
+sleep 5
+settle 60 5
+shot box1
+sleep 10
+settle 30 3
+shot box2
+key alt+f
+sleep 1
+key r
+sleep 2
+type C:\W32FO.EXE
+key Return
+sleep 10
+settle 60 5
+shot second
+sleep 15
+shot end
