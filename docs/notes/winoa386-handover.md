@@ -363,6 +363,10 @@ and picture, the icon and title by DDE (WINOA386 and w16's Program
 Manager), Mark with the mouse; win386woamenu part gfx; the corner mask
 of win386woamenu gone (w16's WINOA386 draws Program Manager's icon).
 
+Test run 2026-12-01 (f76d1ad, installation-05): make test pass; the 102
+cases tools/cases.py picks (113 results with parts), 0 failures, none
+flaky; win386woamenu with its new part gfx and no corner mask passes.
+
 **Left**, in order:
 1. 3.1's other Settings calls into SHELL (function 6 with AX 110h and CX
    its DS every time, AX 1 with its DS with Background on; stage-1 notes
