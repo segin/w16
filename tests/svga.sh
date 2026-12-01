@@ -19,7 +19,9 @@
 #     -D FILE   this display driver instead of SVGA.DRV (as SVGA.DRV: e.g.
 #               build/dos/VGA.DRV, for the comparison of 640x480x4)
 #     -S        no SV1
-#     -t SECS   time limit a boot (default 90; with -X 300)
+#     -t SECS   time limit a boot (default 90, with SV1 240: the screen is
+#               taken when SV1 has ended, which at 1920x1080 took up to
+#               100 s on a loaded host; with -X 300)
 #     -c ARGS   more of WIN's command line (e.g. "CONTROL.EXE DISPCPL.CPL")
 #     -P CMD    a DOS command line run before WIN (e.g. C:\VBELFB.COM, a
 #               TSR; the file copied with -f)
@@ -66,7 +68,11 @@ for m in "$@"; do
     set --
     if [ -n "$tree" ]; then
         wd=W16
-        set -- -T "$root/build/w16" -3
+        # (KERNEL's boot watchdog at 60 s, not dropin.sh's 15: the
+        # display driver's Enable at 1920x1080 writes no boot log line
+        # while it clears the screen, which took more than 15 s on a
+        # loaded host, and the watchdog ended a boot that was going on)
+        set -- -T "$root/build/w16" -3 -i w16:watchdog=60
     else
         wd=WINDOWS
         set -- -r
@@ -110,7 +116,8 @@ vesa modelist height limit=0"
         continue
     fi
     rm -rf "$out/$m.dir"
-    XVFB_SCREEN=2048x1280x24 DROPIN_CONF=$conf "$root/tests/dropin.sh" "$@" -t "${secs:-90}" \
+    bsecs=${secs:-90}; [ -n "$secs" ] || [ -z "$sv1" ] || bsecs=240
+    XVFB_SCREEN=2048x1280x24 DROPIN_CONF=$conf "$root/tests/dropin.sh" "$@" -t "$bsecs" \
         -s "$out/$m.png" -o "$out/$m.dir" > "$out/$m.txt" 2>&1 || true
     for l in "$out/$m.dir/c/TK.LOG" "$out/$m.dir/c/$wd/TK.LOG"; do
         [ -f "$l" ] && tr -d '\r' < "$l" > "$out/$m.log"
@@ -121,6 +128,9 @@ vesa modelist height limit=0"
         echo "FAIL $m: the boot did not complete ($out/$m.txt)"; fails=$((fails + 1))
     elif [ "$size" != "${w}x$h" ]; then
         echo "FAIL $m: the screen is $size, not ${w}x$h ($out/$m.png)"; fails=$((fails + 1))
+    elif [ -n "$sv1" ] && ! grep -q '^SV1 done' "$out/$m.log" 2>/dev/null; then
+        # (a log cut short is not a difference to look for)
+        echo "FAIL $m: SV1 did not finish in $bsecs s ($out/$m.log)"; fails=$((fails + 1))
     else
         echo "ok   $m: ${w}x$h"
     fi
