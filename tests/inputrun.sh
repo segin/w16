@@ -94,8 +94,10 @@
 #                       reference reached, and a busy screen held still
 #                       (an hourglass) does not pass for it
 #     matchnow NAME MAX S  "shot NAME" for a screen with a blinking caret:
-#                       the reference sleeps S seconds (the caret's phase
-#                       then is that of S after the last key) and shoots;
+#                       the reference waits until the screen has held
+#                       still but for a caret's blink (30 pixels) for S
+#                       seconds, at most MAX, and shoots (until 2026-12-01
+#                       it slept S: a dialog half drawn on a loaded host);
 #                       a w16 run takes as the shot the first frame equal
 #                       to the reference's (the caret in the same phase),
 #                       or the last one after MAX seconds. Under load the emulated time
@@ -321,7 +323,14 @@ ms() { echo \$((\$(date +%s%N) / 1000000)); }
 # match NAME MAX STILL, matchnow NAME MAX S (see the top): hold is how
 # long the screen must equal the reference's (ms)
 matchnow() {
-    if [ -z "$refdir" ] || [ ! -f "$refdir/\$1.png" ]; then sleep "\$3"; shot "\$1"; return; fi
+    if [ -z "$refdir" ] || [ ! -f "$refdir/\$1.png" ]; then
+        # (the reference: still but for a caret's blink for S seconds, at
+        # most MAX, then the shot: a plain sleep S shot a dialog half
+        # drawn on a loaded host, cplclick co-tree's 02-palette; the
+        # caret's phase is then any, and the w16 side waits for the frame
+        # in the same one)
+        t0=\$(date +%s); settlefor "\$2" "\$3" 30; shot "\$1"; return
+    fi
     hold=0 keep=1 match "\$1" "\$2"
     # the frame that matched (or the last one) is the shot: a new capture
     # could catch the caret in its other phase
@@ -333,7 +342,7 @@ match() {
     t0=\$(date +%s)
     m="$rmask"; [ -n "\$m" ] || m="rectangle 0,0 0,0"
     magick "$refdir/\$1.png" -fill black -draw "\$m" "$out/.match-r.png"
-    since=
+    since= mi=0
     while :; do
         timeout 30 import -window "\$wid" "$out/.match-a.png"
         magick "$out/.match-a.png" -fill black -draw "\$m" "$out/.match-b.png"
@@ -349,7 +358,11 @@ match() {
         if [ \$((\$(date +%s) - t0)) -ge "\$2" ]; then
             echo "\$1 not matched in \$2 s (\${n%% *} pixels off)" >> "$out/input.log"; break
         fi
-        sleep 0.3
+        # (a varying pause: a capture and compare take about a caret's
+        # blink period on a loaded host, and a fixed one kept seeing the
+        # caret in the same phase for all of MAX: treek386, 05-notepad)
+        case \$((mi % 3)) in 0) sleep 0.1 ;; 1) sleep 0.45 ;; *) sleep 0.25 ;; esac
+        mi=\$((mi + 1))
     done
     [ -n "\${keep:-}" ] || rm -f "$out/.match-a.png"
     rm -f "$out/.match-b.png" "$out/.match-r.png"

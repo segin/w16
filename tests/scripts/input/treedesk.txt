@@ -4,13 +4,16 @@
 ; Manager moved there and back, both closed: the desktop repainted under
 ; them. Run under the tree's KRNL386 and KRNL286: the same screens (Clock's
 ; client area, its time, left out). A tester saw, under KRNL386, the
-; desktop painted over Clock with the stamp in the wrong place.
+; desktop painted over Clock with the stamp in the wrong place. Each shot
+; waits ("match") for the KRNL386 run's screen in the KRNL286 run, Clock's
+; area left out (on a loaded host a fixed settle took one mid-move: 03,
+; 270 pixels); the KRNL386 run, Clock ticking, takes it after 20 s.
 key alt+f
 key r
 sleep 1
 type clock
 key Return
-settle 20 2
+match 01-clock 20 2
 shot 01-clock
 key alt+Tab
 sleep 1
@@ -19,46 +22,46 @@ key r
 sleep 1
 type calc
 key Return
-settle 20 2
+match 02-calc 20 2
 shot 02-calc
 key alt+space
 key m
 key Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down
 key Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right
 key Return
-settle 20 2
+match 03-calcmoved 20 2
 shot 03-calcmoved
 key alt+space
 key m
 key Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up
 key Return
-settle 20 2
+match 04-calcup 20 2
 shot 04-calcup
 key alt+Tab
-settle 20 2
+match 05-tab 20 2
 shot 05-tab
 key alt+space
 key m
 key Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down
 key Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right
 key Return
-settle 20 2
+match 06-moved2 20 2
 shot 06-moved2
 key alt+space
 key m
 key Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up
 key Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left Left
 key Return
-settle 20 2
+match 07-back2 20 2
 shot 07-back2
 key alt+Tab
-settle 20 2
+match 08-tab 20 2
 shot 08-tab
 key alt+F4
-settle 20 2
+match 09-close1 20 2
 shot 09-close1
 key alt+Tab
 settle 20 2
 key alt+F4
-settle 20 2
+match 10-close2 20 2
 shot 10-close2

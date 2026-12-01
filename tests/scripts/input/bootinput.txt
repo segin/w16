@@ -154,11 +154,17 @@ sleep 0.5
 ; the boot's speed (Windows 3.1 itself ends at 320,240 or 260,200 from
 ; the same input as its boot is quicker or slower)
 home
-sleep 3
+waitpixel 0 1 000000 8
 ; again: a slower boot may not have enabled its mouse yet the first time
 ; (build/boottest-145116: Microsoft's own reference stayed at 320,240
-; while ours had gone home)
+; while ours had gone home; on 2026-11-30 w16's stayed while 3.1's had
+; gone, after the fixed 3 s that was here), and a click for DOSBox to take
+; the mouse if it has not yet (in Windows a right click on the desktop,
+; which does nothing); then until the pointer is at the top left (its
+; arrow's first column black from row 1)
+click 3
 home
+waitpixel 0 1 000000 15
 match 01-booted 20 1
 shot 01-booted
 home
