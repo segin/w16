@@ -1,0 +1,72 @@
+; WF23: directories copied and moved from the list: BETA to
+; C:\NEWB (new), ALPHA to C:\WFTEST\EMPTY (there), ZULU moved to C:\NEWZ
+; (new, same drive), then BETA into itself (C:\WFTEST\BETA) and into
+; C:\WFTEST\BETA\SUB; the tree of C: expanded after
+run WINFILE.EXE
+wait 4000
+key 26
+wait 1500
+key 09
+wait 500
+key 24
+key 28
+key 28
+wait 500
+cmd 107
+wait 1000
+dump
+type C:\NEWB
+key 0D
+wait 3000
+snap C:\D01.BMP
+key 26
+wait 500
+cmd 107
+wait 1000
+type C:\WFTEST\EMPTY
+key 0D
+wait 3000
+snap C:\D02.BMP
+key 28
+key 28
+key 28
+wait 500
+cmd 106
+wait 1000
+type C:\NEWZ
+key 0D
+wait 3000
+snap C:\D03.BMP
+key 24
+key 28
+key 28
+wait 500
+cmd 107
+wait 1000
+type C:\WFTEST\BETA
+key 0D
+wait 4000
+snap C:\D04.BMP
+dump
+key 0D
+wait 3000
+snap C:\D05.BMP
+cmd 107
+wait 1000
+type C:\WFTEST\BETA\SUB
+key 0D
+wait 4000
+snap C:\D06.BMP
+dump
+key 0D
+wait 3000
+snap C:\D07.BMP
+key 09
+wait 500
+key 24
+wait 500
+cmd 303
+wait 3000
+snap C:\D08.BMP
+close
+wait 2500

@@ -19,6 +19,14 @@
 #                                  "memlog C:\FMX.LOG" line goes first),
 #                                  C:\FMX.LOG brought back
 #   ; put: SRC=DEST                a file of the checkout as C:\DEST
+#   ; mkfile: PATH SIZE            a file of SIZE bytes (a fixed pattern,
+#                                  dated 20 May 1992 12:34:56) as C:\PATH,
+#                                  its directory's date kept
+#   ; ddrive:                      an empty drive D: as well (; get: D:/X
+#                                  brings back D:\X)
+#   ; dosbox-x:                    run in DOSBox-X (REFRUN_X): its DOS sets a
+#                                  file's date and time (5701h), DOSBox's
+#                                  does not
 # Afterwards <outdir> holds the screenshots (*.BMP), SNAP's log (log.txt),
 # WIN.INI and WINFILE.INI as the session left them, and the files asked for.
 set -eu
@@ -78,8 +86,13 @@ fi
 for p in $(sed -n 's/^; put: *//p' "$script"); do
     files="$files $root/${p%%=*}=${p#*=}"
 done
-tree=$(mktemp -d); trap 'rm -rf "$tree"' EXIT
+tree=$(mktemp -d) ddrive=$(mktemp -d); trap 'rm -rf "$tree" "$ddrive"' EXIT
 python3 -I "$root/tests/scripts/winfile/mktree.py" "$tree"
+sed -n 's/^; mkfile: *//p' "$script" | while read -r p n; do
+    python3 -I "$root/tests/scripts/winfile/mktree.py" --file "$tree/$p" "$n"
+done
+grep -q '^; ddrive:' "$script" && export REFRUN_DDRIVE=$ddrive
+grep -q '^; dosbox-x:' "$script" && export REFRUN_X=1
 get="WINDOWS/WIN.INI WINDOWS/WINFILE.INI $fmxget ${WFOBS_GET:-} $(sed -n 's/^; get: *//p' "$script" | tr '\n' ' ')"
 REFRUN_FILES="$files $*" REFRUN_TREE=$tree REFRUN_OUT=$out REFRUN_GET="$get" \
     REFRUN_TIMEOUT=${WFOBS_TIMEOUT:-180} \

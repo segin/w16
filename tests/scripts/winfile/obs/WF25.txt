@@ -1,0 +1,67 @@
+; WF25: Copy W1-W3.BIN to BETA (W1.BIN there: Cancel), BETA
+; shown; Move BETA into C:\WFTEST\BETA\SUB (the box); NOTES.TXT copied
+; onto itself (the box)
+; mkfile: WFTEST/W1.BIN 100
+; mkfile: WFTEST/W2.BIN 200
+; mkfile: WFTEST/W3.BIN 300
+; mkfile: WFTEST/BETA/W1.BIN 50
+run WINFILE.EXE
+wait 4000
+key 26
+wait 1500
+key 09
+wait 500
+key 24
+wait 500
+cmd 116
+wait 1000
+type *.BIN
+key 0D
+wait 800
+key 1B
+wait 800
+cmd 107
+wait 1000
+type C:\WFTEST\BETA
+key 0D
+wait 3000
+key 1B
+wait 3000
+snap C:\F01.BMP
+key 24
+key 28
+key 28
+wait 500
+cmd 106
+wait 1000
+type C:\WFTEST\BETA\SUB
+key 0D
+wait 3000
+snap C:\F02.BMP
+dump
+key 0D
+wait 2000
+key 0D
+wait 3000
+snap C:\F03.BMP
+key 24
+wait 500
+cmd 116
+wait 1000
+type NOTES.TXT
+key 0D
+wait 800
+key 1B
+wait 800
+cmd 107
+wait 1000
+type C:\WFTEST\NOTES.TXT
+key 0D
+wait 3000
+snap C:\F04.BMP
+dump
+key 0D
+wait 2000
+snap C:\F05.BMP
+close
+wait 2500

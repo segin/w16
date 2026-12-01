@@ -1,0 +1,100 @@
+; WF23: directories copied and moved (obs WF23, WF25): BETA copied to a
+; new C:\NEWB (C:\NEWB\BETA), ALPHA to C:\WFTEST\EMPTY (inside it), ZULU
+; moved to a new C:\NEWZ; BETA copied into itself and moved into
+; C:\WFTEST\BETA\SUB (Error Copying File, Error Moving File: "...: The
+; destination directory is a subdirectory of the source."); W1-W3.BIN
+; copied to BETA, which has a W1.BIN: Cancel in Confirm File Replace ends
+; the copy (BETA shown after: no W2, W3); the tree expanded
+; mkfile: WFTEST/W1.BIN 100
+; mkfile: WFTEST/W2.BIN 200
+; mkfile: WFTEST/W3.BIN 300
+; mkfile: WFTEST/BETA/W1.BIN 50
+; get: NEWB/BETA/GAMMA.DOC
+; get: WFTEST/EMPTY/ALPHA/README.TXT
+; get: NEWZ/ZULU/Z.BAT
+run WINFILE.EXE
+wait 4000
+key 26
+wait 1500
+key 09
+wait 500
+key 24
+key 28
+key 28
+wait 500
+cmd 107
+wait 1000
+type C:\NEWB
+key 0D
+wait 3000
+snap C:\S01.BMP
+key 26
+wait 500
+cmd 107
+wait 1000
+type C:\WFTEST\EMPTY
+key 0D
+wait 3000
+key 28
+key 28
+key 28
+wait 500
+cmd 106
+wait 1000
+type C:\NEWZ
+key 0D
+wait 3000
+snap C:\S02.BMP
+key 24
+key 28
+key 28
+wait 500
+cmd 107
+wait 1000
+type C:\WFTEST\BETA
+key 0D
+wait 3000
+snap C:\S03.BMP
+key 0D
+wait 2000
+cmd 106
+wait 1000
+type C:\WFTEST\BETA\SUB
+key 0D
+wait 3000
+snap C:\S04.BMP
+key 0D
+wait 2000
+key 24
+wait 500
+cmd 116
+wait 1000
+type *.BIN
+key 0D
+wait 800
+key 1B
+wait 800
+cmd 107
+wait 1000
+type C:\WFTEST\BETA
+key 0D
+wait 3000
+snap C:\S05.BMP
+key 1B
+wait 3000
+key 24
+key 28
+key 28
+wait 500
+key 0D
+wait 2500
+snap C:\S06.BMP
+key 09
+wait 500
+key 24
+wait 500
+cmd 303
+wait 3000
+snap C:\S07.BMP
+close
+wait 2500

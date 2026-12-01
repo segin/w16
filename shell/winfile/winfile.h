@@ -167,6 +167,10 @@ int WINAPI ShellAbout(HWND, LPCSTR, LPCSTR, HICON);
 #define IDS_CAPUNKNOWN      64
 #define IDS_SEARCHCHANGED   65
 #define IDS_DRIVECDROM      66          /* "%c: CD-ROM" */
+#define IDS_COPYERRT        67
+#define IDS_MOVEERRT        68
+#define IDS_COPYSUBDIR      69
+#define IDS_MOVESUBDIR      70
 
 /* ---- WINFILE.INI ([Settings]; WF1, WF2, WF4) ---- */
 #define INI_FILE            "WINFILE.INI"
@@ -248,6 +252,11 @@ int WINAPI ShellAbout(HWND, LPCSTR, LPCSTR, HICON);
 /* a DOS path, with drive, and room for a file name and pattern: DOS's
    own bound (64-character directories, 8.3 names) */
 #define PATHLEN             144
+/* the longest path DOS takes: "C:\", 63 more and the 0; a recursion one
+   directory a level (copy, delete, search) is no deeper than DOS_MAXDEPTH,
+   each level at least a backslash and a letter */
+#define DOS_PATHMAX         67
+#define DOS_MAXDEPTH        ((DOS_PATHMAX - 3) / 2)
 
 /* ---- a growing store of small records (a directory's files, a drive's
    tree): blocks of global memory, freed together ---- */
@@ -307,6 +316,8 @@ typedef struct tagDIRWIN {
     BOOL lowerdrives;                   /* the drive letters' case */
     int  drivefocus;                    /* the drive bar's keyboard place */
     int  lastpane;                      /* ID_TREELIST or ID_DIRLIST: had the focus last */
+    LPTNODE tfree;                      /* tree nodes a collapse gave back */
+    int  treeext;                       /* the tree's width (its scroll bar) */
     int  stleft;                        /* what the status bar's left box
                                            says: ST_* */
     BOOL ready;
@@ -431,6 +442,7 @@ void  tree_select_path(LPDIRWIN d, LPCSTR path);
 void  tree_expand(LPDIRWIN d, int item, int how);
 void  tree_collapse(LPDIRWIN d, int item);
 void  tree_path_of(LPTNODE n, LPSTR buf, int drive);
+void  tree_made(LPCSTR path);
 LRESULT tree_measure(LPDIRWIN d, MEASUREITEMSTRUCT FAR *mi);
 
 /* dir.c */
