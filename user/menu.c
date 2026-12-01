@@ -101,6 +101,68 @@ static WORD str_dup(LPCSTR s)
 
 #define STEXT(t)    ((LPCSTR)MK_FP(ssel, (t)))
 
+/* ---- [w16] menulog=1 (SYSTEM.INI; docs/w16-settings.md): every menu
+   call USER receives, its arguments, an item's text bytes and the
+   result, appended to C:\W16MENU.LOG. w16's own diagnostics, for callers
+   `[w16] trace` cannot see (Win32s builds a Win32 program's menus
+   through procedures it gets with GetProcAddress) ---- */
+static WORD mlog_on = 0xFFFF;
+static int mlog_depth;          /* > 0: inside LoadMenuIndirect */
+
+static BOOL mlog_enabled(void)
+{
+    if (mlog_on == 0xFFFF)
+        mlog_on = GetPrivateProfileInt("w16", "menulog", 0, "SYSTEM.INI");
+    return mlog_on != 0;
+}
+
+static void mlog_write(LPCSTR s)
+{
+    HFILE f = _lopen("C:\\W16MENU.LOG", OF_WRITE);
+    if (f == HFILE_ERROR)
+        f = _lcreat("C:\\W16MENU.LOG", 0);
+    if (f == HFILE_ERROR)
+        return;
+    _llseek(f, 0, 2);
+    _lwrite(f, s, lstr_len(s));
+    _lclose(f);
+}
+
+static void __cdecl mlog(LPCSTR fmt, ...)
+{
+    char b[160];
+    if (!mlog_enabled())
+        return;
+    wvsprintf(b, fmt, (const void __far *)(&fmt + 1));
+    mlog_write(b);
+}
+
+/* an item's data and the line's end: a string's bytes as text, at most
+   64, others as \xNN; a bitmap's or owner-draw's value as a number */
+static void mlog_data(UINT flags, LPCSTR data)
+{
+    char b[300];
+    int n = 0, i;
+    WORD lim;
+    if (!mlog_enabled())
+        return;
+    n = wsprintf(b, " d=%04X:%04X", FP_SEG(data), FP_OFF(data));
+    if (!(flags & (MF_BITMAP | MF_OWNERDRAW)) && data && !GP_BAD(data)) {
+        lim = seg_limit(FP_SEG(data));
+        b[n++] = ' ', b[n++] = '"';
+        for (i = 0; i < 64 && (DWORD)FP_OFF(data) + i <= lim && data[i]; i++) {
+            BYTE c = (BYTE)data[i];
+            if (c >= 0x20 && c < 0x7F && c != '\\')
+                b[n++] = c;
+            else
+                n += wsprintf(b + n, "\\x%02X", c);
+        }
+        b[n++] = '"';
+    }
+    b[n++] = '\r', b[n++] = '\n', b[n] = 0;
+    mlog_write(b);
+}
+
 typedef struct MITEM {          /* 1Ah bytes, as 3.1's ITEM (Schulman ch. 6) */
     UINT   flags;               /* MF_* */
     UINT   id;                  /* or the popup's HMENU */
@@ -156,12 +218,16 @@ static HMENU new_menu(WORD flags)
 
 HMENU WINAPI CreateMenu(void)
 {
-    return new_menu(0);
+    HMENU r = new_menu(0);
+    mlog("%sCreateMenu -> %04X\r\n", (LPCSTR)(mlog_depth ? "  " : ""), r);
+    return r;
 }
 
 HMENU WINAPI CreatePopupMenu(void)
 {
-    return new_menu(MENU_POPUP);
+    HMENU r = new_menu(MENU_POPUP);
+    mlog("%sCreatePopupMenu -> %04X\r\n", (LPCSTR)(mlog_depth ? "  " : ""), r);
+    return r;
 }
 
 static void free_item(LPMITEM it)
@@ -175,6 +241,7 @@ BOOL WINAPI DestroyMenu(HMENU h)
 {
     LPMENU m = valid_menu(h);
     UINT i;
+    mlog("DestroyMenu %04X%s\r\n", h, (LPCSTR)(m ? "" : " (not a menu)"));
     if (!m)
         return FALSE;
     m->magic = 0;               /* (a menu that holds itself ends here) */
@@ -334,12 +401,18 @@ static BOOL insert_item(HMENU h, UINT pos, UINT flags, UINT id, LPCSTR data)
 
 BOOL WINAPI AppendMenu(HMENU h, UINT flags, UINT id, LPCSTR data)
 {
-    return insert_item(h, (UINT)-1, flags | MF_BYPOSITION, id, data);
+    BOOL r = insert_item(h, (UINT)-1, flags | MF_BYPOSITION, id, data);
+    mlog("%sAppendMenu %04X f=%04X id=%04X -> %d", (LPCSTR)(mlog_depth ? "  " : ""), h, flags, id, r);
+    mlog_data(flags, data);
+    return r;
 }
 
 BOOL WINAPI InsertMenu(HMENU h, UINT pos, UINT flags, UINT id, LPCSTR data)
 {
-    return insert_item(h, pos, flags, id, data);
+    BOOL r = insert_item(h, pos, flags, id, data);
+    mlog("InsertMenu %04X pos=%04X f=%04X id=%04X -> %d", h, pos, flags, id, r);
+    mlog_data(flags, data);
+    return r;
 }
 
 static BOOL remove_item(HMENU h, UINT what, UINT flags, BOOL destroy)
@@ -363,20 +436,28 @@ static BOOL remove_item(HMENU h, UINT what, UINT flags, BOOL destroy)
 
 BOOL WINAPI RemoveMenu(HMENU h, UINT what, UINT flags)
 {
-    return remove_item(h, what, flags, FALSE);
+    BOOL r = remove_item(h, what, flags, FALSE);
+    mlog("RemoveMenu %04X %04X f=%04X -> %d\r\n", h, what, flags, r);
+    return r;
 }
 
 BOOL WINAPI DeleteMenu(HMENU h, UINT what, UINT flags)
 {
-    return remove_item(h, what, flags, TRUE);
+    BOOL r = remove_item(h, what, flags, TRUE);
+    mlog("DeleteMenu %04X %04X f=%04X -> %d\r\n", h, what, flags, r);
+    return r;
 }
 
 BOOL WINAPI ModifyMenu(HMENU h, UINT what, UINT flags, UINT id, LPCSTR data)
 {
     LPMITEM it;
     WORD text;
-    if (!find_it(h, what, flags) || !item_text(flags, data, &text))
+    mlog("ModifyMenu %04X %04X f=%04X id=%04X", h, what, flags, id);
+    mlog_data(flags, data);
+    if (!find_it(h, what, flags) || !item_text(flags, data, &text)) {
+        mlog("  -> 0\r\n");
         return FALSE;
+    }
     it = find_it(h, what, flags);       /* again: the string may have moved things */
     free_item(it);
     store_item(it, flags, id, data, text);
@@ -385,6 +466,8 @@ BOOL WINAPI ModifyMenu(HMENU h, UINT what, UINT flags, UINT id, LPCSTR data)
 
 BOOL WINAPI ChangeMenu(HMENU h, UINT what, LPCSTR data, UINT id, UINT flags)
 {
+    mlog("ChangeMenu %04X %04X f=%04X id=%04X", h, what, flags, id);
+    mlog_data(flags, data);
     if (flags & MF_APPEND)
         return AppendMenu(h, flags & ~MF_APPEND, id, data);
     if (flags & MF_DELETE)
@@ -399,6 +482,7 @@ BOOL WINAPI ChangeMenu(HMENU h, UINT what, LPCSTR data, UINT id, UINT flags)
 int WINAPI GetMenuItemCount(HMENU h)
 {
     LPMENU m = valid_menu(h);
+    mlog("GetMenuItemCount %04X -> %d\r\n", h, m ? m->count : -1);
     return m ? m->count : -1;
 }
 
@@ -409,6 +493,7 @@ UINT WINAPI GetMenuItemID(HMENU h, int pos)
     if (!m || pos < 0 || (UINT)pos >= m->count)
         return (UINT)-1;
     it = item_at(m, pos);
+    mlog("GetMenuItemID %04X %d -> %04X\r\n", h, pos, (it->flags & MF_POPUP) ? (UINT)-1 : it->id);
     return (it->flags & MF_POPUP) ? (UINT)-1 : it->id;
 }
 
@@ -419,19 +504,23 @@ HMENU WINAPI GetSubMenu(HMENU h, int pos)
     if (!m || pos < 0 || (UINT)pos >= m->count)
         return 0;
     it = item_at(m, pos);
+    mlog("GetSubMenu %04X %d -> %04X\r\n", h, pos, (it->flags & MF_POPUP) ? it->id : 0);
     return (it->flags & MF_POPUP) ? (HMENU)it->id : 0;
 }
 
 UINT WINAPI GetMenuState(HMENU h, UINT what, UINT flags)
 {
     LPMITEM it = find_it(h, what, flags);
+    UINT r;
     if (!it)
-        return (UINT)-1;
-    if (it->flags & MF_POPUP) {
+        r = (UINT)-1;
+    else if (it->flags & MF_POPUP) {
         LPMENU sub = valid_menu((HMENU)it->id);
-        return ((sub ? sub->count : 0) << 8) | (it->flags & 0xFF);
-    }
-    return it->flags;
+        r = ((sub ? sub->count : 0) << 8) | (it->flags & 0xFF);
+    } else
+        r = it->flags;
+    mlog("GetMenuState %04X %04X f=%04X -> %04X\r\n", h, what, flags, r);
+    return r;
 }
 
 /* a bad buffer: 0 (3.1, US27) */
@@ -445,6 +534,8 @@ int WINAPI GetMenuString(HMENU h, UINT what, LPSTR buf, int n, UINT flags)
         return 0;
     }
     lstr_cpyn(buf, STEXT(it->text), n);
+    mlog("GetMenuString %04X %04X f=%04X n=%d -> %d", h, what, flags, n, lstr_len(buf));
+    mlog_data(0, buf);
     return lstr_len(buf);
 }
 
@@ -452,6 +543,7 @@ BOOL WINAPI CheckMenuItem(HMENU h, UINT what, UINT flags)
 {
     LPMITEM it = find_it(h, what, flags);
     UINT old;
+    mlog("CheckMenuItem %04X %04X f=%04X%s\r\n", h, what, flags, (LPCSTR)(it ? "" : " (none)"));
     if (!it)
         return (BOOL)-1;
     old = it->flags & MF_CHECKED;
@@ -463,6 +555,7 @@ BOOL WINAPI EnableMenuItem(HMENU h, UINT what, UINT flags)
 {
     LPMITEM it = find_it(h, what, flags);
     UINT old;
+    mlog("EnableMenuItem %04X %04X f=%04X%s\r\n", h, what, flags, (LPCSTR)(it ? "" : " (none)"));
     if (!it)
         return (BOOL)-1;
     old = it->flags & (MF_GRAYED | MF_DISABLED);
@@ -483,6 +576,7 @@ BOOL WINAPI HiliteMenuItem(HWND hw, HMENU h, UINT what, UINT flags)
 BOOL WINAPI SetMenuItemBitmaps(HMENU h, UINT what, UINT flags, HBITMAP un, HBITMAP ck)
 {
     LPMITEM it = find_it(h, what, flags);
+    mlog("SetMenuItemBitmaps %04X %04X f=%04X %04X %04X\r\n", h, what, flags, un, ck);
     if (!it)
         return FALSE;
     it->hbmUncheck = (WORD)un;
@@ -505,6 +599,7 @@ BOOL WINAPI SetMenu(HWND h, HMENU menu)
 {
     PWND w = valid_wnd(h);
     LPMENU m;
+    mlog("SetMenu %04X %04X\r\n", h, menu);
     if (!w || (w->style & WS_CHILD))
         return FALSE;
     w->hMenu = (WORD)menu;
@@ -583,16 +678,45 @@ HMENU WINAPI LoadMenuIndirect(const void __far *tmpl)
     left = FP_OFF(p) > lim ? 0 : (DWORD)lim - FP_OFF(p) + 1;
     if (left < 4)
         return 0;
+    /* a version other than 0 gives NULL (US48 on 3.1: versions 1 and 2,
+       offsets 0, 4 and 8). Win32s hands a Win32 program's menu over as
+       an extended template (version 1, offset 4) and builds the menu
+       itself with CreateMenu and AppendMenu when this fails; w16 read it
+       as a 3.x template, and 7-Zip's File Manager had its popups' items
+       in its menu bar, their texts a letter short */
+    if (((const WORD __far *)p)[0] != 0) {
+        mlog("LoadMenuIndirect %04X:%04X version %04X -> 0\r\n", FP_SEG(p), FP_OFF(p),
+             ((const WORD __far *)p)[0]);
+        return 0;
+    }
     extra = ((const WORD __far *)p)[1];         /* the header and its extra bytes */
     if (left < 4 + (DWORD)extra)
         return 0;
+    if (mlog_enabled()) {
+        char b[80];
+        DWORD i;
+        mlog("LoadMenuIndirect %04X:%04X version %04X header %04X:", FP_SEG(p), FP_OFF(p),
+             ((const WORD __far *)p)[0], extra);
+        for (i = 0; i < left && i < 1024; i += 16) {
+            int n = 0, j;
+            b[n++] = '\r', b[n++] = '\n', b[n++] = ' ';
+            for (j = 0; j < 16 && i + j < left && i + j < 1024; j++)
+                n += wsprintf(b + n, " %02X", p[(UINT)(i + j)]);
+            b[n] = 0;
+            mlog_write(b);
+        }
+        mlog_write("\r\n");
+    }
     p += 4 + extra;
     left -= 4 + extra;
+    mlog_depth++;
     h = CreateMenu();
     if (h && !load_items(h, p, &left)) {
         DestroyMenu(h);
-        return 0;
+        h = 0;
     }
+    mlog_depth--;
+    mlog("LoadMenuIndirect -> %04X\r\n", h);
     return h;
 }
 
@@ -602,6 +726,7 @@ HMENU WINAPI LoadMenu(HINSTANCE hinst, LPCSTR name)
     HGLOBAL g;
     HMENU h = 0;
     void __far *p;
+    mlog("LoadMenu %04X %04X:%04X%s\r\n", hinst, FP_SEG(name), FP_OFF(name), (LPCSTR)(r ? "" : " (none)"));
     if (!r)
         return 0;
     g = LoadResource(hinst, r);
@@ -1850,6 +1975,7 @@ BOOL WINAPI TrackPopupMenu(HMENU hm, UINT flags, int x, int y, int r, HWND h, co
     MLOOP l;
     LPMENU m = valid_menu(hm);
     (void)r, (void)rc;
+    mlog("TrackPopupMenu %04X f=%04X %d,%d %04X\r\n", hm, flags, x, y, h);
     if (!m || !valid_wnd(h))
         return FALSE;
     fmemset(&l, 0, sizeof l);
