@@ -19,8 +19,21 @@
  * 7777 so that the fields the window procedure leaves alone show as "?".
  * Nothing is changed in the windows it looks at (GetSystemMenu(FALSE) of
  * a window that has its own system menu returns it as it is).
+ *
+ * When a DOS box's window (class tty) first appears, DB1 asks the DDE
+ * questions WINOA386 asks then (its import trace: WM_DDE_INITIATE with
+ * topic APPPROPERTIES, WM_DDE_REQUEST for GETICON, GETDESCRIPTION and
+ * GETWORKINGDIR, WM_DDE_TERMINATE; the INITIATE to every top-level
+ * window but WINOLDAP's), each REQUEST's format word the box's instance
+ * handle as WINOA386 passes it (Program Manager tells the program it
+ * started by it: with CF_TEXT it answered NACK), and logs the answers:
+ *     dde ack <server> app "<name>" topic "<name>"
+ *     dde data <item> handle <h> status <hex> format <hex> size <n>: <bytes>
+ *     dde nack <item> status <hex>
+ * the whole of each answer's data also to C:\DB1DDE<n>.BIN.
  */
 #include <windows.h>
+#include <dde.h>
 
 extern WORD __cdecl init_regs[7];
 extern WORD FAR PASCAL K_WAITEVENT(HTASK);
@@ -33,6 +46,8 @@ static char *slot_r[NSLOT];
 static char rec[RECMAX];
 static int rn;
 static HMODULE woa;
+static HWND asked[NSLOT];             /* the boxes DB1 has asked about (DDE) */
+static void dde_ask(HWND box);
 
 static void add(const char *s)
 {
@@ -234,6 +249,21 @@ static void look(void)
         if (!ours)
             continue;
         describe(w);
+        {
+            char cls[8];
+            int k;
+            GetClassName(w, cls, sizeof cls);
+            for (k = 0; k < NSLOT && asked[k] != w; k++)
+                ;
+            if (k == NSLOT && !lstrcmp(cls, "tty")) {
+                for (k = 0; k < NSLOT && asked[k]; k++)
+                    ;
+                if (k < NSLOT)
+                    asked[k] = w;
+                dde_ask(w);
+                describe(w);
+            }
+        }
         for (i = 0; i < NSLOT; i++)
             if (slot_w[i] == w)
                 break;
@@ -265,10 +295,116 @@ static void look(void)
         }
 }
 
+/* ---- the DDE questions ---- */
+static HWND dde_srv, dde_me;
+static int dde_n;
+static WORD box_inst;
+static DWORD box_t;
+static ATOM item_atom[3];
+static const char *const items[3] = { "GETICON", "GETDESCRIPTION", "GETWORKINGDIR" };
+
+static const char *item_of(ATOM a)
+{
+    int i;
+    for (i = 0; i < 3; i++)
+        if (item_atom[i] && item_atom[i] == a)
+            return items[i];
+    return "?";
+}
+
+static void dde_ask(HWND box)
+{
+    ATOM topic = GlobalAddAtom("APPPROPERTIES");
+    HWND w;
+    int i;
+    box_inst = GetWindowWord(box, GWW_HINSTANCE);
+    wsprintf(line, "== T %lu\r\ndde ask for %04X instance %04X\r\n", GetTickCount(), (WORD)box, box_inst);
+    out_log(line);
+    dde_srv = 0;
+    dde_n = 0;
+    box_t = GetTickCount();
+    for (w = GetWindow(GetDesktopWindow(), GW_CHILD); w && !dde_srv; w = GetWindow(w, GW_HWNDNEXT))
+        if (GetClassWord(w, GCW_HMODULE) != (WORD)woa && w != dde_me)
+            SendMessage(w, WM_DDE_INITIATE, (WPARAM)dde_me, MAKELONG(0, topic));
+    GlobalDeleteAtom(topic);
+    if (!dde_srv) {
+        out_log("dde no server\r\n");
+        return;
+    }
+    for (i = 0; i < 3; i++) {
+        item_atom[i] = GlobalAddAtom(items[i]);
+        PostMessage(dde_srv, WM_DDE_REQUEST, (WPARAM)dde_me, MAKELONG(box_inst, item_atom[i]));
+    }
+}
+
+static void dde_done(void)
+{
+    if (++dde_n >= 3 && dde_srv) {
+        PostMessage(dde_srv, WM_DDE_TERMINATE, (WPARAM)dde_me, 0);
+        dde_srv = 0;
+    }
+}
+
+static void dde_msg(UINT msg, WPARAM wp, LPARAM lp)
+{
+    char a[64], b[64];
+    if (msg == WM_DDE_ACK && !dde_srv && !dde_n) {
+        /* the answer to the INITIATE (sent): its app and topic atoms */
+        a[0] = b[0] = 0;
+        GlobalGetAtomName(LOWORD(lp), a, sizeof a);
+        GlobalGetAtomName(HIWORD(lp), b, sizeof b);
+        wsprintf(line, "dde ack %04X app \"%s\" topic \"%s\"\r\n", (WORD)wp, (LPSTR)a, (LPSTR)b);
+        out_log(line);
+        dde_srv = (HWND)wp;
+        return;
+    }
+    if (msg == WM_DDE_ACK) {
+        wsprintf(line, "dde nack %s status %04X\r\n", (LPSTR)item_of(HIWORD(lp)), LOWORD(lp));
+        out_log(line);
+        dde_done();
+    } else if (msg == WM_DDE_DATA) {
+        HGLOBAL hd = (HGLOBAL)LOWORD(lp);
+        BYTE FAR *d = hd ? (BYTE FAR *)GlobalLock(hd) : NULL;
+        DWORD sz = hd ? GlobalSize(hd) : 0;
+        int i, n;
+        wsprintf(line, "dde data %s handle %04X status %04X format %04X size %lu:", (LPSTR)item_of(HIWORD(lp)),
+                 (WORD)hd, d ? *(WORD FAR *)d : 0, d ? *(WORD FAR *)(d + 2) : 0, sz);
+        out_log(line);
+        n = sz > 48 ? 48 : (int)sz;
+        for (i = 0; d && i < n; i++) {
+            wsprintf(line, " %02X", d[i]);
+            out_log(line);
+        }
+        out_log("\r\n");
+        if (d) {
+            OFSTRUCT of;
+            HFILE f;
+            wsprintf(b, "C:\\DB1DDE%d.BIN", dde_n);
+            f = OpenFile(b, &of, OF_CREATE | OF_WRITE);
+            if (f != HFILE_ERROR) {
+                _lwrite(f, (LPCSTR)d, (UINT)(sz > 32000 ? 32000 : sz));
+                _lclose(f);
+            }
+            GlobalUnlock(hd);
+        }
+        dde_done();
+    } else if (msg == WM_DDE_TERMINATE)
+        out_log("dde terminate\r\n");
+}
+
 LRESULT FAR PASCAL DbWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
     static BOOL busy;
+    if (msg >= WM_DDE_FIRST && msg <= WM_DDE_LAST) {
+        dde_msg(msg, wp, lp);
+        return 0;
+    }
     if (msg == WM_TIMER) {
+        if (dde_srv && GetTickCount() - box_t > 5000) {
+            /* not all answered in 5 s */
+            PostMessage(dde_srv, WM_DDE_TERMINATE, (WPARAM)dde_me, 0);
+            dde_srv = 0;
+        }
         if (!busy) {
             busy = TRUE;
             woa = GetModuleHandle("WINOLDAP");
@@ -312,6 +448,7 @@ void __cdecl __far tmain(void)
     if (!RegisterClass(&wc))
         return;
     h = CreateWindow("DB1", "DB1", WS_OVERLAPPED, 0, 0, 10, 10, NULL, NULL, hinst, NULL);
+    dde_me = h;
     SetTimer(h, 1, 250, NULL);
     while (GetMessage(&msg, NULL, 0, 0))
         DispatchMessage(&msg);

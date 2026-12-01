@@ -11,7 +11,9 @@
 #   C:\DB1.EXE    the DOS box observer (WIN.INI run=; C:\DB1.LOG: the box
 #                 window's style, rectangles, scroll bars, WM_GETMINMAXINFO
 #                 answer and system menu, its dialogs' controls, whenever
-#                 they change; tests/apps/db1.c)
+#                 they change; tests/apps/db1.c; and when a box window
+#                 appears, WINOA386's DDE questions to Program Manager in
+#                 its name: the answers' data in OUTDIR/DB1DDE*.BIN)
 # Everything is Microsoft's (its KRNL386, WIN386, WINOA386, VGA.3GR)
 # unless:
 #   usage: tests/woaobs.sh [-w] [-W] [-s] [-k] [-g] [-n] [-v VXD] [-b SECS] [-t SECS] OUTDIR SCRIPT [dropin.sh options...]
@@ -84,6 +86,7 @@ DROPIN_NOREDIR=1 INPUTRUN_KEYDELAY=${INPUTRUN_KEYDELAY:-150} INPUTRUN_STAY=1 \
 mv "$out.txt" "$out/run.txt"
 c=$out/work/c
 [ ! -f "$c/DB1.LOG" ] || tr -d '\r' < "$c/DB1.LOG" > "$out/db1.log"
+for f in "$c"/DB1DDE*.BIN; do [ ! -f "$f" ] || cp "$f" "$out/"; done
 [ ! -f "$c/CB.LOG" ] || tr -d '\r' < "$c/CB.LOG" > "$out/cb.log"
 [ ! -f "$c/PK1.LOG" ] || tr -d '\r' < "$c/PK1.LOG" > "$out/pk1.log"
 [ ! -f "$gen/com1.txt" ] || tr -d '\r' < "$gen/com1.txt" > "$out/com1.txt"
