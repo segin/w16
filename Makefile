@@ -1603,6 +1603,8 @@ $(DOS)/VXS.386: tests/vxd/vxs.asm tests/vxd/vxs.lnk
 	$(NASM) -f obj -o $(B)/tests/vxs.o tests/vxd/vxs.asm
 	$(NASM) -f obj -DSVCHOOK -o $(B)/tests/vxsh.o tests/vxd/vxs.asm
 	$(WLINK) @tests/vxd/vxs.lnk name $(DOS)/VXSH.386 file $(B)/tests/vxsh.o
+	$(NASM) -f obj -DSVCHOOK -DPASTE -o $(B)/tests/vxsp.o tests/vxd/vxs.asm
+	$(WLINK) @tests/vxd/vxs.lnk name $(DOS)/VXSP.386 file $(B)/tests/vxsp.o
 	$(NASM) -f obj -DALLVM -o $(B)/tests/vxss.o tests/vxd/vxs.asm
 	$(WLINK) @tests/vxd/vxs.lnk name $(DOS)/VXSS.386 file $(B)/tests/vxss.o
 	$(WLINK) @tests/vxd/vxs.lnk name $@ file $(B)/tests/vxs.o
@@ -2599,6 +2601,10 @@ $(DOS)/CB1.EXE: $(B)/tests/start.o $(B)/tests/cb1.o tests/apps/app.lnk tests/app
 # win386woamenu makes it)
 $(DOS)/WM.COM: tests/dos/wm.asm
 	@mkdir -p $(@D) && $(NASM) -f bin -o $@ tests/dos/wm.asm
+# PK1.COM, what a DOS program gets from the windowed box's Paste
+# (tests/woaobs.sh; the boot-test case win386woamenu makes it)
+$(DOS)/PK1.COM: tests/dos/pk1.asm
+	@mkdir -p $(@D) && $(NASM) -f bin -o $@ tests/dos/pk1.asm
 
 # ---- install-tree: build/w16, a Windows 3.1-style directory with w16's
 # programs only, each where Windows 3.1 keeps it (the reference install:

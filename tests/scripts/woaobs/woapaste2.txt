@@ -1,0 +1,109 @@
+; Edit > Paste: Notepad's text (lower case, shifted signs, Tab, two
+; lines) into PK1.COM with INT 9 left alone (C:\PK1A.LOG) and hooked
+; (C:\PK1B.LOG); 10 lines of 30 characters marked in WM.COM's screen
+; into PK1 h (C:\PK1C.LOG), the caption while it lasts
+sleep 4
+key alt+f
+key r
+sleep 2
+typex notepad
+key Return
+sleep 8
+typex ab Cd1!
+key Tab
+typex ~{x
+key Return
+typex yz
+sleep 1
+key ctrl+shift+Home
+sleep 1
+key ctrl+c
+sleep 2
+shot 01-notepad
+key alt+Tab
+sleep 3
+key alt+f
+key r
+sleep 2
+typex c:\winpr.pif
+key Return
+sleep 15
+typex pk1 h
+key Return
+sleep 3
+key alt+space
+sleep 1
+key e
+sleep 1
+key p
+sleep 6
+shot 02-pasted
+key Escape
+sleep 2
+typex copy c:\pk1.log c:\pk1a.log
+key Return
+sleep 2
+typex pk1
+key Return
+sleep 3
+key alt+space
+sleep 1
+key e
+sleep 1
+key p
+sleep 6
+shot 03-pasted
+key Escape
+sleep 2
+typex copy c:\pk1.log c:\pk1b.log
+key Return
+sleep 2
+typex wm 3
+key Return
+sleep 5
+key alt+space
+sleep 2
+key e
+sleep 2
+key k
+sleep 2
+key shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right
+sleep 1
+key shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right
+sleep 1
+key shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right
+sleep 1
+key shift+Down shift+Down shift+Down
+sleep 1
+key shift+Down shift+Down shift+Down
+sleep 1
+key shift+Down shift+Down shift+Down
+sleep 2
+shot 04-marked
+key Return
+sleep 3
+key q
+sleep 3
+typex pk1 h
+key Return
+sleep 3
+key alt+space
+sleep 1
+key e
+sleep 1
+key p
+sleep 0.2
+shot 05-pasting
+sleep 1
+shot 06-pasting
+sleep 25
+shot 07-pasted
+key Escape
+sleep 2
+typex copy c:\pk1.log c:\pk1c.log
+key Return
+sleep 2
+typex exit
+key Return
+sleep 6
+shot 08-end

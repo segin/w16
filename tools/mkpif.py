@@ -10,7 +10,7 @@ usage: mkpif.py BASE.PIF OUT.PIF [title=T] [program=P] [dir=D] [params=S]
                 [maxmem=K] [minmem=K] [windowed=0|1] [background=0|1]
                 [exclusive=0|1] [idle=0|1] [emslock=0|1] [xmslock=0|1]
                 [hma=0|1] [fg=N] [bg=N] [emslim=K] [emsreq=K] [xmslim=K]
-                [xmsreq=K]
+                [xmsreq=K] [fastpaste=0|1] [allowclose=0|1]
 
 windowed: the 386 Enhanced section's ("WINDOWS 386 3.0", found through the
 published extension headers from 171h: a 16-byte name, the next header's
@@ -34,7 +34,7 @@ FIELDS = {'title': (0x02, 30), 'program': (0x24, 63), 'dir': (0x65, 64), 'params
 # the flags dword's bit and whether the setting is the bit cleared
 BITS = {'windowed': (8, True), 'background': (2, False), 'exclusive': (4, False),
         'idle': (0x1000, False), 'emslock': (0x8000, False), 'hma': (0x2000, True),
-        'xmslock': (0x10000, False)}
+        'xmslock': (0x10000, False), 'fastpaste': (0x20000, False), 'allowclose': (1, False)}
 WORDS = {'fg': 4, 'bg': 6, 'emslim': 8, 'emsreq': 0x0A, 'xmslim': 0x0C, 'xmsreq': 0x0E}
 
 

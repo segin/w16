@@ -1,0 +1,104 @@
+; Edit > Paste into PK1.COM (the keys it gets: C:\PK1A.LOG small,
+; C:\PK1B.LOG large, C:\PK1C.LOG polling) and into WM.COM's screen
+sleep 4
+key alt+f
+key r
+sleep 2
+typex c:\winpr.pif
+key Return
+sleep 15
+typex wm 3
+key Return
+sleep 4
+key alt+space
+sleep 2
+key e
+sleep 2
+key k
+sleep 2
+key Right Right Down
+sleep 1
+key shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Down shift+Down
+sleep 2
+key Return
+sleep 3
+key q
+sleep 2
+typex pk1
+key Return
+sleep 3
+key alt+space
+sleep 1
+key e
+sleep 1
+key p
+sleep 0.3
+shot 01-pasting
+sleep 6
+shot 02-pasted
+key Escape
+sleep 2
+typex copy c:\pk1.log c:\pk1a.log
+key Return
+sleep 2
+typex wm 3
+key Return
+sleep 4
+key alt+space
+sleep 2
+key e
+sleep 2
+key k
+sleep 2
+key shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right shift+Right 
+sleep 1
+key shift+Down shift+Down shift+Down shift+Down shift+Down shift+Down shift+Down shift+Down shift+Down shift+Down shift+Down shift+Down shift+Down shift+Down shift+Down shift+Down shift+Down shift+Down shift+Down 
+sleep 2
+key Return
+sleep 3
+key q
+sleep 2
+typex pk1
+key Return
+sleep 3
+key alt+space
+sleep 1
+key e
+sleep 1
+key p
+sleep 0.3
+shot 03-pasting
+sleep 1
+shot 04-pasting
+key alt+space
+sleep 1
+shot 05-menu
+key Escape
+sleep 1
+key Escape
+sleep 30
+shot 06-pasted
+key Escape
+sleep 2
+typex copy c:\pk1.log c:\pk1b.log
+key Return
+sleep 2
+typex pk1 1
+key Return
+sleep 3
+key alt+space
+sleep 1
+key e
+sleep 1
+key p
+sleep 40
+shot 07-polled
+key Escape
+sleep 2
+typex copy c:\pk1.log c:\pk1c.log
+key Return
+sleep 2
+typex exit
+key Return
+sleep 6
+shot 08-end

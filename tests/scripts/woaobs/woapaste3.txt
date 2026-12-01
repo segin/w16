@@ -1,0 +1,105 @@
+; Edit > Paste of characters no key gives: the top left of DOSBox-X's
+; banner box (C9h CDh, BAh 20h) marked in the window, pasted into PK1.COM
+; hooked (C:\PK1A.LOG) and with INT 9 left alone (C:\PK1B.LOG); then
+; Notepad's 8 lines of 30 characters into PK1 h (C:\PK1C.LOG): the speed
+sleep 4
+key alt+f
+key r
+sleep 2
+typex c:\winpr.pif
+key Return
+sleep 15
+key alt+space
+sleep 2
+key e
+sleep 2
+key k
+sleep 2
+key shift+Right shift+Right shift+Right
+sleep 1
+key shift+Down
+sleep 2
+key Return
+sleep 3
+typex pk1
+key Return
+sleep 3
+key alt+space
+sleep 1
+key e
+sleep 1
+key p
+sleep 6
+shot 01-pasted
+key Escape
+sleep 2
+typex copy c:\pk1.log c:\pk1a.log
+key Return
+sleep 2
+typex pk1 h
+key Return
+sleep 3
+key alt+space
+sleep 1
+key e
+sleep 1
+key p
+sleep 6
+shot 02-pasted
+key Escape
+sleep 2
+typex copy c:\pk1.log c:\pk1b.log
+key Return
+sleep 2
+key alt+Tab
+sleep 3
+key alt+f
+key r
+sleep 2
+typex notepad
+key Return
+sleep 8
+typex abcdefghijklmnopqrstuvwxyz0123
+key Return
+typex bcdefghijklmnopqrstuvwxyz01234
+key Return
+typex cdefghijklmnopqrstuvwxyz012345
+key Return
+typex defghijklmnopqrstuvwxyz0123456
+key Return
+typex efghijklmnopqrstuvwxyz01234567
+key Return
+typex fghijklmnopqrstuvwxyz012345678
+key Return
+typex ghijklmnopqrstuvwxyz0123456789
+key Return
+typex hijklmnopqrstuvwxyz0123456789a
+sleep 1
+key ctrl+shift+Home
+sleep 1
+key ctrl+c
+sleep 2
+shot 03-notepad
+key alt+Tab
+sleep 3
+typex pk1 h
+key Return
+sleep 3
+key alt+space
+sleep 1
+key e
+sleep 1
+key p
+sleep 0.3
+shot 04-pasting
+sleep 25
+shot 05-pasted
+key Escape
+sleep 2
+typex copy c:\pk1.log c:\pk1c.log
+key Return
+sleep 2
+typex exit
+key Return
+sleep 6
+shot 06-end

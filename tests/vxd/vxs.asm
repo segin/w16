@@ -9,6 +9,9 @@
 ;     the client's ES:DI (before and after) and DS:SI (before); for
 ;     SHELL's function 3 (create a VM) also at the three pointers of its
 ;     block (the program, its command tail, its directory);
+;   - built with PASTE too (VXSP.386), VKD_Start_Paste,
+;     VKD_Define_Paste_Mode and VKD_Cancel_Paste from every caller first
+;     (192 bytes at Start_Paste's ESI): the paste of a windowed box;
 ;   - built with SVCHOOK defined (VXSH.386), the calls of a few VMM
 ;     services, hooked with Hook_Device_Service (VMM 0090h), with the
 ;     caller's address, the registers before and after and, when EBP looks
@@ -455,6 +458,24 @@ svc_common:
         mov eax, [esp + 40]             ; the caller's return address
         call puthex
         call svcregs
+%ifdef PASTE
+        ; VKD_Start_Paste: 192 bytes at ESI (the paste buffer)
+        mov eax, [esp + 36]
+        and eax, 7FFFFFFFh
+        cmp dword [svc_ids + eax * 4], 000D000Ah
+        jne .np
+        mov esi, msg_rec
+        call puts
+        mov esi, [esp + 4]              ; ESI as it came
+        mov ecx, 192
+.pb:    mov al, ' '
+        call putc
+        lodsb
+        call puthex2
+        loop .pb
+        call crlf
+.np:
+%endif
         ; Simulate_Push of a ring-0 address (SHELL's event record for
         ; WINOA386's event procedure): its 72 bytes
         mov eax, [esp + 36]
@@ -661,7 +682,12 @@ api_ids   dd 0017h, 000Ah, 000Dh, 000Ch, 0009h
 api_stubs dd api_stub0, api_stub1, api_stub2, api_stub3, api_stub4
 api_prev  dd 0, 0, 0, 0, 0
 api_target dd 0
+%ifdef PASTE
+; (VXSP.386: VKD's paste services from every caller first)
+svc_ids   dd 000D000Ah, 000D0009h, 000D000Bh, 00010093h
+%else
 svc_ids   dd 00010093h, 00010031h, 0001002Bh, 0001002Ch
+%endif
           dd 00010048h, 0001004Dh, 00010083h, 00010085h, 00010086h, 00010049h
 svc_stubs:
 %assign i 0
