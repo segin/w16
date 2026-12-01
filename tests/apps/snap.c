@@ -83,6 +83,8 @@
  *     movewin x y cx cy      MoveWindow the active window (decimal)
  *     post <msg> <wp> <lp>   post a message (hex) to the active window
  *     send <msg> <wp> <lp>   send it and log the result
+ *     sendtime <msg> <wp> <lp>   send it and log the result and how
+ *                            long SendMessage took (GetTickCount, ms)
  *     postwin <class> <msg> <wp> <lp>   post it to the top-level window
  *                            of that class (one behind a modal dialog too)
  *     timers                 take every timer USER has left (and log how
@@ -2001,10 +2003,11 @@ static void run_line(char *l)
         int cx = next_num(&s, 10), cy = next_num(&s, 10);
         MoveWindow(top_window(), x, y, cx, cy, TRUE);
         pump(300);
-    } else if (same(l, "post") || same(l, "send")) {
+    } else if (same(l, "post") || same(l, "send") || same(l, "sendtime")) {
         char *s = arg;
         WORD msg = next_num(&s, 16), wp = next_num(&s, 16), lh, ll;
         LONG r;
+        DWORD t0;
         ll = next_num(&s, 16);
         lh = 0;
         if (*s == ':') {                /* lp as hi:lo */
@@ -2014,9 +2017,15 @@ static void run_line(char *l)
         if (l[0] == 'p') {
             PostMessage(top_window(), msg, wp, MAKELONG(ll, lh));
         } else {
+            t0 = GetTickCount();
             r = SendMessage(top_window(), msg, wp, MAKELONG(ll, lh));
+            t0 = GetTickCount() - t0;
             out(" -> ");
             outhex(r, 8);
+            if (l[4]) {                 /* sendtime: the ms it took */
+                out(" ms=");
+                outhex(t0, 8);
+            }
         }
         pump(300);
     } else if (same(l, "postwin")) {
@@ -2647,6 +2656,7 @@ static const char *const help[] = {
     "syscmd <hex>             post WM_SYSCOMMAND <hex> to the window",
     "post <msg> <wp> <lp>     post a message (hex; lp also hi:lo)",
     "send <msg> <wp> <lp>     send it and log the result",
+    "sendtime <msg> <wp> <lp> send it, log the result and the ms taken",
     "postwin CLASS msg wp lp  post it to that class's window",
     "settime hh:mm:ss[.cc]    set the DOS time",
     "setdate mm/dd/yyyy       set the DOS date",

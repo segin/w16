@@ -9,7 +9,8 @@
 # icon art costs). NP_BASELINE=update rewrites the baseline from this run.
 # Directives in a scenario's comment lines:
 #   ; files A B     copy tests/scripts/np/data/A ... to C:\ first
-#   ; gen N L NAME  generate C:\NAME: N bytes of L-character lines
+#   ; gen N L NAME [C]  generate C:\NAME: N bytes of L-character lines
+#                   of C (default x)
 #   ; get P Q       compare these files (paths under C:\) afterwards
 #   ; time          DOSBox-X with the clock set to 09:05 (F5, .LOG)
 #   ; help          a logging stand-in WINHELP.EXE (tests/apps/thelp.c);
@@ -19,6 +20,9 @@
 #                   scratch install (e.g. TTY.DR_ WINDOWS/SYSTEM/TTY.DRV)
 #   ; ini S:K=V     set a WIN.INI key (tests/scripts/iniset.py), e.g. a
 #                   printer: windows:device=Generic / Text Only,TTY,C:\NP.PRN
+#   ; jobs          log GDI's calls (REFRUN_GDLOG) and compare the print
+#                   jobs: each STARTDOC (the name's length and first 16
+#                   bytes), ENDDOC and ABORTDOC, in order (jobs.txt)
 # NP_W16FILES="HOST=C-PATH ..." puts more of w16's files on the w16 side,
 # e.g. $PWD/build/dos/USER.EXE=WINDOWS/SYSTEM/USER.EXE (w16's Notepad on
 # w16's edit control; the screenshots then differ by USER's art too)
@@ -45,14 +49,15 @@ for n in $names; do
     s=$sd/$n.txt
     files= get= x= pre= help=
     for f in $(sed -n 's/^; files //p' "$s"); do files="$files $sd/data/$f"; done
-    sed -n 's/^; gen //p' "$s" | while read -r size len name; do
+    sed -n 's/^; gen //p' "$s" | while read -r size len name fill; do
         python3 -I -c "
 import sys
-n, l = int(sys.argv[1]), int(sys.argv[2]); line = b'x' * l + b'\r\n'
-open(sys.argv[3], 'wb').write((line * (n // len(line) + 1))[:n])" "$size" "$len" "$gen/$name"
+n, l = int(sys.argv[1]), int(sys.argv[2]); line = sys.argv[4].encode() * l + b'\r\n'
+open(sys.argv[3], 'wb').write((line * (n // len(line) + 1))[:n])" "$size" "$len" "$gen/$name" "${fill:-x}"
     done
-    for f in $(sed -n 's/^; gen [0-9]* [0-9]* //p' "$s"); do files="$files $gen/$f"; done
+    for f in $(sed -n 's/^; gen [0-9]* [0-9]* \([^ ]*\).*/\1/p' "$s"); do files="$files $gen/$f"; done
     get=$(sed -n 's/^; get //p' "$s" | tr '\n' ' ')
+    jobs=; grep -q '^; jobs' "$s" && jobs=1
     if grep -q '^; time' "$s"; then x=1 pre="TIME 09:05:00"; fi
     grep -q '^; help' "$s" && help="$root/build/dos/THELP.EXE=WINDOWS/WINHELP.EXE"
     wininfiles="$gen/ini/WIN.INI=WINDOWS/WIN.INI"
@@ -78,8 +83,20 @@ EOF
         extra=
         [ $who = w16 ] && extra="$root/build/dos/NOTEPAD.EXE=WINDOWS/NOTEPAD.EXE ${NP_W16FILES:-}"
         REFRUN_X=$x REFRUN_PRE=$pre REFRUN_TIMEOUT=${REFRUN_TIMEOUT:-300} \
-        REFRUN_FILES="$d/SNAP.TXT $wininfiles $files $help $extra" REFRUN_OUT=$d REFRUN_GET="$get" \
+        REFRUN_GDLOG=${jobs:-${REFRUN_GDLOG:-}} \
+        REFRUN_FILES="$d/SNAP.TXT $wininfiles $files $help $extra" REFRUN_OUT=$d \
+        REFRUN_GET="$get${jobs:+ GD.LOG}" \
             "$root/tests/refrun.sh" "$root/build/dos/SNAP.EXE" /S > "$d/log.txt" 2>&1 || true
+        # the print jobs: ESCAPE hdc fn count in out; STARTDOC 000A (and
+        # its name's bytes, the next line), ENDDOC 000B, ABORTDOC 0002
+        if [ -n "$jobs" ]; then
+            grep -a -A1 '^ *G>[0-9A-F]* ESCAPE ' "$d/GD.LOG" 2>/dev/null | awk '
+                $2 == "ESCAPE" { fn = $4; n = $5; want = (fn == "000A" || fn == "000B" || fn == "0002")
+                                 if (want) printf "%s%s %s", sep, fn == "000A" ? "STARTDOC" : fn == "000B" ? "ENDDOC" : "ABORTDOC", n
+                                 if (want) sep = "\n"; next }
+                want && $1 == ".in:" { if (fn == "000A") { sub(/^ *\.in: /, ""); printf " %s", $0 }; want = 0 }
+                END { print "" }' > "$d/jobs.txt"
+        fi
         # one line per WinHelp request: mark, command, file, data (the
         # topic only where the command has one)
         # (strings past the block's own size, its first word, are left
@@ -104,6 +121,10 @@ EOF
             cmp -s "$out/$n/orig/$b" "$out/$n/w16/$b" || { result=FAIL; echo "  $n: $b differs"; }
         fi
     done
+    if [ -n "$jobs" ] && ! cmp -s "$out/$n/orig/jobs.txt" "$out/$n/w16/jobs.txt"; then
+        result=FAIL; echo "  $n: print jobs differ"
+        diff "$out/$n/orig/jobs.txt" "$out/$n/w16/jobs.txt" | sed 's/^/     /' || true
+    fi
     if [ -n "$help" ] && ! cmp -s "$out/$n/orig/requests.txt" "$out/$n/w16/requests.txt"; then
         result=FAIL; echo "  $n: WinHelp requests differ"
         diff "$out/$n/orig/requests.txt" "$out/$n/w16/requests.txt" | sed 's/^/     /' || true

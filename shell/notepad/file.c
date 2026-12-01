@@ -206,6 +206,7 @@ static BOOL set_text(LPSTR text, WORD len)
             text[i] = ' ';              /* observed: NULs become blanks */
     text[len] = 0;
     loading = TRUE;
+    edit_empty();                       /* the old text out of the way */
     SendMessage(g_edit, WM_SETTEXT, 0, (LPARAM)text);
     ok = text_length() == len;
     loading = FALSE;
@@ -219,7 +220,7 @@ static BOOL starts_log(const char FAR *t)
     return t[0] == '.' && t[1] == 'L' && t[2] == 'O' && t[3] == 'G';
 }
 
-BOOL file_load(const char FAR *path, BOOL ask_create)
+BOOL file_load(const char FAR *path, int how)
 {
     OFSTRUCT of;
     HFILE f;
@@ -232,7 +233,7 @@ BOOL file_load(const char FAR *path, BOOL ask_create)
     if (f == HFILE_ERROR)
         f = OpenFile(name, &of, OF_READ);
     if (f == HFILE_ERROR) {
-        if (ask_create && OpenFile(name, &of, OF_EXIST) == HFILE_ERROR) {
+        if (how == LOAD_ASK && OpenFile(name, &of, OF_EXIST) == HFILE_ERROR) {
             if (msg_box(g_main, IDS_CREATENEW, name, MB_YESNO | MB_ICONEXCLAMATION) == IDYES) {
                 /* observed: a name DOS cannot create ("C:\\A*B.TXT")
                    still becomes the title, without a message */
@@ -247,7 +248,10 @@ BOOL file_load(const char FAR *path, BOOL ask_create)
             }
             return FALSE;
         }
-        msg_box(g_main, IDS_CANTOPEN, name, MB_OK | MB_ICONEXCLAMATION);
+        /* /P (observed): IDS_PRINTOPEN, "...Cannot print the file because
+           it can't be found..." (Notepad audit 2, L3) */
+        msg_box(g_main, how == LOAD_PRINT ? IDS_PRINTOPEN : IDS_CANTOPEN, name,
+                MB_OK | MB_ICONEXCLAMATION);
         return FALSE;
     }
     size = _llseek(f, 0, 2);
@@ -352,7 +356,7 @@ void file_open(void)
         return;
     file[0] = 0;
     if (file_dialog(file, FALSE))
-        file_load(file, FALSE);
+        file_load(file, LOAD_OPEN);
 }
 
 void file_drop(HANDLE hdrop)
@@ -364,7 +368,7 @@ void file_drop(HANDLE hdrop)
         file[0] = 0;
     DragFinish(hdrop);
     if (file[0] && file_query_save())
-        file_load(file, FALSE);
+        file_load(file, LOAD_OPEN);
 }
 
 /* ---- saving ---- */

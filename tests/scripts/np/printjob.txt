@@ -1,0 +1,46 @@
+; NP17: print jobs (Notepad audit 2, L1, M2) on Generic / Text Only (a
+; file), GDI's calls logged: the job's name is the title, "Notepad -
+; PR50.TXT", "Notepad - (Untitled)", "Notepad - PR.TXT" for c:\pr.txt;
+; Find left up and enabled while 50000 bytes print (3.1 does not disable
+; it); then New and Print, untitled
+; expand TTY.DR_ WINDOWS/SYSTEM/TTY.DRV
+; expand UNIDRV.DL_ WINDOWS/SYSTEM/UNIDRV.DLL
+; ini windows:device=Generic / Text Only,TTY,C:\NP.PRN
+; ini windows:Spooler=no
+; ini devices:Generic / Text Only=TTY,C:\NP.PRN
+; ini PrinterPorts:Generic / Text Only=TTY,C:\NP.PRN,15,45
+; ini ports:C:\NP.PRN=
+; gen 50000 64 PR50.TXT
+; gen 100 10 PR.TXT
+; jobs
+; log
+run NOTEPAD.EXE C:\PR50.TXT
+wait 3000
+menu s
+char f
+wait 1000
+type xyz
+postwin Notepad 0111 000E 0000
+wait 200
+dump
+snap C:\PF1.BMP
+wait 1000
+dump
+wait 30000
+dump
+snap C:\PF2.BMP
+postwin Notepad 0111 0009 0000
+wait 1000
+dump
+postwin Notepad 0111 000E 0000
+wait 5000
+dump
+postwin Notepad 0010 0000 0000
+wait 1500
+run NOTEPAD.EXE c:\pr.txt
+wait 3000
+postwin Notepad 0111 000E 0000
+wait 5000
+dump
+postwin Notepad 0010 0000 0000
+wait 1500
