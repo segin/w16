@@ -3,7 +3,9 @@
 ; hex): Find Next, not matching case, of "ZQ" typed at the end of 50000
 ; bytes, from the start, three times (Notepad audit 2, P1 and P3); Word
 ; Wrap on and off on 20000 bytes, twice (H1); Print of 20000 bytes to
-; Generic / Text Only, a file (P4). With the 3.1 build of SNAP
+; Generic / Text Only, a file (P4). UNVERIFIED: the Find timings; on the
+; emulated 80286 the Find dialog stayed up (Escape and Cancel posted did
+; not close it), so Find Next went to it, not to Notepad. With the 3.1 build of SNAP
 ; at full speed it only runs the steps.
 ; gen 50000 64 F50.TXT
 ; gen 20000 64 W20.TXT
