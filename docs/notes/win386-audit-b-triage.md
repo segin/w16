@@ -253,4 +253,28 @@ On installation-05 (`tools/remote-test.sh`):
   run again at 6 jobs, and cplclick's co-tree part failed the same way with
   master's WIN386 there. Every WIN386, DOS-box, mouse, sound, Win32s and
   Alt+Tab case passed.
-- Full boot test, run 2: see the commit log's last test note (below).
+- Full boot test, run 2 (load 50-70): 223 ok, 9 failed, again none in
+  WIN386's domain: swppaint (user), holdbtn, gpuser (u386), writefonts
+  (tree), cplclick (dk-tree, also failing on master in run 1's check),
+  lzexpand quirks, toolhelp ref286, combo, trails. A rerun of the five not
+  on the known-flaky list was stopped when the testing policy changed (no
+  repeated full runs); they are USER, GDI and Control Panel cases whose
+  failures differ from run 1's, which points at the host's load.
+- After merging master (part A's hardening and its win386hard case): make
+  test pass; win386xms, win386args, win386memload, vdmad, vsd, sb16,
+  win32s, w32m, win386dos, win386dosw, win386switch, win386two,
+  win386tree, win386w16dos, win386doscad, win386dosprobe, win386dospif,
+  win386dpmi, win386audit (with VX11W), win386cad, mouse, k386cad,
+  alttabdos (5 parts) and win386hard: all 29 ok.
+
+## Not done
+
+- L11 (UNSURE): left as it is, see above.
+- P11, P12, P13, P14 (NOT-WORTHWHILE): left.
+- M14's answer to VirtualFree on a view and C6's STATUS_ACCESS_VIOLATION
+  are w16's choices; Microsoft's W32S.386 was not observed with such calls.
+- H12 was fixed by reading the code; a run-time reproduction (a box killed
+  inside its mouse or Sound Blaster handler) was not built.
+- H14 could not be reproduced: DOSBox's 8042 clears AUXB with OBF.
+- W32S's other fixed tables (256 reservations, 32 file mappings) remain:
+  outside L13.
