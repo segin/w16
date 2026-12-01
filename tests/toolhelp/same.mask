@@ -18,3 +18,10 @@ s/^raw ([0-9]+): 52 bx=seg[2-4] /raw \1: 52 bx=seg* /
 s/FREESEG THD\.seg[2-4] /FREESEG THD.seg* /
 # likewise the order a program's segments are freed in when it ends
 s/FREESEG (THC\.seg[0-9]|M:THC|child\.dg\.s|\?) task=/FREESEG (THC) task=/
+# whether the probe's own discardable blocks (ga2, ga7, ga8) are on the
+# LRU list when section g walks it: under 3.1's KRNL286 (no paging) one
+# boot had discarded them by then and the next had not, the same KERNEL
+# (the two TOOLHELPs' segments, of different sizes, lie before them):
+# 3 runs in about 70 (2026-11, part ref286); section d walks the list
+# with both TOOLHELPs in one session
+^LRU has ga[0-9]+\.h$

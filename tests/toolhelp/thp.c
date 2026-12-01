@@ -422,6 +422,17 @@ static void t_entry(void)
             }
             lg("%s dwSize %d: %d", (LPSTR)thname[sz[i]], d, r != 0);
         }
+        /* not MemManInfo(NULL): with Microsoft's TOOLHELP it returns TRUE,
+           and the session then died at a random later point of this
+           section (Windows ended, the log cut off wherever it was: "group
+           e did not finish" in the boot test, its retry often needed):
+           group e alone on Microsoft's TOOLHELP, 18 sessions at once on a
+           loaded host, died in 4 with this call and in none of 18 without
+           it (2026-12-01; Standard mode and 386 Enhanced). It seems to
+           pass the pointer on to DPMI 0500h, which writes its 48 bytes at
+           selector 0 (UNVERIFIED). w16's TOOLHELP checks the pointer
+           (shell/toolhelp/toolhelp.c) */
+        if (sz[i] != 72)
         {
             BOOL r;
             switch (sz[i]) {

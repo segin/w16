@@ -302,9 +302,23 @@ BOOL THAPI TimerCount(TIMERINFO FAR *p)
             vtd = MAKELONG(di_, es_);
         }
         if (vtd && (t = vtd_time(vtd, 0x0101)) != 0xFFFFFFFFUL) {
+            /* both from the same millisecond: the VM's time read between
+               two equal readings of the system's (two calls straddled a
+               millisecond now and then on a loaded host, and this VM's
+               time then differed from the time since start where 3.1's
+               were equal: the boot test's toolhelp, part ref3) */
+            DWORD v;
+            WORD tries = 0;
+            for (;;) {
+                DWORD t2;
+                v = vtd_time(vtd, 0x0102);
+                t2 = vtd_time(vtd, 0x0101);
+                if (t2 == t || t2 == 0xFFFFFFFFUL || ++tries >= 8)
+                    break;
+                t = t2;
+            }
             p->dwmsSinceStart = t;
-            t = vtd_time(vtd, 0x0102);
-            p->dwmsThisVM = t != 0xFFFFFFFFUL ? t : p->dwmsSinceStart;
+            p->dwmsThisVM = v != 0xFFFFFFFFUL ? v : t;
             return TRUE;
         }
     }
