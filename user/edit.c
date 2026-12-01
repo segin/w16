@@ -82,6 +82,7 @@ typedef struct ED {
     HWND   parent;
     BYTE   framed;              /* draws its own frame (see fmt_rect) */
     BYTE   forcesel;            /* shows its selection unfocused (edit_show_sel) */
+    BYTE   grayed;              /* single-line: disabled by WM_ENABLE (US48) */
     /* multi-line */
     WORD   lines;               /* moveable local block of hseg: the lines' starts */
     WORD   nlines;
@@ -955,9 +956,13 @@ static void paint_line(HDC hdc, HWND h, PED e, MEAS *m, int line, int x, int y, 
         SetTextColor(hdc, syscolor[COLOR_HIGHLIGHTTEXT]);
         out_text(hdc, h, e, xp, y, p, q - p, x);
     } else if (!IsWindowEnabled(h)) {
-        /* a disabled edit control's text is drawn as usual (US4) */
+        /* a disabled edit control's text is drawn as usual (US4), but
+           in COLOR_GRAYTEXT in a single-line control that WM_ENABLE
+           disabled (US48 on 3.1: made with WS_DISABLED it is black, after
+           EnableWindow(FALSE) gray, and a multi-line one black either way:
+           7-Zip's installer disables its folder's field while it works) */
         SetBkMode(hdc, TRANSPARENT);
-        SetTextColor(hdc, syscolor[COLOR_WINDOWTEXT]);
+        SetTextColor(hdc, syscolor[E(e)->grayed ? COLOR_GRAYTEXT : COLOR_WINDOWTEXT]);
         out_text(hdc, h, e, x, y, a, z - a, x);
     } else
         draw_run(hdc, h, e, x, y, a, z - a, FALSE, x);
@@ -1949,6 +1954,12 @@ LRESULT WINAPI __loadds EditWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             InvalidateRect(h, NULL, TRUE);
             if (E(e)->focus)
                 place_caret(h, e);
+        }
+        return 0;
+    case WM_ENABLE:
+        if (!E(e)->multi) {
+            E(e)->grayed = !wp;
+            InvalidateRect(h, NULL, TRUE);
         }
         return 0;
     case WM_SETFONT:

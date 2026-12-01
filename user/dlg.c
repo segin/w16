@@ -299,9 +299,34 @@ HWND create_dialog(HINSTANCE hinst, const BYTE __far *t, HWND owner, DLGPROC pro
                 face = "MS Sans Serif";
             lstr_cpyn(lf.lfFaceName, face, LF_FACESIZE);
             font = CreateFontIndirect(&lf);
+            /* a face the system does not have: the System face at that
+               height (US48 on 3.1: "MS Shell Dlg" and "No Such Face" at 8
+               points give a font whose face is System, 16 high, base
+               units 8 x 16; 7-Zip's installer's template names "MS Shell
+               Dlg", and w16 had the mapper's nearest face, a smaller
+               dialog in another letter) */
+            if (font) {
+                char got[LF_FACESIZE];
+                HFONT old = SelectObject(hdcScreen, font);
+                got[0] = 0;
+                GetTextFace(hdcScreen, sizeof got, got);
+                SelectObject(hdcScreen, old);
+                if (lstr_cmpi(got, lf.lfFaceName)) {
+                    DeleteObject(font);
+                    lstr_cpyn(lf.lfFaceName, "System", LF_FACESIZE);
+                    font = CreateFontIndirect(&lf);
+                }
+            }
         }
     }
     font_base(font, &ux, &uy);
+    {
+        /* [w16] userlog=1: the template's header and the units it gets */
+        char b[160];
+        wsprintf(b, "dialog: style %08lX %d,%d %dx%d items %d font %d \"%s\" units %d,%d\r\n",
+                 style, x, y, cx, cy, n, pts, face ? face : (LPCSTR)"", ux, uy);
+        ulog(b);
+    }
     SetRect(&r, du(x, ux, 4), du(y, uy, 8), 0, 0);
     r.right = r.left + du(cx, ux, 4);
     r.bottom = r.top + du(cy, uy, 8);
@@ -411,6 +436,12 @@ HWND create_dialog(HINSTANCE hinst, const BYTE __far *t, HWND owner, DLGPROC pro
             q += 3;
         } else
             q = skip_sz(q, &text);
+        {
+            char b[160];
+            wsprintf(b, "  item %04X \"%s\" %08lX %d,%d %dx%d\r\n", id, icls,
+                     is, ix, iy, icx, icy);
+            ulog(b);
+        }
         {
             BYTE extra = *q++;
             HINSTANCE ihinst = hinst;

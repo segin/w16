@@ -220,6 +220,35 @@ static HGLOBAL dib_handler(HGLOBAL hmem, HMODULE mod, HRSRC res, BOOL cursor)
     HFILE f;
     BYTE __far *p, __far *q;
     DWORD n;
+    /* a block that holds data (not discarded) is the resource itself, as
+       KERNEL's default handler, which 3.1's handler calls first, gives it
+       back (TK81): Win32s's icon handler fills an AllocResource block with
+       a Win32 program's icon and calls this one with it. w16 read the
+       file's bytes instead, WIN32S.EXE's own, and the icon was lost */
+    if (hmem && !(GlobalFlags(hmem) & GMEM_DISCARDED)) {
+        p = (BYTE __far *)GlobalLock(hmem);
+        blk = p && is_dib(p, cursor) ? make_block(p, cursor) : 0;
+        {
+            char b[80];
+            wsprintf(b, "DIB %s handler: a block that holds data, %s\r\n",
+                     (LPCSTR)(cursor ? "cursor" : "icon"), (LPCSTR)(blk ? "a DIB" : "not a DIB"));
+            ulog(b);
+        }
+        if (p)
+            GlobalUnlock(hmem);
+        if (!blk)
+            return hmem;
+        n = GlobalSize(blk);
+        if (!GlobalReAlloc(hmem, n, GMEM_MOVEABLE)) {
+            GlobalFree(blk);
+            return 0;
+        }
+        fmemcpy(GlobalLock(hmem), GlobalLock(blk), (WORD)n);
+        GlobalUnlock(hmem);
+        GlobalUnlock(blk);
+        GlobalFree(blk);
+        return hmem;
+    }
     if (!size)
         return 0;
     raw = GlobalAlloc(GMEM_MOVEABLE, size);
@@ -467,7 +496,11 @@ static HGLOBAL create_icon(int hotx, int hoty, int cx, int cy, BYTE planes, BYTE
 HICON WINAPI CreateIcon(HINSTANCE hinst, int cx, int cy, BYTE planes, BYTE bpp,
                         const void __far *andb, const void __far *xorb)
 {
+    char b[80];
     (void)hinst;
+    /* [w16] userlog=1: the icons a program makes (Win32s's image lists) */
+    wsprintf(b, "CreateIcon %dx%d planes %d bpp %d\r\n", cx, cy, planes, bpp);
+    ulog(b);
     if (GP_BAD(andb) || GP_BAD(xorb))   /* bad bits: 0 (3.1, US27) */
         return 0;
     return (HICON)create_icon(cx / 2, cy / 2, cx, cy, planes, bpp, andb, xorb);
