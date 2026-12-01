@@ -101,6 +101,9 @@ typedef EPS __far *LPEPS;
 #define fDisp_Curs      0x20
 #define fDisp_HCurTrack 0x80
 #define EPS_STATEVALID  0x00020000L /* EPStatusFlags: state[] is current */
+#define EPS_PAINTED     0x00100000L /* WINOLDAP: set after its first
+                                       PaintScreen (3.1's, GR3; its meaning
+                                       UNVERIFIED) */
 
 /* the VDD's protected-mode API (INT 2Fh AX=1684h BX=000Ah), functions as
    observed: EAX = function, EBX = VM handle, ES:EDI = buffer, ECX = its

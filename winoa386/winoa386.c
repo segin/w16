@@ -743,7 +743,11 @@ static void to_window(LPARAM rec)
     eps.EPStatusFlags &= ~EPS_STATEVALID;
     paint_font();
     ShowWindow(hwnd, SW_SHOWNORMAL);
-    window_size();
+    /* sized for the DOS screen the first time; later the window it had
+       (3.1: GV1's 640 x 480 screen sent full screen and back came to the
+       632 x 344 window the 80 x 25 prompt had had) */
+    if (!was_windowed)
+        window_size();
     was_windowed = TRUE;
     apply_dosapp();
     scroll_ranges();
@@ -772,6 +776,8 @@ static void to_full(LPARAM rec)
 static BOOL no_window;                  /* the "cannot run in a window" box is up */
 
 /* a windowed VM's screen changed (event 41Ah) */
+static void paint_rects(const RECT *rc);
+
 static void update(LPARAM rec)
 {
     DWORD f;
@@ -804,6 +810,7 @@ static void update(LPARAM rec)
            rcPaint, which the last WM_PAINT had left at its own rectangle
            (typed characters outside it were never painted) */
         GetClientRect(hwnd, &eps.ps.rcPaint);
+        eps.EPStatusFlags &= ~EPS_STATEVALID;      /* (3.1, GR3) */
         paint_font();
         paint_font();                   /* (3.1: SetPaintFnt twice, GR3) */
         if (fresh) {
@@ -814,6 +821,7 @@ static void update(LPARAM rec)
             CursorOn(&eps);
             GetClientRect(hwnd, &eps.ps.rcPaint);
         }
+        paint_rects(&eps.ps.rcPaint);
         UpdateScreen(&eps, 0, rec);
         ReleaseDC(hwnd, dc);
         CursorPosit(&eps);
@@ -963,6 +971,29 @@ static void switched(LPARAM rec)
     }
 }
 
+/* what to paint, filled in before PaintScreen and UpdateScreen as 3.1's
+   WINOA386 does (GR3: a window painted whole, scrolled and uncovered;
+   before UpdateScreen always for the whole client area): PGVDRect the
+   rectangle in screen pixels (rc plus ColOrg and RowOrg), PTVDRect its
+   cells (left and top rounded down, right and bottom up), TDXpos and
+   TDYpos where those cells begin in the client area. Microsoft's VGA.3GR
+   paints within PTVDRect: without it, it painted nothing at the first
+   paint (the black window) and only a part of later changes */
+static void paint_rects(const RECT *rc)
+{
+    int cw = cell_w(), ch = cell_h();
+    eps.PGVDRect.l = rc->left + eps.ColOrg;
+    eps.PGVDRect.t = rc->top + eps.RowOrg;
+    eps.PGVDRect.r = rc->right + eps.ColOrg;
+    eps.PGVDRect.b = rc->bottom + eps.RowOrg;
+    eps.PTVDRect.l = eps.PGVDRect.l / cw;
+    eps.PTVDRect.t = eps.PGVDRect.t / ch;
+    eps.PTVDRect.r = (eps.PGVDRect.r + cw - 1) / cw;
+    eps.PTVDRect.b = (eps.PGVDRect.b + ch - 1) / ch;
+    eps.TDXpos = eps.PTVDRect.l * cw - eps.ColOrg;
+    eps.TDYpos = eps.PTVDRect.t * ch - eps.RowOrg;
+}
+
 static void paint(void)
 {
     PAINTSTRUCT ps;
@@ -976,8 +1007,13 @@ static void paint(void)
         eps.ps = ps;
         TranslateWinToFScreen(&eps);
         GetDisplayUpd(&eps, 0xFFFF, 0);
+        /* (3.1: the state taken again at the first paint, GR3) */
+        if (!(eps.EPStatusFlags & EPS_PAINTED))
+            eps.EPStatusFlags &= ~EPS_STATEVALID;
         paint_font();
+        paint_rects(&ps.rcPaint);
         PaintScreen(&eps);
+        eps.EPStatusFlags |= EPS_PAINTED;
     }
     EndPaint(hwnd, &ps);
 }
