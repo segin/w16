@@ -111,21 +111,45 @@ static COLORREF text_color(const KEY *k)
     return C_BLACK;
 }
 
+/* labels, their extents and the outline pens, made once (a repaint on
+   an 80286 spent much of its time on 58 LoadStrings and 58 pens) */
+#define NLABELS 64
+static char labels[NLABELS][16];
+static BYTE labeln[NLABELS];
+static DWORD labelext[NLABELS];
+static BOOL labelok[NLABELS];
+static HPEN pens[5];
+
 static void draw_key(HDC dc, const KEY *k, const RECT *r)
 {
-    char label[16];
-    int n;
+    int s = k->str, c = k->col;
     DWORD ext;
-    HPEN pen = CreatePen(PS_SOLID, 1, colors[(int)k->col]), old;
-    old = SelectObject(dc, pen);
+    HPEN old;
+    if (!pens[c])
+        pens[c] = CreatePen(PS_SOLID, 1, colors[c]);
+    old = SelectObject(dc, pens[c] ? pens[c] : GetStockObject(BLACK_PEN));
     RoundRect(dc, r->left, r->top, r->right, r->bottom, ROUND_W, ROUND_H);
     SelectObject(dc, old);
-    DeleteObject(pen);
-    n = LoadString(g_hinst, IDS_FIRSTKEY + k->str, label, sizeof label);
+    if (!labelok[s]) {
+        labeln[s] = (BYTE)LoadString(g_hinst, IDS_FIRSTKEY + s, labels[s], sizeof labels[s]);
+        labelext[s] = GetTextExtent(dc, labels[s], labeln[s]);
+        labelok[s] = TRUE;
+    }
+    ext = labelext[s];
     SetTextColor(dc, text_color(k));
-    ext = GetTextExtent(dc, label, n);
     TextOut(dc, r->left + (r->right - r->left - (int)LOWORD(ext)) / 2,
-            r->top + (r->bottom - r->top - (int)HIWORD(ext)) / 2, label, n);
+            r->top + (r->bottom - r->top - (int)HIWORD(ext)) / 2, labels[s], labeln[s]);
+}
+
+/* the pens go with the window (WM_DESTROY) */
+void draw_free(void)
+{
+    int i;
+    for (i = 0; i < 5; i++)
+        if (pens[i]) {
+            DeleteObject(pens[i]);
+            pens[i] = NULL;
+        }
 }
 
 void draw_paint(HWND w)
@@ -133,7 +157,7 @@ void draw_paint(HWND w)
     PAINTSTRUCT ps;
     HDC dc = BeginPaint(w, &ps);
     const KEY *k;
-    RECT r;
+    RECT r, x;
     int i;
     HBRUSH oldb = SelectObject(dc, GetStockObject(NULL_BRUSH));
     HPEN oldp = SelectObject(dc, GetStockObject(BLACK_PEN));
@@ -150,17 +174,23 @@ void draw_paint(HWND w)
         frame(dc, 44, 8, 244, 34);
         frame(dc, 192, 42, 232, 68);
     }
+    /* only the keys the update region's box meets (the rest is clipped
+       anyway) */
     for (i = 0; key_at(i, &k, &r); i++)
-        draw_key(dc, k, &r);
+        if (IntersectRect(&x, &r, &ps.rcPaint))
+            draw_key(dc, k, &r);
     SelectObject(dc, oldp);
     SelectObject(dc, oldb);
     EndPaint(w, &ps);
 }
 
-/* ---- the mouse: a key is inverted while it is held down ---- */
-
-static int down = -1;           /* the key being pressed */
-static BOOL inverted;
+/* ---- the mouse ----
+   Observed: a key acts when the button goes down on it (the display
+   changes while the button is still held, and releasing it elsewhere
+   changes nothing); the key does not stay inverted while the button is
+   held, so there is no capture to lose (WM_CANCELMODE). UNVERIFIED: the
+   flash itself (too short for the screenshots), here an inversion for
+   the time the command takes. */
 
 static int hit(int x, int y)
 {
@@ -176,13 +206,10 @@ static int hit(int x, int y)
     return -1;
 }
 
-static void invert(HWND w, int n)
+static void invert(HWND w, const RECT *kr)
 {
-    const KEY *k;
-    RECT r;
+    RECT r = *kr;
     HDC dc;
-    if (n < 0 || !key_at(n, &k, &r))
-        return;
     InflateRect(&r, -1, -1);
     dc = GetDC(w);
     InvertRect(dc, &r);
@@ -191,38 +218,15 @@ static void invert(HWND w, int n)
 
 void mouse_down(HWND w, int x, int y)
 {
-    down = hit(x, y);
-    if (down < 0)
-        return;
-    SetCapture(w);
-    invert(w, down);
-    inverted = TRUE;
-}
-
-void mouse_move(HWND w, int x, int y)
-{
-    BOOL in;
-    if (down < 0)
-        return;
-    in = hit(x, y) == down;
-    if (in != inverted) {
-        invert(w, down);
-        inverted = in;
-    }
-}
-
-void mouse_up(HWND w, int x, int y)
-{
     const KEY *k;
     RECT r;
-    int n = down;
-    if (n < 0)
+    int n = hit(x, y);
+    if (n < 0 || !key_at(n, &k, &r))
         return;
-    down = -1;
-    ReleaseCapture();
-    if (inverted)
-        invert(w, n);
-    inverted = FALSE;
-    if (hit(x, y) == n && key_at(n, &k, &r))
-        do_command(k->id);
+    invert(w, &r);
+    do_command(k->id);
+    /* the command may have switched the view (not with a key, but to be
+       safe: only a key still there is inverted back) */
+    if (key_at(n, &k, &r))
+        invert(w, &r);
 }

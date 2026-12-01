@@ -144,7 +144,10 @@ files as input; `tests/whobs.sh` for observing the original; `make build/hlpdump
 up PROGMAN.INI and `tools/mkbadgrp.py`'s group files; `tools/mkbadicon.py`
 makes malformed icon files for Program Manager's own icon reader, and
 PMPERF, `tests/apps/pmperf.c`, started from `load=` with
-`REFRUN_SHELL=PROGMAN.EXE`, times its group repaints),
+`REFRUN_SHELL=PROGMAN.EXE`, times its group repaints), CAPERF (`tests/apps/caperf.c`, the shell under
+`tests/refrun.sh`, e.g. `REFRUN_CPU=286 REFRUN_FPU=false REFRUN_CYCLES="fixed 2000"`)
+times Calculator's repaints and large exponents, the original's or
+`C:\CALC.EXE` when given,
 `tests/ddescenario.sh` (Program Manager's DDE interface, TDDE scripts in
 `tests/scripts/dde/`; the boot-test case `ddescen`), `tests/calcscenarios.sh`, `tests/clockscenarios.sh` (`tests/clockobs.sh` for observing the original: a SNAP script with its GDI calls, `-g`, or under w16's KRNL386 with `[w16]` tracing, `-k -i w16:int21log=1`; SNAP's `busy` and `paintbench` with `-c "fixed 6000"` measure what a Clock takes),
 `tests/ssscenarios.sh` (w16's SSSTARS.SCR against Microsoft's: dialogs,

@@ -118,3 +118,18 @@ r1sci u c 0iho(196.10395*508.6257)-0.725
 r1sci u c 1xN13/55in/747.8047iho=
 r1sci z c 18(4x9y133.17)!=
 r1std c 27/22==[235,158]e=
+audit c 1+(2*(3+(4*(5+(6*(7+(8*(9+(1*(2+
+audit c 2y1x5+e5=
+audit c 2y1x5*e5=
+audit c 9+2y1x5*e5=
+audit c 2y1x5+e5*0=
+audit c 1x307y2+e5=
+audit c 1x307*1000ye2=
+audit c 1x-200*1x-200*1x200=
+audit c 3*1x-200*1x200=
+audit c 1x-200*1x200=
+audit c 2y1x5=
+audit c 1x5in
+audit c 1x5il
+audit c W W
+audit {S405}{S405}
