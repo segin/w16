@@ -1,0 +1,10 @@
+# Boot-test cases and parts known to fail now and then (tests/boottest.sh,
+# TESTING.md "Quarantine"). Each line: CASE or CASE@PART, then the reason
+# (and where it is written up). A listed case or part still runs; when it
+# fails, the boot test prints FLAKY in place of FAIL and does not count it.
+# A whole case listed covers each of its parts.
+#
+# Every entry is a bug to fix, in w16 or in the test, and the aim is an
+# empty list: take a line out as soon as its cause is fixed. Never list a
+# case to get a merge through: a case that fails every time is broken, not
+# flaky.

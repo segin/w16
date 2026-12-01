@@ -7914,13 +7914,22 @@ caseparts() {
 partdone() { echo "$1" > "$out/.part-$c-$part"; }
 # partsummary CASE: the case's line from its parts' results
 partsummary() {
-    pt=0 pbad=0 pfirst=
+    pt=0 pbad=0 pfirst= pfl=0 pflfirst=
     for pp in $(grep "^$1@" "$out/.names"); do   # the parts this run has
         pt=$((pt + 1))
         pr=$(cat "$out/.part-$1-${pp#*@}" 2>/dev/null || echo "part ${pp#*@} stopped before its end")
         [ "$pr" = ok ] && continue
+        # a quarantined part (tests/boottest.flaky): reported, not counted
+        if quarantined "$pp"; then
+            pfl=$((pfl + 1)); [ -n "$pflfirst" ] || pflfirst="${pp#*@}: $pr"; continue
+        fi
         pbad=$((pbad + 1)); [ -n "$pfirst" ] || pfirst=$pr
     done
+    if [ $pbad = 0 ] && [ $pfl != 0 ]; then
+        echo "FLAKY $1: $pfl of $pt parts failed, quarantined ($(quarantined "$1@${pflfirst%%:*}")): $pflfirst"
+        flaky=$((flaky + 1))
+        return 0
+    fi
     case $1 in
     allw16nolock)
         if [ $pbad = 0 ]; then echo "ok   $1: $pt of $pt runs: menus and pointer respond"
@@ -8045,6 +8054,21 @@ partsummary() {
     esac
     [ $pbad = 0 ]
 }
+# Quarantine: tests/boottest.flaky lists cases and parts known to fail now
+# and then, each with its reason. They still run; a failure of one is
+# printed as FLAKY and not counted (a whole case listed covers its parts).
+# The aim is an empty list: an entry is a bug to fix, in w16 or here.
+flakyfile=$root/tests/boottest.flaky flaky=0
+# quarantined NAME: true when NAME (CASE or CASE@PART) is listed; prints
+# the reason
+quarantined() {
+    [ -f "$flakyfile" ] || return 1
+    awk -v n="$1" '
+        /^[ \t]*(#|$)/ { next }
+        $1 == n || (index(n, "@") && $1 == substr(n, 1, index(n, "@") - 1)) {
+            $1 = ""; sub(/^ +/, ""); print; found = 1; exit }
+        END { exit !found }' "$flakyfile"
+}
 expanded=
 for c in $cases; do
     case $c in *@*) expanded="$expanded $c" ;; *) expanded="$expanded $(caseparts "$c")" ;; esac
@@ -8055,16 +8079,25 @@ n=0 next=1 pids=
 # flush: print the output of the cases finished so far, in order
 flush() {
     while [ -f "$out/.case-$next.done" ]; do
-        cat "$out/.case-$next.out"
-        if [ -f "$out/.case-$next.fails" ]; then
-            fails=$((fails + $(cat "$out/.case-$next.fails")))
+        pc=$(sed -n "${next}p" "$out/.names")
+        nf=$(cat "$out/.case-$next.fails" 2>/dev/null || echo stopped)
+        if [ "$nf" != 0 ] && quarantined "$pc" > /dev/null; then
+            # quarantined (tests/boottest.flaky): FLAKY, not counted
+            sed 's/^FAIL /FLAKY /' "$out/.case-$next.out"
+            [ "$nf" != stopped ] || echo "FLAKY $pc: the case stopped before its end"
+            echo "      ($pc is quarantined: $(quarantined "$pc"))"
+            case $pc in *@*) ;; *) flaky=$((flaky + 1)) ;; esac
         else
-            echo "FAIL $(cut -d' ' -f1 "$out/.case-$next.time"): the case stopped before its end"
-            fails=$((fails + 1))
+            cat "$out/.case-$next.out"
+            if [ "$nf" = stopped ]; then
+                echo "FAIL $(cut -d' ' -f1 "$out/.case-$next.time"): the case stopped before its end"
+                fails=$((fails + 1))
+            else
+                fails=$((fails + nf))
+            fi
         fi
         cat "$out/.case-$next.time" >> "$out/times.txt"
         # the last part of a case: the case's line
-        pc=$(sed -n "${next}p" "$out/.names")
         case $pc in *@*)
             if [ "$(sed -n "$((next + 1))p" "$out/.names" | sed 's/@.*//')" != "${pc%@*}" ] &&
                ! partsummary "${pc%@*}"; then fails=$((fails + 1)); fi ;;
@@ -8134,5 +8167,6 @@ if [ -s "$retrylog" ]; then
         fi
     done
 fi
+[ "$flaky" = 0 ] || echo "boottest: $flaky quarantined case(s) failed, not counted (FLAKY above; tests/boottest.flaky)"
 echo "boottest: $fails failure(s); results in $out"
 exit "$fails"
