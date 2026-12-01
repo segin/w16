@@ -763,9 +763,10 @@
 #              through Win32s, then 7-Zip's File Manager, on 3.1 with
 #              Microsoft's W32S.386 and on w16's tree alone with w16's
 #              W32S: the files installed as on 3.1, its group's items side
-#              by side, the file manager up and ended, no crash log
-#              (tests/win32s/w32s7zip.sh; skipped without the installer or
-#              .tools/ref/win31s)
+#              by side, the file manager up and ended, no crash log; the
+#              tree also on SVGA.DRV at 1024 x 768 x 8, the file list's
+#              icons in colour (tests/win32s/w32s7zip.sh; skipped without
+#              the installer or .tools/ref/win31s)
 #   dlgfocus  the focus after CreateDialog of a dialog not shown or shown
 #              without activation, Return on a focused push button,
 #              DM_GETDEFID: US37 as the shell (tests/apps/us37.c), its log
@@ -5405,8 +5406,9 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         "$root/tests/win32s/w32s7zip.sh" -o "$out/w32s7zip" > "$out/w32s7zip.txt" 2>&1 || true
         if grep -q '^skip' "$out/w32s7zip.txt"; then
             echo "ok   w32s7zip: skipped ($(sed -n 's/^skip: //p' "$out/w32s7zip.txt"))"
-        elif grep -q '^ok   ref' "$out/w32s7zip.txt" && grep -q '^ok   tree' "$out/w32s7zip.txt"; then
-            echo "ok   w32s7zip: 7-Zip's installer and File Manager on w16's tree with w16's W32S as on 3.1"
+        elif grep -q '^ok   ref' "$out/w32s7zip.txt" && grep -q '^ok   tree' "$out/w32s7zip.txt" &&
+             grep -q '^ok   svga' "$out/w32s7zip.txt"; then
+            echo "ok   w32s7zip: 7-Zip's installer and File Manager on w16's tree with w16's W32S as on 3.1 (and on SVGA.DRV, its icons)"
         else echo "FAIL w32s7zip: $(grep -m1 FAIL "$out/w32s7zip.txt" || echo 'no result') ($out/w32s7zip.txt)"; fails=$((fails + 1)); fi ;;
     installers)
         # third-party installers on the install tree against 3.1
@@ -7786,7 +7788,8 @@ serial1=nullmodem server:127.0.0.1 port:$port" "$root/tests/inputrun.sh" "$@" -i
         # both boot at the mode's size, and SV1's logs (tests/apps/sv1.c:
         # caps, colours, ROPs, DIBs, the palette manager at 256 colours)
         # are the same (its ~ values and the pixel rows that show where two
-        # runs part are not compared)
+        # runs part are not compared), and on both its image-list checks
+        # (masks, icons, the pixels each must have) pass
         m=${part:-640x480x8}
         d=$out/svgatree-$m r=ok
         # (Windows 3.1's side with w16's System, Fixedsys, Terminal and MS

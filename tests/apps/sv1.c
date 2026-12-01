@@ -9,7 +9,10 @@
  *
  * Each section logs OBS lines (tklog.h): values, or a hash of the pixels
  * read back with GetPixel (an RGB each: what the program sees, whatever
- * the device's format). Run from WIN.INI's load= line: a window of its
+ * the device's format). The image-list section checks its own pixels
+ * (PASS/FAIL: masks, mask BitBlts, icons, GetBitmapBits, stretching, as
+ * Win32s's COMCTL32 makes and draws a program's icons), the same answer
+ * at every depth. Run from WIN.INI's load= line: a window of its
  * own is shown and activated (its palette in the foreground), and gone
  * at the end; then C:\SV1.END is made (tests/svga.sh waits for it: the
  * screen does not change while the sections run).
@@ -532,6 +535,266 @@ static void sec_icons(void)
                                             (BITMAPINFO FAR *)&mono, DIB_RGB_COLORS));
 }
 
+/* ---- image lists: what Win32s's COMCTL32 does with a program's icons
+   (7-Zip's file list), at the display's depth. Each check compares every
+   pixel with the colour it must have (GetNearestColor of a pure colour:
+   the same answer at any depth), so its PASS needs no reference run. A
+   16 x 16 picture: the left half red, the right blue, its top-left 6 x 6
+   corner the transparent part (magenta in the colour picture, white in
+   the mask); the destination green. */
+#define IL_RED 0x0000FFL
+#define IL_BLUE 0xFF0000L
+#define IL_GREEN 0x00FF00L
+#define IL_MAG 0xFF00FFL
+#define IL_BLACK 0x000000L
+#define IL_WHITE 0xFFFFFFL
+
+static int il_corner(int x, int y) { return x < 6 && y < 6; }
+
+/* the picture's colour at (x, y), its corner the colour given */
+static COLORREF il_pic(int x, int y, COLORREF corner)
+{
+    return il_corner(x, y) ? corner : x < 8 ? IL_RED : IL_BLUE;
+}
+
+/* what a check wants at (x, y) */
+enum { IL_MASK, IL_M2C, IL_DRAWN, IL_PIC, IL_HALF, IL_ONE };
+static COLORREF il_want(int kind, int x, int y, COLORREF arg)
+{
+    switch (kind) {
+    case IL_MASK: return il_corner(x, y) ? IL_WHITE : IL_BLACK;
+    case IL_M2C: return il_corner(x, y) ? IL_GREEN : IL_RED;
+    case IL_DRAWN: return il_pic(x, y, IL_GREEN);
+    case IL_PIC: return il_pic(x, y, arg);
+    case IL_HALF: return x < 4 ? IL_RED : IL_BLUE;
+    }
+    return arg;
+}
+
+/* every pixel of dc's [x0, x0 + w) x [y0, y0 + h) as il_want says
+   (nearest colours): PASS, or FAIL with the first wrong pixel */
+static void il_check(HDC dc, int x0, int y0, int w, int h, int kind, COLORREF arg,
+                     const char *name)
+{
+    int x, y;
+    for (y = 0; y < h; y++)
+        for (x = 0; x < w; x++) {
+            COLORREF g = GetPixel(dc, x0 + x, y0 + y);
+            COLORREF e = GetNearestColor(dc, il_want(kind, x, y, arg));
+            if (g != e) {
+                char b[96];
+                wsprintf(b, "%s (%d,%d: %06lX, not %06lX)", (LPSTR)name, x, y, g, e);
+                check(0, b);
+                return;
+            }
+        }
+    check(1, name);
+}
+
+/* [x, x + w) x [y, y + h) of dc filled with one colour */
+static void il_fill(HDC dc, int x, int y, int w, int h, COLORREF c)
+{
+    HBRUSH b = CreateSolidBrush(c), o = SelectObject(dc, b);
+    PatBlt(dc, x, y, w, h, PATCOPY);
+    SelectObject(dc, o);
+    DeleteObject(b);
+}
+
+/* the picture into dc at (0, 0), its corner the colour given */
+static void il_paint(HDC dc, COLORREF corner)
+{
+    il_fill(dc, 0, 0, 8, 16, IL_RED);
+    il_fill(dc, 8, 0, 8, 16, IL_BLUE);
+    il_fill(dc, 0, 0, 6, 6, corner);
+}
+
+/* the mask and picture drawn on dst at (x, y) as an image list draws them */
+static void il_draw(HDC dst, int x, int y, HDC img, HDC msk)
+{
+    COLORREF t = SetTextColor(dst, IL_BLACK), k = SetBkColor(dst, IL_WHITE);
+    BitBlt(dst, x, y, 16, 16, msk, 0, 0, SRCAND);
+    BitBlt(dst, x, y, 16, 16, img, 0, 0, SRCPAINT);
+    SetTextColor(dst, t);
+    SetBkColor(dst, k);
+}
+
+static void sec_imagelist(void)
+{
+    static BYTE bits[32 * 32 * 4], andb[128];
+    HDC img = CreateCompatibleDC(wdc), msk = CreateCompatibleDC(wdc), dst = CreateCompatibleDC(wdc);
+    HBITMAP ib = CreateCompatibleBitmap(wdc, 16, 16), mb = CreateBitmap(16, 16, 1, 1, NULL);
+    HBITMAP db = CreateCompatibleBitmap(wdc, 32, 32);
+    HBITMAP io = SelectObject(img, ib), mo = SelectObject(msk, mb), dob = SelectObject(dst, db);
+    BITMAP bm;
+    int x, y, ok;
+    /* ImageList_AddMasked: the mask from the picture's magenta pixels
+       (colour -> monochrome: the source's background colour 1) */
+    il_paint(img, IL_MAG);
+    il_check(img, 0, 0, 16, 16, IL_PIC, IL_MAG, "il.paint");
+    SetBkColor(img, IL_MAG);
+    BitBlt(msk, 0, 0, 16, 16, img, 0, 0, SRCCOPY);
+    SetBkColor(img, IL_WHITE);
+    il_check(msk, 0, 0, 16, 16, IL_MASK, 0, "il.c2m");
+    /* the picture's masked part made black: DSna with the mask (text
+       black, background white: the mask's 1 bits all ones) */
+    BitBlt(img, 0, 0, 16, 16, msk, 0, 0, 0x00220326L);
+    il_check(img, 0, 0, 16, 16, IL_PIC, IL_BLACK, "il.dsna");
+    /* monochrome -> colour with the destination's colours: 1 bits the
+       background colour, 0 bits the text colour */
+    SetTextColor(dst, IL_RED);
+    SetBkColor(dst, IL_GREEN);
+    BitBlt(dst, 0, 0, 16, 16, msk, 0, 0, SRCCOPY);
+    SetTextColor(dst, IL_BLACK);
+    SetBkColor(dst, IL_WHITE);
+    il_check(dst, 0, 0, 16, 16, IL_M2C, 0, "il.m2c");
+    /* ImageList_Draw: SRCAND with the mask, SRCPAINT with the picture */
+    il_fill(dst, 0, 0, 32, 32, IL_GREEN);
+    il_draw(dst, 3, 5, img, msk);
+    il_check(dst, 3, 5, 16, 16, IL_DRAWN, 0, "il.draw");
+    il_fill(wdc, 0, 0, 32, 32, IL_GREEN);
+    il_draw(wdc, 3, 5, img, msk);
+    il_check(wdc, 3, 5, 16, 16, IL_DRAWN, 0, "il.draw.screen");
+    /* the picture's bits through GetBitmapBits, and back into a bitmap of
+       the same format (CreateBitmap; SetBitmapBits) */
+    GetObject(ib, sizeof bm, (LPSTR)&bm);
+    obs("il.bm.w", bm.bmWidthBytes);
+    obs("il.bm.p", bm.bmPlanes);
+    obs("il.bm.b", bm.bmBitsPixel);
+    obs("il.bm.get", (WORD)GetBitmapBits(ib, sizeof bits, bits));
+    {
+        HBITMAP b2 = CreateBitmap(16, 16, bm.bmPlanes, bm.bmBitsPixel, bits), o2;
+        HDC d2 = CreateCompatibleDC(wdc);
+        o2 = SelectObject(d2, b2);
+        il_check(d2, 0, 0, 16, 16, IL_PIC, IL_BLACK, "il.bits.create");
+        PatBlt(d2, 0, 0, 16, 16, WHITENESS);
+        obs("il.bm.set", (WORD)SetBitmapBits(b2, (DWORD)(WORD)(bm.bmWidthBytes * 16 * bm.bmPlanes), bits));
+        il_check(d2, 0, 0, 16, 16, IL_PIC, IL_BLACK, "il.bits.set");
+        SelectObject(d2, o2);
+        DeleteObject(b2);
+        DeleteDC(d2);
+    }
+    /* an icon of the display's format from such bits (32 x 32: the
+       picture top left, the rest blue; the corner transparent: AND 1,
+       XOR black), DrawIcon'd onto green */
+    {
+        HBITMAP b3 = CreateCompatibleBitmap(wdc, 32, 32), o3;
+        HDC d3 = CreateCompatibleDC(wdc);
+        HICON ic;
+        o3 = SelectObject(d3, b3);
+        il_fill(d3, 0, 0, 32, 32, IL_BLUE);
+        BitBlt(d3, 0, 0, 16, 16, img, 0, 0, SRCCOPY);
+        SelectObject(d3, o3);
+        GetObject(b3, sizeof bm, (LPSTR)&bm);
+        GetBitmapBits(b3, sizeof bits, bits);
+        for (y = 0; y < 32; y++)
+            for (x = 0; x < 4; x++)
+                andb[y * 4 + x] = (BYTE)(y < 6 && x == 0 ? 0xFC : 0);
+        ic = CreateIcon(hinst, 32, 32, (BYTE)bm.bmPlanes, (BYTE)bm.bmBitsPixel, andb, bits);
+        il_fill(dst, 0, 0, 32, 32, IL_GREEN);
+        DrawIcon(dst, 0, 0, ic);
+        il_check(dst, 0, 0, 16, 16, IL_DRAWN, 0, "il.drawicon");
+        il_check(dst, 16, 16, 16, 16, IL_ONE, IL_BLUE, "il.drawicon.rest");
+        il_fill(wdc, 0, 0, 32, 32, IL_GREEN);
+        DrawIcon(wdc, 0, 0, ic);
+        il_check(wdc, 0, 0, 16, 16, IL_DRAWN, 0, "il.drawicon.screen");
+        /* the icon drawn into a bitmap and read back (Win32s's icons:
+           CreateCompatibleBitmap, DrawIcon, GetObject, GetBitmapBits) */
+        o3 = SelectObject(d3, b3);
+        il_fill(d3, 0, 0, 32, 32, IL_GREEN);
+        DrawIcon(d3, 0, 0, ic);
+        SelectObject(d3, o3);
+        GetBitmapBits(b3, sizeof bits, bits);
+        {
+            HBITMAP b4 = CreateBitmap(32, 32, bm.bmPlanes, bm.bmBitsPixel, bits);
+            o3 = SelectObject(d3, b4);
+            il_check(d3, 0, 0, 16, 16, IL_DRAWN, 0, "il.drawicon.bits");
+            SelectObject(d3, o3);
+            DeleteObject(b4);
+        }
+        DestroyIcon(ic);
+        DeleteObject(b3);
+        DeleteDC(d3);
+    }
+    /* Win32s's way: the mask copied a pixel at a time (GetPixel and
+       SetPixel on monochrome bitmaps), then drawn with StretchBlt at the
+       same size (SRCAND with the mask, SRCINVERT with the picture), on a
+       memory bitmap and on the screen */
+    {
+        HDC m2 = CreateCompatibleDC(wdc);
+        HBITMAP mb2 = CreateBitmap(16, 16, 1, 1, NULL), om2 = SelectObject(m2, mb2);
+        PatBlt(m2, 0, 0, 16, 16, BLACKNESS);
+        for (y = 0; y < 16; y++)
+            for (x = 0; x < 16; x++)
+                SetPixel(m2, x, y, GetPixel(msk, x, y));
+        il_check(m2, 0, 0, 16, 16, IL_MASK, 0, "il.pixmask");
+        il_fill(dst, 0, 0, 32, 32, IL_GREEN);
+        StretchBlt(dst, 3, 5, 16, 16, m2, 0, 0, 16, 16, SRCAND);
+        StretchBlt(dst, 3, 5, 16, 16, img, 0, 0, 16, 16, SRCINVERT);
+        il_check(dst, 3, 5, 16, 16, IL_DRAWN, 0, "il.stretchdraw");
+        il_fill(wdc, 0, 0, 32, 32, IL_GREEN);
+        StretchBlt(wdc, 3, 5, 16, 16, m2, 0, 0, 16, 16, SRCAND);
+        StretchBlt(wdc, 3, 5, 16, 16, img, 0, 0, 16, 16, SRCINVERT);
+        il_check(wdc, 3, 5, 16, 16, IL_DRAWN, 0, "il.stretchdraw.screen");
+        SelectObject(m2, om2);
+        DeleteObject(mb2);
+        DeleteDC(m2);
+    }
+    /* an 8-bit DIB of the picture (colour table: 0 red, 1 blue, 2 green)
+       into a bitmap with SetDIBits and onto the screen with
+       SetDIBitsToDevice */
+    {
+        struct { BITMAPINFOHEADER h; RGBQUAD q[256]; } bi;
+        zero(&bi, sizeof bi);
+        bi.h.biSize = sizeof bi.h;
+        bi.h.biWidth = 16;
+        bi.h.biHeight = 16;
+        bi.h.biPlanes = 1;
+        bi.h.biBitCount = 8;
+        bi.q[0].rgbRed = 255;
+        bi.q[1].rgbBlue = 255;
+        bi.q[2].rgbGreen = 255;
+        for (y = 0; y < 16; y++)
+            for (x = 0; x < 16; x++)
+                bits[(15 - y) * 16 + x] = (BYTE)(il_corner(x, y) ? 2 : x < 8 ? 0 : 1);
+        il_fill(img, 0, 0, 16, 16, IL_WHITE);
+        SetDIBits(img, ib, 0, 16, bits, (BITMAPINFO FAR *)&bi, DIB_RGB_COLORS);
+        il_check(img, 0, 0, 16, 16, IL_DRAWN, 0, "il.dib8");
+        il_fill(wdc, 0, 0, 32, 32, IL_WHITE);
+        SetDIBitsToDevice(wdc, 3, 5, 16, 16, 0, 0, 0, 16, bits, (BITMAPINFO FAR *)&bi,
+                          DIB_RGB_COLORS);
+        il_check(wdc, 3, 5, 16, 16, IL_DRAWN, 0, "il.dib8.screen");
+    }
+    /* StretchBlt halving the picture and the mask */
+    SetStretchBltMode(dst, COLORONCOLOR);
+    il_paint(img, IL_RED);
+    StretchBlt(dst, 0, 0, 8, 8, img, 0, 0, 16, 16, SRCCOPY);
+    il_check(dst, 0, 0, 8, 8, IL_HALF, 0, "il.stretch");
+    {
+        HDC m2 = CreateCompatibleDC(wdc);
+        HBITMAP mb2 = CreateBitmap(8, 8, 1, 1, NULL), om2 = SelectObject(m2, mb2);
+        SetStretchBltMode(m2, BLACKONWHITE);
+        StretchBlt(m2, 0, 0, 8, 8, msk, 0, 0, 16, 16, SRCCOPY);
+        /* (the mask halved: its corner 3 x 3 white) */
+        ok = 1;
+        for (y = 0; y < 8 && ok; y++)
+            for (x = 0; x < 8 && ok; x++)
+                ok = (GetPixel(m2, x, y) & 0xFFFFFFL) == (x < 3 && y < 3 ? IL_WHITE : IL_BLACK);
+        check(ok, "il.stretch.mono");
+        SelectObject(m2, om2);
+        DeleteObject(mb2);
+        DeleteDC(m2);
+    }
+    SelectObject(img, io);
+    SelectObject(msk, mo);
+    SelectObject(dst, dob);
+    DeleteObject(ib);
+    DeleteObject(mb);
+    DeleteObject(db);
+    DeleteDC(img);
+    DeleteDC(msk);
+    DeleteDC(dst);
+}
+
 int __cdecl tmain(void)
 {
     MSG m;
@@ -558,6 +821,8 @@ int __cdecl tmain(void)
     sec_dibs();
     out("SV1 icons\r\n");
     sec_icons();
+    out("SV1 imagelist\r\n");
+    sec_imagelist();
     if (pal_dev) {
         out("SV1 palette\r\n");
         sec_palette();

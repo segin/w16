@@ -44,9 +44,13 @@ DWORD pk_ColorInfo(LPVOID dev, DWORD c, DWORD __far *pc)
 {
     if (pc) {
         if (is_mono(dev)) {
+            /* white or black, and the colour's pixel kept beside it (as
+               VGA.DRV keeps the index: vga/color.c): a colour-to-monochrome
+               BitBlt compares the source's pixels with the background
+               colour GDI realized for the monochrome destination */
             COLORREF r = (BYTE)(c >> 24) == 0xFF && pk_bpp == 8 ? pk_pix_rgb(pk_xlat[(BYTE)c]) : c;
             int m = rgb_mono(r);
-            *pc = (DWORD)m | ((DWORD)m << 24);
+            *pc = (pc_of(c) & ~(1L << 24)) | ((DWORD)m << 24);
             return m ? RGB(255, 255, 255) : 0;
         }
         *pc = pc_of(c);

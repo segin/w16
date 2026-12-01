@@ -35,6 +35,27 @@ void pk_build_map(LPBITMAPINFOHEADER bi, PIXV *map, PIXV *mono)
     n = 1 << bi->biBitCount;
     if (bi->biClrUsed && bi->biClrUsed < (DWORD)n)
         n = (int)bi->biClrUsed;
+    if (pk_bpp == 8 && bi->biBitCount == 8) {
+        /* a table that is no palette indexes (an entry past 255, or all
+           256 entries 0): the DIB's values are the device's own.
+           Windows 3.1's GDI stretches a bitmap for StretchBlt (this
+           driver has none) through an 8-bit DIB: it gets the bits with
+           an identity translation, then sets the stretched bits with a
+           header whose table it never filled (observed: the caller's
+           stack as it was, zeros or selectors); taken as indexes, the
+           stretched picture was black. The tables GDI fills hold
+           indexes below 256 (one of 256 zeros would draw one colour) */
+        WORD any = 0;
+        for (i = 0; i < n && ((WORD __far *)t)[i] < 256; i++)
+            any |= ((WORD __far *)t)[i];
+        if (i < n || (!any && n == 256)) {
+            for (i = 0; i < 256; i++) {
+                map[i] = i;
+                mono[i] = rgb_mono(pk_pix_rgb(i));
+            }
+            return;
+        }
+    }
     for (i = 0; i < n; i++) {
         COLORREF c;
         if (pk_bpp == 8) {

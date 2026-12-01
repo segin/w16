@@ -417,6 +417,11 @@ DWORD EXPORT Pixel(LPVOID lpDev, short x, short y, DWORD pc, LPDRAWMODE dm)
     }
     if (D.screen)
         scr_end();
+#ifdef SVGA
+    /* (a packed mode's monochrome colour: its value in bit 24, pkobj.c) */
+    if (pk_mode && D.planes == 1)
+        return idx ? (1L << 24) | (pk_bpp == 8 ? 255 : pk_rgb_pix(RGB(255, 255, 255))) : 0;
+#endif
     if (D.planes == 1)
         return MKPC(idx ? 15 : 0, idx);
     return MKPC(idx, rgb_mono(index_rgb(idx)));
