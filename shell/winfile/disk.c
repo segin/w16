@@ -82,12 +82,25 @@ typedef struct tagGEOM {
 } GEOM;
 
 static DWORD dosbuf;                    /* GlobalDosAlloc: segment, selector */
+static WORD dosbuf_para;                /* where the track buffer starts in it */
 
+/* a track of the largest floppy (18 sectors, both sides) */
+#define TRACKBUF    (18L * 2 * 512)
+
+/* The floppy's DMA cannot cross a 64 KB page of memory (the BIOS says
+   09h): twice the room, and the half that crosses none (in Standard
+   mode DOS memory is where it says; 386 Enhanced mode's VDMAD copies) */
 static BOOL buf_get(void)
 {
-    if (!dosbuf)
-        dosbuf = GlobalDosAlloc(18L * 2 * 512);
-    return dosbuf != 0;
+    if (!dosbuf) {
+        DWORD start;
+        dosbuf = GlobalDosAlloc(2 * TRACKBUF + 16);
+        if (!dosbuf)
+            return FALSE;
+        start = (DWORD)HIWORD(dosbuf) << 4;
+        dosbuf_para = (start & 0xFFFFL) + TRACKBUF > 0x10000L ? (WORD)(TRACKBUF / 16) : 0;
+    }
+    return TRUE;
 }
 
 static void buf_free(void)
@@ -99,7 +112,7 @@ static void buf_free(void)
 
 static LPBYTE buf_ptr(void)
 {
-    return (LPBYTE)MAKELP(LOWORD(dosbuf), 0);
+    return (LPBYTE)MAKELP(LOWORD(dosbuf), dosbuf_para * 16);
 }
 
 /* INT 13h function ah on cylinder c, head h, sector s, n sectors, in the
@@ -113,7 +126,7 @@ static int bios(int ah, int c, int h, int s, int n)
         r[1] = 0;
         r[2] = (WORD)(((c & 0xFF) << 8) | ((c >> 2) & 0xC0) | s);
         r[3] = (WORD)((h << 8) | disk_drive);
-        r[4] = HIWORD(dosbuf);
+        r[4] = HIWORD(dosbuf) + dosbuf_para;
         e = bios_disk(r);
         if (!e)
             return 0;
@@ -130,12 +143,19 @@ static BOOL read_geometry(GEOM *g)
     if (bios(2, 0, 0, 1, 1))
         return FALSE;
     b = buf_ptr();
-    g->sectors = *(WORD FAR *)(b + 24);
-    g->heads = *(WORD FAR *)(b + 26);
-    g->total = *(WORD FAR *)(b + 19);
+    /* a floppy's BPB, or not one (a foreign boot sector): within a
+       floppy's bounds, so that nothing below overflows or divides by 0 */
+    {
+        WORD spt = *(WORD FAR *)(b + 24), heads = *(WORD FAR *)(b + 26);
+        WORD total = *(WORD FAR *)(b + 19);
+        if (spt == 0 || spt > 36 || heads == 0 || heads > 2 || total == 0 ||
+            total > 2 * 36 * 84)
+            return FALSE;
+        g->sectors = (int)spt;
+        g->heads = (int)heads;
+        g->total = (int)total;
+    }
     g->media = b[21];
-    if (g->sectors <= 0 || g->heads <= 0 || g->total <= 0 || g->sectors > 36)
-        return FALSE;
     g->cylinders = g->total / (g->sectors * g->heads);
     return TRUE;
 }
@@ -334,6 +354,7 @@ static const CAP caps[] = {
 #define NCAPS (sizeof caps / sizeof caps[0])
 
 static int fmt_cap;
+static void sys_files(void);
 static BOOL fmt_quick, fmt_system;
 static char fmt_label[16];
 
@@ -415,6 +436,9 @@ static BOOL do_format(void)
         return FALSE;
     b = buf_ptr();
     if (!fmt_quick) {
+        /* the media type for the format (an AT's drive takes a lower
+           density so); a BIOS without it answers 01h or 0Ch: on as before */
+        bios(0x18, c->total / (c->spt * c->heads) - 1, 0, c->spt, 0);
         for (cyl = 0; cyl < c->total / (c->spt * c->heads); cyl++)
             for (h = 0; h < c->heads; h++) {
                 /* the address fields: C, H, R, N (512 bytes) for each sector */
@@ -428,8 +452,12 @@ static BOOL do_format(void)
                     return FALSE;
             }
     } else {
+        /* a quick format keeps the tracks: only a disk formatted at the
+           capacity chosen (UNVERIFIED what 3.1 says otherwise: the format
+           error) */
         GEOM g;
-        if (!read_geometry(&g))
+        if (!read_geometry(&g) || g.sectors != c->spt || g.heads != c->heads ||
+            g.total != c->total)
             return FALSE;
     }
     /* boot sector */
@@ -469,6 +497,34 @@ static BOOL do_format(void)
     return TRUE;
 }
 
+/* the capacities disk_drive takes, from DOS's device parameters, the
+   first chosen; "Drive Capacity" when DOS cannot say (obs WF13: DOSBox's
+   A:) */
+static void fill_caps(HWND h)
+{
+    static const int fits[4][3] = {
+        { 3, -1, -1 },                  /* 360 KB drive */
+        { 2, 3, -1 },                   /* 1.2 MB */
+        { 1, -1, -1 },                  /* 720 KB */
+        { 0, 1, -1 },                   /* 1.44 MB */
+    };
+    int t2 = dos_devtype(disk_drive + 1), k, i;
+    int row = t2 == 0 ? 0 : t2 == 1 ? 1 : t2 == 2 ? 2 : (t2 == 7 || t2 == 9) ? 3 : -1;
+    SendDlgItemMessage(h, IDD_CAPACITY, CB_RESETCONTENT, 0, 0);
+    if (row < 0) {
+        i = (int)SendDlgItemMessage(h, IDD_CAPACITY, CB_ADDSTRING, 0,
+                                    (LPARAM)(LPSTR)load_str(IDS_CAPUNKNOWN));
+        SendDlgItemMessage(h, IDD_CAPACITY, CB_SETITEMDATA, i, 0);
+    } else {
+        for (k = 0; k < 3 && fits[row][k] >= 0; k++) {
+            i = (int)SendDlgItemMessage(h, IDD_CAPACITY, CB_ADDSTRING, 0,
+                                        (LPARAM)(LPSTR)load_str(caps[fits[row][k]].name));
+            SendDlgItemMessage(h, IDD_CAPACITY, CB_SETITEMDATA, i, fits[row][k]);
+        }
+    }
+    SendDlgItemMessage(h, IDD_CAPACITY, CB_SETCURSEL, 0, 0);
+}
+
 BOOL CALLBACK _export FormatDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
     char t[40];
@@ -478,39 +534,30 @@ BOOL CALLBACK _export FormatDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_INITDIALOG:
         for (i = 0; i < (unsigned)g_ndrives; i++)
             if (GetDriveType(g_drivelist[i]) == DRIVE_REMOVABLE) {
+                int k;
                 wsprintf(t, load_str(IDS_DRIVEIN), 'A' + g_drivelist[i]);
-                SendDlgItemMessage(h, IDD_DISKIN, CB_ADDSTRING, 0, (LPARAM)(LPSTR)t);
+                k = (int)SendDlgItemMessage(h, IDD_DISKIN, CB_ADDSTRING, 0, (LPARAM)(LPSTR)t);
+                SendDlgItemMessage(h, IDD_DISKIN, CB_SETITEMDATA, k, g_drivelist[i]);
             }
+        /* the drive worked on is the one shown */
         SendDlgItemMessage(h, IDD_DISKIN, CB_SETCURSEL, 0, 0);
-        {
-            /* the capacities the drive takes, from DOS's device
-               parameters; "Drive Capacity" when DOS cannot say (obs
-               WF13: DOSBox's A:) */
-            int t2 = dos_devtype(disk_drive + 1), k;
-            static const int fits[4][3] = {
-                { 3, -1, -1 },          /* 360 KB drive */
-                { 2, 3, -1 },           /* 1.2 MB */
-                { 1, -1, -1 },          /* 720 KB */
-                { 0, 1, -1 },           /* 1.44 MB */
-            };
-            int row = t2 == 0 ? 0 : t2 == 1 ? 1 : t2 == 2 ? 2 : (t2 == 7 || t2 == 9) ? 3 : -1;
-            if (row < 0) {
-                i = (unsigned)SendDlgItemMessage(h, IDD_CAPACITY, CB_ADDSTRING, 0,
-                                                 (LPARAM)(LPSTR)load_str(IDS_CAPUNKNOWN));
-                SendDlgItemMessage(h, IDD_CAPACITY, CB_SETITEMDATA, i, 0);
-            } else {
-                for (k = 0; k < 3 && fits[row][k] >= 0; k++) {
-                    i = (unsigned)SendDlgItemMessage(h, IDD_CAPACITY, CB_ADDSTRING, 0,
-                                                     (LPARAM)(LPSTR)load_str(caps[fits[row][k]].name));
-                    SendDlgItemMessage(h, IDD_CAPACITY, CB_SETITEMDATA, i, fits[row][k]);
-                }
-            }
-        }
-        SendDlgItemMessage(h, IDD_CAPACITY, CB_SETCURSEL, 0, 0);
+        for (i = 0; i < (unsigned)SendDlgItemMessage(h, IDD_DISKIN, CB_GETCOUNT, 0, 0); i++)
+            if ((int)SendDlgItemMessage(h, IDD_DISKIN, CB_GETITEMDATA, i, 0) == disk_drive)
+                SendDlgItemMessage(h, IDD_DISKIN, CB_SETCURSEL, i, 0);
+        fill_caps(h);
         SendDlgItemMessage(h, IDD_LABEL, EM_LIMITTEXT, 11, 0);
         return TRUE;
     case WM_COMMAND:
         switch (wp) {
+        case IDD_DISKIN:
+            if (HIWORD(lp) == CBN_SELCHANGE) {
+                int sel = (int)SendDlgItemMessage(h, IDD_DISKIN, CB_GETCURSEL, 0, 0);
+                if (sel >= 0) {
+                    disk_drive = (int)SendDlgItemMessage(h, IDD_DISKIN, CB_GETITEMDATA, sel, 0);
+                    fill_caps(h);
+                }
+            }
+            return TRUE;
         case IDOK: {
             int sel = (int)SendDlgItemMessage(h, IDD_DISKIN, CB_GETCURSEL, 0, 0);
             if (sel >= 0) {
@@ -531,11 +578,18 @@ BOOL CALLBACK _export FormatDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             EnableWindow(h, FALSE);
             if (!g_confdisk || box(IDS_FORMATCONF, IDS_FORMATCONFT,
                                    MB_YESNO | MB_ICONEXCLAMATION) == IDYES) {
+                BOOL ok;
                 SetCursor(LoadCursor(NULL, IDC_WAIT));
-                if (!do_format())
-                    box(IDS_FORMATERR, IDS_FORMATERRT, MB_OK | MB_ICONSTOP);
+                ok = do_format();
                 SetCursor(LoadCursor(NULL, IDC_ARROW));
                 buf_free();
+                if (!ok)
+                    box(IDS_FORMATERR, IDS_FORMATERRT, MB_OK | MB_ICONSTOP);
+                else if (fmt_system)
+                    /* Make System Disk checked: the system files after
+                       the format (UNVERIFIED how 3.1 shows it: as Disk >
+                       Make System Disk does here) */
+                    sys_files();
                 refresh_all();
             }
             EnableWindow(h, TRUE);
@@ -573,24 +627,38 @@ static BOOL copy_sys(int boot, LPCSTR name, int attr)
     to[0] = (char)('A' + disk_drive);
     s_cpy(to + 1, ":\\", sizeof to - 1);
     s_cat(to, name, sizeof to);
-    a = dos_open(from, 0x20);
-    if (a < 0)
+    hb = GlobalAlloc(GMEM_MOVEABLE, 16384);
+    if (!hb)
         return FALSE;
+    buf = (LPBYTE)GlobalLock(hb);
+    a = dos_open(from, 0x20);
+    if (a < 0) {
+        GlobalUnlock(hb);
+        GlobalFree(hb);
+        return FALSE;
+    }
+    dos_setattr(to, 0);                 /* a system disk's: read-only */
     b = dos_create(to, 0);
     if (b < 0) {
         dos_close(a);
+        GlobalUnlock(hb);
+        GlobalFree(hb);
         return FALSE;
     }
-    hb = GlobalAlloc(GMEM_MOVEABLE, 16384);
-    buf = (LPBYTE)GlobalLock(hb);
     while ((n = dos_read(a, buf, 16384)) > 0)
-        if (dos_write(b, buf, n) != n)
+        if (dos_write(b, buf, n) != n) {
+            n = -1;                     /* the disk is full */
             break;
+        }
     dos_setftime(b, dos_getftime(a));
     dos_close(a);
     dos_close(b);
     GlobalUnlock(hb);
     GlobalFree(hb);
+    if (n < 0) {
+        dos_unlink(to);
+        return FALSE;
+    }
     dos_setattr(to, attr);
     return TRUE;
 }
@@ -606,7 +674,19 @@ BOOL CALLBACK _export SysProgDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     return FALSE;
 }
 
+
 void disk_sysdisk(void)
+{
+    disk_drive = floppy();
+    if (box(IDS_SYSCONF, IDS_SYSDISK, MB_YESNO | MB_ICONEXCLAMATION) != IDYES)
+        return;
+    sys_files();
+    refresh_all();
+}
+
+/* the system files onto disk_drive, "Now copying system files" while it
+   works (obs WF14) */
+static void sys_files(void)
 {
     int boot;
     char t[16];
@@ -614,10 +694,6 @@ void disk_sysdisk(void)
     HWND prog;
     FARPROC p;
     BOOL ok;
-    disk_drive = floppy();
-    if (box(IDS_SYSCONF, IDS_SYSDISK, MB_YESNO | MB_ICONEXCLAMATION) != IDYES)
-        return;
-    /* "Now copying system files" while it works (obs WF14) */
     p = MakeProcInstance((FARPROC)SysProgDlgProc, g_hinst);
     prog = CreateDialog(g_hinst, "DLG_SYSPROG", g_frame, (DLGPROC)p);
     if (prog) {
@@ -647,7 +723,6 @@ void disk_sysdisk(void)
     if (prog)
         DestroyWindow(prog);
     FreeProcInstance(p);
-    refresh_all();
 }
 
 /* ---- Select Drive (obs WF14: "A: ", "C: [C_DRIVE]", sorted) ---- */

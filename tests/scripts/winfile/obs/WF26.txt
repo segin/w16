@@ -1,0 +1,67 @@
+; WF26: File Manager's speed on an emulated 80286 (run with REFRUN_CPU=286
+; REFRUN_CYCLES="fixed 2000" WFOBS_TIMEOUT=1500, the original or
+; WFOBS_EXE=...): F5 three times on C:\WFBIG (500 files of four kinds,
+; the tree read too: sendtime gives each one's ms); the frame moved and
+; back 5 times (the repaints between "time" lines); the tree's C:\WFM
+; (one 1,000,000-byte file) copied to C:\WFMC (between "time" lines);
+; Search for *.TXT from C:\ (C:\WFTREE: 25 directories of 20 files,
+; and WFBIG, WINDOWS) between "time" lines. Nothing is written to the
+; disk but the copy (memlog keeps the log), so no FileCdr rereads.
+; mkmany: WFBIG 500 10
+; mkmany: WFTREE 20 10 25
+; mkfile: WFM/M1.BIN 1000000
+; wfini: Settings:Window=0,0,640,480, , ,1
+; wfini: Settings:dir1=0,0,600,400,-1,-1,1,0,201,1905,200,C:\WFM\*.*
+; wfini: Settings:dir2=20,20,620,420,-1,-1,1,0,201,1905,200,C:\WFBIG\*.*
+memlog C:\PERF.LOG
+run WINFILE.EXE
+wait 30000
+time
+sendtime 0111 03EB 0
+sendtime 0111 03EB 0
+sendtime 0111 03EB 0
+time
+movewin 0 0 620 460
+wait 10
+movewin 0 0 640 480
+wait 10
+movewin 0 0 620 460
+wait 10
+movewin 0 0 640 480
+wait 10
+movewin 0 0 620 460
+wait 10
+movewin 0 0 640 480
+wait 10
+movewin 0 0 620 460
+wait 10
+movewin 0 0 640 480
+wait 10
+movewin 0 0 620 460
+wait 10
+movewin 0 0 640 480
+wait 10
+time
+childcmd F040
+wait 3000
+cmd 107
+wait 2000
+type C:\WFMC
+time
+key 0D
+wait 10
+time
+wait 3000
+cmd 104
+wait 2000
+type *.TXT
+key 09
+type C:\
+time
+key 0D
+wait 10
+time
+wait 3000
+snap C:\P01.BMP
+close
+wait 5000

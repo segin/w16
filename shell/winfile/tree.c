@@ -38,19 +38,55 @@ static LPTNODE item(LPDIRWIN d, int i)
 /* "C:\" for the root, else "C:\A\B" */
 void tree_path_of(LPTNODE n, LPSTR buf, int drive)
 {
-    LPTNODE chain[32];
+    LPTNODE chain[DOS_MAXDEPTH];
     int k = 0;
     buf[0] = (char)('A' + drive);
     buf[1] = ':';
     buf[2] = '\\';
     buf[3] = 0;
-    /* a DOS path has at most 32 levels (64 characters) */
-    while (n && n->parent && k < 32) {
+    while (n && n->parent && k < DOS_MAXDEPTH) {
         chain[k++] = n;
         n = n->parent;
     }
     while (k--)
         path_add(buf, chain[k]->name, PATHLEN);
+}
+
+/* a node: one a collapse gave back (d->tfree, chained through parent),
+   else a new one; a tree expanded and collapsed again and again stays
+   the same size */
+static LPTNODE new_node(LPDIRWIN d)
+{
+    LPTNODE c = d->tfree;
+    if (c) {
+        d->tfree = c->parent;
+        return c;
+    }
+    return (LPTNODE)arena_alloc(&d->tarena, sizeof(TNODE));
+}
+
+static void free_nodes(LPDIRWIN d)
+{
+    arena_free(&d->tarena);
+    d->tfree = NULL;
+    d->treeext = 0;
+    SendMessage(d->treelb, LB_SETHORIZONTALEXTENT, 0, 0);
+}
+
+/* the tree is as wide as its widest line, the selection's box included
+   (3.1 scrolls the tree sideways: obs WF24) */
+static void widen(LPDIRWIN d, HDC dc, LPTNODE n)
+{
+    char name[16];
+    int w;
+    s_cpy(name, n->name, sizeof name);
+    if (g_lower)
+        s_lower(name);
+    w = TREE_X0 + n->level * TREE_DX + CX_BM + 3 + LOWORD(GetTextExtent(dc, name, s_len(name))) + 3;
+    if (w > d->treeext) {
+        d->treeext = w;
+        SendMessage(d->treelb, LB_SETHORIZONTALEXTENT, w, 0);
+    }
 }
 
 static BOOL has_subdirs(LPDIRWIN d, LPCSTR path)
@@ -70,7 +106,7 @@ static BOOL has_subdirs(LPDIRWIN d, LPCSTR path)
 }
 
 /* insert the subdirectories of item i (node n) after it, sorted by name;
-   returns how many */
+   returns how many. The caller turns the list's redrawing off and on */
 static int read_children(LPDIRWIN d, int i, LPTNODE n)
 {
     char spec[PATHLEN];
@@ -87,36 +123,42 @@ static int read_children(LPDIRWIN d, int i, LPTNODE n)
             LPTNODE c;
             if (!(f.attr & ATTR_DIR) || f.name[0] == '.')
                 continue;
-            c = (LPTNODE)arena_alloc(&d->tarena, sizeof(TNODE));
+            if (count == cap) {
+                /* the list grows by doubling, within one segment */
+                HGLOBAL nh;
+                if (cap >= 0x3FF0 / (int)sizeof(LPTNODE))
+                    break;
+                cap = cap ? cap * 2 : 32;
+                if (hl)
+                    GlobalUnlock(hl);
+                nh = hl ? GlobalReAlloc(hl, (DWORD)cap * sizeof(LPTNODE), GMEM_MOVEABLE)
+                        : GlobalAlloc(GMEM_MOVEABLE, (DWORD)cap * sizeof(LPTNODE));
+                if (!nh) {
+                    if (hl)
+                        list = (LPTNODE FAR *)GlobalLock(hl);
+                    break;
+                }
+                hl = nh;
+                list = (LPTNODE FAR *)GlobalLock(hl);
+            }
+            c = new_node(d);
             if (!c)
                 break;
             c->parent = n;
             c->level = (BYTE)(n->level + 1);
             c->flags = 0;
             s_cpy(c->name, f.name, sizeof c->name);
-            if (count == cap) {
-                HGLOBAL nh;
-                cap = cap ? cap * 2 : 32;
-                nh = hl ? GlobalReAlloc(hl, (DWORD)cap * sizeof(LPTNODE), GMEM_MOVEABLE)
-                        : GlobalAlloc(GMEM_MOVEABLE, (DWORD)cap * sizeof(LPTNODE));
-                if (!nh)
-                    break;
-                if (hl && nh != hl)
-                    ;
-                hl = nh;
-            }
-            list = (LPTNODE FAR *)GlobalLock(hl);
             list[count++] = c;
-            GlobalUnlock(hl);
         } while (dos_findnext(&f) == 0);
     }
     if (!count) {
         n->flags = (BYTE)((n->flags & ~TF_HASKIDS) | TF_SCANNED | TF_EXPANDED);
-        if (hl)
+        if (hl) {
+            GlobalUnlock(hl);
             GlobalFree(hl);
+        }
         return 0;
     }
-    list = (LPTNODE FAR *)GlobalLock(hl);
     /* insertion sort by name (DOS gives them in directory order) */
     for (k = 1; k < count; k++) {
         LPTNODE t = list[k];
@@ -125,18 +167,23 @@ static int read_children(LPDIRWIN d, int i, LPTNODE n)
         list[j] = t;
     }
     list[count - 1]->flags |= TF_LASTCHILD;
-    SendMessage(d->treelb, WM_SETREDRAW, FALSE, 0);
-    for (k = 0; k < count; k++) {
-        if (d->view & VIEW_PLUSES) {
-            char p[PATHLEN];
-            tree_path_of(list[k], p, d->drive);
-            if (has_subdirs(d, p))
-                list[k]->flags |= TF_HASKIDS;
-            list[k]->flags |= TF_SCANNED;
+    {
+        HDC dc = GetDC(d->treelb);
+        HFONT of = SelectObject(dc, g_font);
+        for (k = 0; k < count; k++) {
+            if (d->view & VIEW_PLUSES) {
+                char p[PATHLEN];
+                tree_path_of(list[k], p, d->drive);
+                if (has_subdirs(d, p))
+                    list[k]->flags |= TF_HASKIDS;
+                list[k]->flags |= TF_SCANNED;
+            }
+            SendMessage(d->treelb, LB_INSERTSTRING, i + 1 + k, (LPARAM)list[k]);
+            widen(d, dc, list[k]);
         }
-        SendMessage(d->treelb, LB_INSERTSTRING, i + 1 + k, (LPARAM)list[k]);
+        SelectObject(dc, of);
+        ReleaseDC(d->treelb, dc);
     }
-    SendMessage(d->treelb, WM_SETREDRAW, TRUE, 0);
     GlobalUnlock(hl);
     GlobalFree(hl);
     n->flags |= TF_EXPANDED | TF_HASKIDS | TF_SCANNED;
@@ -148,6 +195,8 @@ static int find_child(LPDIRWIN d, int i, LPCSTR name)
 {
     int n = (int)SendMessage(d->treelb, LB_GETCOUNT, 0, 0), k;
     LPTNODE p = item(d, i);
+    if (!p)
+        return -1;
     for (k = i + 1; k < n; k++) {
         LPTNODE c = item(d, k);
         if (!c || c->level <= p->level)
@@ -158,125 +207,19 @@ static int find_child(LPDIRWIN d, int i, LPCSTR name)
     return -1;
 }
 
-/* the drive's root and its subdirectories, then the path to d->path
-   opened; the current directory selected */
-void tree_read(LPDIRWIN d)
-{
-    LPTNODE root;
-    SendMessage(d->treelb, WM_SETREDRAW, FALSE, 0);
-    SendMessage(d->treelb, LB_RESETCONTENT, 0, 0);
-    arena_free(&d->tarena);
-    root = (LPTNODE)arena_alloc(&d->tarena, sizeof(TNODE));
-    if (!root)
-        return;
-    root->parent = NULL;
-    root->level = 0;
-    root->flags = TF_LASTCHILD;
-    root->name[0] = (char)('A' + d->drive);
-    root->name[1] = ':';
-    root->name[2] = '\\';
-    root->name[3] = 0;
-    SendMessage(d->treelb, LB_ADDSTRING, 0, (LPARAM)root);
-    read_children(d, 0, root);
-    tree_select_path(d, d->path);
-    {
-        /* the current directory's subdirectories are shown too (WF1) */
-        int i = (int)SendMessage(d->treelb, LB_GETCURSEL, 0, 0);
-        LPTNODE n = item(d, i);
-        if (n && !(n->flags & TF_EXPANDED))
-            read_children(d, i, n);
-    }
-    SendMessage(d->treelb, WM_SETREDRAW, TRUE, 0);
-    InvalidateRect(d->treelb, NULL, TRUE);
-}
-
-/* the tree read again after the disk changed, what was expanded expanded
-   again and the same directory selected (3.1 keeps the tree's look after
-   a file command: WF08) */
-void tree_refresh(LPDIRWIN d)
-{
-    int n = (int)SendMessage(d->treelb, LB_GETCOUNT, 0, 0), i, k = 0, top;
-    HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, (DWORD)(n + 1) * PATHLEN);
-    LPSTR p;
-    char sel[PATHLEN];
-    if (!h) {
-        tree_read(d);
-        return;
-    }
-    p = (LPSTR)GlobalLock(h);
-    top = (int)SendMessage(d->treelb, LB_GETTOPINDEX, 0, 0);
-    for (i = 0; i < n; i++) {
-        LPTNODE t = item(d, i);
-        if (t && (t->flags & TF_EXPANDED) && item(d, i + 1) && item(d, i + 1)->level > t->level)
-            tree_path_of(t, p + (DWORD)PATHLEN * k++, d->drive);
-    }
-    s_cpy(sel, d->path, sizeof sel);
-    SendMessage(d->treelb, WM_SETREDRAW, FALSE, 0);
-    SendMessage(d->treelb, LB_RESETCONTENT, 0, 0);
-    arena_free(&d->tarena);
-    {
-        LPTNODE root = (LPTNODE)arena_alloc(&d->tarena, sizeof(TNODE));
-        if (root) {
-            root->parent = NULL;
-            root->level = 0;
-            root->flags = TF_LASTCHILD;
-            root->name[0] = (char)('A' + d->drive);
-            root->name[1] = ':';
-            root->name[2] = '\\';
-            root->name[3] = 0;
-            SendMessage(d->treelb, LB_ADDSTRING, 0, (LPARAM)root);
-        }
-    }
-    for (i = 0; i < k; i++) {
-        LPSTR q = p + (DWORD)PATHLEN * i;
-        int c;
-        tree_select_path(d, q);
-        c = (int)SendMessage(d->treelb, LB_GETCURSEL, 0, 0);
-        if (item(d, c) && !(item(d, c)->flags & TF_EXPANDED))
-            read_children(d, c, item(d, c));
-    }
-    tree_select_path(d, sel);
-    SendMessage(d->treelb, LB_SETTOPINDEX, top, 0);
-    SendMessage(d->treelb, WM_SETREDRAW, TRUE, 0);
-    InvalidateRect(d->treelb, NULL, TRUE);
-    GlobalUnlock(h);
-    GlobalFree(h);
-}
-
-/* a copy of another window's tree as it stands, what is expanded and the
-   selection (Window > New Window: WF04 S03) */
-void tree_clone(LPDIRWIN d, LPDIRWIN src)
-{
-    LPTNODE at[33];                     /* the last copy at each level */
-    int n = (int)SendMessage(src->treelb, LB_GETCOUNT, 0, 0), i;
-    SendMessage(d->treelb, WM_SETREDRAW, FALSE, 0);
-    SendMessage(d->treelb, LB_RESETCONTENT, 0, 0);
-    arena_free(&d->tarena);
-    for (i = 0; i < n; i++) {
-        LPTNODE s = item(src, i), c;
-        if (!s || s->level > 32)
-            continue;
-        c = (LPTNODE)arena_alloc(&d->tarena, sizeof(TNODE));
-        if (!c)
-            break;
-        *c = *s;
-        c->parent = s->level ? at[s->level - 1] : NULL;
-        at[s->level] = c;
-        SendMessage(d->treelb, LB_ADDSTRING, 0, (LPARAM)c);
-    }
-    SendMessage(d->treelb, LB_SETCURSEL,
-                (int)SendMessage(src->treelb, LB_GETCURSEL, 0, 0), 0);
-    SendMessage(d->treelb, WM_SETREDRAW, TRUE, 0);
-    InvalidateRect(d->treelb, NULL, TRUE);
-}
-
-/* open the tree down to path (reading what is not read yet) and select it */
-void tree_select_path(LPDIRWIN d, LPCSTR path)
+/* the item of path, -1 if it is not shown; with open, the tree is opened
+   down to it (what is not read yet read), and the nearest shown above it
+   is the answer if it is not there */
+static int find_path(LPDIRWIN d, LPCSTR path, BOOL open)
 {
     char comp[13];
-    LPCSTR p = path + 3;                /* past "C:\" */
+    LPCSTR p;
     int i = 0;
-    while (*p) {
+    if (!item(d, 0))
+        return -1;
+    if (s_len(path) < 3)
+        return 0;
+    for (p = path + 3; *p;) {          /* past "C:\" */
         int k = 0, c;
         LPTNODE n = item(d, i);
         while (*p && *p != '\\') {
@@ -287,14 +230,217 @@ void tree_select_path(LPDIRWIN d, LPCSTR path)
         comp[k] = 0;
         if (*p == '\\')
             p++;
-        if (!(n->flags & TF_EXPANDED))
+        if (!n)
+            break;
+        if (!(n->flags & TF_EXPANDED)) {
+            if (!open)
+                return -1;
             read_children(d, i, n);
+        }
         c = find_child(d, i, comp);
         if (c < 0)
-            break;
+            return open ? i : -1;
         i = c;
     }
-    SendMessage(d->treelb, LB_SETCURSEL, i, 0);
+    return i;
+}
+
+/* the root alone */
+static void add_root(LPDIRWIN d)
+{
+    LPTNODE root;
+    free_nodes(d);
+    root = new_node(d);
+    if (!root)
+        return;
+    root->parent = NULL;
+    root->level = 0;
+    root->flags = TF_LASTCHILD;
+    root->name[0] = (char)('A' + d->drive);
+    root->name[1] = ':';
+    root->name[2] = '\\';
+    root->name[3] = 0;
+    SendMessage(d->treelb, LB_ADDSTRING, 0, (LPARAM)root);
+}
+
+/* every line measured again (a new font) */
+void tree_widths(LPDIRWIN d)
+{
+    int n = (int)SendMessage(d->treelb, LB_GETCOUNT, 0, 0), i;
+    HDC dc = GetDC(d->treelb);
+    HFONT of = SelectObject(dc, g_font);
+    d->treeext = 0;
+    SendMessage(d->treelb, LB_SETHORIZONTALEXTENT, 0, 0);
+    for (i = 0; i < n; i++)
+        if (item(d, i))
+            widen(d, dc, item(d, i));
+    SelectObject(dc, of);
+    ReleaseDC(d->treelb, dc);
+}
+
+/* the drive's root and its subdirectories, then the path to d->path
+   opened; the current directory selected */
+void tree_read(LPDIRWIN d)
+{
+    LPTNODE n;
+    int i;
+    SendMessage(d->treelb, WM_SETREDRAW, FALSE, 0);
+    SendMessage(d->treelb, LB_RESETCONTENT, 0, 0);
+    add_root(d);
+    if (item(d, 0)) {
+        read_children(d, 0, item(d, 0));
+        SendMessage(d->treelb, LB_SETCURSEL, find_path(d, d->path, TRUE), 0);
+        /* the current directory's subdirectories are shown too (WF1) */
+        i = (int)SendMessage(d->treelb, LB_GETCURSEL, 0, 0);
+        n = item(d, i);
+        if (n && !(n->flags & TF_EXPANDED))
+            read_children(d, i, n);
+    }
+    SendMessage(d->treelb, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(d->treelb, NULL, TRUE);
+}
+
+/* ---- paths kept in an arena, in order: the expanded directories while
+   the tree is read again, and the directories a file command made ---- */
+typedef struct tagSAVED FAR *LPSAVED;
+typedef struct tagSAVED {
+    LPSAVED next;
+    char path[1];
+} SAVED;
+
+typedef struct tagSAVEDLIST {
+    ARENA arena;
+    LPSAVED first, last;
+} SAVEDLIST;
+
+static BOOL saved_add(SAVEDLIST FAR *l, LPCSTR path)
+{
+    LPSAVED s = (LPSAVED)arena_alloc(&l->arena, (WORD)(sizeof(SAVED) + s_len(path)));
+    if (!s)
+        return FALSE;
+    s->next = NULL;
+    lstrcpy(s->path, path);
+    if (l->last)
+        l->last->next = s;
+    else
+        l->first = s;
+    l->last = s;
+    return TRUE;
+}
+
+static void saved_free(SAVEDLIST FAR *l)
+{
+    arena_free(&l->arena);
+    l->first = l->last = NULL;
+}
+
+/* the directories the file command made (fileops.c), until the next
+   tree_refresh: each is shown, under its parent opened, when the parent
+   is shown (obs WF23: BETA copied to a new C:\NEWB shows newb, opened,
+   with beta in it; ZULU moved to a new C:\NEWZ the same) */
+static SAVEDLIST made;
+
+void tree_made(LPCSTR path)
+{
+    saved_add(&made, path);
+}
+
+/* the tree read again after the disk changed, what was expanded expanded
+   again and the same directory selected (3.1 keeps the tree's look after
+   a file command: WF08) */
+void tree_refresh(LPDIRWIN d)
+{
+    int n = (int)SendMessage(d->treelb, LB_GETCOUNT, 0, 0), i, top;
+    SAVEDLIST open;
+    LPSAVED s;
+    char p[PATHLEN];
+    BOOL whole = TRUE;
+    open.arena.first = NULL;
+    open.arena.used = open.arena.size = 0;
+    open.first = open.last = NULL;
+    top = (int)SendMessage(d->treelb, LB_GETTOPINDEX, 0, 0);
+    for (i = 0; i < n; i++) {
+        LPTNODE t = item(d, i), u = item(d, i + 1);
+        if (t && (t->flags & TF_EXPANDED) && u && u->level > t->level) {
+            tree_path_of(t, p, d->drive);
+            if (!saved_add(&open, p)) {
+                whole = FALSE;
+                break;
+            }
+        }
+    }
+    if (!whole) {
+        saved_free(&open);
+        saved_free(&made);
+        tree_read(d);
+        return;
+    }
+    SendMessage(d->treelb, WM_SETREDRAW, FALSE, 0);
+    SendMessage(d->treelb, LB_RESETCONTENT, 0, 0);
+    add_root(d);
+    for (s = open.first; s; s = s->next) {
+        int c = find_path(d, s->path, TRUE);
+        if (item(d, c) && !(item(d, c)->flags & TF_EXPANDED))
+            read_children(d, c, item(d, c));
+    }
+    saved_free(&open);
+    for (s = made.first; s; s = s->next) {
+        int c;
+        if ((s->path[0] | 0x20) != 'a' + d->drive)
+            continue;
+        s_cpy(p, s->path, sizeof p);
+        path_strip(p);
+        c = find_path(d, p, FALSE);
+        if (c >= 0 && !(item(d, c)->flags & TF_EXPANDED))
+            read_children(d, c, item(d, c));
+    }
+    saved_free(&made);
+    SendMessage(d->treelb, LB_SETCURSEL, find_path(d, d->path, TRUE), 0);
+    SendMessage(d->treelb, LB_SETTOPINDEX, top, 0);
+    SendMessage(d->treelb, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(d->treelb, NULL, TRUE);
+}
+
+/* a copy of another window's tree as it stands, what is expanded and the
+   selection (Window > New Window: WF04 S03) */
+void tree_clone(LPDIRWIN d, LPDIRWIN src)
+{
+    LPTNODE at[DOS_MAXDEPTH + 1];       /* the last copy at each level */
+    int n = (int)SendMessage(src->treelb, LB_GETCOUNT, 0, 0), i;
+    HDC dc;
+    HFONT of;
+    SendMessage(d->treelb, WM_SETREDRAW, FALSE, 0);
+    SendMessage(d->treelb, LB_RESETCONTENT, 0, 0);
+    free_nodes(d);
+    dc = GetDC(d->treelb);
+    of = SelectObject(dc, g_font);
+    for (i = 0; i < n; i++) {
+        LPTNODE s = item(src, i), c;
+        if (!s || s->level > DOS_MAXDEPTH)
+            continue;
+        c = new_node(d);
+        if (!c)
+            break;
+        *c = *s;
+        c->parent = s->level ? at[s->level - 1] : NULL;
+        at[s->level] = c;
+        SendMessage(d->treelb, LB_ADDSTRING, 0, (LPARAM)c);
+        widen(d, dc, c);
+    }
+    SelectObject(dc, of);
+    ReleaseDC(d->treelb, dc);
+    SendMessage(d->treelb, LB_SETCURSEL,
+                (int)SendMessage(src->treelb, LB_GETCURSEL, 0, 0), 0);
+    SendMessage(d->treelb, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(d->treelb, NULL, TRUE);
+}
+
+/* open the tree down to path (reading what is not read yet) and select it */
+void tree_select_path(LPDIRWIN d, LPCSTR path)
+{
+    int i = find_path(d, path, TRUE);
+    if (i >= 0)
+        SendMessage(d->treelb, LB_SETCURSEL, i, 0);
 }
 
 /* Tree > Expand One Level (how 1), Expand Branch (how 2: every level
@@ -302,7 +448,8 @@ void tree_select_path(LPDIRWIN d, LPCSTR path)
 void tree_expand(LPDIRWIN d, int i, int how)
 {
     LPTNODE n = item(d, i);
-    int k;
+    LPTNODE sel = item(d, (int)SendMessage(d->treelb, LB_GETCURSEL, 0, 0));
+    int k, count;
     if (!n)
         return;
     SendMessage(d->treelb, WM_SETREDRAW, FALSE, 0);
@@ -319,6 +466,16 @@ void tree_expand(LPDIRWIN d, int i, int how)
                 read_children(d, k, c);
         }
     }
+    /* the selected directory stays selected: the list box keeps the
+       selection's index, not its item, when lines come above it (obs
+       WF23: Expand All with C:\WFTEST\BETA selected) */
+    count = (int)SendMessage(d->treelb, LB_GETCOUNT, 0, 0);
+    for (k = 0; sel && k < count; k++)
+        if (item(d, k) == sel) {
+            if (k != (int)SendMessage(d->treelb, LB_GETCURSEL, 0, 0))
+                SendMessage(d->treelb, LB_SETCURSEL, k, 0);
+            break;
+        }
     SendMessage(d->treelb, WM_SETREDRAW, TRUE, 0);
     InvalidateRect(d->treelb, NULL, TRUE);
 }
@@ -335,6 +492,8 @@ void tree_collapse(LPDIRWIN d, int i)
         if (!c || c->level <= n->level)
             break;
         SendMessage(d->treelb, LB_DELETESTRING, i + 1, 0);
+        c->parent = d->tfree;           /* for the next expand (new_node) */
+        d->tfree = c;
     }
     n->flags &= ~TF_EXPANDED;
     cur = (int)SendMessage(d->treelb, LB_GETCURSEL, 0, 0);
@@ -446,9 +605,11 @@ static void draw_item(LPDIRWIN d, DRAWITEMSTRUCT FAR *di)
 
 /* ---- the window ---- */
 
+/* the pane's window is always a directory window's child: its record
+   straight from it (no class check at every item drawn) */
 static LPDIRWIN me(HWND w)
 {
-    return dirwin_of(GetParent(w));
+    return (LPDIRWIN)GetWindowLong(GetParent(w), 0);
 }
 
 static int cur(LPDIRWIN d)

@@ -44,10 +44,16 @@ void bm_load(void)
         return;
     size = SizeofResource(g_hinst, r);
     copy = GlobalAlloc(GMEM_MOVEABLE, size);
-    bi = (LPBITMAPINFOHEADER)GlobalLock(copy);
-    hmemcpy(bi, src, size);
+    bi = copy ? (LPBITMAPINFOHEADER)GlobalLock(copy) : NULL;
+    if (bi)
+        hmemcpy(bi, src, size);
     UnlockResource(h);
     FreeResource(h);
+    if (!bi) {                          /* no memory: no pictures */
+        if (copy)
+            GlobalFree(copy);
+        return;
+    }
 
     dc = GetDC(NULL);
     hi = GetNearestColor(dc, GetSysColor(COLOR_HIGHLIGHT));
@@ -63,9 +69,15 @@ void bm_load(void)
     }
     g_strip = CreateDIBitmap(dc, bi, CBM_INIT, (LPBYTE)(pal + ncol),
                              (LPBITMAPINFO)bi, DIB_RGB_COLORS);
-    strip_dc = CreateCompatibleDC(dc);
-    if (g_strip)
-        strip_old = SelectObject(strip_dc, g_strip);
+    if (g_strip) {
+        strip_dc = CreateCompatibleDC(dc);
+        if (strip_dc) {
+            strip_old = SelectObject(strip_dc, g_strip);
+        } else {
+            DeleteObject(g_strip);
+            g_strip = NULL;
+        }
+    }
     ReleaseDC(NULL, dc);
     GlobalUnlock(copy);
     GlobalFree(copy);

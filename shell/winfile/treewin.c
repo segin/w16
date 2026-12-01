@@ -59,7 +59,7 @@ void treewin_layout(LPDIRWIN d)
         break;
     default:
         MoveWindow(d->tree, -1, dh, d->split + 1, cy, TRUE);
-        MoveWindow(d->dir, d->split + 3, dh, r.right + 1 - (d->split + 3), cy, TRUE);
+        MoveWindow(d->dir, d->split + 3, dh, max(r.right + 1 - (d->split + 3), 0), cy, TRUE);
         ShowWindow(d->tree, SW_SHOWNA);
         ShowWindow(d->dir, SW_SHOWNA);
         break;
@@ -229,10 +229,12 @@ LRESULT treewin_command(LPDIRWIN d, WPARAM id)
         if ((d->view & VIEW_DETAILMASK) != v) {
             BOOL relist = ((d->view & VIEW_DETAILMASK) == VIEW_NAMEONLY) != (v == VIEW_NAMEONLY);
             d->view = (WORD)((d->view & ~VIEW_DETAILMASK) | v);
-            if (relist)
+            if (relist) {
                 dir_set_view(d);
-            else
+            } else {
+                dir_columns(d);         /* the columns shown: the width */
                 InvalidateRect(d->dirlb, NULL, TRUE);
+            }
         }
         break;
     }
@@ -268,6 +270,7 @@ LRESULT treewin_command(LPDIRWIN d, WPARAM id)
 static BOOL split_keyed;                /* an arrow has been pressed */
 
 static int split_bar = -1;              /* where the bar is drawn, or -1 */
+static HWND split_win;                  /* the window whose bar it is */
 
 static void split_draw(LPDIRWIN d, int x)
 {
@@ -289,6 +292,7 @@ static void split_move(LPDIRWIN d, int x)
     if (split_bar >= 0)
         split_draw(d, split_bar);
     split_bar = x;
+    split_win = d->hwnd;
     split_draw(d, x);
 }
 
@@ -298,6 +302,7 @@ static void split_end(LPDIRWIN d, BOOL set)
     if (x >= 0)
         split_draw(d, x);
     split_bar = -1;
+    split_win = NULL;
     ReleaseCapture();
     if (set && x >= 0) {
         RECT r;
@@ -359,6 +364,9 @@ static void paint(LPDIRWIN d)
     EndPaint(d->hwnd, &ps);
 }
 
+/* the window the next one made copies its tree from (New Window) */
+static LPDIRWIN clone_src;
+
 LRESULT CALLBACK _export TreeWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
     LPDIRWIN d = (LPDIRWIN)GetWindowLong(w, 0);
@@ -376,6 +384,13 @@ LRESULT CALLBACK _export TreeWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         s_cpy(d->path, p->path, sizeof d->path);
         s_cpy(d->spec, p->spec, sizeof d->spec);
         d->drive = (d->path[0] | 0x20) - 'a';
+        if (d->drive < 0 || d->drive >= 26) {
+            /* no drive letter (a WINFILE.INI written by hand): the
+               current drive's root */
+            d->drive = dos_getdrive();
+            s_cpy(d->path, "A:\\", sizeof d->path);
+            d->path[0] = (char)('A' + d->drive);
+        }
         d->view = p->view;
         d->sort = p->sort;
         d->attribs = p->attribs;
@@ -391,7 +406,12 @@ LRESULT CALLBACK _export TreeWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         d->dir = CreateWindow("WFS_Dir", NULL, WS_CHILD | WS_VISIBLE, 0, 0, 0, 0,
                               w, (HMENU)ID_DIR, g_hinst, NULL);
         dir_set_view(d);
-        tree_read(d);
+        /* Window > New Window: a copy of the other window's tree, not
+           the drive read again */
+        if (clone_src)
+            tree_clone(d, clone_src);
+        else
+            tree_read(d);
         dir_read(d);
         d->ready = TRUE;
         return 0;
@@ -405,7 +425,7 @@ LRESULT CALLBACK _export TreeWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             POINT p;
             GetCursorPos(&p);
             ScreenToClient(w, &p);
-            if (split_bar >= 0 || on_split(d, p.x, p.y)) {
+            if ((split_bar >= 0 && split_win == w) || on_split(d, p.x, p.y)) {
                 SetCursor(LoadCursor(g_hinst, MAKEINTRESOURCE(IDC_SPLIT)));
                 return TRUE;
             }
@@ -417,25 +437,30 @@ LRESULT CALLBACK _export TreeWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             split_move(d, (short)LOWORD(lp));
             return 0;
         }
-        if (d && split_bar >= 0) {
+        if (d && split_bar >= 0 && split_win == w) {
             split_end(d, TRUE);
             return 0;
         }
         break;
+    case WM_CANCELMODE:
+        /* a box came up or the capture went: the split is left as it was */
+        if (d && split_bar >= 0 && split_win == w)
+            split_end(d, FALSE);
+        break;
     case WM_MOUSEMOVE:
-        if (d && split_bar >= 0) {
+        if (d && split_bar >= 0 && split_win == w) {
             split_move(d, (short)LOWORD(lp));
             return 0;
         }
         break;
     case WM_LBUTTONUP:
-        if (d && split_bar >= 0 && GetCapture() == w) {
+        if (d && split_bar >= 0 && split_win == w && GetCapture() == w) {
             split_end(d, TRUE);
             return 0;
         }
         break;
     case WM_KEYDOWN:
-        if (d && split_bar >= 0) {
+        if (d && split_bar >= 0 && split_win == w) {
             switch (wp) {
             case VK_LEFT:
             case VK_RIGHT: {
@@ -497,6 +522,10 @@ LRESULT CALLBACK _export TreeWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         status_update();
         break;
     case WM_DESTROY:
+        if (split_win == w) {
+            split_bar = -1;
+            split_win = NULL;
+        }
         if (d) {
             HGLOBAL h;
             arena_free(&d->tarena);
@@ -509,6 +538,11 @@ LRESULT CALLBACK _export TreeWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         break;
     }
     return DefMDIChildProc(w, msg, wp, lp);
+}
+
+void treewin_clone_next(LPDIRWIN src)
+{
+    clone_src = src;
 }
 
 /* make a directory window; rc NULL: MDI's default place and size */
@@ -544,8 +578,6 @@ HWND treewin_create(LPCSTR path, LPCSTR spec, WORD view, WORD sort, WORD attribs
     w = (HWND)SendMessage(g_mdi, WM_MDICREATE, 0, (LPARAM)(LPMDICREATESTRUCT)&mc);
     if (w && showcmd == SW_SHOWMINIMIZED && icon && icon->x != -1) {
         /* the icon where it was */
-        RECT r;
-        GetWindowRect(w, &r);
         SetWindowPos(w, NULL, icon->x, icon->y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
     /* windows keep the order they are made in, icons too (WF05) */

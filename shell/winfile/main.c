@@ -74,8 +74,8 @@ void FAR PASCAL _export __loadds cdr_proc(WORD code, LPSTR path)
         cdr_lost = TRUE;                /* too many: reread everything */
     }
     if (!cdr_posted && g_frame) {
-        cdr_posted = TRUE;
-        PostMessage(g_frame, WM_FILESYSCHANGE, 0, 0);
+        /* a full queue (3.1's holds 8): the next change posts again */
+        cdr_posted = PostMessage(g_frame, WM_FILESYSCHANGE, 0, 0) != 0;
     }
 }
 
@@ -295,7 +295,7 @@ static void status_text(LPSTR left, LPSTR right)
         wsprintf(left, load_str(IDS_SELECTED), n, (LPSTR)s_commas(a, bytes));
     } else if (d->stleft == ST_DRIVE) {
         DWORD fr, tot;
-        if (dos_freespace(d->drive + 1, &fr, &tot) == 0) {
+        if (drive_free(d->drive, &fr, &tot) == 0) {
             s_commas(a, fr / 1024);
             s_commas(b, tot / 1024);
             wsprintf(left, load_str(IDS_DRIVEFREE), 'A' + d->drive, (LPSTR)a, (LPSTR)b);
@@ -417,8 +417,11 @@ void frame_newfont(void)
         SendMessage(d->treelb, LB_SETITEMHEIGHT, 0, MAKELPARAM(g_dyitem, 0));
         SendMessage(d->dirlb, LB_SETITEMHEIGHT, 0, MAKELPARAM(g_dyitem, 0));
         dir_columns(d);
-        treewin_layout(d);
+        tree_widths(d);
+        if (!IsIconic(w))
+            treewin_layout(d);
     }
+    search_newfont();
     repaint_all();
 }
 
@@ -524,15 +527,15 @@ static LRESULT command(HWND w, WPARAM id, LPARAM lp)
         return 0;
     case IDM_NEWWINDOW:
         if (d) {
-            HWND nw = treewin_create(d->path, d->spec, d->view, d->sort, d->attribs, d->split,
-                                     NULL, SW_SHOWNORMAL, NULL);
+            HWND nw;
+            treewin_clone_next(d);
+            nw = treewin_create(d->path, d->spec, d->view, d->sort, d->attribs, d->split,
+                                NULL, SW_SHOWNORMAL, NULL);
+            treewin_clone_next(NULL);
             if (nw) {
                 LPDIRWIN e = dirwin_of(nw);
-                if (e) {
-                    tree_clone(e, d);
-                    if (e->panes != d->panes)
-                        treewin_set_panes(e, d->panes);
-                }
+                if (e && e->panes != d->panes)
+                    treewin_set_panes(e, d->panes);
             }
         }
         return 0;
@@ -624,9 +627,14 @@ LRESULT CALLBACK _export FrameWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     case FM_REFRESH_WINDOWS:
     case FM_RELOAD_EXTENSIONS:
         return ext_message(msg, wp, lp);
+    case WM_WININICHANGE:
+        /* [Extensions] may have changed: the documents read again */
+        doc_forget();
+        break;
     case WM_SYSCOLORCHANGE:
         bm_load();
         repaint_all();
+        InvalidateRect(w, NULL, TRUE);  /* the status bar, the split */
         break;
     case WM_CLOSE:
         if (g_saveonexit)
@@ -689,6 +697,27 @@ static BOOL drive_key(MSG FAR *m)
     return TRUE;
 }
 
+/* what WinMain made, at its end or when the start fails: GDI's objects
+   outlive a 3.1 task that does not delete them */
+static FARPROC filter_thunk;
+
+static void cleanup(void)
+{
+    if (filter)
+        UnhookWindowsHookEx(filter);
+    filter = NULL;
+    if (filter_thunk)
+        FreeProcInstance(filter_thunk);
+    filter_thunk = NULL;
+    if (g_font)
+        DeleteObject(g_font);
+    g_font = NULL;
+    if (status_font)
+        DeleteObject(status_font);
+    status_font = NULL;
+    bm_free();
+}
+
 int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
 {
     MSG m;
@@ -712,11 +741,13 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     bm_load();
     drives_scan();
     if (!register_frame() || !treewin_register() || !drives_register() ||
-        !tree_register() || !dir_register() || !search_register())
+        !tree_register() || !dir_register() || !search_register()) {
+        cleanup();
         return 0;
+    }
     accel = LoadAccelerators(inst, MAKEINTRESOURCE(IDA_MAIN));
-    filter = SetWindowsHookEx(WH_MSGFILTER, (HOOKPROC)MakeProcInstance((FARPROC)MessageFilter, inst),
-                              inst, GetCurrentTask());
+    filter_thunk = MakeProcInstance((FARPROC)MessageFilter, inst);
+    filter = SetWindowsHookEx(WH_MSGFILTER, (HOOKPROC)filter_thunk, inst, GetCurrentTask());
     /* first start: the whole screen, not maximised (WF1) */
     if (!ini_frame(&r, &fshow))
         SetRect(&r, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
@@ -724,8 +755,10 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
                                WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                                r.left, r.top, r.right - r.left, r.bottom - r.top,
                                NULL, NULL, inst, NULL);
-    if (!g_frame)
+    if (!g_frame) {
+        cleanup();
         return 0;
+    }
     cdr_thunk = MakeProcInstance((FARPROC)cdr_proc, inst);
     if (!LOWORD(FileCdr(cdr_thunk))) {          /* another has it */
         FreeProcInstance(cdr_thunk);
@@ -759,12 +792,6 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     }
     /* the frame is gone: FMEVENT_UNLOAD gets hwnd 0 (WF15) */
     ext_unload(FALSE);
-    if (filter)
-        UnhookWindowsHookEx(filter);
-    if (g_font)
-        DeleteObject(g_font);
-    if (status_font)
-        DeleteObject(status_font);
-    bm_free();
+    cleanup();
     return m.wParam;
 }

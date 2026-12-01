@@ -35,36 +35,80 @@ BOOL is_search(HWND w)
     return w && w == search_win;
 }
 
-/* every file under dir matching the pattern */
-static void search_dir(LPCSTR dir, LPCSTR pat, BOOL sub)
+/* The directory being searched, kept here, not on each level's stack: a
+   level of search_dir holds its find buffer and a length, and goes no
+   deeper than DOS_MAXDEPTH (no path past DOS_PATHMAX) */
+static char s_path[PATHLEN];
+static BOOL s_probe;                    /* stop at the first match */
+
+/* a result's picture, as the file list's (worked out once, not at each
+   paint: the list keeps it as the item's data) */
+static int found_pic(LPCSTR path, BYTE attr)
 {
-    char spec[PATHLEN], path[PATHLEN];
+    return (attr & ATTR_DIR) ? BM_CLOSED : (attr & ATTR_HS) ? BM_SYSFILE :
+           is_program(path) ? BM_PROGRAM : is_document(path) ? BM_DOC : BM_FILE;
+}
+
+/* every file under s_path matching the pattern; FALSE: stop (the probe
+   found one, or the list is full) */
+static BOOL search_dir(LPCSTR pat, BOOL sub)
+{
     FINDBUF f;
-    s_cpy(spec, dir, sizeof spec);
-    path_add(spec, pat, sizeof spec);
-    if (dos_findfirst(spec, ATTR_DIR | ATTR_READONLY | ATTR_ARCHIVE, &f) == 0) {
+    int k = s_len(s_path), r;
+    if (k + 1 + s_len(pat) >= PATHLEN)
+        return TRUE;
+    path_add(s_path, pat, sizeof s_path);
+    r = dos_findfirst(s_path, ATTR_DIR | ATTR_READONLY | ATTR_ARCHIVE, &f);
+    s_path[k] = 0;
+    if (r == 0) {
         do {
+            int i;
             if (f.name[0] == '.' || (f.attr & ATTR_VOLUME))
                 continue;
-            s_cpy(path, dir, sizeof path);
-            path_add(path, f.name, sizeof path);
-            SendMessage(search_lb, LB_ADDSTRING, 0, (LPARAM)(LPSTR)path);
+            if (s_probe) {
+                g_found = 1;
+                return FALSE;
+            }
+            if (k + 1 + s_len(f.name) >= DOS_PATHMAX)
+                continue;
+            path_add(s_path, f.name, sizeof s_path);
+            i = (int)SendMessage(search_lb, LB_ADDSTRING, 0, (LPARAM)(LPSTR)s_path);
+            if (i >= 0)
+                SendMessage(search_lb, LB_SETITEMDATA, i, found_pic(s_path, f.attr));
+            s_path[k] = 0;
+            if (i < 0)
+                return FALSE;
             g_found++;
         } while (dos_findnext(&f) == 0);
     }
     if (!sub)
-        return;
-    s_cpy(spec, dir, sizeof spec);
-    path_add(spec, "*.*", sizeof spec);
-    if (dos_findfirst(spec, ATTR_DIR, &f) == 0) {
+        return TRUE;
+    path_add(s_path, "*.*", sizeof s_path);
+    r = dos_findfirst(s_path, ATTR_DIR, &f);
+    s_path[k] = 0;
+    if (r == 0) {
         do {
-            if (!(f.attr & ATTR_DIR) || f.name[0] == '.')
+            BOOL go;
+            if (!(f.attr & ATTR_DIR) || f.name[0] == '.' ||
+                k + 1 + s_len(f.name) >= DOS_PATHMAX)
                 continue;
-            s_cpy(path, dir, sizeof path);
-            path_add(path, f.name, sizeof path);
-            search_dir(path, pat, TRUE);
+            path_add(s_path, f.name, sizeof s_path);
+            go = search_dir(pat, TRUE);
+            s_path[k] = 0;
+            if (!go)
+                return FALSE;
         } while (dos_findnext(&f) == 0);
     }
+    return TRUE;
+}
+
+/* "No matching files were found.", titled "Search Results: " (obs
+   WF24); 3.1 makes no Search Results window for it */
+static void no_match(void)
+{
+    char t[PATHLEN + 40];
+    wsprintf(t, load_str(IDS_SEARCHTITLE), (LPSTR)"");
+    MessageBox(g_frame, load_str(IDS_NOTFOUND), t, MB_OK | MB_ICONINFORMATION);
 }
 
 static void run_search(void)
@@ -73,6 +117,20 @@ static void run_search(void)
     HCURSOR oc;
     s_cpy(whole, s_start, sizeof whole);
     path_add(whole, s_pattern, sizeof whole);
+    oc = SetCursor(LoadCursor(NULL, IDC_WAIT));
+    if (!search_win) {
+        /* is there anything? (no window for nothing: obs WF24) */
+        g_found = 0;
+        s_probe = TRUE;
+        s_cpy(s_path, s_start, sizeof s_path);
+        search_dir(s_pattern, s_subdirs);
+        s_probe = FALSE;
+        if (!g_found) {
+            SetCursor(oc);
+            no_match();
+            return;
+        }
+    }
     wsprintf(t, load_str(IDS_SEARCHTITLE), (LPSTR)whole);
     if (!search_win) {
         MDICREATESTRUCT mc;
@@ -83,17 +141,19 @@ static void run_search(void)
         mc.style = 0;
         mc.lParam = 0;
         search_win = (HWND)SendMessage(g_mdi, WM_MDICREATE, 0, (LPARAM)(LPMDICREATESTRUCT)&mc);
-        if (!search_win)
+        if (!search_win) {
+            SetCursor(oc);
             return;
+        }
     } else {
         SetWindowText(search_win, t);
         SendMessage(g_mdi, WM_MDIACTIVATE, (WPARAM)search_win, 0);
     }
-    oc = SetCursor(LoadCursor(NULL, IDC_WAIT));
     SendMessage(search_lb, WM_SETREDRAW, FALSE, 0);
     SendMessage(search_lb, LB_RESETCONTENT, 0, 0);
     g_found = 0;
-    search_dir(s_start, s_pattern, s_subdirs);
+    s_cpy(s_path, s_start, sizeof s_path);
+    search_dir(s_pattern, s_subdirs);
     if (g_found)
         SendMessage(search_lb, LB_SETSEL, TRUE, 0);
     SendMessage(search_lb, WM_SETREDRAW, TRUE, 0);
@@ -101,8 +161,10 @@ static void run_search(void)
     SetCursor(oc);
     status_update();
     if (!g_found) {
-        MessageBox(g_frame, load_str(IDS_NOTFOUND), load_str(IDS_SEARCHBOX), MB_OK | MB_ICONINFORMATION);
-        DestroyWindow(search_win);
+        /* the files went since the last search: the window goes too (an
+           MDI child, closed through the MDI client) */
+        no_match();
+        SendMessage(g_mdi, WM_MDIDESTROY, (WPARAM)search_win, 0);
     }
 }
 
@@ -212,15 +274,12 @@ static void draw_item(DRAWITEMSTRUCT FAR *di)
     RECT r = di->rcItem;
     BOOL sel = (di->itemState & ODS_SELECTED) != 0;
     BOOL filled = sel && GetFocus() == di->hwndItem;
-    int a, pic;
+    int pic;
     HFONT of;
     if ((int)di->itemID < 0)
         return;
     SendMessage(di->hwndItem, LB_GETTEXT, di->itemID, (LPARAM)(LPSTR)t);
-    a = dos_getattr(t);
-    pic = (a >= 0 && (a & ATTR_DIR)) ? BM_CLOSED :
-          (a >= 0 && (a & ATTR_HS)) ? BM_SYSFILE :
-          is_program(t) ? BM_PROGRAM : is_document(t) ? BM_DOC : BM_FILE;
+    pic = (int)di->itemData;            /* found_pic's */
     if (g_lower)
         s_lower(t);
     of = SelectObject(dc, g_font);
@@ -248,18 +307,28 @@ static void draw_item(DRAWITEMSTRUCT FAR *di)
 HGLOBAL search_selected(void)
 {
     int n = (int)SendMessage(search_lb, LB_GETCOUNT, 0, 0), i;
-    HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, (DWORD)(n + 1) * PATHLEN);
+    DWORD need = 1;
+    HGLOBAL h;
     LPSTR p;
     char t[PATHLEN];
+    /* as long as the names need, within one segment (else none) */
+    for (i = 0; i < n; i++)
+        if (SendMessage(search_lb, LB_GETSEL, i, 0) > 0)
+            need += SendMessage(search_lb, LB_GETTEXTLEN, i, 0) + 1;
+    if (need > 0xFFF0L)
+        return NULL;
+    h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, need);
     if (!h)
         return NULL;
     p = (LPSTR)GlobalLock(h);
     for (i = 0; i < n; i++)
         if (SendMessage(search_lb, LB_GETSEL, i, 0) > 0) {
             SendMessage(search_lb, LB_GETTEXT, i, (LPARAM)(LPSTR)t);
-            lstrcat(p, t);
-            lstrcat(p, " ");
+            lstrcpy(p, t);
+            p += s_len(p);
+            *p++ = ' ';
         }
+    *p = 0;
     GlobalUnlock(h);
     return h;
 }
@@ -269,24 +338,40 @@ HGLOBAL search_selected(void)
    time, date, size and attributes; returns how many are selected */
 int search_sel(int want, LPSTR name, LPVOID fmsel)
 {
-    int n = search_lb ? (int)SendMessage(search_lb, LB_GETCOUNT, 0, 0) : 0, i, k = 0;
+    int n = search_lb ? (int)SendMessage(search_lb, LB_GETCOUNT, 0, 0) : 0, i, k = 0, at = -1;
     for (i = 0; i < n; i++) {
         if (SendMessage(search_lb, LB_GETSEL, i, 0) <= 0)
             continue;
-        if (name && k <= want) {
-            FINDBUF f;
-            LPBYTE p = fmsel;
-            SendMessage(search_lb, LB_GETTEXT, i, (LPARAM)name);
-            if (dos_findfirst(name, ATTR_DIR | ATTR_READONLY | ATTR_ARCHIVE | ATTR_HS, &f) == 0) {
-                *(WORD FAR *)p = f.time;
-                *(WORD FAR *)(p + 2) = f.date;
-                *(DWORD FAR *)(p + 4) = f.size;
-                p[8] = f.attr;
-            }
-        }
+        if (k <= want)
+            at = i;
         k++;
     }
+    if (name && at >= 0) {
+        /* only the entry asked for is looked up */
+        FINDBUF f;
+        LPBYTE p = fmsel;
+        SendMessage(search_lb, LB_GETTEXT, at, (LPARAM)name);
+        if (dos_findfirst(name, ATTR_DIR | ATTR_READONLY | ATTR_ARCHIVE | ATTR_HS, &f) != 0) {
+            /* the file went since the search: nothing known of it */
+            f.time = f.date = 0;
+            f.size = 0;
+            f.attr = 0;
+        }
+        *(WORD FAR *)p = f.time;
+        *(WORD FAR *)(p + 2) = f.date;
+        *(DWORD FAR *)(p + 4) = f.size;
+        p[8] = f.attr;
+    }
     return k;
+}
+
+/* a new list font (Options > Font): the lines' height */
+void search_newfont(void)
+{
+    if (search_lb) {
+        SendMessage(search_lb, LB_SETITEMHEIGHT, 0, MAKELPARAM(g_dyitem, 0));
+        InvalidateRect(search_lb, NULL, TRUE);
+    }
 }
 
 /* the directory the search started from */

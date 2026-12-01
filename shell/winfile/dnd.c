@@ -89,7 +89,7 @@ static BOOL target_of(HWND w, int x, int y, LPSTR out)
     hit_item = -1;
     GetClassName(w, cls, sizeof cls);
     if (!lstrcmp(cls, "WFS_Drives")) {
-        int i = x / 44;
+        int i = x < 0 ? -1 : x / 44;
         d = dirwin_of(p);
         if (!d || i < 0 || i >= g_ndrives)
             return FALSE;
@@ -120,7 +120,10 @@ static BOOL target_of(HWND w, int x, int y, LPSTR out)
             int rows = r.bottom / g_dyitem;
             if (rows < 1)
                 rows = 1;
-            i = top + (x / d->colw) * rows + y / g_dyitem;
+            /* below a column's last whole line no item (it was the next
+               column's first) */
+            i = (x < 0 || y < 0 || y / g_dyitem >= rows) ? 0x7FFF :
+                top + (x / d->colw) * rows + y / g_dyitem;
         } else {
             i = top + y / g_dyitem;
         }
@@ -255,6 +258,8 @@ static void post_dropfiles(HWND sink, POINT pt, LPCSTR list)
         full_path(drag_from, name, path);
         n += s_len(path) + 1;
     }
+    if (n > 0xFFF0L)                    /* one segment: the offsets are words */
+        return;
     h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT | GMEM_SHARE, n);
     if (!h)
         return;
@@ -272,7 +277,8 @@ static void post_dropfiles(HWND sink, POINT pt, LPCSTR list)
     }
     b[at] = 0;
     GlobalUnlock(h);
-    PostMessage(sink, WM_DROPFILES, (WPARAM)h, 0);
+    if (!PostMessage(sink, WM_DROPFILES, (WPARAM)h, 0))
+        GlobalFree(h);                  /* nobody will */
 }
 
 static void start_drag(HWND lb)
@@ -366,7 +372,7 @@ LRESULT CALLBACK _export ListSubProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         break;
     case WM_MOUSEMOVE:
         if (press_lb == h && (wp & MK_LBUTTON)) {
-            int dx = (short)LOWORD(lp) - press_pt.x, dy = (short)HIWORD(lp) - press_pt.y;
+            long dx = (short)LOWORD(lp) - press_pt.x, dy = (short)HIWORD(lp) - press_pt.y;
             if (dx * dx + dy * dy > 4) {
                 press_lb = NULL;
                 ReleaseCapture();

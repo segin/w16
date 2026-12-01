@@ -210,6 +210,12 @@ UINT CALLBACK _export FontHookProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     }
     if (msg == WM_COMMAND && wp == IDOK)
         font_lower = checked(h, IDD_LOWER);
+    if (msg == WM_COMMAND && wp == 1038) {
+        /* Help (pshHelp; CF_SHOWHELP shows it, as on 3.1): the help on
+           the command (UNVERIFIED context, as the other boxes') */
+        WinHelp(g_frame, load_str(IDS_HELPFILE), HELP_CONTEXT, 5000L + IDM_FONT);
+        return TRUE;
+    }
     return FALSE;
 }
 

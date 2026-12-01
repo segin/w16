@@ -167,6 +167,10 @@ int WINAPI ShellAbout(HWND, LPCSTR, LPCSTR, HICON);
 #define IDS_CAPUNKNOWN      64
 #define IDS_SEARCHCHANGED   65
 #define IDS_DRIVECDROM      66          /* "%c: CD-ROM" */
+#define IDS_COPYERRT        67
+#define IDS_MOVEERRT        68
+#define IDS_COPYSUBDIR      69
+#define IDS_MOVESUBDIR      70
 
 /* ---- WINFILE.INI ([Settings]; WF1, WF2, WF4) ---- */
 #define INI_FILE            "WINFILE.INI"
@@ -248,11 +252,17 @@ int WINAPI ShellAbout(HWND, LPCSTR, LPCSTR, HICON);
 /* a DOS path, with drive, and room for a file name and pattern: DOS's
    own bound (64-character directories, 8.3 names) */
 #define PATHLEN             144
+/* the longest path DOS takes: "C:\", 63 more and the 0; a recursion one
+   directory a level (copy, delete, search) is no deeper than DOS_MAXDEPTH,
+   each level at least a backslash and a letter */
+#define DOS_PATHMAX         67
+#define DOS_MAXDEPTH        ((DOS_PATHMAX - 3) / 2)
 
 /* ---- a growing store of small records (a directory's files, a drive's
    tree): blocks of global memory, freed together ---- */
 typedef struct tagARENA {
     HGLOBAL first;                      /* the newest block (a chain) */
+    LPBYTE base;                        /* its address */
     WORD used, size;                    /* in the newest block */
 } ARENA;
 LPVOID arena_alloc(ARENA FAR *a, WORD n);
@@ -307,6 +317,8 @@ typedef struct tagDIRWIN {
     BOOL lowerdrives;                   /* the drive letters' case */
     int  drivefocus;                    /* the drive bar's keyboard place */
     int  lastpane;                      /* ID_TREELIST or ID_DIRLIST: had the focus last */
+    LPTNODE tfree;                      /* tree nodes a collapse gave back */
+    int  treeext;                       /* the tree's width (its scroll bar) */
     int  stleft;                        /* what the status bar's left box
                                            says: ST_* */
     BOOL ready;
@@ -421,6 +433,8 @@ extern BYTE g_drivepic[26];
 int   drive_index(int drive);
 void  drives_paint_label(LPDIRWIN d);
 BOOL  volume_label(int drive, LPSTR out, int n);
+int   drive_free(int drive, DWORD FAR *fr, DWORD FAR *tot);
+void  drive_forget(int drive);
 
 /* tree.c */
 BOOL  tree_register(void);
@@ -431,7 +445,10 @@ void  tree_select_path(LPDIRWIN d, LPCSTR path);
 void  tree_expand(LPDIRWIN d, int item, int how);
 void  tree_collapse(LPDIRWIN d, int item);
 void  tree_path_of(LPTNODE n, LPSTR buf, int drive);
-LRESULT tree_measure(LPDIRWIN d, MEASUREITEMSTRUCT FAR *mi);
+void  tree_made(LPCSTR path);
+void  treewin_clone_next(LPDIRWIN src);
+void  tree_widths(LPDIRWIN d);
+void  search_newfont(void);
 
 /* dir.c */
 BOOL  dir_register(void);
@@ -468,6 +485,7 @@ void  path_add(LPSTR path, LPCSTR name, int n);
 void  path_strip(LPSTR path);
 BOOL  is_program(LPCSTR name);
 BOOL  is_document(LPCSTR name);
+void  doc_forget(void);
 void  util_init(void);
 void  fill_sys(HDC dc, const RECT FAR *r, int color);
 extern char g_thousand;

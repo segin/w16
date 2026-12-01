@@ -1,0 +1,40 @@
+; WF22: where the tree's Copy of C:\WFTEST to D:\WF goes;
+; the copies' dates and attributes (run with REFRUN_X=1: DOSBox-X sets
+; file times, plain DOSBox does not)
+; mkfile: WFTEST/W40.BIN 40000
+; ddrive:
+run WINFILE.EXE
+wait 4000
+key 26
+wait 1500
+cmd 107
+wait 1000
+dump
+type D:\WF
+key 0D
+wait 5000
+key 09
+wait 500
+key 23
+key 26
+wait 500
+cmd 107
+wait 1000
+type D:\
+key 0D
+wait 3000
+ckey c 44
+wait 2000
+cmd 303
+wait 2000
+cmd 402
+wait 1500
+snap C:\C01.BMP
+key 28
+wait 1500
+snap C:\C02.BMP
+key 28
+wait 1500
+snap C:\C03.BMP
+close
+wait 2500

@@ -21,7 +21,8 @@
 static char assoc_ext[8];
 static HGLOBAL assoc_from;
 
-/* the program file of a class's open command, "notepad.exe" */
+/* the program file of a class's open command, "notepad.exe", put at
+   the end of out (n: out's size) */
 static BOOL class_program(LPCSTR cls, LPSTR out, int n)
 {
     char key[96], cmd[PATHLEN];
@@ -36,14 +37,26 @@ static BOOL class_program(LPCSTR cls, LPSTR out, int n)
     cmd[k] = 0;
     for (s = k; s > 0 && cmd[s - 1] != '\\' && cmd[s - 1] != ':'; s--)
         ;
-    s_cpy(out, cmd + s, n);
+    s_cat(out, cmd + s, n);
+    return TRUE;
+}
+
+/* a class's line in the list, "Text (notepad.exe)", into t (n bytes);
+   FALSE if the class has no open command */
+static BOOL class_line(LPCSTR cls, LPCSTR desc, LPSTR t, int n)
+{
+    s_cpy(t, desc, n);
+    s_cat(t, " (", n);
+    if (!class_program(cls, t, n))
+        return FALSE;
+    s_cat(t, ")", n);
     return TRUE;
 }
 
 static void fill_classes(HWND h)
 {
     HWND lb = GetDlgItem(h, IDD_CLASSES);
-    char cls[80], desc[80], prog[64], t[160];
+    char cls[80], desc[80], t[160];
     DWORD i;
     LONG cb;
     SendMessage(lb, LB_ADDSTRING, 0, (LPARAM)(LPSTR)load_str(IDS_NONE));
@@ -53,9 +66,8 @@ static void fill_classes(HWND h)
         cb = sizeof desc;
         if (RegQueryValue(HKEY_CLASSES_ROOT, cls, desc, &cb) != ERROR_SUCCESS || !desc[0])
             continue;
-        if (!class_program(cls, prog, sizeof prog))
+        if (!class_line(cls, desc, t, sizeof t))
             continue;
-        wsprintf(t, "%s (%s)", (LPSTR)desc, (LPSTR)prog);
         SendMessage(lb, LB_ADDSTRING, 0, (LPARAM)(LPSTR)t);
     }
 }
@@ -72,7 +84,7 @@ static void ext_class(LPCSTR ext, LPSTR cls, int n)
 
 static void show_assoc(HWND h)
 {
-    char cls[80], desc[80], prog[64], t[160];
+    char cls[80], desc[80], t[160];
     LONG cb = sizeof desc;
     int i;
     GetDlgItemText(h, IDD_EXT, assoc_ext, sizeof assoc_ext);
@@ -81,10 +93,10 @@ static void show_assoc(HWND h)
         ext_class(assoc_ext, cls, sizeof cls);
     if (cls[0] && RegQueryValue(HKEY_CLASSES_ROOT, cls, desc, &cb) == ERROR_SUCCESS && desc[0]) {
         SetDlgItemText(h, IDD_ASSOC, desc);
-        class_program(cls, prog, sizeof prog);
-        wsprintf(t, "%s (%s)", (LPSTR)desc, (LPSTR)prog);
-        i = (int)SendDlgItemMessage(h, IDD_CLASSES, LB_FINDSTRINGEXACT, (WPARAM)-1,
-                                    (LPARAM)(LPSTR)t);
+        /* its line in the list (a class with no open command has none) */
+        i = class_line(cls, desc, t, sizeof t) ?
+            (int)SendDlgItemMessage(h, IDD_CLASSES, LB_FINDSTRINGEXACT, (WPARAM)-1,
+                                    (LPARAM)(LPSTR)t) : -1;
     } else if (assoc_ext[0] && GetProfileString("Extensions", assoc_ext, "", t, sizeof t)) {
         /* only WIN.INI knows it: its command without " ^.EXT" */
         int k;
@@ -176,12 +188,13 @@ BOOL CALLBACK _export AssociateDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg) {
     case WM_INITDIALOG: {
-        LPSTR from = (LPSTR)GlobalLock(assoc_from);
+        LPSTR from = assoc_from ? (LPSTR)GlobalLock(assoc_from) : NULL;
         char name[PATHLEN];
         LPCSTR p = from;
-        if (!next_name(&p, name, sizeof name))
+        if (!from || !next_name(&p, name, sizeof name))
             name[0] = 0;
-        GlobalUnlock(assoc_from);
+        if (from)
+            GlobalUnlock(assoc_from);
         s_cpy(assoc_ext, s_ext(name), sizeof assoc_ext);
         s_upper(assoc_ext);
         SendDlgItemMessage(h, IDD_EXT, EM_LIMITTEXT, 3, 0);
@@ -196,7 +209,9 @@ BOOL CALLBACK _export AssociateDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             if (HIWORD(lp) == LBN_SELCHANGE) {
                 char t[160];
                 int i = (int)SendDlgItemMessage(h, IDD_CLASSES, LB_GETCURSEL, 0, 0), k;
-                SendDlgItemMessage(h, IDD_CLASSES, LB_GETTEXT, i, (LPARAM)(LPSTR)t);
+                if (i < 0 || SendDlgItemMessage(h, IDD_CLASSES, LB_GETTEXT, i,
+                                                (LPARAM)(LPSTR)t) == LB_ERR)
+                    return TRUE;
                 k = s_len(t);
                 if (i > 0) {
                     while (k > 0 && t[k - 1] != '(')
@@ -216,6 +231,7 @@ BOOL CALLBACK _export AssociateDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             return TRUE;
         case IDOK:
             set_assoc(h);
+            doc_forget();
             EndDialog(h, 1);
             refresh_all();
             return TRUE;

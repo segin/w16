@@ -1,0 +1,84 @@
+; WF22: files of 32 KB and more copied and moved, every way: the tree's
+; C:\WFTEST copied to D:\WF (D:\WF\WFTEST: its 64 KB DATA.DAT, 120 KB
+; BIG.LOG); in the list W40.BIN copied to D:\ (a root), W100.BIN copied to
+; C:\WFTEST\BETA\W100C.BIN, W33.BIN moved to D:\; W60.BIN dragged onto
+; drive D:'s icon, W70.BIN dragged with Ctrl onto BETA (each Confirm
+; Mouse Operation, Yes); then D:\ in All File Details (sizes, dates,
+; attributes). Every copy is brought back and must match 3.1's. In
+; DOSBox-X, whose DOS sets a file's time: the copies keep their sources'
+; (20 May 1992); D:\WF's own (made now) is left out:
+; dosbox-x:
+; mask: 386,89,484,105
+; mkfile: WFTEST/W100.BIN 100000
+; mkfile: WFTEST/W33.BIN 33000
+; mkfile: WFTEST/W40.BIN 40000
+; mkfile: WFTEST/W60.BIN 60000
+; mkfile: WFTEST/W70.BIN 70000
+; ddrive:
+; get: D:/WF/WFTEST/DATA.DAT
+; get: D:/WF/WFTEST/BIG.LOG
+; get: D:/W40.BIN
+; get: D:/W33.BIN
+; get: D:/W60.BIN
+; get: WFTEST/BETA/W100C.BIN
+; get: WFTEST/BETA/W70.BIN
+run WINFILE.EXE
+wait 4000
+key 26
+wait 1500
+cmd 107
+wait 1000
+type D:\WF
+key 0D
+wait 5000
+snap C:\S01.BMP
+key 09
+wait 500
+key 23
+key 26
+key 26
+key 26
+wait 500
+cmd 107
+wait 1000
+type D:\
+key 0D
+wait 3000
+key 26
+key 26
+wait 500
+cmd 107
+wait 1000
+type C:\WFTEST\BETA\W100C.BIN
+key 0D
+wait 3000
+key 28
+wait 500
+cmd 106
+wait 1000
+type D:\
+key 0D
+wait 3000
+snap C:\S02.BMP
+dragitem 17 120 75
+wait 1500
+snap C:\S03.BMP
+key 0D
+wait 3000
+kdown 11
+wait 300
+dragitem 18 292 129
+wait 300
+kup 11
+wait 1500
+snap C:\S04.BMP
+key 0D
+wait 3000
+snap C:\S05.BMP
+ckey c 44
+wait 2000
+cmd 402
+wait 1500
+snap C:\S06.BMP
+close
+wait 2500
