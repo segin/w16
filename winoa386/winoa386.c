@@ -82,6 +82,7 @@ extern DWORD __far __pascal AdjustInitEndPt(LPEPS, int, int);      /* 17: (Y, X)
 #define WM_SHELL_ENDED  0x418
 #define WM_SHELL_DISP   0x41A
 #define WM_SHELL_SWITCH 0x41E
+#define WM_SHELL_PASTED 0x41C          /* a paste (SHELL 0Fh) is done */
 #define WM_SHELL_MESSAGE 0x4F0          /* w16's: SHELL_Message for this VM (win386/vmm/shell.c) */
 #define WM_START        (WM_USER + 0x80)
 
@@ -98,7 +99,12 @@ static char title[32];
 static char program[128];
 static char tail[130];                  /* length, text, CR */
 static char directory[68];
-static EPS eps;                         /* the grabber's (EXTPAINTSTRUC) */
+/* the grabber's EXTPAINTSTRUC, with room after it: Windows 3.1's WINOA386
+   keeps more there (GR3: the event it acts on at +48Ah), and Microsoft's
+   VGA.3GR may use what follows the 242h bytes w16 knows (UNVERIFIED) */
+static union { EPS e; BYTE b[0x600]; } eps_area;
+#define eps (eps_area.e)
+#define EPS_EVENT 0x48A                 /* (message, wParam, lParam) */
 static int scrw = 640, scrh = 300;      /* the DOS screen in pixels (SetPaintFnt) */
 static BOOL sized;                      /* scrw, scrh known: the window has shown the VM */
 static BOOL fresh;                      /* windowed from the start: no display event yet */
@@ -114,6 +120,11 @@ static int emode;                       /* Edit's modes: */
 #define EM_NONE   0
 #define EM_MARK   1
 #define EM_SCROLL 2
+static void apply_dosapp(void);
+static void write_dosapp(void);
+static BOOL dosapp_done, was_windowed;  /* DOSAPP.INI's settings applied; the box has had its window */
+static HGLOBAL paste_mem;               /* the entries SHELL 0Fh was given, while it pastes */
+static void pasted(void);
 
 #pragma pack(1)
 static struct {                         /* SHELL function 9's block */
@@ -364,6 +375,7 @@ static BOOL get_env(const char *name, char *out, int max)
    (80x25, 40x25, 80x43/50, 40x43/50) and the first in DefFont (GR3) ---- */
 static char font_file[4][16];           /* the files added (AddFontResource) */
 static HFONT font_made[4];              /* the fonts made (CreateFont) */
+static int font_w[4], font_h[4];        /* their cells */
 
 static void load_fonts(void)
 {
@@ -389,6 +401,8 @@ static void load_fonts(void)
         f = CreateFont(h, w, 0, 0, FW_NORMAL, 0, 0, 0, OEM_CHARSET, OUT_DEFAULT_PRECIS,
                        CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, FIXED_PITCH | FF_MODERN, "Terminal");
         font_made[i] = f;
+        font_w[i] = w;
+        font_h[i] = h;
         eps.AltFnt[i].hFont = (WORD)f;
         eps.AltFnt[i].height = h;
         eps.AltFnt[i].width = w;
@@ -399,6 +413,86 @@ static void load_fonts(void)
         eps.AltFnt[0].width = 8;
     }
     eps.DefFont = eps.AltFnt[0];
+}
+
+/* ---- the Fonts dialog's sizes (Windows 3.1, DB1 under tests/woaobs.sh
+   woafonts.txt; w16's import trace of 3.1's WINOA386): SYSTEM.INI
+   [386Enh] woafont= (dosapp.fon) is added with AddFontResource beside
+   the grabber's four; the list is every cell size of those files,
+   " 4 x  6" ... "16 x 12" (sorted). The sizes come from the files' font
+   resources (3.1 loads each file as a library and reads its fonts) ---- */
+#define NSIZES 24
+static struct { int w, h; } sizes[NSIZES];
+static int nsizes;
+static char woafont[80];                /* the dosapp.fon added, "" none */
+static HFONT user_font;                 /* the font the Fonts dialog chose, 0 none */
+static int user_w, user_h;
+
+static void add_size(int w, int h)
+{
+    int i;
+    if (w <= 0 || h <= 0)
+        return;
+    for (i = 0; i < nsizes; i++)
+        if (sizes[i].w == w && sizes[i].h == h)
+            return;
+    if (nsizes < NSIZES) {
+        sizes[nsizes].w = w;
+        sizes[nsizes].h = h;
+        nsizes++;
+    }
+}
+
+/* the cells of every font resource of a .FON (its FNT headers:
+   dfPixWidth at 86, dfPixHeight at 88, dfAvgWidth at 91) */
+static void file_sizes(const char *file)
+{
+    HINSTANCE lib = LoadLibrary(file);
+    int i;
+    if ((UINT)lib < 32)
+        return;
+    for (i = 1; i < 64; i++) {
+        HRSRC r = FindResource(lib, MAKEINTRESOURCE(i), RT_FONT);
+        HGLOBAL g;
+        BYTE FAR *f;
+        if (!r)
+            continue;
+        g = LoadResource(lib, r);
+        f = g ? (BYTE FAR *)LockResource(g) : NULL;
+        if (f) {
+            int w = *(WORD FAR *)(f + 86), h = *(WORD FAR *)(f + 88);
+            if (!w)
+                w = *(WORD FAR *)(f + 91);
+            add_size(w, h);
+            GlobalUnlock(g);
+        }
+        if (g)
+            FreeResource(g);
+    }
+    FreeLibrary(lib);
+}
+
+static void load_sizes(void)
+{
+    int i;
+    char path[128];
+    OFSTRUCT of;
+    GetPrivateProfileString("386Enh", "woafont", "dosapp.fon", path, sizeof path, "SYSTEM.INI");
+    if (path[0] && OpenFile(path, &of, OF_READ | OF_EXIST) != HFILE_ERROR &&
+        AddFontResource(of.szPathName) > 0)
+        lstrcpyn(woafont, of.szPathName, sizeof woafont);
+    for (i = 0; i < 4; i++)
+        if (font_made[i])
+            add_size(font_w[i], font_h[i]);
+    if (woafont[0])
+        file_sizes(woafont);
+}
+
+/* a Terminal font of that cell */
+static HFONT make_font(int w, int h)
+{
+    return CreateFont(h, w, 0, 0, FW_NORMAL, 0, 0, 0, OEM_CHARSET, OUT_DEFAULT_PRECIS,
+                      CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, FIXED_PITCH | FF_MODERN, "Terminal");
 }
 
 /* at the end: the fonts deleted and the files removed again, as Windows
@@ -418,6 +512,12 @@ static void free_fonts(void)
             RemoveFontResource(font_file[i]);
         font_file[i][0] = 0;
     }
+    if (user_font)
+        DeleteObject(user_font);
+    user_font = 0;
+    if (woafont[0])
+        RemoveFontResource(woafont);
+    woafont[0] = 0;
 }
 
 /* ---- the window ---- */
@@ -605,7 +705,7 @@ static void init_menu(void)
     BOOL win = windowed && !IsIconic(hwnd);
     EnableMenuItem(m, SC_CLOSE, (allowclose || ended) ? MF_ENABLED : MF_GRAYED);
     EnableMenuItem(m, IDM_COPY, (emode == EM_MARK && selection) ? MF_ENABLED : MF_GRAYED);
-    EnableMenuItem(m, IDM_PASTE, emode == EM_MARK || ended ? MF_GRAYED : MF_ENABLED);
+    EnableMenuItem(m, IDM_PASTE, emode == EM_MARK || paste_mem || ended ? MF_GRAYED : MF_ENABLED);
     EnableMenuItem(m, IDM_SCROLL, (win && emode != EM_MARK && has_bars()) ? MF_ENABLED : MF_GRAYED);
     EnableMenuItem(m, IDM_MARK, win ? MF_ENABLED : MF_GRAYED);
     EnableMenuItem(m, IDM_FONTS, win ? MF_ENABLED : MF_GRAYED);
@@ -622,11 +722,11 @@ static void init_menu(void)
 static void set_caption(void)
 {
     char t[64], p[16];
-    if (emode == EM_NONE) {
+    if (emode == EM_NONE && !paste_mem) {
         SetWindowText(hwnd, title);
         return;
     }
-    LoadString(hinst, emode == EM_MARK ? IDS_MARK : IDS_SCROLL, p, sizeof p);
+    LoadString(hinst, emode == EM_MARK ? IDS_MARK : emode == EM_SCROLL ? IDS_SCROLL : IDS_PASTE, p, sizeof p);
     wsprintf(t, "%s %s", (LPSTR)p, (LPSTR)title);
     SetWindowText(hwnd, t);
 }
@@ -644,6 +744,8 @@ static void to_window(LPARAM rec)
     paint_font();
     ShowWindow(hwnd, SW_SHOWNORMAL);
     window_size();
+    was_windowed = TRUE;
+    apply_dosapp();
     scroll_ranges();
     CursorOn(&eps);
     InvalidateRect(hwnd, NULL, TRUE);
@@ -667,6 +769,8 @@ static void to_full(LPARAM rec)
     focus(vm, (DWORD)(WORD)&cblk);
 }
 
+static BOOL no_window;                  /* the "cannot run in a window" box is up */
+
 /* a windowed VM's screen changed (event 41Ah) */
 static void update(LPARAM rec)
 {
@@ -676,7 +780,23 @@ static void update(LPARAM rec)
         handback(rec);
         return;
     }
+    *(WORD *)(eps_area.b + EPS_EVENT) = WM_SHELL_DISP;
+    *(WORD *)(eps_area.b + EPS_EVENT + 2) = 0;
+    *(DWORD *)(eps_area.b + EPS_EVENT + 4) = rec;
     f = GetDisplayUpd(&eps, 0, rec);
+    if (eps.state.mode == 0x13 && !no_window) {
+        /* 320 x 200 in 256 colours (Windows 3.1: "This application cannot
+           run in a window due to the way it uses the display. ...", then
+           the box full screen) */
+        no_window = TRUE;
+        GrbUnLockApp(&eps);
+        handback(rec);
+        message(IDS_NOWINDOW, MB_OK | MB_ICONEXCLAMATION);
+        if (running && !ended && windowed)
+            to_full(0);
+        no_window = FALSE;
+        return;
+    }
     if (LOWORD(f) & (fDisp_Ctlr | fDisp_VRAM)) {
         dc = GetDC(hwnd);
         eps.ps.hdc = dc;
@@ -688,6 +808,8 @@ static void update(LPARAM rec)
         paint_font();                   /* (3.1: SetPaintFnt twice, GR3) */
         if (fresh) {
             window_size();
+            was_windowed = TRUE;
+            apply_dosapp();
             scroll_ranges();
             CursorOn(&eps);
             GetClientRect(hwnd, &eps.ps.rcPaint);
@@ -726,6 +848,7 @@ static void destroy_vm(void)
 
 static void program_ended(LPARAM rec)
 {
+    write_dosapp();
     ended = TRUE;
     focus(sysvm, rec);
     /* (3.1: function 6 with AX 418h here, the event's number) */
@@ -1108,6 +1231,106 @@ static void copy_mark(void)
         focus(vm, 0);
 }
 
+/* ---- Edit > Paste (Windows 3.1's WINOA386: VXSP.386's record of its
+   SHELL calls, tests/scripts/woaobs/woapaste*.txt): the clipboard's text
+   (CF_OEMTEXT) as keys, an entry of 4 bytes each: the character, the
+   scan code of the key that gives it and its shift state (2: Shift),
+   e.g. 'a' 61h 1Eh 0, 'C' 43h 2Eh 2, '!' 21h 02h 2, Tab 09h 0Fh 0; CR
+   0Dh 1Ch 0 and LF left out; a character no key gives FFh FFFFh after it
+   (DOSBox-X's banner box: BAh). Then SHELL 6 (AX 0, CX FFFFh), 7 with
+   02h added to the status, 0Fh (EBX the VM, ES:EDI the entries, ECX how
+   many, ESI the text's length with its NUL), the caption "Paste TITLE"
+   until SHELL's event 41Ch, then 6 and 7 with the status again ---- */
+static UINT paste_status(BOOL on)
+{
+    return (on ? 0x02 : 0) | (windowed ? 0x04 : 0) | (cblk.flags[0] & 0x03);
+}
+
+static void paste(void)
+{
+    HANDLE h;
+    LPSTR t;
+    BYTE FAR *e;
+    UINT n, len, i, k;
+    VREGS *r;
+    if (!running || ended || emode != EM_NONE || paste_mem || !OpenClipboard(hwnd))
+        return;
+    h = GetClipboardData(CF_OEMTEXT);
+    t = h ? GlobalLock(h) : NULL;
+    if (!t) {
+        CloseClipboard();
+        return;
+    }
+    len = lstrlen(t);
+    for (n = i = 0; i < len; i++)
+        if (t[i] != '\n')
+            n++;
+    paste_mem = n ? GlobalAlloc(GMEM_FIXED, (DWORD)n * 4) : 0;
+    e = paste_mem ? (BYTE FAR *)GlobalLock(paste_mem) : NULL;
+    if (!e) {
+        if (paste_mem) GlobalFree(paste_mem);
+        paste_mem = 0;
+        GlobalUnlock(h);
+        CloseClipboard();
+        return;
+    }
+    for (i = k = 0; i < len; i++) {
+        BYTE c = (BYTE)t[i];
+        char a[2];
+        int v;
+        if (c == '\n')
+            continue;
+        a[0] = (char)c;
+        a[1] = 0;
+        OemToAnsi(a, a);
+        v = c == '\r' ? VK_RETURN : VkKeyScan((BYTE)a[0]);
+        e[k * 4] = c;
+        /* a key with Ctrl or Alt, or none: no key (UNVERIFIED for Ctrl
+           and Alt: 3.1's values for them were not seen) */
+        if (v == -1 || (HIBYTE(v) & 0x06)) {
+            e[k * 4 + 1] = 0xFF;
+            e[k * 4 + 2] = 0xFF;
+            e[k * 4 + 3] = 0xFF;
+        } else {
+            e[k * 4 + 1] = (BYTE)MapVirtualKey(LOBYTE(v), 0);
+            e[k * 4 + 2] = (BYTE)((HIBYTE(v) & 1) ? 2 : 0);
+            e[k * 4 + 3] = 0;
+        }
+        k++;
+    }
+    GlobalUnlock(h);
+    CloseClipboard();
+    set_caption();
+    shell_call(6, 0, vm, 0xFFFF, (DWORD)(WORD)hwnd, (DWORD)(WORD)&cblk);
+    shell_call(7, paste_status(TRUE), vm, 0, (DWORD)(WORD)hwnd, (DWORD)(WORD)&cblk);
+    sr.eax = 0;
+    sr.ebx = vm;
+    sr.ecx = n;
+    sr.edx = 0x0F;
+    sr.esi = len + 1;
+    sr.edi = 0;
+    sr.es = HIWORD((DWORD)e);
+    vxd_call(shell, &sr);
+    r = &sr;
+    if (LOWORD(r->eax) != 0)
+        pasted();                       /* (refused: as if done) */
+}
+
+/* the paste is done (event 41Ch) */
+static void pasted(void)
+{
+    if (paste_mem) {
+        GlobalUnlock(paste_mem);
+        GlobalFree(paste_mem);
+        paste_mem = 0;
+    }
+    set_caption();
+    if (running && !ended) {
+        shell_call(6, 0, vm, 0xFFFF, (DWORD)(WORD)hwnd, (DWORD)(WORD)&cblk);
+        shell_call(7, paste_status(FALSE), vm, 0, (DWORD)(WORD)hwnd, (DWORD)(WORD)&cblk);
+    }
+}
+
 /* the VM's program ended by the user (Settings' Terminate, Close with
    Allow Close When Active): the VM goes as when its program ends
    (UNVERIFIED: the call Windows 3.1's WINOA386 makes; here VMM's
@@ -1270,6 +1493,384 @@ static BOOL settings(void)
     return TRUE;
 }
 
+/* ---- Fonts (Windows 3.1's "Font Selection", DB1: its controls' ids,
+   styles and rectangles; MS Sans Serif 8 bold, base units 7 x 13; the
+   window at 120,87, 514 x 296 for the box at 4,0). The list's sizes
+   (above); Window Preview (class WOAWinPreview, 180 x 135: Windows'
+   screen at 9/32, the box's window as the size would make it, measured
+   on 3.1's screens: at the window's place, as wide as its client area's
+   columns in that size and 11 pixels higher than its rows, a black
+   outline, a light gray frame, the caption with its three boxes 8 pixels
+   high, the rest black; the dialog draws a black line round it); Selected
+   Font (class WOAFontPreview, 327 x 43: a DIR listing in that font, light
+   gray on black, from 2,2, clipped 2 pixels in); "Each character is: N
+   screen pixels wide / M screen pixels high"; Save Settings on Exit. OK
+   puts the font in every slot of the grabber's and sizes the window for
+   it: as many columns and rows as its client area has now, no larger
+   than the whole DOS screen (3.1, DB1: 8 x 12's 632 x 344 to 648 x 477
+   with 10 x 18, then 4 x 6's 256 x 172 at the same place) ---- */
+static int fd_w, fd_h;                  /* the size the dialog shows */
+static BOOL save_settings = TRUE;
+static const char *const sample[] = {
+    "C:\\WIN31> dir",
+    "Directory of C:\\WIN31",
+    "SYSTEM       <DIR>     03-01-92   3:10a",
+    "WIN      COM     26926 03-01-92   3:10a",
+    "BEAR     EXE     46080 03-01-92   3:10a",
+    "SETUP    EXE    337232 03-01-92   3:10a",
+    "TUTOR    EXE     46080 03-01-92   3:10a",
+};
+
+/* the cell the window shows now */
+static void cur_cell(int *w, int *h)
+{
+    *w = user_font ? user_w : cell_w();
+    *h = user_font ? user_h : cell_h();
+}
+
+/* the columns and rows the client area holds now */
+static void cur_cells(int *cols, int *rows)
+{
+    RECT c;
+    int w, h;
+    cur_cell(&w, &h);
+    GetClientRect(hwnd, &c);
+    *cols = c.right / w;
+    *rows = c.bottom / h;
+}
+
+LRESULT FAR PASCAL WinPreviewProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    if (msg == WM_PAINT) {
+        PAINTSTRUCT ps;
+        RECT c, r, w;
+        HBRUSH b;
+        int cols, rows, x0, y0, W, H;
+        BeginPaint(h, &ps);
+        GetClientRect(h, &c);
+        b = CreateSolidBrush(GetSysColor(COLOR_BACKGROUND));
+        FillRect(ps.hdc, &c, b);
+        DeleteObject(b);
+        /* the window as it is with its client area's columns and rows in
+           that size (its frame, caption and scroll bars kept), at 9/32,
+           a pixel less each way (3.1's previews of 4 x 6 to 10 x 18 from
+           an 8 x 12 window of 632 x 344 with a horizontal bar: 89 x 53 to
+           176 x 95; from a 10 x 18 one of 648 x 477 with both bars) */
+        cur_cells(&cols, &rows);
+        GetWindowRect(hwnd, &w);
+        GetClientRect(hwnd, &r);
+        x0 = w.left * 9 / 32;
+        y0 = w.top * 9 / 32;
+        W = (w.right - w.left - r.right + cols * fd_w) * 9 / 32 - 1;
+        H = (w.bottom - w.top - r.bottom + rows * fd_h) * 9 / 32 - 1;
+        SetRect(&r, x0, y0, x0 + W, y0 + H);
+        b = CreateSolidBrush(GetSysColor(COLOR_WINDOWFRAME));
+        FrameRect(ps.hdc, &r, b);
+        DeleteObject(b);
+        InflateRect(&r, -1, -1);
+        b = CreateSolidBrush(GetSysColor(COLOR_ACTIVEBORDER));
+        FillRect(ps.hdc, &r, b);
+        DeleteObject(b);
+        InflateRect(&r, -1, -1);
+        FillRect(ps.hdc, &r, GetStockObject(BLACK_BRUSH));
+        b = CreateSolidBrush(GetSysColor(COLOR_BTNFACE));
+        SetRect(&r, x0 + 3, y0 + 3, x0 + 8, y0 + 11);
+        FillRect(ps.hdc, &r, b);
+        SetRect(&r, x0 + W - 14, y0 + 3, x0 + W - 9, y0 + 11);
+        FillRect(ps.hdc, &r, b);
+        SetRect(&r, x0 + W - 8, y0 + 3, x0 + W - 3, y0 + 11);
+        FillRect(ps.hdc, &r, b);
+        DeleteObject(b);
+        b = CreateSolidBrush(GetSysColor(COLOR_ACTIVECAPTION));
+        SetRect(&r, x0 + 9, y0 + 3, x0 + W - 15, y0 + 11);
+        FillRect(ps.hdc, &r, b);
+        DeleteObject(b);
+        EndPaint(h, &ps);
+        return 0;
+    }
+    return DefWindowProc(h, msg, wp, lp);
+}
+
+LRESULT FAR PASCAL FontPreviewProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    if (msg == WM_PAINT) {
+        PAINTSTRUCT ps;
+        RECT c, clip;
+        HFONT f, old;
+        int i;
+        BeginPaint(h, &ps);
+        GetClientRect(h, &c);
+        FillRect(ps.hdc, &c, GetStockObject(BLACK_BRUSH));
+        f = make_font(fd_w, fd_h);
+        old = SelectObject(ps.hdc, f);
+        SetTextColor(ps.hdc, RGB(192, 192, 192));
+        SetBkColor(ps.hdc, RGB(0, 0, 0));
+        SetRect(&clip, 2, 2, c.right - 2, c.bottom - 2);
+        for (i = 0; i < (int)(sizeof sample / sizeof sample[0]) && 2 + i * fd_h < clip.bottom; i++)
+            ExtTextOut(ps.hdc, 2, 2 + i * fd_h, ETO_CLIPPED, &clip, sample[i], lstrlen(sample[i]), NULL);
+        SelectObject(ps.hdc, old);
+        DeleteObject(f);
+        EndPaint(h, &ps);
+        return 0;
+    }
+    return DefWindowProc(h, msg, wp, lp);
+}
+
+static void fonts_show(HWND d)
+{
+    int i = (int)SendDlgItemMessage(d, IDC_FONTLIST, LB_GETCURSEL, 0, 0);
+    if (i != LB_ERR) {
+        DWORD v = SendDlgItemMessage(d, IDC_FONTLIST, LB_GETITEMDATA, i, 0);
+        fd_w = LOWORD(v);
+        fd_h = HIWORD(v);
+    }
+    SetDlgItemInt(d, IDC_CHARW, fd_w, FALSE);
+    SetDlgItemInt(d, IDC_CHARH, fd_h, FALSE);
+    /* (painted now: WM_PAINT waits behind the box's display events) */
+    InvalidateRect(GetDlgItem(d, IDC_WINPREVIEW), NULL, FALSE);
+    UpdateWindow(GetDlgItem(d, IDC_WINPREVIEW));
+    InvalidateRect(GetDlgItem(d, IDC_FONTPREVIEW), NULL, FALSE);
+    UpdateWindow(GetDlgItem(d, IDC_FONTPREVIEW));
+}
+
+/* the controls' rectangles in 3.1's dialog (DB1, pixels in its client
+   area): its base units are 6 x 13 there, where w16's USER (as 3.1's
+   Settings dialog) has 7 x 13 for the same font, so the template's
+   units cannot give them all (UNVERIFIED why they differ); each control
+   is put where 3.1 has it */
+static const int fonts_rc[][5] = {
+    { 201, 9, 7, 35, 13 }, { IDC_FONTLIST, 8, 25, 98, 137 }, { IDOK, 350, 24, 98, 23 },
+    { IDCANCEL, 350, 52, 98, 23 }, { IDC_SAVESET, 350, 98, 149, 16 }, { 203, 142, 7, 191, 13 },
+    { 206, 9, 179, 490, 75 }, { 204, 350, 195, 131, 13 }, { IDC_CHARW, 350, 211, 21, 13 },
+    { 208, 376, 211, 114, 13 }, { 209, 376, 228, 114, 13 }, { IDC_CHARH, 350, 228, 21, 13 },
+    { IDC_WINPREVIEW, 142, 28, 180, 135 }, { IDC_FONTPREVIEW, 16, 203, 327, 43 },
+};
+
+BOOL FAR PASCAL FontsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    switch (msg) {
+    case WM_INITDIALOG: {
+        int i, cw, ch;
+        char t[16];
+        for (i = 0; i < (int)(sizeof fonts_rc / sizeof fonts_rc[0]); i++)
+            MoveWindow(GetDlgItem(h, fonts_rc[i][0]), fonts_rc[i][1], fonts_rc[i][2],
+                       fonts_rc[i][3], fonts_rc[i][4], FALSE);
+        /* the list in the fixed system font (3.1: 8 x 16 cells, items 16
+           pixels apart; it opens VGAFIX.FON at start) */
+        SendDlgItemMessage(h, IDC_FONTLIST, WM_SETFONT, (WPARAM)GetStockObject(SYSTEM_FIXED_FONT), 0);
+        cur_cell(&cw, &ch);
+        for (i = 0; i < nsizes; i++) {
+            int k;
+            wsprintf(t, "%2d x %2d", sizes[i].w, sizes[i].h);
+            k = (int)SendDlgItemMessage(h, IDC_FONTLIST, LB_ADDSTRING, 0, (LPARAM)(LPSTR)t);
+            SendDlgItemMessage(h, IDC_FONTLIST, LB_SETITEMDATA, k, MAKELONG(sizes[i].w, sizes[i].h));
+        }
+        wsprintf(t, "%2d x %2d", cw, ch);
+        SendDlgItemMessage(h, IDC_FONTLIST, LB_SELECTSTRING, (WPARAM)-1, (LPARAM)(LPSTR)t);
+        fd_w = cw;
+        fd_h = ch;
+        CheckDlgButton(h, IDC_SAVESET, save_settings);
+        fonts_show(h);
+        /* the list has the focus, its caret round the size (3.1); given
+           once the dialog shows (the list given it before drew no caret
+           when it painted) */
+        PostMessage(h, WM_NEXTDLGCTL, (WPARAM)GetDlgItem(h, IDC_FONTLIST), 1);
+        return FALSE;
+    }
+    case WM_PAINT: {
+        /* the black line round Window Preview */
+        PAINTSTRUCT ps;
+        RECT r;
+        HBRUSH b;
+        BeginPaint(h, &ps);
+        GetWindowRect(GetDlgItem(h, IDC_WINPREVIEW), &r);
+        ScreenToClient(h, (POINT FAR *)&r.left);
+        ScreenToClient(h, (POINT FAR *)&r.right);
+        InflateRect(&r, 1, 1);
+        b = CreateSolidBrush(GetSysColor(COLOR_WINDOWFRAME));
+        FrameRect(ps.hdc, &r, b);
+        DeleteObject(b);
+        EndPaint(h, &ps);
+        return TRUE;
+    }
+    case WM_COMMAND:
+        switch (wp) {
+        case IDC_FONTLIST:
+            if (HIWORD(lp) == LBN_SELCHANGE)
+                fonts_show(h);
+            else if (HIWORD(lp) == LBN_DBLCLK)
+                PostMessage(h, WM_COMMAND, IDOK, 0);
+            return TRUE;
+        case IDOK:
+            save_settings = IsDlgButtonChecked(h, IDC_SAVESET) != 0;
+            EndDialog(h, 1);
+            return TRUE;
+        case IDCANCEL:
+            EndDialog(h, 0);
+            return TRUE;
+        }
+        break;
+    }
+    return FALSE;
+}
+
+/* the new font in every slot, the window sized for it */
+static void set_font(int w, int h)
+{
+    int cols, rows, i, nw, nh, mw, mh;
+    HFONT f;
+    cur_cells(&cols, &rows);
+    f = make_font(w, h);
+    if (!f)
+        return;
+    if (user_font)
+        DeleteObject(user_font);
+    user_font = f;
+    user_w = w;
+    user_h = h;
+    eps.DefFont.hFont = (WORD)f;
+    eps.DefFont.height = h;
+    eps.DefFont.width = w;
+    for (i = 0; i < 6; i++)
+        eps.AltFnt[i] = eps.DefFont;
+    if (!windowed || IsIconic(hwnd))
+        return;
+    CursorOff(&eps);
+    eps.EPStatusFlags &= ~EPS_STATEVALID;
+    eps.ColOrg = eps.RowOrg = 0;
+    paint_font();
+    nw = cols * w + 2 * FX;
+    nh = rows * h + 2 * FY + CAP;
+    mw = scrw + 2 * FX;
+    if (mw > GetSystemMetrics(SM_CXSCREEN) + 2 * FX)
+        mw = GetSystemMetrics(SM_CXSCREEN) + 2 * FX;
+    mh = scrh + 2 * FY + CAP - GetSystemMetrics(SM_CYBORDER);
+    if (nw > mw) nw = mw;
+    if (nh > mh) nh = mh;
+    if (!IsZoomed(hwnd))
+        SetWindowPos(hwnd, NULL, 0, 0, nw, nh, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    scroll_ranges();
+    CursorOn(&eps);
+    InvalidateRect(hwnd, NULL, TRUE);
+}
+
+static void fonts(void)
+{
+    if (!nsizes)
+        load_sizes();
+    if (running && !ended && windowed)
+        focus(sysvm, 4);
+    if (DialogBox(hinst, MAKEINTRESOURCE(IDD_FONTS), hwnd,
+                  (DLGPROC)MakeProcInstance((FARPROC)FontsProc, hinst)) == 1) {
+        int cw, ch;
+        cur_cell(&cw, &ch);
+        if (fd_w != cw || fd_h != ch)
+            set_font(fd_w, fd_h);
+    }
+    if (running && !ended && windowed && GetActiveWindow() == hwnd)
+        focus(vm, 1);
+}
+
+/* ---- DOSAPP.INI (Windows 3.1, tests/scripts/woaobs/woafonts2.txt: a box
+   given 10 x 18, moved and ended came back with that font at that place;
+   given 4 x 6 then, its line read
+     [DOS Applications]
+     C:\WINPR.PIF=1 4 6 328 178 22 0 1 65535 65535 65535 65535 44 36 300 208
+   the PIF as started, in capitals; 1 (UNVERIFIED what it is), the font's
+   cell, the window for the whole DOS screen in that font, then the
+   window's WINDOWPLACEMENT: length 22, flags, showCmd, the minimised and
+   maximised positions, the normal rectangle). Written when the program
+   ends with Save Settings on Exit checked (3.1: nothing with it
+   cleared), read when the box first shows its window ---- */
+static char appkey[128];
+static int dosapp[16];
+static BOOL have_dosapp;
+
+static void read_dosapp(void)
+{
+    char b[128];
+    const char *p = b;
+    int i;
+    GetPrivateProfileString("DOS Applications", appkey, "", b, sizeof b, "DOSAPP.INI");
+    for (i = 0; i < 16; i++) {
+        long v = 0;
+        while (*p == ' ')
+            p++;
+        if (*p < '0' || *p > '9')
+            return;
+        while (*p >= '0' && *p <= '9')
+            v = v * 10 + (*p++ - '0');
+        dosapp[i] = (int)v;
+    }
+    have_dosapp = dosapp[5] == 22;
+}
+
+static void apply_dosapp(void)
+{
+    WINDOWPLACEMENT wp;
+    int i;
+    if (!have_dosapp || dosapp_done)
+        return;
+    dosapp_done = TRUE;
+    if (!nsizes)
+        load_sizes();
+    for (i = 0; i < nsizes; i++)
+        if (sizes[i].w == dosapp[1] && sizes[i].h == dosapp[2]) {
+            HFONT f = make_font(dosapp[1], dosapp[2]);
+            int k;
+            if (!f)
+                break;
+            if (user_font)
+                DeleteObject(user_font);
+            user_font = f;
+            user_w = dosapp[1];
+            user_h = dosapp[2];
+            eps.DefFont.hFont = (WORD)f;
+            eps.DefFont.height = user_h;
+            eps.DefFont.width = user_w;
+            for (k = 0; k < 6; k++)
+                eps.AltFnt[k] = eps.DefFont;
+            CursorOff(&eps);
+            eps.EPStatusFlags &= ~EPS_STATEVALID;
+            paint_font();
+            CursorOn(&eps);
+            break;
+        }
+    wp.length = sizeof wp;
+    wp.flags = dosapp[6];
+    wp.showCmd = dosapp[7];
+    wp.ptMinPosition.x = dosapp[8];
+    wp.ptMinPosition.y = dosapp[9];
+    wp.ptMaxPosition.x = dosapp[10];
+    wp.ptMaxPosition.y = dosapp[11];
+    SetRect(&wp.rcNormalPosition, dosapp[12], dosapp[13], dosapp[14], dosapp[15]);
+    if (wp.showCmd != SW_SHOWNORMAL && wp.showCmd != SW_SHOWMAXIMIZED)
+        wp.showCmd = SW_SHOWNORMAL;
+    SetWindowPlacement(hwnd, &wp);
+    scroll_ranges();
+    InvalidateRect(hwnd, NULL, TRUE);
+}
+
+static void write_dosapp(void)
+{
+    WINDOWPLACEMENT wp;
+    char b[128];
+    int cw, ch;
+    if (!save_settings || !was_windowed || !appkey[0])
+        return;
+    wp.length = sizeof wp;
+    if (!GetWindowPlacement(hwnd, &wp))
+        return;
+    cur_cell(&cw, &ch);
+    wsprintf(b, "1 %d %d %d %d %u %u %u %u %u %u %u %d %d %d %d", cw, ch,
+             scrw + 2 * FX, scrh + 2 * FY + CAP, wp.length, wp.flags, wp.showCmd,
+             (UINT)wp.ptMinPosition.x, (UINT)wp.ptMinPosition.y,
+             (UINT)wp.ptMaxPosition.x, (UINT)wp.ptMaxPosition.y,
+             wp.rcNormalPosition.left, wp.rcNormalPosition.top,
+             wp.rcNormalPosition.right, wp.rcNormalPosition.bottom);
+    WritePrivateProfileString("DOS Applications", appkey, b, "DOSAPP.INI");
+}
+
 static BOOL sys_command(WPARAM wp)
 {
     switch (wp) {
@@ -1283,8 +1884,12 @@ static BOOL sys_command(WPARAM wp)
         copy_mark();
         return TRUE;
     case IDM_PASTE:
+        paste();
+        return TRUE;
     case IDM_FONTS:
-        return TRUE;                    /* (stage 2) */
+        end_mode();
+        fonts();
+        return TRUE;
     case IDM_SETTINGS:
         settings();
         return TRUE;
@@ -1309,6 +1914,10 @@ LRESULT FAR PASCAL WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_SHELL_ENDED:
         program_ended(lp);
+        return 0;
+    case WM_SHELL_PASTED:
+        pasted();
+        handback(lp);                   /* (3.1's SHELL: lParam 0) */
         return 0;
     case WM_SHELL_MESSAGE:
         shell_message((UINT)wp, lp);
@@ -1489,6 +2098,10 @@ static BOOL setup(LPSTR cmd)
         }
     }
     pif_read(pifpath, &pif, PIF_386);
+    /* DOSAPP.INI's key: the file as started, in capitals */
+    lstrcpyn(appkey, path, sizeof appkey);
+    AnsiUpper(appkey);
+    read_dosapp();
     /* the title: the PIF's, else the PIF's (or the program's) name in
        capitals (3.1: a blank title in C:\PROBE.PIF gave "PROBE") */
     lstrcpy(title, pif.title);
@@ -1588,6 +2201,16 @@ int PASCAL WinMain(HINSTANCE hi, HINSTANCE hprev, LPSTR cmd, int show)
         wc.hbrBackground = GetStockObject(BLACK_BRUSH);
         wc.lpszMenuName = NULL;
         wc.lpszClassName = "tty";      /* Windows 3.1's (DB1) */
+        RegisterClass(&wc);
+        /* the Fonts dialog's previews (3.1's class names, DB1) */
+        wc.cbWndExtra = 0;
+        wc.hIcon = NULL;
+        wc.hbrBackground = NULL;
+        wc.lpfnWndProc = WinPreviewProc;
+        wc.lpszClassName = "WOAWinPreview";
+        RegisterClass(&wc);
+        wc.lpfnWndProc = FontPreviewProc;
+        wc.lpszClassName = "WOAFontPreview";
         RegisterClass(&wc);
     }
     if (!setup(cmd))

@@ -31,6 +31,7 @@
 #define IDS_SELECT          22
 #define IDS_CLOSEACTIVE     23      /* Close with Allow Close When Active */
 #define IDS_BADPRIORITY     24
+#define IDS_PASTE           25
 
 /* Settings (3.1's template 4, its control ids: DB1) and Terminate's warning */
 #define IDD_SETTINGS        4
@@ -42,3 +43,12 @@
 #define IDC_FGPRIO          10
 #define IDC_BGPRIO          11
 #define IDC_TERMINATE       12
+
+/* Fonts ("Font Selection": 3.1's control ids, DB1) */
+#define IDD_FONTS           6
+#define IDC_FONTLIST        101
+#define IDC_SAVESET         202
+#define IDC_CHARW           207
+#define IDC_CHARH           210
+#define IDC_WINPREVIEW      500
+#define IDC_FONTPREVIEW     501

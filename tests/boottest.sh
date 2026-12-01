@@ -406,7 +406,10 @@
 #              WM.COM's screen): the control menu and its Edit submenu,
 #              Settings, a smaller window's scroll bars, Edit > Scroll,
 #              maximise and restore, Exclusive set in Settings; Edit > Mark
-#              and Copy (dosbox386mark.txt); with w16's VGA.3GR, against
+#              and Copy, Edit > Paste (dosbox386mark.txt); the Fonts
+#              dialog, its previews, a font chosen (dosbox386font.txt);
+#              80 x 50 set in the window, maximised (dosbox386mode.txt);
+#              with w16's VGA.3GR, against
 #              Microsoft's three (the icon masked)
 #   win386w16dos  w16's install tree over Windows 3.1 with w16's WIN386.EXE
 #              (plain DOSBox, the user's set-up): the MS-DOS Prompt, VER and
@@ -3618,12 +3621,16 @@ serial1=file file:$out/win386audit-vxp.com1" timeout 400 "$root/tests/inputrun.s
         k386=$root/.tools/ref/win31/cdrive/WINDOWS/SYSTEM/KRNL386.EXE
         make -C "$root" -s build/dos/WM.COM >/dev/null
         r=ok
-        for c in menu mark; do
+        for c in menu mark font mode; do
             scr=$root/tests/scripts/input/dosbox386$c.txt
             if [ $c = menu ]; then
                 shots="01-window 02-menu 03-edit 04-settings 05-small 06-scrolled 07-scrollend 08-max 09-restored 10-exclusive 11-end"
+            elif [ $c = font ]; then
+                shots="01-fonts 02-8x8 03-4x6 04-10x18 05-applied 06-fonts 07-4x6 08-end"
+            elif [ $c = mode ]; then
+                shots="01-80x50 02-max 03-restored 04-end"
             else
-                shots="01-mark 02-moved 03-marked 04-editmenu 05-copied 06-escaped 07-end"
+                shots="01-mark 02-moved 03-marked 04-editmenu 05-copied 06-escaped 07-pasted 08-end"
             fi
             set -- -r -p 386 -c "WIN /3 /B" -f "$k386=WINDOWS/SYSTEM/KRNL386.EXE" -f "$root/build/dos/WM.COM=WM.COM"
             refrun woa$c-ref win386woamenu env DROPIN_NOREDIR=1 INPUTRUN_KEYDELAY=150 INPUTRUN_STAY=1 \
@@ -3645,7 +3652,7 @@ serial1=file file:$out/win386audit-vxp.com1" timeout 400 "$root/tests/inputrun.s
             done
             [ "$r" = ok ] || break
         done
-        if [ "$r" = ok ]; then echo "ok   win386woamenu: the windowed box's menu, Settings, scroll bars, maximise, Mark and Copy as Microsoft's WINOA386"
+        if [ "$r" = ok ]; then echo "ok   win386woamenu: the windowed box's menu, Settings, scroll bars, maximise, Mark, Copy, Paste and Fonts as Microsoft's WINOA386"
         else echo "FAIL win386woamenu: $r"; fails=$((fails + 1)); fi ;;
     win386tree)
         # the user's report (2026-11-20): with w16's tree, WIN386, VGA.DRV

@@ -2,7 +2,8 @@
 ; win386woamark): WM.COM's 80 x 25 screen full screen, Alt+Enter to a
 ; window, Edit > Mark (the block cursor), moved by two columns and a row,
 ; six columns and two rows marked with Shift, the control menu and its
-; Edit submenu while marking, Enter copies, Mark again and Esc, EXIT
+; Edit submenu while marking, Enter copies, Mark again and Esc; WM ended,
+; Edit > Paste of the block at the prompt (three lines typed); EXIT
 sleep 4
 key Right
 key Right
@@ -55,8 +56,15 @@ key Escape
 sleep 3
 shot 06-escaped
 typex q
+sleep 3
+key alt+space
 sleep 2
+key e
+sleep 1
+key p
+sleep 12
+shot 07-pasted
 typex exit
 key Return
 sleep 10
-shot 07-end
+shot 08-end
