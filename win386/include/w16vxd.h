@@ -174,9 +174,10 @@ struct w32s_link {
     vu32 window_end_pde;
     /* [w16] vmmtrace: the device traces every API call */
     vu32 trace;
-    /* the System VM's LDT and the GDT made readable and writable from ring 3, as
-     * Windows 3.1's is (its system pages carry the user bit): Win32s's
-     * WIN32S16.DLL reads descriptors there through its flat selector */
+    /* the System VM's LDT made readable and writable from ring 3 and the
+     * GDT readable, as Windows 3.1's are (its system pages carry the user
+     * bit): Win32s's WIN32S16.DLL reads descriptors there through its flat
+     * selector */
     void (*ldt_user)(void);
     /* could ring 3 reach [lin, lin + len) (write: and write it)? Pages in
      * the paging file are brought back first, as for the VMM's own checks
