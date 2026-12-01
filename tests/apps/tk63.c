@@ -16,8 +16,11 @@
  *   PASS/FAIL touched       a dword written in every 4 KB page of every
  *                           block and read back
  *   OBS ~after=N            GetFreeSpace(0) after they are freed
- * then "TK63 end" and it ends, which ends Windows. The case compares the
- * numbers with the memory DOSBox-X was given (memsize).
+ * then "TK63 end" and it ends, which ends Windows; C:\TK63.END is made
+ * last (tests/boottest.sh's bmrun ends the run when it appears: Windows'
+ * end in 386 Enhanced mode after all that paging took the run to its time
+ * limit). The case compares the numbers with the memory DOSBox-X was given
+ * (memsize).
  */
 #include <windows.h>
 
@@ -161,5 +164,6 @@ int __cdecl tmain(void)
         GlobalFree(blk[i]);
     obskb("after", GetFreeSpace(0));
     out("TK63 end\r\n");
+    _lclose(_lcreat("C:\\TK63.END", 0));
     return 0;
 }

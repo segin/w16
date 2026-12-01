@@ -1276,6 +1276,18 @@
 # again and replace what is stored. The w16 side of a case is never
 # cached. DIR/refcache.log says which references came from the cache.
 # Entries no longer used are not removed (rm -r build/refcache clears it).
+# That key (refkey, "the old key") changed for every reference whenever any
+# harness script changed, and for every reference not run with -r when
+# w16's KRNL286 did. Since 2026-12-01 each run is followed with strace and
+# stored under a narrow key (refkey2: the command line with the files on
+# it, the environment variables the harness reads, -t, the emulators and
+# tools, and the function of this file it runs) with deps.txt, the list of
+# every file the run read or looked for (tools/refdeps.py: the scripts and
+# probes, the w16 files dropped in, the reference install's listing); a
+# stored result is used while all of them are unchanged
+# (NAME/m-KEY/DEPS/; the 4 newest kept a key). Results stored under the
+# old key are used while it still matches; without strace (or with
+# BOOTTEST_REFTRACE=0) only the old key is used and stored.
 #
 # Waits. A boot's screen is taken when the screen is right, not after a
 # fixed time: the w16 side when it equals the reference's (dropin.sh -e),
@@ -1313,18 +1325,24 @@
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only: never the user's desktop
 root=$(cd "$(dirname "$0")/.." && pwd)
-secs=45 out=
-while getopts t:o: opt; do
+self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
+secs=45 out= refcall=
+# (-F FUNC: refrun's way of running a reference made by a function of this
+# file, FUNC ARGS..., as a process of its own that strace can follow)
+while getopts t:o:F: opt; do
     case $opt in
     t) secs=$OPTARG ;;
     o) out=$OPTARG ;;
+    F) refcall=$OPTARG ;;
     *) sed -n '2,/^set -eu/p' "$0" | sed '$d'; exit 2 ;;
     esac
 done
 shift $((OPTIND - 1))
 [ -n "$out" ] || out=$root/build/boottest-$(date +%H%M%S)
-[ -e "$out" ] && { echo "$out exists; choose a new directory" >&2; exit 2; }
-mkdir -p "$out"
+if [ -z "$refcall" ]; then
+    [ -e "$out" ] && { echo "$out exists; choose a new directory" >&2; exit 2; }
+    mkdir -p "$out"
+fi
 # cplinicmp REF W16: two INI files the same, but for w16's branding of
 # Control Panel's built-in colour scheme: 3.1 writes [current] color
 # schemes=Windows Default where w16 writes w16 Default (shell/cpl/main);
@@ -1402,6 +1420,46 @@ retried() {
 # booted NAME: the boot completed and Windows was still running when the
 # screen was taken (KERNEL prints "w16: back to DOS" when Windows ends)
 booted() { grep -q '^boot: complete' "$out/$1.txt" && ! grep -q 'back to DOS' "$out/$1.txt"; }
+
+# Functions that make reference runs (refrun NAME CASE FUNC ...): refrun
+# runs them as `boottest.sh -F FUNC ARGS...` (a process of their own, so
+# that what they read can be traced), with this run's -o and -t.
+# bmrun NAME MEMSIZE [dropin.sh options]: TK63's log in NAME.log (bigmem);
+# the run ends when TK63 has made C:\TK63.END (its end; until 2026-12-01
+# each 386 Enhanced run took its whole 400 s, and Microsoft's own, under
+# load, did not end in them)
+bmrun() {
+    _bn=$1 _bmem=$2; shift 2
+    rm -rf "$out/$_bn"
+    DROPIN_MEMSIZE=$_bmem "$root/tests/dropin.sh" -p 386 -t 900 -W TK63.END -o "$out/$_bn" \
+        -f "$root/build/dos/TK63.EXE=TK63.EXE" -i 'boot:shell=C:\TK63.EXE' "$@" \
+        > "$out/$_bn.out" 2>&1 || true
+    tr -d '\r' < "$out/$_bn/c/WINDOWS/TK.LOG" > "$out/$_bn.log" 2>/dev/null || : > "$out/$_bn.log"
+    rm -rf "$out/$_bn/c"
+}
+# hddvx11 NAME [inputrun.sh options]: VX11 on MS-DOS 4.00 (win386hdd, which
+# makes $out/win386hdd.ini); TK.LOG and BOOTLOG.TXT's last line to the
+# output, not the 64 MB image
+hddvx11() {
+    _hn=$1; shift
+    _hk=$root/.tools/ref/win31/cdrive/WINDOWS/SYSTEM/KRNL386.EXE
+    rm -rf "$out/$_hn"
+    INPUTRUN_HDD=1 INPUTRUN_KEYDELAY=150 DROPIN_MACHINE=svga_s3 timeout 400 "$root/tests/inputrun.sh" -b 120 -t 200 \
+        "$root/tests/scripts/input/wait40.txt" "$out/$_hn" -r -p 386 -c "WIN /3 /B" \
+        -f "$_hk=WINDOWS/SYSTEM/KRNL386.EXE" -f "$root/build/dos/VX11.EXE=VX11.EXE" \
+        -f "$out/win386hdd.ini=WINDOWS/WIN.INI" "$@" > "$out/$_hn.run" 2>&1 || true
+    tr -d '\r' < "$out/$_hn/work/c/TK.LOG" 2>/dev/null
+    grep -a '^INITDONE=Final USER' "$out/$_hn/work/c/WINDOWS/BOOTLOG.TXT" 2>/dev/null | tr -d '\r'
+    rm -f "$out/$_hn/work/hdd.img"
+}
+# wcsrun NAME [dropin.sh options...]: run it, the swap directories WC4
+# recorded to NAME.dirs (wincomswap)
+wcsrun() {
+    _wn=$1; shift
+    "$root/tests/dropin.sh" -t 20 -W WC.LOG -o "$out/$_wn" "$@" || true
+    python3 "$root/tests/scripts/swapdirs.py" "$out/$_wn/c/WC.LOG" > "$out/$_wn.dirs" 2>&1
+}
+if [ -n "$refcall" ]; then "$refcall" "$@"; exit; fi
 
 # The reference cache (see the top of this file).
 refcache=$root/build/refcache
@@ -1490,47 +1548,147 @@ refkeep() {
     esac
     while read -r _rd _rt; do
         if [ "${fails:-1}" = 0 ] && [ $_rp = 0 ]; then
+            mkdir -p "$(dirname "$_rd")"
             rm -rf "$_rd"; mv "$_rt" "$_rd"
-            echo "$(basename "$(dirname "$_rd")") $(basename "$_rd") stored" >> "$out/refcache.log"
+            echo "${_rd#"$refcache"/} stored" >> "$out/refcache.log"
+            # narrow keys: the 4 newest results (each a different state of
+            # what the run read) are kept
+            case $_rd in */m-*/*)
+                ls -1dt "$(dirname "$_rd")"/*/ 2>/dev/null | tail -n +5 | while read -r _rf; do rm -rf -- "$_rf"; done ;;
+            esac
         else
             rm -rf "$_rt"
-            echo "$(basename "$(dirname "$_rd")") $(basename "$_rd") not stored: the case failed" >> "$out/refcache.log"
+            echo "${_rd#"$refcache"/} not stored: the case failed" >> "$out/refcache.log"
         fi
     done < "$out/.pending-$_bt_n"
     rm -f "$out/.pending-$_bt_n"
 }
+# What the narrow keys below share: the emulator and tools (path, size,
+# time), and the environment variables the harness reads (those any script
+# of tests/ or tools/ names, but for the boot test's own and the job
+# counts, which change no run)
+reftools=$(for t in dosbox dosbox-x Xvfb magick import xdotool; do
+    p=$(command -v "$t" 2>/dev/null) && stat -L -c "$t %n %s %Y" "$p"
+done)
+refenv=$(grep -rhoE '[A-Z][A-Z0-9]*_[A-Z0-9_]*' --include='*.sh' "$root/tests" "$root/tools" 2>/dev/null |
+    grep -vE '^(BOOTTEST_|W16_REMOTE_)|_JOBS$' | sort -u | tr '\n' '|')
+refenv="^(${refenv%|})="
+# reftrace: refrun follows each reference run with strace and keys the
+# result on what it read; with BOOTTEST_REFTRACE=0, or without strace,
+# the whole-harness key alone (refkey)
+reftrace=
+if [ "${BOOTTEST_REFTRACE:-1}" != 0 ] && command -v strace > /dev/null 2>&1 &&
+   strace -f -qq -o /dev/null true 2>/dev/null; then reftrace=1; fi
+# refkey2 NAME CODE ARGS...: the narrow key of reference run NAME: its
+# command line (paths of this run taken out; the contents of every file
+# named on it), the environment above, -t SECS, the tools, and the text of
+# the function of this file it runs (boot: the reference-run code;
+# another: that function too). Not the case's text, not the scripts:
+# what the run read is listed in each stored result's deps.txt, checked
+# at lookup (tools/refdeps.py)
+refkey2() {
+    {
+        echo "refcache 2 $1"
+        printf '%s\n' "$reftools"
+        env | grep -E "$refenv" | sort
+        echo "secs $secs"
+        shift 2
+        for a in "$@"; do
+            printf 'arg %s\n' "$a" | sed "s|$out|@OUT@|g; s|$root|@ROOT@|g"
+            for f in "$a" "${a%%=*}"; do
+                if [ -f "$f" ]; then printf 'file '; sha256sum < "$f"; break; fi
+            done
+        done
+        case $(type "$1" 2>/dev/null) in
+        *function*)
+            echo "code $1"
+            sed -n '/^# >>> reference-run code/,/^# <<< reference-run code/p' "$self"
+            [ "$1" = boot ] || codeof "$1" ;;
+        esac
+    } > "$_rkf2"
+    sha256sum < "$_rkf2" | cut -c1-16
+}
 # refrun NAME CODE boot [dropin.sh options...]
+# refrun NAME CODE FUNCTION [ARGS...]
 # refrun NAME CODE COMMAND [ARGS...]
 #   a reference run, from the cache when it has it. NAME's results are
-#   $out/NAME.png and NAME.txt (boot), or whatever COMMAND makes of
-#   $out/NAME (a directory) and $out/NAME.* (its output goes to NAME.txt).
-#   CODE: the case (or function) whose text is part of the key. Parallel
-#   cases wanting the same run wait for one another (a lock per key); a
-#   run is made once per boottest run even with BOOTTEST_REFRESH=1.
+#   $out/NAME.png and NAME.txt (boot), or whatever FUNCTION or COMMAND
+#   makes of $out/NAME (a directory) and $out/NAME.* (its output goes to
+#   NAME.txt). CODE: the case (or function) whose text is part of the old
+#   key. Parallel cases wanting the same run wait for one another (a lock
+#   per key); a run is made once per boottest run even with
+#   BOOTTEST_REFRESH=1.
+#   Lookup: the newest result stored under the narrow key (refkey2) whose
+#   deps.txt still holds (every file the run read unchanged), else one
+#   stored under the old whole-harness key (refkey: results stored before
+#   the narrow keys, still valid while nothing of the old key changed),
+#   else the run itself, under strace: what it read becomes the result's
+#   deps.txt. A FUNCTION of this file runs as `boottest.sh -F FUNCTION`.
 #   Its variables begin with _r, so that the case's own are left alone.
 refrun() {
     _rn=$1 _rc=$2; shift 2
     _rkf=$(mktemp "$out/.key-$_rn.XXXXXX")
     _rk=$(refkey "$_rn" "$_rc" "$@")
-    _rd=$refcache/$_rn/$_rk
+    _rd=$refcache/$_rn/$_rk _rlk=$_rk _rkf2=
+    if [ -n "$reftrace" ]; then
+        _rkf2=$(mktemp "$out/.key2-$_rn.XXXXXX")
+        _rlk=m-$(refkey2 "$_rn" "$_rc" "$@")
+    fi
     mkdir -p "$refcache/$_rn"
-    exec 8> "$refcache/$_rn/$_rk.lock"
+    exec 8> "$refcache/$_rn/$_rlk.lock"
     flock 8
-    if [ "$(cat "$out/.ref-$_rn" 2>/dev/null)" = "$_rk" ]; then
+    _rhit=
+    if [ "$(cat "$out/.ref-$_rn" 2>/dev/null)" = "$_rlk" ]; then
+        _rhit=same
+    elif [ -z "${BOOTTEST_REFRESH:-}" ]; then
+        if [ -n "$reftrace" ]; then
+            # the newest stored result whose dependencies still hold
+            for _rm in $(ls -1dt "$refcache/$_rn/$_rlk"/*/ 2>/dev/null); do
+                _rm=${_rm%/}
+                [ -d "$_rm/files" ] && [ -f "$_rm/deps.txt" ] || continue
+                if python3 "$root/tools/refdeps.py" check "$_rm/deps.txt" "$root" "$out" >> "$out/.refchk-$_rn" 2>&1; then
+                    _rhit=$_rm; touch "$_rm"; break
+                fi
+            done
+        fi
+        if [ -z "$_rhit" ] && [ -d "$_rd/files" ]; then _rhit=$_rd; fi
+    fi
+    if [ "$_rhit" = same ]; then
         :
-    elif [ -z "${BOOTTEST_REFRESH:-}" ] && [ -d "$_rd/files" ]; then
+    elif [ -n "$_rhit" ]; then
         rm -rf "$out/$_rn"
-        cp -a "$_rd/files/." "$out/"
-        echo "$_rn $_rk from the cache" >> "$out/refcache.log"
+        cp -a "$_rhit/files/." "$out/"
+        if [ "$_rhit" = "$_rd" ]; then _rw=$_rk; [ -z "$reftrace" ] || _rw="$_rk (old key)"
+        else _rw="$_rlk/$(basename "$_rhit")"; fi
+        echo "$_rn $_rw from the cache" >> "$out/refcache.log"
     else
         rm -rf "$out/$_rn" "$out/$_rn".png "$out/$_rn".txt
+        _rtr= _rb=
+        [ "$1" = boot ] && _rb=1
+        if [ -n "$reftrace" ]; then
+            _rtr=$out/.trace-$_rn-$$
+            rm -rf "$_rtr"; mkdir -p "$_rtr"
+            touch "$_rtr.stamp"
+            case $(type "$1" 2>/dev/null) in
+            *function*)
+                _rf=$1; shift
+                [ -z "$_rb" ] || set -- "$_rn" "$@"
+                set -- sh "$self" -t "$secs" -o "$out" -F "$_rf" "$@" ;;
+            esac
+            set -- strace -f -qq -ff -s 4096 -y -o "$_rtr/t" --seccomp-bpf \
+                -e trace=open,openat,openat2,execve,execveat,stat,lstat,newfstatat,statx,access,faccessat,faccessat2 \
+                -e signal=none -- "$@"
+        fi
+        _roexp=${expect:-}; expect=
         if [ "$1" = boot ]; then
-            shift; _roexp=${expect:-}; expect=
-            boot "$_rn" "$@"
-            expect=$_roexp
+            shift; boot "$_rn" "$@"
+        elif [ -n "$_rb" ]; then
+            # (boot through -F: it writes NAME.txt itself)
+            "$@" || true
         else
             "$@" > "$out/$_rn.txt" 2>&1 || true
         fi
+        expect=$_roexp
         if refok "$_rn"; then
             _rt=$refcache/$_rn/.new-$_rk-${_bt_n:-0}-$$
             rm -rf "$_rt"; mkdir -p "$_rt/files"
@@ -1544,18 +1702,26 @@ refrun() {
                     if cmp -s "$_rdd/$_rf" "$reftree/$_rf"; then ln -sf "$reftree/$_rf" "$_rdd/$_rf"; fi
                 done
             done
-            cp "$_rkf" "$_rt/key.txt"
+            _rs=$_rd
+            if [ -n "$_rtr" ]; then
+                cp "$_rkf2" "$_rt/key.txt"
+                python3 "$root/tools/refdeps.py" record "$_rtr" "$root" "$out" "$_rtr.stamp" "$self" > "$_rt/deps.txt"
+                _rs=$refcache/$_rn/$_rlk/$(sha256sum < "$_rt/deps.txt" | cut -c1-16)
+            else
+                cp "$_rkf" "$_rt/key.txt"
+            fi
             # kept only if the case passes with it (refkeep): a reference
             # caught in a bad moment must not stay in the cache
-            echo "$_rd $_rt" >> "$out/.pending-${_bt_n:-0}"
-            echo "$_rn $_rk ran" >> "$out/refcache.log"
+            echo "$_rs $_rt" >> "$out/.pending-${_bt_n:-0}"
+            echo "$_rn $_rlk ran" >> "$out/refcache.log"
         else
-            echo "$_rn $_rk ran, NOT stored: incomplete (see $out/$_rn.txt)" >> "$out/refcache.log"
+            echo "$_rn $_rlk ran, NOT stored: incomplete (see $out/$_rn.txt)" >> "$out/refcache.log"
         fi
+        [ -z "$_rtr" ] || rm -rf "$_rtr" "$_rtr.stamp"
     fi
-    echo "$_rk" > "$out/.ref-$_rn"
+    echo "$_rlk" > "$out/.ref-$_rn"
     flock -u 8; exec 8>&-
-    rm -f "$_rkf"
+    rm -f "$_rkf" $_rkf2
 }
 
 # check CASE W16 REF: both must boot; the screens must be identical
@@ -3270,20 +3436,8 @@ serial1=file file:$out/win386audit-vxp.com1" timeout 400 "$root/tests/inputrun.s
         if [ "$r" = ok ]; then echo "ok   win386audit: VX11 as under Windows 3.1's WIN386, its P and S runs survived; VXP's callback chain as 3.1's"
         else echo "FAIL win386audit: $r"; fails=$((fails + 1)); fi ;;
     win386hdd)
-        k386=$root/.tools/ref/win31/cdrive/WINDOWS/SYSTEM/KRNL386.EXE
         sed 's/^run=\r\{0,1\}$/run=C:\\VX11.EXE\r/' "$root/.tools/ref/win31/cdrive/WINDOWS/WIN.INI" > "$out/win386hdd.ini"
-        # TK.LOG and BOOTLOG.TXT's last line to the output, not the 64 MB image
-        hddvx11() {
-            _hn=$1; shift
-            rm -rf "$out/$_hn"
-            INPUTRUN_HDD=1 INPUTRUN_KEYDELAY=150 DROPIN_MACHINE=svga_s3 timeout 400 "$root/tests/inputrun.sh" -b 120 -t 200 \
-                "$root/tests/scripts/input/wait40.txt" "$out/$_hn" -r -p 386 -c "WIN /3 /B" \
-                -f "$k386=WINDOWS/SYSTEM/KRNL386.EXE" -f "$root/build/dos/VX11.EXE=VX11.EXE" \
-                -f "$out/win386hdd.ini=WINDOWS/WIN.INI" "$@" > "$out/$_hn.run" 2>&1 || true
-            tr -d '\r' < "$out/$_hn/work/c/TK.LOG" 2>/dev/null
-            grep -a '^INITDONE=Final USER' "$out/$_hn/work/c/WINDOWS/BOOTLOG.TXT" 2>/dev/null | tr -d '\r'
-            rm -f "$out/$_hn/work/hdd.img"
-        }
+        # (hddvx11: above with the other functions references are made by)
         refrun win386hdd-ref win386hdd hddvx11 win386hdd-ref
         hddvx11 win386hdd-w16 -f "$root/build/win386/WIN386.EXE=WINDOWS/SYSTEM/WIN386.EXE" > "$out/win386hdd-w16.txt"
         grep '^OBS [^~]' "$out/win386hdd-ref.txt" > "$out/win386hdd-ref.obs" || true
@@ -3552,12 +3706,7 @@ serial1=file file:$out/win386audit-vxp.com1" timeout 400 "$root/tests/inputrun.s
                check winoldapw winoldapw woaref ;;
     wincomswap)
         # WC4 in WSWAP's place records the block; each scenario a batch file
-        # wcsrun NAME [dropin.sh options...]: run it, the directories to NAME.dirs
-        wcsrun() {
-            n=$1; shift
-            "$root/tests/dropin.sh" -t 20 -W WC.LOG -o "$out/$n" "$@" || true
-            python3 "$root/tests/scripts/swapdirs.py" "$out/$n/c/WC.LOG" > "$out/$n.dirs" 2>&1
-        }
+        # (wcsrun: above with the other functions references are made by)
         r=ok
         for t in 'WIN /S' 'CD \;C:\WINDOWS\WIN /S' 'MD C:\TMP;SET TEMP=C:\TMP;CD \TMP;C:\WINDOWS\WIN /S' \
                  'Z:;C:\WINDOWS\WIN /S;C:'; do
@@ -5099,16 +5248,8 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         p=${part:-s128}
         w386=$root/build/win386/WIN386.EXE
         wsw=$root/build/dos/WSWAP.EXE
-        # bmrun NAME MEMSIZE [dropin.sh options]: TK63's log in NAME.log
-        bmrun() {
-            _bn=$1 _bmem=$2; shift 2
-            rm -rf "$out/$_bn"
-            DROPIN_MEMSIZE=$_bmem "$root/tests/dropin.sh" -p 386 -t 400 -o "$out/$_bn" \
-                -f "$root/build/dos/TK63.EXE=TK63.EXE" -i 'boot:shell=C:\TK63.EXE' "$@" \
-                > "$out/$_bn.out" 2>&1 || true
-            tr -d '\r' < "$out/$_bn/c/WINDOWS/TK.LOG" > "$out/$_bn.log" 2>/dev/null || : > "$out/$_bn.log"
-            rm -rf "$out/$_bn/c"
-        }
+        # (bmrun NAME MEMSIZE [dropin.sh options]: TK63's log in NAME.log,
+        # above with the other functions references are made by)
         bmval() { sed -n "s/^OBS ~$2=//p" "$out/$1.log" | head -1; }
         # bmcheck NAME [KEY MIN MAX]...: TK63 ended and wrote every page,
         # and each KEY's value (KB) is more than MIN and at most MAX
