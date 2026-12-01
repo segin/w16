@@ -68,6 +68,10 @@ struct vsave {
     u16 mod_cur;                        /* cursor at last mod_check */
     u32 last_bytes;                     /* text_bytes() at last check */
     int win_dirty;                      /* B8000h PTEs dirty since last windowed check */
+    /* the VGA a windowed VM sees (vdd_io): its registers are g's; the
+     * attribute controller's flip-flop, the DAC's indexes */
+    int v_ff, v_dac_rc, v_dac_wc;
+    u8 v_dac_r;
 };
 static struct vsave *saves;
 static u32 mod_check(struct vsave *d);
@@ -128,6 +132,34 @@ static void vga_save(struct vga *g)
         outb(0x3CE, 4); outb(0x3CF, p);
         memcpy(g->planes[p], vga_mem(), 65536);
     }
+}
+
+/* the registers only (no planes), the indexes put back after */
+static void vga_save_regs(struct vga *g)
+{
+    u32 i, crt;
+    g->misc = inb(0x3CC);
+    crt = (g->misc & 1) ? 0x3D4 : 0x3B4;
+    g->seq_i = inb(0x3C4);
+    g->gc_i = inb(0x3CE);
+    g->crtc_i = inb(crt);
+    inb(crt + 6);
+    g->attr_i = inb(0x3C0);
+    g->dac_mask = inb(0x3C6);
+    g->dac_w = inb(0x3C8);
+    for (i = 0; i < 5; i++) { outb(0x3C4, i); g->seq[i] = inb(0x3C5); }
+    for (i = 0; i < 9; i++) { outb(0x3CE, i); g->gc[i] = inb(0x3CF); }
+    for (i = 0; i < 25; i++) { outb(crt, i); g->crtc[i] = inb(crt + 1); }
+    for (i = 0; i < 21; i++) { inb(crt + 6); outb(0x3C0, i | 0x20); g->attr[i] = inb(0x3C1); }
+    inb(crt + 6);
+    outb(0x3C7, 0);
+    for (i = 0; i < 768; i++) g->dac[i] = inb(0x3C9);
+    outb(0x3C4, g->seq_i);
+    outb(0x3CE, g->gc_i);
+    outb(crt, g->crtc_i);
+    inb(crt + 6);
+    outb(0x3C0, g->attr_i);
+    outb(0x3C8, g->dac_w);
 }
 
 static void vga_restore(struct vga *g)
@@ -284,6 +316,15 @@ static void to_ram(struct vsave *d)
         make_user((u32)d->zero, 1024);
         memset(d->plane1, 0, 8192);
     }
+    if (!d->valid) {
+        /* no state of its own yet: the VGA's registers as they are
+         * (Windows'), until its BIOS sets a mode through the trapped
+         * ports */
+        vga_save_regs(d->g);
+    }
+    d->v_ff = 0;
+    d->v_dac_rc = d->v_dac_wc = 0;
+    d->v_dac_r = 0;
     dac_table(d);
     if (d->valid) memcpy(d->font, d->g->planes[2], 8192);
     d->windowed = 1;
@@ -311,6 +352,131 @@ static void from_ram(struct vsave *d)
     for (i = 0; i < 32; i++) page_free(d->vram[i]);
     d->windowed = 0;
     d->mod_ok = 0;
+}
+
+/* ---- a windowed VM's VGA registers (the user's report, 2026-12-01: in a
+ * windowed box a mode set, a 50-line font load or a graphics mode
+ * corrupted Windows' screen under w16's WIN386; Windows 3.1 keeps them in
+ * the window). While a DOS VM is windowed and does not have the display,
+ * its accesses to the VGA's ports (3B4h-3DFh) are trapped (the I/O
+ * permission bitmap: io.c, which DOSBox's own BIOS honours in V86 mode,
+ * its INT 10h's port writes run as OUT instructions of the VM's) and go
+ * to its saved register state instead of the VGA: the sequencer, the
+ * graphics controller, the CRTC, the attribute controller (index and data
+ * by one flip-flop that an input status read resets), the DAC (read and
+ * write indexes, three components an entry), the miscellaneous output.
+ * Its video memory is RAM of its own already. When it gets the display
+ * (full screen) that state goes to the VGA as a full-screen VM's would.
+ * The status register gives retrace bits that change at each read, so
+ * that a program waiting for a retrace goes on ---- */
+static int is_vga_port(u32 p)
+{
+    return (p >= 0x3B4 && p <= 0x3B5) || p == 0x3BA || (p >= 0x3C0 && p <= 0x3CF) ||
+           (p >= 0x3D4 && p <= 0x3D5) || p == 0x3DA;
+}
+
+int vdd_virtual_io(struct vm *v)
+{
+    struct vsave *d;
+    if (!v || v == &sysvm || v == owner) return 0;
+    d = save_of(v, 0);
+    return d && d->windowed && d->g;
+}
+
+/* the trap bits of the VGA's ports for VM v (io_vm_switch: it runs now) */
+void vdd_trap_bits(struct vm *v)
+{
+    static const u16 ports[] = { 0x3B4, 0x3B5, 0x3BA, 0x3C0, 0x3C1, 0x3C2, 0x3C3, 0x3C4, 0x3C5,
+        0x3C6, 0x3C7, 0x3C8, 0x3C9, 0x3CA, 0x3CB, 0x3CC, 0x3CD, 0x3CE, 0x3CF, 0x3D4, 0x3D5, 0x3DA };
+    int on = vdd_virtual_io(v);
+    u32 i;
+    for (i = 0; i < sizeof ports / sizeof ports[0]; i++)
+        io_trap_bit(ports[i], on);
+}
+
+static void dac_table(struct vsave *d);
+
+/* a byte from or to a VGA port of the current (windowed) VM */
+u32 vdd_io(u32 port, int out, u32 data)
+{
+    struct vsave *d = save_of(cur_vm, 0);
+    struct vga *g;
+    u8 v = (u8)data;
+    if (!d || !d->g) return out ? data : 0xFF;
+    g = d->g;
+    /* the CRTC answers at 3Bxh or 3Dxh as Misc Output's bit 0 says */
+    if (port == 0x3B4 || port == 0x3B5 || port == 0x3BA) {
+        if (g->misc & 1) return out ? data : 0xFF;
+        port += 0x20;
+    } else if (port == 0x3D4 || port == 0x3D5 || port == 0x3DA) {
+        if (!(g->misc & 1)) return out ? data : 0xFF;
+    }
+    switch (port) {
+    case 0x3C0:
+        if (!out) return g->attr_i;
+        if (!d->v_ff) g->attr_i = v;
+        else if ((g->attr_i & 0x1F) < sizeof g->attr) g->attr[g->attr_i & 0x1F] = v;
+        d->v_ff = !d->v_ff;
+        return data;
+    case 0x3C1:
+        if (out) return data;
+        return (g->attr_i & 0x1F) < sizeof g->attr ? g->attr[g->attr_i & 0x1F] : 0;
+    case 0x3C2:
+        if (out) { g->misc = v; return data; }
+        return 0x10;                    /* input status 0: (the switch sense) */
+    case 0x3C4:
+        if (out) g->seq_i = v;
+        return out ? data : g->seq_i;
+    case 0x3C5:
+        if (out) { if (g->seq_i < sizeof g->seq) g->seq[g->seq_i] = v; return data; }
+        return g->seq_i < sizeof g->seq ? g->seq[g->seq_i] : 0xFF;
+    case 0x3C6:
+        if (out) g->dac_mask = v;
+        return out ? data : g->dac_mask;
+    case 0x3C7:
+        if (out) { d->v_dac_r = v; d->v_dac_rc = 0; return data; }
+        return 0x03;                    /* DAC state: reading */
+    case 0x3C8:
+        if (out) { g->dac_w = v; d->v_dac_wc = 0; return data; }
+        return g->dac_w;
+    case 0x3C9:
+        if (out) {
+            g->dac[g->dac_w * 3 + d->v_dac_wc] = v & 0x3F;
+            if (++d->v_dac_wc == 3) {
+                d->v_dac_wc = 0;
+                g->dac_w++;
+                if (d->zero) dac_table(d);
+            }
+            return data;
+        }
+        v = g->dac[d->v_dac_r * 3 + d->v_dac_rc];
+        if (++d->v_dac_rc == 3) { d->v_dac_rc = 0; d->v_dac_r++; }
+        return v;
+    case 0x3CA:
+        return out ? data : 0;          /* feature control */
+    case 0x3CC:
+        return out ? data : g->misc;
+    case 0x3CE:
+        if (out) g->gc_i = v;
+        return out ? data : g->gc_i;
+    case 0x3CF:
+        if (out) { if (g->gc_i < sizeof g->gc) g->gc[g->gc_i] = v; return data; }
+        return g->gc_i < sizeof g->gc ? g->gc[g->gc_i] : 0xFF;
+    case 0x3D4:
+        if (out) g->crtc_i = v;
+        return out ? data : g->crtc_i;
+    case 0x3D5:
+        if (out) { if (g->crtc_i < sizeof g->crtc) g->crtc[g->crtc_i] = v; return data; }
+        return g->crtc_i < sizeof g->crtc ? g->crtc[g->crtc_i] : 0xFF;
+    case 0x3DA: {
+        static u8 st;
+        if (out) return data;           /* feature control */
+        d->v_ff = 0;
+        st ^= 0x09;                     /* retrace on, off ... */
+        return st;
+    }
+    }
+    return out ? data : 0xFF;
 }
 
 /* SHELL: v windowed (its display is the grabber's) or full screen */

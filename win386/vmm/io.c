@@ -120,6 +120,7 @@ void io_vm_switch(struct vm *v)
 {
     u32 i;
     for (i = 0; i < n_iohs; i++) io_trap_bit(iohs[i].port, trapped(&iohs[i], VMH(v)));
+    vdd_trap_bits(v);                   /* a windowed VM's VGA (vdd.c) */
 }
 
 /* a VM is gone: its exceptions too (control blocks are used again) */
@@ -209,6 +210,9 @@ static u32 dispatch(u32 port, u32 type, u32 data, struct client_regs *c)
     /* the 8254's channel 0: VTD's virtual timer (a byte at a time) */
     if ((port == 0x40 || port == 0x43) && !(type & (IO_SIZE | IO_STRING)))
         return vtd_io(port, type & IO_OUTPUT, data);
+    /* a windowed VM's VGA registers: the VDD's (byte by byte) */
+    if (port >= 0x3B0 && port <= 0x3DF && !(type & (IO_SIZE | IO_STRING)) && vdd_virtual_io(cur_vm))
+        return (data & ~0xFFu) | (vdd_io(port, (type & IO_OUTPUT) != 0, data) & 0xFF);
     h = find(port);
     if (!h || !trapped(h, vm_handle())) return simulate(port, type, data, c);
     memset(&s, 0, sizeof(s));

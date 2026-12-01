@@ -414,6 +414,9 @@ void vdd_focus(struct vm *v);       /* the display goes to v */
 void vdd_vm_init(struct vm *v);
 void vdd_vm_destroy(struct vm *v);
 void vdd_window(struct vm *v, int on);   /* SHELL: windowed or full screen */
+int vdd_virtual_io(struct vm *v);       /* its VGA ports are the VDD's (windowed) */
+void vdd_trap_bits(struct vm *v);
+u32 vdd_io(u32 port, int out, u32 data);
 void vdd_tick(void);
 int shell_display_changed(struct vm *v, int cursor);
 #define SEL_FLAT7B  0x7B            /* SHELL's flat selector (its function 9; GDT index 15) */
