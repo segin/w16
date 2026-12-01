@@ -277,6 +277,11 @@ Done (w16's WINOA386, WIN386):
 4. Mode 13h in a window: the box ("This application cannot run in a
    window ...") and full screen.
 
+Test run 2026-12-01 (after merging master d2ad977, the 7-Zip/Win32s
+fix): make test pass; the 82 cases tools/cases.py picks (100 results with
+their parts), 0 failures, win386woamenu's parts menu, mark (with Paste),
+font and mode all 0 pixels.
+
 **Left**, in order:
 1. Graphics in a window under w16's VDD: the VM's video memory is RAM of
    its own taken as text; a planar mode's writes (map mask, write modes,
