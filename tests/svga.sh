@@ -3,7 +3,9 @@
 # each (Program Manager, the boot settled), its size checked against the
 # mode, and the probe SV1's log (tests/apps/sv1.c: the device's caps, the
 # palette, colours, DIBs and blits at that depth, C:\TK.LOG), run from
-# WIN.INI's load= line, kept beside it.
+# WIN.INI's load= line, kept beside it; a FAIL of SV1's own checks (its
+# image-list section: masks, icons, the pixels each must have) fails the
+# mode.
 #
 #   usage: tests/svga.sh [options] OUTDIR MODE...
 #     MODE      WIDTHxHEIGHTxBITS (BITS 4, 8, 15, 16, 24), e.g. 800x600x8;
@@ -131,6 +133,9 @@ vesa modelist height limit=0"
     elif [ -n "$sv1" ] && ! grep -q '^SV1 done' "$out/$m.log" 2>/dev/null; then
         # (a log cut short is not a difference to look for)
         echo "FAIL $m: SV1 did not finish in $bsecs s ($out/$m.log)"; fails=$((fails + 1))
+    elif [ -n "$sv1" ] && grep -q '^FAIL' "$out/$m.log"; then
+        # (SV1's own checks: its image-list section's pixels)
+        echo "FAIL $m: SV1: $(grep -m1 '^FAIL' "$out/$m.log" | tr -d '\r') ($out/$m.log)"; fails=$((fails + 1))
     else
         echo "ok   $m: ${w}x$h"
     fi

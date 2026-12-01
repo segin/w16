@@ -102,13 +102,31 @@ tables are 16-bit palette indexes (DeviceBitmapBits: the bitmap's own;
 SetDIBitsToDevice: physical), a 24-bit DIB's colours the nearest entries
 (the DDK has the driver ask GDI's DeviceColorMatch; this driver matches with
 its own copy of the palette: the same choice); getting bits, lpTranslate
-maps the bitmap's indexes to the DIB's. Between the screen and memory
+maps the bitmap's indexes to the DIB's. An 8-bit table that holds no
+palette indexes (an entry past 255, or all 256 entries 0) means the DIB's
+values are the device's own: 3.1's GDI stretches a bitmap for StretchBlt
+(this driver has none) by getting its bits as an 8-bit DIB with an
+identity translation and setting the stretched bits with a header whose
+table it never filled (observed: the caller's stack as it was); read as
+indexes, every stretched picture was black (Win32s's icons in 7-Zip's
+file list, made with StretchBlt). Between the screen and memory
 bitmaps BitBlt translates through the table and its inverse.
 
 **15, 16, 24 bits**: every RGB has its own pixel (each field's precision;
 the VBE mode's field sizes and positions); brushes are solid; DIBs' tables
 are RGB; GetDIBits in 1, 4 or 8 bits gives black and white, VGA's 16
 colours or a 3-3-2 table.
+
+**Monochrome bitmaps** take a colour's physical form with its pixel kept
+beside its black or white (bit 24), as VGA.DRV keeps the index: a
+colour-to-monochrome BitBlt compares the source's pixels with the
+background colour, and GDI realizes that colour for the monochrome
+destination. Until 2026-12-01 the pixel was dropped there, so no pixel
+matched and every mask came out black; and Pixel's answer for a
+monochrome bitmap was VGA's form, which ColorInfo read as black (Win32s
+copies an icon's mask with GetPixel and SetPixel). SV1's image-list
+section checks both, with the mask BitBlts, icons and stretching, at
+every depth.
 
 **The cursor** is a software cursor with VGA.DRV's exclusion and trail
 (cursor.c): each image ANDs and XORs every bit of the screen's pixels; the

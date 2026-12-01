@@ -13,6 +13,13 @@
 #   tree   w16's install tree alone (its WIN386 and W32S device) with
 #          Win32s's files taken from the reference install at test time,
 #          as tests/win32s/w32mrun.sh does
+#   svga   tree on w16's SVGA.DRV at 1024 x 768 with 256 colours
+#          (DOSBox-X's svga_s3): also the file list's icons in colour
+#          (fm.png; until 2026-12-01 they were black: SVGA.DRV's
+#          colour-to-monochrome masks and GetPixel of monochrome bitmaps,
+#          drivers/svga/README.md). At 16 and 24 bits Win32s's image
+#          lists refuse the display (its GetDeviceCaps BITSPIXEL above 8)
+#          and the list has no icons, on 3.1's GDI and USER as well
 # Checked in each part: C:\7-ZIP holds the files 3.1's run installed (names
 # and sizes), the group file 7ZIP*.GRP was made with its two items side by
 # side (x not -1, no two at one place), 7-Zip's File Manager came up (its
@@ -29,7 +36,7 @@
 # case); without it, or without the reference install, the test says so
 # and passes ("skip").
 #
-#   usage: tests/win32s/w32s7zip.sh [-o OUTDIR] [PART ...]  (default: ref tree)
+#   usage: tests/win32s/w32s7zip.sh [-o OUTDIR] [PART ...]  (default: ref tree svga)
 # W32S7ZIP_REFARGS: more tests/dropin.sh options for the parts ref and
 # refuser (e.g. SVGA.DRV and its settings);
 # W32S7ZIP_ARGS: more tests/dropin.sh options for the parts tree and refuser (blanks
@@ -47,7 +54,7 @@ while getopts o: opt; do
     esac
 done
 shift $((OPTIND - 1))
-parts=${*:-ref tree}
+parts=${*:-ref tree svga}
 [ -n "$setup" ] && [ -f "$setup" ] ||
     { echo "skip: no 7-Zip installer (W16_7ZIP_SETUP, .tools/win32s/apps/7zsetw32.exe)"; exit 0; }
 [ -f "$ref/WINDOWS/SYSTEM/W32SYS.DLL" ] ||
@@ -106,10 +113,12 @@ pos = re.findall(r'^  \[\d+\] @\w+ x=(-?\d+) y=(-?\d+)', open(sys.argv[1]).read(
 sys.exit(not (len(pos) == 2 and len(set(pos)) == 2 and all(x != '-1' for x, y in pos)))
 PY
     # (the caption's blue: 0000AAh in DOSBox-X's shot of 16 colours, 000080h at
-    # more colours: SVGA.DRV at 1024x768x24 with W32S7ZIP_ARGS)
-    w=$(( $(count fm '#0000AA' 640x20+0+0) + $(count fm '#000080' 640x20+0+0) ))
+    # 16 and 24 bits, 000082h at 256 colours (the DAC's 6 bits): SVGA.DRV)
+    blue() { echo $(( $(count "$1" '#0000AA' 640x20+0+0) + $(count "$1" '#000080' 640x20+0+0) +
+                      $(count "$1" '#000082' 640x20+0+0) )); }
+    w=$(blue fm)
     [ "$w" -ge 5000 ] || { echo "7-Zip's File Manager did not come up ($w pixels of its caption in fm.png's top rows)"; return; }
-    [ $(( $(count fmend '#0000AA' 640x20+0+0) + $(count fmend '#000080' 640x20+0+0) )) -lt 1000 ] || { echo "7-Zip's File Manager did not end (fmend.png)"; return; }
+    [ "$(blue fmend)" -lt 1000 ] || { echo "7-Zip's File Manager did not end (fmend.png)"; return; }
     # its File menu as on 3.1 (the shots at the same size: VGA; until
     # 2026-12-01 the popups' items were in the bar, US48)
     r=$out/ref/fmmenu.png
@@ -137,7 +146,7 @@ for p in $parts; do
         r=$(check refuser WINDOWS)
         if [ "$r" = ok ]; then echo "ok   refuser: 7-Zip installed and its File Manager ran on 3.1 with w16's USER"
         else echo "FAIL refuser: $r ($out/refuser)"; fails=$((fails + 1)); fi ;;
-    tree)
+    tree|svga)
         set --
         # (and the OLE 2 libraries Win32s's Setup installs: the installer
         # needs STORAGE.DLL)
@@ -148,13 +157,32 @@ for p in $parts; do
         for f in $(cd "$ref/WINDOWS/SYSTEM/WIN32S" && ls); do
             set -- "$@" -f "$ref/WINDOWS/SYSTEM/WIN32S/$f=W16/SYSTEM/WIN32S/$f"
         done
+        if [ "$p" = svga ]; then
+            set -- "$@" -f "$root/build/dos/SVGA.DRV=W16/SYSTEM/SVGA.DRV" -i boot:display.drv=svga.drv \
+                -i svga:Width=1024 -i svga:Height=768 -i svga:BitsPerPixel=8
+            export DROPIN_CONF="[dosbox]
+machine=svga_s3
+[video]
+vmemsize=16
+allow high definition vesa modes=true
+vesa modelist width limit=0
+vesa modelist height limit=0" XVFB_SCREEN=2048x1280x24
+        fi
         # shellcheck disable=SC2086
-        run tree -T "$root/build/w16" -3 "$@" -i '386Enh:+device=C:\W16\SYSTEM\WIN32S\W32S.386' \
+        run "$p" -T "$root/build/w16" -3 "$@" -i '386Enh:+device=C:\W16\SYSTEM\WIN32S\W32S.386' \
             -i 'boot:drivers=mmsystem.dll winmm16.dll' -i '386Enh:PagingFile=C:\W16\WIN386.SWP' \
             ${W32S7ZIP_ARGS:-}
-        r=$(check tree W16)
-        if [ "$r" = ok ]; then echo "ok   tree: 7-Zip installed and its File Manager ran on w16's tree (w16's W32S)"
-        else echo "FAIL tree: $r ($out/tree)"; fails=$((fails + 1)); fi ;;
+        unset DROPIN_CONF XVFB_SCREEN
+        r=$(check "$p" W16)
+        # (svga: the file list's icons in colour: saturated pixels in their
+        # column, 219 when right, none when black or missing)
+        if [ "$r" = ok ] && [ "$p" = svga ]; then
+            n=$(magick "$out/svga/fm.png" -crop 18x70+2+138 +repage -colorspace HSL -channel G \
+                -separate -threshold 50% -format '%[fx:int(mean*w*h+0.5)]' info: 2>/dev/null || echo 0)
+            [ "$n" -ge 100 ] || r="the file list's icons not in colour ($n saturated pixels in fm.png's icon column)"
+        fi
+        if [ "$r" = ok ]; then echo "ok   $p: 7-Zip installed and its File Manager ran on w16's tree (w16's W32S)"
+        else echo "FAIL $p: $r ($out/$p)"; fails=$((fails + 1)); fi ;;
     *) echo "FAIL w32s7zip: unknown part $p"; fails=$((fails + 1)) ;;
     esac
 done
