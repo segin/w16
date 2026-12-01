@@ -2101,6 +2101,7 @@ test: dos fonts grpcheck cpucheck $(B)/host/pwtest $(B)/hlpdump $(B)/host/ttfxte
 	    tests/fixtures/fonts/LiberationSans-win31.scr 85
 	WATCOM=$(WATCOM) tests/winhelp/hlpcheck.sh $(B)/hlpdump
 	python3 tools/castcheck.py $$(find user gdi kernel shell win386 win87em winoldap drivers -name '*.c')
+	python3 tools/cases.py --check
 	WATCOM=$(WATCOM) python3 tools/irqcheck.py $(DOS)/USER.EXE $(B)/user/user.map $(USER_OBJ) $(B)/user/stubs.o
 	python3 tools/irqcheck.py --fixed $(DOS)/SYSTEM.DRV $(DOS)/KEYBOARD.DRV $(DOS)/MOUSE.DRV $(DOS)/COMM.DRV $(DOS)/VGA.DRV $(DOS)/MMSOUND.DRV \
 	    $(DOS)/SB16.DRV

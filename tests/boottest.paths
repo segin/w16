@@ -1,0 +1,124 @@
+# Which boot-test cases a change can affect (tools/cases.py; TESTING.md,
+# "Running only the cases a change touches").
+#
+# Each line: PATH CASE...
+#   PATH   a path of the repository: a directory ending in "/" (every file
+#          below it), a file, or a glob (fnmatch: shell/*/README.md)
+#   CASE   a case of tests/boottest.sh, or a glob of case names (win386*);
+#          "=FILE" adds every case whose commands name FILE (a build
+#          output, e.g. =build/dos/USER.EXE: the cases that drop w16's
+#          USER in, found in tests/boottest.sh and the scripts it runs);
+#          "*" every case; "-" none (documentation)
+# Every line whose PATH matches a changed file applies. A file under
+# tests/ or tools/ needs no line: the cases whose commands name it, or
+# name a script that names it, are found by tools/cases.py, and a probe's
+# source (tests/apps/tk56.c) picks the cases that use its build output
+# (TK56.EXE). tests/boottest.sh's own changes pick the cases whose code
+# they touch. A path no line and no case names runs every case.
+#
+# `tools/cases.py --check` (part of make test) validates this file: every
+# pattern must match a case and every directory of the source tree must
+# have a line; a case no line picks is "unmapped" (a warning: it is picked
+# for every change until it has a line, e.g. one another branch added).
+
+# documentation: no case
+*.md                    -
+docs/                   -
+LICENSE                 -
+.gitignore              -
+tests/boottest.paths      -
+tests/boottest.flaky    -
+tests/README*           -
+*/README.TXT            about deskver tree treealone w16groups
+
+# the build itself, headers shared by every module
+Makefile                *
+include/                *
+VERSION                 about deskver tree treealone w16groups win386tree
+
+# KERNEL (KRNL286, KRNL386)
+kernel/                 kernel k286 k386* kexedir kcmdline
+kernel/                 userk gdik usergdi shellk winoldapk runfrontk dragoffk allw16* tree treealone treek386 w16groups
+kernel/                 faultbox faultrep filecdr nametable strstack rsrchandler selfload appexit lastexit odstring
+kernel/                 exitexec pestart wpregs mdistyle win32s w32m bigmem fp286 gpuser toolhelp dosxaudit
+kernel/                 win386tree win386pad win386plain missingdll runpe runassoc dlgfocus staroff atm
+
+# the DOS extender, WIN.COM, the task switcher
+dosx/                   dosx* allw16* k386all bigmem kcmdline tree treealone msvccl
+win/                    wincom* allw16* k386all lastexit exitexec tree treealone win386plain
+swap/                   =build/dos/WSWAP.EXE =build/dos/DSWAP.EXE swap* dswapfail woados* wincomswap bigmem alttabdos
+
+# USER: its own cases and the screens it draws
+user/                   =build/dos/USER.EXE user* uaudit shell shellk allw16* tree treealone treek386 w16groups
+user/                   about dragoff* pmdrop tabs alttab* helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor
+user/                   trackmove gpuser deskver icons runfront* exitwin exittree destroytree nccalc mdidestroy mdimax
+user/                   swppaint lbdir lbclip lbdraw combo menutab editwrap edit32k dlgfocus input mouseall commuser
+user/                   rsrchandler drivers runbrowse winfile pmitems pmarrange pmkeys pmhotkey pmendsess pmclose
+user/                   control cplclick cpclose woarestart kbdall vgaall sysdrvall
+
+# GDI: its own cases and the screenshot-heavy ones
+gdi/                    =build/dos/GDI.EXE gdi* usergdi allw16* k386all tree treealone treek386 w16groups
+gdi/                    about icons input alttab dragoff* pmitems control cplclick w16winfile writefonts w16write
+gdi/                    svga svgatree trails vgaall mouseall kbdall atm acroread
+
+# drivers
+drivers/vga/            =build/dos/VGA.DRV vga* trails icons
+drivers/svga/           =build/dos/SVGA.DRV svga* pmformat
+drivers/mouse/          =build/dos/MOUSE.DRV mouse* mousespeed mmerge input allw16input allw16bootinput allw16nolock
+drivers/keyboard/       =build/dos/KEYBOARD.DRV kbd* input allw16input
+drivers/comm/           =build/dos/COMM.DRV comm* termclose
+drivers/system/         =build/dos/SYSTEM.DRV sysdrv* sysboot sysclock sysprobe
+drivers/sound/          =build/dos/MMSOUND.DRV sound*
+drivers/timer/          timer mmsystem quicktime
+drivers/sb16/           =build/dos/SB16.DRV sb16 quicktime
+drivers/grabber/        alttabdos woados vgawoados win386dos win386dosw svgados
+
+# fonts and artwork
+fonts/                  gdifont gdisubst writefonts w16write allw16full tree treealone w16groups about
+assets/fonts/           gdifont gdisubst writefonts w16write allw16full tree treealone w16groups about
+assets/                 about deskver icons tree treealone w16groups wincom allw16
+assets/progman/         pm* w16groups icons
+
+# the shell programs and libraries
+shell/calc/             calc* treek386 icons win386close w16groups
+shell/clock/            =build/dos/CLOCK.EXE clock* sysclock treek386 icons
+shell/notepad/          =build/dos/NOTEPAD.EXE np* notepad* tabs edithandle sbdrag runfront* alttab treek386 icons win386close
+shell/cardfile/         =build/dos/CARDFILE.EXE cardfile olecli missingdll
+shell/commdlg/          =build/dos/COMMDLG.DLL commdlg runbrowse writefonts w16write w16winfile
+shell/control/          =build/dos/CONTROL.EXE control cplclick* cpclose mousespeed svgacpl trails
+shell/cpl/              =build/dos/MAIN.CPL control cplclick* cpclose mousespeed svgacpl trails
+shell/ddeml/            ddeml
+shell/lzexpand/         lzexpand ver
+shell/mmsystem/         =build/dos/MMSYSTEM.DLL mmsystem timer quicktime sb16 sound*
+shell/pifedit/          win386dospif
+shell/progman/          =build/dos/PROGMAN.EXE pm* w16groups ddescen zipsetup about helpmenus icons dragoff* exitwin
+shell/progman/          exittree runfront* runbrowse runassoc runpe missingdll tree treealone treek386 allw16full mouseall kbdall vgaall
+shell/regedit/          runassoc
+shell/scrnsave/         scrnsave
+shell/shelldll/         =build/dos/SHELL.DLL shell shellk about runassoc pmdrop ddescen
+shell/taskman/          taskman* alttab alttabdos
+shell/toolhelp/         toolhelp
+shell/ver/              =build/dos/VER.DLL ver
+shell/vmtask/           vmtasksoak
+shell/winfile/          winfile w16winfile pmdrop win386close
+shell/winhelp/          helpmenus cpclose
+shell/write/            =build/dos/WRITE.EXE write w16write writefonts kbdwrite
+shell/Makefile          *
+shell/*                 *
+
+# OLE
+ole/olecli/             =build/dos/OLECLI.DLL olecli olesvr missingdll msvcapps
+ole/olesvr/             =build/dos/OLESVR.DLL olesvr
+
+# 386 Enhanced mode
+win386/                 =build/win386/WIN386.EXE win386* k386* dosx* vsd vdmad memsvc vmprobe msvc* cvdos msquery
+win386/                 faultbox bigmem vmtasksoak alttabdos exittree installers win32s atm acroread
+winoa386/               =build/dos/WINOA386.MOD win386woa win386dos* win386switch win386two win386exitbox cvdos alttabdos
+winoldap/               =build/dos/WINOLDAP.MOD winoldap* woa* dswapfail swap* kbdwoados vgawoados sysdrvwoados alttabdos winprompt
+win87em/                =build/dos/WIN87EM.DLL fp286 acroread atm
+
+# the harness: what every case runs
+tests/dropin.sh         *
+tests/xvfb.sh           *
+tools/remote-test.sh    -
+tools/cases.py          -

@@ -16,6 +16,11 @@
 #     -k N      keep the last N boot-test result directories there (default 3)
 #     -e VAR=VALUE  set an environment variable for the tests there
 #               (repeatable), e.g. -e DROPIN_INI=w16:ExtendedUserHeap=1
+#     -c BASE, --changed BASE
+#               the boot-test cases this checkout's changes since BASE can
+#               affect (tools/cases.py --changed BASE: committed, staged,
+#               unstaged and untracked), with any CASE given; when none is
+#               affected, no boot test
 #   CASE ...    boot-test cases (default: all)
 #
 # The reference installs (.tools) are not copied per run: each run directory
@@ -32,25 +37,47 @@
 # test's default jobs: a third of the host's threads (nproc), at least 3
 # and at most 16 (measured on installation-05, 20 cores / 40 threads, in
 # ARCHITECTURE.md 9.2: past that the wall time no longer drops and the
-# timing-sensitive cases start to fail).
+# timing-sensitive cases start to fail). The boot test's case times (the
+# longest start first) are shared by every run on the host
+# (/mnt/build/w16-boottest-times.txt), so that a new run directory starts
+# in a good order.
 set -eu
 host=${W16_REMOTE_HOST:-installation-05}
 base=${W16_REMOTE_DIR:-/mnt/build/w16-runs}
 tools=${W16_REMOTE_TOOLS:-/mnt/build/w16/.tools}
 slots=${W16_REMOTE_SLOTS:-3}
 root=$(git rev-parse --show-toplevel)
-name=$(basename "$root") jobs=auto keep=3 dotest=1 doboot=1 envs=
-while getopts H:d:n:j:tbk:e: opt; do
+name=$(basename "$root") jobs=auto keep=3 dotest=1 doboot=1 envs= changed=
+# (--changed BASE: -c BASE)
+n=$#
+for a in "$@"; do
+    [ "$a" = --changed ] && a=-c
+    set -- "$@" "$a"
+done
+shift "$n"
+while getopts H:d:n:j:tbk:e:c: opt; do
     case $opt in
     H) host=$OPTARG ;; d) base=$OPTARG ;; n) name=$OPTARG ;;
     j) jobs=$OPTARG ;; t) doboot=0 ;; b) dotest=0 ;; k) keep=$OPTARG ;;
     e) case $OPTARG in *=*) ;; *) echo "-e needs VAR=VALUE" >&2; exit 2 ;; esac
        envs="$envs,$(printf '%s' "$OPTARG" | base64 -w0)" ;;
-    *) sed -n '2,28p' "$0"; exit 2 ;;
+    c) changed=$OPTARG ;;
+    *) sed -n '2,/^set -eu/p' "$0" | sed '$d'; exit 2 ;;
     esac
 done
 shift $((OPTIND - 1))
 cases="$*"
+if [ -n "$changed" ] && [ "$doboot" = 1 ]; then
+    picked=$(python3 "$root/tools/cases.py" --why --changed "$changed" 2> "$root/build/.cases-why.$$") ||
+        { cat "$root/build/.cases-why.$$" >&2; rm -f "$root/build/.cases-why.$$"; exit 2; }
+    sed 's/^/cases: /' "$root/build/.cases-why.$$"; rm -f "$root/build/.cases-why.$$"
+    cases=$(echo $picked $cases)
+    if [ -z "$cases" ]; then
+        echo "remote-test: no boot-test case is affected by the changes since $changed"
+        doboot=0
+        [ "$dotest" = 1 ] || exit 0
+    fi
+fi
 dir=$base/$name
 out=$root/build/remote-$name
 mkdir -p "$out"
@@ -102,10 +129,12 @@ if [ "$dotest" = 1 ]; then
 fi
 if [ "$doboot" = 1 ]; then
     cp tests/boottest.sh build/boottest-snapshot.sh
-    echo "boot test: BOOTTEST_JOBS=$jobs"
+    echo "boot test: BOOTTEST_JOBS=$jobs${cases:+ (cases: $cases)}"
     # shellcheck disable=SC2086
-    BOOTTEST_JOBS=$jobs sh build/boottest-snapshot.sh $cases > build/boot.log 2>&1 || rc=1
-    grep -E '^(ok|FAIL|xfail)' build/boot.log | grep -v '^ok' || true
+    BOOTTEST_JOBS=$jobs BOOTTEST_TIMES=$(cd .. && pwd)/../w16-boottest-times.txt \
+        sh build/boottest-snapshot.sh $cases > build/boot.log 2>&1 || rc=1
+    grep -E '^(ok|FAIL|FLAKY|xfail)' build/boot.log | grep -v '^ok' || true
+    grep -E "^boottest: (.* quarantined|wall time)" build/boot.log || true
     echo "boot test: $(grep -c '^ok' build/boot.log) ok; $(tail -n 1 build/boot.log)"
     # keep only the last $keep result directories
     ls -1dt build/boottest-[0-9]* 2>/dev/null | tail -n +$((keep + 1)) | while read -r d; do rm -rf -- "$d"; done
