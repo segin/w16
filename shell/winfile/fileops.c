@@ -686,10 +686,11 @@ BOOL CALLBACK _export SuperDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     (void)lp;
     switch (msg) {
     case WM_INITDIALOG: {
-        LPSTR from = (LPSTR)GlobalLock(op_from);
+        LPSTR from = op_from ? (LPSTR)GlobalLock(op_from) : NULL;
         cur_dir_text(h, d);
-        SetDlgItemText(h, IDD_FROM, from);
-        GlobalUnlock(op_from);
+        SetDlgItemText(h, IDD_FROM, from ? from : "");
+        if (from)
+            GlobalUnlock(op_from);
         if (op_kind == IDM_MOVE || op_kind == IDM_COPY || op_kind == IDM_RENAME) {
             SetWindowText(h, load_str(op_kind == IDM_MOVE ? IDS_MOVE :
                                       op_kind == IDM_COPY ? IDS_COPY : IDS_RENAME));
@@ -710,7 +711,13 @@ BOOL CALLBACK _export SuperDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             char to[PATHLEN];
             int len = GetWindowTextLength(GetDlgItem(h, IDD_FROM)) + 1;
             HGLOBAL hf = GlobalAlloc(GMEM_MOVEABLE, len);
-            LPSTR from = (LPSTR)GlobalLock(hf);
+            LPSTR from = hf ? (LPSTR)GlobalLock(hf) : NULL;
+            if (!from) {                /* no memory: nothing done */
+                if (hf)
+                    GlobalFree(hf);
+                EndDialog(h, 0);
+                return TRUE;
+            }
             GetDlgItemText(h, IDD_FROM, from, len);
             to[0] = 0;
             if (op_kind != IDM_DELETE && op_kind != IDM_PRINT)
@@ -813,14 +820,15 @@ BOOL CALLBACK _export RunDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     (void)lp;
     switch (msg) {
     case WM_INITDIALOG: {
-        LPSTR from = (LPSTR)GlobalLock(op_from);
+        LPSTR from = op_from ? (LPSTR)GlobalLock(op_from) : NULL;
         char t[PATHLEN];
         cur_dir_text(h, d);
-        s_cpy(t, from, sizeof t);
+        s_cpy(t, from ? from : "", sizeof t);
         if (t[0] && t[s_len(t) - 1] == ' ')
             t[s_len(t) - 1] = 0;
         SetDlgItemText(h, IDD_NAME, t);
-        GlobalUnlock(op_from);
+        if (from)
+            GlobalUnlock(op_from);
         return TRUE;
     }
     case WM_COMMAND:
@@ -851,12 +859,15 @@ BOOL CALLBACK _export AttribsDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     (void)lp;
     switch (msg) {
     case WM_INITDIALOG: {
-        LPSTR from = (LPSTR)GlobalLock(op_from);
+        LPSTR from = op_from ? (LPSTR)GlobalLock(op_from) : NULL;
         char name[PATHLEN], t[PATHLEN + 24], u[24], v[24];
         LPCSTR p = from;
         FINDBUF f;
-        next_name(&p, name, sizeof name);
-        GlobalUnlock(op_from);
+        /* nothing selected (".." alone): the window's directory */
+        if (!from || !next_name(&p, name, sizeof name))
+            name[0] = 0;
+        if (from)
+            GlobalUnlock(op_from);
         full_path(d, name, path);
         wsprintf(t, load_str(IDS_PROPERTIES), (LPSTR)name);
         SetWindowText(h, t);
@@ -905,6 +916,12 @@ BOOL CALLBACK _export AttribsDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     return FALSE;
 }
 
+/* a letter in capitals (only letters: '@' is not '`') */
+static char fold(char c)
+{
+    return c >= 'a' && c <= 'z' ? (char)(c - 32) : c;
+}
+
 /* does a name match a DOS pattern (* and ?, extension apart)? */
 static BOOL match_part(LPCSTR n, int nl, LPCSTR p, int pl)
 {
@@ -915,7 +932,7 @@ static BOOL match_part(LPCSTR n, int nl, LPCSTR p, int pl)
         if (i >= nl) {
             if (p[j] != '?')
                 return FALSE;
-        } else if (p[j] != '?' && (p[j] | 0x20) != (n[i] | 0x20)) {
+        } else if (p[j] != '?' && fold(p[j]) != fold(n[i])) {
             return FALSE;
         }
         i++;

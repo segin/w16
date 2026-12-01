@@ -290,10 +290,9 @@ static void draw_item(DRAWITEMSTRUCT FAR *di)
     TextOut(dc, r.left + 19, r.top + (g_dyitem - g_dytext + 1) / 2, t, s_len(t));
     SelectObject(dc, of);
     if (sel && !filled) {
-        HBRUSH hb = CreateSolidBrush(GetSysColor(COLOR_HIGHLIGHT));
+        HBRUSH hb = sys_brush(COLOR_HIGHLIGHT);
         InflateRect(&r, -1, 0);
         FrameRect(dc, &r, hb);
-        DeleteObject(hb);
         r = di->rcItem;
     }
     if (di->itemState & ODS_FOCUS) {
@@ -307,18 +306,28 @@ static void draw_item(DRAWITEMSTRUCT FAR *di)
 HGLOBAL search_selected(void)
 {
     int n = (int)SendMessage(search_lb, LB_GETCOUNT, 0, 0), i;
-    HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, (DWORD)(n + 1) * PATHLEN);
+    DWORD need = 1;
+    HGLOBAL h;
     LPSTR p;
     char t[PATHLEN];
+    /* as long as the names need, within one segment (else none) */
+    for (i = 0; i < n; i++)
+        if (SendMessage(search_lb, LB_GETSEL, i, 0) > 0)
+            need += SendMessage(search_lb, LB_GETTEXTLEN, i, 0) + 1;
+    if (need > 0xFFF0L)
+        return NULL;
+    h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, need);
     if (!h)
         return NULL;
     p = (LPSTR)GlobalLock(h);
     for (i = 0; i < n; i++)
         if (SendMessage(search_lb, LB_GETSEL, i, 0) > 0) {
             SendMessage(search_lb, LB_GETTEXT, i, (LPARAM)(LPSTR)t);
-            lstrcat(p, t);
-            lstrcat(p, " ");
+            lstrcpy(p, t);
+            p += s_len(p);
+            *p++ = ' ';
         }
+    *p = 0;
     GlobalUnlock(h);
     return h;
 }
@@ -353,6 +362,15 @@ int search_sel(int want, LPSTR name, LPVOID fmsel)
         p[8] = f.attr;
     }
     return k;
+}
+
+/* a new list font (Options > Font): the lines' height */
+void search_newfont(void)
+{
+    if (search_lb) {
+        SendMessage(search_lb, LB_SETITEMHEIGHT, 0, MAKELPARAM(g_dyitem, 0));
+        InvalidateRect(search_lb, NULL, TRUE);
+    }
 }
 
 /* the directory the search started from */

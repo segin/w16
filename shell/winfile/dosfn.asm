@@ -283,13 +283,18 @@ _dos_fcb:
         pop bp
         retf
 
-; int dos_bootdrive(void): the drive DOS started from, 1 = A: (3305h)
+; int dos_bootdrive(void): the drive DOS started from, 1 = A: (3305h,
+; DOS 4 and later; an older DOS leaves DL as it was: C: then)
 global _dos_bootdrive
 _dos_bootdrive:
         mov ax, 3305h
+        mov dl, 3
         call far DOS3CALL
         mov al, dl
-        xor ah, ah
+        or al, al
+        jnz .ok
+        mov al, 3
+.ok:    xor ah, ah
         retf
 
 ; int dos_devtype(int drive): drive 1 = A:; the device type of DOS's

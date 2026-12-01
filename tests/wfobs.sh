@@ -22,6 +22,9 @@
 #   ; mkfile: PATH SIZE            a file of SIZE bytes (a fixed pattern,
 #                                  dated 20 May 1992 12:34:56) as C:\PATH,
 #                                  its directory's date kept
+#   ; mkmany: DIR COUNT SIZE [N]   COUNT files of SIZE bytes in C:\DIR (or
+#                                  in each of N directories of it), names
+#                                  of several kinds (mktree.py --many)
 #   ; ddrive:                      an empty drive D: as well (; get: D:/X
 #                                  brings back D:\X)
 #   ; dosbox-x:                    run in DOSBox-X (REFRUN_X): its DOS sets a
@@ -90,6 +93,9 @@ tree=$(mktemp -d) ddrive=$(mktemp -d); trap 'rm -rf "$tree" "$ddrive"' EXIT
 python3 -I "$root/tests/scripts/winfile/mktree.py" "$tree"
 sed -n 's/^; mkfile: *//p' "$script" | while read -r p n; do
     python3 -I "$root/tests/scripts/winfile/mktree.py" --file "$tree/$p" "$n"
+done
+sed -n 's/^; mkmany: *//p' "$script" | while read -r p n s k; do
+    python3 -I "$root/tests/scripts/winfile/mktree.py" --many "$tree/$p" "$n" "$s" $k
 done
 grep -q '^; ddrive:' "$script" && export REFRUN_DDRIVE=$ddrive
 grep -q '^; dosbox-x:' "$script" && export REFRUN_X=1

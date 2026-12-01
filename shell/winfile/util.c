@@ -70,10 +70,20 @@ LPSTR s_utoa(LPSTR buf, DWORD v)
 {
     char t[12];
     int i = 0, k = 0;
-    do {
-        t[i++] = (char)('0' + (int)(v % 10));
-        v /= 10;
-    } while (v);
+    /* one long division a digit (the remainder from it), then word
+       arithmetic once the value fits */
+    while (v > 0xFFFFL) {
+        DWORD q = v / 10;
+        t[i++] = (char)('0' + (int)(v - q * 10));
+        v = q;
+    }
+    {
+        WORD w = (WORD)v;
+        do {
+            t[i++] = (char)('0' + w % 10);
+            w /= 10;
+        } while (w);
+    }
     while (i)
         buf[k++] = t[--i];
     buf[k] = 0;
@@ -229,29 +239,148 @@ BOOL is_program(LPCSTR name)
     return FALSE;
 }
 
-/* a document: its extension has a WIN.INI [Extensions] entry or a class
-   in the registration database (WF01: .WAV and .MID, which only REG.DAT
-   associates, show as documents) */
+/* ---- documents: an extension with a WIN.INI [Extensions] entry or a
+   class in the registration database (WF01: .WAV and .MID, which only
+   REG.DAT associates, show as documents). The extensions are read once
+   into a list ("TXT\0WRI\0...\0"), until doc_forget (WM_WININICHANGE,
+   Associate): a listing asked WIN.INI and REG.DAT twice for each file ---- */
+static HGLOBAL doc_list;
+static BOOL doc_read;
+
+void doc_forget(void)
+{
+    if (doc_list)
+        GlobalFree(doc_list);
+    doc_list = NULL;
+    doc_read = FALSE;
+}
+
+/* ext added to the list at *at (its room *size, grown as need be) */
+static void doc_add(LPCSTR ext, WORD FAR *at, WORD FAR *size)
+{
+    int n = s_len(ext) + 1;
+    LPSTR p;
+    if (!*ext)
+        return;
+    if (!doc_list || *at + n + 1 > *size) {
+        HGLOBAL h;
+        WORD want = *size ? *size * 2 : 256;
+        if (want < *size || want > 0x7FF0)
+            return;
+        h = doc_list ? GlobalReAlloc(doc_list, want, GMEM_MOVEABLE | GMEM_ZEROINIT)
+                     : GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, want);
+        if (!h)
+            return;
+        doc_list = h;
+        *size = want;
+    }
+    p = (LPSTR)GlobalLock(doc_list);
+    lstrcpy(p + *at, ext);
+    *at += (WORD)n;
+    p[*at] = 0;
+    GlobalUnlock(doc_list);
+}
+
+static void doc_load(void)
+{
+    WORD at = 0, size = 0;
+    HGLOBAL hk;
+    int n = 256;
+    char t[40], cls[16];
+    DWORD i;
+    doc_read = TRUE;
+    /* [Extensions]' keys, the room doubled until they fit */
+    for (;;) {
+        LPSTR keys, k;
+        int got;
+        hk = GlobalAlloc(GMEM_MOVEABLE, n);
+        if (!hk)
+            break;
+        keys = (LPSTR)GlobalLock(hk);
+        got = GetProfileString("Extensions", NULL, "", keys, n);
+        if (got >= n - 2 && n < 0x4000) {
+            GlobalUnlock(hk);
+            GlobalFree(hk);
+            n *= 2;
+            continue;
+        }
+        for (k = keys; *k; k += s_len(k) + 1)
+            if (GetProfileString("Extensions", k, "", t, sizeof t) != 0)
+                doc_add(k, &at, &size);
+        GlobalUnlock(hk);
+        GlobalFree(hk);
+        break;
+    }
+    /* REG.DAT's ".EXT" keys with a class */
+    for (i = 0; RegEnumKey(HKEY_CLASSES_ROOT, i, cls, sizeof cls) == ERROR_SUCCESS; i++) {
+        LONG cb = sizeof t;
+        if (cls[0] == '.' && RegQueryValue(HKEY_CLASSES_ROOT, cls, t, &cb) == ERROR_SUCCESS && t[0])
+            doc_add(cls + 1, &at, &size);
+    }
+}
+
 BOOL is_document(LPCSTR name)
 {
-    char t[40], key[8];
-    LONG cb = sizeof t;
     LPCSTR e = s_ext(name);
+    LPSTR p, q;
+    BOOL found = FALSE;
     if (!*e)
         return FALSE;
-    if (GetProfileString("Extensions", e, "", t, sizeof t) != 0)
-        return TRUE;
-    key[0] = '.';
-    s_cpy(key + 1, e, sizeof key - 1);
-    return RegQueryValue(HKEY_CLASSES_ROOT, key, t, &cb) == ERROR_SUCCESS && t[0];
+    if (!doc_read)
+        doc_load();
+    if (!doc_list)
+        return FALSE;
+    p = (LPSTR)GlobalLock(doc_list);
+    for (q = p; *q && !found; q += s_len(q) + 1)
+        found = lstrcmpi(q, e) == 0;
+    GlobalUnlock(doc_list);
+    return found;
+}
+
+/* ---- a brush and a pen of each system colour, made when first drawn
+   with and kept until the colours change (each line drawn made and
+   deleted two or three) ---- */
+#define SYS_COLORS  (COLOR_BTNHIGHLIGHT + 1)    /* COLOR_* are 0 to 20 */
+static HBRUSH sys_brushes[SYS_COLORS];
+static HPEN sys_pens[SYS_COLORS];
+
+HBRUSH sys_brush(int color)
+{
+    if (color < 0 || color >= SYS_COLORS)
+        return GetStockObject(WHITE_BRUSH);
+    if (!sys_brushes[color])
+        sys_brushes[color] = CreateSolidBrush(GetSysColor(color));
+    return sys_brushes[color];
+}
+
+HPEN sys_pen(int color)
+{
+    if (color < 0 || color >= SYS_COLORS)
+        return GetStockObject(BLACK_PEN);
+    if (!sys_pens[color])
+        sys_pens[color] = CreatePen(PS_SOLID, 1, GetSysColor(color));
+    return sys_pens[color];
+}
+
+void sys_gdi_forget(void)
+{
+    int i;
+    for (i = 0; i < SYS_COLORS; i++) {
+        if (sys_brushes[i])
+            DeleteObject(sys_brushes[i]);
+        if (sys_pens[i])
+            DeleteObject(sys_pens[i]);
+        sys_brushes[i] = NULL;
+        sys_pens[i] = NULL;
+    }
 }
 
 /* fill with a system colour (USER's FillRect takes no colour index) */
 void fill_sys(HDC dc, const RECT FAR *r, int color)
 {
-    HBRUSH b = CreateSolidBrush(GetSysColor(color));
-    FillRect(dc, r, b);
-    DeleteObject(b);
+    HBRUSH b = sys_brush(color);
+    if (b)
+        FillRect(dc, r, b);
 }
 
 void util_init(void)
@@ -294,11 +423,11 @@ LPVOID arena_alloc(ARENA FAR *a, WORD n)
         b = (ABLOCK FAR *)GlobalLock(h);
         b->next = a->first;
         a->first = h;
+        a->base = (LPBYTE)b;
         a->used = sizeof(ABLOCK);
         a->size = size;
     }
-    p = (LPBYTE)GlobalLock(a->first) + a->used;
-    GlobalUnlock(a->first);
+    p = a->base + a->used;              /* a fixed block: its address kept */
     a->used += n;
     return p;
 }
@@ -315,5 +444,6 @@ void arena_free(ARENA FAR *a)
         h = next;
     }
     a->first = NULL;
+    a->base = NULL;
     a->used = a->size = 0;
 }

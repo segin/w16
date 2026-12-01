@@ -184,21 +184,17 @@ static BOOL load_one(LPCSTR path, FMS_LOAD FAR *ld)
 /* [AddOns], in the file's order, until 5 are loaded */
 void ext_load(void)
 {
-    static char keys[1024];
     char path[PATHLEN];
     FMS_LOAD ld;                        /* one for all, as 3.1's (WF16) */
     LPSTR k;
     HGLOBAL hk = NULL;
-    LPSTR all = keys;
-    int n = sizeof keys;
-    /* the key list as long as it is (no bound of ours below the API's
-       int) */
+    LPSTR all = NULL;
+    int n = 128;
+    /* the key list as long as it is, twice the room until it fits (16 KB
+       at most: the API's size is an int) */
     for (;;) {
-        HGLOBAL nk;
-        int got = GetPrivateProfileString("AddOns", NULL, "", all, n, INI_FILE);
-        if (got < n - 2 || n >= 0x4000)
-            break;
-        nk = GlobalAlloc(GMEM_MOVEABLE, n * 2);
+        HGLOBAL nk = GlobalAlloc(GMEM_MOVEABLE, n);
+        int got;
         if (!nk)
             break;
         if (hk) {
@@ -206,9 +202,14 @@ void ext_load(void)
             GlobalFree(hk);
         }
         hk = nk;
-        n *= 2;
         all = GlobalLock(hk);
+        got = GetPrivateProfileString("AddOns", NULL, "", all, n, INI_FILE);
+        if (got < n - 2 || n >= 0x4000)
+            break;
+        n *= 2;
     }
+    if (!hk)
+        return;
     {
         LPBYTE b = (LPBYTE)&ld;
         int i;
@@ -394,7 +395,7 @@ LRESULT ext_message(UINT msg, WPARAM wp, LPARAM lp)
             /* a search started from no drive ("\X"): the current one */
             drive = dos_getdrive();
         }
-        if (dos_freespace(drive + 1, &fr, &tot) != 0)
+        if (drive_free(drive, &fr, &tot) != 0)
             fr = tot = 0;
         else if (g_free_unknown & (1UL << drive))
             fr = 0xFFFFFFFFUL;          /* a change seen through FileCdr in

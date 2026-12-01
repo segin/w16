@@ -148,7 +148,14 @@ void ini_restore_windows(int cmdshow)
         k = s_len(path);
         while (k > 0 && path[k - 1] != '\\')
             k--;
-        s_cpy(spec, path + k, sizeof spec);
+        if (k < 3) {
+            /* "C:*.TXT" (no backslash): the drive's root */
+            s_cpy(spec, path + 2, sizeof spec);
+            path[2] = '\\';
+            k = 3;
+        } else {
+            s_cpy(spec, path + k, sizeof spec);
+        }
         if (!spec[0])
             s_cpy(spec, "*.*", sizeof spec);
         if (k > 3)

@@ -262,6 +262,7 @@ int WINAPI ShellAbout(HWND, LPCSTR, LPCSTR, HICON);
    tree): blocks of global memory, freed together ---- */
 typedef struct tagARENA {
     HGLOBAL first;                      /* the newest block (a chain) */
+    LPBYTE base;                        /* its address */
     WORD used, size;                    /* in the newest block */
 } ARENA;
 LPVOID arena_alloc(ARENA FAR *a, WORD n);
@@ -432,6 +433,8 @@ extern BYTE g_drivepic[26];
 int   drive_index(int drive);
 void  drives_paint_label(LPDIRWIN d);
 BOOL  volume_label(int drive, LPSTR out, int n);
+int   drive_free(int drive, DWORD FAR *fr, DWORD FAR *tot);
+void  drive_forget(int drive);
 
 /* tree.c */
 BOOL  tree_register(void);
@@ -443,7 +446,9 @@ void  tree_expand(LPDIRWIN d, int item, int how);
 void  tree_collapse(LPDIRWIN d, int item);
 void  tree_path_of(LPTNODE n, LPSTR buf, int drive);
 void  tree_made(LPCSTR path);
-LRESULT tree_measure(LPDIRWIN d, MEASUREITEMSTRUCT FAR *mi);
+void  treewin_clone_next(LPDIRWIN src);
+void  tree_widths(LPDIRWIN d);
+void  search_newfont(void);
 
 /* dir.c */
 BOOL  dir_register(void);
@@ -480,6 +485,10 @@ void  path_add(LPSTR path, LPCSTR name, int n);
 void  path_strip(LPSTR path);
 BOOL  is_program(LPCSTR name);
 BOOL  is_document(LPCSTR name);
+void  doc_forget(void);
+HBRUSH sys_brush(int color);
+HPEN  sys_pen(int color);
+void  sys_gdi_forget(void);
 void  util_init(void);
 void  fill_sys(HDC dc, const RECT FAR *r, int color);
 extern char g_thousand;

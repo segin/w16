@@ -87,22 +87,66 @@ static void drive_rect(int i, RECT FAR *r)
     r->bottom = r->top + drives_height() - 3;
 }
 
+/* ---- a drive's label and free space, kept until a window reads the
+   drive again (dir_read: drive_forget). 3.1 keeps the free space too
+   (FM_GETDRIVEINFO's FFFFFFFFh until a reread, WF21); each paint of the
+   drive bar and the status bar asked DOS, a disk read on a floppy ---- */
+#define DI_LABEL    1
+#define DI_FREE     2
+static struct {
+    BYTE known;                         /* DI_* */
+    BOOL freeok;
+    char label[12];
+    DWORD fr, tot;
+} drive_info[26];                       /* the letters A to Z */
+
+void drive_forget(int drive)
+{
+    if (drive >= 0 && drive < 26)
+        drive_info[drive].known = 0;
+}
+
 /* the volume label of a drive, "" if none; FALSE if it cannot be read */
 BOOL volume_label(int drive, LPSTR out, int n)
 {
     FINDBUF f;
-    char spec[8];
-    out[0] = 0;
+    char spec[8], t[12];
+    BOOL keep = drive >= 0 && drive < 26;
+    if (keep && (drive_info[drive].known & DI_LABEL)) {
+        s_cpy(out, drive_info[drive].label, n);
+        return TRUE;
+    }
+    t[0] = 0;
     spec[0] = (char)('A' + drive);
     s_cpy(spec + 1, ":\\*.*", sizeof spec - 1);
     if (dos_findfirst(spec, ATTR_VOLUME, &f) == 0 && (f.attr & ATTR_VOLUME)) {
         int i, k = 0;
-        for (i = 0; f.name[i] && k < n - 1; i++)
+        for (i = 0; f.name[i] && k < (int)sizeof t - 1; i++)
             if (f.name[i] != '.')           /* the label has no dot */
-                out[k++] = f.name[i];
-        out[k] = 0;
+                t[k++] = f.name[i];
+        t[k] = 0;
     }
+    if (keep) {
+        s_cpy(drive_info[drive].label, t, sizeof drive_info[drive].label);
+        drive_info[drive].known |= DI_LABEL;
+    }
+    s_cpy(out, t, n);
     return TRUE;
+}
+
+/* the drive's free and total bytes (dos_freespace's answer: 0 ok) */
+int drive_free(int drive, DWORD FAR *fr, DWORD FAR *tot)
+{
+    if (drive < 0 || drive >= 26)
+        return dos_freespace(drive + 1, fr, tot);
+    if (!(drive_info[drive].known & DI_FREE)) {
+        drive_info[drive].freeok = dos_freespace(drive + 1, &drive_info[drive].fr,
+                                                 &drive_info[drive].tot) == 0;
+        drive_info[drive].known |= DI_FREE;
+    }
+    *fr = drive_info[drive].fr;
+    *tot = drive_info[drive].tot;
+    return drive_info[drive].freeok ? 0 : -1;
 }
 
 static void paint(HWND w)
@@ -155,9 +199,8 @@ static void paint(HWND w)
                 DrawFocusRect(dc, &r);
                 SetTextColor(dc, GetSysColor(COLOR_BTNTEXT));
             } else {
-                frame = CreateSolidBrush(GetSysColor(COLOR_HIGHLIGHT));
+                frame = sys_brush(COLOR_HIGHLIGHT);
                 FrameRect(dc, &r, frame);
-                DeleteObject(frame);
             }
         }
     }

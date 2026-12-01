@@ -263,6 +263,21 @@ static void add_root(LPDIRWIN d)
     SendMessage(d->treelb, LB_ADDSTRING, 0, (LPARAM)root);
 }
 
+/* every line measured again (a new font) */
+void tree_widths(LPDIRWIN d)
+{
+    int n = (int)SendMessage(d->treelb, LB_GETCOUNT, 0, 0), i;
+    HDC dc = GetDC(d->treelb);
+    HFONT of = SelectObject(dc, g_font);
+    d->treeext = 0;
+    SendMessage(d->treelb, LB_SETHORIZONTALEXTENT, 0, 0);
+    for (i = 0; i < n; i++)
+        if (item(d, i))
+            widen(d, dc, item(d, i));
+    SelectObject(dc, of);
+    ReleaseDC(d->treelb, dc);
+}
+
 /* the drive's root and its subdirectories, then the path to d->path
    opened; the current directory selected */
 void tree_read(LPDIRWIN d)
@@ -510,7 +525,7 @@ static void draw_item(LPDIRWIN d, DRAWITEMSTRUCT FAR *di)
         ;                               /* drawn with the item below */
     x = pic_x(n->level);
     /* the lines */
-    pen = CreatePen(PS_SOLID, 1, GetSysColor(COLOR_WINDOWTEXT));
+    pen = sys_pen(COLOR_WINDOWTEXT);
     op = SelectObject(dc, pen);
     fill_sys(dc, &r, COLOR_WINDOW);
     if (n->level > 0) {
@@ -528,7 +543,6 @@ static void draw_item(LPDIRWIN d, DRAWITEMSTRUCT FAR *di)
         }
     }
     SelectObject(dc, op);
-    DeleteObject(pen);
 
     /* the picture */
     plus = (d->view & VIEW_PLUSES) != 0;
@@ -561,9 +575,8 @@ static void draw_item(LPDIRWIN d, DRAWITEMSTRUCT FAR *di)
         box.right = x + CX_BM + 3 + tw + 3;
         box.bottom = r.bottom;
         if (sel && focus) {
-            HBRUSH hb = CreateSolidBrush(GetSysColor(COLOR_HIGHLIGHT));
+            HBRUSH hb = sys_brush(COLOR_HIGHLIGHT);
             FillRect(dc, &box, hb);
-            DeleteObject(hb);
             SetTextColor(dc, GetSysColor(COLOR_HIGHLIGHTTEXT));
         } else {
             SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
@@ -581,18 +594,19 @@ static void draw_item(LPDIRWIN d, DRAWITEMSTRUCT FAR *di)
             SetBkColor(dc, GetSysColor(COLOR_WINDOW));
             DrawFocusRect(dc, &box);
         } else {
-            HBRUSH hb = CreateSolidBrush(GetSysColor(COLOR_HIGHLIGHT));
+            HBRUSH hb = sys_brush(COLOR_HIGHLIGHT);
             FrameRect(dc, &box, hb);
-            DeleteObject(hb);
         }
     }
 }
 
 /* ---- the window ---- */
 
+/* the pane's window is always a directory window's child: its record
+   straight from it (no class check at every item drawn) */
 static LPDIRWIN me(HWND w)
 {
-    return dirwin_of(GetParent(w));
+    return (LPDIRWIN)GetWindowLong(GetParent(w), 0);
 }
 
 static int cur(LPDIRWIN d)
