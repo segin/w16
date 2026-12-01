@@ -1,0 +1,31 @@
+; WF27: copy throughput on an emulated 80286 (as obs WF26): one window,
+; the tree on C:\WFM (one 1,000,000-byte file), copied to C:\WFMC
+; between "time" lines, then again onto it (Confirm File Replace off:
+; the second copy replaces). w16's copy does not yield; 3.1's does, so
+; its "time" lines do not bracket the copy.
+; mkfile: WFM/M1.BIN 1000000
+; wfini: Settings:Window=0,0,640,480, , ,1
+; wfini: Settings:ConfirmReplace=0
+; wfini: Settings:dir1=0,0,600,400,-1,-1,1,0,201,1905,200,C:\WFM\*.*
+; get: WFMC/WFM/M1.BIN
+memlog C:\PERF.LOG
+run WINFILE.EXE
+wait 20000
+cmd 107
+wait 2000
+type C:\WFMC
+time
+key 0D
+wait 10
+time
+wait 3000
+cmd 107
+wait 2000
+type C:\WFMC
+time
+key 0D
+wait 10
+time
+wait 3000
+close
+wait 5000
