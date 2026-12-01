@@ -37,7 +37,7 @@ checkout on the same host (tools/remote-test.sh's run directories share
 the cache). Left out: what the run wrote or created, the system
 (/usr, /etc, /proc, /tmp, ...), home directory dotfiles (but DOSBox's own
 configuration directories), .git and Python's caches, and anything the
-run made itself (files newer than STAMP).
+run made itself (files written, made or copied since STAMP).
 """
 import hashlib
 import os
@@ -221,8 +221,13 @@ def record(trace, root, out, stamp, *ignore):
             continue
         if k in 'fso':
             try:
-                if not os.path.isfile(q) or os.stat(q).st_mtime >= t0:
-                    continue        # a directory, or written by the run
+                # a directory, or made by the run: written then, or copied
+                # then (cp -a keeps the original's time, not its change
+                # time: the scratch drive's copies of the reference
+                # install's files read as older than the run)
+                st = os.stat(q)
+                if not os.path.isfile(q) or max(st.st_mtime, st.st_ctime) >= t0:
+                    continue
             except OSError:
                 continue
         v = state('f' if k == 'o' else k, q)
