@@ -11,3 +11,4 @@
 
 sound      SN1's tones, recorded beside 3.1's in DOSBox-X at fixed cycles, must start within 7 ms of 3.1's: a tone now and then starts 7.1-8.2 ms off on a loaded host (4 of 61 kept runs to 2026-12-01, a different tone each time); not yet looked into
 soundtime  the same for SN1's timing parts: segment 44's second tone starts 9.2-9.3 ms early against 3.1's in 16 of 61 kept runs to 2026-12-01 (the same tone each time: rather a difference than noise), other tones 7.1-8.2 ms off now and then; not yet looked into
+scrnsave@pwrun  W1, the password dialog SNAP takes 1.5 s after the key: now and then (5 of 66 runs to 2026-12-01) w16's saver's dialog has no caret in its password field yet where 3.1's has it (14 pixels); with CursorBlinkRate=65535 it is the caret's absence, not its blink; not yet looked into
