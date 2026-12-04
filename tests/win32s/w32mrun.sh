@@ -10,6 +10,11 @@
 #          (WINDOWS\SYSTEM's W32SYS.DLL, WIN32S16.DLL, WINMM16.DLL,
 #          WIN32S.INI and WIN32S, and the SYSTEM.INI lines Win32s's Setup
 #          writes): W32M's log the same as the reference's
+#   big    the tree part with a large memory: DOSBox-X (-p 386) with
+#          memsize 2048 (W32MRUN_BIGMEM MB), whose XMS 3.0 offers WIN386 2 GB
+#          (as a 2 GB QEMU machine with HimemX does): Win32s's arena past
+#          the VMM's window was out of reach then and every Win32 program
+#          said Win32s was not installed (ARCHITECTURE.md 12.20)
 # The logs are compared by tests/win32s/w32mcmp.py, which writes Win32s's
 # addresses relative to the first reservation's (3.1's own differ from run
 # to run). Win32s is not w16's: its files are copied into the scratch drive
@@ -35,6 +40,7 @@ while getopts o:x opt; do
 done
 shift $((OPTIND - 1))
 parts=${*:-ref tree}
+mem0=${DROPIN_MEMSIZE:-16}
 [ -f "$ref/WINDOWS/SYSTEM/W32SYS.DLL" ] ||
     { echo "skip: no Win32s reference install at $ref (W16_WIN32S_REF)"; exit 0; }
 [ -n "$out" ] || out=$(mktemp -d)
@@ -70,7 +76,7 @@ for p in $parts; do
         DROPIN_REF=$ref run ref -3 -r
         if grep -q '^W32M end' "$out/ref.log"; then echo "ok   ref: W32M ran on 3.1 with Microsoft's W32S.386"
         else echo "FAIL ref: W32M did not finish on 3.1 ($out/ref.log)"; fails=$((fails + 1)); fi ;;
-    tree)
+    tree|big)
         set --
         for f in W32SYS.DLL WIN32S16.DLL WINMM16.DLL WIN32S.INI; do
             set -- "$@" -f "$ref/WINDOWS/SYSTEM/$f=W16/SYSTEM/$f"
@@ -78,16 +84,19 @@ for p in $parts; do
         for f in $(cd "$ref/WINDOWS/SYSTEM/WIN32S" && ls); do
             set -- "$@" -f "$ref/WINDOWS/SYSTEM/WIN32S/$f=W16/SYSTEM/WIN32S/$f"
         done
+        mem=$mem0
+        if [ "$p" = big ]; then mem=${W32MRUN_BIGMEM:-2048}; set -- "$@" -p 386; fi
         # shellcheck disable=SC2086
-        run tree -T "$root/build/w16" -3 "$@" -i '386Enh:+device=C:\W16\SYSTEM\WIN32S\W32S.386' \
+        DROPIN_MEMSIZE=$mem; export DROPIN_MEMSIZE
+        run $p -T "$root/build/w16" -3 "$@" -i '386Enh:+device=C:\W16\SYSTEM\WIN32S\W32S.386' \
             -i 'boot:drivers=mmsystem.dll winmm16.dll' ${W32MRUN_ARGS:-}
         if [ ! -s "$out/ref.cmp" ]; then
-            echo "FAIL tree: no reference log (part ref first)"; fails=$((fails + 1))
-        elif ! grep -q '^W32M end' "$out/tree.log"; then
-            echo "FAIL tree: W32M did not finish on w16's tree ($out/tree.log)"; fails=$((fails + 1))
-        elif diff "$out/ref.cmp" "$out/tree.cmp" > "$out/tree.diff"; then
-            echo "ok   tree: W32M's log on w16's W32S device as on 3.1 ($(wc -l < "$out/tree.cmp") lines)"
-        else echo "FAIL tree: W32M's log differs from 3.1's ($out/tree.diff)"; fails=$((fails + 1)); fi ;;
+            echo "FAIL $p: no reference log (part ref first)"; fails=$((fails + 1))
+        elif ! grep -q '^W32M end' "$out/$p.log"; then
+            echo "FAIL $p: W32M did not finish on w16's tree with $mem MB ($out/$p.log)"; fails=$((fails + 1))
+        elif diff "$out/ref.cmp" "$out/$p.cmp" > "$out/$p.diff"; then
+            echo "ok   $p: W32M's log on w16's W32S device with $mem MB as on 3.1 ($(wc -l < "$out/$p.cmp") lines)"
+        else echo "FAIL $p: W32M's log differs from 3.1's ($out/$p.diff)"; fails=$((fails + 1)); fi ;;
     *) echo "FAIL w32m: unknown part $p"; fails=$((fails + 1)) ;;
     esac
 done

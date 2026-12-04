@@ -1553,8 +1553,13 @@ u32 vmm_lin_reserve(u32 n)
     u32 lin;
     if (!physmap_next) physmap_next = W386_VMM_LIN + ((info->xms_size + 0x3FFFFFu) & ~0x3FFFFFu);
     lin = physmap_next;
-    if (!n || n > 0x40000 || lin + n * 4096 > W386_VMM_LIN + W386_WINDOW_MAX - ((info->xms_size + 0x3FFFFFu) & ~0x3FFFFFu)
-        || lin + n * 4096 < lin) return 0;
+    /* up to the VMs' high linear windows, less the top that map_phys's
+     * watch takes ([w16] vmmtrace=3) as large as the window: always taken
+     * off before, which with a window of 512 MB or more left no space at
+     * all here */
+    if (!n || n > 0x40000 || lin + n * 4096 < lin
+        || lin + n * 4096 > W386_VMM_LIN + W386_WINDOW_MAX - (watch_on ? (info->xms_size + 0x3FFFFFu) & ~0x3FFFFFu : 0))
+        return 0;
     physmap_next += n * 4096;
     return lin;
 }

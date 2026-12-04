@@ -758,6 +758,11 @@
 #              as on Windows 3.1 with Microsoft's W32S.386, addresses
 #              relative to the first reservation's (tests/win32s/
 #              w32mrun.sh, w32mcmp.py; skipped without .tools/ref/win31s)
+#   w32sbig    W32M as w32m with a large memory: DOSBox-X with memsize 2048,
+#              whose XMS 3.0 offers WIN386 2 GB (a 2 GB QEMU machine with
+#              HimemX does the same); its log the same as 3.1's (w32mrun.sh
+#              part big). Win32s's arena past the window was out of reach
+#              there and every Win32 program said Win32s was not installed
 #   w32s7zip   7-Zip's Win32 installer (third-party, never committed:
 #              $W16_7ZIP_SETUP, default .tools/win32s/apps/7zsetw32.exe)
 #              through Win32s, then 7-Zip's File Manager, on 3.1 with
@@ -1403,7 +1408,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32s7zip rsrchandler strstack lbdir menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
+cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sbig w32s7zip rsrchandler strstack lbdir menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -5409,6 +5414,14 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         elif grep -q '^ok   ref' "$out/w32m.txt" && grep -q '^ok   tree' "$out/w32m.txt"; then
             echo "ok   w32m: W32M's log on w16's W32S device as on 3.1 with Microsoft's W32S.386"
         else echo "FAIL w32m: $(grep -m1 FAIL "$out/w32m.txt" || echo 'no result') ($out/w32m.txt)"; fails=$((fails + 1)); fi ;;
+    w32sbig)
+        # W32M with 2 GB under DOSBox-X (tests/win32s/w32mrun.sh part big)
+        "$root/tests/win32s/w32mrun.sh" -o "$out/w32sbig" ref big > "$out/w32sbig.txt" 2>&1 || true
+        if grep -q '^skip' "$out/w32sbig.txt"; then
+            echo "ok   w32sbig: skipped (no Win32s reference install)"
+        elif grep -q '^ok   ref' "$out/w32sbig.txt" && grep -q '^ok   big' "$out/w32sbig.txt"; then
+            echo "ok   w32sbig: W32M's log with 2 GB of memory as on 3.1"
+        else echo "FAIL w32sbig: $(grep -m1 FAIL "$out/w32sbig.txt" || echo 'no result') ($out/w32sbig.txt)"; fails=$((fails + 1)); fi ;;
     w32s7zip)
         # 7-Zip's Win32 installer and File Manager under Win32s, 3.1 and
         # w16's tree (tests/win32s/w32s7zip.sh; skipped without them)

@@ -22,6 +22,16 @@ typedef unsigned long  w_u32;
 #define W386_VMM_LIN    0x80000000UL    /* linear base of the VMM window */
 #define W386_WINDOW_MAX 0x40000000UL    /* its largest size: the VMs' high
                                            linear windows start at C0000000h */
+#define W386_DEVAREA    0x04000000UL    /* linear space kept after the window
+                                           for device memory (_MapPhysToLinear,
+                                           the VMM's page blocks): the window
+                                           is at most W386_WINDOW_MAX less this */
+#define W386_WINDOW_W32S 0x20000000UL   /* the window's largest size when w16's
+                                           W32S device is loaded: Win32s's arena
+                                           starts 16 directory entries past the
+                                           window and must hold B0000000h (its
+                                           system DLLs) below C0000000h
+                                           (ARCHITECTURE.md 12.20) */
 
 /* Breakpoints: ARPL (63h) bytes in the loader's code segment. In V86 mode
  * ARPL is an invalid opcode, so executing one traps to the VMM, which tells

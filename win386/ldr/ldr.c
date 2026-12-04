@@ -647,6 +647,17 @@ static int name_done(const char *name)
     return 0;
 }
 
+/* a device= name that loads w16's own W32S device: W32S.386 by itself or
+ * at the end of a path, unless [w16] W32SReplace=0 */
+static int w32s_name(const char *name)
+{
+    unsigned n = strlen(name);
+    return n >= 8 && !stricmp(name + n - 8, "W32S.386")
+        && (n == 8 || name[n - 9] == '\\' || name[n - 9] == '/' || name[n - 9] == ':')
+        && !ini_w16_zero("W32SReplace");
+}
+static int w32s_seen;               /* load_devices(1): a W32S line found */
+
 static void load_device(const char *name)
 {
     char path[160];
@@ -662,11 +673,7 @@ static void load_device(const char *name)
          * of Microsoft's file, which needs the internals of Microsoft's
          * VMM (ARCHITECTURE.md 12.18, 12.20). [w16] W32SReplace=0 loads
          * the file as written. */
-        unsigned n = strlen(name);
-        if (n >= 8 && !stricmp(name + n - 8, "W32S.386")
-            && (n == 8 || name[n - 9] == '\\' || name[n - 9] == '/' || name[n - 9] == ':')
-            && !ini_w16_zero("W32SReplace"))
-            name = "*W32S";
+        if (w32s_name(name)) name = "*W32S";
     }
     if (name[0] == '*') {
         char mod[9];
@@ -723,8 +730,9 @@ static void load_device(const char *name)
     vxd_ddb[(unsigned)info.vxd_count++] = ddb;
 }
 
-/* every device the [386Enh] keys name, in the file's order */
-static void load_devices(void)
+/* every device the [386Enh] keys name, in the file's order; with scan,
+ * nothing is loaded: w32s_seen says whether w16's W32S device will be */
+static void load_devices(int scan)
 {
     char __far *q = ini;
     char key[16], val[MAXNAME + 1];
@@ -753,7 +761,8 @@ static void load_devices(void)
                             val[n++] = *q++;
                         while (n && (val[n - 1] == ' ' || val[n - 1] == '\t')) n--;
                         val[n] = 0;
-                        load_device(val);
+                        if (!scan) load_device(val);
+                        else if (w32s_name(val)) w32s_seen = 1;
                         if (*q != ',') break;
                         q++;
                     }
@@ -850,7 +859,7 @@ int main(int argc, char **argv)
     struct xregs x;
     char *p;
     int code, use3;
-    unsigned long kb, phys;
+    unsigned long kb, phys, wmax;
 
     (void)argc;
     if (!cpu_is_386()) {
@@ -931,8 +940,17 @@ int main(int argc, char **argv)
      * count KB in 16 bits (65535 KB at most); with an XMS 3.0 driver w16
      * asks with 88h and 89h (32-bit counts) instead, unless SYSTEM.INI
      * says [w16] LargeMemory=0 (stock 3.1: ARCHITECTURE.md 12.3). At most
-     * W386_WINDOW_MAX of it: the VMM's window ends below the VMs' high
-     * linear windows. */
+     * W386_WINDOW_MAX of it less W386_DEVAREA: the VMM's window ends below
+     * the VMs' high linear windows, and the device memory _MapPhysToLinear
+     * maps and the VMM's page blocks go after it. With w16's W32S device
+     * (a device= line for W32S.386) at most W386_WINDOW_W32S: Win32s's
+     * arena starts 16 directory entries past the window and must reach
+     * B0000000h, where its system DLLs go, below C0000000h; with all of a
+     * large memory (1 GB of a 2 GB machine) it started at C4000000h, every
+     * reservation failed, and every Win32 program said Win32s was not
+     * installed (ARCHITECTURE.md 12.20). */
+    load_devices(1);
+    wmax = (w32s_seen ? W386_WINDOW_W32S : W386_WINDOW_MAX - W386_DEVAREA) / 1024;
     /* the HMA: in use by someone when Windows starts? (Windows 3.1's DOS
      * boxes then found it in use: XMS 01h gave 91h; ARCHITECTURE.md 12.13) */
     x.ax = 0x0100; x.bx = 0; x.dx = 0xFFFF;
@@ -957,7 +975,7 @@ int main(int argc, char **argv)
         kb = y.eax;
         if (!(y.ebx & 0xFF) && kb >= 1024) {
             info.mem_kb = y.edx;
-            if (kb > W386_WINDOW_MAX / 1024) kb = W386_WINDOW_MAX / 1024;
+            if (kb > wmax) kb = wmax;
             y.eax = 0x8900UL; y.edx = kb;
             xms_call32(&y);
             if ((y.eax & 0xFFFF) == 1) xms_handle = (unsigned)y.edx;
@@ -988,7 +1006,7 @@ int main(int argc, char **argv)
      * Windows 3.1's WIN386 used all of 128 MB: ARCHITECTURE.md 12.3).
      * The window is one physical run, so only a block that starts where
      * the last one ends (or in the same page) is kept. */
-    while (xms_nmore < sizeof(xms_more) / sizeof(xms_more[0]) && kb < W386_WINDOW_MAX / 1024) {
+    while (xms_nmore < sizeof(xms_more) / sizeof(xms_more[0]) && kb < wmax) {
         unsigned long k2 = 0, p2;
         unsigned h = 0;
         if (use3) {
@@ -997,7 +1015,7 @@ int main(int argc, char **argv)
             xms_call32(&y);
             if (!(y.ebx & 0xFF) && y.eax >= 64) {
                 k2 = y.eax;
-                if (k2 > W386_WINDOW_MAX / 1024 - kb) k2 = W386_WINDOW_MAX / 1024 - kb;
+                if (k2 > wmax - kb) k2 = wmax - kb;
                 y.eax = 0x8900UL; y.edx = k2;
                 xms_call32(&y);
                 if ((y.eax & 0xFFFF) == 1) h = (unsigned)y.edx;
@@ -1007,7 +1025,7 @@ int main(int argc, char **argv)
             x.ax = 0x0800; x.bx = 0;
             xms_call(&x);
             k2 = x.ax;
-            if (k2 > W386_WINDOW_MAX / 1024 - kb) k2 = W386_WINDOW_MAX / 1024 - kb;
+            if (k2 > wmax - kb) k2 = wmax - kb;
             if (k2 < 64) break;
             x.ax = 0x0900; x.dx = (unsigned)k2;
             xms_call(&x);
@@ -1029,7 +1047,7 @@ int main(int argc, char **argv)
         xms_blk_len[xms_nmore] = k2 * 1024UL;
         kb = (p2 - phys) / 1024 + k2;
     }
-    if (kb > W386_WINDOW_MAX / 1024) kb = W386_WINDOW_MAX / 1024;
+    if (kb > wmax) kb = wmax;
     x.ax = 0x0300;                      /* global A20 on */
     xms_call(&x);
     if (x.ax != 1) {
@@ -1048,7 +1066,7 @@ int main(int argc, char **argv)
     info.img_off = (2 + info.pt_count) * PAGE;
     if (!page) page = _fmalloc((unsigned)PAGE);
     if (page && load_vmm()) {
-        load_devices();
+        load_devices(0);
         if (!put_vxd_list()) info.vxd_count = 0;
         info.img_size = img_next - info.img_off;
     }
