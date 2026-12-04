@@ -9,8 +9,9 @@
  *    in place of WF_STANDARD) and 0419h in Standard mode, on DOSBox's 486
  *    with a coprocessor.
  *  - WF_PAGING and the processor: Microsoft's KRNL386 on w16's WIN386
- *    (whose DPMI 0400h gives CL=3 and whose 0500h reports no paging file)
- *    gave 0425h: WF_CPU386 from the DPMI host's processor type, and no
+ *    (whose DPMI 0400h then gave CL=3 on any processor, and whose 0500h
+ *    reported no paging file) gave 0425h: WF_CPU386 from the DPMI host's
+ *    processor type (CL=4 on a 486 or later since: TK88), and no
  *    WF_PAGING; on Microsoft's WIN386 (CL=4, a paging file of 39FCh pages
  *    in 0500h's 20h) 0C29h. So WF_PAGING follows 0500h's paging file
  *    (UNVERIFIED that it is that field and not another 0500h value).

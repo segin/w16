@@ -94,6 +94,18 @@
 #   k286       on an emulated 80286 (DOSBox-X, -p 286): w16's KRNL286 on
 #              Microsoft's DOSX and on w16's, against Microsoft's KRNL286
 #              there                                must be 0
+#   cpuflags   the processor and the coprocessor as Windows reports them
+#              (tests/cpuflags.sh, probe TK88: GetWinFlags, __WINFLAGS,
+#              DPMI 0400h and 0E00h) on w16's tree against 3.1, Standard
+#              and 386 Enhanced mode, one part per DOSBox-X cputype: 386,
+#              486, a 486 without a coprocessor, Pentium, Pentium Pro,
+#              Pentium III; a DOS box's DPMI client on a 486 with and
+#              without a coprocessor (box-486: INT 2Fh 1687h, INT 31h
+#              0400h, 0E00h); QEMU's Pentium and, under KVM, the host's
+#              own processor (tests/qemu.sh: MS-DOS 4.00 on a hard disk
+#              image; qemu-host skipped without /dev/kvm). w16's WIN386
+#              reported every processor as a 386, so WF_CPU386 on a 486
+#              or later: WinPlay3 refused to run
 #   fp286      floating point on an emulated 80286 (DOSBox-X -p 286,
 #              Standard mode), with a coprocessor and without one
 #              (DROPIN_FPU=false): TK6, TK8 and TK9 (WIN87EM's probes,
@@ -1403,7 +1415,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32s7zip rsrchandler strstack lbdir menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
+cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32s7zip rsrchandler strstack lbdir menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -2315,6 +2327,15 @@ runcase() {
             boot k286 -p 286; check k286 k286 ref286
             boot k286x -x -p 286; check k286x k286x ref286
             expect= secs=$_s ;;
+    cpuflags)
+        # TK88 on w16's tree and on 3.1, on one emulated processor a part
+        r=ok
+        "$root/tests/cpuflags.sh" -o "$out/cpuflags" "${part:-486}" > "$out/cpuflags-${part:-486}.txt" 2>&1 ||
+            r="$(grep -m1 '^FAIL' "$out/cpuflags-${part:-486}.txt" | sed 's/^FAIL cpuflags //' || echo 'no result') ($out/cpuflags)"
+        grep -q '^ok\|^FAIL\|^skip' "$out/cpuflags-${part:-486}.txt" || r="no result ($out/cpuflags-${part:-486}.txt)"
+        if [ -n "$part" ]; then partdone "$r"
+        elif [ "$r" = ok ]; then echo "ok   cpuflags"
+        else echo "FAIL cpuflags: $r"; fails=$((fails + 1)); fi ;;
     fp286)  # an emulated 80286 with an 80287 and without one: WIN87EM's
             # probes as the shell (they import it), on Microsoft's USER,
             # GDI and DOSX with w16's KRNL286 and WIN87EM, and TK8 on
@@ -8170,6 +8191,7 @@ caseparts() {
     svgados) echo "$1@std $1@e386" ;;
     ver) echo "$1@s $1@3 $1@x $1@tree286 $1@tree386 $1@mods $1@fonts $1@fontsnew $1@w32s" ;;
     timer) echo "$1@s $1@3 $1@qt" ;;
+    cpuflags) echo "$1@386 $1@486 $1@486-nofpu $1@pentium $1@ppro_slow $1@pentium_iii $1@box-486 $1@box-486-nofpu $1@qemu-pentium $1@qemu-host" ;;
     quicktime) echo "$1@over $1@tree $1@tree386 $1@enh $1@cpl" ;;
     mmsystem) echo "$1@core $1@mmio $1@timer $1@qt $1@dev $1@mci $1@prog" ;;
     sb16) echo "$1@dev $1@audio $1@prog $1@enh $1@cont" ;;
@@ -8300,6 +8322,9 @@ partsummary() {
     mmsystem)
         if [ $pbad = 0 ]; then echo "ok   mmsystem: MMP's log and TPR's (with TMS's record of every timer message) with w16's MMSYSTEM as with Microsoft's; the device drivers' messages as 3.1's; MCI as 3.1's (MCT.DRV, MCIWAVE, MCISEQ); Sound Recorder, Sound, MIDI Mapper and Media Player as on 3.1; QuickTime's movie as on 3.1"
         else echo "FAIL mmsystem: $pfirst ($out)"; fi ;;
+    cpuflags)
+        if [ $pbad = 0 ]; then echo "ok   cpuflags: TK88 (GetWinFlags, __WINFLAGS, DPMI 0400h, 0E00h) on w16's tree as on 3.1, Standard and 386 Enhanced, $pt parts (DOSBox-X, a DOS box, QEMU)"
+        else echo "FAIL cpuflags: $pfirst"; fi ;;
     timer)
         if [ $pbad = 0 ]; then echo "ok   timer: TPR's log and TMS's record of every message as with Microsoft's TIMER.DRV (Standard, 386 Enhanced), the timings within their limits; QuickTime's movie as on 3.1"
         else echo "FAIL timer: $pfirst ($out)"; fi ;;

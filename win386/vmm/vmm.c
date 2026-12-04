@@ -911,7 +911,7 @@ static int int2f_v86(struct cregs *r)
          * puts it); the System VM's KRNL386 is asked for none, as before */
         SETW(r->eax, 0);
         SETW(r->ebx, 1);                /* 32-bit clients supported */
-        SETLO(r->ecx, 3);               /* 386 */
+        SETLO(r->ecx, dpmi_cpu_type()); /* 3 a 386, 4 a 486 or later */
         SETW(r->edx, 0x005A);           /* 0.90 */
         SETW(r->esi, cur_vm == &sysvm ? 0 : 0x0027);
         r->es = info->ldr_cs;

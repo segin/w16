@@ -380,6 +380,7 @@ int vxd_service_call(u32 dev, u32 svc, struct svcregs *s);
 
 void vm_event(struct vm *v, void (*fn)(struct vm *, void *), void *arg);   /* run in v, soon */
 void io_vm_gone(struct vm *v);
+u8 dpmi_cpu_type(void);                 /* 3 a 386, 4 a 486 or later (dpmi.c) */
 void dpmi_pm_int(int vec, struct cregs *r);
 void dpmi_pm_farcall(u32 sel, u32 off, const u16 *args, int n, struct cregs *r);
 void dpmi_pm_farcall_regs(const struct cregs *in, u32 sel, u32 off, const u16 *args, int n, struct cregs *r);

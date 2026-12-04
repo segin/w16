@@ -19,6 +19,36 @@
 extern u32 pmbp_lin;
 void page_free(u32 phys);
 
+/* EFLAGS.AC (bit 18) can be changed: a 486 or later (a 386 keeps it 0) */
+static u32 eflags_ac(void);
+#pragma aux eflags_ac = \
+    "pushfd" "pop eax" "mov ecx, eax" "xor eax, 40000h" "push eax" "popfd" \
+    "pushfd" "pop eax" "push ecx" "popfd" "xor eax, ecx" "and eax, 40000h" \
+    value [eax] modify exact [eax ecx];
+
+/* DPMI 0400h's processor type, as Windows 3.1's WIN386 gives it (TK88,
+ * tests/cpuflags.sh, on DOSBox-X's 386, 486, Pentium, Pentium Pro and
+ * Pentium III): 3 on a 386, 4 on a 486 and on every later processor, never
+ * 5 or 6, whatever CPUID's family. KRNL386 makes GetWinFlags' WF_CPU386 or
+ * WF_CPU486 from it (kernel/task.c). INT 2Fh 1687h's CL is the same
+ * (vmm.c). Asked of the processor once. */
+u8 dpmi_cpu_type(void)
+{
+    static u8 t;
+    if (!t)
+        t = eflags_ac() ? 4 : 3;
+    return t;
+}
+
+/* A coprocessor: the BIOS equipment word's bit 1 (0040:0010h), which is
+ * what KERNEL's WF_80x87 follows too (kernel/task.c). UNVERIFIED that
+ * Windows 3.1's WIN386 asks that and does not probe the coprocessor: on
+ * every machine observed the two agree. */
+static int have_80x87(void)
+{
+    return (*(u16 *)vm_lin(cur_vm, 0x410) & 2) != 0;
+}
+
 /* The host's state is the current VM's (struct dpmi_vm, vmm.h): each VM
  * has its own LDT, vectors, blocks and host stack. The System VM's LDT
  * hands out from index 11h (Windows 3.1: DS 8Fh); a DOS VM's from 10h, the
@@ -1392,7 +1422,7 @@ static void dpmi_call(struct cregs *r)
     case 0x0400:                        /* version: Windows 3.1's values */
         SETW(r->eax, 0x005A);
         SETW(r->ebx, 0x0005);
-        SETLO(r->ecx, 3);
+        SETLO(r->ecx, dpmi_cpu_type());
         SETW(r->edx, 0x0870);
         break;
     case 0x0500: {                      /* free memory information (pager.c) */
@@ -1511,8 +1541,10 @@ static void dpmi_call(struct cregs *r)
         break;
     case 0x0E00:                        /* the coprocessor's status (DPMI 1.0) */
         /* Windows 3.1 in a DOS box (DPMIPRB, DOSBox's 387): AX 0034h, a
-         * 387 present, no emulation */
-        SETW(r->eax, 0x0034);
+         * 387 present, no emulation; the same 0034h on a 486, Pentium,
+         * Pentium Pro and Pentium III (TK88, tests/cpuflags.sh: the type
+         * stays 3), 0 without a coprocessor (DOSBox-X's 486 with fpu=false) */
+        SETW(r->eax, have_80x87() ? 0x0034 : 0);
         break;
     case 0x0E01:                        /* set coprocessor emulation: taken */
         break;

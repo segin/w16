@@ -554,6 +554,15 @@ $(DOS)/TK57.EXE: $(B)/tests/start.o $(B)/tests/tk57.o $(B)/tests/tk57s.o tests/a
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/tk57.map file { $(B)/tests/start.o $(B)/tests/tk57.o $(B)/tests/tk57s.o }
 
+# TK88.EXE: the processor and the coprocessor as Windows reports them
+# (GetWinFlags, DPMI 0400h and 0E00h; tk88s.asm, tests/cpuflags.sh)
+dos: $(DOS)/TK88.EXE
+$(B)/tests/tk88.o: tests/apps/tk88ref.h tests/apps/tklog.h
+$(DOS)/TK88.EXE: $(B)/tests/start.o $(B)/tests/tk88.o $(B)/tests/tk88s.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/tk88.map file { $(B)/tests/start.o $(B)/tests/tk88.o $(B)/tests/tk88s.o }
+
 # TK34.EXE: WinOldApCall, KERNEL.151 (tk34s.asm)
 $(B)/tests/tk34.o: tests/apps/tk34ref.h tests/apps/tklog.h
 $(DOS)/TK34.EXE: $(B)/tests/start.o $(B)/tests/tk34.o $(B)/tests/tk34s.o tests/apps/app.lnk tests/apps/tk34.lnk

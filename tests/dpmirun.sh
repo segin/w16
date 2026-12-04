@@ -8,6 +8,8 @@
 #           (C, D), then N (E) and O (G): 16-bit, which EXEC the 16-bit
 #           (F) and 32-bit (H) probe from protected mode; then T, a client
 #           DOS ends in real mode, and U, a 16-bit run after it
+#        1  one box: the probe once as a 16-bit client (A; tests/cpuflags.sh
+#           box-CPU: 1687h's and 0400h's processor type)
 #        g  one box: G16 (tag G), then G32 (tag H): the probe, then a
 #           general protection fault no handler takes; DPGAFT.TXT is
 #           written by the batch file after them (the box went on)
@@ -52,6 +54,9 @@ case $kind in
 p)  logs="A B C D E F G H T U P V" boxes=P
     printf 'DPMIPRB 16 A\r\nDPMIPRB 16 B\r\nDPMIPRB 32 C\r\nDPMIPRB 32 D\r\nDPMIPRB N E\r\nDPMIPRB O G\r\nDPMIPRB T T\r\nDPMIPRB 16 U\r\nDPMIPRB P P\r\nDPMIPRB 16 V\r\nECHO done>DPDONE.TXT\r\n' > "$o/DPP.BAT"
     wait=$wd/DPDONE.TXT ;;
+1)  logs=A boxes=P
+    printf 'DPMIPRB 16 A\r\nECHO done>DPDONE.TXT\r\n' > "$o/DPP.BAT"
+    wait=$wd/DPDONE.TXT ;;
 g)  logs="G H" boxes=P
     printf 'DPMIPRB G16 G\r\nDPMIPRB G32 H\r\nECHO after>DPGAFT.TXT\r\n' > "$o/DPP.BAT"
     wait= ;;
@@ -66,7 +71,7 @@ c)  logs="X Y" boxes="X Y"
 h)  logs="2 1 5 3 4" boxes=P lp=HR
     printf 'HRD 2\r\nHRD 1\r\nHRD 5\r\nHRD 3\r\nHRD 4\r\nECHO done>HRDONE.TXT\r\n' > "$o/DPP.BAT"
     wait=$wd/HRDONE.TXT ;;
-*)  echo "kind: p, g, c, d or h" >&2; exit 2 ;;
+*)  echo "kind: p, 1, g, c, d or h" >&2; exit 2 ;;
 esac
 tl=240
 [ "$kind" = g ] && tl=100           # (nothing to wait for: the box ends)
