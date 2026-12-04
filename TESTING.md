@@ -21,6 +21,7 @@ here depends on that host.
 | `mtools` | hard disk images (MS-DOS 4.00 boots, `tests/86box.sh`) |
 | `p7zip` (optional) | CD images (`tests/staroff.sh`) |
 | `86box`, `86box-roms` (AUR; optional) | the hardware-coprocessor test (`tests/86box-n4.sh`, section 3) |
+| `qemu-system-x86` (optional) | a second emulator, the processor's models and KVM (`tests/qemu.sh`, section 3) |
 
 On Arch: `yay -S openwatcom-v2 nasm python python-pillow noto-fonts dosbox dosbox-x xorg-server-xvfb xdotool imagemagick`.
 
@@ -357,6 +358,23 @@ of `make test`. 86Box's 387 is not exact either: an out-of-range FISTP
 with invalid unmasked stores the integer indefinite, sets no flag and
 does not pop (Intel: nothing stored, the exception raised); a zero divide
 does raise IRQ 13 (ARCHITECTURE.md 9.2).
+
+**A second emulator (optional): QEMU.** `tests/qemu.sh PROGRAM.EXE
+[FILE...]` runs a probe as the Windows shell on QEMU's PC: MS-DOS 4.00
+from `.tools/msdos` with the reference install's HIMEM.SYS on a hard disk
+image (`tools/mkhdd.py`), the reference Windows 3.1 or, with
+`QEMU_TREE=build/w16`, w16's tree, `WIN /3` (`QEMU_MODE=/S`), then
+POWEROFF.COM, which ends QEMU; headless (`-display none`), TK.LOG read
+back from the image. `QEMU_CPU` is QEMU's `-cpu` model (default qemu32;
+pentium, pentium2, Nehalem, host ...), under KVM when `/dev/kvm` can be
+opened and TCG otherwise (`QEMU_ACCEL`); `host` needs KVM, which is how a
+user's virtual machine runs w16. `QEMU_MEM` MB (default 64). A run takes
+seconds. `tests/cpuflags.sh -o DIR MACHINE...` compares TK88's processor
+and coprocessor report (GetWinFlags, DPMI 0400h and 0E00h) on w16's tree
+with 3.1's in both modes, on DOSBox-X cputypes (`486`, `486-nofpu`,
+`pentium_iii` ...), in a DOS box (`box-486`: DPMIPRB, `tests/dpmirun.sh 1`)
+and on QEMU models (`qemu-pentium`, `qemu-host`: skipped without KVM);
+boot-test case `cpuflags`, a part per machine.
 
 Run the boot test from a copy if you will edit the scripts while it runs:
 `cp tests/boottest.sh build/boottest-snapshot.sh && sh build/boottest-snapshot.sh`.

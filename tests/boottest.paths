@@ -44,11 +44,11 @@ kernel/                 kernel k286 k386* kexedir kcmdline
 kernel/                 userk gdik usergdi shellk winoldapk runfrontk dragoffk allw16* tree treealone treek386 w16groups
 kernel/                 faultbox faultrep filecdr nametable strstack rsrchandler selfload appexit lastexit odstring
 kernel/                 exitexec pestart wpregs mdistyle win32s w32m w32sbig w32s7zip w32fault bigmem fp286 gpuser toolhelp dosxaudit
-kernel/                 win386tree win386pad win386plain missingdll runpe runassoc dlgfocus staroff atm
+kernel/                 win386tree win386pad win386plain missingdll runpe runassoc dlgfocus staroff atm cpuflags
 
 # the DOS extender, WIN.COM, the task switcher
-dosx/                   dosx* allw16* k386all bigmem kcmdline tree treealone msvccl
-win/                    wincom* allw16* k386all lastexit exitexec tree treealone win386plain
+dosx/                   dosx* allw16* k386all bigmem kcmdline tree treealone msvccl cpuflags
+win/                    wincom* allw16* k386all lastexit exitexec tree treealone win386plain cpuflags
 swap/                   =build/dos/WSWAP.EXE =build/dos/DSWAP.EXE swap* dswapfail woados* wincomswap bigmem alttabdos
 
 # USER: its own cases and the screens it draws
@@ -115,13 +115,13 @@ ole/olesvr/             =build/dos/OLESVR.DLL olesvr
 
 # 386 Enhanced mode
 win386/                 =build/win386/WIN386.EXE win386* k386* dosx* vsd vdmad memsvc vmprobe msvc* cvdos msquery
-win386/                 faultbox bigmem vmtasksoak vmtaskinst alttabdos exittree installers win32s atm acroread w32m w32sbig w32s7zip w32fault
+win386/                 faultbox bigmem vmtasksoak vmtaskinst alttabdos exittree installers win32s atm acroread w32m w32sbig w32s7zip w32fault cpuflags
 winoa386/               =build/dos/WINOA386.MOD win386woa win386woamenu win386dos* win386switch win386two win386exitbox cvdos alttabdos
 tests/scripts/input/dosbox386m*.txt win386woamenu
 tests/scripts/input/dosbox386font.txt win386woamenu
 tests/scripts/input/dosbox386gfx.txt win386woamenu
 winoldap/               =build/dos/WINOLDAP.MOD winoldap* woa* dswapfail swap* kbdwoados vgawoados sysdrvwoados alttabdos winprompt
-win87em/                =build/dos/WIN87EM.DLL fp286 acroread atm
+win87em/                =build/dos/WIN87EM.DLL fp286 acroread atm cpuflags
 
 # the harness: what every case runs
 tests/dropin.sh         *
