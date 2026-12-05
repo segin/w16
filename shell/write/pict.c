@@ -52,7 +52,8 @@ BOOL pict_read(DWORD cp, DWORD cpLim, PICT *p)
     if (!p->my)
         p->my = 1000;
     p->cpData = cp + (WORD)rd(cp + 30, 2);
-    p->cbData = cpLim - p->cpData;
+    /* a header that claims more than the paragraph: no data */
+    p->cbData = p->cpData <= cpLim ? cpLim - p->cpData : 0;
     if (p->mm == 0xE3) {
         p->kind = PK_BITMAP;
         doc_get(&g_doc, cp + 16, (char FAR *)&p->bm, 14);
@@ -79,7 +80,14 @@ BOOL pict_read(DWORD cp, DWORD cpLim, PICT *p)
                     p->kind = PK_OBITMAP;
                 p->cpData = c + 12;
                 p->cbData = rd(c + 8, 4);
-                if (p->kind == PK_MF) {
+                /* never past the paragraph */
+                if (p->cpData > cpLim)
+                    p->cbData = 0;
+                else if (p->cbData > cpLim - p->cpData)
+                    p->cbData = cpLim - p->cpData;
+                if (p->kind == PK_MF && p->cbData < 8)
+                    p->cbData = 0;
+                if (p->kind == PK_MF && p->cbData) {
                     p->mfMM = (int)rd(p->cpData, 2);
                     p->xExt = (int)rd(p->cpData + 2, 2);
                     p->yExt = (int)rd(p->cpData + 4, 2);
@@ -100,7 +108,7 @@ BOOL pict_read(DWORD cp, DWORD cpLim, PICT *p)
             } else {
                 n = rd(c, 4);           /* linked: network name (UNVERIFIED) */
                 c += 4 + n;
-                c += 4;                 /* link update options (UNVERIFIED) */
+                c += 8;                 /* DWORD 0, the update option (OLECLI's stream) */
             }
             if (rd(c, 4) != 0x0501)
                 return TRUE;
@@ -121,20 +129,41 @@ static HGLOBAL data_block(const PICT *p)
 {
     HMEM m;
     DWORD o;
-    char buf[256];
     m.h = NULL;
     m.p = NULL;
     m.size = 0;
     if (!p->cbData || !hm_resize(&m, p->cbData))
         return NULL;
+    /* straight into the block, a 64K piece at a time */
     for (o = 0; o < p->cbData;) {
-        WORD k = (WORD)(p->cbData - o > sizeof buf ? sizeof buf : p->cbData - o);
-        doc_get(&g_doc, p->cpData + o, buf, k);
-        hm_put(&m, o, buf, k);
+        WORD k = hm_span(o, p->cbData - o);
+        doc_get(&g_doc, p->cpData + o, (char FAR *)hm_ptr(&m, o), k);
         o += k;
     }
     GlobalUnlock(m.h);
     return m.h;
+}
+
+/* a packed DIB that holds what its header says (header, colour table,
+   bits) within its n bytes; *ncol its colours. A damaged one is drawn as
+   a frame, never read past its end. */
+static BOOL dib_fits(const BITMAPINFOHEADER FAR *bi, DWORD n, DWORD *ncol)
+{
+    DWORD bits, row;
+    WORD bpp;
+    if (n < sizeof(BITMAPINFOHEADER) || bi->biSize < sizeof(BITMAPINFOHEADER) || bi->biSize > n)
+        return FALSE;
+    bpp = bi->biBitCount;
+    if ((bpp != 1 && bpp != 4 && bpp != 8 && bpp != 24) || bi->biPlanes != 1 ||
+        bi->biWidth <= 0 || bi->biWidth > 32767 || bi->biHeight <= 0 || bi->biHeight > 32767)
+        return FALSE;
+    *ncol = bi->biClrUsed ? bi->biClrUsed : bpp <= 8 ? 1UL << bpp : 0;
+    if (*ncol > 256)
+        return FALSE;
+    row = ((DWORD)bi->biWidth * bpp + 31) / 32 * 4;
+    /* compressed bits: as many as the header says */
+    bits = bi->biCompression == BI_RGB ? row * (DWORD)bi->biHeight : bi->biSizeImage;
+    return bits <= n && bi->biSize + *ncol * 4 <= n - bits;
 }
 
 void pict_draw(HDC dc, const PICT *p, int x, int y, int w, int h)
@@ -146,11 +175,14 @@ void pict_draw(HDC dc, const PICT *p, int x, int y, int w, int h)
             HMETAFILE mf = SetMetaFileBits(g);
             if (mf) {
                 int save = SaveDC(dc);
+                /* clipped to its frame, in device units while they are
+                   the DC's: in the metafile's own mode logical
+                   coordinates may grow upwards (MM_HIMETRIC) */
+                IntersectClipRect(dc, x, y, x + w, y + h);
                 SetMapMode(dc, p->mfMM ? p->mfMM : MM_ANISOTROPIC);
                 SetViewportOrg(dc, x, y);
                 if (p->mfMM == MM_ANISOTROPIC || p->mfMM == MM_ISOTROPIC || !p->mfMM)
                     SetViewportExt(dc, w, h);
-                IntersectClipRect(dc, 0, 0, 0x7FFF, 0x7FFF);
                 PlayMetaFile(dc, mf);
                 RestoreDC(dc, save);
                 DeleteMetaFile(mf);     /* frees g too */
@@ -159,28 +191,38 @@ void pict_draw(HDC dc, const PICT *p, int x, int y, int w, int h)
             }
         } else if (p->kind == PK_DIB) {
             BITMAPINFOHEADER FAR *bi = (BITMAPINFOHEADER FAR *)GlobalLock(g);
-            int ncol = bi->biClrUsed ? (int)bi->biClrUsed :
-                       bi->biBitCount <= 8 ? 1 << bi->biBitCount : 0;
-            StretchDIBits(dc, x, y, w, h, 0, 0, (int)bi->biWidth, (int)bi->biHeight,
-                          (BYTE FAR *)bi + bi->biSize + ncol * sizeof(RGBQUAD),
-                          (BITMAPINFO FAR *)bi, DIB_RGB_COLORS, SRCCOPY);
-            GlobalUnlock(g);
-            done = TRUE;
-        } else if (p->kind == PK_BITMAP) {
-            BYTE FAR *bits = (BYTE FAR *)GlobalLock(g);
-            HBITMAP bm = CreateBitmap(p->bm.bmWidth, p->bm.bmHeight, p->bm.bmPlanes,
-                                      p->bm.bmBitsPixel, bits);
-            if (bm) {
-                HDC mdc = CreateCompatibleDC(dc);
-                HBITMAP old = SelectObject(mdc, bm);
-                SetStretchBltMode(dc, COLORONCOLOR);
-                StretchBlt(dc, x, y, w, h, mdc, 0, 0, p->bm.bmWidth, p->bm.bmHeight, SRCCOPY);
-                SelectObject(mdc, old);
-                DeleteDC(mdc);
-                DeleteObject(bm);
+            DWORD ncol;
+            if (bi && dib_fits(bi, p->cbData, &ncol)) {
+                StretchDIBits(dc, x, y, w, h, 0, 0, (int)bi->biWidth, (int)bi->biHeight,
+                              (BYTE FAR *)bi + (WORD)bi->biSize + (WORD)ncol * sizeof(RGBQUAD),
+                              (BITMAPINFO FAR *)bi, DIB_RGB_COLORS, SRCCOPY);
                 done = TRUE;
             }
-            GlobalUnlock(g);
+            if (bi)
+                GlobalUnlock(g);
+        } else if (p->kind == PK_BITMAP) {
+            BYTE FAR *bits = (BYTE FAR *)GlobalLock(g);
+            /* the bits CreateBitmap reads (rows of whole words) must be
+               there */
+            DWORD need = ((DWORD)(WORD)p->bm.bmWidth * p->bm.bmBitsPixel + 15) / 16 * 2 *
+                         (WORD)p->bm.bmHeight * p->bm.bmPlanes;
+            HBITMAP bm = bits && p->bm.bmWidth > 0 && p->bm.bmHeight > 0 && need <= p->cbData ?
+                         CreateBitmap(p->bm.bmWidth, p->bm.bmHeight, p->bm.bmPlanes,
+                                      p->bm.bmBitsPixel, bits) : NULL;
+            if (bm) {
+                HDC mdc = CreateCompatibleDC(dc);
+                if (mdc) {
+                    HBITMAP old = SelectObject(mdc, bm);
+                    SetStretchBltMode(dc, COLORONCOLOR);
+                    StretchBlt(dc, x, y, w, h, mdc, 0, 0, p->bm.bmWidth, p->bm.bmHeight, SRCCOPY);
+                    SelectObject(mdc, old);
+                    DeleteDC(mdc);
+                    done = TRUE;
+                }
+                DeleteObject(bm);
+            }
+            if (bits)
+                GlobalUnlock(g);
         }
         if (g)
             GlobalFree(g);

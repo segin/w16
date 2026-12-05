@@ -82,14 +82,18 @@ static int dragKind, dragTab, dragPos;
 static BOOL dragGone;
 static int pressX, pressY;              /* where the button went down */
 
+/* the display's pixels an inch (96 on VGA, where the positions above
+   were seen), as the text is laid out (view.c) */
+static int rdpi = 96;
+
 static int px(long tw)
 {
     /* on the cm scale a centimetre is its 38 pixels (two of 19), so the
        marks sit on it (WR38: the right indent at 8644 twips 579 pixels in,
        not 576) */
     if (g_cm)
-        return RL_X0 + MulDiv((int)tw, 2 * MulDiv(96, 50, 254), 567);
-    return RL_X0 + (int)((tw * 96 + (tw >= 0 ? 720 : -720)) / 1440);
+        return RL_X0 + MulDiv((int)tw, 2 * MulDiv(rdpi, 50, 254), 567);
+    return RL_X0 + (int)((tw * rdpi + (tw >= 0 ? 720 : -720)) / 1440);
 }
 
 static void state_now(RSTATE *s)
@@ -157,7 +161,7 @@ static void scale(HDC dc, int right)
         if (g_cm) {
             /* halves of a centimetre, each a whole number of pixels (WR26
                S4: 19 at 96 dpi, the 4 cm tick 152 pixels in) */
-            x = RL_X0 + (int)(k * MulDiv(96, 50, 254));
+            x = RL_X0 + (int)(k * MulDiv(rdpi, 50, 254));
             top = k % 2 ? RL_SCALE + 4 : RL_SCALE;
         } else {
             x = px(k * 180);
@@ -219,7 +223,10 @@ static void paint(HWND w)
     if (!(drag && dragKind == MK_FIRST))
         mark(dc, MK_FIRST, px(s.first));
     if (drag && !dragGone) {
+        /* a tab dragged or set shows its kind: decimal ones too */
         kind = dragKind;
+        if (kind >= MK_TAB)
+            kind = (dragTab >= 0 ? s.tab[dragTab].jc : tabJc) == 3 ? MK_DECTAB : MK_TAB;
         mark(dc, kind, px(dragPos));
         PatBlt(dc, px(dragPos) - 6, RL_MARKY, RL_MARKW, RL_MARKH, DSTINVERT);
     }
@@ -241,8 +248,8 @@ void ruler_update(void)
 
 static int snap(int x)
 {
-    long tw = g_cm ? (long)(x - RL_X0) * 567 / (2 * MulDiv(96, 50, 254))
-                   : (long)(x - RL_X0) * 1440 / 96;
+    long tw = g_cm ? (long)(x - RL_X0) * 567 / (2 * MulDiv(rdpi, 50, 254))
+                   : (long)(x - RL_X0) * 1440 / rdpi;
     if (tw < 0)
         tw = 0;
     /* to the nearest 1/16 inch (WR26), or 1/8 cm, the twips cut (WR38:
@@ -451,6 +458,14 @@ static void move(HWND w, int x, int y)
 LRESULT FAR PASCAL __export RulerWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg) {
+    case WM_CREATE: {
+        HDC dc = GetDC(w);
+        rdpi = GetDeviceCaps(dc, LOGPIXELSX);
+        ReleaseDC(w, dc);
+        if (rdpi <= 0)
+            rdpi = 96;
+        return 0;
+    }
     case WM_PAINT:
         paint(w);
         return 0;

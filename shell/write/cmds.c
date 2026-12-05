@@ -20,6 +20,7 @@
 
 static DOC undoDoc;
 static WORD undoKind;                   /* 0: nothing to undo */
+#define UNDO_UNNAMED 1                  /* IDS_UNDO's own ID: a kind the item does not name */
 static DWORD undoFirst, undoLim;
 static BOOL typingRun;
 
@@ -62,6 +63,7 @@ void cmd_undo(void)
     undoDoc = t;
     g_doc.dirty = TRUE;
     typingRun = FALSE;
+    ole_undone();                       /* objects the swap changed */
     g_selFirst = g_selLim = 0;
     view_changed(0);
     view_select(undoFirst, undoLim, TRUE);
@@ -153,7 +155,7 @@ static ATOM32 chp_apply(DOC *d, ATOM32 a, WORD id)
 }
 
 static WORD font_ftc;
-static BYTE font_hps;
+static BYTE font_hps, font_bold, font_italic;
 
 static ATOM32 chp_setfont(DOC *d, ATOM32 a, WORD unused)
 {
@@ -163,6 +165,10 @@ static ATOM32 chp_setfont(DOC *d, ATOM32 a, WORD unused)
     c.ftc = font_ftc;
     if (font_hps)
         c.hps = font_hps;
+    /* the Font Style chosen too (3.1, probed: Bold there makes the text
+       bold) */
+    c.bold = font_bold;
+    c.italic = font_italic;
     c.b0 = 0;
     return chp_atom(d, &c);
 }
@@ -256,6 +262,9 @@ void pap_apply(void (*fn)(PAPX *, WORD), WORD arg, WORD how)
                stay (they belong to the document; UNVERIFIED) */
             PAPX q;
             pap_default(&q);
+            /* what the paragraph is stays: a picture, a running head */
+            q.rhc = p.rhc;
+            q.fGraphics = p.fGraphics;
             q.ntabs = p.ntabs;
             m_cpy(q.tab, p.tab, sizeof q.tab);
             para_set(&g_doc, i, pap_atom(&g_doc, &q));
@@ -302,7 +311,9 @@ void cmd_para_how(WORD id, WORD how)
 
 BOOL parse_measure(const char *s, long *tw, BOOL allowNeg)
 {
-    long whole = 0, frac = 0, div = 1, unit = 1440;
+    /* a number without a unit is in Page Layout's unit (3.1, probed: "1"
+       in Indents after Page Layout's cm is 567 twips) */
+    long whole = 0, frac = 0, div = 1, unit = g_cm ? 567 : 1440;
     BOOL neg = FALSE, any = FALSE;
     while (*s == ' ')
         s++;
@@ -311,7 +322,8 @@ BOOL parse_measure(const char *s, long *tw, BOOL allowNeg)
         s++;
     }
     for (; *s >= '0' && *s <= '9'; s++, any = TRUE)
-        whole = whole * 10 + (*s - '0');
+        if (whole <= 32767)             /* beyond it no measure fits anyway */
+            whole = whole * 10 + (*s - '0');
     if (*s == '.')
         for (s++; *s >= '0' && *s <= '9'; s++, any = TRUE)
             if (div < 10000) {
@@ -338,7 +350,13 @@ BOOL parse_measure(const char *s, long *tw, BOOL allowNeg)
         return FALSE;
     /* centimetres go up to the next twip (WR26: 3.17 cm 1798, 2.54 cm
        1441); others to the nearest (UNVERIFIED) */
+    if (whole > 32767)
+        return FALSE;
     *tw = whole * unit + (frac * unit + (unit == 567 ? div - 1 : div / 2)) / div;
+    /* the file keeps measures in 16 bits: beyond, "not in expected
+       range" */
+    if (*tw > 32767)
+        return FALSE;
     if (neg) {
         if (!allowNeg)
             return FALSE;
@@ -698,6 +716,26 @@ static char findWhat[256], replWith[256];  /* the original's bound: 255 (IDS 122
 static BOOL matchWord, matchCase;
 static HWND findDlg;
 
+static char findUp[256];                /* findWhat in capitals (Match Case off) */
+
+static void find_prep(void)
+{
+    s_cpy(findUp, findWhat, sizeof findUp);
+    AnsiUpper(findUp);
+}
+
+/* text Find may look at: not a picture's bytes, nor a running head the
+   document's view does not show */
+static BOOL searchable(DWORD cp)
+{
+    DWORD f, l;
+    ATOM32 a;
+    PAPX p;
+    para_at(&g_doc, cp, &f, &l, &a);
+    pap_decode(&g_doc, a, &p);
+    return !p.fGraphics && (hf_mode() || !(p.rhc & 6));
+}
+
 static BOOL match_at(DWORD cp, int n)
 {
     int i;
@@ -705,7 +743,7 @@ static BOOL match_at(DWORD cp, int n)
         char a = (char)doc_ch(&g_doc, cp + i), b = findWhat[i];
         if (!matchCase) {
             a = (char)(DWORD)AnsiUpper((LPSTR)(DWORD)(BYTE)a);
-            b = (char)(DWORD)AnsiUpper((LPSTR)(DWORD)(BYTE)b);
+            b = findUp[i];
         }
         if (a != b)
             return FALSE;
@@ -716,7 +754,7 @@ static BOOL match_at(DWORD cp, int n)
         if (cp + n < g_doc.cpMac && IsCharAlphaNumeric(doc_ch(&g_doc, cp + n)))
             return FALSE;
     }
-    return TRUE;
+    return n > 0 && searchable(cp) && searchable(cp + n - 1);
 }
 
 static BOOL find_next(void)
@@ -725,6 +763,7 @@ static BOOL find_next(void)
     DWORD cp, start = g_selLim;
     if (!n)
         return FALSE;
+    find_prep();
     for (cp = start; cp + n <= g_doc.cpMac; cp++)
         if (match_at(cp, n)) {
             view_select(cp, cp + n, TRUE);
@@ -748,12 +787,13 @@ static void read_find(HWND d)
     matchCase = IsDlgButtonChecked(d, 6);
 }
 
-static void replace_sel_text(void)
+static void replace_sel_text(BOOL undo)
 {
     CHPX c;
     ATOM32 a;
     DWORD cp = g_selFirst;
-    undo_save(IDS_EDITING);
+    if (undo)
+        undo_save(IDS_EDITING);
     sel_props(&c);
     a = chp_atom(&g_doc, &c);
     doc_delete(&g_doc, g_selFirst, g_selLim - g_selFirst);
@@ -781,14 +821,18 @@ BOOL CALLBACK __export FindDlgProc(HWND d, UINT msg, WPARAM wp, LPARAM lp)
             return TRUE;
         case 9:                         /* Replace */
             read_find(d);
-            if (g_selLim - g_selFirst == (DWORD)s_len(findWhat) &&
+            find_prep();
+            if (findWhat[0] && g_selLim - g_selFirst == (DWORD)s_len(findWhat) &&
                 match_at(g_selFirst, s_len(findWhat)))
-                replace_sel_text();
+                replace_sel_text(TRUE);
             find_next();
             return TRUE;
         case 4: {                       /* Replace All */
+            /* one Undo takes back every replacement (3.1, probed), and
+               names no kind */
             DWORD n = 0;
             read_find(d);
+            find_prep();
             g_selFirst = g_selLim = 0;
             for (;;) {
                 int k = s_len(findWhat);
@@ -803,7 +847,9 @@ BOOL CALLBACK __export FindDlgProc(HWND d, UINT msg, WPARAM wp, LPARAM lp)
                     }
                 if (!hit)
                     break;
-                replace_sel_text();
+                if (!n)
+                    undo_save(UNDO_UNNAMED);
+                replace_sel_text(FALSE);
                 n++;
             }
             if (!n)
@@ -889,6 +935,8 @@ void cmd_fonts(void)
         return;
     font_ftc = font_code(&g_doc, lf.lfFaceName, (BYTE)(lf.lfPitchAndFamily & 0xF0));
     font_hps = (BYTE)(cf.iPointSize / 5);
+    font_bold = lf.lfWeight >= FW_SEMIBOLD;
+    font_italic = lf.lfItalic != 0;
     apply_chp(chp_setfont, 0);
 }
 
@@ -913,6 +961,10 @@ void cmd_cut_copy(BOOL cut)
         m.h = h;
         m.p = (BYTE FAR *)GlobalLock(h);
         m.size = n + 1;
+        if (!m.p) {
+            GlobalFree(h);
+            return;
+        }
         {
             DWORD o;
             char buf[256];
@@ -927,7 +979,8 @@ void cmd_cut_copy(BOOL cut)
     }
     if (OpenClipboard(g_frame)) {
         EmptyClipboard();
-        SetClipboardData(CF_TEXT, h);
+        if (!SetClipboardData(CF_TEXT, h))
+            GlobalFree(h);
         CloseClipboard();
     } else {
         GlobalFree(h);
@@ -941,7 +994,6 @@ void cmd_cut_copy(BOOL cut)
 
 void cmd_paste(void)
 {
-    HGLOBAL h;
     /* after a paste the caret stays off until it blinks, unless the
        window scrolled (pictures: WR16, WR17; text UNVERIFIED) */
     view_caret_defer();
@@ -952,6 +1004,14 @@ void cmd_paste(void)
         undo_save(IDS_EDITING);
     if (ole_paste())
         return;
+    cmd_paste_text();
+}
+
+/* the clipboard's text at the selection (Paste, and Paste Special's
+   "Text" even with an object there too) */
+void cmd_paste_text(void)
+{
+    HGLOBAL h;
     if (!OpenClipboard(g_frame))
         return;
     h = GetClipboardData(CF_TEXT);
@@ -960,29 +1020,35 @@ void cmd_paste(void)
         DWORD n = 0, size = GlobalSize(h);
         CHPX c;
         ATOM32 a;
-        DWORD cp = g_selFirst;
-        undo_save(IDS_EDITING);
+        DWORD cp = g_selFirst, o;
         m.h = h;
         m.p = (BYTE FAR *)GlobalLock(h);
         m.size = size;
+        if (!m.p) {
+            CloseClipboard();
+            return;
+        }
+        undo_save(IDS_EDITING);
         while (n < size && *hm_ptr(&m, n))
             n++;
         sel_props(&c);
         a = chp_atom(&g_doc, &c);
         if (g_selLim > g_selFirst)
             doc_delete(&g_doc, g_selFirst, g_selLim - g_selFirst);
-        {
-            DWORD o;
+        for (o = 0; o < n;) {
             char buf[256];
-            for (o = 0; o < n;) {
-                WORD k = (WORD)(n - o > sizeof buf ? sizeof buf : n - o);
-                hm_get(&m, o, buf, k);
-                doc_insert(&g_doc, cp + o, buf, k, a);
-                o += k;
-            }
+            WORD k = (WORD)(n - o > sizeof buf ? sizeof buf : n - o);
+            hm_get(&m, o, buf, k);
+            /* a CR LF stays in one piece: doc_insert finds the paragraph
+               mark only whole */
+            if (k > 1 && o + k < n && buf[k - 1] == '\r')
+                k--;
+            if (!doc_insert(&g_doc, cp + o, buf, k, a))
+                break;                  /* out of memory: what is in stays */
+            o += k;
         }
         GlobalUnlock(h);
-        g_selFirst = g_selLim = cp + n;
+        g_selFirst = g_selLim = cp + o;
         view_changed(cp);
     }
     CloseClipboard();
@@ -1021,15 +1087,18 @@ void menu_update(HMENU m)
                    IsClipboardFormatAvailable(CF_DIB) || IsClipboardFormatAvailable(CF_METAFILEPICT)
                    ? MF_ENABLED : MF_GRAYED);
     {
+        /* with nothing to undo, and after Replace All, the item names no
+           kind: "&Undo   <tab>Ctrl+Z" (3.1, probed: after New, grayed;
+           after Replace All) */
         char s[64], k[24];
-        if (undoKind) {
-            load_str(IDS_UNDO, s, sizeof s);
+        load_str(IDS_UNDO, s, sizeof s);
+        if (undoKind && undoKind != UNDO_UNNAMED) {
             load_str(undoKind, k, sizeof k);
             s_cat(s, k, sizeof s);
-            load_str(IDS_UNDOKEY, k, sizeof k);     /* "  \tCtrl+Z" */
-            s_cat(s, k, sizeof s);
-            ModifyMenu(m, IDM_UNDO, MF_BYCOMMAND | MF_STRING, IDM_UNDO, s);
         }
+        load_str(IDS_UNDOKEY, k, sizeof k);     /* "  \tCtrl+Z" */
+        s_cat(s, k, sizeof s);
+        ModifyMenu(m, IDM_UNDO, MF_BYCOMMAND | MF_STRING, IDM_UNDO, s);
         EnableMenuItem(m, IDM_UNDO, undoKind ? MF_ENABLED : MF_GRAYED);
     }
     /* a picture on the clipboard (WR28 E1) */

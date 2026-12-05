@@ -82,15 +82,27 @@ static BOOL ask_save(void)
     return TRUE;
 }
 
+/* g_doc is another document now: the objects, Undo and the view start
+   again. While the old objects are let go (their servers may keep OLECLI
+   waiting, ole_done) nothing is drawn from the view laid out for the
+   old text; the view's reset repaints. */
+static void doc_switched(void)
+{
+    BOOL hold = g_holdPaint;
+    g_holdPaint = TRUE;
+    ole_init();
+    g_holdPaint = hold;
+    undo_clear();
+    view_reset();
+}
+
 static void new_doc(void)
 {
     doc_new(&g_doc);
     saveFormat = FMT_WRI;
     g_path[0] = 0;
     set_title();
-    ole_init();
-    undo_clear();
-    view_reset();
+    doc_switched();
 }
 
 /* the convert prompt for files that are not Write's: Convert (IDOK),
@@ -126,10 +138,16 @@ BOOL CALLBACK __export ConvertDlgProc(HWND d, UINT msg, WPARAM wp, LPARAM lp)
     return FALSE;
 }
 
+/* a document being read: the one shown stays whole until it is in (a
+   message box or the convert prompt meanwhile repaints the window) */
+static DOC loaded;
+
 static BOOL open_path(LPCSTR path)
 {
     BOOL isText;
-    int r = doc_load(&g_doc, path, &isText);
+    int r;
+    m_set(&loaded, 0, sizeof loaded);
+    r = doc_load(&loaded, path, &isText);
     saveFormat = FMT_WRI;
     if (r == LOAD_NOTWRI) {
         FARPROC fp = MakeProcInstance((FARPROC)ConvertDlgProc, g_hinst);
@@ -141,21 +159,20 @@ static BOOL open_path(LPCSTR path)
         FreeProcInstance(fp);
         if (a == IDCANCEL)
             return FALSE;
-        r = doc_load_text(&g_doc, path);
+        r = doc_load_text(&loaded, path);
         saveFormat = FMT_TEXT;
         /* UNVERIFIED: Convert treats the text as OEM (ANSI after) */
     }
-    if (r == LOAD_NOFILE) {
-        msgbox(g_frame, IDS_NOTFOUNDFILE, path, MB_OK | MB_ICONEXCLAMATION);
-        doc_init(&g_doc);
-        return FALSE;
-    }
     if (r != LOAD_OK) {
-        msgbox(g_frame, r == LOAD_CORRUPT ? IDS_CORRUPT : IDS_NOMEMORY, path,
-               MB_OK | MB_ICONEXCLAMATION);
-        doc_init(&g_doc);
+        /* the callers make a new document afterwards */
+        doc_free(&loaded);
+        msgbox(g_frame, r == LOAD_NOFILE ? IDS_NOTFOUNDFILE : r == LOAD_CORRUPT ? IDS_CORRUPT : IDS_NOMEMORY,
+               path, MB_OK | MB_ICONEXCLAMATION);
         return FALSE;
     }
+    doc_free(&g_doc);
+    g_doc = loaded;
+    m_set(&loaded, 0, sizeof loaded);
     {
         OFSTRUCT of;
         if (OpenFile(path, &of, OF_EXIST | OF_READ) != HFILE_ERROR)
@@ -165,9 +182,7 @@ static BOOL open_path(LPCSTR path)
         AnsiUpper(g_path);
     }
     set_title();
-    ole_init();
-    undo_clear();
-    view_reset();
+    doc_switched();
     return TRUE;
 }
 
@@ -275,44 +290,43 @@ static BOOL file_dialog(BOOL save, char *path)
     return ok;
 }
 
+/* the old file becomes name.BKP (UNVERIFIED: the original's backup
+   naming for .WRI); not when the document is saved as that .BKP itself */
+static void make_backup(LPCSTR path)
+{
+    char bkp[PATH_MAX_DOS], from[PATH_MAX_DOS];
+    int i, dot = -1;
+    OFSTRUCT of;
+    s_cpy(bkp, path, sizeof bkp);
+    for (i = 0; bkp[i]; i++)
+        if (bkp[i] == '.')
+            dot = i;
+        else if (bkp[i] == '\\')
+            dot = -1;
+    if (dot >= 0)
+        bkp[dot] = 0;
+    s_cat(bkp, ".BKP", sizeof bkp);
+    OpenFile(path, &of, OF_PARSE);
+    s_cpy(from, of.szPathName, sizeof from);
+    OpenFile(bkp, &of, OF_PARSE);
+    if (!s_icmp(from, of.szPathName))
+        return;
+    s_cpy(bkp, of.szPathName, sizeof bkp);
+    OpenFile(bkp, &of, OF_DELETE);
+    /* DOS rename (AH=56h) through the file system: KERNEL has no rename
+       call; DOS3Call is the documented way */
+    if (OpenFile(from, &of, OF_EXIST) != HFILE_ERROR)
+        dos_rename(of.szPathName, bkp);
+}
+
 static BOOL save_to(LPCSTR path)
 {
     int fmt = saveFormat;
     if (fmt == FMT_WORDTXT)
         fmt = FMT_TEXT;                 /* the text alone (WR23) */
-    if (g_backup) {
-        /* the old file becomes name.BKP (UNVERIFIED: the original's
-           backup naming for .WRI) */
-        char bkp[PATH_MAX_DOS];
-        int i, dot = -1;
-        OFSTRUCT of;
-        s_cpy(bkp, path, sizeof bkp);
-        for (i = 0; bkp[i]; i++)
-            if (bkp[i] == '.')
-                dot = i;
-            else if (bkp[i] == '\\')
-                dot = -1;
-        if (dot >= 0)
-            bkp[dot] = 0;
-        s_cat(bkp, ".BKP", sizeof bkp);
-        OpenFile(bkp, &of, OF_DELETE);
-        {
-            /* DOS rename (AH=56h) through the file system: KERNEL has no
-               rename call; DOS3Call is the documented way */
-            HFILE f = OpenFile(path, &of, OF_EXIST);
-            if (f != HFILE_ERROR) {
-                char from[PATH_MAX_DOS];
-                s_cpy(from, of.szPathName, sizeof from);
-                OpenFile(bkp, &of, OF_PARSE);
-                {
-                    extern void dos_rename(LPCSTR from, LPCSTR to);
-                    dos_rename(from, of.szPathName);
-                }
-            }
-        }
-    }
     /* pictures and objects: 3.0 Write leaves out objects, the other
-       formats pictures, each after asking (strings 8233, 8234; WR35) */
+       formats pictures, each after asking (strings 8233, 8234; WR35);
+       the old file is kept as the backup only once the save goes ahead */
     if (fmt != FMT_WRI && doc_has_pictures(&g_doc)) {
         DOC c;
         BOOL ok;
@@ -323,6 +337,8 @@ static BOOL save_to(LPCSTR path)
             msgbox(g_frame, IDS_NOMEMORY, NULL, MB_OK | MB_ICONEXCLAMATION);
             return FALSE;
         }
+        if (g_backup)
+            make_backup(path);
         doc_strip_pictures(&c);
         ok = doc_save(&c, path, fmt == FMT_WRI30 ? FMT_WRI : fmt);
         doc_free(&c);
@@ -332,6 +348,8 @@ static BOOL save_to(LPCSTR path)
     }
     if (fmt == FMT_WRI30)
         fmt = FMT_WRI;
+    if (g_backup)
+        make_backup(path);
     if (!doc_save(&g_doc, path, fmt)) {
         msgbox(g_frame, IDS_CANTSAVE, path, MB_OK | MB_ICONEXCLAMATION);
         return FALSE;
@@ -358,6 +376,10 @@ static void help(UINT cmd, DWORD data)
 static LRESULT command(HWND w, WORD id)
 {
     char path[PATH_MAX_DOS];
+    /* nothing while OLECLI is waiting for a server (ole.c): the command
+       could free what the wait is about */
+    if (ole_waiting())
+        return 0;
     if (ole_verb(id))                   /* the Edit menu's object verbs */
         return 0;
     /* files are handled with the document, not a running head being
@@ -550,18 +572,33 @@ LRESULT FAR PASCAL __export FrameWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         char path[PATH_MAX_DOS];
         DragQueryFile((HDROP)wp, 0, path, sizeof path);
         DragFinish((HDROP)wp);
+        if (ole_waiting())
+            return 0;
+        /* as Open: a running head being edited goes back first */
+        if (hf_mode())
+            SendMessage(hf_dialog(), WM_COMMAND, IDOK, 0);
         if (ask_save() && !open_path(path))
             new_doc();
         return 0;
     }
     case WM_CLOSE:
+        if (ole_waiting())
+            return 0;
         if (hf_mode())
             SendMessage(hf_dialog(), WM_COMMAND, IDOK, 0);
         if (ask_save())
             DestroyWindow(w);
         return 0;
     case WM_QUERYENDSESSION:
+        if (ole_waiting())
+            return FALSE;
+        /* the document with its running heads is what is asked about */
+        if (hf_mode())
+            SendMessage(hf_dialog(), WM_COMMAND, IDOK, 0);
         return ask_save();
+    case WM_DEVMODECHANGE:              /* a printer's settings (Control Panel) */
+        view_fonts_changed();
+        return 0;
     case WM_USER + 1:                   /* ole.c: an object changed */
         ole_notify(wp, lp);
         return 0;
