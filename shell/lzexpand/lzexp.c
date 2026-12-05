@@ -11,6 +11,7 @@
  * lzexpand.h) and what it does at the end of the data and with matches
  * longer than COMPRESS writes, LZCopy's results.
  */
+#include <string.h>                     /* _fmemcpy, _fmemset: inline (-oi) */
 #include "lzexpand.h"
 
 static HGLOBAL slots[LZ_SLOTS];         /* the compressed files open */
@@ -35,9 +36,7 @@ static long hdr_size(const BYTE FAR *h)
 /* ---- the decoder ---- */
 static void dec_reset(LZS FAR *s)
 {
-    WORD i;
-    for (i = 0; i < RING; i++)
-        s->ring[i] = ' ';
+    _fmemset(s->ring, ' ', RING);
     s->count = 0;
     s->passA = 0;
     s->rpos = RING_START;
@@ -78,6 +77,9 @@ static int getb(LZS FAR *s)
     return s->inp[s->inpos++];
 }
 
+/* getb without the call while the buffer holds bytes */
+#define GETB(s) ((s)->inpos < (s)->inlen ? (int)(s)->inp[(s)->inpos++] : getb(s))
+
 /* read the next item into s->pend: 0, or IT_END at the end of the data
    before an item, IT_CUT inside a match */
 #define IT_END 1
@@ -88,20 +90,20 @@ static int item(LZS FAR *s)
     if (s->pend)
         return 0;
     if (s->nflags == 0) {
-        b = getb(s);
+        b = GETB(s);
         if (b < 0)
             return IT_END;
         s->flags = (BYTE)b;
         s->nflags = 8;
     }
-    b = getb(s);
+    b = GETB(s);
     if (b < 0)
         return IT_END;
     if (s->flags & 1) {
         s->plen = 1;
         s->plit = (BYTE)b;
     } else {
-        hi = getb(s);
+        hi = GETB(s);
         if (hi < 0)
             return IT_CUT;
         s->plen = (BYTE)((hi & 15) + 3);
@@ -116,24 +118,39 @@ static int item(LZS FAR *s)
 /* put the pending item into the ring */
 static void put(LZS FAR *s)
 {
-    WORD i, p;
-    if (s->plen == 1) {
-        s->ring[s->rpos] = s->plit;
-        s->rpos = (s->rpos + 1) & (RING - 1);
+    BYTE FAR *ring = s->ring;
+    WORD i = s->plen, r = s->rpos, p;
+    if (i == 1) {
+        ring[r] = s->plit;
+        r = (r + 1) & (RING - 1);
     } else {
+        /* byte by byte: a match may overlap what it writes */
         p = s->poff;
-        for (i = 0; i < s->plen; i++) {
-            s->ring[s->rpos] = s->ring[p];
-            s->rpos = (s->rpos + 1) & (RING - 1);
+        while (i--) {
+            ring[r] = ring[p];
+            r = (r + 1) & (RING - 1);
             p = (p + 1) & (RING - 1);
         }
     }
+    s->rpos = r;
     s->count += s->plen;
     s->pend = 0;
 }
 
-/* the expanded byte at position p (still in the ring) */
-#define RINGAT(s, p) ((s)->ring[((WORD)(p) + RING_START) & (RING - 1)])
+/* copy n bytes of the ring from index p on to d, going round its end */
+static void ringcpy(BYTE FAR *d, const LZS FAR *s, WORD p, WORD n)
+{
+    WORD k;
+    while (n) {
+        k = RING - p;
+        if (k > n)
+            k = n;
+        _fmemcpy(d, s->ring + p, k);
+        d += k;
+        n -= k;
+        p = 0;
+    }
+}
 
 /* ---- the handle table ---- */
 static LZS FAR *lock(HFILE h, int *err)
@@ -295,14 +312,16 @@ LONG LZAPI LZSeek(HFILE h, LONG off, int org)
 
 /* ---- LZRead ---- */
 
-/* copy expanded bytes [lo, hi) out of the ring */
+/* copy expanded bytes [lo, hi) out of the ring (still in it: hi - lo
+   is less than a read's int) */
 static void out(LZS FAR *s, BYTE FAR *ub, int *got, long lo, long hi)
 {
-    while (lo < hi) {
-        ub[*got] = RINGAT(s, lo);
-        (*got)++;
-        lo++;
-    }
+    WORD n;
+    if (lo >= hi)
+        return;
+    n = (WORD)(hi - lo);
+    ringcpy(ub + *got, s, ((WORD)lo + RING_START) & (RING - 1), n);
+    *got += n;
 }
 
 int LZAPI LZRead(HFILE h, void FAR *buf, int cb)
@@ -593,9 +612,11 @@ static long copy(HFILE src, HFILE dst)
         p = s->rpos;
         i = s->plen;
         put(s);
-        while (i--) {
-            out[n++] = s->ring[p];
-            p = (p + 1) & (RING - 1);
+        if (i == 1) {
+            out[n++] = s->plit;
+        } else {
+            ringcpy(out + n, s, p, i);
+            n += i;
         }
         if (n > OUTBUF - 18) {
             e = put_out(dst, out, n);
