@@ -15,7 +15,9 @@
  * tasks (a second task), eof (data that ends before the header's size),
  * zero (a 0-byte read first), seek back, long matches (17 and 18 bytes,
  * which COMPRESS does not write), VER.DLL (VerInstallFile, a 3.1 caller
- * of LZOpenFile and LZCopy, and the library's version).
+ * of LZOpenFile and LZCopy, and the library's version), I/O errors (a
+ * source opened for writing only, a destination that is not a file),
+ * reopen (LZOpenFile with OF_REOPEN, also without a name).
  *
  * The explorations that worked out how 3.1's LZRead expands (the shell
  * has no arguments: tests/lzexpand/lzrun.sh's LZRUN_ARG writes C:\LZP.ARG):
@@ -1212,6 +1214,125 @@ static void t_eof(void)
     }
 }
 
+/* ---- handles that cannot be read or written: a source opened for
+   writing only, an empty source to a bad destination ---- */
+static void ioc(const char *what, HFILE s, HFILE d, int clz)
+{
+    long r;
+    if (d > 0)
+        _llseek(d, 0, 0);
+    r = clz ? CopyLZFile(s, d) : LZCopy(s, d);
+    lg(" %s(%s) = %ld; src pos %ld; dst pos %ld; next dos %d", (LPSTR)(clz ? "CopyLZFile" : "LZCopy"),
+       (LPSTR)what, r, dpos(s), d > 0 ? dpos(d) : -2L, nextdos());
+}
+
+static void t_ioerr(void)
+{
+    static const char *const wf[] = { "TEXT.TX_", "TEXT.TXT", "BIG.DAT", 0 };
+    char p[80];
+    HFILE w, r, d;
+    int i, n;
+    lg("== I/O errors");
+    for (i = 0; wf[i]; i++) {
+        path(p, wf[i]);
+        w = _lopen(p, OF_WRITE);
+        r = LZInit(w);
+        lg(" %s write-only: dos %d LZInit = %d; dos pos %ld", (LPSTR)wf[i], w, r, dpos(w));
+        if (r >= 0) {
+            fill(buf, 0xAA, 64);
+            n = LZRead(r, buf, 10);
+            lg("  LZRead(10) = %d %s", n, (LPSTR)summ(buf, n));
+            if (r != w)
+                LZClose(r);
+        }
+        path(p, "OUT.DAT");
+        d = _lcreat(p, 0);
+        _llseek(w, 0, 0);
+        ioc("write-only src, dst", w, d, 0);
+        _lclose(d);
+        readback("OUT.DAT");
+        d = _lcreat(p, 0);
+        _llseek(w, 0, 0);
+        ioc("write-only src, dst", w, d, 1);
+        _lclose(d);
+        readback("OUT.DAT");
+        _llseek(w, 0, 0);
+        ioc("write-only src, 7F", w, 0x7F, 0);
+        _llseek(w, 0, 0);
+        fill(buf, 0xAA, 64);
+        n = LZRead(w, buf, 10);
+        lg("  LZRead(write-only dos, 10) = %d %s; LZSeek(5) = %ld", n, (LPSTR)summ(buf, n),
+           LZSeek(w, 5, 0));
+        _lclose(w);
+        lg("  next dos %d", nextdos());
+        /* a readable source to a destination that is not a file */
+        path(p, wf[i]);
+        w = _lopen(p, OF_READ);
+        ioc("dos src, 7F", w, 0x7F, 0);
+        _llseek(w, 0, 0);
+        ioc("dos src, -1", w, HFILE_ERROR, 1);
+        _lclose(w);
+    }
+    ioc("7F, 7F", 0x7F, 0x7F, 0);
+    for (i = 0; i < 2; i++) {
+        path(p, i ? "BIG.DA_" : "TEXT.TX_");
+        w = _lopen(p, OF_READ);
+        r = LZInit(w);
+        ioc(i ? "lz BIG.DA_, 7F" : "lz TEXT.TX_, 7F", r, 0x7F, 0);
+        lg("  its dos pos %ld", dpos(w));
+        LZClose(r);
+    }
+    /* an empty source to a destination that is not a file */
+    path(p, "EMPTY.DAT");
+    _lclose(_lcreat(p, 0));
+    w = _lopen(p, OF_READ);
+    ioc("empty dos, 7F", w, 0x7F, 0);
+    ioc("empty dos, -1", w, HFILE_ERROR, 0);
+    ioc("empty dos, 7F", w, 0x7F, 1);
+    _lclose(w);
+    path(p, "EMPTY.TX_");
+    w = _lopen(p, OF_READ);
+    ioc("empty szdd dos, 7F", w, 0x7F, 0);
+    _lclose(w);
+    {
+        OFSTRUCT of;
+        w = LZOpenFile(p, &of, OF_READ);
+        ioc("empty szdd lz, 7F", w, 0x7F, 0);
+        LZClose(w);
+    }
+    lg(" next dos %d", nextdos());
+}
+
+/* OF_REOPEN, of a file that is there and of one that is not, with a
+   name and without one */
+static void reopen1(const char *ofname, LPCSTR name)
+{
+    OFSTRUCT of;
+    HFILE h;
+    fill(&of, 0, sizeof of);
+    of.cBytes = sizeof of;
+    lstrcpy((LPSTR)of.szPathName, ofname);
+    h = LZOpenFile(name, &of, OF_READ | OF_REOPEN);
+    lg(" OF_REOPEN of %s, name %s = %d; next dos %d", (LPSTR)ofname,
+       name ? name : (LPCSTR)"NULL", h, nextdos());
+    dumpof(&of);
+    if (h >= 0) {
+        rd("h", h, 16);
+        LZClose(h);
+    }
+}
+
+static void t_reopen(void)
+{
+    lg("== reopen");
+    reopen1("C:\\LZ\\MISSING.TX_", "C:\\JUNK");
+    reopen1("C:\\LZ\\ONLYC.TXT", "C:\\JUNK");
+    reopen1("C:\\LZ\\ONLYC.TXT", "C:\\LZ\\ONLYC.TXT");
+    reopen1("C:\\LZ\\TEXT.TX_", 0);
+    reopen1("C:\\LZ\\ONLYC.TXT", 0);
+    reopen1("C:\\LZ\\MISSING.TX_", 0);
+}
+
 /* ---- a real caller: VER.DLL's VerInstallFile, which opens the source
    with LZOpenFile and expands it with LZCopy (SDK Vol. 2) ---- */
 static void vinst(UINT fl, const char *srcname, const char *dstname)
@@ -1465,6 +1586,8 @@ int __cdecl __far tmain(void)
     t_back();
     t_long();
     t_ver();
+    t_ioerr();
+    t_reopen();
     lg("LZP end; next dos %d", nextdos());
     return 0;
 }

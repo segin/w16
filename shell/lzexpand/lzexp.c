@@ -200,6 +200,9 @@ HFILE LZAPI LZInit(HFILE hf)
     if (_llseek(hf, 0L, 0) == -1L)
         return LZERROR_BADINHANDLE;
     n = _lread(hf, hdr, HDR_SIZE);
+    /* a file that cannot be read (observed: one opened for writing only) */
+    if (n == (UINT)HFILE_ERROR)
+        return LZERROR_BADINHANDLE;
     if (n != HDR_SIZE || !same(hdr, magic, 8)) {
         _llseek(hf, 0L, 0);             /* not compressed: as it was */
         return hf;
@@ -243,7 +246,11 @@ HFILE LZAPI LZOpenFile(LPCSTR name, OFSTRUCT FAR *of, UINT style)
     h = OpenFile(name, of, style);
     if (h == HFILE_ERROR) {
         /* then the compressed file's name (observed: "ONLYC.TXT" opens
-           ONLYC.TX_ when only that exists) */
+           ONLYC.TX_ when only that exists). OF_REOPEN takes no name, so
+           there may be none (observed: OF_REOPEN of a missing file with
+           no name fails, nErrCode and the path left as OpenFile set them) */
+        if (!name)
+            return HFILE_ERROR;
         cname(cn, name);
         h = OpenFile(cn, of, style);
         if (h == HFILE_ERROR)
@@ -490,8 +497,8 @@ static long copy(HFILE src, HFILE dst)
     int packed, err, r;
     WORD n, i, p;
     HGLOBAL own[3], *g;
-    BYTE FAR *out;
-    LZS FAR *s;
+    BYTE FAR *out = 0, FAR *inp = 0;
+    LZS FAR *s = 0;
     if (IS_LZ(src)) {
         LZS FAR *h;
         if (!slots[src - LZ_BASE])
@@ -508,13 +515,25 @@ static long copy(HFILE src, HFILE dst)
         if (_llseek(dos, 0L, 0) == -1L)
             return LZERROR_BADINHANDLE;
         n = _lread(dos, hdr, HDR_SIZE);
+        /* a file that cannot be read, e.g. one opened for writing only
+           (observed: nothing is written, nor is the destination tried) */
+        if (n == (UINT)HFILE_ERROR)
+            return LZERROR_BADINHANDLE;
         packed = n == HDR_SIZE && same(hdr, magic, 8);
         if (packed) {
             if (hdr[8] != 'A')
                 return LZERROR_UNKNOWNALG;
             size = hdr_size(hdr);
+        } else {
+            _llseek(dos, 0L, 0);
         }
     }
+    /* the destination is written from its beginning (observed: what it
+       held before is overwritten); one that is not a file fails before
+       any data is read (observed: the source's pointer stays after the
+       header, at 0 for a plain file; also for an empty source) */
+    if (_llseek(dst, 0L, 0) == -1L)
+        return LZERROR_BADOUTHANDLE;
     g = startbuf;
     if (!g[B_DEC]) {
         g = own;
@@ -522,20 +541,21 @@ static long copy(HFILE src, HFILE dst)
         if (r)
             return r;
     }
-    s = (LZS FAR *)GlobalLock(g[B_DEC]);
     out = (BYTE FAR *)GlobalLock(g[B_OUT]);
-    if (!s || !out) {
+    if (!out) {
         total = LZERROR_GLOBLOCK;
         goto done;
     }
-    /* the destination is written from its beginning (observed: what it
-       held before is overwritten) */
-    _llseek(dst, 0L, 0);
     if (!packed) {
-        _llseek(dos, 0L, 0);
         for (;;) {
             n = _lread(dos, out, OUTBUF);
-            if (n == 0 || n == (UINT)HFILE_ERROR)
+            /* a read that fails part way (not seen on 3.1: a DOS file
+               that reads at first reads to its end) is not success */
+            if (n == (UINT)HFILE_ERROR) {
+                total = LZERROR_READ;
+                goto done;
+            }
+            if (n == 0)
                 break;
             e = put_out(dst, out, n);
             if (e) {
@@ -546,14 +566,16 @@ static long copy(HFILE src, HFILE dst)
         }
         goto done;
     }
-    s->dos = dos;
-    s->size = size;
-    s->inp = (BYTE FAR *)GlobalLock(g[B_IN]);
-    s->inmax = CPYIN;
-    if (!s->inp) {
+    s = (LZS FAR *)GlobalLock(g[B_DEC]);
+    inp = (BYTE FAR *)GlobalLock(g[B_IN]);
+    if (!s || !inp) {
         total = LZERROR_GLOBLOCK;
         goto done;
     }
+    s->dos = dos;
+    s->size = size;
+    s->inp = inp;
+    s->inmax = CPYIN;
     dec_reset(s);
     n = 0;
     while (s->count < size) {
@@ -590,9 +612,13 @@ static long copy(HFILE src, HFILE dst)
     else
         total = s->count == size ? size : LZERROR_READ;
 done:
-    for (i = 0; i < 3; i++)
-        if (g[i])
-            GlobalUnlock(g[i]);
+    /* what was locked, no more */
+    if (s)
+        GlobalUnlock(g[B_DEC]);
+    if (inp)
+        GlobalUnlock(g[B_IN]);
+    if (out)
+        GlobalUnlock(g[B_OUT]);
     if (g == own)
         bufs_free(own);
     return total;

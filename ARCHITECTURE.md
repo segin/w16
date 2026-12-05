@@ -3271,7 +3271,8 @@ Handles:
 LZInit seeks the file to 0 and reads 14 bytes: not the magic (or fewer
 bytes): back to 0, the DOS handle is returned; an algorithm other than
 `A`: LZERROR_UNKNOWNALG (-8), the file left at 14 and open; else an LZ
-handle, the file at 14. A bad DOS handle: LZERROR_BADINHANDLE. The older
+handle, the file at 14. A bad DOS handle, or one that cannot be read
+(opened for writing only): LZERROR_BADINHANDLE. The older
 "SZ" variant is a plain file. LZClose of an LZ handle closes its file.
 
 LZOpenFile calls OpenFile; if that fails it tries again with the name
@@ -3281,6 +3282,7 @@ X.A_, "X" X._), the OFSTRUCT the second try's. Only OF_READ, alone or
 with OF_SHARE_ flags, goes on to LZInit (OF_READWRITE, OF_WRITE,
 OF_EXIST, OF_PARSE, OF_REOPEN, OF_CREATE, OF_DELETE: OpenFile's result as
 it is); if LZInit fails its error is returned and the file closed.
+OF_REOPEN of a file that is not there fails (-1), also with no name.
 
 GetExpandedName opens the name with OpenFile (the search path applies):
 not found, LZERROR_BADINHANDLE (-1) and the buffer untouched; else the
@@ -3333,8 +3335,12 @@ start, whatever the handle's position, which it leaves alone; a DOS
 handle is checked like LZInit (seek 0, header) and a plain file copied
 whole from its start. It reads 32K at a time and writes 32K at a time,
 from the destination's start (what was there is overwritten, not cut).
-Results: the expanded size; a bad source LZERROR_BADINHANDLE; a write
-that fails LZERROR_BADOUTHANDLE (-2); a wrong algorithm -8; data ending
+Results: the expanded size; a bad source, or one that cannot be read
+(opened for writing only), LZERROR_BADINHANDLE, nothing written; a
+destination that is not a file LZERROR_BADOUTHANDLE (-2) before any
+data is read (the source left after the header, a plain one at 0; also
+for an empty source); a write that fails -2 too; a wrong algorithm -8;
+data ending
 between items: what was expanded is written, then LZERROR_READ; data
 ending inside a match: nothing more is written and the destination's
 pointer goes back to 0, LZERROR_READ; a header size below the data:
@@ -3383,7 +3389,8 @@ resource now has one from `tools/mkver.py` too (§20.5).
   those three. Results (installation-05, 2026-11-16): s, 3, tree286 and
   tree386 equal Microsoft's in every section (LZInit, LZOpenFile,
   LZRead, LZSeek, LZClose, LZCopy, LZStart, GetExpandedName, limit,
-  tasks, seek back, VER.DLL); quirks differs as below.
+  tasks, seek back, VER.DLL; I/O errors and reopen added later);
+  quirks differs as below.
 - Still different (the same lines on the reference install and in the
   tree):
   - **eof**: after a second failure on TRUNC.TX_ (data cut inside a

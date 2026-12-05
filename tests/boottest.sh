@@ -5198,7 +5198,7 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         s|3)
             "$root/tests/lzexpand/lzscen.sh" -m "/$(echo "${part:-s}" | tr s S)" -o "$d" start LZInit LZOpenFile \
                 LZRead LZSeek LZClose LZCopy LZStart GetExpandedName limit tasks "seek back" \
-                VER.DLL end > "$d.txt" 2>&1 || true
+                VER.DLL "I/O errors" reopen end > "$d.txt" 2>&1 || true
             grep -q '^== .*: ok' "$d.txt" && ! grep -q 'FAIL' "$d.txt" ||
                 r="$part: $(grep -m1 'FAIL' "$d.txt" || echo 'no result') ($d)" ;;
         tree286|tree386)
@@ -5212,7 +5212,7 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
             if [ "$r" = ok ]; then
                 python3 "$root/tests/lzexpand/lzcmp.py" "$d-ms/lzp.log" "$d-w16/lzp.log" "$d-cmp" \
                     start LZInit LZOpenFile LZRead LZSeek LZClose LZCopy LZStart GetExpandedName \
-                    limit tasks "seek back" VER.DLL end > "$d.txt" 2>&1 ||
+                    limit tasks "seek back" VER.DLL "I/O errors" reopen end > "$d.txt" 2>&1 ||
                     r="$part: $(grep -m1 'FAIL' "$d.txt") ($d.txt)"
             fi ;;
         quirks)
