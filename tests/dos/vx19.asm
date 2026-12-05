@@ -1,6 +1,6 @@
 ; vx19.asm - VX19.COM: what the EMS, XMS and VDS drivers of a DOS box do
 ; with arguments a program should not pass (an outside audit of w16's
-; WIN386, docs/notes/win386-audit-b-triage.md): region lengths past 1 MB,
+; WIN386, docs/notes/win386-audit-b-triage.md, in git history): region lengths past 1 MB,
 ; offsets past a page, overlapping moves, buffers that run past the first
 ; megabyte, offsets that wrap. Run in a box under Windows 3.1's WIN386 and
 ; w16's (tests/v86mmrun.sh with V86MM_PROG=VX19, V86MM_TAIL the group).

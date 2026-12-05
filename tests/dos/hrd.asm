@@ -1,7 +1,7 @@
 ; hrd.asm - HRD.COM: a DPMI client in a DOS box (386 Enhanced mode) that
 ; hands the host what a valid program never does: selectors ring 3 cannot
 ; run code or keep a stack with, string I/O with addresses the processor
-; faults on (docs/notes/win386-audit-a-triage.md; tests/dpmirun.sh kind
+; faults on (docs/notes/win386-audit-a-triage.md, in git history; tests/dpmirun.sh kind
 ; h). One step per run, so that a run the host ends shows which:
 ;   HRD N    log HR<N>.LOG in the current directory
 ;   1  V86 mode: INSB from port 21h (trapped: the PIC) with an

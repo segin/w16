@@ -643,7 +643,7 @@ static int write_cards(HFILE f, int fmt)
 
 /* ---- saving ----
    Observed on Windows 3.1 (an outside audit, C2; the probes are in
-   docs/notes/cardfile-audit-triage.md): a failed save leaves the file it
+   docs/notes/cardfile-audit-triage.md, in git history): a failed save leaves the file it
    would replace as it was. With TEMP on a full disk an in-place save
    still works: the new file is not made in TEMP. When the new file
    cannot be made, or not even its first bytes written (a full floppy),

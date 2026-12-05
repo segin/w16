@@ -1,5 +1,5 @@
 ; instances, the cases of an outside audit
-; (docs/notes/ddeml-audit-triage.md): a WM_QUIT posted before
+; (docs/notes/ddeml-audit-triage.md, in git history): a WM_QUIT posted before
 ; DdeUninitialize; a monitor freeing its event's handle, then one that
 ; uninitialises in XTYP_MONITOR; XTYP_REGISTER to an instance that
 ; uninitialises in it

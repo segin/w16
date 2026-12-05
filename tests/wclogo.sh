@@ -1,6 +1,6 @@
 #!/bin/sh
 # How long WIN.COM's start-up logo takes and what it draws (WIN.COM's
-# audit, docs/notes/win-audit-triage.md P1; ARCHITECTURE.md 9.5).
+# audit, docs/notes/win-audit-triage.md P1, in git history; ARCHITECTURE.md 9.5).
 #
 # Each WIN.COM given runs "WIN /S" in headless DOSBox-X at a fixed cycle
 # count, in a scratch copy of the reference install with WCV.COM

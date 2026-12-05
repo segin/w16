@@ -278,7 +278,7 @@
 #   memsvc     the VMM's memory and page-hooking services (tests/memsvc.sh):
 #              the probe VxD VXH.386 and PGT.COM in two DOS boxes under
 #              w16's WIN386 and Microsoft's, VXH's lines compared
-#              (docs/notes/win386-memsvc-audit.md)
+#              (docs/notes/win386-memsvc-audit.md, in git history)
 #   win386vxc  the probe VxD VXC.386 (tests/msvcvxd.sh vxc) under w16's
 #              WIN386 and Microsoft's: Get/Set_PM_Int_Vector,
 #              Allocate_PM_Call_Back, Log_Proc_Call, the page services,
@@ -534,7 +534,7 @@
 #              against all of Microsoft's: TK77D ran, Windows came back
 #              (w16's WINOLDAP left the prompt's path where WSWAP looks
 #              for DOSX's, and the restart ran COMMAND.COM: WIN.COM's
-#              audit, docs/notes/win-audit-triage.md H1)
+#              audit, docs/notes/win-audit-triage.md H1, in git history)
 #   dswapfail  the MS-DOS Prompt (File > Run COMMAND.COM) with a DSWAP.EXE
 #              that DOS cannot load (an MZ header asking for FFFFh
 #              paragraphs), w16's WIN.COM and WSWAP on Microsoft's stack
@@ -3264,7 +3264,7 @@ PY
         else echo "FAIL vmtasksoak: $(grep -m1 -e '^CHECK FAIL' -e '^no VMTSOAK' "$out/vmtasksoak.txt" || echo 'no result') ($out/vmtasksoak.txt)"
             fails=$((fails + 1)); fi ;;
     vmtaskinst)
-        # an outside audit of VMTASK.EXE (docs/notes/vmtask-audit-triage.md):
+        # an outside audit of VMTASK.EXE (docs/notes/vmtask-audit-triage.md, in git history):
         # a second instance, WM_ENDSESSION, a long module path, the busy
         # counts; tests/vmtaskinst.sh's checks
         rc=0
@@ -3308,7 +3308,7 @@ PY
         else echo "FAIL win386xms: $r"; fails=$((fails + 1)); fi ;;
     win386args)
         # VX19 (tests/dos/vx19.asm, tests/v86mmrun.sh): EMS, XMS and VDS
-        # calls with bad arguments (docs/notes/win386-audit-b-triage.md):
+        # calls with bad arguments (docs/notes/win386-audit-b-triage.md, in git history):
         # groups S, A, B and C give the same log as under Microsoft's
         # WIN386; D, E and H, which 3.1 does not survive, must finish
         r=ok
@@ -3452,7 +3452,7 @@ PY
         if [ "$r" = ok ]; then echo "ok   win386dpmi: DPMI clients in DOS boxes (16- and 32-bit, nested, two boxes, a fault, one DOS ended) as under Microsoft's WIN386; the tree too; each box its own current directory"
         else echo "FAIL win386dpmi: $r"; fails=$((fails + 1)); fi ;;
     win386hard)
-        # an outside audit's part A (docs/notes/win386-audit-a-triage.md):
+        # an outside audit's part A (docs/notes/win386-audit-a-triage.md, in git history):
         # HRD.COM (tests/dos/hrd.asm) in a box, five steps a valid program
         # never makes: a 32-bit INSB address in V86 mode, INSB with a null
         # ES (DOSBox-X's processor does not fault on it: only that the box

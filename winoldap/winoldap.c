@@ -459,7 +459,7 @@ static void do_switch(void)
        names. With the program's path left there, a restart after an
        MS-DOS Prompt ran COMMAND.COM instead of DOSX, with Windows 3.1's
        WIN.COM too (boot-test woarestart; WIN.COM's audit,
-       docs/notes/win-audit-triage.md H1) */
+       docs/notes/win-audit-triage.md H1, in git history) */
     if (dosx_path[0])
         put_string(B_PROGRAM, dosx_path, B_RECORDS - B_PROGRAM);
     EnableOEMLayer();

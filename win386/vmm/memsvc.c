@@ -1,6 +1,6 @@
 /* memsvc.c - w16 VMM: the memory, paging and page-hooking services a
  * virtual device calls (ARCHITECTURE.md 12.19; the audit's findings,
- * service by service: docs/notes/win386-memsvc-audit.md).
+ * service by service: docs/notes/win386-memsvc-audit.md, in git history).
  *
  * Sources: the Windows 3.1 DDK's Virtual Device Adaptation Guide (the
  * memory management services, Hook_V86_Page, the V86 data areas,

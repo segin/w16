@@ -1,6 +1,6 @@
 ; exploration: audit2.dm with the global atoms listed between its parts
 ; DDEML both sides, the cases of an outside audit
-; (docs/notes/ddeml-audit-triage.md): DdeEnableCallback(0) while a
+; (docs/notes/ddeml-audit-triage.md, in git history): DdeEnableCallback(0) while a
 ; callback ends a conversation; XACT_COMPLETE on a disabled conversation;
 ; DdeReconnect and the advise loops; DdeQueryConvInfo with a small cb;
 ; DdeQueryString's code pages; a string handle freed twice; DdeGetData on

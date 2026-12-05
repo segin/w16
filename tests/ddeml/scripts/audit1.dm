@@ -1,5 +1,5 @@
 ; DDEML against raw DDE, the cases of an outside audit
-; (docs/notes/ddeml-audit-triage.md): who frees a DATA block (a
+; (docs/notes/ddeml-audit-triage.md, in git history): who frees a DATA block (a
 ; REQUEST's answer with and without fRelease, advise data acked,
 ; refused, busy, with and without fAckReq, DATA after the client's
 ; TERMINATE); messages to a server after its TERMINATE; UNADVISE with

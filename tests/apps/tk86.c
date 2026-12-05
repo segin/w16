@@ -1,5 +1,5 @@
 /*
- * tk86.c - the second KERNEL audit (docs/notes/kernel-audit-triage.md):
+ * tk86.c - the second KERNEL audit (docs/notes/kernel-audit-triage.md, in git history):
  * its findings as regressions where w16 faulted or corrupted data, and
  * the behaviour its other findings would change, observed on Windows 3.1
  * (tests/tk86ref.sh) before w16 changes it. Sections ("== name"):

@@ -298,7 +298,7 @@ static u32 stack_lin(struct cregs *r)
  * ring 0 unchecked: a stack selector whose base a client had set into the
  * VMM's own memory (0007h) had the host's frames written over it, an
  * unmapped one ended Windows with a ring-0 page fault (an outside audit:
- * docs/notes/win386-audit-a-triage.md, C2). A push or pop that fails is
+ * docs/notes/win386-audit-a-triage.md, in git history, C2). A push or pop that fails is
  * not made and noted here; whoever pushed then gives the client a fault
  * (its stack fault, 0Ch) instead, or puts the frame on the host stack */
 static int stack_bad;

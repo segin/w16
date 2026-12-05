@@ -492,7 +492,7 @@ launch:
         ; "<DSWAP's path>: Missing/unable to load." and goes back to
         ; Windows, the program ended (its icon gone; an unloadable DSWAP.EXE
         ; in tests/worun.sh); w16 ran it again and again before (an outside
-        ; audit, docs/notes/win-audit-triage.md H2)
+        ; audit, docs/notes/win-audit-triage.md H2, in git history)
         mov si, dswap_path
         call unable
         jmp .ended
@@ -654,7 +654,7 @@ exec_program:
 ; Build the environment for Windows at env_area: ours, then
 ; "windir=<dir>". Returns DI = its end (offset in our segment). The strings
 ; that do not fit in our memory block (and our segment) with windir= after
-; them are left out (an outside audit, docs/notes/win-audit-triage.md M4:
+; them are left out (an outside audit, docs/notes/win-audit-triage.md M4, in git history:
 ; nothing bounded the copy).
 build_env:
         mov ax, env_area                ; (a paragraph boundary)
@@ -1515,7 +1515,7 @@ copy_slash:
 ; Windows 3.1's WIN.COM tests it, with INT 21h 47h/3Bh). Only the current
 ; drive's directory is put back: TEMP on another drive stays its current
 ; one, as with Windows 3.1's (tests/wincom.sh otherdrive; an outside
-; audit's L3, docs/notes/win-audit-triage.md)
+; audit's L3, docs/notes/win-audit-triage.md, in git history)
 is_dir:
         push si
         mov di, isdir_save              ; the current directory, to go back
@@ -1943,7 +1943,7 @@ own_size:
 ; a time; line_out turns the line into the four planes in one pass and
 ; copies only the bytes the logo covers. (It took about 11 s at DOSBox's
 ; cycles=1500, an 8-10 MHz 80286, a call and a bit test a pixel; less than
-; a second now: tests/wclogo.sh, docs/notes/win-audit-triage.md P1. The
+; a second now: tests/wclogo.sh, docs/notes/win-audit-triage.md P1, in git history. The
 ; screen is the same, byte for byte.)
 rle4_draw:
         mov si, [lg_bmp]
