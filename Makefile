@@ -2024,10 +2024,13 @@ $(DOS)/VMTASK.EXE: $(SHELL_VT) $(B)/shell/vmtask/vmtask.res shell/vmtask/vmtask.
 # 15.10) ----
 WH_C     := main view api search macro pict marks hfs hlpio hlp para
 SHELL_WH := $(B)/shell/start.o $(B)/shell/write/i4.o $(WH_C:%=$(B)/shell/winhelp/%.o)
+SHELL_WH += $(B)/shell/winhelp/callr.o
 shell: $(DOS)/WINHELP.EXE
 $(B)/shell/winhelp/%.o: shell/winhelp/%.c shell/winhelp/winhelp.h shell/winhelp/hlp.h shell/winhelp/para.h shell/winhelp/hfs.h
 	@mkdir -p $(@D)
 	$(WCC) $(SCFLAGS) -fo=$@ $<
+$(B)/shell/winhelp/callr.o: shell/winhelp/callr.asm
+	mkdir -p $(@D) && $(NASM) $(NFLAGS) -o $@ shell/winhelp/callr.asm
 $(B)/shell/winhelp/winhelp.ico: tools/mkhelpart.py tools/mkicons.py
 	@mkdir -p $(@D)
 	python3 tools/mkhelpart.py $(@D)
@@ -2041,8 +2044,9 @@ $(DOS)/WINHELP.EXE: $(SHELL_WH) $(B)/shell/winhelp/winhelp.res shell/winhelp/win
 	    option map=$(B)/shell/winhelp/winhelp.map \
 	    option resource=$(B)/shell/winhelp/winhelp.res file { $(SHELL_WH) }
 	python3 tools/nemark.py $@ 3.10
-# hlpdump: the .HLP reader on the build host (tests/winhelp/hlpdump.c)
-$(B)/hlpdump: tests/winhelp/hlpdump.c shell/winhelp/hlp.c shell/winhelp/para.c shell/winhelp/hlp.h shell/winhelp/para.h
+# hlpdump: the .HLP reader on the build host (tests/winhelp/hlpdump.c);
+# make test's tests/winhelp/hlpcheck.sh runs it and hfstest, made with it
+$(B)/hlpdump: tests/winhelp/hlpdump.c shell/winhelp/hlp.c shell/winhelp/para.c shell/winhelp/hlp.h shell/winhelp/para.h | $(B)/hfstest
 	@mkdir -p $(@D)
 	$(HOSTCC) -O1 -Wall -DHLP_HOST -Ishell/winhelp -o $@ tests/winhelp/hlpdump.c shell/winhelp/hlp.c shell/winhelp/para.c
 # hfstest: the bookmark and annotation file writer on the build host
@@ -2135,15 +2139,14 @@ CPU286ASM = $(filter-out kernel/k386.asm kernel/kpad.asm drivers/grabber/vga3gr/
 cpucheck: $(CPU286:%=$(DOS)/%)
 	python3 tools/cpucheck.py -m $(B) -8 WIN.CNF -8 win.asm $^ $(CPU286ASM)
 
-test: dos fonts grpcheck cpucheck $(B)/host/pwtest $(B)/hlpdump $(B)/hfstest $(B)/host/ttfxtest $(B)/host/ttfbctest $(B)/host/ttvhost
+test: dos fonts grpcheck cpucheck $(B)/host/pwtest $(B)/hlpdump $(B)/host/ttfxtest $(B)/host/ttfbctest $(B)/host/ttvhost
 	python3 tests/scripts/ss/pwtest.py $(B)/host/pwtest
 	$(B)/host/ttfxtest tests/fixtures/fonts/LiberationSans-Regular.ttf
 	$(B)/host/ttfbctest
 	$(B)/host/ttvhost -2 tests/fixtures/fonts/LiberationSans-Regular.ttf $(B)/host/libspec.pg > /dev/null
 	python3 tests/ttf/ttvspec.py tests/fixtures/fonts/LiberationSans-Regular.ttf $(B)/host/libspec.pg \
 	    tests/fixtures/fonts/LiberationSans-win31.scr 85
-	WATCOM=$(WATCOM) tests/winhelp/hlpcheck.sh $(B)/hlpdump
-	$(B)/hfstest many 250
+	WATCOM=$(WATCOM) tests/winhelp/hlpcheck.sh $(B)/hlpdump $(B)/hfstest
 	python3 tools/castcheck.py $$(find user gdi kernel shell win386 win87em winoldap drivers -name '*.c')
 	python3 tools/cases.py --check
 	WATCOM=$(WATCOM) python3 tools/irqcheck.py $(DOS)/USER.EXE $(B)/user/user.map $(USER_OBJ) $(B)/user/stubs.o

@@ -6,10 +6,15 @@
 # help compiler whc, among them the 2-3 MB clib.hlp and cmix.hlp) and the
 # reference Windows 3.1 install's (made by Microsoft's compiler). Neither
 # is in the repository; whichever is missing is skipped.
-#   usage: tests/winhelp/hlpcheck.sh HLPDUMP
+# With HFSTEST, first its self-check of the bookmark and annotation file
+# writer (tests/winhelp/hfstest.c "many": a directory of three levels).
+#   usage: tests/winhelp/hlpcheck.sh HLPDUMP [HFSTEST]
 set -u
 dump=$1
 root=$(cd "$(dirname "$0")/../.." && pwd)
+if [ -n "${2:-}" ]; then
+    "$2" many 250 || exit 1
+fi
 n=0 bad=0
 for f in "${WATCOM:-/opt/watcom}"/binw/*.hlp "$root"/.tools/ref/win31/cdrive/WINDOWS/*.HLP; do
     [ -f "$f" ] || continue

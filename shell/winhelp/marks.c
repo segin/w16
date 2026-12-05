@@ -62,19 +62,26 @@ static void dlg_place(HWND d, LPCSTR key, int dx, int dy, int cx, int cy)
     v[2] = cx;
     v[3] = cy;
     if (GetProfileString("Windows Help", key, "", s, sizeof s) && *p == '[') {
+        int w[4];
         p++;
+        /* four numbers, else (a damaged entry) the defaults */
         for (i = 0; i < 4; i++) {
             int n = 0, neg = 0;
             if (*p == '-') {
                 neg = 1;
                 p++;
             }
+            if (*p < '0' || *p > '9')
+                break;
             while (*p >= '0' && *p <= '9')
                 n = n * 10 + (*p++ - '0');
-            v[i] = neg ? -n : n;
+            w[i] = neg ? -n : n;
             if (*p == ',')
                 p++;
         }
+        if (i == 4)
+            for (i = 0; i < 4; i++)
+                v[i] = w[i];
     }
     SetWindowPos(d, NULL, v[0], v[1], v[2], v[3], SWP_NOZORDER);
 }
@@ -228,10 +235,16 @@ static void bm_load(void)
         WORD cnt = hlp_rw(d + 6), i;
         DWORD k = 10;
         for (i = 0; i < cnt && nbms < MAXBM && k + 9 <= n; i++) {
+            DWORD e = k + 8;
+            /* (its name must end within the file) */
+            while (e < n && d[e])
+                e++;
+            if (e == n)
+                break;
             bms[nbms].pos = hlp_rl(d + k);
             bms[nbms].scroll = hlp_rl(d + k + 4);
             hlp_strcpyn(bms[nbms].name, (LPCSTR)(d + k + 8), sizeof bms[0].name);
-            k += 8 + hlp_strlen((LPCSTR)(d + k + 8)) + 1;
+            k = e + 1;
             nbms++;
         }
     }
@@ -243,7 +256,7 @@ static void bm_save(void)
     char path[PATHMAX], name[32];
     HFS FAR *f;
     LPB b;
-    DWORD k = 10;
+    DWORD k = 10, n;
     int i;
     windir_path(path, "WINHELP.BMK");
     f = fs_read(path);
@@ -254,6 +267,7 @@ static void bm_save(void)
     bm_name(name);
     b = (LPB)hio_alloc(10 + (DWORD)nbms * 72);
     if (b) {
+        BOOL ok;
         for (i = 0; i < nbms; i++) {
             WORD n = hlp_strlen(bms[i].name) + 1;
             *(DWORD FAR *)(b + k) = bms[i].pos;
@@ -266,10 +280,12 @@ static void bm_save(void)
         *(WORD FAR *)(b + 6) = nbms;
         *(WORD FAR *)(b + 8) = (WORD)k;
         if (nbms)
-            hfs_put(f, name, b, k);
+            ok = hfs_put(f, name, b, k);
         else
-            hfs_del(f, name);
-        fs_write(f, path);
+            ok = hfs_del(f, name) || !hfs_get(f, name, &n);
+        /* (a change that did not go in: the file as it was) */
+        if (ok)
+            fs_write(f, path);
         hio_free(b);
     }
     fs_close(f);
@@ -568,11 +584,16 @@ void annotate(void)
         DWORD ln;
         LPB link = hfs_get(f, "@LINK", &ln);
         WORD c = link && ln >= 2 ? hlp_rw(link) : 0, i, k = 0;
-        LPB nl = (LPB)hio_alloc(2 + ((DWORD)c + 1) * 12);
+        LPB nl;
+        BOOL ok;
+        /* (as many entries as the file holds) */
+        if (c > (ln - 2) / 12)
+            c = (WORD)((ln - 2) / 12);
+        nl = (LPB)hio_alloc(2 + ((DWORD)c + 1) * 12);
         if (nl) {
             BOOL added = FALSE;
             for (i = 0; i < c; i++) {
-                DWORD p = hlp_rl(link + 2 + i * 12);
+                DWORD p = hlp_rl(link + 2 + (DWORD)i * 12);
                 if (p == key)
                     continue;
                 if (r == 1 && !added && p > key) {
@@ -591,14 +612,16 @@ void annotate(void)
             }
             *(WORD FAR *)nl = k;
             if (r == 1)
-                hfs_put(f, name, (LPCB)anntext, lstrlen(anntext));
+                ok = hfs_put(f, name, (LPCB)anntext, lstrlen(anntext));
             else
-                hfs_del(f, name);
-            hfs_put(f, "@LINK", nl, 2 + (DWORD)k * 12);
+                ok = hfs_del(f, name) || !ann_exists;
+            /* (written only when both went in: else the file as it was) */
+            if (ok && hfs_put(f, "@LINK", nl, 2 + (DWORD)k * 12)) {
+                ann_path(path, g_file);
+                fs_write(f, path);
+            }
             hio_free(nl);
         }
-        ann_path(path, g_file);
-        fs_write(f, path);
         show_offset(g_curoff, FALSE, g_vtopic.scroll);
     }
     fs_close(f);
@@ -757,7 +780,8 @@ void print_topic(void)
     HDC dc;
     DOCINFO di;
     VIEW v;
-    int w, h, mx, my, i;
+    int w, h, mx, my;
+    WORD i;
     long top;
     char title[80];
     if (!g_hlp || g_cur < 0)
@@ -773,7 +797,9 @@ void print_topic(void)
     my = GetDeviceCaps(dc, LOGPIXELSY) / 2;
     m_set(&v, 0, sizeof v);
     view_init(&v, g_topic, FALSE, FALSE);
-    if (!v.items) {
+    /* (a page with no room inside its margins: nothing to print on) */
+    if (!v.items || h - 2 * my <= 0 || w - 2 * mx <= 0) {
+        view_free(&v);
         DeleteDC(dc);
         return;
     }
@@ -789,23 +815,28 @@ void print_topic(void)
         while (top < v.height) {
             RECT clip;
             long bottom = top + h - 2 * my, next = v.height;
-            for (i = 0; i < (int)v.nitems; i++) {
+            for (i = 0; i < v.nitems; i++) {
                 DITEM FAR *d = VITEM(&v, i);
                 if (d->y < bottom && d->y + d->cy > bottom && d->y > top && d->y < next)
                     next = d->y;
             }
             if (next > bottom)
                 next = bottom;
-            StartPage(dc);
+            /* (a page that fails ends the job in GDI: no EndDoc then,
+               SDK) */
+            if (StartPage(dc) <= 0)
+                break;
             SaveDC(dc);
             IntersectClipRect(dc, mx, my, w - mx, my + (int)(next - top));
             SetRect(&clip, 0, my, w, my + (int)(next - top));
-            view_paint(&v, dc, &clip, (short)mx, (short)(my - top));
+            view_paint(&v, dc, &clip, (short)mx, my - top);
             RestoreDC(dc, -1);
-            EndPage(dc);
+            if (EndPage(dc) <= 0)
+                break;
             top = next;
         }
-        EndDoc(dc);
+        if (top >= v.height)
+            EndDoc(dc);
     }
     view_clear(&v);
     fonts_free(&v);

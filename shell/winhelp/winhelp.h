@@ -181,7 +181,6 @@ typedef struct VIEW {
 
 #define MAXHIST     40
 #define MAXBACK     40
-#define MAXBUTTONS  16
 #define PATHMAX     144
 
 typedef struct {
@@ -217,6 +216,11 @@ BOOL show_topic(int topic, BOOL record);
 BOOL jump_hash(HLP FAR *from, LPCSTR file, DWORD hash, LPCSTR window, BOOL popup, POINT pt);
 BOOL jump_context(HLP FAR *from, LPCSTR file, LPCSTR ctx, LPCSTR window, BOOL popup);
 HLP FAR *hlp_get(LPCSTR file);
+void file_error(LPCSTR name);
+LPCSTR hlp_path(HLP FAR *h);
+extern HLP FAR *g_searchhlp;    /* search.c: kept open while searched */
+HWND window_named(LPCSTR name);
+BOOL show_secondary_offset(HLP FAR *h, DWORD off, LPCSTR window);
 void go_contents(void);
 void go_back(void);
 void layout_frame(void);
@@ -266,6 +270,8 @@ BOOL multikey_jump(char k, LPCSTR key);
 
 /* macro.c */
 BOOL run_macros(LPCSTR m);
+LPCSTR helpon_file(void);
+void macro_cleanup(void);
 BOOL menu_command(UINT cmd);
 
 /* pict.c */
@@ -289,9 +295,11 @@ void print_setup(void);
 /* SHELL.22 (SDK: ShellAbout); not declared in OpenWatcom's shellapi.h */
 int FAR PASCAL ShellAbout(HWND, LPCSTR, LPCSTR, HICON);
 
-/* the views' lists, which may pass 64K: element i (KERNEL's __AHINCR) */
+/* the views' lists, which may pass 64K: element i (KERNEL's __AHINCR,
+   read once at the start into g_ahincr); off is used twice */
 WORD ahincr(void);                      /* shell/write/i4.asm */
-#define HPTR(base, off) ((void FAR *)MAKELP(SELECTOROF(base) + HIWORD(off) * ahincr(), LOWORD(off)))
+extern WORD g_ahincr;
+#define HPTR(base, off) ((void FAR *)MAKELP(SELECTOROF(base) + HIWORD(off) * g_ahincr, LOWORD(off)))
 #define VITEM(v, i) ((DITEM FAR *)HPTR((v)->items, (DWORD)(i) * sizeof(DITEM)))
 #define VHOT(v, i) ((HOTSPOT FAR *)HPTR((v)->hots, (DWORD)(i) * sizeof(HOTSPOT)))
 

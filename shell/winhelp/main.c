@@ -49,24 +49,26 @@ DWORD g_contents = 0xFFFFFFFFUL;
 BOOL g_ontop;
 PLACE FAR *g_hist;
 int g_nhist;
+WORD g_ahincr;
 static PLACE FAR *back;
 static int nback;
 static char appname[64];
 static int secondwin = -1;
 static int start_pos[5];        /* the main window's place as read */
 static int hist_pos[4];         /* the History window's */
-static BOOL ever_opened;        /* a help file was shown */          /* the [WINDOWS] definition shown in g_second */
+static BOOL ever_opened;        /* a help file was shown */
 
 /* ---- buttons ---- */
 
 typedef struct {
     HWND hwnd;
     WORD id;
-    char name[16];          /* CreateButton's id (e.g. "gb"); "" for the standard ones */
-    char macro[256];
+    LPSTR name;             /* CreateButton's id (e.g. "gb"), btn_contents... */
+    LPSTR macro;            /* "": a standard button's own action */
+    void FAR *mem;          /* (both strings) */
 } BUTTON;
 static BUTTON FAR *buttons;
-static int nbuttons;
+static int nbuttons, maxbuttons;
 static BOOL browse;
 #define BTN_W 59
 #define BTN_H 21
@@ -109,9 +111,9 @@ void full_path(LPCSTR name, LPSTR out)
 {
     OFSTRUCT of;
     if (OpenFile(name, &of, OF_EXIST) != HFILE_ERROR)
-        lstrcpy(out, of.szPathName);
+        hlp_strcpyn(out, of.szPathName, PATHMAX);
     else
-        lstrcpy(out, name);
+        hlp_strcpyn(out, name, PATHMAX);
     AnsiUpper(out);
 }
 
@@ -138,7 +140,8 @@ HLP FAR *hlp_get(LPCSTR file)
             break;
         }
         /* never the ones on screen */
-        if (opened[i].h == g_hlp || opened[i].h == g_vsecond.hlp || opened[i].h == g_vnote.hlp)
+        if (opened[i].h == g_hlp || opened[i].h == g_vsecond.hlp || opened[i].h == g_vnote.hlp ||
+            opened[i].h == g_searchhlp)
             continue;
         if (victim < 0 || opened[i].used < opened[victim].used)
             victim = i;
@@ -165,6 +168,12 @@ static LPCSTR path_of(HLP FAR *h)
     return "";
 }
 
+/* an open file's full path */
+LPCSTR hlp_path(HLP FAR *h)
+{
+    return path_of(h);
+}
+
 static LPCSTR base_name(LPCSTR p)
 {
     LPCSTR b = p;
@@ -177,9 +186,15 @@ static LPCSTR base_name(LPCSTR p)
 static void open_error(LPCSTR name)
 {
     char up[PATHMAX];
-    lstrcpy(up, base_name(name));
+    hlp_strcpyn(up, base_name(name), sizeof up);
     AnsiUpper(up);
     errorbox(last_error == HLPE_NOFILE ? IDS_NOFILE : last_error == HLPE_NOMEM ? IDS_NOMEM : IDS_NOTHELP, up);
+}
+
+/* why hlp_get could not open name, in a message box */
+void file_error(LPCSTR name)
+{
+    open_error(name);
 }
 
 static void set_caption(void)
@@ -367,6 +382,20 @@ static int window_def(HLP FAR *h, LPCSTR name)
     return -1;
 }
 
+static HLP FAR *secondh;       /* the file whose [WINDOWS] made g_second */
+static char secondname[16];     /* and the name it was asked by */
+
+/* a window by the name macros and WinHelp give: "main" the main window,
+   else the secondary window when it is up under that name; NULL none */
+HWND window_named(LPCSTR name)
+{
+    if (!lstrcmpi(name, "main"))
+        return g_frame;
+    if (g_second && !lstrcmpi(name, secondname))
+        return g_second;
+    return NULL;
+}
+
 static BOOL show_secondary(HLP FAR *h, int topic, LPCSTR name)
 {
     HLPTHDR t;
@@ -374,7 +403,9 @@ static BOOL show_secondary(HLP FAR *h, int topic, LPCSTR name)
     int w = window_def(h, name);
     if (!hlp_topichdr(h, topic, &t, NULL, 0, NULL, 0))
         return FALSE;
-    if (!g_second || secondwin != w) {
+    /* the window up is this one when the same file's definition of the
+       same name made it (another file's window of that number is not) */
+    if (!g_second || secondh != h || lstrcmpi(secondname, name)) {
         int sx = GetSystemMetrics(SM_CXSCREEN), sy = GetSystemMetrics(SM_CYSCREEN);
         int x = CW_USEDEFAULT, y = 0, cx = CW_USEDEFAULT, cy = 0;
         LPCSTR cap = name;
@@ -397,6 +428,8 @@ static BOOL show_secondary(HLP FAR *h, int topic, LPCSTR name)
         if (!g_second)
             return FALSE;
         secondwin = w;
+        secondh = h;
+        hlp_strcpyn(secondname, name, sizeof secondname);
         g_secondnsr = CreateWindow("MS_WINNSR", "", WS_CHILD, 0, 0, 0, 0, g_second, NULL, g_inst,
                                    (LPVOID)(VIEW FAR *)&g_vsecondnsr);
         g_secondtopic = CreateWindow("MS_WINTOPIC", "", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, g_second,
@@ -478,6 +511,17 @@ BOOL jump_hash(HLP FAR *from, LPCSTR file, DWORD hash, LPCSTR window, BOOL popup
     return show_topic(t, TRUE);
 }
 
+/* the topic at a TOPICOFFSET of h in the secondary window named */
+BOOL show_secondary_offset(HLP FAR *h, DWORD off, LPCSTR window)
+{
+    int t = hlp_topic_at(h, off);
+    if (t < 0) {
+        errorbox(IDS_NOTOPIC, NULL);
+        return FALSE;
+    }
+    return show_secondary(h, t, window);
+}
+
 BOOL jump_context(HLP FAR *from, LPCSTR file, LPCSTR ctx, LPCSTR window, BOOL popup)
 {
     POINT pt;
@@ -487,12 +531,38 @@ BOOL jump_context(HLP FAR *from, LPCSTR file, LPCSTR ctx, LPCSTR window, BOOL po
 
 /* ---- the button bar ---- */
 
+/* a button's name and macro (FALSE: no memory; then as they were) */
+static BOOL button_strings(BUTTON FAR *b, LPCSTR name, LPCSTR macro)
+{
+    WORD k = lstrlen(name) + 1;
+    LPSTR m = (LPSTR)hio_alloc((DWORD)k + lstrlen(macro) + 1);
+    if (!m)
+        return FALSE;
+    lstrcpy(m, name);
+    lstrcpy(m + k, macro);
+    if (b->mem)
+        hio_free(b->mem);
+    b->mem = m;
+    b->name = m;
+    b->macro = m + k;
+    return TRUE;
+}
+
+static void button_free(BUTTON FAR *b)
+{
+    if (b->hwnd)
+        DestroyWindow(b->hwnd);
+    if (b->mem)
+        hio_free(b->mem);
+    b->hwnd = NULL;
+    b->mem = NULL;
+}
+
 static void clear_buttons(void)
 {
     int i;
     for (i = 0; i < nbuttons; i++)
-        if (buttons[i].hwnd)
-            DestroyWindow(buttons[i].hwnd);
+        button_free(&buttons[i]);
     nbuttons = 0;
     browse = FALSE;
 }
@@ -535,12 +605,26 @@ static void place_buttons(void)
 static void new_button(WORD id, LPCSTR name, LPCSTR text, LPCSTR macro)
 {
     BUTTON FAR *b;
-    if (nbuttons == MAXBUTTONS || !g_icon || !buttons)
+    if (!g_icon)
         return;
-    b = &buttons[nbuttons++];
+    if (nbuttons == maxbuttons) {
+        int m = maxbuttons ? maxbuttons * 2 : 8;
+        BUTTON FAR *n = (BUTTON FAR *)hio_alloc((DWORD)m * sizeof(BUTTON));
+        if (!n)
+            return;
+        if (buttons) {
+            m_cpy(n, buttons, (WORD)(nbuttons * sizeof(BUTTON)));
+            hio_free(buttons);
+        }
+        buttons = n;
+        maxbuttons = m;
+    }
+    b = &buttons[nbuttons];
+    b->mem = NULL;
+    if (!button_strings(b, name, macro ? macro : ""))
+        return;
+    nbuttons++;
     b->id = id;
-    hlp_strcpyn(b->name, name, sizeof b->name);
-    hlp_strcpyn(b->macro, macro ? macro : "", sizeof b->macro);
     b->hwnd = CreateWindow("Button", text, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                            0, 0, BTN_W, BTN_H, g_icon, (HMENU)id, g_inst, NULL);
     if (b->hwnd && g_btnfont)
@@ -578,7 +662,16 @@ void add_button(LPCSTR id, LPCSTR text, LPCSTR macro)
         errorbox(IDS_NOBUTTON, NULL);
         return;
     }
-    new_button(IDB_USER + nbuttons, id, text, macro);
+    /* the first command ID no button has (one destroyed frees its own) */
+    {
+        WORD n = IDB_USER;
+        for (i = 0; i < nbuttons; i++)
+            if (buttons[i].id == n) {
+                n++;
+                i = -1;
+            }
+        new_button(n, id, text, macro);
+    }
 }
 
 void destroy_button(LPCSTR id)
@@ -586,18 +679,20 @@ void destroy_button(LPCSTR id)
     int i = button_find(id), k;
     if (i < 0)
         return;
-    DestroyWindow(buttons[i].hwnd);
+    button_free(&buttons[i]);
     for (k = i + 1; k < nbuttons; k++)
         buttons[k - 1] = buttons[k];
     nbuttons--;
     place_buttons();
 }
 
+/* ChangeButtonBinding: a CreateButton button's macro, or one that a
+   standard button (btn_contents...) runs instead of its own action */
 void change_button(LPCSTR id, LPCSTR macro)
 {
     int i = button_find(id);
     if (i >= 0)
-        hlp_strcpyn(buttons[i].macro, macro, sizeof buttons[i].macro);
+        button_strings(&buttons[i], buttons[i].name, macro);
 }
 
 void enable_button(LPCSTR id, BOOL on)
@@ -632,15 +727,25 @@ void update_buttons(void)
     }
 }
 
-static void button_command(WORD id)
+/* a button's macro run (a copy: the macro may change the buttons);
+   FALSE when the button has none */
+static BOOL button_command(WORD id)
 {
     int i;
     for (i = 0; i < nbuttons; i++)
         if (buttons[i].id == id) {
-            if (buttons[i].macro[0])
-                run_macros(buttons[i].macro);
-            break;
+            LPSTR m;
+            if (!buttons[i].macro[0])
+                return FALSE;
+            m = (LPSTR)hio_alloc((DWORD)lstrlen(buttons[i].macro) + 1);
+            if (m) {
+                lstrcpy(m, buttons[i].macro);
+                run_macros(m);
+                hio_free(m);
+            }
+            return TRUE;
         }
+    return FALSE;
 }
 
 LRESULT CALLBACK __export IconProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
@@ -681,12 +786,14 @@ void layout_frame(void)
     if (g_vnsr.first && g_vnsr.hlp) {
         if (g_vnsr.width != r.right)
             view_layout(&g_vnsr, g_vnsr.hlp, g_vnsr.first, g_vnsr.end, (short)r.right);
-        nh = g_vnsr.height + 1;
+        /* (a region taller than the window: the window's height) */
+        nh = g_vnsr.height + 1 < (long)r.bottom ? (int)g_vnsr.height + 1 : r.bottom;
     }
     MoveWindow(g_icon, 0, 0, r.right, ih, TRUE);
     MoveWindow(g_nsr, 0, ih, r.right, nh, TRUE);
     ShowWindow(g_nsr, nh ? SW_SHOWNA : SW_HIDE);
-    MoveWindow(g_topic, 0, ih + nh, r.right, r.bottom - ih - nh, TRUE);
+    /* (none left for the topic: no height, not less) */
+    MoveWindow(g_topic, 0, ih + nh, r.right, r.bottom > ih + nh ? r.bottom - ih - nh : 0, TRUE);
 }
 
 LRESULT CALLBACK __export NsrProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
@@ -873,7 +980,13 @@ void do_command(UINT id)
     case IDM_ANNOTATE: annotate(); break;
     case IDM_DEFINE: bookmark_define(); break;
     case IDM_MORE: bookmark_more(); break;
-    case IDM_HELPHELP: WinHelp(g_frame, NULL, HELP_HELPONHELP, 0); break;
+    case IDM_HELPHELP:
+        /* a file's SetHelpOnFile names another Using Help file */
+        if (lstrcmpi(helpon_file(), "WINHELP.HLP"))
+            WinHelp(g_frame, helpon_file(), HELP_CONTENTS, 0);
+        else
+            WinHelp(g_frame, NULL, HELP_HELPONHELP, 0);
+        break;
     case IDM_ONTOP: set_ontop(!g_ontop); break;
     case IDM_ABOUT: {
         char o[80], a[32];
@@ -897,8 +1010,6 @@ void do_command(UINT id)
     default:
         if (id >= IDM_BOOKMARK0 && id < IDM_BOOKMARK0 + 9)
             bookmark_go(id - IDM_BOOKMARK0);
-        else if (id >= IDB_USER && id < IDB_USER + MAXBUTTONS)
-            button_command((WORD)id);
         else
             menu_command(id);
         break;
@@ -973,6 +1084,13 @@ LRESULT CALLBACK __export FrameProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             SetFocus(g_topic);
         return 0;
     case WM_COMMAND:
+        /* a button's macro (CreateButton's, or ChangeButtonBinding's for
+           a standard one) instead of its own action */
+        if (button_command((WORD)wp)) {
+            if (g_topic && GetActiveWindow() == g_frame)
+                SetFocus(g_topic);
+            return 0;
+        }
         do_command(wp);
         return 0;
     case WM_INITMENU:
@@ -1173,7 +1291,8 @@ static void parse_cmdline(LPSTR cmd, LPSTR file, char *opt, LPSTR arg)
             char c = cmd[1];
             if (c >= 'A' && c <= 'Z')
                 c += 32;
-            cmd += 2;
+            /* (a "-" or "/" last on the line: nothing after it) */
+            cmd += c ? 2 : 1;
             if (c == 'x') {
                 g_api = TRUE;
                 continue;
@@ -1193,8 +1312,9 @@ static void parse_cmdline(LPSTR cmd, LPSTR file, char *opt, LPSTR arg)
         }
         {
             int n = 0;
-            while (*cmd && *cmd != ' ' && *cmd != '\t' && n < PATHMAX - 1)
-                file[n++] = *cmd++;
+            for (; *cmd && *cmd != ' ' && *cmd != '\t'; cmd++)
+                if (n < PATHMAX - 1)
+                    file[n++] = *cmd;
             file[n] = 0;
         }
     }
@@ -1208,10 +1328,10 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     LOGFONT lf;
     (void)prev;
     g_inst = inst;
+    g_ahincr = ahincr();
     g_hist = (PLACE FAR *)hio_alloc(sizeof(PLACE) * MAXHIST);
     back = (PLACE FAR *)hio_alloc(sizeof(PLACE) * MAXBACK);
-    buttons = (BUTTON FAR *)hio_alloc(sizeof(BUTTON) * MAXBUTTONS);
-    if (!g_hist || !back || !buttons)
+    if (!g_hist || !back)
         return 0;
     rstr(IDS_APPNAME, appname, sizeof appname);
     parse_cmdline(cmd, file, &opt, arg);
@@ -1299,7 +1419,16 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
         DispatchMessage(&m);
     }
     {
+        /* GDI's objects outlive a task that does not delete them: the
+           views' fonts and pictures go, and the libraries
+           RegisterRoutine loaded */
+        static VIEW *const views[] = { &g_vtopic, &g_vnsr, &g_vnote, &g_vsecond, &g_vsecondnsr };
         int i;
+        for (i = 0; i < (int)(sizeof views / sizeof views[0]); i++) {
+            fonts_free(views[i]);
+            view_free(views[i]);
+        }
+        macro_cleanup();
         for (i = 0; i < NOPEN; i++)
             if (opened[i].h)
                 hlp_close(opened[i].h);

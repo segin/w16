@@ -11,14 +11,19 @@
  * A WinHelp HELP_KEY whose keyword has one topic shows it at once;
  * otherwise (several topics, or no such keyword) the dialog comes up
  * with the key typed in (w16: UNVERIFIED which of these 3.1 does for an
- * unknown keyword).
+ * unknown keyword). HELP_PARTIALKEY the same (SDK: "if there is one
+ * exact match"): a keyword the key only begins is selected in the
+ * dialog. Selecting a keyword in the list puts it in the edit and makes
+ * Show Topics the default button, as typing does.
  */
 #include "winhelp.h"
 
 static char initial[80];
-static HLP FAR *sh;             /* the file being searched */
+static HLP FAR *sh;             /* the file being searched (hlp_get keeps
+                                   it open while g_searchhlp names it) */
+HLP FAR *g_searchhlp;
 static DWORD fkw, fkd;          /* the keyword table: |KWBTREE, |KWDATA */
-static DWORD topics[64];
+static DWORD FAR *topics;       /* the keyword's topics: as many as it has */
 static int ntopics;
 static BOOL settext;    /* the edit set from the list: leave the list */
 
@@ -52,26 +57,44 @@ static int kw_topics(LPCSTR kw, BOOL partial)
     use_table(TRUE, fkw, fkd, &sb, &sd);
     found = hlp_kwfind(sh, kw, partial, &count, &dataoff);
     ntopics = 0;
-    if (found)
-        for (i = 0; i < count && ntopics < 64; i++)
+    if (topics)
+        hio_free(topics);
+    topics = NULL;
+    if (found && count)
+        topics = (DWORD FAR *)hio_alloc((DWORD)count * sizeof(DWORD));
+    if (topics)
+        for (i = 0; i < count && i < 0x7FFF; i++)
             if (hlp_kwtopic(sh, dataoff, i, &topics[ntopics]))
                 ntopics++;
     use_table(FALSE, 0, 0, &sb, &sd);
     return found ? ntopics : -1;
 }
 
+/* list box item i's text, in a block from hio_alloc (NULL: none) */
+static LPSTR lb_text(HWND lb, int i)
+{
+    LONG n = SendMessage(lb, LB_GETTEXTLEN, i, 0);
+    LPSTR t;
+    if (n < 0 || n > 0xFF00L)
+        return NULL;
+    t = (LPSTR)hio_alloc((DWORD)n + 1);
+    if (t)
+        SendMessage(lb, LB_GETTEXT, i, (LPARAM)t);
+    return t;
+}
+
 static void show_topics(HWND d)
 {
-    char kw[80];
+    LPSTR kw;
     HWND lb = GetDlgItem(d, IDC_KEYWORDS), tl = GetDlgItem(d, IDC_TOPICS);
     int i = (int)SendMessage(lb, LB_GETCURSEL, 0, 0), k;
-    if (i < 0)
+    if (i < 0 || !(kw = lb_text(lb, i)))
         return;
-    SendMessage(lb, LB_GETTEXT, i, (LPARAM)(LPSTR)kw);
     settext = TRUE;
     SetDlgItemText(d, IDC_SEARCHEDIT, kw);
     settext = FALSE;
     kw_topics(kw, FALSE);
+    hio_free(kw);
     SendMessage(tl, LB_RESETCONTENT, 0, 0);
     /* sorted by title (WS09: the list box is LBS_SORT) */
     for (k = 0; k < ntopics; k++) {
@@ -113,11 +136,13 @@ static void edit_changed(HWND d)
     i = (int)SendMessage(lb, LB_FINDSTRING, (WPARAM)-1, (LPARAM)(LPSTR)t);
     match = i >= 0;
     if (i < 0) {
-        char kw[80];
         n = (int)SendMessage(lb, LB_GETCOUNT, 0, 0);
         for (k = 0; k < n; k++) {
-            SendMessage(lb, LB_GETTEXT, k, (LPARAM)(LPSTR)kw);
-            if (lstrcmpi(kw, t) > 0)
+            LPSTR kw = lb_text(lb, k);
+            int c = kw ? lstrcmpi(kw, t) : 0;
+            if (kw)
+                hio_free(kw);
+            if (c > 0)
                 break;
         }
         i = k > 0 ? k - 1 : (n ? 0 : -1);
@@ -190,13 +215,18 @@ BOOL CALLBACK __export SearchProc(HWND d, UINT msg, WPARAM wp, LPARAM lp)
             return TRUE;
         case IDC_KEYWORDS:
             if (HIWORD(lp) == LBN_SELCHANGE) {
-                char kw[80];
-                int i = (int)SendDlgItemMessage(d, IDC_KEYWORDS, LB_GETCURSEL, 0, 0);
-                if (i >= 0) {
-                    SendDlgItemMessage(d, IDC_KEYWORDS, LB_GETTEXT, i, (LPARAM)(LPSTR)kw);
+                HWND lb = GetDlgItem(d, IDC_KEYWORDS);
+                int i = (int)SendMessage(lb, LB_GETCURSEL, 0, 0);
+                LPSTR kw = i >= 0 ? lb_text(lb, i) : NULL;
+                if (kw) {
                     settext = TRUE;
                     SetDlgItemText(d, IDC_SEARCHEDIT, kw);
                     settext = FALSE;
+                    hio_free(kw);
+                    /* a keyword chosen: Show Topics, the default */
+                    EnableWindow(GetDlgItem(d, IDC_SHOW), TRUE);
+                    SendMessage(GetDlgItem(d, IDC_SHOW), BM_SETSTYLE, BS_DEFPUSHBUTTON, TRUE);
+                    SendMessage(d, DM_SETDEFID, IDC_SHOW, 0);
                 }
             } else if (HIWORD(lp) == LBN_DBLCLK) {
                 show_topics(d);
@@ -223,16 +253,20 @@ BOOL CALLBACK __export SearchProc(HWND d, UINT msg, WPARAM wp, LPARAM lp)
     return FALSE;
 }
 
+/* (another request may open another file while the dialog is up: the
+   file searched stays open, and its topic is shown in it) */
 static void run_dialog(void)
 {
     FARPROC p;
     int r;
+    g_searchhlp = sh;
     p = MakeProcInstance((FARPROC)SearchProc, g_inst);
     r = DialogBox(g_inst, MAKEINTRESOURCE(DLG_SEARCH), g_frame, (DLGPROC)p);
     FreeProcInstance(p);
+    g_searchhlp = NULL;
     if (r >= 0 && r < ntopics) {
-        if (sh != g_hlp)
-            open_file(g_file, TRUE);
+        if (sh != g_hlp && !open_file(hlp_path(sh), FALSE))
+            return;
         show_main();
         show_offset(topics[r], TRUE, 0);
     }
@@ -259,7 +293,9 @@ static BOOL jump_with(DWORD bt, DWORD dt, LPCSTR key, BOOL partial)
     fkd = dt;
     if (!g_hlp || !bt)
         return FALSE;
-    n = kw_topics(key, partial);
+    /* the topic at once: the key is one keyword, of one topic */
+    n = kw_topics(key, FALSE);
+    (void)partial;
     if (n == 1) {
         show_main();
         return show_offset(topics[0], TRUE, 0);

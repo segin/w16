@@ -35,6 +35,7 @@
 
 static BYTE FAR *grow(HGLOBAL *h, DWORD size);
 static int sb_pos(VIEW *v, long pos, long max);
+static long sb_scale(long max);
 
 /* ---- fonts ---- */
 
@@ -50,12 +51,17 @@ static int px(int hp)
     return (int)((long)hp * lpy / 144);
 }
 
+static void char_widths_flush(void);
+
 void fonts_free(VIEW *v)
 {
     WORD i;
     for (i = 0; i < v->nfonts; i++)
         if (v->fonts[i])
             DeleteObject(v->fonts[i]);
+    /* (their handles may come back for other fonts) */
+    if (v->nfonts)
+        char_widths_flush();
     v->nfonts = 0;
 }
 
@@ -129,11 +135,12 @@ void view_init(VIEW *v, HWND hwnd, BOOL nsr, BOOL popup)
         v->hots = grow(&v->hhot, 256L * sizeof(HOTSPOT));
         v->picts = (VPICT FAR *)hio_alloc((DWORD)MAXPICTS * sizeof(VPICT));
         v->shg = (SHGHOT FAR *)hio_alloc((DWORD)MAXSHG * sizeof(SHGHOT));
+        /* (a list that could not be had holds nothing) */
         v->maxitems = v->items ? 512 : 0;
         v->maxpool = v->pool ? 8192L : 0;
         v->maxhots = v->hots ? 256 : 0;
-        v->maxpicts = MAXPICTS;
-        v->maxshg = MAXSHG;
+        v->maxpicts = v->picts ? MAXPICTS : 0;
+        v->maxshg = v->shg ? MAXSHG : 0;
     }
 }
 
@@ -175,7 +182,7 @@ static DWORD pool_add(VIEW *v, const char FAR *s, WORD n)
     if ((at & 0xFFFFUL) + n + 1 > 0x10000UL)
         at = (at | 0xFFFFUL) + 1;
     if (!v->pool || at + n + 1 > v->maxpool) {
-        DWORD size = v->maxpool * 2;
+        DWORD size = v->maxpool ? v->maxpool * 2 : 8192L;
         BYTE FAR *p;
         while (size < at + n + 1)
             size *= 2;
@@ -203,7 +210,9 @@ static DITEM FAR *item_add(VIEW *v)
         v->items = p;
         v->maxitems *= 2;
     }
-    d = VITEM(v, v->nitems++);
+    /* (VITEM uses its index twice: no ++ in it) */
+    d = VITEM(v, v->nitems);
+    v->nitems++;
     m_set(d, 0, sizeof *d);
     d->hot = -1;
     return d;
@@ -258,7 +267,8 @@ typedef struct {
 } LAY;
 
 /* per-font width tables, made on demand (keyed on the font handle, so
-   flushed at each layout: handles are reused) */
+   flushed whenever fonts_free deletes fonts: handles are reused; kept
+   across layouts with the same fonts, a window's resizing) */
 static HFONT cached[8];
 static int widths[8][256];
 static int next;
@@ -359,10 +369,12 @@ static void emit_line(LAY *l, int n, BOOL lastline)
     short asc = 0, desc = 0, h, w = 0, shift = 0;
     int i, j;
     /* right and centre tabs (1, 2): the text up to the next tab ends at,
-       or is centred on, the stop (WS07) */
+       or is centred on, the stop (WS07); the next tab still ends at its
+       own stop (it takes up what the text gave back) */
     for (i = 0; i < n; i++) {
-        if (line[i].kind == A_TAB && line[i].pict && i + 1 < n) {
+        if (line[i].kind == A_TAB && line[i].pict && i + 1 < n && line[i + 1].kind != A_TAB) {
             short stop = line[i].x + line[i].cx, segw, start, delta;
+            int k;
             for (j = i + 1; j < n && line[j].kind != A_TAB; j++)
                 ;
             segw = line[j - 1].x + line[j - 1].cx - line[i + 1].x;
@@ -371,8 +383,19 @@ static void emit_line(LAY *l, int n, BOOL lastline)
                 start = line[i].x;
             delta = start - line[i + 1].x;
             line[i].cx += delta;
-            for (j = i + 1; j < n; j++)
+            for (k = i + 1; k < j; k++)
+                line[k].x += delta;
+            if (j < n) {
                 line[j].x += delta;
+                line[j].cx -= delta;
+                if (line[j].cx < 0) {
+                    /* (text past the next stop: what follows moves on) */
+                    short over = -line[j].cx;
+                    line[j].cx = 0;
+                    for (k = j + 1; k < n; k++)
+                        line[k].x += over;
+                }
+            }
         }
     }
     /* the line's extent without trailing spaces */
@@ -684,7 +707,7 @@ static void layout_link(LAY *l, HLP FAR *h, DWORD pos, HLPLINK FAR *lk)
         switch (k) {
         case PI_PARA:
             l->para = it.para;
-            if (it.type == 0x23 && it.para.column < it.table.ncols) {
+            if (it.type == 0x23 && it.para.column >= 0 && it.para.column < it.table.ncols) {
                 /* tables: w16 lays cells out one under the other, at
                    the column's offset (UNVERIFIED against 3.1) */
                 WORD c;
@@ -777,6 +800,12 @@ static void layout_link(LAY *l, HLP FAR *h, DWORD pos, HLPLINK FAR *lk)
             add_atom(l, &a);
             break;
         case PI_NBSP:
+            /* (a paragraph may start with one: its spacing above first) */
+            if (!started) {
+                para_start(l);
+                ptop = l->y;
+                started = TRUE;
+            }
             a.kind = A_NBSP;
             a.c = ' ';
             a.cx = (short)char_width(l, l->font, ' ');
@@ -871,7 +900,6 @@ void view_layout_dc(VIEW *v, HLP FAR *h, DWORD first, DWORD end, short width, HD
     LAY l;
     DWORD pos;
     HLPLINK lk;
-    WORD guard = 0;
     int oldlpy = lpy;
     if (v->hlp != h || dev)
         fonts_free(v);
@@ -894,14 +922,12 @@ void view_layout_dc(VIEW *v, HLP FAR *h, DWORD first, DWORD end, short width, HD
     l.firstline = TRUE;
     l.font = font_slot(v, l.dc, 0);
     nline = 0;
-    char_widths_flush();
+    /* (each next link lies further on: the walk ends) */
     for (pos = first; pos && (pos & ~HLP_OVERFLOW) != (end & ~HLP_OVERFLOW) && hlp_link(h, pos, &lk); pos = hlp_nextlink(h, pos, &lk)) {
         if (lk.type == 2 && pos != first)
             break;
         if (lk.type == 0x20 || lk.type == 0x23 || lk.type == 1)
             layout_link(&l, h, pos, &lk);
-        if (++guard > 4000)
-            break;
     }
     v->height = l.y;
     if (l.floatlbottom > v->height)
@@ -939,6 +965,9 @@ void view_free(VIEW *v)
     v->hots = NULL;
     v->picts = NULL;
     v->shg = NULL;
+    v->hitems = v->hpool = v->hhot = NULL;
+    v->maxitems = v->maxhots = v->maxpicts = v->maxshg = 0;
+    v->maxpool = 0;
 }
 
 /* ---- painting ---- */
@@ -957,6 +986,7 @@ void view_paint(VIEW *v, HDC dc, RECT *clip, short dx, long dy)
 {
     WORD i;
     HFONT old = NULL;
+    HBRUSH green = NULL;    /* (made once a jump's underline needs it) */
     SetBkMode(dc, TRANSPARENT);
     for (i = 0; i < v->nitems; i++) {
         DITEM FAR *d = VITEM(v, i);
@@ -986,11 +1016,11 @@ void view_paint(VIEW *v, HDC dc, RECT *clip, short dx, long dy)
                 if (code == 0xE2 || code == 0xEA || code == 0xE0) {
                     dotted(dc, x, x + d->cx, uy, GREEN);
                 } else {
-                    HBRUSH b = CreateSolidBrush(GREEN);
                     RECT r;
+                    if (!green)
+                        green = CreateSolidBrush(GREEN);
                     SetRect(&r, x, uy, x + d->cx, uy + 1);
-                    FillRect(dc, &r, b);
-                    DeleteObject(b);
+                    FillRect(dc, &r, green);
                 }
             }
             break;
@@ -1007,6 +1037,12 @@ void view_paint(VIEW *v, HDC dc, RECT *clip, short dx, long dy)
                     BYTE hc = g->hot >= 0 && (WORD)g->hot < v->nhots ? VHOT(v, g->hot)->code : 0;
                     HPEN pen, op;
                     HBRUSH ob;
+                    if (g->hot >= 0 && g->hot == v->focus) {
+                        /* the spot Tab chose, as a text one is */
+                        RECT r;
+                        SetRect(&r, x + g->x, y + g->y, x + g->x + g->cx, y + g->y + g->cy);
+                        InvertRect(dc, &r);
+                    }
                     if (hc != 0xC8 && hc != 0xE2 && hc != 0xE3 && hc != 0xEA && hc != 0xEB)
                         continue;
                     pen = CreatePen(hc == 0xE2 || hc == 0xEA ? PS_DOT : PS_SOLID, 1, RGB(0, 0, 0));
@@ -1038,6 +1074,8 @@ void view_paint(VIEW *v, HDC dc, RECT *clip, short dx, long dy)
     }
     if (old)
         SelectObject(dc, old);
+    if (green)
+        DeleteObject(green);
 }
 
 long g_hitbottom;       /* the bottom of what view_hit last hit */
@@ -1194,7 +1232,7 @@ static void setscroll(VIEW *v)
         if (v->scroll < 0)
             v->scroll = 0;
         /* scroll bars count to 32767: taller topics are scaled */
-        SetScrollRange(v->hwnd, SB_VERT, 0, (int)(max > 32767 ? 32767 : max), FALSE);
+        SetScrollRange(v->hwnd, SB_VERT, 0, (int)(max / sb_scale(max)), FALSE);
         SetScrollPos(v->hwnd, SB_VERT, sb_pos(v, v->scroll, max), TRUE);
     }
 }
@@ -1216,12 +1254,18 @@ static void hscroll_to(VIEW *v, short pos)
     UpdateWindow(v->hwnd);
 }
 
+/* scroll bars count to 32767: a taller topic's positions are counted in
+   steps of this many pixels (no product of two of them: a topic may be
+   any height) */
+static long sb_scale(long max)
+{
+    return max > 32767 ? max / 32767 + 1 : 1;
+}
+
 static int sb_pos(VIEW *v, long pos, long max)
 {
     (void)v;
-    if (max <= 32767)
-        return (int)pos;
-    return (int)(pos * 32767 / max);
+    return (int)(pos / sb_scale(max));
 }
 
 static void scroll_to(VIEW *v, long pos)
@@ -1355,18 +1399,22 @@ LRESULT view_proc(VIEW *v, HWND w, UINT msg, WPARAM wp, LPARAM lp)
             view_size(v);
         return 0;
     case WM_VSCROLL: {
-        short ch = client_h(v), lineh = 15;
+        short ch, lineh = 15, page;
         if (!v)
             break;
+        ch = client_h(v);
+        /* (a window lower than a line still pages down, not up) */
+        page = ch - lineh > 0 ? ch - lineh : 1;
         switch (wp) {
         case SB_LINEUP: scroll_to(v, v->scroll - lineh); break;
         case SB_LINEDOWN: scroll_to(v, v->scroll + lineh); break;
-        case SB_PAGEUP: scroll_to(v, v->scroll - ch + lineh); break;
-        case SB_PAGEDOWN: scroll_to(v, v->scroll + ch - lineh); break;
+        case SB_PAGEUP: scroll_to(v, v->scroll - page); break;
+        case SB_PAGEDOWN: scroll_to(v, v->scroll + page); break;
         case SB_THUMBTRACK:
-        case SB_THUMBPOSITION: {
-            long max = scroll_max(v), p = (long)(WORD)LOWORD(lp);
-            scroll_to(v, max > 32767 ? p * max / 32767 : p);
+        case SB_THUMBPOSITION:
+        {
+            long max = scroll_max(v), k = sb_scale(max), p = (long)(WORD)LOWORD(lp);
+            scroll_to(v, p >= max / k ? max : p * k);
             break;
         }
         case SB_TOP: scroll_to(v, 0); break;
@@ -1417,12 +1465,30 @@ LRESULT view_proc(VIEW *v, HWND w, UINT msg, WPARAM wp, LPARAM lp)
                 POINT pt;
                 WORD i;
                 pt.x = pt.y = 0;
-                for (i = 0; i < v->nitems; i++)
-                    if (VITEM(v, i)->hot == v->focus) {
-                        pt.x = VITEM(v, i)->x + VITEM(v, i)->cx / 2;
-                        pt.y = (short)(VITEM(v, i)->y + VITEM(v, i)->cy - v->scroll - 8);
+                for (i = 0; i < v->nitems; i++) {
+                    DITEM FAR *d = VITEM(v, i);
+                    if (d->hot == v->focus) {
+                        pt.x = d->x + d->cx / 2;
+                        pt.y = (short)(d->y + d->cy - v->scroll - 8);
                         break;
                     }
+                    /* a picture's hot spot: under its rectangle */
+                    if (d->kind == DI_PICT && d->font < v->npicts) {
+                        VPICT FAR *p = &v->picts[d->font];
+                        WORD k;
+                        for (k = 0; k < p->nhot; k++) {
+                            SHGHOT FAR *g = &v->shg[p->hotfirst + k];
+                            if (g->hot == v->focus) {
+                                pt.x = d->x + g->x + g->cx / 2;
+                                pt.y = (short)(d->y + g->y + g->cy - v->scroll - 8);
+                                break;
+                            }
+                        }
+                        if (k < p->nhot)
+                            break;
+                    }
+                }
+                pt.x -= v->hscroll;
                 ClientToScreen(w, &pt);
                 view_activate(v, v->focus, pt);
             }
@@ -1607,9 +1673,15 @@ LRESULT CALLBACK __export NoteProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     case WM_ERASEBKGND:
         return 1;
     case WM_LBUTTONDOWN: {
-        /* a hot spot in the popup works; anywhere else closes it */
-        short hot = view_hit(&g_vnote, (short)LOWORD(lp) - 3, (short)HIWORD(lp) - 3);
+        /* a hot spot in the popup works (in its box, not its frame or
+           shadow, where the text is not drawn); anywhere else closes it */
+        RECT r;
+        short hot = -1;
         POINT pt;
+        GetClientRect(w, &r);
+        if ((short)LOWORD(lp) >= 2 && (short)LOWORD(lp) < r.right - SHADOW - 2 &&
+            (short)HIWORD(lp) >= 2 && (short)HIWORD(lp) < r.bottom - SHADOW - 2)
+            hot = view_hit(&g_vnote, (short)LOWORD(lp) - 3, (short)HIWORD(lp) - 3);
         pt.x = (short)LOWORD(lp);
         pt.y = (short)HIWORD(lp);
         ClientToScreen(w, &pt);
@@ -1633,6 +1705,10 @@ LRESULT CALLBACK __export NoteProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     case WM_DESTROY:
         if (g_note == w)
             g_note = NULL;
+        /* its pictures and fonts go with it */
+        view_clear(&g_vnote);
+        fonts_free(&g_vnote);
+        g_vnote.hlp = NULL;
         return 0;
     }
     return DefWindowProc(w, msg, wp, lp);

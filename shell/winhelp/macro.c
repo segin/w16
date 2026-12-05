@@ -6,33 +6,44 @@
  * A macro string is macros separated by semicolons; a macro is a name and
  * its parameters in parentheses, separated by commas: strings in double
  * quotes or in `...' (which nest), numbers, or macros themselves (for
- * IfThen and friends). Names are not case-sensitive. Unknown macros are
- * ignored (w16: UNVERIFIED whether 3.1 says so in a message box).
+ * IfThen and friends). In double quotes \" is a quote. Names are not
+ * case-sensitive. Unknown macros are ignored (w16: UNVERIFIED whether 3.1
+ * says so in a message box). A macro's arguments are as long and as many
+ * as its string holds.
  *
  * Done: About, Annotate, AppendItem, Back, BookmarkDefine, BookmarkMore,
- * BrowseButtons, ChangeButtonBinding (CBB), ChangeItemBinding, CheckItem,
- * CloseWindow, Contents, CopyDialog, CopyTopic, CreateButton (CB),
- * DeleteItem, DeleteMark, DestroyButton, DisableButton (DB), DisableItem,
- * EnableButton (EB), EnableItem, ExecProgram (EP), Exit, FileOpen,
- * FocusWindow, GotoMark, HelpOn, HelpOnTop, History, IfThen,
- * IfThenElse, InsertItem, InsertMenu, IsMark, JumpContents, JumpContext
- * (JC), JumpHelpOn, JumpId (JI), JumpKeyword (JK), Next, Not,
- * PopupContext (PC), PopupId (PI), PositionWindow, Prev, Print,
- * PrinterSetup, RegisterRoutine (RR) with the routines it names,
- * ResetMenu, SaveMark, Search, SetContents, SetHelpOnFile, UncheckItem.
+ * BrowseButtons, ChangeButtonBinding (CBB), ChangeItemBinding (CIB),
+ * CheckItem (CI), CloseWindow, Contents, CopyDialog, CopyTopic,
+ * CreateButton (CB), DeleteItem, DeleteMark, DestroyButton, DisableButton
+ * (DB), DisableItem (DI), EnableButton (EB), EnableItem (EI), ExecProgram
+ * (EP), Exit, FileOpen, FocusWindow, GotoMark, HelpOn, HelpOnTop,
+ * History, IfThen, IfThenElse, InsertItem, InsertMenu, IsMark,
+ * JumpContents, JumpContext (JC), JumpHelpOn, JumpId (JI), JumpKeyword
+ * (JK), Next, Not, PopupContext (PC), PopupId (PI), PositionWindow (PW),
+ * Prev, Print, PrinterSetup, RegisterRoutine (RR) with the routines it
+ * names, ResetMenu, SaveMark, Search, SetContents, SetHelpOnFile,
+ * UncheckItem (UI).
  */
 #include "winhelp.h"
 
-#define MAXARGS 8
-#define ARGLEN  256
+#define ARGLEN  513         /* a menu item's macro: at most 512 characters
+                               (SDK, Help Macro Syntax) */
 
+/* a macro parsed: its name and arguments, in one block (mem) */
 typedef struct {
-    char name[32];
+    LPSTR name;
     int n;
-    char arg[MAXARGS][ARGLEN];
+    LPSTR FAR *arg;
+    void FAR *mem;
 } CALL;
 
 static char helpon[PATHMAX] = "WINHELP.HLP";
+
+/* the Using Help file (SetHelpOnFile's; WINHELP.HLP) */
+LPCSTR helpon_file(void)
+{
+    return helpon;
+}
 
 /* ---- parsing ---- */
 
@@ -43,73 +54,116 @@ static LPCSTR skip(LPCSTR s)
     return s;
 }
 
-/* one argument: a quoted string (" " or ` '), or everything up to the
-   comma or parenthesis that ends it (nested parentheses kept) */
+/* a `...' string from s (at its `), copied to out (the quotes kept when
+   keep); returns where it ends */
+static LPCSTR backquoted(LPCSTR s, LPSTR FAR *out, BOOL keep)
+{
+    int depth = 1;
+    if (keep)
+        *(*out)++ = *s;
+    s++;
+    while (*s) {
+        if (*s == '`')
+            depth++;
+        else if (*s == '\'' && --depth == 0)
+            break;
+        *(*out)++ = *s++;
+    }
+    if (*s) {
+        if (keep)
+            *(*out)++ = *s;
+        s++;
+    }
+    return s;
+}
+
+/* a "..." string from s (at its quote): \" is a quote */
+static LPCSTR quoted(LPCSTR s, LPSTR FAR *out, BOOL keep)
+{
+    if (keep)
+        *(*out)++ = *s;
+    s++;
+    while (*s && *s != '"') {
+        if (*s == '\\' && s[1] == '"') {
+            if (keep)
+                *(*out)++ = *s;
+            s++;
+        }
+        *(*out)++ = *s++;
+    }
+    if (*s) {
+        if (keep)
+            *(*out)++ = *s;
+        s++;
+    }
+    return s;
+}
+
+/* one argument into out: a quoted string (" " or ` '), or everything up
+   to the comma or parenthesis that ends it (nested parentheses and
+   quoted strings kept whole) */
 static LPCSTR parse_arg(LPCSTR s, LPSTR out)
 {
-    int n = 0;
+    LPSTR o = out;
     s = skip(s);
     if (*s == '"') {
-        s++;
-        while (*s && *s != '"') {
-            if (n < ARGLEN - 1)
-                out[n++] = *s;
-            s++;
-        }
-        if (*s)
-            s++;
+        s = quoted(s, &o, FALSE);
     } else if (*s == '`') {
-        int depth = 1;
-        s++;
-        while (*s) {
-            if (*s == '`')
-                depth++;
-            else if (*s == '\'' && --depth == 0)
-                break;
-            if (n < ARGLEN - 1)
-                out[n++] = *s;
-            s++;
-        }
-        if (*s)
-            s++;
+        s = backquoted(s, &o, FALSE);
     } else {
         int depth = 0;
         while (*s && !(depth == 0 && (*s == ',' || *s == ')'))) {
+            if (*s == '"') {
+                s = quoted(s, &o, TRUE);
+                continue;
+            }
+            if (*s == '`') {
+                s = backquoted(s, &o, TRUE);
+                continue;
+            }
             if (*s == '(')
                 depth++;
             else if (*s == ')')
                 depth--;
-            else if (*s == '"') {
-                if (n < ARGLEN - 1)
-                    out[n++] = *s;
-                s++;
-                while (*s && *s != '"') {
-                    if (n < ARGLEN - 1)
-                        out[n++] = *s;
-                    s++;
-                }
-            }
-            if (*s) {
-                if (n < ARGLEN - 1)
-                    out[n++] = *s;
-                s++;
-            }
+            *o++ = *s++;
         }
-        while (n && (out[n - 1] == ' ' || out[n - 1] == '\t'))
-            n--;
+        while (o > out && (o[-1] == ' ' || o[-1] == '\t'))
+            o--;
     }
-    out[n] = 0;
+    *o = 0;
     return skip(s);
 }
 
+static void call_free(CALL *c)
+{
+    if (c->mem)
+        hio_free(c->mem);
+    c->mem = NULL;
+}
+
+/* the next macro of s into c (call_free it after); returns the rest. Its
+   name and arguments take no more characters than s has, and no more
+   arguments than s has commas, plus one. */
 static LPCSTR parse_call(LPCSTR s, CALL *c)
 {
-    int n = 0;
-    s = skip(s);
-    while (*s && *s != '(' && *s != ';' && *s != ' ' && n < (int)sizeof c->name - 1)
-        c->name[n++] = *s++;
-    c->name[n] = 0;
+    WORD len = lstrlen(s), commas = 0, i;
+    LPSTR t;
     c->n = 0;
+    for (i = 0; i < len; i++)
+        if (s[i] == ',')
+            commas++;
+    c->mem = hio_alloc((DWORD)(commas + 1) * sizeof(LPSTR) + 2 * (DWORD)len + 2);
+    if (!c->mem) {
+        c->name = "";
+        return s + len;
+    }
+    c->arg = (LPSTR FAR *)c->mem;
+    t = (LPSTR)(c->arg + commas + 1);
+    c->name = t;
+    s = skip(s);
+    while (*s && *s != '(' && *s != ';' && *s != ' ' && *s != '\t' && *s != '\r' && *s != '\n')
+        *t++ = *s++;
+    *t++ = 0;
     s = skip(s);
     if (*s == '(') {
         s = skip(s + 1);
@@ -117,11 +171,10 @@ static LPCSTR parse_call(LPCSTR s, CALL *c)
             s++;
         } else {
             for (;;) {
-                char tmp[ARGLEN];
-                s = parse_arg(s, c->n < MAXARGS ? c->arg[c->n] : tmp);
-                if (c->n < MAXARGS)
-                    c->n++;
-                if (*s == ',') {
+                c->arg[c->n++] = t;
+                s = parse_arg(s, t);
+                t += lstrlen(t) + 1;
+                if (*s == ',' && c->n <= (int)commas) {
                     s++;
                     continue;
                 }
@@ -229,11 +282,12 @@ static HMENU menu_by_id(LPCSTR id)
     return NULL;
 }
 
+/* an item AppendItem or InsertItem added (not an InsertMenu menu) */
 static int item_find(LPCSTR id)
 {
     int i;
     for (i = 0; i < nitems; i++)
-        if (!lstrcmpi(items[i].id, id))
+        if (items[i].cmd && !lstrcmpi(items[i].id, id))
             return i;
     return -1;
 }
@@ -243,86 +297,150 @@ BOOL menu_command(UINT cmd)
     int i;
     for (i = 0; i < nitems; i++)
         if (items[i].cmd == cmd) {
-            run_macros(items[i].macro);
+            /* (a copy: the macro may change the items) */
+            LPSTR m = (LPSTR)hio_alloc((DWORD)lstrlen(items[i].macro) + 1);
+            if (m) {
+                lstrcpy(m, items[i].macro);
+                run_macros(m);
+                hio_free(m);
+            }
             return TRUE;
         }
     return FALSE;
 }
 
 /* ---- RegisterRoutine: DLL functions, called with the Pascal convention
-   from the prototype letters: i, u (16-bit), I, U (32-bit), s, S (far
-   string) ---- */
+   (callr.asm) from the format string's letters (SDK: u unsigned short,
+   U unsigned long, i short, I int, s near and S far string, v void: no
+   parameters; "SIU" a far string, an int and an unsigned long), after
+   an optional return type and "=" (U: a long; otherwise the low word
+   counts). The macro must give as many parameters as the format says,
+   else the function is not called. The same name registered again
+   replaces the routine; each one's library is freed when it goes. */
 
-#define MAXROUT 16
-static struct {
-    char name[32];
-    char proto[16];
+typedef struct {
+    LPSTR name, proto;
     FARPROC fn;
-} routs[MAXROUT];
-static int nrouts;
+    HINSTANCE lib;
+    void FAR *mem;
+} ROUT;
+static ROUT FAR *routs;
+static int nrouts, maxrouts;
 
-typedef DWORD (FAR PASCAL *W0)(void);
-typedef DWORD (FAR PASCAL *W1)(WORD);
-typedef DWORD (FAR PASCAL *W2)(WORD, WORD);
-typedef DWORD (FAR PASCAL *W3)(WORD, WORD, WORD);
-typedef DWORD (FAR PASCAL *W4)(WORD, WORD, WORD, WORD);
-typedef DWORD (FAR PASCAL *W5)(WORD, WORD, WORD, WORD, WORD);
-typedef DWORD (FAR PASCAL *W6)(WORD, WORD, WORD, WORD, WORD, WORD);
-typedef DWORD (FAR PASCAL *W7)(WORD, WORD, WORD, WORD, WORD, WORD, WORD);
-typedef DWORD (FAR PASCAL *W8)(WORD, WORD, WORD, WORD, WORD, WORD, WORD, WORD);
+extern DWORD __cdecl callr(FARPROC fn, const WORD FAR *w, WORD n);
 
-static DWORD call_routine(int r, CALL *c)
+static void rout_free(ROUT FAR *r)
 {
-    WORD w[8];
-    int k = 0, i;
-    LPCSTR p = routs[r].proto;
-    if (*p == '=')
-        p++;
-    /* the first letter may be the return type ("U=...") */
-    {
-        LPCSTR eq = routs[r].proto;
-        while (*eq && *eq != '=')
-            eq++;
-        if (*eq == '=')
-            p = eq + 1;
-        else
-            p = routs[r].proto;
+    if (r->lib)
+        FreeLibrary(r->lib);
+    if (r->mem)
+        hio_free(r->mem);
+    r->lib = NULL;
+    r->mem = NULL;
+}
+
+/* at exit: the libraries let go */
+void macro_cleanup(void)
+{
+    int i;
+    for (i = 0; i < nrouts; i++)
+        rout_free(&routs[i]);
+    nrouts = 0;
+}
+
+static BOOL rout_add(LPCSTR name, LPCSTR proto, FARPROC fn, HINSTANCE lib)
+{
+    int i;
+    WORD k = lstrlen(name) + 1, kp = lstrlen(proto) + 1;
+    ROUT r;
+    r.mem = hio_alloc((DWORD)k + kp);
+    if (!r.mem)
+        return FALSE;
+    r.name = (LPSTR)r.mem;
+    r.proto = r.name + k;
+    lstrcpy(r.name, name);
+    lstrcpy(r.proto, proto);
+    r.fn = fn;
+    r.lib = lib;
+    for (i = 0; i < nrouts; i++)
+        if (!lstrcmpi(routs[i].name, name)) {
+            rout_free(&routs[i]);
+            routs[i] = r;
+            return TRUE;
+        }
+    if (nrouts == maxrouts) {
+        int m = maxrouts ? maxrouts * 2 : 8;
+        ROUT FAR *n = (ROUT FAR *)hio_alloc((DWORD)m * sizeof(ROUT));
+        if (!n) {
+            hio_free(r.mem);
+            return FALSE;
+        }
+        if (routs) {
+            m_cpy(n, routs, (WORD)(nrouts * sizeof(ROUT)));
+            hio_free(routs);
+        }
+        routs = n;
+        maxrouts = m;
     }
-    for (i = 0; *p && i < c->n && k < 8; p++, i++) {
+    routs[nrouts++] = r;
+    return TRUE;
+}
+
+/* the call's value (FALSE: not called) */
+static BOOL call_routine(int r, CALL *c, DWORD *value)
+{
+    LPCSTR p = routs[r].proto, eq;
+    char ret = 0;
+    WORD FAR *w;
+    WORD k = 0, nw = 0;
+    int i, np = 0;
+    DWORD v;
+    for (eq = p; *eq && *eq != '='; eq++)
+        ;
+    if (*eq == '=') {
+        ret = eq > p ? *p : 0;
+        p = eq + 1;
+    }
+    /* the parameters, and their words */
+    for (eq = p; *eq; eq++) {
+        if (*eq == 'v')
+            continue;
+        np++;
+        nw += *eq == 'U' || *eq == 'S' ? 2 : 1;
+    }
+    if (np != c->n)
+        return FALSE;
+    w = (WORD FAR *)hio_alloc((DWORD)(nw ? nw : 1) * sizeof(WORD));
+    if (!w)
+        return FALSE;
+    for (i = 0; *p; p++) {
+        LPSTR a;
+        if (*p == 'v')
+            continue;
+        a = c->arg[i++];
         switch (*p) {
-        case 'i': case 'u':
-            w[k++] = (WORD)num(c->arg[i]);
-            break;
-        case 'I': case 'U': {
-            long v = num(c->arg[i]);
-            w[k++] = HIWORD(v);
-            if (k < 8)
-                w[k++] = LOWORD(v);
+        case 'U': {
+            long n = num(a);
+            w[k++] = HIWORD(n);
+            w[k++] = LOWORD(n);
             break;
         }
-        case 's': case 'S': {
-            LPSTR s = c->arg[i];
-            w[k++] = SELECTOROF(s);
-            if (k < 8)
-                w[k++] = OFFSETOF(s);
+        case 'S':
+            w[k++] = SELECTOROF(a);
+            w[k++] = OFFSETOF(a);
             break;
-        }
-        default:
-            w[k++] = (WORD)num(c->arg[i]);
+        case 's':
+            w[k++] = OFFSETOF(a);
+            break;
+        default:                /* u, i, I */
+            w[k++] = (WORD)num(a);
             break;
         }
     }
-    switch (k) {
-    case 0: return ((W0)routs[r].fn)();
-    case 1: return ((W1)routs[r].fn)(w[0]);
-    case 2: return ((W2)routs[r].fn)(w[0], w[1]);
-    case 3: return ((W3)routs[r].fn)(w[0], w[1], w[2]);
-    case 4: return ((W4)routs[r].fn)(w[0], w[1], w[2], w[3]);
-    case 5: return ((W5)routs[r].fn)(w[0], w[1], w[2], w[3], w[4]);
-    case 6: return ((W6)routs[r].fn)(w[0], w[1], w[2], w[3], w[4], w[5]);
-    case 7: return ((W7)routs[r].fn)(w[0], w[1], w[2], w[3], w[4], w[5], w[6]);
-    default: return ((W8)routs[r].fn)(w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]);
-    }
+    v = callr(routs[r].fn, w, k);
+    hio_free(w);
+    *value = ret == 'U' ? v : ret == 'v' ? 1 : LOWORD(v);
+    return TRUE;
 }
 
 /* ---- running ---- */
@@ -332,8 +450,11 @@ static BOOL run_one(CALL *c);
 static BOOL eval_cond(LPCSTR m)
 {
     CALL c;
+    BOOL r;
     parse_call(m, &c);
-    return run_one(&c);
+    r = run_one(&c);
+    call_free(&c);
+    return r;
 }
 
 /* returns the macro's value where it has one (IsMark, Not, routines);
@@ -369,6 +490,9 @@ static BOOL run_one(CALL *c)
                 popup_show(h, hlp_topic_at(h, off), pt);
                 return TRUE;
             }
+            /* "file>window": a secondary window */
+            if (win && lstrcmpi(win, "main"))
+                return show_secondary_offset(h, off, win);
             if (h != g_hlp && !open_file(c->arg[0], FALSE))
                 return FALSE;
             return show_offset(off, TRUE, 0);
@@ -393,9 +517,23 @@ static BOOL run_one(CALL *c)
         if (c->n >= 1)
             hlp_strcpyn(helpon, c->arg[0], sizeof helpon);
     } else if (is(c, "SetContents", NULL)) {
-        if (c->n >= 2 && g_hlp) {
+        /* the file named (SDK: an error when it cannot be found, or the
+           number is not in its [MAP]); it is the Contents topic while
+           that file is the main window's */
+        if (c->n >= 2) {
+            HLP FAR *h;
             DWORD off;
-            if (hlp_mapid(g_hlp, (DWORD)num(c->arg[1]), &off))
+            split_file(c->arg[0], &win);
+            h = c->arg[0][0] ? hlp_get(c->arg[0]) : g_hlp;
+            if (!h) {
+                file_error(c->arg[0]);
+                return FALSE;
+            }
+            if (!hlp_mapid(h, (DWORD)num(c->arg[1]), &off)) {
+                errorbox(IDS_NOTOPIC, NULL);
+                return FALSE;
+            }
+            if (h == g_hlp)
                 g_contents = off;
         }
     } else if (is(c, "CreateButton", "CB")) {
@@ -456,22 +594,29 @@ static BOOL run_one(CALL *c)
             return WinExec(c->arg[0], show[s >= 0 && s <= 2 ? s : 0]) > 31;
         }
     } else if (is(c, "CloseWindow", NULL)) {
-        if (c->n >= 1 && !lstrcmpi(c->arg[0], "main"))
+        /* the window named: "main" or a secondary window's [WINDOWS]
+           name (SDK); one that is not there, nothing */
+        HWND w = c->n >= 1 ? window_named(c->arg[0]) : NULL;
+        if (w == g_frame)
             PostMessage(g_frame, WM_CLOSE, 0, 0);
-        else if (g_second)
-            DestroyWindow(g_second);
+        else if (w)
+            DestroyWindow(w);
     } else if (is(c, "FocusWindow", NULL)) {
-        if (c->n >= 1 && lstrcmpi(c->arg[0], "main") && g_second)
-            SetActiveWindow(g_second);
-        else
-            SetActiveWindow(g_frame);
-    } else if (is(c, "PositionWindow", NULL)) {
-        if (c->n >= 6) {
+        HWND w = c->n >= 1 ? window_named(c->arg[0]) : NULL;
+        if (w)
+            SetActiveWindow(w);
+    } else if (is(c, "PositionWindow", "PW")) {
+        /* x, y, width, height in 1024ths of the screen; state 1
+           maximized (the place then not used), 0 normal (SDK) */
+        HWND w = c->n >= 6 ? window_named(c->arg[5]) : NULL;
+        if (w && num(c->arg[4]) == 1) {
+            ShowWindow(w, SW_SHOWMAXIMIZED);
+        } else if (w) {
             int sx = GetSystemMetrics(SM_CXSCREEN), sy = GetSystemMetrics(SM_CYSCREEN);
-            HWND w = lstrcmpi(c->arg[5], "main") && g_second ? g_second : g_frame;
+            if (IsZoomed(w) || IsIconic(w))
+                ShowWindow(w, SW_RESTORE);
             MoveWindow(w, (int)(num(c->arg[0]) * sx / 1024), (int)(num(c->arg[1]) * sy / 1024),
                        (int)(num(c->arg[2]) * sx / 1024), (int)(num(c->arg[3]) * sy / 1024), TRUE);
-            ShowWindow(w, (int)num(c->arg[4]));
         }
     } else if (is(c, "SaveMark", NULL)) {
         if (c->n >= 1 && g_hlp) {
@@ -540,15 +685,15 @@ static BOOL run_one(CALL *c)
             DeleteMenu(items[i].menu, items[i].cmd, MF_BYCOMMAND);
             items[i] = items[--nitems];
         }
-    } else if (is(c, "ChangeItemBinding", NULL)) {
+    } else if (is(c, "ChangeItemBinding", "CIB")) {
         if (c->n >= 2 && (i = item_find(c->arg[0])) >= 0)
             hlp_strcpyn(items[i].macro, c->arg[1], sizeof items[i].macro);
-    } else if (is(c, "CheckItem", NULL) || is(c, "UncheckItem", NULL)) {
+    } else if (is(c, "CheckItem", "CI") || is(c, "UncheckItem", "UI")) {
         if (c->n >= 1 && (i = item_find(c->arg[0])) >= 0)
-            CheckMenuItem(items[i].menu, items[i].cmd, is(c, "CheckItem", NULL) ? MF_CHECKED : MF_UNCHECKED);
-    } else if (is(c, "DisableItem", NULL) || is(c, "EnableItem", NULL)) {
+            CheckMenuItem(items[i].menu, items[i].cmd, is(c, "CheckItem", "CI") ? MF_CHECKED : MF_UNCHECKED);
+    } else if (is(c, "DisableItem", "DI") || is(c, "EnableItem", "EI")) {
         if (c->n >= 1 && (i = item_find(c->arg[0])) >= 0)
-            EnableMenuItem(items[i].menu, items[i].cmd, is(c, "EnableItem", NULL) ? MF_ENABLED : MF_GRAYED);
+            EnableMenuItem(items[i].menu, items[i].cmd, is(c, "EnableItem", "EI") ? MF_ENABLED : MF_GRAYED);
     } else if (is(c, "ResetMenu", NULL)) {
         HMENU old = GetMenu(g_frame);
         SetMenu(g_frame, LoadMenu(g_inst, MAKEINTRESOURCE(1)));
@@ -556,27 +701,30 @@ static BOOL run_one(CALL *c)
         nitems = 0;
         bookmark_menu();
     } else if (is(c, "RegisterRoutine", "RR")) {
-        if (c->n >= 2 && nrouts < MAXROUT) {
+        if (c->n >= 2) {
             HINSTANCE lib = LoadLibrary(c->arg[0]);
             if ((UINT)lib < 32) {
-                char dll[PATHMAX];
-                wsprintf(dll, "%s.DLL", (LPSTR)c->arg[0]);
-                lib = LoadLibrary(dll);
+                /* the name without its extension: NAME.DLL */
+                LPSTR dll = (LPSTR)hio_alloc((DWORD)lstrlen(c->arg[0]) + 5);
+                if (dll) {
+                    lstrcpy(dll, c->arg[0]);
+                    lstrcat(dll, ".DLL");
+                    lib = LoadLibrary(dll);
+                    hio_free(dll);
+                }
             }
             if ((UINT)lib >= 32) {
                 FARPROC f = GetProcAddress(lib, c->arg[1]);
-                if (f) {
-                    hlp_strcpyn(routs[nrouts].name, c->arg[1], sizeof routs[nrouts].name);
-                    hlp_strcpyn(routs[nrouts].proto, c->n >= 3 ? c->arg[2] : "", sizeof routs[nrouts].proto);
-                    routs[nrouts].fn = f;
-                    nrouts++;
-                }
+                if (!f || !rout_add(c->arg[1], c->n >= 3 ? c->arg[2] : "", f, lib))
+                    FreeLibrary(lib);
             }
         }
     } else {
         for (i = 0; i < nrouts; i++)
-            if (!lstrcmpi(routs[i].name, c->name))
-                return call_routine(i, c) != 0;
+            if (!lstrcmpi(routs[i].name, c->name)) {
+                DWORD v;
+                return call_routine(i, c, &v) && v != 0;
+            }
         return FALSE;
     }
     return TRUE;
@@ -590,6 +738,7 @@ BOOL run_macros(LPCSTR m)
         m = parse_call(m, &c);
         if (c.name[0] && !run_one(&c))
             ok = FALSE;
+        call_free(&c);
     }
     return ok;
 }
