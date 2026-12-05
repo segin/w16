@@ -6,16 +6,21 @@
 #define W16_HFS_H
 #include "hlp.h"
 
-#define HFS_MAXFILES 128
+typedef struct {
+    DWORD off;              /* its FILEHEADER */
+    WORD name;              /* its name in the names block */
+} HFSENT;
 
 typedef struct {
     LPB buf;
     DWORD size, cap;
     WORD pagesize;          /* the directory's B+ tree pages */
     DWORD dirstart, freelist;
-    WORD n;
-    char name[HFS_MAXFILES][32];
-    DWORD off[HFS_MAXFILES];
+    /* the directory: entries, as many as the file holds */
+    HFSENT FAR *ent;
+    WORD n, maxent;
+    char FAR *names;        /* NUL-terminated names, one after another */
+    WORD nnames, maxnames;
 } HFS;
 
 BOOL hfs_new(HFS FAR *f, WORD pagesize);

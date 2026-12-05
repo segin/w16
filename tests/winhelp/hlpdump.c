@@ -165,11 +165,14 @@ static void dump(HLP *h)
             h->win[i].type, h->win[i].name, h->win[i].caption, h->win[i].x, h->win[i].y,
             h->win[i].cx, h->win[i].cy, h->win[i].max, (unsigned long)h->win[i].rgb,
             (unsigned long)h->win[i].rgbnsr, h->win[i].flags);
-    for (i = 0; i < h->nfont; i++)
+    for (i = 0; i < h->nfont; i++) {
+        HLPFONT f;
+        char face[32];
+        hlp_font(h, i, &f);
+        hlp_facename(h, f.face, face, sizeof face);
         out("font %u: %s %u/2pt attr=%02X family=%u fg=%06lX\n", i,
-            h->fonts[i].face < h->nface ? h->faces + h->fonts[i].face * 32 : "?",
-            h->fonts[i].halfpts, h->fonts[i].attr, h->fonts[i].family,
-            (unsigned long)h->fonts[i].fg);
+            f.face < h->nface ? face : "?", f.halfpts, f.attr, f.family, (unsigned long)f.fg);
+    }
     for (i = 0; i < h->ntopics; i++) {
         HLPTHDR t;
         char title[256], macros[1024];

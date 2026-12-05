@@ -47,7 +47,6 @@ BOOL hio_read(LONG fh, DWORD off, void FAR *buf, WORD n);
 void FAR *hio_alloc(DWORD n);                    /* zeroed; NULL: no memory */
 void hio_free(void FAR *p);
 
-#define HLP_MAXFONT     512
 #define HLP_MAXWIN      8
 #define HLP_CACHE       3
 
@@ -98,11 +97,11 @@ typedef struct HLP {
     WORD nphr;
     WORD FAR *phroff;
     LPB phrtext;
-    /* |FONT */
+    /* |FONT, as the file has it (hlp_font, hlp_facename) */
+    LPB fontraw;
+    WORD foff, doff;        /* where the face names and descriptors are */
     WORD nface, facelen;
-    char FAR *faces;
     WORD nfont;
-    HLPFONT FAR *fonts;
     /* internal files (offset of their FILEHEADER; 0 when absent) */
     DWORD f_topic, f_context, f_ctxomap, f_kwbtree, f_kwdata, f_kwmap, f_ttl, f_tomap;
     DWORD topicsize;        /* |TOPIC's size */
@@ -123,9 +122,12 @@ typedef struct {
     short root, nlevels;
     LONG entries;
     char structure[17];
+    DWORD npages;           /* how many pages the tree's file holds */
 } HLPBT;
 
 HLP FAR *hlp_open(const char FAR *path, int FAR *err);
+BOOL hlp_font(HLP FAR *h, WORD i, HLPFONT FAR *f);              /* FALSE: no such font */
+void hlp_facename(HLP FAR *h, WORD i, char FAR *buf, WORD n);   /* "" when none */
 void hlp_close(HLP FAR *h);
 #define HLPE_NOFILE     1
 #define HLPE_NOTHELP    2

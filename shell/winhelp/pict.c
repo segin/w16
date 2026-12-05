@@ -36,43 +36,66 @@ typedef struct {
     DWORD dsize;
 } PHDR;
 
+/* (a picture may be damaged: nothing is read outside its avail bytes)
+   compressed numbers at *q before end, all their bytes there */
+static BOOL cw(LPCB *q, LPCB end, WORD *v)
+{
+    if (*q >= end || ((*q)[0] & 1 && end - *q < 2))
+        return FALSE;
+    *v = hlp_cuword(q);
+    return TRUE;
+}
+
+static BOOL cl(LPCB *q, LPCB end, DWORD *v)
+{
+    if (end - *q < 2 || ((*q)[0] & 1 && end - *q < 4))
+        return FALSE;
+    *v = hlp_culong(q);
+    return TRUE;
+}
+
 static BOOL parse(LPCB base, DWORD avail, DWORD off, PHDR *p)
 {
-    LPCB q = base + off;
-    if (off + 2 > avail)
+    LPCB q = base + off, end = base + avail;
+    if (off > avail || avail - off < 2)
         return FALSE;
     p->type = q[0];
     p->pack = q[1];
     q += 2;
+    p->pal = NULL;
     if (p->type == 5 || p->type == 6) {
-        p->xdpi = hlp_culong(&q);
-        p->ydpi = hlp_culong(&q);
-        p->planes = hlp_cuword(&q);
-        p->bits = hlp_cuword(&q);
-        p->w = hlp_culong(&q);
-        p->h = hlp_culong(&q);
-        p->used = hlp_culong(&q);
-        p->important = hlp_culong(&q);
-        p->csize = hlp_culong(&q);
-        p->hsize = hlp_culong(&q);
+        if (!cl(&q, end, &p->xdpi) || !cl(&q, end, &p->ydpi) ||
+            !cw(&q, end, &p->planes) || !cw(&q, end, &p->bits) ||
+            !cl(&q, end, &p->w) || !cl(&q, end, &p->h) ||
+            !cl(&q, end, &p->used) || !cl(&q, end, &p->important) ||
+            !cl(&q, end, &p->csize) || !cl(&q, end, &p->hsize) || end - q < 8)
+            return FALSE;
         p->coff = hlp_rl(q);
         p->hoff = hlp_rl(q + 4);
         q += 8;
         p->pal = q;
     } else if (p->type == 8) {
-        p->mm = hlp_cuword(&q);
+        if (!cw(&q, end, &p->mm) || end - q < 4)
+            return FALSE;
         p->w = hlp_rw(q);
         p->h = hlp_rw(q + 2);
         q += 4;
-        p->dsize = hlp_culong(&q);
-        p->csize = hlp_culong(&q);
-        p->hsize = hlp_culong(&q);
+        if (!cl(&q, end, &p->dsize) || !cl(&q, end, &p->csize) ||
+            !cl(&q, end, &p->hsize) || end - q < 8)
+            return FALSE;
         p->coff = hlp_rl(q);
         p->hoff = hlp_rl(q + 4);
     } else {
         return FALSE;
     }
-    return off + p->coff + p->csize <= avail;
+    /* the data within the picture's bytes (sums that cannot wrap) */
+    return p->coff <= avail - off && p->csize <= avail - off - p->coff;
+}
+
+/* the hot spot data within the picture's bytes */
+static BOOL hots_in(PHDR *p, DWORD avail, DWORD off)
+{
+    return p->hsize && p->hoff && p->hoff <= avail - off && p->hsize <= avail - off - p->hoff;
 }
 
 /* unpack into a new block of n bytes */
@@ -123,16 +146,28 @@ static void hotspots(VIEW *v, VPICT FAR *pp, LPCB q, DWORD n)
         return;
     nh = hlp_rw(q + 1);
     msz = hlp_rl(q + 3);
+    /* the spots and the macro data within the n bytes */
+    if ((DWORD)nh * 15 > n - 7 || msz > n - 7 - (DWORD)nh * 15)
+        return;
     s = q + 7 + (DWORD)nh * 15 + msz;
     pp->hotfirst = v->nshg;
     for (i = 0; i < nh && s < e; i++) {
-        LPCB h = q + 7 + (DWORD)i * 15;
-        const char FAR *name = (const char FAR *)s, FAR *ctx;
+        LPCB h = q + 7 + (DWORD)i * 15, t;
+        const char FAR *ctx;
         BYTE code = h[0];
         short hot;
-        s += hlp_strlen(name) + 1;
-        ctx = (const char FAR *)s;
-        s += hlp_strlen(ctx) + 1;
+        /* its name and its context or macro, each ending within the n
+           bytes */
+        for (t = s; t < e && *t; t++)
+            ;
+        if (t == e)
+            break;
+        ctx = (const char FAR *)(t + 1);
+        for (t = t + 1; t < e && *t; t++)
+            ;
+        if (t == e)
+            break;
+        s = t + 1;
         if (code == 0xC8 || code == 0xCC)
             hot = view_addhot(v, code, 0, ctx);
         else if (code == 0xE2 || code == 0xE3 || code == 0xE6 || code == 0xE7)
@@ -224,11 +259,15 @@ static BOOL make(LPCB base, DWORD avail, DWORD off, VPICT FAR *pp, VIEW *v)
                 hio_free(bits);
             }
         }
-        if (p.hsize && p.hoff)
+        if (hots_in(&p, avail, off))
             hotspots(v, pp, base + off + p.hoff, p.hsize);
         return TRUE;
     }
     if (p.planes != 1 && p.type == 6)
+        return FALSE;
+    /* (a bitmap GDI can make; its bits fit a segment, below) */
+    if (!p.w || !p.h || p.w > 0x7FFF || p.h > 0x7FFF || !p.bits || p.bits > 32 ||
+        !p.planes || p.planes > 8)
         return FALSE;
     if (p.type == 6)
         stride = ((p.w * p.bits + 31) / 32) * 4;
@@ -242,8 +281,12 @@ static BOOL make(LPCB base, DWORD avail, DWORD off, VPICT FAR *pp, VIEW *v)
         return FALSE;
     dc = GetDC(NULL);
     if (p.type == 6) {
-        WORD nc = p.bits <= 8 ? (WORD)(p.used ? p.used : 1u << p.bits) : 0, i;
-        BITMAPINFO FAR *bi = (BITMAPINFO FAR *)hio_alloc(sizeof(BITMAPINFOHEADER) + 4 * (DWORD)(nc ? nc : 1));
+        DWORD all = p.bits <= 8 ? 1UL << p.bits : 0;
+        WORD nc = (WORD)(p.used && p.used < all ? p.used : all), i;
+        BITMAPINFO FAR *bi = NULL;
+        /* the colour table within the picture's bytes */
+        if ((DWORD)nc * 4 <= avail - (DWORD)(p.pal - base))
+            bi = (BITMAPINFO FAR *)hio_alloc(sizeof(BITMAPINFOHEADER) + 4 * (DWORD)(nc ? nc : 1));
         if (bi) {
             bi->bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
             bi->bmiHeader.biWidth = p.w;
@@ -267,7 +310,7 @@ static BOOL make(LPCB base, DWORD avail, DWORD off, VPICT FAR *pp, VIEW *v)
     }
     ReleaseDC(NULL, dc);
     hio_free(bits);
-    if (p.hsize && p.hoff && p.hoff + p.hsize + off <= avail)
+    if (hots_in(&p, avail, off))
         hotspots(v, pp, base + off + p.hoff, p.hsize);
     return pp->bm != NULL;
 }
@@ -330,14 +373,21 @@ BOOL pict_load(HLP FAR *h, LPCB data, DWORD n, BOOL embedded, VPICT FAR *pp, VIE
         buf = (LPB)hio_alloc(avail);
         if (!buf)
             return FALSE;
-        hlp_fread(h, f, 0, buf, (WORD)avail);
+        if (!hlp_fread(h, f, 0, buf, (WORD)avail)) {
+            hio_free(buf);
+            return FALSE;
+        }
         base = buf;
     } else {
         base = data + 2;
         avail = n - 2;
+        if (avail < 8)
+            return FALSE;
     }
     cnt = hlp_rw(base + 2);
-    if ((hlp_rw(base) != 0x506C && hlp_rw(base) != 0x706C) || !cnt) {
+    /* the header and every picture's offset within the bytes */
+    if ((hlp_rw(base) != 0x506C && hlp_rw(base) != 0x706C) || !cnt ||
+        4 + (DWORD)cnt * 4 > avail) {
         if (buf)
             hio_free(buf);
         return FALSE;

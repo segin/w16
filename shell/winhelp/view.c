@@ -65,7 +65,7 @@ static WORD font_slot(VIEW *v, HDC dc, WORD f)
     WORD i;
     LOGFONT lf;
     TEXTMETRIC tm;
-    HLPFONT FAR *d;
+    HLPFONT fd, *d = &fd;
     HFONT old;
     for (i = 0; i < v->nfonts; i++)
         if (v->fontidx[i] == f)
@@ -73,9 +73,8 @@ static WORD font_slot(VIEW *v, HDC dc, WORD f)
     if (v->nfonts == VIEW_MAXFONT)
         return 0;
     m_set(&lf, 0, sizeof lf);
-    if (v->hlp && f < v->hlp->nfont) {
+    if (v->hlp && hlp_font(v->hlp, f, d)) {
         static const BYTE fam[] = { FF_DONTCARE, FF_MODERN, FF_ROMAN, FF_SWISS, FF_SCRIPT, FF_DECORATIVE };
-        d = &v->hlp->fonts[f];
         /* small capitals: the font 4/5 the size (WS07: 10 points
            shown as 8) */
         lf.lfHeight = -px(d->attr & 0x20 ? d->halfpts * 4 / 5 : d->halfpts);
@@ -84,8 +83,7 @@ static WORD font_slot(VIEW *v, HDC dc, WORD f)
         lf.lfUnderline = (d->attr & 0x14) != 0;
         lf.lfStrikeOut = (d->attr & 8) != 0;
         lf.lfPitchAndFamily = d->family < 6 ? fam[d->family] : FF_DONTCARE;
-        if (d->face < v->hlp->nface)
-            hlp_strcpyn(lf.lfFaceName, v->hlp->faces + d->face * 32, LF_FACESIZE);
+        hlp_facename(v->hlp, d->face, lf.lfFaceName, LF_FACESIZE);
     } else {
         lf.lfHeight = -px(20);
         lf.lfWeight = FW_NORMAL;
@@ -105,9 +103,9 @@ static WORD font_slot(VIEW *v, HDC dc, WORD f)
 
 static COLORREF font_color(VIEW *v, WORD slot)
 {
-    WORD f = v->fontidx[slot];
-    if (v->hlp && f < v->hlp->nfont) {
-        COLORREF c = v->hlp->fonts[f].fg;
+    HLPFONT d;
+    if (v->hlp && hlp_font(v->hlp, v->fontidx[slot], &d)) {
+        COLORREF c = d.fg;
         /* 3.1's compiler writes 000101h for "auto": black */
         if (c == RGB(0, 1, 1) || c == RGB(1, 1, 0))
             return RGB(0, 0, 0);

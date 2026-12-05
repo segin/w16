@@ -34,18 +34,21 @@ void hlp_strcpyn(char FAR *d, const char FAR *s, WORD n)
     *d = 0;
 }
 
+/* (counted in a word: every block here is within one segment) */
 void hlp_memcpy(void FAR *d, const void FAR *s, DWORD n)
 {
     LPB dd = (LPB)d;
     LPCB ss = (LPCB)s;
-    while (n--)
+    WORD k = n > 0xFFFFUL ? 0xFFFF : (WORD)n;
+    while (k--)
         *dd++ = *ss++;
 }
 
 void hlp_memset(void FAR *d, int c, DWORD n)
 {
     LPB dd = (LPB)d;
-    while (n--)
+    WORD k = n > 0xFFFFUL ? 0xFFFF : (WORD)n;
+    while (k--)
         *dd++ = (BYTE)c;
 }
 
@@ -143,8 +146,9 @@ LONG hlp_cslong(LPCB FAR *pp)
  * distance back (minus one) and high 4 bits a length (minus three). */
 DWORD hlp_lz77(LPCB src, DWORD n, LPB dst, DWORD max)
 {
-    DWORD o = 0;
-    LPCB end = src + n;
+    /* every output here fits a segment: count in words */
+    WORD o = 0, m = max > 0xFFFFUL ? 0xFFFF : (WORD)max;
+    LPCB end = src + (n > 0xFFFFUL ? 0xFFFF : (WORD)n);
     while (src < end) {
         BYTE flags = *src++;
         int bit;
@@ -159,11 +163,11 @@ DWORD hlp_lz77(LPCB src, DWORD n, LPB dst, DWORD max)
                 len = (w >> 12) + 3;
                 if (dist > o)
                     return o;           /* corrupt */
-                while (len-- && o < max) {
+                while (len-- && o < m) {
                     dst[o] = dst[o - dist];
                     o++;
                 }
-            } else if (o < max) {
+            } else if (o < m) {
                 dst[o++] = *src++;
             } else {
                 src++;
@@ -177,14 +181,14 @@ DWORD hlp_lz77(LPCB src, DWORD n, LPB dst, DWORD max)
    bits) literal bytes follow; clear: the next byte, that many times */
 DWORD hlp_runlen(LPCB src, DWORD n, LPB dst, DWORD max)
 {
-    DWORD o = 0;
-    LPCB end = src + n;
+    WORD o = 0, m = max > 0xFFFFUL ? 0xFFFF : (WORD)max;
+    LPCB end = src + (n > 0xFFFFUL ? 0xFFFF : (WORD)n);
     while (src < end) {
         BYTE c = *src++;
         if (c & 0x80) {
             c &= 0x7F;
             while (c-- && src < end) {
-                if (o < max)
+                if (o < m)
                     dst[o++] = *src;
                 src++;
             }
@@ -193,7 +197,7 @@ DWORD hlp_runlen(LPCB src, DWORD n, LPB dst, DWORD max)
             if (src >= end)
                 break;
             v = *src++;
-            while (c-- && o < max)
+            while (c-- && o < m)
                 dst[o++] = v;
         }
     }
@@ -220,9 +224,14 @@ BOOL hlp_fread(HLP FAR *h, DWORD f, DWORD off, void FAR *buf, WORD n)
     return rd(h, f + 9 + off, buf, n);
 }
 
+/* The trees are read as the file has them, which may be damaged: every
+   entry must lie within its page, and every page within the tree's file
+   (its pages are then also how many a walk may visit: a chain of pages
+   that loops ends there). */
 static BOOL bt_open(HLP FAR *h, DWORD f, HLPBT FAR *bt)
 {
     BYTE b[38];
+    DWORD size;
     if (!hlp_fread(h, f, 0, b, 38) || hlp_rw(b) != 0x293B)
         return FALSE;
     bt->pagesize = hlp_rw(b + 4);
@@ -234,14 +243,27 @@ static BOOL bt_open(HLP FAR *h, DWORD f, HLPBT FAR *bt)
     bt->base = f + 9 + 38;
     if (bt->pagesize > 4096 || bt->pagesize < 64)
         return FALSE;
+    size = hlp_filesize(h, f);
+    bt->npages = size > 38 ? (size - 38) / bt->pagesize : 0;
     return TRUE;
 }
 
 static BOOL bt_page(HLP FAR *h, HLPBT FAR *bt, short page)
 {
-    if (page < 0)
+    if (page < 0 || (DWORD)page >= bt->npages)
         return FALSE;
     return rd(h, bt->base + (DWORD)page * bt->pagesize, h->page, bt->pagesize);
+}
+
+/* the length of the string at s with its NUL; 0 when it does not end
+   before end */
+static WORD strn(LPCB s, LPCB end)
+{
+    LPCB p;
+    for (p = s; p < end; p++)
+        if (!*p)
+            return (WORD)(p - s) + 1;
+    return 0;
 }
 
 /* key kinds of the trees */
@@ -249,13 +271,17 @@ static BOOL bt_page(HLP FAR *h, HLPBT FAR *bt, short page)
 #define KT_LONG 1       /* signed 32-bit */
 #define KT_ULONG 2      /* unsigned 32-bit */
 
-static int keycmp(int kt, LPCB e, const void FAR *key, WORD FAR *klen)
+/* compare the key at e (before end) with key; *klen: its length, 0 when
+   it does not fit */
+static int keycmp(int kt, LPCB e, LPCB end, const void FAR *key, WORD FAR *klen)
 {
     if (kt == KT_STR) {
-        *klen = hlp_strlen((const char FAR *)e) + 1;
-        return strcmpb(e, (LPCB)key);
+        *klen = strn(e, end);
+        return *klen ? strcmpb(e, (LPCB)key) : 0;
     }
-    *klen = 4;
+    *klen = end - e >= 4 ? 4 : 0;
+    if (!*klen)
+        return 0;
     if (kt == KT_LONG) {
         LONG a = (LONG)hlp_rl(e), b = *(const LONG FAR *)key;
         return a < b ? -1 : a > b;
@@ -272,17 +298,15 @@ static short bt_leaf(HLP FAR *h, HLPBT FAR *bt, int kt, const void FAR *key)
     int lev;
     for (lev = 1; lev < bt->nlevels; lev++) {
         WORD n, i, kl;
-        LPCB e;
+        LPCB e, end = h->page + bt->pagesize;
         short next;
         if (!bt_page(h, bt, page))
             return -1;
         n = hlp_rw(h->page + 2);
         next = (short)hlp_rw(h->page + 4);
         e = h->page + 6;
-        for (i = 0; i < n; i++) {
-            if (key && keycmp(kt, e, key, &kl) > 0)
-                break;
-            if (!key)
+        for (i = 0; key && i < n; i++) {
+            if (keycmp(kt, e, end, key, &kl) > 0 || !kl || end - e < kl + 2)
                 break;
             next = (short)hlp_rw(e + kl);
             e += kl + 2;
@@ -304,16 +328,21 @@ static BOOL bt_find(HLP FAR *h, DWORD f, int kt, const void FAR *key, DATALEN dl
 {
     HLPBT bt;
     short page;
+    DWORD visits = 0;
     if (!f || !bt_open(h, f, &bt))
         return FALSE;
     page = bt_leaf(h, &bt, kt, key);
-    while (page >= 0) {
+    while (page >= 0 && visits++ < bt.npages) {
         WORD cnt = hlp_rw(h->page + 2), i, kl, m;
-        LPCB e = h->page + 8;
+        LPCB e = h->page + 8, end = h->page + bt.pagesize;
         short next = (short)hlp_rw(h->page + 6);
         for (i = 0; i < cnt; i++) {
-            int c = keycmp(kt, e, key, &kl);
+            int c = keycmp(kt, e, end, key, &kl);
+            if (!kl)
+                return FALSE;
             m = dl(e + kl);
+            if (end - e < kl + m)
+                return FALSE;
             if (c == 0) {
                 hlp_memcpy(data, e + kl, m < n ? m : n);
                 return TRUE;
@@ -322,7 +351,7 @@ static BOOL bt_find(HLP FAR *h, DWORD f, int kt, const void FAR *key, DATALEN dl
                 return FALSE;
             e += kl + m;
         }
-        if (next < 0 || !bt_page(h, &bt, next))
+        if (!bt_page(h, &bt, next))
             return FALSE;
         page = next;
     }
@@ -332,31 +361,10 @@ static BOOL bt_find(HLP FAR *h, DWORD f, int kt, const void FAR *key, DATALEN dl
 DWORD hlp_file(HLP FAR *h, const char FAR *name)
 {
     BYTE d[4];
-    HLPBT bt;
-    short page;
     /* the directory: a B+ tree of names and file offsets */
-    if (!bt_open(h, h->dirstart, &bt))
+    if (!bt_find(h, h->dirstart, KT_STR, name, dl4, d, 4))
         return 0;
-    page = bt_leaf(h, &bt, KT_STR, name);
-    while (page >= 0) {
-        WORD cnt = hlp_rw(h->page + 2), i, kl;
-        LPCB e = h->page + 8;
-        short next = (short)hlp_rw(h->page + 6);
-        for (i = 0; i < cnt; i++) {
-            int c = keycmp(KT_STR, e, name, &kl);
-            if (c == 0) {
-                hlp_memcpy(d, e + kl, 4);
-                return hlp_rl(d);
-            }
-            if (c > 0)
-                return 0;
-            e += kl + 4;
-        }
-        if (next < 0 || !bt_page(h, &bt, next))
-            return 0;
-        page = next;
-    }
-    return 0;
+    return hlp_rl(d);
 }
 
 /* ---- context strings ----
@@ -410,21 +418,31 @@ BOOL hlp_context_hash(HLP FAR *h, LONG k, DWORD FAR *off)
     return TRUE;
 }
 
-/* |CTXOMAP: the [MAP] section's numbers */
+/* |CTXOMAP: the [MAP] section's numbers: a count, then (number,
+   TOPICOFFSET) pairs, read a page at a time */
 BOOL hlp_mapid(HLP FAR *h, DWORD id, DWORD FAR *off)
 {
-    BYTE b[8];
-    WORD n, i;
-    if (!h->f_ctxomap || !hlp_fread(h, h->f_ctxomap, 0, b, 2))
+    BYTE b[2];
+    WORD n, i = 0;
+    DWORD size;
+    if (!h || !h->f_ctxomap || !hlp_fread(h, h->f_ctxomap, 0, b, 2))
         return FALSE;
     n = hlp_rw(b);
-    for (i = 0; i < n; i++) {
-        if (!hlp_fread(h, h->f_ctxomap, 2 + (DWORD)i * 8, b, 8))
+    size = hlp_filesize(h, h->f_ctxomap);
+    if (size < 2)
+        return FALSE;
+    if (n > (size - 2) / 8)
+        n = (WORD)((size - 2) / 8);
+    while (i < n) {
+        WORD k = n - i < 512 ? n - i : 512, j;
+        if (!hlp_fread(h, h->f_ctxomap, 2 + (DWORD)i * 8, h->page, k * 8))
             return FALSE;
-        if (hlp_rl(b) == id) {
-            *off = hlp_rl(b + 4);
-            return TRUE;
-        }
+        for (j = 0; j < k; j++)
+            if (hlp_rl(h->page + j * 8) == id) {
+                *off = hlp_rl(h->page + j * 8 + 4);
+                return TRUE;
+            }
+        i += k;
     }
     return FALSE;
 }
@@ -435,20 +453,23 @@ BOOL hlp_keywords(HLP FAR *h, HLPKWFN fn, void FAR *ctx)
 {
     HLPBT bt;
     short page;
+    DWORD visits = 0;
     if (!h->f_kwbtree || !bt_open(h, h->f_kwbtree, &bt))
         return FALSE;
     page = bt_leaf(h, &bt, KT_STR, NULL);
-    while (page >= 0) {
+    while (page >= 0 && visits++ < bt.npages) {
         WORD cnt = hlp_rw(h->page + 2), i, kl;
-        LPCB e = h->page + 8;
+        LPCB e = h->page + 8, end = h->page + bt.pagesize;
         short next = (short)hlp_rw(h->page + 6);
         for (i = 0; i < cnt; i++) {
-            kl = hlp_strlen((const char FAR *)e) + 1;
+            kl = strn(e, end);
+            if (!kl || end - e < kl + 6)
+                return TRUE;
             if (!fn(ctx, (const char FAR *)e, hlp_rw(e + kl), hlp_rl(e + kl + 2)))
                 return TRUE;
             e += kl + 6;
         }
-        if (next < 0 || !bt_page(h, &bt, next))
+        if (!bt_page(h, &bt, next))
             break;
         page = next;
     }
@@ -526,11 +547,15 @@ static LPB topic_block(HLP FAR *h, LONG block, WORD FAR *len)
     int i;
     DWORD at, n;
     HLPBLK FAR *c;
+    if (block < 0)
+        return NULL;            /* (-1 also marks a cache slot not filled) */
     for (i = 0; i < HLP_CACHE; i++)
         if (h->cache[i].buf && h->cache[i].block == block) {
             *len = h->cache[i].len;
             return h->cache[i].buf;
         }
+    if ((DWORD)block >= h->topicsize / h->blksize + 1)
+        return NULL;
     at = (DWORD)block * h->blksize;
     if (at + 12 >= h->topicsize)
         return NULL;
@@ -683,11 +708,17 @@ BOOL hlp_linkdata(HLP FAR *h, DWORD pos, HLPLINK FAR *l, HLPDATA FAR *d)
     BOOL expand = n2 > raw2;
     LPB m;
     d->mem = NULL;
-    if (n1 > 0xFF00UL || raw2 > 0xFF00UL || n2 > 0xFF00UL)
+    if (l->datalen1 < HLPLINK_SIZE || l->blocksize < l->datalen1 || l->datalen2 < 0)
         return FALSE;
     if (!expand)
         n2 = raw2;
-    m = (LPB)hio_alloc(n1 + n2 + raw2 + 4);
+    /* all of it in one segment (the buffers are reached with far
+       pointers): LinkData1, two bytes, LinkData2 and, when phrases are
+       expanded, the raw bytes, two more */
+    if (n1 > 0xFF00UL || raw2 > 0xFF00UL || n2 > 0xFF00UL ||
+        n1 + n2 + (expand ? raw2 : 0) + 4 > 0xFF00UL)
+        return FALSE;
+    m = (LPB)hio_alloc(n1 + n2 + (expand ? raw2 : 0) + 4);
     if (!m)
         return FALSE;
     d->mem = m;
@@ -728,12 +759,13 @@ BOOL hlp_topichdr(HLP FAR *h, int topic, HLPTHDR FAR *t, char FAR *title, WORD n
     pos = h->topics[topic].pos;
     if (!hlp_link(h, pos, &l) || !hlp_linkdata(h, pos, &l, &d))
         return FALSE;
+    /* (a header too short for its fields: none of them) */
+    t->browseback = t->browsefor = 0xFFFFFFFFUL;
+    t->num = 0;
+    t->nonscroll = 0xFFFFFFFFUL;
+    t->scroll = pos;
+    t->nexttopic = 0;
     if (h->minor <= 16) {
-        t->browseback = t->browsefor = 0xFFFFFFFFUL;
-        t->num = 0;
-        t->nonscroll = 0xFFFFFFFFUL;
-        t->scroll = pos;
-        t->nexttopic = 0;
         if (d.n1 >= 12) {
             t->browseback = hlp_rl(d.d1 + 4);
             t->browsefor = hlp_rl(d.d1 + 8);
@@ -763,7 +795,9 @@ BOOL hlp_topichdr(HLP FAR *h, int topic, HLPTHDR FAR *t, char FAR *title, WORD n
         if (ntitle)
             title[i] = 0;
     }
-    if (macros && nmacros) {
+    if (macros && nmacros == 1)
+        macros[0] = 0;
+    if (macros && nmacros >= 2) {
         /* the strings after the title, NUL-separated, two NULs at the end */
         DWORD i = 0, o = 0;
         while (i < d.n2 && d.d2[i])
@@ -784,16 +818,20 @@ BOOL hlp_title(HLP FAR *h, int topic, char FAR *buf, WORD n)
     return hlp_topichdr(h, topic, &t, buf, n, NULL, 0);
 }
 
+/* (the topics are in file order, their offsets rising) */
 int hlp_topic_at(HLP FAR *h, DWORD off)
 {
-    int i, r = -1;
-    for (i = 0; i < (int)h->ntopics; i++) {
-        if (h->topics[i].off <= off)
-            r = i;
+    WORD lo = 0, hi = h->ntopics;
+    if (!h->ntopics || h->topics[0].off > off)
+        return -1;
+    while (hi - lo > 1) {
+        WORD mid = lo + (hi - lo) / 2;
+        if (h->topics[mid].off <= off)
+            lo = mid;
         else
-            break;
+            hi = mid;
     }
-    return r;
+    return (int)lo;
 }
 
 /* walk every link once: where each topic is, and its TOPICOFFSET (block
@@ -806,7 +844,6 @@ static BOOL index_topics(HLP FAR *h)
     WORD n = 0, room = 64;
     HLPLINK l;
     HLPTOPIC FAR *t = (HLPTOPIC FAR *)hio_alloc((DWORD)room * sizeof(HLPTOPIC));
-    WORD guard = 0;
     if (!t)
         return FALSE;
     while (pos && hlp_link(h, pos, &l)) {
@@ -839,9 +876,8 @@ static BOOL index_topics(HLP FAR *h)
                 count += hlp_cuword(&p);
             }
         }
+        /* (each next link lies further on: the walk ends) */
         pos = hlp_nextlink(h, pos, &l);
-        if (++guard == 0)
-            break;
     }
     h->topics = t;
     h->ntopics = n;
@@ -890,6 +926,9 @@ static void read_system(HLP FAR *h, DWORD f)
                the final NUL) */
             WORD old = h->configlen;
             char FAR *c;
+            /* (the list is one segment: past that, no more) */
+            if ((DWORD)old + n + 2 > 0xFF00UL)
+                break;
             c = (char FAR *)hio_alloc((DWORD)old + n + 2);
             if (!c)
                 break;
@@ -897,7 +936,8 @@ static void read_system(HLP FAR *h, DWORD f)
                 hlp_memcpy(c, h->config, old);
                 hio_free(h->config);
             }
-            hlp_fread(h, f, p, c + old, n);
+            if (!hlp_fread(h, f, p, c + old, n))
+                c[old] = 0;
             c[old + n] = 0;
             c[old + n + 1] = 0;
             h->config = c;
@@ -907,8 +947,10 @@ static void read_system(HLP FAR *h, DWORD f)
         case 6:
             if (n >= 90 && h->nwin < HLP_MAXWIN) {
                 BYTE w[90];
-                HLPWIN FAR *x = &h->win[h->nwin++];
-                hlp_fread(h, f, p, w, 90);
+                HLPWIN FAR *x = &h->win[h->nwin];
+                if (!hlp_fread(h, f, p, w, 90))
+                    break;
+                h->nwin++;
                 x->flags = hlp_rw(w);
                 hlp_memcpy(x->type, w + 2, 10);
                 x->type[9] = 0;
@@ -935,50 +977,58 @@ static void read_phrases(HLP FAR *h, DWORD f)
     DWORD size = hlp_filesize(h, f);
     BYTE b[8];
     WORD n, i, base;
-    DWORD dsz, hdr;
+    DWORD dsz, hdr, at;
     LPB raw;
     if (!size || !hlp_fread(h, f, 0, b, 8))
         return;
     n = hlp_rw(b);
     if (hlp_rw(b + 2) != 0x0100 || !n)
         return;
-    if (h->minor <= 16) {
-        hdr = 4;
-        dsz = size - 4 - 2 * ((DWORD)n + 1);
-    } else {
-        hdr = 8;
+    hdr = h->minor <= 16 ? 4 : 8;
+    /* the offsets (one more than the phrases) must be in the file */
+    at = hdr + 2 * ((DWORD)n + 1);
+    if (size > 0xFF00UL || at > size)
+        return;
+    if (h->minor <= 16)
+        dsz = size - at;
+    else
         dsz = hlp_rl(b + 4);
-    }
-    if (dsz > 0xFF00UL || size > 0xFF00UL)
+    if (dsz > 0xFF00UL)
+        return;
+    raw = (LPB)hio_alloc(size);
+    if (!raw)
         return;
     h->phroff = (WORD FAR *)hio_alloc(2 * ((DWORD)n + 1));
     h->phrtext = (LPB)hio_alloc(dsz + 1);
-    raw = (LPB)hio_alloc(size);
-    if (!h->phroff || !h->phrtext || !raw) {
-        if (raw)
-            hio_free(raw);
+    if (!h->phroff || !h->phrtext || !hlp_fread(h, f, 0, raw, (WORD)size)) {
+        hio_free(raw);
         return;
     }
-    hlp_fread(h, f, 0, raw, (WORD)size);
     base = hlp_rw(raw + hdr);
-    for (i = 0; i <= n; i++)
-        h->phroff[i] = hlp_rw(raw + hdr + 2 * i) - base;
-    {
-        DWORD at = hdr + 2 * ((DWORD)n + 1);
-        if (h->minor <= 16)
-            hlp_memcpy(h->phrtext, raw + at, dsz);
-        else
-            hlp_lz77(raw + at, size - at, h->phrtext, dsz);
+    /* each phrase within the text, none before the one before it */
+    for (i = 0; i <= n; i++) {
+        WORD o = hlp_rw(raw + hdr + 2 * (DWORD)i) - base;
+        if (o > dsz || (i && o < h->phroff[i - 1]))
+            o = i ? h->phroff[i - 1] : 0;
+        h->phroff[i] = o;
+        if (i == n)
+            break;              /* (n may be FFFFh) */
     }
+    if (h->minor <= 16)
+        hlp_memcpy(h->phrtext, raw + at, dsz);
+    else
+        hlp_lz77(raw + at, size - at, h->phrtext, dsz);
     hio_free(raw);
     h->nphr = n;
 }
 
+/* |FONT: the face names (each facelen bytes) and the descriptors, kept
+   as the file has them and read through hlp_font and hlp_facename */
 static void read_fonts(HLP FAR *h, DWORD f)
 {
     DWORD size = hlp_filesize(h, f);
     BYTE b[8];
-    WORD nfaces, ndesc, foff, doff, i;
+    WORD nfaces, ndesc, foff, doff;
     LPB raw;
     if (!size || size > 0xFF00UL || !hlp_fread(h, f, 0, b, 8))
         return;
@@ -991,33 +1041,48 @@ static void read_fonts(HLP FAR *h, DWORD f)
     raw = (LPB)hio_alloc(size);
     if (!raw)
         return;
-    hlp_fread(h, f, 0, raw, (WORD)size);
+    if (!hlp_fread(h, f, 0, raw, (WORD)size)) {
+        hio_free(raw);
+        return;
+    }
+    h->fontraw = raw;
+    h->foff = foff;
+    h->doff = doff;
     h->facelen = (doff - foff) / nfaces;
-    h->faces = (char FAR *)hio_alloc((DWORD)nfaces * 32);
-    if (h->faces) {
-        for (i = 0; i < nfaces; i++) {
-            WORD k = h->facelen < 31 ? h->facelen : 31;
-            hlp_memcpy(h->faces + i * 32, raw + foff + i * h->facelen, k);
-            h->faces[i * 32 + k] = 0;
-        }
-        h->nface = nfaces;
+    h->nface = nfaces;
+    /* 3.x descriptors: 11 bytes, sizes in half points */
+    if (foff < 12) {
+        DWORD k = (size - doff) / 11;
+        h->nfont = ndesc < k ? ndesc : (WORD)k;
     }
-    if (ndesc > HLP_MAXFONT)
-        ndesc = HLP_MAXFONT;
-    h->fonts = (HLPFONT FAR *)hio_alloc((DWORD)(ndesc ? ndesc : 1) * sizeof(HLPFONT));
-    if (h->fonts && foff < 12) {
-        /* 3.x descriptors: 11 bytes, sizes in half points */
-        for (i = 0; i < ndesc && doff + (DWORD)i * 11 + 11 <= size; i++) {
-            LPB d = raw + doff + i * 11;
-            h->fonts[i].attr = d[0];
-            h->fonts[i].halfpts = d[1];
-            h->fonts[i].family = d[2];
-            h->fonts[i].face = hlp_rw(d + 3);
-            h->fonts[i].fg = RGB(d[5], d[6], d[7]);
+}
+
+BOOL hlp_font(HLP FAR *h, WORD i, HLPFONT FAR *f)
+{
+    LPCB d;
+    if (i >= h->nfont)
+        return FALSE;
+    d = h->fontraw + h->doff + i * 11;
+    f->attr = d[0];
+    f->halfpts = d[1];
+    f->family = d[2];
+    f->face = hlp_rw(d + 3);
+    f->fg = RGB(d[5], d[6], d[7]);
+    return TRUE;
+}
+
+void hlp_facename(HLP FAR *h, WORD i, char FAR *buf, WORD n)
+{
+    WORD k = 0;
+    if (i < h->nface && h->facelen) {
+        LPCB s = h->fontraw + h->foff + (DWORD)i * h->facelen;
+        while (k < h->facelen && s[k] && k + 1 < n) {
+            buf[k] = s[k];
+            k++;
         }
-        h->nfont = i;
     }
-    hio_free(raw);
+    if (n)
+        buf[k] = 0;
 }
 
 HLP FAR *hlp_open(const char FAR *path, int FAR *err)
@@ -1102,8 +1167,7 @@ void hlp_close(HLP FAR *h)
     if (h->config) hio_free(h->config);
     if (h->phroff) hio_free(h->phroff);
     if (h->phrtext) hio_free(h->phrtext);
-    if (h->faces) hio_free(h->faces);
-    if (h->fonts) hio_free(h->fonts);
+    if (h->fontraw) hio_free(h->fontraw);
     if (h->topics) hio_free(h->topics);
     if (h->page) hio_free(h->page);
     if (h->raw) hio_free(h->raw);

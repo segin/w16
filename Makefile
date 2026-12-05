@@ -2135,7 +2135,7 @@ CPU286ASM = $(filter-out kernel/k386.asm kernel/kpad.asm drivers/grabber/vga3gr/
 cpucheck: $(CPU286:%=$(DOS)/%)
 	python3 tools/cpucheck.py -m $(B) -8 WIN.CNF -8 win.asm $^ $(CPU286ASM)
 
-test: dos fonts grpcheck cpucheck $(B)/host/pwtest $(B)/hlpdump $(B)/host/ttfxtest $(B)/host/ttfbctest $(B)/host/ttvhost
+test: dos fonts grpcheck cpucheck $(B)/host/pwtest $(B)/hlpdump $(B)/hfstest $(B)/host/ttfxtest $(B)/host/ttfbctest $(B)/host/ttvhost
 	python3 tests/scripts/ss/pwtest.py $(B)/host/pwtest
 	$(B)/host/ttfxtest tests/fixtures/fonts/LiberationSans-Regular.ttf
 	$(B)/host/ttfbctest
@@ -2143,6 +2143,7 @@ test: dos fonts grpcheck cpucheck $(B)/host/pwtest $(B)/hlpdump $(B)/host/ttfxte
 	python3 tests/ttf/ttvspec.py tests/fixtures/fonts/LiberationSans-Regular.ttf $(B)/host/libspec.pg \
 	    tests/fixtures/fonts/LiberationSans-win31.scr 85
 	WATCOM=$(WATCOM) tests/winhelp/hlpcheck.sh $(B)/hlpdump
+	$(B)/hfstest many 250
 	python3 tools/castcheck.py $$(find user gdi kernel shell win386 win87em winoldap drivers -name '*.c')
 	python3 tools/cases.py --check
 	WATCOM=$(WATCOM) python3 tools/irqcheck.py $(DOS)/USER.EXE $(B)/user/user.map $(USER_OBJ) $(B)/user/stubs.o
