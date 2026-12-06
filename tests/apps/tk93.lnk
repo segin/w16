@@ -1,0 +1,4 @@
+# TK93.EXE (tests/apps/tk93.c): GetAppCompatFlags, SetTaskSignalProc
+@tests/apps/app.lnk
+import GETAPPCOMPATFLAGS KERNEL.354
+import SETTASKSIGNALPROC KERNEL.38
