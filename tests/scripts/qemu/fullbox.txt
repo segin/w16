@@ -1,5 +1,5 @@
-; a DOS box from Program Manager's File Run (COMMAND), 386 Enhanced
-; mode: VER, DIR /W, Alt+Enter to a window, DIR, Alt+Enter back, EXIT
+; tests/qemubox.py: a DOS box from Program Manager's File Run (COMMAND.COM: full screen),
+; 386 Enhanced mode: VER, DIR /W, Alt+Enter to a window, DIR, Alt+Enter back, EXIT
 sleep 40
 shot 00-desktop
 key alt+f
