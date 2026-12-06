@@ -39,7 +39,7 @@ run() {
     esac
     case $n in *-enh-*) set -- "$@" -c 'WIN /3 /B' ;; esac
     rm -rf "${out:?}/$n"
-    DROPIN_NOREDIR=1 "$root/tests/inputrun.sh" -s -b 60 -t 240 "$root/tests/scripts/input/tdos.txt" "$out/$n" \
+    DROPIN_NOREDIR=1 "$root/tests/inputrun.sh" -s -b 60 -t 400 "$root/tests/scripts/input/tdos.txt" "$out/$n" \
         -f "$dos/TPR.EXE=TPR.EXE" -f "$out/TPR.ARG=TPR.ARG" -f "$dos/TPC.DLL=$sys/TPC.DLL" \
         -f "$dos/TMS.DRV=$sys/TMS.DRV" -i 'drivers:timer=tms.drv' \
         -f "$dos/DRT.DLL=$sys/DRT.DLL" -i 'boot:drivers=mmsystem.dll drt.dll' -i 'drt:int8=1' \

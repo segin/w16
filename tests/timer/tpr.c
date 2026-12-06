@@ -1208,5 +1208,10 @@ int __cdecl __far tmain(void)
     lg("periodic event left: %s", (LPSTR)(setev(100, 0, 1, TIME_PERIODIC) ? "set" : "0"));
     shim();
     lg("TPR end");
+    /* section d: TPR was started from Program Manager; Windows ends here,
+       so that the input script can wait for that instead of a time that
+       a loaded host overran (tests/scripts/input/tdos.txt) */
+    if (want('d') && args[0])
+        ExitWindows(0, 0);
     return 0;
 }

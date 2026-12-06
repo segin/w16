@@ -20,5 +20,5 @@ key Return
 sleep 2
 typex exit
 key Return
-sleep 15
-shot end
+; TPR ends Windows once it has logged the state after the program
+waitexit 240
