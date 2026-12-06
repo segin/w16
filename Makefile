@@ -523,6 +523,22 @@ $(DOS)/US48.EXE: $(B)/tests/start.o $(B)/tests/us48.o tests/apps/app.lnk
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/us48.map file { $(B)/tests/start.o $(B)/tests/us48.o }
 dos: $(DOS)/US48.EXE
+# US49: a program spinning on PeekMessage while other tasks (Program
+# Manager's Run dialog, a window with a timer) must go on (tests/apps/us49.c)
+$(B)/tests/us49.o: tests/apps/us49ref.h tests/apps/tklog.h
+$(DOS)/US49.EXE: $(B)/tests/start.o $(B)/tests/us49.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/us49.map file { $(B)/tests/start.o $(B)/tests/us49.o }
+dos: $(DOS)/US49.EXE
+$(B)/tests/us49b.o: tests/apps/us49.c tests/apps/us49ref.h tests/apps/tklog.h
+	@mkdir -p $(@D)
+	$(WCC) $(TCFLAGS) -DUS49_OTHER -fo=$@ tests/apps/us49.c
+$(DOS)/US49B.EXE: $(B)/tests/start.o $(B)/tests/us49b.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/us49b.map file { $(B)/tests/start.o $(B)/tests/us49b.o }
+dos: $(DOS)/US49B.EXE
 
 # TK79.EXE: faults with a stack the fault report must not trust
 $(DOS)/TK79.EXE: $(B)/tests/start.o $(B)/tests/tk79.o tests/apps/app.lnk

@@ -1,0 +1,51 @@
+; peekyield's DOS box stages alone: E without the spinner, then D
+key alt+f
+key r
+sleep 1
+typex C:\CMD.PIF
+key Return
+sleep 15
+shot E-box
+typex exit
+key Return
+sleep 8
+shot E-boxend
+key alt+f
+key r
+sleep 1
+typex C:\US49B.EXE E
+key Return
+sleep 2.5
+typex abcdefghij
+sleep 1
+shot E-run
+sleep 30
+shot E-end
+key alt+f
+key r
+sleep 1
+typex C:\US49.EXE D
+key Return
+sleep 2
+key alt+f
+key r
+sleep 1
+typex C:\CMD.PIF
+key Return
+sleep 15
+shot D-box
+typex exit
+key Return
+sleep 8
+shot D-boxend
+key alt+f
+key r
+sleep 1
+typex C:\US49B.EXE D
+key Return
+sleep 2.5
+typex abcdefghij
+sleep 1
+shot D-run
+sleep 30
+shot D-end

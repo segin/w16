@@ -390,6 +390,14 @@ text after full screen and back must be as before, and SVGA.DRV's screen
 must stay when the window opens; part `load` (`tests/scripts/qemu/loadbox.txt`,
 `-L`) starts the box and types EXIT eight times over: each box must end,
 none fault, and the desktop be as before; boot-test case `qemubox`.
+`tests/peekyield.sh [ref-std|ref-enh|tree-std|tree-enh ...]` (not a
+boot-test case; on the remote host: `tools/remote-run.sh -g build/py sh
+tests/peekyield.sh`) runs probe US49 (`tests/apps/us49.c`): a program
+spinning on PeekMessage in seven ways (PM_REMOVE, PM_NOREMOVE,
+PM_NOYIELD, a window filter, a message range, no window, iconic) while
+Program Manager's File > Run starts another task whose timer, paints,
+keys and SendMessages are counted, and an MS-DOS Prompt is started and
+ended; each run's `US49.LOG` is printed, to compare with 3.1's.
 
 Run the boot test from a copy if you will edit the scripts while it runs:
 `cp tests/boottest.sh build/boottest-snapshot.sh && sh build/boottest-snapshot.sh`.

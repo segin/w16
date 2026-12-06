@@ -1,0 +1,165 @@
+; US49 (tests/apps/us49.c): for each loop variant, start the spinner
+; from Program Manager's File > Run, then the other task (US49B) the same
+; way while it spins, type ten keys into the other task's window, and wait
+; for both to end (the spinner gives up after 20 s); 0: no spinner
+; (the baseline). D: the windowless spinner (W) while an MS-DOS Prompt
+; (C:\CMD.PIF) is started from File > Run and ended. Y (PM_NOYIELD) last.
+; 0
+key alt+f
+key r
+sleep 1
+typex C:\US49B.EXE 0
+key Return
+sleep 2.5
+typex abcdefghij
+sleep 1
+shot 0-run
+sleep 8
+; R
+key alt+f
+key r
+sleep 1
+typex C:\US49.EXE R
+key Return
+sleep 2
+key alt+f
+key r
+sleep 1
+typex C:\US49B.EXE R
+key Return
+sleep 2.5
+typex abcdefghij
+sleep 1
+shot R-run
+sleep 12
+; N
+key alt+f
+key r
+sleep 1
+typex C:\US49.EXE N
+key Return
+sleep 2
+key alt+f
+key r
+sleep 1
+typex C:\US49B.EXE N
+key Return
+sleep 2.5
+typex abcdefghij
+sleep 1
+shot N-run
+sleep 12
+; H
+key alt+f
+key r
+sleep 1
+typex C:\US49.EXE H
+key Return
+sleep 2
+key alt+f
+key r
+sleep 1
+typex C:\US49B.EXE H
+key Return
+sleep 2.5
+typex abcdefghij
+sleep 1
+shot H-run
+sleep 12
+; F
+key alt+f
+key r
+sleep 1
+typex C:\US49.EXE F
+key Return
+sleep 2
+key alt+f
+key r
+sleep 1
+typex C:\US49B.EXE F
+key Return
+sleep 2.5
+typex abcdefghij
+sleep 1
+shot F-run
+sleep 12
+; W
+key alt+f
+key r
+sleep 1
+typex C:\US49.EXE W
+key Return
+sleep 2
+key alt+f
+key r
+sleep 1
+typex C:\US49B.EXE W
+key Return
+sleep 2.5
+typex abcdefghij
+sleep 1
+shot W-run
+sleep 12
+; I
+key alt+f
+key r
+sleep 1
+typex C:\US49.EXE I
+key Return
+sleep 2
+key alt+f
+key r
+sleep 1
+typex C:\US49B.EXE I
+key Return
+sleep 2.5
+typex abcdefghij
+sleep 1
+shot I-run
+sleep 12
+; D
+key alt+f
+key r
+sleep 1
+typex C:\US49.EXE D
+key Return
+sleep 2
+key alt+f
+key r
+sleep 1
+typex C:\CMD.PIF
+key Return
+sleep 15
+shot D-box
+typex exit
+key Return
+sleep 8
+shot D-boxend
+key alt+f
+key r
+sleep 1
+typex C:\US49B.EXE D
+key Return
+sleep 2.5
+typex abcdefghij
+sleep 1
+shot D-run
+sleep 12
+; Y
+key alt+f
+key r
+sleep 1
+typex C:\US49.EXE Y
+key Return
+sleep 2
+key alt+f
+key r
+sleep 1
+typex C:\US49B.EXE Y
+key Return
+sleep 2.5
+typex abcdefghij
+sleep 1
+shot Y-run
+sleep 35
+shot end
