@@ -940,12 +940,16 @@ static int notify_ok(u16 a)
     if (!t)
         return 1;
     proc = *(u32 FAR *)MK_FP(t, TDB_GNOTIFY);
-    if (!proc)
+    /* (a procedure whose code is gone, freed or not present, is not
+       called: a fault in KERNEL) */
+    if (!proc || (lar((u16)(proc >> 16)) & 0x9800) != 0x9800)
         return 1;
     return notify_call(proc, AR(a)->handle) != 0;
 }
 
 /* Discard block a (discardable, unlocked). Returns 1 if discarded. */
+static u16 owner_or_kernel(u16 owner);
+
 static int discard(u16 a)
 {
     arena save = *AR(a);
@@ -965,7 +969,15 @@ static int discard(u16 a)
         if (find(save.handle, &x) != FB_BLOCK || x != a || AR(a)->count ||
             !discardable(a))
             return 0;
+        /* as it is now: the procedure may have shrunk it in place, or
+           given it to another owner (its size from before freed the
+           selector after it a second time) */
+        kmemcpy(&save, AR(a), sizeof save);
     }
+    /* (an owner 0, FarSetOwner's, would make the discarded block look
+       like no block at all, its selectors lost) */
+    if (!save.owner)
+        save.owner = owner_or_kernel(0);
     if (save.flags & GA_NOTIFY)
         db |= DB_NOTIFY;
     if (save.flags & GA_DGROUP)
@@ -1160,7 +1172,10 @@ static int find(u16 h, u16 *a)
     if (!e)
         return FB_NONE;
     if (!present(s)) {
-        if (lar(s) == 0)
+        /* (an LDT selector at our level, as a block's handle must be
+           below: a discarded one named with other TI or RPL bits was
+           brought back under that handle) */
+        if (lar(s) == 0 || (s & 7) != (4 | cpl))
             return FB_NONE;
         *a = e;                         /* the owner */
         return FB_DISC;
@@ -1277,7 +1292,9 @@ void gfree_owner(u16 owner)
 {
     u16 a, n, i, cnt;
     alias FAR *p;
-    if (!owner || !bm)
+    /* not the heap's own owners: GlobalFreeAll(FFFDh) freed the
+       Burgermaster under the walk */
+    if (!owner || !bm || owner >= OWN_NOTTHERE)
         return;
     if (alias_sel) {
         p = MK_FP(alias_sel, 0);
@@ -1289,7 +1306,8 @@ void gfree_owner(u16 owner)
     a = AR(hp->first)->next;
     while (a != hp->last) {
         n = AR(a)->next;
-        if (AR(a)->handle && AR(a)->owner == owner) {
+        if (AR(a)->handle && AR(a)->owner == owner &&
+            (AR(a)->handle | 1) != (bm | 1)) {  /* (FarSetOwner's) */
             /* go on from the arena before a that is not free: a free
                one merges with a, and may go with a's chunk (KERNEL
                audit, C1); that one stays, unless it is the chunk's
@@ -1611,11 +1629,25 @@ u16 KAPI GlobalAlloc(u16 flags, u32 size)                     /* KERNEL.15 */
     return galloc(flags & ~(GA_REQ_DGROUP | GA_REQ_DISCCODE), size, owner, NULL);
 }
 
+/* after alloc_space: block a is still h's (a GlobalNotify procedure that
+   discarded another block may have freed it, against the SDK; its arena
+   was then written to). If not, the space
+   found goes back. */
+static int still(u16 h, u16 a, u16 f)
+{
+    u16 x;
+    if (find(h, &x) == FB_BLOCK && x == a)
+        return 1;
+    if (f)
+        release(f);
+    return 0;
+}
+
 /* GlobalReAlloc of a discarded block: memory again under its handle */
 static u16 realloc_discarded(u16 h, u32 size, u16 flags)
 {
     u16 s = h | 1, owner = lsl(s), n = disc_tiles(s);
-    u16 tot = paras_for(size), a, need, i, gf = 0;
+    u16 tot = paras_for(size), a, need, i, gf = 0, x;
     u8 db = disc_bits(s);
     u32 bytes;
 
@@ -1633,6 +1665,10 @@ static u16 realloc_discarded(u16 h, u32 size, u16 flags)
     a = alloc_space(tot, WHERE_ANY, flags);
     if (!a)
         return 0;
+    if (find(h, &x) != FB_DISC) {       /* (as still(), below) */
+        release(a);
+        return 0;
+    }
     if (need > n) {
         /* more tiles than it had: a new run of selectors, the old one
            freed, the new handle returned. Observed (tests/apps/tk17.c
@@ -1700,6 +1736,11 @@ static u16 grow_tiles(u16 a, u16 h, u16 tot, u16 flags)
     if (hold != 0xFF)                   /* past FFh: it wrapped to 0, and */
         AR(a)->count++;                 /* the block could move; audit) */
     f = alloc_space(tot, lin_of(a) >= ONE_MB ? WHERE_ANY : WHERE_DOS, flags);
+    if (!still(h, a, f)) {
+        for (i = 0; i < nn; i++)
+            dpmi_free_desc(ns + i * sel_inc);
+        return 0;
+    }
     AR(a)->count = hold;
     if (!f) {
         for (i = 0; i < nn; i++)
@@ -1818,11 +1859,22 @@ u16 KAPI GlobalReAlloc(u16 h, u32 size, u16 flags)            /* KERNEL.16 */
            KRNL286 handed the last freed tile out again as that arena
            (TK61 "shrink") */
         u16 r, nt = tiles(((u32)tot - 1) << 4);
-        for (cur = nt; cur < n; cur++)
-            dpmi_free_desc(s + cur * sel_inc);
-        n = nt;
-        cur = TOTAL(a);
+        /* (no selector for the rest's arena: the block keeps its size and
+           its tiles; they were freed first and then written as the
+           block's) */
         r = sel_new(lin_of(a) + ((u32)tot << 4), 0xF);
+        if (r) {
+            /* 3.1's KRNL286 handed the last freed tile out again as that
+               arena (TK61 "shrink"): that one goes back first */
+            if (nt < n) {
+                dpmi_free_desc(r);
+                for (cur = nt; cur < n; cur++)
+                    dpmi_free_desc(s + cur * sel_inc);
+                r = sel_new(lin_of(a) + ((u32)tot << 4), 0xF);
+            }
+            n = nt;
+        }
+        cur = TOTAL(a);
         if (r) {
             mark_free(r);
             AR(r)->size = cur - tot - 1;
@@ -1857,6 +1909,8 @@ u16 KAPI GlobalReAlloc(u16 h, u32 size, u16 flags)            /* KERNEL.16 */
             if (hold != 0xFF)           /* (not past FFh, as above) */
                 AR(a)->count++;
             f = alloc_space(tot, lin_of(a) >= ONE_MB ? WHERE_ANY : WHERE_DOS, flags);
+            if (!still(h, a, f))
+                return 0;
             AR(a)->count = hold;
             if (!f)
                 return 0;
