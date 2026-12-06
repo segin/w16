@@ -107,8 +107,9 @@ $(B)/kernel/%.o: kernel/%.c kernel/*.h include/w16/*.h $(B)/kernel/kapi.h
 	$(WCC) $(KCFLAGS) -fo=$@ $<
 # KERNEL's code outgrew one segment: the Windows boot, the exports for
 # Microsoft's modules and the profiles go in a second code segment,
-# BOOT_TEXT
-KBOOT_C := winboot dosx kmisc selector fault toolhelp kmisc2 profile
+# BOOT_TEXT (and file.c, when _TEXT had less room left than the
+# padded KRNL386 of win386pad needs)
+KBOOT_C := winboot dosx kmisc selector fault toolhelp kmisc2 profile file
 $(KBOOT_C:%=$(B)/kernel/%.o): $(B)/kernel/%.o: kernel/%.c kernel/*.h include/w16/*.h $(B)/kernel/kapi.h
 	@mkdir -p $(@D)
 	$(WCC) $(KCFLAGS) -nt=BOOT_TEXT -fo=$@ $<

@@ -89,6 +89,7 @@ typedef struct taskx {
     u16 stack_size, heap_size, sp;
     u16 hprev;
     u16 handles;                /* SetHandleCount's count (0: 20) */
+    u8 box_up;                  /* fault.c: its Application Error box is up */
 } taskx;
 
 static taskx FAR *tx_first;
@@ -100,6 +101,22 @@ static taskx FAR *tx_of(u16 t)
         if (x->htask == t)
             return x;
     return NULL;
+}
+
+/* fault.c: task t's Application Error box: set > 0 marks it up, < 0
+   down, 0 asks; returns whether it was up (no task record: as if up) */
+int task_box_busy(u16 t, int set)
+{
+    taskx FAR *x = tx_of(t);
+    int was;
+    if (!x)
+        return 1;
+    was = x->box_up;
+    if (set > 0)
+        x->box_up = 1;
+    else if (set < 0)
+        x->box_up = 0;
+    return was;
 }
 
 /* file.c (SetHandleCount): the current task's handle count, and setting
@@ -332,12 +349,22 @@ static void set_psp(u16 pdb)
    results there. w16's INT 21h hook records each task's (kentry.asm);
    the switch sets it back. (Without this File Manager listed another
    task's buffer as its directory.) */
+static u16 seg_writable(u16 sel);       /* VERW, and present */
+#pragma aux seg_writable = ".286p" "xor ax, ax" "verw dx" "jnz l1" "lar ax, dx" \
+    "and ax, 8000h" "l1:" parm [dx] value [ax] modify exact [ax];
+
 static void set_dta(u16 t)
 {
     regs16 r;
     u16 off = TW(t, TDB_DTA), sel = TW(t, TDB_DTA + 2);
     if (!sel)
         return;
+    /* a DTA in a block the task has freed since (or discarded): DS
+       loaded with it faulted in KERNEL. The PDB's, as at the start */
+    if (!seg_writable(sel)) {
+        off = TW(t, TDB_DTA) = 0x80;
+        sel = TW(t, TDB_DTA + 2) = TW(t, TDB_PDB);
+    }
     r.ax = 0x1A00;
     r.dx = off;
     r.ds = sel;
@@ -737,13 +764,15 @@ static void reschedule(void)
    scheduler starts it. tail is the command tail as LoadModule takes it
    (a length byte, the text, CR); show is LoadModule's {2, nCmdShow}. Returns the hTask, 0
    if out of memory. */
+extern u32 ptr_room(const void FAR *p, int write);   /* kmisc.c */
+
 u16 task_create(module FAR *m, u16 dg_sel, u16 dg_hnd, u16 hprev,
                 const u8 FAR *tail, const u16 FAR *show, u16 libinit)
 {
     ne_header FAR *h = NE_HDR(m);
     u16 t, seg, pdb, alias, i, xsel, sp, n, k, ext;
     int whole;
-    u32 dsize;
+    u32 dsize, room;
     taskx FAR *x;
     u8 FAR *p;
 
@@ -771,8 +800,13 @@ u16 task_create(module FAR *m, u16 dg_sel, u16 dg_hnd, u16 hprev,
        ends in LF) is kept whole: the PDB grows to hold it (3.1's PDB
        selector limit grows with it, 220h-280h for 80h-FFh bytes on
        KRNL386; w16 covers the tail and its LF) */
-    n = tail ? tail[0] : 0;
-    whole = tail && tail[1 + n] == '\n';
+    /* (only what the tail's selector holds: LoadModule's caller gives
+       it, and a read past its limit faulted in KERNEL) */
+    room = tail ? ptr_room(tail, 0) : 0;
+    n = room ? tail[0] : 0;
+    if (room && n > room - 1)
+        n = (u16)(room - 1);
+    whole = room > 1 + (u32)n && tail[1 + n] == '\n';
     k = whole || n < 0x7F ? n : 0x7F;
     ext = 0x81 + k + 1 > 0x100 ? (0x81 + k + 1 - 0x100 + 15) & ~15 : 0;
     t = galloc_dos(TDB_SIZE + ext, 0, &seg);
@@ -825,8 +859,9 @@ u16 task_create(module FAR *m, u16 dg_sel, u16 dg_hnd, u16 hprev,
        selector reaches (WinExec's own block holds what DOS's child PSP
        has there after its two words). */
     if (show) {
-        u16 lim = sel_lim16(FP_SEG(show)), o = FP_OFF(show), n16;
-        n16 = lim >= o ? (lim - o >= 15 ? 16 : lim - o + 1) : 0;
+        u32 r16 = ptr_room(show, 0);    /* (0 for a bad selector: one byte
+                                           was read from it, H24) */
+        u16 n16 = r16 >= 16 ? 16 : (u16)r16;
         for (i = 0; i < n16; i++)
             p[0x5C + i] = ((const u8 FAR *)show)[i];
     } else {
@@ -1063,6 +1098,17 @@ void tasks_dos_release(void)
    it, close its files, free its module, then its PDB and TDB. */
 void loader_task_end(u16 t);            /* loader.c */
 
+/* the task whose end is freeing its module (its WEPs run): one that
+   ends it again from there (INT 21h 4Ch, an unimplemented import) ran
+   its end a second time, the task count past 0, its blocks freed twice,
+   or Windows ended as for the last task */
+static u16 exiting_task;
+static taskx FAR *exiting_x;
+extern u16 wep_task;                    /* fault.c */
+extern u16 __cdecl wep_ss;              /* kentry.asm */
+extern void __far fault_wep_go(void);   /* kentry.asm: back from the WEP */
+#pragma aux fault_wep_go "_*"
+
 void __cdecl task_exit_c(u16 code)
 {
     u16 t = cur_task, pdb = cur_pdb, i;
@@ -1070,6 +1116,10 @@ void __cdecl task_exit_c(u16 code)
 
     module FAR *m = x ? x->m : NULL;
 
+    if (t && t == exiting_task) {       /* (not from a WEP: the rest of */
+        x = exiting_x;                  /* the first end) */
+        goto ended;
+    }
     if (boot_tdb && t == boot_tdb)
         kexit_to_dos((u8)code);         /* while booting: back to DOS */
     loader_task_end(t);
@@ -1089,6 +1139,7 @@ void __cdecl task_exit_c(u16 code)
     in_sched = 1;
     if (TW(t, TDB_LIBINIT))
         GlobalFree(TW(t, TDB_LIBINIT));
+    TW(t, TDB_LIBINIT) = 0;
     gfree_owner(pdb);                   /* also the alias, thunk segments,
                                            the list of DLLs to initialise */
     list_unlink(t);
@@ -1120,8 +1171,12 @@ void __cdecl task_exit_c(u16 code)
        gives in such a WEP on 3.1). No task switch meanwhile: the
        ending task is off the list and would not come back */
     in_sched = 1;
+    exiting_task = t;
+    exiting_x = x;
     if (m)
         module_end_instance(m, x->dg_hnd, x->dg_sel);
+ended:
+    exiting_task = 0;
     in_sched = 0;
     cur_task = 0;
     if (dos_owner_task == t) {
@@ -1626,6 +1681,13 @@ void __cdecl task_signal_exit(u16 ax)
     taskx FAR *x;
     if (!t || (boot_tdb && t == boot_tdb))
         return;
+    if (t == exiting_task) {
+        /* ended again from inside its end: a WEP returns (as for its
+           fault), anything else finishes the first end (task_exit_c) */
+        if (wep_ss && wep_task == t)
+            fault_wep_go();
+        return;
+    }
     th_task_exit(ax);                   /* toolhelp.c: 62h, BL = AL */
     /* the last task: Windows ends through USER's ExitWindows, called
        here, before the task's signal procedure, on its stack (Pietrek,
