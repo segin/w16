@@ -31,7 +31,7 @@ R_GS    equ 60
 
 segment _TEXT public align=16 class=CODE use32 flat
 
-global _vmm_entry, _resume, _outb, _inb, _lgdt, _lidt, _lldt, _ltr
+global _vmm_entry, _resume, _outb, _inb, _outw, _inw, _lgdt, _lidt, _lldt, _ltr
 global _k_setjmp, _k_longjmp
 global _to_realmode, _get_cr0, _get_cr2, _get_cr3, _set_cr3, _hlt
 extern _vmm_main, _trap
@@ -296,6 +296,14 @@ _outb:  mov edx, [esp+4]
 _inb:   mov edx, [esp+4]
         xor eax, eax
         in al, dx
+        ret
+_outw:  mov edx, [esp+4]
+        mov eax, [esp+8]
+        out dx, ax
+        ret
+_inw:   mov edx, [esp+4]
+        xor eax, eax
+        in ax, dx
         ret
 _lgdt:  mov eax, [esp+4]
         lgdt [eax]

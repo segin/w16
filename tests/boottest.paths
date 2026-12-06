@@ -65,8 +65,8 @@ gdi/                    about icons input alttab dragoff* pmitems control cplcli
 gdi/                    svga svgatree trails vgaall mouseall kbdall atm acroread
 
 # drivers
-drivers/vga/            =build/dos/VGA.DRV vga* trails icons
-drivers/svga/           =build/dos/SVGA.DRV svga* pmformat
+drivers/vga/            =build/dos/VGA.DRV vga* trails icons qemubox
+drivers/svga/           =build/dos/SVGA.DRV svga* pmformat qemubox
 drivers/mouse/          =build/dos/MOUSE.DRV mouse* mousespeed mmerge input allw16input allw16bootinput allw16nolock
 drivers/keyboard/       =build/dos/KEYBOARD.DRV kbd* input allw16input
 drivers/comm/           =build/dos/COMM.DRV comm* termclose
@@ -74,7 +74,7 @@ drivers/system/         =build/dos/SYSTEM.DRV sysdrv* sysboot sysclock sysprobe
 drivers/sound/          =build/dos/MMSOUND.DRV sound*
 drivers/timer/          timer mmsystem quicktime
 drivers/sb16/           =build/dos/SB16.DRV sb16 quicktime
-drivers/grabber/        alttabdos woados vgawoados win386dos win386dosw svgados
+drivers/grabber/        alttabdos woados vgawoados win386dos win386dosw svgados qemubox
 
 # fonts and artwork
 fonts/                  gdifont gdisubst writefonts w16write allw16full tree treealone w16groups about
@@ -115,7 +115,7 @@ ole/olesvr/             =build/dos/OLESVR.DLL olesvr
 
 # 386 Enhanced mode
 win386/                 =build/win386/WIN386.EXE win386* k386* dosx* vsd vdmad memsvc vmprobe msvc* cvdos msquery
-win386/                 faultbox bigmem vmtasksoak vmtaskinst alttabdos exittree installers win32s atm acroread w32m w32sbig w32s7zip w32fault cpuflags
+win386/                 faultbox bigmem vmtasksoak vmtaskinst alttabdos exittree installers win32s atm acroread w32m w32sbig w32s7zip w32fault cpuflags qemubox
 winoa386/               =build/dos/WINOA386.MOD win386woa win386woamenu win386dos* win386switch win386two win386exitbox cvdos alttabdos
 tests/scripts/input/dosbox386m*.txt win386woamenu
 tests/scripts/input/dosbox386font.txt win386woamenu
