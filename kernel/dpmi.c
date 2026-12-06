@@ -127,6 +127,10 @@ static int list_put(u16 sel)
         return 1;                       /* already free: w16 keeps the
                                            list whole (3.1 handed such a
                                            selector out twice, TK17) */
+    if (d[5] == 0)
+        return 0;                       /* the host's, free there: it
+                                           stays the host's (on the list
+                                           it was handed out by both) */
     d[5] = 0;
     d[6] = 0x0F;
     d[2] = d[3] = d[4] = d[7] = 0;

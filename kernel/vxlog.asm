@@ -120,7 +120,8 @@ vx_common:
         mov bp, sp                      ; [bp+2] slot*4, [bp+4] IP, [bp+6] CS
         push word 0
         call vx_log                     ; the call as it is made
-        add sp, 2
+        lea sp, [bp]                    ; (not ADD: the caller's flags go
+                                        ; to the VxD)
         push cs                         ; the VxD's entry, returning to .after
         push word .after
         sub sp, 4
@@ -144,7 +145,8 @@ vx_common:
         mov bp, sp
         push word 1
         call vx_log2                    ; what came back
-        add sp, 2
+        lea sp, [bp]                    ; (not ADD: it cleared the carry
+                                        ; and the rest the VxD returned)
         pushf                           ; [bp-2]
         push word [bp-2]
         pop word [bp+4]                 ; the flags where the slot was

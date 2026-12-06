@@ -133,11 +133,25 @@ void thhook_set_shell(u16 hmod)
 /* KERNEL keeps two procedures; the ToolHelpHook one gets the
    notifications, and the RegisterPtrace one only when there is no
    ToolHelpHook one, or for a task start (Schulman). */
+static u16 code_ar(u16 sel);
+#pragma aux code_ar = "xor ax, ax" "lar ax, dx" "jz l1" "xor ax, ax" "l1:" \
+    parm [dx] value [ax] modify exact [ax];
+
+/* a hook whose code is gone (its program or debugger ended without
+   unhooking, the selector freed or not present) is dropped, not called:
+   a fault in KERNEL */
+static u32 hook_ok(u32 *hook)
+{
+    if (*hook && (code_ar((u16)(*hook >> 16)) & 0x9800) != 0x9800)
+        *hook = 0;
+    return *hook;
+}
+
 static void notify(u16 ax, u16 bx, u16 cx, u16 dx, u16 si, u16 di, u16 es)
 {
     /* (the hooks as they were before either is called: one that unhooks
        itself had the other called as well; KERNEL audit, medium 31) */
-    u32 th = hook_th, pt = hook_pt;
+    u32 th = hook_ok(&hook_th), pt = hook_ok(&hook_pt);
     if (th)
         ptrace_call(th, ax, bx, cx, dx, si, di, es);
     if (pt && (!th || ax == 0x59))
@@ -232,7 +246,9 @@ void th_logerror(u16 err, void FAR *info)
 
 void th_logparamerror(u16 err, void FAR *proc, void FAR *param)
 {
-    static u16 rec[5];          /* UNVERIFIED: Schulman's layout */
+    u16 rec[5];                 /* UNVERIFIED: Schulman's layout (on the
+                                   stack: a nested call wrote the
+                                   outer one's) */
     if (!th_hooked())
         return;
     rec[0] = err;
@@ -267,7 +283,7 @@ u32 KAPI_ES FatalExitHook(u32 proc)
 
 u32 fatal_exit_hook(void)
 {
-    return fatal_hook;
+    return hook_ok(&fatal_hook);
 }
 
 /* InitTask1 (KERNEL.141): Schulman: sets the procedure a task's start-up

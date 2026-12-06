@@ -39,7 +39,8 @@ u16  KAPI DefResourceHandler(u16 hmem, u16 hinst, u16 hrsrc);
 
 static int has_table(module FAR *m)
 {
-    return RT_END(m) >= RT(m) + 4;
+    /* (by difference: RT + 4 wrapped past 64K) */
+    return RT_END(m) >= RT(m) && RT_END(m) - RT(m) >= 4;
 }
 
 /* Type entry t's resource entries end inside the table (a broken
@@ -54,7 +55,7 @@ static int type_fits(module FAR *m, u16 t)
 static u16 type_first(module FAR *m)
 {
     u16 t = RT(m) + 2;
-    return has_table(m) && t + sizeof(ne_rsrc_type) <= RT_END(m) &&
+    return has_table(m) && RT_END(m) - t >= sizeof(ne_rsrc_type) &&
            TYPE(m, t)->type_id && type_fits(m, t) ? t : 0;
 }
 
@@ -308,12 +309,19 @@ void rsrc_init(module FAR *m)
         if (TYPE(m, t)->type_id == (0x8000 | 3) && dibicon)
             TYPE(m, t)->reserved = dibicon;
     }
-    m->rsrc_ready = 1;
+    /* every entry's handle and usage first: USER's handler for a
+       preloaded icon may look up resources, and the entries after it
+       held the file's words */
     for (t = type_first(m); t; t = type_next(m, t))
         for (k = 0; k < TYPE(m, t)->count; k++) {
             u16 r = t + sizeof(ne_rsrc_type) + k * sizeof(ne_rsrc_name);
             NAME(m, r)->handle = NAME(m, r)->usage = 0;
             NAME(m, r)->flags &= ~RNF_LOADED;
+        }
+    m->rsrc_ready = 1;
+    for (t = type_first(m); t; t = type_next(m, t))
+        for (k = 0; k < TYPE(m, t)->count; k++) {
+            u16 r = t + sizeof(ne_rsrc_type) + k * sizeof(ne_rsrc_name);
             if (!(NAME(m, r)->flags & RNF_PRELOAD))
                 continue;
             if (TYPE(m, t)->type_id == (0x8000 | 1) || TYPE(m, t)->type_id == (0x8000 | 3)) {

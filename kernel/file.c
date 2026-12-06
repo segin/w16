@@ -617,6 +617,11 @@ u16 KAPI GetTempDrive(u8 drive)                                 /* KERNEL.92 */
     char d[OFS_PATHMAX];
     (void)drive;
     temp_dir(d, sizeof d);
+    /* a TEMP without a drive ("\TMP"): the current drive (it gave the
+       path's first character, '\'.
+       UNVERIFIED on 3.1) */
+    if (d[1] != ':')
+        return ((u16)':' << 8) | (u8)('A' + cur_drive());
     return ((u16)':' << 8) | (u8)upc(d[0]);
 }
 

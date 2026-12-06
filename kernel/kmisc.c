@@ -305,11 +305,29 @@ static u16 cdr_ar(u16 sel);
     parm [dx] value [ax] modify exact [ax];
 
 #define CDR_PATH    160
-#define CDR_DEPTH   4
-static char cdr_buf[CDR_DEPTH][CDR_PATH];       /* one per nesting level */
-static u16 cdr_depth;
+/* the path, one buffer per nesting level, each in a block of its own
+   made when that level is first reached and kept (word 0: the next
+   level's block); there were 4, and a fifth nested call wrote the
+   fourth's buffer under its callback */
+static u16 cdr_first, cdr_depth;
 
-static void cdr_put(char *b, u16 *n, const char FAR *s)
+static char FAR *cdr_buffer(u16 depth)
+{
+    u16 FAR *link = &cdr_first, sel;
+    for (;;) {
+        if (!*link) {
+            if (!galloc(GMEM_FIXED, 2 + CDR_PATH, 0, &sel))
+                return NULL;
+            *(u16 FAR *)MK_FP(sel, 0) = 0;
+            *link = sel;
+        }
+        if (!depth--)
+            return (char FAR *)MK_FP(*link, 2);
+        link = (u16 FAR *)MK_FP(*link, 0);
+    }
+}
+
+static void cdr_put(char FAR *b, u16 *n, const char FAR *s)
 {
     while (*s && *n < CDR_PATH - 1)
         b[(*n)++] = *s++;
@@ -321,17 +339,21 @@ void __cdecl __far filecdr_notify(u16 code, const char FAR *path)
     typedef void (__far __pascal *cdrproc)(u16 code, const char FAR *path);
     u32 p = filecdr_proc;
     u16 n = 0, drive;
-    char *b;
+    char FAR *b;
     regs16 r;
 
     if (!p)
         return;
-    /* the callback's code must still be there (and be code) */
-    if ((cdr_ar((u16)(p >> 16)) & 0x1800) != 0x1800) {
+    /* the callback's code must still be there (and be code, present:
+       one in a block freed or not present faulted in KERNEL) */
+    if ((cdr_ar((u16)(p >> 16)) & 0x9800) != 0x9800 ||
+        (u16)p > sel_lim16((u16)(p >> 16))) {
         filecdr_proc = 0;
         return;
     }
-    b = cdr_buf[cdr_depth < CDR_DEPTH ? cdr_depth : CDR_DEPTH - 1];
+    b = cdr_buffer(cdr_depth);
+    if (!b)
+        return;
     if (path[0] && path[1] == ':') {
         drive = (u8)path[0];
         if (drive >= 'a' && drive <= 'z')
@@ -571,9 +593,15 @@ static int range_ok(u16 sel, u32 off, u32 n, int write)
 u32 ptr_room(const void FAR *p, int write)
 {
     u16 sel = FP_SEG(p), off = FP_OFF(p);
+    u8 ar = rights(sel);
     if (!range_ok(sel, off, 1, write))
         return 0;
-    return (u32)top_of(sel, rights(sel)) - off + 1;
+    /* an expand-down segment's offsets at or below its limit fault,
+       whatever IsBad*Ptr say there (3.1's, top_of): hmemcpy into one
+       faulted in KERNEL */
+    if ((ar & 0x0C) == 0x04 && off <= sel_lim16(sel))
+        return 0;
+    return (u32)top_of(sel, ar) - off + 1;
 }
 
 /* Observed (TK62 "badptr", 3.1 both modes): 0 bytes are good wherever

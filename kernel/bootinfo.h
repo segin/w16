@@ -12,7 +12,7 @@
 
 #define BOOTINFO_MAGIC  0x3157          /* "W1" */
 #define BOOT_MAXSEG     16              /* KERNEL segments supported */
-#define BOOT_PATHMAX    80
+#define BOOT_PATHMAX    128             /* DOS's longest full path (was 80) */
 
 typedef struct bootinfo {
     u16 magic;                  /* BOOTINFO_MAGIC */

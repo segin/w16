@@ -555,8 +555,10 @@ static void os_fixup(u16 sel, const ne_reloc FAR *rr, int have87)
     u8 FAR *p = MK_FP(sel, 0);
     u16 type = rr->t1, off = rr->offset;
 
+    /* (within the selector, as patch: KRNL286's 64K segment is a block
+       of 10010h, its selector's limit FFFFh) */
     if (type < NEOSFIX_DS || type > NEOSFIX_W ||
-        (u32)off + 3 > gsize_of_sel(sel))
+        (u32)off + 3 > (u32)sel_lim16(sel) + 1)
         return;
     if (have87 && type != NEOSFIX_W) {
         p[off] -= 0x0B;
@@ -624,7 +626,7 @@ static void patch_prologues(module FAR *m, u16 only)
             if (segno != last) {        /* (once a segment: the second
                                            KERNEL audit, performance 16) */
                 last = segno;
-                size = gsize_of_sel(m->seg[segno - 1].sel);
+                size = (u32)sel_lim16(m->seg[segno - 1].sel) + 1;
             }
             if ((u32)off + 3 > size)
                 continue;
@@ -702,12 +704,25 @@ static int unused_dll(module FAR *m);
    freeing them (TK85 case W after L). The half-loaded DLLs (the only
    ones nobody uses between loads) stay, as on 3.1 (no NFY_DELMODULE
    for TK85L.DLL): marked as ending, the sweep leaves them */
+static module FAR *sl_mod;              /* (below: self-loading programs) */
+
 void loader_task_end(u16 t)
 {
     module FAR *m;
     if (!load_depth || load_task != t)
         return;
     load_depth = 0;
+    /* and the load's state: a program's list of DLLs to initialise
+       stayed, and every later LoadLibrary put its DLL there, never
+       initialised; the program's directory stayed in the search (a
+       self-loading program whose BootApp faulted) */
+    if (defer_sel)
+        GlobalFree(defer_sel);
+    defer_sel = 0;
+    prog_dir_wanted = 0;
+    prog_dir[0] = 0;
+    sl_mod = NULL;
+    load_base = 0;
     for (m = module_first; m; m = m->next)
         if (unused_dll(m))
             m->ending = 1;
@@ -779,10 +794,12 @@ static void sweep(void)
 {
     module FAR *m;
     int deep = 1;               /* 0: a cycle, take them in list order */
+    int skipped = 0;            /* one was left for the DLLs it imports */
     if (load_depth)
         return;
     for (m = module_first; m; ) {
         if (unused_dll(m) && deep && imports_unused(m)) {
+            skipped = 1;
             m = m->next;
             if (!m) {           /* every one imports another: a cycle */
                 deep = 0;
@@ -806,9 +823,17 @@ static void sweep(void)
             destroy(m);
             m = module_first;
             deep = 1;
+            skipped = 0;
             continue;
         }
         m = m->next;
+        /* the end, with DLLs skipped and none freed: a cycle (also when
+           a module in use followed them, which left the cycle loaded for
+           good) */
+        if (!m && deep && skipped) {
+            deep = 0;
+            m = module_first;
+        }
     }
 }
 
@@ -829,6 +854,11 @@ static void destroy(module FAR *m)
         GlobalFree(m->dg_snap);
     if (m->ne_sel) {
         rsrc_free(m);
+        /* and every other block the module owns (the table owns
+           itself): a self-loading program's MyAlloc blocks that its
+           segment table does not name, a DLL's GMEM_SHARE blocks
+           (Pietrek: the module's memory goes with it; they stayed) */
+        gfree_owner(m->ne_sel);
         GlobalFree(m->ne_sel);
     }
     GlobalFree(m->self);
@@ -1055,9 +1085,30 @@ static module FAR *load_file(const char FAR *name, const char *ext, int program,
    Not done: GlobalFlags of MyAlloc's blocks (3.1: 0900h code, 0400h
    data, 4000h / 4900h discarded), the type of a reallocated discarded
    code segment (3.1 code at once, w16 once all are loaded). */
-#define SL_MAX 64
 static module FAR *sl_mod;              /* the module BootApp is loading */
-static u16 sl_hnd[SL_MAX], sl_sel[SL_MAX], sl_n;
+/* MyAlloc's blocks: handle and selector pairs, in a block that grows
+   (there were 64 places: a program with more segments lost the rest) */
+static u16 sl_tab, sl_cap, sl_n;
+#define SL_HND(k) (*(u16 FAR *)MK_FP(sl_tab, 4 * (k)))
+#define SL_SEL(k) (*(u16 FAR *)MK_FP(sl_tab, 4 * (k) + 2))
+
+static int sl_room(void)
+{
+    u16 sel;
+    if (sl_n < sl_cap)
+        return 1;
+    if (sl_cap + 64 > 0xFFF0u / 4)
+        return 0;
+    if (!sl_tab) {
+        if (!galloc(GMEM_FIXED, (sl_cap + 64) * 4, 0, &sel))
+            return 0;
+        sl_tab = sel;
+    } else if (!GlobalReAlloc(sl_tab, (u32)(sl_cap + 64) * 4, GMEM_MOVEABLE)) {
+        return 0;               /* (a fixed block: it keeps its selector) */
+    }
+    sl_cap += 64;
+    return 1;
+}
 
 /* BootApp and LoadAppSeg: the far Pascal procedure cs:ip with up to 3
    word arguments, DS = KERNEL's, CX = ES = sel1 and DX = hnd1; returns
@@ -1074,8 +1125,8 @@ static u16 sl_selector(u16 v)
 {
     u16 k, s;
     for (k = 0; k < sl_n; k++)
-        if (sl_hnd[k] == v || sl_sel[k] == v)
-            return sl_sel[k];
+        if (SL_HND(k) == v || SL_SEL(k) == v)
+            return SL_SEL(k);
     s = (u16)(GlobalHandle(v) >> 16);
     return s;                           /* (0: discarded, not loaded) */
 }
@@ -1093,8 +1144,8 @@ static void sl_sync(module FAR *m)
         m->seg[i].hnd = v;
         m->seg[i].sel = sl_selector(v);
         for (k = 0; k < sl_n; k++)
-            if (sl_sel[k] == v)
-                m->seg[i].hnd = sl_hnd[k];
+            if (SL_SEL(k) == v)
+                m->seg[i].hnd = SL_HND(k);
     }
 }
 
@@ -1140,9 +1191,10 @@ static u32 KAPI sl_myalloc(u16 flags, u16 size, u16 elem)
     }
     if (!(flags & NESEG_DATA))
         gset_code(sel);
-    if (sl_n < SL_MAX) {
-        sl_hnd[sl_n] = h;
-        sl_sel[sl_n++] = sel;
+    if (sl_room()) {
+        SL_HND(sl_n) = h;
+        SL_SEL(sl_n) = sel;
+        sl_n++;
     }
     sl_trace("MyAlloc flags size elem hnd sel: ", flags, size, elem, h, sel);
     return ((u32)h << 16) | sel;
@@ -1371,6 +1423,12 @@ static module FAR *load_body(const char FAR *name, const char *ext, int program,
        the limit lies between 5DC2h (TKEA.DLL, 8000 entries: 3.1 ended
        Windows in all three runs; w16 loads it) and 8D02h; w16 takes
        8000h */
+    /* a self-loading file without segment 1, its loader: it was taken
+       from the next table */
+    if ((h.flags & NEF_SELFLOAD) && !h.seg_count) {
+        f_close(fh);
+        return NULL;
+    }
     if (h.entry_len >= 0x8000u) {
         f_close(fh);
         *err = LE_BIGENTRY;
@@ -1847,9 +1905,13 @@ static u16 new_instance(module FAR *m, const loadparms FAR *lp)
         return LE_MULTIDATA;
     if (!m->dg_snap)
         return LE_NOMEM;
+    /* the first instance's size, as snapshot asked for it (KRNL286's
+       sizes rounded down to 20h give the same size back; KRNL386's are
+       multiples of 20h). Cut to FFF0h, an FFF0h DGROUP (10000h bytes
+       under KRNL386) got FFE0h, and FFF0h were copied into it: a fault
+       in KERNEL at a program's second instance; and data past FFF0h was
+       cut off */
     size = gsize_of_sel(m->dg_snap);
-    if (size > 0xFFF0UL)                /* one selector, as above */
-        size = 0xFFF0UL;
     hnd = galloc(GMEM_MOVEABLE | GA_REQ_DGROUP, size & ~0x1FUL, m->ne_sel, &sel);
     if (!hnd)
         return LE_NOMEM;
@@ -1963,14 +2025,22 @@ typedef u16 (__far __pascal *pe_entry)(const char FAR *name, const void FAR *tai
 static u16 exec_pe(const char FAR *name, const loadparms FAR *lp)
 {
     static u32 entry;
+    static u16 hw32;
+    /* (only while W32SYS is the module it came from: freed, the address
+       was called all the same) */
+    if (entry && (!module_of(hw32) || module_of(hw32) != module_find("W32SYS")))
+        entry = 0;
     if (!entry) {
         u16 mode = SetErrorMode(0x8000), h = LoadLibrary("W32SYS.DLL");
         SetErrorMode(mode);
         if (h < 32)
             return LE_WIN32;
         entry = GetProcAddress(h, (const char FAR *)MK_FP(0, 3));
-        if (!entry)
+        if (!entry) {
+            FreeLibrary(h);
             return LE_WIN32;
+        }
+        hw32 = h;
     }
     return ((pe_entry)entry)(name, lp->cmd,
                              lp->show ? ((const u16 FAR *)lp->show)[1] : 1);

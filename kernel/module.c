@@ -68,8 +68,15 @@ static int kconst_lookup(u16 ordinal, u16 *value)
    W32SXXXX for the files' "win32s16" and "W32Sxxxx") */
 void mod_set_name(module FAR *m)
 {
-    u8 FAR *p = MK_FP(m->ne_sel, NE_HDR(m)->resname_off);
+    u16 o = NE_HDR(m)->resname_off, room = NE_HDR(m)->modref_off - o;
+    u8 FAR *p = MK_FP(m->ne_sel, o);
     u8 n = p[0] > MODNAME_MAX ? MODNAME_MAX : p[0], i;
+    /* only inside the resident names (a file without them had the next
+       table upper-cased) */
+    if (NE_HDR(m)->modref_off <= o)
+        n = 0;
+    else if (n > room - 1)
+        n = (u8)(room - 1);
     for (i = 0; i < n; i++) {
         char c = (char)p[1 + i];
         m->name[i] = (c >= 'a' && c <= 'z') ? (char)(c - 32) : c;
@@ -403,8 +410,9 @@ module FAR *module_of(u16 h)
    the module list, and dropped once the block is no longer such a
    table. UNVERIFIED: whether 3.1 also takes a block "NE" that is not its
    own owner (w16 does not: a program's copy of a file's header). */
-#define FOREIGN_N 32
-static module FAR *foreign[FOREIGN_N];
+/* (records chained through their next fields, as many as there are
+   such tables: there were 32 places, and a 33rd table was no module) */
+static module FAR *foreign_head;
 
 /* the selector of h's block if it is a module table a program made: it
    starts "NE" and is its own owner; 0 if not */
@@ -419,31 +427,32 @@ static u16 foreign_sel(u16 h)
 
 static module FAR *foreign_of(u16 sel)
 {
-    module FAR *m;
-    u16 i, free_i = FOREIGN_N, o, k;
+    module FAR *m, FAR *free_m = NULL;
+    u16 o, k;
     const u8 FAR *t = MK_FP(sel, 0);
     u16 lim = sel_lim16(sel);
-    for (i = 0; i < FOREIGN_N; i++) {
-        m = foreign[i];
-        if (!m || !m->ne_sel) {
-            if (free_i == FOREIGN_N)
-                free_i = i;
+    for (m = foreign_head; m; m = m->next) {
+        if (!m->ne_sel) {
+            if (!free_m)
+                free_m = m;
             continue;
         }
         if (foreign_sel(m->ne_sel) != m->ne_sel) {
-            m->ne_sel = 0;              /* freed: the slot is free again */
-            if (free_i == FOREIGN_N)
-                free_i = i;
+            m->ne_sel = 0;              /* freed: the record is free again */
+            if (!free_m)
+                free_m = m;
             continue;
         }
         if (same_sel(m->ne_sel, sel))
             return m;
     }
-    if (free_i == FOREIGN_N)
-        return NULL;
-    if (!foreign[free_i] && (foreign[free_i] = mod_new(0)) == NULL)
-        return NULL;
-    m = foreign[free_i];
+    m = free_m;
+    if (!m) {
+        if ((m = mod_new(0)) == NULL)
+            return NULL;
+        m->next = foreign_head;
+        foreign_head = m;
+    }
     m->ne_sel = sel;
     m->flags = NE_HDR(m)->flags;
     m->seg_count = 0;
@@ -452,13 +461,13 @@ static module FAR *foreign_of(u16 sel)
     m->name[0] = 0;
     m->path[0] = 0;
     o = NE_HDR(m)->resname_off;         /* the resident name */
-    if (o && o < lim && t[o] <= MODNAME_MAX && o + t[o] <= lim) {
+    if (o && o < lim && t[o] <= MODNAME_MAX && (u32)o + t[o] <= lim) {
         for (k = 0; k < t[o]; k++)
             m->name[k] = t[o + 1 + k];
         m->name[k] = 0;
     }
     o = MDB_W(sel, MDB_LOADFILE);       /* the load file information */
-    if (o && o < lim && t[o] > 8 && o + 1 + t[o] <= lim) {
+    if (o && o < lim && t[o] > 8 && (u32)o + 1 + t[o] <= lim) {
         for (k = 0; k + 1 < DOS_PATHMAX && 8 + k < t[o] && t[o + 8 + k]; k++)
             m->path[k] = t[o + 8 + k];
         m->path[k] = 0;

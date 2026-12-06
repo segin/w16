@@ -1376,14 +1376,17 @@ _fault_box_go:
         push word [_fault_regs + 8 wrt DGROUP]          ; flags
         push word [_fault_regs + 6 wrt DGROUP]          ; cs
         push word [_fault_regs + 4 wrt DGROUP]          ; ip (the next)
-        ; IF as at the fault, here: the IRET does not set it in 386
-        ; Enhanced mode (as POPF, 12.14), and the program went on with
-        ; interrupts off, its GetTickCount standing still
+        ; IF as at the fault: the IRET does not set it in 386 Enhanced
+        ; mode (as POPF, 12.14), and the program went on with interrupts
+        ; off, its GetTickCount standing still. Set just before the IRET
+        ; (STI's one-instruction delay): set here, an interrupt could come
+        ; while _fault_regs is still read
+        push cs
         test byte [_fault_regs + 9 wrt DGROUP], 2
         jz .noif
-        sti
+        push word fault_iret_sti
+        jmp fault_resume_far
 .noif:  ; every register as at the fault, then IRET
-        push cs
         push word fault_iret
 fault_resume_far:                       ; [sp] the far target
         push word [_fault_regs + 28 wrt DGROUP]         ; ds
@@ -1398,6 +1401,8 @@ fault_resume_far:                       ; [sp] the far target
         mov byte [in_fault wrt DGROUP], 0
         pop ds
         retf
+fault_iret_sti:
+        sti
 fault_iret:
         iret
 
@@ -1530,12 +1535,15 @@ global %1
         or ax, ax
         jz %%dsok
 %ifidn %4, AFTER_FREE
+        mov bx, sp
+        cmp word [ss:bx + 2], 0         ; (GlobalFree refused: the block is
+        jne %%kept                      ; there, and DS with it)
         mov bx, [bp + 4 + 2 * %3]       ; GlobalFree's handle
         or bx, 1
         or ax, 1
         cmp ax, bx
         je %%dsz
-        mov ax, [bp - 2]
+%%kept: mov ax, [bp - 2]
 %endif
         lar bx, ax
         jnz %%dsz

@@ -667,7 +667,11 @@ static aid chunk_add(u32 lin, u32 size, u16 kind, u32 handle)
            that chunk goes unrecorded (never given back) rather than
            growing them again under the outer GlobalReAlloc (which then
            worked on a block the inner one had moved; KERNEL audit, C3) */
-        if (i == chunk_cap && !chunk_growing) {
+        /* (in 32 bits, and within one selector: a size past 64K
+           wrapped to a smaller block, or would have moved the records to
+           new selectors) */
+        if (i == chunk_cap && !chunk_growing &&
+            chunk_cap + 16 <= 0xFFE0u / sizeof(chunk)) {
             u16 ok;
             chunk_growing = 1;
             ok = GlobalReAlloc(chunk_sel & ~1u, (chunk_cap + 16) * sizeof(chunk), GMEM_MOVEABLE);
@@ -932,6 +936,11 @@ static aid slide_down(aid a)
     aid pfl = AR(p)->lprev, pfn = AR(p)->lnext;
     arena save;
     kmemcpy(&save, AR(a), sizeof save);
+    /* a page-locked block whose lock count GlobalUnlock took back to 0:
+       its page lock goes with it, as transplant's (it stayed on the old
+       pages) */
+    if (save.pglock)
+        page_lock(a, 0x0601);
     move_data(a, to, save.size);
     AR(p)->handle = save.handle;
     AR(p)->owner = save.owner;
@@ -952,6 +961,8 @@ static aid slide_down(aid a)
     AR(pfn)->lprev = a;
     (void)next;
     *seltab(save.handle | 1) = p;
+    if (save.pglock)
+        page_lock(p, 0x0600);
     if (is_free(AR(a)->next))
         merge_next(a);
     return p;
@@ -1010,7 +1021,9 @@ static int notify_ok(aid a)
     if (!t)
         return 1;
     proc = *(u32 FAR *)MK_FP(t, TDB_GNOTIFY);
-    if (!proc)
+    /* (a procedure whose code is gone, freed or not present, is not
+       called: a fault in KERNEL) */
+    if (!proc || (lar((u16)(proc >> 16)) & 0x9800) != 0x9800)
         return 1;
     return notify_call(proc, AR(a)->handle) != 0;
 }
@@ -1025,6 +1038,8 @@ static void disc_desc(u16 s, u16 n, u8 db, u16 owner)
         set_access(s + i * sel_inc, 0x13);
     *seltab(s) = owner;
 }
+
+static u16 owner_or_kernel(u16 owner);
 
 static int discard(aid a)
 {
@@ -1045,7 +1060,15 @@ static int discard(aid a)
         if (find(save.handle, &x) != FB_BLOCK || x != a || AR(a)->count ||
             !discardable(a))
             return 0;
+        /* as it is now: the procedure may have shrunk it in place, or
+           given it to another owner (its size from before freed the
+           selector after it a second time) */
+        kmemcpy(&save, AR(a), sizeof save);
     }
+    /* (an owner 0, FarSetOwner's, would make the discarded block look
+       like no block at all, its selectors lost) */
+    if (!save.owner)
+        save.owner = owner_or_kernel(0);
     if (save.flags & GA_NOTIFY)
         db |= DB_NOTIFY;
     if (save.flags & GA_DGROUP)
@@ -1054,6 +1077,8 @@ static int discard(aid a)
         db |= DB_DISCCODE;
     n = tiles(save.size);
     lru_remove(a);
+    if (save.pglock)                    /* (left locked) */
+        page_lock(a, 0x0601);
     disc_desc(s, n, db, save.owner);
     release(a);
     return 1;
@@ -1231,7 +1256,10 @@ static int find(u16 h, aid *a)
     if (!e)
         return FB_NONE;
     if (!present(s)) {
-        if (lar(s) == 0)
+        /* (an LDT selector at our level, as a block's handle must be
+           below: a discarded one named with other TI or RPL bits was
+           brought back under that handle) */
+        if (lar(s) == 0 || (s & 7) != (4 | cpl))
             return FB_NONE;
         *a = e;                         /* the owner */
         return FB_DISC;
@@ -1346,7 +1374,9 @@ void gfree_owner(u16 owner)
     aid a, n;
     u16 i, cnt;
     alias FAR *p;
-    if (!owner || !bm)
+    /* not the heap's own owners: GlobalFreeAll(FFFDh) freed the
+       Burgermaster under the walk */
+    if (!owner || !bm || owner >= OWN_NOTTHERE)
         return;
     if (alias_sel) {
         p = MK_FP(alias_sel, 0);
@@ -1358,7 +1388,8 @@ void gfree_owner(u16 owner)
     a = AR(hp->first)->next;
     while (a != hp->last) {
         n = AR(a)->next;
-        if (AR(a)->handle && AR(a)->owner == owner) {
+        if (AR(a)->handle && AR(a)->owner == owner &&
+            (AR(a)->handle | 1) != (bm | 1)) {  /* (FarSetOwner's) */
             /* go on from the arena before a that is not free: a free
                one merges with a, and may go with a's chunk (KERNEL
                audit, C1); that one stays, unless it is the chunk's
@@ -1775,12 +1806,26 @@ u16 KAPI GlobalAlloc(u16 flags, u32 size)                     /* KERNEL.15 */
     }
 }
 
+/* after alloc_space: block a is still h's (a GlobalNotify procedure that
+   discarded another block may have freed it, against the SDK; its arena
+   was then written to). If not, the space
+   found goes back. */
+static int still(u16 h, aid a, aid f)
+{
+    aid x;
+    if (find(h, &x) == FB_BLOCK && x == a)
+        return 1;
+    if (f)
+        release(f);
+    return 0;
+}
+
 static u16 realloc_discarded(u16 h, u32 size, u16 flags)
 {
     u16 s = h | 1, owner = lsl(s), n = disc_tiles(s), need, i, gf = 0;
     u32 bytes = bytes_for(size);
     u8 db = disc_bits(s);
-    aid a;
+    aid a, x;
 
     if (flags & GMEM_MODIFY) {
         db = (u8)((db & ~DB_DISC) | ((flags & GMEM_DISCARDABLE) ? DB_DISC : 0));
@@ -1796,6 +1841,10 @@ static u16 realloc_discarded(u16 h, u32 size, u16 flags)
     a = alloc_space(bytes, WHERE_ANY, flags);
     if (!a)
         return 0;
+    if (find(h, &x) != FB_DISC) {       /* (as still(), below) */
+        release(a);
+        return 0;
+    }
     if (need > n) {
         u16 ns = dpmi_alloc_desc(need);
         if (!ns) {
@@ -1851,6 +1900,11 @@ static u16 grow_tiles(aid a, u16 h, u32 bytes, u16 flags)
     if (hold != 0xFF)
         AR(a)->count++;
     f = alloc_space(bytes, AR(a)->addr >= ONE_MB ? WHERE_ANY : WHERE_DOS, flags);
+    if (!still(h, a, f)) {
+        for (i = 0; i < nn; i++)
+            dpmi_free_desc(ns + i * sel_inc);
+        return 0;
+    }
     AR(a)->count = hold;
     if (!f) {
         for (i = 0; i < nn; i++)
@@ -1876,9 +1930,11 @@ static u16 grow_tiles(aid a, u16 h, u32 bytes, u16 flags)
 
 static int make_room_after(aid a, u32 bytes)
 {
-    aid nx = AR(a)->next, after, f;
+    aid nx = AR(a)->next, after, f, x;
     u32 room, t;
-    int w, i;
+    u16 nxh;
+    u8 hold;
+    int w, i, grown;
     if (!movable(nx))
         return 0;
     after = AR(nx)->next;
@@ -1886,13 +1942,28 @@ static int make_room_after(aid a, u32 bytes)
     if (room < bytes)
         return 0;
     t = AR(nx)->size;
+    nxh = AR(nx)->handle;
     w = AR(nx)->addr >= ONE_MB ? WHERE_EXT : WHERE_DOS;
     for (i = 0; i < 2; i++) {
         for (f = AR(hp->first)->lnext; f != hp->last; f = AR(f)->lnext)
             if (f != after && AR(f)->size >= t && where_ok(f, t, w))
                 break;
-        if (f != hp->last || i || !grow(t, w == WHERE_DOS))
+        if (f != hp->last || i)
             break;
+        /* growing the heap can move blocks: chunk_add grows its records
+           with GlobalReAlloc, which may move the blocks after them, a or
+           nx among them. a is held still
+           meanwhile, and nx looked up again */
+        hold = AR(a)->count;
+        if (hold != 0xFF)
+            AR(a)->count++;
+        grown = grow(t, w == WHERE_DOS);
+        AR(a)->count = hold;
+        if (!grown)
+            break;
+        if (AR(a)->next != nx || find(nxh, &x) != FB_BLOCK || x != nx || !movable(nx))
+            return 0;
+        after = AR(nx)->next;
     }
     if (f == hp->last)
         return 0;
@@ -2012,6 +2083,8 @@ u16 KAPI GlobalReAlloc(u16 h, u32 size, u16 flags)            /* KERNEL.16 */
             if (hold != 0xFF)
                 AR(a)->count++;
             f = alloc_space(want, AR(a)->addr >= ONE_MB ? WHERE_ANY : WHERE_DOS, flags);
+            if (!still(h, a, f))
+                return 0;
             AR(a)->count = hold;
             if (!f)
                 return 0;

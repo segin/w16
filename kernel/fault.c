@@ -169,6 +169,19 @@ static u32 lsl_32(u16 sel);
 #define seg_32(sel) 0
 #endif
 
+/* the highest 16-bit offset of sel (0 when LSL fails): a 16-bit LSL
+   gives a huge segment's limit's low word only, which made good offsets
+   look bad */
+static u16 lim16(u16 sel)
+{
+#ifdef KRNL386
+    u32 l = lsl_32(sel);
+    return l > 0xFFFFUL ? 0xFFFF : (u16)l;
+#else
+    return lsl(sel);
+#endif
+}
+
 /* ---- "__GP" tables (Schulman, Undocumented Windows ch. 5, _GP and
    HasGPHandler): a module that validates parameters by letting a load
    fault exports "__GP", a table of { code selector, low offset, high
@@ -182,11 +195,13 @@ static u32 lsl_32(u16 sel);
    code gets the fault's registers, DS, ES and SS, SP 4 lower with the
    faulting IP and then the error code pushed, flags 3202h
    (kentry.asm, fault_exit). Only the resident name is looked at. */
+static int readable(u16 sel, u16 off, u16 len);
+
 static u16 gp_find(u16 cs, u16 ip)
 {
     module FAR *m;
     u16 i;
-    u32 t;
+    u32 t, off;
     const u16 FAR *e;
     for (m = module_first; m; m = m->next)
         for (i = 0; i < m->seg_count; i++)
@@ -199,9 +214,15 @@ found:
         return 0;
     /* (each entry inside the segment before it is read: KERNEL audit,
        medium 19) */
-    for (e = (const u16 FAR *)t; (u32)FP_OFF(e) + 7 <= lsl(FP_SEG(e)) && e[0]; e += 4)
+    /* (and the segment readable and present, the offset not wrapping
+       at 64K, which went round for ever) */
+    for (off = FP_OFF(t); off + 7 <= 0xFFFFUL && readable(FP_SEG(t), (u16)off, 8); off += 8) {
+        e = (const u16 FAR *)MK_FP(FP_SEG(t), (u16)off);
+        if (!e[0])
+            break;
         if ((e[0] | 7) == (cs | 7) && ip >= e[1] && ip < e[2])
             return e[3];
+    }
     return 0;
 }
 
@@ -267,7 +288,7 @@ static int readable(u16 sel, u16 off, u16 len)
     ar = lar_any(sel);
     if (!(ar & 0x0800) && (ar & 0x0400))        /* expand-down data */
         return 0;
-    return (u32)off + len - 1 <= (u32)lsl(sel);
+    return (u32)off + len - 1 <= (u32)lim16(sel);
 }
 
 /* " (MODULE:n base ... limit ...)" for the module segment sel belongs
@@ -305,8 +326,11 @@ static module FAR *mod_ok(module FAR *m)
 {
     if (!m || !readable(FP_SEG(m), FP_OFF(m), MOD_HEAD_LEN))
         return 0;
-    if (m->seg_count && !readable(FP_SEG(m), FP_OFF(m) + MOD_HEAD_LEN,
-                                  m->seg_count * (u16)sizeof(modseg)))
+    /* (in 32 bits: a count written over to 4000h made 0 bytes to
+       check) */
+    if (m->seg_count &&
+        ((u32)FP_OFF(m) + MOD_HEAD_LEN + (u32)m->seg_count * sizeof(modseg) > 0x10000UL ||
+         !readable(FP_SEG(m), FP_OFF(m) + MOD_HEAD_LEN, m->seg_count * (u16)sizeof(modseg))))
         return 0;
     return m;
 }
@@ -740,10 +764,16 @@ void __cdecl fault_report_again(void)
            returns, as when its log was written (box_ss:box_sp were never
            set for it, and a later report is no box's: the second KERNEL
            audit, H5) */
-        rpt_boxing = 0;
-        if (rpt_fcount++ < 3)
+        /* (rpt_boxing stays set until they are done: a fault in them
+           came back to the branch below, which ended Windows; each
+           fault here counts, so that a step that keeps faulting is
+           passed over) */
+        u16 n = rpt_fcount++;
+        if (n < 3)
             log_close();
-        log_end();
+        if (n < 4)
+            log_end();
+        rpt_boxing = 0;
         kputs_hook = 0;
         if (box_regs[16] == 2)
             fault_wep_go();
@@ -1251,13 +1281,13 @@ void __cdecl k327_note(u16 err, u16 ip, u16 cs, u16 bp)
     kdbg("\r\n  frame ");
     kdbghex(bp);
     bp &= ~1u;
-    for (i = 0; i < 12 && (u32)bp + 2 * i + 1 <= lsl(get_ss()); i++) {
+    for (i = 0; i < 12 && (u32)bp + 2 * i + 1 <= lim16(get_ss()); i++) {
         w = *(const u16 FAR *)MK_FP(get_ss(), bp + 2 * i);
         kdbg(" ");
         kdbghex(w);
     }
     kdbg("\r\n");
-    for (i = 2; i < 12 && (u32)bp + 2 * i + 1 <= lsl(get_ss()); i++) {
+    for (i = 2; i < 12 && (u32)bp + 2 * i + 1 <= lim16(get_ss()); i++) {
         w = *(const u16 FAR *)MK_FP(get_ss(), bp + 2 * i);
         if ((w & 4) && seg_ok(w)) {
             u32 h = GlobalHandle(w);
@@ -1405,7 +1435,6 @@ void __cdecl __far i21_note(u16 FAR *in, u16 FAR *out)
 u16 __cdecl box_regs[17];       /* the fault, [16]: 1 Ignore can resume,
                                    2 a WEP's fault */
 u16 __cdecl box_ss, box_sp;     /* the stack the box runs on */
-static u16 box_tasks[8];        /* tasks with their box up */
 u16 wep_task;           /* loader.c: a WEP runs in this task (FFFFh: none) */
 extern u16 __cdecl wep_ss;                              /* kentry.asm */
 
@@ -1429,24 +1458,11 @@ static module FAR *mod_of_cs(u16 cs, u16 *segno)
     return 0;
 }
 
-/* set > 0: mark t (0: it was not marked), < 0: unmark; 0: ask */
-static int box_busy(u16 t, int set)
-{
-    u16 i;
-    for (i = 0; i < 8; i++)
-        if (box_tasks[i] == t) {
-            if (set < 0)
-                box_tasks[i] = 0;
-            return 1;
-        }
-    if (set > 0)
-        for (i = 0; i < 8; i++)
-            if (!box_tasks[i]) {
-                box_tasks[i] = t;
-                return 0;
-            }
-    return set > 0;             /* (no room: as if busy) */
-}
+/* set > 0: mark t (0: it was not marked), < 0: unmark; 0: ask. In the
+   task's own record (task.c): a table of 8 tasks let a ninth's second
+   fault open another box over its first */
+int task_box_busy(u16 t, int set);
+#define box_busy task_box_busy
 
 /* a writable, present data segment that is not expand-down, with room
    for the box below sp */
@@ -1456,7 +1472,7 @@ static int stack_ok(u16 ss, u16 sp)
     if (!ss || !seg_ok(ss) || (ar & 0x0800) || !(ar & 0x0200) || (ar & 0x0400) ||
         seg_32(ss))
         return 0;
-    return sp >= 0x600 && (u32)sp <= (u32)lsl(ss) + 1;
+    return sp >= 0x600 && (u32)sp <= (u32)lim16(ss) + 1;
 }
 
 static u32 user_proc(u16 ord)
@@ -1646,7 +1662,7 @@ static u16 insn_len(u16 cs, u16 ip)
             return 0;                                   /* no instruction */
         else
             len = n + modrm_len(cs, ip + n, a32, &ok);
-        return ok ? len : 0;
+        return ok && (u32)ip + len <= 0x10000UL ? len : 0;
     }
     switch (op1[op]) {
     case '0': len = n; break;
@@ -1673,7 +1689,9 @@ static u16 insn_len(u16 cs, u16 ip)
     default:
         return 0;
     }
-    return ok ? len : 0;
+    /* (not one that runs past the segment's 64K: Ignore went on at its
+       start) */
+    return ok && (u32)ip + len <= 0x10000UL ? len : 0;
 }
 
 #endif
@@ -1736,6 +1754,13 @@ u16 __cdecl __far fault_box(u16 FAR *r)
         u16 len = insn_len(r[3], r[2]);
         if (len) {
             r[2] += len;
+            /* DS and ES as gp_handler leaves them: one freed while the
+               box was up (other tasks run) is 0, not loaded by KERNEL
+               on the way back (a fault in KERNEL) */
+            if (r[14] && !seg_ok(r[14]))
+                r[14] = 0;
+            if (r[15] && !seg_ok(r[15]))
+                r[15] = 0;
             res = 1;
             goto out;
         }

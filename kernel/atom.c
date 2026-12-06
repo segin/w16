@@ -179,6 +179,31 @@ static const char FAR *name_copy(const char FAR *s)
         atom_name[(u16)i] = s[(u16)i];
     if (i >= rd)                        /* atom_direct turns down) */
         return s;
+    if (i == ATOM_MAXLEN + 1 && s[0] == '#' && s[(u16)i]) {
+        /* longer: "#" and digits only is still an integer atom, its
+           number taken mod 10000h (observed on 3.1, TK93 "atomlong":
+           "#", 300 zeros and "5" gives 5; w16 cut it to "#" and 255
+           zeros). As "#" and the number */
+        u16 v = 0, k;
+        for (i = 1; i < rd && s[(u16)i] >= '0' && s[(u16)i] <= '9'; i++)
+            v = (u16)(v * 10 + (s[(u16)i] - '0'));
+        if (i < rd && !s[(u16)i]) {
+            char d[6];
+            k = 0;
+            do {
+                d[k++] = (char)('0' + v % 10);
+                v /= 10;
+            } while (v);
+            for (i = 1; k; i++)
+                atom_name[(u16)i] = d[--k];
+        } else {
+            /* not an integer atom ("#", 254 zeros, "5X": 0 on 3.1),
+               and too long for a string atom: its copy made no number
+               either (it was "#", 254 zeros, "5": 5) */
+            i = ATOM_MAXLEN + 1;
+            atom_name[ATOM_MAXLEN] = 'x';
+        }
+    }
     atom_name[(u16)i] = 0;
     return (const char FAR *)atom_name;
 }
