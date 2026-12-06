@@ -4048,6 +4048,49 @@ events before logging.
   probe's event section (w16: MMSYSTEM; 3.1: TIMER.DRV).
 - NULL pointers (TPR's section n), an 80286, w16's WIN386, real hardware.
 
+### 21.6 Around a DOS program
+
+`tests/timer/tdos.sh` (boot-test part `timer@dos`): TPR's section d,
+started from Program Manager, logs INT 8's owner, timeGetTime against 18
+BIOS ticks, timeGetSystemTime, a 10 ms periodic and a 50 ms one-shot
+event, then sets a 100 ms periodic event and waits while the input script
+starts an MS-DOS Prompt, types ECHO into it and EXIT, and logs it all
+again; TMS.DRV names INT 8's and INT 9's owners and the BIOS video mode
+at each message meanwhile, and DRT.DLL (`tests/drv/drt.c`), a second
+boot driver after MMSYSTEM, logs its messages with INT 8's owner.
+
+Windows 3.1, Standard mode (2026-12-06): in WINOLDAP's task USER sends
+the timer driver DRV_DISABLE (its identifier, 1) while SYSTEM.DRV's
+timers and the keyboard are still enabled and the screen in mode 12h; its
+TIMER.DRV gives INT 8 back (TIMER > SYSTEM). After the program DRV_ENABLE
+comes after EnableSystemTimers and KEYBOARD.Enable, and it takes INT 8
+again (SYSTEM > TIMER). DRT.DLL gets DRV_DISABLE before the timer driver
+(INT 8 still TIMER's) and DRV_ENABLE after it: the driver list backwards,
+then forwards. The clock stops meanwhile and goes on (timeGetTime across
+the session advanced as much as GetTickCount, which stands still while
+SYSTEM's timers are disabled), the event set before is called after, and
+every check after the program is as before. 386 Enhanced mode: no
+DRV_DISABLE or DRV_ENABLE (only DRV_EXITAPPLICATION at the box's end),
+INT 8 SYSTEM's throughout (3.1's driver uses VTDAPI), the timer as
+before.
+
+w16 until then: USER sent nothing, so SYSTEM.DRV's DisableSystemTimers
+(which puts back the vector it found: drivers/system/README.md) cut
+w16's or Microsoft's TIMER.DRV out of the chain, and after the program
+INT 8 was SYSTEM's,
+timeGetTime stood still (Microsoft's) or crept (w16's, interpolating the
+8254) and no event was called. Now DisableOEMLayer sends DRV_DISABLE to
+each module's first instance, backwards, before anything else, and
+EnableOEMLayer DRV_ENABLE forwards as its last step (`user/driver.c`,
+`user/input.c`). w16's TIMER.DRV restarted its clock at 0 on every
+DRV_ENABLE (timeGetTime fell back 10 s under 3.1's USER, and the event
+set before was not called after); it now starts it only the first time.
+Results: tree with w16's TIMER.DRV, tree with Microsoft's, and 3.1 with
+w16's all as 3.1 with its own, Standard mode; the tree in 386 Enhanced
+mode unaffected (w16's driver keeps INT 8 throughout). UNVERIFIED: where
+DRV_DISABLE comes against SetCursor and MOUSE.Disable and DRV_ENABLE
+against MOUSE.Enable and the repaint, and whether MMSYSTEM gets them.
+
 ## 22. TOOLHELP.DLL
 
 TOOLHELP.DLL is the Tool Helper library debuggers and system utilities

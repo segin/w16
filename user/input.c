@@ -355,9 +355,13 @@ void input_enable(void)
    EnableOEMLayer is GDI's Resurrection on it (mode 12h again),
    SYSTEM.EnableSystemTimers, KEYBOARD.Enable, MOUSE.Enable, the whole
    screen invalidated (windows then get WM_PAINT, erasing and their frames
-   in BeginPaint) and the cursor shape set again. UNVERIFIED: the drivers'
-   InternalBroadcastDriverMessage notices Schulman mentions (none of
-   w16's drivers needs them) */
+   in BeginPaint) and the cursor shape set again. The installable drivers
+   get DRV_DISABLE first and DRV_ENABLE last (TMS.DRV on 3.1, driver.c):
+   TIMER.DRV gives INT 8 back before SYSTEM.DRV does and takes it again
+   after (without that SYSTEM's Disable cut it out of the chain, and the
+   multimedia timer stopped after a DOS program). UNVERIFIED: where
+   DRV_DISABLE comes against SetCursor and MOUSE.Disable, DRV_ENABLE against
+   MOUSE.Enable and the repaint */
 void input_disable(void)
 {
     D_SETCURSOR(0);
@@ -369,6 +373,7 @@ void input_disable(void)
 void WINAPI DisableOEMLayer(void)
 {
     ulog("DisableOEMLayer\r\n");
+    drivers_oem(FALSE);
     input_disable();
     G_DEATH(hdcScreen);
 }
@@ -383,6 +388,7 @@ void WINAPI EnableOEMLayer(void)
     savebits_forget_all();
     RedrawWindow(hwndDesktop, NULL, 0, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
     set_cursor_shape(hcurCurrent);
+    drivers_oem(TRUE);
 }
 
 /* ---- the cursor ---- */

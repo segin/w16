@@ -75,6 +75,7 @@ EV_NEVER3       equ 0002h               ; 386 Enhanced mode bit 1 instead
 
 segment _DATA
 enabled db 0                            ; INT 8 is ours
+started db 0                            ; enabled once: the clock runs
 enh     db 0                            ; 386 Enhanced mode
 busy    db 0                            ; callbacks running
 skip    db 0                            ; the next interrupt was counted
@@ -665,7 +666,14 @@ gettime:
         ret
 
 ; ---- DRV_ENABLE: INT 8 taken, the 8254 in mode 2 at the period wanted;
-; the clock starts at 0
+; the clock starts at 0 the first time. Again after DRV_DISABLE (3.1's
+; USER sends both around a DOS program in Standard mode: DisableOEMLayer,
+; EnableOEMLayer) the clock goes on from where it stopped and the events
+; set stay, each due as much later as the driver was disabled, as with
+; 3.1's (TPR's section d, tests/timer/tdos.sh: timeGetTime across the DOS
+; program advanced as much as GetTickCount, which stands still while
+; SYSTEM.DRV's timers are disabled, and a periodic event set before it
+; was called after it)
 enable:
         cmp byte [enabled], 0
         jne .r
@@ -678,12 +686,15 @@ enable:
         pushf
         cli
         xor ax, ax
+        cmp byte [started], 0
+        jne .go
+        mov byte [started], 1
         mov [cms], ax
         mov [cms + 2], ax
         mov [cfrac], ax
         mov [lastms], ax
         mov [lastms + 2], ax
-        mov [lastel], ax
+.go:    mov [lastel], ax
         mov [lastel + 2], ax
         inc word [epoch]
         mov [owed], ax

@@ -43,10 +43,22 @@
  *     (DRVEA_NORMALEXIT) in the task's context.
  *   - ExitWindows: each module's first instance gets DRV_EXITSESSION, then
  *     DRV_DISABLE and DRV_FREE; the other instances nothing.
+ *   - Around a DOS program in Standard mode (DisableOEMLayer,
+ *     EnableOEMLayer; tests/timer/tdos.sh, TMS.DRV under 3.1's USER): the
+ *     timer driver gets DRV_DISABLE with its identifier, in WINOLDAP's
+ *     task, while SYSTEM.DRV's timers and the keyboard are still enabled
+ *     and the display still in mode 12h, and DRV_ENABLE with its
+ *     identifier after SYSTEM.EnableSystemTimers and KEYBOARD.Enable; 3.1's
+ *     TIMER.DRV gives INT 8 back and takes it again then. A boot driver
+ *     opened after MMSYSTEM (DRT.DLL) gets DRV_DISABLE before the timer
+ *     driver (INT 8 still the timer driver's) and DRV_ENABLE after it
+ *     (INT 8 the timer driver's again): DRV_DISABLE goes through the list
+ *     backwards, DRV_ENABLE forwards. Nothing in 386 Enhanced mode.
  * UNVERIFIED: the order among several modules at task and Windows exit
- * (the probe has one module), DRVEA_ABNORMALEXIT for a task killed after a
- * fault, how many drivers 3.1 can have open (64 here), and what message
- * 0 means.
+ * (the probe has one module), whether MMSYSTEM gets DRV_DISABLE and
+ * DRV_ENABLE around a DOS program (DRT.DLL, another boot driver, does),
+ * DRVEA_ABNORMALEXIT for a task killed after a fault, how many drivers
+ * 3.1 can have open (64 here), and what message 0 means.
  */
 #include "user.h"
 
@@ -375,11 +387,34 @@ static void to_firsts(UINT msg, LPARAM l1)
             call(l[i], drv[l[i] - 1].id, msg, l1, 0);
 }
 
+/* msg to each module's first instance with its identifier, in the
+   list's order or (back) backwards */
+static void to_firsts_id(UINT msg, BOOL back)
+{
+    WORD l[NDRV], i, n, k;
+    if (!drv)
+        return;
+    n = list_now(l);
+    for (i = 0; i < n; i++) {
+        k = l[back ? n - 1 - i : i];
+        if (drv[k - 1].used && first_instance(k))
+            call(k, drv[k - 1].id, msg, 0, 0);
+    }
+}
+
 /* a task ends (USER's signal procedure, in its context; killed: after a
    fault, DRVEA_ABNORMALEXIT, UNVERIFIED) */
 void drivers_task_exit(BOOL killed)
 {
     to_firsts(DRV_EXITAPPLICATION, killed ? DRVEA_ABNORMALEXIT : DRVEA_NORMALEXIT);
+}
+
+/* around a DOS program in Standard mode: DRV_DISABLE (enable FALSE),
+   the list backwards, or DRV_ENABLE, the list forwards, to each module's
+   first instance, with its identifier */
+void drivers_oem(BOOL enable)
+{
+    to_firsts_id(enable ? DRV_ENABLE : DRV_DISABLE, !enable);
 }
 
 /* Windows ends (ExitWindows) */

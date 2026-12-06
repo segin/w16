@@ -46,6 +46,14 @@ is documented; all were read off TMS.DRV's records:
 The usual messages come through USER: message 0 0, DRV_LOAD 1, DRV_ENABLE 1, DRV_OPEN 1, DRV_INSTALL 2,
 DRV_DISABLE 1, DRV_FREE 0, everything else 0 (DefDriverProc).
 
+DRV_DISABLE gives INT 8 back and DRV_ENABLE takes it again. Besides at
+start and end, 3.1's USER sends both around a DOS program in Standard
+mode (DisableOEMLayer, EnableOEMLayer: ARCHITECTURE.md 21.6); 3.1's
+clock then stops and goes on, and the events set stay. So does this
+one's: only the first DRV_ENABLE starts the clock at 0 (until
+2026-12-06 every one did, and timeGetTime fell back after a DOS
+program).
+
 386 Enhanced mode as 3.1's answers there: timeGetDevCaps takes any size
 from 4, timeBeginPeriod, timeEndPeriod and timeKillEvent answer 0 to
 anything, 8 events at once, IDs (count << 3) | slot returned

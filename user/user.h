@@ -422,6 +422,7 @@ void diag(LPCSTR s);            /* DiagOutput, for BOOTLOG.TXT */
 void open_boot_drivers(void);           /* driver.c */
 void drivers_task_exit(BOOL killed);
 void drivers_exit_session(void);
+void drivers_oem(BOOL enable);
 void ulog(LPCSTR s);            /* w16's own log (C:\USER.LOG, [w16] userlog=1) */
 void ulogx(LPCSTR s, WORD v);
 #define ISATOM(p)  (HIWORD((DWORD)(p)) == 0)
