@@ -6,7 +6,7 @@
 #include "kernel.h"
 
 static bootinfo bi;
-static char app_path[80];
+static char app_path[DOS_PATHMAX];     /* (was 80) */
 
 /* Set a protected-mode interrupt vector; returns the previous one. */
 static u32 hook_int(u8 n, void (__far *h)(void))

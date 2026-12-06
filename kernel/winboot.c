@@ -333,7 +333,7 @@ u16 winboot(void)
     }
     {
         /* [w16] debuglog=FILE: w16's own diagnostics (util.c kdbg) */
-        static char dbg[80];
+        static char dbg[DOS_PATHMAX];   /* (was 80) */
         GetPrivateProfileString("w16", "debuglog", "", dbg, sizeof dbg, sysini);
         kdbg_init(dbg);
     }

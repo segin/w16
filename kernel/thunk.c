@@ -121,8 +121,11 @@ static int make(const char FAR *mod, u16 ordinal, const u8 FAR *pname,
             sum = (u16)((sum << 1 | sum >> 15) + (c >= 'a' && c <= 'z' ? c - 32 : c));
         }
     }
-    for (i = 0; i < count; i++) {
-        b = block_of(i, 0);
+    /* (block by block: block_of for each thunk walked the chain from
+       its start every time) */
+    for (i = 0, b = first ? block(first) : NULL; i < count; i++) {
+        if (i && i % TB_COUNT == 0)
+            b = block(b->next);
         t = &b->info[i % TB_COUNT];
         if (t->ordinal == ordinal && kstricmp(t->mod, mod) == 0 &&
             kstricmp(t->name, name) == 0 && t->len == len && t->sum == sum &&

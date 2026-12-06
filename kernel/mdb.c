@@ -42,12 +42,15 @@ static u32 entry_size(const u8 FAR *p, const u8 FAR *end)
 {
     u32 n = 0;
     while (p < end && p[0]) {
-        u8 count = p[0], type = p[1];
+        u8 count, type;
         u16 step;
         /* (an unsigned difference: a table of 32K or more was taken for
-           one that runs past its end; KERNEL audit, C5) */
+           one that runs past its end; KERNEL audit, C5. Before the type
+           byte is read: it could lie past the block) */
         if ((u16)(end - p) < 2)
             return 0xFFFFFFFFUL;
+        count = p[0];
+        type = p[1];
         p += 2;
         if (type == NEB_UNUSED)
             continue;
