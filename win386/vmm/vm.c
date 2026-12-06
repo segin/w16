@@ -61,6 +61,7 @@ struct vmev { struct vmev *next; struct vm *vm; void (*fn)(struct vm *, void *);
 static struct vmev *events;             /* VM events (vm_event) */
 static void devev_run(struct vm *v, void *arg);
 static void crit_gone(struct vm *v);
+static void i13_frame_check(struct cregs *r);
 static struct vm *boost;                /* a VM with events: next to run */
 static int resched;
 static struct vm *cwd_owner;            /* the VM DOS's current directory is (vm_dos_cwd) */
@@ -1007,11 +1008,28 @@ void vm_end_trap(struct cregs *r)
 {
     struct vm *n;
     struct cregs *o;
+    int waits = cur_vm->dos_waits;      /* (this trap's alone: below) */
+    cur_vm->dos_waits = 0;
     if (events) run_events(r);
     if (cur_vm->closing) close_step(r);
     if (!resched) return;
     if (cur_vm->ndos) dos_frames_check(r);
-    if ((cur_vm->crit > 0 || cur_vm->indos > 0 || cur_vm->ndos > 0) && runnable(cur_vm) && !cur_vm->idle) return;
+    /* (a VM in a DOS call that waits for a key: at DOS's INT 28h, its
+     * idle interrupt, made as it polls, where DOS lets others in, the VM
+     * can be switched out as if not in DOS. It kept the processor as long
+     * as VMPOLL did not find it idle, and on a busy host, where the VM's
+     * processor runs in slices, VMPOLL never did: the gaps between its
+     * keyboard polls were the host's. A box waiting at its prompt then had
+     * the processor for good, Windows stopped, the mouse's interrupt never
+     * ended and the keyboard's bytes behind it never came: the user's
+     * report, 2026-12-06, QEMU on a loaded desktop, a second Command
+     * Prompt. At that trap alone: a flag kept until the call returned let
+     * the VM go anywhere in DOS after it, and DOS's EXIT path then ended
+     * WIN386 with "return breakpoint outside a nested call") */
+    if (cur_vm->in13) i13_frame_check(r);
+    if ((cur_vm->crit > 0 || cur_vm->indos > 0 || cur_vm->in13 > 0
+         || (cur_vm->ndos > 0 && !waits))
+        && runnable(cur_vm) && !cur_vm->idle) return;
     resched = 0;
     n = pick();
     if (n == cur_vm) {
@@ -1252,6 +1270,56 @@ static void crit_free(void)
         vmm_call_proc(c->proc, &s);
         kfree(c);
     }
+}
+
+/* The BIOS's disk calls, INT 13h from V86 code: the VM keeps the
+ * processor until the call returns (or it idles), as inside a DOS call.
+ * A DOS VM's EXEC is no DOS call the scheduler holds on to (the child
+ * runs inside it), and a box's DOS reads COMMAND.COM inside its EXEC:
+ * the box was switched out halfway through a BIOS read and Windows read
+ * the same disk meanwhile; on QEMU (its PC's IDE disk, a loaded host) the
+ * read came back wrong ("General failure reading drive C"), or the box
+ * ran the garbage it had read with interrupts off, and everything stopped
+ * with its icon half drawn (the user's report, 2026-12-06: Program
+ * Manager's Command Prompt, now and then). Windows 3.1's BLOCKDEV enters
+ * the critical section for each INT 13h to the BIOS (the DDK, FastDisk);
+ * here the VM is only not switched out, which also keeps every other
+ * VM's disk call apart from it: the System VM's come inside DOS calls,
+ * which it keeps the processor for already. (A claim of the critical
+ * section waits by switching VMs at once, which a pager's or a device's
+ * DOS call, nested in a trap, must not do: a run ended "return
+ * breakpoint outside a nested call".) The call returns through the
+ * INT13RET breakpoint; one whose frame is gone no longer counts
+ * (i13_frame_check) */
+void vm_int13(struct cregs *r)
+{
+    u16 fl = (u16)r->eflags;
+    v86_reflect(r, 0x13);
+    v86_push16(r, fl);
+    v86_push16(r, (u16)info->ldr_cs);
+    v86_push16(r, (u16)(info->bp_off + W386_BP_INT13RET));
+    if (!cur_vm->in13++) {
+        cur_vm->i13_ss = (u16)r->ss;
+        cur_vm->i13_sp = (u16)r->esp;
+    }
+}
+
+/* the BIOS has returned: its flags kept, the caller's CS:IP */
+void vm_int13_ret(struct cregs *r)
+{
+    r->eip = v86_pop16(r);
+    r->cs = v86_pop16(r);
+    v86_pop16(r);
+    if (cur_vm->in13 > 0) cur_vm->in13--;
+}
+
+/* the outermost INT 13h's frame gone without its return (the VM's
+ * stack, the same segment, above it): it no longer counts */
+static void i13_frame_check(struct cregs *r)
+{
+    struct vm *v = cur_vm;
+    if ((r->eflags & EFL_VM) && (u16)r->ss == v->i13_ss && (u32)(u16)r->esp >= (u32)v->i13_sp + 6)
+        v->in13 = 0;
 }
 
 /* INT 2Fh AX=1681h/1682h from a VM: Begin/End Critical Section (the DDK:

@@ -374,16 +374,22 @@ and coprocessor report (GetWinFlags, DPMI 0400h and 0E00h) on w16's tree
 with 3.1's in both modes, on DOSBox-X cputypes (`486`, `486-nofpu`,
 `pentium_iii` ...), in a DOS box (`box-486`: DPMIPRB, `tests/dpmirun.sh 1`)
 and on QEMU models (`qemu-pentium`, `qemu-host`: skipped without KVM);
-boot-test case `cpuflags`, a part per machine. `tests/qemubox.py -o DIR [-T build/w16] [-m MB] [-c CPU] [-a kvm|tcg]
-[-x XMS] [-i SEC:KEY=VALUE] [-f SRC=DEST] [-g NAME] SCRIPT` boots the same
+boot-test case `cpuflags`, a part per machine. `tests/qemubox.py -o DIR [-T build/w16 | -I IMAGE] [-m MB] [-c CPU] [-a kvm|tcg]
+[-x XMS] [-i SEC:KEY=VALUE] [-f SRC=DEST] [-g NAME] [-L] SCRIPT` boots the same
 image (FILES=40, BUFFERS=20, the XMS driver given, e.g. HimemX) and drives
 the session with an input script (sleep, key, type, shot: QMP's send-key
-and screendump, PNGs in DIR; COM1 in DIR/com1.txt); the reference 3.1
-without `-T`. `tests/qemuboxcheck.sh -o DIR vga|svga` runs a windowed
+and screendump, PNGs in DIR; COM1 in DIR/com1.txt; mouse X Y, click,
+dclick, wiggle N through QMP's input events; regs NAME, the processor's
+registers from QEMU's monitor, to see where a hung session spins); the
+reference 3.1 without `-T`; `-I` boots a copy of a whole disk image (an
+apps tree's) as it is; `-L` pins QEMU to one host processor shared with
+a busy loop, as on a busy desktop. `tests/qemuboxcheck.sh -o DIR vga|svga|load` runs a windowed
 MS-DOS Prompt there on w16's tree at 2 GB (`tests/scripts/qemu/boxcheck.txt`):
 keys typed full screen and windowed must reach COMMAND.COM, the window's
 text after full screen and back must be as before, and SVGA.DRV's screen
-must stay when the window opens; boot-test case `qemubox`.
+must stay when the window opens; part `load` (`tests/scripts/qemu/loadbox.txt`,
+`-L`) starts the box and types EXIT eight times over: each box must end,
+none fault, and the desktop be as before; boot-test case `qemubox`.
 
 Run the boot test from a copy if you will edit the scripts while it runs:
 `cp tests/boottest.sh build/boottest-snapshot.sh && sh build/boottest-snapshot.sh`.

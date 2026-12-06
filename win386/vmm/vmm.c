@@ -789,6 +789,13 @@ void v86_int(struct cregs *v, int vec)
         if (m->indos > 0) m->indos--;
         return;
     }
+    if (vec == 0x13) {                  /* the BIOS's disk: the VM keeps the processor (vm.c) */
+        struct vm *m = cur_vm;
+        if (!m->in13++) m->i13_ss = 0;  /* (no frame of vm_int13's to watch) */
+        exec_v86(v);
+        if (m->in13 > 0) m->in13--;
+        return;
+    }
     exec_v86(v);
 }
 
@@ -1130,8 +1137,10 @@ static void software_int(struct cregs *r, int vec)
         if (vec == 0x2F && v86mm_int2f(r)) return;     /* a DOS VM's XMS driver */
         if (vec == 0x67 && cur_vm != &sysvm && v86mm_ems(r)) return;   /* its EMS */
         if (vec == 0x2A) vm_int2a(r);   /* DOS's critical sections: noted, then on to DOS's handler */
+        if (vec == 0x28 && cur_vm->ndos) cur_vm->dos_waits = 1;   /* DOS idles (vm.c) */
         if (vec == 0x16) vm_dos_cwd();  /* (DOSBox's shell reads keys so: vm.c) */
         if (vec == 0x21) { vm_int21(r); return; }
+        if (vec == 0x13) { vm_int13(r); return; }
         /* INT 1Ch, 23h, 24h go to a protected-mode handler (DPMI 0.9) */
         if ((vec == 0x1C || vec == 0x23 || vec == 0x24) && dpmi_v86_hook(r, vec, 0)) return;
         v86_reflect(r, vec);
@@ -1148,6 +1157,7 @@ static void v86_breakpoint(struct cregs *r, u32 idx)
     case W386_BP_VMEXIT: vm_exited(r); break;
     case W386_BP_VMSTART: vm_start(r); break;
     case W386_BP_INT21RET: vm_int21_ret(r); break;
+    case W386_BP_INT13RET: vm_int13_ret(r); break;
     case W386_BP_DPMIRM: dpmi_rm_entry(r); break;
     case W386_BP_NOEMS:                 /* INT 67h without EMS: back, unchanged */
         r->eip = v86_pop16(r);

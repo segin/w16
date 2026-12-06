@@ -49,6 +49,7 @@ typedef unsigned long  w_u32;
 #define W386_NV86API    16
 #define W386_BP_XMS     24      /* the DOS VMs' XMS driver entry (INT 2Fh 4310h: v86mmgr.c) */
 #define W386_BP_NOEMS   25      /* a DOS VM's INT 67h when it has no EMS: an IRET (v86mmgr.c) */
+#define W386_BP_INT13RET 27     /* the return of a V86 INT 13h (the critical section ends: vm.c) */
 /* the DPMI host's real-mode entries besides the mode switch, one byte for
  * all: which is reached tells the segment, info->ldr_cs - 1 - n (dpmi.c) */
 #define W386_BP_DPMIRM  26

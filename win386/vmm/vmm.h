@@ -170,6 +170,9 @@ struct vm {
     int indos;              /* inside an INT 21h call the VMM made (v86_int) */
     int ndos;               /* V86 INT 21h calls under way (vm_int21): their */
     u16 dos_ss[8], dos_sp[8];   /* return frames, to see one abandoned */
+    int dos_waits;          /* this trap is DOS's INT 28h inside the call (vm_end_trap) */
+    int in13;               /* inside the BIOS's disk calls (INT 13h, vm_int13) */
+    u16 i13_ss, i13_sp;     /* the outermost one's return frame */
     u32 susp_count;         /* Suspend_VM's count (the services) */
     u32 gen;                /* which VM this slot holds now (vm_create) */
     int closing;            /* its programs are being ended (vm_close) */
@@ -363,6 +366,8 @@ int vm_dos_call(u32 ax);            /* an INT 21h that returns: the VM is in DOS
 void vm_int21(struct cregs *r);     /* V86 INT 21h: through the INT21RET breakpoint */
 void vm_dos_cwd(void);              /* before a VM's INT 21h: its own current directory */
 void vm_int21_ret(struct cregs *r);
+void vm_int13(struct cregs *r);     /* V86 INT 13h: the VM keeps the processor, to INT13RET */
+void vm_int13_ret(struct cregs *r);
 #define VMH(v) ((u32)(v)->cb)
 /* a DOS VM's first 8 KB of memory (the loader's VM stub, ldrasm.asm): its
  * PSP, the parameters, a message, the VMM's reflection stack, the stub's

@@ -6,7 +6,7 @@
 # died after a key or two, and its text came into the window split and
 # interleaved after full screen).
 #
-#   usage: tests/qemuboxcheck.sh -o OUTDIR [vga|svga]
+#   usage: tests/qemuboxcheck.sh -o OUTDIR [vga|svga|load]
 # Input: tests/scripts/qemu/boxcheck.txt (tests/qemubox.py). Checks:
 #   keys     VER > C:\FS.TXT typed full screen and VER > C:\WIN.TXT typed
 #            in the window both ran (the files hold MS-DOS's version)
@@ -14,6 +14,14 @@
 #            window before (all but a few pixels: the cursor)
 #   screen   svga: the desktop away from the window is what it was before
 #            the window opened (1024 x 768 x 8)
+# Part load: tests/scripts/qemu/loadbox.txt on a loaded host (qemubox.py
+# -L), TK89 reading the disk in Windows meanwhile (tests/apps/tk89.c): the
+# box started and ended eight times (the user's report,
+# 2026-12-06: on a busy desktop a box's start now and then stopped
+# everything with its icon half drawn, or a second box kept the processor
+# for good). Checks:
+#   boxes    COM1's trace has each box's program ended, none faulted
+#   end      the desktop after the last box is the desktop before the first
 # Prints "ok" or "FAIL ..." lines; exit status the failures. KVM when
 # /dev/kvm can be opened (QEMU's qemu32 processor), else TCG.
 set -eu
@@ -30,9 +38,10 @@ shift $((OPTIND - 1))
 part=${1:-vga}
 [ -n "$out" ] || { sed -n '2,/^set -eu/p' "$0" | sed '$d'; exit 2; }
 command -v qemu-system-i386 >/dev/null || { echo "skip qemuboxcheck: qemu-system-i386 is not installed"; exit 0; }
-for f in build/hdd/MBR.BIN build/dos/POWEROFF.COM; do
+for f in build/hdd/MBR.BIN build/dos/POWEROFF.COM build/dos/TK89.EXE; do
     [ -f "$root/$f" ] || make -C "$root" "$f" >/dev/null
 done
+script=boxcheck.txt
 set -- -T "$root/build/w16" -m 2048 -q=-device -q=sb16 -g FS.TXT -g WIN.TXT -t 400
 for x in "$root/.tools/himemx/HIMEMX.EXE"; do
     [ -f "$x" ] && { set -- "$@" -x "$x"; break; }
@@ -40,21 +49,17 @@ done
 case $part in
 vga) ;;
 svga) set -- "$@" -i boot:display.drv=svga.drv -i svga:Width=1024 -i svga:Height=768 -i svga:BitsPerPixel=8 ;;
+load) set -- "$@" -L -t 700 -f "$root/build/dos/TK89.EXE=TK89.EXE"; script=loadbox.txt ;;
 *) echo "qemuboxcheck: no part $part" >&2; exit 2 ;;
 esac
 o=$out/$part
 rm -rf "$o"
 mkdir -p "$out"
-python3 -I "$root/tests/qemubox.py" -o "$o" "$@" "$root/tests/scripts/qemu/boxcheck.txt" > "$o.txt" 2>&1 || true
+python3 -I "$root/tests/qemubox.py" -o "$o" "$@" "$root/tests/scripts/qemu/$script" > "$o.txt" 2>&1 || true
 python3 -I - "$o" "$part" <<'EOF'
 import os, sys
 o, part = sys.argv[1], sys.argv[2]
 fails = []
-for name in ('FS.TXT', 'WIN.TXT'):
-    p = os.path.join(o, name)
-    t = open(p, 'rb').read().decode('latin-1') if os.path.exists(p) else ''
-    if 'Version 4.00' not in t:
-        fails.append('keys: %s %s' % (name, 'without the version' if t else 'not written'))
 try:
     from PIL import Image, ImageChops
 except ImportError:
@@ -62,6 +67,33 @@ except ImportError:
 def shot(n):
     p = os.path.join(o, n + '.png')
     return Image.open(p).convert('RGB') if os.path.exists(p) else None
+def differ(a, b, box=None):
+    if box:
+        a, b = a.crop(box), b.crop(box)
+    d = ImageChops.difference(a, b).convert('L').point(lambda v: 255 if v else 0)
+    return d.histogram()[255]
+if part == 'load':
+    p = os.path.join(o, 'com1.txt')
+    t = open(p, 'rb').read().decode('latin-1') if os.path.exists(p) else ''
+    ended, faults = t.count("'s program ended"), t.count(': a fault at ')
+    if ended != 8 or faults:
+        fails.append('boxes: %d of 8 ended, %d faulted' % (ended, faults))
+    if Image:
+        a, b = shot('00-desktop'), shot('09-end')
+        if not a or not b or a.size != b.size:
+            fails.append('end: no shots')
+        elif differ(a, b) > 50:
+            fails.append('end: the desktop differs in %d pixels' % differ(a, b))
+    for f in fails:
+        print('FAIL qemuboxcheck %s: %s (%s)' % (part, f, o))
+    if not fails:
+        print('ok qemuboxcheck %s' % part)
+    sys.exit(len(fails))
+for name in ('FS.TXT', 'WIN.TXT'):
+    p = os.path.join(o, name)
+    t = open(p, 'rb').read().decode('latin-1') if os.path.exists(p) else ''
+    if 'Version 4.00' not in t:
+        fails.append('keys: %s %s' % (name, 'without the version' if t else 'not written'))
 if Image:
     a, b = shot('02-ver'), shot('04-window')
     if not a or not b:
