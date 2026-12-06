@@ -48,7 +48,11 @@ static int read_file(LPCSTR path)
     if (f == HFILE_ERROR)
         return LOAD_NOFILE;
     flen = _llseek(f, 0, 2);
-    _llseek(f, 0, 0);
+    /* a failed seek (HFILE_ERROR) is no length; flen + 16 must not wrap */
+    if (flen > 0xFFFFFFEFUL || _llseek(f, 0, 0) != 0) {
+        _lclose(f);
+        return LOAD_NOFILE;
+    }
     if (!hm_resize(&fbuf, flen + 16)) {
         _lclose(f);
         return LOAD_NOMEM;
@@ -65,13 +69,17 @@ static int read_file(LPCSTR path)
 }
 
 /* the FODs of FKP pages first..last-1, each as (lim relative to text,
-   atom); emit() appends one */
-typedef void (*EMITFN)(DOC *d, DWORD lim, ATOM32 a);
+   atom); emit() appends one. A damaged file's limits are made to rise
+   and to stay within the text (and its end mark: max); a FOD that does
+   not reach past the one before adds nothing. */
+typedef BOOL (*EMITFN)(DOC *d, DWORD lim, ATOM32 a);
 
-static void read_fkps(DOC *d, WORD first, WORD last, EMITFN emit)
+static BOOL read_fkps(DOC *d, WORD first, WORD last, DWORD max, EMITFN emit)
 {
     WORD pn, i;
     BYTE pr[CHP_MAX + 1];
+    DWORD prev = 0;
+    BOOL any = FALSE;
     for (pn = first; pn < last; pn++) {
         DWORD pg = (DWORD)pn * PAGE;
         BYTE cfod = rb(pg + 127);
@@ -86,24 +94,34 @@ static void read_fkps(DOC *d, WORD first, WORD last, EMITFN emit)
                     pr[k] = rb(pg + 4 + bf + 1 + k);
                 a = atom_intern(d, pr, cch);
             }
-            emit(d, fcl >= PAGE ? fcl - PAGE : 0, a);
+            fcl = fcl >= PAGE ? fcl - PAGE : 0;
+            if (fcl > max)
+                fcl = max;
+            if (any && fcl <= prev)
+                continue;
+            prev = fcl;
+            any = TRUE;
+            if (!emit(d, fcl, a))
+                return FALSE;
         }
     }
+    return TRUE;
 }
 
 static HMEM *emit_tab;
 static DWORD *emit_n;
 
-static void emit_ent(DOC *d, DWORD lim, ATOM32 a)
+static BOOL emit_ent(DOC *d, DWORD lim, ATOM32 a)
 {
     struct { DWORD lim, atom; } e;
     (void)d;
     e.lim = lim;
     e.atom = a;
     if ((*emit_n + 1) * 8 > emit_tab->size && !hm_resize(emit_tab, emit_tab->size * 2 + 64))
-        return;
+        return FALSE;
     hm_put(emit_tab, *emit_n * 8, &e, 8);
     (*emit_n)++;
+    return TRUE;
 }
 
 static ATOM32 chp_default_atom(DOC *d, ATOM32 a, WORD unused)
@@ -137,6 +155,11 @@ int doc_load(DOC *d, LPCSTR path, BOOL *isText)
     pnPgtb = rw(26);
     pnFfntb = rw(28);
     pnMac = rw(96);
+    /* the text ends before the paragraph properties start (SDK ch. 8),
+       which with pnMac's check below keeps it inside the file: checked
+       before a 16-bit page number is made of it */
+    if (fcMac > (DWORD)pnPara * PAGE)
+        fcMac = 0;
     pnChar = (WORD)((fcMac + PAGE - 1) / PAGE);
     if (fcMac < PAGE || pnChar > pnPara || pnPara > pnFntb || pnFntb > pnSep ||
         pnSep > pnSetb || pnSetb > pnPgtb || pnPgtb > pnFfntb || pnFfntb > pnMac ||
@@ -146,12 +169,12 @@ int doc_load(DOC *d, LPCSTR path, BOOL *isText)
     }
     doc_init(d);
     d->ident = rw(0);
-    /* text */
-    d->cpMac = fcMac - PAGE;
-    if (!hm_resize(&d->text, d->cpMac + 1024)) {
+    /* text (cpMac once its block is there) */
+    if (!hm_resize(&d->text, fcMac - PAGE + 1024)) {
         hm_free(&fbuf);
         return LOAD_NOMEM;
     }
+    d->cpMac = fcMac - PAGE;
     for (cp = 0; cp < d->cpMac;) {
         WORD k = hm_span(cp, d->cpMac - cp);
         k = hm_span(PAGE + cp, k);
@@ -164,11 +187,17 @@ int doc_load(DOC *d, LPCSTR path, BOOL *isText)
     d->nruns = 0;
     emit_tab = &d->runs;
     emit_n = &d->nruns;
-    read_fkps(d, pnChar, pnPara, emit_ent);
+    if (!read_fkps(d, pnChar, pnPara, d->cpMac, emit_ent)) {
+        hm_free(&fbuf);
+        return LOAD_NOMEM;
+    }
     d->nparas = 0;
     emit_tab = &d->paras;
     emit_n = &d->nparas;
-    read_fkps(d, pnPara, pnFntb, emit_ent);
+    if (!read_fkps(d, pnPara, pnFntb, d->cpMac + 2, emit_ent)) {
+        hm_free(&fbuf);
+        return LOAD_NOMEM;
+    }
     /* make the tables consistent with the text: runs end at cpMac,
        paragraphs at cpMac + 2 */
     {
@@ -184,14 +213,20 @@ int doc_load(DOC *d, LPCSTR path, BOOL *isText)
             e.atom = 0;
             emit_tab = &d->runs;
             emit_n = &d->nruns;
-            emit_ent(d, d->cpMac, 0);
+            if (!emit_ent(d, d->cpMac, 0)) {
+                hm_free(&fbuf);
+                return LOAD_NOMEM;
+            }
         }
         if (d->nparas)
             hm_get(&d->paras, (d->nparas - 1) * 8, &e, 8);
         if (!d->nparas || e.lim < d->cpMac + 2) {
             emit_tab = &d->paras;
             emit_n = &d->nparas;
-            emit_ent(d, d->cpMac + 2, d->nparas ? e.atom : 0);
+            if (!emit_ent(d, d->cpMac + 2, d->nparas ? e.atom : 0)) {
+                hm_free(&fbuf);
+                return LOAD_NOMEM;
+            }
         }
     }
     /* section */
@@ -242,11 +277,14 @@ int doc_load(DOC *d, LPCSTR path, BOOL *isText)
                 if ((f.name[j] = rb(o + 3 + j)) == 0)
                     break;
             f.name[j] = 0;
-            if ((d->nfonts + 1) * sizeof(FFN) > d->fonts.size)
-                hm_resize(&d->fonts, d->fonts.size * 2 + 8 * sizeof(FFN));
+            if ((d->nfonts + 1) * sizeof(FFN) > d->fonts.size &&
+                !hm_resize(&d->fonts, d->fonts.size * 2 + 8 * sizeof(FFN))) {
+                hm_free(&fbuf);
+                return LOAD_NOMEM;
+            }
             hm_put(&d->fonts, d->nfonts * sizeof(FFN), &f, sizeof f);
             d->nfonts++;
-            o += 2 + cb;
+            o += 2 + (DWORD)cb;
             k++;
         }
         d->hasFfntb = TRUE;
@@ -296,6 +334,10 @@ int doc_load_text(DOC *d, LPCSTR path)
                 char buf[256];
                 WORD k = (WORD)(lim - o > sizeof buf ? sizeof buf : lim - o);
                 hm_get(&fbuf, o, buf, k);
+                /* a CR LF stays in one piece: doc_insert finds the
+                   paragraph mark only whole */
+                if (k > 1 && o + k < lim && buf[k - 1] == '\r')
+                    k--;
                 doc_insert(d, d->cpMac, buf, k, d->chpNew);
                 o += k;
             }
@@ -321,7 +363,12 @@ static void put_page(void)
     if (_lwrite(wf, (LPCSTR)page, PAGE) != PAGE)
         werr = TRUE;
     m_set(page, 0, PAGE);
-    pn++;
+    /* the format's page numbers are 16-bit: a bigger file cannot be
+       written (pnMac and the table pointers would wrap) */
+    if (pn == 0xFFFF)
+        werr = TRUE;
+    else
+        pn++;
 }
 
 /* FKP pages for (lim, atom) entries of a table: equal neighbours of CHP
@@ -415,6 +462,10 @@ int doc_save(DOC *d, LPCSTR path, int format)
             cp += k;
         }
         _lclose(wf);
+        /* saved as text the document counts as saved: closing asks
+           nothing (3.1, probed: Save As Text Files, then Close) */
+        if (!werr)
+            d->dirty = FALSE;
         return !werr;
     }
     /* header last; text from page 1 */
@@ -496,6 +547,25 @@ int doc_save(DOC *d, LPCSTR path, int format)
     }
     /* header */
     m_set(page, 0, PAGE);
+    /* BE32 marks a file with objects: once the last one is gone it is a
+       BE31 file again (3.1, probed: a pasted picture replaced by typing) */
+    if (d->ident == 0xBE32) {
+        DWORD i, f, l;
+        ATOM32 a;
+        PAPX p;
+        WORD mm;
+        BOOL obj = FALSE;
+        for (i = 0; i < d->nparas && !obj; i++) {
+            para_get(d, i, &f, &l, &a);
+            pap_decode(d, a, &p);
+            mm = 0;
+            if (p.fGraphics && l <= d->cpMac && l >= f + 2)
+                doc_get(d, f, (char FAR *)&mm, 2);
+            obj = mm == 0xE4;
+        }
+        if (!obj)
+            d->ident = 0xBE31;
+    }
     *(WORD *)(page + 0) = d->ident;
     *(WORD *)(page + 4) = 0xAB00;
     *(DWORD *)(page + 14) = d->cpMac + PAGE;

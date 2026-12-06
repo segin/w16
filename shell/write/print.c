@@ -26,6 +26,7 @@ typedef struct {
     int dpiX, dpiY;
     int width, height;                  /* text area, device pixels */
     int x0, y0;                         /* its top left on the page */
+    int tab0;                           /* where tab stops count from, from x0 */
     HFONT font, oldFont;
     CHPX cur;
     BOOL haveFont;
@@ -93,15 +94,35 @@ static int extent(PDEV *p, DWORD c, WORD n)
     return w;
 }
 
+/* the tab stop after x (device units from the text's left): the
+   paragraph's stops, then every half inch, as on the screen (view.c
+   tab_stop); p->tab0 is where the stops count from */
+static int tab_next(PDEV *p, const PAPX *pap, int x)
+{
+    int i, t;
+    for (i = 0; i < pap->ntabs; i++) {
+        t = p->tab0 + tw(p, pap->tab[i].dxa, FALSE);
+        if (t > x)
+            return t;
+    }
+    t = tw(p, 720, FALSE);
+    if (t <= 0)
+        return x + 1;
+    return p->tab0 + ((x - p->tab0) / t + 1) * t;
+}
+
 /* One line from cp in paragraph [pf, pl): its end, height, ascent;
    drawn at (x0 + indent, y) when draw. Breaks after the last blank that
-   fits, or inside a word that does not. */
+   fits, or inside a word that does not; a line so broken is as wide as
+   its text up to that blank (centred and right-aligned lines, justified
+   ones spread to the right indent). */
 static DWORD do_line(PDEV *p, DWORD cp, DWORD pf, DWORD pl, const PAPX *pap, int y, BOOL draw,
                      int *height)
 {
     int xs = tw(p, (long)pap->dxaLeft + (cp == pf ? pap->dxaLeft1 : 0), FALSE);
-    int xmax = p->width - tw(p, pap->dxaRight, FALSE), x, asc = 0, desc = 0;
+    int xmax = p->width - tw(p, pap->dxaRight, FALSE), x, asc = 0, desc = 0, xBrk = 0;
     DWORD c, lim = pl > g_doc.cpMac ? g_doc.cpMac : pl, brk = 0, end;
+    BOOL broken = FALSE;
     TEXTMETRIC tm;
     if (xs < 0)
         xs = 0;
@@ -126,8 +147,7 @@ static DWORD do_line(PDEV *p, DWORD cp, DWORD pf, DWORD pl, const PAPX *pap, int
         if (tm.tmDescent > desc)
             desc = tm.tmDescent;
         if (ch == '\t') {
-            int t = tw(p, 720, FALSE);
-            w = (x / t + 1) * t - x;
+            w = tab_next(p, pap, x) - x;
         } else if (ch == 1) {
             char n[8];
             s_utoa(n, p->pgn);
@@ -136,14 +156,19 @@ static DWORD do_line(PDEV *p, DWORD cp, DWORD pf, DWORD pl, const PAPX *pap, int
             w = extent(p, c, 1);
         }
         if (x + w > xmax && c > cp && ch != ' ') {
-            if (brk)
+            broken = TRUE;
+            if (brk) {
                 c = brk;
+                x = xBrk;
+            }
             break;
         }
         x += w;
         c++;
-        if (ch == ' ')
+        if (ch == ' ') {
             brk = c;
+            xBrk = x - w;               /* trailing blanks do not count */
+        }
     }
     if (!asc) {                         /* an empty line */
         CHPX chp;
@@ -161,19 +186,32 @@ static DWORD do_line(PDEV *p, DWORD cp, DWORD pf, DWORD pl, const PAPX *pap, int
     if (pap->dyaLine > 240 && tw(p, pap->dyaLine, TRUE) > *height)
         *height = tw(p, pap->dyaLine, TRUE);
     if (draw) {
-        int xx = p->x0 + xs, base = y + *height - desc;
-        DWORD e = end;
+        int xx = p->x0 + xs, base = y + *height - desc, nsp = 0, extra = 0, sp = 0;
+        DWORD e = end, eText;
         if (pap->jc == 1 || pap->jc == 2) {
             int wl = x - xs;
             xx += pap->jc == 1 ? (xmax - xs - wl) / 2 : xmax - xs - wl;
         }
         while (e > cp && (doc_ch(&g_doc, e - 1) == '\n' || doc_ch(&g_doc, e - 1) == '\r'))
             e--;
+        /* justified: the room left goes to the blanks before the line's
+           last word (not on a paragraph's last line) */
+        for (eText = e; eText > cp && doc_ch(&g_doc, eText - 1) == ' ';)
+            eText--;
+        if (pap->jc == 3 && broken) {
+            for (c = cp; c < eText; c++)
+                if (doc_ch(&g_doc, c) == ' ')
+                    nsp++;
+            extra = xmax - x;
+            if (extra < 0 || !nsp)
+                extra = nsp = 0;
+        }
         for (c = cp; c < e;) {
             DWORD rf, rl;
             ATOM32 ra;
             CHPX chp;
             WORD n = 0;
+            int ex = 0, k = 0;
             char buf[128];
             run_at(&g_doc, c, &rf, &rl, &ra);
             chp_decode(&g_doc, ra, &chp);
@@ -183,6 +221,11 @@ static DWORD do_line(PDEV *p, DWORD cp, DWORD pf, DWORD pl, const PAPX *pap, int
                 BYTE ch = doc_ch(&g_doc, c + n);
                 if (ch == '\t' || ch == 1 || ch == 12)
                     break;
+                if (ch == ' ' && nsp && c + n < eText) {
+                    ex += extra / nsp + (sp < extra % nsp);
+                    sp++;
+                    k++;
+                }
                 buf[n++] = ch;
             }
             if (!n && doc_ch(&g_doc, c) == 12) {
@@ -201,12 +244,15 @@ static DWORD do_line(PDEV *p, DWORD cp, DWORD pf, DWORD pl, const PAPX *pap, int
             }
             if (n) {
                 int up = MulDiv(chp.hpsPos, p->dpiY, 144);
+                if (k)
+                    SetTextJustification(p->dc, ex, k);
                 TextOut(p->dc, xx, base - tm.tmAscent - up, buf, n);
-                xx += LOWORD(GetTextExtent(p->dc, buf, n));
+                if (k)
+                    SetTextJustification(p->dc, 0, 0);
+                xx += LOWORD(GetTextExtent(p->dc, buf, n)) + ex;
                 c += n;
             } else {
-                int t = tw(p, 720, FALSE), rel = xx - p->x0;
-                xx = p->x0 + (rel / t + 1) * t;
+                xx = p->x0 + tab_next(p, pap, xx - p->x0);
                 c++;
             }
         }
@@ -226,6 +272,7 @@ static void running_heads(PDEV *p, const SEPX *s, BOOL first)
     PDEV q = *p;
     q.x0 = 0;
     q.width = tw(p, s->xaMac, FALSE);
+    q.tab0 = tw(p, s->xaLeft, FALSE);    /* a head's stops: from the margin */
     for (pass = 0; pass < 2; pass++) {
         int y, h, total = 0, lineH = 0;
         DWORD pf, pl, cp;
@@ -281,6 +328,14 @@ static void running_heads(PDEV *p, const SEPX *s, BOOL first)
     p->haveFont = q.haveFont;
 }
 
+/* a NEWFRAME failed (an error, or Cancel through the abort procedure):
+   GDI has ended the job; the font made for it goes */
+static BOOL paginate_failed(PDEV *p)
+{
+    release_font(p);
+    return FALSE;
+}
+
 /* Lay the document out in pages; page(n, cpFirst) is told each page's
    start; with draw, the pages are drawn too (and framed with NEWFRAME). */
 static BOOL paginate(PDEV *p, BOOL draw, void (*page)(WORD, DWORD))
@@ -329,7 +384,7 @@ static BOOL paginate(PDEV *p, BOOL draw, void (*page)(WORD, DWORD))
             h = tw(p, MulDiv(pic.dyaSize, pic.my, 1000), TRUE);
             if (y + h > p->height && y > 0) {
                 if (DRAWN && Escape(p->dc, NEWFRAME, 0, NULL, NULL) < 0)
-                    return FALSE;
+                    return paginate_failed(p);
                 y = 0;
                 p->pgn = ++pgn;
                 if (page)
@@ -337,9 +392,16 @@ static BOOL paginate(PDEV *p, BOOL draw, void (*page)(WORD, DWORD))
                 if (DRAWN)
                     running_heads(p, &s, FALSE);
             }
-            if (DRAWN)
-                pict_draw(p->dc, &pic, p->x0 + tw(p, (long)pap.dxaLeft + pic.dxaOffset, FALSE),
-                          p->y0 + y, tw(p, MulDiv(pic.dxaSize, pic.mx, 1000), FALSE), h);
+            if (DRAWN) {
+                /* an object as OLECLI draws it, as on the screen (an
+                   embedded one may have no picture of its own) */
+                RECT r;
+                SetRect(&r, p->x0 + tw(p, (long)pap.dxaLeft + pic.dxaOffset, FALSE), p->y0 + y, 0, 0);
+                r.right = r.left + tw(p, MulDiv(pic.dxaSize, pic.mx, 1000), FALSE);
+                r.bottom = r.top + h;
+                if (pic.mm != 0xE4 || !ole_draw(p->dc, pf, pl, &r))
+                    pict_draw(p->dc, &pic, r.left, r.top, r.right - r.left, h);
+            }
             y += h;
             continue;
         }
@@ -348,7 +410,7 @@ static BOOL paginate(PDEV *p, BOOL draw, void (*page)(WORD, DWORD))
             DWORD next = do_line(p, cp, pf, pl, &pap, p->y0 + y, FALSE, &h);
             if (y + h > p->height && y > 0) {
                 if (DRAWN && Escape(p->dc, NEWFRAME, 0, NULL, NULL) < 0)
-                    return FALSE;
+                    return paginate_failed(p);
                 y = 0;
                 p->pgn = ++pgn;
                 if (page)
@@ -368,7 +430,7 @@ static BOOL paginate(PDEV *p, BOOL draw, void (*page)(WORD, DWORD))
            in the reference install) */
         if (pl > pf && pl <= g_doc.cpMac && doc_ch(&g_doc, pl - 1) == 12 && pl < g_doc.cpMac) {
             if (DRAWN && Escape(p->dc, NEWFRAME, 0, NULL, NULL) < 0)
-                return FALSE;
+                return paginate_failed(p);
             y = 0;
             p->pgn = ++pgn;
             if (page)
@@ -512,6 +574,25 @@ static void add_page(WORD pgn, DWORD cp)
    starts with a picture. */
 
 static DWORD cbProposed, cbFirst, cbCand;  /* the break, its page's start, the candidate */
+static DWORD cbSelF, cbSelL;              /* the selection to give back */
+
+/* the selection to give back after a character was put in at cp (n 1)
+   or taken out (n -1): only edits before it move it */
+static void cb_sel_moved(DWORD cp, int n)
+{
+    BOOL caret = cbSelF == cbSelL;
+    if (n > 0) {
+        if (cp <= cbSelF)
+            cbSelF++;
+        if (caret ? cp <= cbSelL : cp < cbSelL)
+            cbSelL++;
+    } else {
+        if (cp < cbSelF)
+            cbSelF--;
+        if (cp < cbSelL)
+            cbSelL--;
+    }
+}
 static int cbEntry;                         /* its page table entry */
 
 static void cb_show(void)
@@ -610,6 +691,7 @@ static void repag_confirm(PDEV *p)
             if (r == 4) {
                 undo_save(IDS_EDITING);
                 doc_delete(&g_doc, e.cp - 1, 1);
+                cb_sel_moved(e.cp - 1, -1);
                 g_doc.dirty = TRUE;
                 done = e.cp - 1;
             } else {
@@ -632,6 +714,7 @@ static void repag_confirm(PDEV *p)
             run_at(&g_doc, cbCand, &rf, &rl, &ra);
             chp_decode(&g_doc, ra, &c);
             doc_insert(&g_doc, cbCand, "\f", 1, chp_atom(&g_doc, &c));
+            cb_sel_moved(cbCand, 1);
             g_doc.dirty = TRUE;
             done = cbCand + 1;
         } else {
@@ -682,11 +765,10 @@ void cmd_repaginate(void)
     if (confirmBreaks) {
         /* afterwards the selection is as before (WR31 C5: the page break
            kept is no longer selected); breaks added before it move it */
-        DWORD f = g_selFirst, l = g_selLim, mac = g_doc.cpMac;
+        cbSelF = g_selFirst;
+        cbSelL = g_selLim;
         repag_confirm(&p);
-        f += g_doc.cpMac - mac;
-        l += g_doc.cpMac - mac;
-        view_select(f, l, FALSE);
+        view_select(cbSelF, cbSelL, FALSE);
     } else
         paginate(&p, FALSE, add_page);
     if (screen)
@@ -734,6 +816,7 @@ BOOL CALLBACK __export PrintingDlgProc(HWND d, UINT msg, WPARAM wp, LPARAM lp)
 void cmd_print(void)
 {
     PRINTDLG pd;
+    WORD copy;
     PDEV p;
     FARPROC fpAbort, fpDlg;
     char title[PATH_MAX_DOS + 8];
@@ -764,6 +847,10 @@ void cmd_print(void)
     load_str(IDS_WRITE, title, sizeof title);
     s_cat(title, " - ", sizeof title);
     s_cat(title, g_path[0] ? g_path : "(Untitled)", sizeof title);
+    /* the name Print Manager shows: 31 characters at most (SDK vol. 3,
+       STARTDOC) */
+    if (s_len(title) > 31)
+        title[31] = 0;
     ok = Escape(pd.hDC, STARTDOC, s_len(title), title, NULL) > 0;
     if (ok) {
         pdev_init(&p, pd.hDC);
@@ -780,7 +867,13 @@ void cmd_print(void)
             ok = paginate(&p, TRUE, add_page);
             g_doc.dirty = TRUE;
         }
-        if (!aborted)
+        /* Copies: without PD_USEDEVMODECOPIES the program prints them
+           (SDK: PRINTDLG nCopies), the document again in the one job */
+        for (copy = 1; ok && !aborted && copy < pd.nCopies; copy++)
+            ok = paginate(&p, TRUE, NULL);
+        /* after an error or Cancel GDI has ended the job: no ENDDOC (SDK
+           vol. 3, STARTDOC) */
+        if (ok && !aborted)
             Escape(pd.hDC, ENDDOC, 0, NULL, NULL);
     }
     EnableWindow(g_frame, TRUE);
@@ -810,5 +903,6 @@ void cmd_printsetup(void)
             GlobalFree(pd.hDevMode);
         if (pd.hDevNames)
             GlobalFree(pd.hDevNames);
+        view_fonts_changed();
     }
 }

@@ -45,6 +45,15 @@ static BOOL ent_insert(HMEM *m, DWORD *n, DWORD i, const ENT *e)
     return TRUE;
 }
 
+/* room for k more entries, so that the inserts after it cannot fail */
+static BOOL ent_reserve(HMEM *m, DWORD n, DWORD k)
+{
+    DWORD need = (n + k) << 3;
+    if (need > m->size && !hm_resize(m, need + (m->size >> 1) + 64))
+        return FALSE;
+    return TRUE;
+}
+
 static void ent_remove(HMEM *m, DWORD *n, DWORD i, DWORD k)
 {
     hm_move(m, i << 3, (i + k) << 3, (*n - i - k) << 3);
@@ -367,6 +376,9 @@ static BOOL hm_copy(HMEM *d, const HMEM *s)
 BOOL doc_copy(DOC *d, const DOC *s)
 {
     *d = *s;
+    /* none of s's blocks in d: a copy that fails half way frees only its
+       own (hm_copy clears each as it starts) */
+    d->text.h = d->runs.h = d->paras.h = d->atoms.h = d->pool.h = d->fonts.h = d->pgtb.h = NULL;
     if (hm_copy(&d->text, &s->text) && hm_copy(&d->runs, &s->runs) &&
         hm_copy(&d->paras, &s->paras) && hm_copy(&d->atoms, &s->atoms) &&
         hm_copy(&d->pool, &s->pool) && hm_copy(&d->fonts, &s->fonts) &&
@@ -553,6 +565,15 @@ BOOL doc_insert(DOC *d, DWORD cp, const char FAR *s, DWORD n, ATOM32 chp)
     ENT e;
     if (!n)
         return TRUE;
+    /* the tables' room first: once the text is in, nothing may fail (a
+       run split and a new run; a paragraph per mark inserted) */
+    k = 0;
+    if (!noSplit)
+        for (i = 0; i < n; i++)
+            if (s[(WORD)i] == 12 || (s[(WORD)i] == '\r' && i + 1 < n && s[(WORD)i + 1] == '\n'))
+                k++;
+    if (!ent_reserve(&d->runs, d->nruns, 2) || !ent_reserve(&d->paras, d->nparas, k))
+        return FALSE;
     /* text */
     if (d->gapLen < n) {
         DWORD grow = n + (d->cpMac >> 1) + 1024, tail = d->cpMac - d->gap;
@@ -636,10 +657,33 @@ static DWORD map_cp(DWORD x, DWORD cp, DWORD n)
     return cp;
 }
 
+/* the runs' limits mapped past a deletion of n at cp (n 0: as they are),
+   the emptied runs dropped and equal neighbours merged, in one pass */
+static void runs_compact(DOC *d, DWORD cp, DWORD n)
+{
+    DWORD i, j = 0, prev = 0;
+    ENT e, last;
+    for (i = 0; i < d->nruns; i++) {
+        ent_get(&d->runs, i, &e);
+        e.lim = map_cp(e.lim, cp, n);
+        if (e.lim == prev)
+            continue;
+        prev = e.lim;
+        if (j && last.atom == e.atom) {
+            last.lim = e.lim;
+            ent_put(&d->runs, j - 1, &last);
+        } else {
+            ent_put(&d->runs, j++, &e);
+            last = e;
+        }
+    }
+    d->nruns = j;
+}
+
 BOOL doc_delete(DOC *d, DWORD cp, DWORD n)
 {
-    DWORD i;
-    ENT e, p;
+    DWORD i, j;
+    ENT e;
     if (!n)
         return TRUE;
     gap_to(d, cp);
@@ -648,39 +692,17 @@ BOOL doc_delete(DOC *d, DWORD cp, DWORD n)
         ent_get(&d->runs, 0, &e);
         d->chpNew = e.atom;
     }
-    /* runs: map the limits, drop the emptied ones, merge */
-    for (i = 0; i < d->nruns; i++) {
-        ent_get(&d->runs, i, &e);
-        e.lim = map_cp(e.lim, cp, n);
-        ent_put(&d->runs, i, &e);
-    }
-    for (i = 0; i < d->nruns;) {
-        ent_get(&d->runs, i, &e);
-        if (i)
-            ent_get(&d->runs, i - 1, &p);
-        if (e.lim == (i ? p.lim : 0))
-            ent_remove(&d->runs, &d->nruns, i, 1);
-        else
-            i++;
-    }
-    for (i = 0; i + 1 < d->nruns;) {
-        DWORD before = d->nruns;
-        run_merge(d, i);
-        if (d->nruns == before)
-            i++;
-    }
+    runs_compact(d, cp, n);
     /* paragraphs: one whose mark was deleted joins the next; the end
-       paragraph stays */
-    for (i = 0; i < d->nparas;) {
+       paragraph stays (one pass) */
+    for (i = j = 0; i < d->nparas; i++) {
         ent_get(&d->paras, i, &e);
-        if (i + 1 < d->nparas && e.lim - 1 >= cp && e.lim - 1 < cp + n) {
-            ent_remove(&d->paras, &d->nparas, i, 1);
+        if (i + 1 < d->nparas && e.lim - 1 >= cp && e.lim - 1 < cp + n)
             continue;
-        }
         e.lim = map_cp(e.lim, cp, n);
-        ent_put(&d->paras, i, &e);
-        i++;
+        ent_put(&d->paras, j++, &e);
     }
+    d->nparas = j;
     d->cpMac -= n;
     d->dirty = TRUE;
     return TRUE;
@@ -704,12 +726,7 @@ BOOL doc_set_chp(DOC *d, DWORD cp, DWORD cpLim, ATOM32 (*fn)(DOC *, ATOM32, WORD
         if (e.lim >= cpLim)
             break;
     }
-    for (i = 0; i + 1 < d->nruns;) {
-        DWORD before = d->nruns;
-        run_merge(d, i);
-        if (d->nruns == before)
-            i++;
-    }
+    runs_compact(d, 0, 0);
     d->dirty = TRUE;
     return TRUE;
 }
@@ -735,6 +752,8 @@ BOOL doc_insert_para(DOC *d, DWORD cp, const char FAR *s, DWORD n, ATOM32 chp, A
     ATOM32 a;
     BOOL ok;
     pi = para_at(d, cp, &pf, &pl, &a);
+    if (!ent_reserve(&d->paras, d->nparas, 1))
+        return FALSE;
     noSplit = TRUE;
     ok = doc_insert(d, cp, s, n, chp);
     noSplit = FALSE;

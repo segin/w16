@@ -171,7 +171,9 @@ static void hf_return(HWND d)
             if (pf >= t.cpMac + n && i + 1 == t.nparas)
                 break;
             pap_decode(&t, pa, &p);
-            p.rhc = (BYTE)((p.rhc & ~8) | (first ? 8 : 0));
+            /* a running head of this kind whatever was done to its
+               paragraphs in the view (Paragraph > Normal clears rhc) */
+            p.rhc = (BYTE)((p.rhc & ~0x0F) | 6 | (mode == 2 ? 1 : 0) | (first ? 8 : 0));
             ga = pap_atom(&t, &p);
             len = atom_get(&t, ga, b);
             ga = atom_intern(&g_doc, b, len);
@@ -199,7 +201,9 @@ static void hf_return(HWND d)
     /* the distance into the section */
     sep_decode(&g_doc, &s);
     GetDlgItemText(d, 5, buf, sizeof buf);
-    if (parse_measure(buf, &dist, FALSE)) {
+    /* a distance beyond the page is not taken (UNVERIFIED: the original's
+       answer to it); it would wrap the 16-bit section fields */
+    if (parse_measure(buf, &dist, FALSE) && dist <= (long)s.yaMac) {
         if (mode == 2)
             s.yaFooter = (WORD)(s.yaMac - dist);
         else
@@ -215,6 +219,8 @@ static void hf_return(HWND d)
     }
     g_doc.dirty = TRUE;
     mode = 0;
+    /* what Undo held was the head's view: never put back as the document */
+    undo_clear();
     DestroyWindow(hfDlg);
     hfDlg = NULL;
     set_title();
@@ -292,7 +298,7 @@ void cmd_header(BOOL footer)
         firstPage = (p.rhc & 8) != 0;
         doc_delete(&t, l, t.cpMac - l);
         doc_delete(&t, 0, f);
-        if (t.cpMac >= 2 && doc_ch(&t, t.cpMac - 1) == '\n')
+        if (t.cpMac >= 2 && doc_ch(&t, t.cpMac - 1) == '\n' && doc_ch(&t, t.cpMac - 2) == '\r')
             doc_delete(&t, t.cpMac - 2, 2);
     } else {
         doc_delete(&t, 0, t.cpMac);
@@ -304,12 +310,26 @@ void cmd_header(BOOL footer)
     savedLim = g_selLim;
     g_doc = t;
     mode = footer ? 2 : 1;
+    /* Undo held the whole document: in the head's view it would put the
+       body in the head */
+    undo_clear();
     set_title_head();
     view_reset();
     if (!fp)
         fp = MakeProcInstance((FARPROC)HeadDlgProc, g_hinst);
     hfDlg = CreateDialog(g_hinst, MAKEINTRESOURCE(footer ? IDD_FOOTER : IDD_HEADER), g_frame,
                          (DLGPROC)fp);
+    if (!hfDlg) {                       /* no box, no way back: the document again */
+        t = g_doc;
+        g_doc = saved;
+        m_set(&saved, 0, sizeof saved);
+        doc_free(&t);
+        mode = 0;
+        set_title();
+        view_reset();
+        view_select(savedFirst, savedLim, TRUE);
+        return;
+    }
     show_distance(hfDlg);
     CheckDlgButton(hfDlg, 6, firstPage);
     SetFocus(g_docwnd);

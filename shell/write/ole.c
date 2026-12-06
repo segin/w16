@@ -86,7 +86,8 @@ DWORD CALLBACK __export StreamPut(LPOLESTREAM s, const void FAR *buf, DWORD n)
 {
     WSTREAM *w = (WSTREAM *)OFFSETOF(s);
     DWORD done = 0;
-    if (w->outLen + n > w->out.size && !hm_resize(&w->out, w->outLen + n + 1024))
+    /* the room doubles: OLECLI puts a stream in many small pieces */
+    if (w->outLen + n > w->out.size && !hm_resize(&w->out, w->outLen + n + (w->out.size > 1024 ? w->out.size : 1024)))
         return 0;
     while (done < n) {
         BYTE FAR *src = huge_add(buf, done);
@@ -246,11 +247,11 @@ static void store(WOBJ *o)
     run_at(&g_doc, pl > pf + PICHDR ? pf + PICHDR : pf, &rf, &rl, &dchp);
     doc_delete(&g_doc, pf, pl - pf);
     doc_insert_para(&g_doc, pf, (const char FAR *)hdr, PICHDR, chp, pap);
+    /* straight from the stream's block, a 64K piece at a time */
     for (o2 = 0; o2 < ws.outLen;) {
-        char buf[512];
-        WORD k = (WORD)(ws.outLen - o2 > sizeof buf ? sizeof buf : ws.outLen - o2);
-        hm_get(&ws.out, o2, buf, k);
-        doc_append_para(&g_doc, pf + PICHDR + o2, buf, k, dchp);
+        WORD k = hm_span(o2, ws.outLen - o2);
+        if (!doc_append_para(&g_doc, pf + PICHDR + o2, (const char FAR *)hm_ptr(&ws.out, o2), k, dchp))
+            break;
         o2 += k;
     }
     hm_free(&ws.out);
@@ -265,6 +266,75 @@ static void store(WOBJ *o)
             g_selLim = end;
     }
     view_changed(pf);
+}
+
+static void wait_release(LPOLEOBJECT obj, OLESTATUS st);
+
+/* an entry out of the table, freed */
+static void remove_obj(WOBJ *o)
+{
+    WOBJ **t = objs();
+    int i;
+    for (i = 0; i < nobjs; i++)
+        if (t[i] == o) {
+            for (; i + 1 < nobjs; i++)
+                t[i] = t[i + 1];
+            nobjs--;
+            break;
+        }
+    if (hobjs)
+        LocalUnlock(hobjs);
+    LocalFree((HLOCAL)o);
+}
+
+/* the outcome of making a new object (new_obj_para's): waited for, and
+   with rel the asynchronous part's release error too; one not made
+   takes its empty paragraph and its entry with it */
+static BOOL created(WOBJ *o, OLESTATUS st, BOOL rel)
+{
+    DWORD pf, pl;
+    if (st == OLE_WAIT_FOR_RELEASE) {
+        wait_release(o->obj, st);
+        st = rel ? o->relErr : OLE_OK;
+    }
+    if (st == OLE_OK && o->obj)
+        return TRUE;
+    if (o->obj)
+        wait_release(o->obj, OleDelete(o->obj));
+    o->obj = NULL;
+    if (find_para(o->num, &pf, &pl)) {
+        doc_delete(&g_doc, pf, pl - pf);
+        g_selFirst = g_selLim = pf;
+        view_changed(pf);
+    }
+    remove_obj(o);
+    return FALSE;
+}
+
+/* Undo swapped the document: an object whose paragraph now says another
+   kind (a link Cancel Link made static, undone) is let go, so that the
+   paragraph's own stream is loaded when it is drawn; objects not in the
+   text stay for a second Undo */
+void ole_undone(void)
+{
+    int i = 0;
+    while (i < nobjs) {
+        WOBJ *o = objs()[i];
+        DWORD pf, pl;
+        WORD type = 0;
+        LONG ot = 0;
+        LocalUnlock(hobjs);
+        if (o->obj && find_para(o->num, &pf, &pl) &&
+            (doc_get(&g_doc, pf + 6, (char FAR *)&type, 2),
+             OleQueryType(o->obj, &ot) == OLE_OK) &&
+            type != (ot == OT_STATIC ? 1 : ot == OT_LINK ? 3 : 2)) {
+            wait_release(o->obj, OleDelete(o->obj));
+            o->obj = NULL;
+            remove_obj(o);
+            continue;
+        }
+        i++;
+    }
 }
 
 int CALLBACK __export ClientCallBack(LPOLECLIENT c, OLE_NOTIFICATION n, LPOLEOBJECT obj)
@@ -305,16 +375,37 @@ void ole_notify(WPARAM wp, LPARAM lp)
     }
 }
 
+/* Waiting for OLECLI: messages go on (the server's DDE comes that way),
+   but the frame takes no commands meanwhile (main.c, ole_waiting), so
+   nothing frees the object or the document waited on. A WM_QUIT met
+   here is posted again for the main loop. */
+static int waiting;
+static BOOL quitSeen;
+static int quitCode;
+
+BOOL ole_waiting(void)
+{
+    return waiting > 0;
+}
+
 static void wait_release(LPOLEOBJECT obj, OLESTATUS st)
 {
     MSG m;
     if (st != OLE_WAIT_FOR_RELEASE)
         return;
+    waiting++;
     while (OleQueryReleaseStatus(obj) == OLE_BUSY) {
         if (GetMessage(&m, NULL, 0, 0)) {
             TranslateMessage(&m);
             DispatchMessage(&m);
+        } else {
+            quitSeen = TRUE;
+            quitCode = (int)m.wParam;
         }
+    }
+    if (!--waiting && quitSeen) {
+        quitSeen = FALSE;
+        PostQuitMessage(quitCode);
     }
 }
 
@@ -340,22 +431,27 @@ void ole_init(void)
 
 void ole_done(void)
 {
-    WOBJ **t = objs();
-    int i;
-    for (i = 0; i < nobjs; i++) {
-        if (t[i]->obj)
-            wait_release(t[i]->obj, OleDelete(t[i]->obj));
-        LocalFree((HLOCAL)t[i]);
-    }
-    if (hobjs) {
-        LocalUnlock(hobjs);
-        LocalFree(hobjs);
-    }
+    /* the table and the client document are taken out of reach first:
+       messages handled while a deletion is waited for (a paint, a
+       server's notification) find no objects and load none, and never
+       one already freed */
+    HLOCAL h = hobjs;
+    int i, n = nobjs;
+    LHCLIENTDOC lh = lhdoc;
     hobjs = NULL;
     nobjs = 0;
-    if (lhdoc)
-        OleRevokeClientDoc(lhdoc);
     lhdoc = 0;
+    for (i = 0; i < n; i++) {
+        WOBJ *o = ((WOBJ **)LocalLock(h))[i];
+        LocalUnlock(h);
+        if (o->obj)
+            wait_release(o->obj, OleDelete(o->obj));
+        LocalFree((HLOCAL)o);
+    }
+    if (h)
+        LocalFree(h);
+    if (lh)
+        OleRevokeClientDoc(lh);
 }
 
 void ole_saved(void)
@@ -398,13 +494,19 @@ static WOBJ *load(DWORD pf, DWORD pl)
     WSTREAM ws;
     char name[9];
     OLESTATUS st;
+    WORD mm = 0;
+    /* only an object paragraph (header mm E4h) is OLECLI's: a picture's
+       bytes are no stream (a double-click on one) */
+    doc_get(&g_doc, pf, (char FAR *)&mm, 2);
+    if (mm != 0xE4 || pl < pf + PICHDR || !lhdoc)
+        return NULL;
     doc_get(&g_doc, pf + 24, (char FAR *)&num, 4);
     doc_get(&g_doc, pf + 6, (char FAR *)&type, 2);
     o = find_obj(num);
     if (o)
         return o;
     o = add_obj(num);
-    if (!o || !lhdoc)
+    if (!o)
         return o;
     m_set(&ws, 0, sizeof ws);
     ws.st.lpstbl = &stvt;
@@ -471,12 +573,18 @@ BOOL CALLBACK __export InsertObjDlgProc(HWND d, UINT msg, WPARAM wp, LPARAM lp)
                 if (RegQueryValue(HKEY_CLASSES_ROOT, key, val, &cb) != ERROR_SUCCESS || !val[0])
                     continue;
                 {
-                    int ix = (int)SendMessage(lb, LB_ADDSTRING, 0, (LPARAM)(LPSTR)val);
+                    /* a line only with its class name kept */
                     char *c = (char NEAR *)LocalAlloc(LMEM_FIXED, s_len(key) + 1);
-                    if (c) {
-                        s_cpy(c, key, s_len(key) + 1);
-                        SendMessage(lb, LB_SETITEMDATA, ix, (LPARAM)(WORD)c);    /* castcheck: ok (a near pointer as data) */
+                    int ix;
+                    if (!c)
+                        continue;
+                    s_cpy(c, key, s_len(key) + 1);
+                    ix = (int)SendMessage(lb, LB_ADDSTRING, 0, (LPARAM)(LPSTR)val);
+                    if (ix < 0) {
+                        LocalFree((HLOCAL)c);
+                        continue;
                     }
+                    SendMessage(lb, LB_SETITEMDATA, ix, (LPARAM)(WORD)c);    /* castcheck: ok (a near pointer as data) */
                 }
             }
             RegCloseKey(root);
@@ -573,13 +681,9 @@ void cmd_insertobj(void)
     if (!o)
         return;
     r = OleCreate("StdFileEditing", &o->cl, newClass, lhdoc, name, &o->obj, olerender_draw, 0);
-    if (r == OLE_WAIT_FOR_RELEASE)
-        wait_release(o->obj, r);
-    else if (r != OLE_OK) {
-        o->obj = NULL;
-        o->failed = TRUE;
-    }
-    if (o->obj)
+    /* the server's start is asynchronous: its outcome is the release
+       error (SDK: OleQueryReleaseError) */
+    if (created(o, r, TRUE))
         host_names(o->obj);
 }
 
@@ -604,16 +708,13 @@ BOOL ole_paste(void)
     o = new_obj_para((WORD)(proto[0] == 'S' && proto[1] == 't' && proto[2] == 'a' ? 1 : 2), name);
     if (!o)
         return TRUE;
-    if (!OpenClipboard(g_frame))
+    if (!OpenClipboard(g_frame)) {
+        created(o, OLE_ERROR_GENERIC, FALSE);
         return TRUE;
+    }
     st = OleCreateFromClip(proto, &o->cl, lhdoc, name, &o->obj, olerender_draw, 0);
     CloseClipboard();
-    if (st == OLE_WAIT_FOR_RELEASE)
-        wait_release(o->obj, st);
-    else if (st != OLE_OK)
-        o->obj = NULL;
-    o->failed = o->obj == NULL;
-    if (o->obj) {
+    if (created(o, st, FALSE)) {
         o->dirty = TRUE;
         store(o);
     }
@@ -640,16 +741,15 @@ void ole_pastelink(void)
     view_caret_defer();
     undo_save(IDS_EDITING);
     o = new_obj_para(3, name);
-    if (!o || !OpenClipboard(g_frame))
+    if (!o)
         return;
+    if (!OpenClipboard(g_frame)) {
+        created(o, OLE_ERROR_GENERIC, FALSE);
+        return;
+    }
     st = OleCreateLinkFromClip("StdFileEditing", &o->cl, lhdoc, name, &o->obj, olerender_draw, 0);
     CloseClipboard();
-    if (st == OLE_WAIT_FOR_RELEASE)
-        wait_release(o->obj, st);
-    else if (st != OLE_OK)
-        o->obj = NULL;
-    o->failed = o->obj == NULL;
-    if (o->obj) {
+    if (created(o, st, FALSE)) {
         o->dirty = TRUE;
         store(o);
     }
@@ -677,7 +777,6 @@ void ole_pastelink(void)
 
 static HLOCAL hlinks;                   /* WOBJ * of each line */
 static int nlinks;
-static BOOL *unavail;                   /* per line: an update failed */
 
 static WOBJ *link_obj(int i)
 {
@@ -779,22 +878,22 @@ static ATOM32 chp_plain(DOC *d, ATOM32 a, WORD unused)
 
 /* a linked object made a static one (Cancel Link); its characters lose
    their properties (WR30C: the run's FOD FFFFh) */
-static void link_cancel(WOBJ *o)
+static BOOL link_cancel(WOBJ *o)
 {
     LPOLEOBJECT st = NULL;
     char name[9];
     OLESTATUS r;
     DWORD pf, pl;
     if (!o->obj)
-        return;
+        return FALSE;
     obj_name(name, o->num);
     r = OleObjectConvert(o->obj, "Static", &o->cl, lhdoc, name, &st);
     if (r == OLE_WAIT_FOR_RELEASE)
         wait_release(st, r);
     else if (r != OLE_OK)
-        return;
+        return FALSE;
     if (!st)
-        return;
+        return FALSE;
     wait_release(o->obj, OleDelete(o->obj));
     o->obj = st;
     if (find_para(o->num, &pf, &pl)) {
@@ -805,6 +904,7 @@ static void link_cancel(WOBJ *o)
     store(o);
     if (find_para(o->num, &pf, &pl))
         doc_set_chp(&g_doc, pf, pl, chp_plain, 0);
+    return TRUE;
 }
 
 static void link_each(HWND d, WORD id)
@@ -927,16 +1027,18 @@ BOOL CALLBACK __export LinksDlgProc(HWND d, UINT msg, WPARAM wp, LPARAM lp)
         case LK_CANCEL:
             for (i = nlinks - 1; i >= 0; i--)
                 if (SendDlgItemMessage(d, LK_LIST, LB_GETSEL, i, 0)) {
-                    WOBJ **t = (WOBJ **)LocalLock(hlinks);
-                    WOBJ *o = t[i];
+                    /* off the list only once it is a picture: a link that
+                       could not be converted stays a link */
+                    WOBJ **t;
                     int k;
-                    for (k = i; k + 1 < nlinks; k++) {
+                    if (!link_cancel(link_obj(i)))
+                        continue;
+                    t = (WOBJ **)LocalLock(hlinks);
+                    for (k = i; k + 1 < nlinks; k++)
                         t[k] = t[k + 1];
-                    }
                     LocalUnlock(hlinks);
                     nlinks--;
                     SendDlgItemMessage(d, LK_LIST, LB_DELETESTRING, i, 0);
-                    link_cancel(o);
                 }
             g_doc.dirty = TRUE;
             link_radios(d);
@@ -988,15 +1090,10 @@ void cmd_links(void)
         ((WOBJ **)LocalLock(hlinks))[nlinks++] = o;
         LocalUnlock(hlinks);
     }
-    unavail = (BOOL NEAR *)LocalAlloc(LMEM_FIXED | LMEM_ZEROINIT, (nlinks + 1) * sizeof(BOOL));
-    if (unavail) {
-        undo_save(IDS_EDITING);
-        fp = MakeProcInstance((FARPROC)LinksDlgProc, g_hinst);
-        DialogBox(g_hinst, "DTPROP", g_frame, (DLGPROC)fp);
-        FreeProcInstance(fp);
-        LocalFree((HLOCAL)unavail);
-        unavail = NULL;
-    }
+    undo_save(IDS_EDITING);
+    fp = MakeProcInstance((FARPROC)LinksDlgProc, g_hinst);
+    DialogBox(g_hinst, "DTPROP", g_frame, (DLGPROC)fp);
+    FreeProcInstance(fp);
     LocalFree(hlinks);
     hlinks = NULL;
     nlinks = 0;
@@ -1119,25 +1216,30 @@ void cmd_pastespecial(void)
         ole_pastelink();
     } else if (r >= 100 && r - 100 < psN) {
         WORD k = psKind[r - 100];
-        if (k == CF_TEXT || !k)
-            cmd_paste();                /* text, or the object as Paste embeds it */
-        else {
+        if (!k) {
+            cmd_paste();                /* the object as Paste embeds it */
+        } else if (k == CF_TEXT) {
+            /* the text, though an object is there too (Paste would take
+               the object) */
+            view_caret_defer();
+            undo_end_typing();
+            cmd_paste_text();
+        } else if (lhdoc) {
             WOBJ *o;
             char name[9];
             OLESTATUS st;
             view_caret_defer();
             undo_save(IDS_EDITING);
             o = new_obj_para(1, name);
-            if (!o || !OpenClipboard(g_frame))
+            if (!o)
                 return;
+            if (!OpenClipboard(g_frame)) {
+                created(o, OLE_ERROR_GENERIC, FALSE);
+                return;
+            }
             st = OleCreateFromClip("Static", &o->cl, lhdoc, name, &o->obj, olerender_draw, 0);
             CloseClipboard();
-            if (st == OLE_WAIT_FOR_RELEASE)
-                wait_release(o->obj, st);
-            else if (st != OLE_OK)
-                o->obj = NULL;
-            o->failed = o->obj == NULL;
-            if (o->obj) {
+            if (created(o, st, FALSE)) {
                 o->dirty = TRUE;
                 store(o);
             }
@@ -1215,6 +1317,16 @@ void ole_opened(int show)
             o->unavail = TRUE;
             bad++;
             continue;
+        }
+        /* the automatic links only: manual ones are updated on request
+           (SDK vol. 1, 6.3.2: "list any objects with manual links so that
+           the user can update them; automatically update any automatic
+           links") */
+        {
+            OLEOPT_UPDATE opt = oleupdate_oncall;
+            OleGetLinkUpdateOptions(o->obj, &opt);
+            if (opt != oleupdate_always)
+                continue;
         }
         o->relErr = OLE_OK;
         st = OleUpdate(o->obj);

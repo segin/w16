@@ -44,8 +44,12 @@ void hm_free(HMEM *m)
 
 BYTE FAR *hm_ptr(const HMEM *m, DWORD off)
 {
-    WORD sel = SELECTOROF(m->p) + HIWORD(off) * ahincr();
-    return (BYTE FAR *)MAKELP(sel, LOWORD(off));
+    static WORD incr;
+    if (!HIWORD(off))                   /* the first 64K: no arithmetic */
+        return (BYTE FAR *)MAKELP(SELECTOROF(m->p), LOWORD(off));
+    if (!incr)
+        incr = ahincr();
+    return (BYTE FAR *)MAKELP(SELECTOROF(m->p) + HIWORD(off) * incr, LOWORD(off));
 }
 
 WORD hm_span(DWORD off, DWORD want)
@@ -82,6 +86,23 @@ void hm_put(HMEM *m, DWORD off, const void FAR *src, DWORD n)
     }
 }
 
+/* copying and filling with the string instructions, a word at a time (a
+   byte loop through two far pointers reloads a segment register for
+   every byte, slow in protected mode on an 80286); down: from the last
+   byte backwards, for overlapping moves to higher addresses */
+static void fill(void FAR *d, WORD v, WORD n);
+#pragma aux fill = \
+    "mov ah, al" "shr cx, 1" "rep stosw" "adc cx, cx" "rep stosb" \
+    parm [es di] [ax] [cx] modify exact [ah cx di];
+static void move(void FAR *d, const void FAR *s, WORD n);
+#pragma aux move = \
+    "push ds" "mov ds, dx" "shr cx, 1" "rep movsw" "adc cx, cx" "rep movsb" "pop ds" \
+    parm [es di] [dx si] [cx] modify exact [cx si di];
+static void move_down(void FAR *dlast, const void FAR *slast, WORD n);
+#pragma aux move_down = \
+    "push ds" "mov ds, dx" "std" "rep movsb" "cld" "pop ds" \
+    parm [es di] [dx si] [cx] modify exact [cx si di];
+
 /* overlapping moves within one block */
 void hm_move(HMEM *m, DWORD dst, DWORD src, DWORD n)
 {
@@ -90,10 +111,8 @@ void hm_move(HMEM *m, DWORD dst, DWORD src, DWORD n)
     if (dst < src) {
         while (n) {
             WORD k = hm_span(src, n), k2 = hm_span(dst, k);
-            BYTE FAR *d = hm_ptr(m, dst), FAR *s = hm_ptr(m, src);
-            WORD i;
-            for (i = 0; i < k2; i++)
-                d[i] = s[i];
+            /* upwards, a word at a time: safe for dst < src */
+            move(hm_ptr(m, dst), hm_ptr(m, src), k2);
             dst += k2;
             src += k2;
             n -= k2;
@@ -103,14 +122,10 @@ void hm_move(HMEM *m, DWORD dst, DWORD src, DWORD n)
         DWORD se = src + n, de = dst + n;
         while (n) {
             WORD ks = LOWORD(se) ? LOWORD(se) : 0xFFF0, kd = LOWORD(de) ? LOWORD(de) : 0xFFF0;
-            WORD k = ks < kd ? ks : kd, i;
-            BYTE FAR *d, FAR *s;
+            WORD k = ks < kd ? ks : kd;
             if ((DWORD)k > n)
                 k = (WORD)n;
-            d = hm_ptr(m, de - k);
-            s = hm_ptr(m, se - k);
-            for (i = k; i-- > 0;)
-                d[i] = s[i];
+            move_down(hm_ptr(m, de - k) + (k - 1), hm_ptr(m, se - k) + (k - 1), k);
             se -= k;
             de -= k;
             n -= k;
@@ -122,17 +137,12 @@ void hm_move(HMEM *m, DWORD dst, DWORD src, DWORD n)
 
 void m_set(void FAR *d, BYTE v, WORD n)
 {
-    BYTE FAR *p = (BYTE FAR *)d;
-    while (n--)
-        *p++ = v;
+    fill(d, v, n);
 }
 
 void m_cpy(void FAR *d, const void FAR *s, WORD n)
 {
-    BYTE FAR *p = (BYTE FAR *)d;
-    const BYTE FAR *q = (const BYTE FAR *)s;
-    while (n--)
-        *p++ = *q++;
+    move(d, s, n);
 }
 
 int m_cmp(const void FAR *a, const void FAR *b, WORD n)

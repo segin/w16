@@ -351,6 +351,8 @@ void cmd_pastespecial(void);
 void ole_menu(HMENU m);
 BOOL ole_verb(WORD id);
 void ole_opened(int show);   /* asks to update links (WR33) */
+BOOL ole_waiting(void);      /* OLECLI is being waited for */
+void ole_undone(void);       /* Undo swapped the document */
 extern BOOL g_holdPaint;       /* view.c: text not drawn meanwhile */
 void pict_draw(HDC dc, const PICT *p, int x, int y, int w, int h);
 
@@ -367,6 +369,7 @@ void  view_caret_menu(void);
 void  view_caret_defer(void);
 BOOL  view_last_typed(void);
 void  view_changed(DWORD cp);           /* text changed at or after cp */
+void  view_fonts_changed(void);         /* the printer's settings changed */
 void  view_select(DWORD first, DWORD lim, BOOL show);
 void  view_layout(void);
 void  view_update_pageinfo(void);
@@ -427,6 +430,7 @@ void  cmd_findagain(void);
 void  cmd_fonts(void);
 void  cmd_cut_copy(BOOL cut);
 void  cmd_paste(void);
+void  cmd_paste_text(void);
 void  cmd_header(BOOL footer);
 void  menu_update(HMENU m);
 void  set_title(void);

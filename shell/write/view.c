@@ -451,6 +451,7 @@ static DWORD line_start(DWORD cp)
 /* the length of the paragraph mark that ends at lim: CR LF, or a page
    break (character 12) */
 static DWORD mark_len(DWORD lim);
+static DWORD body_start(void);
 static BOOL visible(DWORD cp);
 static int caret_mid(int h);
 static void redraw(void);
@@ -503,7 +504,8 @@ DWORD view_line_end(DWORD cp)
     DWORD e;
     layout_line(line_start(cp), &ln);
     e = ln.cpLim > g_doc.cpMac ? g_doc.cpMac : ln.cpLim;
-    if (ln.paraEnd && !ln.endMark && e > ln.cpFirst)
+    /* a picture has no paragraph mark: its line is all of it */
+    if (ln.paraEnd && !ln.endMark && !ln.picture && e > ln.cpFirst)
         e -= mark_len(e);
     return e;
 }
@@ -547,7 +549,8 @@ static BOOL line_prev(DWORD cp, int yp, DWORD *pcp, int *pyp)
         *pyp = yp > BAND ? yp - BAND : 0;
         return TRUE;
     }
-    if (cp == 0)
+    /* the running heads before the body are not in its view */
+    if (cp <= body_start())
         return FALSE;
     *pcp = line_before(cp);
     layout_line(*pcp, &ln);
@@ -558,7 +561,7 @@ static BOOL line_prev(DWORD cp, int yp, DWORD *pcp, int *pyp)
 /* ---- the visible lines ---- */
 
 static HLOCAL hlines;
-static int nlines;
+static int nlines, caplines;            /* lines laid out, room for */
 
 static LINE *lines(void)
 {
@@ -578,11 +581,15 @@ void view_layout(void)
     for (y = YP0; y < r.bottom;) {
         HLOCAL h;
         layout_band(cp, yp, &ln);
-        h = hlines ? LocalReAlloc(hlines, (nlines + 1) * sizeof(LINE), LMEM_MOVEABLE)
-                   : LocalAlloc(LMEM_MOVEABLE, sizeof(LINE));
-        if (!h)
-            break;
-        hlines = h;
+        if (nlines == caplines) {       /* the room grows by half, kept */
+            int cap = caplines + caplines / 2 + 16;
+            h = hlines ? LocalReAlloc(hlines, cap * sizeof(LINE), LMEM_MOVEABLE)
+                       : LocalAlloc(LMEM_MOVEABLE, cap * sizeof(LINE));
+            if (!h)
+                break;
+            hlines = h;
+            caplines = cap;
+        }
         l = lines();
         l[nlines++] = ln;
         LocalUnlock(hlines);
@@ -920,7 +927,7 @@ static void pm_end(BOOL apply)
             v[0] = (WORD)MulDiv(px, 1440, dpiX);
             doc_put(&g_doc, f + 8, v, 2);
         }
-        if (mode == IDM_SIZEPICT) {
+        if (mode == IDM_SIZEPICT && pmW0 > 0 && pmH0 > 0) {   /* a picture with no size: no scale */
             v[0] = (WORD)((long)(pmCur.right - pmCur.left) * 1000 / pmW0);
             v[1] = (WORD)((long)(pmCur.bottom - pmCur.top) * 1000 / pmH0);
             doc_put(&g_doc, f + 36, v, 4);
@@ -1106,8 +1113,8 @@ static void paint_sel(HDC dc)
         DWORD b = g_selLim < l[i].cpLim ? g_selLim : l[i].cpLim;
         if (a < b) {
             int x1 = x_of(&l[i], a), x2;
-            if (b >= l[i].cpLim && l[i].paraEnd && g_selLim > l[i].cpLim - 1)
-                x2 = x_of(&l[i], b) + 6; /* the paragraph mark (UNVERIFIED width) */
+            if (b >= l[i].cpLim && l[i].paraEnd && !l[i].picture && g_selLim > l[i].cpLim - 1)
+                x2 = x_of(&l[i], b) + 6; /* the paragraph mark (UNVERIFIED width); a picture has none (3.1, probed: nothing beside it inverted) */
             else
                 x2 = x_of(&l[i], b);
             SetRect(&r, x1 - xpScroll, y, x2 - xpScroll, y + l[i].height);
@@ -1260,6 +1267,14 @@ static DWORD cp_from_point(int x, int y)
     for (i = 0; i < nlines; i++) {
         if (y < yy + l[i].height || i + 1 == nlines) {
             DWORD lim = l[i].cpLim;
+            if (l[i].picture) {
+                /* a picture is one unit: before or after it, never in
+                   its bytes */
+                cp = x < l[i].xLeft + l[i].width / 2 ? l[i].cpFirst : l[i].cpLim;
+                if (cp > g_doc.cpMac)
+                    cp = g_doc.cpMac;
+                break;
+            }
             if (l[i].paraEnd && lim > l[i].cpFirst && !l[i].endMark)
                 lim -= mark_len(lim);   /* before the paragraph mark */
             if (lim > g_doc.cpMac)
@@ -1279,6 +1294,29 @@ static DWORD cp_from_point(int x, int y)
     }
     LocalUnlock(hlines);
     return cp;
+}
+
+/* the picture under doc point (x, y), if any: its paragraph */
+static BOOL pict_at(int x, int y, DWORD *pf, DWORD *pl)
+{
+    LINE *l;
+    int i, yy = YP0;
+    BOOL hit = FALSE;
+    l = lines();
+    for (i = 0; i < nlines; i++) {
+        if (y >= yy && y < yy + l[i].height) {
+            if (l[i].picture && x >= l[i].xLeft && x < l[i].xLeft + l[i].width &&
+                l[i].cpLim <= g_doc.cpMac) {
+                *pf = l[i].cpFirst;
+                *pl = l[i].cpLim;
+                hit = TRUE;
+            }
+            break;
+        }
+        yy += l[i].height;
+    }
+    LocalUnlock(hlines);
+    return hit;
 }
 
 /* is cp on screen? */
@@ -1357,8 +1395,15 @@ void view_scroll_to_caret(void)
 void view_select(DWORD first, DWORD lim, BOOL show)
 {
     HDC dc;
+    DWORD bs = body_start();
     if (lim > g_doc.cpMac)
         lim = g_doc.cpMac;
+    /* never into the running heads the body's view does not show (Go To
+       Page 1 without a page table, Ctrl+Home, Page Up) */
+    if (lim < bs)
+        lim = bs;
+    if (first < bs)
+        first = bs;
     if (first > lim)
         first = lim;
     caret_hide();
@@ -1422,6 +1467,14 @@ void view_reset(void)
     fonts_free();
     redraw();
     caret_place();
+}
+
+/* the printer's settings changed: the screen's fonts follow the
+   printer's (font_for), so they are made again */
+void view_fonts_changed(void)
+{
+    fonts_free();
+    view_changed(0);
 }
 
 /* text changed from cp on: lay out again and repaint */
@@ -1514,8 +1567,17 @@ void view_char(WORD ch)
         SetTimer(g_docwnd, TIMER_TYPED, TYPED_MS, NULL);
 }
 
+static BOOL in_picture(DWORD cp, DWORD *pf, DWORD *pl);
+
 static void view_char2(WORD ch, char *s)
 {
+    DWORD pf, pl;
+    /* Backspace right after a picture does nothing (3.1, probed: the
+       picture and the text stay), nor at the body's start (the running
+       heads before it are not in this view) */
+    if (ch == '\b' && g_selLim == g_selFirst &&
+        (g_selFirst <= body_start() || in_picture(g_selFirst - 1, &pf, &pl)))
+        return;
     if (ch >= ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == '\b')
         undo_save(IDS_TYPING);
     if (ch == '\b') {
@@ -1575,9 +1637,9 @@ static DWORD next_cp(DWORD cp)
 
 static DWORD prev_cp(DWORD cp)
 {
-    DWORD pf, pl;
-    if (cp == 0)
-        return 0;
+    DWORD pf, pl, bs = body_start();
+    if (cp <= bs)
+        return bs;
     if (in_picture(cp - 1, &pf, &pl))
         return pf;
     if (cp >= 2 && doc_ch(&g_doc, cp - 1) == '\n' && doc_ch(&g_doc, cp - 2) == '\r')
@@ -1591,6 +1653,8 @@ static DWORD cp_at_x(DWORD s, int x)
     LINE ln;
     DWORD c, cp = s, lim;
     layout_line(s, &ln);
+    if (ln.picture)                     /* Up or Down onto a picture: before it */
+        return ln.cpFirst;
     lim = ln.cpLim;
     if (ln.paraEnd && !ln.endMark && lim >= 2)
         lim -= mark_len(lim);
@@ -1680,7 +1744,7 @@ void view_key(WPARAM vk)
         x = goalValid ? goalX : x_of(&ln, cp);
         goalX = x;
         if (vk == VK_UP) {
-            if (s == 0)
+            if (s <= body_start())
                 return;
             to = cp_at_x(line_before(s), x);
         } else {
@@ -1691,7 +1755,7 @@ void view_key(WPARAM vk)
         break;
     }
     case VK_HOME:
-        to = ctrl ? 0 : line_start(cp);
+        to = ctrl ? body_start() : line_start(cp);
         break;
     case VK_END:
         if (ctrl) {
@@ -1699,7 +1763,8 @@ void view_key(WPARAM vk)
         } else {
             layout_line(line_start(cp), &ln);
             to = ln.cpLim;
-            if (ln.paraEnd && !ln.endMark)
+            /* a picture's line ends after it (as Right goes) */
+            if (ln.paraEnd && !ln.endMark && !ln.picture)
                 to -= mark_len(to);
             if (to > g_doc.cpMac)
                 to = g_doc.cpMac;
@@ -1773,6 +1838,8 @@ static void vscroll(WPARAM code, int pos)
         cpTop = line_start((DWORD)pos * g_doc.cpMac / 255);
         if (cpTop > g_doc.cpMac)
             cpTop = line_start(g_doc.cpMac);
+        if (cpTop < body_start())
+            cpTop = body_start();
         ypTop = 0;
         break;
     default:
@@ -1865,7 +1932,7 @@ LRESULT FAR PASCAL __export DocWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_LBUTTONDOWN: {
-        DWORD cp;
+        DWORD cp, pf, pl;
         if (pmMode) {                   /* a click sets the picture */
             pmMouse.x = -32767;
             pm_mouse((int)LOWORD(lp), (int)HIWORD(lp));
@@ -1878,6 +1945,12 @@ LRESULT FAR PASCAL __export DocWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         undo_end_typing();
         if (wp & MK_SHIFT) {
             view_select(cp < selAnchor ? cp : selAnchor, cp < selAnchor ? selAnchor : cp, FALSE);
+        } else if (pict_at((int)LOWORD(lp) + xpScroll, (int)HIWORD(lp), &pf, &pl)) {
+            /* a click on a picture selects it (3.1, probed: what is typed
+               next replaces it) */
+            selAnchor = pf;
+            view_select(pf, pl, FALSE);
+            return 0;
         } else {
             selAnchor = cp;
             view_select(cp, cp, FALSE);
@@ -1902,6 +1975,13 @@ LRESULT FAR PASCAL __export DocWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             dragging = FALSE;
         }
         return 0;
+    case WM_CANCELMODE:
+        /* a system modal box or the like: the drag or picture mode ends
+           here (DefWindowProc lets the capture go) */
+        if (pmMode)
+            pm_end(FALSE);
+        dragging = FALSE;
+        break;
     case WM_DROPFILES:
         return SendMessage(g_frame, msg, wp, lp);
     case WM_VSCROLL:
