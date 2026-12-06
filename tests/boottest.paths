@@ -58,6 +58,8 @@ user/                   trackmove gpuser deskver icons runfront* exitwin exittre
 user/                   swppaint lbdir menuw32 lbclip lbdraw combo menutab editwrap edit32k dlgfocus input mouseall commuser
 user/                   rsrchandler drivers runbrowse winfile pmitems pmarrange pmkeys pmhotkey pmendsess pmclose
 user/                   control cplclick cpclose woarestart kbdall vgaall sysdrvall
+user/input.c            timer
+user/driver.c           timer
 
 # GDI: its own cases and the screenshot-heavy ones
 gdi/                    =build/dos/GDI.EXE gdi* usergdi allw16* k386all tree treealone treek386 w16groups

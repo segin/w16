@@ -820,7 +820,11 @@
 #              its documented differences shown); qt: QuickTime's sample
 #              movie on stock 3.1 with only w16's TIMER.DRV against stock
 #              3.1 (tests/qtplay.sh -t TIMER.DRV; skipped without
-#              $W16_QTDIR)
+#              $W16_QTDIR); dos: TPR's section d around an MS-DOS Prompt
+#              in Standard mode (tests/timer/tdos.sh) on w16's tree with
+#              w16's TIMER.DRV and with Microsoft's, and on 3.1 with w16's:
+#              after it the timer driver owns INT 8 again, timeGetTime went
+#              on and keeps time, events set before and after are called
 #   ver        w16's VER.DLL (ARCHITECTURE.md 20): the probe VRP.EXE
 #              (tests/ver/vrp.c, every function on files made at test time)
 #              as the shell with Microsoft's VER.DLL and with w16's, the
@@ -5259,6 +5263,9 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         s|3)
             "$root/tests/timer/tscen.sh" -o "$d" "/$(echo "${part:-s}" | tr s S)" > "$d.txt" 2>&1 ||
                 r="$part: $(grep -m1 'FAIL' "$d.txt" || echo 'no result') ($d)" ;;
+        dos)
+            "$root/tests/timer/tdos.sh" -o "$d" tree-std-w16 tree-std-ms ref-std-w16 > "$d.txt" 2>&1 ||
+                r="dos: $(grep -m1 'FAIL' "$d.txt" || echo 'no result') ($d)" ;;
         qt)
             "$root/tests/qtplay.sh" -t TIMER.DRV -o "$d" > "$d.txt" 2>&1 || true
             if grep -q '^skip' "$d.txt"; then r=ok
@@ -8222,7 +8229,7 @@ caseparts() {
     svgados) echo "$1@std $1@e386" ;;
     qemubox) echo "$1@vga $1@svga $1@load" ;;
     ver) echo "$1@s $1@3 $1@x $1@tree286 $1@tree386 $1@mods $1@fonts $1@fontsnew $1@w32s" ;;
-    timer) echo "$1@s $1@3 $1@qt" ;;
+    timer) echo "$1@s $1@3 $1@qt $1@dos" ;;
     cpuflags) echo "$1@386 $1@486 $1@486-nofpu $1@pentium $1@ppro_slow $1@pentium_iii $1@box-486 $1@box-486-nofpu $1@qemu-pentium $1@qemu-host" ;;
     quicktime) echo "$1@over $1@tree $1@tree386 $1@enh $1@cpl" ;;
     mmsystem) echo "$1@core $1@mmio $1@timer $1@qt $1@dev $1@mci $1@prog" ;;
@@ -8358,7 +8365,7 @@ partsummary() {
         if [ $pbad = 0 ]; then echo "ok   cpuflags: TK88 (GetWinFlags, __WINFLAGS, DPMI 0400h, 0E00h) on w16's tree as on 3.1, Standard and 386 Enhanced, $pt parts (DOSBox-X, a DOS box, QEMU)"
         else echo "FAIL cpuflags: $pfirst"; fi ;;
     timer)
-        if [ $pbad = 0 ]; then echo "ok   timer: TPR's log and TMS's record of every message as with Microsoft's TIMER.DRV (Standard, 386 Enhanced), the timings within their limits; QuickTime's movie as on 3.1"
+        if [ $pbad = 0 ]; then echo "ok   timer: TPR's log and TMS's record of every message as with Microsoft's TIMER.DRV (Standard, 386 Enhanced), the timings within their limits; QuickTime's movie as on 3.1; the timer as on 3.1 after a DOS program"
         else echo "FAIL timer: $pfirst ($out)"; fi ;;
     svga)
         if [ $pbad = 0 ]; then echo "ok   svga: SVGA.DRV under Windows 3.1's GDI and USER up to 1920 x 1080 at 8, 15, 16, 24 bits (Standard, 386 Enhanced, DOSBox 0.74); 640x480x4 as VGA.DRV, 800x600x4 as SUPERVGA.DRV, 0 pixels"

@@ -10,4 +10,6 @@ export DRIVERPROC.2 resident
 export TMSDUMPTO.3
 export TMSSET.4
 export TMSCOUNT.5
+export TMSVEC.6
 import K_GETEXEPTR KERNEL.133
+import __0040H KERNEL.193

@@ -12,6 +12,11 @@
 #include <windows.h>
 
 static const char logname[] = "C:\\DRP.LOG";
+
+/* the INT 8 vector's selector (INT 21h 3508h), for [drt] int8=1 */
+static WORD vec8(void);
+#pragma aux vec8 = "push es" "push bx" "mov ax, 3508h" "int 21h" "mov ax, es" "pop bx" "pop es" value [ax];
+extern WORD FAR PASCAL GetExePtr(WORD h);   /* KERNEL.133 */
 static char line[200];
 static WORD opens;
 
@@ -72,6 +77,22 @@ LRESULT FAR PASCAL __loadds DriverProc(DWORD id, HDRVR h, UINT msg,
                      id, (WORD)h, msg, l1, l2);
     n += wsprintf(line + n, " %s=%08lX task=%s\r\n", def ? (LPSTR)"def" : (LPSTR)"ret",
                   r, !probe ? (LPSTR)"-" : t == probe ? (LPSTR)"probe" : (LPSTR)"other");
+    /* SYSTEM.INI [drt] int8=1 (tests/timer/tdos.sh): DRV_ENABLE and
+       DRV_DISABLE also name the module on INT 8 (the timer driver's base
+       name, or SYSTEM) */
+    if ((msg == DRV_ENABLE || msg == DRV_DISABLE) &&
+        GetPrivateProfileInt("drt", "int8", 0, "SYSTEM.INI")) {
+        char p[80], *b = p, *q;
+        WORD m = GetExePtr(vec8());
+        p[0] = 0;
+        if (m)
+            GetModuleFileName((HINSTANCE)m, p, sizeof p);
+        for (q = p; *q; q++)
+            if (*q == '\\')
+                b = q + 1;
+        n -= 2;
+        n += wsprintf(line + n, " int8=%s\r\n", (LPSTR)(m ? b : "none"));
+    }
     put(line, n);
     return r;
 }

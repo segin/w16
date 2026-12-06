@@ -103,3 +103,11 @@ global WEP
 WEP:
         mov ax, 1
         retf 2
+
+; WORD __cdecl __far tms_0040(void): KERNEL's selector of the BIOS data
+; (for the video mode the records note with TmsVec)
+extern __0040H                  ; KERNEL.193
+global _tms_0040
+_tms_0040:
+        mov ax, __0040H
+        retf

@@ -30,7 +30,14 @@
  * default run: trace [T] and kin [K] (when the callbacks come, counted in
  * timer interrupts, and channel 0's count at each: what the handover's
  * timing notes come from), W (wait 7 s first), k (kin again after 7 s),
- * null [n] (NULL pointers, which may fault).
+ * null [n] (NULL pointers, which may fault), dos [d] (the owner of INT 8,
+ * timeGetTime, timeGetSystemTime and periodic and one-shot events before
+ * and after a DOS program that someone else starts and ends: TPR is then
+ * not the shell but started from Program Manager, and the input script
+ * starts an MS-DOS Prompt, tests/timer/tdos.sh; in Standard mode USER's
+ * DisableOEMLayer and EnableOEMLayer come around it; with TMS.DRV each
+ * record of the section also names INT 8's owner before and after the
+ * message).
  * C:\TPR.ARG (the shell has no arguments) holds the letters to run.
  *
  * Sources: Windows 3.1 SDK, Multimedia Programmer's Guide ch. 6 (timer
@@ -51,6 +58,11 @@ extern WORD FAR PASCAL K_GETEXEPTR(WORD h);     /* KERNEL.133 */
 
 typedef void (FAR PASCAL *DUMPPROC)(LPCSTR);
 typedef void (FAR PASCAL *SETPROC)(WORD, HTASK);
+typedef void (FAR PASCAL *VECPROC)(BOOL);
+
+/* the selector of the INT 8 vector (INT 21h 3508h) */
+static WORD vec8(void);
+#pragma aux vec8 = "push es" "push bx" "mov ax, 3508h" "int 21h" "mov ax, es" "pop bx" "pop es" value [ax];
 
 static const char logname[] = "C:\\TPR.LOG";
 static char line[600];
@@ -100,7 +112,7 @@ static int want(char c)
 {
     int i;
     if (!args[0])
-        return c != 'n' && c != 'W' && c != 'k' && c != 'T' && c != 'K';
+        return c != 'n' && c != 'd' && c != 'W' && c != 'k' && c != 'T' && c != 'K';
     for (i = 0; args[i]; i++)
         if (args[i] == c)
             return 1;
@@ -984,6 +996,142 @@ static void sec_msgs(void)
     shim();
 }
 
+/* the start of a BIOS tick, yielding: a program spinning without yielding
+   keeps Program Manager's Run dialog from ending (and on w16's tree in
+   386 Enhanced mode tickedge's busy wait never ended: UNVERIFIED why) */
+static int stuck;         /* the BIOS tick count stood still in a wait */
+
+static void yedge(void)
+{
+    DWORD t0 = *ticks, g0 = GetTickCount();
+    while (*ticks == t0) {
+        if (GetTickCount() - g0 > 3000) {
+            stuck = 1;
+            return;
+        }
+        pump();
+        Yield();
+    }
+}
+
+/* waitticks, also ending after n ticks' worth of GetTickCount and 3 s */
+static void dwait(WORD n)
+{
+    DWORD t0 = *ticks, g0 = GetTickCount();
+    while (*ticks - t0 < n) {
+        if (GetTickCount() - g0 > (WORD)(n * 55 + 3000)) {
+            stuck = 1;
+            return;
+        }
+        pump();
+        Yield();
+    }
+}
+
+/* the timer services as a program sees them, around a DOS program */
+static void dosstate(const char *when)
+{
+    MMTIME mt;
+    UINT r, id;
+    DWORD t0, t1, b0, v;
+    WORD c;
+    lg("dos %s: INT 8 %s", (LPSTR)when, owner(vec8()));
+    stuck = 0;
+    /* timeGetTime over 18 BIOS ticks (about 989 ms) */
+    yedge();
+    b0 = *ticks;
+    t0 = timeGetTime();
+    dwait(18);
+    yedge();
+    t1 = timeGetTime();
+    lg("dos %s: timeGetTime %s", (LPSTR)when,
+       (LPSTR)(t1 - t0 >= 900 && t1 - t0 <= 1100 ? "keeps time" : t1 == t0 ? "stands still" : "wrong rate"));
+    lg("~ dos %s timeGetTime: %lu ms in %lu ticks", (LPSTR)when, t1 - t0, *ticks - b0);
+    if (stuck)
+        lg("dos %s: the BIOS tick count stands still", (LPSTR)when);
+    mt.wType = TIME_MS;
+    t0 = timeGetTime();
+    r = timeGetSystemTime(&mt, sizeof mt);
+    t1 = timeGetTime();
+    v = mt.u.ms;
+    lg("dos %s: timeGetSystemTime = %u, %s", (LPSTR)when, r,
+       (LPSTR)(v >= t0 && v <= t1 ? "now" : "not now"));
+    shim();
+    /* a periodic event of 10 ms for about 1 s */
+    slot(4, 0, 0);
+    id = setev(10, 0, 4, TIME_PERIODIC);
+    dwait(18);
+    timeKillEvent(id);
+    c = st->slots[4].count;
+    lg("dos %s: periodic 10 ms %s", (LPSTR)when,
+       (LPSTR)(!id ? "not set" : c >= 50 ? "called" : c ? "called too seldom" : "never called"));
+    lg("~ dos %s periodic 10: calls %u in 18 ticks", (LPSTR)when, c);
+    shim();
+    /* a one-shot event of 50 ms, given 5 BIOS ticks */
+    slot(3, CB_REC, 0);
+    st->n = 0;
+    id = setev(50, 0, 3, TIME_ONESHOT);
+    dwait(5);
+    lg("dos %s: one-shot 50 ms %s", (LPSTR)when,
+       (LPSTR)(!id ? "not set" : st->slots[3].count == 1 ? "called once" :
+               st->slots[3].count ? "called more than once" : "never called"));
+    timeKillEvent(id);
+    shim();
+}
+
+static void sec_dos(void)
+{
+    VECPROC tmsvec = 0;
+    HINSTANCE tms = GetModuleHandle("TMS");
+    DWORD b0, tb, gb, ta, ga;
+    int seen;
+    UINT n0, id;
+    WORD c;
+    OFSTRUCT of;
+    lg("== dos");
+    if (tms)
+        tmsvec = (VECPROC)GetProcAddress(tms, MAKEINTRESOURCE(6));
+    dosstate("before");
+    if (tmsvec)
+        tmsvec(TRUE);
+    /* a periodic event of 100 ms kept through the DOS program */
+    slot(6, 0, 0);
+    id = setev(100, 0, 6, TIME_PERIODIC);
+    tb = timeGetTime();
+    gb = GetTickCount();
+    lg("waiting for a DOS program");
+    shim();
+    /* until the DOS program has run, C:\DOSRAN (the input script starts
+       an MS-DOS Prompt and types ECHO into it, then EXIT), and its
+       WINOLDAP task has ended; 120 s at most. (A task count going up and
+       down cannot be watched in Standard mode: w16's WINOLDAP switches as
+       soon as it runs, and Windows stands still until it comes back) */
+    n0 = GetNumTasks();
+    b0 = *ticks;
+    while (!(seen = OpenFile("C:\\DOSRAN", &of, OF_EXIST) != HFILE_ERROR) && *ticks - b0 < 2184) {
+        pump();
+        Yield();
+    }
+    while (GetNumTasks() > n0 && *ticks - b0 < 2184) {
+        pump();
+        Yield();
+    }
+    lg("a DOS program came and went: %d", seen && GetNumTasks() <= n0);
+    ta = timeGetTime();
+    ga = GetTickCount();
+    c = st->slots[6].count;
+    waitticks(9);
+    lg("dos: timeGetTime across the DOS program %s", (LPSTR)(ta < tb ? "started again" : "went on"));
+    lg("~ dos across: timeGetTime %ld GetTickCount %ld", (long)(ta - tb), (long)(ga - gb));
+    lg("dos: periodic 100 ms event set before: %s", (LPSTR)(!id ? "not set" :
+       st->slots[6].count > c ? "called after" : "not called after"));
+    timeKillEvent(id);
+    shim();
+    if (tmsvec)
+        tmsvec(FALSE);
+    dosstate("after");
+}
+
 static void sec_null(void)
 {
     lg("== null");
@@ -1053,6 +1201,7 @@ int __cdecl __far tmain(void)
     if (want('f')) sec_flags();
     if (want('m')) sec_msgs();
     if (want('n')) sec_null();
+    if (want('d')) sec_dos();
     lg("== end");
     slot(1, 0, 0);
     lg("timeBeginPeriod(5) left = %u", timeBeginPeriod(5));

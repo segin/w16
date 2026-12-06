@@ -239,7 +239,12 @@ driver DRT on w16's USER against Microsoft's; the boot-test case
 Microsoft's under Microsoft's MMSYSTEM: the probe TPR's log, plain and
 with the logging driver TMS.DRV between them, compared by
 `tests/timer/tcmp.py`; one run alone: `tests/timer/trun.sh`; the
-boot-test case `timer`), `tests/mmsystem/mscen.sh [core|mmio|timer]`
+boot-test case `timer`), `tests/timer/tdos.sh RUN...` (TPR's section d
+around an MS-DOS Prompt, under real input, with TMS.DRV and DRT.DLL
+logging the driver messages: ref-std-ms, ref-std-w16, ref-enh-ms on
+3.1, tree-std-w16, tree-std-ms, tree-enh-w16 on w16's tree; each log
+printed and checked; the boot-test part `timer@dos`),
+`tests/mmsystem/mscen.sh [core|mmio|timer]`
 (w16's MMSYSTEM.DLL against Microsoft's on the reference 3.1: the probe
 MMP's core and MMIO sections compared by `tests/mmsystem/mcmp.py`, and
 TPR with w16's MMSYSTEM and TIMER.DRV against Microsoft's two; one run

@@ -1,0 +1,24 @@
+; tdos: the timer probe's section d (tests/timer/tdos.sh): TPR.EXE from
+; Program Manager's File > Run, then an MS-DOS Prompt (CMD.PIF) started
+; and ended while TPR waits (its ECHO makes C:\DOSRAN, which TPR waits
+; for); TPR's state before and after in C:\TPR.LOG
+key alt+f
+key r
+sleep 1
+typex C:\TPR.EXE
+key Return
+sleep 12
+key alt+f
+key r
+sleep 1
+typex C:\CMD.PIF
+key Return
+sleep 15
+shot box
+typex echo x>C:\DOSRAN
+key Return
+sleep 2
+typex exit
+key Return
+sleep 15
+shot end
