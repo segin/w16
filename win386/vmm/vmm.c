@@ -1276,12 +1276,19 @@ static void heartbeat(struct cregs *r)
         for (i = 0; i < 8; i++) trace(" %04x", sp[i]);
         trace(", ax %x bx %x cx %x dx %x ds %x es %x", r->eax, r->ebx, r->ecx, r->edx, r->ds, r->es);
     }
-    {   /* each VM: idle, suspended (count), ended, closing, DOS calls, critical, priority boost, at */
+    {   /* each VM: idle, suspended (count), ended, closing, DOS calls, critical, priority boost, at;
+         * a DOS VM's virtual PIC (mask, in service, requests) and flags */
         struct vm *v;
         trace(", VMs");
-        for (v = vm_list; v; v = v->next)
+        for (v = vm_list; v; v = v->next) {
             trace(" %d:i%d s%d/%d e%d c%d d%d/%d/%d p%d %x:%x", v->id, v->idle, v->suspended, v->susp_count,
                   v->ended, v->closing, v->ndos, v->indos, v->crit, v->exec_prio, v->r.cs, v->r.eip);
+            if (v != &sysvm && !v->ended && vpicd && vpicd->state) {
+                u32 o[6];
+                vpicd->state(VMH(v), o);
+                trace(" vpic %x/%x/%x/%x fl %x", o[0], o[1], o[2], o[3], v->r.eflags);
+            }
+        }
     }
     trace("\n");
 }
@@ -1404,8 +1411,24 @@ void __cdecl trap(struct tframe *f)
         if (f->err & 2) {
             /* INT n through a DPL 0 gate: CD n, CC (INT 3) or CE (INTO) */
             if (r->eflags & EFL_VM) op = code_ptr(r);  /* (protected mode: above) */
-            r->eip += (op[0] == 0xCD) ? 2 : 1;
-            software_int(r, f->err >> 3);
+            if ((r->eflags & (EFL_VM | EFL_IF)) == (EFL_VM | EFL_IF) && vpicd && vpicd->pending
+                && vpicd->pending()) {
+                /* a hardware interrupt the VM would take is waiting:
+                 * the processor takes it before the INT, which runs
+                 * after its handler's IRET (VPICD delivers it as this
+                 * trap ends). V86 code enables interrupts with STI and
+                 * IRET untrapped (IOPL 3), so a request made while its
+                 * interrupts were off waits for a trap with them on, and
+                 * an INT's own frame has them off: a DOS VM polling
+                 * INT 16h that VMPOLL idles ran only from the INT 16h
+                 * handler's start to its next INT 16h, and its keys and
+                 * ticks never came in (the user's report, 2026-12-06:
+                 * QEMU's BIOS, a DOS box's keyboard dead after a key or
+                 * two) */
+            } else {
+                r->eip += (op[0] == 0xCD) ? 2 : 1;
+                software_int(r, f->err >> 3);
+            }
         } else {
             if (r->eflags & EFL_VM) op = code_ptr(r);
             if (op[0] == 0xF4) {
@@ -1421,7 +1444,9 @@ void __cdecl trap(struct tframe *f)
                      * shell, which halts between its keyboard polls, got
                      * its full share there (VX13, ARCHITECTURE.md 12.12);
                      * w16 does, but with [w16] V86HltYield=0 */
-                    if (!(r->eflags & EFL_VM) || !info->hlt_stock) vm_idle();
+                    if ((!(r->eflags & EFL_VM) || !info->hlt_stock)
+                        && !((r->eflags & EFL_IF) && vpicd && vpicd->pending && vpicd->pending()))
+                        vm_idle();      /* (not with an interrupt it takes now: it ends the HLT) */
                 }
             } else if (!f->err && io_trap(r, op))
                 tk_count[TK_IO]++;      /* a trapped port */

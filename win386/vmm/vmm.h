@@ -205,6 +205,8 @@ extern u32 bp_lin;              /* linear address of the V86 breakpoints */
 void __cdecl resume(struct cregs *r);           /* does not return */
 void __cdecl outb(u32 port, u32 v);
 u32 __cdecl inb(u32 port);
+void __cdecl outw(u32 port, u32 v);
+u32 __cdecl inw(u32 port);
 void __cdecl lgdt(void *pseudo);
 void __cdecl lidt(void *pseudo);
 void __cdecl lldt(u32 sel);
@@ -419,6 +421,7 @@ void vdd_window(struct vm *v, int on);   /* SHELL: windowed or full screen */
 int vdd_virtual_io(struct vm *v);       /* its VGA ports are the VDD's (windowed) */
 void vdd_trap_bits(struct vm *v);
 u32 vdd_io(u32 port, int out, u32 data);
+u32 vdd_dispi(u32 port, int out, u32 data, int word);   /* its Bochs VBE ports (windowed) */
 int vdd_page_fault(struct cregs *r, u32 lin, u32 err);   /* a windowed VM's plane memory: emulated */
 int vdd_int10(struct cregs *r);         /* a windowed VM's INT 10h: 1 if the VDD did it */
 void vdd_tick(void);

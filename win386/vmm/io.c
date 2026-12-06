@@ -210,6 +210,14 @@ static u32 dispatch(u32 port, u32 type, u32 data, struct client_regs *c)
     /* the 8254's channel 0: VTD's virtual timer (a byte at a time) */
     if ((port == 0x40 || port == 0x43) && !(type & (IO_SIZE | IO_STRING)))
         return vtd_io(port, type & IO_OUTPUT, data);
+    /* a windowed VM's Bochs VBE registers (QEMU's, Bochs', VirtualBox's
+     * display adapter): the VDD's, a word at a time as they are written */
+    if (port >= 0x1CE && port <= 0x1D0 && !(type & IO_STRING) && vdd_virtual_io(cur_vm)) {
+        u32 v = vdd_dispi(port, (type & IO_OUTPUT) != 0, data, (type & IO_SIZE) != IO_BYTE);
+        if (type & IO_OUTPUT) return data;
+        return (type & IO_SIZE) == IO_BYTE ? (data & ~0xFFu) | (v & 0xFF)
+             : (type & IO_SIZE) == IO_WORD ? (data & ~0xFFFFu) | (v & 0xFFFF) : v & 0xFFFF;
+    }
     /* a windowed VM's VGA registers: the VDD's (byte by byte) */
     if (port >= 0x3B0 && port <= 0x3DF && !(type & (IO_SIZE | IO_STRING)) && vdd_virtual_io(cur_vm))
         return (data & ~0xFFu) | (vdd_io(port, (type & IO_OUTPUT) != 0, data) & 0xFF);

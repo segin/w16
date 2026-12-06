@@ -30,6 +30,17 @@ struct vga {
     u8 seq[5], gc[9], crtc[25], attr[21], misc, dac[768];
     u8 seq_i, gc_i, crtc_i, attr_i, dac_mask, dac_w;
     u8 planes[4][65536];
+    /* a text mode's characters and attributes as the processor sees them
+     * at B8000h (B0000h for a monochrome mode: text_base), read and
+     * written there with the mode's own odd/even addressing (text_ok).
+     * Where those land in the planes is the adapter's: a VGA puts the
+     * character at an even address in plane 0 at that address, QEMU's
+     * standard VGA puts cell n's in plane 0 at n (the user's report,
+     * 2026-12-06: a DOS box's text came into its window split and
+     * interleaved, and back full screen spaced out) */
+    u8 text[32768];
+    u32 text_base;
+    int text_ok;
 };
 
 static struct vm *owner;                /* the VM the display belongs to */
@@ -83,6 +94,10 @@ struct vsave {
     u32 gdirty, gseen;                  /* the plane's 4 KB pages changed, reported */
     int gfull;                          /* everything to be painted again */
     int in_bios;                        /* an INT 10h the VDD runs for it */
+    /* the Bochs VBE registers a windowed VM wrote (vdd_dispi): index,
+     * values, which of them it wrote */
+    u16 dispi_i, dispi[16];
+    u32 dispi_set;
 };
 #define AMAP_TEXT   0                   /* its RAM (vram): text and CGA modes */
 #define AMAP_PLANE  1                   /* + n: plane n, read and written directly */
@@ -120,6 +135,42 @@ static u8 *vga_mem(void)
     return (u8 *)(sysvm.cb->high_linear + 0xA0000);
 }
 
+/* the text's CPU address in a text mode with odd/even addressing that
+ * the processor reaches at B0000h or B8000h, else 0 */
+static u32 text_addr(const struct vga *g)
+{
+    u32 map = (g->gc[6] >> 2) & 3;
+    if ((g->gc[6] & 1) || (g->seq[4] & 4) || !(g->gc[5] & 0x10) || (g->gc[4] & 2)) return 0;
+    return map == 2 ? 0xB0000 : map == 3 || map == 0 ? 0xB8000 : 0;
+}
+
+/* the text, read as the VGA's registers g (loaded) give it to the CPU */
+static void text_get(struct vga *g)
+{
+    g->text_base = text_addr(g);
+    g->text_ok = g->text_base != 0 && !(g->gc[5] & 8);  /* (read mode 0) */
+    if (g->text_ok) memcpy(g->text, vga_mem() + (g->text_base - 0xA0000), sizeof g->text);
+}
+
+/* the text written back as the processor would, with g's registers
+ * loaded: write mode 0 to planes 0 and 1 without set/reset, rotation,
+ * logical operation or bit mask, then g's own values again */
+static void text_put(struct vga *g)
+{
+    if (!g->text_ok || text_addr(g) != g->text_base) return;
+    outb(0x3C4, 2); outb(0x3C5, 0x03);
+    outb(0x3CE, 1); outb(0x3CF, 0);
+    outb(0x3CE, 3); outb(0x3CF, 0);
+    outb(0x3CE, 5); outb(0x3CF, g->gc[5] & ~0x0Bu);
+    outb(0x3CE, 8); outb(0x3CF, 0xFF);
+    memcpy(vga_mem() + (g->text_base - 0xA0000), g->text, sizeof g->text);
+    outb(0x3C4, 2); outb(0x3C5, g->seq[2]);
+    outb(0x3CE, 1); outb(0x3CF, g->gc[1]);
+    outb(0x3CE, 3); outb(0x3CF, g->gc[3]);
+    outb(0x3CE, 5); outb(0x3CF, g->gc[5]);
+    outb(0x3CE, 8); outb(0x3CF, g->gc[8]);
+}
+
 static void vga_save(struct vga *g)
 {
     u32 i, p;
@@ -142,6 +193,7 @@ static void vga_save(struct vga *g)
     inb(crt + 6);
     outb(0x3C7, 0);
     for (i = 0; i < 768; i++) g->dac[i] = inb(0x3C9);
+    text_get(g);
     /* the planes: odd/even and chain 4 off, A0000h 64 KB, read mode 0 */
     outb(0x3C4, 4); outb(0x3C5, 0x06);
     outb(0x3CE, 5); outb(0x3CF, 0);
@@ -208,6 +260,7 @@ static void vga_restore(struct vga *g)
     for (i = 0; i < 768; i++) outb(0x3C9, g->dac[i]);
     outb(0x3C6, g->dac_mask);
     outb(0x3C8, g->dac_w);
+    text_put(g);
     inb(crt + 6);
     outb(0x3C0, g->attr_i | 0x20);
     outb(crt, g->crtc_i);
@@ -299,7 +352,9 @@ static void dac_table(struct vsave *d)
     }
 }
 
-/* windowed: the saved planes become the text in RAM (odd/even: the
+/* windowed: the saved text becomes the text in RAM, as the processor
+ * read it full screen; without it (not a text mode the processor reached
+ * at B8000h) the saved planes as a VGA lays text out (odd/even: the
  * character at an even address is plane 0's byte there, the attribute
  * plane 1's) */
 static void to_ram(struct vsave *d)
@@ -312,7 +367,11 @@ static void to_ram(struct vsave *d)
         if (!d->vram[i]) panic("no memory for a windowed DOS VM");
     }
     b8 = (u8 *)phys_to_lin(d->vram[0x18]);
-    if (d->valid)
+    if (d->valid && d->g->text_ok) {
+        u32 pg0 = (d->g->text_base - 0xA0000) >> 12;
+        for (i = 0; i < 8; i++)
+            memcpy((void *)phys_to_lin(d->vram[pg0 + i]), d->g->text + i * 4096, 4096);
+    } else if (d->valid)
         for (i = 0; i < 8; i++) {
             u8 *pg = (u8 *)phys_to_lin(d->vram[0x18 + i]);
             for (k = 0; k < 4096; k += 2) {
@@ -343,6 +402,7 @@ static void to_ram(struct vsave *d)
     d->v_ff = 0;
     d->v_dac_rc = d->v_dac_wc = 0;
     d->v_dac_r = 0;
+    d->dispi_set = 0;
     dac_table(d);
     if (d->valid) memcpy(d->font, d->g->planes[2], 8192);
     d->windowed = 1;
@@ -383,6 +443,13 @@ static void from_ram(struct vsave *d)
             for (k = 0; k < 4096; k++)
                 d->g->planes[k & 3][(i * 4096 + k) & ~3u] = pg[k];
         }
+    } else if ((d->g->text_base = text_addr(d->g)) != 0) {
+        /* text: written back through the processor once its registers
+         * are the VGA's (vga_restore) */
+        u32 pg0 = (d->g->text_base - 0xA0000) >> 12;
+        for (i = 0; i < 8; i++)
+            memcpy(d->g->text + i * 4096, (void *)phys_to_lin(d->vram[pg0 + i]), 4096);
+        d->g->text_ok = 1;
     } else
     for (i = 0; i < 8; i++) {
         u8 *pg = (u8 *)phys_to_lin(d->vram[0x18 + i]);
@@ -1005,7 +1072,8 @@ int vdd_virtual_io(struct vm *v)
 void vdd_trap_bits(struct vm *v)
 {
     static const u16 ports[] = { 0x3B4, 0x3B5, 0x3BA, 0x3C0, 0x3C1, 0x3C2, 0x3C3, 0x3C4, 0x3C5,
-        0x3C6, 0x3C7, 0x3C8, 0x3C9, 0x3CA, 0x3CB, 0x3CC, 0x3CD, 0x3CE, 0x3CF, 0x3D4, 0x3D5, 0x3DA };
+        0x3C6, 0x3C7, 0x3C8, 0x3C9, 0x3CA, 0x3CB, 0x3CC, 0x3CD, 0x3CE, 0x3CF, 0x3D4, 0x3D5, 0x3DA,
+        0x1CE, 0x1CF, 0x1D0 };
     int on = vdd_virtual_io(v);
     u32 i;
     for (i = 0; i < sizeof ports / sizeof ports[0]; i++)
@@ -1103,6 +1171,42 @@ u32 vdd_io(u32 port, int out, u32 data)
     }
     }
     return out ? data : 0xFF;
+}
+
+/* ---- a windowed VM's Bochs VBE registers (the user's report,
+ * 2026-12-06: under SVGA.DRV on QEMU's standard VGA a windowed MS-DOS
+ * Prompt flashed a stretched text font over the screen, which then went
+ * black). QEMU's adapter (Bochs' and VirtualBox's too) has its Super VGA
+ * modes in registers behind ports 1CEh (index) and 1CFh (data); its VGA
+ * BIOS's mode set for a VGA mode turns them off there, and in a window
+ * that mode set (vdd_vm_init's, any program's) turned off Windows'
+ * Super VGA mode. While a DOS VM is windowed its accesses there are
+ * trapped as its VGA ports are, and the registers it writes are its own;
+ * one it has not written reads as the adapter's. When it goes full screen
+ * its BIOS sets its mode again on the adapter (restore_ev). Windows 3.1's
+ * own VDDs know nothing of this adapter (no Super VGA driver of its time
+ * uses it) ---- */
+u32 vdd_dispi(u32 port, int out, u32 data, int word)
+{
+    struct vsave *d = save_of(cur_vm, 0);
+    u32 i, v;
+    if (!d) return out ? data : 0xFFFF;
+    if (!word) data &= 0xFF;            /* (a byte: the low half alone) */
+    if (port == 0x1CE) {
+        if (out) d->dispi_i = (u16)data;
+        return out ? data : d->dispi_i;
+    }
+    i = d->dispi_i;
+    if (out) {
+        if (i < 16) { d->dispi[i] = (u16)data; d->dispi_set |= 1u << i; }
+        return data;
+    }
+    if (i < 16 && (d->dispi_set >> i) & 1) return d->dispi[i];
+    v = inw(0x1CE);
+    outw(0x1CE, i);
+    i = inw(0x1CF);
+    outw(0x1CE, v);
+    return i;
 }
 
 /* SHELL: v windowed (its display is the grabber's) or full screen */

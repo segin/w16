@@ -1,0 +1,41 @@
+; tests/qemuboxcheck.sh: CMD.PIF (a windowed MS-DOS Prompt) from Program
+; Manager's File Run on QEMU's PC. The window, VER typed there; Alt+Enter
+; to full screen and back with nothing typed (the window must be as it
+; was); full screen again, VER > C:\FS.TXT typed there, back to the
+; window, VER > C:\WIN.TXT typed there, EXIT
+sleep 50
+shot 00-desktop
+key alt+f
+sleep 1
+key r
+sleep 2
+type cmd.pif
+key Return
+sleep 12
+shot 01-window
+type ver
+key Return
+sleep 3
+shot 02-ver
+key alt+Return
+sleep 6
+shot 03-full
+key alt+Return
+sleep 6
+shot 04-window
+key alt+Return
+sleep 6
+type ver > c:\fs.txt
+key Return
+sleep 3
+shot 05-fullver
+key alt+Return
+sleep 6
+type ver > c:\win.txt
+key Return
+sleep 3
+shot 06-winver
+type exit
+key Return
+sleep 8
+shot 07-back

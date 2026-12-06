@@ -156,6 +156,12 @@
 #              Prompt, Standard mode), e386 (full screen, windowed, full
 #              screen, EXIT under w16's WIN386): text screens, Windows back
 #              as before (0 pixels)
+#   qemubox    a windowed MS-DOS Prompt on QEMU's PC under w16's WIN386
+#              (tests/qemuboxcheck.sh: SeaBIOS, the standard VGA, 2 GB),
+#              one part on VGA.DRV, one on SVGA.DRV at 1024x768x8: keys
+#              typed full screen and windowed reach COMMAND.COM, the
+#              window's text after full screen and back is as before, and
+#              SVGA.DRV's screen stays when the window opens
 #   svgacpl    the Display applet (DISPCPL.CPL): a Super VGA mode chosen,
 #              its test pattern, OK, Restart: SYSTEM.INI and the new mode
 #              (parts vga; lfb and lfbstd: modes with a frame buffer alone)
@@ -1420,7 +1426,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sbig w32s7zip rsrchandler strstack lbdir menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
+cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sbig w32s7zip rsrchandler strstack lbdir menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -7916,6 +7922,15 @@ serial1=nullmodem server:127.0.0.1 port:$port" "$root/tests/inputrun.sh" "$@" -i
         if [ -n "$part" ]; then partdone "$r"
         elif [ "$r" = ok ]; then echo "ok   svgados"
         else echo "FAIL svgados: $r ($out)"; fails=$((fails + 1)); fi ;;
+    qemubox)
+        # a windowed MS-DOS Prompt on QEMU's PC (tests/qemuboxcheck.sh)
+        r=ok
+        "$root/tests/qemuboxcheck.sh" -o "$out/qemubox" "${part:-vga}" > "$out/qemubox-${part:-vga}.txt" 2>&1 ||
+            r="$(grep -m1 '^FAIL' "$out/qemubox-${part:-vga}.txt" | sed 's/^FAIL qemuboxcheck //' || echo 'no result')"
+        grep -q '^ok\|^FAIL\|^skip' "$out/qemubox-${part:-vga}.txt" || r="no result ($out/qemubox-${part:-vga}.txt)"
+        if [ -n "$part" ]; then partdone "$r"
+        elif [ "$r" = ok ]; then echo "ok   qemubox"
+        else echo "FAIL qemubox: $r"; fails=$((fails + 1)); fi ;;
     svgacpl)
         # the Display applet (DISPCPL.CPL) on w16's tree in VGA, from
         # Control Panel (WIN.INI run=CONTROL.EXE). Parts:
@@ -8202,6 +8217,7 @@ caseparts() {
     svgatree) echo "$1@640x480x8 $1@800x600x16 $1@1024x768x24 $1@1280x720x8 $1@1920x1080x16" ;;
     svgacpl) echo "$1@vga $1@lfb $1@lfbstd" ;;
     svgados) echo "$1@std $1@e386" ;;
+    qemubox) echo "$1@vga $1@svga" ;;
     ver) echo "$1@s $1@3 $1@x $1@tree286 $1@tree386 $1@mods $1@fonts $1@fontsnew $1@w32s" ;;
     timer) echo "$1@s $1@3 $1@qt" ;;
     cpuflags) echo "$1@386 $1@486 $1@486-nofpu $1@pentium $1@ppro_slow $1@pentium_iii $1@box-486 $1@box-486-nofpu $1@qemu-pentium $1@qemu-host" ;;
@@ -8347,6 +8363,9 @@ partsummary() {
     svgatree)
         if [ $pbad = 0 ]; then echo "ok   svgatree: w16's tree on SVGA.DRV in $pt modes: SV1's log as under Windows 3.1's GDI and USER"
         else echo "FAIL svgatree: $pfirst ($out)"; fi ;;
+    qemubox)
+        if [ $pbad = 0 ]; then echo "ok   qemubox: a windowed MS-DOS Prompt on QEMU's PC (VGA.DRV, SVGA.DRV): keys full screen and windowed, its text after full screen, Windows' screen kept"
+        else echo "FAIL qemubox: $pfirst ($out)"; fi ;;
     svgados)
         if [ $pbad = 0 ]; then echo "ok   svgados: DOS programs under SVGA.DRV (Standard mode; 386 Enhanced mode full screen and windowed): text screens, Windows back as before"
         else echo "FAIL svgados: $pfirst ($out)"; fi ;;
