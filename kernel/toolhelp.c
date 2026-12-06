@@ -246,7 +246,9 @@ void th_logerror(u16 err, void FAR *info)
 
 void th_logparamerror(u16 err, void FAR *proc, void FAR *param)
 {
-    static u16 rec[5];          /* UNVERIFIED: Schulman's layout */
+    u16 rec[5];                 /* UNVERIFIED: Schulman's layout (on the
+                                   stack: a nested call wrote the
+                                   outer one's) */
     if (!th_hooked())
         return;
     rec[0] = err;

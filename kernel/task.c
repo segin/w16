@@ -954,9 +954,12 @@ void task_set_env(u16 t, u16 env)
     u16 n = 0, sel;
     const u8 FAR *e = MK_FP(env, 0);
     if (!lim) {
-        if (!seg_readable(env))
-            return;             /* (not an environment: medium 12) */
-        lim = (u32)seg_limit(env) + 1;
+        /* (not an environment: medium 12; nor a discarded block's
+           selector or an expand-down one, which VERR passes and whose
+           offset 0 faults: ptr_room) */
+        lim = ptr_room(e, 0);
+        if (!lim)
+            return;
     }
     while ((u32)n + 1 < lim && n < 0x7FFF && (e[n] || e[n + 1]))
         n++;
