@@ -547,6 +547,25 @@ int doc_save(DOC *d, LPCSTR path, int format)
     }
     /* header */
     m_set(page, 0, PAGE);
+    /* BE32 marks a file with objects: once the last one is gone it is a
+       BE31 file again (3.1, probed: a pasted picture replaced by typing) */
+    if (d->ident == 0xBE32) {
+        DWORD i, f, l;
+        ATOM32 a;
+        PAPX p;
+        WORD mm;
+        BOOL obj = FALSE;
+        for (i = 0; i < d->nparas && !obj; i++) {
+            para_get(d, i, &f, &l, &a);
+            pap_decode(d, a, &p);
+            mm = 0;
+            if (p.fGraphics && l <= d->cpMac && l >= f + 2)
+                doc_get(d, f, (char FAR *)&mm, 2);
+            obj = mm == 0xE4;
+        }
+        if (!obj)
+            d->ident = 0xBE31;
+    }
     *(WORD *)(page + 0) = d->ident;
     *(WORD *)(page + 4) = 0xAB00;
     *(DWORD *)(page + 14) = d->cpMac + PAGE;

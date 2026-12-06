@@ -1113,8 +1113,8 @@ static void paint_sel(HDC dc)
         DWORD b = g_selLim < l[i].cpLim ? g_selLim : l[i].cpLim;
         if (a < b) {
             int x1 = x_of(&l[i], a), x2;
-            if (b >= l[i].cpLim && l[i].paraEnd && g_selLim > l[i].cpLim - 1)
-                x2 = x_of(&l[i], b) + 6; /* the paragraph mark (UNVERIFIED width) */
+            if (b >= l[i].cpLim && l[i].paraEnd && !l[i].picture && g_selLim > l[i].cpLim - 1)
+                x2 = x_of(&l[i], b) + 6; /* the paragraph mark (UNVERIFIED width); a picture has none (3.1, probed: nothing beside it inverted) */
             else
                 x2 = x_of(&l[i], b);
             SetRect(&r, x1 - xpScroll, y, x2 - xpScroll, y + l[i].height);

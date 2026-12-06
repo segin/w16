@@ -830,7 +830,7 @@ BOOL CALLBACK __export FindDlgProc(HWND d, UINT msg, WPARAM wp, LPARAM lp)
         case 4: {                       /* Replace All */
             /* one Undo takes back every replacement (3.1, probed), and
                names no kind */
-            DWORD n = 0;
+            DWORD n = 0, grown = 0, last = 0;
             read_find(d);
             find_prep();
             g_selFirst = g_selLim = 0;
@@ -849,9 +849,16 @@ BOOL CALLBACK __export FindDlgProc(HWND d, UINT msg, WPARAM wp, LPARAM lp)
                     break;
                 if (!n)
                     undo_save(UNDO_UNNAMED);
+                /* the match's end in the text as it was */
+                last = g_selLim - grown;
                 replace_sel_text(FALSE);
+                grown += (DWORD)s_len(replWith) - k;
                 n++;
             }
+            /* Undo selects what the replacements spanned: the first
+               match to the last one's end (3.1, probed) */
+            if (n)
+                undoLim = last;
             if (!n)
                 msgbox(d, IDS_NOREPLACE, NULL, MB_OK | MB_ICONASTERISK);
             return TRUE;
