@@ -31,6 +31,7 @@ typedef struct pcache {
     int  valid;                 /* the copy holds path's file */
     u16  hnd, sel;              /* the copy (sel 0 when empty) */
     u32  len;
+    u16  gen;                   /* counts load() calls (flush_out) */
 } pcache;
 
 static pcache win_ini, priv_ini;
@@ -184,6 +185,7 @@ static int load(pcache *pc, const char *path)
     u16 fh, err, sel;
     u32 size, got;
 
+    pc->gen++;
     if (pc->valid && same_path(pc->path, path)) {
         regs16 r;
         r.ax = 0x4300;                  /* Get File Attributes: 1 DOS call vs open+close */
@@ -560,7 +562,7 @@ static int splice(pcache *pc, u32 a, u32 b, const piece *pcs, u16 np)
    keeps both: the second KERNEL audit, H4) */
 static int flush_out(pcache *pc)
 {
-    u16 err, fh, hnd = pc->hnd, sel = pc->sel;
+    u16 err, fh, hnd = pc->hnd, sel = pc->sel, gen = pc->gen;
     u32 len = pc->len, put;
     int ok, touched;
 
@@ -570,7 +572,9 @@ static int flush_out(pcache *pc)
     fh = dos_open(pc->path, 1, &err);           /* write only */
     if (fh == HFILE_ERROR && (err == DOSE_NOFILE || err == DOSE_NOPATH))
         fh = dos_create(pc->path, 0, &err);
-    touched = pc->hnd || pc->valid;
+    /* (any load: one of a file that is not there left the cache empty
+       under that file's name, and ours was put back under it) */
+    touched = pc->gen != gen;
     if (touched) {
         /* the callback loaded a profile: ours is written, the cache is
            read again when next used */

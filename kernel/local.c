@@ -397,6 +397,14 @@ static u16 notify(const lheap *hp, u16 msg, u16 h, u16 arg)
     return lnotify_call(hp->seg, proc, msg, h, arg);
 }
 
+/* a procedure of the program's (not KERNEL's, which moves nothing for
+   LN_MOVE): what it did to the heap is not known */
+static int notify_own(const lheap *hp)
+{
+    u32 proc = *(u32 FAR *)MK_FP(hp->seg, hp->info + LI_NOTIFY);
+    return proc && proc != (u32)(void __far *)notify_default_entry;
+}
+
 static int grow(const lheap *hp, u16 need);
 
 /* KERNEL's procedure (khook.asm notify_default_entry, with the heap's
@@ -455,6 +463,10 @@ static void compact(const lheap *hp)
                 release(hp, a);
                 notify(hp, LN_MOVE, h, a + 6);
                 moved = 1;
+                /* a program's procedure may have freed or moved blocks:
+                   the arenas noted are no guide, the walk starts again */
+                if (notify_own(hp))
+                    break;
                 /* on from the arena below the one that moved (now free,
                    perhaps merged with it) */
                 a = a_next(hp, p);
@@ -474,6 +486,8 @@ static void compact(const lheap *hp)
             release(hp, a);
             notify(hp, LN_MOVE, h, a + 6);
             moved = 1;
+            if (notify_own(hp))
+                break;                  /* (as above) */
             a = a + fs;
         }
     } while (moved);
@@ -497,6 +511,8 @@ static void discard_block(const lheap *hp, u16 h)
    (discarding frees arenas above it only, and the arena where the scan
    stopped keeps its address when a freed one merges with it). */
 #define NDISC 32
+static int valid_handle(const lheap *hp, u16 h);
+
 static int discard_all(const lheap *hp)
 {
     u16 first = I(hp, LI_FIRST), a, h, cand[NDISC], n, i, low = 0xFFFF;
@@ -519,8 +535,10 @@ again:
             continue;
         if (!notify(hp, LN_DISCARD, h, h_flags(hp, h)))
             continue;
-        if (W(hp->seg, h + HE_ADDR) && !h_lock(hp, h)) {   /* (the procedure
-                                                            may have locked it) */
+        /* (the procedure may have locked it, made it not discardable,
+           or freed it and made another block under its handle) */
+        if (valid_handle(hp, h) && W(hp->seg, h + HE_ADDR) && !h_lock(hp, h) &&
+            (h_flags(hp, h) & HF_DISCARDABLE)) {
             discard_block(hp, h);
             any = 1;
         }
