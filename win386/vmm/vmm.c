@@ -1032,25 +1032,32 @@ int vmm_can_deliver(void)
  * and for a protected-mode handler of an interrupt in V86 mode, the
  * handler runs to its return before this returns; a V86 handler gets a
  * second frame above the interrupt's own, whose IRET reaches the IRQIRET
- * breakpoint (v86_breakpoint), which then does the first frame's IRET. */
+ * breakpoint (v86_breakpoint), which then does the first frame's IRET.
+ * The VM keeps the processor until then (vm_hw_begin, vm.c) */
 int vmm_deliver(u32 vec, int iret)
 {
     struct cregs *r = hw_r;
     if (vm_trace && cur_vm != &sysvm) trace("(I%x%s)", vec, r && (r->eflags & EFL_IF) ? "" : "-");
     if (!r || !(r->eflags & EFL_IF)) return 0;
     if (r->eflags & EFL_VM) {
+        int d = vm_hw_begin();
         if (dpmi_v86_hook(r, vec, 1)) {
+            vm_hw_end(d);
             if (iret) vpicd->iret();
         } else {
+            vm_hw_end(d);
             v86_reflect(r, vec);
-            if (iret) {
-                v86_push16(r, (u16)r->eflags);
-                v86_push16(r, (u16)info->ldr_cs);
-                v86_push16(r, (u16)(info->bp_off + W386_BP_IRQIRET));
-            }
+            /* every V86 handler's IRET reaches IRQIRET: the interrupt's
+             * end (vm_hw_v86), and VPICD's VID_IRET_Proc when it asked */
+            vm_hw_v86(iret);
+            v86_push16(r, (u16)r->eflags);
+            v86_push16(r, (u16)info->ldr_cs);
+            v86_push16(r, (u16)(info->bp_off + W386_BP_IRQIRET));
         }
     } else {
+        int d = vm_hw_begin();
         dpmi_int(r, vec, 1);
+        vm_hw_end(d);
         if (iret) vpicd->iret();
     }
     return 1;
@@ -1175,7 +1182,7 @@ static void v86_breakpoint(struct cregs *r, u32 idx)
         r->eip = v86_pop16(r);
         r->cs = v86_pop16(r);
         r->eflags = (r->eflags & 0xFFFF0000u) | v86_pop16(r) | EFL_IOPL;
-        vpicd->iret();
+        if (vm_hw_v86_end()) vpicd->iret();
         break;
     case W386_BP_REFRET:
         exec_return(r);

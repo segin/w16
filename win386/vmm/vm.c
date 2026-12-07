@@ -1004,6 +1004,8 @@ static void task_switch(struct vm *o, struct vm *n)
     }
 }
 
+static int hw_hold(struct vm *v);
+
 void vm_end_trap(struct cregs *r)
 {
     struct vm *n;
@@ -1027,7 +1029,7 @@ void vm_end_trap(struct cregs *r)
      * the VM go anywhere in DOS after it, and DOS's EXIT path then ended
      * WIN386 with "return breakpoint outside a nested call") */
     if (cur_vm->in13) i13_frame_check(r);
-    if ((cur_vm->crit > 0 || cur_vm->indos > 0 || cur_vm->in13 > 0
+    if ((cur_vm->crit > 0 || cur_vm->indos > 0 || cur_vm->in13 > 0 || hw_hold(cur_vm)
          || (cur_vm->ndos > 0 && !waits))
         && runnable(cur_vm) && !cur_vm->idle) return;
     resched = 0;
@@ -1311,6 +1313,59 @@ void vm_int13_ret(struct cregs *r)
     r->cs = v86_pop16(r);
     v86_pop16(r);
     if (cur_vm->in13 > 0) cur_vm->in13--;
+}
+
+/* A hardware interrupt simulated into a VM: the VM keeps the processor
+ * until its handler is done (IRET), as with Windows 3.1, whose VPICD
+ * gives a VM Time_Critical_Boost while it simulates one (the DDK,
+ * Adjust_Exec_Priority; Get_Crit_Status_No_Block: "such as during a
+ * hardware interrupt simulation"). The handlers of every VM run through
+ * code in memory all VMs share: MS-DOS's STACKS= switches each hardware
+ * interrupt to a stack of its pool, in DOS's memory, and back by its own
+ * record of where it is in the pool. Before, a VM switched out halfway
+ * through one handler while the other ran through its own came back to
+ * the other VM's stack: Enter on Program Manager's Command Prompt (its
+ * release came in the new box's first instructions) ended WIN386 with
+ * "return breakpoint outside a nested call" and everything stopped with
+ * the box's icon empty (the user's report, 2026-12-06, QEMU). A handler
+ * that has not returned after HW_HOLD_MS (one that waits for a key, or
+ * never returns) no longer holds the others up (UNVERIFIED: how long
+ * Windows 3.1 keeps the boost then) */
+#define HW_HOLD_MS 500
+
+int vm_hw_begin(void)
+{
+    if (!cur_vm->hw_depth++) cur_vm->hw_since = vmm_system_time();
+    return cur_vm->hw_depth - 1;
+}
+
+/* a handler run to its return (protected mode): the depth before it
+ * (also when DOS ended a program inside and the calls were dropped) */
+void vm_hw_end(int was)
+{
+    cur_vm->hw_depth = was;
+}
+
+/* a V86 handler: it ends at the IRQIRET breakpoint (vm_hw_v86_end);
+ * iret: VPICD wants to hear of it (a bit per level) */
+void vm_hw_v86(int iret)
+{
+    u32 bit = 1u << (cur_vm->hw_depth & 31);
+    if (iret) cur_vm->hw_iret |= bit;
+    else cur_vm->hw_iret &= ~bit;
+    (void)vm_hw_begin();
+}
+
+int vm_hw_v86_end(void)
+{
+    if (cur_vm->hw_depth <= 0) return 1;    /* (not counted: VPICD's own) */
+    cur_vm->hw_depth--;
+    return (cur_vm->hw_iret >> (cur_vm->hw_depth & 31)) & 1;
+}
+
+static int hw_hold(struct vm *v)
+{
+    return v->hw_depth > 0 && vmm_system_time() - v->hw_since < HW_HOLD_MS;
 }
 
 /* the outermost INT 13h's frame gone without its return (the VM's

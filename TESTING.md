@@ -388,13 +388,18 @@ dclick, wiggle N through QMP's input events; regs NAME, the processor's
 registers from QEMU's monitor, to see where a hung session spins); the
 reference 3.1 without `-T`; `-I` boots a copy of a whole disk image (an
 apps tree's) as it is; `-L` pins QEMU to one host processor shared with
-a busy loop, as on a busy desktop. `tests/qemuboxcheck.sh -o DIR vga|svga|load` runs a windowed
+a busy loop, as on a busy desktop; `press KEY MS` holds a key MS milliseconds
+(QMP's input events), `hmp NAME COMMAND` adds a monitor command's output to
+DIR/NAME.txt. `tests/qemuboxcheck.sh -o DIR vga|svga|load|enter` runs a windowed
 MS-DOS Prompt there on w16's tree at 2 GB (`tests/scripts/qemu/boxcheck.txt`):
 keys typed full screen and windowed must reach COMMAND.COM, the window's
 text after full screen and back must be as before, and SVGA.DRV's screen
 must stay when the window opens; part `load` (`tests/scripts/qemu/loadbox.txt`,
 `-L`) starts the box and types EXIT eight times over: each box must end,
-none fault, and the desktop be as before; boot-test case `qemubox`.
+none fault, and the desktop be as before; part `enter` (`tests/scripts/qemu/enterbox.txt`,
+SVGA.DRV at 1024 x 768 x 24, `-cpu host` with KVM) starts Program Manager's
+Command Prompt with Enter, the mouse idle, sixteen times: each box must end
+and COM1 show no VMM panic; boot-test case `qemubox`.
 `tests/peekyield.sh [ref-std|ref-enh|tree-std|tree-enh ...]` (not a
 boot-test case; on the remote host: `tools/remote-run.sh -g build/py sh
 tests/peekyield.sh`) runs probe US49 (`tests/apps/us49.c`): a program
