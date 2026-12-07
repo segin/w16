@@ -165,6 +165,9 @@
 #              QEMU's processor sharing one of the host's with a busy loop,
 #              the box started from File Run and ended with EXIT eight
 #              times: each ends, none faults, the desktop as before
+#              part enter: Program Manager's Command Prompt started with
+#              Enter (mouse idle) and ended sixteen times on SVGA.DRV at
+#              1024x768x24 with -cpu host: each ends, no VMM panic
 #   svgacpl    the Display applet (DISPCPL.CPL): a Super VGA mode chosen,
 #              its test pattern, OK, Restart: SYSTEM.INI and the new mode
 #              (parts vga; lfb and lfbstd: modes with a frame buffer alone)
@@ -8227,7 +8230,7 @@ caseparts() {
     svgatree) echo "$1@640x480x8 $1@800x600x16 $1@1024x768x24 $1@1280x720x8 $1@1920x1080x16" ;;
     svgacpl) echo "$1@vga $1@lfb $1@lfbstd" ;;
     svgados) echo "$1@std $1@e386" ;;
-    qemubox) echo "$1@vga $1@svga $1@load" ;;
+    qemubox) echo "$1@vga $1@svga $1@load $1@enter" ;;
     ver) echo "$1@s $1@3 $1@x $1@tree286 $1@tree386 $1@mods $1@fonts $1@fontsnew $1@w32s" ;;
     timer) echo "$1@s $1@3 $1@qt $1@dos" ;;
     cpuflags) echo "$1@386 $1@486 $1@486-nofpu $1@pentium $1@ppro_slow $1@pentium_iii $1@box-486 $1@box-486-nofpu $1@qemu-pentium $1@qemu-host" ;;
@@ -8374,7 +8377,7 @@ partsummary() {
         if [ $pbad = 0 ]; then echo "ok   svgatree: w16's tree on SVGA.DRV in $pt modes: SV1's log as under Windows 3.1's GDI and USER"
         else echo "FAIL svgatree: $pfirst ($out)"; fi ;;
     qemubox)
-        if [ $pbad = 0 ]; then echo "ok   qemubox: a windowed MS-DOS Prompt on QEMU's PC (VGA.DRV, SVGA.DRV): keys full screen and windowed, its text after full screen, Windows' screen kept; eight boxes in turn on a loaded host"
+        if [ $pbad = 0 ]; then echo "ok   qemubox: a windowed MS-DOS Prompt on QEMU's PC (VGA.DRV, SVGA.DRV): keys full screen and windowed, its text after full screen, Windows' screen kept; eight boxes in turn on a loaded host; sixteen Command Prompts started with Enter"
         else echo "FAIL qemubox: $pfirst ($out)"; fi ;;
     svgados)
         if [ $pbad = 0 ]; then echo "ok   svgados: DOS programs under SVGA.DRV (Standard mode; 386 Enhanced mode full screen and windowed): text screens, Windows back as before"

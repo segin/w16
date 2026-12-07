@@ -30,7 +30,10 @@ common ones): sleep SECS, key KEY[+KEY...] ..., type TEXT, shot NAME;
 mouse X Y (the pointer to the top left corner, then to X,Y in steps of
 2 mickeys, below the driver's acceleration threshold: a pixel each),
 click, dclick (the left button), wiggle N (N small moves there and back);
-regs NAME (the processor's registers, five times, in OUTDIR/NAME.txt).
+regs NAME (the processor's registers, five times, in OUTDIR/NAME.txt);
+press KEY MS (the key down, held MS milliseconds, up: QMP's
+input-send-event); hmp NAME COMMAND (a monitor command's output added to
+OUTDIR/NAME.txt).
 Shots land in OUTDIR/NAME.png; COM1 (under w16, [w16] vmmtrace=1's
 trace) in OUTDIR/com1.txt; QEMU's output in OUTDIR/qemu.out; the end:
 OUTDIR/result.txt ("running" when QEMU was still up after the script,
@@ -101,6 +104,10 @@ class QMP:
         return self.cmd('input-send-event', events=[
             {'type': 'btn', 'data': {'down': down, 'button': btn}}])
 
+    def key1(self, name, down):
+        return self.cmd('input-send-event', events=[
+            {'type': 'key', 'data': {'down': down, 'key': {'type': 'qcode', 'data': name}}}])
+
     def keys(self, names, hold=100):
         return self.cmd('send-key', keys=[{'type': 'qcode', 'data': n} for n in names],
                         **{'hold-time': hold})
@@ -109,7 +116,7 @@ class QMP:
 def mkimage(a, work):
     img = os.path.join(work, 'hdd.img')
     if a.image:
-        shutil.copy(a.image, img)
+        shutil.copyfile(a.image, img)       # writable, whatever the original's mode
         return img
     if a.tree:
         wdir = 'W16'
@@ -253,6 +260,19 @@ def main():
                 for k in arg.split():
                     q.keys([keyname(p) for p in k.split('+')])
                     time.sleep(0.15)
+            elif op == 'press':
+                # a key down, held MS milliseconds, then up
+                k, _, ms = arg.partition(' ')
+                q.key1(keyname(k), True)
+                time.sleep(float(ms or 100) / 1000)
+                q.key1(keyname(k), False)
+                time.sleep(0.15)
+            elif op == 'hmp':
+                # a monitor command's output added to OUTDIR/NAME.txt
+                name, _, c = arg.partition(' ')
+                r = q.cmd('human-monitor-command', **{'command-line': c})
+                with open(os.path.join(out, name + '.txt'), 'a') as f:
+                    f.write('== %s\n%s\n' % (c, r.get('return', r)))
             elif op == 'type':
                 for ch in arg:
                     if ch in SHIFTED:

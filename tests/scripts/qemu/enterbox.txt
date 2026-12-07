@@ -1,0 +1,188 @@
+; tests/qemuboxcheck.sh enter: Program Manager's Command Prompt (w16's
+; tree, Main's first item: CMD.PIF, a windowed MS-DOS Prompt) started with
+; Enter, the mouse idle for a while before, and ended with EXIT, sixteen
+; times over on QEMU's PC (SVGA.DRV, 1024 x 768 x 24). Each Enter is held
+; a little differently: its release comes into the new box's first
+; instructions (the user's report, 2026-12-06: Enter on Command Prompt
+; mostly stopped everything with the box's icon empty, unless the mouse
+; had moved just before). Program Manager is clicked active each time (the
+; box's end leaves another window active), then 2.5 s without the mouse
+sleep 50
+shot 00-desktop
+mouse 300 41
+click
+sleep 1
+key Home
+sleep 1.5
+press Return 60
+sleep 10
+shot 01-box
+type exit
+key Return
+sleep 6
+mouse 300 41
+click
+sleep 1
+key Home
+sleep 1.5
+press Return 30
+sleep 10
+shot 02-box
+type exit
+key Return
+sleep 6
+mouse 300 41
+click
+sleep 1
+key Home
+sleep 1.5
+press Return 90
+sleep 10
+shot 03-box
+type exit
+key Return
+sleep 6
+mouse 300 41
+click
+sleep 1
+key Home
+sleep 1.5
+press Return 45
+sleep 10
+shot 04-box
+type exit
+key Return
+sleep 6
+mouse 300 41
+click
+sleep 1
+key Home
+sleep 1.5
+press Return 120
+sleep 10
+shot 05-box
+type exit
+key Return
+sleep 6
+mouse 300 41
+click
+sleep 1
+key Home
+sleep 1.5
+press Return 60
+sleep 10
+shot 06-box
+type exit
+key Return
+sleep 6
+mouse 300 41
+click
+sleep 1
+key Home
+sleep 1.5
+press Return 75
+sleep 10
+shot 07-box
+type exit
+key Return
+sleep 6
+mouse 300 41
+click
+sleep 1
+key Home
+sleep 1.5
+press Return 40
+sleep 10
+shot 08-box
+type exit
+key Return
+sleep 6
+mouse 300 41
+click
+sleep 1
+key Home
+sleep 1.5
+press Return 100
+sleep 10
+shot 09-box
+type exit
+key Return
+sleep 6
+mouse 300 41
+click
+sleep 1
+key Home
+sleep 1.5
+press Return 55
+sleep 10
+shot 10-box
+type exit
+key Return
+sleep 6
+mouse 300 41
+click
+sleep 1
+key Home
+sleep 1.5
+press Return 65
+sleep 10
+shot 11-box
+type exit
+key Return
+sleep 6
+mouse 300 41
+click
+sleep 1
+key Home
+sleep 1.5
+press Return 35
+sleep 10
+shot 12-box
+type exit
+key Return
+sleep 6
+mouse 300 41
+click
+sleep 1
+key Home
+sleep 1.5
+press Return 80
+sleep 10
+shot 13-box
+type exit
+key Return
+sleep 6
+mouse 300 41
+click
+sleep 1
+key Home
+sleep 1.5
+press Return 50
+sleep 10
+shot 14-box
+type exit
+key Return
+sleep 6
+mouse 300 41
+click
+sleep 1
+key Home
+sleep 1.5
+press Return 70
+sleep 10
+shot 15-box
+type exit
+key Return
+sleep 6
+mouse 300 41
+click
+sleep 1
+key Home
+sleep 1.5
+press Return 60
+sleep 10
+shot 16-box
+type exit
+key Return
+sleep 6
+shot 99-end
