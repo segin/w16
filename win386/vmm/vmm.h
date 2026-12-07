@@ -472,6 +472,7 @@ void io_trap_bit(u32 port, int on);                 /* vmm.c: the TSS's I/O bitm
 int io_trap(struct cregs *r, u8 *op);               /* IN/OUT/INS/OUTS that faulted */
 int io_service(u32 svc, struct svcregs *s);
 extern u32 io_traps;
+void io_busiest(void);                    /* the heartbeat's busiest trapped ports (io.c) */
 
 /* dpmi.c */
 void dpmi_init(void);
