@@ -46,8 +46,11 @@ shift $((OPTIND - 1))
 part=${1:-vga}
 [ -n "$out" ] || { sed -n '2,/^set -eu/p' "$0" | sed '$d'; exit 2; }
 command -v qemu-system-i386 >/dev/null || { echo "skip qemuboxcheck: qemu-system-i386 is not installed"; exit 0; }
+# (one make at a time: the boot test runs the parts side by side, and two
+# makes of TK89.EXE at once left an invalid object file)
+mkdir -p "$root/build"
 for f in build/hdd/MBR.BIN build/dos/POWEROFF.COM build/dos/TK89.EXE; do
-    [ -f "$root/$f" ] || make -C "$root" "$f" >/dev/null
+    [ -f "$root/$f" ] || flock "$root/build/.qemuboxcheck.lock" make -C "$root" "$f" >/dev/null
 done
 script=boxcheck.txt
 set -- -T "$root/build/w16" -m 2048 -q=-device -q=sb16 -g FS.TXT -g WIN.TXT -t 400
