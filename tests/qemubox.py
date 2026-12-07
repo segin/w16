@@ -24,6 +24,10 @@ usage: qemubox.py -o OUTDIR [options] SCRIPT
   -L         a loaded host: QEMU on one processor of this machine, shared
              with a busy loop (QEMU's processor then runs about half the
              time, in slices: as on a desktop busy with other work)
+  -D UI      QEMU's own window (-display UI, e.g. gtk or sdl) instead of
+             none, on the X display in $DISPLAY: run it under xvfb-run,
+             never on a desktop (QEMU's GTK window and a Sound Blaster
+             16 playing starve the guest: ARCHITECTURE.md 12.10)
 
 SCRIPT lines (as tests/inputrun.sh's, the keys QEMU's names or xdotool's
 common ones): sleep SECS, key KEY[+KEY...] ..., type TEXT, shot NAME;
@@ -33,8 +37,20 @@ click, dclick (the left button), wiggle N (N small moves there and back);
 regs NAME (the processor's registers, five times, in OUTDIR/NAME.txt);
 press KEY MS (the key down, held MS milliseconds, up: QMP's
 input-send-event); hmp NAME COMMAND (a monitor command's output added to
-OUTDIR/NAME.txt).
-Shots land in OUTDIR/NAME.png; COM1 (under w16, [w16] vmmtrace=1's
+OUTDIR/NAME.txt); lag NAME N [X Y W H] (the pointer moved 16 pixels
+right and back N times from where the last mouse line put it, each move
+timed until the screen around the pointer changes: how long the system
+takes to draw the pointer anew, its median and longest in OUTDIR/NAME.txt;
+a region X,Y,W,H to watch instead, e.g. away from a moving picture);
+drag NAME [HZ [X Y W H]] (the pointer moved 2 pixels right every 20 ms
+for 2 s from where the last mouse line put it, over a plain background,
+or a pixel HZ times a second, up to 400 pixels; the screen read
+meanwhile: how far the pointer drawn trails the pointer moved, as time,
+its mean and longest in OUTDIR/NAME.txt; with a region X Y W H,
+also how often the picture there changed meanwhile: a movie's frame
+rate); fps NAME SECS X Y W H (how often the picture in the region
+changed in SECS seconds, the pointer left alone).
+Shots land in OUTDIR/NAME.png; QEMU's process ID in OUTDIR/qemu.pid; COM1 (under w16, [w16] vmmtrace=1's
 trace) in OUTDIR/com1.txt; QEMU's output in OUTDIR/qemu.out; the end:
 OUTDIR/result.txt ("running" when QEMU was still up after the script,
 else how it ended).
@@ -163,6 +179,129 @@ def shot(q, out, name):
         pass
 
 
+def grab(q, path, box):
+    q.cmd('screendump', filename=path)
+    from PIL import Image
+    return Image.open(path).convert('RGB').crop(box).tobytes()
+
+
+def lag(q, out, name, n, pos, region):
+    # the pointer 16 pixels right (eight moves of 2 mickeys: no
+    # acceleration) and back, each timed to the first change of the screen
+    # around it (QMP screendumps as fast as they come, at most 3 s)
+    x, y = pos
+    box = region or (max(0, x - 8), max(0, y - 8), x + 40, y + 40)
+    if region:
+        box = (box[0], box[1], box[0] + box[2], box[1] + box[3])
+    ppm = os.path.join(out, '.lag.ppm')
+    res = []
+    for i in range(n):
+        before = grab(q, ppm, box)
+        d = 2 if i % 2 == 0 else -2
+        t = time.time()
+        for _ in range(8):
+            q.move(d, 0)
+        while True:
+            el = time.time() - t
+            if grab(q, ppm, box) != before or el > 3:
+                break
+        res.append(el)
+        time.sleep(0.15)
+    os.unlink(ppm)
+    s = sorted(res)
+    with open(os.path.join(out, name + '.txt'), 'a') as f:
+        f.write('lag ms: median %d max %d n %d (%s)\n' % (
+            s[len(s) // 2] * 1000, s[-1] * 1000, len(s),
+            ' '.join('%d' % (v * 1000) for v in res)))
+
+
+def fps(q, out, name, secs, region):
+    from PIL import Image
+    box = (region[0], region[1], region[0] + region[2], region[1] + region[3])
+    ppm = os.path.join(out, '.fps.ppm')
+    last, n, t0 = None, 0, time.time()
+    while time.time() - t0 < secs:
+        q.cmd('screendump', filename=ppm)
+        b = Image.open(ppm).convert('RGB').crop(box).tobytes()
+        if last is not None and b != last:
+            n += 1
+        last = b
+    os.unlink(ppm)
+    with open(os.path.join(out, name + '.txt'), 'a') as f:
+        f.write('fps: %.1f (%d changes in %.1f s)\n' % (n / secs, n, secs))
+
+
+def drag(q, out, name, pos, region=None, hz=50):
+    # moves of 2 mickeys 50 times a second for 2 s (100 pixels a second),
+    # or of 1 mickey HZ times a second (a host mouse's report rate) for
+    # up to 400 pixels; the pointer drawn: the rightmost pixel unlike the
+    # background in the rows below the hotspot, minus where it was at the
+    # start. The moves come from a thread of their own, so that reading
+    # the screen does not hold them up
+    import threading
+    from PIL import Image
+    step = 2 if hz <= 50 else 1
+    total = min(200 if hz <= 50 else 400, int(step * hz * 2))
+    speed = float(step * hz)
+    x, y = pos
+    box = (x, y, x + total + 60, y + 12)
+    ppm = os.path.join(out, '.drag.ppm')
+    lock = threading.Lock()
+    vbox = region and (region[0], region[1], region[0] + region[2], region[1] + region[3])
+    vid = {'last': None, 'n': 0}
+
+    def edge():
+        with lock:
+            q.cmd('screendump', filename=ppm)
+        full = Image.open(ppm).convert('RGB')
+        if vbox:
+            b = full.crop(vbox).tobytes()
+            if vid['last'] is not None and b != vid['last']:
+                vid['n'] += 1
+            vid['last'] = b
+        im = full.crop(box)
+        px = im.load()
+        bg = px[box[2] - box[0] - 1, 0]
+        m = -1
+        for j in range(im.size[1]):
+            for i in range(im.size[0] - 1, -1, -1):
+                if px[i, j] != bg:
+                    m = max(m, i)
+                    break
+        return m
+    st = {'sent': 0}
+
+    def mover():
+        t0 = time.time()
+        while st['sent'] < total:
+            due = int((time.time() - t0) * hz) + 1
+            while st['sent'] < min(total, due * step):
+                with lock:
+                    q.move(step, 0)
+                st['sent'] += step
+            time.sleep(max(0.0, t0 + due / float(hz) - time.time()))
+    e0 = edge()
+    lags = []
+    th = threading.Thread(target=mover)
+    t0 = time.time()
+    th.start()
+    while th.is_alive():
+        sent = st['sent']
+        e = edge()
+        if e >= 0 and sent > 10 * step:
+            lags.append((sent - (e - e0)) / speed)
+    el = time.time() - t0
+    nv = vid['n']
+    time.sleep(3)
+    e = edge()
+    os.unlink(ppm)
+    lags.sort()
+    with open(os.path.join(out, name + '.txt'), 'a') as f:
+        f.write('drag %d Hz trail ms: mean %d max %d samples %d, moved %d of %d in %.1f s%s\n' % (
+            hz, 1000 * sum(lags) / max(1, len(lags)), 1000 * (lags[-1] if lags else 0),
+            len(lags), e - e0, total, el, ', picture %.1f fps' % (nv / el) if vbox else ''))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('-o', dest='out', required=True)
@@ -179,9 +318,11 @@ def main():
     ap.add_argument('-q', dest='qemu', action='append', default=[])
     ap.add_argument('-t', dest='limit', type=int, default=300)
     ap.add_argument('-L', dest='load', action='store_true')
+    ap.add_argument('-D', dest='ui', default='none')
     ap.add_argument('script')
     a = ap.parse_args()
-    os.environ.pop('DISPLAY', None)
+    if a.ui == 'none':
+        os.environ.pop('DISPLAY', None)
     os.environ.pop('WAYLAND_DISPLAY', None)
     accel = a.accel or ('kvm' if os.access('/dev/kvm', os.R_OK | os.W_OK) else 'tcg')
     if a.cpu == 'host' and accel != 'kvm':
@@ -204,16 +345,18 @@ def main():
                                    preexec_fn=lambda: os.sched_setaffinity(0, pin))
         qemu = subprocess.Popen(
             ['qemu-system-i386', '-accel', accel, '-cpu', a.cpu, '-m', a.mem,
-             '-machine', 'pc', '-vga', 'std', '-display', 'none', '-no-reboot',
+             '-machine', 'pc', '-vga', 'std', '-display', a.ui, '-no-reboot',
              '-monitor', 'none', '-parallel', 'none',
              '-serial', 'file:' + os.path.join(out, 'com1.txt'),
              '-qmp', 'unix:%s,server=on,wait=off' % sock,
              '-drive', 'file=%s,format=raw,if=ide,index=0' % img] + a.qemu,
             stdout=open(os.path.join(out, 'qemu.out'), 'wb'), stderr=subprocess.STDOUT,
             preexec_fn=(lambda: os.sched_setaffinity(0, pin)) if pin else None)
+        open(os.path.join(out, 'qemu.pid'), 'w').write('%d\n' % qemu.pid)
         t0 = time.time()
         q = QMP(sock)
         log = open(os.path.join(out, 'input.log'), 'w')
+        pos = (0, 0)
         for line in open(a.script):
             line = line.strip()
             if not line or line.startswith(';') or line.startswith('#'):
@@ -237,6 +380,7 @@ def main():
                         time.sleep(0.2)
             elif op == 'mouse':
                 x, y = (int(v) for v in arg.split())
+                pos = (x, y)
                 for _ in range(120):
                     q.move(-40, -40)
                     time.sleep(0.01)
@@ -267,6 +411,17 @@ def main():
                 time.sleep(float(ms or 100) / 1000)
                 q.key1(keyname(k), False)
                 time.sleep(0.15)
+            elif op == 'lag':
+                v = arg.split()
+                lag(q, out, v[0], int(v[1]), pos,
+                    tuple(int(c) for c in v[2:6]) if len(v) >= 6 else None)
+            elif op == 'drag':
+                v = arg.split()
+                drag(q, out, v[0], pos, tuple(int(c) for c in v[2:6]) if len(v) >= 6 else None,
+                     int(v[1]) if len(v) > 1 else 50)
+            elif op == 'fps':
+                v = arg.split()
+                fps(q, out, v[0], float(v[1]), tuple(int(c) for c in v[2:6]))
             elif op == 'hmp':
                 # a monitor command's output added to OUTDIR/NAME.txt
                 name, _, c = arg.partition(' ')

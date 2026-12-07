@@ -390,7 +390,14 @@ reference 3.1 without `-T`; `-I` boots a copy of a whole disk image (an
 apps tree's) as it is; `-L` pins QEMU to one host processor shared with
 a busy loop, as on a busy desktop; `press KEY MS` holds a key MS milliseconds
 (QMP's input events), `hmp NAME COMMAND` adds a monitor command's output to
-DIR/NAME.txt. `tests/qemuboxcheck.sh -o DIR vga|svga|load|enter` runs a windowed
+DIR/NAME.txt; responsiveness: `lag NAME N [X Y W H]` (the pointer moved
+16 pixels and back N times, each timed to the screen's change), `drag NAME
+[HZ [X Y W H]]` (the pointer moved steadily, 50 or HZ reports a second,
+over a plain background: how far the drawn pointer trails, and with a
+region a movie's frame rate meanwhile), `fps NAME SECS X Y W H` (how
+often the region's picture changes), into DIR/NAME.txt; QEMU's process ID
+in DIR/qemu.pid (for `perf`); `-D gtk|sdl` gives QEMU its own window on
+$DISPLAY (only under `xvfb-run`). `tests/qemuboxcheck.sh -o DIR vga|svga|load|enter` runs a windowed
 MS-DOS Prompt there on w16's tree at 2 GB (`tests/scripts/qemu/boxcheck.txt`):
 keys typed full screen and windowed must reach COMMAND.COM, the window's
 text after full screen and back must be as before, and SVGA.DRV's screen

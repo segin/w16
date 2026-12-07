@@ -237,6 +237,21 @@ static u32 dispatch(u32 port, u32 type, u32 data, struct client_regs *c)
 /* An IN, OUT, INS or OUTS from the VM that raised #GP: is it to a trapped
  * port? Then the handler does it, and the VM goes on after it. */
 u32 io_traps;                           /* for the heartbeat (vmm.c) */
+u32 io_port_traps[0x400];               /* ... by port, below 400h (io_busiest) */
+
+/* the heartbeat's busiest trapped ports since the last (counts cleared) */
+void io_busiest(void)
+{
+    int k, i, best;
+    for (k = 0; k < 4; k++) {
+        for (best = -1, i = 0; i < 0x400; i++)
+            if (io_port_traps[i] && (best < 0 || io_port_traps[i] > io_port_traps[best])) best = i;
+        if (best < 0) break;
+        trace(" %x:%d", best, io_port_traps[best]);
+        io_port_traps[best] = 0;
+    }
+    memset(io_port_traps, 0, sizeof(io_port_traps));
+}
 
 int io_trap(struct cregs *r, u8 *op)
 {
@@ -314,6 +329,7 @@ int io_trap(struct cregs *r, u8 *op)
     if (!cs32) r->eip = (r->eip & 0xFFFF0000u) | (u16)(r->eip + len);
     else r->eip += len;
     io_traps++;
+    io_port_traps[port & 0x3FF]++;
     /* the handler's EBP is the VM's client registers (the control
      * block's CB_Client_Pointer), so that services it calls (Map_Flat,
      * Exec_Int ...) see this state; an outer user's are put back */

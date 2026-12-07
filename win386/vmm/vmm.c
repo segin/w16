@@ -1262,6 +1262,7 @@ static void heartbeat(struct cregs *r)
           exec_depth(), sysvm.last_cs, sysvm.last_ip);
     for (i = 0; i < 16; i++) if (irq_count[i]) trace(" %d:%d", i, irq_count[i]);
     trace(", PIC masks %x %x, trapped I/O %d", inb(0x21), inb(0xA1), io_traps);
+    io_busiest();
     {   /* the timing work: the real timer's period, time-outs (set, run,
          * waiting), device events (queued, run, waiting), nested far
          * calls, whether a handler runs on the host stack */
