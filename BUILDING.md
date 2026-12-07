@@ -13,6 +13,7 @@ only the tests do (see [TESTING.md](TESTING.md)).
 | `python`, `python-pillow` | the build tools in `tools/` (resources, fonts, icons, images) |
 | `noto-fonts` | the boot logo and the About-box logo (`tools/mklogo.py`) |
 | a host C compiler (`gcc` or `clang`, as `cc`) | a few host-side helpers (`HOSTCC` to override) |
+| `dosbox` | building MS-DOS 4.00 for the test machines (`make msdos`, in `make`; skipped with a note without it) and the tests |
 
 On Arch: `yay -S openwatcom-v2 nasm python python-pillow noto-fonts base-devel`.
 
@@ -37,6 +38,7 @@ make -j"$(nproc)"          # everything below
 | `build/fonts/` | w16's fonts: `VGASYS.FON`, `VGAFIX.FON`, `VGAOEM.FON`, `SSERIFE.FON`, `COURE.FON`, `SERIFE.FON`, `SMALLE.FON`, `SYMBOLE.FON`, `DOSAPP.FON`, `EGA80WOA.FON`, `EGA40WOA.FON`, `CGA80WOA.FON`, `CGA40WOA.FON` (sources in `fonts/`; the second set's are written by `tools/fontgen.py`) |
 | `build/w16/` | the **install tree**: a Windows 3.1-style directory holding only w16's files, each where Windows keeps its own (see below) |
 | `build/win386/` | `WIN386.EXE` and its separate VxDs (`make win386` builds only these) |
+| `build/msdos/src/` | MS-DOS 4.00 (`BIOS/IO.SYS`, `DOS/MSDOS.SYS`, `CMD/COMMAND/COMMAND.COM`, `BOOT/MSBOOT.BIN`) from the vendored source in `msdos/`, built by its own 1988 tools in DOSBox (`tools/msdos-build.sh`, about half a minute); the real DOS of the QEMU, 86Box and Windows/386 2.11 test machines, not part of the install tree. `make msdos` builds only this |
 
 Other targets:
 
@@ -105,6 +107,7 @@ assemble a complete all-w16 drive for DOSBox with `tests/dropin.sh`.
 | `include/` | shared headers (`w16/`) |
 | `tools/` | build and analysis tools |
 | `tests/` | test programs, probes and harness scripts |
+| `msdos/` | Microsoft's MS-DOS 4.00 source and 1988 build tools, vendored unmodified from microsoft/MS-DOS (MIT License, `msdos/LICENSE`; `msdos/README.w16`) |
 | `docs/` | notes and handovers (`notes/`), the export database (`exportdb/`) and each module's export list (`exports/`), USER's import and export lists (`user/`) |
 
 ARCHITECTURE.md describes the design, each module, and the clean-room rules

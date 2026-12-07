@@ -170,8 +170,8 @@ fi
 # handles, and its COMMAND.COM then wrote everything into the file (a
 # black DOS box).
 if [ -n "${INPUTRUN_HDD:-}" ]; then
-    dos=$root/.tools/msdos/build/src
-    [ -f "$dos/BIOS/IO.SYS" ] || { echo "MS-DOS 4.00 not built (tools/msdos-build.sh)" >&2; exit 2; }
+    dos=$root/build/msdos/src
+    [ -f "$dos/BIOS/IO.SYS" ] || { echo "MS-DOS 4.00 not built (make msdos)" >&2; exit 2; }
     [ -f "$root/build/hdd/MBR.BIN" ] || { echo "no build/hdd/MBR.BIN (make dos)" >&2; exit 2; }
     printf 'DEVICE=C:\\%s\\HIMEM.SYS\r\nFILES=40\r\nBUFFERS=20\r\n' "$wdir" > "$work/c/CONFIG.SYS"
     { printf '@ECHO OFF\r\nPATH C:\\%s;C:\\\r\n' "$wdir"

@@ -1,0 +1,16 @@
+msdos/ - Microsoft's MS-DOS 4.00 source, vendored
+
+Microsoft released the source of MS-DOS 4.00 under the MIT License
+(LICENSE, in this directory) at https://github.com/microsoft/MS-DOS. This
+directory is that repository's v4.0 directory, unmodified, as of commit
+2d04cac ("MZ is back!"), including the 1988 build tools in src/TOOLS.
+It is not w16's own work and is not under w16's CC0 dedication.
+
+w16 builds it for its test machines (a real DOS under QEMU, 86Box and
+Windows/386 2.11 runs): `make msdos` (part of `make`) runs
+tools/msdos-build.sh, which copies it to build/msdos, converts the copy
+back to the CP437 encoding and CRLF line ends the 1988 tools need (the
+GitHub copy is UTF-8 with LF), and runs its NMAKE in DOSBox. Output:
+build/msdos/src/{BIOS/IO.SYS,DOS/MSDOS.SYS,CMD/COMMAND/COMMAND.COM,
+BOOT/MSBOOT.BIN}. Keep this directory as upstream has it; changes for
+w16 belong in the build script.

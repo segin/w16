@@ -109,7 +109,7 @@ Boot-test settings:
 
 - `BOOTTEST_JOBS=N`: cases run at once (default 3). On a busy machine use fewer; timing-sensitive cases can fail under heavy load. Cases made of independent sessions run as parts that are scheduled separately (`allw16nolock@1` ... `@6`, `pmdrop@pm`, `winfile@cmp`, `kbd@kbtype`, ...; a part can be run by name) and are reported as one line; the longest cases of the last run start first (their times are kept in `build/boottest-times.txt`, or the file `BOOTTEST_TIMES` names).
 - `INPUTRUN_KEYDELAY=MS`: time between keys typed into DOSBox (default 50; with xdotool's 12 a loaded DOSBox lost keys).
-- `INPUTRUN_HDD=1`: `tests/inputrun.sh` boots the scratch drive as a hard disk image with MS-DOS 4.00 (`.tools/msdos`, `tools/msdos-build.sh`) and the install's HIMEM.SYS, in DOSBox-X (dropin's `-p 386`); needed for 386 Enhanced mode DOS boxes, which do not run on DOSBox's own DOS. DOSBox-X loses typed letters at the default delay: `INPUTRUN_KEYDELAY=150`.
+- `INPUTRUN_HDD=1`: `tests/inputrun.sh` boots the scratch drive as a hard disk image with MS-DOS 4.00 (`msdos/`, built by `make msdos`) and the install's HIMEM.SYS, in DOSBox-X (dropin's `-p 386`); needed for 386 Enhanced mode DOS boxes, which do not run on DOSBox's own DOS. DOSBox-X loses typed letters at the default delay: `INPUTRUN_KEYDELAY=150`.
 - `BOOTTEST_REFRESH=1`: rerun the Windows 3.1 reference boots instead of using the cache in `build/refcache/` (the cache is keyed on everything a reference depends on, so you rarely need this).
 - The reference cache's keys: a reference run is followed with `strace`, and its result is stored with the list of every file it read (`deps.txt` beside it: the scripts and probes it ran, the w16 files it dropped in, the reference install's listing; `tools/refdeps.py`). It is reused while every one of them is unchanged and the run's command line, environment and the emulators are the same. So a change to one case's script or probe rebuilds only the references that read it, and a change to w16's KERNEL only those that boot it. Results stored before these keys (under the old key, which hashed every harness script) are still used while nothing of the old key changed. Without `strace`, or with `BOOTTEST_REFTRACE=0`, only the old key is used. `build/boottest-HHMMSS/refcache.log` says what came from the cache, and why a stored result was not used is in `.refchk-NAME`.
 - Quarantine: `tests/boottest.flaky` lists cases (`CASE`) and parts (`CASE@PART`) known to fail now and then, each with its reason. They still run; a failure of one is printed as `FLAKY` and not counted. The aim is an empty list: an entry is a bug to fix, in w16 or in the test.
@@ -349,7 +349,7 @@ an unmasked exception on a real coprocessor shows only on an emulator
 that wires the 387 as an AT does. `tests/86box.sh PROGRAM.EXE [FILE...]`
 runs a probe under the reference Windows 3.1 on 86Box: a 386DX with a 387
 (the AMI BIOS of "asus386", its CMOS written by `tools/atcmos.py` so it
-boots without stopping in setup), MS-DOS 4.00 from `.tools/msdos` with
+boots without stopping in setup), MS-DOS 4.00 from `msdos/` (`make msdos`) with
 HIMEM.SYS, the probe started from WIN.INI's `run=`, all headless on its
 own Xvfb display; its TK.LOG is read back from the disk image with
 mtools and printed. `B86_WIN87EM=build/dos/WIN87EM.DLL` puts w16's
@@ -366,7 +366,7 @@ does raise IRQ 13 (ARCHITECTURE.md 9.2).
 
 **A second emulator (optional): QEMU.** `tests/qemu.sh PROGRAM.EXE
 [FILE...]` runs a probe as the Windows shell on QEMU's PC: MS-DOS 4.00
-from `.tools/msdos` with the reference install's HIMEM.SYS on a hard disk
+from `msdos/` (`make msdos`) with the reference install's HIMEM.SYS on a hard disk
 image (`tools/mkhdd.py`), the reference Windows 3.1 or, with
 `QEMU_TREE=build/w16`, w16's tree, `WIN /3` (`QEMU_MODE=/S`), then
 POWEROFF.COM, which ends QEMU; headless (`-display none`), TK.LOG read

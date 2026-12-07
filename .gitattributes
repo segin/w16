@@ -1,0 +1,2 @@
+# msdos/: Microsoft's MS-DOS 4.00 source, kept byte for byte as upstream has it
+msdos/** -text linguist-vendored

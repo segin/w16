@@ -47,7 +47,7 @@ import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DOS = os.path.join(ROOT, '.tools/msdos/build/src')
+DOS = os.path.join(ROOT, 'build/msdos/src')
 REF = os.path.join(ROOT, '.tools/ref/win31/cdrive')
 
 KEYS = {'return': 'ret', 'enter': 'kp_enter', 'escape': 'esc', 'space': 'spc',

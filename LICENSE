@@ -28,6 +28,11 @@ their own permissive licences, stated with them:
   (assets/fonts/liberation/OFL.TXT; AUTHORS beside it). w16's install
   tree carries them under 8.3 names (LIBSANS.TTF ...) with .FOT files of
   its own; the font data are not changed and keep their names
+- msdos/ is Microsoft's MS-DOS 4.00 source and build tools, the v4.0
+  directory of https://github.com/microsoft/MS-DOS (commit 2d04cac),
+  unmodified, under the MIT License (msdos/LICENSE; msdos/README.w16).
+  w16 builds it only for its test machines; it is not in w16's install
+  tree
 
 The names "Microsoft", "Windows" and "MS-DOS" are trademarks of Microsoft
 Corporation; w16 uses them only to describe compatibility.

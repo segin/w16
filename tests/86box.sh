@@ -29,15 +29,15 @@
 #   B86_KEEP     a directory: the image and 86Box's files are kept there
 # Needs: 86Box and its ROMs (Arch: the AUR packages 86box, 86box-roms),
 # Xvfb, mtools, ImageMagick's import (B86_SHOT only), and the MS-DOS
-# build (.tools/msdos).
+# build (msdos/, `make msdos`).
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only: never the user's desktop
 root=$(cd "$(dirname "$0")/.." && pwd)
-dos=$root/.tools/msdos/build/src
+dos=$root/build/msdos/src
 ref=$root/.tools/ref/win31/cdrive
 [ $# -ge 1 ] || { sed -n '2,/^set -eu/p' "$0" | sed '$d'; exit 2; }
 command -v 86Box >/dev/null || { echo "86box.sh: 86Box is not installed" >&2; exit 2; }
-[ -f "$dos/BIOS/IO.SYS" ] || { echo "86box.sh: MS-DOS 4.00 not built (tools/msdos-build.sh)" >&2; exit 2; }
+[ -f "$dos/BIOS/IO.SYS" ] || { echo "86box.sh: MS-DOS 4.00 not built (make msdos)" >&2; exit 2; }
 [ -f "$ref/WINDOWS/WIN.COM" ] || { echo "86box.sh: no reference install at $ref" >&2; exit 2; }
 [ -f "$root/build/hdd/MBR.BIN" ] || make -C "$root" build/hdd/MBR.BIN >/dev/null
 prog=$1; shift

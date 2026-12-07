@@ -72,6 +72,19 @@ ICONS    := $(foreach n,00 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18
 .PHONY: all host dos shell shell2 test clean install-tree
 all: host dos shell
 
+# ---- MS-DOS 4.00 for the test machines (QEMU, 86Box, Windows/386 2.11):
+# Microsoft's MIT-licensed source, vendored in msdos/ (msdos/README.w16),
+# built by its own 1988 tools in DOSBox (tools/msdos-build.sh) into
+# build/msdos/src. Without DOSBox it is skipped with a note.
+MSDOS_OUT := $(B)/msdos/src/BIOS/IO.SYS
+MSDOS_SRC := $(shell find msdos -type f)
+.PHONY: msdos
+all: msdos
+msdos: $(MSDOS_OUT)
+$(MSDOS_OUT): $(MSDOS_SRC) tools/msdos-build.sh
+	@if command -v dosbox >/dev/null; then sh tools/msdos-build.sh; \
+	else echo "msdos: DOSBox is not installed, so MS-DOS 4.00 (msdos/) is not built"; fi
+
 host: $(B)/host/nedump
 dos: $(DOS)/KRNL286.EXE $(DOS)/KRNL386.EXE $(DOS)/WIN87EM.DLL $(TESTS:%=$(DOS)/%.EXE) $(TESTDLLS:%=$(DOS)/%) \
      $(WINTOOLS:%=$(DOS)/%.EXE) \

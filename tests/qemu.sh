@@ -9,7 +9,7 @@
 #   usage: tests/qemu.sh PROGRAM.EXE [EXTRA_FILE...]
 #
 # The image (tools/mkhdd.py): MS-DOS 4.00 built from Microsoft's
-# MIT-licensed source (.tools/msdos, tools/msdos-build.sh), HIMEM.SYS
+# MIT-licensed source (msdos/, built by `make msdos`), HIMEM.SYS
 # from the reference install in CONFIG.SYS, the Windows directory, the
 # program and the extra files in C:\. AUTOEXEC.BAT runs WIN with the
 # program as SYSTEM.INI's shell=, then POWEROFF.COM (APM), which ends QEMU.
@@ -27,11 +27,11 @@
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only: never the user's desktop
 root=$(cd "$(dirname "$0")/.." && pwd)
-dos=$root/.tools/msdos/build/src
+dos=$root/build/msdos/src
 ref=$root/.tools/ref/win31/cdrive
 [ $# -ge 1 ] || { sed -n '2,/^set -eu/p' "$0" | sed '$d'; exit 2; }
 command -v qemu-system-i386 >/dev/null || { echo "qemu.sh: qemu-system-i386 is not installed" >&2; exit 2; }
-[ -f "$dos/BIOS/IO.SYS" ] || { echo "qemu.sh: MS-DOS 4.00 not built (tools/msdos-build.sh)" >&2; exit 2; }
+[ -f "$dos/BIOS/IO.SYS" ] || { echo "qemu.sh: MS-DOS 4.00 not built (make msdos)" >&2; exit 2; }
 [ -f "$ref/WINDOWS/HIMEM.SYS" ] || { echo "qemu.sh: no reference install at $ref" >&2; exit 2; }
 for f in build/hdd/MBR.BIN build/dos/POWEROFF.COM; do
     [ -f "$root/$f" ] || make -C "$root" "$f" >/dev/null

@@ -16,9 +16,9 @@ set -eu
 # quit warning) on whatever display it can find.
 unset DISPLAY WAYLAND_DISPLAY
 root=$(cd "$(dirname "$0")/.." && pwd)
-dos=$root/.tools/msdos/build/src
+dos=$root/build/msdos/src
 win=$root/.tools/ref/w386/cdrive/WIN386
-[ -f "$dos/BIOS/IO.SYS" ] || { echo "MS-DOS 4.00 not built (tools/msdos-build.sh)" >&2; exit 2; }
+[ -f "$dos/BIOS/IO.SYS" ] || { echo "MS-DOS 4.00 not built (make msdos)" >&2; exit 2; }
 [ -f "$win/WIN386.EXE" ] || { echo "Windows/386 not installed (tests/w386setup.sh)" >&2; exit 2; }
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 prog=$1; shift
