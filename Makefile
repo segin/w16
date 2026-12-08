@@ -4554,3 +4554,119 @@ $(DOS)/OLESVR.DLL: $(OSVOBJS) $(B)/olesvr/olesvr.res ole/olesvr/olesvr.lnk tools
 	    option map=$(B)/olesvr/olesvr.map option resource=$(B)/olesvr/olesvr.res \
 	    file { $(OSVOBJS) }
 	python3 tools/nemark.py $@ 3.10
+
+# w16's own Win32s parts, first clean-room versions (ARCHITECTURE.md
+# 12.21-12.24): built with the rest, not yet installed or tested
+win32s: $(DOS)/WIN32S.EXE $(DOS)/W32SKRNL.DLL $(DOS)/WIN32S16.DLL $(DOS)/W32SYS.DLL
+dos: win32s
+.PHONY: win32s
+
+# WIN32S.EXE: w16's Win32s 16-bit task host (win32s/win32sexe/, module
+# W32SXXXX; ARCHITECTURE.md 12.20-12.21); large model, no C runtime
+W32SEXE_OBJS := $(B)/win32s/win32sexe/start.o $(B)/win32s/win32sexe/main.o
+win32sexe: $(DOS)/WIN32S.EXE
+.PHONY: win32sexe
+$(B)/win32s/win32sexe/%.o: win32s/win32sexe/%.asm
+	@mkdir -p $(@D)
+	$(NASM) $(NFLAGS) -o $@ $<
+$(B)/win32s/win32sexe/%.o: win32s/win32sexe/%.c
+	@mkdir -p $(@D)
+	$(WCC) $(TCFLAGS) -fo=$@ $<
+$(B)/win32s/win32sexe/win32s.res: win32s/win32sexe/win32s.rc $(B)/shell/res/stock00.ico
+	@mkdir -p $(@D)
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=$(B)/shell/res -fo=$@ $<
+$(DOS)/WIN32S.EXE: $(W32SEXE_OBJS) $(B)/win32s/win32sexe/win32s.res \
+                   win32s/win32sexe/win32s.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @win32s/win32sexe/win32s.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/win32s/win32sexe/win32s.map \
+	    option resource=$(B)/win32s/win32sexe/win32s.res \
+	    file { $(W32SEXE_OBJS) }
+	python3 tools/nemark.py $@ 3.10
+
+# W32SKRNL.DLL: w16's Win32s 32-bit kernel DLL (win32s/w32skrnl/;
+# ARCHITECTURE.md 12.22). 32-bit flat PE DLL, no CRT, preferred Win32
+# base B00A0000h (= linear B0090000h, W32S.386 function 1Dh).
+W32KCC     := wcc386
+W32KCFLAGS := -q -bt=nt -mf -zl -s -ecc -3s -ox -wx -we -Iwin32s/w32skrnl
+W32KOBJS   := $(B)/win32s/w32skrnl/entry.o $(B)/win32s/w32skrnl/vxd.o \
+              $(B)/win32s/w32skrnl/vm.o $(B)/win32s/w32skrnl/heap.o \
+              $(B)/win32s/w32skrnl/exc.o $(B)/win32s/w32skrnl/loader.o \
+              $(B)/win32s/w32skrnl/file.o
+w32skrnl: $(DOS)/W32SKRNL.DLL
+.PHONY: w32skrnl
+$(B)/win32s/w32skrnl/%.o: win32s/w32skrnl/%.asm
+	@mkdir -p $(@D)
+	$(NASM) -f obj -o $@ $<
+$(B)/win32s/w32skrnl/%.o: win32s/w32skrnl/%.c win32s/w32skrnl/w32skrnl.h
+	@mkdir -p $(@D)
+	$(W32KCC) $(W32KCFLAGS) -fo=$@ $<
+$(DOS)/W32SKRNL.DLL: $(W32KOBJS) win32s/w32skrnl/w32skrnl.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @win32s/w32skrnl/w32skrnl.lnk name $@ \
+	    option map=$(B)/win32s/w32skrnl/w32skrnl.map \
+	    file { $(W32KOBJS) }
+# WIN32S16.DLL: w16's Win32s 16-bit support library (win32s/win32s16/;
+# ARCHITECTURE.md 12.23); large model, 386, SS != DS, FS/GS preserved
+W32S16CFLAGS := -q -bt=windows -ml -zu -3 -zfp -zgp -s -zl -ox -wx -we \
+                -nt=W32S16_TEXT -i=$(WATCOM)/h -i=$(WATCOM)/h/win
+W32S16OBJS   := $(B)/win32s16/entry.o $(B)/win32s16/main.o \
+                $(B)/win32s16/vxd.o $(B)/win32s16/modtab.o $(B)/win32s16/thunk.o
+win32s16: $(DOS)/WIN32S16.DLL
+.PHONY: win32s16
+$(B)/win32s16/%.o: win32s/win32s16/%.asm
+	@mkdir -p $(@D)
+	$(NASM) $(NFLAGS) -o $@ $<
+$(B)/win32s16/%.o: win32s/win32s16/%.c win32s/win32s16/win32s16.h
+	@mkdir -p $(@D)
+	$(WCC) $(W32S16CFLAGS) -fo=$@ $<
+$(B)/win32s16/w32s16ver.bin: tools/mkver.py
+	@mkdir -p $(@D)
+	python3 tools/mkver.py $@ --file 1.30.0.0 --product 3.10.0.103 --type 2 \
+	    "CompanyName=w16 project" \
+	    "FileDescription=w16 Win32s 16-bit Support Library" \
+	    FileVersion=1.30 InternalName=WIN32S16 \
+	    "LegalCopyright=Public domain (CC0 1.0), see the w16 repository" \
+	    OriginalFilename=WIN32S16.DLL ProductName=w16 ProductVersion=3.10
+$(B)/win32s16/win32s16.res: win32s/win32s16/win32s16.rc $(B)/win32s16/w32s16ver.bin
+	@mkdir -p $(@D)
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=$(B)/win32s16 -fo=$@ $<
+$(DOS)/WIN32S16.DLL: $(W32S16OBJS) $(B)/win32s16/win32s16.res win32s/win32s16/win32s16.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @win32s/win32s16/win32s16.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/win32s16/win32s16.map option resource=$(B)/win32s16/win32s16.res \
+	    file { $(W32S16OBJS) }
+	python3 tools/nemark.py $@ 3.10
+
+# W32SYS.DLL: w16's Win32s 16-bit loader and PE-resource library
+# (win32s/w32sys/; ARCHITECTURE.md 12.24); large model, 286, SS != DS,
+# no C runtime
+W32SYSCFLAGS := -q -bt=windows -ml -zu -2 -s -zl -ox -wx -we \
+                -nt=W32SYS_TEXT -i=$(WATCOM)/h -i=$(WATCOM)/h/win
+W32SYSOBJS   := $(B)/win32s/w32sys/entry.o $(B)/win32s/w32sys/pe.o \
+                $(B)/win32s/w32sys/verconv.o $(B)/win32s/w32sys/exec.o
+w32sys: $(DOS)/W32SYS.DLL
+.PHONY: w32sys
+$(B)/win32s/w32sys/%.o: win32s/w32sys/%.asm
+	@mkdir -p $(@D)
+	$(NASM) $(NFLAGS) -o $@ $<
+$(B)/win32s/w32sys/%.o: win32s/w32sys/%.c win32s/w32sys/w32sys.h
+	@mkdir -p $(@D)
+	$(WCC) $(W32SYSCFLAGS) -fo=$@ $<
+$(B)/win32s/w32sys/w32sysver.bin: tools/mkver.py
+	@mkdir -p $(@D)
+	python3 tools/mkver.py $@ --file 1.30.172.0 --product 3.10.0.103 --type 2 \
+	    "CompanyName=w16 project" \
+	    "FileDescription=w16 Win32s 16-bit Loader Library" \
+	    FileVersion=1.30 InternalName=W32SYS \
+	    "LegalCopyright=Public domain (CC0 1.0), see the w16 repository" \
+	    OriginalFilename=W32SYS.DLL ProductName=w16 ProductVersion=3.10
+$(B)/win32s/w32sys/w32sys.res: win32s/w32sys/w32sys.rc $(B)/win32s/w32sys/w32sysver.bin
+	@mkdir -p $(@D)
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=$(B)/win32s/w32sys -fo=$@ $<
+$(DOS)/W32SYS.DLL: $(W32SYSOBJS) $(B)/win32s/w32sys/w32sys.res win32s/w32sys/w32sys.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @win32s/w32sys/w32sys.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/win32s/w32sys/w32sys.map option resource=$(B)/win32s/w32sys/w32sys.res \
+	    file { $(W32SYSOBJS) }
+	python3 tools/nemark.py $@ 3.10

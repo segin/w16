@@ -1,0 +1,22 @@
+/*
+ * win32s.rc - resources for w16's WIN32S.EXE (module W32SXXXX).
+ *
+ * ARCHITECTURE.md 12.20 (and kernel/resource.c, probe TK81): Win32s
+ * installs an RT_ICON resource handler on WIN32S.EXE's module that fills
+ * an AllocResource block with the Win32 program's icon and chains to the
+ * previous handler (USER.357, LoadDIBIconHandler). SetResourceHandler
+ * updates an existing RT_ICON type entry in the module's NE resource
+ * table, so the module needs at least one icon resource for USER/KERNEL
+ * to attach LoadDIBIconHandler to RT_ICON at load/InitApp time.
+ *
+ * Uses w16's own generated stock00.ico (from tools/mkicons.py).
+ *
+ * UNVERIFIED: which resource types and IDs Microsoft's WIN32S.EXE carries
+ * (RT_ICON, RT_GROUP_ICON, RT_CURSOR, RT_STRING, RT_VERSION), and whether
+ * Win32s expects a specific icon resource ID or rewrites the module's
+ * resource table in memory. Settled by querying FindResource /
+ * EnumResource-style module-table inspection or tracing FindResource /
+ * LoadResource / SetResourceHandler on W32SXXXX under Windows 3.1 with
+ * Win32s 1.30c.
+ */
+1 ICON "stock00.ico"

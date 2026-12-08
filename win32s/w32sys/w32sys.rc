@@ -1,0 +1,6 @@
+/*
+ * w32sys.rc - W32SYS.DLL's version resource, written by tools/mkver.py
+ * (the Makefile; OpenWatcom's 16-bit VERSIONINFO is not readable by 3.1's
+ * VER.DLL, ARCHITECTURE.md 20.5). User-facing strings identify w16.
+ */
+1 16 MOVEABLE PURE "w32sysver.bin"

@@ -1,0 +1,35 @@
+# wlink directives for W32SYS.DLL (win32s/w32sys/; ARCHITECTURE.md 9.8,
+# 12.20, 12.24, 20.2).
+#
+# Module name W32SYS is observed in KERNEL (kernel/loader.c) and TK80
+# (tests/apps/tk80.c, tk80d.lnk).
+#
+# Observed exports:
+#   2 ISPEFORMAT          (VER.DLL, ARCHITECTURE.md 20.2, shell/ver/ver.c)
+#   3 EXECPE              (KERNEL ExecPE, ARCHITECTURE.md 9.8, kernel/loader.c;
+#                          UNVERIFIED exported name: KERNEL imports ordinal 3)
+#   6 LOADPERESOURCE      (VER.DLL, ARCHITECTURE.md 20.2, shell/ver/ver.c)
+#   7 GETPERESOURCETABLE  (VER.DLL, ARCHITECTURE.md 20.2, shell/ver/ver.c)
+#
+# UNVERIFIED: WEP's ordinal (KERNEL resolves WEP by resident name; placed at
+# ordinal 1 here), and whether Microsoft's W32SYS.DLL exports additional
+# ordinals (4, 5, or above 7 such as GetWin32sInfo / universal thunk helpers).
+# Settled by tracing GetProcAddress calls targeting W32SYS on Windows 3.1
+# with Win32s 1.30c and probing Win32s SDK documented W32SYS helpers.
+format windows dll
+option modname=W32SYS
+option description 'w16 Win32s 16-bit loader library'
+option start=w32sys_libentry
+option quiet
+option map
+option heapsize=512
+option alignment=16
+segment type code loadoncall moveable discardable
+segment ENTRY_TEXT fixed preload
+segment type data moveable preload
+library windows.lib
+export WEP.1 resident
+export ISPEFORMAT.2
+export EXECPE.3
+export LOADPERESOURCE.6
+export GETPERESOURCETABLE.7

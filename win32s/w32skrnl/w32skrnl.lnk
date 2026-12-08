@@ -1,0 +1,145 @@
+# wlink directives for w16's W32SKRNL.DLL (win32s/w32skrnl/; ARCHITECTURE.md 12.22).
+# A 32-bit Win32 PE DLL with preferred base B00A0000h (Win32) = B0090000h (linear,
+# where WIN32S16 places W32SKRNL via W32S.386 function 1Dh; relocations kept).
+format windows nt dll
+runtime windows=3.10
+option quiet
+option caseexact
+option nodefaultlibs
+option offset=0xb00a0000
+option start=_w32s_dll_entry
+
+# Bootstrap / process entry points (UNVERIFIED protocol with WIN32S16.DLL)
+export W32S_Init='_W32S_Init@4'
+export W32S_RunProcess='_W32S_RunProcess@4'
+export W32S_Shutdown='_W32S_Shutdown@0'
+
+# Win32 KERNEL32 exports (undecorated PE names -> __stdcall internal symbols)
+export GetLastError='_GetLastError@0'
+export SetLastError='_SetLastError@4'
+
+export VirtualAlloc='_VirtualAlloc@16'
+export VirtualFree='_VirtualFree@12'
+export VirtualProtect='_VirtualProtect@16'
+export VirtualQuery='_VirtualQuery@12'
+export GetSystemInfo='_GetSystemInfo@4'
+
+export CreateFileMappingA='_CreateFileMappingA@24'
+export OpenFileMappingA='_OpenFileMappingA@12'
+export MapViewOfFile='_MapViewOfFile@20'
+export MapViewOfFileEx='_MapViewOfFileEx@24'
+export UnmapViewOfFile='_UnmapViewOfFile@4'
+
+export IsBadReadPtr='_IsBadReadPtr@8'
+export IsBadWritePtr='_IsBadWritePtr@8'
+export IsBadCodePtr='_IsBadCodePtr@4'
+export IsBadStringPtrA='_IsBadStringPtrA@8'
+
+export GetProcessHeap='_GetProcessHeap@0'
+export HeapCreate='_HeapCreate@12'
+export HeapDestroy='_HeapDestroy@4'
+export HeapAlloc='_HeapAlloc@12'
+export HeapReAlloc='_HeapReAlloc@16'
+export HeapFree='_HeapFree@12'
+export HeapSize='_HeapSize@12'
+export HeapValidate='_HeapValidate@12'
+
+export GlobalAlloc='_GlobalAlloc@8'
+export GlobalReAlloc='_GlobalReAlloc@12'
+export GlobalFree='_GlobalFree@4'
+export GlobalLock='_GlobalLock@4'
+export GlobalUnlock='_GlobalUnlock@4'
+export GlobalSize='_GlobalSize@4'
+export GlobalFlags='_GlobalFlags@4'
+export GlobalHandle='_GlobalHandle@4'
+
+export LocalAlloc='_LocalAlloc@8'
+export LocalReAlloc='_LocalReAlloc@12'
+export LocalFree='_LocalFree@4'
+export LocalLock='_LocalLock@4'
+export LocalUnlock='_LocalUnlock@4'
+export LocalSize='_LocalSize@4'
+export LocalFlags='_LocalFlags@4'
+export LocalHandle='_LocalHandle@4'
+
+export GetModuleHandleA='_GetModuleHandleA@4'
+export GetModuleFileNameA='_GetModuleFileNameA@12'
+export LoadLibraryA='_LoadLibraryA@4'
+export LoadLibraryExA='_LoadLibraryExA@12'
+export FreeLibrary='_FreeLibrary@4'
+export GetProcAddress='_GetProcAddress@8'
+
+export FindResourceA='_FindResourceA@12'
+export FindResourceExA='_FindResourceExA@16'
+export LoadResource='_LoadResource@8'
+export LockResource='_LockResource@4'
+export SizeofResource='_SizeofResource@8'
+export FreeResource='_FreeResource@4'
+
+export CreateFileA='_CreateFileA@28'
+export ReadFile='_ReadFile@20'
+export WriteFile='_WriteFile@20'
+export SetFilePointer='_SetFilePointer@16'
+export GetFileSize='_GetFileSize@8'
+export GetFileType='_GetFileType@4'
+export FlushFileBuffers='_FlushFileBuffers@4'
+export SetEndOfFile='_SetEndOfFile@4'
+export DeleteFileA='_DeleteFileA@4'
+export GetFileAttributesA='_GetFileAttributesA@4'
+export CloseHandle='_CloseHandle@4'
+export DuplicateHandle='_DuplicateHandle@28'
+export GetStdHandle='_GetStdHandle@4'
+export SetStdHandle='_SetStdHandle@8'
+
+export GetCommandLineA='_GetCommandLineA@0'
+export GetStartupInfoA='_GetStartupInfoA@4'
+export GetVersion='_GetVersion@0'
+export GetVersionExA='_GetVersionExA@4'
+export GetCurrentProcess='_GetCurrentProcess@0'
+export GetCurrentProcessId='_GetCurrentProcessId@0'
+export GetCurrentThread='_GetCurrentThread@0'
+export GetCurrentThreadId='_GetCurrentThreadId@0'
+export ExitProcess='_ExitProcess@4'
+export TerminateProcess='_TerminateProcess@8'
+export GetTickCount='_GetTickCount@0'
+export Sleep='_Sleep@4'
+export SetErrorMode='_SetErrorMode@4'
+export GetWindowsDirectoryA='_GetWindowsDirectoryA@8'
+export GetSystemDirectoryA='_GetSystemDirectoryA@8'
+export GetCurrentDirectoryA='_GetCurrentDirectoryA@8'
+export SetCurrentDirectoryA='_SetCurrentDirectoryA@4'
+export GetEnvironmentStrings='_GetEnvironmentStrings@0'
+export GetEnvironmentStringsA='_GetEnvironmentStringsA@0'
+export FreeEnvironmentStringsA='_FreeEnvironmentStringsA@4'
+export GetEnvironmentVariableA='_GetEnvironmentVariableA@12'
+
+export TlsAlloc='_TlsAlloc@0'
+export TlsFree='_TlsFree@4'
+export TlsGetValue='_TlsGetValue@4'
+export TlsSetValue='_TlsSetValue@8'
+
+export InitializeCriticalSection='_InitializeCriticalSection@4'
+export DeleteCriticalSection='_DeleteCriticalSection@4'
+export EnterCriticalSection='_EnterCriticalSection@4'
+export LeaveCriticalSection='_LeaveCriticalSection@4'
+export InterlockedIncrement='_InterlockedIncrement@4'
+export InterlockedDecrement='_InterlockedDecrement@4'
+export InterlockedExchange='_InterlockedExchange@8'
+
+export SetUnhandledExceptionFilter='_SetUnhandledExceptionFilter@4'
+export UnhandledExceptionFilter='_UnhandledExceptionFilter@4'
+export RaiseException='_RaiseException@16'
+export RtlUnwind='_RtlUnwind@16'
+
+export OutputDebugStringA='_OutputDebugStringA@4'
+export DebugBreak='_DebugBreak@0'
+export FatalAppExitA='_FatalAppExitA@8'
+
+export lstrlenA='_lstrlenA@4'
+export lstrcpyA='_lstrcpyA@8'
+export lstrcpynA='_lstrcpynA@12'
+export lstrcatA='_lstrcatA@8'
+export lstrcmpA='_lstrcmpA@8'
+export lstrcmpiA='_lstrcmpiA@8'
+export MultiByteToWideChar='_MultiByteToWideChar@24'
+export WideCharToMultiByte='_WideCharToMultiByte@32'

@@ -1,0 +1,1042 @@
+/*
+ * file.c - Win32 handle table, file I/O, process lifecycle, TLS, critical
+ * sections, version/system queries and string functions for w16's
+ * W32SKRNL.DLL (win32s/w32skrnl/).
+ *
+ * File I/O delegates MS-DOS INT 21h operations through WIN32S16's thunk
+ * table (w32s_boot.win16). Handle tables, process lists and TLS slot
+ * arrays grow dynamically with no fixed limits (zero-one-infinity).
+ */
+#include "w32skrnl.h"
+
+struct w32_process *w32s_cur_proc;
+static struct w32_process *proc_head;
+static u32 next_pid = 1u;
+
+/* Growable Win32 handle table (index i -> handle value (i + 4) << 2) */
+static struct w32_handle *hnd_tab;
+static u32 hnd_cap;
+
+/* ---- Unified handle table ---- */
+
+static int hnd_grow(void)
+{
+    u32 new_cap = hnd_cap ? hnd_cap * 2u : 64u;
+    struct w32_handle *nt = (struct w32_handle *)sys_zalloc(new_cap * sizeof *nt);
+    if (!nt)
+        return 0;
+    if (hnd_tab) {
+        k_memcpy(nt, hnd_tab, hnd_cap * sizeof *nt);
+        sys_free(hnd_tab);
+    }
+    hnd_tab = nt;
+    hnd_cap = new_cap;
+    return 1;
+}
+
+u32 handle_alloc(u32 kind, u32 owner_pid, u32 dos_h, u32 access,
+                 struct w32_mapping *map)
+{
+    u32 i;
+    for (i = 0; i < hnd_cap; i++)
+        if (hnd_tab[i].kind == HND_FREE)
+            break;
+    if (i == hnd_cap) {
+        if (!hnd_grow())
+            return 0u;
+    }
+    hnd_tab[i].kind = kind;
+    hnd_tab[i].owner_pid = owner_pid;
+    hnd_tab[i].dos_h = dos_h;
+    hnd_tab[i].access = access;
+    hnd_tab[i].map = map;
+    return (i + 4u) << 2;
+}
+
+struct w32_handle *handle_get(u32 h)
+{
+    u32 idx;
+    if (!h || h == INVALID_HANDLE_VAL || (h & 3u) != 0)
+        return NULL;
+    idx = (h >> 2);
+    if (idx < 4u)
+        return NULL;
+    idx -= 4u;
+    if (idx >= hnd_cap || hnd_tab[idx].kind == HND_FREE)
+        return NULL;
+    return &hnd_tab[idx];
+}
+
+static void handle_close_entry(struct w32_handle *e)
+{
+    u32 err = 0;
+    if (!e || e->kind == HND_FREE)
+        return;
+    if (e->kind == HND_FILE) {
+        if (w32s_boot.win16 && w32s_boot.win16->file_close)
+            w32s_boot.win16->file_close(e->dos_h, &err);
+    } else if (e->kind == HND_MAPPING && e->map) {
+        vm_close_mapping_obj(e->map);
+    }
+    k_memset(e, 0, sizeof *e);
+}
+
+void handle_cleanup_process(u32 pid)
+{
+    u32 i;
+    for (i = 0; i < hnd_cap; i++)
+        if (hnd_tab[i].kind != HND_FREE && hnd_tab[i].owner_pid == pid)
+            handle_close_entry(&hnd_tab[i]);
+}
+
+/* ---- Win32 File I/O APIs ---- */
+
+u32 W32API CreateFileA(const char *lpFileName, u32 dwDesiredAccess, u32 dwShareMode,
+                       void *lpSecurityAttributes, u32 dwCreationDisposition,
+                       u32 dwFlagsAndAttributes, u32 hTemplateFile)
+{
+    const struct w32s_win16_ops *w16 = w32s_boot.win16;
+    u32 dos_mode;
+    u32 dos_h = INVALID_HANDLE_VAL;
+    u32 err = 0;
+    u32 existed = 0;
+    u32 h;
+    u32 pid = w32s_cur_proc ? w32s_cur_proc->pid : 0;
+
+    (void)dwShareMode;
+    (void)lpSecurityAttributes;
+    (void)hTemplateFile;
+    if (!lpFileName || !lpFileName[0]) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return INVALID_HANDLE_VAL;
+    }
+    if (!w16 || !w16->file_open || !w16->file_create || !w16->file_close) {
+        SetLastError(ERROR_NOT_SUPPORTED);
+        return INVALID_HANDLE_VAL;
+    }
+
+    if ((dwDesiredAccess & GENERIC_READ) && (dwDesiredAccess & GENERIC_WRITE))
+        dos_mode = 2u; /* read/write */
+    else if (dwDesiredAccess & GENERIC_WRITE)
+        dos_mode = 1u; /* write-only */
+    else
+        dos_mode = 0u; /* read-only */
+
+    switch (dwCreationDisposition) {
+    case CREATE_NEW:
+        dos_h = w16->file_open(lpFileName, 0u, &err);
+        if (dos_h != INVALID_HANDLE_VAL) {
+            w16->file_close(dos_h, &err);
+            SetLastError(ERROR_FILE_EXISTS);
+            return INVALID_HANDLE_VAL;
+        }
+        dos_h = w16->file_create(lpFileName, dwFlagsAndAttributes & 0x3Fu, &err);
+        break;
+
+    case CREATE_ALWAYS:
+        dos_h = w16->file_open(lpFileName, 0u, &err);
+        if (dos_h != INVALID_HANDLE_VAL) {
+            w16->file_close(dos_h, &err);
+            existed = 1u;
+        }
+        dos_h = w16->file_create(lpFileName, dwFlagsAndAttributes & 0x3Fu, &err);
+        break;
+
+    case OPEN_EXISTING:
+        dos_h = w16->file_open(lpFileName, dos_mode, &err);
+        break;
+
+    case OPEN_ALWAYS:
+        dos_h = w16->file_open(lpFileName, dos_mode, &err);
+        if (dos_h != INVALID_HANDLE_VAL) {
+            existed = 1u;
+        } else {
+            dos_h = w16->file_create(lpFileName, dwFlagsAndAttributes & 0x3Fu, &err);
+        }
+        break;
+
+    case TRUNCATE_EXISTING:
+        dos_h = w16->file_open(lpFileName, 2u, &err);
+        if (dos_h != INVALID_HANDLE_VAL) {
+            w16->file_close(dos_h, &err);
+            dos_h = w16->file_create(lpFileName, 0u, &err);
+        }
+        break;
+
+    default:
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return INVALID_HANDLE_VAL;
+    }
+
+    if (dos_h == INVALID_HANDLE_VAL) {
+        SetLastError(dos_err_to_win32(err));
+        return INVALID_HANDLE_VAL;
+    }
+
+    h = handle_alloc(HND_FILE, pid, dos_h, dwDesiredAccess, NULL);
+    if (!h) {
+        w16->file_close(dos_h, &err);
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return INVALID_HANDLE_VAL;
+    }
+    SetLastError(existed ? ERROR_ALREADY_EXISTS : ERROR_SUCCESS);
+    return h;
+}
+
+u32 W32API ReadFile(u32 hFile, void *lpBuffer, u32 nNumberOfBytesToRead,
+                    u32 *lpNumberOfBytesRead, void *lpOverlapped)
+{
+    struct w32_handle *e = handle_get(hFile);
+    const struct w32s_win16_ops *w16 = w32s_boot.win16;
+    u8 *p = (u8 *)lpBuffer;
+    u32 total = 0;
+
+    (void)lpOverlapped;
+    if (lpNumberOfBytesRead)
+        *lpNumberOfBytesRead = 0u;
+    if (!e || (e->kind != HND_FILE && e->kind != HND_STD)) {
+        SetLastError(ERROR_INVALID_HANDLE);
+        return 0u;
+    }
+    if (!w16 || !w16->file_read) {
+        SetLastError(ERROR_NOT_SUPPORTED);
+        return 0u;
+    }
+    while (total < nNumberOfBytesToRead) {
+        u32 rem = nNumberOfBytesToRead - total;
+        u32 chunk = rem > 0x8000u ? 0x8000u : rem;
+        u32 err = 0;
+        u32 got = w16->file_read(e->dos_h, p + total, chunk, &err);
+        if (err) {
+            SetLastError(dos_err_to_win32(err));
+            return 0u;
+        }
+        total += got;
+        if (got < chunk)
+            break;
+    }
+    if (lpNumberOfBytesRead)
+        *lpNumberOfBytesRead = total;
+    return 1u;
+}
+
+u32 W32API WriteFile(u32 hFile, const void *lpBuffer, u32 nNumberOfBytesToWrite,
+                     u32 *lpNumberOfBytesWritten, void *lpOverlapped)
+{
+    struct w32_handle *e = handle_get(hFile);
+    const struct w32s_win16_ops *w16 = w32s_boot.win16;
+    const u8 *p = (const u8 *)lpBuffer;
+    u32 total = 0;
+
+    (void)lpOverlapped;
+    if (lpNumberOfBytesWritten)
+        *lpNumberOfBytesWritten = 0u;
+    if (!e || (e->kind != HND_FILE && e->kind != HND_STD)) {
+        SetLastError(ERROR_INVALID_HANDLE);
+        return 0u;
+    }
+    if (!w16 || !w16->file_write) {
+        SetLastError(ERROR_NOT_SUPPORTED);
+        return 0u;
+    }
+    if (nNumberOfBytesToWrite == 0)
+        return 1u;
+    while (total < nNumberOfBytesToWrite) {
+        u32 rem = nNumberOfBytesToWrite - total;
+        u32 chunk = rem > 0x8000u ? 0x8000u : rem;
+        u32 err = 0;
+        u32 put = w16->file_write(e->dos_h, p + total, chunk, &err);
+        if (err) {
+            SetLastError(dos_err_to_win32(err));
+            return 0u;
+        }
+        total += put;
+        if (put < chunk)
+            break;
+    }
+    if (lpNumberOfBytesWritten)
+        *lpNumberOfBytesWritten = total;
+    return 1u;
+}
+
+u32 W32API SetFilePointer(u32 hFile, s32 lDistanceToMove, s32 *lpDistanceToMoveHigh,
+                          u32 dwMoveMethod)
+{
+    struct w32_handle *e = handle_get(hFile);
+    const struct w32s_win16_ops *w16 = w32s_boot.win16;
+    u32 err = 0;
+    u32 pos;
+
+    if (!e || e->kind != HND_FILE) {
+        SetLastError(ERROR_INVALID_HANDLE);
+        return INVALID_HANDLE_VAL;
+    }
+    if (dwMoveMethod > FILE_END || !w16 || !w16->file_seek) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return INVALID_HANDLE_VAL;
+    }
+    pos = w16->file_seek(e->dos_h, lDistanceToMove, dwMoveMethod, &err);
+    if (err) {
+        SetLastError(dos_err_to_win32(err));
+        return INVALID_HANDLE_VAL;
+    }
+    if (lpDistanceToMoveHigh)
+        *lpDistanceToMoveHigh = 0;
+    SetLastError(ERROR_SUCCESS);
+    return pos;
+}
+
+u32 W32API GetFileSize(u32 hFile, u32 *lpFileSizeHigh)
+{
+    struct w32_handle *e = handle_get(hFile);
+    const struct w32s_win16_ops *w16 = w32s_boot.win16;
+    u32 cur, end, err = 0;
+
+    if (!e || e->kind != HND_FILE || !w16 || !w16->file_seek) {
+        SetLastError(ERROR_INVALID_HANDLE);
+        return INVALID_HANDLE_VAL;
+    }
+    cur = w16->file_seek(e->dos_h, 0, FILE_CURRENT, &err);
+    if (err) {
+        SetLastError(dos_err_to_win32(err));
+        return INVALID_HANDLE_VAL;
+    }
+    end = w16->file_seek(e->dos_h, 0, FILE_END, &err);
+    w16->file_seek(e->dos_h, (s32)cur, FILE_BEGIN, &err);
+    if (lpFileSizeHigh)
+        *lpFileSizeHigh = 0u;
+    SetLastError(ERROR_SUCCESS);
+    return end;
+}
+
+u32 W32API GetFileType(u32 hFile)
+{
+    struct w32_handle *e = handle_get(hFile);
+    if (!e) {
+        SetLastError(ERROR_INVALID_HANDLE);
+        return FILE_TYPE_UNKNOWN;
+    }
+    if (e->kind == HND_STD)
+        return FILE_TYPE_CHAR;
+    if (e->kind == HND_FILE)
+        return FILE_TYPE_DISK;
+    return FILE_TYPE_UNKNOWN;
+}
+
+u32 W32API FlushFileBuffers(u32 hFile)
+{
+    struct w32_handle *e = handle_get(hFile);
+    u32 err = 0;
+    if (!e || e->kind != HND_FILE) {
+        SetLastError(ERROR_INVALID_HANDLE);
+        return 0u;
+    }
+    if (w32s_boot.win16 && w32s_boot.win16->file_commit)
+        w32s_boot.win16->file_commit(e->dos_h, &err);
+    return err ? 0u : 1u;
+}
+
+u32 W32API SetEndOfFile(u32 hFile)
+{
+    struct w32_handle *e = handle_get(hFile);
+    u32 err = 0;
+    if (!e || e->kind != HND_FILE || !w32s_boot.win16 || !w32s_boot.win16->file_write) {
+        SetLastError(ERROR_INVALID_HANDLE);
+        return 0u;
+    }
+    /* MS-DOS INT 21h 40h with CX=0 truncates or extends the file to current pos. */
+    w32s_boot.win16->file_write(e->dos_h, NULL, 0u, &err);
+    if (err) {
+        SetLastError(dos_err_to_win32(err));
+        return 0u;
+    }
+    return 1u;
+}
+
+u32 W32API DeleteFileA(const char *lpFileName)
+{
+    u32 err = 0;
+    if (!lpFileName || !w32s_boot.win16 || !w32s_boot.win16->file_delete) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return 0u;
+    }
+    if (!w32s_boot.win16->file_delete(lpFileName, &err)) {
+        SetLastError(dos_err_to_win32(err));
+        return 0u;
+    }
+    return 1u;
+}
+
+u32 W32API GetFileAttributesA(const char *lpFileName)
+{
+    u32 err = 0;
+    u32 attr;
+    if (!lpFileName || !w32s_boot.win16 || !w32s_boot.win16->file_attr) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return INVALID_HANDLE_VAL;
+    }
+    attr = w32s_boot.win16->file_attr(lpFileName, 0u, 0u, &err);
+    if (err) {
+        SetLastError(dos_err_to_win32(err));
+        return INVALID_HANDLE_VAL;
+    }
+    return attr ? attr : FILE_ATTRIBUTE_NORMAL;
+}
+
+u32 W32API CloseHandle(u32 hObject)
+{
+    struct w32_handle *e = handle_get(hObject);
+    if (!e) {
+        SetLastError(ERROR_INVALID_HANDLE);
+        return 0u;
+    }
+    handle_close_entry(e);
+    return 1u;
+}
+
+u32 W32API DuplicateHandle(u32 hSourceProcessHandle, u32 hSourceHandle,
+                           u32 hTargetProcessHandle, u32 *lpTargetHandle,
+                           u32 dwDesiredAccess, u32 bInheritHandle, u32 dwOptions)
+{
+    struct w32_handle *e = handle_get(hSourceHandle);
+    u32 nh = 0;
+    u32 pid = w32s_cur_proc ? w32s_cur_proc->pid : 0;
+
+    (void)hSourceProcessHandle;
+    (void)hTargetProcessHandle;
+    (void)dwDesiredAccess;
+    (void)bInheritHandle;
+    if (!e || !lpTargetHandle) {
+        SetLastError(ERROR_INVALID_HANDLE);
+        return 0u;
+    }
+    if (e->kind == HND_FILE) {
+        u32 err = 0, dup_dos;
+        if (!w32s_boot.win16 || !w32s_boot.win16->file_dup) {
+            SetLastError(ERROR_NOT_SUPPORTED);
+            return 0u;
+        }
+        dup_dos = w32s_boot.win16->file_dup(e->dos_h, &err);
+        if (dup_dos == INVALID_HANDLE_VAL || err) {
+            SetLastError(dos_err_to_win32(err));
+            return 0u;
+        }
+        nh = handle_alloc(HND_FILE, pid, dup_dos, e->access, NULL);
+    } else if (e->kind == HND_MAPPING && e->map) {
+        nh = handle_alloc(HND_MAPPING, pid, 0u, e->access, e->map);
+        if (nh)
+            e->map->refcount++;
+    }
+    if (!nh) {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return 0u;
+    }
+    *lpTargetHandle = nh;
+    if (dwOptions & 1u) /* DUPLICATE_CLOSE_SOURCE */
+        handle_close_entry(e);
+    return 1u;
+}
+
+u32 W32API GetStdHandle(u32 nStdHandle)
+{
+    if (!w32s_cur_proc)
+        return INVALID_HANDLE_VAL;
+    if (nStdHandle == STD_INPUT_HANDLE)  return w32s_cur_proc->std_in;
+    if (nStdHandle == STD_OUTPUT_HANDLE) return w32s_cur_proc->std_out;
+    if (nStdHandle == STD_ERROR_HANDLE)  return w32s_cur_proc->std_err;
+    SetLastError(ERROR_INVALID_HANDLE);
+    return INVALID_HANDLE_VAL;
+}
+
+u32 W32API SetStdHandle(u32 nStdHandle, u32 hHandle)
+{
+    if (!w32s_cur_proc)
+        return 0u;
+    if (nStdHandle == STD_INPUT_HANDLE)       w32s_cur_proc->std_in  = hHandle;
+    else if (nStdHandle == STD_OUTPUT_HANDLE) w32s_cur_proc->std_out = hHandle;
+    else if (nStdHandle == STD_ERROR_HANDLE)  w32s_cur_proc->std_err = hHandle;
+    else {
+        SetLastError(ERROR_INVALID_HANDLE);
+        return 0u;
+    }
+    return 1u;
+}
+
+/* ---- Process lifecycle (W32S_RunProcess, ExitProcess) ---- */
+
+static void destroy_process_obj(struct w32_process *p)
+{
+    struct w32_process **pp;
+    for (pp = &proc_head; *pp; pp = &(*pp)->next) {
+        if (*pp == p) {
+            *pp = p->next;
+            break;
+        }
+    }
+    loader_cleanup_process(p->pid);
+    vm_cleanup_process(p->pid);
+    handle_cleanup_process(p->pid);
+    heap_cleanup_process(p);
+    if (p->cmdline)
+        sys_free(p->cmdline);
+    if (p->env_block)
+        sys_free(p->env_block);
+    if (p->tls_used)
+        sys_free(p->tls_used);
+    if (p->tls_vals)
+        sys_free(p->tls_vals);
+    sys_free(p);
+}
+
+/*
+ * W32S_RunProcess: start a Win32 executable on the current WIN32S.EXE task.
+ * UNVERIFIED: exact entry signature and parameter block passed by WIN32S16
+ * when starting a Win32 program (see w32skrnl.h).
+ */
+u32 W32API W32S_RunProcess(const struct w32s_proc_params *pp)
+{
+    struct w32_process *p;
+    struct w32_process *prev;
+    u32 rc = 0;
+
+    if (!w32s_initialized || !pp || pp->size < sizeof *pp || !pp->exe_path) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return 0u;
+    }
+    p = (struct w32_process *)sys_zalloc(sizeof *p);
+    if (!p) {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return 0u;
+    }
+    p->pid = next_pid++;
+    p->tid = p->pid;
+    p->htask16 = pp->htask16;
+    p->pdb_sel = pp->pdb_sel;
+    p->show_cmd = pp->show_cmd ? pp->show_cmd : 1u;
+    p->cmdline = sys_strdup(pp->cmdline ? pp->cmdline : pp->exe_path);
+    if (pp->env_block) {
+        const char *e = pp->env_block;
+        while (*e) {
+            while (*e) e++;
+            e++;
+        }
+        p->env_size = (u32)(e - pp->env_block) + 1u;
+        p->env_block = (char *)sys_alloc(p->env_size);
+        if (p->env_block)
+            k_memcpy(p->env_block, pp->env_block, p->env_size);
+    } else {
+        p->env_size = 2u;
+        p->env_block = (char *)sys_zalloc(2u);
+    }
+    if (!p->cmdline || !p->env_block) {
+        if (p->cmdline) sys_free(p->cmdline);
+        if (p->env_block) sys_free(p->env_block);
+        sys_free(p);
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return 0u;
+    }
+
+    p->tib.ExceptionList = (struct w32_seh_frame *)0xFFFFFFFFu;
+    p->tib.StackBase = pp->stack_base;
+    p->tib.StackLimit = pp->stack_limit;
+    p->tib.Self = &p->tib;
+
+    p->std_in  = handle_alloc(HND_STD, p->pid, 0u, GENERIC_READ,  NULL);
+    p->std_out = handle_alloc(HND_STD, p->pid, 1u, GENERIC_WRITE, NULL);
+    p->std_err = handle_alloc(HND_STD, p->pid, 2u, GENERIC_WRITE, NULL);
+
+    p->next = proc_head;
+    proc_head = p;
+    prev = w32s_cur_proc;
+    w32s_cur_proc = p;
+
+    /* Initialize FS:[0] SEH chain end sentinel if FS selector is active. */
+    if (w32s_get_fs() != 0)
+        w32s_fs_set(0u, 0xFFFFFFFFu);
+
+    /* Notify W32S.386 once at process start (1Fh, observed in 12.20). */
+    vxd_process_start((u32)p);
+
+    p->process_heap = HeapCreate(0u, ALLOC_GRAN, 0u);
+    if (!p->process_heap) {
+        w32s_cur_proc = prev;
+        destroy_process_obj(p);
+        return 0u;
+    }
+
+    p->exe_mod = loader_load_pe(pp->exe_path, 1);
+    if (!p->exe_mod || !p->exe_mod->entry) {
+        w32s_cur_proc = prev;
+        destroy_process_obj(p);
+        return 0u;
+    }
+
+    rc = w32s_call_exe_entry(p->exe_mod->entry);
+    ExitProcess(rc);
+    return 1u;
+}
+
+void W32API ExitProcess(u32 uExitCode)
+{
+    struct w32_process *p = w32s_cur_proc;
+
+    if (p) {
+        w32s_cur_proc = p->next;
+        destroy_process_obj(p);
+    }
+    /* Observed on Windows 3.1 (12.20): function 0Bh at a process's end,
+     * and when the last Win32 process ends, 01h with all 0. */
+    if (!proc_head)
+        W32S_Shutdown();
+    else
+        vxd_process_end();
+
+    if (w32s_boot.win16 && w32s_boot.win16->exit_task)
+        w32s_boot.win16->exit_task(uExitCode);
+    for (;;)
+        ;
+}
+
+u32 W32API TerminateProcess(u32 hProcess, u32 uExitCode)
+{
+    if (hProcess == INVALID_HANDLE_VAL ||
+        (w32s_cur_proc && hProcess == w32s_cur_proc->pid)) {
+        ExitProcess(uExitCode);
+    }
+    SetLastError(ERROR_INVALID_HANDLE);
+    return 0u;
+}
+
+/* ---- Version, command line, environment, directories, time ---- */
+
+char *W32API GetCommandLineA(void)
+{
+    static char empty[] = "";
+    return (w32s_cur_proc && w32s_cur_proc->cmdline) ? w32s_cur_proc->cmdline : empty;
+}
+
+void W32API GetStartupInfoA(struct w32_startup_info *lpStartupInfo)
+{
+    if (!lpStartupInfo)
+        return;
+    k_memset(lpStartupInfo, 0, sizeof *lpStartupInfo);
+    lpStartupInfo->cb = sizeof *lpStartupInfo;
+    lpStartupInfo->dwFlags = 1u; /* STARTF_USESHOWWINDOW */
+    lpStartupInfo->wShowWindow = w32s_cur_proc ? w32s_cur_proc->show_cmd : 1u;
+    lpStartupInfo->lpTitle = (w32s_cur_proc && w32s_cur_proc->exe_mod)
+                             ? w32s_cur_proc->exe_mod->path : NULL;
+}
+
+/*
+ * GetVersion: observed under Win32s 1.30c on Windows 3.1 (W32T, W32M,
+ * ARCHITECTURE.md 9.8) to return 80AC0A03h:
+ *   bit 31 = 1 (Win32s), bits 16..30 = 00ACh (build 172 = 1.30c),
+ *   low word = 0A03h (Windows 3.10 from 16-bit KERNEL GetVersion).
+ */
+u32 W32API GetVersion(void)
+{
+    u32 w16ver = 0x0A03u;
+    if (w32s_boot.win16 && w32s_boot.win16->get_version)
+        w16ver = w32s_boot.win16->get_version() & 0xFFFFu;
+    return 0x80AC0000u | w16ver;
+}
+
+u32 W32API GetVersionExA(struct w32_osversion_info *lpVersionInfo)
+{
+    u32 v;
+    if (!lpVersionInfo || lpVersionInfo->dwOSVersionInfoSize < sizeof *lpVersionInfo) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return 0u;
+    }
+    v = GetVersion();
+    lpVersionInfo->dwMajorVersion = v & 0xFFu;
+    lpVersionInfo->dwMinorVersion = (v >> 8) & 0xFFu;
+    lpVersionInfo->dwBuildNumber  = (v >> 16) & 0x7FFFu;
+    lpVersionInfo->dwPlatformId   = 0u; /* VER_PLATFORM_WIN32s */
+    lpVersionInfo->szCSDVersion[0] = 0;
+    return 1u;
+}
+
+u32 W32API GetCurrentProcess(void)   { return 0xFFFFFFFFu; }
+u32 W32API GetCurrentProcessId(void) { return w32s_cur_proc ? w32s_cur_proc->pid : 1u; }
+u32 W32API GetCurrentThread(void)    { return 0xFFFFFFFEu; }
+u32 W32API GetCurrentThreadId(void)  { return w32s_cur_proc ? w32s_cur_proc->tid : 1u; }
+
+u32 W32API GetTickCount(void)
+{
+    if (w32s_boot.win16 && w32s_boot.win16->get_tick_count)
+        return w32s_boot.win16->get_tick_count();
+    return 0u;
+}
+
+void W32API Sleep(u32 dwMilliseconds)
+{
+    u32 start = GetTickCount();
+    if (!w32s_boot.win16 || !w32s_boot.win16->yield)
+        return;
+    if (!dwMilliseconds) {
+        w32s_boot.win16->yield();
+        return;
+    }
+    while (GetTickCount() - start < dwMilliseconds)
+        w32s_boot.win16->yield();
+}
+
+u32 W32API SetErrorMode(u32 uMode)
+{
+    u32 old = w32s_cur_proc ? w32s_cur_proc->error_mode : 0u;
+    if (w32s_cur_proc)
+        w32s_cur_proc->error_mode = uMode;
+    return old;
+}
+
+u32 W32API GetWindowsDirectoryA(char *lpBuffer, u32 uSize)
+{
+    if (!w32s_boot.win16 || !w32s_boot.win16->get_win_dir)
+        return 0u;
+    return w32s_boot.win16->get_win_dir(lpBuffer, uSize);
+}
+
+u32 W32API GetSystemDirectoryA(char *lpBuffer, u32 uSize)
+{
+    if (!w32s_boot.win16 || !w32s_boot.win16->get_sys_dir)
+        return 0u;
+    return w32s_boot.win16->get_sys_dir(lpBuffer, uSize);
+}
+
+u32 W32API GetCurrentDirectoryA(u32 nBufferLength, char *lpBuffer)
+{
+    if (!w32s_boot.win16 || !w32s_boot.win16->get_cur_dir)
+        return 0u;
+    return w32s_boot.win16->get_cur_dir(lpBuffer, nBufferLength);
+}
+
+u32 W32API SetCurrentDirectoryA(const char *lpPathName)
+{
+    if (!lpPathName || !w32s_boot.win16 || !w32s_boot.win16->set_cur_dir) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return 0u;
+    }
+    return w32s_boot.win16->set_cur_dir(lpPathName);
+}
+
+char *W32API GetEnvironmentStringsA(void)
+{
+    static char empty[2] = { 0, 0 };
+    return (w32s_cur_proc && w32s_cur_proc->env_block) ? w32s_cur_proc->env_block : empty;
+}
+
+char *W32API GetEnvironmentStrings(void)
+{
+    return GetEnvironmentStringsA();
+}
+
+u32 W32API FreeEnvironmentStringsA(char *lpszEnvironmentBlock)
+{
+    (void)lpszEnvironmentBlock;
+    return 1u;
+}
+
+u32 W32API GetEnvironmentVariableA(const char *lpName, char *lpBuffer, u32 nSize)
+{
+    const char *e;
+    u32 nlen;
+
+    if (!lpName || !lpName[0]) {
+        SetLastError(ERROR_ENVVAR_NOT_FOUND);
+        return 0u;
+    }
+    e = GetEnvironmentStringsA();
+    nlen = k_strlen(lpName);
+    while (*e) {
+        if (k_strnicmp(e, lpName, nlen) == 0 && e[nlen] == '=') {
+            const char *val = e + nlen + 1u;
+            u32 vlen = k_strlen(val);
+            if (!lpBuffer || nSize < vlen + 1u)
+                return vlen + 1u;
+            k_memcpy(lpBuffer, val, vlen + 1u);
+            return vlen;
+        }
+        while (*e) e++;
+        e++;
+    }
+    SetLastError(ERROR_ENVVAR_NOT_FOUND);
+    return 0u;
+}
+
+/* ---- Thread-Local Storage (growable, zero-one-infinity) ---- */
+
+static int tls_grow(struct w32_process *p)
+{
+    u32 ncap = p->tls_cap ? p->tls_cap * 2u : 64u;
+    u8 *nu = (u8 *)sys_zalloc(ncap);
+    void **nv = (void **)sys_zalloc(ncap * sizeof(void *));
+    if (!nu || !nv) {
+        if (nu) sys_free(nu);
+        if (nv) sys_free(nv);
+        return 0;
+    }
+    if (p->tls_used) {
+        k_memcpy(nu, p->tls_used, p->tls_cap);
+        sys_free(p->tls_used);
+    }
+    if (p->tls_vals) {
+        k_memcpy(nv, p->tls_vals, p->tls_cap * sizeof(void *));
+        sys_free(p->tls_vals);
+    }
+    p->tls_used = nu;
+    p->tls_vals = nv;
+    p->tls_cap = ncap;
+    p->tib.TlsArray = nv;
+    return 1;
+}
+
+u32 W32API TlsAlloc(void)
+{
+    struct w32_process *p = w32s_cur_proc;
+    u32 i;
+    if (!p) {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return TLS_OUT_OF_INDEXES;
+    }
+    for (i = 0; i < p->tls_cap; i++)
+        if (!p->tls_used[i])
+            break;
+    if (i == p->tls_cap && !tls_grow(p)) {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return TLS_OUT_OF_INDEXES;
+    }
+    p->tls_used[i] = 1u;
+    p->tls_vals[i] = NULL;
+    return i;
+}
+
+u32 W32API TlsFree(u32 dwTlsIndex)
+{
+    struct w32_process *p = w32s_cur_proc;
+    if (!p || dwTlsIndex >= p->tls_cap || !p->tls_used[dwTlsIndex]) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return 0u;
+    }
+    p->tls_used[dwTlsIndex] = 0u;
+    p->tls_vals[dwTlsIndex] = NULL;
+    return 1u;
+}
+
+void *W32API TlsGetValue(u32 dwTlsIndex)
+{
+    struct w32_process *p = w32s_cur_proc;
+    if (!p || dwTlsIndex >= p->tls_cap || !p->tls_used[dwTlsIndex]) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return NULL;
+    }
+    SetLastError(ERROR_SUCCESS);
+    return p->tls_vals[dwTlsIndex];
+}
+
+u32 W32API TlsSetValue(u32 dwTlsIndex, void *lpTlsValue)
+{
+    struct w32_process *p = w32s_cur_proc;
+    if (!p || dwTlsIndex >= p->tls_cap || !p->tls_used[dwTlsIndex]) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return 0u;
+    }
+    p->tls_vals[dwTlsIndex] = lpTlsValue;
+    return 1u;
+}
+
+/* ---- Critical sections and Interlocked operations (single-threaded Win32s) ---- */
+
+void W32API InitializeCriticalSection(struct w32_crit_sec *cs)
+{
+    if (!cs)
+        return;
+    k_memset(cs, 0, sizeof *cs);
+    cs->LockCount = -1;
+}
+
+void W32API DeleteCriticalSection(struct w32_crit_sec *cs)
+{
+    if (!cs)
+        return;
+    k_memset(cs, 0, sizeof *cs);
+}
+
+void W32API EnterCriticalSection(struct w32_crit_sec *cs)
+{
+    if (!cs)
+        return;
+    cs->LockCount++;
+    cs->RecursionCount++;
+    cs->OwningThread = GetCurrentThreadId();
+}
+
+void W32API LeaveCriticalSection(struct w32_crit_sec *cs)
+{
+    if (!cs)
+        return;
+    if (cs->RecursionCount > 0)
+        cs->RecursionCount--;
+    if (cs->RecursionCount == 0)
+        cs->OwningThread = 0u;
+    cs->LockCount--;
+}
+
+s32 W32API InterlockedIncrement(volatile s32 *lpAddend)
+{
+    return w32s_interlocked_inc(lpAddend);
+}
+
+s32 W32API InterlockedDecrement(volatile s32 *lpAddend)
+{
+    return w32s_interlocked_dec(lpAddend);
+}
+
+s32 W32API InterlockedExchange(volatile s32 *Target, s32 Value)
+{
+    return w32s_interlocked_xchg(Target, Value);
+}
+
+/* ---- Debugging & fatal exit ---- */
+
+void W32API OutputDebugStringA(const char *lpOutputString)
+{
+    if (lpOutputString && w32s_boot.win16 && w32s_boot.win16->output_debug_string)
+        w32s_boot.win16->output_debug_string(lpOutputString);
+}
+
+void W32API DebugBreak(void)
+{
+    w32s_debug_break();
+}
+
+void W32API FatalAppExitA(u32 uAction, const char *lpMessageText)
+{
+    const char *msg = (lpMessageText && lpMessageText[0])
+                      ? lpMessageText : "w16: fatal application exit";
+    (void)uAction;
+    if (w32s_boot.win16 && w32s_boot.win16->fatal_app_exit)
+        w32s_boot.win16->fatal_app_exit(msg);
+    ExitProcess(1u);
+}
+
+/* ---- Win32 string and code-page conversion helpers ---- */
+
+s32 W32API lstrlenA(const char *lpString)
+{
+    return (s32)k_strlen(lpString);
+}
+
+char *W32API lstrcpyA(char *lpString1, const char *lpString2)
+{
+    if (!lpString1 || !lpString2)
+        return NULL;
+    return k_strcpy(lpString1, lpString2);
+}
+
+char *W32API lstrcpynA(char *lpString1, const char *lpString2, s32 iMaxLength)
+{
+    s32 i;
+    if (!lpString1 || !lpString2 || iMaxLength <= 0)
+        return NULL;
+    for (i = 0; i + 1 < iMaxLength && lpString2[i]; i++)
+        lpString1[i] = lpString2[i];
+    lpString1[i] = 0;
+    return lpString1;
+}
+
+char *W32API lstrcatA(char *lpString1, const char *lpString2)
+{
+    u32 n;
+    if (!lpString1 || !lpString2)
+        return NULL;
+    n = k_strlen(lpString1);
+    k_strcpy(lpString1 + n, lpString2);
+    return lpString1;
+}
+
+s32 W32API lstrcmpA(const char *lpString1, const char *lpString2)
+{
+    if (!lpString1 && !lpString2) return 0;
+    if (!lpString1) return -1;
+    if (!lpString2) return 1;
+    return (s32)k_strcmp(lpString1, lpString2);
+}
+
+s32 W32API lstrcmpiA(const char *lpString1, const char *lpString2)
+{
+    if (!lpString1 && !lpString2) return 0;
+    if (!lpString1) return -1;
+    if (!lpString2) return 1;
+    return (s32)k_stricmp(lpString1, lpString2);
+}
+
+/*
+ * UNVERIFIED: Win32s 1.30c maps NLS table files (.NLS) via W32S 0Dh/11h/13h
+ * at startup for full code-page conversion (12.20). Here we provide basic
+ * byte-to-UTF-16LE / UTF-16LE-to-byte conversion (ASCII / ISO-8859-1) until
+ * NLS table loading is wired up.
+ */
+s32 W32API MultiByteToWideChar(u32 CodePage, u32 dwFlags, const char *lpMultiByteStr,
+                               s32 cbMultiByte, u16 *lpWideCharStr, s32 cchWideChar)
+{
+    s32 len, i;
+    (void)CodePage;
+    (void)dwFlags;
+    if (!lpMultiByteStr || cbMultiByte == 0 || cchWideChar < 0) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    len = cbMultiByte < 0 ? (s32)k_strlen(lpMultiByteStr) + 1 : cbMultiByte;
+    if (cchWideChar == 0)
+        return len;
+    if (!lpWideCharStr || cchWideChar < len) {
+        SetLastError(ERROR_INSUFFICIENT_BUFFER);
+        return 0;
+    }
+    for (i = 0; i < len; i++)
+        lpWideCharStr[i] = (u16)(u8)lpMultiByteStr[i];
+    return len;
+}
+
+s32 W32API WideCharToMultiByte(u32 CodePage, u32 dwFlags, const u16 *lpWideCharStr,
+                               s32 cchWideChar, char *lpMultiByteStr, s32 cbMultiByte,
+                               const char *lpDefaultChar, u32 *lpUsedDefaultChar)
+{
+    s32 len, i;
+    char defc = (lpDefaultChar && lpDefaultChar[0]) ? lpDefaultChar[0] : '?';
+    u32 used_def = 0u;
+
+    (void)CodePage;
+    (void)dwFlags;
+    if (!lpWideCharStr || cchWideChar == 0 || cbMultiByte < 0) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    if (cchWideChar < 0) {
+        len = 0;
+        while (lpWideCharStr[len])
+            len++;
+        len++;
+    } else {
+        len = cchWideChar;
+    }
+    if (cbMultiByte == 0)
+        return len;
+    if (!lpMultiByteStr || cbMultiByte < len) {
+        SetLastError(ERROR_INSUFFICIENT_BUFFER);
+        return 0;
+    }
+    for (i = 0; i < len; i++) {
+        u16 w = lpWideCharStr[i];
+        if (w <= 0xFFu) {
+            lpMultiByteStr[i] = (char)(u8)w;
+        } else {
+            lpMultiByteStr[i] = defc;
+            used_def = 1u;
+        }
+    }
+    if (lpUsedDefaultChar)
+        *lpUsedDefaultChar = used_def;
+    return len;
+}

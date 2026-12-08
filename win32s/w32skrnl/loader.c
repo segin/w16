@@ -1,0 +1,888 @@
+/*
+ * loader.c - PE32 image loader, module table, import/export resolution and
+ * PE resource lookup for w16's W32SKRNL.DLL (win32s/w32skrnl/).
+ *
+ * Image loading follows the protocol observed with W32S.386 (ARCHITECTURE.md
+ * 12.20, win386/vxd/w32s.c):
+ *   1. Reserve SizeOfImage with W32S 06h, commit headers, read headers from file.
+ *   2. Register the image with W32S 04h (ESI = image record [1] PE header,
+ *      [3] DOS path, [5] Win32 base, [7] relocation delta).
+ *   3. Load each non-discardable section with W32S 02h (the device commits
+ *      PAGE_READWRITE, reads raw bytes from the file, and applies base
+ *      relocations using the delta from 04h).
+ *   4. Resolve PE imports (IAT writes while sections are still writable).
+ *   5. Protect sections to their PE characteristics with W32S 08h (observed:
+ *      4 then 2 for read-only sections).
+ *   6. On unload: DllMain(DLL_PROCESS_DETACH), W32S 05h, then W32S 07h
+ *      MEM_RELEASE.
+ *
+ * Loaded modules live in a linked list on the internal system heap (no fixed
+ * limit: zero-one-infinity).
+ */
+#include "w32skrnl.h"
+
+static struct w32_module *mod_head;
+static struct w32_module *krnl_mod;
+static u32 next_img_num = 1u;
+
+/* ---- path and module lookup helpers ---- */
+
+static char *path_basename(char *p)
+{
+    char *s = p;
+    char *r = p;
+    if (!p)
+        return NULL;
+    for (; *s; s++)
+        if (*s == '\\' || *s == '/' || *s == ':')
+            r = s + 1;
+    return r;
+}
+
+static int path_has_dir(const char *s)
+{
+    for (; *s; s++)
+        if (*s == '\\' || *s == '/' || *s == ':')
+            return 1;
+    return 0;
+}
+
+static int name_has_dot(const char *s)
+{
+    int dot = 0;
+    for (; *s; s++) {
+        if (*s == '.')
+            dot = 1;
+        else if (*s == '\\' || *s == '/' || *s == ':')
+            dot = 0;
+    }
+    return dot;
+}
+
+/* Match a module name with or without a ".DLL" / ".EXE" suffix. */
+static int mod_name_matches(const struct w32_module *m, const char *query)
+{
+    u32 qlen;
+    if (!m || !query || !query[0])
+        return 0;
+    if (m->path && k_stricmp(m->path, query) == 0)
+        return 1;
+    if (!m->name)
+        return 0;
+    if (k_stricmp(m->name, query) == 0)
+        return 1;
+    /* "FOO" matches "FOO.DLL" */
+    qlen = k_strlen(query);
+    if (!name_has_dot(query) && k_strnicmp(m->name, query, qlen) == 0 &&
+        k_stricmp(m->name + qlen, ".DLL") == 0)
+        return 1;
+    return 0;
+}
+
+static struct w32_module *find_mod_by_name(const char *name)
+{
+    struct w32_module *m;
+    for (m = mod_head; m; m = m->next)
+        if (mod_name_matches(m, name))
+            return m;
+    /*
+     * UNVERIFIED: in Win32s 1.30c, KERNEL32.DLL is a thin stub or alias
+     * whose exports resolve to W32SKRNL.DLL. If no separate KERNEL32.DLL
+     * image is loaded, map "KERNEL32" / "KERNEL32.DLL" directly to W32SKRNL.
+     * Observing KERNEL32.DLL's load (or absence of 04h for it) under VXY on
+     * Windows 3.1 would settle whether Win32s loads a separate PE stub.
+     */
+    if (krnl_mod &&
+        (k_stricmp(name, "KERNEL32") == 0 || k_stricmp(name, "KERNEL32.DLL") == 0))
+        return krnl_mod;
+    return NULL;
+}
+
+static struct w32_module *find_mod_by_base(u32 base)
+{
+    struct w32_module *m;
+    for (m = mod_head; m; m = m->next)
+        if (m->base == base)
+            return m;
+    return NULL;
+}
+
+static int join_path(char *out, u32 cap, const char *dir, const char *name, const char *ext)
+{
+    u32 n = 0;
+    u32 i;
+    if (dir && dir[0]) {
+        for (i = 0; dir[i]; i++) {
+            if (n + 1u >= cap)
+                return 0;
+            out[n++] = dir[i];
+        }
+        if (n && out[n - 1u] != '\\' && out[n - 1u] != '/' && out[n - 1u] != ':') {
+            if (n + 1u >= cap)
+                return 0;
+            out[n++] = '\\';
+        }
+    }
+    for (i = 0; name[i]; i++) {
+        if (n + 1u >= cap)
+            return 0;
+        out[n++] = name[i];
+    }
+    if (ext) {
+        for (i = 0; ext[i]; i++) {
+            if (n + 1u >= cap)
+                return 0;
+            out[n++] = ext[i];
+        }
+    }
+    out[n] = 0;
+    return 1;
+}
+
+static int file_exists_open(const char *path, u32 *out_dos_h)
+{
+    u32 err = 0;
+    u32 h;
+    if (!w32s_boot.win16 || !w32s_boot.win16->file_open)
+        return 0;
+    h = w32s_boot.win16->file_open(path, 0u, &err);
+    if (h == INVALID_HANDLE_VAL)
+        return 0;
+    *out_dos_h = h;
+    return 1;
+}
+
+/* Locate a DLL file along the Win32/Win32s search path:
+ * EXE directory, current directory, <sysdir>\WIN32S, <sysdir>, <windir>. */
+static int open_dll_search(const char *name, char *found, u32 cap, u32 *out_dos_h)
+{
+    const char *ext = name_has_dot(name) ? NULL : ".DLL";
+    char dir[260];
+    char w32dir[260];
+
+    if (path_has_dir(name))
+        return join_path(found, cap, NULL, name, ext) && file_exists_open(found, out_dos_h);
+
+    /* 1. Current EXE's directory */
+    if (w32s_cur_proc && w32s_cur_proc->exe_mod && w32s_cur_proc->exe_mod->path) {
+        const char *ep = w32s_cur_proc->exe_mod->path;
+        u32 i, cut = 0;
+        for (i = 0; ep[i] && i + 1u < sizeof dir; i++) {
+            dir[i] = ep[i];
+            if (ep[i] == '\\' || ep[i] == '/')
+                cut = i;
+        }
+        if (cut == 2u && dir[1] == ':')
+            cut = 3u;
+        dir[cut] = 0;
+        if (dir[0] && join_path(found, cap, dir, name, ext) &&
+            file_exists_open(found, out_dos_h))
+            return 1;
+    }
+
+    /* 2. Current directory */
+    if (join_path(found, cap, NULL, name, ext) && file_exists_open(found, out_dos_h))
+        return 1;
+
+    /* 3 & 4. <sysdir>\WIN32S and <sysdir> */
+    if (w32s_boot.win16 && w32s_boot.win16->get_sys_dir &&
+        w32s_boot.win16->get_sys_dir(dir, sizeof dir) > 0) {
+        if (join_path(w32dir, sizeof w32dir, dir, "WIN32S", NULL) &&
+            join_path(found, cap, w32dir, name, ext) &&
+            file_exists_open(found, out_dos_h))
+            return 1;
+        if (join_path(found, cap, dir, name, ext) &&
+            file_exists_open(found, out_dos_h))
+            return 1;
+    }
+
+    /* 5. <windir> */
+    if (w32s_boot.win16 && w32s_boot.win16->get_win_dir &&
+        w32s_boot.win16->get_win_dir(dir, sizeof dir) > 0) {
+        if (join_path(found, cap, dir, name, ext) &&
+            file_exists_open(found, out_dos_h))
+            return 1;
+    }
+    return 0;
+}
+
+static int dos_read_exact(u32 dos_h, void *buf, u32 len)
+{
+    u8 *p = (u8 *)buf;
+    while (len) {
+        u32 chunk = len > 0x8000u ? 0x8000u : len;
+        u32 err = 0;
+        u32 got = w32s_boot.win16->file_read(dos_h, p, chunk, &err);
+        if (err || got != chunk)
+            return 0;
+        p += got;
+        len -= got;
+    }
+    return 1;
+}
+
+static u32 pe_sec_to_protect(u32 ch)
+{
+    int x = (ch & PE_SCN_MEM_EXECUTE) != 0;
+    int r = (ch & PE_SCN_MEM_READ) != 0;
+    int w = (ch & PE_SCN_MEM_WRITE) != 0;
+
+    if (x) {
+        if (w) return PAGE_EXECUTE_READWRITE;
+        if (r) return PAGE_EXECUTE_READ;
+        return PAGE_EXECUTE;
+    }
+    if (w) return PAGE_READWRITE;
+    if (r) return PAGE_READONLY;
+    return PAGE_NOACCESS;
+}
+
+/* ---- Module list initialization ---- */
+
+void loader_init(u32 krnl_base)
+{
+    struct w32_module *m;
+
+    if (krnl_mod)
+        return;
+    m = (struct w32_module *)sys_zalloc(sizeof *m);
+    if (!m)
+        return;
+    m->base = krnl_base;
+    if (krnl_base) {
+        const struct pe_dos_hdr *dos = (const struct pe_dos_hdr *)krnl_base;
+        if (dos->e_magic == 0x5A4Du) {
+            const struct pe_nt_hdrs *nt = (const struct pe_nt_hdrs *)(krnl_base + dos->e_lfanew);
+            if (nt->Signature == 0x00004550u)
+                m->size = nt->OptionalHeader.SizeOfImage;
+        }
+    }
+    m->is_dll = 1u;
+    m->refcount = 1u;
+    m->path = sys_strdup("W32SKRNL.DLL");
+    m->name = path_basename(m->path);
+    m->next = mod_head;
+    mod_head = m;
+    krnl_mod = m;
+}
+
+/* ---- Import resolution ---- */
+
+static int resolve_imports(struct w32_module *m, const struct pe_nt_hdrs *nt)
+{
+    u32 imp_rva, imp_sz;
+    const struct pe_import_desc *desc;
+
+    if (nt->OptionalHeader.NumberOfRvaAndSizes <= PE_DIR_IMPORT)
+        return 1;
+    imp_rva = nt->OptionalHeader.DataDirectory[PE_DIR_IMPORT].VirtualAddress;
+    imp_sz  = nt->OptionalHeader.DataDirectory[PE_DIR_IMPORT].Size;
+    if (!imp_rva || !imp_sz)
+        return 1;
+
+    desc = (const struct pe_import_desc *)(m->base + imp_rva);
+    while (desc->Name || desc->FirstThunk) {
+        const char *dll_name;
+        u32 hdep;
+        const u32 *lookup;
+        u32 *iat;
+
+        if (!desc->Name || !desc->FirstThunk) {
+            desc++;
+            continue;
+        }
+        dll_name = (const char *)(m->base + desc->Name);
+        hdep = LoadLibraryA(dll_name);
+        if (!hdep) {
+            SetLastError(ERROR_MOD_NOT_FOUND);
+            return 0;
+        }
+        lookup = (const u32 *)(m->base + (desc->OriginalFirstThunk ? desc->OriginalFirstThunk
+                                                                   : desc->FirstThunk));
+        iat = (u32 *)(m->base + desc->FirstThunk);
+        while (*lookup) {
+            u32 entry = *lookup;
+            void *fn;
+            if (entry & 0x80000000u)
+                fn = GetProcAddress(hdep, (const char *)(entry & 0xFFFFu));
+            else
+                fn = GetProcAddress(hdep, (const char *)(m->base + entry + 2u));
+            if (!fn) {
+                SetLastError(ERROR_PROC_NOT_FOUND);
+                return 0;
+            }
+            *iat = (u32)fn;
+            lookup++;
+            iat++;
+        }
+        desc++;
+    }
+    return 1;
+}
+
+/* ---- Unloading a module ---- */
+
+static void unload_module_obj(struct w32_module *m, int call_detach)
+{
+    struct w32_module **pp;
+    u32 ok = 0;
+
+    if (!m || m == krnl_mod)
+        return;
+    if (call_detach && m->is_dll && m->entry)
+        w32s_call_dllmain(m->entry, m->base, DLL_PROCESS_DETACH, 0u);
+    if (m->hinst16 && w32s_boot.win16 && w32s_boot.win16->unregister_dll16)
+        w32s_boot.win16->unregister_dll16(m->hinst16);
+    for (pp = &mod_head; *pp; pp = &(*pp)->next) {
+        if (*pp == m) {
+            *pp = m->next;
+            break;
+        }
+    }
+    if (m->vxd_handle)
+        vxd_unload_image(W32_TO_LIN(m->base), m->base, m->img_num);
+    if (m->base)
+        vxd_virtual_free(W32_TO_LIN(m->base), 0u, MEM_RELEASE, &ok);
+    if (m->path)
+        sys_free(m->path);
+    sys_free(m);
+}
+
+/* ---- Loading a PE32 image ---- */
+
+struct w32_module *loader_load_pe(const char *path, int is_exe)
+{
+    char full[260];
+    u32 dos_h = INVALID_HANDLE_VAL;
+    u32 err = 0;
+    struct pe_dos_hdr dos;
+    struct pe_nt_hdrs nt;
+    u32 lin_base = 0;
+    u32 w32_base = 0;
+    u32 hdr_lin = 0;
+    u32 st;
+    struct w32_module *m = NULL;
+    const struct pe_nt_hdrs *loaded_nt;
+    const struct pe_sec_hdr *sec;
+    u16 i, nsec;
+
+    if (!path || !path[0]) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return NULL;
+    }
+    if (!is_exe) {
+        struct w32_module *existing = find_mod_by_name(path);
+        if (existing) {
+            existing->refcount++;
+            return existing;
+        }
+        if (!open_dll_search(path, full, sizeof full, &dos_h)) {
+            SetLastError(ERROR_MOD_NOT_FOUND);
+            return NULL;
+        }
+    } else {
+        if (!join_path(full, sizeof full, NULL, path, NULL) ||
+            !file_exists_open(full, &dos_h)) {
+            SetLastError(ERROR_FILE_NOT_FOUND);
+            return NULL;
+        }
+    }
+
+    if (!dos_read_exact(dos_h, &dos, sizeof dos) || dos.e_magic != 0x5A4Du) {
+        w32s_boot.win16->file_close(dos_h, &err);
+        SetLastError(ERROR_BAD_FORMAT);
+        return NULL;
+    }
+    w32s_boot.win16->file_seek(dos_h, (s32)dos.e_lfanew, FILE_BEGIN, &err);
+    if (err || !dos_read_exact(dos_h, &nt, sizeof nt) ||
+        nt.Signature != 0x00004550u ||
+        nt.FileHeader.Machine != 0x014Cu ||
+        nt.OptionalHeader.Magic != 0x010Bu ||
+        nt.OptionalHeader.SizeOfImage == 0 ||
+        nt.OptionalHeader.SizeOfHeaders == 0 ||
+        nt.OptionalHeader.SizeOfHeaders > nt.OptionalHeader.SizeOfImage) {
+        w32s_boot.win16->file_close(dos_h, &err);
+        SetLastError(ERROR_BAD_FORMAT);
+        return NULL;
+    }
+
+    /* Reserve SizeOfImage: try preferred ImageBase if inside Win32 arena,
+     * else let W32S.386 choose an address (06h). */
+    if (nt.OptionalHeader.ImageBase >= LIN_TO_W32(w32s_boot.arena_base) &&
+        nt.OptionalHeader.ImageBase + nt.OptionalHeader.SizeOfImage > nt.OptionalHeader.ImageBase &&
+        nt.OptionalHeader.ImageBase + nt.OptionalHeader.SizeOfImage <= 0xC0000000u) {
+        st = vxd_virtual_alloc(W32_TO_LIN(nt.OptionalHeader.ImageBase),
+                               nt.OptionalHeader.SizeOfImage,
+                               MEM_RESERVE, PAGE_NOACCESS, &lin_base);
+        if (st != STATUS_SUCCESS)
+            lin_base = 0;
+    }
+    if (!lin_base) {
+        st = vxd_virtual_alloc(0u, nt.OptionalHeader.SizeOfImage,
+                               MEM_RESERVE, PAGE_NOACCESS, &lin_base);
+        if (st != STATUS_SUCCESS || !lin_base) {
+            w32s_boot.win16->file_close(dos_h, &err);
+            SetLastError(ntstatus_to_win32(st ? st : STATUS_NO_MEMORY));
+            return NULL;
+        }
+    }
+    w32_base = LIN_TO_W32(lin_base);
+
+    /* Commit and read the PE headers into the image base. */
+    st = vxd_virtual_alloc(lin_base, nt.OptionalHeader.SizeOfHeaders,
+                           MEM_COMMIT, PAGE_READWRITE, &hdr_lin);
+    if (st != STATUS_SUCCESS) {
+        u32 ok = 0;
+        vxd_virtual_free(lin_base, 0u, MEM_RELEASE, &ok);
+        w32s_boot.win16->file_close(dos_h, &err);
+        SetLastError(ntstatus_to_win32(st));
+        return NULL;
+    }
+    w32s_boot.win16->file_seek(dos_h, 0, FILE_BEGIN, &err);
+    if (err || !dos_read_exact(dos_h, (void *)w32_base, nt.OptionalHeader.SizeOfHeaders)) {
+        u32 ok = 0;
+        vxd_virtual_free(lin_base, 0u, MEM_RELEASE, &ok);
+        w32s_boot.win16->file_close(dos_h, &err);
+        SetLastError(ERROR_BAD_FORMAT);
+        return NULL;
+    }
+    w32s_boot.win16->file_close(dos_h, &err);
+    dos_h = INVALID_HANDLE_VAL;
+
+    m = (struct w32_module *)sys_zalloc(sizeof *m);
+    if (!m) {
+        u32 ok = 0;
+        vxd_virtual_free(lin_base, 0u, MEM_RELEASE, &ok);
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return NULL;
+    }
+    m->base = w32_base;
+    m->size = nt.OptionalHeader.SizeOfImage;
+    m->entry = nt.OptionalHeader.AddressOfEntryPoint
+               ? (w32_base + nt.OptionalHeader.AddressOfEntryPoint) : 0u;
+    m->img_num = next_img_num++;
+    m->refcount = 1u;
+    m->is_dll = !is_exe;
+    m->owner_pid = (is_exe && w32s_cur_proc) ? w32s_cur_proc->pid : 0u;
+    m->path = sys_strdup(full);
+    if (!m->path) {
+        u32 ok = 0;
+        vxd_virtual_free(lin_base, 0u, MEM_RELEASE, &ok);
+        sys_free(m);
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return NULL;
+    }
+    m->name = path_basename(m->path);
+
+    /* Register image with W32S.386 function 04h (12.20, win386/vxd/w32s.c):
+     *   rec[1] = Win32 ptr to "PE\0\0" header
+     *   rec[3] = Win32 ptr to DOS file path
+     *   rec[5] = Win32 load base
+     *   rec[7] = delta (load base - preferred ImageBase) */
+    m->rec[1] = w32_base + dos.e_lfanew;
+    m->rec[3] = (u32)m->path;
+    m->rec[5] = w32_base;
+    m->rec[7] = w32_base - nt.OptionalHeader.ImageBase;
+    m->vxd_handle = vxd_register_image(m->rec, m->rec[1], m->img_num,
+                                       w32s_cur_proc ? (u32)w32s_cur_proc : 0u);
+    if (!m->vxd_handle) {
+        unload_module_obj(m, 0);
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return NULL;
+    }
+
+    /* Link before loading dependencies so circular imports find this module. */
+    m->next = mod_head;
+    mod_head = m;
+
+    /* Load and relocate each non-discardable section via W32S.386 function 02h. */
+    loaded_nt = (const struct pe_nt_hdrs *)(w32_base + dos.e_lfanew);
+    nsec = loaded_nt->FileHeader.NumberOfSections;
+    sec = (const struct pe_sec_hdr *)((u32)loaded_nt + 0x18u +
+                                      loaded_nt->FileHeader.SizeOfOptionalHeader);
+    for (i = 0; i < nsec; i++) {
+        u32 vsz;
+        if (sec[i].Characteristics & PE_SCN_DISCARDABLE)
+            continue;
+        vsz = sec[i].VirtualSize ? sec[i].VirtualSize : sec[i].SizeOfRawData;
+        if (!vsz && !sec[i].SizeOfRawData)
+            continue;
+        if (!vxd_load_section(W32_TO_LIN(w32_base + sec[i].VirtualAddress),
+                              vsz, sec[i].SizeOfRawData, (u32)&sec[i])) {
+            unload_module_obj(m, 0);
+            SetLastError(ERROR_BAD_FORMAT);
+            return NULL;
+        }
+    }
+
+    /* Resolve PE imports while sections are still writable (02h committed 04h). */
+    if (!resolve_imports(m, loaded_nt)) {
+        unload_module_obj(m, 0);
+        return NULL;
+    }
+
+    /* Apply final PE section protections via W32S.386 function 08h
+     * (observed in 12.20: VirtualProtect 4 then 2 for read-only sections). */
+    for (i = 0; i < nsec; i++) {
+        u32 vsz, old_p = 0, ok = 0;
+        if (sec[i].Characteristics & PE_SCN_DISCARDABLE)
+            continue;
+        vsz = sec[i].VirtualSize ? sec[i].VirtualSize : sec[i].SizeOfRawData;
+        if (!vsz)
+            continue;
+        vxd_virtual_protect(W32_TO_LIN(w32_base + sec[i].VirtualAddress),
+                            vsz, pe_sec_to_protect(sec[i].Characteristics),
+                            &old_p, &ok);
+    }
+    /* Protect PE headers read-only as well. */
+    {
+        u32 old_p = 0, ok = 0;
+        vxd_virtual_protect(lin_base, loaded_nt->OptionalHeader.SizeOfHeaders,
+                            PAGE_READONLY, &old_p, &ok);
+    }
+
+    /* For a Win32 DLL, notify WIN32S16 to build its synthetic 16-bit NE module
+     * table (TK83 / 12.20) and invoke DllMain(DLL_PROCESS_ATTACH). */
+    if (!is_exe) {
+        if (w32s_boot.win16 && w32s_boot.win16->register_dll16)
+            m->hinst16 = w32s_boot.win16->register_dll16(m->name, m->base);
+        if (m->entry) {
+            if (!w32s_call_dllmain(m->entry, m->base, DLL_PROCESS_ATTACH, 0u)) {
+                unload_module_obj(m, 0);
+                SetLastError(ERROR_INVALID_FUNCTION);
+                return NULL;
+            }
+        }
+    }
+
+    return m;
+}
+
+void loader_cleanup_process(u32 pid)
+{
+    struct w32_module *m = mod_head;
+    while (m) {
+        struct w32_module *nxt = m->next;
+        if (m != krnl_mod && m->owner_pid == pid)
+            unload_module_obj(m, 1);
+        m = nxt;
+    }
+}
+
+/* ---- Exported Win32 module APIs ---- */
+
+u32 W32API GetModuleHandleA(const char *lpModuleName)
+{
+    struct w32_module *m;
+    if (!lpModuleName)
+        return (w32s_cur_proc && w32s_cur_proc->exe_mod)
+               ? w32s_cur_proc->exe_mod->base : 0u;
+    m = find_mod_by_name(lpModuleName);
+    if (!m) {
+        SetLastError(ERROR_MOD_NOT_FOUND);
+        return 0u;
+    }
+    return m->base;
+}
+
+u32 W32API GetModuleFileNameA(u32 hModule, char *lpFilename, u32 nSize)
+{
+    struct w32_module *m;
+    u32 i;
+
+    if (!lpFilename || !nSize) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return 0u;
+    }
+    if (!hModule)
+        m = w32s_cur_proc ? w32s_cur_proc->exe_mod : NULL;
+    else
+        m = find_mod_by_base(hModule);
+    if (!m || !m->path) {
+        lpFilename[0] = 0;
+        SetLastError(ERROR_MOD_NOT_FOUND);
+        return 0u;
+    }
+    for (i = 0; i + 1u < nSize && m->path[i]; i++)
+        lpFilename[i] = m->path[i];
+    lpFilename[i] = 0;
+    return i;
+}
+
+u32 W32API LoadLibraryA(const char *lpLibFileName)
+{
+    struct w32_module *m = loader_load_pe(lpLibFileName, 0);
+    return m ? m->base : 0u;
+}
+
+u32 W32API LoadLibraryExA(const char *lpLibFileName, u32 hFile, u32 dwFlags)
+{
+    (void)hFile;
+    (void)dwFlags;
+    return LoadLibraryA(lpLibFileName);
+}
+
+u32 W32API FreeLibrary(u32 hLibModule)
+{
+    struct w32_module *m = find_mod_by_base(hLibModule);
+    if (!m) {
+        SetLastError(ERROR_INVALID_HANDLE);
+        return 0u;
+    }
+    if (m == krnl_mod)
+        return 1u;
+    if (m->refcount > 1u) {
+        m->refcount--;
+        return 1u;
+    }
+    unload_module_obj(m, 1);
+    return 1u;
+}
+
+/* Parse a PE export forwarder string "DLL.Name" or "DLL.#Ordinal". */
+static void *resolve_forwarder(const char *fwd)
+{
+    char dll[128];
+    const char *dot = fwd;
+    u32 n = 0;
+    u32 hmod;
+
+    while (*dot && *dot != '.') {
+        if (n + 1u >= sizeof dll)
+            return NULL;
+        dll[n++] = *dot++;
+    }
+    if (*dot != '.' || !dot[1])
+        return NULL;
+    dll[n] = 0;
+    dot++;
+
+    hmod = LoadLibraryA(dll);
+    if (!hmod)
+        return NULL;
+    if (*dot == '#') {
+        u32 ord = 0;
+        dot++;
+        while (*dot >= '0' && *dot <= '9') {
+            ord = ord * 10u + (u32)(*dot - '0');
+            dot++;
+        }
+        return GetProcAddress(hmod, (const char *)(ord & 0xFFFFu));
+    }
+    return GetProcAddress(hmod, dot);
+}
+
+void *W32API GetProcAddress(u32 hModule, const char *lpProcName)
+{
+    const struct pe_dos_hdr *dos;
+    const struct pe_nt_hdrs *nt;
+    u32 exp_rva, exp_sz;
+    const struct pe_export_dir *exp;
+    const u32 *funcs;
+    u32 func_rva = 0;
+
+    if (!hModule || !lpProcName) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return NULL;
+    }
+    dos = (const struct pe_dos_hdr *)hModule;
+    if (dos->e_magic != 0x5A4Du) {
+        SetLastError(ERROR_BAD_FORMAT);
+        return NULL;
+    }
+    nt = (const struct pe_nt_hdrs *)(hModule + dos->e_lfanew);
+    if (nt->Signature != 0x00004550u ||
+        nt->OptionalHeader.NumberOfRvaAndSizes < PE_DIR_EXPORT + 1) {
+        SetLastError(ERROR_PROC_NOT_FOUND);
+        return NULL;
+    }
+    exp_rva = nt->OptionalHeader.DataDirectory[PE_DIR_EXPORT].VirtualAddress;
+    exp_sz  = nt->OptionalHeader.DataDirectory[PE_DIR_EXPORT].Size;
+    if (!exp_rva || !exp_sz) {
+        SetLastError(ERROR_PROC_NOT_FOUND);
+        return NULL;
+    }
+    exp = (const struct pe_export_dir *)(hModule + exp_rva);
+    funcs = (const u32 *)(hModule + exp->AddressOfFunctions);
+
+    if ((u32)lpProcName < 0x10000u) {
+        u32 ord = (u32)lpProcName;
+        if (ord < exp->Base || ord - exp->Base >= exp->NumberOfFunctions) {
+            SetLastError(ERROR_PROC_NOT_FOUND);
+            return NULL;
+        }
+        func_rva = funcs[ord - exp->Base];
+    } else {
+        const u32 *names = (const u32 *)(hModule + exp->AddressOfNames);
+        const u16 *ords  = (const u16 *)(hModule + exp->AddressOfNameOrdinals);
+        u32 i;
+        for (i = 0; i < exp->NumberOfNames; i++) {
+            const char *en = (const char *)(hModule + names[i]);
+            if (k_strcmp(en, lpProcName) == 0) {
+                u16 idx = ords[i];
+                if (idx < exp->NumberOfFunctions)
+                    func_rva = funcs[idx];
+                break;
+            }
+        }
+    }
+
+    if (!func_rva) {
+        SetLastError(ERROR_PROC_NOT_FOUND);
+        return NULL;
+    }
+    if (func_rva >= exp_rva && func_rva < exp_rva + exp_sz)
+        return resolve_forwarder((const char *)(hModule + func_rva));
+    return (void *)(hModule + func_rva);
+}
+
+/* ---- PE resource directory lookup (.rsrc, matching tools/mkpe.py) ---- */
+
+static int rsrc_name_eq(const u8 *rsrc_base, u32 name_off, const char *ansi)
+{
+    const u16 *u = (const u16 *)(rsrc_base + (name_off & 0x7FFFFFFFu));
+    u16 len = u[0];
+    u16 i;
+    for (i = 0; i < len; i++) {
+        u8 c = (u8)ansi[i];
+        u8 w = (u8)(u[1u + i] & 0xFFu);
+        if (!c)
+            return 0;
+        if (c >= 'a' && c <= 'z') c = (u8)(c - 32u);
+        if (w >= 'a' && w <= 'z') w = (u8)(w - 32u);
+        if (c != w)
+            return 0;
+    }
+    return ansi[len] == 0;
+}
+
+static const struct pe_rsrc_entry *rsrc_find_entry(const u8 *rsrc_base,
+                                                   const struct pe_rsrc_dir *dir,
+                                                   const char *id_or_name)
+{
+    const struct pe_rsrc_entry *ent = (const struct pe_rsrc_entry *)(dir + 1);
+    u32 named = dir->NumberOfNamedEntries;
+    u32 ids = dir->NumberOfIdEntries;
+    u32 i;
+
+    if ((u32)id_or_name < 0x10000u) {
+        u32 id = (u32)id_or_name;
+        for (i = 0; i < ids; i++)
+            if (ent[named + i].Name == id)
+                return &ent[named + i];
+    } else if (id_or_name[0] == '#') {
+        u32 id = 0;
+        const char *p = id_or_name + 1;
+        while (*p >= '0' && *p <= '9') {
+            id = id * 10u + (u32)(*p - '0');
+            p++;
+        }
+        if (*p == 0) {
+            for (i = 0; i < ids; i++)
+                if (ent[named + i].Name == id)
+                    return &ent[named + i];
+        }
+    } else {
+        for (i = 0; i < named; i++)
+            if ((ent[i].Name & 0x80000000u) &&
+                rsrc_name_eq(rsrc_base, ent[i].Name, id_or_name))
+                return &ent[i];
+    }
+    return NULL;
+}
+
+u32 W32API FindResourceExA(u32 hModule, const char *lpType, const char *lpName, u16 wLanguage)
+{
+    u32 base = hModule ? hModule : GetModuleHandleA(NULL);
+    const struct pe_dos_hdr *dos;
+    const struct pe_nt_hdrs *nt;
+    u32 rva;
+    const u8 *rsrc;
+    const struct pe_rsrc_entry *te, *ne, *le;
+    const struct pe_rsrc_dir *ldir;
+
+    if (!base || !lpType || !lpName) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return 0u;
+    }
+    dos = (const struct pe_dos_hdr *)base;
+    if (dos->e_magic != 0x5A4Du) {
+        SetLastError(ERROR_RESOURCE_DATA_NOT_FOUND);
+        return 0u;
+    }
+    nt = (const struct pe_nt_hdrs *)(base + dos->e_lfanew);
+    if (nt->Signature != 0x00004550u ||
+        nt->OptionalHeader.NumberOfRvaAndSizes <= PE_DIR_RESOURCE) {
+        SetLastError(ERROR_RESOURCE_DATA_NOT_FOUND);
+        return 0u;
+    }
+    rva = nt->OptionalHeader.DataDirectory[PE_DIR_RESOURCE].VirtualAddress;
+    if (!rva) {
+        SetLastError(ERROR_RESOURCE_DATA_NOT_FOUND);
+        return 0u;
+    }
+    rsrc = (const u8 *)(base + rva);
+    te = rsrc_find_entry(rsrc, (const struct pe_rsrc_dir *)rsrc, lpType);
+    if (!te || !(te->OffsetToData & 0x80000000u)) {
+        SetLastError(ERROR_RESOURCE_TYPE_NOT_FOUND);
+        return 0u;
+    }
+    ne = rsrc_find_entry(rsrc,
+                         (const struct pe_rsrc_dir *)(rsrc + (te->OffsetToData & 0x7FFFFFFFu)),
+                         lpName);
+    if (!ne || !(ne->OffsetToData & 0x80000000u)) {
+        SetLastError(ERROR_RESOURCE_NAME_NOT_FOUND);
+        return 0u;
+    }
+    ldir = (const struct pe_rsrc_dir *)(rsrc + (ne->OffsetToData & 0x7FFFFFFFu));
+    if (wLanguage != 0) {
+        le = rsrc_find_entry(rsrc, ldir, (const char *)(u32)wLanguage);
+    } else if (ldir->NumberOfNamedEntries + ldir->NumberOfIdEntries > 0) {
+        le = (const struct pe_rsrc_entry *)(ldir + 1);
+    } else {
+        le = NULL;
+    }
+    if (!le || (le->OffsetToData & 0x80000000u)) {
+        SetLastError(ERROR_RESOURCE_LANG_NOT_FOUND);
+        return 0u;
+    }
+    return (u32)(rsrc + le->OffsetToData);
+}
+
+u32 W32API FindResourceA(u32 hModule, const char *lpName, const char *lpType)
+{
+    return FindResourceExA(hModule, lpType, lpName, 0u);
+}
+
+u32 W32API LoadResource(u32 hModule, u32 hResInfo)
+{
+    u32 base = hModule ? hModule : GetModuleHandleA(NULL);
+    const struct pe_rsrc_data *d = (const struct pe_rsrc_data *)hResInfo;
+    if (!base || !d) {
+        SetLastError(ERROR_INVALID_HANDLE);
+        return 0u;
+    }
+    return base + d->OffsetToData;
+}
+
+void *W32API LockResource(u32 hResData)
+{
+    return (void *)hResData;
+}
+
+u32 W32API SizeofResource(u32 hModule, u32 hResInfo)
+{
+    const struct pe_rsrc_data *d = (const struct pe_rsrc_data *)hResInfo;
+    (void)hModule;
+    if (!d) {
+        SetLastError(ERROR_INVALID_HANDLE);
+        return 0u;
+    }
+    return d->Size;
+}
+
+u32 W32API FreeResource(u32 hResData)
+{
+    (void)hResData;
+    return 0u; /* Win32 SDK: 0 indicates success */
+}
