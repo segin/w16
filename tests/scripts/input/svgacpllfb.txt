@@ -7,7 +7,7 @@
 ; second CPL audit's C1, the pattern once drawn through a window at
 ; segment 0, over the interrupt vectors)
 settle 40 3
-key End
+key End Left
 key Return
 settle 20 3
 shot 01-dialog
