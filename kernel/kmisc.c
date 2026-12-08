@@ -116,8 +116,12 @@ u32 KAPI SetTaskSignalProc(u16 htask, u32 proc)
     return old;
 }
 
+u32 ptr_room(const void FAR *p, int write);
+
 /* DeletePathname (KERNEL.76): delete a file (Schulman: INT 21h 41h).
-   UNVERIFIED: the result. */
+   Observed (TK94, 3.1 both kernels): FFFFh when DOS fails (NULL, a name
+   past its segment's limit, no such file); after a deletion AX as DOS
+   left it (4100h, TK94 "DeletePathnameOk"). */
 u16 KAPI DeletePathname(const char FAR *path)
 {
     regs16 r;
@@ -126,13 +130,17 @@ u16 KAPI DeletePathname(const char FAR *path)
     r.ds = FP_SEG(path);
     r.es = 0;
     r.bx = r.cx = r.si = r.di = 0;
-    return dos21(&r) ? 0 : 1;
+    return dos21(&r) ? 0xFFFF : r.ax;   /* (TK94: 4100h, DOS's AX) */
 }
 
 /* Reserved1 (KERNEL.77) = AnsiNext, Reserved2 (78) = AnsiPrev (Wine's
    names); SBCS: the next/previous character. */
 char FAR * KAPI KAnsiNext(char FAR *p)
 {
+    /* (an offset past the segment's limit: p itself, TK94 KAnsiNext.L,
+       where 3.1's read faults and is recovered) */
+    if (FP_SEG(p) && !ptr_room(p, 0))
+        return p;
     return *p ? p + 1 : p;
 }
 
@@ -195,6 +203,10 @@ u16 KAPI GetCodeInfo(u32 proc, u16 FAR *info)
         if (!m)
             return 0;
     }
+    /* a SEGINFO that cannot be written: 3.1 recovers through its "__GP"
+       table (TK94); w16 writes nothing (its result is UNVERIFIED) */
+    if (ptr_room(info, 1) < 12)
+        return 0;
     s = MOD_SEG(m, i);
     info[0] = s->sector;
     info[1] = s->file_len;
@@ -305,25 +317,41 @@ static u16 cdr_ar(u16 sel);
     parm [dx] value [ax] modify exact [ax];
 
 #define CDR_PATH    160
-/* the path, one buffer per nesting level, each in a block of its own
-   made when that level is first reached and kept (word 0: the next
-   level's block); there were 4, and a fifth nested call wrote the
-   fourth's buffer under its callback */
-static u16 cdr_first, cdr_depth;
+/* the path, one buffer per nested call, each in a block of its own made
+   when first needed and kept: word 0 the next block, words 2 and 4 the
+   SS and SP of the call using it (0: free), the path from byte 6. There
+   were 4 buffers, and a fifth nested call wrote the fourth's under its
+   callback. A buffer is taken back when its call is gone: a callback
+   that Throws past KERNEL never clears its block, but its frame is then
+   above the stack pointer of a later call on that stack (the stack grows
+   down; a level still running is below it on the same stack, or on
+   another stack, a task's callback), so no count of levels is kept. */
+static u16 cdr_first;
 
-static char FAR *cdr_buffer(u16 depth)
+static u16 cur_ss(void);
+#pragma aux cur_ss = "mov ax, ss" value [ax] modify exact [ax];
+static u16 cur_sp(void);
+#pragma aux cur_sp = "mov ax, sp" value [ax] modify exact [ax];
+
+static u16 cdr_take(void)
 {
-    u16 FAR *link = &cdr_first, sel;
+    u16 FAR *link = &cdr_first, sel, ss = cur_ss(), sp = cur_sp();
     for (;;) {
+        u16 FAR *h;
         if (!*link) {
-            if (!galloc(GMEM_FIXED, 2 + CDR_PATH, 0, &sel))
-                return NULL;
-            *(u16 FAR *)MK_FP(sel, 0) = 0;
+            if (!galloc(GMEM_FIXED, 6 + CDR_PATH, 0, &sel))
+                return 0;
+            h = (u16 FAR *)MK_FP(sel, 0);
+            h[0] = h[1] = h[2] = 0;
             *link = sel;
         }
-        if (!depth--)
-            return (char FAR *)MK_FP(*link, 2);
-        link = (u16 FAR *)MK_FP(*link, 0);
+        h = (u16 FAR *)MK_FP(*link, 0);
+        if (!h[1] || (h[1] == ss && h[2] < sp)) {
+            h[1] = ss;
+            h[2] = sp;
+            return *link;
+        }
+        link = &h[0];
     }
 }
 
@@ -338,7 +366,7 @@ void __cdecl __far filecdr_notify(u16 code, const char FAR *path)
 {
     typedef void (__far __pascal *cdrproc)(u16 code, const char FAR *path);
     u32 p = filecdr_proc;
-    u16 n = 0, drive;
+    u16 n = 0, drive, bsel;
     char FAR *b;
     regs16 r;
 
@@ -351,9 +379,10 @@ void __cdecl __far filecdr_notify(u16 code, const char FAR *path)
         filecdr_proc = 0;
         return;
     }
-    b = cdr_buffer(cdr_depth);
-    if (!b)
+    bsel = cdr_take();
+    if (!bsel)
         return;
+    b = (char FAR *)MK_FP(bsel, 6);
     if (path[0] && path[1] == ':') {
         drive = (u8)path[0];
         if (drive >= 'a' && drive <= 'z')
@@ -385,9 +414,8 @@ void __cdecl __far filecdr_notify(u16 code, const char FAR *path)
         b[n] = 0;
     }
     cdr_put(b, &n, path);
-    cdr_depth++;
     ((cdrproc)p)(code, (const char FAR *)b);
-    cdr_depth--;
+    ((u16 FAR *)MK_FP(bsel, 0))[1] = 0;
 }
 
 /* GetHeapSpaces (KERNEL.138): Schulman: for an hModule or hInstance, the
@@ -602,6 +630,20 @@ u32 ptr_room(const void FAR *p, int write)
     if ((ar & 0x0C) == 0x04 && off <= sel_lim16(sel))
         return 0;
     return (u32)top_of(sel, ar) - off + 1;
+}
+
+/* a pointer whose selector is not null but cannot be used: freed, not
+   present, a system one. Windows 3.1's KERNEL lets such a pointer fault
+   and recovers through its "__GP" table, returning its error value
+   without doing anything (TK94: the profile functions, OpenFile,
+   LoadLibrary, GetCodeInfo); w16's look first. */
+int ptr_dead(const void FAR *p)
+{
+    u8 ar;
+    if (!FP_SEG(p))
+        return 0;
+    ar = rights(FP_SEG(p));
+    return !(ar & 0x80) || !(ar & 0x10);
 }
 
 /* Observed (TK62 "badptr", 3.1 both modes): 0 bytes are good wherever

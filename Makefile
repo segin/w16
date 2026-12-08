@@ -886,6 +886,16 @@ $(DOS)/TK93.EXE: $(B)/tests/start.o $(B)/tests/tk93.o tests/apps/app.lnk tests/a
 	$(WLINK) @tests/apps/tk93.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/tk93.map file { $(B)/tests/start.o $(B)/tests/tk93.o }
 
+# TK94.EXE: KERNEL's functions given a bad pointer (tests/apps/tk94.c; US27's
+# fault hooks, us27s.asm; run with tests/us27run.sh, US27_PROBE=TK94)
+$(B)/tests/tk94.o: tests/apps/tk94ref.h tests/apps/tklog.h
+$(DOS)/TK94.EXE: $(B)/tests/start.o $(B)/tests/tk94.o $(B)/tests/us27s.o tests/apps/app.lnk \
+                 tests/apps/tk94.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/tk94.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/tk94.map file { $(B)/tests/start.o $(B)/tests/tk94.o $(B)/tests/us27s.o }
+dos: $(DOS)/TK94.EXE
+
 # TK64.EXE: KERNEL's FileCdr (tests/apps/tk64.c); TK64A.EXE, the task it
 # starts. Its callback runs on other tasks' stacks: SS != DS (-zu).
 $(B)/tests/tk64.o: tests/apps/tk64.c tests/apps/tk64ref.h tests/apps/tklog.h tests/apps/tk64.h

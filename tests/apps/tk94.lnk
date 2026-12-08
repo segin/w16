@@ -1,0 +1,7 @@
+# TK94.EXE (tests/apps/tk94.c): KERNEL's functions given a bad pointer
+@tests/apps/app.lnk
+import HASGPHANDLER KERNEL.338
+import KANSINEXT KERNEL.77
+import OPENPATHNAME KERNEL.75
+import DELETEPATHNAME KERNEL.76
+import GETSETKERNELDOSPROC KERNEL.311

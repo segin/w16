@@ -418,12 +418,19 @@ static const char FAR *base_name(const char FAR *name)
     return b;
 }
 
+extern int ptr_dead(const void FAR *p);                 /* kmisc.c */
+extern u32 ptr_room(const void FAR *p, int write);      /* kmisc.c */
+
 u16 KAPI OpenFile(const char FAR *name, ofstruct FAR *of, u16 flags)  /* KERNEL.74 */
 {
     char *path = of_path, *given = of_given;
     u16 fh, err, date, time, i;
     u16 mode = flags & 0xFF;
 
+    /* a freed or not-present name or OFSTRUCT: Windows 3.1 faults and recovers through KERNEL's "__GP"
+       table, HFILE_ERROR with nothing done (TK94, both kernels) */
+    if (ptr_dead(name) || ptr_dead(of))
+        return HFILE_ERROR;
     if (flags & OF_REOPEN) {
         for (i = 0; i < OFS_PATHMAX - 1 && of->szPathName[i]; i++)
             given[i] = of->szPathName[i];

@@ -648,9 +648,6 @@ static void int_vec_switch(u16 t)
    the second KERNEL audit, medium 12) */
 static u16 seg_limit(u16 sel);
 #pragma aux seg_limit = ".286p" "xor ax, ax" "lsl ax, dx" parm [dx] value [ax];
-static int seg_readable(u16 sel);
-#pragma aux seg_readable = ".286p" "xor ax, ax" "verr dx" "jnz l1" "inc ax" "l1:" \
-    parm [dx] value [ax];
 
 /* fault.c: the running task's own INT 0 handler (INT 21h AH=25h: a C
    runtime's), 0 while its vector is still the one tasks start with */

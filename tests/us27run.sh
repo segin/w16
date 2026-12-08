@@ -17,15 +17,18 @@
 # Use -p 386x (DOSBox-X): DOSBox checks no segment limits at all (see
 # tools/us27ref.py for what DOSBox-X checks).
 # Every case is run (WIN.INI [US27] explore=1), also those us27ref.h says
-# ended the task on 3.1; US27_EXPLORE=0 leaves those out. US27_EXE: the
-# probe (default build/dos/US27.EXE); US27_T: each boot's time limit
+# ended the task on 3.1; US27_EXPLORE=0 leaves those out. US27_PROBE:
+# another probe made the same way, its name (default US27; TK94: KERNEL's
+# functions, tests/apps/tk94.c); US27_EXE: the probe's file (default
+# build/dos/PROBE.EXE); US27_T: each boot's time limit
 # (default 300 s). A case counts as having ended the task when the log
 # has not grown for DROPIN_WSECS seconds (default 20: a busy host can hold
 # a write up for seconds).
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 out=$1; shift
-exe=${US27_EXE:-$root/build/dos/US27.EXE}
+P=${US27_PROBE:-US27}
+exe=${US27_EXE:-$root/build/dos/$P.EXE}
 mkdir -p "$out"
 : > "$out/us27.log"
 # the probe's log is in its current directory: the Windows directory
@@ -39,13 +42,13 @@ while :; do
     rm -rf "$out/run"
     DROPIN_WSECS=${DROPIN_WSECS:-20} \
     "$root/tests/dropin.sh" "$@" -t "${US27_T:-300}" -o "$out/run" -W $dir/TK.LOG \
-        -f "$exe=US27.EXE" -i 'boot:shell=C:\US27.EXE' -i "WIN.INI:US27:explore=${US27_EXPLORE:-1}" \
-        ${skip:+-i "WIN.INI:US27:skip=$skip"} ${from:+-i "WIN.INI:US27:from=$from"} \
+        -f "$exe=$P.EXE" -i "boot:shell=C:\\$P.EXE" -i "WIN.INI:$P:explore=${US27_EXPLORE:-1}" \
+        ${skip:+-i "WIN.INI:$P:skip=$skip"} ${from:+-i "WIN.INI:$P:from=$from"} \
         > "$out/run$n.txt" 2>&1 || true
     log=$out/run/c/$dir/TK.LOG
     [ -f "$log" ] || { echo "us27run: no log (run $n, $out/run$n.txt)" >&2; exit 1; }
     tr -d '\r' < "$log" >> "$out/us27.log"
-    if grep -q '^US27 end' "$log"; then
+    if grep -q "^$P end" "$log"; then
         break
     fi
     last=$(tr -d '\r' < "$log" | sed -n 's/^RUN //p' | tail -1)

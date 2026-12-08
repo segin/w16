@@ -750,6 +750,55 @@ static int plog(const char FAR *file, const char FAR *sec, const char FAR *key,
 
 /* ---- the APIs ---- */
 
+extern int ptr_dead(const void FAR *p);                 /* kmisc.c */
+extern u32 ptr_room(const void FAR *p, int write);      /* kmisc.c */
+
+/* A string argument with a freed or not-present selector: Windows 3.1
+   faults on it and recovers through KERNEL's "__GP" table, returning 0
+   with nothing done (TK94, both kernels: the buffer, the section, the
+   value) */
+static int any_dead(const char FAR *a, const char FAR *b, const char FAR *c,
+                    const char FAR *d)
+{
+    return ptr_dead(a) || ptr_dead(b) || ptr_dead(c) || ptr_dead(d);
+}
+
+/* 0 for a string read with nothing done; the buffer's first byte cleared
+   when it can be (TK94: GetPrivateProfileString with a dead section left
+   the buffer empty) */
+static int dead_read(char FAR *buf, int n)
+{
+    if (n && ptr_room(buf, 1))
+        buf[0] = 0;
+    return 0;
+}
+
+/* A value that runs past its segment's limit (no NUL before it): 3.1
+   writes what can be read, "" for an offset past the limit and "abcd"
+   for four bytes at its end (TK94 ProfWrite.L and .E). w16 copies those
+   bytes into a block of their own; *h is the block (0: none needed). */
+static const char FAR *readable(const char FAR *s, u16 *h)
+{
+    u32 room, i;
+    u16 sel;
+    char FAR *c;
+    *h = 0;
+    if (!FP_SEG(s))
+        return s;
+    room = ptr_room(s, 0);
+    for (i = 0; i < room; i++)
+        if (!s[i])
+            return s;
+    *h = galloc(GMEM_FIXED_, room + 1, 0, &sel);
+    if (!*h)
+        return "";
+    c = (char FAR *)MK_FP(sel, 0);
+    for (i = 0; i < room; i++)
+        c[i] = s[i];
+    c[room] = 0;
+    return c;
+}
+
 static int win_ini_path(char *path)
 {
     return resolve("WIN.INI", path);
@@ -767,6 +816,8 @@ int KAPI GetProfileString(const char FAR *sec, const char FAR *key,
                           const char FAR *def, char FAR *buf, int n)  /* KERNEL.58 */
 {
     char *path = api_path;
+    if (any_dead(sec, key, def, buf))
+        return dead_read(buf, n);
     if (!win_ini_path(path))
         return put_default(def, buf, n ? (u32)(u16)n : 0x10000UL);
     return plog("WIN.INI", sec, key, buf, n, read_string(sec, key, def, buf, n, path, &win_ini));
@@ -780,9 +831,16 @@ u16 KAPI WriteProfileString(const char FAR *sec, const char FAR *key,
         drop(&win_ini);
         return 0;
     }
-    if (!win_ini_path(path))
+    if (any_dead(sec, key, val, 0) || !win_ini_path(path))
         return 0;
-    return write_string(sec, key, val, path, &win_ini);
+    {
+        u16 h, r;
+        val = readable(val, &h);
+        r = write_string(sec, key, val, path, &win_ini);
+        if (h)
+            GlobalFree(h);
+        return r;
+    }
 }
 
 u16 KAPI GetPrivateProfileInt(const char FAR *sec, const char FAR *key, u16 def,
@@ -799,6 +857,8 @@ int KAPI GetPrivateProfileString(const char FAR *sec, const char FAR *key,
                                  const char FAR *file)          /* KERNEL.128 */
 {
     char *path = api_path;
+    if (any_dead(sec, key, def, buf) || ptr_dead(file))
+        return dead_read(buf, n);
     if (!file || !resolve(file, path))
         return plog(file, sec, key, buf, n, put_default(def, buf, n ? (u32)(u16)n : 0x10000UL));
     return plog(file, sec, key, buf, n, read_string(sec, key, def, buf, n, path, cache_for(path)));
@@ -815,7 +875,14 @@ u16 KAPI WritePrivateProfileString(const char FAR *sec, const char FAR *key,
         drop(file && resolve(file, path) ? cache_for(path) : &priv_ini);
         return 0;
     }
-    if (!file || !resolve(file, path))
+    if (any_dead(sec, key, val, file) || !file || !resolve(file, path))
         return 0;
-    return write_string(sec, key, val, path, cache_for(path));
+    {
+        u16 h, r;
+        val = readable(val, &h);
+        r = write_string(sec, key, val, path, cache_for(path));
+        if (h)
+            GlobalFree(h);
+        return r;
+    }
 }

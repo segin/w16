@@ -44,7 +44,7 @@ VERSION                 about deskver tree treealone w16groups win386tree
 kernel/                 kernel k286 k386* kexedir kcmdline
 kernel/                 userk gdik usergdi shellk winoldapk runfrontk dragoffk allw16* tree treealone treek386 w16groups
 kernel/                 faultbox faultrep filecdr nametable strstack rsrchandler selfload appexit lastexit odstring
-kernel/                 exitexec pestart wpregs mdistyle win32s w32m w32sbig w32s7zip w32fault bigmem fp286 gpuser toolhelp dosxaudit
+kernel/                 exitexec pestart wpregs mdistyle win32s w32m w32sbig w32s7zip w32fault bigmem fp286 gpuser gpkernel toolhelp dosxaudit
 kernel/                 win386tree win386pad win386plain missingdll runpe runassoc dlgfocus staroff atm cpuflags
 
 # the DOS extender, WIN.COM, the task switcher

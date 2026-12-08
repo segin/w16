@@ -1301,6 +1301,12 @@
 #              checked against 3.1's (tests/apps/us27ref.h): w16's USER on
 #              Microsoft's KRNL286 and KRNL386 and w16's install tree on
 #              each KERNEL (parts gpuser@u286, @u386, @t286, @t386)
+#   gpkernel   KERNEL's functions given a bad pointer: probe TK94 as the
+#              shell in DOSBox-X (-p 386x), every case Windows 3.1 came
+#              back from, its values checked against 3.1's (tests/apps/
+#              tk94ref.h): w16's KRNL286 and KRNL386 in 3.1 and w16's
+#              install tree on each (parts gpkernel@k286, @k386, @t286,
+#              @t386)
 #   holdbtn    the caption's minimize and maximize buttons and a scroll
 #              bar's arrows and shaft held down: probe US26 as the shell,
 #              w16's USER and GDI against all-Microsoft, every screen
@@ -1436,7 +1442,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sbig w32s7zip rsrchandler strstack lbdir menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
+cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sbig w32s7zip rsrchandler strstack lbdir menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -7222,6 +7228,36 @@ open(sys.argv[1], "w", newline="\r\n").write("".join("Line %03d: the quick brown
         if [ -n "$part" ]; then partdone "$r"
         elif [ "$r" = ok ]; then echo "ok   gpuser: US27's bad pointers as on 3.1"
         else echo "FAIL gpuser: $r"; fails=$((fails + 1)); fi ;;
+    gpkernel)
+        # KERNEL's functions given a bad pointer: probe TK94 (tests/apps/
+        # tk94.c) as the shell, as gpuser runs US27; OpenFile with a
+        # read-only OFSTRUCT is skipped (tests/tk94run.sh: the emulator
+        # faults on w16's KRNL386 there and not on 3.1's)
+        r=ok
+        for pk in ${part:-k286 k386 t286 t386}; do
+            dir=WINDOWS
+            case $pk in
+            k286) set -- ;;
+            k386) set -- -3 ;;
+            t286) set -- -T "$root/build/w16"; dir=W16 ;;
+            t386) set -- -T "$root/build/w16" -3; dir=W16 ;;
+            esac
+            "$root/tests/dropin.sh" "$@" -p 386x -t 300 -o "$out/gpkernel-$pk" \
+                -f "$root/build/dos/TK94.EXE=TK94.EXE" -i 'boot:shell=C:\TK94.EXE' \
+                -i 'WIN.INI:TK94:skip=OpenFileO.R,OpenFileP.R' -W "$dir/TK.LOG" \
+                > "$out/gpkernel-$pk.txt" 2>&1 || true
+            f=$out/gpkernel-$pk.log
+            tr -d '\r' < "$out/gpkernel-$pk/c/$dir/TK.LOG" > "$f" 2>/dev/null || : > "$f"
+            if ! grep -q '^TK94 end' "$f"; then
+                r="$pk: TK94 stopped after $(sed -n 's/^RUN //p' "$f" | tail -1) ($f)"
+            elif grep -q '^FAIL' "$f"; then
+                r="$pk: $(grep -c '^FAIL' "$f") values differ from 3.1's, first $(grep -m1 '^FAIL' "$f") ($f)"
+            fi
+            [ "$r" = ok ] || break
+        done
+        if [ -n "$part" ]; then partdone "$r"
+        elif [ "$r" = ok ]; then echo "ok   gpkernel: TK94's bad pointers as on 3.1"
+        else echo "FAIL gpkernel: $r"; fails=$((fails + 1)); fi ;;
     deskver)
         # the desktop's version stamp (a w16 extension, user/deskver.c):
         # off, w16's USER and GDI give 3.1's screen; on, every w16 part,
@@ -8211,6 +8247,7 @@ caseparts() {
     sbdrag) echo "$1@us $1@np $1@fast $1@npw" ;;
     edithandle) echo "$1@us $1@np" ;;
     gpuser) echo "$1@u286 $1@u386 $1@t286 $1@t386" ;;
+    gpkernel) echo "$1@k286 $1@k386 $1@t286 $1@t386" ;;
     winfile) echo "$1@cmp $1@all" ;;
     exittree) echo "$1@e386 $1@e386ms $1@std" ;;
     vmtaskinst) echo "$1@tree $1@novxd $1@std" ;;

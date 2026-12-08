@@ -1333,6 +1333,18 @@ static int boot_app(module FAR *m, u16 *e)
     return 1;
 }
 
+/* a name with a character below 20h: no DOS file has one, and Windows
+   3.1's LoadLibrary returned 2 for one without its "Cannot find" box
+   (TK94 LoadLibraryCtl, "\x1B\x01": the first bytes OpenFile leaves in
+   an OFSTRUCT) */
+static int ctl_name(const char FAR *name)
+{
+    for (; *name; name++)
+        if ((u8)*name < 0x20)
+            return 1;
+    return 0;
+}
+
 static module FAR *load_body(const char FAR *name, const char *ext, int program,
                              u16 *err)
 {
@@ -1346,7 +1358,7 @@ static module FAR *load_body(const char FAR *name, const char *ext, int program,
     if (!open_search(name, ext, path, &fh, err)) {
         /* a library (LoadLibrary, or a module a program or DLL imports
            from), not a program: KERNEL's "File Error" box (kmisc2.c) */
-        if (!program && (*err == LE_NOTFOUND || *err == LE_NOPATH))
+        if (!program && (*err == LE_NOTFOUND || *err == LE_NOPATH) && !ctl_name(name))
             file_error_box(name, ext);
         return NULL;
     }
@@ -1759,11 +1771,16 @@ module FAR *module_load_program(const char FAR *path, u16 *err)
    write the word 2 at the string's offset 2 (bytes 2 and 3; as OpenFile
    sets an OFSTRUCT's nErrCode), the caller's bytes past its NUL;
    GetModuleHandle("") writes nothing. */
+static u32 name_room(const char FAR *p, int write);
+
 static int empty_name(const char FAR *name)
 {
     if (!FP_SEG(name) || name[0])
         return 0;
-    *(u16 FAR *)(name + 2) = LE_NOTFOUND;
+    /* (only where the word can be written: "" in a segment's last bytes
+       or a code segment ended the task on 3.1, TK94; w16 goes on) */
+    if (name_room(name, 1) >= 4)
+        *(u16 FAR *)(name + 2) = LE_NOTFOUND;
     return 1;
 }
 
@@ -1781,10 +1798,29 @@ u16 KAPI LoadLibrary(const char FAR *name)                     /* KERNEL.95 */
     return ((lm_entry)KLOADMODULE)(name, (void FAR *)-1L);
 }
 
+extern int ptr_dead(const void FAR *p);                 /* kmisc.c */
+extern u32 ptr_room(const void FAR *p, int write);      /* kmisc.c */
+static u32 name_room(const char FAR *p, int write)
+{
+    return ptr_room(p, write);
+}
+
 static u16 load_library(const char FAR *name)
 {
     u16 err, r;
+    u32 room, i;
     module FAR *m;
+    /* Observed (TK94, 3.1 both kernels): NULL and a freed or not-present
+       name give 0 (3.1 recovers the fault through its "__GP" table); a
+       name past its segment's limit gave 2. A name that runs past the
+       limit with no NUL ended the task on 3.1: w16 gives 2 there too. */
+    if (!FP_SEG(name) || ptr_dead(name))
+        return 0;
+    room = ptr_room(name, 0);
+    for (i = 0; i < room && name[i]; i++)
+        ;
+    if (i == room)
+        return LE_NOTFOUND;
     if (empty_name(name))
         return LE_NOTFOUND;
     if (FP_SEG(name))
@@ -2215,6 +2251,10 @@ static u16 load_module(const char FAR *name, void FAR *params, int oldapp)
 
 u16 KAPI LoadModule(const char FAR *name, void FAR *params)    /* KERNEL.45 */
 {
+    /* LoadLibrary's (the block -1) NULL or freed or not-present name: 0
+       (load_library); LoadModule's own is UNVERIFIED and goes on */
+    if (params == (void FAR *)-1L && (!FP_SEG(name) || ptr_dead(name)))
+        return 0;
     if (empty_name(name))
         return LE_NOTFOUND;
     return load_module(name, params, 0);
