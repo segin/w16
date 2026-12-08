@@ -1814,13 +1814,16 @@ static u16 load_library(const char FAR *name)
        name give 0 (3.1 recovers the fault through its "__GP" table); a
        name past its segment's limit gave 2. A name that runs past the
        limit with no NUL ended the task on 3.1: w16 gives 2 there too. */
-    if (!FP_SEG(name) || ptr_dead(name))
+    if ((!FP_SEG(name) && !FP_OFF(name)) || ptr_dead(name))
         return 0;
+    if (!FP_SEG(name))                  /* MAKELP(0, hModule): by handle */
+        goto by_handle;
     room = ptr_room(name, 0);
     for (i = 0; i < room && name[i]; i++)
         ;
     if (i == room)
         return LE_NOTFOUND;
+by_handle:
     if (empty_name(name))
         return LE_NOTFOUND;
     if (FP_SEG(name))
@@ -2253,7 +2256,7 @@ u16 KAPI LoadModule(const char FAR *name, void FAR *params)    /* KERNEL.45 */
 {
     /* LoadLibrary's (the block -1) NULL or freed or not-present name: 0
        (load_library); LoadModule's own is UNVERIFIED and goes on */
-    if (params == (void FAR *)-1L && (!FP_SEG(name) || ptr_dead(name)))
+    if (params == (void FAR *)-1L && ((!FP_SEG(name) && !FP_OFF(name)) || ptr_dead(name)))
         return 0;
     if (empty_name(name))
         return LE_NOTFOUND;

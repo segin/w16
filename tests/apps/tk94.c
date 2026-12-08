@@ -68,7 +68,7 @@ static char ini[] = "TK94.INI";
 
 enum { KN, KF, KP, KL, KE, KR, KG, NKIND };
 static LPSTR bad[NKIND];
-static WORD esel, eoff, endsel;
+static WORD esel, eoff, endsel, rsel;      /* rsel: R's block, writable */
 
 static BOOL (WINAPI *p_GlobalEntryHandle)(LPGLOBALENTRY, HGLOBAL);
 static HMODULE (WINAPI *p_ModuleFindHandle)(LPMODULEENTRY, HMODULE);
@@ -349,6 +349,12 @@ static void run_case(void)
         bad[KP] = (LPSTR)MAKELP(s, 0);
         side("lar", lar_ah(s));
     }
+    /* R's block empty again: an earlier case may have written there (the
+       emulators let a write through a code alias go; GetPrivateProfileString
+       left "value", OpenFile an OFSTRUCT, for LoadLibraryEmpty.R to find) */
+    if (ck == KR)
+        for (i = 0; i < 0x200; i++)
+            ((LPSTR)MAKELP(rsel, 0))[i] = 0;
     if (ck == KE)
         for (i = 0; i < 4; i++)         /* "abcd", no NUL in the block */
             ((LPSTR)MAKELP(esel, eoff))[i] = (char)('a' + i);
@@ -442,7 +448,8 @@ int __cdecl tmain(void)
     bad[KL] = (LPSTR)MAKELP(esel, 0x1000);
     bad[KE] = (LPSTR)MAKELP(esel, eoff);
     he = GlobalAlloc(GMEM_FIXED | GMEM_ZEROINIT, 0x400);
-    bad[KR] = (LPSTR)MAKELP(AllocDStoCSAlias(SELECTOROF(GlobalLock(he))), 0x10);
+    rsel = SELECTOROF(GlobalLock(he));
+    bad[KR] = (LPSTR)MAKELP(AllocDStoCSAlias(rsel), 0x10);
     /* a segment whose last byte is a NUL: "" at its end */
     he = GlobalAlloc(GMEM_FIXED | GMEM_ZEROINIT, 0x400);
     endsel = AllocSelector(SELECTOROF(GlobalLock(he)));
