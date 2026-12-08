@@ -1,0 +1,98 @@
+/* w16cpl.rc - w16 W16CPL.CPL resources. The applet is w16's own (3.1 has
+   no [w16] section); its dialogs follow Control Panel's applets in 3.1's
+   style (8-point Helv, buttons down the right, the restart dialog of the
+   386 Enhanced and Display applets). The icon is w16's
+   (tools/cplicons.py). The descriptions follow docs/w16-settings.md;
+   IDS_DESC + n is keys[n]'s in w16cpl.c (a string resource holds at most
+   255 characters). */
+#include <windows.h>
+#include "w16cpl.h"
+
+IDI_W16 ICON "w16.ico"
+
+STRINGTABLE
+BEGIN
+    IDS_NAME,       "w16"
+    IDS_INFO,       "Changes w16's own settings (SYSTEM.INI [w16])."
+    IDS_DEFAULT,    "%s (default)"
+    IDS_NOTSET,     "(not set)"
+    IDS_EMPTY,      "(empty)"
+    IDS_ENH,        "Enhancement. Default: %s. Windows 3.1: %s."
+    IDS_ENHNOSTOCK, "Enhancement. Default: %s."
+    IDS_DBG,        "Debugging aid. Default: %s."
+    IDS_OTHER,      "A key this applet does not know. Default removes it from SYSTEM.INI."
+    IDS_NODEF,      "not set"
+
+    IDS_DESC+0,  "The shortcut menu of later Windows on scroll bars: Scroll Here, Top, Bottom, Page Up, Page Down, Scroll Up, Scroll Down."
+    IDS_DESC+1,  "The version stamp in the desktop's bottom right corner (mode, w16's version, the build), in the style of Windows 3.0's debug releases."
+    IDS_DESC+2,  "Later Windows' Notepad keys, shown in its menus: Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+P, Ctrl+A, Ctrl+F. Off gives Windows 3.1's menus and keys exactly."
+    IDS_DESC+3,  "Program Manager without Windows 3.1's DDE limits (group names of 30 characters, titles of 40, 50 items a group)."
+    IDS_DESC+4,  "A 32-bit program started without Win32s installed gets a message saying Win32s is needed. Off: its MS-DOS stub runs, as on Windows 3.1."
+    IDS_DESC+5,  "The PIF Editor writes nothing outside a text field. Off: Windows 3.1's exact bytes, which can damage the field after it."
+    IDS_DESC+6,  "Extended memory is taken with XMS 3.0's 32-bit functions, as one large block. Off: XMS 2.0's functions only, blocks of at most 64 MB, as Windows 3.1."
+    IDS_DESC+7,  "In 386 Enhanced mode, a DOS program that halts the processor gives up its time slice. Off: it keeps the slice, as Windows 3.1."
+    IDS_DESC+8,  "Where a program's debugging text (OutputDebugString) goes with no debugger: 1, always to AUX, as Windows 3.1; 0, to AUX only when it is not the console, and to debuglog."
+    IDS_DESC+9,  "Font names listed as aliases of installed TrueType faces, so that programs looking for Arial find it. Empty: no aliases, as Windows 3.1."
+    IDS_DESC+10, "The Registration Info Editor's New Style view, like Windows 95's Registry Editor: 1 starts in it, 2 starts in Windows 3.1's views; both offer View > New Style. 0: Windows 3.1's program."
+    IDS_DESC+11, "Windows kept outside USER's data segment, so that far more windows fit. Can break programs that read USER's internal structures."
+    IDS_DESC+12, "GDI objects kept outside GDI's data segment, so that far more objects fit. Can break programs that read GDI's internal structures."
+    IDS_DESC+13, "A [386Enh] device=W32S.386 line loads w16's own Win32s device. 0: the file as written (Microsoft's W32S.386 does not load on w16)."
+    IDS_DESC+14, "With Mouse Trails on, how many timer ticks (55 ms each) a stopped pointer's trail takes to drop each image."
+    IDS_DESC+15, "How TrueType fonts are hinted, as bits: 8 the font's instructions, 16 hinted widths; for fonts without instructions 1 vertical, 2 horizontal, 4 dropout control."
+    IDS_DESC+16, "Every fault is appended to W16CRASH.TXT in the w16 directory."
+    IDS_DESC+17, "A program's fault gets Windows 3.1's Application Error box and w16 goes on. 0: every fault is reported on the screen and ends w16."
+    IDS_DESC+18, "A file that receives w16's own diagnostics: parameter errors, calls to unimplemented functions, the other logs, a copy of debugging text."
+    IDS_DESC+19, "Imports whose calls KERNEL records (MODULE.ORDINAL, separated by commas), printed in fault and watchdog reports and when w16 ends."
+    IDS_DESC+20, "With trace: only the calls made from this module's code."
+    IDS_DESC+21, "With trace: the traced calls' results too."
+    IDS_DESC+22, "With trace: the record is printed once this many calls were recorded, with no fault needed."
+    IDS_DESC+23, "With trace, int21log and traceret: the 8 bytes at the far pointer in a call's last two argument words, after its result."
+    IDS_DESC+24, "With tracedump: which argument word the pointer is taken from."
+    IDS_DESC+25, "If the boot makes no progress for this many seconds, report where the processor has been and exit. 0: off."
+    IDS_DESC+26, "After the boot: if this many seconds pass with no task switch and no idle time, report where the processor has been and exit. 0: off."
+    IDS_DESC+27, "Print w16's exit code when it ends."
+    IDS_DESC+28, "Print every module's selectors once the shell is loaded."
+    IDS_DESC+29, "Log every task switch with what caused it."
+    IDS_DESC+30, "Check the global heap and the caller's local heap at every allocation, free, lock and task switch; end w16 at the first inconsistency. Slow."
+    IDS_DESC+31, "Log every INT 21h call to DOS in debuglog."
+    IDS_DESC+32, "Log every profile (INI file) read in debuglog."
+    IDS_DESC+33, "Log every call through a virtual device's API entry, with its registers before and after."
+    IDS_DESC+34, "A test option: the 386 Enhanced mode idle call on every pass of KERNEL's idle loop."
+    IDS_DESC+35, "USER's diagnostics to C:\\USER.LOG."
+    IDS_DESC+36, "Every menu call USER receives to C:\\W16MENU.LOG."
+    IDS_DESC+37, "GDI's diagnostics to C:\\W16GDI.LOG."
+    IDS_DESC+38, "The 386 Enhanced mode VMM's trace, written to COM1."
+END
+
+DLG_W16 DIALOG 20, 20, 300, 192
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "w16"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "&Settings:", -1, "static", SS_LEFT | WS_CHILD | WS_VISIBLE, 6, 6, 160, 8
+    CONTROL "", IDC_W_LIST, "listbox", LBS_NOTIFY | LBS_USETABSTOPS | WS_VSCROLL | WS_BORDER | WS_TABSTOP | WS_CHILD | WS_VISIBLE, 6, 16, 226, 90
+    CONTROL "&Value:", -1, "static", SS_LEFT | WS_CHILD | WS_VISIBLE, 6, 112, 26, 8
+    CONTROL "", IDC_W_VALUE, "combobox", CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP | WS_CHILD | WS_VISIBLE, 34, 110, 198, 70
+    CONTROL "", IDC_W_KIND, "static", SS_LEFT | SS_NOPREFIX | WS_CHILD | WS_VISIBLE, 6, 128, 288, 8
+    CONTROL "", IDC_W_DESC, "static", SS_LEFT | SS_NOPREFIX | WS_CHILD | WS_VISIBLE, 6, 140, 288, 34
+    CONTROL "Changes take effect when w16 is next started.", -1, "static", SS_LEFT | WS_CHILD | WS_VISIBLE, 6, 178, 288, 8
+    CONTROL "OK", IDOK, "button", BS_DEFPUSHBUTTON | WS_TABSTOP | WS_CHILD | WS_VISIBLE, 238, 6, 56, 14
+    CONTROL "Cancel", IDCANCEL, "button", BS_PUSHBUTTON | WS_TABSTOP | WS_CHILD | WS_VISIBLE, 238, 24, 56, 14
+    CONTROL "&Default", IDC_W_DEFAULT, "button", BS_PUSHBUTTON | WS_TABSTOP | WS_CHILD | WS_VISIBLE, 238, 46, 56, 14
+    CONTROL "&Windows 3.1", IDC_W_STOCK, "button", BS_PUSHBUTTON | WS_TABSTOP | WS_CHILD | WS_VISIBLE, 238, 64, 56, 14
+END
+
+DLG_RESTART DIALOG 76, 34, 224, 83
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "w16"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "", IDC_RS_ICON, "static", SS_ICON | WS_CHILD | WS_VISIBLE, 11, 7, 18, 20
+    CONTROL "You need to quit and restart w16 so that the", -1, "static", SS_LEFT | WS_CHILD | WS_VISIBLE, 44, 4, 170, 8
+    CONTROL "new settings will take effect. Do not press", -1, "static", SS_LEFT | WS_CHILD | WS_VISIBLE, 44, 13, 176, 8
+    CONTROL "CTRL+ALT+DEL to restart w16--this will", -1, "static", SS_LEFT | WS_CHILD | WS_VISIBLE, 44, 22, 170, 8
+    CONTROL "result in loss of information.", -1, "static", SS_LEFT | WS_CHILD | WS_VISIBLE, 44, 31, 170, 8
+    CONTROL "Restart w16 now?", -1, "static", SS_LEFT | WS_CHILD | WS_VISIBLE, 76, 49, 110, 8
+    CONTROL "&Restart w16", IDC_RS_RESTART, "button", BS_DEFPUSHBUTTON | WS_TABSTOP | WS_CHILD | WS_VISIBLE, 30, 65, 71, 14
+    CONTROL "&Continue", IDC_RS_CONTINUE, "button", BS_PUSHBUTTON | WS_TABSTOP | WS_CHILD | WS_VISIBLE, 121, 65, 71, 14
+END

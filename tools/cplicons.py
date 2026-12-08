@@ -227,13 +227,28 @@ def display(i):
     i.poly([(10, 24), (21, 24), (24, 28), (7, 28)], GRAY, BLACK)
 
 
+def w16(i):
+    """w16: a settings window: a title bar, the name "W16", a ticked box
+    and a slider (w16's own settings)"""
+    i.window(2, 3, 29, 28)
+    i.text(4, 11, 'W16', NAVY)
+    i.rect(5, 18, 9, 22, WHITE)
+    i.frame(5, 18, 9, 22, BLACK)
+    i.line(6, 20, 7, 21, BLACK)
+    i.line(7, 21, 8, 19, BLACK)
+    i.rect(12, 20, 26, 20, GRAY)
+    i.rect(12, 21, 26, 21, WHITE)
+    i.rect(18, 18, 20, 23, SILVER)
+    i.frame(18, 18, 20, 23, BLACK)
+    i.rect(5, 25, 26, 25, GRAY)
+
 ICONS = {
     'control': control,
     'color': color, 'fonts': fonts, 'ports': ports, 'mouse': mouse,
     'desktop': desktop, 'keyboard': keyboard, 'printers': printers,
     'intl': intl, 'datetime': datetime,
     'drivers': drivers, 'sound': sound, 'enh386': enh386,
-    'display': display,
+    'display': display, 'w16': w16,
 }
 
 

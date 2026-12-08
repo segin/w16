@@ -1,0 +1,10 @@
+# wlink directives for W16CPL.CPL (objects and output come from the Makefile)
+format windows dll
+option quiet
+option start=libentry
+option heapsize=2k
+option modname=W16CPL
+option description 'w16 Settings applet'
+library windows.lib
+export CPLAPPLET.1
+export WEP resident

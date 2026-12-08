@@ -3409,7 +3409,7 @@ $(DOS)/CP1.CPL: $(B)/shell/cpl/libentry.o $(B)/tests/cp1/cp1.o $(B)/tests/cp1/cp
 	    file { $(B)/shell/cpl/libentry.o $(B)/tests/cp1/cp1.o }
 # CONTROL.EXE: medium model like the other shell programs (shell/start.asm)
 CPICONS := $(patsubst %,$(B)/shell/cpl/res/%.ico,control color fonts ports mouse \
-             desktop keyboard printers intl datetime drivers sound enh386 display)
+             desktop keyboard printers intl datetime drivers sound enh386 display w16)
 dos: $(DOS)/CONTROL.EXE
 $(CPICONS) &: tools/cplicons.py tools/mkicons.py
 	python3 tools/cplicons.py $(B)/shell/cpl/res
@@ -3485,6 +3485,23 @@ $(DOS)/DISPCPL.CPL: $(DISPCPL_O) $(B)/shell/cpl/display/display.res shell/cpl/di
 	$(WLINK) @shell/cpl/display/display.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/shell/cpl/display/display.map \
 	    option resource=$(B)/shell/cpl/display/display.res file { $(DISPCPL_O) }
+
+# W16CPL.CPL (shell/cpl/w16): the w16 applet (a w16 extension: SYSTEM.INI
+# [w16] from Control Panel; ARCHITECTURE.md 14.9, docs/w16-settings.md)
+W16CPL_O := $(B)/shell/cpl/libentry.o $(B)/shell/cpl/w16/w16cpl.o $(B)/shell/cpl/cplutil.o $(B)/gdi/i4.o
+dos: $(DOS)/W16CPL.CPL
+$(B)/shell/cpl/w16/%.o: shell/cpl/w16/%.c shell/cpl/w16/w16cpl.h shell/cpl/cpl.h shell/cpl/cplutil.h
+	@mkdir -p $(@D)
+	$(WCC) $(CPCFLAGS) -fo=$@ $<
+$(B)/shell/cpl/w16/w16cpl.res: shell/cpl/w16/w16cpl.rc shell/cpl/w16/w16cpl.h $(CPICONS)
+	@mkdir -p $(@D)
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/cpl/w16 -i=shell/cpl \
+	    -i=$(B)/shell/cpl/res -fo=$@ $<
+$(DOS)/W16CPL.CPL: $(W16CPL_O) $(B)/shell/cpl/w16/w16cpl.res shell/cpl/w16/w16cpl.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @shell/cpl/w16/w16cpl.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/shell/cpl/w16/w16cpl.map \
+	    option resource=$(B)/shell/cpl/w16/w16cpl.res file { $(W16CPL_O) }
 
 # ---- OLE (ARCHITECTURE.md 16): OLECLI.DLL (ole/olecli/) and its probes ----
 # OC1.EXE: scripted OLE client probe; OCSPY.DLL: its log and DDE spy
@@ -4088,7 +4105,8 @@ vxprobes: $(DOS)/VX10.EXE
 
 # Control Panel in the install tree: CONTROL.EXE in the Windows directory,
 # MAIN.CPL in SYSTEM, as on 3.1
-install-tree: $(W16)/CONTROL.EXE $(W16SYS)/MAIN.CPL $(W16SYS)/CPWIN386.CPL $(W16SYS)/DISPCPL.CPL
+install-tree: $(W16)/CONTROL.EXE $(W16SYS)/MAIN.CPL $(W16SYS)/CPWIN386.CPL $(W16SYS)/DISPCPL.CPL \
+              $(W16SYS)/W16CPL.CPL
 $(W16)/CONTROL.EXE: $(DOS)/CONTROL.EXE
 	@mkdir -p $(@D)
 	cp $< $@
@@ -4099,6 +4117,9 @@ $(W16SYS)/DISPCPL.CPL: $(DOS)/DISPCPL.CPL
 	@mkdir -p $(@D)
 	cp $< $@
 $(W16SYS)/CPWIN386.CPL: $(DOS)/CPWIN386.CPL
+	@mkdir -p $(@D)
+	cp $< $@
+$(W16SYS)/W16CPL.CPL: $(DOS)/W16CPL.CPL
 	@mkdir -p $(@D)
 	cp $< $@
 
