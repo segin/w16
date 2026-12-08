@@ -256,6 +256,7 @@ static int seb_run(LPCSTR text, LPCSTR caption, const char *const *names, const 
     HWND dlg, btn[3], oldbox = hwndErrorBox;
     const char __far *otext = seb_text, __far *ocap = seb_cap;
     int on = seb_n, ores = seb_result;
+    int pressed = -1;                   /* the button held down */
     MSG m;
     if (!text)
         text = "";
@@ -315,6 +316,38 @@ static int seb_run(LPCSTR text, LPCSTR caption, const char *const *names, const 
             WaitMessage();
             continue;
         }
+        /* the mouse: the box tracks its buttons itself (pressed while the
+           pointer is over the one pressed, chosen on the release over it),
+           with the capture on the box. A button left to itself takes the
+           focus on a press, which activates the box and sends the
+           program that just faulted WM_ACTIVATE, WM_KILLFOCUS ...; a
+           window of that program could take the focus back, the button
+           then lost its capture and the release did nothing: the box took
+           no clicks */
+        if (m.message >= WM_MOUSEFIRST && m.message <= WM_MOUSELAST) {
+            RECT br;
+            if ((m.message == WM_LBUTTONDOWN || m.message == WM_LBUTTONDBLCLK) && pressed < 0) {
+                for (i = 0; i < (int)n; i++)
+                    if (m.hwnd == btn[i] && btn[i]) {
+                        pressed = i;
+                        SetCapture(dlg);
+                        SendMessage(btn[i], BM_SETSTATE, 1, 0);
+                    }
+            } else if (pressed >= 0 && valid_wnd(btn[pressed])) {
+                GetWindowRect(btn[pressed], &br);
+                if (m.message == WM_MOUSEMOVE)
+                    SendMessage(btn[pressed], BM_SETSTATE, PtInRect(&br, m.pt), 0);
+                else if (m.message == WM_LBUTTONUP) {
+                    SendMessage(btn[pressed], BM_SETSTATE, 0, 0);
+                    if (GetCapture() == dlg)
+                        ReleaseCapture();
+                    if (PtInRect(&br, m.pt))
+                        seb_result = ids[pressed];
+                    pressed = -1;
+                }
+            }
+            continue;
+        }
         if (m.message == WM_KEYDOWN && m.wParam == VK_RETURN) {
             seb_result = ids[def];
             continue;
@@ -332,6 +365,8 @@ static int seb_run(LPCSTR text, LPCSTR caption, const char *const *names, const 
         }
         DispatchMessage(&m);
     }
+    if (pressed >= 0 && GetCapture() == dlg)
+        ReleaseCapture();
     hwndErrorBox = oldbox;
     i = seb_result ? seb_result : ids[def];
     if (valid_wnd(dlg))

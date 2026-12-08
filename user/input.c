@@ -825,7 +825,13 @@ HWND window_below(HWND above, POINT pt);
 static HWND mouse_target(HQUEUE hq, POINT pt, int *hit)
 {
     HWND h;
-    if (hwndCapture && valid_wnd(hwndCapture)) {
+    extern HWND hwndErrorBox;           /* msgbox.c: SysErrorBox's */
+    /* a capture of another window while SysErrorBox's box is up (the
+       program that faulted may have held it) does not keep the mouse
+       from the box */
+    if (hwndCapture && valid_wnd(hwndCapture) &&
+        !(hwndErrorBox && valid_wnd(hwndErrorBox) && hwndCapture != hwndErrorBox &&
+          !IsChild(hwndErrorBox, hwndCapture))) {
         *hit = HTCLIENT;
         return hwndCapture;
     }
@@ -901,6 +907,23 @@ BOOL input_message(HQUEUE hq, HWND hf, UINT lo, UINT hi, BOOL remove, MSG __far 
             pt.y = HIWORD(e.lParam);
             target = mouse_target(hq, pt, &hit);
             w = valid_wnd(target);
+            /* SysErrorBox's box takes the mouse alone: an event anywhere
+               else is thrown away here, whichever task reads it. It used
+               to be left at the head for the task under the pointer; when
+               that task was waiting on the one that faulted (a SendMessage
+               to it, OLE), nothing took it and every key and click behind
+               it stayed in the queue: the box, and the whole system, took
+               no input while the pointer still moved */
+            {
+                extern HWND hwndErrorBox;       /* msgbox.c */
+                if (hwndErrorBox && valid_wnd(hwndErrorBox) && target != hwndErrorBox &&
+                    !IsChild(hwndErrorBox, target)) {
+                    if (consume(at, &e) && is_down(e.msg))
+                        MessageBeep(0);
+                    at = (WORD)-1;
+                    continue;
+                }
+            }
             /* another task's window takes it from there; the desktop's
                (no queue: it belongs to no task) whoever reads first. A
                mouse event over the desktop used to stay at the head for
