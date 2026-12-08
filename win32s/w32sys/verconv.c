@@ -16,8 +16,9 @@
  *     pad4 before each child child nodes until node_start + wLength
  *
  *   Win16 (16-bit) node:
- *     +0 WORD wLength        total node size in bytes (including children,
- *                            excluding trailing padding after the last byte)
+ *     +0 WORD wLength        total node size in bytes (including children
+ *                            and, as Microsoft's W32SYS.DLL writes it, the
+ *                            padding to 4 after the last byte)
  *     +2 WORD wValueLength   byte count of value (for text, incl. NUL)
  *     +4 char szKey[]        ANSI NUL-terminated key
  *     pad4                   0..3 zero bytes to 4-byte boundary from root
@@ -28,44 +29,34 @@
  * halves to 1 byte (with 4-byte alignment never expanding past the UTF-16
  * alignment), the 16-bit output is always no larger than the 32-bit input.
  *
- * UNVERIFIED: whether Microsoft's W32SYS.DLL preserves Unicode code-page
- * keys/entries (040904B0 / code page 1200) verbatim or rewrites 04B0 to
- * 04E4 (1252), and how it maps non-ASCII UTF-16 characters above U+00FF.
- * Settled by running VRP.EXE sections `size` and `query` on PE32.DLL against
- * Microsoft's W32SYS.DLL.
- */
+ * Observed (Microsoft's W32SYS.DLL with VRP): code page 1200 keys stay as
+ * they are ("040904B0", Translation 0409 04B0). */
 #include "w32sys.h"
 
 #define U16_RD(p)       (*(const WORD FAR *)(p))
 #define U16_WR(p, v)    (*(WORD FAR *)(p) = (v))
 
+/* a UTF-16 character as one byte: its low byte (observed: FEEFh gave EFh,
+   VRP's PE16V.DLL against Microsoft's W32SYS.DLL) */
 static BYTE wchar_to_ansi(WORD wc)
 {
-    if (wc == 0u)
-        return 0u;
-    if (wc < 0x0100u)
-        return (BYTE)wc;
-    return (BYTE)'?';
+    return (BYTE)wc;
 }
 
-/* Return TRUE if `raw` begins with a Win32 UTF-16 VS_VERSION_INFO root node
- * (wType 0 or 1 at +4, UTF-16-LE "VS_VERSION_INFO\0" at +6..+37). */
-BOOL ver_is_utf16(const BYTE FAR *raw, DWORD len)
-{
-    static const char key[] = "VS_VERSION_INFO";
-    WORD i;
-
-    if (!raw || len < 40UL || len > 0xFFFFUL)
-        return FALSE;
-    if (U16_RD(raw) < 40u || U16_RD(raw + 4) > 1u)
-        return FALSE;
-    for (i = 0u; i < 16u; i++) {
-        if (U16_RD(raw + 6u + (i << 1)) != (WORD)(BYTE)key[i])
-            return FALSE;
-    }
-    return TRUE;
-}
-
+/* Observed with Microsoft's W32SYS.DLL (VRP sections size and query on
+ * tests/ver/mkinputs.py's PE files, every byte of the result dumped;
+ * ARCHITECTURE.md 12.24):
+ *  - the conversion is done in place, over the Win32 data: past the 16-bit
+ *    block's end the Win32 bytes stay; the padding is zeros;
+ *  - each node's wLength counts its padding to 4 bytes;
+ *  - a node's children are converted only for the root and for a node
+ *    marked text (wType 1): a string table with wType 0 lost its strings;
+ *    a child whose wType is neither 0 nor 1 ends its parent's list (a
+ *    16-bit block in a PE file came out as its root alone; where 3.1
+ *    puts that root's value, 4 bytes on from w16's, is not explained:
+ *    no real file has such a block, and it is left as it is);
+ *  - the result's handle is the Win32 data's block made the 16-bit
+ *    block's size (GlobalSize then rounds it: 160 for 144 bytes). */
 static BOOL out_byte(BYTE FAR *dst, WORD *pos, WORD cap, BYTE b)
 {
     if (*pos >= cap)
@@ -74,6 +65,7 @@ static BOOL out_byte(BYTE FAR *dst, WORD *pos, WORD cap, BYTE b)
     return TRUE;
 }
 
+/* padding: zeros */
 static BOOL out_pad4(BYTE FAR *dst, WORD *pos, WORD cap)
 {
     while ((*pos & 3u) != 0u) {
@@ -165,13 +157,14 @@ static BOOL convert_node(const BYTE FAR *src, WORD src_off, WORD src_lim,
     }
     U16_WR(dst + out_start + 2u, out_vlen);
 
-    /* Convert child nodes, each aligned to 4 bytes in both input and output. */
-    {
+    /* Convert child nodes, each aligned to 4 bytes in both input and output:
+       the root's and a text node's only (above) */
+    if (depth == 0u || wType == 1u) {
         DWORD cp = ((DWORD)p + 3UL) & ~3UL;
         while (cp + 6UL <= (DWORD)node_end) {
             WORD clen = U16_RD(src + (WORD)cp);
             DWORD next_cp;
-            if (clen < 6u)
+            if (clen < 6u || U16_RD(src + (WORD)cp + 4u) > 1u)
                 break;
             if (!out_pad4(dst, dst_pos, dst_cap))
                 return FALSE;
@@ -185,39 +178,47 @@ static BOOL convert_node(const BYTE FAR *src, WORD src_off, WORD src_lim,
         }
     }
 
+    /* (the node's length with its padding) */
+    if (!out_pad4(dst, dst_pos, dst_cap))
+        return FALSE;
     U16_WR(dst + out_start, (WORD)(*dst_pos - out_start));
     return TRUE;
 }
 
-HGLOBAL ver_convert_32to16(const BYTE FAR *raw, DWORD len)
+/* Convert the Win32 block in hRaw (len bytes) in place; the handle comes
+   back made the 16-bit block's size, 0 if it is no version block. */
+HGLOBAL ver_convert_32to16(HGLOBAL hRaw, DWORD len)
 {
-    HGLOBAL hOut, hShrunk;
+    HGLOBAL hSrc, hShrunk;
+    BYTE FAR *src;
     BYTE FAR *dst;
     WORD cap, pos = 0u;
+    BOOL ok;
 
-    if (!raw || len < 40UL || len > 0xFFFFUL)
+    if (!hRaw || len < 6UL || len > 0xFFFFUL)
         return (HGLOBAL)0;
-
     cap = (WORD)len;
-    hOut = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, (DWORD)cap);
-    if (!hOut)
+    /* the Win32 data read from a copy, the result written over it */
+    hSrc = GlobalAlloc(GMEM_MOVEABLE, (DWORD)cap);
+    if (!hSrc)
         return (HGLOBAL)0;
-    dst = (BYTE FAR *)GlobalLock(hOut);
-    if (!dst) {
-        GlobalFree(hOut);
+    src = (BYTE FAR *)GlobalLock(hSrc);
+    dst = (BYTE FAR *)GlobalLock(hRaw);
+    if (!src || !dst) {
+        if (src)
+            GlobalUnlock(hSrc);
+        if (dst)
+            GlobalUnlock(hRaw);
+        GlobalFree(hSrc);
         return (HGLOBAL)0;
     }
-
-    if (!convert_node(raw, 0u, cap, dst, &pos, cap, 0u) || pos == 0u) {
-        GlobalUnlock(hOut);
-        GlobalFree(hOut);
+    w_copy(src, dst, cap);
+    ok = convert_node(src, 0u, cap, dst, &pos, cap, 0u) && pos != 0u;
+    GlobalUnlock(hRaw);
+    GlobalUnlock(hSrc);
+    GlobalFree(hSrc);
+    if (!ok)
         return (HGLOBAL)0;
-    }
-
-    GlobalUnlock(hOut);
-    /* Shrink the global block to the exact converted length so GlobalSize
-     * matches the 16-bit VS_VERSIONINFO closely (VER.DLL uses GlobalSize
-     * for GetFileResourceSize and checks root wLength <= GlobalSize). */
-    hShrunk = GlobalReAlloc(hOut, (DWORD)pos, GMEM_MOVEABLE);
-    return hShrunk ? hShrunk : hOut;
+    hShrunk = GlobalReAlloc(hRaw, (DWORD)pos, GMEM_MOVEABLE);
+    return hShrunk ? hShrunk : hRaw;
 }

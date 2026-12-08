@@ -267,6 +267,10 @@ def main():
     t.put('VT\\PE32TWO.DLL', mkpe.pe([(10, 5, b'rcdata five', 0x409), (16, 1, v32, 0x407),
                                        (16, 1, mkpe.versioninfo32(mkver.fixed('9.0.0.0')), 0x409)]))
     t.put('VT\\PE16V.DLL', mkpe.pe([(16, 1, good, 0x409)]))     # a 16-bit block in a PE file
+    # the string table's wType 1, as resource compilers write it
+    t.put('VT\\PE32RC.DLL', mkpe.pe([(16, 1, mkpe.versioninfo32(fx, [('040904B0', STRINGS)],
+                                                                  [(0x409, 1200)], tabletext=True),
+                                        0x409)]))
     t.put('VT\\PENOVER.DLL', mkpe.pe([(10, 1, b'just some data', 0x409)]))
     t.put('VT\\PENAMED.DLL', mkpe.pe([('VERSION', 1, v32, 0x409)]))
     t.put('VT\\BIN\\PE32.BIN', v32)

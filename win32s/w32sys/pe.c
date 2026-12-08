@@ -560,17 +560,15 @@ HGLOBAL W32SYSAPI LoadPEResource(HFILE hFile, void FAR *lpTable,
         return (HGLOBAL)0;
     }
 
-    /* For RT_VERSION (type 16), convert Win32 UTF-16 VS_VERSIONINFO into the
-     * 16-bit ANSI layout VER.DLL reads (ARCHITECTURE.md 20.2).
-     * UNVERIFIED: what Microsoft's W32SYS.DLL returns for a PE file carrying
-     * an already-16-bit version block (PE16V.DLL in tests/ver/mkinputs.py).
-     * Leaving non-UTF-16 blocks untouched lets VER.DLL validate them directly;
-     * settled by VRP.EXE sections `size` and `query` on PE16V.DLL. */
-    if (SELECTOROF(lpType) == 0u && OFFSETOF(lpType) == PE_RT_VERSION &&
-        ver_is_utf16(pRaw, data_ent.size)) {
-        hConv = ver_convert_32to16(pRaw, data_ent.size);
+    /* RT_VERSION (16): the Win32 block made the 16-bit one VER.DLL reads,
+       in place (verconv.c; ARCHITECTURE.md 12.24). Any version resource:
+       Microsoft's W32SYS.DLL converted a 16-bit block in a PE file as if
+       it were a Win32 one (VRP's PE16V.DLL). */
+    if (SELECTOROF(lpType) == 0u && OFFSETOF(lpType) == PE_RT_VERSION) {
         GlobalUnlock(hRaw);
-        GlobalFree(hRaw);
+        hConv = ver_convert_32to16(hRaw, data_ent.size);
+        if (!hConv)
+            GlobalFree(hRaw);
         return hConv;
     }
 

@@ -646,6 +646,8 @@ static void int_vec_switch(u16 t)
 
 /* LSL's limit, 0 when the selector has none (LSL leaves AX alone then:
    the second KERNEL audit, medium 12) */
+static u16 lar16(u16 sel);
+#pragma aux lar16 = ".286p" "xor ax, ax" "lar ax, dx" parm [dx] value [ax];
 static u16 seg_limit(u16 sel);
 #pragma aux seg_limit = ".286p" "xor ax, ax" "lsl ax, dx" parm [dx] value [ax];
 
@@ -849,10 +851,9 @@ u16 task_create(module FAR *m, u16 dg_sel, u16 dg_hnd, u16 hprev,
     p[0x81 + k] = whole ? '\n' : '\r';
     /* the first FCB (5Ch-6Bh): LoadModule's lpCmdShow block, 16 bytes
        of it, as DOS's EXEC copies its first FCB (observed on Windows 3.1:
-       Win32s's W32SYS.DLL starts WIN32S.EXE with a block of 2, nCmdShow
-       and data of its own, which WIN32S.EXE's task finds in its PDB at
-       60h-6Bh, and Win32s's 32-bit kernel loads the word at 62h as a
-       selector: ARCHITECTURE.md 12.20). Only as much as the block's
+       Win32s's W32SYS.DLL starts WIN32S.EXE with a block of 0Ch,
+       nCmdShow and a far pointer to a structure in its frame (60h, 62h),
+       which Win32s's side reads: ARCHITECTURE.md 12.20, 12.24). Only as much as the block's
        selector reaches (WinExec's own block holds what DOS's child PSP
        has there after its two words). */
     if (show) {
@@ -861,6 +862,88 @@ u16 task_create(module FAR *m, u16 dg_sel, u16 dg_hnd, u16 hprev,
         u16 n16 = r16 >= 16 ? 16 : (u16)r16;
         for (i = 0; i < n16; i++)
             p[0x5C + i] = ((const u8 FAR *)show)[i];
+        /* [w16] int21log=1 (a debugging aid): the block, and 144 bytes at
+           the far pointer in its words 2 and 3 (Win32s's, at PDB 60h:
+           what W32SYS.DLL hands WIN32S.EXE; tests/win32s/w32sysobs.sh) */
+        {
+            extern u16 __cdecl i21_log;
+            if (i21_log && n16 == 16) {
+                static const char hx[] = "0123456789ABCDEF";
+                char t[16 + 48 * 3];
+                u16 k, j, sel = *(const u16 FAR *)((const u8 FAR *)show + 6), n2;
+                u16 off = *(const u16 FAR *)((const u8 FAR *)show + 4);
+                for (k = 0; k < 4; k++) {
+                    const u8 FAR *q = k ? (const u8 FAR *)MK_FP(sel, off + 48 * (k - 1))
+                                        : (const u8 FAR *)show;
+                    u32 room = k ? ptr_room(q, 0) : 16;
+                    n2 = room >= 48 ? 48 : (u16)room;
+                    if (k && !n2)
+                        break;
+                    kmemcpy(t, k ? "w16: show[2] " : "w16: show ", k ? 13 : 10);
+                    j = k ? 13 : 10;
+                    for (i = 0; i < n2; i++) {
+                        t[j++] = hx[q[i] >> 4];
+                        t[j++] = hx[q[i] & 15];
+                        t[j++] = ' ';
+                    }
+                    t[j++] = '\r';
+                    t[j++] = '\n';
+                    t[j] = 0;
+                    kdbg_file(t);
+                }
+                /* the selectors in the structure's words 5 and 6 (+0Ah,
+                   +0Ch): their module and segment, code or data */
+                for (k = 5; k <= 6; k++) {
+                    const u16 FAR *w = (const u16 FAR *)MK_FP(sel, off);
+                    u16 v, sn, ar;
+                    module FAR *m;
+                    if (ptr_room(w, 0) < 2u * (k + 1))
+                        break;
+                    v = w[k];
+                    m = v ? module_of(v) : NULL;
+                    kdbg_file(k == 5 ? "w16: show[2] word 5 " : "w16: show[2] word 6 ");
+                    if (!m) {
+                        kdbg_file("no module\r\n");
+                        continue;
+                    }
+                    kdbg_file(m->name);
+                    if (k == 6) {       /* its exports' addresses (1-32) */
+                        extern u32 KAPI GetProcAddress(u16 h, const char FAR *name);
+                        u16 o;
+                        char b[24];
+                        for (o = 1; o <= 32; o++) {
+                            u32 a = GetProcAddress(m->ne_sel, (const char FAR *)MK_FP(0, o));
+                            u16 q2;
+                            if (!a)
+                                continue;
+                            b[0] = ' ';
+                            b[1] = hx[(o >> 4) & 15];
+                            b[2] = hx[o & 15];
+                            b[3] = '=';
+                            for (q2 = 0; q2 < 4; q2++)
+                                b[4 + q2] = hx[((u16)(a >> 16) >> (12 - 4 * q2)) & 15];
+                            b[8] = ':';
+                            for (q2 = 0; q2 < 4; q2++)
+                                b[9 + q2] = hx[((u16)a >> (12 - 4 * q2)) & 15];
+                            b[13] = 0;
+                            kdbg_file(b);
+                        }
+                    }
+                    for (sn = 0; sn < m->seg_count; sn++)
+                        if (m->seg[sn].sel && (m->seg[sn].sel | 3) == (v | 3))
+                            break;
+                    {
+                        char b[24];
+                        ar = (u16)(lar16(v) >> 8);
+                        kmemcpy(b, " seg ", 5);
+                        b[5] = hx[((sn + 1) >> 4) & 15];
+                        b[6] = hx[(sn + 1) & 15];
+                        kmemcpy(b + 7, (ar & 0x08) ? " code\r\n" : " data\r\n", 8);
+                        kdbg_file(b);
+                    }
+                }
+            }
+        }
     } else {
         *(u16 FAR *)(p + 0x5C) = 2;
         *(u16 FAR *)(p + 0x5E) = 1;             /* UNVERIFIED */

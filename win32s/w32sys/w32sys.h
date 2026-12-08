@@ -186,20 +186,7 @@ typedef struct W32S_RTABLE_HDR {
  * WIN32S.EXE into Windows 3.1 + Win32s 1.30c and dumping PDB:5Ch-6Bh and
  * the block at selector PDB:62h.
  */
-#define W32S_LAUNCH_MAGIC   0x53323357UL    /* "W32S" */
 
-typedef struct W32S_LAUNCH_BLOCK {
-    DWORD     cb;           /* total byte size of this block */
-    DWORD     magic;        /* W32S_LAUNCH_MAGIC */
-    WORD      version;      /* 0x0130 (Win32s 1.30) */
-    WORD      cmd_show;     /* nCmdShow passed to WinExec */
-    HGLOBAL   h_self;       /* own GMEM_FIXED | GMEM_SHARE handle */
-    HGLOBAL   next;         /* next active launch block on W32SYS's list */
-    HINSTANCE h_inst;       /* HINSTANCE returned by LoadModule(WIN32S.EXE) */
-    WORD      exe_path_off; /* offset of NUL-terminated full PE path */
-    WORD      cmdline_off;  /* offset of NUL-terminated Win32 command line */
-    WORD      tail_off;     /* offset of DOS tail: len byte, text, CR, NUL */
-} W32S_LAUNCH_BLOCK;
 
 /* LoadModule parameter block (Windows 3.1 SDK Vol. 2, kernel/loader.c) */
 typedef struct W32S_LOADPARMS {
@@ -231,13 +218,11 @@ char w_upper(char c);
 BOOL pe_validate_exe(HFILE hFile);
 
 /* ---- Win32 -> Win16 VS_VERSIONINFO conversion (verconv.c) ---- */
-BOOL    ver_is_utf16(const BYTE FAR *raw, DWORD len);
-HGLOBAL ver_convert_32to16(const BYTE FAR *raw, DWORD len);
+HGLOBAL ver_convert_32to16(HGLOBAL hRaw, DWORD len);
 
 /* ---- Observed W32SYS.DLL exports (w32sys.lnk) ---- */
 BOOL    W32SYSAPI IsPEFormat(LPSTR lpFileName, HFILE hFile);          /* ord 2 */
-UINT    W32SYSAPI ExecPE(LPCSTR lpName, const void FAR *lpCmdTail,
-                         WORD nCmdShow);                               /* ord 3 */
+/* ord 3, ExecPE: entry.asm's EXECPE, its body exec.c's execpe_c */
 HGLOBAL W32SYSAPI LoadPEResource(HFILE hFile, void FAR *lpTable,
                                  LPCSTR lpName, LPCSTR lpType);        /* ord 6 */
 HGLOBAL W32SYSAPI GetPEResourceTable(HFILE hFile);                     /* ord 7 */

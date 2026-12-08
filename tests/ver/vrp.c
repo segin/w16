@@ -92,6 +92,20 @@ static char *summ(const BYTE FAR *p, long n)
     return s;
 }
 
+/* every byte of a block, 32 a line ("   hex 0000: ..."): the Win32
+   files' results in full, to see what W32SYS.DLL's conversion gives */
+static void hexdump(const BYTE FAR *p, unsigned n)
+{
+    unsigned i, j;
+    char h[16 + 32 * 3];
+    for (i = 0; i < n; i += 32) {
+        int k = wsprintf(h, "   hex %04X:", i);
+        for (j = i; j < n && j < i + 32; j++)
+            k += wsprintf(h + k, " %02X", p[j]);
+        lg("%s", (LPSTR)h);
+    }
+}
+
 /* a string as it is, with non-printable bytes as \xx, at most n bytes */
 static char *shows(const BYTE FAR *p, int n)
 {
@@ -578,7 +592,7 @@ static void t_size(void)
     {
         /* Win32 files: the resource functions, and how much of the block
            GetFileVersionInfo copies (with Win32s's W32SYS.DLL there) */
-        static const char *const pes[] = { "PE32.DLL", "PE32TWO.DLL", "PE16V.DLL", 0 };
+        static const char *const pes[] = { "PE32.DLL", "PE32TWO.DLL", "PE16V.DLL", "PE32RC.DLL", 0 };
         static const WORD rt[][2] = { { 16, 1 }, { 10, 5 }, { 16, 2 }, { 0, 0 } };
         char q[100];
         int i, j;
@@ -596,6 +610,8 @@ static void t_size(void)
                 lg(" %s: GetFileResourceSize(%u, %u) = %ld off %08lX; GetFileResource(0, 1000)"
                    " = %d %s", (LPSTR)pes[i], rt[j][0], rt[j][1], n, off, r,
                    (LPSTR)summ(buf, 1100));
+                if (r && n > 0)
+                    hexdump(buf, n < 1000 ? (unsigned)n : 1000);
             }
             fill(buf, 0xAA, 2100);
             r = GetFileVersionInfo(q, 0, 2000, buf);
@@ -603,6 +619,7 @@ static void t_size(void)
                 ;
             lg(" %s: GFVI(0, 2000) = %d, %ld bytes written: %s", (LPSTR)pes[i], r, n,
                (LPSTR)summ(buf, n));
+            hexdump(buf, (unsigned)n);
         }
     }
     if (hasd)

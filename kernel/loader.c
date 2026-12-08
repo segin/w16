@@ -2260,7 +2260,39 @@ u16 KAPI LoadModule(const char FAR *name, void FAR *params)    /* KERNEL.45 */
         return 0;
     if (empty_name(name))
         return LE_NOTFOUND;
-    return load_module(name, params, 0);
+    {
+        u16 r = load_module(name, params, 0);
+        /* [w16] int21log=1 (a debugging aid): a lpCmdShow block with a far
+           pointer in its words 2 and 3 (Win32s's W32SYS.DLL, count 0Ch):
+           the result and 48 bytes there again, after the new task ran
+           (task.c logs them as the task is made) */
+        extern u16 __cdecl i21_log;
+        if (i21_log && params != (void FAR *)-1L && FP_SEG(params) &&
+            ptr_room(params, 0) >= 10) {
+            const u16 FAR *show = *(const u16 FAR * const FAR *)((const u8 FAR *)params + 6);
+            if (FP_SEG(show) && ptr_room(show, 0) >= 8 && show[0] == 0x0C) {
+                static const char hx[] = "0123456789ABCDEF";
+                char t[32 + 48 * 3];
+                const u8 FAR *q = (const u8 FAR *)MK_FP(show[3], show[2]);
+                u16 j, i, n2 = ptr_room(q, 0) >= 48 ? 48 : (u16)ptr_room(q, 0);
+                kmemcpy(t, "w16: LoadModule ", 16);
+                j = 16;
+                for (i = 0; i < 4; i++)
+                    t[j++] = hx[(r >> (12 - 4 * i)) & 15];
+                t[j++] = ' ';
+                for (i = 0; i < n2; i++) {
+                    t[j++] = hx[q[i] >> 4];
+                    t[j++] = hx[q[i] & 15];
+                    t[j++] = ' ';
+                }
+                t[j++] = '\r';
+                t[j++] = '\n';
+                t[j] = 0;
+                kdbg_file(t);
+            }
+        }
+        return r;
+    }
 }
 
 /* WinExec (KERNEL.166): LoadModule with the command line split into the

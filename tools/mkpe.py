@@ -164,11 +164,14 @@ def node32(key, value=b'', children=(), text=False):
     return struct.pack('<H', len(body)) + body[2:]
 
 
-def versioninfo32(fixedinfo, tables=(('040904E4', ()),), translations=((0x409, 1252),)):
-    """a whole Win32 VS_VERSION_INFO: tables [(key, [(name, value)])]"""
+def versioninfo32(fixedinfo, tables=(('040904E4', ()),), translations=((0x409, 1252),),
+                  tabletext=False):
+    """a whole Win32 VS_VERSION_INFO: tables [(key, [(name, value)])];
+    tabletext: each string table's wType 1 (text), as resource compilers
+    write it (False: 0, the files tests/ver/mkinputs.py made first)"""
     sfi = node32('StringFileInfo', children=[
         node32(key, children=[node32(k, (v + '\0').encode('utf-16-le'), text=True)
-                              for k, v in strs])
+                              for k, v in strs], text=tabletext)
         for key, strs in tables], text=True)
     vfi = node32('VarFileInfo', children=[
         node32('Translation', b''.join(struct.pack('<HH', l, c) for l, c in translations))],

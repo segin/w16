@@ -22,6 +22,7 @@ extern LOCALINIT                        ; KERNEL.4
 extern __AHINCR                         ; KERNEL.114 (constant)
 extern _w32sys_init                     ; int  __cdecl __far w32sys_init(WORD hinst)
 extern _w32sys_shutdown                 ; void __cdecl __far w32sys_shutdown(void)
+extern _execpe_c                        ; exec.c: UINT __cdecl __far execpe_c(...)
 
 segment _DATA
 global _w32sys_ahincr
@@ -93,3 +94,34 @@ _w32sys_find_vxd:
         pop di
         pop es
         retf
+
+; UINT FAR PASCAL ExecPE(LPCSTR lpName, const void FAR *lpCmdTail, WORD nCmdShow)
+; (ordinal 3). Its frame as Microsoft's W32SYS.DLL's was seen from the
+; task it starts (exec.c): BP, the caller's DS at BP-2, the 1Ch-byte
+; structure whose far pointer goes to WIN32S.EXE right below it (BP-1Eh),
+; ExecPE's arguments above the return address; exec.c does the rest.
+global EXECPE
+EXECPE:
+        push bp
+        mov bp, sp
+        push ds
+        mov ax, DGROUP
+        mov ds, ax
+        sub sp, 1Ch                     ; the structure, at BP-1Eh
+        push word [bp + 6]              ; nCmdShow
+        push word [bp + 0Ah]            ; lpCmdTail
+        push word [bp + 8]
+        push word [bp + 0Eh]            ; lpName
+        push word [bp + 0Ch]
+        push cs                         ; ExecPE + 23h (the structure's
+        push word EXECPE + 23h          ; code pointer, as Microsoft's)
+        push bp                         ; ExecPE's frame
+        push ss                         ; the structure
+        lea ax, [bp - 1Eh]
+        push ax
+        call far _execpe_c
+        add sp, 14h
+        lea sp, [bp - 2]
+        pop ds
+        pop bp
+        retf 0Ah
