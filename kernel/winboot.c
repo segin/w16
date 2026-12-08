@@ -148,35 +148,53 @@ void diag_load_end(const char FAR *name, u16 rc)
 }
 
 /* ---- the import trace (thunk.c): [w16] trace=MOD.ORD,... ----
-   MOD.* traces every import from MOD */
+   MOD.* traces every import from MOD, MOD.N-M a range of ordinals;
+   !MOD.ORD (or !MOD.N-M) leaves them out wherever it stands in the list
+   (KERNEL.* without InitTask: "KERNEL.*,!KERNEL.91") */
 
 static char trace_list[2048];
+
+static int trace_item(const char *p, const char FAR *mod, u16 ordinal)
+{
+    const char FAR *m = mod;
+    u16 n = 0;
+    while (*m && *p && *p != '.' && ((*m | 0x20) == (*p | 0x20)))
+        m++, p++;
+    if (*m || *p != '.')
+        return 0;
+    p++;
+    if (*p == '*')
+        return 1;
+    while (*p >= '0' && *p <= '9')
+        n = n * 10 + (*p++ - '0');
+    if (*p == '-') {                    /* MOD.N-M: a range of ordinals */
+        u16 hi = 0;
+        p++;
+        while (*p >= '0' && *p <= '9')
+            hi = hi * 10 + (*p++ - '0');
+        return ordinal >= n && ordinal <= hi;
+    }
+    return n == ordinal;
+}
 
 int trace_wanted(const char FAR *mod, u16 ordinal)
 {
     const char *p = trace_list;
-    while (*p) {
-        const char FAR *m = mod;
-        u16 n = 0;
-        while (*m && *p && *p != '.' &&
-               ((*m | 0x20) == (*p | 0x20)))
-            m++, p++;
-        if (!*m && *p == '.') {
-            p++;
-            if (*p == '*')
-                return 1;
-            while (*p >= '0' && *p <= '9')
-                n = n * 10 + (*p++ - '0');
-            if (n == ordinal)
-                return 1;
-        }
+    int want = 0;
+    for (; *p; ) {
+        if (*p == '!') {
+            if (trace_item(p + 1, mod, ordinal))
+                return 0;
+        } else if (trace_item(p, mod, ordinal))
+            want = 1;
         while (*p && *p != ',')
             p++;
         if (*p == ',')
             p++;
     }
-    return 0;
+    return want;
 }
+
 
 /* [w16] modmap=1 (a debugging aid): every module's segment selectors on
    standard output once the shell is loaded */
