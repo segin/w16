@@ -21,8 +21,8 @@
  *
  * New Style (w16's own, not in 3.1; newstyle.c): SYSTEM.INI [w16]
  * RegeditNewStyle=1 starts in a Windows 95 Registry Editor-like view; =2
- * starts in 3.1's views; either adds View > New Style to every view to
- * switch. 0 (the default) is stock 3.1: no menu item, nothing different.
+ * (the default) starts in 3.1's views; either adds View > New Style to
+ * every view to switch. 0 is stock 3.1: no menu item, nothing different.
  */
 #include "regedit.h"
 #include <shellapi.h>
@@ -430,9 +430,9 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show)
         }
         return 0;
     }
-    g_nsSetting = GetPrivateProfileInt("w16", "RegeditNewStyle", 0, "SYSTEM.INI");
+    g_nsSetting = GetPrivateProfileInt("w16", "RegeditNewStyle", 2, "SYSTEM.INI");
     if (g_nsSetting < 0 || g_nsSetting > 2)
-        g_nsSetting = 0;
+        g_nsSetting = 2;
     start_mode = adv ? MODE_ADVANCED : MODE_BASIC;
     if (prev) {
         /* one at a time: a second start brings the first one up (RE12) */

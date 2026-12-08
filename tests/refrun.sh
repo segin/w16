@@ -54,10 +54,12 @@ fi
 # w16's USER (when REFRUN_FILES brings it) as stock 3.1: no desktop version
 # stamp ([w16] DesktopVersion, user/deskver.c), and w16's Notepad (when
 # it brings that, tests/npscenarios.sh) with 3.1's menus and accelerators
-# ([w16] NotepadAccelerators), and w16's KERNEL (when it brings that)
+# ([w16] NotepadAccelerators), w16's REGEDIT without View > New Style
+# ([w16] RegeditNewStyle; a script's own [w16] section comes first and
+# wins: the New Style scenarios), and w16's KERNEL (when it brings that)
 # running a 32-bit program's MS-DOS stub as 3.1 does ([w16] PEError), as
 # tests/dropin.sh does
-printf '\r\n[w16]\r\nDesktopVersion=0\r\nNotepadAccelerators=0\r\nPEError=0\r\n' >> "$work/c/WINDOWS/SYSTEM.INI"
+printf '\r\n[w16]\r\nDesktopVersion=0\r\nNotepadAccelerators=0\r\nRegeditNewStyle=0\r\nPEError=0\r\n' >> "$work/c/WINDOWS/SYSTEM.INI"
 if [ -n "${REFRUN_GDLOG:-}" ]; then
     # REFRUN_GDLOG=1: record every GDI call in C:\GD.LOG (GD2, `make
     # gdprobes`, in front of the GDI renamed GDJ, as tests/gdiboot.sh -L;

@@ -125,8 +125,6 @@
 #define IDM_NEWSTYLE     2000   /* View > New Style, in every view when enabled */
 #define IDM_NS_IMPORT    2001
 #define IDM_NS_EXPORT    2002
-#define IDM_NS_CONNECT   2003
-#define IDM_NS_DISCONN   2004
 #define IDM_NS_PRINT     2005
 #define IDM_NS_NEWKEY    2010
 #define IDM_NS_NEWSTR    2011

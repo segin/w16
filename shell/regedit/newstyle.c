@@ -14,8 +14,8 @@
  *     over the selected key's values: a 3.1 key holds one unnamed string,
  *     shown as "(Default)" with its data in quotes or "(value not set)";
  *   - a status bar with the key's path, "My Computer\HKEY_CLASSES_ROOT\..."
- * Menus: Registry (Import/Export Registry File..., Connect/Disconnect and
- * Print grayed, Exit), Edit (Modify, New > Key / String Value, Delete,
+ * Menus: Registry (Import/Export Registry File..., Print grayed, Exit; no
+ * network registry: 3.1 has none), Edit (Modify, New > Key / String Value, Delete,
  * Rename, Find..., Find Next), View (Status Bar, Split, Refresh, New
  * Style), Help (Help Topics, About Registry Editor). Rename edits a key's
  * name in place (a copy under the new name, then the old one deleted: the

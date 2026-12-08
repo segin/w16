@@ -56,7 +56,7 @@ static const KEYDEF keys[] = {
       "0 - To AUX only when it is not the console\0" "1 - Always to AUX, as Windows 3.1\0" },
     { "FontAliases",         "Arial,Times New Roman,Courier New", "", K_ENH,
       "Arial,Times New Roman,Courier New - The default\0" " - None, as Windows 3.1\0" },
-    { "RegeditNewStyle",     "0", "0", K_ENH,
+    { "RegeditNewStyle",     "2", "0", K_ENH,
       "0 - Windows 3.1's program exactly\0" "1 - Start in the New Style view\0"
       "2 - Start in Windows 3.1's views, View menu offered\0" },
     { "ExtendedUserHeap",    "0", "0", K_ENH, c_off1 },

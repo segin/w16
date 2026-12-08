@@ -274,9 +274,6 @@ BEGIN
         MENUITEM "&Import Registry File...", IDM_NS_IMPORT
         MENUITEM "&Export Registry File...", IDM_NS_EXPORT
         MENUITEM SEPARATOR
-        MENUITEM "&Connect Network Registry...", IDM_NS_CONNECT, GRAYED
-        MENUITEM "&Disconnect Network Registry...", IDM_NS_DISCONN, GRAYED
-        MENUITEM SEPARATOR
         MENUITEM "&Print...\tCtrl+P", IDM_NS_PRINT, GRAYED
         MENUITEM SEPARATOR
         MENUITEM "E&xit", IDM_EXIT
