@@ -158,6 +158,19 @@ class Target:
         b = self.read(addr, 2)
         return b[0] | b[1] << 8 if len(b) == 2 else None
 
+    def desc(self, sel, r):
+        """a selector's descriptor: (base, limit in bytes, access byte,
+        32-bit), or None"""
+        table = r['ldtbase'] if sel & 4 else r['gdtbase']
+        d = self.read(table + (sel & ~7), 8)
+        if len(d) < 8:
+            return None
+        base = d[2] | d[3] << 8 | d[4] << 16 | d[7] << 24
+        lim = d[0] | d[1] << 8 | (d[6] & 15) << 16
+        if d[6] & 0x80:
+            lim = lim << 12 | 0xFFF
+        return base, lim, d[5], bool(d[6] & 0x40)
+
     def lin(self, sel, off, r):
         """a selector:offset's linear address (the descriptor tables)"""
         table = r['ldtbase'] if sel & 4 else r['gdtbase']
@@ -225,6 +238,11 @@ def main():
     ap.add_argument('--over-below', type=lambda x: int(x, 16), default=0,
                     help='SEL: with --step, step over far calls only into selectors below SEL '
                          '(code loaded at boot) and into everything else; through ring 0 too')
+    ap.add_argument('--callbacks', action='store_true',
+                    help='with --step: at the first 32-bit code, break on every far pointer '
+                         'ES holds into 16-bit ring-3 code (selectors from --over-below), '
+                         'logging each call (#FP lines)')
+    ap.add_argument('--cb-hits', type=int, default=4, help='hits logged per callback')
     ap.add_argument('--faults', action='store_true',
                     help="faults.log: QEMU's register state at each protection fault "
                          "(13) and not-present fault (11) taken at ring 1-3")
@@ -264,6 +282,7 @@ def main():
         watches = {}            # gdb number -> [label, addr, hits]
         bkpt = {}               # gdb number -> proc name
         conds = {}              # address -> gdb condition
+        fphits = {}
         nsteps = int(a.step.rsplit(':', 1)[1]) if a.step else 0
         while time.time() < end:
             lines = open(con, encoding='latin1').read().split('\n')
@@ -313,9 +332,11 @@ def main():
             num = next((n for n, (nm, ad) in bkpt.items() if ad == pc), None)
             if num is not None:
                 name = bkpt[num][0]
-                sp = r['ssbase'] + (r['esp'] & 0xFFFF)
+                # (a big stack segment, Win32's flat one: all of ESP)
+                sp = (r['ssbase'] + (r['esp'] if r.get('sslim', 0) > 0xFFFF else r['esp'] & 0xFFFF)) & 0xFFFFFFFF
                 stk = t.read(sp, 32)
                 w = [stk[i] | stk[i + 1] << 8 for i in range(0, len(stk) - 1, 2)]
+                w += [0] * (16 - len(w))
                 note('HIT %s from %04X:%04X ss:sp %04X:%04X words %s' % (
                     name, w[1], w[0], r['ss'], r['esp'] & 0xFFFF,
                     ' '.join('%04X' % x for x in w)))
@@ -334,7 +355,20 @@ def main():
                     extra = [(fw[0] & ~3) | k for k in range(4)] if fw[0] & ~7 else []
                 else:
                     extra = []
-                if '#' in name:     # a place in a segment: all registers
+                if name.startswith('#FP'):
+                    fphits[name] = fphits.get(name, 0) + 1
+                    sk = t.read(sp, 48)
+                    note('  regs eax %08X ebx %08X ecx %08X edx %08X esi %08X edi %08X ebp %08X esp %08X ds %04X es %04X fs %04X ss %04X' % (
+                        r['eax'], r['ebx'], r['ecx'], r['edx'], r['esi'], r['edi'], r['ebp'], r['esp'],
+                        r.get('ds', 0), r.get('es', 0), r.get('fs', 0), r.get('ss', 0)))
+                    note('  stack ' + ' '.join('%08X' % int.from_bytes(sk[i:i + 4], 'little')
+                                               for i in range(0, len(sk) - 3, 4)))
+                    if fphits[name] >= a.cb_hits:
+                        mi.cmd('-break-delete ' + num)
+                        del bkpt[num]
+                        mi.cmd('-exec-continue')
+                        continue
+                elif '#' in name:     # a place in a segment: all registers
                     note('  regs eax %08X ebx %08X ecx %08X edx %08X esi %08X edi %08X ebp %08X' % tuple(
                         r[k] for k in ('eax', 'ebx', 'ecx', 'edx', 'esi', 'edi', 'ebp')))
                     note('  segs ' + ' '.join('%s %04X(%08X,%X)' % (
@@ -369,13 +403,42 @@ def main():
                         if q.get('cs32') and (q.get('cs', 0) & 3):
                             # into 32-bit code: where, the registers, the
                             # stack (values), and the step ends
-                            sk = t.read(q['ssbase'] + q['esp'], 64)
+                            sk = t.read((q['ssbase'] + q['esp']) & 0xFFFFFFFF, 64)
                             note('ENTER32 %04X:%08X (lin %08X) eax %08X ebx %08X ecx %08X edx %08X esi %08X edi %08X ebp %08X esp %08X ds %04X es %04X fs %04X gs %04X ss %04X' % (
                                 q['cs'], q['eip'], q['csbase'] + q['eip'], q['eax'], q['ebx'], q['ecx'], q['edx'],
                                 q['esi'], q['edi'], q['ebp'], q['esp'], q.get('ds', 0), q.get('es', 0),
                                 q.get('fs', 0), q.get('gs', 0), q.get('ss', 0)))
                             note('  stack32 ' + ' '.join('%08X' % int.from_bytes(sk[i:i + 4], 'little')
                                                         for i in range(0, len(sk) - 3, 4)))
+                            if a.callbacks:
+                                # far pointers in ES (the 16-bit side's
+                                # data) to 16-bit ring-3 code loaded late:
+                                # a breakpoint at each target
+                                de = t.desc(q.get('es', 0), q)
+                                mem = t.read(de[0], min(de[1] + 1, 0x10000)) if de else b''
+                                codes = {}
+                                n_fp = 0
+                                for o in range(0, len(mem) - 3, 2):
+                                    off = mem[o] | mem[o + 1] << 8
+                                    sel = mem[o + 2] | mem[o + 3] << 8
+                                    if sel < a.over_below or (sel & 3) != 3 or not (sel & 4):
+                                        continue
+                                    if sel not in codes:
+                                        dd = t.desc(sel, q)
+                                        codes[sel] = dd if dd and (dd[2] & 0x98) == 0x98 and not dd[3] else None
+                                    dd = codes[sel]
+                                    if not dd or off > dd[1]:
+                                        continue
+                                    name = '#FP%04X=%04X:%04X' % (o, sel, off)
+                                    procs[name] = dd[0] + off
+                                    _, res = mi.cmd('-break-insert -h *0x%x' % (dd[0] + off))
+                                    tn = re.search(r'number="(\d+)"', res)
+                                    if tn:
+                                        bkpt[tn.group(1)] = (name, dd[0] + off)
+                                        n_fp += 1
+                                note('CALLBACKS %d far pointers into 16-bit code in %04X (%d bytes); code segments %s' % (
+                                    n_fp, q.get('es', 0), len(mem),
+                                    ' '.join('%04X' % c for c, v in sorted(codes.items()) if v)))
                             break
                         pc_ = prev.get('cs', 0)
                         if q.get('cs', 0) != pc_ and (q.get('cs', 0) & 3) and \
