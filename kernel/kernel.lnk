@@ -147,7 +147,7 @@ export ALLOCCSTODSALIAS.170 resident
 export ALLOCDSTOCSALIAS.171 resident
 export ALLOCALIAS.172 resident
 export ALLOCSELECTOR.175 resident
-export FREESELECTOR.176 resident
+export FREESELECTOR.176=FREESELECTORX resident
 export PRESTOCHANGOSELECTOR.177 resident
 export LONGPTRADD.180 resident
 export GLOBALDOSALLOC.184 resident

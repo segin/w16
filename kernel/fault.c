@@ -209,9 +209,19 @@ static u16 gp_find(u16 cs, u16 ip)
                 goto found;
     return 0;
 found:
-    t = GetProcAddress(m->ne_sel, "__GP");
-    if (!t)
-        return 0;
+    /* (the resident names only, as 3.1: GetProcAddress went on to read a
+       module's non-resident names from its file, DOS calls and a global
+       allocation inside the fault) */
+    {
+        static const u8 gp_name[] = "\4__GP";
+        u16 ord, sel, offs;
+        int is_const;
+        if (!(m->flags & NEF_LIBRARY) ||     /* (as GetProcAddress gave) */
+            !mod_find_resident(m, gp_name, &ord) ||
+            !module_entry(m, ord, &sel, &offs, &is_const) || is_const)
+            return 0;
+        t = ((u32)sel << 16) | offs;
+    }
     /* (each entry inside the segment before it is read: KERNEL audit,
        medium 19) */
     /* (and the segment readable and present, the offset not wrapping
@@ -262,6 +272,14 @@ u16 __cdecl __far gp_handler(void)
         return 0;               /* (resumed on SS:SP: never a 32-bit stack) */
     r = gp_find(f[3], f[2]);
     if (r) {
+        /* (fault_exit resumes on SS:SP with six words pushed: only on a
+           present, writable data segment that is not expand-down, with
+           those 12 bytes below SP; else the fault goes to the box: a
+           stack fault in a "__GP" range faulted again in KERNEL) */
+        u16 ar = lar_any(f[6]);
+        if (!f[6] || !seg_ok(f[6]) || (ar & 0x0800) || !(ar & 0x0200) || (ar & 0x0400) ||
+            f[5] < 12 || (u32)f[5] > (u32)lim16(f[6]) + 1)
+            return 0;
         if (f[14] && !seg_ok(f[14]))
             f[14] = 0;
         if (f[15] && !seg_ok(f[15]))
@@ -1628,6 +1646,13 @@ static const char op1[] =
     /*E*/ "2222222266620000"
     /*F*/ "0090006600000011";
 
+/* the instruction after one of len bytes at ip: inside the segment (one
+   ending at FFFFh has none: IP went round to 0) */
+static int resume_ok(u16 cs, u16 ip, u16 len)
+{
+    return (u32)ip + len < 0x10000UL && (u32)ip + len <= (u32)lim16(cs);
+}
+
 static u16 insn_len(u16 cs, u16 ip)
 {
     u16 n = 0, len;
@@ -1662,7 +1687,7 @@ static u16 insn_len(u16 cs, u16 ip)
             return 0;                                   /* no instruction */
         else
             len = n + modrm_len(cs, ip + n, a32, &ok);
-        return ok && (u32)ip + len <= 0x10000UL ? len : 0;
+        return ok && resume_ok(cs, ip, len) ? len : 0;
     }
     switch (op1[op]) {
     case '0': len = n; break;
@@ -1691,7 +1716,7 @@ static u16 insn_len(u16 cs, u16 ip)
     }
     /* (not one that runs past the segment's 64K: Ignore went on at its
        start) */
-    return ok && (u32)ip + len <= 0x10000UL ? len : 0;
+    return ok && resume_ok(cs, ip, len) ? len : 0;
 }
 
 #endif

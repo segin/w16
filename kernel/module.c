@@ -467,7 +467,7 @@ static module FAR *foreign_of(u16 sel)
         m->name[k] = 0;
     }
     o = MDB_W(sel, MDB_LOADFILE);       /* the load file information */
-    if (o && o < lim && t[o] > 8 && (u32)o + 1 + t[o] <= lim) {
+    if (o && o < lim && t[o] > 8 && (u32)o + t[o] <= (u32)lim + 1) {
         for (k = 0; k + 1 < DOS_PATHMAX && 8 + k < t[o] && t[o + 8 + k]; k++)
             m->path[k] = t[o + 8 + k];
         m->path[k] = 0;
@@ -585,6 +585,14 @@ static int find_in_table(const u8 FAR *p, const u8 FAR *pname, u16 *ordinal)
     return 0;
 }
 
+/* The ordinal of an upper-case length-prefixed name in the module's
+   resident names only: no file read, no allocation (the fault handler's
+   "__GP": fault.c gp_find) */
+int mod_find_resident(module FAR *m, const u8 FAR *pname, u16 *ordinal)
+{
+    return find_in_table(MK_FP(m->ne_sel, NE_HDR(m)->resname_off), pname, ordinal);
+}
+
 /* The ordinal a name stands for, as GetProcAddress, imports by name and
    the search for WEP find it. Observed on Windows 3.1 (tests/apps/tk65.c,
    both kernels, both modes):
@@ -639,12 +647,15 @@ int mod_find_name(module FAR *m, const u8 FAR *pname, u16 *ordinal)
        "Bindtime error: 'SETERRORMODE' not found in specified library". */
     {
         u16 sel = loader_read_nonres(m);
-        int r;
         if (!sel)
             return 0;
-        r = find_in_table(MK_FP(sel, 0), fo_name, ordinal);
-        GlobalFree(sel);
-        return r;
+        /* (kept: every lookup by name of one of KERNEL's ~98 non-resident
+           exports opened, read and closed its file again; the second
+           KERNEL audit, P8) */
+        FarSetOwner(sel, m->ne_sel);    /* (the module's, not the caller's
+                                           task's, whose end would free it) */
+        m->nonres_sel = sel;
+        return find_in_table(MK_FP(sel, 0), fo_name, ordinal);
     }
 }
 
@@ -721,8 +732,14 @@ u16 KAPI_ES GetModuleFileName(u16 h, char FAR *buf, u16 n)       /* KERNEL.49 */
         buf[0] = 0;
         return 0;
     }
-    for (i = 0; i + 1 < n && m->path[i]; i++)
-        buf[i] = m->path[i];
+    {
+        /* (the path the module's table holds now, as 3.1 keeps it there
+           only: Win32s rewrites WIN32S.EXE's to the Win32 program's) */
+        static char b[DOS_PATHMAX];
+        const char FAR *p = mod_path_now(m, b, sizeof b);
+        for (i = 0; i + 1 < n && p[i]; i++)
+            buf[i] = p[i];
+    }
     buf[i] = 0;
     return i;
 }

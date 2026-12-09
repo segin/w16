@@ -101,8 +101,22 @@ _vx_i2f:
 .done:  pop si
         pop ax
         pop ds
-        popf
-        retf 2                          ; the flags as the handler left them
+        ; the flags as the handler left them but IF the caller's (INT 2Fh
+        ; cleared it, .api's frame kept it clear, and retf 2 returned so:
+        ; interrupts stayed off after 1684h with vxdlog=1)
+        push bp
+        mov bp, sp                      ; [bp+2] the handler's flags,
+        push ax                         ; [bp+4] IP, [bp+6] CS,
+        mov ax, [bp+2]                  ; [bp+8] the caller's flags
+        and ax, 0FDFFh
+        test word [bp+8], 0200h
+        jz .noif
+        or ax, 0200h
+.noif:  mov [bp+8], ax
+        pop ax
+        pop bp
+        add sp, 2
+        iret
 
 ; the thunks: the slot (times 4) and the common part
 vx_thunks:

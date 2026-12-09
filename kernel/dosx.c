@@ -117,10 +117,26 @@ static int dos_alloc(regs16 FAR *r)
     return 0;
 }
 
+/* a DOS block's selector: its base a paragraph of the first megabyte
+   (another one, from above 1 MB, named a DOS block at its base's low
+   bits, which was freed or resized); else DPMI's error 9 */
+static int dos_sel(u16 sel, u16 *seg)
+{
+    u32 base = dpmi_get_base(sel);
+    if (!base || base >= 0x100000UL || (base & 0xF))
+        return 0;
+    *seg = (u16)(base >> 4);
+    return 1;
+}
+
 static int dos_free(regs16 FAR *r)
 {
-    u16 sel = r->dx, seg = (u16)(dpmi_get_base(sel) >> 4);
-    u16 i, n = tiles(block_paras(seg)), ax, bx;
+    u16 sel = r->dx, seg, i, n, ax, bx;
+    if (!dos_sel(sel, &seg)) {
+        r->ax = 9;
+        return 1;
+    }
+    n = tiles(block_paras(seg));
     if (!n)                     /* (its arena unreadable: the first one at */
         n = 1;                  /* least; KERNEL audit, medium 22) */
     if (rm21(0x4900, 0, seg, &ax, &bx)) {
@@ -134,7 +150,12 @@ static int dos_free(regs16 FAR *r)
 
 static int dos_resize(regs16 FAR *r)
 {
-    u16 sel = r->dx, seg = (u16)(dpmi_get_base(sel) >> 4), ax, bx;
+    u16 sel = r->dx, seg, ax, bx;
+    if (!dos_sel(sel, &seg)) {
+        r->ax = 9;
+        r->bx = 0;
+        return 1;
+    }
     if (tiles(r->bx) != tiles(block_paras(seg))) {
         r->ax = 8;              /* would need other descriptors */
         r->bx = 0;

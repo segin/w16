@@ -513,8 +513,10 @@ static int target(module FAR *m, const ne_reloc FAR *rr, u16 *tsel, u16 *toff)
             }
             return thunk_make(name, rr->t2, NULL, tsel, toff);
         }
+        /* (bit 15 ignored, as GetProcAddress's: "#32769" is 1, observed
+           there; UNVERIFIED for an import) */
         if (tm && mod_find_name(tm, imported_name(m, rr->t2), &ord) &&
-            module_entry(tm, ord, tsel, toff, &is_const)) {
+            module_entry(tm, ord & 0x7FFF, tsel, toff, &is_const)) {
             /* imports by name are traced too (Acrobat Reader's DLLs
                import USER's functions so) */
             if (!is_const && trace_wanted(name, ord & 0x7FFF))
@@ -557,8 +559,12 @@ static void os_fixup(u16 sel, const ne_reloc FAR *rr, int have87)
 
     /* (within the selector, as patch: KRNL286's 64K segment is a block
        of 10010h, its selector's limit FFFFh) */
+    /* (the bytes each case changes: one with a coprocessor, else a word,
+       and for types 1-3 a word one byte further too; 3 for all skipped a
+       type 4-6 fixup in a segment's last two bytes) */
     if (type < NEOSFIX_DS || type > NEOSFIX_W ||
-        (u32)off + 3 > (u32)sel_lim16(sel) + 1)
+        (u32)off + (have87 && type != NEOSFIX_W ? 1 : type <= NEOSFIX_CS ? 3 : 2) >
+        (u32)sel_lim16(sel) + 1)
         return;
     if (have87 && type != NEOSFIX_W) {
         p[off] -= 0x0B;
@@ -986,7 +992,8 @@ static int snapshot(module FAR *m)
        rounded to 20h): asking for the size rounded down to 20h gives the
        same size back; at most 64K is data */
     n = gsize_of_sel(m->seg[ad - 1].sel);
-    if (!galloc(GMEM_FIXED, n & ~0x1FUL, m->ne_sel, &sel))
+    /* (not below 20h: a 10h-byte DGROUP asked for 0 and failed) */
+    if (!galloc(GMEM_FIXED, (n & ~0x1FUL) ? (n & ~0x1FUL) : n, m->ne_sel, &sel))
         return 0;
     if (n > 0x10000UL)
         n = 0x10000UL;
@@ -1211,7 +1218,11 @@ u32 __cdecl __far sl_entry_c(u16 hblock, u16 entry, u16 FAR *rec)
     int is_const;
     if (!m)
         return 0;
-    sl_sync(m);
+    /* (a self-loading module's table only, which its loader writes, also
+       after BootApp: the others are w16's, and were rewritten and
+       scanned for every entry asked for) */
+    if (m->flags & NEF_SELFLOAD)
+        sl_sync(m);
     if (!module_entry(m, entry, &sel, &off, &is_const))
         sel = off = 0;
     else if (is_const)
@@ -1618,7 +1629,9 @@ static module FAR *load_body(const char FAR *name, const char *ext, int program,
 
     /* relocations: all segments are writable data selectors until now */
     *err = LE_BADFORMAT;
-    if (!f_open(path, &fh, err))
+    /* (by the full path recorded: the DLLs' initialisation just run may
+       have changed the current directory a relative path depends on) */
+    if (!f_open(m->path[0] ? m->path : path, &fh, err))
         return load_fail(m, path, "cannot reopen");
     for (i = 0; i < ((h.flags & NEF_SELFLOAD) ? 1 : h.seg_count); i++) {
         const ne_segment FAR *s = MOD_SEG(m, i);
@@ -1773,9 +1786,14 @@ module FAR *module_load_program(const char FAR *path, u16 *err)
    GetModuleHandle("") writes nothing. */
 static u32 name_room(const char FAR *p, int write);
 
+extern u32 ptr_room(const void FAR *p, int write);      /* kmisc.c */
+
 static int empty_name(const char FAR *name)
 {
-    if (!FP_SEG(name) || name[0])
+    /* (a name that cannot be read is not read: LoadModule's came here
+       unchecked and faulted in KERNEL; the load then refuses it, 2.
+       UNVERIFIED what 3.1's LoadModule gives) */
+    if (!FP_SEG(name) || !ptr_room(name, 0) || name[0])
         return 0;
     /* (only where the word can be written: "" in a segment's last bytes
        or a code segment ended the task on 3.1, TK94; w16 goes on) */
@@ -1881,21 +1899,27 @@ static int redo_self_fixups(module FAR *m, u16 dg)
     u16 ad = NE_HDR(m)->auto_data, fh, err, raw, n, done = 0, k, guard;
     u16 shift = NE_HDR(m)->align_shift ? NE_HDR(m)->align_shift : 9;
     const ne_segment FAR *s = MOD_SEG(m, ad - 1);
-    u32 flen, data;
+    u32 flen, data, lim;
     ne_reloc buf[32];
     int ok = 0;
 
-    if (!(s->flags & NESEG_RELOCS) || !s->sector)
+    /* (not a self-loading program's: its file is its own loader's, and
+       its segments were given to that loader, not read raw; UNVERIFIED
+       what 3.1 does with such a program's second instance) */
+    if (!(s->flags & NESEG_RELOCS) || !s->sector || (m->flags & NEF_SELFLOAD))
         return 1;
+    /* (the segment's own size: a 64K DGROUP's block is 10010h bytes on
+       KRNL286, and a far pointer at FFFEh then wrote its selector at 0) */
+    lim = (u32)sel_lim16(dg) + 1;
     flen = s->file_len ? s->file_len : 0x10000UL;
     data = (u32)s->sector << shift;
-    if (!galloc(GMEM_FIXED, gsize_of_sel(dg), 0, &raw))
+    if (!galloc(GMEM_FIXED, lim, 0, &raw))
         return 0;
     if (!f_open(m->path, &fh, &err)) {
         GlobalFree(raw);
         return 0;
     }
-    if (!f_read_seg(fh, data, raw, flen, gsize_of_sel(dg), (s->flags & NESEG_ITERATED) != 0) ||
+    if (!f_read_seg(fh, data, raw, flen, lim, (s->flags & NESEG_ITERATED) != 0) ||
         !f_seek(fh, data + flen) || !f_read(fh, &n, 2))
         goto out;
     while (done < n) {
@@ -1910,7 +1934,7 @@ static int redo_self_fixups(module FAR *m, u16 dg)
                 (src != NERS_SEGMENT && src != NERS_FARPTR))
                 continue;
             for (guard = 0; guard < 0x8000; guard++) {  /* as patch(), the selector only */
-                if ((u32)off + (src == NERS_FARPTR ? 4 : 2) > gsize_of_sel(dg))
+                if ((u32)off + (src == NERS_FARPTR ? 4 : 2) > lim)
                     break;
                 next = *(u16 FAR *)MK_FP(raw, off);
                 *(u16 FAR *)MK_FP(dg, off + (src == NERS_FARPTR ? 2 : 0)) = dg;
@@ -2178,6 +2202,16 @@ static u16 load_module(const char FAR *name, void FAR *params, int oldapp)
 
     if (params == (void FAR *)-1L)
         return load_library(name);
+    /* (a name that cannot be read, or runs past its segment without its
+       NUL: 2, as load_library's; it was read unchecked and faulted in
+       KERNEL. UNVERIFIED what 3.1's LoadModule gives) */
+    if (FP_SEG(name)) {
+        u32 room = ptr_room(name, 0), i;
+        for (i = 0; i < room && name[i]; i++)
+            ;
+        if (i == room)
+            return LE_NOTFOUND;
+    }
     m = find_loaded(name);
     if (m && ((m->flags & NEF_LIBRARY) || m == module_first)) {
         uses(m, 1);
@@ -2331,11 +2365,19 @@ u16 KAPI WinExec(const char FAR *cmd, u16 show)                /* KERNEL.166 */
     /* observed (TK86 "winexec", 3.1 both kernels): NULL gives 2; w16
        read through it (a fault on a processor that checks: the second
        KERNEL audit, low 5) */
-    if (!ptr_room(cmd, 0))
-        return LE_NOTFOUND;
-    while (cmd[n])
-        if (++n > 0xFF)
-            return 0;
+    {
+        /* (and not past its segment's end: the scan read on without a NUL
+           and faulted in KERNEL; 2 as for NULL, UNVERIFIED on 3.1) */
+        u32 room = ptr_room(cmd, 0);
+        if (!room)
+            return LE_NOTFOUND;
+        while (cmd[n]) {
+            if (++n > 0xFF)
+                return 0;
+            if ((u32)n >= room)
+                return LE_NOTFOUND;
+        }
+    }
     {
         extern u16 __cdecl i21_log;     /* [w16] int21log: the command too */
         if (i21_log) {

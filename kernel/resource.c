@@ -456,10 +456,10 @@ u16 KAPI LoadResource(u16 hinst, u16 r)                        /* KERNEL.61 */
     if (n->handle && !n->usage && (GlobalFlags(n->handle) & GMEM_DISCARDED)) {
         h = call_handler(m, t, n->handle, hinst, r);
         n = NAME(m, r);
-        if (h) {
-            n->handle = h;
-            n->flags |= RNF_LOADED;
-        }
+        if (!h)                         /* (not read in: 0, no use counted; */
+            return 0;                   /* UNVERIFIED on 3.1) */
+        n->handle = h;
+        n->flags |= RNF_LOADED;
     }
     if (n->handle) {
         n->usage++;
@@ -573,12 +573,17 @@ u16 KAPI AllocResource(u16 hinst, u16 r, u32 size)             /* KERNEL.66 */
 /* Observed: returns the type's previous handler (every type starts with
    the same one, KERNEL's default handler) and installs the new one; 0 if
    the module has no such type. Types as in FindResource. */
+extern int ptr_dead(const void FAR *p);                 /* kmisc.c */
+
 u32 KAPI SetResourceHandler(u16 hinst, const char FAR *type, u32 proc) /* KERNEL.67 */
 {
     module FAR *m = module_of_exe(hinst);
     u16 t;
     u32 old;
-    if (!m || (t = find_type(m, type)) == 0)
+    /* (a freed or not-present type name: 0, as FindResource's, TK94; it
+       was read and faulted in KERNEL. UNVERIFIED for 3.1's
+       SetResourceHandler) */
+    if (!m || ptr_dead(type) || (t = find_type(m, type)) == 0)
         return 0;
     old = TYPE(m, t)->reserved;
     TYPE(m, t)->reserved = proc;

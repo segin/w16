@@ -604,7 +604,9 @@ static u16 arena_alloc(const lheap *hp, u16 need, int moveable, u16 flags)
             compact(hp);
             f = fit(hp, need, moveable);
         }
-        if (!f && !(flags & LMEM_NODISCARD) && discard_all(hp)) {
+        /* (LMEM_NOCOMPACT: no discarding either, as the SDK has it; the
+           discard and the compaction after it ran anyway) */
+        if (!f && !(flags & (LMEM_NODISCARD | LMEM_NOCOMPACT)) && discard_all(hp)) {
             compact(hp);
             f = fit(hp, need, moveable);
         }
@@ -883,7 +885,10 @@ u16 KAPI LReAlloc(u16 ds, u16 h, u16 n, u16 flags)            /* KERNEL.6 */
                "full": 3.1 returned 0 with the block discarded; w16 copied
                from FFFAh, KERNEL audit #7). */
             b = arena_alloc(&hp, need, 1, flags);
-            if (b && !W(ds, h + HE_ADDR)) {
+            /* (or freed meanwhile by a LocalNotify procedure: its address
+               word then holds the free list's link, which was taken as
+               the block's address) */
+            if (b && (!valid_handle(&hp, h) || !W(ds, h + HE_ADDR))) {
                 release(&hp, b);        /* UNVERIFIED: 3.1 had no room */
                 b = 0;
             }

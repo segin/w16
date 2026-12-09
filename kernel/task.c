@@ -1239,8 +1239,18 @@ void __cdecl task_exit_c(u16 code)
        (KERNEL audit #10) */
     {
         u16 jseg = *(u16 FAR *)MK_FP(pdb, 0x36);
-        if (jseg && jseg != seg_of(pdb))
+        if (jseg && jseg != seg_of(pdb)) {
+            /* (the PDB back on its own 20 handles, all closed, first: the
+               WEPs below run with this task DOS's current one, and their
+               file calls looked for a free handle in the freed block) */
+            u8 FAR *pd = (u8 FAR *)MK_FP(pdb, 0);
+            for (i = 0; i < 20; i++)
+                pd[0x18 + i] = 0xFF;
+            *(u16 FAR *)(pd + 0x32) = 20;
+            *(u16 FAR *)(pd + 0x34) = 0x18;
+            *(u16 FAR *)(pd + 0x36) = seg_of(pdb);
             rm_int_es(0x21, 0x4900, jseg);
+        }
     }
     for (pp = &tx_first; *pp; pp = &(*pp)->next)
         if (*pp == x) {

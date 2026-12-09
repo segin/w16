@@ -260,6 +260,7 @@ void     mod_unlink(module FAR *m);
 void     mod_set_name(module FAR *m);
 void     mod_set_path(module FAR *m, const char FAR *path);
 int      mod_find_name(module FAR *m, const u8 FAR *pname, u16 *ordinal);
+int      mod_find_resident(module FAR *m, const u8 FAR *pname, u16 *ordinal);
 int      pstr_fits(const u8 FAR *p);   /* module.c: a counted string inside its segment */
 int      mod_base_name(const char FAR *name, char *base);
 
@@ -359,8 +360,6 @@ u16  gpage_lock(u16 h, int up);         /* global386.c: GlobalPageLock */
 void thhook_seltab(u32 off, u16 len);   /* toolhelp.c: THHOOK 16h, 18h */
 #endif
 
-#endif
-
 /* global.c: [w16] heapcheck=1, the heaps checked at each heap call and
    task switch (where: the API or event; caller: its CS:IP or 0) */
 extern u16 heap_check_on;
@@ -368,3 +367,5 @@ extern u32 api_caller;
 void heap_check(const char *where, u32 caller);
 void local_heap_check(const char *where, u16 ds);
 void heap_fail(const char *why, const char *where, u32 caller, u16 bad, u16 lseg, u16 lbad);
+
+#endif

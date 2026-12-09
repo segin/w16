@@ -691,8 +691,11 @@ u16 KAPI GetTempFileName(u8 drive, const char FAR *prefix, u16 unique,
             continue;
         }
         fh = dos_create(out, 0, &err);
-        if (fh == HFILE_ERROR)
+        if (fh == HFILE_ERROR) {
+            if (err == 5)               /* (a directory or a locked file by */
+                continue;               /* that name: the next number) */
             return 0;
+        }
         dos_close(fh);
         return unique;
     }

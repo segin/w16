@@ -60,6 +60,7 @@ void KAPI ExitKernel(u16 code)
 u16 KAPI LockCurrentTask(u16 lock)
 {
     locked_task = lock ? cur_task : 0;
+    thhook_sync();                      /* (THHOOK's LockTDB at once) */
     return locked_task;
 }
 
@@ -109,6 +110,7 @@ u32 KAPI SetTaskSignalProc(u16 htask, u32 proc)
     u32 old;
     if (!htask)
         htask = cur_task;
+    /* (any block's "TDB" is written, as on 3.1: TK62 "sigproc", TK93) */
     if (!htask)
         return 0;
     old = TD(htask, TDB_USERSIG);
@@ -673,6 +675,12 @@ u16 KAPI IsBadStringPtr(const char FAR *p, u16 max)
     u16 sel = FP_SEG(p), off = FP_OFF(p), lim, i;
     if (!range_ok(sel, off, 1, 0))
         return 1;
+    /* (not read where it would fault: an expand-down segment at or below
+       its limit, which range_ok takes as good, as 3.1's IsBad*Ptr do;
+       UNVERIFIED that 3.1's IsBadStringPtr, recovering that fault, says
+       bad) */
+    if ((rights(sel) & 0x0C) == 0x04 && off <= sel_lim16(sel))
+        return 1;
     lim = top_of(sel, rights(sel));
     for (i = 0; i < max; i++) {
         if ((u32)off + i > lim)
@@ -695,6 +703,10 @@ static u16 huge_bad(void FAR *p, u32 n, int write)
             return 1;
         n -= chunk;
         off = 0;
+        /* (past the last selector: bad; it went round to the LDT's first
+           ones and checked those) */
+        if (n && (u32)sel + sel_inc > 0xFFFFUL)
+            return 1;
         sel += sel_inc;
     }
     return 0;
@@ -718,5 +730,5 @@ u32 KAPI_ES GetAppCompatFlags(u16 htask)
 {
     if (!htask)
         htask = cur_task;
-    return htask ? TD(htask, TDB_COMPAT) : 0;
+    return htask ? TD(htask, TDB_COMPAT) : 0;   /* (any block: TK62, TK93) */
 }

@@ -201,9 +201,18 @@ static int fill_tiles(u16 first, u16 n, const desc8 *d, u32 limit)
 static void free_run(u16 first, u16 n)
 {
     u16 i;
-    for (i = 0; i < n; i++)
-        dpmi_free_desc(first + i * sel_inc);
+    u32 at = first & ~7u;
+    /* (not past the LDT's last selector: the run went round to its
+       first ones) */
+    for (i = 0; i < n && at <= 0xFFF8UL; i++, at += sel_inc)
+        dpmi_free_desc((u16)at | (first & 7));
 }
+
+/* a selector whose LDT index is 0: none Windows made (selector 0 names
+   it: ldt_sel); the functions that change a descriptor leave it alone
+   (they wrote LDT entry 0 through DPMI, which a host need not refuse;
+   UNVERIFIED what 3.1 answers for it) */
+#define NULL_SEL(s) (!((s) & ~7u))
 
 /* A fresh selector that is not usable yet (see the top of this file). */
 static u16 raw_selector(void)
@@ -326,6 +335,8 @@ u32 KAPI_ES GetSelectorBase(u16 sel)                             /* KERNEL.186 *
 
 u16 KAPI SetSelectorBase(u16 sel, u32 base)                   /* KERNEL.187 */
 {
+    if (NULL_SEL(sel))
+        return 0;
     dpmi_set_base(ldt_sel(sel), base);
     return sel;
 }
@@ -360,11 +371,14 @@ u32 KAPI GetSelectorLimit(u16 sel)                            /* KERNEL.188 */
 u16 KAPI SetSelectorLimit(u16 sel, u32 limit)                 /* KERNEL.189 */
 {
     desc8 d;
-    if (get_desc(sel, &d)) {
+    if (!NULL_SEL(sel) && get_desc(sel, &d)) {
         limit &= 0xFFFFFUL;
         d.b[0] = (u8)limit;
         d.b[1] = (u8)(limit >> 8);
-        d.b[6] = (d.b[6] & 0xF0) | (u8)(limit >> 16);
+        /* (a byte limit: G cleared; kept, FFFFh on a selector with G set
+           gave 256 MB. UNVERIFIED for such a selector on 3.1: TK17's
+           never had G) */
+        d.b[6] = (d.b[6] & 0x70) | (u8)(limit >> 16);
         put_desc(sel, &d);
     }
     return 0;
@@ -376,7 +390,7 @@ u16 KAPI SelectorAccessRights(u16 sel, u16 op, u16 rights)    /* KERNEL.196 */
     u16 ar = seg_rights(sel);
     if (op == 0)
         return (ar & 0xD000) | (ar & 0x1E);
-    if (get_desc(sel, &d)) {           /* any other op sets (observed: 2) */
+    if (!NULL_SEL(sel) && get_desc(sel, &d)) {  /* any other op sets (observed: 2) */
 #ifndef KRNL386
         /* a fresh AllocSelector(0) (w16's: not present, the AVL bit
            clear; a discarded block's has it set) becomes a usable
@@ -395,7 +409,7 @@ u16 KAPI SelectorAccessRights(u16 sel, u16 op, u16 rights)    /* KERNEL.196 */
 u16 KAPI PrestoChangoSelector(u16 src, u16 dst)               /* KERNEL.177 */
 {
     desc8 d;
-    if (!src || !seg_rights(src) || !get_desc(src, &d))
+    if (!src || NULL_SEL(dst) || !seg_rights(src) || !get_desc(src, &d))
         return 0;
     d.b[5] ^= AR_CODE;
     if (!put_desc(dst, &d))
@@ -460,7 +474,7 @@ u32 KAPI LongPtrAdd(u32 p, u32 add)                           /* KERNEL.180 */
     if (add > 0xFFFFFUL || inc < add)
         return 0;
 #endif
-    if (!dpmi_set_base(ldt_sel(sel), base + inc))
+    if (NULL_SEL(sel) || !dpmi_set_base(ldt_sel(sel), base + inc))
         return 0;
     return ((u32)sel << 16) | (off & 0x000F);
 }

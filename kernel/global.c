@@ -1388,6 +1388,10 @@ void gadopt_kernel(void)
         if (!s || find(s, &a) != FB_NONE)
             continue;
         bytes = (u32)sel_lim16(s) + 1;
+        /* (an odd length stays where it is: the copy, in words, read a
+           byte past the segment's limit) */
+        if (bytes & 1)
+            continue;
         code = is_code(s);
         if (!galloc(GMEM_FIXED, bytes, k->ne_sel, &ns))
             continue;
@@ -1655,10 +1659,10 @@ static u16 realloc_discarded(u16 h, u32 size, u16 flags)
         db = (u8)((db & ~DB_DISC) | ((flags & GMEM_DISCARDABLE) ? DB_DISC : 0));
         dpmi_set_desc(s, ((u32)n << 16) | db, owner, 0);
         set_access(s, 0x13);
-        return h;
+        return h & ~1u;                 /* (its handle, as below) */
     }
     if (!size)
-        return h;
+        return h & ~1u;
     if (!tot)
         return 0;
     need = tiles(((u32)tot - 1) << 4);
@@ -1742,6 +1746,11 @@ static u16 grow_tiles(u16 a, u16 h, u16 tot, u16 flags)
         return 0;
     }
     AR(a)->count = hold;
+    /* (as the block is now: a GlobalNotify procedure run meanwhile may
+       have shrunk it in place, freeing tiles that were then freed again
+       below) */
+    on = tiles((u32)AR(a)->size << 4);
+    old = (u32)AR(a)->size << 4;
     if (!f) {
         for (i = 0; i < nn; i++)
             dpmi_free_desc(ns + i * sel_inc);
@@ -1912,6 +1921,9 @@ u16 KAPI GlobalReAlloc(u16 h, u32 size, u16 flags)            /* KERNEL.16 */
             if (!still(h, a, f))
                 return 0;
             AR(a)->count = hold;
+            /* (as the block is now: see grow_tiles) */
+            n = tiles((u32)AR(a)->size << 4);
+            old = (u32)AR(a)->size << 4;
             if (!f)
                 return 0;
             transplant(a, f);
@@ -2287,8 +2299,21 @@ u16 KAPI GlobalUnfix(u16 h)                                   /* KERNEL.198 */
 void KAPI FarSetOwner(u16 h, u16 owner)                       /* KERNEL.403 */
 {
     u16 a;
-    if (find(h, &a) == FB_BLOCK)
+    switch (find(h, &a)) {
+    case FB_BLOCK:
         AR(a)->owner = owner;
+        break;
+    case FB_DISC:
+        /* (a discarded block's owner too, where discard keeps it: the
+           selector table and the descriptor's limit; it went with the
+           old owner's task. Not 0, which would make it look like no
+           block. UNVERIFIED what 3.1 does) */
+        if (owner) {
+            *seltab(h | 1) = owner;
+            dpmi_set_limit(h | 1, owner);
+        }
+        break;
+    }
 }
 
 u16 KAPI FarGetOwner(u16 h)                                   /* KERNEL.404 */

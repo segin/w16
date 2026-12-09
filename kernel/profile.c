@@ -789,6 +789,10 @@ static const char FAR *readable(const char FAR *s, u16 *h)
     for (i = 0; i < room; i++)
         if (!s[i])
             return s;
+    /* (the copy and its NUL in one segment: a whole 64K segment without
+       one put the NUL at c[10000h], which is c[0]) */
+    if (room > 0xFFFFUL)
+        room = 0xFFFFUL;
     *h = galloc(GMEM_FIXED_, room + 1, 0, &sel);
     if (!*h)
         return "";
@@ -807,6 +811,12 @@ static int win_ini_path(char *path)
 u16 KAPI GetProfileInt(const char FAR *sec, const char FAR *key, u16 def)  /* KERNEL.57 */
 {
     char *path = api_path;
+    /* (a freed or not-present section or key: the default; it was read
+       and faulted in KERNEL. UNVERIFIED what 3.1 gives: its String
+       functions give 0 characters there, TK94, and its Int functions
+       the default for no string) */
+    if (any_dead(sec, key, 0, 0))
+        return def;
     if (!win_ini_path(path))
         return def;
     return read_int(sec, key, def, path, &win_ini);
@@ -847,6 +857,8 @@ u16 KAPI GetPrivateProfileInt(const char FAR *sec, const char FAR *key, u16 def,
                               const char FAR *file)             /* KERNEL.127 */
 {
     char *path = api_path;
+    if (any_dead(sec, key, file, 0))    /* (as GetProfileInt's) */
+        return def;
     if (!file || !resolve(file, path))
         return def;
     return read_int(sec, key, def, path, cache_for(path));
@@ -872,7 +884,7 @@ u16 KAPI WritePrivateProfileString(const char FAR *sec, const char FAR *key,
     if (!sec && !key && !val) {         /* observed: returns 0 */
         /* the named file's copy: WIN.INI's when it names WIN.INI (the
            private one went, and WIN.INI's stayed: KERNEL audit, H25) */
-        drop(file && resolve(file, path) ? cache_for(path) : &priv_ini);
+        drop(file && !ptr_dead(file) && resolve(file, path) ? cache_for(path) : &priv_ini);
         return 0;
     }
     if (any_dead(sec, key, val, file) || !file || !resolve(file, path))

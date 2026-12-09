@@ -674,7 +674,10 @@ static aid chunk_add(u32 lin, u32 size, u16 kind, u32 handle)
             chunk_cap + 16 <= 0xFFE0u / sizeof(chunk)) {
             u16 ok;
             chunk_growing = 1;
-            ok = GlobalReAlloc(chunk_sel & ~1u, (chunk_cap + 16) * sizeof(chunk), GMEM_MOVEABLE);
+            /* (no discarding: a GlobalNotify procedure run meanwhile
+               could free the block make_room_after holds still) */
+            ok = GlobalReAlloc(chunk_sel & ~1u, (chunk_cap + 16) * sizeof(chunk),
+                               GMEM_MOVEABLE | GMEM_NODISCARD);
             chunk_growing = 0;
             if (ok) {
                 chunk_cap += 16;
@@ -1350,8 +1353,11 @@ u16 galias_code(u16 sel, u16 owner)
 static void free_block(aid a)
 {
     u16 s = AR(a)->handle | 1, n = tiles(AR(a)->size), i;
-    if (AR(a)->pglock)                  /* (its pages stayed locked: */
-        page_lock(a, 0x0601);           /* KERNEL audit, medium 2) */
+    /* (its pages stayed locked: KERNEL audit, medium 2; but a
+       GlobalDOSAlloc block's count of 1 is 3.1's, observed, not a lock
+       w16 took: no unlock for that one) */
+    if (AR(a)->pglock > ((AR(a)->handle & 1) && AR(a)->count == SIG_M ? 1 : 0))
+        page_lock(a, 0x0601);
     if (discardable(a))
         lru_remove(a);
     *seltab(s) = 0;
@@ -1831,10 +1837,10 @@ static u16 realloc_discarded(u16 h, u32 size, u16 flags)
         db = (u8)((db & ~DB_DISC) | ((flags & GMEM_DISCARDABLE) ? DB_DISC : 0));
         dpmi_set_desc(s, ((u32)n << 16) | db, owner, 0);
         set_access(s, 0x13);
-        return h;
+        return h & ~1u;                 /* (its handle, as below) */
     }
     if (!size)
-        return h;
+        return h & ~1u;
     if (bytes < size || bytes > MAX_BLOCK)
         return 0;
     need = tiles(bytes);
@@ -1862,6 +1868,7 @@ static u16 realloc_discarded(u16 h, u32 size, u16 flags)
         dpmi_free_desc(s + i * sel_inc);
     set_tiles(s, need, AR(a)->addr, bytes, (db & DB_DISCCODE) != 0);
     lin_zero(AR(a)->addr, bytes);
+    /* (no GMEM_NOTIFY any more: observed, global.c's realloc_discarded) */
     if (db & DB_DGROUP)
         gf |= GA_DGROUP;
     if (db & DB_DISCCODE)
@@ -2443,8 +2450,21 @@ u16 KAPI GlobalUnfix(u16 h)                                   /* KERNEL.198 */
 void KAPI FarSetOwner(u16 h, u16 owner)                       /* KERNEL.403 */
 {
     aid a;
-    if (find(h, &a) == FB_BLOCK)
+    switch (find(h, &a)) {
+    case FB_BLOCK:
         AR(a)->owner = owner;
+        break;
+    case FB_DISC:
+        /* (a discarded block's owner too, where discard keeps it: the
+           selector table and the descriptor's limit; it went with the
+           old owner's task. Not 0, which would make it look like no
+           block. UNVERIFIED what 3.1 does) */
+        if (owner) {
+            *seltab(h | 1) = owner;
+            dpmi_set_limit(h | 1, owner);
+        }
+        break;
+    }
 }
 
 u16 KAPI FarGetOwner(u16 h)                                   /* KERNEL.404 */

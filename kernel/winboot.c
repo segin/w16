@@ -70,13 +70,17 @@ static void diag_write(const char FAR *s)
     wd_progress();
     if (!diag)
         return;
+    /* (in KERNEL's PSP: DiagOutput after the boot opened the file in the
+       caller's, whose handle table may be full) */
+    kernel_psp(1);
     fh = dos(0x3D22, 0, 0, FP_OFF((char FAR *)logpath),
              FP_SEG((char FAR *)logpath), &cf);
-    if (cf)
-        return;
-    dos(0x4202, fh, 0, 0, 0, &cf);
-    dos(0x4000, fh, kstrlen(s), FP_OFF(s), FP_SEG(s), &cf);
-    dos(0x3E00, fh, 0, 0, 0, &cf);
+    if (!cf) {
+        dos(0x4202, fh, 0, 0, 0, &cf);
+        dos(0x4000, fh, kstrlen(s), FP_OFF(s), FP_SEG(s), &cf);
+        dos(0x3E00, fh, 0, 0, 0, &cf);
+    }
+    kernel_psp(0);
 }
 
 /* DiagQuery (KERNEL.339, toolhelp.c): writing BOOTLOG.TXT? */

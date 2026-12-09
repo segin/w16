@@ -52,6 +52,20 @@ static void bwd(u16 ds, u16 doff, u16 ss, u16 soff, u16 n);
    KERNEL (the second KERNEL audit, medium 11) */
 extern u32 ptr_room(const void FAR *p, int write);
 
+/* the bytes from off down that can be used: off + 1, or for an
+   expand-down segment those above its limit */
+u16 KAPI SelectorAccessRights(u16 sel, u16 op, u16 rights);
+u32 KAPI GetSelectorLimit(u16 sel);
+static u32 down_room(u16 sel, u16 off)
+{
+    u16 ar = SelectorAccessRights(sel, 0, 0);
+    if ((ar & 0x0C) == 0x04) {
+        u16 lim = (u16)GetSelectorLimit(sel);
+        return off > lim ? (u32)(off - lim) : 0;
+    }
+    return (u32)off + 1;
+}
+
 /* a huge pointer moved on by n bytes (__AHINCR per 64K) */
 static void hadd(u16 *sel, u16 *off, u32 n)
 {
@@ -77,14 +91,22 @@ u32 KAPI hmemcpy(void FAR *dst, const void FAR *src, u32 n)
         dl = dpmi_get_base(ds) + doff;
         sl = dpmi_get_base(ss) + soff;
     }
-    if (dl > sl && dl < sl + n) {
+    if (dl > sl && dl - sl < n) {
         /* backwards, from the last byte */
         hadd(&ds, &doff, n - 1);
         hadd(&ss, &soff, n - 1);
         while (n) {
             u16 c = (doff < soff ? doff : soff);
-            u32 k = (u32)c + 1;
+            u32 k = (u32)c + 1, dk = down_room(ds, doff), sk = down_room(ss, soff);
             if (!ptr_room(MK_FP(ds, doff), 1) || !ptr_room(MK_FP(ss, soff), 0))
+                return 0;
+            /* (not below an expand-down segment's limit: k went down to
+               offset 0, and the copy faulted in KERNEL there) */
+            if (dk < k)
+                k = dk;
+            if (sk < k)
+                k = sk;
+            if (!k)
                 return 0;
             if (k > n)
                 k = n;
@@ -231,11 +253,24 @@ static u8 down(u8 c)
 
 static u32 ansi_case(u32 p, int upper)
 {
-    u8 FAR *s;
+    u8 FAR *s = (u8 FAR *)p;
+    u32 rd, wr, i;
     if (!(p >> 16))
         return upper ? up((u8)p) : down((u8)p);
-    for (s = (u8 FAR *)p; *s; s++)
-        *s = upper ? up(*s) : down(*s);
+    /* (as far as the string can be read, a byte written only when it
+       changes and where it can be: a bad pointer, a read-only string or
+       one without its NUL faulted in KERNEL. UNVERIFIED what 3.1's
+       gives for them) */
+    rd = ptr_room(s, 0);
+    wr = ptr_room(s, 1);
+    for (i = 0; i < rd && s[(u16)i]; i++) {
+        u8 c = s[(u16)i], c2 = upper ? up(c) : down(c);
+        if (c2 != c) {
+            if (i >= wr)
+                break;
+            s[(u16)i] = c2;
+        }
+    }
     return p;
 }
 
@@ -362,7 +397,9 @@ void KAPI FatalAppExit(u16 action, const char FAR *msg)
         if (box)
             box(msg ? msg : "", "Application Error", 0, 0x8008, 0);
     }
-    if (!cur_task) {
+    /* (the boot's own task counts as none: cur_task is it during the
+       boot, and the message went unshown) */
+    if (!cur_task || cur_task == task_boot_tdb()) {
         /* no task to end (a driver's or DLL's initialisation during the
            boot): Windows ends with the message on the text screen, as
            other reports that end it, not by a DOS exit of KERNEL's own

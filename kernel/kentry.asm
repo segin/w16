@@ -1535,6 +1535,11 @@ global %1
         or ax, ax
         jz %%dsok
 %ifidn %4, AFTER_FREE
+%define %%free 1
+%elifidn %4, AFTER_FREESEL
+%define %%free 1
+%endif
+%ifdef %%free
         mov bx, sp
         cmp word [ss:bx + 2], 0         ; (GlobalFree refused: the block is
         jne %%kept                      ; there, and DS with it)
@@ -1581,6 +1586,10 @@ global %1
         mov dx, [bp + 6]
         or dx, 1
 %endmacro
+; FreeSelector: only the caller's DS, zeroed when it was the selector
+; freed (its C epilogue's pop ds faulted in KERNEL there; as GlobalFree's)
+%macro AFTER_FREESEL 0
+%endmacro
 %macro AFTER_FREE 0
         xor cx, cx
         xor dx, dx
@@ -1624,6 +1633,7 @@ GHEAPAPI GLOBALLOCKX,    GLOBALLOCK,    1, AFTER_LOCK
 GHEAPAPI GLOBALUNLOCKX,  GLOBALUNLOCK,  1, AFTER_UNLOCK
 GHEAPAPI GLOBALFLAGSX,   GLOBALFLAGS,   1, AFTER_FLAGS
 GHEAPAPI GLOBALFREEX,    GLOBALFREE,    1, AFTER_FREE
+GHEAPAPI FREESELECTORX,  FREESELECTOR,  1, AFTER_FREESEL
 GHEAPAPI GLOBALSIZEX,    GLOBALSIZE,    1, AFTER_NONE
 GHEAPAPI GLOBALREALLOCX, GLOBALREALLOC, 4, AFTER_REALLOC
 
