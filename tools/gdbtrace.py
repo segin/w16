@@ -135,6 +135,8 @@ class Target:
         for name in ('EAX', 'EBX', 'ECX', 'EDX', 'ESI', 'EDI', 'EBP', 'ESP'):
             m = re.search(name + r'=([0-9a-f]+)', out)
             r[name.lower()] = int(m.group(1), 16) if m else 0
+        m = re.search(r'^CS ?=.*\b(CS32|CS16)\b', out, re.M)
+        r['cs32'] = bool(m and m.group(1) == 'CS32')
         for seg in ('ES', 'CS', 'SS', 'DS', 'FS', 'GS', 'LDT'):
             m = re.search(r'^' + seg + r' ?=([0-9a-f]+) ([0-9a-f]+) ([0-9a-f]+)', out, re.M)
             if m:
@@ -220,6 +222,9 @@ def main():
                     help='NAME:N: at that breakpoint (MOD.ORD as TK96 names it), '
                          'step up to N instructions logging the registers after each '
                          '(never the instructions); ends at ring 0 (a fault)')
+    ap.add_argument('--over-below', type=lambda x: int(x, 16), default=0,
+                    help='SEL: with --step, step over far calls only into selectors below SEL '
+                         '(code loaded at boot) and into everything else; through ring 0 too')
     ap.add_argument('--faults', action='store_true',
                     help="faults.log: QEMU's register state at each protection fault "
                          "(13) and not-present fault (11) taken at ring 1-3")
@@ -353,6 +358,7 @@ def main():
                         del bkpt[nb]
                     a.step = None
                     home = r.get('cs', 0)
+                    prev = r
                     note('  regs eax %08X ebx %08X ecx %08X edx %08X esi %08X edi %08X ebp %08X ds %04X es %04X' % tuple(
                         [r[k] for k in ('eax', 'ebx', 'ecx', 'edx', 'esi', 'edi', 'ebp')] + [r.get('ds', 0), r.get('es', 0)]))
                     for i in range(nsteps):
@@ -360,12 +366,26 @@ def main():
                         if not mi.wait_stop(30):
                             break
                         q = t.regs()
-                        if q.get('cs', 0) != home and (q.get('cs', 0) & 3):
-                            # a far call out of the segment: over it, to
-                            # the return address on the stack
+                        if q.get('cs32') and (q.get('cs', 0) & 3):
+                            # into 32-bit code: where, the registers, the
+                            # stack (values), and the step ends
+                            sk = t.read(q['ssbase'] + q['esp'], 64)
+                            note('ENTER32 %04X:%08X (lin %08X) eax %08X ebx %08X ecx %08X edx %08X esi %08X edi %08X ebp %08X esp %08X ds %04X es %04X fs %04X gs %04X ss %04X' % (
+                                q['cs'], q['eip'], q['csbase'] + q['eip'], q['eax'], q['ebx'], q['ecx'], q['edx'],
+                                q['esi'], q['edi'], q['ebp'], q['esp'], q.get('ds', 0), q.get('es', 0),
+                                q.get('fs', 0), q.get('gs', 0), q.get('ss', 0)))
+                            note('  stack32 ' + ' '.join('%08X' % int.from_bytes(sk[i:i + 4], 'little')
+                                                        for i in range(0, len(sk) - 3, 4)))
+                            break
+                        pc_ = prev.get('cs', 0)
+                        if q.get('cs', 0) != pc_ and (q.get('cs', 0) & 3) and \
+                                (q.get('cs', 0) < a.over_below or not a.over_below and q.get('cs', 0) != home):
+                            # a far call (or INT) out of the segment into
+                            # code loaded at boot: over it, to the return
+                            # address on the stack
                             sk = t.read(q['ssbase'] + (q['esp'] & 0xFFFF), 4)
-                            if len(sk) == 4 and (sk[2] | sk[3] << 8) == home:
-                                ret = r['csbase'] + (sk[0] | sk[1] << 8)
+                            if len(sk) == 4 and (sk[2] | sk[3] << 8) == pc_:
+                                ret = prev['csbase'] + (sk[0] | sk[1] << 8)
                                 note('STEP %04X:%04X (a call, over it)' % (q['cs'], q['eip'] & 0xFFFF))
                                 _, res = mi.cmd('-break-insert -h *0x%x' % ret)
                                 tn = re.search(r'number="(\d+)"', res)
@@ -379,7 +399,28 @@ def main():
                             q['ecx'] & 0xFFFF, q['edx'] & 0xFFFF, q['esi'] & 0xFFFF, q['edi'] & 0xFFFF,
                             q['ebp'] & 0xFFFF, q['esp'] & 0xFFFF, q.get('ds', 0), q.get('es', 0), q.get('ss', 0)))
                         if (q.get('cs', 0) & 3) == 0:
-                            break
+                            if not a.over_below:
+                                break
+                            # ring 0 (a fault or a trapped instruction):
+                            # run until the code goes on in the same
+                            # segment, at any of the 15 bytes after the
+                            # trapping one
+                            fr = t.read(q['esp'], 12)
+                            fw = [int.from_bytes(fr[i:i + 4], 'little') for i in range(0, 12, 4)]
+                            eip0 = fw[0] if (fw[1] & 0xFFFF) == pc_ else fw[1]
+                            nums = []
+                            for d in range(1, 16):
+                                _, res = mi.cmd('-break-insert -h *0x%x' % (prev['csbase'] + eip0 + d))
+                                tn = re.search(r'number="(\d+)"', res)
+                                if tn:
+                                    nums.append(tn.group(1))
+                            mi.cmd('-exec-continue')
+                            mi.wait_stop(120)
+                            for tn in nums:
+                                mi.cmd('-break-delete ' + tn)
+                            q = t.regs()
+                            note('STEP %04X:%04X (back from ring 0)' % (q.get('cs', 0), q['eip'] & 0xFFFF))
+                        prev = q
                     mi.cmd('-exec-continue')
                     continue
                 armed = False
