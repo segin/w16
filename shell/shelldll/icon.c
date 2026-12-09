@@ -222,20 +222,28 @@ static HICON icon_at(HINSTANCE inst, ICONFILE *x, WORD index)
         BYTE __far *p;
         if (index || !rd(x->f, 4, &n, 2) || !n)
             return NULL;
-        g = GlobalAlloc(GMEM_MOVEABLE, 6 + (DWORD)n * 14);
+        /* (a group directory is one segment, as USER's GetIconID reads
+           it: at most (FFFFh - 6) / 14 images of a larger count) */
+        if (n > (0xFFFF - 6) / 14)
+            n = (0xFFFF - 6) / 14;
+        g = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 6 + (DWORD)n * 14);
         p = g ? (BYTE __far *)GlobalLock(g) : NULL;
         if (!p)
             return NULL;
         ((WORD __far *)p)[0] = 0;
         ((WORD __far *)p)[1] = 1;
-        ((WORD __far *)p)[2] = n;
         for (i = 0; i < n; i++) {
             if (!rd(x->f, 6 + (DWORD)i * 16, e, 16))
                 break;
             sh_move(p + 6 + i * 14, e, 12);
             *(WORD __far *)(p + 6 + i * 14 + 12) = i + 1;
         }
+        ((WORD __far *)p)[2] = n = i;   /* the images the file holds */
         GlobalUnlock(g);
+        if (!n) {
+            GlobalFree(g);
+            return NULL;
+        }
         id = pick(g);
         GlobalFree(g);
         if (!id || id > n || !rd(x->f, 6 + (DWORD)(id - 1) * 16, e, 16))
@@ -288,7 +296,7 @@ HGLOBAL SHAPI InternalExtractIcon(HINSTANCE inst, LPCSTR file, UINT first, UINT 
         if (x.kind == 1)
             a[0] = (HICON)1;
         else
-            for (i = 0; i < n && first + i < x.count; i++)
+            for (i = 0; first < x.count && i < n && i < x.count - first; i++)
                 a[i] = icon_at(inst, &x, first + i);
         GlobalUnlock(h);
     }

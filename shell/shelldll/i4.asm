@@ -43,6 +43,7 @@ __U4D:
         rcl dx, 1
         rcl bp, 1               ; remainder << 1 | the bit shifted out
         rcl di, 1
+        jc .sub                 ; (a 33rd bit: above any divisor)
         cmp di, cx
         jb .next
         ja .sub

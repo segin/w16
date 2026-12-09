@@ -233,6 +233,27 @@ static WORD alloc_ent(void)
 }
 
 /* a freed entry keeps its last two words (SH1: R07, R08) */
+static void free_ent(WORD i);
+
+/* an entry for a string: at most 7FFFh, since the text area's WORD
+   2 * entry + 1 must hold it; the first such free entry, not only the
+   head of the free list */
+static WORD alloc_text_ent(void)
+{
+    WORD p = 0, i, steps = n_ent;
+    if (!free_head)
+        return (i = alloc_ent()) <= 0x7FFF ? i : (free_ent(i), 0);
+    for (i = free_head; i && i < n_ent && steps--; p = i, i = E(i)->a)
+        if (i <= 0x7FFF) {
+            if (p)
+                E(p)->a = E(i)->a;
+            else
+                free_head = E(i)->a;
+            return i;
+        }
+    return 0;
+}
+
 static void free_ent(WORD i)
 {
     ENT __far *e = E(i);
@@ -372,13 +393,9 @@ static WORD intern(const char __far *s, WORD n, int name)
         if (!text_room(n + 2))
             return 0;
     }
-    t = alloc_ent();
+    t = alloc_text_ent();
     if (!t)
         return 0;
-    if (t > 0x7FFF) {                   /* its WORD 2 * t + 1 must fit */
-        free_ent(t);
-        return 0;
-    }
     *(WORD __far *)(text + text_size) = t * 2 + 1;
     sh_move(text + text_size + 2, s, n);
     e = E(t);
@@ -414,12 +431,61 @@ static void unref(WORD t)
 
 /* ---- keys ---- */
 
+/* text entry t's string and its length, or "" when t is none or does not
+   lie inside the tables (a key handle may name any entry: SH16) */
+static const char __far *str_of(WORD t, WORD *len)
+{
+    ENT __far *e;
+    *len = 0;
+    if (!t || t >= n_ent)
+        return "";
+    e = E(t);
+    if ((DWORD)e->d + e->c > text_size)
+        return "";
+    *len = e->c;
+    return text + e->d;
+}
+
+/* whether node n is a live key: the top node, one its tree reaches, or
+   one of a key deleted while open and kept until its handles close (SH1:
+   RegSetValue through such a handle succeeded); writes go only through
+   keys, so a handle naming another entry changes nothing */
+static int is_key(WORD n)
+{
+    WSTACK st = { 0 };
+    WORD k = 0, c, steps = n_ent, d;
+    int found = !n;
+    for (d = 0; d < doomed.n && !found; d++)
+        if (doomed.p[d] == n)
+            found = 1;
+        else if (!ws_push(&st, doomed.p[d]))
+            break;
+    while (!found) {
+        for (c = E(k)->b; c && c < n_ent && steps; c = E(c)->a, steps--) {
+            if (c == n) {
+                found = 1;
+                break;
+            }
+            if (E(c)->b && !ws_push(&st, c))
+                break;
+        }
+        if (found || !st.n || !steps)
+            break;
+        k = ws_pop(&st);
+    }
+    ws_free(&st);
+    return found;
+}
+
+/* (each walk along links goes at most n_ent steps: a key handle may name
+   any entry, whose links then need not end) */
 static WORD child(WORD node, const char __far *name, WORD n)
 {
-    WORD c;
-    for (c = E(node)->b; c; c = E(c)->a) {
-        ENT __far *t = E(E(c)->c);
-        if (t->c == n && sh_same_ci(text + t->d, name, n))
+    WORD c, steps = n_ent;
+    for (c = E(node)->b; c && c < n_ent && steps--; c = E(c)->a) {
+        WORD len;
+        const char __far *s = str_of(E(c)->c, &len);
+        if (len == n && sh_same_ci(s, name, n))
             return c;
     }
     return 0;
@@ -447,7 +513,13 @@ static WORD new_child(WORD node, const char __far *name, WORD n)
 
 /* HKEY_CLASSES_ROOT is the node ".classes" under the top node (made
    when first written to: SH2 with no REG.DAT); a handle whose high word
-   is 0 means the top node; otherwise the low word is the node (SH2) */
+   is 0 means the top node; otherwise the low word is the node (SH2),
+   except that a low word below the number of hash buckets (37) means
+   the top node too, whatever the high word (SH16: MAKELONG(n, 1) and
+   MAKELONG(n, 8000h) for n 0-36, Win32's HKEY_CLASSES_ROOT,
+   HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE and HKEY_USERS 80000000h-
+   80000003h among them, which Win32s passes on as they are: keys made
+   below them go under the top node; 37 and up are entries as they are) */
 static LONG key_node(HKEY k, int create, WORD *node)
 {
     static const char classes[] = ".classes";
@@ -460,11 +532,11 @@ static LONG key_node(HKEY k, int create, WORD *node)
         *node = c;
         return ERROR_SUCCESS;
     }
-    if (!HIWORD(k)) {
+    if (!HIWORD(k) || LOWORD(k) < n_buckets) {
         *node = 0;
         return ERROR_SUCCESS;
     }
-    if (LOWORD(k) >= n_ent)
+    if (LOWORD(k) >= n_ent || (create && !is_key(LOWORD(k))))
         return ERROR_BADKEY;
     *node = LOWORD(k);
     return ERROR_SUCCESS;
@@ -609,6 +681,20 @@ static void delete_tree(WORD k)
             k = c;
             continue;
         }
+        /* no memory for the stack: k's subtree goes leaf by leaf, each
+           found from k again */
+        while (e->b) {
+            WORD p = k, q = e->b, steps = n_ent;
+            while (E(q)->b && steps--) {
+                p = q;
+                q = E(q)->b;
+            }
+            E(p)->b = E(q)->a;
+            unref(E(q)->c);
+            unref(E(q)->d);
+            free_ent(q);
+            e = E(k);
+        }
         unref(e->c);
         unref(E(k)->d);
         free_ent(k);
@@ -700,6 +786,9 @@ static LONG collect(void)
             }
         }
     }
+    /* the top node keeps no name or value (its value, set through a handle
+       that means the top node, is not kept: its string goes) */
+    E(0)->a = E(0)->c = E(0)->d = 0;
     /* the keys' names and values: strings; their references counted */
     for (i = 0; i < n_ent; i++)
         if (HAS(txt, i))
@@ -733,6 +822,10 @@ static LONG collect(void)
             t = next;
         }
         E(p)->a = i;
+        /* a bucket is only a chain's head: keys an earlier w16 hung on
+           one (taking HKEY_CURRENT_USER as entry 1) are dropped with the
+           rest of what the tree does not reach */
+        E(i)->b = E(i)->c = E(i)->d = 0;
     }
     for (i = n_buckets + 1; i < n_ent; i++)
         if (HAS(mark, i) && HAS(txt, i) && !HAS(chained, i)) {
@@ -967,12 +1060,19 @@ LONG SHAPI RegDeleteKey(HKEY k, LPCSTR sub)
     } else {
         key_node(k, 0, &parent);
     }
+    /* (only a key's own subkey: not through a handle that names another
+       entry) */
+    if (!is_key(parent) || !is_key(n) || !n)
+        return settle(ERROR_BADKEY);
     /* out of the parent's list */
     if (E(parent)->b == n) {
         E(parent)->b = E(n)->a;
     } else {
-        for (p = E(parent)->b; p && E(p)->a != n; p = E(p)->a)
+        WORD steps = n_ent;
+        for (p = E(parent)->b; p && p < n_ent && E(p)->a != n && steps--; p = E(p)->a)
             ;
+        if (p >= n_ent || steps == 0xFFFF)
+            p = 0;
         if (p)
             E(p)->a = E(n)->a;
     }
@@ -1016,26 +1116,29 @@ LONG SHAPI RegSetValue(HKEY k, LPCSTR sub, DWORD type, LPCSTR data, DWORD cb)
    in too (it does not write REG.DAT). */
 LONG reg_query(HKEY k, LPCSTR sub, LPSTR buf, LONG __far *cb)
 {
-    WORD n, v;
+    WORD n;
     LONG r = begin();
     if (r)
         return r;
     r = walk(k, sub, 0, &n);
     if (r)
         return r;
-    v = E(n)->d;
-    if (!buf) {
-        if (cb)
-            *cb = (v ? E(v)->c : 0) + 1;
-        return ERROR_SUCCESS;
-    }
-    if (cb && *cb > 0) {
-        WORD max = *cb > 0xFFFFL ? 0xFFFF : (WORD)*cb, len = v ? E(v)->c : 0;
-        if (len > max - 1)
-            len = max - 1;
-        if (len)
-            sh_move(buf, text + E(v)->d, len);
-        buf[len] = 0;
+    {
+        WORD vlen;
+        const char __far *vs = str_of(E(n)->d, &vlen);
+        if (!buf) {
+            if (cb)
+                *cb = vlen + 1;
+            return ERROR_SUCCESS;
+        }
+        if (cb && *cb > 0) {
+            WORD max = *cb > 0xFFFFL ? 0xFFFF : (WORD)*cb, len = vlen;
+            if (len > max - 1)
+                len = max - 1;
+            if (len)
+                sh_move(buf, vs, len);
+            buf[len] = 0;
+        }
     }
     if (cb)
         *cb = sh_len(buf) + 1;
@@ -1057,16 +1160,19 @@ LONG SHAPI RegEnumKey(HKEY k, DWORD index, LPSTR buf, DWORD cb)
     r = key_node(k, 0, &n);
     if (r)
         return settle(r);
-    for (c = E(n)->b; c && index; c = E(c)->a)
-        index--;
-    if (!c)
+    {
+        WORD steps = n_ent;
+        for (c = E(n)->b; c && c < n_ent && index && steps--; c = E(c)->a)
+            index--;
+    }
+    if (!c || c >= n_ent || index)
         return settle(ERROR_BADKEY);
     if (cb && buf) {
-        ENT __far *t = E(E(c)->c);
-        WORD len = t->c;
+        WORD len;
+        const char __far *nm = str_of(E(c)->c, &len);
         if ((DWORD)len > cb - 1)
             len = (WORD)(cb - 1);
-        sh_move(buf, text + t->d, len);
+        sh_move(buf, nm, len);
         buf[len] = 0;
     }
     return settle(ERROR_SUCCESS);
