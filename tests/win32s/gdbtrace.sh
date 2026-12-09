@@ -16,7 +16,9 @@
 # build/dos/W32SYS.DLL); GDBTRACE_PROCS=MOD.ORD,...: the procedures to
 # break on (default KERNEL.45, LoadModule, which must come first: the
 # watches start from it); GDBTRACE_EXPORTS=MOD,...: the modules whose
-# exports TK96 lists, to name calls (--dispatch). OUTDIR/trace.log is the log.
+# exports TK96 lists, to name calls (--dispatch); GDBTRACE_EXEC=COMMAND:
+# the program TK96 starts (default C:\W32FW.EXE; e.g.
+# C:\WIN32APP\FREECELL\FREECELL.EXE, from the reference's WIN32APP). OUTDIR/trace.log is the log.
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only: never the user's desktop
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -45,7 +47,7 @@ cp -r "$ref/WINDOWS" "$work/WINDOWS"
 chmod -R u+w "$work"
 [ -n "${GDBTRACE_W32SYS:-}" ] && cp "$GDBTRACE_W32SYS" "$work/WINDOWS/SYSTEM/W32SYS.DLL"
 python3 -I "$root/tests/scripts/iniset.py" "$work/WINDOWS/WIN.INI" 'windows:load=C:\TK96.EXE'
-python3 -I "$root/tests/scripts/iniset.py" "$work/WINDOWS/WIN.INI" 'TK96:exec=C:\W32FW.EXE'
+python3 -I "$root/tests/scripts/iniset.py" "$work/WINDOWS/WIN.INI" "TK96:exec=${GDBTRACE_EXEC:-C:\\W32FW.EXE}"
 [ -n "${GDBTRACE_PROCS:-}" ] &&
     python3 -I "$root/tests/scripts/iniset.py" "$work/WINDOWS/WIN.INI" "TK96:procs=$GDBTRACE_PROCS"
 [ -n "${GDBTRACE_EXPORTS:-}" ] &&

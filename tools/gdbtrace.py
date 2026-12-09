@@ -248,6 +248,13 @@ def main():
                          'dispatchers taking a function index in BX: for each new index, the calls '
                          'it makes into code loaded at boot, named from TK96\'s exports (DISPATCH lines)')
     ap.add_argument('--dispatch-steps', type=int, default=20000)
+    ap.add_argument('--dump-es', default='',
+                    help='FROM-TO (hex): with --step, at the first 32-bit code, ES:FROM..TO as words')
+    ap.add_argument('--watch-es-from', type=lambda x: int(x, 16), default=0,
+                    help='OFF (hex): --watch-es starts there')
+    ap.add_argument('--watch-es', type=lambda x: int(x, 16), default=0,
+                    help='N (hex): with --step, at the first 32-bit code watch ES up to N-1 dword by '
+                         'dword, logging the 32-bit code\'s reads and writes (ACCESS es+OFF)')
     ap.add_argument('--faults', action='store_true',
                     help="faults.log: QEMU's register state at each protection fault "
                          "(13) and not-present fault (11) taken at ring 1-3")
@@ -503,6 +510,25 @@ def main():
                                 q.get('fs', 0), q.get('gs', 0), q.get('ss', 0)))
                             note('  stack32 ' + ' '.join('%08X' % int.from_bytes(sk[i:i + 4], 'little')
                                                         for i in range(0, len(sk) - 3, 4)))
+                            if a.dump_es:
+                                de = t.desc(q.get('es', 0), q)
+                                lo, hi = (int(x, 16) for x in a.dump_es.split('-'))
+                                mem = t.read(de[0] + lo, hi - lo) if de else b''
+                                for o in range(0, len(mem), 16):
+                                    note('  es+%04X %s' % (lo + o, ' '.join(
+                                        '%04X' % (mem[i] | mem[i + 1] << 8) for i in range(o, min(o + 16, len(mem) - 1), 2))))
+                            if a.watch_es:
+                                # watches on ES's first bytes (the 16-bit
+                                # side's DGROUP), dword by dword: what the
+                                # 32-bit side reads and writes there
+                                de = t.desc(q.get('es', 0), q)
+                                if de:
+                                    for o in range(a.watch_es_from, min(a.watch_es, de[1] + 1), 4):
+                                        _, res = mi.cmd('-break-watch -a "*(int *)0x%x"' % (de[0] + o))
+                                        n_ = re.search(r'number="(\d+)"', res)
+                                        if n_:
+                                            watches[n_.group(1)] = ['es+%04X' % o, de[0] + o, 0]
+                                    note('WATCHES on %04X:%04X-%04X' % (q.get('es', 0), a.watch_es_from, a.watch_es - 1))
                             if a.callbacks:
                                 # far pointers in ES (the 16-bit side's
                                 # data) to 16-bit ring-3 code loaded late:
@@ -645,7 +671,9 @@ def main():
                 wn = re.search(r'wpt=\{number="(\d+)"', stop) or re.search(r'hw-awpt=\{number="(\d+)"', stop)
                 wn = wn.group(1) if wn else None
                 val = re.search(r'value=\{([^}]*)\}', stop)
-                if wn in watches:
+                if wn in watches and a.watch_es and not r.get('cs32'):
+                    pass                # (only the 32-bit side's accesses)
+                elif wn in watches:
                     wv = watches[wn]
                     wv[2] += 1
                     note('ACCESS %s lin %08X by %04X:%08X (lin %08X) ss %04X esp %08X eax %08X %s' % (
