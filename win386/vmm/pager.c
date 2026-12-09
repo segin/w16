@@ -63,6 +63,8 @@ static u32 *pte_of(u32 lin)
      * entries (a VM's first megabyte, its high linear window) keep the
      * DDK's page type in the same three bits (memsvc.c) */
     if (lin < CLIENT_LO || lin >= CLIENT_HI) return NULL;
+    /* nor a device's page table (W32S's: its own meanings in those bits) */
+    if (vmm_pde_device(lin >> 22)) return NULL;
     pde = vmm_pdir_entry_get(lin >> 22);
     if (!(pde & 1)) return NULL;
     return (u32 *)phys_to_lin(pde & ~0xFFFu) + ((lin >> 12) & 0x3FF);

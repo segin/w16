@@ -412,6 +412,7 @@ struct reboot_link *reboot_link_of(u32 ref);
 void vm_crashed(struct cregs *r);
 void vm_close(struct vm *v);
 int vxd_v86_int_hooks(struct cregs *r, int vec);
+int vmm_pde_device(u32 i);         /* vxd.c: a page table a device set (W32S): not the pager's */
 u32 vxdapi_v86_get(u32 id);                 /* a V86 API entry's breakpoint, or 0 */
 void vxdapi_v86_call(struct cregs *r, u32 idx);
 u32 vxd_v86_api(u32 id);                    /* a loaded device's V86 API procedure */    /* Hook_V86_Int_Chain's procedures */

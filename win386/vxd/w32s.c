@@ -1136,6 +1136,23 @@ static int to_win32s(struct client_regs *c, vu32 vec)
     vcopy(rec + 1, c, sizeof *c);
     rec[1 + sizeof *c / 4] = get_cr2();
     rec[2 + sizeof *c / 4] = get_dr6();
+    if (trace_on) {
+        /* where it faulted and the top of its stack (values only) */
+        tput("W32S: fault cs:eip "); thex(c->cs); tput(":"); thex(c->eip);
+        tput(" ss:esp "); thex(c->ss); tput(":"); thex(c->esp);
+        tput(" ebp "); thex(c->ebp);
+        tend();
+        if ((c->ss & 0xFFFF) == (c->ds & 0xFFFF) && c->esp >= 0x400000u) {   /* (a flat stack) */
+            int i, j;
+            for (j = 0; j < 4; j++) {
+                vu32 a = c->esp + j * 32;
+                if (!L->user_ok(a, 32, 0)) break;
+                tput("W32S  stk "); thex(a);
+                for (i = 0; i < 8; i++) { tput(" "); thex(((const vu32 *)a)[i]); }
+                tend();
+            }
+        }
+    }
     c->eip = k_entry2;
     if (trace_on) {
         tput("W32S: fault ");

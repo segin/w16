@@ -1809,6 +1809,8 @@ Win32s 1.30c's Setup ends with "Win32s requires Virtual Memory" and "Microsoft W
 
 `tests/vmprobe.sh` (boot-test case `vmprobe`) compares VX18's answers under both WIN386s in each scenario; the free-memory figures that follow each WIN386's own size are left out.
 
+**A device's page tables are not the pager's.** The pager's page table entries use bits 9-11 (pageable, in the file, in transit), and so do those of a page table a device makes for itself through the VMM's link (`pdir_set`: w16's W32S, with its own meanings, reserved, committed, execute). Win32s's memory lies in the clients' range too (a Win32 program's image at 400000h, its heaps and stacks), and the pager took the device's committed pages for pageable DPMI memory: it wrote them to the file and gave their physical pages away, and a Win32 thread's stack then held what USER put there (the text "Mi&nimize" of a system menu; 7-Zip's File Manager jumped to 7A696D69h and ended, boot-test case `w32s7zip`, depending on the memory's layout and how much was in use: the KERNEL audit's code grew KRNL386 by 300h and it failed every time). The VMM now notes each page directory entry set through the link (`vmm_pde_device`) and the pager leaves those page tables alone, for its clock and its page faults alike.
+
 ### 12.18 Win32s's VxD, W32S.386 (not loadable)
 
 Win32s 1.30c's Setup adds `device=C:\...\SYSTEM\WIN32S\W32S.386` to `[386Enh]` (DDB "W32S", device 002Dh, init order C0000000h). Under w16's WIN386 Windows then stopped at the logo; with `[w16] vmmtrace=1` (which lets an unknown service fail instead of ending Windows) the device's needs show one by one (black box: what it links and what the VMM hands back, never its code):

@@ -796,10 +796,27 @@ static u32 link_alloc_run(u32 n, u32 align, u32 max_phys, u32 *phys)
 }
 
 /* W32S's link: a page directory entry set, the TLB flushed, a line to
- * the trace */
+ * the trace. A page table a device sets so is the device's: its entries
+ * keep the device's own meanings in bits 9-11 (W32S: reserved, committed,
+ * execute), which are not the pager's (pageable, in the file, in transit),
+ * and the pager leaves it alone (vmm_pde_device). Before, the pager took
+ * Win32s's committed pages in the clients' range (a Win32 program's image
+ * at 400000h, its heaps and stacks) for pageable DPMI memory: it wrote
+ * them to the paging file and gave their physical pages to others, and a
+ * Win32 thread's stack showed what USER later put in that page ("Mi&nimize"
+ * from a system menu: 7-Zip's File Manager jumped to 7A696D69h and ended,
+ * boot-test case w32s7zip, as the memory's layout and use came) */
+static u8 dev_pde[1024];
+
 static void link_pdir_set(u32 i, u32 v)
 {
+    if (i < 1024) dev_pde[i] = (v & 1) != 0;
     vmm_pdir_entry(i, v);
+}
+
+int vmm_pde_device(u32 i)
+{
+    return i < 1024 && dev_pde[i];
 }
 static void link_flush(void)
 {
