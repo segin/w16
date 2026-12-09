@@ -15,7 +15,8 @@
 # GDBTRACE_W32SYS=FILE: this W32SYS.DLL instead of Microsoft's (w16's:
 # build/dos/W32SYS.DLL); GDBTRACE_PROCS=MOD.ORD,...: the procedures to
 # break on (default KERNEL.45, LoadModule, which must come first: the
-# watches start from it). OUTDIR/trace.log is the log.
+# watches start from it); GDBTRACE_EXPORTS=MOD,...: the modules whose
+# exports TK96 lists, to name calls (--dispatch). OUTDIR/trace.log is the log.
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only: never the user's desktop
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -47,6 +48,8 @@ python3 -I "$root/tests/scripts/iniset.py" "$work/WINDOWS/WIN.INI" 'windows:load
 python3 -I "$root/tests/scripts/iniset.py" "$work/WINDOWS/WIN.INI" 'TK96:exec=C:\W32FW.EXE'
 [ -n "${GDBTRACE_PROCS:-}" ] &&
     python3 -I "$root/tests/scripts/iniset.py" "$work/WINDOWS/WIN.INI" "TK96:procs=$GDBTRACE_PROCS"
+[ -n "${GDBTRACE_EXPORTS:-}" ] &&
+    python3 -I "$root/tests/scripts/iniset.py" "$work/WINDOWS/WIN.INI" "TK96:exports=$GDBTRACE_EXPORTS"
 printf 'FILES=30\r\nBUFFERS=20\r\nDEVICE=C:\\WINDOWS\\HIMEM.SYS\r\n' > "$work/CONFIG.SYS"
 printf '@ECHO OFF\r\nPATH C:\\WINDOWS\r\nCD \\WINDOWS\r\nWIN /3\r\nCD \\\r\nC:\\POWEROFF.COM\r\n' \
     > "$work/AUTOEXEC.BAT"

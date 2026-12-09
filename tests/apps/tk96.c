@@ -14,6 +14,7 @@
  *                           a module not loaded yet is loaded, and stays)
  *   GDBTRACE go             the flag was seen (or 60 seconds passed)
  *   GDBTRACE exec RESULT    [TK96] exec= started with WinExec, its result
+ *   GDBTRACE exp MOD.ORD SEL OFF   [TK96] exports=MOD,...: each export
  *   BLK OWNER SEG BASE SIZE TYPE   one line a global block (TOOLHELP),
  *                           after [TK96] wait= seconds (default 25)
  *   GDBTRACE done
@@ -151,6 +152,32 @@ int __cdecl __far tmain(void)
         if (*q)
             *q++ = 0;
         proc(p);
+    }
+    /* [TK96] exports=MOD,...: every export of each as SEL:OFF (a
+       segment's selector stays when it moves), so that the tracer can
+       name a call's target */
+    GetProfileString("TK96", "exports", "", procs, sizeof procs);
+    for (p = procs; *p; p = q) {
+        HMODULE h;
+        WORD o;
+        for (q = p; *q && *q != ','; q++)
+            ;
+        if (*q)
+            *q++ = 0;
+        h = GetModuleHandle(p);
+        for (o = 1; h && o < 0x1000; o++) {
+            FARPROC f = GetProcAddress(h, MAKEINTRESOURCE(o));
+            if (!f)
+                continue;
+            put("GDBTRACE exp ");
+            put(p);
+            put(".");
+            hex(o, 4);
+            put(" ");
+            hex(SELECTOROF(f), 4);
+            hex(OFFSETOF(f), 4);
+            put("\n");
+        }
     }
     put("GDBTRACE wait\n");
     t = GetTickCount();

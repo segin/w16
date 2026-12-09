@@ -243,6 +243,11 @@ def main():
                          'ES holds into 16-bit ring-3 code (selectors from --over-below), '
                          'logging each call (#FP lines)')
     ap.add_argument('--cb-hits', type=int, default=4, help='hits logged per callback')
+    ap.add_argument('--dispatch', default='',
+                    help='OFF,...: the callbacks (#FP offsets in the 16-bit side\'s DGROUP) that are '
+                         'dispatchers taking a function index in BX: for each new index, the calls '
+                         'it makes into code loaded at boot, named from TK96\'s exports (DISPATCH lines)')
+    ap.add_argument('--dispatch-steps', type=int, default=20000)
     ap.add_argument('--faults', action='store_true',
                     help="faults.log: QEMU's register state at each protection fault "
                          "(13) and not-present fault (11) taken at ring 1-3")
@@ -283,6 +288,58 @@ def main():
         bkpt = {}               # gdb number -> proc name
         conds = {}              # address -> gdb condition
         fphits = {}
+        expmap = {}             # (selector, offset) -> MOD.ORD (TK96's exports)
+        fpdefs = []             # the callbacks' (name, address)
+        seen_idx = set()
+
+        def trace_calls(r0, limit):
+            """step from r0 until the code is 32-bit again (or limit
+            steps); every far call into code loaded at boot (selectors
+            below --over-below) is run through and named"""
+            calls = []
+            prev = r0
+            for _ in range(limit):
+                mi.cmd('-exec-step-instruction')
+                if not mi.wait_stop(30):
+                    calls.append('(no stop)')
+                    break
+                q = t.regs()
+                cs = q.get('cs', 0)
+                if q.get('cs32') and cs & 3:
+                    break
+                if not cs & 3:
+                    fr = t.read(q['esp'], 12)
+                    fw = [int.from_bytes(fr[i:i + 4], 'little') for i in range(0, 12, 4)]
+                    eip0 = fw[0] if (fw[1] & 0xFFFF) == prev.get('cs', 0) else fw[1]
+                    nums = []
+                    for d in range(1, 16):
+                        _, res = mi.cmd('-break-insert -h *0x%x' % (prev['csbase'] + eip0 + d))
+                        tn = re.search(r'number="(\d+)"', res)
+                        if tn:
+                            nums.append(tn.group(1))
+                    mi.cmd('-exec-continue')
+                    mi.wait_stop(120)
+                    for tn in nums:
+                        mi.cmd('-break-delete ' + tn)
+                    prev = t.regs()
+                    continue
+                pcs = prev.get('cs', 0)
+                if cs != pcs and cs < a.over_below:
+                    sk = t.read((q['ssbase'] + (q['esp'] & 0xFFFF)) & 0xFFFFFFFF, 4)
+                    if len(sk) == 4 and (sk[2] | sk[3] << 8) == pcs:
+                        ip = q['eip'] & 0xFFFF
+                        calls.append(expmap.get((cs, ip), '%04X:%04X' % (cs, ip)))
+                        _, res = mi.cmd('-break-insert -h *0x%x' % (prev['csbase'] + (sk[0] | sk[1] << 8)))
+                        tn = re.search(r'number="(\d+)"', res)
+                        mi.cmd('-exec-continue')
+                        mi.wait_stop(300)
+                        if tn:
+                            mi.cmd('-break-delete ' + tn.group(1))
+                        q = t.regs()
+                prev = q
+            else:
+                calls.append('(step limit)')
+            return calls
         nsteps = int(a.step.rsplit(':', 1)[1]) if a.step else 0
         while time.time() < end:
             lines = open(con, encoding='latin1').read().split('\n')
@@ -319,6 +376,9 @@ def main():
                     mi.cmd('-data-write-memory-bytes 0x%x 0100' % flag)
                     phase = 'armed'
                     mi.cmd('-exec-continue')
+                elif line.startswith('GDBTRACE exp'):
+                    so = f[3]
+                    expmap[(int(so[:4], 16), int(so[4:], 16))] = f[2]
                 elif line.startswith('GDBTRACE done'):
                     end = 0
             seen = max(seen, len(lines) - 1)
@@ -355,6 +415,39 @@ def main():
                     extra = [(fw[0] & ~3) | k for k in range(4)] if fw[0] & ~7 else []
                 else:
                     extra = []
+                if name.startswith('#FP') and a.dispatch and name[8:] in {
+                        nm[8:] for nm, _ in fpdefs if nm[3:7] in a.dispatch.split(',')}:
+                    # a dispatcher: a new function index is traced
+                    idx = r['ebx'] & 0xFFFF
+                    key = (name[8:], idx)
+                    if key in seen_idx:
+                        mi.cmd('-break-delete ' + num)
+                        del bkpt[num]
+                        mi.cmd('-exec-step-instruction')
+                        mi.wait_stop(30)
+                        _, res = mi.cmd('-break-insert -h *0x%x' % pc)
+                        tn = re.search(r'number="(\d+)"', res)
+                        if tn:
+                            bkpt[tn.group(1)] = (name, pc)
+                        mi.cmd('-exec-continue')
+                        continue
+                    seen_idx.add(key)
+                    for nb in [n for n, (nm, _) in bkpt.items() if nm.startswith('#FP')]:
+                        mi.cmd('-break-delete ' + nb)
+                        del bkpt[nb]
+                    sk = t.read(sp, 32)
+                    calls = trace_calls(r, a.dispatch_steps)
+                    note('DISPATCH %s bx %04X ax %04X cx %04X dx %04X args %s -> %s' % (
+                        name[8:], idx, r['eax'] & 0xFFFF, r['ecx'] & 0xFFFF, r['edx'] & 0xFFFF,
+                        ' '.join('%04X' % (sk[i] | sk[i + 1] << 8) for i in range(4, len(sk) - 1, 2)),
+                        ' '.join(calls) or '(none)'))
+                    for nm, ad in fpdefs:
+                        _, res = mi.cmd('-break-insert -h *0x%x' % ad)
+                        tn = re.search(r'number="(\d+)"', res)
+                        if tn:
+                            bkpt[tn.group(1)] = (nm, ad)
+                    mi.cmd('-exec-continue')
+                    continue
                 if name.startswith('#FP'):
                     fphits[name] = fphits.get(name, 0) + 1
                     sk = t.read(sp, 48)
@@ -435,6 +528,7 @@ def main():
                                     tn = re.search(r'number="(\d+)"', res)
                                     if tn:
                                         bkpt[tn.group(1)] = (name, dd[0] + off)
+                                        fpdefs.append((name, dd[0] + off))
                                         n_fp += 1
                                 note('CALLBACKS %d far pointers into 16-bit code in %04X (%d bytes); code segments %s' % (
                                     n_fp, q.get('es', 0), len(mem),
