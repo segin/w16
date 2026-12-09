@@ -10,6 +10,10 @@
 #          (WINDOWS\SYSTEM's W32SYS.DLL, WIN32S16.DLL, WINMM16.DLL,
 #          WIN32S.INI and WIN32S, and the SYSTEM.INI lines Win32s's Setup
 #          writes): W32M's log the same as the reference's
+#   sys    the ref part with w16's W32SYS.DLL (build/dos/W32SYS.DLL,
+#          win32s/w32sys, ARCHITECTURE.md 12.24) in place of Microsoft's:
+#          W32M's log the same as the reference's
+#   treesys  the tree part with w16's W32SYS.DLL: the same
 #   big    the tree part with a large memory: DOSBox-X (-p 386) with
 #          memsize 2048 (W32MRUN_BIGMEM MB), whose XMS 3.0 offers WIN386 2 GB
 #          (as a 2 GB QEMU machine with HimemX does): Win32s's arena past
@@ -76,9 +80,24 @@ for p in $parts; do
         DROPIN_REF=$ref run ref -3 -r
         if grep -q '^W32M end' "$out/ref.log"; then echo "ok   ref: W32M ran on 3.1 with Microsoft's W32S.386"
         else echo "FAIL ref: W32M did not finish on 3.1 ($out/ref.log)"; fails=$((fails + 1)); fi ;;
-    tree|big)
-        set --
-        for f in W32SYS.DLL WIN32S16.DLL WINMM16.DLL WIN32S.INI; do
+    sys)
+        [ -f "$root/build/dos/W32SYS.DLL" ] || make -C "$root" build/dos/W32SYS.DLL > /dev/null
+        DROPIN_REF=$ref run sys -3 -r -f "$root/build/dos/W32SYS.DLL=WINDOWS/SYSTEM/W32SYS.DLL"
+        if [ ! -s "$out/ref.cmp" ]; then
+            echo "FAIL sys: no reference log (part ref first)"; fails=$((fails + 1))
+        elif ! grep -q '^W32M end' "$out/sys.log"; then
+            echo "FAIL sys: W32M did not finish on 3.1 with w16's W32SYS.DLL ($out/sys.log)"; fails=$((fails + 1))
+        elif diff "$out/ref.cmp" "$out/sys.cmp" > "$out/sys.diff"; then
+            echo "ok   sys: W32M's log with w16's W32SYS.DLL as with Microsoft's ($(wc -l < "$out/sys.cmp") lines)"
+        else echo "FAIL sys: W32M's log differs from 3.1's ($out/sys.diff)"; fails=$((fails + 1)); fi ;;
+    tree|big|treesys)
+        sys=$ref/WINDOWS/SYSTEM/W32SYS.DLL
+        if [ "$p" = treesys ]; then
+            [ -f "$root/build/dos/W32SYS.DLL" ] || make -C "$root" build/dos/W32SYS.DLL > /dev/null
+            sys=$root/build/dos/W32SYS.DLL
+        fi
+        set -- -f "$sys=W16/SYSTEM/W32SYS.DLL"
+        for f in WIN32S16.DLL WINMM16.DLL WIN32S.INI; do
             set -- "$@" -f "$ref/WINDOWS/SYSTEM/$f=W16/SYSTEM/$f"
         done
         for f in $(cd "$ref/WINDOWS/SYSTEM/WIN32S" && ls); do

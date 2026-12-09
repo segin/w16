@@ -13,6 +13,7 @@
  *                           (the list: WIN.INI [TK96] procs=MOD.ORD,...;
  *                           a module not loaded yet is loaded, and stays)
  *   GDBTRACE go             the flag was seen (or 60 seconds passed)
+ *   GDBTRACE exec RESULT    [TK96] exec= started with WinExec, its result
  *   BLK OWNER SEG BASE SIZE TYPE   one line a global block (TOOLHELP),
  *                           after [TK96] wait= seconds (default 25)
  *   GDBTRACE done
@@ -54,16 +55,29 @@ static DWORD lin(void FAR *p)
     return GetSelectorBase(SELECTOROF(p)) + OFFSETOF(p);
 }
 
-/* "MOD.ORD": the linear address of that export, 0 if none */
+/* "MOD.ORD": the linear address of that export, 0 if none;
+   "MOD#SEG+OFF" (hex OFF): segment SEG's selector base + OFF */
 static void proc(LPCSTR item)
 {
     char mod[16];
-    int i = 0, ord = 0;
+    int i = 0, ord = 0, segno = 0;
+    WORD off = 0;
     HMODULE h;
     FARPROC f;
-    while (*item && *item != '.' && i < 15)
+    while (*item && *item != '.' && *item != '#' && i < 15)
         mod[i++] = *item++;
     mod[i] = 0;
+    if (*item == '#') {
+        item++;
+        while (*item >= '0' && *item <= '9')
+            segno = segno * 10 + (*item++ - '0');
+        if (*item == '+')
+            item++;
+        for (; *item; item++) {
+            char c = *item;
+            off = off * 16 + (c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10);
+        }
+    }
     if (*item == '.')
         item++;
     while (*item >= '0' && *item <= '9')
@@ -83,6 +97,26 @@ static void proc(LPCSTR item)
             hex((WORD)l, 4);
             put("\n");
         }
+    }
+    if (segno) {
+        /* the module database: segment table offset at 22h, 10-byte
+           entries, the segment's handle at +8 (selector = handle | 1) */
+        WORD FAR *mdb = (WORD FAR *)MAKELP(h, 0);
+        DWORD a = 0;
+        if (h) {
+            WORD FAR *e = (WORD FAR *)MAKELP(h, mdb[0x11] + (segno - 1) * 10);
+            a = GetSelectorBase(e[4] | 1) + off;
+        }
+        put("GDBTRACE proc ");
+        put(mod);
+        put("#");
+        hex(segno, 2);
+        put("+");
+        hex(off, 4);
+        put(" ");
+        hex(a, 8);
+        put("\n");
+        return;
     }
     f = h ? GetProcAddress(h, MAKEINTRESOURCE(ord)) : NULL;
     put("GDBTRACE proc ");
@@ -123,6 +157,16 @@ int __cdecl __far tmain(void)
     while (!ready && GetTickCount() - t < 60000)
         Yield();
     put(ready ? "GDBTRACE go\n" : "GDBTRACE go (no tracer)\n");
+    {
+        /* [TK96] exec=: the program to start once the tracer is ready */
+        char cmd[128];
+        if (GetProfileString("TK96", "exec", "", cmd, sizeof cmd)) {
+            UINT r = WinExec(cmd, SW_SHOWNORMAL);
+            put("GDBTRACE exec ");
+            hex(r, 4);
+            put("\n");
+        }
+    }
 
     {
         int n = GetProfileInt("TK96", "wait", 25);

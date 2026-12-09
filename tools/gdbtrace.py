@@ -21,9 +21,30 @@ usage: gdbtrace.py IMAGE OUT [options]
                  than four)
   --max-hits N   stop watching an address after N hits (default 64)
   --timeout S    end the run after S seconds (default 240)
+  --break LIN,...  linear addresses to break on as well (hex; LIN-LIN
+                 every byte between: the first that runs is an instruction's
+                 start), logged with all registers and segment bases
+  --find WORD,...  at those breaks, every place in DS, ES and SS holding
+                 these words
+  --gpf IP,...   stop in the protection-fault handler (IDT 0Dh) when the
+                 fault came from ring 1-3 at that IP: the fault frame (error
+                 code, CS:EIP, SS:ESP), the user stack, all registers, and
+                 where the faulting selector is held in DS, ES or SS
+  --step NAME:N  at breakpoint NAME (TK96's MOD.ORD, #LIN... for --break's,
+                 #LIN for the first of them that runs) step N instructions,
+                 logging the registers after each (STEP lines); a far call
+                 out of the segment is run through to its return; ends at a
+                 fault (ring 0)
+  --faults       OUT/faults.log: QEMU's register dump for every fault 0Bh
+                 and 0Dh taken at ring 1-3 (QEMU's -d int, filtered)
   --cpu MODEL, --mem MB, --port P, --accel tcg|kvm (default tcg: under
                  KVM the guest's own debug traps reach gdb, not Windows)
-OUT/trace.log: the hits, OUT/debugcon.txt: TK96's lines, OUT/qemu.txt.
+OUT/trace.log: the hits, OUT/debugcon.txt: TK96's lines, OUT/qemu.txt,
+OUT/end.ppm: the screen when the run ends (and the END line: where the
+processor was).
+TK96 names a segment as MOD#SEG+OFF too (only for a segment loaded when
+it looks); it starts [TK96] exec= (gdbtrace.sh: the Win32 program) once
+the breakpoints are in, so that nothing runs before them.
 """
 import argparse
 import os
@@ -119,8 +140,11 @@ class Target:
             if m:
                 r[seg.lower()] = int(m.group(1), 16)
                 r[seg.lower() + 'base'] = int(m.group(2), 16)
+                r[seg.lower() + 'lim'] = int(m.group(3), 16)
         m = re.search(r'^GDT= +([0-9a-f]+) ([0-9a-f]+)', out, re.M)
         r['gdtbase'] = int(m.group(1), 16) if m else 0
+        m = re.search(r'^IDT= +([0-9a-f]+) ([0-9a-f]+)', out, re.M)
+        r['idtbase'] = int(m.group(1), 16) if m else 0
         return r
 
     def read(self, addr, n):
@@ -142,6 +166,35 @@ class Target:
         return base + off
 
 
+def fault_args(a):
+    """--faults: QEMU's exception log (-d int) through a pipe, keeping
+    only faults 0Bh/0Dh taken at ring 1-3, each with the register dump
+    that follows it (registers only, never instructions)"""
+    if not a.faults:
+        return []
+    fifo = os.path.join(a.out, 'int.fifo')
+    if os.path.exists(fifo):
+        os.unlink(fifo)
+    os.mkfifo(fifo)
+    out = os.path.join(a.out, 'faults.log')
+
+    def keep():
+        with open(fifo, encoding='latin1') as f, open(out, 'w') as o:
+            n = 0
+            for line in f:
+                if re.search(r'v=0[bd] ', line) and not re.search(r'cpl=0', line):
+                    n = 24
+                    o.write('\n')
+                elif re.search(r'^\s*\d+: v=', line):
+                    n = 0
+                if n:
+                    o.write(line)
+                    o.flush()
+                    n -= 1
+    threading.Thread(target=keep, daemon=True).start()
+    return ['-d', 'int', '-D', fifo]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('image')
@@ -153,6 +206,23 @@ def main():
     ap.add_argument('--mem', default='64')
     ap.add_argument('--port', type=int, default=1234)
     ap.add_argument('--accel', default='tcg')
+    ap.add_argument('--break', dest='brk', default='',
+                    help='LIN[,LIN...]: linear addresses to break on as well (hex), '
+                         'logged with all registers')
+    ap.add_argument('--find', default='',
+                    help='WORD[,WORD...]: at those breaks, where in DS and SS these '
+                         'words are (hex)')
+    ap.add_argument('--gpf', default='',
+                    help='IP[,IP...]: stop in the protection fault handler (IDT 0Dh) '
+                         'when the fault came from ring 1-3 at that IP (hex), logging '
+                         'the fault frame and all registers')
+    ap.add_argument('--step', default='',
+                    help='NAME:N: at that breakpoint (MOD.ORD as TK96 names it), '
+                         'step up to N instructions logging the registers after each '
+                         '(never the instructions); ends at ring 0 (a fault)')
+    ap.add_argument('--faults', action='store_true',
+                    help="faults.log: QEMU's register state at each protection fault "
+                         "(13) and not-present fault (11) taken at ring 1-3")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     con = os.path.join(a.out, 'debugcon.txt')
@@ -171,7 +241,7 @@ def main():
          '-vga', 'std', '-display', 'none', '-no-reboot', '-monitor', 'none',
          '-serial', 'none', '-parallel', 'none', '-debugcon', 'file:' + con,
          '-drive', 'file=%s,format=raw,if=ide,index=0' % a.image,
-         '-gdb', 'tcp:127.0.0.1:%d' % a.port, '-S'],
+         '-gdb', 'tcp:127.0.0.1:%d' % a.port, '-S'] + fault_args(a),
         stdout=open(os.path.join(a.out, 'qemu.txt'), 'w'), stderr=subprocess.STDOUT)
     mi = MI(log)
     t = Target(mi)
@@ -188,6 +258,8 @@ def main():
         phase = 'wait'          # wait -> armed (LoadModule) -> watching
         watches = {}            # gdb number -> [label, addr, hits]
         bkpt = {}               # gdb number -> proc name
+        conds = {}              # address -> gdb condition
+        nsteps = int(a.step.rsplit(':', 1)[1]) if a.step else 0
         while time.time() < end:
             lines = open(con, encoding='latin1').read().split('\n')
             for line in lines[seen:-1]:
@@ -200,9 +272,22 @@ def main():
                 elif line.startswith('GDBTRACE wait') and flag:
                     mi.cmd('-exec-interrupt')
                     mi.wait_stop(10)
+                    for x in filter(None, a.brk.split(',')):
+                        lo, _, hi = x.partition('-')     # (LIN-LIN: each byte)
+                        for v in range(int(lo, 16), int(hi or lo, 16) + 1):
+                            procs['#LIN%X' % v] = v
+                    if a.gpf:
+                        r0 = t.regs()
+                        g = t.read(r0['idtbase'] + 0x0D * 8, 8)
+                        h = g[0] | g[1] << 8 | g[6] << 16 | g[7] << 24
+                        procs['#GPF'] = h
+                        conds[h] = '(%s) && (*(unsigned int *)($esp+8) & 3) != 0' % ' || '.join(
+                            '*(unsigned int *)($esp+4) == 0x%x' % int(x, 16)
+                            for x in a.gpf.split(','))
                     for name, addr in procs.items():
                         if addr:
-                            _, res = mi.cmd('-break-insert -h *0x%x' % addr)
+                            _, res = mi.cmd('-break-insert -h %s*0x%x' % (
+                                ('-c "%s" ' % conds[addr]) if addr in conds else '', addr))
                             n = re.search(r'number="(\d+)"', res)
                             if n:
                                 bkpt[n.group(1)] = (name, addr)
@@ -224,11 +309,79 @@ def main():
             if num is not None:
                 name = bkpt[num][0]
                 sp = r['ssbase'] + (r['esp'] & 0xFFFF)
-                stk = t.read(sp, 12)
+                stk = t.read(sp, 32)
                 w = [stk[i] | stk[i + 1] << 8 for i in range(0, len(stk) - 1, 2)]
                 note('HIT %s from %04X:%04X ss:sp %04X:%04X words %s' % (
                     name, w[1], w[0], r['ss'], r['esp'] & 0xFFFF,
                     ' '.join('%04X' % x for x in w)))
+                if name == '#GPF':  # the fault frame on the ring 0 stack
+                    fr = t.read(r['esp'], 24)
+                    fw = [int.from_bytes(fr[i:i + 4], 'little') for i in range(0, len(fr) - 3, 4)]
+                    note('  fault err %04X at %04X:%08X efl %08X ss:esp %04X:%08X' % (
+                        fw[0], fw[2] & 0xFFFF, fw[1], fw[3], fw[5] & 0xFFFF, fw[4]))
+                    note('  fault cs base %08X' % (t.lin(fw[2] & 0xFFFF, 0, r) or 0))
+                    rss = t.lin(fw[5] & 0xFFFF, 0, r)
+                    us = t.read(rss + (fw[4] & 0xFFFF), 32) if rss is not None else b''
+                    note('  user stack ' + ' '.join('%04X' % (us[i] | us[i + 1] << 8)
+                                                    for i in range(0, len(us) - 1, 2)))
+                    r['ss'], r['ssbase'] = fw[5] & 0xFFFF, rss or 0
+                    r['sslim'] = 0xFFFF
+                    extra = [(fw[0] & ~3) | k for k in range(4)] if fw[0] & ~7 else []
+                else:
+                    extra = []
+                if '#' in name:     # a place in a segment: all registers
+                    note('  regs eax %08X ebx %08X ecx %08X edx %08X esi %08X edi %08X ebp %08X' % tuple(
+                        r[k] for k in ('eax', 'ebx', 'ecx', 'edx', 'esi', 'edi', 'ebp')))
+                    note('  segs ' + ' '.join('%s %04X(%08X,%X)' % (
+                        k, r.get(k, 0), r.get(k + 'base', 0), r.get(k + 'lim', 0))
+                        for k in ('cs', 'ds', 'es', 'fs', 'gs', 'ss')))
+                    note('  stack ' + ' '.join('%04X' % x for x in w))
+                    want = [int(x, 16) for x in filter(None, a.find.split(','))] + extra
+                    for sg in ('ds', 'es', 'ss'):
+                        if not want or not r.get(sg):
+                            continue
+                        mem = t.read(r[sg + 'base'], min(r[sg + 'lim'] + 1, 0x10000))
+                        for o in range(0, len(mem) - 1):
+                            v = mem[o] | mem[o + 1] << 8
+                            if v in want:
+                                note('  find %s:%04X = %04X  [%s]' % (
+                                    sg, o, v, mem[max(0, o - 8):o + 10].hex(' ')))
+                sname = a.step.rsplit(':', 1)[0] if a.step else None
+                if sname and (name == sname or (sname == '#LIN' and name.startswith('#LIN'))):
+                    for nb in [n for n, (nm, _) in bkpt.items() if nm.startswith('#LIN') or n == num]:
+                        mi.cmd('-break-delete ' + nb)
+                        del bkpt[nb]
+                    a.step = None
+                    home = r.get('cs', 0)
+                    note('  regs eax %08X ebx %08X ecx %08X edx %08X esi %08X edi %08X ebp %08X ds %04X es %04X' % tuple(
+                        [r[k] for k in ('eax', 'ebx', 'ecx', 'edx', 'esi', 'edi', 'ebp')] + [r.get('ds', 0), r.get('es', 0)]))
+                    for i in range(nsteps):
+                        mi.cmd('-exec-step-instruction')
+                        if not mi.wait_stop(30):
+                            break
+                        q = t.regs()
+                        if q.get('cs', 0) != home and (q.get('cs', 0) & 3):
+                            # a far call out of the segment: over it, to
+                            # the return address on the stack
+                            sk = t.read(q['ssbase'] + (q['esp'] & 0xFFFF), 4)
+                            if len(sk) == 4 and (sk[2] | sk[3] << 8) == home:
+                                ret = r['csbase'] + (sk[0] | sk[1] << 8)
+                                note('STEP %04X:%04X (a call, over it)' % (q['cs'], q['eip'] & 0xFFFF))
+                                _, res = mi.cmd('-break-insert -h *0x%x' % ret)
+                                tn = re.search(r'number="(\d+)"', res)
+                                mi.cmd('-exec-continue')
+                                mi.wait_stop(120)
+                                if tn:
+                                    mi.cmd('-break-delete ' + tn.group(1))
+                                q = t.regs()
+                        note('STEP %04X:%04X ax %04X bx %04X cx %04X dx %04X si %04X di %04X bp %04X sp %04X ds %04X es %04X ss %04X' % (
+                            q.get('cs', 0), q['eip'] & 0xFFFF, q['eax'] & 0xFFFF, q['ebx'] & 0xFFFF,
+                            q['ecx'] & 0xFFFF, q['edx'] & 0xFFFF, q['esi'] & 0xFFFF, q['edi'] & 0xFFFF,
+                            q['ebp'] & 0xFFFF, q['esp'] & 0xFFFF, q.get('ds', 0), q.get('es', 0), q.get('ss', 0)))
+                        if (q.get('cs', 0) & 3) == 0:
+                            break
+                    mi.cmd('-exec-continue')
+                    continue
                 armed = False
                 # LoadModule(name, params): params at [sp+4]
                 params = None
@@ -266,7 +419,8 @@ def main():
                 mi.cmd('-exec-step-instruction')
                 mi.wait_stop(30)
                 if not armed:
-                    _, res = mi.cmd('-break-insert -h *0x%x' % pc)
+                    _, res = mi.cmd('-break-insert -h %s*0x%x' % (
+                        ('-c "%s" ' % conds[pc]) if pc in conds else '', pc))
                     n = re.search(r'number="(\d+)"', res)
                     if n:
                         bkpt[n.group(1)] = (name, pc)
@@ -310,6 +464,15 @@ def main():
         for line in open(con, encoding='latin1').read().split('\n')[seen:]:
             if line:
                 note('CON ' + line)
+        # where it is at the end, and what the screen shows
+        mi.cmd('-exec-interrupt')
+        if mi.wait_stop(10):
+            r = t.regs()
+            note('END at %04X:%08X (lin %08X) ss:esp %04X:%08X' % (
+                r.get('cs', 0), r['eip'], r.get('csbase', 0) + r['eip'],
+                r.get('ss', 0), r['esp']))
+            mi.cmd('-interpreter-exec console "monitor screendump %s"'
+                   % os.path.join(a.out, 'end.ppm'))
     finally:
         try:
             mi.p.kill()

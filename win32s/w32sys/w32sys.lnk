@@ -10,12 +10,16 @@
 #                          UNVERIFIED exported name: KERNEL imports ordinal 3)
 #   6 LOADPERESOURCE      (VER.DLL, ARCHITECTURE.md 20.2, shell/ver/ver.c)
 #   7 GETPERESOURCETABLE  (VER.DLL, ARCHITECTURE.md 20.2, shell/ver/ver.c)
+#   8, 9                  (Win32s's WIN32S16.DLL imports them; TK97 calls
+#                          them: entry.asm)
 #
-# UNVERIFIED: WEP's ordinal (KERNEL resolves WEP by resident name; placed at
-# ordinal 1 here), and whether Microsoft's W32SYS.DLL exports additional
-# ordinals (4, 5, or above 7 such as GetWin32sInfo / universal thunk helpers).
-# Settled by tracing GetProcAddress calls targeting W32SYS on Windows 3.1
-# with Win32s 1.30c and probing Win32s SDK documented W32SYS helpers.
+# Microsoft's W32SYS.DLL has ordinals 1 to 28 (TK97: GetProcAddress gives
+# an address for each, none above). UNVERIFIED: what 1, 4, 5 and 10-28 are
+# (nothing of Win32s 1.30c was seen calling them: KERNEL's import trace,
+# GetProcAddress traced) and WEP's ordinal (KERNEL looks WEP up by resident
+# name; ordinal 1 here). wlink numbers its own entries for references to
+# moveable segments after the last export (10 on): an import of one of those
+# ordinals would land there.
 format windows dll
 option modname=W32SYS
 option description 'w16 Win32s 16-bit loader library'
@@ -33,3 +37,5 @@ export ISPEFORMAT.2
 export EXECPE.3
 export LOADPERESOURCE.6
 export GETPERESOURCETABLE.7
+export W32SYSORD8.8
+export W32SYSORD9.9

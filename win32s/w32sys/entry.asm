@@ -125,3 +125,31 @@ EXECPE:
         pop ds
         pop bp
         retf 0Ah
+
+; Ordinal 9, which Win32s's WIN32S16.DLL imports and calls as its task
+; starts (with a flat selector it has just made through DPMI) and later:
+; observed with Microsoft's W32SYS.DLL on Windows 3.1 (probe TK97,
+; tests/apps/tk97.c, calling it directly): one word argument (RETF 2),
+; returned in AX; every other register and the selector's descriptor (base,
+; limit, access rights) as they were, for fresh, data, flat 32-bit and
+; code selectors alike. Without it the import lands on another entry and
+; WIN32S16 faults there.
+; UNVERIFIED: its name, and any other effect (none was seen).
+global W32SYSORD9
+W32SYSORD9:
+        push bp
+        mov bp, sp
+        mov ax, [bp + 6]
+        pop bp
+        retf 2
+
+; Ordinal 8, which WIN32S16.DLL imports too (not called while a Win32
+; program ran): seven word arguments (RETF 0Eh); called from a Win16 task
+; (TK97) it returns AX=2 for every argument tried (zeroes, selectors, far
+; pointers to buffers, which it left as they were), SI and DI kept.
+; UNVERIFIED: its name, what it does for Win32s's own tasks, and BX, CX
+; and DX after it (they differ from call to call).
+global W32SYSORD8
+W32SYSORD8:
+        mov ax, 2
+        retf 0Eh

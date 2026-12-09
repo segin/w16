@@ -4,7 +4,7 @@
 # Win32s 1.30c, Microsoft's KERNEL, WIN386 and Win32s files) booted from
 # MS-DOS 4.00 on a QEMU hard disk image (as tests/qemu.sh makes it), W32FW
 # (tests/win32s/w32f.c, 20 seconds in its message loop) from WIN.INI
-# run=, the tracer's probe TK96 (tests/apps/tk96.c) from load=. When
+# [TK96] exec=, started by the tracer's probe TK96 (tests/apps/tk96.c) from load=. When
 # W32SYS.DLL's LoadModule of WIN32S.EXE comes, the tracer watches the
 # structure W32SYS hands the new task (ARCHITECTURE.md 12.24) and logs
 # every read and write of it: who (MODULE:segment+offset), what value.
@@ -44,7 +44,7 @@ cp -r "$ref/WINDOWS" "$work/WINDOWS"
 chmod -R u+w "$work"
 [ -n "${GDBTRACE_W32SYS:-}" ] && cp "$GDBTRACE_W32SYS" "$work/WINDOWS/SYSTEM/W32SYS.DLL"
 python3 -I "$root/tests/scripts/iniset.py" "$work/WINDOWS/WIN.INI" 'windows:load=C:\TK96.EXE'
-python3 -I "$root/tests/scripts/iniset.py" "$work/WINDOWS/WIN.INI" 'windows:run=C:\W32FW.EXE'
+python3 -I "$root/tests/scripts/iniset.py" "$work/WINDOWS/WIN.INI" 'TK96:exec=C:\W32FW.EXE'
 [ -n "${GDBTRACE_PROCS:-}" ] &&
     python3 -I "$root/tests/scripts/iniset.py" "$work/WINDOWS/WIN.INI" "TK96:procs=$GDBTRACE_PROCS"
 printf 'FILES=30\r\nBUFFERS=20\r\nDEVICE=C:\\WINDOWS\\HIMEM.SYS\r\n' > "$work/CONFIG.SYS"
