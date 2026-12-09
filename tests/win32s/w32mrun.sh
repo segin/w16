@@ -14,6 +14,9 @@
 #          win32s/w32sys, ARCHITECTURE.md 12.24) in place of Microsoft's:
 #          W32M's log the same as the reference's
 #   treesys  the tree part with w16's W32SYS.DLL: the same
+#   exe    the ref part with w16's WIN32S.EXE (build/dos/WIN32S.EXE,
+#          win32s/win32sexe, ARCHITECTURE.md 12.21) in place of Microsoft's
+#          (SYSTEM\WIN32S\WIN32S.EXE): the same
 #   big    the tree part with a large memory: DOSBox-X (-p 386) with
 #          memsize 2048 (W32MRUN_BIGMEM MB), whose XMS 3.0 offers WIN386 2 GB
 #          (as a 2 GB QEMU machine with HimemX does): Win32s's arena past
@@ -90,6 +93,16 @@ for p in $parts; do
         elif diff "$out/ref.cmp" "$out/sys.cmp" > "$out/sys.diff"; then
             echo "ok   sys: W32M's log with w16's W32SYS.DLL as with Microsoft's ($(wc -l < "$out/sys.cmp") lines)"
         else echo "FAIL sys: W32M's log differs from 3.1's ($out/sys.diff)"; fails=$((fails + 1)); fi ;;
+    exe)
+        [ -f "$root/build/dos/WIN32S.EXE" ] || make -C "$root" build/dos/WIN32S.EXE > /dev/null
+        DROPIN_REF=$ref run exe -3 -r -f "$root/build/dos/WIN32S.EXE=WINDOWS/SYSTEM/WIN32S/WIN32S.EXE"
+        if [ ! -s "$out/ref.cmp" ]; then
+            echo "FAIL exe: no reference log (part ref first)"; fails=$((fails + 1))
+        elif ! grep -q '^W32M end' "$out/exe.log"; then
+            echo "FAIL exe: W32M did not finish on 3.1 with w16's WIN32S.EXE ($out/exe.log)"; fails=$((fails + 1))
+        elif diff "$out/ref.cmp" "$out/exe.cmp" > "$out/exe.diff"; then
+            echo "ok   exe: W32M's log with w16's WIN32S.EXE as with Microsoft's ($(wc -l < "$out/exe.cmp") lines)"
+        else echo "FAIL exe: W32M's log differs from 3.1's ($out/exe.diff)"; fails=$((fails + 1)); fi ;;
     tree|big|treesys)
         sys=$ref/WINDOWS/SYSTEM/W32SYS.DLL
         if [ "$p" = treesys ]; then

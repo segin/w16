@@ -122,6 +122,7 @@ win386/                 =build/win386/WIN386.EXE win386* k386* dosx* vsd vdmad m
 msdos/                  cpuflags qemubox win386hdd
 win32s/                 -
 win32s/w32sys/          w32sys ver
+win32s/win32sexe/       w32sys
 win386/                 faultbox bigmem vmtasksoak vmtaskinst alttabdos exittree installers win32s atm acroread w32m w32sbig w32s7zip w32fault cpuflags qemubox
 winoa386/               =build/dos/WINOA386.MOD win386woa win386woamenu win386dos* win386switch win386two win386exitbox cvdos alttabdos
 tests/scripts/input/dosbox386m*.txt win386woamenu

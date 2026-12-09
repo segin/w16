@@ -784,7 +784,8 @@
 #              w32mrun.sh, w32mcmp.py; skipped without .tools/ref/win31s)
 #   w32sys     w16's W32SYS.DLL (win32s/w32sys, ARCHITECTURE.md 12.24) with
 #              Win32s's other files: W32M (as w32m) on Windows 3.1 with it
-#              in place of Microsoft's (Microsoft's KRNL386 and WIN386), and
+#              in place of Microsoft's (Microsoft's KRNL386 and WIN386), the
+#              same with w16's WIN32S.EXE (12.21: part exe), and
 #              on w16's tree alone with it and w16's W32S device, both logs
 #              the same as 3.1's with Microsoft's W32SYS.DLL (tests/win32s/
 #              w32mrun.sh parts sys, treesys; skipped without
@@ -5470,12 +5471,12 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
     w32sys)
         # W32M with w16's W32SYS.DLL, on 3.1 and on w16's tree
         # (tests/win32s/w32mrun.sh parts sys, treesys)
-        "$root/tests/win32s/w32mrun.sh" -o "$out/w32sys" ref sys treesys > "$out/w32sys.txt" 2>&1 || true
+        "$root/tests/win32s/w32mrun.sh" -o "$out/w32sys" ref sys exe treesys > "$out/w32sys.txt" 2>&1 || true
         if grep -q '^skip' "$out/w32sys.txt"; then
             echo "ok   w32sys: skipped (no Win32s reference install)"
         elif grep -q '^ok   ref' "$out/w32sys.txt" && grep -q '^ok   sys' "$out/w32sys.txt" &&
-             grep -q '^ok   treesys' "$out/w32sys.txt"; then
-            echo "ok   w32sys: W32M's log with w16's W32SYS.DLL as with Microsoft's (3.1 and w16's tree)"
+             grep -q '^ok   exe' "$out/w32sys.txt" && grep -q '^ok   treesys' "$out/w32sys.txt"; then
+            echo "ok   w32sys: W32M's log with w16's W32SYS.DLL and WIN32S.EXE as with Microsoft's (3.1 and w16's tree)"
         else echo "FAIL w32sys: $(grep -m1 FAIL "$out/w32sys.txt" || echo 'no result') ($out/w32sys.txt)"; fails=$((fails + 1)); fi ;;
     w32sbig)
         # W32M with 2 GB under DOSBox-X (tests/win32s/w32mrun.sh part big)

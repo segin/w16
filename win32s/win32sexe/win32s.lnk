@@ -2,23 +2,18 @@
 # ARCHITECTURE.md 12.20-12.21). Output, map, resource and objects come
 # from the Makefile.
 #
-# Module name W32SXXXX is observed in TOOLHELP (TK87), TDB:F2h (TK43) and
-# KERNEL's module lookups (kernel/module.c): because the module name is
-# not WIN32S and Win32s rewrites the module table's file path once a
-# Win32 program starts, each LoadModule of WIN32S.EXE loads a fresh
-# module instance.
-#
-# UNVERIFIED: stack size, local heap size, segment attributes, any static
-# imports from WIN32S16.DLL / W32SYS.DLL, and whether WIN32S.EXE exports
-# any entry points of its own. Settled by TOOLHELP (TaskFindHandle /
-# LocalInfo / ModuleFindHandle) and [w16] trace= / modmap=1 on Windows
-# 3.1 with Win32s 1.30c.
+# Module name W32SXXXX (TOOLHELP's lists, TK87; TDB F2h, TK43): not
+# WIN32S, and Win32s rewrites the module's file path once a program
+# starts, so each LoadModule of WIN32S.EXE makes a new module.
+# The stack and local heap sizes are the ones KERNEL hands the task's
+# entry in BX and CX with Microsoft's WIN32S.EXE (1400h, C000h: seen on
+# its stack in WIN32S16's entry, tools/gdbtrace.py).
 format windows
 option quiet
 option modname=W32SXXXX
 option description 'w16 Win32s task host'
 option start=start
-option stack=8k
-option heapsize=1k
+option stack=0x1400
+option heapsize=0xC000
 option map
-library windows.lib
+import WIN32S16_2 WIN32S16.2

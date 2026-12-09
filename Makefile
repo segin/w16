@@ -4563,7 +4563,7 @@ dos: win32s
 
 # WIN32S.EXE: w16's Win32s 16-bit task host (win32s/win32sexe/, module
 # W32SXXXX; ARCHITECTURE.md 12.20-12.21); large model, no C runtime
-W32SEXE_OBJS := $(B)/win32s/win32sexe/start.o $(B)/win32s/win32sexe/main.o
+W32SEXE_OBJS := $(B)/win32s/win32sexe/start.o
 win32sexe: $(DOS)/WIN32S.EXE
 .PHONY: win32sexe
 $(B)/win32s/win32sexe/%.o: win32s/win32sexe/%.asm

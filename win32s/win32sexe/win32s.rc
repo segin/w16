@@ -11,12 +11,10 @@
  *
  * Uses w16's own generated stock00.ico (from tools/mkicons.py).
  *
- * UNVERIFIED: which resource types and IDs Microsoft's WIN32S.EXE carries
- * (RT_ICON, RT_GROUP_ICON, RT_CURSOR, RT_STRING, RT_VERSION), and whether
- * Win32s expects a specific icon resource ID or rewrites the module's
- * resource table in memory. Settled by querying FindResource /
- * EnumResource-style module-table inspection or tracing FindResource /
- * LoadResource / SetResourceHandler on W32SXXXX under Windows 3.1 with
- * Win32s 1.30c.
+ * The default handler USER's chains to reads the icon from WIN32S.EXE's
+ * own file (TK81), so the module must carry RT_ICON entries.
+ * UNVERIFIED: which types and ids Microsoft's carries; Win32 programs'
+ * icons with this one are checked by tests/win32s/w32mrun.sh part exe
+ * and the 7-Zip test.
  */
 1 ICON "stock00.ico"
