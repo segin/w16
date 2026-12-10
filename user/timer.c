@@ -229,7 +229,7 @@ BOOL WINAPI KillTimer(HWND h, UINT id)
     return kill_timer(h, id, FALSE);
 }
 
-BOOL WINAPI U_KILLSYSTEMTIMER(HWND h, UINT id)
+BOOL WINAPI U_BEAR182(HWND h, UINT id)   /* KillSystemTimer (Schulman: USER.182, "Bear182" in 3.1; it was not exported: USER audit, M3) */
 {
     return kill_timer(h, id, TRUE);
 }
@@ -280,9 +280,16 @@ BOOL timer_message(QUEUE __far *q, HQUEUE hq, HWND hf, UINT lo, UINT hi, BOOL re
     PTIMER t, best = 0;
     int i;
     UINT msg;
-    if (!q->ntimer) {
-        q->wakebits &= ~QS_TIMER;
-        return FALSE;
+    {
+        /* (with interrupts off: a tick between the test and the clear
+           kept its count but lost its bit; USER audit, C5) */
+        WORD f = irq_off();
+        if (!q->ntimer) {
+            q->wakebits &= ~QS_TIMER;
+            irq_restore(f);
+            return FALSE;
+        }
+        irq_restore(f);
     }
     /* the newest ready timer first (the order of the list it was) */
     FOR_TIMERS(c, i, t) {

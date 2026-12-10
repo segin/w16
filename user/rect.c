@@ -354,8 +354,14 @@ int WINAPI DrawText(HDC hdc, LPCSTR s, int n, RECT __far *r, UINT fmt)
     GetTextMetrics(hdc, &tm);
     lh = tm.tmHeight + ((fmt & DT_EXTERNALLEADING) ? tm.tmExternalLeading : 0);
     tabw = tm.tmAveCharWidth * ((fmt & DT_TABSTOP) ? HIBYTE(fmt) : 8);
-    if (!tabw)
+    if (fmt & DT_TABSTOP)
+        /* the high byte is the tab size, not DT_NOCLIP, DT_CALCRECT and
+           the rest (3.1 SDK, DT_TABSTOP; UNVERIFIED on 3.1 itself) */
+        fmt &= 0x00FF;
+    if (tabw <= 0)
         tabw = 8 * tm.tmAveCharWidth;
+    if (tabw <= 0)                      /* (a font of no width: USER audit, H13) */
+        tabw = 8;
     y = r->top;
     if (fmt & DT_SINGLELINE) {
         int w = text_width(hdc, s, n, prefix, tabs, tabw), x, dy = 0;
@@ -482,7 +488,8 @@ static int next_stop(int x, int tw)
 LONG WINAPI TabbedTextOut(HDC hdc, int x, int y, LPCSTR s, int n, int ntabs,
                           int __far *tabs, int origin)
 {
-    int i, start = 0, cx = x, k = 0, h, deftab;
+    int start = 0, cx = x, k = 0, h, deftab;
+    long i;                             /* (an int i <= n never ended for n 32767: USER audit, H13) */
     if (GP_BAD(s) || GP_BAD(tabs))
         return 0;
     h = HIWORD(GetTextExtent(hdc, "A", 1));
@@ -515,7 +522,8 @@ LONG WINAPI TabbedTextOut(HDC hdc, int x, int y, LPCSTR s, int n, int ntabs,
 /* a bad string or tab array: 0 (3.1) */
 DWORD WINAPI GetTabbedTextExtent(HDC hdc, LPCSTR s, int n, int ntabs, int __far *tabs)
 {
-    int i, start = 0, cx = 0, k = 0, h, deftab;
+    int start = 0, cx = 0, k = 0, h, deftab;
+    long i;                             /* (as TabbedTextOut's) */
     if (GP_BAD(s) || GP_BAD(tabs))
         return 0;
     h = HIWORD(GetTextExtent(hdc, "A", 1));

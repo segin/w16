@@ -376,6 +376,10 @@ static BOOL insert_item(HMENU h, UINT pos, UINT flags, UINT id, LPCSTR data)
         } else
             at = i;
     }
+    /* (the items' block's size is a WORD: 2521 items wrapped it to a few
+       bytes; USER audit, C8) */
+    if ((DWORD)(m->count + 1) * sizeof(MITEM) > 0xFF00UL)
+        return FALSE;
     if (!item_text(flags, data, &text))
         return FALSE;
     m = valid_menu(owner);
@@ -1559,7 +1563,9 @@ static void select_bar(MLOOP *l, int i, BOOL open)
             draw_bar_item(hdc, item_at(m, l->barsel), ox, oy);
         }
         l->barsel = i;
-        if (i >= 0) {
+        /* (an empty bar has no item 0: its MF_HILITE went into the menu
+           heap's header; USER audit, C6) */
+        if (i >= 0 && (UINT)i < m->count) {
             LPMITEM it = item_at(m, i);
             it->flags |= MF_HILITE;
             draw_bar_item(hdc, it, ox, oy);
@@ -1585,12 +1591,17 @@ static int mnemonic(LPMENU m, char c)
         LPMITEM it = item_at(m, i);
         char buf[128], *p;
         text_of(it, buf, sizeof buf);
-        for (p = buf; *p; p++)
-            if (*p == '&' && p[1] && p[1] != '&') {
+        for (p = buf; *p; p++) {
+            if (*p == '&' && p[1] == '&') {
+                p++;                    /* "&&", a plain "&" (it ended the search: USER audit, M8) */
+                continue;
+            }
+            if (*p == '&' && p[1]) {
                 if ((char)(DWORD)AnsiUpper((LPSTR)MAKELP(0, (BYTE)p[1])) == c)
                     return i;
                 break;
             }
+        }
     }
     return -1;
 }

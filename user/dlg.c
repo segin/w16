@@ -34,13 +34,20 @@
 HANDLE edit_segment(void);
 
 /* the dialog going (win.c, after its children): its edit controls'
-   segment with it (3.1: GlobalSize 0 after DestroyWindow, US20) */
+   segment with it (3.1: GlobalSize 0 after DestroyWindow, US20), and the
+   font made for DS_SETFONT (it stayed, a GDI object per dialog: USER
+   audit, C12; the only font DW_FONT holds is that one) */
 void dlg_free_editseg(HWND h)
 {
     HANDLE g = (HANDLE)GetWindowWord(h, DW_EDITSEG);
+    HFONT f = (HFONT)GetWindowWord(h, DW_FONT);
     if (g) {
         SetWindowWord(h, DW_EDITSEG, 0);
         GlobalFree(g);
+    }
+    if (f) {
+        SetWindowWord(h, DW_FONT, 0);
+        DeleteObject(f);
     }
 }
 
@@ -408,8 +415,14 @@ HWND create_dialog(HINSTANCE hinst, const BYTE __far *t, HWND owner, DLGPROC pro
                                 DS_SYSMODAL | DS_LOCALEDIT | DS_NOIDLEMSG),
                       r.left, r.top, r.right - r.left, r.bottom - r.top, owner, hmenu,
                       hinst, NULL);
-    if (!h)
+    if (!h) {
+        /* (the font and menu made for it went nowhere: USER audit, C12) */
+        if (font)
+            DeleteObject(font);
+        if (hmenu)
+            DestroyMenu(hmenu);
         return 0;
+    }
     PW(h)->flags |= WF_DLG;
     SetWindowLong(h, DW_PROC, (LONG)proc);
     SetWindowWord(h, DW_FONT, (WORD)font);
@@ -580,7 +593,16 @@ static int modal_loop(HWND h, HWND owner)
        Program Manager's Exit dialog: a click on Program Manager does
        nothing) */
     BOOL sysmodal = (GetWindowWord(h, DW_MODAL) & 4) != 0;
-    HWND oldsm = sysmodal ? SetSysModalWindow(h) : 0;
+    HWND oldsm;
+    /* ended already, in its WM_INITDIALOG: destroyed without being shown
+       or its owner disabled (3.1 SDK, EndDialog; it was shown and painted
+       first: USER audit, H17) */
+    if (valid_wnd(h) && GetWindowWord(h, DW_ENDED)) {
+        code = (int)GetWindowWord(h, DW_ENDCODE);
+        DestroyWindow(h);
+        return code;
+    }
+    oldsm = sysmodal ? SetSysModalWindow(h) : 0;
     if (owner && valid_wnd(owner)) {
         ownerwas = !EnableWindow(owner, FALSE);
     }
@@ -732,12 +754,17 @@ void WINAPI SetDlgItemInt(HWND h, int id, UINT v, BOOL sign)
 /* a bad lpTranslated: 0 (3.1) */
 UINT WINAPI GetDlgItemInt(HWND h, int id, BOOL __far *ok, BOOL sign)
 {
-    char b[16], *p = b;
+    /* (USER audit, H17: +32768 passed as signed and came back -32768; a
+       long string of digits wrapped the sum to a small value that passed;
+       a number longer than the buffer was read as its first digits; and
+       an error still returned what was read, where the 3.1 SDK says 0) */
+    char b[64], *p = b;
     long v = 0;
-    BOOL neg = FALSE, any = FALSE;
+    BOOL neg = FALSE, any = FALSE, big = FALSE, good;
     if (GP_BAD(ok))
         return 0;
-    GetDlgItemText(h, id, b, sizeof b);
+    if (GetDlgItemText(h, id, b, sizeof b) >= (int)sizeof b - 1)
+        big = TRUE;
     while (*p == ' ')
         p++;
     if (sign && *p == '-') {
@@ -745,13 +772,20 @@ UINT WINAPI GetDlgItemInt(HWND h, int id, BOOL __far *ok, BOOL sign)
         p++;
     }
     while (*p >= '0' && *p <= '9') {
-        v = v * 10 + (*p++ - '0');
+        if (v <= 65535L)
+            v = v * 10 + (*p - '0');
+        else
+            big = TRUE;
+        p++;
         any = TRUE;
     }
     while (*p == ' ')
         p++;
+    good = any && !*p && !big && (sign ? v <= (neg ? 32768L : 32767L) : v <= 65535L);
     if (ok)
-        *ok = any && !*p && (sign ? v <= 32768L : v <= 65535L);
+        *ok = good;
+    if (!good)
+        return 0;
     return (UINT)(neg ? -v : v);
 }
 
@@ -767,9 +801,11 @@ UINT WINAPI IsDlgButtonChecked(HWND h, int id)
 
 void WINAPI CheckRadioButton(HWND h, int first, int last, int check)
 {
-    int i;
+    /* (a long, not an int: last 32767 made i <= last true for ever; USER
+       audit, H17) */
+    long i;
     for (i = first; i <= last; i++)
-        SendDlgItemMessage(h, i, BM_SETCHECK, i == check, 0);
+        SendDlgItemMessage(h, (int)i, BM_SETCHECK, i == check, 0);
 }
 
 HWND WINAPI GetNextDlgTabItem(HWND dlg, HWND c, BOOL prev)
@@ -838,12 +874,17 @@ static HWND mnemonic_item(HWND dlg, char ch)
         if (!IsWindowVisible(s) || !IsWindowEnabled(s))
             continue;
         GetWindowText(s, text, sizeof text);
-        for (p = text; *p; p++)
-            if (*p == '&' && p[1] != '&' && p[1]) {
+        for (p = text; *p; p++) {
+            if (*p == '&' && p[1] == '&') {
+                p++;                    /* "&&": a plain "&" (USER audit, M8) */
+                continue;
+            }
+            if (*p == '&' && p[1]) {
                 if ((char)(DWORD)AnsiUpper((LPSTR)MAKELP(0, (BYTE)p[1])) == ch)
                     return s;
                 break;
             }
+        }
     }
     return 0;
 }

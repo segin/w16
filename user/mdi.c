@@ -738,6 +738,16 @@ static void arrange(HWND client, BOOL tile, WPARAM how)
 LRESULT WINAPI __loadds MDIClientWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg) {
+    case WM_NCDESTROY: {
+        /* the frame's title kept in the string heap goes with the client
+           (it stayed there: USER audit, C13) */
+        WORD t = GetWindowWord(h, MDI_FRAMETEXT);
+        if (t) {
+            SetWindowWord(h, MDI_FRAMETEXT, 0);
+            uh_free(&uhStr, t);
+        }
+        break;
+    }
     case WM_CREATE: {
         CLIENTCREATESTRUCT __far *cc =
             (CLIENTCREATESTRUCT __far *)((CREATESTRUCT __far *)lp)->lpCreateParams;
@@ -1002,6 +1012,12 @@ LRESULT WINAPI DefMDIChildProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             if (client)
                 send_message(client, WM_MDINEXT, 0, 0);
             return 0;
+        case SC_PREVWINDOW:
+            /* (TranslateMDISysAccel's Ctrl+Shift+F6: the previous child,
+               not DefWindowProc's other application: USER audit, H16) */
+            if (client)
+                send_message(client, WM_MDINEXT, 0, 1);
+            return 0;
         case SC_KEYMENU:
             if (client && GetParent(client))
                 return send_message(GetParent(client), WM_SYSCOMMAND, wp, lp);
@@ -1249,6 +1265,8 @@ WORD WINAPI CascadeChildWindows(HWND parent, WORD flags)
     n = desk_list(p, list, DESK_MAX, flags, &icons);
     desk_area(p, icons, &a);
     k = a.bottom / 3 / step + 1;
+    if (k < 1)                          /* (a client lower than its icons' row: USER audit, C10) */
+        k = 1;
     for (i = 0; i < n; i++) {
         int o = ((n - 1 - i) % k) * step;
         desk_place(list[i], o, o, a.right - (k - 1) * step, a.bottom - (k - 1) * step);

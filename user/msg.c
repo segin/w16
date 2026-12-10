@@ -32,6 +32,10 @@ HQUEUE create_queue(HTASK task, WORD size)
     QUEUE __far *q;
     if (!size)
         size = 8;
+    /* (a queue past one segment: its size wrapped and a few bytes held
+       thousands of messages; USER audit, H2) */
+    if (sizeof(QUEUE) + (DWORD)(size - 1) * sizeof(QMSG) > 0xFFF0UL)
+        return 0;
     /* fixed: the event procedures and the timer tick set its wake bits
        at interrupt time, and a moveable block can be in the middle of
        moving then (GlobalLock does not stop that in protected mode) */
@@ -275,7 +279,9 @@ static LONG call_sent(PWND w, HWND h, UINT msg, WPARAM wp, LPARAM lp, BOOL other
     c.message = msg;
     c.hwnd = h;
     call_hook(WH_CALLWNDPROC, HC_ACTION, other, (LPARAM)(void __far *)&c);
-    if (c.hwnd != h && (w = valid_wnd(c.hwnd)) == NULL)
+    /* (again whatever the hook left in hwnd: one that destroyed the
+       window left the old pointer in use; USER audit, H6) */
+    if ((w = valid_wnd(c.hwnd)) == NULL)
         return 0;
     return call_wnd(w, c.hwnd, c.message, c.wParam, c.lParam);
 }

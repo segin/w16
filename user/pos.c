@@ -59,9 +59,15 @@ static void nc_calc(PWND w, const RECT *oldwin, const RECT *oldcli, WINDOWPOS *p
         OffsetRect(&p.rgrc[2], -px, -py);
         p.lppos = (WINDOWPOS __far *)pos;
     }
-    send_message(HW(w), WM_NCCALCSIZE, pos != 0, (LPARAM)(NCCALCSIZE_PARAMS __far *)&p);
-    if (!valid_wnd(HW(w)))
-        return;
+    {
+        /* (the handle taken before: with ExtendedUserHeap HW(w) reads
+           the window's memory, gone if WM_NCCALCSIZE destroyed it; USER
+           audit, C11) */
+        HWND h = HW(w);
+        send_message(h, WM_NCCALCSIZE, pos != 0, (LPARAM)(NCCALCSIZE_PARAMS __far *)&p);
+        if ((w = valid_wnd(h)) == 0)
+            return;
+    }
     w->rcClient = p.rgrc[0];
     OffsetRect(&w->rcClient, px, py);
     if (w->rcClient.right < w->rcClient.left)
@@ -459,6 +465,15 @@ static BOOL swp_paint(HWND h, HRGN oldvis, const RECT *oldwin, const RECT *oldcl
 extern BOOL activate_in_pos;
 static HWND pos_activate;
 
+/* set_window_pos's window gone after its old visible region was taken:
+   the region deleted (it stayed, a GDI region per call: USER audit, H7) */
+static BOOL gone(HRGN r)
+{
+    if (r)
+        DeleteObject(r);
+    return FALSE;
+}
+
 BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags)
 {
     PWND w = valid_wnd(h), parent;
@@ -530,7 +545,9 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
         ng = pos_group(w, after, grp, &k);
     for (i = 0; i < k; i++)
         group_changing(grp, i, shown_after);
-    if (!(flags & SWP_NOSENDCHANGING) || 1) {
+    /* (always: 0400h, SWP_NOSENDCHANGING, is Windows 95's; the 3.1 SDK
+       has no such flag) */
+    {
         if (k > 0)
             wp.hwndInsertAfter = grp[k - 1];
         /* (SWP_FRAMECHANGED alone too: US46 on 3.1, DrawMenuBar's
@@ -617,7 +634,7 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
             quiet_changed--;
         defer_changed--;
         if (!(w = valid_wnd(h)))
-            return FALSE;
+            return gone(oldvis);   /* (USER audit, H7) */
     }
     /* place */
     if (!(flags & SWP_NOMOVE) || !(flags & SWP_NOSIZE)) {
@@ -630,7 +647,7 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
         else
             OffsetRect(&w->rcClient, w->rcWindow.left - oldwin.left, w->rcWindow.top - oldwin.top);
         if (!(w = valid_wnd(h)))
-            return FALSE;
+            return gone(oldvis);   /* (USER audit, H7) */
         byte_align(w, FALSE);
         if (w->rcClient.left != oldcli.left || w->rcClient.top != oldcli.top)
             move_children(w, w->rcClient.left - oldcli.left, w->rcClient.top - oldcli.top);
@@ -639,7 +656,7 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
     } else if (flags & SWP_FRAMECHANGED) {
         nc_calc_pos(w, &wp, &oldwin, &oldcli, x, y, cx, cy, flags, wasvis);
         if (!(w = valid_wnd(h)))
-            return FALSE;
+            return gone(oldvis);   /* (USER audit, H7) */
         /* the children with the client area: a menu bar given with
            SetMenu moves it down (StarOffice's frames get their menu after
            their MDI client is made: the client stayed under the caption,
@@ -923,8 +940,15 @@ static void icon_place(PWND w, POINT *pt)
     for (s = parent->hwndChild; s; s = PW(s)->hwndNext)
         if (s != HW(w) && (PW(s)->style & (WS_MINIMIZE | WS_VISIBLE)) == (WS_MINIMIZE | WS_VISIBLE))
             n++;
-    pt->x = (n % ((pr.right - pr.left) / cx)) * cx + (cx - sysmet[SM_CXICON]) / 2;
-    pt->y = (pr.bottom - pr.top) - cy * (1 + n / ((pr.right - pr.left) / cx));
+    {
+        /* (a parent narrower than one spacing, or a spacing of 0: one
+           column, not a division by zero; USER audit, C10) */
+        int cols = cx > 0 ? (pr.right - pr.left) / cx : 1;
+        if (cols < 1)
+            cols = 1;
+        pt->x = (n % cols) * cx + (cx - sysmet[SM_CXICON]) / 2;
+        pt->y = (pr.bottom - pr.top) - cy * (1 + n / cols);
+    }
     /* the icon's window starts a whole spacing above the bottom, on the
        desktop (US4: 408 on a 480-line screen, its title at 444) and in a
        parent window alike (TK75 on 3.1: 128 in a 200-line MDI client,
@@ -1575,14 +1599,29 @@ void icon_drag_hide(HWND h, BOOL hide)
 }
 
 /* a window going away: its placement record and icon title */
+void free_place_ex(HWND h, BOOL quiet);
+
 void free_place(HWND h)
+{
+    free_place_ex(h, FALSE);
+}
+
+/* quiet: the icon title goes without messages (a dead task's window:
+   destroy_abandoned; it was destroyed with messages to a queue whose task
+   was gone: USER audit, H9) */
+void free_place_ex(HWND h, BOOL quiet)
 {
     PLACE *p = place_of(h, FALSE);
     HLOCAL l;
     if (!p)
         return;
-    if (p->title && valid_wnd(p->title))
-        destroy_window(p->title);
+    if (p->title && valid_wnd(p->title)) {
+        if (quiet) {
+            void destroy_abandoned(HWND h);
+            destroy_abandoned(p->title);
+        } else
+            destroy_window(p->title);
+    }
     l = (HLOCAL)RemoveProp(h, PLACEPROP);
     if (l)
         LocalFree(l);

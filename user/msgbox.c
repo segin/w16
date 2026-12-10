@@ -23,10 +23,20 @@ HWND create_window(DWORD, LPCSTR, LPCSTR, DWORD, int, int, int, int, HWND, HMENU
                    void __far *);
 
 static int mb_result;
+/* what IDCANCEL (Esc, the system menu's Close) gives in the box up now:
+   IDCANCEL with a Cancel button, IDOK in an OK box, else 0, nothing (it
+   ended a Yes/No box with IDCANCEL, which its caller never expects: USER
+   audit, H18; UNVERIFIED on 3.1, the rule Windows documents) */
+static int mb_cancel;
 
 static BOOL CALLBACK __loadds mb_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
     (void)lp;
+    if (msg == WM_COMMAND && wp == IDCANCEL) {
+        if (!mb_cancel)
+            return TRUE;
+        wp = mb_cancel;
+    }
     if (msg == WM_COMMAND && wp >= IDOK && wp <= IDNO) {
         mb_result = wp;
         EndDialog(h, wp);
@@ -114,7 +124,16 @@ static int box(HWND owner, LPCSTR text, LPCSTR caption, LPCSTR iconid, const cha
         int r;
         extern int dialog_run(HWND dlg, HWND owner, HWND focus);
         HWND oldsm = 0;
+        /* (both kept for a box opened from this one's: they were
+           clobbered; USER audit, H18) */
+        int old_result = mb_result, old_cancel = mb_cancel;
         mb_result = 0;
+        mb_cancel = 0;
+        for (i = 0; i < n; i++)
+            if (ids[i] == IDCANCEL)
+                mb_cancel = IDCANCEL;
+        if (!mb_cancel && n == 1 && ids[0] == IDOK)
+            mb_cancel = IDOK;
         /* MB_SYSTEMMODAL: the system-modal window meanwhile (3.1, US43:
            Alt+Tab and Alt+Esc did nothing while it was up) */
         if (sysmodal)
@@ -122,7 +141,12 @@ static int box(HWND owner, LPCSTR text, LPCSTR caption, LPCSTR iconid, const cha
         r = dialog_run(dlg, owner, f);
         if (sysmodal)
             SetSysModalWindow(oldsm);
-        return r > 0 ? r : (mb_result ? mb_result : ids[0]);
+        {
+            int res = r > 0 ? r : (mb_result ? mb_result : ids[0]);
+            mb_result = old_result;
+            mb_cancel = old_cancel;
+            return res;
+        }
     }
 }
 

@@ -226,13 +226,13 @@ void __far __pascal __loadds caret_blink_proc(HWND h, UINT msg, UINT id, DWORD t
 static void caret_timer(BOOL on)
 {
     UINT WINAPI U_BEAR11(HWND, UINT, UINT, TIMERPROC);
-    BOOL WINAPI U_KILLSYSTEMTIMER(HWND, UINT);
+    BOOL WINAPI U_BEAR182(HWND, UINT);
     if (!hwndCaret)
         return;
     if (on)
         U_BEAR11(hwndCaret, CARET_TIMER, blink_time(), (TIMERPROC)caret_blink_proc);
     else
-        U_KILLSYSTEMTIMER(hwndCaret, CARET_TIMER);
+        U_BEAR182(hwndCaret, CARET_TIMER);
 }
 
 /* for savebits.c: where the caret shows on screen (FALSE: it does not) */
@@ -346,7 +346,8 @@ UINT WINAPI GetCaretBlinkTime(void)
 /* ---- odds and ends ---- */
 BOOL WINAPI ExitWindows(DWORD rc, UINT reserved)
 {
-    HWND h;
+    HWND h, __near *list;
+    UINT n = 0, i, k;
     HQUEUE me = cur_hq();
     (void)reserved;
     ulogx("ExitWindows ", LOWORD(rc));
@@ -356,17 +357,39 @@ BOOL WINAPI ExitWindows(DWORD rc, UINT reserved)
        exitexec). w16 asked the caller's windows too: Win32s 1.30c's
        Setup, calling ExitWindowsExec, answered its own WM_QUERYENDSESSION
        with "Please exit the Program normally" and Windows did not end */
+    /* (the windows as they were: one closed in its WM_QUERYENDSESSION
+       broke the walk; and those that agreed get WM_ENDSESSION FALSE when
+       another refuses, 3.1 SDK, WM_ENDSESSION: it is sent to every
+       application that returned nonzero; USER audit, H28) */
     for (h = PW(hwndDesktop)->hwndChild; h; h = PW(h)->hwndNext)
-        if (PW(h)->hq != me && !send_message(h, WM_QUERYENDSESSION, 0, 0))
+        if (PW(h)->hq != me)
+            n++;
+    list = n ? (HWND __near *)LocalAlloc(LPTR, n * sizeof(HWND)) : (HWND __near *)0;
+    if (n && !list)
+        return FALSE;
+    k = 0;
+    for (h = PW(hwndDesktop)->hwndChild; h && k < n; h = PW(h)->hwndNext)
+        if (PW(h)->hq != me)
+            list[k++] = h;
+    n = k;
+    for (i = 0; i < n; i++)
+        if (valid_wnd(list[i]) && !send_message(list[i], WM_QUERYENDSESSION, 0, 0)) {
+            for (k = 0; k < i; k++)
+                if (valid_wnd(list[k]))
+                    send_message(list[k], WM_ENDSESSION, FALSE, 0);
+            LocalFree((HLOCAL)list);
             return FALSE;
+        }
     /* BOOTLOG.TXT gets these from 3.1's USER here (KERNEL calls
        ExitWindows when the shell ends: US1/userboot); UNVERIFIED what 3.1
        asks the TSRs */
     diag("INIT=TSRQuery\r\n");
     diag("INITDONE=TSRQuery\r\n");
-    for (h = PW(hwndDesktop)->hwndChild; h; h = PW(h)->hwndNext)
-        if (PW(h)->hq != me)
-            send_message(h, WM_ENDSESSION, TRUE, 0);
+    for (i = 0; i < n; i++)
+        if (valid_wnd(list[i]))
+            send_message(list[i], WM_ENDSESSION, TRUE, 0);
+    if (list)
+        LocalFree((HLOCAL)list);
     drivers_exit_session();             /* DRV_EXITSESSION ... (driver.c) */
     /* then, as 3.1's USER does (US1 trace of ExitWindows, Microsoft's
        USER between forwarders; Pietrek ch. 1): the cursor off
@@ -601,6 +624,7 @@ static BOOL spi(UINT what, UINT ui, void __far *pv, UINT ini)
 {
     WORD __far *w;
     LOGFONT none;
+    BOOL nopv = !pv;
     if (GP_BAD(pv))                     /* a bad pvParam: FALSE (3.1, US27) */
         return FALSE;
     /* a NULL one: TRUE, nothing written (3.1, US27's N cases; the probe's
@@ -620,6 +644,8 @@ static BOOL spi(UINT what, UINT ui, void __far *pv, UINT ini)
         mouse_accel((int __far *)w, NULL);
         return TRUE;
     case SPI_SETMOUSE:      /* thresholds 1 and 2, speed (3.1 SDK) */
+        if (nopv)           /* (TRUE, nothing set: the stack's garbage was; USER audit, H28) */
+            return TRUE;
         mouse_accel(NULL, (const int __far *)w);
         if (ini & SPIF_UPDATEINIFILE) {
             char b[8];
@@ -734,6 +760,10 @@ int WINAPI WinHelp(HWND h, LPCSTR file, UINT cmd, DWORD data)
         nd = data ? *(const WORD __far *)data : 0;
         break;
     }
+    /* (a WORD sum wrapped on long data, and the copy overran the block:
+       USER audit, H28) */
+    if (16UL + nf + nd > 0xFFF0UL)
+        return FALSE;
     cb = 16 + nf + nd;
     g = GlobalAlloc(GMEM_MOVEABLE | GMEM_SHARE | GMEM_ZEROINIT, cb);
     if (!g)

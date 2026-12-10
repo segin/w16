@@ -538,14 +538,28 @@ BOOL WINAPI DestroyCursor(HCURSOR h)
 
 HICON WINAPI CopyIcon(HINSTANCE hinst, HICON h)
 {
-    DWORD n = GlobalSize((HGLOBAL)h);
-    HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE | GMEM_SHARE, n);
+    DWORD n = h ? GlobalSize((HGLOBAL)h) : 0;
+    HGLOBAL g;
+    void __far *d, __far *s;
     (void)hinst;
+    /* (no icon, or one that cannot be read: 0, not a block of nothing;
+       USER audit, H27) */
+    if (!n || n > 0xFFFFUL)
+        return 0;
+    g = GlobalAlloc(GMEM_MOVEABLE | GMEM_SHARE, n);
     if (!g)
         return 0;
-    fmemcpy(GlobalLock(g), GlobalLock((HGLOBAL)h), (WORD)n);
+    d = GlobalLock(g);
+    s = GlobalLock((HGLOBAL)h);
+    if (d && s)
+        fmemcpy(d, s, (WORD)n);
     GlobalUnlock(g);
-    GlobalUnlock((HGLOBAL)h);
+    if (s)
+        GlobalUnlock((HGLOBAL)h);
+    if (!d || !s) {
+        GlobalFree(g);
+        return 0;
+    }
     return (HICON)g;
 }
 

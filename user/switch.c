@@ -354,6 +354,7 @@ void switch_windows(HWND h, WPARAM cmd, LPARAM lp)
     BOOL cancel = FALSE;
     HWND cur = root_of(hwndActive ? hwndActive : h), cand = 0, t;
     MSG m;
+    m.message = 0;                      /* (read after a loop that may not run: USER audit, H28) */
     if (GetSysModalWindow() || !valid_wnd(h))
         return;
     if (!LOWORD(lp))                    /* sent by a program: at once */

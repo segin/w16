@@ -10,7 +10,9 @@
  * item of an unsorted list box after LB_DIR "C:\US42DIR\*.*" with
  * DDL_DIRECTORY (unsorted.N: the order LB_DIR adds them in), of a sorted
  * one (dir.N), the sorted one after LB_ADDSTRING of "zzz", "[aaa]",
- * "[-b-]", "_x" and "1a" (add.N), and of a sorted combo box after CB_DIR (cb.N); then the drive items
+ * "[-b-]", "_x" and "1a" (add.N), and of a sorted combo box after CB_DIR (cb.N); the
+ * unsorted one emptied, after LB_DIR "C:\US42DIR\*.TXT" with DDL_DIRECTORY
+ * (txt.N: whether directories not matching the pattern come too); then the drive items
  * of LB_DIR with DDL_DRIVES | DDL_EXCLUSIVE, the first one only (drv.first:
  * the drives differ between set-ups); then LB_DIR and CB_DIR with a spec
  * that is no pointer (bad.*: what each returns, and the count after). Run
@@ -89,6 +91,12 @@ int __cdecl tmain(void)
     items(lb, "add", LB_GETCOUNT, LB_GETTEXT, 16);
     SendMessage(cb, CB_DIR, DDL_DIRECTORY, (LPARAM)(LPSTR)"C:\\US42DIR\\*.*");
     items(cb, "cb", CB_GETCOUNT, CB_GETLBTEXT, 16);
+    /* a file pattern with DDL_DIRECTORY: whether the directories (and
+       [..]) are listed too, or only names matching it (USER audit
+       2026-12-09, H24) */
+    SendMessage(ub, LB_RESETCONTENT, 0, 0);
+    SendMessage(ub, LB_DIR, DDL_DIRECTORY, (LPARAM)(LPSTR)"C:\\US42DIR\\*.TXT");
+    items(ub, "txt", LB_GETCOUNT, LB_GETTEXT, 16);
     SendMessage(lb, LB_RESETCONTENT, 0, 0);
     SendMessage(lb, LB_DIR, DDL_DRIVES | DDL_EXCLUSIVE, (LPARAM)(LPSTR)"*.*");
     {

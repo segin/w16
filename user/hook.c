@@ -86,11 +86,23 @@ static WORD live(WORD h)
     return h;
 }
 
+/* the first live hook from h on that the current task's events call (a
+   task's own and the system-wide ones) */
+static WORD live_mine(WORD h)
+{
+    HTASK me = GetCurrentTask();
+    while (h && (HK(h)->dead || (HK(h)->task && HK(h)->task != me)))
+        h = HK(h)->next;
+    return h;
+}
+
 /* the 3.0 interface: returns the previous hook procedure (3.1 SDK), which
-   the caller passes to DefHookProc */
+   the caller passes to DefHookProc; another task's WH_MSGFILTER hook is no
+   previous one of this task's (DefHookProc ran it in the wrong task:
+   USER audit, H4) */
 HOOKPROC WINAPI SetWindowsHook(int type, HOOKPROC proc)
 {
-    WORD *c = chain(type), first = c ? live(*c) : 0;
+    WORD *c = chain(type), first = c ? live_mine(*c) : 0;
     HOOKPROC prev = first ? HK(first)->proc : 0;
     if (!add_hook(type, proc, 0, 0, TRUE))
         return 0;
@@ -189,7 +201,7 @@ LRESULT WINAPI DefHookProc(int code, WPARAM wp, LPARAM lp, HOOKPROC __far *next)
         return 0;
     for (t = 0; t < NHOOKTYPES; t++) {
         WORD h;
-        for (h = live(chains[t]); h; h = live(HK(h)->next))
+        for (h = live_mine(chains[t]); h; h = live_mine(HK(h)->next))
             if (HK(h)->proc == *next)
                 return call_one(h, code, wp, lp);
     }

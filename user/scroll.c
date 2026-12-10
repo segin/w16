@@ -90,8 +90,10 @@ int thumb_pos(int len, int arrow, SBINFO *s)
     if (s->max <= s->min || travel <= 0)
         return arrow - 1;
     /* rounded to the nearest (US4: 45.5 pixels went to 46) */
-    return arrow - 1 + (int)(((long)travel * (s->pos - s->min) * 2 + (s->max - s->min)) /
-                             (2L * (s->max - s->min)));
+    /* (the differences in long: -20000..20000 overflowed an int; USER
+       audit, H20) */
+    return arrow - 1 + (int)(((long)travel * ((long)s->pos - s->min) * 2 + ((long)s->max - s->min)) /
+                             (2L * ((long)s->max - s->min)));
 }
 
 /* a bar in rc of hdc */
@@ -570,7 +572,18 @@ static void ghost_move(HWND hwnd, const RECT *rc, BOOL vert, int off)
     ReleaseDC(hwnd, hdc);
 }
 
+static void track_scrollbar_(HWND hwnd, HWND notify, int bar, RECT *rc, POINT pt);
+
+/* (a bar without its record: nothing; its fields were read before any
+   test: USER audit, H20) */
 void track_scrollbar(HWND hwnd, HWND notify, int bar, RECT *rc, POINT pt)
+{
+    PWND w;
+    if (info(hwnd, bar, &w))
+        track_scrollbar_(hwnd, notify, bar, rc, pt);
+}
+
+static void track_scrollbar_(HWND hwnd, HWND notify, int bar, RECT *rc, POINT pt)
 {
     PWND w;
     SBINFO *s = info(hwnd, bar, &w);
@@ -665,6 +678,22 @@ void track_scrollbar(HWND hwnd, HWND notify, int bar, RECT *rc, POINT pt)
                 DispatchMessage(&m);
                 continue;
             }
+            /* anything else (another window's timer): dispatched, keys
+               dropped; it stayed queued, WaitMessage came straight back
+               and the loop took the processor. The capture taken away (a
+               dialog the scroll opened): the tracking ends. USER audit,
+               H20 */
+            if (PeekMessage(&m, 0, 0, 0, PM_REMOVE)) {
+                if (m.message == WM_QUIT) {
+                    PostQuitMessage(m.wParam);
+                    break;
+                }
+                if (m.message < WM_KEYFIRST || m.message > WM_KEYLAST)
+                    DispatchMessage(&m);
+                continue;
+            }
+            if (GetCapture() != hwnd)
+                break;
             WaitMessage();
             continue;
         }
@@ -698,7 +727,7 @@ void track_scrollbar(HWND hwnd, HWND notify, int bar, RECT *rc, POINT pt)
                 /* rounded to the nearest; out of the room too the position
                    is the starting place's, which need not be the one the
                    press sent (3.1: a control of travel 71 at 50 sent 51) */
-                pos = min + (int)(((long)(off - (arrow - 1)) * (max - min) * 2 + travel) /
+                pos = min + (int)(((long)(off - (arrow - 1)) * ((long)max - min) * 2 + travel) /
                                   (2L * travel));
             }
             ghost_move(hwnd, rc, vert, off);
@@ -732,7 +761,8 @@ void track_scrollbar(HWND hwnd, HWND notify, int bar, RECT *rc, POINT pt)
         sbt_hwnd = 0;
         sbt_off = -1;
     }
-    ReleaseCapture();
+    if (GetCapture() == hwnd)          /* (not another window's since: USER audit, H20) */
+        ReleaseCapture();
     send_message(notify, msg, SB_ENDSCROLL, lp);
 }
 
@@ -820,7 +850,7 @@ void scrollbar_menu(HWND hwnd, HWND notify, int bar, RECT *rc, POINT pt)
         arrow = len > 2 ? (len - 2) / 2 : 0;
     at = (vert ? pt.y - rc->top : pt.x - rc->left) - (arrow - 1) - arrow / 2;
     travel = len - 3 * arrow + 2;
-    v = travel > 0 && at > 0 ? min + ((long)at * (max - min) * 2 + travel) / (2L * travel) : min;
+    v = travel > 0 && at > 0 ? min + ((long)at * ((long)max - min) * 2 + travel) / (2L * travel) : min;
     here = v > max ? max : (int)v;
     if ((hm = CreatePopupMenu()) == 0)
         return;

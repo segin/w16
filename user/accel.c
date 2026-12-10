@@ -13,6 +13,30 @@ HACCEL WINAPI LoadAccelerators(HINSTANCE hinst, LPCSTR name)
     return r ? (HACCEL)LoadResource(hinst, r) : 0;
 }
 
+/* the pop-up menu that holds command cmd (under menu, at any depth) and
+   its place in its parent: 0 when cmd is an item of menu itself */
+static HMENU item_popup(HMENU menu, UINT cmd, int *pos)
+{
+    int i, n = GetMenuItemCount(menu);
+    for (i = 0; i < n; i++) {
+        HMENU sub = GetSubMenu(menu, i);
+        if (sub) {
+            HMENU in;
+            int p;
+            if (GetMenuState(sub, cmd, MF_BYCOMMAND) == (UINT)-1)
+                continue;
+            in = item_popup(sub, cmd, &p);
+            if (in) {
+                *pos = p;
+                return in;
+            }
+            *pos = i;
+            return sub;
+        }
+    }
+    return 0;
+}
+
 int WINAPI TranslateAccelerator(HWND h, HACCEL ha, MSG __far *m)
 {
     const BYTE __far *p;
@@ -53,16 +77,47 @@ int WINAPI TranslateAccelerator(HWND h, HACCEL ha, MSG __far *m)
             else
                 match = k == key && ((f & 0x10) != 0) == alt;
             if (match) {
-                HMENU menu;
-                UINT state;
-                menu = GetMenu(h);
-                state = menu ? GetMenuState(menu, cmd, MF_BYCOMMAND) : (UINT)-1;
-                if (state == (UINT)-1 || !(state & (MF_GRAYED | MF_DISABLED))) {
-                    if (menu)
-                        send_message(h, WM_INITMENU, (WPARAM)menu, 0);
-                    send_message(h, (m->message == WM_SYSKEYDOWN || m->message == WM_SYSCHAR) &&
-                                 cmd >= 0xF000 ? WM_SYSCOMMAND : WM_COMMAND, cmd, MAKELONG(0, 1));
+                UINT wm = (m->message == WM_SYSKEYDOWN || m->message == WM_SYSCHAR) &&
+                          cmd >= 0xF000 ? WM_SYSCOMMAND : WM_COMMAND;
+                HMENU menu = wm == WM_SYSCOMMAND ? GetSystemMenu(h, FALSE) : GetMenu(h);
+                HMENU pop = 0;
+                int pos = -1;
+                UINT state = menu ? GetMenuState(menu, cmd, MF_BYCOMMAND) : (UINT)-1;
+                /* (3.1 SDK, TranslateAccelerator: a key of a menu item
+                   sends WM_INITMENU and WM_INITMENUPOPUP first, as if the
+                   menu were opened, unless the window is disabled, the
+                   item is, the window is an icon (not a System-menu item)
+                   or the mouse is captured; then no command either. A key
+                   of no item sends its WM_COMMAND, icon or not. w16 sent
+                   WM_INITMENU for any key and never WM_INITMENUPOPUP:
+                   USER audit, H5) */
+                if (state != (UINT)-1) {
+                    if (!IsWindowEnabled(h) || (state & (MF_GRAYED | MF_DISABLED)) ||
+                        (wm == WM_COMMAND && IsIconic(h)) || GetCapture()) {
+                        found = 1;
+                        break;
+                    }
+                    pop = item_popup(menu, cmd, &pos);
+                    send_message(h, WM_INITMENU, (WPARAM)menu, 0);
+                    if (!valid_wnd(h)) {
+                        found = 1;
+                        break;
+                    }
+                    if (pop)
+                        send_message(h, WM_INITMENUPOPUP, (WPARAM)pop,
+                                     MAKELONG(pos, wm == WM_SYSCOMMAND));
+                    if (!valid_wnd(h)) {
+                        found = 1;
+                        break;
+                    }
+                    /* (the item as WM_INITMENU and WM_INITMENUPOPUP left it) */
+                    state = GetMenuState(menu, cmd, MF_BYCOMMAND);
+                    if (state != (UINT)-1 && (state & (MF_GRAYED | MF_DISABLED))) {
+                        found = 1;
+                        break;
+                    }
                 }
+                send_message(h, wm, cmd, MAKELONG(0, 1));
                 found = 1;
                 break;
             }

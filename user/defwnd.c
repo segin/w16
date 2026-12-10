@@ -221,6 +221,13 @@ static BOOL btn_pressed(PWND w, int hit)
     return btn_down && btn_hit == hit && HW(w) == btn_hwnd;
 }
 
+/* caption_gettext's last answer (below): what the caption drawn next
+   shows (it was thrown away, and a window answering WM_GETTEXT with other
+   text than it was given showed the given text: USER audit, H14;
+   UNVERIFIED which 3.1 draws) */
+static HWND cap_hwnd;
+static char cap_text[80];
+
 static void draw_caption(HDC hdc, PWND w, BOOL active)
 {
     RECT r, t;
@@ -272,7 +279,11 @@ static void draw_caption(HDC hdc, PWND w, BOOL active)
     t.right = bx;
     fill(hdc, t.left, t.top, t.right - t.left, t.bottom - t.top,
          active ? COLOR_ACTIVECAPTION : COLOR_INACTIVECAPTION);
-    def_gettext(w, sizeof title, title);
+    if (cap_hwnd && cap_hwnd == HW(w)) {
+        lstr_cpyn(title, cap_text, sizeof title);
+        cap_hwnd = 0;
+    } else
+        def_gettext(w, sizeof title, title);
     if (title[0]) {
         int n = lstr_len(title), tw, x, y;
         HFONT old = SelectObject(hdc, GetStockObject(SYSTEM_FONT));
@@ -358,10 +369,14 @@ extern WORD sb_menu_on;
    went away. */
 static BOOL caption_gettext(HWND h)
 {
-    char t[80];
     PWND w = valid_wnd(h);
-    if (w && has_caption(w))
-        send_message(h, WM_GETTEXT, sizeof t - 1, (LPARAM)(LPSTR)t);
+    cap_hwnd = 0;
+    if (w && has_caption(w)) {
+        cap_text[0] = 0;
+        send_message(h, WM_GETTEXT, sizeof cap_text - 1, (LPARAM)(LPSTR)cap_text);
+        cap_text[sizeof cap_text - 1] = 0;
+        cap_hwnd = h;
+    }
     return valid_wnd(h) != 0;
 }
 
@@ -654,8 +669,17 @@ static void track_caption_button(HWND h, int hit)
     SetCapture(h);
     for (;;) {
         if (!PeekMessage(&m, 0, WM_MOUSEFIRST, WM_MOUSELAST, PM_REMOVE)) {
-            if (PeekMessage(&m, 0, WM_PAINT, WM_PAINT, PM_REMOVE)) {
-                DispatchMessage(&m);
+            /* anything else queued: painting and the rest dispatched, keys
+               dropped while the button is held (a timer's message stayed
+               queued, WaitMessage came straight back and the loop took the
+               whole processor: USER audit, H14) */
+            if (PeekMessage(&m, 0, 0, 0, PM_REMOVE)) {
+                if (m.message == WM_QUIT) {
+                    PostQuitMessage(m.wParam);
+                    break;
+                }
+                if (m.message < WM_KEYFIRST || m.message > WM_KEYLAST)
+                    DispatchMessage(&m);
                 continue;
             }
             if (!valid_wnd(h) || GetCapture() != h)
@@ -812,6 +836,9 @@ LRESULT WINAPI DefWindowProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             w->flags &= ~WF_ACTIVEFRAME;
         if (is_visible(w))
             nc_activate_paint(h, wp != 0);
+        /* (the caption's WM_GETTEXT may have destroyed it: USER audit, H6) */
+        if ((w = valid_wnd(h)) == 0)
+            return 1;
         /* a minimised window's title under the icon: its colours follow
            (it was repainted only where something had covered it, so
            old highlighting stayed) */
@@ -1003,8 +1030,17 @@ LRESULT WINAPI DefWindowProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_SYSKEYUP:
         /* Alt or F10 pressed and released alone (Alt+F4 must not then
            enter the menu: it took the next keys) */
-        if ((wp == VK_MENU || wp == VK_F10) && wp == lastkey && !(w->style & WS_CHILD))
-            send_message(h, WM_SYSCOMMAND, SC_KEYMENU, 0);
+        if ((wp == VK_MENU || wp == VK_F10) && wp == lastkey) {
+            /* from a child (an edit control with the focus): its top-level
+               window's menu, as Alt+Space's system menu (it did nothing:
+               Alt in Notepad's text did not reach the menu bar; USER
+               audit, H14) */
+            HWND t = h;
+            while (valid_wnd(t) && (PW(t)->style & WS_CHILD) && PW(t)->hwndParent)
+                t = PW(t)->hwndParent;
+            if (valid_wnd(t))
+                send_message(t, WM_SYSCOMMAND, SC_KEYMENU, 0);
+        }
         return 0;
     case WM_WINDOWPOSCHANGING: {
         /* a new size for an overlapped or thick-framed window:

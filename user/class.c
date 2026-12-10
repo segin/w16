@@ -163,7 +163,9 @@ static void free_class(PCLS c)
 BOOL WINAPI UnregisterClass(LPCSTR name, HINSTANCE hinst)
 {
     PCLS c = find_class(name, hinst);
-    if (!c || IS_SYSTEM(c) || c->cwnd)
+    /* (only the caller's module's own class: find_class also answers with
+       another module's CS_GLOBALCLASS, which went: USER audit, H8) */
+    if (!c || IS_SYSTEM(c) || c->cwnd || c->hModule != module_of(hinst))
         return FALSE;
     free_class(c);
     return TRUE;

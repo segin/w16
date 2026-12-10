@@ -214,7 +214,9 @@ static BOOL resize(PED e, WORD n, BOOL force)
 static BOOL grow(PED e, WORD need, BOOL step)
 {
     WORD cur = lh_size(E(e)->sel, E(e)->text);
-    if (need + 1 <= cur)
+    /* (need < cur, not need + 1 <= cur: FFFFh + 1 wrapped to 0; USER
+       audit, C9) */
+    if (need < cur)
         return TRUE;
     if (need > 0xFFFF - 33)
         return FALSE;
@@ -1218,10 +1220,17 @@ static void scroll_to(HWND h, PED e, int top, int xoff, BOOL nv, BOOL nh, BOOL f
         E(e)->topline = top;
         E(e)->xoff = xoff;
         HideCaret(h);
-        if (E(e)->multi && f.right > f.left && f.bottom > f.top)
-            ScrollWindow(h, old_xoff - xoff, (old_top - top) * line_height(h, e), &f, &f);
-        else
-            InvalidateRect(h, NULL, TRUE);
+        {
+            /* (in long: thousands of lines times the height overflowed an
+               int; a move past the view's height scrolls nothing in and is
+               painted whole; USER audit, H19) */
+            long dy = (long)(old_top - top) * line_height(h, e);
+            if (E(e)->multi && f.right > f.left && f.bottom > f.top &&
+                dy < f.bottom - f.top && -dy < f.bottom - f.top)
+                ScrollWindow(h, old_xoff - xoff, (int)dy, &f, &f);
+            else
+                InvalidateRect(h, NULL, TRUE);
+        }
         place_caret(h, e);
         ShowCaret(h);
         set_scrollbars(h, e);
@@ -1535,16 +1544,21 @@ static BOOL undo(HWND h, PED e)
 /* ---- EM_FMTLINES ---- */
 static void fmt_lines(HWND h, PED e, BOOL on)
 {
-    E(e)->fmtlines = (BYTE)on;
     if (on) {
         /* CR CR LF at every soft break, from the end (the line table
-           stays the same, shifted) */
+           stays the same, shifted); a total past what the WORD-sized text
+           holds is refused (the sums wrapped and the copy wrote past the
+           block; USER audit, C9) */
         int i;
-        WORD extra = 0, n = line_count(e);
+        DWORD extra = 0;
+        WORD n = line_count(e);
         for (i = 0; i + 1 < (int)n; i++)
             if (!line_hard(e, i))
                 extra += 3;
-        if (!extra || !grow(e, E(e)->len + extra, FALSE))
+        if (extra && (DWORD)E(e)->len + extra > 0xFFFFUL - 33)
+            return;
+        E(e)->fmtlines = 1;
+        if (!extra || !grow(e, (WORD)(E(e)->len + extra), FALSE))
             return;
         for (i = n - 2; i >= 0; i--) {
             WORD b = lstart(e, i + 1);
@@ -1562,6 +1576,7 @@ static void fmt_lines(HWND h, PED e, BOOL on)
         /* every CR CR LF out */
         char __far *t = text(e);
         WORD i, k = 0, len = E(e)->len;
+        E(e)->fmtlines = 0;
         for (i = 0; i < len; i++) {
             if (t[i] == '\r' && i + 2 < len && t[i + 1] == '\r' && t[i + 2] == '\n') {
                 i += 2;

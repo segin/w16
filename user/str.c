@@ -139,27 +139,25 @@ LPSTR WINAPI AnsiLower(LPSTR s)
     return s;
 }
 
+/* 0 means 64K (3.1 SDK): all 65536 bytes, and the count given back (it
+   did 65535 and answered FFFFh: USER audit, M10) */
 UINT WINAPI AnsiUpperBuff(LPSTR s, UINT n)
 {
-    UINT i;
+    DWORD i, k = n ? n : 0x10000UL;
     if (GP_BAD(s))
         return 0;
-    if (!n)
-        n = 0x10000L > 0xFFFF ? 0xFFFF : 0;     /* 0 means 64K (3.1 SDK) */
-    for (i = 0; i < n; i++)
-        s[i] = to_upper(s[i]);
+    for (i = 0; i < k; i++)
+        s[(UINT)i] = to_upper(s[(UINT)i]);
     return n;
 }
 
 UINT WINAPI AnsiLowerBuff(LPSTR s, UINT n)
 {
-    UINT i;
+    DWORD i, k = n ? n : 0x10000UL;     /* (as AnsiUpperBuff's) */
     if (GP_BAD(s))
         return 0;
-    if (!n)
-        n = 0xFFFF;
-    for (i = 0; i < n; i++)
-        s[i] = to_lower(s[i]);
+    for (i = 0; i < k; i++)
+        s[(UINT)i] = to_lower(s[(UINT)i]);
     return n;
 }
 

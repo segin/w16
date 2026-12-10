@@ -1681,6 +1681,23 @@ static void sec_clip(void)
     obs("clip metafile USER's", owner((HGLOBAL)h) == GetModuleHandle("USER"));
     obs("clip pict GlobalFlags", GlobalFlags(mp) & 0xFF00);
     obs("clip metafile GlobalFlags", GlobalFlags((HGLOBAL)h) & 0xFF00);
+    {
+        /* CF_TEXT, a block of the task's own (no GMEM_DDESHARE) and a
+           shared one: whose they are once the clipboard has them (USER
+           audit 2026-12-09, H10: whether USER takes every format's
+           handle, as it does METAFILEPICT's) */
+        HGLOBAL t1 = GlobalAlloc(GMEM_MOVEABLE, 16), t2 = GlobalAlloc(GMEM_MOVEABLE | GMEM_DDESHARE, 16);
+        char FAR *q;
+        if ((q = (char FAR *)GlobalLock(t1)) != NULL) { lstrcpy(q, "own"); GlobalUnlock(t1); }
+        if ((q = (char FAR *)GlobalLock(t2)) != NULL) { lstrcpy(q, "shared"); GlobalUnlock(t2); }
+        obs("clip text whose before", whose(t1));
+        SetClipboardData(CF_TEXT, t1);
+        obs("clip text whose", whose(t1));
+        obs("clip text USER's", owner(t1) == GetModuleHandle("USER"));
+        SetClipboardData(CF_OEMTEXT, t2);
+        obs("clip shared text whose", whose(t2));
+        obs("clip shared text USER's", owner(t2) == GetModuleHandle("USER"));
+    }
     CloseClipboard();
     obs("clip available", IsClipboardFormatAvailable(CF_METAFILEPICT));
     OpenClipboard(w);

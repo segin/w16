@@ -233,6 +233,13 @@ DWORD WINAPI U_DRAGOBJECT(HWND scope, HWND from, WORD flags, WORD hOfstruct, WOR
             PostQuitMessage(msg.wParam);
             break;
         }
+        /* the capture taken away (Alt+Tab, another program): no drop, the
+           drag over (the button's release went elsewhere and it never
+           ended: USER audit, H25) */
+        if (GetCapture() != from) {
+            sink = 0;
+            break;
+        }
         /* a move to where the pointer already was is no step (3.1: no
            query at the press point); the release is one, at its point */
         if (msg.message == WM_MOUSEMOVE) {
@@ -255,7 +262,8 @@ DWORD WINAPI U_DRAGOBJECT(HWND scope, HWND from, WORD flags, WORD hOfstruct, WOR
         DispatchMessage(&msg);
     }
     menu_mode--;
-    ReleaseCapture();
+    if (GetCapture() == from)
+        ReleaseCapture();
     SetCursor(load_icon_cursor(0, IDC_ARROW, TRUE));
     if (sink && valid_wnd(sink)) {
         *info = *old;
@@ -293,8 +301,27 @@ BOOL WINAPI U_DRAGDETECT(HWND h, POINT __far *lp)
                 return TRUE;
             }
         }
+        /* (anything else queued: dispatched, keys dropped; a timer's
+           message made WaitMessage come straight back, a busy loop; the
+           capture lost or the window gone: no drag. USER audit, H25) */
+        if (PeekMessage(&msg, 0, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_QUIT) {
+                PostQuitMessage(msg.wParam);
+                break;
+            }
+            if (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE)
+                break;
+            if (msg.message < WM_KEYFIRST || msg.message > WM_KEYLAST)
+                DispatchMessage(&msg);
+            continue;
+        }
+        if (!valid_wnd(h) || GetCapture() != h)
+            return FALSE;
         WaitMessage();
     }
+    if (GetCapture() == h)
+        ReleaseCapture();
+    return FALSE;
 }
 
 /* DefWindowProc's drag messages */

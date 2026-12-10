@@ -152,6 +152,15 @@ HANDLE WINAPI SetClipboardData(UINT fmt, HANDLE h)
         f->fmt = fmt;
     }
     f->h = h;
+    /* every global handle becomes USER's (GD9 on 3.1: CF_TEXT given in a
+       block of the program's own, and in a shared one, is USER's after;
+       w16 did it for METAFILEPICT only, and a program's text went with
+       it: USER audit, H10). Not the GDI objects' formats, nor the
+       private ranges (UNVERIFIED those) */
+    if (h && fmt != CF_BITMAP && fmt != CF_PALETTE && fmt != CF_DSPBITMAP &&
+        !(fmt >= CF_PRIVATEFIRST && fmt <= CF_GDIOBJLAST) &&
+        fmt != CF_METAFILEPICT && fmt != CF_DSPMETAFILEPICT)
+        K_FARSETOWNER(h, hModUser);
     if (h && (fmt == CF_METAFILEPICT || fmt == CF_DSPMETAFILEPICT)) {
         /* GD9 on 3.1: the METAFILEPICT and its metafile become USER's (so
            they outlive the program; EmptyClipboard frees both) */

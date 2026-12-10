@@ -97,7 +97,10 @@ static BOOL add_wnd_heap(void)
     WORD sel;
     if (nwndheaps >= NWNDHEAPS)
         return FALSE;
-    g = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 0xFFF0);
+    /* shared (USER's, as uheap.c's): without it the block was the task's
+       whose CreateWindow made it, and every window in it went when that
+       task ended (USER audit 2026-12-09, C2) */
+    g = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT | GMEM_DDESHARE, 0xFFF0);
     if (!g)
         return FALSE;
     sel = HIWORD(GlobalHandle((UINT)g));
@@ -554,6 +557,8 @@ HWND create_window(DWORD exstyle, LPCSTR clsname, LPCSTR title, DWORD style,
         return 0;
     }
     calc_client_create(w);
+    if (!(w = valid_wnd(h)))            /* (WM_NCCALCSIZE may destroy it: USER audit, C11) */
+        return 0;
     byte_align(w, TRUE);
     r = send_message(h, WM_CREATE, 0, (LPARAM)(CREATESTRUCT __far *)&cs);
     if (!(w = valid_wnd(h)))
@@ -785,7 +790,21 @@ void destroy_abandoned(HWND h)
         hwndActive = 0;
     if (h == hwndActivePrev)    /* (its handle can come back as another window) */
         hwndActivePrev = 0;
-    free_place(h);
+    {
+        /* as destroy_window's end, without messages: a dialog's edit
+           segment and font, the saved screen under it (they stayed:
+           USER audit, H9) */
+        void free_place_ex(HWND h, BOOL quiet);
+        void savebits_forget(HWND h);
+        if (w->flags & WF_DLG) {
+            void dlg_free_editseg(HWND h);
+            dlg_free_editseg(h);
+        }
+        savebits_forget(h);
+        free_place_ex(h, TRUE);
+    }
+    if ((w = valid_wnd(h)) == 0)
+        return;
     purge_window_msgs(w->hq, h);
     unlink_window(w);
     free_window(w);
@@ -947,9 +966,14 @@ HWND WINAPI SetParent(HWND h, HWND parent)
     vis = (w->style & WS_VISIBLE) != 0;
     if (vis)
         ShowWindow(h, SW_HIDE);
+    /* (its hiding may have destroyed it or the new parent: USER audit,
+       C11) */
+    if ((w = valid_wnd(h)) == 0 || !valid_wnd(parent))
+        return 0;
     {
-        int dx = PW(parent)->rcClient.left - PW(old)->rcClient.left;
-        int dy = PW(parent)->rcClient.top - PW(old)->rcClient.top;
+        PWND op = valid_wnd(old);
+        int dx = PW(parent)->rcClient.left - (op ? op->rcClient.left : 0);
+        int dy = PW(parent)->rcClient.top - (op ? op->rcClient.top : 0);
         unlink_window(w);
         w->hwndParent = parent;
         link_window(w, HWND_TOP);
@@ -1042,6 +1066,10 @@ BOOL WINAPI EnableWindow(HWND h, BOOL enable)
         send_message(h, WM_ENABLE, TRUE, 0);
     } else if (!enable && !was) {
         send_message(h, WM_CANCELMODE, 0, 0);
+        /* (the window may be gone after its WM_CANCELMODE: USER audit,
+           C11) */
+        if ((w = valid_wnd(h)) == 0)
+            return was;
         w->style |= WS_DISABLED;
         /* the window itself loses the focus; a child of it keeps it
            (US39 dis on 3.1: A disabled with the focus on its child C,
@@ -1506,7 +1534,7 @@ static ATOM prop_atom(LPCSTR name, BOOL add)
 {
     if (ISATOM(name)) {
         ATOM a = LOWORD((DWORD)name);
-        char b[64];
+        char b[256];                    /* (a global atom's name: 255 at most; 64 cut it and another atom was made: USER audit, M5) */
         /* a string atom given as a number: one more reference, so that
            every entry from C000h up holds one */
         if (add && a >= 0xC000u && ga_name(a, b, sizeof b))
@@ -1636,7 +1664,7 @@ int WINAPI EnumProps(HWND h, PROPENUMPROC f)
     PWND w = valid_wnd(h);
     int r = -1;
     UINT i;
-    char name[64];
+    char name[256];                     /* (as prop_atom's) */
     if (!w)
         return -1;
     for (i = nprops(w); i-- > 0;) {

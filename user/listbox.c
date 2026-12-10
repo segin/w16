@@ -324,6 +324,27 @@ static BOOL ownerdraw(HWND h)
     return (lbstyle(h) & (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE)) != 0;
 }
 
+/* WM_DELETEITEM to the owner of an owner-drawn list box, before item i
+   goes (3.1 SDK: at LB_DELETESTRING, LB_RESETCONTENT and its destruction;
+   none was sent, and owners that free their items' data there leaked
+   it: USER audit, H21). FALSE: the list box went meanwhile */
+static BOOL notify_delete(HWND h, int i)
+{
+    PLB lb = lb_of(h);
+    DELETEITEMSTRUCT d;
+    if (!lb)
+        return FALSE;
+    if (!ownerdraw(h) || i < 0 || i >= lb->count)
+        return TRUE;
+    d.CtlType = ODT_LISTBOX;
+    d.CtlID = GetWindowWord(h, GWW_ID);
+    d.itemID = i;
+    d.hwndItem = h;
+    d.itemData = item(lb, i)->data;
+    send_message(lb->owner, WM_DELETEITEM, d.CtlID, (LPARAM)(DELETEITEMSTRUCT __far *)&d);
+    return lb_of(h) != 0;
+}
+
 /* item i shows (a selection change is drawn only then): its rectangle
    meets the client area; in columns, the items from the top one through
    one column more than fit (US33: 3.1 draws the ODA_SELECT of an item in
@@ -686,12 +707,20 @@ static int add_item(HWND h, PLB lb, int at, LPCSTR s, DWORD data)
     PLBITEM it;
     WORD text;
     if (lb->count >= lb->alloc) {
-        int n = lb->alloc ? lb->alloc * 2 : 16;
-        WORD blk = uh_realloc(&uhObj, lb->items, n * sizeof(LBITEM));
+        /* (the block's size is a WORD: doubled past 6,500 items it wrapped
+           and the block shrank; as many as fit, then LB_ERRSPACE; USER
+           audit, C7) */
+        DWORD n = lb->alloc ? (DWORD)lb->alloc * 2 : 16;
+        WORD blk;
+        if (n * sizeof(LBITEM) > 0xFF00UL)
+            n = 0xFF00UL / sizeof(LBITEM);
+        if (n <= (DWORD)lb->count)
+            return LB_ERRSPACE;
+        blk = uh_realloc(&uhObj, lb->items, (WORD)(n * sizeof(LBITEM)));
         if (!blk)
             return LB_ERRSPACE;
         lb->items = blk;
-        lb->alloc = n;
+        lb->alloc = (int)n;
     }
     text = hasstrings(h) ? uh_strdup_in(&uhObj, s) : 0;    /* before item(): it allocates */
     /* no room for the string: no item (it was added with no text, and
@@ -935,13 +964,18 @@ static void key_select(HWND h, PLB lb, int i, BOOL shift)
 static int find(HWND h, PLB lb, int start, LPCSTR s, BOOL exact)
 {
     int i, n = lb->count, len;
+    /* (a start below -1 or past the end: the whole list, from its first
+       item; (start + i) % n was negative and read before the items:
+       USER audit, H21) */
+    if (start < -1 || start >= n)
+        start = -1;
     /* owner-drawn without LBS_HASSTRINGS: lParam is item data, equal to
        an item's (or, sorted, WM_COMPAREITEM says 0) - 3.1 SDK. w16 found
        nothing, so File Manager's tree (LB_SELECTSTRING by its item data)
        had no selection, and it showed "\*.*", the root, unanswering */
     if (!hasstrings(h)) {
         for (i = 1; i <= n; i++) {
-            int k = (start + i) % n;
+            int k = (int)(((long)start + i) % n);
             if (lbstyle(h) & LBS_SORT) {
                 COMPAREITEMSTRUCT ci;
                 ci.CtlType = ODT_LISTBOX;
@@ -961,7 +995,7 @@ static int find(HWND h, PLB lb, int start, LPCSTR s, BOOL exact)
     }
     len = lstr_len(s);
     for (i = 1; i <= n; i++) {
-        int k = (start + i) % n;
+        int k = (int)(((long)start + i) % n);
         LPCSTR t;
         char buf[256];
         if (!item(lb, k)->text)
@@ -1211,9 +1245,15 @@ LRESULT WINAPI __loadds ListBoxWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         return DefWindowProc(h, msg, wp, lp);
     switch (msg) {
     case WM_DESTROY:
-        uh_free(&uhObj, lb->tabs);
-        while (lb->count)
+        while ((lb = lb_of(h)) != 0 && lb->count) {
+            if (!notify_delete(h, lb->count - 1))
+                return 0;
+            lb = lb_of(h);
             del_item(lb, lb->count - 1);
+        }
+        if (!lb)
+            return 0;
+        uh_free(&uhObj, lb->tabs);
         uh_free(&uhObj, lb->items);
         LocalFree((HLOCAL)lb);
         SetWindowWord(h, 0, 0);
@@ -1573,9 +1613,17 @@ LRESULT WINAPI __loadds ListBoxWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case LB_DELETESTRING:
         if ((int)wp < 0 || (int)wp >= lb->count)
             return LB_ERR;
+        if (!notify_delete(h, (int)wp) || (lb = lb_of(h)) == 0 || (int)wp >= lb->count)
+            return LB_ERR;
         del_item(lb, wp);
         if (lb->caret >= lb->count && lb->count)
             lb->caret = lb->count - 1;
+        /* (the top item and the anchor inside the list: a top past its end
+           painted it blank; USER audit, H21) */
+        if (lb->top >= lb->count)
+            lb->top = lb->count ? lb->count - 1 : 0;
+        if ((int)lb->anchor >= lb->count)
+            lb->anchor = lb->count ? lb->count - 1 : 0;
         update_scroll(h, lb);
         changed_from(h, lb, (int)wp);
         /* the caret brought into view, the list painted at once (US33 on
@@ -1587,8 +1635,14 @@ LRESULT WINAPI __loadds ListBoxWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         }
         return lb->count;
     case LB_RESETCONTENT:
-        while (lb->count)
+        while ((lb = lb_of(h)) != 0 && lb->count) {
+            if (!notify_delete(h, lb->count - 1))
+                return 0;
+            lb = lb_of(h);
             del_item(lb, lb->count - 1);
+        }
+        if (!lb)
+            return 0;
         lb->top = 0;
         lb->cur = -1;
         lb->caret = 0;

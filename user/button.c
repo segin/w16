@@ -346,7 +346,10 @@ static void clicked(HWND h)
            more before h it never came back to h: USER audit, sweep) */
         do {
             c = GetNextDlgGroupItem(p, c, FALSE);
-            if (c != h && btype(c) == BS_AUTORADIOBUTTON)
+            /* (a radio button: a listbox or edit with that style nibble
+               got BM_SETCHECK, to them another message; USER audit, H22) */
+            if (c != h && btype(c) == BS_AUTORADIOBUTTON &&
+                (send_message(c, WM_GETDLGCODE, 0, 0) & DLGC_RADIOBUTTON))
                 send_message(c, BM_SETCHECK, 0, 0);
         } while (c && c != h && ++guard < 1024);
         set_state(h, (BYTE)((s & ~ST_CHECK) | 1));

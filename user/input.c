@@ -395,12 +395,13 @@ void WINAPI EnableOEMLayer(void)
 void set_cursor_shape(HCURSOR h)
 {
     hcurCurrent = h;
-    if (cursor_level >= 0 && h)
+    /* (unlocked only when locked: with the cursor hidden the count went
+       below its lock; USER audit, M1) */
+    if (cursor_level >= 0 && h) {
         D_SETCURSOR(GlobalLock(h));
-    else
-        D_SETCURSOR(0);
-    if (h)
         GlobalUnlock(h);
+    } else
+        D_SETCURSOR(0);
 }
 
 /* USER.247 (it was a stub answering 0) */
@@ -896,6 +897,11 @@ BOOL input_message(HQUEUE hq, HWND hf, UINT lo, UINT hi, BOOL remove, MSG __far 
         if (at >= sq_count) {
             if (!sq_count)
                 input_pending = 0;
+            /* nothing for this queue: its input wake bits off, unless a
+               filter passed over some (they stayed on for good, and
+               GetQueueStatus said input was waiting: USER audit, H1) */
+            if (!hf && !lo && !hi)
+                q_of(hq)->wakebits &= ~(QS_MOUSE | QS_KEY);
             irq_restore(f);
             return FALSE;
         }
@@ -1059,6 +1065,7 @@ BOOL input_message(HQUEUE hq, HWND hf, UINT lo, UINT hi, BOOL remove, MSG __far 
                     e.time - lastclick_time <= dblclk_time &&
                     iabs(pt.x - lastclick_pt.x) <= sysmet[SM_CXDOUBLECLK] / 2 &&
                     iabs(pt.y - lastclick_pt.y) <= sysmet[SM_CYDOUBLECLK] / 2 &&
+                    valid_wnd(target) &&        /* (gone after WM_SETCURSOR: USER audit, H6) */
                     ((((PCLS)PW(target)->cls)->style & CS_DBLCLKS) || hit != HTCLIENT)) {
                     m->message = e.msg + 2;     /* ...DBLCLK */
                     lastclick_msg = 0;

@@ -134,6 +134,7 @@ global _keybd_event_entry, KEYBD_EVENT
 _keybd_event_entry:
 KEYBD_EVENT:
         pushf
+        cld                             ; (the C code's string moves go up: an IRQ may come with DF set; USER audit, L1)
         pusha
         push ds
         push es
@@ -152,6 +153,7 @@ global _mouse_event_entry, MOUSE_EVENT
 _mouse_event_entry:
 MOUSE_EVENT:
         pushf
+        cld                             ; (as KEYBD_EVENT's)
         pusha
         push ds
         push es
