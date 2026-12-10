@@ -1,0 +1,29 @@
+;! w16 MAIN.CPL WINDOWS/SYSTEM/MAIN.CPL
+; International: the dialog, then its four Change dialogs (Cancel each)
+blinktime 65535
+run CONTROL.EXE INTERNATIONAL
+wait 6000
+blank 20 289 171 304
+snap I0.BMP
+clickid CF
+wait 3000
+snap I1.BMP
+key 1B
+wait 2000
+clickid D4
+wait 3000
+snap I2.BMP
+key 1B
+wait 2000
+clickid DC
+wait 3000
+snap I3.BMP
+key 1B
+wait 2000
+clickid D8
+wait 3000
+snap I4.BMP
+key 1B
+wait 2000
+key 1B
+wait 2000

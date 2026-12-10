@@ -1,0 +1,37 @@
+;! w16 MAIN.CPL WINDOWS/SYSTEM/MAIN.CPL
+;! ref ../src/LANGGER.DL_ DISK/LANGGER.DL_
+; International: German, OK: Install Driver, C:\DISK: LANGGER.DLL copied, [boot] language.dll, sLanguage
+blinktime 65535
+run CONTROL.EXE INTERNATIONAL
+wait 6000
+alt l
+wait 300
+kdown 28
+kup 28
+wait 200
+kdown 28
+kup 28
+wait 200
+kdown 28
+kup 28
+wait 200
+kdown 28
+kup 28
+wait 200
+kdown 28
+kup 28
+wait 200
+wait 1000
+key 0D
+wait 4000
+blank 20 289 171 304
+snap L0.BMP
+key 24
+kdown 10
+kdown 23
+kup 23
+kup 10
+type C:\DISK
+wait 300
+key 0D
+wait 6000

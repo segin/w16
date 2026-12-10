@@ -60,6 +60,12 @@ static void run(HWND parent, int applet)
     case AP_PORTS:
         ports_applet(parent);
         break;
+    case AP_INTL:
+        intl_applet(parent);
+        break;
+    case AP_DATETIME:
+        datetime_applet(parent);
+        break;
     default:
         not_yet(parent, applet);
         break;

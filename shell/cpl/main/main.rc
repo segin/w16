@@ -404,3 +404,173 @@ BEGIN
     CONTROL "Cancel", IDCANCEL, "button", 0x50030000, 156, 21, 40, 14
     CONTROL "&Help", IDC_HELP, "button", 0x50030000, 156, 41, 40, 14
 END
+
+/* International, its four format dialogs and Install Driver, and Date &
+   Time: layouts from 3.1's window dumps (tests/scripts/cpl/in*.txt,
+   dt*.txt: class, ID, style, rectangle; 8-point Helv, base units 7 x 13);
+   the combo boxes' dropped heights are w16's (3.1's not observed). The
+   hidden list boxes and 1-pixel buttons are 3.1's: the lines read from
+   CONTROL.INF and SETUP.INF, and the group boxes' mnemonics. */
+DLG_INTL DIALOG 5, 0, 246, 172
+STYLE 0x80C800C0
+CAPTION "International"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "&Country:", -1, "static", 0x50020000, 4, 4, 58, 9
+    CONTROL "", IDC_IN_COUNTRY, "combobox", 0x50230203, 64, 2, 120, 90
+    CONTROL "", IDC_IN_COUNTRYLB, "listbox", 0x50800001, -100, -100, 12, 9
+    CONTROL "&Language:", -1, "static", 0x50020000, 4, 24, 58, 9
+    CONTROL "", IDC_IN_LANGUAGE, "combobox", 0x50230203, 64, 22, 120, 90
+    CONTROL "", IDC_IN_LANGUAGELB, "listbox", 0x50800001, -100, -100, 12, 9
+    CONTROL "&Keyboard Layout:", -1, "static", 0x50020000, 4, 44, 58, 9
+    CONTROL "", IDC_IN_KEYBOARD, "combobox", 0x50230203, 64, 42, 120, 90
+    CONTROL "", IDC_IN_KEYBOARDLB, "listbox", 0x50800001, -100, -100, 12, 9
+    CONTROL "&Measurement:", -1, "static", 0x50020000, 4, 64, 58, 9
+    CONTROL "", IDC_IN_MEASURE, "combobox", 0x50230203, 64, 62, 120, 30
+    CONTROL "List &Separator:", -1, "static", 0x50020000, 4, 84, 58, 9
+    CONTROL "", IDC_IN_LIST, "edit", 0x50830000, 64, 82, 10, 12
+    CONTROL "&D", IDC_IN_DATEKEY, "button", 0x50000000, 300, 200, 1, 1
+    CONTROL "&Date Format", -1, "button", 0x50000007, 2, 96, 148, 40
+    CONTROL "", IDC_IN_SDATE, "static", 0x50020081, 4, 112, 86, 9
+    CONTROL "", IDC_IN_LDATE, "static", 0x50020081, 4, 124, 144, 9
+    CONTROL "Change...", IDC_IN_DATECHG, "button", 0x50030000, 96, 108, 40, 14
+    CONTROL "&U", IDC_IN_CURRKEY, "button", 0x50000000, 300, 200, 1, 1
+    CONTROL "C&urrency Format", -1, "button", 0x50000007, 152, 96, 92, 40
+    CONTROL "", IDC_IN_CURRPOS, "static", 0x50020081, 156, 112, 44, 9
+    CONTROL "", IDC_IN_CURRNEG, "static", 0x50020081, 156, 124, 44, 9
+    CONTROL "Change...", IDC_IN_CURRCHG, "button", 0x50030000, 202, 116, 40, 14
+    CONTROL "&T", IDC_IN_TIMEKEY, "button", 0x50000000, 300, 200, 1, 1
+    CONTROL "&Time Format", -1, "button", 0x50000007, 2, 138, 148, 30
+    CONTROL "", IDC_IN_TIME, "static", 0x50020081, 4, 152, 86, 9
+    CONTROL "Change...", IDC_IN_TIMECHG, "button", 0x50030000, 96, 150, 40, 14
+    CONTROL "&N", IDC_IN_NUMKEY, "button", 0x50000000, 300, 200, 1, 1
+    CONTROL "&Number Format", -1, "button", 0x50000007, 152, 138, 92, 30
+    CONTROL "", IDC_IN_NUM, "static", 0x50020081, 154, 152, 46, 9
+    CONTROL "Change...", IDC_IN_NUMCHG, "button", 0x50030000, 202, 150, 40, 14
+    CONTROL "OK", IDOK, "button", 0x50030001, 200, 6, 40, 14
+    CONTROL "Cancel", IDCANCEL, "button", 0x50030000, 200, 22, 40, 14
+    CONTROL "&Help", IDC_HELP, "button", 0x50030000, 200, 42, 40, 14
+END
+DLG_INTLDATE DIALOG 0, 0, 226, 168
+STYLE 0x80C800C0
+CAPTION "International - Date Format"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "Short Date Format", -1, "button", 0x50000007, 6, 4, 166, 88
+    CONTROL "&Order:", -1, "static", 0x50020000, 10, 18, 40, 9
+    CONTROL "MDY", IDC_ID_SMDY, "button", 0x50030004, 54, 16, 30, 12
+    CONTROL "DMY", IDC_ID_SDMY, "button", 0x50000004, 86, 16, 30, 12
+    CONTROL "YMD", IDC_ID_SYMD, "button", 0x50000004, 118, 16, 30, 12
+    CONTROL "&Separator:", -1, "static", 0x50020000, 10, 34, 40, 9
+    CONTROL "", IDC_ID_SSEP, "edit", 0x50830401, 54, 32, 12, 12
+    CONTROL "&Day Leading Zero (07 vs. 7)", IDC_ID_DAYLZ, "button", 0x50030002, 10, 50, 142, 12
+    CONTROL "&Month Leading Zero (02 vs. 2)", IDC_ID_MONLZ, "button", 0x50030002, 10, 64, 142, 12
+    CONTROL "&Century (1990 vs. 90)", IDC_ID_CENTURY, "button", 0x50030002, 10, 78, 142, 12
+    CONTROL "Long Date Format", -1, "button", 0x50000007, 6, 96, 210, 60
+    CONTROL "O&rder:", -1, "static", 0x50020000, 10, 108, 40, 9
+    CONTROL "MDY", IDC_ID_LMDY, "button", 0x50030004, 54, 106, 30, 12
+    CONTROL "DMY", IDC_ID_LDMY, "button", 0x50000004, 86, 106, 30, 12
+    CONTROL "YMD", IDC_ID_LYMD, "button", 0x50000004, 118, 106, 30, 12
+    CONTROL "", IDC_ID_WDAY, "combobox", 0x50230203, 8, 120, 44, 40
+    CONTROL "", IDC_ID_SEP1, "edit", 0x50830480, 54, 120, 12, 12
+    CONTROL "", IDC_ID_MONTH, "combobox", 0x50230203, 68, 120, 48, 50
+    CONTROL "", IDC_ID_SEP2, "edit", 0x50830480, 118, 120, 20, 12
+    CONTROL "", IDC_ID_DAY, "combobox", 0x50230203, 140, 120, 20, 30
+    CONTROL "", IDC_ID_SEP3, "edit", 0x50830480, 161, 120, 20, 12
+    CONTROL "", IDC_ID_YEAR, "combobox", 0x50230203, 183, 120, 30, 30
+    CONTROL "", IDC_ID_SAMPLE, "static", 0x50020081, 10, 146, 168, 8
+    CONTROL "OK", IDOK, "button", 0x50030001, 184, 2, 40, 14
+    CONTROL "Cancel", IDCANCEL, "button", 0x50030000, 184, 18, 40, 14
+    CONTROL "&Help", IDC_HELP, "button", 0x50030000, 184, 48, 40, 14
+END
+DLG_INTLTIME DIALOG 0, 98, 210, 70
+STYLE 0x80C800C0
+CAPTION "International - Time Format"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "1&2 hour", IDC_IT_12, "button", 0x50030004, 10, 4, 40, 12
+    CONTROL "2&4 hour", IDC_IT_24, "button", 0x50000004, 10, 18, 40, 12
+    CONTROL "00:00-11:59", 0x101, "static", 0x50020080, 50, 6, 40, 8
+    CONTROL "", IDC_IT_AM, "edit", 0x50830000, 98, 4, 40, 12
+    CONTROL "12:00-23:59", 0x102, "static", 0x50020080, 50, 20, 40, 8
+    CONTROL "", IDC_IT_PM, "edit", 0x50830000, 98, 18, 40, 12
+    CONTROL "&Separator:", -1, "static", 0x50020000, 10, 36, 40, 9
+    CONTROL "", IDC_IT_SEP, "edit", 0x50830000, 54, 34, 10, 12
+    CONTROL "&Leading Zero:", -1, "static", 0x50020000, 10, 52, 52, 9
+    CONTROL "9:15", IDC_IT_NOLZ, "button", 0x50030004, 64, 50, 30, 12
+    CONTROL "09:15", IDC_IT_LZ, "button", 0x50000004, 96, 50, 30, 12
+    CONTROL "OK", IDOK, "button", 0x50030001, 164, 4, 40, 14
+    CONTROL "Cancel", IDCANCEL, "button", 0x50030000, 164, 20, 40, 14
+    CONTROL "&Help", IDC_HELP, "button", 0x50030000, 164, 40, 40, 14
+END
+DLG_INTLCURR DIALOG 0, 98, 210, 70
+STYLE 0x80C800C0
+CAPTION "International - Currency Format"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "Symbol &Placement:", -1, "static", 0x50020000, 10, 6, 64, 9
+    CONTROL "", IDC_IC_POS, "combobox", 0x50230203, 76, 4, 70, 50
+    CONTROL "&Negative:", -1, "static", 0x50020000, 10, 22, 64, 9
+    CONTROL "", IDC_IC_NEG, "combobox", 0x50230203, 76, 20, 70, 70
+    CONTROL "&Symbol:", -1, "static", 0x50020000, 10, 38, 64, 9
+    CONTROL "", IDC_IC_SYMBOL, "edit", 0x50830000, 76, 36, 24, 12
+    CONTROL "&Decimal Digits:", -1, "static", 0x50020000, 10, 52, 64, 9
+    CONTROL "", IDC_IC_DIGITS, "edit", 0x50830000, 76, 50, 10, 12
+    CONTROL "OK", IDOK, "button", 0x50030001, 164, 4, 40, 14
+    CONTROL "Cancel", IDCANCEL, "button", 0x50030000, 164, 20, 40, 14
+    CONTROL "&Help", IDC_HELP, "button", 0x50030000, 164, 40, 40, 14
+END
+DLG_INTLNUM DIALOG 0, 98, 210, 70
+STYLE 0x80C800C0
+CAPTION "International - Number Format"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "1000 &Separator:", -1, "static", 0x50020000, 10, 6, 70, 9
+    CONTROL "", IDC_IN_THOUSAND, "edit", 0x50830000, 84, 4, 10, 12
+    CONTROL "&Decimal Separator:", -1, "static", 0x50020000, 10, 20, 70, 9
+    CONTROL "", IDC_IN_DECIMAL, "edit", 0x50830000, 84, 18, 10, 12
+    CONTROL "D&ecimal Digits:", -1, "static", 0x50020000, 10, 34, 70, 9
+    CONTROL "", IDC_IN_DIGITS, "edit", 0x50830000, 84, 32, 10, 12
+    CONTROL "&Leading Zero:", -1, "static", 0x50020000, 10, 52, 52, 9
+    CONTROL ".7", IDC_IN_NOLZ, "button", 0x50020004, 64, 50, 30, 12
+    CONTROL "0.7", IDC_IN_LZ, "button", 0x50010004, 96, 50, 30, 12
+    CONTROL "OK", IDOK, "button", 0x50030001, 164, 4, 40, 14
+    CONTROL "Cancel", IDCANCEL, "button", 0x50030000, 164, 20, 40, 14
+    CONTROL "&Help", IDC_HELP, "button", 0x50030000, 164, 40, 40, 14
+END
+DLG_INSTALLDRV DIALOG 55, 36, 186, 81
+STYLE 0x80C800C0
+CAPTION "Install Driver"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "", IDC_DR_TEXT, "static", 0x50020080, 10, 5, 124, 24
+    CONTROL "", IDC_DR_PATH, "edit", 0x50810480, 10, 34, 124, 14
+    CONTROL "OK", IDOK, "button", 0x50030001, 140, 6, 40, 14
+    CONTROL "Cancel", IDCANCEL, "button", 0x50030000, 140, 23, 40, 14
+    CONTROL "&Browse...", IDC_DR_BROWSE, "button", 0x50030000, 140, 44, 40, 14
+    CONTROL "&Help", IDC_HELP, "button", 0x50030000, 140, 61, 40, 14
+END
+DLG_DATETIME DIALOG 5, 0, 141, 66
+STYLE 0x80C800C0
+CAPTION "Date & Time"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "&Date", IDC_DT_DATEBOX, "button", 0x50000007, 4, 4, 82, 26
+    CONTROL "", IDC_DT_F1, "edit", 0x50030005, 29, 18, 10, 9
+    CONTROL "", IDC_DT_F2, "edit", 0x50030005, 43, 18, 10, 9
+    CONTROL "", IDC_DT_F3, "edit", 0x50030005, 57, 18, 10, 9
+    CONTROL "", IDC_DT_DSEP1, "static", 0x50020081, 40, 18, 4, 9
+    CONTROL "", IDC_DT_DSEP2, "static", 0x50020081, 53, 18, 4, 9
+    CONTROL "", IDC_DT_DARROW, "cpArrow", 0x50820000, 74, 16, 7, 12
+    CONTROL "&Time", IDC_DT_TIMEBOX, "button", 0x50000007, 4, 36, 82, 26
+    CONTROL "", IDC_DT_HOUR, "edit", 0x50030006, 24, 50, 10, 9
+    CONTROL "", IDC_DT_TSEP1, "static", 0x50020081, 34, 50, 4, 9
+    CONTROL "", IDC_DT_MIN, "edit", 0x50030005, 37, 50, 10, 9
+    CONTROL "", IDC_DT_TSEP2, "static", 0x50020081, 48, 50, 4, 9
+    CONTROL "", IDC_DT_SEC, "edit", 0x50030005, 51, 50, 10, 9
+    CONTROL "", IDC_DT_AMPM, "listbox", 0x50030001, 62, 51, 11, 8
+    CONTROL "", IDC_DT_TARROW, "cpArrow", 0x50820000, 74, 48, 7, 12
+    CONTROL "OK", IDOK, "button", 0x50030001, 95, 4, 40, 14
+    CONTROL "Cancel", IDCANCEL, "button", 0x50030000, 95, 20, 40, 14
+    CONTROL "&Help", IDC_HELP, "button", 0x50030000, 95, 40, 40, 14
+END

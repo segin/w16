@@ -101,6 +101,13 @@
 #define DLG_PORTS           45
 #define DLG_PORTSET         46
 #define DLG_PORTADV         47
+#define DLG_INTL            48
+#define DLG_INTLDATE        49
+#define DLG_INTLTIME        50
+#define DLG_INTLCURR        51
+#define DLG_INTLNUM         52
+#define DLG_INSTALLDRV      53
+#define DLG_DATETIME        54
 
 
 /* common control IDs */
@@ -205,6 +212,84 @@
 #define IDC_PT_BASE         0x326
 #define IDC_PT_IRQ          0x327
 
+/* International (IDs as 3.1's dialogs report them) */
+#define IDC_IN_COUNTRY      0xC8
+#define IDC_IN_LANGUAGE     0xC9
+#define IDC_IN_KEYBOARD     0xCA
+#define IDC_IN_MEASURE      0xCB
+#define IDC_IN_LIST         0xCD
+#define IDC_IN_COUNTRYLB    0xE1    /* hidden: the [country] lines */
+#define IDC_IN_LANGUAGELB   0xE2    /* hidden: the [language] lines */
+#define IDC_IN_KEYBOARDLB   0xE3    /* hidden: the [keyboard.tables] lines */
+#define IDC_IN_DATECHG      0xCF
+#define IDC_IN_DATEKEY      0xD0    /* hidden 1-pixel buttons: the groups' */
+#define IDC_IN_SDATE        0xD1    /* mnemonics (Alt+D, T, N, U) */
+#define IDC_IN_LDATE        0xD2
+#define IDC_IN_TIMECHG      0xD4
+#define IDC_IN_TIMEKEY      0xD5
+#define IDC_IN_TIME         0xD6
+#define IDC_IN_NUMCHG       0xD8
+#define IDC_IN_NUMKEY       0xD9
+#define IDC_IN_NUM          0xDA
+#define IDC_IN_CURRCHG      0xDC
+#define IDC_IN_CURRKEY      0xDD
+#define IDC_IN_CURRPOS      0xDE
+#define IDC_IN_CURRNEG      0xDF
+#define IDC_ID_SSEP         0xE0
+#define IDC_ID_SMDY         0xE7
+#define IDC_ID_SDMY         0xE8
+#define IDC_ID_SYMD         0xE9
+#define IDC_ID_DAYLZ        0xEA
+#define IDC_ID_MONLZ        0xEB
+#define IDC_ID_CENTURY      0xEC
+#define IDC_ID_LMDY         0xED
+#define IDC_ID_LDMY         0xEE
+#define IDC_ID_LYMD         0xEF
+#define IDC_ID_WDAY         0xF0
+#define IDC_ID_DAY          0xF1
+#define IDC_ID_MONTH        0xF2
+#define IDC_ID_YEAR         0xF3
+#define IDC_ID_SEP1         0xF4
+#define IDC_ID_SEP2         0xF5
+#define IDC_ID_SEP3         0xF6
+#define IDC_ID_SAMPLE       0xF7
+#define IDC_IT_AM           0xFA
+#define IDC_IT_PM           0xFB
+#define IDC_IT_12           0xFC
+#define IDC_IT_24           0xFD
+#define IDC_IT_NOLZ         0xFE
+#define IDC_IT_LZ           0xFF
+#define IDC_IT_SEP          0x100
+#define IDC_IN_THOUSAND     0x104
+#define IDC_IN_DECIMAL      0x105
+#define IDC_IN_DIGITS       0x106
+#define IDC_IN_NOLZ         0x107
+#define IDC_IN_LZ           0x108
+#define IDC_IC_POS          0x10E
+#define IDC_IC_NEG          0x112
+#define IDC_IC_SYMBOL       0x113
+#define IDC_IC_DIGITS       0x114
+#define IDC_DR_TEXT         0x04    /* Install Driver */
+#define IDC_DR_PATH         0x2C7
+#define IDC_DR_BROWSE       0x78
+
+/* Date & Time */
+#define IDC_DT_HOUR         0x2BD
+#define IDC_DT_MIN          0x2BE
+#define IDC_DT_SEC          0x2BF
+#define IDC_DT_F1           0x2C0   /* the date's three fields, left to right */
+#define IDC_DT_F2           0x2C1
+#define IDC_DT_F3           0x2C2
+#define IDC_DT_DSEP1        0x2C3
+#define IDC_DT_DSEP2        0x2C4
+#define IDC_DT_TSEP1        0x2C5
+#define IDC_DT_TSEP2        0x2C6
+#define IDC_DT_DARROW       0x2C7
+#define IDC_DT_TARROW       0x2C8
+#define IDC_DT_AMPM         0x2C9
+#define IDC_DT_DATEBOX      0x2CA
+#define IDC_DT_TIMEBOX      0x2CB
+
 /* Mouse */
 #define IDC_MS_SWAP         500
 #define IDC_MS_L            503
@@ -236,6 +321,14 @@ int cpl_dialog(HWND parent, int id, DLGPROC proc);
 #define HC_CUSTOMCOLOR  0x1F63
 #define HC_TRUETYPE     0x1F64
 #define HC_SAVESCHEME   0x1F5B
+/* International and Date & Time (inhelp) */
+#define HC_INTL         0x138B
+#define HC_INTLDATE     0x1F4F
+#define HC_INTLTIME     0x1F50
+#define HC_INTLNUM      0x1F51
+#define HC_INTLCURR     0x1F52
+#define HC_INSTALLDRV   0x21FF
+#define HC_DATETIME     0x138F
 void cpl_help(HWND dlg, DWORD topic);
 
 /* applets */
@@ -245,6 +338,14 @@ void color_applet(HWND parent);
 void desktop_applet(HWND parent);
 void fonts_applet(HWND parent);
 void ports_applet(HWND parent);
+void intl_applet(HWND parent);
+/* intl.c: what Date & Time takes from WIN.INI [intl] */
+typedef struct {
+    int iDate, iTime, iTLZero, day_lz, month_lz, century;
+    char sDate[8], sTime[8], s1159[24], s2359[24];
+} INTL_SHORT;
+void intl_read(INTL_SHORT *t);
+void datetime_applet(HWND parent);
 
 /* ports.c: "System Setting Change", Restart Now / Don't Restart Now */
 void cpl_restart_prompt(HWND parent, int text);

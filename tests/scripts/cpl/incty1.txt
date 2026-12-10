@@ -1,0 +1,18 @@
+;! w16 MAIN.CPL WINDOWS/SYSTEM/MAIN.CPL
+; International: country 1 of the list chosen with the arrow keys, OK: WIN.INI [intl]
+blinktime 65535
+run CONTROL.EXE INTERNATIONAL
+wait 6000
+alt c
+wait 300
+kdown 24
+kup 24
+wait 300
+kdown 28
+kup 28
+wait 200
+wait 1500
+blank 20 289 171 304
+snap C0.BMP
+key 0D
+wait 4000

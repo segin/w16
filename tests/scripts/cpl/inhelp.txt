@@ -1,0 +1,66 @@
+;! build THELP.EXE WINDOWS/WINHELP.EXE
+;! w16 MAIN.CPL WINDOWS/SYSTEM/MAIN.CPL
+; the Help buttons of International, its Change dialogs, Install Driver and Date & Time
+; (Ports asks first: THELP's log of a session whose first request comes
+; from International is lost)
+blinktime 65535
+run CONTROL.EXE PORTS
+wait 4000
+alt h
+wait 2000
+key 1B
+wait 2000
+run CONTROL.EXE INTERNATIONAL
+wait 6000
+mark 1
+alt h
+wait 1500
+alt d
+wait 2500
+mark 2
+alt h
+wait 1500
+key 1B
+wait 1500
+alt t
+wait 2500
+mark 3
+alt h
+wait 1500
+key 1B
+wait 1500
+alt u
+wait 2500
+mark 4
+alt h
+wait 1500
+key 1B
+wait 1500
+alt n
+wait 2500
+mark 5
+alt h
+wait 1500
+key 1B
+wait 1500
+alt l
+wait 300
+kdown 28
+kup 28
+wait 300
+key 0D
+wait 3000
+mark 6
+alt h
+wait 1500
+key 1B
+wait 1500
+key 1B
+wait 2000
+run CONTROL.EXE DATE/TIME
+wait 5000
+mark 7
+alt h
+wait 1500
+key 1B
+wait 2000

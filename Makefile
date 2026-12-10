@@ -3457,6 +3457,7 @@ MAINCPL_O := $(B)/shell/cpl/libentry.o $(B)/shell/cpl/main/main.o \
              $(B)/shell/cpl/main/keyboard.o $(B)/shell/cpl/main/mouse.o \
              $(B)/shell/cpl/main/color.o $(B)/shell/cpl/main/desktop.o \
              $(B)/shell/cpl/main/fonts.o $(B)/shell/cpl/main/ports.o \
+             $(B)/shell/cpl/main/intl.o $(B)/shell/cpl/main/datetime.o \
              $(B)/shell/cpl/arrow.o $(B)/shell/cpl/cplutil.o $(B)/gdi/i4.o
 dos: $(DOS)/MAIN.CPL
 $(B)/shell/cpl/%.o: shell/cpl/%.c shell/cpl/arrow.h shell/cpl/cplutil.h

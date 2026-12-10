@@ -1,0 +1,18 @@
+;! w16 MAIN.CPL WINDOWS/SYSTEM/MAIN.CPL
+; Date & Time: the dialog; the day up twice with the arrow, Cancel (the date stays)
+blinktime 65535
+run CONTROL.EXE DATE/TIME
+wait 5000
+blank 54 123 141 138
+snap D0.BMP
+clickid 2C1
+wait 300
+click 149 72
+wait 300
+click 149 72
+wait 300
+blank 54 123 141 138
+snap D1.BMP
+key 1B
+wait 2000
+date

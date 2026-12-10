@@ -66,6 +66,7 @@
  *     freeze hh:mm:ss <ms>   keep setting the DOS time to hh:mm:ss.00 every
  *                            50 ms for <ms> ms: a clock shows a known time
  *     time                   log the DOS time (3.x only)
+ *     date                   log the DOS date, m/d/yyyy (3.x only)
  *     compact                GlobalCompact(-1): discardable memory, a
  *                            discardable bitmap's included, goes (3.x)
  *     repaint                InvalidateRect (erasing) and UpdateWindow on
@@ -1353,6 +1354,8 @@ static WORD dos_setdate(WORD y, WORD md);
 #pragma aux dos_setdate = "mov ah, 2Bh" "int 21h" "xor ah, ah" parm [cx] [dx] value [ax];
 static DWORD dos_gettime(void);
 #pragma aux dos_gettime = "mov ah, 2Ch" "int 21h" value [cx dx] modify [ax];
+static DWORD dos_getdate(void);
+#pragma aux dos_getdate = "mov ah, 2Ah" "int 21h" value [cx dx] modify [ax];
 
 #ifndef SNAP_WIN2
 /* busy <ms>: how much of the processor the other tasks leave: a loop that
@@ -1973,6 +1976,14 @@ static void run_line(char *l)
         outint(HIBYTE(LOWORD(t)));
         out(".");
         outint(LOBYTE(LOWORD(t)));
+    } else if (same(l, "date")) {
+        DWORD d = dos_getdate();
+        out(" -> ");
+        outint(HIBYTE(LOWORD(d)));
+        out("/");
+        outint(LOBYTE(LOWORD(d)));
+        out("/");
+        outint(HIWORD(d));
     } else if (same(l, "compact")) {
         out(" -> ");
         outhex(GlobalCompact((DWORD)-1), 8);
@@ -2344,7 +2355,7 @@ static int verb_is(const char FAR *l, const char *v)
 static int no_window(const char FAR *l)
 {
     static const char *const v[] = { "run", "wait", "settime", "setdate", "freeze",
-                                     "timers", "freetimers", "mark", "dump", "time",
+                                     "timers", "freetimers", "mark", "dump", "time", "date",
                                      "compact", "busy" };
     int i;
     for (i = 0; i < (int)(sizeof v / sizeof v[0]); i++)

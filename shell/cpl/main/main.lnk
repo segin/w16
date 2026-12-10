@@ -8,5 +8,6 @@ option description 'w16 Control Panel applets'
 library windows.lib
 library commdlg.lib
 library shell.lib
+library lzexpand.lib
 export CPLAPPLET.1
 export WEP resident
