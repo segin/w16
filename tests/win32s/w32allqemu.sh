@@ -11,7 +11,9 @@
 # W32ALL_FROM, W32ALL_TO (the table's indexes to start at and stop before),
 # W32ALL_TRIES (runs, default 40), W32ALL_SECS (per run, default 600),
 # QEMU_ACCEL, QEMU_CPU (default kvm and host when /dev/kvm can be used),
-# QEMU_MEM (default 64).
+# QEMU_MEM (default 64); W32ALL_SYSINI="SEC:KEY=VAL ..." more SYSTEM.INI
+# settings (e.g. w16:vmmtrace=1 for the W32S device's trace); W32ALL_SERIAL
+# a file for COM1 (the VMM's trace), one per run (FILE.1, FILE.2 ...).
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -54,6 +56,9 @@ else
     python3 -I "$root/tests/scripts/iniset.py" "$base/$wdir/SYSTEM.INI" \
         'boot:drivers=mmsystem.dll winmm16.dll'
 fi
+for kv in ${W32ALL_SYSINI:-}; do
+    python3 -I "$root/tests/scripts/iniset.py" "$base/$wdir/SYSTEM.INI" "$kv"
+done
 python3 -I "$root/tests/scripts/iniset.py" "$base/$wdir/WIN.INI" 'windows:run=C:\W32ALL.EXE'
 python3 -I "$root/tests/scripts/iniset.py" "$base/$wdir/WIN.INI" 'w32all:exit=1'
 printf 'FILES=30\r\nBUFFERS=20\r\nDEVICE=C:\\HIMEM.SYS\r\n' > "$base/CONFIG.SYS"
@@ -74,9 +79,12 @@ while [ $try -lt "${W32ALL_TRIES:-40}" ]; do
         "$dos/CMD/COMMAND/COMMAND.COM" "$base/CONFIG.SYS" "$base/AUTOEXEC.BAT" \
         "$ref/WINDOWS/HIMEM.SYS" "$root/build/dos/POWEROFF.COM" \
         "$out/W32ALL.EXE" "$out/W32ALL.LOG" "$base/$wdir=$wdir" > "$out/mkhdd$try.txt" 2>&1
+    ser=none
+    [ -n "${W32ALL_SERIAL:-}" ] && ser="file:$W32ALL_SERIAL.$try"
     timeout -k 10 "${W32ALL_SECS:-600}" qemu-system-i386 \
         -accel "$accel" -cpu "$cpu" -m "${QEMU_MEM:-64}" -machine pc \
-        -vga std -display none -no-reboot -monitor none -serial none -parallel none \
+        -vga std -display none -no-reboot -monitor none -parallel none \
+        -serial "$ser" \
         -drive file="$img",format=raw,if=ide,index=0 > "$out/qemu$try.txt" 2>&1 || true
     mtype -i "$at" ::W32ALL.LOG 2>/dev/null | tr -d '\r' > "$log.new" || break
     [ -s "$log.new" ] || [ ! -s "$log" ] || break

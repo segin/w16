@@ -43,12 +43,30 @@ function in OpenWatcom's NT import libraries once, with zeroed arguments
     calls' zeroed arguments change state, and the two runs restarted at
     different places.
 
+## Followed up (2026-12-10)
+
+- **GetSystemInfo hung:** w16's W32S device reset the whole session on
+  every function 1Ah call. Win32s asks 1Ah again for the arena's base
+  (EBX 20F0h), and every mapping went. Fixed: only a 1Ah given the DOS
+  block of function 16h starts a session.
+- **USER and GDI, 46 differences:** US50 (`tests/apps/us50.c`, boot-test
+  cases `zeroargs` and `zeroargsgdi`) calls the 16-bit functions behind
+  them with the same zero arguments. w16 now gives 3.1's results:
+  - USER: NULL handles and empty sizes, and null callbacks (EnumWindows
+    with NULL called address 0: the Win32s hang);
+  - GDI: NULL DCs, zero-size bitmaps and regions;
+  - the printing API (StartDoc ... AbortDoc, over the escapes) and
+    CreateRoundRectRgn, which were generated stubs returning 0.
+- **DefDlgProcA:** still hangs on w16's tree, with a GP fault in 16-bit code
+  at DBF:606C, ES 0. DefDlgProc(0) itself now matches 3.1, so the fault
+  is in what Win32s does around it (it does not use the dispatchers).
+- **Dispatcher map:** `docs/notes/win32s16-dispatch.md` has the 98 indices
+  traced on 3.1, with the 16-bit calls each makes.
+
 ## Next, for WIN32S16
 
-1. Run W32ALL on 3.1 under `tests/win32s/gdbtrace.sh` with
-   `GDBTRACE_INI=w32all:con=1`, `GDBTRACE_FILES` set to W32ALL.EXE, and
-   `--dispatch 0010,0014,0018,001C`. This gives each function's dispatcher
-   index and the 16-bit KERNEL, USER or GDI call it makes (the DISPATCH
-   lines name the W32ALL function).
+1. (Done: the dispatcher map.) The transition stubs' targets (DS:40h-48h)
+   need no table; their calls can be listed the same way with --callbacks
+   if a replacement needs them.
 2. Rebuild WIN32S16 to match: the table of indexes for each dispatcher, the
    structure at 46E6h, and ordinal 2.
