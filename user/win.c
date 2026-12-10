@@ -1051,6 +1051,10 @@ BOOL WINAPI IsWindowVisible(HWND h)
 BOOL WINAPI IsWindowEnabled(HWND h)
 {
     PWND w = valid_wnd(h);
+    /* observed (US50): 3.1 says TRUE for NULL (IsIconic and
+       IsWindowVisible say FALSE); UNVERIFIED for other invalid handles */
+    if (!h)
+        return TRUE;
     return w && !(w->style & WS_DISABLED);
 }
 
@@ -1090,6 +1094,8 @@ BOOL WINAPI IsIconic(HWND h)
 BOOL WINAPI IsZoomed(HWND h)
 {
     PWND w = valid_wnd(h);
+    if (!h)                             /* observed (US50): TRUE, as IsWindowEnabled */
+        return TRUE;
     return w && (w->style & WS_MAXIMIZE);
 }
 
@@ -1301,6 +1307,12 @@ static BOOL enum_list(HWND __far *l, WORD n, WNDENUMPROC f, LPARAM lp)
 {
     WORD i;
     BOOL r = TRUE;
+    if (!f) {
+        /* no procedure: FALSE, nothing called (3.1, US50; w16 called
+           address 0 and faulted, Win32s's EnumWindows(NULL) hung) */
+        list_free(l);
+        return FALSE;
+    }
     for (i = 0; i < n; i++)
         if (valid_wnd(l[i]) && !((BOOL (__far __pascal *)(HWND, LPARAM))f)(l[i], lp)) {
             r = FALSE;
@@ -1322,7 +1334,7 @@ BOOL WINAPI EnumChildWindows(HWND parent, WNDENUMPROC f, LPARAM lp)
     WORD n;
     HWND __far *l;
     if (!valid_wnd(parent))
-        return TRUE;
+        return FALSE;                   /* observed (US50): NULL gives FALSE */
     l = list_windows(parent, 0, &n);
     return enum_list(l, n, f, lp);
 }
@@ -1666,7 +1678,7 @@ int WINAPI EnumProps(HWND h, PROPENUMPROC f)
     UINT i;
     char name[256];                     /* (as prop_atom's) */
     if (!w)
-        return -1;
+        return 0;                       /* observed (US50): NULL gives 0 */
     for (i = nprops(w); i-- > 0;) {
         PROP pp;
         if (!(w = valid_wnd(h)) || i >= nprops(w))

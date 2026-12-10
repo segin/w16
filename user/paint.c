@@ -717,10 +717,46 @@ void WINAPI ScrollWindow(HWND h, int dx, int dy, const RECT __far *rc, const REC
 }
 
 /* UNVERIFIED: w16 does not yet exclude the update region from hdc */
+/* the window's update region (within its client area) taken out of the
+   DC's clip region; the result's complexity, ERROR for a bad window or DC
+   (US50: 3.1 gives 0 for NULLs; w16 always said SIMPLEREGION) */
 int WINAPI ExcludeUpdateRgn(HDC hdc, HWND h)
 {
-    (void)hdc, (void)h;
-    return SIMPLEREGION;
+    PWND w = valid_wnd(h);
+    RECT box;
+    HRGN ex, clip, cur;
+    DWORD org;
+    int r;
+    if (!w || !hdc || GetClipBox(hdc, &box) == ERROR)
+        return ERROR;
+    if (!w->hrgnUpdate)
+        return GetClipBox(hdc, &box);
+    /* the update region's part in the client area, in the DC's device
+       coordinates (its origin is the screen point GetDCOrg gives) */
+    org = GetDCOrg(hdc);
+    ex = CreateRectRgn(w->rcClient.left, w->rcClient.top, w->rcClient.right,
+                       w->rcClient.bottom);
+    clip = CreateRectRgn(0, 0, 0, 0);
+    if (!ex || !clip) {
+        if (ex)
+            DeleteObject(ex);
+        if (clip)
+            DeleteObject(clip);
+        return ERROR;
+    }
+    CombineRgn(ex, ex, w->hrgnUpdate, RGN_AND);
+    /* the DC's clip region (screen coordinates), or all of it */
+    cur = G_GETCLIPRGN(hdc);
+    if (cur)
+        CombineRgn(clip, cur, 0, RGN_COPY);
+    else
+        SetRectRgn(clip, -16384, -16384, 16384, 16384);  /* (room for the offset below) */
+    CombineRgn(clip, clip, ex, RGN_DIFF);
+    OffsetRgn(clip, -(int)LOWORD(org), -(int)HIWORD(org));
+    r = SelectClipRgn(hdc, clip);
+    DeleteObject(ex);
+    DeleteObject(clip);
+    return r;
 }
 
 /* ScrollDC: the bits of lprcScroll (the DC's clip box if NULL) moved by

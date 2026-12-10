@@ -461,6 +461,8 @@ HDC WINAPI U_GETDCEX(HWND h, HRGN clip, DWORD flags)
 {
     /* DCX_WINDOW 1, DCX_CLIPCHILDREN 8, DCX_INTERSECTRGN 80h (3.1 SDK;
        w16 took DCX_CACHE, 2, for DCX_CLIPCHILDREN: US33 gdc) */
+    if (!h && !flags)
+        return 0;               /* observed (US50); UNVERIFIED with flags */
     return get_dc(h, (flags & 1) != 0, (flags & 0x80) ? clip : 0, (flags & 8) ? 1 : 0);
 }
 
@@ -471,6 +473,8 @@ BOOL WINAPI LockWindowUpdate(HWND h)
 {
     if (h && hwndLocked)
         return FALSE;
+    if (!h && !hwndLocked)
+        return FALSE;           /* nothing to unlock (observed, US50) */
     hwndLocked = h;
     if (!h)
         redraw_screen();

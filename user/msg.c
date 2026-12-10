@@ -186,7 +186,7 @@ BOOL WINAPI SetMessageQueue(int size)
     HQUEUE old = cur_hq(), hq;
     HTASK t = GetCurrentTask();
     if (size <= 0)
-        return FALSE;
+        size = 8;               /* observed (US50): 0 succeeds; UNVERIFIED its size */
     /* the old queue's windows move to the new one (3.1 SDK: call it before
        creating windows; its messages are lost) */
     hq = create_queue(t, size);

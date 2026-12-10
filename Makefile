@@ -3249,6 +3249,13 @@ $(DOS)/US39.EXE: $(B)/tests/start.o $(B)/tests/us39.o tests/apps/app.lnk
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/us39.map file { $(B)/tests/start.o $(B)/tests/us39.o }
 dos: $(DOS)/US39.EXE
+# US50: USER and GDI with zero arguments, as Win32s passes them (tests/apps/us50.c)
+$(B)/tests/us50.o: tests/apps/us50ref.h tests/apps/tklog.h
+$(DOS)/US50.EXE: $(B)/tests/start.o $(B)/tests/us50.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/us50.map file { $(B)/tests/start.o $(B)/tests/us50.o }
+dos: $(DOS)/US50.EXE
 # US42: the case of LB_DIR's names (tests/apps/us42.c)
 $(B)/tests/us42.o: tests/apps/us42ref.h tests/apps/tklog.h
 $(DOS)/US42.EXE: $(B)/tests/start.o $(B)/tests/us42.o tests/apps/app.lnk

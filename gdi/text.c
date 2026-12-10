@@ -360,6 +360,8 @@ BOOL GDIAPI TextOut(HDC hdc, int x, int y, LPCSTR s, int n)        /* GDI.33 */
 {
     if (mf_dc(hdc))
         return mf_text(hdc, x, y, s, n);
+    if (!hdc)
+        return FALSE;                   /* observed (US50) */
     if (n <= 0)
         return TRUE;
     return ExtTextOut(hdc, x, y, 0, 0, s, n, 0);

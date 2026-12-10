@@ -160,6 +160,8 @@ LRESULT WINAPI DefDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
     BOOL handled;
     LONG r;
+    if (!IsWindow(h))
+        return 0;               /* no window: 0, nothing called (3.1, US50) */
     SetWindowLong(h, DW_RESULT, 0);
     r = call_dlgproc(h, msg, wp, lp, &handled);
     switch (msg) {

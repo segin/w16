@@ -560,6 +560,8 @@ BOOL WINAPI GrayString(HDC hdc, HBRUSH br, GRAYSTRINGPROC f, LPARAM data, int n,
     /* a bad string (no output function): 0 (3.1: its GDI call faults) */
     if (!f && GP_BAD(data))
         return FALSE;
+    if (!hdc)
+        return FALSE;           /* observed (US50) */
     if (!f && !n)
         n = lstr_len((LPCSTR)data);
     if (!cx || !cy) {

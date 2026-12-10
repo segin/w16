@@ -1386,7 +1386,60 @@ static HRGN rgn_from_rows(int t, int b, int l, int r, int kind)
 /* UNVERIFIED: 3.1's elliptic region rows */
 HRGN GDIAPI CreateEllipticRgn(int l, int t, int r, int b)        /* GDI.54 */
 {
+    if (l == r || t == b)
+        return 0;               /* observed (US50): (0, 0, 0, 0) gives NULL */
     return rgn_from_rows(min(t, b), max(t, b), min(l, r), max(l, r), 0);
+}
+
+/* a rectangle with corners of an ellipse ew x eh, as RoundRect fills it
+   (UNVERIFIED: 3.1's rows); an empty one is an empty region, not NULL
+   (observed, US50: (0, 0, 0, 0, 0, 0) gives a region) */
+HRGN GDIAPI CreateRoundRectRgn(int l, int t, int r, int b, int ew, int eh) /* GDI.444 */
+{
+    HRGN h;
+    RBUILD rb;
+    EROWS e;
+    int y, w, hh, x;
+    if (l > r)
+        x = l, l = r, r = x;
+    if (t > b)
+        x = t, t = b, b = x;
+    h = rgn_new(0, 0, 0, 0);
+    if (!h || l >= r || t >= b)
+        return h;
+    w = ew < 0 ? -ew : ew;
+    hh = eh < 0 ? -eh : eh;
+    if (w > r - l)
+        w = r - l;
+    if (hh > b - t)
+        hh = b - t;
+    if (!rb_begin(&rb))
+        return h;
+    if (w && hh)
+        er_begin(&e, l, t, l + w, t + hh);
+    for (y = t; y < b; y++) {
+        int xs[2], ey, x0, x1;
+        if (y < t + hh / 2)
+            ey = y;
+        else if (y >= b - (hh - hh / 2))
+            ey = t + hh - (b - y);
+        else
+            ey = t + hh / 2;
+        if (w && hh) {
+            er_row(&e, ey, &x0, &x1);
+            xs[0] = x0;
+            xs[1] = r - (l + w - (x1 + 1));
+        } else {
+            xs[0] = l;
+            xs[1] = r;
+        }
+        if (xs[0] < xs[1])
+            rb_row(&rb, y, xs, 2);
+    }
+    if (w && hh)
+        er_end(&e);
+    rb_end(&rb, h);
+    return h;
 }
 
 HRGN GDIAPI CreateEllipticRgnIndirect(const RECT __far *rc)       /* GDI.55 */

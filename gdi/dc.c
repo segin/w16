@@ -624,6 +624,8 @@ int GDIAPI SetTextCharacterExtra(HDC hdc, int x)                   /* GDI.8 */
     int old;
     if (mf_dc(hdc))
         return mf_rec1(hdc, MR_SETTEXTCHAREXTRA, x);
+    if (!hdc)
+        return 0;                       /* observed (US50) */
     if (!dc)
         return 0x8000;
     old = extra_logical(dc);
@@ -697,6 +699,8 @@ COLORREF GDIAPI SetTextColor(HDC hdc, COLORREF c)                  /* GDI.9 */
     COLORREF old;
     if (mf_dc(hdc))
         return mf_rec2(hdc, MR_SETTEXTCOLOR, LOWORD(c), HIWORD(c));
+    if (!hdc)
+        return 0;                       /* observed (US50; SetBkColor's is 80000000h) */
     if (!dc)
         return 0x80000000L;
     old = dc->dm.LTextColor;
@@ -709,7 +713,7 @@ COLORREF GDIAPI GetNearestColor(HDC hdc, COLORREF c)               /* GDI.154 */
 {
     LPDC dc = dc_get(hdc);
     DWORD pc;
-    if (mf_dc(hdc))                     /* GD9 */
+    if (mf_dc(hdc) || !hdc)             /* GD9; NULL: 0 (US50) */
         return 0;
     if (!dc)
         return 0x80000000L;
@@ -1015,27 +1019,32 @@ static BOOL ex_dc(HDC hdc)
 
 BOOL GDIAPI GetCurrentPositionEx(HDC hdc, POINT __far *pt)          /* GDI.470 */
 {
-    return dc_get(hdc) ? ex_out(GetCurrentPosition(hdc), pt) : FALSE;
+    /* NULL: TRUE with the old function's 0 (3.1, US50) */
+    return dc_get(hdc) || !hdc ? ex_out(GetCurrentPosition(hdc), pt) : FALSE;
 }
 
 BOOL GDIAPI GetViewportExtEx(HDC hdc, POINT __far *pt)              /* GDI.472 */
 {
-    return dc_get(hdc) ? ex_out(GetViewportExt(hdc), pt) : FALSE;
+    /* NULL: TRUE with the old function's 0 (3.1, US50) */
+    return dc_get(hdc) || !hdc ? ex_out(GetViewportExt(hdc), pt) : FALSE;
 }
 
 BOOL GDIAPI GetViewportOrgEx(HDC hdc, POINT __far *pt)              /* GDI.473 */
 {
-    return dc_get(hdc) ? ex_out(GetViewportOrg(hdc), pt) : FALSE;
+    /* NULL: TRUE with the old function's 0 (3.1, US50) */
+    return dc_get(hdc) || !hdc ? ex_out(GetViewportOrg(hdc), pt) : FALSE;
 }
 
 BOOL GDIAPI GetWindowExtEx(HDC hdc, POINT __far *pt)                /* GDI.474 */
 {
-    return dc_get(hdc) ? ex_out(GetWindowExt(hdc), pt) : FALSE;
+    /* NULL: TRUE with the old function's 0 (3.1, US50) */
+    return dc_get(hdc) || !hdc ? ex_out(GetWindowExt(hdc), pt) : FALSE;
 }
 
 BOOL GDIAPI GetWindowOrgEx(HDC hdc, POINT __far *pt)                /* GDI.475 */
 {
-    return dc_get(hdc) ? ex_out(GetWindowOrg(hdc), pt) : FALSE;
+    /* NULL: TRUE with the old function's 0 (3.1, US50) */
+    return dc_get(hdc) || !hdc ? ex_out(GetWindowOrg(hdc), pt) : FALSE;
 }
 
 BOOL GDIAPI OffsetViewportOrgEx(HDC hdc, int x, int y, POINT __far *pt) /* GDI.476 */
@@ -1080,7 +1089,8 @@ BOOL GDIAPI ScaleWindowExtEx(HDC hdc, int xn, int xd, int yn, int yd, POINT __fa
 
 BOOL GDIAPI GetBrushOrgEx(HDC hdc, POINT __far *pt)                 /* GDI.469 */
 {
-    return dc_get(hdc) ? ex_out(GetBrushOrg(hdc), pt) : FALSE;
+    /* NULL: TRUE with the old function's 0 (3.1, US50) */
+    return dc_get(hdc) || !hdc ? ex_out(GetBrushOrg(hdc), pt) : FALSE;
 }
 
 /* ---- selecting objects ---- */
@@ -1478,6 +1488,8 @@ WORD GDIAPI GetBoundsRect(HDC hdc, RECT __far *rc, WORD flags)     /* GDI.194 */
 {
     LPDC dc = dc_get(hdc);
     WORD r;
+    if (!hdc)
+        return 3;                       /* observed (US50): NULL gives 3 */
     if (!dc)
         return 0;
     if (dc->bounds.left >= dc->bounds.right || dc->bounds.top >= dc->bounds.bottom)
@@ -1504,6 +1516,8 @@ WORD GDIAPI SetBoundsRect(HDC hdc, const RECT __far *rc, WORD flags) /* GDI.193 
 {
     LPDC dc = dc_get(hdc);
     WORD r;
+    if (!hdc)
+        return 7;                       /* observed (US50): NULL gives 7 */
     if (!dc)
         return 0;
     /* GD2: USER's SetBoundsRect(hdc, NULL, 8003h) returned 8005h (empty)

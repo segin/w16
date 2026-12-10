@@ -221,6 +221,8 @@ static int dir_list(HWND dlg, LPSTR spec, int idList, int idStatic, UINT attr, B
 {
     char buf[128];
     LPSTR s = spec ? spec : buf;
+    if (!IsWindow(dlg))
+        return FALSE;           /* observed (US50): no dialog, FALSE */
     if (!spec)
         lstrcpy(buf, "*.*");
     if (!go_to(s))

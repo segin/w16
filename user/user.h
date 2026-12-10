@@ -59,6 +59,7 @@ extern void  __far __pascal G_FINALGDIINIT(HBRUSH);                  /* 405 */
 extern int   __far __pascal G_DEATH(HDC);                            /* 121 */
 extern BOOL  __far __pascal G_RESURRECTION(HDC, WORD, WORD, WORD, WORD, WORD, WORD); /* 122 */
 extern HRGN  __far __pascal G_INQUIREVISRGN(HDC);                    /* 131 */
+extern HRGN  __far __pascal G_GETCLIPRGN(HDC);                       /* 173: the clip region, screen coordinates */
 extern void  __far __pascal G_GDITASKTERMINATION(HTASK);             /* 460 */
 /* SYSTEM */
 extern WORD  __far __pascal S_CREATESYSTEMTIMER(WORD, FARPROC);      /* 2 */

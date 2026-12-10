@@ -164,14 +164,19 @@ void bm_free(HBITMAP h)
 
 /* ---- API ---- */
 
+/* no size: a bitmap all the same (3.1, US50: CreateBitmap(0, 0, 0, 0)
+   and a zeroed BITMAP give one; w16 gives a monochrome 1 x 1, as Win32
+   documents; UNVERIFIED which 3.1 gives) */
 HBITMAP GDIAPI CreateBitmap(int w, int h, BYTE planes, BYTE bpp, const void __far *bits) /* GDI.48 */
 {
+    if (!w || !h)
+        return bm_create(1, 1, 1, 1, NULL, 0);
     return bm_create(w, h, planes, bpp, bits, 0);
 }
 
 HBITMAP GDIAPI CreateBitmapIndirect(const BITMAP __far *bm)        /* GDI.49 */
 {
-    return bm ? bm_create(bm->bmWidth, bm->bmHeight, bm->bmPlanes, bm->bmBitsPixel, bm->bmBits, 0) : 0;
+    return bm ? CreateBitmap(bm->bmWidth, bm->bmHeight, bm->bmPlanes, bm->bmBitsPixel, bm->bmBits) : 0;
 }
 
 /* USER's: the same as CreateBitmap (Schulman: owned by USER) */

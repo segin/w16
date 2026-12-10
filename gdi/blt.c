@@ -441,7 +441,7 @@ COLORREF GDIAPI GetPixel(HDC hdc, int x, int y)                    /* GDI.83 */
     LPDC dc = dc_out(hdc);
     int p[2];
     DWORD pc;
-    if (mf_dc(hdc))                     /* GD9 */
+    if (mf_dc(hdc) || !hdc)             /* GD9; NULL: 0 (US50) */
         return 0;
     if (!dc)
         return (COLORREF)-1L;

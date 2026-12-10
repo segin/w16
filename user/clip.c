@@ -275,7 +275,7 @@ BOOL WINAPI ChangeClipboardChain(HWND remove, HWND next)
         hwndClipViewer = next;
     if (first && first != remove && valid_wnd(first))
         return (BOOL)send_message(first, WM_CHANGECBCHAIN, remove, MAKELONG(next, 0));
-    return TRUE;
+    return FALSE;                       /* observed (US50): no viewer told, FALSE */
 }
 
 /* destroy_window: a window going away. The owner renders what it promised

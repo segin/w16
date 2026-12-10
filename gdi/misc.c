@@ -76,7 +76,8 @@ typedef struct { WORD palVersion, palNumEntries; PALETTEENTRY pe[1]; } LOGPALETT
 
 HPALETTE GDIAPI CreatePalette(const LOGPALETTE __far *lp)          /* GDI.360 */
 {
-    return lp ? pal_new(lp->palNumEntries, lp->pe) : 0;
+    /* no entries: NULL (observed, US50) */
+    return lp && lp->palNumEntries ? pal_new(lp->palNumEntries, lp->pe) : 0;
 }
 
 WORD GDIAPI GetPaletteEntries(HPALETTE h, WORD start, WORD n, PALETTEENTRY __far *pe) /* GDI.363 */
@@ -221,12 +222,15 @@ BOOL GDIAPI IsDCCurrentPalette(HDC hdc)                            /* GDI.412 */
 
 WORD GDIAPI GetSystemPaletteUse(HDC hdc)                           /* GDI.374 */
 {
-    (void)hdc;
+    if (!hdc)
+        return 0;                       /* observed (US50) */
     return pal_getuse();                /* SYSPAL_STATIC on VGA */
 }
 
 WORD GDIAPI SetSystemPaletteUse(HDC hdc, WORD u)                   /* GDI.373 */
 {
+    if (!hdc)
+        return 0;                       /* observed (US50) */
     if (!pal_on(dc_get(hdc)))
         return 1;
     return pal_setuse(u);
@@ -297,6 +301,71 @@ int GDIAPI Escape(HDC hdc, int fn, int n, LPCSTR in, void __far *out) /* GDI.38 
     return ((DRVCONTROL)dc->dev->fn[DRV_CONTROL])(dc->lpPDevice, fn, (LPVOID)in, out);
 }
 
+/* ---- the printing API: the escapes under it (3.1 SDK: StartDoc is
+   STARTDOC, EndPage NEWFRAME, and so on); a bad DC gives SP_ERROR
+   (observed, US50: NULL gives -1 from each) ---- */
+
+typedef struct {
+    short cbSize;
+    LPCSTR lpszDocName;
+    LPCSTR lpszOutput;
+} W16DOCINFO;
+
+int GDIAPI StartDoc(HDC hdc, const W16DOCINFO __far *di)           /* GDI.377 */
+{
+    LPCSTR name = di && di->lpszDocName ? di->lpszDocName : "";
+    if (!dc_get(hdc) && !mf_dc(hdc))
+        return -1;
+    return Escape(hdc, 10, lstrlen(name), name, NULL);           /* STARTDOC */
+}
+
+int GDIAPI EndDoc(HDC hdc)                                         /* GDI.378 */
+{
+    if (!dc_get(hdc) && !mf_dc(hdc))
+        return -1;
+    return Escape(hdc, 11, 0, NULL, NULL);                       /* ENDDOC */
+}
+
+int GDIAPI StartPage(HDC hdc)                                      /* GDI.379 */
+{
+    /* (3.1's printers start a page by themselves after NEWFRAME;
+       UNVERIFIED what StartPage does under the escapes) */
+    if (!dc_get(hdc) && !mf_dc(hdc))
+        return -1;
+    return 1;
+}
+
+int GDIAPI EndPage(HDC hdc)                                        /* GDI.380 */
+{
+    if (!dc_get(hdc) && !mf_dc(hdc))
+        return -1;
+    return Escape(hdc, 1, 0, NULL, NULL);                        /* NEWFRAME */
+}
+
+int GDIAPI SetAbortProc(HDC hdc, FARPROC f)                        /* GDI.381 */
+{
+    if (!dc_get(hdc) && !mf_dc(hdc))
+        return -1;
+    return Escape(hdc, 9, 0, (LPCSTR)f, NULL);                   /* SETABORTPROC */
+}
+
+int GDIAPI AbortDoc(HDC hdc)                                       /* GDI.382 */
+{
+    if (!dc_get(hdc) && !mf_dc(hdc))
+        return -1;
+    return Escape(hdc, 2, 0, NULL, NULL);                        /* ABORTDOC */
+}
+
+/* GDI.309: no glyph outlines yet (w16's rasterizer does not make them):
+   GDI_ERROR, as 3.1 gives for a NULL DC (US50), not 0, which a program
+   would take for a glyph of no bytes */
+DWORD GDIAPI GetGlyphOutline(HDC hdc, WORD c, WORD fmt, void __far *gm, DWORD n,
+                             void __far *buf, const void __far *mat)  /* GDI.309 */
+{
+    (void)hdc, (void)c, (void)fmt, (void)gm, (void)n, (void)buf, (void)mat;
+    return (DWORD)-1L;
+}
+
 /* USER's last initialisation call: the desktop brush (Schulman); nothing
    to do here */
 void GDIAPI FinalGdiInit(HBRUSH h)                                 /* GDI.405 */
@@ -321,7 +390,9 @@ WORD GDIAPI GetRasterizerCaps(void __far *p, int n)               /* GDI.313 */
     rs[0] = 6;
     rs[1] = tt_enabled ? 3 : 1;
     rs[2] = 0x0409;
-    if (p && n > 0)
+    if (n <= 0)
+        return 0;                       /* observed (US50): no room, 0 */
+    if (p)
         mem_copy(p, rs, n < 6 ? n : 6);
     return 0x0409;                      /* GD13 on 3.1: not 1 (the language?) */
 }

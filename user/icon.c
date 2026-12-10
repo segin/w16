@@ -503,6 +503,8 @@ HICON WINAPI CreateIcon(HINSTANCE hinst, int cx, int cy, BYTE planes, BYTE bpp,
     ulog(b);
     if (GP_BAD(andb) || GP_BAD(xorb))   /* bad bits: 0 (3.1, US27) */
         return 0;
+    if (cx <= 0 || cy <= 0)             /* no size: 0 (3.1, US50) */
+        return 0;
     return (HICON)create_icon(cx / 2, cy / 2, cx, cy, planes, bpp, andb, xorb);
 }
 
@@ -511,6 +513,8 @@ HCURSOR WINAPI CreateCursor(HINSTANCE hinst, int hx, int hy, int cx, int cy,
 {
     (void)hinst;
     if (GP_BAD(andb) || GP_BAD(xorb))
+        return 0;
+    if (cx <= 0 || cy <= 0)             /* no size: 0 (3.1, US50) */
         return 0;
     return (HCURSOR)create_icon(hx, hy, cx, cy, 1, 1, andb, xorb);
 }
@@ -526,6 +530,8 @@ static BOOL is_cached(HGLOBAL h)
 
 BOOL WINAPI DestroyIcon(HICON h)
 {
+    if (!h)
+        return FALSE;                   /* observed (US50) */
     if (!is_cached((HGLOBAL)h))
         GlobalFree((HGLOBAL)h);
     return TRUE;
