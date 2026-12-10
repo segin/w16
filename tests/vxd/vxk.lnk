@@ -1,0 +1,5 @@
+# VXK.386: the BLOCKDEV probe VxD (tests/vxd/vxk.asm), an LE VxD with no device ID
+format windows vxd
+option quiet
+option nodefaultlibs
+export VXK_DDB.1

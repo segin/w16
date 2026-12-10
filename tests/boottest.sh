@@ -616,6 +616,13 @@
 #              USER and on Microsoft's (KRNL286), again with DRT.DLL a boot
 #              driver, and under KRNL386 (w16's KRNL386 and USER against
 #              Microsoft's: GlobalAlloc's handles too), the logs identical
+#   blockdev   BLOCKDEV (ARCHITECTURE.md 12.25): the probe VxD VXK.386
+#              (tests/vxkprobe.sh) under Windows 3.1's WIN386 and w16's, the
+#              logs alike (tools/vxkcmp.py)
+#   int13      INT13 (12.25): TK98 reads, writes and verifies disk 81h through
+#              VXKD.386's FastDisk on w16's WIN386 (tests/int13probe.sh)
+#   sse        SSE and the coprocessor's state per VM (12.26): TK99 and VX21
+#              in a DOS box on a Pentium III (tests/sseprobe.sh)
 #   quicktime  QuickTime for Windows 2.1.2's installer and its sample movie
 #              (tests/qtplay.sh; the installer copied in at test time from
 #              $W16_QTDIR, default ~/Downloads/qtw16; skipped without it):
@@ -1450,7 +1457,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
+cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers blockdev int13 sse quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -5265,6 +5272,48 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         if [ -n "$part" ]; then partdone "$r"
         elif [ "$r" = ok ]; then echo "ok   lzexpand"
         else echo "FAIL lzexpand: $r ($out)"; fails=$((fails + 1)); fi ;;
+    blockdev)
+        # BLOCKDEV's services (ARCHITECTURE.md 12.25): the probe VxD VXK
+        # (tests/vxd/vxk.asm) under Windows 3.1's WIN386 and w16's, the
+        # logs alike (tools/vxkcmp.py: addresses as symbols, callbacks'
+        # scratch registers left out)
+        r=ok
+        "$root/tests/vxkprobe.sh" ms > "$out/blockdev-ms.txt" 2>&1 &
+        "$root/tests/vxkprobe.sh" w16 > "$out/blockdev-w16.txt" 2>&1 &
+        wait
+        if ! grep -q '^VXK done' "$out/blockdev-ms.txt"; then r="no reference log ($out/blockdev-ms.txt)"
+        elif ! grep -q '^VXK done' "$out/blockdev-w16.txt"; then r="VXK did not finish under w16 ($out/blockdev-w16.txt)"
+        elif ! python3 "$root/tools/vxkcmp.py" "$out/blockdev-ms.txt" "$out/blockdev-w16.txt" > "$out/blockdev-diff.txt"; then
+            r="$(grep -c '^[-+][^-+]' "$out/blockdev-diff.txt") line(s) differ from 3.1's ($out/blockdev-diff.txt)"
+        fi
+        if [ "$r" = ok ]; then echo "ok   blockdev: VXK's BLOCKDEV calls answered as under Windows 3.1's WIN386"
+        else echo "FAIL blockdev: $r"; fails=$((fails + 1)); fi ;;
+    int13)
+        # INT13's translation (ARCHITECTURE.md 12.25): TK98 reads, writes
+        # and verifies disk 81h through VXKD's FastDisk on w16's WIN386
+        # (3.1's cannot be compared: it does not come up with that FastDisk)
+        "$root/tests/int13probe.sh" w16 > "$out/int13.txt" 2>&1
+        r=ok
+        for want in 'r001 ax=0001 cf=0 data=00.01.02.03.04.05.06.07' \
+                    'r002x2 ax=0002 cf=0 data=07.08.09.0A.0B.0C.0D.0E 0E.0F.10.11.12.13.14.15' \
+                    'w011 ax=0001 cf=0' 'r011 ax=0001 cf=0 data=54.4B.39.38.5E.5F.5C.5D' \
+                    'v001x3 ax=0003 cf=0' 'TK98 done'; do
+            grep -qF "$want" "$out/int13.txt" || { r="no \"$want\" ($out/int13.txt)"; break; }
+        done
+        if [ "$r" = ok ]; then echo "ok   int13: INT 13h on disk 81h through a FastDisk (reads, a late completion, write, verify)"
+        else echo "FAIL int13: $r"; fails=$((fails + 1)); fi ;;
+    sse)
+        # SSE and the coprocessor's state per VM (ARCHITECTURE.md 12.26):
+        # TK99 and VX21 in a DOS box on a Pentium III, each its own XMM7 and
+        # x87 ST0
+        "$root/tests/sseprobe.sh" w16 > "$out/sse.txt" 2>&1
+        r=ok
+        for want in 'addps 41300000 41B00000 42040000 42300000' 'mine xmm7=ok x87=ok' 'VX21 sse=1 xmm7=ok'; do
+            grep -qF "$want" "$out/sse.txt" || { r="no \"$want\" ($out/sse.txt)"; break; }
+        done
+        [ "$r" != ok ] || grep -q 'VX21 .*x87=ok' "$out/sse.txt" || r="VX21's x87 state lost ($out/sse.txt)"
+        if [ "$r" = ok ]; then echo "ok   sse: SSE in Windows and a DOS box, each VM's XMM and x87 registers its own"
+        else echo "FAIL sse: $r"; fails=$((fails + 1)); fi ;;
     drivers)
         # USER's installable drivers (ARCHITECTURE.md 10.7)
         if "$root/tests/drv/drun.sh" -o "$out/drivers" > "$out/drivers.txt" 2>&1; then

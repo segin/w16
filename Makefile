@@ -44,7 +44,7 @@ TESTS   := TK1 TK2 TK3 TK4 TK5 TK6 TK6N TK7 TK8 TK8T1 TK8T2 TK8T3 TK8T4 TK8T5 TK
 # probes for the Windows boot (tests/dropin.sh); not in make test
 # DX probes (tests/dosxtest.sh): DOS extender probes in the KERNEL slot
 DXPROBES := DX1 DX2 DX4 DX5 DX8 DX9
-DROPIN   := TK20 TK21 TK22 TK23 TK24 TK25 TK26 TK27 TK28 TK29 TK30 TK31 TK32 TK33 TK34 TK35 TK36 TK37 TK38 TK39 TK40 TK41 TK42 TK43 TK44 TK45 TK46 TK47 TK48 TK49 TK50 TK51 TK51C TK52 TK53 TK55 TK55X TK56 TK57 TK59 TK63 TK68 TK68W TK73 TK74 TK69 TK69A TK70 TK71 TK75 TK78 TK77 TK79 TK80 TK81 TK82 TK83 TK84 TK85 TK87 TK95 TK96 TK97
+DROPIN   := TK20 TK21 TK22 TK23 TK24 TK25 TK26 TK27 TK28 TK29 TK30 TK31 TK32 TK33 TK34 TK35 TK36 TK37 TK38 TK39 TK40 TK41 TK42 TK43 TK44 TK45 TK46 TK47 TK48 TK49 TK50 TK51 TK51C TK52 TK53 TK55 TK55X TK56 TK57 TK59 TK63 TK68 TK68W TK73 TK74 TK69 TK69A TK70 TK71 TK75 TK78 TK77 TK79 TK80 TK81 TK82 TK83 TK84 TK85 TK87 TK95 TK96 TK97 TK98 TK99
 # TK65's import DLLs (TK65IMP below)
 TK65I   := TK65I1.DLL TK65I2.DLL TK65I3.DLL TK65I4.DLL TK65I5.DLL TK65I6.DLL TK65I7.DLL TK65I8.DLL TK65I9.DLL
 # DLLs and files TK5 uses
@@ -1369,7 +1369,7 @@ $(DOS)/FN%.EXE: $(B)/tests/start.o $(B)/tests/fn%.o tests/apps/app.lnk tests/app
 W386     := $(B)/win386
 W386INC  := win386/include
 W386LDR  := $(W386)/ldr.o $(W386)/swap.o $(W386)/ldrasm.o
-W386VMM  := $(W386)/vmmasm.o $(W386)/ddb.o $(W386)/vmm.o $(W386)/dpmi.o $(W386)/dosx.o $(W386)/vxdapi.o $(W386)/vxd.o $(W386)/io.o \
+W386VMM  := $(W386)/vmmasm.o $(W386)/ddb.o $(W386)/vmm.o $(W386)/fpu.o $(W386)/dpmi.o $(W386)/dosx.o $(W386)/vxdapi.o $(W386)/vxd.o $(W386)/io.o \
             $(W386)/vm.o $(W386)/shell.o $(W386)/vdd.o $(W386)/v86mmgr.o $(W386)/pager.o $(W386)/memsvc.o
 W386HDRS := $(W386INC)/w386.h $(W386INC)/w386.inc win386/vmm/vmm.h $(W386INC)/w16vxd.h
 .PHONY: win386
@@ -1423,6 +1423,14 @@ $(W386)/VMPOLL.386: $(W386VMPOLL) win386/vxd/vmpoll.lnk
 W386W32S := $(W386)/vxd/w32sddb.o $(W386)/vxd/w32s.o $(W386)/vxd/vxdrt.o
 $(W386)/W32S.386: $(W386W32S) win386/vxd/w32s.lnk
 	$(WLINK) @win386/vxd/w32s.lnk name $@ option map=$(W386)/w32s.map file { $(W386W32S) }
+# BLOCKDEV and INT13: w16's block device and INT 13h translation devices
+# (ARCHITECTURE.md 12.25)
+W386BLOCKDEV := $(W386)/vxd/blockdevddb.o $(W386)/vxd/blockdev.o $(W386)/vxd/vxdrt.o
+$(W386)/BLOCKDEV.386: $(W386BLOCKDEV) win386/vxd/blockdev.lnk
+	$(WLINK) @win386/vxd/blockdev.lnk name $@ option map=$(W386)/blockdev.map file { $(W386BLOCKDEV) }
+W386INT13 := $(W386)/vxd/int13ddb.o $(W386)/vxd/int13.o $(W386)/vxd/vxdrt.o
+$(W386)/INT13.386: $(W386INT13) win386/vxd/int13.lnk
+	$(WLINK) @win386/vxd/int13.lnk name $@ option map=$(W386)/int13.map file { $(W386INT13) }
 W386VSD := $(W386)/vxd/vsdddb.o $(W386)/vxd/vsd.o $(W386)/vxd/vxdrt.o
 $(W386)/VSD.386: $(W386VSD) win386/vxd/vsd.lnk
 	$(WLINK) @win386/vxd/vsd.lnk name $@ option map=$(W386)/vsd.map file { $(W386VSD) }
@@ -1445,12 +1453,12 @@ $(DOS)/VMTASK.386: $(W386VMTASK) win386/vxd/vmtask.lnk tools/leautodata.py
 	$(WLINK) @win386/vxd/vmtask.lnk name $@ option map=$(W386)/vmtask.map file { $(W386VMTASK) }
 	python3 tools/leautodata.py $@
 dos: $(DOS)/VMTASK.386
-W386MODS := VPICD=$(W386)/VPICD.386 VMD=$(W386)/VMD.386 VKD=$(W386)/VKD.386 REBOOT=$(W386)/REBOOT.386 VSD=$(W386)/VSD.386 VMPOLL=$(W386)/VMPOLL.386 VDMAD=$(W386)/VDMAD.386 W32S=$(W386)/W32S.386
-$(W386)/WIN386.EXE: $(W386)/WIN386L.EXE $(W386)/VMM.386 $(W386)/VPICD.386 $(W386)/VMD.386 $(W386)/VKD.386 $(W386)/REBOOT.386 $(W386)/VSD.386 $(W386)/VMPOLL.386 $(W386)/VDMAD.386 $(W386)/W32S.386 tools/mkw3.py
+W386MODS := VPICD=$(W386)/VPICD.386 VMD=$(W386)/VMD.386 VKD=$(W386)/VKD.386 REBOOT=$(W386)/REBOOT.386 VSD=$(W386)/VSD.386 VMPOLL=$(W386)/VMPOLL.386 VDMAD=$(W386)/VDMAD.386 W32S=$(W386)/W32S.386 BLOCKDEV=$(W386)/BLOCKDEV.386 INT13=$(W386)/INT13.386
+$(W386)/WIN386.EXE: $(W386)/WIN386L.EXE $(W386)/VMM.386 $(W386)/VPICD.386 $(W386)/VMD.386 $(W386)/VKD.386 $(W386)/REBOOT.386 $(W386)/VSD.386 $(W386)/VMPOLL.386 $(W386)/VDMAD.386 $(W386)/W32S.386 $(W386)/BLOCKDEV.386 $(W386)/INT13.386 tools/mkw3.py
 	python3 tools/mkw3.py $@ $(W386)/WIN386L.EXE WIN386=$(W386)/VMM.386 $(W386MODS)
 
 # VX1-VX2.COM: the WIN386 probes (tests/vxobs.sh; ARCHITECTURE.md 12)
-VXPROBES := $(DOS)/VX1.COM $(DOS)/VX2.COM $(DOS)/VX3.EXE $(DOS)/VX4.COM $(DOS)/VX5.EXE $(DOS)/VX6.COM $(DOS)/VX7.COM $(DOS)/VX8.EXE $(DOS)/VX11.EXE $(DOS)/VX12.COM $(DOS)/VX13.EXE $(DOS)/VX16.EXE $(DOS)/VX17.EXE $(DOS)/VX18.EXE $(DOS)/VX14.COM $(DOS)/VX15.COM $(DOS)/VX19.COM $(DOS)/MEMLOAD.EXE $(DOS)/MCBCHK.EXE $(DOS)/DOSST.EXE $(DOS)/DPMIPRB.COM $(DOS)/CWDPRB.COM $(DOS)/HRD.COM $(DOS)/VXT.386 $(DOS)/VXI.386 $(DOS)/VXP.386 $(DOS)/VXQ.386 $(DOS)/VXS.386 $(DOS)/VXC.386 $(DOS)/VXV.386 $(DOS)/SPK.COM $(DOS)/VXM.386 $(DOS)/VXMR.386 $(DOS)/VXW.386 $(DOS)/VXY.386 $(DOS)/VXB.386 $(DOS)/SBD.COM $(DOS)/VXH.386 $(DOS)/PGT.COM
+VXPROBES := $(DOS)/VX1.COM $(DOS)/VX2.COM $(DOS)/VX3.EXE $(DOS)/VX4.COM $(DOS)/VX5.EXE $(DOS)/VX6.COM $(DOS)/VX7.COM $(DOS)/VX8.EXE $(DOS)/VX11.EXE $(DOS)/VX12.COM $(DOS)/VX13.EXE $(DOS)/VX16.EXE $(DOS)/VX17.EXE $(DOS)/VX18.EXE $(DOS)/VX14.COM $(DOS)/VX15.COM $(DOS)/VX19.COM $(DOS)/VX21.COM $(DOS)/MEMLOAD.EXE $(DOS)/MCBCHK.EXE $(DOS)/DOSST.EXE $(DOS)/DPMIPRB.COM $(DOS)/CWDPRB.COM $(DOS)/HRD.COM $(DOS)/VXT.386 $(DOS)/VXI.386 $(DOS)/VXP.386 $(DOS)/VXK.386 $(DOS)/VXQ.386 $(DOS)/VXS.386 $(DOS)/VXC.386 $(DOS)/VXV.386 $(DOS)/SPK.COM $(DOS)/VXM.386 $(DOS)/VXMR.386 $(DOS)/VXW.386 $(DOS)/VXY.386 $(DOS)/VXB.386 $(DOS)/SBD.COM $(DOS)/VXH.386 $(DOS)/PGT.COM
 vxprobes: $(VXPROBES)
 dos: $(VXPROBES)
 $(B)/tests/vx3.o: tests/apps/vx3ref.h tests/apps/tklog.h
@@ -1521,6 +1529,13 @@ $(DOS)/VMTH.EXE: $(B)/tests/start.o $(B)/tests/vmth.o tests/apps/app.lnk
 vxprobes: $(DOS)/VMTH.EXE
 dos: $(DOS)/VMTH.EXE
 dos: $(DOS)/VMT1.EXE
+# VXK.386: the BLOCKDEV probe VxD (tests/vxd/vxk.asm)
+$(DOS)/VXK.386: tests/vxd/vxk.asm tests/vxd/vxk.lnk
+	@mkdir -p $(@D) $(B)/tests
+	$(NASM) -f obj -o $(B)/tests/vxk.o tests/vxd/vxk.asm
+	$(WLINK) @tests/vxd/vxk.lnk name $@ file $(B)/tests/vxk.o
+	$(NASM) -f obj -DFASTDISK -o $(B)/tests/vxkd.o tests/vxd/vxk.asm
+	$(WLINK) @tests/vxd/vxk.lnk name $(DOS)/VXKD.386 file $(B)/tests/vxkd.o
 # VXP.386: the probe VxD (tests/vxd/vxp.asm)
 $(DOS)/VXP.386: tests/vxd/vxp.asm tests/vxd/vxp.lnk
 	@mkdir -p $(@D) $(B)/tests

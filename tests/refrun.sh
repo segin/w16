@@ -21,6 +21,10 @@
 # which Windows goes on: another task stays), not at the time limit.
 # REFRUN_CYCLES: DOSBox's cycles= (default max; e.g. "fixed 10000" to time
 # a program by the emulated machine's speed alone)
+# REFRUN_HDIMG = a raw hard disk image (512-byte sectors, 63 per track, 16
+# heads) attached as BIOS disk 80h without a DOS drive (imgmount 2 -fs none;
+# implies REFRUN_X): INT 13h's own disk. REFRUN_COM1 = a host file that gets
+# COM1 (serial1=file; implies REFRUN_X): a probe VxD's lines.
 # REFRUN_X=1: run in DOSBox-X instead of DOSBox (its FPU keeps the status
 # flags); REFRUN_FPU=false then runs without a coprocessor.
 # Standard mode (/S) on a 386 or later runs KRNL386.EXE; KRNL286.EXE only
@@ -96,6 +100,18 @@ if [ -n "${REFRUN_FLOPPY:-}" ]; then
     cp "$REFRUN_FLOPPY" "$work/b.img"
 fi
 cputype=386
+hdimg= com1=
+if [ -n "${REFRUN_HDIMG:-}" ]; then
+    cp "$REFRUN_HDIMG" "$work/hd.img"
+    hdimg="imgmount 2 \"$work/hd.img\" -size 512,63,16,$(( $(stat -c %s "$REFRUN_HDIMG") / (512 * 63 * 16) )) -fs none"
+    REFRUN_X=1
+fi
+if [ -n "${REFRUN_COM1:-}" ]; then
+    rm -f "$REFRUN_COM1"
+    com1="[serial]
+serial1=file file:$REFRUN_COM1"
+    REFRUN_X=1
+fi
 if [ -n "${REFRUN_CPU:-}" ]; then
     REFRUN_X=1 cputype=$REFRUN_CPU
 fi
@@ -119,7 +135,9 @@ $xcpu
 nosound=true
 [speaker]
 pcspeaker=false
+$com1
 [autoexec]
+$hdimg
 mount c "$work/c"${REFRUN_DDRIVE:+
 mount d $work/d}${REFRUN_FLOPPY:+
 imgmount b "$work/b.img" -t floppy}

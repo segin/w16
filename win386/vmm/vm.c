@@ -546,6 +546,7 @@ void vm_destroy(struct vm *v)
         if (boost == v) boost = NULL;
     }
     crit_gone(v);
+    fpu_vm_gone(v);
     vxd_nest_drop(v);
     if (vm_focus == v) vm_focus = &sysvm;
     if (cwd_owner == v) cwd_owner = NULL;

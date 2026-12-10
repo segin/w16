@@ -1,0 +1,5 @@
+; wait for the shell (a test program) to end Windows: nothing typed
+sleep 45
+shot mid
+sleep 45
+shot end

@@ -120,6 +120,9 @@ ole/olesvr/             =build/dos/OLESVR.DLL olesvr
 win386/                 =build/win386/WIN386.EXE win386* k386* dosx* vsd vdmad memsvc vmprobe msvc* cvdos msquery
 # MS-DOS 4.00 (vendored, make msdos): the cases that boot it from a disk image
 msdos/                  cpuflags qemubox win386hdd
+win386/vxd/blockdev*     blockdev int13
+win386/vxd/int13*        int13
+win386/vmm/              sse
 win32s/                 -
 win32s/w32sys/          w32sys ver
 win32s/win32sexe/       w32sys

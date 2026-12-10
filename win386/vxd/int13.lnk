@@ -1,0 +1,5 @@
+# INT13.386: w16's INT13 module (win386/vxd), an LE VxD
+format windows vxd
+option quiet
+option nodefaultlibs
+export INT13_DDB.1

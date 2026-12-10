@@ -199,6 +199,8 @@ struct vm {
     char cwd[68];           /* its current drive and directory, "C:\X" (vm_dos_cwd) */
     struct dpmi_vm dp;      /* its DPMI host (dpmi.c) */
     struct nestf *nestblk;    /* its open Begin_Nest_Exec blocks, the innermost first (vxd.c) */
+    int fpu_ok;             /* fpu.c: fpu_area holds its coprocessor state */
+    u8 fpu_area[256];       /* fpu.c: FNSAVE's 108 bytes, then MXCSR and XMM0-7 */
 };
 
 extern struct w386_info *info;
@@ -219,6 +221,25 @@ void __cdecl lldt(u32 sel);
 void __cdecl ltr(u32 sel);
 void __cdecl to_realmode(u32 tramp_off);        /* does not return */
 u32 __cdecl get_cr0(void);
+u32 __cdecl cpuid_ok(void);
+u32 __cdecl cpuid1_edx(void);
+u32 __cdecl get_cr4(void);
+void __cdecl set_cr4(u32 v);
+void __cdecl set_cr0(u32 v);
+void __cdecl clts(void);
+void __cdecl fpu_sse_save(void *p);
+void __cdecl fpu_sse_load(void *p);
+void __cdecl fpu_fnsave(void *p);
+void __cdecl fpu_frstor(void *p);
+void __cdecl fpu_fninit(void);
+void __cdecl fpu_ldmxcsr(u32 v);
+/* fpu.c */
+void fpu_init(void);
+void fpu_switch(struct vm *n);
+int fpu_nm(void);
+void fpu_vm_gone(struct vm *v);
+int fpu_xm_v86_vector(void);
+void fpu_exit(void);
 u32 __cdecl get_cr2(void);
 u32 __cdecl get_cr3(void);
 void __cdecl set_cr3(u32);

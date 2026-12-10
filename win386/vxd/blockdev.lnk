@@ -1,0 +1,5 @@
+# BLOCKDEV.386: w16's BLOCKDEV module (win386/vxd), an LE VxD
+format windows vxd
+option quiet
+option nodefaultlibs
+export BLOCKDEV_DDB.1

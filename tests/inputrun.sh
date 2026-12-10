@@ -186,8 +186,16 @@ if [ -n "${INPUTRUN_HDD:-}" ]; then
     sed -i '/^\[autoexec\]/,$d' "$work/dosbox.conf"
     # DOSBox-X (dropin.sh -p CPU) as tests/w386run.sh; DOSBox 0.74 booted
     # it to "Disk read error" (w16's MBR reading the boot sector)
+    # INPUTRUN_HDD2=IMG: a second hard disk (BIOS 81h), raw, no DOS drive
+    # (512-byte sectors, 63 a track, 16 heads: tests/int13probe.sh)
+    hdd2=
+    if [ -n "${INPUTRUN_HDD2:-}" ]; then
+        cp "$INPUTRUN_HDD2" "$work/hdd2.img"
+        hdd2="imgmount 3 \"$work/hdd2.img\" -size 512,63,16,$(( $(stat -c %s "$INPUTRUN_HDD2") / (512 * 63 * 16) )) -fs none
+"
+    fi
     if grep -q '^quit warning' "$work/dosbox.conf"; then
-        printf '[autoexec]\nimgmount c "%s"\nboot c:\n' "$work/hdd.img" >> "$work/dosbox.conf"
+        printf '[autoexec]\nimgmount c "%s"\n%sboot c:\n' "$work/hdd.img" "$hdd2" >> "$work/dosbox.conf"
     else
         printf '[autoexec]\nimgmount 2 "%s" -size 512,63,16,130 -fs none\nboot -l c\n' "$work/hdd.img" >> "$work/dosbox.conf"
     fi

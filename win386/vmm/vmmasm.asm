@@ -34,6 +34,8 @@ segment _TEXT public align=16 class=CODE use32 flat
 global _vmm_entry, _resume, _outb, _inb, _outw, _inw, _lgdt, _lidt, _lldt, _ltr
 global _k_setjmp, _k_longjmp
 global _to_realmode, _get_cr0, _get_cr2, _get_cr3, _set_cr3, _hlt
+global _cpuid_ok, _cpuid1_edx, _get_cr4, _set_cr4, _set_cr0, _clts
+global _fpu_sse_save, _fpu_sse_load, _fpu_fnsave, _fpu_frstor, _fpu_fninit, _fpu_ldmxcsr
 extern _vmm_main, _trap
 
 ; The loader jumps here: 32-bit protected mode, paging on, CS = 08h of its
@@ -330,6 +332,93 @@ _set_cr3:
         mov eax, [esp+4]
         mov cr3, eax
         ret
+; ---- the coprocessor and SSE (fpu.c) ----
+        cpu katmai                      ; (CPUID, FXSAVE, LDMXCSR: called only when CPUID has them)
+; 1 if CPUID is there (EFLAGS.ID, bit 21, can be changed)
+_cpuid_ok:
+        pushfd
+        pop eax
+        mov ecx, eax
+        xor eax, 200000h
+        push eax
+        popfd
+        pushfd
+        pop eax
+        push ecx
+        popfd
+        xor eax, ecx
+        shr eax, 21
+        and eax, 1
+        ret
+; CPUID function 1's EDX (the feature flags); 0 if function 1 is not there
+_cpuid1_edx:
+        push ebx
+        xor eax, eax
+        cpuid
+        test eax, eax
+        jz .none
+        mov eax, 1
+        cpuid
+        mov eax, edx
+        pop ebx
+        ret
+.none:  xor eax, eax
+        pop ebx
+        ret
+_get_cr4:
+        mov eax, cr4
+        ret
+_set_cr4:
+        mov eax, [esp+4]
+        mov cr4, eax
+        ret
+_set_cr0:
+        mov eax, [esp+4]
+        mov cr0, eax
+        ret
+_clts:  clts
+        ret
+; SSE's own state at p: MXCSR, then XMM0-7 from p+16 (unaligned moves)
+_fpu_sse_save:
+        mov eax, [esp+4]
+        stmxcsr [eax]
+        movups [eax+16], xmm0
+        movups [eax+32], xmm1
+        movups [eax+48], xmm2
+        movups [eax+64], xmm3
+        movups [eax+80], xmm4
+        movups [eax+96], xmm5
+        movups [eax+112], xmm6
+        movups [eax+128], xmm7
+        ret
+_fpu_sse_load:
+        mov eax, [esp+4]
+        ldmxcsr [eax]
+        movups xmm0, [eax+16]
+        movups xmm1, [eax+32]
+        movups xmm2, [eax+48]
+        movups xmm3, [eax+64]
+        movups xmm4, [eax+80]
+        movups xmm5, [eax+96]
+        movups xmm6, [eax+112]
+        movups xmm7, [eax+128]
+        ret
+_fpu_fnsave:
+        mov eax, [esp+4]
+        fnsave [eax]
+        fwait
+        ret
+_fpu_frstor:
+        mov eax, [esp+4]
+        frstor [eax]
+        ret
+_fpu_fninit:
+        fninit
+        ret
+_fpu_ldmxcsr:
+        ldmxcsr [esp+4]
+        ret
+        cpu 386
 _hlt:   sti
         hlt
         cli

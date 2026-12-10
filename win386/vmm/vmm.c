@@ -258,6 +258,7 @@ void fatal(const char *fmt, ...)
         info->ret_ss = info->v86_ss;    /* pm_go's own frame */
         info->ret_sp = info->v86_sp;
         pic_init(info->pic1_base, info->pic2_base);
+        fpu_exit();
         to_realmode(info->rm_tramp);
     }
     for (;;) hlt();
@@ -952,6 +953,7 @@ static void exit_windows(struct cregs *r)
     info->ret_ss = (u16)r->ss;
     info->ret_sp = (u16)r->esp;
     if (!vpicd) pic_init(info->pic1_base, info->pic2_base);    /* else VPICD did, at Sys_Critical_Exit */
+    fpu_exit();
     to_realmode(info->rm_tramp);
 }
 
@@ -1083,6 +1085,7 @@ void vmm_switch(struct vm *n)
     if (k_setjmp(o->kjb)) return;       /* back in o: its globals are in place */
     vm_inst_out(o);
     cur_vm = n;
+    fpu_switch(n);
     pdir()[0] = n->ptab_phys | 7;
     flush_tlb();
     dpmi_vm_in(n);
@@ -1320,6 +1323,10 @@ void __cdecl trap(struct tframe *f)
     u32 vec = f->vec;
     u8 *op;
 
+    /* the coprocessor's state of another VM still loaded (fpu.c): the
+     * instruction goes on with this VM's */
+    if (vec == 7 && fpu_nm()) return;
+
     if (!(f->eflags & EFL_VM) && !(f->cs & 3)) {
         if (vec >= IRQ_BASE && vec < IRQ_BASE + 16) {
             /* an outside VxD's own code with interrupts on (its STI: the
@@ -1498,6 +1505,8 @@ void __cdecl trap(struct tframe *f)
                 ;                       /* a device's handler (Hook_V86_Fault) */
             else if (vec == 14 && cur_vm != &sysvm) vm_crashed(r);
             else if (vec == 14) panic("V86 page fault at %x:%x cr2 %x", r->cs, r->eip, get_cr2());
+            else if (vec == 19)
+                v86_reflect(r, fpu_xm_v86_vector());    /* #XM: not the BIOS's INT 13h (fpu.c) */
             else
             v86_reflect(r, vec);
         } else if (vec == 14 && pager_fault(get_cr2()))
@@ -1592,6 +1601,7 @@ void __cdecl vmm_main(struct w386_info *inf)
     lldt(SEL_LDT);
     /* the 8259s are VPICD's (it moves them to 50h/58h at Sys_Critical_Init) */
     vm_sys_init();
+    fpu_init();
     dpmi_init();
     pager_init();
     vxd_init();
