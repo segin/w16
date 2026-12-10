@@ -56,6 +56,11 @@ else
     python3 -I "$root/tests/scripts/iniset.py" "$base/$wdir/SYSTEM.INI" \
         'boot:drivers=mmsystem.dll winmm16.dll'
 fi
+# W32ALL_COPY="SRC=DEST ...": files over the Windows directory's (DEST
+# under it; e.g. a reference USER.EXE to see whose fault a hang is)
+for f in ${W32ALL_COPY:-}; do
+    cp "${f%%=*}" "$base/$wdir/${f#*=}"
+done
 for kv in ${W32ALL_SYSINI:-}; do
     python3 -I "$root/tests/scripts/iniset.py" "$base/$wdir/SYSTEM.INI" "$kv"
 done

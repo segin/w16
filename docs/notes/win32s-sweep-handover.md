@@ -58,8 +58,15 @@ function in OpenWatcom's NT import libraries once, with zeroed arguments
   - the printing API (StartDoc ... AbortDoc, over the escapes) and
     CreateRoundRectRgn, which were generated stubs returning 0.
 - **DefDlgProcA:** still hangs on w16's tree, with a GP fault in 16-bit code
-  at DBF:606C, ES 0. DefDlgProc(0) itself now matches 3.1, so the fault
-  is in what Win32s does around it (it does not use the dispatchers).
+  at DBF:606C, ES 0, right after W32ALL's log write.
+  - It still hangs with 3.1's KRNL386, USER and GDI copied into the tree
+    (`W32ALL_COPY`), so the difference is w16's 386 Enhanced mode: the VMM
+    or the W32S device.
+  - On 3.1, VXY in front of W32S.386 (`VXYFaults`, skipping the VMM's own
+    I/O traps at 0157h) sees no fault at all during the call.
+  - So some value the device or the VMM gives Win32s's 16-bit code is
+    different. Next: the registers at that point on both systems
+    (gdbtrace `--break`).
 - **Dispatcher map:** `docs/notes/win32s16-dispatch.md` has the 98 indices
   traced on 3.1, with the 16-bit calls each makes.
 
