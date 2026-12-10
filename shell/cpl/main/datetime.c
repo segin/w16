@@ -13,21 +13,28 @@
  * - The time ticks every second; a field with the focus keeps what is
  *   typed into it. The arrows (cpArrow) step the field that had the focus
  *   last in their group, one at a time, wrapping (the day 15 -> 17 with two
- *   clicks, the hour 5 -> 3 with one up and three down); the time keeps
- *   ticking from the time set.
- * - OK sets the DOS date (and time); Cancel changes nothing.
- * UNVERIFIED (DOSBox-X keeps its clock with the host's and drops DOS time
- * changes, so 3.1's handling of typed times could not be seen): w16 takes a
- * typed field when it loses the focus (and on OK), a value out of range
- * puts the old one back; the years 80-99 are 1980-1999 and 00-79 2000-
- * 2079; the AM/PM list's arrows toggle it; with iTime=1 the list is hidden;
- * no WM_TIMECHANGE is sent.
+ *   clicks, the hour 5 -> 3 with one up and three down).
+ * - Observed under QEMU (DOSBox-X keeps its clock with the host's and drops
+ *   DOS time changes): a field's value, typed or stepped, goes to the DOS
+ *   clock as the field loses the focus (an hour typed and left: the clock
+ *   at once at 7:20 with the dialog still open; a day stepped: the date
+ *   changed only when the hour field took the focus; an hour stepped and
+ *   not left: the clock unchanged); OK takes the field with the focus;
+ *   Cancel puts the date back and the time it started with plus the time
+ *   that has passed (10:20:30, 10 seconds later 10:20:40).
+ * UNVERIFIED: a value out of range (w16 shows the old one again); the years
+ * 80-99 are 1980-1999 and 00-79 2000-2079; the AM/PM list's arrows toggle
+ * it; with iTime=1 the list is hidden; no WM_TIMECHANGE is sent.
  */
 #include "maincpl.h"
 
 static INTL_SHORT fmt;
 static int dy, dm, dd;          /* the date shown */
-static long toff;               /* the time shown minus the clock's, seconds */
+static long toff;               /* the time shown minus the clock's, seconds
+                                   (arrow steps not yet set) */
+static int y0, m0, d0;          /* the date at the start, for Cancel */
+static BOOL closing;            /* OK or Cancel done: the focus leaving a
+                                   field as the dialog goes sets nothing */
 static int last_date, last_time;
 static int date_ids[3];         /* the fields' ids by part: day, month, year */
 
@@ -95,6 +102,22 @@ static void set_shown(int h, int m, int s)
     toff = (h * 3600L + m * 60L + s) - now_secs();
 }
 
+/* the shown time or date into the DOS clock */
+static long moved;              /* seconds the committed changes moved the clock */
+
+static void commit_time(void)
+{
+    long s = shown_secs();
+    dos_settime((WORD)(((s / 3600) << 8) | (s / 60 % 60)), (WORD)((s % 60) << 8));
+    moved += toff;
+    toff = 0;
+}
+
+static void commit_date(void)
+{
+    dos_setdate((WORD)dy, (WORD)((dm << 8) | dd));
+}
+
 static int wrap(int v, int lo, int hi)
 {
     if (v < lo)
@@ -128,6 +151,8 @@ static void take_field(HWND dlg, int id)
     long s = shown_secs();
     int h = (int)(s / 3600), m = (int)(s / 60 % 60), sec = (int)(s % 60);
     BOOL ok = field_val(dlg, id, &v);
+    if (closing)
+        return;
     if (id == date_ids[0]) {
         if (ok && v >= 1 && v <= days_in(dy, dm))
             dd = v;
@@ -152,10 +177,13 @@ static void take_field(HWND dlg, int id)
         if (ok && v <= 59)
             set_shown(h, m, v);
     }
-    if (id == date_ids[0] || id == date_ids[1] || id == date_ids[2])
+    if (id == date_ids[0] || id == date_ids[1] || id == date_ids[2]) {
+        commit_date();
         show_date(dlg);
-    else
+    } else {
+        commit_time();
         show_time(dlg, TRUE);
+    }
 }
 
 static void step_date(HWND dlg, int d)
@@ -256,10 +284,12 @@ static void init(HWND dlg)
     DWORD v = dos_date();
     int i;
     intl_read(&fmt);
-    dy = HIWORD(v);
-    dm = HIBYTE(LOWORD(v));
-    dd = LOBYTE(LOWORD(v));
+    dy = y0 = HIWORD(v);
+    dm = m0 = HIBYTE(LOWORD(v));
+    dd = d0 = LOBYTE(LOWORD(v));
     toff = 0;
+    moved = 0;
+    closing = FALSE;
     /* the fields by the short date's order */
     switch (fmt.iDate) {
     case 1:
@@ -297,16 +327,29 @@ static void init(HWND dlg)
     SendDlgItemMessage(dlg, IDC_DT_F1, EM_SETSEL, 0, MAKELPARAM(0, -1));
 }
 
+/* OK: the field with the focus (the others were set as they lost it) */
 static void apply(HWND dlg)
 {
     HWND f = GetFocus();
     int id = f ? GetDlgCtrlID(f) : 0;
-    long s;
     if (is_date(id) || is_time(id))
         take_field(dlg, id);
-    s = shown_secs();
-    dos_setdate((WORD)dy, (WORD)((dm << 8) | dd));
-    dos_settime((WORD)(((s / 3600) << 8) | (s / 60 % 60)), (WORD)((s % 60) << 8));
+    else if (id == IDC_DT_AMPM)
+        commit_time();
+}
+
+/* Cancel: the date as it was, the clock moved back by what the dialog
+   moved it (observed: 7:20:40 after the hour 10 had been typed as 7 gave
+   10:20:40, the hundredths kept) */
+static void restore(void)
+{
+    DWORD t = dos_time();
+    long s = (HIBYTE(HIWORD(t)) * 3600L + LOBYTE(HIWORD(t)) * 60L + HIBYTE(LOWORD(t)) - moved)
+             % 86400L;
+    if (s < 0)
+        s += 86400L;
+    dos_setdate((WORD)y0, (WORD)((m0 << 8) | d0));
+    dos_settime((WORD)(((s / 3600) << 8) | (s / 60 % 60)), (WORD)(((s % 60) << 8) | LOBYTE(LOWORD(t))));
 }
 
 BOOL FAR PASCAL __loadds DateTimeProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
@@ -337,6 +380,10 @@ BOOL FAR PASCAL __loadds DateTimeProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
         int id = (int)wp;
         if (is_date(id) || is_time(id)) {
             if (HIWORD(lp) == EN_SETFOCUS) {
+                /* the text selected, so that typing replaces it (3.1's
+                   fields all show theirs selected; multiline edits are not
+                   selected by the dialog's Tab) */
+                SendMessage((HWND)LOWORD(lp), EM_SETSEL, 0, MAKELPARAM(0, -1));
                 if (is_date(id))
                     last_date = id;
                 else
@@ -349,6 +396,8 @@ BOOL FAR PASCAL __loadds DateTimeProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
         case IDC_DT_AMPM:
             if (HIWORD(lp) == LBN_SETFOCUS)
                 last_time = IDC_DT_AMPM;
+            else if (HIWORD(lp) == LBN_KILLFOCUS && !closing)
+                commit_time();
             else if (HIWORD(lp) == LBN_SELCHANGE) {
                 long s = shown_secs();
                 int h = (int)(s / 3600);
@@ -359,9 +408,12 @@ BOOL FAR PASCAL __loadds DateTimeProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
             return TRUE;
         case IDOK:
             apply(dlg);
+            closing = TRUE;
             EndDialog(dlg, IDOK);
             return TRUE;
         case IDCANCEL:
+            closing = TRUE;
+            restore();
             EndDialog(dlg, IDCANCEL);
             return TRUE;
         case IDC_HELP:

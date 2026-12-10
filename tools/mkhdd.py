@@ -91,7 +91,10 @@ def main():
             mtools('mcopy', '-i', img, '-s', src, '::' + dest, img=img)
         else:
             dest = dest or os.path.basename(src).upper()
-            mtools('mcopy', '-i', img, src, '::' + dest, img=img)
+            # (-D o: a file given after a directory replaces the
+            # directory's copy, as "MAIN.CPL=WINDOWS/SYSTEM/MAIN.CPL" after
+            # the reference's WINDOWS; mtools would otherwise ask)
+            mtools('mcopy', '-D', 'o', '-i', img, src, '::' + dest, img=img)
 
 
 if __name__ == '__main__':
