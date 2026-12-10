@@ -80,7 +80,7 @@ static void put_global(OUT FAR *o, HGLOBAL h)
 
 static void put_fmtname(OUT FAR *o, WORD cf)
 {
-    char b[80];
+    char b[256];                        /* (an atom's longest) */
     if (cf >= 0xC000 && GetClipboardFormatName(cf, b, sizeof b)) {
         put_dw(o, 0);
         put_str(o, b);
@@ -155,12 +155,16 @@ void pres_save_body(void FAR *out, LPOBJ ob, BOOL with_class)
             DWORD n;
             HGLOBAL h;
             RECT r;
-            GetObject(ob->hpres, sizeof bm, &bm);
+            if (!GetObject(ob->hpres, sizeof bm, &bm)) {
+                o->err = TRUE;
+                break;
+            }
             n = (DWORD)bm.bmWidthBytes * bm.bmHeight * bm.bmPlanes;
             /* the bits first: without them nothing is written (a record
-               that promises bits it lacks would spoil the stream) */
-            h = GlobalAlloc(GMEM_MOVEABLE, n ? n : 1);
-            if (!h) {
+               that promises bits it lacks would spoil the stream); only
+               counting (OleQuerySize), no copy is made */
+            h = o->s ? GlobalAlloc(GMEM_MOVEABLE, n ? n : 1) : (HGLOBAL)0;
+            if (o->s && !h) {
                 o->err = TRUE;
                 break;
             }
@@ -171,7 +175,9 @@ void pres_save_body(void FAR *out, LPOBJ ob, BOOL with_class)
             put_dw(o, r.bottom);
             put_dw(o, n + 10);
             put(o, &bm, 10);
-            {
+            if (!h)
+                o->n += n;
+            else {
                 void FAR *p = GlobalLock(h);
                 GetBitmapBits(ob->hpres, n, p);
                 put(o, p, n);
@@ -402,6 +408,10 @@ static void load_body(IN FAR *i, LPOBJ ob, LPCSTR cls)
         WORD cf = get_fmt(i);
         DWORD n = get_dw(i);
         HGLOBAL h = get_global(i, n);
+        /* a metafile, bitmap or palette has a record of its own above: as
+           a generic one its bytes would be taken for a GDI handle */
+        if (cf == CF_METAFILEPICT || cf == CF_BITMAP || cf == CF_PALETTE)
+            i->err = TRUE;
         if (i->err) {
             gfree(h);
             return;

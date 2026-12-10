@@ -158,6 +158,12 @@ static void take_picture(LPOBJ o, OLEOPT_RENDER r, OLECLIPFORMAT f)
            links, WR16, WR30, from SNAP's DIBs with 0; UNVERIFIED: how it
            comes by it) */
         BITMAPINFOHEADER FAR *b = (BITMAPINFOHEADER FAR *)GlobalLock(h);
+        if (b && b->biSize < sizeof(BITMAPINFOHEADER)) {
+            /* an OS/2 BITMAPCOREHEADER (12 bytes) has no resolution: its
+               bytes there are colours */
+            GlobalUnlock(h);
+            b = NULL;
+        }
         if (b) {
             HDC dc = GetDC(NULL);
             if (!b->biXPelsPerMeter)

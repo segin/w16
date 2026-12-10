@@ -52,6 +52,12 @@ BOOL dde_register(HINSTANCE inst)
     return RegisterClass(&wc);
 }
 
+void dde_unregister(HINSTANCE inst)
+{
+    UnregisterClass(SRVR_CLASS, inst);
+    UnregisterClass(DOC_CLASS, inst);
+}
+
 static HWND make_window(LPOBJ o, BOOL doc)
 {
     HWND w = CreateWindow(doc ? DOC_CLASS : SRVR_CLASS, doc ? "Window Name" : "",
@@ -76,16 +82,20 @@ static HWND initiate(HWND w, LPCSTR app, LPCSTR topic)
 {
     ATOM a = GlobalAddAtom(app), t = GlobalAddAtom(topic);
     HWND r;
+    /* the library's data is every task's: a task answering this broadcast
+       may initiate a conversation of its own through OLECLI meanwhile
+       (SendMessage nests), so the outer one's state is kept */
+    HWND prev_i = g_initiating, prev_a = g_answer;
     g_initiating = w;
     g_answer = NULL;
     SendMessage((HWND)-1, WM_DDE_INITIATE, (WPARAM)w, MAKELONG(a, t));
-    g_initiating = NULL;
+    r = g_answer;
+    g_initiating = prev_i;
+    g_answer = prev_a;
     if (a)
         GlobalDeleteAtom(a);
     if (t)
         GlobalDeleteAtom(t);
-    r = g_answer;
-    g_answer = NULL;
     return r;
 }
 
@@ -331,6 +341,20 @@ static HINSTANCE launch(LPOBJ o, LPCSTR file, WORD show)
     lstrcpy(tail, " -Embedding ");
     if (file)
         lstrcat(tail, file);
+    /* a file name that does not fit in those 32 bytes (more than 21
+       characters) would be cut: then the length byte is the real length
+       (at most 126, DOS's) and a CR ends the tail (UNVERIFIED what 3.1's
+       OLECLI does there) */
+    {
+        WORD n = slen(tail) - 1;
+        if (n > 32) {
+            if (n > 126)
+                n = 126;
+            tail[0] = (char)n;
+            tail[1 + n] = '\r';
+            tail[2 + n] = 0;
+        }
+    }
     showw[0] = 2;
     showw[1] = show;
     pb.env = 0;
@@ -350,21 +374,46 @@ static HINSTANCE launch(LPOBJ o, LPCSTR file, WORD show)
    at once on the reference install) */
 static HWND initiate_retry(HWND w, LPCSTR app, LPCSTR topic, HINSTANCE inst)
 {
-    DWORD end = GetTickCount() + 30000L;
+    DWORD end = GetTickCount() + 30000L, next = 0;
     HWND r;
     MSG msg;
     for (;;) {
-        r = initiate(w, app, topic);
-        if (r || (long)(GetTickCount() - end) >= 0)
-            return r;
+        /* a broadcast every 100 ms, not on every pass (each one goes to
+           every top-level window) */
+        if ((long)(GetTickCount() - next) >= 0) {
+            r = initiate(w, app, topic);
+            if (r)
+                return r;
+            next = GetTickCount() + 100;
+        }
+        if ((long)(GetTickCount() - end) >= 0)
+            return NULL;
         if (inst && !GetModuleUsage(inst))
             return NULL;
         if (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_QUIT) {
+                /* the client's: back in its queue, and no server */
+                PostQuitMessage((int)msg.wParam);
+                return NULL;
+            }
             TranslateMessage(&msg);
             DispatchMessage(&msg);
         } else
             Yield();
     }
+}
+
+/* the current step's operation (ST_NONE: none) */
+static WORD cur_op(LPOBJ o)
+{
+    STEP FAR *s;
+    WORD op;
+    if (!o->hsteps || o->cur >= o->nsteps)
+        return ST_NONE;
+    s = steps(o);
+    op = s[o->cur].op;
+    GlobalUnlock(o->hsteps);
+    return op;
 }
 
 /* ---- running the steps ---- */
@@ -622,7 +671,14 @@ static int step_do(LPOBJ o, STEP FAR *s, OLESTATUS FAR *err)
             return R_NEXT;
         }
         o->wait = W_TERM;
-        PostMessage(o->hsrvdoc, WM_DDE_TERMINATE, (WPARAM)o->hdoc, 0);
+        if (!PostMessage(o->hsrvdoc, WM_DDE_TERMINATE, (WPARAM)o->hdoc, 0)) {
+            /* no answer will come: the conversation is over here */
+            o->wait = W_NONE;
+            kill_window(&o->hdoc);
+            o->hsrvdoc = NULL;
+            o->open = FALSE;
+            return R_NEXT;
+        }
         return R_WAIT;
 
     case ST_WAIT_DOCTERM:
@@ -640,7 +696,12 @@ static int step_do(LPOBJ o, STEP FAR *s, OLESTATUS FAR *err)
             return R_NEXT;
         }
         o->wait = W_TERM;
-        PostMessage(o->hsrvsys, WM_DDE_TERMINATE, (WPARAM)o->hsys, 0);
+        if (!PostMessage(o->hsrvsys, WM_DDE_TERMINATE, (WPARAM)o->hsys, 0)) {
+            o->wait = W_NONE;           /* no answer will come */
+            kill_window(&o->hsys);
+            o->hsrvsys = NULL;
+            return R_NEXT;
+        }
         return R_WAIT;
 
     case ST_MAYBE_TERMINATE:
@@ -730,6 +791,27 @@ static int step_do(LPOBJ o, STEP FAR *s, OLESTATUS FAR *err)
     return R_NEXT;
 }
 
+/* an operation that waited is over: OLE_RELEASE, then the object goes
+   if it was an OleDelete/OleRelease (also when the operation failed: the
+   object was left on its document, and OleRevokeClientDoc then refused
+   with OLE_ERROR_NOT_EMPTY). What the operation was for is decided
+   before the callback: one the client starts from it (an OleDelete, say)
+   runs on its own. */
+static void release_done(LPOBJ o)
+{
+    BOOL fa = o->free_after;
+    o->free_after = FALSE;
+    o->busy = FALSE;
+    callback(o, OLE_RELEASE);
+    if (o->dead)
+        return;
+    if (fa && !o->busy) {
+        dde_close_all(o);
+        obj_free(o);
+    } else if (fa)
+        o->free_after = TRUE;
+}
+
 /* Run steps until one waits (OLE_WAIT_FOR_RELEASE) or all are done
    (OLE_OK, or the error). from_api: the steps started in an API call (the
    call returns the status; no OLE_RELEASE if nothing had to wait). */
@@ -738,35 +820,31 @@ static OLESTATUS run(LPOBJ o, BOOL from_api)
     OLESTATUS err = OLE_OK;
     for (;;) {
         STEP FAR *s;
+        STEP st;
         int r;
         if (o->cur >= o->nsteps) {
             o->nsteps = o->cur = 0;
             o->wait = W_NONE;
-            if (o->busy) {
-                /* what the operation was for is decided before the
-                   callback: one the client starts from it (an OleDelete,
-                   say) runs on its own */
-                BOOL fa = o->free_after;
-                o->free_after = FALSE;
-                o->busy = FALSE;
-                callback(o, OLE_RELEASE);
-                if (o->dead)
-                    return OLE_OK;
-                if (fa && !o->busy) {
-                    dde_close_all(o);
-                    obj_free(o);
-                } else if (fa)
-                    o->free_after = TRUE;
-            }
+            if (o->busy)
+                release_done(o);
             return OLE_OK;
         }
+        /* the step runs from a copy, the array unlocked: it may grow the
+           array (insert_next: GlobalReAlloc), send messages and call the
+           client; only its data comes back (POKE, ADVISE) */
         s = steps(o);
+        st = s[o->cur];
+        GlobalUnlock(o->hsteps);
         TRACE(("step %d/%d op %d arg %d launched_now %d open %d", o->cur, o->nsteps,
-               s[o->cur].op, s[o->cur].arg, o->launched_now, o->open));
-        r = step_do(o, &s[o->cur], &err);
+               st.op, st.arg, o->launched_now, o->open));
+        r = step_do(o, &st, &err);
         if (o->dead)                    /* freed from a callback */
             return OLE_OK;
-        GlobalUnlock(o->hsteps);
+        if (o->hsteps && o->cur < o->nsteps) {
+            s = steps(o);
+            s[o->cur].data = st.data;
+            GlobalUnlock(o->hsteps);
+        }
         if (r == R_WAIT) {
             if (!o->busy) {
                 o->busy = TRUE;
@@ -775,13 +853,16 @@ static OLESTATUS run(LPOBJ o, BOOL from_api)
             return OLE_WAIT_FOR_RELEASE;
         }
         if (r == R_FAIL) {
+            BOOL was_busy = o->busy;
             o->rel_error = err;
             clear_steps(o);
             o->wait = W_NONE;
-            if (o->busy) {
-                o->busy = FALSE;
-                callback(o, OLE_RELEASE);
-            }
+            /* (one that failed without waiting: the caller, finish(),
+               frees the object itself) */
+            if (was_busy)
+                release_done(o);
+            else
+                o->free_after = FALSE;
             return from_api ? err : OLE_OK;
         }
         o->cur++;
@@ -805,10 +886,8 @@ static void step_fail(LPOBJ o, OLESTATUS e)
     o->rel_error = e;
     clear_steps(o);
     o->wait = W_NONE;
-    if (o->busy) {
-        o->busy = FALSE;
-        callback(o, OLE_RELEASE);
-    }
+    if (o->busy)
+        release_done(o);
 }
 
 /* ---- incoming ---- */
@@ -818,7 +897,7 @@ static void take_data(LPOBJ o, HGLOBAL h, ATOM item, BOOL FAR *saved, BOOL FAR *
 {
     DDEDATA FAR *d = (DDEDATA FAR *)GlobalLock(h);
     WORD flags, cf;
-    char name[64];
+    char name[256];                     /* (an atom's longest) */
     BOOL release, ackreq;
     DWORD size = GlobalSize(h);
     *saved = *closed = FALSE;
@@ -865,7 +944,7 @@ static void take_data(LPOBJ o, HGLOBAL h, ATOM item, BOOL FAR *saved, BOOL FAR *
             GlobalFree(h);
         callback(o, OLE_RENAMED);
     } else {
-        HANDLE ph = *(HANDLE FAR *)((BYTE FAR *)d + 4);
+        HANDLE ph = size >= sizeof(HANDLE) ? *(HANDLE FAR *)((BYTE FAR *)d + 4) : (HANDLE)0;
         HANDLE keep;
         if (cf == CF_METAFILEPICT || cf == CF_BITMAP || cf == CF_PALETTE) {
             /* always a copy: the server's blocks belong to its task and go
@@ -962,9 +1041,10 @@ static void on_ack(LPOBJ o, HWND w, HWND from, LPARAM lp)
     case ST_POKE:
         if (hi)
             GlobalDeleteAtom(hi);
-        /* fRelease was not set: the poked data is ours to free */
+        /* fRelease was not set: the poked data is ours to free, with the
+           picture (bitmap, palette, metafile) copied into it */
         if (s[o->cur].data) {
-            GlobalFree(s[o->cur].data);
+            poke_free(s[o->cur].fmt, s[o->cur].data);
             s[o->cur].data = NULL;
         }
         break;
@@ -1005,11 +1085,13 @@ static void on_data(LPOBJ o, HWND w, HWND from, LPARAM lp)
     cf = d->cfFormat;
     GlobalUnlock(h);
     response = (flags & 0x1000) != 0;
-    if (flags & 0x8000)                 /* fAckReq */
-        PostMessage(from, WM_DDE_ACK, (WPARAM)w, MAKELONG(0x8000, item));
+    /* the data first: the ACK gives the item atom back to the server,
+       which may delete it; an ACK that cannot be posted leaves it ours */
     take_data(o, h, item, &saved, &closed);
-    if (!(flags & 0x8000) && item)
-        GlobalDeleteAtom(item);
+    if (!(flags & 0x8000) ||            /* fAckReq */
+        !PostMessage(from, WM_DDE_ACK, (WPARAM)w, MAKELONG(0x8000, item)))
+        if (item)
+            GlobalDeleteAtom(item);
     if (o->dead)                        /* deleted on OLE_RENAMED */
         return;
     if (response && o->wait == W_DATA) {
@@ -1097,6 +1179,11 @@ static void on_terminate(LPOBJ o, HWND w, HWND from)
         o->hsrvsys = NULL;
         if (o->wait == W_TERM || o->wait == W_SYSTERM)
             step_next(o);
+        else if (o->wait != W_NONE && cur_op(o) == ST_SYS_EXEC)
+            /* the server went while a command on this conversation waited
+               for its ACK (it crashed or quit): the operation fails
+               instead of staying busy */
+            step_fail(o, OLE_ERROR_TERMINATE);
     } else
         PostMessage(from, WM_DDE_TERMINATE, (WPARAM)w, 0);
 }
@@ -1171,9 +1258,12 @@ BOOL OLEAPI VisEnum(HWND w, LPARAM lp)
 /* OLECLI.954: a visible top-level window of the task, or NULL */
 HWND OLEAPI GetTaskVisibleWindow(HTASK t)
 {
+    HWND prev = g_vis, r;               /* (shared data: kept, as initiate's) */
     g_vis = NULL;
     EnumTaskWindows(t, (WNDENUMPROC)VisEnum, 0);
-    return g_vis;
+    r = g_vis;
+    g_vis = prev;
+    return r;
 }
 
 BOOL server_visible(LPOBJ o)

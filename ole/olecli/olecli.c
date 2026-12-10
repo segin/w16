@@ -120,8 +120,11 @@ OLESTATUS OLEAPI OleRevokeClientDoc(LHCLIENTDOC lh)
     gfree(d->hclass);
     gfree(d->hname);
     d->magic = 0;
-    GlobalUnlock(d->hself);
-    GlobalFree(d->hself);
+    {
+        HGLOBAL h = d->hself;   /* (d lives in it) */
+        GlobalUnlock(h);
+        GlobalFree(h);
+    }
     return OLE_OK;
 }
 
@@ -134,8 +137,25 @@ OLESTATUS OLEAPI OleRenameClientDoc(LHCLIENTDOC lh, LPCSTR name)
         return OLE_ERROR_HANDLE;
     if (!name || !*name)
         return OLE_ERROR_NAME;
-    gfree(d->hname);
-    d->hname = gstr_new(name);
+    {
+        HGLOBAL h = gstr_new(name);
+        LPOBJ o;
+        if (!h)
+            return OLE_ERROR_MEMORY;
+        gfree(d->hname);
+        d->hname = h;
+        /* a closed embedded object's topic names its document: it is
+           made again, as ObjRename does (an open one keeps its
+           conversation's) */
+        for (o = d->first; o; o = o->next)
+            if (o->type == OT_EMBEDDED && !o->open) {
+                HGLOBAL t = obj_embedded_topic(o);
+                if (t) {
+                    gfree(o->htopic);
+                    o->htopic = t;
+                }
+            }
+    }
     return OLE_OK;
 }
 
@@ -363,7 +383,11 @@ OLESTATUS OLEAPI OleCopyFromLink(LPOLEOBJECT p, LPCSTR protocol, LPOLECLIENT c,
                                  LHCLIENTDOC lh, LPCSTR name, LPOLEOBJECT FAR *out)
 {
     VALID(p);
-    (void)protocol;
+    /* as OleLoadFromStream checks its own (UNVERIFIED that 3.1 refuses a
+       NULL or "Static" one here): the copy of a link is an embedded
+       object, StdFileEditing's */
+    if (!protocol || lstrcmp(protocol, "StdFileEditing"))
+        return OLE_ERROR_PROTOCOL;
     return o->lpvtbl->CopyFromLink(p, c, lh, name, out);
 }
 

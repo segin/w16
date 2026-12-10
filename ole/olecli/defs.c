@@ -24,6 +24,13 @@ int __cdecl __far olecli_init(HINSTANCE inst)
     return dde_register(inst);
 }
 
+/* WEP: the library's global window classes go with it (registered again
+   at the next load, their procedure would be gone) */
+void __cdecl __far olecli_exit(void)
+{
+    dde_unregister(g_inst);
+}
+
 /* ---- default handler functions ---- */
 
 OLESTATUS OLEAPI DefCreate(LPCSTR protocol, LPOLECLIENT c, LPCSTR cls, LHCLIENTDOC lh,
@@ -82,7 +89,7 @@ OLESTATUS OLEAPI DefLoadFromStream(LPOLESTREAM s, LPCSTR protocol, LPOLECLIENT c
                                    LHCLIENTDOC lh, LPCSTR name, LPOLEOBJECT FAR *out,
                                    LONG type, ATOM cls, OLECLIPFORMAT f)
 {
-    char cn[128];
+    char cn[256];
     LPDOC d = doc_check(lh);
     (void)protocol;
     (void)f;

@@ -259,6 +259,7 @@ void dde_close_all(LPOBJ o);
 void dde_set_arg(LPOBJ o, WORD i, WORD arg);
 BOOL file_exists(LPCSTR f);
 BOOL dde_register(HINSTANCE inst);
+void dde_unregister(HINSTANCE inst);
 HGLOBAL dde_exec_str(LPCSTR cmd, LPCSTR a, LPCSTR b);
 HGLOBAL dde_exec_str3(LPCSTR cmd, LPCSTR a, LPCSTR b, LPCSTR c);
 OLESTATUS dde_lock(LPOBJ o, LHSERVER FAR *lh);

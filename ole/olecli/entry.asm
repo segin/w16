@@ -20,6 +20,7 @@ segment _NULL
 
 extern LOCALINIT                        ; KERNEL.4
 extern _olecli_init                     ; int __cdecl far olecli_init(WORD hinst)
+extern _olecli_exit                     ; void __cdecl far olecli_exit(void)
 
 segment ENTRY_TEXT public align=16 class=CODE use16
 
@@ -50,6 +51,16 @@ olecli_libentry:
 ; WEP (resident, ordinal 1)
 global WEP
 WEP:
+        ; (at Windows' end, WEP_SYSTEM_EXIT = 1, the classes go anyway)
+        mov bx, sp
+        cmp word [ss:bx + 4], 1
+        je .out
+        push ds
+        mov ax, DGROUP
+        mov ds, ax
+        call far _olecli_exit
+        pop ds
+.out:
         mov ax, 1
         retf 2
 

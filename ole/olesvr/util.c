@@ -44,11 +44,24 @@ void mem_free(void FARP *p)
    inherit), in a global block when it does not fit there. */
 char FARP *tmp_dup(const char FARP *s)
 {
-    DWORD n = (DWORD)str_len(s) + 1;
+    return tmp_dup_n(s, STR_MAX);
+}
+
+/* the same for a string in a block of max bytes: one with no NUL in its
+   block is refused (a client's unterminated WM_DDE_EXECUTE would be read
+   past the block's end) */
+char FARP *tmp_dup_n(const char FARP *s, DWORD max)
+{
+    DWORD n = 0;
     HLOCAL h;
     char FARP *d;
-    if (n > STR_MAX)
-        return NULL;                    /* no NUL in 64K: refused */
+    if (max > STR_MAX)
+        max = STR_MAX;
+    while (n < max && s[(WORD)n])
+        n++;
+    if (n >= max)
+        return NULL;                    /* no NUL: refused */
+    n++;
     h = n < 0x4000 ? LocalAlloc(LMEM_FIXED, (UINT)n) : NULL;
     if (h) {
         d = (char FARP *)MAKELP(SELECTOROF((void FAR *)&svr_inst), (WORD)h);
@@ -215,16 +228,19 @@ void huge_copy(void FAR *dst, const void FAR *src, DWORD n)
     BYTE FAR *d = dst;
     const BYTE FAR *s = src;
     while (n) {
-        DWORD rd = 0x10000L - OFFSETOF(d), rs = 0x10000L - OFFSETOF(s), k = n, i;
+        DWORD rd = 0x10000L - OFFSETOF(d), rs = 0x10000L - OFFSETOF(s), k = n;
         if (k > rd)
             k = rd;
         if (k > rs)
             k = rs;
         if (k > 0x8000L)
             k = 0x8000L;
-        for (i = 0; i < k; i++)
-            d[(WORD)i] = s[(WORD)i];
+        hmemcpy(d, s, (long)k);
         n -= k;
+        /* nothing left: the next segment's selector may not exist (the
+           compiler may load the pointer into ES) */
+        if (!n)
+            break;
         if (k == rd)
             d = (BYTE FAR *)MAKELP(SELECTOROF(d) + svr_ahincr, 0);
         else

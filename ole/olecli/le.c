@@ -699,13 +699,26 @@ static BOOL same_global(HGLOBAL a, HGLOBAL b)
         return FALSE;
     x = (BYTE __huge *)GlobalLock(a);
     y = (BYTE __huge *)GlobalLock(b);
-    for (i = 0; i < n; i++)
-        if (x[i] != y[i]) {
-            r = FALSE;
-            break;
-        }
-    GlobalUnlock(a);
-    GlobalUnlock(b);
+    if (!x || !y)
+        r = FALSE;
+    /* 32K at a time with near indexes (a huge index costs a call per
+       byte); the pointers move on once a piece */
+    for (i = 0; r && i < n; ) {
+        WORD k = n - i > 0x8000L ? 0x8000 : (WORD)(n - i), j;
+        BYTE FAR *p = (BYTE FAR *)x, FAR *q = (BYTE FAR *)y;
+        for (j = 0; j < k; j++)
+            if (p[j] != q[j]) {
+                r = FALSE;
+                break;
+            }
+        i += k;
+        x += k;
+        y += k;
+    }
+    if (x)
+        GlobalUnlock(a);
+    if (y)
+        GlobalUnlock(b);
     return r;
 }
 
@@ -928,8 +941,13 @@ OLESTATUS OLEAPI ObjRename(LPOLEOBJECT p, OLE_LPCSTR name)
     OBJ_OF(p);
     if (!name || !*name)
         return OLE_ERROR_NAME;
-    gfree(o->hname);
-    o->hname = gstr_new(name);
+    {
+        HGLOBAL h = gstr_new(name);     /* the old name stays without memory */
+        if (!h)
+            return OLE_ERROR_MEMORY;
+        gfree(o->hname);
+        o->hname = h;
+    }
     if (o->type == OT_EMBEDDED) {
         obj_set_number(o);
         if (!o->open) {
@@ -1130,6 +1148,10 @@ OLESTATUS OLEAPI OleLockServer(LPOLEOBJECT p, LHSERVER FAR *lh)
         return OLE_ERROR_OBJECT;
     if (!lh)
         return OLE_ERROR_ADDRESS;
+    /* a static picture has no server (no class: a wildcard INITIATE would
+       lock whichever server answered) */
+    if (o->type == OT_STATIC || !o->hclass)
+        return OLE_ERROR_STATIC;
     return dde_lock(o, lh);
 }
 

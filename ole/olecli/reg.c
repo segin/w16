@@ -21,7 +21,8 @@ static BOOL query(LPCSTR key, LPSTR out, WORD cb)
 BOOL reg_server(LPCSTR cls, LPCSTR protocol, LPSTR out, WORD cb)
 {
     char key[300];
-    if (!cls || !*cls || slen(cls) + slen(protocol) + 30 > sizeof key)
+    if (!cls || !*cls || !protocol || !*protocol
+        || (DWORD)slen(cls) + slen(protocol) + 30 > sizeof key)
         return FALSE;
     lstrcpy(key, cls);
     lstrcat(key, "\\protocol\\");
@@ -38,8 +39,12 @@ BOOL reg_server(LPCSTR cls, LPCSTR protocol, LPSTR out, WORD cb)
         while (line[i] && commas < 2)
             if (line[i++] == ',')
                 commas++;
+        while (line[i] == ' ' || line[i] == '\t')   /* ("a, b, server, ...") */
+            i++;
         while (line[i] && line[i] != ',' && j + 1 < cb)
             out[j++] = line[i++];
+        while (j && (out[j - 1] == ' ' || out[j - 1] == '\t'))
+            j--;
         out[j] = 0;
         return j != 0;
     }
@@ -56,10 +61,12 @@ BOOL reg_class_known(LPCSTR cls)
 BOOL reg_class_of_file(LPCSTR file, LPSTR cls, WORD cb)
 {
     WORD i, dot = 0xFFFF;
+    if (!file)
+        return FALSE;
     for (i = 0; file[i]; i++)
         if (file[i] == '.')
             dot = i;
-        else if (file[i] == '\\' || file[i] == ':')
+        else if (file[i] == '\\' || file[i] == '/' || file[i] == ':')
             dot = 0xFFFF;
     if (dot == 0xFFFF)
         return FALSE;

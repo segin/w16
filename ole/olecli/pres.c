@@ -62,13 +62,22 @@ HANDLE pres_copy(WORD fmt, HANDLE h)
     if (!h)
         return NULL;
     if (fmt == CF_METAFILEPICT) {
-        HGLOBAL c = copy_global(h);
+        HGLOBAL c;
         METAFILEPICT FAR *m;
+        HMETAFILE mf;
+        if (GlobalSize(h) < sizeof(METAFILEPICT))
+            return NULL;
+        c = copy_global(h);
         if (!c)
             return NULL;
         m = (METAFILEPICT FAR *)GlobalLock(c);
-        m->hMF = copy_metafile(m->hMF);
+        mf = copy_metafile(m->hMF);
+        m->hMF = mf;
         GlobalUnlock(c);
+        if (!mf) {                      /* no copy without its metafile */
+            GlobalFree(c);
+            return NULL;
+        }
         return c;
     }
     if (fmt == CF_BITMAP)
@@ -78,8 +87,10 @@ HANDLE pres_copy(WORD fmt, HANDLE h)
         HGLOBAL lp;
         LOGPALETTE FAR *p;
         HPALETTE r;
-        GetObject(h, sizeof n, &n);
-        lp = GlobalAlloc(GMEM_MOVEABLE, 4 + n * sizeof(PALETTEENTRY));
+        /* the entries counted in 32 bits and kept within a segment */
+        if (GetObject(h, sizeof n, &n) != sizeof n || !n || n > 0x3FF0)
+            return NULL;
+        lp = GlobalAlloc(GMEM_MOVEABLE, 4 + (DWORD)n * sizeof(PALETTEENTRY));
         if (!lp)
             return NULL;
         p = (LOGPALETTE FAR *)GlobalLock(lp);
@@ -150,7 +161,11 @@ static BITMAPINFOHEADER FAR *dib_info(BYTE FAR *p, DWORD n, WORD off)
 {
     BITMAPINFOHEADER FAR *b = (BITMAPINFOHEADER FAR *)p;
     DWORD need, row, h;
-    if (!p || n < sizeof *b || b->biSize < sizeof *b || b->biWidth <= 0)
+    /* a header that fits (need below could wrap round otherwise), and
+       sizes GDI's 16-bit coordinates take */
+    if (!p || n < sizeof *b || b->biSize < sizeof *b || b->biSize > n
+        || b->biWidth <= 0 || b->biWidth > 0x7FFFL
+        || !b->biHeight || b->biHeight > 0x7FFFL || b->biHeight < -0x7FFFL)
         return NULL;
     if (b->biClrUsed > (b->biBitCount <= 8 ? 256 : 0x3FC0))
         return NULL;
@@ -377,9 +392,16 @@ OLESTATUS pres_draw(LPOBJ o, HDC dc, const RECT FAR *r, HDC fmt)
                 RestoreDC(dc, -1);
                 return OLE_ERROR_BLANK;
             }
-            SetMapMode(dc, MM_ANISOTROPIC);
-            SetViewportOrg(dc, r->left, r->top);
-            SetViewportExt(dc, r->right - r->left, r->bottom - r->top);
+            {
+                /* the bounds are logical units of the caller's mapping;
+                   the viewport takes device units (the same only in
+                   MM_TEXT with no origin) */
+                RECT d = *r;
+                LPtoDP(dc, (POINT FAR *)&d, 2);
+                SetMapMode(dc, MM_ANISOTROPIC);
+                SetViewportOrg(dc, d.left, d.top);
+                SetViewportExt(dc, d.right - d.left, d.bottom - d.top);
+            }
             g_drawing = o;
             g_records = 0;
             g_abort = FALSE;
@@ -539,7 +561,9 @@ HGLOBAL link_data(LPOBJ o)
 {
     LPSTR c = gstr(o->hclass), t = gstr(o->htopic), i = gstr(o->hitem);
     WORD nc = slen(c), nt = slen(t), ni = slen(i);
-    HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE | GMEM_DDESHARE, nc + nt + ni + 4);
+    /* the three in one segment (their sum counted in 32 bits) */
+    HGLOBAL h = (DWORD)nc + nt + ni + 4 > 0xFFF0L ? (HGLOBAL)0
+              : GlobalAlloc(GMEM_MOVEABLE | GMEM_DDESHARE, (DWORD)nc + nt + ni + 4);
     if (h) {
         LPSTR p = (LPSTR)GlobalLock(h);
         hmemcpy(p, c, nc + 1);

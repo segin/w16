@@ -2881,6 +2881,42 @@ UNVERIFIED (not observed, or inferred from one case): what a server's own task e
 - With w16's OLECLI, OS2 shows OLECLI differences OC1 does not (for the OLECLI side, 16.5): the clipboard formats registered in another order (Native's number differs), no INITIATE (class, "System") before starting a server, a link advised on Native instead of the picture, StdDocDimensions in a 32-byte block, and, when an embedded object is edited again, StdHostNames poked as format 6 without its two offset words (Paintbrush's caption then lacks "Paintbrush Picture in").
 - Boot-test case **olesvr**: part `tree` (`tests/olesvr/ostree.sh`: the install tree alone with w16's OLECLI and OLESVR, the reference's Paintbrush and REG.DAT for the test only; OS2 as the shell embeds, updates, closes and deletes a Paintbrush picture; its log equal to the same tree with Microsoft's OLESVR) and one part per scenario (`olesvrscen.sh -c w16-ms`). Cardfile inserting a Paintbrush picture in the tree fails there with "Object not created because server application could not be found", with w16's or Microsoft's OLESVR, OLECLI, SHELL and CARDFILE alike, while OS2's OleCreate("PBrush") in the same tree works: the launch from Cardfile's task fails outside the OLE libraries (UNVERIFIED where: KERNEL's LoadModule from that task is the suspect). Under w16's USER the spy's system-wide hooks see no DDE messages.
 
+### 16.13 OLE audit (2026-12-10)
+
+An outside read-only audit of `ole/` (32 findings) was checked against the code finding by finding. **Fixed in OLECLI:**
+- **Step list (critical):** a step runs from a copy, the step list unlocked; an object with a presentation queued exactly the list's first size, and the step that grows it ran with it locked.
+- **Server start:** a file name longer than 21 characters no longer loses its end. The tail keeps 3.1's form (the leading blank as the length byte) when it fits, and otherwise has the real length and a CR.
+- **Poked pictures:** the copy is freed with its GDI object after the ACK.
+- **Server ending (system conversation):** a server ending the system conversation while a command waits for its ACK fails the operation; before, the object stayed busy for good.
+- **Failed OleDelete/OleRelease:** the object is still freed when one of its steps fails (OLE_RELEASE, then the free), so OleRevokeClientDoc no longer refuses.
+- **OleRenameClientDoc:** each closed embedded object's topic is made again, as ObjRename does.
+- **Stream loading:** a generic presentation record claiming a metafile, bitmap or palette is refused (its bytes would have been taken for a GDI handle).
+- **Size checks:** palette and link sizes are counted in 32 bits; DIB headers, heights and widths are bounded; a metafile picture without a whole METAFILEPICT, or whose copy fails, is not copied.
+- **Metafile drawing:** the bounds are turned into device units for the viewport (they were taken as device units in any mapping mode).
+- **Shared data:** the INITIATE state and GetTaskVisibleWindow's are kept across nested calls (the library's data is every task's).
+- **Server start wait:** it gives a WM_QUIT back and broadcasts every 100 ms instead of on every pass.
+- **Termination:** a TERMINATE that cannot be posted ends the conversation instead of waiting forever.
+- **DDE data:** the item atom is read before the ACK gives it back, and deleted when the ACK cannot be posted; item names up to an atom's 255 characters (a buffer of 64 cut "/Save" and "/Close").
+- **Locking and protocols:** OleLockServer on a static object returns OLE_ERROR_STATIC; OleCopyFromLink checks its protocol.
+- **Registry and clipboard:** `[embedding]` server paths are trimmed; a NULL file name and "/" in paths are handled; an OS/2 DIB keeps its colours (no resolution written into them).
+- **Cleanup:** the window classes are unregistered at WEP (not at Windows' end); OleRevokeClientDoc no longer reads its block after unlocking it; ObjRename keeps the old name when there is no memory; buffers fit atoms.
+- **Speed:** blocks are compared 32 KB at a time; OleQuerySize no longer copies a bitmap's bits.
+
+**Fixed in OLESVR:**
+- **Revoking (critical):** a document being revoked is finished by doc_revoke only (a client's TERMINATE during an object's Release freed it under the loop), and the server likewise during OleRevokeServer.
+- **Advises:** item_notify reads the advise's deferred flag once (a GetData could free it).
+- **Large copies:** huge_copy stops when nothing is left instead of forming the next segment's selector, and copies with hmemcpy.
+- **Blocked messages:** they go to a document only if it is still the server's and its window.
+- **Client blocks:** POKE, ADVISE and EXECUTE blocks are checked for size; an EXECUTE string with no NUL in its block is refused.
+- **UNADVISE:** item 0 removes the client's advises on every item.
+- **Registration:** a full atom table fails registration; OleRegisterServerDoc checks the document pointer.
+
+**Not changed:**
+- the DDE byte order of POKE ACKs (no double free: the block is freed only with a positive ACK and fRelease);
+- SetData's failure (who owns the data then is not documented);
+- re-advising open links in LeSetUpdateOptions, OleCreateFromClip's copy failures, and quoted "]" in commands (UNVERIFIED on 3.1);
+- the medium findings on partial stream headers and the remaining fixed buffers of paths (DOS's own limits).
+
 ## 17. COMMDLG
 
 w16's `COMMDLG.DLL` (`shell/commdlg/`, `build/dos/COMMDLG.DLL`, installed as `SYSTEM\COMMDLG.DLL` by `make install-tree`) is a drop-in replacement for Windows 3.1's common dialog library: copied over the original in a scratch copy of the reference install, its dialogs are meant to look and behave as the original's for every program (Notepad, Write, Paintbrush, Cardfile, Program Manager's Browse, Control Panel, ...). Windows 3.x only: w16 builds no Windows 2.x COMMDLG (the user's decision: 2.x builds are Program Manager's alone). Everything here was observed black-box on the reference 3.1 with the probe CD1 (`tests/apps/cd1.c`: calls each function with the flags and values of a script line and logs the returned structure, the hook's messages and which window procedures the dialog's controls have) driven by SNAP; the original's dialog templates, strings and bitmaps were read as data (`tools/nedlg.py`, a resource listing). Nothing was disassembled.

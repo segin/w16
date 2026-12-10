@@ -76,6 +76,11 @@ DOC FARP *doc_new(SRV FARP *s, const char FARP *name, LPOLESERVERDOC lpdoc)
     d->lpdoc = lpdoc;
     d->name = str_dup(name ? name : "");
     d->atom = name && *name ? GlobalAddAtom(name) : 0;
+    if (name && *name && !d->atom) {    /* the atom table is full */
+        mem_free(d->name);
+        mem_free(d);
+        return NULL;
+    }
     /* UNVERIFIED: the window's title and style (it is never shown) */
     /* a child of the server's window titled "Doc" (observed), which
        passes it the INITIATEs for document topics (in the order of the
@@ -107,10 +112,18 @@ static void adv_free_all(ADV FARP *FARP *l)
     }
 }
 
+static void adv_drop_cf(ADV FARP *FARP *l, HWND client, WORD cf);
+
 static void adv_drop_client(ADV FARP *FARP *l, HWND client)
 {
+    adv_drop_cf(l, client, 0);
+}
+
+/* a client's advises of one format (0: every format) */
+static void adv_drop_cf(ADV FARP *FARP *l, HWND client, WORD cf)
+{
     while (*l) {
-        if ((*l)->client == client) {
+        if ((*l)->client == client && (!cf || (*l)->cf == cf)) {
             ADV FARP *a = *l;
             *l = a->next;
             mem_free(a);
@@ -242,6 +255,9 @@ OLESTATUS doc_revoke(DOC FARP *d)
 {
     CONV FARP *c;
     d->revoking = TRUE;
+    /* a Release may let messages through (a client's TERMINATE): the
+       document is finished here, not under this loop */
+    d->busy = TRUE;
     while (d->items) {
         ITEM FARP *it = d->items;
         d->items = it->next;
@@ -249,6 +265,7 @@ OLESTATUS doc_revoke(DOC FARP *d)
             it->obj->lpvtbl->Release(it->obj);
         item_free(it);
     }
+    d->busy = FALSE;
     conv_close_now(d->hwnd, &d->convs);
     for (c = d->convs; c; c = c->next)
         c->terminating = TRUE;
@@ -422,6 +439,7 @@ static BOOL adv_in(ADV FARP *l, ADV FARP *a)
 void item_notify(ITEM FARP *it, int kind)
 {
     ADV FARP *a, FARP *b, FARP *opt;
+    BOOL defer;
     char text[300];
     static const char *suffix[] = { "", "/Save", "/Close" };
     for (a = it->advs; a; a = a->next) {
@@ -445,6 +463,9 @@ void item_notify(ITEM FARP *it, int kind)
             continue;                   /* UNVERIFIED: names that long */
         str_cpy(text, it->name);
         str_cpy(text + str_len(text), suffix[kind]);
+        /* (read once: a GetData may let an UNADVISE through that frees
+           opt; a and b are checked after each call) */
+        defer = (opt->flags & 0x4000) != 0;
         /* every format of the client's advises, in order, once */
         for (b = a; b; b = b->next) {
             ADV FARP *e;
@@ -455,7 +476,7 @@ void item_notify(ITEM FARP *it, int kind)
                     break;
             if (e != b)
                 continue;
-            send_notify(it, a->client, b->cf, (opt->flags & 0x4000) != 0, text);
+            send_notify(it, a->client, b->cf, defer, text);
             /* the server's GetData may have revoked the object, or a
                message it let through ended an advise */
             if (!item_alive(it) || !adv_in(it->advs, a) || !adv_in(it->advs, b))
@@ -599,7 +620,7 @@ static WORD doc_execute(DOC FARP *d, HWND client, HGLOBAL hcmd)
     int n;
     if (!src)
         return 0;
-    t = tmp_dup(src);
+    t = tmp_dup_n(src, GlobalSize(hcmd));
     GlobalUnlock(hcmd);
     if (!t)
         return 0;
@@ -647,6 +668,12 @@ static WORD doc_poke(DOC FARP *d, HWND client, const char FARP *name, HGLOBAL bl
     ITEM FARP *it;
     if (!v)
         return 0;
+    /* the flags and the format; the commands below read further only in
+       a block that has it */
+    if (size < 4) {
+        GlobalUnlock(block);
+        return 0;
+    }
     cf = v[1];
     if (str_ieq(name, "StdHostNames")) {
         /* {client name offset, document name offset, names} */
@@ -656,17 +683,17 @@ static WORD doc_poke(DOC FARP *d, HWND client, const char FARP *name, HGLOBAL bl
            whatever the first word says (OLECLI writes 0 there); an offset
            past the block reads beyond it on 3.1, w16 gives "" */
         const char FAR *cn = room ? base : "";
-        const char FAR *dn = v[3] < room ? base + v[3] : "";
+        const char FAR *dn = size >= 8 && v[3] < room ? base + v[3] : "";
         if (d->lpdoc)
             r = d->lpdoc->lpvtbl->SetHostNames(d->lpdoc, (LPSTR)cn, (LPSTR)dn);
     } else if (str_ieq(name, "StdDocDimensions")) {
         /* {cx, cy} becomes the rectangle {0, cy, cx, 0} (observed) */
         RECT rc;
         rc.left = 0;
-        rc.top = (int)v[3];
-        rc.right = (int)v[2];
+        rc.top = size >= 8 ? (int)v[3] : 0;
+        rc.right = size >= 8 ? (int)v[2] : 0;
         rc.bottom = 0;
-        if (d->lpdoc)
+        if (d->lpdoc && size >= 8)
             r = d->lpdoc->lpvtbl->SetDocDimensions(d->lpdoc, &rc);
     } else if (str_ieq(name, "StdColorScheme")) {
         if (d->lpdoc)
@@ -740,7 +767,8 @@ LRESULT doc_dde(DOC FARP *d, HWND w, UINT msg, WPARAM wp, LPARAM lp)
         WORD flags = 0, st;
         WORD FAR *v = block ? (WORD FAR *)GlobalLock(block) : NULL;
         if (v) {
-            flags = v[0];
+            if (GlobalSize(block) >= 2)
+                flags = v[0];
             GlobalUnlock(block);
         }
         atom_name(atom, name, sizeof name);
@@ -756,8 +784,10 @@ LRESULT doc_dde(DOC FARP *d, HWND w, UINT msg, WPARAM wp, LPARAM lp)
         WORD FAR *o = opt ? (WORD FAR *)GlobalLock(opt) : NULL;
         WORD flags = 0, cf = 0, kind, st = 0;
         if (o) {
-            flags = o[0];
-            cf = o[1];
+            if (GlobalSize(opt) >= 4) {
+                flags = o[0];
+                cf = o[1];
+            }
             GlobalUnlock(opt);
         }
         atom_name(atom, name, sizeof name);
@@ -796,6 +826,18 @@ LRESULT doc_dde(DOC FARP *d, HWND w, UINT msg, WPARAM wp, LPARAM lp)
     case WM_DDE_UNADVISE: {
         WORD cf = LOWORD(lp), kind, st = 0;
         char text[256];
+        if (!atom) {
+            /* DDE's item 0: the client's advises on every item (of the
+               format, or of every one for 0) */
+            adv_drop_cf(&d->renames, client, cf);
+            for (it = d->items; it; it = it->next) {
+                adv_drop_cf(&it->advs, client, cf);
+                item_props(it, client);
+            }
+            if (!ack(client, w, 0x8000, 0))
+                ack_lost(0, NULL);
+            return 0;
+        }
         atom_name(atom, name, sizeof name);
         str_cpy(text, name);
         if (split_item(name, &kind)) {
@@ -839,7 +881,7 @@ LRESULT doc_dde(DOC FARP *d, HWND w, UINT msg, WPARAM wp, LPARAM lp)
             item_props(it, client);
             conv_remove(&it->users, client);
         }
-        if (d->revoking && !d->convs)
+        if (d->revoking && !d->convs && !d->busy)
             doc_finish(d);
         return 0;
     }
@@ -876,7 +918,7 @@ LRESULT FAR PASCAL __loadds DOCWNDPROC(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             if (!IsWindow(c->client))
                 conv_unlink(d->hwnd, &d->convs, c->client);
         }
-        if (d->revoking && !d->convs)
+        if (d->revoking && !d->convs && !d->busy)
             doc_finish(d);
         return 0;
     }
@@ -915,7 +957,8 @@ OLESTATUS FAR PASCAL __loadds OLEREGISTERSERVERDOC(LHSERVER lhs, LPCSTR name,
         return OLE_ERROR_HANDLE;
     if (s->revoking)
         return OLE_ERROR_HANDLE;        /* UNVERIFIED: a revoked server */
-    if (!name || !lplh || IsBadReadPtr(name, 1) || IsBadWritePtr(lplh, sizeof *lplh))
+    if (!name || !lplh || IsBadReadPtr(name, 1) || IsBadWritePtr(lplh, sizeof *lplh)
+        || (lpdoc && IsBadReadPtr(lpdoc, sizeof *lpdoc)))
         return OLE_ERROR_ADDRESS;
     *lplh = 0;
     d = doc_new(s, name, lpdoc);

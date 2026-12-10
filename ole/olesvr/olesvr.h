@@ -70,6 +70,9 @@ typedef struct DOC {
     ADV FARP *renames;                  /* StdDocumentName advises */
     BOOL revoking, pending, released;
     BOOL destroying;                    /* inside doc_destroy (Release) */
+    BOOL busy;                          /* doc_revoke releasing the objects:
+                                           a client's TERMINATE meanwhile
+                                           leaves the finishing to it */
     ATOM atom;                          /* the topic: documents are found
                                            by atom, as Windows 3.1's are */
     HGLOBAL target;                     /* StdTargetDevice, for GetData */
@@ -113,6 +116,7 @@ void FARP *mem_alloc(DWORD n);
 void mem_free(void FARP *p);
 char FARP *str_dup(const char FARP *s);
 char FARP *tmp_dup(const char FARP *s);
+char FARP *tmp_dup_n(const char FARP *s, DWORD max);
 void tmp_free(char FARP *p);
 #define STR_MAX 0xFFFFu                 /* longest string, with its NUL */
 WORD str_len(const char FARP *s);

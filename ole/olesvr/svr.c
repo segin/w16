@@ -124,7 +124,9 @@ void srv_check_release(SRV FARP *s)
 /* Revoked and everything gone: Release and free it. */
 void srv_try_finish(SRV FARP *s)
 {
-    if (s->revoking && !s->released && !s->docs && !s->convs) {
+    /* not while OleRevokeServer is going through the documents (busy): a
+       client's TERMINATE then must not free the server under it */
+    if (s->revoking && !s->released && !s->busy && !s->docs && !s->convs) {
         s->released = TRUE;
         s->lpsrv->lpvtbl->Release(s->lpsrv);
         srv_free(s);
@@ -159,7 +161,7 @@ OLESTATUS FAR PASCAL __loadds OLEREGISTERSERVER(LPCSTR cls, LPOLESERVER lpsrv,
     /* observed: a hidden overlapped window titled "Srvr" */
     s->hwnd = CreateWindow("SrvrWndClass", "Srvr", WS_OVERLAPPED, 0, 0, 0, 0, NULL, NULL,
                            svr_inst, NULL);
-    if (!s->cls || !s->hwnd) {
+    if (!s->cls || !s->atom || !s->hwnd) {   /* (no atom: no INITIATE matches) */
         if (s->hwnd)
             DestroyWindow(s->hwnd);
         if (s->atom)
@@ -259,8 +261,19 @@ static void dispatch(SRV FARP *s, QMSG FARP *q)
     }
     if (q->hwnd == s->hwnd)
         srv_dde(s, q->hwnd, q->msg, q->wp, q->lp);
-    else
-        doc_dde((DOC FARP *)p, q->hwnd, q->msg, q->wp, q->lp);
+    else {
+        /* one of this server's documents whose window it still is: a
+           handle USER gave another window since is not taken for one */
+        DOC FARP *d;
+        for (d = s->docs; d; d = d->next)
+            if ((LONG)(void FAR *)d == p && d->hwnd == q->hwnd)
+                break;
+        if (!d) {
+            qmsg_discard(q);
+            return;
+        }
+        doc_dde(d, q->hwnd, q->msg, q->wp, q->lp);
+    }
 }
 
 /* whether a posted DDE message for one of the server's windows has to
@@ -444,7 +457,7 @@ static WORD sys_execute(SRV FARP *s, HWND client, HGLOBAL hcmd)
     OLESTATUS r;
     if (!src)
         return 0;
-    t = tmp_dup(src);
+    t = tmp_dup_n(src, GlobalSize(hcmd));
     GlobalUnlock(hcmd);
     if (!t)
         return 0;
