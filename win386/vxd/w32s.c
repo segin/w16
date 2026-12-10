@@ -688,7 +688,12 @@ void __cdecl w32s_api(struct vregs *r)
         else dos_block = c->ebx;
         break;
     case 0x1A:                          /* the arena's base; EDX as Microsoft's */
-        session_reset();
+        /* a session starts with EBX the DOS block 16h was given; Win32s
+           asks again later with other values (GetSystemInfo: 20F0h), and
+           then nothing may be reset (every mapping went: the next access
+           faulted, and GetSystemInfo hung; W32ALL on QEMU) */
+        if (c->ebx == dos_block)
+            session_reset();
         c->ecx = arena_pde << 22;
         c->edx = 0xFFFDFFFFu;
         break;
