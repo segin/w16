@@ -303,10 +303,15 @@ void __cdecl w32mmain(void)
     {
         /* the exceptions only with "x" on the command line: under Windows
            3.1 with Win32s 1.30c the first one hung the program (12.20) */
-        const char *cl = GetCommandLineA();
-        while (*cl && *cl != ' ') cl++;
+        const char *cl = GetCommandLineA(), *name = cl, *p;
+        for (p = cl; *p && *p != ' '; p++)
+            if (*p == '\\' || *p == ':')
+                name = p + 1;
+        cl = p;
         while (*cl == ' ') cl++;
-        with_exc = *cl == 'x';
+        /* "x" as the argument, or W32MX.EXE (WIN.INI's run= passes no
+           arguments) */
+        with_exc = *cl == 'x' || ((name[4] == 'X' || name[4] == 'x') && name + 4 < p);
     }
     line("W32M start", 1, GetVersion(), 0, 0, 0);
     vm_section();

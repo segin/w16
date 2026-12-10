@@ -487,6 +487,11 @@ void __cdecl __far __loadds w32s16_task(WORD hinst, WORD pdb, LPSTR cmd, WORD sh
     for (k = 0; cmd && cmd[i] && cmd[i] != '\r' && k + 1 < sizeof cmdline; i++)
         cmdline[k++] = cmd[i];
     cmdline[k] = 0;
+#ifdef W32S16_TRACE
+    OutputDebugString("W32S16 cmdline [");
+    OutputDebugString(cmdline);
+    OutputDebugString("]\r\n");
+#endif
     if (!exe_path[0] || !W32S16_StartProcess((HINSTANCE)hinst, exe_path) ||
         !vxd_load_w32skrnl(NULL)) {
         if (result)

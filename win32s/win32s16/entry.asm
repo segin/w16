@@ -590,6 +590,8 @@ tramp32_call:
         align 4
 ; 32-bit -> W32S.386 PM API thunk (preserves/returns all 32-bit regs + EFLAGS)
 thunk32_vxd:
+        push fs                         ; (the program's TIB: 16-bit code may
+                                        ; leave FS 0; thunk32_ret takes it back)
         pushfd
         pushad
         call .pic
@@ -605,6 +607,7 @@ thunk32_vxd:
         align 4
 ; 32-bit -> 16-bit Windows API thunk (EDX = Win32 ptr to W32S_CALL16)
 thunk32_api16:
+        push fs
         pushfd
         pushad
         call .pic
@@ -632,6 +635,7 @@ thunk32_ret:
         mov es, ax
         popad
         popfd
+        pop fs
         ret
 
         bits 16
