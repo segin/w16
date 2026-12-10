@@ -40,6 +40,37 @@ for top, _, files in os.walk(sys.argv[1]):
         if data != raw:
             open(p, 'wb').write(data)
 PY
+# w16's name for the DOS it builds: Talamar TD-DOS. The version strings
+# that the built files show (COMMAND.COM's banner and VER, IO.SYS's and
+# MSDOS.SYS's "version" messages, VDISK's and FDISK's titles) say TD-DOS;
+# Microsoft's copyright lines stay, and the banner gains w16's. The
+# vendored source itself stays as upstream has it (msdos/README.w16); the
+# copy is changed here, each string exactly once (the build stops if one
+# is not found). File names (IO.SYS, MSDOS.SYS) stay: the boot sector
+# loads them by name.
+python3 -I - "$d/src" <<'PY'
+import os, sys
+src = sys.argv[1]
+edits = [
+    ('MESSAGES/USA-MS.MSG',
+     b'0464 U 0001 CR,LF,CR,LF,"Microsoft(R) MS-DOS(R) Version 4.00",CR,LF\r\n'
+     b'\t"             (C)Copyright Microsoft Corp 1981-1988",CR,LF\r\n',
+     b'0464 U 0001 CR,LF,CR,LF,"Talamar TD-DOS Version 4.00",CR,LF\r\n'
+     b'\t"             (C)Copyright Microsoft Corp 1981-1988",CR,LF\r\n'
+     b'\t"             Copyright (C) 2026 Kirn Gill II",CR,LF\r\n'),
+    ('MESSAGES/USA-MS.MSG', b'1040 U 0000 "MS-DOS Version %1.%2"', b'1040 U 0000 "TD-DOS Version %1.%2"'),
+    ('MESSAGES/USA-MS.MSG', b'0003 U 0000 "MS-DOS Version 4.00, VDISK', b'0003 U 0000 "TD-DOS Version 4.00, VDISK'),
+    ('MESSAGES/USA-MS.MSG', b'1001 U 0000 "MS-DOS Version 4.00"', b'1001 U 0000 "TD-DOS Version 4.00"'),
+    ('BIOS/SYSINIT2.ASM', b'BOOTMES DB\t13,10,"MS-DOS version "', b'BOOTMES DB\t13,10,"TD-DOS version "'),
+    ('DOS/MS_TABLE.ASM', b'        DB      13,10,"MS-DOS version "', b'        DB      13,10,"TD-DOS version "'),
+]
+for name, old, new in edits:
+    p = os.path.join(src, name)
+    data = open(p, 'rb').read()
+    if data.count(old) != 1:
+        sys.exit('msdos-build.sh: %s: the string to rename is not there once: %r' % (name, old[:40]))
+    open(p, 'wb').write(data.replace(old, new, 1))
+PY
 cat > "$root/build/msdos.conf" <<CONF
 [dosbox]
 memsize=16
@@ -61,4 +92,4 @@ SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout 900 dosbox -conf "$root/buil
 for f in BIOS/IO.SYS DOS/MSDOS.SYS CMD/COMMAND/COMMAND.COM BOOT/MSBOOT.BIN; do
     [ -f "$d/src/$f" ] || { echo "missing $f (see $d/BUILD.LOG)" >&2; exit 1; }
 done
-echo "MS-DOS 4.00 built in $d/src"
+echo "TD-DOS (MS-DOS 4.00) built in $d/src"

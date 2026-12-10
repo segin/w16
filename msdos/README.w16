@@ -14,3 +14,11 @@ GitHub copy is UTF-8 with LF), and runs its NMAKE in DOSBox. Output:
 build/msdos/src/{BIOS/IO.SYS,DOS/MSDOS.SYS,CMD/COMMAND/COMMAND.COM,
 BOOT/MSBOOT.BIN}. Keep this directory as upstream has it; changes for
 w16 belong in the build script.
+
+w16 calls the DOS it builds Talamar TD-DOS: tools/msdos-build.sh renames
+the version strings in its copy (COMMAND.COM's banner and VER, VDISK's and
+FDISK's titles, and the "version" messages of IO.SYS and MSDOS.SYS where
+they are assembled). Microsoft's copyright lines and notices stay as they
+are; COMMAND.COM's banner adds "Copyright (C) 2026 Kirn Gill II". The files
+keep their names (IO.SYS, MSDOS.SYS: the boot sector loads them by name).
+This directory itself is still upstream's, unmodified.
