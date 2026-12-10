@@ -270,7 +270,10 @@ FARPROC thunk_cb16_alloc(DWORD target32, WORD nwords16, WORD mode, WORD teb_fs)
             break;
     }
     if (!ch) {
-        HGLOBAL hh = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(CB16_CHUNK));
+        /* fixed: the code alias below is made once, and a moveable block
+           can move under it (in 386 Enhanced mode a locked one too: its own
+           selector follows, an alias does not) */
+        HGLOBAL hh = GlobalAlloc(GMEM_FIXED | GMEM_ZEROINIT, sizeof(CB16_CHUNK));
         WORD csel;
         if (!hh)
             return NULL;
@@ -400,10 +403,15 @@ DWORD __cdecl __far w32s_cb16_dispatch(void FAR *node, WORD FAR *args, WORD FAR 
      * small guard margin so the nested 32-bit call shares the same stack. */
     for (sn = stk16_top; sn; sn = sn->next) {
         if ((sn->sel | 3u) == (ss16 | 3u)) {
+            /* below everything 16-bit in use: this function's frame and
+               what w32s_call32_asm pushes reach below its locals (the
+               Win32 procedure's stack overwrote them with 40h, and the
+               return to 16 bits loaded garbage into SS: W32FW on w16's
+               own Win32s) */
             void FAR *sp_ptr = &ss16;
             WORD cur_sp = OFFSETOF(sp_ptr);
-            if (cur_sp > 0x0100u)
-                esp32 = W32S_LIN_TO_W32(sn->base + (DWORD)(cur_sp - 0x40u)) & ~3UL;
+            if (cur_sp > 0x0400u)
+                esp32 = W32S_LIN_TO_W32(sn->base + (DWORD)(cur_sp - 0x200u)) & ~3UL;
             break;
         }
     }
@@ -437,6 +445,27 @@ DWORD __cdecl __far w32s_cb16_dispatch(void FAR *node, WORD FAR *args, WORD FAR 
             dargs[i] = (DWORD)args[ndwords - 1u - i];
     }
 
+#ifdef W32S16_TRACE
+    {
+        char b[80];
+        DWORD v[5];
+        WORD i, k, n = 0;
+        static const char t[] = "W32S16 cb ";
+        v[0] = slot->target32; v[1] = esp32; v[2] = (DWORD)dargs; v[3] = ndwords;
+        v[4] = MAKELONG(ss16, slot->teb_fs ? slot->teb_fs : g_thread_fs);
+        for (i = 0; t[i]; i++)
+            b[n++] = t[i];
+        for (k = 0; k < 5; k++) {
+            for (i = 0; i < 8; i++)
+                b[n++] = "0123456789ABCDEF"[(v[k] >> (28 - 4 * i)) & 15];
+            b[n++] = ' ';
+        }
+        b[n++] = '\r';
+        b[n++] = '\n';
+        b[n] = 0;
+        OutputDebugString(b);
+    }
+#endif
     res = w32s_call32_asm(slot->target32, esp32, dargs, ndwords,
                           slot->teb_fs ? slot->teb_fs : g_thread_fs);
 

@@ -19,7 +19,7 @@ while [ $# -gt 0 ] && [ "$1" != -- ]; do args="$args $1"; shift; done
 [ $# -gt 0 ] && shift
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
-for f in W32SYS.DLL WIN32S16.DLL WIN32S.EXE W32SKRNL.DLL; do
+for f in W32SYS.DLL WIN32S16.DLL WIN32S.EXE W32SKRNL.DLL USER32.DLL; do
     [ -f "$root/build/dos/$f" ] || make -C "$root" "build/dos/$f" >/dev/null
 done
 for f in build/hdd/MBR.BIN build/dos/POWEROFF.COM; do
@@ -33,7 +33,8 @@ cp -r "$root/build/w16" "$base/W16"
 chmod -R u+w "$base"
 mkdir -p "$base/W16/SYSTEM/WIN32S"
 cp "$root/build/dos/W32SYS.DLL" "$root/build/dos/WIN32S16.DLL" "$base/W16/SYSTEM/"
-cp "$root/build/dos/WIN32S.EXE" "$root/build/dos/W32SKRNL.DLL" "$base/W16/SYSTEM/WIN32S/"
+cp "$root/build/dos/WIN32S.EXE" "$root/build/dos/W32SKRNL.DLL" "$root/build/dos/USER32.DLL" \
+    "$base/W16/SYSTEM/WIN32S/"
 ini() { python3 -I "$root/tests/scripts/iniset.py" "$base/W16/$1" "$2"; }
 ini SYSTEM.INI '386Enh:+device=C:\W16\SYSTEM\WIN32S\W32S.386'
 for kv in ${OWNRUN_SYSINI:-}; do ini SYSTEM.INI "$kv"; done

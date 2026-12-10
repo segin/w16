@@ -1984,6 +1984,22 @@ The contract between the two is w16's own, not Microsoft's (whose is the dispatc
 
 W32S_RunProcess runs the program on a stack of its own, as large as its header reserves, with FS over its TIB. ExitProcess comes back to it (`w32s_run_on_stack`, `w32s_exit_jump`) instead of ending the task from inside a 32-bit call.
 
+**USER32** (`win32s/user32/`, USER32.DLL in SYSTEM\WIN32S): w16's own, a PE DLL whose functions convert their arguments and call 16-bit USER through W32SKRNL's W32S_* exports:
+- 16-bit procedures found by name;
+- calls with Pascal words;
+- 16:16 pointers made over Win32 strings and structures for the call;
+- WIN32S16's callback stubs for window and timer procedures (5 words in, the Win32 procedure's 4 DWORDs);
+- HWNDs and other handles as the 16-bit ones, zero-extended.
+
+So far it has RegisterClassA, CreateWindowExA, ShowWindow, UpdateWindow, DestroyWindow, PostQuitMessage, SetTimer, KillTimer, LoadCursorA, LoadIconA, GetMessageA, PeekMessageA, TranslateMessage, DispatchMessageA, DefWindowProcA and MessageBoxA. W32FW (`tests/win32s/w32f.c`, mode o: a window, a one-second timer, the window destroyed, the loop ended) runs to its end on it.
+
+Found on the way:
+- The task must call USER's InitApp, as any Windows program's start does; without a queue, GetMessage returned at once.
+- A callback's Win32 stack must start well below the 16-bit frames in use: the dispatcher's own frame reaches below its locals, and the window procedure's stack overwrote the way back.
+- The boot block's table of services had fewer slots than services.
+
+LParams that point at structures still reach the Win32 procedure as 16:16 pointers (UNVERIFIED: Win32s converts them). `-dUSER32_TRACE` and `-dW32S16_TRACE` (`USER32_DEFS`, `W32S16_DEFS`) write each USER call, message and callback to OutputDebugString (COM1 under QEMU).
+
 `tests/win32s/ownrun.sh` runs a program so under QEMU (COM1's trace, the screen at the end, the program's files). `tests/win32s/w32mrun.sh own` does the same under DOSBox-X. W32M (memory, exceptions, the stack 192 KB deep, heaps, file mappings) gives 3.1's log, but for one VirtualQuery of released memory, which ends where the next image begins: Microsoft's W32SCOMB at B0000000h, w16's W32SKRNL at B00A0000h.
 
 ### 12.24 w16's W32SYS.DLL

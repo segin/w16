@@ -25,11 +25,11 @@ typedef u32 (__stdcall *CALL16FN)(CALL16 *);
 
 /* a service with n DWORD arguments (Pascal: the first pushed first, each
    its high word first) */
-static u32 call16(u32 op, u32 n, u32 a0, u32 a1, u32 a2, u32 a3)
+u32 win16_call(u32 op, u32 n, u32 a0, u32 a1, u32 a2, u32 a3)
 {
     CALL16 c;
     u32 a[4], i;
-    if (!w32s_boot.call16 || op >= w32s_boot.nops16 || !w32s_boot.ops16[op])
+    if (!w32s_boot.call16 || op >= w32s_boot.nops16 || op >= 64 || !w32s_boot.ops16[op])
         return 0xFFFFFFFFu;
     a[0] = a0;
     a[1] = a1;
@@ -52,47 +52,47 @@ static u32 call16(u32 op, u32 n, u32 a0, u32 a1, u32 a2, u32 a3)
 #define P(x) ((u32)(x))
 
 static u32 __cdecl k_open(const char *path, u32 mode, u32 *err)
-{ return call16(W16OP_OPEN, 3, P(path), mode, P(err), 0); }
+{ return win16_call(W16OP_OPEN, 3, P(path), mode, P(err), 0); }
 static u32 __cdecl k_create(const char *path, u32 attr, u32 *err)
-{ return call16(W16OP_CREATE, 3, P(path), attr, P(err), 0); }
+{ return win16_call(W16OP_CREATE, 3, P(path), attr, P(err), 0); }
 static u32 __cdecl k_read(u32 h, void *buf, u32 len, u32 *err)
-{ return call16(W16OP_READ, 4, h, P(buf), len, P(err)); }
+{ return win16_call(W16OP_READ, 4, h, P(buf), len, P(err)); }
 static u32 __cdecl k_write(u32 h, const void *buf, u32 len, u32 *err)
-{ return call16(W16OP_WRITE, 4, h, P(buf), len, P(err)); }
+{ return win16_call(W16OP_WRITE, 4, h, P(buf), len, P(err)); }
 static u32 __cdecl k_seek(u32 h, s32 off, u32 origin, u32 *err)
-{ return call16(W16OP_SEEK, 4, h, (u32)off, origin, P(err)); }
+{ return win16_call(W16OP_SEEK, 4, h, (u32)off, origin, P(err)); }
 static u32 __cdecl k_close(u32 h, u32 *err)
-{ return call16(W16OP_CLOSE, 2, h, P(err), 0, 0); }
+{ return win16_call(W16OP_CLOSE, 2, h, P(err), 0, 0); }
 static u32 __cdecl k_delete(const char *path, u32 *err)
-{ return call16(W16OP_DELETE, 2, P(path), P(err), 0, 0); }
+{ return win16_call(W16OP_DELETE, 2, P(path), P(err), 0, 0); }
 static u32 __cdecl k_attr(const char *path, u32 set, u32 val, u32 *err)
-{ return call16(W16OP_ATTR, 4, P(path), set, val, P(err)); }
+{ return win16_call(W16OP_ATTR, 4, P(path), set, val, P(err)); }
 static u32 __cdecl k_dup(u32 h, u32 *err)
-{ return call16(W16OP_DUP, 2, h, P(err), 0, 0); }
+{ return win16_call(W16OP_DUP, 2, h, P(err), 0, 0); }
 static u32 __cdecl k_commit(u32 h, u32 *err)
-{ return call16(W16OP_COMMIT, 2, h, P(err), 0, 0); }
+{ return win16_call(W16OP_COMMIT, 2, h, P(err), 0, 0); }
 static u32 __cdecl k_version(void)
-{ return call16(W16OP_VERSION, 0, 0, 0, 0, 0); }
+{ return win16_call(W16OP_VERSION, 0, 0, 0, 0, 0); }
 static u32 __cdecl k_ticks(void)
-{ return call16(W16OP_TICKS, 0, 0, 0, 0, 0); }
+{ return win16_call(W16OP_TICKS, 0, 0, 0, 0, 0); }
 static u32 __cdecl k_windir(char *buf, u32 n)
-{ return call16(W16OP_WINDIR, 2, P(buf), n, 0, 0); }
+{ return win16_call(W16OP_WINDIR, 2, P(buf), n, 0, 0); }
 static u32 __cdecl k_sysdir(char *buf, u32 n)
-{ return call16(W16OP_SYSDIR, 2, P(buf), n, 0, 0); }
+{ return win16_call(W16OP_SYSDIR, 2, P(buf), n, 0, 0); }
 static u32 __cdecl k_curdir(char *buf, u32 n)
-{ return call16(W16OP_CURDIR, 2, P(buf), n, 0, 0); }
+{ return win16_call(W16OP_CURDIR, 2, P(buf), n, 0, 0); }
 static u32 __cdecl k_setdir(const char *path)
-{ return call16(W16OP_SETDIR, 1, P(path), 0, 0, 0); }
+{ return win16_call(W16OP_SETDIR, 1, P(path), 0, 0, 0); }
 static void __cdecl k_yield(void)
-{ call16(W16OP_YIELD, 0, 0, 0, 0, 0); }
+{ win16_call(W16OP_YIELD, 0, 0, 0, 0, 0); }
 static void __cdecl k_debugstr(const char *s)
-{ call16(W16OP_DEBUGSTR, 1, P(s), 0, 0, 0); }
+{ win16_call(W16OP_DEBUGSTR, 1, P(s), 0, 0, 0); }
 static void __cdecl k_fatal(const char *s)
-{ call16(W16OP_FATAL, 1, P(s), 0, 0, 0); }
+{ win16_call(W16OP_FATAL, 1, P(s), 0, 0, 0); }
 static u32 __cdecl k_regdll(const char *name, u32 base)
-{ return call16(W16OP_REGDLL, 2, P(name), base, 0, 0); }
+{ return win16_call(W16OP_REGDLL, 2, P(name), base, 0, 0); }
 static void __cdecl k_unregdll(u32 h)
-{ call16(W16OP_UNREGDLL, 1, h, 0, 0, 0); }
+{ win16_call(W16OP_UNREGDLL, 1, h, 0, 0, 0); }
 
 /* ExitProcess does not end the task from here: it comes back to
    W32S_RunProcess (w32s_exit_jump), which returns to WIN32S16 */
@@ -135,5 +135,66 @@ const struct w32s_win16_ops *win16_ops_build(void)
 /* a data selector over [base, base + size) for FS (the TIB): 0 if none */
 u32 win16_fs_selector(void *base, u32 size)
 {
-    return call16(W16OP_FSSEL, 2, P(base), size, 0, 0) & 0xFFFFu;
+    return win16_call(W16OP_FSSEL, 2, P(base), size, 0, 0) & 0xFFFFu;
+}
+
+/* ---- for w16's USER32 and GDI32 (W32S_* exports) ----
+   The instance of the program's 16-bit windows and classes, a 16-bit
+   procedure by module and name (or ordinal below 10000h), any 16-bit
+   function called with its words (Pascal), 16:16 pointers over Win32
+   buffers, and 16-bit procedures that call Win32 ones. */
+
+u16 w32s_hinst16;
+
+u32 W32API W32S_Instance16(void)
+{
+    return w32s_hinst16;
+}
+
+u32 W32API W32S_GetProc16(const char *module, const char *name)
+{
+    return win16_call(W16OP_GETPROC16, 2, P(module), P(name), 0, 0);
+}
+
+/* the words in push order (the first pushed first); DX:AX back */
+u32 W32API W32S_Call16(u32 target16, u32 nwords, const u16 *words)
+{
+    struct {
+        u32 target16;
+        u16 nwords;
+        u16 flags;
+        u32 result;
+        u16 out_es;
+        u16 reserved;
+        u16 args[32];
+    } c;
+    u32 i;
+    if (!target16 || nwords > 32 || !w32s_boot.call16)
+        return 0;
+    c.target16 = target16;
+    c.nwords = (u16)nwords;
+    c.flags = 0;
+    c.result = 0;
+    c.out_es = 0;
+    c.reserved = 0;
+    for (i = 0; i < nwords; i++)
+        c.args[i] = words[i];
+    ((CALL16FN)w32s_boot.call16)((CALL16 *)&c);
+    return c.result;
+}
+
+u32 W32API W32S_Ptr16(const void *p, u32 len)
+{
+    return win16_call(W16OP_PTR16, 2, P(p), len, 0, 0);
+}
+
+void W32API W32S_FreePtr16(u32 p16)
+{
+    if (p16)
+        win16_call(W16OP_FREEPTR16, 1, p16, 0, 0, 0);
+}
+
+u32 W32API W32S_Callback16(u32 target32, u32 nwords16, u32 mode)
+{
+    return win16_call(W16OP_CB16, 3, target32, nwords16, mode, 0);
 }

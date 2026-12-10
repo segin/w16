@@ -13,6 +13,13 @@ option start=_w32s_dll_entry
 export W32S_Init='_W32S_Init@4'
 export W32S_RunProcess='_W32S_RunProcess@4'
 export W32S_Shutdown='_W32S_Shutdown@0'
+# for w16's USER32 and GDI32: 16-bit calls (win16.c)
+export W32S_Instance16='_W32S_Instance16@0'
+export W32S_GetProc16='_W32S_GetProc16@8'
+export W32S_Call16='_W32S_Call16@12'
+export W32S_Ptr16='_W32S_Ptr16@8'
+export W32S_FreePtr16='_W32S_FreePtr16@4'
+export W32S_Callback16='_W32S_Callback16@12'
 
 # Win32 KERNEL32 exports (undecorated PE names -> __stdcall internal symbols)
 export GetLastError='_GetLastError@0'

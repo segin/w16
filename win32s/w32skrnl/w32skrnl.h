@@ -574,7 +574,7 @@ struct w32s_boot_info {
        services (W16OP_*), each a FAR PASCAL function of DWORD arguments */
     u32     call16;
     u32     nops16;
-    u32     ops16[24];
+    u32     ops16[64];       /* (W16OP_COUNT used; room to grow) */
 };
 
 /* the services' order in ops16 (WIN32S16's ops16.c has the same) */
@@ -583,6 +583,7 @@ enum {
     W16OP_DELETE, W16OP_ATTR, W16OP_DUP, W16OP_COMMIT, W16OP_VERSION, W16OP_TICKS,
     W16OP_WINDIR, W16OP_SYSDIR, W16OP_CURDIR, W16OP_SETDIR, W16OP_YIELD,
     W16OP_DEBUGSTR, W16OP_FATAL, W16OP_REGDLL, W16OP_UNREGDLL, W16OP_FSSEL,
+    W16OP_GETPROC16, W16OP_PTR16, W16OP_FREEPTR16, W16OP_CB16, W16OP_SETFS,
     W16OP_COUNT
 };
 
@@ -594,7 +595,7 @@ struct w32s_proc_params {
     u16     htask16;            /* 16-bit HTASK of WIN32S.EXE instance */
     u16     pdb_sel;            /* 16-bit PDB/PSP selector of task */
     u16     show_cmd;           /* nCmdShow from WinExec/LoadModule */
-    u16     pad;
+    u16     hinst16;            /* WIN32S.EXE's instance (the program's windows') */
     void   *stack_base;         /* top of Win32 stack (for TIB) */
     void   *stack_limit;        /* bottom of Win32 stack (for TIB) */
 };
@@ -767,6 +768,8 @@ u32  W32API W32S_Init(const struct w32s_boot_info *bi);
 /* win16.c: the services as w32s_win16_ops, through boot_info's table */
 const struct w32s_win16_ops *win16_ops_build(void);
 u32  win16_fs_selector(void *base, u32 size);
+u32  win16_call(u32 op, u32 n, u32 a0, u32 a1, u32 a2, u32 a3);
+extern u16 w32s_hinst16;
 /* entry.asm: the entry run on a stack of its own; ExitProcess comes back
    to w32s_run_on_stack's caller through w32s_exit_jump */
 u32  __cdecl w32s_run_on_stack(u32 entry, u32 stack_top, u16 fs);

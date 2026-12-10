@@ -515,6 +515,7 @@ u32 W32API W32S_RunProcess(const struct w32s_proc_params *pp)
     p->htask16 = pp->htask16;
     p->pdb_sel = pp->pdb_sel;
     p->show_cmd = pp->show_cmd ? pp->show_cmd : 1u;
+    w32s_hinst16 = pp->hinst16;
     p->cmdline = sys_strdup(pp->cmdline ? pp->cmdline : pp->exe_path);
     if (pp->env_block) {
         const char *e = pp->env_block;
@@ -594,6 +595,9 @@ u32 W32API W32S_RunProcess(const struct w32s_proc_params *pp)
         p->tib.StackBase = stk + size;
         p->tib.StackLimit = stk;
         fs = (u16)win16_fs_selector(&p->tib, sizeof p->tib);
+        /* (WIN32S16 loads it when 16-bit code calls the program back) */
+        if (fs)
+            win16_call(W16OP_SETFS, 1, fs, 0, 0, 0);
         rc = w32s_run_on_stack(p->exe_mod->entry, (u32)(stk + size), fs);
     }
     /* the entry returned, or ExitProcess came back here: the process is

@@ -311,6 +311,83 @@ DWORD W32S16API op_fssel(DWORD base, DWORD size)
     return sel_over(base, size > 0xFFFFUL ? 0xFFFFu : (WORD)size);
 }
 
+static void dbg_hex(const char *what, DWORD v)
+{
+    char b[40];
+    WORD i = 0, k;
+    while (what[i] && i < 24) {
+        b[i] = what[i];
+        i++;
+    }
+    for (k = 0; k < 8; k++)
+        b[i++] = "0123456789ABCDEF"[(v >> (28 - 4 * k)) & 15];
+    b[i++] = '\r';
+    b[i++] = '\n';
+    b[i] = 0;
+    OutputDebugString(b);
+}
+
+/* a 16-bit module's procedure: by name, or by ordinal (a "name" below
+   10000h) */
+DWORD W32S16API op_getproc16(DWORD module, DWORD name)
+{
+    char m[32], n[64];
+    HMODULE h;
+    str_in(module, m, sizeof m);
+    h = GetModuleHandle(m);
+    if (!h)
+        return 0;
+    if (name < 0x10000UL)
+        return (DWORD)GetProcAddress(h, MAKEINTRESOURCE((WORD)name));
+    str_in(name, n, sizeof n);
+    return (DWORD)GetProcAddress(h, n);
+}
+
+/* a 16:16 pointer over a Win32 buffer (its own selector; op_freeptr16
+   gives it back) */
+DWORD W32S16API op_ptr16(DWORD w32, DWORD len)
+{
+    WORD s;
+    if (!w32)
+        return 0;
+    s = sel_over(w32, len > 0xFFFFUL ? 0xFFFFu : (len ? (WORD)len : 1u));
+    return s ? MAKELONG(0, s) : 0;
+}
+
+DWORD W32S16API op_freeptr16(DWORD p)
+{
+#ifdef W32S16_TRACE
+    if (HIWORD(p) && GetSelectorLimit(HIWORD(p)) >= 7) {
+        DWORD FAR *d = (DWORD FAR *)MAKELP(HIWORD(p), 0);
+        dbg_hex("W32S16 free ", p);
+        dbg_hex("W32S16  base ", GetSelectorBase(HIWORD(p)));
+        dbg_hex("W32S16  w0 ", d[0]);
+        dbg_hex("W32S16  w1 ", d[1]);
+    }
+#endif
+    if (HIWORD(p))
+        FreeSelector(HIWORD(p));
+    return 0;
+}
+
+/* a 16-bit procedure that calls a Win32 one (thunk.c: W32S_CB_WNDPROC
+   for window procedures, W32S_CB_WORDS for others) */
+DWORD W32S16API op_cb16(DWORD target32, DWORD nwords, DWORD mode)
+{
+    DWORD r = (DWORD)thunk_cb16_alloc(target32, (WORD)nwords, (WORD)mode, 0);
+    dbg_hex("W32S16 cb16 ", r);
+    dbg_hex("W32S16 cs ", w32s_cur_cs());
+    dbg_hex("W32S16 ss ", w32s_cur_ss());
+    return r;
+}
+
+/* the program's FS, for the 32-bit code that 16-bit code calls back */
+DWORD W32S16API op_setfs(DWORD fs)
+{
+    thunk_set_thread_stack(0, (WORD)fs);
+    return 0;
+}
+
 /* their order: W32SKRNL's W16OP_* */
 static FARPROC const ops[] = {
     (FARPROC)op_open, (FARPROC)op_create, (FARPROC)op_read, (FARPROC)op_write,
@@ -318,7 +395,8 @@ static FARPROC const ops[] = {
     (FARPROC)op_dup, (FARPROC)op_commit, (FARPROC)op_version, (FARPROC)op_ticks,
     (FARPROC)op_windir, (FARPROC)op_sysdir, (FARPROC)op_curdir, (FARPROC)op_setdir,
     (FARPROC)op_yield, (FARPROC)op_debugstr, (FARPROC)op_fatal, (FARPROC)op_regdll,
-    (FARPROC)op_unregdll, (FARPROC)op_fssel
+    (FARPROC)op_unregdll, (FARPROC)op_fssel, (FARPROC)op_getproc16, (FARPROC)op_ptr16,
+    (FARPROC)op_freeptr16, (FARPROC)op_cb16, (FARPROC)op_setfs
 };
 
 /* ---- the boot block (W32SKRNL's struct w32s_boot_info) ---- */
@@ -327,12 +405,12 @@ typedef struct {
     DWORD size, vxd_thunk_off, vxd_thunk_sel;
     WORD flat_cs, flat_ds;
     DWORD kernel_dos_proc, cur_tdb_ptr, arena_base, krnl_base, win16;
-    DWORD call16, nops16, ops16[24];
+    DWORD call16, nops16, ops16[64];
 } BOOTINFO;
 
 typedef struct {
     DWORD size, exe_path, cmdline, env_block;
-    WORD htask16, pdb_sel, show_cmd, pad;
+    WORD htask16, pdb_sel, show_cmd, hinst16;
     DWORD stack_base, stack_limit;
 } PROCPARAMS;
 
@@ -380,11 +458,16 @@ static DWORD krnl_export(const char *name)
    result word (PDB+5Ch's block points at it) says how the start went.
    UNVERIFIED: what Microsoft's sets there (w16's W32SYS reads only codes
    below 32 as errors). */
+extern BOOL FAR PASCAL InitApp(HINSTANCE);     /* USER.5 */
+
 void __cdecl __far __loadds w32s16_task(WORD hinst, WORD pdb, LPSTR cmd, WORD show)
 {
     DWORD FAR *result = NULL;
     WORD i = 0, n = 0, k;
     DWORD init, run, code = 1, a;
+    /* the task's message queue, as any Windows program's start makes it
+       (without it GetMessage found no queue and returned at once) */
+    InitApp((HINSTANCE)hinst);
     /* the block ExecPE gave (W32SYS, exec.c): at PDB+5Ch, its pointer at +60h */
     {
         WORD FAR *blk = (WORD FAR *)MAKELP(pdb, 0x5C);
@@ -397,7 +480,11 @@ void __cdecl __far __loadds w32s16_task(WORD hinst, WORD pdb, LPSTR cmd, WORD sh
     while (cmd && cmd[i] && cmd[i] != ' ' && cmd[i] != '\r' && n + 1 < sizeof exe_path)
         exe_path[n++] = cmd[i++];
     exe_path[n] = 0;
-    for (k = 0, i = 0; cmd && cmd[i] && cmd[i] != '\r' && k + 1 < sizeof cmdline; i++)
+    /* the command line from the path on (the tail's leading blank is
+       DOS's: GetCommandLine gives "C:\PROG.EXE args") */
+    for (i = 0; cmd && cmd[i] == ' '; i++)
+        ;
+    for (k = 0; cmd && cmd[i] && cmd[i] != '\r' && k + 1 < sizeof cmdline; i++)
         cmdline[k++] = cmd[i];
     cmdline[k] = 0;
     if (!exe_path[0] || !W32S16_StartProcess((HINSTANCE)hinst, exe_path) ||
@@ -406,6 +493,8 @@ void __cdecl __far __loadds w32s16_task(WORD hinst, WORD pdb, LPSTR cmd, WORD sh
             *result = 11;               /* (ERROR_BAD_FORMAT) */
         goto out;
     }
+    dbg_hex("W32S16 task cs ", w32s_cur_cs());
+    dbg_hex("W32S16 flat ", MAKELONG(g_info.flat_ds, g_info.flat_cs));
     init = krnl_export("W32S_Init");
     run = krnl_export("W32S_RunProcess");
     if (!init || !run) {
@@ -425,6 +514,8 @@ void __cdecl __far __loadds w32s16_task(WORD hinst, WORD pdb, LPSTR cmd, WORD sh
     boot.krnl_base = g_info.krnl_w32_base;
     boot.call16 = g_info.thunk32_api16_std;
     boot.nops16 = sizeof ops / sizeof ops[0];
+    if (boot.nops16 > sizeof boot.ops16 / sizeof boot.ops16[0])
+        boot.nops16 = sizeof boot.ops16 / sizeof boot.ops16[0];
     for (k = 0; k < boot.nops16; k++)
         boot.ops16[k] = (DWORD)ops[k];
     a = w32_of(&boot);
@@ -440,6 +531,8 @@ void __cdecl __far __loadds w32s16_task(WORD hinst, WORD pdb, LPSTR cmd, WORD sh
     pp.htask16 = GetCurrentTask();
     pp.pdb_sel = pdb;
     pp.show_cmd = show;
+    pp.hinst16 = hinst;                 /* WIN32S.EXE's: the 16-bit instance of
+                                           the program's windows and classes */
     if (result)
         *result = 0;                    /* started */
     a = w32_of(&pp);

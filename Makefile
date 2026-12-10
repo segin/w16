@@ -4629,10 +4629,22 @@ $(DOS)/W32SKRNL.DLL: $(W32KOBJS) win32s/w32skrnl/w32skrnl.lnk
 	$(WLINK) @win32s/w32skrnl/w32skrnl.lnk name $@ \
 	    option map=$(B)/win32s/w32skrnl/w32skrnl.map \
 	    file { $(W32KOBJS) }
+# USER32.DLL: w16's USER32 for its own Win32s (win32s/user32/;
+# ARCHITECTURE.md 12.23a), 32-bit flat PE DLL, no CRT, thunking to USER
+U32OBJS := $(B)/win32s/user32/user32.o
+user32: $(DOS)/USER32.DLL
+.PHONY: user32
+$(B)/win32s/user32/%.o: win32s/user32/%.c
+	@mkdir -p $(@D)
+	$(W32KCC) -q -bt=nt -mf -zl -s -ecc -3s -ox -wx -we $(USER32_DEFS) -i=$(WATCOM)/h -i=$(WATCOM)/h/nt -fo=$@ $<
+$(DOS)/USER32.DLL: $(U32OBJS) win32s/user32/user32.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @win32s/user32/user32.lnk name $@ libpath $(WATCOM)/lib386/nt \
+	    option map=$(B)/win32s/user32/user32.map file { $(U32OBJS) }
 # WIN32S16.DLL: w16's Win32s 16-bit support library (win32s/win32s16/;
 # ARCHITECTURE.md 12.23); large model, 386, SS != DS, FS/GS preserved
 W32S16CFLAGS := -q -bt=windows -ml -zu -3 -zfp -zgp -s -zl -ox -wx -we \
-                -nt=W32S16_TEXT -i=$(WATCOM)/h -i=$(WATCOM)/h/win
+                -nt=W32S16_TEXT $(W32S16_DEFS) -i=$(WATCOM)/h -i=$(WATCOM)/h/win
 W32S16OBJS   := $(B)/win32s16/entry.o $(B)/win32s16/main.o \
                 $(B)/win32s16/vxd.o $(B)/win32s16/modtab.o $(B)/win32s16/thunk.o \
                 $(B)/win32s16/ops16.o
