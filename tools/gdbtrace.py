@@ -248,6 +248,9 @@ def main():
                          'dispatchers taking a function index in BX: for each new index, the calls '
                          'it makes into code loaded at boot, named from TK96\'s exports (DISPATCH lines)')
     ap.add_argument('--dispatch-steps', type=int, default=20000)
+    ap.add_argument('--dispatch-quick', action='store_true',
+                    help='with --dispatch: log each new index with the function W32ALL announced '
+                         'last (DISPATCHQ lines), without stepping')
     ap.add_argument('--dump-es', default='',
                     help='FROM-TO (hex): with --step, at the first 32-bit code, ES:FROM..TO as words')
     ap.add_argument('--watch-es-from', type=lambda x: int(x, 16), default=0,
@@ -439,13 +442,31 @@ def main():
                         mi.cmd('-exec-continue')
                         continue
                     seen_idx.add(key)
+                    # the function the probe announced last (W32ALL's
+                    # "W32ALL fn" lines, [w32all] con=1), if any
+                    txt = open(con, encoding='latin1').read()
+                    k = txt.rfind('W32ALL fn ')
+                    fn = txt[k + 10:txt.find('\n', k)] if k >= 0 else '?'
+                    if a.dispatch_quick:
+                        # the index and that function, no stepping
+                        note('DISPATCHQ %s bx %04X fn %s' % (name[8:], idx, fn))
+                        mi.cmd('-break-delete ' + num)
+                        del bkpt[num]
+                        mi.cmd('-exec-step-instruction')
+                        mi.wait_stop(30)
+                        _, res = mi.cmd('-break-insert -h *0x%x' % pc)
+                        tn = re.search(r'number="(\d+)"', res)
+                        if tn:
+                            bkpt[tn.group(1)] = (name, pc)
+                        mi.cmd('-exec-continue')
+                        continue
                     for nb in [n for n, (nm, _) in bkpt.items() if nm.startswith('#FP')]:
                         mi.cmd('-break-delete ' + nb)
                         del bkpt[nb]
                     sk = t.read(sp, 32)
                     calls = trace_calls(r, a.dispatch_steps)
-                    note('DISPATCH %s bx %04X ax %04X cx %04X dx %04X args %s -> %s' % (
-                        name[8:], idx, r['eax'] & 0xFFFF, r['ecx'] & 0xFFFF, r['edx'] & 0xFFFF,
+                    note('DISPATCH %s bx %04X fn %s ax %04X cx %04X dx %04X args %s -> %s' % (
+                        name[8:], idx, fn, r['eax'] & 0xFFFF, r['ecx'] & 0xFFFF, r['edx'] & 0xFFFF,
                         ' '.join('%04X' % (sk[i] | sk[i + 1] << 8) for i in range(4, len(sk) - 1, 2)),
                         ' '.join(calls) or '(none)'))
                     for nm, ad in fpdefs:

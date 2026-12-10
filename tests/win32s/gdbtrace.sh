@@ -18,7 +18,10 @@
 # watches start from it); GDBTRACE_EXPORTS=MOD,...: the modules whose
 # exports TK96 lists, to name calls (--dispatch); GDBTRACE_EXEC=COMMAND:
 # the program TK96 starts (default C:\W32FW.EXE; e.g.
-# C:\WIN32APP\FREECELL\FREECELL.EXE, from the reference's WIN32APP). OUTDIR/trace.log is the log.
+# C:\WIN32APP\FREECELL\FREECELL.EXE, from the reference's WIN32APP);
+# GDBTRACE_FILES="FILE ...": more files for C:\ (e.g. W32ALL.EXE from
+# tests/win32s/w32allrun.sh -b); GDBTRACE_INI="SECTION:KEY=VALUE ...":
+# more WIN.INI settings (e.g. w32all:con=1). OUTDIR/trace.log is the log.
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only: never the user's desktop
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -48,6 +51,9 @@ chmod -R u+w "$work"
 [ -n "${GDBTRACE_W32SYS:-}" ] && cp "$GDBTRACE_W32SYS" "$work/WINDOWS/SYSTEM/W32SYS.DLL"
 python3 -I "$root/tests/scripts/iniset.py" "$work/WINDOWS/WIN.INI" 'windows:load=C:\TK96.EXE'
 python3 -I "$root/tests/scripts/iniset.py" "$work/WINDOWS/WIN.INI" "TK96:exec=${GDBTRACE_EXEC:-C:\\W32FW.EXE}"
+for kv in ${GDBTRACE_INI:-}; do
+    python3 -I "$root/tests/scripts/iniset.py" "$work/WINDOWS/WIN.INI" "$kv"
+done
 [ -n "${GDBTRACE_PROCS:-}" ] &&
     python3 -I "$root/tests/scripts/iniset.py" "$work/WINDOWS/WIN.INI" "TK96:procs=$GDBTRACE_PROCS"
 [ -n "${GDBTRACE_EXPORTS:-}" ] &&
@@ -61,6 +67,7 @@ python3 "$root/tools/mkhdd.py" "$img" --mbr "$root/build/hdd/MBR.BIN" \
     --boot "$dos/BOOT/MSBOOT.BIN" --io "$dos/BIOS/IO.SYS" --dos "$dos/DOS/MSDOS.SYS" \
     "$dos/CMD/COMMAND/COMMAND.COM" "$work/CONFIG.SYS" "$work/AUTOEXEC.BAT" \
     "$root/build/dos/POWEROFF.COM" "$root/build/dos/TK96.EXE" "$out/w32f/W32FW.EXE" \
+    ${GDBTRACE_FILES:-} \
     "$work/WINDOWS=WINDOWS" 2>&1 | grep -v '^$' || true
 [ -d "$work/WIN32APP" ] && MTOOLS_SKIP_CHECK=1 mcopy -s -i "$img@@32256" "$work/WIN32APP" ::/ 2>/dev/null || true
 python3 "$root/tools/gdbtrace.py" "$img" "$out" "$@"
