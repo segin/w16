@@ -464,6 +464,8 @@ u32 W32API SetStdHandle(u32 nStdHandle, u32 hHandle)
 
 /* ---- Process lifecycle (W32S_RunProcess, ExitProcess) ---- */
 
+static void exit_process_work(void);
+
 static void destroy_process_obj(struct w32_process *p)
 {
     struct w32_process **pp;
@@ -571,26 +573,55 @@ u32 W32API W32S_RunProcess(const struct w32s_proc_params *pp)
         return 0u;
     }
 
-    rc = w32s_call_exe_entry(p->exe_mod->entry);
-    ExitProcess(rc);
-    return 1u;
+    /* the program's own stack, as large as its header reserves (W32M
+       grows its stack 192 KB deep), and FS over the TIB (the SEH chain at
+       FS:[0]) */
+    {
+        const u8 *img = (const u8 *)p->exe_mod->base;
+        const struct pe_nt_hdrs *nt = (const struct pe_nt_hdrs *)(img + *(const u32 *)(img + 0x3C));
+        u32 size = nt->OptionalHeader.SizeOfStackReserve;
+        u8 *stk;
+        u16 fs;
+        if (size < 0x10000u)
+            size = 0x10000u;
+        size = (size + 0xFFFFu) & ~0xFFFFu;
+        stk = (u8 *)VirtualAlloc(0, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        if (!stk) {
+            w32s_cur_proc = prev;
+            destroy_process_obj(p);
+            return 0u;
+        }
+        p->tib.StackBase = stk + size;
+        p->tib.StackLimit = stk;
+        fs = (u16)win16_fs_selector(&p->tib, sizeof p->tib);
+        rc = w32s_run_on_stack(p->exe_mod->entry, (u32)(stk + size), fs);
+    }
+    /* the entry returned, or ExitProcess came back here: the process is
+       gone (ExitProcess's work done once) */
+    if (w32s_cur_proc == p)
+        exit_process_work();
+    return rc;
 }
 
-void W32API ExitProcess(u32 uExitCode)
+/* the process's end: its objects freed; W32S.386 told (observed on 3.1,
+   12.20: function 0Bh at a process's end, and when the last Win32 process
+   ends, 01h with all 0) */
+static void exit_process_work(void)
 {
     struct w32_process *p = w32s_cur_proc;
-
     if (p) {
         w32s_cur_proc = p->next;
         destroy_process_obj(p);
     }
-    /* Observed on Windows 3.1 (12.20): function 0Bh at a process's end,
-     * and when the last Win32 process ends, 01h with all 0. */
     if (!proc_head)
         W32S_Shutdown();
     else
         vxd_process_end();
+}
 
+void W32API ExitProcess(u32 uExitCode)
+{
+    exit_process_work();
     if (w32s_boot.win16 && w32s_boot.win16->exit_task)
         w32s_boot.win16->exit_task(uExitCode);
     for (;;)

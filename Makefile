@@ -4615,7 +4615,7 @@ W32KCFLAGS := -q -bt=nt -mf -zl -s -ecc -3s -ox -wx -we -Iwin32s/w32skrnl
 W32KOBJS   := $(B)/win32s/w32skrnl/entry.o $(B)/win32s/w32skrnl/vxd.o \
               $(B)/win32s/w32skrnl/vm.o $(B)/win32s/w32skrnl/heap.o \
               $(B)/win32s/w32skrnl/exc.o $(B)/win32s/w32skrnl/loader.o \
-              $(B)/win32s/w32skrnl/file.o
+              $(B)/win32s/w32skrnl/file.o $(B)/win32s/w32skrnl/win16.o
 w32skrnl: $(DOS)/W32SKRNL.DLL
 .PHONY: w32skrnl
 $(B)/win32s/w32skrnl/%.o: win32s/w32skrnl/%.asm
@@ -4634,7 +4634,8 @@ $(DOS)/W32SKRNL.DLL: $(W32KOBJS) win32s/w32skrnl/w32skrnl.lnk
 W32S16CFLAGS := -q -bt=windows -ml -zu -3 -zfp -zgp -s -zl -ox -wx -we \
                 -nt=W32S16_TEXT -i=$(WATCOM)/h -i=$(WATCOM)/h/win
 W32S16OBJS   := $(B)/win32s16/entry.o $(B)/win32s16/main.o \
-                $(B)/win32s16/vxd.o $(B)/win32s16/modtab.o $(B)/win32s16/thunk.o
+                $(B)/win32s16/vxd.o $(B)/win32s16/modtab.o $(B)/win32s16/thunk.o \
+                $(B)/win32s16/ops16.o
 win32s16: $(DOS)/WIN32S16.DLL
 .PHONY: win32s16
 $(B)/win32s16/%.o: win32s/win32s16/%.asm

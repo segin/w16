@@ -1,0 +1,456 @@
+/*
+ * ops16.c - the 16-bit services w16's W32SKRNL calls (DOS files,
+ * directories, KERNEL), and the task that runs a Win32 program: WIN32S16's
+ * ordinal 2, WIN32S.EXE's entry (ARCHITECTURE.md 12.21, 12.23).
+ *
+ * The services are FAR PASCAL functions of DWORD arguments, called through
+ * thunk32_api16_std (W32S_CALL16); their 16:16 addresses go to W32SKRNL in
+ * W32S_Init's boot block, in the order of W32SKRNL's W16OP_* (w32skrnl.h).
+ * Pointers arrive as Win32 addresses: strings are copied in through the
+ * flat selector, buffers for DOS get a selector of their own. This is w16's
+ * own contract between its WIN32S16 and W32SKRNL; Microsoft's two talk
+ * through the dispatchers of docs/notes/win32s16-dispatch.md.
+ */
+#include "win32s16.h"
+
+typedef struct {
+    WORD ax, bx, cx, dx, si, di, ds, es, flags;
+} W32S_DOSREGS;
+extern int __cdecl __far w32s_int21(W32S_DOSREGS FAR *r);
+
+/* a Win32 string into buf (cut to size) */
+static void str_in(DWORD w32, char *buf, WORD size)
+{
+    WORD i;
+    buf[0] = 0;
+    if (!w32 || !w32s_flat_ds)
+        return;
+    for (i = 0; i + 1 < size; i++) {
+        w32s_flat_read(w32s_flat_ds, w32 + i, buf + i, 1);
+        if (!buf[i])
+            return;
+    }
+    buf[i] = 0;
+}
+
+static void put_dw(DWORD w32, DWORD v)
+{
+    if (w32 && w32s_flat_ds)
+        w32s_flat_write(w32s_flat_ds, w32, &v, 4);
+}
+
+/* a data selector over a Win32 buffer (at most 64K - 1 bytes from it) */
+static WORD sel_over(DWORD w32, WORD len)
+{
+    WORD s = AllocSelector(w32s_cur_ds());
+    if (!s)
+        return 0;
+    SetSelectorBase(s, W32S_W32_TO_LIN(w32));
+    SetSelectorLimit(s, len ? len - 1 : 0);
+    return s;
+}
+
+/* a DOS call on a path (DS:DX); the result's AX, or FFFFFFFFh with the
+   error at err */
+static DWORD dos_path(WORD ax, WORD cx, DWORD path, DWORD err)
+{
+    char p[260];
+    W32S_DOSREGS r;
+    str_in(path, p, sizeof p);
+    w32s_zero(&r, sizeof r);
+    r.ax = ax;
+    r.cx = cx;
+    r.dx = OFFSETOF((char FAR *)p);
+    r.ds = r.es = SELECTOROF((char FAR *)p);
+    if (w32s_int21(&r)) {
+        put_dw(err, r.ax);
+        return 0xFFFFFFFFUL;
+    }
+    put_dw(err, 0);
+    return r.ax;
+}
+
+static DWORD dos_h(WORD ax, WORD bx, WORD cx, WORD dx, DWORD err, DWORD FAR *dxax)
+{
+    W32S_DOSREGS r;
+    w32s_zero(&r, sizeof r);
+    r.ax = ax;
+    r.bx = bx;
+    r.cx = cx;
+    r.dx = dx;
+    r.ds = r.es = w32s_cur_ds();
+    if (w32s_int21(&r)) {
+        put_dw(err, r.ax);
+        return 0xFFFFFFFFUL;
+    }
+    put_dw(err, 0);
+    if (dxax)
+        *dxax = MAKELONG(r.ax, r.dx);
+    return r.ax;
+}
+
+DWORD W32S16API op_open(DWORD path, DWORD mode, DWORD err)
+{
+    return dos_path((WORD)(0x3D00u | (mode & 0xFFu)), 0, path, err);
+}
+
+DWORD W32S16API op_create(DWORD path, DWORD attr, DWORD err)
+{
+    return dos_path(0x3C00u, (WORD)attr, path, err);
+}
+
+/* read or write through a selector over the buffer, 32K at a time */
+static DWORD rw(WORD ah, DWORD h, DWORD buf, DWORD len, DWORD err)
+{
+    DWORD done = 0;
+    if (!len) {                         /* (a write of 0: the file ends here) */
+        if (ah == 0x40)
+            return dos_h(0x4000u, (WORD)h, 0, 0, err, NULL) == 0xFFFFFFFFUL ? 0xFFFFFFFFUL : 0;
+        put_dw(err, 0);
+        return 0;
+    }
+    while (done < len) {
+        WORD k = len - done > 0x8000UL ? 0x8000u : (WORD)(len - done);
+        WORD s = sel_over(buf + done, k);
+        W32S_DOSREGS r;
+        if (!s) {
+            put_dw(err, 8);             /* (ERROR_NOT_ENOUGH_MEMORY) */
+            return done ? done : 0xFFFFFFFFUL;
+        }
+        w32s_zero(&r, sizeof r);
+        r.ax = (WORD)(ah << 8);
+        r.bx = (WORD)h;
+        r.cx = k;
+        r.dx = 0;
+        r.ds = s;
+        r.es = w32s_cur_ds();
+        if (w32s_int21(&r)) {
+            FreeSelector(s);
+            put_dw(err, r.ax);
+            return done ? done : 0xFFFFFFFFUL;
+        }
+        FreeSelector(s);
+        done += r.ax;
+        if (r.ax < k)
+            break;                      /* the file's end, or the disk full */
+    }
+    put_dw(err, 0);
+    return done;
+}
+
+DWORD W32S16API op_read(DWORD h, DWORD buf, DWORD len, DWORD err)
+{
+    return rw(0x3F, h, buf, len, err);
+}
+
+DWORD W32S16API op_write(DWORD h, DWORD buf, DWORD len, DWORD err)
+{
+    return rw(0x40, h, buf, len, err);
+}
+
+DWORD W32S16API op_seek(DWORD h, DWORD off, DWORD origin, DWORD err)
+{
+    DWORD pos = 0;
+    if (dos_h((WORD)(0x4200u | (origin & 3u)), (WORD)h, HIWORD(off), LOWORD(off), err, &pos)
+        == 0xFFFFFFFFUL)
+        return 0xFFFFFFFFUL;
+    return pos;
+}
+
+DWORD W32S16API op_close(DWORD h, DWORD err)
+{
+    return dos_h(0x3E00u, (WORD)h, 0, 0, err, NULL) == 0xFFFFFFFFUL ? 0 : 1;
+}
+
+DWORD W32S16API op_delete(DWORD path, DWORD err)
+{
+    return dos_path(0x4100u, 0, path, err) == 0xFFFFFFFFUL ? 0 : 1;
+}
+
+/* the attributes (set 0), or set them (set 1: val) */
+DWORD W32S16API op_attr(DWORD path, DWORD set, DWORD val, DWORD err)
+{
+    char p[260];
+    W32S_DOSREGS r;
+    str_in(path, p, sizeof p);
+    w32s_zero(&r, sizeof r);
+    r.ax = set ? 0x4301u : 0x4300u;
+    r.cx = (WORD)val;
+    r.dx = OFFSETOF((char FAR *)p);
+    r.ds = r.es = SELECTOROF((char FAR *)p);
+    if (w32s_int21(&r)) {
+        put_dw(err, r.ax);
+        return 0xFFFFFFFFUL;
+    }
+    put_dw(err, 0);
+    return set ? 1 : r.cx;
+}
+
+DWORD W32S16API op_dup(DWORD h, DWORD err)
+{
+    return dos_h(0x4500u, (WORD)h, 0, 0, err, NULL);
+}
+
+DWORD W32S16API op_commit(DWORD h, DWORD err)
+{
+    return dos_h(0x6800u, (WORD)h, 0, 0, err, NULL) == 0xFFFFFFFFUL ? 0 : 1;
+}
+
+DWORD W32S16API op_version(void)
+{
+    return GetVersion();
+}
+
+DWORD W32S16API op_ticks(void)
+{
+    return GetTickCount();
+}
+
+static DWORD dir_out(DWORD buf, DWORD n, char *d, WORD len)
+{
+    if (!buf || n <= len)
+        return len + 1;                 /* (the size needed) */
+    w32s_flat_write(w32s_flat_ds, buf, d, len + 1);
+    return len;
+}
+
+DWORD W32S16API op_windir(DWORD buf, DWORD n)
+{
+    char d[144];
+    WORD len = (WORD)GetWindowsDirectory(d, sizeof d);
+    return dir_out(buf, n, d, len);
+}
+
+DWORD W32S16API op_sysdir(DWORD buf, DWORD n)
+{
+    char d[144];
+    WORD len = (WORD)GetSystemDirectory(d, sizeof d);
+    return dir_out(buf, n, d, len);
+}
+
+/* "C:\DIR" (DOS's current drive and directory) */
+DWORD W32S16API op_curdir(DWORD buf, DWORD n)
+{
+    char d[80];
+    W32S_DOSREGS r;
+    w32s_zero(&r, sizeof r);
+    r.ax = 0x1900u;
+    r.ds = r.es = w32s_cur_ds();
+    w32s_int21(&r);
+    d[0] = (char)('A' + (r.ax & 0xFF));
+    d[1] = ':';
+    d[2] = '\\';
+    w32s_zero(&r, sizeof r);
+    r.ax = 0x4700u;
+    r.dx = 0;
+    r.si = OFFSETOF((char FAR *)(d + 3));
+    r.ds = r.es = SELECTOROF((char FAR *)(d + 3));
+    if (w32s_int21(&r))
+        d[3] = 0;
+    return dir_out(buf, n, d, w32s_slen(d));
+}
+
+DWORD W32S16API op_setdir(DWORD path)
+{
+    char p[260];
+    W32S_DOSREGS r;
+    str_in(path, p, sizeof p);
+    if (p[0] && p[1] == ':') {
+        w32s_zero(&r, sizeof r);
+        r.ax = 0x0E00u;
+        r.dx = (WORD)(w32s_upper(p[0]) - 'A');
+        r.ds = r.es = w32s_cur_ds();
+        w32s_int21(&r);
+    }
+    w32s_zero(&r, sizeof r);
+    r.ax = 0x3B00u;
+    r.dx = OFFSETOF((char FAR *)p);
+    r.ds = r.es = SELECTOROF((char FAR *)p);
+    return w32s_int21(&r) ? 0 : 1;
+}
+
+DWORD W32S16API op_yield(void)
+{
+    Yield();
+    return 0;
+}
+
+DWORD W32S16API op_debugstr(DWORD s)
+{
+    char b[256];
+    str_in(s, b, sizeof b);
+    OutputDebugString(b);
+    return 0;
+}
+
+DWORD W32S16API op_fatal(DWORD s)
+{
+    char b[256];
+    str_in(s, b, sizeof b);
+    FatalAppExit(0, b);
+    return 0;
+}
+
+/* a Win32 DLL's 16-bit module (modtab.c; UNVERIFIED for w16's own kernel:
+   none made yet) */
+DWORD W32S16API op_regdll(DWORD name, DWORD base)
+{
+    (void)name, (void)base;
+    return 0;
+}
+
+DWORD W32S16API op_unregdll(DWORD h)
+{
+    (void)h;
+    return 0;
+}
+
+/* a data selector over the TIB for FS */
+DWORD W32S16API op_fssel(DWORD base, DWORD size)
+{
+    return sel_over(base, size > 0xFFFFUL ? 0xFFFFu : (WORD)size);
+}
+
+/* their order: W32SKRNL's W16OP_* */
+static FARPROC const ops[] = {
+    (FARPROC)op_open, (FARPROC)op_create, (FARPROC)op_read, (FARPROC)op_write,
+    (FARPROC)op_seek, (FARPROC)op_close, (FARPROC)op_delete, (FARPROC)op_attr,
+    (FARPROC)op_dup, (FARPROC)op_commit, (FARPROC)op_version, (FARPROC)op_ticks,
+    (FARPROC)op_windir, (FARPROC)op_sysdir, (FARPROC)op_curdir, (FARPROC)op_setdir,
+    (FARPROC)op_yield, (FARPROC)op_debugstr, (FARPROC)op_fatal, (FARPROC)op_regdll,
+    (FARPROC)op_unregdll, (FARPROC)op_fssel
+};
+
+/* ---- the boot block (W32SKRNL's struct w32s_boot_info) ---- */
+
+typedef struct {
+    DWORD size, vxd_thunk_off, vxd_thunk_sel;
+    WORD flat_cs, flat_ds;
+    DWORD kernel_dos_proc, cur_tdb_ptr, arena_base, krnl_base, win16;
+    DWORD call16, nops16, ops16[24];
+} BOOTINFO;
+
+typedef struct {
+    DWORD size, exe_path, cmdline, env_block;
+    WORD htask16, pdb_sel, show_cmd, pad;
+    DWORD stack_base, stack_limit;
+} PROCPARAMS;
+
+static BOOTINFO boot;
+static PROCPARAMS pp;
+static char exe_path[144], cmdline[256];
+
+/* the Win32 address of something in this DGROUP (fixed) */
+static DWORD w32_of(void FAR *p)
+{
+    return W32S_LIN_TO_W32(GetSelectorBase(SELECTOROF(p)) + OFFSETOF(p));
+}
+
+/* an export of the loaded W32SKRNL, by name (0: none) */
+static DWORD krnl_export(const char *name)
+{
+    DWORD b = g_info.krnl_w32_base, nt, dir, n, names, ords, funcs, i;
+    if (!b)
+        return 0;
+    w32s_flat_read(w32s_flat_ds, b + 0x3C, &nt, 4);
+    w32s_flat_read(w32s_flat_ds, b + nt + 0x78, &dir, 4);
+    if (!dir)
+        return 0;
+    w32s_flat_read(w32s_flat_ds, b + dir + 0x18, &n, 4);
+    w32s_flat_read(w32s_flat_ds, b + dir + 0x1C, &funcs, 4);
+    w32s_flat_read(w32s_flat_ds, b + dir + 0x20, &names, 4);
+    w32s_flat_read(w32s_flat_ds, b + dir + 0x24, &ords, 4);
+    for (i = 0; i < n; i++) {
+        DWORD np, f;
+        WORD o;
+        char s[32];
+        w32s_flat_read(w32s_flat_ds, b + names + i * 4, &np, 4);
+        str_in(b + np, s, sizeof s);
+        if (lstrcmp(s, name))
+            continue;
+        w32s_flat_read(w32s_flat_ds, b + ords + i * 2, &o, 2);
+        w32s_flat_read(w32s_flat_ds, b + funcs + (DWORD)o * 4, &f, 4);
+        return b + f;
+    }
+    return 0;
+}
+
+/* WIN32S.EXE's task (ordinal 2, through entry.asm's WIN32S16_TASK after
+   InitTask): the program named first in the command line runs; W32SYS's
+   result word (PDB+5Ch's block points at it) says how the start went.
+   UNVERIFIED: what Microsoft's sets there (w16's W32SYS reads only codes
+   below 32 as errors). */
+void __cdecl __far __loadds w32s16_task(WORD hinst, WORD pdb, LPSTR cmd, WORD show)
+{
+    DWORD FAR *result = NULL;
+    WORD i = 0, n = 0, k;
+    DWORD init, run, code = 1, a;
+    /* the block ExecPE gave (W32SYS, exec.c): at PDB+5Ch, its pointer at +60h */
+    {
+        WORD FAR *blk = (WORD FAR *)MAKELP(pdb, 0x5C);
+        if (blk[0] == 0x000Cu && blk[3])
+            result = (DWORD FAR *)MAKELP(blk[3], blk[2]);
+    }
+    /* "path args": the path first */
+    while (cmd && cmd[i] == ' ')
+        i++;
+    while (cmd && cmd[i] && cmd[i] != ' ' && cmd[i] != '\r' && n + 1 < sizeof exe_path)
+        exe_path[n++] = cmd[i++];
+    exe_path[n] = 0;
+    for (k = 0, i = 0; cmd && cmd[i] && cmd[i] != '\r' && k + 1 < sizeof cmdline; i++)
+        cmdline[k++] = cmd[i];
+    cmdline[k] = 0;
+    if (!exe_path[0] || !W32S16_StartProcess((HINSTANCE)hinst, exe_path) ||
+        !vxd_load_w32skrnl(NULL)) {
+        if (result)
+            *result = 11;               /* (ERROR_BAD_FORMAT) */
+        goto out;
+    }
+    init = krnl_export("W32S_Init");
+    run = krnl_export("W32S_RunProcess");
+    if (!init || !run) {
+        if (result)
+            *result = 11;
+        goto out;
+    }
+    w32s_zero(&boot, sizeof boot);
+    boot.size = sizeof boot;
+    boot.vxd_thunk_off = g_info.thunk32_vxd;  /* (a near call in the flat code) */
+    boot.vxd_thunk_sel = 0;
+    boot.flat_cs = g_info.flat_cs;
+    boot.flat_ds = g_info.flat_ds;
+    boot.kernel_dos_proc = g_info.kernel_dos_proc;
+    boot.cur_tdb_ptr = g_info.thhook_curtdb;
+    boot.arena_base = g_info.arena_base;
+    boot.krnl_base = g_info.krnl_w32_base;
+    boot.call16 = g_info.thunk32_api16_std;
+    boot.nops16 = sizeof ops / sizeof ops[0];
+    for (k = 0; k < boot.nops16; k++)
+        boot.ops16[k] = (DWORD)ops[k];
+    a = w32_of(&boot);
+    if (!thunk_call32(init, 0, &a, 1, 0)) {
+        if (result)
+            *result = 11;
+        goto out;
+    }
+    w32s_zero(&pp, sizeof pp);
+    pp.size = sizeof pp;
+    pp.exe_path = w32_of(exe_path);
+    pp.cmdline = w32_of(cmdline);
+    pp.htask16 = GetCurrentTask();
+    pp.pdb_sel = pdb;
+    pp.show_cmd = show;
+    if (result)
+        *result = 0;                    /* started */
+    a = w32_of(&pp);
+    code = thunk_call32(run, 0, &a, 1, 0);
+out:
+    W32S16_EndProcess();
+    {
+        W32S_DOSREGS r;
+        w32s_zero(&r, sizeof r);
+        r.ax = (WORD)(0x4C00u | (code & 0xFFu));
+        r.ds = r.es = w32s_cur_ds();
+        w32s_int21(&r);
+    }
+}

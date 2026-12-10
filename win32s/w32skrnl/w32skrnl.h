@@ -567,7 +567,23 @@ struct w32s_boot_info {
     u32     cur_tdb_ptr;        /* 16-bit seg:off of THHOOK+10h CurTDB (01h EDI) */
     u32     arena_base;         /* linear Win32 arena base from 1Ah ECX */
     u32     krnl_base;          /* Win32 load base of W32SKRNL.DLL */
-    const struct w32s_win16_ops *win16;
+    const struct w32s_win16_ops *win16;     /* set by W32S_Init from the below */
+    /* w16's WIN32S16 <-> W32SKRNL contract (both w16's; Microsoft's is
+       not this): the Win32 address of WIN32S16's __stdcall 32 -> 16 call
+       (thunk32_api16_std, W32S_CALL16 *), and the 16:16 addresses of its
+       services (W16OP_*), each a FAR PASCAL function of DWORD arguments */
+    u32     call16;
+    u32     nops16;
+    u32     ops16[24];
+};
+
+/* the services' order in ops16 (WIN32S16's ops16.c has the same) */
+enum {
+    W16OP_OPEN, W16OP_CREATE, W16OP_READ, W16OP_WRITE, W16OP_SEEK, W16OP_CLOSE,
+    W16OP_DELETE, W16OP_ATTR, W16OP_DUP, W16OP_COMMIT, W16OP_VERSION, W16OP_TICKS,
+    W16OP_WINDIR, W16OP_SYSDIR, W16OP_CURDIR, W16OP_SETDIR, W16OP_YIELD,
+    W16OP_DEBUGSTR, W16OP_FATAL, W16OP_REGDLL, W16OP_UNREGDLL, W16OP_FSSEL,
+    W16OP_COUNT
 };
 
 struct w32s_proc_params {
@@ -748,6 +764,13 @@ u32  __cdecl w32s_dll_main(u32 hinst, u32 reason, void *reserved);
 
 /* ---- Exported W32SKRNL bootstrap functions ---- */
 u32  W32API W32S_Init(const struct w32s_boot_info *bi);
+/* win16.c: the services as w32s_win16_ops, through boot_info's table */
+const struct w32s_win16_ops *win16_ops_build(void);
+u32  win16_fs_selector(void *base, u32 size);
+/* entry.asm: the entry run on a stack of its own; ExitProcess comes back
+   to w32s_run_on_stack's caller through w32s_exit_jump */
+u32  __cdecl w32s_run_on_stack(u32 entry, u32 stack_top, u16 fs);
+void __cdecl w32s_exit_jump(u32 code);
 u32  W32API W32S_RunProcess(const struct w32s_proc_params *pp);
 void W32API W32S_Shutdown(void);
 

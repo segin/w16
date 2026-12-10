@@ -17,6 +17,9 @@
 #   exe    the ref part with w16's WIN32S.EXE (build/dos/WIN32S.EXE,
 #          win32s/win32sexe, ARCHITECTURE.md 12.21) in place of Microsoft's
 #          (SYSTEM\WIN32S\WIN32S.EXE): the same
+#   own    w16's tree with w16's own Win32s alone (build/dos's W32SYS.DLL,
+#          WIN32S.EXE, WIN32S16.DLL and W32SKRNL.DLL, KERNEL32 in the
+#          last; no file of Microsoft's): the same
 #   big    the tree part with a large memory: DOSBox-X (-p 386) with
 #          memsize 2048 (W32MRUN_BIGMEM MB), whose XMS 3.0 offers WIN386 2 GB
 #          (as a 2 GB QEMU machine with HimemX does): Win32s's arena past
@@ -129,6 +132,24 @@ for p in $parts; do
         elif diff "$out/ref.cmp" "$out/$p.cmp" > "$out/$p.diff"; then
             echo "ok   $p: W32M's log on w16's W32S device with $mem MB as on 3.1 ($(wc -l < "$out/$p.cmp") lines)"
         else echo "FAIL $p: W32M's log differs from 3.1's ($out/$p.diff)"; fails=$((fails + 1)); fi ;;
+    own)
+        # w16's own Win32s: its W32SYS, WIN32S.EXE, WIN32S16 and W32SKRNL
+        # (KERNEL32 in it) and no file of Microsoft's
+        for f in W32SYS.DLL WIN32S.EXE WIN32S16.DLL W32SKRNL.DLL; do
+            [ -f "$root/build/dos/$f" ] || make -C "$root" "build/dos/$f" > /dev/null
+        done
+        run own -T "$root/build/w16" -3 -f "$root/build/dos/W32SYS.DLL=W16/SYSTEM/W32SYS.DLL" \
+            -f "$root/build/dos/WIN32S16.DLL=W16/SYSTEM/WIN32S16.DLL" \
+            -f "$root/build/dos/WIN32S.EXE=W16/SYSTEM/WIN32S/WIN32S.EXE" \
+            -f "$root/build/dos/W32SKRNL.DLL=W16/SYSTEM/WIN32S/W32SKRNL.DLL" \
+            -i '386Enh:+device=C:\W16\SYSTEM\WIN32S\W32S.386' ${W32MRUN_ARGS:-}
+        if [ ! -s "$out/ref.cmp" ]; then
+            echo "FAIL own: no reference log (part ref first)"; fails=$((fails + 1))
+        elif ! grep -q '^W32M end' "$out/own.log"; then
+            echo "FAIL own: W32M did not finish on w16's own Win32s ($out/own.log)"; fails=$((fails + 1))
+        elif diff "$out/ref.cmp" "$out/own.cmp" > "$out/own.diff"; then
+            echo "ok   own: W32M's log on w16's own Win32s as on 3.1 ($(wc -l < "$out/own.cmp") lines)"
+        else echo "FAIL own: W32M's log differs from 3.1's ($out/own.diff)"; fails=$((fails + 1)); fi ;;
     *) echo "FAIL w32m: unknown part $p"; fails=$((fails + 1)) ;;
     esac
 done

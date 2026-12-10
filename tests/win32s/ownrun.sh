@@ -1,0 +1,99 @@
+#!/bin/sh
+# A Win32 program on w16's own Win32s under QEMU: w16's install tree
+# (build/w16) with w16's W32SYS.DLL, WIN32S16.DLL, WIN32S.EXE and
+# W32SKRNL.DLL (no file of Microsoft's), the W32S device line, the program
+# started from WIN.INI [windows] run=. Kept in OUTDIR: com1.txt (the VMM's
+# trace, with [w16] vmmtrace=1 the W32S device's too), screen.ppm (the
+# screen at the end), and the files named after the program (in C:\).
+#   usage: tests/win32s/ownrun.sh OUTDIR PROGRAM.EXE [ARGS] [-- FILE...]
+# OWNRUN_SECS (default 120), OWNRUN_SYSINI="SEC:KEY=VAL ..." (SYSTEM.INI),
+# OWNRUN_WININI (WIN.INI), QEMU_ACCEL/QEMU_CPU (default kvm/host).
+set -eu
+unset DISPLAY WAYLAND_DISPLAY     # headless only
+root=$(cd "$(dirname "$0")/../.." && pwd)
+dos=$root/build/msdos/src
+out=$1 prog=$2
+shift 2
+args=
+while [ $# -gt 0 ] && [ "$1" != -- ]; do args="$args $1"; shift; done
+[ $# -gt 0 ] && shift
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
+for f in W32SYS.DLL WIN32S16.DLL WIN32S.EXE W32SKRNL.DLL; do
+    [ -f "$root/build/dos/$f" ] || make -C "$root" "build/dos/$f" >/dev/null
+done
+for f in build/hdd/MBR.BIN build/dos/POWEROFF.COM; do
+    [ -f "$root/$f" ] || make -C "$root" "$f" >/dev/null
+done
+[ -f "$root/build/w16/SYSTEM/USER.EXE" ] || make -C "$root" install-tree >/dev/null
+base=$out/tree
+rm -rf "$base"
+mkdir -p "$base"
+cp -r "$root/build/w16" "$base/W16"
+chmod -R u+w "$base"
+mkdir -p "$base/W16/SYSTEM/WIN32S"
+cp "$root/build/dos/W32SYS.DLL" "$root/build/dos/WIN32S16.DLL" "$base/W16/SYSTEM/"
+cp "$root/build/dos/WIN32S.EXE" "$root/build/dos/W32SKRNL.DLL" "$base/W16/SYSTEM/WIN32S/"
+ini() { python3 -I "$root/tests/scripts/iniset.py" "$base/W16/$1" "$2"; }
+ini SYSTEM.INI '386Enh:+device=C:\W16\SYSTEM\WIN32S\W32S.386'
+for kv in ${OWNRUN_SYSINI:-}; do ini SYSTEM.INI "$kv"; done
+name=$(basename "$prog" | tr a-z A-Z)
+ini WIN.INI "windows:run=C:\\$name$args"
+for kv in ${OWNRUN_WININI:-}; do ini WIN.INI "$kv"; done
+# an XMS driver for WIN /3: HimemX (W16_XMS, .tools/himemx), else the
+# reference install's HIMEM.SYS, run only (as tests/qemu.sh does)
+xms=${W16_XMS:-$root/.tools/himemx/HIMEMX.EXE}
+[ -f "$xms" ] || xms=$root/.tools/ref/win31/cdrive/WINDOWS/HIMEM.SYS
+xname=$(basename "$xms" | tr a-z A-Z)
+printf 'FILES=30\r\nBUFFERS=20\r\nDEVICE=C:\\%s\r\n' "$xname" > "$base/CONFIG.SYS"
+printf '@ECHO OFF\r\nPATH C:\\W16\r\nCD \\W16\r\nWIN /3\r\nCD \\\r\nC:\\POWEROFF.COM\r\n' > "$base/AUTOEXEC.BAT"
+img=$out/hdd.img
+rm -f "$img"
+python3 "$root/tools/mkhdd.py" "$img" --mbr "$root/build/hdd/MBR.BIN" \
+    --boot "$dos/BOOT/MSBOOT.BIN" --io "$dos/BIOS/IO.SYS" --dos "$dos/DOS/MSDOS.SYS" \
+    "$dos/CMD/COMMAND/COMMAND.COM" "$base/CONFIG.SYS" "$base/AUTOEXEC.BAT" \
+    "$root/build/dos/POWEROFF.COM" "$xms" "$prog" "$@" "$base/W16=W16" > "$out/mkhdd.txt" 2>&1
+accel=${QEMU_ACCEL:-} cpu=${QEMU_CPU:-}
+if [ -z "$accel" ]; then
+    if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then accel=kvm; else accel=tcg; fi
+fi
+[ -n "$cpu" ] || { [ "$accel" = kvm ] && cpu=host || cpu=qemu32; }
+mon=$out/mon.sock
+rm -f "$mon" "$out/com1.txt" "$out/screen.ppm"
+qemu-system-i386 -accel "$accel" -cpu "$cpu" -m 64 -machine pc -vga std -display none \
+    -no-reboot -parallel none -serial "file:$out/com1.txt" \
+    -monitor "unix:$mon,server,nowait" \
+    -drive file="$img",format=raw,if=ide,index=0 > "$out/qemu.txt" 2>&1 &
+pid=$!
+secs=${OWNRUN_SECS:-120}
+i=0
+while [ $i -lt "$secs" ] && kill -0 $pid 2>/dev/null; do
+    sleep 1
+    i=$((i + 1))
+done
+if kill -0 $pid 2>/dev/null; then
+    # still running at the end: the screen, then QEMU stopped
+    python3 -I - "$mon" "$out/screen.ppm" <<'PY'
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX)
+s.connect(sys.argv[1])
+time.sleep(0.3)
+s.recv(65536)
+s.sendall(b'screendump ' + sys.argv[2].encode() + b'\n')
+time.sleep(1)
+s.sendall(b'quit\n')
+time.sleep(0.5)
+PY
+    sleep 1
+    kill $pid 2>/dev/null || true
+    echo "ownrun: still running after $secs s (screen.ppm)"
+fi
+wait $pid 2>/dev/null || true
+export MTOOLS_SKIP_CHECK=1
+stem=$(echo "$name" | sed 's/\.EXE$//')
+for f in $(mdir -b -i "$img@@32256" :: 2>/dev/null | tr -d '\r' | grep -i "/$stem\." || true); do
+    b=$(basename "$f")
+    [ "$b" = "$name" ] || mcopy -n -i "$img@@32256" "::$b" "$out/$b" 2>/dev/null || true
+done
+ls "$out" | grep -v '^tree$\|^hdd.img$' | tr '\n' ' '
+echo

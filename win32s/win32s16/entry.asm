@@ -102,6 +102,81 @@ WEP:
         retf 2
 
 ; ---------------------------------------------------------------------------
+; Ordinal 2: WIN32S.EXE's task starts here (its start.asm jumps here with
+; the registers KERNEL starts a task with; ARCHITECTURE.md 12.21). The
+; task's own InitTask, then w32s16_task (ops16.c), which never returns.
+extern K_INITTASK
+extern _w32s16_task
+global WIN32S16_TASK
+WIN32S16_TASK:
+        xor bp, bp
+        call far K_INITTASK
+        or ax, ax
+        jz .fail
+        push dx                         ; nCmdShow
+        push es                         ; the command line, ES:BX
+        push bx
+        push es                         ; the PDB
+        push di                         ; the instance
+        call far _w32s16_task
+.fail:  mov ax, 4CFFh
+        int 21h
+
+; ---------------------------------------------------------------------------
+; int w32s_int21(W32S_DOSREGS FAR *r): INT 21h with AX BX CX DX SI DI DS ES
+; from *r (words at 0, 2, ... 14), the results stored back, the flags at
+; 16; returns the carry (1: an error, AX its code)
+global _w32s_int21
+_w32s_int21:
+        push bp
+        mov bp, sp
+        push si
+        push di
+        push ds
+        push es
+        lds bx, [bp + 6]                ; the structure
+        push ds
+        push bx
+        mov ax, [bx + 12]               ; its DS
+        push ax
+        mov ax, [bx + 14]               ; ES
+        mov es, ax
+        mov ax, [bx + 0]
+        mov cx, [bx + 4]
+        mov dx, [bx + 6]
+        mov si, [bx + 8]
+        mov di, [bx + 10]
+        mov bx, [bx + 2]
+        pop ds
+        int 21h
+        pushf
+        push ds
+        push bx
+        mov bp, sp
+        lds bx, [bp + 6]                ; (the structure, saved above)
+        mov [bx + 0], ax
+        pop ax
+        mov [bx + 2], ax                ; BX
+        mov [bx + 4], cx
+        mov [bx + 6], dx
+        mov [bx + 8], si
+        mov [bx + 10], di
+        pop ax
+        mov [bx + 12], ax               ; DS
+        mov ax, es
+        mov [bx + 14], ax
+        pop ax
+        mov [bx + 16], ax               ; flags
+        add sp, 4
+        and ax, 1
+        pop es
+        pop ds
+        pop di
+        pop si
+        pop bp
+        retf
+
+; ---------------------------------------------------------------------------
 ; Segment-register readers
 global _w32s_cur_cs, _w32s_cur_ds, _w32s_cur_ss
 _w32s_cur_cs:

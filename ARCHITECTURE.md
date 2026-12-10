@@ -1970,6 +1970,22 @@ So the interface between the two is private: what WIN32S16 hands over there, and
 6. *Function `1Dh` arguments for `W32SKRNL.DLL` and the two small blocks:* the exact sizes, allocation types (`MEM_SYSTEM` etc.), protection flags, and how `WIN32S16` locates `W32SKRNL.DLL` (`WIN32S.INI` vs `<sysdir>\WIN32S\W32SKRNL.DLL`). Settled by logging the 4-dword block at `EDX` in `VXYApi` for every `1Dh` call and logging DOS file opens during Win32s startup on 3.1.
 7. *Synthetic module table private bytes (`40h..47h`) and long EXE path rewriting:* Microsoft's layout of the 8 bytes at `40h..47h` in a Win32 DLL's synthetic NE table, and whether Microsoft's `WIN32S16` grows `WIN32S.EXE`'s module block with `GlobalReAlloc` when a Win32 program's path exceeds the original OFSTRUCT room. Settled by dumping `40h..47h` alongside `TK83` and running `TK87` on a Win32 executable with a long path on 3.1.
 
+### 12.23a w16's own Win32s running a program (2026-12-10)
+
+w16's four Win32s files run a Win32 program together, without any of Microsoft's: W32SYS.DLL (12.24) starts WIN32S.EXE (12.21), whose entry jumps to WIN32S16's ordinal 2 (as Microsoft's WIN32S16.2). That is now WIN32S16's task (`win32s/win32s16/entry.asm` WIN32S16_TASK, `ops16.c` w32s16_task):
+1. **Start:** InitTask; the program's path is the command line's first word, and W32SYS's result word (the PDB+5Ch block's pointer) is set once the program starts.
+2. **The kernel:** the session is started and W32SKRNL is loaded at B00A0000h. Its exports W32S_Init and W32S_RunProcess are found in the image, and both are called on the boot stack.
+3. **The end:** when the program is over, the task ends with its exit code.
+
+The contract between the two is w16's own, not Microsoft's (whose is the dispatchers of `docs/notes/win32s16-dispatch.md`). W32S_Init's boot block carries:
+- WIN32S16's 32-to-device thunk (a near call in the flat code, the device's registers in the registers);
+- its 32-to-16 call (thunk32_api16_std with a W32S_CALL16);
+- the 16:16 addresses of 22 services of WIN32S16's (`ops16.c`): DOS file calls through a selector made over the Win32 buffer, directories, version and ticks, debug strings, and a selector over the TIB for FS. W32SKRNL wraps them as its `win16_ops` (`win32s/w32skrnl/win16.c`).
+
+W32S_RunProcess runs the program on a stack of its own, as large as its header reserves, with FS over its TIB. ExitProcess comes back to it (`w32s_run_on_stack`, `w32s_exit_jump`) instead of ending the task from inside a 32-bit call.
+
+`tests/win32s/ownrun.sh` runs a program so under QEMU (COM1's trace, the screen at the end, the program's files). `tests/win32s/w32mrun.sh own` does the same under DOSBox-X. W32M (memory, exceptions, the stack 192 KB deep, heaps, file mappings) gives 3.1's log, but for one VirtualQuery of released memory, which ends where the next image begins: Microsoft's W32SCOMB at B0000000h, w16's W32SKRNL at B00A0000h.
+
 ### 12.24 w16's W32SYS.DLL
 
 `win32s/w32sys/` (`make w32sys`: `build/dos/W32SYS.DLL`, in `make win32s`) is w16's own `W32SYS.DLL`, Win32s's 16-bit loader and PE-resource library: a 16-bit NE DLL importing KERNEL only. First written by an outside model from w16's observations (2026-12-08), then matched against Microsoft's W32SYS.DLL from Win32s 1.30c, observed at run time only (2026-12-08):

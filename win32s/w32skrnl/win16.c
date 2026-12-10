@@ -1,0 +1,139 @@
+/*
+ * win16.c - W32SKRNL's 16-bit services (DOS files, directories, KERNEL),
+ * reached through w16's WIN32S16: W32S_Init's boot block gives the Win32
+ * address of WIN32S16's 32 -> 16 call (thunk32_api16_std, a W32S_CALL16
+ * descriptor) and the 16:16 addresses of its services, FAR PASCAL
+ * functions of DWORD arguments (win32s/win32s16/ops16.c). Pointers go as
+ * Win32 addresses: WIN32S16 copies through its flat selector or makes a
+ * selector over the buffer. This is w16's own contract between its two
+ * parts, not Microsoft's (whose WIN32S16 and W32SKRNL talk otherwise:
+ * docs/notes/win32s16-dispatch.md).
+ */
+#include "w32skrnl.h"
+
+typedef struct {
+    u32 target16;
+    u16 nwords;
+    u16 flags;
+    u32 result;
+    u16 out_es;
+    u16 reserved;
+    u16 args[16];
+} CALL16;
+
+typedef u32 (__stdcall *CALL16FN)(CALL16 *);
+
+/* a service with n DWORD arguments (Pascal: the first pushed first, each
+   its high word first) */
+static u32 call16(u32 op, u32 n, u32 a0, u32 a1, u32 a2, u32 a3)
+{
+    CALL16 c;
+    u32 a[4], i;
+    if (!w32s_boot.call16 || op >= w32s_boot.nops16 || !w32s_boot.ops16[op])
+        return 0xFFFFFFFFu;
+    a[0] = a0;
+    a[1] = a1;
+    a[2] = a2;
+    a[3] = a3;
+    c.target16 = w32s_boot.ops16[op];
+    c.nwords = (u16)(n * 2u);
+    c.flags = 0;
+    c.result = 0;
+    c.out_es = 0;
+    c.reserved = 0;
+    for (i = 0; i < n; i++) {
+        c.args[2 * i] = (u16)(a[i] >> 16);
+        c.args[2 * i + 1] = (u16)a[i];
+    }
+    ((CALL16FN)w32s_boot.call16)(&c);
+    return c.result;
+}
+
+#define P(x) ((u32)(x))
+
+static u32 __cdecl k_open(const char *path, u32 mode, u32 *err)
+{ return call16(W16OP_OPEN, 3, P(path), mode, P(err), 0); }
+static u32 __cdecl k_create(const char *path, u32 attr, u32 *err)
+{ return call16(W16OP_CREATE, 3, P(path), attr, P(err), 0); }
+static u32 __cdecl k_read(u32 h, void *buf, u32 len, u32 *err)
+{ return call16(W16OP_READ, 4, h, P(buf), len, P(err)); }
+static u32 __cdecl k_write(u32 h, const void *buf, u32 len, u32 *err)
+{ return call16(W16OP_WRITE, 4, h, P(buf), len, P(err)); }
+static u32 __cdecl k_seek(u32 h, s32 off, u32 origin, u32 *err)
+{ return call16(W16OP_SEEK, 4, h, (u32)off, origin, P(err)); }
+static u32 __cdecl k_close(u32 h, u32 *err)
+{ return call16(W16OP_CLOSE, 2, h, P(err), 0, 0); }
+static u32 __cdecl k_delete(const char *path, u32 *err)
+{ return call16(W16OP_DELETE, 2, P(path), P(err), 0, 0); }
+static u32 __cdecl k_attr(const char *path, u32 set, u32 val, u32 *err)
+{ return call16(W16OP_ATTR, 4, P(path), set, val, P(err)); }
+static u32 __cdecl k_dup(u32 h, u32 *err)
+{ return call16(W16OP_DUP, 2, h, P(err), 0, 0); }
+static u32 __cdecl k_commit(u32 h, u32 *err)
+{ return call16(W16OP_COMMIT, 2, h, P(err), 0, 0); }
+static u32 __cdecl k_version(void)
+{ return call16(W16OP_VERSION, 0, 0, 0, 0, 0); }
+static u32 __cdecl k_ticks(void)
+{ return call16(W16OP_TICKS, 0, 0, 0, 0, 0); }
+static u32 __cdecl k_windir(char *buf, u32 n)
+{ return call16(W16OP_WINDIR, 2, P(buf), n, 0, 0); }
+static u32 __cdecl k_sysdir(char *buf, u32 n)
+{ return call16(W16OP_SYSDIR, 2, P(buf), n, 0, 0); }
+static u32 __cdecl k_curdir(char *buf, u32 n)
+{ return call16(W16OP_CURDIR, 2, P(buf), n, 0, 0); }
+static u32 __cdecl k_setdir(const char *path)
+{ return call16(W16OP_SETDIR, 1, P(path), 0, 0, 0); }
+static void __cdecl k_yield(void)
+{ call16(W16OP_YIELD, 0, 0, 0, 0, 0); }
+static void __cdecl k_debugstr(const char *s)
+{ call16(W16OP_DEBUGSTR, 1, P(s), 0, 0, 0); }
+static void __cdecl k_fatal(const char *s)
+{ call16(W16OP_FATAL, 1, P(s), 0, 0, 0); }
+static u32 __cdecl k_regdll(const char *name, u32 base)
+{ return call16(W16OP_REGDLL, 2, P(name), base, 0, 0); }
+static void __cdecl k_unregdll(u32 h)
+{ call16(W16OP_UNREGDLL, 1, h, 0, 0, 0); }
+
+/* ExitProcess does not end the task from here: it comes back to
+   W32S_RunProcess (w32s_exit_jump), which returns to WIN32S16 */
+static void __cdecl k_exit(u32 code)
+{
+    w32s_exit_jump(code);
+}
+
+static struct w32s_win16_ops k_ops;
+
+const struct w32s_win16_ops *win16_ops_build(void)
+{
+    if (!w32s_boot.call16 || w32s_boot.nops16 < W16OP_COUNT)
+        return 0;
+    k_ops.file_open = k_open;
+    k_ops.file_create = k_create;
+    k_ops.file_read = k_read;
+    k_ops.file_write = k_write;
+    k_ops.file_seek = k_seek;
+    k_ops.file_close = k_close;
+    k_ops.file_delete = k_delete;
+    k_ops.file_attr = k_attr;
+    k_ops.file_dup = k_dup;
+    k_ops.file_commit = k_commit;
+    k_ops.get_version = k_version;
+    k_ops.get_tick_count = k_ticks;
+    k_ops.get_win_dir = k_windir;
+    k_ops.get_sys_dir = k_sysdir;
+    k_ops.get_cur_dir = k_curdir;
+    k_ops.set_cur_dir = k_setdir;
+    k_ops.yield = k_yield;
+    k_ops.output_debug_string = k_debugstr;
+    k_ops.fatal_app_exit = k_fatal;
+    k_ops.register_dll16 = k_regdll;
+    k_ops.unregister_dll16 = k_unregdll;
+    k_ops.exit_task = k_exit;
+    return &k_ops;
+}
+
+/* a data selector over [base, base + size) for FS (the TIB): 0 if none */
+u32 win16_fs_selector(void *base, u32 size)
+{
+    return call16(W16OP_FSSEL, 2, P(base), size, 0, 0) & 0xFFFFu;
+}

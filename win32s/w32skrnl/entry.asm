@@ -22,6 +22,9 @@ segment _TEXT public align=16 class=CODE use32 flat
 segment _DATA public align=16 class=DATA use32 flat
 group DGROUP _DATA
 
+segment _DATA
+run_esp dd 0
+
 segment _TEXT
 
 extern _w32s_dll_main
@@ -38,6 +41,7 @@ global _w32s_get_fs, _w32s_get_gs, _w32s_get_ss
 global _w32s_seh_call
 global _w32s_debug_break
 global _w32s_call_dllmain, _w32s_call_exe_entry
+global _w32s_run_on_stack, _w32s_exit_jump
 global _w32s_interlocked_inc, _w32s_interlocked_dec, _w32s_interlocked_xchg
 
 ; BOOL __stdcall w32s_dll_entry(HINSTANCE hinst, DWORD reason, LPVOID reserved)
@@ -154,9 +158,31 @@ _w32s_vxd_call_asm:
         pop ebp
         jmp .done
 .near32:
-        push dword [ebp+16]             ; r
+        ; WIN32S16's thunk32_vxd (w16's contract): a near call in the flat
+        ; code with the device's registers in the registers, which come
+        ; back changed (it saves and restores the frame with PUSHAD)
+        mov edi, [ebp+16]               ; r
+        push ebp
+        push edi
+        mov eax, [edi+0]
+        mov ebx, [edi+4]
+        mov ecx, [edi+8]
+        mov edx, [edi+12]
+        mov esi, [edi+16]
+        mov edi, [edi+20]
         call dword [ebp+8]
-        add esp, 4
+        pushfd
+        push edi
+        mov edi, [esp+8]                ; r
+        mov [edi+0], eax
+        mov [edi+4], ebx
+        mov [edi+8], ecx
+        mov [edi+12], edx
+        mov [edi+16], esi
+        pop dword [edi+20]              ; r->edi
+        pop dword [edi+24]              ; r->eflags
+        pop edi
+        pop ebp
 .done:
         cld
         pop gs
@@ -269,6 +295,45 @@ _w32s_call_exe_entry:
         pop ebx
         pop ebp
         ret
+
+; u32 __cdecl w32s_run_on_stack(u32 entry, u32 stack_top, u16 fs)
+; The program's entry on its own stack, FS its TIB's selector (0: kept).
+; Its return value comes back; so does ExitProcess's code, through
+; w32s_exit_jump, which goes back to the frame saved here.
+_w32s_run_on_stack:
+        push ebp
+        mov ebp, esp
+        push ebx
+        push esi
+        push edi
+        push fs
+        push dword [run_esp]            ; (a nested run's frame kept)
+        mov [run_esp], esp
+        mov eax, [ebp + 8]
+        mov edx, [ebp + 12]
+        mov ecx, [ebp + 16]
+        and ecx, 0FFFFh
+        jz .nofs
+        mov fs, cx
+.nofs:  mov esp, edx
+        call eax
+.back:  mov esp, [run_esp]
+        pop dword [run_esp]
+        pop fs
+        pop edi
+        pop esi
+        pop ebx
+        pop ebp
+        ret
+
+; void __cdecl w32s_exit_jump(u32 code): back to w32s_run_on_stack's
+; caller with EAX = code (nothing if no program runs)
+_w32s_exit_jump:
+        mov eax, [esp + 4]
+        cmp dword [run_esp], 0
+        je .none
+        jmp _w32s_run_on_stack.back
+.none:  ret
 
 ; s32 __cdecl w32s_interlocked_inc(volatile s32 *p)
 _w32s_interlocked_inc:

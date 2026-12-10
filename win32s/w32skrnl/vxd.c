@@ -506,6 +506,9 @@ u32 W32API W32S_Init(const struct w32s_boot_info *bi)
     if (w32s_initialized)
         return 1u;
     k_memcpy(&w32s_boot, bi, sizeof w32s_boot);
+    /* the 16-bit services, through WIN32S16's table */
+    if (!w32s_boot.win16)
+        w32s_boot.win16 = win16_ops_build();
     cs = w32s_boot.flat_cs ? w32s_boot.flat_cs : (u16)w32s_get_cs();
     ds = w32s_boot.flat_ds ? w32s_boot.flat_ds : (u16)w32s_get_ds();
     w32s_boot.flat_cs = cs;
