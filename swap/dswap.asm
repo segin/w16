@@ -2069,7 +2069,7 @@ m_banner:
         db '       ', 0C9h
         times 64 db 0CDh
         db 0BBh, 0Dh, 0Ah
-        db '       ', 0BAh, '  ', 0FEh, ' Type EXIT and press ENTER to quit this MS-DOS prompt and    ', 0BAh, 0Dh, 0Ah
+        db '       ', 0BAh, '  ', 0FEh, ' Type EXIT and press ENTER to quit this DOS prompt and       ', 0BAh, 0Dh, 0Ah
         db '       ', 0BAh, '    return to w16.                                              ', 0BAh, 0Dh, 0Ah
         db '       ', 0BAh, '  ', 0FEh, ' Press ALT+TAB to switch to w16 or another application.      ', 0BAh, 0Dh, 0Ah
         db '       ', 0C8h

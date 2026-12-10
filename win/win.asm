@@ -2245,10 +2245,10 @@ m_real:     db 0Dh, 0Ah
             db 'To run w16 in 386 enhanced mode, type win /3.', 0Dh, 0Ah, 0
 m_run_std:  db 'You are already running Standard mode w16.', 0Dh, 0Ah, 0
 m_run_enh:  db 'You are already running Enhanced mode w16.', 0Dh, 0Ah
-            db 0FEh, ' Press ALT+ENTER to switch this MS-DOS prompt between a window', 0Dh, 0Ah
+            db 0FEh, ' Press ALT+ENTER to switch this DOS prompt between a window', 0Dh, 0Ah
             db '  and a full screen.', 0Dh, 0Ah, 0
 m_run:      db 'You are already running w16.', 0Dh, 0Ah, 0
-m_run_tail: db 0FEh, ' Type Exit and press Enter to quit this MS-DOS prompt and', 0Dh, 0Ah
+m_run_tail: db 0FEh, ' Type Exit and press Enter to quit this DOS prompt and', 0Dh, 0Ah
             db '  return to w16.', 0Dh, 0Ah
             db 0FEh, ' Press ALT+TAB to switch to w16 or another application', 0Dh, 0Ah, 0
 m_help:     db 0Dh, 0Ah

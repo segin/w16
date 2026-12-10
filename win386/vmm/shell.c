@@ -621,10 +621,10 @@ static void create(struct cregs *r)
  * indented 7 columns in a double-line box (code page 437) 64 columns wide
  * inside; "w16" where Windows 3.1 has "Windows" (ARCHITECTURE.md 3) */
 static const char *const banner[] = {
-    "  \xFE Type EXIT and press ENTER to quit this MS-DOS prompt and",
+    "  \xFE Type EXIT and press ENTER to quit this DOS prompt and",
     "    return to w16.",
     "  \xFE Press ALT+TAB to switch to w16 or another application.",
-    "  \xFE Press ALT+ENTER to switch this MS-DOS Prompt between a",
+    "  \xFE Press ALT+ENTER to switch this DOS Prompt between a",
     "    window and full screen.",
 };
 #define BANNER_W 64
