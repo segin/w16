@@ -4797,6 +4797,34 @@ $(DOS)/OLECLI32.DLL: $(OCLIOBJS) win32s/olecli32/olecli32.lnk $(B)/win32s/olecli
 	@mkdir -p $(@D)
 	$(WLINK) @win32s/olecli32/olecli32.lnk @$(B)/win32s/olecli32/gen.lnk name $@ \
 	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/olecli32/olecli32.map file { $(OCLIOBJS) }
+# OLE32.DLL: w16's OLE32 for its own Win32s (win32s/ole32/; ARCHITECTURE.md 12.23a)
+OLE32OBJS := $(B)/win32s/ole32/gen.o $(B)/win32s/ole32/thunk32.o $(B)/win32s/ole32/ole32.o \
+             $(B)/win32s/ole32/proxy.o $(B)/win32s/ole32/struct.o $(B)/win32s/ole32/gen_if.o \
+             $(B)/win32s/ole32/gen_fn.o
+ole32: $(DOS)/OLE32.DLL
+.PHONY: ole32
+$(B)/win32s/ole32/gen.c $(B)/win32s/ole32/gen.lnk: win32s/ole32/ole32.spec tools/mkthunk32.py
+	@mkdir -p $(@D)
+	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< OLE32 $(B)/win32s/ole32/gen.c $(B)/win32s/ole32/gen.lnk
+$(B)/win32s/ole32/gen.o: $(B)/win32s/ole32/gen.c win32s/common/thunk32.h
+	$(THUNK32CC) -fo=$@ $<
+$(B)/win32s/ole32/thunk32.o: win32s/common/thunk32.c win32s/common/thunk32.h
+	@mkdir -p $(@D)
+	$(THUNK32CC) -fo=$@ $<
+$(B)/win32s/ole32/%.o: win32s/ole32/%.c win32s/ole32/ole32i.h win32s/common/thunk32.h
+	@mkdir -p $(@D)
+	$(THUNK32CC) -fo=$@ $<
+$(B)/win32s/ole32/gen_if.c $(B)/win32s/ole32/gen_fn.c: win32s/ole32/ifaces.spec win32s/ole32/funcs.spec tools/mkole32.py
+	@mkdir -p $(@D)
+	python3 tools/mkole32.py win32s/ole32/ifaces.spec win32s/ole32/funcs.spec $(B)/win32s/ole32/gen_if.c $(B)/win32s/ole32/gen_fn.c
+$(B)/win32s/ole32/gen_if.o: $(B)/win32s/ole32/gen_if.c win32s/ole32/ole32i.h win32s/common/thunk32.h
+	$(THUNK32CC) -iwin32s/ole32 -fo=$@ $<
+$(B)/win32s/ole32/gen_fn.o: $(B)/win32s/ole32/gen_fn.c win32s/ole32/ole32i.h win32s/common/thunk32.h
+	$(THUNK32CC) -iwin32s/ole32 -fo=$@ $<
+$(DOS)/OLE32.DLL: $(OLE32OBJS) win32s/ole32/ole32.lnk $(B)/win32s/ole32/gen.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @win32s/ole32/ole32.lnk @$(B)/win32s/ole32/gen.lnk name $@ \
+	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/ole32/ole32.map file { $(OLE32OBJS) }
 # OLESVR32.DLL: w16's OLESVR32 for its own Win32s (win32s/olesvr32/; ARCHITECTURE.md 12.23a)
 OSVROBJS := $(B)/win32s/olesvr32/gen.o $(B)/win32s/olesvr32/thunk32.o $(B)/win32s/olesvr32/olesvr32.o
 olesvr32: $(DOS)/OLESVR32.DLL

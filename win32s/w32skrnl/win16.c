@@ -156,7 +156,9 @@ u32 W32API W32S_GetProc16(const char *module, const char *name)
     return win16_call(W16OP_GETPROC16, 2, P(module), P(name), 0, 0);
 }
 
-/* the words in push order (the first pushed first); DX:AX back */
+/* the words in push order (the first pushed first); DX:AX back. Bit 15
+   of nwords: a cdecl callee (16-bit OLE 2's interface methods), whose
+   arguments the caller removes */
 u32 W32API W32S_Call16(u32 target16, u32 nwords, const u16 *words)
 {
     struct {
@@ -168,12 +170,13 @@ u32 W32API W32S_Call16(u32 target16, u32 nwords, const u16 *words)
         u16 reserved;
         u16 args[32];
     } c;
-    u32 i;
+    u32 i, cdc = (nwords >> 15) & 1u;
+    nwords &= 0x7FFFu;
     if (!target16 || nwords > 32 || !w32s_boot.call16)
         return 0;
     c.target16 = target16;
     c.nwords = (u16)nwords;
-    c.flags = 0;
+    c.flags = (u16)cdc;                 /* W32S_C16_CDECL */
     c.result = 0;
     c.out_es = 0;
     c.reserved = 0;

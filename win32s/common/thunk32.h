@@ -24,6 +24,7 @@ int t32_init(void);
 u32 t32_proc(const char *module, const char *name);
 u32 t32_procc(const char *module, const char *name, u32 *cache);   /* looked up once */
 u32 t32_call(u32 proc, const T16ARGS *a);
+u32 t32_callc(u32 proc, const T16ARGS *a);      /* cdecl: the words as cdecl pushes them */
 u32 t32_ptr(const void *p, u32 len);            /* a 16:16 pointer over Win32 memory */
 void t32_free(u32 p16);
 u32 t32_cb(u32 target32, u32 nwords16, u32 mode);
@@ -36,6 +37,7 @@ u16 t32_inst16(void);
 #define T32_CB_WORDS        1u      /* N words -> N dwords */
 #define T32_CB_WNDPROC_DATA 2u      /* data, then as T32_CB_WNDPROC */
 #define T32_CB_WORDS_DATA   3u      /* data, then as T32_CB_WORDS */
+#define T32_CB_CDECL        0x10u   /* with a mode: a cdecl caller (it pops the arguments) */
 void *t32_alloc(u32 n);
 void t32_mfree(void *p);
 u32 t32_slen(const char *s);

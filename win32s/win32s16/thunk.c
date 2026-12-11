@@ -396,13 +396,15 @@ DWORD __cdecl __far w32s_cb16_dispatch(void FAR *node, WORD FAR *args, WORD FAR 
     DWORD FAR *dargs = sbuf;
     WORD ndwords = 0;
     DWORD res;
+    WORD mode;
 
     if (!slot || !slot->in_use) {
         *nbytes_out = 0;
         return 0;
     }
 
-    *nbytes_out = (WORD)(slot->nwords16 << 1);
+    mode = slot->mode & ~W32S_CB_CDECL;
+    *nbytes_out = (slot->mode & W32S_CB_CDECL) ? 0 : (WORD)(slot->nwords16 << 1);
 
     /* If we are running on a 16-bit alias of a Win32 stack (nested 32->16->32),
      * derive the current Win32 ESP from this frame's stack address minus a
@@ -426,21 +428,21 @@ DWORD __cdecl __far w32s_cb16_dispatch(void FAR *node, WORD FAR *args, WORD FAR 
     if (!esp32)
         return 0;
 
-    if ((slot->mode == W32S_CB_WNDPROC || slot->mode == W32S_CB_WNDPROC_DATA) &&
+    if ((mode == W32S_CB_WNDPROC || mode == W32S_CB_WNDPROC_DATA) &&
         slot->nwords16 >= 5u) {
         /* 16-bit Pascal WndProc(HWND, UINT, WPARAM, LPARAM):
          * args[4]=hwnd, args[3]=msg, args[2]=wParam, args[0..1]=lParam;
          * with _DATA the slot's data first (USER32's message conversion,
          * the Win32 procedure its data) */
         WORD k = 0;
-        if (slot->mode == W32S_CB_WNDPROC_DATA)
+        if (mode == W32S_CB_WNDPROC_DATA)
             sbuf[k++] = slot->data32;
         sbuf[k++] = (DWORD)args[4];
         sbuf[k++] = (DWORD)args[3];
         sbuf[k++] = (DWORD)args[2];
         sbuf[k++] = MAKELONG(args[0], args[1]);
         ndwords = k;
-    } else if (slot->mode == W32S_CB_WORDS_DATA) {
+    } else if (mode == W32S_CB_WORDS_DATA) {
         /* the data, then each word zero-extended (up to 15) */
         WORD i;
         ndwords = slot->nwords16 > 15u ? 16u : slot->nwords16 + 1u;

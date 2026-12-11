@@ -128,6 +128,13 @@ u32 t32_call(u32 proc, const T16ARGS *a)
     return r;
 }
 
+/* a cdecl callee: the words built in the order cdecl pushes them (the
+   last argument first) */
+u32 t32_callc(u32 proc, const T16ARGS *a)
+{
+    return proc && t32_init() ? k_call(proc, a->n | 0x8000u, a->w) : 0;
+}
+
 u32 t32_ptr(const void *p, u32 len)
 {
     if (!p || !t32_init())

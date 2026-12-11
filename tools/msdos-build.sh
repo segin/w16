@@ -5,13 +5,16 @@
 # tests/86box.sh, tests/w386run.sh, tests/inputrun.sh INPUTRUN_HDD=1).
 # Uses the build tools shipped in that release, run in DOSBox. Output:
 # build/msdos/src/{BIOS/IO.SYS,DOS/MSDOS.SYS,CMD/COMMAND/COMMAND.COM,
-# BOOT/MSBOOT.BIN}. Run by `make msdos` (part of `make`). Test tooling
-# only; nothing from it is in w16's install tree.
+# BOOT/MSBOOT.BIN} and CMD/SHARE/SHARE.EXE (file sharing, which OLE 2's
+# compound files need: tests/win32s/ownrun.sh OWNRUN_SHARE=1). Run by
+# `make msdos` (part of `make`). Test tooling only; nothing from it is in
+# w16's install tree.
 #
 # The GitHub copy was converted to UTF-8 with LF line endings, which the
 # 1988 tools cannot read; the working copy is converted back to CP437 and
 # CRLF. The build stops at the first C utility (its C library headers are
-# not in the release), after the files above are made.
+# not in the release), after the files above are made; SHARE, which is
+# assembly, is built after it on its own.
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only: never the user's desktop
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -86,10 +89,12 @@ d:
 cd \\src
 call setenv.bat
 nmake > D:\\BUILD.LOG
+cd cmd\\share
+nmake > D:\\SHARE.LOG
 exit
 CONF
 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout 900 dosbox -conf "$root/build/msdos.conf" -noconsole >/dev/null 2>&1 || true
-for f in BIOS/IO.SYS DOS/MSDOS.SYS CMD/COMMAND/COMMAND.COM BOOT/MSBOOT.BIN; do
+for f in BIOS/IO.SYS DOS/MSDOS.SYS CMD/COMMAND/COMMAND.COM BOOT/MSBOOT.BIN CMD/SHARE/SHARE.EXE; do
     [ -f "$d/src/$f" ] || { echo "missing $f (see $d/BUILD.LOG)" >&2; exit 1; }
 done
 echo "TD-DOS (MS-DOS 4.00) built in $d/src"

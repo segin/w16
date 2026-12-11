@@ -7,6 +7,8 @@
 # screen at the end), and the files named after the program (in C:\).
 #   usage: tests/win32s/ownrun.sh OUTDIR PROGRAM.EXE [ARGS] [-- FILE...]
 # OWNRUN_SECS (default 120), OWNRUN_SYSINI="SEC:KEY=VAL ..." (SYSTEM.INI),
+# OWNRUN_OLE2=1 (Microsoft's 16-bit OLE 2 from the reference install),
+# OWNRUN_SHARE=1 (TD-DOS's SHARE loaded first: OLE 2's compound files),
 # OWNRUN_REF=1 (the Win32s reference install instead), OWNRUN_WININI (WIN.INI), OWNRUN_KEYS="SECS:KEY,KEY ..." (keys sent then,
 # QEMU's sendkey names), QEMU_ACCEL/QEMU_CPU (default kvm/host).
 set -eu
@@ -20,7 +22,7 @@ while [ $# -gt 0 ] && [ "$1" != -- ]; do args="$args $1"; shift; done
 [ $# -gt 0 ] && shift
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
-own32="W32SKRNL.DLL USER32.DLL GDI32.DLL SHELL32.DLL ADVAPI32.DLL COMDLG32.DLL LZ32.DLL VERSION.DLL WINMM.DLL OLECLI32.DLL OLESVR32.DLL"
+own32="W32SKRNL.DLL USER32.DLL GDI32.DLL SHELL32.DLL ADVAPI32.DLL COMDLG32.DLL LZ32.DLL VERSION.DLL WINMM.DLL OLECLI32.DLL OLESVR32.DLL OLE32.DLL"
 for f in W32SYS.DLL WIN32S16.DLL WIN32S.EXE $own32; do
     [ -f "$root/build/dos/$f" ] || make -C "$root" "build/dos/$f" >/dev/null
 done
@@ -48,6 +50,18 @@ else
     for f in $own32; do cp "$root/build/dos/$f" "$base/W16/SYSTEM/WIN32S/"; done
     ini() { python3 -I "$root/tests/scripts/iniset.py" "$base/W16/$1" "$2"; }
     ini SYSTEM.INI '386Enh:+device=C:\W16\SYSTEM\WIN32S\W32S.386'
+    if [ -n "${OWNRUN_OLE2:-}" ]; then
+        # OWNRUN_OLE2=1: Microsoft's 16-bit OLE 2, which Win32s's Setup
+        # installs and w16's own OLE32 calls, from the reference install
+        # (with its REG.DAT, OLE 2's registrations merged in)
+        ref=${W16_WIN32S_REF:-$root/.tools/ref/win31s/cdrive}/WINDOWS
+        for f in COMPOBJ.DLL STORAGE.DLL OLE2.DLL OLE2DISP.DLL OLE2NLS.DLL OLE2PROX.DLL \
+                 OLE2CONV.DLL TYPELIB.DLL STDOLE.TLB; do
+            cp "$ref/SYSTEM/$f" "$base/W16/SYSTEM/"
+        done
+        cp "$ref/REG.DAT" "$base/W16/REG.DAT"
+        chmod u+w "$base/W16/SYSTEM/"*.DLL "$base/W16/REG.DAT"
+    fi
 fi
 for kv in ${OWNRUN_SYSINI:-}; do ini SYSTEM.INI "$kv"; done
 name=$(basename "$prog" | tr a-z A-Z)
@@ -59,13 +73,19 @@ xms=${W16_XMS:-$root/.tools/himemx/HIMEMX.EXE}
 [ -f "$xms" ] || xms=$root/.tools/ref/win31/cdrive/WINDOWS/HIMEM.SYS
 xname=$(basename "$xms" | tr a-z A-Z)
 printf 'FILES=30\r\nBUFFERS=20\r\nDEVICE=C:\\%s\r\n' "$xname" > "$base/CONFIG.SYS"
-printf '@ECHO OFF\r\nPATH C:\\%s\r\nCD \\%s\r\nWIN /3\r\nCD \\\r\nC:\\POWEROFF.COM\r\n' "$wd" "$wd" > "$base/AUTOEXEC.BAT"
+share= sharef=
+if [ -n "${OWNRUN_SHARE:-}" ]; then
+    sharef=$dos/CMD/SHARE/SHARE.EXE
+    [ -f "$sharef" ] || { echo "no $sharef (make msdos)"; exit 2; }
+    share='C:\SHARE.EXE\r\n'
+fi
+printf "@ECHO OFF\r\n$share"'PATH C:\\%s\r\nCD \\%s\r\nWIN /3\r\nCD \\\r\nC:\\POWEROFF.COM\r\n' "$wd" "$wd" > "$base/AUTOEXEC.BAT"
 img=$out/hdd.img
 rm -f "$img"
 python3 "$root/tools/mkhdd.py" "$img" --mbr "$root/build/hdd/MBR.BIN" \
     --boot "$dos/BOOT/MSBOOT.BIN" --io "$dos/BIOS/IO.SYS" --dos "$dos/DOS/MSDOS.SYS" \
     "$dos/CMD/COMMAND/COMMAND.COM" "$base/CONFIG.SYS" "$base/AUTOEXEC.BAT" \
-    "$root/build/dos/POWEROFF.COM" "$xms" "$prog" "$@" "$base/$wd=$wd" > "$out/mkhdd.txt" 2>&1
+    "$root/build/dos/POWEROFF.COM" "$xms" $sharef "$prog" "$@" "$base/$wd=$wd" > "$out/mkhdd.txt" 2>&1
 accel=${QEMU_ACCEL:-} cpu=${QEMU_CPU:-}
 if [ -z "$accel" ]; then
     if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then accel=kvm; else accel=tcg; fi

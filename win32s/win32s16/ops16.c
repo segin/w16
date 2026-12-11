@@ -337,8 +337,21 @@ DWORD W32S16API op_getproc16(DWORD module, DWORD name)
     HMODULE h;
     str_in(module, m, sizeof m);
     h = GetModuleHandle(m);
-    if (!h)
-        return 0;                       /* (the task loads COMMDLG and the rest: w32s16_task) */
+    if (!h) {
+        /* loaded now, for good (OLE 2's libraries: OLE32 asks for them
+           when a program first uses OLE); "NAME" is NAME.DLL */
+        char f[40];
+        int i, dot = 0;
+        for (i = 0; m[i] && i < 31; i++)
+            if ((f[i] = m[i]) == '.')
+                dot = 1;
+        f[i] = 0;
+        if (!dot)
+            lstrcat(f, ".DLL");
+        h = LoadLibrary(f);
+        if ((UINT)h < 32)
+            return 0;
+    }
     if (name < 0x10000UL)
         return (DWORD)GetProcAddress(h, MAKEINTRESOURCE((WORD)name));
     str_in(name, n, sizeof n);

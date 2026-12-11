@@ -142,6 +142,9 @@ typedef struct W32S16_INFO {
 #define W32S_CB_WORDS           1u  /* N 16-bit WORDs zero-extended to N 32-bit DWORDs */
 #define W32S_CB_WNDPROC_DATA    2u  /* the slot's data, then as W32S_CB_WNDPROC: 5 dwords */
 #define W32S_CB_WORDS_DATA      3u  /* the slot's data, then as W32S_CB_WORDS */
+#define W32S_CB_CDECL           0x10u   /* with a mode: a cdecl caller, which pops
+                                           the arguments itself (16-bit OLE 2's
+                                           interface methods) */
 extern DWORD cb16_next_data;
 
 /* ---- assembly helpers (entry.asm) ---- */
