@@ -143,6 +143,20 @@ static void build_ctx_from_fault(struct w32_context *ctx,
     vxd_fpu_state(thread, (u32)ctx, 0u, 1u);
 }
 
+#ifdef W32SKRNL_TRACE
+static void tr(const char *s, u32 v)
+{
+    char b[12]; int i;
+    OutputDebugStringA(s);
+    for (i = 0; i < 8; i++) b[i] = "0123456789ABCDEF"[(v >> (28 - 4 * i)) & 15];
+    b[8] = '\r'; b[9] = '\n'; b[10] = 0;
+    OutputDebugStringA(b);
+}
+#define TR(s, v) tr(s, (u32)(v))
+#else
+#define TR(s, v)
+#endif
+
 static void dispatch_exception(struct w32_exc_record *er, struct w32_context *ctx)
 {
     struct w32_seh_frame *frame;
@@ -156,14 +170,24 @@ static void dispatch_exception(struct w32_exc_record *er, struct w32_context *ct
         void *dc = NULL;
         u32 disp;
 
+        TR("EXC frame ", frame);
         if (++depth > 4096u || IsBadReadPtr(frame, sizeof *frame)) {
+            TR("EXC badframe ", frame);
             er->ExceptionFlags |= EH_STACK_INVALID;
             break;
         }
-        if (IsBadCodePtr((const void *)(u32)frame->handler))
+        if (IsBadCodePtr((const void *)(u32)frame->handler)) {
+            TR("EXC badhandler ", frame->handler);
             break;
+        }
 
-        disp = w32s_seh_call(frame->handler, er, frame, ctx, &dc);
+        /* the low byte only: a handler built with byte-sized enums
+           (OpenWatcom's default; W32M's) returns its EXCEPTION_DISPOSITION
+           in AL, the rest of EAX left over, and Win32s 1.30c on Windows 3.1
+           resumes such a program (UNVERIFIED that it masks rather than
+           tolerating it some other way) */
+        disp = w32s_seh_call(frame->handler, er, frame, ctx, &dc) & 0xFFu;
+        TR("EXC disp ", disp);
         if (nested && frame == nested) {
             er->ExceptionFlags &= ~EH_NESTED_CALL;
             nested = NULL;
@@ -286,7 +310,7 @@ void W32API RaiseException(u32 dwExceptionCode, u32 dwExceptionFlags,
                 break;
             if (IsBadCodePtr((const void *)(u32)frame->handler))
                 break;
-            disp = w32s_seh_call(frame->handler, &er, frame, &ctx, &dc);
+            disp = w32s_seh_call(frame->handler, &er, frame, &ctx, &dc) & 0xFFu;
             if (disp == EXC_CONTINUE_EXECUTION) {
                 if (er.ExceptionFlags & EXCEPTION_NONCONTINUABLE)
                     break;
@@ -344,7 +368,7 @@ void W32API RtlUnwind(void *TargetFrame, void *TargetIp,
         next = frame->next;
         set_seh_head(next);
         if (!IsBadCodePtr((const void *)(u32)frame->handler)) {
-            disp = w32s_seh_call(frame->handler, ExceptionRecord, frame, &ctx, &dc);
+            disp = w32s_seh_call(frame->handler, ExceptionRecord, frame, &ctx, &dc) & 0xFFu;
             if (disp == EXC_COLLIDED_UNWIND && dc) {
                 frame = (struct w32_seh_frame *)dc;
                 continue;

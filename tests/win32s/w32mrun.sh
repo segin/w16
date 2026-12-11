@@ -32,19 +32,20 @@
 # and passes ("skip").
 #
 #   usage: tests/win32s/w32mrun.sh [-o OUTDIR] [-x] [PART ...]  (default: ref tree)
-#     -x   W32M's exception section too ("x" on its command line; it hung
-#          under 3.1 itself: ARCHITECTURE.md 12.20)
+#     -x   W32M's exception section too: the program run as W32MX.EXE
+#          (WIN.INI's run= passes the program no arguments; W32M takes "x"
+#          from its name)
 # W32MRUN_ARGS: more tests/dropin.sh options for the tree part (blanks split
 # them), e.g. "-p 386 -i w16:vmmtrace=1" with DROPIN_CONF's serial1=file.
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only: never the user's desktop
 root=$(cd "$(dirname "$0")/../.." && pwd)
 ref=${W16_WIN32S_REF:-$root/.tools/ref/win31s/cdrive}
-out= arg=
+out= mexe=W32M.EXE
 while getopts o:x opt; do
     case $opt in
     o) out=$OPTARG ;;
-    x) arg=' x' ;;
+    x) mexe=W32MX.EXE ;;
     *) sed -n '2,/^set -eu/p' "$0" | sed '$d'; exit 2 ;;
     esac
 done
@@ -73,7 +74,7 @@ run() {
     p=$1; shift
     rm -rf "$out/$p"
     "$root/tests/dropin.sh" -c 'WIN /3' -t "${W32MRUN_SECS:-300}" -W W32M.END -o "$out/$p" \
-        -f "$out/w32m/W32M.EXE=W32M.EXE" -i "WIN.INI:windows:run=C:\\W32M.EXE$arg" \
+        -f "$out/w32m/W32M.EXE=$mexe" -i "WIN.INI:windows:run=C:\\$mexe" \
         "$@" > "$out/$p.txt" 2>&1 || true
     if [ -f "$out/$p/c/W32M.LOG" ]; then tr -d '\r' < "$out/$p/c/W32M.LOG" > "$out/$p.log"
     else : > "$out/$p.log"; fi
