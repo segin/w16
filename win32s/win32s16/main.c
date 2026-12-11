@@ -151,12 +151,31 @@ DWORD W32S16API W32S16_VxdAlloc(DWORD lin_addr, DWORD size, DWORD type, DWORD pr
  * session ended with the last Win32 process, as observed in 12.20) and
  * rewrites WIN32S.EXE's module-table path to `win32_path` (TK87).
  */
+/* the task's name (its TDB's at F2h, 8 bytes, NULs after it): the
+   program's file name without its extension, in upper case, as Win32s
+   1.30c gives it (3.1, TK87: task FREECELL, its module W32SXXXX) */
+static void task_name_from(LPCSTR path)
+{
+    LPCSTR b = path, p;
+    BYTE FAR *tdb = (BYTE FAR *)MAKELP((WORD)GetCurrentTask(), 0xF2);
+    WORD i;
+    for (p = path; *p; p++)
+        if (*p == '\\' || *p == '/' || *p == ':')
+            b = p + 1;
+    for (i = 0; i < 8 && b[i] && b[i] != '.'; i++)
+        tdb[i] = (BYTE)w32s_upper(b[i]);
+    for (; i < 8; i++)
+        tdb[i] = 0;
+}
+
 BOOL W32S16API W32S16_StartProcess(HINSTANCE hExeInst, LPCSTR win32_path)
 {
     if (!g_session_up && !vxd_session_start())
         return FALSE;
-    if (hExeInst && win32_path && win32_path[0])
+    if (hExeInst && win32_path && win32_path[0]) {
         modtab_patch_exe_path(hExeInst, win32_path);
+        task_name_from(win32_path);
+    }
     g_proc_count++;
     return TRUE;
 }

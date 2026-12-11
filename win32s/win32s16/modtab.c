@@ -725,8 +725,11 @@ BOOL modtab_patch_exe_path(HINSTANCE hExeInst, LPCSTR win32_path)
     }
 
     t[o_lf] = (BYTE)(7u + plen + 1u);   /* OFSTRUCT length byte */
+    /* upper case, with forward slashes (3.1 with Win32s 1.30c, TK87:
+       "C:/WIN32APP/FREECELL/FREECELL.EXE") */
     for (i = 0; i < plen; i++)
-        t[o_lf + 8u + i] = (BYTE)w32s_upper(win32_path[i]);
+        t[o_lf + 8u + i] = win32_path[i] == '\\' ? (BYTE)'/'
+                                                  : (BYTE)w32s_upper(win32_path[i]);
     t[o_lf + 8u + plen] = 0;
     return TRUE;
 }
