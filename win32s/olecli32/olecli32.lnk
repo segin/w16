@@ -1,0 +1,13 @@
+# wlink directives for w16's OLECLI32.DLL (win32s/olecli32/; ARCHITECTURE.md
+# 12.23a); exports: build/win32s/olecli32/gen.lnk (olecli32.spec).
+format windows nt dll
+runtime windows=3.10
+option quiet
+option caseexact
+option nodefaultlibs
+option start='_olecli32_entry@12'
+library kernel32,user32,gdi32
+# OpenWatcom's olecli32.lib has these two's argument bytes swapped (the
+# exports are by name: the program's own prototype decides its call)
+alias '_OleRegisterClientDoc@8'='_OleRegisterClientDoc@16'
+alias '_OleRenameClientDoc@16'='_OleRenameClientDoc@8'

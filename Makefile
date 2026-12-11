@@ -4778,6 +4778,44 @@ $(DOS)/COMDLG32.DLL: $(COMDOBJS) win32s/comdlg32/comdlg32.lnk $(B)/win32s/comdlg
 	@mkdir -p $(@D)
 	$(WLINK) @win32s/comdlg32/comdlg32.lnk @$(B)/win32s/comdlg32/gen.lnk name $@ \
 	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/comdlg32/comdlg32.map file { $(COMDOBJS) }
+# OLECLI32.DLL: w16's OLECLI32 for its own Win32s (win32s/olecli32/; ARCHITECTURE.md 12.23a)
+OCLIOBJS := $(B)/win32s/olecli32/gen.o $(B)/win32s/olecli32/thunk32.o $(B)/win32s/olecli32/olecli32.o
+olecli32: $(DOS)/OLECLI32.DLL
+.PHONY: olecli32
+$(B)/win32s/olecli32/gen.c $(B)/win32s/olecli32/gen.lnk: win32s/olecli32/olecli32.spec tools/mkthunk32.py
+	@mkdir -p $(@D)
+	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< OLECLI32 $(B)/win32s/olecli32/gen.c $(B)/win32s/olecli32/gen.lnk
+$(B)/win32s/olecli32/gen.o: $(B)/win32s/olecli32/gen.c win32s/common/thunk32.h
+	$(THUNK32CC) -fo=$@ $<
+$(B)/win32s/olecli32/thunk32.o: win32s/common/thunk32.c win32s/common/thunk32.h
+	@mkdir -p $(@D)
+	$(THUNK32CC) -fo=$@ $<
+$(B)/win32s/olecli32/%.o: win32s/olecli32/%.c win32s/common/thunk32.h
+	@mkdir -p $(@D)
+	$(THUNK32CC) -fo=$@ $<
+$(DOS)/OLECLI32.DLL: $(OCLIOBJS) win32s/olecli32/olecli32.lnk $(B)/win32s/olecli32/gen.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @win32s/olecli32/olecli32.lnk @$(B)/win32s/olecli32/gen.lnk name $@ \
+	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/olecli32/olecli32.map file { $(OCLIOBJS) }
+# OLESVR32.DLL: w16's OLESVR32 for its own Win32s (win32s/olesvr32/; ARCHITECTURE.md 12.23a)
+OSVROBJS := $(B)/win32s/olesvr32/gen.o $(B)/win32s/olesvr32/thunk32.o $(B)/win32s/olesvr32/olesvr32.o
+olesvr32: $(DOS)/OLESVR32.DLL
+.PHONY: olesvr32
+$(B)/win32s/olesvr32/gen.c $(B)/win32s/olesvr32/gen.lnk: win32s/olesvr32/olesvr32.spec tools/mkthunk32.py
+	@mkdir -p $(@D)
+	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< OLESVR32 $(B)/win32s/olesvr32/gen.c $(B)/win32s/olesvr32/gen.lnk
+$(B)/win32s/olesvr32/gen.o: $(B)/win32s/olesvr32/gen.c win32s/common/thunk32.h
+	$(THUNK32CC) -fo=$@ $<
+$(B)/win32s/olesvr32/thunk32.o: win32s/common/thunk32.c win32s/common/thunk32.h
+	@mkdir -p $(@D)
+	$(THUNK32CC) -fo=$@ $<
+$(B)/win32s/olesvr32/%.o: win32s/olesvr32/%.c win32s/common/thunk32.h
+	@mkdir -p $(@D)
+	$(THUNK32CC) -fo=$@ $<
+$(DOS)/OLESVR32.DLL: $(OSVROBJS) win32s/olesvr32/olesvr32.lnk $(B)/win32s/olesvr32/gen.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @win32s/olesvr32/olesvr32.lnk @$(B)/win32s/olesvr32/gen.lnk name $@ \
+	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/olesvr32/olesvr32.map file { $(OSVROBJS) }
 # WINMM.DLL: w16's WINMM for its own Win32s (win32s/winmm/; ARCHITECTURE.md 12.23a)
 WINMOBJS := $(B)/win32s/winmm/gen.o $(B)/win32s/winmm/thunk32.o $(B)/win32s/winmm/winmm.o
 winmm: $(DOS)/WINMM.DLL

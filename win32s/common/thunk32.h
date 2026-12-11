@@ -49,6 +49,19 @@ void t32_zero(void *d, u32 n);
 u32 t32_str(const char *s);
 void t32_unstr(u32 p16, const char *s);
 
+/* global memory: 16-bit blocks; data handles of a clipboard format
+   (memory formats copied, METAFILEPICT converted, GDI handles as they are) */
+u32 t32_g16_new(u32 n, u32 *p16);
+void t32_g16_unlock(u32 h16);
+void t32_g16_free(u32 h16);
+u32 t32_g16_from32(u32 h32);
+u32 t32_g32_from16(u32 h16);
+u32 t32_mfp16_from32(u32 h32);
+u32 t32_mfp32_from16(u32 h16);
+u32 t32_data16(u32 fmt, u32 h32);
+u32 t32_data32(u32 fmt, u32 h16);
+int t32_data_copied(u32 fmt);
+
 #pragma pack(push, 1)
 typedef struct { s16 left, top, right, bottom; } RECT16;
 typedef struct { s16 x, y; } POINT16;

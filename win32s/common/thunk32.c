@@ -264,3 +264,180 @@ void t32_msg_out(u32 m32, const MSG16 *s)
     m[5] = (u32)(s32)s->x;
     m[6] = (u32)(s32)s->y;
 }
+
+/* ---- global memory blocks between KERNEL32 and 16-bit KERNEL ---- */
+
+u32 __stdcall GlobalAlloc(u32, u32);
+void *__stdcall GlobalLock(u32);
+u32 __stdcall GlobalUnlock(u32);
+u32 __stdcall GlobalSize(u32);
+
+static u32 kern16(const char *name, u32 *cache)
+{
+    return t32_procc("KERNEL", name, cache);
+}
+
+u32 t32_g16_new(u32 n, u32 *p16)
+{
+    static u32 ga, gl;
+    T16ARGS a;
+    u32 h;
+    *p16 = 0;
+    a.n = 0;
+    t32_w(&a, 0x2042);                  /* GMEM_MOVEABLE | GMEM_DDESHARE | GMEM_ZEROINIT */
+    t32_d(&a, n ? n : 1);
+    h = t32_call(kern16("GLOBALALLOC", &ga), &a) & 0xFFFFu;
+    if (h) {
+        a.n = 0;
+        t32_w(&a, h);
+        *p16 = t32_call(kern16("GLOBALLOCK", &gl), &a);
+    }
+    return h;
+}
+
+void t32_g16_unlock(u32 h16)
+{
+    static u32 gu;
+    T16ARGS a;
+    a.n = 0;
+    t32_w(&a, h16);
+    t32_call(kern16("GLOBALUNLOCK", &gu), &a);
+}
+
+void t32_g16_free(u32 h16)
+{
+    static u32 gf;
+    T16ARGS a;
+    if (!h16)
+        return;
+    a.n = 0;
+    t32_w(&a, h16);
+    t32_call(kern16("GLOBALFREE", &gf), &a);
+}
+
+u32 t32_g16_from32(u32 h32)
+{
+    u32 n, h, p16;
+    void *p;
+    if (!h32)
+        return 0;
+    n = GlobalSize(h32);
+    p = GlobalLock(h32);
+    h = t32_g16_new(n, &p16);
+    if (p16 && p)
+        t32_copy((void *)t32_flat(p16), p, n);
+    if (h)
+        t32_g16_unlock(h);
+    GlobalUnlock(h32);
+    return h;
+}
+
+u32 t32_g32_from16(u32 h16)
+{
+    static u32 gl, gs;
+    T16ARGS a;
+    u32 n, p16, h;
+    void *d;
+    if (!h16)
+        return 0;
+    a.n = 0;
+    t32_w(&a, h16);
+    n = t32_call(kern16("GLOBALSIZE", &gs), &a);
+    a.n = 0;
+    t32_w(&a, h16);
+    p16 = t32_call(kern16("GLOBALLOCK", &gl), &a);
+    if (!p16)
+        return 0;
+    h = GlobalAlloc(0x2042, n);
+    d = h ? GlobalLock(h) : 0;
+    if (d) {
+        t32_copy(d, (const void *)t32_flat(p16), n);
+        GlobalUnlock(h);
+    }
+    t32_g16_unlock(h16);
+    return h;
+}
+
+/* METAFILEPICT: {LONG mm, xExt, yExt; HMETAFILE} in Win32, {int mm,
+   xExt, yExt; HMETAFILE} in 16 bits; the metafile handle is 16-bit
+   GDI's in both (GDI32's) */
+u32 t32_mfp16_from32(u32 h32)
+{
+    const s32 *m = h32 ? (const s32 *)GlobalLock(h32) : 0;
+    u32 h, p16;
+    s16 *d;
+    if (!m)
+        return 0;
+    h = t32_g16_new(8, &p16);
+    d = p16 ? (s16 *)t32_flat(p16) : 0;
+    if (d) {
+        d[0] = (s16)m[0];
+        d[1] = (s16)m[1];
+        d[2] = (s16)m[2];
+        d[3] = (s16)m[3];
+    }
+    if (h)
+        t32_g16_unlock(h);
+    GlobalUnlock(h32);
+    return h;
+}
+
+u32 t32_mfp32_from16(u32 h16)
+{
+    static u32 gl;
+    T16ARGS a;
+    u32 p16, h;
+    const s16 *m;
+    s32 *d;
+    if (!h16)
+        return 0;
+    a.n = 0;
+    t32_w(&a, h16);
+    p16 = t32_call(kern16("GLOBALLOCK", &gl), &a);
+    m = p16 ? (const s16 *)t32_flat(p16) : 0;
+    if (!m)
+        return 0;
+    h = GlobalAlloc(0x2042, 16);
+    d = h ? (s32 *)GlobalLock(h) : 0;
+    if (d) {
+        d[0] = m[0];
+        d[1] = m[1];
+        d[2] = m[2];
+        d[3] = (u16)m[3];
+        GlobalUnlock(h);
+    }
+    t32_g16_unlock(h16);
+    return h;
+}
+
+/* a data handle of clipboard format fmt, to 16 bits and back: memory
+   formats copied, METAFILEPICT converted, GDI objects as they are */
+static int t32_memfmt(u32 fmt)
+{
+    return fmt != 2 && fmt != 3 && fmt != 9 && fmt != 0x82 && fmt != 0x83 &&
+           !(fmt >= 0x300 && fmt <= 0x3FF);
+}
+
+u32 t32_data16(u32 fmt, u32 h32)
+{
+    if (!h32)
+        return 0;
+    if (fmt == 3 || fmt == 0x83)
+        return t32_mfp16_from32(h32);
+    return t32_memfmt(fmt) ? t32_g16_from32(h32) : h32 & 0xFFFFu;
+}
+
+u32 t32_data32(u32 fmt, u32 h16)
+{
+    h16 &= 0xFFFFu;
+    if (!h16)
+        return 0;
+    if (fmt == 3 || fmt == 0x83)
+        return t32_mfp32_from16(h16);
+    return t32_memfmt(fmt) ? t32_g32_from16(h16) : h16;
+}
+
+int t32_data_copied(u32 fmt)
+{
+    return t32_memfmt(fmt) || fmt == 3 || fmt == 0x83;
+}

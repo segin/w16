@@ -1301,7 +1301,8 @@ u32 __stdcall SetScrollInfo(u32 hwnd, u32 bar, const u32 *si, u32 redraw)
 }
 
 /* ---- the clipboard: memory formats' blocks copied between KERNEL32's
-   and 16-bit global memory; GDI formats' handles as they are ---- */
+   and 16-bit global memory, METAFILEPICT's converted (its LONGs ints);
+   GDI formats' handles as they are ---- */
 
 u32 __stdcall GlobalAlloc(u32, u32);
 void *__stdcall GlobalLock(u32);
@@ -1329,7 +1330,11 @@ u32 __stdcall SetClipboardData__(u32 fmt, u32 h)
     T16ARGS a;
     u32 h16 = h;
     USER16(f, "SETCLIPBOARDDATA");
-    if (h && mem_format(fmt)) {
+    if (h && (fmt == 3 || fmt == 0x83)) {      /* METAFILEPICT: converted */
+        h16 = t32_mfp16_from32(h);
+        if (!h16)
+            return 0;
+    } else if (h && mem_format(fmt)) {
         void *p = GlobalLock(h);
         h16 = p ? global16_from(p, GlobalSize(h)) : 0;
         GlobalUnlock(h);
@@ -1354,6 +1359,15 @@ u32 __stdcall GetClipboardData__(u32 fmt)
     a.n = 0;
     t32_w(&a, fmt);
     h16 = t32_call(f, &a) & 0xFFFFu;
+    if (h16 && (fmt == 3 || fmt == 0x83)) {    /* METAFILEPICT: converted */
+        h = t32_mfp32_from16(h16);
+        if (fmt == 3) {
+            if (clip_copy[fmt])
+                GlobalFree(clip_copy[fmt]);
+            clip_copy[fmt] = h;
+        }
+        return h;
+    }
     if (!h16 || !mem_format(fmt))
         return h16;
     a.n = 0;
