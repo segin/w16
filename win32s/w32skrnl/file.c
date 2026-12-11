@@ -328,7 +328,7 @@ u32 W32API FlushFileBuffers(u32 hFile)
     struct w32_handle *e = handle_get(hFile);
     u32 err = 0;
     if (!e || e->kind != HND_FILE) {
-        SetLastError(ERROR_INVALID_HANDLE);
+        /* (no error set: 3.1's) */
         return 0u;
     }
     if (w32s_boot.win16 && w32s_boot.win16->file_commit)
@@ -355,7 +355,9 @@ u32 W32API SetEndOfFile(u32 hFile)
 
 u32 W32API DeleteFileA(const char *lpFileName)
 {
+    char cur[264];
     u32 err = 0;
+    lpFileName = w32_path(lpFileName, cur, sizeof cur);
     if (!lpFileName || !w32s_boot.win16 || !w32s_boot.win16->file_delete) {
         SetLastError(ERROR_INVALID_PARAMETER);
         return 0u;
@@ -369,8 +371,10 @@ u32 W32API DeleteFileA(const char *lpFileName)
 
 u32 W32API GetFileAttributesA(const char *lpFileName)
 {
+    char cur[264];
     u32 err = 0;
     u32 attr;
+    lpFileName = w32_path(lpFileName, cur, sizeof cur);
     if (!lpFileName || !w32s_boot.win16 || !w32s_boot.win16->file_attr) {
         SetLastError(ERROR_INVALID_PARAMETER);
         return INVALID_HANDLE_VAL;
@@ -444,7 +448,7 @@ u32 W32API GetStdHandle(u32 nStdHandle)
     if (nStdHandle == STD_INPUT_HANDLE)  return w32s_cur_proc->std_in;
     if (nStdHandle == STD_OUTPUT_HANDLE) return w32s_cur_proc->std_out;
     if (nStdHandle == STD_ERROR_HANDLE)  return w32s_cur_proc->std_err;
-    SetLastError(ERROR_INVALID_HANDLE);
+    SetLastError(ERROR_INVALID_PARAMETER);  /* (3.1's) */
     return INVALID_HANDLE_VAL;
 }
 
@@ -702,7 +706,7 @@ u32 W32API GetVersionExA(struct w32_osversion_info *lpVersionInfo)
 {
     u32 v;
     if (!lpVersionInfo || lpVersionInfo->dwOSVersionInfoSize < sizeof *lpVersionInfo) {
-        SetLastError(ERROR_INVALID_PARAMETER);
+        SetLastError(122);              /* ERROR_INSUFFICIENT_BUFFER (3.1's) */
         return 0u;
     }
     v = GetVersion();
@@ -794,10 +798,8 @@ u32 W32API GetEnvironmentVariableA(const char *lpName, char *lpBuffer, u32 nSize
     const char *e;
     u32 nlen;
 
-    if (!lpName || !lpName[0]) {
-        SetLastError(ERROR_ENVVAR_NOT_FOUND);
-        return 0u;
-    }
+    if (!lpName || !lpName[0])
+        return 0u;                      /* (no error set: 3.1's) */
     e = env_block();
     nlen = k_strlen(lpName);
     while (*e) {
@@ -879,7 +881,7 @@ void *W32API TlsGetValue(u32 dwTlsIndex)
 {
     struct w32_process *p = w32s_cur_proc;
     if (!p || dwTlsIndex >= p->tls_cap || !p->tls_used[dwTlsIndex]) {
-        SetLastError(ERROR_INVALID_PARAMETER);
+        SetLastError(ERROR_SUCCESS);   /* (an index not allocated: 0, no error: 3.1's) */
         return NULL;
     }
     SetLastError(ERROR_SUCCESS);
@@ -889,10 +891,8 @@ void *W32API TlsGetValue(u32 dwTlsIndex)
 u32 W32API TlsSetValue(u32 dwTlsIndex, void *lpTlsValue)
 {
     struct w32_process *p = w32s_cur_proc;
-    if (!p || dwTlsIndex >= p->tls_cap || !p->tls_used[dwTlsIndex]) {
-        SetLastError(ERROR_INVALID_PARAMETER);
-        return 0u;
-    }
+    if (!p || dwTlsIndex >= p->tls_cap || !p->tls_used[dwTlsIndex])
+        return 1u;                      /* (an index not allocated: TRUE, nothing kept: 3.1's) */
     p->tls_vals[dwTlsIndex] = lpTlsValue;
     return 1u;
 }
@@ -989,8 +989,10 @@ char *W32API lstrcpyA(char *lpString1, const char *lpString2)
 char *W32API lstrcpynA(char *lpString1, const char *lpString2, s32 iMaxLength)
 {
     s32 i;
-    if (!lpString1 || !lpString2 || iMaxLength <= 0)
+    if (!lpString1 || !lpString2)
         return NULL;
+    if (iMaxLength <= 0)
+        return lpString1;               /* (nothing copied, the buffer back: 3.1's) */
     for (i = 0; i + 1 < iMaxLength && lpString2[i]; i++)
         lpString1[i] = lpString2[i];
     lpString1[i] = 0;

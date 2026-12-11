@@ -16,7 +16,9 @@ import subprocess
 import sys
 import tempfile
 
-LIBS = ('KERNEL32', 'USER32', 'GDI32')
+# W32ALL_LIBS (environment): the DLLs, comma-separated (default those three;
+# e.g. COMDLG32,LZ32,VERSION,WINMM,SHELL32,ADVAPI32 for Win32s's others)
+LIBS = tuple(os.environ.get('W32ALL_LIBS', 'KERNEL32,USER32,GDI32').split(','))
 # ends the process or thread, waits, shows a modal box, breaks into a
 # debugger, or changes the session for what follows (the console functions
 # are called: Win32s has no console, and its AllocConsole, FreeConsole and
@@ -36,7 +38,7 @@ SKIP = re.compile(r'^(Exit|FatalAppExit|FatalExit|Terminate|DebugBreak|RaiseExce
                   r'RegisterServiceProcess|SetSystemTime|SetLocalTime|SetTimeZone|'
                   r'SetComputerName|Beep|MessageBeep|FlashWindow|SetWindowsHook|'
                   r'CallNextHook|InterlockedCompareExchange64|SetSystemPowerState|'
-                  r'SetSuspendState|ChangeDisplaySettings)')
+                  r'SetSuspendState|ChangeDisplaySettings|ShellAbout)')
 
 
 def names(lib):

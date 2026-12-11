@@ -750,6 +750,7 @@ char *sys_strdup(const char *s);
 void  heap_cleanup_process(struct w32_process *p);
 
 void  vm_cleanup_process(u32 pid);
+int   vm_is_view(u32 w32);
 void  vm_close_mapping_obj(struct w32_mapping *m);
 
 void  loader_init(u32 krnl_base);
@@ -778,6 +779,8 @@ struct w16_dosreq {
     u32 buf1, len1, buf2, len2;
 };
 u32  win16_dos(struct w16_dosreq *q);
+/* kernel2.c: a path as Win32s gives DOS ("" the current directory) */
+const char *w32_path(const char *p, char *buf, u32 cap);
 extern u16 w32s_hinst16;
 /* entry.asm: the entry run on a stack of its own; ExitProcess comes back
    to w32s_run_on_stack's caller through w32s_exit_jump */

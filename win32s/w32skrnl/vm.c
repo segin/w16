@@ -18,6 +18,10 @@ void *W32API VirtualAlloc(void *lpAddress, u32 dwSize, u32 flAllocationType, u32
     u32 lin_out = 0;
     u32 st;
 
+    if (!(flAllocationType & (MEM_COMMIT | MEM_RESERVE))) {
+        SetLastError(ERROR_INVALID_PARAMETER);  /* (3.1's, before the device) */
+        return NULL;
+    }
     st = vxd_virtual_alloc(lin_in, dwSize, flAllocationType, flProtect, &lin_out);
     if (st != STATUS_SUCCESS || !lin_out) {
         SetLastError(ntstatus_to_win32(st ? st : STATUS_NO_MEMORY));
@@ -33,6 +37,10 @@ u32 W32API VirtualFree(void *lpAddress, u32 dwSize, u32 dwFreeType)
 
     if (!lpAddress) {
         SetLastError(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    if (!(dwFreeType & (MEM_DECOMMIT | MEM_RELEASE))) {
+        SetLastError(1);                /* (3.1's: ERROR_INVALID_FUNCTION) */
         return 0;
     }
     if ((dwFreeType & MEM_RELEASE) && dwSize != 0) {
@@ -354,8 +362,22 @@ u32 W32API UnmapViewOfFile(const void *lpBaseAddress)
 
     /* Observed two-step unmap sequence on Windows 3.1 (12.20): 13h then 12h. */
     vxd_unmap_view_query(lin, &sz);
+    if (!found && !sz) {
+        SetLastError(1);                /* no view there (3.1's: W32ALL) */
+        return 0;
+    }
     vxd_unmap_view_end(lin, w32);
     return 1u;
+}
+
+/* is it in one of the views? */
+int vm_is_view(u32 w32)
+{
+    struct w32_view *v;
+    for (v = view_head; v; v = v->next)
+        if (w32 >= v->w32_addr && w32 - v->w32_addr < (v->size ? v->size : 1u))
+            return 1;
+    return 0;
 }
 
 void vm_cleanup_process(u32 pid)

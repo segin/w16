@@ -95,8 +95,18 @@ static u32 dos(u16 ax, u16 bx, u16 cx, u16 dx, u32 mode, const void *b1, u32 l1,
     return !cf;
 }
 
+/* a path as Win32s gives DOS: "" is the current directory */
+const char *w32_path(const char *p, char *buf, u32 cap)
+{
+    if (p && !p[0] && GetCurrentDirectoryA(cap, buf))
+        return buf;
+    return p;
+}
+
 static u32 path_op(u16 ax, const char *path, u16 cx)
 {
+    char cur[264];
+    path = w32_path(path, cur, sizeof cur);
     if (!path)
         return 0;
     return dos(ax, 0, cx, 0, 1, path, slen(path) + 1, 0, 0, 0);
@@ -120,6 +130,9 @@ u32 W32API SetFileAttributesA(const char *path, u32 attr)
 
 u32 W32API MoveFileA(const char *from, const char *to)
 {
+    char c1[264], c2[264];
+    from = w32_path(from, c1, sizeof c1);
+    to = w32_path(to, c2, sizeof c2);
     if (!from || !to)
         return 0;
     return dos(0x5600, 0, 0, 0, 1 | 4, from, slen(from) + 1, (void *)to, slen(to) + 1, 0);
@@ -137,8 +150,10 @@ u32 W32API LockFile(u32 h, u32 lo, u32 hi, u32 nlo, u32 nhi)
     u32 d = dos_handle(h);
     mzero(&q, sizeof q);
     (void)hi, (void)nhi;
-    if (d == 0xFFFFFFFFu)
+    if (d == 0xFFFFFFFFu) {
+        SetLastError(6);
         return 0;
+    }
     q.ax = 0x5C00; q.bx = (u16)d; q.cx = (u16)HIGH(lo); q.dx = (u16)LOW(lo);
     q.si = (u16)HIGH(nlo); q.di = (u16)LOW(nlo);
     if (win16_dos(&q)) {
@@ -154,8 +169,10 @@ u32 W32API UnlockFile(u32 h, u32 lo, u32 hi, u32 nlo, u32 nhi)
     u32 d = dos_handle(h);
     mzero(&q, sizeof q);
     (void)hi, (void)nhi;
-    if (d == 0xFFFFFFFFu)
+    if (d == 0xFFFFFFFFu) {
+        SetLastError(6);
         return 0;
+    }
     q.ax = 0x5C01; q.bx = (u16)d; q.cx = (u16)HIGH(lo); q.dx = (u16)LOW(lo);
     q.si = (u16)HIGH(nlo); q.di = (u16)LOW(nlo);
     if (win16_dos(&q)) {
@@ -306,10 +323,13 @@ static s32 tz_bias(char *std, char *dst)
     char tz[32];
     s32 b = 0, sign = 1;
     u32 i = 0, k;
+    u32 err = GetLastError();
     if (std) std[0] = 0;
     if (dst) dst[0] = 0;
-    if (!GetEnvironmentVariableA("TZ", tz, sizeof tz))
+    if (!GetEnvironmentVariableA("TZ", tz, sizeof tz)) {
+        SetLastError(err);              /* (a lookup of ours: not the caller's error) */
         return 0;
+    }
     for (k = 0; tz[i] && ((tz[i] >= 'A' && tz[i] <= 'Z') || (tz[i] >= 'a' && tz[i] <= 'z')); i++)
         if (std && k < 31) { std[k++] = tz[i]; std[k] = 0; }
     if (tz[i] == '-') { sign = -1; i++; } else if (tz[i] == '+') i++;
@@ -412,7 +432,7 @@ u32 W32API FileTimeToDosDateTime(const u32 *ft, u16 *date, u16 *time)
 {
     u16 st[8];
     if (!FileTimeToSystemTime(ft, st) || st[0] < 1980 || st[0] > 2107) {
-        SetLastError(87);
+        SetLastError(13);               /* ERROR_INVALID_DATA (3.1's) */
         return 0;
     }
     if (date)
@@ -435,10 +455,8 @@ u32 W32API GetFileTime(u32 h, u32 *c, u32 *a, u32 *w)
 {
     struct w16_dosreq q;
     u32 d = dos_handle(h), ft[2];
-    if (d == 0xFFFFFFFFu) {
-        SetLastError(6);
-        return 0;
-    }
+    if (d == 0xFFFFFFFFu)
+        return 0;                       /* (no error set: 3.1's) */
     if (!dos(0x5700, (u16)d, 0, 0, 0, 0, 0, 0, 0, &q))
         return 0;
     dos_ft(q.dx, q.cx, ft);
@@ -454,7 +472,7 @@ u32 W32API SetFileTime(u32 h, const u32 *c, const u32 *a, const u32 *w)
     u16 date, time;
     (void)c, (void)a;
     if (d == 0xFFFFFFFFu) {
-        SetLastError(6);
+        SetLastError(5);                /* (3.1's: access denied) */
         return 0;
     }
     if (!w)
@@ -510,8 +528,8 @@ u32 W32API FindFirstFileA(const char *pat, u32 *fd)
     char p[264];
     u32 n;
     FIND *f;
-    if (!pat || !fd) {
-        SetLastError(87);
+    if (!pat || !fd || !pat[0]) {
+        SetLastError(pat && fd ? 2 : 87);   /* ("": not found, 3.1's) */
         return 0xFFFFFFFFu;
     }
     scpy(p, pat, sizeof p - 4);
@@ -549,10 +567,8 @@ u32 W32API FindNextFileA(u32 h, u32 *fd)
 u32 W32API FindClose(u32 h)
 {
     FIND *f = (FIND *)h;
-    if (!f || IsBadReadPtr(f, sizeof *f) || f->magic != FIND_MAGIC) {
-        SetLastError(6);
-        return 0;
-    }
+    if (!f || IsBadReadPtr(f, sizeof *f) || f->magic != FIND_MAGIC)
+        return 0;                       /* (no error set: 3.1's, W32ALL) */
     f->magic = 0;
     HeapFree(GetProcessHeap(), 0, f);
     return 1;
@@ -589,6 +605,8 @@ u32 W32API GetDriveTypeA(const char *root)
 {
     static u32 f;
     u32 d = root_drive(root), t;
+    if (root && !root[0])
+        return 0;                       /* DRIVE_UNKNOWN ("": 3.1's) */
     if (d > 25)
         return 1;                       /* DRIVE_NO_ROOT_DIR */
     t = call16w(krnl16("GETDRIVETYPE", &f), d) & 0xFFFFu;
@@ -631,7 +649,9 @@ u32 W32API GetVolumeInformationA(const char *root, char *name, u32 nn, u32 *seri
     scpy(pat + 1, ":\\*.*", 6);
     if (name && nn) {
         name[0] = 0;
-        if (dos(0x4E00, 0, 8, 0, 1 | 8, pat, 7, dta, 64, 0) && (dta[0x15] & 8)) {
+        if (!dos(0x4E00, 0, 8, 0, 1 | 8, pat, 7, dta, 64, 0))
+            return 0;                   /* no label: 3.1's fails with the search's error */
+        if (dta[0x15] & 8) {
             u32 i, k = 0;
             for (i = 0; dta[0x1E + i] && k + 1 < nn; i++)
                 if (dta[0x1E + i] != '.')
@@ -662,10 +682,8 @@ u32 W32API GetFullPathNameA(const char *name, u32 n, char *buf, char **filepart)
 {
     char out[264], cwd[264];
     u32 len, i;
-    if (!name || !name[0]) {
-        SetLastError(87);
-        return 0;
-    }
+    if (!name || !name[0])
+        return 0;                       /* (no error set: 3.1's) */
     if (name[0] && name[1] == ':' && is_sep(name[2])) {
         scpy(out, name, sizeof out);
     } else if (is_sep(name[0]) && is_sep(name[1])) {
@@ -747,8 +765,10 @@ u32 W32API GetShortPathNameA(const char *l, char *s, u32 n)
         SetLastError(87);
         return 0;
     }
-    if (!s || len + 1 > n)
+    if (!s || len + 1 > n) {
+        SetLastError(122);              /* ERROR_INSUFFICIENT_BUFFER (3.1's) */
         return len + 1;
+    }
     mcpy(s, l, len + 1);
     return len;
 }
@@ -756,11 +776,12 @@ u32 W32API GetShortPathNameA(const char *l, char *s, u32 n)
 u32 W32API GetTempPathA(u32 n, char *buf)
 {
     char t[264];
-    u32 len;
+    u32 len, err = GetLastError();
     if (!GetEnvironmentVariableA("TMP", t, sizeof t) &&
         !GetEnvironmentVariableA("TEMP", t, sizeof t) &&
         !GetCurrentDirectoryA(sizeof t, t))
         scpy(t, "C:\\", sizeof t);
+    SetLastError(err);
     len = slen(t);
     if (len && t[len - 1] != '\\' && len < sizeof t - 1) {
         t[len++] = '\\';
@@ -1009,6 +1030,13 @@ static u32 get_section(const char *app, char *buf, u32 n, const char *file)
 {
     char *keys;
     u32 k, o = 0, kl;
+    /* (3.1's: an empty file name 0 and no error; an empty section 57h) */
+    if (file && !file[0])
+        return 0;
+    if (!app || !app[0]) {
+        SetLastError(87);
+        return 0;
+    }
     if (!buf || n < 2)
         return 0;
     keys = (char *)HeapAlloc(GetProcessHeap(), 8, 4096);
@@ -1053,6 +1081,13 @@ u32 W32API GetPrivateProfileSectionA(const char *app, char *buf, u32 n, const ch
 
 static u32 put_section(const char *app, const char *s, const char *file)
 {
+    /* (3.1's: an empty file name 57h; an empty section TRUE, nothing written) */
+    if (file && !file[0]) {
+        SetLastError(87);
+        return 0;
+    }
+    if (!app || !app[0])
+        return 1;
     if (file)
         WritePrivateProfileStringA(app, 0, 0, file);
     else
@@ -1162,7 +1197,7 @@ static void lc_value(u32 type, char *v, u32 cap)
 static int lcid_ok(u32 lcid)
 {
     lcid &= 0xFFFFu;
-    return lcid == 0x409 || lcid == 0x400 || lcid == 0x800 || lcid == 0 || lcid == 0x9;
+    return lcid == 0x409 || lcid == 0x400 || lcid == 0x800;    /* (0: 57h on 3.1) */
 }
 
 u32 W32API GetSystemDefaultLCID(void) { return 0x409; }
@@ -1218,7 +1253,7 @@ u32 W32API GetCPInfo(u32 cp, u8 *info)
 u32 W32API GetLocaleInfoA(u32 lcid, u32 type, char *buf, u32 n)
 {
     char v[128];
-    if (!lcid_ok(lcid)) {
+    if (lcid && !lcid_ok(lcid)) {       /* (0 taken: 3.1's) */
         SetLastError(87);
         return 0;
     }
@@ -1372,7 +1407,7 @@ u32 W32API GetTimeFormatA(u32 lcid, u32 flags, const u16 *st, const char *fmt, c
     u16 now[8];
     char f[80], out[160];
     u32 len;
-    if (!lcid_ok(lcid)) {
+    if (lcid && !lcid_ok(lcid)) {       /* (0 taken: 3.1's) */
         SetLastError(87);
         return 0;
     }
@@ -1533,8 +1568,10 @@ typedef u32 (__stdcall *STRPROC)(const char *);
 u32 W32API EnumSystemLocalesA(u32 proc, u32 flags)
 {
     (void)flags;
-    if (!proc)
+    if (!proc) {
+        SetLastError(87);
         return 0;
+    }
     ((STRPROC)proc)("00000409");
     return 1;
 }
@@ -1543,8 +1580,10 @@ u32 W32API EnumSystemCodePagesA(u32 proc, u32 flags)
 {
     static const char *const cps[] = { "1252", "437", "850", 0 };
     u32 i;
-    if (!proc)
+    if (!proc) {
+        SetLastError(87);
         return 0;
+    }
     for (i = 0; cps[i] && (!(flags & 1) || i == 0); i++)
         if (!((STRPROC)proc)(cps[i]))
             break;
@@ -1554,8 +1593,10 @@ u32 W32API EnumSystemCodePagesA(u32 proc, u32 flags)
 u32 W32API EnumDateFormatsA(u32 proc, u32 lcid, u32 flags)
 {
     char f[80];
-    if (!proc || !lcid_ok(lcid))
+    if (!proc || !lcid_ok(lcid)) {
+        SetLastError(87);
         return 0;
+    }
     lc_value((flags & 2) ? 0x20 : 0x1F, f, sizeof f);
     ((STRPROC)proc)(f);
     return 1;
@@ -1565,8 +1606,10 @@ u32 W32API EnumTimeFormatsA(u32 proc, u32 lcid, u32 flags)
 {
     char f[80];
     (void)flags;
-    if (!proc || !lcid_ok(lcid))
+    if (!proc || !lcid_ok(lcid)) {
+        SetLastError(87);
         return 0;
+    }
     lc_value(0x1003, f, sizeof f);
     ((STRPROC)proc)(f);
     return 1;
@@ -1576,8 +1619,10 @@ u32 W32API EnumCalendarInfoA(u32 proc, u32 lcid, u32 cal, u32 type)
 {
     char v[80];
     (void)cal;
-    if (!proc || !lcid_ok(lcid))
+    if (!proc || !lcid_ok(lcid)) {
+        SetLastError(87);
         return 0;
+    }
     if (type == 1)                      /* CAL_ICALINTVALUE */
         scpy(v, "1", sizeof v);
     else if (type == 5 || type == 6)    /* CAL_SSHORTDATE, CAL_SLONGDATE */
@@ -1625,8 +1670,7 @@ static u32 ctype(u32 type, u32 c)
 u32 W32API GetStringTypeA(u32 lcid, u32 type, const char *s, s32 n, u16 *out)
 {
     s32 i;
-    (void)lcid;
-    if (!s || !out) {
+    if (!s || !out || !lcid_ok(lcid) || (type != 1 && type != 2 && type != 4) || !n) {
         SetLastError(87);
         return 0;
     }
@@ -1699,8 +1743,7 @@ u32 W32API CompareStringA(u32 lcid, u32 flags, const char *a, s32 na, const char
 u32 W32API LCMapStringA(u32 lcid, u32 flags, const char *s, s32 n, char *d, s32 m)
 {
     s32 i;
-    (void)lcid;
-    if (!s) {
+    if (!s || !lcid_ok(lcid) || !flags || !n) {
         SetLastError(87);
         return 0;
     }
@@ -1724,8 +1767,7 @@ u32 W32API LCMapStringA(u32 lcid, u32 flags, const char *s, s32 n, char *d, s32 
 
 u32 W32API FoldStringA(u32 flags, const char *s, s32 n, char *d, s32 m)
 {
-    (void)flags;
-    if (!s) {
+    if (!s || !flags || !n) {
         SetLastError(87);
         return 0;
     }
@@ -1907,7 +1949,12 @@ u32 W32API FlushInstructionCache(u32 proc, const void *p, u32 n)
 
 u32 W32API FlushViewOfFile(const void *p, u32 n)
 {
-    (void)p, (void)n;
+    (void)n;
+    /* a view's memory only (3.1's fails with 1 for other memory) */
+    if (!vm_is_view((u32)p)) {
+        SetLastError(1);
+        return 0;
+    }
     return 1;
 }
 
@@ -1920,7 +1967,8 @@ u32 W32API VirtualLock(void *p, u32 n)
 u32 W32API VirtualUnlock(void *p, u32 n)
 {
     (void)p, (void)n;
-    return 1;
+    SetLastError(1);                    /* (nothing is locked: 3.1's fails so) */
+    return 0;
 }
 
 static int this_process(u32 h)
@@ -1949,7 +1997,7 @@ u32 W32API VirtualQueryEx(u32 proc, const void *p, struct w32_mbi *m, u32 n)
 u32 W32API ReadProcessMemory(u32 proc, const void *base, void *buf, u32 n, u32 *done)
 {
     if (!this_process(proc) || IsBadReadPtr(base, n) || IsBadWritePtr(buf, n)) {
-        SetLastError(299);              /* ERROR_PARTIAL_COPY */
+        SetLastError(this_process(proc) ? 299 : 6);              /* ERROR_PARTIAL_COPY */
         return 0;
     }
     mcpy(buf, base, n);
@@ -1961,7 +2009,7 @@ u32 W32API ReadProcessMemory(u32 proc, const void *base, void *buf, u32 n, u32 *
 u32 W32API WriteProcessMemory(u32 proc, void *base, const void *buf, u32 n, u32 *done)
 {
     if (!this_process(proc) || IsBadWritePtr(base, n) || IsBadReadPtr(buf, n)) {
-        SetLastError(299);
+        SetLastError(this_process(proc) ? 299 : 6);
         return 0;
     }
     mcpy(base, buf, n);
@@ -1992,7 +2040,10 @@ u32 W32API QueryPerformanceCounter(u32 *li)
 
 u32 W32API GetProcessAffinityMask(u32 h, u32 *pm, u32 *sm)
 {
-    (void)h;
+    if (!this_process(h)) {
+        SetLastError(6);
+        return 0;
+    }
     if (pm) *pm = 1;
     if (sm) *sm = 1;
     return 1;
@@ -2014,7 +2065,7 @@ u32 W32API GetProcessVersion(u32 pid)
 u32 W32API GetThreadContext(u32 h, void *ctx)
 {
     (void)h, (void)ctx;
-    SetLastError(50);                   /* ERROR_NOT_SUPPORTED */
+    SetLastError(6);                    /* (3.1's, for a handle not a thread's) */
     return 0;
 }
 
@@ -2028,7 +2079,7 @@ u32 W32API OpenThread(u32 acc, u32 inh, u32 tid)
 u32 W32API ContinueDebugEvent(u32 pid, u32 tid, u32 st)
 {
     (void)pid, (void)tid, (void)st;
-    SetLastError(50);
+    SetLastError(87);                   /* (3.1's) */
     return 0;
 }
 
@@ -2203,12 +2254,8 @@ u32 W32API CreateMutexA(void *sa, u32 owned, const char *name)
 
 u32 W32API ReleaseMutex(u32 h)
 {
-    struct w32_handle *e = handle_get(h);
-    if (!e || e->kind != HND_MUTEX) {
-        SetLastError(6);
-        return 0;
-    }
-    return 1;
+    (void)h;
+    return 1;                           /* (any handle: 3.1's) */
 }
 
 u32 W32API WaitForSingleObject(u32 h, u32 ms)
@@ -2324,10 +2371,8 @@ u32 W32API FormatMessageA(u32 flags, const void *src, u32 id, u32 lang, char *bu
         f = message((u32)src, id, tmp, sizeof tmp);
     else
         f = 0;                          /* (no system messages: Win32s keeps them in NTMSG.DLL) */
-    if (!f) {
-        SetLastError(317);              /* ERROR_MR_MID_NOT_FOUND */
-        return 0;
-    }
+    if (!f)
+        return 0;                       /* (3.1's sets no error for an empty call; UNVERIFIED for a missing id) */
     cap = (flags & 0x100) ? 4096 : n;
     out = (flags & 0x100) ? (char *)LocalAlloc(0x40, cap) : buf;
     if (!out || !cap)

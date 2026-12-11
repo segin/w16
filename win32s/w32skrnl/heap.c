@@ -555,10 +555,8 @@ u32 W32API HeapFree(void *hHeap, u32 dwFlags, void *lpMem)
 {
     struct w32_heap *h = (struct w32_heap *)hHeap;
     (void)dwFlags;
-    if (!h || h->magic != HEAP_MAGIC) {
-        SetLastError(ERROR_INVALID_HANDLE);
-        return 0;
-    }
+    if (!h || h->magic != HEAP_MAGIC)
+        return 0;                       /* (no error set: 3.1's) */
     if (!heap_free_core(h, lpMem)) {
         SetLastError(ERROR_INVALID_PARAMETER);
         return 0;
@@ -571,10 +569,8 @@ u32 W32API HeapSize(void *hHeap, u32 dwFlags, const void *lpMem)
     struct w32_heap *h = (struct w32_heap *)hHeap;
     struct heap_blk *b;
     (void)dwFlags;
-    if (!h || h->magic != HEAP_MAGIC) {
-        SetLastError(ERROR_INVALID_HANDLE);
-        return 0xFFFFFFFFu;
-    }
+    if (!h || h->magic != HEAP_MAGIC)
+        return 0;                       /* (0, no error set: 3.1's) */
     if (!find_seg_of(h, lpMem, &b)) {
         SetLastError(ERROR_INVALID_PARAMETER);
         return 0xFFFFFFFFu;

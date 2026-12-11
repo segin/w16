@@ -493,7 +493,7 @@ struct w32_module *loader_load_pe(const char *path, int is_exe)
     u16 i, nsec;
 
     if (!path || !path[0]) {
-        SetLastError(ERROR_INVALID_PARAMETER);
+        SetLastError(path ? ERROR_FILE_NOT_FOUND : ERROR_INVALID_PARAMETER);   /* ("": 3.1's) */
         return NULL;
     }
     if (!is_exe) {
@@ -752,6 +752,8 @@ void loader_cleanup_process(u32 pid)
 u32 W32API GetModuleHandleA(const char *lpModuleName)
 {
     struct w32_module *m;
+    if (lpModuleName && !lpModuleName[0])
+        return 0u;                      /* "": none, no error set (3.1's) */
     if (!lpModuleName)
         return (w32s_cur_proc && w32s_cur_proc->exe_mod)
                ? w32s_cur_proc->exe_mod->base : 0u;
@@ -768,10 +770,8 @@ u32 W32API GetModuleFileNameA(u32 hModule, char *lpFilename, u32 nSize)
     struct w32_module *m;
     u32 i;
 
-    if (!lpFilename || !nSize) {
-        SetLastError(ERROR_INVALID_PARAMETER);
-        return 0u;
-    }
+    if (!lpFilename || !nSize)
+        return 0u;                      /* (no error set: 3.1's) */
     if (!hModule)
         m = w32s_cur_proc ? w32s_cur_proc->exe_mod : NULL;
     else
@@ -860,7 +860,7 @@ void *W32API GetProcAddress(u32 hModule, const char *lpProcName)
     u32 func_rva = 0;
 
     if (!hModule || !lpProcName) {
-        SetLastError(ERROR_INVALID_PARAMETER);
+        SetLastError(hModule ? ERROR_INVALID_PARAMETER : ERROR_INVALID_HANDLE);   /* (3.1's) */
         return NULL;
     }
     dos = (const struct pe_dos_hdr *)hModule;
@@ -979,6 +979,8 @@ u32 W32API FindResourceExA(u32 hModule, const char *lpType, const char *lpName, 
     const struct pe_rsrc_entry *te, *ne, *le;
     const struct pe_rsrc_dir *ldir;
 
+    if (((u32)lpType >> 16 && !lpType[0]) || ((u32)lpName >> 16 && !lpName[0]))
+        return 0u;                      /* "": none, no error set (3.1's) */
     if (!base || !lpType || !lpName) {
         SetLastError(ERROR_INVALID_PARAMETER);
         return 0u;
@@ -1071,7 +1073,9 @@ u32 W32API EnumResourceTypesA(u32 hModule, u32 proc, u32 lp)
     const struct pe_rsrc_entry *e;
     u32 i, n;
     char name[256];
-    if (!rsrc || !proc) {
+    if (!proc)
+        return 0;                       /* (no error set: 3.1's) */
+    if (!rsrc) {
         SetLastError(ERROR_RESOURCE_DATA_NOT_FOUND);
         return 0;
     }
@@ -1091,7 +1095,9 @@ u32 W32API EnumResourceNamesA(u32 hModule, const char *type, u32 proc, u32 lp)
     const struct pe_rsrc_dir *d;
     u32 i, n;
     char name[256];
-    if (!rsrc || !proc) {
+    if (!proc)
+        return 0;                       /* (no error set: 3.1's) */
+    if (!rsrc) {
         SetLastError(ERROR_RESOURCE_DATA_NOT_FOUND);
         return 0;
     }
@@ -1116,7 +1122,9 @@ u32 W32API EnumResourceLanguagesA(u32 hModule, const char *type, const char *nam
     const struct pe_rsrc_entry *te, *ne, *e;
     const struct pe_rsrc_dir *d;
     u32 i, n;
-    if (!rsrc || !proc) {
+    if (!proc)
+        return 0;                       /* (no error set: 3.1's) */
+    if (!rsrc) {
         SetLastError(ERROR_RESOURCE_DATA_NOT_FOUND);
         return 0;
     }
@@ -1142,6 +1150,10 @@ u32 W32API EnumResourceLanguagesA(u32 hModule, const char *type, const char *nam
 
 u32 W32API FindResourceA(u32 hModule, const char *lpName, const char *lpType)
 {
+    if (((u32)lpType >> 16 && !lpType[0]) || ((u32)lpName >> 16 && !lpName[0])) {
+        SetLastError(ERROR_INVALID_PARAMETER);  /* (3.1's) */
+        return 0u;
+    }
     return FindResourceExA(hModule, lpType, lpName, 0u);
 }
 
@@ -1150,7 +1162,7 @@ u32 W32API LoadResource(u32 hModule, u32 hResInfo)
     u32 base = hModule ? hModule : GetModuleHandleA(NULL);
     const struct pe_rsrc_data *d = (const struct pe_rsrc_data *)hResInfo;
     if (!base || !d) {
-        SetLastError(ERROR_INVALID_HANDLE);
+        /* (no error set: 3.1's) */
         return 0u;
     }
     return base + d->OffsetToData;
@@ -1166,7 +1178,7 @@ u32 W32API SizeofResource(u32 hModule, u32 hResInfo)
     const struct pe_rsrc_data *d = (const struct pe_rsrc_data *)hResInfo;
     (void)hModule;
     if (!d) {
-        SetLastError(ERROR_INVALID_HANDLE);
+        /* (no error set: 3.1's) */
         return 0u;
     }
     return d->Size;
