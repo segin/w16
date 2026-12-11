@@ -1,0 +1,53 @@
+# comctl32.spec - w16's COMCTL32.DLL for its own Win32s (tools/mkthunk32.py:
+# the exports; ARCHITECTURE.md 12.23a): Win32s 1.30c's functions (W32ALL
+# with W32ALL_LIBS=COMCTL32 on 3.1), native.
+
+local CreateMappedBitmap
+local CreatePropertySheetPageA
+local CreatePropertySheetPageW
+local CreateStatusWindowA
+local CreateStatusWindowW
+local CreateToolbarEx
+local CreateUpDownControl
+local DestroyPropertySheetPage
+local DrawInsert
+local DrawStatusTextA
+local DrawStatusTextW
+local GetEffectiveClientRect
+local ImageList_Add
+local ImageList_AddMasked
+local ImageList_BeginDrag
+local ImageList_Create
+local ImageList_Destroy
+local ImageList_DragEnter
+local ImageList_DragLeave
+local ImageList_DragMove
+local ImageList_DragShowNolock
+local ImageList_Draw
+local ImageList_DrawEx
+local ImageList_EndDrag
+local ImageList_GetBkColor
+local ImageList_GetDragImage
+local ImageList_GetIcon
+local ImageList_GetIconSize
+local ImageList_GetImageCount
+local ImageList_GetImageInfo
+local ImageList_LoadImageA
+local ImageList_LoadImageW
+local ImageList_Merge
+local ImageList_Read
+local ImageList_Remove
+local ImageList_Replace
+local ImageList_ReplaceIcon
+local ImageList_SetBkColor
+local ImageList_SetDragCursorImage
+local ImageList_SetIconSize
+local ImageList_SetOverlayImage
+local ImageList_Write
+local InitCommonControls
+local LBItemFromPt
+local MakeDragList
+local MenuHelp
+local PropertySheetA
+local PropertySheetW
+local ShowHideMenuCtl

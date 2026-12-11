@@ -1,0 +1,9 @@
+# wlink directives for w16's COMCTL32.DLL (win32s/comctl32/; ARCHITECTURE.md
+# 12.23a); exports: build/win32s/comctl32/gen.lnk (comctl32.spec).
+format windows nt dll
+runtime windows=3.10
+option quiet
+option caseexact
+option nodefaultlibs
+option start='_comctl32_entry@12'
+library kernel32,user32,gdi32

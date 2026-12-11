@@ -4857,6 +4857,26 @@ $(DOS)/OLEAUT32.DLL: $(OLEAUTOBJS) $(DOS)/OLE32.DLL win32s/oleaut32/oleaut32.lnk
 	@mkdir -p $(@D)
 	$(WLINK) @win32s/oleaut32/oleaut32.lnk @$(B)/win32s/oleaut32/gen.lnk name $@ \
 	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/oleaut32/oleaut32.map file { $(OLEAUTOBJS) }
+# COMCTL32.DLL: w16's COMCTL32 for its own Win32s (win32s/comctl32/; ARCHITECTURE.md 12.23a)
+CCOBJS := $(B)/win32s/comctl32/gen.o $(B)/win32s/comctl32/thunk32.o $(B)/win32s/comctl32/cc.o $(B)/win32s/comctl32/progress.o \
+           $(B)/win32s/comctl32/status.o $(B)/win32s/comctl32/pending.o
+comctl32: $(DOS)/COMCTL32.DLL
+.PHONY: comctl32
+$(B)/win32s/comctl32/gen.c $(B)/win32s/comctl32/gen.lnk: win32s/comctl32/comctl32.spec tools/mkthunk32.py
+	@mkdir -p $(@D)
+	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< COMCTL32 $(B)/win32s/comctl32/gen.c $(B)/win32s/comctl32/gen.lnk
+$(B)/win32s/comctl32/gen.o: $(B)/win32s/comctl32/gen.c win32s/common/thunk32.h
+	$(THUNK32CC) -fo=$@ $<
+$(B)/win32s/comctl32/thunk32.o: win32s/common/thunk32.c win32s/common/thunk32.h
+	@mkdir -p $(@D)
+	$(THUNK32CC) -fo=$@ $<
+$(B)/win32s/comctl32/%.o: win32s/comctl32/%.c win32s/comctl32/cci.h
+	@mkdir -p $(@D)
+	$(THUNK32CC) -ei -i=$(WATCOM)/h -i=$(WATCOM)/h/nt -fo=$@ $<
+$(DOS)/COMCTL32.DLL: $(CCOBJS) win32s/comctl32/comctl32.lnk $(B)/win32s/comctl32/gen.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @win32s/comctl32/comctl32.lnk @$(B)/win32s/comctl32/gen.lnk name $@ \
+	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/comctl32/comctl32.map file { $(CCOBJS) }
 # OLESVR32.DLL: w16's OLESVR32 for its own Win32s (win32s/olesvr32/; ARCHITECTURE.md 12.23a)
 OSVROBJS := $(B)/win32s/olesvr32/gen.o $(B)/win32s/olesvr32/thunk32.o $(B)/win32s/olesvr32/olesvr32.o
 olesvr32: $(DOS)/OLESVR32.DLL
