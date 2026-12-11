@@ -121,6 +121,7 @@ def gen32(ifn, idx, m, ret, args, func=None):
         elif t == 'I':
             decl.append('    void *t%d;' % k)
             decl.append('    u32 p%d = in16((void *)%s, &if_%s, &t%d);' % (k, x, kind[1], k))
+            early.append('    if (%s && !p%d)\n        return E_INVALIDARG;   /* (no object) */' % (x, k))
             pre.append('    t32_d(&c, p%d);' % k)
             post.append('    in16_done(t%d);' % k)
         elif t in ('O', 'Q'):
@@ -128,7 +129,7 @@ def gen32(ifn, idx, m, ret, args, func=None):
             if t == 'Q':
                 decl.append('    const IFDESC *d%d = if_by_iid((const void *)%s);' % (k, argn(kind[1])))
                 early.append('    if (!d%d) {\n        if (%s)\n            *(void **)%s = 0;\n'
-                             '        return E_NOINTERFACE;\n    }' % (k, x, x))
+                             '        return %s ? E_NOINTERFACE : E_INVALIDARG;\n    }' % (k, x, x, argn(kind[1])))
             decl.append('    u32 v%d = 0, p%d = %s ? t32_ptr(&v%d, 4) : 0;' % (k, k, x, k))
             pre.append('    t32_d(&c, p%d);' % k)
             post.append('    t32_free(p%d);' % k)
@@ -258,6 +259,8 @@ def gen32(ifn, idx, m, ret, args, func=None):
     if func:
         o += pre
         o.append('    r = t32_call(f_%s, &c);' % m)
+        if ret == 'H':
+            o.append('    r = hr32(r);')
     else:
         # a method: cdecl, the last argument pushed first, this last
         marks.append(len(pre))
@@ -265,6 +268,8 @@ def gen32(ifn, idx, m, ret, args, func=None):
             o += pre[marks[k]:marks[k + 1]]
         o.append('    t32_d(&c, i16);')
         o.append('    r = call16m(i16, %d, &c);' % idx)
+        if ret == 'H':
+            o.append('    r = hr32(r);')
     o += post
     o.append({'H': '    return r;', 'U': '    return r;', 'D': '    return r;',
               'V': '    (void)r;\n    return 0;', 'W': '    return (u32)(s32)(s16)r;',
@@ -278,7 +283,7 @@ def gen16(ifn, idx, m, ret, args):
     nw = 2 + sum(words(a) for a in args)
     params = ['u32 w%d' % i for i in range(nw)]
     if ret == 'X':
-        return ('static u32 __stdcall %s_%s_16(%s)\n{\n%s\n    return E_NOTIMPL;\n}\n'
+        return ('static u32 __stdcall %s_%s_16(%s)\n{\n%s\n    return 0x80000001u;  /* (E_NOTIMPL, 16-bit) */\n}\n'
                 % (ifn, m, ', '.join(params), '\n'.join('    (void)w%d;' % i for i in range(nw))), nw)
     decl, early, pre, post, call = [], [], [], [], []
     # cdecl: the caller pushed the last argument first, this last; the
@@ -328,7 +333,7 @@ def gen16(ifn, idx, m, ret, args):
             if t == 'Q':
                 decl.append('    const IFDESC *d%d = if_by_iid((const void *)%s);' % (k, flat(int(kind[1]))))
                 early.append('    if (!d%d) {\n        if (o%d)\n            *o%d = 0;\n'
-                             '        return E_NOINTERFACE;\n    }' % (k, k, k))
+                             '        return hr16(E_NOINTERFACE);\n    }' % (k, k, k))
             call.append('o%d ? (u32)&v%d : 0' % (k, k))
             post.append('    if (o%d)\n        *o%d = (r & 0x80000000u) ? 0 : out16(v%d, %s);' % (k, k, k, d))
         elif t == 'p2':
@@ -426,7 +431,7 @@ def gen16(ifn, idx, m, ret, args):
     o.append('    r = ((u32 (__stdcall *)(%s))((u32 *)*(u32 *)o)[%d])(%s);'
              % (sig, idx, ', '.join(['o'] + call)))
     o += post
-    o.append({'H': '    return r;', 'U': '    return r;', 'D': '    return r;',
+    o.append({'H': '    return hr16(r);', 'U': '    return r;', 'D': '    return r;',
               'V': '    (void)r;\n    return 0;', 'W': '    return r & 0xFFFFu;',
               'Y': '    return r & 0xFFFFu;'}[ret])
     o.append('}')

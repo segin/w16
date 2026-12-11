@@ -77,6 +77,8 @@ void *__stdcall CoTaskMemRealloc(void *p, u32 n);
 
 /* 16-bit OLE 2's procedures */
 u32 ole16(const char *module, const char *name, u32 *cache);
+u32 hr32(u32 r);                                /* a 16-bit OLE 2 HRESULT as Win32's */
+u32 hr16(u32 r);
 #define COMPOBJ(name, c) ole16("COMPOBJ", name, c)
 #define STORAGE(name, c) ole16("STORAGE", name, c)
 #define OLE2(name, c) ole16("OLE2", name, c)

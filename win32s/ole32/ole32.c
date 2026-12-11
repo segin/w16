@@ -846,6 +846,37 @@ u32 __stdcall OleMetafilePictFromIconAndLabel(u32 icon, const wchar *label, cons
     return mfp32(OleMetafilePictFromIconAndLabel16(icon, label, src, idx));
 }
 
+/* ---- what Win32s checks before 16-bit OLE 2 sees it (W32ALL on 3.1:
+   null arguments) ---- */
+
+void __stdcall SetLastError(u32);
+u32 __stdcall OleSaveToStream16(void *, void *);
+u32 __stdcall GetClassFile16(const wchar *, void *);
+u32 __stdcall RevokeDragDrop16(u32);
+
+u32 __stdcall OleSaveToStream(void *ps, void *stm)
+{
+    if (!ps || !stm)
+        return E_INVALIDARG;            /* (16-bit OLE2 faults on them) */
+    return OleSaveToStream16(ps, stm);
+}
+
+u32 __stdcall GetClassFile(const wchar *name, void *clsid)
+{
+    if (!name || !clsid) {
+        SetLastError(0x57);
+        return E_INVALIDARG;
+    }
+    return GetClassFile16(name, clsid);
+}
+
+u32 __stdcall RevokeDragDrop(u32 hwnd)
+{
+    if (!hwnd)
+        SetLastError(0x57);
+    return RevokeDragDrop16(hwnd);
+}
+
 /* ---- OLE 1 streams: not yet (W32ALL's null arguments: E_INVALIDARG) ---- */
 
 u32 __stdcall OleConvertIStorageToOLESTREAM(void *a, void *b) { return !a || !b ? E_INVALIDARG : E_NOTIMPL; }

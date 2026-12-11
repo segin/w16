@@ -41,7 +41,7 @@ BindMoniker H OLE2.BINDMONIKER I:IMoniker l G Q:2
 MkParseDisplayName H OLE2.MKPARSEDISPLAYNAME I:IBindCtx s p4 O:IMoniker
 MonikerRelativePathTo H OLE2.MONIKERRELATIVEPATHTO I:IMoniker I:IMoniker O:IMoniker w
 MonikerCommonPrefixWith H OLE2.MONIKERCOMMONPREFIXWITH I:IMoniker I:IMoniker O:IMoniker
-GetClassFile H OLE2.GETCLASSFILE s G
+GetClassFile16 H OLE2.GETCLASSFILE s G
 
 # structured storage (STORAGE)
 StgCreateDocfile H STORAGE.STGCREATEDOCFILE s l l O:IStorage
@@ -78,7 +78,7 @@ CreateOleAdviseHolder H OLE2.CREATEOLEADVISEHOLDER O:IOleAdviseHolder
 OleLoad H OLE2.OLELOAD I:IStorage G I:IOleClientSite Q:1
 OleSave H OLE2.OLESAVE I:IPersistStorage I:IStorage w
 OleLoadFromStream H OLE2.OLELOADFROMSTREAM I:IStream G Q:1
-OleSaveToStream H OLE2.OLESAVETOSTREAM I:IPersistStream I:IStream
+OleSaveToStream16 H OLE2.OLESAVETOSTREAM I:IPersistStream I:IStream
 OleQueryCreateFromData H OLE2.OLEQUERYCREATEFROMDATA I:IDataObject
 OleQueryLinkFromData H OLE2.OLEQUERYLINKFROMDATA I:IDataObject
 OleRun H OLE2.OLERUN I:IUnknown
@@ -105,7 +105,7 @@ OleFlushClipboard H OLE2.OLEFLUSHCLIPBOARD
 OleIsCurrentClipboard H OLE2.OLEISCURRENTCLIPBOARD I:IDataObject
 DoDragDrop H OLE2.DODRAGDROP I:IDataObject I:IDropSource l p4
 RegisterDragDrop H OLE2.REGISTERDRAGDROP h I:IDropTarget
-RevokeDragDrop H OLE2.REVOKEDRAGDROP h
+RevokeDragDrop16 H OLE2.REVOKEDRAGDROP h
 OleCreateMenuDescriptor Y OLE2.OLECREATEMENUDESCRIPTOR h b24
 OleDestroyMenuDescriptor H OLE2.OLEDESTROYMENUDESCRIPTOR h
 OleSetMenuDescriptor H OLE2.OLESETMENUDESCRIPTOR h h h I:IOleInPlaceFrame I:IOleInPlaceActiveObject

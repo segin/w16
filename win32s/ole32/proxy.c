@@ -276,13 +276,26 @@ void *p32_get(u32 i16, const IFDESC *d)
     return p;
 }
 
+int __stdcall IsBadReadPtr(const void *, u32);
+
+/* an object Win32s would take: its vtable readable, with QueryInterface,
+   AddRef and Release (3.1's Win32s: E_INVALIDARG for a zeroed one) */
+static int valid_obj(const void *o)
+{
+    const u32 *vt;
+    if (IsBadReadPtr(o, 4))
+        return 0;
+    vt = *(const u32 *const *)o;
+    return vt && !IsBadReadPtr(vt, 12) && vt[0] && vt[1] && vt[2];
+}
+
 /* a Win32 pointer passed in to 16 bits: a twin for the call (a reference
-   of its own, dropped after: in16_done) */
+   of its own, dropped after: in16_done); 0 for one that is no object */
 u32 in16(void *i32, const IFDESC *d, void **tmp)
 {
     P16 *t;
     *tmp = 0;
-    if (!i32 || !d)
+    if (!i32 || !d || !valid_obj(i32))
         return 0;
     if (is_p32(i32))
         return ((P32 *)i32)->i16;
@@ -375,7 +388,7 @@ u32 __stdcall p32_QueryInterface(void *th, const void *iid, void **ppv)
     t32_d(&a, pv);
     t32_d(&a, pg);
     t32_d(&a, t->i16);
-    r = call16m(t->i16, 0, &a);
+    r = hr32(call16m(t->i16, 0, &a));
     t32_free(pg);
     t32_free(pv);
     if (!(r & 0x80000000u) && v)
@@ -412,11 +425,11 @@ u32 __stdcall p16_QueryInterface(u32 ph, u32 pl, u32 ih, u32 il, u32 th, u32 tl)
         return E_POINTER;
     *out = 0;
     if (!d)
-        return E_NOINTERFACE;
+        return hr16(E_NOINTERFACE);
     r = ((M2)((u32 *)*(u32 *)t->i32)[0])(t->i32, iid, &v);
     if (!(r & 0x80000000u) && v)
         *out = out16(v, d);
-    return r;
+    return hr16(r);
 }
 
 u32 __stdcall p16_AddRef(u32 th, u32 tl)
@@ -434,6 +447,32 @@ u32 __stdcall p16_Release(u32 th, u32 tl)
     if (!--t->refs)
         p16_unlink(t);
     r = i32_call0(o, 2);
+    return r;
+}
+
+/* ---- HRESULTs: 16-bit OLE 2.0's general codes (80000001h-80000009h)
+   and Win32's, the rest the same; Win32s gives Win32's (W32ALL on 3.1:
+   a null argument E_INVALIDARG 80070057h where 16-bit OLE 2 answers
+   80000003h) ---- */
+
+static const u32 hr_w32[10] = {
+    0, 0x80004001u, 0x8007000Eu, 0x80070057u, 0x80004002u, 0x80004003u,
+    0x80070006u, 0x80004004u, 0x80004005u, 0x80070005u
+};
+
+u32 hr32(u32 r)
+{
+    if (r >= 0x80000001u && r <= 0x80000009u)
+        return hr_w32[r - 0x80000000u];
+    return r;
+}
+
+u32 hr16(u32 r)
+{
+    u32 i;
+    for (i = 1; i < 10; i++)
+        if (r == hr_w32[i])
+            return 0x80000000u + i;
     return r;
 }
 
