@@ -149,7 +149,7 @@ u32 __stdcall DdeDisconnect(u32 h) { static u32 f; return r57(d1("DDEDISCONNECT"
 u32 __stdcall DdeDisconnectList(u32 h) { static u32 f; return r57(d1("DDEDISCONNECTLIST", &f, h) & 0xFFFFu); }
 u32 __stdcall DdeReconnect(u32 h) { static u32 f; return r57(d1("DDERECONNECT", &f, h)); }
 u32 __stdcall DdeUnaccessData(u32 h) { static u32 f; return r57(d1("DDEUNACCESSDATA", &f, h) & 0xFFFFu); }
-u32 __stdcall DdeFreeDataHandle(u32 h) { static u32 f; return r57(d1("DDEFREEDATAHANDLE", &f, h) & 0xFFFFu); }
+u32 __stdcall DdeFreeDataHandle(u32 h) { static u32 f; return r57(h ? d1("DDEFREEDATAHANDLE", &f, h) & 0xFFFFu : 0); }
 u32 __stdcall DdeGetLastError(u32 i) { static u32 f; return d1("DDEGETLASTERROR", &f, i) & 0xFFFFu; }
 u32 __stdcall DdeQueryNextServer(u32 l, u32 c) { static u32 f; return r57(d2("DDEQUERYNEXTSERVER", &f, l, c)); }
 u32 __stdcall DdeFreeStringHandle(u32 i, u32 h) { static u32 f; return r57(d2("DDEFREESTRINGHANDLE", &f, i, h) & 0xFFFFu); }

@@ -28,11 +28,11 @@ UpdateWindow        t UPDATEWINDOW w
 DestroyWindow       w DESTROYWINDOW w
 CloseWindow         t CLOSEWINDOW w
 OpenIcon            w OPENICON w
-MoveWindow          t MOVEWINDOW w w w w w w
+MoveWindow          tz MOVEWINDOW w w w w w w
 SetWindowPos        w SETWINDOWPOS w w w w w w w
 BeginDeferWindowPos w BEGINDEFERWINDOWPOS w
 DeferWindowPos      w DEFERWINDOWPOS w w w w w w w w
-EndDeferWindowPos   t ENDDEFERWINDOWPOS w
+EndDeferWindowPos   tz ENDDEFERWINDOWPOS w
 local57 GetWindowPlacement
 local57 SetWindowPlacement
 BringWindowToTop    w BRINGWINDOWTOTOP w
@@ -186,7 +186,7 @@ GetMenu             w GETMENU w
 SetMenu             w SETMENU w w
 GetSubMenu          w GETSUBMENU w w
 GetSystemMenu       w GETSYSTEMMENU w w
-DrawMenuBar         t DRAWMENUBAR w
+DrawMenuBar         tz DRAWMENUBAR w
 local57 AppendMenuA
 local57 InsertMenuA
 local57 ModifyMenuA
@@ -252,14 +252,14 @@ GetKeyboardType     i KEYBOARD.GETKEYBOARDTYPE w
 GetKBCodePage       w KEYBOARD.GETKBCODEPAGE
 GetKeyNameTextA     i KEYBOARD.GETKEYNAMETEXT l b@2 w
 MapVirtualKeyA      w KEYBOARD.MAPVIRTUALKEY w w
-VkKeyScanA          i KEYBOARD.VKKEYSCAN w
+VkKeyScanA          w0 KEYBOARD.VKKEYSCAN w
 OemKeyScan          l0 KEYBOARD.OEMKEYSCAN w
 local57 ToAscii
 
 # ---- scroll bars ----
-GetScrollPos        i GETSCROLLPOS w w
-SetScrollPos        i SETSCROLLPOS w w w w
-GetScrollRange      t GETSCROLLRANGE w w n n
+local GetScrollPos
+local SetScrollPos
+local GetScrollRange
 SetScrollRange      t SETSCROLLRANGE w w w w w
 ShowScrollBar       t SHOWSCROLLBAR w w w
 EnableScrollBar     w ENABLESCROLLBAR w w w

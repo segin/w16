@@ -4,7 +4,8 @@
 # last one logged ([w32all] from=), until W32ALL.END. OUTDIR/w32all.log: the
 # log, OUTDIR/stops.txt: the functions a run ended at (a hang or a crash).
 #   usage: tests/win32s/ownall.sh OUTDIR [FROM]   (W32ALL.EXE: build/w32allb)
-# OWNALL_EXE: another W32ALL.EXE (e.g. built with W32ALL_LIBS).
+# OWNALL_EXE: another W32ALL.EXE (e.g. built with W32ALL_LIBS);
+# OWNALL_SYSINI: SYSTEM.INI settings (as ownrun.sh's OWNRUN_SYSINI).
 # OWNALL_SECS: each run's limit (default 300); OWNALL_WININI: more WIN.INI
 # settings (e.g. w32all:to=1051, KERNEL32 alone).
 set -eu
@@ -18,7 +19,7 @@ out=$(cd "$out" && pwd)
 [ "$from" = 0 ] && : > "$out/w32all.log"
 export MTOOLS_SKIP_CHECK=1
 while :; do
-    OWNRUN_SECS=${OWNALL_SECS:-300} OWNRUN_WININI="w32all:from=$from ${OWNALL_WININI:-}" \
+    OWNRUN_SYSINI="${OWNALL_SYSINI:-}" OWNRUN_SECS=${OWNALL_SECS:-300} OWNRUN_WININI="w32all:from=$from ${OWNALL_WININI:-}" \
         "$root/tests/win32s/ownrun.sh" "$out/run" "$exe" > /dev/null 2>&1 || true
     mtype -i "$out/run/hdd.img@@32256" ::W32ALL.LOG 2>/dev/null | tr -d '\r' > "$out/part.log" || true
     cat "$out/part.log" >> "$out/w32all.log"

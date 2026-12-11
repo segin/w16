@@ -103,6 +103,10 @@ u32 __stdcall GetFileVersionInfoSizeA(const char *file, u32 *handle)
     u32 h, size = 0, off, p, ph, r;
     if (handle)
         *handle = 0;
+    if (!file || !*file) {              /* (3.1's Win32s: 0, 57h; VER is not called) */
+        SetLastError(0x57);
+        return 0;
+    }
     h = CreateFileA(file, 0x80000000u, 1, 0, 3, 0x80, 0);
     if (h != 0xFFFFFFFFu) {
         off = pe_version(h, &size);
@@ -268,8 +272,16 @@ u32 __stdcall VerFindFileA__(u32 flags, const char *file, const char *windir, co
     static u32 f;
     T16ARGS a;
     u16 c16 = ncur ? (u16)*ncur : 0, d16 = ndest ? (u16)*ndest : 0;
-    u32 pf = t32_str(file), pw = t32_str(windir), pa = t32_str(appdir);
-    u32 pc = t32_ptr(cur, c16), pnc = t32_ptr(&c16, 2), pd = t32_ptr(dest, d16), pnd = t32_ptr(&d16, 2), r;
+    u32 pf, pw, pa, pc, pnc, pd, pnd, r;
+    if (!file || !ncur || !ndest)       /* (3.1's Win32s: 0, 57h: local57) */
+        return 0;
+    pf = t32_str(file);
+    pw = t32_str(windir);
+    pa = t32_str(appdir);
+    pc = t32_ptr(cur, c16);
+    pnc = t32_ptr(&c16, 2);
+    pd = t32_ptr(dest, d16);
+    pnd = t32_ptr(&d16, 2);
     a.n = 0;
     t32_w(&a, flags);
     t32_d(&a, pf);
@@ -300,8 +312,16 @@ u32 __stdcall VerInstallFileA(u32 flags, const char *src, const char *dst, const
     static u32 f;
     T16ARGS a;
     u16 t16 = ntmp ? (u16)*ntmp : 0;
-    u32 p1 = t32_str(src), p2 = t32_str(dst), p3 = t32_str(srcdir), p4 = t32_str(dstdir);
-    u32 p5 = t32_str(curdir), pt = t32_ptr(tmp, t16), pn = t32_ptr(&t16, 2), r;
+    u32 p1, p2, p3, p4, p5, pt, pn, r;
+    if (!src || !dst || !srcdir || !dstdir || !ntmp)
+        return 0x10000u;                /* VIF_CANNOTREADSRC, no last error (3.1's Win32s) */
+    p1 = t32_str(src);
+    p2 = t32_str(dst);
+    p3 = t32_str(srcdir);
+    p4 = t32_str(dstdir);
+    p5 = t32_str(curdir);
+    pt = t32_ptr(tmp, t16);
+    pn = t32_ptr(&t16, 2);
     a.n = 0;
     t32_w(&a, flags);
     t32_d(&a, p1);

@@ -425,9 +425,10 @@ u32 __stdcall timeGetSystemTime(u32 *t, u32 cb)
     T16ARGS a;
     u8 m[8];
     u32 p, r;
-    (void)cb;
     if (!t)
         return 11;
+    if (cb < 12)                        /* TIMERR_STRUCT (3.1's Win32s, a size of 0; */
+        return 0x81;                    /* UNVERIFIED for 1 to 11) */
     p = t32_ptr(m, sizeof m);
     a.n = 0;
     t32_d(&a, p);
@@ -710,7 +711,7 @@ u32 __stdcall PlaySoundA(const char *s, u32 hmod, u32 flags)
     return snd(s, flags & 0x1F);
 }
 
-u32 __stdcall sndPlaySoundW(const u16 *s, u32 flags)
+static u32 __stdcall sndPlaySoundW_w(const u16 *s, u32 flags)
 {
     char b[260];
     if (flags & 4)
@@ -719,7 +720,7 @@ u32 __stdcall sndPlaySoundW(const u16 *s, u32 flags)
     return snd(s ? b : 0, flags);
 }
 
-u32 __stdcall PlaySoundW(const u16 *s, u32 hmod, u32 flags)
+static u32 __stdcall PlaySoundW_w(const u16 *s, u32 hmod, u32 flags)
 {
     char b[260];
     if ((flags & 4) && !(flags & 0x40000u))
@@ -1169,11 +1170,11 @@ static u32 errtext_w(ERRTEXT fn, u32 e, u16 *buf, u32 n)
     return r;
 }
 
-u32 __stdcall waveOutGetErrorTextW(u32 e, u16 *b, u32 n) { return errtext_w(waveOutGetErrorTextA, e, b, n); }
-u32 __stdcall waveInGetErrorTextW(u32 e, u16 *b, u32 n) { return errtext_w(waveInGetErrorTextA, e, b, n); }
-u32 __stdcall midiOutGetErrorTextW(u32 e, u16 *b, u32 n) { return errtext_w(midiOutGetErrorTextA, e, b, n); }
-u32 __stdcall midiInGetErrorTextW(u32 e, u16 *b, u32 n) { return errtext_w(midiInGetErrorTextA, e, b, n); }
-u32 __stdcall mciGetErrorStringW(u32 e, u16 *b, u32 n) { return errtext_w(mciGetErrorStringA, e, b, n); }
+static u32 __stdcall waveOutGetErrorTextW_w(u32 e, u16 *b, u32 n) { return errtext_w(waveOutGetErrorTextA, e, b, n); }
+static u32 __stdcall waveInGetErrorTextW_w(u32 e, u16 *b, u32 n) { return errtext_w(waveInGetErrorTextA, e, b, n); }
+static u32 __stdcall midiOutGetErrorTextW_w(u32 e, u16 *b, u32 n) { return errtext_w(midiOutGetErrorTextA, e, b, n); }
+static u32 __stdcall midiInGetErrorTextW_w(u32 e, u16 *b, u32 n) { return errtext_w(midiInGetErrorTextA, e, b, n); }
+static u32 __stdcall mciGetErrorStringW_w(u32 e, u16 *b, u32 n) { return errtext_w(mciGetErrorStringA, e, b, n); }
 
 /* the capabilities: szPname at 8 (WCHAR in the W ones) */
 typedef u32 (__stdcall *CAPS)(u32, void *, u32);
@@ -1195,14 +1196,14 @@ static u32 caps_w(CAPS fn, u32 id, u8 *c, u32 cb, u32 na, u32 nw, u32 name_at)
     return 0;
 }
 
-u32 __stdcall waveOutGetDevCapsW(u32 id, u8 *c, u32 cb) { return caps_w(waveOutGetDevCapsA, id, c, cb, 52, 84, 8); }
-u32 __stdcall waveInGetDevCapsW(u32 id, u8 *c, u32 cb) { return caps_w(waveInGetDevCapsA, id, c, cb, 48, 80, 8); }
-u32 __stdcall midiOutGetDevCapsW(u32 id, u8 *c, u32 cb) { return caps_w(midiOutGetDevCapsA, id, c, cb, 52, 84, 8); }
-u32 __stdcall midiInGetDevCapsW(u32 id, u8 *c, u32 cb) { return caps_w(midiInGetDevCapsA, id, c, cb, 40, 72, 8); }
-u32 __stdcall auxGetDevCapsW(u32 id, u8 *c, u32 cb) { return caps_w(auxGetDevCapsA, id, c, cb, 48, 80, 8); }
-u32 __stdcall joyGetDevCapsW(u32 id, u8 *c, u32 cb) { return caps_w(joyGetDevCapsA, id, c, cb, 72, 104, 4); }
+static u32 __stdcall waveOutGetDevCapsW_w(u32 id, u8 *c, u32 cb) { return caps_w(waveOutGetDevCapsA, id, c, cb, 52, 84, 8); }
+static u32 __stdcall waveInGetDevCapsW_w(u32 id, u8 *c, u32 cb) { return caps_w(waveInGetDevCapsA, id, c, cb, 48, 80, 8); }
+static u32 __stdcall midiOutGetDevCapsW_w(u32 id, u8 *c, u32 cb) { return caps_w(midiOutGetDevCapsA, id, c, cb, 52, 84, 8); }
+static u32 __stdcall midiInGetDevCapsW_w(u32 id, u8 *c, u32 cb) { return caps_w(midiInGetDevCapsA, id, c, cb, 40, 72, 8); }
+static u32 __stdcall auxGetDevCapsW_w(u32 id, u8 *c, u32 cb) { return caps_w(auxGetDevCapsA, id, c, cb, 48, 80, 8); }
+static u32 __stdcall joyGetDevCapsW_w(u32 id, u8 *c, u32 cb) { return caps_w(joyGetDevCapsA, id, c, cb, 72, 104, 4); }
 
-u32 __stdcall mciSendStringW(const u16 *cmd, u16 *ret, u32 n, u32 hwnd)
+static u32 __stdcall mciSendStringW_w(const u16 *cmd, u16 *ret, u32 n, u32 hwnd)
 {
     char c[512], *r = 0;
     u32 res;
@@ -1217,14 +1218,14 @@ u32 __stdcall mciSendStringW(const u16 *cmd, u16 *ret, u32 n, u32 hwnd)
     return res;
 }
 
-u32 __stdcall mciGetDeviceIDW(const u16 *s)
+static u32 __stdcall mciGetDeviceIDW_w(const u16 *s)
 {
     char b[128];
     wtoa(b, s, sizeof b);
     return mciGetDeviceIDA(b);
 }
 
-u32 __stdcall mciGetDeviceIDFromElementIDW(u32 e, const u16 *s)
+static u32 __stdcall mciGetDeviceIDFromElementIDW_w(u32 e, const u16 *s)
 {
     char b[128];
     wtoa(b, s, sizeof b);
@@ -1233,7 +1234,7 @@ u32 __stdcall mciGetDeviceIDFromElementIDW(u32 e, const u16 *s)
 
 /* MCI's W commands: the same structures, their strings narrowed (and
    MCI_INFO's and MCI_SYSINFO's results widened) */
-u32 __stdcall mciSendCommandW(u32 dev, u32 msg, u32 flags, u32 *p)
+static u32 __stdcall mciSendCommandW_w(u32 dev, u32 msg, u32 flags, u32 *p)
 {
     char s[3][128], *buf = 0;
     u32 q[16], i, r, n;
@@ -1268,7 +1269,7 @@ u32 __stdcall mciSendCommandW(u32 dev, u32 msg, u32 flags, u32 *p)
     return r;
 }
 
-u32 __stdcall mmioOpenW(u16 *name, u32 *info, u32 flags)
+static u32 __stdcall mmioOpenW_w(u16 *name, u32 *info, u32 flags)
 {
     char b[128];
     u32 h;
@@ -1279,7 +1280,7 @@ u32 __stdcall mmioOpenW(u16 *name, u32 *info, u32 flags)
     return h;
 }
 
-u32 __stdcall mmioRenameW(const u16 *a1, const u16 *a2, const u32 *info, u32 flags)
+static u32 __stdcall mmioRenameW_w(const u16 *a1, const u16 *a2, const u32 *info, u32 flags)
 {
     char b1[128], b2[128];
     wtoa(b1, a1, sizeof b1);
@@ -1287,7 +1288,7 @@ u32 __stdcall mmioRenameW(const u16 *a1, const u16 *a2, const u32 *info, u32 fla
     return mmioRenameA(b1, b2, info, flags);
 }
 
-u32 __stdcall mmioStringToFOURCCW(const u16 *s, u32 flags)
+static u32 __stdcall mmioStringToFOURCCW_w(const u16 *s, u32 flags)
 {
     char b[8];
     t32_zero(b, sizeof b);
@@ -1295,7 +1296,7 @@ u32 __stdcall mmioStringToFOURCCW(const u16 *s, u32 flags)
     return mmioStringToFOURCCA(b, flags);
 }
 
-u32 __stdcall mmioInstallIOProcW(u32 fcc, u32 proc, u32 flags)
+static u32 __stdcall mmioInstallIOProcW_w(u32 fcc, u32 proc, u32 flags)
 {
     return mmioInstallIOProcA(fcc, proc, flags);
 }
@@ -1306,4 +1307,165 @@ u32 __stdcall winmm_entry(u32 hi, u32 reason, u32 res)
     if (reason == 1)
         return t32_init();
     return 1;
+}
+
+/* The wide-character functions: Win32s 1.30c's fail whatever their
+   arguments (W32X on 3.1: mciSendStringW MCIERR_UNSUPPORTED_FUNCTION,
+   mmioOpenW 0, mmioRenameW 1, the capabilities and error texts
+   MMSYSERR_NOTSUPPORTED, the rest 0; the values the null-argument sweep
+   gave for the others); w16's convert to the ANSI ones, an enhancement:
+   [w16] Win32sWideWinMM=0 in SYSTEM.INI gives Win32s's failures */
+static int wide_mm(void)
+{
+    static int v = -1;
+    if (v < 0)
+        v = GetPrivateProfileIntA("w16", "Win32sWideWinMM", 1, "SYSTEM.INI") != 0;
+    return v;
+}
+
+u32 __stdcall PlaySoundW(const u16 *s, u32 hmod, u32 flags)
+{
+    if (!wide_mm())
+        return 0x0u;
+    return PlaySoundW_w(s, hmod, flags);
+}
+
+u32 __stdcall auxGetDevCapsW(u32 id, u8 *c, u32 cb)
+{
+    if (!wide_mm())
+        return 0x8u;
+    return auxGetDevCapsW_w(id, c, cb);
+}
+
+u32 __stdcall joyGetDevCapsW(u32 id, u8 *c, u32 cb)
+{
+    if (!wide_mm())
+        return 0x8u;
+    return joyGetDevCapsW_w(id, c, cb);
+}
+
+u32 __stdcall mciGetDeviceIDFromElementIDW(u32 e, const u16 *s)
+{
+    if (!wide_mm())
+        return 0x0u;
+    return mciGetDeviceIDFromElementIDW_w(e, s);
+}
+
+u32 __stdcall mciGetDeviceIDW(const u16 *s)
+{
+    if (!wide_mm())
+        return 0x0u;
+    return mciGetDeviceIDW_w(s);
+}
+
+u32 __stdcall mciGetErrorStringW(u32 e, u16 *b, u32 n)
+{
+    if (!wide_mm())
+        return 0x0u;
+    return mciGetErrorStringW_w(e, b, n);
+}
+
+u32 __stdcall mciSendCommandW(u32 dev, u32 msg, u32 flags, u32 *p)
+{
+    if (!wide_mm())
+        return 0x112u;
+    return mciSendCommandW_w(dev, msg, flags, p);
+}
+
+u32 __stdcall mciSendStringW(const u16 *cmd, u16 *ret, u32 n, u32 hwnd)
+{
+    if (!wide_mm())
+        return 0x112u;
+    return mciSendStringW_w(cmd, ret, n, hwnd);
+}
+
+u32 __stdcall midiInGetDevCapsW(u32 id, u8 *c, u32 cb)
+{
+    if (!wide_mm())
+        return 0x8u;
+    return midiInGetDevCapsW_w(id, c, cb);
+}
+
+u32 __stdcall midiInGetErrorTextW(u32 e, u16 *b, u32 n)
+{
+    if (!wide_mm())
+        return 0x8u;
+    return midiInGetErrorTextW_w(e, b, n);
+}
+
+u32 __stdcall midiOutGetDevCapsW(u32 id, u8 *c, u32 cb)
+{
+    if (!wide_mm())
+        return 0x8u;
+    return midiOutGetDevCapsW_w(id, c, cb);
+}
+
+u32 __stdcall midiOutGetErrorTextW(u32 e, u16 *b, u32 n)
+{
+    if (!wide_mm())
+        return 0x8u;
+    return midiOutGetErrorTextW_w(e, b, n);
+}
+
+u32 __stdcall mmioInstallIOProcW(u32 fcc, u32 proc, u32 flags)
+{
+    if (!wide_mm())
+        return 0x0u;
+    return mmioInstallIOProcW_w(fcc, proc, flags);
+}
+
+u32 __stdcall mmioOpenW(u16 *name, u32 *info, u32 flags)
+{
+    if (!wide_mm())
+        return 0x0u;
+    return mmioOpenW_w(name, info, flags);
+}
+
+u32 __stdcall mmioRenameW(const u16 *a1, const u16 *a2, const u32 *info, u32 flags)
+{
+    if (!wide_mm())
+        return 0x1u;
+    return mmioRenameW_w(a1, a2, info, flags);
+}
+
+u32 __stdcall mmioStringToFOURCCW(const u16 *s, u32 flags)
+{
+    if (!wide_mm())
+        return 0x0u;
+    return mmioStringToFOURCCW_w(s, flags);
+}
+
+u32 __stdcall sndPlaySoundW(const u16 *s, u32 flags)
+{
+    if (!wide_mm())
+        return 0x0u;
+    return sndPlaySoundW_w(s, flags);
+}
+
+u32 __stdcall waveInGetDevCapsW(u32 id, u8 *c, u32 cb)
+{
+    if (!wide_mm())
+        return 0x8u;
+    return waveInGetDevCapsW_w(id, c, cb);
+}
+
+u32 __stdcall waveInGetErrorTextW(u32 e, u16 *b, u32 n)
+{
+    if (!wide_mm())
+        return 0x8u;
+    return waveInGetErrorTextW_w(e, b, n);
+}
+
+u32 __stdcall waveOutGetDevCapsW(u32 id, u8 *c, u32 cb)
+{
+    if (!wide_mm())
+        return 0x8u;
+    return waveOutGetDevCapsW_w(id, c, cb);
+}
+
+u32 __stdcall waveOutGetErrorTextW(u32 e, u16 *b, u32 n)
+{
+    if (!wide_mm())
+        return 0x8u;
+    return waveOutGetErrorTextW_w(e, b, n);
 }

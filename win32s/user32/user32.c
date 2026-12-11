@@ -441,8 +441,7 @@ u32 __stdcall SetForegroundWindow(u32 hwnd)
     USER16(f, "SETACTIVEWINDOW");
     a.n = 0;
     t32_w(&a, hwnd);
-    t32_call(f, &a);
-    return hwnd != 0;
+    return t32_call(f, &a) & 0xFFFFu;  /* (the window active before: 3.1's Win32s) */
 }
 
 #pragma pack(push, 1)
@@ -786,8 +785,10 @@ u32 __stdcall DrawEdge(u32 hdc, s32 *rc, u32 edge, u32 flags)
 
 u32 __stdcall DrawFrameControl(u32 hdc, s32 *rc, u32 type, u32 state)
 {
-    if (!rc)
+    if (!hdc || !rc) {
+        SetLastError(0x57);
         return 0;
+    }
     if (type == 4 && (state & 0x1F) == 0x10)    /* DFC_BUTTON, DFCS_BUTTONPUSH */
         return DrawEdge(hdc, rc, (state & 0x200) ? 0xA : 0x5, 0x80F);  /* DFCS_PUSHED */
     return DrawEdge(hdc, rc, 0xA, 0x80F);       /* (UNVERIFIED: the other kinds) */
@@ -1211,14 +1212,71 @@ u32 __stdcall ToAscii__(u32 vk, u32 scan, const u8 *ks, u16 *out, u32 flags)
 
 /* ---- scroll bars: SCROLLINFO from the range and the position ---- */
 
-u32 __stdcall GetScrollRange(u32, u32, s32 *, s32 *);
-u32 __stdcall GetScrollPos(u32, u32);
 u32 __stdcall SetScrollRange(u32, u32, u32, u32, u32);
-u32 __stdcall SetScrollPos(u32, u32, u32, u32);
+u32 __stdcall IsWindow(u32);
+
+/* the scroll bar functions: a window that is not one fails with
+   ERROR_INVALID_WINDOW_HANDLE (578h; 3.1's Win32s) */
+static int scroll_hwnd(u32 hwnd)
+{
+    if (hwnd && IsWindow(hwnd))
+        return 1;
+    SetLastError(0x578);
+    return 0;
+}
+
+u32 __stdcall GetScrollPos(u32 hwnd, u32 bar)
+{
+    T16ARGS a;
+    USER16(f, "GETSCROLLPOS");
+    if (!scroll_hwnd(hwnd))
+        return 0;
+    a.n = 0;
+    t32_w(&a, hwnd);
+    t32_w(&a, bar);
+    return (u32)(s32)(s16)t32_call(f, &a);
+}
+
+u32 __stdcall SetScrollPos(u32 hwnd, u32 bar, u32 pos, u32 redraw)
+{
+    T16ARGS a;
+    USER16(f, "SETSCROLLPOS");
+    if (!scroll_hwnd(hwnd))
+        return 0;
+    a.n = 0;
+    t32_w(&a, hwnd);
+    t32_w(&a, bar);
+    t32_w(&a, pos);
+    t32_w(&a, redraw);
+    return (u32)(s32)(s16)t32_call(f, &a);
+}
+
+u32 __stdcall GetScrollRange(u32 hwnd, u32 bar, s32 *lo, s32 *hi)
+{
+    T16ARGS a;
+    s16 v[2] = { 0, 0 };
+    u32 p0, p1;
+    USER16(f, "GETSCROLLRANGE");
+    if (!scroll_hwnd(hwnd))
+        return 0;
+    p0 = t32_ptr(&v[0], 2);
+    p1 = t32_ptr(&v[1], 2);
+    a.n = 0;
+    t32_w(&a, hwnd);
+    t32_w(&a, bar);
+    t32_d(&a, p0);
+    t32_d(&a, p1);
+    t32_call(f, &a);
+    t32_free(p0);
+    t32_free(p1);
+    if (lo) *lo = v[0];
+    if (hi) *hi = v[1];
+    return 1;
+}
 
 u32 __stdcall GetScrollInfo(u32 hwnd, u32 bar, u32 *si)
 {
-    if (!si)
+    if (!si)                            /* (no window: TRUE, 3.1's Win32s) */
         return 0;
     if (si[1] & 1)                      /* SIF_RANGE */
         GetScrollRange(hwnd, bar, (s32 *)&si[2], (s32 *)&si[3]);
@@ -1231,6 +1289,8 @@ u32 __stdcall GetScrollInfo(u32 hwnd, u32 bar, u32 *si)
 
 u32 __stdcall SetScrollInfo(u32 hwnd, u32 bar, const u32 *si, u32 redraw)
 {
+    if (!scroll_hwnd(hwnd))
+        return 0;
     if (!si)
         return 0;
     if (si[1] & 1)

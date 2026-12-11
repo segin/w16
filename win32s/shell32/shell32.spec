@@ -6,7 +6,7 @@
 module SHELL
 ShellAboutA         w SHELLABOUT w s s w
 ShellExecuteA       w SHELLEXECUTE w s s s s w
-FindExecutableA     w FINDEXECUTABLE s s b260
+FindExecutableA     wz FINDEXECUTABLE s s b260
 ExtractIconA        w EXTRACTICON J s w
 DragAcceptFiles     t DRAGACCEPTFILES w w
 DragQueryFileA      w DRAGQUERYFILE w w b@3 w

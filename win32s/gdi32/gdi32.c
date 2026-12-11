@@ -1192,6 +1192,8 @@ static u32 escape(u32 hdc, u32 n, u32 cbin, const void *in, u32 cbout, void *out
     s16 q;
     union { POINT16 pt; RECT16 rc; } o;
     GDI16(f, "ESCAPE");
+    if (!hdc)
+        return 0xFFFFFFFFu;             /* (3.1's Win32s; the last error 57h: local57) */
     switch (n) {
     case 8:                             /* QUERYESCSUPPORT */
         if (!in)
@@ -1239,6 +1241,18 @@ u32 __stdcall Escape__(u32 hdc, u32 n, u32 cbin, const void *in, void *out)
 u32 __stdcall ExtEscape__(u32 hdc, u32 n, u32 cbin, const void *in, u32 cbout, void *out)
 {
     return escape(hdc, n, cbin, in, cbout, out);
+}
+
+/* StartPage: a failure 0 (3.1's Win32s), not 16-bit GDI's -1 */
+u32 __stdcall StartPage(u32 hdc)
+{
+    T16ARGS a;
+    s32 r;
+    GDI16(f, "STARTPAGE");
+    a.n = 0;
+    t32_w(&a, hdc);
+    r = (s16)t32_call(f, &a);
+    return r < 0 ? 0 : (u32)r;
 }
 
 /* ---- the DLL's entry ---- */

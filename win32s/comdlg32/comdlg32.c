@@ -532,13 +532,12 @@ u32 __stdcall PrintDlgA__(PD32 *d)
    template, hTemplate (84 bytes). 3.1 has no Page Setup dialog: its
    Print Setup one, then the paper's size and the default margins (one
    inch, thousandths of an inch; UNVERIFIED Win32s's own) */
-u32 __stdcall PageSetupDlgA__(u32 *ps)
+u32 __stdcall PageSetupDlgA(u32 *ps)
 {
     PD32 d;
     u32 r;
-    if (!ps || ps[0] != 84) {
-        return 0;
-    }
+    if (!ps || ps[0] != 84)
+        return 0;                       /* (no last error: 3.1's Win32s) */
     t32_zero(&d, sizeof d);
     d.lStructSize = sizeof d;
     d.hwndOwner = ps[1];

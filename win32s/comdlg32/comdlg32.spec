@@ -9,7 +9,7 @@ local57 FindTextA
 local57 GetFileTitleA
 local57 GetOpenFileNameA
 local57 GetSaveFileNameA
-local57 PageSetupDlgA
+local PageSetupDlgA
 local57 PrintDlgA
 local57 ReplaceTextA
 stub ChooseColorW

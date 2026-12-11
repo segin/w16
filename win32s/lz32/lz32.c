@@ -46,7 +46,13 @@ u32 __stdcall LZOpenFileA(const char *name, u8 *of, u32 style)
 {
     static u32 f;
     T16ARGS a;
-    u32 p = t32_str(name), po = t32_ptr(of, 136), r;
+    u32 p, po, r;
+    if (!name || !of) {                 /* (3.1's Win32s: 57h, before LZEXPAND) */
+        SetLastError(0x57);
+        return 0xFFFFFFFFu;
+    }
+    p = t32_str(name);
+    po = t32_ptr(of, 136);
     a.n = 0;
     t32_d(&a, p);
     t32_d(&a, po);

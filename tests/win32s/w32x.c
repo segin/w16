@@ -135,6 +135,34 @@ void w32xmain(void)
         line("mm.fourcc", mmioStringToFOURCCA("WAVE", 0));
         line("mm.waveout.devs.ok", waveOutGetNumDevs() < 16);
     }
+    {   /* the wide-character functions with real arguments */
+        WCHAR wb[64];
+        char ab[64];
+        MMIOINFO mi;
+        line("mmw.fourcc", mmioStringToFOURCCW(L"WAVE", 0));
+        wb[0] = 0;
+        line("mmw.errstr", mciGetErrorStringW(MCIERR_INVALID_DEVICE_ID, wb, 64));
+        line("mmw.errstr.0", wb[0]);
+        ab[0] = 0;
+        line("mma.errstr", mciGetErrorStringA(MCIERR_INVALID_DEVICE_ID, ab, 64));
+        line("mma.errstr.0", (BYTE)ab[0]);
+        wb[0] = 0;
+        line("mmw.string", mciSendStringW(L"sysinfo all quantity", wb, 64, NULL));
+        line("mmw.string.0", wb[0]);
+        ab[0] = 0;
+        line("mma.string", mciSendStringA("sysinfo all quantity", ab, 64, NULL));
+        line("mma.string.digit", ab[0] >= '0' && ab[0] <= '9');   /* (the count: each install's [mci]) */
+        line("mmw.wavetext", waveOutGetErrorTextW(MMSYSERR_BADDEVICEID, wb, 64));
+        {
+            BYTE *q = (BYTE *)&mi;
+            UINT k;
+            for (k = 0; k < sizeof mi; k++)
+                q[k] = 0;
+        }
+        line("mmw.open", (DWORD)(mmioOpenW(L"NOFILE.WAV", &mi, MMIO_READ) != 0));
+        line("mmw.open.err", mi.wErrorRet);
+        line("mmw.rename", mmioRenameW(L"NOFILE1.WAV", L"NOFILE2.WAV", NULL, 0));
+    }
 #endif
 
 #ifndef W32X_NOCD

@@ -177,7 +177,7 @@ GetSystemPaletteUse w GETSYSTEMPALETTEUSE w
 SetSystemPaletteUse w SETSYSTEMPALETTEUSE w w
 GetNearestColor     l GETNEARESTCOLOR w l
 GetNearestPaletteIndex w GETNEARESTPALETTEINDEX w l
-UpdateColors        i UPDATECOLORS w
+UpdateColors        t UPDATECOLORS w
 
 # ---- metafiles ----
 CreateMetaFileA     w CREATEMETAFILE s
@@ -194,7 +194,7 @@ local57 SetMetaFileBitsEx
 # ---- printing ----
 local57 StartDocA
 EndDoc              i0 ENDDOC w
-StartPage           i0 STARTPAGE w
+local StartPage
 EndPage             i ENDPAGE w
 AbortDoc            i ABORTDOC w
 local57 SetAbortProc
