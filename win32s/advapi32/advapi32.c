@@ -4,7 +4,8 @@
  * registry is HKEY_CLASSES_ROOT alone (1 in 16 bits; 80000000h in Win32),
  * with an unnamed string value for each key: the Ex functions take what
  * fits (UNVERIFIED Win32s's answers for the other roots and for named
- * values: here ERROR_FILE_NOT_FOUND).
+ * values: here ERROR_FILE_NOT_FOUND). Win32s 1.30c has these 11 registry
+ * functions; RegEnumKeyEx, RegQueryInfoKey and the rest are its stubs.
  */
 #include "thunk32.h"
 
@@ -194,12 +195,6 @@ u32 __stdcall RegSetValueExA(u32 k, const char *name, u32 res, u32 type, const u
     return RegSetValueA(k, 0, 1, (const char *)data, cb);
 }
 
-u32 __stdcall RegDeleteValueA(u32 k, const char *name)
-{
-    if (!unnamed(name))
-        return ERROR_FILE_NOT_FOUND;
-    return RegSetValueA(k, 0, 1, "", 0);
-}
 
 u32 __stdcall RegEnumKeyA(u32 k, u32 i, char *buf, u32 cb)
 {
@@ -219,64 +214,9 @@ u32 __stdcall RegEnumKeyA(u32 k, u32 i, char *buf, u32 cb)
     return r;
 }
 
-u32 __stdcall RegEnumKeyExA(u32 k, u32 i, char *name, u32 *cname, u32 *res, char *cls,
-                            u32 *ccls, u32 *ft)
-{
-    u32 r;
-    (void)res;
-    if (!name || !cname)
-        return 87;
-    r = RegEnumKeyA(k, i, name, *cname);
-    if (r)
-        return r;
-    *cname = t32_slen(name);
-    if (cls && ccls && *ccls)
-        cls[0] = 0;
-    if (ccls)
-        *ccls = 0;
-    if (ft)
-        ft[0] = ft[1] = 0;
-    return 0;
-}
 
-u32 __stdcall RegEnumValueA(u32 k, u32 i, char *name, u32 *cname, u32 *res, u32 *type,
-                            u8 *data, u32 *cb)
-{
-    (void)k, (void)i, (void)name, (void)cname, (void)res, (void)type, (void)data, (void)cb;
-    return ERROR_NO_MORE_ITEMS;
-}
 
-u32 __stdcall RegQueryInfoKeyA(u32 k, char *cls, u32 *ccls, u32 *res, u32 *nsub, u32 *maxsub,
-                               u32 *maxcls, u32 *nval, u32 *maxname, u32 *maxval, u32 *sd,
-                               u32 *ft)
-{
-    char b[260];
-    u32 i, longest = 0;
-    (void)res;
-    if (!key16(k))
-        return ERROR_FILE_NOT_FOUND;
-    for (i = 0; RegEnumKeyA(k, i, b, sizeof b) == 0; i++)
-        if (t32_slen(b) > longest)
-            longest = t32_slen(b);
-    if (cls && ccls && *ccls)
-        cls[0] = 0;
-    if (ccls) *ccls = 0;
-    if (nsub) *nsub = i;
-    if (maxsub) *maxsub = longest;
-    if (maxcls) *maxcls = 0;
-    if (nval) *nval = 1;
-    if (maxname) *maxname = 0;
-    if (maxval) *maxval = 260;
-    if (sd) *sd = 0;
-    if (ft) ft[0] = ft[1] = 0;
-    return 0;
-}
 
-u32 __stdcall RegFlushKey(u32 k)
-{
-    (void)k;
-    return 0;
-}
 
 u32 __stdcall advapi32_entry(u32 hi, u32 reason, u32 res)
 {

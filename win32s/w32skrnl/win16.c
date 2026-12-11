@@ -211,6 +211,21 @@ u32 win16_dos(struct w16_dosreq *q)
     return win16_call(W16OP_DOS, 1, P(q), 0, 0, 0);
 }
 
+/* a Win32 file handle's DOS handle (FFFFFFFFh: none), and a DOS handle
+   made a Win32 file handle (LZ32: LZEXPAND's handles are DOS handles
+   below 400) */
+u32 W32API W32S_DosHandle(u32 h)
+{
+    struct w32_handle *e = handle_get(h);
+    return e && (e->kind == HND_FILE || e->kind == HND_STD) ? e->dos_h : 0xFFFFFFFFu;
+}
+
+u32 W32API W32S_WrapDos(u32 dos_h, u32 access)
+{
+    return handle_alloc(HND_FILE, w32s_cur_proc ? w32s_cur_proc->pid : 0, dos_h,
+                        access ? access : 0xC0000000u, 0);
+}
+
 /* a 16:16 pointer's Win32 address */
 u32 W32API W32S_Flat16(u32 p16)
 {

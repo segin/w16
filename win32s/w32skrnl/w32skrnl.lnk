@@ -22,6 +22,8 @@ export W32S_FreePtr16='_W32S_FreePtr16@4'
 export W32S_Callback16='_W32S_Callback16@12'
 export W32S_Callback16Ex='_W32S_Callback16Ex@16'
 export W32S_Flat16='_W32S_Flat16@4'
+export W32S_DosHandle='_W32S_DosHandle@4'
+export W32S_WrapDos='_W32S_WrapDos@8'
 
 # Win32 KERNEL32 exports (undecorated PE names -> __stdcall internal symbols)
 export GetLastError='_GetLastError@0'

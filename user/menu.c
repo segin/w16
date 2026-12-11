@@ -1409,6 +1409,10 @@ typedef struct MLOOP {
     HMENU  menubar;             /* the window's menu bar, for the arrow
                                    keys between it and the system menu */
     BOOL   sysinv;              /* the system-menu box is inverted */
+    /* cascading submenus: the levels under the innermost one (popup,
+       hwndPopup, sel), outermost first */
+    struct { HMENU popup; HWND hwnd; int sel; } up[8];
+    int    nup;
 } MLOOP;
 
 void sysbox_rect(PWND w, RECT *r);
@@ -1440,7 +1444,7 @@ static void set_sysinv(MLOOP *l, BOOL on)
     }
 }
 
-static void close_popup(MLOOP *l)
+static void close_level(MLOOP *l)
 {
     if (l->hwndPopup) {
         DestroyWindow(l->hwndPopup);
@@ -1455,6 +1459,19 @@ static void close_popup(MLOOP *l)
     }
     l->popup = 0;
     l->sel = -1;
+    if (l->nup) {                       /* back to the level under it */
+        l->nup--;
+        l->popup = l->up[l->nup].popup;
+        l->hwndPopup = l->up[l->nup].hwnd;
+        l->sel = l->up[l->nup].sel;
+    }
+}
+
+static void close_popup(MLOOP *l)
+{
+    while (l->nup)
+        close_level(l);
+    close_level(l);
 }
 
 static void select_popup_item(MLOOP *l, int sel)
@@ -1489,7 +1506,9 @@ static void open_popup(MLOOP *l, HMENU popup, int x, int y)
     if (!valid_menu(popup))
         return;
     if (!l->quiet)
-        send_message(l->owner, WM_INITMENUPOPUP, (WPARAM)popup, MAKELONG(l->barsel, l->sysmenu));
+        send_message(l->owner, WM_INITMENUPOPUP, (WPARAM)popup,
+                     l->nup ? MAKELONG(l->up[l->nup - 1].sel, FALSE)
+                            : MAKELONG(l->barsel, l->sysmenu));
     if ((m = valid_menu(popup)) == 0)  /* (again: the owner may have changed it) */
         return;
     layout_popup(m);
@@ -1523,6 +1542,50 @@ static void open_popup(MLOOP *l, HMENU popup, int x, int y)
                        SWP_SHOWWINDOW | SWP_NOACTIVATE);
         UpdateWindow(l->hwndPopup);
     }
+}
+
+/* the innermost popup's selected item's submenu, opened beside the item:
+   on its right, over the popup's right edge, its top at the item's (on
+   its left when the screen has no room on the right; UNVERIFIED the
+   pixels against 3.1's) */
+static BOOL open_sub(MLOOP *l)
+{
+    LPMENU m = valid_menu(l->popup), sm;
+    LPMITEM it;
+    HMENU sub;
+    RECT pr;
+    int x, y;
+    if (!m || l->sel < 0 || (UINT)l->sel >= m->count || !l->hwndPopup ||
+        l->nup >= (int)(sizeof l->up / sizeof l->up[0]))
+        return FALSE;
+    it = item_at(m, l->sel);
+    if (!(it->flags & MF_POPUP) || (it->flags & (MF_GRAYED | MF_DISABLED)))
+        return FALSE;
+    sub = (HMENU)it->id;
+    if ((sm = valid_menu(sub)) == 0)
+        return FALSE;
+    pr = PW(l->hwndPopup)->rcWindow;
+    x = pr.right - 1;
+    y = pr.top + it->rc.top - 1;
+    layout_popup(sm);
+    if (x + sm->cx > sysmet[SM_CXSCREEN])
+        x = pr.left - sm->cx;
+    l->up[l->nup].popup = l->popup;
+    l->up[l->nup].hwnd = l->hwndPopup;
+    l->up[l->nup].sel = l->sel;
+    l->nup++;
+    l->popup = 0;
+    l->hwndPopup = 0;
+    l->sel = -1;
+    open_popup(l, sub, x, y);
+    if (!l->hwndPopup) {                /* not opened: the level back */
+        l->nup--;
+        l->popup = l->up[l->nup].popup;
+        l->hwndPopup = l->up[l->nup].hwnd;
+        l->sel = l->up[l->nup].sel;
+        return FALSE;
+    }
+    return TRUE;
 }
 
 static void bar_rect(MLOOP *l, int i, RECT *r)
@@ -1664,13 +1727,25 @@ static void menu_key(MLOOP *l, UINT vk)
     LPMENU bar = valid_menu(l->bar), pop = valid_menu(l->popup);
     switch (vk) {
     case VK_ESCAPE:
-        if (l->popup && !l->sysmenu && bar) {
+        if (l->nup) {
+            close_level(l);             /* a submenu: back one level */
+        } else if (l->popup && !l->sysmenu && bar) {
             close_popup(l);
         } else
             l->done = TRUE;
         break;
     case VK_LEFT:
     case VK_RIGHT:
+        /* in a popup: Right opens the selected item's submenu, its first
+           item selected; Left closes a submenu */
+        if (vk == VK_RIGHT && pop && open_sub(l)) {
+            select_popup_item(l, 0);
+            break;
+        }
+        if (vk == VK_LEFT && l->nup) {
+            close_level(l);
+            break;
+        }
         if (bar && !l->sysmenu) {
             BOOL open = l->popup != 0;
             int i = next_item(bar, l->barsel < 0 ? 0 : l->barsel, vk == VK_LEFT ? -1 : 1);
@@ -1720,8 +1795,12 @@ static void menu_key(MLOOP *l, UINT vk)
         if (!pop && l->sysmenu && l->sysinv) {
             select_bar(l, 0, TRUE);
             select_popup_item(l, 0);
-        } else if (pop && l->sel >= 0)
-            choose(l, l->popup, l->sel);
+        } else if (pop && l->sel >= 0) {
+            if (open_sub(l))
+                select_popup_item(l, 0);
+            else
+                choose(l, l->popup, l->sel);
+        }
         else if (bar && l->barsel >= 0 && (UINT)l->barsel < bar->count && !l->sysmenu) {
             if (item_at(bar, l->barsel)->flags & MF_POPUP)
                 select_bar(l, l->barsel, TRUE);
@@ -1745,6 +1824,10 @@ static void menu_char(MLOOP *l, char c)
     }
     if (l->popup) {
         select_popup_item(l, i);
+        if (open_sub(l)) {              /* a submenu's letter opens it */
+            select_popup_item(l, 0);
+            return;
+        }
         choose(l, l->popup, i);
         /* a grayed item's letter closes the menu, nothing chosen (3.1:
            a maximised group's system menu opened from Program Manager's
@@ -1845,14 +1928,28 @@ static void run_menu(MLOOP *l)
         case WM_LBUTTONUP:
         case WM_NCLBUTTONUP: {
             POINT pt = msg.pt;
-            LPMENU pop = valid_menu(l->popup), bar = valid_menu(l->bar);
+            LPMENU pop, bar = valid_menu(l->bar);
+            int lv;
+            /* a level under the innermost: the ones above it close */
+            for (lv = l->nup - 1; lv >= 0; lv--)
+                if (valid_wnd(l->up[lv].hwnd) && PtInRect(&PW(l->up[lv].hwnd)->rcWindow, pt) &&
+                    !(l->hwndPopup && PtInRect(&PW(l->hwndPopup)->rcWindow, pt))) {
+                    while (l->nup > lv)
+                        close_level(l);
+                    break;
+                }
+            pop = valid_menu(l->popup);
             if (pop && l->hwndPopup && PtInRect(&PW(l->hwndPopup)->rcWindow, pt)) {
                 UINT i;
                 pt.x -= PW(l->hwndPopup)->rcWindow.left;
                 pt.y -= PW(l->hwndPopup)->rcWindow.top;
                 for (i = 0; i < pop->count; i++)
                     if (PtInRect(&item_at(pop, i)->rc, pt)) {
+                        if ((int)i == l->sel && (item_at(pop, i)->flags & MF_POPUP))
+                            break;      /* its submenu is up already */
                         select_popup_item(l, i);
+                        if (open_sub(l))
+                            break;      /* a submenu: opened, nothing chosen */
                         if (msg.message == WM_LBUTTONUP || msg.message == WM_NCLBUTTONUP)
                             choose(l, l->popup, i);
                         break;

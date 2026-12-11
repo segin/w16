@@ -4721,6 +4721,44 @@ $(DOS)/ADVAPI32.DLL: $(ADVOBJS) win32s/advapi32/advapi32.lnk $(B)/win32s/advapi3
 	@mkdir -p $(@D)
 	$(WLINK) @win32s/advapi32/advapi32.lnk @$(B)/win32s/advapi32/gen.lnk name $@ \
 	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/advapi32/advapi32.map file { $(ADVOBJS) }
+# LZ32.DLL: w16's LZ32 for its own Win32s (win32s/lz32/; ARCHITECTURE.md 12.23a)
+LZOBJS := $(B)/win32s/lz32/gen.o $(B)/win32s/lz32/thunk32.o $(B)/win32s/lz32/lz32.o
+lz32: $(DOS)/LZ32.DLL
+.PHONY: lz32
+$(B)/win32s/lz32/gen.c $(B)/win32s/lz32/gen.lnk: win32s/lz32/lz32.spec tools/mkthunk32.py
+	@mkdir -p $(@D)
+	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< LZ32 $(B)/win32s/lz32/gen.c $(B)/win32s/lz32/gen.lnk
+$(B)/win32s/lz32/gen.o: $(B)/win32s/lz32/gen.c win32s/common/thunk32.h
+	$(THUNK32CC) -fo=$@ $<
+$(B)/win32s/lz32/thunk32.o: win32s/common/thunk32.c win32s/common/thunk32.h
+	@mkdir -p $(@D)
+	$(THUNK32CC) -fo=$@ $<
+$(B)/win32s/lz32/%.o: win32s/lz32/%.c win32s/common/thunk32.h
+	@mkdir -p $(@D)
+	$(THUNK32CC) -iwin32s/user32 -fo=$@ $<
+$(DOS)/LZ32.DLL: $(LZOBJS) win32s/lz32/lz32.lnk $(B)/win32s/lz32/gen.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @win32s/lz32/lz32.lnk @$(B)/win32s/lz32/gen.lnk name $@ \
+	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/lz32/lz32.map file { $(LZOBJS) }
+# VERSION.DLL: w16's VERSION for its own Win32s (win32s/version/; ARCHITECTURE.md 12.23a)
+VERSOBJS := $(B)/win32s/version/gen.o $(B)/win32s/version/thunk32.o $(B)/win32s/version/version.o
+version: $(DOS)/VERSION.DLL
+.PHONY: version
+$(B)/win32s/version/gen.c $(B)/win32s/version/gen.lnk: win32s/version/version.spec tools/mkthunk32.py
+	@mkdir -p $(@D)
+	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< VERSION $(B)/win32s/version/gen.c $(B)/win32s/version/gen.lnk
+$(B)/win32s/version/gen.o: $(B)/win32s/version/gen.c win32s/common/thunk32.h
+	$(THUNK32CC) -fo=$@ $<
+$(B)/win32s/version/thunk32.o: win32s/common/thunk32.c win32s/common/thunk32.h
+	@mkdir -p $(@D)
+	$(THUNK32CC) -fo=$@ $<
+$(B)/win32s/version/%.o: win32s/version/%.c win32s/common/thunk32.h
+	@mkdir -p $(@D)
+	$(THUNK32CC) -iwin32s/user32 -fo=$@ $<
+$(DOS)/VERSION.DLL: $(VERSOBJS) win32s/version/version.lnk $(B)/win32s/version/gen.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @win32s/version/version.lnk @$(B)/win32s/version/gen.lnk name $@ \
+	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/version/version.map file { $(VERSOBJS) }
 # WIN32S16.DLL: w16's Win32s 16-bit support library (win32s/win32s16/;
 # ARCHITECTURE.md 12.23); large model, 386, SS != DS, FS/GS preserved
 W32S16CFLAGS := -q -bt=windows -ml -zu -3 -zfp -zgp -s -zl -ox -wx -we \

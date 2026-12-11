@@ -12,3 +12,42 @@ DragAcceptFiles     t DRAGACCEPTFILES w w
 DragQueryFileA      w DRAGQUERYFILE w w b@3 w
 DragFinish          t DRAGFINISH w
 DragQueryPoint      w DRAGQUERYPOINT w p
+
+# ---- Win32s's own stubs (last error 78h; W32ALL with W32ALL_LIBS on 3.1) ----
+stub CommandLineToArgvW
+stub DoEnvironmentSubstA
+stub DoEnvironmentSubstW
+stub DragQueryFileW
+stub DuplicateIcon
+stub ExtractAssociatedIconA
+stub ExtractAssociatedIconExA
+stub ExtractAssociatedIconExW
+stub ExtractAssociatedIconW
+stub ExtractIconExA
+stub ExtractIconExW
+stub ExtractIconW
+stub FindExecutableW
+stub SHAddToRecentDocs
+stub SHAppBarMessage
+stub SHBrowseForFolderA
+stub SHBrowseForFolderW
+stub SHChangeNotify
+stub SHFileOperationA
+stub SHFileOperationW
+stub SHFormatDrive
+stub SHFreeNameMappings
+stub SHGetDesktopFolder
+stub SHGetFileInfoA
+stub SHGetFileInfoW
+stub SHGetInstanceExplorer
+stub SHGetMalloc
+stub SHGetPathFromIDListA
+stub SHGetPathFromIDListW
+stub SHGetSpecialFolderLocation
+stub SHLoadInProc
+stub SHObjectProperties
+stub ShellExecuteExA
+stub ShellExecuteExW
+stub ShellExecuteW
+stub Shell_NotifyIconA
+stub Shell_NotifyIconW
