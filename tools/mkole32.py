@@ -56,6 +56,9 @@ OLEAUT32's (win32s/oleaut32/conv.c, typeinfo.c):
   tar, fdr, vdr, tlr   one of them given back (Release*);  bindp:D:T
          BINDPTR * out, D its DESCKIND *, T its ITypeInfo ** [2]
 RET L: the method's code is hand-written (IF_M_32 and IF_M_16).
+A kind followed by !CODE: the argument must not be 0 (a null pointer);
+when it is, the call fails at once with CODE, as Win32s refuses it
+(W32ALL on 3.1: LoadTypeLib(NULL) E_INVALIDARG 80070057h).
 "extern NAME N": an interface of OLE32's table (found by name), N methods.
 """
 import sys
@@ -107,6 +110,12 @@ def gen32(ifn, idx, m, ret, args, func=None):
         return 'static u32 __stdcall %s_%s_32(%s)\n{\n%s\n    return E_NOTIMPL;\n}\n' % (
             ifn, m, ', '.join(params), '\n'.join(body))
     marks = []
+    req = []
+    for k, a in enumerate(args):
+        if '!' in a:
+            a, code = a.split('!', 1)
+            args[k] = a
+            req.append((k, code))
     for k, a in enumerate(args):
         kind = a.split(':')
         t, x = kind[0], 'a%d' % k
@@ -345,6 +354,9 @@ def gen32(ifn, idx, m, ret, args, func=None):
             pre.append('    t32_d(&c, 0);')
         else:
             sys.exit('%s::%s: bad argument %s' % (ifn, m, a))
+    for k, code in req:
+        nm = 'a%d_lo' % k if args[k].split(':')[0] == 'q' else 'a%d' % k
+        early.insert(0, '    if (!%s)\n        return 0x%su;   /* (refused: 3.1\'s Win32s) */' % (nm, code.upper()))
     if func:
         # an outer function: 16-bit OLE 2 there (else CO_E_DLLNOTFOUND)
         # before anything is converted
