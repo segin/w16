@@ -4859,7 +4859,9 @@ $(DOS)/OLEAUT32.DLL: $(OLEAUTOBJS) $(DOS)/OLE32.DLL win32s/oleaut32/oleaut32.lnk
 	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/oleaut32/oleaut32.map file { $(OLEAUTOBJS) }
 # COMCTL32.DLL: w16's COMCTL32 for its own Win32s (win32s/comctl32/; ARCHITECTURE.md 12.23a)
 CCOBJS := $(B)/win32s/comctl32/gen.o $(B)/win32s/comctl32/thunk32.o $(B)/win32s/comctl32/cc.o $(B)/win32s/comctl32/progress.o \
-           $(B)/win32s/comctl32/status.o $(B)/win32s/comctl32/pending.o
+           $(B)/win32s/comctl32/status.o $(B)/win32s/comctl32/trackbar.o \
+           $(B)/win32s/comctl32/updown.o $(B)/win32s/comctl32/hotkey.o \
+           $(B)/win32s/comctl32/header.o $(B)/win32s/comctl32/tab.o $(B)/win32s/comctl32/pending.o
 comctl32: $(DOS)/COMCTL32.DLL
 .PHONY: comctl32
 $(B)/win32s/comctl32/gen.c $(B)/win32s/comctl32/gen.lnk: win32s/comctl32/comctl32.spec tools/mkthunk32.py

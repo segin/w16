@@ -9,7 +9,8 @@
 # OWNRUN_SECS (default 120), OWNRUN_SYSINI="SEC:KEY=VAL ..." (SYSTEM.INI),
 # OWNRUN_OLE2=1 (Microsoft's 16-bit OLE 2 from the reference install),
 # OWNRUN_SHARE=1 (TD-DOS's SHARE loaded first: OLE 2's compound files),
-# OWNRUN_REF=1 (the Win32s reference install instead), OWNRUN_WININI (WIN.INI), OWNRUN_KEYS="SECS:KEY,KEY ..." (keys sent then,
+# OWNRUN_REF=1 (the Win32s reference install instead; OWNRUN_W16FONTS=1:
+# with w16's fonts), OWNRUN_WININI (WIN.INI), OWNRUN_KEYS="SECS:KEY,KEY ..." (keys sent then,
 # QEMU's sendkey names), QEMU_ACCEL/QEMU_CPU (default kvm/host).
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only
@@ -39,6 +40,14 @@ if [ -n "${OWNRUN_REF:-}" ]; then
     wd=WINDOWS
     cp -r "${W16_WIN32S_REF:-$root/.tools/ref/win31s/cdrive}/WINDOWS" "$base/$wd"
     chmod -R u+w "$base"
+    if [ -n "${OWNRUN_W16FONTS:-}" ]; then
+        # OWNRUN_W16FONTS=1: w16's raster fonts (build/fonts, Microsoft's
+        # file names) in for Microsoft's, so that the reference's text is
+        # w16's and screens compare to the pixel (COMCTL32's W32CC)
+        for f in "$root"/build/fonts/*.FON; do
+            [ -f "$base/$wd/SYSTEM/$(basename "$f")" ] && cp "$f" "$base/$wd/SYSTEM/"
+        done
+    fi
     ini() { python3 -I "$root/tests/scripts/iniset.py" "$base/$wd/$1" "$2"; }
 else
     wd=W16

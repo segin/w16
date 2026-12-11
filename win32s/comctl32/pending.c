@@ -45,22 +45,6 @@ DWORD WINAPI CreateToolbarEx(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, D
     return 0;
 }
 
-DWORD WINAPI CreateUpDownControl(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6, DWORD a7, DWORD a8, DWORD a9, DWORD a10, DWORD a11)
-{
-    (void)a0;
-    (void)a1;
-    (void)a2;
-    (void)a3;
-    (void)a4;
-    (void)a5;
-    (void)a6;
-    (void)a7;
-    (void)a8;
-    (void)a9;
-    (void)a10;
-    (void)a11;
-    return 0;
-}
 
 DWORD WINAPI DestroyPropertySheetPage(DWORD a0)
 {

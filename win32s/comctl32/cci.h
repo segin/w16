@@ -28,6 +28,9 @@ void cc_fill(HDC dc, const RECT *r, int color);
 void cc_frame(HDC dc, const RECT *r, int tl, int br);   /* top-left, bottom-right colours */
 void cc_sunken(HDC dc, const RECT *r);                  /* shadow top-left, highlight bottom-right */
 void cc_raised(HDC dc, const RECT *r);
+void cc_edge_raised(HDC dc, const RECT *r);             /* Windows 95's raised edge in 3.1's colours */
+void cc_edge_item(HDC dc, const RECT *r);               /* a header item's, the tab body's */
+char *cc_strdup(const char *s);
 HFONT cc_font(HWND h);                                  /* the control's font (WM_SETFONT's, else the System font) */
 
 /* notifications to the parent: WM_NOTIFY with an NMHDR first */
@@ -37,4 +40,9 @@ LRESULT cc_command(HWND h, UINT code);
 /* the classes' window procedures */
 LRESULT CALLBACK progress_proc(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK status_proc(HWND, UINT, WPARAM, LPARAM);
+LRESULT CALLBACK trackbar_proc(HWND, UINT, WPARAM, LPARAM);
+LRESULT CALLBACK updown_proc(HWND, UINT, WPARAM, LPARAM);
+LRESULT CALLBACK hotkey_proc(HWND, UINT, WPARAM, LPARAM);
+LRESULT CALLBACK header_proc(HWND, UINT, WPARAM, LPARAM);
+LRESULT CALLBACK tab_proc(HWND, UINT, WPARAM, LPARAM);
 #endif

@@ -108,7 +108,7 @@ static void draw_text(HDC dc, const RECT *r, const char *s, WORD type)
         cc_sunken(dc, r);
     if (!s)
         return;
-    t.left += 4;
+    t.left += 3;
     t.right -= 1;
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, GetSysColor(COLOR_BTNTEXT));

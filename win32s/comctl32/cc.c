@@ -36,6 +36,20 @@ void cc_free(void *p)
         HeapFree(GetProcessHeap(), 0, p);
 }
 
+char *cc_strdup(const char *s)
+{
+    int n = 0;
+    char *d;
+    if (!s)
+        return 0;
+    while (s[n])
+        n++;
+    d = (char *)cc_alloc(n + 1);
+    if (d)
+        CopyMemory(d, s, n + 1);
+    return d;
+}
+
 void cc_fill(HDC dc, const RECT *r, int color)
 {
     HBRUSH b = CreateSolidBrush(GetSysColor(color));
@@ -81,6 +95,33 @@ void cc_raised(HDC dc, const RECT *r)
     cc_frame(dc, r, COLOR_BTNHIGHLIGHT, COLOR_BTNSHADOW);
 }
 
+/* Windows 95's raised edge as 3.1's Win32s draws it (W32CC: the up-down's
+   buttons): outer top-left the face, inner top-left the highlight, inner
+   bottom-right the shadow, outer bottom-right black */
+void cc_edge_raised(HDC dc, const RECT *r)
+{
+    RECT i = *r;
+    cc_frame(dc, &i, COLOR_BTNFACE, COLOR_WINDOWFRAME);
+    InflateRect(&i, -1, -1);
+    cc_frame(dc, &i, COLOR_BTNHIGHLIGHT, COLOR_BTNSHADOW);
+}
+
+/* a header item's or the tab body's (W32CC): a highlight line along the
+   top to the shadow's column and down the left; black along the bottom
+   and right; inside those, shadow along the bottom from a pixel in and up
+   the right from a pixel down */
+void cc_edge_item(HDC dc, const RECT *r)
+{
+    COLORREF hi = GetSysColor(COLOR_BTNHIGHLIGHT), sh = GetSysColor(COLOR_BTNSHADOW),
+             bk = GetSysColor(COLOR_WINDOWFRAME);
+    hline(dc, r->left, r->right - 1, r->top, hi);
+    vline(dc, r->left, r->top, r->bottom - 1, hi);
+    hline(dc, r->left, r->right, r->bottom - 1, bk);
+    vline(dc, r->right - 1, r->top, r->bottom, bk);
+    hline(dc, r->left + 1, r->right - 1, r->bottom - 2, sh);
+    vline(dc, r->right - 2, r->top + 1, r->bottom - 1, sh);
+}
+
 HFONT cc_font(HWND h)
 {
     HFONT f = (HFONT)SendMessageA(h, WM_GETFONT, 0, 0);
@@ -119,14 +160,14 @@ LRESULT CALLBACK cc_unimpl_proc(HWND h, UINT m, WPARAM w, LPARAM l)
 static const CLS classes[] = {
     { TOOLBARCLASSNAMEA, cc_unimpl_proc, CS_DBLCLKS, 4, IDC_ARROW, COLOR_BTNFACE + 1 },
     { STATUSCLASSNAMEA, status_proc, CS_DBLCLKS | CS_VREDRAW, 4, IDC_ARROW, COLOR_BTNFACE + 1 },
-    { TRACKBAR_CLASSA, cc_unimpl_proc, 0, 4, IDC_ARROW, COLOR_BTNFACE + 1 },
+    { TRACKBAR_CLASSA, trackbar_proc, 0, 4, IDC_ARROW, COLOR_BTNFACE + 1 },
     { PROGRESS_CLASSA, progress_proc, CS_VREDRAW | CS_HREDRAW, 4, IDC_ARROW, COLOR_BTNFACE + 1 },
-    { UPDOWN_CLASSA, cc_unimpl_proc, CS_VREDRAW | CS_HREDRAW, 4, IDC_ARROW, COLOR_BTNFACE + 1 },
-    { HOTKEY_CLASSA, cc_unimpl_proc, 0, 24, 0, 0 },
-    { WC_HEADERA, cc_unimpl_proc, CS_DBLCLKS, 4, 0, COLOR_BTNFACE + 1 },
+    { UPDOWN_CLASSA, updown_proc, CS_VREDRAW | CS_HREDRAW, 4, IDC_ARROW, COLOR_BTNFACE + 1 },
+    { HOTKEY_CLASSA, hotkey_proc, 0, 24, 0, 0 },
+    { WC_HEADERA, header_proc, CS_DBLCLKS, 4, 0, COLOR_BTNFACE + 1 },
     { WC_LISTVIEWA, cc_unimpl_proc, CS_DBLCLKS, 4, IDC_ARROW, COLOR_WINDOW + 1 },
     { WC_TREEVIEWA, cc_unimpl_proc, CS_DBLCLKS, 4, IDC_ARROW, 0 },
-    { WC_TABCONTROLA, cc_unimpl_proc, CS_HREDRAW, 4, IDC_ARROW, COLOR_BTNFACE + 1 },
+    { WC_TABCONTROLA, tab_proc, CS_HREDRAW, 4, IDC_ARROW, COLOR_BTNFACE + 1 },
     { ANIMATE_CLASSA, cc_unimpl_proc, CS_DBLCLKS, 4, IDC_ARROW, COLOR_BTNFACE + 1 },
     { TOOLTIPS_CLASSA, cc_unimpl_proc, CS_DBLCLKS | CS_SAVEBITS, 4, IDC_ARROW, 0 },
 };
