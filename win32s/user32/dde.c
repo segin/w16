@@ -12,6 +12,15 @@
 #define LOW(v)  ((u32)(v) & 0xFFFFu)
 #define HIGH(v) (((u32)(v) >> 16) & 0xFFFFu)
 
+/* a failure (0) sets ERROR_INVALID_PARAMETER, as Win32s's DDE functions do
+   (W32ALL on 3.1) */
+static u32 r57(u32 r)
+{
+    if (!r)
+        SetLastError(0x57);
+    return r;
+}
+
 static u32 dproc(const char *name, u32 *cache)
 {
     if (!*cache)
@@ -76,14 +85,14 @@ u32 __stdcall DdeInitializeA(u32 *inst, u32 proc, u32 cmd, u32 res)
     t32_d(&a, res);
     r = t32_call(f, &a) & 0xFFFFu;
     t32_free(p);
-    return r;
+    return r57(r);
 }
 
 u32 __stdcall DdeUninitialize(u32 inst)
 {
     DDE16(f, "DDEUNINITIALIZE");
     t32_d(&a, inst);
-    return t32_call(f, &a) & 0xFFFFu;
+    return r57(t32_call(f, &a) & 0xFFFFu);
 }
 
 static u32 connect(u32 f, u32 inst, u32 svc, u32 topic, u32 list, int has_list, const u32 *cc)
@@ -110,13 +119,13 @@ static u32 connect(u32 f, u32 inst, u32 svc, u32 topic, u32 list, int has_list, 
 u32 __stdcall DdeConnect(u32 inst, u32 svc, u32 topic, const u32 *cc)
 {
     static u32 f;
-    return connect(dproc("DDECONNECT", &f), inst, svc, topic, 0, 0, cc);
+    return r57(connect(dproc("DDECONNECT", &f), inst, svc, topic, 0, 0, cc));
 }
 
 u32 __stdcall DdeConnectList(u32 inst, u32 svc, u32 topic, u32 list, const u32 *cc)
 {
     static u32 f;
-    return connect(dproc("DDECONNECTLIST", &f), inst, svc, topic, list, 1, cc);
+    return r57(connect(dproc("DDECONNECTLIST", &f), inst, svc, topic, list, 1, cc));
 }
 
 static u32 d1(const char *name, u32 *cache, u32 v)
@@ -136,20 +145,20 @@ static u32 d2(const char *name, u32 *cache, u32 v, u32 w)
     return t32_call(dproc(name, cache), &a);
 }
 
-u32 __stdcall DdeDisconnect(u32 h) { static u32 f; return d1("DDEDISCONNECT", &f, h) & 0xFFFFu; }
-u32 __stdcall DdeDisconnectList(u32 h) { static u32 f; return d1("DDEDISCONNECTLIST", &f, h) & 0xFFFFu; }
-u32 __stdcall DdeReconnect(u32 h) { static u32 f; return d1("DDERECONNECT", &f, h); }
-u32 __stdcall DdeUnaccessData(u32 h) { static u32 f; return d1("DDEUNACCESSDATA", &f, h) & 0xFFFFu; }
-u32 __stdcall DdeFreeDataHandle(u32 h) { static u32 f; return d1("DDEFREEDATAHANDLE", &f, h) & 0xFFFFu; }
+u32 __stdcall DdeDisconnect(u32 h) { static u32 f; return r57(d1("DDEDISCONNECT", &f, h) & 0xFFFFu); }
+u32 __stdcall DdeDisconnectList(u32 h) { static u32 f; return r57(d1("DDEDISCONNECTLIST", &f, h) & 0xFFFFu); }
+u32 __stdcall DdeReconnect(u32 h) { static u32 f; return r57(d1("DDERECONNECT", &f, h)); }
+u32 __stdcall DdeUnaccessData(u32 h) { static u32 f; return r57(d1("DDEUNACCESSDATA", &f, h) & 0xFFFFu); }
+u32 __stdcall DdeFreeDataHandle(u32 h) { static u32 f; return r57(d1("DDEFREEDATAHANDLE", &f, h) & 0xFFFFu); }
 u32 __stdcall DdeGetLastError(u32 i) { static u32 f; return d1("DDEGETLASTERROR", &f, i) & 0xFFFFu; }
-u32 __stdcall DdeQueryNextServer(u32 l, u32 c) { static u32 f; return d2("DDEQUERYNEXTSERVER", &f, l, c); }
-u32 __stdcall DdeFreeStringHandle(u32 i, u32 h) { static u32 f; return d2("DDEFREESTRINGHANDLE", &f, i, h) & 0xFFFFu; }
-u32 __stdcall DdeKeepStringHandle(u32 i, u32 h) { static u32 f; return d2("DDEKEEPSTRINGHANDLE", &f, i, h) & 0xFFFFu; }
+u32 __stdcall DdeQueryNextServer(u32 l, u32 c) { static u32 f; return r57(d2("DDEQUERYNEXTSERVER", &f, l, c)); }
+u32 __stdcall DdeFreeStringHandle(u32 i, u32 h) { static u32 f; return r57(d2("DDEFREESTRINGHANDLE", &f, i, h) & 0xFFFFu); }
+u32 __stdcall DdeKeepStringHandle(u32 i, u32 h) { static u32 f; return r57(d2("DDEKEEPSTRINGHANDLE", &f, i, h) & 0xFFFFu); }
 
 u32 __stdcall DdeCmpStringHandles(u32 h1, u32 h2)
 {
     static u32 f;
-    return (u32)(s32)(s16)d2("DDECMPSTRINGHANDLES", &f, h1, h2);
+    return r57((u32)(s32)(s16)d2("DDECMPSTRINGHANDLES", &f, h1, h2));
 }
 
 u32 __stdcall DdeQueryConvInfo(u32 hconv, u32 tid, u32 *ci)
@@ -158,7 +167,7 @@ u32 __stdcall DdeQueryConvInfo(u32 hconv, u32 tid, u32 *ci)
     u32 p, r;
     DDE16(f, "DDEQUERYCONVINFO");
     if (!ci)
-        return 0;
+        return r57(0);
     t32_zero(&c, sizeof c);
     c.cb = sizeof c;
     p = t32_ptr(&c, sizeof c);
@@ -168,7 +177,7 @@ u32 __stdcall DdeQueryConvInfo(u32 hconv, u32 tid, u32 *ci)
     r = t32_call(f, &a);
     t32_free(p);
     if (!r)
-        return 0;
+        return r57(0);
     ci[0] = 96;
     ci[1] = c.hUser; ci[2] = c.hConvPartner; ci[3] = c.hszSvcPartner;
     ci[4] = c.hszServiceReq; ci[5] = c.hszTopic; ci[6] = c.hszItem;
@@ -176,7 +185,7 @@ u32 __stdcall DdeQueryConvInfo(u32 hconv, u32 tid, u32 *ci)
     ci[11] = c.wLastError; ci[12] = c.hConvList;
     cc32_from16(&ci[13], &c.ConvCtxt);
     ci[22] = ci[23] = 0;                /* hwnd, hwndPartner (UNVERIFIED) */
-    return 96;
+    return r57(96);
 }
 
 u32 __stdcall DdeSetUserHandle(u32 hconv, u32 id, u32 user)
@@ -185,7 +194,7 @@ u32 __stdcall DdeSetUserHandle(u32 hconv, u32 id, u32 user)
     t32_d(&a, hconv);
     t32_d(&a, id);
     t32_d(&a, user);
-    return t32_call(f, &a) & 0xFFFFu;
+    return r57(t32_call(f, &a) & 0xFFFFu);
 }
 
 u32 __stdcall DdeEnableCallback(u32 inst, u32 hconv, u32 cmd)
@@ -194,7 +203,7 @@ u32 __stdcall DdeEnableCallback(u32 inst, u32 hconv, u32 cmd)
     t32_d(&a, inst);
     t32_d(&a, hconv);
     t32_w(&a, cmd);
-    return t32_call(f, &a) & 0xFFFFu;
+    return r57(t32_call(f, &a) & 0xFFFFu);
 }
 
 u32 __stdcall DdeNameService(u32 inst, u32 h1, u32 h2, u32 cmd)
@@ -204,7 +213,7 @@ u32 __stdcall DdeNameService(u32 inst, u32 h1, u32 h2, u32 cmd)
     t32_d(&a, h1);
     t32_d(&a, h2);
     t32_w(&a, cmd);
-    return t32_call(f, &a);
+    return r57(t32_call(f, &a));
 }
 
 u32 __stdcall DdeClientTransaction(const u8 *data, u32 cb, u32 hconv, u32 item, u32 fmt,
@@ -231,7 +240,7 @@ u32 __stdcall DdeClientTransaction(const u8 *data, u32 cb, u32 hconv, u32 item, 
     if (data && cb != 0xFFFFFFFFu)
         t32_free(pd);
     t32_free(pr);
-    return r;
+    return r57(r);
 }
 
 u32 __stdcall DdeAbandonTransaction(u32 inst, u32 hconv, u32 id)
@@ -240,7 +249,7 @@ u32 __stdcall DdeAbandonTransaction(u32 inst, u32 hconv, u32 id)
     t32_d(&a, inst);
     t32_d(&a, hconv);
     t32_d(&a, id);
-    return t32_call(f, &a) & 0xFFFFu;
+    return r57(t32_call(f, &a) & 0xFFFFu);
 }
 
 u32 __stdcall DdePostAdvise(u32 inst, u32 topic, u32 item)
@@ -249,7 +258,7 @@ u32 __stdcall DdePostAdvise(u32 inst, u32 topic, u32 item)
     t32_d(&a, inst);
     t32_d(&a, topic);
     t32_d(&a, item);
-    return t32_call(f, &a) & 0xFFFFu;
+    return r57(t32_call(f, &a) & 0xFFFFu);
 }
 
 u32 __stdcall DdeCreateDataHandle(u32 inst, const u8 *src, u32 cb, u32 off, u32 item,
@@ -267,7 +276,7 @@ u32 __stdcall DdeCreateDataHandle(u32 inst, const u8 *src, u32 cb, u32 off, u32 
     t32_w(&a, cmd);
     r = t32_call(f, &a);
     t32_free(p);
-    return r;
+    return r57(r);
 }
 
 static u32 data_io(const char *name, u32 *cache, u32 h, u8 *buf, u32 cb, u32 off)
@@ -287,13 +296,13 @@ static u32 data_io(const char *name, u32 *cache, u32 h, u8 *buf, u32 cb, u32 off
 u32 __stdcall DdeAddData(u32 h, u8 *src, u32 cb, u32 off)
 {
     static u32 f;
-    return data_io("DDEADDDATA", &f, h, src, cb, off);
+    return r57(data_io("DDEADDDATA", &f, h, src, cb, off));
 }
 
 u32 __stdcall DdeGetData(u32 h, u8 *dst, u32 cb, u32 off)
 {
     static u32 f;
-    return data_io("DDEGETDATA", &f, h, dst, cb, off);
+    return r57(data_io("DDEGETDATA", &f, h, dst, cb, off));
 }
 
 u32 __stdcall DdeAccessData(u32 h, u32 *size)
@@ -304,7 +313,7 @@ u32 __stdcall DdeAccessData(u32 h, u32 *size)
     t32_d(&a, p);
     r = t32_call(f, &a);
     t32_free(p);
-    return t32_flat(r);
+    return r57(t32_flat(r));
 }
 
 u32 __stdcall DdeCreateStringHandleA(u32 inst, const char *s, u32 cp)
@@ -316,7 +325,7 @@ u32 __stdcall DdeCreateStringHandleA(u32 inst, const char *s, u32 cp)
     t32_w(&a, cp);
     r = t32_call(f, &a);
     t32_unstr(p, s);
-    return r;
+    return r57(r);
 }
 
 u32 __stdcall DdeQueryStringA(u32 inst, u32 hsz, char *buf, u32 cb, u32 cp)
@@ -330,7 +339,7 @@ u32 __stdcall DdeQueryStringA(u32 inst, u32 hsz, char *buf, u32 cb, u32 cp)
     t32_w(&a, cp);
     r = t32_call(f, &a);
     t32_free(p);
-    return r;
+    return r57(r);
 }
 
 /* ---- the DDE messages' lParam: Windows 3.1's, two words ---- */
