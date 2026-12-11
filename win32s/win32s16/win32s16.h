@@ -140,6 +140,9 @@ typedef struct W32S16_INFO {
 /* Callback parameter marshalling modes (thunk.c) */
 #define W32S_CB_WNDPROC         0u  /* 16-bit (HWND,UINT,WPARAM,LPARAM) -> 32-bit 4 dwords */
 #define W32S_CB_WORDS           1u  /* N 16-bit WORDs zero-extended to N 32-bit DWORDs */
+#define W32S_CB_WNDPROC_DATA    2u  /* the slot's data, then as W32S_CB_WNDPROC: 5 dwords */
+#define W32S_CB_WORDS_DATA      3u  /* the slot's data, then as W32S_CB_WORDS */
+extern DWORD cb16_next_data;
 
 /* ---- assembly helpers (entry.asm) ---- */
 extern WORD  __cdecl w32s_flat_cs;

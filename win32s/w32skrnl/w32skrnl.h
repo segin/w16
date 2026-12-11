@@ -584,6 +584,7 @@ enum {
     W16OP_WINDIR, W16OP_SYSDIR, W16OP_CURDIR, W16OP_SETDIR, W16OP_YIELD,
     W16OP_DEBUGSTR, W16OP_FATAL, W16OP_REGDLL, W16OP_UNREGDLL, W16OP_FSSEL,
     W16OP_GETPROC16, W16OP_PTR16, W16OP_FREEPTR16, W16OP_CB16, W16OP_SETFS,
+    W16OP_FLAT16, W16OP_DOS,
     W16OP_COUNT
 };
 
@@ -769,12 +770,29 @@ u32  W32API W32S_Init(const struct w32s_boot_info *bi);
 const struct w32s_win16_ops *win16_ops_build(void);
 u32  win16_fs_selector(void *base, u32 size);
 u32  win16_call(u32 op, u32 n, u32 a0, u32 a1, u32 a2, u32 a3);
+/* a DOS call through WIN32S16 (op_dos): registers, two buffers of up to
+   512 bytes (mode 1 DS:DX the first, 2 DS:SI the first, 4 ES:DI the
+   second, 8 the second the DTA); CF the result */
+struct w16_dosreq {
+    u16 ax, bx, cx, dx, si, di, flags, mode;
+    u32 buf1, len1, buf2, len2;
+};
+u32  win16_dos(struct w16_dosreq *q);
 extern u16 w32s_hinst16;
 /* entry.asm: the entry run on a stack of its own; ExitProcess comes back
    to w32s_run_on_stack's caller through w32s_exit_jump */
 u32  __cdecl w32s_run_on_stack(u32 entry, u32 stack_top, u16 fs);
 void __cdecl w32s_exit_jump(u32 code);
 u32  W32API W32S_RunProcess(const struct w32s_proc_params *pp);
+u32  W32API W32S_Instance16(void);
+u32  W32API W32S_GetProc16(const char *module, const char *name);
+u32  W32API W32S_Call16(u32 target16, u32 nwords, const u16 *words);
+u32  W32API W32S_Ptr16(const void *p, u32 len);
+void W32API W32S_FreePtr16(u32 p16);
+u32  W32API W32S_Callback16(u32 target32, u32 nwords16, u32 mode);
+u32  W32API W32S_Callback16Ex(u32 target32, u32 nwords16, u32 mode, u32 data);
+u32  W32API W32S_Flat16(u32 p16);
+u32  W32API IsDBCSLeadByte(u32 c);      /* kernel32.spec's thunk */
 void W32API W32S_Shutdown(void);
 
 /* ---- Exported Win32 KERNEL32 functions ---- */

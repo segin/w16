@@ -1,6 +1,8 @@
 # wlink directives for w16's USER32.DLL (win32s/user32/; ARCHITECTURE.md
 # 12.23a): a 32-bit PE DLL for w16's own Win32s, thunking to 16-bit USER
-# through W32SKRNL's W32S_* exports; KERNEL32 imported (W32SKRNL).
+# through W32SKRNL's W32S_* exports; KERNEL32 imported (W32SKRNL). The
+# exports: build/win32s/user32/gen.lnk (tools/mkthunk32.py, user32.spec),
+# and wsprintfA here (cdecl).
 format windows nt dll
 runtime windows=3.10
 option quiet
@@ -8,19 +10,4 @@ option caseexact
 option nodefaultlibs
 option start='_user32_entry@12'
 library kernel32
-export RegisterClassA='_RegisterClassA@4'
-export CreateWindowExA='_CreateWindowExA@48'
-export ShowWindow='_ShowWindow@8'
-export UpdateWindow='_UpdateWindow@4'
-export DestroyWindow='_DestroyWindow@4'
-export PostQuitMessage='_PostQuitMessage@4'
-export SetTimer='_SetTimer@16'
-export KillTimer='_KillTimer@8'
-export LoadCursorA='_LoadCursorA@8'
-export LoadIconA='_LoadIconA@8'
-export GetMessageA='_GetMessageA@16'
-export PeekMessageA='_PeekMessageA@20'
-export TranslateMessage='_TranslateMessage@4'
-export DispatchMessageA='_DispatchMessageA@4'
-export DefWindowProcA='_DefWindowProcA@16'
-export MessageBoxA='_MessageBoxA@16'
+export wsprintfA='_wsprintfA'

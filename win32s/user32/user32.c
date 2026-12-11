@@ -1,467 +1,1508 @@
 /*
- * user32.c - w16's USER32.DLL for its own Win32s: each function converts
- * its arguments and calls 16-bit USER, as Win32s's USER32 does (Win32s
- * Programmer's Reference: Win32 USER calls are thunked to Windows' USER;
- * HWNDs and the other handles are the 16-bit ones, zero-extended).
+ * user32.c - w16's USER32.DLL for its own Win32s: the functions whose
+ * arguments need more than the generated thunks (tools/mkthunk32.py,
+ * user32.spec) give: classes and windows (procedures, the program's
+ * instance, its class menus), window and class longs, painting
+ * structures, callbacks (enumerations, timers, hooks, GrayString),
+ * menus, scroll information, the clipboard, system parameters.
+ * Messages: msg.c; resources and dialogs: res.c; rectangles, characters
+ * and wsprintf: misc.c; DDE: dde.c.
  *
- * The 16-bit calls go through W32SKRNL's W32S_* exports (win16.c): a
- * USER procedure found by name, called with its arguments as words in
- * Pascal order; Win32 strings and structures get a 16:16 pointer of their
- * own for the call; a Win32 window procedure gets a 16-bit procedure that
- * calls it (WIN32S16's callback stubs). The program's 16-bit instance is
- * WIN32S.EXE's (W32S_Instance16): its classes and windows are that task's.
- *
- * Messages carry what 16-bit USER sends (UNVERIFIED for messages whose
- * lParam points at a structure: they reach the Win32 procedure as 16:16
- * pointers, not yet converted).
+ * As Win32s's (Win32s Programmer's Reference): HWNDs and the other
+ * handles are the 16-bit ones, zero-extended; the program's windows and
+ * classes are its 16-bit task's (WIN32S.EXE's instance, W32S_Instance16).
  */
-#include <windows.h>
+#include "thunk32.h"
+#include "user32i.h"
 
-typedef unsigned long u32;
-typedef unsigned short u16;
+#define LOW(v)  ((u32)(v) & 0xFFFFu)
+#define HIGH(v) (((u32)(v) >> 16) & 0xFFFFu)
 
-/* ---- W32SKRNL's 16-bit helpers ---- */
-
-typedef u32 (__stdcall *F0)(void);
-typedef u32 (__stdcall *FGETPROC)(const char *, const char *);
-typedef u32 (__stdcall *FCALL)(u32, u32, const u16 *);
-typedef u32 (__stdcall *FPTR)(const void *, u32);
-typedef void (__stdcall *FFREE)(u32);
-typedef u32 (__stdcall *FCB)(u32, u32, u32);
-
-static F0 k_instance;
-static FGETPROC k_getproc;
-static FCALL k_call;
-static FPTR k_ptr;
-static FFREE k_free;
-static FCB k_cb;
-
-static BOOL helpers(void)
-{
-    HMODULE k;
-    if (k_call)
-        return TRUE;
-    k = GetModuleHandleA("W32SKRNL");
-    if (!k)
-        k = GetModuleHandleA("KERNEL32");
-    if (!k)
-        return FALSE;
-    k_instance = (F0)GetProcAddress(k, "W32S_Instance16");
-    k_getproc = (FGETPROC)GetProcAddress(k, "W32S_GetProc16");
-    k_ptr = (FPTR)GetProcAddress(k, "W32S_Ptr16");
-    k_free = (FFREE)GetProcAddress(k, "W32S_FreePtr16");
-    k_cb = (FCB)GetProcAddress(k, "W32S_Callback16");
-    k_call = (FCALL)GetProcAddress(k, "W32S_Call16");
-    return k_call && k_getproc && k_ptr && k_free && k_cb && k_instance;
-}
-
-/* a USER procedure, looked up once */
-#define PROC16(var, name) \
-    static u32 var; if (!var && helpers()) var = k_getproc("USER", name)
-
-/* the argument words */
-typedef struct {
-    u16 w[32];
-    u32 n;
-} ARGS;
-
-static void aw(ARGS *a, u32 v)  { a->w[a->n++] = (u16)v; }
-static void ad(ARGS *a, u32 v)  { a->w[a->n++] = (u16)(v >> 16); a->w[a->n++] = (u16)v; }
-
-#ifdef USER32_TRACE
-static void hexd(char *b, u32 v)
-{
-    int i;
-    for (i = 7; i >= 0; i--, v >>= 4)
-        b[i] = "0123456789ABCDEF"[v & 15];
-    b[8] = 0;
-}
-#endif
-
-static u32 call(u32 proc, const ARGS *a)
-{
-    u32 r;
-    if (!proc || !k_call)
-        return 0;
-#ifdef USER32_TRACE
-    {
-        char b[48];
-        hexd(b, proc);
-        b[8] = ' ';
-        hexd(b + 9, a->n);
-        b[17] = '\r';
-        b[18] = '\n';
-        b[19] = 0;
-        OutputDebugStringA("USER32 call ");
-        OutputDebugStringA(b);
-    }
-#endif
-    r = k_call(proc, a->n, a->w);
-#ifdef USER32_TRACE
-    {
-        char b[24];
-        hexd(b, r);
-        b[8] = '\r';
-        b[9] = '\n';
-        b[10] = 0;
-        OutputDebugStringA("USER32 back ");
-        OutputDebugStringA(b);
-    }
-#endif
-    return r;
-}
-
-static u32 slen(const char *s)
-{
-    u32 n = 0;
-    while (s[n])
-        n++;
-    return n;
-}
-
-/* a string's 16:16 pointer (an integer resource name, HIWORD 0, as it is);
-   free with unptr */
-static u32 str16(const char *s)
-{
-    if (!s || !((u32)s >> 16))
-        return (u32)s;
-    return k_ptr(s, slen(s) + 1);
-}
-
-static void unptr(u32 p16, const void *orig)
-{
-    if (p16 && ((u32)orig >> 16))
-        k_free(p16);
-}
-
-static u16 inst16(void)
-{
-    return helpers() ? (u16)k_instance() : 0;
-}
+u32 __stdcall LoadMenuA(u32 hinst, u32 name);
+u32 __stdcall GetCurrentThreadId(void);
+u32 __stdcall GetCurrentProcessId(void);
 
 /* CW_USEDEFAULT, 80000000h in Win32, is 8000h in 16 bits */
-static u16 coord16(int v)
+static u32 coord16(u32 v)
 {
-    return v == (int)CW_USEDEFAULT ? 0x8000u : (u16)v;
+    return v == 0x80000000u ? 0x8000u : LOW(v);
 }
 
-/* ---- the 16-bit MSG ---- */
+static int ieq(const char *a, const char *b)
+{
+    while (*a && *b) {
+        char x = *a++, y = *b++;
+        if (x >= 'a' && x <= 'z') x = (char)(x - 32);
+        if (y >= 'a' && y <= 'z') y = (char)(y - 32);
+        if (x != y)
+            return 0;
+    }
+    return *a == *b;
+}
+
+/* ---- the classes' menus (a menu name is a resource of the Win32
+   module's, which 16-bit USER cannot load: the window gets it at
+   CreateWindow) ---- */
+
+typedef struct { char name[64]; u32 hinst, menu; } CLSMENU;
+static CLSMENU clsmenu[64];
+static u32 nclsmenu;
+
+/* a class name as a key: an integer atom as "#n" */
+static void class_key(char *d, const char *cls)
+{
+    u32 i = 0;
+    if (!((u32)cls >> 16)) {
+        u32 v = (u32)cls, k = 6;
+        char t[8];
+        t[--k] = 0;
+        do t[--k] = (char)('0' + v % 10); while ((v /= 10) && k > 1);
+        t[--k] = '#';
+        cls = t + k;
+        while (cls[i] && i < 63) { d[i] = cls[i]; i++; }
+        d[i] = 0;
+        return;
+    }
+    while (cls[i] && i < 63) { d[i] = cls[i]; i++; }
+    d[i] = 0;
+}
+
+static void class_menu_set(const char *cls, u32 hinst, u32 menu)
+{
+    char k[64];
+    u32 i;
+    class_key(k, cls);
+    for (i = 0; i < nclsmenu; i++)
+        if (ieq(clsmenu[i].name, k))
+            break;
+    if (i == nclsmenu) {
+        if (nclsmenu == sizeof clsmenu / sizeof clsmenu[0])
+            return;
+        nclsmenu++;
+    }
+    t32_copy(clsmenu[i].name, k, sizeof k);
+    clsmenu[i].hinst = hinst;
+    clsmenu[i].menu = menu;
+}
+
+static CLSMENU *class_menu(const char *cls)
+{
+    char k[64];
+    u32 i;
+    if (!nclsmenu)
+        return 0;
+    class_key(k, cls);
+    for (i = 0; i < nclsmenu; i++)
+        if (ieq(clsmenu[i].name, k))
+            return &clsmenu[i];
+    return 0;
+}
+
+static CLSMENU *window_class_menu(u32 hwnd)
+{
+    char b[64];
+    u32 n;
+    if (!nclsmenu)
+        return 0;
+    n = GetClassNameA(hwnd, b, sizeof b);
+    b[n < 63 ? n : 63] = 0;
+    return class_menu(b);
+}
+
+/* ---- classes ---- */
 
 #pragma pack(push, 1)
 typedef struct {
-    u16 hwnd, message, wParam;
-    u32 lParam, time;
-    short x, y;
-} MSG16;
-
-typedef struct {
     u16 style;
     u32 lpfnWndProc;
-    short cbClsExtra, cbWndExtra;
+    s16 cbClsExtra, cbWndExtra;
     u16 hInstance, hIcon, hCursor, hbrBackground;
     u32 lpszMenuName, lpszClassName;
 } WNDCLASS16;
 #pragma pack(pop)
 
-static void msg_in(MSG *m, const MSG16 *s)
-{
-    m->hwnd = (HWND)(u32)s->hwnd;
-    m->message = s->message;
-    m->wParam = s->wParam;
-    m->lParam = s->lParam;
-    m->time = s->time;
-    m->pt.x = s->x;
-    m->pt.y = s->y;
-}
+typedef struct {
+    u32 style, lpfnWndProc;
+    s32 cbClsExtra, cbWndExtra;
+    u32 hInstance, hIcon, hCursor, hbrBackground, lpszMenuName, lpszClassName;
+} WNDCLASS32;
 
-static void msg_out(MSG16 *d, const MSG *m)
-{
-    d->hwnd = (u16)(u32)m->hwnd;
-    d->message = (u16)m->message;
-    d->wParam = (u16)m->wParam;
-    d->lParam = m->lParam;
-    d->time = m->time;
-    d->x = (short)m->pt.x;
-    d->y = (short)m->pt.y;
-}
-
-/* ---- the API ---- */
-
-ATOM WINAPI RegisterClassA(const WNDCLASSA *wc)
+static u32 register_class(const WNDCLASS32 *wc)
 {
     WNDCLASS16 c;
-    u32 p, menu, cls;
-    ATOM r;
-    ARGS a;
-    PROC16(f, "REGISTERCLASS");
-    if (!wc || !helpers())
+    u32 p, cls, r;
+    T16ARGS a;
+    USER16(f, "REGISTERCLASS");
+    if (!wc)
         return 0;
     c.style = (u16)wc->style;
-    /* the procedure: a 16-bit one that calls the Win32 one with (HWND,
-       UINT, WPARAM, LPARAM) */
-    c.lpfnWndProc = k_cb((u32)wc->lpfnWndProc, 5, 0);
-    c.cbClsExtra = (short)wc->cbClsExtra;
-    c.cbWndExtra = (short)wc->cbWndExtra;
-    c.hInstance = inst16();
-    c.hIcon = (u16)(u32)wc->hIcon;
-    c.hCursor = (u16)(u32)wc->hCursor;
-    c.hbrBackground = (u16)(u32)wc->hbrBackground;
-    c.lpszMenuName = menu = str16(wc->lpszMenuName);
-    c.lpszClassName = cls = str16(wc->lpszClassName);
-    p = k_ptr(&c, sizeof c);
+    c.lpfnWndProc = proc_to16(wc->lpfnWndProc);
+    c.cbClsExtra = (s16)wc->cbClsExtra;
+    c.cbWndExtra = (s16)wc->cbWndExtra;
+    c.hInstance = (u16)inst_to16(wc->hInstance ? wc->hInstance : 1);
+    c.hIcon = (u16)wc->hIcon;
+    c.hCursor = (u16)wc->hCursor;
+    c.hbrBackground = (u16)wc->hbrBackground;
+    c.lpszMenuName = 0;                 /* (class_menu_set) */
+    c.lpszClassName = cls = t32_str((const char *)wc->lpszClassName);
+    p = t32_ptr(&c, sizeof c);
     a.n = 0;
-    ad(&a, p);
-    r = (ATOM)call(f, &a);
-    k_free(p);
-    unptr(menu, wc->lpszMenuName);
-    unptr(cls, wc->lpszClassName);
+    t32_d(&a, p);
+    r = t32_call(f, &a) & 0xFFFFu;
+    t32_free(p);
+    t32_unstr(cls, (const char *)wc->lpszClassName);
+    if (r && wc->lpszMenuName)
+        class_menu_set((const char *)wc->lpszClassName, wc->hInstance, wc->lpszMenuName);
     return r;
 }
 
-HWND WINAPI CreateWindowExA(DWORD ex, LPCSTR cls, LPCSTR title, DWORD style, int x, int y,
-                            int w, int h, HWND parent, HMENU menu, HINSTANCE hi, LPVOID param)
+u32 __stdcall RegisterClassA(const WNDCLASS32 *wc)
 {
-    u32 c16, t16, r;
-    ARGS a;
-    PROC16(f, "CREATEWINDOWEX");
-    (void)hi;
-    if (!helpers())
-        return NULL;
-    c16 = str16(cls);
-    t16 = str16(title);
+    return register_class(wc);
+}
+
+/* WNDCLASSEX: cbSize first, hIconSm last (no small icons in 3.1) */
+u32 __stdcall RegisterClassExA(const u32 *wcx)
+{
+    return wcx ? register_class((const WNDCLASS32 *)(wcx + 1)) : 0;
+}
+
+static u32 class_info(u32 hinst, const char *name, WNDCLASS32 *wc)
+{
+    WNDCLASS16 c;
+    T16ARGS a;
+    u32 p, s, r;
+    CLSMENU *cm;
+    USER16(f, "GETCLASSINFO");
+    if (!wc)
+        return 0;
+    s = t32_str(name);
+    p = t32_ptr(&c, sizeof c);
     a.n = 0;
-    ad(&a, ex);
-    ad(&a, c16);
-    ad(&a, t16);
-    ad(&a, style);
-    aw(&a, coord16(x));
-    aw(&a, coord16(y));
-    aw(&a, coord16(w));
-    aw(&a, coord16(h));
-    aw(&a, (u32)parent);
-    aw(&a, (u32)menu);
-    aw(&a, inst16());
-    ad(&a, (u32)param);                 /* (UNVERIFIED: passed as it is) */
-    r = call(f, &a) & 0xFFFFu;
-    unptr(c16, cls);
-    unptr(t16, title);
-    return (HWND)r;
+    t32_w(&a, inst_to16(hinst));
+    t32_d(&a, s);
+    t32_d(&a, p);
+    r = t32_call(f, &a) & 0xFFFFu;
+    t32_free(p);
+    t32_unstr(s, name);
+    if (!r)
+        return 0;
+    wc->style = c.style;
+    wc->lpfnWndProc = proc_to32(c.lpfnWndProc);
+    wc->cbClsExtra = c.cbClsExtra;
+    wc->cbWndExtra = c.cbWndExtra;
+    wc->hInstance = inst_to32(c.hInstance);
+    wc->hIcon = c.hIcon;
+    wc->hCursor = c.hCursor;
+    wc->hbrBackground = c.hbrBackground;
+    wc->lpszMenuName = c.lpszMenuName >> 16 ? t32_flat(c.lpszMenuName) : c.lpszMenuName;
+    cm = class_menu(name);
+    if (cm)
+        wc->lpszMenuName = cm->menu;
+    wc->lpszClassName = (u32)name;
+    return 1;
 }
 
-static u32 hwnd_call(const char *name, HWND hw, u32 *cache)
+u32 __stdcall GetClassInfoA(u32 hinst, const char *name, WNDCLASS32 *wc)
 {
-    ARGS a;
-    if (!*cache && helpers())
-        *cache = k_getproc("USER", name);
+    return class_info(hinst, name, wc);
+}
+
+u32 __stdcall GetClassInfoExA(u32 hinst, const char *name, u32 *wcx)
+{
+    if (!wcx || !class_info(hinst, name, (WNDCLASS32 *)(wcx + 1)))
+        return 0;
+    wcx[11] = wcx[6];                   /* hIconSm: the icon */
+    return 1;
+}
+
+u32 __stdcall UnregisterClassA(const char *name, u32 hinst)
+{
+    T16ARGS a;
+    u32 s, r;
+    USER16(f, "UNREGISTERCLASS");
+    s = t32_str(name);
     a.n = 0;
-    aw(&a, (u32)hw);
-    return call(*cache, &a);
+    t32_d(&a, s);
+    t32_w(&a, inst_to16(hinst ? hinst : 1));
+    r = t32_call(f, &a) & 0xFFFFu;
+    t32_unstr(s, name);
+    return r;
 }
 
-BOOL WINAPI ShowWindow(HWND hw, int cmd)
+static u32 word_call(const char *name, u32 *cache, u32 h, u32 i)
 {
-    ARGS a;
-    PROC16(f, "SHOWWINDOW");
+    T16ARGS a;
+    if (!*cache)
+        *cache = t32_proc("USER", name);
     a.n = 0;
-    aw(&a, (u32)hw);
-    aw(&a, (u32)cmd);
-    return (BOOL)(call(f, &a) & 0xFFFFu);
+    t32_w(&a, h);
+    t32_w(&a, i);
+    return t32_call(*cache, &a);
 }
 
-BOOL WINAPI UpdateWindow(HWND hw)
+static u32 word_set(const char *name, u32 *cache, u32 h, u32 i, u32 v, int dword)
 {
-    static u32 f;
-    hwnd_call("UPDATEWINDOW", hw, &f);
-    return TRUE;                        /* (void in 16 bits) */
-}
-
-BOOL WINAPI DestroyWindow(HWND hw)
-{
-    static u32 f;
-    return (BOOL)(hwnd_call("DESTROYWINDOW", hw, &f) & 0xFFFFu);
-}
-
-VOID WINAPI PostQuitMessage(int code)
-{
-    ARGS a;
-    PROC16(f, "POSTQUITMESSAGE");
+    T16ARGS a;
+    if (!*cache)
+        *cache = t32_proc("USER", name);
     a.n = 0;
-    aw(&a, (u32)code);
-    call(f, &a);
+    t32_w(&a, h);
+    t32_w(&a, i);
+    if (dword)
+        t32_d(&a, v);
+    else
+        t32_w(&a, v);
+    return t32_call(*cache, &a);
 }
 
-UINT WINAPI SetTimer(HWND hw, UINT id, UINT ms, TIMERPROC proc)
-{
-    ARGS a;
-    u32 p16 = 0;
-    PROC16(f, "SETTIMER");
-    if (proc && helpers())
-        p16 = k_cb((u32)proc, 5, 0);    /* (HWND, UINT, UINT, DWORD), as a window procedure */
-    a.n = 0;
-    aw(&a, (u32)hw);
-    aw(&a, id);
-    aw(&a, ms > 0xFFFFu ? 0xFFFFu : ms);
-    ad(&a, p16);
-    return call(f, &a) & 0xFFFFu;
-}
+static u32 gcw, gcl, scw, scl, gww, gwl, sww, swl;
 
-BOOL WINAPI KillTimer(HWND hw, UINT id)
+u32 __stdcall GetClassLongA(u32 hwnd, u32 idx)
 {
-    ARGS a;
-    PROC16(f, "KILLTIMER");
-    a.n = 0;
-    aw(&a, (u32)hw);
-    aw(&a, id);
-    return (BOOL)(call(f, &a) & 0xFFFFu);
-}
-
-/* a system resource (no instance), or one of the program's (UNVERIFIED:
-   the Win32 program's own resources are not reached yet: its 16-bit
-   module has none) */
-static HANDLE load_res(const char *proc, u32 *cache, HINSTANCE hi, LPCSTR name)
-{
-    ARGS a;
-    u32 n16, r;
-    if (!*cache && helpers())
-        *cache = k_getproc("USER", proc);
-    n16 = str16(name);
-    a.n = 0;
-    aw(&a, hi ? inst16() : 0);
-    ad(&a, n16);
-    r = call(*cache, &a) & 0xFFFFu;
-    unptr(n16, name);
-    return (HANDLE)r;
-}
-
-HCURSOR WINAPI LoadCursorA(HINSTANCE hi, LPCSTR name)
-{
-    static u32 f;
-    return (HCURSOR)load_res("LOADCURSOR", &f, hi, name);
-}
-
-HICON WINAPI LoadIconA(HINSTANCE hi, LPCSTR name)
-{
-    static u32 f;
-    return (HICON)load_res("LOADICON", &f, hi, name);
-}
-
-/* a message call with a 16-bit MSG over a local copy */
-static BOOL get_msg(const char *proc, u32 *cache, MSG *m, HWND hw, UINT lo, UINT hi,
-                    UINT remove, BOOL peek)
-{
-    MSG16 s;
-    ARGS a;
-    u32 p, r;
-    if (!*cache && helpers())
-        *cache = k_getproc("USER", proc);
-    if (!m || !*cache)
-        return FALSE;
-    p = k_ptr(&s, sizeof s);
-    a.n = 0;
-    ad(&a, p);
-    aw(&a, (u32)hw);
-    aw(&a, lo);
-    aw(&a, hi);
-    if (peek)
-        aw(&a, remove);
-    r = call(*cache, &a) & 0xFFFFu;
-    k_free(p);
-    msg_in(m, &s);
-#ifdef USER32_TRACE
-    {
-        char b[48];
-        hexd(b, ((u32)s.hwnd << 16) | s.message);
-        b[8] = ' ';
-        hexd(b + 9, s.lParam);
-        b[17] = '\r';
-        b[18] = '\n';
-        b[19] = 0;
-        OutputDebugStringA("USER32 msg ");
-        OutputDebugStringA(b);
+    s32 i = (s32)idx;
+    switch (i) {
+    case -24:                           /* GCL_WNDPROC */
+        return proc_to32(word_call("GETCLASSLONG", &gcl, hwnd, idx));
+    case -8: {                          /* GCL_MENUNAME */
+        u32 v = word_call("GETCLASSLONG", &gcl, hwnd, idx);
+        CLSMENU *cm = window_class_menu(hwnd);
+        if (cm)
+            return cm->menu;
+        return v >> 16 ? t32_flat(v) : v;
     }
-#endif
-    return (BOOL)r;
+    case -16:                           /* GCL_HMODULE */
+        return inst_to32(word_call("GETCLASSWORD", &gcw, hwnd, idx));
+    case -10: case -12: case -14: case -18: case -20: case -26: case -32:
+        return LOW(word_call("GETCLASSWORD", &gcw, hwnd, idx));
+    }
+    return word_call("GETCLASSLONG", &gcl, hwnd, idx);
 }
 
-BOOL WINAPI GetMessageA(LPMSG m, HWND hw, UINT lo, UINT hi)
+u32 __stdcall SetClassLongA(u32 hwnd, u32 idx, u32 v)
 {
-    static u32 f;
-    BOOL r = get_msg("GETMESSAGE", &f, m, hw, lo, hi, 0, FALSE);
+    s32 i = (s32)idx;
+    switch (i) {
+    case -24:
+        return proc_to32(word_set("SETCLASSLONG", &scl, hwnd, idx, proc_to16(v), 1));
+    case -8:
+        return 0;                       /* (UNVERIFIED) */
+    case -16:
+        return inst_to32(word_set("SETCLASSWORD", &scw, hwnd, idx, inst_to16(v), 0));
+    case -10: case -12: case -14: case -18: case -20: case -26: case -32:
+        return LOW(word_set("SETCLASSWORD", &scw, hwnd, idx, v, 0));
+    }
+    return word_set("SETCLASSLONG", &scl, hwnd, idx, v, 1);
+}
+
+/* a dialog box's window (its class #32770)? DWL_DLGPROC is a procedure there */
+static int is_dialog(u32 hwnd)
+{
+    return LOW(word_call("GETCLASSWORD", &gcw, hwnd, (u32)-32)) == 0x8002u;
+}
+
+/* GWL_USERDATA, which 3.1 has not: two properties */
+static const char ud_lo[] = "W32sUserDataLo", ud_hi[] = "W32sUserDataHi";
+
+static u32 prop_get(u32 hwnd, const char *name)
+{
+    T16ARGS a;
+    u32 s, r;
+    USER16(f, "GETPROP");
+    s = t32_str(name);
+    a.n = 0;
+    t32_w(&a, hwnd);
+    t32_d(&a, s);
+    r = t32_call(f, &a) & 0xFFFFu;
+    t32_free(s);
     return r;
 }
 
-BOOL WINAPI PeekMessageA(LPMSG m, HWND hw, UINT lo, UINT hi, UINT remove)
+static void prop_set(u32 hwnd, const char *name, u32 v)
 {
-    static u32 f;
-    return get_msg("PEEKMESSAGE", &f, m, hw, lo, hi, remove, TRUE);
+    T16ARGS a;
+    u32 s;
+    USER16(f, "SETPROP");
+    USER16(rm, "REMOVEPROP");
+    s = t32_str(name);
+    a.n = 0;
+    t32_w(&a, hwnd);
+    t32_d(&a, s);
+    if (v) {
+        t32_w(&a, v);
+        t32_call(f, &a);
+    } else {
+        t32_call(rm, &a);
+    }
+    t32_free(s);
 }
 
-static u32 msg_call(const char *proc, u32 *cache, const MSG *m)
+u32 __stdcall GetWindowLongA(u32 hwnd, u32 idx)
 {
-    MSG16 s;
-    ARGS a;
-    u32 p, r;
-    if (!*cache && helpers())
-        *cache = k_getproc("USER", proc);
-    if (!m || !*cache)
+    s32 i = (s32)idx;
+    switch (i) {
+    case -4:                            /* GWL_WNDPROC */
+        return proc_to32(word_call("GETWINDOWLONG", &gwl, hwnd, idx));
+    case -6:                            /* GWL_HINSTANCE */
+        return inst_to32(word_call("GETWINDOWWORD", &gww, hwnd, idx));
+    case -8:                            /* GWL_HWNDPARENT */
+    case -12:                           /* GWL_ID */
+        return LOW(word_call("GETWINDOWWORD", &gww, hwnd, idx));
+    case -21:                           /* GWL_USERDATA */
+        return prop_get(hwnd, ud_lo) | (prop_get(hwnd, ud_hi) << 16);
+    case 4:                             /* DWL_DLGPROC */
+        if (is_dialog(hwnd))
+            return proc_to32(word_call("GETWINDOWLONG", &gwl, hwnd, idx));
+        break;
+    }
+    return word_call("GETWINDOWLONG", &gwl, hwnd, idx);
+}
+
+u32 __stdcall SetWindowLongA(u32 hwnd, u32 idx, u32 v)
+{
+    s32 i = (s32)idx;
+    switch (i) {
+    case -4:
+        return proc_to32(word_set("SETWINDOWLONG", &swl, hwnd, idx, proc_to16(v), 1));
+    case -6:
+        return inst_to32(word_set("SETWINDOWWORD", &sww, hwnd, idx, inst_to16(v), 0));
+    case -8:
+    case -12:
+        return LOW(word_set("SETWINDOWWORD", &sww, hwnd, idx, v, 0));
+    case -21: {
+        u32 old = GetWindowLongA(hwnd, idx);
+        prop_set(hwnd, ud_lo, LOW(v));
+        prop_set(hwnd, ud_hi, HIGH(v));
+        return old;
+    }
+    case 4:
+        if (is_dialog(hwnd))
+            return proc_to32(word_set("SETWINDOWLONG", &swl, hwnd, idx, proc_to16(v), 1));
+        break;
+    }
+    return word_set("SETWINDOWLONG", &swl, hwnd, idx, v, 1);
+}
+
+/* ---- windows ---- */
+
+u32 __stdcall CreateWindowExA(u32 ex, const char *cls, const char *title, u32 style,
+                              u32 x, u32 y, u32 w, u32 h, u32 parent, u32 menu,
+                              u32 hinst, u32 param)
+{
+    u32 c16, t16, r, pp = 0;
+    u16 ccs[2];
+    T16ARGS a;
+    USER16(f, "CREATEWINDOWEX");
+    if (!t32_init())
         return 0;
-    msg_out(&s, m);
-    p = k_ptr(&s, sizeof s);
+    /* the class's menu, for a window that is not a child */
+    if (!menu && !(style & 0x40000000u)) {
+        CLSMENU *cm = class_menu(cls);
+        if (cm)
+            menu = LoadMenuA(cm->hinst, cm->menu);
+    }
+    /* MDICLIENT's CLIENTCREATESTRUCT: two words in 16 bits */
+    if (param && ((u32)cls >> 16) && ieq(cls, "MDICLIENT")) {
+        ccs[0] = (u16)((u32 *)param)[0];
+        ccs[1] = (u16)((u32 *)param)[1];
+        param = pp = t32_ptr(ccs, sizeof ccs);
+    }
+    c16 = t32_str(cls);
+    t16 = t32_str(title);
     a.n = 0;
-    ad(&a, p);
-    r = call(*cache, &a);
-    k_free(p);
+    t32_d(&a, ex);
+    t32_d(&a, c16);
+    t32_d(&a, t16);
+    t32_d(&a, style);
+    t32_w(&a, coord16(x));
+    t32_w(&a, coord16(y));
+    t32_w(&a, coord16(w));
+    t32_w(&a, coord16(h));
+    t32_w(&a, parent);
+    t32_w(&a, menu);
+    t32_w(&a, inst_to16(hinst ? hinst : 1));
+    t32_d(&a, param);
+    r = t32_call(f, &a) & 0xFFFFu;
+    t32_unstr(c16, cls);
+    t32_unstr(t16, title);
+    t32_free(pp);
     return r;
 }
 
-BOOL WINAPI TranslateMessage(const MSG *m)
+u32 __stdcall IsWindowUnicode(u32 hwnd)
 {
-    static u32 f;
-    return (BOOL)(msg_call("TRANSLATEMESSAGE", &f, m) & 0xFFFFu);
+    (void)hwnd;
+    return 0;
 }
 
-LONG WINAPI DispatchMessageA(const MSG *m)
+u32 __stdcall SetForegroundWindow(u32 hwnd)
 {
-    static u32 f;
-    return (LONG)msg_call("DISPATCHMESSAGE", &f, m);
-}
-
-LRESULT WINAPI DefWindowProcA(HWND hw, UINT msg, WPARAM wp, LPARAM lp)
-{
-    ARGS a;
-    PROC16(f, "DEFWINDOWPROC");
+    T16ARGS a;
+    USER16(f, "SETACTIVEWINDOW");
     a.n = 0;
-    aw(&a, (u32)hw);
-    aw(&a, msg);
-    aw(&a, wp);
-    ad(&a, (u32)lp);
-    return (LRESULT)call(f, &a);
+    t32_w(&a, hwnd);
+    t32_call(f, &a);
+    return hwnd != 0;
 }
 
-int WINAPI MessageBoxA(HWND hw, LPCSTR text, LPCSTR cap, UINT type)
+#pragma pack(push, 1)
+typedef struct {
+    u16 length, flags, showCmd;
+    POINT16 ptMin, ptMax;
+    RECT16 rcNormal;
+} WINDOWPLACEMENT16;
+#pragma pack(pop)
+
+static u32 placement(const char *proc, u32 *cache, u32 hwnd, u32 *wp, int set)
 {
-    ARGS a;
+    WINDOWPLACEMENT16 p;
+    T16ARGS a;
+    u32 p16, r;
+    if (!wp)
+        return 0;
+    if (!*cache)
+        *cache = t32_proc("USER", proc);
+    p.length = sizeof p;
+    p.flags = (u16)wp[1];
+    p.showCmd = (u16)wp[2];
+    t32_pt_in(&p.ptMin, (u32)&wp[3]);
+    t32_pt_in(&p.ptMax, (u32)&wp[5]);
+    t32_rect_in(&p.rcNormal, (u32)&wp[7]);
+    p16 = t32_ptr(&p, sizeof p);
+    a.n = 0;
+    t32_w(&a, hwnd);
+    t32_d(&a, p16);
+    r = t32_call(*cache, &a) & 0xFFFFu;
+    t32_free(p16);
+    if (!set) {
+        wp[0] = 44;
+        wp[1] = p.flags;
+        wp[2] = p.showCmd;
+        t32_pt_out((u32)&wp[3], &p.ptMin);
+        t32_pt_out((u32)&wp[5], &p.ptMax);
+        t32_rect_out((u32)&wp[7], &p.rcNormal);
+    }
+    return r;
+}
+
+u32 __stdcall GetWindowPlacement(u32 hwnd, u32 *wp)
+{
+    static u32 f;
+    return placement("GETWINDOWPLACEMENT", &f, hwnd, wp, 0);
+}
+
+u32 __stdcall SetWindowPlacement(u32 hwnd, u32 *wp)
+{
+    static u32 f;
+    return placement("SETWINDOWPLACEMENT", &f, hwnd, wp, 1);
+}
+
+u32 __stdcall MapWindowPoints(u32 from, u32 to, u32 pts, u32 n)
+{
+    POINT16 *v;
+    T16ARGS a;
+    u32 p, i;
+    s32 dx, dy;
+    USER16(f, "MAPWINDOWPOINTS");
+    v = (POINT16 *)t32_alloc((n + 1) * sizeof *v);
+    if (!v)
+        return 0;
+    for (i = 0; i < n; i++)
+        t32_pt_in(&v[i], pts + i * 8);
+    v[n].x = v[n].y = 0;                /* the origin: the result's offsets */
+    p = t32_ptr(v, (n + 1) * sizeof *v);
+    a.n = 0;
+    t32_w(&a, from);
+    t32_w(&a, to);
+    t32_d(&a, p);
+    t32_w(&a, n + 1);
+    t32_call(f, &a);
+    t32_free(p);
+    for (i = 0; i < n; i++)
+        t32_pt_out(pts + i * 8, &v[i]);
+    dx = v[n].x;
+    dy = v[n].y;
+    t32_mfree(v);
+    return LOW(dx) | ((u32)LOW(dy) << 16);
+}
+
+u32 __stdcall GetWindowThreadProcessId(u32 hwnd, u32 *pid)
+{
+    static u32 gt;
+    T16ARGS a;
+    u32 task, cur;
+    USER16(f, "GETWINDOWTASK");
+    if (!gt)
+        gt = t32_proc("KERNEL", "GETCURRENTTASK");
+    a.n = 0;
+    t32_w(&a, hwnd);
+    task = t32_call(f, &a) & 0xFFFFu;
+    a.n = 0;
+    cur = t32_call(gt, &a) & 0xFFFFu;
+    if (task && task == cur) {
+        if (pid)
+            *pid = GetCurrentProcessId();
+        return GetCurrentThreadId();
+    }
+    if (pid)
+        *pid = task;
+    return task;
+}
+
+/* ---- enumerations: one 16-bit procedure each, the Win32 one and its
+   lParam in a context the 16-bit lParam points at ---- */
+
+typedef u32 (__stdcall *ENUM2)(u32, u32);
+typedef u32 (__stdcall *ENUM3)(u32, u32, u32);
+typedef u32 (__stdcall *ENUM4)(u32, u32, u32, u32);
+typedef struct { u32 proc, lp; } ENUMCTX;
+
+/* (HWND, LPARAM): hwnd, the lParam's high and low words */
+static u32 __stdcall enum_wnd_in(u32 hwnd, u32 hi, u32 lo)
+{
+    ENUMCTX *c = (ENUMCTX *)(lo | (hi << 16));
+    return ((ENUM2)c->proc)(hwnd, c->lp) ? 1 : 0;
+}
+
+static u32 enum_stub(void)
+{
+    static u32 s;
+    if (!s)
+        s = t32_cb((u32)enum_wnd_in, 3, T32_CB_WORDS);
+    return s;
+}
+
+u32 __stdcall EnumWindows(u32 proc, u32 lp)
+{
+    ENUMCTX c;
+    T16ARGS a;
+    USER16(f, "ENUMWINDOWS");
+    if (!proc)
+        return 0;
+    c.proc = proc;
+    c.lp = lp;
+    a.n = 0;
+    t32_d(&a, enum_stub());
+    t32_d(&a, (u32)&c);
+    return t32_call(f, &a) & 0xFFFFu;
+}
+
+u32 __stdcall EnumChildWindows(u32 parent, u32 proc, u32 lp)
+{
+    ENUMCTX c;
+    T16ARGS a;
+    USER16(f, "ENUMCHILDWINDOWS");
+    if (!proc)
+        return 0;
+    c.proc = proc;
+    c.lp = lp;
+    a.n = 0;
+    t32_w(&a, parent);
+    t32_d(&a, enum_stub());
+    t32_d(&a, (u32)&c);
+    return t32_call(f, &a) & 0xFFFFu;
+}
+
+u32 __stdcall EnumThreadWindows(u32 tid, u32 proc, u32 lp)
+{
+    static u32 gt;
+    ENUMCTX c;
+    T16ARGS a;
+    u32 task;
+    USER16(f, "ENUMTASKWINDOWS");
+    if (!proc || tid != GetCurrentThreadId())
+        return 0;
+    if (!gt)
+        gt = t32_proc("KERNEL", "GETCURRENTTASK");
+    a.n = 0;
+    task = t32_call(gt, &a) & 0xFFFFu;
+    c.proc = proc;
+    c.lp = lp;
+    a.n = 0;
+    t32_w(&a, task);
+    t32_d(&a, enum_stub());
+    t32_d(&a, (u32)&c);
+    return t32_call(f, &a) & 0xFFFFu;
+}
+
+/* EnumProps: no lParam in 16 bits; (HWND, LPCSTR, HANDLE): hwnd, the
+   string's selector and offset, the handle */
+static ENUMCTX *props_ctx;
+static int props_ex;
+
+static u32 __stdcall enum_props_in(u32 hwnd, u32 sel, u32 off, u32 h)
+{
+    u32 s = (sel << 16) | off;
+    s = sel ? t32_flat(s) : off;
+    if (props_ex)
+        return ((ENUM4)props_ctx->proc)(hwnd, s, h, props_ctx->lp) ? 1 : 0;
+    return ((ENUM3)props_ctx->proc)(hwnd, s, h) ? 1 : 0;
+}
+
+static u32 enum_props(u32 hwnd, u32 proc, u32 lp, int ex)
+{
+    static u32 stub;
+    ENUMCTX c, *prev = props_ctx;
+    int prev_ex = props_ex;
+    T16ARGS a;
+    u32 r;
+    USER16(f, "ENUMPROPS");
+    if (!proc)
+        return (u32)-1;
+    if (!stub)
+        stub = t32_cb((u32)enum_props_in, 4, T32_CB_WORDS);
+    c.proc = proc;
+    c.lp = lp;
+    props_ctx = &c;
+    props_ex = ex;
+    a.n = 0;
+    t32_w(&a, hwnd);
+    t32_d(&a, stub);
+    r = (u32)(s32)(s16)t32_call(f, &a);
+    props_ctx = prev;
+    props_ex = prev_ex;
+    return r;
+}
+
+u32 __stdcall EnumPropsA(u32 hwnd, u32 proc)
+{
+    return enum_props(hwnd, proc, 0, 0);
+}
+
+u32 __stdcall EnumPropsExA(u32 hwnd, u32 proc, u32 lp)
+{
+    return enum_props(hwnd, proc, lp, 1);
+}
+
+/* ---- painting ---- */
+
+/* the 16-bit PAINTSTRUCT (32 bytes) in the Win32 one's rgbReserved */
+u32 __stdcall BeginPaint(u32 hwnd, u32 *ps)
+{
+    T16ARGS a;
+    u32 p, hdc;
+    u16 *s;
+    USER16(f, "BEGINPAINT");
+    if (!ps)
+        return 0;
+    s = (u16 *)(ps + 8);
+    p = t32_ptr(s, 32);
+    a.n = 0;
+    t32_w(&a, hwnd);
+    t32_d(&a, p);
+    hdc = t32_call(f, &a) & 0xFFFFu;
+    t32_free(p);
+    ps[0] = s[0];
+    ps[1] = s[1];
+    t32_rect_out((u32)&ps[2], (const RECT16 *)&s[2]);
+    ps[6] = s[6];
+    ps[7] = s[7];
+    return hdc;
+}
+
+u32 __stdcall EndPaint(u32 hwnd, u32 *ps)
+{
+    T16ARGS a;
+    u32 p;
+    USER16(f, "ENDPAINT");
+    if (!ps)
+        return 0;
+    p = t32_ptr(ps + 8, 32);
+    a.n = 0;
+    t32_w(&a, hwnd);
+    t32_d(&a, p);
+    t32_call(f, &a);
+    t32_free(p);
+    return 1;
+}
+
+u32 __stdcall DrawIconEx(u32 hdc, u32 x, u32 y, u32 icon, u32 cx, u32 cy, u32 step,
+                         u32 hbr, u32 flags)
+{
+    T16ARGS a;
+    USER16(f, "DRAWICON");
+    (void)cx, (void)cy, (void)step, (void)hbr, (void)flags;
+    a.n = 0;
+    t32_w(&a, hdc);
+    t32_w(&a, x);
+    t32_w(&a, y);
+    t32_w(&a, icon);
+    return t32_call(f, &a) & 0xFFFFu;
+}
+
+u32 __stdcall GetSysColorBrush(u32 i);
+
+static void fill(u32 hdc, s32 l, s32 t, s32 r, s32 b, u32 color)
+{
+    RECT16 rc;
+    T16ARGS a;
+    u32 p;
+    USER16(f, "FILLRECT");
+    if (r <= l || b <= t)
+        return;
+    rc.left = (s16)l; rc.top = (s16)t; rc.right = (s16)r; rc.bottom = (s16)b;
+    p = t32_ptr(&rc, sizeof rc);
+    a.n = 0;
+    t32_w(&a, hdc);
+    t32_d(&a, p);
+    t32_w(&a, GetSysColorBrush(color));
+    t32_call(f, &a);
+    t32_free(p);
+}
+
+/* one ring of an edge: top and left in tl, bottom and right in br */
+static void ring(u32 hdc, s32 *r, u32 sides, u32 tl, u32 br)
+{
+    if (sides & 2) fill(hdc, r[0], r[1], r[2], r[1] + 1, tl);     /* BF_TOP */
+    if (sides & 1) fill(hdc, r[0], r[1], r[0] + 1, r[3], tl);     /* BF_LEFT */
+    if (sides & 8) fill(hdc, r[0], r[3] - 1, r[2], r[3], br);     /* BF_BOTTOM */
+    if (sides & 4) fill(hdc, r[2] - 1, r[1], r[2], r[3], br);     /* BF_RIGHT */
+    if (sides & 1) r[0]++;
+    if (sides & 2) r[1]++;
+    if (sides & 4) r[2]--;
+    if (sides & 8) r[3]--;
+}
+
+/* Windows 95's look in 3.1's colours: the light COLOR_BTNHIGHLIGHT (14h),
+   the face COLOR_BTNFACE (0Fh), the shadow COLOR_BTNSHADOW (10h), the
+   dark shadow COLOR_WINDOWFRAME (6) */
+u32 __stdcall DrawEdge(u32 hdc, s32 *rc, u32 edge, u32 flags)
+{
+    s32 r[4];
+    if (!rc)
+        return 0;
+    r[0] = rc[0]; r[1] = rc[1]; r[2] = rc[2]; r[3] = rc[3];
+    if (edge & 3)                       /* BDR_RAISEDOUTER, BDR_SUNKENOUTER */
+        ring(hdc, r, flags, (edge & 1) ? 0x0Fu : 0x10u, (edge & 1) ? 6u : 0x14u);
+    if (edge & 0xC)                     /* BDR_RAISEDINNER, BDR_SUNKENINNER */
+        ring(hdc, r, flags, (edge & 4) ? 0x14u : 6u, (edge & 4) ? 0x10u : 0x0Fu);
+    if (flags & 0x800)                  /* BF_MIDDLE */
+        fill(hdc, r[0], r[1], r[2], r[3], 0x0Fu);
+    if (flags & 0x2000) {               /* BF_ADJUST */
+        rc[0] = r[0]; rc[1] = r[1]; rc[2] = r[2]; rc[3] = r[3];
+    }
+    return 1;
+}
+
+u32 __stdcall DrawFrameControl(u32 hdc, s32 *rc, u32 type, u32 state)
+{
+    if (!rc)
+        return 0;
+    if (type == 4 && (state & 0x1F) == 0x10)    /* DFC_BUTTON, DFCS_BUTTONPUSH */
+        return DrawEdge(hdc, rc, (state & 0x200) ? 0xA : 0x5, 0x80F);  /* DFCS_PUSHED */
+    return DrawEdge(hdc, rc, 0xA, 0x80F);       /* (UNVERIFIED: the other kinds) */
+}
+
+u32 __stdcall DrawTextA(u32 hdc, const char *s, u32 n, u32 rc, u32 fmt)
+{
+    RECT16 r;
+    T16ARGS a;
+    u32 p, pr = 0, len, ret;
+    USER16(f, "DRAWTEXT");
+    if (!s)
+        return 0;
+    len = (s32)n < 0 ? t32_slen(s) + 1 : n;
+    p = t32_ptr(s, len);
+    if (rc) {
+        t32_rect_in(&r, rc);
+        pr = t32_ptr(&r, sizeof r);
+    }
+    a.n = 0;
+    t32_w(&a, hdc);
+    t32_d(&a, p);
+    t32_w(&a, n);
+    t32_d(&a, pr);
+    t32_w(&a, fmt);
+    ret = (u32)(s32)(s16)t32_call(f, &a);
+    t32_free(p);
+    if (rc) {
+        t32_rect_out(rc, &r);
+        t32_free(pr);
+    }
+    return ret;
+}
+
+/* GrayString's output procedure (HDC, LPARAM, int): hdc, lParam's
+   words, the count */
+static u32 gray_proc;
+
+static u32 __stdcall gray_in(u32 hdc, u32 hi, u32 lo, u32 n)
+{
+    return ((ENUM3)gray_proc)(hdc, lo | (hi << 16), (u32)(s32)(s16)n) ? 1 : 0;
+}
+
+u32 __stdcall GrayStringA(u32 hdc, u32 hbr, u32 proc, u32 lp, u32 n, u32 x, u32 y,
+                          u32 w, u32 h)
+{
+    static u32 stub;
+    T16ARGS a;
+    u32 p = 0, prev = gray_proc, r;
+    USER16(f, "GRAYSTRING");
+    a.n = 0;
+    t32_w(&a, hdc);
+    t32_w(&a, hbr);
+    if (proc) {
+        if (!stub)
+            stub = t32_cb((u32)gray_in, 4, T32_CB_WORDS);
+        gray_proc = proc;
+        t32_d(&a, stub);
+        t32_d(&a, lp);
+    } else {
+        t32_d(&a, 0);
+        p = (lp >> 16) ? t32_ptr((const void *)lp, n ? n : t32_slen((const char *)lp) + 1) : lp;
+        t32_d(&a, p);
+    }
+    t32_w(&a, n);
+    t32_w(&a, x);
+    t32_w(&a, y);
+    t32_w(&a, w);
+    t32_w(&a, h);
+    r = t32_call(f, &a) & 0xFFFFu;
+    if (!proc && (lp >> 16))
+        t32_free(p);
+    gray_proc = prev;
+    return r;
+}
+
+/* ---- timers: a TIMERPROC's stub, once for each procedure ---- */
+
+static u32 tp32[32], tp16[32], ntp;
+
+static u32 timer_stub(u32 proc)
+{
+    u32 i;
+    for (i = 0; i < ntp; i++)
+        if (tp32[i] == proc)
+            return tp16[i];
+    /* (HWND, UINT, UINT, DWORD) as a window procedure's words */
+    i = t32_cb(proc, 5, T32_CB_WNDPROC);
+    if (i && ntp < 32) {
+        tp32[ntp] = proc;
+        tp16[ntp++] = i;
+    }
+    return i;
+}
+
+u32 __stdcall SetTimer(u32 hwnd, u32 id, u32 ms, u32 proc)
+{
+    T16ARGS a;
+    USER16(f, "SETTIMER");
+    a.n = 0;
+    t32_w(&a, hwnd);
+    t32_w(&a, id);
+    t32_w(&a, ms > 0xFFFFu ? 0xFFFFu : ms);
+    t32_d(&a, proc ? timer_stub(proc) : 0);
+    return t32_call(f, &a) & 0xFFFFu;
+}
+
+u32 __stdcall KillTimer(u32 hwnd, u32 id)
+{
+    T16ARGS a;
+    USER16(f, "KILLTIMER");
+    a.n = 0;
+    t32_w(&a, hwnd);
+    t32_w(&a, id);
+    return t32_call(f, &a) & 0xFFFFu;
+}
+
+/* ---- hooks ---- */
+
+typedef struct {
+    u32 used, type, proc32, stub16, hhook;
+    u32 lp16, lp32;                     /* the hook call in progress */
+    u8 tmp[32];
+} HOOK;
+static HOOK hooks[16];
+
+#pragma pack(push, 1)
+typedef struct { u32 lParam; u16 wParam, message, hwnd; } CWPSTRUCT16;
+typedef struct { POINT16 pt; u16 hwnd, wHitTestCode; u32 dwExtraInfo; } MOUSEHOOK16;
+#pragma pack(pop)
+
+/* (int code, WPARAM, LPARAM): the hook's index, code, wParam, lParam's words */
+static u32 __stdcall hook_in(u32 idx, u32 code, u32 wp, u32 hi, u32 lo)
+{
+    HOOK *h = &hooks[idx];
+    u32 lp = lo | (hi << 16), lp32 = lp, r, plp16 = h->lp16, plp32 = h->lp32;
+    void *flat = lp ? (void *)t32_flat(lp) : 0;
+    switch (h->type) {
+    case (u32)-1:                       /* WH_MSGFILTER */
+    case 3:                             /* WH_GETMESSAGE */
+    case 6:                             /* WH_SYSMSGFILTER */
+        if (flat) {
+            t32_msg_out((u32)h->tmp, (const MSG16 *)flat);
+            lp32 = (u32)h->tmp;
+        }
+        break;
+    case 4:                             /* WH_CALLWNDPROC */
+        if (flat) {
+            const CWPSTRUCT16 *s = (const CWPSTRUCT16 *)flat;
+            u32 *d = (u32 *)h->tmp;
+            d[0] = s->lParam; d[1] = s->wParam; d[2] = s->message; d[3] = s->hwnd;
+            lp32 = (u32)d;
+        }
+        break;
+    case 7:                             /* WH_MOUSE */
+        if (flat) {
+            const MOUSEHOOK16 *s = (const MOUSEHOOK16 *)flat;
+            u32 *d = (u32 *)h->tmp;
+            d[0] = (u32)(s32)s->pt.x; d[1] = (u32)(s32)s->pt.y;
+            d[2] = s->hwnd; d[3] = s->wHitTestCode; d[4] = s->dwExtraInfo;
+            lp32 = (u32)d;
+        }
+        break;
+    case 2:                             /* WH_KEYBOARD */
+        break;
+    default:                            /* (UNVERIFIED: the others' structures) */
+        lp32 = (u32)flat;
+        break;
+    }
+    h->lp16 = lp;
+    h->lp32 = lp32;
+    r = ((ENUM3)h->proc32)((u32)(s32)(s16)code, wp, lp32);
+    if (flat && (h->type == 3 || h->type == (u32)-1 || h->type == 6)) {
+        MSG16 m;
+        t32_msg_in(&m, (u32)h->tmp);
+        *(MSG16 *)flat = m;             /* WH_GETMESSAGE may change it */
+    }
+    h->lp16 = plp16;
+    h->lp32 = plp32;
+    return r;
+}
+
+u32 __stdcall SetWindowsHookExA(u32 type, u32 proc, u32 hmod, u32 tid)
+{
+    static u32 gt;
+    T16ARGS a;
+    u32 i, task = 0, r;
+    USER16(f, "SETWINDOWSHOOKEX");
+    (void)hmod;
+    if (!proc)
+        return 0;
+    for (i = 0; i < 16 && hooks[i].used; i++)
+        ;
+    if (i == 16)
+        return 0;
+    hooks[i].stub16 = t32_cbx((u32)hook_in, 4, T32_CB_WORDS_DATA, i);
+    if (!hooks[i].stub16)
+        return 0;
+    if (tid) {
+        if (!gt)
+            gt = t32_proc("KERNEL", "GETCURRENTTASK");
+        a.n = 0;
+        task = t32_call(gt, &a) & 0xFFFFu;
+    }
+    a.n = 0;
+    t32_w(&a, type);
+    t32_d(&a, hooks[i].stub16);
+    t32_w(&a, t32_inst16());
+    t32_w(&a, task);
+    r = t32_call(f, &a);
+    if (!r)
+        return 0;
+    hooks[i].used = 1;
+    hooks[i].type = type;
+    hooks[i].proc32 = proc;
+    hooks[i].hhook = r;
+    hooks[i].lp16 = hooks[i].lp32 = 0;
+    return r;
+}
+
+u32 __stdcall SetWindowsHookA(u32 type, u32 proc)
+{
+    return SetWindowsHookExA(type, proc, 0, GetCurrentThreadId());
+}
+
+u32 __stdcall UnhookWindowsHookEx(u32 hhook)
+{
+    T16ARGS a;
+    u32 i, r;
+    USER16(f, "UNHOOKWINDOWSHOOKEX");
+    a.n = 0;
+    t32_d(&a, hhook);
+    r = t32_call(f, &a) & 0xFFFFu;
+    for (i = 0; i < 16; i++)
+        if (hooks[i].used && hooks[i].hhook == hhook)
+            hooks[i].used = 0;
+    return r;
+}
+
+u32 __stdcall UnhookWindowsHook(u32 type, u32 proc)
+{
+    u32 i;
+    for (i = 0; i < 16; i++)
+        if (hooks[i].used && hooks[i].type == type && hooks[i].proc32 == proc)
+            return UnhookWindowsHookEx(hooks[i].hhook);
+    return 0;
+}
+
+u32 __stdcall CallNextHookEx(u32 hhook, u32 code, u32 wp, u32 lp)
+{
+    T16ARGS a;
+    u32 i;
+    USER16(f, "CALLNEXTHOOKEX");
+    /* the structure the hook got: the 16-bit one, with its changes */
+    for (i = 0; i < 16; i++) {
+        HOOK *h = &hooks[i];
+        if (h->used && h->hhook == hhook && h->lp32 == lp && h->lp16) {
+            if (h->type == 3 || h->type == (u32)-1 || h->type == 6)
+                t32_msg_in((MSG16 *)t32_flat(h->lp16), lp);
+            lp = h->lp16;
+            break;
+        }
+    }
+    a.n = 0;
+    t32_d(&a, hhook);
+    t32_w(&a, code);
+    t32_w(&a, wp);
+    t32_d(&a, lp);
+    return t32_call(f, &a);
+}
+
+/* ---- dialog values, message boxes ---- */
+
+u32 __stdcall GetDlgItemInt(u32 hdlg, u32 id, u32 *ok, u32 sgn)
+{
+    T16ARGS a;
+    s16 t = 0;
+    u32 p = 0, r;
+    USER16(f, "GETDLGITEMINT");
+    if (ok)
+        p = t32_ptr(&t, 2);
+    a.n = 0;
+    t32_w(&a, hdlg);
+    t32_w(&a, id);
+    t32_d(&a, p);
+    t32_w(&a, sgn);
+    r = t32_call(f, &a) & 0xFFFFu;
+    if (ok) {
+        *ok = t;
+        t32_free(p);
+    }
+    return sgn ? (u32)(s32)(s16)r : r;
+}
+
+u32 __stdcall MessageBoxA(u32 hwnd, const char *text, const char *cap, u32 type)
+{
+    T16ARGS a;
     u32 t16, c16, r;
-    PROC16(f, "MESSAGEBOX");
-    if (!helpers())
-        return 0;
-    t16 = str16(text);
-    c16 = str16(cap);
+    USER16(f, "MESSAGEBOX");
+    t16 = t32_str(text);
+    c16 = t32_str(cap);
     a.n = 0;
-    aw(&a, (u32)hw);
-    ad(&a, t16);
-    ad(&a, c16);
-    aw(&a, type);
-    r = call(f, &a) & 0xFFFFu;
-    unptr(t16, text);
-    unptr(c16, cap);
-    return (int)r;
+    t32_w(&a, hwnd);
+    t32_d(&a, t16);
+    t32_d(&a, c16);
+    t32_w(&a, type);
+    r = t32_call(f, &a) & 0xFFFFu;
+    t32_unstr(t16, text);
+    t32_unstr(c16, cap);
+    return r;
 }
 
-BOOL WINAPI user32_entry(HINSTANCE hi, DWORD reason, LPVOID res)
+u32 __stdcall MessageBoxExA(u32 hwnd, const char *text, const char *cap, u32 type, u32 lang)
+{
+    (void)lang;
+    return MessageBoxA(hwnd, text, cap, type);
+}
+
+/* ---- menus: an item is a string unless MF_BITMAP (4) or MF_OWNERDRAW
+   (100h) ---- */
+
+static u32 item16(u32 flags, u32 item)
+{
+    if (flags & 0x104u)
+        return item;
+    return t32_str((const char *)item);
+}
+
+static void item16_done(u32 flags, u32 item, u32 p)
+{
+    if (!(flags & 0x104u))
+        t32_unstr(p, (const char *)item);
+}
+
+u32 __stdcall AppendMenuA(u32 menu, u32 flags, u32 id, u32 item)
+{
+    T16ARGS a;
+    u32 p = item16(flags, item), r;
+    USER16(f, "APPENDMENU");
+    a.n = 0;
+    t32_w(&a, menu);
+    t32_w(&a, flags);
+    t32_w(&a, id);
+    t32_d(&a, p);
+    r = t32_call(f, &a) & 0xFFFFu;
+    item16_done(flags, item, p);
+    return r;
+}
+
+static u32 menu5(const char *name, u32 *cache, u32 menu, u32 pos, u32 flags, u32 id, u32 item)
+{
+    T16ARGS a;
+    u32 p = item16(flags, item), r;
+    if (!*cache)
+        *cache = t32_proc("USER", name);
+    a.n = 0;
+    t32_w(&a, menu);
+    t32_w(&a, pos);
+    t32_w(&a, flags);
+    t32_w(&a, id);
+    t32_d(&a, p);
+    r = t32_call(*cache, &a) & 0xFFFFu;
+    item16_done(flags, item, p);
+    return r;
+}
+
+u32 __stdcall InsertMenuA(u32 menu, u32 pos, u32 flags, u32 id, u32 item)
+{
+    static u32 f;
+    return menu5("INSERTMENU", &f, menu, pos, flags, id, item);
+}
+
+u32 __stdcall ModifyMenuA(u32 menu, u32 pos, u32 flags, u32 id, u32 item)
+{
+    static u32 f;
+    return menu5("MODIFYMENU", &f, menu, pos, flags, id, item);
+}
+
+u32 __stdcall ChangeMenuA(u32 menu, u32 cmd, u32 item, u32 cmdins, u32 flags)
+{
+    T16ARGS a;
+    u32 p = item16(flags, item), r;
+    USER16(f, "CHANGEMENU");
+    a.n = 0;
+    t32_w(&a, menu);
+    t32_w(&a, cmd);
+    t32_d(&a, p);
+    t32_w(&a, cmdins);
+    t32_w(&a, flags);
+    r = t32_call(f, &a) & 0xFFFFu;
+    item16_done(flags, item, p);
+    return r;
+}
+
+/* ---- keyboard ---- */
+
+u32 __stdcall ToAscii(u32 vk, u32 scan, const u8 *ks, u16 *out, u32 flags)
+{
+    T16ARGS a;
+    u32 t = 0, pk, po, r;
+    static u32 f;
+    if (!f)
+        f = t32_proc("KEYBOARD", "TOASCII");
+    pk = t32_ptr(ks, 256);
+    po = t32_ptr(&t, 4);
+    a.n = 0;
+    t32_w(&a, vk);
+    t32_w(&a, scan);
+    t32_d(&a, pk);
+    t32_d(&a, po);
+    t32_w(&a, flags);
+    r = (u32)(s32)(s16)t32_call(f, &a);
+    t32_free(pk);
+    t32_free(po);
+    if (out)
+        *out = (u16)t;
+    return r;
+}
+
+/* ---- scroll bars: SCROLLINFO from the range and the position ---- */
+
+u32 __stdcall GetScrollRange(u32, u32, s32 *, s32 *);
+u32 __stdcall GetScrollPos(u32, u32);
+u32 __stdcall SetScrollRange(u32, u32, u32, u32, u32);
+u32 __stdcall SetScrollPos(u32, u32, u32, u32);
+
+u32 __stdcall GetScrollInfo(u32 hwnd, u32 bar, u32 *si)
+{
+    if (!si)
+        return 0;
+    if (si[1] & 1)                      /* SIF_RANGE */
+        GetScrollRange(hwnd, bar, (s32 *)&si[2], (s32 *)&si[3]);
+    if (si[1] & 2)                      /* SIF_PAGE */
+        si[4] = 0;
+    if (si[1] & 0x14)                   /* SIF_POS, SIF_TRACKPOS */
+        si[5] = si[6] = GetScrollPos(hwnd, bar);
+    return 1;
+}
+
+u32 __stdcall SetScrollInfo(u32 hwnd, u32 bar, const u32 *si, u32 redraw)
+{
+    if (!si)
+        return 0;
+    if (si[1] & 1)
+        SetScrollRange(hwnd, bar, si[2], si[3], (si[1] & 4) ? 0 : redraw);
+    if (si[1] & 4)
+        SetScrollPos(hwnd, bar, si[5], redraw);
+    return GetScrollPos(hwnd, bar);
+}
+
+/* ---- the clipboard: memory formats' blocks copied between KERNEL32's
+   and 16-bit global memory; GDI formats' handles as they are ---- */
+
+u32 __stdcall GlobalAlloc(u32, u32);
+void *__stdcall GlobalLock(u32);
+u32 __stdcall GlobalUnlock(u32);
+u32 __stdcall GlobalSize(u32);
+u32 __stdcall GlobalFree(u32);
+
+static int mem_format(u32 fmt)
+{
+    /* CF_BITMAP 2, CF_METAFILEPICT 3, CF_PALETTE 9, CF_DSPBITMAP 82h,
+       CF_DSPMETAFILEPICT 83h: handles */
+    return fmt != 2 && fmt != 3 && fmt != 9 && fmt != 0x82 && fmt != 0x83 &&
+           !(fmt >= 0x300 && fmt <= 0x3FF);     /* CF_GDIOBJFIRST.. */
+}
+
+static u32 kern16(const char *name, u32 *cache)
+{
+    if (!*cache)
+        *cache = t32_proc("KERNEL", name);
+    return *cache;
+}
+
+u32 __stdcall SetClipboardData(u32 fmt, u32 h)
+{
+    T16ARGS a;
+    u32 h16 = h;
+    USER16(f, "SETCLIPBOARDDATA");
+    if (h && mem_format(fmt)) {
+        void *p = GlobalLock(h);
+        h16 = p ? global16_from(p, GlobalSize(h)) : 0;
+        GlobalUnlock(h);
+        if (!h16)
+            return 0;
+    }
+    a.n = 0;
+    t32_w(&a, fmt);
+    t32_w(&a, h16);
+    return (t32_call(f, &a) & 0xFFFFu) ? h : 0;
+}
+
+static u32 clip_copy[16];
+
+u32 __stdcall GetClipboardData(u32 fmt)
+{
+    static u32 gl, gu, gs;
+    T16ARGS a;
+    u32 h16, p16, n, h;
+    void *d;
+    USER16(f, "GETCLIPBOARDDATA");
+    a.n = 0;
+    t32_w(&a, fmt);
+    h16 = t32_call(f, &a) & 0xFFFFu;
+    if (!h16 || !mem_format(fmt))
+        return h16;
+    a.n = 0;
+    t32_w(&a, h16);
+    n = t32_call(kern16("GLOBALSIZE", &gs), &a);
+    a.n = 0;
+    t32_w(&a, h16);
+    p16 = t32_call(kern16("GLOBALLOCK", &gl), &a);
+    if (!p16)
+        return 0;
+    h = GlobalAlloc(0x2042, n);         /* GMEM_MOVEABLE | GMEM_DDESHARE | GMEM_ZEROINIT */
+    d = h ? GlobalLock(h) : 0;
+    if (d)
+        t32_copy(d, (const void *)t32_flat(p16), n);
+    if (h)
+        GlobalUnlock(h);
+    a.n = 0;
+    t32_w(&a, h16);
+    t32_call(kern16("GLOBALUNLOCK", &gu), &a);
+    /* the copy, the program's to read until the next one of this format */
+    if (fmt < 16) {
+        if (clip_copy[fmt])
+            GlobalFree(clip_copy[fmt]);
+        clip_copy[fmt] = h;
+    }
+    return h;
+}
+
+u32 __stdcall GetPriorityClipboardFormat(const u32 *list, u32 n)
+{
+    u16 *v;
+    T16ARGS a;
+    u32 p, i, r;
+    USER16(f, "GETPRIORITYCLIPBOARDFORMAT");
+    v = (u16 *)t32_alloc(n * 2);
+    if (!v)
+        return 0;
+    for (i = 0; i < n; i++)
+        v[i] = (u16)list[i];
+    p = t32_ptr(v, n * 2);
+    a.n = 0;
+    t32_d(&a, p);
+    t32_w(&a, n);
+    r = (u32)(s32)(s16)t32_call(f, &a);
+    t32_free(p);
+    t32_mfree(v);
+    return r;
+}
+
+/* ---- system ---- */
+
+u32 __stdcall GetSysColor(u32);
+
+u32 __stdcall GetSysColorBrush(u32 i)
+{
+    static u32 br[32], f;
+    T16ARGS a;
+    if (i >= 32)
+        return 0;
+    if (!br[i]) {
+        if (!f)
+            f = t32_proc("GDI", "CREATESOLIDBRUSH");
+        a.n = 0;
+        t32_d(&a, GetSysColor(i));
+        br[i] = t32_call(f, &a) & 0xFFFFu;
+    }
+    return br[i];
+}
+
+u32 __stdcall SetSysColors(u32 n, const s32 *idx, const u32 *colors)
+{
+    s16 *v;
+    T16ARGS a;
+    u32 pi, pc, i;
+    USER16(f, "SETSYSCOLORS");
+    v = (s16 *)t32_alloc(n * 2);
+    if (!v)
+        return 0;
+    for (i = 0; i < n; i++)
+        v[i] = (s16)idx[i];
+    pi = t32_ptr(v, n * 2);
+    pc = t32_ptr(colors, n * 4);
+    a.n = 0;
+    t32_w(&a, n);
+    t32_d(&a, pi);
+    t32_d(&a, pc);
+    t32_call(f, &a);
+    t32_free(pi);
+    t32_free(pc);
+    t32_mfree(v);
+    return 1;
+}
+
+u32 __stdcall GetSystemMetrics(u32);
+void lf32_from16(u32 *d32, const void *s16);    /* misc.c */
+
+u32 __stdcall SystemParametersInfoA(u32 action, u32 ui, u32 pv, u32 ini)
+{
+    T16ARGS a;
+    u32 p = 0, r, i, nints = 0;
+    s16 t[3];
+    u8 lf[50];
+    USER16(f, "SYSTEMPARAMETERSINFO");
+    switch (action) {
+    case 1: case 5: case 10: case 14: case 16: case 18: case 25: case 27: case 35:
+        /* SPI_GET*: an int */
+        nints = 1;
+        break;
+    case 13: case 24:                   /* SPI_ICON*SPACING: an int out if pv */
+        nints = pv ? 1 : 0;
+        break;
+    case 3:                             /* SPI_GETMOUSE: three */
+        nints = 3;
+        break;
+    case 20: case 21:                   /* SPI_SETDESKWALLPAPER, SPI_SETDESKPATTERN */
+        p = t32_str((const char *)pv);
+        break;
+    case 31:                            /* SPI_GETICONTITLELOGFONT */
+        p = t32_ptr(lf, sizeof lf);
+        break;
+    case 48:                            /* SPI_GETWORKAREA: no such in 3.1, the screen */
+        if (!pv)
+            return 0;
+        ((s32 *)pv)[0] = ((s32 *)pv)[1] = 0;
+        ((s32 *)pv)[2] = GetSystemMetrics(0);
+        ((s32 *)pv)[3] = GetSystemMetrics(1);
+        return 1;
+    case 4:                             /* SPI_SETMOUSE: three ints in */
+        if (pv) {
+            for (i = 0; i < 3; i++)
+                t[i] = (s16)((s32 *)pv)[i];
+            p = t32_ptr(t, sizeof t);
+        }
+        break;
+    default:
+        if (pv >> 16)
+            p = t32_ptr((const void *)pv, 64);  /* (UNVERIFIED) */
+        else
+            p = pv;
+        break;
+    }
+    if (nints && pv)
+        p = t32_ptr(t, sizeof t);
+    a.n = 0;
+    t32_w(&a, action);
+    t32_w(&a, ui);
+    t32_d(&a, p);
+    t32_w(&a, ini);
+    r = t32_call(f, &a) & 0xFFFFu;
+    if (nints && pv)
+        for (i = 0; i < nints; i++)
+            ((s32 *)pv)[i] = t[i];
+    if (action == 31 && pv)
+        lf32_from16((u32 *)pv, lf);
+    if (action == 20 || action == 21)
+        t32_unstr(p, (const char *)pv);
+    else if (p && p != pv)
+        t32_free(p);
+    return r;
+}
+
+u32 __stdcall ExitWindowsEx(u32 flags, u32 reserved)
+{
+    T16ARGS a;
+    USER16(f, "EXITWINDOWS");
+    (void)reserved;
+    a.n = 0;
+    t32_d(&a, (flags & 2) ? 0x43u : 0);  /* EWX_REBOOT: EW_REBOOTSYSTEM */
+    t32_w(&a, 0);
+    return t32_call(f, &a) & 0xFFFFu;
+}
+
+u32 __stdcall WinHelpA(u32 hwnd, const char *file, u32 cmd, u32 data)
+{
+    T16ARGS a;
+    u32 f16, d16 = data, r;
+    s16 hw[8];
+    USER16(f, "WINHELP");
+    f16 = t32_str(file);
+    if ((cmd == 0x101 || cmd == 0x102 || cmd == 0x105) && (data >> 16))
+        d16 = t32_str((const char *)data);      /* HELP_KEY, _COMMAND, _PARTIALKEY */
+    else if (cmd == 0x201 && data)                /* HELP_MULTIKEY */
+        d16 = t32_ptr((const void *)data, *(const u32 *)data);
+    else if (cmd == 0x203 && data) {             /* HELP_SETWINPOS: HELPWININFO */
+        const s32 *s = (const s32 *)data;
+        u32 i;
+        for (i = 0; i < 6; i++)
+            hw[i] = (s16)s[i];
+        hw[0] = 14;
+        ((u8 *)hw)[12] = ((const u8 *)&s[6])[0];
+        ((u8 *)hw)[13] = ((const u8 *)&s[6])[1];
+        d16 = t32_ptr(hw, 14);
+    }
+    a.n = 0;
+    t32_w(&a, hwnd);
+    t32_d(&a, f16);
+    t32_w(&a, cmd);
+    t32_d(&a, d16);
+    r = t32_call(f, &a) & 0xFFFFu;
+    t32_unstr(f16, file);
+    if (d16 != data)
+        t32_free(d16);
+    return r;
+}
+
+/* ---- the DLL's entry ---- */
+
+u32 __stdcall user32_entry(u32 hi, u32 reason, u32 res)
 {
     (void)hi, (void)res;
-    if (reason == DLL_PROCESS_ATTACH)
-        return helpers();
-    return TRUE;
+    if (reason == 1)                    /* DLL_PROCESS_ATTACH */
+        return t32_init();
+    return 1;
 }

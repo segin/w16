@@ -311,6 +311,7 @@ DWORD W32S16API op_fssel(DWORD base, DWORD size)
     return sel_over(base, size > 0xFFFFUL ? 0xFFFFu : (WORD)size);
 }
 
+#ifdef W32S16_TRACE
 static void dbg_hex(const char *what, DWORD v)
 {
     char b[40];
@@ -326,6 +327,7 @@ static void dbg_hex(const char *what, DWORD v)
     b[i] = 0;
     OutputDebugString(b);
 }
+#endif
 
 /* a 16-bit module's procedure: by name, or by ordinal (a "name" below
    10000h) */
@@ -345,12 +347,40 @@ DWORD W32S16API op_getproc16(DWORD module, DWORD name)
 
 /* a 16:16 pointer over a Win32 buffer (its own selector; op_freeptr16
    gives it back) */
+/* DPMI 0000h: CX consecutive descriptors (0: none) */
+extern WORD dpmi_alloc_desc(WORD n);
+#pragma aux dpmi_alloc_desc = \
+    "xor ax, ax" "int 31h" "sbb dx, dx" "not dx" "and ax, dx" \
+    parm [cx] value [ax] modify [dx];
+
+/* 64 KB and over: tiled selectors, each the next 64 KB, 8 apart (KERNEL's
+   __AHINCR), the first one's limit the whole buffer's, as a huge global
+   block's are (DIB bits for SetDIBits and StretchDIBits) */
+static WORD sel_huge(DWORD w32, DWORD len)
+{
+    WORD n = (WORD)((len + 0xFFFFUL) >> 16), i, s;
+    DWORD lin = W32S_W32_TO_LIN(w32);
+    s = dpmi_alloc_desc(n);
+    if (!s)
+        return 0;
+    for (i = 0; i < n; i++) {
+        WORD t = s + (i << 3);
+        DWORD off = (DWORD)i << 16;
+        SetSelectorBase(t, lin + off);
+        SetSelectorLimit(t, len - off - 1);
+    }
+    return s;
+}
+
 DWORD W32S16API op_ptr16(DWORD w32, DWORD len)
 {
     WORD s;
     if (!w32)
         return 0;
-    s = sel_over(w32, len > 0xFFFFUL ? 0xFFFFu : (len ? (WORD)len : 1u));
+    if (len >= 0x10000UL)
+        s = sel_huge(w32, len);
+    else
+        s = sel_over(w32, len ? (WORD)len : 1u);
     return s ? MAKELONG(0, s) : 0;
 }
 
@@ -365,20 +395,97 @@ DWORD W32S16API op_freeptr16(DWORD p)
         dbg_hex("W32S16  w1 ", d[1]);
     }
 #endif
-    if (HIWORD(p))
-        FreeSelector(HIWORD(p));
+    if (HIWORD(p)) {
+        DWORD lim = GetSelectorLimit(HIWORD(p));
+        WORD n = lim > 0xFFFFUL ? (WORD)((lim >> 16) + 1) : 1u, i;
+        for (i = 0; i < n; i++)
+            FreeSelector(HIWORD(p) + (i << 3));
+    }
     return 0;
 }
 
 /* a 16-bit procedure that calls a Win32 one (thunk.c: W32S_CB_WNDPROC
    for window procedures, W32S_CB_WORDS for others) */
-DWORD W32S16API op_cb16(DWORD target32, DWORD nwords, DWORD mode)
+DWORD W32S16API op_cb16(DWORD target32, DWORD nwords, DWORD mode, DWORD data)
 {
-    DWORD r = (DWORD)thunk_cb16_alloc(target32, (WORD)nwords, (WORD)mode, 0);
+    DWORD r;
+    cb16_next_data = data;
+    r = (DWORD)thunk_cb16_alloc(target32, (WORD)nwords, (WORD)mode, 0);
+#ifdef W32S16_TRACE
     dbg_hex("W32S16 cb16 ", r);
-    dbg_hex("W32S16 cs ", w32s_cur_cs());
-    dbg_hex("W32S16 ss ", w32s_cur_ss());
+#endif
     return r;
+}
+
+/* a DOS call for KERNEL32 (W32SKRNL's struct w16_dosreq): the registers,
+   and up to two Win32 buffers of up to 512 bytes copied in and back:
+   mode 1 DS:DX the first, 2 DS:SI the first, 4 ES:DI the second, 8 the
+   DTA the second for the call (FindFirst, FindNext). CF back. */
+typedef struct {
+    WORD ax, bx, cx, dx, si, di, flags, mode;
+    DWORD buf1, len1, buf2, len2;
+} DOSREQ;
+static char dosb1[512], dosb2[512];
+
+DWORD W32S16API op_dos(DWORD req)
+{
+    DOSREQ q;
+    W32S_DOSREGS r, t;
+    WORD l1, l2;
+    DWORD odta = 0;
+    int cf;
+    w32s_flat_read(w32s_flat_ds, req, (void FAR *)&q, sizeof q);
+    l1 = q.len1 > 512 ? 512 : (WORD)q.len1;
+    l2 = q.len2 > 512 ? 512 : (WORD)q.len2;
+    if (q.buf1 && l1)
+        w32s_flat_read(w32s_flat_ds, q.buf1, (void FAR *)dosb1, l1);
+    if (q.buf2 && l2)
+        w32s_flat_read(w32s_flat_ds, q.buf2, (void FAR *)dosb2, l2);
+    if (q.mode & 8) {
+        w32s_zero(&t, sizeof t);
+        t.ax = 0x2F00;                  /* the DTA now */
+        w32s_int21(&t);
+        odta = MAKELONG(t.bx, t.es);
+        w32s_zero(&t, sizeof t);
+        t.ax = 0x1A00;
+        t.ds = SELECTOROF((char FAR *)dosb2);
+        t.dx = OFFSETOF((char FAR *)dosb2);
+        w32s_int21(&t);
+    }
+    w32s_zero(&r, sizeof r);
+    r.ax = q.ax; r.bx = q.bx; r.cx = q.cx; r.dx = q.dx; r.si = q.si; r.di = q.di;
+    r.ds = SELECTOROF((char FAR *)dosb1);
+    r.es = SELECTOROF((char FAR *)dosb2);
+    if (q.mode & 1)
+        r.dx = OFFSETOF((char FAR *)dosb1);
+    if (q.mode & 2)
+        r.si = OFFSETOF((char FAR *)dosb1);
+    if (q.mode & 4)
+        r.di = OFFSETOF((char FAR *)dosb2);
+    cf = w32s_int21(&r);
+    if (q.mode & 8) {
+        w32s_zero(&t, sizeof t);
+        t.ax = 0x1A00;
+        t.ds = HIWORD(odta);
+        t.dx = LOWORD(odta);
+        w32s_int21(&t);
+    }
+    if (q.buf1 && l1)
+        w32s_flat_write(w32s_flat_ds, q.buf1, (const void FAR *)dosb1, l1);
+    if (q.buf2 && l2)
+        w32s_flat_write(w32s_flat_ds, q.buf2, (const void FAR *)dosb2, l2);
+    q.ax = r.ax; q.bx = r.bx; q.cx = r.cx; q.dx = r.dx; q.si = r.si; q.di = r.di;
+    q.flags = r.flags;
+    w32s_flat_write(w32s_flat_ds, req, (const void FAR *)&q, sizeof q);
+    return (DWORD)cf;
+}
+
+/* a 16:16 pointer's Win32 address (0: none) */
+DWORD W32S16API op_flat16(DWORD p16)
+{
+    if (!HIWORD(p16))
+        return 0;
+    return W32S_LIN_TO_W32(GetSelectorBase(HIWORD(p16)) + LOWORD(p16));
 }
 
 /* the program's FS, for the 32-bit code that 16-bit code calls back */
@@ -396,7 +503,8 @@ static FARPROC const ops[] = {
     (FARPROC)op_windir, (FARPROC)op_sysdir, (FARPROC)op_curdir, (FARPROC)op_setdir,
     (FARPROC)op_yield, (FARPROC)op_debugstr, (FARPROC)op_fatal, (FARPROC)op_regdll,
     (FARPROC)op_unregdll, (FARPROC)op_fssel, (FARPROC)op_getproc16, (FARPROC)op_ptr16,
-    (FARPROC)op_freeptr16, (FARPROC)op_cb16, (FARPROC)op_setfs
+    (FARPROC)op_freeptr16, (FARPROC)op_cb16, (FARPROC)op_setfs,
+    (FARPROC)op_flat16, (FARPROC)op_dos
 };
 
 /* ---- the boot block (W32SKRNL's struct w32s_boot_info) ---- */
@@ -498,8 +606,6 @@ void __cdecl __far __loadds w32s16_task(WORD hinst, WORD pdb, LPSTR cmd, WORD sh
             *result = 11;               /* (ERROR_BAD_FORMAT) */
         goto out;
     }
-    dbg_hex("W32S16 task cs ", w32s_cur_cs());
-    dbg_hex("W32S16 flat ", MAKELONG(g_info.flat_ds, g_info.flat_cs));
     init = krnl_export("W32S_Init");
     run = krnl_export("W32S_RunProcess");
     if (!init || !run) {

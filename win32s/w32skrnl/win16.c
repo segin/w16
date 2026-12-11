@@ -196,5 +196,23 @@ void W32API W32S_FreePtr16(u32 p16)
 
 u32 W32API W32S_Callback16(u32 target32, u32 nwords16, u32 mode)
 {
-    return win16_call(W16OP_CB16, 3, target32, nwords16, mode, 0);
+    return win16_call(W16OP_CB16, 4, target32, nwords16, mode, 0);
+}
+
+/* the same, data the Win32 procedure's first argument (modes 2 and 3:
+   WIN32S16's W32S_CB_WNDPROC_DATA, W32S_CB_WORDS_DATA) */
+u32 W32API W32S_Callback16Ex(u32 target32, u32 nwords16, u32 mode, u32 data)
+{
+    return win16_call(W16OP_CB16, 4, target32, nwords16, mode, data);
+}
+
+u32 win16_dos(struct w16_dosreq *q)
+{
+    return win16_call(W16OP_DOS, 1, P(q), 0, 0, 0);
+}
+
+/* a 16:16 pointer's Win32 address */
+u32 W32API W32S_Flat16(u32 p16)
+{
+    return p16 >> 16 ? win16_call(W16OP_FLAT16, 1, p16, 0, 0, 0) : 0;
 }

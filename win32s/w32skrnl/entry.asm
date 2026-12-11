@@ -357,3 +357,67 @@ _w32s_interlocked_xchg:
         mov eax, [esp+8]
         xchg [edx], eax
         ret
+
+%ifdef W32SKRNL_APITRACE
+; ---- the API trace (W32SKRNL_APITRACE builds): each import of the program
+; goes through a stub "push index; jmp _w32s_api_trace_common", which logs
+; the call (w32s_api_log), puts _w32s_api_ret in the caller's return
+; address's place (the caller's kept on a shadow stack) and goes on to the
+; function; _w32s_api_ret logs the result (w32s_api_logret) and returns to
+; the caller ----
+global _w32s_api_trace_common, _w32s_api_ret
+extern _w32s_api_log, _w32s_api_logret
+extern _w32s_api_targets
+
+segment _DATA
+api_sp      dd 0
+api_jmp     dd 0
+api_shadow  times 256 dd 0
+api_idx     times 256 dd 0
+
+segment _TEXT
+_w32s_api_trace_common:
+        pushfd
+        pushad
+        mov eax, [esp + 36]             ; the index
+        mov edx, [esp + 40]             ; the caller's return address
+        push edx
+        push eax
+        call _w32s_api_log
+        add esp, 8
+        mov ecx, [api_sp]
+        and ecx, 255
+        mov edx, [esp + 40]
+        mov [api_shadow + ecx * 4], edx
+        mov eax, [esp + 36]
+        mov [api_idx + ecx * 4], eax
+        inc dword [api_sp]
+        mov dword [esp + 40], _w32s_api_ret
+        mov eax, [esp + 36]
+        shl eax, 2
+        add eax, [_w32s_api_targets]
+        mov eax, [eax]
+        mov [api_jmp], eax
+        popad
+        popfd
+        lea esp, [esp + 4]              ; the index off
+        jmp [api_jmp]
+
+_w32s_api_ret:
+        pushfd
+        pushad
+        dec dword [api_sp]
+        mov ecx, [api_sp]
+        and ecx, 255
+        push eax
+        push dword [api_idx + ecx * 4]
+        call _w32s_api_logret
+        add esp, 8
+        mov ecx, [api_sp]
+        and ecx, 255
+        mov edx, [api_shadow + ecx * 4]
+        mov [api_jmp], edx
+        popad
+        popfd
+        jmp [api_jmp]
+%endif

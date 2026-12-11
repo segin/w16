@@ -568,6 +568,17 @@ u32 W32API W32S_RunProcess(const struct w32s_proc_params *pp)
     }
 
     p->exe_mod = loader_load_pe(pp->exe_path, 1);
+#ifdef W32SKRNL_TRACE
+    if (!p->exe_mod || !p->exe_mod->entry) {
+        char b[24];
+        u32 e = GetLastError(), i;
+        for (i = 0; i < 8; i++)
+            b[i] = "0123456789ABCDEF"[(e >> (28 - 4 * i)) & 15];
+        b[8] = '\r'; b[9] = '\n'; b[10] = 0;
+        OutputDebugStringA("W32SKRNL program not loaded, error ");
+        OutputDebugStringA(b);
+    }
+#endif
     if (!p->exe_mod || !p->exe_mod->entry) {
         w32s_cur_proc = prev;
         destroy_process_obj(p);
@@ -625,6 +636,17 @@ static void exit_process_work(void)
 
 void W32API ExitProcess(u32 uExitCode)
 {
+#ifdef W32SKRNL_TRACE
+    {
+        char b[24];
+        u32 i;
+        for (i = 0; i < 8; i++)
+            b[i] = "0123456789ABCDEF"[(uExitCode >> (28 - 4 * i)) & 15];
+        b[8] = '\r'; b[9] = '\n'; b[10] = 0;
+        OutputDebugStringA("W32SKRNL ExitProcess ");
+        OutputDebugStringA(b);
+    }
+#endif
     exit_process_work();
     if (w32s_boot.win16 && w32s_boot.win16->exit_task)
         w32s_boot.win16->exit_task(uExitCode);

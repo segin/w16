@@ -1078,7 +1078,8 @@ void __cdecl w32s_api(struct vregs *r)
         const vu32 *sh = (const vu32 *)W32LIN(c->esi);
         vu32 raw = c->edi;
         int why = !m ? 1 : raw && !RD(sh, 6 * 4) ? 4 : !commit(c->edx, c->ecx > raw ? c->ecx : raw, 0x04) ? 2
-                  : raw && !file_read(m->path, sh[5], raw, c->edx) ? 3 : 0;  /* PointerToRawData */
+                  : raw && sh[5] && !file_read(m->path, sh[5], raw, c->edx) ? 3 : 0;
+                                        /* PointerToRawData (0: nothing in the file, zeros) */
         if (why) {
             if (trace_on) {
                 tput("W32S: section not loaded ");

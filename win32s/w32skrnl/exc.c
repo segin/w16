@@ -241,6 +241,73 @@ void __cdecl w32s_exc_dispatch(struct w32s_fault_buf *fb)
 
     build_exc_from_fault(&er, fb);
     build_ctx_from_fault(&ctx, fb);
+#ifdef W32SKRNL_TRACE
+    TR("EXC eip ", ctx.Eip);
+    TR("EXC esp ", ctx.Esp);
+    if (!IsBadReadPtr((const void *)ctx.Esp, 16)) {
+        TR("EXC [esp] ", ((const u32 *)ctx.Esp)[0]);
+        TR("EXC [esp+4] ", ((const u32 *)ctx.Esp)[1]);
+        TR("EXC [esp+8] ", ((const u32 *)ctx.Esp)[2]);
+    }
+    /* where the program's image holds the address it jumped to */
+    if (w32s_cur_proc && w32s_cur_proc->exe_mod) {
+        const u32 *p = (const u32 *)w32s_cur_proc->exe_mod->base;
+        u32 n = w32s_cur_proc->exe_mod->size / 4, i, k = 0;
+        TR("EXC image ", (u32)p);
+        {
+            struct w32_mbi mb;
+            u32 a, hits = 0;
+            for (a = 0x86000000u; a < 0x8C000000u && hits < 12; a += mb.RegionSize) {
+                if (VirtualQuery((const void *)a, &mb, sizeof mb) < sizeof mb || !mb.RegionSize)
+                    break;
+                if (mb.State == 0x1000 && !(a >= 0x88041000u && a < 0x88047000u)) {
+                    const u32 *q = (const u32 *)a;
+                    u32 j;
+                    for (j = 0; j < mb.RegionSize / 4 && hits < 12; j++)
+                        if (q[j] == ctx.Eip) {
+                            TR("EXC found at ", (u32)(q + j));
+                            hits++;
+                        }
+                }
+            }
+        }
+        {
+            struct w32_mbi mb;
+            u32 a;
+            for (a = (u32)p; a < (u32)p + w32s_cur_proc->exe_mod->size; a += mb.RegionSize) {
+                if (VirtualQuery((const void *)a, &mb, sizeof mb) < sizeof mb || !mb.RegionSize)
+                    break;
+                TR("EXC region ", a);
+                TR("EXC  size ", mb.RegionSize);
+                TR("EXC  state ", mb.State);
+                TR("EXC  prot ", mb.Protect);
+            }
+        }
+        TR("EXC ecx ", ctx.Ecx);
+        if (!IsBadReadPtr((const void *)ctx.Ecx, 16)) {
+            TR("EXC [ecx] ", ((const u32 *)ctx.Ecx)[0]);
+            TR("EXC [ecx+4] ", ((const u32 *)ctx.Ecx)[1]);
+        }
+        {
+            const u32 *q = (const u32 *)0x88000000u;
+            u32 j, kk = 0;
+            for (j = 0; j < 0x40000u / 4 && kk < 8; j++)
+                if (!IsBadReadPtr(q + j, 4) && q[j] == ctx.Eip) {
+                    TR("EXC low held at ", (u32)(q + j));
+                    kk++;
+                }
+            q = (const u32 *)ctx.Esp;
+            for (j = 0; j < 64; j++)
+                if (!IsBadReadPtr(q + j, 4))
+                    TR("EXC stk ", q[j]);
+        }
+        for (i = 0; i < n && k < 8; i++)
+            if (!IsBadReadPtr(p + i, 4) && p[i] == ctx.Eip) {
+                TR("EXC held at ", (u32)(p + i));
+                k++;
+            }
+    }
+#endif
     dispatch_exception(&er, &ctx);
 }
 

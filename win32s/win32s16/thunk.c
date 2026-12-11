@@ -233,7 +233,11 @@ typedef struct CB16_SLOT {
     WORD  mode;                         /* W32S_CB_WNDPROC or W32S_CB_WORDS */
     WORD  teb_fs;                       /* optional FS selector (0 = current) */
     DWORD target32;                     /* Win32 target procedure address */
+    DWORD data32;                       /* W32S_CB_*_DATA: the first argument */
 } CB16_SLOT;
+
+/* the data of the next stub thunk_cb16_alloc makes (op_cb16) */
+DWORD cb16_next_data;
 
 typedef struct CB16_CHUNK {
     BYTE stubs[CB16_PER_CHUNK * CB16_STUB_SIZE]; /* executable code at offset 0 */
@@ -306,6 +310,8 @@ FARPROC thunk_cb16_alloc(DWORD target32, WORD nwords16, WORD mode, WORD teb_fs)
     ch->slots[i].mode     = mode;
     ch->slots[i].teb_fs   = teb_fs;
     ch->slots[i].target32 = target32;
+    ch->slots[i].data32   = cb16_next_data;
+    cb16_next_data = 0;
     ch->used++;
 
     /* Emit 11-byte stub:
@@ -420,14 +426,27 @@ DWORD __cdecl __far w32s_cb16_dispatch(void FAR *node, WORD FAR *args, WORD FAR 
     if (!esp32)
         return 0;
 
-    if (slot->mode == W32S_CB_WNDPROC && slot->nwords16 >= 5u) {
+    if ((slot->mode == W32S_CB_WNDPROC || slot->mode == W32S_CB_WNDPROC_DATA) &&
+        slot->nwords16 >= 5u) {
         /* 16-bit Pascal WndProc(HWND, UINT, WPARAM, LPARAM):
-         * args[4]=hwnd, args[3]=msg, args[2]=wParam, args[0..1]=lParam */
-        sbuf[0] = (DWORD)args[4];
-        sbuf[1] = (DWORD)args[3];
-        sbuf[2] = (DWORD)args[2];
-        sbuf[3] = MAKELONG(args[0], args[1]);
-        ndwords = 4u;
+         * args[4]=hwnd, args[3]=msg, args[2]=wParam, args[0..1]=lParam;
+         * with _DATA the slot's data first (USER32's message conversion,
+         * the Win32 procedure its data) */
+        WORD k = 0;
+        if (slot->mode == W32S_CB_WNDPROC_DATA)
+            sbuf[k++] = slot->data32;
+        sbuf[k++] = (DWORD)args[4];
+        sbuf[k++] = (DWORD)args[3];
+        sbuf[k++] = (DWORD)args[2];
+        sbuf[k++] = MAKELONG(args[0], args[1]);
+        ndwords = k;
+    } else if (slot->mode == W32S_CB_WORDS_DATA) {
+        /* the data, then each word zero-extended (up to 15) */
+        WORD i;
+        ndwords = slot->nwords16 > 15u ? 16u : slot->nwords16 + 1u;
+        sbuf[0] = slot->data32;
+        for (i = 1; i < ndwords; i++)
+            sbuf[i] = (DWORD)args[slot->nwords16 - i];
     } else if (slot->nwords16 > 0u) {
         WORD i;
         ndwords = slot->nwords16;

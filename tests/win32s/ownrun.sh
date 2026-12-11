@@ -1,7 +1,7 @@
 #!/bin/sh
 # A Win32 program on w16's own Win32s under QEMU: w16's install tree
-# (build/w16) with w16's W32SYS.DLL, WIN32S16.DLL, WIN32S.EXE and
-# W32SKRNL.DLL (no file of Microsoft's), the W32S device line, the program
+# (build/w16) with w16's W32SYS.DLL, WIN32S16.DLL, WIN32S.EXE, W32SKRNL.DLL
+# and its Win32 DLLs (USER32, GDI32, SHELL32, ADVAPI32; no file of Microsoft's), the W32S device line, the program
 # started from WIN.INI [windows] run=. Kept in OUTDIR: com1.txt (the VMM's
 # trace, with [w16] vmmtrace=1 the W32S device's too), screen.ppm (the
 # screen at the end), and the files named after the program (in C:\).
@@ -19,7 +19,8 @@ while [ $# -gt 0 ] && [ "$1" != -- ]; do args="$args $1"; shift; done
 [ $# -gt 0 ] && shift
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
-for f in W32SYS.DLL WIN32S16.DLL WIN32S.EXE W32SKRNL.DLL USER32.DLL; do
+own32="W32SKRNL.DLL USER32.DLL GDI32.DLL SHELL32.DLL ADVAPI32.DLL"
+for f in W32SYS.DLL WIN32S16.DLL WIN32S.EXE $own32; do
     [ -f "$root/build/dos/$f" ] || make -C "$root" "build/dos/$f" >/dev/null
 done
 for f in build/hdd/MBR.BIN build/dos/POWEROFF.COM; do
@@ -33,8 +34,8 @@ cp -r "$root/build/w16" "$base/W16"
 chmod -R u+w "$base"
 mkdir -p "$base/W16/SYSTEM/WIN32S"
 cp "$root/build/dos/W32SYS.DLL" "$root/build/dos/WIN32S16.DLL" "$base/W16/SYSTEM/"
-cp "$root/build/dos/WIN32S.EXE" "$root/build/dos/W32SKRNL.DLL" "$root/build/dos/USER32.DLL" \
-    "$base/W16/SYSTEM/WIN32S/"
+cp "$root/build/dos/WIN32S.EXE" "$base/W16/SYSTEM/WIN32S/"
+for f in $own32; do cp "$root/build/dos/$f" "$base/W16/SYSTEM/WIN32S/"; done
 ini() { python3 -I "$root/tests/scripts/iniset.py" "$base/W16/$1" "$2"; }
 ini SYSTEM.INI '386Enh:+device=C:\W16\SYSTEM\WIN32S\W32S.386'
 for kv in ${OWNRUN_SYSINI:-}; do ini SYSTEM.INI "$kv"; done

@@ -4615,32 +4615,112 @@ W32KCFLAGS := -q -bt=nt -mf -zl -s -ecc -3s -ox -wx -we -Iwin32s/w32skrnl $(W32S
 W32KOBJS   := $(B)/win32s/w32skrnl/entry.o $(B)/win32s/w32skrnl/vxd.o \
               $(B)/win32s/w32skrnl/vm.o $(B)/win32s/w32skrnl/heap.o \
               $(B)/win32s/w32skrnl/exc.o $(B)/win32s/w32skrnl/loader.o \
-              $(B)/win32s/w32skrnl/file.o $(B)/win32s/w32skrnl/win16.o
+              $(B)/win32s/w32skrnl/file.o $(B)/win32s/w32skrnl/win16.o \
+              $(B)/win32s/w32skrnl/kernel2.o $(B)/win32s/w32skrnl/gen.o \
+              $(B)/win32s/w32skrnl/thunk32.o
 w32skrnl: $(DOS)/W32SKRNL.DLL
+$(B)/win32s/w32skrnl/gen.c $(B)/win32s/w32skrnl/gen.lnk: win32s/w32skrnl/kernel32.spec tools/mkthunk32.py
+	@mkdir -p $(@D)
+	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< KERNEL32 $(B)/win32s/w32skrnl/gen.c $(B)/win32s/w32skrnl/gen.lnk
+$(B)/win32s/w32skrnl/gen.o: $(B)/win32s/w32skrnl/gen.c win32s/common/thunk32.h
+	$(W32KCC) -q -bt=nt -mf -zl -s -ecc -3s -ox -wx -we -iwin32s/common -fo=$@ $<
+$(B)/win32s/w32skrnl/thunk32.o: win32s/common/thunk32.c win32s/common/thunk32.h
+	@mkdir -p $(@D)
+	$(W32KCC) -q -bt=nt -mf -zl -s -ecc -3s -ox -wx -we -iwin32s/common -dT32_IN_KERNEL $(W32SKRNL_DEFS) -fo=$@ $<
 .PHONY: w32skrnl
 $(B)/win32s/w32skrnl/%.o: win32s/w32skrnl/%.asm
 	@mkdir -p $(@D)
-	$(NASM) -f obj -o $@ $<
+	$(NASM) -f obj $(W32SKRNL_DEFS) -o $@ $<
 $(B)/win32s/w32skrnl/%.o: win32s/w32skrnl/%.c win32s/w32skrnl/w32skrnl.h
 	@mkdir -p $(@D)
 	$(W32KCC) $(W32KCFLAGS) -fo=$@ $<
-$(DOS)/W32SKRNL.DLL: $(W32KOBJS) win32s/w32skrnl/w32skrnl.lnk
+$(DOS)/W32SKRNL.DLL: $(W32KOBJS) win32s/w32skrnl/w32skrnl.lnk $(B)/win32s/w32skrnl/gen.lnk
 	@mkdir -p $(@D)
-	$(WLINK) @win32s/w32skrnl/w32skrnl.lnk name $@ \
+	$(WLINK) @win32s/w32skrnl/w32skrnl.lnk @$(B)/win32s/w32skrnl/gen.lnk name $@ \
 	    option map=$(B)/win32s/w32skrnl/w32skrnl.map \
 	    file { $(W32KOBJS) }
 # USER32.DLL: w16's USER32 for its own Win32s (win32s/user32/;
 # ARCHITECTURE.md 12.23a), 32-bit flat PE DLL, no CRT, thunking to USER
-U32OBJS := $(B)/win32s/user32/user32.o
+# the thunk DLLs' shared part (win32s/common/thunk32.c) and their generated
+# thunks (tools/mkthunk32.py from the .spec)
+THUNK32CC = $(W32KCC) -q -bt=nt -mf -zl -s -ecc -3s -ox -wx -we -iwin32s/common
+U32OBJS := $(B)/win32s/user32/gen.o $(B)/win32s/user32/user32.o $(B)/win32s/user32/msg.o \
+           $(B)/win32s/user32/res.o $(B)/win32s/user32/misc.o $(B)/win32s/user32/dde.o \
+           $(B)/win32s/user32/thunk32.o
 user32: $(DOS)/USER32.DLL
 .PHONY: user32
-$(B)/win32s/user32/%.o: win32s/user32/%.c
+$(B)/win32s/user32/gen.c $(B)/win32s/user32/gen.lnk: win32s/user32/user32.spec tools/mkthunk32.py
 	@mkdir -p $(@D)
-	$(W32KCC) -q -bt=nt -mf -zl -s -ecc -3s -ox -wx -we $(USER32_DEFS) -i=$(WATCOM)/h -i=$(WATCOM)/h/nt -fo=$@ $<
-$(DOS)/USER32.DLL: $(U32OBJS) win32s/user32/user32.lnk
+	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< USER32 $(B)/win32s/user32/gen.c $(B)/win32s/user32/gen.lnk
+$(B)/win32s/user32/gen.o: $(B)/win32s/user32/gen.c win32s/common/thunk32.h
+	$(THUNK32CC) $(USER32_DEFS) -fo=$@ $<
+$(B)/win32s/user32/thunk32.o: win32s/common/thunk32.c win32s/common/thunk32.h
 	@mkdir -p $(@D)
-	$(WLINK) @win32s/user32/user32.lnk name $@ libpath $(WATCOM)/lib386/nt \
-	    option map=$(B)/win32s/user32/user32.map file { $(U32OBJS) }
+	$(THUNK32CC) $(USER32_DEFS) -fo=$@ $<
+$(B)/win32s/user32/%.o: win32s/user32/%.c win32s/user32/user32i.h win32s/common/thunk32.h
+	@mkdir -p $(@D)
+	$(THUNK32CC) $(USER32_DEFS) -fo=$@ $<
+$(DOS)/USER32.DLL: $(U32OBJS) win32s/user32/user32.lnk $(B)/win32s/user32/gen.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @win32s/user32/user32.lnk @$(B)/win32s/user32/gen.lnk name $@ \
+	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/user32/user32.map file { $(U32OBJS) }
+# GDI32.DLL: w16's GDI32 for its own Win32s (win32s/gdi32/; ARCHITECTURE.md 12.23a)
+G32OBJS := $(B)/win32s/gdi32/gen.o $(B)/win32s/gdi32/gdi32.o $(B)/win32s/gdi32/thunk32.o
+gdi32: $(DOS)/GDI32.DLL
+.PHONY: gdi32
+$(B)/win32s/gdi32/gen.c $(B)/win32s/gdi32/gen.lnk: win32s/gdi32/gdi32.spec tools/mkthunk32.py
+	@mkdir -p $(@D)
+	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< GDI32 $(B)/win32s/gdi32/gen.c $(B)/win32s/gdi32/gen.lnk
+$(B)/win32s/gdi32/gen.o: $(B)/win32s/gdi32/gen.c win32s/common/thunk32.h
+	$(THUNK32CC) $(GDI32_DEFS) -fo=$@ $<
+$(B)/win32s/gdi32/thunk32.o: win32s/common/thunk32.c win32s/common/thunk32.h
+	@mkdir -p $(@D)
+	$(THUNK32CC) $(GDI32_DEFS) -fo=$@ $<
+$(B)/win32s/gdi32/%.o: win32s/gdi32/%.c win32s/common/thunk32.h
+	@mkdir -p $(@D)
+	$(THUNK32CC) $(GDI32_DEFS) -fo=$@ $<
+$(DOS)/GDI32.DLL: $(G32OBJS) win32s/gdi32/gdi32.lnk $(B)/win32s/gdi32/gen.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @win32s/gdi32/gdi32.lnk @$(B)/win32s/gdi32/gen.lnk name $@ \
+	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/gdi32/gdi32.map file { $(G32OBJS) }
+# SHELL32.DLL: w16's SHELL32 for its own Win32s (win32s/shell32/; ARCHITECTURE.md 12.23a)
+SHEOBJS := $(B)/win32s/shell32/gen.o $(B)/win32s/shell32/thunk32.o $(B)/win32s/shell32/dllentry.o
+shell32: $(DOS)/SHELL32.DLL
+.PHONY: shell32
+$(B)/win32s/shell32/gen.c $(B)/win32s/shell32/gen.lnk: win32s/shell32/shell32.spec tools/mkthunk32.py
+	@mkdir -p $(@D)
+	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< SHELL32 $(B)/win32s/shell32/gen.c $(B)/win32s/shell32/gen.lnk
+$(B)/win32s/shell32/gen.o: $(B)/win32s/shell32/gen.c win32s/common/thunk32.h
+	$(THUNK32CC) -fo=$@ $<
+$(B)/win32s/shell32/thunk32.o: win32s/common/thunk32.c win32s/common/thunk32.h
+	@mkdir -p $(@D)
+	$(THUNK32CC) -fo=$@ $<
+$(B)/win32s/shell32/%.o: win32s/common/%.c win32s/common/thunk32.h
+	@mkdir -p $(@D)
+	$(THUNK32CC) -fo=$@ $<
+$(DOS)/SHELL32.DLL: $(SHEOBJS) win32s/shell32/shell32.lnk $(B)/win32s/shell32/gen.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @win32s/shell32/shell32.lnk @$(B)/win32s/shell32/gen.lnk name $@ \
+	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/shell32/shell32.map file { $(SHEOBJS) }
+# ADVAPI32.DLL: w16's ADVAPI32 for its own Win32s (win32s/advapi32/; ARCHITECTURE.md 12.23a)
+ADVOBJS := $(B)/win32s/advapi32/gen.o $(B)/win32s/advapi32/thunk32.o $(B)/win32s/advapi32/advapi32.o
+advapi32: $(DOS)/ADVAPI32.DLL
+.PHONY: advapi32
+$(B)/win32s/advapi32/gen.c $(B)/win32s/advapi32/gen.lnk: win32s/advapi32/advapi32.spec tools/mkthunk32.py
+	@mkdir -p $(@D)
+	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< ADVAPI32 $(B)/win32s/advapi32/gen.c $(B)/win32s/advapi32/gen.lnk
+$(B)/win32s/advapi32/gen.o: $(B)/win32s/advapi32/gen.c win32s/common/thunk32.h
+	$(THUNK32CC) -fo=$@ $<
+$(B)/win32s/advapi32/thunk32.o: win32s/common/thunk32.c win32s/common/thunk32.h
+	@mkdir -p $(@D)
+	$(THUNK32CC) -fo=$@ $<
+$(B)/win32s/advapi32/%.o: win32s/advapi32/%.c win32s/common/thunk32.h
+	@mkdir -p $(@D)
+	$(THUNK32CC) -fo=$@ $<
+$(DOS)/ADVAPI32.DLL: $(ADVOBJS) win32s/advapi32/advapi32.lnk $(B)/win32s/advapi32/gen.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @win32s/advapi32/advapi32.lnk @$(B)/win32s/advapi32/gen.lnk name $@ \
+	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/advapi32/advapi32.map file { $(ADVOBJS) }
 # WIN32S16.DLL: w16's Win32s 16-bit support library (win32s/win32s16/;
 # ARCHITECTURE.md 12.23); large model, 386, SS != DS, FS/GS preserved
 W32S16CFLAGS := -q -bt=windows -ml -zu -3 -zfp -zgp -s -zl -ox -wx -we \

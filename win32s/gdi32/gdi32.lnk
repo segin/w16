@@ -1,0 +1,11 @@
+# wlink directives for w16's GDI32.DLL (win32s/gdi32/; ARCHITECTURE.md
+# 12.23a): a 32-bit PE DLL for w16's own Win32s, thunking to 16-bit GDI
+# through W32SKRNL's W32S_* exports; KERNEL32 imported (W32SKRNL). The
+# exports: build/win32s/gdi32/gen.lnk (tools/mkthunk32.py, gdi32.spec).
+format windows nt dll
+runtime windows=3.10
+option quiet
+option caseexact
+option nodefaultlibs
+option start='_gdi32_entry@12'
+library kernel32

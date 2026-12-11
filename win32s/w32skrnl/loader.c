@@ -152,6 +152,9 @@ static int file_exists_open(const char *path, u32 *out_dos_h)
     return 1;
 }
 
+/* the program being loaded (its path), while its imports are resolved */
+static const char *loading_exe;
+
 /* Locate a DLL file along the Win32/Win32s search path:
  * EXE directory, current directory, <sysdir>\WIN32S, <sysdir>, <windir>. */
 static int open_dll_search(const char *name, char *found, u32 cap, u32 *out_dos_h)
@@ -164,8 +167,9 @@ static int open_dll_search(const char *name, char *found, u32 cap, u32 *out_dos_
         return join_path(found, cap, NULL, name, ext) && file_exists_open(found, out_dos_h);
 
     /* 1. Current EXE's directory */
-    if (w32s_cur_proc && w32s_cur_proc->exe_mod && w32s_cur_proc->exe_mod->path) {
-        const char *ep = w32s_cur_proc->exe_mod->path;
+    if (loading_exe ||
+        (w32s_cur_proc && w32s_cur_proc->exe_mod && w32s_cur_proc->exe_mod->path)) {
+        const char *ep = loading_exe ? loading_exe : w32s_cur_proc->exe_mod->path;
         u32 i, cut = 0;
         for (i = 0; ep[i] && i + 1u < sizeof dir; i++) {
             dir[i] = ep[i];
@@ -268,10 +272,79 @@ void loader_init(u32 krnl_base)
 
 /* ---- Import resolution ---- */
 
+#ifdef W32SKRNL_APITRACE
+/* the API trace: a stub for each of the program's imports */
+u32 *w32s_api_targets;
+static const char **api_names;
+static u32 api_n, api_cap;
+void __cdecl w32s_api_trace_common(void);
+
+void __cdecl w32s_api_log(u32 idx, u32 ret)
+{
+    char b[12];
+    u32 i;
+    for (i = 0; i < 8; i++)
+        b[i] = "0123456789ABCDEF"[(ret >> (28 - 4 * i)) & 15];
+    b[8] = ' ';
+    b[9] = 0;
+    OutputDebugStringA("API ");
+    OutputDebugStringA(b);
+    OutputDebugStringA(idx < api_n ? api_names[idx] : "?");
+    OutputDebugStringA("\r\n");
+}
+
+void __cdecl w32s_api_logret(u32 idx, u32 r)
+{
+    char b[12];
+    u32 i;
+    for (i = 0; i < 8; i++)
+        b[i] = "0123456789ABCDEF"[(r >> (28 - 4 * i)) & 15];
+    b[8] = ' ';
+    b[9] = 0;
+    OutputDebugStringA("RET ");
+    OutputDebugStringA(b);
+    OutputDebugStringA(idx < api_n ? api_names[idx] : "?");
+    OutputDebugStringA("\r\n");
+}
+
+static u32 api_trace_stub(u32 fn, const char *name)
+{
+    u8 *st;
+    if (api_n == api_cap) {
+        u32 *t = (u32 *)HeapAlloc(GetProcessHeap(), 0, (api_cap + 256) * 4);
+        const char **n = (const char **)HeapAlloc(GetProcessHeap(), 0, (api_cap + 256) * 4);
+        u32 i;
+        if (!t || !n)
+            return fn;
+        for (i = 0; i < api_n; i++) {
+            t[i] = w32s_api_targets[i];
+            n[i] = api_names[i];
+        }
+        w32s_api_targets = t;
+        api_names = n;
+        api_cap += 256;
+    }
+    st = (u8 *)HeapAlloc(GetProcessHeap(), 0, 10);
+    if (!st)
+        return fn;
+    w32s_api_targets[api_n] = fn;
+    api_names[api_n] = name;
+    st[0] = 0x68;                       /* push index */
+    *(u32 *)(st + 1) = api_n;
+    st[5] = 0xE9;                       /* jmp _w32s_api_trace_common */
+    *(u32 *)(st + 6) = (u32)w32s_api_trace_common - (u32)(st + 10);
+    api_n++;
+    return (u32)st;
+}
+#endif
+
 static int resolve_imports(struct w32_module *m, const struct pe_nt_hdrs *nt)
 {
     u32 imp_rva, imp_sz;
     const struct pe_import_desc *desc;
+#ifdef W32SKRNL_TRACE
+    int missing = 0;
+#endif
 
     if (nt->OptionalHeader.NumberOfRvaAndSizes <= PE_DIR_IMPORT)
         return 1;
@@ -294,6 +367,11 @@ static int resolve_imports(struct w32_module *m, const struct pe_nt_hdrs *nt)
         dll_name = (const char *)(m->base + desc->Name);
         hdep = LoadLibraryA(dll_name);
         if (!hdep) {
+#ifdef W32SKRNL_TRACE
+            OutputDebugStringA("W32SKRNL no DLL ");
+            OutputDebugStringA(dll_name);
+            OutputDebugStringA("\r\n");
+#endif
             SetLastError(ERROR_MOD_NOT_FOUND);
             return 0;
         }
@@ -308,15 +386,63 @@ static int resolve_imports(struct w32_module *m, const struct pe_nt_hdrs *nt)
             else
                 fn = GetProcAddress(hdep, (const char *)(m->base + entry + 2u));
             if (!fn) {
+#ifdef W32SKRNL_TRACE
+                /* every missing import named, then the load fails */
+                OutputDebugStringA("W32SKRNL no import ");
+                OutputDebugStringA(dll_name);
+                OutputDebugStringA(".");
+                if (entry & 0x80000000u) {
+                    char b[8];
+                    u32 o = entry & 0xFFFFu, i;
+                    for (i = 0; i < 4; i++)
+                        b[i] = "0123456789ABCDEF"[(o >> (12 - 4 * i)) & 15];
+                    b[4] = 0;
+                    OutputDebugStringA(b);
+                } else {
+                    OutputDebugStringA((const char *)(m->base + entry + 2u));
+                }
+                OutputDebugStringA("\r\n");
+                missing = 1;
+                lookup++;
+                iat++;
+                continue;
+#else
                 SetLastError(ERROR_PROC_NOT_FOUND);
                 return 0;
+#endif
             }
             *iat = (u32)fn;
+#ifdef W32SKRNL_APITRACE
+            if (loading_exe)
+                *iat = api_trace_stub((u32)fn, (entry & 0x80000000u) ? "(ordinal)"
+                                      : (const char *)(m->base + entry + 2u));
+#endif
+#ifdef W32SKRNL_TRACE
+            if (loading_exe) {
+                char b[12];
+                u32 i, v = (u32)fn;
+                for (i = 0; i < 8; i++)
+                    b[i] = "0123456789ABCDEF"[(v >> (28 - 4 * i)) & 15];
+                b[8] = ' ';
+                b[9] = 0;
+                OutputDebugStringA("IMP ");
+                OutputDebugStringA(b);
+                if (!(entry & 0x80000000u))
+                    OutputDebugStringA((const char *)(m->base + entry + 2u));
+                OutputDebugStringA("\r\n");
+            }
+#endif
             lookup++;
             iat++;
         }
         desc++;
     }
+#ifdef W32SKRNL_TRACE
+    if (missing) {
+        SetLastError(ERROR_PROC_NOT_FOUND);
+        return 0;
+    }
+#endif
     return 1;
 }
 
@@ -462,6 +588,20 @@ struct w32_module *loader_load_pe(const char *path, int is_exe)
                ? (w32_base + nt.OptionalHeader.AddressOfEntryPoint) : 0u;
     m->img_num = next_img_num++;
     m->refcount = 1u;
+#ifdef W32SKRNL_TRACE
+    {
+        char b[12];
+        u32 i;
+        for (i = 0; i < 8; i++)
+            b[i] = "0123456789ABCDEF"[(w32_base >> (28 - 4 * i)) & 15];
+        b[8] = ' ';
+        b[9] = 0;
+        OutputDebugStringA("W32SKRNL module ");
+        OutputDebugStringA(b);
+        OutputDebugStringA(full);
+        OutputDebugStringA("\r\n");
+    }
+#endif
     m->is_dll = !is_exe;
     m->owner_pid = (is_exe && w32s_cur_proc) ? w32s_cur_proc->pid : 0u;
     m->path = sys_strdup(full);
@@ -505,20 +645,53 @@ struct w32_module *loader_load_pe(const char *path, int is_exe)
         if (sec[i].Characteristics & PE_SCN_DISCARDABLE)
             continue;
         vsz = sec[i].VirtualSize ? sec[i].VirtualSize : sec[i].SizeOfRawData;
+#ifdef W32SKRNL_TRACE
+        if (is_exe) {
+            char b[48];
+            u32 v[4], k, j, o = 0;
+            v[0] = sec[i].VirtualAddress; v[1] = sec[i].VirtualSize;
+            v[2] = sec[i].SizeOfRawData; v[3] = sec[i].Characteristics;
+            for (k = 0; k < 4; k++) {
+                for (j = 0; j < 8; j++)
+                    b[o++] = "0123456789ABCDEF"[(v[k] >> (28 - 4 * j)) & 15];
+                b[o++] = ' ';
+            }
+            b[o] = 0;
+            OutputDebugStringA("SEC ");
+            OutputDebugStringA(b);
+            OutputDebugStringA("\r\n");
+        }
+#endif
         if (!vsz && !sec[i].SizeOfRawData)
             continue;
-        if (!vxd_load_section(W32_TO_LIN(w32_base + sec[i].VirtualAddress),
-                              vsz, sec[i].SizeOfRawData, (u32)&sec[i])) {
+        /* uninitialized data (80h, without 40h) and a section with no data in
+           the file are only zero-filled: FreeCell's .bss has a raw size and no
+           file offset (its VirtualSize 0, as its linker left all of them),
+           and got the file's first page, then called through a pointer in it */
+        if (!vxd_load_section(W32_TO_LIN(w32_base + sec[i].VirtualAddress), vsz,
+                              ((sec[i].Characteristics & 0xC0u) == 0x80u ||
+                               !sec[i].PointerToRawData) ? 0 : sec[i].SizeOfRawData,
+                              (u32)&sec[i])) {
             unload_module_obj(m, 0);
             SetLastError(ERROR_BAD_FORMAT);
             return NULL;
         }
     }
 
-    /* Resolve PE imports while sections are still writable (02h committed 04h). */
-    if (!resolve_imports(m, loaded_nt)) {
-        unload_module_obj(m, 0);
-        return NULL;
+    /* Resolve PE imports while sections are still writable (02h committed 04h).
+       A program's DLLs are looked for in its own directory first, before
+       its module is the process's (FreeCell's CARDS.DLL beside it). */
+    {
+        int ok;
+        const char *prev = loading_exe;
+        if (is_exe)
+            loading_exe = full;
+        ok = resolve_imports(m, loaded_nt);
+        loading_exe = prev;
+        if (!ok) {
+            unload_module_obj(m, 0);
+            return NULL;
+        }
     }
 
     /* Apply final PE section protections via W32S.386 function 08h
@@ -548,6 +721,11 @@ struct w32_module *loader_load_pe(const char *path, int is_exe)
             m->hinst16 = w32s_boot.win16->register_dll16(m->name, m->base);
         if (m->entry) {
             if (!w32s_call_dllmain(m->entry, m->base, DLL_PROCESS_ATTACH, 0u)) {
+#ifdef W32SKRNL_TRACE
+                OutputDebugStringA("W32SKRNL DllMain failed: ");
+                OutputDebugStringA(m->name);
+                OutputDebugStringA("\r\n");
+#endif
                 unload_module_obj(m, 0);
                 SetLastError(ERROR_INVALID_FUNCTION);
                 return NULL;
@@ -847,6 +1025,119 @@ u32 W32API FindResourceExA(u32 hModule, const char *lpType, const char *lpName, 
         return 0u;
     }
     return (u32)(rsrc + le->OffsetToData);
+}
+
+/* ---- the resource enumerations: names as ANSI copies, ids as they are ---- */
+
+static const u8 *rsrc_root(u32 base)
+{
+    const struct pe_dos_hdr *dos;
+    const struct pe_nt_hdrs *nt;
+    u32 rva;
+    if (!base)
+        base = GetModuleHandleA(NULL);
+    dos = (const struct pe_dos_hdr *)base;
+    if (!base || dos->e_magic != 0x5A4Du)
+        return NULL;
+    nt = (const struct pe_nt_hdrs *)(base + dos->e_lfanew);
+    if (nt->OptionalHeader.NumberOfRvaAndSizes <= PE_DIR_RESOURCE)
+        return NULL;
+    rva = nt->OptionalHeader.DataDirectory[PE_DIR_RESOURCE].VirtualAddress;
+    return rva ? (const u8 *)(base + rva) : NULL;
+}
+
+/* an entry's name: its id, or its string copied into buf */
+static const char *rsrc_entry_name(const u8 *rsrc, const struct pe_rsrc_entry *e, char *buf)
+{
+    if (e->Name & 0x80000000u) {
+        const u16 *u = (const u16 *)(rsrc + (e->Name & 0x7FFFFFFFu));
+        u16 i, n = u[0] < 255 ? u[0] : 255;
+        for (i = 0; i < n; i++)
+            buf[i] = (char)u[1 + i];
+        buf[n] = 0;
+        return buf;
+    }
+    return (const char *)(u32)(e->Name & 0xFFFFu);
+}
+
+typedef u32 (W32API *ENUMTYPEPROC)(u32, const char *, u32);
+typedef u32 (W32API *ENUMNAMEPROC)(u32, const char *, const char *, u32);
+typedef u32 (W32API *ENUMLANGPROC)(u32, const char *, const char *, u16, u32);
+
+u32 W32API EnumResourceTypesA(u32 hModule, u32 proc, u32 lp)
+{
+    const u8 *rsrc = rsrc_root(hModule);
+    const struct pe_rsrc_dir *d;
+    const struct pe_rsrc_entry *e;
+    u32 i, n;
+    char name[256];
+    if (!rsrc || !proc) {
+        SetLastError(ERROR_RESOURCE_DATA_NOT_FOUND);
+        return 0;
+    }
+    d = (const struct pe_rsrc_dir *)rsrc;
+    e = (const struct pe_rsrc_entry *)(d + 1);
+    n = (u32)d->NumberOfNamedEntries + d->NumberOfIdEntries;
+    for (i = 0; i < n; i++)
+        if (!((ENUMTYPEPROC)proc)(hModule, rsrc_entry_name(rsrc, &e[i], name), lp))
+            break;
+    return 1;
+}
+
+u32 W32API EnumResourceNamesA(u32 hModule, const char *type, u32 proc, u32 lp)
+{
+    const u8 *rsrc = rsrc_root(hModule);
+    const struct pe_rsrc_entry *te, *e;
+    const struct pe_rsrc_dir *d;
+    u32 i, n;
+    char name[256];
+    if (!rsrc || !proc) {
+        SetLastError(ERROR_RESOURCE_DATA_NOT_FOUND);
+        return 0;
+    }
+    te = rsrc_find_entry(rsrc, (const struct pe_rsrc_dir *)rsrc, type);
+    if (!te || !(te->OffsetToData & 0x80000000u)) {
+        SetLastError(ERROR_RESOURCE_TYPE_NOT_FOUND);
+        return 0;
+    }
+    d = (const struct pe_rsrc_dir *)(rsrc + (te->OffsetToData & 0x7FFFFFFFu));
+    e = (const struct pe_rsrc_entry *)(d + 1);
+    n = (u32)d->NumberOfNamedEntries + d->NumberOfIdEntries;
+    for (i = 0; i < n; i++)
+        if (!((ENUMNAMEPROC)proc)(hModule, type, rsrc_entry_name(rsrc, &e[i], name), lp))
+            break;
+    return 1;
+}
+
+u32 W32API EnumResourceLanguagesA(u32 hModule, const char *type, const char *name, u32 proc,
+                                  u32 lp)
+{
+    const u8 *rsrc = rsrc_root(hModule);
+    const struct pe_rsrc_entry *te, *ne, *e;
+    const struct pe_rsrc_dir *d;
+    u32 i, n;
+    if (!rsrc || !proc) {
+        SetLastError(ERROR_RESOURCE_DATA_NOT_FOUND);
+        return 0;
+    }
+    te = rsrc_find_entry(rsrc, (const struct pe_rsrc_dir *)rsrc, type);
+    if (!te || !(te->OffsetToData & 0x80000000u)) {
+        SetLastError(ERROR_RESOURCE_TYPE_NOT_FOUND);
+        return 0;
+    }
+    ne = rsrc_find_entry(rsrc, (const struct pe_rsrc_dir *)(rsrc + (te->OffsetToData & 0x7FFFFFFFu)),
+                         name);
+    if (!ne || !(ne->OffsetToData & 0x80000000u)) {
+        SetLastError(ERROR_RESOURCE_NAME_NOT_FOUND);
+        return 0;
+    }
+    d = (const struct pe_rsrc_dir *)(rsrc + (ne->OffsetToData & 0x7FFFFFFFu));
+    e = (const struct pe_rsrc_entry *)(d + 1);
+    n = (u32)d->NumberOfNamedEntries + d->NumberOfIdEntries;
+    for (i = 0; i < n; i++)
+        if (!((ENUMLANGPROC)proc)(hModule, type, name, (u16)e[i].Name, lp))
+            break;
+    return 1;
 }
 
 u32 W32API FindResourceA(u32 hModule, const char *lpName, const char *lpType)

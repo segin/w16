@@ -1,0 +1,9 @@
+# wlink directives for w16's ADVAPI32.DLL (win32s/advapi32/; ARCHITECTURE.md
+# 12.23a); exports: build/win32s/advapi32/gen.lnk (advapi32.spec).
+format windows nt dll
+runtime windows=3.10
+option quiet
+option caseexact
+option nodefaultlibs
+option start='_advapi32_entry@12'
+library kernel32
