@@ -16,6 +16,14 @@
 #define LOW(v)  ((u32)(v) & 0xFFFFu)
 
 u32 __stdcall FindResourceA(u32, u32, u32);
+/* (defined below as NAME__, the generated NAME around them: local57) */
+u32 __stdcall LoadBitmapA(u32, u32);
+u32 __stdcall LoadIconA(u32, u32);
+u32 __stdcall LoadCursorA(u32, u32);
+u32 __stdcall LoadMenuA(u32, u32);
+u32 __stdcall CopyIcon(u32);
+u32 __stdcall CreateIcon(u32, u32, u32, u32, u32, const void *, const void *);
+u32 __stdcall CreateCursor(u32, u32, u32, u32, u32, const void *, const void *);
 int __stdcall IsBadReadPtr(const void *, u32);
 u32 __stdcall LoadResource(u32, u32);
 void *__stdcall LockResource(u32);
@@ -184,7 +192,7 @@ u32 __stdcall LoadMenuIndirectA(const u16 *t)
     return r;
 }
 
-u32 __stdcall LoadMenuA(u32 hinst, u32 name)
+u32 __stdcall LoadMenuA__(u32 hinst, u32 name)
 {
     const u16 *t = (const u16 *)res_find(hinst, 4, name, 0);    /* RT_MENU */
     return t ? LoadMenuIndirectA(t) : 0;
@@ -192,7 +200,7 @@ u32 __stdcall LoadMenuA(u32 hinst, u32 name)
 
 /* ---- accelerators: Win32's 8-byte entries, 3.1's 5-byte ones ---- */
 
-u32 __stdcall LoadAcceleratorsA(u32 hinst, u32 name)
+u32 __stdcall LoadAcceleratorsA__(u32 hinst, u32 name)
 {
     const u16 *t;
     u8 *b;
@@ -344,7 +352,7 @@ static u32 ddb_from_dib(const BIH *bi, const void *bits)
     return r;
 }
 
-u32 __stdcall LoadBitmapA(u32 hinst, u32 name)
+u32 __stdcall LoadBitmapA__(u32 hinst, u32 name)
 {
     static u32 f;
     const BIH *bi;
@@ -523,17 +531,17 @@ static u32 load_icon(u32 hinst, u32 name, int cursor)
     return cursor ? user_res("LOADCURSOR", &lc, name) : user_res("LOADICON", &li, name);
 }
 
-u32 __stdcall LoadIconA(u32 hinst, u32 name)
+u32 __stdcall LoadIconA__(u32 hinst, u32 name)
 {
     return load_icon(hinst, name, 0);
 }
 
-u32 __stdcall LoadCursorA(u32 hinst, u32 name)
+u32 __stdcall LoadCursorA__(u32 hinst, u32 name)
 {
     return load_icon(hinst, name, 1);
 }
 
-u32 __stdcall LoadImageA(u32 hinst, u32 name, u32 type, u32 cx, u32 cy, u32 flags)
+u32 __stdcall LoadImageA__(u32 hinst, u32 name, u32 type, u32 cx, u32 cy, u32 flags)
 {
     (void)cx, (void)cy;
     if (flags & 0x10)                   /* LR_LOADFROMFILE */
@@ -546,7 +554,7 @@ u32 __stdcall LoadImageA(u32 hinst, u32 name, u32 type, u32 cx, u32 cy, u32 flag
     return 0;
 }
 
-u32 __stdcall CopyIcon(u32 h)
+u32 __stdcall CopyIcon__(u32 h)
 {
     static u32 f;
     T16ARGS a;
@@ -556,7 +564,7 @@ u32 __stdcall CopyIcon(u32 h)
     return t32_call(uproc("COPYICON", &f), &a) & 0xFFFFu;
 }
 
-u32 __stdcall CopyImage(u32 h, u32 type, u32 cx, u32 cy, u32 flags)
+u32 __stdcall CopyImage__(u32 h, u32 type, u32 cx, u32 cy, u32 flags)
 {
     static u32 cc, go, cb, gb, sb;
     T16ARGS a;
@@ -605,7 +613,7 @@ u32 __stdcall CopyImage(u32 h, u32 type, u32 cx, u32 cy, u32 flags)
     return 0;
 }
 
-u32 __stdcall CreateIcon(u32 hinst, u32 w, u32 h, u32 planes, u32 bpp,
+u32 __stdcall CreateIcon__(u32 hinst, u32 w, u32 h, u32 planes, u32 bpp,
                          const void *andb, const void *xorb)
 {
     static u32 f;
@@ -627,7 +635,7 @@ u32 __stdcall CreateIcon(u32 hinst, u32 w, u32 h, u32 planes, u32 bpp,
     return r;
 }
 
-u32 __stdcall CreateCursor(u32 hinst, u32 hx, u32 hy, u32 w, u32 h,
+u32 __stdcall CreateCursor__(u32 hinst, u32 hx, u32 hy, u32 w, u32 h,
                            const void *andb, const void *xorb)
 {
     static u32 f;
@@ -676,7 +684,7 @@ static u8 *bitmap_bits(u32 hbm, BITMAP16 *bm, u32 *n)
 }
 
 /* ICONINFO: fIcon, xHotspot, yHotspot, hbmMask, hbmColor */
-u32 __stdcall CreateIconIndirect(const u32 *ii)
+u32 __stdcall CreateIconIndirect__(const u32 *ii)
 {
     BITMAP16 mb, cb;
     u32 nm, nc, r, h;
@@ -974,6 +982,26 @@ static u32 dialog(u32 hinst, const u16 *t, u32 owner, u32 proc, u32 lp, int moda
     return r;
 }
 
+/* a Win32 dialog template (a module's resource, or one in memory with
+   hinst 0 and name its address) as a 16-bit one in a global block (0:
+   none): COMDLG32's custom templates (their menu and icons not set) */
+u32 __stdcall W32sTemplate16(u32 hinst, u32 name, u32 in_memory)
+{
+    const u16 *t = in_memory ? (const u16 *)name : (const u16 *)res_find(hinst, 5, name, 0);
+    DLGFIX fx;
+    u8 *b;
+    u32 size, h;
+    if (!t)
+        return 0;
+    t32_zero(&fx, sizeof fx);
+    b = dlg16(t, &size, &fx);
+    if (!b)
+        return 0;
+    h = global16_from(b, size);
+    t32_mfree(b);
+    return h;
+}
+
 u32 __stdcall DialogBoxParamA(u32 hinst, u32 name, u32 owner, u32 proc, u32 lp)
 {
     return dialog(hinst, (const u16 *)res_find(hinst, 5, name, 0), owner, proc, lp, 1);
@@ -984,7 +1012,7 @@ u32 __stdcall DialogBoxIndirectParamA(u32 hinst, const u16 *t, u32 owner, u32 pr
     return dialog(hinst, t, owner, proc, lp, 1);
 }
 
-u32 __stdcall CreateDialogParamA(u32 hinst, u32 name, u32 owner, u32 proc, u32 lp)
+u32 __stdcall CreateDialogParamA__(u32 hinst, u32 name, u32 owner, u32 proc, u32 lp)
 {
     return dialog(hinst, (const u16 *)res_find(hinst, 5, name, 0), owner, proc, lp, 0);
 }

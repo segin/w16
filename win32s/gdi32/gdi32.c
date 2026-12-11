@@ -17,6 +17,11 @@ u32 __stdcall GlobalLock(u32);
 u32 __stdcall GlobalUnlock(u32);
 u32 __stdcall GlobalSize(u32);
 
+/* (defined below as NAME__, the generated NAME around them: local57) */
+u32 __stdcall CreateDIBPatternBrush(u32, u32);
+u32 __stdcall CreatePalette(const u16 *);
+u32 __stdcall SetAbortProc(u32, u32);
+
 #define GDI16(var, name) \
     static u32 var##_c; u32 var = t32_procc("GDI", name, &var##_c)
 
@@ -160,7 +165,7 @@ u32 __stdcall GetGraphicsMode(u32 hdc)
     return 1;                           /* GM_COMPATIBLE */
 }
 
-u32 __stdcall SetGraphicsMode(u32 hdc, u32 mode)
+u32 __stdcall SetGraphicsMode__(u32 hdc, u32 mode)
 {
     (void)hdc;
     return mode == 1 ? 1 : 0;
@@ -211,7 +216,7 @@ u32 __stdcall CreatePenIndirect(const u32 *lp)
     return r;
 }
 
-u32 __stdcall CreateDIBPatternBrush(u32 hg, u32 usage)
+u32 __stdcall CreateDIBPatternBrush__(u32 hg, u32 usage)
 {
     T16ARGS a;
     u32 h16, p;
@@ -252,7 +257,7 @@ u32 __stdcall CreateBrushIndirect(const u32 *lb)
 
 /* the object's Win32 structure from its 16-bit one (the 16-bit size
    tells the kind): its Win32 size */
-u32 __stdcall GetObjectA(u32 h, u32 n, void *out)
+u32 __stdcall GetObjectA__(u32 h, u32 n, void *out)
 {
     union {
         u8 raw[64];
@@ -357,7 +362,7 @@ static u32 __stdcall enum_obj_in(u32 sel, u32 off, u32 hi, u32 lo)
     return (u32)(s32)(s16)((ENUM2)c->proc)((u32)v, c->lp);
 }
 
-u32 __stdcall EnumObjects(u32 hdc, u32 type, u32 proc, u32 lp)
+u32 __stdcall EnumObjects__(u32 hdc, u32 type, u32 proc, u32 lp)
 {
     static u32 stub;
     ECTX c;
@@ -460,7 +465,7 @@ u32 __stdcall CreateBitmapIndirect(const u32 *bm)
                         (const void *)bm[5]);
 }
 
-u32 __stdcall CreateDIBitmap(u32 hdc, const BIH *bih, u32 init, const void *bits,
+u32 __stdcall CreateDIBitmap__(u32 hdc, const BIH *bih, u32 init, const void *bits,
                              const BIH *bmi, u32 usage)
 {
     T16ARGS a;
@@ -485,7 +490,7 @@ u32 __stdcall CreateDIBitmap(u32 hdc, const BIH *bih, u32 init, const void *bits
     return r;
 }
 
-u32 __stdcall GetDIBits(u32 hdc, u32 hbm, u32 start, u32 lines, void *bits, BIH *bmi, u32 usage)
+u32 __stdcall GetDIBits__(u32 hdc, u32 hbm, u32 start, u32 lines, void *bits, BIH *bmi, u32 usage)
 {
     T16ARGS a;
     u32 pi, pb = 0, r;
@@ -511,7 +516,7 @@ u32 __stdcall GetDIBits(u32 hdc, u32 hbm, u32 start, u32 lines, void *bits, BIH 
     return r;
 }
 
-u32 __stdcall SetDIBits(u32 hdc, u32 hbm, u32 start, u32 lines, const void *bits,
+u32 __stdcall SetDIBits__(u32 hdc, u32 hbm, u32 start, u32 lines, const void *bits,
                         const BIH *bmi, u32 usage)
 {
     T16ARGS a;
@@ -535,7 +540,7 @@ u32 __stdcall SetDIBits(u32 hdc, u32 hbm, u32 start, u32 lines, const void *bits
     return r;
 }
 
-u32 __stdcall SetDIBitsToDevice(u32 hdc, u32 x, u32 y, u32 w, u32 h, u32 xs, u32 ys,
+u32 __stdcall SetDIBitsToDevice__(u32 hdc, u32 x, u32 y, u32 w, u32 h, u32 xs, u32 ys,
                                 u32 start, u32 lines, const void *bits, const BIH *bmi,
                                 u32 usage)
 {
@@ -565,7 +570,7 @@ u32 __stdcall SetDIBitsToDevice(u32 hdc, u32 x, u32 y, u32 w, u32 h, u32 xs, u32
     return r;
 }
 
-u32 __stdcall StretchDIBits(u32 hdc, u32 xd, u32 yd, u32 wd, u32 hd, u32 xs, u32 ys,
+u32 __stdcall StretchDIBits__(u32 hdc, u32 xd, u32 yd, u32 wd, u32 hd, u32 xs, u32 ys,
                             u32 ws, u32 hs, const void *bits, const BIH *bmi, u32 usage,
                             u32 rop)
 {
@@ -617,7 +622,7 @@ static void *poly16(const s32 *pts, const s32 *counts, u32 n, u32 *pp, u32 *pc)
     return v;
 }
 
-u32 __stdcall PolyPolygon(u32 hdc, const s32 *pts, const s32 *counts, u32 n)
+u32 __stdcall PolyPolygon__(u32 hdc, const s32 *pts, const s32 *counts, u32 n)
 {
     T16ARGS a;
     u32 pp, pc, r;
@@ -640,7 +645,7 @@ u32 __stdcall PolyPolygon(u32 hdc, const s32 *pts, const s32 *counts, u32 n)
     return r;
 }
 
-u32 __stdcall CreatePolyPolygonRgn(const s32 *pts, const s32 *counts, u32 n, u32 mode)
+u32 __stdcall CreatePolyPolygonRgn__(const s32 *pts, const s32 *counts, u32 n, u32 mode)
 {
     T16ARGS a;
     u32 pp, pc, r;
@@ -715,7 +720,7 @@ u32 __stdcall CreateFontIndirectA(const LOGFONT32 *lf)
     return r;
 }
 
-u32 __stdcall GetTextMetricsA(u32 hdc, TEXTMETRIC32 *tm)
+u32 __stdcall GetTextMetricsA__(u32 hdc, TEXTMETRIC32 *tm)
 {
     TEXTMETRIC16 t;
     T16ARGS a;
@@ -744,7 +749,7 @@ static const u8 otm_signed[31] = {
     1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1
 };
 
-u32 __stdcall GetOutlineTextMetricsA(u32 hdc, u32 cb, u8 *otm)
+u32 __stdcall GetOutlineTextMetricsA__(u32 hdc, u32 cb, u8 *otm)
 {
     T16ARGS a;
     u32 n16, p, r, i, n32;
@@ -796,7 +801,7 @@ u32 __stdcall GetOutlineTextMetricsA(u32 hdc, u32 cb, u8 *otm)
     return r ? n32 : 0;
 }
 
-u32 __stdcall GetCharWidthA(u32 hdc, u32 first, u32 last, s32 *buf)
+u32 __stdcall GetCharWidthA__(u32 hdc, u32 first, u32 last, s32 *buf)
 {
     T16ARGS a;
     u32 n, p, r, i;
@@ -822,7 +827,7 @@ u32 __stdcall GetCharWidthA(u32 hdc, u32 first, u32 last, s32 *buf)
     return r;
 }
 
-u32 __stdcall GetCharABCWidthsA(u32 hdc, u32 first, u32 last, s32 *buf)
+u32 __stdcall GetCharABCWidthsA__(u32 hdc, u32 first, u32 last, s32 *buf)
 {
     T16ARGS a;
     u32 n, p, r, i;
@@ -851,7 +856,7 @@ u32 __stdcall GetCharABCWidthsA(u32 hdc, u32 first, u32 last, s32 *buf)
     return r;
 }
 
-u32 __stdcall GetKerningPairsA(u32 hdc, u32 n, u16 *kp)
+u32 __stdcall GetKerningPairsA__(u32 hdc, u32 n, u16 *kp)
 {
     T16ARGS a;
     u32 p = 0, r, i;
@@ -878,7 +883,7 @@ u32 __stdcall GetKerningPairsA(u32 hdc, u32 n, u16 *kp)
     return r;
 }
 
-u32 __stdcall GetGlyphOutlineA(u32 hdc, u32 ch, u32 fmt, u32 *gm, u32 cb, void *buf,
+u32 __stdcall GetGlyphOutlineA__(u32 hdc, u32 ch, u32 fmt, u32 *gm, u32 cb, void *buf,
                                const void *mat)
 {
     T16ARGS a;
@@ -965,19 +970,19 @@ static u32 enum_fonts(const char *name, u32 hdc, const char *face, u32 proc, u32
     return r;
 }
 
-u32 __stdcall EnumFontsA(u32 hdc, const char *face, u32 proc, u32 lp)
+u32 __stdcall EnumFontsA__(u32 hdc, const char *face, u32 proc, u32 lp)
 {
     return enum_fonts("ENUMFONTS", hdc, face, proc, lp, 0);
 }
 
-u32 __stdcall EnumFontFamiliesA(u32 hdc, const char *face, u32 proc, u32 lp)
+u32 __stdcall EnumFontFamiliesA__(u32 hdc, const char *face, u32 proc, u32 lp)
 {
     return enum_fonts("ENUMFONTFAMILIES", hdc, face, proc, lp, 1);
 }
 
 /* ---- palettes ---- */
 
-u32 __stdcall CreatePalette(const u16 *lp)
+u32 __stdcall CreatePalette__(const u16 *lp)
 {
     T16ARGS a;
     u32 p, r;
@@ -1065,7 +1070,7 @@ static u32 __stdcall mf_in(u32 hdc, u32 hs, u32 ho, u32 rs, u32 ro, u32 n, u32 h
     return (u32)(s32)(s16)r;
 }
 
-u32 __stdcall EnumMetaFile(u32 hdc, u32 hmf, u32 proc, u32 lp)
+u32 __stdcall EnumMetaFile__(u32 hdc, u32 hmf, u32 proc, u32 lp)
 {
     static u32 stub;
     ECTX c;
@@ -1086,7 +1091,7 @@ u32 __stdcall EnumMetaFile(u32 hdc, u32 hmf, u32 proc, u32 lp)
 }
 
 /* a memory metafile's bits: its block (METAHEADER mtType 1, mtSize words) */
-u32 __stdcall GetMetaFileBitsEx(u32 hmf, u32 cb, void *buf)
+u32 __stdcall GetMetaFileBitsEx__(u32 hmf, u32 cb, void *buf)
 {
     static u32 gl, gu;
     T16ARGS a;
@@ -1107,7 +1112,7 @@ u32 __stdcall GetMetaFileBitsEx(u32 hmf, u32 cb, void *buf)
     return n;
 }
 
-u32 __stdcall SetMetaFileBitsEx(u32 cb, const void *data)
+u32 __stdcall SetMetaFileBitsEx__(u32 cb, const void *data)
 {
     T16ARGS a;
     u32 h;
@@ -1122,7 +1127,7 @@ u32 __stdcall SetMetaFileBitsEx(u32 cb, const void *data)
 
 /* ---- printing ---- */
 
-u32 __stdcall StartDocA(u32 hdc, const u32 *di)
+u32 __stdcall StartDocA__(u32 hdc, const u32 *di)
 {
     DOCINFO16 d;
     T16ARGS a;
@@ -1167,7 +1172,7 @@ static u32 abort_stub(u32 proc)
     return i;
 }
 
-u32 __stdcall SetAbortProc(u32 hdc, u32 proc)
+u32 __stdcall SetAbortProc__(u32 hdc, u32 proc)
 {
     T16ARGS a;
     GDI16(f, "SETABORTPROC");
@@ -1226,12 +1231,12 @@ static u32 escape(u32 hdc, u32 n, u32 cbin, const void *in, u32 cbout, void *out
     return r;
 }
 
-u32 __stdcall Escape(u32 hdc, u32 n, u32 cbin, const void *in, void *out)
+u32 __stdcall Escape__(u32 hdc, u32 n, u32 cbin, const void *in, void *out)
 {
     return escape(hdc, n, cbin, in, 0, out);
 }
 
-u32 __stdcall ExtEscape(u32 hdc, u32 n, u32 cbin, const void *in, u32 cbout, void *out)
+u32 __stdcall ExtEscape__(u32 hdc, u32 n, u32 cbin, const void *in, u32 cbout, void *out)
 {
     return escape(hdc, n, cbin, in, cbout, out);
 }

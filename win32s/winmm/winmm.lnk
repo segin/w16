@@ -1,0 +1,9 @@
+# wlink directives for w16's WINMM.DLL (win32s/winmm/; ARCHITECTURE.md
+# 12.23a); exports: build/win32s/winmm/gen.lnk (winmm.spec).
+format windows nt dll
+runtime windows=3.10
+option quiet
+option caseexact
+option nodefaultlibs
+option start='_winmm_entry@12'
+library kernel32,user32

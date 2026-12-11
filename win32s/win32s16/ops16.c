@@ -338,7 +338,7 @@ DWORD W32S16API op_getproc16(DWORD module, DWORD name)
     str_in(module, m, sizeof m);
     h = GetModuleHandle(m);
     if (!h)
-        return 0;
+        return 0;                       /* (the task loads COMMDLG and the rest: w32s16_task) */
     if (name < 0x10000UL)
         return (DWORD)GetProcAddress(h, MAKEINTRESOURCE((WORD)name));
     str_in(name, n, sizeof n);
@@ -605,6 +605,19 @@ void __cdecl __far __loadds w32s16_task(WORD hinst, WORD pdb, LPSTR cmd, WORD sh
         if (result)
             *result = 11;               /* (ERROR_BAD_FORMAT) */
         goto out;
+    }
+    /* the 16-bit libraries Win32's DLLs call, loaded as 3.1's Win32s has
+       them once a Win32 program runs (TK87's module list: COMMDLG, VER,
+       LZEXPAND, DDEML, OLECLI, OLESVR); here, on the task's own stack (a
+       LoadLibrary from a Win32 call faulted in KERNEL) */
+    {
+        static const char *const libs[] = { "COMMDLG.DLL", "VER.DLL", "LZEXPAND.DLL",
+                                            "DDEML.DLL", "OLECLI.DLL", "OLESVR.DLL", 0 };
+        UINT em = SetErrorMode(SEM_NOOPENFILEERRORBOX);
+        WORD k;
+        for (k = 0; libs[k]; k++)
+            LoadLibrary(libs[k]);
+        SetErrorMode(em);
     }
     init = krnl_export("W32S_Init");
     run = krnl_export("W32S_RunProcess");

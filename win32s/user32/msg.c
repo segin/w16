@@ -186,6 +186,41 @@ static int box_has_strings(u32 hwnd, int combo)
     return !(st & 0x30u) || (st & 0x40u);           /* LBS_OWNERDRAW*, LBS_HASSTRINGS */
 }
 
+/* ---- registered messages other DLLs convert (COMDLG32's FINDMSGSTRING:
+   its lParam the program's FINDREPLACE, the dialog's 16-bit one in 16 bits) */
+
+typedef u32 (__stdcall *MSGMAP)(u32 lp, u32 to32);
+static struct { u32 msg; MSGMAP fn; } msgmaps[8];
+
+u32 __stdcall W32sMapMessage(u32 msg, u32 fn)
+{
+    u32 i;
+    for (i = 0; i < 8; i++)
+        if (!msgmaps[i].msg || msgmaps[i].msg == msg) {
+            msgmaps[i].msg = msg;
+            msgmaps[i].fn = (MSGMAP)fn;
+            return 1;
+        }
+    return 0;
+}
+
+static u32 map_msg(u32 msg, u32 lp, u32 to32)
+{
+    u32 i;
+    if (msg < 0xC000u)
+        return lp;
+    for (i = 0; i < 8 && msgmaps[i].msg; i++)
+        if (msgmaps[i].msg == msg)
+            return msgmaps[i].fn(lp, to32);
+    return lp;
+}
+
+/* a Win32 procedure's 16-bit one (COMDLG32's hooks) */
+u32 __stdcall W32sProcTo16(u32 p)
+{
+    return proc_to16(p);
+}
+
 /* ---- the conversions ---- */
 
 /* what a conversion leaves to undo */
@@ -265,6 +300,10 @@ void m32to16(CONV *c, u32 hwnd, u32 *msg, u32 *wp, u32 *lp, int posted)
     c->wp0 = w;
     c->mem = 0;
     c->p16 = c->p16b = 0;
+    if (m >= 0xC000u) {
+        *lp = map_msg(m, l, 0);
+        return;
+    }
     switch (m) {
     case 0x111:                         /* WM_COMMAND */
     case 0x06:                          /* WM_ACTIVATE */
@@ -622,6 +661,10 @@ void m16to32(CONV *c, u32 hwnd, u32 *msg, u32 *wp, u32 *lp, int posted)
     c->mem = 0;
     c->p16 = c->p16b = 0;
     (void)hwnd;
+    if (m >= 0xC000u) {
+        *lp = map_msg(m, l, 1);
+        return;
+    }
     switch (m) {
     case 0x111:                         /* WM_COMMAND */
     case 0x06:                          /* WM_ACTIVATE */
@@ -864,25 +907,25 @@ u32 __stdcall DefWindowProcA(u32 hwnd, u32 msg, u32 wp, u32 lp)
     return call16_msg(user16("DEFWINDOWPROC", &f), 0, 0, hwnd, msg, wp, lp);
 }
 
-u32 __stdcall DefDlgProcA(u32 hwnd, u32 msg, u32 wp, u32 lp)
+u32 __stdcall DefDlgProcA__(u32 hwnd, u32 msg, u32 wp, u32 lp)
 {
     static u32 f;
     return call16_msg(user16("DEFDLGPROC", &f), 0, 0, hwnd, msg, wp, lp);
 }
 
-u32 __stdcall DefFrameProcA(u32 hwnd, u32 client, u32 msg, u32 wp, u32 lp)
+u32 __stdcall DefFrameProcA__(u32 hwnd, u32 client, u32 msg, u32 wp, u32 lp)
 {
     static u32 f;
     return call16_msg(user16("DEFFRAMEPROC", &f), 1, client, hwnd, msg, wp, lp);
 }
 
-u32 __stdcall DefMDIChildProcA(u32 hwnd, u32 msg, u32 wp, u32 lp)
+u32 __stdcall DefMDIChildProcA__(u32 hwnd, u32 msg, u32 wp, u32 lp)
 {
     static u32 f;
     return call16_msg(user16("DEFMDICHILDPROC", &f), 0, 0, hwnd, msg, wp, lp);
 }
 
-u32 __stdcall CallWindowProcA(u32 proc, u32 hwnd, u32 msg, u32 wp, u32 lp)
+u32 __stdcall CallWindowProcA__(u32 proc, u32 hwnd, u32 msg, u32 wp, u32 lp)
 {
     if (!proc)
         return 0;
@@ -1017,7 +1060,7 @@ static u32 msg_call(u32 proc, u32 pre, int has_pre, u32 m32)
     return r;
 }
 
-u32 __stdcall TranslateMessage(u32 m)
+u32 __stdcall TranslateMessage__(u32 m)
 {
     static u32 f;
     return msg_call(user16("TRANSLATEMESSAGE", &f), 0, 0, m) & 0xFFFFu;
@@ -1029,19 +1072,19 @@ u32 __stdcall DispatchMessageA(u32 m)
     return msg_call(user16("DISPATCHMESSAGE", &f), 0, 0, m);
 }
 
-u32 __stdcall IsDialogMessageA(u32 hdlg, u32 m)
+u32 __stdcall IsDialogMessageA__(u32 hdlg, u32 m)
 {
     static u32 f;
     return msg_call(user16("ISDIALOGMESSAGE", &f), hdlg, 1, m) & 0xFFFFu;
 }
 
-u32 __stdcall TranslateMDISysAccel(u32 hclient, u32 m)
+u32 __stdcall TranslateMDISysAccel__(u32 hclient, u32 m)
 {
     static u32 f;
     return msg_call(user16("TRANSLATEMDISYSACCEL", &f), hclient, 1, m) & 0xFFFFu;
 }
 
-u32 __stdcall CallMsgFilterA(u32 m, u32 code)
+u32 __stdcall CallMsgFilterA__(u32 m, u32 code)
 {
     static u32 f;
     MSG16 s;
@@ -1059,7 +1102,7 @@ u32 __stdcall CallMsgFilterA(u32 m, u32 code)
     return r & 0xFFFFu;
 }
 
-u32 __stdcall TranslateAcceleratorA(u32 hwnd, u32 hacc, u32 m)
+u32 __stdcall TranslateAcceleratorA__(u32 hwnd, u32 hacc, u32 m)
 {
     static u32 f;
     MSG16 s;

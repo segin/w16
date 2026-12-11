@@ -4,9 +4,9 @@
 # functions and stubs: W32ALL (W32ALL_LIBS) on 3.1.
 
 local GetFileVersionInfoSizeA
-local GetFileVersionInfoA
-local VerQueryValueA
-local VerFindFileA
+local57 GetFileVersionInfoA
+local57 VerQueryValueA
+local57 VerFindFileA
 local VerInstallFileA
 stub GetFileVersionInfoSizeW
 stub GetFileVersionInfoW

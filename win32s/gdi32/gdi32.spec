@@ -39,7 +39,7 @@ GetMapMode          i GETMAPMODE w
 SetMapMode          i SETMAPMODE w w
 SetMapperFlags      l SETMAPPERFLAGS w l
 local GetGraphicsMode
-local SetGraphicsMode
+local57 SetGraphicsMode
 GetBrushOrgEx       w GETBRUSHORGEX w p
 local SetBrushOrgEx
 local FixBrushOrgEx
@@ -69,30 +69,30 @@ GetStockObject      w GETSTOCKOBJECT w
 SelectObject        w SELECTOBJECT w w
 DeleteObject        w DELETEOBJECT w
 UnrealizeObject     w UNREALIZEOBJECT w
-local GetObjectA
-local EnumObjects
+local57 GetObjectA
+local57 EnumObjects
 CreatePen           w CREATEPEN w w l
 local CreatePenIndirect
 CreateSolidBrush    w CREATESOLIDBRUSH l
 CreateHatchBrush    w CREATEHATCHBRUSH w l
 CreatePatternBrush  w CREATEPATTERNBRUSH w
 local CreateBrushIndirect
-local CreateDIBPatternBrush
+local57 CreateDIBPatternBrush
 
 # ---- bitmaps ----
 local CreateBitmap
 local CreateBitmapIndirect
 CreateCompatibleBitmap w CREATECOMPATIBLEBITMAP w w w
 CreateDiscardableBitmap w CREATEDISCARDABLEBITMAP w w w
-local CreateDIBitmap
+local57 CreateDIBitmap
 GetBitmapBits       l GETBITMAPBITS w l b@1
 SetBitmapBits       l SETBITMAPBITS w l b@1
 GetBitmapDimensionEx w GETBITMAPDIMENSIONEX w p
 SetBitmapDimensionEx w SETBITMAPDIMENSIONEX w w w p
-local GetDIBits
-local SetDIBits
-local SetDIBitsToDevice
-local StretchDIBits
+local57 GetDIBits
+local57 SetDIBits
+local57 SetDIBitsToDevice
+local57 StretchDIBits
 BitBlt              w BITBLT w w w w w w w w l
 StretchBlt          w STRETCHBLT w w w w w w w w w w l
 PatBlt              w PATBLT w w w w w l
@@ -102,7 +102,7 @@ MoveToEx            w MOVETOEX w w w p
 LineTo              w LINETO w w w
 Polyline            w POLYLINE w a@2 w
 Polygon             w POLYGON w a@2 w
-local PolyPolygon
+local57 PolyPolygon
 Rectangle           w RECTANGLE w w w w w
 RoundRect           w ROUNDRECT w w w w w w w
 Ellipse             w ELLIPSE w w w w w
@@ -122,7 +122,7 @@ CreateRoundRectRgn  w CREATEROUNDRECTRGN w w w w w w
 CreateEllipticRgn   w CREATEELLIPTICRGN w w w w
 CreateEllipticRgnIndirect w CREATEELLIPTICRGNINDIRECT R
 CreatePolygonRgn    w CREATEPOLYGONRGN a@1 w w
-local CreatePolyPolygonRgn
+local57 CreatePolyPolygonRgn
 SetRectRgn          t SETRECTRGN w w w w w
 CombineRgn          i COMBINERGN w w w w
 EqualRgn            w EQUALRGN w w
@@ -147,24 +147,24 @@ TextOutA            w TEXTOUT w w w b@4 w
 ExtTextOutA         w EXTTEXTOUT w w w w R b@6 w A@6
 GetTextExtentPointA w GETTEXTEXTENTPOINT w b@2 w p
 GetTextFaceA        i GETTEXTFACE w w b@1
-local GetTextMetricsA
-local GetOutlineTextMetricsA
-local GetCharWidthA
-local GetCharABCWidthsA
-local GetKerningPairsA
-local GetGlyphOutlineA
+local57 GetTextMetricsA
+local57 GetOutlineTextMetricsA
+local57 GetCharWidthA
+local57 GetCharABCWidthsA
+local57 GetKerningPairsA
+local57 GetGlyphOutlineA
 GetFontData         l GETFONTDATA w l l b@4 l
 GetRasterizerCaps   w GETRASTERIZERCAPS b@1 w
 CreateFontA         w CREATEFONT w w w w w w w w w w w w w s
 local CreateFontIndirectA
-local EnumFontsA
-local EnumFontFamiliesA
+local57 EnumFontsA
+local57 EnumFontFamiliesA
 AddFontResourceA    i ADDFONTRESOURCE s
 RemoveFontResourceA w REMOVEFONTRESOURCE s
 CreateScalableFontResourceA w CREATESCALABLEFONTRESOURCE w s s s
 
 # ---- palettes and colours ----
-local CreatePalette
+local57 CreatePalette
 local CreateHalftonePalette
 SelectPalette       w USER.SELECTPALETTE w w w
 RealizePalette      w USER.REALIZEPALETTE w
@@ -187,19 +187,19 @@ DeleteMetaFile      w DELETEMETAFILE w
 GetMetaFileA        w GETMETAFILE s
 PlayMetaFile        w PLAYMETAFILE w w
 local PlayMetaFileRecord
-local EnumMetaFile
-local GetMetaFileBitsEx
-local SetMetaFileBitsEx
+local57 EnumMetaFile
+local57 GetMetaFileBitsEx
+local57 SetMetaFileBitsEx
 
 # ---- printing ----
-local StartDocA
+local57 StartDocA
 EndDoc              i0 ENDDOC w
 StartPage           i0 STARTPAGE w
 EndPage             i ENDPAGE w
 AbortDoc            i ABORTDOC w
-local SetAbortProc
-local Escape
-local ExtEscape
+local57 SetAbortProc
+local57 Escape
+local57 ExtEscape
 
 # ---- Win32s's own stubs (last error 78h) ----
 stub AbortPath

@@ -8,16 +8,16 @@
 module USER
 
 # ---- windows ----
-local CreateWindowExA
-local RegisterClassA
-local RegisterClassExA
-local GetClassInfoA
-local GetClassInfoExA
+local57 CreateWindowExA
+local57 RegisterClassA
+local57 RegisterClassExA
+local57 GetClassInfoA
+local57 GetClassInfoExA
 local GetClassLongA
 local SetClassLongA
 local GetWindowLongA
 local SetWindowLongA
-local UnregisterClassA
+local57 UnregisterClassA
 GetClassWord        w0 GETCLASSWORD w w
 SetClassWord        w0 SETCLASSWORD w w w
 GetWindowWord       w0 GETWINDOWWORD w w
@@ -33,8 +33,8 @@ SetWindowPos        w SETWINDOWPOS w w w w w w w
 BeginDeferWindowPos w BEGINDEFERWINDOWPOS w
 DeferWindowPos      w DEFERWINDOWPOS w w w w w w w w
 EndDeferWindowPos   t ENDDEFERWINDOWPOS w
-local GetWindowPlacement
-local SetWindowPlacement
+local57 GetWindowPlacement
+local57 SetWindowPlacement
 BringWindowToTop    w BRINGWINDOWTOTOP w
 ArrangeIconicWindows w ARRANGEICONICWINDOWS w
 AnyPopup            w ANYPOPUP
@@ -65,30 +65,30 @@ SetFocus            w SETFOCUS w
 GetCapture          w GETCAPTURE
 SetCapture          w SETCAPTURE w
 ReleaseCapture      t RELEASECAPTURE
-local EnumWindows
-local EnumChildWindows
+local57 EnumWindows
+local57 EnumChildWindows
 local EnumThreadWindows
-local GetWindowThreadProcessId
+local57 GetWindowThreadProcessId
 GetWindowTextA      i GETWINDOWTEXT w b@2 w
 GetWindowTextLengthA i GETWINDOWTEXTLENGTH w
 SetWindowTextA      t SETWINDOWTEXT w s
 GetPropA            w0 GETPROP w s
 SetPropA            w SETPROP w s w
 RemovePropA         w REMOVEPROP w s
-local EnumPropsA
-local EnumPropsExA
+local57 EnumPropsA
+local57 EnumPropsExA
 GetClientRect       t GETCLIENTRECT w r
 GetWindowRect       t GETWINDOWRECT w r
 AdjustWindowRect    t ADJUSTWINDOWRECT r l w
 AdjustWindowRectEx  t ADJUSTWINDOWRECTEX r l w l
 ClientToScreen      t CLIENTTOSCREEN w p
 ScreenToClient      t SCREENTOCLIENT w p
-local MapWindowPoints
+local57 MapWindowPoints
 LockWindowUpdate    w LOCKWINDOWUPDATE w
 FlashWindow         w FLASHWINDOW w w
 
 # ---- painting ----
-local BeginPaint
+local57 BeginPaint
 local EndPaint
 GetDC               w GETDC w
 GetDCEx             w GETDCEX w w l
@@ -113,26 +113,26 @@ DrawIcon            w DRAWICON w w w w
 local DrawIconEx
 local DrawEdge
 local DrawFrameControl
-local DrawTextA
-local GrayStringA
+local57 DrawTextA
+local57 GrayStringA
 TabbedTextOutA      l TABBEDTEXTOUT w w w b@4 w w A@5 w
 GetTabbedTextExtentA l GETTABBEDTEXTEXTENT w b@2 w w A@3
 
 # ---- messages ----
 local GetMessageA
 local PeekMessageA
-local TranslateMessage
+local57 TranslateMessage
 local DispatchMessageA
 local SendMessageA
 local PostMessageA
 local PostThreadMessageA
 local SendDlgItemMessageA
-local CallWindowProcA
+local57 CallWindowProcA
 local DefWindowProcA
-local DefDlgProcA
-local DefFrameProcA
-local DefMDIChildProcA
-local CallMsgFilterA
+local57 DefDlgProcA
+local57 DefFrameProcA
+local57 DefMDIChildProcA
+local57 CallMsgFilterA
 local PostQuitMessage
 WaitMessage         t WAITMESSAGE
 ReplyMessage        t REPLYMESSAGE l
@@ -141,26 +141,26 @@ GetInputState       w GETINPUTSTATE
 GetQueueStatus      l GETQUEUESTATUS w
 SetMessageQueue     w SETMESSAGEQUEUE w
 RegisterWindowMessageA w REGISTERWINDOWMESSAGE s
-local IsDialogMessageA
-local TranslateAcceleratorA
-local TranslateMDISysAccel
+local57 IsDialogMessageA
+local57 TranslateAcceleratorA
+local57 TranslateMDISysAccel
 local SetTimer
-local KillTimer
+local57 KillTimer
 local SetWindowsHookExA
 local SetWindowsHookA
-local UnhookWindowsHookEx
-local UnhookWindowsHook
+local57 UnhookWindowsHookEx
+local57 UnhookWindowsHook
 local CallNextHookEx
 
 # ---- dialogs ----
 local DialogBoxParamA
 local DialogBoxIndirectParamA
-local CreateDialogParamA
+local57 CreateDialogParamA
 local CreateDialogIndirectParamA
 EndDialog           t ENDDIALOG w w
 GetDlgItem          w GETDLGITEM w w
 GetDlgCtrlID        i GETDLGCTRLID w
-local GetDlgItemInt
+local57 GetDlgItemInt
 SetDlgItemInt       t SETDLGITEMINT w w w w
 GetDlgItemTextA     i GETDLGITEMTEXT w w b@3 w
 SetDlgItemTextA     t SETDLGITEMTEXT w w s
@@ -187,10 +187,10 @@ SetMenu             w SETMENU w w
 GetSubMenu          w GETSUBMENU w w
 GetSystemMenu       w GETSYSTEMMENU w w
 DrawMenuBar         t DRAWMENUBAR w
-local AppendMenuA
-local InsertMenuA
-local ModifyMenuA
-local ChangeMenuA
+local57 AppendMenuA
+local57 InsertMenuA
+local57 ModifyMenuA
+local57 ChangeMenuA
 DeleteMenu          w DELETEMENU w w w
 RemoveMenu          w REMOVEMENU w w w
 CheckMenuItem       i CHECKMENUITEM w w w
@@ -207,21 +207,21 @@ TrackPopupMenu      w TRACKPOPUPMENU w w w w w w R
 EndMenu             t ENDMENU
 
 # ---- resources ----
-local LoadAcceleratorsA
+local57 LoadAcceleratorsA
 local CopyAcceleratorTableA
-local LoadBitmapA
-local LoadCursorA
-local LoadIconA
-local LoadImageA
-local LoadMenuA
+local57 LoadBitmapA
+local57 LoadCursorA
+local57 LoadIconA
+local57 LoadImageA
+local57 LoadMenuA
 local LoadMenuIndirectA
 local LoadStringA
-local CopyImage
-local CopyIcon
-local CreateIcon
-local CreateIconIndirect
+local57 CopyImage
+local57 CopyIcon
+local57 CreateIcon
+local57 CreateIconIndirect
 local GetIconInfo
-local CreateCursor
+local57 CreateCursor
 DestroyIcon         w DESTROYICON w
 DestroyCursor       w DESTROYCURSOR w
 
@@ -254,7 +254,7 @@ GetKeyNameTextA     i KEYBOARD.GETKEYNAMETEXT l b@2 w
 MapVirtualKeyA      w KEYBOARD.MAPVIRTUALKEY w w
 VkKeyScanA          i KEYBOARD.VKKEYSCAN w
 OemKeyScan          l0 KEYBOARD.OEMKEYSCAN w
-local ToAscii
+local57 ToAscii
 
 # ---- scroll bars ----
 GetScrollPos        i GETSCROLLPOS w w
@@ -270,8 +270,8 @@ local SetScrollInfo
 OpenClipboard       w OPENCLIPBOARD w
 CloseClipboard      w CLOSECLIPBOARD
 EmptyClipboard      w EMPTYCLIPBOARD
-local GetClipboardData
-local SetClipboardData
+local57 GetClipboardData
+local57 SetClipboardData
 CountClipboardFormats i COUNTCLIPBOARDFORMATS
 EnumClipboardFormats w ENUMCLIPBOARDFORMATS w
 IsClipboardFormatAvailable w ISCLIPBOARDFORMATAVAILABLE w
@@ -282,7 +282,7 @@ GetClipboardViewer  w GETCLIPBOARDVIEWER
 SetClipboardViewer  w SETCLIPBOARDVIEWER w
 ChangeClipboardChain w CHANGECLIPBOARDCHAIN w w
 GetOpenClipboardWindow w GETOPENCLIPBOARDWINDOW
-local GetPriorityClipboardFormat
+local57 GetPriorityClipboardFormat
 
 # ---- system ----
 GetSystemMetrics    i GETSYSTEMMETRICS w
@@ -358,10 +358,10 @@ local DdeQueryStringA
 local DdeFreeStringHandle
 local DdeKeepStringHandle
 local DdeCmpStringHandles
-local PackDDElParam
+local57 PackDDElParam
 local UnpackDDElParam
 local FreeDDElParam
-local ReuseDDElParam
+local57 ReuseDDElParam
 
 # ---- Win32s's own stubs (last error 78h) ----
 stub ActivateKeyboardLayout

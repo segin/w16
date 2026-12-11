@@ -156,13 +156,13 @@ static u32 register_class(const WNDCLASS32 *wc)
     return r;
 }
 
-u32 __stdcall RegisterClassA(const WNDCLASS32 *wc)
+u32 __stdcall RegisterClassA__(const WNDCLASS32 *wc)
 {
     return register_class(wc);
 }
 
 /* WNDCLASSEX: cbSize first, hIconSm last (no small icons in 3.1) */
-u32 __stdcall RegisterClassExA(const u32 *wcx)
+u32 __stdcall RegisterClassExA__(const u32 *wcx)
 {
     return wcx ? register_class((const WNDCLASS32 *)(wcx + 1)) : 0;
 }
@@ -203,12 +203,12 @@ static u32 class_info(u32 hinst, const char *name, WNDCLASS32 *wc)
     return 1;
 }
 
-u32 __stdcall GetClassInfoA(u32 hinst, const char *name, WNDCLASS32 *wc)
+u32 __stdcall GetClassInfoA__(u32 hinst, const char *name, WNDCLASS32 *wc)
 {
     return class_info(hinst, name, wc);
 }
 
-u32 __stdcall GetClassInfoExA(u32 hinst, const char *name, u32 *wcx)
+u32 __stdcall GetClassInfoExA__(u32 hinst, const char *name, u32 *wcx)
 {
     if (!wcx || !class_info(hinst, name, (WNDCLASS32 *)(wcx + 1)))
         return 0;
@@ -216,7 +216,7 @@ u32 __stdcall GetClassInfoExA(u32 hinst, const char *name, u32 *wcx)
     return 1;
 }
 
-u32 __stdcall UnregisterClassA(const char *name, u32 hinst)
+u32 __stdcall UnregisterClassA__(const char *name, u32 hinst)
 {
     T16ARGS a;
     u32 s, r;
@@ -385,7 +385,7 @@ u32 __stdcall SetWindowLongA(u32 hwnd, u32 idx, u32 v)
 
 /* ---- windows ---- */
 
-u32 __stdcall CreateWindowExA(u32 ex, const char *cls, const char *title, u32 style,
+u32 __stdcall CreateWindowExA__(u32 ex, const char *cls, const char *title, u32 style,
                               u32 x, u32 y, u32 w, u32 h, u32 parent, u32 menu,
                               u32 hinst, u32 param)
 {
@@ -485,19 +485,19 @@ static u32 placement(const char *proc, u32 *cache, u32 hwnd, u32 *wp, int set)
     return r;
 }
 
-u32 __stdcall GetWindowPlacement(u32 hwnd, u32 *wp)
+u32 __stdcall GetWindowPlacement__(u32 hwnd, u32 *wp)
 {
     static u32 f;
     return placement("GETWINDOWPLACEMENT", &f, hwnd, wp, 0);
 }
 
-u32 __stdcall SetWindowPlacement(u32 hwnd, u32 *wp)
+u32 __stdcall SetWindowPlacement__(u32 hwnd, u32 *wp)
 {
     static u32 f;
     return placement("SETWINDOWPLACEMENT", &f, hwnd, wp, 1);
 }
 
-u32 __stdcall MapWindowPoints(u32 from, u32 to, u32 pts, u32 n)
+u32 __stdcall MapWindowPoints__(u32 from, u32 to, u32 pts, u32 n)
 {
     POINT16 *v;
     T16ARGS a;
@@ -526,7 +526,7 @@ u32 __stdcall MapWindowPoints(u32 from, u32 to, u32 pts, u32 n)
     return LOW(dx) | ((u32)LOW(dy) << 16);
 }
 
-u32 __stdcall GetWindowThreadProcessId(u32 hwnd, u32 *pid)
+u32 __stdcall GetWindowThreadProcessId__(u32 hwnd, u32 *pid)
 {
     static u32 gt;
     T16ARGS a;
@@ -572,7 +572,7 @@ static u32 enum_stub(void)
     return s;
 }
 
-u32 __stdcall EnumWindows(u32 proc, u32 lp)
+u32 __stdcall EnumWindows__(u32 proc, u32 lp)
 {
     ENUMCTX c;
     T16ARGS a;
@@ -587,7 +587,7 @@ u32 __stdcall EnumWindows(u32 proc, u32 lp)
     return t32_call(f, &a) & 0xFFFFu;
 }
 
-u32 __stdcall EnumChildWindows(u32 parent, u32 proc, u32 lp)
+u32 __stdcall EnumChildWindows__(u32 parent, u32 proc, u32 lp)
 {
     ENUMCTX c;
     T16ARGS a;
@@ -664,12 +664,12 @@ static u32 enum_props(u32 hwnd, u32 proc, u32 lp, int ex)
     return r;
 }
 
-u32 __stdcall EnumPropsA(u32 hwnd, u32 proc)
+u32 __stdcall EnumPropsA__(u32 hwnd, u32 proc)
 {
     return enum_props(hwnd, proc, 0, 0);
 }
 
-u32 __stdcall EnumPropsExA(u32 hwnd, u32 proc, u32 lp)
+u32 __stdcall EnumPropsExA__(u32 hwnd, u32 proc, u32 lp)
 {
     return enum_props(hwnd, proc, lp, 1);
 }
@@ -677,7 +677,7 @@ u32 __stdcall EnumPropsExA(u32 hwnd, u32 proc, u32 lp)
 /* ---- painting ---- */
 
 /* the 16-bit PAINTSTRUCT (32 bytes) in the Win32 one's rgbReserved */
-u32 __stdcall BeginPaint(u32 hwnd, u32 *ps)
+u32 __stdcall BeginPaint__(u32 hwnd, u32 *ps)
 {
     T16ARGS a;
     u32 p, hdc;
@@ -793,7 +793,7 @@ u32 __stdcall DrawFrameControl(u32 hdc, s32 *rc, u32 type, u32 state)
     return DrawEdge(hdc, rc, 0xA, 0x80F);       /* (UNVERIFIED: the other kinds) */
 }
 
-u32 __stdcall DrawTextA(u32 hdc, const char *s, u32 n, u32 rc, u32 fmt)
+u32 __stdcall DrawTextA__(u32 hdc, const char *s, u32 n, u32 rc, u32 fmt)
 {
     RECT16 r;
     T16ARGS a;
@@ -831,7 +831,7 @@ static u32 __stdcall gray_in(u32 hdc, u32 hi, u32 lo, u32 n)
     return ((ENUM3)gray_proc)(hdc, lo | (hi << 16), (u32)(s32)(s16)n) ? 1 : 0;
 }
 
-u32 __stdcall GrayStringA(u32 hdc, u32 hbr, u32 proc, u32 lp, u32 n, u32 x, u32 y,
+u32 __stdcall GrayStringA__(u32 hdc, u32 hbr, u32 proc, u32 lp, u32 n, u32 x, u32 y,
                           u32 w, u32 h)
 {
     static u32 stub;
@@ -895,7 +895,7 @@ u32 __stdcall SetTimer(u32 hwnd, u32 id, u32 ms, u32 proc)
     return t32_call(f, &a) & 0xFFFFu;
 }
 
-u32 __stdcall KillTimer(u32 hwnd, u32 id)
+u32 __stdcall KillTimer__(u32 hwnd, u32 id)
 {
     T16ARGS a;
     USER16(f, "KILLTIMER");
@@ -1013,7 +1013,7 @@ u32 __stdcall SetWindowsHookA(u32 type, u32 proc)
     return SetWindowsHookExA(type, proc, 0, GetCurrentThreadId());
 }
 
-u32 __stdcall UnhookWindowsHookEx(u32 hhook)
+u32 __stdcall UnhookWindowsHookEx__(u32 hhook)
 {
     T16ARGS a;
     u32 i, r;
@@ -1027,7 +1027,9 @@ u32 __stdcall UnhookWindowsHookEx(u32 hhook)
     return r;
 }
 
-u32 __stdcall UnhookWindowsHook(u32 type, u32 proc)
+u32 __stdcall UnhookWindowsHookEx(u32 hhook);
+
+u32 __stdcall UnhookWindowsHook__(u32 type, u32 proc)
 {
     u32 i;
     for (i = 0; i < 16; i++)
@@ -1061,7 +1063,7 @@ u32 __stdcall CallNextHookEx(u32 hhook, u32 code, u32 wp, u32 lp)
 
 /* ---- dialog values, message boxes ---- */
 
-u32 __stdcall GetDlgItemInt(u32 hdlg, u32 id, u32 *ok, u32 sgn)
+u32 __stdcall GetDlgItemInt__(u32 hdlg, u32 id, u32 *ok, u32 sgn)
 {
     T16ARGS a;
     s16 t = 0;
@@ -1122,7 +1124,7 @@ static void item16_done(u32 flags, u32 item, u32 p)
         t32_unstr(p, (const char *)item);
 }
 
-u32 __stdcall AppendMenuA(u32 menu, u32 flags, u32 id, u32 item)
+u32 __stdcall AppendMenuA__(u32 menu, u32 flags, u32 id, u32 item)
 {
     T16ARGS a;
     u32 p = item16(flags, item), r;
@@ -1154,19 +1156,19 @@ static u32 menu5(const char *name, u32 *cache, u32 menu, u32 pos, u32 flags, u32
     return r;
 }
 
-u32 __stdcall InsertMenuA(u32 menu, u32 pos, u32 flags, u32 id, u32 item)
+u32 __stdcall InsertMenuA__(u32 menu, u32 pos, u32 flags, u32 id, u32 item)
 {
     static u32 f;
     return menu5("INSERTMENU", &f, menu, pos, flags, id, item);
 }
 
-u32 __stdcall ModifyMenuA(u32 menu, u32 pos, u32 flags, u32 id, u32 item)
+u32 __stdcall ModifyMenuA__(u32 menu, u32 pos, u32 flags, u32 id, u32 item)
 {
     static u32 f;
     return menu5("MODIFYMENU", &f, menu, pos, flags, id, item);
 }
 
-u32 __stdcall ChangeMenuA(u32 menu, u32 cmd, u32 item, u32 cmdins, u32 flags)
+u32 __stdcall ChangeMenuA__(u32 menu, u32 cmd, u32 item, u32 cmdins, u32 flags)
 {
     T16ARGS a;
     u32 p = item16(flags, item), r;
@@ -1184,7 +1186,7 @@ u32 __stdcall ChangeMenuA(u32 menu, u32 cmd, u32 item, u32 cmdins, u32 flags)
 
 /* ---- keyboard ---- */
 
-u32 __stdcall ToAscii(u32 vk, u32 scan, const u8 *ks, u16 *out, u32 flags)
+u32 __stdcall ToAscii__(u32 vk, u32 scan, const u8 *ks, u16 *out, u32 flags)
 {
     T16ARGS a;
     u32 t = 0, pk, po, r;
@@ -1262,7 +1264,7 @@ static u32 kern16(const char *name, u32 *cache)
     return *cache;
 }
 
-u32 __stdcall SetClipboardData(u32 fmt, u32 h)
+u32 __stdcall SetClipboardData__(u32 fmt, u32 h)
 {
     T16ARGS a;
     u32 h16 = h;
@@ -1282,7 +1284,7 @@ u32 __stdcall SetClipboardData(u32 fmt, u32 h)
 
 static u32 clip_copy[16];
 
-u32 __stdcall GetClipboardData(u32 fmt)
+u32 __stdcall GetClipboardData__(u32 fmt)
 {
     static u32 gl, gu, gs;
     T16ARGS a;
@@ -1320,7 +1322,7 @@ u32 __stdcall GetClipboardData(u32 fmt)
     return h;
 }
 
-u32 __stdcall GetPriorityClipboardFormat(const u32 *list, u32 n)
+u32 __stdcall GetPriorityClipboardFormat__(const u32 *list, u32 n)
 {
     u16 *v;
     T16ARGS a;

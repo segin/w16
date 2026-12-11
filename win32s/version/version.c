@@ -123,7 +123,7 @@ u32 __stdcall GetFileVersionInfoSizeA(const char *file, u32 *handle)
     return r;
 }
 
-u32 __stdcall GetFileVersionInfoA(const char *file, u32 handle, u32 len, void *data)
+u32 __stdcall GetFileVersionInfoA__(const char *file, u32 handle, u32 len, void *data)
 {
     static u32 f;
     T16ARGS a;
@@ -230,7 +230,7 @@ static u32 query_w32(const u8 *block, const char *sub, void **out, u32 *len)
     return 1;
 }
 
-u32 __stdcall VerQueryValueA(const void *block, const char *sub, void **out, u32 *len)
+u32 __stdcall VerQueryValueA__(const void *block, const char *sub, void **out, u32 *len)
 {
     static u32 f;
     T16ARGS a;
@@ -262,7 +262,7 @@ u32 __stdcall VerQueryValueA(const void *block, const char *sub, void **out, u32
 }
 
 /* VerFindFile and VerInstallFile: their lengths are WORDs in 16 bits */
-u32 __stdcall VerFindFileA(u32 flags, const char *file, const char *windir, const char *appdir,
+u32 __stdcall VerFindFileA__(u32 flags, const char *file, const char *windir, const char *appdir,
                            char *cur, u32 *ncur, char *dest, u32 *ndest)
 {
     static u32 f;

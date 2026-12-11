@@ -277,3 +277,16 @@ void W32S16API W32S16_SetThreadStack(DWORD esp32, WORD teb_fs)
 {
     thunk_set_thread_stack(esp32, teb_fs);
 }
+
+/*
+ * WINMM's timeSetEvent: the 16-bit timer callback (TIME_CALLBACK_FUNCTION,
+ * at interrupt time, where only PostMessage may be called) posts WINMM's
+ * hidden window 0500h with the event's id, the event's data the window
+ * (high word) and WINMM's index (low word); the Win32 callback runs from
+ * there (UNVERIFIED Win32s's own timing).
+ */
+void FAR PASCAL __loadds W32S16_TimeCB(WORD id, WORD msg, DWORD user, DWORD dw1, DWORD dw2)
+{
+    (void)msg, (void)dw1, (void)dw2;
+    PostMessage((HWND)HIWORD(user), 0x0500, id, user);
+}

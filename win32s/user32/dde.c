@@ -344,7 +344,7 @@ u32 __stdcall DdeQueryStringA(u32 inst, u32 hsz, char *buf, u32 cb, u32 cp)
 
 /* ---- the DDE messages' lParam: Windows 3.1's, two words ---- */
 
-u32 __stdcall PackDDElParam(u32 msg, u32 lo, u32 hi)
+u32 __stdcall PackDDElParam__(u32 msg, u32 lo, u32 hi)
 {
     (void)msg;
     return LOW(lo) | (LOW(hi) << 16);
@@ -366,7 +366,7 @@ u32 __stdcall FreeDDElParam(u32 msg, u32 lp)
     return 1;
 }
 
-u32 __stdcall ReuseDDElParam(u32 lp, u32 in, u32 out, u32 lo, u32 hi)
+u32 __stdcall ReuseDDElParam__(u32 lp, u32 in, u32 out, u32 lo, u32 hi)
 {
     (void)lp, (void)in, (void)out;
     return LOW(lo) | (LOW(hi) << 16);

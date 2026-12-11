@@ -8,7 +8,10 @@ Spec lines (# to the end of a line is a comment):
   module NAME              the 16-bit module of the lines that follow
   NAME RET [MOD.]NAME16 ARG...   a thunk
   local NAME               written by hand (its export line only)
+  local57 NAME             written by hand as NAME__; NAME generated around
+                           it: 0 or -1 back sets the last error 57h
   stub NAME                Win32s's own stub: last error 78h, result 0
+  stubr NAME               one that returns its error (the registry's): 78h
 
 RET: w the 16-bit result zero-extended, i sign-extended, l DX:AX,
   t TRUE (void in 16 bits), v 0 (void). A 0 result (w, i, l; and -1 for
@@ -179,7 +182,9 @@ def gen_thunk(name, ret, mod, n16, args, nbytes, quiet=False):
     # result written with "0" after it (w0, i0, l0) sets none
     if ret in 'wil' and not quiet:
         z = {'w': 'ret & 0xFFFFu', 'i': '(s16)ret', 'l': 'ret'}[ret]
-        o.append('    if (!(%s)%s)' % (z, ' || (s16)ret == -1' if ret == 'i' else ''))
+        extra = {'w': '', 'i': ' || (s16)ret == -1',
+                 'l': ' || ret == 0xFFFFFFFFu || ret == 0x80000000u'}[ret]   # (CLR_INVALID)
+        o.append('    if (!(%s)%s)' % (z, extra))
         o.append('        SetLastError(0x57);')
     o.append({'w': '    return ret & 0xFFFFu;',
               'i': '    return (u32)(s32)(s16)ret;',
@@ -207,13 +212,37 @@ def main():
         if line[0] == 'module':
             mod = line[1]
             continue
-        name = line[1] if line[0] in ('local', 'stub') else line[0]
+        name = line[1] if line[0] in ('local', 'local57', 'stub', 'stubr') else line[0]
         if name not in nb:
             sys.exit('%s: %s is not in %s.lib' % (where, name, dll))
         if name in [e for e in exports]:
             sys.exit('%s: %s twice' % (where, name))
         exports.append(name)
         if line[0] == 'local':
+            continue
+        if line[0] == 'local57':
+            nw = nb[name] // 4
+            params = ', '.join('u32 a%d' % i for i in range(nw)) or 'void'
+            args = ', '.join('a%d' % i for i in range(nw))
+            c.append('u32 __stdcall %s__(%s);' % (name, params))
+            c.append('u32 __stdcall %s(%s)' % (name, params))
+            c.append('{')
+            c.append('    u32 r = %s__(%s);' % (name, args))
+            c.append('    if (!r || r == 0xFFFFFFFFu)')
+            c.append('        SetLastError(0x57);')
+            c.append('    return r;')
+            c.append('}')
+            c.append('')
+            continue
+        if line[0] == 'stubr':
+            nw = nb[name] // 4
+            c.append('u32 __stdcall %s(%s)' % (name, ', '.join('u32 a%d' % i for i in range(nw)) or 'void'))
+            c.append('{')
+            for i in range(nw):
+                c.append('    (void)a%d;' % i)
+            c.append('    return 0x78;                 /* ERROR_CALL_NOT_IMPLEMENTED, as its result */')
+            c.append('}')
+            c.append('')
             continue
         if line[0] == 'stub':
             nw = nb[name] // 4

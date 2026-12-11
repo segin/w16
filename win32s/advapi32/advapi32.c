@@ -9,6 +9,8 @@
  */
 #include "thunk32.h"
 
+void __stdcall SetLastError(u32);
+
 #define ERROR_FILE_NOT_FOUND    2u
 #define ERROR_MORE_DATA         234u
 #define ERROR_NO_MORE_ITEMS     259u
@@ -33,6 +35,13 @@ static u32 open_create(const char *name, u32 *cache, u32 k, const char *sub, u32
     T16ARGS a;
     u32 s, p, r, h = 0;
     u32 k16 = key16(k);
+    if (!k) {
+        /* key 0 (3.1's Win32s: W32ALL): 0 back, the last error 57h */
+        if (out)
+            *out = 0;
+        SetLastError(0x57);
+        return 0;
+    }
     if (!k16)
         return ERROR_FILE_NOT_FOUND;
     s = t32_str(sub);
@@ -88,6 +97,8 @@ u32 __stdcall RegCloseKey(u32 k)
     static u32 f;
     T16ARGS a;
     u32 k16 = key16(k);
+    if (!k)
+        return 7;                       /* (3.1's: 16-bit SHELL's ERROR_INVALID_PARAMETER) */
     if (!k16)
         return 0;
     a.n = 0;
@@ -143,6 +154,8 @@ u32 __stdcall RegSetValueA(u32 k, const char *sub, u32 type, const char *data, u
     static u32 f;
     T16ARGS a;
     u32 s, pd, r, k16 = key16(k);
+    if (!k)
+        return 7;                       /* (3.1's) */
     if (!k16)
         return ERROR_FILE_NOT_FOUND;
     s = t32_str(sub);
@@ -190,6 +203,8 @@ u32 __stdcall RegQueryValueExA(u32 k, const char *name, u32 *res, u32 *type, u8 
 u32 __stdcall RegSetValueExA(u32 k, const char *name, u32 res, u32 type, const u8 *data, u32 cb)
 {
     (void)res;
+    if (!k)
+        return 0x57;                    /* (3.1's) */
     if (!unnamed(name) || type != 1)
         return ERROR_FILE_NOT_FOUND;
     return RegSetValueA(k, 0, 1, (const char *)data, cb);
@@ -201,6 +216,10 @@ u32 __stdcall RegEnumKeyA(u32 k, u32 i, char *buf, u32 cb)
     static u32 f;
     T16ARGS a;
     u32 pb, r, k16 = key16(k);
+    if (!k) {
+        SetLastError(0x57);             /* (3.1's: 0, the last error 57h) */
+        return 0;
+    }
     if (!k16)
         return ERROR_NO_MORE_ITEMS;
     pb = t32_ptr(buf, cb);

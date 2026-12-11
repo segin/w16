@@ -10,6 +10,7 @@
 
 u32 __stdcall GetModuleHandleA(const char *);
 void *__stdcall GetProcAddress(u32, const char *);
+void __stdcall SetLastError(u32);
 typedef u32 (__stdcall *F1)(u32);
 typedef u32 (__stdcall *F2)(u32, u32);
 
@@ -58,10 +59,18 @@ u32 __stdcall LZOpenFileA(const char *name, u8 *of, u32 style)
     return to32(r & 0xFFFFu);
 }
 
+/* a handle that is neither: -1, LZERROR_BADINHANDLE (3.1's Win32s; LZInit
+   the last error 6, LZCopy 57h) */
+#define BADH(h) (dos_of(h) == 0xFFFFFFFFu)
+
 u32 __stdcall LZInit(u32 h)
 {
     static u32 f;
     T16ARGS a;
+    if (BADH(h)) {
+        SetLastError(6);
+        return 0xFFFFFFFFu;
+    }
     a.n = 0;
     t32_w(&a, dos_of(h));
     return to32(t32_call(lz("LZINIT", &f), &a) & 0xFFFFu);
@@ -81,6 +90,8 @@ u32 __stdcall LZRead(u32 h, char *buf, u32 n)
     static u32 f;
     T16ARGS a;
     u32 done = 0;
+    if (BADH(h))
+        return 0xFFFFFFFFu;
     /* 16-bit counts: the buffer in pieces under 32 KB */
     while (n) {
         u32 k = n > 0x7FF0u ? 0x7FF0u : n, p = t32_ptr(buf + done, k), r;
@@ -104,6 +115,8 @@ u32 __stdcall LZSeek(u32 h, u32 off, u32 origin)
 {
     static u32 f;
     T16ARGS a;
+    if (BADH(h))
+        return 0xFFFFFFFFu;
     a.n = 0;
     t32_w(&a, dos_of(h));
     t32_d(&a, off);
@@ -114,6 +127,10 @@ u32 __stdcall LZSeek(u32 h, u32 off, u32 origin)
 static u32 copy(const char *name, u32 *cache, u32 s, u32 d)
 {
     T16ARGS a;
+    if (BADH(s) || BADH(d)) {
+        SetLastError(0x57);
+        return 0xFFFFFFFFu;
+    }
     a.n = 0;
     t32_w(&a, dos_of(s));
     t32_w(&a, dos_of(d));
@@ -136,7 +153,13 @@ u32 __stdcall GetExpandedNameA(const char *src, char *dst)
 {
     static u32 f;
     T16ARGS a;
-    u32 ps = t32_str(src), pd = t32_ptr(dst, 260), r;
+    u32 ps, pd, r;
+    if (!src || !src[0] || !dst) {
+        SetLastError(0x57);             /* (no name: 0, 57h, as 3.1's Win32s, before 16 bits) */
+        return 0;
+    }
+    ps = t32_str(src);
+    pd = t32_ptr(dst, 260);
     a.n = 0;
     t32_d(&a, ps);
     t32_d(&a, pd);

@@ -7,7 +7,7 @@
 # screen at the end), and the files named after the program (in C:\).
 #   usage: tests/win32s/ownrun.sh OUTDIR PROGRAM.EXE [ARGS] [-- FILE...]
 # OWNRUN_SECS (default 120), OWNRUN_SYSINI="SEC:KEY=VAL ..." (SYSTEM.INI),
-# OWNRUN_WININI (WIN.INI), OWNRUN_KEYS="SECS:KEY,KEY ..." (keys sent then,
+# OWNRUN_REF=1 (the Win32s reference install instead), OWNRUN_WININI (WIN.INI), OWNRUN_KEYS="SECS:KEY,KEY ..." (keys sent then,
 # QEMU's sendkey names), QEMU_ACCEL/QEMU_CPU (default kvm/host).
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only
@@ -20,7 +20,7 @@ while [ $# -gt 0 ] && [ "$1" != -- ]; do args="$args $1"; shift; done
 [ $# -gt 0 ] && shift
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
-own32="W32SKRNL.DLL USER32.DLL GDI32.DLL SHELL32.DLL ADVAPI32.DLL"
+own32="W32SKRNL.DLL USER32.DLL GDI32.DLL SHELL32.DLL ADVAPI32.DLL COMDLG32.DLL LZ32.DLL VERSION.DLL WINMM.DLL"
 for f in W32SYS.DLL WIN32S16.DLL WIN32S.EXE $own32; do
     [ -f "$root/build/dos/$f" ] || make -C "$root" "build/dos/$f" >/dev/null
 done
@@ -31,14 +31,24 @@ done
 base=$out/tree
 rm -rf "$base"
 mkdir -p "$base"
-cp -r "$root/build/w16" "$base/W16"
-chmod -R u+w "$base"
-mkdir -p "$base/W16/SYSTEM/WIN32S"
-cp "$root/build/dos/W32SYS.DLL" "$root/build/dos/WIN32S16.DLL" "$base/W16/SYSTEM/"
-cp "$root/build/dos/WIN32S.EXE" "$base/W16/SYSTEM/WIN32S/"
-for f in $own32; do cp "$root/build/dos/$f" "$base/W16/SYSTEM/WIN32S/"; done
-ini() { python3 -I "$root/tests/scripts/iniset.py" "$base/W16/$1" "$2"; }
-ini SYSTEM.INI '386Enh:+device=C:\W16\SYSTEM\WIN32S\W32S.386'
+if [ -n "${OWNRUN_REF:-}" ]; then
+    # OWNRUN_REF=1: the Win32s reference install instead (Windows 3.1 with
+    # Microsoft's Win32s, .tools/ref/win31s; W16_WIN32S_REF), for comparison
+    wd=WINDOWS
+    cp -r "${W16_WIN32S_REF:-$root/.tools/ref/win31s/cdrive}/WINDOWS" "$base/$wd"
+    chmod -R u+w "$base"
+    ini() { python3 -I "$root/tests/scripts/iniset.py" "$base/$wd/$1" "$2"; }
+else
+    wd=W16
+    cp -r "$root/build/w16" "$base/W16"
+    chmod -R u+w "$base"
+    mkdir -p "$base/W16/SYSTEM/WIN32S"
+    cp "$root/build/dos/W32SYS.DLL" "$root/build/dos/WIN32S16.DLL" "$base/W16/SYSTEM/"
+    cp "$root/build/dos/WIN32S.EXE" "$base/W16/SYSTEM/WIN32S/"
+    for f in $own32; do cp "$root/build/dos/$f" "$base/W16/SYSTEM/WIN32S/"; done
+    ini() { python3 -I "$root/tests/scripts/iniset.py" "$base/W16/$1" "$2"; }
+    ini SYSTEM.INI '386Enh:+device=C:\W16\SYSTEM\WIN32S\W32S.386'
+fi
 for kv in ${OWNRUN_SYSINI:-}; do ini SYSTEM.INI "$kv"; done
 name=$(basename "$prog" | tr a-z A-Z)
 ini WIN.INI "windows:run=C:\\$name$args"
@@ -49,13 +59,13 @@ xms=${W16_XMS:-$root/.tools/himemx/HIMEMX.EXE}
 [ -f "$xms" ] || xms=$root/.tools/ref/win31/cdrive/WINDOWS/HIMEM.SYS
 xname=$(basename "$xms" | tr a-z A-Z)
 printf 'FILES=30\r\nBUFFERS=20\r\nDEVICE=C:\\%s\r\n' "$xname" > "$base/CONFIG.SYS"
-printf '@ECHO OFF\r\nPATH C:\\W16\r\nCD \\W16\r\nWIN /3\r\nCD \\\r\nC:\\POWEROFF.COM\r\n' > "$base/AUTOEXEC.BAT"
+printf '@ECHO OFF\r\nPATH C:\\%s\r\nCD \\%s\r\nWIN /3\r\nCD \\\r\nC:\\POWEROFF.COM\r\n' "$wd" "$wd" > "$base/AUTOEXEC.BAT"
 img=$out/hdd.img
 rm -f "$img"
 python3 "$root/tools/mkhdd.py" "$img" --mbr "$root/build/hdd/MBR.BIN" \
     --boot "$dos/BOOT/MSBOOT.BIN" --io "$dos/BIOS/IO.SYS" --dos "$dos/DOS/MSDOS.SYS" \
     "$dos/CMD/COMMAND/COMMAND.COM" "$base/CONFIG.SYS" "$base/AUTOEXEC.BAT" \
-    "$root/build/dos/POWEROFF.COM" "$xms" "$prog" "$@" "$base/W16=W16" > "$out/mkhdd.txt" 2>&1
+    "$root/build/dos/POWEROFF.COM" "$xms" "$prog" "$@" "$base/$wd=$wd" > "$out/mkhdd.txt" 2>&1
 accel=${QEMU_ACCEL:-} cpu=${QEMU_CPU:-}
 if [ -z "$accel" ]; then
     if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then accel=kvm; else accel=tcg; fi

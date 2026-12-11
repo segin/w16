@@ -4,12 +4,13 @@
 # last one logged ([w32all] from=), until W32ALL.END. OUTDIR/w32all.log: the
 # log, OUTDIR/stops.txt: the functions a run ended at (a hang or a crash).
 #   usage: tests/win32s/ownall.sh OUTDIR [FROM]   (W32ALL.EXE: build/w32allb)
+# OWNALL_EXE: another W32ALL.EXE (e.g. built with W32ALL_LIBS).
 # OWNALL_SECS: each run's limit (default 300); OWNALL_WININI: more WIN.INI
 # settings (e.g. w32all:to=1051, KERNEL32 alone).
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=$1 from=${2:-0}
-exe=$root/build/w32allb/W32ALL.EXE
+exe=${OWNALL_EXE:-$root/build/w32allb/W32ALL.EXE}
 [ -f "$exe" ] || { echo "no $exe (tests/win32s/w32allrun.sh -b)"; exit 2; }
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
