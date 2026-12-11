@@ -240,7 +240,7 @@ u32 __stdcall CharPrevA(const char *start, const char *p)
 static u32 oem_conv(const char *name, u32 *cache, const char *s, char *d)
 {
     T16ARGS a;
-    u32 ps, pd, n;
+    u32 ps, pd, n, r;
     if (!s || !d)
         return 0;
     if (!*cache)
@@ -251,10 +251,10 @@ static u32 oem_conv(const char *name, u32 *cache, const char *s, char *d)
     a.n = 0;
     t32_d(&a, ps);
     t32_d(&a, pd);
-    t32_call(*cache, &a);
+    r = t32_call(*cache, &a);
     t32_free(ps);
     t32_free(pd);
-    return 1;
+    return (u32)(s32)(s16)r;            /* the driver's -1 (3.1's Win32s) */
 }
 
 u32 __stdcall CharToOemA(const char *s, char *d)

@@ -952,6 +952,8 @@ u32 __stdcall PostMessageA(u32 hwnd, u32 msg, u32 wp, u32 lp)
     static u32 f;
     CONV c;
     T16ARGS a;
+    if (!hwnd)
+        return 0;                       /* (3.1's Win32s; 16-bit USER posts to the queue) */
     m32to16(&c, hwnd, &msg, &wp, &lp, 1);
     a.n = 0;
     t32_w(&a, hwnd);
