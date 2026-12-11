@@ -389,11 +389,14 @@ typedef struct {
     u32 biClrUsed, biClrImportant;
 } BIH;
 
+/* the header's bytes: at least a BITMAPINFOHEADER's, whatever biSize says
+   (with a zeroed one, a pointer of biSize bytes made 16-bit GDI fault
+   where 3.1's Win32s gets 0 back: W32ALL) */
 static u32 bih_size(const BIH *b)
 {
     if (b->biSize == 12)                /* BITMAPCOREHEADER */
         return 12;
-    return b->biSize;
+    return b->biSize > 40 ? b->biSize : 40;
 }
 
 /* the colour table's bytes (DIB_PAL_COLORS: words) */
@@ -1029,7 +1032,7 @@ u32 __stdcall PlayMetaFileRecord(u32 hdc, u32 *ht, const u8 *rec, u32 n)
     for (i = 0; ht && i < n; i++)
         v[i] = (u16)ht[i];
     pt = t32_ptr(v, n * 2 + 2);
-    pr = t32_ptr(rec, *(const u32 *)rec * 2);
+    pr = t32_ptr(rec, *(const u32 *)rec > 3 ? *(const u32 *)rec * 2 : 6);    /* (a header at least) */
     a.n = 0;
     t32_w(&a, hdc);
     t32_d(&a, pt);

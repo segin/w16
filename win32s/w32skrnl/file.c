@@ -777,7 +777,8 @@ u32 W32API SetCurrentDirectoryA(const char *lpPathName)
     return w32s_boot.win16->set_cur_dir(lpPathName);
 }
 
-char *W32API GetEnvironmentStringsA(void)
+/* (GetEnvironmentStringsA and FreeEnvironmentStringsA are Win32s's stubs) */
+static char *env_block(void)
 {
     static char empty[2] = { 0, 0 };
     return (w32s_cur_proc && w32s_cur_proc->env_block) ? w32s_cur_proc->env_block : empty;
@@ -785,13 +786,7 @@ char *W32API GetEnvironmentStringsA(void)
 
 char *W32API GetEnvironmentStrings(void)
 {
-    return GetEnvironmentStringsA();
-}
-
-u32 W32API FreeEnvironmentStringsA(char *lpszEnvironmentBlock)
-{
-    (void)lpszEnvironmentBlock;
-    return 1u;
+    return env_block();
 }
 
 u32 W32API GetEnvironmentVariableA(const char *lpName, char *lpBuffer, u32 nSize)
@@ -803,7 +798,7 @@ u32 W32API GetEnvironmentVariableA(const char *lpName, char *lpBuffer, u32 nSize
         SetLastError(ERROR_ENVVAR_NOT_FOUND);
         return 0u;
     }
-    e = GetEnvironmentStringsA();
+    e = env_block();
     nlen = k_strlen(lpName);
     while (*e) {
         if (k_strnicmp(e, lpName, nlen) == 0 && e[nlen] == '=') {

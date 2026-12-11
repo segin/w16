@@ -161,6 +161,72 @@ u32 __stdcall CharUpperA(u32 p)
     return ansi_case("ANSIUPPER", &f, p);
 }
 
+/* the buffer functions: a count of 0 is 64 KB to 3.1's, nothing to Win32 */
+static u32 buf_case(const char *mod, const char *name, u32 *cache, char *b, u32 n)
+{
+    T16ARGS a;
+    u32 p;
+    if (!b || !n)
+        return 0;
+    if (n > 0xFFFFu)
+        n = 0xFFFFu;
+    if (!*cache)
+        *cache = t32_proc(mod, name);
+    p = t32_ptr(b, n);
+    a.n = 0;
+    t32_d(&a, p);
+    t32_w(&a, n);
+    t32_call(*cache, &a);
+    t32_free(p);
+    return n;
+}
+
+u32 __stdcall CharLowerBuffA(char *b, u32 n)
+{
+    static u32 f;
+    return buf_case("USER", "ANSILOWERBUFF", &f, b, n);
+}
+
+u32 __stdcall CharUpperBuffA(char *b, u32 n)
+{
+    static u32 f;
+    return buf_case("USER", "ANSIUPPERBUFF", &f, b, n);
+}
+
+static u32 oem_buf(const char *name, u32 *cache, const char *s, char *d, u32 n)
+{
+    T16ARGS a;
+    u32 ps, pd;
+    if (!s || !d || !n)
+        return 1;
+    if (n > 0xFFFFu)
+        n = 0xFFFFu;
+    if (!*cache)
+        *cache = t32_proc("KEYBOARD", name);
+    ps = t32_ptr(s, n);
+    pd = t32_ptr(d, n);
+    a.n = 0;
+    t32_d(&a, ps);
+    t32_d(&a, pd);
+    t32_w(&a, n);
+    t32_call(*cache, &a);
+    t32_free(ps);
+    t32_free(pd);
+    return 1;
+}
+
+u32 __stdcall CharToOemBuffA(const char *s, char *d, u32 n)
+{
+    static u32 f;
+    return oem_buf("ANSITOOEMBUFF", &f, s, d, n);
+}
+
+u32 __stdcall OemToCharBuffA(const char *s, char *d, u32 n)
+{
+    static u32 f;
+    return oem_buf("OEMTOANSIBUFF", &f, s, d, n);
+}
+
 u32 __stdcall CharNextA(const char *p)
 {
     return (u32)(p && *p ? p + 1 : p);

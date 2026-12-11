@@ -193,8 +193,8 @@ local SetMetaFileBitsEx
 
 # ---- printing ----
 local StartDocA
-EndDoc              i ENDDOC w
-StartPage           i STARTPAGE w
+EndDoc              i0 ENDDOC w
+StartPage           i0 STARTPAGE w
 EndPage             i ENDPAGE w
 AbortDoc            i ABORTDOC w
 local SetAbortProc

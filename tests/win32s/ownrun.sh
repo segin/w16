@@ -7,7 +7,8 @@
 # screen at the end), and the files named after the program (in C:\).
 #   usage: tests/win32s/ownrun.sh OUTDIR PROGRAM.EXE [ARGS] [-- FILE...]
 # OWNRUN_SECS (default 120), OWNRUN_SYSINI="SEC:KEY=VAL ..." (SYSTEM.INI),
-# OWNRUN_WININI (WIN.INI), QEMU_ACCEL/QEMU_CPU (default kvm/host).
+# OWNRUN_WININI (WIN.INI), OWNRUN_KEYS="SECS:KEY,KEY ..." (keys sent then,
+# QEMU's sendkey names), QEMU_ACCEL/QEMU_CPU (default kvm/host).
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -72,6 +73,20 @@ i=0
 while [ $i -lt "$secs" ] && kill -0 $pid 2>/dev/null; do
     sleep 1
     i=$((i + 1))
+    # OWNRUN_KEYS="SECS:KEY,KEY ...": QEMU's sendkey names, at those seconds
+    for kv in ${OWNRUN_KEYS:-}; do
+        [ "${kv%%:*}" = "$i" ] || continue
+        python3 -I - "$mon" "${kv#*:}" <<'PY'
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX)
+s.connect(sys.argv[1])
+time.sleep(0.2)
+s.recv(65536)
+for k in sys.argv[2].split(','):
+    s.sendall(b'sendkey ' + k.encode() + b'\n')
+    time.sleep(0.3)
+PY
+    done
 done
 if kill -0 $pid 2>/dev/null; then
     # still running at the end: the screen, then QEMU stopped

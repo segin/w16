@@ -1642,22 +1642,6 @@ u32 W32API GetStringTypeExA(u32 lcid, u32 type, const char *s, s32 n, u16 *out)
     return GetStringTypeA(lcid, type, s, n, out);
 }
 
-u32 W32API GetStringTypeW(u32 type, const u16 *s, s32 n, u16 *out)
-{
-    s32 i;
-    if (!s || !out) {
-        SetLastError(87);
-        return 0;
-    }
-    if (n < 0) {
-        for (n = 0; s[n]; n++)
-            ;
-        n++;
-    }
-    for (i = 0; i < n; i++)
-        out[i] = (u16)(s[i] < 0x100 ? ctype(type, s[i]) : 0);
-    return 1;
-}
 
 static u32 lower1252(u32 c)
 {

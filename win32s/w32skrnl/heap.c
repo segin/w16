@@ -582,7 +582,8 @@ u32 W32API HeapSize(void *hHeap, u32 dwFlags, const void *lpMem)
     return b->req_size;
 }
 
-u32 W32API HeapValidate(void *hHeap, u32 dwFlags, const void *lpMem)
+/* (HeapValidate is a stub in Win32s: kept for the heap's own checks) */
+u32 heap_validate(void *hHeap, u32 dwFlags, const void *lpMem)
 {
     struct w32_heap *h = (struct w32_heap *)hHeap;
     struct heap_seg *s;

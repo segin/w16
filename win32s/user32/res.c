@@ -16,6 +16,7 @@
 #define LOW(v)  ((u32)(v) & 0xFFFFu)
 
 u32 __stdcall FindResourceA(u32, u32, u32);
+int __stdcall IsBadReadPtr(const void *, u32);
 u32 __stdcall LoadResource(u32, u32);
 void *__stdcall LockResource(u32);
 u32 __stdcall SizeofResource(u32, u32);
@@ -129,10 +130,12 @@ u32 __stdcall LoadStringA(u32 hinst, u32 id, char *buf, u32 n)
 
 /* the items of a menu template (MF_POPUP 10h, MF_END 80h), WCHAR strings
    made ANSI */
-static const u16 *menu_items(const u16 *s, u8 **d)
+static const u16 *menu_items(const u16 *s, u8 **d, const u8 *end)
 {
     u16 flags;
     do {
+        if (*d + 260 > end || IsBadReadPtr(s, 4))
+            return 0;                   /* no MF_END: not a template */
         flags = *s++;
         *(u16 *)*d = flags;
         *d += 2;
@@ -140,12 +143,12 @@ static const u16 *menu_items(const u16 *s, u8 **d)
             *(u16 *)*d = *s++;
             *d += 2;
         }
-        while (*s)
+        while (*s && *d + 2 < end)
             *(*d)++ = (u8)(*s++ < 0x100 ? s[-1] : '?');
         *(*d)++ = 0;
         s++;
-        if (flags & 0x10)
-            s = menu_items(s, d);
+        if ((flags & 0x10) && !(s = menu_items(s, d, end)))
+            return 0;
     } while (!(flags & 0x80));
     return s;
 }
@@ -165,9 +168,13 @@ u32 __stdcall LoadMenuIndirectA(const u16 *t)
         return 0;
     b[0] = b[1] = b[2] = b[3] = 0;
     d = b + 4;
-    e = menu_items(t + 2 + t[1] / 2, &d);
+    e = menu_items(t + 2 + t[1] / 2, &d, b + 8192);
     n = (u32)(d - b);
-    (void)e;
+    if (!e) {
+        t32_mfree(b);
+        SetLastError(87);
+        return 0;
+    }
     p = t32_ptr(b, n);
     a.n = 0;
     t32_d(&a, p);

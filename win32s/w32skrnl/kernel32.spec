@@ -16,10 +16,10 @@ GlobalGetAtomNameA  w USER.GLOBALGETATOMNAME w b@2 w
 GetProfileIntA      i GETPROFILEINT s s w
 GetProfileStringA   i GETPROFILESTRING s s s b@4 w
 WriteProfileStringA w WRITEPROFILESTRING s s s
-GetPrivateProfileIntA i GETPRIVATEPROFILEINT s s w s
-GetPrivateProfileStringA i GETPRIVATEPROFILESTRING s s s b@4 w s
+GetPrivateProfileIntA i0 GETPRIVATEPROFILEINT s s w s
+GetPrivateProfileStringA i0 GETPRIVATEPROFILESTRING s s s b@4 w s
 WritePrivateProfileStringA w WRITEPRIVATEPROFILESTRING s s s s
-IsDBCSLeadByte      w ISDBCSLEADBYTE w
+IsDBCSLeadByte      w0 ISDBCSLEADBYTE w
 
 # ---- kernel2.c (and loader.c: the resource enumerations) ----
 local EnumResourceTypesA
@@ -76,7 +76,6 @@ local GetProfileSectionA
 local GetShortPathNameA
 local GetStringTypeA
 local GetStringTypeExA
-local GetStringTypeW
 local GetSystemDefaultLCID
 local GetSystemDefaultLangID
 local GetSystemTime
@@ -423,3 +422,7 @@ stub WriteProfileSectionW
 stub WriteProfileStringW
 stub WriteTapemark
 stub lstrcpynW
+stub FreeEnvironmentStringsA
+stub GetEnvironmentStringsA
+stub HeapValidate
+stub GetStringTypeW

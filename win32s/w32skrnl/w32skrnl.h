@@ -827,7 +827,7 @@ void *W32API HeapAlloc(void *hHeap, u32 dwFlags, u32 dwBytes);
 void *W32API HeapReAlloc(void *hHeap, u32 dwFlags, void *lpMem, u32 dwBytes);
 u32   W32API HeapFree(void *hHeap, u32 dwFlags, void *lpMem);
 u32   W32API HeapSize(void *hHeap, u32 dwFlags, const void *lpMem);
-u32   W32API HeapValidate(void *hHeap, u32 dwFlags, const void *lpMem);
+u32   heap_validate(void *hHeap, u32 dwFlags, const void *lpMem);
 
 u32   W32API GlobalAlloc(u32 uFlags, u32 dwBytes);
 u32   W32API GlobalReAlloc(u32 hMem, u32 dwBytes, u32 uFlags);
@@ -901,8 +901,6 @@ u32   W32API GetSystemDirectoryA(char *lpBuffer, u32 uSize);
 u32   W32API GetCurrentDirectoryA(u32 nBufferLength, char *lpBuffer);
 u32   W32API SetCurrentDirectoryA(const char *lpPathName);
 char *W32API GetEnvironmentStrings(void);
-char *W32API GetEnvironmentStringsA(void);
-u32   W32API FreeEnvironmentStringsA(char *lpszEnvironmentBlock);
 u32   W32API GetEnvironmentVariableA(const char *lpName, char *lpBuffer, u32 nSize);
 
 u32   W32API TlsAlloc(void);

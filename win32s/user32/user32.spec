@@ -18,10 +18,10 @@ local SetClassLongA
 local GetWindowLongA
 local SetWindowLongA
 local UnregisterClassA
-GetClassWord        w GETCLASSWORD w w
-SetClassWord        w SETCLASSWORD w w w
-GetWindowWord       w GETWINDOWWORD w w
-SetWindowWord       w SETWINDOWWORD w w w
+GetClassWord        w0 GETCLASSWORD w w
+SetClassWord        w0 SETCLASSWORD w w w
+GetWindowWord       w0 GETWINDOWWORD w w
+SetWindowWord       w0 SETWINDOWWORD w w w
 GetClassNameA       i GETCLASSNAME w b@2 w
 ShowWindow          w SHOWWINDOW w w
 UpdateWindow        t UPDATEWINDOW w
@@ -72,7 +72,7 @@ local GetWindowThreadProcessId
 GetWindowTextA      i GETWINDOWTEXT w b@2 w
 GetWindowTextLengthA i GETWINDOWTEXTLENGTH w
 SetWindowTextA      t SETWINDOWTEXT w s
-GetPropA            w GETPROP w s
+GetPropA            w0 GETPROP w s
 SetPropA            w SETPROP w s w
 RemovePropA         w REMOVEPROP w s
 local EnumPropsA
@@ -253,7 +253,7 @@ GetKBCodePage       w KEYBOARD.GETKBCODEPAGE
 GetKeyNameTextA     i KEYBOARD.GETKEYNAMETEXT l b@2 w
 MapVirtualKeyA      w KEYBOARD.MAPVIRTUALKEY w w
 VkKeyScanA          i KEYBOARD.VKKEYSCAN w
-OemKeyScan          l KEYBOARD.OEMKEYSCAN w
+OemKeyScan          l0 KEYBOARD.OEMKEYSCAN w
 local ToAscii
 
 # ---- scroll bars ----
@@ -310,8 +310,8 @@ local UnionRect
 # ---- characters and strings ----
 local CharLowerA
 local CharUpperA
-CharLowerBuffA      w ANSILOWERBUFF b@1 w
-CharUpperBuffA      w ANSIUPPERBUFF b@1 w
+local CharLowerBuffA
+local CharUpperBuffA
 local CharLowerW
 local CharUpperW
 local CharLowerBuffW
@@ -320,12 +320,12 @@ local CharNextA
 local CharPrevA
 local CharToOemA
 local OemToCharA
-CharToOemBuffA      t KEYBOARD.ANSITOOEMBUFF b@2 b@2 w
-OemToCharBuffA      t KEYBOARD.OEMTOANSIBUFF b@2 b@2 w
-IsCharAlphaA        w ISCHARALPHA w
-IsCharAlphaNumericA w ISCHARALPHANUMERIC w
-IsCharLowerA        w ISCHARLOWER w
-IsCharUpperA        w ISCHARUPPER w
+local CharToOemBuffA
+local OemToCharBuffA
+IsCharAlphaA        w0 ISCHARALPHA w
+IsCharAlphaNumericA w0 ISCHARALPHANUMERIC w
+IsCharLowerA        w0 ISCHARLOWER w
+IsCharUpperA        w0 ISCHARUPPER w
 local IsCharAlphaW
 local IsCharAlphaNumericW
 local wvsprintfA
