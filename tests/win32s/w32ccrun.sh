@@ -30,15 +30,25 @@ b = Image.open(out + '/own/screen.ppm').convert('RGB').load()
 regions = {'progress': (4, 58, 320, 90), 'status': (4, 445, 636, 476), 'trackbar': (14, 93, 314, 123),
            'updown': (14, 133, 94, 155), 'hotkey': (124, 133, 274, 155), 'header': (14, 163, 314, 187),
            'tab': (334, 63, 624, 183)}
+# the toolbar, but for its buttons' images (w16 draws its own: tools/mkccbmp.py)
+regions['toolbar'] = (4, 23, 636, 56)
+skip = [(7, 30), (30, 30), (61, 30)]
+
+
+def other(x, y):
+    return not any(ix <= x < ix + 16 and iy <= y < iy + 15 for ix, iy in skip)
+
+
 bad = 0
 for n, (x0, y0, x1, y1) in regions.items():
-    d = sum(1 for y in range(y0, y1) for x in range(x0, x1) if a[x, y] != b[x, y])
+    d = sum(1 for y in range(y0, y1) for x in range(x0, x1) if a[x, y] != b[x, y] and other(x, y))
     print('%s %s: %d pixels differ' % ('ok  ' if not d else 'FAIL', n, d))
     bad += d != 0
 la = open(out + '/ref/W32CC.LOG').read().split('\n') if True else []
 lb = open(out + '/own/W32CC.LOG').read().split('\n')
 for x, y in zip(la, lb):
-    if x != y and x.split()[0] in ('sb.parts', 'pb.pos', 'tk.pos', 'ud.pos', 'hk.get', 'hd.count', 'tc.count'):
+    if x != y and x.split()[0] in ('tb.addbitmap', 'tb.add', 'tb.count', 'sb.parts', 'pb.pos', 'tk.pos',
+                                   'ud.pos', 'hk.get', 'hd.count', 'tc.count'):
         print('FAIL answer: 3.1 %s, w16 %s' % (x.strip(), y.strip()))
         bad += 1
 sys.exit(1 if bad else 0)

@@ -8,7 +8,6 @@
  */
 #ifndef CCI_H
 #define CCI_H
-#define WIN32_LEAN_AND_MEAN
 #define NOGDICAPMASKS
 #include <windows.h>
 #include <commctrl.h>
@@ -45,4 +44,5 @@ LRESULT CALLBACK updown_proc(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK hotkey_proc(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK header_proc(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK tab_proc(HWND, UINT, WPARAM, LPARAM);
+LRESULT CALLBACK toolbar_proc(HWND, UINT, WPARAM, LPARAM);
 #endif

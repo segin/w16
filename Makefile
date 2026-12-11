@@ -4861,7 +4861,8 @@ $(DOS)/OLEAUT32.DLL: $(OLEAUTOBJS) $(DOS)/OLE32.DLL win32s/oleaut32/oleaut32.lnk
 CCOBJS := $(B)/win32s/comctl32/gen.o $(B)/win32s/comctl32/thunk32.o $(B)/win32s/comctl32/cc.o $(B)/win32s/comctl32/progress.o \
            $(B)/win32s/comctl32/status.o $(B)/win32s/comctl32/trackbar.o \
            $(B)/win32s/comctl32/updown.o $(B)/win32s/comctl32/hotkey.o \
-           $(B)/win32s/comctl32/header.o $(B)/win32s/comctl32/tab.o $(B)/win32s/comctl32/pending.o
+           $(B)/win32s/comctl32/header.o $(B)/win32s/comctl32/tab.o $(B)/win32s/comctl32/imagelist.o \
+           $(B)/win32s/comctl32/toolbar.o $(B)/win32s/comctl32/pending.o
 comctl32: $(DOS)/COMCTL32.DLL
 .PHONY: comctl32
 $(B)/win32s/comctl32/gen.c $(B)/win32s/comctl32/gen.lnk: win32s/comctl32/comctl32.spec tools/mkthunk32.py
@@ -4875,10 +4876,15 @@ $(B)/win32s/comctl32/thunk32.o: win32s/common/thunk32.c win32s/common/thunk32.h
 $(B)/win32s/comctl32/%.o: win32s/comctl32/%.c win32s/comctl32/cci.h
 	@mkdir -p $(@D)
 	$(THUNK32CC) -ei -i=$(WATCOM)/h -i=$(WATCOM)/h/nt -fo=$@ $<
-$(DOS)/COMCTL32.DLL: $(CCOBJS) win32s/comctl32/comctl32.lnk $(B)/win32s/comctl32/gen.lnk
+$(B)/win32s/comctl32/comctl32.res: win32s/comctl32/comctl32.rc tools/mkccbmp.py
+	@mkdir -p $(@D)
+	python3 tools/mkccbmp.py $(B)/win32s/comctl32
+	cd $(B)/win32s/comctl32 && $(WRC) -q -bt=nt -r -fo=comctl32.res $(CURDIR)/win32s/comctl32/comctl32.rc
+$(DOS)/COMCTL32.DLL: $(CCOBJS) win32s/comctl32/comctl32.lnk $(B)/win32s/comctl32/gen.lnk $(B)/win32s/comctl32/comctl32.res
 	@mkdir -p $(@D)
 	$(WLINK) @win32s/comctl32/comctl32.lnk @$(B)/win32s/comctl32/gen.lnk name $@ \
-	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/comctl32/comctl32.map file { $(CCOBJS) }
+	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/comctl32/comctl32.map \
+	    option resource=$(B)/win32s/comctl32/comctl32.res file { $(CCOBJS) }
 # OLESVR32.DLL: w16's OLESVR32 for its own Win32s (win32s/olesvr32/; ARCHITECTURE.md 12.23a)
 OSVROBJS := $(B)/win32s/olesvr32/gen.o $(B)/win32s/olesvr32/thunk32.o $(B)/win32s/olesvr32/olesvr32.o
 olesvr32: $(DOS)/OLESVR32.DLL

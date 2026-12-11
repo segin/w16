@@ -1,0 +1,6 @@
+/* comctl32.rc - w16's COMCTL32: the toolbar's standard images, w16's own
+   drawings (tools/mkccbmp.py writes the .bmp files into the build) */
+120 BITMAP "stdsm.bmp"
+121 BITMAP "stdlg.bmp"
+124 BITMAP "viewsm.bmp"
+125 BITMAP "viewlg.bmp"
