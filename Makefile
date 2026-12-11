@@ -4825,6 +4825,38 @@ $(DOS)/OLE32.DLL: $(OLE32OBJS) win32s/ole32/ole32.lnk $(B)/win32s/ole32/gen.lnk
 	@mkdir -p $(@D)
 	$(WLINK) @win32s/ole32/ole32.lnk @$(B)/win32s/ole32/gen.lnk name $@ \
 	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/ole32/ole32.map file { $(OLE32OBJS) }
+# OLEAUT32.DLL: w16's OLEAUT32 for its own Win32s (win32s/oleaut32/; ARCHITECTURE.md 12.23a)
+OLEAUTOBJS := $(B)/win32s/oleaut32/gen.o $(B)/win32s/oleaut32/thunk32.o $(B)/win32s/oleaut32/oleaut32.o \
+             $(B)/win32s/oleaut32/native.o $(B)/win32s/oleaut32/conv.o $(B)/win32s/oleaut32/typeinfo.o \
+             $(B)/win32s/oleaut32/invoke.o $(B)/win32s/oleaut32/oacall.o $(B)/win32s/oleaut32/gen_if.o \
+             $(B)/win32s/oleaut32/gen_fn.o
+oleaut32: $(DOS)/OLEAUT32.DLL
+.PHONY: oleaut32
+$(B)/win32s/oleaut32/gen.c $(B)/win32s/oleaut32/gen.lnk: win32s/oleaut32/oleaut32.spec tools/mkthunk32.py
+	@mkdir -p $(@D)
+	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< OLEAUT32 $(B)/win32s/oleaut32/gen.c $(B)/win32s/oleaut32/gen.lnk
+$(B)/win32s/oleaut32/gen.o: $(B)/win32s/oleaut32/gen.c win32s/common/thunk32.h
+	$(THUNK32CC) -fo=$@ $<
+$(B)/win32s/oleaut32/thunk32.o: win32s/common/thunk32.c win32s/common/thunk32.h
+	@mkdir -p $(@D)
+	$(THUNK32CC) -fo=$@ $<
+$(B)/win32s/oleaut32/%.o: win32s/oleaut32/%.c win32s/ole32/ole32i.h win32s/oleaut32/oleauti.h win32s/common/thunk32.h
+	@mkdir -p $(@D)
+	$(THUNK32CC) -fo=$@ $<
+$(B)/win32s/oleaut32/gen_if.c $(B)/win32s/oleaut32/gen_fn.c: win32s/oleaut32/ifaces.spec win32s/oleaut32/funcs.spec tools/mkole32.py
+	@mkdir -p $(@D)
+	python3 tools/mkole32.py win32s/oleaut32/ifaces.spec win32s/oleaut32/funcs.spec $(B)/win32s/oleaut32/gen_if.c $(B)/win32s/oleaut32/gen_fn.c aut_ifaces
+$(B)/win32s/oleaut32/gen_if.o: $(B)/win32s/oleaut32/gen_if.c win32s/ole32/ole32i.h win32s/oleaut32/oleauti.h win32s/common/thunk32.h
+	$(THUNK32CC) -iwin32s/ole32 -iwin32s/oleaut32 -fo=$@ $<
+$(B)/win32s/oleaut32/gen_fn.o: $(B)/win32s/oleaut32/gen_fn.c win32s/ole32/ole32i.h win32s/oleaut32/oleauti.h win32s/common/thunk32.h
+	$(THUNK32CC) -iwin32s/ole32 -iwin32s/oleaut32 -fo=$@ $<
+$(B)/win32s/oleaut32/oacall.o: win32s/oleaut32/oacall.asm
+	@mkdir -p $(@D)
+	$(NASM) -f obj -o $@ $<
+$(DOS)/OLEAUT32.DLL: $(OLEAUTOBJS) $(DOS)/OLE32.DLL win32s/oleaut32/oleaut32.lnk $(B)/win32s/oleaut32/gen.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @win32s/oleaut32/oleaut32.lnk @$(B)/win32s/oleaut32/gen.lnk name $@ \
+	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/oleaut32/oleaut32.map file { $(OLEAUTOBJS) }
 # OLESVR32.DLL: w16's OLESVR32 for its own Win32s (win32s/olesvr32/; ARCHITECTURE.md 12.23a)
 OSVROBJS := $(B)/win32s/olesvr32/gen.o $(B)/win32s/olesvr32/thunk32.o $(B)/win32s/olesvr32/olesvr32.o
 olesvr32: $(DOS)/OLESVR32.DLL

@@ -1,0 +1,37 @@
+# wlink directives for w16's OLEAUT32.DLL (win32s/oleaut32/; ARCHITECTURE.md
+# 12.23a); exports: build/win32s/oleaut32/gen.lnk (oleaut32.spec). OLE32's
+# proxy engine comes in by its W32sOle_ names (ole32.lnk).
+format windows nt dll
+runtime windows=3.10
+option quiet
+option caseexact
+option nodefaultlibs
+option start='_oleaut32_entry@12'
+library kernel32,user32,gdi32
+import '_W32sOleAddInterfaces@8' OLE32.W32sOleAddInterfaces
+import '_call16m' OLE32.W32sOle_call16m
+import '_p32_get' OLE32.W32sOle_p32_get
+import '_in16' OLE32.W32sOle_in16
+import '_in16_done' OLE32.W32sOle_in16_done
+import '_in32' OLE32.W32sOle_in32
+import '_in32_done' OLE32.W32sOle_in32_done
+import '_out16' OLE32.W32sOle_out16
+import '_p16_this' OLE32.W32sOle_p16_this
+import '_p32_QueryInterface@12' OLE32.W32sOle_p32_QueryInterface
+import '_p32_AddRef@4' OLE32.W32sOle_p32_AddRef
+import '_p32_Release@4' OLE32.W32sOle_p32_Release
+import '_p16_QueryInterface@24' OLE32.W32sOle_p16_QueryInterface
+import '_p16_AddRef@8' OLE32.W32sOle_p16_AddRef
+import '_p16_Release@8' OLE32.W32sOle_p16_Release
+import '_if_by_iid' OLE32.W32sOle_if_by_iid
+import '_w2a' OLE32.W32sOle_w2a
+import '_a2w' OLE32.W32sOle_a2w
+import '_wlen' OLE32.W32sOle_wlen
+import '_s16_from32' OLE32.W32sOle_s16_from32
+import '_s32_from16' OLE32.W32sOle_s32_from16
+import '_alloc16' OLE32.W32sOle_alloc16
+import '_free16' OLE32.W32sOle_free16
+import '_hr32' OLE32.W32sOle_hr32
+import '_hr16' OLE32.W32sOle_hr16
+import '_ole16' OLE32.W32sOle_ole16
+import '_if_by_name' OLE32.W32sOle_if_by_name

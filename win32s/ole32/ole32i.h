@@ -41,6 +41,7 @@ extern IFDESC *const ole_ifaces[];
 extern const u32 ole_nifaces;
 const IFDESC *if_by_iid(const void *iid);
 const IFDESC *if_by_name(const char *name);
+void __stdcall W32sOleAddInterfaces(IFDESC *const *list, u32 n);
 
 /* the generated code's helpers */
 #define P32_I16(th) (((const u32 *)(th))[1])

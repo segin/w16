@@ -2,7 +2,9 @@
 """mkole32.py - w16's OLE32 (win32s/ole32/; ARCHITECTURE.md 12.23a): the
 interface proxies' code from win32s/ole32/ifaces.spec.
 
-  usage: tools/mkole32.py ifaces.spec funcs.spec gen_if.c gen_fn.c
+  usage: tools/mkole32.py ifaces.spec funcs.spec gen_if.c gen_fn.c [TABLE]
+  (TABLE: the interfaces' list, ole_ifaces by default; OLEAUT32 gives
+  its own, which it adds to OLE32's with W32sOleAddInterfaces)
 
 funcs.spec, line by line: NAME RET MODULE.NAME16 ARG...: the Win32
 function NAME calling 16-bit OLE 2's MODULE.NAME16, the arguments as an
@@ -42,6 +44,19 @@ ARG kinds (the 16-bit side's words in brackets):
          in, the callee's to read only (OnDataChange) [2]
   pal    const LOGPALETTE *;  td  const DVTARGETDEVICE * [2]
   sz     SIZE by value: two LONGs in Win32, two ints in 16 bits [2]
+OLEAUT32's (win32s/oleaut32/conv.c, typeinfo.c):
+  var    const VARIANT * in;  varo  VARIANT * out;  disp  DISPPARAMS * in
+         (by-reference values copied back);  exc  EXCEPINFO * out [2]
+  bstr   BSTR in;  bstro  BSTR * out;  sio  OLECHAR * in and out [2]
+  names:N  N names (LPOLESTR *);  b4n:N  N DWORDs (DISPIDs) out [2]
+  abstro:N:F  BSTRs out, F their count;  avar:N:F  VARIANTs out [2]
+  aunkc:X:C  interfaces out, C a USHORT * holding their count;  bcnt:C
+         *C DWORDs out;  b2  a USHORT * [2]
+  tao, fdo, vdo, tlo   TYPEATTR, FUNCDESC, VARDESC, TLIBATTR ** out;
+  tar, fdr, vdr, tlr   one of them given back (Release*);  bindp:D:T
+         BINDPTR * out, D its DESCKIND *, T its ITypeInfo ** [2]
+RET L: the method's code is hand-written (IF_M_32 and IF_M_16).
+"extern NAME N": an interface of OLE32's table (found by name), N methods.
 """
 import sys
 
@@ -82,6 +97,8 @@ def gen32(ifn, idx, m, ret, args, func=None):
             params.append('u32 a%d' % k)
         names[k] = names_k
     argn = lambda n: 'a%d' % int(n)
+    if ret == 'L':
+        return 'u32 __stdcall %s_%s_32(%s);\n' % (ifn, m, ', '.join(params))
     if ret == 'X':
         body = ['    (void)th;'] + ['    (void)a%d;' % k if args[k].split(':')[0] not in ('q', 'sz')
                                     else '    (void)a%d_%s; (void)a%d_%s;' % (
@@ -228,6 +245,101 @@ def gen32(ifn, idx, m, ret, args, func=None):
         elif t == 'sz':
             pre.append('    t32_w(&c, a%d_cy);' % k)
             pre.append('    t32_w(&c, a%d_cx);' % k)
+        elif t == 'var':
+            decl.append('    u8 b%d[16];' % k)
+            decl.append('    void *t%d = 0;' % k)
+            decl.append('    u32 p%d = %s ? t32_ptr(b%d, 16) : 0;' % (k, x, k))
+            pre.append('    if (%s)\n        variant_in16(b%d, (const void *)%s, &t%d);' % (x, k, x, k))
+            pre.append('    t32_d(&c, p%d);' % k)
+            post.append('    t32_free(p%d);' % k)
+            post.append('    if (%s)\n        variant_done16(b%d, t%d);' % (x, k, k))
+        elif t in ('varo', 'exc'):
+            n = 16 if t == 'varo' else 32
+            decl.append('    u8 b%d[%d];' % (k, n))
+            decl.append('    u32 p%d = %s ? t32_ptr(b%d, %d) : 0;' % (k, x, k, n))
+            pre.append('    t32_zero(b%d, sizeof b%d);' % (k, k))
+            pre.append('    t32_d(&c, p%d);' % k)
+            post.append('    t32_free(p%d);' % k)
+            post.append('    if (%s)\n        %s((void *)%s, b%d);'
+                        % (x, 'variant_out32' if t == 'varo' else 'excepinfo_out32', x, k))
+        elif t == 'disp':
+            decl.append('    u8 b%d[12];' % k)
+            decl.append('    void *t%d = 0;' % k)
+            decl.append('    u32 p%d = %s ? t32_ptr(b%d, 12) : 0;' % (k, x, k))
+            pre.append('    if (%s)\n        dispparams_in16(b%d, (const void *)%s, &t%d);' % (x, k, x, k))
+            pre.append('    t32_d(&c, p%d);' % k)
+            post.append('    t32_free(p%d);' % k)
+            post.append('    dispparams_done16(t%d);' % k)
+        elif t == 'bstr':
+            decl.append('    u32 p%d = bstr16_from32((const wchar *)%s);' % (k, x))
+            pre.append('    t32_d(&c, p%d);' % k)
+            post.append('    bstr16_free(p%d);' % k)
+        elif t == 'bstro':
+            decl.append('    u32 v%d = 0, p%d = %s ? t32_ptr(&v%d, 4) : 0;' % (k, k, x, k))
+            pre.append('    t32_d(&c, p%d);' % k)
+            post.append('    t32_free(p%d);' % k)
+            post.append('    if (%s)\n        *(wchar **)%s = bstr32_from16(v%d, 1);' % (x, x, k))
+        elif t == 'sio':
+            decl.append('    char *s%d = w2a((const wchar *)%s);' % (k, x))
+            decl.append('    u32 p%d = s%d ? t32_ptr(s%d, t32_slen(s%d) + 1) : 0;' % (k, k, k, k))
+            pre.append('    t32_d(&c, p%d);' % k)
+            post.append('    t32_free(p%d);' % k)
+            post.append('    if (s%d) {\n        u32 q;\n        for (q = 0; s%d[q]; q++)\n'
+                        '            ((wchar *)%s)[q] = (u8)s%d[q];\n        t32_mfree(s%d);\n    }'
+                        % (k, k, x, k, k))
+        elif t == 'names':
+            decl.append('    void *t%d = 0;' % k)
+            decl.append('    u32 p%d = names16((const wchar *const *)%s, %s, &t%d);' % (k, x, argn(kind[1]), k))
+            pre.append('    t32_d(&c, p%d);' % k)
+            post.append('    names_done(t%d);' % k)
+        elif t in ('b4n', 'bcnt'):
+            n = '%s * 4u' % argn(kind[1]) if t == 'b4n' else '(%s ? *(const u16 *)%s * 4u : 4u)' % (
+                argn(kind[1]), argn(kind[1]))
+            decl.append('    u32 p%d = %s ? t32_ptr((const void *)%s, %s ? %s : 1) : 0;' % (k, x, x, n, n))
+            pre.append('    t32_d(&c, p%d);' % k)
+            post.append('    t32_free(p%d);' % k)
+        elif t in ('abstro', 'avar', 'aunkc'):
+            if t == 'aunkc':
+                cnt_in = '(%s ? *(const u16 *)%s : 0)' % (argn(kind[2]), argn(kind[2]))
+                cnt_out = cnt_in
+                size, d = 4, '&if_%s' % kind[1]
+            else:
+                cnt_in = argn(kind[1])
+                f = int(kind[2])
+                cnt_out = ('(u32)v%d' % f) if args[f].split(':')[0] == 'p2' else \
+                          '(%s ? *(u32 *)%s : (r == 0 ? %s : 0))' % (argn(f), argn(f), cnt_in)
+                size, d = (4 if t == 'abstro' else 16), '0'
+            decl.append('    u32 n%d = %s;' % (k, cnt_in))
+            decl.append('    u8 *b%d = %s && n%d ? (u8 *)t32_alloc(n%d * %d) : 0;' % (k, x, k, k, size))
+            decl.append('    u32 p%d = b%d ? t32_ptr(b%d, n%d * %d) : 0;' % (k, k, k, k, size))
+            pre.append('    t32_d(&c, p%d);' % k)
+            post.append('    t32_free(p%d);' % k)
+            conv = {'abstro': '((wchar **)%s)[q] = bstr32_from16(((u32 *)b%d)[q], 1);' % (x, k),
+                    'avar': 'variant_out32((u8 *)%s + 16 * q, b%d + 16 * q);' % (x, k),
+                    'aunkc': '((void **)%s)[q] = p32_get(((u32 *)b%d)[q], %s);' % (x, k, d)}[t]
+            post.append('    if (b%d) {\n        u32 q, m = (r & 0x80000000u) ? 0 : %s;\n'
+                        '        for (q = 0; q < m && q < n%d; q++)\n            %s\n        t32_mfree(b%d);\n    }'
+                        % (k, cnt_out, k, conv, k))
+        elif t == 'b2':
+            decl.append('    u32 p%d = %s ? t32_ptr((const void *)%s, 2) : 0;' % (k, x, x))
+            pre.append('    t32_d(&c, p%d);' % k)
+            post.append('    t32_free(p%d);' % k)
+        elif t in ('tao', 'fdo', 'vdo', 'tlo'):
+            fn = {'tao': 'typeattr32', 'fdo': 'funcdesc32', 'vdo': 'vardesc32', 'tlo': 'tlibattr32'}[t]
+            decl.append('    u32 v%d = 0, p%d = %s ? t32_ptr(&v%d, 4) : 0;' % (k, k, x, k))
+            pre.append('    t32_d(&c, p%d);' % k)
+            post.append('    t32_free(p%d);' % k)
+            post.append('    if (%s)\n        *(void **)%s = (r & 0x80000000u) ? 0 : %s(v%d, i16);' % (x, x, fn, k))
+        elif t in ('tar', 'fdr', 'vdr', 'tlr'):
+            decl.append('    u32 p%d = desc16_release((void *)%s);' % (k, x))
+            pre.append('    t32_d(&c, p%d);' % k)
+        elif t == 'bindp':
+            dk, tk = int(kind[1]), int(kind[2])
+            decl.append('    u32 v%d = 0, p%d = %s ? t32_ptr(&v%d, 4) : 0;' % (k, k, x, k))
+            pre.append('    t32_d(&c, p%d);' % k)
+            post.append('    t32_free(p%d);' % k)
+            post.append('    if (%s)\n        *(void **)%s = (r & 0x80000000u) ? 0 : bindptr32(v%d, v%d, v%d);'
+                        % (x, x, k, dk, tk))
         elif t in ('fn', 'z'):
             pre.append('    (void)%s;' % x)
             pre.append('    t32_d(&c, 0);')
@@ -282,6 +394,11 @@ def gen16(ifn, idx, m, ret, args):
     """the P16 handler: the 16-bit caller's words -> the Win32 object's method"""
     nw = 2 + sum(words(a) for a in args)
     params = ['u32 w%d' % i for i in range(nw)]
+    if ret == 'L':
+        return 'u32 __stdcall %s_%s_16(%s);\n' % (ifn, m, ', '.join(params)), nw
+    if any(a.split(':')[0] in ('tao', 'fdo', 'vdo', 'tlo', 'tar', 'fdr', 'vdr', 'tlr', 'bindp')
+           for a in args):
+        ret = 'X'                       # (type descriptions are not made for 16 bits)
     if ret == 'X':
         return ('static u32 __stdcall %s_%s_16(%s)\n{\n%s\n    return 0x80000001u;  /* (E_NOTIMPL, 16-bit) */\n}\n'
                 % (ifn, m, ', '.join(params), '\n'.join('    (void)w%d;' % i for i in range(nw))), nw)
@@ -416,6 +533,77 @@ def gen16(ifn, idx, m, ret, args):
         elif t == 'sz':
             call.append('(u32)(s32)(s16)w%d' % (w + 1))
             call.append('(u32)(s32)(s16)w%d' % w)
+        elif t == 'var':
+            decl.append('    u8 b%d[16];' % k)
+            decl.append('    void *t%d = 0, *q%d = (void *)%s;' % (k, k, flat(k)))
+            pre.append('    if (q%d)\n        variant_in32(b%d, q%d, &t%d);' % (k, k, k, k))
+            call.append('q%d ? (u32)b%d : 0' % (k, k))
+            post.append('    if (q%d)\n        variant_done32(b%d, t%d);' % (k, k, k))
+        elif t in ('varo', 'exc'):
+            decl.append('    u8 b%d[32];' % k)
+            decl.append('    void *q%d = (void *)%s;' % (k, flat(k)))
+            pre.append('    t32_zero(b%d, sizeof b%d);' % (k, k))
+            call.append('q%d ? (u32)b%d : 0' % (k, k))
+            post.append('    if (q%d)\n        %s(q%d, b%d);'
+                        % (k, 'variant_out16' if t == 'varo' else 'excepinfo_out16', k, k))
+        elif t == 'disp':
+            decl.append('    u8 b%d[16];' % k)
+            decl.append('    void *t%d = 0, *q%d = (void *)%s;' % (k, k, flat(k)))
+            pre.append('    if (q%d)\n        dispparams_in32(b%d, q%d, &t%d);' % (k, k, k, k))
+            call.append('q%d ? (u32)b%d : 0' % (k, k))
+            post.append('    dispparams_done32(t%d);' % k)
+        elif t == 'bstr':
+            decl.append('    wchar *s%d = bstr32_from16(%s, 0);' % (k, far(k)))
+            call.append('(u32)s%d' % k)
+            post.append('    SysFreeString(s%d);' % k)
+        elif t == 'bstro':
+            decl.append('    wchar *v%d = 0;' % k)
+            decl.append('    u32 *o%d = (u32 *)%s;' % (k, flat(k)))
+            call.append('o%d ? (u32)&v%d : 0' % (k, k))
+            post.append('    if (o%d) {\n        *o%d = bstr16_from32(v%d);\n        SysFreeString(v%d);\n    }'
+                        % (k, k, k, k))
+        elif t == 'sio':
+            decl.append('    char *q%d = (char *)%s;' % (k, flat(k)))
+            decl.append('    wchar *s%d = a2w(q%d);' % (k, k))
+            call.append('(u32)s%d' % k)
+            post.append('    if (s%d) {\n        u32 z;\n        for (z = 0; s%d[z]; z++)\n'
+                        '            q%d[z] = s%d[z] < 256 ? (char)s%d[z] : \'?\';\n        t32_mfree(s%d);\n    }'
+                        % (k, k, k, k, k, k))
+        elif t == 'names':
+            n = int(kind[1])
+            nv = far(n) if words(args[n]) == 2 else 'w%d' % pos[n]
+            decl.append('    void *t%d = 0;' % k)
+            decl.append('    void *v%d = names32(%s, %s, &t%d);' % (k, far(k), nv, k))
+            call.append('(u32)v%d' % k)
+            post.append('    names_done(t%d);' % k)
+        elif t in ('b4n', 'bcnt', 'b2'):
+            call.append(flat(k))
+        elif t in ('abstro', 'avar', 'aunkc'):
+            if t == 'aunkc':
+                cp = flat(int(kind[2]))
+                nv = '(%s ? *(const u16 *)%s : 0)' % (cp, cp)
+            else:
+                n = int(kind[1])
+                nv = far(n) if words(args[n]) == 2 else 'w%d' % pos[n]
+            size32, size16 = (4, 4) if t != 'avar' else (16, 16)
+            decl.append('    void *q%d = (void *)%s;' % (k, flat(k)))
+            decl.append('    u32 n%d = %s;' % (k, nv))
+            decl.append('    u8 *b%d = q%d && n%d ? (u8 *)t32_alloc(n%d * %d) : 0;' % (k, k, k, k, size32))
+            call.append('(u32)b%d' % k)
+            if t == 'aunkc':
+                cnt = nv
+                conv = '((u32 *)q%d)[z] = out16(((void **)b%d)[z], &if_%s);' % (k, k, kind[1])
+            else:
+                f = int(kind[2])
+                fa = args[f].split(':')[0]
+                cnt = ('(%s ? *(const u16 *)%s : 0)' if fa == 'p2' else '(%s ? *(const u32 *)%s : n%d)') % (
+                    (flat(f), flat(f)) if fa == 'p2' else (flat(f), flat(f), k))
+                conv = ('{\n                ((u32 *)q%d)[z] = bstr16_from32(((wchar **)b%d)[z]);\n'
+                        '                SysFreeString(((wchar **)b%d)[z]);\n            }' % (k, k, k)) \
+                    if t == 'abstro' else 'variant_out16((u8 *)q%d + 16 * z, b%d + 16 * z);' % (k, k)
+            post.append('    if (b%d) {\n        u32 z, m = (r & 0x80000000u) ? 0 : %s;\n'
+                        '        for (z = 0; z < m && z < n%d; z++)\n            %s\n        t32_mfree(b%d);\n    }'
+                        % (k, cnt, k, conv, k))
         elif t == 'fn':
             call.append('0')
         else:
@@ -440,6 +628,12 @@ def gen16(ifn, idx, m, ret, args):
 
 def main():
     spec, fspec, outc, outf = sys.argv[1:5]
+    table = sys.argv[5] if len(sys.argv) > 5 else 'ole_ifaces'
+    base = {}
+    for line in open(spec):
+        f = line.split('#', 1)[0].split()
+        if len(f) >= 2 and f[0] == 'extern':
+            base[f[1]] = int(f[2])      # an interface of another table: its method count
     ifaces, order = {}, []
     cur = None
     for ln, line in enumerate(open(spec), 1):
@@ -449,17 +643,28 @@ def main():
         f = line.split()
         if f[0] == 'iface':
             name = f[1]
-            base, iid = (f[2], f[3]) if len(f) == 4 else (None, f[2])
-            meths = list(ifaces[base]['meths']) if base else []
-            cur = ifaces[name] = {'iid': iid, 'meths': meths}
+            bname, iid = (f[2], f[3]) if len(f) == 4 else (None, f[2])
+            if bname in base:
+                meths = [('_inherited%d' % i, 'X', []) for i in range(base[bname] - 3)]
+                inherited = True
+            else:
+                meths = list(ifaces[bname]['meths']) if bname else []
+                inherited = False
+            cur = ifaces[name] = {'iid': iid, 'meths': meths, 'ext': inherited}
             order.append(name)
+        elif f[0] == 'extern':
+            continue
         else:
             if cur is None:
                 sys.exit('%s:%d: a method before an interface' % (spec, ln))
             cur['meths'].append((f[0], f[1], f[2:]))
-    out = ['/* generated by tools/mkole32.py from %s: do not edit */' % spec,
-           '#include "ole32i.h"', '']
+    own = table == 'ole_ifaces'
+    head = ['#include "ole32i.h"'] + ([] if own else ['#include "oleauti.h"'])
+    out = ['/* generated by tools/mkole32.py from %s: do not edit */' % spec] + head + ['']
     out += ['extern IFDESC if_%s;' % n for n in order]
+    for n in base:                      # OLE32's interfaces, found by name at the start
+        out.append('IFDESC *ext_%s;' % n)
+        out.append('#define if_%s (*ext_%s)' % (n, n))
     out.append('')
     for n in order:
         it = ifaces[n]
@@ -479,12 +684,21 @@ def main():
         out.append('static const u8 w16_%s[%d] = { %s };' % (n, nm, ', '.join(w16)))
         out.append('IFDESC if_%s = { "%s", { %s }, %d, vt_%s, h16_%s, w16_%s, 0 };\n'
                    % (n, n, guid(it['iid']), nm, n, n, n))
-    out.append('IFDESC *const ole_ifaces[] = {\n    %s\n};' % ',\n    '.join('&if_%s' % n for n in order))
-    out.append('const u32 ole_nifaces = %d;' % len(order))
+    out.append('IFDESC *const %s[] = {\n    %s\n};' % (table, ',\n    '.join('&if_%s' % n for n in order)))
+    out.append('const u32 %s = %d;' % (table.replace('ifaces', 'nifaces'), len(order)))
+    if not own:
+        out.append('')
+        out.append('/* OLE32\'s interfaces found, this DLL\'s added to OLE32\'s engine */')
+        out.append('void %s_init(void)\n{' % table)
+        for n in base:
+            out.append('    ext_%s = (IFDESC *)if_by_name("%s");' % (n, n))
+        out.append('    W32sOleAddInterfaces(%s, %d);\n}' % (table, len(order)))
     open(outc, 'w').write('\n'.join(out) + '\n')
-    out = ['/* generated by tools/mkole32.py from %s: do not edit */' % fspec,
-           '#include "ole32i.h"', '']
+    out = ['/* generated by tools/mkole32.py from %s: do not edit */' % fspec] + head + ['']
     out += ['extern IFDESC if_%s;' % n for n in order]
+    for n in base:
+        out.append('extern IFDESC *ext_%s;' % n)
+        out.append('#define if_%s (*ext_%s)' % (n, n))
     out.append('')
     for ln, line in enumerate(open(fspec), 1):
         line = line.split('#', 1)[0].strip()

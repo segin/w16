@@ -15,7 +15,7 @@ out=$1
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 W=${WATCOM:-/opt/watcom}
-PATH=$W/binl64:$PATH WATCOM=$W wcc386 -q -bt=nt -zl -s -3s -ox -oi -ecc -i="$W/h" -i="$W/h/nt" \
+PATH=$W/binl64:$PATH WATCOM=$W wcc386 -q -bt=nt -zl -s -3s -ox -oi -ecc -ei -i="$W/h" -i="$W/h/nt" \
     -fo="$out/w32x.obj" "$root/tests/win32s/w32x.c"
 PATH=$W/binl64:$PATH WATCOM=$W wlink option quiet system nt_win runtime windows=3.10 \
     name "$out/W32X.EXE" file "$out/w32x.obj" option start=_w32xmain \

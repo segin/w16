@@ -52,33 +52,69 @@ static int in_arena(u32 p16)
     return 0;
 }
 
-/* ---- interfaces ---- */
+/* ---- interfaces: OLE32's, and the tables other DLLs add (OLEAUT32's:
+   W32sOleAddInterfaces) ---- */
+
+typedef struct TABLE {
+    IFDESC *const *list;
+    u32 n;
+    struct TABLE *next;
+} TABLE;
+
+static TABLE own_table, *tables;
+
+static TABLE *first_table(void)
+{
+    if (!own_table.list) {
+        own_table.list = ole_ifaces;
+        own_table.n = ole_nifaces;
+        own_table.next = tables;
+        tables = &own_table;
+    }
+    return tables;
+}
+
+void __stdcall W32sOleAddInterfaces(IFDESC *const *list, u32 n)
+{
+    TABLE *t = (TABLE *)t32_alloc(sizeof *t);
+    first_table();
+    if (!t)
+        return;
+    t->list = list;
+    t->n = n;
+    t->next = tables;
+    tables = t;
+}
 
 const IFDESC *if_by_iid(const void *iid)
 {
     u32 i, k;
     const u8 *g = (const u8 *)iid;
+    TABLE *t;
     if (!g)
         return 0;
-    for (i = 0; i < ole_nifaces; i++) {
-        for (k = 0; k < 16 && ole_ifaces[i]->iid[k] == g[k]; k++)
-            ;
-        if (k == 16)
-            return ole_ifaces[i];
-    }
+    for (t = first_table(); t; t = t->next)
+        for (i = 0; i < t->n; i++) {
+            for (k = 0; k < 16 && t->list[i]->iid[k] == g[k]; k++)
+                ;
+            if (k == 16)
+                return t->list[i];
+        }
     return 0;
 }
 
 const IFDESC *if_by_name(const char *name)
 {
     u32 i, k;
-    for (i = 0; i < ole_nifaces; i++) {
-        const char *n = ole_ifaces[i]->name;
-        for (k = 0; n[k] && n[k] == name[k]; k++)
-            ;
-        if (!n[k] && !name[k])
-            return ole_ifaces[i];
-    }
+    TABLE *t;
+    for (t = first_table(); t; t = t->next)
+        for (i = 0; i < t->n; i++) {
+            const char *n = t->list[i]->name;
+            for (k = 0; n[k] && n[k] == name[k]; k++)
+                ;
+            if (!n[k] && !name[k])
+                return t->list[i];
+        }
     return 0;
 }
 
@@ -114,13 +150,15 @@ static P32 *p32s[64];
 static int is_p32(const void *p)
 {
     u32 i;
+    TABLE *t;
     const FP *vt;
     if (!p)
         return 0;
     vt = *(const FP *const *)p;
-    for (i = 0; i < ole_nifaces; i++)
-        if (ole_ifaces[i]->vt32 == vt)
-            return 1;
+    for (t = first_table(); t; t = t->next)
+        for (i = 0; i < t->n; i++)
+            if (t->list[i]->vt32 == vt)
+                return 1;
     return 0;
 }
 
@@ -522,12 +560,12 @@ wchar *a2w(const char *a)
 /* a 16-bit OLE 2 procedure: in its module, else in the others */
 u32 ole16(const char *module, const char *name, u32 *cache)
 {
-    static const char *const mods[3] = { "COMPOBJ", "OLE2", "STORAGE" };
+    static const char *const mods[6] = { "COMPOBJ", "OLE2", "STORAGE", "OLE2DISP", "TYPELIB", "OLE2NLS" };
     u32 i;
     if (*cache)
         return *cache;
     *cache = t32_proc(module, name);
-    for (i = 0; !*cache && i < 3; i++)
+    for (i = 0; !*cache && i < 6; i++)
         *cache = t32_proc(mods[i], name);
     return *cache;
 }
