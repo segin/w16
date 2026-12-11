@@ -13,6 +13,14 @@
 
 static HANDLE lf;
 
+static void memcpy_(void *d, const void *s, DWORD n)
+{
+    BYTE *x = (BYTE *)d;
+    const BYTE *y = (const BYTE *)s;
+    while (n--)
+        *x++ = *y++;
+}
+
 /* (no C library: IsEqualGUID is memcmp) */
 int memcmp(const void *a, const void *b, size_t n)
 {
@@ -58,6 +66,32 @@ static int weq(const WCHAR *a, const char *b)
         a++, b++;
     return *a == 0 && *b == 0;
 }
+
+/* an OLE 1 stream on memory (OleConvert*) */
+static BYTE obuf[4096];
+static DWORD opos, olen, ogets, oputs;
+static DWORD CALLBACK o_get(LPOLESTREAM s, void *pv, DWORD n)
+{
+    (void)s;
+    ogets++;
+    if (n > olen - opos)
+        n = olen - opos;
+    memcpy_(pv, obuf + opos, n);
+    opos += n;
+    return n;
+}
+static DWORD CALLBACK o_put(LPOLESTREAM s, const void *pv, DWORD n)
+{
+    (void)s;
+    oputs++;
+    if (n > sizeof obuf - olen)
+        n = sizeof obuf - olen;
+    memcpy_(obuf + olen, pv, n);
+    olen += n;
+    return n;
+}
+static OLESTREAMVTBL ovt = { o_get, o_put };
+static OLESTREAM ostm = { &ovt };
 
 static const WCHAR stgname[] = { 'C', ':', '\\', 'W', '3', '2', 'O', '.', 'S', 'T', 'G', 0 };
 static const WCHAR data[] = { 'D', 'a', 't', 'a', 0 };
@@ -223,6 +257,16 @@ void w32omain(void)
             g = NULL;
         }
         line("lockbytes.isstorage", StgIsStorageILockBytes(lb));
+        if (StgOpenStorageOnILockBytes(lb, NULL, STGM_READWRITE | STGM_SHARE_EXCLUSIVE, NULL, 0,
+                                       &g) == S_OK) {
+            line("ole1.tostream", OleConvertIStorageToOLESTREAM(g, &ostm));
+            line("ole1.puts.any", oputs != 0);
+            opos = olen = 0;
+            line("ole1.fromstream", OleConvertOLESTREAMToIStorage(&ostm, g, NULL));
+            line("ole1.gets.any", ogets != 0);
+            IStorage_Release(g);
+            g = NULL;
+        }
         h = NULL;
         line("lockbytes.hglobal", GetHGlobalFromILockBytes(lb, &h));
         line("lockbytes.size.ok", h && GlobalSize(h) >= 512);

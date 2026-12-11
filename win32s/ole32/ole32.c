@@ -877,19 +877,180 @@ u32 __stdcall RevokeDragDrop(u32 hwnd)
     return RevokeDragDrop16(hwnd);
 }
 
-/* ---- OLE 1 streams: not yet (W32ALL's null arguments: E_INVALIDARG) ---- */
+/* ---- OLE 1 streams (OleConvert*): the program's OLESTREAM given a
+   16-bit twin {vtable16; Get; Put; the Win32 stream} for the call, its
+   Get and Put PASCAL (OLE 1's callbacks, as OLECLI32's) ---- */
 
-u32 __stdcall OleConvertIStorageToOLESTREAM(void *a, void *b) { return !a || !b ? E_INVALIDARG : E_NOTIMPL; }
-u32 __stdcall OleConvertOLESTREAMToIStorage(void *a, void *b, const void *c) { (void)c; return !a || !b ? E_INVALIDARG : E_NOTIMPL; }
-u32 __stdcall OleConvertIStorageToOLESTREAMEx(void *a, u32 b, s32 c, s32 d, u32 e, void *f, void *g)
+extern IFDESC if_IStorage;
+
+typedef struct {
+    u32 vtbl16;
+    u32 get16, put16;
+    u32 s32;
+} OSTM;
+
+typedef u32 (__stdcall *STMIO)(u32, void *, u32);
+
+static u32 ostm_io(u32 shi, u32 slo, u32 bhi, u32 blo, u32 nhi, u32 nlo, int put)
 {
-    (void)b; (void)c; (void)d; (void)e; (void)f;
-    return !a || !g ? E_INVALIDARG : E_NOTIMPL;
+    OSTM *s = (OSTM *)t32_flat((shi << 16) | slo);
+    if (!s || !s->s32)
+        return 0;
+    return ((STMIO)((u32 *)*(u32 *)s->s32)[put])(s->s32, (void *)t32_flat((bhi << 16) | blo),
+                                                (nhi << 16) | nlo);
 }
-u32 __stdcall OleConvertOLESTREAMToIStorageEx(void *a, void *b, u16 *c, s32 *d, s32 *e, u32 *f, void *g)
+
+static u32 __stdcall ostm_get(u32 a, u32 b, u32 c, u32 d, u32 e, u32 f) { return ostm_io(a, b, c, d, e, f, 0); }
+static u32 __stdcall ostm_put(u32 a, u32 b, u32 c, u32 d, u32 e, u32 f) { return ostm_io(a, b, c, d, e, f, 1); }
+
+static u32 ostm16(OSTM *s, u32 s32)
 {
-    (void)c; (void)d; (void)e; (void)f; (void)g;
-    return !a || !b ? E_INVALIDARG : E_NOTIMPL;
+    static u32 g, p;
+    u32 p16;
+    if (!g) {
+        g = t32_cb((u32)ostm_get, 6, T32_CB_WORDS);
+        p = t32_cb((u32)ostm_put, 6, T32_CB_WORDS);
+    }
+    p16 = t32_ptr(s, sizeof *s);
+    s->vtbl16 = p16 + 4;
+    s->get16 = g;
+    s->put16 = p;
+    s->s32 = s32;
+    return p16;
+}
+
+u32 __stdcall OleConvertIStorageToOLESTREAM(void *stg, u32 stream)
+{
+    static u32 f;
+    T16ARGS a;
+    OSTM os;
+    void *t;
+    u32 p, ps, r;
+    if (!stg || !stream)
+        return E_INVALIDARG;
+    if (!OLE2("OLECONVERTISTORAGETOOLESTREAM", &f))
+        return E_NOTIMPL;
+    p = in16(stg, &if_IStorage, &t);
+    if (!p)
+        return E_INVALIDARG;
+    ps = ostm16(&os, stream);
+    a.n = 0;
+    t32_d(&a, p);
+    t32_d(&a, ps);
+    r = hr32(t32_call(f, &a));
+    t32_free(ps);
+    in16_done(t);
+    return r;
+}
+
+u32 __stdcall OleConvertOLESTREAMToIStorage(u32 stream, void *stg, const u32 *td)
+{
+    static u32 f;
+    T16ARGS a;
+    OSTM os;
+    void *t;
+    u32 p, ps, pt = 0, r;
+    if (!stream || !stg)
+        return E_INVALIDARG;
+    if (!OLE2("OLECONVERTOLESTREAMTOISTORAGE", &f))
+        return E_NOTIMPL;
+    p = in16(stg, &if_IStorage, &t);
+    if (!p)
+        return E_INVALIDARG;
+    ps = ostm16(&os, stream);
+    if (td)
+        pt = t32_ptr(td, td[0] ? td[0] : 4);
+    a.n = 0;
+    t32_d(&a, ps);
+    t32_d(&a, p);
+    t32_d(&a, pt);
+    r = hr32(t32_call(f, &a));
+    t32_free(pt);
+    t32_free(ps);
+    in16_done(t);
+    return r;
+}
+
+u32 __stdcall OleConvertIStorageToOLESTREAMEx(void *stg, u32 cf, s32 w, s32 h, u32 size, void *med,
+                                              u32 stream)
+{
+    static u32 f;
+    T16ARGS a;
+    OSTM os;
+    u8 m16[12];
+    void *t, *mt = 0;
+    u32 p, ps, pm = 0, r;
+    if (!stg || !stream)
+        return E_INVALIDARG;
+    if (!OLE2("OLECONVERTISTORAGETOOLESTREAMEX", &f))
+        return E_NOTIMPL;
+    p = in16(stg, &if_IStorage, &t);
+    if (!p)
+        return E_INVALIDARG;
+    ps = ostm16(&os, stream);
+    if (med) {
+        STGMEDIUM_in16(m16, med, 0, &mt);
+        pm = t32_ptr(m16, 12);
+    }
+    a.n = 0;
+    t32_d(&a, p);
+    t32_w(&a, cf);
+    t32_d(&a, w);
+    t32_d(&a, h);
+    t32_d(&a, size);
+    t32_d(&a, pm);
+    t32_d(&a, ps);
+    r = hr32(t32_call(f, &a));
+    t32_free(pm);
+    if (med)
+        medium_after16(mt, 0, med);
+    t32_free(ps);
+    in16_done(t);
+    return r;
+}
+
+u32 __stdcall OleConvertOLESTREAMToIStorageEx(u32 stream, void *stg, u16 *cf, s32 *w, s32 *h,
+                                              u32 *size, void *med)
+{
+    static u32 f;
+    T16ARGS a;
+    OSTM os;
+    u8 m16[12];
+    void *t;
+    u32 p, ps, pc, pw, ph, pz, pm, r;
+    if (!stream || !stg)
+        return E_INVALIDARG;
+    if (!OLE2("OLECONVERTOLESTREAMTOISTORAGEEX", &f))
+        return E_NOTIMPL;
+    p = in16(stg, &if_IStorage, &t);
+    if (!p)
+        return E_INVALIDARG;
+    ps = ostm16(&os, stream);
+    t32_zero(m16, 12);
+    pc = cf ? t32_ptr(cf, 2) : 0;
+    pw = w ? t32_ptr(w, 4) : 0;
+    ph = h ? t32_ptr(h, 4) : 0;
+    pz = size ? t32_ptr(size, 4) : 0;
+    pm = med ? t32_ptr(m16, 12) : 0;
+    a.n = 0;
+    t32_d(&a, ps);
+    t32_d(&a, p);
+    t32_d(&a, pc);
+    t32_d(&a, pw);
+    t32_d(&a, ph);
+    t32_d(&a, pz);
+    t32_d(&a, pm);
+    r = hr32(t32_call(f, &a));
+    t32_free(pc);
+    t32_free(pw);
+    t32_free(ph);
+    t32_free(pz);
+    t32_free(pm);
+    if (med && !(r & 0x80000000u))
+        STGMEDIUM_out32(med, m16);
+    t32_free(ps);
+    in16_done(t);
+    return r;
 }
 
 /* ---- the DLL's entry ---- */
