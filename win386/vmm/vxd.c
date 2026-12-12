@@ -1609,6 +1609,11 @@ static int debug_service(u32 svc, struct svcregs *s)
         svc == 0xD9)
         return 1;
     switch (svc) {
+    case 0xDE:                          /* _GetGlblRng0V86IntBase */
+        /* where ring 0 reaches the current VM's V86 memory: linear 0 in
+           w16 (the VM's own page table maps the first 4 MB) */
+        s->eax = 0;
+        return 1;
     case 0xDB:                          /* Get_Name_Of_Ugly_TSR: none known */
         ZF_SET(s, 1);
         return 1;
