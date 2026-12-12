@@ -1609,6 +1609,30 @@ static int debug_service(u32 svc, struct svcregs *s)
         svc == 0xD9)
         return 1;
     switch (svc) {
+    case 0xDB:                          /* Get_Name_Of_Ugly_TSR: none known */
+        ZF_SET(s, 1);
+        return 1;
+    case 0xE0: {                        /* GetSetDetailedVMError: EBX VM (0: the system), EAX, EDX */
+        /* EAX 0 asks; 80000000h sets only the code's high bit; anything
+           else sets the code and EDX the extra word. Back: EAX the code,
+           EDX the extra word (SHELL's crash messages) */
+        static u32 sys_code, sys_info;
+        struct vm *v = s->ebx ? vm_of(s->ebx) : 0;
+        u32 *code = v ? &v->err_code : &sys_code, *inf = v ? &v->err_info : &sys_info;
+        if (s->ebx && !v) {
+            s->eflags |= EFL_CF;
+            return 1;
+        }
+        if (s->eax == 0x80000000u)
+            *code |= 0x80000000u;
+        else if (s->eax) {
+            *code = s->eax;
+            *inf = s->edx;
+        }
+        s->eax = *code;
+        s->edx = *inf;
+        return 1;
+    }
     case 0xD1:                          /* (reserved) */
         s->eflags |= EFL_CF;
         return 1;

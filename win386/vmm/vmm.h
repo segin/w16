@@ -181,6 +181,7 @@ struct vm {
     int ncwvr_new;
     u32 cwvr_proc[16], cwvr_ref[16];
     int ncwvr;
+    u32 err_code, err_info;     /* GetSetDetailedVMError (vxd.c) */
     int hw_depth;           /* simulated hardware interrupts in service (vm_hw_begin) */
     u32 hw_since;           /* when the outermost was delivered (vmm_system_time) */
     u32 hw_iret;            /* bit per V86 level: VPICD asked for its IRET */
