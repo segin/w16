@@ -180,8 +180,16 @@ static void fill_files(fstate FAR *st, LPCSTR patterns)
             *q++ = 0;
         while (*p == ' ')
             p++;
-        if (*p)
-            SendMessage(lb, LB_DIR, DDL_READWRITE, (LPARAM)p);
+        /* the names as DOS gives them, capitals (W32OD on 3.1's Win32s:
+           the list's items "AUTOEXEC.BAT"; drawn in lower case); not
+           LB_DIR, whose names are lower case (US42) */
+        if (*p) {
+            dos_dta d;
+            if (dos_findfirst(p, 0, &d) == 0)
+                do
+                    SendMessage(lb, LB_ADDSTRING, 0, (LPARAM)(LPSTR)d.name);
+                while (dos_findnext(&d) == 0);
+        }
     }
     mem_free(pats);
     SendMessage(lb, WM_SETREDRAW, TRUE, 0);
@@ -309,12 +317,12 @@ static void fill_drives(fstate FAR *st)
         /* (a CD-ROM drive shows no label: observed on 3.1, StarOffice's
            CD as D: listed as "d:") */
         if (kind != PIC_FLOPPY && kind != PIC_NET && kind != PIC_CDROM) {
+            /* a fixed disk: "x: " and its label, a disk without one too
+               (W32OD on 3.1's Win32s: "c: ") */
             char label[13];
             volume_label(d, label);
-            if (label[0]) {
-                text[2] = ' ';
-                s_cpy(text + 3, label, sizeof text - 3);
-            }
+            text[2] = ' ';
+            s_cpy(text + 3, label, sizeof text - 3);
         }
         i = (int)SendMessage(cb, CB_ADDSTRING, 0, (LPARAM)(LPSTR)text);
         if (i >= 0)

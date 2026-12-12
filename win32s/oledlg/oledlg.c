@@ -107,25 +107,26 @@ static BOOL CALLBACK wrap(HWND d, UINT m, WPARAM w, LPARAM l)
 }
 
 /**
- * @brief the dialog: from the caller's template when it names one, else ours
+ * @brief Builds a dialog's template (Win32's DLGTEMPLATE, MS Sans Serif 8).
+ * @param d       the dialog
+ * @param caption its caption, or NULL for the dialog's own
+ * @param owned   whether it has an owner (else DS_ABSALIGN)
+ * @param size    receives the template's size in bytes
+ * @return the template in local memory (LocalFree it), or NULL
  */
-INT_PTR od_run(const OD_DLG *d, const OLEUISTD *s, DLGPROC proc, LPARAM l)
+static DLGTEMPLATE *od_build(const OD_DLG *d, LPCSTR caption, BOOL owned, int *size)
 {
     WORD *buf, *p;
     DLGTEMPLATE *t;
-    INT_PTR r;
-    int i, size = 512;
-    HWND owner = s ? s->hWndOwner : 0;
-    if (s && s->hInstance && s->lpszTemplate)
-        return DialogBoxParamA(s->hInstance, s->lpszTemplate, owner, proc, l);
+    int i, n = 512;
     for (i = 0; i < d->n; i++)
-        size += 64 + 2 * (d->c[i].text ? lstrlenA(d->c[i].text) : 0) +
-                2 * (d->c[i].cls && HIWORD((DWORD)d->c[i].cls) ? lstrlenA(d->c[i].cls) : 0);
-    buf = (WORD *)LocalAlloc(LPTR, size);
+        n += 64 + 2 * (d->c[i].text ? lstrlenA(d->c[i].text) : 0) +
+             2 * (d->c[i].cls && HIWORD((DWORD)d->c[i].cls) ? lstrlenA(d->c[i].cls) : 0);
+    buf = (WORD *)LocalAlloc(LPTR, n);
     if (!buf)
-        return -1;
+        return 0;
     t = (DLGTEMPLATE *)align4(buf);
-    t->style = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_SETFONT | (owner ? 0 : DS_ABSALIGN) | d->style;
+    t->style = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_SETFONT | (owned ? 0 : DS_ABSALIGN) | d->style;
     t->dwExtendedStyle = 0;
     t->cdit = (WORD)d->n;
     t->x = d->x;
@@ -135,7 +136,7 @@ INT_PTR od_run(const OD_DLG *d, const OLEUISTD *s, DLGPROC proc, LPARAM l)
     p = (WORD *)(t + 1);
     *p++ = 0;
     *p++ = 0;
-    p = wstr(p, s && s->lpszCaption ? s->lpszCaption : d->caption);
+    p = wstr(p, caption ? caption : d->caption);
     *p++ = 8;
     p = wstr(p, "MS Sans Serif");
     for (i = 0; i < d->n; i++) {
@@ -160,13 +161,66 @@ INT_PTR od_run(const OD_DLG *d, const OLEUISTD *s, DLGPROC proc, LPARAM l)
         p = wstr(p, c->text ? c->text : "");
         *p++ = 0;
     }
-    {
-        /* the dialog procedure wrapped, so a plain font made for it is
-           freed with it */
-        cur_proc = proc;
-        r = DialogBoxIndirectParamA(od_inst, t, owner, wrap, l);
+    *size = (int)((BYTE *)p - (BYTE *)t);
+    if ((void *)t != (void *)buf) {
+        /* (the template first in its block, for LocalFree) */
+        BYTE *a = (BYTE *)buf, *b = (BYTE *)t;
+        int k;
+        for (k = 0; k < *size; k++)
+            a[k] = b[k];
+        t = (DLGTEMPLATE *)buf;
     }
-    LocalFree(buf);
+    return t;
+}
+
+/**
+ * @brief A dialog's template in global memory, for a common dialog's
+ *        ENABLETEMPLATEHANDLE.
+ * @param d       the dialog
+ * @param caption its caption, or NULL
+ * @return the handle (GlobalFree it), or NULL
+ */
+HGLOBAL od_template(const OD_DLG *d, LPCSTR caption)
+{
+    int n;
+    DLGTEMPLATE *t = od_build(d, caption, TRUE, &n);
+    HGLOBAL g = t ? GlobalAlloc(GMEM_MOVEABLE, n) : 0;
+    void *q = g ? GlobalLock(g) : 0;
+    if (q) {
+        int k;
+        for (k = 0; k < n; k++)
+            ((BYTE *)q)[k] = ((BYTE *)t)[k];
+        GlobalUnlock(g);
+    }
+    if (t)
+        LocalFree(t);
+    return g;
+}
+
+/**
+ * @brief Runs a dialog: from the caller's template when it names one, else ours.
+ * @param d    the dialog
+ * @param s    the caller's structure's standard part, or NULL
+ * @param proc its procedure
+ * @param l    WM_INITDIALOG's lParam
+ * @return DialogBox's result
+ */
+INT_PTR od_run(const OD_DLG *d, const OLEUISTD *s, DLGPROC proc, LPARAM l)
+{
+    DLGTEMPLATE *t;
+    INT_PTR r;
+    int n;
+    HWND owner = s ? s->hWndOwner : 0;
+    if (s && s->hInstance && s->lpszTemplate)
+        return DialogBoxParamA(s->hInstance, s->lpszTemplate, owner, proc, l);
+    t = od_build(d, s && s->lpszCaption ? s->lpszCaption : 0, owner != 0, &n);
+    if (!t)
+        return -1;
+    /* the dialog procedure wrapped, so a plain font made for it is freed
+       with it */
+    cur_proc = proc;
+    r = DialogBoxIndirectParamA(od_inst, t, owner, wrap, l);
+    LocalFree(t);
     return r;
 }
 

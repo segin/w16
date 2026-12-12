@@ -223,6 +223,8 @@ void vxd_send_rev(u32 msg, struct vm *v, u32 edx, u32 esi, u32 edi)
     }
 }
 
+static u32 crit_init_done;               /* every device's Sys_Critical_Init done (vxd_link) */
+
 /* send msg to every device, in init order (rev: the reverse); a device
  * that fails an init message (carry) is dropped */
 #define NBUILTIN 5
@@ -963,6 +965,7 @@ void vxd_init(void)
     vpicd->rm_base1 = info->pic1_base;
     vpicd->rm_base2 = info->pic2_base;
     broadcast(SYS_CRITICAL_INIT, info->tail_lin, 0, 0, 0);
+    crit_init_done = 1;
     vtd_init();
     broadcast(DEVICE_INIT, info->tail_lin, 0, 0, 0);
     broadcast(INIT_COMPLETE, info->tail_lin, 0, 0, 0);
@@ -1097,9 +1100,18 @@ void vxd_link(struct tframe *f)
          * call comes here). Traced with [w16] vmmtrace=1 only: a device
          * that asks every time (BLOCKDEV, Int13_Get_Version) would fill
          * the trace, and broke VXK's log lines on the same port */
-        if (info->trace == 1)
-            trace("VMM: dynamic link to device %x service %x from %x: not there, ignored\n",
-                  dev, svc, f->eip - 2);
+        /* Get_Version (service 0) of a device that is not loaded answers
+         * EAX 0 and carry; any other service of one is an error: Windows
+         * ends before Sys_Critical_Init is done (3.1, once it is done,
+         * asks in a system-modal box whether to go on, which then answers
+         * as service 0 does: w16 goes on so, traced) */
+        if (svc != 0 && !crit_init_done)
+            fatal("Invalid VxD dynamic link call to device number %04x, service %04x.\n"
+                  "Your w16 configuration is invalid. Run the w16 Setup program\n"
+                  "again to correct this problem.\n", dev, svc);
+        if (info->trace == 1 || svc != 0)
+            trace("VMM: dynamic link to device %x service %x from %x: not there%s\n",
+                  dev, svc, f->eip - 2, svc ? ", answered as Get_Version" : "");
         f->eax = 0;
         f->eflags |= EFL_CF;
         f->eip += 4;
@@ -1522,21 +1534,21 @@ static int reent_service(u32 svc, struct svcregs *s)
         cur_vm->client->eflags |= EFL_IF;
         return 1;
     case 0xBB: {                        /* Get_Machine_Info */
-        /* EAX: Windows' version; EBX: BL the BIOS's model byte, BH its
-           submodel, the high word GMIF_80486 (1), GMIF_PCXT (2),
-           GMIF_MCA (4), GMIF_EISA (8); ECX: the BIOS's configuration
-           table (INT 15h C0h, linear) or 0; EDX: the equipment word */
+        /* EAX: Windows' version; EBX: BL the BIOS's model byte (F000:FFFEh),
+           BH DOS's OEM number, the high word GMIF_80486 (1), GMIF_PCXT (2:
+           model FEh, FFh, FBh), GMIF_MCA (4: the configuration table's
+           feature byte 1, bit 1), GMIF_EISA (8: "EISA" at F000:FFD9h);
+           ECX: the BIOS's configuration table (INT 15h C0h, linear) or 0;
+           EDX: the equipment word (a clean-room specification of 3.1's
+           VMM) */
         u8 *t = (u8 *)info->rom_cfg_lin;
-        u32 f = 0, model = *(u8 *)0xFFFFE, sub = 0;
-        if (t) {
-            model = t[2];
-            sub = t[3];
-            if (t[5] & 0x02) f |= 4;
-        }
+        u32 f = 0, model = *(u8 *)0xFFFFE;
+        if (t && (t[5] & 0x02)) f |= 4;
+        if (model == 0xFE || model == 0xFF || model == 0xFB) f |= 2;
         if (!memcmp((void *)0xFFFD9, "EISA", 4)) f |= 8;
         if (cpu_has_ac()) f |= 1;
         s->eax = 0x030A;
-        s->ebx = (f << 16) | (sub << 8) | model;
+        s->ebx = (f << 16) | ((info->dos_oem & 0xFF) << 8) | model;
         s->ecx = info->rom_cfg_lin;
         s->edx = *(u16 *)0x410;
         return 1;

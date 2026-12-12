@@ -91,7 +91,7 @@ static void click(HWND h, int id)
    active popup), logged, and cancelled unless it is the one to show */
 static void CALLBACK tick(HWND hw, UINT m, UINT id, DWORD t)
 {
-    HWND h = GetLastActivePopup(owner);
+    HWND h = which == 9 ? GetActiveWindow() : GetLastActivePopup(owner);
     char tt[128], b[300];
     RECT r, c;
     LOGFONTA lf;
@@ -143,6 +143,14 @@ static void CALLBACK tick(HWND hw, UINT m, UINT id, DWORD t)
         GetDlgItemTextA(h, 157, t2, sizeof t2);
         wsprintfA(b, "  click 152: result [%s] chicon=%d\r\n", t2, IsWindowVisible(GetDlgItem(h, 153)) != 0);
         put(b);
+    }
+    if (which == 8 && which != show) {
+        /* Change Source: another file and item, then OK */
+        SetDlgItemTextA(h, 1152, "poweroff.com");
+        SetDlgItemTextA(h, 1153, "Item2");
+        PostMessageA(h, WM_COMMAND, IDOK, (LPARAM)GetDlgItem(h, IDOK));
+        arm(9);                         /* (what OK brings up, if anything) */
+        return;
     }
     if (which != show)
         PostMessageA(h, WM_COMMAND, IDCANCEL, (LPARAM)GetDlgItem(h, IDCANCEL));
@@ -215,8 +223,13 @@ static HRESULT STDMETHODCALLTYPE lc_getopt(IOleUILinkContainerA *t, DWORD l, DWO
 }
 static HRESULT STDMETHODCALLTYPE lc_setsrc(IOleUILinkContainerA *t, DWORD l, LPSTR d, ULONG n, ULONG *e, BOOL v)
 {
-    (void)t, (void)d, (void)e, (void)v;
+    char b[400];
+    (void)t;
     lclog("SetLinkSource", l, n);
+    wsprintfA(b, "    name [%s] validate=%d eaten=%s\r\n", d ? d : "(null)", v, e ? "ptr" : "null");
+    put(b);
+    if (e)
+        *e = n;
     return S_OK;
 }
 static HRESULT STDMETHODCALLTYPE lc_getsrc(IOleUILinkContainerA *t, DWORD l, LPSTR *disp, ULONG *len, LPSTR *full,
@@ -429,6 +442,31 @@ void w32odmain(void)
         arm(7);
         r = OleUIEditLinksA(&el);
         line("el.result", r);
+    }
+    {
+        /* Change Source: the checks, then link 1 (its display name's
+           first 11 characters the file) */
+        OLEUICHANGESOURCEA cs;
+        static char name[] = "C:\\DOC1.TXT!Item1";
+        char b[300];
+        line("cs.null", OleUIChangeSourceA(NULL));
+        ZeroMemory(&cs, sizeof cs);
+        line("cs.cb0", OleUIChangeSourceA(&cs));
+        ZeroMemory(&cs, sizeof cs);
+        cs.cbStruct = sizeof cs;
+        cs.hWndOwner = owner;
+        line("cs.nolc", OleUIChangeSourceA(&cs));
+        cs.lpOleUILinkContainer = (LPOLEUILINKCONTAINERA)&lc;
+        cs.dwLink = 1;
+        cs.lpszDisplayName = name;
+        cs.nFileLength = 11;
+        arm(8);
+        r = OleUIChangeSourceA(&cs);
+        line("cs.result", r);
+        wsprintfA(b, "cs.after flags=%08lX file=%lu name=[%s] from=[%s] to=[%s]\r\n", cs.dwFlags,
+                  cs.nFileLength, cs.lpszDisplayName ? cs.lpszDisplayName : "(null)",
+                  cs.lpszFrom ? cs.lpszFrom : "(null)", cs.lpszTo ? cs.lpszTo : "(null)");
+        put(b);
     }
     put("W32OD end\r\n");
     OleUninitialize();

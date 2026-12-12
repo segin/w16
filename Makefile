@@ -4950,7 +4950,7 @@ $(DOS)/CRTDLL.DLL: $(CRTOBJS) win32s/crtdll/crtdll.lnk $(B)/win32s/crtdll/gen.ln
 ODOBJS := $(B)/win32s/oledlg/gen.o $(B)/win32s/oledlg/oledlg.o $(B)/win32s/oledlg/icon.o \
           $(B)/win32s/oledlg/insobj.o $(B)/win32s/oledlg/chicon.o $(B)/win32s/oledlg/convert.o \
           $(B)/win32s/oledlg/busy.o $(B)/win32s/oledlg/verbs.o $(B)/win32s/oledlg/pastespl.o \
-          $(B)/win32s/oledlg/links.o
+          $(B)/win32s/oledlg/links.o $(B)/win32s/oledlg/chsrc.o
 oledlg: $(DOS)/OLEDLG.DLL
 .PHONY: oledlg
 $(B)/win32s/oledlg/gen.c $(B)/win32s/oledlg/gen.lnk: win32s/oledlg/oledlg.spec tools/mkthunk32.py

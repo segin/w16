@@ -1160,6 +1160,7 @@ int main(int argc, char **argv)
         r.h.ah = 0x30;
         intdos(&r, &r);
         major = r.h.al;
+        info.dos_oem = r.h.bh;
         r.h.ah = 0x52;
         sr.es = 0;
         intdosx(&r, &r, &sr);

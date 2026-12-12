@@ -64,6 +64,7 @@ extern HINSTANCE od_inst;
 
 UINT od_check(const void *p, DWORD size);
 INT_PTR od_run(const OD_DLG *d, const OLEUISTD *s, DLGPROC proc, LPARAM l);
+HGLOBAL od_template(const OD_DLG *d, LPCSTR caption);
 void od_usertype(REFCLSID clsid, char *out, int n);
 void od_clsid_str(REFCLSID clsid, char *out);
 BOOL od_str_clsid(const char *s, CLSID *clsid);

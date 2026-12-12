@@ -154,6 +154,8 @@ struct w386_info {
        SMARTDrive 3 or later double-buffers, bit 1 DOS has INT 2Fh AH=13h;
        its Sys_Critical_Init gets it in EDX */
     w_u32 bd_rm_flags;
+    /* DOS's OEM number (INT 21h AH=30h: BH), Get_Machine_Info's BH */
+    w_u32 dos_oem;
 };
 #pragma pack()
 
