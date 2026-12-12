@@ -665,6 +665,10 @@ void __cdecl __far __loadds w32s16_task(WORD hinst, WORD pdb, LPSTR cmd, WORD sh
     pp.size = sizeof pp;
     pp.exe_path = w32_of(exe_path);
     pp.cmdline = w32_of(cmdline);
+    /* the task's DOS environment, which the process copies (3.1's Win32s:
+       GetEnvironmentVariable finds COMSPEC; without it a Win32 program
+       had none, getenv nothing) */
+    pp.env_block = w32_of(GetDOSEnvironment());
     pp.htask16 = GetCurrentTask();
     pp.pdb_sel = pdb;
     pp.show_cmd = show;

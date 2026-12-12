@@ -905,6 +905,7 @@ u32   W32API GetCurrentDirectoryA(u32 nBufferLength, char *lpBuffer);
 u32   W32API SetCurrentDirectoryA(const char *lpPathName);
 char *W32API GetEnvironmentStrings(void);
 u32   W32API GetEnvironmentVariableA(const char *lpName, char *lpBuffer, u32 nSize);
+u32   W32API SetEnvironmentVariableA(const char *lpName, const char *lpValue);
 
 u32   W32API TlsAlloc(void);
 u32   W32API TlsFree(u32 dwTlsIndex);

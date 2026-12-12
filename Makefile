@@ -4891,6 +4891,29 @@ $(DOS)/NETAPI32.DLL: $(NETAOBJS) win32s/netapi32/netapi32.lnk $(B)/win32s/netapi
 	@mkdir -p $(@D)
 	$(WLINK) @win32s/netapi32/netapi32.lnk @$(B)/win32s/netapi32/gen.lnk name $@ \
 	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/netapi32/netapi32.map file { $(NETAOBJS) }
+# CRTDLL.DLL: w16's C run-time DLL for its own Win32s, native code over
+# KERNEL32 (win32s/crtdll/; ARCHITECTURE.md 12.23a)
+CRTCC = $(W32KCC) -q -bt=nt -mf -zl -s -ecc -3s -fpi87 -zro -obmlr -wx -we
+CRTOBJS := $(B)/win32s/crtdll/startup.o $(B)/win32s/crtdll/ctype.o $(B)/win32s/crtdll/string.o \
+           $(B)/win32s/crtdll/io.o $(B)/win32s/crtdll/stdio.o $(B)/win32s/crtdll/printf.o \
+           $(B)/win32s/crtdll/scanf.o $(B)/win32s/crtdll/conv.o $(B)/win32s/crtdll/math.o \
+           $(B)/win32s/crtdll/time.o $(B)/win32s/crtdll/misc.o $(B)/win32s/crtdll/mbcs.o \
+           $(B)/win32s/crtdll/process.o $(B)/win32s/crtdll/except.o $(B)/win32s/crtdll/fpu.o
+crtdll: $(DOS)/CRTDLL.DLL
+.PHONY: crtdll
+$(B)/win32s/crtdll/gen.lnk: win32s/crtdll/crtdll.exports tools/mkcrtexp.py
+	@mkdir -p $(@D)
+	python3 tools/mkcrtexp.py $< $@
+$(B)/win32s/crtdll/%.o: win32s/crtdll/%.c win32s/crtdll/crt.h
+	@mkdir -p $(@D)
+	$(CRTCC) -fo=$@ $<
+$(B)/win32s/crtdll/fpu.o: win32s/crtdll/fpu.asm
+	@mkdir -p $(@D)
+	$(NASM) -f obj -o $@ $<
+$(DOS)/CRTDLL.DLL: $(CRTOBJS) win32s/crtdll/crtdll.lnk $(B)/win32s/crtdll/gen.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @win32s/crtdll/crtdll.lnk @$(B)/win32s/crtdll/gen.lnk name $@ \
+	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/crtdll/crtdll.map file { $(CRTOBJS) }
 # COMCTL32.DLL: w16's COMCTL32 for its own Win32s (win32s/comctl32/; ARCHITECTURE.md 12.23a)
 CCOBJS := $(B)/win32s/comctl32/gen.o $(B)/win32s/comctl32/thunk32.o $(B)/win32s/comctl32/cc.o $(B)/win32s/comctl32/progress.o \
            $(B)/win32s/comctl32/status.o $(B)/win32s/comctl32/trackbar.o \

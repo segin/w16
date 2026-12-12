@@ -19,6 +19,10 @@ import tempfile
 # W32ALL_LIBS (environment): the DLLs, comma-separated (default those three;
 # e.g. COMDLG32,LZ32,VERSION,WINMM,SHELL32,ADVAPI32 for Win32s's others)
 LIBS = tuple(os.environ.get('W32ALL_LIBS', 'KERNEL32,USER32,GDI32').split(','))
+# W32ALL_ONLY (environment): these names alone (comma-separated), the skip
+# list below not applied (for the functions it holds back that are safe
+# with W32ALL's arguments)
+ONLY = set(n for n in os.environ.get('W32ALL_ONLY', '').split(',') if n)
 # ends the process or thread, waits, shows a modal box, breaks into a
 # debugger, or changes the session for what follows (the console functions
 # are called: Win32s has no console, and its AllocConsole, FreeConsole and
@@ -51,7 +55,7 @@ def names(lib):
         out = set()
         for line in open(lst, encoding='latin-1'):
             m = re.match(r'_([A-Za-z_][A-Za-z0-9_]*)@(\d+)\.', line)
-            if m and not SKIP.match(m.group(1)):
+            if m and (m.group(1) in ONLY if ONLY else not SKIP.match(m.group(1))):
                 out.add((m.group(1), int(m.group(2))))
     return sorted(out)
 

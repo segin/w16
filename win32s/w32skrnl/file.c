@@ -818,6 +818,58 @@ u32 W32API GetEnvironmentVariableA(const char *lpName, char *lpBuffer, u32 nSize
     return 0u;
 }
 
+/* the block rebuilt with NAME=VALUE in NAME's place (or at the end), or
+   without it (VALUE NULL); names compared without regard to case */
+u32 W32API SetEnvironmentVariableA(const char *lpName, const char *lpValue)
+{
+    const char *e;
+    char *nb, *d;
+    u32 nlen, vlen, size;
+    struct w32_process *p = w32s_cur_proc;
+
+    if (!lpName || !p) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return 0u;
+    }
+    if (!lpName[0])
+        return 1u;                      /* (an empty name: TRUE, nothing set; W32ALL on 3.1) */
+    nlen = k_strlen(lpName);
+    vlen = lpValue ? k_strlen(lpValue) : 0u;
+    e = env_block();
+    size = 2u + (lpValue ? nlen + 1u + vlen + 1u : 0u);
+    while (*e) {
+        u32 l = k_strlen(e) + 1u;
+        size += l;
+        e += l;
+    }
+    nb = (char *)sys_alloc(size);
+    if (!nb) {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return 0u;
+    }
+    d = nb;
+    for (e = env_block(); *e; e += k_strlen(e) + 1u) {
+        if (k_strnicmp(e, lpName, nlen) == 0 && e[nlen] == '=')
+            continue;
+        k_memcpy(d, e, k_strlen(e) + 1u);
+        d += k_strlen(e) + 1u;
+    }
+    if (lpValue) {
+        k_memcpy(d, lpName, nlen);
+        d[nlen] = '=';
+        k_memcpy(d + nlen + 1u, lpValue, vlen + 1u);
+        d += nlen + 1u + vlen + 1u;
+    }
+    *d++ = 0;
+    if (d == nb + 1)
+        *d++ = 0;
+    if (p->env_block)
+        sys_free(p->env_block);
+    p->env_block = nb;
+    p->env_size = (u32)(d - nb);
+    return 1u;
+}
+
 /* ---- Thread-Local Storage (growable, zero-one-infinity) ---- */
 
 static int tls_grow(struct w32_process *p)

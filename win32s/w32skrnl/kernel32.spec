@@ -65,6 +65,8 @@ local GetFileInformationByHandle
 local GetFileTime
 local GetFullPathNameA
 local GetLocalTime
+local SetLocalTime
+local SetSystemTime
 local GetLocaleInfoA
 local GetLogicalDrives
 local GetNumberFormatA
@@ -426,3 +428,39 @@ stub FreeEnvironmentStringsA
 stub GetEnvironmentStringsA
 stub HeapValidate
 stub GetStringTypeW
+
+# held back from W32ALL by its skip list, then swept alone (W32ALL_ONLY) on
+# 3.1: Win32s's stubs and its few answers
+fail 1 - Beep
+fail 0 57 OpenProcess
+fail 1 - SetThreadLocale
+fail 0 6 SetThreadAffinityMask
+fail 0 6 SetThreadContext
+fail 0 57 WaitForDebugEvent
+stub CreateProcessW
+stub ReadConsoleA
+stub ReadConsoleInputA
+stub ReadConsoleInputW
+stub ReadConsoleOutputA
+stub ReadConsoleOutputAttribute
+stub ReadConsoleOutputCharacterA
+stub ReadConsoleOutputCharacterW
+stub ReadConsoleOutputW
+stub ReadConsoleW
+stub ResumeThread
+stub SetComputerNameA
+stub SetComputerNameW
+stub SetCurrentDirectoryW
+stub SetEnvironmentVariableW
+stub SetPriorityClass
+stub SetProcessShutdownParameters
+stub SetSystemTimeAdjustment
+stub SetThreadPriority
+stub SetTimeZoneInformation
+stub SleepEx
+stub SuspendThread
+stub TerminateThread
+stub WaitForMultipleObjectsEx
+stub WaitForSingleObjectEx
+stub FatalAppExitW
+stub FreeLibraryAndExitThread

@@ -414,6 +414,54 @@ void W32API GetSystemTime(u16 *st)
         FileTimeToSystemTime(ft, st);
 }
 
+/* the date and time set through DOS (INT 21h 2Bh, 2Dh), a SYSTEMTIME
+   out of range refused (W32ALL on 3.1: a zeroed one, 0 and 57h) */
+static int st_ok(const u16 *st)
+{
+    static const u8 md[12] = { 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+    if (st[0] < 1980 || st[0] > 2099 || st[1] < 1 || st[1] > 12 || st[3] < 1 || st[3] > md[st[1] - 1] ||
+        st[4] > 23 || st[5] > 59 || st[6] > 59 || st[7] > 999)
+        return 0;
+    if (st[1] == 2 && st[3] == 29 && (st[0] % 4))
+        return 0;
+    return 1;
+}
+
+u32 W32API SetLocalTime(const u16 *st)
+{
+    struct w16_dosreq r;
+    if (!st || !st_ok(st)) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    dos(0x2B00, 0, st[0], (u16)(st[1] << 8 | st[3]), 0, 0, 0, 0, 0, &r);
+    if ((r.ax & 0xFF) == 0xFF) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    dos(0x2D00, 0, (u16)(st[4] << 8 | st[5]), (u16)(st[6] << 8 | st[7] / 10), 0, 0, 0, 0, 0, &r);
+    if ((r.ax & 0xFF) == 0xFF) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    return 1;
+}
+
+u32 W32API SetSystemTime(const u16 *st)
+{
+    u32 ft[2];
+    u16 l[8];
+    if (!st || !st_ok(st)) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    if (!SystemTimeToFileTime(st, ft) || !FileTimeToLocalFileTime(ft, ft) || !FileTimeToSystemTime(ft, l)) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    return SetLocalTime(l);
+}
+
 u32 W32API DosDateTimeToFileTime(u32 date, u32 time, u32 *ft)
 {
     u16 st[8];

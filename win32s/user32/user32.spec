@@ -562,3 +562,23 @@ stub WindowFromDC
 stub keybd_event
 stub mouse_event
 stub wvsprintfW
+
+# held back from W32ALL by its skip list, then swept alone (W32ALL_ONLY) on
+# 3.1: Win32s's stubs
+stub ChangeDisplaySettingsA
+stub ChangeDisplaySettingsW
+stub DialogBoxIndirectParamW
+stub DialogBoxParamW
+stub EndTask
+stub GetMessageW
+stub MessageBoxExW
+stub MessageBoxIndirectA
+stub MessageBoxIndirectW
+stub MessageBoxW
+stub MsgWaitForMultipleObjects
+stub SetLastErrorEx
+stub SetThreadDesktop
+stub SetWindowsHookExW
+stub SetWindowsHookW
+stub SystemParametersInfoW
+stub WaitForInputIdle

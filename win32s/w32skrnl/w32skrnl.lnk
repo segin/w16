@@ -120,6 +120,7 @@ export GetCurrentDirectoryA='_GetCurrentDirectoryA@8'
 export SetCurrentDirectoryA='_SetCurrentDirectoryA@4'
 export GetEnvironmentStrings='_GetEnvironmentStrings@0'
 export GetEnvironmentVariableA='_GetEnvironmentVariableA@12'
+export SetEnvironmentVariableA='_SetEnvironmentVariableA@8'
 
 export TlsAlloc='_TlsAlloc@0'
 export TlsFree='_TlsFree@4'
