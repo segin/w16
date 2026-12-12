@@ -1569,13 +1569,38 @@ static int reent_service(u32 svc, struct svcregs *s)
 
 /* ---- the debugging services and the stubbed 3.1 additions, as a retail
  * WIN386 has them (a clean-room specification of 3.1's VMM): with no
- * kernel debugger, Test_Debug_Installed answers ZF set; the rest of the
+ * kernel debugger, Test_Debug_Installed answers ZF set (a debug VMM,
+ * W16_DEBUG, answers that one is installed); the rest of the
  * debugging services (C2h-CCh, E1h-E7h, EDh-EEh) do nothing
  * (Queue_Debug_String, CAh, pops its 8 bytes: svc_ret8); D1h carry;
  * _MapFreePhysReg and _UnmapFreePhysReg EAX 0, _XchgFreePhysReg
  * EAX FFFFFFFFh; _SetFreePhysRegCalBk nothing. ---- */
 static int debug_service(u32 svc, struct svcregs *s)
 {
+#ifdef W16_DEBUG
+    /* a debug VMM (make W16_DEBUG=1): a debugger is installed, its output
+       the VMM's trace; it has no input (In_Debug_Chr: no abort asked,
+       Is_Debug_Chr: nothing waiting) */
+    switch (svc) {
+    case 0xC1:                          /* Test_Debug_Installed: one */
+        ZF_SET(s, 0);
+        return 1;
+    case 0xC2:                          /* Out_Debug_String: ESI */
+        if (s->esi)
+            trace("%s", (const char *)s->esi);
+        return 1;
+    case 0xC3:                          /* Out_Debug_Chr: AL */
+        trace("%c", (int)(s->eax & 0xFF));
+        return 1;
+    case 0xC4:                          /* In_Debug_Chr */
+        s->eax &= ~0xFFu;
+        ZF_SET(s, 0);
+        return 1;
+    case 0xE1:                          /* Is_Debug_Chr */
+        ZF_SET(s, 1);
+        return 1;
+    }
+#endif
     if (svc == 0xC1) {                  /* Test_Debug_Installed: none */
         ZF_SET(s, 1);
         return 1;

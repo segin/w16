@@ -1368,6 +1368,12 @@ $(DOS)/FN%.EXE: $(B)/tests/start.o $(B)/tests/fn%.o tests/apps/app.lnk tests/app
 # by wlink as a VxD). tools/mkw3.py puts them together.
 W386     := $(B)/win386
 W386INC  := win386/include
+# make W16_DEBUG=1: a debug VMM, which reports a kernel debugger installed
+# (Test_Debug_Installed) and sends Out_Debug_String/Out_Debug_Chr to its
+# trace (vxd.c). Switching it rebuilds nothing by itself: make clean (or
+# remove build/win386/*.o) first.
+W16_DEBUG ?= 0
+W386DBG  := $(if $(filter 1,$(W16_DEBUG)),-dW16_DEBUG)
 W386LDR  := $(W386)/ldr.o $(W386)/swap.o $(W386)/ldrasm.o
 W386VMM  := $(W386)/vmmasm.o $(W386)/ddb.o $(W386)/vmm.o $(W386)/fpu.o $(W386)/dpmi.o $(W386)/dosx.o $(W386)/vxdapi.o $(W386)/vxd.o $(W386)/io.o \
             $(W386)/vm.o $(W386)/shell.o $(W386)/vdd.o $(W386)/v86mmgr.o $(W386)/pager.o $(W386)/memsvc.o
@@ -1385,7 +1391,7 @@ $(W386)/ldrasm.o: win386/ldr/ldrasm.asm $(W386HDRS)
 	$(NASM) -f obj -I$(W386INC)/ -o $@ $<
 $(W386)/%.o: win386/vmm/%.c $(W386HDRS)
 	@mkdir -p $(@D)
-	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -i=$(WATCOM)/h -i=$(W386INC) -fo=$@ $<
+	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox $(W386DBG) -i=$(WATCOM)/h -i=$(W386INC) -fo=$@ $<
 $(W386)/%.o: win386/vmm/%.asm $(W386HDRS)
 	@mkdir -p $(@D)
 	$(NASM) -f obj -I$(W386INC)/ -o $@ $<
