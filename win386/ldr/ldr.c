@@ -852,6 +852,62 @@ static void broadcast_1606(void)
     int86(0x2F, &r, &r);
 }
 
+/**
+ * @brief BLOCKDEV's real-mode initialisation: what it learns of DOS
+ *        before protected mode, handed to its Sys_Critical_Init in EDX.
+ *
+ * Bit 0: SMARTDrive 3 or later double-buffers ("SMARTAAR", a character
+ * device: IOCTL read of 2Ch bytes, the version at 0Eh, double-buffering
+ * at 09h). Bit 1: DOS has INT 2Fh AH=13h (its disk handler exchange):
+ * called with a handler of our own (STC, RETF 2) for both vectors, DOS
+ * answers with its own, which go straight back.
+ * @return the flags
+ */
+static unsigned long bd_rm_probe(void)
+{
+    static unsigned char dummy[4] = { 0xF9, 0xCA, 0x02, 0x00 };    /* stc; retf 2 */
+    static unsigned char buf[0x2C];
+    union REGS r;
+    struct SREGS sr;
+    unsigned long flags = 0;
+    unsigned h;
+    segread(&sr);
+    r.x.ax = 0x3D00;
+    r.x.dx = (unsigned)"SMARTAAR";
+    intdosx(&r, &r, &sr);
+    if (!r.x.cflag) {
+        h = r.x.ax;
+        r.x.ax = 0x4400;
+        r.x.bx = h;
+        intdos(&r, &r);
+        if (!r.x.cflag && (r.x.dx & 0x80)) {
+            r.x.ax = 0x4402;
+            r.x.bx = h;
+            r.x.cx = sizeof buf;
+            r.x.dx = (unsigned)buf;
+            segread(&sr);
+            intdosx(&r, &r, &sr);
+            if (!r.x.cflag && buf[0x0E] >= 3 && buf[0x09])
+                flags |= 1;
+        }
+        r.h.ah = 0x3E;
+        r.x.bx = h;
+        intdos(&r, &r);
+    }
+    segread(&sr);
+    r.h.ah = 0x13;
+    r.x.dx = r.x.bx = (unsigned)dummy;
+    sr.es = sr.ds;
+    int86x(0x2F, &r, &r, &sr);
+    if (sr.ds != FP_SEG((void far *)dummy) || r.x.dx != (unsigned)dummy) {
+        /* DOS's: its two handlers back as they were */
+        r.h.ah = 0x13;
+        int86x(0x2F, &r, &r, &sr);
+        flags |= 2;
+    }
+    return flags;
+}
+
 int main(int argc, char **argv)
 {
     union REGS r;
@@ -1139,6 +1195,17 @@ int main(int argc, char **argv)
             }
         }
     }
+    {   /* the BIOS's configuration table (INT 15h AH=C0h: ES:BX, carry
+         * and AH nonzero when there is none) */
+        r.h.ah = 0xC0;
+        sr.es = 0;
+        r.x.bx = 0;
+        r.x.cflag = 0;
+        int86x(0x15, &r, &r, &sr);
+        if (!r.x.cflag && !r.h.ah && sr.es)
+            info.rom_cfg_lin = ((unsigned long)sr.es << 4) + r.x.bx;
+    }
+    info.bd_rm_flags = bd_rm_probe();
     /* a DOS VM's memory starts after this program's block (its MCB is the
      * paragraph before the PSP; the size at MCB+3), up to the BIOS's
      * memory size (40:13h, KB) */

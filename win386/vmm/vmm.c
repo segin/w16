@@ -1136,12 +1136,26 @@ u32 vmm_pdir_entry(u32 i, u32 v)        /* set a page directory entry; the old o
 #define TK_N        518
 static u32 tk_count[TK_N];
 
+static void v86_int_on(struct cregs *r, int vec);
+
 static void software_int(struct cregs *r, int vec)
 {
     tk_count[(vec & 0xFF) + ((r->eflags & EFL_VM) ? 0 : 256)]++;
     if (vm_trace && cur_vm != &sysvm) trace("[%d:%x/%x b%x %x:%x]", cur_vm->id, vec, r->eax & 0xFFFF, r->ebx & 0xFFFF, r->cs, r->eip);
     if ((r->eflags & EFL_VM) && vxd_v86_int_hooks(r, vec)) return;  /* a device serviced it */
     if (r->eflags & EFL_VM) {
+        u32 sp0 = r->esp;
+        v86_int_on(r, vec);
+        if (cur_vm->ncwvr_new) vxd_cwvr_arm(r, sp0);
+    } else
+        dpmi_int(r, vec, 0);
+}
+
+/* a V86 software interrupt no device serviced: on to w16's own handling
+ * or the VM's handler */
+static void v86_int_on(struct cregs *r, int vec)
+{
+    {
         if (vec == 0x10 && cur_vm != &sysvm && vdd_int10(r)) return;  /* a windowed VM's (vdd.c) */
         if (vec == 0x2F && int2f_v86(r)) return;
         if (vec == 0x2F && v86mm_int2f(r)) return;     /* a DOS VM's XMS driver */
@@ -1154,8 +1168,7 @@ static void software_int(struct cregs *r, int vec)
         /* INT 1Ch, 23h, 24h go to a protected-mode handler (DPMI 0.9) */
         if ((vec == 0x1C || vec == 0x23 || vec == 0x24) && dpmi_v86_hook(r, vec, 0)) return;
         v86_reflect(r, vec);
-    } else
-        dpmi_int(r, vec, 0);
+    }
 }
 
 static void v86_breakpoint(struct cregs *r, u32 idx)
@@ -1168,6 +1181,7 @@ static void v86_breakpoint(struct cregs *r, u32 idx)
     case W386_BP_VMSTART: vm_start(r); break;
     case W386_BP_INT21RET: vm_int21_ret(r); break;
     case W386_BP_INT13RET: vm_int13_ret(r); break;
+    case W386_BP_CWVR: vxd_cwvr_ret(r); break;
     case W386_BP_DPMIRM: dpmi_rm_entry(r); break;
     case W386_BP_NOEMS:                 /* INT 67h without EMS: back, unchanged */
         r->eip = v86_pop16(r);
@@ -1198,6 +1212,10 @@ static void v86_breakpoint(struct cregs *r, u32 idx)
         k_longjmp(cur_exec->jb, 1);
         break;
     default:
+        if (idx >= W386_BP_V86CB && idx < W386_BP_V86CB + W386_NV86CB) {
+            vxd_v86_callback(r, idx - W386_BP_V86CB);
+            break;
+        }
         if (idx >= W386_BP_V86API && idx < W386_BP_V86API + W386_NV86API) {
             u32 ip = v86_pop16(r), cs = v86_pop16(r);   /* the far call's return */
             r->eip = ip;

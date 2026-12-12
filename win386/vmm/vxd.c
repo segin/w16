@@ -245,7 +245,11 @@ static void broadcast(u32 msg, u32 esi, u32 edx, u32 edi, int rev)
                   devs[i]->name[2], devs[i]->name[3], devs[i]->control);
             vxd_step_on = 1;
         }
-        fail = vxd_control(devs[i]->control, msg, (u32)sys_cb, esi, edx, edi, (u32)sys_client);
+        /* BLOCKDEV's real-mode initialisation's flags (the loader's
+           bd_rm_probe), its Sys_Critical_Init's EDX */
+        fail = vxd_control(devs[i]->control, msg, (u32)sys_cb, esi,
+                           msg == SYS_CRITICAL_INIT && devs[i]->device_id == 0x10 ? info->bd_rm_flags : edx,
+                           edi, (u32)sys_client);
         vxd_step_on = 0;
         if (fail && msg <= INIT_COMPLETE) {
             trace("VMM: device %c%c%c%c%c%c%c%c failed message %x: not loaded\n",
@@ -999,6 +1003,7 @@ void vxd_exit(struct cregs *r)
     broadcast(SYS_VM_TERMINATE, 0, 0, 0, 1);
     broadcast(SYSTEM_EXIT, 0, 0, 0, 1);
     broadcast(SYS_CRITICAL_EXIT, 0, 0, 0, 1);
+    vm_global_v86_free();
 }
 
 /* a client register structure of its own for a device's I/O handler
@@ -1087,10 +1092,16 @@ void vxd_link(struct tframe *f)
         /* a device that is not loaded (or a service it does not have):
          * VXQ.386 under Windows 3.1, linking to VPD (000Fh, not in 3.1) or
          * to 7FFFh from Sys_Critical_Init, went on as if the call had
-         * returned, no message. The same here; the link is not made.
-         * UNVERIFIED: the registers 3.1 leaves, and later calls */
-        trace("VMM: dynamic link to device %x service %x from %x: not there, ignored\n",
-              dev, svc, f->eip - 2);
+         * returned, no message; VXK.386's Int13_Get_Version without INT13
+         * got EAX 0 and carry. The same here; the link is not made (each
+         * call comes here). Traced with [w16] vmmtrace=1 only: a device
+         * that asks every time (BLOCKDEV, Int13_Get_Version) would fill
+         * the trace, and broke VXK's log lines on the same port */
+        if (info->trace == 1)
+            trace("VMM: dynamic link to device %x service %x from %x: not there, ignored\n",
+                  dev, svc, f->eip - 2);
+        f->eax = 0;
+        f->eflags |= EFL_CF;
         f->eip += 4;
         return;
     }
@@ -1390,6 +1401,154 @@ void vxd_pm_callback(struct cregs *r, u32 n)
         trace(" -> %x:%x AX=%x BX=%x CX=%x DX=%x fl %x\n", c->cs, c->eip, c->eax, c->ebx, c->ecx, c->edx, c->eflags);
     client_store(r, c);
     *c = outer;
+}
+
+/* ---- V86 callbacks and returns (the DDK's Allocate_V86_Call_Back,
+ * Call_When_VM_Returns), the reentrancy count (Get_VMM_Reenter_Count,
+ * Begin/End_Reentrant_Execution), Enable_VM_Ints, Get_Machine_Info,
+ * Fatal_Memory_Error, Get_Debug_Options.
+ *
+ * A V86 callback is one of the loader's V86 breakpoints (W386_BP_V86CB
+ * on): reached by a far call, a jump or as an interrupt vector, it calls
+ * the device with EBX the VM, EDX the reference data and EBP the client
+ * registers, CS:IP still the callback's address; the device moves the
+ * client on (Simulate_Iret, Simulate_Far_Ret, a new CS:IP).
+ *
+ * Call_When_VM_Returns, from a V86 interrupt's hook: when the interrupt
+ * goes on to the VM's handler, a frame of the VMM's goes on the stack
+ * above the caller's, so that the handler returns to the CWVR breakpoint;
+ * there the device's procedure is called (EBX the VM, EDX the reference,
+ * EBP the client registers, the handler's flags), then the VM goes on at
+ * the caller's address with the handler's flags, as after an IRET. One
+ * asked for an interrupt w16 answers itself is called at once. The
+ * DDK's time-out (EAX) is not kept (UNVERIFIED: no device seen to use
+ * one). ---- */
+static struct { u32 proc, ref; } v86cbs[W386_NV86CB];
+static u32 nv86cb;
+static u32 reenter_count;               /* (the VMM is never re-entered here: 0) */
+
+static void call_client_proc(u32 proc, u32 ref, struct cregs *r)
+{
+    struct client_regs *c = cur_vm->client, outer = *c;
+    struct svcregs sv;
+    client_fill(c, r);
+    memset(&sv, 0, sizeof(sv));
+    sv.ebx = VMH(cur_vm);
+    sv.edx = ref;
+    sv.ebp = (u32)c;
+    vmm_call_proc(proc, &sv);
+    client_store(r, c);
+    *c = outer;
+}
+
+void vxd_v86_callback(struct cregs *r, u32 n)
+{
+    if (n >= nv86cb) panic("V86 callback %x was not allocated (at %x:%x)", n, r->cs, r->eip);
+    if (info->trace == 1) trace("VMM: V86 callback %x (%s) at %x:%x\n", n, vxd_owner(v86cbs[n].proc), r->cs, r->eip);
+    call_client_proc(v86cbs[n].proc, v86cbs[n].ref, r);
+}
+
+/* after a V86 interrupt went on: if it was reflected to the VM's handler
+ * (the stack has its frame), each procedure asked for gets a CWVR frame
+ * above it; else (w16 answered it) they are called now */
+void vxd_cwvr_arm(struct cregs *r, u32 sp_before)
+{
+    int i, n = cur_vm->ncwvr_new;
+    u16 fl = (u16)r->eflags;
+    cur_vm->ncwvr_new = 0;
+    if ((u16)(sp_before - r->esp) >= 6 && (u16)(sp_before - r->esp) <= 12) {
+        for (i = 0; i < n && cur_vm->ncwvr < 16; i++) {
+            cur_vm->cwvr_proc[cur_vm->ncwvr] = cur_vm->cwvr_new_proc[i];
+            cur_vm->cwvr_ref[cur_vm->ncwvr++] = cur_vm->cwvr_new_ref[i];
+            v86_push16(r, fl);
+            v86_push16(r, (u16)info->ldr_cs);
+            v86_push16(r, (u16)(info->bp_off + W386_BP_CWVR));
+        }
+        return;
+    }
+    for (i = 0; i < n; i++)
+        call_client_proc(cur_vm->cwvr_new_proc[i], cur_vm->cwvr_new_ref[i], r);
+}
+
+/* the handler has returned to a CWVR frame: the procedure, then on to the
+ * frame below (the caller's, or another CWVR's), the handler's flags kept */
+void vxd_cwvr_ret(struct cregs *r)
+{
+    if (cur_vm->ncwvr > 0) {
+        cur_vm->ncwvr--;
+        call_client_proc(cur_vm->cwvr_proc[cur_vm->ncwvr], cur_vm->cwvr_ref[cur_vm->ncwvr], r);
+    }
+    r->eip = v86_pop16(r);
+    r->cs = v86_pop16(r);
+    v86_pop16(r);
+}
+
+static u32 cpu_has_ac(void);
+#pragma aux cpu_has_ac = \
+    "pushfd" "pushfd" "pop eax" "mov ecx, eax" "xor eax, 40000h" "push eax" "popfd" \
+    "pushfd" "pop eax" "popfd" "xor eax, ecx" "and eax, 40000h" \
+    value [eax] modify [eax ecx];
+
+static int reent_service(u32 svc, struct svcregs *s)
+{
+    switch (svc) {
+    case 0x06:                          /* Get_VMM_Reenter_Count -> ECX */
+        s->ecx = reenter_count;
+        ZF_SET(s, !reenter_count);
+        return 1;
+    case 0x07:                          /* Begin_Reentrant_Execution -> ECX the old count */
+        s->ecx = reenter_count;
+        reenter_count = 0;
+        return 1;
+    case 0x08:                          /* End_Reentrant_Execution: ECX */
+        reenter_count = s->ecx;
+        return 1;
+    case 0x0B:                          /* Allocate_V86_Call_Back: EDX ref, ESI proc -> EAX seg:off */
+        if (nv86cb >= W386_NV86CB || !s->esi) {
+            trace("VMM: Allocate_V86_Call_Back: no more callbacks\n");
+            s->eflags |= EFL_CF;
+            return 1;
+        }
+        v86cbs[nv86cb].proc = s->esi;
+        v86cbs[nv86cb].ref = s->edx;
+        s->eax = (info->ldr_cs << 16) | (u16)(info->bp_off + W386_BP_V86CB + nv86cb++);
+        return 1;
+    case 0x0D:                          /* Call_When_VM_Returns: EAX time-out, EDX ref, ESI proc */
+        if (cur_vm->ncwvr_new >= 4) { s->eflags |= EFL_CF; return 1; }
+        cur_vm->cwvr_new_proc[cur_vm->ncwvr_new] = s->esi;
+        cur_vm->cwvr_new_ref[cur_vm->ncwvr_new++] = s->edx;
+        return 1;
+    case 0x1A:                          /* Enable_VM_Ints: the client's IF */
+        cur_vm->client->eflags |= EFL_IF;
+        return 1;
+    case 0xBB: {                        /* Get_Machine_Info */
+        /* EAX: Windows' version; EBX: BL the BIOS's model byte, BH its
+           submodel, the high word GMIF_80486 (1), GMIF_PCXT (2),
+           GMIF_MCA (4), GMIF_EISA (8); ECX: the BIOS's configuration
+           table (INT 15h C0h, linear) or 0; EDX: the equipment word */
+        u8 *t = (u8 *)info->rom_cfg_lin;
+        u32 f = 0, model = *(u8 *)0xFFFFE, sub = 0;
+        if (t) {
+            model = t[2];
+            sub = t[3];
+            if (t[5] & 0x02) f |= 4;
+        }
+        if (!memcmp((void *)0xFFFD9, "EISA", 4)) f |= 8;
+        if (cpu_has_ac()) f |= 1;
+        s->eax = 0x030A;
+        s->ebx = (f << 16) | (sub << 8) | model;
+        s->ecx = info->rom_cfg_lin;
+        s->edx = *(u16 *)0x410;
+        return 1;
+    }
+    case 0xBF:                          /* Fatal_Memory_Error */
+        fatal("There is not enough memory to run Windows in 386 enhanced mode.\n");
+        return 1;
+    case 0xDC:                          /* Get_Debug_Options: AL the letter -> ZF set if given */
+        ZF_SET(s, 0);                   /* (w16's WIN386 takes no /D: switches) */
+        return 1;
+    }
+    return 0;
 }
 
 static int vec_hooked31(u32 v)
@@ -2072,6 +2231,7 @@ void __cdecl svc_dispatch(struct svcregs *s)
     if (dev == 1 && nest_service(svc, s)) return;
     if (dev == 1 && sim_service(svc, s)) return;
     if (dev == 1 && pmint_service(svc, s)) return;
+    if (dev == 1 && reent_service(svc, s)) return;
     if (dev == 1 && page_service(svc, s)) return;
     if ((dev == 1 || dev == 7) && pager_service(dev, svc, s)) return;
     if (dev == 1 && v86hook_service(svc, s)) return;

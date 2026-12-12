@@ -162,6 +162,27 @@ static u32 free_arena(void)
     return mcb;
 }
 
+static u32 gv86_mcb;                    /* the first global V86 block's MCB, 0: none */
+static u8 gv86_type;                    /* its arena's type ('M' or 'Z') and size before */
+static u16 gv86_size;
+
+/**
+ * @brief Windows ends: the global V86 data area's DOS blocks (owner 8,
+ *        "SC") become the free arena they were cut from, as DOS had it
+ *        before (Windows 3.1 keeps that data inside WIN386's own memory,
+ *        which goes with it; win386exit's treex: nothing left behind).
+ */
+void vm_global_v86_free(void)
+{
+    u8 *m = (u8 *)gv86_mcb;
+    if (!m) return;
+    m[0] = gv86_type;
+    *(u16 *)(m + 1) = 0;
+    *(u16 *)(m + 3) = gv86_size;
+    memset(m + 5, 0, 11);
+    gv86_mcb = 0;
+}
+
 /* _GetFirstV86Page, _GetLastV86Page (memsvc.c): the first page of a VM's
  * own memory (during the devices' initialisation: where it will start),
  * the last page of conventional memory */
@@ -198,6 +219,11 @@ u32 vm_global_v86_alloc(u32 n, u32 align, int inquire)
     paras = (a + n - data + 15) >> 4;
     left = *(u16 *)(mcb + 3);
     if (left < paras + 1 + 0x200) return 0;     /* (DOS VMs need their memory) */
+    if (!gv86_mcb) {
+        gv86_mcb = mcb;
+        gv86_type = *(u8 *)mcb;
+        gv86_size = (u16)left;
+    }
     {
         u8 *m = (u8 *)mcb, *f = (u8 *)(data + (paras << 4));
         f[0] = m[0];

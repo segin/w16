@@ -50,6 +50,9 @@ typedef unsigned long  w_u32;
 #define W386_BP_XMS     24      /* the DOS VMs' XMS driver entry (INT 2Fh 4310h: v86mmgr.c) */
 #define W386_BP_NOEMS   25      /* a DOS VM's INT 67h when it has no EMS: an IRET (v86mmgr.c) */
 #define W386_BP_INT13RET 27     /* the return of a V86 INT 13h (the critical section ends: vm.c) */
+#define W386_BP_CWVR    28      /* a V86 interrupt's return a device asked to hear of (Call_When_VM_Returns) */
+#define W386_BP_V86CB   32      /* 32..63: V86 callbacks (Allocate_V86_Call_Back) */
+#define W386_NV86CB     32
 /* the DPMI host's real-mode entries besides the mode switch, one byte for
  * all: which is reached tells the segment, info->ldr_cs - 1 - n (dpmi.c) */
 #define W386_BP_DPMIRM  26
@@ -144,6 +147,13 @@ struct w386_info {
     w_u32 cds_lin;
     w_u32 cds_size;
     w_u32 cds_live;     /* DOS answers INT 21h 47h from it (else: vm.c vm_dos_cwd) */
+    /* the BIOS's configuration table (INT 15h AH=C0h; linear, 0: none),
+       for Get_Machine_Info */
+    w_u32 rom_cfg_lin;
+    /* BLOCKDEV's real-mode initialisation (bd_rm_probe, ldr.c): bit 0
+       SMARTDrive 3 or later double-buffers, bit 1 DOS has INT 2Fh AH=13h;
+       its Sys_Critical_Init gets it in EDX */
+    w_u32 bd_rm_flags;
 };
 #pragma pack()
 

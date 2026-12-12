@@ -173,6 +173,14 @@ struct vm {
     int dos_waits;          /* this trap is DOS's INT 28h inside the call (vm_end_trap) */
     int in13;               /* inside the BIOS's disk calls (INT 13h, vm_int13) */
     u16 i13_ss, i13_sp;     /* the outermost one's return frame */
+    /* Call_When_VM_Returns (vxd.c): procedures asked for during the
+       current V86 interrupt's hooks (armed when it is reflected), and the
+       armed ones, innermost last, each called at the CWVR breakpoint its
+       interrupt's handler returns to */
+    u32 cwvr_new_proc[4], cwvr_new_ref[4];
+    int ncwvr_new;
+    u32 cwvr_proc[16], cwvr_ref[16];
+    int ncwvr;
     int hw_depth;           /* simulated hardware interrupts in service (vm_hw_begin) */
     u32 hw_since;           /* when the outermost was delivered (vmm_system_time) */
     u32 hw_iret;            /* bit per V86 level: VPICD asked for its IRET */
@@ -390,6 +398,9 @@ int vm_dos_call(u32 ax);            /* an INT 21h that returns: the VM is in DOS
 void vm_int21(struct cregs *r);     /* V86 INT 21h: through the INT21RET breakpoint */
 void vm_dos_cwd(void);              /* before a VM's INT 21h: its own current directory */
 void vm_int21_ret(struct cregs *r);
+void vxd_cwvr_arm(struct cregs *r, u32 sp_before);    /* vxd.c: after a V86 interrupt's reflection */
+void vxd_cwvr_ret(struct cregs *r);     /* the CWVR breakpoint */
+void vxd_v86_callback(struct cregs *r, u32 n);  /* a V86 callback's breakpoint */
 void vm_int13(struct cregs *r);     /* V86 INT 13h: the VM keeps the processor, to INT13RET */
 void vm_int13_ret(struct cregs *r);
 int vm_hw_begin(void);                  /* a hardware interrupt simulated into the VM ... */
@@ -484,6 +495,7 @@ int memsvc_hooked(u32 page);                            /* a V86 page some devic
 u32 vm_first_v86_page(void);                            /* vm.c */
 u32 vm_last_v86_page(void);
 u32 vm_global_v86_alloc(u32 n, u32 align, int inquire);
+void vm_global_v86_free(void);         /* vm.c: at exit, the arena back */
 u32 vm_temp_v86_area(u32 n);
 int vm_add_instance(u32 lin, u32 len);
 int vm_instance_range(u32 lin, u32 len);
