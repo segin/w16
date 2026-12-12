@@ -571,6 +571,24 @@ u32 W32API W32S_RunProcess(const struct w32s_proc_params *pp)
         return 0u;
     }
 
+    /* the program's own directory current (3.1's Win32s, W32OD: C:\ for
+       C:\W32OD.EXE, Windows having been started from C:\WINDOWS) */
+    {
+        char dir[260];
+        u32 n = k_strlen(pp->exe_path), cut = 0, i;
+        for (i = 0; i < n && i < sizeof dir - 1; i++) {
+            dir[i] = pp->exe_path[i];
+            if (dir[i] == '\\' || dir[i] == '/' || dir[i] == ':')
+                cut = i + 1;
+        }
+        if (cut) {
+            if (cut > 1 && dir[cut - 1] != ':' && !(cut == 3 && dir[1] == ':'))
+                cut--;          /* (no trailing backslash but on a root) */
+            dir[cut] = 0;
+            SetCurrentDirectoryA(dir);
+        }
+    }
+
     p->exe_mod = loader_load_pe(pp->exe_path, 1);
 #ifdef W32SKRNL_TRACE
     if (!p->exe_mod || !p->exe_mod->entry) {

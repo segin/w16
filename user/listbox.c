@@ -1237,7 +1237,11 @@ LRESULT WINAPI __loadds ListBoxWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             send_message(lb->owner, WM_MEASUREITEM, mi.CtlID, (LPARAM)(MEASUREITEMSTRUCT __far *)&mi);
             lb->itemh = mi.itemHeight;
         }
-        integral(h, lb);
+        /* (a list box made hidden is not rounded to whole items of the
+           system font: 3.1, W32OD's Insert Object, a hidden list 93 high
+           of items of 13 kept 93 where w16 made it 82, then 80) */
+        if (lbstyle(h) & WS_VISIBLE)
+            integral(h, lb);
         update_scroll(h, lb);
         return 0;
     }

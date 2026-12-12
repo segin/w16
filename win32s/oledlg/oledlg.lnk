@@ -1,0 +1,9 @@
+# wlink directives for w16's OLEDLG.DLL (win32s/oledlg/; ARCHITECTURE.md
+# 12.23a); exports: build/win32s/oledlg/gen.lnk (oledlg.spec).
+format windows nt dll
+runtime windows=3.10
+option quiet
+option caseexact
+option nodefaultlibs
+option start='_oledlg_entry@12'
+library kernel32,user32,gdi32,advapi32,shell32,comdlg32,ole32,uuid

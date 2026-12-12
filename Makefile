@@ -4914,6 +4914,25 @@ $(DOS)/CRTDLL.DLL: $(CRTOBJS) win32s/crtdll/crtdll.lnk $(B)/win32s/crtdll/gen.ln
 	@mkdir -p $(@D)
 	$(WLINK) @win32s/crtdll/crtdll.lnk @$(B)/win32s/crtdll/gen.lnk name $@ \
 	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/crtdll/crtdll.map file { $(CRTOBJS) }
+# OLEDLG.DLL: w16's OLE UI dialogs for its own Win32s, native code over OLE32
+# (win32s/oledlg/; ARCHITECTURE.md 12.23a)
+ODOBJS := $(B)/win32s/oledlg/gen.o $(B)/win32s/oledlg/oledlg.o $(B)/win32s/oledlg/icon.o \
+          $(B)/win32s/oledlg/insobj.o $(B)/win32s/oledlg/chicon.o $(B)/win32s/oledlg/convert.o \
+          $(B)/win32s/oledlg/busy.o $(B)/win32s/oledlg/verbs.o $(B)/win32s/oledlg/pastespl.o
+oledlg: $(DOS)/OLEDLG.DLL
+.PHONY: oledlg
+$(B)/win32s/oledlg/gen.c $(B)/win32s/oledlg/gen.lnk: win32s/oledlg/oledlg.spec tools/mkthunk32.py
+	@mkdir -p $(@D)
+	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< OLEDLG $(B)/win32s/oledlg/gen.c $(B)/win32s/oledlg/gen.lnk
+$(B)/win32s/oledlg/gen.o: $(B)/win32s/oledlg/gen.c win32s/common/thunk32.h
+	$(THUNK32CC) -fo=$@ $<
+$(B)/win32s/oledlg/%.o: win32s/oledlg/%.c win32s/oledlg/odi.h
+	@mkdir -p $(@D)
+	$(THUNK32CC) -ei -i=$(WATCOM)/h -i=$(WATCOM)/h/nt -fo=$@ $<
+$(DOS)/OLEDLG.DLL: $(ODOBJS) win32s/oledlg/oledlg.lnk $(B)/win32s/oledlg/gen.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @win32s/oledlg/oledlg.lnk @$(B)/win32s/oledlg/gen.lnk name $@ \
+	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/oledlg/oledlg.map file { $(ODOBJS) }
 # COMCTL32.DLL: w16's COMCTL32 for its own Win32s (win32s/comctl32/; ARCHITECTURE.md 12.23a)
 CCOBJS := $(B)/win32s/comctl32/gen.o $(B)/win32s/comctl32/thunk32.o $(B)/win32s/comctl32/cc.o $(B)/win32s/comctl32/progress.o \
            $(B)/win32s/comctl32/status.o $(B)/win32s/comctl32/trackbar.o \

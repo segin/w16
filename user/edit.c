@@ -1917,6 +1917,14 @@ LRESULT WINAPI __loadds EditWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         E(e)->framed = E(e)->multi ? (estyle(h) & WS_BORDER) != 0 :
                        !(estyle(h) & (WS_VSCROLL | WS_HSCROLL)) &&
                        ((estyle(h) & WS_BORDER) || is_combo(E(e)->parent));
+        /* a single-line edit drawing its own frame keeps no WS_BORDER in
+           its style (3.1, W32OD: OLEDLG's bordered fields read back
+           without it) */
+        if (!E(e)->multi && E(e)->framed && (estyle(h) & WS_BORDER)) {
+            PWND ww = valid_wnd(h);
+            if (ww)
+                ww->style &= ~WS_BORDER;
+        }
         SetWindowWord(h, 0, (WORD)e);
         {
             CREATESTRUCT __far *cs = (CREATESTRUCT __far *)lp;

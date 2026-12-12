@@ -557,9 +557,11 @@ LRESULT WINAPI __loadds StaticWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                     ic = LoadIcon(0, cs->lpszName);
             }
             *(WORD __far *)(WND_EXTRA(w) + 2) = (WORD)ic;
-            if (ic)
-                SetWindowPos(h, 0, 0, 0, sysmet[SM_CXICON], sysmet[SM_CYICON],
-                             SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            /* the icon's size whether or not one is named yet (3.1,
+               W32OD: OLEDLG's icon statics, given theirs by STM_SETICON
+               after, 32 x 32 where their units made 32 x 33) */
+            SetWindowPos(h, 0, 0, 0, sysmet[SM_CXICON], sysmet[SM_CYICON],
+                         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
         return 0;
     case WM_PAINT: {
