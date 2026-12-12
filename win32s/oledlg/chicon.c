@@ -226,7 +226,7 @@ static BOOL CALLBACK proc(HWND d, UINT m, WPARAM w, LPARAM l)
     case WM_MEASUREITEM: {
         MEASUREITEMSTRUCT *mi = (MEASUREITEMSTRUCT *)l;
         mi->itemWidth = 40;
-        mi->itemHeight = 38;
+        mi->itemHeight = 36;           /* (W32OD on 3.1: 36) */
         return TRUE;
     }
     case WM_DRAWITEM: {

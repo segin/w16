@@ -176,6 +176,31 @@ static u32 ctl_msg16(u32 m)
     return 0;
 }
 
+/**
+ * @brief Whether a window may take a button's message in 3.1's numbers:
+ *        not one of the other built-in controls (list box, combo box, edit,
+ *        static, scroll bar), whose own messages share those numbers.
+ * @param hwnd the window
+ * @return nonzero for a button or any other class
+ */
+static int bm_target(u32 hwnd)
+{
+    static const char *const other[] = { "listbox", "combobox", "edit", "static", "scrollbar",
+                                         "combolbox" };
+    char c[16];
+    u32 i, k;
+    if (!GetClassNameA(hwnd, c, sizeof c))
+        return 1;
+    for (i = 0; i < sizeof other / sizeof other[0]; i++) {
+        for (k = 0; other[i][k]; k++)
+            if ((c[k] | 0x20) != other[i][k])
+                break;
+        if (!other[i][k] && !c[k])
+            return 0;
+    }
+    return 1;
+}
+
 /* list and combo box strings, but in owner-drawn boxes without strings
    (item data there) */
 static int box_has_strings(u32 hwnd, int combo)
@@ -475,7 +500,13 @@ void m32to16(CONV *c, u32 hwnd, u32 *msg, u32 *wp, u32 *lp, int posted)
         }
         return;
     }
-    /* the controls' */
+    /* the controls': a button's message (BM_) to another built-in control
+       stays as it is (Win32's numbers are the controls' own; 3.1's overlap
+       in WM_USER: BM_SETCHECK there is a list box's LB_ADDSTRING, which a
+       CheckRadioButton range over a list box turned into an empty item:
+       OLEDLG's Edit Links) */
+    if (m >= 0xF0u && m <= 0xF7u && !bm_target(hwnd))
+        return;
     m16 = ctl_msg16(m);
     if (!m16)
         return;

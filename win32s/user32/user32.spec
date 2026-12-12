@@ -14,6 +14,7 @@ local57 RegisterClassExA
 local57 GetClassInfoA
 local57 GetClassInfoExA
 local GetClassLongA
+local CheckRadioButton
 local SetClassLongA
 local GetWindowLongA
 local SetWindowLongA
@@ -168,7 +169,6 @@ SetDlgItemInt       t SETDLGITEMINT w w w w
 GetDlgItemTextA     i GETDLGITEMTEXT w w b@3 w
 SetDlgItemTextA     t SETDLGITEMTEXT w w s
 CheckDlgButton      t CHECKDLGBUTTON w w w
-CheckRadioButton    t CHECKRADIOBUTTON w w w w
 IsDlgButtonChecked  w ISDLGBUTTONCHECKED w w
 GetNextDlgGroupItem w GETNEXTDLGGROUPITEM w w w
 GetNextDlgTabItem   w GETNEXTDLGTABITEM w w w

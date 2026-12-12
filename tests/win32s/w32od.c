@@ -56,7 +56,7 @@ static BOOL CALLBACK child(HWND h, LPARAM l)
     put(b);
     if (!lstrcmpiA(cls, "ListBox")) {
         int n = (int)SendMessageA(h, LB_GETCOUNT, 0, 0), i;
-        wsprintfA(b, "    items %d\r\n", n);
+        wsprintfA(b, "    items %d itemh %d\r\n", n, (int)SendMessageA(h, LB_GETITEMHEIGHT, 0, 0));
         put(b);
         for (i = 0; i < n && i < 40; i++) {
             SendMessageA(h, LB_GETTEXT, i, (LPARAM)t);

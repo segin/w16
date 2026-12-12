@@ -90,10 +90,16 @@ static BOOL CALLBACK wrap(HWND d, UINT m, WPARAM w, LPARAM l)
     DLGPROC p;
     BOOL r;
     /* (each dialog's own procedure in its DWL_USER: a dialog opened from
-       another's, Change Icon from Insert Object, has its own) */
-    if (m == WM_INITDIALOG)
-        SetWindowLongA(d, DWL_USER, (LONG)cur_proc);
+       another's, Change Icon from Insert Object, has its own. Taken at the
+       dialog's first message, during its creation: its controls' messages
+       come before WM_INITDIALOG, an owner-drawn list's WM_MEASUREITEM
+       among them (W32OD: Edit Links' rows 13 high and Change Icon's 36,
+       as 3.1's, not the default 16)) */
     p = (DLGPROC)GetWindowLongA(d, DWL_USER);
+    if (!p && cur_proc) {
+        SetWindowLongA(d, DWL_USER, (LONG)cur_proc);
+        p = cur_proc;
+    }
     r = p ? p(d, m, w, l) : FALSE;
     if (m == WM_DESTROY)
         plain_free_(d);

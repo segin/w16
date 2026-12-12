@@ -14,7 +14,8 @@ dump
 key 0D
 wait 5000
 snap C:\P3.BMP
-wait 2900000
+waitfor 7000000 C:\README.PS %%EOF
+wait 3000
 snap C:\P4.BMP
 dump
 close

@@ -16,7 +16,7 @@ sed -e 's/\r*$/\r/' "$root/tests/scripts/write/tree/psprint.txt" > "$out/SNAP.TX
 set -- -f "$root/build/dos/SNAP.EXE=SNAP.EXE" -f "$out/SNAP.TXT=SNAP.TXT" \
     -f "$ref/README.WRI=WINDOWS/README.WRI"
 [ "$k" = 386 ] && set -- "$@" -3
-DROPIN_TREEDIR=WINDOWS "$root/tests/dropin.sh" -T "$root/build/w16" -t ${WRPS_TIME:-600} \
+DROPIN_TREEDIR=WINDOWS "$root/tests/dropin.sh" -T "$root/build/w16" -t ${WRPS_TIME:-7300} \
     -o "$out/work" -i 'boot:shell=C:\SNAP.EXE' -i 'WIN.INI:windows:CursorBlinkRate=65000' \
     -i 'WIN.INI:windows:device=PostScript Printer,PSCRIPT,C:\README.PS' \
     -i 'WIN.INI:windows:Spooler=no' \

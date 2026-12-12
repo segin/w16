@@ -33,6 +33,8 @@
  *                            program may read the key's name from it)
  *     cursor                 log the current cursor: arrow, no, or other
  *     copyfile <from> <to>   copy a file (to catch it mid-session)
+ *     waitfor <ms> <file> <text>  dispatch messages until the end of the
+ *                            file holds <text> (at most <ms> ms)
  *     append <file> <text>   add the line <text> to <file> (made if need
  *                            be): marks in a probe's own log (FMX.DLL);
  *                            the memory log instead if <file> is its file
@@ -807,6 +809,54 @@ static void copy_file(char *arg)
     }
     if (a != HFILE_ERROR)
         _lclose(a);
+}
+
+/**
+ * @brief waitfor <ms> <file> <text>: keeps dispatching messages until the
+ *        file's last 512 bytes hold the text (a job's end written), at
+ *        most ms; logs " -> found" or " -> timed out".
+ * @param arg the arguments
+ */
+static void wait_for(char *arg)
+{
+    static char buf[513];
+    char *file = arg, *text;
+    DWORD ms, start = GetTickCount();
+    int tl;
+    while (*file && *file != ' ')
+        file++;
+    while (*file == ' ')
+        file++;
+    ms = parse_num(arg, 10);
+    for (text = file; *text && *text != ' '; text++)
+        ;
+    if (*text)
+        *text++ = 0;
+    tl = lstrlen(text);
+    for (;;) {
+        HFILE f = _lopen(file, OF_READ | OF_SHARE_DENY_NONE);
+        if (f != HFILE_ERROR) {
+            LONG size = _llseek(f, 0, 2);
+            int n, i;
+            _llseek(f, size > 512 ? size - 512 : 0, 0);
+            n = _lread(f, buf, 512);
+            _lclose(f);
+            for (i = 0; tl && n > 0 && i + tl <= n; i++) {
+                int k;
+                for (k = 0; k < tl && buf[i + k] == text[k]; k++)
+                    ;
+                if (k == tl) {
+                    out(" -> found");
+                    return;
+                }
+            }
+        }
+        if (GetTickCount() - start >= ms) {
+            out(" -> timed out");
+            return;
+        }
+        pump(1000);
+    }
 }
 
 /* memlog <file>: the memory log (see the commands above) */
@@ -1868,6 +1918,8 @@ static void run_line(char *l)
             out(" -> refused");
     } else if (same(l, "copyfile")) {
         copy_file(arg);
+    } else if (same(l, "waitfor")) {
+        wait_for(arg);
     } else if (same(l, "append")) {
         append_line(arg);
     } else if (same(l, "memlog")) {
@@ -2356,7 +2408,7 @@ static int no_window(const char FAR *l)
 {
     static const char *const v[] = { "run", "wait", "settime", "setdate", "freeze",
                                      "timers", "freetimers", "mark", "dump", "time", "date",
-                                     "compact", "busy" };
+                                     "compact", "busy", "waitfor" };
     int i;
     for (i = 0; i < (int)(sizeof v / sizeof v[0]); i++)
         if (verb_is(l, v[i]))

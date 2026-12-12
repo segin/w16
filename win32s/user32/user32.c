@@ -1582,3 +1582,25 @@ u32 __stdcall user32_entry(u32 hi, u32 reason, u32 res)
         return t32_init();
     return 1;
 }
+
+/**
+ * @brief Checks one radio button of a range and clears the rest, Win32's
+ *        way: BM_SETCHECK to each control with an ID in the range (3.1's
+ *        own sends WM_USER+1, a list box's LB_ADDSTRING, to every control
+ *        there, buttons or not).
+ * @param dlg   the dialog
+ * @param first the range's first ID
+ * @param last  its last
+ * @param check the ID to check
+ * @return TRUE
+ */
+u32 __stdcall CheckRadioButton(u32 dlg, u32 first, u32 last, u32 check)
+{
+    u32 id;
+    for (id = first; id <= last && id - first < 0x10000u; id++) {
+        u32 h = GetDlgItem(dlg, id);
+        if (h)
+            SendMessageA(h, 0xF1, id == check, 0);    /* BM_SETCHECK */
+    }
+    return 1;
+}

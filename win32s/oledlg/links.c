@@ -16,7 +16,7 @@ static const OD_CTL ctls[] = {
     { C_STATIC, 220, 0x50020000, 11, 11, 26, 8, "&Links:" },
     { C_STATIC, 221, 0x50020000, 137, 12, 20, 8, "Type" },
     { C_STATIC, 222, 0x50020000, 201, 12, 25, 8, "Update" },
-    { C_LISTBOX, 206, 0x50810893, 10, 22, 238, 81, "" },
+    { C_LISTBOX, 206, 0x50810893, 11, 23, 237, 80, "" },
     { C_BUTTON, IDCANCEL, 0x50010001, 254, 11, 66, 14, "Cancel" },
     { C_BUTTON, 210, 0x50010000, 254, 32, 66, 14, "&Update Now" },
     { C_BUTTON, 211, 0x50030000, 254, 49, 66, 14, "&Open Source" },

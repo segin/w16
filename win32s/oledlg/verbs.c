@@ -142,17 +142,6 @@ BOOL WINAPI OleUIUpdateLinksA(LPOLEUILINKCONTAINERA c, HWND owner, LPSTR caption
 /* ---- not written yet ---- */
 
 /**
- * @brief Edit Links: not written yet; the structure checked, then OLEUI_ERR_DIALOGFAILURE.
- * @param p the dialog's structure
- * @return an error
- */
-UINT WINAPI OleUIEditLinksA(LPOLEUIEDITLINKSA p)
-{
-    UINT r = od_check(p, sizeof *p);
-    return r != OLEUI_SUCCESS ? r : OLEUI_ERR_DIALOGFAILURE;
-}
-
-/**
  * @brief Change Source: not written yet; the structure checked, then OLEUI_ERR_DIALOGFAILURE.
  * @param p the dialog's structure
  * @return an error

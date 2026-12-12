@@ -27,7 +27,9 @@ mkdir -p "$out"
 out=$(cd "$out" && pwd)
 own32="W32SKRNL.DLL USER32.DLL GDI32.DLL SHELL32.DLL ADVAPI32.DLL COMDLG32.DLL LZ32.DLL VERSION.DLL WINMM.DLL OLECLI32.DLL OLESVR32.DLL OLE32.DLL OLEAUT32.DLL COMCTL32.DLL WINSPOOL.DRV NETAPI32.DLL CRTDLL.DLL OLEDLG.DLL"
 for f in W32SYS.DLL WIN32S16.DLL WIN32S.EXE $own32; do
-    [ -f "$root/build/dos/$f" ] || make -C "$root" "build/dos/$f" >/dev/null
+    # (always asked of make: these are not in make all, and a run
+    # directory kept from an earlier run would otherwise use old copies)
+    make -C "$root" "build/dos/$f" >/dev/null
 done
 for f in build/hdd/MBR.BIN build/dos/POWEROFF.COM; do
     [ -f "$root/$f" ] || make -C "$root" "$f" >/dev/null
