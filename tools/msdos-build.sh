@@ -89,7 +89,9 @@ d:
 cd \\src
 call setenv.bat
 nmake > D:\\BUILD.LOG
-cd cmd\\share
+rem (from the root: DOS has one current directory, and the build's own
+rem cd commands leave it wherever the last one went)
+cd \\src\\cmd\\share
 nmake > D:\\SHARE.LOG
 exit
 CONF
