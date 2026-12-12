@@ -446,6 +446,12 @@ _svc_common:
         lea esp, [esp+4]                ; the ID (LEA: the flags stay)
         ret
 
+; Queue_Debug_String (VMM service CAh) in a retail VMM: nothing, its two
+; stack arguments popped (vxd.c)
+global _svc_ret8
+_svc_ret8:
+        ret 8
+
 ; u32 vmm_call_proc(proc, struct svcregs *r): call proc (a service or a
 ; VxD's procedure) with r's registers; r gets them back with the flags
 global _vmm_call_proc

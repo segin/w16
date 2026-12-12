@@ -51,6 +51,7 @@ static u32 ndevs;
 static u8 *sys_acb;                 /* the application control block (Begin_PM_App) */
 static int sys_vm_init_sent;        /* Set_PM_Int_Vector: the defaults' time is over */
 static u32 *vmm_slots;              /* the VMM's service table: stub addresses */
+void svc_ret8(void);                    /* vmmasm.asm: Queue_Debug_String's RET 8 */
 static void svc_unknown(u32 dev, u32 svc, struct svcregs *s);
 
 /* the VMM's service names, by number (the DDK's Virtual Device
@@ -877,6 +878,9 @@ void vxd_init(void)
     if (!devs || !sys_acb) panic("no memory for the devices");
     /* the System VM's control block: vm.c (vm_sys_init) */
     vmm_slots = make_slots(1, VMM_SERVICES);
+    /* Queue_Debug_String pops its two arguments itself (RET 8): its own
+       stub, not the common one */
+    vmm_slots[0xCA] = (u32)svc_ret8;
     /* the VMM's DDB names its service table as any device's does (as
      * Windows 3.1's: 242 services); it was left empty (an outside
      * audit's L7) */
@@ -1563,6 +1567,37 @@ static int reent_service(u32 svc, struct svcregs *s)
     return 0;
 }
 
+/* ---- the debugging services and the stubbed 3.1 additions, as a retail
+ * WIN386 has them (a clean-room specification of 3.1's VMM): with no
+ * kernel debugger, Test_Debug_Installed answers ZF set; the rest of the
+ * debugging services (C2h-CCh, E1h-E7h, EDh-EEh) do nothing
+ * (Queue_Debug_String, CAh, pops its 8 bytes: svc_ret8); D1h carry;
+ * _MapFreePhysReg and _UnmapFreePhysReg EAX 0, _XchgFreePhysReg
+ * EAX FFFFFFFFh; _SetFreePhysRegCalBk nothing. ---- */
+static int debug_service(u32 svc, struct svcregs *s)
+{
+    if (svc == 0xC1) {                  /* Test_Debug_Installed: none */
+        ZF_SET(s, 1);
+        return 1;
+    }
+    if ((svc >= 0xC2 && svc <= 0xCC) || (svc >= 0xE1 && svc <= 0xE7) || svc == 0xED || svc == 0xEE ||
+        svc == 0xD9)
+        return 1;
+    switch (svc) {
+    case 0xD1:                          /* (reserved) */
+        s->eflags |= EFL_CF;
+        return 1;
+    case 0xD6:                          /* _MapFreePhysReg */
+    case 0xD7:                          /* _UnmapFreePhysReg */
+        s->eax = 0;
+        return 1;
+    case 0xD8:                          /* _XchgFreePhysReg */
+        s->eax = 0xFFFFFFFFu;
+        return 1;
+    }
+    return 0;
+}
+
 static int vec_hooked31(u32 v)
 {
     return v == 0x10 || v == 0x13 || v == 0x15 || v == 0x1C || v == 0x21 || v == 0x25
@@ -2244,6 +2279,7 @@ void __cdecl svc_dispatch(struct svcregs *s)
     if (dev == 1 && sim_service(svc, s)) return;
     if (dev == 1 && pmint_service(svc, s)) return;
     if (dev == 1 && reent_service(svc, s)) return;
+    if (dev == 1 && debug_service(svc, s)) return;
     if (dev == 1 && page_service(svc, s)) return;
     if ((dev == 1 || dev == 7) && pager_service(dev, svc, s)) return;
     if (dev == 1 && v86hook_service(svc, s)) return;
