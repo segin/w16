@@ -136,8 +136,22 @@ static void paint_push(HWND h, HDC hdc)
     int b = def ? 2 : 1, x0, y0, x1, y1, i;
     char text[256];
     GetClientRect(h, &r);
-    ctl_brush(h, hdc, CTLCOLOR_BTN);
-    /* the border, corners left as they are */
+    {
+        /* the corner pixels the border leaves out: the WM_CTLCOLOR brush
+           (3.1, Win32s's property sheet in W32PS: white corners, the
+           default brush, on the sheet's face-coloured client) */
+        HBRUSH cb = ctl_brush(h, hdc, CTLCOLOR_BTN);
+        RECT k;
+        SetRect(&k, r.left, r.top, r.left + 1, r.top + 1);
+        FillRect(hdc, &k, cb);
+        SetRect(&k, r.right - 1, r.top, r.right, r.top + 1);
+        FillRect(hdc, &k, cb);
+        SetRect(&k, r.left, r.bottom - 1, r.left + 1, r.bottom);
+        FillRect(hdc, &k, cb);
+        SetRect(&k, r.right - 1, r.bottom - 1, r.right, r.bottom);
+        FillRect(hdc, &k, cb);
+    }
+    /* the border, corners left out */
     fillc(hdc, r.left + 1, r.top, r.right - r.left - 2, 1, COLOR_WINDOWFRAME);
     fillc(hdc, r.left + 1, r.bottom - 1, r.right - r.left - 2, 1, COLOR_WINDOWFRAME);
     fillc(hdc, r.left, r.top + 1, 1, r.bottom - r.top - 2, COLOR_WINDOWFRAME);
@@ -212,10 +226,11 @@ static void paint_check(HWND h, HDC hdc)
     y = r.top + (r.bottom - r.top - 13) / 2;
     {
         HBITMAP old = SelectObject(hdcMem, bmChecks);
-        COLORREF tc = SetTextColor(hdc, RGB(0, 0, 0)), bc = SetBkColor(hdc, RGB(255, 255, 255));
+        /* (the box's inside the background colour WM_CTLCOLOR left: 3.1,
+           a property sheet page's face colour in W32PS) */
+        COLORREF tc = SetTextColor(hdc, RGB(0, 0, 0));
         BitBlt(hdc, r.left, y, 13, 13, hdcMem, col * 14, row * 13, SRCCOPY);
         SetTextColor(hdc, tc);
-        SetBkColor(hdc, bc);
         SelectObject(hdcMem, old);
     }
     t = r;
