@@ -1,0 +1,21 @@
+; tests/wrpstree.sh: w16's Write on w16's tree prints README.WRI with
+; w16's PostScript driver to the file C:\README.PS (WIN.INI's device=
+; set by the runner); screens of the document, the Print box and the
+; end kept
+run WRITE.EXE C:\WINDOWS\README.WRI
+wait 6000
+snap C:\P1.BMP
+dump
+menu f
+char p
+wait 3000
+snap C:\P2.BMP
+dump
+key 0D
+wait 5000
+snap C:\P3.BMP
+wait 2900000
+snap C:\P4.BMP
+dump
+close
+wait 3000

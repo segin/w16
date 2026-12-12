@@ -275,6 +275,7 @@ typedef struct DEVICE {
     HGLOBAL hPDevice;
     LPVOID lpPDevice;
     WORD pbrushSize, ppenSize;          /* sizes RealizeObject asked for */
+    BYTE printer;                       /* a printer's: one PDEVICE per DC (dev_open_printer) */
 } DEVICE;
 typedef DEVICE NEAR *NPDEVICE;
 
@@ -506,7 +507,8 @@ typedef struct DC {
     WORD w9E;                           /* 9E wcDCLocks */
     HRGN hVisRgn;                       /* A0 screen coordinates (USER's) */
     POINT dcOrg;                        /* A2 SetDCOrg (screen) */
-    BYTE wA6[14];                       /* A6 lpfnPrint, atoms, PostScale */
+    FARPROC lpfnPrint;                  /* A6 the abort procedure (SETABORTPROC; spool.c) */
+    BYTE wAA[10];                       /* AA atoms, PostScale */
     RECT bounds;                        /* B4 rectBounds */
     RECT rectLVB;                       /* BC */
     FARPROC hook;                       /* C4 lpfnNotify */
@@ -517,6 +519,7 @@ typedef DC __far *LPDC;
 #define DCF_DISPLAY 0x0001
 #define DCF_MEMORY 0x0002
 #define DCF_IC 0x0004
+#define DCF_PRINTER 0x0008              /* a printer's (dev_open_printer) */
 #define DCF_STATE 0x0010                /* GetDCState copy */
 #define DCF_PALBK 0x0020                /* the palette realizes in the background (pal.c) */
 typedef char dc_size_check[sizeof(DC) == 0xCE ? 1 : -1];   /* Schulman: CEh */
@@ -564,6 +567,7 @@ HDC dc_first(void);
 /* driver.c */
 
 NPDEVICE dev_open(LPCSTR name);
+NPDEVICE dev_open_printer(LPCSTR driver, LPCSTR device, LPCSTR output, LPVOID init);
 void dev_close(NPDEVICE d);
 extern NPDEVICE display;
 DWORD dev_colorinfo(LPDC dc, COLORREF c);
@@ -788,6 +792,8 @@ void gdi_loghex(const char __far *what, WORD v);
 void mem_copy(void __far *d, const void __far *s, WORD n);
 void mem_set(void __far *d, BYTE v, WORD n);
 int str_icmp(const char __far *a, const char __far *b);
+int str_nicmp(const char __far *a, const char __far *b, int n);
+BOOL dc_abort_ok(HDC hdc);              /* the DC's abort procedure's answer (misc.c) */
 int mul_div(int a, int b, int c);
 extern HINSTANCE gdi_inst;
 

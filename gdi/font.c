@@ -1134,13 +1134,49 @@ static XP dev_font(LPDC dc, const LOGFONT __far *lf)
     return x;
 }
 
+static LOGFONT __far *first_lf;         /* (dev_first_font's callback's) */
+
+/**
+ * @brief EnumDFonts' callback for dev_first_font: the first font kept.
+ * @return 0: no more
+ */
+static int __far __pascal __loadds first_cb(const LOGFONT __far *lf, const void __far *tm,
+                                            WORD type, LPVOID data)
+{
+    (void)tm, (void)type, (void)data;
+    mem_copy(first_lf, lf, sizeof(LOGFONT));
+    first_lf = 0;
+    return 0;
+}
+
+/**
+ * @brief The first device font a DC's driver enumerates.
+ * @param dc the DC
+ * @param lf receives its LOGFONT
+ * @return TRUE when there is one
+ */
+static BOOL dev_first_font(LPDC dc, LOGFONT __far *lf)
+{
+    DRVENUMDFONTS en = (DRVENUMDFONTS)dc->dev->fn[DRV_ENUMDFONTS];
+    if (!en)
+        return FALSE;
+    first_lf = lf;
+    en(dc->lpPDevice, 0, (FARPROC)first_cb, 0);
+    if (first_lf) {
+        first_lf = 0;
+        return FALSE;
+    }
+    return TRUE;
+}
+
 LPFONT font_realize(LPDC dc)
 {
     LPFONTOBJ fo = obj_get(dc->hFont, FONT_MAGIC);
     XP x;
     LPFONT f;
     LOGFONT lf;
-    int i, dh, dw, sx, sy;
+    int i, dh, dw, dwdev, sx, sy;
+    BOOL dflt;
     if (!fo)
         return 0;
     /* the height and width in device units (GD5 on 3.1: in MM_LOMETRIC
@@ -1156,6 +1192,9 @@ LPFONT font_realize(LPDC dc)
     /* ... and its LOGFONT's width is not asked for (FN1 on 3.1:
        ANSI_VAR_FONT, Helv 12 x 9, is MS Sans Serif's 13-pixel font,
        average width 5, not one scaled to 9) */
+    /* (a printer's device font is asked with it: PR1 on 3.1, ANSI_FIXED_FONT
+       on the PostScript driver is its Courier 12 by 9) */
+    dwdev = dw;
     if (i < 20)
         dw = 0;
     if (dc->mapMode != 1 && i == 20) {
@@ -1175,10 +1214,26 @@ LPFONT font_realize(LPDC dc)
     lf.lfWidth = dw;
     for (i = 0; i < LF_FACESIZE - 1 && fo->lf.lfFaceName[i]; i++)
         lf.lfFaceName[i] = fo->lf.lfFaceName[i];
+    /* a printer's System and device default fonts are its own default
+       font (PR1 on 3.1: the PostScript driver's Courier at 10 points,
+       for SYSTEM_FONT and DEVICE_DEFAULT_FONT both): asked of the driver
+       with no face and no size */
+    dflt = (dc->flags & DCF_PRINTER) && (dc->hFont == stock[13] || dc->hFont == stock[14]);
+    if (dflt) {
+        lf.lfHeight = lf.lfWidth = 0;
+        lf.lfFaceName[0] = 0;
+    } else if (dc->flags & DCF_PRINTER)
+        lf.lfWidth = dwdev;
     /* the driver first: a device font (none on VGA: RealizeObject gives
        0) */
     sx = sy = 1;
     x = dev_font(dc, &lf);
+    /* a driver with no font for no face (Microsoft's PostScript driver):
+       its first device font as it enumerates it (UNVERIFIED what 3.1's
+       mapper weighs) */
+    if (!x && dflt && dev_first_font(dc, &lf))
+        x = dev_font(dc, &lf);
+    lf.lfWidth = dw;
     /* lfHeight 0: a 12-point character height (GD11 on 3.1: 16 pixels
        on VGA, MS Sans Serif's 20-pixel font) */
     if (!x)

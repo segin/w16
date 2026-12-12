@@ -298,7 +298,29 @@ int GDIAPI Escape(HDC hdc, int fn, int n, LPCSTR in, void __far *out) /* GDI.38 
     (void)n;
     if (!dc || !dc->dev->fn[DRV_CONTROL] || (dc->flags & DCF_MEMORY))
         return 0;
+    /* SETABORTPROC: GDI keeps the procedure, which the spooler calls as a
+       job's data goes out (spool.c); the driver gets a pointer to the DC's
+       handle instead, which it gives OpenJob (DDK, SETABORTPROC) */
+    if (fn == 9) {
+        HDC h = hdc;
+        dc->lpfnPrint = (FARPROC)in;
+        return ((DRVCONTROL)dc->dev->fn[DRV_CONTROL])(dc->lpPDevice, fn, (LPVOID)&h, out);
+    }
     return ((DRVCONTROL)dc->dev->fn[DRV_CONTROL])(dc->lpPDevice, fn, (LPVOID)in, out);
+}
+
+/**
+ * @brief Calls a DC's abort procedure (SETABORTPROC), if it has one.
+ * @param hdc the printer DC
+ * @return its answer: FALSE to end the job; TRUE without one
+ */
+BOOL dc_abort_ok(HDC hdc)
+{
+    LPDC dc = dc_get(hdc);
+    FARPROC f = dc ? dc->lpfnPrint : 0;
+    if (!f)
+        return TRUE;
+    return ((BOOL (__far __pascal *)(HDC, int))f)(hdc, 0);
 }
 
 /* ---- the printing API: the escapes under it (3.1 SDK: StartDoc is

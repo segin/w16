@@ -1,0 +1,50 @@
+# wlink directives for w16's PSCRIPT.DRV (drivers/pscript/). Object files
+# and the output name come from the Makefile. The DDK's printer driver
+# entries by their ordinals (GDI looks them up so: gdi/driver.c), with
+# ExtDeviceMode and DeviceCapabilities at 90 and 91 (SDK).
+format windows dll
+option modname=PSCRIPT
+option description 'DDRV PostScript Printer : w16 PostScript printer driver'
+option start=ps_libentry
+option quiet
+segment type code moveable discardable
+segment type data moveable preload
+library windows.lib
+export BITBLT.1
+export COLORINFO.2
+export CONTROL.3
+export DISABLE.4
+export ENABLE.5
+export ENUMDFONTS.6
+export ENUMOBJ.7
+export OUTPUT.8
+export PIXEL.9
+export REALIZEOBJECT.10
+export STRBLT.11
+export SCANLR.12
+export DEVICEMODE.13
+export EXTTEXTOUT.14
+export GETCHARWIDTH.15
+export SETATTRIBUTE.18
+export SETDIBITSTODEVICE.21
+export STRETCHDIBITS.28
+export EXTDEVICEMODE.90
+export DEVICECAPABILITIES.91
+export SETUP_PROC.100
+export WEP
+import DMBITBLT GDI.201
+import DMCOLORINFO GDI.202
+import DMENUMOBJ GDI.207
+import DMREALIZEOBJECT GDI.210
+import DMOUTPUT GDI.208
+import DMPIXEL GDI.209
+import DMSCANLR GDI.212
+import DMEXTTEXTOUT GDI.214
+import DMGETCHARWIDTH GDI.215
+import OPENJOB GDI.240
+import WRITESPOOL GDI.241
+import CLOSEJOB GDI.243
+import DELETEJOB GDI.244
+import STARTSPOOLPAGE GDI.246
+import ENDSPOOLPAGE GDI.247
+import __AHINCR KERNEL.114

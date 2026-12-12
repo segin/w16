@@ -253,19 +253,31 @@ static HDC dc_new(NPDEVICE dev, LPVOID lpPDevice, WORD flags)
     return h;
 }
 
+/**
+ * @brief Makes a DC for a device (GDI.53).
+ *
+ * The display ("DISPLAY") is one device all its DCs share; any other driver
+ * is a printer's, a device of its own for each DC, enabled with the device
+ * name, output and DEVMODE given (dev_open_printer) and closed with the DC.
+ *
+ * @param driver the driver's module name ("DISPLAY", "PSCRIPT" ...)
+ * @param device the device's name, for a printer
+ * @param output its port or file, for a printer
+ * @param init   its DEVMODE, or NULL for the driver's own
+ * @return the DC, or 0
+ */
 HDC GDIAPI CreateDC(LPCSTR driver, LPCSTR device, LPCSTR output, const void __far *init) /* GDI.53 */
 {
     NPDEVICE d;
     HDC h;
-    (void)device;
-    (void)output;
-    (void)init;
+    BOOL printer;
     if (!driver)
         return 0;
-    d = dev_open(driver);
+    printer = str_icmp(driver, "DISPLAY") != 0;
+    d = printer ? dev_open_printer(driver, device, output, (LPVOID)init) : dev_open(driver);
     if (!d)
         return 0;
-    h = dc_new(d, d->lpPDevice, DCF_DISPLAY);
+    h = dc_new(d, d->lpPDevice, printer ? DCF_PRINTER : DCF_DISPLAY);
     if (!h)
         dev_close(d);                   /* no DC: the device's count back */
     return h;

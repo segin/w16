@@ -580,16 +580,18 @@ BOOL WINAPI GrayString(HDC hdc, HBRUSH br, GRAYSTRINGPROC f, LPARAM data, int n,
         ((BOOL (__far __pascal *)(HDC, LPARAM, int))f)(mem, data, n);
     else
         TextOut(mem, 0, 0, (LPCSTR)data, n);
-    /* the pattern kept aligned with the screen: text pixels stay where
-       x + y is even (US4's disabled buttons) */
+    /* the pattern aligned with the DC: text pixels stay where x + y is
+       even in the DC's own coordinates (3.1, W32OD: a disabled radio
+       button at an odd place on the screen, 24,149, keeps the screen's odd
+       pixels; US4's disabled buttons, at even places, could not tell the
+       screen from the DC) */
     {
-        DWORD org = GetDCOrg(hdc);
         POINT pt;
         pt.x = x;
         pt.y = y;
         LPtoDP(hdc, &pt, 1);
         UnrealizeObject(hbrGray);
-        SetBrushOrg(mem, (LOWORD(org) + HIWORD(org) + pt.x + pt.y) & 1, 0);
+        SetBrushOrg(mem, (pt.x + pt.y) & 1, 0);
     }
     ob = SelectObject(mem, hbrGray);
     PatBlt(mem, 0, 0, cx, cy, 0x00FA0089L);     /* DPo: gray the text */

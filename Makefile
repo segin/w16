@@ -2371,7 +2371,7 @@ $(DOS)/GD2.EXE: $(B)/gdi/gdlog.o $(B)/gdi/gd2stubs.o $(B)/gdi/gd2log.o $(B)/gdi/
 # large model, SS != DS, byte-packed structures (the DDK's), 286
 GCFLAGS := -q -bt=windows -ml -zu -zp1 -2 -s -zl -ox -wx -we -wcd=201 -Igdi
 GOBJS   := $(B)/gdi/entry.o $(B)/gdi/atm.o $(B)/gdi/i4.o $(B)/gdi/stubs.o $(B)/gdi/util.o $(B)/gdi/heap.o $(B)/gdi/object.o \
-           $(B)/gdi/driver.o $(B)/gdi/dc.o $(B)/gdi/rgn.o $(B)/gdi/bitmap.o \
+           $(B)/gdi/driver.o $(B)/gdi/dc.o $(B)/gdi/rgn.o $(B)/gdi/bitmap.o $(B)/gdi/spool.o $(B)/gdi/brute.o \
            $(B)/gdi/blt.o $(B)/gdi/font.o $(B)/gdi/text.o $(B)/gdi/misc.o $(B)/gdi/pal.o $(B)/gdi/draw.o \
            $(B)/gdi/meta.o $(B)/gdi/ttfont.o $(B)/gdi/ttfx.o $(B)/gdi/ttfhint.o $(B)/gdi/ttfbc.o
 gdi: $(DOS)/GDI.EXE
@@ -2454,6 +2454,15 @@ $(DOS)/GD9.EXE: $(B)/tests/start.o $(B)/tests/gd9.o tests/apps/app.lnk
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/gd9.map file { $(B)/tests/start.o $(B)/tests/gd9.o }
+# PR1.EXE: printing through a printer driver (tests/apps/pr1.c; with
+# Microsoft's PSCRIPT.DRV beside it, tests/gdiheap.sh -p)
+gdprobes: $(DOS)/PR1.EXE
+dos: $(DOS)/PR1.EXE
+$(B)/tests/pr1.o: tests/apps/tklog.h tests/apps/pr1ref.h
+$(DOS)/PR1.EXE: $(B)/tests/start.o $(B)/tests/pr1.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/pr1.map file { $(B)/tests/start.o $(B)/tests/pr1.o }
 # GD10.EXE: raster font simulations, italic, underline, strike-out,
 # emboldening and integer scaling (tests/apps/gd10.c; the boot-test case gdifont)
 gdprobes: $(DOS)/GD10.EXE
@@ -4053,14 +4062,14 @@ dos: $(DOS)/VBELFB.COM
 # fixed; resources from tools/vgares.py (w16's art from make vgaart, the
 # configuration and stock-font data). build/vga/link.lnk names the objects
 # so tests/vgaprobe.sh -m can relink them with other resources.
-VCFLAGS := -q -bt=windows -ml -zu -zp1 -2 -s -zl -ox -wx -we -Idrivers/vga
+VCFLAGS := -q -bt=windows -ml -zu -zp1 -2 -s -zl -ox -wx -we -Idrivers/vga -Idrivers
 VOBJS   := $(B)/vga/entry.o $(B)/vga/vga.o $(B)/vga/surf.o $(B)/vga/rop.o $(B)/vga/color.o \
            $(B)/vga/blt.o $(B)/vga/output.o $(B)/vga/text.o $(B)/vga/dib.o $(B)/vga/cursor.o \
            $(B)/gdi/i4.o
 $(B)/vga/entry.o: drivers/vga/entry.asm
 	@mkdir -p $(@D)
 	$(NASM) $(NFLAGS) -o $@ $<
-$(B)/vga/%.o: drivers/vga/%.c drivers/vga/vga.h
+$(B)/vga/%.o: drivers/vga/%.c drivers/vga/vga.h drivers/ddk.h
 	@mkdir -p $(@D)
 	$(WCC) $(VCFLAGS) -fo=$@ $<
 $(B)/vga/vga.res: $(B)/vga/.stamp tools/vgares.py tools/fontc.py
@@ -4077,6 +4086,28 @@ $(DOS)/VGA.DRV: $(VOBJS) $(B)/vga/link.lnk $(B)/vga/vga.res tools/nenoname.py to
 dos: $(DOS)/VGA.DRV
 install-tree: $(W16SYS)/VGA.DRV
 $(W16SYS)/VGA.DRV: $(DOS)/VGA.DRV
+	@mkdir -p $(@D)
+	cp $< $@
+
+# ---- PSCRIPT.DRV: w16's PostScript printer driver (drivers/pscript; ps.h
+# there): C (large model, SS != DS, exports __loadds) and entry.asm.
+PSCFLAGS := -q -bt=windows -ml -zu -zp1 -2 -s -zl -ox -wx -we -Idrivers/pscript -Idrivers
+PSOBJS  := $(B)/pscript/entry.o $(B)/pscript/ps.o $(B)/pscript/out.o $(B)/pscript/draw.o \
+           $(B)/pscript/text.o $(B)/pscript/devmode.o $(B)/gdi/i4.o
+$(B)/pscript/entry.o: drivers/pscript/entry.asm
+	@mkdir -p $(@D)
+	$(NASM) $(NFLAGS) -o $@ $<
+$(B)/pscript/%.o: drivers/pscript/%.c drivers/pscript/ps.h drivers/ddk.h
+	@mkdir -p $(@D)
+	$(WCC) $(PSCFLAGS) -fo=$@ $<
+$(DOS)/PSCRIPT.DRV: $(PSOBJS) drivers/pscript/pscript.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @drivers/pscript/pscript.lnk name $@ option map=$(B)/pscript/pscript.map \
+	    libpath $(WATCOM)/lib286/win file { $(PSOBJS) }
+	python3 tools/nemark.py $@ 3.10
+dos: $(DOS)/PSCRIPT.DRV
+install-tree: $(W16SYS)/PSCRIPT.DRV
+$(W16SYS)/PSCRIPT.DRV: $(DOS)/PSCRIPT.DRV
 	@mkdir -p $(@D)
 	cp $< $@
 

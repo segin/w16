@@ -85,6 +85,24 @@ int str_icmp(const char __far *a, const char __far *b)
     return lower(*a) - lower(*b);
 }
 
+/**
+ * @brief Compares strings without regard to ASCII case, at most n characters.
+ * @param a a string
+ * @param b another
+ * @param n at most this many characters
+ * @return 0 when equal, else the difference of the first that differ
+ */
+int str_nicmp(const char __far *a, const char __far *b, int n)
+{
+    for (; n > 0; n--, a++, b++) {
+        if (lower(*a) != lower(*b))
+            return lower(*a) - lower(*b);
+        if (!*a)
+            break;
+    }
+    return 0;
+}
+
 /* a * b / c, rounded to nearest (halves away from zero) */
 int mul_div(int a, int b, int c)
 {

@@ -630,6 +630,58 @@ int GDIAPI SetDIBitsToDevice(HDC hdc, int x, int y, int cx, int cy, int xs, int 
     return r;
 }
 
+/**
+ * @brief StretchDIBits by the device's driver, for a driver that does it
+ *        (GDIINFO's dpRaster RC_STRETCHDIB: a printer's), each rectangle
+ *        of the composite region in turn.
+ * @param hdc the DC (not a memory DC)
+ * @return TRUE when the driver drew it; FALSE to do it here
+ */
+static BOOL dib_to_driver(HDC hdc, int xd, int yd, int wd, int hd, int xs, int ys, int ws, int hs,
+                          const void __far *bits, void __far *bmi, WORD usage, DWORD rop)
+{
+    typedef WORD (__far __pascal *DRVSTRETCHDIB)(LPVOID, WORD, short, short, short, short, short,
+                                                 short, short, short, const void __far *, LPVOID,
+                                                 LPVOID, DWORD, LPVOID, DRAWMODE __far *, LPRECT);
+    LPDC dc = dc_get(hdc);
+    DRVSTRETCHDIB fn;
+    void __far *bi;
+    LPRGN rao;
+    int p[4];
+    WORD k;
+    XP xi;
+    BOOL drawn = FALSE;
+    if (!dc || (dc->flags & DCF_MEMORY) || !(dc->dev->info.dpRaster & 0x2000))
+        return FALSE;
+    fn = (DRVSTRETCHDIB)dc->dev->fn[DRV_STRETCHDIBITS];
+    if (!fn || !dib_buf(bmi, usage, &xi, pal_on(dc)))
+        return FALSE;
+    dc = dc_get(hdc);
+    bi = dib_info(bmi, usage, xi ? xptr(xi) : 0, dc->hPal, pal_on(dc) ? dc : 0);
+    p[0] = xd;
+    p[1] = yd;
+    p[2] = xd + wd;
+    p[3] = yd + hd;
+    dc_lp_to_dp(dc, p, 2);
+    rao = dc_rao(dc);
+    if (xi)
+        bi = xptr(xi);
+    for (k = 0; k < rao->n; k++) {
+        RECT c = rao->r[k];
+        if (fn(dc->lpPDevice, 0, (short)(p[0] + dc->dcOrg.x), (short)(p[1] + dc->dcOrg.y),
+               (short)(p[2] - p[0]), (short)(p[3] - p[1]), (short)xs, (short)ys, (short)ws,
+               (short)hs, bits, bi, 0, rop, dc_pbrush(dc), &dc->dm, &c))
+            drawn = TRUE;
+        rao = rgn_ptr(dc->hRao);
+        dc = dc_get(hdc);
+    }
+    if (xi)
+        xfree(xi);
+    if (drawn)
+        dc_update_bounds(dc, min(p[0], p[2]), min(p[1], p[3]), max(p[0], p[2]), max(p[1], p[3]));
+    return drawn || !rao->n;
+}
+
 /* StretchDIBits: VGA.DRV has no StretchDIBits (GDIINFO's dpRaster lacks
    RC_STRETCHDIB), so GDI makes the DIB a bitmap in the DC's format
    (SetDIBits) and StretchBlts the source rectangle from it. As on 3.1
@@ -655,6 +707,8 @@ int GDIAPI StretchDIBits(HDC hdc, int xd, int yd, int wd, int hd, int xs, int ys
         w = (int)((const BITMAPINFOHEADER __far *)bmi)->biWidth;
         h = (int)((const BITMAPINFOHEADER __far *)bmi)->biHeight;
     }
+    if (dib_to_driver(hdc, xd, yd, wd, hd, xs, ys, ws, hs, bits, bmi, usage, rop))
+        return hs;
     hb = CreateCompatibleBitmap(hdc, w, h);
     if (!hb)
         return 0;

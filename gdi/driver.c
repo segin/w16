@@ -17,24 +17,27 @@
 NPDEVICE display;
 static NPDEVICE devices;
 
-NPDEVICE dev_open(LPCSTR name)
+/**
+ * @brief Loads a driver ("<name>.drv") and enables a device of it.
+ *
+ * Enable is called twice: style 1 with GDIINFO in GDI's data, then style 0
+ * with a PDEVICE of dpDEVICEsize bytes in its own global segment. A
+ * printer's device name, output (port or file) and DEVMODE go to both
+ * calls; the display's are NULL.
+ *
+ * @param name   the driver's module name (15 characters kept)
+ * @param device the device name (a printer's, e.g. "PostScript Printer"), or NULL
+ * @param output the output (a port, "LPT1:", or a file), or NULL
+ * @param init   the device's DEVMODE, or NULL
+ * @return the device (one reference), or 0
+ */
+static NPDEVICE dev_load(LPCSTR name, LPCSTR device, LPCSTR output, LPVOID init)
 {
     NPDEVICE d;
     HINSTANCE h;
     char file[32];
-    char key[16];
     int i, n;
     DWORD r;
-    /* the table keeps 15 characters of the name: a longer one is looked
-       up by as many (it was loaded again at every CreateDC) */
-    for (i = 0; i < 15 && name[i]; i++)
-        key[i] = name[i];
-    key[i] = 0;
-    for (d = devices; d; d = d->next)
-        if (!str_icmp(d->name, key)) {
-            d->refs++;
-            return d;
-        }
     /* GD2: 3.1 loads "<name>.drv" (BOOTLOG: LoadStart = DISPLAY.drv at
        USER's INIT=Display) from a copy: the caller's buffer was the same
        before and after CreateDC */
@@ -62,7 +65,7 @@ NPDEVICE dev_open(LPCSTR name)
         BAIT_FreeLibrary(h);
         return 0;
     }
-    r = ((DRVENABLE)d->fn[DRV_ENABLE])(&d->info, 1, 0, 0, 0);
+    r = ((DRVENABLE)d->fn[DRV_ENABLE])(&d->info, 1, device, output, init);
     gdi_loghex("dev_open: Enable(1) returned", LOWORD(r));
     if (!LOWORD(r))
         goto fail;
@@ -71,17 +74,11 @@ NPDEVICE dev_open(LPCSTR name)
     d->lpPDevice = GlobalLock(d->hPDevice);
     if (!d->lpPDevice)
         goto fail;
-    r = ((DRVENABLE)d->fn[DRV_ENABLE])(d->lpPDevice, 0, 0, 0, 0);
+    r = ((DRVENABLE)d->fn[DRV_ENABLE])(d->lpPDevice, 0, device, output, init);
     gdi_loghex("dev_open: Enable(0) returned", LOWORD(r));
     if (!LOWORD(r))
         goto fail;
     d->refs = 1;
-    d->next = devices;
-    devices = d;
-    if (!str_icmp(name, "DISPLAY")) {
-        display = d;
-        pal_open(d);
-    }
     return d;
 fail:
     if (d->hPDevice)
@@ -89,6 +86,56 @@ fail:
     LocalFree((HLOCAL)d);
     BAIT_FreeLibrary(h);
     return 0;
+}
+
+/**
+ * @brief The device of a shared driver (the display's), enabled once and
+ *        counted.
+ * @param name the driver's module name; the table keeps 15 characters (a
+ *             longer one was loaded again at every CreateDC)
+ * @return the device (a reference more), or 0
+ */
+NPDEVICE dev_open(LPCSTR name)
+{
+    NPDEVICE d;
+    char key[16];
+    int i;
+    for (i = 0; i < 15 && name[i]; i++)
+        key[i] = name[i];
+    key[i] = 0;
+    for (d = devices; d; d = d->next)
+        if (!str_icmp(d->name, key)) {
+            d->refs++;
+            return d;
+        }
+    d = dev_load(name, 0, 0, 0);
+    if (!d)
+        return 0;
+    d->next = devices;
+    devices = d;
+    if (!str_icmp(name, "DISPLAY")) {
+        display = d;
+        pal_open(d);
+    }
+    return d;
+}
+
+/**
+ * @brief A printer's device: its own, not shared, enabled with the device
+ *        name, output and DEVMODE the DC was made with (DDK: a printer
+ *        driver's PDEVICE holds the job's state, one per DC).
+ * @param driver the driver's module name
+ * @param device the device name
+ * @param output the port or file
+ * @param init   the DEVMODE, or NULL for the driver's own
+ * @return the device (closed by dev_close with its DC), or 0
+ */
+NPDEVICE dev_open_printer(LPCSTR driver, LPCSTR device, LPCSTR output, LPVOID init)
+{
+    NPDEVICE d = dev_load(driver, device, output, init);
+    if (d)
+        d->printer = 1;
+    return d;
 }
 
 void dev_close(NPDEVICE d)
