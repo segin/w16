@@ -49,7 +49,11 @@ void w32ccmain(void)
     LVCOLUMNA lc;
     LVITEMA li;
     TVINSERTSTRUCTA tv;
-    HTREEITEM root;
+    HTREEITEM root, k;
+    RECT rc;
+    LVFINDINFOA fi;
+    TVITEMA tvi;
+    char txt[32];
     int i;
 
     CloseHandle(CreateFileA("C:\\W32CC.LOG", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL));
@@ -161,6 +165,22 @@ void w32ccmain(void)
         SendMessageA(c, LVM_SETITEMTEXTA, i, (LPARAM)&li);
     }
     line("lv.count", SendMessageA(c, LVM_GETITEMCOUNT, 0, 0));
+    rc.left = LVIR_BOUNDS;
+    line("lv.rect", SendMessageA(c, LVM_GETITEMRECT, 1, (LPARAM)&rc));
+    line("lv.rect.lt", MAKELONG(rc.left, rc.top));
+    line("lv.rect.rb", MAKELONG(rc.right, rc.bottom));
+    line("lv.colw", SendMessageA(c, LVM_GETCOLUMNWIDTH, 1, 0));
+    li.iSubItem = 1;
+    li.pszText = txt;
+    li.cchTextMax = sizeof txt;
+    line("lv.text", SendMessageA(c, LVM_GETITEMTEXTA, 1, (LPARAM)&li));
+    line("lv.next", SendMessageA(c, LVM_GETNEXTITEM, (WPARAM)-1, LVNI_ALL));
+    line("lv.nextsel", SendMessageA(c, LVM_GETNEXTITEM, (WPARAM)-1, LVNI_SELECTED));
+    fi.flags = LVFI_STRING;
+    fi.psz = "item 3";
+    line("lv.find", SendMessageA(c, LVM_FINDITEMA, (WPARAM)-1, (LPARAM)&fi));
+    line("lv.perpage", SendMessageA(c, LVM_GETCOUNTPERPAGE, 0, 0));
+    line("lv.top", SendMessageA(c, LVM_GETTOPINDEX, 0, 0));
 
     /* a tree view: a root with two children, expanded */
     c = CreateWindowExA(WS_EX_CLIENTEDGE, WC_TREEVIEWA, NULL,
@@ -178,6 +198,29 @@ void w32ccmain(void)
     SendMessageA(c, TVM_INSERTITEMA, 0, (LPARAM)&tv);
     SendMessageA(c, TVM_EXPAND, TVE_EXPAND, (LPARAM)root);
     line("tv.count", SendMessageA(c, TVM_GETCOUNT, 0, 0));
+    line("tv.indent", SendMessageA(c, TVM_GETINDENT, 0, 0));
+    line("tv.visible", SendMessageA(c, TVM_GETVISIBLECOUNT, 0, 0));
+    k = (HTREEITEM)SendMessageA(c, TVM_GETNEXTITEM, TVGN_CHILD, (LPARAM)root);
+    k = (HTREEITEM)SendMessageA(c, TVM_GETNEXTITEM, TVGN_NEXT, (LPARAM)k);
+    *(HTREEITEM *)&rc = k;
+    line("tv.rect", SendMessageA(c, TVM_GETITEMRECT, TRUE, (LPARAM)&rc));
+    line("tv.rect.lt", MAKELONG(rc.left, rc.top));
+    line("tv.rect.rb", MAKELONG(rc.right, rc.bottom));
+    *(HTREEITEM *)&rc = root;
+    SendMessageA(c, TVM_GETITEMRECT, FALSE, (LPARAM)&rc);
+    line("tv.rect0.lt", MAKELONG(rc.left, rc.top));
+    line("tv.rect0.rb", MAKELONG(rc.right, rc.bottom));
+    tvi.mask = TVIF_TEXT | TVIF_STATE | TVIF_CHILDREN;
+    tvi.hItem = root;
+    tvi.pszText = txt;
+    tvi.cchTextMax = sizeof txt;
+    tvi.stateMask = 0xFF;
+    line("tv.item", SendMessageA(c, TVM_GETITEMA, 0, (LPARAM)&tvi));
+    line("tv.state", tvi.state);
+    line("tv.children", tvi.cChildren);
+    line("tv.parent", SendMessageA(c, TVM_GETNEXTITEM, TVGN_PARENT, (LPARAM)k) == (LRESULT)root);
+    line("tv.prevvis", SendMessageA(c, TVM_GETNEXTITEM, TVGN_PREVIOUSVISIBLE, (LPARAM)root));
+    line("tv.caret", SendMessageA(c, TVM_GETNEXTITEM, TVGN_CARET, 0));
 
     put("W32CC end\r\n");
     while (GetMessageA(&msg, NULL, 0, 0)) {

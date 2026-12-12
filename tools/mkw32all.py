@@ -24,7 +24,7 @@ LIBS = tuple(os.environ.get('W32ALL_LIBS', 'KERNEL32,USER32,GDI32').split(','))
 # are called: Win32s has no console, and its AllocConsole, FreeConsole and
 # SetConsole* only fail)
 SKIP = re.compile(r'^(Exit|FatalAppExit|FatalExit|Terminate|DebugBreak|RaiseException|'
-                  r'MessageBox|DialogBox|GetMessage|WaitMessage|WaitFor|MsgWaitFor|Sleep|'
+                  r'MessageBox|DialogBox|GetMessage[AW]?$|WaitMessage|WaitFor|MsgWaitFor|Sleep|'
                   r'SignalObjectAndWait|ReadConsole|ExitWindows|ShutdownBlockReasonCreate|'
                   r'SetUnhandledExceptionFilter|SetErrorMode|SetCursor$|ShowCursor|'
                   r'ClipCursor|SwapMouseButton|SystemParametersInfo|SetSysColors|'
@@ -95,7 +95,9 @@ def main():
                     for i, ptr in enumerate(fl):
                         if ptr:
                             mask |= 1 << i
-                f.write('{ "%s", "%s", %d, 0x%XUL },\n' % (lib, n, b, mask))
+                # (LoadLibrary adds .DLL to a bare name; WINSPOOL is a .DRV)
+                dll = lib + '.DRV' if lib == 'WINSPOOL' else lib
+                f.write('{ "%s", "%s", %d, 0x%XUL },\n' % (dll, n, b, mask))
 
 
 if __name__ == '__main__':

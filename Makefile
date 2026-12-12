@@ -4857,12 +4857,50 @@ $(DOS)/OLEAUT32.DLL: $(OLEAUTOBJS) $(DOS)/OLE32.DLL win32s/oleaut32/oleaut32.lnk
 	@mkdir -p $(@D)
 	$(WLINK) @win32s/oleaut32/oleaut32.lnk @$(B)/win32s/oleaut32/gen.lnk name $@ \
 	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/oleaut32/oleaut32.map file { $(OLEAUTOBJS) }
+# WINSPOOL.DRV: w16's WINSPOOL for its own Win32s, its functions failing as Win32s's
+# do (win32s/winspool/; ARCHITECTURE.md 12.23a)
+WINSOBJS := $(B)/win32s/winspool/gen.o $(B)/win32s/winspool/winspool.o
+winspool: $(DOS)/WINSPOOL.DRV
+.PHONY: winspool
+$(B)/win32s/winspool/gen.c $(B)/win32s/winspool/gen.lnk: win32s/winspool/winspool.spec tools/mkthunk32.py
+	@mkdir -p $(@D)
+	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< WINSPOOL $(B)/win32s/winspool/gen.c $(B)/win32s/winspool/gen.lnk
+$(B)/win32s/winspool/gen.o: $(B)/win32s/winspool/gen.c win32s/common/thunk32.h
+	$(THUNK32CC) -iwin32s/common -fo=$@ $<
+$(B)/win32s/winspool/%.o: win32s/winspool/%.c
+	@mkdir -p $(@D)
+	$(THUNK32CC) -fo=$@ $<
+$(DOS)/WINSPOOL.DRV: $(WINSOBJS) win32s/winspool/winspool.lnk $(B)/win32s/winspool/gen.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @win32s/winspool/winspool.lnk @$(B)/win32s/winspool/gen.lnk name $@ \
+	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/winspool/winspool.map file { $(WINSOBJS) }
+# NETAPI32.DLL: w16's NETAPI32 for its own Win32s, its functions failing as Win32s's
+# do (win32s/netapi32/; ARCHITECTURE.md 12.23a)
+NETAOBJS := $(B)/win32s/netapi32/gen.o $(B)/win32s/netapi32/netapi32.o
+netapi32: $(DOS)/NETAPI32.DLL
+.PHONY: netapi32
+$(B)/win32s/netapi32/gen.c $(B)/win32s/netapi32/gen.lnk: win32s/netapi32/netapi32.spec tools/mkthunk32.py
+	@mkdir -p $(@D)
+	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< NETAPI32 $(B)/win32s/netapi32/gen.c $(B)/win32s/netapi32/gen.lnk
+$(B)/win32s/netapi32/gen.o: $(B)/win32s/netapi32/gen.c win32s/common/thunk32.h
+	$(THUNK32CC) -iwin32s/common -fo=$@ $<
+$(B)/win32s/netapi32/%.o: win32s/netapi32/%.c
+	@mkdir -p $(@D)
+	$(THUNK32CC) -fo=$@ $<
+$(DOS)/NETAPI32.DLL: $(NETAOBJS) win32s/netapi32/netapi32.lnk $(B)/win32s/netapi32/gen.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @win32s/netapi32/netapi32.lnk @$(B)/win32s/netapi32/gen.lnk name $@ \
+	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/netapi32/netapi32.map file { $(NETAOBJS) }
 # COMCTL32.DLL: w16's COMCTL32 for its own Win32s (win32s/comctl32/; ARCHITECTURE.md 12.23a)
 CCOBJS := $(B)/win32s/comctl32/gen.o $(B)/win32s/comctl32/thunk32.o $(B)/win32s/comctl32/cc.o $(B)/win32s/comctl32/progress.o \
            $(B)/win32s/comctl32/status.o $(B)/win32s/comctl32/trackbar.o \
            $(B)/win32s/comctl32/updown.o $(B)/win32s/comctl32/hotkey.o \
            $(B)/win32s/comctl32/header.o $(B)/win32s/comctl32/tab.o $(B)/win32s/comctl32/imagelist.o \
-           $(B)/win32s/comctl32/toolbar.o $(B)/win32s/comctl32/pending.o
+           $(B)/win32s/comctl32/toolbar.o $(B)/win32s/comctl32/listview.o \
+           $(B)/win32s/comctl32/treeview.o $(B)/win32s/comctl32/misc.o \
+           $(B)/win32s/comctl32/propsheet.o \
+           $(B)/win32s/comctl32/tooltips.o \
+           $(B)/win32s/comctl32/animate.o
 comctl32: $(DOS)/COMCTL32.DLL
 .PHONY: comctl32
 $(B)/win32s/comctl32/gen.c $(B)/win32s/comctl32/gen.lnk: win32s/comctl32/comctl32.spec tools/mkthunk32.py

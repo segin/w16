@@ -9,6 +9,7 @@
 #ifndef CCI_H
 #define CCI_H
 #define NOGDICAPMASKS
+#define WINCOMMCTRLAPI                  /* (COMCTL32 itself: its own functions are not imported) */
 #include <windows.h>
 #include <commctrl.h>
 
@@ -30,7 +31,8 @@ void cc_raised(HDC dc, const RECT *r);
 void cc_edge_raised(HDC dc, const RECT *r);             /* Windows 95's raised edge in 3.1's colours */
 void cc_edge_item(HDC dc, const RECT *r);               /* a header item's, the tab body's */
 char *cc_strdup(const char *s);
-HFONT cc_font(HWND h);                                  /* the control's font (WM_SETFONT's, else the System font) */
+HFONT cc_font(HWND h);
+HFONT cc_small_font(void);                              /* MS Sans Serif 8 */                                  /* the control's font (WM_SETFONT's, else the System font) */
 
 /* notifications to the parent: WM_NOTIFY with an NMHDR first */
 LRESULT cc_notify(HWND h, UINT code, NMHDR *nm);
@@ -45,4 +47,8 @@ LRESULT CALLBACK hotkey_proc(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK header_proc(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK tab_proc(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK toolbar_proc(HWND, UINT, WPARAM, LPARAM);
+LRESULT CALLBACK listview_proc(HWND, UINT, WPARAM, LPARAM);
+LRESULT CALLBACK treeview_proc(HWND, UINT, WPARAM, LPARAM);
+LRESULT CALLBACK tooltips_proc(HWND, UINT, WPARAM, LPARAM);
+LRESULT CALLBACK animate_proc(HWND, UINT, WPARAM, LPARAM);
 #endif

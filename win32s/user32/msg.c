@@ -858,6 +858,39 @@ u32 m16to32_done(CONV *c, u32 r)
     return r;
 }
 
+/* The sends in flight whose wParam has more than 16 bits: 16-bit USER
+   carries only its low word, and a 32-bit window procedure (wp_in) given
+   the same window, message, low word and lParam gets the whole of it back
+   (3.1's Win32s: a list view's LVM_GETNEXTITEM -1, W32CC). Only the
+   application's own messages (WM_USER to 0xBFFF): the system's pack their
+   high words elsewhere (m32to16). */
+#define WIDE_MAX 16
+static struct { u32 hwnd, msg, wp, lp; } wide[WIDE_MAX];
+static int nwide;
+
+static int wide_push(u32 hwnd, u32 msg, u32 wp, u32 lp)
+{
+    if (msg < 0x400 || msg >= 0xC000u || !(wp >> 16) || nwide >= WIDE_MAX)
+        return 0;
+    wide[nwide].hwnd = hwnd & 0xFFFFu;
+    wide[nwide].msg = msg;
+    wide[nwide].wp = wp;
+    wide[nwide].lp = lp;
+    nwide++;
+    return 1;
+}
+
+static void wide_find(u32 hwnd, u32 msg, u32 *wp, u32 lp)
+{
+    int i;
+    for (i = nwide - 1; i >= 0; i--)
+        if (wide[i].hwnd == (hwnd & 0xFFFFu) && wide[i].msg == msg && (wide[i].wp & 0xFFFFu) == *wp &&
+            wide[i].lp == lp) {
+            *wp = wide[i].wp;
+            return;
+        }
+}
+
 /* ---- the window procedure stubs' entry ---- */
 
 typedef u32 (__stdcall *WNDPROC32)(u32, u32, u32, u32);
@@ -866,6 +899,8 @@ u32 __stdcall wp_in(u32 proc32, u32 hwnd, u32 msg, u32 wp, u32 lp)
 {
     CONV c;
     u32 r;
+    if (nwide && msg >= 0x400 && msg < 0xC000u)
+        wide_find(hwnd, msg, &wp, lp);
     m16to32(&c, hwnd, &msg, &wp, &lp, 0);
     if (msg == 0x110)                   /* WM_INITDIALOG: res.c's fix-ups first */
         dlg_init(hwnd);
@@ -880,7 +915,9 @@ u32 call16_msg(u32 proc16, int has_extra, u32 extra, u32 hwnd, u32 msg, u32 wp, 
     CONV c;
     T16ARGS a;
     u32 r, msg32 = msg;
+    int pushed;
     m32to16(&c, hwnd, &msg, &wp, &lp, 0);
+    pushed = c.kind == K_NONE && msg == msg32 && wide_push(hwnd, msg, wp, lp);
     a.n = 0;
     t32_w(&a, hwnd);
     if (has_extra)
@@ -889,6 +926,8 @@ u32 call16_msg(u32 proc16, int has_extra, u32 extra, u32 hwnd, u32 msg, u32 wp, 
     t32_w(&a, wp);
     t32_d(&a, lp);
     r = t32_call(proc16, &a);
+    if (pushed)
+        nwide--;
     return m32to16_done(&c, msg32, r);
 }
 

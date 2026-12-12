@@ -29,7 +29,7 @@ b = Image.open(out + '/own/screen.ppm').convert('RGB').load()
 # the controls' places on the 640x480 screen (the window's client at 4,23)
 regions = {'progress': (4, 58, 320, 90), 'status': (4, 445, 636, 476), 'trackbar': (14, 93, 314, 123),
            'updown': (14, 133, 94, 155), 'hotkey': (124, 133, 274, 155), 'header': (14, 163, 314, 187),
-           'tab': (334, 63, 624, 183)}
+           'tab': (334, 63, 624, 183), 'listview': (14, 198, 314, 348), 'treeview': (334, 198, 624, 348)}
 # the toolbar, but for its buttons' images (w16 draws its own: tools/mkccbmp.py)
 regions['toolbar'] = (4, 23, 636, 56)
 skip = [(7, 30), (30, 30), (61, 30)]
@@ -47,8 +47,12 @@ for n, (x0, y0, x1, y1) in regions.items():
 la = open(out + '/ref/W32CC.LOG').read().split('\n') if True else []
 lb = open(out + '/own/W32CC.LOG').read().split('\n')
 for x, y in zip(la, lb):
-    if x != y and x.split()[0] in ('tb.addbitmap', 'tb.add', 'tb.count', 'sb.parts', 'pb.pos', 'tk.pos',
-                                   'ud.pos', 'hk.get', 'hd.count', 'tc.count'):
+    x, y = x.strip(), y.strip()
+    if not x:
+        continue
+    k = x.split()[0]
+    if x != y and (k in ('tb.addbitmap', 'tb.add', 'tb.count', 'sb.parts', 'pb.pos', 'tk.pos', 'ud.pos',
+                         'hk.get', 'hd.count', 'tc.count') or k[:3] in ('lv.', 'tv.')):
         print('FAIL answer: 3.1 %s, w16 %s' % (x.strip(), y.strip()))
         bad += 1
 sys.exit(1 if bad else 0)

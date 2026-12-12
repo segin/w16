@@ -73,8 +73,10 @@ static void hd_paint(HWND h, HD *p)
         }
     }
     if (r.right < c.right) {
+        /* the filler after the last item: its right edges outside the
+           window (3.1's Win32s, the list view's header in W32CC) */
         r.left = r.right;
-        r.right = c.right;
+        r.right = c.right + 2;
         t = r;
         InflateRect(&t, -1, -1);
         cc_fill(dc, &t, COLOR_BTNFACE);

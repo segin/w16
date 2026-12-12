@@ -122,6 +122,22 @@ void cc_edge_item(HDC dc, const RECT *r)
     vline(dc, r->right - 2, r->top + 1, r->bottom - 1, sh);
 }
 
+/* MS Sans Serif 8: the list and tree views' font, and the status bar's,
+   unless WM_SETFONT gives one (3.1's Win32s, W32CC) */
+HFONT cc_small_font(void)
+{
+    static HFONT f;
+    if (!f) {
+        LOGFONTA lf;
+        ZeroMemory(&lf, sizeof lf);
+        lf.lfHeight = -11;
+        lf.lfWeight = FW_NORMAL;
+        lstrcpyA(lf.lfFaceName, "MS Sans Serif");
+        f = CreateFontIndirectA(&lf);
+    }
+    return f;
+}
+
 HFONT cc_font(HWND h)
 {
     HFONT f = (HFONT)SendMessageA(h, WM_GETFONT, 0, 0);
@@ -152,11 +168,6 @@ typedef struct {
     int brush;                          /* COLOR_ + 1, or 0 */
 } CLS;
 
-LRESULT CALLBACK cc_unimpl_proc(HWND h, UINT m, WPARAM w, LPARAM l)
-{
-    return DefWindowProcA(h, m, w, l);
-}
-
 static const CLS classes[] = {
     { TOOLBARCLASSNAMEA, toolbar_proc, CS_DBLCLKS, 4, IDC_ARROW, COLOR_BTNFACE + 1 },
     { STATUSCLASSNAMEA, status_proc, CS_DBLCLKS | CS_VREDRAW, 4, IDC_ARROW, COLOR_BTNFACE + 1 },
@@ -165,11 +176,11 @@ static const CLS classes[] = {
     { UPDOWN_CLASSA, updown_proc, CS_VREDRAW | CS_HREDRAW, 4, IDC_ARROW, COLOR_BTNFACE + 1 },
     { HOTKEY_CLASSA, hotkey_proc, 0, 24, 0, 0 },
     { WC_HEADERA, header_proc, CS_DBLCLKS, 4, 0, COLOR_BTNFACE + 1 },
-    { WC_LISTVIEWA, cc_unimpl_proc, CS_DBLCLKS, 4, IDC_ARROW, COLOR_WINDOW + 1 },
-    { WC_TREEVIEWA, cc_unimpl_proc, CS_DBLCLKS, 4, IDC_ARROW, 0 },
+    { WC_LISTVIEWA, listview_proc, CS_DBLCLKS, 4, IDC_ARROW, COLOR_WINDOW + 1 },
+    { WC_TREEVIEWA, treeview_proc, CS_DBLCLKS, 4, IDC_ARROW, 0 },
     { WC_TABCONTROLA, tab_proc, CS_HREDRAW, 4, IDC_ARROW, COLOR_BTNFACE + 1 },
-    { ANIMATE_CLASSA, cc_unimpl_proc, CS_DBLCLKS, 4, IDC_ARROW, COLOR_BTNFACE + 1 },
-    { TOOLTIPS_CLASSA, cc_unimpl_proc, CS_DBLCLKS | CS_SAVEBITS, 4, IDC_ARROW, 0 },
+    { ANIMATE_CLASSA, animate_proc, CS_DBLCLKS, 4, IDC_ARROW, COLOR_BTNFACE + 1 },
+    { TOOLTIPS_CLASSA, tooltips_proc, CS_DBLCLKS | CS_SAVEBITS, 4, IDC_ARROW, 0 },
 };
 
 static int registered;

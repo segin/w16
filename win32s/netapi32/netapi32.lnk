@@ -1,0 +1,9 @@
+# wlink directives for w16's NETAPI32.DLL (win32s/netapi32/; ARCHITECTURE.md
+# 12.23a); exports: build/win32s/netapi32/gen.lnk (netapi32.spec).
+format windows nt dll
+runtime windows=3.10
+option quiet
+option caseexact
+option nodefaultlibs
+option start='_netapi32_entry@12'
+library kernel32

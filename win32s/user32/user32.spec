@@ -138,6 +138,9 @@ WaitMessage         t WAITMESSAGE
 ReplyMessage        t REPLYMESSAGE l
 InSendMessage       w INSENDMESSAGE
 GetInputState       w GETINPUTSTATE
+GetMessageExtraInfo l GETMESSAGEEXTRAINFO
+GetMessagePos       l GETMESSAGEPOS
+GetMessageTime      l GETMESSAGETIME
 GetQueueStatus      l GETQUEUESTATUS w
 SetMessageQueue     w SETMESSAGEQUEUE w
 RegisterWindowMessageA w REGISTERWINDOWMESSAGE s

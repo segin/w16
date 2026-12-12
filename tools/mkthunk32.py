@@ -12,6 +12,8 @@ Spec lines (# to the end of a line is a comment):
                            it: 0 or -1 back sets the last error 57h
   stub NAME                Win32s's own stub: last error 78h, result 0
   stubr NAME               one that returns its error (the registry's): 78h
+  fail R E NAME            a function Win32s fails: result R, last error E
+                           (hex; E - for none), as observed on 3.1
 
 RET: w the 16-bit result zero-extended, i sign-extended, l DX:AX,
   t TRUE (void in 16 bits), v 0 (void). A "z" after the letter: a
@@ -218,7 +220,9 @@ def main():
         if line[0] == 'module':
             mod = line[1]
             continue
-        name = line[1] if line[0] in ('local', 'local57', 'stub', 'stubr') else line[0]
+        if line[0] == 'fail':
+            fres, ferr, line = line[1], line[2], ['fail', line[3]]
+        name = line[1] if line[0] in ('local', 'local57', 'stub', 'stubr', 'fail') else line[0]
         if name not in nb:
             sys.exit('%s: %s is not in %s.lib' % (where, name, dll))
         if name in [e for e in exports]:
@@ -247,6 +251,19 @@ def main():
             for i in range(nw):
                 c.append('    (void)a%d;' % i)
             c.append('    return 0x78;                 /* ERROR_CALL_NOT_IMPLEMENTED, as its result */')
+            c.append('}')
+            c.append('')
+            continue
+        if line[0] == 'fail':
+            nw = nb[name] // 4
+            c.append('u32 __stdcall %s(%s)' % (name, ', '.join('u32 a%d' % i for i in range(nw)) or 'void'))
+            c.append('{')
+            for i in range(nw):
+                c.append('    (void)a%d;' % i)
+            if ferr != '-':
+                c.append('    SetLastError(0x%XU);' % int(ferr, 16))
+            c.append('    return 0x%XU;' % (int(fres, 16) & 0xFFFFFFFF if not fres.startswith('-')
+                                           else (-int(fres[1:], 16)) & 0xFFFFFFFF))
             c.append('}')
             c.append('')
             continue
