@@ -5055,6 +5055,18 @@ $(DOS)/COMCTL32.DLL: $(CCOBJS) win32s/comctl32/comctl32.lnk $(B)/win32s/comctl32
 	$(WLINK) @win32s/comctl32/comctl32.lnk @$(B)/win32s/comctl32/gen.lnk name $@ \
 	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/comctl32/comctl32.map \
 	    option resource=$(B)/win32s/comctl32/comctl32.res file { $(CCOBJS) }
+# RICHED32.DLL: w16's RICHEDIT class (RichEdit 1.0) for its own Win32s (win32s/riched32/)
+REOBJS := $(B)/win32s/riched32/re.o $(B)/win32s/riched32/doc.o $(B)/win32s/riched32/layout.o \
+          $(B)/win32s/riched32/rtf.o
+riched32: $(DOS)/RICHED32.DLL
+.PHONY: riched32
+$(B)/win32s/riched32/%.o: win32s/riched32/%.c win32s/riched32/re.h
+	@mkdir -p $(@D)
+	$(THUNK32CC) -ei -i=$(WATCOM)/h -i=$(WATCOM)/h/nt -fo=$@ $<
+$(DOS)/RICHED32.DLL: $(REOBJS) win32s/riched32/riched32.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @win32s/riched32/riched32.lnk name $@ libpath $(WATCOM)/lib386/nt \
+	    option map=$(B)/win32s/riched32/riched32.map file { $(REOBJS) }
 # OLESVR32.DLL: w16's OLESVR32 for its own Win32s (win32s/olesvr32/; ARCHITECTURE.md 12.23a)
 OSVROBJS := $(B)/win32s/olesvr32/gen.o $(B)/win32s/olesvr32/thunk32.o $(B)/win32s/olesvr32/olesvr32.o
 olesvr32: $(DOS)/OLESVR32.DLL

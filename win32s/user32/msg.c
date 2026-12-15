@@ -922,6 +922,33 @@ static void wide_find(u32 hwnd, u32 msg, u32 *wp, u32 lp)
         }
 }
 
+/* ---- a control's message kept for a Win32 window procedure ----
+   A control message a Win32 program sends goes to 16-bit USER in 3.1's
+   numbers (EM_GETSEL as WM_USER, ...), which a Win32 window procedure at
+   the other end could not tell from WM_USER's own: the message as sent is
+   kept here, and the Win32 procedure that gets its 16-bit form is given it
+   as it was sent (as Win32s gives a Win32 control, RICHED32's RICHEDIT,
+   or a program's subclass of an edit control, its own message); the
+   sender then takes the result as it is. */
+
+#define ORIG_MAX 16
+static struct {
+    u32 hwnd, m16, wp16, lp16;          /* what 16-bit USER delivers */
+    u32 m32, wp32, lp32;                /* what was sent */
+    int used;
+} orig[ORIG_MAX];
+static int norig;
+
+static int orig_find(u32 hwnd, u32 msg, u32 wp, u32 lp)
+{
+    int i;
+    for (i = norig - 1; i >= 0; i--)
+        if (!orig[i].used && orig[i].hwnd == (hwnd & 0xFFFFu) && orig[i].m16 == msg &&
+            (orig[i].wp16 & 0xFFFFu) == (wp & 0xFFFFu) && orig[i].lp16 == lp)
+            return i;
+    return -1;
+}
+
 /* ---- the window procedure stubs' entry ---- */
 
 typedef u32 (__stdcall *WNDPROC32)(u32, u32, u32, u32);
@@ -930,6 +957,13 @@ u32 __stdcall wp_in(u32 proc32, u32 hwnd, u32 msg, u32 wp, u32 lp)
 {
     CONV c;
     u32 r;
+    if (norig && msg >= 0x400u && msg < 0x500u) {
+        int k = orig_find(hwnd, msg, wp, lp);
+        if (k >= 0) {
+            orig[k].used = 1;
+            return ((WNDPROC32)proc32)(hwnd, orig[k].m32, orig[k].wp32, orig[k].lp32);
+        }
+    }
     if (nwide && msg >= 0x400 && msg < 0xC000u)
         wide_find(hwnd, msg, &wp, lp);
     m16to32(&c, hwnd, &msg, &wp, &lp, 0);
@@ -945,10 +979,21 @@ u32 call16_msg(u32 proc16, int has_extra, u32 extra, u32 hwnd, u32 msg, u32 wp, 
 {
     CONV c;
     T16ARGS a;
-    u32 r, msg32 = msg;
-    int pushed;
+    u32 r, msg32 = msg, wp32 = wp, lp32 = lp;
+    int pushed, kept = -1;
     m32to16(&c, hwnd, &msg, &wp, &lp, 0);
     pushed = c.kind == K_NONE && msg == msg32 && wide_push(hwnd, msg, wp, lp);
+    if (msg != msg32 && ctl_msg16(msg32) && norig < ORIG_MAX) {
+        kept = norig++;
+        orig[kept].hwnd = hwnd & 0xFFFFu;
+        orig[kept].m16 = msg;
+        orig[kept].wp16 = wp;
+        orig[kept].lp16 = lp;
+        orig[kept].m32 = msg32;
+        orig[kept].wp32 = wp32;
+        orig[kept].lp32 = lp32;
+        orig[kept].used = 0;
+    }
     a.n = 0;
     t32_w(&a, hwnd);
     if (has_extra)
@@ -959,6 +1004,17 @@ u32 call16_msg(u32 proc16, int has_extra, u32 extra, u32 hwnd, u32 msg, u32 wp, 
     r = t32_call(proc16, &a);
     if (pushed)
         nwide--;
+    if (kept >= 0) {
+        int used = orig[kept].used;
+        norig = kept;
+        if (used) {
+            /* a Win32 procedure had the message as sent: its result as it
+               is, the 16-bit copies only freed */
+            c.kind = K_NONE;
+            m32to16_done(&c, 0, r);
+            return r;
+        }
+    }
     return m32to16_done(&c, msg32, r);
 }
 

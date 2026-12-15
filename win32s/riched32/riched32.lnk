@@ -1,0 +1,9 @@
+# wlink directives for w16's RICHED32.DLL (win32s/riched32/; ARCHITECTURE.md
+# 12.23a): no exports; loading it registers the RICHEDIT class.
+format windows nt dll
+runtime windows=3.10
+option quiet
+option caseexact
+option nodefaultlibs
+option start='_riched32_entry@12'
+library kernel32,user32,gdi32

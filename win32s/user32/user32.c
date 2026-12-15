@@ -200,12 +200,14 @@ static u32 class_info(u32 hinst, const char *name, WNDCLASS32 *wc)
     if (cm)
         wc->lpszMenuName = cm->menu;
     wc->lpszClassName = (u32)name;
-    return 1;
+    return r;
 }
 
+/* the class's atom, as 16-bit USER's GetClassInfo gives it, sign-extended
+   (3.1's Win32s, W32RE: RICHEDIT's FFFFC660h) */
 u32 __stdcall GetClassInfoA__(u32 hinst, const char *name, WNDCLASS32 *wc)
 {
-    return class_info(hinst, name, wc);
+    return (u32)(s32)(s16)class_info(hinst, name, wc);
 }
 
 u32 __stdcall GetClassInfoExA__(u32 hinst, const char *name, u32 *wcx)
