@@ -2,7 +2,8 @@
  * propsheet.c - w16's COMCTL32: property sheets (PropertySheetA,
  * CreatePropertySheetPageA, DestroyPropertySheetPage). As 3.1's Win32s
  * makes one (W32PS): a dialog at 0,0 of the caption the header gives,
- * popup, caption, system menu, modal frame, MS Sans Serif 8 (DS_SETFONT,
+ * popup (16 pixels in from its owner's top left, if it has one), caption,
+ * system menu, modal frame, MS Sans Serif 8 (DS_SETFONT,
  * DS_3DLOOK, DS_CONTEXTHELP); in its client, in dialog units of that font
  * (MapDialogRect), a tab control (ID 3020h) 4 in, a tab a page, each
  * page's title its template's caption (or PSP_USETITLE's); the page area
@@ -242,7 +243,7 @@ static HWND make_page(SHEET *s, HWND sheet, int i)
     SetWindowLongA(h, GWL_EXSTYLE, GetWindowLongA(h, GWL_EXSTYLE) | WS_EX_CONTROLPARENT);
     if (GetParent(h) != sheet)
         SetParent(h, sheet);
-    SetWindowPos(h, s->tab, s->area.left, s->area.top, s->area.right - s->area.left,
+    SetWindowPos(h, HWND_TOP, s->area.left, s->area.top, s->area.right - s->area.left,
                  s->area.bottom - s->area.top, SWP_NOACTIVATE | SWP_FRAMECHANGED);
     s->pages[i].h = h;
     return h;
@@ -332,7 +333,8 @@ static void layout(SHEET *s, HWND sheet)
     gy = t.top;
     bw = t.right;
     bh = t.bottom;
-    s->tab = CreateWindowExA(0, WC_TABCONTROLA, NULL, WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_TABSTOP,
+    s->tab = CreateWindowExA(0, WC_TABCONTROLA, NULL,
+                             WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_GROUP | WS_TABSTOP | TCS_MULTILINE,
                              0, 0, 0, 0, sheet, (HMENU)IDTAB, cc_inst, NULL);
     SendMessageA(s->tab, WM_SETFONT, (WPARAM)f, 0);
     for (i = 0; i < s->n; i++) {
@@ -373,7 +375,14 @@ static void layout(SHEET *s, HWND sheet)
         ux = MulDiv(c.right, 4, unit.right);
         uy = MulDiv(c.bottom, 8, unit.bottom);
         x = ux - 4 - 50;
-        for (i = 2; i >= 0; i--) {
+        /* OK, Cancel and Apply created in that order, from the right
+           edge back (3.1's Win32s: its children OK, Cancel, Apply, Help,
+           then the tab control; OK and Help start groups) */
+        {
+            int m = (s->flags & PSH_NOAPPLYNOW) ? 2 : 3;
+            k = m - 1;
+        }
+        for (i = 0; i < 3; i++) {
             RECT b;
             HWND bt;
             if (ids[i] == IDAPPLY && (s->flags & PSH_NOAPPLYNOW))
@@ -381,25 +390,29 @@ static void layout(SHEET *s, HWND sheet)
             SetRect(&b, x - k * 54, uy - 4 - 14, 50, 14);
             MapDialogRect(sheet, &b);
             bt = CreateWindowExA(0, "BUTTON", names[i],
-                                 WS_CHILD | WS_VISIBLE | WS_TABSTOP |
+                                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | (ids[i] == IDOK ? WS_GROUP : 0) |
                                  (ids[i] == IDOK ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON),
                                  b.left, b.top, b.right, b.bottom, sheet, (HMENU)ids[i], cc_inst, NULL);
             SendMessageA(bt, WM_SETFONT, (WPARAM)f, 0);
             if (ids[i] == IDAPPLY)
                 EnableWindow(bt, FALSE);
-            k++;
+            k--;
         }
         {
             RECT b;
             HWND bt;
-            /* Help: hidden unless PSH_HASHELP, a row above and left of Apply */
-            SetRect(&b, x - 5, uy - 4 - 14 - 16, 50, 14);
+            /* Help: hidden unless PSH_HASHELP, at 166,122 units whatever
+               the sheet's size (3.1's Win32s, W32OD: 291,198 pixels; UNVERIFIED
+               for other sizes), "Help" without a mnemonic */
+            SetRect(&b, 166, 122, 50, 14);
             MapDialogRect(sheet, &b);
-            bt = CreateWindowExA(0, "BUTTON", "&Help", WS_CHILD | WS_TABSTOP | BS_PUSHBUTTON |
+            bt = CreateWindowExA(0, "BUTTON", "Help", WS_CHILD | WS_GROUP | WS_TABSTOP | BS_PUSHBUTTON |
                                  ((s->flags & PSH_HASHELP) ? WS_VISIBLE : 0),
                                  b.left, b.top, b.right, b.bottom, sheet, (HMENU)IDHELP_, cc_inst, NULL);
             SendMessageA(bt, WM_SETFONT, (WPARAM)f, 0);
         }
+        /* the tab control after the buttons */
+        SetWindowPos(s->tab, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         (void)gy;
         (void)bw;
         (void)bh;
@@ -699,6 +712,14 @@ INT_PTR WINAPI PropertySheetA(LPCPROPSHEETHEADERA hd)
         return -1;
     }
     SetWindowTextA(h, cap);
+    /* with an owner, 16 pixels in from its top left (3.1's Win32s: W32OD's
+       owner at 0,0 gives 16,16; W32PS's sheet without one is at 0,0;
+       UNVERIFIED the rule beyond those) */
+    if (owner && IsWindow(owner)) {
+        RECT orc;
+        GetWindowRect(owner, &orc);
+        SetWindowPos(h, 0, orc.left + 16, orc.top + 16, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
     if (hd->dwFlags & (PSH_USEHICON | PSH_USEICONID)) {
         HICON ic = (hd->dwFlags & PSH_USEHICON) ? hd->hIcon : LoadIconA(hd->hInstance, hd->pszIcon);
         if (ic)
