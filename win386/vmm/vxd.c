@@ -2320,6 +2320,21 @@ void __cdecl svc_dispatch(struct svcregs *s)
         s->esi = old;
         return;
     }
+    case 0x0091:                        /* Hook_Device_V86_API: EAX the device, ESI the hook */
+    case 0x0092: {                      /* Hook_Device_PM_API */
+        /* the device's API procedure swapped for ESI, ESI back the old
+           one (the hook chains to it); carry for device 0 or one not
+           loaded (a clean-room specification of 3.1's VMM). Calls reach
+           the hook: the API's dispatch reads the DDB each time */
+        struct ddb *d = s->eax ? find_dev(s->eax & 0xFFFF) : NULL;
+        u32 *slot, old;
+        if (!d) { s->eflags |= EFL_CF; return; }
+        slot = svc == 0x0091 ? &d->v86_api : &d->pm_api;
+        old = *slot;
+        *slot = s->esi;
+        s->esi = old;
+        return;
+    }
     case 0x004C:                        /* Build_Int_Stack_Frame: CX:EDX the routine */
         if (!vmm_build_int(s->ecx & 0xFFFF, s->edx)) s->eflags |= EFL_CF;
         trace("VMM: Build_Int_Stack_Frame %x:%x%s\n", s->ecx & 0xFFFF, s->edx, (s->eflags & EFL_CF) ? " (not in PM)" : "");
