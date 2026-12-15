@@ -49,7 +49,10 @@
         org 100h
 
 start:
-        jmp init
+        jmp near init
+        db 'XW'                         ; at CS:103h: WIN.COM's signature (with
+                                        ; "YW" at PSP:FEh, written before each
+                                        ; EXEC) for the programs it starts
 
 ; ========================================================================
 ; resident part
@@ -416,7 +419,8 @@ launch:
         mov cx, 4
         rep movsb                       ; (the block is left as WSWAP left
                                         ; it, as Windows 3.1's WIN.COM does)
-.exec:  mov dx, prog_path
+.exec:  mov word [0FEh], 'YW'            ; (the signature's other half: launch)
+        mov dx, prog_path
         mov bx, pblock
         call exec
         jnc .ran
@@ -746,6 +750,7 @@ init:
         cld                             ; (Windows 3.1's WIN.COM hangs when
         mov sp, stack_top               ; started with DF set: WCE -d)
         call check_dos_version
+        call check_conv_mem
         call get_original_vectors
         mov ah, 0Fh
         int 10h
@@ -760,7 +765,17 @@ init:
         call parse_flags
         call check_cpu
         call get_windir
-        cmp byte [want_help], 0
+        ; started as WIN3*.COM: 386 enhanced mode, whatever the switches
+        ; say; WIN2*.COM: standard mode (the name's 4th character)
+        cmp byte [name_mode], '3'
+        jne .n2
+        mov byte [want_386], 1
+        mov byte [want_std], 0
+.n2:    cmp byte [name_mode], '2'
+        jne .nn
+        mov byte [want_std], 1
+        mov byte [want_386], 0
+.nn:    cmp byte [want_help], 0
         jne show_help
         cmp byte [want_real], 0
         jne real_mode
@@ -864,6 +879,18 @@ check_dos_version:
         jmp fail
 .ok:    ret
 
+; ---- 272,000 bytes (4268h paragraphs) of conventional memory from
+; WIN.COM's segment to the top of its block (PSP:2) ----
+check_conv_mem:
+        mov ax, [2]
+        mov bx, cs
+        sub ax, bx
+        cmp ax, 4268h
+        jae .ok
+        mov si, m_lowmem
+        jmp fail
+.ok:    ret
+
 ; LOSE.COM saved the INT 23h vector it would hook; w16 keeps it (Windows
 ; 3.1's WIN.COM leaves INT 23h alone)
 get_original_vectors:
@@ -894,11 +921,33 @@ check_win_version:
         mov ax, 1600h
         int 2Fh
         test al, 7Fh                    ; 00h and 80h: no enhanced mode
-        jnz .generic
+        jz .no1600
+        mov ax, 1683h                   ; the current VM: 1 with MSDPMI
+        xor bx, bx
+        int 2Fh
+        cmp bx, 1
+        jne .generic
+        mov si, m_msdpmi                ; (no "Type Exit..." lines after it)
+        call print
+        mov ax, 4C00h
+        int 21h
+.no1600:
         mov ax, 4680h
         int 2Fh
         test ax, ax
-        jz .generic
+        jz .t4b02
+        ret
+.t4b02: ; 4680h answered: Windows 3.0, or MS-DOS 5's task switcher (its
+        ; 4B02h answers AX=0 too: DOSSHELL, not Windows; WIN goes on)
+        push es
+        xor bx, bx
+        mov di, bx
+        mov es, bx
+        mov ax, 4B02h
+        int 2Fh
+        pop es
+        test ax, ax
+        jnz .generic
         ret
 .generic:
         mov si, m_run
@@ -947,8 +996,15 @@ parse_flags:
 .tstd:  mov byte [want_std], 1
         jmp .blank
 .tr:    cmp al, 'R'
-        jne .th
+        jne .tn
         mov byte [want_real], 1
+        jmp .blank
+.tn:    cmp al, 'N'                     ; /N, /L, /E: Windows 3.0's, taken
+        je .blank                       ; and ignored (blanked)
+        cmp al, 'L'
+        je .blank
+        cmp al, 'E'
+        jne .th
         jmp .blank
 .th:    cmp byte [si + 1], '?'
         jne .end                        ; not ours: stop here
@@ -1030,6 +1086,27 @@ check_xms:
         mov [xms_entry + 2], es
         push cs
         pop es
+        ; its version: XMS 2.0 or later, and with 2.x the driver's
+        ; revision 2.28 or later; AX 0 counts as no XMS driver
+        xor ah, ah
+        call far [xms_entry]
+        test ax, ax
+        jz .noxms
+        cmp ah, 2
+        jb .bad
+        ja .vok
+        cmp bx, 0228h
+        jae .vok
+.bad:   mov si, m_badhimem
+        jmp fail
+.noxms: mov ah, 88h
+        int 15h
+        jc .none
+        test ax, ax
+        jz .none
+        mov si, m_himem
+        jmp fail
+.vok:
         mov ah, 08h                     ; query free extended memory
         xor bl, bl
         call far [xms_entry]
@@ -1057,14 +1134,29 @@ default_mode:
         cmp byte [cpu_type], 3
         jb .r
         cmp word [xms_free], 1024
-        jb .r
+        jb .std
+        mov si, n_win386
+        mov di, prog_path
+        call find_file
+        mov al, 2
+        jc .std
+        mov al, 3
+.r:     ret
+        ; standard mode, unless DOSX.EXE is missing: then 386 enhanced
+        ; mode after all (on a 386, WIN386.EXE there), less than 1024 KB
+        ; of XMS memory free or not
+.std:   mov si, n_dosx
+        mov di, swap_dir                ; (a scratch buffer here)
+        call find_file
+        mov al, 2
+        jnc .r
         mov si, n_win386
         mov di, prog_path
         call find_file
         mov al, 2
         jc .r
         mov al, 3
-.r:     ret
+        ret
 
 ; ---- /? (and the mode WIN would choose here) ----
 show_help:
@@ -1127,6 +1219,8 @@ get_windir:
 .cut:   pop ds
         test bx, bx
         jz .cwd
+        mov al, [bx + 3]                ; the program name's 4th character
+        mov [name_mode], al
         mov di, bx
         dec di                          ; drop the last "\" and the name
         cmp di, windir + 2              ; ("C:\" keeps its "\")
@@ -2172,6 +2266,7 @@ want_386:   db 0
 want_std:   db 0
 want_real:  db 0
 want_help:  db 0
+name_mode:  db 0                        ; the program name's 4th character
 xms_entry:  dd 0
 xms_free:   dw 0
 ff_name:    dw 0
@@ -2234,6 +2329,13 @@ m_no386:    db 'Cannot run in 386 enhanced mode;', 0Ah, 0Dh
 m_himem:    db 'Missing HIMEM.SYS;', 0Ah, 0Dh
             db 'Make sure that the file is in your w16 directory and that its', 0Ah, 0Dh
             db 'location is correctly specified in your CONFIG.SYS file.', 0Ah, 0Dh, 0
+; (the next three: only their first words are known from 3.1's;
+; UNVERIFIED the rest and the line ends)
+m_badhimem: db 'Invalid HIMEM.SYS;', 0Ah, 0Dh
+            db 'Make sure that the file is in your w16 directory and that its', 0Ah, 0Dh
+            db 'location is correctly specified in your CONFIG.SYS file.', 0Ah, 0Dh, 0
+m_lowmem:   db 'Insufficient conventional memory to run w16.', 0Dh, 0Ah, 0
+m_msdpmi:   db 'The MS-DOS Protected Mode Interface (MSDPMI) is running on this computer.', 0Dh, 0Ah, 0
 m_nodosx:   db 'Cannot find DOSX.EXE needed to run in standard mode;', 0Ah, 0Dh
             db 'check to ensure the path is correct or reinstall w16.', 0Ah, 0Dh, 0
 m_nowin386: db 'Cannot find WIN386.EXE needed to run in 386 enhanced mode;', 0Ah, 0Dh
