@@ -1,0 +1,4 @@
+# TK101.EXE (tests/apps/tk101.c): metafile records played into a metafile DC
+@tests/apps/app.lnk
+import K_WAITEVENT KERNEL.30
+import U_INITAPP USER.5

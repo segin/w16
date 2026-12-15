@@ -565,6 +565,43 @@ void w32romain(void)
         if (g.polesite)
             IOleClientSite_Release(g.polesite);
     }
+    {
+        /* the object drawn into a metafile three ways (as RICHEDIT's RTF
+           picture is made): OleDraw, IViewObject::Draw with the window's
+           bounds, and without them; each metafile's records logged */
+        static const char *const how[3] = { "draw.oledraw", "draw.wbounds", "draw.nobounds" };
+        int k;
+        for (k = 0; k < 3; k++) {
+            HDC md = CreateMetaFileA(NULL);
+            RECT rc;
+            RECTL rl;
+            IViewObject *vo = NULL;
+            SetWindowOrgEx(md, 0, 0, NULL);
+            SetWindowExtEx(md, 1000, 500, NULL);
+            rc.left = rc.top = 0;
+            rc.right = 1000;
+            rc.bottom = 500;
+            rl.left = rl.top = 0;
+            rl.right = 1000;
+            rl.bottom = 500;
+            if (k == 0)
+                hr = OleDraw((IUnknown *)obj, DVASPECT_CONTENT, md, &rc);
+            else {
+                hr = IOleObject_QueryInterface(obj, &IID_IViewObject, (void **)&vo);
+                if (vo) {
+                    hr = IViewObject_Draw(vo, DVASPECT_CONTENT, -1, NULL, NULL, NULL, md, &rl,
+                                          k == 1 ? &rl : NULL, NULL, 0);
+                    IViewObject_Release(vo);
+                }
+            }
+            line(how[k], hr);
+            {
+                HMETAFILE h = CloseMetaFile(md);
+                mfbits(how[k], h);
+                DeleteMetaFile(h);
+            }
+        }
+    }
     n = (int)SendMessageA(re, WM_GETTEXT, sizeof t, (LPARAM)t);
     wsprintfA(b, "text len=%d gtl=%ld", n, (long)SendMessageA(re, WM_GETTEXTLENGTH, 0, 0));
     text(b, t, n);

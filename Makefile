@@ -259,6 +259,12 @@ $(DOS)/TK21.EXE: $(B)/tests/start.o $(B)/tests/tk21.o tests/apps/app.lnk tests/a
 	$(WLINK) @tests/apps/tk21.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/tk21.map file { $(B)/tests/start.o $(B)/tests/tk21.o }
 
+# TK101.EXE: a metafile played into a metafile DC, record by record
+# (tests/apps/tk101.c)
+$(DOS)/TK101.EXE: $(B)/tests/start.o $(B)/tests/tk101.o tests/apps/app.lnk tests/apps/tk101.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/tk101.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/tk101.map file { $(B)/tests/start.o $(B)/tests/tk101.o }
 # TK100.EXE: WINSOCK's asynchronous lookup answered to a 16-bit window
 # (WfW 3.11 with TCP/IP-32: tests/apps/tk100.c)
 $(DOS)/TK100.EXE: $(B)/tests/start.o $(B)/tests/tk100.o tests/apps/app.lnk tests/apps/tk100.lnk
