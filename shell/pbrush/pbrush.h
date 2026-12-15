@@ -70,6 +70,30 @@ int WINAPI ShellAbout(HWND, LPCSTR, LPCSTR, HICON);   /* SHELL.22 (not in the 3.
 #define CMD_HELPSEARCH 1004
 /** @} */
 
+/** @name Dialog controls (3.1's IDs, PB2) */
+/** @{ */
+#define ID_WIDTH 100
+#define ID_HEIGHT 101
+#define ID_IN 102
+#define ID_CM 103
+#define ID_PELS 104
+#define ID_XPOS 111
+#define ID_YPOS 112
+#define ID_SHAPE0 113
+#define ID_RBAR 119
+#define ID_GBAR 120
+#define ID_BBAR 121
+#define ID_DEFAULT 122
+#define ID_SAMPLE 123
+#define ID_BW 134
+#define ID_COLOR 135
+#define ID_REDIT 151
+#define ID_GEDIT 152
+#define ID_BEDIT 153
+#define ID_COLORSGRP 157
+#define ID_COMMA 211
+/** @} */
+
 /** @name The tools, in the toolbox's order (left column, right column, row by row) */
 /** @{ */
 enum {
@@ -116,6 +140,8 @@ BOOL tools_register(HINSTANCE inst);
 
 /* canvas.c */
 BOOL canvas_register(HINSTANCE inst);
+void canvas_zoom_in(void);
+void canvas_zoom_out(void);
 void canvas_scrollbars(void);
 void canvas_cancel(void);
 
@@ -124,6 +150,16 @@ BOOL file_load(LPCSTR path);
 BOOL file_save(LPCSTR path);
 HBITMAP file_load_bitmap(LPCSTR path, int *w, int *h);
 BOOL file_save_bitmap(LPCSTR path, HDC dc, HBITMAP bm, int w, int h);
+
+/* view.c */
+BOOL view_register(HINSTANCE inst);
+void view_picture(void);
+void view_cursorpos_toggle(void);
+void view_cursorpos(int x, int y);
+
+/* dialogs.c */
+void options_command(UINT id, BOOL (*ask_save)(void));
+void pb_default_size(int *w, int *h);
 
 /* text.c */
 void text_click(POINT p);

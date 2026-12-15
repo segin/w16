@@ -20,6 +20,10 @@
 #include "pbrush.h"
 
 static int ox, oy;                      /* the scroll position */
+static int zoom = 1;                    /* 1, ZOOM (View > Zoom In) or 0 (Zoom Out: the whole picture) */
+static BOOL choosing;                   /* Zoom In: the area being chosen */
+static POINT zpos;                      /* ... the mouse's place then (client) */
+#define ZOOM 8                          /* (UNVERIFIED 3.1's factor) */
 static BOOL down;                       /* a button is held */
 static BOOL right;                      /* ... the right one */
 static POINT start, last;               /* where the drag began, the last point */
@@ -47,8 +51,10 @@ void canvas_scrollbars(void)
     if (!g_paint)
         return;
     GetClientRect(g_paint, &c);
-    mx = g_imgw - c.right;
-    my = g_imgh - c.bottom;
+    mx = g_imgw - (zoom == ZOOM ? c.right / ZOOM : c.right);
+    my = g_imgh - (zoom == ZOOM ? c.bottom / ZOOM : c.bottom);
+    if (zoom == 0)
+        mx = my = 0;
     if (mx < 0) mx = 0;
     if (my < 0) my = 0;
     if (ox > mx) ox = mx;
@@ -291,13 +297,134 @@ static void stroke(POINT a, POINT b)
 }
 
 /**
+ * @brief The canvas zoomed: in (each pixel a block, a grid between them,
+ *        the area at its size in a frame at the top left) or out (the
+ *        whole picture shrunk to the window).
+ */
+static void canvas_paint_zoomed(HWND h)
+{
+    PAINTSTRUCT ps;
+    HDC dc = BeginPaint(h, &ps);
+    RECT c;
+    int x, y, w, ht;
+    GetClientRect(h, &c);
+    FillRect(dc, &c, GetStockObject(GRAY_BRUSH));
+    if (zoom == 0) {
+        /* the picture's proportions kept */
+        long sx = (long)c.right * 1000 / g_imgw, sy = (long)c.bottom * 1000 / g_imgh, s = sx < sy ? sx : sy;
+        SetStretchBltMode(dc, BLACKONWHITE);    /* (thin lines kept) */
+        StretchBlt(dc, 0, 0, (int)(g_imgw * s / 1000), (int)(g_imgh * s / 1000), g_imgdc, 0, 0, g_imgw,
+                   g_imgh, SRCCOPY);
+        EndPaint(h, &ps);
+        return;
+    }
+    w = c.right / ZOOM;
+    ht = c.bottom / ZOOM;
+    if (ox + w > g_imgw) w = g_imgw - ox;
+    if (oy + ht > g_imgh) ht = g_imgh - oy;
+    StretchBlt(dc, 0, 0, w * ZOOM, ht * ZOOM, g_imgdc, ox, oy, w, ht, SRCCOPY);
+    for (x = 0; x <= w; x++) {
+        RECT r;
+        SetRect(&r, x * ZOOM, 0, x * ZOOM + 1, ht * ZOOM);
+        FillRect(dc, &r, GetStockObject(GRAY_BRUSH));
+    }
+    for (y = 0; y <= ht; y++) {
+        RECT r;
+        SetRect(&r, 0, y * ZOOM, w * ZOOM, y * ZOOM + 1);
+        FillRect(dc, &r, GetStockObject(GRAY_BRUSH));
+    }
+    /* the area at its own size, framed, at the top left */
+    BitBlt(dc, 4, 4, w, ht, g_imgdc, ox, oy, SRCCOPY);
+    {
+        RECT r;
+        SetRect(&r, 3, 3, w + 5, ht + 5);
+        FrameRect(dc, &r, GetStockObject(BLACK_BRUSH));
+    }
+    EndPaint(h, &ps);
+}
+
+/**
+ * @brief View > Zoom In: choose the area (from the normal view), or back
+ *        from Zoom Out.
+ */
+void canvas_zoom_in(void)
+{
+    if (zoom == 0) {
+        zoom = 1;
+        canvas_scrollbars();
+    } else if (zoom == 1) {
+        canvas_cancel();
+        choosing = TRUE;
+    }
+    InvalidateRect(g_paint, NULL, FALSE);
+}
+
+/**
+ * @brief View > Zoom Out: back from Zoom In, or the whole picture.
+ */
+void canvas_zoom_out(void)
+{
+    choosing = FALSE;
+    if (zoom == ZOOM)
+        zoom = 1;
+    else if (zoom == 1) {
+        canvas_cancel();
+        zoom = 0;
+    }
+    canvas_scrollbars();
+    InvalidateRect(g_paint, NULL, FALSE);
+}
+
+/**
  * @brief The canvas's procedure (pbPaint).
  */
 LRESULT CALLBACK _export paint_proc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
     POINT p;
-    p.x = (short)LOWORD(l) + ox;
-    p.y = (short)HIWORD(l) + oy;
+    if (zoom == ZOOM) {
+        p.x = (short)LOWORD(l) / ZOOM + ox;
+        p.y = (short)HIWORD(l) / ZOOM + oy;
+    } else {
+        p.x = (short)LOWORD(l) + ox;
+        p.y = (short)HIWORD(l) + oy;
+    }
+    if (m == WM_PAINT && zoom != 1) {
+        canvas_paint_zoomed(h);
+        return 0;
+    }
+    if (choosing && m != WM_PAINT && m >= WM_MOUSEFIRST && m <= WM_MOUSELAST) {
+        /* Zoom In: the area follows the mouse; a click there zooms in */
+        RECT c;
+        GetClientRect(h, &c);
+        zpos.x = (short)LOWORD(l);
+        zpos.y = (short)HIWORD(l);
+        if (m == WM_LBUTTONDOWN) {
+            choosing = FALSE;
+            zoom = ZOOM;
+            ox += zpos.x - c.right / ZOOM / 2;
+            oy += zpos.y - c.bottom / ZOOM / 2;
+            if (ox < 0) ox = 0;
+            if (oy < 0) oy = 0;
+            canvas_scrollbars();
+        }
+        InvalidateRect(h, NULL, FALSE);
+        return 0;
+    }
+    if (zoom == ZOOM && (m == WM_LBUTTONDOWN || m == WM_RBUTTONDOWN ||
+                         (m == WM_MOUSEMOVE && (w & (MK_LBUTTON | MK_RBUTTON))))) {
+        /* fat bits: one pixel at a time, the foreground (left) or the
+           background (right) */
+        if (m != WM_MOUSEMOVE)
+            pb_undo_save();
+        if (p.x >= 0 && p.y >= 0 && p.x < g_imgw && p.y < g_imgh)
+            SetPixel(g_imgdc, p.x, p.y, (m == WM_RBUTTONDOWN || (w & MK_RBUTTON)) ? pb_bg() : pb_fg());
+        InvalidateRect(h, NULL, FALSE);
+        return 0;
+    }
+    if (zoom == 0 && m >= WM_MOUSEFIRST && m <= WM_MOUSELAST && m != WM_MOUSEMOVE)
+        return 0;                       /* (Zoom Out: a view only) */
+    if (m == WM_MOUSEMOVE)
+        view_cursorpos(p.x, p.y);
     switch (m) {
     case WM_PAINT: {
         PAINTSTRUCT ps;
@@ -318,6 +445,13 @@ LRESULT CALLBACK _export paint_proc(HWND h, UINT m, WPARAM w, LPARAM l)
             FillRect(dc, &r, GetStockObject(GRAY_BRUSH));
         }
         cut_paint(dc, ox, oy);
+        if (choosing) {
+            /* the area Zoom In would show, around the mouse */
+            RECT z;
+            SetRect(&z, zpos.x - c.right / ZOOM / 2, zpos.y - c.bottom / ZOOM / 2,
+                    zpos.x + c.right / ZOOM / 2, zpos.y + c.bottom / ZOOM / 2);
+            FrameRect(dc, &z, GetStockObject(BLACK_BRUSH));
+        }
         EndPaint(h, &ps);
         return 0;
     }

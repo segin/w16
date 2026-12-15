@@ -1,0 +1,42 @@
+; PB2: Windows 3.1's Paintbrush's Options dialogs and View windows: each
+; dumped (classes, IDs, styles, places, texts) and its screen kept
+run PBRUSH.EXE
+wait 4000
+menu o
+char i
+wait 1500
+dump
+snap C:\D1.BMP
+key 1B
+wait 800
+menu o
+char b
+wait 1500
+dump
+snap C:\D2.BMP
+key 1B
+wait 800
+menu o
+char e
+wait 1500
+dump
+snap C:\D3.BMP
+key 1B
+wait 800
+menu v
+char c
+wait 1500
+dump
+snap C:\D4.BMP
+menu v
+char i
+wait 1500
+dump
+snap C:\D5.BMP
+menu v
+char o
+wait 1500
+dump
+snap C:\D6.BMP
+close
+wait 1500

@@ -351,9 +351,23 @@ static void command(UINT id)
     case CMD_OUTLINE: case CMD_SHADOW: case CMD_FONTS:
         text_command(id);
         break;
-    case CMD_ZOOMIN: case CMD_ZOOMOUT: case CMD_VIEWPIC: case CMD_CURSORPOS:
+    case CMD_ZOOMIN:
+        canvas_zoom_in();
+        break;
+    case CMD_ZOOMOUT:
+        canvas_zoom_out();
+        break;
+    case CMD_VIEWPIC:
+        view_picture();
+        break;
+    case CMD_CURSORPOS:
+        view_cursorpos_toggle();
+        break;
     case CMD_ATTRIBS: case CMD_BRUSHES: case CMD_EDITCOLORS: case CMD_GETCOLORS:
-    case CMD_SAVECOLORS: case CMD_OMITPIC: case CMD_PRINT: case CMD_PAGESETUP:
+    case CMD_SAVECOLORS: case CMD_OMITPIC:
+        options_command(id, save_changes);
+        break;
+    case CMD_PRINT: case CMD_PAGESETUP:
     case CMD_PRINTSETUP:
         MessageBox(g_frame, "This command is not available yet in w16's Paintbrush.", "Paintbrush",
                    MB_OK | MB_ICONINFORMATION);
@@ -377,6 +391,7 @@ LRESULT CALLBACK _export frame_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         check(CMD_TOOLS, TRUE);
         check(CMD_PALETTE, TRUE);
         check(CMD_REGULAR, TRUE);
+        check(CMD_OMITPIC, GetProfileInt("Paintbrush", "OmitPictureFormat", 0) != 0);
         return 0;
     case WM_SIZE:
         if (g_paint)
@@ -428,15 +443,19 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
         wc.hbrBackground = (HBRUSH)(COLOR_APPWORKSPACE + 1);
         wc.lpszMenuName = "PBRUSH2";
         wc.lpszClassName = cls_frame;
-        if (!RegisterClass(&wc) || !tools_register(inst) || !canvas_register(inst))
+        if (!RegisterClass(&wc) || !tools_register(inst) || !canvas_register(inst) || !view_register(inst))
             return 0;
     }
-    w = GetProfileInt("Paintbrush", "width", GetSystemMetrics(SM_CXSCREEN));
-    h = GetProfileInt("Paintbrush", "height", GetSystemMetrics(SM_CYSCREEN));
-    if (w < 1 || w > 4000)
-        w = GetSystemMetrics(SM_CXSCREEN);
-    if (h < 1 || h > 4000)
-        h = GetSystemMetrics(SM_CYSCREEN);
+    {
+        int dw, dh;
+        pb_default_size(&dw, &dh);
+        w = GetProfileInt("Paintbrush", "width", dw);
+        h = GetProfileInt("Paintbrush", "height", dh);
+        if (w < 1 || w > 4000)
+            w = dw;
+        if (h < 1 || h > 4000)
+            h = dh;
+    }
     if (!pb_new_image(w, h))
         return 0;
     accel = LoadAccelerators(inst, "PBRUSH");

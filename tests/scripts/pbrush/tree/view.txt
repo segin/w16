@@ -1,0 +1,53 @@
+; tests/pbtree.sh OUT view: w16's Paintbrush's Options dialogs and View
+run PBRUSH.EXE
+wait 4000
+menu o
+char i
+wait 1500
+dump
+snap C:\S1.BMP
+key 1B
+wait 800
+menu o
+char e
+wait 1500
+snap C:\S2.BMP
+key 1B
+wait 800
+; a box, then Zoom In on its corner
+mclick 20 214
+mdown 150 100
+mmove 250 180
+mup 250 180
+menu v
+char i
+wait 500
+mmove 160 110
+wait 500
+snap C:\S3.BMP
+mclick 160 110
+wait 800
+mclick 300 200
+wait 800
+snap C:\S4.BMP
+; back, then the whole picture
+menu v
+char o
+wait 500
+menu v
+char o
+wait 800
+snap C:\S5.BMP
+menu v
+char i
+wait 500
+menu v
+char c
+wait 800
+mmove 300 200
+wait 500
+snap C:\S6.BMP
+close
+wait 1000
+key 4E
+wait 1500
