@@ -12,5 +12,6 @@ option description 'w16 Paintbrush'
 library windows.lib
 library shell.lib
 library commdlg.lib
+library olesvr.lib
 import VBITBLT PBRUSH.5
 import VPATBLT PBRUSH.4

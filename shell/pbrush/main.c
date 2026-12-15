@@ -346,7 +346,10 @@ static void command(UINT id)
         }
         break;
     case CMD_SAVE:
-        save(FALSE);
+        if (g_embedded)
+            ole_update();               /* (File > Update) */
+        else
+            save(FALSE);
         break;
     case CMD_SAVEAS:
         save(TRUE);
@@ -448,9 +451,30 @@ LRESULT CALLBACK _export frame_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         command(w);
         return 0;
     case WM_CLOSE:
-        if (save_changes())
+        if (g_embedded) {
+            if (ole_close_query())
+                ole_end();
+        } else if (save_changes())
             DestroyWindow(h);
         return 0;
+    case WM_USER + 1:
+        /* OLESVR released the server: Paintbrush ends */
+        if (g_embedded || !IsWindowVisible(h))
+            DestroyWindow(h);
+        return 0;
+    case WM_DROPFILES: {
+        char p[144];
+        DragQueryFile((HDROP)w, 0, p, sizeof p);
+        DragFinish((HDROP)w);
+        if (!g_embedded && save_changes()) {
+            if (file_load(p)) {
+                lstrcpy(g_path, p);
+                pb_title();
+            } else
+                MessageBox(h, "Cannot read this file.", "Paintbrush", MB_OK | MB_ICONEXCLAMATION);
+        }
+        return 0;
+    }
     case WM_DESTROY:
         WinHelp(h, "PBRUSH.HLP", HELP_QUIT, 0);
         PostQuitMessage(0);
@@ -500,6 +524,11 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     if (!g_frame)
         return 0;
     pb_layout();
+    if (cmd && ole_start(cmd)) {
+        /* started by OLE: hidden until the client shows the object */
+        pb_title();
+        goto loop;
+    }
     if (cmd && *cmd) {
         lstrcpy(g_path, cmd);
         if (!file_load(g_path))
@@ -508,6 +537,7 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     pb_title();
     ShowWindow(g_frame, show);
     UpdateWindow(g_frame);
+loop:
     while (GetMessage(&msg, 0, 0, 0)) {
         if (!accel || !TranslateAccelerator(g_frame, accel, &msg)) {
             TranslateMessage(&msg);

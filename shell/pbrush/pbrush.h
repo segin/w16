@@ -171,6 +171,13 @@ void view_picture(void);
 void view_cursorpos_toggle(void);
 void view_cursorpos(int x, int y);
 
+/* ole.c */
+extern BOOL g_embedded;                 /**< started by OLE (-Embedding) */
+BOOL ole_start(LPSTR cmd);
+void ole_update(void);
+void ole_end(void);
+BOOL ole_close_query(void);
+
 /* print.c */
 void print_command(UINT id);
 
