@@ -9,7 +9,7 @@
 # trace, with [w16] vmmtrace=1 the W32S device's too), screen.ppm (the
 # screen at the end), and the files named after the program (in C:\).
 #   usage: tests/win32s/ownrun.sh OUTDIR PROGRAM.EXE [ARGS] [-- FILE...]
-# OWNRUN_SECS (default 120), OWNRUN_SYSINI="SEC:KEY=VAL ..." (SYSTEM.INI),
+# OWNRUN_NET=1 (a network card: see below), OWNRUN_SECS (default 120), OWNRUN_SYSINI="SEC:KEY=VAL ..." (SYSTEM.INI),
 # OWNRUN_OLE2=1 (Microsoft's 16-bit OLE 2 from the reference install),
 # OWNRUN_SHARE=1 (TD-DOS's SHARE loaded first: OLE 2's compound files),
 # OWNRUN_REF=1 (the Win32s reference install instead; OWNRUN_W16FONTS=1:
@@ -87,13 +87,27 @@ xms=${W16_XMS:-$root/.tools/himemx/HIMEMX.EXE}
 [ -f "$xms" ] || xms=$root/.tools/ref/win31/cdrive/WINDOWS/HIMEM.SYS
 xname=$(basename "$xms" | tr a-z A-Z)
 printf 'FILES=30\r\nBUFFERS=20\r\nDEVICE=C:\\%s\r\n' "$xname" > "$base/CONFIG.SYS"
+# OWNRUN_NET=1: a network card (QEMU's ne2k_isa at 300h, IRQ 3, on its
+# user-mode network: DHCP, DNS) for a reference with WfW's networking and
+# TCP/IP-32 (W16_WIN32S_REF=.tools/ref/wfw311t/cdrive, tests/wfwnetsetup.sh):
+# LASTDRIVE=Z as its Network Setup left it, IFSHLP.SYS, no logon box
+net= netq=
+if [ -n "${OWNRUN_NET:-}" ]; then
+    # (and IFSHLP.SYS, which WfW's network needs and its Setup, run in
+    # DOSBox-X, left out of CONFIG.SYS)
+    printf 'DEVICE=C:\\%s\\IFSHLP.SYS\r\nLASTDRIVE=Z\r\n' "$wd" >> "$base/CONFIG.SYS"
+    # (no NET START: its drivers all protected-mode ones, LoadRMDrivers=No,
+    # Windows starts the network itself; NET START in real mode hung)
+    netq="-netdev user,id=n0 -device ne2k_isa,netdev=n0,iobase=0x300,irq=3"
+    ini SYSTEM.INI 'network:AutoLogon=No'
+fi
 share= sharef=
 if [ -n "${OWNRUN_SHARE:-}" ]; then
     sharef=$dos/CMD/SHARE/SHARE.EXE
     [ -f "$sharef" ] || { echo "no $sharef (make msdos)"; exit 2; }
     share='C:\SHARE.EXE\r\n'
 fi
-printf "@ECHO OFF\r\n$share"'PATH C:\\%s\r\nCD \\%s\r\nWIN /3\r\nCD \\\r\nC:\\POWEROFF.COM\r\n' "$wd" "$wd" > "$base/AUTOEXEC.BAT"
+printf "@ECHO OFF\r\n$share$net"'PATH C:\\%s\r\nCD \\%s\r\nWIN /3\r\nCD \\\r\nC:\\POWEROFF.COM\r\n' "$wd" "$wd" > "$base/AUTOEXEC.BAT"
 img=$out/hdd.img
 rm -f "$img"
 python3 "$root/tools/mkhdd.py" "$img" --mbr "$root/build/hdd/MBR.BIN" \
@@ -110,7 +124,7 @@ rm -f "$mon" "$out/com1.txt" "$out/screen.ppm"
 qemu-system-i386 -accel "$accel" -cpu "$cpu" -m 64 -machine pc -vga std -display none \
     -no-reboot -parallel none -serial "file:$out/com1.txt" \
     -monitor "unix:$mon,server,nowait" \
-    -drive file="$img",format=raw,if=ide,index=0 > "$out/qemu.txt" 2>&1 &
+    -drive file="$img",format=raw,if=ide,index=0 $netq > "$out/qemu.txt" 2>&1 &
 pid=$!
 secs=${OWNRUN_SECS:-120}
 i=0

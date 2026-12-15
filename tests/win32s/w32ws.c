@@ -251,7 +251,26 @@ void w32wsmain(void)
     a.sin_family = 2;
     a.sin_port = 0x5000;
     a.sin_addr = 0x0100007F;
-    logf("bind %d", CALL(int, "bind", (XSOCKET, struct xsockaddr *, int))(s, &a, sizeof a));
+    {
+        /* WIN.INI [w32ws] host= (dotted) and port= give a real server to
+           reach (W32WSRUN_TCP: the test host's SSH, through QEMU's 10.0.2.2) */
+        char hb[32];
+        int port = GetProfileIntA("w32ws", "port", 0);
+        GetProfileStringA("w32ws", "host", "", hb, sizeof hb);
+        if (hb[0])
+            a.sin_addr = CALL(unsigned long, "inet_addr", (const char *))(hb);
+        if (port)
+            a.sin_port = (unsigned short)(((port & 0xFF) << 8) | ((port >> 8) & 0xFF));
+    }
+    {
+        /* (with a real server: bound to any local address and port) */
+        struct xsockaddr la = a;
+        if (GetProfileIntA("w32ws", "port", 0)) {
+            la.sin_addr = 0;
+            la.sin_port = 0;
+        }
+        logf("bind %d", CALL(int, "bind", (XSOCKET, struct xsockaddr *, int))(s, &la, sizeof la));
+    }
     logf("connect %d", CALL(int, "connect", (XSOCKET, struct xsockaddr *, int))(s, &a, sizeof a));
     logf("send %d", CALL(int, "send", (XSOCKET, const char *, int, int))(s, "abc", 3, 0));
     ZeroMemory(b, sizeof b);
@@ -299,11 +318,13 @@ void w32wsmain(void)
                 MSG m;
                 DWORD start = GetTickCount();
                 int got = 0;
+                logf("async %s waiting", names[k]);
                 if (k)
                     t = CALL(HANDLE, "WSAAsyncGetHostByName", (HWND, UINT, const char *, char *, int))(hw, WM_USER + 6,
                                                                                                          names[k], buf,
                                                                                                          sizeof buf);
-                while (GetTickCount() - start < 5000 && !got)
+                /* (WIN.INI [w32ws] wait=: milliseconds, 5000 by default) */
+                while (GetTickCount() - start < (DWORD)GetProfileIntA("w32ws", "wait", 5000) && !got)
                     if (PeekMessageA(&m, NULL, 0, 0, PM_REMOVE)) {
                         if (m.message == WM_USER + 6) {
                             logf("async %s msg wp=%s lp=%08lX", names[k], m.wParam == (WPARAM)t ? "task" : "other",
@@ -313,7 +334,7 @@ void w32wsmain(void)
                             DispatchMessageA(&m);
                     }
                 if (!got)
-                    logf("async %s no message", names[k]);
+                    logf("async %s no message after %lu ms", names[k], GetTickCount() - start);
                 else if (!HIWORD(m.lParam)) {
                     struct xhostent *h = (struct xhostent *)buf;
                     logf("  name=%ld [%s] type=%d len=%d aliases=%ld addrs=%ld", (long)(h->h_name - buf),

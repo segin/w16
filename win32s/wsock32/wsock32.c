@@ -27,8 +27,10 @@
  *    program's (set twice, as 3.1's does).
  * The functions Windows NT's WSOCK32 adds (24, 1000, 1100-1120, 1130,
  * 1140) answer -1 with last error 120, as 3.1's.
- * UNVERIFIED (WINSOCK's answers to asynchronous requests not yet seen
- * through 3.1's): the converted buffer's layout.
+ * UNVERIFIED (3.1's WSOCK32 never delivers an asynchronous answer, over
+ * w16's fake WINSOCK or Microsoft's TCP/IP-32 on WfW 3.11, whose WINSOCK
+ * itself answers at once: ARCHITECTURE.md): the converted buffer's layout,
+ * w16's own.
  */
 #include "thunk32.h"
 

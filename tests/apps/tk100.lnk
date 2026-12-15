@@ -1,0 +1,4 @@
+# TK100.EXE (tests/apps/tk100.c): WINSOCK's asynchronous lookup to a 16-bit window
+@tests/apps/app.lnk
+import K_WAITEVENT KERNEL.30
+import U_INITAPP USER.5

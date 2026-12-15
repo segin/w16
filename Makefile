@@ -259,6 +259,12 @@ $(DOS)/TK21.EXE: $(B)/tests/start.o $(B)/tests/tk21.o tests/apps/app.lnk tests/a
 	$(WLINK) @tests/apps/tk21.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/tk21.map file { $(B)/tests/start.o $(B)/tests/tk21.o }
 
+# TK100.EXE: WINSOCK's asynchronous lookup answered to a 16-bit window
+# (WfW 3.11 with TCP/IP-32: tests/apps/tk100.c)
+$(DOS)/TK100.EXE: $(B)/tests/start.o $(B)/tests/tk100.o tests/apps/app.lnk tests/apps/tk100.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/tk100.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/tk100.map file { $(B)/tests/start.o $(B)/tests/tk100.o }
 # TK23.EXE: which set-up step stops the system timer
 $(B)/tests/tk23.o: tests/apps/tk23ref.h tests/apps/tklog.h
 $(DOS)/TK23.EXE: $(B)/tests/start.o $(B)/tests/tk23.o tests/apps/app.lnk tests/apps/tk23.lnk
