@@ -1169,83 +1169,91 @@ u32 W32API WritePrivateProfileSectionA(const char *app, const char *s, const cha
     return put_section(app, s, file);
 }
 
-/* ---- locale: LCID 0409h, its values WIN.INI [intl]'s ---- */
+/* ---- locales: Win32s 1.30c's 45 (tools/nls/w32nl.txt, observed on 3.1 by
+   W32NL: every value GetLocaleInfoA gives; tools/mknls.py makes the
+   tables), the user's default 0409h with WIN.INI [intl]'s values over its
+   own unless LOCALE_NOUSEROVERRIDE ---- */
 
-static const char *const days[7] = { "Monday", "Tuesday", "Wednesday", "Thursday",
-                                     "Friday", "Saturday", "Sunday" };
-static const char *const months[12] = { "January", "February", "March", "April", "May",
-                                        "June", "July", "August", "September", "October",
-                                        "November", "December" };
+#include "nlsdata.h"
 
-typedef struct { u16 type; const char *key, *def; } LCINFO;
-static const LCINFO lcinfo[] = {
-    { 0x01, 0, "0409" }, { 0x02, 0, "English (United States)" }, { 0x03, 0, "ENU" },
-    { 0x04, 0, "English" }, { 0x05, "iCountry", "1" }, { 0x06, "sCountry", "United States" },
-    { 0x07, 0, "USA" }, { 0x08, 0, "United States" }, { 0x09, 0, "0409" },
-    { 0x0A, 0, "1" }, { 0x0B, 0, "437" }, { 0x0C, "sList", "," }, { 0x0D, "iMeasure", "1" },
-    { 0x0E, "sDecimal", "." }, { 0x0F, "sThousand", "," }, { 0x10, 0, "3;0" },
-    { 0x11, "iDigits", "2" }, { 0x12, "iLzero", "0" }, { 0x13, 0, "0123456789" },
-    { 0x14, "sCurrency", "$" }, { 0x15, 0, "USD" }, { 0x16, "sDecimal", "." },
-    { 0x17, "sThousand", "," }, { 0x18, 0, "3;0" }, { 0x19, "iCurrDigits", "2" },
-    { 0x1A, 0, "2" }, { 0x1B, "iCurrency", "0" }, { 0x1C, "iNegCurr", "0" },
-    { 0x1D, "sDate", "/" }, { 0x1E, "sTime", ":" }, { 0x1F, "sShortDate", "M/d/yy" },
-    { 0x20, "sLongDate", "dddd, MMMM dd, yyyy" }, { 0x21, "iDate", "0" }, { 0x22, "iDate", "0" },
-    { 0x23, "iTime", "0" }, { 0x24, 0, "0" }, { 0x25, "iTLZero", "0" }, { 0x26, 0, "0" },
-    { 0x27, 0, "0" }, { 0x28, "s1159", "AM" }, { 0x29, "s2359", "PM" },
-    { 0x50, 0, "" }, { 0x51, 0, "-" }, { 0x52, 0, "3" }, { 0x53, 0, "0" }, { 0x54, 0, "1" },
-    { 0x55, 0, "0" }, { 0x56, 0, "1" }, { 0x57, 0, "0" },
-    { 0x1001, 0, "English" }, { 0x1002, 0, "United States" }, { 0x1003, 0, "h:mm:ss tt" },
-    { 0x1004, 0, "1252" }, { 0x1005, 0, "0" }, { 0x1009, 0, "1" }, { 0x100B, 0, "0" },
-    { 0x100C, 0, "0" }, { 0x1011, 0, "10000" }, { 0, 0, 0 }
+#define LC_USER 0x409u
+
+/* the [intl] key over a value of the user's default locale */
+typedef struct { u16 type; const char *key; } LCKEY;
+static const LCKEY lckeys[] = {
+    { 0x05, "iCountry" }, { 0x06, "sCountry" }, { 0x0C, "sList" }, { 0x0D, "iMeasure" },
+    { 0x0E, "sDecimal" }, { 0x0F, "sThousand" }, { 0x11, "iDigits" }, { 0x12, "iLzero" },
+    { 0x14, "sCurrency" }, { 0x16, "sDecimal" }, { 0x17, "sThousand" }, { 0x19, "iCurrDigits" },
+    { 0x1B, "iCurrency" }, { 0x1C, "iNegCurr" }, { 0x1D, "sDate" }, { 0x1E, "sTime" },
+    { 0x1F, "sShortDate" }, { 0x20, "sLongDate" }, { 0x21, "iDate" }, { 0x22, "iDate" },
+    { 0x23, "iTime" }, { 0x25, "iTLZero" }, { 0x28, "s1159" }, { 0x29, "s2359" }, { 0, 0 }
 };
 
-static void lc_value(u32 type, char *v, u32 cap)
+/* LOCALE_USER_DEFAULT, LOCALE_SYSTEM_DEFAULT and 0 are the user's */
+static u32 lc_resolve(u32 lcid)
 {
-    const LCINFO *e;
+    lcid &= 0xFFFFu;
+    return (lcid == 0 || lcid == 0x400 || lcid == 0x800) ? LC_USER : lcid;
+}
+
+static int lc_index(u32 lcid)
+{
+    int i;
+    lcid = lc_resolve(lcid);
+    for (i = 0; i < NLS_N; i++)
+        if (nls_lcid[i] == lcid)
+            return i;
+    return -1;
+}
+
+/* a locale's own value (0: none) */
+static const char *lc_table(u32 lcid, u32 type)
+{
+    int i = lc_index(lcid), k;
+    if (i < 0)
+        return 0;
+    for (k = nls_first[i]; k < nls_first[i + 1]; k++)
+        if (nls_type[k] == type)
+            return nls_pool + nls_off[k];
+    return 0;
+}
+
+static void lc_value(u32 lcid, u32 type, char *v, u32 cap)
+{
+    const char *t;
+    const LCKEY *e;
+    int over = !(type & 0x80000000u) && lc_resolve(lcid) == LC_USER;
     type &= 0x7FFFFFFFu;                /* LOCALE_NOUSEROVERRIDE */
     v[0] = 0;
-    if (type >= 0x2A && type <= 0x30) { /* LOCALE_SDAYNAME1.. */
-        scpy(v, days[type - 0x2A], cap);
+    t = lc_table(lcid, type);
+    if (!t) {
+        SetLastError(1004);             /* ERROR_INVALID_FLAGS */
         return;
     }
-    if (type >= 0x31 && type <= 0x37) {
-        scpy(v, days[type - 0x31], 4 < cap ? 4 : cap);
+    scpy(v, t, cap);
+    if (!over)
         return;
-    }
-    if (type >= 0x38 && type <= 0x43) {
-        scpy(v, months[type - 0x38], cap);
-        return;
-    }
-    if (type >= 0x44 && type <= 0x4F) {
-        scpy(v, months[type - 0x44], 4 < cap ? 4 : cap);
-        return;
-    }
-    for (e = lcinfo; e->def; e++)
+    for (e = lckeys; e->key; e++)
         if (e->type == type) {
-            if (e->key)
-                GetProfileStringA("intl", e->key, e->def, v, cap);
-            else
-                scpy(v, e->def, cap);
-            if (type == 0x1003) {       /* LOCALE_STIMEFORMAT from iTime, sTime, iTLZero */
-                char sep[4], z[4], t[4];
-                GetProfileStringA("intl", "sTime", ":", sep, sizeof sep);
-                GetProfileStringA("intl", "iTLZero", "0", z, sizeof z);
-                GetProfileStringA("intl", "iTime", "0", t, sizeof t);
-                scpy(v, t[0] == '1' ? (z[0] == '1' ? "HH" : "H") : (z[0] == '1' ? "hh" : "h"), cap);
-                scpy(v + slen(v), sep, cap - slen(v));
-                scpy(v + slen(v), "mm", cap - slen(v));
-                scpy(v + slen(v), sep, cap - slen(v));
-                scpy(v + slen(v), t[0] == '1' ? "ss" : "ss tt", cap - slen(v));
-            }
+            GetProfileStringA("intl", e->key, t, v, cap);
             return;
         }
-    SetLastError(1004);                 /* ERROR_INVALID_FLAGS */
+    if (type == 0x1003) {               /* LOCALE_STIMEFORMAT from iTime, sTime, iTLZero */
+        char sep[4], z[4], h[4];
+        GetProfileStringA("intl", "sTime", ":", sep, sizeof sep);
+        GetProfileStringA("intl", "iTLZero", "0", z, sizeof z);
+        GetProfileStringA("intl", "iTime", "0", h, sizeof h);
+        scpy(v, h[0] == '1' ? (z[0] == '1' ? "HH" : "H") : (z[0] == '1' ? "hh" : "h"), cap);
+        scpy(v + slen(v), sep, cap - slen(v));
+        scpy(v + slen(v), "mm", cap - slen(v));
+        scpy(v + slen(v), sep, cap - slen(v));
+        scpy(v + slen(v), h[0] == '1' ? "ss" : "ss tt", cap - slen(v));
+    }
 }
 
 static int lcid_ok(u32 lcid)
 {
-    lcid &= 0xFFFFu;
-    return lcid == 0x409 || lcid == 0x400 || lcid == 0x800;    /* (0: 57h on 3.1) */
+    return (lcid & 0xFFFFu) && lc_index(lcid) >= 0;      /* (0: 57h on 3.1) */
 }
 
 u32 W32API GetSystemDefaultLCID(void) { return 0x409; }
@@ -1268,10 +1276,16 @@ u32 W32API ConvertDefaultLocale(u32 lcid)
     return (lcid == 0x400 || lcid == 0x800 || lcid == 0) ? 0x409 : lcid;
 }
 
+/* a locale of the table itself (3.1's, W32NL: not 0400h or 0800h, which
+   the other functions take for the user's) */
 u32 W32API IsValidLocale(u32 lcid, u32 flags)
 {
+    int i;
     (void)flags;
-    return lcid_ok(lcid);
+    for (i = 0; i < NLS_N; i++)
+        if (nls_lcid[i] == lcid)
+            return 1;
+    return 0;
 }
 
 u32 W32API IsValidCodePage(u32 cp)
@@ -1306,7 +1320,7 @@ u32 W32API GetLocaleInfoA(u32 lcid, u32 type, char *buf, u32 n)
         return 0;
     }
     SetLastError(0);
-    lc_value(type, v, sizeof v);
+    lc_value(lcid, type, v, sizeof v);
     if (!v[0] && GetLastError())
         return 0;
     return put_str(buf, n, v);
@@ -1315,10 +1329,10 @@ u32 W32API GetLocaleInfoA(u32 lcid, u32 type, char *buf, u32 n)
 /* SetLocaleInfo: the values WIN.INI [intl] keeps */
 u32 W32API SetLocaleInfoA(u32 lcid, u32 type, const char *data)
 {
-    const LCINFO *e;
+    const LCKEY *e;
     (void)lcid;
-    for (e = lcinfo; e->def; e++)
-        if (e->type == type && e->key)
+    for (e = lckeys; e->key; e++)
+        if (e->type == type)
             return WriteProfileStringA("intl", e->key, data);
     SetLastError(1004);
     return 0;
@@ -1335,12 +1349,13 @@ u32 W32API SetLocaleInfoW(u32 lcid, u32 type, const u16 *data)
 }
 
 /* a picture string's output (d, M, y, g; h, H, m, s, t; 'quoted') */
-static u32 picture(const char *f, const u16 *st, char *out, u32 cap, int is_time, u32 flags)
+static u32 picture(u32 lcid, const char *f, const u16 *st, char *out, u32 cap, int is_time, u32 flags)
 {
     u32 o = 0, n;
-    char am[8], pm[8], num[8];
-    GetProfileStringA("intl", "s1159", "AM", am, sizeof am);
-    GetProfileStringA("intl", "s2359", "PM", pm, sizeof pm);
+    char am[16], pm[16], num[8], name[64];
+    int day = 0;                        /* a day's number written: a month after it genitive */
+    lc_value(lcid, 0x28 | (flags & 0x80000000u), am, sizeof am);
+    lc_value(lcid, 0x29 | (flags & 0x80000000u), pm, sizeof pm);
 #define OUT(c) do { if (o + 1 < cap) out[o] = (char)(c); o++; } while (0)
     while (*f) {
         char c = *f;
@@ -1356,13 +1371,25 @@ static u32 picture(const char *f, const u16 *st, char *out, u32 cap, int is_time
             ;
         num[0] = 0;
         if (!is_time && c == 'd') {
-            if (n >= 4) s = days[(st[2] + 6) % 7];
-            else if (n == 3) { scpy(num, days[(st[2] + 6) % 7], 4); s = num; }
+            if (n >= 3) {
+                /* (the day's name, or its abbreviation: the locale's) */
+                lc_value(lcid, (n >= 4 ? 0x2A : 0x31) + (st[2] + 6) % 7, name, sizeof name);
+                s = name;
+            }
             else { num[0] = (char)('0' + st[3] / 10); num[1] = (char)('0' + st[3] % 10); num[2] = 0;
-                   s = (n == 1 && st[3] < 10) ? num + 1 : num; }
+                   s = (n == 1 && st[3] < 10) ? num + 1 : num; day = 1; }
         } else if (!is_time && c == 'M') {
-            if (n >= 4) s = months[st[1] - 1];
-            else if (n == 3) { scpy(num, months[st[1] - 1], 4); s = num; }
+            if (n >= 3) {
+                /* after a day's number, the genitive where the locale has one
+                   (3.1's Polish and Russian, W32NL: "15 grudnia" but
+                   "grudzie\xF1 15"; tools/nls types E001h..E00Ch) */
+                const char *g = n >= 4 && day ? lc_table(lcid, 0xE000u + st[1]) : 0;
+                if (g)
+                    scpy(name, g, sizeof name);
+                else
+                    lc_value(lcid, (n >= 4 ? 0x38 : 0x44) + st[1] - 1, name, sizeof name);
+                s = name;
+            }
             else { num[0] = (char)('0' + st[1] / 10); num[1] = (char)('0' + st[1] % 10); num[2] = 0;
                    s = (n == 1 && st[1] < 10) ? num + 1 : num; }
         } else if (!is_time && c == 'y') {
@@ -1443,10 +1470,10 @@ u32 W32API GetDateFormatA(u32 lcid, u32 flags, const u16 *st, const char *fmt, c
         st = now;
     }
     if (!fmt) {
-        lc_value((flags & 2) ? 0x20 : 0x1F, f, sizeof f);
+        lc_value(lcid, ((flags & 2) ? 0x20 : 0x1F) | (flags & 0x80000000u), f, sizeof f);
         fmt = f;
     }
-    len = picture(fmt, st, out, sizeof out, 0, 0);
+    len = picture(lcid, fmt, st, out, sizeof out, 0, flags & 0x80000000u);
     return fmt_out(buf, n, out, len);
 }
 
@@ -1464,7 +1491,7 @@ u32 W32API GetTimeFormatA(u32 lcid, u32 flags, const u16 *st, const char *fmt, c
         st = now;
     }
     if (!fmt) {
-        lc_value(0x1003, f, sizeof f);
+        lc_value(lcid, 0x1003 | (flags & 0x80000000u), f, sizeof f);
         fmt = f;
     }
     if (flags & 8) {                    /* TIME_FORCE24HOURFORMAT */
@@ -1476,13 +1503,13 @@ u32 W32API GetTimeFormatA(u32 lcid, u32 flags, const u16 *st, const char *fmt, c
         fmt = f;
         flags |= 4;
     }
-    len = picture(fmt, st, out, sizeof out, 1, flags);
+    len = picture(lcid, fmt, st, out, sizeof out, 1, flags);
     return fmt_out(buf, n, out, len);
 }
 
 /* a number ("-1234.5") in a locale's form: digits after the point, a
    leading zero, grouping by three, the separators, the negative form */
-static u32 number(const char *v, u32 digits, u32 lzero, const char *dec, const char *thou,
+static u32 number(const char *v, u32 digits, u32 lzero, u32 grp, const char *dec, const char *thou,
                   char *out, u32 cap, int *neg)
 {
     char ip[64], fp[32];
@@ -1501,13 +1528,35 @@ static u32 number(const char *v, u32 digits, u32 lzero, const char *dec, const c
         SetLastError(87);
         return 0;
     }
+    /* rounded at the digits kept, half up (3.1's, W32NL: Spanish pesetas,
+       no decimals, -1234567.891 as -1.234.568) */
+    if (fl > digits && fp[digits] >= '5') {
+        int k = (int)digits - 1;
+        while (k >= 0 && fp[k] == '9')
+            fp[k--] = '0';
+        if (k >= 0)
+            fp[k]++;
+        else {
+            k = (int)il - 1;
+            while (k >= 0 && ip[k] == '9')
+                ip[k--] = '0';
+            if (k >= 0)
+                ip[k]++;
+            else if (il < 63) {
+                mcpy(ip + 1, ip, il++);
+                ip[0] = '1';
+            }
+        }
+    }
+    if (fl > digits)
+        fl = digits;
     while (il > 1 && ip[0] == '0') {
         mcpy(ip, ip + 1, --il);
     }
     if (il == 1 && ip[0] == '0' && !lzero && digits)
         il = 0;
     for (i = 0; i < il; i++) {
-        if (i && (il - i) % 3 == 0)
+        if (i && grp && (il - i) % grp == 0)
             for (g = 0; thou[g] && o + 1 < cap; g++)
                 out[o++] = thou[g];
         if (o + 1 < cap)
@@ -1527,7 +1576,7 @@ static u32 number(const char *v, u32 digits, u32 lzero, const char *dec, const c
 u32 W32API GetNumberFormatA(u32 lcid, u32 flags, const char *v, const u32 *nf, char *buf, u32 n)
 {
     char dec[8], thou[8], num[96], out[112], t[8];
-    u32 digits, lz, order, len;
+    u32 digits, lz, order, len, grp;
     int neg;
     (void)flags;
     if (!v || !lcid_ok(lcid)) {
@@ -1537,17 +1586,19 @@ u32 W32API GetNumberFormatA(u32 lcid, u32 flags, const char *v, const u32 *nf, c
     if (nf) {
         digits = nf[0];
         lz = nf[1];
+        grp = nf[2];
         scpy(dec, (const char *)nf[3], sizeof dec);
         scpy(thou, (const char *)nf[4], sizeof thou);
         order = nf[5];
     } else {
-        lc_value(0x11, t, sizeof t); digits = (u32)(t[0] - '0');
-        lc_value(0x12, t, sizeof t); lz = (u32)(t[0] - '0');
-        lc_value(0x0E, dec, sizeof dec);
-        lc_value(0x0F, thou, sizeof thou);
-        order = 1;
+        lc_value(lcid, 0x11 | (flags & 0x80000000u), t, sizeof t); digits = (u32)(t[0] - '0');
+        lc_value(lcid, 0x12 | (flags & 0x80000000u), t, sizeof t); lz = (u32)(t[0] - '0');
+        lc_value(lcid, 0x0E | (flags & 0x80000000u), dec, sizeof dec);
+        lc_value(lcid, 0x0F | (flags & 0x80000000u), thou, sizeof thou);
+        lc_value(lcid, 0x10 | (flags & 0x80000000u), t, sizeof t); grp = (u32)(t[0] - '0');
+        lc_value(lcid, 0x1010 | (flags & 0x80000000u), t, sizeof t); order = (u32)(t[0] - '0');
     }
-    if (!number(v, digits, lz, dec, thou, num, sizeof num, &neg) && !num[0])
+    if (!number(v, digits, lz, grp, dec, thou, num, sizeof num, &neg) && !num[0])
         return 0;
     if (!neg)
         scpy(out, num, sizeof out);
@@ -1565,7 +1616,7 @@ u32 W32API GetNumberFormatA(u32 lcid, u32 flags, const char *v, const u32 *nf, c
 u32 W32API GetCurrencyFormatA(u32 lcid, u32 flags, const char *v, const u32 *cf, char *buf, u32 n)
 {
     char dec[8], thou[8], sym[8], num[96], out[128], t[8];
-    u32 digits, lz, neg_order, pos_order, len;
+    u32 digits, lz, neg_order, pos_order, len, grp;
     int neg;
     (void)flags;
     if (!v || !lcid_ok(lcid)) {
@@ -1573,38 +1624,42 @@ u32 W32API GetCurrencyFormatA(u32 lcid, u32 flags, const char *v, const u32 *cf,
         return 0;
     }
     if (cf) {
-        digits = cf[0]; lz = cf[1];
+        digits = cf[0]; lz = cf[1]; grp = cf[2];
         scpy(dec, (const char *)cf[3], sizeof dec);
         scpy(thou, (const char *)cf[4], sizeof thou);
         neg_order = cf[5]; pos_order = cf[6];
         scpy(sym, (const char *)cf[7], sizeof sym);
     } else {
-        lc_value(0x19, t, sizeof t); digits = (u32)(t[0] - '0');
-        lc_value(0x12, t, sizeof t); lz = (u32)(t[0] - '0');
-        lc_value(0x16, dec, sizeof dec);
-        lc_value(0x17, thou, sizeof thou);
-        lc_value(0x1C, t, sizeof t); neg_order = (u32)(t[0] - '0');
-        lc_value(0x1B, t, sizeof t); pos_order = (u32)(t[0] - '0');
-        lc_value(0x14, sym, sizeof sym);
+        lc_value(lcid, 0x19 | (flags & 0x80000000u), t, sizeof t); digits = (u32)(t[0] - '0');
+        lc_value(lcid, 0x12 | (flags & 0x80000000u), t, sizeof t); lz = (u32)(t[0] - '0');
+        lc_value(lcid, 0x16 | (flags & 0x80000000u), dec, sizeof dec);
+        lc_value(lcid, 0x17 | (flags & 0x80000000u), thou, sizeof thou);
+        lc_value(lcid, 0x18 | (flags & 0x80000000u), t, sizeof t); grp = (u32)(t[0] - '0');
+        lc_value(lcid, 0x1C | (flags & 0x80000000u), t, sizeof t); neg_order = (u32)(t[0] - '0');
+        if (t[0] && t[1] >= '0' && t[1] <= '9') neg_order = neg_order * 10 + (u32)(t[1] - '0');
+        lc_value(lcid, 0x1B | (flags & 0x80000000u), t, sizeof t); pos_order = (u32)(t[0] - '0');
+        lc_value(lcid, 0x14 | (flags & 0x80000000u), sym, sizeof sym);
     }
-    if (!number(v, digits, lz, dec, thou, num, sizeof num, &neg) && !num[0])
+    if (!number(v, digits, lz, grp, dec, thou, num, sizeof num, &neg) && !num[0])
         return 0;
-    out[0] = 0;
-    if (!neg) {
-        switch (pos_order) {
-        case 1: scpy(out, num, 96); scpy(out + slen(out), sym, 8); break;
-        case 2: scpy(out, sym, 8); scpy(out + slen(out), " ", 2); scpy(out + slen(out), num, 96); break;
-        case 3: scpy(out, num, 96); scpy(out + slen(out), " ", 2); scpy(out + slen(out), sym, 8); break;
-        default: scpy(out, sym, 8); scpy(out + slen(out), num, 96); break;
-        }
-    } else {
-        switch (neg_order) {
-        case 1: scpy(out, "-", 2); scpy(out + 1, sym, 8); scpy(out + slen(out), num, 96); break;
-        case 2: scpy(out, sym, 8); scpy(out + slen(out), "-", 2); scpy(out + slen(out), num, 96); break;
-        case 3: scpy(out, sym, 8); scpy(out + slen(out), num, 96); scpy(out + slen(out), "-", 2); break;
-        case 4: scpy(out, "(", 2); scpy(out + 1, num, 96); scpy(out + slen(out), sym, 8); scpy(out + slen(out), ")", 2); break;
-        case 5: scpy(out, "-", 2); scpy(out + 1, num, 96); scpy(out + slen(out), sym, 8); break;
-        default: scpy(out, "(", 2); scpy(out + 1, sym, 8); scpy(out + slen(out), num, 96); scpy(out + slen(out), ")", 2); break;
+    {
+        /* the layouts: positive 0-3, negative 0-15 (Win32's, as 3.1's Win32s
+           lays them out: W32NL); "n" the number, "$" the symbol */
+        static const char *const pos[4] = { "$n", "n$", "$ n", "n $" };
+        static const char *const negs[16] = { "($n)", "-$n", "$-n", "$n-", "(n$)", "-n$", "n-$", "n$-",
+                                              "-n $", "-$ n", "n $-", "$ n-", "$ -n", "n- $", "($ n)",
+                                              "(n $)" };
+        const char *f = neg ? negs[neg_order < 16 ? neg_order : 0] : pos[pos_order < 4 ? pos_order : 0];
+        u32 o = 0;
+        for (; *f; f++) {
+            const char *add = *f == 'n' ? num : *f == '$' ? sym : 0;
+            if (add) {
+                scpy(out + o, add, sizeof out - o);
+                o = slen(out);
+            } else if (o + 1 < sizeof out) {
+                out[o++] = *f;
+                out[o] = 0;
+            }
         }
     }
     len = slen(out) + 1;
@@ -1615,12 +1670,22 @@ typedef u32 (__stdcall *STRPROC)(const char *);
 
 u32 W32API EnumSystemLocalesA(u32 proc, u32 flags)
 {
-    (void)flags;
+    int i;
+    (void)flags;                        /* (all are installed: W32NL) */
     if (!proc) {
         SetLastError(87);
         return 0;
     }
-    ((STRPROC)proc)("00000409");
+    for (i = 0; i < NLS_N; i++) {
+        static const char hex[] = "0123456789ABCDEF";
+        char t[9];
+        u32 k, v = nls_lcid[i];
+        for (k = 0; k < 8; k++)
+            t[k] = hex[(v >> (28 - 4 * k)) & 15];
+        t[8] = 0;
+        if (!((STRPROC)proc)(t))
+            break;
+    }
     return 1;
 }
 
@@ -1645,7 +1710,7 @@ u32 W32API EnumDateFormatsA(u32 proc, u32 lcid, u32 flags)
         SetLastError(87);
         return 0;
     }
-    lc_value((flags & 2) ? 0x20 : 0x1F, f, sizeof f);
+    lc_value(lcid, ((flags & 2) ? 0x20 : 0x1F) | (flags & 0x80000000u), f, sizeof f);
     ((STRPROC)proc)(f);
     return 1;
 }
@@ -1658,7 +1723,7 @@ u32 W32API EnumTimeFormatsA(u32 proc, u32 lcid, u32 flags)
         SetLastError(87);
         return 0;
     }
-    lc_value(0x1003, f, sizeof f);
+    lc_value(lcid, 0x1003 | (flags & 0x80000000u), f, sizeof f);
     ((STRPROC)proc)(f);
     return 1;
 }
@@ -1674,7 +1739,7 @@ u32 W32API EnumCalendarInfoA(u32 proc, u32 lcid, u32 cal, u32 type)
     if (type == 1)                      /* CAL_ICALINTVALUE */
         scpy(v, "1", sizeof v);
     else if (type == 5 || type == 6)    /* CAL_SSHORTDATE, CAL_SLONGDATE */
-        lc_value(type == 5 ? 0x1F : 0x20, v, sizeof v);
+        lc_value(lcid, type == 5 ? 0x1F : 0x20, v, sizeof v);
     else
         v[0] = 0;
     ((STRPROC)proc)(v);

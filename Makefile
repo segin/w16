@@ -4700,7 +4700,7 @@ $(DOS)/WIN32S.EXE: $(W32SEXE_OBJS) $(B)/win32s/win32sexe/win32s.res \
 # ARCHITECTURE.md 12.22). 32-bit flat PE DLL, no CRT, preferred Win32
 # base B00A0000h (= linear B0090000h, W32S.386 function 1Dh).
 W32KCC     := wcc386
-W32KCFLAGS := -q -bt=nt -mf -zl -s -ecc -3s -ox -wx -we -Iwin32s/w32skrnl $(W32SKRNL_DEFS)
+W32KCFLAGS := -q -bt=nt -mf -zl -s -ecc -3s -ox -wx -we -Iwin32s/w32skrnl -I$(B)/win32s/w32skrnl $(W32SKRNL_DEFS)
 W32KOBJS   := $(B)/win32s/w32skrnl/entry.o $(B)/win32s/w32skrnl/vxd.o \
               $(B)/win32s/w32skrnl/vm.o $(B)/win32s/w32skrnl/heap.o \
               $(B)/win32s/w32skrnl/exc.o $(B)/win32s/w32skrnl/loader.o \
@@ -4720,6 +4720,10 @@ $(B)/win32s/w32skrnl/thunk32.o: win32s/common/thunk32.c win32s/common/thunk32.h
 $(B)/win32s/w32skrnl/%.o: win32s/w32skrnl/%.asm
 	@mkdir -p $(@D)
 	$(NASM) -f obj $(W32SKRNL_DEFS) -o $@ $<
+$(B)/win32s/w32skrnl/nlsdata.h: tools/nls/w32nl.txt tools/mknls.py
+	@mkdir -p $(@D)
+	python3 tools/mknls.py tools/nls/w32nl.txt $@
+$(B)/win32s/w32skrnl/kernel2.o: $(B)/win32s/w32skrnl/nlsdata.h
 $(B)/win32s/w32skrnl/%.o: win32s/w32skrnl/%.c win32s/w32skrnl/w32skrnl.h
 	@mkdir -p $(@D)
 	$(W32KCC) $(W32KCFLAGS) -fo=$@ $<
