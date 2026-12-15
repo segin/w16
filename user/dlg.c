@@ -867,13 +867,31 @@ HWND WINAPI GetNextDlgGroupItem(HWND dlg, HWND c, BOOL prev)
     return c;
 }
 
+/**
+ * @brief The dialog item whose text has ch as its mnemonic ("&X").
+ *
+ * A control that takes typed characters itself (an edit, a list box, a
+ * combo box: DLGC_HASSETSEL or DLGC_WANTCHARS) is no label: its text is
+ * what was typed, never a mnemonic (3.1, PB4: Alt+F passes over an edit
+ * holding "&fX" to the "&Footer:" label after it); nor is a static with
+ * SS_NOPREFIX, whose "&" is a plain one.
+ * @param dlg the dialog
+ * @param ch  the character
+ * @return the item, or 0
+ */
 static HWND mnemonic_item(HWND dlg, char ch)
 {
     HWND s;
     char text[64], *p;
     ch = (char)(DWORD)AnsiUpper((LPSTR)MAKELP(0, (BYTE)ch));
     for (s = GetWindow(dlg, GW_CHILD); s; s = GetWindow(s, GW_HWNDNEXT)) {
+        UINT code;
         if (!IsWindowVisible(s) || !IsWindowEnabled(s))
+            continue;
+        code = (UINT)send_message(s, WM_GETDLGCODE, 0, 0);
+        if (code & (DLGC_HASSETSEL | DLGC_WANTCHARS))
+            continue;
+        if ((code & DLGC_STATIC) && (GetWindowLong(s, GWL_STYLE) & SS_NOPREFIX))
             continue;
         GetWindowText(s, text, sizeof text);
         for (p = text; *p; p++) {

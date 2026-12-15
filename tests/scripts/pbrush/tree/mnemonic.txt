@@ -1,0 +1,16 @@
+; tests/pbtree.sh OUT mnemonic: Page Setup's mnemonics on w16 (PB4 on 3.1): Alt+H, "&fX" typed into Header, then Alt+F (an edit's own "&f" no mnemonic?)
+run PBRUSH.EXE
+wait 4000
+menu f
+char t
+wait 1500
+alt h
+type &fX
+alt f
+type FY
+wait 500
+dump
+key 1B
+wait 800
+close
+wait 1500
