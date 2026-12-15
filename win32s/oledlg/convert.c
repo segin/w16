@@ -132,6 +132,38 @@ static void fill(HWND lb, const char *kind)
 }
 
 /**
+ * @brief Whether another class can read an object's format: Convert's
+ *        lists would offer it something (Object Properties' Convert...).
+ * @param c   the object's class
+ * @param fmt its format (a clipboard format)
+ * @return TRUE when some other class's Conversion\Readable\Main or
+ *         Readwritable\Main names the format
+ */
+BOOL od_can_convert(REFCLSID c, WORD fmt)
+{
+    static const char *const kinds[] = { "Readable", "Readwritable" };
+    char name[64], key[64], sub[160], v[512];
+    HKEY h;
+    DWORD i;
+    int k;
+    BOOL r = FALSE;
+    format_name(fmt, name, sizeof name);
+    if (!name[0] || RegOpenKeyA(HKEY_CLASSES_ROOT, "CLSID", &h) != ERROR_SUCCESS)
+        return FALSE;
+    for (i = 0; !r && RegEnumKeyA(h, i, key, sizeof key) == ERROR_SUCCESS; i++)
+        for (k = 0; k < 2 && !r; k++) {
+            LONG len = sizeof v;
+            CLSID o;
+            wsprintfA(sub, "%s\\Conversion\\%s\\Main", key, kinds[k]);
+            if (RegQueryValueA(h, sub, v, &len) == ERROR_SUCCESS && lists(v, name) &&
+                od_str_clsid(key, &o) && !IsEqualCLSID(&o, c))
+                r = TRUE;
+        }
+    RegCloseKey(h);
+    return r;
+}
+
+/**
  * @brief The class the active list has selected.
  * @param d the dialog
  * @param c receives its CLSID

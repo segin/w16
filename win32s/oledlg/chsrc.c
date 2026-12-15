@@ -25,7 +25,7 @@
 /** The template, its controls where 3.1's stand (dialog units). */
 static const OD_CTL ctls[] = {
     { C_STATIC, 1090, 0x50020000, 6, 4, 76, 9, "&Source File Name:" },
-    { C_EDIT, 1152, 0x50010480, 6, 14, 195, 12, "" },
+    { C_EDIT, 1152, 0x50810480, 6, 14, 195, 12, "" },
     { C_LISTBOX, 1120, 0x50A11053, 6, 34, 90, 64, "" },
     { C_STATIC, -1, 0x50020000, 110, 28, 92, 9, "&Directories:" },
     { C_STATIC, 1088, 0x50020080, 110, 36, 92, 9, "" },
@@ -35,7 +35,7 @@ static const OD_CTL ctls[] = {
     { C_STATIC, 1091, 0x50020000, 110, 104, 92, 9, "Dri&ves:" },
     { (LPCSTR)0x85, 1137, 0x50010353, 110, 114, 92, 68, "" },
     { C_STATIC, -1, 0x50020000, 6, 133, 63, 8, "Source &Item:" },
-    { C_EDIT, 1153, 0x50010080, 6, 142, 197, 13, "" },
+    { C_EDIT, 1153, 0x50810080, 6, 142, 197, 13, "" },
     { C_BUTTON, IDOK, 0x50030001, 208, 6, 50, 14, "OK" },
     { C_BUTTON, IDCANCEL, 0x50030000, 208, 24, 50, 14, "Cancel" },
     { C_BUTTON, 1038, 0x48030000, 208, 46, 50, 14, "&Help" },

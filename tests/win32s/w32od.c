@@ -144,6 +144,32 @@ static void CALLBACK tick(HWND hw, UINT m, UINT id, DWORD t)
         wsprintfA(b, "  click 152: result [%s] chicon=%d\r\n", t2, IsWindowVisible(GetDlgItem(h, 153)) != 0);
         put(b);
     }
+    if (which == 10 && which != show) {
+        /* Object Properties: each page in turn (PSM_SETCURSEL), the
+           sheet's visible dialog child's controls */
+        int pg;
+        HWND sheet = h;
+        for (pg = 0; pg < 4; pg++) {
+            HWND c;
+            if (!SendMessageA(sheet, WM_USER + 101, pg, 0))
+                break;
+            for (c = GetWindow(sheet, GW_CHILD); c; c = GetWindow(c, GW_HWNDNEXT)) {
+                char cls[32];
+                GetClassNameA(c, cls, sizeof cls);
+                if (!lstrcmpA(cls, "#32770") && IsWindowVisible(c)) {
+                    RECT pr;
+                    GetWindowRect(c, &pr);
+                    MapWindowPoints(HWND_DESKTOP, sheet, (POINT *)&pr, 2);
+                    wsprintfA(b, "  page %d at %d,%d %dx%d\r\n", pg, pr.left, pr.top, pr.right - pr.left,
+                              pr.bottom - pr.top);
+                    put(b);
+                    dlg = c;
+                    EnumChildWindows(c, child, 0);
+                    dlg = sheet;
+                }
+            }
+        }
+    }
     if (which == 8 && which != show) {
         /* Change Source: another file and item, then OK */
         SetDlgItemTextA(h, 1152, "poweroff.com");
@@ -261,6 +287,67 @@ static IOleUILinkContainerAVtbl lcv = { lc_qi, lc_addref, lc_release, lc_next, l
 static LC lc = { &lcv };
 
 static const CLSID clsid_pbrush = { 0x0003000A, 0, 0, { 0xC0, 0, 0, 0, 0, 0, 0, 0x46 } };
+
+/* ---- an object-info object for Object Properties, logging what it is
+   asked (its strings in task memory, as the caller frees them) ---- */
+typedef struct { IOleUIObjInfoAVtbl *lpVtbl; } OI;
+
+static LPSTR task_str(const char *s)
+{
+    LPSTR p = (LPSTR)CoTaskMemAlloc(lstrlenA(s) + 1);
+    if (p)
+        lstrcpyA(p, s);
+    return p;
+}
+
+static HRESULT STDMETHODCALLTYPE oi_qi(IOleUIObjInfoA *t, REFIID r, void **o) { (void)r; *o = t; lclog("oi.QueryInterface", 0, 0); return S_OK; }
+static ULONG STDMETHODCALLTYPE oi_addref(IOleUIObjInfoA *t) { (void)t; return 2; }
+static ULONG STDMETHODCALLTYPE oi_release(IOleUIObjInfoA *t) { (void)t; return 1; }
+static HRESULT STDMETHODCALLTYPE oi_getobj(IOleUIObjInfoA *t, DWORD o, DWORD *size, LPSTR *type, LPSTR *shrt,
+                                           LPSTR *loc, LPSTR *name)
+{
+    (void)t;
+    lclog("oi.GetObjectInfo", o, (size != 0) | (type != 0) << 1 | (shrt != 0) << 2 | (loc != 0) << 3 | (name != 0) << 4);
+    if (size) *size = 12345;
+    if (type) *type = task_str("Paintbrush Picture");
+    if (shrt) *shrt = task_str("Picture");
+    if (loc) *loc = task_str("C:\\DOC1.TXT");
+    if (name) *name = task_str("Picture1");
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE oi_getconv(IOleUIObjInfoA *t, DWORD o, CLSID *cls, WORD *fmt, CLSID *convdef,
+                                            LPCLSID *excl, UINT *nexcl)
+{
+    (void)t;
+    lclog("oi.GetConvertInfo", o, 0);
+    if (cls) *cls = clsid_pbrush;
+    if (fmt) *fmt = 0;
+    if (convdef) *convdef = clsid_pbrush;
+    if (excl) *excl = 0;
+    if (nexcl) *nexcl = 0;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE oi_convert(IOleUIObjInfoA *t, DWORD o, REFCLSID c) { (void)t; (void)c; lclog("oi.ConvertObject", o, 0); return S_OK; }
+static HRESULT STDMETHODCALLTYPE oi_getview(IOleUIObjInfoA *t, DWORD o, HGLOBAL *mf, DWORD *aspect, int *scale)
+{
+    (void)t;
+    lclog("oi.GetViewInfo", o, 0);
+    if (mf) *mf = 0;
+    if (aspect) *aspect = DVASPECT_CONTENT;
+    if (scale) *scale = 100;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE oi_setview(IOleUIObjInfoA *t, DWORD o, HGLOBAL mf, DWORD aspect, int scale, BOOL rel)
+{
+    char b[100];
+    (void)t, (void)mf;
+    wsprintfA(b, "  oi.SetViewInfo %lu aspect=%lu scale=%d rel=%d\r\n", o, aspect, scale, rel);
+    put(b);
+    return S_OK;
+}
+static IOleUIObjInfoAVtbl oiv = { oi_qi, oi_addref, oi_release, oi_getobj, oi_getconv, oi_convert, oi_getview,
+                                  oi_setview };
+static OI oi = { &oiv };
 
 void w32odmain(void)
 {
@@ -466,6 +553,49 @@ void w32odmain(void)
         wsprintfA(b, "cs.after flags=%08lX file=%lu name=[%s] from=[%s] to=[%s]\r\n", cs.dwFlags,
                   cs.nFileLength, cs.lpszDisplayName ? cs.lpszDisplayName : "(null)",
                   cs.lpszFrom ? cs.lpszFrom : "(null)", cs.lpszTo ? cs.lpszTo : "(null)");
+        put(b);
+    }
+    {
+        /* Object Properties: the checks, then an embedded object's sheet */
+        OLEUIOBJECTPROPSA op;
+        OLEUIGNRLPROPSA gp;
+        OLEUIVIEWPROPSA vp;
+        OLEUILINKPROPSA lp;
+        PROPSHEETHEADERA ph;
+        char b[200];
+        line("op.null", OleUIObjectPropertiesA(NULL));
+        ZeroMemory(&op, sizeof op);
+        line("op.cb0", OleUIObjectPropertiesA(&op));
+        ZeroMemory(&gp, sizeof gp);
+        ZeroMemory(&vp, sizeof vp);
+        ZeroMemory(&lp, sizeof lp);
+        ZeroMemory(&ph, sizeof ph);
+        gp.cbStruct = sizeof gp;
+        vp.cbStruct = sizeof vp;
+        lp.cbStruct = sizeof lp;
+        ph.dwSize = 40;                 /* (Win32s's COMCTL32: the first version's size) */
+        ph.hwndParent = owner;
+        ph.pszCaption = "Picture1";
+        op.cbStruct = sizeof op;
+        line("op.nops", OleUIObjectPropertiesA(&op));
+        op.lpPS = &ph;
+        line("op.nosub", OleUIObjectPropertiesA(&op));
+        op.lpGP = &gp;
+        op.lpVP = &vp;
+        op.lpLP = &lp;
+        line("op.noinfo", OleUIObjectPropertiesA(&op));
+        op.lpObjInfo = (LPOLEUIOBJINFOA)&oi;
+        op.dwObject = 7;
+        op.dwFlags = OPF_OBJECTISLINK;
+        line("op.linknoinfo", OleUIObjectPropertiesA(&op));
+        op.dwFlags = 0;
+        vp.nScaleMin = 25;
+        vp.nScaleMax = 400;
+        arm(10);
+        r = OleUIObjectPropertiesA(&op);
+        line("op.result", r);
+        wsprintfA(b, "op.after flags=%08lX ph.flags=%08lX ph.n=%u ph.ppsp=%d gp.op=%d\r\n", op.dwFlags,
+                  ph.dwFlags, ph.nPages, ph.ppsp != 0, gp.lpOP == &op);
         put(b);
     }
     put("W32OD end\r\n");

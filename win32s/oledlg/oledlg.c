@@ -110,11 +110,12 @@ static BOOL CALLBACK wrap(HWND d, UINT m, WPARAM w, LPARAM l)
  * @brief Builds a dialog's template (Win32's DLGTEMPLATE, MS Sans Serif 8).
  * @param d       the dialog
  * @param caption its caption, or NULL for the dialog's own
- * @param owned   whether it has an owner (else DS_ABSALIGN)
+ * @param owned   1: it has an owner; 0: none (DS_ABSALIGN); 2: a property
+ *                sheet's page (a child, no caption or frame)
  * @param size    receives the template's size in bytes
  * @return the template in local memory (LocalFree it), or NULL
  */
-static DLGTEMPLATE *od_build(const OD_DLG *d, LPCSTR caption, BOOL owned, int *size)
+static DLGTEMPLATE *od_build(const OD_DLG *d, LPCSTR caption, int owned, int *size)
 {
     WORD *buf, *p;
     DLGTEMPLATE *t;
@@ -126,7 +127,9 @@ static DLGTEMPLATE *od_build(const OD_DLG *d, LPCSTR caption, BOOL owned, int *s
     if (!buf)
         return 0;
     t = (DLGTEMPLATE *)align4(buf);
-    t->style = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_SETFONT | (owned ? 0 : DS_ABSALIGN) | d->style;
+    t->style = owned == 2 ? WS_CHILD | WS_TABSTOP | DS_SETFONT | 0x0404 /* (3.1's page: 50010444h shown) */
+                          : WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_SETFONT |
+                                (owned ? 0 : DS_ABSALIGN) | d->style;
     t->dwExtendedStyle = 0;
     t->cdit = (WORD)d->n;
     t->x = d->x;
@@ -180,10 +183,24 @@ static DLGTEMPLATE *od_build(const OD_DLG *d, LPCSTR caption, BOOL owned, int *s
  * @param caption its caption, or NULL
  * @return the handle (GlobalFree it), or NULL
  */
+HGLOBAL od_template_(const OD_DLG *d, LPCSTR caption, int kind);
+
 HGLOBAL od_template(const OD_DLG *d, LPCSTR caption)
 {
+    return od_template_(d, caption, 1);
+}
+
+/**
+ * @brief A dialog's template in global memory, a dialog's or a page's.
+ * @param d       the dialog
+ * @param caption its caption, or NULL
+ * @param kind    1 a dialog with an owner, 2 a property sheet's page
+ * @return the handle (GlobalFree it), or NULL
+ */
+HGLOBAL od_template_(const OD_DLG *d, LPCSTR caption, int kind)
+{
     int n;
-    DLGTEMPLATE *t = od_build(d, caption, TRUE, &n);
+    DLGTEMPLATE *t = od_build(d, caption, kind, &n);
     HGLOBAL g = t ? GlobalAlloc(GMEM_MOVEABLE, n) : 0;
     void *q = g ? GlobalLock(g) : 0;
     if (q) {

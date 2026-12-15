@@ -5,6 +5,7 @@
  * show them in the icon box and give them back as hMetaPict).
  */
 #include "odi.h"
+#include <shellapi.h>
 
 /**
  * @brief Frees a METAFILEPICT and its metafile.
@@ -36,6 +37,53 @@ HGLOBAL od_icon_of_class(REFCLSID clsid, const char *label)
     if (label)
         MultiByteToWideChar(CP_ACP, 0, label, -1, w, 128);
     return OleGetIconOfClass(clsid, label ? w : 0, label ? FALSE : TRUE);
+}
+
+/**
+ * @brief A class's icon as an HICON: its DefaultIcon ("path,index"), else
+ *        its LocalServer's first icon, else the generic application icon.
+ * @param clsid the class
+ * @return the icon (DestroyIcon it unless it is the generic one)
+ */
+HICON od_hicon_of_class(REFCLSID clsid)
+{
+    static const char *const keys[] = { "DefaultIcon", "LocalServer" };
+    char key[128], v[260];
+    LPOLESTR w;
+    LONG n;
+    int i, k, idx;
+    HICON ic;
+    if (StringFromCLSID(clsid, &w) != S_OK)
+        return LoadIconA(0, IDI_APPLICATION);
+    lstrcpyA(key, "CLSID\\");
+    for (i = 0; w[i] && i < 40; i++)
+        key[6 + i] = (char)w[i];
+    key[6 + i] = 0;
+    CoTaskMemFree(w);
+    for (k = 0; k < 2; k++) {
+        char sub[160];
+        wsprintfA(sub, "%s\\%s", (LPSTR)key, (LPSTR)keys[k]);
+        n = sizeof v;
+        if (RegQueryValueA(HKEY_CLASSES_ROOT, sub, v, &n) != ERROR_SUCCESS || !v[0])
+            continue;
+        idx = 0;
+        for (i = lstrlenA(v); i > 0 && v[i - 1] != ','; i--)
+            ;
+        if (k == 0 && i > 0) {
+            idx = 0;
+            for (n = i; v[n] >= '0' && v[n] <= '9'; n++)
+                idx = idx * 10 + v[n] - '0';
+            v[i - 1] = 0;
+        }
+        /* (a server's command line: the program's path alone) */
+        for (i = 0; v[i] && v[i] != ' '; i++)
+            ;
+        v[i] = 0;
+        ic = ExtractIconA(od_inst, v, idx);
+        if (ic && ic != (HICON)1)
+            return ic;
+    }
+    return LoadIconA(0, IDI_APPLICATION);
 }
 
 /**

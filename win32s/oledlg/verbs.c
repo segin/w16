@@ -141,16 +141,3 @@ BOOL WINAPI OleUIUpdateLinksA(LPOLEUILINKCONTAINERA c, HWND owner, LPSTR caption
 
 /* ---- not written yet ---- */
 
-/**
- * @brief Object Properties: not written yet; the structure checked, then OLEUI_ERR_DIALOGFAILURE.
- * @param p the dialog's structure
- * @return an error
- */
-UINT WINAPI OleUIObjectPropertiesA(LPOLEUIOBJECTPROPSA p)
-{
-    if (!p)
-        return OLEUI_ERR_STRUCTURENULL;
-    if (p->cbStruct != sizeof *p)
-        return OLEUI_ERR_CBSTRUCTINCORRECT;
-    return OLEUI_ERR_DIALOGFAILURE;
-}
