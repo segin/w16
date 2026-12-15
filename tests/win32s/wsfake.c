@@ -431,8 +431,40 @@ HANDLE FAR PASCAL __loadds WSAAsyncGetHostByAddr(HWND h, unsigned m, const char 
 
 HANDLE FAR PASCAL __loadds WSAAsyncGetHostByName(HWND h, unsigned m, const char FAR *name, char FAR *buf, int len)
 {
+    static HANDLE next = 0x1234;
+    HANDLE t;
     logf("  name [%s]", name ? name : "(null)");
-    return async("WSAAsyncGetHostByName", h, m, buf, len);
+    t = async("WSAAsyncGetHostByName", h, m, buf, len);
+    t = next++;
+    if (name && !lstrcmp(name, "async.w16") && buf && len >= 64) {
+        /* the answer in the caller's buffer: the hostent, then its
+           pointers' arrays and strings, far pointers into the buffer */
+        struct hostent FAR *e = (struct hostent FAR *)buf;
+        char FAR *p = buf + sizeof *e;
+        char FAR *FAR *al = (char FAR *FAR *)p;
+        char FAR *FAR *ad;
+        al[0] = 0;
+        p += 4;
+        ad = (char FAR *FAR *)p;
+        p += 8;
+        *(u_long FAR *)p = 0x0405060AUL;
+        ad[0] = p;
+        ad[1] = 0;
+        p += 4;
+        lstrcpy(p, "async.fake");
+        e->h_name = p;
+        p += 11;
+        e->h_aliases = al;
+        e->h_addrtype = 2;
+        e->h_length = 4;
+        e->h_addr_list = ad;
+        PostMessage(h, m, t, MAKELONG((int)(p - buf), 0));
+        logf("  posted size=%d", (int)(p - buf));
+    } else if (name && !lstrcmp(name, "nohost")) {
+        PostMessage(h, m, t, MAKELONG(0, 11001));
+        logf("  posted error 11001");
+    }
+    return t;
 }
 
 HANDLE FAR PASCAL __loadds WSAAsyncGetProtoByNumber(HWND h, unsigned m, int n, char FAR *buf, int len)

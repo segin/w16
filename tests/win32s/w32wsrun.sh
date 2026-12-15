@@ -24,6 +24,9 @@ for k in ref own; do
     if [ $k = ref ]; then set -- OWNRUN_REF=1; wd=WINDOWS; else set --; wd=W16; fi
     files=
     [ -n "${W32WSRUN_NOWS:-}" ] || files="-- $root/build/tests/WINSOCK.DLL=$wd/WINSOCK.DLL"
+    # W32WSRUN_ASYNC=1: WINSOCK's asynchronous answers waited for too (3.1's
+    # WSOCK32 ends the program when one comes: w16's alone, then)
+    if [ -n "${W32WSRUN_ASYNC:-}" ]; then : > "$out/W32WS.ASY"; files="$files $out/W32WS.ASY"; fi
     # shellcheck disable=SC2086
     [ -z "${W32WSRUN_NOWS:-}" ] || set -- "$@" OWNRUN_KEYS="60:ret"
     env "$@" OWNRUN_SECS=${W32WSRUN_SECS:-120} "$root/tests/win32s/ownrun.sh" "$out/$k" "$out/W32WS.EXE" $files \

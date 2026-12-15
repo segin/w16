@@ -288,6 +288,46 @@ void w32wsmain(void)
                                                                                                     "async.w16", buf,
                                                                                                     sizeof buf);
         logf("asyncgethostbyname %d", t != 0);
+        {
+            /* its answer: the message, and the hostent in the buffer
+               (pointers as offsets into it) */
+            /* (only with C:\W32WS.ASY: 3.1's WSOCK32 ends the program
+               when WINSOCK's answer comes, so the comparison leaves it out) */
+            static const char *const names[2] = { "async.w16", "nohost" };
+            int k;
+            for (k = 0; k < 2 && GetFileAttributesA("C:\\W32WS.ASY") != 0xFFFFFFFF; k++) {
+                MSG m;
+                DWORD start = GetTickCount();
+                int got = 0;
+                if (k)
+                    t = CALL(HANDLE, "WSAAsyncGetHostByName", (HWND, UINT, const char *, char *, int))(hw, WM_USER + 6,
+                                                                                                         names[k], buf,
+                                                                                                         sizeof buf);
+                while (GetTickCount() - start < 5000 && !got)
+                    if (PeekMessageA(&m, NULL, 0, 0, PM_REMOVE)) {
+                        if (m.message == WM_USER + 6) {
+                            logf("async %s msg wp=%s lp=%08lX", names[k], m.wParam == (WPARAM)t ? "task" : "other",
+                                 m.lParam);
+                            got = 1;
+                        } else
+                            DispatchMessageA(&m);
+                    }
+                if (!got)
+                    logf("async %s no message", names[k]);
+                else if (!HIWORD(m.lParam)) {
+                    struct xhostent *h = (struct xhostent *)buf;
+                    logf("  name=%ld [%s] type=%d len=%d aliases=%ld addrs=%ld", (long)(h->h_name - buf),
+                         h->h_name, h->h_addrtype, h->h_length, (long)((char *)h->h_aliases - buf),
+                         (long)((char *)h->h_addr_list - buf));
+                    logf("  alias0=%d addr0=%ld %08lX addr1=%d", h->h_aliases[0] != 0,
+                         (long)(h->h_addr_list[0] - buf), *(unsigned long *)h->h_addr_list[0],
+                         h->h_addr_list[1] != 0);
+                }
+            }
+            t = CALL(HANDLE, "WSAAsyncGetHostByName", (HWND, UINT, const char *, char *, int))(hw, WM_USER + 6,
+                                                                                                 "cancel.w16", buf,
+                                                                                                 sizeof buf);
+        }
         logf("cancelasync %d", CALL(int, "WSACancelAsyncRequest", (HANDLE))(t));
     }
     logf("shutdown %d", CALL(int, "shutdown", (XSOCKET, int))(s, 2));
