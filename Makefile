@@ -4314,7 +4314,7 @@ $(DOS)/PBRUSH.DLL: $(PBVOBJS) shell/pbrush/pbrushv.lnk tools/nemark.py
 	    option map=$(B)/pbrush/pbrushv.map file { $(PBVOBJS) }
 	python3 tools/nemark.py $@ 3.00
 # ---- shell: PBRUSH.EXE (shell/pbrush; ARCHITECTURE.md 15), w16's Paintbrush
-PB_NAMES := main tools canvas file cutout text view dialogs
+PB_NAMES := main tools canvas file cutout text view dialogs print
 SHELL_PB := $(B)/shell/start.o $(B)/shell/write/i4.o $(PB_NAMES:%=$(B)/shell/pbrush/%.o)
 PB_HDRS  := shell/pbrush/pbrush.h
 shell: $(DOS)/PBRUSH.EXE

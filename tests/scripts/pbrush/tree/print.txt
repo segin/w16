@@ -1,0 +1,48 @@
+; tests/pbtree.sh OUT print: w16's Paintbrush printing to w16's PostScript
+; driver on a file (C:\PB.PS): a header and a footer from Page Setup, the
+; picture at 100% (one page), then at 200% (two pages across)
+; ini: windows:device=PostScript Printer,PSCRIPT,C:\PB.PS
+; ini: devices:PostScript Printer=PSCRIPT,C:\PB.PS
+; ini: PrinterPorts:PostScript Printer=PSCRIPT,C:\PB.PS,15,45
+run PBRUSH.EXE
+wait 4000
+; a box, and a red filled ellipse
+mclick 20 214
+mdown 100 80
+mmove 300 250
+mup 300 250
+mclick 218 373
+mclick 49 276
+mdown 200 120
+mmove 400 300
+mup 400 300
+menu f
+char t
+wait 1500
+alt h
+type &f - page &p
+key 09
+type &lw16&rPaintbrush
+wait 500
+snap C:\S1.BMP
+key 0D
+wait 800
+menu f
+char p
+wait 1500
+snap C:\S2.BMP
+key 0D
+wait 15000
+snap C:\S3.BMP
+menu f
+char p
+wait 1500
+; the scaling (Alt+S), 200
+alt s
+type 200
+key 0D
+wait 20000
+close
+wait 1000
+key 4E
+wait 1500

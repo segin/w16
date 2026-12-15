@@ -406,8 +406,7 @@ static void command(UINT id)
         break;
     case CMD_PRINT: case CMD_PAGESETUP:
     case CMD_PRINTSETUP:
-        MessageBox(g_frame, "This command is not available yet in w16's Paintbrush.", "Paintbrush",
-                   MB_OK | MB_ICONINFORMATION);
+        print_command(id);
         break;
     }
 }

@@ -172,3 +172,58 @@ BEGIN
     RTEXT ",", ID_COMMA, 16, 0, 4, 8
     RTEXT "", ID_YPOS, 20, 0, 16, 8
 END
+
+/* Page Setup and Print, laid out as 3.1's (PB3: the places converted to
+   dialog units, the IDs and styles as shown); the printing dialog is
+   w16's own (UNVERIFIED 3.1's). */
+PAGESETUP DIALOG 0, 0, 186, 118
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Page Setup"
+FONT 8, "MS Sans Serif"
+BEGIN
+    CONTROL "Margins", -1, "Button", BS_GROUPBOX, 4, 53, 126, 56
+    CONTROL "&Top:", 151, "Static", SS_LEFT, 7, 71, 18, 10
+    EDITTEXT 126, 27, 69, 32, 12, ES_LEFT | WS_TABSTOP
+    CONTROL "&Bottom:", 152, "Static", SS_LEFT, 63, 71, 28, 10
+    EDITTEXT 138, 93, 69, 32, 12, ES_LEFT | WS_TABSTOP
+    CONTROL "&Left:", 153, "Static", SS_LEFT, 7, 93, 20, 10
+    EDITTEXT 127, 27, 90, 32, 12, ES_LEFT | WS_TABSTOP
+    CONTROL "&Right:", 154, "Static", SS_LEFT, 63, 93, 28, 9
+    EDITTEXT 139, 93, 90, 32, 12, ES_LEFT | WS_TABSTOP
+    CONTROL "OK", IDOK, "Button", BS_DEFPUSHBUTTON | WS_TABSTOP, 135, 5, 46, 16
+    CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP, 135, 26, 46, 16
+    CONTROL "&Header:", 155, "Static", SS_LEFT, 4, 13, 32, 11
+    EDITTEXT 203, 39, 10, 50, 12, ES_LEFT | ES_AUTOHSCROLL | WS_TABSTOP
+    CONTROL "&Footer:", 156, "Static", SS_LEFT, 4, 32, 28, 10
+    EDITTEXT 204, 39, 31, 50, 12, ES_LEFT | ES_AUTOHSCROLL | WS_TABSTOP
+END
+
+PRINTDLG DIALOG 0, 0, 181, 101
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Print"
+FONT 8, "MS Sans Serif"
+BEGIN
+    LTEXT "&Number of copies:", -1, 7, 66, 67, 12
+    EDITTEXT 128, 75, 66, 20, 12, ES_LEFT | WS_TABSTOP
+    LTEXT "&Scaling:", -1, 107, 66, 36, 12
+    EDITTEXT 209, 144, 66, 25, 12, ES_LEFT | WS_TABSTOP
+    CONTROL "%", -1, "Static", SS_LEFT, 172, 66, 6, 12
+    CONTROL "&Use Printer Resolution", 205, "Button", BS_AUTOCHECKBOX | WS_TABSTOP | WS_GROUP, 7, 83, 91, 12
+    GROUPBOX "Quality", -1, 7, 7, 51, 51, WS_GROUP
+    CONTROL "&Draft", 129, "Button", BS_RADIOBUTTON, 13, 23, 40, 12
+    CONTROL "&Proof", 130, "Button", BS_RADIOBUTTON | WS_TABSTOP, 13, 40, 40, 12
+    GROUPBOX "Window", -1, 67, 7, 51, 51, WS_GROUP
+    CONTROL "&Whole", 131, "Button", BS_RADIOBUTTON | WS_TABSTOP, 73, 23, 40, 12
+    CONTROL "Pa&rtial", 132, "Button", BS_RADIOBUTTON, 73, 40, 40, 12
+    DEFPUSHBUTTON "OK", IDOK, 131, 5, 46, 16, WS_GROUP
+    PUSHBUTTON "Cancel", IDCANCEL, 131, 26, 46, 16, WS_GROUP
+END
+
+PRINTING DIALOG 0, 0, 140, 50
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE
+CAPTION "Paintbrush"
+FONT 8, "MS Sans Serif"
+BEGIN
+    CTEXT "Now printing the picture.", -1, 4, 8, 132, 10
+    DEFPUSHBUTTON "Cancel", IDCANCEL, 47, 28, 46, 16
+END

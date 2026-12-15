@@ -171,6 +171,9 @@ void view_picture(void);
 void view_cursorpos_toggle(void);
 void view_cursorpos(int x, int y);
 
+/* print.c */
+void print_command(UINT id);
+
 /* dialogs.c */
 void options_command(UINT id, BOOL (*ask_save)(void));
 void pb_default_size(int *w, int *h);

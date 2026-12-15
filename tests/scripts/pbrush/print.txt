@@ -1,0 +1,24 @@
+; PB3: Windows 3.1's Paintbrush's Page Setup and Print dialogs dumped
+; ini: windows:device=PostScript Printer,PSCRIPT,C:\PBOUT.PS
+; ini: devices:PostScript Printer=PSCRIPT,C:\PBOUT.PS
+; ini: PrinterPorts:PostScript Printer=PSCRIPT,C:\PBOUT.PS,15,45
+run PBRUSH.EXE
+wait 4000
+menu f
+char t
+wait 1500
+dump
+snap C:\D1.BMP
+key 1B
+wait 800
+menu f
+wait 1000
+snap C:\M1.BMP
+char p
+wait 6000
+dump
+snap C:\D2.BMP
+key 1B
+wait 800
+close
+wait 1500
