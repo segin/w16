@@ -4,8 +4,8 @@
  *        and the palette (pbColor).
  *
  * pbTool: two columns of nine cells (3.1's grid, PB1: 57 by 278), the
- * chosen tool's cell shown inverted; the pictures are w16's own, drawn
- * here. pbSize: the eight widths as lines, an arrow at the chosen one.
+ * chosen tool's cell shown inverted; the pictures are w16's own pixel art
+ * (tools/mkpbtools.py, the PBTOOLS bitmap). pbSize: the eight widths as lines, an arrow at the chosen one.
  * pbColor: at the left the background colour with the foreground colour
  * inside it; then the 28 colours in two rows; the left button picks the
  * foreground, the right the background.
@@ -17,8 +17,11 @@
 
 /* ---- the toolbox ---- */
 
+/** The pictures: PBTOOLS, 18 cells of 24 by 24 (tools/mkpbtools.py). */
+static HBITMAP pictures;
+
 /**
- * @brief Draws a tool's picture (w16's own) in a cell.
+ * @brief Draws a tool's picture (w16's own art) centred in its cell.
  * @param dc the DC
  * @param t  the tool
  * @param x  the cell's left
@@ -26,99 +29,17 @@
  */
 static void tool_picture(HDC dc, int t, int x, int y)
 {
-    HPEN pen = CreatePen(PS_SOLID, 1, RGB(0, 0, 0)), op = SelectObject(dc, pen);
-    HBRUSH fill = CreateSolidBrush(RGB(0, 128, 128)), ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
-    int cx = x + TOOL_W / 2, cy = y + TOOL_H / 2, i;
-    switch (t) {
-    case T_SCISSORS:
-    case T_PICK: {
-        /* a dashed frame; the scissors' a free outline inside it */
-        HPEN dash = CreatePen(PS_DOT, 1, RGB(0, 0, 0));
-        SelectObject(dc, dash);
-        if (t == T_PICK)
-            Rectangle(dc, x + 6, y + 7, x + 22, y + 24);
-        else {
-            MoveTo(dc, x + 7, y + 20);
-            LineTo(dc, x + 10, y + 8);
-            LineTo(dc, x + 20, y + 11);
-            LineTo(dc, x + 17, y + 23);
-            LineTo(dc, x + 7, y + 20);
-        }
-        SelectObject(dc, pen);
-        DeleteObject(dash);
-        break;
-    }
-    case T_AIRBRUSH:
-        Rectangle(dc, x + 6, y + 13, x + 12, y + 25);
-        for (i = 0; i < 9; i++)
-            SetPixel(dc, x + 15 + (i * 5) % 8, y + 6 + (i * 3) % 8, RGB(0, 0, 0));
-        break;
-    case T_TEXT: {
-        SetBkMode(dc, TRANSPARENT);
-        TextOut(dc, x + 4, y + 8, "Ab", 2);
-        break;
-    }
-    case T_COLORERASER:
-    case T_ERASER: {
-        HBRUSH r = CreateSolidBrush(t == T_COLORERASER ? RGB(255, 0, 0) : RGB(255, 255, 255));
-        SelectObject(dc, r);
-        Rectangle(dc, x + 6, y + 9, x + 22, y + 22);
-        SelectObject(dc, ob);
-        DeleteObject(r);
-        if (t == T_COLORERASER) {
-            MoveTo(dc, x + 6, y + 15);
-            LineTo(dc, x + 22, y + 15);
-        }
-        break;
-    }
-    case T_ROLLER:
-        Rectangle(dc, x + 5, y + 7, x + 21, y + 13);
-        MoveTo(dc, x + 13, y + 13);
-        LineTo(dc, x + 13, y + 24);
-        SelectObject(dc, fill);
-        Rectangle(dc, x + 4, y + 23, x + 24, y + 26);
-        break;
-    case T_BRUSH:
-        MoveTo(dc, x + 20, y + 5);
-        LineTo(dc, x + 11, y + 17);
-        SelectObject(dc, fill);
-        Ellipse(dc, x + 6, y + 16, x + 14, y + 25);
-        break;
-    case T_CURVE:
-        Arc(dc, x + 5, y + 6, x + 23, y + 26, x + 23, y + 16, x + 5, y + 16);
-        break;
-    case T_LINE:
-        MoveTo(dc, x + 6, y + 24);
-        LineTo(dc, x + 22, y + 7);
-        break;
-    case T_FBOX:
-    case T_FRBOX:
-    case T_FELLIPSE:
-    case T_FPOLYGON:
-        SelectObject(dc, fill);
-        /* fall through */
-    default:
-        if (t == T_BOX || t == T_FBOX)
-            Rectangle(dc, x + 6, y + 8, x + 22, y + 23);
-        else if (t == T_RBOX || t == T_FRBOX)
-            RoundRect(dc, x + 6, y + 8, x + 22, y + 23, 6, 6);
-        else if (t == T_ELLIPSE || t == T_FELLIPSE)
-            Ellipse(dc, x + 5, y + 7, x + 23, y + 24);
-        else if (t == T_POLYGON || t == T_FPOLYGON) {
-            POINT p[4];
-            p[0].x = x + 6; p[0].y = y + 7;
-            p[1].x = x + 22; p[1].y = y + 13;
-            p[2].x = x + 18; p[2].y = y + 24;
-            p[3].x = x + 7; p[3].y = y + 20;
-            Polygon(dc, p, 4);
-        }
-        break;
-    }
-    (void)cx, (void)cy;
-    SelectObject(dc, op);
-    SelectObject(dc, ob);
-    DeleteObject(pen);
-    DeleteObject(fill);
+    HDC md;
+    HBITMAP old;
+    if (!pictures)
+        pictures = LoadBitmap(g_inst, "PBTOOLS");
+    if (!pictures)
+        return;
+    md = CreateCompatibleDC(dc);
+    old = SelectObject(md, pictures);
+    BitBlt(dc, x + (TOOL_W - 24) / 2, y + (TOOL_H - 1 - 24) / 2, 24, 24, md, t * 24, 0, SRCCOPY);
+    SelectObject(md, old);
+    DeleteDC(md);
 }
 
 /**

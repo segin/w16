@@ -65,6 +65,7 @@ void canvas_scrollbars(void)
  */
 void canvas_cancel(void)
 {
+    cut_commit();
     if (npoly && g_canundo) {
         BitBlt(g_imgdc, 0, 0, g_imgw, g_imgh, g_undodc, 0, 0, SRCCOPY);
         InvalidateRect(g_paint, NULL, FALSE);
@@ -314,6 +315,7 @@ LRESULT CALLBACK _export paint_proc(HWND h, UINT m, WPARAM w, LPARAM l)
             SetRect(&r, 0, g_imgh - oy, c.right, c.bottom);
             FillRect(dc, &r, GetStockObject(GRAY_BRUSH));
         }
+        cut_paint(dc, ox, oy);
         EndPaint(h, &ps);
         return 0;
     }
@@ -345,6 +347,11 @@ LRESULT CALLBACK _export paint_proc(HWND h, UINT m, WPARAM w, LPARAM l)
     }
     case WM_LBUTTONDOWN:
     case WM_RBUTTONDOWN:
+        if ((g_tool_cur == T_PICK || g_tool_cur == T_SCISSORS) &&
+            cut_mouse(m, p, m == WM_RBUTTONDOWN)) {
+            SetCapture(h);
+            return 0;
+        }
         if (p.x >= g_imgw || p.y >= g_imgh)
             return 0;
         right = m == WM_RBUTTONDOWN;
@@ -374,8 +381,7 @@ LRESULT CALLBACK _export paint_proc(HWND h, UINT m, WPARAM w, LPARAM l)
             InvalidateRect(h, NULL, FALSE);
             return 0;
         }
-        if (g_tool_cur == T_SCISSORS || g_tool_cur == T_PICK || g_tool_cur == T_TEXT ||
-            g_tool_cur == T_CURVE)
+        if (g_tool_cur == T_TEXT || g_tool_cur == T_CURVE)
             return 0;                   /* (later stages) */
         pb_undo_save();
         SetCapture(h);
@@ -402,6 +408,8 @@ LRESULT CALLBACK _export paint_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         }
         return 0;
     case WM_MOUSEMOVE:
+        if ((g_tool_cur == T_PICK || g_tool_cur == T_SCISSORS) && cut_mouse(m, p, FALSE))
+            return 0;
         if ((g_tool_cur == T_POLYGON || g_tool_cur == T_FPOLYGON) && npoly) {
             polygon(p, FALSE);
             return 0;
@@ -429,6 +437,10 @@ LRESULT CALLBACK _export paint_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         return 0;
     case WM_LBUTTONUP:
     case WM_RBUTTONUP:
+        if ((g_tool_cur == T_PICK || g_tool_cur == T_SCISSORS) && cut_mouse(m, p, m == WM_RBUTTONUP)) {
+            ReleaseCapture();
+            return 0;
+        }
         if (!down)
             return 0;
         down = FALSE;

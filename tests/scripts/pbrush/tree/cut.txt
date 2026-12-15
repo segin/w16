@@ -1,0 +1,39 @@
+; tests/pbtree.sh OUT cut: w16's Paintbrush's cutouts: a filled ellipse
+; picked with the rectangle cutout, dragged, then flipped (Pick menu)
+run PBRUSH.EXE
+wait 4000
+; the filled box (row 5, right), red
+mclick 218 373
+mclick 49 214
+mdown 100 80
+mmove 180 140
+mup 180 140
+; a black line across it
+mclick 135 389
+mclick 49 183
+mdown 90 70
+mmove 200 150
+mup 200 150
+; the rectangular cutout (row 0, right) around them
+mclick 49 59
+mdown 85 65
+mmove 210 160
+mup 210 160
+wait 500
+snap C:\S1.BMP
+; drag it to the right (left button: transparent)
+mdown 140 110
+mmove 300 120
+mmove 380 130
+mup 380 130
+wait 500
+snap C:\S2.BMP
+; Pick > Flip Horizontal
+menu p
+char h
+wait 1000
+snap C:\S3.BMP
+close
+wait 1000
+key 4E
+wait 1500

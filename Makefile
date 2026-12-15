@@ -4314,7 +4314,7 @@ $(DOS)/PBRUSH.DLL: $(PBVOBJS) shell/pbrush/pbrushv.lnk tools/nemark.py
 	    option map=$(B)/pbrush/pbrushv.map file { $(PBVOBJS) }
 	python3 tools/nemark.py $@ 3.00
 # ---- shell: PBRUSH.EXE (shell/pbrush; ARCHITECTURE.md 15), w16's Paintbrush
-PB_NAMES := main tools canvas file
+PB_NAMES := main tools canvas file cutout
 SHELL_PB := $(B)/shell/start.o $(B)/shell/write/i4.o $(PB_NAMES:%=$(B)/shell/pbrush/%.o)
 PB_HDRS  := shell/pbrush/pbrush.h
 shell: $(DOS)/PBRUSH.EXE
@@ -4325,7 +4325,10 @@ $(B)/shell/pbrush/%.o: shell/pbrush/%.c $(PB_HDRS)
 $(B)/shell/res/pbrush.ico: tools/mkpbicon.py tools/mkicons.py
 	@mkdir -p $(@D)
 	python3 tools/mkpbicon.py $@
-$(B)/shell/pbrush/pbrush.res: shell/pbrush/pbrush.rc $(PB_HDRS) $(B)/shell/res/pbrush.ico
+$(B)/shell/res/pbtools.bmp: tools/mkpbtools.py
+	@mkdir -p $(@D)
+	python3 tools/mkpbtools.py $@
+$(B)/shell/pbrush/pbrush.res: shell/pbrush/pbrush.rc $(PB_HDRS) $(B)/shell/res/pbrush.ico $(B)/shell/res/pbtools.bmp
 	@mkdir -p $(@D)
 	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/pbrush -i=$(B)/shell/res -fo=$@ $<
 $(DOS)/PBRUSH.EXE: $(SHELL_PB) $(B)/shell/pbrush/pbrush.res shell/pbrush/pbrush.lnk tools/nemark.py

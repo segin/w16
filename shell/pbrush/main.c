@@ -342,13 +342,17 @@ static void command(UINT id)
     case CMD_HELPSEARCH:
         WinHelp(g_frame, "PBRUSH.HLP", HELP_PARTIALKEY, (DWORD)(LPSTR)"");
         break;
+    case CMD_CUT: case CMD_COPY: case CMD_PASTE: case CMD_COPYTO: case CMD_PASTEFROM:
+    case CMD_FLIPH: case CMD_FLIPV: case CMD_INVERSE: case CMD_SHRINKGROW: case CMD_TILT:
+    case CMD_CLEAR:
+        cut_command(id);
+        break;
     case CMD_REGULAR: case CMD_BOLD: case CMD_ITALIC: case CMD_UNDERLINE:
     case CMD_OUTLINE: case CMD_SHADOW: case CMD_FONTS:
     case CMD_ZOOMIN: case CMD_ZOOMOUT: case CMD_VIEWPIC: case CMD_CURSORPOS:
     case CMD_ATTRIBS: case CMD_BRUSHES: case CMD_EDITCOLORS: case CMD_GETCOLORS:
     case CMD_SAVECOLORS: case CMD_OMITPIC: case CMD_PRINT: case CMD_PAGESETUP:
-    case CMD_PRINTSETUP: case CMD_CUT: case CMD_COPY: case CMD_PASTE:
-    case CMD_COPYTO: case CMD_PASTEFROM:
+    case CMD_PRINTSETUP:
         MessageBox(g_frame, "This command is not available yet in w16's Paintbrush.", "Paintbrush",
                    MB_OK | MB_ICONINFORMATION);
         break;
@@ -378,6 +382,14 @@ LRESULT CALLBACK _export frame_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         return 0;
     case WM_INITMENUPOPUP:
         EnableMenuItem((HMENU)w, CMD_UNDO, MF_BYCOMMAND | (g_canundo ? MF_ENABLED : MF_GRAYED));
+        {
+            UINT on = cut_active() ? MF_ENABLED : MF_GRAYED;
+            EnableMenuItem((HMENU)w, CMD_CUT, MF_BYCOMMAND | on);
+            EnableMenuItem((HMENU)w, CMD_COPY, MF_BYCOMMAND | on);
+            EnableMenuItem((HMENU)w, CMD_COPYTO, MF_BYCOMMAND | on);
+            EnableMenuItem((HMENU)w, CMD_PASTE, MF_BYCOMMAND |
+                           (IsClipboardFormatAvailable(CF_BITMAP) ? MF_ENABLED : MF_GRAYED));
+        }
         return 0;
     case WM_COMMAND:
         command(w);

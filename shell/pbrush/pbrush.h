@@ -122,5 +122,15 @@ void canvas_cancel(void);
 /* file.c */
 BOOL file_load(LPCSTR path);
 BOOL file_save(LPCSTR path);
+HBITMAP file_load_bitmap(LPCSTR path, int *w, int *h);
+BOOL file_save_bitmap(LPCSTR path, HDC dc, HBITMAP bm, int w, int h);
+
+/* cutout.c */
+BOOL cut_active(void);
+void cut_paint(HDC dc, int ox, int oy);
+BOOL cut_mouse(UINT msg, POINT p, BOOL right);
+void cut_commit(void);
+void cut_command(UINT id);
+void cut_paste_bitmap(HBITMAP bm, int w, int h, int x, int y);
 
 #endif

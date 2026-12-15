@@ -5,6 +5,7 @@
 #include "pbrush.h"
 
 PBRUSH ICON pbrush.ico
+PBTOOLS BITMAP pbtools.bmp
 
 PBRUSH2 MENU
 BEGIN
