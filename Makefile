@@ -5086,7 +5086,7 @@ $(DOS)/WSOCK32.DLL: $(WSOBJS) win32s/wsock32/wsock32.lnk
 	    option map=$(B)/win32s/wsock32/wsock32.map file { $(WSOBJS) }
 # RICHED32.DLL: w16's RICHEDIT class (RichEdit 1.0) for its own Win32s (win32s/riched32/)
 REOBJS := $(B)/win32s/riched32/re.o $(B)/win32s/riched32/doc.o $(B)/win32s/riched32/layout.o \
-          $(B)/win32s/riched32/rtf.o
+          $(B)/win32s/riched32/rtf.o $(B)/win32s/riched32/ole.o
 riched32: $(DOS)/RICHED32.DLL
 .PHONY: riched32
 $(B)/win32s/riched32/%.o: win32s/riched32/%.c win32s/riched32/re.h

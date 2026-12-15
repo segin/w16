@@ -94,6 +94,8 @@ typedef struct {
     EDITWORDBREAKPROCA wbproc;
     LPVOID olecb;
     int dragmode;                       /**< 0 characters, 1 words */
+    FORMATRANGE band;                   /**< the last EM_FORMATRANGE that only measured (EM_DISPLAYBAND's) */
+    BOOL hasband;
 } RE;
 
 /* doc.c */
@@ -143,6 +145,9 @@ LONG rtf_write(RE *e, EDITSTREAM *es, LONG a, LONG b, BOOL sel);
 LONG text_write(RE *e, EDITSTREAM *es, LONG a, LONG b);
 HGLOBAL rtf_to_global(RE *e, LONG a, LONG b);
 LONG rtf_from_string(RE *e, const char *s, LONG a, LONG b);
+
+/* ole.c */
+void *re_ole_new(RE *e);
 
 /* re.c */
 void re_notify_change(RE *e, BOOL selchange);

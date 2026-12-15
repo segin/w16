@@ -4,7 +4,8 @@
 # 16-bit OLE 2 from the reference install (OWNRUN_OLE2) and SHARE; each
 # run's C:\W32OD.LOG and screen kept, the logs compared.
 #   usage: tests/win32s/w32odrun.sh OUTDIR [ref|own]   (default both)
-# W32ODRUN_SECS: each run's time (default 120).
+# W32ODRUN_SECS: each run's time (default 120). W32ODRUN_SHOW=N: dialog N
+# left up for the screen (1 Insert Object, 2 Change Icon, 3 Convert, ...).
 set -eu
 unset DISPLAY WAYLAND_DISPLAY
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -20,6 +21,8 @@ PATH=$W/binl64:$PATH WATCOM=$W wlink option quiet system nt_win runtime windows=
 for k in ref own; do
     [ "$which" = both ] || [ "$which" = $k ] || continue
     if [ $k = ref ]; then set -- OWNRUN_REF=1 OWNRUN_W16FONTS=1; else set --; fi
+    # W32ODRUN_SHOW=N: that dialog left up for the screen ([w32od] show=)
+    [ -z "${W32ODRUN_SHOW:-}" ] || set -- "$@" OWNRUN_WININI="w32od:show=$W32ODRUN_SHOW"
     env "$@" OWNRUN_OLE2=1 OWNRUN_SHARE=1 OWNRUN_SECS=${W32ODRUN_SECS:-120} \
         "$root/tests/win32s/ownrun.sh" "$out/$k" "$out/W32OD.EXE" > "$out/$k.txt" 2>&1 || true
 done

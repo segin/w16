@@ -279,6 +279,13 @@ static void key(RE *e, UINT vk)
             y -= vis;
         else
             y += vis;
+        if ((vk == VK_PRIOR || vk == VK_NEXT) && e->dochigh <= vis) {
+            /* nothing to scroll: the text's start or end (W32RE on 3.1) */
+            c = vk == VK_PRIOR ? 0 : doc_textlen(e);
+            re_set_sel(e, shift ? e->anchor : c, c, TRUE);
+            e->caretx = -1;
+            return;
+        }
         if (vk == VK_PRIOR || vk == VK_NEXT) {
             int old = e->yoff;
             e->yoff += vk == VK_PRIOR ? -vis : vis;
@@ -326,6 +333,37 @@ static void key(RE *e, UINT vk)
         else if (shift)
             paste(e, 0);
         break;
+    case VK_BACK:
+        if (e->readonly)
+            break;
+        if (e->selmin == e->selmax) {
+            if (!e->selmin)
+                break;
+            e->selmin = e->selmin >= 2 && e->txt[e->selmin - 1] == '\n' ? e->selmin - 2 : e->selmin - 1;
+            e->anchor = e->selmin;
+        }
+        replace_sel(e, "", 0, TRUE, FALSE);
+        break;
+    case 'C':
+    case 'V':
+    case 'X':
+    case 'Z':
+        if (!ctrl)
+            return;
+        if (vk == 'C')
+            copy(e);
+        else if (vk == 'V')
+            paste(e, 0);
+        else if (vk == 'X') {
+            if (!e->readonly) {
+                copy(e);
+                replace_sel(e, "", 0, TRUE, FALSE);
+            }
+        } else if (!e->readonly && doc_undo(e)) {
+            changed(e);
+            re_notify_change(e, TRUE);
+        }
+        break;
     default:
         return;
     }
@@ -335,36 +373,9 @@ static void key(RE *e, UINT vk)
 static void chr(RE *e, UINT ch)
 {
     char c = (char)ch;
+    /* (control characters as characters are nothing, Enter and Tab but:
+       Backspace and Ctrl+C, V, X, Z are keys, W32RE on 3.1) */
     switch (ch) {
-    case 3:
-        copy(e);
-        return;
-    case 22:
-        paste(e, 0);
-        return;
-    case 24:
-        if (!e->readonly) {
-            copy(e);
-            replace_sel(e, "", 0, TRUE, FALSE);
-        }
-        return;
-    case 26:
-        if (!e->readonly && doc_undo(e)) {
-            changed(e);
-            re_notify_change(e, TRUE);
-        }
-        return;
-    case 8:
-        if (e->readonly)
-            return;
-        if (e->selmin == e->selmax) {
-            if (!e->selmin)
-                return;
-            e->selmin = e->selmin >= 2 && e->txt[e->selmin - 1] == '\n' ? e->selmin - 2 : e->selmin - 1;
-            e->anchor = e->selmin;
-        }
-        replace_sel(e, "", 0, TRUE, FALSE);
-        return;
     case 13:
         if (e->readonly || !(e->style & ES_MULTILINE))
             return;
@@ -543,9 +554,35 @@ static LRESULT CALLBACK re_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         break;
     case WM_LBUTTONDOWN: {
         LONG cp;
+        RECT cl;
+        POINT pt;
+        /* (a click outside the client area is nothing: W32RE on 3.1) */
+        GetClientRect(h, &cl);
+        pt.x = (short)LOWORD(l);
+        pt.y = (short)HIWORD(l);
+        if (!PtInRect(&cl, pt))
+            return 0;
         if (GetFocus() != h)
             SetFocus(h);
         cp = re_cp_at(e, (short)LOWORD(l), (short)HIWORD(l));
+        if ((w & MK_SHIFT) && e->dragmode == 1 && cp > e->anchor) {
+            /* after a double-click, Shift extends by words: to the end of
+               the run at cp, and a paragraph mark it reaches with it, CR
+               and LF (W32RE on 3.1: at the document's own mark, past it) */
+            LONG z = cp;
+            if (z < e->len && e->txt[z] != '\r') {
+                int sp = e->txt[z] == ' ' || e->txt[z] == '\t';
+                while (z < e->len && e->txt[z] != '\r' && ((e->txt[z] == ' ' || e->txt[z] == '\t') == sp))
+                    z++;
+            }
+            if (z < e->len && e->txt[z] == '\r')
+                z += 2;
+            re_set_sel(e, e->anchor, z, TRUE);
+            SetCapture(h);
+            e->capture = TRUE;
+            e->caretx = -1;
+            return 0;
+        }
         re_set_sel(e, (w & MK_SHIFT) ? e->anchor : cp, cp, TRUE);
         SetCapture(h);
         e->capture = TRUE;
@@ -555,9 +592,15 @@ static LRESULT CALLBACK re_proc(HWND h, UINT m, WPARAM w, LPARAM l)
     }
     case WM_LBUTTONDBLCLK: {
         LONG cp = re_cp_at(e, (short)LOWORD(l), (short)HIWORD(l)), a, b;
-        a = doc_wordbreak(e, WB_MOVEWORDLEFT, cp + 1 <= e->len ? cp + 1 : cp);
-        b = doc_wordbreak(e, WB_MOVEWORDRIGHT, a);
-        if (b > doc_textlen(e))
+        if (cp < e->len && e->txt[cp] == '\r') {
+            /* past a line's end: its paragraph mark (W32RE on 3.1) */
+            a = cp;
+            b = cp + 2;
+        } else {
+            a = doc_wordbreak(e, WB_MOVEWORDLEFT, cp + 1 <= e->len ? cp + 1 : cp);
+            b = doc_wordbreak(e, WB_MOVEWORDRIGHT, a);
+        }
+        if (b > doc_textlen(e) && e->txt[a] != '\r')
             b = doc_textlen(e);
         re_set_sel(e, a, b, TRUE);
         SetCapture(h);
@@ -566,7 +609,9 @@ static LRESULT CALLBACK re_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         return 0;
     }
     case WM_MOUSEMOVE:
-        if (e->capture) {
+        /* (a drag while the button is down indeed: a WM_MOUSEMOVE that
+           only says so selects nothing on 3.1, W32RE) */
+        if (e->capture && GetKeyState(VK_LBUTTON) < 0) {
             LONG cp = re_cp_at(e, (short)LOWORD(l), (short)HIWORD(l));
             if (e->dragmode && cp > e->anchor)
                 cp = doc_wordbreak(e, WB_MOVEWORDRIGHT, cp);
@@ -1001,21 +1046,35 @@ static LRESULT CALLBACK re_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         request_resize(e);
         return 0;
     case EM_FORMATRANGE:
-        if (!l)
+        if (!l) {
+            e->hasband = FALSE;
             return 0;
+        }
+        if (!w) {
+            /* (kept for EM_DISPLAYBAND: the range as given) */
+            e->band = *(FORMATRANGE *)l;
+            e->hasband = TRUE;
+        }
         return re_format_range(e, (FORMATRANGE *)l, w != 0);
     case EM_DISPLAYBAND:
-        return FALSE;
+        /* TRUE with nothing drawn (W32RE on 3.1: the band of a measuring
+           EM_FORMATRANGE, a memory DC, left blank) */
+        return e->hasband && l;
     case EM_SETTARGETDEVICE:
         e->targetwidth = (LONG)l;
         e->dirty = TRUE;
         changed(e);
         return TRUE;
     case EM_GETOLEINTERFACE:
-        if (l)
-            *(LPVOID *)l = NULL;
-        return FALSE;
+        /* (3.1's has one: W32RE, no objects, no links) */
+        if (!l)
+            return FALSE;
+        *(LPVOID *)l = re_ole_new(e);
+        return *(LPVOID *)l != NULL;
     case EM_SETOLECALLBACK:
+        /* (none refused: W32RE on 3.1) */
+        if (!l)
+            return FALSE;
         e->olecb = (LPVOID)l;
         return TRUE;
     }

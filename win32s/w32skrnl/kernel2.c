@@ -1869,6 +1869,23 @@ static void sk_sections(const u8 *k, const u8 **sec, u32 *len)
     }
 }
 
+/* Japanese half-width kana (code page 932's A6h-DDh): the vowel kana
+   (B1h-B5h, a i u e o) each sounds in, for a long-vowel mark after it; 0
+   for none (ﾝ) */
+static u8 kana_vowel(u32 c)
+{
+    static const char v[] = "oaiueoauoua" "aiueoaiueoaiueoaiueoaiueoaiueoaiueoauoaiueoa";
+    /* A6h ｦ, A7h-ABh ｧｨｩｪｫ, ACh-AEh ｬｭｮ, AFh ｯ, B0h ｰ; B1h-DCh the rows; DDh ﾝ */
+    if (c >= 0xA6 && c <= 0xAF)
+        return (u8)(0xB1 + (v[c - 0xA6] == 'a' ? 0 : v[c - 0xA6] == 'i' ? 1 : v[c - 0xA6] == 'u' ? 2
+                                                    : v[c - 0xA6] == 'e' ? 3 : 4));
+    if (c >= 0xB1 && c <= 0xDC) {
+        char x = v[11 + (c - 0xB1)];
+        return (u8)(0xB1 + (x == 'a' ? 0 : x == 'i' ? 1 : x == 'u' ? 2 : x == 'e' ? 3 : 4));
+    }
+    return 0;
+}
+
 /* the sort key of s (n characters) in lcid with flags (SORT_STRINGSORT,
    NORM_IGNORECASE, NORM_IGNORENONSPACE, NORM_IGNORESYMBOLS) into out (cap
    bytes); its length */
@@ -1878,6 +1895,9 @@ static u32 sortkey(u32 lcid, u32 flags, const u8 *s, u32 n, u8 *out, u32 cap)
     u8 *m = (u8 *)HeapAlloc(GetProcessHeap(), 0, n * 40 + 48), *d = m + n * 8 + 8, *c = d + n * 4 + 4,
        *sp = c + n * 4 + 4, *ex = sp + n * 8 + 8;
     u32 nm = 0, nd = 0, nc = 0, nsp = 0, nex = 0, i = 0, o = 0, k;
+    /* Japanese (W32NS on 3.1): the kana's units, the long-vowel marks' places */
+    u32 nkana = 0, units = 0, prevkana = 0, nsmall = 0;
+    u8 small[64];                       /* each kana's: C4h a small one, else 2 */
     if (!m)
         return 0;
     lcid = lc_resolve(lcid);
@@ -1920,6 +1940,31 @@ static u32 sortkey(u32 lcid, u32 flags, const u8 *s, u32 n, u8 *out, u32 cap)
                 i++;
                 continue;
             }
+            if (lcid == 0x411 && prevkana && (s[i] == 0xDE || s[i] == 0xDF)) {
+                /* a voiced mark: the kana before it voiced (03, 04) */
+                if (nd)
+                    d[nd - 1] = s[i] == 0xDE ? 3 : 4;
+                i++;
+                continue;
+            }
+            if (lcid == 0x411 && prevkana && s[i] == 0xB0) {
+                /* a long-vowel mark: the vowel of the kana before it, and
+                   its place among the extra weights (its unit + 2, 05) */
+                const u8 *vk = sk_char(lcid, prevkana, ss);
+                sk_sections(vk, sec, len);
+                for (k = 0; k < len[0]; k++)
+                    m[nm++] = sec[0][k];
+                d[nd++] = 2;
+                c[nc++] = 2;
+                ex[nex++] = (u8)(units + 2);
+                ex[nex++] = 5;
+                units++;
+                if (nkana < 64)
+                    small[nkana] = 2;
+                nkana++;
+                i++;
+                continue;
+            }
             key = sk_char(lcid, s[i], ss);
         }
         sk_sections(key, sec, len);
@@ -1942,10 +1987,14 @@ static u32 sortkey(u32 lcid, u32 flags, const u8 *s, u32 n, u8 *out, u32 cap)
                 d[nd++] = k < len[1] ? sec[1][k] : 2;
             for (k = 0; k < w || (casew < 0 && k < len[2]); k++)
                 c[nc++] = casew == 0x1A ? 0x1A : casew >= 0 ? (k ? 2 : (u8)casew) : k < len[2] ? sec[2][k] : 2;
-            /* the extra weights (Japanese kana's), in order (UNVERIFIED:
-               how 3.1 joins several characters') */
-            for (k = 0; k < len[3] && nex < n * 16 + 8; k++)
-                ex[nex++] = sec[3][k];
+            /* a kana (it has extra weights): counted, its vowel kept */
+            prevkana = len[3] ? kana_vowel(s[i]) : 0;
+            if (len[3]) {
+                if (nkana < 64)
+                    small[nkana] = (u8)(s[i] >= 0xA7 && s[i] <= 0xAF ? 0xC4 : 2);
+                nkana++;
+            }
+            units++;
         }
         i += kl;
     }
@@ -1964,7 +2013,21 @@ static u32 sortkey(u32 lcid, u32 flags, const u8 *s, u32 n, u8 *out, u32 cap)
     PUT(1);
     for (k = 0; k < nc; k++) PUT(c[k]);
     PUT(1);
-    for (k = 0; k < nex; k++) PUT(ex[k]);
+    if (nkana) {
+        /* the kana's extra weights (W32NS: FF, each long-vowel mark's
+           record, 02, C4 a kana, FF, C4 a kana, FF) */
+        /* (each kana's size first: C4h a small one, trailing 2s dropped) */
+        for (nsmall = nkana < 64 ? nkana : 64; nsmall && small[nsmall - 1] == 2; nsmall--)
+            ;
+        for (k = 0; k < nsmall; k++) PUT(small[k]);
+        PUT(0xFF);
+        for (k = 0; k < nex; k++) PUT(ex[k]);
+        PUT(2);
+        for (k = 0; k < nkana; k++) PUT(0xC4);
+        PUT(0xFF);
+        for (k = 0; k < nkana; k++) PUT(0xC4);
+        PUT(0xFF);
+    }
     PUT(1);
     for (k = 0; k < nsp; k++) PUT(sp[k]);
     PUT(0);

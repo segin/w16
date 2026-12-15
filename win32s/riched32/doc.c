@@ -450,7 +450,10 @@ BOOL doc_undo(RE *e)
     re_free(u.txt);
     re_free(u.cf);
     re_free(u.pf);
-    e->selmin = e->selmax = e->anchor = u.cp + u.n;
+    /* the text put back selected (W32RE on 3.1: an undone Backspace
+       selects its character) */
+    e->selmin = e->anchor = u.cp;
+    e->selmax = u.cp + u.n;
     return TRUE;
 }
 

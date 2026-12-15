@@ -162,6 +162,23 @@ void w32nsmain(void)
         }
         flush();
     }
+    {
+        /* Japanese strings of several characters: half-width katakana, the
+           voiced marks, the long vowel, with Latin letters */
+        static const char *const js[] = { "\xB1\xB2", "\xB1\xB1", "\xB6\xDE", "\xB6\xDF", "\xB1\xB0", "a\xB1",
+                                          "\xB1a", "\xB1\xB2\xB3", "\xCA\xDF\xB0\xC4", "\xB1-\xB2", 0 };
+        int k;
+        for (k = 0; js[k]; k++) {
+            KEY w, t;
+            char x[40];
+            int i, o = 0;
+            key(0x411, js[k], -1, 0, &w);
+            key(0x411, js[k], -1, SORT_STRINGSORT, &t);
+            for (i = 0; js[k][i]; i++)
+                o += wsprintfA(x + o, "%02X", (unsigned char)js[k][i]);
+            line("cy", 0x411, x, &w, &t);
+        }
+    }
     put("W32NS end\r\n");
     flush();
     CloseHandle(out);

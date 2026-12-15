@@ -318,6 +318,19 @@ void w32remain(void)
     line("canundo", (DWORD)msg(EM_CANUNDO, 0, 0));
     line("canpaste", (DWORD)msg(EM_CANPASTE, 0, 0));
     line("font", SendMessageA(re, WM_GETFONT, 0, 0) != 0);
+    {
+        /* the OLE interface: whether there is one, its object count */
+        struct { struct { DWORD (__stdcall *f[16])(void *); } *v; } *ole = 0;
+        DWORD r = (DWORD)msg(EM_GETOLEINTERFACE, 0, (LPARAM)&ole);
+        line("oleinterface", r);
+        line("oleinterface.ptr", ole != 0);
+        if (ole) {
+            line("ole.objectcount", ole->v->f[4](ole));
+            line("ole.linkcount", ole->v->f[5](ole));
+            ole->v->f[2](ole);
+        }
+        line("olecallback", (DWORD)msg(EM_SETOLECALLBACK, 0, 0));
+    }
     msg(EM_GETRECT, 0, (LPARAM)&r);
     wsprintfA(b, "rect %d,%d,%d,%d\r\n", r.left, r.top, r.right, r.bottom);
     put(b);
@@ -479,9 +492,82 @@ void w32remain(void)
         line("formatrange.measure", (DWORD)msg(EM_FORMATRANGE, FALSE, (LPARAM)&fr));
         wsprintfA(b, "formatrange.rc %d,%d,%d,%d\r\n", fr.rc.left, fr.rc.top, fr.rc.right, fr.rc.bottom);
         put(b);
+        {
+            /* EM_DISPLAYBAND: that band drawn on a bitmap, its pixels summed */
+            HBITMAP bm = CreateCompatibleBitmap(dc, 288, 96), ob = SelectObject(mdc, bm);
+            RECT br;
+            DWORD sum = 0, black = 0;
+            int x, y;
+            SetRect(&br, 0, 0, 288, 96);
+            FillRect(mdc, &br, GetStockObject(WHITE_BRUSH));
+            fr.rc.left = fr.rc.top = 0;
+            fr.rc.right = 1440 * 3;
+            fr.rc.bottom = 1440;
+            msg(EM_FORMATRANGE, FALSE, (LPARAM)&fr);
+            line("displayband", (DWORD)msg(EM_DISPLAYBAND, 0, (LPARAM)&br));
+            for (y = 0; y < 96; y++)
+                for (x = 0; x < 288; x++) {
+                    COLORREF c = GetPixel(mdc, x, y);
+                    sum += (c & 0xFFFFFF) * (DWORD)(x + 1) + (DWORD)y;
+                    black += c == 0;
+                }
+            wsprintfA(b, "displayband.pixels black=%lu sum=%08lX\r\n", black, sum);
+            put(b);
+            SelectObject(mdc, ob);
+            DeleteObject(bm);
+        }
         msg(EM_FORMATRANGE, FALSE, 0);
         DeleteDC(mdc);
         ReleaseDC(re, dc);
+    }
+    {
+        /* the keyboard and the mouse, on a second control in a window of
+           its own (outside the compared screen): each key or click sent,
+           then the selection and the text */
+        static const struct { UINT m; WPARAM w; LPARAM l; BYTE shift, ctrl; } in[] = {
+            { WM_KEYDOWN, VK_END, 0, 0, 0 }, { WM_KEYDOWN, VK_HOME, 0, 0, 0 }, { WM_KEYDOWN, VK_RIGHT, 0, 0, 0 },
+            { WM_KEYDOWN, VK_RIGHT, 0, 1, 0 }, { WM_KEYDOWN, VK_RIGHT, 0, 1, 0 }, { WM_KEYDOWN, VK_LEFT, 0, 0, 0 },
+            { WM_KEYDOWN, VK_RIGHT, 0, 0, 1 }, { WM_KEYDOWN, VK_RIGHT, 0, 0, 1 }, { WM_KEYDOWN, VK_LEFT, 0, 0, 1 },
+            { WM_KEYDOWN, VK_DOWN, 0, 0, 0 }, { WM_KEYDOWN, VK_UP, 0, 0, 0 }, { WM_KEYDOWN, VK_END, 0, 0, 1 },
+            { WM_KEYDOWN, VK_HOME, 0, 1, 1 }, { WM_CHAR, 'X', 0, 0, 0 }, { WM_KEYDOWN, VK_DELETE, 0, 0, 0 },
+            { WM_CHAR, 8, 0, 0, 0 }, { WM_CHAR, 'Y', 0, 0, 0 }, { WM_CHAR, 13, 0, 0, 0 }, { WM_CHAR, 9, 0, 0, 0 },
+            { WM_CHAR, 26, 0, 0, 0 }, { WM_CHAR, 26, 0, 0, 0 }, { WM_KEYDOWN, VK_NEXT, 0, 0, 0 },
+            { WM_KEYDOWN, VK_PRIOR, 0, 0, 0 }, { WM_KEYDOWN, VK_END, 0, 0, 1 }, { WM_KEYDOWN, VK_BACK, 0, 0, 0 },
+            { WM_KEYDOWN, 'Z', 0, 0, 1 }, { WM_KEYDOWN, 'Z', 0, 0, 1 },
+            { WM_LBUTTONDOWN, 0, MAKELPARAM(40, 8), 0, 0 }, { WM_LBUTTONUP, 0, MAKELPARAM(40, 8), 0, 0 },
+            { WM_LBUTTONDOWN, 0, MAKELPARAM(10, 8), 0, 0 }, { WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(70, 24), 0, 0 },
+            { WM_LBUTTONUP, 0, MAKELPARAM(70, 24), 0, 0 }, { WM_LBUTTONDBLCLK, 0, MAKELPARAM(45, 8), 0, 0 },
+            { WM_LBUTTONUP, 0, MAKELPARAM(45, 8), 0, 0 }, { WM_LBUTTONDOWN, MK_SHIFT, MAKELPARAM(20, 24), 1, 0 },
+            { WM_LBUTTONUP, 0, MAKELPARAM(20, 24), 0, 0 }, { WM_LBUTTONDOWN, 0, MAKELPARAM(300, 100), 0, 0 },
+            { WM_LBUTTONUP, 0, MAKELPARAM(300, 100), 0, 0 }
+        };
+        HWND w2 = CreateWindowA("W32REF", "W32RE2", WS_POPUP | WS_VISIBLE | WS_BORDER, 450, 300, 180, 120, NULL, NULL,
+                                GetModuleHandleA(NULL), NULL);
+        HWND r2 = CreateWindowExA(0, "RICHEDIT", "", WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_AUTOVSCROLL, 0, 0,
+                                  170, 110, w2, (HMENU)78, GetModuleHandleA(NULL), NULL);
+        BYTE ks[256];
+        int k;
+        HWND keep = re;
+        re = r2;
+        SendMessageA(r2, WM_SETTEXT, 0, (LPARAM)"one two three\r\nfour five six seven eight\r\nnine");
+        SetFocus(r2);
+        msg(EM_SETSEL, 0, 0);
+        for (k = 0; k < (int)(sizeof in / sizeof in[0]); k++) {
+            char what[40];
+            GetKeyboardState(ks);
+            ks[VK_SHIFT] = in[k].shift ? 0x80 : 0;
+            ks[VK_CONTROL] = in[k].ctrl ? 0x80 : 0;
+            SetKeyboardState(ks);
+            SendMessageA(r2, in[k].m, in[k].w, in[k].l);
+            ks[VK_SHIFT] = ks[VK_CONTROL] = 0;
+            SetKeyboardState(ks);
+            wsprintfA(what, "in.%d %04X/%X%s%s", k, in[k].m, in[k].w, in[k].shift ? "+shift" : "",
+                      in[k].ctrl ? "+ctrl" : "");
+            sel(what);
+            gettext("  text");
+        }
+        re = keep;
+        DestroyWindow(w2);
     }
     /* the formatted text, from the top, left on the screen */
     streamin("in.rtf.final", SF_RTF, rtf);
