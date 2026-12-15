@@ -486,16 +486,17 @@ void cut_command(UINT id)
         pb_zero(&of, sizeof of);
         of.lStructSize = sizeof of;
         of.hwndOwner = g_frame;
-        of.lpstrFilter = "Bitmap Files (*.BMP)\0*.bmp\0";
+        of.lpstrFilter = FT_FILTER;
+        of.nFilterIndex = (g_ftype == FT_MSP ? FT_BMP4 : g_ftype) + 1;
         of.lpstrFile = f;
         of.nMaxFile = sizeof f;
-        of.lpstrDefExt = "bmp";
+        of.lpstrDefExt = of.nFilterIndex == FT_PCX + 1 ? "pcx" : "bmp";
         of.lpstrTitle = "Copy To";
         of.Flags = OFN_HIDEREADONLY | OFN_OVERWRITEPROMPT;
         if (!GetSaveFileName(&of))
             return;
         bm = copy_bitmap();
-        if (!file_save_bitmap(f, g_imgdc, bm, W, H))
+        if (!file_save_bitmap(f, g_imgdc, bm, W, H, (int)of.nFilterIndex - 1))
             MessageBox(g_frame, "Cannot save the file.", "Paintbrush", MB_OK | MB_ICONEXCLAMATION);
         DeleteObject(bm);
         return;
@@ -509,7 +510,7 @@ void cut_command(UINT id)
         pb_zero(&of, sizeof of);
         of.lStructSize = sizeof of;
         of.hwndOwner = g_frame;
-        of.lpstrFilter = "Bitmap Files (*.BMP)\0*.bmp\0";
+        of.lpstrFilter = "Bitmap files (*.BMP)\0*.bmp\0PCX files (*.PCX)\0*.pcx\0";
         of.lpstrFile = f;
         of.nMaxFile = sizeof f;
         of.lpstrTitle = "Paste From";

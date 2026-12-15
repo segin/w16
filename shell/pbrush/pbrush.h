@@ -146,10 +146,24 @@ void canvas_scrollbars(void);
 void canvas_cancel(void);
 
 /* file.c */
+/** @name File types (Save As's list, in its order; MSP read only) */
+/** @{ */
+#define FT_PCX 0
+#define FT_BMP1 1
+#define FT_BMP4 2
+#define FT_BMP8 3
+#define FT_BMP24 4
+#define FT_MSP 5
+/** @} */
+/** The Save As types' filter (each type's name, then its pattern). */
+#define FT_FILTER "PCX files (*.PCX)\0*.pcx\0Monochrome bitmap (*.BMP)\0*.bmp\0" \
+                  "16 Color bitmap (*.BMP)\0*.bmp\0256 Color bitmap (*.BMP)\0*.bmp\0" \
+                  "24-bit bitmap (*.BMP)\0*.bmp\0"
+extern int g_ftype;                     /**< the picture's file type */
 BOOL file_load(LPCSTR path);
 BOOL file_save(LPCSTR path);
 HBITMAP file_load_bitmap(LPCSTR path, int *w, int *h);
-BOOL file_save_bitmap(LPCSTR path, HDC dc, HBITMAP bm, int w, int h);
+BOOL file_save_bitmap(LPCSTR path, HDC dc, HBITMAP bm, int w, int h, int type);
 
 /* view.c */
 BOOL view_register(HINSTANCE inst);

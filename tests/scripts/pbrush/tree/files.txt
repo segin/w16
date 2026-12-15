@@ -1,0 +1,72 @@
+; tests/pbtree.sh OUT files: w16's Paintbrush reading PCX (1 bit, 4 planes,
+; 8 bits, 24) and MSP (DanM, LinS) files made by files.sh, each shown and
+; written again (PCX, 8- and 24-bit BMP; MSP: Save turns into Save As)
+run PBRUSH.EXE C:\T16.PCX
+wait 4000
+snap C:\S1.BMP
+menu f
+char a
+wait 2000
+type C:\O16.PCX
+key 0D
+wait 3000
+close
+wait 1500
+run PBRUSH.EXE C:\T8.PCX
+wait 4000
+snap C:\S2.BMP
+menu f
+char a
+wait 2000
+type C:\O8.BMP
+key 0D
+wait 3000
+close
+wait 1500
+run PBRUSH.EXE C:\T24.PCX
+wait 4000
+snap C:\S3.BMP
+menu f
+char a
+wait 2000
+type C:\O24.BMP
+key 0D
+wait 3000
+close
+wait 1500
+run PBRUSH.EXE C:\T1.PCX
+wait 4000
+snap C:\S4.BMP
+menu f
+char a
+wait 2000
+type C:\O1.PCX
+key 0D
+wait 3000
+close
+wait 1500
+run PBRUSH.EXE C:\LINS.MSP
+wait 4000
+snap C:\S6.BMP
+menu f
+char a
+wait 2000
+type C:\OL.BMP
+key 0D
+wait 3000
+close
+wait 1500
+run PBRUSH.EXE C:\DANM.MSP
+wait 4000
+snap C:\S5.BMP
+menu f
+char s
+wait 1500
+snap C:\S7.BMP
+key 0D
+wait 2000
+snap C:\S8.BMP
+key 0D
+wait 3000
+close
+wait 1500

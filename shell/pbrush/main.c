@@ -227,15 +227,44 @@ static BOOL file_dialog(BOOL save, char *out)
     pb_zero(&of, sizeof of);
     of.lStructSize = sizeof of;
     of.hwndOwner = g_frame;
-    of.lpstrFilter = "Bitmap Files (*.BMP)\0*.bmp\0All Files (*.*)\0*.*\0";
-    of.nFilterIndex = 1;
+    if (save) {
+        /* the type as the picture's (an MSP picture: as a 16-colour bitmap) */
+        int t = g_ftype == FT_MSP ? (g_mono ? FT_BMP1 : FT_BMP4) : g_ftype;
+        of.lpstrFilter = FT_FILTER;
+        of.nFilterIndex = t + 1;
+        of.lpstrDefExt = t == FT_PCX ? "pcx" : "bmp";
+        if (g_ftype == FT_MSP) {
+            /* (not over the MSP: its name with .BMP) */
+            int i = lstrlen(f);
+            while (i > 0 && f[i - 1] != '.' && f[i - 1] != '\\')
+                i--;
+            if (i > 0 && f[i - 1] == '.')
+                lstrcpy(f + i, "BMP");
+        }
+    } else {
+        of.lpstrFilter = "Bitmap files (*.BMP)\0*.bmp\0PCX files (*.PCX)\0*.pcx\0"
+                         "MSP files (*.MSP)\0*.msp\0All files (*.*)\0*.*\0";
+        of.nFilterIndex = 1;
+        of.lpstrDefExt = "bmp";
+    }
     of.lpstrFile = f;
     of.nMaxFile = sizeof f;
-    of.lpstrDefExt = "bmp";
     of.Flags = save ? OFN_HIDEREADONLY | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST
                     : OFN_HIDEREADONLY | OFN_FILEMUSTEXIST;
     if (!(save ? GetSaveFileName(&of) : GetOpenFileName(&of)))
         return FALSE;
+    if (save && of.nFilterIndex >= 1 && of.nFilterIndex <= 5)
+        g_ftype = (int)of.nFilterIndex - 1;
+    if (save) {
+        /* the extension typed wins: .PCX a PCX file, .BMP a bitmap */
+        int n = lstrlen(f);
+        if (n > 4 && f[n - 4] == '.') {
+            if (!lstrcmpi(f + n - 3, "pcx"))
+                g_ftype = FT_PCX;
+            else if (!lstrcmpi(f + n - 3, "bmp") && g_ftype == FT_PCX)
+                g_ftype = g_mono ? FT_BMP1 : FT_BMP4;
+        }
+    }
     lstrcpy(out, f);
     return TRUE;
 }
@@ -248,6 +277,13 @@ static BOOL file_dialog(BOOL save, char *out)
 static BOOL save(BOOL ask)
 {
     char p[144];
+    if (!ask && g_path[0] && g_ftype == FT_MSP) {
+        /* MSP is read only: Save asks for a bitmap's name instead */
+        if (MessageBox(g_frame, "Paintbrush cannot save files in MSP format. Do you want to save it as a bitmap?",
+                       "Paintbrush", MB_OKCANCEL | MB_ICONEXCLAMATION) != IDOK)
+            return FALSE;
+        ask = TRUE;
+    }
     if (ask || !g_path[0]) {
         if (!file_dialog(TRUE, p))
             return FALSE;
@@ -295,6 +331,7 @@ static void command(UINT id)
     case CMD_NEW:
         if (save_changes()) {
             g_path[0] = 0;
+            g_ftype = g_mono ? FT_BMP1 : FT_BMP4;
             pb_new_image(g_imgw, g_imgh);
             pb_title();
         }
