@@ -180,14 +180,59 @@ BOOL GDIAPI BitBlt(HDC hdc, int x, int y, int w, int h, HDC hsrc, int xs, int ys
     return TRUE;
 }
 
-/* stretch one 1bpp-per-plane scanline from src[sx..sx+sw) into dst[0..dw)
-   using exact nearest-neighbor DDA: floor((flipx ? dw-1-i : i) * sw / dw) */
+/**
+ * @brief Tests a source bit, or merges the bits of a span of them.
+ * @param src   the scanline
+ * @param sx    the span's first pixel (absolute)
+ * @param n     its length (1 when nothing is merged)
+ * @param slim  the scanline's width; pixels beyond it are skipped
+ * @param merge 0 none, 1 AND (BLACKONWHITE), 2 OR (WHITEONBLACK)
+ * @return the bit
+ */
+static int merged_bit(const BYTE __far *src, int sx, int n, int slim, int merge)
+{
+    int k, r = merge == 1, any = 0;
+    for (k = 0; k < n; k++) {
+        int x = sx + k, b;
+        if (x < 0 || x >= slim)
+            continue;
+        b = (src[x >> 3] & (0x80 >> (x & 7))) != 0;
+        if (!any) {
+            r = b;
+            any = 1;
+        } else if (merge == 1)
+            r &= b;
+        else
+            r |= b;
+        if (!merge)
+            break;
+    }
+    return any ? r : 0;
+}
+
+/**
+ * @brief Stretches one 1bpp-per-plane scanline from src[sx..sx+sw) into
+ *        dst[0..dw), each destination pixel the source pixel at
+ *        floor((flipx ? dw-1-i : i) * sw / dw); when shrinking with a
+ *        merge, the bits of all the source pixels that map to it, ANDed
+ *        (BLACKONWHITE) or ORed (WHITEONBLACK).
+ * @param dst   the destination scanline
+ * @param dw    its width
+ * @param src   the source scanline
+ * @param sx    the first source pixel
+ * @param sw    the source width
+ * @param slim  the source scanline's width
+ * @param flipx mirrored
+ * @param merge 0 none (COLORONCOLOR), 1 AND, 2 OR
+ */
 static void stretch_row_1bpp(BYTE __far *dst, int dw, const BYTE __far *src,
-                             int sx, int sw, int slim, int flipx)
+                             int sx, int sw, int slim, int flipx, int merge)
 {
     int xq = sw / dw, xr = sw % dw;
-    int pos, i, bi = 0, bit;
+    int pos, i, bi = 0, bit, hi = sw;
     WORD acc;
+    if (sw <= dw)
+        merge = 0;
     if (!flipx) {
         pos = 0;
         acc = 0;
@@ -195,17 +240,15 @@ static void stretch_row_1bpp(BYTE __far *dst, int dw, const BYTE __far *src,
             BYTE out = 0;
             int lim = dw - i < 8 ? dw - i : 8;
             for (bit = 0; bit < lim; bit++, i++) {
-                int sxi = sx + pos;
-                if (sxi >= 0 && sxi < slim) {
-                    if (src[sxi >> 3] & (0x80 >> (sxi & 7)))
-                        out |= (BYTE)(0x80 >> bit);
-                }
+                int sxi = sx + pos, start = pos;
                 pos += xq;
                 acc += (WORD)xr;
                 if (acc >= (WORD)dw) {
                     acc -= (WORD)dw;
                     pos++;
                 }
+                if (merged_bit(src, sxi, merge ? pos - start : 1, slim, merge))
+                    out |= (BYTE)(0x80 >> bit);
             }
             dst[bi++] = out;
         }
@@ -218,10 +261,9 @@ static void stretch_row_1bpp(BYTE __far *dst, int dw, const BYTE __far *src,
             int lim = dw - i < 8 ? dw - i : 8;
             for (bit = 0; bit < lim; bit++, i++) {
                 int sxi = sx + pos;
-                if (sxi >= 0 && sxi < slim) {
-                    if (src[sxi >> 3] & (0x80 >> (sxi & 7)))
-                        out |= (BYTE)(0x80 >> bit);
-                }
+                if (merged_bit(src, sxi, merge ? hi - pos : 1, slim, merge))
+                    out |= (BYTE)(0x80 >> bit);
+                hi = pos;
                 pos -= xq;
                 if (acc < (WORD)xr) {
                     acc += (WORD)(dw - xr);
@@ -238,7 +280,10 @@ static void stretch_row_1bpp(BYTE __far *dst, int dw, const BYTE __far *src,
 /* StretchBlt with different sizes: VGA.DRV has no StretchBlt, so GDI
    stretches. UNVERIFIED: 3.1's sampling; here each destination pixel
    takes the source pixel at floor(i * src / dst), through a temporary
-   bitmap of the source's format, then one BitBlt. */
+   bitmap of the source's format, then one BitBlt. Shrinking a 1-bit-per-
+   plane picture, the stretch mode merges the pixels that fall together:
+   BLACKONWHITE ANDs their bits, WHITEONBLACK ORs them, COLORONCOLOR keeps
+   one (so a thin line survives a shrink in the first two). */
 BOOL stretch_blt(LPDC dc, int dx, int dy, int dw, int dh, LPDC sdc, int sx, int sy,
                  int sw, int sh, DWORD rop)
 {
@@ -272,6 +317,10 @@ BOOL stretch_blt(LPDC dc, int dx, int dy, int dw, int dh, LPDC sdc, int sx, int 
         int yq = sh / dh, yr = sh % dh, ypos = 0;
         WORD yacc = 0;
         int prev_syj = -1, prev_dj = -1;
+        int merge = dc->stretchMode == 1 ? 1 : dc->stretchMode == 2 ? 2 : 0;
+        HBITMAP mrow = 0;
+        if (merge && sh > dh)
+            mrow = bm_create(dw, 1, planes, 1, 0, 0);
         if (src_is_mem) {
             swb = srcdev->bmWidthBytes;
             slim = srcdev->bmWidth;
@@ -289,38 +338,53 @@ BOOL stretch_blt(LPDC dc, int dx, int dy, int dw, int dh, LPDC sdc, int sx, int 
         if (src_is_mem || prow) {
             for (j = 0; j < dh; j++) {
                 int dj = flipy ? dh - 1 - j : j;
-                int syj = sy + ypos;
-                if (syj == prev_syj && prev_dj >= 0) {
-                    mem_copy(bm_scan(pt, dj), bm_scan(pt, prev_dj), dwb * planes);
-                } else if (syj >= 0 && syj < shlim) {
-                    BYTE __far *sscan, __far *dscan;
-                    int p;
-                    if (src_is_mem) {
-                        sscan = bm_scan(srcdev, syj);
-                    } else {
-                        if (need_zero)
-                            mem_set(bm_scan(prow, 0), 0, swb * planes);
-                        fn(prow, 0, 0, srcdev, sx, syj, sw, 1, 0x00CC0020L, 0, &dm);
-                        prow = bm_pbitmap(rowbm);
-                        pt = bm_pbitmap(tmp);
-                        sscan = bm_scan(prow, 0);
-                    }
-                    dscan = bm_scan(pt, dj);
-                    for (p = 0; p < planes; p++)
-                        stretch_row_1bpp(dscan + p * dwb, dw, sscan + p * swb,
-                                         src_is_mem ? sx : 0, sw, slim, flipx);
-                    prev_syj = syj;
-                    prev_dj = dj;
-                }
+                int syj = sy + ypos, start = ypos, n, k, first = 1;
                 ypos += yq;
                 yacc += (WORD)yr;
                 if (yacc >= (WORD)dh) {
                     yacc -= (WORD)dh;
                     ypos++;
                 }
+                /* the source rows that fall on this one (one unless merging) */
+                n = mrow ? ypos - start : 1;
+                if (n == 1 && syj == prev_syj && prev_dj >= 0) {
+                    mem_copy(bm_scan(pt, dj), bm_scan(pt, prev_dj), dwb * planes);
+                    continue;
+                }
+                for (k = 0; k < n; k++) {
+                    int row = syj + k, p;
+                    BYTE __far *sscan, __far *dscan, __far *mscan;
+                    if (row < 0 || row >= shlim)
+                        continue;
+                    if (src_is_mem) {
+                        sscan = bm_scan(srcdev, row);
+                    } else {
+                        if (need_zero)
+                            mem_set(bm_scan(prow, 0), 0, swb * planes);
+                        fn(prow, 0, 0, srcdev, sx, row, sw, 1, 0x00CC0020L, 0, &dm);
+                        prow = bm_pbitmap(rowbm);
+                        sscan = bm_scan(prow, 0);
+                    }
+                    pt = bm_pbitmap(tmp);
+                    dscan = bm_scan(pt, dj);
+                    mscan = first ? dscan : bm_scan(bm_pbitmap(mrow), 0);
+                    for (p = 0; p < planes; p++)
+                        stretch_row_1bpp(mscan + p * dwb, dw, sscan + p * swb,
+                                         src_is_mem ? sx : 0, sw, slim, flipx, merge);
+                    if (!first) {
+                        WORD b;
+                        for (b = 0; b < dwb * planes; b++)
+                            dscan[b] = merge == 1 ? dscan[b] & mscan[b] : dscan[b] | mscan[b];
+                    }
+                    first = 0;
+                }
+                prev_syj = n == 1 ? syj : -1;
+                prev_dj = dj;
             }
             if (rowbm)
                 bm_free(rowbm);
+            if (mrow)
+                bm_free(mrow);
             goto done;
         }
     }
