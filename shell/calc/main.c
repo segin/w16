@@ -33,6 +33,28 @@ static const char s_section[] = "SciCalc";
 
 /* a control's text or check only when it changes (each change repaints
    the control; unchanged, the screen is the same either way) */
+char g_dec = '.';
+
+/* [intl] sDecimal read (at the start and at every WM_WININICHANGE) */
+static void read_intl(void)
+{
+    char b[4];
+    GetProfileString("intl", "sDecimal", ".", b, sizeof b);
+    g_dec = b[0] ? b[0] : '.';
+}
+
+/* a number's text with [intl] sDecimal for its point (CA1 calcca/intl.txt:
+   3.1 shows and copies "1,5" with sDecimal=, and takes '.' and ',' from
+   the keyboard and the clipboard alike; the display not shown keeps the
+   point it was written with) */
+void ui_decimal(char *s)
+{
+    if (g_dec != '.')
+        for (; *s; s++)
+            if (*s == '.')
+                *s = g_dec;
+}
+
 static void set_text(int id, const char *t)
 {
     char old[80];
@@ -66,7 +88,9 @@ void ui_update(void)
         t[i] = 0;
         set_text(disp, t);
     } else {
-        set_text(disp, g.disp);
+        lstrcpy(t, g.disp);
+        ui_decimal(t);
+        set_text(disp, t);
     }
     if (g.sci) {
         set_text(IDD_MEMSCI, g.mem != 0 ? " M" : "");
@@ -215,6 +239,11 @@ void do_command(int id)
     calc_command(id);
     if (id >= IDC_BIN && id <= IDC_SIZE3)
         update_radios();
+    /* (a key in the standard view empties the scientific view's
+       parenthesis indicator, the view switch alone does not: CA1
+       calcca/spec.txt, "(=3" gone at the first key after it) */
+    if (!g.sci)
+        set_text(IDD_PARENS, "");
     ui_update();
 }
 
@@ -290,6 +319,14 @@ LRESULT CALLBACK __export CalcWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     case WM_MENUSELECT:
         help_menuselect(wp, lp);
         break;
+    case WM_WININICHANGE:
+        /* the point character again, the next number shown with it */
+        read_intl();
+        InvalidateRect(w, NULL, TRUE);
+        break;
+    case WM_SYSCOLORCHANGE:
+        InvalidateRect(w, NULL, TRUE);
+        break;
     case WM_CLOSE:
         WriteProfileString(s_section, "layout", g.sci ? "0" : "1");
         DestroyWindow(w);
@@ -338,6 +375,7 @@ int PASCAL WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int show)
         return 1;
     CreateWindow("Edit", "", WS_CHILD, -270, -15, 270, 10, g_wnd, (HMENU)IDD_EDIT, hinst, NULL);
     g_acc = LoadAccelerators(hinst, "SA");
+    read_intl();
     sci = GetProfileInt(s_section, "layout", 1) == 0;
     set_view(sci, 1);
     calc_clear();

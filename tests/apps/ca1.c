@@ -8,6 +8,9 @@
  *     ; ...                  comment (not logged)
  *     # ...                  copied to the log as it is (a section label)
  *     statdump               log the Statistics Box: "#STAT n=<n> <entries> sel=<n+1>"
+ *     ini <sec> <key> <val>  WriteProfileString, then WM_WININICHANGE with
+ *                            the section broadcast (as Control Panel does;
+ *                            before "run" the program reads it at its start)
  *     anything else          a test line, see below
  * A test line is a sequence of inputs, sent in order to the Calculator
  * window (blanks are ignored):
@@ -361,6 +364,21 @@ static void run_line(char *l)
 {
     if (same(l, "statdump")) {
         stat_dump();
+        return;
+    }
+    if (same(l, "ini ")) {
+        char *sec = l + 4, *key, *val;
+        for (key = sec; *key && *key != ' '; key++)
+            ;
+        if (*key)
+            *key++ = 0;
+        for (val = key; *val && *val != ' '; val++)
+            ;
+        if (*val)
+            *val++ = 0;
+        WriteProfileString(sec, key, val);
+        SendMessage((HWND)0xFFFF, WM_WININICHANGE, 0, (LPARAM)(LPSTR)sec);
+        pump(300);
         return;
     }
     if (same(l, "run ")) {

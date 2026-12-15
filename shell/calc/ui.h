@@ -12,6 +12,8 @@
 
 extern HINSTANCE g_hinst;
 extern HWND g_wnd, g_statbox;
+extern char g_dec;                      /* [intl] sDecimal's character */
+void ui_decimal(char *s);
 
 /* main.c */
 void ui_update(void);

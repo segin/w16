@@ -1,0 +1,19 @@
+; [intl] sDecimal: the display, Copy and typing with a comma, then back
+ini intl sDecimal ,
+run CALC.EXE
+{305}
+# sDecimal , at the start
+c 1.5
+c 1,5
+c 2/4=
+c "3,25"
+c "3.25"
+ini intl sDecimal .
+# sDecimal . by WM_WININICHANGE
+c 1.5
+c 2/4=
+ini intl sDecimal ,
+# sDecimal , by WM_WININICHANGE
+c 1.5
+c 2/4=
+ini intl sDecimal .

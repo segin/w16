@@ -14,6 +14,7 @@
 #            calculators; tools/calccmp.py compares every result (display,
 #            clipboard after Copy, indicators). Allowed differences are
 #            listed in tests/scripts/calcca.known ("script line-text").
+#            CALC_ONLY=NAME runs only the script NAME (calcca/NAME.txt).
 #   help     the WinHelp requests (tests/apps/thelp.c stands in for
 #            WINHELP.EXE) must be the same.
 #   usage: tests/calcscenarios.sh [screens|results|help ...]   (default: all)
@@ -103,6 +104,8 @@ results)
     for f in "$root"/tests/scripts/calcca/*.txt "$out"/results/gen/*.txt; do
         [ -f "$f" ] || continue
         n=$(basename "$f" .txt)
+        # (CALC_ONLY=NAME: that script alone)
+        [ -z "${CALC_ONLY:-}" ] || [ "$n" = "$CALC_ONLY" ] || continue
         for who in orig w16; do
             mkdir -p "$out/results/$n/$who"
             run_ca1 "$f" $who "$out/results/$n/$who" &

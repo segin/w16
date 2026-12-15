@@ -1,0 +1,34 @@
+run CALC.EXE
+{305}
+# The behavioural specification's claims checked on 3.1: Lsh's level
+# against x^y and Mod, Inv PI and Inv Int, Inv x^2 and x^3, 25 levels of
+# parentheses (and a 26th)
+c 2L1y3=
+c 7%4L1=
+c 3*1L2=
+c ip
+c 2.75i;
+c 9i@
+c 27i#
+c ((((((((((((((((((((((((1+2=
+c (((((((((((((((((((((((((1+2=
+c ((((((((((((((((((((((((((1+2=
+{306}
+c 2+3==
+c 2*3===
+{305}
+# open parentheses, then the standard view: which key clears them
+c c(((2
+{306}
+c 5
+c +
+c 1
+c =
+{305}
+c c((2
+{306}
+c =
+{305}
+c c((2
+{306}
+c c

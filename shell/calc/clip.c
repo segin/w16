@@ -18,6 +18,7 @@ void clip_copy(void)
     char t[80];
     HWND e = GetDlgItem(g_wnd, IDD_EDIT);
     if (calc_copytext(t, sizeof t) && e) {
+        ui_decimal(t);
         SetWindowText(e, t);
         SendMessage(e, EM_SETSEL, 0, MAKELPARAM(0, 0x7FFF));
         SendMessage(e, WM_COPY, 0, 0);
