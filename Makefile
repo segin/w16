@@ -4294,6 +4294,30 @@ install-tree: $(W16SYS)/LZEXPAND.DLL
 $(W16SYS)/LZEXPAND.DLL: $(DOS)/LZEXPAND.DLL
 	@mkdir -p $(@D)
 	cp $< $@
+# ---- PBRUSH.DLL (shell/pbrush/vbm.c): Paintbrush's virtual bitmap
+# manager, large model, SS != DS, every entry loads its DS (as VER.DLL)
+PBVCFLAGS := -q -bt=windows -ml -zu -2 -s -zl -ox -wx -we -nt=PBV_TEXT -i=$(WATCOM)/h -i=$(WATCOM)/h/win
+PBVOBJS   := $(B)/pbrush/vbment.o $(B)/pbrush/vbm.o $(B)/pbrush/i4.o
+dos: $(DOS)/PBRUSH.DLL
+$(B)/pbrush/vbment.o: shell/pbrush/vbment.asm
+	@mkdir -p $(@D)
+	$(NASM) $(NFLAGS) -o $@ $<
+$(B)/pbrush/i4.o: ole/olecli/i4.asm
+	@mkdir -p $(@D)
+	$(NASM) $(NFLAGS) -o $@ $<
+$(B)/pbrush/vbm.o: shell/pbrush/vbm.c
+	@mkdir -p $(@D)
+	$(WCC) $(PBVCFLAGS) -fo=$@ $<
+$(DOS)/PBRUSH.DLL: $(PBVOBJS) shell/pbrush/pbrushv.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @shell/pbrush/pbrushv.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/pbrush/pbrushv.map file { $(PBVOBJS) }
+	python3 tools/nemark.py $@ 3.00
+install-tree: $(W16)/PBRUSH.DLL
+$(W16)/PBRUSH.DLL: $(DOS)/PBRUSH.DLL
+	@mkdir -p $(@D)
+	cp $< $@
+
 # ---- VER.DLL (shell/ver/; ARCHITECTURE.md, VER): large model, SS != DS
 # (it runs on its callers' stacks), every entry loads its DS
 VERCFLAGS := -q -bt=windows -ml -zu -2 -s -zl -ox -wx -we -nt=VER_TEXT -i=$(WATCOM)/h -i=$(WATCOM)/h/win

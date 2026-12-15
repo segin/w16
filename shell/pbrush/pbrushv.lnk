@@ -1,0 +1,23 @@
+# wlink directives for PBRUSH.DLL, Paintbrush's virtual bitmap manager
+# (shell/pbrush/vbm.c). Ordinals as Windows 3.1's PBRUSH.DLL: WEP 1,
+# VCreateBitmap 2, GetVCacheDC 3, VPatBlt 4, VBitBlt 5, VStretchBlt 6,
+# VDeleteObject 7, DiscardBand 8.
+format windows dll
+option modname=PBRUSH
+option description 'w16 Paintbrush virtual bitmap manager'
+option start=pbv_libentry
+option quiet
+option map
+option heapsize=1024
+segment type code loadoncall moveable discardable
+segment ENTRY_TEXT fixed preload
+segment type data moveable preload
+library windows.lib
+export WEP.1 resident
+export VCREATEBITMAP.2
+export GETVCACHEDC.3
+export VPATBLT.4
+export VBITBLT.5
+export VSTRETCHBLT.6
+export VDELETEOBJECT.7
+export DISCARDBAND.8
