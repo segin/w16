@@ -5070,6 +5070,20 @@ $(DOS)/COMCTL32.DLL: $(CCOBJS) win32s/comctl32/comctl32.lnk $(B)/win32s/comctl32
 	$(WLINK) @win32s/comctl32/comctl32.lnk @$(B)/win32s/comctl32/gen.lnk name $@ \
 	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/comctl32/comctl32.map \
 	    option resource=$(B)/win32s/comctl32/comctl32.res file { $(CCOBJS) }
+# WSOCK32.DLL: Windows Sockets for w16's own Win32s, over the 16-bit WINSOCK.DLL (win32s/wsock32/)
+WSOBJS := $(B)/win32s/wsock32/wsock32.o $(B)/win32s/wsock32/thunk32.o
+wsock32: $(DOS)/WSOCK32.DLL
+.PHONY: wsock32
+$(B)/win32s/wsock32/thunk32.o: win32s/common/thunk32.c win32s/common/thunk32.h
+	@mkdir -p $(@D)
+	$(THUNK32CC) -fo=$@ $<
+$(B)/win32s/wsock32/wsock32.o: win32s/wsock32/wsock32.c win32s/common/thunk32.h
+	@mkdir -p $(@D)
+	$(THUNK32CC) -fo=$@ $<
+$(DOS)/WSOCK32.DLL: $(WSOBJS) win32s/wsock32/wsock32.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @win32s/wsock32/wsock32.lnk name $@ libpath $(WATCOM)/lib386/nt \
+	    option map=$(B)/win32s/wsock32/wsock32.map file { $(WSOBJS) }
 # RICHED32.DLL: w16's RICHEDIT class (RichEdit 1.0) for its own Win32s (win32s/riched32/)
 REOBJS := $(B)/win32s/riched32/re.o $(B)/win32s/riched32/doc.o $(B)/win32s/riched32/layout.o \
           $(B)/win32s/riched32/rtf.o
