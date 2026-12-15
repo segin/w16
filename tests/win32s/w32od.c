@@ -144,7 +144,7 @@ static void CALLBACK tick(HWND hw, UINT m, UINT id, DWORD t)
         wsprintfA(b, "  click 152: result [%s] chicon=%d\r\n", t2, IsWindowVisible(GetDlgItem(h, 153)) != 0);
         put(b);
     }
-    if (which == 10 && which != show) {
+    if ((which == 10 || which == 11) && which != show) {
         /* Object Properties: each page in turn (PSM_SETCURSEL), the
            sheet's visible dialog child's controls */
         int pg;
@@ -285,6 +285,20 @@ static HRESULT STDMETHODCALLTYPE lc_cancel(IOleUILinkContainerA *t, DWORD l) { (
 static IOleUILinkContainerAVtbl lcv = { lc_qi, lc_addref, lc_release, lc_next, lc_setopt, lc_getopt, lc_setsrc,
                                         lc_getsrc, lc_open, lc_update, lc_cancel };
 static LC lc = { &lcv };
+
+/* the same links as a link-info object (Object Properties' Link page):
+   the container's methods and GetLastUpdate, 15 Dec 1994 12:34:56 UTC */
+typedef struct { IOleUILinkInfoAVtbl *lpVtbl; } LI;
+static HRESULT STDMETHODCALLTYPE li_last(IOleUILinkInfoA *t, DWORD l, FILETIME *ft)
+{
+    SYSTEMTIME st = { 1994, 12, 4, 15, 12, 34, 56, 0 };
+    (void)t;
+    lclog("li.GetLastUpdate", l, 0);
+    SystemTimeToFileTime(&st, ft);
+    return S_OK;
+}
+static IOleUILinkInfoAVtbl liv;
+static LI li = { &liv };
 
 static const CLSID clsid_pbrush = { 0x0003000A, 0, 0, { 0xC0, 0, 0, 0, 0, 0, 0, 0x46 } };
 
@@ -596,6 +610,19 @@ void w32odmain(void)
         line("op.result", r);
         wsprintfA(b, "op.after flags=%08lX ph.flags=%08lX ph.n=%u ph.ppsp=%d gp.op=%d\r\n", op.dwFlags,
                   ph.dwFlags, ph.nPages, ph.ppsp != 0, gp.lpOP == &op);
+        put(b);
+        /* a linked object (link 2, C:\PIC.BMP): its sheet, the Link page */
+        CopyMemory(&liv, &lcv, sizeof lcv);
+        liv.GetLastUpdate = li_last;
+        op.dwFlags = OPF_OBJECTISLINK;
+        op.lpLinkInfo = (LPOLEUILINKINFOA)&li;
+        op.dwLink = 2;
+        ph.dwFlags = 0;
+        ph.nPages = 0;
+        arm(11);
+        r = OleUIObjectPropertiesA(&op);
+        line("op.linkresult", r);
+        wsprintfA(b, "op.linkafter flags=%08lX ph.n=%u lp.op=%d\r\n", op.dwFlags, ph.nPages, lp.lpOP == &op);
         put(b);
     }
     put("W32OD end\r\n");
