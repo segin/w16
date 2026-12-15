@@ -1167,8 +1167,8 @@ static void integral(HWND h, PLB lb)
 }
 
 /* the dialog manager, after giving a list box the dialog's font: its
-   height again from the window's (dlg.c) */
-void listbox_refit(HWND h)
+   height again from the window's (dlg.c); late: a modeless dialog's */
+void listbox_refit(HWND h, BOOL late)
 {
     PLB lb = lb_of(h);
     if (!lb)
@@ -1179,8 +1179,10 @@ void listbox_refit(HWND h)
        or LBS_OWNERDRAWVARIABLE), and the list box then shows its caret
        (on, off and on again) and paints the caret item again; in columns
        it paints itself whole. w16 posts it then (late_size). UNVERIFIED
-       what 3.1 sends it from */
-    if (!(lbstyle(h) & (LBS_NOINTEGRALHEIGHT | LBS_OWNERDRAWVARIABLE)))
+       what 3.1 sends it from. Not in a modal dialog (US33 lbf on 3.1: a
+       DialogBox's list box, its font MS Sans Serif 8, shows no caret, as
+       an OLE dialog's Insert Object list on Win32s; W32OD) */
+    if (late && !(lbstyle(h) & (LBS_NOINTEGRALHEIGHT | LBS_OWNERDRAWVARIABLE)))
         lb->latesize = 1;
 }
 

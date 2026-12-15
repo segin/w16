@@ -304,7 +304,7 @@ HDC  get_dc(HWND h, BOOL window, HRGN clip, WORD flags);
    does for the system controls too: US32) */
 #define DCX_OWNCLIENT 4
 #define ctl_dc(h) get_dc((h), FALSE, 0, DCX_OWNCLIENT)
-void listbox_refit(HWND h);                 /* listbox.c */
+void listbox_refit(HWND h, BOOL late);      /* listbox.c */
 BOOL is_combo(HWND h);                      /* combo.c */
 void edit_show_sel(HWND h);                 /* edit.c */
 extern HWND hwndFocusPending;                 /* input.c: SetFocus's window while it activates */

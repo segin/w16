@@ -164,6 +164,15 @@ static BOOL CALLBACK gen_proc(HWND d, UINT m, WPARAM w, LPARAM l)
         free_task(shrt);
         free_task(loc);
         SendDlgItemMessageA(d, 1014, STM_SETICON, (WPARAM)od_hicon_of_class(&cls), 0);
+        {
+            /* (the static as its template made it, 18 by 20 units: 3.1's
+               page keeps 32 by 33 where a dialog's icon static is 32 by 32;
+               W32OD) */
+            RECT r;
+            SetRect(&r, 6, 9, 18, 20);
+            MapDialogRect(d, &r);
+            SetWindowPos(GetDlgItem(d, 1014), 0, 0, 0, r.right, r.bottom, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
         /* Convert... when some other class can read the object's format
            (W32OD on 3.1: disabled for an object whose format none reads) */
         EnableWindow(GetDlgItem(d, 1013), !(op->dwFlags & (OPF_DISABLECONVERT | OPF_OBJECTISLINK)) &&

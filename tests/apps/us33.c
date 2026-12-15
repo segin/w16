@@ -37,6 +37,9 @@
  *   dlgf    CreateDialogIndirect of child and popup templates of several
  *           frame styles, with and without DS_SETFONT: the window and
  *           client sizes
+ *   lbf     a modal dialog's (MS Sans Serif 8) list box given the focus in WM_INITDIALOG
+ *           (then FALSE: Insert Object's way), before it is filled, or by
+ *           TRUE: whether a focus rectangle shows
  *   idf     the focus a dialog's WM_INITDIALOG leaves (TRUE, FALSE, a
  *           control made then; with a dialog procedure, a class of its
  *           own, both): whether it is sent, the focus as made and shown
@@ -1010,6 +1013,99 @@ LRESULT FAR PASCAL __export __loadds idf_cls(HWND h, UINT m, WPARAM w, LPARAM l)
     return DefDlgProc(h, m, w, l);
 }
 
+/* lbf: a modal dialog whose list box WM_INITDIALOG fills and selects,
+   then gives the focus and answers FALSE (as an OLE dialog's Insert Object
+   does; variant 0), gives the focus first (1), or answers TRUE with the
+   list box the first tab stop (2): the focus, the list box's pixels, and
+   the first item's top row in the highlight colour (a focus rectangle's
+   dots break it) */
+static int lbv;
+
+BOOL FAR PASCAL _export lbf_proc(HWND h, UINT m, WPARAM w, LPARAM l)
+{
+    HWND lb = GetDlgItem(h, 101);
+    (void)l;
+    if (m == WM_INITDIALOG) {
+        int i;
+        if (lbv == 1)
+            SetFocus(lb);
+        for (i = 0; i < 3; i++) {
+            char t[16];
+            wsprintf(t, "Entry %d", i);
+            SendMessage(lb, LB_ADDSTRING, 0, (LPARAM)(LPSTR)t);
+        }
+        SendMessage(lb, LB_SETCURSEL, 0, 0);
+        if (lbv == 2)
+            return TRUE;
+        SetFocus(lb);
+        SetTimer(h, 1, 500, NULL);
+        return FALSE;
+    }
+    if (m == WM_SHOWWINDOW && lbv == 2)
+        SetTimer(h, 1, 500, NULL);
+    if (m == WM_TIMER) {
+        char nm[32];
+        RECT r, top;
+        KillTimer(h, 1);
+        wsprintf(nm, "lbf.%d.focus", lbv);
+        obs(nm, GetFocus() == lb);
+        GetWindowRect(lb, &r);
+        wsprintf(nm, "lbf.%d.sum", lbv);
+        obs(nm, checksum(&r));
+        SendMessage(lb, LB_GETITEMRECT, 0, (LPARAM)(LPRECT)&top);
+        MapWindowPoints(lb, NULL, (POINT FAR *)&top, 2);
+        top.bottom = top.top + 1;
+        wsprintf(nm, "lbf.%d.toprow", lbv);
+        obs(nm, count_color(&top, GetSysColor(COLOR_HIGHLIGHT)));
+        EndDialog(h, 0);
+        return TRUE;
+    }
+    (void)w;
+    return FALSE;
+}
+
+static void sec_lbf(void)
+{
+    static BYTE t[240];
+    FARPROC fp = MakeProcInstance((FARPROC)lbf_proc, hi);
+    for (lbv = 0; lbv < 3; lbv++) {
+        BYTE *p = t;
+        HGLOBAL g;
+        *(DWORD *)p = WS_POPUP | WS_CAPTION | DS_MODALFRAME | DS_SETFONT; p += 4;
+        *p++ = 2;
+        *(int *)p = 20; p += 2; *(int *)p = 20; p += 2;
+        *(int *)p = 120; p += 2; *(int *)p = 80; p += 2;
+        *p++ = 0;                                       /* menu */
+        *p++ = 0;                                       /* class */
+        *p++ = 'L'; *p++ = 0;
+        *(WORD *)p = 8; p += 2;                         /* MS Sans Serif 8, as an OLE dialog's */
+        lstrcpy((LPSTR)p, "MS Sans Serif");
+        p += 14;
+        /* the list box first, then OK */
+        *(int *)p = 5; p += 2; *(int *)p = 5; p += 2;
+        *(int *)p = 70; p += 2; *(int *)p = 60; p += 2;
+        *(WORD *)p = 101; p += 2;
+        *(DWORD *)p = WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER | WS_VSCROLL | LBS_NOTIFY | LBS_USETABSTOPS; p += 4;
+        *p++ = 0x83;
+        *p++ = 0;
+        *p++ = 0;
+        *(int *)p = 80; p += 2; *(int *)p = 5; p += 2;
+        *(int *)p = 35; p += 2; *(int *)p = 14; p += 2;
+        *(WORD *)p = IDOK; p += 2;
+        *(DWORD *)p = WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON; p += 4;
+        *p++ = 0x80;
+        *p++ = 'O'; *p++ = 'K'; *p++ = 0;
+        *p++ = 0;
+        g = GlobalAlloc(GMEM_MOVEABLE, p - t);
+        hmemcpy(GlobalLock(g), t, p - t);
+        GlobalUnlock(g);
+        DialogBoxIndirect(hi, g, hMain, (DLGPROC)fp);
+        GlobalFree(g);
+        pump(100);
+    }
+    FreeProcInstance(fp);
+}
+
 static void sec_idf(void)
 {
     static BYTE t[160];
@@ -1449,6 +1545,8 @@ int __cdecl tmain(void)
     sec_dlgf();
     out("idf\r\n");
     sec_idf();
+    out("lbf\r\n");
+    sec_lbf();
     out("cs\r\n");
     sec_cs();
     out("pv\r\n");

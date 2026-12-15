@@ -486,7 +486,7 @@ HWND create_dialog(HINSTANCE hinst, const BYTE __far *t, HWND owner, DLGPROC pro
            gave it (US32 on 3.1: 73 asked, 64 of 16, then 65 of 13; 120
            asked, 112, then 104: QuickTime's Control Panel) */
         if (font && valid_wnd(c) && (PW(c)->flags & WF_LISTBOX))
-            listbox_refit(c);
+            listbox_refit(c, !modal);
         if ((is & 0x0F) == BS_DEFPUSHBUTTON && !lstr_cmpi(icls, "Button"))
             SetWindowWord(h, DW_DEFID, id);
         if (!focus && (is & WS_TABSTOP) && !(is & WS_DISABLED))
