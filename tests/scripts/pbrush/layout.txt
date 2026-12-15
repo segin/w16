@@ -1,0 +1,39 @@
+; PB1: Windows 3.1's Paintbrush as it starts: its windows (classes,
+; styles, places) and screen; then each menu's items (dumped open)
+run PBRUSH.EXE
+wait 4000
+dump
+snap C:\P1.BMP
+menu f
+wait 800
+dump
+snap C:\P2.BMP
+key 1B
+key 1B
+menu e
+wait 800
+snap C:\P3.BMP
+key 1B
+key 1B
+menu v
+wait 800
+snap C:\P4.BMP
+key 1B
+key 1B
+menu t
+wait 800
+snap C:\P5.BMP
+key 1B
+key 1B
+menu p
+wait 800
+snap C:\P6.BMP
+key 1B
+key 1B
+menu o
+wait 800
+snap C:\P7.BMP
+key 1B
+key 1B
+close
+wait 1500

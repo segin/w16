@@ -1,0 +1,449 @@
+/**
+ * @file main.c
+ * @brief w16 Paintbrush: WinMain, the frame window (pbParent), the
+ *        picture and its undo copy, the menu commands.
+ *
+ * The frame lays its children out as 3.1's does at 636 by 408 (PB1; at
+ * other sizes the tool column stays and the canvas and the palette take
+ * the rest: UNVERIFIED how 3.1 resizes them). The picture is a bitmap
+ * compatible with the screen in a memory DC; an operation first copies it
+ * to the undo bitmap (Edit > Undo swaps them back).
+ */
+#include "pbrush.h"
+
+/** @name PBRUSH.DLL (the virtual bitmap manager): the copies go through it */
+/** @{ */
+BOOL FAR PASCAL VBitBlt(HDC, int, int, int, int, HDC, int, int, DWORD);
+/** @} */
+
+HINSTANCE g_inst;
+HWND g_frame, g_paint, g_tool, g_size, g_color;
+HDC g_imgdc, g_undodc;
+HBITMAP g_img, g_undo;
+static HBITMAP old_img, old_undo;
+int g_imgw, g_imgh;
+BOOL g_canundo, g_dirty;
+int g_tool_cur = T_BRUSH;
+int g_size_cur;
+int g_fg = 1, g_bg = 0;                 /* black on white */
+int g_brush_shape;
+BOOL g_mono;
+char g_path[144];
+static BOOL show_tools = TRUE, show_palette = TRUE;
+static HACCEL accel;
+
+/** The 28 colours, column by column, the top row's first (index = column
+ *  * 2 + row): as 3.1's palette shows them at its first start (PB1); the
+ *  blended ones' exact values UNVERIFIED (on VGA they are dithered). */
+COLORREF g_colors[NCOLORS] = {
+    RGB(255, 255, 255), RGB(0, 0, 0),
+    RGB(192, 192, 192), RGB(128, 128, 128),
+    RGB(255, 0, 0), RGB(128, 0, 0),
+    RGB(255, 255, 0), RGB(128, 128, 0),
+    RGB(0, 255, 0), RGB(0, 128, 0),
+    RGB(0, 255, 255), RGB(0, 128, 128),
+    RGB(0, 0, 255), RGB(0, 0, 128),
+    RGB(255, 0, 255), RGB(128, 0, 128),
+    RGB(255, 255, 128), RGB(128, 128, 64),
+    RGB(0, 255, 128), RGB(0, 64, 64),
+    RGB(128, 255, 255), RGB(0, 128, 255),
+    RGB(128, 128, 255), RGB(0, 64, 128),
+    RGB(255, 0, 128), RGB(64, 0, 255),
+    RGB(255, 128, 64), RGB(128, 64, 0),
+};
+
+static char cls_frame[] = "pbParent";
+
+/**
+ * @brief Zeroes memory (no C library here).
+ * @param p where
+ * @param n how many bytes
+ */
+void pb_zero(void FAR *p, UINT n)
+{
+    BYTE FAR *b = (BYTE FAR *)p;
+    while (n--)
+        *b++ = 0;
+}
+
+/**
+ * @brief The foreground colour.
+ */
+COLORREF pb_fg(void)
+{
+    return g_colors[g_fg];
+}
+
+/**
+ * @brief The background colour.
+ */
+COLORREF pb_bg(void)
+{
+    return g_colors[g_bg];
+}
+
+/**
+ * @brief The line width in pixels (the size box's choice: 1, 2, 3, 5, 7,
+ *        9, 11, 13; UNVERIFIED 3.1's own widths).
+ */
+int pb_width(void)
+{
+    static const int w[NSIZES] = { 1, 2, 3, 5, 7, 9, 11, 13 };
+    return w[g_size_cur];
+}
+
+/**
+ * @brief "Paintbrush - <name>" in the frame's caption.
+ */
+void pb_title(void)
+{
+    char t[180];
+    LPCSTR n = g_path;
+    int i;
+    for (i = 0; g_path[i]; i++)
+        if (g_path[i] == '\\' || g_path[i] == ':')
+            n = g_path + i + 1;
+    wsprintf(t, "Paintbrush - %s", g_path[0] ? n : (LPCSTR)"(Untitled)");
+    SetWindowText(g_frame, t);
+}
+
+/**
+ * @brief The children where 3.1 puts them (PB1), the canvas and palette
+ *        taking what the frame's client has left.
+ */
+void pb_layout(void)
+{
+    RECT r;
+    int left = show_tools ? 62 : 2, bottom;
+    GetClientRect(g_frame, &r);
+    /* (3.1 at 628 by 362 of client, PB1: the canvas 551 by 318, the
+       palette 550 by 34 at 4 below it) */
+    bottom = show_palette ? r.bottom - 40 : r.bottom - 4;
+    ShowWindow(g_tool, show_tools ? SW_SHOWNA : SW_HIDE);
+    ShowWindow(g_size, show_tools ? SW_SHOWNA : SW_HIDE);
+    ShowWindow(g_color, show_palette ? SW_SHOWNA : SW_HIDE);
+    MoveWindow(g_tool, 2, 2, 57, 278, TRUE);
+    MoveWindow(g_size, 2, 283, 57, 76, TRUE);
+    MoveWindow(g_paint, left, 2, r.right - left - 15, bottom - 4, TRUE);
+    MoveWindow(g_color, left, r.bottom - 40, r.right - left - 16, 34, TRUE);
+    canvas_scrollbars();
+}
+
+/**
+ * @brief A new blank picture (the background colour) of a size.
+ * @param w its width
+ * @param h its height
+ * @return FALSE when the memory is not there
+ */
+BOOL pb_new_image(int w, int h)
+{
+    HDC screen = GetDC(0);
+    HBITMAP img, undo;
+    HBRUSH b;
+    RECT r;
+    img = g_mono ? CreateBitmap(w, h, 1, 1, 0) : CreateCompatibleBitmap(screen, w, h);
+    undo = g_mono ? CreateBitmap(w, h, 1, 1, 0) : CreateCompatibleBitmap(screen, w, h);
+    if (!g_imgdc) {
+        g_imgdc = CreateCompatibleDC(screen);
+        g_undodc = CreateCompatibleDC(screen);
+    }
+    ReleaseDC(0, screen);
+    if (!img || !undo) {
+        if (img) DeleteObject(img);
+        if (undo) DeleteObject(undo);
+        return FALSE;
+    }
+    if (g_img) {
+        SelectObject(g_imgdc, old_img);
+        SelectObject(g_undodc, old_undo);
+        DeleteObject(g_img);
+        DeleteObject(g_undo);
+    }
+    g_img = img;
+    g_undo = undo;
+    old_img = SelectObject(g_imgdc, g_img);
+    old_undo = SelectObject(g_undodc, g_undo);
+    g_imgw = w;
+    g_imgh = h;
+    SetRect(&r, 0, 0, w, h);
+    b = CreateSolidBrush(pb_bg());
+    FillRect(g_imgdc, &r, b);
+    DeleteObject(b);
+    g_canundo = FALSE;
+    g_dirty = FALSE;
+    if (g_paint) {
+        canvas_cancel();
+        canvas_scrollbars();
+        InvalidateRect(g_paint, NULL, TRUE);
+    }
+    return TRUE;
+}
+
+/**
+ * @brief The picture copied to the undo bitmap (before an operation).
+ */
+void pb_undo_save(void)
+{
+    VBitBlt(g_undodc, 0, 0, g_imgw, g_imgh, g_imgdc, 0, 0, SRCCOPY);
+    g_canundo = TRUE;
+    g_dirty = TRUE;
+}
+
+/**
+ * @brief Edit > Undo: the picture and the undo copy swapped.
+ */
+static void undo(void)
+{
+    HBITMAP t;
+    if (!g_canundo)
+        return;
+    SelectObject(g_imgdc, old_img);
+    SelectObject(g_undodc, old_undo);
+    t = g_img;
+    g_img = g_undo;
+    g_undo = t;
+    SelectObject(g_imgdc, g_img);
+    SelectObject(g_undodc, g_undo);
+    InvalidateRect(g_paint, NULL, FALSE);
+}
+
+/**
+ * @brief Asks to save a changed picture first.
+ * @return FALSE when the user cancelled
+ */
+static BOOL save_changes(void);
+
+/**
+ * @brief File > Open, Save As: the common dialog.
+ * @param save TRUE for Save As
+ * @param out  receives the path
+ * @return TRUE when one was chosen
+ */
+static BOOL file_dialog(BOOL save, char *out)
+{
+    OPENFILENAME of;
+    char f[144];
+    lstrcpy(f, g_path[0] ? g_path : "");
+    pb_zero(&of, sizeof of);
+    of.lStructSize = sizeof of;
+    of.hwndOwner = g_frame;
+    of.lpstrFilter = "Bitmap Files (*.BMP)\0*.bmp\0All Files (*.*)\0*.*\0";
+    of.nFilterIndex = 1;
+    of.lpstrFile = f;
+    of.nMaxFile = sizeof f;
+    of.lpstrDefExt = "bmp";
+    of.Flags = save ? OFN_HIDEREADONLY | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST
+                    : OFN_HIDEREADONLY | OFN_FILEMUSTEXIST;
+    if (!(save ? GetSaveFileName(&of) : GetOpenFileName(&of)))
+        return FALSE;
+    lstrcpy(out, f);
+    return TRUE;
+}
+
+/**
+ * @brief Saves the picture under its name, or asks for one.
+ * @param ask TRUE for Save As
+ * @return TRUE when it was saved
+ */
+static BOOL save(BOOL ask)
+{
+    char p[144];
+    if (ask || !g_path[0]) {
+        if (!file_dialog(TRUE, p))
+            return FALSE;
+    } else
+        lstrcpy(p, g_path);
+    if (!file_save(p)) {
+        MessageBox(g_frame, "Cannot save the file.", "Paintbrush", MB_OK | MB_ICONEXCLAMATION);
+        return FALSE;
+    }
+    lstrcpy(g_path, p);
+    g_dirty = FALSE;
+    pb_title();
+    return TRUE;
+}
+
+static BOOL save_changes(void)
+{
+    char m[200];
+    int r;
+    if (!g_dirty)
+        return TRUE;
+    wsprintf(m, "Do you want to save current changes?");
+    r = MessageBox(g_frame, m, "Paintbrush", MB_YESNOCANCEL | MB_ICONEXCLAMATION);
+    if (r == IDCANCEL)
+        return FALSE;
+    return r == IDNO || save(FALSE);
+}
+
+/**
+ * @brief Checks a menu item on or off.
+ */
+static void check(UINT id, BOOL on)
+{
+    CheckMenuItem(GetMenu(g_frame), id, MF_BYCOMMAND | (on ? MF_CHECKED : MF_UNCHECKED));
+}
+
+/**
+ * @brief The menu commands.
+ * @param id the command
+ */
+static void command(UINT id)
+{
+    char p[144];
+    switch (id) {
+    case CMD_NEW:
+        if (save_changes()) {
+            g_path[0] = 0;
+            pb_new_image(g_imgw, g_imgh);
+            pb_title();
+        }
+        break;
+    case CMD_OPEN:
+        if (save_changes() && file_dialog(FALSE, p)) {
+            if (file_load(p)) {
+                lstrcpy(g_path, p);
+                pb_title();
+            } else
+                MessageBox(g_frame, "Cannot read this file.", "Paintbrush", MB_OK | MB_ICONEXCLAMATION);
+        }
+        break;
+    case CMD_SAVE:
+        save(FALSE);
+        break;
+    case CMD_SAVEAS:
+        save(TRUE);
+        break;
+    case CMD_EXIT:
+        PostMessage(g_frame, WM_CLOSE, 0, 0);
+        break;
+    case CMD_UNDO:
+        undo();
+        break;
+    case CMD_TOOLS:
+        show_tools = !show_tools;
+        check(CMD_TOOLS, show_tools);
+        pb_layout();
+        break;
+    case CMD_PALETTE:
+        show_palette = !show_palette;
+        check(CMD_PALETTE, show_palette);
+        pb_layout();
+        break;
+    case CMD_ABOUT:
+        ShellAbout(g_frame, "Paintbrush", "", LoadIcon(g_inst, "PBRUSH"));
+        break;
+    case CMD_HELPINDEX:
+        WinHelp(g_frame, "PBRUSH.HLP", HELP_INDEX, 0);
+        break;
+    case CMD_HELPHELP:
+        WinHelp(g_frame, NULL, HELP_HELPONHELP, 0);
+        break;
+    case CMD_HELPSEARCH:
+        WinHelp(g_frame, "PBRUSH.HLP", HELP_PARTIALKEY, (DWORD)(LPSTR)"");
+        break;
+    case CMD_REGULAR: case CMD_BOLD: case CMD_ITALIC: case CMD_UNDERLINE:
+    case CMD_OUTLINE: case CMD_SHADOW: case CMD_FONTS:
+    case CMD_ZOOMIN: case CMD_ZOOMOUT: case CMD_VIEWPIC: case CMD_CURSORPOS:
+    case CMD_ATTRIBS: case CMD_BRUSHES: case CMD_EDITCOLORS: case CMD_GETCOLORS:
+    case CMD_SAVECOLORS: case CMD_OMITPIC: case CMD_PRINT: case CMD_PAGESETUP:
+    case CMD_PRINTSETUP: case CMD_CUT: case CMD_COPY: case CMD_PASTE:
+    case CMD_COPYTO: case CMD_PASTEFROM:
+        MessageBox(g_frame, "This command is not available yet in w16's Paintbrush.", "Paintbrush",
+                   MB_OK | MB_ICONINFORMATION);
+        break;
+    }
+}
+
+/**
+ * @brief The frame's procedure (pbParent).
+ */
+LRESULT CALLBACK _export frame_proc(HWND h, UINT m, WPARAM w, LPARAM l)
+{
+    switch (m) {
+    case WM_CREATE:
+        g_frame = h;
+        g_tool = CreateWindow("pbTool", "", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, h, (HMENU)2, g_inst, 0);
+        g_size = CreateWindow("pbSize", "", WS_CHILD | WS_VISIBLE | WS_BORDER, 0, 0, 0, 0, h, (HMENU)3, g_inst, 0);
+        g_paint = CreateWindow("pbPaint", "", WS_CHILD | WS_VISIBLE | WS_BORDER | WS_HSCROLL | WS_VSCROLL,
+                               0, 0, 0, 0, h, (HMENU)1, g_inst, 0);
+        g_color = CreateWindow("pbColor", "", WS_CHILD | WS_VISIBLE | WS_BORDER, 0, 0, 0, 0, h, (HMENU)4, g_inst, 0);
+        check(CMD_TOOLS, TRUE);
+        check(CMD_PALETTE, TRUE);
+        check(CMD_REGULAR, TRUE);
+        return 0;
+    case WM_SIZE:
+        if (g_paint)
+            pb_layout();
+        return 0;
+    case WM_INITMENUPOPUP:
+        EnableMenuItem((HMENU)w, CMD_UNDO, MF_BYCOMMAND | (g_canundo ? MF_ENABLED : MF_GRAYED));
+        return 0;
+    case WM_COMMAND:
+        command(w);
+        return 0;
+    case WM_CLOSE:
+        if (save_changes())
+            DestroyWindow(h);
+        return 0;
+    case WM_DESTROY:
+        WinHelp(h, "PBRUSH.HLP", HELP_QUIT, 0);
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProc(h, m, w, l);
+}
+
+/**
+ * @brief The program: classes, the frame (636 by 408 at 0,0 as 3.1's
+ *        first start, PB1), a picture of [Paintbrush] width= by height=
+ *        (default the screen's size), the file named on the command line.
+ */
+int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
+{
+    WNDCLASS wc;
+    MSG msg;
+    int w, h;
+    g_inst = inst;
+    if (!prev) {
+        pb_zero(&wc, sizeof wc);
+        wc.lpfnWndProc = frame_proc;
+        wc.hInstance = inst;
+        wc.hIcon = LoadIcon(inst, "PBRUSH");
+        wc.hCursor = LoadCursor(0, IDC_ARROW);
+        wc.hbrBackground = (HBRUSH)(COLOR_APPWORKSPACE + 1);
+        wc.lpszMenuName = "PBRUSH2";
+        wc.lpszClassName = cls_frame;
+        if (!RegisterClass(&wc) || !tools_register(inst) || !canvas_register(inst))
+            return 0;
+    }
+    w = GetProfileInt("Paintbrush", "width", GetSystemMetrics(SM_CXSCREEN));
+    h = GetProfileInt("Paintbrush", "height", GetSystemMetrics(SM_CYSCREEN));
+    if (w < 1 || w > 4000)
+        w = GetSystemMetrics(SM_CXSCREEN);
+    if (h < 1 || h > 4000)
+        h = GetSystemMetrics(SM_CYSCREEN);
+    if (!pb_new_image(w, h))
+        return 0;
+    accel = LoadAccelerators(inst, "PBRUSH");
+    CreateWindowEx(WS_EX_ACCEPTFILES, cls_frame, "Paintbrush - (Untitled)", WS_OVERLAPPEDWINDOW,
+                   0, 0, 636, 408, 0, 0, inst, 0);
+    if (!g_frame)
+        return 0;
+    pb_layout();
+    if (cmd && *cmd) {
+        lstrcpy(g_path, cmd);
+        if (!file_load(g_path))
+            g_path[0] = 0;
+    }
+    pb_title();
+    ShowWindow(g_frame, show);
+    UpdateWindow(g_frame);
+    while (GetMessage(&msg, 0, 0, 0)) {
+        if (!accel || !TranslateAccelerator(g_frame, accel, &msg)) {
+            TranslateMessage(&msg);
+            DispatchMessage(&msg);
+        }
+    }
+    return msg.wParam;
+}

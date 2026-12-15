@@ -1,0 +1,16 @@
+# wlink directives for PBRUSH.EXE (shell/pbrush/; objects and output come
+# from the Makefile). It imports PBRUSH.DLL, the virtual bitmap manager,
+# as 3.1's does. UNVERIFIED: 3.1's module names (two modules cannot both
+# be PBRUSH; this one is PBRUSHX).
+format windows
+option modname=PBRUSHX
+option quiet
+option start=start
+option stack=8k
+option heapsize=4k
+option description 'w16 Paintbrush'
+library windows.lib
+library shell.lib
+library commdlg.lib
+import VBITBLT PBRUSH.5
+import VPATBLT PBRUSH.4

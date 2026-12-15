@@ -1,0 +1,41 @@
+; tests/pbtree.sh: w16's Paintbrush draws with its tools; screens S*.BMP,
+; the picture saved as C:\PB.BMP
+run PBRUSH.EXE
+wait 4000
+snap C:\S1.BMP
+dump
+; (toolbox cells on the screen: left column x 20, right 49; row r at
+; y 59 + 31 r)
+; the line tool (row 4, right), a line
+mclick 49 183
+mdown 120 80
+mmove 300 200
+mup 300 200
+; the box (row 5, left)
+mclick 20 214
+mdown 320 70
+mmove 420 150
+mup 420 150
+; the filled ellipse (row 7, right), red from the palette first
+mclick 218 373
+mclick 49 276
+mdown 450 70
+mmove 560 160
+mup 560 160
+; the brush (row 3, right), a stroke
+mclick 49 152
+mdown 100 250
+mmove 150 280
+mmove 220 260
+mup 220 260
+wait 1000
+snap C:\S2.BMP
+menu f
+char a
+wait 2000
+type C:\PB.BMP
+key 0D
+wait 3000
+snap C:\S3.BMP
+close
+wait 1500

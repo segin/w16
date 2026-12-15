@@ -4313,6 +4313,31 @@ $(DOS)/PBRUSH.DLL: $(PBVOBJS) shell/pbrush/pbrushv.lnk tools/nemark.py
 	$(WLINK) @shell/pbrush/pbrushv.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/pbrush/pbrushv.map file { $(PBVOBJS) }
 	python3 tools/nemark.py $@ 3.00
+# ---- shell: PBRUSH.EXE (shell/pbrush; ARCHITECTURE.md 15), w16's Paintbrush
+PB_NAMES := main tools canvas file
+SHELL_PB := $(B)/shell/start.o $(B)/shell/write/i4.o $(PB_NAMES:%=$(B)/shell/pbrush/%.o)
+PB_HDRS  := shell/pbrush/pbrush.h
+shell: $(DOS)/PBRUSH.EXE
+dos: $(DOS)/PBRUSH.EXE
+$(B)/shell/pbrush/%.o: shell/pbrush/%.c $(PB_HDRS)
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -fo=$@ $<
+$(B)/shell/res/pbrush.ico: tools/mkpbicon.py tools/mkicons.py
+	@mkdir -p $(@D)
+	python3 tools/mkpbicon.py $@
+$(B)/shell/pbrush/pbrush.res: shell/pbrush/pbrush.rc $(PB_HDRS) $(B)/shell/res/pbrush.ico
+	@mkdir -p $(@D)
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/pbrush -i=$(B)/shell/res -fo=$@ $<
+$(DOS)/PBRUSH.EXE: $(SHELL_PB) $(B)/shell/pbrush/pbrush.res shell/pbrush/pbrush.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @shell/pbrush/pbrush.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/shell/pbrush/pbrush.map \
+	    option resource=$(B)/shell/pbrush/pbrush.res file { $(SHELL_PB) }
+	python3 tools/nemark.py $@ 3.10
+install-tree: $(W16)/PBRUSH.EXE
+$(W16)/PBRUSH.EXE: $(DOS)/PBRUSH.EXE
+	@mkdir -p $(@D)
+	cp $< $@
 install-tree: $(W16)/PBRUSH.DLL
 $(W16)/PBRUSH.DLL: $(DOS)/PBRUSH.DLL
 	@mkdir -p $(@D)
