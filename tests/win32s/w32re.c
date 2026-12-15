@@ -222,7 +222,8 @@ static const char rtf[] =
     "\\pard\\li720\\f2\\fs20 Indented Courier\\tab after a tab.\\par"
     "\\pard\\qr\\f0\\fs20 Right \\'e9t\\'e9\\par"
     "\\pard\\fi-360\\li360{\\f0\\fs20 A first line hung back, and a long one that goes on to wrap onto the "
-    "next line of the control.}\\par}";
+    "next line of the control.}\\par"
+    "\\pard\\f0\\fs20 Bulleted one\\par Bulleted two\\par}";
 
 /* GDI as RICHEDIT uses it: for fonts as it asks for them (a negative
    height, the face, weight, italic), the face got, the metrics, widths
@@ -569,8 +570,89 @@ void w32remain(void)
         re = keep;
         DestroyWindow(w2);
     }
-    /* the formatted text, from the top, left on the screen */
+    {
+        /* bullets: PFN_BULLET set on paragraphs, then where the text
+           starts, the lines, the RTF written; Word's \pn bullets read */
+        static const char three[] = "{\\rtf1\\ansi{\\fonttbl{\\f0\\fswiss MS Sans Serif;}}\\f0\\fs20 One\\par Two"
+                                    "\\par Three\\par}";
+        static const char word[] = "{\\rtf1\\ansi{\\fonttbl{\\f0\\fswiss MS Sans Serif;}{\\f1\\fnil\\fcharset2 "
+                                   "Symbol;}}\\pard{\\pntext\\f1\\'b7\\tab}{\\*\\pn\\pnlvlblt\\pnf1\\pnindent360"
+                                   "{\\pntxtb\\'b7}}\\fi-360\\li360\\f0\\fs20 Bulleted\\par\\pard Plain\\par}";
+        static const LONG at[4] = { 0, 5, 10, 17 };
+        int k;
+        streamin("bullet.in", SF_RTF, three);
+        msg(EM_SETSEL, 0, 6);
+        ZeroMemory(&pf, sizeof pf);
+        pf.cbSize = sizeof pf;
+        pf.dwMask = PFM_NUMBERING;
+        pf.wNumbering = PFN_BULLET;
+        line("bullet.setpf", (DWORD)msg(EM_SETPARAFORMAT, 0, (LPARAM)&pf));
+        paraformat("bullet.pf.sel");
+        for (k = 0; k < 4; k++) {
+            char what[40];
+            msg(EM_SETSEL, at[k], at[k]);
+            wsprintfA(what, "bullet.pf.%ld", at[k]);
+            paraformat(what);
+            pt.x = pt.y = -1;
+            msg(EM_POSFROMCHAR, (WPARAM)&pt, at[k]);
+            wsprintfA(b, "bullet.pos.%ld %ld,%ld\r\n", at[k], pt.x, pt.y);
+            put(b);
+        }
+        lines("bullet.lines");
+        gettext("bullet.text");
+        streamout("bullet.out.rtf", SF_RTF);
+        streamout("bullet.out.text", SF_TEXT);
+        /* with an offset too */
+        msg(EM_SETSEL, 5, 5);
+        pf.dwMask = PFM_NUMBERING | PFM_OFFSET;
+        pf.dxOffset = 360;
+        line("bullet.setpf.off", (DWORD)msg(EM_SETPARAFORMAT, 0, (LPARAM)&pf));
+        paraformat("bullet.pf.off");
+        pt.x = pt.y = -1;
+        msg(EM_POSFROMCHAR, (WPARAM)&pt, 5);
+        wsprintfA(b, "bullet.pos.off %ld,%ld\r\n", pt.x, pt.y);
+        put(b);
+        /* bullets off again */
+        msg(EM_SETSEL, 0, 0);
+        pf.dwMask = PFM_NUMBERING;
+        pf.wNumbering = 0;
+        line("bullet.setpf.none", (DWORD)msg(EM_SETPARAFORMAT, 0, (LPARAM)&pf));
+        paraformat("bullet.pf.none");
+        streamin("bullet.word", SF_RTF, word);
+        msg(EM_SETSEL, 0, 0);
+        paraformat("bullet.word.pf");
+        gettext("bullet.word.text");
+        streamout("bullet.word.out", SF_RTF);
+        /* SF_TEXT's callback calls: one format with an empty paragraph, a
+           bold run in it, a longer text of one format */
+        SendMessageA(re, WM_SETTEXT, 0, (LPARAM)"A\r\n\r\nB");
+        streamout("textcalls.empty", SF_TEXT);
+        msg(EM_SETSEL, 0, 1);
+        ZeroMemory(&cf, sizeof cf);
+        cf.cbSize = sizeof cf;
+        cf.dwMask = CFM_BOLD;
+        cf.dwEffects = CFE_BOLD;
+        msg(EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
+        streamout("textcalls.bold", SF_TEXT);
+        SendMessageA(re, WM_SETTEXT, 0, (LPARAM)"Hello world, a longer line of one format\r\nand a second");
+        streamout("textcalls.long", SF_TEXT);
+        msg(EM_SETSEL, 0, 0);
+    }
+    /* the formatted text, from the top, left on the screen (its last two
+       paragraphs bulleted) */
     streamin("in.rtf.final", SF_RTF, rtf);
+    ft.chrg.cpMin = 0;
+    ft.chrg.cpMax = -1;
+    ft.lpstrText = "Bulleted one";
+    {
+        LONG at = (LONG)msg(EM_FINDTEXT, 0, (LPARAM)&ft);
+        msg(EM_SETSEL, at, -1);
+        ZeroMemory(&pf, sizeof pf);
+        pf.cbSize = sizeof pf;
+        pf.dwMask = PFM_NUMBERING;
+        pf.wNumbering = PFN_BULLET;
+        line("final.bullets", (DWORD)msg(EM_SETPARAFORMAT, 0, (LPARAM)&pf));
+    }
     msg(EM_SETSEL, 0, 0);
     SendMessageA(re, WM_VSCROLL, SB_TOP, 0);
     SetFocus(frame);

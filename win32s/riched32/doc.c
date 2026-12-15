@@ -354,6 +354,7 @@ BOOL doc_replace(RE *e, LONG a, LONG b, const char *s, LONG n, const WORD *cfs, 
     WORD parpf;
     char *t;
     WORD *tc, *tp;
+    e->edited = undoable;
     if (a > b) {
         LONG x = a;
         a = b;

@@ -22,7 +22,8 @@
  * \fN gives the font table's face, charset, family and pitch (the default
  * font keeps the control's pitch: W32RE, Arial from "\fswiss Arial" reads
  * back with 22h); \cfN sets the colour, automatic no more, even entry 0
- * (W32RE: written back as \cf0); other destinations (\*, \info,
+ * (W32RE: written back as \cf0); Word's bullet group (\*\pn) makes the
+ * paragraph's PFN_BULLET; other destinations (\*, \info,
  * \stylesheet, \pict, ...) are skipped. A whole document read: its last
  * paragraph mark is the document's own.
  * UNVERIFIED (not yet observed on 3.1): \ri's and \fcharset's places,
@@ -145,9 +146,13 @@ static void write_rtf(RE *e, BUF *o, LONG a, LONG b)
     int i;
     LONG cp;
     WORD lastcf = 0xFFFF, lastpf = 0xFFFF;
-    BOOL head = TRUE;
+    BOOL head = TRUE, bullet = FALSE;
+    int sym = 0;
     static const char *const fam[] = { "fnil", "froman", "fswiss", "fmodern", "fscript", "fdecor", "fnil", "fnil" };
     tables(e, &t);
+    for (i = 0; i < t.nf; i++)
+        if (!lstrcmpA(t.f[i].face, "Symbol"))
+            sym = i;
     puts_(o, "{\\rtf1\\ansi\\deff0\\deftab720{\\fonttbl");
     for (i = 0; i < t.nf; i++) {
         putf(o, "{\\f%d", i);
@@ -188,11 +193,19 @@ static void write_rtf(RE *e, BUF *o, LONG a, LONG b)
             if (!tabs_default(p))
                 for (i = 0; i < p->cTabCount; i++)
                     putf(o, "\\tx%ld", p->rgxTabs[i] & 0x00FFFFFF);
+            if (p->wNumbering == PFN_BULLET) {
+                /* (W32RE: Word's bullet group, the offset as \pnindent) */
+                putf(o, "{\\*\\pn\\pnlvlblt\\pnf%d", sym);
+                putf(o, "\\pnindent%ld{\\pntxtb\\'b7}}", p->dxOffset);
+            }
             lastpf = pp;
             head = TRUE;
         }
         if (ch == '\n')
             continue;
+        /* a bulleted paragraph's text starts with the bullet's own group
+           (W32RE: {\pntext\f1\'b7\tab} after the run's format) */
+        bullet = e->pfs[pp].wNumbering == PFN_BULLET && (cp == a || e->txt[cp - 1] == '\n');
         if (head || e->cf[cp] != lastcf) {
             const CHARFORMATA *f = &e->cfs[e->cf[cp]];
             putf(o, "\\plain\\f%d", font_of(&t, f));
@@ -217,6 +230,8 @@ static void write_rtf(RE *e, BUF *o, LONG a, LONG b)
             lastcf = e->cf[cp];
             head = FALSE;
         }
+        if (bullet)
+            putf(o, "{\\pntext\\f%d\\'b7\\tab}", sym);
         if (ch == '\r')
             puts_(o, "\r\n\\par ");
         else if (ch == '\t')
@@ -274,8 +289,10 @@ LONG text_write(RE *e, EDITSTREAM *es, LONG a, LONG b)
     if (a > b)
         a = b;
     r = give(es, e->txt + a, b - a);
-    /* (3.1's: a second call, empty) */
-    if (!es->dwError)
+    /* (a second call, empty, after an edit: W32RE, text edited after its
+       WM_SETTEXT gave two calls, text just set or read in one; UNVERIFIED
+       what 3.1 counts) */
+    if (!es->dwError && e->edited)
         es->dwError = es->pfnCallback(es->dwCookie, (LPBYTE)e->txt + b, 0, &got);
     return r;
 }
@@ -356,6 +373,7 @@ typedef struct {
     RIN *in;
     STATE st[64];
     int depth;
+    BOOL star;                          /**< a \\* just read: the next word's destination is skipped */
     RFONT fonts[64];
     int nfonts;
     RFONT cur;                          /**< the font being read in the table */
@@ -452,6 +470,17 @@ static void word(RD *d, const char *w, LONG v, BOOL has)
     CHARFORMATA *c = &s->cf;
     PARAFORMAT *p = &s->pf;
     BOOL on = !has || v != 0;
+    if (d->star) {
+        /* \\*'s destination skipped, but for Word's bullet (\\pn) */
+        d->star = FALSE;
+        if (s->dest != D_SKIP && is(w, "pn")) {
+            if (d->depth > 0)
+                d->st[d->depth - 1].pf.wNumbering = PFN_BULLET;
+            s->pf.wNumbering = PFN_BULLET;
+        }
+        s->dest = D_SKIP;
+        return;
+    }
     if (s->dest == D_SKIP)
         return;
     if (s->dest == D_FONTTBL) {
@@ -478,11 +507,21 @@ static void word(RD *d, const char *w, LONG v, BOOL has)
         return;
     }
     /* destinations */
+    if (is(w, "pn")) {
+        /* Word's paragraph numbering: a bullet, set on the paragraph the
+           group is in (W32RE: {\*\pn\pnlvlblt...} reads back as PFN_BULLET);
+           the rest of the group skipped */
+        if (d->depth > 0)
+            d->st[d->depth - 1].pf.wNumbering = PFN_BULLET;
+        s->pf.wNumbering = PFN_BULLET;
+        s->dest = D_SKIP;
+        return;
+    }
     if (is(w, "fonttbl")) { s->dest = D_FONTTBL; return; }
     if (is(w, "colortbl")) { s->dest = D_COLORTBL; d->r = d->g = d->b = -1; return; }
     if (is(w, "info") || is(w, "stylesheet") || is(w, "pict") || is(w, "object") || is(w, "header") ||
         is(w, "footer") || is(w, "headerl") || is(w, "headerr") || is(w, "footerl") || is(w, "footerr") ||
-        is(w, "footnote") || is(w, "fldinst") || is(w, "pntext") || is(w, "pn") || is(w, "listtable") ||
+        is(w, "footnote") || is(w, "fldinst") || is(w, "pntext") || is(w, "listtable") ||
         is(w, "listoverridetable") || is(w, "rsidtbl") || is(w, "themedata") || is(w, "latentstyles") ||
         is(w, "xmlnstbl") || is(w, "generator") || is(w, "colorschememapping") || is(w, "datastore") ||
         is(w, "pntxta") || is(w, "pntxtb") || is(w, "bkmkstart") || is(w, "bkmkend")) {
@@ -598,7 +637,10 @@ static LONG read_rtf(RE *e, RIN *in, LONG a, LONG b, BOOL whole)
         return 0;
     d->e = e;
     d->in = in;
+    /* (the default format without its effects: W32RE, "\\f0\\fs20 One" in a
+       control whose default is the bold System font reads as not bold) */
     d->plain = e->cfs[e->defcf];
+    d->plain.dwEffects &= CFE_AUTOCOLOR;
     d->st[0].cf = d->plain;
     pard(&d->st[0].pf);
     d->st[0].pf = e->pfs[e->pf[doc_parend(e, a)]];
@@ -632,7 +674,7 @@ static LONG read_rtf(RE *e, RIN *in, LONG a, LONG b, BOOL whole)
                 continue;
             }
             if (c == '*') {
-                d->st[d->depth].dest = D_SKIP;
+                d->star = TRUE;
                 continue;
             }
             if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) {

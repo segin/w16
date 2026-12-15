@@ -155,6 +155,30 @@ static int tw_x(CTX *c, LONG tw)
 }
 
 /**
+ * @brief The font a paragraph's bullet is drawn in: Symbol, at the size of
+ *        the paragraph's first character, no effects (W32RE: B7h, the
+ *        bullet 3.1's RICHEDIT draws and writes as \pntext\f1\'b7).
+ * @param c the context
+ * @param pstart the paragraph's first character
+ * @return a new font (free_font it), or NULL
+ */
+static FONTC *bullet_font(CTX *c, LONG pstart)
+{
+    CHARFORMATA f = c->e->cfs[c->e->cf[pstart]];
+    HDC dc = c->dc ? c->dc : GetDC(c->e->h);
+    FONTC *r;
+    f.dwEffects = 0;
+    f.yOffset = 0;
+    f.bCharSet = SYMBOL_CHARSET;
+    f.bPitchAndFamily = 0;
+    lstrcpyA(f.szFaceName, "Symbol");
+    r = make_font(&f, dc, c->dy);
+    if (!c->dc)
+        ReleaseDC(c->e->h, dc);
+    return r;
+}
+
+/**
  * @brief The x a tab at x moves to: the paragraph's next stop, then every
  *        720 twips.
  */
@@ -209,6 +233,15 @@ static int lay(CTX *c, LONG from, LONG to, int width, int maxh, LINE **out, int 
         int first = tw_x(c, p->dxStartIndent), rest = tw_x(c, p->dxStartIndent + p->dxOffset);
         int right = tw_x(c, p->dxRightIndent);
         BOOL par = TRUE;
+        if (p->wNumbering == PFN_BULLET) {
+            /* a bulleted paragraph's text after the bullet, or at the
+               offset when that is further (W32RE: 6 pixels on with an
+               offset of 0, 24 with 360 twips), every line of it */
+            FONTC *b = bullet_font(c, cp);
+            int bw = b ? b->wd[0xB7] : 0, off = tw_x(c, p->dxOffset);
+            free_font(b);
+            first = rest = first + (bw > off ? bw : off);
+        }
         do {
             /* one line from cp */
             int ind = par ? first : rest, x = ind, asc = 0, desc = 0, w = 0, k;
@@ -429,6 +462,19 @@ static void draw_line(RE *e, CTX *c, HDC dc, const LINE *l, int x0, int top, COL
     int x = l->x;
     SetBkColor(dc, bk);
     SetBkMode(dc, TRANSPARENT);
+    if (l->par && p->wNumbering == PFN_BULLET) {
+        /* the bullet, at the paragraph's indent, on the line's baseline, in
+           the colour of the paragraph's first character */
+        FONTC *b = bullet_font(c, l->cp);
+        if (b) {
+            const CHARFORMATA *f = &e->cfs[e->cf[l->cp]];
+            HFONT o = SelectObject(dc, b->font);
+            SetTextColor(dc, (f->dwEffects & CFE_AUTOCOLOR) ? GetSysColor(COLOR_WINDOWTEXT) : f->crTextColor);
+            TextOutA(dc, x0 + tw_x(c, p->dxStartIndent), top + l->asc - b->asc, "\xB7", 1);
+            SelectObject(dc, o);
+            free_font(b);
+        }
+    }
     while (i < stop) {
         WORD cf = e->cf[i];
         const CHARFORMATA *f = &e->cfs[cf];

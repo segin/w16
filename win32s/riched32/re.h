@@ -74,6 +74,7 @@ typedef struct {
     LONG selmin, selmax, anchor;        /**< the selection; anchor: where a drag or Shift began */
     LONG limit;
     BOOL modified, readonly, hidesel, focus;
+    BOOL edited;                        /**< an undoable edit since the text was last set whole */
     DWORD mask;                         /**< EM_SETEVENTMASK's */
     DWORD options;                      /**< ECO_* */
     COLORREF bk;

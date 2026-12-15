@@ -11,8 +11,9 @@
  * EN_REQUESTRESIZE, EN_SELCHANGE, then WM_COMMAND EN_CHANGE; for a format
  * set, EN_REQUESTRESIZE then EN_CHANGE; a whole EM_STREAMIN first empties
  * the text (EN_REQUESTRESIZE, EN_SELCHANGE, EN_UPDATE) then reads it (the
- * three of a change); EN_UPDATE before painting; each only when the event
- * mask has it. EM_EXSETSEL answers the selection's end, EM_SETCHARFORMAT
+ * three of a change; its EN_SELCHANGEs, and WM_SETTEXT's, only when the
+ * selection was not 0-0 already); EN_UPDATE before painting; each only
+ * when the event mask has it. EM_EXSETSEL answers the selection's end, EM_SETCHARFORMAT
  * the characters set, EM_SETPARAFORMAT the paragraphs' length, WM_SETTEXT
  * leaves the control modified (EM_GETMODIFY -1), EM_GETCHARFORMAT of the
  * default answers 0 with a mask of 0, EM_SETBKGNDCOLOR the colour before.
@@ -655,15 +656,18 @@ static LRESULT CALLBACK re_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         }
         return 0;
     }
-    case WM_SETTEXT:
+    case WM_SETTEXT: {
+        /* (EN_SELCHANGE only for a selection that was not 0-0: W32RE) */
+        BOOL moved = e->selmin != 0 || e->selmax != 0;
         doc_undo_clear(e);
         doc_replace(e, 0, doc_textlen(e), l ? (const char *)l : "", l ? lstrlenA((const char *)l) : 0, 0, 0,
                     e->defcf, FALSE, FALSE);
         e->selmin = e->selmax = e->anchor = 0;
         e->yoff = e->xoff = 0;
         changed(e);
-        re_notify_change(e, TRUE);
+        re_notify_change(e, moved);
         return TRUE;
+    }
     case WM_GETTEXT: {
         LONG n = doc_textlen(e);
         if (!w)
@@ -729,8 +733,17 @@ static LRESULT CALLBACK re_proc(HWND h, UINT m, WPARAM w, LPARAM l)
     case EM_SETSEL:
         if ((LONG)w == -1)
             re_set_sel(e, e->selmax, e->selmax, TRUE);
-        else
-            re_set_sel(e, (LONG)w, (LONG)l, TRUE);
+        else {
+            /* (a place past the text: the text's end, not into the hidden
+               last paragraph mark, W32RE: 17 in 15 characters gives 15;
+               -1 the end) */
+            LONG a = (LONG)w, b = (LONG)l;
+            if (a > doc_textlen(e))
+                a = doc_textlen(e);
+            if (b > doc_textlen(e))
+                b = doc_textlen(e);
+            re_set_sel(e, a, b, TRUE);
+        }
         re_scroll_to_caret(e);
         return 0;
     case EM_REPLACESEL:
@@ -752,9 +765,10 @@ static LRESULT CALLBACK re_proc(HWND h, UINT m, WPARAM w, LPARAM l)
     case EM_LINELENGTH: {
         int k;
         if ((LONG)w == -1) {
-            if (e->selmin == e->selmax)
-                return 0;
             k = re_line_of(e, e->selmin);
+            if (e->selmin == e->selmax)
+                /* (the caret's line: W32RE, 5 at the end of "Three") */
+                return line_end_cp(e, k) - e->lines[k].cp;
             return (e->selmin - e->lines[k].cp) + (line_end_cp(e, re_line_of(e, e->selmax)) - e->selmax);
         }
         k = re_line_of(e, (LONG)w);
@@ -841,6 +855,17 @@ static LRESULT CALLBACK re_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         return e->limit;
     case EM_POSFROMCHAR: {
         int x, y;
+        if ((LONG)l >= e->len && e->nlines) {
+            /* after the hidden last paragraph mark: the start of a line
+               below the last (W32RE: 17 in 15 characters, 3,52 under a
+               last line at 36 of 16 pixels) */
+            const LINE *k;
+            re_layout(e);
+            k = &e->lines[e->nlines - 1];
+            ((POINTL *)w)->x = e->fmt.left - e->xoff;
+            ((POINTL *)w)->y = e->fmt.top + k->y + k->h - e->yoff;
+            return 0;
+        }
         re_pos_of(e, doc_snap(e, (LONG)l), &x, &y);
         ((POINTL *)w)->x = x;
         ((POINTL *)w)->y = y;
@@ -938,6 +963,9 @@ static LRESULT CALLBACK re_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         EDITSTREAM *es = (EDITSTREAM *)l;
         LONG n, a;
         BOOL sel = (w & SFF_SELECTION) != 0;
+        /* (a whole read's two EN_SELCHANGEs only when the selection was not
+           0-0 already: W32RE, neither when it was) */
+        BOOL moved = sel || e->selmin != 0 || e->selmax != 0;
         if (!sel) {
             /* emptied first (3.1's: the notifications of that too) */
             doc_undo_clear(e);
@@ -946,7 +974,8 @@ static LRESULT CALLBACK re_proc(HWND h, UINT m, WPARAM w, LPARAM l)
             e->yoff = e->xoff = 0;
             e->dirty = TRUE;
             request_resize(e);
-            re_notify_sel(e);
+            if (moved)
+                re_notify_sel(e);
             if (e->mask & ENM_UPDATE)
                 to_parent_command(e, EN_UPDATE);
         }
@@ -962,7 +991,7 @@ static LRESULT CALLBACK re_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         e->inscf = 0xFFFF;
         e->modified = sel ? TRUE : e->modified;
         changed(e);
-        re_notify_change(e, TRUE);
+        re_notify_change(e, moved);
         return n;
     }
     case EM_STREAMOUT: {
