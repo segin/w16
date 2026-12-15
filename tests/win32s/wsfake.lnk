@@ -1,0 +1,54 @@
+# wlink directives for the fake WINSOCK.DLL (tests/win32s/wsfake.c): the
+# Windows Sockets 1.1 functions at the specification's ordinals
+@tests/apps/dll.lnk
+option modname=WINSOCK
+option description 'w16 fake WINSOCK (W32WS probes)'
+segment type code fixed preload
+export ACCEPT.1
+export BIND.2
+export CLOSESOCKET.3
+export CONNECT.4
+export GETPEERNAME.5
+export GETSOCKNAME.6
+export GETSOCKOPT.7
+export HTONL.8
+export HTONS.9
+export INET_ADDR.10
+export INET_NTOA.11
+export IOCTLSOCKET.12
+export LISTEN.13
+export NTOHL.14
+export NTOHS.15
+export RECV.16
+export RECVFROM.17
+export SELECT.18
+export SEND.19
+export SENDTO.20
+export SETSOCKOPT.21
+export SHUTDOWN.22
+export SOCKET.23
+export GETHOSTBYADDR.51
+export GETHOSTBYNAME.52
+export GETPROTOBYNAME.53
+export GETPROTOBYNUMBER.54
+export GETSERVBYNAME.55
+export GETSERVBYPORT.56
+export GETHOSTNAME.57
+export WSAASYNCSELECT.101
+export WSAASYNCGETHOSTBYADDR.102
+export WSAASYNCGETHOSTBYNAME.103
+export WSAASYNCGETPROTOBYNUMBER.104
+export WSAASYNCGETPROTOBYNAME.105
+export WSAASYNCGETSERVBYPORT.106
+export WSAASYNCGETSERVBYNAME.107
+export WSACANCELASYNCREQUEST.108
+export WSASETBLOCKINGHOOK.109
+export WSAUNHOOKBLOCKINGHOOK.110
+export WSAGETLASTERROR.111
+export WSASETLASTERROR.112
+export WSACANCELBLOCKINGCALL.113
+export WSAISBLOCKING.114
+export WSASTARTUP.115
+export WSACLEANUP.116
+export __WSAFDISSET.151
+export WEP.500 resident

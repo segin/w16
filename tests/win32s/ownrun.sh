@@ -99,7 +99,7 @@ rm -f "$img"
 python3 "$root/tools/mkhdd.py" "$img" --mbr "$root/build/hdd/MBR.BIN" \
     --boot "$dos/BOOT/MSBOOT.BIN" --io "$dos/BIOS/IO.SYS" --dos "$dos/DOS/MSDOS.SYS" \
     "$dos/CMD/COMMAND/COMMAND.COM" "$base/CONFIG.SYS" "$base/AUTOEXEC.BAT" \
-    "$root/build/dos/POWEROFF.COM" "$xms" $sharef "$prog" "$@" "$base/$wd=$wd" > "$out/mkhdd.txt" 2>&1
+    "$root/build/dos/POWEROFF.COM" "$xms" $sharef "$prog" "$base/$wd=$wd" "$@" > "$out/mkhdd.txt" 2>&1
 accel=${QEMU_ACCEL:-} cpu=${QEMU_CPU:-}
 if [ -z "$accel" ]; then
     if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then accel=kvm; else accel=tcg; fi

@@ -1810,47 +1810,197 @@ static u32 upper1252(u32 c)
     return (ctype1(c) & 2) && c != 0xDF && c != 0xFF ? c - 32 : c;
 }
 
-/* CompareString: USER's lstrcmp and lstrcmpi, which sort as Windows 3.1
-   does (on copies with their NULs) */
+/* ---- sorting: Win32s 1.30c's sort keys (tools/nls/w32ns.txt, observed on
+   3.1 by W32NS: every character's key in 0409h, each locale's that differ,
+   its contractions; tools/mksort.py makes the tables). A string's key is
+   its units' (a contraction of the locale, longest first, else a
+   character): their main weights, then 01, their diacritic weights, 01,
+   their case weights (each padded with 2 to its unit's weights, trailing
+   2s dropped), 01 01, and in word sort the punctuation word sort leaves
+   out of the main weights, each 80h | position (1-based x 4 + 3, 16 bits)
+   and its weight; 00. A contraction is one only in lower case, with a
+   capital first (case weight 12h) or all capitals (1Ah) ("cH" is two
+   letters). CompareString compares keys; W32NL's 4725 comparisons and
+   W32NS's keys are 3.1's ---- */
+
+#include "nlssort.h"
+
+static u32 sk_lower(u32 c)
+{
+    if ((c >= 0x41 && c <= 0x5A) || (c >= 0xC0 && c <= 0xDE && c != 0xD7))
+        return c + 32;
+    if (c == 0x8A || c == 0x8C || c == 0x8E)
+        return c + 16;
+    return c;
+}
+
+/* a character's key (length first) in a locale */
+static const u8 *sk_char(u32 lcid, u32 c, int ss)
+{
+    int lo = 0, hi = SK_NOVER - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2;
+        u32 k = ((u32)sk_over[mid].lcid << 8) | sk_over[mid].c, want = (lcid << 8) | c;
+        if (k == want)
+            return sk_pool + (ss ? sk_over[mid].s : sk_over[mid].w);
+        if (k < want)
+            lo = mid + 1;
+        else
+            hi = mid - 1;
+    }
+    return sk_pool + (ss ? sk_base_s[c] : sk_base_w[c]);
+}
+
+/* a key's sections: main, diacritics, case, extra, special (up to its 00) */
+static void sk_sections(const u8 *k, const u8 **sec, u32 *len)
+{
+    u32 n = (u32)k[0] - 1, i, s = 0, start = 1;
+    for (i = 1; i <= n; i++)
+        if (k[i] == 1 && s < 4) {
+            sec[s] = k + start;
+            len[s++] = i - start;
+            start = i + 1;
+        }
+    sec[s] = k + start;
+    len[s] = n + 1 - start;
+    while (++s < 5) {
+        sec[s] = k + n + 1;
+        len[s] = 0;
+    }
+}
+
+/* the sort key of s (n characters) in lcid with flags (SORT_STRINGSORT,
+   NORM_IGNORECASE, NORM_IGNORENONSPACE, NORM_IGNORESYMBOLS) into out (cap
+   bytes); its length */
+static u32 sortkey(u32 lcid, u32 flags, const u8 *s, u32 n, u8 *out, u32 cap)
+{
+    int ss = (flags & 0x1000) != 0;
+    u8 *m = (u8 *)HeapAlloc(GetProcessHeap(), 0, n * 40 + 48), *d = m + n * 8 + 8, *c = d + n * 4 + 4,
+       *sp = c + n * 4 + 4, *ex = sp + n * 8 + 8;
+    u32 nm = 0, nd = 0, nc = 0, nsp = 0, nex = 0, i = 0, o = 0, k;
+    if (!m)
+        return 0;
+    lcid = lc_resolve(lcid);
+    while (i < n) {
+        const u8 *key = 0, *sec[5];
+        u32 kl = 1, len[5], w, L;
+        int casew = -1;
+        for (L = 3; L >= 2 && !key; L--) {
+            int j;
+            if (i + L > n)
+                continue;
+            for (j = 0; j < SK_NCONTR; j++) {
+                const char *t = sk_contr[j].t;
+                u32 q, up = 0, ok = 1;
+                if (sk_contr[j].lcid != lcid || slen(t) != L)
+                    continue;
+                for (q = 0; q < L; q++) {
+                    if (sk_lower(s[i + q]) != (u8)t[q])
+                        ok = 0;
+                    if (sk_lower(s[i + q]) != s[i + q])
+                        up |= 1u << q;
+                }
+                if (!ok)
+                    continue;
+                if (up == 0)
+                    casew = 2;
+                else if (up == 1)
+                    casew = 0x12;
+                else if (up == (1u << L) - 1)
+                    casew = 0x1A;
+                else
+                    continue;
+                key = sk_pool + (ss ? sk_contr[j].s : sk_contr[j].w);
+                kl = L;
+                break;
+            }
+        }
+        if (!key) {
+            if (!s[i]) {                /* (a NUL: nothing) */
+                i++;
+                continue;
+            }
+            key = sk_char(lcid, s[i], ss);
+        }
+        sk_sections(key, sec, len);
+        if ((flags & 4) && (!len[0] || (sec[0][0] >= 6 && sec[0][0] <= 8))) {
+            i += kl;                    /* NORM_IGNORESYMBOLS (UNVERIFIED: which are symbols) */
+            continue;
+        }
+        if (!len[0] && len[4]) {
+            /* punctuation in word sort: its place and weight */
+            u32 v = (i + 1) * 4 + 3;
+            sp[nsp++] = (u8)(0x80 | ((v >> 8) & 0x7F));
+            sp[nsp++] = (u8)v;
+            for (k = 2; k < len[4]; k++)
+                sp[nsp++] = sec[4][k];
+        } else {
+            w = len[0] / 2;
+            for (k = 0; k < len[0]; k++)
+                m[nm++] = sec[0][k];
+            for (k = 0; k < w || k < len[1]; k++)
+                d[nd++] = k < len[1] ? sec[1][k] : 2;
+            for (k = 0; k < w || (casew < 0 && k < len[2]); k++)
+                c[nc++] = casew == 0x1A ? 0x1A : casew >= 0 ? (k ? 2 : (u8)casew) : k < len[2] ? sec[2][k] : 2;
+            /* the extra weights (Japanese kana's), in order (UNVERIFIED:
+               how 3.1 joins several characters') */
+            for (k = 0; k < len[3] && nex < n * 16 + 8; k++)
+                ex[nex++] = sec[3][k];
+        }
+        i += kl;
+    }
+    while (nd && d[nd - 1] == 2)
+        nd--;
+    while (nc && c[nc - 1] == 2)
+        nc--;
+    if (flags & 2)
+        nd = 0;
+    if (flags & 1)
+        nc = 0;
+#define PUT(b) do { if (o < cap) out[o] = (u8)(b); o++; } while (0)
+    for (k = 0; k < nm; k++) PUT(m[k]);
+    PUT(1);
+    for (k = 0; k < nd; k++) PUT(d[k]);
+    PUT(1);
+    for (k = 0; k < nc; k++) PUT(c[k]);
+    PUT(1);
+    for (k = 0; k < nex; k++) PUT(ex[k]);
+    PUT(1);
+    for (k = 0; k < nsp; k++) PUT(sp[k]);
+    PUT(0);
+#undef PUT
+    HeapFree(GetProcessHeap(), 0, m);
+    return o;
+}
+
 u32 W32API CompareStringA(u32 lcid, u32 flags, const char *a, s32 na, const char *b, s32 nb)
 {
-    static u32 cmp, cmpi;
-    char *x, *y;
-    u32 pa, pb, r;
-    u16 w[4];
-    (void)lcid;
-    if (!a || !b) {
+    u8 *ka, *kb;
+    u32 la, lb, i, r;
+    if (!a || !b || (lcid && !lcid_ok(lcid))) {
         SetLastError(87);
         return 0;
     }
     if (na < 0) na = (s32)slen(a);
     if (nb < 0) nb = (s32)slen(b);
-    x = (char *)HeapAlloc(GetProcessHeap(), 8, (u32)na + (u32)nb + 2);
-    if (!x)
+    la = sortkey(lcid, flags, (const u8 *)a, (u32)na, 0, 0);
+    lb = sortkey(lcid, flags, (const u8 *)b, (u32)nb, 0, 0);
+    ka = (u8 *)HeapAlloc(GetProcessHeap(), 0, la + lb);
+    if (!ka)
         return 0;
-    y = x + na + 1;
-    mcpy(x, a, (u32)na);
-    mcpy(y, b, (u32)nb);
-    if (flags & 4) {                    /* NORM_IGNORESYMBOLS */
-        u32 i, k;
-        for (i = k = 0; x[i]; i++) if (ctype1((u8)x[i]) & 0x104) x[k++] = x[i];
-        x[k] = 0;
-        for (i = k = 0; y[i]; i++) if (ctype1((u8)y[i]) & 0x104) y[k++] = y[i];
-        y[k] = 0;
-    }
-    if (!cmp) {
-        cmp = W32S_GetProc16("USER", "LSTRCMP");
-        cmpi = W32S_GetProc16("USER", "LSTRCMPI");
-    }
-    pa = W32S_Ptr16(x, slen(x) + 1);
-    pb = W32S_Ptr16(y, slen(y) + 1);
-    w[0] = (u16)(pa >> 16); w[1] = (u16)pa; w[2] = (u16)(pb >> 16); w[3] = (u16)pb;
-    r = W32S_Call16((flags & 1) ? cmpi : cmp, 4, w);
-    W32S_FreePtr16(pa);
-    W32S_FreePtr16(pb);
-    HeapFree(GetProcessHeap(), 0, x);
-    r = (u32)(s32)(s16)r;
-    return (s32)r < 0 ? 1 : r ? 3 : 2;
+    kb = ka + la;
+    sortkey(lcid, flags, (const u8 *)a, (u32)na, ka, la);
+    sortkey(lcid, flags, (const u8 *)b, (u32)nb, kb, lb);
+    r = 2;
+    for (i = 0; i < la && i < lb; i++)
+        if (ka[i] != kb[i]) {
+            r = ka[i] < kb[i] ? 1 : 3;
+            break;
+        }
+    if (r == 2 && la != lb)
+        r = la < lb ? 1 : 3;
+    HeapFree(GetProcessHeap(), 0, ka);
+    return r;
 }
 
 u32 W32API LCMapStringA(u32 lcid, u32 flags, const char *s, s32 n, char *d, s32 m)
@@ -1860,10 +2010,18 @@ u32 W32API LCMapStringA(u32 lcid, u32 flags, const char *s, s32 n, char *d, s32 
         SetLastError(87);
         return 0;
     }
+    if (flags & 0x400) {                /* LCMAP_SORTKEY */
+        u32 k = sortkey(lcid, flags, (const u8 *)s, n < 0 ? slen(s) : (u32)n, (u8 *)d, (u32)m);
+        if (m && k > (u32)m) {
+            SetLastError(122);
+            return 0;
+        }
+        return k;
+    }
     if (n < 0)
         n = (s32)slen(s) + 1;
     if (!m)
-        return (u32)n + ((flags & 0x400) ? 1 : 0);
+        return (u32)n;
     if (m < n) {
         SetLastError(122);
         return 0;
@@ -1872,7 +2030,6 @@ u32 W32API LCMapStringA(u32 lcid, u32 flags, const char *s, s32 n, char *d, s32 
         u32 c = (u8)s[i];
         if (flags & 0x100) c = lower1252(c);        /* LCMAP_LOWERCASE */
         if (flags & 0x200) c = upper1252(c);        /* LCMAP_UPPERCASE */
-        if (flags & 0x400) c = upper1252(c);        /* LCMAP_SORTKEY (UNVERIFIED keys) */
         d[i] = (char)c;
     }
     return (u32)n;

@@ -4195,6 +4195,14 @@ $(W16SYS)/W16CPL.CPL: $(DOS)/W16CPL.CPL
 
 # ---- OLESVR (ole/olesvr/; ARCHITECTURE.md 16) and its probes ----
 # OS1 (a logging OLE server), OS2 (driver: OLE and raw DDE client) and
+# the fake WINSOCK.DLL of the W32WS probes (tests/win32s/wsfake.c)
+$(B)/tests/wsfake.o: tests/win32s/wsfake.c
+	@mkdir -p $(@D)
+	$(WCC) $(TCFLAGS) -zu -fo=$@ $<
+$(B)/tests/WINSOCK.DLL: $(B)/tests/dllstart.o $(B)/tests/wsfake.o tests/apps/dll.lnk tests/win32s/wsfake.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/win32s/wsfake.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/wsfake.map file { $(B)/tests/dllstart.o $(B)/tests/wsfake.o }
 # OSSPY.DLL (system-wide DDE spy, shared log C:\OS.LOG); tests/olesvrscen.sh
 OSPROBES := $(DOS)/OSSPY.DLL $(DOS)/OS1.EXE $(DOS)/OS2.EXE
 osprobes: $(OSPROBES)
@@ -4723,7 +4731,10 @@ $(B)/win32s/w32skrnl/%.o: win32s/w32skrnl/%.asm
 $(B)/win32s/w32skrnl/nlsdata.h: tools/nls/w32nl.txt tools/mknls.py
 	@mkdir -p $(@D)
 	python3 tools/mknls.py tools/nls/w32nl.txt $@
-$(B)/win32s/w32skrnl/kernel2.o: $(B)/win32s/w32skrnl/nlsdata.h
+$(B)/win32s/w32skrnl/nlssort.h: tools/nls/w32ns.txt tools/mksort.py
+	@mkdir -p $(@D)
+	python3 tools/mksort.py tools/nls/w32ns.txt $@
+$(B)/win32s/w32skrnl/kernel2.o: $(B)/win32s/w32skrnl/nlsdata.h $(B)/win32s/w32skrnl/nlssort.h
 $(B)/win32s/w32skrnl/%.o: win32s/w32skrnl/%.c win32s/w32skrnl/w32skrnl.h
 	@mkdir -p $(@D)
 	$(W32KCC) $(W32KCFLAGS) -fo=$@ $<

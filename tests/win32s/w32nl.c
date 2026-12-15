@@ -73,6 +73,26 @@ void w32nlmain(void)
             wsprintfA(b, "valid %04lX installed=%d\r\n", lcid, IsValidLocale(lcid, LCID_INSTALLED));
             put(b);
         }
+    {
+        /* sort keys of a few strings (LCMAP_SORTKEY), US and Spanish */
+        static const char *const ks[] = { "a", "A", "\xE4", "b", "ab", "Ab", "aB", "\xE6", "ae", "co-op", "coop",
+                                          "a b", "ch", "ll", "\xDF", "1", "-", "'", "a-", "" };
+        static const DWORD kl[] = { 0x409, 0x40A, 0x407 };
+        int k, j, q;
+        for (q = 0; q < 3; q++)
+            for (k = 0; k < (int)(sizeof ks / sizeof ks[0]); k++)
+                for (j = 0; j < 2; j++) {
+                    unsigned char key[64];
+                    int n = LCMapStringA(kl[q], LCMAP_SORTKEY | (j ? SORT_STRINGSORT : 0), ks[k], -1,
+                                         (char *)key, sizeof key), m, o;
+                    char b2[300];
+                    o = wsprintfA(b2, "key %04lX %d %s [%s] n=%d:", kl[q], j, j ? "str" : "word", ks[k], n);
+                    for (m = 0; m < n && o < 280; m++)
+                        o += wsprintfA(b2 + o, " %02X", key[m]);
+                    lstrcpyA(b2 + o, "\r\n");
+                    put(b2);
+                }
+    }
     flush();
     for (i = 0; i < nv; i++) {
         lcid = valid[i];
@@ -117,6 +137,28 @@ void w32nlmain(void)
                     n = GetDateFormatA(lcid, 0, &d, pics[k], v, sizeof v);
                     val(lcid, 0xE000 + k * 0x100 + m, v, n > 0 ? n - 1 : 0);
                 }
+        }
+        {
+            /* CompareStringA's order of telling pairs, plain, NORM_IGNORECASE
+               and SORT_STRINGSORT: "LCID C0nn [plain,icase,strsort]" */
+            static const char *const pairs[][2] = {
+                { "a", "B" }, { "A", "a" }, { "\xE4", "b" }, { "\xE4", "z" }, { "ae", "\xE6" },
+                { "\xE6", "z" }, { "\xE5", "z" }, { "\xF6", "z" }, { "\xF8", "z" }, { "\xFC", "y" },
+                { "ch", "d" }, { "ch", "cz" }, { "ll", "lz" }, { "\xF1", "o" }, { "co-op", "coop" },
+                { "co-op", "cop" }, { "a-b", "ab" }, { "\xDF", "ss" }, { "\xDF", "st" }, { "v", "w" },
+                { "\xE9", "f" }, { "\xE9", "e" }, { "e", "\xC9" }, { "1", "a" }, { "_", "a" },
+                { "\xE8", "\xE9" }, { "cs", "d" }, { "\xF0", "e" }, { "\xFE", "z" }, { "y", "\xFC" },
+                { "\x9A", "t" }, { "\x9E", "z" }, { "o", "\xF6" }, { "aa", "z" }, { "", "a" }
+            };
+            int k;
+            for (k = 0; k < (int)(sizeof pairs / sizeof pairs[0]); k++) {
+                char v[40];
+                int r0 = CompareStringA(lcid, 0, pairs[k][0], -1, pairs[k][1], -1);
+                int r1 = CompareStringA(lcid, NORM_IGNORECASE, pairs[k][0], -1, pairs[k][1], -1);
+                int r2 = CompareStringA(lcid, SORT_STRINGSORT, pairs[k][0], -1, pairs[k][1], -1);
+                wsprintfA(v, "%d,%d,%d", r0, r1, r2);
+                val(lcid, 0xC000 + k, v, lstrlenA(v));
+            }
         }
         flush();
     }
