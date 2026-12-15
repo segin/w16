@@ -349,6 +349,8 @@ static void command(UINT id)
         break;
     case CMD_REGULAR: case CMD_BOLD: case CMD_ITALIC: case CMD_UNDERLINE:
     case CMD_OUTLINE: case CMD_SHADOW: case CMD_FONTS:
+        text_command(id);
+        break;
     case CMD_ZOOMIN: case CMD_ZOOMOUT: case CMD_VIEWPIC: case CMD_CURSORPOS:
     case CMD_ATTRIBS: case CMD_BRUSHES: case CMD_EDITCOLORS: case CMD_GETCOLORS:
     case CMD_SAVECOLORS: case CMD_OMITPIC: case CMD_PRINT: case CMD_PAGESETUP:

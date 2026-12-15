@@ -125,6 +125,14 @@ BOOL file_save(LPCSTR path);
 HBITMAP file_load_bitmap(LPCSTR path, int *w, int *h);
 BOOL file_save_bitmap(LPCSTR path, HDC dc, HBITMAP bm, int w, int h);
 
+/* text.c */
+void text_click(POINT p);
+void text_char(UINT c);
+void text_commit(void);
+void text_command(UINT id);
+void curve_mouse(UINT msg, POINT p, BOOL held);
+void curve_cancel(void);
+
 /* cutout.c */
 BOOL cut_active(void);
 void cut_paint(HDC dc, int ox, int oy);

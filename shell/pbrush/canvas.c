@@ -66,6 +66,8 @@ void canvas_scrollbars(void)
 void canvas_cancel(void)
 {
     cut_commit();
+    text_commit();
+    curve_cancel();
     if (npoly && g_canundo) {
         BitBlt(g_imgdc, 0, 0, g_imgw, g_imgh, g_undodc, 0, 0, SRCCOPY);
         InvalidateRect(g_paint, NULL, FALSE);
@@ -381,8 +383,16 @@ LRESULT CALLBACK _export paint_proc(HWND h, UINT m, WPARAM w, LPARAM l)
             InvalidateRect(h, NULL, FALSE);
             return 0;
         }
-        if (g_tool_cur == T_TEXT || g_tool_cur == T_CURVE)
-            return 0;                   /* (later stages) */
+        if (g_tool_cur == T_TEXT) {
+            text_click(p);
+            return 0;
+        }
+        if (g_tool_cur == T_CURVE) {
+            curve_mouse(m, p, TRUE);
+            SetCapture(h);
+            down = TRUE;
+            return 0;
+        }
         pb_undo_save();
         SetCapture(h);
         down = TRUE;
@@ -416,6 +426,10 @@ LRESULT CALLBACK _export paint_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         }
         if (!down)
             return 0;
+        if (g_tool_cur == T_CURVE) {
+            curve_mouse(m, p, TRUE);
+            return 0;
+        }
         switch (g_tool_cur) {
         case T_BRUSH:
         case T_ERASER:
@@ -446,6 +460,11 @@ LRESULT CALLBACK _export paint_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         down = FALSE;
         ReleaseCapture();
         KillTimer(h, 1);
+        if (g_tool_cur == T_CURVE)
+            curve_mouse(m, p, FALSE);
+        return 0;
+    case WM_CHAR:
+        text_char(w);
         return 0;
     }
     return DefWindowProc(h, m, w, l);
