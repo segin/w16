@@ -322,7 +322,14 @@ void STGMEDIUM_out32(void *d32, const void *s16)
                     w[i] = (u8)a[i];
             D32(d32, 4) = (u32)w;
         }
-        release16_medium(s16);
+        if (ty == TYMED_MFPICT && !unk)
+            /* (the METAFILEPICT block freed, its metafile now the 32-bit
+               medium's: releasing the whole 16-bit medium deleted the
+               metafile the copy names, W32RO's GetData of a static
+               object's picture giving a dead handle) */
+            t32_g16_free(u & 0xFFFFu);
+        else
+            release16_medium(s16);
         break;
     case TYMED_ISTREAM:
     case TYMED_ISTORAGE:

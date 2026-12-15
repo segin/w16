@@ -1090,10 +1090,12 @@ u32 __stdcall EnumMetaFile__(u32 hdc, u32 hmf, u32 proc, u32 lp)
     return t32_call(f, &a) & 0xFFFFu;
 }
 
-/* a memory metafile's bits: its block (METAHEADER mtType 1, mtSize words) */
+/* a memory metafile's bits: its whole block, as 3.1's Win32s gives them
+   (W32RO: 128 bytes for a metafile of mtSize 49 words, 192 for 73: the
+   block's size, the bytes after the metafile whatever the block holds) */
 u32 __stdcall GetMetaFileBitsEx__(u32 hmf, u32 cb, void *buf)
 {
-    static u32 gl, gu;
+    static u32 gl, gu, gs;
     T16ARGS a;
     u32 p16, n;
     const u16 *h;
@@ -1103,7 +1105,15 @@ u32 __stdcall GetMetaFileBitsEx__(u32 hmf, u32 cb, void *buf)
     if (!p16)
         return 0;
     h = (const u16 *)t32_flat(p16);
-    n = h[0] == 1 ? (*(const u32 *)&h[3]) * 2 : 0;     /* (UNVERIFIED: disk metafiles) */
+    n = 0;
+    if (h[0] == 1) {                    /* (UNVERIFIED: disk metafiles) */
+        u32 m = (*(const u32 *)&h[3]) * 2;
+        a.n = 0;
+        t32_w(&a, hmf);
+        n = t32_call(kern("GLOBALSIZE", &gs), &a);
+        if (n < m)
+            n = m;
+    }
     if (buf && n)
         t32_copy(buf, h, cb < n ? cb : n);
     a.n = 0;

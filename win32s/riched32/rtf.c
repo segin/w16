@@ -137,6 +137,43 @@ static BOOL tabs_default(const PARAFORMAT *p)
 }
 
 /**
+ * @brief A static object as RTF's picture (W32RO: 3.1's
+ *        {\pict\wmetafile8\picwW\pichH\picwgoalX\pichgoalY, the
+ *        HIMETRIC extent and its twips cut down, then the metafile's bytes
+ *        in hexadecimal, 39 to a line, each line after a CR LF, and "}").
+ *        All GetMetaFileBitsEx gives: 3.1's 192 bytes for a metafile of 146
+ *        (its GDI32's answer, the metafile's block).
+ */
+static void write_pict(BUF *o, REOBJ *b)
+{
+    HMETAFILE mf = re_obj_metafile(b);
+    UINT n = mf ? GetMetaFileBitsEx(mf, 0, 0) : 0, k, all;
+    BYTE *bits;
+    puts_(o, "{\\pict\\wmetafile8");
+    putf(o, "\\picw%ld", b->size.cx);
+    putf(o, "\\pich%ld", b->size.cy);
+    putf(o, "\\picwgoal%ld", b->size.cx * 1440L / 2540L);
+    putf(o, "\\pichgoal%ld", b->size.cy * 1440L / 2540L);
+    all = n;
+    bits = n ? re_alloc(all) : 0;
+    if (bits) {
+        GetMetaFileBitsEx(mf, n, bits);
+        for (k = 0; k < all; k++) {
+            char h[3];
+            if (k % 39 == 0)
+                puts_(o, "\r\n");
+            h[0] = "0123456789ABCDEF"[bits[k] >> 4];
+            h[1] = "0123456789ABCDEF"[bits[k] & 15];
+            put(o, h, 2);
+        }
+        re_free(bits);
+    }
+    puts_(o, "\r\n}");
+    if (mf)
+        DeleteMetaFile(mf);
+}
+
+/**
  * @brief The RTF of a..b (a selection: without the closing paragraph
  *        mark's \par when it is not in it) into b.
  */
@@ -232,7 +269,11 @@ static void write_rtf(RE *e, BUF *o, LONG a, LONG b)
         }
         if (bullet)
             putf(o, "{\\pntext\\f%d\\'b7\\tab}", sym);
-        if (ch == '\r')
+        if (ch == ' ' && e->nobjs && re_obj_at(e, cp) && (re_obj_at(e, cp)->flags & 0x40000000UL)) {
+            /* a static object: its picture, the next run's format again */
+            write_pict(o, re_obj_at(e, cp));
+            head = TRUE;
+        } else if (ch == '\r')
             puts_(o, "\r\n\\par ");
         else if (ch == '\t')
             puts_(o, "\\tab ");

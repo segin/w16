@@ -55,6 +55,19 @@ typedef struct {
     int wd[256];                        /**< each character's advance */
 } FONTC;
 
+/**
+ * An OLE object in the text: it stands on a space of its own at cp
+ * (W32RO: WM_GETTEXT gives "Before  after" with one at 7), its
+ * interfaces held (COM pointers kept as void *: re.h has no OLE headers).
+ */
+typedef struct {
+    LONG cp;
+    BYTE clsid[16];
+    void *obj, *stg, *site;             /**< IOleObject, IStorage, IOleClientSite (each one reference, or NULL) */
+    SIZEL size;                         /**< HIMETRIC */
+    DWORD aspect, flags, user;
+} REOBJ;
+
 /** A control. */
 typedef struct {
     HWND h;
@@ -97,7 +110,22 @@ typedef struct {
     int dragmode;                       /**< 0 characters, 1 words */
     FORMATRANGE band;                   /**< the last EM_FORMATRANGE that only measured (EM_DISPLAYBAND's) */
     BOOL hasband;
+    REOBJ *objs;                        /**< the OLE objects, by cp */
+    int nobjs, capobjs;
 } RE;
+
+/* ole.c */
+void *re_ole_new(RE *e);
+REOBJ *re_obj_at(RE *e, LONG cp);
+int re_objs_in(RE *e, LONG a, LONG b);
+void re_objs_edit(RE *e, LONG a, LONG b, LONG m);
+void re_objs_free(RE *e);
+BOOL re_obj_add(RE *e, const REOBJ *o);
+void re_obj_draw(REOBJ *o, HDC dc, const RECT *r);
+HMETAFILE re_obj_metafile(REOBJ *o);
+
+/* re.c */
+BOOL re_insert_object(RE *e, LONG cp, const REOBJ *o);
 
 /* doc.c */
 void *re_alloc(DWORD n);
@@ -146,9 +174,6 @@ LONG rtf_write(RE *e, EDITSTREAM *es, LONG a, LONG b, BOOL sel);
 LONG text_write(RE *e, EDITSTREAM *es, LONG a, LONG b);
 HGLOBAL rtf_to_global(RE *e, LONG a, LONG b);
 LONG rtf_from_string(RE *e, const char *s, LONG a, LONG b);
-
-/* ole.c */
-void *re_ole_new(RE *e);
 
 /* re.c */
 void re_notify_change(RE *e, BOOL selchange);

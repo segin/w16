@@ -108,6 +108,21 @@ static LRESULT CALLBACK wproc(HWND h, UINT m, WPARAM w, LPARAM l)
     return DefWindowProcA(h, m, w, l);
 }
 
+/* a procedure called with three arguments (0, NULL, NULL: accept's
+   shape): EAX its answer, EDX how many of the twelve bytes pushed are
+   still there after it (ESP put back either way) */
+unsigned __int64 call1(FARPROC p);
+#pragma aux call1 = \
+    "mov esi, esp" \
+    "push 0" \
+    "push 0" \
+    "push 0" \
+    "call eax" \
+    "mov edx, esi" \
+    "sub edx, esp" \
+    "mov esp, esi" \
+    parm [eax] value [edx eax] modify [ebx ecx esi edi];
+
 void w32wsmain(void)
 {
     XWSADATA d;
@@ -140,7 +155,7 @@ void w32wsmain(void)
             "TransmitFile", "AcceptEx", "GetAcceptExSockaddrs", "EnumProtocolsA", "GetAddressByNameA",
             "GetNameByTypeA", "GetServiceA", "GetTypeByNameA", "SetServiceA", "inet_network", "getnetbyname",
             "rcmd", "rexec", "rresvport", "s_perror", "sethostname", "dn_expand", "WSApSetPostRoutine",
-            "WsControl", "WEP", "Arecv", "Asend", "NPLoadNameSpaces", "MigrateWinsockConfiguration", 0 };
+            "WsControl", "WEP", "WIN32SYSDLL", "Arecv", "Asend", "NPLoadNameSpaces", "MigrateWinsockConfiguration", 0 };
         FARPROC at[1201];
         int o, k;
         for (o = 1; o <= 1200; o++) {
@@ -188,6 +203,26 @@ void w32wsmain(void)
                          0, 0, 0, 0, 0, 0, 0, 0, 0, 0); break;
             }
             logf("extra %s -> %08lX err=%lu", ex[k].name, r, GetLastError());
+        }
+    }
+    {
+        /* WEP and ordinal 24 called with three zero arguments: the answer,
+           the last error, and how many bytes of arguments each takes off
+           (3.1: WEP none, ordinal 24 twelve: it is accept) */
+        static const struct { const char *what; LPCSTR at; } st[] = {
+            { "WEP", "WEP" }, { "ord24", (LPCSTR)24 }, { 0, 0 } };
+        int k;
+        for (k = 0; st[k].what; k++) {
+            FARPROC p = GetProcAddress(ws, st[k].at);
+            unsigned __int64 v;
+            if (!p) {
+                logf("stack %s absent", st[k].what);
+                continue;
+            }
+            SetLastError(0);
+            v = call1(p);
+            logf("stack %s -> %08lX err=%lu pops=%ld", st[k].what, (DWORD)v, GetLastError(),
+                 12L - (long)((DWORD *)&v)[1]);
         }
     }
     ZeroMemory(&wc, sizeof wc);

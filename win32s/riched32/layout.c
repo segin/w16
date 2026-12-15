@@ -206,6 +206,12 @@ static int advance(CTX *c, const PARAFORMAT *p, LONG cp, int x)
         return 0;
     if (ch == '\t')
         return tab_to(c, p, x) - x;
+    if (ch == ' ' && e->nobjs) {
+        /* an object: its extent's width (W32RO: 1000 HIMETRIC, 38 pixels) */
+        REOBJ *o = re_obj_at(e, cp);
+        if (o)
+            return MulDiv(o->size.cx, c->dx, 2540);
+    }
     return ctx_font(c, e->cf[cp])->wd[(BYTE)ch];
 }
 
@@ -278,6 +284,13 @@ static int lay(CTX *c, LONG from, LONG to, int width, int maxh, LINE **out, int 
                     continue;
                 f = ctx_font(c, e->cf[cp + k]);
                 up = f->asc + MulDiv(e->cfs[e->cf[cp + k]].yOffset, c->dy, 1440);
+                if (e->nobjs && e->txt[cp + k] == ' ') {
+                    /* an object stands on the baseline, as high as its
+                       extent (W32RO) */
+                    REOBJ *o = re_obj_at(e, cp + k);
+                    if (o)
+                        up = MulDiv(o->size.cy, c->dy, 2540);
+                }
                 if (up > asc)
                     asc = up;
                 if (f->desc > desc)
@@ -491,8 +504,24 @@ static void draw_line(RE *e, CTX *c, HDC dc, const LINE *l, int x0, int top, COL
             i++;
             continue;
         }
+        if (ch == ' ' && e->nobjs) {
+            REOBJ *o = re_obj_at(e, i);
+            if (o) {
+                /* an object, on the baseline */
+                RECT r;
+                r.left = x0 + x;
+                r.right = r.left + MulDiv(o->size.cx, c->dx, 2540);
+                r.bottom = top + l->asc;
+                r.top = r.bottom - MulDiv(o->size.cy, c->dy, 2540);
+                re_obj_draw(o, dc, &r);
+                x += r.right - r.left;
+                i++;
+                continue;
+            }
+        }
         fc = ctx_font(c, cf);
-        while (j < stop && e->cf[j] == cf && e->txt[j] != '\t' && e->txt[j] != '\r' && e->txt[j] != '\n')
+        while (j < stop && e->cf[j] == cf && e->txt[j] != '\t' && e->txt[j] != '\r' && e->txt[j] != '\n' &&
+               !(e->nobjs && e->txt[j] == ' ' && re_obj_at(e, j)))
             w += fc->wd[(BYTE)e->txt[j++]];
         SelectObject(dc, fc->font);
         SetTextColor(dc, (f->dwEffects & CFE_AUTOCOLOR) ? GetSysColor(COLOR_WINDOWTEXT) : f->crTextColor);

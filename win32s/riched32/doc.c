@@ -236,6 +236,7 @@ BOOL doc_init(RE *e)
 
 void doc_done(RE *e)
 {
+    re_objs_free(e);
     doc_undo_clear(e);
     re_free(e->txt);
     re_free(e->cf);
@@ -403,6 +404,8 @@ BOOL doc_replace(RE *e, LONG a, LONG b, const char *s, LONG n, const WORD *cfs, 
     }
     if (undoable)
         undo_keep(e, a, b, m, typing);
+    /* (the objects in a..b gone, those after moved) */
+    re_objs_edit(e, a, b, m);
     if (!grow(e, m - (b - a))) {
         re_free(t);
         re_free(tc);

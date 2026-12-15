@@ -25,8 +25,12 @@
  *    program's buffer, the program's message posted;
  *  - WSASetBlockingHook gives WINSOCK a 16-bit procedure that calls the
  *    program's (set twice, as 3.1's does).
- * The functions Windows NT's WSOCK32 adds (24, 1000, 1100-1120, 1130,
- * 1140) answer -1 with last error 120, as 3.1's.
+ * The functions Windows NT's WSOCK32 adds (1000, 1100-1120, 1130, 1140)
+ * answer -1 with last error 120, as 3.1's; so does WEP (500), without
+ * arguments. Ordinal 24 is WIN32SYSDLL, accept again (W32WS). A process's
+ * own (the database answers, the requests under way and their window,
+ * the blocking hook) is in a TLS slot (PROC): a Win32s DLL's data is
+ * every process's.
  * UNVERIFIED (3.1's WSOCK32 never delivers an asynchronous answer, over
  * w16's fake WINSOCK or Microsoft's TCP/IP-32 on WfW 3.11, whose WINSOCK
  * itself answers at once: ARCHITECTURE.md): the converted buffer's layout,
@@ -43,6 +47,17 @@ u32 __stdcall PostMessageA(u32, u32, u32, u32);
 u32 __stdcall CreateWindowExA(u32, const char *, const char *, u32, s32, s32, s32, s32, u32, u32, u32, void *);
 u32 __stdcall RegisterClassA(const void *);
 u32 __stdcall DefWindowProcA(u32, u32, u32, u32);
+u32 __stdcall DestroyWindow(u32);
+u32 __stdcall TlsAlloc(void);
+void *__stdcall TlsGetValue(u32);
+u32 __stdcall TlsSetValue(u32, void *);
+u32 __stdcall TlsFree(u32);
+void *__stdcall LocalAlloc(u32, u32);
+void *__stdcall LocalFree(void *);
+
+static u32 tls = 0xFFFFFFFFu;           /**< the slot of every process's own (PROC) */
+static u32 attached;                    /**< processes attached */
+static void proc_done(void);
 
 static u32 inst;
 
@@ -92,8 +107,19 @@ u32 __stdcall wsock32_entry(u32 hi, u32 reason, u32 res)
     (void)res;
     if (reason == 1) {
         inst = hi;
+        /* (a TLS slot for every process's own, made with the first) */
+        if (!attached++)
+            tls = TlsAlloc();
+        TlsSetValue(tls, 0);
         /* (WINSOCK.DLL loaded now: 16-bit KERNEL's box without one) */
         ws16(115);
+    } else if (reason == 0) {
+        /* a process going: its own freed; the slot with the last */
+        proc_done();
+        if (attached && !--attached) {
+            TlsFree(tls);
+            tls = 0xFFFFFFFFu;
+        }
     }
     return 1;
 }
@@ -217,26 +243,15 @@ u32 W32API inet_addr(const char *s)
     return r;
 }
 
-/** A 16-bit string into a static buffer. */
-static char *str32(u32 p16, char *buf, u32 cap)
-{
-    const char *s = (const char *)t32_flat(p16);
-    u32 i;
-    if (!s)
-        return 0;
-    for (i = 0; s[i] && i + 1 < cap; i++)
-        buf[i] = s[i];
-    buf[i] = 0;
-    return buf;
-}
-
+/** inet_ntoa: WINSOCK's own buffer, as 3.1's passes it back */
 char *W32API inet_ntoa(u32 in)
 {
-    static char buf[20];
     T16ARGS a;
+    u32 r;
     a.n = 0;
     t32_d(&a, in);
-    return str32(call(11, &a), buf, sizeof buf);
+    r = call(11, &a);
+    return r ? (char *)t32_flat(r) : 0;
 }
 
 /** ioctlsocket: a copy of the argument in, nothing back (3.1's) */
@@ -562,17 +577,72 @@ static PROTOENT32 *proto32(u32 p16, PROTOENT32 *v, ARENA *a)
     return v;
 }
 
-static HOSTENT32 he32;
-static SERVENT32 se32;
-static PROTOENT32 pe32;
-static char hbuf[1024], sbuf[512], pbuf[512];
+/** A request under way: the program's window, message, buffer; ours. */
+typedef struct {
+    u32 task;                           /**< WINSOCK's handle */
+    u32 hwnd, msg, kind;
+    char *buf;
+    u32 len;
+    char *b16;                          /**< WINSOCK's buffer */
+    u32 p16;
+} ASYNC;
+
+/**
+ * A process's own (3.1's in a TLS slot, per process: the database
+ * functions' answers, the requests under way and their window, the
+ * blocking hook). A Win32s DLL's data is every process's, so these are
+ * not static.
+ */
+typedef struct {
+    HOSTENT32 he;
+    SERVENT32 se;
+    PROTOENT32 pe;
+    char hbuf[1024], sbuf[512], pbuf[512];
+    ASYNC req[16];
+    u32 hidden;                         /**< the window WINSOCK answers requests to */
+    u32 hook32;                         /**< the program's blocking hook */
+} PROC;
+
+/** The calling process's (made at its first need). */
+static PROC *me(void)
+{
+    static PROC spare;                  /* (when there is no memory for one) */
+    PROC *p = (PROC *)TlsGetValue(tls);
+    if (!p) {
+        p = (PROC *)LocalAlloc(0x40, sizeof *p);        /* (LPTR) */
+        if (!p)
+            return &spare;
+        TlsSetValue(tls, p);
+    }
+    return p;
+}
+
+/** The calling process's own gone: its requests under way dropped, their
+    window destroyed (3.1's frees its translation nodes at detach). */
+static void proc_done(void)
+{
+    PROC *p = (PROC *)TlsGetValue(tls);
+    u32 i;
+    if (!p)
+        return;
+    for (i = 0; i < 16; i++)
+        if (p->req[i].task) {
+            t32_free(p->req[i].p16);
+            t32_mfree(p->req[i].b16);
+        }
+    if (p->hidden)
+        DestroyWindow(p->hidden);
+    LocalFree(p);
+    TlsSetValue(tls, 0);
+}
 
 static HOSTENT32 *host_ret(u32 p16)
 {
     ARENA a;
-    a.p = hbuf;
-    a.left = sizeof hbuf;
-    return host32(p16, &he32, &a);
+    PROC *m = me();
+    a.p = m->hbuf;
+    a.left = sizeof m->hbuf;
+    return host32(p16, &m->he, &a);
 }
 
 HOSTENT32 *W32API gethostbyaddr(const char *addr, s32 len, s32 type)
@@ -602,9 +672,10 @@ HOSTENT32 *W32API gethostbyname(const char *name)
 static PROTOENT32 *proto_ret(u32 p16)
 {
     ARENA a;
-    a.p = pbuf;
-    a.left = sizeof pbuf;
-    return proto32(p16, &pe32, &a);
+    PROC *m = me();
+    a.p = m->pbuf;
+    a.left = sizeof m->pbuf;
+    return proto32(p16, &m->pe, &a);
 }
 
 PROTOENT32 *W32API getprotobyname(const char *name)
@@ -629,9 +700,10 @@ PROTOENT32 *W32API getprotobynumber(s32 n)
 static SERVENT32 *serv_ret(u32 p16)
 {
     ARENA a;
-    a.p = sbuf;
-    a.left = sizeof sbuf;
-    return serv32(p16, &se32, &a);
+    PROC *m = me();
+    a.p = m->sbuf;
+    a.left = sizeof m->sbuf;
+    return serv32(p16, &m->se, &a);
 }
 
 SERVENT32 *W32API getservbyname(const char *name, const char *proto)
@@ -677,24 +749,14 @@ u32 W32API gethostname(char *name, s32 len)
 #define K_SERV 2
 #define K_PROTO 3
 
-/** A request under way: the program's window, message, buffer; ours. */
-typedef struct {
-    u32 task;                           /**< WINSOCK's handle */
-    u32 hwnd, msg, kind;
-    char *buf;
-    u32 len;
-    char *b16;                          /**< WINSOCK's buffer */
-    u32 p16;
-} ASYNC;
-
-static ASYNC req[16];
-static u32 hidden;
 
 static u32 __stdcall wnd(u32 h, u32 m, u32 w, u32 l)
 {
     u32 i;
+    ASYNC *req;
     if (m != WM_ASYNC)
         return DefWindowProcA(h, m, w, l);
+    req = me()->req;
     for (i = 0; i < 16; i++)
         if (req[i].task && req[i].task == (w & 0xFFFFu)) {
             ASYNC *q = &req[i];
@@ -724,7 +786,9 @@ static u32 __stdcall wnd(u32 h, u32 m, u32 w, u32 l)
 
 static u32 window(void)
 {
-    if (!hidden) {
+    static int registered;
+    PROC *m = me();
+    if (!m->hidden) {
         struct {
             u32 style, proc;
             s32 cls, wnd;
@@ -735,10 +799,11 @@ static u32 window(void)
         wc.proc = (u32)wnd;
         wc.inst = inst;
         wc.name = "WSOCK32";
-        RegisterClassA(&wc);
-        hidden = CreateWindowExA(0, "WSOCK32", "", 0, 0, 0, 0, 0, 0, 0, inst, 0);
+        if (!registered)
+            registered = RegisterClassA(&wc) != 0;
+        m->hidden = CreateWindowExA(0, "WSOCK32", "", 0, 0, 0, 0, 0, 0, 0, inst, 0);
     }
-    return hidden;
+    return m->hidden;
 }
 
 /** A request: WINSOCK's function called with our window, message and
@@ -747,7 +812,7 @@ static u32 async_call(u32 ord, u32 kind, u32 hwnd, u32 msg, T16ARGS *args, char 
 {
     T16ARGS a;
     u32 i, k, t, n = len > 0 ? (u32)len : 0;
-    ASYNC *q = 0;
+    ASYNC *q = 0, *req = me()->req;
     for (k = 0; k < 16 && req[k].task; k++)
         ;
     if (k < 16)
@@ -863,6 +928,7 @@ u32 W32API WSACancelAsyncRequest(u32 t)
 {
     T16ARGS a;
     u32 i, r;
+    ASYNC *req = me()->req;
     a.n = 0;
     t32_w(&a, t);
     r = i16(call(108, &a));
@@ -877,8 +943,6 @@ u32 W32API WSACancelAsyncRequest(u32 t)
 
 /* ---- blocking, errors, startup ---- */
 
-static u32 hook32;                      /**< the program's blocking hook */
-
 /** The default hook WSASetBlockingHook gives back when none was set. */
 static u32 __stdcall default_hook(void)
 {
@@ -888,8 +952,9 @@ static u32 __stdcall default_hook(void)
 u32 W32API WSASetBlockingHook(u32 f)
 {
     T16ARGS a;
-    u32 old = hook32 ? hook32 : (u32)default_hook, cb = t32_cb(f, 0, T32_CB_WORDS);
-    hook32 = f;
+    PROC *m = me();
+    u32 old = m->hook32 ? m->hook32 : (u32)default_hook, cb = t32_cb(f, 0, T32_CB_WORDS);
+    m->hook32 = f;
     /* (3.1's: WINSOCK given the procedure twice, W32WS) */
     a.n = 0;
     t32_d(&a, cb);
@@ -903,7 +968,7 @@ u32 W32API WSAUnhookBlockingHook(void)
 {
     T16ARGS a;
     a.n = 0;
-    hook32 = 0;
+    me()->hook32 = 0;
     return i16(call(110, &a));
 }
 
@@ -1006,16 +1071,6 @@ u32 W32API __WSAFDIsSet(u32 s, FDSET32 *set)
         return 0xFFFFFFFFu;                                                                                \
     }
 
-/** Ordinal 24 (its name on 3.1 unknown): a procedure of its own there. */
-static volatile u32 calls24;            /* (a body of its own: not folded into another stub's) */
-
-u32 W32API ws_ord24(u32 a)
-{
-    (void)a;
-    calls24++;
-    SetLastError(120);
-    return (u32)-1;
-}
 NOTIMPL(WSApSetPostRoutine, (u32 a), a)
 NOTIMPL(inet_network, (u32 a), a)
 NOTIMPL(getnetbyname, (u32 a), a)
@@ -1043,8 +1098,10 @@ NOTIMPL(GetServiceW, (u32 a, u32 b, u32 c, u32 d, u32 e, u32 f, u32 g), (a, b, c
 NOTIMPL(NPLoadNameSpaces, (u32 a, u32 b, u32 c), (a, b, c))
 NOTIMPL(TransmitFile, (u32 a, u32 b, u32 c, u32 d, u32 e, u32 f, u32 g), (a, b, c, d, e, f, g))
 
-u32 W32API WEP(u32 a)
+/** WEP (500): a stub as the NT additions are, without arguments (W32WS:
+    3.1's answers -1, last error 120, and takes nothing off the stack) */
+u32 W32API WEP(void)
 {
-    (void)a;
-    return 1;
+    SetLastError(120);
+    return 0xFFFFFFFFu;
 }

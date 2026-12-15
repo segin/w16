@@ -157,6 +157,31 @@ static BOOL replace_sel(RE *e, const char *s, LONG n, BOOL undoable, BOOL typing
     return TRUE;
 }
 
+/**
+ * @brief An OLE object put in (IRichEditOle::InsertObject): a space of its
+ *        own at cp (-1: the selection, replaced), the caret after it
+ *        (W32RO: 8-8 after one at 7).
+ */
+BOOL re_insert_object(RE *e, LONG cp, const REOBJ *o)
+{
+    REOBJ b = *o;
+    LONG a = cp < 0 ? e->selmin : doc_snap(e, cp), z = cp < 0 ? e->selmax : a;
+    if (a > doc_textlen(e))
+        a = z = doc_textlen(e);
+    if (!doc_replace(e, a, z, " ", 1, 0, 0, doc_inscf(e), TRUE, FALSE))
+        return FALSE;
+    b.cp = a;
+    if (!re_obj_add(e, &b)) {
+        doc_replace(e, a, a + 1, "", 0, 0, 0, e->defcf, FALSE, FALSE);
+        return FALSE;
+    }
+    e->selmin = e->selmax = e->anchor = a + 1;
+    e->inscf = 0xFFFF;
+    changed(e);
+    re_notify_change(e, TRUE);
+    return TRUE;
+}
+
 /* ---- the clipboard ---- */
 
 static UINT cf_rtf(void)
@@ -660,8 +685,9 @@ static LRESULT CALLBACK re_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         /* (EN_SELCHANGE only for a selection that was not 0-0: W32RE) */
         BOOL moved = e->selmin != 0 || e->selmax != 0;
         doc_undo_clear(e);
+        /* (the new text in the last mark's format: W32RO, after SCF_ALL) */
         doc_replace(e, 0, doc_textlen(e), l ? (const char *)l : "", l ? lstrlenA((const char *)l) : 0, 0, 0,
-                    e->defcf, FALSE, FALSE);
+                    e->cf[e->len - 1], FALSE, FALSE);
         e->selmin = e->selmax = e->anchor = 0;
         e->yoff = e->xoff = 0;
         changed(e);
@@ -891,8 +917,14 @@ static LRESULT CALLBACK re_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         ((char *)l)[n] = 0;
         return n;
     }
-    case EM_SELECTIONTYPE:
-        return e->selmin == e->selmax ? SEL_EMPTY : (e->selmax - e->selmin > 1 ? SEL_TEXT | SEL_MULTICHAR : SEL_TEXT);
+    case EM_SELECTIONTYPE: {
+        /* (W32RO: an object alone SEL_OBJECT, all of "Before  after"
+           with one SEL_TEXT, SEL_OBJECT and SEL_MULTICHAR) */
+        LONG o = re_objs_in(e, e->selmin, e->selmax), t = e->selmax - e->selmin - o;
+        if (e->selmin == e->selmax)
+            return SEL_EMPTY;
+        return (t ? SEL_TEXT : 0) | (t > 1 ? SEL_MULTICHAR : 0) | (o ? SEL_OBJECT : 0) | (o > 1 ? SEL_MULTIOBJECT : 0);
+    }
     case EM_GETCHARFORMAT: {
         CHARFORMATA f, *o = (CHARFORMATA *)l;
         DWORD mask;
@@ -911,6 +943,16 @@ static LRESULT CALLBACK re_proc(HWND h, UINT m, WPARAM w, LPARAM l)
     case EM_SETCHARFORMAT: {
         const CHARFORMATA *f = (const CHARFORMATA *)l;
         LONG a = e->selmin, b = e->selmax;
+        if ((w & 4) && !(w & SCF_SELECTION)) {
+            /* (4, RichEdit 2.0's SCF_ALL: every character and the last
+               mark, the default kept: W32RO, the text then written in
+               the format given, the font table still with System) */
+            doc_set_cf(e, 0, e->len, f);
+            e->inscf = 0xFFFF;
+            changed(e);
+            re_notify_format(e);
+            return 1;
+        }
         if (!(w & SCF_SELECTION)) {
             /* the default format: the parts given applied to it */
             WORD keep = e->cf[e->len - 1];
