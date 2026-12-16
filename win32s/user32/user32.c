@@ -1087,11 +1087,72 @@ u32 __stdcall GetDlgItemInt__(u32 hdlg, u32 id, u32 *ok, u32 sgn)
     return sgn ? (u32)(s32)(s16)r : r;
 }
 
+/**
+ * @brief A system-modal stop box (MB_SYSTEMMODAL | MB_ICONHAND) as
+ *        Win32s shows it: USER's SysErrorBox, the caption inside the box,
+ *        no icon, the text not wrapped. Observed under Windows 3.1 with
+ *        Win32s 1.30c: Photoshop 4.0.1's MessageBoxA of type 1010h ("...
+ *        requires at least a 256-color display") so, where w16 showed an
+ *        ordinary box with a caption and the stop icon. UNVERIFIED: the
+ *        other button sets (mapped here to SysErrorBox's codes) and
+ *        whether Windows 3.1's 16-bit MessageBox does the same.
+ * @param text the text
+ * @param cap the caption
+ * @param type MB_ flags (the buttons and the default one used)
+ * @return IDOK, IDCANCEL, IDABORT, IDRETRY, IDIGNORE, IDYES or IDNO
+ */
+static u32 hardbox(const char *text, const char *cap, u32 type)
+{
+    /* each set's buttons as SysErrorBox codes (1 OK, 2 Cancel, 3 Yes,
+       4 No, 5 Retry, 6 Abort, 7 Ignore) and the IDs they answer */
+    /* (one button in the middle, centred: observed; two left and right:
+       UNVERIFIED) */
+    static const unsigned char seb[6][3] = {
+        { 0, 1, 0 }, { 1, 0, 2 }, { 6, 5, 7 }, { 3, 4, 2 }, { 3, 0, 4 }, { 5, 0, 2 }
+    };
+    static const unsigned char first[6] = { 1, 0, 0, 0, 0, 0 };   /* the default's slot for def 0 */
+    static const unsigned char id[8] = { 0, 1, 2, 6, 7, 4, 3, 5 };
+    T16ARGS a;
+    u32 t16, c16, r, set = type & 0xF, def = (type >> 8) & 0xF, i, b[3];
+    USER16(f, "SYSERRORBOX");
+    if (set > 5)
+        set = 0;
+    for (i = 0; i < 3; i++)
+        b[i] = seb[set][i];
+    {
+        /* the default: the def'th button there is, counted from the left */
+        u32 k = 0, slot = first[set];
+        for (i = 0; i < 3; i++)
+            if (b[i] && k++ == def) {
+                slot = i;
+                break;
+            }
+        if (b[slot])
+            b[slot] |= 0x8000;
+    }
+    t16 = t32_str(text);
+    c16 = t32_str(cap);
+    a.n = 0;
+    t32_d(&a, t16);
+    t32_d(&a, c16);
+    t32_w(&a, b[0]);
+    t32_w(&a, b[1]);
+    t32_w(&a, b[2]);
+    r = t32_call(f, &a) & 0xFFFFu;
+    t32_unstr(t16, text);
+    t32_unstr(c16, cap);
+    if (r < 1 || r > 3 || !seb[set][r - 1])
+        r = 1;
+    return id[seb[set][r - 1]];
+}
+
 u32 __stdcall MessageBoxA(u32 hwnd, const char *text, const char *cap, u32 type)
 {
     T16ARGS a;
     u32 t16, c16, r;
     USER16(f, "MESSAGEBOX");
+    if ((type & 0x1000) && (type & 0xF0) == 0x10)       /* MB_SYSTEMMODAL, MB_ICONHAND */
+        return hardbox(text, cap, type);
     t16 = t32_str(text);
     c16 = t32_str(cap);
     a.n = 0;

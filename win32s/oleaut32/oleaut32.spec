@@ -42,6 +42,7 @@ local SafeArrayPutElement
 local SafeArrayRedim
 local SafeArrayUnaccessData
 local SafeArrayUnlock
+local SetErrorInfo
 local SysAllocString
 local SysAllocStringByteLen
 local SysAllocStringLen

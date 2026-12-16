@@ -338,6 +338,43 @@ static u32 api_trace_stub(u32 fn, const char *name)
 }
 #endif
 
+/* the last load_pe's DLL file was not found (not: something it needs) */
+static int dll_file_missing;
+
+/**
+ * @brief KERNEL's "File Error" box for an import DLL not found, as Win32s
+ *        shows it: SysErrorBox, "Cannot find NAME" (the name in
+ *        capitals), one Close button in the middle. Observed under Windows
+ *        3.1 with Win32s 1.30c: Photoshop 4.0.1 without MSVCRT20.DLL ("Cannot
+ *        find MSVCRT20.DLL"); w16's Win32s failed the load without a word.
+ * @param name the DLL's name
+ */
+static void file_error_box(const char *name)
+{
+    static const char pre[] = "Cannot find ";
+    char t[80];
+    u32 n = 0, i, f, t16, c16;
+    u16 w[7];
+    for (i = 0; pre[i]; i++)
+        t[n++] = pre[i];
+    for (i = 0; name[i] && n < sizeof t - 1; i++)    /* (in capitals, as Win32s's) */
+        t[n++] = name[i] >= 'a' && name[i] <= 'z' ? (char)(name[i] - 32) : name[i];
+    t[n] = 0;
+    f = W32S_GetProc16("USER", "SYSERRORBOX");
+    if (!f)
+        return;
+    t16 = W32S_Ptr16(t, n + 1);
+    c16 = W32S_Ptr16("File Error", 11);
+    w[0] = (u16)(t16 >> 16); w[1] = (u16)t16;
+    w[2] = (u16)(c16 >> 16); w[3] = (u16)c16;
+    w[4] = 0;
+    w[5] = 8;                           /* SEB_CLOSE, in the middle (centred, as Win32s's) */
+    w[6] = 0;
+    W32S_Call16(f, 7, w);
+    W32S_FreePtr16(t16);
+    W32S_FreePtr16(c16);
+}
+
 static int resolve_imports(struct w32_module *m, const struct pe_nt_hdrs *nt)
 {
     u32 imp_rva, imp_sz;
@@ -366,6 +403,11 @@ static int resolve_imports(struct w32_module *m, const struct pe_nt_hdrs *nt)
         }
         dll_name = (const char *)(m->base + desc->Name);
         hdep = LoadLibraryA(dll_name);
+        if (!hdep && dll_file_missing) {
+            dll_file_missing = 0;
+            file_error_box(dll_name);
+            SetLastError(ERROR_MOD_NOT_FOUND);
+        }
         if (!hdep) {
 #ifdef W32SKRNL_TRACE
             OutputDebugStringA("W32SKRNL no DLL ");
@@ -502,7 +544,9 @@ struct w32_module *loader_load_pe(const char *path, int is_exe)
             existing->refcount++;
             return existing;
         }
+        dll_file_missing = 0;
         if (!open_dll_search(path, full, sizeof full, &dos_h)) {
+            dll_file_missing = 1;
             SetLastError(ERROR_MOD_NOT_FOUND);
             return NULL;
         }

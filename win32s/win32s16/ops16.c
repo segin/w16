@@ -688,3 +688,58 @@ out:
         w32s_int21(&r);
     }
 }
+
+/* ---- Universal Thunks' 16-bit helpers (Win32s Programmer's Reference:
+   a 16-bit DLL of a Universal Thunk converts pointers with them).
+   Microsoft's WIN32S16 exports them as 48 and 49; Photoshop 4.0.1's
+   PSUT16.DLL imports them by name. ---- */
+
+/**
+ * @brief UTSelectorOffsetToLinear: a 16:16 pointer as the Win32 address of
+ *        the same byte.
+ * @param p the 16:16 pointer (NULL: 0)
+ * @return the Win32 (flat) address
+ */
+DWORD FAR PASCAL UTSelectorOffsetToLinear(void FAR *p)
+{
+    if (!p)
+        return 0;
+    return W32S_LIN_TO_W32(GetSelectorBase(SELECTOROF(p)) + OFFSETOF(p));
+}
+
+#define UT_SELS 32
+static struct { DWORD lin; WORD sel; } ut_sels[UT_SELS];
+static WORD ut_next;
+
+/**
+ * @brief UTLinearToSelectorOffset: a Win32 address as a 16:16 pointer, with
+ *        64 KB from its page on (the selectors are kept and used again for
+ *        the same 60 KB, the oldest given back when all 32 are in use).
+ *        UNVERIFIED: how long Win32s's stay valid and their limit.
+ * @param w32 the Win32 address (0: NULL)
+ * @return the 16:16 pointer
+ */
+void FAR * FAR PASCAL UTLinearToSelectorOffset(DWORD w32)
+{
+    DWORD lin, base;
+    WORD i, s;
+    if (!w32)
+        return 0;
+    lin = W32S_W32_TO_LIN(w32);
+    for (i = 0; i < UT_SELS; i++)
+        if (ut_sels[i].sel && lin >= ut_sels[i].lin && lin - ut_sels[i].lin < 0xF000UL)
+            return MAKELP(ut_sels[i].sel, (WORD)(lin - ut_sels[i].lin));
+    base = lin & ~0xFFFUL;
+    i = ut_next;
+    ut_next = (WORD)((ut_next + 1) % UT_SELS);
+    if (ut_sels[i].sel)
+        FreeSelector(ut_sels[i].sel);
+    s = sel_over(W32S_LIN_TO_W32(base), 0);
+    ut_sels[i].sel = 0;
+    if (!s)
+        return 0;
+    SetSelectorLimit(s, 0xFFFFUL);
+    ut_sels[i].sel = s;
+    ut_sels[i].lin = base;
+    return MAKELP(s, (WORD)(lin - base));
+}

@@ -52,3 +52,6 @@ export W32S16_SETTHREADSTACK.41
 export W32S_RSRCHANDLER.42
 export W32S_EXERSRCHANDLER.43
 export W32S16_TIMECB.44
+# Universal Thunks' 16-bit helpers, at Microsoft's ordinals (ops16.c)
+export UTSELECTOROFFSETTOLINEAR.48
+export UTLINEARTOSELECTOROFFSET.49

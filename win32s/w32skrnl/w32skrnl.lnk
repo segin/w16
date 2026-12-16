@@ -11,6 +11,8 @@ option start=_w32s_dll_entry
 
 # Bootstrap / process entry points (UNVERIFIED protocol with WIN32S16.DLL)
 export W32S_Init='_W32S_Init@4'
+export UTRegister='_UTRegister@28'
+export UTUnRegister='_UTUnRegister@4'
 export W32S_RunProcess='_W32S_RunProcess@4'
 export W32S_Shutdown='_W32S_Shutdown@0'
 # for w16's USER32 and GDI32: 16-bit calls (win16.c)
