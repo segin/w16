@@ -623,6 +623,10 @@ $(DOS)/LLP.EXE: $(B)/tests/start.o $(B)/tests/llp.o $(B)/tests/llps.o tests/apps
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/llp.map file { $(B)/tests/start.o $(B)/tests/llp.o $(B)/tests/llps.o }
+# ITD.DLL: InitTask from a DLL's initialisation (tests/apps/itd.asm, LLP)
+$(DOS)/ITD.DLL: $(B)/tests/itd.o tests/apps/itd.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/itd.lnk libpath $(WATCOM)/lib286/win file $(B)/tests/itd.o
 # MBH.EXE: a system-modal MessageBox with MB_ICONHAND (tests/apps/mbh.c)
 $(DOS)/MBH.EXE: $(B)/tests/start.o $(B)/tests/mbh.o tests/apps/app.lnk
 	@mkdir -p $(@D)

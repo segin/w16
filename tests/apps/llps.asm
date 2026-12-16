@@ -1,6 +1,6 @@
 ; llps.asm - LLP's helper (tests/apps/llp.c): InitTask called a second time
-; with registers as a DLL's initialisation has them (AX 1, CX 0, DI the
-; instance, SI 0, ES 0, DS the caller's), every register it returns, the
+; with the caller's registers (ES = DS: ES 0 ended LLP under Windows
+; 3.1), every register it returns, the
 ; flags, and how far SP and BP moved, recorded; the caller's frame put
 ; back (InitTask returns with the stack moved a word).
 ;   void __cdecl __far llp_inittask(WORD __far *out)
@@ -44,13 +44,8 @@ _llp_inittask:
         mov [ss:saved_ss], ss
         mov [ss:saved_bp], bp
         mov [ss:saved_ds], ds
-        mov ax, ds
-        mov di, ax
-        mov ax, 1
-        xor cx, cx
-        xor si, si
-        push 0
-        pop es
+        push ds
+        pop es                          ; (ES 0 ended LLP under Windows 3.1)
         call far INITTASK
         ; every register as it came back
         mov [ss:r_ax], ax

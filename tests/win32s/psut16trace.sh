@@ -24,7 +24,7 @@ make -C "$root" -s build/dos/USTRACE.DLL build/dos/LLP.EXE >/dev/null
 # stack moved a word, which the recording's swapped return address breaks)
 # and WaitEvent (30: it switches tasks)
 rets=$(seq 1 600 | grep -vx '91' | grep -vx '30' | paste -sd, -)
-python3 "$root/tools/mkinterpose.py" --name KERNXX --target KERNEL --real "$ref/SYSTEM/KRNL386.EXE" --modid 0 \
+python3 "$root/tools/mkinterpose.py" --name KERNXX --target KERNEL --real "$ref/SYSTEM/KRNL386.EXE" --modid 8 \
     --spec "$root/.tools/wine/specs/kernel.spec" --ret "$rets" "$out/gen" >/dev/null
 nasm -f obj -o "$out/gen/KERNXX.o" "$out/gen/KERNXX.asm"
 env WATCOM=/opt/watcom /opt/watcom/binl64/wlink @"$out/gen/KERNXX.lnk" \

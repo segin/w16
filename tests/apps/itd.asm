@@ -1,0 +1,104 @@
+; itd.asm - ITD.DLL, a test DLL (tests/apps/llp.c loads it): what InitTask
+; (KERNEL.91) answers a DLL's initialisation that calls it, as the start-up
+; of some DLLs does (Photoshop 4.0.1's PSUT16.DLL, whose start-up is a
+; program's too: under Windows 3.1 it goes on, under w16 it ended its task).
+; Its entry point calls InitTask with the registers KERNEL gave it
+; unchanged, records them before and every register after, the flags and
+; how far SP and BP moved, puts its stack back and returns 1.
+;   void FAR PASCAL ITDGET(WORD FAR *out): 13 words in, 11 out
+;   in:  ax bx cx dx si di es ds ss sp bp cs ip(the caller's return)
+;   out: ax bx cx dx si di es ds flags sp-delta bp-delta
+
+        bits 16
+        cpu 286
+
+extern INITTASK
+
+segment _DATA public align=2 class=DATA use16
+r_in  times 13 dw 0
+r_out times 11 dw 0
+sv_sp dw 0
+sv_ss dw 0
+sv_bp dw 0
+segment _BSS public align=2 class=BSS use16
+group DGROUP _DATA _BSS
+
+segment _TEXT public align=16 class=CODE use16
+global libentry, ITDGET
+
+libentry:
+        push ds                         ; (DS = DGROUP at a DLL's entry)
+        pop ds
+        mov [r_in+0], ax
+        mov [r_in+2], bx
+        mov [r_in+4], cx
+        mov [r_in+6], dx
+        mov [r_in+8], si
+        mov [r_in+10], di
+        mov [r_in+12], es
+        mov [r_in+14], ds
+        mov [r_in+16], ss
+        mov [r_in+18], sp
+        mov [r_in+20], bp
+        push bp
+        mov bp, sp
+        push ax
+        mov ax, [bp+2]                  ; the return address KERNEL pushed
+        mov [r_in+24], ax
+        mov ax, [bp+4]
+        mov [r_in+22], ax
+        pop ax
+        pop bp
+        mov [sv_sp], sp
+        mov [sv_ss], ss
+        mov [sv_bp], bp
+        call far INITTASK               ; registers as the entry got them
+        push ds
+        push ax
+        mov ax, DGROUP
+        mov ds, ax
+        pop ax
+        mov [r_out+0], ax
+        mov [r_out+2], bx
+        mov [r_out+4], cx
+        mov [r_out+6], dx
+        mov [r_out+8], si
+        mov [r_out+10], di
+        mov [r_out+12], es
+        pop ax                          ; (DS as InitTask returned it)
+        mov [r_out+14], ax
+        pushf
+        pop word [r_out+16]
+        mov ax, sp
+        sub ax, [sv_sp]
+        mov [r_out+18], ax
+        mov ax, bp
+        sub ax, [sv_bp]
+        mov [r_out+20], ax
+        mov ss, [sv_ss]
+        mov sp, [sv_sp]
+        mov bp, [sv_bp]
+        mov ax, 1
+        retf
+
+; void FAR PASCAL ITDGET(WORD FAR *out)
+ITDGET:
+        push bp
+        mov bp, sp
+        push ds
+        push si
+        push di
+        push es
+        mov ax, DGROUP
+        mov ds, ax
+        les di, [bp+6]
+        mov si, r_in
+        mov cx, 24
+        cld
+        rep movsw
+        pop es
+        pop di
+        pop si
+        pop ds
+        pop bp
+        retf 4
