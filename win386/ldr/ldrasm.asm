@@ -437,7 +437,19 @@ rm_svc:
         pop es
         pop ds
         popad
-        bt word [cs:rmc_cf], 0          ; CF = the answer's bit 0
+        ; the flags as Windows for Workgroups 3.11's loader leaves them
+        ; (VXR.386): found ZF 0, SF 0, PF 1, CF 0; absent ZF 1, PF 1, CF 1
+        push ax
+        test byte [cs:rmc_cf], 1
+        jnz .absent
+        mov ax, 3
+        or ax, ax                       ; ZF 0, SF 0, PF 1, CF 0
+        pop ax
+        retf
+.absent:
+        xor ax, ax                      ; ZF 1, SF 0, PF 1
+        stc
+        pop ax
         retf
 
 ; the single-step handler (INT 1) for a traced real-mode initialisation:

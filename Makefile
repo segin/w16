@@ -1481,7 +1481,7 @@ $(W386)/WIN386.EXE: $(W386)/WIN386L.EXE $(W386)/VMM.386 $(W386)/VPICD.386 $(W386
 	python3 tools/mkw3.py $@ $(W386)/WIN386L.EXE WIN386=$(W386)/VMM.386 $(W386MODS)
 
 # VX1-VX2.COM: the WIN386 probes (tests/vxobs.sh; ARCHITECTURE.md 12)
-VXPROBES := $(DOS)/VX1.COM $(DOS)/VX2.COM $(DOS)/VX3.EXE $(DOS)/VX4.COM $(DOS)/VX5.EXE $(DOS)/VX6.COM $(DOS)/VX7.COM $(DOS)/VX8.EXE $(DOS)/VX11.EXE $(DOS)/VX12.COM $(DOS)/VX13.EXE $(DOS)/VX16.EXE $(DOS)/VX17.EXE $(DOS)/VX18.EXE $(DOS)/VX14.COM $(DOS)/VX15.COM $(DOS)/VX19.COM $(DOS)/VX21.COM $(DOS)/MEMLOAD.EXE $(DOS)/MCBCHK.EXE $(DOS)/DOSST.EXE $(DOS)/DPMIPRB.COM $(DOS)/CWDPRB.COM $(DOS)/HRD.COM $(DOS)/VXT.386 $(DOS)/VXI.386 $(DOS)/VXP.386 $(DOS)/VXK.386 $(DOS)/VXQ.386 $(DOS)/VXS.386 $(DOS)/VXC.386 $(DOS)/VXV.386 $(DOS)/SPK.COM $(DOS)/VXM.386 $(DOS)/VXMR.386 $(DOS)/VXW.386 $(DOS)/VXY.386 $(DOS)/VXE.386 $(DOS)/VXB.386 $(DOS)/SBD.COM $(DOS)/VXH.386 $(DOS)/PGT.COM
+VXPROBES := $(DOS)/VX1.COM $(DOS)/VX2.COM $(DOS)/VX3.EXE $(DOS)/VX4.COM $(DOS)/VX5.EXE $(DOS)/VX6.COM $(DOS)/VX7.COM $(DOS)/VX8.EXE $(DOS)/VX11.EXE $(DOS)/VX12.COM $(DOS)/VX13.EXE $(DOS)/VX16.EXE $(DOS)/VX17.EXE $(DOS)/VX18.EXE $(DOS)/VX14.COM $(DOS)/VX15.COM $(DOS)/VX19.COM $(DOS)/VX21.COM $(DOS)/MEMLOAD.EXE $(DOS)/MCBCHK.EXE $(DOS)/DOSST.EXE $(DOS)/DPMIPRB.COM $(DOS)/CWDPRB.COM $(DOS)/HRD.COM $(DOS)/VXT.386 $(DOS)/VXI.386 $(DOS)/VXP.386 $(DOS)/VXK.386 $(DOS)/VXQ.386 $(DOS)/VXS.386 $(DOS)/VXC.386 $(DOS)/VXV.386 $(DOS)/SPK.COM $(DOS)/VXM.386 $(DOS)/VXMR.386 $(DOS)/VXW.386 $(DOS)/VXY.386 $(DOS)/VXE.386 $(DOS)/VXR.386 $(DOS)/VXB.386 $(DOS)/SBD.COM $(DOS)/VXH.386 $(DOS)/PGT.COM
 vxprobes: $(VXPROBES)
 dos: $(VXPROBES)
 $(B)/tests/vx3.o: tests/apps/vx3ref.h tests/apps/tklog.h
@@ -1606,6 +1606,13 @@ $(DOS)/VXW.386: $(B)/tests/vxwddb.o $(B)/tests/vxw.o $(W386)/vxd/vxdrt.o tests/v
 	@mkdir -p $(@D)
 	$(WLINK) @tests/vxd/vxw.lnk name $@ file { $(B)/tests/vxwddb.o $(B)/tests/vxw.o $(W386)/vxd/vxdrt.o }
 	python3 tools/leautodata.py $@
+# VXR.386: the real-mode initialisation probe VxD (tests/vxd/vxr.asm)
+$(B)/tests/vxr.o: tests/vxd/vxr.asm
+	@mkdir -p $(@D)
+	$(NASM) -f obj -o $@ $<
+$(DOS)/VXR.386: $(B)/tests/vxr.o tests/vxd/vxr.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/vxd/vxr.lnk name $@ file $(B)/tests/vxr.o
 # VXE.386: the DOS version probe VxD (tests/vxd/vxe.c)
 $(B)/tests/vxe.o: tests/vxd/vxe.c $(W386VXDHDRS)
 	@mkdir -p $(@D)

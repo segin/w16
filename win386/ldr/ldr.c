@@ -613,6 +613,24 @@ static int load_le(int h, unsigned long leoff, unsigned long lesize,
                         switch (src & 0x0F) {
                         case 0x07:  patch32(so, tgt); break;
                         case 0x08:  patch32(so, tgt - (W386_VMM_LIN + objoff[o] + k * PAGE + so + 4)); break;
+                        case 0x05:
+                            /* a 16-bit offset: in a real-mode
+                               initialisation (run at its segment's 0),
+                               the target's offset in its own object, in
+                               the copy that runs (rm_buf) and the image.
+                               A probe VxD's (VXR.386, linked by wlink)
+                               has them; Windows for Workgroups 3.11's
+                               loader runs it, w16's refused the file
+                               ("Cannot find a device file") until
+                               2026-12-16 */
+                            if (tobj - 1 != o || so < 0 || so > (long)PAGE - 2) { le_fail = __LINE__; goto bad; }
+                            page[(unsigned)so] = (unsigned char)toff;
+                            page[(unsigned)so + 1] = (unsigned char)(toff >> 8);
+                            if (rm_have == (int)o + 1 && k * PAGE + so + 2 <= 0x4000) {
+                                rm_buf[(unsigned)(k * PAGE + so)] = (unsigned char)toff;
+                                rm_buf[(unsigned)(k * PAGE + so) + 1] = (unsigned char)(toff >> 8);
+                            }
+                            break;
                         default:    { le_fail = __LINE__; goto bad; }
                         }
                     }
@@ -707,8 +725,17 @@ static unsigned long __far *vxd_ref;     /* each one's reference data (its real-
  * loader specification, 4.3: AX 0 Get_Profile_String, 1
  * Get_Next_Profile_String, 2 eight bytes for the handoff, 3 boolean, 4
  * decimal, 5 hexadecimal), over SYSTEM.INI's text: a section (DS:SI; 0
- * [386Enh]) and a key (DS:DI); a string comes back in ES:DX, NUL ended,
- * a number in EAX (the default when absent, with carry) ---- */
+ * [386Enh]) and a key (DS:DI); a string comes back in ES:DX, NUL ended.
+ * A number comes back in ECX, the default going in there too: kept, with
+ * carry, when the key is absent; EAX (the function) is left as it was.
+ * Observed under Windows for Workgroups 3.11's loader (VXR.386, a probe
+ * VxD's real-mode initialisation, 2026-12-16): boolean "no" ECX 0,
+ * decimal 20 ECX 14h, hexadecimal 03E8 ECX 3E8h, carry clear; an absent
+ * key ECX the default and carry set. Until then w16 answered in EAX and
+ * left ECX: Windows for Workgroups' SERVER, whose default is ECX
+ * FFFFFFFFh, read [Network] EnableSharing=no as yes, asked to be loaded
+ * and then refused DOS 4.00 with a message, where Windows leaves it out
+ * without one ---- */
 struct rmframe {                    /* ldrasm.asm's rm_svc: the caller's registers */
     unsigned short es, ds;
     unsigned long edi, esi, ebp, esp, ebx, edx, ecx, eax;
@@ -811,13 +838,13 @@ int __cdecl rm_service(struct rmframe *f)
         unsigned long n = 0;
         int neg = 0, any = 0;
         char *v = rm_val;
-        if (!rm_value(rm_sec, key, ini)) return 1;  /* (EAX the default, kept) */
+        if (!rm_value(rm_sec, key, ini)) return 1;  /* (ECX the default, kept) */
         if (fn == 3) {
             char c = rm_val[0] | 0x20;
-            if (c == 'y' || c == 't' || c == '1' || (c == 'o' && (rm_val[1] | 0x20) == 'n')) f->eax = 0xFFFFFFFFUL;
-            else if (c == 'n' || c == 'f' || c == '0' || (c == 'o' && (rm_val[1] | 0x20) == 'f')) f->eax = 0;
+            if (c == 'y' || c == 't' || c == '1' || (c == 'o' && (rm_val[1] | 0x20) == 'n')) f->ecx = 0xFFFFFFFFUL;
+            else if (c == 'n' || c == 'f' || c == '0' || (c == 'o' && (rm_val[1] | 0x20) == 'f')) f->ecx = 0;
             else return 1;
-            ldr_log("LDR: profile boolean", f->eax, 0);
+            ldr_log("LDR: profile boolean", f->ecx, 0);
             return 0;
         }
         if (*v == '-') { neg = 1; v++; }
@@ -829,7 +856,7 @@ int __cdecl rm_service(struct rmframe *f)
             any = 1;
         }
         if (!any) return 1;
-        f->eax = neg ? (unsigned long)-(long)n : n;
+        f->ecx = neg ? (unsigned long)-(long)n : n;
         return 0;
     }
     }

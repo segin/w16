@@ -1,0 +1,6 @@
+# VXR.386: the real-mode initialisation probe VxD (tests/vxd/vxr.asm)
+format windows vxd
+option quiet
+option nodefaultlibs
+option start=vxr_rminit
+export VXR_DDB.1
