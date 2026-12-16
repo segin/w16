@@ -590,6 +590,12 @@ static LRESULT CALLBACK re_proc(HWND h, UINT m, WPARAM w, LPARAM l)
             return 0;
         if (GetFocus() != h)
             SetFocus(h);
+        if (e->nobjs) {
+            RECT orc;
+            REOBJ *o = re_obj_hit(e, pt.x, pt.y, &orc);
+            if (o)
+                re_obj_press(o);
+        }
         cp = re_cp_at(e, (short)LOWORD(l), (short)HIWORD(l));
         if ((w & MK_SHIFT) && e->dragmode == 1 && cp > e->anchor) {
             /* after a double-click, Shift extends by words: to the end of
@@ -618,6 +624,28 @@ static LRESULT CALLBACK re_proc(HWND h, UINT m, WPARAM w, LPARAM l)
     }
     case WM_LBUTTONDBLCLK: {
         LONG cp = re_cp_at(e, (short)LOWORD(l), (short)HIWORD(l)), a, b;
+        if (e->nobjs) {
+            /* on an object: its primary verb, then the object alone
+               selected (W32RO on 3.1: DoVerb with the message, whatever
+               it answers) */
+            RECT orc;
+            REOBJ *o = re_obj_hit(e, (short)LOWORD(l), (short)HIWORD(l), &orc);
+            if (o) {
+                MSG mm;
+                LONG ocp = o->cp;
+                DWORD pos = GetMessagePos();
+                mm.hwnd = h;
+                mm.message = WM_LBUTTONDBLCLK;
+                mm.wParam = w;
+                mm.lParam = l;
+                mm.time = GetMessageTime();
+                mm.pt.x = (short)LOWORD(pos);
+                mm.pt.y = (short)HIWORD(pos);
+                re_obj_activate(e, o, &mm);
+                re_set_sel(e, ocp, ocp + 1, TRUE);
+                return 0;
+            }
+        }
         if (cp < e->len && e->txt[cp] == '\r') {
             /* past a line's end: its paragraph mark (W32RE on 3.1) */
             a = cp;

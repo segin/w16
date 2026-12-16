@@ -430,6 +430,177 @@ static void mfbits(const char *what, HMETAFILE h)
     put(b);
 }
 
+
+/* ---- a logging IOleObject: every call RICHEDIT makes on an object
+   logged ("spy.<method> ..."), then passed to the real object it wraps
+   (activation: what the control does on a double click and on Enter) ---- */
+static IOleObject *spy_in;
+static IOleObject spy;
+
+static HRESULT spy_log(const char *m, HRESULT hr)
+{
+    char b[80];
+    wsprintfA(b, "spy.%s %08lX", m, hr);
+    put(b);
+    return hr;
+}
+
+static HRESULT STDMETHODCALLTYPE spy_qi(IOleObject *t, REFIID r, void **o)
+{
+    char b[80];
+    (void)t;
+    if (IsEqualGUID(r, &IID_IUnknown) || IsEqualGUID(r, &IID_IOleObject)) {
+        *o = &spy;
+        wsprintfA(b, "spy.QueryInterface %08lX self", r->Data1);
+        put(b);
+        return S_OK;
+    }
+    wsprintfA(b, "spy.QueryInterface %08lX", r->Data1);
+    put(b);
+    return IOleObject_QueryInterface(spy_in, r, o);
+}
+static ULONG STDMETHODCALLTYPE spy_addref(IOleObject *t) { (void)t; return 2; }
+static ULONG STDMETHODCALLTYPE spy_release(IOleObject *t) { (void)t; return 1; }
+static HRESULT STDMETHODCALLTYPE spy_setclientsite(IOleObject *t, IOleClientSite *c)
+{
+    (void)t;
+    put(c ? "spy.SetClientSite site" : "spy.SetClientSite null");
+    return spy_log("SetClientSite", IOleObject_SetClientSite(spy_in, c));
+}
+static HRESULT STDMETHODCALLTYPE spy_getclientsite(IOleObject *t, IOleClientSite **c)
+{
+    (void)t;
+    return spy_log("GetClientSite", IOleObject_GetClientSite(spy_in, c));
+}
+static HRESULT STDMETHODCALLTYPE spy_sethostnames(IOleObject *t, LPCOLESTR a, LPCOLESTR b)
+{
+    (void)t;
+    return spy_log("SetHostNames", IOleObject_SetHostNames(spy_in, a, b));
+}
+static HRESULT STDMETHODCALLTYPE spy_close(IOleObject *t, DWORD o)
+{
+    char b[40];
+    (void)t;
+    wsprintfA(b, "spy.Close option=%lu", o);
+    put(b);
+    return spy_log("Close", IOleObject_Close(spy_in, o));
+}
+static HRESULT STDMETHODCALLTYPE spy_setmoniker(IOleObject *t, DWORD w, IMoniker *m)
+{
+    (void)t;
+    return spy_log("SetMoniker", IOleObject_SetMoniker(spy_in, w, m));
+}
+static HRESULT STDMETHODCALLTYPE spy_getmoniker(IOleObject *t, DWORD a, DWORD w, IMoniker **m)
+{
+    (void)t;
+    return spy_log("GetMoniker", IOleObject_GetMoniker(spy_in, a, w, m));
+}
+static HRESULT STDMETHODCALLTYPE spy_initfromdata(IOleObject *t, IDataObject *d, BOOL c, DWORD r)
+{
+    (void)t;
+    return spy_log("InitFromData", IOleObject_InitFromData(spy_in, d, c, r));
+}
+static HRESULT STDMETHODCALLTYPE spy_getclipboarddata(IOleObject *t, DWORD r, IDataObject **d)
+{
+    (void)t;
+    return spy_log("GetClipboardData", IOleObject_GetClipboardData(spy_in, r, d));
+}
+static HRESULT STDMETHODCALLTYPE spy_doverb(IOleObject *t, LONG v, LPMSG m, IOleClientSite *c, LONG l, HWND h,
+                                            LPCRECT r)
+{
+    char b[200];
+    (void)t;
+    wsprintfA(b, "spy.DoVerb verb=%ld msg=%04X site=%d lindex=%ld hwnd=%d rect=%d,%d,%d,%d", v,
+              m ? m->message : 0xFFFF, c != NULL, l, h == re, r ? r->left : -1, r ? r->top : -1,
+              r ? r->right : -1, r ? r->bottom : -1);
+    put(b);
+    return spy_log("DoVerb", IOleObject_DoVerb(spy_in, v, m, c, l, h, r));
+}
+static HRESULT STDMETHODCALLTYPE spy_enumverbs(IOleObject *t, IEnumOLEVERB **e)
+{
+    (void)t;
+    return spy_log("EnumVerbs", IOleObject_EnumVerbs(spy_in, e));
+}
+static HRESULT STDMETHODCALLTYPE spy_update(IOleObject *t)
+{
+    (void)t;
+    return spy_log("Update", IOleObject_Update(spy_in));
+}
+static HRESULT STDMETHODCALLTYPE spy_isuptodate(IOleObject *t)
+{
+    (void)t;
+    return spy_log("IsUpToDate", IOleObject_IsUpToDate(spy_in));
+}
+static HRESULT STDMETHODCALLTYPE spy_getuserclassid(IOleObject *t, CLSID *c)
+{
+    (void)t;
+    return spy_log("GetUserClassID", IOleObject_GetUserClassID(spy_in, c));
+}
+static HRESULT STDMETHODCALLTYPE spy_getusertype(IOleObject *t, DWORD f, LPOLESTR *u)
+{
+    char b[40];
+    (void)t;
+    wsprintfA(b, "spy.GetUserType form=%lu", f);
+    put(b);
+    return spy_log("GetUserType", IOleObject_GetUserType(spy_in, f, u));
+}
+static HRESULT STDMETHODCALLTYPE spy_setextent(IOleObject *t, DWORD a, SIZEL *z)
+{
+    (void)t;
+    return spy_log("SetExtent", IOleObject_SetExtent(spy_in, a, z));
+}
+static HRESULT STDMETHODCALLTYPE spy_getextent(IOleObject *t, DWORD a, SIZEL *z)
+{
+    char b[40];
+    (void)t;
+    wsprintfA(b, "spy.GetExtent aspect=%lu", a);
+    put(b);
+    return spy_log("GetExtent", IOleObject_GetExtent(spy_in, a, z));
+}
+static HRESULT STDMETHODCALLTYPE spy_advise(IOleObject *t, IAdviseSink *s, DWORD *c)
+{
+    (void)t;
+    return spy_log("Advise", IOleObject_Advise(spy_in, s, c));
+}
+static HRESULT STDMETHODCALLTYPE spy_unadvise(IOleObject *t, DWORD c)
+{
+    (void)t;
+    return spy_log("Unadvise", IOleObject_Unadvise(spy_in, c));
+}
+static HRESULT STDMETHODCALLTYPE spy_enumadvise(IOleObject *t, IEnumSTATDATA **e)
+{
+    (void)t;
+    return spy_log("EnumAdvise", IOleObject_EnumAdvise(spy_in, e));
+}
+static HRESULT STDMETHODCALLTYPE spy_getmiscstatus(IOleObject *t, DWORD a, DWORD *st)
+{
+    char b[60];
+    HRESULT hr;
+    (void)t;
+    hr = IOleObject_GetMiscStatus(spy_in, a, st);
+    wsprintfA(b, "spy.GetMiscStatus aspect=%lu %08lX status=%08lX", a, hr, st ? *st : 0);
+    put(b);
+    return hr;
+}
+static HRESULT STDMETHODCALLTYPE spy_setcolorscheme(IOleObject *t, LOGPALETTE *l)
+{
+    (void)t;
+    return spy_log("SetColorScheme", IOleObject_SetColorScheme(spy_in, l));
+}
+static IOleObjectVtbl spyv = {
+    spy_qi, spy_addref, spy_release, spy_setclientsite, spy_getclientsite, spy_sethostnames, spy_close,
+    spy_setmoniker, spy_getmoniker, spy_initfromdata, spy_getclipboarddata, spy_doverb, spy_enumverbs,
+    spy_update, spy_isuptodate, spy_getuserclassid, spy_getusertype, spy_setextent, spy_getextent,
+    spy_advise, spy_unadvise, spy_enumadvise, spy_getmiscstatus, spy_setcolorscheme
+};
+static IOleObject spy = { &spyv };
+
+/** @brief A mouse message at a client point of the control. */
+static void click(UINT m, int x, int y)
+{
+    SendMessageA(re, m, m == WM_LBUTTONUP ? 0 : MK_LBUTTON, MAKELPARAM(x, y));
+}
+
 static LRESULT CALLBACK frame_proc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
     return DefWindowProcA(h, m, w, l);
@@ -615,6 +786,53 @@ void w32romain(void)
     pos("pos", 9);
     streamout("out.rtf", SF_RTF);
     streamout("out.text", SF_TEXT);
+    {
+        /* activation: a second static object, wrapped in the logging
+           IOleObject, at the end; then a double click on it and Enter
+           with it selected (each call the control makes logged) */
+        IStorage *st2 = new_storage();
+        IOleObject *o2 = NULL;
+        REOBJECT r2;
+        LONG end;
+        POINTL pt;
+        hr = OleCreateStaticFromData(&dobj, &IID_IOleObject, OLERENDER_FORMAT, &fe, site, st2, (void **)&o2);
+        line("act.createstatic", hr);
+        if (o2) {
+            spy_in = o2;
+            end = (LONG)SendMessageA(re, WM_GETTEXTLENGTH, 0, 0);
+            msg(EM_SETSEL, end, end);
+            ZeroMemory(&r2, sizeof r2);
+            r2.cbStruct = sizeof r2;
+            r2.cp = REO_CP_SELECTION;
+            IOleObject_GetUserClassID(o2, &r2.clsid);
+            r2.poleobj = &spy;
+            r2.pstg = st2;
+            r2.polesite = site;
+            r2.dvaspect = DVASPECT_CONTENT;
+            line("act.insertobject", ro->lpVtbl->InsertObject(ro, &r2));
+            msg(EM_POSFROMCHAR, (WPARAM)&pt, end);
+            wsprintfA(b, "act.pos %ld,%ld", pt.x, pt.y);
+            put(b);
+            put("act.down");
+            click(WM_LBUTTONDOWN, (int)pt.x + 4, (int)pt.y + 4);
+            sel("act.sel.down");
+            click(WM_LBUTTONUP, (int)pt.x + 4, (int)pt.y + 4);
+            sel("act.sel.up");
+            put("act.dblclk");
+            click(WM_LBUTTONDBLCLK, (int)pt.x + 4, (int)pt.y + 4);
+            sel("act.sel.dblclk");
+            click(WM_LBUTTONUP, (int)pt.x + 4, (int)pt.y + 4);
+            sel("act.sel.up2");
+            put("act.enter");
+            msg(EM_SETSEL, end, end + 1);
+            SendMessageA(re, WM_KEYDOWN, VK_RETURN, 0x001C0001);
+            SendMessageA(re, WM_CHAR, '\r', 0x001C0001);
+            SendMessageA(re, WM_KEYUP, VK_RETURN, 0xC01C0001);
+            sel("act.sel.enter");
+            line("act.objects", (DWORD)ro->lpVtbl->GetObjectCount(ro));
+            put("act.done");
+        }
+    }
     msg(EM_SETSEL, 0, 0);
 end:
     put("W32RO end");

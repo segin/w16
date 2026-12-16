@@ -122,6 +122,9 @@ void re_objs_edit(RE *e, LONG a, LONG b, LONG m);
 void re_objs_free(RE *e);
 BOOL re_obj_add(RE *e, const REOBJ *o);
 void re_obj_draw(REOBJ *o, HDC dc, const RECT *r);
+REOBJ *re_obj_hit(RE *e, int x, int y, RECT *r);   /* the object at a client point, its rectangle */
+void re_obj_press(REOBJ *o);                        /* the button down on an object */
+HRESULT re_obj_activate(RE *e, REOBJ *o, const MSG *m); /* its primary verb (a double click) */
 HMETAFILE re_obj_metafile(REOBJ *o);
 
 /* re.c */

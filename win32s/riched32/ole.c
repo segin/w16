@@ -27,6 +27,7 @@
 typedef ULONG(__stdcall *FREF)(void *);
 typedef HRESULT(__stdcall *FEXTENT)(void *, DWORD, SIZEL *);
 typedef HRESULT(__stdcall *FQI)(void *, const BYTE *, void **);
+typedef HRESULT(__stdcall *FDELOBJ)(void *, void *);
 typedef HRESULT(__stdcall *FDRAW)(void *, DWORD, LONG, void *, void *, HDC, HDC, const RECTL *, const RECTL *,
                                   void *, DWORD);
 
@@ -56,6 +57,7 @@ struct REOLE {
 static const BYTE iid_unknown[16] = { 0, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46 };
 static const BYTE iid_reole[16] = { 0x00, 0x0D, 0x02, 0x00, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46 };
 static const BYTE iid_site[16] = { 0x18, 0x01, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46 };
+static const BYTE iid_link[16] = { 0x1D, 0x01, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46 };
 static const BYTE iid_view[16] = { 0x0D, 0x01, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46 };
 /** CLSID_StaticMetafile and CLSID_StaticDib: 00000315- and 00000316-0000-0000-C000-000000000046 */
 static const BYTE clsid_static[16] = { 0x15, 0x03, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46 };
@@ -243,6 +245,13 @@ static unsigned long __stdcall insertobject(REOLE *t, REOBJECT *o)
     b.aspect = o->dvaspect ? o->dvaspect : 1;
     b.flags = o->dwFlags;
     b.user = o->dwUser;
+    {
+        /* is it a link (IOleLink)? 3.1's asks first (W32RO's logging
+           object); a static object is none */
+        void *k = 0;
+        if (!((FQI)VT(b.obj, 0))(b.obj, iid_link, &k) && k)
+            release_(k);
+    }
     if (!b.size.cx && !b.size.cy)
         /* (the object's own extent: W32RO, 1000 by 500 from its metafile) */
         ((FEXTENT)VT(b.obj, 18))(b.obj, b.aspect, &b.size);
@@ -365,6 +374,61 @@ int re_objs_in(RE *e, LONG a, LONG b)
     return n;
 }
 
+/**
+ * @brief An object's rectangle in the client area (W32RO on 3.1:
+ *        EM_POSFROMCHAR's point at its top left, its extent in screen
+ *        pixels: 110,4,148,23 for 1000 by 500 HIMETRIC).
+ */
+static void obj_rect(RE *e, const REOBJ *o, RECT *r)
+{
+    int x, y;
+    HDC dc = GetDC(0);
+    re_pos_of(e, o->cp, &x, &y);
+    r->left = x;
+    r->top = y;
+    r->right = x + MulDiv(o->size.cx, GetDeviceCaps(dc, LOGPIXELSX), 2540);
+    r->bottom = y + MulDiv(o->size.cy, GetDeviceCaps(dc, LOGPIXELSY), 2540);
+    ReleaseDC(0, dc);
+}
+
+REOBJ *re_obj_hit(RE *e, int x, int y, RECT *r)
+{
+    int i;
+    POINT p;
+    p.x = x;
+    p.y = y;
+    for (i = 0; i < e->nobjs; i++) {
+        obj_rect(e, &e->objs[i], r);
+        if (PtInRect(r, p))
+            return &e->objs[i];
+    }
+    return 0;
+}
+
+void re_obj_press(REOBJ *o)
+{
+    /* (3.1's asks the object for IViewObject twice as the button goes
+       down on it: W32RO's logging object; what for is not seen) */
+    int k;
+    for (k = 0; k < 2; k++) {
+        void *v = 0;
+        if (!((FQI)VT(o->obj, 0))(o->obj, iid_view, &v) && v)
+            release_(v);
+    }
+}
+
+typedef HRESULT(__stdcall *FDOVERB)(void *, LONG, const MSG *, void *, LONG, HWND, const RECT *);
+
+HRESULT re_obj_activate(RE *e, REOBJ *o, const MSG *m)
+{
+    RECT r;
+    obj_rect(e, o, &r);
+    /* IOleObject::DoVerb (slot 11): the primary verb, the message, the
+       object's client site, lindex 0, the control and the object's
+       rectangle (W32RO on 3.1; a static object answers OLE_E_STATIC) */
+    return ((FDOVERB)VT(o->obj, 11))(o->obj, 0, m, o->site, 0, e->h, &r);
+}
+
 static void obj_release(REOBJ *o)
 {
     release_(o->obj);
@@ -382,6 +446,10 @@ void re_objs_edit(RE *e, LONG a, LONG b, LONG m)
     for (i = 0; i < e->nobjs; i++) {
         REOBJ o = e->objs[i];
         if (o.cp >= a && o.cp < b) {
+            /* the callback's DeleteObject (slot 7) first (W32RO on 3.1:
+               an object typed over) */
+            if (e->olecb)
+                ((FDELOBJ)VT(e->olecb, 7))(e->olecb, o.obj);
             obj_release(&o);
             continue;
         }
