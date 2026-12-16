@@ -140,6 +140,7 @@ stub OpenBackupEventLogA
 stub OpenBackupEventLogW
 stub OpenEventLogA
 stub OpenEventLogW
+stub OpenProcessToken
 stub OpenSCManagerA
 stub OpenSCManagerW
 stub OpenServiceA

@@ -5035,6 +5035,23 @@ $(DOS)/NETAPI32.DLL: $(NETAOBJS) win32s/netapi32/netapi32.lnk $(B)/win32s/netapi
 	@mkdir -p $(@D)
 	$(WLINK) @win32s/netapi32/netapi32.lnk @$(B)/win32s/netapi32/gen.lnk name $@ \
 	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/netapi32/netapi32.map file { $(NETAOBJS) }
+# MPR.DLL: w16's MPR for its own Win32s, its functions failing as Win32s's
+# do (win32s/mpr/; ARCHITECTURE.md 12.23a)
+MPROBJS := $(B)/win32s/mpr/gen.o $(B)/win32s/mpr/mpr.o
+mpr: $(DOS)/MPR.DLL
+.PHONY: mpr
+$(B)/win32s/mpr/gen.c $(B)/win32s/mpr/gen.lnk: win32s/mpr/mpr.spec tools/mkthunk32.py
+	@mkdir -p $(@D)
+	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< MPR $(B)/win32s/mpr/gen.c $(B)/win32s/mpr/gen.lnk
+$(B)/win32s/mpr/gen.o: $(B)/win32s/mpr/gen.c win32s/common/thunk32.h
+	$(THUNK32CC) -iwin32s/common -fo=$@ $<
+$(B)/win32s/mpr/%.o: win32s/mpr/%.c
+	@mkdir -p $(@D)
+	$(THUNK32CC) -fo=$@ $<
+$(DOS)/MPR.DLL: $(MPROBJS) win32s/mpr/mpr.lnk $(B)/win32s/mpr/gen.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @win32s/mpr/mpr.lnk @$(B)/win32s/mpr/gen.lnk name $@ \
+	    libpath $(WATCOM)/lib386/nt option map=$(B)/win32s/mpr/mpr.map file { $(MPROBJS) }
 # CRTDLL.DLL: w16's C run-time DLL for its own Win32s, native code over
 # KERNEL32 (win32s/crtdll/; ARCHITECTURE.md 12.23a)
 CRTCC = $(W32KCC) -q -bt=nt -mf -zl -s -ecc -3s -fpi87 -zro -obmlr -wx -we

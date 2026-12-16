@@ -45,7 +45,7 @@ for k in ref own; do
             files="$files $root/build/win386/W32S.386=WINDOWS/SYSTEM/WIN32S/W32S.386"
             for f in W32SKRNL.DLL USER32.DLL GDI32.DLL SHELL32.DLL ADVAPI32.DLL COMDLG32.DLL LZ32.DLL VERSION.DLL \
                      WINMM.DLL OLECLI32.DLL OLESVR32.DLL OLE32.DLL OLEAUT32.DLL COMCTL32.DLL WINSPOOL.DRV \
-                     NETAPI32.DLL CRTDLL.DLL OLEDLG.DLL RICHED32.DLL WSOCK32.DLL; do
+                     NETAPI32.DLL CRTDLL.DLL OLEDLG.DLL RICHED32.DLL WSOCK32.DLL MPR.DLL; do
                 make -C "$root" "build/dos/$f" >/dev/null
                 files="$files $root/build/dos/$f=WINDOWS/SYSTEM/WIN32S/$f"
             done

@@ -1,0 +1,14 @@
+# wlink directives for w16's MPR.DLL (win32s/mpr/; ARCHITECTURE.md
+# 12.23a); exports: build/win32s/mpr/gen.lnk (mpr.spec).
+format windows nt dll
+runtime windows=3.10
+option quiet
+option caseexact
+option nodefaultlibs
+option start='_mpr_entry@12'
+library kernel32
+# (not in Watcom's MPR.LIB: mpr.c)
+export WNetSetConnectionA='_WNetSetConnectionA@12'
+export WNetSetConnectionW='_WNetSetConnectionW@12'
+export WNetFormatNetworkNameA='_WNetFormatNetworkNameA@24'
+export WNetFormatNetworkNameW='_WNetFormatNetworkNameW@24'

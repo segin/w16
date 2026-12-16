@@ -450,6 +450,18 @@ u32 __cdecl wsprintfA(char *out, const char *f, ...)
     return fmt(out, f, (const u32 *)(&f + 1));
 }
 
+/**
+ * @brief wsprintfW: Win32s's is a stub (W32NP, tests/win32s/w32np.c, on
+ *        3.1): 0, last error 78h, nothing written.
+ * @return 0
+ */
+u32 __cdecl wsprintfW(void *out, const void *f, ...)
+{
+    (void)out, (void)f;
+    SetLastError(0x78);
+    return 0;
+}
+
 /* ---- LOGFONT, 16 bits to Win32 (SystemParametersInfo) ---- */
 
 void lf32_from16(u32 *d, const void *src)
