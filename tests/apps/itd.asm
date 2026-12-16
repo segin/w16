@@ -23,6 +23,7 @@ r_out times 11 dw 0
 r_stk times 24 dw 0             ; the 24 words at SS:SP at entry
 s_sec db 'ITD', 0
 s_key db 'inittask', 0
+cb16  dd 0                      ; the Universal Thunk's 16-bit callback (ITDINIT)
 sv_sp dw 0
 sv_ss dw 0
 sv_bp dw 0
@@ -30,7 +31,7 @@ segment _BSS public align=2 class=BSS use16
 group DGROUP _DATA _BSS
 
 segment _TEXT public align=16 class=CODE use16
-global libentry, ITDGET
+global libentry, ITDGET, ITDUT, ITDINIT
 
 libentry:
         push ds                         ; (DS = DGROUP at a DLL's entry)
@@ -99,6 +100,10 @@ libentry:
         pop ax
         jz .skip
         mov sp, [sv_sp]
+        ; as Photoshop 4.0.1's PSUT16.DLL makes the call (its InitTask
+        ; came with BP 0 and a 0 word pushed: a program's start-up)
+        xor bp, bp
+        push bp
         call far INITTASK               ; registers as the entry got them
         push ds
         push ax
@@ -152,3 +157,71 @@ ITDGET:
         pop ds
         pop bp
         retf 4
+
+; DWORD FAR PASCAL ITDUT(LPVOID lpBuf, DWORD dwUser): a Universal Thunk's
+; UTProc (tests/win32s/w32ut.c registers ITD.DLL with it): the 48 words
+; into lpBuf (16:16, as the thunk made it), dwUser + 1 back in DX:AX; with
+; ITDINIT's callback, plus its answer to (lpBuf, dwUser * 2, NULL)
+ITDUT:
+        push bp
+        mov bp, sp
+        push ds
+        push si
+        push di
+        push es
+        mov ax, DGROUP
+        mov ds, ax
+        les di, [bp+10]                 ; lpBuf (the first argument: deepest)
+        mov si, r_in
+        mov cx, 48
+        cld
+        rep movsw
+        mov ax, [bp+6]                  ; dwUser
+        mov dx, [bp+8]
+        add ax, 1
+        adc dx, 0
+        ; with a callback (ITDINIT): it called with lpBuf, dwUser * 2 and
+        ; no translation list; its answer added
+        mov cx, [cb16]
+        or cx, [cb16+2]
+        jz .nocb
+        push word [bp+12]               ; lpBuf
+        push word [bp+10]
+        mov ax, [bp+6]
+        mov dx, [bp+8]
+        shl ax, 1
+        rcl dx, 1
+        push dx                         ; dwUser * 2
+        push ax
+        push word 0                     ; lpTranslationList NULL
+        push word 0
+        call far [cb16]
+        add ax, [bp+6]
+        adc dx, [bp+8]
+        add ax, 1
+        adc dx, 0
+.nocb:
+        pop es
+        pop di
+        pop si
+        pop ds
+        pop bp
+        retf 8
+
+; DWORD FAR PASCAL ITDINIT(UT16CBPROC lpfnUT16CallBack, LPVOID lpBuf): a
+; Universal Thunk's UTInit: the callback kept (ITDUT calls it), 1 back
+ITDINIT:
+        push bp
+        mov bp, sp
+        push ds
+        mov ax, DGROUP
+        mov ds, ax
+        mov ax, [bp+10]
+        mov [cb16], ax
+        mov ax, [bp+12]
+        mov [cb16+2], ax
+        mov ax, 1
+        xor dx, dx
+        pop ds
+        pop bp
+        retf 8

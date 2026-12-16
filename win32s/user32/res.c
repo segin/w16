@@ -43,6 +43,31 @@ const void *res_find(u32 hmod, u32 type, u32 name, u32 *size)
     return d ? LockResource(d) : 0;
 }
 
+/**
+ * @brief A UTF-16 character of a resource as an ANSI (1252) byte, as
+ *        Win32s converts resource text: the 80h-9Fh range by the
+ *        published table as it stood before 1998 (U+2122 is 99h: Photoshop
+ *        4.0.1's splash), "?" for the others above FFh.
+ * @param w the character
+ * @return its byte
+ */
+static u8 w2a(u16 w)
+{
+    static const u16 hi[32] = {
+        0x0080, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
+        0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x008E, 0x008F,
+        0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+        0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x009E, 0x0178
+    };
+    u32 k;
+    if (w < 0x80 || (w >= 0xA0 && w < 0x100))
+        return (u8)w;
+    for (k = 0; k < 32; k++)
+        if (hi[k] == w)
+            return (u8)(0x80 + k);
+    return '?';
+}
+
 static u32 kproc(const char *name, u32 *cache)
 {
     if (!*cache)
@@ -129,7 +154,7 @@ u32 __stdcall LoadStringA(u32 hinst, u32 id, char *buf, u32 n)
     if (len > n - 1)
         len = n - 1;
     for (i = 0; i < len; i++)
-        buf[i] = (char)(p[i] < 0x100 ? p[i] : '?');
+        buf[i] = (char)w2a(p[i]);
     buf[len] = 0;
     return len;
 }
@@ -152,7 +177,7 @@ static const u16 *menu_items(const u16 *s, u8 **d, const u8 *end)
             *d += 2;
         }
         while (*s && *d + 2 < end)
-            *(*d)++ = (u8)(*s++ < 0x100 ? s[-1] : '?');
+            *(*d)++ = w2a(*s++);
         *(*d)++ = 0;
         s++;
         if ((flags & 0x10) && !(s = menu_items(s, d, end)))
@@ -788,7 +813,7 @@ static const u16 *sz_or_ord(const u16 *s, u8 **d, u32 *ord, int item_class)
     if (ord)
         *ord = 0;
     while (*s)
-        *(*d)++ = (u8)(*s++ < 0x100 ? s[-1] : '?');
+        *(*d)++ = w2a(*s++);
     *(*d)++ = 0;
     return s + 1;
 }

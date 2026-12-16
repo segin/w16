@@ -1101,6 +1101,24 @@ s32 W32API lstrcmpiA(const char *lpString1, const char *lpString2)
  * byte-to-UTF-16LE / UTF-16LE-to-byte conversion (ASCII / ISO-8859-1) until
  * NLS table loading is wired up.
  */
+/* Windows code page 1252's 80h-9Fh as Unicode (the published table as it
+   stood before 1998: no euro at 80h, nor Z and z with caron at 8Eh and
+   9Eh; those and the unassigned ones map to the same code). Photoshop
+   4.0.1's splash, "PANTONE CALIBRATED" with U+2122 in its UTF-16
+   resource, showed "?" where Win32s 1.30c shows the trade mark (99h). */
+static const u16 cp1252_hi[32] = {
+    0x0080, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
+    0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x008E, 0x008F,
+    0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+    0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x009E, 0x0178
+};
+
+/** @brief Whether a code page argument means the ANSI one (CP_ACP, 1252). */
+static int ansi_cp(u32 cp)
+{
+    return cp == 0 || cp == 1252 || cp == 3;    /* (3: CP_THREAD_ACP) */
+}
+
 s32 W32API MultiByteToWideChar(u32 CodePage, u32 dwFlags, const char *lpMultiByteStr,
                                s32 cbMultiByte, u16 *lpWideCharStr, s32 cchWideChar)
 {
@@ -1118,8 +1136,10 @@ s32 W32API MultiByteToWideChar(u32 CodePage, u32 dwFlags, const char *lpMultiByt
         SetLastError(ERROR_INSUFFICIENT_BUFFER);
         return 0;
     }
-    for (i = 0; i < len; i++)
-        lpWideCharStr[i] = (u16)(u8)lpMultiByteStr[i];
+    for (i = 0; i < len; i++) {
+        u8 c = (u8)lpMultiByteStr[i];
+        lpWideCharStr[i] = ansi_cp(CodePage) && c >= 0x80 && c < 0xA0 ? cp1252_hi[c - 0x80] : (u16)c;
+    }
     return len;
 }
 
@@ -1153,7 +1173,16 @@ s32 W32API WideCharToMultiByte(u32 CodePage, u32 dwFlags, const u16 *lpWideCharS
     }
     for (i = 0; i < len; i++) {
         u16 w = lpWideCharStr[i];
-        if (w <= 0xFFu) {
+        u32 k;
+        if (ansi_cp(CodePage) && w > 0xFFu) {
+            for (k = 0; k < 32 && cp1252_hi[k] != w; k++)
+                ;
+            if (k < 32) {
+                lpMultiByteStr[i] = (char)(u8)(0x80 + k);
+                continue;
+            }
+        }
+        if (w <= 0xFFu && !(ansi_cp(CodePage) && w >= 0x80u && w < 0xA0u && cp1252_hi[w - 0x80] != w)) {
             lpMultiByteStr[i] = (char)(u8)w;
         } else {
             lpMultiByteStr[i] = defc;

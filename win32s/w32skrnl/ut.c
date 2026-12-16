@@ -24,9 +24,17 @@
  *   the 16-bit DLL.
  * Photoshop 4.0.1 (PSUT32.DLL over PSUT16.DLL) uses them: without them it
  * called address 0 where Win32s 1.30c loads PSUT16.DLL.
+ * Observed with tests/win32s/w32utrun.sh (W32UT and ITD.DLL) under Windows
+ * 3.1 and Win32s 1.30c: a registration and a call through the thunk with
+ * a buffer (the UTProc's answer back, the buffer written through its
+ * 16:16 pointer) and the 16-bit callback (UTInit's, called back from
+ * UTProc: the buffer flat, the user value, the answer); the last error
+ * 183 after a registration that loaded its DLL, as it was over one already
+ * loaded or one that did not load (its initialisation abandoned: KERNEL's
+ * InitTask from it, kentry.asm).
  * UNVERIFIED: the size of the 16:16 aliases Win32s gives the buffer and
  * the translated pointers (64 KB here), what it answers for a second
- * registration of a module (FALSE here), its last-error codes.
+ * registration of a module (FALSE here).
  */
 #include "w32skrnl.h"
 
@@ -215,10 +223,8 @@ u32 W32API UTRegister(u32 hModule, const char *dll16, const char *init_name, con
     h16 = kernel16("LOADLIBRARY", 2, w) & 0xFFFFu;
     ut_log("UT dll16 ", h16);
     W32S_FreePtr16(p16);
-    if (h16 < 32) {
-        SetLastError(ERROR_MOD_NOT_FOUND);
-        return 0;
-    }
+    if (h16 < 32)
+        return 0;               /* (the last error as it was: Win32s 1.30c's, W32UT) */
     i = free_i;
     ut[i].h16 = h16;
     ut[i].proc16 = proc16(h16, proc_name);
@@ -246,6 +252,12 @@ u32 W32API UTRegister(u32 hModule, const char *dll16, const char *init_name, con
             goto fail;
     }
     *ppfn32 = ut32_fn[i];
+    /* (ERROR_ALREADY_EXISTS: Win32s 1.30c's after a registration whose
+       16-bit DLL was loaded for it; over one already loaded, TOOLHELP.DLL,
+       the last error as it was: W32UT) */
+    w[0] = (u16)h16;
+    if ((kernel16("GETMODULEUSAGE", 1, w) & 0xFFFFu) == 1)
+        SetLastError(183);
     return 1;
 fail:
     w[0] = (u16)h16;

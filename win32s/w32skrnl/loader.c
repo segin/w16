@@ -342,7 +342,7 @@ static u32 api_trace_stub(u32 fn, const char *name)
 static int dll_file_missing;
 
 /**
- * @brief KERNEL's "File Error" box for an import DLL not found, as Win32s
+ * @brief KERNEL's "File Error" box for a DLL not found, as Win32s
  *        shows it: SysErrorBox, "Cannot find NAME" (the name in
  *        capitals), one Close button in the middle. Observed under Windows
  *        3.1 with Win32s 1.30c: Photoshop 4.0.1 without MSVCRT20.DLL ("Cannot
@@ -402,12 +402,7 @@ static int resolve_imports(struct w32_module *m, const struct pe_nt_hdrs *nt)
             continue;
         }
         dll_name = (const char *)(m->base + desc->Name);
-        hdep = LoadLibraryA(dll_name);
-        if (!hdep && dll_file_missing) {
-            dll_file_missing = 0;
-            file_error_box(dll_name);
-            SetLastError(ERROR_MOD_NOT_FOUND);
-        }
+        hdep = LoadLibraryA(dll_name);  /* (its File Error box: LoadLibraryA's) */
         if (!hdep) {
 #ifdef W32SKRNL_TRACE
             OutputDebugStringA("W32SKRNL no DLL ");
@@ -831,9 +826,21 @@ u32 W32API GetModuleFileNameA(u32 hModule, char *lpFilename, u32 nSize)
     return i;
 }
 
+/* LoadLibraryA: a DLL whose file is not found gets KERNEL's "File Error /
+   Cannot find NAME" box (Win32s 1.30c: tests/win32s/w32ut.c, [W32UT]
+   ll=1; Photoshop 4.0.1's CTL3D32.DLL), unless SetErrorMode has
+   SEM_NOOPENFILEERRORBOX; so does an import of a program or DLL, which
+   comes through here. UNVERIFIED: the box under SEM_NOOPENFILEERRORBOX
+   (none here, as the 16-bit LoadLibrary's). */
 u32 W32API LoadLibraryA(const char *lpLibFileName)
 {
     struct w32_module *m = loader_load_pe(lpLibFileName, 0);
+    if (!m && dll_file_missing) {
+        dll_file_missing = 0;
+        if (!(w32s_cur_proc && (w32s_cur_proc->error_mode & 0x8000u)))
+            file_error_box(lpLibFileName);
+        SetLastError(ERROR_MOD_NOT_FOUND);
+    }
     return m ? m->base : 0u;
 }
 

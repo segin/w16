@@ -7,3 +7,5 @@ library windows.lib
 name build/dos/ITD.DLL
 option modname=ITD
 export ITDGET.2
+export ITDUT.3
+export ITDINIT.4
