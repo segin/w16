@@ -980,6 +980,19 @@ BOOL input_message(HQUEUE hq, HWND hf, UINT lo, UINT hi, BOOL remove, MSG __far 
                     continue;
             }
             journal_record(&e);
+            /* GetKeyState's buttons as of this message, as the keys' are
+               (3.1: GetKeyState(VK_LBUTTON) answers for the message being
+               handled). Before, only the keyboard's messages updated it,
+               and it said the button was up while it was held: w16's own
+               menus lost a drag from the bar into a popup */
+            switch (e.msg) {
+            case WM_LBUTTONDOWN: qkeystate[VK_LBUTTON] |= 0x80; break;
+            case WM_LBUTTONUP: qkeystate[VK_LBUTTON] &= ~0x80; break;
+            case WM_RBUTTONDOWN: qkeystate[VK_RBUTTON] |= 0x80; break;
+            case WM_RBUTTONUP: qkeystate[VK_RBUTTON] &= ~0x80; break;
+            case WM_MBUTTONDOWN: qkeystate[VK_MBUTTON] |= 0x80; break;
+            case WM_MBUTTONUP: qkeystate[VK_MBUTTON] &= ~0x80; break;
+            }
             if (w && !hwndCapture) {
                 hit = (int)send_message(target, WM_NCHITTEST, 0, e.lParam);
                 if (!valid_wnd(target))

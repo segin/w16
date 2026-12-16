@@ -1,0 +1,9 @@
+ready 150
+mouse 0 0
+shot a
+move 40 0
+sleep 1
+shot b
+move1 40 0
+sleep 1
+shot c

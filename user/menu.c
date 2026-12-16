@@ -1840,6 +1840,50 @@ static void menu_char(MLOOP *l, char c)
         select_bar(l, i, TRUE);
 }
 
+/**
+ * @brief The pointer moved with the button held (a drag from the bar into
+ *        a popup, as Windows 3.1's menus track it): the item under it
+ *        selected (a submenu opened, as a press does), another bar item's
+ *        popup opened, nothing selected off the items. Before, moves were
+ *        ignored and only the release counted: a drag down from a menu's
+ *        name left the selection behind.
+ * @param l  the menu loop
+ * @param pt the pointer, in screen coordinates
+ */
+static void drag_to(MLOOP *l, POINT pt)
+{
+    LPMENU pop = valid_menu(l->popup), bar = valid_menu(l->bar);
+    if (pop && l->hwndPopup && PtInRect(&PW(l->hwndPopup)->rcWindow, pt)) {
+        UINT i;
+        pt.x -= PW(l->hwndPopup)->rcWindow.left;
+        pt.y -= PW(l->hwndPopup)->rcWindow.top;
+        for (i = 0; i < pop->count; i++)
+            if (PtInRect(&item_at(pop, i)->rc, pt)) {
+                if ((int)i != l->sel) {
+                    select_popup_item(l, i);
+                    open_sub(l);
+                }
+                return;
+            }
+        select_popup_item(l, -1);
+        return;
+    }
+    if (bar && !l->sysmenu) {
+        UINT i;
+        for (i = 0; i < bar->count; i++) {
+            RECT r;
+            bar_rect(l, i, &r);
+            if (PtInRect(&r, pt)) {
+                if ((int)i != l->barsel)
+                    select_bar(l, i, TRUE);
+                return;
+            }
+        }
+    }
+    if (pop && l->hwndPopup)
+        select_popup_item(l, -1);
+}
+
 /* the loop: messages for the menu are read here; others are passed on */
 extern int menu_mode;
 
@@ -1983,6 +2027,9 @@ static void run_menu(MLOOP *l)
         }
         case WM_MOUSEMOVE:
         case WM_NCMOUSEMOVE:
+            /* (the button's state as of this message: GetKeyState) */
+            if (GetKeyState(l->rbutton ? VK_RBUTTON : VK_LBUTTON) < 0)
+                drag_to(l, msg.pt);
             continue;
         }
         TranslateMessage(&msg);

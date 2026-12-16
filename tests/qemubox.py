@@ -37,7 +37,9 @@ SCRIPT lines (as tests/inputrun.sh's, the keys QEMU's names or xdotool's
 common ones): sleep SECS, key KEY[+KEY...] ..., type TEXT, shot NAME;
 mouse X Y (the pointer to the top left corner, then to X,Y in steps of
 2 mickeys, below the driver's acceleration threshold: a pixel each),
-click, dclick (the left button), wiggle N (N small moves there and back);
+click, dclick (the left button), down, up (it pressed or released alone),
+move DX DY (the pointer moved by DX, DY pixels, the buttons as they are: a
+drag), wiggle N (N small moves there and back);
 ready MAX (until Windows is up: the screen unchanged for 5 seconds with an
 active window's caption on it, at most MAX seconds); settle MAX (until two
 screens a second apart are the same); waitfile PATH TEXT MAX (until the
@@ -497,6 +499,32 @@ def main():
                     time.sleep(0.05)
                     q.button(False)
                     time.sleep(0.08)
+            elif op in ('down', 'up'):
+                # the left button pressed or released where the pointer is
+                q.button(op == 'down')
+                time.sleep(0.1)
+            elif op == 'move1':
+                # as move, in steps of 1 mickey (no acceleration anywhere)
+                dx, dy = (int(v) for v in arg.split())
+                while dx or dy:
+                    sx = max(-1, min(1, dx))
+                    sy = max(-1, min(1, dy))
+                    q.move(sx, sy)
+                    dx -= sx
+                    dy -= sy
+                    time.sleep(0.01)
+            elif op == 'move':
+                # the pointer moved DX DY (pixels: steps of 2 mickeys, as
+                # mouse does), the buttons as they are: a drag
+                dx, dy = (int(v) for v in arg.split())
+                pos = (pos[0] + dx, pos[1] + dy)
+                while dx or dy:
+                    sx = max(-2, min(2, dx))
+                    sy = max(-2, min(2, dy))
+                    q.move(sx, sy)
+                    dx -= sx
+                    dy -= sy
+                    time.sleep(0.01)
             elif op == 'wiggle':
                 for i in range(int(arg)):
                     q.move(2 if i % 2 else -2, 1 if i % 2 else -1)
