@@ -98,8 +98,10 @@ nirq            db 0                    ; IRQs that brought one since the
 busy            db 0                    ; the event procedure is running
 busyheld        db 0                    ; the pending packet waits because it
                                         ; was (an IRQ 12 during the call)
-carry_x         dw 0                    ; the motion of packets it replaced
-carry_y         dw 0                    ; meanwhile (screen signs)
+CQ_MAX          equ 8
+cq_n            dw 0                    ; the packets it replaced meanwhile,
+cq_x            times CQ_MAX dw 0       ; each one's motion (screen signs),
+cq_y            times CQ_MAX dw 0       ; reported one by one before it
 
 ; GetSetMouseData's settings (the fields of its buffer, MD2A: tests/apps/
 ; md2logs/a/notes.md). The values a get returns on a PS/2 setup are what
@@ -351,8 +353,7 @@ setup:
         mov byte [newpkt wrt DGROUP], 0
         mov byte [nirq wrt DGROUP], 0
         mov byte [busyheld wrt DGROUP], 0
-        mov word [carry_x wrt DGROUP], 0
-        mov word [carry_y wrt DGROUP], 0
+        mov word [cq_n wrt DGROUP], 0
         sti
         mov ax, 0C205h                  ; initialise: 3-byte packets
         mov bh, PKT_SIZE
@@ -949,8 +950,26 @@ carry:
         mov bl, [p_x wrt DGROUP]
         mov cl, [p_y wrt DGROUP]
         call decode
-        add [carry_x wrt DGROUP], bx
-        add [carry_y wrt DGROUP], cx
+        ; (each packet kept as it came, not added together: USER
+        ; accelerates each report by its own motion, and two 2-mickey
+        ; packets made one 4-mickey move past MouseThreshold1, doubled;
+        ; on QEMU a diagonal stream went 1.76 times as far as with Windows
+        ; 3.1's driver under the same USER. Past CQ_MAX the last one takes
+        ; the rest)
+        push si
+        mov si, [cq_n wrt DGROUP]
+        cmp si, CQ_MAX
+        jb .new
+        mov si, CQ_MAX - 1
+        shl si, 1
+        add [cq_x + si wrt DGROUP], bx
+        add [cq_y + si wrt DGROUP], cx
+        jmp .kept
+.new:   inc word [cq_n wrt DGROUP]
+        shl si, 1
+        mov [cq_x + si wrt DGROUP], bx
+        mov [cq_y + si wrt DGROUP], cx
+.kept:  pop si
         pop dx
         pop cx
         pop bx
@@ -1026,13 +1045,9 @@ endirq:
         call decode
         mov [raw_x wrt DGROUP], bx
         mov [raw_y wrt DGROUP], cx
-        xor ax, ax                      ; and what packets it replaced
-        mov [busyheld wrt DGROUP], al   ; while the last call ran brought
-        xchg ax, [carry_x wrt DGROUP]
-        add bx, ax
-        xor ax, ax
-        xchg ax, [carry_y wrt DGROUP]
-        add cx, ax
+        xor ax, ax                      ; what packets it replaced while
+        mov [busyheld wrt DGROUP], al   ; the last call ran brought: each
+        call flushq                     ; reported first, on its own
         xor ax, ax
         mov si, bx
         or si, cx
@@ -1082,6 +1097,70 @@ endirq:
         cmp byte [pending wrt DGROUP], 0
         jne .report
 .ret:   ret
+
+; flushq: the packets kept while a call ran (cq_*), each reported as a
+; move of its own, oldest first, before the packet that replaced them.
+; Interrupts disabled on entry and exit (enabled during each call, as
+; endirq's); BX, CX, DX kept. A packet kept during one of these calls
+; joins the queue and is reported in turn.
+flushq:
+        push bx
+        push cx
+        push dx
+.next:  cmp word [cq_n wrt DGROUP], 0
+        je .done
+        mov bx, [cq_x wrt DGROUP]       ; the oldest
+        mov cx, [cq_y wrt DGROUP]
+        push bx
+        push cx
+        push si
+        push di
+        push es
+        push ds
+        pop es
+        cld
+        lea si, [cq_x + 2 wrt DGROUP]   ; the rest moved down
+        lea di, [cq_x wrt DGROUP]
+        mov cx, CQ_MAX - 1
+        rep movsw
+        lea si, [cq_y + 2 wrt DGROUP]
+        lea di, [cq_y wrt DGROUP]
+        mov cx, CQ_MAX - 1
+        rep movsw
+        pop es
+        pop di
+        pop si
+        pop cx
+        pop bx
+        dec word [cq_n wrt DGROUP]
+        mov ax, bx
+        or ax, cx
+        jz .next
+        mov al, SF_MOVEMENT
+        xor ah, ah
+        push ax
+        call scale
+        pop ax
+        cmp word [enabled wrt DGROUP], 0
+        je .next
+        mov di, [event_proc wrt DGROUP]
+        or di, [event_proc + 2 wrt DGROUP]
+        jz .next
+        mov byte [busy wrt DGROUP], 1
+        sti
+        mov dx, NBUTTONS
+        xor si, si
+        xor di, di
+        push ds
+        call far [event_proc wrt DGROUP]
+        pop ds
+        cli
+        mov byte [busy wrt DGROUP], 0
+        jmp .next
+.done:  pop dx
+        pop cx
+        pop bx
+        ret
 
 ; scale: BX, CX (a packet's X and Y, the screen's signs) scaled as
 ; GetSetMouseData's settings say, inside the driver as Windows 3.1's does

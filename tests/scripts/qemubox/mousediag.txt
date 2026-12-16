@@ -1,0 +1,9 @@
+; where "mouse 100 100" (diagonal 2+2-mickey steps) leaves the pointer: shot a, then
+; 30 pixels right (single-axis steps) for shot b; the pointer is what changed
+ready 150
+mouse 100 100
+sleep 1
+shot a
+move1 30 0
+sleep 1
+shot b

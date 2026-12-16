@@ -72,6 +72,8 @@ motion of a packet replaced while it waited for a call to return is
 added to the next one reported. Packets of one IRQ, and the one held
 back after a set-up, still replace each other as 3.1's do (MD2C).
 
+**Kept packets reported one by one** (2026-12-16). The packets kept while a call ran were added together and reported as one move, and USER accelerates a report by its own motion: two 2-mickey packets made one 4-mickey move, past MouseThreshold1, doubled. On QEMU (`tests/scripts/qemubox/mousediag.txt`: a diagonal stream of 2-mickey steps to 100,100) the pointer went to 176,176 with this driver and 99,99 with Windows 3.1's under the same w16 USER. Up to 8 kept packets now queue and each is reported as a move of its own before the packet that replaced them (past 8 the last takes the rest): 132,132. The rest of the gap is not explained (QEMU joining motion into bigger packets when the guest reads them later is one possibility; Windows 3.1's own USER and driver gave 72,72 there).
+
 ## Hardware path, and why
 
 Two ways to read a PS/2 mouse: the PS/2 BIOS's pointing-device services
