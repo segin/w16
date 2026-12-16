@@ -233,13 +233,28 @@ static u32 step_init;                   /* [w16] vmmtrace=4: step outside device
 u32 vxd_step_on;                        /* (vmmasm.asm: TF set for the control call) */
 static u32 step_lo, step_hi, step_n;
 
+static char *prof_find(const char *sec, const char *key, char *from);
+static int lc(int c);
+
+/* vmmtrace=4's device: [w16] stepdev=NAME (its DDB name, without case),
+   W32S when none is given */
+static int step_dev_is(const char *name)
+{
+    const char *w = prof_find("w16", "stepdev", NULL);
+    u32 k;
+    if (!w || !*w) w = "W32S";
+    for (k = 0; k < 8 && w[k] && w[k] != ' ' && w[k] != '\t' && w[k] != ';'; k++)
+        if (lc(w[k]) != lc(name[k])) return 0;
+    return k == 8 || name[k] == ' ';
+}
+
 static void broadcast(u32 msg, u32 esi, u32 edx, u32 edi, int rev)
 {
     u32 i, j, fail;
     for (j = 0; j < ndevs; j++) {
         i = rev ? ndevs - 1 - j : j;
         if (!devs[i] || !devs[i]->control) continue;
-        if (step_init && msg == DEVICE_INIT && !memcmp(devs[i]->name, "W32S    ", 8)) {   /* (Win32s's: 12.18) */
+        if (step_init && msg == DEVICE_INIT && step_dev_is(devs[i]->name)) {   /* (Win32s's by default: 12.18) */
             /* (the device's own code: around its control procedure) */
             step_lo = devs[i]->control > 0x10000 ? devs[i]->control - 0x10000 : 0;
             step_hi = devs[i]->control + 0x10000;
@@ -248,6 +263,12 @@ static void broadcast(u32 msg, u32 esi, u32 edx, u32 edi, int rev)
                   devs[i]->name[2], devs[i]->name[3], devs[i]->control);
             vxd_step_on = 1;
         }
+        if (info->trace && msg <= INIT_COMPLETE)
+            /* (with vmmtrace: which device each start-up message is with,
+               so a device that never returns is named) */
+            trace("VMM: message %x to %c%c%c%c%c%c%c%c\n", msg, devs[i]->name[0], devs[i]->name[1],
+                  devs[i]->name[2], devs[i]->name[3], devs[i]->name[4], devs[i]->name[5], devs[i]->name[6],
+                  devs[i]->name[7]);
         /* BLOCKDEV's real-mode initialisation's flags (the loader's
            bd_rm_probe), its Sys_Critical_Init's EDX */
         fail = vxd_control(devs[i]->control, msg, (u32)sys_cb, esi,
