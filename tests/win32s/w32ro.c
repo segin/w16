@@ -831,6 +831,9 @@ void w32romain(void)
             sel("act.sel.enter");
             line("act.objects", (DWORD)ro->lpVtbl->GetObjectCount(ro));
             put("act.done");
+            /* (the clicks gave the control the focus: its caret, blinking,
+               would be in the screen compared; the frame takes it back) */
+            SetFocus(GetParent(re));
         }
     }
     msg(EM_SETSEL, 0, 0);

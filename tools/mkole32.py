@@ -56,6 +56,9 @@ OLEAUT32's (win32s/oleaut32/conv.c, typeinfo.c):
   tar, fdr, vdr, tlr   one of them given back (Release*);  bindp:D:T
          BINDPTR * out, D its DESCKIND *, T its ITypeInfo ** [2]
 RET L: the method's code is hand-written (IF_M_32 and IF_M_16).
+RET with + after it (H+): the Win32 side's code is generated as
+NAME_METHOD_32g, and NAME_METHOD_32, hand-written, wraps it (IViewObject's
+Draw into a metafile: win32s/ole32/draw.c).
 A kind followed by !CODE: the argument must not be 0 (a null pointer);
 when it is, the call fails at once with CODE, as Win32s refuses it
 (W32ALL on 3.1: LoadTypeLib(NULL) E_INVALIDARG 80070057h).
@@ -684,7 +687,15 @@ def main():
             ['(FP)p16_QueryInterface', '(FP)p16_AddRef', '(FP)p16_Release'], ['6', '2', '2']
         for i, (m, ret, args) in enumerate(it['meths']):
             idx = 3 + i
-            out.append(gen32(n, idx, m, ret, args))
+            if ret.endswith('+'):
+                ret = ret[:-1]
+                code = gen32(n, idx, m, ret, args)
+                proto = code[code.index('u32 __stdcall'):code.index(')') + 1]
+                code = code.replace('static u32 __stdcall %s_%s_32(' % (n, m),
+                                    'u32 __stdcall %s_%s_32g(' % (n, m), 1)
+                out.append(proto + ';  /* hand-written, wrapping %s_%s_32g */\n' % (n, m) + code)
+            else:
+                out.append(gen32(n, idx, m, ret, args))
             code, nw = gen16(n, idx, m, ret, args)
             out.append(code)
             vt.append('(FP)%s_%s_32' % (n, m))

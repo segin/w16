@@ -16,7 +16,10 @@
  * counts go to C:\USCOUNT.BIN. tools/ustrace.py decodes both.
  *
  * SYSTEM.INI [ustrace]: cap=N (default 40) records per module and ordinal
- * (0: no limit); returns are recorded under the same cap.
+ * (0: no limit); returns are recorded under the same cap. flushall=1: the
+ * records written at every call and return of a module other than USER
+ * (no USER forwarder in place, e.g. OLE 2's calls into GDI alone:
+ * tests/win32s/w32rogdi.sh); only for calls made at task time.
  *
  * Callable at interrupt time: TRREC/TRRET touch only this DLL's fixed data
  * and fixed buffers, with interrupts off while a record is reserved.
@@ -49,6 +52,7 @@ static WORD nrec;
 static DWORD seq, lost;
 static WORD __far *counts;          /* NMOD * NORD */
 static WORD cap = 40;
+static WORD flushall;              /* [ustrace] flushall=1 */
 static shadow sh[NSHADOW];
 static WORD nsh;
 static WORD polls;
@@ -293,7 +297,7 @@ void __far __pascal __loadds TRREC(WORD modid, WORD ord, WORD pmask, WORD abytes
         if (ord == 7)
             exiting = 1;
         flush();
-    } else if (exiting && modid != 0)
+    } else if ((exiting || flushall) && modid != 0)
         /* after ExitWindows: each of USER's calls out (task time) is
            written at once, as Windows ends without another poll */
         flush();
@@ -344,6 +348,8 @@ void __far __pascal __loadds TRRET(WORD __far *frame)
         fill(r, frame, 12, 0);
         r->regs[10] = sp;
     }
+    if (flushall)
+        flush();
 }
 
 void __far __pascal __loadds TRFLUSH(void)
@@ -357,6 +363,7 @@ int __far __cdecl hub_init(void)
     HFILE h;
     HGLOBAL g;
     cap = GetPrivateProfileInt("ustrace", "cap", 40, "SYSTEM.INI");
+    flushall = GetPrivateProfileInt("ustrace", "flushall", 0, "SYSTEM.INI");
     for (i = 0; i < NSEG; i++) {
         g = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, (DWORD)PERSEG * sizeof(rec));
         if (!g)

@@ -289,7 +289,7 @@ DeactivateAndUndo H
 OnPosRectChange H r
 
 iface IViewObject IUnknown 0000010D-0000-0000-C000-000000000046
-Draw H l l l td h h b16 b16 fn l
+Draw H+ l l l td h h b16 b16 fn l
 GetColorSet X l l l td h l
 Freeze H l l l p4
 Unfreeze H l

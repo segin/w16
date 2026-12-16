@@ -4944,7 +4944,7 @@ $(DOS)/OLECLI32.DLL: $(OCLIOBJS) win32s/olecli32/olecli32.lnk $(B)/win32s/olecli
 # OLE32.DLL: w16's OLE32 for its own Win32s (win32s/ole32/; ARCHITECTURE.md 12.23a)
 OLE32OBJS := $(B)/win32s/ole32/gen.o $(B)/win32s/ole32/thunk32.o $(B)/win32s/ole32/ole32.o \
              $(B)/win32s/ole32/proxy.o $(B)/win32s/ole32/struct.o $(B)/win32s/ole32/gen_if.o \
-             $(B)/win32s/ole32/gen_fn.o
+             $(B)/win32s/ole32/gen_fn.o $(B)/win32s/ole32/draw.o
 ole32: $(DOS)/OLE32.DLL
 .PHONY: ole32
 $(B)/win32s/ole32/gen.c $(B)/win32s/ole32/gen.lnk: win32s/ole32/ole32.spec tools/mkthunk32.py
