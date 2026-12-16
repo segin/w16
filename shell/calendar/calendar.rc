@@ -1,0 +1,288 @@
+/*
+ * calendar.rc - w16 Calendar's resources: the menu and accelerators as
+ * the behavioural specification's 7 lists them, the dialogs of its 8, the
+ * strings (its texts where it gives them), our own icon and alarm bell.
+ */
+#include <windows.h>
+#include "calendar.h"
+
+1 ICON "calendar.ico"
+1 BITMAP "calbell.bmp"
+
+1 MENU
+BEGIN
+    POPUP "&File"
+    BEGIN
+        MENUITEM "&New", IDM_NEW
+        MENUITEM "&Open...", IDM_OPEN
+        MENUITEM "&Save", IDM_SAVE
+        MENUITEM "Save &As...", IDM_SAVEAS
+        MENUITEM SEPARATOR
+        MENUITEM "&Print...", IDM_PRINT
+        MENUITEM "Page Se&tup...", IDM_PAGESETUP
+        MENUITEM "P&rint Setup...", IDM_PRINTSETUP
+        MENUITEM SEPARATOR
+        MENUITEM "E&xit", IDM_EXIT
+    END
+    POPUP "&Edit"
+    BEGIN
+        MENUITEM "Cu&t\tCtrl+X", IDM_CUT
+        MENUITEM "&Copy\tCtrl+C", IDM_COPY
+        MENUITEM "&Paste\tCtrl+V", IDM_PASTE
+        MENUITEM SEPARATOR
+        MENUITEM "&Remove...", IDM_REMOVE
+    END
+    POPUP "&View"
+    BEGIN
+        MENUITEM "&Day\tF8", IDM_DAY
+        MENUITEM "&Month\tF9", IDM_MONTH
+    END
+    POPUP "&Show"
+    BEGIN
+        MENUITEM "&Today", IDM_TODAY
+        MENUITEM "&Previous\tCtrl+PgUp", IDM_PREVIOUS
+        MENUITEM "&Next\tCtrl+PgDn", IDM_NEXT
+        MENUITEM "&Date...\tF4", IDM_DATE
+    END
+    POPUP "&Alarm"
+    BEGIN
+        MENUITEM "&Set\tF5", IDM_ALARMSET
+        MENUITEM "&Controls...", IDM_ALARMCTRL
+    END
+    POPUP "&Options"
+    BEGIN
+        MENUITEM "&Mark...\tF6", IDM_MARK
+        MENUITEM "&Special Time...\tF7", IDM_SPECIAL
+        MENUITEM "&Day Settings...", IDM_DAYSET
+    END
+    POPUP "&Help"
+    BEGIN
+        MENUITEM "&Contents", IDM_CONTENTS
+        MENUITEM "&Search for Help On...", IDM_SEARCH
+        MENUITEM "&How to Use Help", IDM_HOWTO
+        MENUITEM SEPARATOR
+        MENUITEM "&About Calendar...", IDM_ABOUT
+    END
+END
+
+1 ACCELERATORS
+BEGIN
+    VK_F1, IDM_CONTENTS, VIRTKEY
+    VK_F4, IDM_DATE, VIRTKEY
+    VK_F5, IDM_ALARMSET, VIRTKEY
+    VK_F6, IDM_MARK, VIRTKEY
+    VK_F7, IDM_SPECIAL, VIRTKEY
+    VK_F8, IDM_DAY, VIRTKEY
+    VK_F9, IDM_MONTH, VIRTKEY
+    VK_PRIOR, IDM_PREVIOUS, VIRTKEY, CONTROL
+    VK_NEXT, IDM_NEXT, VIRTKEY, CONTROL
+    VK_HOME, IDM_HOME, VIRTKEY, CONTROL
+    VK_END, IDM_END, VIRTKEY, CONTROL
+    VK_INSERT, IDM_COPY, VIRTKEY, CONTROL
+    VK_DELETE, IDM_CUT, VIRTKEY, SHIFT
+    VK_INSERT, IDM_PASTE, VIRTKEY, SHIFT
+    "^X", IDM_CUT
+    "^C", IDM_COPY
+    "^V", IDM_PASTE
+END
+
+DLG_PRINT DIALOG 22, 20, 124, 60
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Print"
+FONT 8, "Helv"
+BEGIN
+    LTEXT "Print Appointments:", -1, 4, 6, 90, 8
+    LTEXT "&From:", -1, 4, 22, 20, 8
+    EDITTEXT IDD_FROM, 24, 20, 45, 12, ES_AUTOHSCROLL
+    LTEXT "&To:", -1, 4, 38, 20, 8
+    EDITTEXT IDD_TO, 24, 36, 45, 12, ES_AUTOHSCROLL
+    DEFPUSHBUTTON "OK", IDOK, 80, 20, 40, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 80, 38, 40, 14
+END
+
+DLG_REMOVE DIALOG 22, 20, 124, 60
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Remove"
+FONT 8, "Helv"
+BEGIN
+    LTEXT "Remove Appointments:", -1, 4, 6, 90, 8
+    LTEXT "&From:", -1, 4, 22, 20, 8
+    EDITTEXT IDD_FROM, 24, 20, 45, 12, ES_AUTOHSCROLL
+    LTEXT "&To:", -1, 4, 38, 20, 8
+    EDITTEXT IDD_TO, 24, 36, 45, 12, ES_AUTOHSCROLL
+    DEFPUSHBUTTON "OK", IDOK, 80, 20, 40, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 80, 38, 40, 14
+END
+
+DLG_DATE DIALOG 22, 20, 144, 45
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Show Date"
+FONT 8, "Helv"
+BEGIN
+    LTEXT "&Show Date:", -1, 4, 12, 40, 8
+    EDITTEXT IDD_TO, 47, 10, 45, 12, ES_AUTOHSCROLL
+    DEFPUSHBUTTON "OK", IDOK, 99, 8, 36, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 99, 28, 36, 14
+END
+
+DLG_CONTROLS DIALOG 22, 36, 154, 40
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Alarm Controls"
+FONT 8, "Helv"
+BEGIN
+    LTEXT "&Early Ring (0 - 10):", -1, 4, 9, 72, 8
+    EDITTEXT IDD_EARLY, 78, 7, 14, 12, ES_AUTOHSCROLL
+    CONTROL "&Sound", IDD_SOUND, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 26, 40, 10
+    DEFPUSHBUTTON "OK", IDOK, 113, 5, 40, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 113, 23, 40, 14
+END
+
+DLG_SPECIAL DIALOG 22, 20, 169, 45
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Special Time"
+FONT 8, "Helv"
+BEGIN
+    LTEXT "&Special Time:", -1, 4, 10, 46, 8
+    EDITTEXT IDD_STIME, 52, 8, 34, 12, ES_AUTOHSCROLL
+    CONTROL "&AM", IDD_AM, "Button", BS_AUTORADIOBUTTON | WS_GROUP, 96, 9, 26, 10
+    CONTROL "&PM", IDD_PM, "Button", BS_AUTORADIOBUTTON, 129, 9, 26, 10
+    DEFPUSHBUTTON "&Insert", IDD_INSERT, 19, 28, 36, 14, WS_GROUP
+    PUSHBUTTON "&Delete", IDD_DELETE, 65, 28, 36, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 108, 28, 36, 14
+END
+
+DLG_DAYSET DIALOG 27, 36, 163, 57
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Day Settings"
+FONT 8, "Helv"
+BEGIN
+    LTEXT "&Interval:", -1, 4, 8, 40, 8
+    CONTROL "15", IDD_I15, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 56, 8, 20, 10
+    CONTROL "30", IDD_I30, "Button", BS_AUTORADIOBUTTON, 76, 8, 20, 10
+    CONTROL "60", IDD_I60, "Button", BS_AUTORADIOBUTTON, 98, 8, 20, 10
+    LTEXT "&Hour Format:", -1, 4, 22, 42, 8
+    CONTROL "12", IDD_H12, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 56, 22, 20, 10
+    CONTROL "24", IDD_H24, "Button", BS_AUTORADIOBUTTON, 76, 22, 20, 10
+    LTEXT "&Starting Time:", -1, 4, 38, 46, 8
+    EDITTEXT IDD_START, 60, 36, 39, 12, ES_AUTOHSCROLL | WS_GROUP
+    DEFPUSHBUTTON "OK", IDOK, 119, 10, 40, 14, WS_GROUP
+    PUSHBUTTON "Cancel", IDCANCEL, 119, 28, 40, 14
+END
+
+DLG_MARK DIALOG 9, 41, 131, 96
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Day Markings"
+FONT 8, "Helv"
+BEGIN
+    LTEXT "Mark Symbol", -1, 6, 4, 60, 8
+    CONTROL "Symbol &1 - [ ]", IDD_MARK1, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 15, 16, 66, 10
+    CONTROL "Symbol &2 - ( )", IDD_MARK1 + 1, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 15, 31, 66, 10
+    CONTROL "Symbol &3 - o", IDD_MARK1 + 2, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 15, 46, 66, 10
+    CONTROL "Symbol &4 - x", IDD_MARK1 + 3, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 15, 61, 66, 10
+    CONTROL "Symbol &5 - _", IDD_MARK1 + 4, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 15, 76, 66, 10
+    DEFPUSHBUTTON "OK", IDOK, 89, 30, 40, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 89, 48, 40, 14
+END
+
+DLG_ACK DIALOG 30, 40, 180, 80
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Calendar"
+FONT 8, "Helv"
+BEGIN
+    LTEXT "Please remember...", -1, 6, 6, 120, 8
+    LISTBOX IDD_ALARMLIST, 6, 18, 168, 40, WS_VSCROLL | WS_BORDER
+    DEFPUSHBUTTON "OK", IDOK, 70, 62, 40, 14
+END
+
+DLG_PAGESETUP DIALOG 13, 12, 162, 88
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Page Setup"
+FONT 8, "Helv"
+BEGIN
+    LTEXT "&Header:", -1, 4, 6, 34, 8
+    EDITTEXT IDD_HEADER, 42, 4, 58, 12, ES_AUTOHSCROLL
+    LTEXT "&Footer:", -1, 4, 22, 34, 8
+    EDITTEXT IDD_FOOTER, 42, 20, 58, 12, ES_AUTOHSCROLL
+    GROUPBOX "Margins", -1, 4, 36, 150, 48
+    LTEXT "&Left:", -1, 8, 48, 22, 8
+    EDITTEXT IDD_LEFT, 35, 46, 35, 12, ES_AUTOHSCROLL
+    LTEXT "&Right:", -1, 78, 48, 26, 8
+    EDITTEXT IDD_RIGHT, 110, 46, 35, 12, ES_AUTOHSCROLL
+    LTEXT "&Top:", -1, 8, 66, 22, 8
+    EDITTEXT IDD_TOP, 35, 64, 35, 12, ES_AUTOHSCROLL
+    LTEXT "&Bottom:", -1, 78, 66, 26, 8
+    EDITTEXT IDD_BOTTOM, 110, 64, 35, 12, ES_AUTOHSCROLL
+    DEFPUSHBUTTON "OK", IDOK, 114, 4, 43, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 114, 22, 43, 14
+END
+
+DLG_PRINTING DIALOG 40, 40, 140, 56
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Calendar"
+FONT 8, "Helv"
+BEGIN
+    CTEXT "Now Printing", -1, 6, 6, 128, 8
+    CTEXT "", IDD_PRINTNAME, 6, 18, 128, 8
+    DEFPUSHBUTTON "Cancel", IDCANCEL, 50, 36, 40, 14
+END
+
+STRINGTABLE
+BEGIN
+    IDS_DATEFMT, "Type the date, using the following format: %%."
+    IDS_BADRANGE, "The specified dates do not fall between 1980 and 2099, or the dates are in the wrong order."
+    IDS_SAVENAME, "Could not save the file under the existing name.\nThe file was saved under the name %% instead."
+    IDS_NOSAVE, "Cannot save the file %%."
+    IDS_EARLY, "Type a value between 0 and 10 for Early Ring."
+    IDS_NOTSPECIAL, "Not a special time."
+    IDS_NOSUCHTIME, "This special time does not exist."
+    IDS_DUPTIME, "This special time already exists."
+    IDS_NOMORE, "Cannot add any more text to this date."
+    IDS_TRUNC, "Text truncated."
+    IDS_CLOCK, "The system clock has been changed. Adjusting the next alarm to reflect the change."
+    IDS_NOTIMER, "Calendar cannot run: there are no more timers available."
+    IDS_DATERANGE, "Specify a date between 1980 and 2099."
+    IDS_DAYMONTH, "The day or month is not within the expected range."
+    IDS_READONLY, "%% is a read-only file. Use Save As to save it under another name."
+    IDS_MARGINS, "The Margin values are not correct."
+    IDS_HFCODES, "fFpPtTdDcCrRlL"
+    IDS_UNTITLED, "(Untitled)"
+    IDS_APPNAME, "Calendar"
+    IDS_SAVECHANGES, "%% has changed.\n\nDo you want to save the changes?"
+    IDS_NOTCAL, "%% is not a Calendar file."
+    IDS_CANTOPEN, "Cannot open the file %%, or it is not a Calendar file."
+    IDS_FILTER, "Calendar Files (*.CAL)|*.cal|All Files (*.*)|*.*|"
+    IDS_BADTIME, "Type the time in the correct format."
+    IDS_NOPRINT, "Cannot print. Make sure a printer is installed and set up."
+    IDS_FIRSTMONTH, "January"
+    IDS_FIRSTMONTH + 1, "February"
+    IDS_FIRSTMONTH + 2, "March"
+    IDS_FIRSTMONTH + 3, "April"
+    IDS_FIRSTMONTH + 4, "May"
+    IDS_FIRSTMONTH + 5, "June"
+    IDS_FIRSTMONTH + 6, "July"
+    IDS_FIRSTMONTH + 7, "August"
+    IDS_FIRSTMONTH + 8, "September"
+    IDS_FIRSTMONTH + 9, "October"
+    IDS_FIRSTMONTH + 10, "November"
+    IDS_FIRSTMONTH + 11, "December"
+    IDS_FIRSTDAY, "Sunday"
+    IDS_FIRSTDAY + 1, "Monday"
+    IDS_FIRSTDAY + 2, "Tuesday"
+    IDS_FIRSTDAY + 3, "Wednesday"
+    IDS_FIRSTDAY + 4, "Thursday"
+    IDS_FIRSTDAY + 5, "Friday"
+    IDS_FIRSTDAY + 6, "Saturday"
+    IDS_HEADER, "&f"
+    IDS_HEADER + 1, "Page &p"
+    IDS_HEADER + 2, ".75"
+    IDS_HEADER + 3, ".75"
+    IDS_HEADER + 4, "1"
+    IDS_HEADER + 5, "1"
+    IDS_WEEKLETTER, "S"
+    IDS_WEEKLETTER + 1, "M"
+    IDS_WEEKLETTER + 2, "T"
+    IDS_WEEKLETTER + 3, "W"
+    IDS_WEEKLETTER + 4, "T"
+    IDS_WEEKLETTER + 5, "F"
+    IDS_WEEKLETTER + 6, "S"
+END

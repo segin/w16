@@ -1877,6 +1877,29 @@ $(DOS)/CARDFILE.EXE: $(SHELL_CF) $(B)/shell/cardfile/cardfile.res shell/cardfile
 	    option resource=$(B)/shell/cardfile/cardfile.res file { $(SHELL_CF) }
 	python3 tools/nemark.py $@ 3.10
 
+# ---- shell: CALENDAR.EXE (shell/calendar; ARCHITECTURE.md 15): Windows 3.1's
+# Calendar as its behavioural specification describes it ----
+CAL_NAMES := main cal intl day month dlgs print
+SHELL_CAL := $(B)/shell/start.o $(CAL_NAMES:%=$(B)/shell/calendar/%.o)
+CAL_HDRS  := shell/calendar/calendar.h
+shell: $(DOS)/CALENDAR.EXE
+$(B)/shell/calendar/%.o: shell/calendar/%.c $(CAL_HDRS)
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -fo=$@ $<
+$(B)/shell/res/calendar.ico $(B)/shell/res/calbell.bmp: tools/mkcalendaricon.py tools/mkicons.py
+	@mkdir -p $(@D)
+	python3 tools/mkcalendaricon.py $(B)/shell/res/calendar.ico $(B)/shell/res/calbell.bmp
+$(B)/shell/calendar/calendar.res: shell/calendar/calendar.rc $(CAL_HDRS) $(B)/shell/res/calendar.ico \
+                                  $(B)/shell/res/calbell.bmp
+	@mkdir -p $(@D)
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/calendar -i=$(B)/shell/res -fo=$@ $<
+$(DOS)/CALENDAR.EXE: $(SHELL_CAL) $(B)/shell/calendar/calendar.res shell/calendar/calendar.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @shell/calendar/calendar.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/shell/calendar/calendar.map \
+	    option resource=$(B)/shell/calendar/calendar.res file { $(SHELL_CAL) }
+	python3 tools/nemark.py $@ 3.10
+
 # ---- shell: CALC.EXE (shell/calc; ARCHITECTURE.md 15.3): x87 code with
 # emulator fixups (-fpi, WIN87EM) ----
 CALC_SRC := main draw engine fmt paste fpu stat clip help
@@ -2740,6 +2763,11 @@ $(W16)/TASKMAN.EXE: $(DOS)/TASKMAN.EXE
 # Calculator (ARCHITECTURE.md 15.3)
 install-tree: $(W16)/CALC.EXE
 $(W16)/CALC.EXE: $(DOS)/CALC.EXE
+	@mkdir -p $(@D)
+	cp $< $@
+# Calendar, in the Windows directory as on 3.1
+install-tree: $(W16)/CALENDAR.EXE
+$(W16)/CALENDAR.EXE: $(DOS)/CALENDAR.EXE
 	@mkdir -p $(@D)
 	cp $< $@
 # Cardfile (ARCHITECTURE.md 15), in the Windows directory as on 3.1

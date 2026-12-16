@@ -1,0 +1,40 @@
+; Calendar from Program Manager's File > Run, its views by keys
+; (w16's: tests/inputrun.sh SCRIPT OUT -f build/dos/CALENDAR.EXE=WINDOWS/CALENDAR.EXE)
+key alt+f
+key r
+sleep 2
+type calendar
+key Return
+sleep 8
+shot 01-day
+key F9
+sleep 2
+shot 02-month
+key Right
+key Down
+sleep 2
+shot 03-move
+key F6
+sleep 2
+shot 04-mark
+key alt+1
+key alt+3
+key Return
+sleep 2
+shot 05-marked
+key Return
+sleep 2
+shot 06-dayview
+type Lunch with Bob
+key Down
+sleep 1
+key F7
+sleep 2
+shot 07-special
+key Escape
+sleep 1
+key F4
+sleep 2
+shot 08-showdate
+key Escape
+sleep 1
