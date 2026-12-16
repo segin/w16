@@ -16,8 +16,12 @@ usage: qemubox.py -o OUTDIR [options] SCRIPT
   -a ACCEL   kvm or tcg (default kvm when /dev/kvm opens)
   -x XMS     the XMS driver (default the reference install's HIMEM.SYS)
   -w ARGS    WIN's arguments (default /3)
-  -i SEC:KEY=VALUE  a SYSTEM.INI setting (repeatable)
+  -i [FILE:]SEC:KEY=VALUE  a setting in SYSTEM.INI, or in FILE of the
+             Windows directory (WIN.INI:...) (repeatable)
   -f SRC=DEST  a file put in the Windows directory as DEST (repeatable)
+  -F SRC=PATH  a file put at PATH of C: (WINDOWS/X.EXE, or X.CAL in the
+             root) (repeatable)
+  -C DIR     the whole of C:\\ copied to DIR after the run
   -g NAME    a file of C:\\ copied to OUTDIR after the run (repeatable)
   -q ARG     one more QEMU argument (repeatable, e.g. -q=-device -q=sb16)
   -t SECS    the whole run's time limit (default 300)
@@ -34,6 +38,10 @@ common ones): sleep SECS, key KEY[+KEY...] ..., type TEXT, shot NAME;
 mouse X Y (the pointer to the top left corner, then to X,Y in steps of
 2 mickeys, below the driver's acceleration threshold: a pixel each),
 click, dclick (the left button), wiggle N (N small moves there and back);
+ready MAX (until Windows is up: the screen unchanged for 5 seconds with an
+active window's caption on it, at most MAX seconds); settle MAX (until two
+screens a second apart are the same); waitfile PATH TEXT MAX (until the
+file PATH of C:\\ holds TEXT, e.g. WINDOWS/BOOTLOG.TXT INITDONE=TSRQuery);
 regs NAME (the processor's registers, five times, in OUTDIR/NAME.txt);
 press KEY MS (the key down, held MS milliseconds, up: QMP's
 input-send-event); hmp NAME COMMAND (a monitor command's output added to
@@ -68,6 +76,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOS = os.path.join(ROOT, 'build/msdos/src')
 REF = os.path.join(ROOT, '.tools/ref/win31/cdrive')
+KEYDELAY = float(os.environ.get('QEMUBOX_KEYDELAY', '0.1'))
 
 KEYS = {'return': 'ret', 'enter': 'kp_enter', 'escape': 'esc', 'space': 'spc',
         'backspace': 'backspace', 'tab': 'tab', 'up': 'up', 'down': 'down',
@@ -143,10 +152,27 @@ def mkimage(a, work):
     for spec in a.files:
         src, _, dest = spec.partition('=')
         shutil.copy(src, os.path.join(work, wdir, dest or os.path.basename(src).upper()))
-    sysini = os.path.join(work, wdir, 'SYSTEM.INI')
-    if a.ini:
+    root_files = []
+    for spec in a.cfiles:
+        # (a path of C:\: into the tree when it has a directory, else a
+        # file of the root)
+        src, _, dest = spec.partition('=')
+        dest = dest or os.path.basename(src).upper()
+        if '/' in dest:
+            d = os.path.join(work, dest)
+            os.makedirs(os.path.dirname(d), exist_ok=True)
+            shutil.copy(src, d)
+        else:
+            root_files.append('%s=%s' % (src, dest))
+    for spec in a.ini:
+        # [FILE:]SEC:KEY=VALUE (FILE a file of the Windows directory)
+        f, _, rest = spec.partition(':')
+        if f.upper().endswith('.INI'):
+            ini, spec = os.path.join(work, wdir, f.upper()), rest
+        else:
+            ini = os.path.join(work, wdir, 'SYSTEM.INI')
         subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests/scripts/iniset.py'),
-                        sysini] + a.ini, check=True)
+                        ini, spec], check=True)
     xms = a.xms or os.path.join(REF, 'WINDOWS/HIMEM.SYS')
     xname = os.path.basename(xms).upper()
     with open(os.path.join(work, 'CONFIG.SYS'), 'wb') as f:
@@ -163,9 +189,75 @@ def mkimage(a, work):
                     os.path.join(DOS, 'CMD/COMMAND/COMMAND.COM'),
                     os.path.join(work, 'CONFIG.SYS'), os.path.join(work, 'AUTOEXEC.BAT'),
                     '%s=%s' % (xms, xname), os.path.join(ROOT, 'build/dos/POWEROFF.COM'),
-                    '%s=%s' % (os.path.join(work, wdir), wdir)], check=True,
+                    '%s=%s' % (os.path.join(work, wdir), wdir)] + root_files, check=True,
                    stdout=subprocess.DEVNULL)
     return img
+
+
+def screen(q, work):
+    """the screen now, as a PIL image (or None)"""
+    ppm = os.path.join(work, 'screen.ppm')
+    q.cmd('screendump', filename=ppm)
+    try:
+        from PIL import Image
+        return Image.open(ppm).convert('RGB')
+    except Exception:
+        return None
+
+
+def same(a, b):
+    return a is not None and b is not None and a.size == b.size and a.tobytes() == b.tobytes()
+
+
+def ready(q, work, limit):
+    """until Windows is up: the screen unchanged for 5 seconds, not blank,
+    with an active caption (500 pixels of its dark blue) on it"""
+    t0 = time.time()
+    last, since = None, None
+    while time.time() - t0 < limit:
+        time.sleep(1)
+        im = screen(q, work)
+        if im is None:
+            continue
+        if same(im, last):
+            if since is None:
+                since = time.time()
+            if time.time() - since >= 5 and len(im.getcolors(1 << 24) or ()) > 1:
+                # (the active caption's dark blue: 0,0,128 in Windows'
+                # palette, 0,0,168 on QEMU's VGA)
+                navy = sum(n for n, c in im.getcolors(1 << 24) if c[0] < 32 and c[1] < 32 and c[2] >= 112)
+                if navy >= 500:
+                    return 'ready after %d s' % (time.time() - t0)
+        else:
+            since = None
+        last = im
+    return 'not ready in %d s' % limit
+
+
+def settle(q, work, limit):
+    t0 = time.time()
+    last = screen(q, work)
+    while time.time() - t0 < limit:
+        time.sleep(1)
+        im = screen(q, work)
+        if same(im, last):
+            return 'settled after %d s' % (time.time() - t0)
+        last = im
+    return 'not settled in %d s' % limit
+
+
+def waitfile(img, path, text, limit):
+    """until the file PATH of C: holds TEXT (read from the image while
+    QEMU runs: what DOS has written out)"""
+    env = dict(os.environ, MTOOLS_SKIP_CHECK='1')
+    t0 = time.time()
+    while time.time() - t0 < limit:
+        r = subprocess.run(['mtype', '-i', img + '@@32256', '::' + path.replace('/', '\\')],
+                           capture_output=True, env=env)
+        if text.encode() in r.stdout:
+            return 'found after %d s' % (time.time() - t0)
+        time.sleep(1)
+    return 'not found in %d s' % limit
 
 
 def shot(q, out, name):
@@ -315,6 +407,8 @@ def main():
     ap.add_argument('-i', dest='ini', action='append', default=[])
     ap.add_argument('-f', dest='files', action='append', default=[])
     ap.add_argument('-g', dest='get', action='append', default=[])
+    ap.add_argument('-F', dest='cfiles', action='append', default=[])
+    ap.add_argument('-C', dest='cdir')
     ap.add_argument('-q', dest='qemu', action='append', default=[])
     ap.add_argument('-t', dest='limit', type=int, default=300)
     ap.add_argument('-L', dest='load', action='store_true')
@@ -368,6 +462,13 @@ def main():
             log.flush()
             if op == 'sleep':
                 time.sleep(float(arg))
+            elif op == 'ready':
+                log.write('        %s\n' % ready(q, work, float(arg or 120)))
+            elif op == 'settle':
+                log.write('        %s\n' % settle(q, work, float(arg.split()[0] if arg else 30)))
+            elif op == 'waitfile':
+                v = arg.split()
+                log.write('        %s\n' % waitfile(img, v[0], v[1], float(v[2]) if len(v) > 2 else 120))
             elif op == 'shot':
                 shot(q, out, arg)
             elif op == 'regs':
@@ -403,7 +504,7 @@ def main():
             elif op == 'key':
                 for k in arg.split():
                     q.keys([keyname(p) for p in k.split('+')])
-                    time.sleep(0.15)
+                    time.sleep(max(0.15, KEYDELAY))
             elif op == 'press':
                 # a key down, held MS milliseconds, then up
                 k, _, ms = arg.partition(' ')
@@ -436,7 +537,10 @@ def main():
                         q.keys(['shift', ch.lower()])
                     else:
                         q.keys([CHARS.get(ch, ch)])
-                    time.sleep(0.1)
+                    # (QEMUBOX_KEYDELAY seconds between characters, default
+                    # 0.1: a program slow to draw each one lets Windows'
+                    # input queue fill, and what comes after is lost)
+                    time.sleep(KEYDELAY)
         if qemu.poll() is None:
             res = 'running'
             r = q.cmd('query-status')
@@ -450,6 +554,11 @@ def main():
                            capture_output=True, env=env)
         if r.returncode == 0:
             res += ' WINEXIT'
+        if a.cdir:
+            # the whole of C:\ (as inputrun.sh's work/c)
+            os.makedirs(a.cdir, exist_ok=True)
+            subprocess.run(['mcopy', '-s', '-n', '-o', '-i', img + '@@32256', '::*', a.cdir],
+                           capture_output=True, env=env)
         for name in a.get:
             subprocess.run(['mcopy', '-n', '-o', '-i', img + '@@32256', '::' + name,
                             os.path.join(out, name)], capture_output=True, env=env)

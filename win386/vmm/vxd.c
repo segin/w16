@@ -283,11 +283,20 @@ static void broadcast(u32 msg, u32 esi, u32 edx, u32 edi, int rev)
             trace("VMM: message %x to %c%c%c%c%c%c%c%c\n", msg, devs[i]->name[0], devs[i]->name[1],
                   devs[i]->name[2], devs[i]->name[3], devs[i]->name[4], devs[i]->name[5], devs[i]->name[6],
                   devs[i]->name[7]);
-        /* BLOCKDEV's real-mode initialisation's flags (the loader's
-           bd_rm_probe), its Sys_Critical_Init's EDX */
+        /* the reference data (the real-mode initialisation's EDX) in
+           EDX at each of the three start-up messages, and in the DDB
+           (+2Ch) from the first on (the VMM's initialisation
+           specification, 2.2-2.3; w16's own devices keep a link of their
+           own there and have none). WfW 3.11's VSHARE.386 finds DOS's
+           data segment so at its Device_Init: given none, it walked a
+           chain of SFTs that was not DOS's and never ended. BLOCKDEV's
+           Sys_Critical_Init gets its real-mode initialisation's flags
+           (the loader's bd_rm_probe) */
+        if (msg == SYS_CRITICAL_INIT && ref_of(devs[i]))
+            devs[i]->ref_data = ref_of(devs[i]);
         fail = vxd_control(devs[i]->control, msg, (u32)sys_cb, esi,
                            msg == SYS_CRITICAL_INIT && devs[i]->device_id == 0x10 ? info->bd_rm_flags
-                           : msg == SYS_CRITICAL_INIT ? ref_of(devs[i]) : edx,
+                           : msg <= INIT_COMPLETE ? ref_of(devs[i]) : edx,
                            edi, (u32)sys_client);
         if (info->trace && msg == SYS_CRITICAL_INIT && ref_of(devs[i]))
             trace("VMM: %c%c%c%c%c%c%c%c's reference data %x\n", devs[i]->name[0], devs[i]->name[1],
