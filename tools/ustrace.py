@@ -124,7 +124,7 @@ def main():
                         parts.append(f'{args[w0 + 1]:04X}:{args[w0]:04X}')
                 a = ', '.join(parts)
             else:
-                a = 'stack ' + ' '.join(f'{x:04X}' for x in args[:8])
+                a = 'stack ' + ' '.join(f'{x:04X}' for x in args[:16])
             who = segs.get(rcs, '')
             print(f'{seq:7} {task:04X}  {mod}.{nm}({a})  from {rcs:04X}:{rip:04X}{" " + who if who else ""}  [{rs}]')
     cp = os.path.join(d, 'USCOUNT.BIN')

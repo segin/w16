@@ -1,6 +1,7 @@
 #!/bin/sh
 # Calendar's printing against Windows 3.1's: Generic / Text Only on FILE:
-# (TTY.DRV from .tools/ref/w386/src) installed in the scratch Windows 3.1,
+# (TTY.DRV from .tools/ref/w386/src) installed in the scratch Windows 3.1
+# on QEMU with KVM (tests/qinputrun.sh),
 # tests/scripts/input/calendar-print.txt run with Microsoft's Calendar and
 # with w16's, the two C:\PRINT.TXT compared.
 #   usage: tests/calprintrun.sh OUTDIR
@@ -19,7 +20,7 @@ for who in ms w16; do
         -i "WIN.INI:devices:Generic / Text Only=TTY,FILE:" \
         -i "WIN.INI:PrinterPorts:Generic / Text Only=TTY,FILE:,15,45"
     [ $who = ms ] || set -- "$@" -f "$root/build/dos/CALENDAR.EXE=WINDOWS/CALENDAR.EXE"
-    "$root/tests/inputrun.sh" -s -t 150 "$root/tests/scripts/input/calendar-print.txt" "$out/$who" "$@" \
+    "$root/tests/qinputrun.sh" -s -t 150 "$root/tests/scripts/input/calendar-print.txt" "$out/$who" "$@" \
         > "$out/$who.txt" 2>&1 || true
     cp "$out/$who/work/c/PRINT.TXT" "$out/$who.prn" 2>/dev/null || echo "$who: no PRINT.TXT"
 done

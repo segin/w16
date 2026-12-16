@@ -1,0 +1,18 @@
+; Calendar: a day marked with the parentheses, the cross and the underline (tests/caltrace.sh:
+; the calls that draw them)
+key alt+f
+key r
+sleep 2
+type calendar
+key Return
+sleep 8
+key F9
+sleep 2
+key F6
+sleep 2
+key alt+2
+key alt+4
+key alt+5
+key Return
+sleep 3
+shot marked

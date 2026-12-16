@@ -114,9 +114,15 @@ static void PlaceEdit(void)
         vtmEdit = TMNIL;
         return;
     }
-    MoveWindow(vhwndApptEdit, vxAppt, vyFirstRow + vitldCur * vcyLine, r.right - vxAppt, cyChar, TRUE);
+    /* (2 pixels short of the view's edge, as Windows 3.1's: its windows
+       dumped by tests/caldlgdump.sh) */
+    MoveWindow(vhwndApptEdit, vxAppt, vyFirstRow + vitldCur * vcyLine, r.right - vxAppt - 2 * cxBorder, cyChar,
+               TRUE);
     QrText(vdtSel, vrgtm[vitldCur], t, sizeof t);
     SetWindowText(vhwndApptEdit, t);
+    /* (the caret after the text, as Windows 3.1's: a file's first row
+       opened, tests/calrun.sh calendar-open) */
+    SendMessage(vhwndApptEdit, EM_SETSEL, 0, MAKELPARAM(lstrlen(t), lstrlen(t)));
     SendMessage(vhwndApptEdit, EM_SETMODIFY, FALSE, 0);
     vtmEdit = vrgtm[vitldCur];
     if (vfDayView)

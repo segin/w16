@@ -1,0 +1,10 @@
+; Calendar: its Month view (F9), for tests/caltrace.sh: the calls that draw it
+key alt+f
+key r
+sleep 2
+type calendar
+key Return
+sleep 8
+key F9
+sleep 3
+shot month

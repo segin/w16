@@ -130,14 +130,9 @@ static void PaintHeader(HDC dc)
     lstrcpy(t + n, "  ");
     TextOut(dc, cxChar, cyExtLead, t, n + 2);
     GetClientRect(vhwndHeader, &r);
-    {
-        /* (a line under the header bar, as Windows 3.1's) */
-        HBRUSH fb = CreateSolidBrush(GetSysColor(COLOR_WINDOWFRAME)), ob = SelectObject(dc, fb);
-        PatBlt(dc, 0, r.bottom - cyBorder, r.right, cyBorder, PATCOPY);
-        DeleteObject(SelectObject(dc, ob));
-    }
+    /* (the line under the header bar is the view's top row, as Windows
+       3.1's: tests/calrun.sh, a pixel lower than when the header drew it) */
     r.left = vxDate;
-    r.bottom -= cyBorder;
     FillRect(dc, &r, br);
     DeleteObject(br);
     n = FmtLongDate(vdtSel, t, TRUE);
@@ -233,7 +228,7 @@ static void Metrics(void)
     vcyMonthGrid = 9 * (il + cyChar) + 55 * cyBorder + 1;
     vcyDisplay = vyMonthGridTop + vcyMonthGrid + cyH;
     vySep = vcyHeader + vcyDisplay;
-    vyNotes = vySep + 2 * cyBorder;
+    vyNotes = vySep + 3 * cyBorder;     /* (Windows 3.1's: 279, its CreateWindow recorded) */
     vcyNotes = 3 * vcyLine;
     vcxNotes = (tmax + 45) * cxChar + cxBorder;
     if (vcxNotes > vcxClientSub)
@@ -262,14 +257,18 @@ static void PlaceSub(void)
 
 static void CreateChildren(void)
 {
-    vhwndSub = CreateWindow(szSub, NULL, WS_CHILD | WS_VISIBLE | WS_BORDER | WS_CLIPCHILDREN, 0, 0, vcxSub,
+    /* (no WS_CLIPCHILDREN on these three, as Windows 3.1's) */
+    vhwndSub = CreateWindow(szSub, NULL, WS_CHILD | WS_VISIBLE | WS_BORDER, 0, 0, vcxSub,
                             vcySub, vhwndMain, NULL, vhInst, NULL);
-    vhwndHeader = CreateWindow(szSub, NULL, WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, 0, 0, vcxClientSub,
+    vhwndHeader = CreateWindow(szSub, NULL, WS_CHILD | WS_VISIBLE, 0, 0, vcxClientSub,
                                vcyHeader, vhwndSub, NULL, vhInst, NULL);
     vhwndScrollH = CreateWindow("scrollbar", NULL, WS_CHILD | WS_VISIBLE | SBS_HORZ, vxScrollH, 0, vcxScrollH,
                                 vcyHeader, vhwndHeader, (HMENU)ID_SCROLLH, vhInst, NULL);
-    vhwndDisplay = CreateWindow(szSub, NULL, WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_CLIPCHILDREN, 0, vcyHeader,
-                                vcxClientSub, vcyDisplay, vhwndSub, NULL, vhInst, NULL);
+    /* (a border wider than the card's client: its scroll bar a pixel to
+       the right, as Windows 3.1's 397 for a client of 396, its CreateWindow
+       recorded by tests/caltrace.sh) */
+    vhwndDisplay = CreateWindow(szSub, NULL, WS_CHILD | WS_VISIBLE | WS_VSCROLL, 0, vcyHeader,
+                                vcxClientSub + cxBorder, vcyDisplay, vhwndSub, NULL, vhInst, NULL);
     vhwndApptEdit = CreateWindow("edit", NULL, WS_CHILD | ES_AUTOHSCROLL, 0, 0, 10, cyChar, vhwndDisplay,
                                  (HMENU)ID_APPTEDIT, vhInst, NULL);
     SendMessage(vhwndApptEdit, EM_LIMITTEXT, 80, 0);
@@ -622,9 +621,11 @@ static void Command(WORD id)
             QrText(vdtSel, tm, t, sizeof t);
             QrSet(vdtSel, tm, t, (BYTE)(QrFlags(vdtSel, tm) ^ QR_ALARM));
             FindNextAlarm(&vftCur);
-            /* (an alarm due now rings at once, as Windows 3.1's) */
-            CheckAlarms();
+            /* (the bell drawn first: Windows 3.1's Day view shows it behind
+               the reminder of an alarm due now, which rings at once) */
             InvalidateRect(vhwndDisplay, NULL, FALSE);
+            UpdateWindow(vhwndDisplay);
+            CheckAlarms();
         }
         break;
     case IDM_ALARMCTRL:
@@ -784,6 +785,14 @@ LRESULT CALLBACK __export CalWndProc(HWND h, UINT m, WPARAM w, LPARAM l)
                 DayPaint(dc);
             else
                 MonthPaint(dc);
+            {
+                /* the line under the header bar: the view's top row */
+                RECT r;
+                HBRUSH ob = SelectObject(dc, CreateSolidBrush(GetSysColor(COLOR_WINDOWFRAME)));
+                GetClientRect(h, &r);
+                PatBlt(dc, 0, 0, r.right, cyBorder, PATCOPY);
+                DeleteObject(SelectObject(dc, ob));
+            }
             EndPaint(h, &ps);
             return 0;
         }
@@ -883,7 +892,11 @@ int PASCAL WinMain(HINSTANCE hinst, HINSTANCE prev, LPSTR cmd, int show)
     PageSetupDefaults();
     if (!prev) {
         MemSet(&wc, 0, sizeof wc);
-        wc.style = CS_DBLCLKS;
+        /* (Windows 3.1's, both classes: 100Bh, its RegisterClass calls
+           recorded by tests/caltrace.sh. CS_BYTEALIGNCLIENT puts the
+           client area on a byte boundary: the window at x 4, its client
+           at 8, where it was 4 pixels to the left) */
+        wc.style = CS_BYTEALIGNCLIENT | CS_DBLCLKS | CS_HREDRAW | CS_VREDRAW;
         wc.lpfnWndProc = CalWndProc;
         wc.hInstance = hinst;
         wc.hIcon = LoadIcon(hinst, MAKEINTRESOURCE(1));

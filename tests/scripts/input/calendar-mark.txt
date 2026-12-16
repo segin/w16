@@ -1,0 +1,17 @@
+; Calendar: a day marked with the box and the circle (tests/caltrace.sh:
+; the calls that draw them)
+key alt+f
+key r
+sleep 2
+type calendar
+key Return
+sleep 8
+key F9
+sleep 2
+key F6
+sleep 2
+key alt+1
+key alt+3
+key Return
+sleep 3
+shot marked

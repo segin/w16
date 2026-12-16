@@ -47,20 +47,37 @@ void MonthBuild(void)
     SetScrollRange(vhwndDisplay, SB_VERT, 0, 0, TRUE);
 }
 
-/** @brief A cell's rectangle (column 0-6, week 0-5). */
+/**
+ * @brief A cell's rectangle (column 0-6, week 0-5): from its left line to
+ *        the next, from its top line to the next.
+ *
+ * Windows 3.1's, its GDI calls recorded (tests/caltrace.sh): a seventh of
+ * the width a column, its line at its left edge less one (the first
+ * column's out of sight), the last column and the last week reaching the
+ * view's right and bottom edges.
+ */
 static void CellRect(int col, int week, RECT *r)
 {
     RECT c;
     int cx, cy;
     GetClientRect(vhwndDisplay, &c);
-    /* (Windows 3.1's: columns from the left edge, a seventh of the width;
-       the weeks share the height under the weekdays) */
     cx = c.right / 7;
     cy = (c.bottom - vyMonthGridTop) / (vcWeeks ? vcWeeks : 1);
-    r->left = col * cx;
-    r->right = r->left + cx;
+    r->left = col * cx - cxBorder;
+    r->right = col == 6 ? c.right : (col + 1) * cx - cxBorder;
     r->top = vyMonthGridTop + week * cy;
-    r->bottom = r->top + cy;
+    r->bottom = week == vcWeeks - 1 ? c.bottom : r->top + cy;
+}
+
+/**
+ * @brief Where n characters go in a cell, as Windows 3.1's: centred by the
+ *        average character width, not by their extent ("1", "M" and "S" at
+ *        one place), a pixel below the middle.
+ */
+static void CellText(const RECT *r, int n, int *x, int *y)
+{
+    *x = r->left + (r->right - r->left - n * cxChar) / 2;
+    *y = r->top + (r->bottom - r->top - cyChar) / 2 + cyBorder;
 }
 
 static void Fill(HDC dc, int x, int y, int cx, int cy)
@@ -85,23 +102,32 @@ void MonthPaint(HDC dc)
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
     /* the month and year, and the weekdays' letters */
+    /* (centred over the view less its scroll bar's place, by the average
+       character width, as 3.1's) */
     n = FmtLongDate(vdtSel, t, FALSE);
-    TextOut(dc, (c.right - LOWORD(GetTextExtent(dc, t, n))) / 2, 2, t, n);
+    TextOut(dc, (vcxDisplay - n * cxChar) / 2, 2, t, n);
     for (col = 0; col < 7; col++) {
+        int x, y;
         LoadStr(IDS_WEEKLETTER + col, t, sizeof t);
         CellRect(col, 0, &r);
-        TextOut(dc, (r.left + r.right - LOWORD(GetTextExtent(dc, t, lstrlen(t)))) / 2,
-                vyMonthGridTop - vcyLine, t, lstrlen(t));
+        CellText(&r, lstrlen(t), &x, &y);
+        TextOut(dc, x, vyMonthGridTop - vcyLine, t, lstrlen(t));
     }
     /* the grid */
     ob = SelectObject(dc, br);
     CellRect(0, 0, &r);
     /* (a line over each week and between the columns; the card's
        border and the separator close the grid, as Windows 3.1's) */
-    for (week = 0; week < vcWeeks; week++)
-        Fill(dc, 0, r.top + week * (r.bottom - r.top), c.right, cyBorder);
-    for (col = 1; col < 7; col++)
-        Fill(dc, col * (r.right - r.left), r.top, cxBorder, c.bottom - r.top);
+    for (week = 0; week < vcWeeks; week++) {
+        RECT w;
+        CellRect(0, week, &w);
+        Fill(dc, 0, w.top, c.right, cyBorder);
+    }
+    for (col = 1; col < 7; col++) {
+        RECT k;
+        CellRect(col, 0, &k);
+        Fill(dc, k.left, r.top, cxBorder, c.bottom - r.top);
+    }
     /* the days */
     op = SelectObject(dc, pen);
     for (i = 0; i < 42; i++) {
@@ -113,38 +139,44 @@ void MonthPaint(HDC dc)
         wsprintf(t, "%d", w & 0x1F);
         n = lstrlen(t);
         cx = LOWORD(GetTextExtent(dc, t, n));
-        x = (r.left + r.right - cx) / 2;
-        y = (r.top + r.bottom - cyChar) / 2;
+        CellText(&r, n, &x, &y);
         TextOut(dc, x, y, t, n);
         if (w & 0x40) {
-            TextOut(dc, r.left + 2 * cxBorder, y, ">", 1);
-            TextOut(dc, r.right - cxChar - cxBorder, y, "<", 1);
+            TextOut(dc, r.left + cxBorder, y, ">", 1);
+            TextOut(dc, r.right - cxChar - 2 * cxBorder, y, "<", 1);
         }
         if (w & MARK_BOX) {
-            /* (Windows 3.1's box: 3 pixels out at the sides, 2 above, 1 below) */
-            Fill(dc, x - 3, y - 2, cx + 7, cyBorder);
-            Fill(dc, x - 3, y + cyChar + 1, cx + 7, cyBorder);
-            Fill(dc, x - 3, y - 2, cxBorder, cyChar + 4);
-            Fill(dc, x + cx + 3, y - 2, cxBorder, cyChar + 4);
+            /* (Windows 3.1's box, its GDI calls recorded: by the average
+               character width, 2 pixels out at the left and above, its
+               bottom line on the text's last row plus one) */
+            int bw = n * cxChar + 7;
+            Fill(dc, x - 2, y - 2, bw, cyBorder);
+            Fill(dc, x - 2, y + cyChar, bw, cyBorder);
+            Fill(dc, x - 2, y - 2, cxBorder, cyChar + 3);
+            Fill(dc, x - 2 + bw - 1, y - 2, cxBorder, cyChar + 3);
         }
         if (w & MARK_PAREN) {
-            TextOut(dc, x - cxChar, y, "(", 1);
-            TextOut(dc, x + cx + cxBorder, y, ")", 1);
+            /* (Windows 3.1's places, by the average character width) */
+            TextOut(dc, x - cxChar - 4 * cxBorder, y, "(", 1);
+            TextOut(dc, x + n * cxChar + 6 * cxBorder, y, ")", 1);
         }
         if (w & MARK_CIRCLE) {
             /* (Windows 3.1's: a small dot low in the cell's left part) */
             HBRUSH tb = CreateSolidBrush(GetSysColor(COLOR_WINDOWTEXT)), hb = SelectObject(dc, tb);
-            Ellipse(dc, r.left + 12, r.bottom - 11, r.left + 17, r.bottom - 6);
+            Ellipse(dc, r.left + 12, r.bottom - 11, r.left + 16, r.bottom - 7);
             DeleteObject(SelectObject(dc, hb));
         }
         if (w & MARK_CROSS) {
-            MoveTo(dc, r.left + 2, r.top + 2);
-            LineTo(dc, r.right - 1, r.bottom - 1);
-            MoveTo(dc, r.right - 2, r.top + 2);
-            LineTo(dc, r.left + 1, r.bottom - 1);
+            /* (Windows 3.1's: a small x near the cell's top left corner,
+               its GDI calls recorded by tests/caltrace.sh) */
+            MoveTo(dc, r.left + 17, r.top + 10);
+            LineTo(dc, r.left + 12, r.top + 6);
+            MoveTo(dc, r.left + 13, r.top + 10);
+            LineTo(dc, r.left + 18, r.top + 6);
         }
         if (w & MARK_UNDER)
-            Fill(dc, x, y + cyChar, cx, cyBorder);
+            /* (the box's bottom line, as Windows 3.1's) */
+            Fill(dc, x - 2, y + cyChar, n * cxChar + 7, cyBorder);
         if ((w & 0x1F) == vd3Sel.wDay + 1) {
             RECT s = r;
             /* (the whole cell inside its lines) */
@@ -160,7 +192,8 @@ void MonthPaint(HDC dc)
     if (vfCaret) {
         int k = vdowFirst + vd3Sel.wDay;
         CellRect(k % 7, k / 7, &r);
-        SetCaretPos((r.left + r.right) / 2 - cxChar, r.bottom - 3 * cyBorder);
+        /* (in the cell's last row, as 3.1's) */
+        SetCaretPos((r.left + r.right) / 2 - cxChar, r.bottom - cyBorder);
     }
 }
 

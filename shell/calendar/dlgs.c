@@ -90,6 +90,9 @@ BOOL CALLBACK __export FnControls(HWND h, UINT m, WPARAM w, LPARAM l)
             EndDialog(h, 1);
         } else if (w == IDCANCEL)
             EndDialog(h, 0);
+        else if (w == IDD_SOUND)
+            /* (a plain check box, as Windows 3.1's: checked here) */
+            CheckDlgButton(h, IDD_SOUND, !IsDlgButtonChecked(h, IDD_SOUND));
         return TRUE;
     }
     return FALSE;
@@ -127,6 +130,11 @@ BOOL CALLBACK __export FnSpecial(HWND h, UINT m, WPARAM w, LPARAM l)
         return TRUE;
     }
     case WM_COMMAND:
+        /* (plain radio buttons, as Windows 3.1's: checked here) */
+        if (w == IDD_AM || w == IDD_PM) {
+            CheckRadioButton(h, IDD_AM, IDD_PM, w);
+            return TRUE;
+        }
         if (w == IDD_STIME && HIWORD(l) == EN_CHANGE) {
             BOOL any = GetWindowTextLength(GetDlgItem(h, IDD_STIME)) > 0;
             EnableWindow(GetDlgItem(h, IDD_INSERT), any);
@@ -200,6 +208,15 @@ BOOL CALLBACK __export FnDaySettings(HWND h, UINT m, WPARAM w, LPARAM l)
         SendDlgItemMessage(h, IDD_START, EM_LIMITTEXT, 10, 0);
         return TRUE;
     case WM_COMMAND:
+        /* (plain radio buttons, as Windows 3.1's: checked here) */
+        if (w >= IDD_I15 && w <= IDD_I60) {
+            CheckRadioButton(h, IDD_I15, IDD_I60, w);
+            return TRUE;
+        }
+        if (w == IDD_H12 || w == IDD_H24) {
+            CheckRadioButton(h, IDD_H12, IDD_H24, w);
+            return TRUE;
+        }
         if (w == IDOK) {
             /* (the starting time read in the hour format chosen) */
             BOOL old = vfHour24;

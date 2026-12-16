@@ -1,0 +1,87 @@
+; Calendar's dialogs, each opened as calendar-dlgs.txt opens it and its
+; windows dumped (class, text, style, rectangle: tests/caldlgdump.sh);
+; keys by virtual-key code: 78 F9, 75 F6, 77 F8, 28 Down, 76 F7, 73 F4, 24
+; Home, 74 F5, 0D Return
+run CALENDAR.EXE
+wait 5000
+key 78
+wait 1500
+key 75
+wait 1500
+append TK.LOG == mark
+dump
+key 1B
+wait 800
+menu a
+wait 600
+char c
+wait 1500
+append TK.LOG == controls
+dump
+key 1B
+wait 800
+menu o
+wait 600
+char d
+wait 1500
+append TK.LOG == daysettings
+dump
+key 1B
+wait 800
+menu e
+wait 600
+char r
+wait 1500
+append TK.LOG == remove
+dump
+key 1B
+wait 800
+menu f
+wait 600
+char t
+wait 1500
+append TK.LOG == pagesetup
+dump
+key 1B
+wait 800
+menu f
+wait 600
+char p
+wait 1500
+append TK.LOG == print
+dump
+key 1B
+wait 800
+key 77
+wait 1500
+key 28
+wait 500
+key 76
+wait 1500
+append TK.LOG == special
+dump
+key 1B
+wait 800
+key 73
+wait 1500
+append TK.LOG == showdate
+dump
+key 1B
+wait 800
+; the alarm reminder: Day view, an alarm (F5) on the 10:00 row, which the
+; boot's clock (10:00) rings at once
+key 77
+wait 1000
+key 24
+wait 300
+key 28
+key 28
+key 28
+wait 300
+type Meeting
+key 74
+wait 10000
+append TK.LOG == reminder
+dump
+key 0D
+wait 800
