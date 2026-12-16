@@ -273,7 +273,7 @@ static void FormatDay(PJ *p, WORD dt)
 {
     BYTE FAR *dr = GetDr(dt, FALSE), FAR *q, FAR *e;
     char t[200], tm[16];
-    int n, width = p->chars;
+    int n, width = p->chars + 1;      /* (Windows 3.1's lines are a character wider) */
     BOOL any = FALSE;
     if (!dr)
         return;
@@ -283,19 +283,33 @@ static void FormatDay(PJ *p, WORD dt)
     Emit(p, "", 0);
     q = dr + sizeof(DRH) + ((DRH FAR *)dr)->cbNotes;
     e = q + ((DRH FAR *)dr)->cbTqr;
-    for (; q < e && q[0] >= 5; q += q[0]) {
+    {
+        int half = -1;                  /* the last printed time's half of the day */
+        for (; q < e && q[0] >= 5; q += q[0]) {
         LPCSTR s = (LPCSTR)(q + 4);
-        int len = lstrlen(s), first = 1;
+        int len = lstrlen(s), first = 1, tn, k2;
+        WORD when = *(WORD FAR *)(q + 2);
         if (q[0] <= 5 && !(q[1] & QR_ALARM))
             continue;
         any = TRUE;
-        FmtTime(*(WORD FAR *)(q + 2), tm, TRUE);
+        /* (Windows 3.1's: the time without a leading blank, its AM or PM
+           only on the first of each half of the day, padded to the
+           widest time; the text at the column after) */
+        tn = FmtTime(when, tm, !vfHour24 && half != (when >= 720));
+        half = when >= 720;
+        for (k2 = 0; tm[k2] == ' '; k2++)
+            ;
+        lstrcpy(tm, tm + k2);
+        tn = lstrlen(tm);
+        while (tn < TimeMaxChars() + (vfHour24 ? 0 : 0))
+            tm[tn++] = ' ';
+        tm[tn] = 0;
         do {
-            int k = 0, take, room = width - 11;
+            int k = 0, take, room = width - (first ? 3 + lstrlen(tm) : 11);
             if (room < 10)
                 room = 10;
             if (first)
-                k = wsprintf(t, "%c  %s ", (q[1] & QR_ALARM) ? '*' : ' ', (LPSTR)tm);
+                k = wsprintf(t, "%c  %s", (q[1] & QR_ALARM) ? '*' : ' ', (LPSTR)tm);
             else {
                 for (k = 0; k < 11; k++)
                     t[k] = ' ';
@@ -311,6 +325,7 @@ static void FormatDay(PJ *p, WORD dt)
             len -= take;
             first = 0;
         } while (len > 0);
+        }
     }
     if (((DRH FAR *)dr)->cbNotes) {
         LPCSTR s = (LPCSTR)(dr + sizeof(DRH));
@@ -356,6 +371,22 @@ BOOL CALLBACK __export FnDlgAbortPrint(HWND h, UINT m, WPARAM w, LPARAM l)
     return FALSE;
 }
 
+/** @brief Windows 3.1's message: "Cannot print the [Untitled] file..." */
+static void PrintFailed(void)
+{
+    char name[100];
+    LPCSTR p = vszFile, q;
+    for (q = vszFile; *q; q++)
+        if (*q == '\\' || *q == ':')
+            p = q + 1;
+    if (*p) {
+        lstrcpyn(name, p, sizeof name);
+        AnsiUpper(name);
+    } else
+        lstrcpy(name, "[Untitled]");
+    MsgBox(vhwndMain, IDS_NOPRINT, MB_OK | MB_ICONEXCLAMATION, name);
+}
+
 static void PrintRange(WORD from, WORD to)
 {
     PJ p;
@@ -366,7 +397,7 @@ static void PrintRange(WORD from, WORD to)
     int i, hr, vr, ly, lx, cxAvg;
     HDC dc = PrinterDC();
     if (!dc) {
-        MsgBox(vhwndMain, IDS_NOPRINT, MB_OK | MB_ICONEXCLAMATION, NULL);
+        PrintFailed();
         return;
     }
     MemSet(&p, 0, sizeof p);
@@ -400,8 +431,21 @@ static void PrintRange(WORD from, WORD to)
     GetWindowText(vhwndMain, title, sizeof title);
     dlgp = MakeProcInstance((FARPROC)FnDlgAbortPrint, vhInst);
     vhDlgPrint = CreateDialog(vhInst, MAKEINTRESOURCE(DLG_PRINTING), vhwndMain, (DLGPROC)dlgp);
-    if (Escape(dc, STARTDOC, lstrlen(title), title, NULL) > 0) {
-        p.line = p.lineTop;
+    if (Escape(dc, STARTDOC, lstrlen(title), title, NULL) <= 0) {
+        EnableWindow(vhwndMain, TRUE);
+        if (vhDlgPrint)
+            DestroyWindow(vhDlgPrint);
+        vhDlgPrint = NULL;
+        FreeProcInstance(dlgp);
+        FreeProcInstance(abortp);
+        DeleteDC(dc);
+        if (!vfAbort)
+            PrintFailed();
+        return;
+    }
+    {
+        /* (Windows 3.1's first day starts a line lower) */
+        p.line = p.lineTop + 1;
         HeaderFooter(&p, FALSE);
         for (i = FindDd(from, &f); i < (int)vcdd && vrgdd[i].dt <= to && !vfAbort; i++) {
             /* (a day kept on one page when it fits there) */

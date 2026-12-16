@@ -251,7 +251,7 @@ BEGIN
     IDS_CANTOPEN, "Cannot open the file %%, or it is not a Calendar file."
     IDS_FILTER, "Calendar Files (*.CAL)|*.cal|All Files (*.*)|*.*|"
     IDS_BADTIME, "Type the time in the correct format."
-    IDS_NOPRINT, "Cannot print. Make sure a printer is installed and set up."
+    IDS_NOPRINT, "Cannot print the %% file.\nVerify that your printer is connected and configured properly."
     IDS_FIRSTMONTH, "January"
     IDS_FIRSTMONTH + 1, "February"
     IDS_FIRSTMONTH + 2, "March"

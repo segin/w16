@@ -1,0 +1,26 @@
+; Calendar: two appointments and a note printed (Generic / Text Only on
+; FILE:) to C:\PRINT.TXT; tests/calprintrun.sh compares the two outputs
+key alt+f
+key r
+sleep 2
+type calendar
+key Return
+sleep 8
+type Lunch with Bob
+key Down
+type Call home about the long weekend plans and the tickets for the trip
+key Tab
+type Note text
+key Tab
+sleep 1
+key alt+f
+key p
+sleep 2
+shot 01-print
+key Return
+sleep 4
+shot 02-file
+type C:\PRINT.TXT
+key Return
+sleep 15
+shot 03-done
