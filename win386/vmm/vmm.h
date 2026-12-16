@@ -307,6 +307,7 @@ void exec_unwind(void *mark);              /* those made since mark dropped (DOS
 void v86_int(struct cregs *v, int vec);    /* INT vec in V86 mode, synchronously */
 void v86_int_sim(struct cregs *v, int vec);    /* the same, the devices' V86 hooks first */
 void v86_farcall(struct cregs *v, int iret);
+void v86_farcall_args(struct cregs *v, const u16 *args, int n, u16 *back);
 u32 xbuf_lin(void);                        /* the transfer buffer (the current VM's) */
 u32 xbuf_seg(void);
 u32 xbuf_size(void);

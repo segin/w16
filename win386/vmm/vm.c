@@ -944,7 +944,7 @@ int dpmi_in_handler(void);
  * UNVERIFIED: the priority boost and the flags (here: no boost, always as
  * soon as the VM runs with interrupts on), a Call_ run at once when it
  * could be (here: always queued) ---- */
-struct devev { u32 proc, ref, cancelled; };
+struct devev { u32 proc, ref, cancelled, global; };
 static void devev_run(struct vm *v, void *arg)
 {
     struct devev *d = arg;
@@ -974,6 +974,7 @@ static int event_service(u32 svc, struct svcregs *s)
         d->proc = s->esi;
         d->ref = s->edx;
         d->cancelled = 0;
+        d->global = svc == 0x0E || svc == 0x10;
         vm_event(v, devev_run, d);
         s->esi = (u32)d;
         return 1;
@@ -1001,7 +1002,14 @@ static void run_events(struct cregs *r)
     struct vmev **pp, *e;
     struct cregs *o;
     for (pp = &events; (e = *pp) != NULL; ) {
-        if (e->vm != cur_vm || !events_ok(r)) { pp = &e->next; continue; }
+        /* (a global event whatever the VM's state, the DDK: WfW 3.11's
+           NDIS.386 takes its card's packets in one, and VDHCP.386 waits
+           for its DHCP answer in its Device_Init, before Windows' own
+           protected mode has started) */
+        if (e->vm != cur_vm || (!events_ok(r) && !(e->fn == devev_run && ((struct devev *)e->arg)->global))) {
+            pp = &e->next;
+            continue;
+        }
         *pp = e->next;
         o = vmm_trap_state(r);
         hb_ev_run++;

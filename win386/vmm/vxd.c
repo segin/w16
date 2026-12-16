@@ -52,6 +52,7 @@ static u8 *sys_acb;                 /* the application control block (Begin_PM_A
 static int sys_vm_init_sent;        /* Set_PM_Int_Vector: the defaults' time is over */
 static u32 *vmm_slots;              /* the VMM's service table: stub addresses */
 void svc_ret8(void);                    /* vmmasm.asm: Queue_Debug_String's RET 8 */
+void svc_8f(void);                      /* vmmasm.asm: Exec_VxD_Int's stub (RET 4) */
 static void svc_unknown(u32 dev, u32 svc, struct svcregs *s);
 
 /* the VMM's service names, by number (the DDK's Virtual Device
@@ -235,6 +236,7 @@ static u32 step_lo, step_hi, step_n;
 
 static char *prof_find(const char *sec, const char *key, char *from);
 static int lc(int c);
+static int prof_word_(const char *v, const char *w);
 
 /* vmmtrace=4's device: [w16] stepdev=NAME (its DDB name, without case),
    W32S when none is given */
@@ -696,7 +698,18 @@ u32 vmm_last_time(void)
  * the clock time-outs are set from goes on to it */
 u32 vmm_system_time(void)
 {
-    u32 t = sys_ms + (sys_frac + phys_elapsed() * 1000) / PIT_HZ;
+    /* (periods channel 0 went round with no tick taken: a device's
+       Device_Init polling the time with interrupts off, WfW 3.11's
+       NDIS.386 waiting for its card, saw the time stop within a tick) */
+    static u32 last_e, last_sys, missed;
+    u32 e = phys_elapsed(), t;
+    if (sys_ms != last_sys)
+        missed = 0;
+    else if (e < last_e)
+        missed++;
+    last_e = e;
+    last_sys = sys_ms;
+    t = sys_ms + (sys_frac + (missed * phys_count + e) * 1000) / PIT_HZ;
     if ((s32)(t - clock_ms) < 0) t = clock_ms;
     clock_ms = t;
     return t;
@@ -919,6 +932,8 @@ void vxd_init(void)
     /* Queue_Debug_String pops its two arguments itself (RET 8): its own
        stub, not the common one */
     vmm_slots[0xCA] = (u32)svc_ret8;
+    /* Exec_VxD_Int pops its interrupt number (the DDK: push it, call) */
+    vmm_slots[0x8F] = (u32)svc_8f;
     /* the VMM's DDB names its service table as any device's does (as
      * Windows 3.1's: 242 services); it was left empty (an outside
      * audit's L7) */
@@ -1304,6 +1319,7 @@ static int list_service(u32 svc, struct svcregs *s)
 struct nestf {
     struct nestf *prev;
     int pm, nargs, call;
+    int npop;                           /* words a V86 call left for Simulate_Pop */
     u32 sel, off;
     u16 args[16];
 };
@@ -1332,7 +1348,7 @@ static int nest_service(u32 svc, struct svcregs *s)
         /* protected mode when the VM runs a protected-mode program,
          * whatever mode it was interrupted in (the DDK) */
         f->pm = svc == 0x83 ? cur_vm->pm : 0;
-        f->nargs = f->call = 0;
+        f->nargs = f->call = f->npop = 0;
         f->prev = cur_vm->nestblk;
         cur_vm->nestblk = f;
         return 1;
@@ -1358,6 +1374,128 @@ static int nest_service(u32 svc, struct svcregs *s)
         c->eflags = (c->eflags & ~0x8D5u) | (v.eflags & 0x8D5u);
         return 1;
     }
+    case 0xB8: {                        /* OpenFile: EDX the name, EDI a buffer for its full path */
+        /* (the VMM services specification: a DOS open during
+           initialisation, the name as given, then in SYSTEM.INI's
+           directory, WIN386's, and the PATH; EAX the handle or carry.
+           WfW 3.11's NDIS.386 passes the name in EDX and the path's
+           buffer in EDI, as its trace shows) */
+        const char *name = (const char *)s->edx;
+        const char *dirs[3];
+        char path[160];
+        const char *pe = 0;
+        u32 k, d, xl = xbuf_lin(), xs = xbuf_seg();
+        int has_dir = 0;
+        for (k = 0; name[k]; k++)
+            if (name[k] == '\\' || name[k] == ':') has_dir = 1;
+        dirs[0] = (const char *)info->cfg_dir_lin;
+        dirs[1] = (const char *)info->exec_dir_lin;
+        dirs[2] = 0;
+        if (info->env_seg) {
+            const char *e = (const char *)((u32)info->env_seg << 4);
+            while (*e) {
+                if (!memcmp(e, "PATH=", 5)) { pe = e + 5; break; }
+                while (*e) e++;
+                e++;
+            }
+        }
+        for (d = 0;; d++) {
+            u32 n = 0;
+            if (d == 0) {
+                if (!has_dir) continue;
+            } else if (d <= 2) {
+                if (has_dir || !dirs[d - 1]) continue;
+                for (k = 0; dirs[d - 1][k] && n < sizeof(path) - 20; k++) path[n++] = dirs[d - 1][k];
+            } else {
+                if (has_dir || !pe || !*pe) break;
+                while (*pe && *pe != ';' && n < sizeof(path) - 20) path[n++] = *pe++;
+                if (*pe == ';') pe++;
+                if (n && path[n - 1] != '\\') path[n++] = '\\';
+            }
+            for (k = 0; name[k] && n < sizeof(path) - 1; k++) path[n++] = name[k];
+            path[n] = 0;
+            memcpy((void *)xl, path, n + 1);
+            memset(&v, 0, sizeof(v));
+            v.eax = 0x3D00;
+            v.edx = 0;
+            v.ds = v.es = xs;
+            v.eflags = 0x202;
+            v86_int(&v, 0x21);
+            if (!(v.eflags & EFL_CF)) {
+                if (s->edi) memcpy((void *)s->edi, path, n + 1);
+                s->eax = v.eax & 0xFFFF;
+                return 1;
+            }
+            if (d == 0) break;
+        }
+        s->eflags |= EFL_CF;
+        return 1;
+    }
+    case 0x8F: {                        /* Exec_VxD_Int: the interrupt on the stack, the registers its */
+        /* (the VMM services specification: an interrupt for a device,
+           with the registers as the interrupt takes them and pointers
+           flat in the device's space; WfW 3.11's NDIS.386 reads
+           PROTOCOL.INI with INT 21h this way. DOS's file calls: names
+           and buffers above 1 MB through the transfer buffer) */
+        u32 vec = ((u32 *)(s + 1))[1] & 0xFF, ah = (s->eax >> 8) & 0xFF;
+        u32 xl = xbuf_lin(), xs = xbuf_seg(), xn = xbuf_size();
+        memset(&v, 0, sizeof(v));
+        v.eax = s->eax; v.ebx = s->ebx; v.ecx = s->ecx; v.edx = s->edx;
+        v.esi = s->esi; v.edi = s->edi; v.ebp = s->ebp;
+        v.ds = v.es = xs;
+        v.eflags = 0x202;
+        if (vec == 0x21 && (ah == 0x3C || ah == 0x3D || ah == 0x41 || ah == 0x43 || ah == 0x4E || ah == 0x5B
+                            || ah == 0x6C)) {
+            const char *n = (const char *)(ah == 0x6C ? s->esi : s->edx);
+            u32 k = 0;
+            while (k < xn - 1 && n[k]) { ((char *)xl)[k] = n[k]; k++; }
+            ((char *)xl)[k] = 0;
+            if (ah == 0x6C) v.esi = 0; else v.edx = 0;
+        } else if (vec == 0x21 && ah == 0x44 && (s->eax & 0xFF) >= 2 && (s->eax & 0xFF) <= 5) {
+            /* IOCTL reads and writes (a device driver's data: IFSMgr asks
+               IFSHLP.SYS this way): DS:DX the buffer, CX its size */
+            u32 n2 = (s->ecx & 0xFFFF) > xn ? xn : s->ecx & 0xFFFF, al = s->eax & 0xFF;
+            if (al == 3 || al == 5) memcpy((void *)xl, (void *)s->edx, n2);
+            v.ecx = n2;
+            v.edx = 0;
+            v86_int(&v, 0x21);
+            if (!(v.eflags & EFL_CF) && (al == 2 || al == 4))
+                memcpy((void *)s->edx, (void *)xl, (v.eax & 0xFFFF) < n2 ? v.eax & 0xFFFF : n2);
+            s->eax = v.eax;
+            s->eflags = (s->eflags & ~0x8D5u) | (v.eflags & 0x8D5u);
+            return 1;
+        } else if (vec == 0x21 && (ah == 0x3F || ah == 0x40)) {
+            /* a read or write in pieces of the transfer buffer */
+            u32 want = s->ecx & 0xFFFF, done = 0;
+            char *buf = (char *)s->edx;
+            while (done < want) {
+                u32 n2 = want - done > xn ? xn : want - done;
+                if (ah == 0x40) memcpy((void *)xl, buf + done, n2);
+                memset(&v, 0, sizeof(v));
+                v.eax = s->eax; v.ebx = s->ebx; v.ecx = n2; v.edx = 0;
+                v.ds = v.es = xs;
+                v.eflags = 0x202;
+                v86_int(&v, 0x21);
+                if (v.eflags & EFL_CF) break;
+                if (ah == 0x3F) memcpy(buf + done, (void *)xl, v.eax & 0xFFFF);
+                done += v.eax & 0xFFFF;
+                if ((v.eax & 0xFFFF) < n2) break;
+            }
+            s->eax = (v.eflags & EFL_CF) ? v.eax : done;
+            s->eflags = (s->eflags & ~0x8D5u) | (v.eflags & 0x8D5u);
+            return 1;
+        }
+        if (vec == 0x21) vm_dos_cwd();
+        v86_int(&v, vec);
+        s->eax = v.eax; s->ebx = v.ebx; s->ecx = v.ecx; s->edx = v.edx;
+        s->esi = v.esi; s->edi = v.edi;
+        s->eflags = (s->eflags & ~0x8D5u) | (v.eflags & 0x8D5u);
+        return 1;
+    }
+    case 0x4E:                          /* Simulate_Pop: a word a V86 call left */
+        if (!f || f->npop <= 0) return 0;   /* else the client's stack: sim_service */
+        s->eax = f->args[--f->npop];
+        return 1;
     case 0x4D:                          /* Simulate_Push: EAX (a word: 16-bit clients) */
         if (!f) return 0;               /* outside a nested block: sim_service */
         if (f->nargs < (int)(sizeof(f->args) / sizeof(f->args[0])))
@@ -1402,8 +1540,53 @@ static int nest_service(u32 svc, struct svcregs *s)
             dpmi_pm_farcall_regs(&in, sel, off, args, nargs, &out);
             c->eax = out.eax; c->ebx = out.ebx; c->ecx = out.ecx; c->edx = out.edx;
             c->esi = out.esi; c->edi = out.edi;
-        } else if (f->call)
-            trace("VMM: Resume_Exec of %x:%x in V86 mode not done\n", f->sel, f->off);
+        } else if (f->call) {
+            /* a far call in V86 mode (Begin_Nest_V86_Exec, or a VM with
+               no protected-mode program): the words pushed on the
+               reflection stack, the client's registers, its segments
+               when it is in V86 mode. WfW 3.11's IFSMgr calls IFSHLP.SYS
+               so in its Device_Init (three words, popped after), and
+               took the call not made for an IFSHLP of another version */
+            struct cregs in;
+            int v86 = (c->eflags & EFL_VM) != 0, n = f->nargs;
+            u16 args[sizeof(f->args) / sizeof(f->args[0])];
+            memcpy(args, f->args, sizeof(args));
+            f->call = 0;
+            f->nargs = 0;
+            memset(&in, 0, sizeof(in));
+            in.eax = c->eax; in.ebx = c->ebx; in.ecx = c->ecx; in.edx = c->edx;
+            in.esi = c->esi; in.edi = c->edi; in.ebp = c->ebp;
+            in.ds = v86 ? c->ds : xbuf_seg();
+            in.es = v86 ? c->es : xbuf_seg();
+            in.fs = v86 ? c->fs : 0;
+            in.gs = v86 ? c->gs : 0;
+            in.cs = f->sel;
+            in.eip = f->off & 0xFFFF;
+            in.eflags = c->eflags;
+            hb_nest++;
+            v86_farcall_args(&in, args, n, f->args);
+            f->npop = n;
+            c->eax = in.eax; c->ebx = in.ebx; c->ecx = in.ecx; c->edx = in.edx;
+            c->esi = in.esi; c->edi = in.edi; c->ebp = in.ebp;
+            if (v86) { c->ds = (u16)in.ds; c->es = (u16)in.es; }
+            c->eflags = (c->eflags & ~0x8D5u) | (in.eflags & 0x8D5u);
+            return 1;
+        }
+        else {
+            /* nothing to call: the VM's pending events run (the DDK's
+               Resume_Exec processes them). The VM runs an IRET with
+               interrupts on, and whatever the PIC holds comes in then:
+               WfW 3.11's NWLINK.386 waits in its Device_Init so
+               (Begin_Nest_Exec, Enable_VM_Ints, Resume_Exec,
+               Release_Time_Slice) for its card's answer, and with the
+               VMM's interrupts off it waited for good */
+            struct cregs in;
+            memset(&in, 0, sizeof(in));
+            in.cs = info->ldr_cs;
+            in.eip = info->bp_off + W386_BP_NOEMS;
+            in.ds = in.es = xbuf_seg();
+            v86_farcall(&in, 1);
+        }
         f->call = 0;
         f->nargs = 0;
         return 1;
@@ -1579,6 +1762,46 @@ static int reent_service(u32 svc, struct svcregs *s)
     case 0x1A:                          /* Enable_VM_Ints: the client's IF */
         cur_vm->client->eflags |= EFL_IF;
         return 1;
+    case 0x1B:                          /* Disable_VM_Ints: the client's IF off */
+        cur_vm->client->eflags &= ~EFL_IF;
+        return 1;
+    case 0xAC: {                        /* Convert_Decimal_String: EDX the text -> EAX, EDX past it */
+        const char *p = (const char *)s->edx;
+        u32 n = 0;
+        int neg = 0;
+        if (*p == '-' || *p == '+') neg = *p++ == '-';
+        for (; *p >= '0' && *p <= '9'; p++)
+            n = n * 10 + (*p - '0');
+        s->eax = neg ? (u32)-(s32)n : n;
+        s->edx = (u32)p;
+        return 1;
+    }
+    case 0xB0: {                        /* Convert_Hex_String: EDX the text -> EAX, EDX past it */
+        /* (the VMM services specification: base 16, EDX after the last
+           digit) */
+        const char *p = (const char *)s->edx;
+        u32 n = 0;
+        for (;; p++) {
+            int c = lc(*p), d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+            if (d < 0) break;
+            n = n * 16 + d;
+        }
+        s->eax = n;
+        s->edx = (u32)p;
+        return 1;
+    }
+    case 0xB2: {                        /* Convert_Boolean_String: EDX the text -> EAX 0 or -1, carry if neither */
+        const char *p = (const char *)s->edx;
+        if (prof_word_(p, "yes") || prof_word_(p, "y") || prof_word_(p, "on") || prof_word_(p, "true")
+            || prof_word_(p, "1")) s->eax = ~0u;
+        else if (prof_word_(p, "no") || prof_word_(p, "n") || prof_word_(p, "off") || prof_word_(p, "false")
+                 || prof_word_(p, "0")) s->eax = 0;
+        else s->eflags |= EFL_CF;
+        return 1;
+    }
+    case 0xBE:                          /* Fatal_Error_Handler: ESI the message (NUL ended) */
+        fatal("%s\n", s->esi ? (const char *)s->esi : "Fatal error");
+        return 1;
     case 0xBB: {                        /* Get_Machine_Info */
         /* EAX: Windows' version; EBX: BL the BIOS's model byte (F000:FFFEh),
            BH DOS's OEM number, the high word GMIF_80486 (1), GMIF_PCXT (2:
@@ -1748,6 +1971,17 @@ static int pmint_service(u32 svc, struct svcregs *s)
         pmcbs[npmcb].ref = s->edx;
         /* 2 bytes apart, as Windows 3.1's (VXC.386: two in a row) */
         s->eax = ((u32)SEL_PMBP << 16) | (PMBP_CB + 2 * npmcb++);
+        return 1;
+    case 0x42:                          /* Get_V86_Int_Vector: EAX -> CX:EDX (the VM's IVT) */
+        s->ecx = *(u16 *)(v * 4 + 2);
+        s->edx = *(u16 *)(v * 4);
+        return 1;
+    case 0x43:                          /* Set_V86_Int_Vector: EAX, CX:EDX */
+        /* (the current VM's IVT; during initialisation the System VM's,
+           which DOS VMs start from: WfW 3.11's IFSMgr hooks INT 13h so in
+           its Init_Complete) */
+        *(u16 *)(v * 4) = (u16)s->edx;
+        *(u16 *)(v * 4 + 2) = (u16)s->ecx;
         return 1;
     case 0x44:                          /* Get_PM_Int_Vector: EAX -> CX:EDX, ZF the default */
         /* ZF clear for a vector a device has hooked. Windows 3.1's own
@@ -2295,6 +2529,8 @@ static char *prof_next(const char *key, char *from)
 }
 
 /* a whole word of a value: w, then its end, a blank or a comment */
+static int prof_word(const char *v, const char *w);
+static int prof_word_(const char *v, const char *w) { return prof_word(v, w); }
 static int prof_word(const char *v, const char *w)
 {
     u32 n = slen(w);

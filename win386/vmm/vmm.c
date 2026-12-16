@@ -815,6 +815,33 @@ void v86_farcall(struct cregs *v, int iret)
     exec_v86(v);
 }
 
+/**
+ * @brief A V86 far call with words on the stack (a device's
+ *        Simulate_Push words, the first pushed first), the words read
+ *        back after it returns (the callee may have changed them).
+ * @param v the registers (SS:SP 0: the reflection stack)
+ * @param args the words, in the order pushed
+ * @param n how many
+ * @param back their values after the call, in the same order
+ */
+void v86_farcall_args(struct cregs *v, const u16 *args, int n, u16 *back)
+{
+    u32 ss, sp;
+    int i;
+    if (!v->ss && !(v->esp & 0xFFFF)) {
+        refstk_check();
+        v->ss = cur_vm->refstk_seg;
+        v->esp = cur_vm->refsp;
+    }
+    for (i = 0; i < n; i++)
+        v86_push16(v, args[i]);
+    ss = v->ss & 0xFFFF;
+    sp = v->esp & 0xFFFF;
+    v86_farcall(v, 0);
+    for (i = 0; i < n; i++)
+        back[i] = *(u16 *)((ss << 4) + ((sp + 2 * (n - 1 - i)) & 0xFFFF));
+}
+
 /* DOS ended a program inside calls the VMM had made for it (a DPMI
  * client's DOS call reflected from protected mode, ended by Ctrl+C):
  * those calls never return; their contexts above mark are dropped and
@@ -1369,8 +1396,8 @@ void __cdecl trap(struct tframe *f)
         if ((vec == 14 || vec == 1) && vxd_watch_fault(vec, &f->eflags, f->eip)) return;
         if (vec == 1 && vxd_step(f)) return;
         if (vec < 32 && vxd_vmm_fault(f, vec)) return;  /* Hook_VMM_Fault */
-        panic("exception %x err %x at %x:%x cr2 %x eax %x esi %x edi %x",
-              vec, f->err, f->cs, f->eip, get_cr2(), f->eax, f->esi, f->edi);
+        panic("exception %x err %x at %x:%x cr2 %x eax %x esi %x edi %x ecx %x ebx %x edx %x ebp %x",
+              vec, f->err, f->cs, f->eip, get_cr2(), f->eax, f->esi, f->edi, f->ecx, f->ebx, f->edx, f->ebp);
     }
     /* (CLI and STI from a protected-mode client, the commonest trap of
      * all, never come here when they can be done at once: vmmasm.asm's

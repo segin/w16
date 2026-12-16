@@ -829,6 +829,15 @@ int memsvc_service(u32 svc, struct svcregs *s)
         if ((f & GVDAInstance) && !vm_add_instance(s->eax, a[0])) s->eax = 0;
         break;
     }
+    case 0xA6: {                                            /* _AddInstanceItem(pItem, flags) */
+        /* (the VMM services specification: an InstDataStruc, its
+           InstLinAddr at +8 and InstSize at +12, kept per VM from now;
+           EAX nonzero when taken. WfW 3.11's IFSMgr adds its V86 data in
+           its Init_Complete, and took a refusal for a lack of memory) */
+        const u32 *it = (const u32 *)a[0];
+        s->eax = it && vm_add_instance(it[2], it[3]) ? 1 : 0;
+        break;
+    }
     case 0xA9:                                              /* _Allocate_Temp_V86_Data_Area(nBytes, flags) */
         s->eax = temp_area || vmm_running() ? 0 : vm_temp_v86_area(a[0]);
         if (s->eax) temp_area = s->eax;

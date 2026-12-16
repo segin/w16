@@ -11,6 +11,9 @@
 # probe's TCP connection to the test host's SSH (10.0.2.2:22): "ref"
 # with Microsoft's Win32s, "own" with w16's whole Win32s in its place (its
 # W32S device on Microsoft's VMM, w16's WSOCK32 on TCP/IP-32's WINSOCK).
+# W32WSRUN_VMM=1 (with W32WSRUN_TCP): on w16's WIN386 in place of WfW's,
+# with what w16 does not run yet left out of SYSTEM.INI: VSHARE.386, VRedir
+# and SERVER (no VNETBIOS of w16's) and so WfW's network driver.
 set -eu
 unset DISPLAY WAYLAND_DISPLAY
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -48,8 +51,14 @@ for k in ref own; do
             done
         fi
         [ -z "${W32WSRUN_ASYNC:-}" ] || { : > "$out/W32WS.ASY"; files="$files $out/W32WS.ASY"; }
+        sysini=${W32WSRUN_SYSINI:-}
+        if [ -n "${W32WSRUN_VMM:-}" ]; then
+            make -C "$root" build/win386/WIN386.EXE >/dev/null
+            files="$files $root/build/win386/WIN386.EXE=WINDOWS/SYSTEM/WIN386.EXE"
+            sysini="$sysini 386Enh:-device=vshare.386 386Enh:network=*vnetbios,*vwc,vnetsup.386 boot:network.drv="
+        fi
         # shellcheck disable=SC2086
-        env OWNRUN_REF=1 OWNRUN_NET=1 W16_WIN32S_REF="$root/.tools/ref/wfw311t/cdrive" \
+        env OWNRUN_REF=1 OWNRUN_NET=1 W16_WIN32S_REF="$root/.tools/ref/wfw311t/cdrive" OWNRUN_SYSINI="$sysini" \
             OWNRUN_WININI="w32ws:host=10.0.2.2 w32ws:port=22 ${W32WSRUN_WININI:-}" \
             OWNRUN_SECS=${W32WSRUN_SECS:-180} "$root/tests/win32s/ownrun.sh" "$out/$k" "$out/W32WS.EXE" $files \
             > "$out/$k.txt" 2>&1 || true

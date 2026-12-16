@@ -87,6 +87,10 @@ xms=${W16_XMS:-$root/.tools/himemx/HIMEMX.EXE}
 [ -f "$xms" ] || xms=$root/.tools/ref/win31/cdrive/WINDOWS/HIMEM.SYS
 xname=$(basename "$xms" | tr a-z A-Z)
 printf 'FILES=30\r\nBUFFERS=20\r\nDEVICE=C:\\%s\r\n' "$xname" > "$base/CONFIG.SYS"
+# OWNRUN_CONFIG="LINE|LINE...": more CONFIG.SYS lines (e.g. STACKS=0,0)
+if [ -n "${OWNRUN_CONFIG:-}" ]; then
+    printf '%s\r\n' "$(echo "$OWNRUN_CONFIG" | sed 's/|/\r\n/g')" >> "$base/CONFIG.SYS"
+fi
 # OWNRUN_NET=1: a network card (QEMU's ne2k_isa at 300h, IRQ 3, on its
 # user-mode network: DHCP, DNS) for a reference with WfW's networking and
 # TCP/IP-32 (W16_WIN32S_REF=.tools/ref/wfw311t/cdrive, tests/wfwnetsetup.sh):

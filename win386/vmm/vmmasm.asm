@@ -446,6 +446,23 @@ _svc_common:
         lea esp, [esp+4]                ; the ID (LEA: the flags stay)
         ret
 
+; Exec_VxD_Int (VMM service 8Fh): dispatched as every service, then its
+; stack argument (the interrupt's number) popped (vxd.c)
+global _svc_8f
+_svc_8f:
+        push dword 0x0001008F
+        pushfd
+        cli
+        pushad
+        cld
+        push esp
+        call _svc_dispatch
+        add esp, 4
+        popad
+        popfd
+        lea esp, [esp+4]
+        ret 4
+
 ; Queue_Debug_String (VMM service CAh) in a retail VMM: nothing, its two
 ; stack arguments popped (vxd.c)
 global _svc_ret8
