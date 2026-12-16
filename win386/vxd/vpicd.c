@@ -316,6 +316,21 @@ static void deliver_pending(void)
         }
         vp->isr |= 1u << irq;
         if (irq >= 8) vp->isr |= 4;
+        if (vpicd_link.trace && vpicd_link.log) {
+            /* (the first 40 deliveries: IRQ, IRETs awaited, in service) */
+            static vu32 nd;
+            if (++nd <= 40) {
+                char t[40], *q = t;
+                const char *h = "0123456789ABCDEF", *m = "VPICD: deliver ";
+                while (*m) *q++ = *m++;
+                *q++ = h[irq & 15]; *q++ = ' ';
+                *q++ = h[vp->n_irets & 15]; *q++ = ' ';
+                *q++ = h[(vp->isr >> 12) & 15]; *q++ = h[(vp->isr >> 8) & 15];
+                *q++ = h[(vp->isr >> 4) & 15]; *q++ = h[vp->isr & 15];
+                *q = 0;
+                vpicd_link.log(t);
+            }
+        }
         if (v) call_vid(v->d.virt_int_proc, v, vm, 0, 0);
         if (want_iret && vp->n_irets < NIRET) {
             struct vregs r;

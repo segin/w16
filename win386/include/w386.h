@@ -168,6 +168,10 @@ struct w386_info {
     w_u16 pad_env;
     w_u32 dos_int21;
     w_u32 dos_int2f;
+    /* the Windows version WIN386 is (030Ah; 030Bh for Windows for
+       Workgroups 3.11, whose SYSTEM.INI loads ifsmgr.386): what the
+       real-mode initialisations get in AX and Get_VMM_Version answers */
+    w_u32 win_ver;
 };
 #pragma pack()
 

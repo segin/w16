@@ -885,7 +885,7 @@ static unsigned run_rm_init(unsigned long *ref)
     if (!seg && _dos_allocmem(0x401, &seg)) { seg = 0; return 0; }   /* (16 KB and the stub) */
     _fmemcpy(MK_FP(seg, 0), rm_buf, 0x4000);
     *(unsigned char __far *)MK_FP(seg, 0x4000) = 0xCB;     /* RETF: its RET comes back to the loader */
-    c.eax = 0x030A;
+    c.eax = info.win_ver;               /* (3.11's NDIS.386 refuses 3.10) */
     c.ebx = 0;                          /* (no duplicate, nothing from 1605h) */
     c.ecx = rm_svc_ptr();
     c.edx = 0;
@@ -907,6 +907,7 @@ static unsigned run_rm_init(unsigned long *ref)
         for (q = ini; q && *q; q++)
             if ((*q == 'v' || *q == 'V') && !_fmemicmp(q, "vmmtrace=4", 10)) step = 1;
         if (step) {
+            rm_steps = 0;               /* (each initialisation its own 3000) */
             old1 = _dos_getvect(1);
             _dos_setvect(1, (void (__interrupt __far *)())rm_step_isr);
             rmc_tf_set(1);
@@ -970,6 +971,18 @@ static int w32s_name(const char *name)
         && !ini_w16_zero("W32SReplace");
 }
 static int w32s_seen;               /* load_devices(1): a W32S line found */
+
+/* Windows for Workgroups 3.11? (its [386Enh] loads ifsmgr.386, 3.1's has
+ * no such device): its WIN386 is version 3.11, and its NDIS.386 refuses
+ * a 3.10 one in its real-mode initialisation */
+static unsigned long win_version(void)
+{
+    char __far *q;
+    for (q = ini; q && *q; q++)
+        if ((*q == 'i' || *q == 'I') && !_fmemicmp(q, "ifsmgr.386", 10))
+            return 0x030B;
+    return 0x030A;
+}
 
 static void load_device(const char *name)
 {
@@ -1341,6 +1354,7 @@ int main(int argc, char **argv)
      * large memory (1 GB of a 2 GB machine) it started at C4000000h, every
      * reservation failed, and every Win32 program said Win32s was not
      * installed (ARCHITECTURE.md 12.20). */
+    info.win_ver = win_version();
     load_devices(1);
     wmax = (w32s_seen ? W386_WINDOW_W32S : W386_WINDOW_MAX - W386_DEVAREA) / 1024;
     /* the HMA: in use by someone when Windows starts? (Windows 3.1's DOS

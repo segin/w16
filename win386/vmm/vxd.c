@@ -2361,8 +2361,8 @@ void __cdecl svc_dispatch(struct svcregs *s)
     s->eflags &= ~EFL_CF;
     if (dev == 1 && vm_service(svc, s)) return;
     if (dev == 1) switch (svc) {
-    case 0x0000:                        /* Get_VMM_Version: 3.10, debug revision 0 */
-        s->eax = (s->eax & 0xFFFF0000u) | 0x030A;
+    case 0x0000:                        /* Get_VMM_Version: 3.10 (3.11 for WfW 3.11), debug revision 0 */
+        s->eax = (s->eax & 0xFFFF0000u) | (info->win_ver ? info->win_ver : 0x030A);
         s->ecx = 0;
         return;
     case 0x001C: {                      /* Map_Flat: AH, AL offsets in Client_Reg_Struc (AL FFh: offset 0) */
