@@ -455,6 +455,17 @@ static unsigned long img_next;
  * tables) at img_next with its fixups applied. *entry gets the linear
  * address of the LE entry point (the VMM's), *ddb that of entry 1 (a VxD's
  * DDB: its only export). Returns 0 on error. */
+/* a VxD's real-mode initialisation object (the WIN386 loader
+   specification, 4.3: an executable 16-bit object of at most 4000h
+   bytes), copied as the file has it while load_le reads the module: its
+   bytes, and where its code starts */
+static unsigned char __far *rm_buf;
+static int rm_have;
+static unsigned rm_ip;
+
+static void ldr_log(const char *s, unsigned long a, unsigned long b);
+#define ldr_log2 ldr_log
+
 /* the line of load_le's check that refused the last module (shown under
    "Cannot find a device file" with [w16] vmmtrace=1) */
 static unsigned le_fail;
@@ -489,6 +500,30 @@ static int load_le(int h, unsigned long leoff, unsigned long lesize,
         || objmap > lesize || fpt > lesize || frt > lesize || et > lesize
         || (npages + 1) * 4 > lesize - fpt) { le_fail = __LINE__; goto bad; }
     obj = (struct le_obj __far *)(ldr + objtab);
+    rm_have = 0;
+    {
+        int ro = -1;
+        unsigned long eo = ld32(ldr + 0x18);
+        /* (the module's entry names it: a VxD's entry is its real-mode
+           initialisation's; else the last such object) */
+        if (eo >= 1 && eo <= nobj && (obj[eo - 1].flags & 0x0004) && !(obj[eo - 1].flags & 0x2000)
+            && obj[eo - 1].vsize && obj[eo - 1].vsize <= 0x4000)
+            ro = (int)eo - 1;
+        else
+            for (o = 0; o < nobj; o++)
+                if ((obj[o].flags & 0x0004) && !(obj[o].flags & 0x2000) && obj[o].vsize && obj[o].vsize <= 0x4000)
+                    ro = (int)o;
+        ldr_log2("LDR: entry object, offset", eo, ld32(ldr + 0x1C));
+        if (ro >= 0) ldr_log2("LDR: init object, flags/size", (unsigned long)ro + 1, (obj[ro].flags << 16) | obj[ro].vsize);
+        if (ro >= 0) {
+            if (!rm_buf) rm_buf = _fmalloc(0x4000);
+            if (rm_buf) {
+                _fmemset(rm_buf, 0, 0x4000);
+                rm_have = ro + 1;
+                rm_ip = ld32(ldr + 0x18) == (unsigned long)ro + 1 ? (unsigned)ld32(ldr + 0x1C) : 0;
+            }
+        }
+    }
     /* place the objects one after another, page aligned */
     total = 0;
     for (o = 0; o < nobj; o++) {
@@ -531,6 +566,10 @@ static int load_le(int h, unsigned long leoff, unsigned long lesize,
                 if (pg && pm[3] == 0) {
                     unsigned len = (unsigned)(pg == npages && lastpage && lastpage < PAGE ? lastpage : PAGE);
                     if (!readat(h, datapages + (pg - 1) * PAGE, page, len)) { le_fail = __LINE__; goto bad; }
+                    if (rm_have == (int)o + 1 && k * PAGE < 0x4000)
+                        /* (the real-mode initialisation's bytes, as the file has them) */
+                        _fmemcpy(rm_buf + (unsigned)(k * PAGE), page,
+                                 (unsigned)(0x4000 - k * PAGE < len ? 0x4000 - k * PAGE : len));
                 }
             }
             if (pg) {
@@ -658,6 +697,227 @@ static unsigned done_len;
 static unsigned long __far *vxd_ddb;     /* the DDBs' linear addresses, in load order */
 static unsigned long __far *vxd_base;    /* each one's image start (linear), for the VMM's messages */
 static unsigned vxd_cap;
+static unsigned long __far *vxd_ref;     /* each one's reference data (its real-mode initialisation's EDX) */
+
+/* ---- the profile service a real-mode initialisation calls (the WIN386
+ * loader specification, 4.3: AX 0 Get_Profile_String, 1
+ * Get_Next_Profile_String, 2 eight bytes for the handoff, 3 boolean, 4
+ * decimal, 5 hexadecimal), over SYSTEM.INI's text: a section (DS:SI; 0
+ * [386Enh]) and a key (DS:DI); a string comes back in ES:DX, NUL ended,
+ * a number in EAX (the default when absent, with carry) ---- */
+struct rmframe {                    /* ldrasm.asm's rm_svc: the caller's registers */
+    unsigned short es, ds;
+    unsigned long edi, esi, ebp, esp, ebx, edx, ecx, eax;
+};
+static char rm_val[256];            /* the last string given */
+static char __far *rm_after;        /* where it was found: the next one is looked for after it */
+static char rm_sec[40];
+
+static int rm_ieq(const char __far *a, const char __far *b, unsigned n)
+{
+    while (n--) {
+        char x = *a++, y = *b++;
+        if (x >= 'A' && x <= 'Z') x += 32;
+        if (y >= 'A' && y <= 'Z') y += 32;
+        if (x != y) return 0;
+    }
+    return 1;
+}
+
+/* a key's value in a section from q on (the line after it in *next) */
+static char __far *rm_find(const char *sec, const char __far *key, char __far *q, char __far **next)
+{
+    unsigned sn = strlen(sec), kn = _fstrlen(key);
+    int in = 0;
+    /* (from a place inside the section: in it) */
+    if (q != ini) in = 1;
+    while (q && *q) {
+        char __far *l = q, __far *e;
+        while (*l == ' ' || *l == '\t') l++;
+        for (e = q; *e && *e != '\r' && *e != '\n'; e++)
+            ;
+        if (*l == '[')
+            in = rm_ieq(l + 1, sec, sn) && l[1 + sn] == ']';
+        else if (in && rm_ieq(l, key, kn)) {
+            char __far *v = l + kn;
+            while (*v == ' ' || *v == '\t') v++;
+            if (*v == '=') {
+                v++;
+                while (*v == ' ' || *v == '\t') v++;
+                *next = e;
+                return v;
+            }
+        }
+        q = e;
+        while (*q == '\r' || *q == '\n') q++;
+    }
+    return 0;
+}
+
+static int rm_value(const char *sec, const char __far *key, char __far *from)
+{
+    char __far *nx, __far *v = rm_find(sec, key, from, &nx);
+    unsigned i = 0;
+    if (!v) return 0;
+    while (v[i] && v[i] != '\r' && v[i] != '\n' && i < sizeof rm_val - 1) { rm_val[i] = v[i]; i++; }
+    while (i && (rm_val[i - 1] == ' ' || rm_val[i - 1] == '\t')) i--;
+    rm_val[i] = 0;
+    rm_after = nx;
+    return 1;
+}
+
+static void ldr_log(const char *s, unsigned long a, unsigned long b);
+
+int __cdecl rm_service(struct rmframe *f)
+{
+    char __far *key = (char __far *)MK_FP(f->ds, (unsigned)f->edi);
+    unsigned fn = (unsigned)f->eax & 0xFFFF, i = 0;
+    ldr_log("LDR: profile service ax, ds:di", f->eax, ((unsigned long)f->ds << 16) | (unsigned)f->edi);
+    if (fn == 0 || fn >= 3) {
+        const char __far *s = (unsigned)f->esi ? (const char __far *)MK_FP(f->ds, (unsigned)f->esi) : "386Enh";
+        while (s[i] && i < sizeof rm_sec - 1) { rm_sec[i] = s[i]; i++; }
+        rm_sec[i] = 0;
+    }
+    switch (fn) {
+    case 0:
+    case 1:
+        if (!rm_value(rm_sec, key, fn == 0 ? ini : rm_after)) return 1;
+        f->es = FP_SEG((char __far *)rm_val);
+        f->edx = (f->edx & 0xFFFF0000UL) | FP_OFF((char __far *)rm_val);
+        return 0;
+    case 2:
+        return 0;                   /* (the handoff's eight bytes: UNVERIFIED what reads them) */
+    case 3: case 4: case 5: {
+        unsigned long n = 0;
+        int neg = 0, any = 0;
+        char *v = rm_val;
+        if (!rm_value(rm_sec, key, ini)) return 1;  /* (EAX the default, kept) */
+        if (fn == 3) {
+            char c = rm_val[0] | 0x20;
+            if (c == 'y' || c == 't' || c == '1' || (c == 'o' && (rm_val[1] | 0x20) == 'n')) f->eax = 0xFFFFFFFFUL;
+            else if (c == 'n' || c == 'f' || c == '0' || (c == 'o' && (rm_val[1] | 0x20) == 'f')) f->eax = 0;
+            else return 1;
+            return 0;
+        }
+        if (*v == '-') { neg = 1; v++; }
+        for (; *v; v++) {
+            int d = *v >= '0' && *v <= '9' ? *v - '0'
+                  : fn == 5 && (*v | 0x20) >= 'a' && (*v | 0x20) <= 'f' ? (*v | 0x20) - 'a' + 10 : -1;
+            if (d < 0) break;
+            n = n * (fn == 5 ? 16 : 10) + d;
+            any = 1;
+        }
+        if (!any) return 1;
+        f->eax = neg ? (unsigned long)-(long)n : n;
+        return 0;
+    }
+    }
+    return 1;
+}
+
+/* a line to COM1 while the loader works, with [w16] vmmtrace (the VMM's
+   trace goes there after it): polled, 3F8h as the VMM's */
+static void ldr_log(const char *s, unsigned long a, unsigned long b)
+{
+    static int on = -1;
+    char t[120];
+    unsigned i = 0, k;
+    unsigned long v[2];
+    if (on < 0) {
+        char __far *q;
+        on = 0;
+        for (q = ini; q && *q; q++)
+            if ((*q == 'v' || *q == 'V') && !_fmemicmp(q, "vmmtrace=", 9) && q[9] >= '1' && q[9] <= '4') on = 1;
+    }
+    if (!on) return;
+    while (*s && i < 80) t[i++] = *s++;
+    v[0] = a; v[1] = b;
+    for (k = 0; k < 2; k++) {
+        int d;
+        t[i++] = ' ';
+        for (d = 28; d >= 0; d -= 4) t[i++] = "0123456789ABCDEF"[(v[k] >> d) & 15];
+    }
+    t[i++] = '\r'; t[i++] = '\n';
+    for (k = 0; k < i; k++) {
+        unsigned n = 0;
+        while (!(inp(0x3FD) & 0x20) && ++n < 60000u)
+            ;
+        outp(0x3F8, t[k]);
+    }
+}
+
+/* the single-step trace of a real-mode initialisation ([w16] vmmtrace=4):
+   each instruction's CS:IP and registers to COM1, at most 3000 */
+struct rmstep { unsigned short es, ds; unsigned long edi, esi, ebp, esp, ebx, edx, ecx, eax;
+                unsigned short bp, ip, cs, flags; };
+static unsigned rm_steps;
+void __cdecl rm_step(struct rmstep *f)
+{
+    if (rm_steps >= 3000) return;
+    rm_steps++;
+    ldr_log("S cs:ip ax", ((unsigned long)f->cs << 16) | f->ip, f->eax);
+    if (((unsigned)f->eax >> 8) == 0x3D || ((unsigned)f->eax >> 8) == 0x6C) {
+        /* (a DOS open about to be made: the name it asks for, DS:DX) */
+        char t[48];
+        const char __far *n = (const char __far *)MK_FP(f->ds, (unsigned)f->edx);
+        unsigned k = 0;
+        t[k++] = 'N'; t[k++] = ' ';
+        while (k < sizeof t - 1 && n[k - 2] >= ' ' && n[k - 2] < 127) { t[k] = n[k - 2]; k++; }
+        t[k] = 0;
+        ldr_log(t, 0, 0);
+    }
+}
+void __cdecl rm_step_isr(void);
+void __cdecl rmc_tf_set(int on);
+
+struct rmcall { unsigned long eax, ebx, ecx, edx, esi; unsigned short seg, ip, ds_out; };
+int __cdecl rm_init_call(struct rmcall *c);
+unsigned long __cdecl rm_svc_ptr(void);
+
+/* the loaded module's real-mode initialisation, if it has one: its answer
+ * (0 load it, 1 not this device, 2 not Windows) and its reference data */
+static unsigned run_rm_init(unsigned long *ref)
+{
+    static unsigned seg;
+    struct rmcall c;
+    *ref = 0;
+    if (!rm_have) return 0;
+    if (!seg && _dos_allocmem(0x401, &seg)) { seg = 0; return 0; }   /* (16 KB and the stub) */
+    _fmemcpy(MK_FP(seg, 0), rm_buf, 0x4000);
+    *(unsigned char __far *)MK_FP(seg, 0x4000) = 0xCB;     /* RETF: its RET comes back to the loader */
+    c.eax = 0x030A;
+    c.ebx = 0;                          /* (no duplicate, nothing from 1605h) */
+    c.ecx = rm_svc_ptr();
+    c.edx = 0;
+    c.esi = *(unsigned __far *)MK_FP(_psp, 0x2C);
+    c.seg = seg;
+    c.ip = rm_ip;
+    ldr_log("LDR: real-mode init at seg:ip", ((unsigned long)seg << 16) | rm_ip, c.ecx);
+    if (ini_w16_one("vmmtrace")) {
+        /* (tracing: text mode, so what an initialisation prints is seen) */
+        static int textmode;
+        union REGS r;
+        if (!textmode) { r.x.ax = 0x0003; int86(0x10, &r, &r); textmode = 1; }
+    }
+    {
+        /* (vmmtrace=4: stepped, INT 1 ours for the call) */
+        int step = 0;
+        char __far *q;
+        void (__interrupt __far *old1)() = 0;
+        for (q = ini; q && *q; q++)
+            if ((*q == 'v' || *q == 'V') && !_fmemicmp(q, "vmmtrace=4", 10)) step = 1;
+        if (step) {
+            old1 = _dos_getvect(1);
+            _dos_setvect(1, (void (__interrupt __far *)())rm_step_isr);
+            rmc_tf_set(1);
+        }
+        rm_init_call(&c);
+        if (step) { rmc_tf_set(0); _dos_setvect(1, old1); }
+    }
+    ldr_log("LDR: real-mode init done: eax edx", c.eax, c.edx);
+    *ref = c.edx;
+    return (unsigned)c.eax & 0x7FFF;
+}
 
 static void wait_key(void)
 {
@@ -714,7 +974,7 @@ static int w32s_seen;               /* load_devices(1): a W32S line found */
 static void load_device(const char *name)
 {
     char path[160];
-    unsigned long off = 0, size = 0, ddb, base = W386_VMM_LIN + img_next;
+    unsigned long off = 0, size = 0, ddb, base = W386_VMM_LIN + img_next, ref = 0;
     unsigned char hdr[4];
     int h, i, ok = 0;
 
@@ -769,6 +1029,23 @@ static void load_device(const char *name)
         device_missing(name);
         return;
     }
+    if (rm_have) {
+        char t[60];
+        unsigned k = 0;
+        const char *m = "LDR: device ";
+        while (*m) t[k++] = *m++;
+        for (m = name; *m && k < sizeof t - 1; m++) t[k++] = *m;
+        t[k] = 0;
+        ldr_log(t, 0, 0);
+    }
+    {
+        /* its real-mode initialisation (the loader specification, 4.3):
+           1 leaves the device out, 2 ends Windows (8000h: without a
+           message; UNVERIFIED the messages Windows gives) */
+        unsigned r = run_rm_init(&ref);
+        if (r == 1) return;
+        if (r == 2) fail("A device's initialisation stopped w16 in 386 enhanced mode.\r\n");
+    }
     if (info.vxd_count == vxd_cap) {
         unsigned long __far *nl = _frealloc(vxd_ddb, (vxd_cap ? vxd_cap * 2 : 16) * 4UL);
         unsigned long __far *nb;
@@ -777,9 +1054,13 @@ static void load_device(const char *name)
         nb = _frealloc(vxd_base, (vxd_cap ? vxd_cap * 2 : 16) * 4UL);
         if (!nb) { device_missing(name); return; }
         vxd_base = nb;
+        nb = _frealloc(vxd_ref, (vxd_cap ? vxd_cap * 2 : 16) * 4UL);
+        if (!nb) { device_missing(name); return; }
+        vxd_ref = nb;
         vxd_cap = vxd_cap ? vxd_cap * 2 : 16;
     }
     vxd_base[(unsigned)info.vxd_count] = base;
+    vxd_ref[(unsigned)info.vxd_count] = ref;
     vxd_ddb[(unsigned)info.vxd_count++] = ddb;
 }
 
@@ -833,10 +1114,12 @@ static int put_vxd_list(void)
 {
     if (!info.vxd_count) return 1;
     info.vxd_list = img_next;
-    if (img_next + info.vxd_count * 8 + 64 * PAGE > info.xms_size) return 0;
+    /* (the DDBs, the images' starts, the reference data) */
+    if (img_next + info.vxd_count * 12 + 64 * PAGE > info.xms_size) return 0;
     if (!xms_move_to(img_next, vxd_ddb, info.vxd_count * 4)) return 0;
     if (!xms_move_to(img_next + info.vxd_count * 4, vxd_base, info.vxd_count * 4)) return 0;
-    img_next += (info.vxd_count * 8 + PAGE - 1) & ~(PAGE - 1);
+    if (!xms_move_to(img_next + info.vxd_count * 8, vxd_ref, info.vxd_count * 4)) return 0;
+    img_next += (info.vxd_count * 12 + PAGE - 1) & ~(PAGE - 1);
     return 1;
 }
 

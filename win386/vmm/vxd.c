@@ -248,6 +248,18 @@ static int step_dev_is(const char *name)
     return k == 8 || name[k] == ' ';
 }
 
+/* a loaded device's reference data: its real-mode initialisation's EDX
+   (the loader's list: DDBs, images' starts, reference data), which its
+   Sys_Critical_Init gets in EDX (the DDK) */
+static u32 ref_of(struct ddb *d)
+{
+    u32 *list = (u32 *)(W386_VMM_LIN + info->vxd_list), i;
+    if (!info->vxd_list) return 0;
+    for (i = 0; i < info->vxd_count; i++)
+        if (list[i] == (u32)d) return list[2 * info->vxd_count + i];
+    return 0;
+}
+
 static void broadcast(u32 msg, u32 esi, u32 edx, u32 edi, int rev)
 {
     u32 i, j, fail;
@@ -272,8 +284,13 @@ static void broadcast(u32 msg, u32 esi, u32 edx, u32 edi, int rev)
         /* BLOCKDEV's real-mode initialisation's flags (the loader's
            bd_rm_probe), its Sys_Critical_Init's EDX */
         fail = vxd_control(devs[i]->control, msg, (u32)sys_cb, esi,
-                           msg == SYS_CRITICAL_INIT && devs[i]->device_id == 0x10 ? info->bd_rm_flags : edx,
+                           msg == SYS_CRITICAL_INIT && devs[i]->device_id == 0x10 ? info->bd_rm_flags
+                           : msg == SYS_CRITICAL_INIT ? ref_of(devs[i]) : edx,
                            edi, (u32)sys_client);
+        if (info->trace && msg == SYS_CRITICAL_INIT && ref_of(devs[i]))
+            trace("VMM: %c%c%c%c%c%c%c%c's reference data %x\n", devs[i]->name[0], devs[i]->name[1],
+                  devs[i]->name[2], devs[i]->name[3], devs[i]->name[4], devs[i]->name[5], devs[i]->name[6],
+                  devs[i]->name[7], ref_of(devs[i]));
         vxd_step_on = 0;
         if (fail && msg <= INIT_COMPLETE) {
             trace("VMM: device %c%c%c%c%c%c%c%c failed message %x: not loaded\n",

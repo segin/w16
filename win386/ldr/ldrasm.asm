@@ -345,3 +345,135 @@ rm_idtr         dw 3FFh
                 dd 0
 jmpvec          dd 0
                 dw 0
+
+; ---- a VxD's real-mode initialisation (the WIN386 loader specification,
+; 4.3): called far with CS = DS = ES = its segment, AX 030Ah, SI the
+; environment's segment, EDX the reference data, ECX a far pointer to the
+; loader's profile service, BX flags; it returns AX (0 load, 1 not this
+; device, 2 not Windows; 8000h: no message), EDX the reference data, DS:SI
+; an instance data list and DS:BX a list of pages to exclude.
+
+segment _TEXT
+global _rm_init_call, _rm_svc_ptr
+extern _rm_service
+
+; int rm_init_call(struct rmcall *c): c = { eax, ebx, ecx, edx, esi (dwords);
+; seg, ip, ds_out (words) }, the registers in, the results back in place
+_rm_init_call:
+        push bp
+        mov bp, sp
+        pushad
+        push ds
+        push es
+        mov bx, [bp+4]
+        mov [cs:rmc_ptr], bx
+        mov [cs:rmc_ds], ds
+        mov ax, [bx+22]
+        mov [cs:rmc_target], ax
+        mov ax, [bx+20]
+        mov [cs:rmc_target+2], ax
+        mov eax, [bx+0]
+        mov ecx, [bx+8]
+        mov edx, [bx+12]
+        mov esi, [bx+16]
+        mov ebx, [bx+4]
+        push word [cs:rmc_target+2]
+        pop es
+        push word [cs:rmc_target+2]
+        pop ds
+        cmp byte [cs:rmc_tf], 0
+        je .call
+        pushf
+        or word [esp], 0100h            ; TF: step it
+        popf
+.call:
+        ; (a real-mode initialisation is a near procedure, as the DDK's:
+        ; it returns with RET to the RETF its segment holds at 4000h,
+        ; which comes back here)
+        push cs
+        push word .back
+        push word 4000h
+        jmp far [cs:rmc_target]
+.back:
+        pushf
+        and word [esp], 0FEFFh
+        popf
+        mov [cs:rmc_res_ds], ds
+        mov [cs:rmc_ebx], ebx
+        mov ds, [cs:rmc_ds]
+        mov bx, [cs:rmc_ptr]
+        mov [bx+0], eax
+        mov eax, [cs:rmc_ebx]
+        mov [bx+4], eax
+        mov [bx+12], edx
+        mov [bx+16], esi
+        mov ax, [cs:rmc_res_ds]
+        mov [bx+24], ax
+        pop es
+        pop ds
+        popad
+        pop bp
+        ret
+
+; unsigned long rm_svc_ptr(void): the profile service's far address (DX:AX)
+_rm_svc_ptr:
+        mov dx, cs
+        mov ax, rm_svc
+        ret
+
+; the profile service a real-mode initialisation calls (far, AX the
+; function): the registers saved as a frame for rm_service (ldr.c), which
+; changes them in place and answers the carry flag
+rm_svc:
+        pushad
+        push ds
+        push es
+        mov bp, sp
+        mov ds, [cs:rmc_ds]             ; (the loader's DGROUP; SS is the loader's stack)
+        push bp
+        call _rm_service
+        add sp, 2
+        mov [cs:rmc_cf], ax
+        pop es
+        pop ds
+        popad
+        bt word [cs:rmc_cf], 0          ; CF = the answer's bit 0
+        retf
+
+; the single-step handler (INT 1) for a traced real-mode initialisation:
+; the stepped code's registers handed to rm_step (ldr.c) as a frame
+global _rm_step_isr
+_rm_step_isr:
+        push bp
+        mov bp, sp
+        pushad
+        push ds
+        push es
+        mov ds, [cs:rmc_ds]
+        mov ax, sp                      ; the frame: ES, DS, the PUSHAD block, BP, IP, CS, FLAGS
+        push ax
+        call _rm_step
+        add sp, 2
+        pop es
+        pop ds
+        popad
+        pop bp
+        iret
+extern _rm_step
+
+rmc_ptr         dw 0
+rmc_ds          dw 0
+rmc_target      dd 0
+rmc_res_ds      dw 0
+rmc_ebx         dd 0
+rmc_cf          dw 0
+global _rmc_tf_set
+rmc_tf          db 0
+; void rmc_tf_set(int on)
+_rmc_tf_set:
+        push bp
+        mov bp, sp
+        mov al, [bp+4]
+        mov [cs:rmc_tf], al
+        pop bp
+        ret
