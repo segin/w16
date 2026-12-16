@@ -35,7 +35,8 @@ int __cdecl tmain(void)
         /* ITD.DLL (tests/apps/itd.asm): InitTask from its initialisation */
         HINSTANCE hd = LoadLibrary("ITD.DLL");
         void (FAR PASCAL *get)(WORD FAR *) = 0;
-        WORD v[24];
+        WORD v[48];
+        int k;
         wsprintf(b, "LLP ITD.DLL: %u\r\n", (UINT)hd);
         log_write(b, lstrlen(b));
         if ((UINT)hd >= 32)
@@ -49,6 +50,13 @@ int __cdecl tmain(void)
                      v[13], v[14], v[15], v[16], v[17], v[18], v[19], v[20]);
             log_write(b, lstrlen(b));
             wsprintf(b, "ITD flags=%04X sp %d bp %d\r\n", v[21] & 0x0FD5, (int)v[22], (int)v[23]);
+            log_write(b, lstrlen(b));
+            for (k = 0; k < 24; k += 8) {
+                wsprintf(b, "ITD stack+%02X %04X %04X %04X %04X %04X %04X %04X %04X\r\n", k * 2,
+                         v[24 + k], v[25 + k], v[26 + k], v[27 + k], v[28 + k], v[29 + k], v[30 + k], v[31 + k]);
+                log_write(b, lstrlen(b));
+            }
+            wsprintf(b, "ITD entry sp=%04X bp=%04X ret=%04X:%04X\r\n", v[9], v[10], v[11], v[12]);
             log_write(b, lstrlen(b));
         }
     }

@@ -5,7 +5,9 @@
 ; Its entry point calls InitTask with the registers KERNEL gave it
 ; unchanged, records them before and every register after, the flags and
 ; how far SP and BP moved, puts its stack back and returns 1.
-;   void FAR PASCAL ITDGET(WORD FAR *out): 13 words in, 11 out
+;   void FAR PASCAL ITDGET(WORD FAR *out): 13 words in, 11 out, then the
+;   24 stack words at the entry's SS:SP ([ITD] inittask=0 in WIN.INI: no
+;   InitTask call, the stack only)
 ;   in:  ax bx cx dx si di es ds ss sp bp cs ip(the caller's return)
 ;   out: ax bx cx dx si di es ds flags sp-delta bp-delta
 
@@ -13,10 +15,14 @@
         cpu 286
 
 extern INITTASK
+extern GETPROFILEINT
 
 segment _DATA public align=2 class=DATA use16
 r_in  times 13 dw 0
 r_out times 11 dw 0
+r_stk times 24 dw 0             ; the 24 words at SS:SP at entry
+s_sec db 'ITD', 0
+s_key db 'inittask', 0
 sv_sp dw 0
 sv_ss dw 0
 sv_bp dw 0
@@ -52,6 +58,47 @@ libentry:
         mov [sv_sp], sp
         mov [sv_ss], ss
         mov [sv_bp], bp
+        ; the stack KERNEL called the entry on, as it is
+        push si
+        push di
+        push es
+        push cx
+        push ds
+        pop es
+        push ds
+        mov di, r_stk
+        mov si, [sv_sp]
+        mov ax, ss
+        mov ds, ax
+        mov cx, 24
+        cld
+        rep movsw
+        pop ds
+        pop cx
+        pop es
+        pop di
+        pop si
+        ; [ITD] inittask=0 (WIN.INI): InitTask not called (under Windows
+        ; 3.1 it ended the task: the stack is all that comes back then)
+        push ax
+        push bx
+        push cx
+        push dx
+        push es
+        push ds
+        push s_sec
+        push ds
+        push s_key
+        push 1
+        call far GETPROFILEINT
+        or ax, ax
+        pop es
+        pop dx
+        pop cx
+        pop bx
+        pop ax
+        jz .skip
+        mov sp, [sv_sp]
         call far INITTASK               ; registers as the entry got them
         push ds
         push ax
@@ -75,11 +122,14 @@ libentry:
         mov ax, bp
         sub ax, [sv_bp]
         mov [r_out+20], ax
-        mov ss, [sv_ss]
+.back: mov ss, [sv_ss]
         mov sp, [sv_sp]
         mov bp, [sv_bp]
         mov ax, 1
         retf
+.skip:  mov ax, DGROUP
+        mov ds, ax
+        jmp .back
 
 ; void FAR PASCAL ITDGET(WORD FAR *out)
 ITDGET:
@@ -93,7 +143,7 @@ ITDGET:
         mov ds, ax
         les di, [bp+6]
         mov si, r_in
-        mov cx, 24
+        mov cx, 48
         cld
         rep movsw
         pop es
