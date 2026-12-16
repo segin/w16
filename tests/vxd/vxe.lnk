@@ -1,0 +1,5 @@
+# VXE.386: the DOS version probe VxD (tests/vxd/vxe.c), an LE VxD with no device ID
+format windows vxd
+option quiet
+option nodefaultlibs
+export VXE_DDB.1
