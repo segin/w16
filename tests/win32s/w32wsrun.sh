@@ -73,7 +73,8 @@ for k in ref own; do
     if [ -n "${W32WSRUN_ASYNC:-}" ]; then : > "$out/W32WS.ASY"; files="$files $out/W32WS.ASY"; fi
     # shellcheck disable=SC2086
     [ -z "${W32WSRUN_NOWS:-}" ] || set -- "$@" OWNRUN_KEYS="60:ret"
-    env "$@" OWNRUN_SECS=${W32WSRUN_SECS:-120} "$root/tests/win32s/ownrun.sh" "$out/$k" "$out/W32WS.EXE" $files \
+    env "$@" OWNRUN_WININI="${W32WSRUN_WININI:-}" OWNRUN_SECS=${W32WSRUN_SECS:-120} \
+        "$root/tests/win32s/ownrun.sh" "$out/$k" "$out/W32WS.EXE" $files \
         > "$out/$k.txt" 2>&1 || true
 done
 [ "$which" = both ] || exit 0

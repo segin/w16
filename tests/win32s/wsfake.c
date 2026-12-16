@@ -548,7 +548,13 @@ int FAR PASCAL __loadds WSAStartup(WORD ver, WSADATA FAR *d)
         lstrcpy(d->szSystemStatus, "Running");
         d->iMaxSockets = 32;
         d->iMaxUdpDg = 512;
-        d->lpVendorInfo = 0;
+        /* [w32ws] novendor=1: lpVendorInfo left as the caller's buffer
+           had it, which is logged (what a WINSOCK that never writes it,
+           WfW 3.11's by its answers, hands back) */
+        if (GetProfileInt("w32ws", "novendor", 0))
+            logf("WSAStartup vendor in %08lX", (DWORD)d->lpVendorInfo);
+        else
+            d->lpVendorInfo = 0;
     }
     return 0;
 }
