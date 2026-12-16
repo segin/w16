@@ -30,7 +30,7 @@ dos=$root/build/msdos/src
 out=$1; shift
 [ -f "$ref/WINDOWS/SYSTEM/W32SYS.DLL" ] ||
     { echo "skip: no Win32s reference install at $ref (W16_WIN32S_REF)"; exit 0; }
-[ -f "$dos/BIOS/IO.SYS" ] || { echo "gdbtrace.sh: MS-DOS 4.00 not built (make msdos)" >&2; exit 2; }
+[ "${W16_DOS:-tddos}" != tddos ] || [ -f "$dos/BIOS/IO.SYS" ] || { echo "gdbtrace.sh: MS-DOS 4.00 not built (make msdos)" >&2; exit 2; }
 for f in build/hdd/MBR.BIN build/dos/POWEROFF.COM build/dos/TK96.EXE; do
     [ -f "$root/$f" ] || make -C "$root" "$f" >/dev/null
 done
@@ -64,8 +64,8 @@ printf '@ECHO OFF\r\nPATH C:\\WINDOWS\r\nCD \\WINDOWS\r\nWIN /3\r\nCD \\\r\nC:\\
 img=$out/hdd.img
 set -- "$@"
 python3 "$root/tools/mkhdd.py" "$img" --mbr "$root/build/hdd/MBR.BIN" \
-    --boot "$dos/BOOT/MSBOOT.BIN" --io "$dos/BIOS/IO.SYS" --dos "$dos/DOS/MSDOS.SYS" \
-    "$dos/CMD/COMMAND/COMMAND.COM" "$work/CONFIG.SYS" "$work/AUTOEXEC.BAT" \
+    --os "${W16_DOS:-tddos}" \
+    "$work/CONFIG.SYS" "$work/AUTOEXEC.BAT" \
     "$root/build/dos/POWEROFF.COM" "$root/build/dos/TK96.EXE" "$out/w32f/W32FW.EXE" \
     ${GDBTRACE_FILES:-} \
     "$work/WINDOWS=WINDOWS" 2>&1 | grep -v '^$' || true

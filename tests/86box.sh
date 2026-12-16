@@ -37,7 +37,7 @@ dos=$root/build/msdos/src
 ref=$root/.tools/ref/win31/cdrive
 [ $# -ge 1 ] || { sed -n '2,/^set -eu/p' "$0" | sed '$d'; exit 2; }
 command -v 86Box >/dev/null || { echo "86box.sh: 86Box is not installed" >&2; exit 2; }
-[ -f "$dos/BIOS/IO.SYS" ] || { echo "86box.sh: MS-DOS 4.00 not built (make msdos)" >&2; exit 2; }
+[ "${W16_DOS:-tddos}" != tddos ] || [ -f "$dos/BIOS/IO.SYS" ] || { echo "86box.sh: MS-DOS 4.00 not built (make msdos)" >&2; exit 2; }
 [ -f "$ref/WINDOWS/WIN.COM" ] || { echo "86box.sh: no reference install at $ref" >&2; exit 2; }
 [ -f "$root/build/hdd/MBR.BIN" ] || make -C "$root" build/hdd/MBR.BIN >/dev/null
 prog=$1; shift
@@ -57,8 +57,8 @@ printf '@ECHO OFF\r\nPATH C:\\WINDOWS\r\nCD \\WINDOWS\r\nWIN %s\r\nCD \\\r\nECHO
     "${B86_MODE:-/S}" > "$work/AUTOEXEC.BAT"
 img=$work/vm/hdd.img
 python3 "$root/tools/mkhdd.py" "$img" --mbr "$root/build/hdd/MBR.BIN" \
-    --boot "$dos/BOOT/MSBOOT.BIN" --io "$dos/BIOS/IO.SYS" --dos "$dos/DOS/MSDOS.SYS" \
-    "$dos/CMD/COMMAND/COMMAND.COM" "$work/CONFIG.SYS" "$work/AUTOEXEC.BAT" \
+    --os "${W16_DOS:-tddos}" \
+    "$work/CONFIG.SYS" "$work/AUTOEXEC.BAT" \
     "$work/WINDOWS=WINDOWS" "$prog" "$@" 2>&1 | grep -v '^$' || true
 
 # 86Box: one IDE disk (130 cylinders, 16 heads, 63 sectors: mkhdd.py's

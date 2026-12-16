@@ -171,7 +171,7 @@ fi
 # black DOS box).
 if [ -n "${INPUTRUN_HDD:-}" ]; then
     dos=$root/build/msdos/src
-    [ -f "$dos/BIOS/IO.SYS" ] || { echo "MS-DOS 4.00 not built (make msdos)" >&2; exit 2; }
+    [ "${W16_DOS:-tddos}" != tddos ] || [ -f "$dos/BIOS/IO.SYS" ] || { echo "MS-DOS 4.00 not built (make msdos)" >&2; exit 2; }
     [ -f "$root/build/hdd/MBR.BIN" ] || { echo "no build/hdd/MBR.BIN (make dos)" >&2; exit 2; }
     printf 'DEVICE=C:\\%s\\HIMEM.SYS\r\nFILES=40\r\nBUFFERS=20\r\n' "$wdir" > "$work/c/CONFIG.SYS"
     { printf '@ECHO OFF\r\nPATH C:\\%s;C:\\\r\n' "$wdir"
@@ -181,8 +181,8 @@ if [ -n "${INPUTRUN_HDD:-}" ]; then
     set --
     for f in "$work/c"/*; do set -- "$@" "$f=$(basename "$f")"; done
     python3 "$root/tools/mkhdd.py" "$work/hdd.img" --mbr "$root/build/hdd/MBR.BIN" \
-        --boot "$dos/BOOT/MSBOOT.BIN" --io "$dos/BIOS/IO.SYS" --dos "$dos/DOS/MSDOS.SYS" \
-        "$dos/CMD/COMMAND/COMMAND.COM" "$@" > "$work/mkhdd.log" 2>&1 || { cat "$work/mkhdd.log" >&2; exit 2; }
+        --os "${W16_DOS:-tddos}" \
+        "$@" > "$work/mkhdd.log" 2>&1 || { cat "$work/mkhdd.log" >&2; exit 2; }
     sed -i '/^\[autoexec\]/,$d' "$work/dosbox.conf"
     # DOSBox-X (dropin.sh -p CPU) as tests/w386run.sh; DOSBox 0.74 booted
     # it to "Disk read error" (w16's MBR reading the boot sector)

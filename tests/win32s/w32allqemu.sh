@@ -22,7 +22,7 @@ dos=$root/build/msdos/src
 out=$1; shift
 [ -f "$ref/WINDOWS/SYSTEM/W32SYS.DLL" ] ||
     { echo "skip: no Win32s reference install at $ref (W16_WIN32S_REF)"; exit 0; }
-[ -f "$dos/BIOS/IO.SYS" ] || { echo "w32allqemu.sh: MS-DOS 4.00 not built (make msdos)" >&2; exit 2; }
+[ "${W16_DOS:-tddos}" != tddos ] || [ -f "$dos/BIOS/IO.SYS" ] || { echo "w32allqemu.sh: MS-DOS 4.00 not built (make msdos)" >&2; exit 2; }
 for f in build/hdd/MBR.BIN build/dos/POWEROFF.COM; do
     [ -f "$root/$f" ] || make -C "$root" "$f" >/dev/null
 done
@@ -80,8 +80,8 @@ while [ $try -lt "${W32ALL_TRIES:-40}" ]; do
     cp "$log" "$out/W32ALL.LOG"
     rm -f "$img"
     python3 "$root/tools/mkhdd.py" "$img" --mbr "$root/build/hdd/MBR.BIN" \
-        --boot "$dos/BOOT/MSBOOT.BIN" --io "$dos/BIOS/IO.SYS" --dos "$dos/DOS/MSDOS.SYS" \
-        "$dos/CMD/COMMAND/COMMAND.COM" "$base/CONFIG.SYS" "$base/AUTOEXEC.BAT" \
+        --os "${W16_DOS:-tddos}" \
+        "$base/CONFIG.SYS" "$base/AUTOEXEC.BAT" \
         "$ref/WINDOWS/HIMEM.SYS" "$root/build/dos/POWEROFF.COM" \
         "$out/W32ALL.EXE" "$out/W32ALL.LOG" "$base/$wdir=$wdir" > "$out/mkhdd$try.txt" 2>&1
     ser=none

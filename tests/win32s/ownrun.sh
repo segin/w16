@@ -11,7 +11,7 @@
 #   usage: tests/win32s/ownrun.sh OUTDIR PROGRAM.EXE [ARGS] [-- FILE...]
 # OWNRUN_NET=1 (a network card: see below), OWNRUN_SECS (default 120), OWNRUN_SYSINI="SEC:KEY=VAL ..." (SYSTEM.INI),
 # OWNRUN_OLE2=1 (Microsoft's 16-bit OLE 2 from the reference install),
-# OWNRUN_SHARE=1 (TD-DOS's SHARE loaded first: OLE 2's compound files),
+# OWNRUN_SHARE=1 (the DOS's SHARE loaded first: OLE 2's compound files),
 # OWNRUN_REF=1 (the Win32s reference install instead; OWNRUN_W16FONTS=1:
 # with w16's fonts), OWNRUN_WININI (WIN.INI), OWNRUN_KEYS="SECS:KEY,KEY ..." (keys sent then,
 # QEMU's sendkey names), QEMU_ACCEL/QEMU_CPU (default kvm/host).
@@ -107,16 +107,19 @@ if [ -n "${OWNRUN_NET:-}" ]; then
 fi
 share= sharef=
 if [ -n "${OWNRUN_SHARE:-}" ]; then
-    sharef=$dos/CMD/SHARE/SHARE.EXE
-    [ -f "$sharef" ] || { echo "no $sharef (make msdos)"; exit 2; }
-    share='C:\SHARE.EXE\r\n'
+    if [ "${W16_DOS:-tddos}" = tddos ]; then
+        sharef=$dos/CMD/SHARE/SHARE.EXE share='C:\SHARE.EXE\r\n'
+    else
+        sharef=${W16_FREEDOS:-$root/.tools/freedos/bin}/SHARE.COM share='C:\SHARE.COM\r\n'
+    fi
+    [ -f "$sharef" ] || { echo "no $sharef (make msdos, tools/freedos-fetch.sh)"; exit 2; }
 fi
 printf "@ECHO OFF\r\n$share$net"'PATH C:\\%s\r\nCD \\%s\r\nWIN /3\r\nCD \\\r\nC:\\POWEROFF.COM\r\n' "$wd" "$wd" > "$base/AUTOEXEC.BAT"
 img=$out/hdd.img
 rm -f "$img"
 python3 "$root/tools/mkhdd.py" "$img" --mbr "$root/build/hdd/MBR.BIN" \
-    --boot "$dos/BOOT/MSBOOT.BIN" --io "$dos/BIOS/IO.SYS" --dos "$dos/DOS/MSDOS.SYS" \
-    "$dos/CMD/COMMAND/COMMAND.COM" "$base/CONFIG.SYS" "$base/AUTOEXEC.BAT" \
+    --os "${W16_DOS:-tddos}" \
+    "$base/CONFIG.SYS" "$base/AUTOEXEC.BAT" \
     "$root/build/dos/POWEROFF.COM" "$xms" $sharef "$prog" "$base/$wd=$wd" "$@" > "$out/mkhdd.txt" 2>&1
 accel=${QEMU_ACCEL:-} cpu=${QEMU_CPU:-}
 if [ -z "$accel" ]; then

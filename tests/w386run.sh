@@ -18,7 +18,7 @@ unset DISPLAY WAYLAND_DISPLAY
 root=$(cd "$(dirname "$0")/.." && pwd)
 dos=$root/build/msdos/src
 win=$root/.tools/ref/w386/cdrive/WIN386
-[ -f "$dos/BIOS/IO.SYS" ] || { echo "MS-DOS 4.00 not built (make msdos)" >&2; exit 2; }
+[ "${W16_DOS:-tddos}" != tddos ] || [ -f "$dos/BIOS/IO.SYS" ] || { echo "MS-DOS 4.00 not built (make msdos)" >&2; exit 2; }
 [ -f "$win/WIN386.EXE" ] || { echo "Windows/386 not installed (tests/w386setup.sh)" >&2; exit 2; }
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 prog=$1; shift
@@ -27,8 +27,8 @@ printf 'FILES=30\r\nBUFFERS=20\r\n' > "$work/CONFIG.SYS"
 printf '@ECHO OFF\r\nPATH C:\;C:\\WIN386\r\nCD \\WIN386\r\nWIN386 C:\\%s\r\nC:\\POWEROFF.COM\r\n' "$name" \
     > "$work/AUTOEXEC.BAT"
 python3 "$root/tools/mkhdd.py" "$work/hdd.img" --mbr "$root/build/hdd/MBR.BIN" \
-    --boot "$dos/BOOT/MSBOOT.BIN" --io "$dos/BIOS/IO.SYS" --dos "$dos/DOS/MSDOS.SYS" \
-    "$dos/CMD/COMMAND/COMMAND.COM" "$work/CONFIG.SYS" "$work/AUTOEXEC.BAT" \
+    --os "${W16_DOS:-tddos}" \
+    "$work/CONFIG.SYS" "$work/AUTOEXEC.BAT" \
     "$root/build/dos/POWEROFF.COM" "$win=WIN386" "$prog" "$@" 2>&1 | grep -v '^$' || true
 cat > "$work/dosbox.conf" <<CONF
 [sdl]

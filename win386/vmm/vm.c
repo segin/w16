@@ -1644,7 +1644,11 @@ int vm_service(u32 svc, struct svcregs *s)
     }
     case 0x00A7: {                      /* _Allocate_Device_CB_Area(size, flags): C, EAX the offset */
         u32 *args = (u32 *)(s + 1) + 1, n = (args[0] + 3) & ~3u;
-        if (args[0] > VM_CB_SIZE || n > VM_CB_SIZE - cb_next) { s->eax = 0; return 1; }
+        if (args[0] > VM_CB_SIZE || n > VM_CB_SIZE - cb_next) {
+            trace("VMM: _Allocate_Device_CB_Area %x bytes: %x of %x used\n", args[0], cb_next, VM_CB_SIZE);
+            s->eax = 0;
+            return 1;
+        }
         s->eax = cb_next;
         cb_next += n;
         return 1;

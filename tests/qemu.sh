@@ -31,7 +31,7 @@ dos=$root/build/msdos/src
 ref=$root/.tools/ref/win31/cdrive
 [ $# -ge 1 ] || { sed -n '2,/^set -eu/p' "$0" | sed '$d'; exit 2; }
 command -v qemu-system-i386 >/dev/null || { echo "qemu.sh: qemu-system-i386 is not installed" >&2; exit 2; }
-[ -f "$dos/BIOS/IO.SYS" ] || { echo "qemu.sh: MS-DOS 4.00 not built (make msdos)" >&2; exit 2; }
+[ "${W16_DOS:-tddos}" != tddos ] || [ -f "$dos/BIOS/IO.SYS" ] || { echo "qemu.sh: MS-DOS 4.00 not built (make msdos)" >&2; exit 2; }
 [ -f "$ref/WINDOWS/HIMEM.SYS" ] || { echo "qemu.sh: no reference install at $ref" >&2; exit 2; }
 for f in build/hdd/MBR.BIN build/dos/POWEROFF.COM; do
     [ -f "$root/$f" ] || make -C "$root" "$f" >/dev/null
@@ -54,8 +54,8 @@ printf '@ECHO OFF\r\nPATH C:\\%s\r\nCD \\%s\r\nWIN %s\r\nCD \\\r\nECHO WINEXIT> 
     "$wdir" "$wdir" "${QEMU_MODE:-/3}" > "$work/AUTOEXEC.BAT"
 img=$work/hdd.img
 python3 "$root/tools/mkhdd.py" "$img" --mbr "$root/build/hdd/MBR.BIN" \
-    --boot "$dos/BOOT/MSBOOT.BIN" --io "$dos/BIOS/IO.SYS" --dos "$dos/DOS/MSDOS.SYS" \
-    "$dos/CMD/COMMAND/COMMAND.COM" "$work/CONFIG.SYS" "$work/AUTOEXEC.BAT" \
+    --os "${W16_DOS:-tddos}" \
+    "$work/CONFIG.SYS" "$work/AUTOEXEC.BAT" \
     "$ref/WINDOWS/HIMEM.SYS" "$root/build/dos/POWEROFF.COM" \
     "$work/$wdir=$wdir" "$prog" "$@" 2>&1 | grep -v '^$' || true
 

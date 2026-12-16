@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """qemubox.py - drive a Windows session on QEMU's PC with an input script.
 
-A hard disk image booting MS-DOS 4.00 (tools/mkhdd.py: the MS-DOS build
-of tools/msdos-build.sh), an XMS driver in CONFIG.SYS, and AUTOEXEC.BAT
+A hard disk image booting TD-DOS (tools/mkhdd.py: the MS-DOS 4.00 build
+of tools/msdos-build.sh; W16_DOS=freedos: FreeDOS), an XMS driver in CONFIG.SYS, and AUTOEXEC.BAT
 running WIN; QEMU headless (-display none), its keyboard driven through
 QMP (send-key) and its screen captured by QMP's screendump.
 
@@ -14,7 +14,8 @@ usage: qemubox.py -o OUTDIR [options] SCRIPT
              sector 63) as it is; -T, -x, -i, -f leave it alone
   -m MB      memory (default 64)      -c CPU   -cpu model (default qemu32)
   -a ACCEL   kvm or tcg (default kvm when /dev/kvm opens)
-  -x XMS     the XMS driver (default the reference install's HIMEM.SYS)
+  -x XMS     the XMS driver (default HIMEMX on FreeDOS, else the
+             reference install's HIMEM.SYS)
   -w ARGS    WIN's arguments (default /3)
   -i [FILE:]SEC:KEY=VALUE  a setting in SYSTEM.INI, or in FILE of the
              Windows directory (WIN.INI:...) (repeatable)
@@ -175,7 +176,13 @@ def mkimage(a, work):
             ini = os.path.join(work, wdir, 'SYSTEM.INI')
         subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests/scripts/iniset.py'),
                         ini, spec], check=True)
-    xms = a.xms or os.path.join(REF, 'WINDOWS/HIMEM.SYS')
+    # (FreeDOS: HIMEMX; Microsoft's HIMEM.SYS 3.07 crashes under its
+    # kernel 2046 whatever its A20 options, before COMMAND.COM runs)
+    himemx = os.path.join(ROOT, '.tools/himemx/HIMEMX.EXE')
+    if (os.environ.get('W16_DOS') or 'tddos') == 'freedos' and os.path.exists(himemx):
+        xms = a.xms or himemx
+    else:
+        xms = a.xms or os.path.join(REF, 'WINDOWS/HIMEM.SYS')
     xname = os.path.basename(xms).upper()
     with open(os.path.join(work, 'CONFIG.SYS'), 'wb') as f:
         f.write(('FILES=40\r\nBUFFERS=20\r\nDEVICE=C:\\%s\r\n' % xname).encode())
@@ -185,10 +192,7 @@ def mkimage(a, work):
                  % (wdir, wdir, a.win)).encode())
     subprocess.run([sys.executable, os.path.join(ROOT, 'tools/mkhdd.py'), img,
                     '--mbr', os.path.join(ROOT, 'build/hdd/MBR.BIN'),
-                    '--boot', os.path.join(DOS, 'BOOT/MSBOOT.BIN'),
-                    '--io', os.path.join(DOS, 'BIOS/IO.SYS'),
-                    '--dos', os.path.join(DOS, 'DOS/MSDOS.SYS'),
-                    os.path.join(DOS, 'CMD/COMMAND/COMMAND.COM'),
+                    '--os', os.environ.get('W16_DOS') or 'tddos',
                     os.path.join(work, 'CONFIG.SYS'), os.path.join(work, 'AUTOEXEC.BAT'),
                     '%s=%s' % (xms, xname), os.path.join(ROOT, 'build/dos/POWEROFF.COM'),
                     '%s=%s' % (os.path.join(work, wdir), wdir)] + root_files, check=True,
