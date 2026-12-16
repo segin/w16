@@ -90,6 +90,7 @@ typedef struct taskx {
     u16 hprev;
     u16 handles;                /* SetHandleCount's count (0: 20) */
     u8 box_up;                  /* fault.c: its Application Error box is up */
+    u8 inited;                  /* its InitTask has run */
 } taskx;
 
 static taskx FAR *tx_first;
@@ -1012,6 +1013,7 @@ u16 task_create(module FAR *m, u16 dg_sel, u16 dg_hnd, u16 hprev,
     x->heap_size = h->heap_size;
     x->sp = sp;
     x->hprev = hprev;
+    x->inited = 0;
     x->next = tx_first;
     tx_first = x;
 
@@ -1318,6 +1320,14 @@ ended:
  *      made in the last CX bytes of DGROUP (as LocalInit(DS, 0, CX));
  *      pHeap goes to instance word 06h. Then the implicit DLLs loaded for
  *      this task are initialised, one after the other on its stack.
+ * A second call from a task whose InitTask has run returns AX = 0
+ * (observed on Windows 3.1: tests/apps/llp.c, [LLP] inittask=1). DLLs
+ * built with a start-up shared with programs call it in their
+ * initialisation and take their DLL path when it fails: Photoshop
+ * 4.0.1's PSUT16.DLL, loaded by its Universal Thunk; w16 answered as for
+ * a new task (over the DLL's instance words and the task's command line)
+ * and the DLL took its program path, ending the task with "no main
+ * procedure". UNVERIFIED: the other registers on that answer (kept here).
  * UNVERIFIED: InitTask's result when the heap cannot be made; what
  * happens when a DLL's initialisation fails (Pietrek: the task ends with
  * exit code F0h, done here).
@@ -1330,10 +1340,11 @@ void __cdecl inittask_c(regs16 FAR *r)
     u8 FAR *psp = MK_FP(pdb, 0);
     u16 sp, top, cmd, end, lib;
 
-    if (!x) {
+    if (!x || x->inited) {
         r->ax = 0;
         return;
     }
+    x->inited = 1;
     sp = x->sp;
     top = sp > x->stack_size ? sp - x->stack_size + STACK_SLOP : 0;
     inst[5] = top;              /* 0Ah: stack top (lowest address) */
