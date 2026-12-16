@@ -156,6 +156,17 @@ struct w386_info {
     w_u32 bd_rm_flags;
     /* DOS's OEM number (INT 21h AH=30h: BH), Get_Machine_Info's BH */
     w_u32 dos_oem;
+    /* for the VMM's start-up information services (the VMM services
+       spec, B5h-BAh): WIN386.EXE's directory and SYSTEM.INI's, each with
+       its trailing backslash (linear, NUL ended); the loader's
+       environment segment (PSP:2Ch); INT 21h's and 2Fh's vectors as
+       Windows found them (seg:off) */
+    w_u32 exec_dir_lin;
+    w_u32 cfg_dir_lin;
+    w_u16 env_seg;
+    w_u16 pad_env;
+    w_u32 dos_int21;
+    w_u32 dos_int2f;
 };
 #pragma pack()
 

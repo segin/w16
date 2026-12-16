@@ -965,6 +965,8 @@ void vxd_init(void)
     vpicd->cur_vm = link_cur_vm;
     vpicd->wake = link_wake;
     vpicd->can_deliver = vmm_can_deliver;
+    vpicd->log = link_log;
+    vpicd->trace = info->trace;
     vpicd->sys_vm = (u32)sys_cb;
     vpicd->rm_base1 = info->pic1_base;
     vpicd->rm_base2 = info->pic2_base;
@@ -1505,6 +1507,8 @@ static u32 cpu_has_ac(void);
     "pushfd" "pop eax" "popfd" "xor eax, ecx" "and eax, 40000h" \
     value [eax] modify [eax ecx];
 
+static int lc(int c);
+
 static int reent_service(u32 svc, struct svcregs *s)
 {
     switch (svc) {
@@ -1557,6 +1561,40 @@ static int reent_service(u32 svc, struct svcregs *s)
         s->edx = *(u16 *)0x410;
         return 1;
     }
+    case 0xB5: {                        /* Get_Environment_String: ESI the name -> EDX the value */
+        /* (the VMM services spec: the DOS environment WIN386 started
+           with, CF when the name is not there; names compared without
+           case, as DOS keeps them upper case) */
+        const char *e = info->env_seg ? (const char *)((u32)info->env_seg << 4) : 0;
+        const char *n = (const char *)s->esi;
+        while (e && *e) {
+            u32 k = 0;
+            while (n[k] && e[k] && e[k] != '=' && lc(n[k]) == lc(e[k])) k++;
+            if (!n[k] && e[k] == '=') { s->edx = (u32)(e + k + 1); return 1; }
+            while (*e) e++;
+            e++;
+        }
+        s->eflags |= EFL_CF;
+        return 1;
+    }
+    case 0xB6:                          /* Get_Exec_Path: EDX WIN386.EXE's directory, ECX its length */
+    case 0xB7: {                        /* Get_Config_Directory: EDX SYSTEM.INI's directory, ECX */
+        /* (the VMM services spec; each with its trailing backslash) */
+        const char *d = (const char *)(svc == 0xB6 ? info->exec_dir_lin : info->cfg_dir_lin);
+        u32 k = 0;
+        if (!d) { s->eflags |= EFL_CF; return 1; }
+        while (d[k]) k++;
+        s->edx = (u32)d;
+        s->ecx = k;
+        return 1;
+    }
+    case 0xB9:                          /* Get_PSP_Segment: EAX the loader's PSP */
+        s->eax = info->psp;
+        return 1;
+    case 0xBA:                          /* Get_DOS_Vectors: EAX INT 21h's, EBX INT 2Fh's, as Windows found them */
+        s->eax = info->dos_int21;
+        s->ebx = info->dos_int2f;
+        return 1;
     case 0xBF:                          /* Fatal_Memory_Error */
         fatal("There is not enough memory to run Windows in 386 enhanced mode.\n");
         return 1;

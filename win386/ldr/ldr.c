@@ -47,7 +47,7 @@ static struct w386_info info;
 static char refstk[W386_REFSTK_SIZE + 16]; /* V86 stack for interrupts reflected from PM */
 static unsigned char pmbp[456];      /* PMBP_COUNT (win386/vmm/vmm.h) */
 static char xbuf[16384 + 16];       /* DOS calls from PM copy through this */     /* PM breakpoints: HLT (F4h), privileged at ring 3 */
-static char ownpath[128], sysdir[128], inipath[128], krnlpath[128];
+static char ownpath[128], sysdir[128], inipath[128], krnlpath[128], cfgdir[128];
 static unsigned xms_handle;
 static unsigned xms_more[16];       /* blocks that continue it (main) */
 static unsigned xms_nmore;
@@ -193,6 +193,33 @@ static int ini_w16_zero(const char *key)
                 q++;
                 while (*q == ' ' || *q == '\t') q++;
                 zero = *q == '0';
+            }
+        }
+        while (*q && *q != '\n') q++;
+        if (*q) q++;
+    }
+    return zero;
+}
+
+/* Is [w16] key= in SYSTEM.INI, with a value that starts with 1? (w16's
+ * stock-behaviour switches: docs/w16-settings.md) */
+static int ini_w16_one(const char *key)
+{
+    char __far *q = ini;
+    unsigned n = strlen(key);
+    int inw16 = 0, zero = 0;
+
+    while (q && *q) {
+        while (*q == ' ' || *q == '\t') q++;
+        if (*q == '[')
+            inw16 = !_fmemicmp(q, "[w16]", 5);
+        else if (inw16 && !_fmemicmp(q, key, n)) {
+            q += n;
+            while (*q == ' ' || *q == '\t') q++;
+            if (*q == '=') {
+                q++;
+                while (*q == ' ' || *q == '\t') q++;
+                zero = *q == '1';
             }
         }
         while (*q && *q != '\n') q++;
@@ -428,6 +455,10 @@ static unsigned long img_next;
  * tables) at img_next with its fixups applied. *entry gets the linear
  * address of the LE entry point (the VMM's), *ddb that of entry 1 (a VxD's
  * DDB: its only export). Returns 0 on error. */
+/* the line of load_le's check that refused the last module (shown under
+   "Cannot find a device file" with [w16] vmmtrace=1) */
+static unsigned le_fail;
+
 static int load_le(int h, unsigned long leoff, unsigned long lesize,
                    unsigned long *entry, unsigned long *ddb)
 {
@@ -437,11 +468,11 @@ static int load_le(int h, unsigned long leoff, unsigned long lesize,
     struct le_obj __far *obj;
     unsigned long o, k;
 
-    if (lesize > 65000UL || lesize < 0xB0) return 0;
+    if (lesize > 65000UL || lesize < 0xB0) { le_fail = __LINE__; return 0; }
     ldr = _fmalloc((unsigned)lesize + 16);
-    if (!ldr) return 0;
-    if (!readat(h, leoff, ldr, (unsigned)lesize)) goto bad;
-    if (ldr[0] != 'L' || ldr[1] != 'E') goto bad;
+    if (!ldr) { le_fail = __LINE__; return 0; }
+    if (!readat(h, leoff, ldr, (unsigned)lesize)) { le_fail = __LINE__; goto bad; }
+    if (ldr[0] != 'L' || ldr[1] != 'E') { le_fail = __LINE__; goto bad; }
     npages = ld32(ldr + 0x14);
     pagesize = ld32(ldr + 0x28);
     lastpage = ld32(ldr + 0x2C);
@@ -452,11 +483,11 @@ static int load_le(int h, unsigned long leoff, unsigned long lesize,
     fpt = ld32(ldr + 0x68);
     frt = ld32(ldr + 0x6C);
     datapages = ld32(ldr + 0x80);
-    if (pagesize != PAGE || !nobj || nobj > 8) goto bad;
+    if (pagesize != PAGE || !nobj || nobj > 8) { le_fail = __LINE__; goto bad; }
     /* the tables inside what was read (a damaged file is refused) */
     if (objtab > lesize || nobj * sizeof(struct le_obj) > lesize - objtab
         || objmap > lesize || fpt > lesize || frt > lesize || et > lesize
-        || (npages + 1) * 4 > lesize - fpt) goto bad;
+        || (npages + 1) * 4 > lesize - fpt) { le_fail = __LINE__; goto bad; }
     obj = (struct le_obj __far *)(ldr + objtab);
     /* place the objects one after another, page aligned */
     total = 0;
@@ -464,7 +495,7 @@ static int load_le(int h, unsigned long leoff, unsigned long lesize,
         objoff[o] = img_next + total;
         total += (obj[o].vsize + PAGE - 1) & ~(PAGE - 1);
     }
-    if (img_next + total + 64 * PAGE > info.xms_size) goto bad;
+    if (img_next + total + 64 * PAGE > info.xms_size) { le_fail = __LINE__; goto bad; }
     if (entry && ld32(ldr + 0x18) >= 1 && ld32(ldr + 0x18) <= nobj)
         *entry = W386_VMM_LIN + objoff[ld32(ldr + 0x18) - 1] + ld32(ldr + 0x1C);
     if (ddb) {
@@ -480,7 +511,7 @@ static int load_le(int h, unsigned long leoff, unsigned long lesize,
             if (o >= 1 && o <= nobj) *ddb = W386_VMM_LIN + objoff[o - 1] + ld32(ldr + e + 5);
             break;
         }
-        if (!*ddb) goto bad;
+        if (!*ddb) { le_fail = __LINE__; goto bad; }
     }
     for (o = 0; o < nobj; o++) {
         for (k = 0; k * PAGE < obj[o].vsize; k++) {
@@ -491,15 +522,15 @@ static int load_le(int h, unsigned long leoff, unsigned long lesize,
                 /* (an object with pages names its first map entry, 1 on;
                  * a last page of 0 bytes is a whole one: an outside
                  * audit's L1) */
-                if (!obj[o].pmidx) goto bad;
+                if (!obj[o].pmidx) { le_fail = __LINE__; goto bad; }
                 lp = obj[o].pmidx - 1 + k;
                 pm = ldr + objmap + lp * 4;
-                if (lp * 4 + 4 > lesize - objmap) goto bad;
+                if (lp * 4 + 4 > lesize - objmap) { le_fail = __LINE__; goto bad; }
                 pg = ((unsigned long)pm[0] << 16) | ((unsigned long)pm[1] << 8) | pm[2];
-                if (pg > npages) goto bad;
+                if (pg > npages) { le_fail = __LINE__; goto bad; }
                 if (pg && pm[3] == 0) {
                     unsigned len = (unsigned)(pg == npages && lastpage && lastpage < PAGE ? lastpage : PAGE);
-                    if (!readat(h, datapages + (pg - 1) * PAGE, page, len)) goto bad;
+                    if (!readat(h, datapages + (pg - 1) * PAGE, page, len)) { le_fail = __LINE__; goto bad; }
                 }
             }
             if (pg) {
@@ -507,11 +538,15 @@ static int load_le(int h, unsigned long leoff, unsigned long lesize,
                  * logical page (the object's map entry), as the LE format
                  * has it, not by the page's place in the file (the same
                  * in every VxD seen so far) */
-                if (lp + 1 > npages) goto bad;
-                start = ld32(ldr + fpt + lp * 4);
-                end = ld32(ldr + fpt + (lp + 1) * 4);
+                /* (a map entry past the module's page count: Windows for
+                   Workgroups 3.11's VREDIR.386, which its WIN386 loads;
+                   the file page's own index then) */
+                unsigned long fi = lp + 1 > npages ? pg - 1 : lp;
+                if (fi + 1 > npages) { le_fail = __LINE__; goto bad; }
+                start = ld32(ldr + fpt + fi * 4);
+                end = ld32(ldr + fpt + (fi + 1) * 4);
                 j = frt + start;
-                if (start > end || end > lesize - frt) goto bad;
+                if (start > end || end > lesize - frt) { le_fail = __LINE__; goto bad; }
                 while (j < frt + end) {
                     /* a record: source type, flags, the source offset
                      * (with a source list: a count, the offsets after the
@@ -521,26 +556,26 @@ static int load_le(int h, unsigned long leoff, unsigned long lesize,
                     long so;
                     /* (j < lesize: a record's fixed part, 11 bytes at
                      * most, stays inside the 16 bytes read past it) */
-                    if ((flg & 3) != 0) goto bad;                     /* imports: none in a VxD */
+                    if ((flg & 3) != 0) { le_fail = __LINE__; goto bad; }                     /* imports: none in a VxD */
                     if (src & 0x20) { cnt = ldr[j + 2]; j += 3; } else { cnt = 1; j += 2; }
                     so = (src & 0x20) ? 0 : (int)ld16(ldr + j);
                     if (!(src & 0x20)) j += 2;
                     if (flg & 0x40) { tobj = ld16(ldr + j); j += 2; } else tobj = ldr[j++];
                     if (flg & 0x10) { toff = ld32(ldr + j); j += 4; } else { toff = ld16(ldr + j); j += 2; }
-                    if (!tobj || tobj > nobj) goto bad;
+                    if (!tobj || tobj > nobj) { le_fail = __LINE__; goto bad; }
                     tgt = W386_VMM_LIN + objoff[tobj - 1] + toff;
-                    if ((src & 0x20) && j + cnt * 2 > lesize) goto bad;
+                    if ((src & 0x20) && j + cnt * 2 > lesize) { le_fail = __LINE__; goto bad; }
                     for (c = 0; c < cnt; c++) {
                         if (src & 0x20) { so = (int)ld16(ldr + j); j += 2; }
                         switch (src & 0x0F) {
                         case 0x07:  patch32(so, tgt); break;
                         case 0x08:  patch32(so, tgt - (W386_VMM_LIN + objoff[o] + k * PAGE + so + 4)); break;
-                        default:    goto bad;
+                        default:    { le_fail = __LINE__; goto bad; }
                         }
                     }
                 }
             }
-            if (!xms_move_to(objoff[o] + k * PAGE, page, PAGE)) goto bad;
+            if (!xms_move_to(objoff[o] + k * PAGE, page, PAGE)) { le_fail = __LINE__; goto bad; }
         }
     }
     img_next += total;
@@ -605,10 +640,17 @@ static const char *const builtin[] = {
     "vnetbios", "dosnet", "ebios", "vddvga", "vtd",
     "v86mmgr", "pageswap", "dosmgr",
     "wshell", "blockdev", "pagefile", "vfd", "parity", "biosxlat", "vcd",
-    "vmcpd", "combuff", "cdpscsi", "int13", "wdctrl", "qemmfix", 0
+    "vmcpd", "combuff", "cdpscsi", "int13", "wdctrl", "qemmfix",
+    /* (Windows for Workgroups 3.11's own: its SYSTEM.INI names them) */
+    "vpd", "vwc", "netbeui", 0
 };
+/* the [386Enh] keys devices are named in: Windows 3.1's loader reads
+   DEVICE, DISPLAY, MOUSE, KEYBOARD, NETWORK, EBIOS, FASTDISK, TRANSPORT,
+   NETCARD and SECONDNET; Windows for Workgroups 3.11's Network Setup puts
+   NDIS and Windows Sockets in NETMISC too */
 static const char *const devkeys[] = {
-    "device", "mouse", "display", "keyboard", "network", "ebios", 0
+    "device", "mouse", "display", "keyboard", "network", "ebios", "fastdisk", "transport", "netcard",
+    "secondnet", "netmisc", 0
 };
 #define MAXNAME 80
 static char done_names[2048];       /* the names handled, each NUL ended */
@@ -629,6 +671,17 @@ static void device_missing(const char *name)
     out("Cannot find a device file that may be needed to run w16 in\r\n"
         "386 enhanced mode.\r\n\r\nYou need to run the Setup program again.\r\n");
     out(name);
+    if (le_fail && ini_w16_one("vmmtrace")) {
+        /* (w16's own: which of the loader's checks refused it) */
+        char t[8];
+        unsigned v = le_fail, k = sizeof t - 1;
+        t[k] = 0;
+        do { t[--k] = (char)('0' + v % 10); v /= 10; } while (v && k);
+        out("\r\n(w16: refused at ldr.c line ");
+        out(t + k);
+        out(")");
+    }
+    le_fail = 0;
     out("\r\nPress a key to continue\r\n");
     wait_key();
 }
@@ -1161,6 +1214,23 @@ int main(int argc, char **argv)
         intdos(&r, &r);
         major = r.h.al;
         info.dos_oem = r.h.bh;
+        {
+            /* the start-up information services' (Get_Exec_Path,
+               Get_Config_Directory, Get_Environment_String,
+               Get_DOS_Vectors) */
+            char *q;
+            void (__interrupt __far *v)();
+            strcpy(cfgdir, inipath);
+            q = strrchr(cfgdir, '\\');
+            if (q) q[1] = 0; else cfgdir[0] = 0;
+            info.exec_dir_lin = ((unsigned long)FP_SEG((char __far *)sysdir) << 4) + FP_OFF((char __far *)sysdir);
+            info.cfg_dir_lin = ((unsigned long)FP_SEG((char __far *)cfgdir) << 4) + FP_OFF((char __far *)cfgdir);
+            info.env_seg = *(unsigned __far *)MK_FP(_psp, 0x2C);
+            v = _dos_getvect(0x21);
+            info.dos_int21 = ((unsigned long)FP_SEG(v) << 16) | FP_OFF(v);
+            v = _dos_getvect(0x2F);
+            info.dos_int2f = ((unsigned long)FP_SEG(v) << 16) | FP_OFF(v);
+        }
         r.h.ah = 0x52;
         sr.es = 0;
         intdosx(&r, &r, &sr);

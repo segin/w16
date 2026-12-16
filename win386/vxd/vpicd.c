@@ -442,6 +442,25 @@ static void hw_int(vu32 irq)
             return;
         }
     }
+    if (vpicd_link.trace && vpicd_link.log) {
+        /* (the first eight of each IRQ, then every thousandth: which
+           interrupt floods a VM) */
+        static vu32 count[16];
+        vu32 n = ++count[irq & 15];
+        if (n <= 8 || n % 1000 == 0) {
+            char t[48], *p = t;
+            const char *h = "0123456789ABCDEF";
+            const char *m = "VPICD: IRQ ";
+            while (*m) *p++ = *m++;
+            *p++ = h[irq & 15];
+            *p++ = ' ';
+            *p++ = v ? 'v' : '-';           /* a device's (virtualised) or the default */
+            *p++ = ' ';
+            *p++ = h[(n >> 12) & 15]; *p++ = h[(n >> 8) & 15]; *p++ = h[(n >> 4) & 15]; *p++ = h[n & 15];
+            *p = 0;
+            vpicd_link.log(t);
+        }
+    }
     /* ended on the 8259 now, masked until VPICD_Phys_EOI */
     phys_isr |= 1u << irq;
     phys_update();

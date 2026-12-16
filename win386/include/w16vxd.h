@@ -114,6 +114,11 @@ struct vpicd_link {
      * mask, in service, devices' requests, VPICD's own requests; the
      * IRQs physically in service; IRETs waited for) */
     void (*state)(vu32 vm, vu32 *out);
+    /* the VMM's: a line to its trace, and [w16] vmmtrace (VPICD then
+       traces hardware interrupts: the first of each IRQ, then every
+       thousandth) */
+    void (*log)(const char *s);
+    vu32 trace;
 };
 
 /* The VMM and w16's REBOOT: the DDB's reference data points at a struct
