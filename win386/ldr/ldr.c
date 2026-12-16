@@ -713,6 +713,8 @@ struct rmframe {                    /* ldrasm.asm's rm_svc: the caller's registe
     unsigned short es, ds;
     unsigned long edi, esi, ebp, esp, ebx, edx, ecx, eax;
 };
+static unsigned rm_seg;             /* (vmmtrace=4: the stepped initialisation's segment) */
+static unsigned rm_steps;           /* (vmmtrace=4: the steps written, 3000 from the call and from each profile call) */
 static char rm_val[256];            /* the last string given */
 static char __far *rm_after;        /* where it was found: the next one is looked for after it */
 static char rm_sec[40];
@@ -777,10 +779,24 @@ int __cdecl rm_service(struct rmframe *f)
     char __far *key = (char __far *)MK_FP(f->ds, (unsigned)f->edi);
     unsigned fn = (unsigned)f->eax & 0xFFFF, i = 0;
     ldr_log("LDR: profile service ax, ds:di", f->eax, ((unsigned long)f->ds << 16) | (unsigned)f->edi);
+    rm_steps = 0;
     if (fn == 0 || fn >= 3) {
         const char __far *s = (unsigned)f->esi ? (const char __far *)MK_FP(f->ds, (unsigned)f->esi) : "386Enh";
         while (s[i] && i < sizeof rm_sec - 1) { rm_sec[i] = s[i]; i++; }
         rm_sec[i] = 0;
+    }
+    {
+        /* (the trace: the section and the key asked) */
+        char t[80];
+        unsigned k = 0, j;
+        const char *h = "LDR: profile [";
+        while (*h) t[k++] = *h++;
+        for (j = 0; rm_sec[j] && k < 40; j++) t[k++] = rm_sec[j];
+        t[k++] = ']';
+        t[k++] = ' ';
+        for (j = 0; key[j] && k < 76; j++) t[k++] = key[j];
+        t[k] = 0;
+        ldr_log(t, f->eax, f->ebx);
     }
     switch (fn) {
     case 0:
@@ -801,6 +817,7 @@ int __cdecl rm_service(struct rmframe *f)
             if (c == 'y' || c == 't' || c == '1' || (c == 'o' && (rm_val[1] | 0x20) == 'n')) f->eax = 0xFFFFFFFFUL;
             else if (c == 'n' || c == 'f' || c == '0' || (c == 'o' && (rm_val[1] | 0x20) == 'f')) f->eax = 0;
             else return 1;
+            ldr_log("LDR: profile boolean", f->eax, 0);
             return 0;
         }
         if (*v == '-') { neg = 1; v++; }
@@ -854,12 +871,14 @@ static void ldr_log(const char *s, unsigned long a, unsigned long b)
    each instruction's CS:IP and registers to COM1, at most 3000 */
 struct rmstep { unsigned short es, ds; unsigned long edi, esi, ebp, esp, ebx, edx, ecx, eax;
                 unsigned short bp, ip, cs, flags; };
-static unsigned rm_steps;
 void __cdecl rm_step(struct rmstep *f)
 {
+    if (f->cs != rm_seg) return;        /* (the initialisation's own steps only) */
     if (rm_steps >= 3000) return;
     rm_steps++;
     ldr_log("S cs:ip ax", ((unsigned long)f->cs << 16) | f->ip, f->eax);
+    ldr_log("  ebx edx", f->ebx, f->edx);
+    ldr_log("  ecx flags", f->ecx, f->flags);
     if (((unsigned)f->eax >> 8) == 0x3D || ((unsigned)f->eax >> 8) == 0x6C) {
         /* (a DOS open about to be made: the name it asks for, DS:DX) */
         char t[48];
@@ -912,6 +931,7 @@ static unsigned run_rm_init(unsigned long *ref)
             if ((*q == 'v' || *q == 'V') && !_fmemicmp(q, "vmmtrace=4", 10)) step = 1;
         if (step) {
             rm_steps = 0;               /* (each initialisation its own 3000) */
+            rm_seg = seg;
             old1 = _dos_getvect(1);
             _dos_setvect(1, (void (__interrupt __far *)())rm_step_isr);
             rmc_tf_set(1);
