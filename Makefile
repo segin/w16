@@ -1449,6 +1449,11 @@ $(W386)/BLOCKDEV.386: $(W386BLOCKDEV) win386/vxd/blockdev.lnk
 W386INT13 := $(W386)/vxd/int13ddb.o $(W386)/vxd/int13.o $(W386)/vxd/vxdrt.o
 $(W386)/INT13.386: $(W386INT13) win386/vxd/int13.lnk
 	$(WLINK) @win386/vxd/int13.lnk name $@ option map=$(W386)/int13.map file { $(W386INT13) }
+# VNETBIOS: w16's virtual NetBIOS device (Windows for Workgroups' *vnetbios;
+# ARCHITECTURE.md 12.8)
+W386VNETBIOS := $(W386)/vxd/vnetbiosd.o $(W386)/vxd/vnetbios.o $(W386)/vxd/vxdrt.o
+$(W386)/VNETBIOS.386: $(W386VNETBIOS) win386/vxd/vnetbios.lnk
+	$(WLINK) @win386/vxd/vnetbios.lnk name $@ option map=$(W386)/vnetbios.map file { $(W386VNETBIOS) }
 W386VSD := $(W386)/vxd/vsdddb.o $(W386)/vxd/vsd.o $(W386)/vxd/vxdrt.o
 $(W386)/VSD.386: $(W386VSD) win386/vxd/vsd.lnk
 	$(WLINK) @win386/vxd/vsd.lnk name $@ option map=$(W386)/vsd.map file { $(W386VSD) }
@@ -1471,8 +1476,8 @@ $(DOS)/VMTASK.386: $(W386VMTASK) win386/vxd/vmtask.lnk tools/leautodata.py
 	$(WLINK) @win386/vxd/vmtask.lnk name $@ option map=$(W386)/vmtask.map file { $(W386VMTASK) }
 	python3 tools/leautodata.py $@
 dos: $(DOS)/VMTASK.386
-W386MODS := VPICD=$(W386)/VPICD.386 VMD=$(W386)/VMD.386 VKD=$(W386)/VKD.386 REBOOT=$(W386)/REBOOT.386 VSD=$(W386)/VSD.386 VMPOLL=$(W386)/VMPOLL.386 VDMAD=$(W386)/VDMAD.386 W32S=$(W386)/W32S.386 BLOCKDEV=$(W386)/BLOCKDEV.386 INT13=$(W386)/INT13.386
-$(W386)/WIN386.EXE: $(W386)/WIN386L.EXE $(W386)/VMM.386 $(W386)/VPICD.386 $(W386)/VMD.386 $(W386)/VKD.386 $(W386)/REBOOT.386 $(W386)/VSD.386 $(W386)/VMPOLL.386 $(W386)/VDMAD.386 $(W386)/W32S.386 $(W386)/BLOCKDEV.386 $(W386)/INT13.386 tools/mkw3.py
+W386MODS := VPICD=$(W386)/VPICD.386 VMD=$(W386)/VMD.386 VKD=$(W386)/VKD.386 REBOOT=$(W386)/REBOOT.386 VSD=$(W386)/VSD.386 VMPOLL=$(W386)/VMPOLL.386 VDMAD=$(W386)/VDMAD.386 W32S=$(W386)/W32S.386 BLOCKDEV=$(W386)/BLOCKDEV.386 INT13=$(W386)/INT13.386 VNETBIOS=$(W386)/VNETBIOS.386
+$(W386)/WIN386.EXE: $(W386)/WIN386L.EXE $(W386)/VMM.386 $(W386)/VPICD.386 $(W386)/VMD.386 $(W386)/VKD.386 $(W386)/REBOOT.386 $(W386)/VSD.386 $(W386)/VMPOLL.386 $(W386)/VDMAD.386 $(W386)/W32S.386 $(W386)/BLOCKDEV.386 $(W386)/INT13.386 $(W386)/VNETBIOS.386 tools/mkw3.py
 	python3 tools/mkw3.py $@ $(W386)/WIN386L.EXE WIN386=$(W386)/VMM.386 $(W386MODS)
 
 # VX1-VX2.COM: the WIN386 probes (tests/vxobs.sh; ARCHITECTURE.md 12)

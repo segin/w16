@@ -573,14 +573,18 @@ static int load_le(int h, unsigned long leoff, unsigned long lesize,
                 }
             }
             if (pg) {
-                /* fixups of this page: the fixup page table is by the
-                 * logical page (the object's map entry), as the LE format
-                 * has it, not by the page's place in the file (the same
-                 * in every VxD seen so far) */
-                /* (a map entry past the module's page count: Windows for
-                   Workgroups 3.11's VREDIR.386, which its WIN386 loads;
-                   the file page's own index then) */
-                unsigned long fi = lp + 1 > npages ? pg - 1 : lp;
+                /* fixups of this page: the fixup page table has an entry
+                 * per page of the module (its file pages), so a page's
+                 * are found by its page number (the map entry's), not by
+                 * its place in the object page map. The two agree until a
+                 * zero-filled page (a map entry with no file page) comes
+                 * before it: Windows for Workgroups 3.11's VREDIR.386, its
+                 * data object's BSS page. Until 2026-12-16 the place was
+                 * used, and VREDIR's start-up code got the next page's
+                 * fixups: its BSS was zeroed at its unrelocated address,
+                 * 10000h, over DOS's memory (the block after the current
+                 * directories, DOS's stacks: "Internal stack overflow") */
+                unsigned long fi = pg - 1;
                 if (fi + 1 > npages) { le_fail = __LINE__; goto bad; }
                 start = ld32(ldr + fpt + fi * 4);
                 end = ld32(ldr + fpt + (fi + 1) * 4);

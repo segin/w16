@@ -1,0 +1,5 @@
+# VNETBIOS.386: w16's VNETBIOS module (win386/vxd), an LE VxD, device 0014h
+format windows vxd
+option quiet
+option nodefaultlibs
+export VNETBIOS_DDB.1

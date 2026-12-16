@@ -1774,6 +1774,48 @@ static int reent_service(u32 svc, struct svcregs *s)
     case 0x1B:                          /* Disable_VM_Ints: the client's IF off */
         cur_vm->client->eflags &= ~EFL_IF;
         return 1;
+    /* semaphores (the VMM scheduler specification, 3): a count of tokens;
+       a Wait without one services the VM's interrupts and events (an IRET
+       in V86 mode with interrupts on, as Resume_Exec with nothing to
+       call) until a Signal gives one, instead of switching to another VM.
+       WfW 3.11's VRedir and NETBEUI.386 create theirs at start-up and wait
+       for their network's completions, which come at interrupt and event
+       time. UNVERIFIED: a wait for a signal from another VM (it would not
+       come while this VM waits) */
+    case 0x25: {                        /* Create_Semaphore: ECX the count -> EAX */
+        s32 *sem = kmalloc(sizeof(s32));
+        if (!sem) {
+            s->eflags |= EFL_CF;
+            return 1;
+        }
+        *sem = (s32)s->ecx;
+        s->eax = (u32)sem;
+        s->eflags &= ~EFL_CF;
+        return 1;
+    }
+    case 0x26:                          /* Destroy_Semaphore: EAX */
+        if (s->eax)
+            kfree((void *)s->eax);
+        return 1;
+    case 0x27: {                        /* Wait_Semaphore: EAX, ECX flags */
+        s32 *sem = (s32 *)s->eax;
+        if (!sem)
+            return 1;
+        while (*sem <= 0) {
+            struct cregs in;
+            memset(&in, 0, sizeof(in));
+            in.cs = info->ldr_cs;
+            in.eip = info->bp_off + W386_BP_NOEMS;
+            in.ds = in.es = xbuf_seg();
+            v86_farcall(&in, 1);
+        }
+        (*sem)--;
+        return 1;
+    }
+    case 0x28:                          /* Signal_Semaphore: EAX */
+        if (s->eax)
+            (*(s32 *)s->eax)++;
+        return 1;
     case 0xAC: {                        /* Convert_Decimal_String: EDX the text -> EAX, EDX past it */
         const char *p = (const char *)s->edx;
         u32 n = 0;
