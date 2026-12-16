@@ -567,6 +567,23 @@ unimpl_entry:
 ; registers. Build a regs16 on the stack and let C fill in the results.
 global INITTASK
 INITTASK:
+        ; from a DLL's entry point that mod_call runs for this task: the
+        ; entry is abandoned (inittask_abort)
+        push ds
+        push ax
+        mov ax, DGROUP
+        mov ds, ax
+        cmp word [dll_ent_ss wrt DGROUP], 0
+        je ..@it_go
+        mov ax, [dll_ent_task wrt DGROUP]
+        cmp ax, [_cur_task wrt DGROUP]
+        jne ..@it_go
+        pop ax
+        pop ds
+        jmp inittask_abort
+..@it_go:
+        pop ax
+        pop ds
         pushf
         push es
         push ds
@@ -714,7 +731,9 @@ LOCALAPI LOCALHANDLEDELTA, LHDELTA, 1   ; KERNEL.310
 ; Far-call cs:ip on the current stack the way KERNEL calls a DLL's entry
 ; point (observed on Windows 3.1: AX = 1, CX = heap size, DX = DS, SI = 0,
 ; DI = hInstance, ES = 0, DS = DGROUP), pushing `arg` first if nargs is
-; nonzero (a Pascal procedure such as WEP pops it). Returns AX. Relies on
+; nonzero (a Pascal procedure such as WEP pops it); with nargs 0, `arg` is
+; the module's handle, which the entry's stack holds (entry_frame).
+; Returns AX. Relies on
 ; the callee keeping BP, as Windows procedures do.
 global _mod_call
 _mod_call:
@@ -738,12 +757,83 @@ _mod_call:
         mov es, si
         mov ax, 1
         mov ds, dx
+        cmp word [bp + 16], 0
+        jne .args
+        ; a DLL's entry point: through entry_frame, so that it finds the
+        ; stack as Windows 3.1's KERNEL calls it (observed, tests/apps/
+        ; itd.asm: the return address, then the DLL's DS, then a saved BP
+        ; that BP points at, then a far return address). Photoshop
+        ; 4.0.1's PSUT16.DLL, whose start-up is a program's too, decides
+        ; from it; with w16's stack it ended its task (DOS3Call 4CFFh).
+        ; Above entry_frame's return address, as above 3.1's: 0, the
+        ; module's handle (arg), its instance (DI); [bp+8] and [bp+10]
+        ; of the frame the entry's BP points at (observed inside a Win32s
+        ; process, tests/win32s/w32ut.c and ITD.DLL)
+        ; the entry running: InitTask called from it (from its task)
+        ; abandons it, as Windows 3.1's does (inittask_abort)
+        push ax
+        mov ax, DGROUP
+        mov es, ax
+        pop ax
+        push word [es:dll_ent_ss wrt DGROUP]       ; [bp-14] (the entry this one is in)
+        push word [es:dll_ent_bp wrt DGROUP]       ; [bp-16]
+        push word [es:dll_ent_task wrt DGROUP]     ; [bp-18]
+        mov [es:dll_ent_ss wrt DGROUP], ss
+        mov [es:dll_ent_bp wrt DGROUP], bp
+        push word [es:_cur_task wrt DGROUP]
+        pop word [es:dll_ent_task wrt DGROUP]
+        push si
+        pop es                          ; (ES 0 again)
+        push di
+        push word [bp + 18]
+        push word 0
+        call far entry_frame
+..@entry_done:
+        mov bx, DGROUP
+        mov es, bx
+        push word [bp - 14]
+        pop word [es:dll_ent_ss wrt DGROUP]
+        push word [bp - 16]
+        pop word [es:dll_ent_bp wrt DGROUP]
+        push word [bp - 18]
+        pop word [es:dll_ent_task wrt DGROUP]
+        jmp .back
+.args:
         call far [ss:bx]
+.back:
         lea sp, [bp - 8]
         pop es
         pop ds
         pop di
         pop si
+        pop bp
+        retf
+
+; InitTask from a DLL's entry point while mod_call runs it (that task's):
+; the entry abandoned, mod_call's stack back, AX 0 its answer. Observed on
+; Windows 3.1 inside a Win32s process (tests/win32s/w32ut.c, ITD.DLL with
+; [ITD] inittask=1): the DLL's load fails and the program goes on.
+; Photoshop 4.0.1's PSUT16.DLL calls it at its start (its start-up is a
+; program's too); w16 answered 0 and PSUT16 then ended the whole task.
+inittask_abort:
+        mov ax, DGROUP
+        mov ds, ax
+        cli
+        mov ss, [dll_ent_ss wrt DGROUP]
+        mov bp, [dll_ent_bp wrt DGROUP]
+        lea sp, [bp - 18]
+        sti
+        xor ax, ax
+        jmp ..@entry_done
+
+; mod_call's call of a DLL's entry point (SS:BX its far address; the
+; registers all set): a BP frame, the DLL's DS (DX) pushed, the call
+entry_frame:
+        push bp
+        mov bp, sp
+        push dx
+        call far [ss:bx]
+        mov sp, bp
         pop bp
         retf
 
@@ -1422,6 +1512,9 @@ _wd_ticks       dw 0
 _wd_limit       dw 0
 _wd_pos         dw 0
 segment _BSS
+dll_ent_ss   resw 1         ; mod_call: the DLL entry running (its SS, 0: none)
+dll_ent_bp   resw 1         ;           mod_call's BP then
+dll_ent_task resw 1         ;           the task it runs for
 _wd_samples     resw 128        ; 64 x (ip cs)
 segment _TEXT
 wd_int70:

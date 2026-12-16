@@ -1688,7 +1688,7 @@ static module FAR *load_body(const char FAR *name, const char *ext, int program,
         }
     } else if ((h.flags & NEF_LIBRARY) && h.cs && h.cs <= h.seg_count) {
         if (!mod_call(m->seg[h.cs - 1].sel, h.ip, entry_ds(m), h.heap_size,
-                      module_instance(m), 0, 0)) {
+                      module_instance(m), 0, m->ne_sel)) {     /* (arg: hModule, kentry.asm) */
             *err = LE_FAILED;
             call_wep(m);
             module_signal(m->ne_sel, 0x80);     /* Pietrek: after WEP, as
@@ -2042,7 +2042,7 @@ int module_init_dll(u16 hmod)
         return 1;
     th_startdll(m, m->seg[h->cs - 1].sel, h->ip);     /* toolhelp.c: 64h */
     return mod_call(m->seg[h->cs - 1].sel, h->ip, entry_ds(m), h->heap_size,
-                    module_instance(m), 0, 0) != 0;
+                    module_instance(m), 0, m->ne_sel) != 0;    /* (arg: hModule, kentry.asm) */
 }
 
 /* Whether Win32s is installed: its loader, W32SYS.DLL, is found. Observed
