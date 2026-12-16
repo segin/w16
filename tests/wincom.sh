@@ -15,7 +15,8 @@
 # w16's messages call the product "w16" where Microsoft's say "Windows"
 # (ARCHITECTURE.md 3, branding): "w16" is read as "Windows" in the screen
 # rows and in what WIN.COM wrote (Microsoft's never has "w16"), so every
-# other byte is still compared.
+# other byte is still compared; likewise "DOS prompt" for "MS-DOS prompt"
+# in its already-running messages (commit 4cf1a06e).
 #
 #   usage: tests/wincom.sh [-k] [-v] [SCENARIO...]
 #     -k  keep the scratch directories (printed)
@@ -140,7 +141,7 @@ run_one() {   # run_one DIR WINCOM OPTIONS COMMANDS
     # the record, without what depends on memory layout
     {
         [ -f "$d/c/WC.LOG" ] && tr -d '\r' < "$d/c/WC.LOG" | LC_ALL=C sed \
-            -e '/^|/s/w16/Windows/g' \
+            -e '/^|/s/w16/Windows/g' -e '/^|/s/this DOS prompt/this MS-DOS prompt/g' \
             -e 's/^psp=.*parentprog=[^ ]* \(top=[0-9A-F]*\).*/\1/' \
             -e 's/^\(envseg\)=.*/\1/' \
             -e 's/^parenttail=80 .*/parenttail=(WIN386 reuses its PSP)/' \
@@ -170,7 +171,7 @@ run_one() {   # run_one DIR WINCOM OPTIONS COMMANDS
         for o in "$d"/c/O*.TXT; do
             [ -f "$o" ] || continue
             echo "== $(basename "$o")"
-            LC_ALL=C sed 's/w16/Windows/g' "$o" | od -An -c
+            LC_ALL=C sed -e 's/w16/Windows/g' -e 's/this DOS prompt/this MS-DOS prompt/g' "$o" | od -An -c
         done
     } > "$d/result.txt"
 }

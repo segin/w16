@@ -123,8 +123,24 @@ def main():
         mtools('mattrib', '-i', img, '+s', '+h', '+r', '::' + name, img=img)
     if shell:
         mtools('mcopy', '-i', img, shell, '::COMMAND.COM', img=img)
+    made = set()
+
+    def parents(dest):
+        """@brief Make DEST's parent directories on the disk (mcopy does not).
+        @param dest a DOS path such as ADOBE/PHOTOSHP"""
+        parts = dest.replace('\\', '/').split('/')[:-1]
+        for i in range(1, len(parts) + 1):
+            d = '/'.join(parts[:i])
+            if d and d.upper() not in made:
+                made.add(d.upper())
+                env = dict(os.environ, MTOOLS_SKIP_CHECK='1', MTOOLS_NO_VFAT='1')
+                subprocess.run(('mmd', '-D', 's', '-i', img, '::' + d), env=env,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
     for spec in a.files:
         src, _, dest = spec.partition('=')
+        if dest:
+            parents(dest)
         if os.path.isdir(src):
             dest = dest or os.path.basename(src.rstrip('/'))
             mtools('mcopy', '-i', img, '-s', src, '::' + dest, img=img)

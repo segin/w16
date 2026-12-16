@@ -78,6 +78,7 @@ drivers/sound/          =build/dos/MMSOUND.DRV sound*
 drivers/timer/          timer mmsystem quicktime
 drivers/sb16/           =build/dos/SB16.DRV sb16 quicktime
 drivers/grabber/        alttabdos woados vgawoados win386dos win386dosw svgados qemubox
+drivers/pscript/        -       # (no boot-test case prints yet)
 
 # fonts and artwork
 fonts/                  gdifont gdisubst writefonts w16write allw16full tree treealone w16groups about
@@ -95,6 +96,8 @@ shell/control/          =build/dos/CONTROL.EXE control cplclick* cpclose mousesp
 shell/cpl/              =build/dos/MAIN.CPL control cplclick* cpclose mousespeed svgacpl trails
 shell/ddeml/            ddeml
 shell/lzexpand/         lzexpand ver
+shell/pbrush/           -       # (its tests are its own scripts, not boot-test cases)
+shell/calendar/         -       # (its tests are tests/calrun.sh and tests/calprintrun.sh, not boot-test cases)
 shell/mmsystem/         =build/dos/MMSYSTEM.DLL mmsystem timer quicktime sb16 sound*
 shell/pifedit/          win386dospif
 shell/progman/          =build/dos/PROGMAN.EXE pm* w16groups ddescen w32s7zip zipsetup about helpmenus icons dragoff* exitwin

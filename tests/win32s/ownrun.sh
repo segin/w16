@@ -7,11 +7,13 @@
 # own32 list below; no file of Microsoft's), the W32S device line, the
 # program started from WIN.INI [windows] run=. Kept in OUTDIR: com1.txt (the VMM's
 # trace, with [w16] vmmtrace=1 the W32S device's too), screen.ppm (the
-# screen at the end), and the files named after the program (in C:\).
+# screen at the end), regs.txt (the CPU's registers then, when it still
+# ran), and the files named after the program (in C:\).
 #   usage: tests/win32s/ownrun.sh OUTDIR PROGRAM.EXE [ARGS] [-- FILE...]
 # OWNRUN_NET=1 (a network card: see below), OWNRUN_SECS (default 120), OWNRUN_SYSINI="SEC:KEY=VAL ..." (SYSTEM.INI),
 # OWNRUN_OLE2=1 (Microsoft's 16-bit OLE 2 from the reference install),
 # OWNRUN_SHARE=1 (the DOS's SHARE loaded first: OLE 2's compound files),
+# OWNRUN_MSW32S=1 (Microsoft's Win32s files on w16's tree, for comparison),
 # OWNRUN_REF=1 (the Win32s reference install instead; OWNRUN_W16FONTS=1:
 # with w16's fonts), OWNRUN_WININI (WIN.INI), OWNRUN_KEYS="SECS:KEY,KEY ..." (keys sent then,
 # QEMU's sendkey names), QEMU_ACCEL/QEMU_CPU (default kvm/host).
@@ -59,9 +61,22 @@ else
     cp -r "$root/build/w16" "$base/W16"
     chmod -R u+w "$base"
     mkdir -p "$base/W16/SYSTEM/WIN32S"
-    cp "$root/build/dos/W32SYS.DLL" "$root/build/dos/WIN32S16.DLL" "$base/W16/SYSTEM/"
-    cp "$root/build/dos/WIN32S.EXE" "$base/W16/SYSTEM/WIN32S/"
-    for f in $own32; do cp "$root/build/dos/$f" "$base/W16/SYSTEM/WIN32S/"; done
+    if [ -n "${OWNRUN_MSW32S:-}" ]; then
+        # OWNRUN_MSW32S=1: Microsoft's Win32s (the reference install's
+        # W32SYS.DLL, WIN32S16.DLL and WIN32S directory, W32S.386 with it)
+        # on w16's tree: a program's Win32s part compared with w16's own
+        # on the same 16-bit system (Photoshop 4.0.1 on SVGA.DRV, which
+        # Windows 3.1's own drivers cannot give it under QEMU)
+        ref=${W16_WIN32S_REF:-$root/.tools/ref/win31s/cdrive}/WINDOWS
+        cp "$ref/SYSTEM/W32SYS.DLL" "$ref/SYSTEM/WIN32S16.DLL" "$base/W16/SYSTEM/"
+        cp "$ref/SYSTEM/WIN32S/"* "$base/W16/SYSTEM/WIN32S/"
+        [ -f "$ref/SYSTEM/WIN32S.INI" ] && cp "$ref/SYSTEM/WIN32S.INI" "$base/W16/SYSTEM/"
+        chmod -R u+w "$base/W16/SYSTEM"
+    else
+        cp "$root/build/dos/W32SYS.DLL" "$root/build/dos/WIN32S16.DLL" "$base/W16/SYSTEM/"
+        cp "$root/build/dos/WIN32S.EXE" "$base/W16/SYSTEM/WIN32S/"
+        for f in $own32; do cp "$root/build/dos/$f" "$base/W16/SYSTEM/WIN32S/"; done
+    fi
     ini() { python3 -I "$root/tests/scripts/iniset.py" "$base/W16/$1" "$2"; }
     ini SYSTEM.INI '386Enh:+device=C:\W16\SYSTEM\WIN32S\W32S.386'
     if [ -n "${OWNRUN_OLE2:-}" ]; then
@@ -154,8 +169,9 @@ PY
     done
 done
 if kill -0 $pid 2>/dev/null; then
-    # still running at the end: the screen, then QEMU stopped
-    python3 -I - "$mon" "$out/screen.ppm" <<'PY'
+    # still running at the end: the screen and the CPU's registers (five
+    # samples, OUTDIR/regs.txt: where a hang loops), then QEMU stopped
+    python3 -I - "$mon" "$out/screen.ppm" "$out/regs.txt" <<'PY'
 import socket, sys, time
 s = socket.socket(socket.AF_UNIX)
 s.connect(sys.argv[1])
@@ -163,6 +179,13 @@ time.sleep(0.3)
 s.recv(65536)
 s.sendall(b'screendump ' + sys.argv[2].encode() + b'\n')
 time.sleep(1)
+s.recv(65536)
+regs = b''
+for i in range(5):
+    s.sendall(b'info registers\n')
+    time.sleep(0.3)
+    regs += s.recv(65536)
+open(sys.argv[3], 'wb').write(regs)
 s.sendall(b'quit\n')
 time.sleep(0.5)
 PY
