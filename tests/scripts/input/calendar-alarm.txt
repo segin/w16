@@ -1,0 +1,23 @@
+; Calendar: an alarm on the 10:00 row (the emulated clock's start), its
+; reminder; then the Remove dialog
+key alt+f
+key r
+sleep 2
+type calendar
+key Return
+sleep 8
+key Down
+key Down
+key Down
+type Meeting
+key F5
+sleep 6
+shot 01-reminder
+key Return
+sleep 2
+shot 02-after
+key alt+e
+key r
+sleep 2
+shot 03-remove
+key Escape

@@ -616,10 +616,14 @@ static void Command(WORD id)
         if (vfDayView && GetFocus() == vhwndApptEdit) {
             WORD tm = DayCurTm();
             char t[90];
-            DayCommit();
+            /* (the alarm on what the day holds: text still being typed
+               goes in later, as Windows 3.1's lists "10:00 AM" alone for
+               an alarm set while typing) */
             QrText(vdtSel, tm, t, sizeof t);
             QrSet(vdtSel, tm, t, (BYTE)(QrFlags(vdtSel, tm) ^ QR_ALARM));
             FindNextAlarm(&vftCur);
+            /* (an alarm due now rings at once, as Windows 3.1's) */
+            CheckAlarms();
             InvalidateRect(vhwndDisplay, NULL, FALSE);
         }
         break;
