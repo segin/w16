@@ -1,0 +1,29 @@
+; Calendar: an appointment with an alarm, a note and a marking, saved as
+; C:\T1.CAL (Microsoft's and w16's files compared byte for byte)
+key alt+f
+key r
+sleep 2
+type calendar
+key Return
+sleep 8
+type Lunch with Bob
+key F5
+sleep 1
+key Down
+type Call home
+key Tab
+type Note text
+key Tab
+sleep 1
+key F6
+sleep 1
+key alt+1
+key Return
+sleep 1
+key alt+f
+key a
+sleep 2
+type C:\T1.CAL
+key Return
+sleep 3
+shot 01-saved

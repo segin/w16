@@ -272,10 +272,20 @@ BYTE FAR *GetDr(WORD dt, BOOL create)
     return (BYTE FAR *)GlobalLock(vrghDr[i]);
 }
 
-/** @brief The file is changed (a day's record). */
+/**
+ * @brief The file is changed (a day's record): its record's dirty word 1,
+ *        which the file then has (Windows 3.1's writes a changed record
+ *        with it set and copies an unchanged one's blocks as they were).
+ */
 void DrChanged(WORD dt)
 {
-    (void)dt;
+    BOOL f;
+    int i = FindDd(dt, &f);
+    if (f && vrghDr[i]) {
+        DRH FAR *h = (DRH FAR *)GlobalLock(vrghDr[i]);
+        h->fDirty = 1;
+        GlobalUnlock(vrghDr[i]);
+    }
     vfDirty = TRUE;
 }
 
@@ -509,8 +519,7 @@ BOOL CalOpen(LPCSTR path)
             if (!vrghDr[i])
                 continue;
             dr = (BYTE FAR *)GlobalLock(vrghDr[i]);
-            dh.dt = d->dt;
-            dh.fDirty = 0;
+            dh.dt = d->dt;          /* (fDirty as the file has it) */
             MemCopy(dr, &dh, sizeof dh);
             _lread(f, dr + sizeof(DRH), dh.cbNotes + dh.cbTqr);
             GlobalUnlock(vrghDr[i]);
@@ -574,6 +583,7 @@ BOOL CalSave(LPCSTR path)
     for (i = 0; i < vcdd; i++) {
         DRH FAR *h = vrghDr[i] ? (DRH FAR *)GlobalLock(vrghDr[i]) : NULL;
         vrgdd[i].idr = IDRNIL;
+        vrgdd[i].dlSave = vrgdd[i].dl;  /* (the day's block before: Windows 3.1's) */
         if (h && (h->cbNotes || h->cbTqr)) {
             vrgdd[i].dl = obk;
             obk += (10 + h->cbNotes + h->cbTqr + 63) >> 6;
@@ -602,7 +612,6 @@ BOOL CalSave(LPCSTR path)
             continue;
         dr = (BYTE FAR *)GlobalLock(vrghDr[i]);
         ((DRH FAR *)dr)->wReserved = 0;
-        ((DRH FAR *)dr)->fDirty = 0;
         cb = 10 + ((DRH FAR *)dr)->cbNotes + ((DRH FAR *)dr)->cbTqr;
         cbk = (cb + 63) & ~63u;
         /* (the record's block, the rest of the 2 KB buffer zero) */

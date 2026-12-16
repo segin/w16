@@ -1,0 +1,12 @@
+; Calendar: C:\T1.CAL (Microsoft's Calendar's file from calendar-save.txt)
+; opened, its Day and Month views
+key alt+f
+key r
+sleep 2
+type calendar c:\t1.cal
+key Return
+sleep 8
+shot 01-day
+key F9
+sleep 2
+shot 02-month

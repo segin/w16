@@ -4,7 +4,7 @@
 
 The icon: a desk calendar page with a red top band, two binder rings and
 a grid of days, one of them circled. The bell: a 16 x 16 four-bit bitmap
-of a small yellow bell on the window colour, for the Day view's alarm
+of a small black outline bell on the window colour, for the Day view's alarm
 rows.
 
 usage: mkcalendaricon.py OUT.ICO OUT.BMP
@@ -41,19 +41,19 @@ def icon():
 # the bell: 16 x 16, '.' the window colour (white), others palette letters
 BELL = [
     "................",
-    ".......kk.......",
-    "......kyyk......",
-    ".....kyyyyk.....",
-    ".....kyyyyk.....",
-    "....kyyyyyyk....",
-    "....kyyyyyyk....",
-    "....kyyyyyyk....",
-    "...kyyyyyyyyk...",
-    "...kyyyyyyyyk...",
-    "..kooooooooook..",
-    "..kkkkkkkkkkkk..",
-    "......kyyk......",
-    ".......kk.......",
+    "................",
+    "................",
+    "................",
+    ".......k........",
+    "......k.k.......",
+    ".....k...k......",
+    ".....k...k......",
+    ".....k...k......",
+    "....k.....k.....",
+    "....kkkkkkk.....",
+    ".......k........",
+    "................",
+    "................",
     "................",
     "................",
 ]
