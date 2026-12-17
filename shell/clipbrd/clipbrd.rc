@@ -1,0 +1,82 @@
+/*
+ * clipbrd.rc - Clipboard Viewer's resources.
+ *
+ * The menu, its command IDs, the accelerator table's name and the strings
+ * the viewer shows were observed in Microsoft's CLIPBRD.EXE running on
+ * Windows 3.1 (tests/scripts/input/clipbrd.txt) where they are named here;
+ * the others (the file errors, the names of formats that were not on the
+ * clipboard then) are w16's: UNVERIFIED against 3.1's. The icon is our own
+ * (tools/mkclipicon.py).
+ */
+#include <windows.h>
+#include "clipbrd.h"
+
+IDI_CLIPBRD ICON "clipbrd.ico"
+
+IDM_MENU MENU
+BEGIN
+    POPUP "&File"
+    BEGIN
+        MENUITEM "&Open...", IDM_OPEN
+        MENUITEM "Save &As...", IDM_SAVEAS
+        MENUITEM SEPARATOR
+        MENUITEM "E&xit", IDM_EXIT
+    END
+    POPUP "&Edit"
+    BEGIN
+        MENUITEM "&Delete\tDel", IDM_DELETE
+    END
+    POPUP "&Display"
+    BEGIN
+        MENUITEM "&Auto", IDM_AUTO, CHECKED
+    END
+    POPUP "&Help"
+    BEGIN
+        MENUITEM "&Contents", IDM_HELPINDEX
+        MENUITEM "&Search for Help On...", IDM_HELPSEARCH
+        MENUITEM "&How to Use Help", IDM_HELPHELP
+        MENUITEM SEPARATOR
+        MENUITEM "&About Clipboard Viewer...", IDM_ABOUT
+    END
+END
+
+CLIPBOARD ACCELERATORS
+BEGIN
+    VK_DELETE, IDM_DELETE, VIRTKEY
+    VK_F1, IDM_HELPINDEX, VIRTKEY
+END
+
+STRINGTABLE
+BEGIN
+    IDS_TITLE,       "Clipboard Viewer"
+    IDS_CANTDISPLAY, "<Cannot display. Data in Clipboard is in binary format.>"
+    IDS_UNKNOWN,     "<Cannot display. Data in Clipboard is in an unknown format.>"
+    IDS_CLEARTITLE,  "Clear Clipboard"
+    IDS_CLEARASK,    "Clear contents of the Clipboard?"
+    IDS_FILTER,      "Clipbrd Files (*.CLP)|*.CLP|All Files (*.*)|*.*|"
+    IDS_DEFFILE,     "*.CLP"
+    IDS_DEFEXT,      "CLP"
+    IDS_BADFILE,     "This is not a valid Clipboard file."
+    IDS_CANTOPEN,    "Cannot open the file."
+    IDS_CANTSAVE,    "Cannot save the file."
+    IDS_NOMEMORY,    "Not enough memory to read the whole file."
+    IDS_FMTFIRST + CF_TEXT,            "&Text"
+    IDS_FMTFIRST + CF_BITMAP,          "&Bitmap"
+    IDS_FMTFIRST + CF_METAFILEPICT,    "&Picture"
+    IDS_FMTFIRST + CF_SYLK,            "&SYLK"
+    IDS_FMTFIRST + CF_DIF,             "&DIF"
+    IDS_FMTFIRST + CF_TIFF,            "T&IFF"
+    IDS_FMTFIRST + CF_OEMTEXT,         "&OEM Text"
+    IDS_FMTFIRST + CF_DIB,             "DI&B Bitmap"
+    IDS_FMTFIRST + CF_PALETTE,         "P&alette"
+    IDS_FMTFIRST + CF_PENDATA,         "Pen &Data"
+    IDS_FMTFIRST + CF_RIFF,            "&RIFF"
+    IDS_FMTFIRST + CF_WAVE,            "&Wave"
+    IDS_FMTFIRST + CF_OWNERDISPLAY,    "&Owner Display"
+    IDS_FMTFIRST + CF_DSPTEXT,         "Display Te&xt"
+    IDS_FMTFIRST + CF_DSPBITMAP,       "Display Bit&map"
+    IDS_FMTFIRST + CF_DSPMETAFILEPICT, "Display Pi&cture"
+END
+
+/* the version resource, built as data (tools/mkver.py, as CALC.EXE's) */
+1 16 MOVEABLE PURE "clipbrdver.bin"

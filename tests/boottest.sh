@@ -1461,7 +1461,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers blockdev int13 sse quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
+cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers blockdev int13 sse quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -7199,6 +7199,41 @@ open(sys.argv[1], "w", newline="\r\n").write("".join("Line %03d: the quick brown
         done
         if [ "$r" = ok ]; then echo "ok   submenu: a cascading submenu dragged through and clicked as on 3.1 (0 pixels, the messages)"
         else echo "FAIL submenu: $r"; fails=$((fails + 1)); fi ;;
+    clipbrd)
+        # the Clipboard Viewer (shell/clipbrd) against Microsoft's
+        # CLIPBRD.EXE on Microsoft's Windows, run with Notepad and real
+        # input (tests/scripts/input/clipbrd.txt): text with tabs copied
+        # and shown, the Display, File, Edit and Help menus, About, Save As
+        # TEST.CLP, Delete's prompt, the empty clipboard (Display grayed),
+        # Open of TEST.CLP and the text back. Every screen identical but
+        # for the carets (they blink: Notepad's, the file boxes' File
+        # Name), and in About the icon (our own) and the free memory and
+        # resources
+        scr=$root/tests/scripts/input/clipbrd.txt
+        refrun clipbrd-ref clipbrd "$root/tests/inputrun.sh" -s -b 40 -t 300 "$scr" "$out/clipbrd-ref" -r \
+            -i 'WIN.INI:windows:run=CLIPBRD.EXE NOTEPAD.EXE'
+        "$root/tests/inputrun.sh" -e "$out/clipbrd-ref/boot.png" -b 40 -t 300 "$scr" "$out/clipbrd-w16" -r \
+            -i 'WIN.INI:windows:run=CLIPBRD.EXE NOTEPAD.EXE' \
+            -f "$root/build/dos/CLIPBRD.EXE=WINDOWS/CLIPBRD.EXE" > "$out/clipbrd-w16.txt" 2>&1 || true
+        r=ok
+        [ -f "$out/clipbrd-ref/13-opened.png" ] || r="the reference's run is not complete ($out/clipbrd-ref)"
+        for g in "$out/clipbrd-ref"/[0-9]*.png; do
+            [ "$r" = ok ] || break
+            s=$(basename "$g" .png)
+            [ -f "$out/clipbrd-w16/$s.png" ] || { r="no $s"; break; }
+            m="rectangle 38,64 44,82"
+            case $s in
+            07-*) m="$m rectangle 60,80 100,120 rectangle 250,280 330,320" ;;
+            08-*|12-*) m="$m rectangle 104,106 112,126" ;;   # (the File Name box's caret)
+            esac
+            magick "$g" -fill black -draw "$m" "$out/clipbrd-a.png"
+            magick "$out/clipbrd-w16/$s.png" -fill black -draw "$m" "$out/clipbrd-b.png"
+            n=$(magick compare -metric AE "$out/clipbrd-b.png" "$out/clipbrd-a.png" "$out/clipbrd-$s-diff.png" 2>&1 >/dev/null || true)
+            n=${n%% *}
+            [ "$n" = 0 ] || r="$s: $n pixels differ ($out/clipbrd-$s-diff.png)"
+        done
+        if [ "$r" = ok ]; then echo "ok   clipbrd: the Clipboard Viewer as Windows 3.1's (text, menus, Save As and Open of a .CLP, Delete; 0 pixels)"
+        else echo "FAIL clipbrd: $r"; fails=$((fails + 1)); fi ;;
     mmerge)
         # mouse moves made while a program is busy merge into one
         # (user/input.c push_event): probe US25 (tests/apps/us25.c) as the

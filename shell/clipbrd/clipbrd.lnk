@@ -1,0 +1,10 @@
+# wlink directives for CLIPBRD.EXE (objects and output come from the Makefile)
+format windows
+option quiet
+option start=start
+option stack=6k
+option heapsize=1k
+option description 'w16 Clipboard Viewer'
+library windows.lib
+library shell.lib
+library commdlg.lib

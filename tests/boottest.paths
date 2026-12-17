@@ -89,6 +89,7 @@ assets/progman/         pm* w16groups icons
 # the shell programs and libraries
 shell/calc/             calc* treek386 icons win386close w16groups
 shell/clock/            =build/dos/CLOCK.EXE clock* sysclock treek386 icons
+shell/clipbrd/          =build/dos/CLIPBRD.EXE clipbrd
 shell/notepad/          =build/dos/NOTEPAD.EXE np* notepad* tabs edithandle sbdrag runfront* alttab treek386 icons win386close
 shell/cardfile/         =build/dos/CARDFILE.EXE cardfile olecli missingdll
 shell/commdlg/          =build/dos/COMMDLG.DLL commdlg runbrowse writefonts w16write w16winfile

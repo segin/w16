@@ -1999,6 +1999,33 @@ $(DOS)/CLOCK.EXE: $(SHELL_CK) $(B)/shell/clock/clock.res shell/clock/clock.lnk t
 	    option resource=$(B)/shell/clock/clock.res file { $(SHELL_CK) }
 	python3 tools/nemark.py $@ 3.10
 
+# ---- shell: CLIPBRD.EXE, the Clipboard Viewer (shell/clipbrd) ----
+CLIPBRD_SRC := main render clp
+CLIPBRD_OBJ := $(B)/shell/start.o $(CLIPBRD_SRC:%=$(B)/shell/clipbrd/%.o)
+shell: $(DOS)/CLIPBRD.EXE
+$(B)/shell/clipbrd/clipbrd.ico: tools/mkclipicon.py tools/mkicons.py
+	@mkdir -p $(@D)
+	python3 tools/mkclipicon.py $@
+$(B)/shell/clipbrd/clipbrdver.bin: tools/mkver.py
+	@mkdir -p $(@D)
+	python3 tools/mkver.py $@ --file 3.10.0.103 --type 1 \
+	    "CompanyName=the w16 contributors" "FileDescription=w16 Clipboard Viewer" \
+	    FileVersion=3.10 InternalName=Clipbrd \
+	    "LegalCopyright=Public domain (CC0 1.0), see the w16 repository" \
+	    OriginalFilename=CLIPBRD.EXE ProductName=w16 ProductVersion=3.10
+$(B)/shell/clipbrd/%.o: shell/clipbrd/%.c shell/clipbrd/clipbrd.h
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -fo=$@ $<
+$(B)/shell/clipbrd/clipbrd.res: shell/clipbrd/clipbrd.rc shell/clipbrd/clipbrd.h \
+    $(B)/shell/clipbrd/clipbrd.ico $(B)/shell/clipbrd/clipbrdver.bin
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/clipbrd -i=$(B)/shell/clipbrd -fo=$@ $<
+$(DOS)/CLIPBRD.EXE: $(CLIPBRD_OBJ) $(B)/shell/clipbrd/clipbrd.res shell/clipbrd/clipbrd.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @shell/clipbrd/clipbrd.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/shell/clipbrd/clipbrd.map \
+	    option resource=$(B)/shell/clipbrd/clipbrd.res file { $(CLIPBRD_OBJ) }
+	python3 tools/nemark.py $@ 3.10
+
 # ---- shell: screen savers (shell/scrnsave; ARCHITECTURE.md 15.8): the
 # library (scrnsave.c, pwenc.c, scrnsave.dlg) linked into each saver ----
 SCRNSAVE_O := $(B)/shell/start.o $(B)/shell/write/i4.o $(B)/shell/scrnsave/scrnsave.o $(B)/shell/scrnsave/pwenc.o
@@ -2270,7 +2297,7 @@ CPU286 := KRNL286.EXE DOSX.EXE WIN.CNF WSWAP.EXE DSWAP.EXE USER.EXE GDI.EXE SYST
           KEYBOARD.DRV MOUSE.DRV VGA.DRV COMM.DRV TIMER.DRV MMSOUND.DRV SB16.DRV \
           VGACOLOR.2GR WIN87EM.DLL COMMDLG.DLL SHELL.DLL DDEML.DLL LZEXPAND.DLL VER.DLL \
           TOOLHELP.DLL MMSYSTEM.DLL MMTASK.TSK OLECLI.DLL OLESVR.DLL MAIN.CPL CPWIN386.CPL \
-          WINOLDAP.MOD PROGMAN.EXE NOTEPAD.EXE CALC.EXE CLOCK.EXE CARDFILE.EXE CONTROL.EXE \
+          WINOLDAP.MOD PROGMAN.EXE NOTEPAD.EXE CALC.EXE CLOCK.EXE CLIPBRD.EXE CARDFILE.EXE CONTROL.EXE \
           PIFEDIT.EXE REGEDIT.EXE TASKMAN.EXE VMTASK.EXE WINFILE.EXE WINHELP.EXE WRITE.EXE \
           SSSTARS.SCR TK6.EXE TK8.EXE TK9.EXE
 CPU286ASM = $(filter-out kernel/k386.asm kernel/kpad.asm drivers/grabber/vga3gr/%, \
@@ -2798,6 +2825,10 @@ $(W16)/TASKMAN.EXE: $(DOS)/TASKMAN.EXE
 	@mkdir -p $(@D)
 	cp $< $@
 # Calculator (ARCHITECTURE.md 15.3)
+install-tree: $(W16)/CLIPBRD.EXE
+$(W16)/CLIPBRD.EXE: $(DOS)/CLIPBRD.EXE
+	@mkdir -p $(@D)
+	cp $< $@
 install-tree: $(W16)/CALC.EXE
 $(W16)/CALC.EXE: $(DOS)/CALC.EXE
 	@mkdir -p $(@D)

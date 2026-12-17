@@ -1,0 +1,69 @@
+; Clipboard Viewer (CLIPBRD.EXE) run with Notepad, started after it
+; (tests/inputrun.sh; boot-test case clipbrd): text with tabs copied from
+; Notepad and shown; the menus; About; Save As TEST.CLP (its box first
+; shows *.clp); Delete's prompt and the empty clipboard; Open of
+; TEST.CLP, the text back
+settle 30 3
+shot 01-start
+type Hello clipboard
+key Return
+type a
+key Tab
+type b
+key Tab
+type c
+key Return
+type abcdefghij
+key Tab
+type e
+key ctrl+Home ctrl+shift+End ctrl+Insert
+settle 10 2
+key alt+Tab
+settle 10 2
+shot 02-viewer-text
+key alt+d
+settle 5 1
+shot 03-display-menu
+key Escape Escape
+key alt+f
+settle 5 1
+shot 04-file-menu
+key Escape Escape
+key alt+e
+settle 5 1
+shot 05-edit-menu
+key Escape Escape
+key alt+h
+settle 5 1
+shot 06-help-menu
+key Up Return
+settle 10 2
+shot 07-about
+key Return
+settle 5 1
+key alt+f
+key a
+settle 10 2
+shot 08-save-as
+typex TEST.CLP
+key Return
+settle 10 2
+shot 09-saved
+key Delete
+settle 5 1
+shot 10-delete-prompt
+key Return
+settle 5 2
+shot 11-cleared
+key alt+f
+key o
+settle 10 2
+shot 12-open
+typex TEST.CLP
+key Return
+settle 10 2
+shot 13-opened
+key alt+d
+settle 5 1
+shot 14-display-opened
+key Escape Escape
