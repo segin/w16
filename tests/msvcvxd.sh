@@ -11,7 +11,7 @@
 #          for the first four (Get_PM_Int_Vector's addresses, which are
 #          each VMM's own); w16's boot must complete with its hooks of
 #          INT 21h, 2Fh and 31h in place. Then VXCU.386 (the same, calling
-#          In_Debug_Chr, a VMM service w16 does not have, at
+#          Locate_Byte_In_ROM, a VMM service w16 does not have, at
 #          Sys_Critical_Init) under w16's WIN386: Windows must not start,
 #          and WIN must end with the message naming the device and the
 #          service. Needs nothing from outside the repository.
@@ -155,7 +155,7 @@ vxc)
     }
     [ "$r" != ok ] || grep -q '^boot: complete' "$out/vxc-w16.txt" ||
         r="w16's boot with VXC's hooks did not complete ($out/vxc-w16.txt)"
-    [ "$r" != ok ] || grep -q 'The virtual device VXC called the VMM service 00C4 (In_Debug_Chr)' "$out/vxcu-w16.txt" ||
+    [ "$r" != ok ] || grep -q 'The virtual device VXC called the VMM service 00E8 (Locate_Byte_In_ROM)' "$out/vxcu-w16.txt" ||
         r="no message for the service w16 lacks ($out/vxcu-w16.txt)"
     [ "$r" != ok ] || ! grep -q '^LoadSuccess = USER.EXE' "$out/vxcu-w16.txt" ||
         r="Windows started with a device whose service w16 lacks ($out/vxcu-w16.txt)"

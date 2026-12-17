@@ -1231,7 +1231,11 @@ static void layout_popup(LPMENU m)
         for (tab = buf; *tab && *tab != '\t'; tab++)
             ;
         {
-            int w = item_text_width(hdc, it);
+            /* a submenu's item counts 16 more for its arrow (US53 on 3.1:
+               "Sub" alone, 25 wide, a popup 16 wider than for a plain
+               item; with "Two" (26), 15; "Long submenu name" (136) with
+               "Xx", 16; US51's, 4 wider than its widest plain "Three") */
+            int w = item_text_width(hdc, it) + ((it->flags & MF_POPUP) ? 16 : 0);
             if (w > wmax)
                 wmax = w;
             if (*tab) {
@@ -1331,9 +1335,9 @@ static void draw_popup_item(HDC hdc, LPMENU m, LPMITEM it, BOOL hil)
     if (it->flags & MF_POPUP) {
         /* a submenu's arrow: a triangle 5 wide and 9 high pointing right,
            its tip 4 pixels in from the frame, centred on the item's
-           height, in the text's colour; not counted in the width (US38:
-           "&Load Workspace\b", a popup of 230 for a widest text of 198);
-           UNVERIFIED grayed or highlighted */
+           height, in the text's colour; its item counts 16 more in the
+           width (layout_popup, US53); the open submenu covers it (open_sub).
+           UNVERIFIED grayed */
         HBRUSH b = CreateSolidBrush(GetTextColor(hdc)), ob = SelectObject(hdc, b);
         int k, top = r.top + (r.bottom - r.top - 9) / 2;
         for (k = 0; k < 5; k++)
@@ -1552,9 +1556,9 @@ static void open_popup(MLOOP *l, HMENU popup, int x, int y)
 }
 
 /* the innermost popup's selected item's submenu, opened beside the item:
-   on its right, over the popup's right edge, its top at the item's (on
-   its left when the screen has no room on the right; UNVERIFIED the
-   pixels against 3.1's) */
+   on its right, 8 pixels over the popup's right side, its top at the
+   item's (US51 on 3.1, boot-test case submenu); on its left when the
+   screen has no room on the right (UNVERIFIED there) */
 static BOOL open_sub(MLOOP *l)
 {
     LPMENU m = valid_menu(l->popup), sm;
@@ -1572,7 +1576,10 @@ static BOOL open_sub(MLOOP *l)
     if ((sm = valid_menu(sub)) == 0)
         return FALSE;
     pr = PW(l->hwndPopup)->rcWindow;
-    x = pr.right - 1;
+    /* 8 pixels over the popup's right side, its arrow under the submenu
+       (US51 on 3.1: the parent's right edge at 115, the submenu's left
+       edge at 108) */
+    x = pr.right - 1 - 8;
     y = pr.top + it->rc.top - 1;
     layout_popup(sm);
     if (x + sm->cx > sysmet[SM_CXSCREEN])

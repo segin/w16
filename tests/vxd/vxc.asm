@@ -31,8 +31,9 @@
 ; Built with DOSVM defined it is VXCD.386, which logs every INT 21h, 2Fh
 ; and 31h of the DOS VMs instead (a DOS extender's calls in a box).
 ; Built with UNKNOWN defined it is VXCU.386, which first calls
-; In_Debug_Chr, a VMM service w16 does not have: w16 must end with a
-; message naming it.
+; Locate_Byte_In_ROM, a VMM service w16 does not have: w16 must end with
+; a message naming it. (It called In_Debug_Chr, which w16 now answers as a
+; retail VMM does, doing nothing.)
 ; Its init order is 82000000h: after CVW1.386's (81000000h), so its hooks
 ; are the outer ones and see what CVW1's and the VMM's give back.
 ; Black box (ARCHITECTURE.md 3): only what the services return, what
@@ -126,9 +127,9 @@ pmvec:  push eax
 
 init:
 %ifdef UNKNOWN
-        ; VXCU.386: In_Debug_Chr, a VMM service w16 does not have (no
-        ; debugger): w16 must end Windows with a message naming it
-        VMMCALL 0C4h
+        ; VXCU.386: Locate_Byte_In_ROM, a VMM service w16 does not have:
+        ; w16 must end Windows with a message naming it
+        VMMCALL 0E8h
 %endif
         mov eax, 10h
         call pmvec

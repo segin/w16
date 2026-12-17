@@ -1,0 +1,19 @@
+; probe US53 (tests/apps/us53.c) as the shell: each of its four popups
+; opened from the keyboard and its screen taken (the popups' widths)
+settle 20 2
+key alt+a
+settle 5 1
+shot 01-a
+key Escape Escape
+key alt+b
+settle 5 1
+shot 02-b
+key Escape Escape
+key alt+c
+settle 5 1
+shot 03-c
+key Escape Escape
+key alt+d
+settle 5 1
+shot 04-d
+key Escape Escape

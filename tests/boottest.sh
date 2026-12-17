@@ -1461,7 +1461,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers blockdev int13 sse quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
+cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers blockdev int13 sse quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -2033,7 +2033,7 @@ alttabdos_part() {
         # (Standard mode: the cursor also seen at the top left as the
         # screen comes back; the prompt's window: its banner and caret)
         case $sz in
-        720x400) m="rectangle 72,48 655,79 rectangle 99,0 107,399" ;;
+        720x400) m="rectangle 72,32 655,95 rectangle 99,0 107,399" ;;
         640x400) m="rectangle 0,16 639,95 rectangle 88,0 95,399 rectangle 0,0 7,15" ;;
         *) m="rectangle 66,40 590,114 rectangle 96,140 104,215" ;;
         esac
@@ -2725,11 +2725,12 @@ runcase() {
         for s in 01-full 02-ver 03-back; do
             a=$out/win386dos-w16/$s.png b=$out/win386dos-ref/$s.png
             if [ ! -f "$a" ] || [ ! -f "$b" ]; then r="no $s screen"; break; fi
-            # the banner's rows 3 and 4 ("w16" for "Windows"); the cursor
+            # the banner's rows 2 to 5 ("w16" for "Windows", and "DOS
+            # prompt" for "MS-DOS prompt": commit 4cf1a06e); the cursor
             # after the prompt (rows 11 and 14) blinks
             m="rectangle 0,0 0,0"
-            [ $s = 01-full ] && m="rectangle 72,48 655,79 rectangle 99,176 107,191"
-            [ $s = 02-ver ] && m="rectangle 72,48 655,79 rectangle 99,224 107,239"
+            [ $s = 01-full ] && m="rectangle 72,32 655,95 rectangle 99,176 107,191"
+            [ $s = 02-ver ] && m="rectangle 72,32 655,95 rectangle 99,224 107,239"
             magick "$a" -fill black -draw "$m" "$out/win386dos-a.png"
             magick "$b" -fill black -draw "$m" "$out/win386dos-b.png"
             n=$(magick compare -metric AE "$out/win386dos-a.png" "$out/win386dos-b.png" "$out/win386dos-$s-diff.png" 2>&1 >/dev/null || true)
@@ -2749,7 +2750,8 @@ runcase() {
         # each (dosbox386t.txt). win386exitbox: Exit Windows with a box
         # open: WINOA386's "Application still active" box, then EXIT
         # (dosbox386x.txt). DOSBox-X on its own DOS, against Microsoft's
-        # WIN386; masked: the banner's "w16" rows, the blinking cursor
+        # WIN386; masked: the banner's "w16" and "DOS prompt" rows, the
+        # blinking cursor
         if [ $c = win386dosw ]; then
             scr=$root/tests/scripts/input/dosbox386w.txt shots="01-full 02-window 03-ver 04-full 05-back"
             set --
@@ -2789,7 +2791,7 @@ runcase() {
             a=$out/$c-w16/$s.png b=$out/$c-ref/$s.png
             if [ ! -f "$a" ] || [ ! -f "$b" ]; then r="no $s screen"; break; fi
             case $(magick identify -format '%wx%h' "$b") in
-            720x400) m="rectangle 72,48 655,79 rectangle 99,0 107,399" ;;  # full screen: the cursor's column
+            720x400) m="rectangle 72,32 655,95 rectangle 99,0 107,399" ;;  # full screen: the cursor's column
             *) m="rectangle 66,40 590,114 rectangle 96,140 104,215" ;;     # Windows: the window's banner, its caret
             esac
             case $c:$(magick identify -format '%wx%h' "$b") in
@@ -3240,7 +3242,7 @@ PY
                 m="rectangle 0,0 0,0"
                 case $s in
                 *-cad) m="rectangle 522,288 530,319 rectangle 477,304 485,319" ;;    # the cursor under OK / after the prompt
-                *) [ "$(magick identify -format '%wx%h' "$b")" = 720x400 ] && m="rectangle 72,48 655,79 rectangle 99,0 107,399" ;;
+                *) [ "$(magick identify -format '%wx%h' "$b")" = 720x400 ] && m="rectangle 72,32 655,95 rectangle 99,0 107,399" ;;
                 esac
                 magick "$a" -fill black -draw "$m" "$out/win386doscad-a.png"
                 magick "$b" -fill black -draw "$m" "$out/win386doscad-b.png"
@@ -3692,7 +3694,7 @@ serial1=file file:$out/win386audit-vxp.com1" timeout 400 "$root/tests/inputrun.s
                 a=$out/win386woa-$c/$s.png b=$out/$c-ref/$s.png
                 if [ ! -f "$a" ] || [ ! -f "$b" ]; then r="$c: no $s screen"; break; fi
                 case $(magick identify -format '%wx%h' "$b") in
-                720x400) m="rectangle 72,48 655,79 rectangle 99,0 107,399" ;;
+                720x400) m="rectangle 72,32 655,95 rectangle 99,0 107,399" ;;
                 # the icon (w16's artwork), the "still active" box (its
                 # width follows the branded text)
                 *) m="rectangle 66,40 590,114 rectangle 96,140 104,215 rectangle 0,400 90,479 rectangle 130,160 520,320" ;;
@@ -3798,7 +3800,7 @@ serial1=file file:$out/win386audit-vxp.com1" timeout 400 "$root/tests/inputrun.s
             # prompt row (the cursor's blink), the window's caret
             case $s in
             0?-full) [ "$g" = 720x400 ] || { r="$s: not a text screen ($g)"; break; }
-                     m="rectangle 72,48 655,79 rectangle 0,176 719,191" ;;
+                     m="rectangle 72,32 655,95 rectangle 0,176 719,191" ;;
             *) [ "$g" = 640x480 ] || { r="$s: not Windows ($g)"; break; }
                m="rectangle 66,40 590,114 rectangle 56,150 80,175" ;;
             esac
@@ -3872,7 +3874,7 @@ serial1=file file:$out/win386audit-vxp.com1" timeout 400 "$root/tests/inputrun.s
         for s in 01-full 02-ver; do
             a=$out/win386w16dos-w16/$s.png b=$out/win386w16dos-ref/$s.png
             if [ ! -f "$a" ] || [ ! -f "$b" ]; then r="no $s screen"; break; fi
-            m="rectangle 64,48 583,79 rectangle 88,336 95,351 rectangle 88,384 95,399"
+            m="rectangle 64,32 583,95 rectangle 88,336 95,351 rectangle 88,384 95,399"
             magick "$a" -fill black -draw "$m" "$out/win386w16dos-a.png"
             magick "$b" -fill black -draw "$m" "$out/win386w16dos-b.png"
             n=$(magick compare -metric AE "$out/win386w16dos-a.png" "$out/win386w16dos-b.png" "$out/win386w16dos-$s-diff.png" 2>&1 >/dev/null || true)
@@ -7186,19 +7188,36 @@ open(sys.argv[1], "w", newline="\r\n").write("".join("Line %03d: the quick brown
             [ "$r" = ok ] || break
             s=$(basename "$g" .png)
             [ -f "$out/submenu-w16/$s.png" ] || { r="no $s"; break; }
-            # (the popup's last columns and its submenu arrow left out:
-            # 3.1's popup is 4 pixels wider than w16's, right border at x
-            # 115 against 111, UNVERIFIED why, the submenu beside it moved
-            # with it; the messages say what was selected; the rest compared)
-            m="rectangle 100,60 190,160"
-            magick "$g" -fill black -draw "$m" "$out/submenu-a.png"
-            magick "$out/submenu-w16/$s.png" -fill black -draw "$m" "$out/submenu-b.png"
-            n=$(magick compare -metric AE "$out/submenu-b.png" "$out/submenu-a.png" "$out/submenu-$s-diff.png" 2>&1 >/dev/null || true)
+            n=$(magick compare -metric AE "$out/submenu-w16/$s.png" "$g" "$out/submenu-$s-diff.png" 2>&1 >/dev/null || true)
             n=${n%% *}
             [ "$n" = 0 ] || r="$s: $n pixels differ ($out/submenu-$s-diff.png)"
         done
         if [ "$r" = ok ]; then echo "ok   submenu: a cascading submenu dragged through and clicked as on 3.1 (0 pixels, the messages)"
         else echo "FAIL submenu: $r"; fails=$((fails + 1)); fi ;;
+    popwidth)
+        # popup menus' widths with submenu items (user/menu.c layout_popup:
+        # a submenu's item counts 16 more for its arrow): probe US53 as
+        # the shell, each of its four popups opened from the keyboard
+        # (tests/scripts/input/popwidth.txt), w16's USER against
+        # all-Microsoft: every screen identical
+        scr=$root/tests/scripts/input/popwidth.txt
+        refrun popwidth-ref popwidth "$root/tests/inputrun.sh" -s -b 40 -t 150 "$scr" "$out/popwidth-ref" -r \
+            -f "$root/build/dos/US53.EXE=US53.EXE" -i 'boot:shell=C:\US53.EXE'
+        "$root/tests/inputrun.sh" -s -b 40 -t 150 "$scr" "$out/popwidth-w16" -r \
+            -f "$root/build/dos/US53.EXE=US53.EXE" -i 'boot:shell=C:\US53.EXE' \
+            -f "$user=WINDOWS/SYSTEM/USER.EXE" > "$out/popwidth-w16.txt" 2>&1 || true
+        r=ok
+        [ -f "$out/popwidth-ref/04-d.png" ] || r="the reference's run is not complete ($out/popwidth-ref)"
+        for g in "$out/popwidth-ref"/[0-9]*.png; do
+            [ "$r" = ok ] || break
+            s=$(basename "$g" .png)
+            [ -f "$out/popwidth-w16/$s.png" ] || { r="no $s"; break; }
+            n=$(magick compare -metric AE "$out/popwidth-w16/$s.png" "$g" "$out/popwidth-$s-diff.png" 2>&1 >/dev/null || true)
+            n=${n%% *}
+            [ "$n" = 0 ] || r="$s: $n pixels differ ($out/popwidth-$s-diff.png)"
+        done
+        if [ "$r" = ok ]; then echo "ok   popwidth: popups with submenu items as wide as on 3.1 (0 pixels)"
+        else echo "FAIL popwidth: $r"; fails=$((fails + 1)); fi ;;
     clipbrd)
         # the Clipboard Viewer (shell/clipbrd) against Microsoft's
         # CLIPBRD.EXE on Microsoft's Windows, run with Notepad and real

@@ -872,6 +872,18 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
                 send_message(deferred[i].h, WM_WINDOWPOSCHANGED, 0,
                              (LPARAM)(WINDOWPOS __far *)&deferred[i].wp);
     }
+    /* a SysErrorBox stays over everything while it is up, as 3.1's
+       system-modal one: another top-level window brought up meanwhile
+       goes under it (W32UT started again from Program Manager's Run: its
+       File Error box came up before Program Manager took the activation
+       back, and Program Manager covered it) */
+    {
+        extern HWND hwndErrorBox;
+        if (hwndErrorBox && h != hwndErrorBox && valid_wnd(hwndErrorBox) &&
+            !(flags & SWP_NOZORDER) && (w = valid_wnd(h)) != 0 && !(w->style & WS_CHILD))
+            set_window_pos(hwndErrorBox, HWND_TOP, 0, 0, 0, 0,
+                           SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
     return TRUE;
 }
 

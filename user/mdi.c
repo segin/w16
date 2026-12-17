@@ -1398,6 +1398,10 @@ HWND make_icon_title(HWND h)
     if (!t)
         return 0;
     PW(t)->hwndOwner = h;
+    /* (the icon's queue, whichever task minimised it: a title made for
+       another task's ShowWindow belonged to that task and went with it,
+       leaving the icon without one) */
+    PW(t)->hq = w->hq;
     title_place(t, PW(h));
     /* (a child icon's just above it: US46 on 3.1, an MDI child made
        minimised, its title before it in the client's list) */

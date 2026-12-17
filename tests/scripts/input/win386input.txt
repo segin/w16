@@ -28,4 +28,7 @@ shot 04-confirm
 key Return
 waitexit 60
 sleep 2
+; (DOS echoes the batch file's next line when it gets to it: a fixed wait
+; was sometimes short on w16, the shot taken with the screen still empty)
+settlecaret 20 3
 shot 05-dos
