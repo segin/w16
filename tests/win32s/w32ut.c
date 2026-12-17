@@ -176,6 +176,40 @@ void w32utmain(void)
             DispatchMessageA(&msg);
         ExitProcess(0);
     }
+    if (GetProfileIntA("W32UT", "startup", 0)) {
+        /* [W32UT] startup=1: GetStartupInfoA's flags and show command,
+           then two windows each shown SW_SHOWNORMAL and whether they are
+           iconic (a program started from WIN.INI's load=: Photoshop 4.0.1
+           came up minimised on 3.1's Win32s) */
+        STARTUPINFOA si;
+        WNDCLASSA wc;
+        HWND w;
+        char b[96];
+        int i;
+        si.cb = sizeof si;
+        GetStartupInfoA(&si);
+        wsprintfA(b, "startup: cb %lu flags %lx show %u", si.cb, si.dwFlags, (unsigned)si.wShowWindow);
+        put(b);
+        wc.style = 0;
+        wc.cbClsExtra = wc.cbWndExtra = 0;
+        wc.hIcon = NULL;
+        wc.hCursor = NULL;
+        wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+        wc.lpszMenuName = NULL;
+        wc.lpfnWndProc = DefWindowProcA;
+        wc.hInstance = h;
+        wc.lpszClassName = "W32UTS";
+        RegisterClassA(&wc);
+        for (i = 0; i < 2; i++) {
+            w = CreateWindowA("W32UTS", "W32UT startup", WS_OVERLAPPEDWINDOW,
+                              20 + i * 40, 20, 200, 100, NULL, NULL, h, NULL);
+            ShowWindow(w, SW_SHOWNORMAL);
+            wsprintfA(b, "startup: window %d iconic %d zoomed %d visible %d", i,
+                      IsIconic(w) ? 1 : 0, IsZoomed(w) ? 1 : 0, IsWindowVisible(w) ? 1 : 0);
+            put(b);
+        }
+        ExitProcess(0);
+    }
     if (GetProfileIntA("W32UT", "sleep", 0)) {
         /* [W32UT] sleep=N: nothing but N seconds of messages, then the end
            (another Win32 program's end beside one that runs) */

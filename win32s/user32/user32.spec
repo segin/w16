@@ -24,7 +24,7 @@ SetClassWord        w0 SETCLASSWORD w w w
 GetWindowWord       w0 GETWINDOWWORD w w
 SetWindowWord       w0 SETWINDOWWORD w w w
 GetClassNameA       i GETCLASSNAME w b@2 w
-ShowWindow          w SHOWWINDOW w w
+local ShowWindow
 UpdateWindow        t UPDATEWINDOW w
 DestroyWindow       w DESTROYWINDOW w
 CloseWindow         t CLOSEWINDOW w

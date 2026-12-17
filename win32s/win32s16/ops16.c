@@ -676,6 +676,12 @@ void __cdecl __far __loadds w32s16_task(WORD hinst, WORD pdb, LPSTR cmd, WORD sh
         WORD FAR *blk = (WORD FAR *)MAKELP(pdb, 0x5C);
         if (blk[0] == 0x000Cu && blk[3])
             result = (DWORD FAR *)MAKELP(blk[3], blk[2]);
+        /* nCmdShow: the block's second word. InitTask's DX is 1 for a
+           block not starting with 2 (KERNEL, task.c), so a program started
+           minimised (WIN.INI's load=: 7) came up shown; 3.1's Win32s gives
+           it 7 (W32UT startup=1: GetStartupInfo's wShowWindow) */
+        if (blk[0] == 0x000Cu)
+            show = blk[1];
     }
     /* "path args": the path first */
     while (cmd && cmd[i] == ' ')

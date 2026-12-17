@@ -1772,10 +1772,76 @@ u32 __stdcall WinHelpA(u32 hwnd, const char *file, u32 cmd, u32 data)
 
 /* ---- the DLL's entry ---- */
 
+/* the processes whose first ShowWindow has been made (ShowWindow below):
+   USER32's data is every process's, so by process ID, each taken off
+   when its process attaches and detaches */
+#define SHOWN_MAX 32
+static u32 shown_pid[SHOWN_MAX];
+
+/**
+ * @brief Takes a process off the list of those whose first ShowWindow
+ *        has been made.
+ * @param pid the process's ID
+ */
+static void shown_forget(u32 pid)
+{
+    u32 i;
+    for (i = 0; i < SHOWN_MAX; i++)
+        if (shown_pid[i] == pid)
+            shown_pid[i] = 0;
+}
+
+typedef struct STARTINFO32 {            /* (STARTUPINFOA) */
+    u32 cb, reserved, desktop, title, x, y, cx, cy, ccx, ccy, fill, flags;
+    u16 show, reserved2;
+    u32 reserved3, in, out, err;
+} STARTINFO32;
+void __stdcall GetStartupInfoA(STARTINFO32 *si);
+
+/**
+ * @brief ShowWindow: the process's first call on a top-level window takes
+ *        the show command it was started with (GetStartupInfo's
+ *        wShowWindow, STARTF_USESHOWWINDOW) in place of SW_SHOWNORMAL or
+ *        SW_SHOWDEFAULT, as 3.1's Win32s does (W32UT
+ *        startup=1 from WIN.INI's load=: show 7, its first window
+ *        SW_SHOWNORMAL iconic, its second not; Photoshop 4.0.1 came up
+ *        minimised there). UNVERIFIED: other first commands (SW_SHOW,
+ *        SW_HIDE...) and a first window made with WS_VISIBLE.
+ * @param hwnd the window
+ * @param cmd  the show command
+ * @return whether it was visible before (16-bit USER's)
+ */
+u32 __stdcall ShowWindow(u32 hwnd, u32 cmd)
+{
+    static u32 sw_c;
+    u32 pid = GetCurrentProcessId(), i, free_i = SHOWN_MAX;
+    if (hwnd && !(GetWindowLongA(hwnd, (u32)-16) & 0x40000000u)) {     /* (not WS_CHILD) */
+        for (i = 0; i < SHOWN_MAX && shown_pid[i] != pid; i++)
+            if (!shown_pid[i] && free_i == SHOWN_MAX)
+                free_i = i;
+        if (i == SHOWN_MAX) {
+            STARTINFO32 si;
+            u8 *z = (u8 *)&si;
+            u32 k;
+            for (k = 0; k < sizeof si; k++)
+                z[k] = 0;
+            si.cb = sizeof si;
+            GetStartupInfoA(&si);
+            if ((si.flags & 1u) && si.show != 1u && (cmd == 1u || cmd == 10u))
+                cmd = si.show;
+            if (free_i < SHOWN_MAX)
+                shown_pid[free_i] = pid;
+        }
+    }
+    return word_call("SHOWWINDOW", &sw_c, hwnd, cmd) & 0xFFFFu;
+}
+
 u32 __stdcall user32_entry(u32 hi, u32 reason, u32 res)
 {
     (void)hi, (void)res;
-    if (reason == 1)                    /* DLL_PROCESS_ATTACH */
+    if (reason == 1 || reason == 0)     /* DLL_PROCESS_ATTACH, _DETACH */
+        shown_forget(GetCurrentProcessId());
+    if (reason == 1)
         return t32_init();
     return 1;
 }
