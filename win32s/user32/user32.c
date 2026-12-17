@@ -339,6 +339,116 @@ static void prop_set(u32 hwnd, const char *name, u32 v)
     t32_free(s);
 }
 
+/* ---- window properties ----
+   Win32s keeps a property's whole 32-bit value (tests/win32s/w32ut.c,
+   [W32UT] prop=1: 12345678 back as set, by name and by atom), where 3.1's
+   USER keeps a word. The low word is the property itself, as 16-bit code
+   sees it; a high word that is not 0 is a second property, named
+   shadow_pfx "#" and the name's atom in hex, which EnumPropsA skips.
+   (Photoshop 4.0.1 keeps a 16:16 window procedure in one, and called its
+   offset alone.) */
+static const char shadow_pfx[] = "W32sHi:";
+
+/** @brief The shadow property's name.
+ *  @param b a buffer of 300 bytes @param name the property's name or atom
+ *  @return b */
+static char *shadow_name(char *b, u32 name)
+{
+    u32 n = sizeof shadow_pfx - 1, i;
+    t32_copy(b, shadow_pfx, n);
+    b[n++] = '#';
+    for (i = 0; i < 4; i++)
+        b[n++] = "0123456789ABCDEF"[(name >> (12 - 4 * i)) & 15];
+    b[n] = 0;
+    return b;
+}
+
+/** @brief A property name's atom: an atom as it is, a string's global
+ *  atom (USER's properties hold one while the window has the property).
+ *  @param name a string or an atom @return the atom (0: none) */
+static u32 name_atom(u32 name)
+{
+    static u32 gfa;
+    T16ARGS a;
+    u32 s, r;
+    if (!(name >> 16))
+        return name;
+    if (!gfa)
+        gfa = t32_proc("USER", "GLOBALFINDATOM");      /* (USER.268-271, as 3.1's) */
+    s = t32_str((const char *)name);
+    a.n = 0;
+    t32_d(&a, s);
+    r = t32_call(gfa, &a) & 0xFFFFu;
+    t32_free(s);
+    return r;
+}
+
+/** @brief A 16-bit USER property call (GetProp, RemoveProp: two
+ *  arguments; SetProp: three).
+ *  @param f the procedure @param hwnd the window @param name a string or
+ *  an atom @param set 1 with a value @param v the value (a word)
+ *  @return its answer, a word */
+static u32 prop16(u32 f, u32 hwnd, u32 name, int set, u32 v)
+{
+    T16ARGS a;
+    u32 s = name >> 16 ? t32_str((const char *)name) : name, r;
+    a.n = 0;
+    t32_w(&a, hwnd);
+    t32_d(&a, s);
+    if (set)
+        t32_w(&a, v);
+    r = t32_call(f, &a) & 0xFFFFu;
+    if (name >> 16)
+        t32_free(s);
+    return r;
+}
+
+/** @brief GetPropA: the value, both words. @param hwnd the window
+ *  @param name a string or an atom @return the value (0: none) */
+u32 __stdcall GetPropA(u32 hwnd, const char *name)
+{
+    char b[16];
+    u32 at = name_atom((u32)name);
+    USER16(f, "GETPROP");
+    if (!at)
+        return 0;
+    return prop16(f, hwnd, (u32)name, 0, 0)
+         | prop16(f, hwnd, (u32)shadow_name(b, at), 0, 0) << 16;
+}
+
+/** @brief SetPropA: both words kept. @param hwnd the window
+ *  @param name a string or an atom @param v the value
+ *  @return nonzero if it was set */
+u32 __stdcall SetPropA(u32 hwnd, const char *name, u32 v)
+{
+    char b[16];
+    u32 r, at;
+    USER16(f, "SETPROP");
+    USER16(rm, "REMOVEPROP");
+    r = prop16(f, hwnd, (u32)name, 1, LOW(v));
+    if (!r || !(at = name_atom((u32)name)))
+        return r;
+    shadow_name(b, at);
+    if (HIGH(v))
+        prop16(f, hwnd, (u32)b, 1, HIGH(v));
+    else
+        prop16(rm, hwnd, (u32)b, 0, 0);
+    return r;
+}
+
+/** @brief RemovePropA: the value it had, both words. @param hwnd the
+ *  window @param name a string or an atom @return the value (0: none) */
+u32 __stdcall RemovePropA(u32 hwnd, const char *name)
+{
+    char b[16];
+    u32 at = name_atom((u32)name), hi;
+    USER16(rm, "REMOVEPROP");
+    if (!at)
+        return 0;
+    hi = prop16(rm, hwnd, (u32)shadow_name(b, at), 0, 0);   /* (first: the name's atom lives while the property does) */
+    return prop16(rm, hwnd, (u32)name, 0, 0) | hi << 16;
+}
+
 u32 __stdcall GetWindowLongA(u32 hwnd, u32 idx)
 {
     s32 i = (s32)idx;
@@ -626,43 +736,67 @@ u32 __stdcall EnumThreadWindows(u32 tid, u32 proc, u32 lp)
     return t32_call(f, &a) & 0xFFFFu;
 }
 
-/* EnumProps: no lParam in 16 bits; (HWND, LPCSTR, HANDLE): hwnd, the
-   string's selector and offset, the handle */
-static ENUMCTX *props_ctx;
-static int props_ex;
+/* EnumPropsA: Win32s's order is the oldest first, each name its atom
+   (tests/win32s/w32ut.c, [W32UT] prop=1: a string-named property's name
+   came as its atom too), where 3.1's EnumProps gives the newest first,
+   string atoms by name: the properties gathered by 16-bit EnumProps, then
+   given out in reverse; GetPropA's shadows left out */
+#define PROPS_MAX 256
+typedef struct PROPENT { u32 atom, data; } PROPENT;
+static PROPENT *props_buf;
+static u32 props_n;
 
 static u32 __stdcall enum_props_in(u32 hwnd, u32 sel, u32 off, u32 h)
 {
-    u32 s = (sel << 16) | off;
-    s = sel ? t32_flat(s) : off;
-    if (props_ex)
-        return ((ENUM4)props_ctx->proc)(hwnd, s, h, props_ctx->lp) ? 1 : 0;
-    return ((ENUM3)props_ctx->proc)(hwnd, s, h) ? 1 : 0;
+    u32 s = (sel << 16) | off, i;
+    (void)hwnd;
+    if (sel) {
+        s = t32_flat(s);
+        for (i = 0; shadow_pfx[i] && ((const char *)s)[i] == shadow_pfx[i]; i++)
+            ;
+        if (!shadow_pfx[i])
+            return 1;                   /* a shadow: not the program's */
+        s = name_atom(s);
+    }
+    if (props_n < PROPS_MAX) {
+        props_buf[props_n].atom = s;
+        props_buf[props_n].data = LOW(h);
+        props_n++;
+    }
+    return 1;
 }
 
 static u32 enum_props(u32 hwnd, u32 proc, u32 lp, int ex)
 {
     static u32 stub;
-    ENUMCTX c, *prev = props_ctx;
-    int prev_ex = props_ex;
+    PROPENT buf[PROPS_MAX], *pb = props_buf;
+    u32 pn = props_n, n, i;
+    char b[32];
+    s32 r = -1;
     T16ARGS a;
-    u32 r;
     USER16(f, "ENUMPROPS");
+    USER16(g, "GETPROP");
     if (!proc)
         return (u32)-1;
     if (!stub)
         stub = t32_cb((u32)enum_props_in, 4, T32_CB_WORDS);
-    c.proc = proc;
-    c.lp = lp;
-    props_ctx = &c;
-    props_ex = ex;
+    props_buf = buf;
+    props_n = 0;
     a.n = 0;
     t32_w(&a, hwnd);
     t32_d(&a, stub);
-    r = (u32)(s32)(s16)t32_call(f, &a);
-    props_ctx = prev;
-    props_ex = prev_ex;
-    return r;
+    t32_call(f, &a);
+    n = props_n;
+    props_buf = pb;
+    props_n = pn;
+    for (i = n; i-- > 0;) {
+        u32 v = buf[i].data
+              | prop16(g, hwnd, (u32)shadow_name(b, buf[i].atom), 0, 0) << 16;
+        r = ex ? ((ENUM4)proc)(hwnd, buf[i].atom, v, lp) : ((ENUM3)proc)(hwnd, buf[i].atom, v);
+        if (!r)
+            break;
+    }
+    return (u32)r;
 }
 
 u32 __stdcall EnumPropsA__(u32 hwnd, u32 proc)

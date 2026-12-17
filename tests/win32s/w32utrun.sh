@@ -18,9 +18,9 @@ PATH=$W/binl64:$PATH WATCOM=$W wlink option quiet system nt_win runtime windows=
     library kernel32,user32 libpath "$W/lib386/nt"
 make -C "$root" -s build/dos/ITD.DLL >/dev/null
 # ([ITD] inittask=0: ITD.DLL's InitTask call fails its load, as on 3.1)
-OWNRUN_WININI=ITD:inittask=0 OWNRUN_REF=1 OWNRUN_W16FONTS=1 OWNRUN_SECS=${W32UTRUN_SECS:-60} \
+OWNRUN_WININI="ITD:inittask=0 ${W32UT_WININI:-}" OWNRUN_REF=1 OWNRUN_W16FONTS=1 OWNRUN_SECS=${W32UTRUN_SECS:-60} \
     "$root/tests/win32s/ownrun.sh" "$out/ref" "$out/W32UT.EXE" -- "$root/build/dos/ITD.DLL=WINDOWS/SYSTEM/ITD.DLL" > /dev/null 2>&1 || true
-OWNRUN_WININI=ITD:inittask=0 OWNRUN_SECS=${W32UTRUN_SECS:-60} "$root/tests/win32s/ownrun.sh" "$out/own" "$out/W32UT.EXE" -- \
+OWNRUN_WININI="ITD:inittask=0 ${W32UT_WININI:-}" OWNRUN_SECS=${W32UTRUN_SECS:-60} "$root/tests/win32s/ownrun.sh" "$out/own" "$out/W32UT.EXE" -- \
     "$root/build/dos/ITD.DLL=W16/SYSTEM/ITD.DLL" > /dev/null 2>&1 || true
 python3 -I - "$out" <<'PY'
 import re, sys

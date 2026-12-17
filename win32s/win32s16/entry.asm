@@ -429,7 +429,9 @@ _w32s_flat_write:
 ; DWORD w32s_invoke16_asm(DWORD target16, const WORD FAR *args,
 ;                         WORD nwords, WORD flags, WORD FAR *out_es)
 ; Pushes args[0..nwords-1] onto the current 16-bit stack, executes a far call
-; to target16, captures DX:AX and ES, and cleans up if flags & 1 (cdecl).
+; to target16, captures DX:AX and ES, and puts SP back as it was before the
+; arguments whatever the convention (flags & 1, cdecl, no longer matters
+; here: a Pascal callee that pops the wrong count is survived too).
 global _w32s_invoke16_asm
 _w32s_invoke16_asm:
         push bp
@@ -451,10 +453,12 @@ _w32s_invoke16_asm:
 .call:
         call far [bp + 6]               ; call target16 (Pascal callee pops args)
         mov cx, es                      ; capture ES (e.g. GetExePtr's TDB)
-        test word [bp + 16], 1          ; W32S_C16_CDECL?
-        jz .pascal
-        mov sp, di                      ; caller pops args
-.pascal:
+        mov sp, di                      ; the arguments gone: C (the caller
+                                        ; pops them) and a Pascal callee
+                                        ; that popped too few or too many
+                                        ; (Win32s 1.30c lives through a
+                                        ; UTInit of the wrong size:
+                                        ; tests/win32s/w32ut.c)
         cmp word [bp + 20], 0           ; out_es selector != 0?
         je .no_es
         les bx, [bp + 18]

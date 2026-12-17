@@ -73,9 +73,9 @@ local57 GetWindowThreadProcessId
 GetWindowTextA      i GETWINDOWTEXT w b@2 w
 GetWindowTextLengthA i GETWINDOWTEXTLENGTH w
 SetWindowTextA      t SETWINDOWTEXT w s
-GetPropA            w0 GETPROP w s
-SetPropA            w SETPROP w s w
-RemovePropA         w REMOVEPROP w s
+local GetPropA
+local SetPropA
+local RemovePropA
 local57 EnumPropsA
 local57 EnumPropsExA
 GetClientRect       t GETCLIENTRECT w r

@@ -51,6 +51,11 @@ chmod -R u+w "$work"
 [ -n "${GDBTRACE_W32SYS:-}" ] && cp "$GDBTRACE_W32SYS" "$work/WINDOWS/SYSTEM/W32SYS.DLL"
 python3 -I "$root/tests/scripts/iniset.py" "$work/WINDOWS/WIN.INI" 'windows:load=C:\TK96.EXE'
 python3 -I "$root/tests/scripts/iniset.py" "$work/WINDOWS/WIN.INI" "TK96:exec=${GDBTRACE_EXEC:-C:\\W32FW.EXE}"
+# GDBTRACE_SYSINI="SECTION:KEY=VALUE ...": SYSTEM.INI settings (e.g. a
+# display driver given with GDBTRACE_FILES)
+for kv in ${GDBTRACE_SYSINI:-}; do
+    python3 -I "$root/tests/scripts/iniset.py" "$work/WINDOWS/SYSTEM.INI" "$kv"
+done
 for kv in ${GDBTRACE_INI:-}; do
     python3 -I "$root/tests/scripts/iniset.py" "$work/WINDOWS/WIN.INI" "$kv"
 done
@@ -67,8 +72,8 @@ python3 "$root/tools/mkhdd.py" "$img" --mbr "$root/build/hdd/MBR.BIN" \
     --os "${W16_DOS:-tddos}" \
     "$work/CONFIG.SYS" "$work/AUTOEXEC.BAT" \
     "$root/build/dos/POWEROFF.COM" "$root/build/dos/TK96.EXE" "$out/w32f/W32FW.EXE" \
-    ${GDBTRACE_FILES:-} \
-    "$work/WINDOWS=WINDOWS" 2>&1 | grep -v '^$' || true
+    "$work/WINDOWS=WINDOWS" \
+    ${GDBTRACE_FILES:-} 2>&1 | grep -v '^$' || true
 [ -d "$work/WIN32APP" ] && MTOOLS_SKIP_CHECK=1 mcopy -s -i "$img@@32256" "$work/WIN32APP" ::/ 2>/dev/null || true
 python3 "$root/tools/gdbtrace.py" "$img" "$out" "$@"
 grep -v '^CON BLK' "$out/trace.log"

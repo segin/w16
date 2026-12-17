@@ -574,6 +574,87 @@ static DWORD krnl_export(const char *name)
     return 0;
 }
 
+/* ---- a Win32 process's task closed by KERNEL (after a fault: TOOLHELP's
+   NFY_EXITTASK while its W32S_RunProcess has not come back) ---- */
+#define LIVE_MAX 32
+static WORD live[LIVE_MAX];             /* tasks inside W32S_RunProcess */
+static HINSTANCE th_lib;
+typedef BOOL (FAR PASCAL *NREGFN)(HANDLE, FARPROC, WORD);
+typedef BOOL (FAR PASCAL *NUNREGFN)(HANDLE);
+
+/** @brief The task's slot in live (LIVE_MAX: none). @param t the task
+ *  @return its index */
+static WORD live_at(WORD t)
+{
+    WORD i;
+    for (i = 0; i < LIVE_MAX && live[i] != t; i++)
+        ;
+    return i;
+}
+
+/**
+ * @brief TOOLHELP's notification callback (each Win32 task registers it):
+ *        at NFY_EXITTASK for a task still in its program, the process ended
+ *        in W32SKRNL (W32S_TaskDied: its objects, its Universal Thunks'
+ *        16-bit DLLs) and its stack aliases dropped, then the process
+ *        count as at a normal end. (Before, a Win32 program closed after a
+ *        fault left both behind and every later one faulted at its first
+ *        callback: W32UT's [W32UT] gp=1.)
+ * @param id the notification @param data its data
+ * @return 0: handed on
+ */
+static BOOL FAR PASCAL __loadds w32s16_notify(WORD id, DWORD data)
+{
+    WORD t = GetCurrentTask(), i = live_at(t);
+    DWORD f, a;
+    (void)data;
+    if (id != 5 || i == LIVE_MAX)       /* NFY_EXITTASK */
+        return 0;
+    live[i] = 0;
+    f = krnl_export("W32S_TaskDied");
+    if (f) {
+        a = t;
+        thunk_call32(f, 0, &a, 1, 0);
+    }
+    w32s_stk16_purge(t);
+    W32S16_EndProcess();
+    return 0;
+}
+
+/** @brief The task marked running its program, TOOLHELP told to call
+ *  w32s16_notify for it. @param t the task */
+static void live_start(WORD t)
+{
+    WORD i = live_at(0);
+    NREGFN nr;
+    if (i == LIVE_MAX)
+        return;
+    live[i] = t;
+    if (!th_lib) {
+        UINT em = SetErrorMode(SEM_NOOPENFILEERRORBOX);
+        HINSTANCE h = LoadLibrary("TOOLHELP.DLL");
+        SetErrorMode(em);
+        th_lib = (UINT)h >= 32 ? h : 0;
+    }
+    nr = th_lib ? (NREGFN)GetProcAddress(th_lib, "NotifyRegister") : 0;
+    if (nr)
+        nr((HANDLE)t, (FARPROC)w32s16_notify, 0);       /* NF_NORMAL */
+}
+
+/** @brief The task's program came back (its process ended normally): no
+ *  longer marked, its registration ended. @param t the task */
+static void live_end(WORD t)
+{
+    WORD i = live_at(t);
+    NUNREGFN nu;
+    if (i == LIVE_MAX)
+        return;
+    live[i] = 0;
+    nu = th_lib ? (NUNREGFN)GetProcAddress(th_lib, "NotifyUnRegister") : 0;
+    if (nu)
+        nu((HANDLE)t);
+}
+
 /* WIN32S.EXE's task (ordinal 2, through entry.asm's WIN32S16_TASK after
    InitTask): the program named first in the command line runs; W32SYS's
    result word (PDB+5Ch's block points at it) says how the start went.
@@ -586,6 +667,7 @@ void __cdecl __far __loadds w32s16_task(WORD hinst, WORD pdb, LPSTR cmd, WORD sh
     DWORD FAR *result = NULL;
     WORD i = 0, n = 0, k;
     DWORD init, run, code = 1, a;
+    BOOL started = FALSE;
     /* the task's message queue, as any Windows program's start makes it
        (without it GetMessage found no queue and returned at once) */
     InitApp((HINSTANCE)hinst);
@@ -613,8 +695,9 @@ void __cdecl __far __loadds w32s16_task(WORD hinst, WORD pdb, LPSTR cmd, WORD sh
     OutputDebugString(cmdline);
     OutputDebugString("]\r\n");
 #endif
-    if (!exe_path[0] || !W32S16_StartProcess((HINSTANCE)hinst, exe_path) ||
-        !vxd_load_w32skrnl(NULL)) {
+    if (exe_path[0] && W32S16_StartProcess((HINSTANCE)hinst, exe_path))
+        started = TRUE;
+    if (!started || !vxd_load_w32skrnl(NULL) || !thunk_task_start()) {
         if (result)
             *result = 11;               /* (ERROR_BAD_FORMAT) */
         goto out;
@@ -677,9 +760,16 @@ void __cdecl __far __loadds w32s16_task(WORD hinst, WORD pdb, LPSTR cmd, WORD sh
     if (result)
         *result = 0;                    /* started */
     a = w32_of(&pp);
+    live_start(pp.htask16);
     code = thunk_call32(run, 0, &a, 1, 0);
+    live_end(pp.htask16);
 out:
-    W32S16_EndProcess();
+    thunk_task_end(GetCurrentTask());
+    /* (only a start counted is ended: an end without one took the count
+       of processes to the last and ended the whole session, every other
+       Win32 program's stack aliases with it: W32UT's [W32UT] two=1) */
+    if (started)
+        W32S16_EndProcess();
     {
         W32S_DOSREGS r;
         w32s_zero(&r, sizeof r);
@@ -707,31 +797,40 @@ DWORD FAR PASCAL UTSelectorOffsetToLinear(void FAR *p)
     return W32S_LIN_TO_W32(GetSelectorBase(SELECTOROF(p)) + OFFSETOF(p));
 }
 
-#define UT_SELS 32
+/* Win32s 1.30c keeps every selector it makes for a Universal Thunk's
+   pointers (tests/win32s/w32ut.c: 100 regions 64 KB apart, 100 different
+   selectors, the first address again its first selector): a program may
+   keep a translated pointer (its translation list's fields stay 16:16).
+   w16 keeps UT_SELS, the oldest given back only when all are in use.
+   UNVERIFIED: Win32s's own limit and when it frees them. */
+#define UT_SELS 2048
 static struct { DWORD lin; WORD sel; } ut_sels[UT_SELS];
-static WORD ut_next;
+static WORD ut_next, ut_used;
 
 /**
  * @brief UTLinearToSelectorOffset: a Win32 address as a 16:16 pointer, with
- *        64 KB from its page on (the selectors are kept and used again for
- *        the same 60 KB, the oldest given back when all 32 are in use).
- *        UNVERIFIED: how long Win32s's stay valid and their limit.
+ *        64 KB from its page on (a selector kept, used again for the same
+ *        60 KB; the newest looked at first).
  * @param w32 the Win32 address (0: NULL)
  * @return the 16:16 pointer
  */
 void FAR * FAR PASCAL UTLinearToSelectorOffset(DWORD w32)
 {
     DWORD lin, base;
-    WORD i, s;
+    WORD i, k, s;
     if (!w32)
         return 0;
     lin = W32S_W32_TO_LIN(w32);
-    for (i = 0; i < UT_SELS; i++)
+    for (k = 0, i = ut_next; k < ut_used; k++) {
+        i = i ? i - 1 : UT_SELS - 1;
         if (ut_sels[i].sel && lin >= ut_sels[i].lin && lin - ut_sels[i].lin < 0xF000UL)
             return MAKELP(ut_sels[i].sel, (WORD)(lin - ut_sels[i].lin));
+    }
     base = lin & ~0xFFFUL;
     i = ut_next;
     ut_next = (WORD)((ut_next + 1) % UT_SELS);
+    if (ut_used < UT_SELS)
+        ut_used++;
     if (ut_sels[i].sel)
         FreeSelector(ut_sels[i].sel);
     s = sel_over(W32S_LIN_TO_W32(base), 0);

@@ -64,7 +64,14 @@ static struct ut_reg {
     u32 proc16;                         /* its UTProc (16:16) */
     u32 cb16;                           /* the 16-bit callback (16:16), 0: none */
     UT32CB cb32;                        /* the Win32 callback */
+    u32 pid;                            /* the process that registered it */
 } ut[UT_MAX];
+
+/** @brief The registering process's id (0: none current). @return it */
+static u32 cur_pid(void)
+{
+    return w32s_cur_proc ? w32s_cur_proc->pid : 0;
+}
 
 /**
  * @brief A KERNEL function called with its words (Pascal).
@@ -114,17 +121,26 @@ static u32 proc16(u32 h16, const char *name)
  */
 static u32 ut32_call(u32 i, void *buf, u32 user, void **xlat)
 {
+    static u32 l2s;
     struct ut_reg *r = &ut[i];
-    u32 old[32], made[32], n = 0, buf16, res;
+    u32 n = 0, buf16, res;
     u16 w[4];
     if (!r->hmod || !r->proc16)
         return 0;
-    if (xlat)
+    /* the list's fields made 16:16 and left so (Win32s 1.30c: the field
+       still 16:16 after the call, its offset below 8000h; tests/win32s/
+       w32ut.c), by WIN32S16's UTLinearToSelectorOffset, whose selectors
+       are kept */
+    if (xlat && !l2s)
+        l2s = W32S_GetProc16("WIN32S16", "UTLINEARTOSELECTOROFFSET");
+    if (xlat && l2s)
         for (; xlat[n] && n < 32; n++) {
             u32 *field = (u32 *)xlat[n];
-            old[n] = *field;
-            made[n] = old[n] ? W32S_Ptr16((void *)old[n], UT_SPAN) : 0;
-            *field = made[n];
+            if (*field) {
+                w[0] = (u16)(*field >> 16);
+                w[1] = (u16)*field;
+                *field = W32S_Call16(l2s, 2, w);
+            }
         }
     buf16 = buf ? W32S_Ptr16(buf, UT_SPAN) : 0;
     w[0] = (u16)(buf16 >> 16);
@@ -134,11 +150,6 @@ static u32 ut32_call(u32 i, void *buf, u32 user, void **xlat)
     res = W32S_Call16(r->proc16, 4, w);
     if (buf16)
         W32S_FreePtr16(buf16);
-    while (n--) {
-        *(u32 *)xlat[n] = old[n];
-        if (made[n])
-            W32S_FreePtr16(made[n]);
-    }
     return res;
 }
 
@@ -195,14 +206,14 @@ static u32 W32API ut16_cb(u32 i, u32 bseg, u32 boff, u32 uhi, u32 ulo, u32 xseg,
 u32 W32API UTRegister(u32 hModule, const char *dll16, const char *init_name, const char *proc_name,
                       void **ppfn32, void *cb32, void *buf)
 {
-    u32 i, free_i = UT_MAX, n = 0, p16, h16, init16;
+    u32 i, free_i = UT_MAX, n = 0, p16, h16, init16, err = ERROR_PROC_NOT_FOUND;
     u16 w[4];
     if (!hModule || !dll16 || !proc_name || !ppfn32) {
         SetLastError(ERROR_INVALID_PARAMETER);
         return 0;
     }
     for (i = 0; i < UT_MAX; i++) {
-        if (ut[i].hmod == hModule) {
+        if (ut[i].hmod == hModule && ut[i].pid == cur_pid()) {
             SetLastError(ERROR_INVALID_PARAMETER);
             return 0;
         }
@@ -220,6 +231,15 @@ u32 W32API UTRegister(u32 hModule, const char *dll16, const char *init_name, con
     w[0] = (u16)(p16 >> 16);
     w[1] = (u16)p16;
     ut_log("UT register ", hModule);
+#ifdef W32SKRNL_TRACE
+    OutputDebugStringA("UT dll ");
+    OutputDebugStringA(dll16);
+    OutputDebugStringA(" init ");
+    OutputDebugStringA(init_name ? init_name : "-");
+    OutputDebugStringA(" proc ");
+    OutputDebugStringA(proc_name);
+    OutputDebugStringA("\r\n");
+#endif
     h16 = kernel16("LOADLIBRARY", 2, w) & 0xFFFFu;
     ut_log("UT dll16 ", h16);
     W32S_FreePtr16(p16);
@@ -231,6 +251,7 @@ u32 W32API UTRegister(u32 hModule, const char *dll16, const char *init_name, con
     ut[i].cb32 = (UT32CB)cb32;
     ut[i].cb16 = cb32 ? W32S_Callback16Ex((u32)ut16_cb, 6, 3, i) : 0;     /* W32S_CB_WORDS_DATA */
     ut[i].hmod = hModule;
+    ut[i].pid = cur_pid();
     if (!ut[i].proc16)
         goto fail;
     if (init_name) {
@@ -248,22 +269,28 @@ u32 W32API UTRegister(u32 hModule, const char *dll16, const char *init_name, con
         ut_log("UT init returned ", ok);
         if (buf16)
             W32S_FreePtr16(buf16);
-        if (!ok)
+        if (!ok) {
+            err = 1114;         /* ERROR_DLL_INIT_FAILED (Win32s 1.30c's: W32UT) */
             goto fail;
+        }
     }
     *ppfn32 = ut32_fn[i];
-    /* (ERROR_ALREADY_EXISTS: Win32s 1.30c's after a registration whose
-       16-bit DLL was loaded for it; over one already loaded, TOOLHELP.DLL,
-       the last error as it was: W32UT) */
+    /* (ERROR_ALREADY_EXISTS: Win32s 1.30c's after the process's first
+       registration whose 16-bit DLL was loaded for it; over one already
+       loaded, TOOLHELP.DLL or GDI.EXE, and on the same DLL loaded afresh
+       again after UTUnRegister, the last error as it was: W32UT) */
     w[0] = (u16)h16;
-    if ((kernel16("GETMODULEUSAGE", 1, w) & 0xFFFFu) == 1)
+    if ((kernel16("GETMODULEUSAGE", 1, w) & 0xFFFFu) == 1 && w32s_cur_proc
+        && !(w32s_cur_proc->flags & W32P_UT_LOADED)) {
+        w32s_cur_proc->flags |= W32P_UT_LOADED;
         SetLastError(183);
+    }
     return 1;
 fail:
     w[0] = (u16)h16;
     kernel16("FREELIBRARY", 1, w);
     ut[i].hmod = 0;
-    SetLastError(ERROR_PROC_NOT_FOUND);
+    SetLastError(err);
     return 0;
 }
 
@@ -277,7 +304,27 @@ void W32API UTUnRegister(u32 hModule)
     u32 i;
     u16 w[1];
     for (i = 0; i < UT_MAX; i++)
-        if (ut[i].hmod && ut[i].hmod == hModule) {
+        if (ut[i].hmod && ut[i].hmod == hModule && ut[i].pid == cur_pid()) {
+            w[0] = (u16)ut[i].h16;
+            kernel16("FREELIBRARY", 1, w);
+            ut[i].hmod = 0;
+            ut[i].proc16 = 0;
+        }
+}
+
+/**
+ * @brief A process's end: the Universal Thunks it left registered ended,
+ *        their 16-bit DLLs freed (Win32s 1.30c: W32UT's ITD.DLL loaded
+ *        afresh by the next process after one killed in a 16-bit fault,
+ *        [W32UT] gp=1).
+ * @param pid the process
+ */
+void ut_process_end(u32 pid)
+{
+    u32 i;
+    u16 w[1];
+    for (i = 0; i < UT_MAX; i++)
+        if (ut[i].hmod && ut[i].pid == pid) {
             w[0] = (u16)ut[i].h16;
             kernel16("FREELIBRARY", 1, w);
             ut[i].hmod = 0;

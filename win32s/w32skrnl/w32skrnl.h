@@ -657,7 +657,7 @@ struct w32_process {
     u16                 htask16;
     u16                 pdb_sel;
     u16                 show_cmd;
-    u16                 pad;
+    u16                 flags;          /* W32P_* */
     struct w32_module  *exe_mod;
     void               *process_heap;
     char               *cmdline;
@@ -675,6 +675,9 @@ struct w32_process {
     void              **tls_vals;
     u32                 tls_cap;
 };
+
+/* w32_process.flags */
+#define W32P_UT_LOADED  0x0001u     /* a Universal Thunk has loaded its 16-bit DLL (ut.c) */
 
 /* ---- Global kernel state (vxd.c / file.c / exc.c) ---- */
 extern struct w32s_boot_info    w32s_boot;
@@ -787,6 +790,8 @@ extern u16 w32s_hinst16;
 u32  __cdecl w32s_run_on_stack(u32 entry, u32 stack_top, u16 fs);
 void __cdecl w32s_exit_jump(u32 code);
 u32  W32API W32S_RunProcess(const struct w32s_proc_params *pp);
+u32  W32API W32S_TaskDied(u32 htask16);
+void ut_process_end(u32 pid);
 u32  W32API W32S_Instance16(void);
 u32  W32API W32S_GetProc16(const char *module, const char *name);
 u32  W32API W32S_Call16(u32 target16, u32 nwords, const u16 *words);

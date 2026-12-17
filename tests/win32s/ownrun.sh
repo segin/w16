@@ -16,7 +16,8 @@
 # OWNRUN_MSW32S=1 (Microsoft's Win32s files on w16's tree, for comparison),
 # OWNRUN_REF=1 (the Win32s reference install instead; OWNRUN_W16FONTS=1:
 # with w16's fonts), OWNRUN_WININI (WIN.INI), OWNRUN_KEYS="SECS:KEY,KEY ..." (keys sent then,
-# QEMU's sendkey names), QEMU_ACCEL/QEMU_CPU (default kvm/host).
+# QEMU's sendkey names), QEMU_ACCEL/QEMU_CPU (default kvm/host), OWNRUN_MEM
+# (megabytes, default 64).
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -143,7 +144,7 @@ fi
 [ -n "$cpu" ] || { [ "$accel" = kvm ] && cpu=host || cpu=qemu32; }
 mon=$out/mon.sock
 rm -f "$mon" "$out/com1.txt" "$out/screen.ppm"
-qemu-system-i386 -accel "$accel" -cpu "$cpu" -m 64 -machine pc -vga std -display none \
+qemu-system-i386 -accel "$accel" -cpu "$cpu" -m "${OWNRUN_MEM:-64}" -machine pc -vga std -display none \
     -no-reboot -parallel none -serial "file:$out/com1.txt" \
     -monitor "unix:$mon,server,nowait" \
     -drive file="$img",format=raw,if=ide,index=0 $netq > "$out/qemu.txt" 2>&1 &

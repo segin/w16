@@ -172,6 +172,22 @@ u32 W32API W32S_Call16(u32 target16, u32 nwords, const u16 *words)
     } c;
     u32 i, cdc = (nwords >> 15) & 1u;
     nwords &= 0x7FFFu;
+#ifdef W32SKRNL_TRACE
+    if (target16 && !(target16 >> 16)) {
+        /* a 16-bit target with a null selector: who asked (the return
+           address above the first argument) */
+        char b[24];
+        u32 v = (&target16)[-1], k;
+        for (k = 0; k < 8; k++)
+            b[k] = "0123456789ABCDEF"[(v >> (28 - 4 * k)) & 15];
+        b[8] = ' ';
+        for (k = 0; k < 8; k++)
+            b[9 + k] = "0123456789ABCDEF"[(target16 >> (28 - 4 * k)) & 15];
+        b[17] = '\r'; b[18] = '\n'; b[19] = 0;
+        OutputDebugStringA("W32SKRNL Call16 null selector from ");
+        OutputDebugStringA(b);
+    }
+#endif
     if (!target16 || nwords > 32 || !w32s_boot.call16)
         return 0;
     c.target16 = target16;

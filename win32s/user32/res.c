@@ -511,14 +511,51 @@ static u32 icon_from_image(const u8 *img, int cursor)
     return r;
 }
 
-/* the group's best image: 32 x 32 (an icon's at most 16 colours, as
-   3.1's displays mostly are), else its first */
+/**
+ * @brief The display's colour depth (bits a pixel, all planes).
+ * @return it (4 on VGA, 8 on 256-colour SVGA)
+ */
+static u32 display_bpp(void)
+{
+    static u32 gdc, bpp;
+    T16ARGS a;
+    u32 hdc;
+    if (bpp)
+        return bpp;
+    hdc = screen_dc(0, 0);
+    a.n = 0;
+    t32_w(&a, hdc);
+    t32_w(&a, 12);                      /* BITSPIXEL */
+    bpp = t32_call(gproc("GETDEVICECAPS", &gdc), &a) & 0xFFFFu;
+    a.n = 0;
+    t32_w(&a, hdc);
+    t32_w(&a, 14);                      /* PLANES */
+    bpp *= t32_call(gproc("GETDEVICECAPS", &gdc), &a) & 0xFFFFu;
+    screen_dc(1, hdc);
+    if (!bpp)
+        bpp = 4;
+    return bpp;
+}
+
+/**
+ * @brief The group's image for this display: 32 x 32 first; of those, the
+ *        deepest at or below the display's depth, then the next lower down
+ *        to monochrome, and only when every one is deeper, the shallowest.
+ *        A deliberate difference (the project's choice, as Windows 95 and
+ *        later pick): Win32s 1.30c took a group's 16-colour image on a
+ *        256-colour display too (tests/win32s/w32icon.c).
+ * @param g the RT_GROUP_ICON/RT_GROUP_CURSOR resource
+ * @param cursor nonzero for a cursor group
+ * @return the chosen image's resource id
+ */
 static u32 group_pick(const u8 *g, int cursor)
 {
-    u32 n = ((const u16 *)g)[2], i, best = 0, bestscore = 0;
+    u32 n = ((const u16 *)g)[2], i, best = 0, depth = display_bpp();
+    s32 bestscore = -1;
     const u8 *e = g + 6;
     for (i = 0; i < n; i++, e += 14) {
-        u32 w, hh, bpp, score;
+        u32 w, hh, bpp;
+        s32 score;
         if (cursor) {
             w = ((const u16 *)e)[0];
             hh = ((const u16 *)e)[1] / 2;
@@ -527,8 +564,15 @@ static u32 group_pick(const u8 *g, int cursor)
             w = e[0] ? e[0] : 256;
             hh = e[1] ? e[1] : 256;
             bpp = ((const u16 *)e)[3];
+            if (!bpp) {                 /* (old groups: colours, not bits) */
+                u32 c = e[2] ? e[2] : 256;
+                bpp = c <= 2 ? 1 : c <= 16 ? 4 : 8;
+            }
         }
-        score = 1 + (w == 32 && hh == 32 ? 100 : 0) + (bpp <= 4 ? 10 + bpp : 0);
+        /* the size first, then at or below the depth (the deepest), then
+           above it (the shallowest) */
+        score = (w == 32 && hh == 32) ? 100000 : 0;
+        score += bpp <= depth ? 1000 + (s32)bpp : 500 - (s32)bpp;
         if (score > bestscore) {
             bestscore = score;
             best = ((const u16 *)e)[6];

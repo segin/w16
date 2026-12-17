@@ -901,7 +901,36 @@ static void *resolve_forwarder(const char *fwd)
     return GetProcAddress(hmod, dot);
 }
 
+static void *gpa_core(u32 hModule, const char *lpProcName);
+
 void *W32API GetProcAddress(u32 hModule, const char *lpProcName)
+{
+    void *p = gpa_core(hModule, lpProcName);
+#ifdef W32SKRNL_TRACE
+    if (!p) {
+        /* every lookup that finds nothing: the module and the name */
+        struct w32_module *m;
+        char b[12];
+        u32 i;
+        OutputDebugStringA("W32SKRNL no proc ");
+        m = find_mod_by_base(hModule);
+        OutputDebugStringA(m ? m->path : "?");
+        OutputDebugStringA(" ");
+        if (lpProcName && (u32)lpProcName >= 0x10000u)
+            OutputDebugStringA(lpProcName);
+        else {
+            for (i = 0; i < 4; i++)
+                b[i] = "0123456789ABCDEF"[((u32)lpProcName >> (12 - 4 * i)) & 15];
+            b[4] = 0;
+            OutputDebugStringA(b);
+        }
+        OutputDebugStringA("\r\n");
+    }
+#endif
+    return p;
+}
+
+static void *gpa_core(u32 hModule, const char *lpProcName)
 {
     const struct pe_dos_hdr *dos;
     const struct pe_nt_hdrs *nt;

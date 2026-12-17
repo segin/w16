@@ -16,7 +16,8 @@
  *     the 16-bit lParam's high word);
  *   - structures whose fields are wider in Win32 (CREATESTRUCT,
  *     MINMAXINFO, WINDOWPOS, NCCALCSIZE_PARAMS, MEASUREITEMSTRUCT,
- *     DRAWITEMSTRUCT, DELETEITEMSTRUCT, COMPAREITEMSTRUCT): copied both
+ *     DRAWITEMSTRUCT, DELETEITEMSTRUCT, COMPAREITEMSTRUCT, MDICREATESTRUCT
+ *     for WM_MDICREATE and in an MDI child's WM_CREATE): copied both
  *     ways, the changes copied back;
  *   - pointers: a Win32 pointer gets a 16:16 one over the same memory, a
  *     16:16 one its flat address;
@@ -54,10 +55,17 @@ typedef struct {
     u16 itemID2;
     u32 itemData2;
 } COMPAREITEM16;
+typedef struct {
+    u32 szClass, szTitle;
+    u16 hOwner;
+    s16 x, y, cx, cy;
+    u32 style, lParam;
+} MDICREATESTRUCT16;
 #pragma pack(pop)
 
 typedef struct { u32 lpCreateParams, hInstance, hMenu, hwndParent; s32 cy, cx, y, x;
                  u32 style, lpszName, lpszClass, dwExStyle; } CREATESTRUCT32;
+typedef struct { u32 szClass, szTitle, hOwner; s32 x, y, cx, cy; u32 style, lParam; } MDICREATESTRUCT32;
 typedef struct { s32 x, y; } POINT32;
 typedef struct { s32 left, top, right, bottom; } RECT32;
 typedef struct { POINT32 pt[5]; } MINMAXINFO32;
@@ -251,7 +259,7 @@ u32 __stdcall W32sProcTo16(u32 p)
 /* what a conversion leaves to undo */
 enum { K_NONE, K_FREE, K_CREATE, K_MINMAX, K_WINPOS, K_NCCALC, K_NCRECT, K_MEASURE,
        K_DRAW, K_DELETE, K_COMPARE, K_RECT, K_GETSEL, K_MDIACTIVE, K_INTS, K_INTSOUT,
-       K_LBTEXT };
+       K_LBTEXT, K_MDICREATE };
 
 typedef struct {
     u32 kind;
@@ -277,9 +285,11 @@ typedef struct {
         COMPAREITEM32 ci32;
         RECT16 r16;
         RECT32 r32;
+        MDICREATESTRUCT16 mc16;
         u8 raw[64];
     } u;
     union {
+        MDICREATESTRUCT32 mc32;
         NCCALCSIZE16 nc16;
         NCCALCSIZE32 nc32;
         WINDOWPOS16 wp16;
@@ -388,6 +398,25 @@ void m32to16(CONV *c, u32 hwnd, u32 *msg, u32 *wp, u32 *lp, int posted)
             c->p16 = t32_ptr(d, sizeof *d);
             c->kind = K_CREATE;
             *lp = c->p16;
+        }
+        return;
+    case 0x220:                         /* WM_MDICREATE */
+        if (l) {
+            /* the MDICREATESTRUCT with 16-bit fields, its strings 16:16
+               (Photoshop 4.0.1 makes its documents' windows so) */
+            const MDICREATESTRUCT32 *s = (const MDICREATESTRUCT32 *)l;
+            MDICREATESTRUCT16 *d = &c->u.mc16;
+            d->szClass = s->szClass >> 16 ? t32_str((const char *)s->szClass) : s->szClass;
+            d->szTitle = s->szTitle >> 16 ? t32_str((const char *)s->szTitle) : s->szTitle;
+            d->hOwner = (u16)inst_to16(s->hOwner);
+            d->x = s->x == (s32)0x80000000 ? (s16)0x8000 : (s16)s->x;     /* CW_USEDEFAULT */
+            d->y = s->y == (s32)0x80000000 ? (s16)0x8000 : (s16)s->y;
+            d->cx = s->cx == (s32)0x80000000 ? (s16)0x8000 : (s16)s->cx;
+            d->cy = s->cy == (s32)0x80000000 ? (s16)0x8000 : (s16)s->cy;
+            d->style = s->style;
+            d->lParam = s->lParam;
+            *lp = c->p16 = t32_ptr(d, sizeof *d);
+            c->kind = K_MDICREATE;
         }
         return;
     case 0x0C:                          /* WM_SETTEXT */
@@ -617,6 +646,13 @@ void m32to16(CONV *c, u32 hwnd, u32 *msg, u32 *wp, u32 *lp, int posted)
 u32 m32to16_done(CONV *c, u32 msg32, u32 r)
 {
     switch (c->kind) {
+    case K_MDICREATE:
+        if (c->u.mc16.szClass >> 16)
+            t32_unstr(c->u.mc16.szClass, (const char *)((MDICREATESTRUCT32 *)c->lp0)->szClass);
+        if (c->u.mc16.szTitle >> 16)
+            t32_unstr(c->u.mc16.szTitle, (const char *)((MDICREATESTRUCT32 *)c->lp0)->szTitle);
+        r = LOW(r);                     /* the child's HWND */
+        break;
     case K_CREATE:
         t32_unstr(c->u.cs16.lpszName, (const char *)((CREATESTRUCT32 *)c->lp0)->lpszName);
         t32_unstr(c->u.cs16.lpszClass, (const char *)((CREATESTRUCT32 *)c->lp0)->lpszClass);
@@ -678,6 +714,51 @@ u32 m32to16_done(CONV *c, u32 msg32, u32 r)
         HIGH(r) == 0 && LOW(r) >= 0xFFFEu)
         r = (u32)(s32)(s16)LOW(r);
     return r;
+}
+
+/**
+ * @brief A 16-bit MDICREATESTRUCT in Win32 form (CW_USEDEFAULT widened).
+ * @param e the Win32 one @param m the 16-bit one
+ */
+static void mdics32_from16(MDICREATESTRUCT32 *e, const MDICREATESTRUCT16 *m)
+{
+    e->szClass = m->szClass >> 16 ? t32_flat(m->szClass) : m->szClass;
+    e->szTitle = m->szTitle >> 16 ? t32_flat(m->szTitle) : m->szTitle;
+    e->hOwner = inst_to32(m->hOwner);
+    e->x = m->x == (s16)0x8000 ? (s32)0x80000000 : m->x;
+    e->y = m->y == (s16)0x8000 ? (s32)0x80000000 : m->y;
+    e->cx = m->cx == (s16)0x8000 ? (s32)0x80000000 : m->cx;
+    e->cy = m->cy == (s16)0x8000 ? (s32)0x80000000 : m->cy;
+    e->style = m->style;
+    e->lParam = m->lParam;
+}
+
+/**
+ * @brief Is the window an MDI client (class MDICLIENT)?
+ * @param hwnd the window @return nonzero if so
+ */
+static int is_mdiclient(u32 hwnd)
+{
+    static const char want[] = "MDICLIENT";
+    char b[16];
+    T16ARGS a;
+    u32 p, i, n;
+    USER16(f, "GETCLASSNAME");
+    if (!hwnd)
+        return 0;
+    p = t32_ptr(b, sizeof b);
+    a.n = 0;
+    t32_w(&a, hwnd);
+    t32_d(&a, p);
+    t32_w(&a, sizeof b);
+    n = t32_call(f, &a) & 0xFFFFu;
+    t32_free(p);
+    if (n != sizeof want - 1)
+        return 0;
+    for (i = 0; i < n; i++)
+        if ((b[i] & ~0x20) != want[i])
+            return 0;
+    return 1;
 }
 
 /*
@@ -748,8 +829,23 @@ void m16to32(CONV *c, u32 hwnd, u32 *msg, u32 *wp, u32 *lp, int posted)
             d->lpszName = s->lpszName >> 16 ? t32_flat(s->lpszName) : s->lpszName;
             d->lpszClass = s->lpszClass >> 16 ? t32_flat(s->lpszClass) : s->lpszClass;
             d->dwExStyle = s->dwExStyle;
+            if ((s->lpCreateParams >> 16) && is_mdiclient(s->hwndParent)) {
+                /* an MDI child's: lpCreateParams its MDICREATESTRUCT, in
+                   Win32 form (the Win32 API's contract) */
+                mdics32_from16(&c->v.mc32, (const MDICREATESTRUCT16 *)t32_flat(s->lpCreateParams));
+                d->lpCreateParams = (u32)&c->v.mc32;
+            }
             *lp = (u32)d;
             c->kind = K_CREATE;
+        }
+        return;
+    case 0x220:                         /* WM_MDICREATE */
+        if (l >> 16) {
+            /* (a Win32 procedure subclassing an MDI client: Photoshop
+               4.0.1's gets its own WM_MDICREATE back and hands it on to
+               CallWindowProc) */
+            mdics32_from16(&c->v.mc32, (const MDICREATESTRUCT16 *)t32_flat(l));
+            *lp = (u32)&c->v.mc32;
         }
         return;
     case 0x0C: case 0x0D: case 0x1A: case 0x1B:

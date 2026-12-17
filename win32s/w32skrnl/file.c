@@ -647,6 +647,7 @@ static void exit_process_work(void)
 {
     struct w32_process *p = w32s_cur_proc;
     if (p) {
+        ut_process_end(p->pid);
         w32s_cur_proc = p->next;
         destroy_process_obj(p);
     }
@@ -654,6 +655,29 @@ static void exit_process_work(void)
         W32S_Shutdown();
     else
         vxd_process_end();
+}
+
+/**
+ * @brief W32S_TaskDied: a Win32 process's task ended without its process
+ *        ending (KERNEL closed it after a fault: WIN32S16's TOOLHELP
+ *        notification, NFY_EXITTASK): the process's end made, as
+ *        ExitProcess's. Before, the dead process stayed in the list and
+ *        the next Win32 program faulted at its first callback.
+ * @param htask16 the task
+ * @return 1 if it was a process's, 0 if not (or already gone)
+ */
+u32 W32API W32S_TaskDied(u32 htask16)
+{
+    struct w32_process *p, *prev = w32s_cur_proc;
+    for (p = proc_head; p && p->htask16 != (u16)htask16; p = p->next)
+        ;
+    if (!p)
+        return 0;
+    w32s_cur_proc = p;
+    exit_process_work();
+    if (prev != p)
+        w32s_cur_proc = prev;
+    return 1;
 }
 
 void W32API ExitProcess(u32 uExitCode)

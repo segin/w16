@@ -283,7 +283,7 @@ BOOL vxd_session_start(void)
     if (!g_info.exc_buf_lin || !stk_lin)
         goto fail;
     g_info.boot_stk_w32 = W32S_LIN_TO_W32(stk_lin + 0x10000UL);
-    thunk_set_thread_stack(g_info.boot_stk_w32, 0);
+    /* (a Win32 task gets its own entry stack: thunk_task_start) */
 
     g_session_up = TRUE;
     return TRUE;

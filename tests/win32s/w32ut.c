@@ -10,7 +10,12 @@
  * twice for the same module, and ends each, and makes a round trip through
  * ITD.DLL (tests/apps/itd.asm: its UTProc fills the buffer with what its
  * initialisation saw, InitTask's answer to it within this process's task
- * included); C:\W32UT.LOG gets each step
+ * included), once more with a translation list, and checks UTRegister's
+ * arguments (a bad module, callback pointer, no place for the thunk); with
+ * [W32UT] gp=1, a 16-bit fault in a thunk's call first (the task killed,
+ * W32UT started again); with
+ * [W32UT] prop=1, window properties' 32-bit values
+ * instead; C:\W32UT.LOG gets each step
  * before it is made and each result with GetLastError.
  */
 #include <windows.h>
@@ -64,12 +69,57 @@ static DWORD WINAPI w32ut_cb(LPVOID buf, DWORD user)
     return user + 100;
 }
 
+/** @brief EnumPropsA's callback: each property logged.
+ *  @param w the window @param name its name or atom @param v its value
+ *  @return TRUE (go on) */
+static BOOL CALLBACK w32ut_prop(HWND w, LPCSTR name, HANDLE v)
+{
+    char b[96];
+    (void)w;
+    if ((DWORD)name >> 16)
+        wsprintfA(b, "  enum %s %08lX", name, (DWORD)v);
+    else
+        wsprintfA(b, "  enum atom %08lX", (DWORD)v);
+    put(b);
+    return TRUE;
+}
+
+static int two_ticks;
+
+/** @brief [W32UT] two=1: the first instance's window: alive every tick,
+ *  the second's message logged. @return DefWindowProc's answer */
+static LRESULT CALLBACK w32ut_two_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
+{
+    char b[64];
+    if (m == WM_TIMER) {
+        wsprintfA(b, "first alive %d", ++two_ticks);
+        put(b);
+        if (two_ticks >= 20) {
+            put("first end");
+            ExitProcess(0);
+        }
+        return 0;
+    }
+    if (m == WM_USER + 1) {
+        put("first got the second's message");
+        return 42;
+    }
+    return DefWindowProcA(h, m, wp, lp);
+}
+
 void w32utmain(void)
 {
     HMODULE k = GetModuleHandleA("KERNEL32.DLL");
     UTREG reg = k ? (UTREG)GetProcAddress(k, "UTRegister") : 0;
     UTUNREG unreg = k ? (UTUNREG)GetProcAddress(k, "UTUnRegister") : 0;
     HANDLE h = GetModuleHandleA(NULL);
+    if (GetProfileIntA("W32UT", "mb", 0)) {
+        /* [W32UT] mb=1: only a MessageBoxA asking yes or no (the screen
+           at the end shows what Win32s puts up for it, and before it) */
+        put("MessageBoxA MB_YESNO | MB_ICONQUESTION");
+        MessageBoxA(NULL, "Continue launching?", "W32UT", MB_YESNO | MB_ICONQUESTION);
+        ExitProcess(0);
+    }
     if (GetProfileIntA("W32UT", "ll", 0)) {
         /* [W32UT] ll=1: only LoadLibraryA of a DLL that is not there (the
            screen at the end shows whether a File Error box came) */
@@ -80,6 +130,130 @@ void w32utmain(void)
         m = LoadLibraryA("W32UTNL.DLL");
         wsprintfA(b, "  result %lu err=%lu", (DWORD)m, GetLastError());
         put(b);
+        ExitProcess(0);
+    }
+    if (GetProfileIntA("W32UT", "min", 0)) {
+        /* [W32UT] min=1: the window named [W32UT] mintitle (default "Adobe
+           Photoshop") waited for, up to 4 minutes, then minimised (its
+           icon: Photoshop 4.0.1's showed a white square on w16) */
+        char title[64], b[96];
+        HWND f = NULL;
+        int k;
+        MSG msg;
+        GetProfileStringA("W32UT", "mintitle", "Adobe Photoshop", title, sizeof title);
+        for (k = 0; k < 480 && !f; k++) {
+            DWORD t = GetTickCount();
+            while (GetTickCount() - t < 500)
+                while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE))
+                    DispatchMessageA(&msg);
+            f = FindWindowA(NULL, title);
+        }
+        if (f) {
+            DWORD t = GetTickCount();
+            while (GetTickCount() - t < 20000)  /* (its start-up done) */
+                while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE))
+                    DispatchMessageA(&msg);
+            ShowWindow(f, SW_MINIMIZE);
+        }
+        wsprintfA(b, "min: %s %s", title, f ? "minimised" : "not found");
+        put(b);
+        if (f) {
+            /* the minimised window: its class, its class icon drawn on
+               the screen at 300,300 (the screen shows it) */
+            char cls[64];
+            HICON ic = (HICON)GetClassLongA(f, GCL_HICON);
+            HDC dc = GetDC(NULL);
+            RECT r;
+            GetClassNameA(f, cls, sizeof cls);
+            GetWindowRect(f, &r);
+            if (ic)
+                DrawIcon(dc, 300, 300, ic);
+            wsprintfA(b, "min: class %s iconic %d icon %lX at %d,%d-%d,%d; drawn middle %06lX",
+                      cls, IsIconic(f), (DWORD)ic, r.left, r.top, r.right, r.bottom,
+                      ic ? (DWORD)GetPixel(dc, 316, 316) : 0UL);
+            put(b);
+            ReleaseDC(NULL, dc);
+        }
+        ExitProcess(0);
+    }
+    if (GetProfileIntA("W32UT", "two", 0)) {
+        /* [W32UT] two=1: two instances (WIN.INI run= and load=). The first
+           makes a window and logs every 2 s for 40 s; the second finds it,
+           sends it a message and ends. Photoshop 4.0.1 started twice: the
+           first faulted in KERNEL's task switch after the second ended */
+        HWND f = FindWindowA("W32UTTWO", NULL);
+        char b[64];
+        MSG msg;
+        if (f) {
+            LRESULT r;
+            put("second found the first");
+            r = SendMessageA(f, WM_USER + 1, 0, 0);
+            wsprintfA(b, "second sent, answer %ld; ends", (long)r);
+            put(b);
+            ExitProcess(0);
+        } else {
+            WNDCLASSA wc;
+            HWND w;
+            wc.style = 0;
+            wc.lpfnWndProc = w32ut_two_proc;
+            wc.cbClsExtra = wc.cbWndExtra = 0;
+            wc.hInstance = h;
+            wc.hIcon = NULL;
+            wc.hCursor = LoadCursorA(NULL, IDC_ARROW);
+            wc.hbrBackground = (HBRUSH)GetStockObject(WHITE_BRUSH);
+            wc.lpszMenuName = NULL;
+            wc.lpszClassName = "W32UTTWO";
+            RegisterClassA(&wc);
+            w = CreateWindowA("W32UTTWO", "W32UT two", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+                              10, 10, 200, 100, NULL, NULL, h, NULL);
+            SetTimer(w, 1, 2000, NULL);
+            put("first made its window");
+            while (GetMessageA(&msg, NULL, 0, 0)) {
+                TranslateMessage(&msg);
+                DispatchMessageA(&msg);
+            }
+        }
+        ExitProcess(0);
+    }
+    if (GetProfileIntA("W32UT", "gp", 0) && reg) {
+        /* [W32UT] gp=1: a 16-bit fault inside a Universal Thunk's call
+           (ITD.DLL's ITDGP), the setting cleared first: the fault box's
+           Close ends the task, and W32UT started again then runs the
+           probe as usual (whether Win32 programs still start after one
+           was killed in 16-bit code) */
+        typedef DWORD (WINAPI *UT32)(LPVOID, DWORD, LPVOID *);
+        void *thunk = 0;
+        WriteProfileStringA("W32UT", "gp", "0");
+        put("gp: ITDGP through a Universal Thunk");
+        if (reg(h, "ITD.DLL", NULL, "ITDGP", &thunk, NULL, NULL) && thunk)
+            ((UT32)thunk)(NULL, 0, NULL);
+        put("gp: came back");
+        ExitProcess(0);
+    }
+    if (GetProfileIntA("W32UT", "prop", 0)) {
+        /* [W32UT] prop=1: window properties with 32-bit values (Photoshop
+           4.0.1 keeps a window procedure in one) by name and by atom, read
+           back, enumerated count, removed */
+        HWND w = CreateWindowA("STATIC", "p", 0, 0, 0, 10, 10, NULL, NULL, h, NULL);
+        ATOM at = GlobalAddAtomA("W32UTATOM");
+        char b[96];
+        HANDLE r1, r2, r3;
+        put("SetPropA name 12345678, atom 9ABCDEF0, name2 0000BEEF");
+        r1 = (HANDLE)SetPropA(w, "W32UTP", (HANDLE)0x12345678);
+        r2 = (HANDLE)SetPropA(w, (LPCSTR)(DWORD)at, (HANDLE)0x9ABCDEF0);
+        r3 = (HANDLE)SetPropA(w, "W32UTQ", (HANDLE)0x0000BEEF);
+        wsprintfA(b, "  set %lu %lu %lu", (DWORD)r1, (DWORD)r2, (DWORD)r3);
+        put(b);
+        wsprintfA(b, "  get %08lX %08lX %08lX", (DWORD)GetPropA(w, "W32UTP"),
+                  (DWORD)GetPropA(w, (LPCSTR)(DWORD)at), (DWORD)GetPropA(w, "W32UTQ"));
+        put(b);
+        EnumPropsA(w, (PROPENUMPROCA)w32ut_prop);
+        wsprintfA(b, "  remove %08lX %08lX %08lX", (DWORD)RemovePropA(w, "W32UTP"),
+                  (DWORD)RemovePropA(w, (LPCSTR)(DWORD)at), (DWORD)RemovePropA(w, "W32UTQ"));
+        put(b);
+        wsprintfA(b, "  after %08lX", (DWORD)GetPropA(w, "W32UTP"));
+        put(b);
+        DestroyWindow(w);
         ExitProcess(0);
     }
     put(reg && unreg ? "UTRegister and UTUnRegister found" : "UTRegister or UTUnRegister missing");
@@ -105,7 +279,8 @@ void w32utmain(void)
                 for (k = 0; k < 48; k++)
                     v[k] = 0xEEEE;
                 r = ((UT32)thunk)(v, 41, NULL);
-                wsprintfA(b, "  ITDUT returned %lu, buffer's last word %04X", r, v[47]);
+                wsprintfA(b, "  ITDUT returned %lu (LibEntry runs %lu), buffer's last word %04X",
+                          r & 0xFFFFFF, r >> 24, v[47]);
                 put(b);
                 wsprintfA(b, "  in  ax=%04X bx=%04X cx=%04X dx=%04X si=%04X di=%04X es=%04X",
                           v[0], v[1], v[2], v[3], v[4], v[5], v[6]);
@@ -119,8 +294,116 @@ void w32utmain(void)
                               v[26 + k], v[27 + k], v[28 + k], v[29 + k], v[30 + k], v[31 + k]);
                     put(b);
                 }
+                {
+                    /* a translation list: one field holding a pointer
+                       5123h into a 100 KB block; after the call, whether
+                       the field was put back, and its 16:16 offset's
+                       range if not */
+                    char *big = (char *)GlobalAlloc(GMEM_FIXED, 100000);
+                    LPVOID fld = big ? big + 0x5123 : 0, orig = fld;
+                    LPVOID list[2];
+                    list[0] = &fld;
+                    list[1] = NULL;
+                    r = ((UT32)thunk)(v, 7, list);
+                    wsprintfA(b, "  with a list: returned %lu, field %s", r & 0xFFFFFF,
+                              fld == orig ? "as it was" :
+                              ((DWORD)fld & 0xFFFF) < 0x8000 ? "16:16, offset below 8000h" :
+                              "16:16, offset 8000h or above");
+                    put(b);
+                    if (big)
+                        GlobalFree((HGLOBAL)big);
+                }
+                {
+                    /* the translation's selectors: 100 regions 64 KB apart
+                       each made 16:16 by a call's list and kept by the
+                       program; whether a selector is given out twice
+                       (slots reused: an older 16:16 pointer then points
+                       elsewhere), and the same address again: the same
+                       selector? */
+                    char *blk = (char *)GlobalAlloc(GMEM_FIXED, 101UL * 0x10000UL);
+                    static DWORD sel[100];
+                    LPVOID fld, list[2];
+                    int a2, b2, dup = 0, first_reused = 0;
+                    list[1] = NULL;
+                    for (a2 = 0; blk && a2 < 100; a2++) {
+                        fld = blk + (DWORD)a2 * 0x10000UL + 0x100;
+                        list[0] = &fld;
+                        ((UT32)thunk)(v, 1, list);
+                        sel[a2] = (DWORD)fld >> 16;
+                    }
+                    for (a2 = 0; blk && a2 < 100; a2++)
+                        for (b2 = a2 + 1; b2 < 100; b2++)
+                            if (sel[a2] == sel[b2]) {
+                                dup++;
+                                if (!a2)
+                                    first_reused = 1;
+                            }
+                    if (blk) {
+                        fld = blk + 0x100;
+                        list[0] = &fld;
+                        ((UT32)thunk)(v, 1, list);
+                    }
+                    wsprintfA(b, "  100 regions: %s; selector pairs equal %d, the first's again %s; the first address again: %s",
+                              blk ? "made" : "no memory", dup, first_reused ? "yes" : "no",
+                              blk && ((DWORD)fld >> 16) == sel[0] ? "its selector" : "another selector");
+                    put(b);
+                    if (blk)
+                        GlobalFree((HGLOBAL)blk);
+                }
                 unreg(h);
                 put("  unregistered");
+            }
+        }
+        {
+            /* UTRegister's argument checks */
+            void *thunk = 0;
+            char b[96];
+            BOOL r;
+            put("register with a bad hModule");
+            SetLastError(0);
+            r = reg((HANDLE)0x12340000, "GDI.EXE", NULL, "MOVETO", &thunk, NULL, NULL);
+            wsprintfA(b, "  result %d err=%lu", r, GetLastError());
+            put(b);
+            put("register with a bad callback pointer");
+            SetLastError(0);
+            r = reg(h, "ITD.DLL", "ITDINIT", "ITDUT", &thunk, (FARPROC)0x10, NULL);
+            wsprintfA(b, "  result %d err=%lu", r, GetLastError());
+            put(b);
+            if (r)
+                unreg(h);
+            put("register with no place for the thunk");
+            SetLastError(0);
+            r = reg(h, "GDI.EXE", NULL, "MOVETO", NULL, NULL, NULL);
+            wsprintfA(b, "  result %d err=%lu", r, GetLastError());
+            put(b);
+            if (r)
+                unreg(h);
+            put("register with a UTInit of the wrong size (MOVETO)");
+            SetLastError(0);
+            r = reg(h, "GDI.EXE", "MOVETO", "LINETO", &thunk, (FARPROC)w32ut_cb, NULL);
+            wsprintfA(b, "  result %d err=%lu", r, GetLastError());
+            put(b);
+            if (r)
+                unreg(h);
+        }
+        {
+            /* ITD.DLL again after UTUnRegister: loaded afresh (its LibEntry
+               run once in a new DGROUP) or still there */
+            typedef DWORD (WINAPI *UT32)(LPVOID, DWORD, LPVOID *);
+            void *thunk = 0;
+            WORD v[48];
+            char b[96];
+            DWORD r;
+            put("register ITD.DLL ITDUT again, no init");
+            SetLastError(0);
+            r = reg(h, "ITD.DLL", NULL, "ITDUT", &thunk, NULL, NULL);
+            wsprintfA(b, "  result %lu err=%lu", r, GetLastError());
+            put(b);
+            if (r && thunk) {
+                r = ((UT32)thunk)(v, 1, NULL);
+                wsprintfA(b, "  ITDUT returned %lu (LibEntry runs %lu)", r & 0xFFFFFF, r >> 24);
+                put(b);
+                unreg(h);
             }
         }
         one(reg, unreg, h, "W32UTNO.DLL", "X", 0);

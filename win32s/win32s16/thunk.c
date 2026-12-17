@@ -29,14 +29,97 @@ typedef struct STK16_NODE {
     WORD    sel;                        /* 16-bit RW data selector */
     DWORD   base;                       /* linear base of 64 KB alias window */
     WORD    ref;                        /* active nesting count on this window */
+    WORD    owner;                      /* the task that made it */
 } STK16_NODE;
 
 static STK16_NODE FAR *stk16_top;
 
-/* Saved fallback Win32 stack and TEB selector for 16->32 callbacks invoked
- * when SS is not already a Win32 stack alias. */
-static DWORD g_thread_esp32;
-static WORD  g_thread_fs;
+/* Each Win32 task's own state for 16->32 calls made when SS is not already
+ * a Win32 stack alias: the Win32 stack to start on and the TIB's selector
+ * (FS). They were one for all tasks: a second Win32 program started on the
+ * first's stack (where the first's W32S_RunProcess frame lives) and the
+ * first faulted when it went on (W32UT's [W32UT] two=1; Photoshop 4.0.1
+ * started twice). Each task has its own 64 KB entry stack, from tt_pool
+ * when an ended task left one. */
+#define TT_MAX 32
+static struct { WORD task; WORD fs; DWORD esp32; DWORD stk_top; } tt[TT_MAX];
+static DWORD tt_pool[TT_MAX];
+static WORD tt_npool;
+
+/** @brief The task's slot (make: one made for it). @param task the task
+ *  @param make make one if none @return its index (-1: none) */
+static int tt_find(WORD task, BOOL make)
+{
+    int i, free_i = -1;
+    for (i = 0; i < TT_MAX; i++) {
+        if (tt[i].task == task)
+            return i;
+        if (!tt[i].task && free_i < 0)
+            free_i = i;
+    }
+    if (make && free_i >= 0) {
+        tt[free_i].task = task;
+        tt[free_i].fs = 0;
+        tt[free_i].esp32 = 0;
+        tt[free_i].stk_top = 0;
+    }
+    return make ? free_i : -1;
+}
+
+/** @brief The Win32 stack a 16->32 call of the current task starts on.
+ *  @return its top (the session's boot stack outside a Win32 task) */
+static DWORD thread_esp(void)
+{
+    int i = tt_find(GetCurrentTask(), FALSE);
+    return i >= 0 && tt[i].esp32 ? tt[i].esp32 : g_info.boot_stk_w32;
+}
+
+/** @brief The current task's TIB selector (FS). @return it (0: none) */
+static WORD thread_fs(void)
+{
+    int i = tt_find(GetCurrentTask(), FALSE);
+    return i >= 0 ? tt[i].fs : 0;
+}
+
+/**
+ * @brief A Win32 task's start: its own entry stack (W32S_Init and
+ *        W32S_RunProcess run on it).
+ * @return TRUE if it has one
+ */
+BOOL thunk_task_start(void)
+{
+    int i = tt_find(GetCurrentTask(), TRUE);
+    DWORD lin;
+    if (i < 0)
+        return FALSE;
+    if (!tt[i].stk_top) {
+        if (tt_npool)
+            tt[i].stk_top = tt_pool[--tt_npool];
+        else {
+            lin = vxd_alloc16(0, 0x10000UL, W32S_MEM_RESERVE | W32S_MEM_COMMIT, W32S_PAGE_READWRITE);
+            if (!lin)
+                return FALSE;
+            tt[i].stk_top = W32S_LIN_TO_W32(lin + 0x10000UL);
+        }
+    }
+    tt[i].esp32 = tt[i].stk_top;
+    return TRUE;
+}
+
+/**
+ * @brief A Win32 task's end: its slot freed, its entry stack kept for the
+ *        next task.
+ * @param task the task
+ */
+void thunk_task_end(WORD task)
+{
+    int i = tt_find(task, FALSE);
+    if (i < 0)
+        return;
+    if (tt[i].stk_top && tt_npool < TT_MAX)
+        tt_pool[tt_npool++] = tt[i].stk_top;
+    tt[i].task = 0;
+}
 
 static void make_data16_desc(BYTE FAR *d, DWORD base, WORD limit)
 {
@@ -78,7 +161,12 @@ WORD __cdecl __far w32s_stk16_enter(DWORD win32_esp, WORD FAR *out_sp)
         }
     }
 
-    nh = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(STK16_NODE));
+    /* GMEM_SHARE: WIN32S16's, not the current task's. A task's memory is
+       freed when it ends; an ExitProcess (which does not come back through
+       w32s_stk16_leave) left its nodes in the list, and the next Win32
+       task to walk it faulted (Photoshop 4.0.1 started twice: the second,
+       which ends at once, took the first's stack alias with it) */
+    nh = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT | GMEM_SHARE, sizeof(STK16_NODE));
     if (!nh)
         return 0;
     n = (STK16_NODE FAR *)GlobalLock(nh);
@@ -108,6 +196,7 @@ WORD __cdecl __far w32s_stk16_enter(DWORD win32_esp, WORD FAR *out_sp)
     n->sel      = sel;
     n->base     = base;
     n->ref      = 1u;
+    n->owner    = GetCurrentTask();
     n->next     = stk16_top;
     stk16_top   = n;
 
@@ -138,6 +227,38 @@ void __cdecl __far w32s_stk16_leave(WORD sel)
             return;
         }
     }
+}
+
+/**
+ * @brief A task's stack aliases dropped: it ended inside a call (KERNEL
+ *        closed it after a fault), its leaves never to come. Without this
+ *        the next Win32 program faulted at its first callback (W32UT's
+ *        [W32UT] gp=1). The alias the task runs on now is left alone.
+ * @param task the task
+ */
+void __far w32s_stk16_purge(WORD task)
+{
+    STK16_NODE FAR *n = stk16_top, FAR *prev = NULL, FAR *next;
+    WORD ss = w32s_cur_ss();
+    while (n) {
+        next = n->next;
+        if (n->owner == task) {
+            if (prev)
+                prev->next = next;
+            else
+                stk16_top = next;
+            if ((n->sel | 3u) != (ss | 3u)) {
+                HGLOBAL nh = n->self_hnd;
+                FreeSelector(n->sel);
+                GlobalUnlock(nh);
+                GlobalFree(nh);
+            }
+        } else {
+            prev = n;
+        }
+        n = next;
+    }
+    thunk_task_end(task);
 }
 
 /* ---- 32-bit -> 16-bit dispatchers (called on the Win32 stack alias) ---- */
@@ -424,7 +545,7 @@ DWORD __cdecl __far w32s_cb16_dispatch(void FAR *node, WORD FAR *args, WORD FAR 
         }
     }
     if (!esp32)
-        esp32 = g_thread_esp32 ? g_thread_esp32 : g_info.boot_stk_w32;
+        esp32 = thread_esp();
     if (!esp32)
         return 0;
 
@@ -473,7 +594,7 @@ DWORD __cdecl __far w32s_cb16_dispatch(void FAR *node, WORD FAR *args, WORD FAR 
         WORD i, k, n = 0;
         static const char t[] = "W32S16 cb ";
         v[0] = slot->target32; v[1] = esp32; v[2] = (DWORD)dargs; v[3] = ndwords;
-        v[4] = MAKELONG(ss16, slot->teb_fs ? slot->teb_fs : g_thread_fs);
+        v[4] = MAKELONG(ss16, slot->teb_fs ? slot->teb_fs : thread_fs());
         for (i = 0; t[i]; i++)
             b[n++] = t[i];
         for (k = 0; k < 5; k++) {
@@ -488,7 +609,7 @@ DWORD __cdecl __far w32s_cb16_dispatch(void FAR *node, WORD FAR *args, WORD FAR 
     }
 #endif
     res = w32s_call32_asm(slot->target32, esp32, dargs, ndwords,
-                          slot->teb_fs ? slot->teb_fs : g_thread_fs);
+                          slot->teb_fs ? slot->teb_fs : thread_fs());
 
     if (hbuf) {
         GlobalUnlock(hbuf);
@@ -503,16 +624,23 @@ void thunk_init(void)
 {
     stk16_top      = NULL;
     cb16_head      = NULL;
-    g_thread_esp32 = 0;
-    g_thread_fs    = 0;
+    w32s_zero(tt, sizeof tt);
+    tt_npool = 0;
 }
 
+/**
+ * @brief The current task's Win32 stack and TIB selector set (0: kept).
+ * @param esp32 the stack's top @param teb_fs the TIB's selector
+ */
 void thunk_set_thread_stack(DWORD esp32, WORD teb_fs)
 {
+    int i = tt_find(GetCurrentTask(), TRUE);
+    if (i < 0)
+        return;
     if (esp32)
-        g_thread_esp32 = esp32;
+        tt[i].esp32 = esp32;
     if (teb_fs)
-        g_thread_fs = teb_fs;
+        tt[i].fs = teb_fs;
 }
 
 DWORD thunk_call32(DWORD target32, DWORD esp32, const DWORD FAR *args,
@@ -521,11 +649,11 @@ DWORD thunk_call32(DWORD target32, DWORD esp32, const DWORD FAR *args,
     if (!target32 || !g_session_up)
         return 0;
     if (!esp32)
-        esp32 = g_thread_esp32 ? g_thread_esp32 : g_info.boot_stk_w32;
+        esp32 = thread_esp();
     if (!esp32)
         return 0;
     return w32s_call32_asm(target32, esp32, args, nargs,
-                           teb_fs ? teb_fs : g_thread_fs);
+                           teb_fs ? teb_fs : thread_fs());
 }
 
 void thunk_shutdown(void)
@@ -548,6 +676,6 @@ void thunk_shutdown(void)
         GlobalUnlock(nh);
         GlobalFree(nh);
     }
-    g_thread_esp32 = 0;
-    g_thread_fs    = 0;
+    w32s_zero(tt, sizeof tt);
+    tt_npool = 0;                       /* (the session's memory goes with it) */
 }
