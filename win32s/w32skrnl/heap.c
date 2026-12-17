@@ -599,6 +599,25 @@ u32 heap_validate(void *hHeap, u32 dwFlags, const void *lpMem)
     return 1u;
 }
 
+/**
+ * @brief W32S_SharedHeap: a heap no process owns, for the system DLLs'
+ *        own tables (thunk32.c t32_alloc). Their data is one for every
+ *        process: kept in the process heap of whichever process made it,
+ *        it went with that process (Photoshop 4.0.1 faulted when W32UT
+ *        ended after Photoshop had made a document).
+ * @return the heap
+ */
+void *W32API W32S_SharedHeap(void)
+{
+    static struct w32_heap *shared;
+    if (!shared) {
+        shared = (struct w32_heap *)HeapCreate(0, 0, 0);
+        if (shared)
+            shared->owner_pid = 0;
+    }
+    return shared;
+}
+
 void heap_cleanup_process(struct w32_process *p)
 {
     struct gmem_node **gp = &gmem_head;

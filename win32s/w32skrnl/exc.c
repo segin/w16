@@ -241,9 +241,24 @@ void __cdecl w32s_exc_dispatch(struct w32s_fault_buf *fb)
 
     build_exc_from_fault(&er, fb);
     build_ctx_from_fault(&ctx, fb);
+#ifdef W32SKRNL_APITRACE
+    {
+        void w32s_api_dump(void);
+        w32s_api_dump();
+    }
+#endif
 #ifdef W32SKRNL_TRACE
+    TR("EXC code ", er.ExceptionCode);
+    TR("EXC info0 ", er.ExceptionInformation[0]);
+    TR("EXC info1 ", er.ExceptionInformation[1]);
     TR("EXC eip ", ctx.Eip);
     TR("EXC esp ", ctx.Esp);
+    TR("EXC eax ", ctx.Eax);
+    TR("EXC ebx ", ctx.Ebx);
+    TR("EXC ecx ", ctx.Ecx);
+    TR("EXC edx ", ctx.Edx);
+    TR("EXC esi ", ctx.Esi);
+    TR("EXC edi ", ctx.Edi);
     if (!IsBadReadPtr((const void *)ctx.Esp, 16)) {
         TR("EXC [esp] ", ((const u32 *)ctx.Esp)[0]);
         TR("EXC [esp+4] ", ((const u32 *)ctx.Esp)[1]);

@@ -658,6 +658,9 @@ struct w32_process {
     u16                 pdb_sel;
     u16                 show_cmd;
     u16                 flags;          /* W32P_* */
+    u16                 hinst16;        /* its WIN32S.EXE's instance: its
+                                           windows' and classes' */
+    u16                 pad16;
     struct w32_module  *exe_mod;
     void               *process_heap;
     char               *cmdline;
@@ -682,7 +685,14 @@ struct w32_process {
 /* ---- Global kernel state (vxd.c / file.c / exc.c) ---- */
 extern struct w32s_boot_info    w32s_boot;
 extern struct w32s_fault_buf    w32s_fault_buf;
-extern struct w32_process      *w32s_cur_proc;
+/* the current process: the one whose task runs (file.c w32s_cur_proc_ref:
+   KERNEL's current TDB read at each use). It was one variable, set as a
+   process started and moved to the list's next at an end: with two Win32
+   programs, one's end left the other calling with the wrong process (its
+   TLS, heap and handles), and Photoshop 4.0.1 faulted after W32UT ended */
+extern struct w32_process      *w32s_cur_proc_var;
+struct w32_process **w32s_cur_proc_ref(void);
+#define w32s_cur_proc           (*w32s_cur_proc_ref())
 extern int                      w32s_initialized;
 
 /* ---- Assembly helpers (entry.asm) ---- */
@@ -791,6 +801,7 @@ u32  __cdecl w32s_run_on_stack(u32 entry, u32 stack_top, u16 fs);
 void __cdecl w32s_exit_jump(u32 code);
 u32  W32API W32S_RunProcess(const struct w32s_proc_params *pp);
 u32  W32API W32S_TaskDied(u32 htask16);
+void *W32API W32S_SharedHeap(void);
 void ut_process_end(u32 pid);
 u32  W32API W32S_Instance16(void);
 u32  W32API W32S_GetProc16(const char *module, const char *name);

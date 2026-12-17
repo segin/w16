@@ -279,32 +279,78 @@ static const char **api_names;
 static u32 api_n, api_cap;
 void __cdecl w32s_api_trace_common(void);
 
-void __cdecl w32s_api_log(u32 idx, u32 ret)
+/* the last calls, kept in a ring and shown at an exception
+   (w32s_api_dump): logging each one made long runs too slow */
+#define API_RING 2048
+static struct { u32 idx, val, ret, pid; } api_ring[API_RING];
+static u32 api_rpos;
+
+static void api_put(u32 idx, u32 val, u32 ret)
 {
-    char b[12];
-    u32 i;
-    for (i = 0; i < 8; i++)
-        b[i] = "0123456789ABCDEF"[(ret >> (28 - 4 * i)) & 15];
-    b[8] = ' ';
-    b[9] = 0;
-    OutputDebugStringA("API ");
-    OutputDebugStringA(b);
-    OutputDebugStringA(idx < api_n ? api_names[idx] : "?");
-    OutputDebugStringA("\r\n");
+    u32 k = api_rpos++ % API_RING;
+    api_ring[k].idx = idx;
+    api_ring[k].val = val;
+    api_ring[k].ret = ret;
+    api_ring[k].pid = w32s_cur_proc ? w32s_cur_proc->pid : 0;
 }
 
-void __cdecl w32s_api_logret(u32 idx, u32 r)
+/* each process's shadow stack of the calls under way: the callers'
+   return addresses and the imports' indexes */
+#define API_SHADOW 128
+struct api_shadow { u32 pid, sp, ret[API_SHADOW], idx[API_SHADOW]; };
+static struct api_shadow api_sh[8];
+
+static struct api_shadow *api_shadow_of(void)
 {
-    char b[12];
-    u32 i;
-    for (i = 0; i < 8; i++)
-        b[i] = "0123456789ABCDEF"[(r >> (28 - 4 * i)) & 15];
-    b[8] = ' ';
-    b[9] = 0;
-    OutputDebugStringA("RET ");
-    OutputDebugStringA(b);
-    OutputDebugStringA(idx < api_n ? api_names[idx] : "?");
-    OutputDebugStringA("\r\n");
+    u32 pid = w32s_cur_proc ? w32s_cur_proc->pid : 0, i, freei = 8;
+    for (i = 0; i < 8; i++) {
+        if (api_sh[i].pid == pid)
+            return &api_sh[i];
+        if (!api_sh[i].pid && freei == 8)
+            freei = i;
+    }
+    i = freei < 8 ? freei : pid % 8;
+    api_sh[i].pid = pid;
+    api_sh[i].sp = 0;
+    return &api_sh[i];
+}
+
+void __cdecl w32s_api_enter(u32 idx, u32 ret)
+{
+    struct api_shadow *s = api_shadow_of();
+    api_put(idx, ret, 0);
+    s->ret[s->sp % API_SHADOW] = ret;
+    s->idx[s->sp % API_SHADOW] = idx;
+    s->sp++;
+}
+
+u32 __cdecl w32s_api_leave(u32 r)
+{
+    struct api_shadow *s = api_shadow_of();
+    s->sp--;
+    api_put(s->idx[s->sp % API_SHADOW], r, 1);
+    return s->ret[s->sp % API_SHADOW];
+}
+
+/** @brief The last calls (API: called from, RET: the result), oldest
+ *  first, to the debug output. */
+void w32s_api_dump(void)
+{
+    u32 i, n = api_rpos < API_RING ? api_rpos : API_RING;
+    for (i = 0; i < n; i++) {
+        u32 k = (api_rpos - n + i) % API_RING, j, v = api_ring[k].val;
+        char b[24];
+        for (j = 0; j < 8; j++)
+            b[j] = "0123456789ABCDEF"[(v >> (28 - 4 * j)) & 15];
+        b[8] = ' ';
+        b[9] = (char)('0' + api_ring[k].pid % 10);
+        b[10] = ' ';
+        b[11] = 0;
+        OutputDebugStringA(api_ring[k].ret ? "RET " : "API ");
+        OutputDebugStringA(b);
+        OutputDebugStringA(api_ring[k].idx < api_n ? api_names[api_ring[k].idx] : "?");
+        OutputDebugStringA("\r\n");
+    }
 }
 
 static u32 api_trace_stub(u32 fn, const char *name)

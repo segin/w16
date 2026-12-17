@@ -107,6 +107,25 @@ static LRESULT CALLBACK w32ut_two_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     return DefWindowProcA(h, m, wp, lp);
 }
 
+/**
+ * @brief [W32UT] wpfault=1's window procedure: a read of address 0 at the
+ *        posted WM_USER, inside DispatchMessage (Photoshop 4.0.1's fault
+ *        was in its window procedure).
+ * @param h the window @param m the message @param wp @param lp its
+ *        parameters
+ * @return DefWindowProcA's
+ */
+static LRESULT CALLBACK w32ut_fault_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
+{
+    if (m == WM_USER) {
+        put("wpfault: reading address 0");
+        put(*(volatile char *)0 ? "wpfault: nonzero" : "wpfault: zero");
+        put("wpfault: came back");
+        return 0;
+    }
+    return DefWindowProcA(h, m, wp, lp);
+}
+
 void w32utmain(void)
 {
     HMODULE k = GetModuleHandleA("KERNEL32.DLL");
@@ -130,6 +149,43 @@ void w32utmain(void)
         m = LoadLibraryA("W32UTNL.DLL");
         wsprintfA(b, "  result %lu err=%lu", (DWORD)m, GetLastError());
         put(b);
+        ExitProcess(0);
+    }
+    if (GetProfileIntA("W32UT", "wpfault", 0)) {
+        /* [W32UT] wpfault=1: a 32-bit fault in a window procedure inside
+           DispatchMessage, the setting cleared first (W32UT started again
+           runs the probe as usual: whether Win32 programs still start) */
+        WNDCLASSA wc;
+        HWND w;
+        MSG msg;
+        WriteProfileStringA("W32UT", "wpfault", "0");
+        wc.style = 0;
+        wc.cbClsExtra = wc.cbWndExtra = 0;
+        wc.hIcon = NULL;
+        wc.hCursor = NULL;
+        wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+        wc.lpszMenuName = NULL;
+        wc.lpfnWndProc = w32ut_fault_proc;
+        wc.hInstance = h;
+        wc.lpszClassName = "W32UTF";
+        RegisterClassA(&wc);
+        w = CreateWindowA("W32UTF", "W32UT fault", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+                          20, 20, 200, 100, NULL, NULL, h, NULL);
+        PostMessageA(w, WM_USER, 0, 0);
+        while (GetMessageA(&msg, NULL, 0, 0))
+            DispatchMessageA(&msg);
+        ExitProcess(0);
+    }
+    if (GetProfileIntA("W32UT", "sleep", 0)) {
+        /* [W32UT] sleep=N: nothing but N seconds of messages, then the end
+           (another Win32 program's end beside one that runs) */
+        DWORD t = GetTickCount(), n = (DWORD)GetProfileIntA("W32UT", "sleep", 0) * 1000UL;
+        MSG msg;
+        put("sleep: start");
+        while (GetTickCount() - t < n)
+            while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE))
+                DispatchMessageA(&msg);
+        put("sleep: end");
         ExitProcess(0);
     }
     if (GetProfileIntA("W32UT", "min", 0)) {
@@ -157,6 +213,26 @@ void w32utmain(void)
         }
         wsprintfA(b, "min: %s %s", title, f ? "minimised" : "not found");
         put(b);
+        if (f && GetProfileIntA("W32UT", "restore", 0)) {
+            /* [W32UT] restore=1: opened again 10 s later (its palettes
+               come back) and made the active window */
+            DWORD t = GetTickCount();
+            while (GetTickCount() - t < 10000)
+                while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE))
+                    DispatchMessageA(&msg);
+            ShowWindow(f, SW_RESTORE);
+            SetActiveWindow(f);
+            put("min: restored");
+            if (GetProfileIntA("W32UT", "stay", 0)) {
+                /* [W32UT] stay=1: W32UT goes on 2 minutes before it ends
+                   (whether its end or the restore troubles the other) */
+                t = GetTickCount();
+                while (GetTickCount() - t < 120000)
+                    while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE))
+                        DispatchMessageA(&msg);
+                put("min: stayed");
+            }
+        }
         if (f) {
             /* the minimised window: its class, its class icon drawn on
                the screen at 300,300 (the screen shows it) */

@@ -9,9 +9,42 @@
  */
 #include "w32skrnl.h"
 
-struct w32_process *w32s_cur_proc;
+struct w32_process *w32s_cur_proc_var;
 static struct w32_process *proc_head;
 static u32 next_pid = 1u;
+
+/**
+ * @brief The current process, as an lvalue: on each use KERNEL's current
+ *        TDB (THHOOK's CurTDB, whose 16:16 address WIN32S16 gives in the
+ *        boot block) is read, and when it changed, the process of that
+ *        task is made the current one; a task that is no Win32 process's
+ *        leaves it as it was (a callback into another task's window runs
+ *        in that task).
+ * @return where the current process is kept
+ */
+struct w32_process **w32s_cur_proc_ref(void)
+{
+    static volatile u16 *cur_tdb;
+    static u16 last_tdb;
+    static int looking;
+    if (!cur_tdb && w32s_boot.cur_tdb_ptr && w32s_boot.call16 && !looking) {
+        looking = 1;
+        cur_tdb = (volatile u16 *)W32S_Flat16(w32s_boot.cur_tdb_ptr);
+        looking = 0;
+    }
+    if (cur_tdb) {
+        u16 t = *cur_tdb;
+        if (t != last_tdb) {
+            struct w32_process *p;
+            for (p = proc_head; p && p->htask16 != t; p = p->next)
+                ;
+            if (p)
+                w32s_cur_proc_var = p;
+            last_tdb = t;
+        }
+    }
+    return &w32s_cur_proc_var;
+}
 
 /* Growable Win32 handle table (index i -> handle value (i + 4) << 2) */
 static struct w32_handle *hnd_tab;
@@ -519,6 +552,7 @@ u32 W32API W32S_RunProcess(const struct w32s_proc_params *pp)
     p->htask16 = pp->htask16;
     p->pdb_sel = pp->pdb_sel;
     p->show_cmd = pp->show_cmd ? pp->show_cmd : 1u;
+    p->hinst16 = (u16)pp->hinst16;
     w32s_hinst16 = pp->hinst16;
     p->cmdline = sys_strdup(pp->cmdline ? pp->cmdline : pp->exe_path);
     if (pp->env_block) {
@@ -682,6 +716,12 @@ u32 W32API W32S_TaskDied(u32 htask16)
 
 void W32API ExitProcess(u32 uExitCode)
 {
+#ifdef W32SKRNL_APITRACE
+    {
+        void w32s_api_dump(void);
+        w32s_api_dump();
+    }
+#endif
 #ifdef W32SKRNL_TRACE
     {
         char b[24];

@@ -168,15 +168,45 @@ u16 t32_inst16(void)
     return t32_init() ? (u16)k_instance() : 0;
 }
 
+/**
+ * @brief The heap the DLL's own memory comes from: W32SKRNL's shared one,
+ *        which no process owns (the DLLs' data is every process's: in the
+ *        process heap of the one that happened to be current it went
+ *        with that process), else the process heap.
+ * @return the heap
+ */
+static u32 t32_heap(void)
+{
+#ifdef T32_IN_KERNEL
+    void *__stdcall W32S_SharedHeap(void);
+    return (u32)W32S_SharedHeap();
+#else
+    typedef u32 (__stdcall *FHEAP)(void);
+    static FHEAP sh;
+    static int looked;
+    if (!looked) {
+        u32 k = GetModuleHandleA("W32SKRNL");
+        if (!k)
+            k = GetModuleHandleA("KERNEL32");
+        sh = k ? (FHEAP)GetProcAddress(k, "W32S_SharedHeap") : 0;
+        looked = 1;
+    }
+    {
+        u32 h = sh ? sh() : 0;
+        return h ? h : GetProcessHeap();
+    }
+#endif
+}
+
 void *t32_alloc(u32 n)
 {
-    return HeapAlloc(GetProcessHeap(), 8 /* HEAP_ZERO_MEMORY */, n ? n : 1);
+    return HeapAlloc(t32_heap(), 8 /* HEAP_ZERO_MEMORY */, n ? n : 1);
 }
 
 void t32_mfree(void *p)
 {
     if (p)
-        HeapFree(GetProcessHeap(), 0, p);
+        HeapFree(t32_heap(), 0, p);
 }
 
 u32 t32_slen(const char *s)

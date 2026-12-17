@@ -398,7 +398,12 @@ FARPROC thunk_cb16_alloc(DWORD target32, WORD nwords16, WORD mode, WORD teb_fs)
         /* fixed: the code alias below is made once, and a moveable block
            can move under it (in 386 Enhanced mode a locked one too: its own
            selector follows, an alias does not) */
-        HGLOBAL hh = GlobalAlloc(GMEM_FIXED | GMEM_ZEROINIT, sizeof(CB16_CHUNK));
+        /* GMEM_SHARE: WIN32S16's, as the stubs are every process's: a
+           chunk made while another Win32 program was current was that
+           task's memory, freed at its end with the stubs other programs
+           had in it (Photoshop 4.0.1's document window's procedure: it
+           faulted when W32UT ended) */
+        HGLOBAL hh = GlobalAlloc(GMEM_FIXED | GMEM_ZEROINIT | GMEM_SHARE, sizeof(CB16_CHUNK));
         WORD csel;
         if (!hh)
             return NULL;

@@ -366,16 +366,16 @@ _w32s_interlocked_xchg:
 ; function; _w32s_api_ret logs the result (w32s_api_logret) and returns to
 ; the caller ----
 global _w32s_api_trace_common, _w32s_api_ret
-extern _w32s_api_log, _w32s_api_logret
+extern _w32s_api_enter, _w32s_api_leave
 extern _w32s_api_targets
 
 segment _DATA
-api_sp      dd 0
 api_jmp     dd 0
-api_shadow  times 256 dd 0
-api_idx     times 256 dd 0
 
 segment _TEXT
+; the caller's return address kept by w32s_api_enter in its process's own
+; shadow stack (one for all mixed two programs' calls up: a task switch
+; inside GetMessage returned one program into the other's code)
 _w32s_api_trace_common:
         pushfd
         pushad
@@ -383,15 +383,8 @@ _w32s_api_trace_common:
         mov edx, [esp + 40]             ; the caller's return address
         push edx
         push eax
-        call _w32s_api_log
+        call _w32s_api_enter
         add esp, 8
-        mov ecx, [api_sp]
-        and ecx, 255
-        mov edx, [esp + 40]
-        mov [api_shadow + ecx * 4], edx
-        mov eax, [esp + 36]
-        mov [api_idx + ecx * 4], eax
-        inc dword [api_sp]
         mov dword [esp + 40], _w32s_api_ret
         mov eax, [esp + 36]
         shl eax, 2
@@ -404,20 +397,14 @@ _w32s_api_trace_common:
         jmp [api_jmp]
 
 _w32s_api_ret:
+        push eax                        ; (the place for the caller's address)
         pushfd
         pushad
-        dec dword [api_sp]
-        mov ecx, [api_sp]
-        and ecx, 255
         push eax
-        push dword [api_idx + ecx * 4]
-        call _w32s_api_logret
-        add esp, 8
-        mov ecx, [api_sp]
-        and ecx, 255
-        mov edx, [api_shadow + ecx * 4]
-        mov [api_jmp], edx
+        call _w32s_api_leave            ; the caller's address back
+        add esp, 4
+        mov [esp + 36], eax
         popad
         popfd
-        jmp [api_jmp]
+        ret
 %endif

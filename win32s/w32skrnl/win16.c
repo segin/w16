@@ -146,9 +146,18 @@ u32 win16_fs_selector(void *base, u32 size)
 
 u16 w32s_hinst16;
 
+/**
+ * @brief W32S_Instance16: the current process's WIN32S.EXE instance, the
+ *        16-bit hInstance of its windows and classes. (One for all, the
+ *        last started's, gave a second program's instance to the first:
+ *        Photoshop 4.0.1's document window, of a class of its own
+ *        instance, was not made while W32UT ran.)
+ * @return the instance (0: no process)
+ */
 u32 W32API W32S_Instance16(void)
 {
-    return w32s_hinst16;
+    struct w32_process *p = w32s_cur_proc;
+    return p && p->hinst16 ? p->hinst16 : w32s_hinst16;
 }
 
 u32 W32API W32S_GetProc16(const char *module, const char *name)

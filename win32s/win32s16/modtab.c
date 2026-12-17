@@ -313,7 +313,7 @@ HINSTANCE modtab_create(LPCSTR modname, LPCSTR filepath, DWORD w32_base,
 
     /* 1. Group resources by type dynamically (no fixed type-count limit). */
     if (nrsrcs && rsrcs) {
-        grp_hnd = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, (DWORD)nrsrcs << 1);
+        grp_hnd = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT | GMEM_SHARE, (DWORD)nrsrcs << 1);
         if (!grp_hnd)
             return 0;
         grp = (WORD FAR *)GlobalLock(grp_hnd);
@@ -370,7 +370,7 @@ HINSTANCE modtab_create(LPCSTR modname, LPCSTR filepath, DWORD w32_base,
         goto fail;
 
     /* 3. Allocate tracking node, resource item array, NE block, hInstance. */
-    node_hnd = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(W32S_MOD));
+    node_hnd = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT | GMEM_SHARE, sizeof(W32S_MOD));
     if (!node_hnd)
         goto fail;
     m = (W32S_MOD FAR *)GlobalLock(node_hnd);
@@ -378,7 +378,7 @@ HINSTANCE modtab_create(LPCSTR modname, LPCSTR filepath, DWORD w32_base,
         goto fail;
 
     if (nrsrcs) {
-        rsrc_hnd = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT,
+        rsrc_hnd = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT | GMEM_SHARE,
                                ((DWORD)nrsrcs << 3) + ((DWORD)nrsrcs << 2));
         if (!rsrc_hnd)
             goto fail;
@@ -387,7 +387,7 @@ HINSTANCE modtab_create(LPCSTR modname, LPCSTR filepath, DWORD w32_base,
             goto fail;
     }
 
-    mod_hnd = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, total);
+    mod_hnd = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT | GMEM_SHARE, total);
     if (!mod_hnd)
         goto fail;
     b = (BYTE FAR *)GlobalLock(mod_hnd);
@@ -395,7 +395,7 @@ HINSTANCE modtab_create(LPCSTR modname, LPCSTR filepath, DWORD w32_base,
         goto fail;
     mod_sel = SELECTOROF(b);
 
-    inst_hnd = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 0x80UL);
+    inst_hnd = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT | GMEM_SHARE, 0x80UL);
     if (!inst_hnd)
         goto fail;
 
@@ -632,7 +632,7 @@ BOOL modtab_hook_exe_rsrc(HINSTANCE hExeInst, WORD rsrc_type,
         }
     }
 
-    hh = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(W32S_EXE_HOOK));
+    hh = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT | GMEM_SHARE, sizeof(W32S_EXE_HOOK));
     if (!hh)
         return FALSE;
     hk = (W32S_EXE_HOOK FAR *)GlobalLock(hh);
