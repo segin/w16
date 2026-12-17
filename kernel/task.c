@@ -1194,6 +1194,8 @@ extern u16 __cdecl wep_ss;              /* kentry.asm */
 extern void __far fault_wep_go(void);   /* kentry.asm: back from the WEP */
 #pragma aux fault_wep_go "_*"
 
+extern u16 __cdecl dll_ent_ss, dll_ent_task;   /* kentry.asm (mod_call) */
+
 void __cdecl task_exit_c(u16 code)
 {
     u16 t = cur_task, pdb = cur_pdb, i;
@@ -1207,6 +1209,13 @@ void __cdecl task_exit_c(u16 code)
     }
     if (boot_tdb && t == boot_tdb)
         kexit_to_dos((u8)code);         /* while booting: back to DOS */
+    /* a DLL entry this task was in (its end from inside it: a fault in
+       the entry) is over: mod_call's record of it goes, or the next task
+       given this TDB and its DGROUP selector took its InitTask for that
+       entry's and was sent into the dead stack (TK85: TK85L.DLL's entry
+       faults, a later case's TK85A faulted under KRNL286) */
+    if (dll_ent_ss && dll_ent_task == t)
+        dll_ent_ss = dll_ent_task = 0;
     loader_task_end(t);
 
     /* KRNL386: FS and GS 0 before the task's blocks go (as its

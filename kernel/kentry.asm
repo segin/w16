@@ -568,7 +568,11 @@ unimpl_entry:
 global INITTASK
 INITTASK:
         ; from a DLL's entry point that mod_call runs for this task: the
-        ; entry is abandoned (inittask_abort)
+        ; entry is abandoned (inittask_abort). On mod_call's own stack only:
+        ; an entry left by a fault (its task ended from inside it) leaves
+        ; dll_ent_* behind, and a new task given the same TDB selector
+        ; was sent into the dead stack (TK85, case W after case L's DLL
+        ; whose entry faults: TK85A faulted under KRNL286)
         push ds
         push ax
         mov ax, DGROUP
@@ -577,6 +581,9 @@ INITTASK:
         je ..@it_go
         mov ax, [dll_ent_task wrt DGROUP]
         cmp ax, [_cur_task wrt DGROUP]
+        jne ..@it_go
+        mov ax, ss
+        cmp ax, [dll_ent_ss wrt DGROUP]
         jne ..@it_go
         pop ax
         pop ds
@@ -1528,8 +1535,11 @@ _wd_ticks       dw 0
 _wd_limit       dw 0
 _wd_pos         dw 0
 segment _BSS
+global _dll_ent_ss, _dll_ent_task     ; (task.c: cleared when the task ends)
+_dll_ent_ss:
 dll_ent_ss   resw 1         ; mod_call: the DLL entry running (its SS, 0: none)
 dll_ent_bp   resw 1         ;           mod_call's BP then
+_dll_ent_task:
 dll_ent_task resw 1         ;           the task it runs for
 _wd_samples     resw 128        ; 64 x (ip cs)
 segment _TEXT
