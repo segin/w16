@@ -159,6 +159,7 @@ typedef WND __far *PWND;
 #define WF_PAINTPENDING 0x2000  /* WM_PAINT sent, BeginPaint not called yet */
 #define WF_ERASEFAILED  0x4000L /* SetWindowPos's WM_ERASEBKGND answered 0 */
 #define WF_UPDATEALL    0x00100000L /* the whole window invalid (WM_NCPAINT 1) */
+#define WF_HIDDENPOPUP  0x00200000L /* hidden while its owner is an icon (SW_PARENTCLOSING) */
 /* (0x8000: the WND freed, win.c) */
 #define WF_TEXTHEAP     0x000F0000L     /* which string heap holds the text */
 #define TEXTHEAP(w)     ((WORD)((w)->flags >> 16) & 15)

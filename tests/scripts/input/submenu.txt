@@ -1,0 +1,62 @@
+; probe US51 (tests/apps/us51.c) as the shell: a cascading submenu
+; tracked with real input (tests/inputrun.sh; boot-test case submenu).
+; Window at 40,40 to 360,280; its menu bar's "Menu" at about 46-86 x,
+; 63-80 y; the popup under it, items One, Sub, Two, Three each about 16
+; high from y 82. The pointer moves 1 pixel a unit for moves of 1 or 2
+; units, 2 for longer ones
+click 1
+sleep 1
+; a drag from the bar down over One and Sub (its submenu opens), on to
+; Two in the parent, released there: Two chosen
+home
+sleep 0.3
+move 30 36
+sleep 0.5
+down 1
+match 01-bar-pressed 20 1
+shot 01-bar-pressed
+move 0 9
+match 02-on-one 20 1
+shot 02-on-one
+move 0 8
+sleep 0.5
+match 03-on-sub 20 1
+shot 03-on-sub
+move 0 8
+sleep 0.5
+match 04-on-two 20 1
+shot 04-on-two
+up 1
+sleep 0.5
+match 05-two-chosen 20 1
+shot 05-two-chosen
+; a click on Menu, a click on Sub (its submenu stays up after the
+; release), a click on S1 in it
+home
+sleep 0.3
+move 30 36
+sleep 0.3
+down 1
+up 1
+sleep 0.5
+match 06-menu-clicked 20 1
+shot 06-menu-clicked
+move 0 17
+sleep 0.3
+down 1
+sleep 0.3
+match 07-sub-pressed 20 1
+shot 07-sub-pressed
+up 1
+sleep 0.5
+match 08-sub-released 20 1
+shot 08-sub-released
+move 40 0
+sleep 0.3
+match 09-in-submenu 20 1
+shot 09-in-submenu
+down 1
+up 1
+sleep 0.5
+match 10-s1-chosen 20 1
+shot 10-s1-chosen

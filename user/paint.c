@@ -52,7 +52,12 @@ static BOOL clips_kids(PWND w)
         return TRUE;
     if (HW(w) == upd_noclip)
         return FALSE;
-    if (!w->hwndParent || !(w->style & WS_CLIPCHILDREN) || !w->hwndChild)
+    /* (a minimised window's children are not shown: they take nothing of
+       its icon. Photoshop 4.0.1's frame, WS_CLIPCHILDREN with its MDI
+       client still marked visible over the whole icon, was left no
+       update region: never painted, its icon showed the MDI client's
+       white from before) */
+    if (!w->hwndParent || !(w->style & WS_CLIPCHILDREN) || !w->hwndChild || (w->style & WS_MINIMIZE))
         return FALSE;
     for (c = w->hwndChild; c; c = PW(c)->hwndNext)
         if ((PW(c)->style & (WS_VISIBLE | WS_CLIPSIBLINGS)) == WS_VISIBLE)

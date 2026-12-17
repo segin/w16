@@ -1129,6 +1129,23 @@ LRESULT WINAPI DefWindowProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             SetFocus(h);
         return 0;
     case WM_SHOWWINDOW:
+        /* an owned popup whose owner is minimised (SW_PARENTCLOSING) is
+           hidden, and shown again when the owner is restored
+           (SW_PARENTOPENING), as the 3.1 SDK documents WM_SHOWWINDOW's
+           lParam; one hidden by its program stays hidden. Photoshop 4.0.1
+           minimised: its palettes stayed up over its icon, which looked
+           a white square */
+        /* (through ShowWindow: US52 on 3.1, each popup's WM_SHOWWINDOW
+           with SW_PARENTCLOSING is followed by ShowWindow's own, lParam 0;
+           SW_PARENTOPENING likewise) */
+        if ((w->style & WS_POPUP) && lp == SW_PARENTCLOSING && !wp && (w->style & WS_VISIBLE)) {
+            w->flags |= WF_HIDDENPOPUP;
+            ShowWindow(h, SW_HIDE);
+        } else if ((w->style & WS_POPUP) && lp == SW_PARENTOPENING && wp &&
+                   (w->flags & WF_HIDDENPOPUP)) {
+            w->flags &= ~WF_HIDDENPOPUP;
+            ShowWindow(h, SW_SHOWNOACTIVATE);
+        }
         return 0;
     case WM_SETREDRAW:
         /* WS_VISIBLE taken away or given back, nothing drawn or

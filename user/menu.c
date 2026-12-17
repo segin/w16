@@ -1413,7 +1413,14 @@ typedef struct MLOOP {
        hwndPopup, sel), outermost first */
     struct { HMENU popup; HWND hwnd; int sel; } up[8];
     int    nup;
+    BOOL   mouse;               /* the selection made with the mouse:
+                                   WM_MENUSELECT's MF_MOUSESELECT (8000h;
+                                   US51 on 3.1, every mouse selection) */
 } MLOOP;
+
+#ifndef MF_MOUSESELECT
+#define MF_MOUSESELECT 0x8000
+#endif
 
 void sysbox_rect(PWND w, RECT *r);
 HWND icon_title_of(HWND h);
@@ -1494,7 +1501,7 @@ static void select_popup_item(MLOOP *l, int sel)
         draw_popup_item(hdc, m, it, TRUE);
         if (!l->quiet)
             send_message(l->owner, WM_MENUSELECT, (it->flags & MF_POPUP) ? (UINT)it->id : it->id,
-                         MAKELONG(it->flags, l->popup));
+                         MAKELONG(it->flags | (l->mouse ? MF_MOUSESELECT : 0), l->popup));
     }
     SelectObject(hdc, old);
     ReleaseDC(l->hwndPopup, hdc);
@@ -1633,7 +1640,7 @@ static void select_bar(MLOOP *l, int i, BOOL open)
             it->flags |= MF_HILITE;
             draw_bar_item(hdc, it, ox, oy);
             send_message(l->owner, WM_MENUSELECT, (it->flags & MF_POPUP) ? (UINT)it->id : it->id,
-                         MAKELONG(it->flags, l->bar));
+                         MAKELONG(it->flags | (l->mouse ? MF_MOUSESELECT : 0), l->bar));
         }
         SelectObject(hdc, old);
     }
@@ -1841,6 +1848,61 @@ static void menu_char(MLOOP *l, char c)
 }
 
 /**
+ * @brief The pointer over a level under the innermost popup (a submenu's
+ *        parent): the levels above it close and it is the innermost again,
+ *        but over the item whose submenu is open that submenu stays (3.1:
+ *        a drag back up a popup past a submenu's item goes on selecting
+ *        there; a click on a submenu's item leaves the submenu up after
+ *        the release). Before, a drag stopped working in the parent once
+ *        a submenu opened, and a click's release closed the submenu it
+ *        had opened.
+ * @param l  the menu loop
+ * @param pt the pointer, in screen coordinates
+ * @return 0 not over an outer level (or over the innermost), 1 that level
+ *         the innermost now, 2 over the item whose submenu is open
+ */
+static int to_level_at(MLOOP *l, POINT pt)
+{
+    int lv;
+    if (l->hwndPopup && PtInRect(&PW(l->hwndPopup)->rcWindow, pt))
+        return 0;
+    for (lv = l->nup - 1; lv >= 0; lv--) {
+        HWND w = l->up[lv].hwnd;
+        LPMENU m = valid_menu(l->up[lv].popup);
+        UINT i;
+        int it = -1;
+        POINT q = pt;
+        if (!valid_wnd(w) || !m || !PtInRect(&PW(w)->rcWindow, pt))
+            continue;
+        q.x -= PW(w)->rcWindow.left;
+        q.y -= PW(w)->rcWindow.top;
+        for (i = 0; i < m->count; i++)
+            if (PtInRect(&item_at(m, i)->rc, q)) {
+                it = (int)i;
+                break;
+            }
+        if (it >= 0 && it == l->up[lv].sel) {
+            while (l->nup > lv + 1)     /* its own submenu stays */
+                close_level(l);
+            return 2;
+        }
+        while (l->nup > lv)
+            close_level(l);
+        /* the level's own selection reported again as it becomes the
+           innermost (US51 on 3.1: a drag from a submenu's item, its
+           submenu open, on to the next item: WM_MENUSELECT for the
+           submenu's item, then for the next) */
+        if (!l->quiet && l->sel >= 0 && (UINT)l->sel < m->count) {
+            LPMITEM si = item_at(m, l->sel);
+            send_message(l->owner, WM_MENUSELECT, si->id,
+                         MAKELONG(si->flags | (l->mouse ? MF_MOUSESELECT : 0), l->popup));
+        }
+        return 1;
+    }
+    return 0;
+}
+
+/**
  * @brief The pointer moved with the button held (a drag from the bar into
  *        a popup, as Windows 3.1's menus track it): the item under it
  *        selected (a submenu opened, as a press does), another bar item's
@@ -1852,7 +1914,12 @@ static void menu_char(MLOOP *l, char c)
  */
 static void drag_to(MLOOP *l, POINT pt)
 {
-    LPMENU pop = valid_menu(l->popup), bar = valid_menu(l->bar);
+    LPMENU pop, bar = valid_menu(l->bar);
+    if (to_level_at(l, pt) == 2) {
+        select_popup_item(l, -1);       /* (the submenu: nothing in it) */
+        return;
+    }
+    pop = valid_menu(l->popup);
     if (pop && l->hwndPopup && PtInRect(&PW(l->hwndPopup)->rcWindow, pt)) {
         UINT i;
         pt.x -= PW(l->hwndPopup)->rcWindow.left;
@@ -1919,6 +1986,12 @@ static void run_menu(MLOOP *l)
             case WM_NCRBUTTONUP: msg.message = WM_NCLBUTTONUP; break;
             case WM_NCRBUTTONDBLCLK: msg.message = WM_NCLBUTTONDOWN; break;
             }
+        if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN || msg.message == WM_CHAR ||
+            msg.message == WM_SYSCHAR)
+            l->mouse = FALSE;
+        else if ((msg.message >= WM_MOUSEFIRST && msg.message <= WM_MOUSELAST) ||
+                 (msg.message >= WM_NCMOUSEMOVE && msg.message <= WM_NCMBUTTONDBLCLK))
+            l->mouse = TRUE;
         switch (msg.message) {
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN:
@@ -1973,15 +2046,15 @@ static void run_menu(MLOOP *l)
         case WM_NCLBUTTONUP: {
             POINT pt = msg.pt;
             LPMENU pop, bar = valid_menu(l->bar);
-            int lv;
-            /* a level under the innermost: the ones above it close */
-            for (lv = l->nup - 1; lv >= 0; lv--)
-                if (valid_wnd(l->up[lv].hwnd) && PtInRect(&PW(l->up[lv].hwnd)->rcWindow, pt) &&
-                    !(l->hwndPopup && PtInRect(&PW(l->hwndPopup)->rcWindow, pt))) {
-                    while (l->nup > lv)
-                        close_level(l);
-                    break;
-                }
+            /* a level under the innermost: the ones above it close; on the
+               item whose submenu is up, nothing more, but a release there
+               selects the submenu's first item (US51 on 3.1, Sub clicked:
+               S1 selected after the release, nothing while held) */
+            if (to_level_at(l, pt) == 2) {
+                if ((msg.message == WM_LBUTTONUP || msg.message == WM_NCLBUTTONUP) && l->sel < 0)
+                    select_popup_item(l, 0);
+                continue;
+            }
             pop = valid_menu(l->popup);
             if (pop && l->hwndPopup && PtInRect(&PW(l->hwndPopup)->rcWindow, pt)) {
                 UINT i;
@@ -2137,6 +2210,7 @@ BOOL WINAPI TrackPopupMenu(HMENU hm, UINT flags, int x, int y, int r, HWND h, co
     l.owner = h;
     l.barsel = -1;
     l.rbutton = (flags & TPM_RIGHTBUTTON) != 0;
+    l.mouse = GetKeyState(VK_LBUTTON) < 0 || GetKeyState(VK_RBUTTON) < 0;
     layout_popup(m);
     if (flags & TPM_CENTERALIGN)
         x -= m->cx / 2;
@@ -2191,6 +2265,7 @@ void menu_track_point(HWND h, POINT pt)
     l.sel = -1;
     l.bar = (HMENU)w->hMenu;
     l.menubar = l.bar;
+    l.mouse = TRUE;                     /* (a press on the bar) */
     send_message(h, WM_INITMENU, (WPARAM)l.bar, 0);
     for (i = 0; (bar = valid_menu(l.bar)) != 0 && i < bar->count; i++) {
         RECT r;

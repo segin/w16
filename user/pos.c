@@ -1076,7 +1076,26 @@ BOOL show_msgs(HWND h, BOOL show)
     return valid_wnd(h) != 0;
 }
 
+static void owned_popups_parent(HWND h, BOOL opening);
+static BOOL show_window(HWND h, int cmd);
+
+/**
+ * @brief ShowWindow: show_window, and a top-level window opened from an
+ *        icon gives its owned popups back (SW_PARENTOPENING; minimising
+ *        took them away, show_window's SW_MINIMIZE).
+ * @param h the window @param cmd the show command
+ * @return whether it was visible before
+ */
 BOOL WINAPI ShowWindow(HWND h, int cmd)
+{
+    PWND w = valid_wnd(h);
+    BOOL wasmin = w && (w->style & WS_MINIMIZE), r = show_window(h, cmd);
+    if (wasmin && (w = valid_wnd(h)) != 0 && !(w->style & (WS_MINIMIZE | WS_CHILD)))
+        owned_popups_parent(h, TRUE);
+    return r;
+}
+
+static BOOL show_window(HWND h, int cmd)
 {
     PWND w = valid_wnd(h);
     BOOL wasvis;
@@ -1146,6 +1165,12 @@ BOOL WINAPI ShowWindow(HWND h, int cmd)
                 if (w->style & WS_CHILD)
                     OffsetRect(&pl->normal, -PW(w->hwndParent)->rcClient.left,
                                -PW(w->hwndParent)->rcClient.top);
+            }
+            /* its owned popups hidden first (SW_PARENTCLOSING) */
+            if (!(w->style & WS_CHILD) && wasvis) {
+                owned_popups_parent(h, FALSE);
+                if (!(w = valid_wnd(h)))
+                    return wasvis;
             }
             w->style &= ~WS_MAXIMIZE;
             w->style |= WS_MINIMIZE;
@@ -1678,6 +1703,25 @@ void WINAPI CloseWindow(HWND h)
 BOOL WINAPI OpenIcon(HWND h)
 {
     return ShowWindow(h, SW_SHOWNORMAL);
+}
+
+/**
+ * @brief A top-level window's owned popups told that it is minimised or
+ *        restored (WM_SHOWWINDOW, lParam SW_PARENTCLOSING or
+ *        SW_PARENTOPENING: DefWindowProc hides them and shows them again).
+ * @param h the owner @param opening restored (else minimised)
+ */
+static void owned_popups_parent(HWND h, BOOL opening)
+{
+    HWND t, n;
+    for (t = PW(hwndDesktop)->hwndChild; t; t = n) {
+        n = PW(t)->hwndNext;
+        if (PW(t)->hwndOwner == h && t != h &&
+            (opening ? (PW(t)->flags & WF_HIDDENPOPUP) != 0 : (PW(t)->style & WS_VISIBLE) != 0))
+            send_message(t, WM_SHOWWINDOW, opening, opening ? SW_PARENTOPENING : SW_PARENTCLOSING);
+        if (n && (!valid_wnd(n) || PW(n)->hwndParent != hwndDesktop))
+            break;
+    }
 }
 
 void WINAPI ShowOwnedPopups(HWND h, BOOL show)

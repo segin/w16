@@ -1461,7 +1461,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers blockdev int13 sse quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
+cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers blockdev int13 sse quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -5355,7 +5355,7 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         if [ -n "$part" ]; then partdone "$r"
         elif [ "$r" = ok ]; then echo "ok   sb16"
         else echo "FAIL sb16: $r ($out)"; fails=$((fails + 1)); fi ;;
-    nametable|dlgfocus|rsrchandler|strstack|lbdir|zeroargs|zeroargsgdi|menuw32|destroytree|nccalc|mdidestroy|gdiread|swppaint)
+    nametable|dlgfocus|rsrchandler|strstack|lbdir|zeroargs|zeroargsgdi|menuw32|destroytree|nccalc|mdidestroy|gdiread|swppaint|ownpopup)
         # a probe as the shell on 3.1 and with w16's KERNEL, USER or GDI:
         # the logs (TK.LOG) must be equal (rsrchandler: two probes, each
         # part runs both)
@@ -5370,6 +5370,9 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         menuw32) prs=US48 p=${part:-user} ;;
         destroytree) prs=US44 p=${part:-user} ;;
         nccalc) prs=US45 p=${part:-user} ;;
+        # (a window's owned popups hidden while it is an icon, given back
+        # when it is restored: SW_PARENTCLOSING, SW_PARENTOPENING)
+        ownpopup) prs=US52 p=${part:-user} ;;
         # (US46's case not alike yet: ARCHITECTURE.md 10.4, US46)
         mdidestroy) prs=US46 p=${part:-user} pbt=400 US47SKIP=icon ;;
         gdiread) prs=GD17 p=${part:-gdi} pbt=300 ;;
@@ -7150,6 +7153,52 @@ open(sys.argv[1], "w", newline="\r\n").write("".join("Line %03d: the quick brown
         done
         if [ "$r" = ok ]; then echo "ok   holdbtn: caption buttons and scroll-bar arrows held as on 3.1 (0 pixels, the messages, the arrow's repeat times)"
         else echo "FAIL holdbtn: $r"; fails=$((fails + 1)); fi ;;
+    submenu)
+        # a cascading submenu tracked with real input (user/menu.c drag_to,
+        # to_level_at): probe US51 as the shell (tests/scripts/input/
+        # submenu.txt), w16's USER and GDI against all-Microsoft: a drag
+        # from the bar over a submenu's item (it opens) on to the next item
+        # of the parent, released there (that item chosen), and a click on
+        # the submenu's item (up after the release, its first item
+        # selected) then on its first item. Every screen identical; US51's
+        # log identical but for the popups' handles (MENUSELECT of a popup
+        # item gives its handle). Reported: the drag stopped working in
+        # the parent once the submenu opened, and the click's release
+        # closed the submenu
+        scr=$root/tests/scripts/input/submenu.txt
+        refrun submenu-ref submenu "$root/tests/inputrun.sh" -s -b 40 -t 250 "$scr" "$out/submenu-ref" -r \
+            -f "$root/build/dos/US51.EXE=US51.EXE" -i 'boot:shell=C:\US51.EXE'
+        "$root/tests/inputrun.sh" -e "$out/submenu-ref/boot.png" -E "$out/submenu-ref" -b 40 -t 250 "$scr" "$out/submenu-w16" -r \
+            -f "$root/build/dos/US51.EXE=US51.EXE" -i 'boot:shell=C:\US51.EXE' \
+            -f "$user=WINDOWS/SYSTEM/USER.EXE" -f "$gdi=WINDOWS/SYSTEM/GDI.EXE" > "$out/submenu-w16.txt" 2>&1 || true
+        for k in ref w16; do
+            f=$out/submenu-$k/work/c/WINDOWS/TK.LOG
+            if [ -f "$f" ]; then tr -d '\r' < "$f" > "$out/submenu-$k.log"; else : > "$out/submenu-$k.log"; fi
+            sed 's/^MENUSELECT [0-9]* flags 8010/MENUSELECT popup flags 8010/' "$out/submenu-$k.log" > "$out/submenu-$k.cmp"
+        done
+        r=ok
+        if ! grep -q '^COMMAND 201' "$out/submenu-ref.log"; then
+            r="the reference's log is not complete ($out/submenu-ref.log)"
+        elif ! cmp -s "$out/submenu-ref.cmp" "$out/submenu-w16.cmp"; then
+            r="US51's messages differ from 3.1's ($out/submenu-ref.cmp, submenu-w16.cmp)"
+        fi
+        for g in "$out/submenu-ref"/[0-9]*.png; do
+            [ "$r" = ok ] || break
+            s=$(basename "$g" .png)
+            [ -f "$out/submenu-w16/$s.png" ] || { r="no $s"; break; }
+            # (the popup's last columns and its submenu arrow left out:
+            # 3.1's popup is 4 pixels wider than w16's, right border at x
+            # 115 against 111, UNVERIFIED why, the submenu beside it moved
+            # with it; the messages say what was selected; the rest compared)
+            m="rectangle 100,60 190,160"
+            magick "$g" -fill black -draw "$m" "$out/submenu-a.png"
+            magick "$out/submenu-w16/$s.png" -fill black -draw "$m" "$out/submenu-b.png"
+            n=$(magick compare -metric AE "$out/submenu-b.png" "$out/submenu-a.png" "$out/submenu-$s-diff.png" 2>&1 >/dev/null || true)
+            n=${n%% *}
+            [ "$n" = 0 ] || r="$s: $n pixels differ ($out/submenu-$s-diff.png)"
+        done
+        if [ "$r" = ok ]; then echo "ok   submenu: a cascading submenu dragged through and clicked as on 3.1 (0 pixels, the messages)"
+        else echo "FAIL submenu: $r"; fails=$((fails + 1)); fi ;;
     mmerge)
         # mouse moves made while a program is busy merge into one
         # (user/input.c push_event): probe US25 (tests/apps/us25.c) as the

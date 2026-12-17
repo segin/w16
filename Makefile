@@ -3193,6 +3193,20 @@ $(DOS)/US26.EXE: $(B)/tests/start.o $(B)/tests/us26.o tests/apps/app.lnk
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/us26.map file { $(B)/tests/start.o $(B)/tests/us26.o }
 dos: $(DOS)/US26.EXE
+# US51: a cascading submenu tracked with real mouse input (tests/apps/us51.c)
+$(B)/tests/us51.o: tests/apps/us51ref.h tests/apps/tklog.h
+$(DOS)/US51.EXE: $(B)/tests/start.o $(B)/tests/us51.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/us51.map file { $(B)/tests/start.o $(B)/tests/us51.o }
+dos: $(DOS)/US51.EXE
+# US52: a window's owned popups while it is minimised and restored (tests/apps/us52.c)
+$(B)/tests/us52.o: tests/apps/us52ref.h tests/apps/tklog.h
+$(DOS)/US52.EXE: $(B)/tests/start.o $(B)/tests/us52.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/us52.map file { $(B)/tests/start.o $(B)/tests/us52.o }
+dos: $(DOS)/US52.EXE
 # US27: USER's functions given a bad pointer, USER's "__GP" (tests/apps/us27.c,
 # us27s.asm: the TOOLHELP fault callback; us27.rc)
 $(B)/tests/us27.o: tests/apps/us27ref.h tests/apps/tklog.h
