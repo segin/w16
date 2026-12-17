@@ -827,6 +827,74 @@ int v86mm_ems(struct cregs *r)
     return 1;
 }
 
+u32 vmm_lin_reserve(u32 n);             /* vxd.c: linear space after the window */
+
+/** @brief A byte address of an INT 15h AH=87h move made reachable: below
+ *         110000h the VM's own (its linear address, current VM), above
+ *         it physical memory through a scratch page (one per side).
+ *  @param a the address (a descriptor's base plus the offset so far)
+ *  @param slot 0 the source's scratch page, 1 the destination's
+ *  @param win the two scratch pages' linear address
+ *  @return the linear address to use; good up to the page's end */
+static u8 *move_addr(u32 a, u32 slot, u32 win)
+{
+    if (a < 0x110000) return (u8 *)a;
+    map_page(win + slot * 4096, a & ~0xFFFu, 3);
+    vmm_flush_tlb();
+    return (u8 *)(win + slot * 4096 + (a & 0xFFF));
+}
+
+/** @brief INT 15h AH=87h (move extended memory block) from V86 code: done
+ *         here, as Windows 3.1's V86MMGR does. The BIOS's own does it by
+ *         entering protected mode, a #GP in V86 mode: an XMS driver run in
+ *         V86 mode (HimemX called through the entry it gave a DOS driver
+ *         before Windows started) moves its blocks so, and the System VM
+ *         ended in a VMM panic (the user's report, 2026-12-17: QuickTime's
+ *         Open dialog reading the CD-ROM drive's label).
+ *         ES:SI the descriptor table: +10h the source's, +18h the
+ *         destination's (base: bytes 2-4 and 7); CX the words.
+ *  @param r the client's registers
+ *  @return 1 if done (AH 0, carry clear, ZF set), 0 if not AH=87h */
+int v86mm_int15(struct cregs *r)
+{
+    static u32 win;
+    u8 *g, *s, *d;
+    u32 src, dst, n, k;
+    if (((r->eax >> 8) & 0xFF) != 0x87) return 0;
+    if (!win && (win = vmm_lin_reserve(2)) == 0) return 0;
+    {
+        static int told;                /* (once: who moves so) */
+        if (!told++) trace("VMM: INT 15h AH=87h in VM %d from %x:%x, %x words\n", cur_vm->id, r->cs, r->eip, r->ecx & 0xFFFF);
+    }
+    g = (u8 *)v86_lin(r->es, r->esi);
+    src = g[0x12] | (u32)g[0x13] << 8 | (u32)g[0x14] << 16 | (u32)g[0x17] << 24;
+    dst = g[0x1A] | (u32)g[0x1B] << 8 | (u32)g[0x1C] << 16 | (u32)g[0x1F] << 24;
+    n = (r->ecx & 0xFFFF) * 2;
+    if (n > 0x10000) {                  /* (more than 8000h words: AH 01h, 3.1's BIOS) */
+        SETHI(r->eax, 0x01);
+        r->eflags = (r->eflags | EFL_CF) & ~EFL_ZF;
+        return 1;
+    }
+    while (n) {
+        k = n;
+        if (src >= 0x110000 && k > 4096 - (src & 0xFFF)) k = 4096 - (src & 0xFFF);
+        if (dst >= 0x110000 && k > 4096 - (dst & 0xFFF)) k = 4096 - (dst & 0xFFF);
+        if (src < 0x110000 && k > 0x110000 - src) k = 0x110000 - src;
+        if (dst < 0x110000 && k > 0x110000 - dst) k = 0x110000 - dst;
+        s = move_addr(src, 0, win);
+        d = move_addr(dst, 1, win);
+        if (d > s && d < s + k) {       /* (overlapping, the destination higher) */
+            u32 i = k;
+            while (i--) d[i] = s[i];
+        } else
+            memcpy(d, s, k);
+        src += k; dst += k; n -= k;
+    }
+    SETHI(r->eax, 0);
+    r->eflags = (r->eflags & ~EFL_CF) | EFL_ZF;
+    return 1;
+}
+
 /* INT 2Fh 43xxh in a DOS VM: 1 if answered */
 int v86mm_int2f(struct cregs *r)
 {

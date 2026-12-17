@@ -1192,8 +1192,24 @@ static void v86_int_on(struct cregs *r, int vec)
         if (vec == 0x16) vm_dos_cwd();  /* (DOSBox's shell reads keys so: vm.c) */
         if (vec == 0x21) { vm_int21(r); return; }
         if (vec == 0x13) { vm_int13(r); return; }
+        if (vec == 0x15 && v86mm_int15(r)) return;     /* AH=87h: the block move */
         /* INT 1Ch, 23h, 24h go to a protected-mode handler (DPMI 0.9) */
         if ((vec == 0x1C || vec == 0x23 || vec == 0x24) && dpmi_v86_hook(r, vec, 0)) return;
+        /* INT 24h (critical error) in the System VM that no protected-mode
+         * handler took: failed here (AL 3; 0, ignore, when DOS does not
+         * allow failing but does ignoring: AH bits 3 and 5), as DOSX does
+         * in Standard mode. Before, it went on to COMMAND.COM's handler,
+         * whose "Abort, Retry, Fail?" was written by the BIOS over the
+         * Windows screen and waited for a key the BIOS never got: the
+         * system hung (the user's report, 2026-12-17: QuickTime's Open
+         * dialog reading an empty CD-ROM drive's label). A DOS VM keeps
+         * COMMAND.COM's prompt. UNVERIFIED: Windows 3.1's KERNEL shows its
+         * own system-modal box unless the task's error mode fails it */
+        if (vec == 0x24 && cur_vm == &sysvm) {
+            u32 ah = (r->eax >> 8) & 0xFF;
+            SETLO(r->eax, (ah & 0x08) || !(ah & 0x20) ? 3 : 0);
+            return;
+        }
         v86_reflect(r, vec);
     }
 }
@@ -1524,8 +1540,15 @@ void __cdecl trap(struct tframe *f)
                 ;                       /* a device's handler (Hook_V86_Fault) */
             else if ((r->eflags & EFL_VM) && cur_vm != &sysvm)
                 vm_crashed(r);          /* a DOS VM's: that VM ends (vm.c) */
-            else if (r->eflags & EFL_VM)
-                panic("V86 #GP at %x:%x err %x", r->cs, r->eip, f->err);
+            else if (r->eflags & EFL_VM) {
+                /* (the registers and the stack's words, data only: where
+                 * the call came from) */
+                u16 *sp = (u16 *)v86_lin(r->ss, r->esp & 0xFFFF);
+                panic("V86 #GP at %x:%x err %x eax %x ebx %x ecx %x edx %x ss:sp %x:%x "
+                      "stack %x %x %x %x %x %x %x %x %x %x %x %x",
+                      r->cs, r->eip, f->err, r->eax, r->ebx, r->ecx, r->edx, r->ss, r->esp,
+                      sp[0], sp[1], sp[2], sp[3], sp[4], sp[5], sp[6], sp[7], sp[8], sp[9], sp[10], sp[11]);
+            }
             else if (!f->err && pm_cli_sti(r, op))
                 tk_count[TK_CLISTI]++;
             else

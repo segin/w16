@@ -458,6 +458,7 @@ void v86mm_vm_destroy(struct vm *v);
 void v86mm_xms(struct cregs *r);            /* the XMS entry's breakpoint */
 int v86mm_ems(struct cregs *r);             /* INT 67h */
 int v86mm_int2f(struct cregs *r);           /* INT 2Fh 4300h/4310h */
+int v86mm_int15(struct cregs *r);           /* INT 15h AH=87h, the block move */
 int v86mm_service(u32 svc, struct svcregs *s);
 void vmm_flush_tlb(void);
 void vdd_int2f(struct cregs *r);
