@@ -730,6 +730,17 @@ static BOOL take_name(fstate FAR *st)
         return FALSE;
     }
 
+    /* a drive named that cannot be read (3.1: "a:\" with no disk in A:,
+       "Cannot read drive a:." and the dialog stays; w16 said the name
+       was not valid) */
+    if (typed[0] && typed[1] == ':') {
+        int d = (typed[0] | 0x20) - 'a';
+        char b[DOS_PATH];
+        if (d >= 0 && d < 26 && drive_kind(d) >= 0 && !dos_getcwd(d + 1, b)) {
+            cd_msgbox_c(dlg, st->caption, IDS_CANTREAD, (char)('a' + d), MB_OK | MB_ICONEXCLAMATION);
+            return FALSE;
+        }
+    }
     /* a folder: go there */
     a = dos_getattr(typed);
     if (a >= 0 && (a & 0x10)) {
