@@ -810,11 +810,17 @@ _mod_call:
         retf
 
 ; InitTask from a DLL's entry point while mod_call runs it (that task's):
-; the entry abandoned, mod_call's stack back, AX 0 its answer. Observed on
-; Windows 3.1 inside a Win32s process (tests/win32s/w32ut.c, ITD.DLL with
-; [ITD] inittask=1): the DLL's load fails and the program goes on.
-; Photoshop 4.0.1's PSUT16.DLL calls it at its start (its start-up is a
-; program's too); w16 answered 0 and PSUT16 then ended the whole task.
+; the entry abandoned, mod_call's stack back, and the DLL taken as
+; initialised (AX 1). Observed on Windows 3.1 inside a Win32s process:
+; Photoshop 4.0.1's PSUT16.DLL (whose start-up is a program's too) calls
+; it first thing; its next call, through a KERNEL forwarder
+; (tests/win32s/psut16trace.sh's KERNXX), is GlobalDOSAlloc from its
+; UT16Init, which its Universal Thunk's registration calls once the DLL
+; has loaded: nothing more of its start-up ran. w16 answered AX 0 (PSUT16
+; ended the task), then failed the load (Photoshop's 16-bit plug-ins were
+; gone and it faulted on PSUT32's missing functions).
+; UNVERIFIED: ITD.DLL making the same call failed its load under W32UT
+; started from WIN.INI, and got AX 0 back started by TK96 (gdbtrace.sh)
 inittask_abort:
         mov ax, DGROUP
         mov ds, ax
@@ -823,16 +829,26 @@ inittask_abort:
         mov bp, [dll_ent_bp wrt DGROUP]
         lea sp, [bp - 18]
         sti
-        xor ax, ax
+        mov ax, 1
         jmp ..@entry_done
 
-; mod_call's call of a DLL's entry point (SS:BX its far address; the
-; registers all set): a BP frame, the DLL's DS (DX) pushed, the call
+; mod_call's call of a DLL's entry point (its far address at mod_call's
+; BP - 12; the registers all set): a BP frame, the DLL's DS (DX) pushed,
+; the call. BX at the entry point is its SP + 4, as Windows 3.1's (ITD.DLL: the
+; address of the DS word); the call is a far return to the entry, the
+; return address pushed by hand, so that BX is free.
 entry_frame:
         push bp
         mov bp, sp
         push dx
-        call far [ss:bx]
+        push cs
+        push word .back
+        mov bx, [bp]                    ; mod_call's BP: the target at [bx-12]
+        push word [ss:bx - 10]          ;   (its CS)
+        push word [ss:bx - 12]          ;   (its IP)
+        lea bx, [bp - 2]                ; the entry's SP + 4
+        retf
+.back:
         mov sp, bp
         pop bp
         retf

@@ -311,7 +311,7 @@ u32 __cdecl trace_note(u16 idx, u16 FAR *frame, u16 ax, u16 bx, u16 cx, u16 dx)
         extern u16 __cdecl i21_log;
         if (i21_log && b) {
             static const char hx[] = "0123456789ABCDEF";
-            char s[160];
+            char s[200];
             u16 n = 0, k, j, v;
             const char FAR *mn = b->info[idx % TB_COUNT].mod;
             for (k = 0; mn[k] && n < 12; k++)
@@ -331,6 +331,20 @@ u32 __cdecl trace_note(u16 idx, u16 FAR *frame, u16 ax, u16 bx, u16 cx, u16 dx)
                 s[n++] = (char)(k == 1 ? ':' : ' ');
                 for (j = 0; j < 4; j++)
                     s[n++] = hx[(v >> (12 - 4 * j)) & 15];
+            }
+            {
+                /* then SI, DI, DS, ES and BP as the caller had them
+                   (trace_entry's saves below the frame) */
+                static const char lab[5][4] = { " si", " di", " ds", " es", " bp" };
+                static const signed char at[5] = { -9, -10, -11, -12, -3 };
+                for (k = 0; k < 5; k++) {
+                    for (j = 0; j < 3; j++)
+                        s[n++] = lab[k][j];
+                    s[n++] = '=';
+                    v = frame[at[k]];
+                    for (j = 0; j < 4; j++)
+                        s[n++] = hx[(v >> (12 - 4 * j)) & 15];
+                }
             }
             s[n++] = '\r';
             s[n++] = '\n';

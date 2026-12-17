@@ -22,8 +22,11 @@ r_in  times 13 dw 0
 r_out times 11 dw 0
 r_stk times 24 dw 0             ; the 24 words at SS:SP at entry
 s_sec db 'ITD', 0
+s_log db 'C:\ITD.LOG', 0
+s_pre db 'C:\ITDPRE.LOG', 0
 s_key db 'inittask', 0
 cb16  dd 0                      ; the Universal Thunk's 16-bit callback (ITDINIT)
+nent  dw 0                      ; LibEntry's runs in this DGROUP (ITDUT's DX high: 1 a fresh load)
 sv_sp dw 0
 sv_ss dw 0
 sv_bp dw 0
@@ -31,11 +34,12 @@ segment _BSS public align=2 class=BSS use16
 group DGROUP _DATA _BSS
 
 segment _TEXT public align=16 class=CODE use16
-global libentry, ITDGET, ITDUT, ITDINIT
+global libentry, ITDGET, ITDUT, ITDINIT, ITDGP
 
 libentry:
         push ds                         ; (DS = DGROUP at a DLL's entry)
         pop ds
+        inc word [nent]
         mov [r_in+0], ax
         mov [r_in+2], bx
         mov [r_in+4], cx
@@ -100,11 +104,30 @@ libentry:
         pop ax
         jz .skip
         mov sp, [sv_sp]
-        ; as Photoshop 4.0.1's PSUT16.DLL makes the call (its InitTask
-        ; came with BP 0 and a 0 word pushed: a program's start-up)
+        ; (a marker file first, C:\ITDPRE.LOG: whether the code before
+        ; the call ran and DOS calls work here)
+        mov ah, 3Ch
+        xor cx, cx
+        mov dx, s_pre
+        int 21h
+        jc .nopre
+        mov bx, ax
+        mov ah, 3Eh
+        int 21h
+.nopre:
+        ; every register as the entry got it (as Photoshop 4.0.1's
+        ; PSUT16.DLL calls it: AX 1, SI 0, DI its instance, ES 0), BP 0
+        ; and a 0 word pushed (a program's start-up)
+        mov ax, [r_in+0]
+        mov bx, [r_in+2]
+        mov cx, [r_in+4]
+        mov dx, [r_in+6]
+        mov si, [r_in+8]
+        mov di, [r_in+10]
+        mov es, [r_in+12]
         xor bp, bp
         push bp
-        call far INITTASK               ; registers as the entry got them
+        call far INITTASK
         push ds
         push ax
         mov ax, DGROUP
@@ -127,6 +150,24 @@ libentry:
         mov ax, bp
         sub ax, [sv_bp]
         mov [r_out+20], ax
+        ; the record to C:\ITD.LOG at once (r_in, r_out: 48 bytes), so it
+        ; is kept if the load fails after this (under Windows 3.1 inside a
+        ; Win32s process it does)
+        mov ss, [sv_ss]
+        mov sp, [sv_sp]
+        mov ah, 3Ch
+        xor cx, cx
+        mov dx, s_log
+        int 21h
+        jc .nolog
+        mov bx, ax
+        mov ah, 40h
+        mov cx, 48
+        mov dx, r_in
+        int 21h
+        mov ah, 3Eh
+        int 21h
+.nolog:
 .back: mov ss, [sv_ss]
         mov sp, [sv_sp]
         mov bp, [sv_bp]
@@ -161,7 +202,8 @@ ITDGET:
 ; DWORD FAR PASCAL ITDUT(LPVOID lpBuf, DWORD dwUser): a Universal Thunk's
 ; UTProc (tests/win32s/w32ut.c registers ITD.DLL with it): the 48 words
 ; into lpBuf (16:16, as the thunk made it), dwUser + 1 back in DX:AX; with
-; ITDINIT's callback, plus its answer to (lpBuf, dwUser * 2, NULL)
+; ITDINIT's callback, plus its answer to (lpBuf, dwUser * 2, NULL); plus
+; LibEntry's runs in this DGROUP times 1000000h (1: the DLL loaded afresh)
 ITDUT:
         push bp
         mov bp, sp
@@ -201,10 +243,24 @@ ITDUT:
         add ax, 1
         adc dx, 0
 .nocb:
+        mov cx, [nent]                  ; LibEntry's runs in the high byte
+        add dh, cl
         pop es
         pop di
         pop si
         pop ds
+        pop bp
+        retf 8
+
+; DWORD FAR PASCAL ITDGP(LPVOID lpBuf, DWORD dwUser): a Universal Thunk's
+; UTProc that faults (a read through a null selector): W32UT's [W32UT] gp=1,
+; the task killed by its fault box, then other Win32 programs started
+ITDGP:
+        push bp
+        mov bp, sp
+        xor ax, ax
+        mov es, ax
+        mov ax, [es:0]                  ; GP fault
         pop bp
         retf 8
 

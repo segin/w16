@@ -2213,6 +2213,14 @@ static u16 load_module(const char FAR *name, void FAR *params, int oldapp)
             return LE_NOTFOUND;
     }
     m = find_loaded(name);
+    /* a Win32 program's path matched to WIN32S.EXE's module (module
+       W32SXXXX: Win32s gives it the program's path, which GetModuleFileName
+       shows): not an instance of it to start again. Its file is loaded
+       and handed to W32SYS as any Win32 program's: a second Win32 program
+       started while one ran got a WIN32S.EXE with no command line, which
+       ended at once (W32UT's [W32UT] two=1; Photoshop 4.0.1 started twice) */
+    if (m && m == module_find("W32SXXXX") && FP_SEG(name))
+        m = NULL;
     if (m && ((m->flags & NEF_LIBRARY) || m == module_first)) {
         uses(m, 1);
         return module_instance(m);
