@@ -810,22 +810,36 @@ void destroy_abandoned(HWND h)
     free_window(w);
 }
 
-/* the window activated when the active one h goes: the first visible,
-   enabled top-level window that is not h, one h owns, or an icon's title
-   (US30 show on 3.1: with an icon above the next open window, the icon
-   became active; w16 activated the icon's title window, and when it did
+/* the window activated when the active one h goes (hq: its program's
+   queue): of the visible, enabled top-level windows that are not h, one
+   h owns, or an icon's title, the first of the same program, else the
+   first open one, else the first icon (US30 show on 3.1: with an icon of
+   the program above its next open window, the icon became active; w16 activated the icon's title window, and when it did
    so before the destruction, as 3.1 does, Task List's End Task and
    tiling went wrong: boot test taskman) */
-static HWND next_after_destroy(HWND h)
+static HWND next_after_destroy(HWND h, HQUEUE hq)
 {
-    HWND t;
+    HWND t, open = 0, icon = 0;
     for (t = PW(hwndDesktop)->hwndChild; t; t = PW(t)->hwndNext) {
         PWND tw = PW(t);
-        if (t != h && (!h || tw->hwndOwner != h) && (tw->style & WS_VISIBLE) &&
-            !(tw->style & WS_DISABLED) && ((PCLS)tw->cls)->atom != 32772)
+        if (t == h || (h && tw->hwndOwner == h) || !(tw->style & WS_VISIBLE) ||
+            (tw->style & WS_DISABLED) || ((PCLS)tw->cls)->atom == 32772)
+            continue;
+        /* the same program's first, an icon too (US30 show); then another
+           program's open window before an icon above it (3.1: Clock
+           minimised from WIN.INI's load=, Notepad from run= closed:
+           Program Manager active, not Clock. w16 activated the icon, and
+           keys went to it: after a screen saver's end the program the
+           user was in had lost them). UNVERIFIED: an owned popup's turn */
+        if (hq && tw->hq == hq)
             return t;
+        if (!(tw->style & WS_MINIMIZE)) {
+            if (!open)
+                open = t;
+        } else if (!icon)
+            icon = t;
     }
-    return 0;
+    return open ? open : icon;
 }
 
 BOOL destroy_window(HWND h)
@@ -834,6 +848,7 @@ BOOL destroy_window(HWND h)
     HWND parent, owned, n;
     RECT rc;
     BOOL wasvis, hadfocus;
+    HQUEUE act_hq;
     if (!w || h == hwndDesktop)
         return FALSE;
     if (w->flags & WF_DESTROYING)
@@ -897,6 +912,7 @@ BOOL destroy_window(HWND h)
         return TRUE;
     if (hwndCapture && (h == hwndCapture || IsChild(h, hwndCapture)))
         ReleaseCapture();       /* the input queue goes back with it */
+    act_hq = hwndActive && valid_wnd(hwndActive) ? PW(hwndActive)->hq : 0;
     destroy_tree(h);
     if (hwndFocus && !valid_wnd(hwndFocus))
         hwndFocus = 0;
@@ -910,7 +926,7 @@ BOOL destroy_window(HWND h)
     if (hwndActive && !valid_wnd(hwndActive)) {
         hwndActive = 0;
         {
-            HWND t = next_after_destroy(0);
+            HWND t = next_after_destroy(0, act_hq);
             if (t)
                 activate_window(t, FALSE);
         }
