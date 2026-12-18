@@ -36,7 +36,13 @@ for f in ${VTREE_FILES:-}; do set -- "$@" -f "$f"; done
 if [ "$k" = 386 ]; then set -- "$@" -3; fi
 # the probe started as C:\VRP.EXE, as tests/refrun.sh starts it (its
 # directory is one OpenFile searches)
-DROPIN_TREEDIR=WINDOWS DROPIN_DDRIVE=$out/in/d DROPIN_FLOPPY=$out/in/full.img "$root/tests/dropin.sh" -T "$root/build/w16" \
+# the tree without w16's own Win32s: VER's answers for PE files are
+# compared on 3.1 without Win32s here (VER.DLL with Win32s: ver.c, pe_res)
+tree=$out/tree
+rm -rf "$tree"
+cp -a "$root/build/w16" "$tree"
+rm -rf "$tree/SYSTEM/W32SYS.DLL" "$tree/SYSTEM/WIN32S16.DLL" "$tree/SYSTEM/WIN32S"
+DROPIN_TREEDIR=WINDOWS DROPIN_DDRIVE=$out/in/d DROPIN_FLOPPY=$out/in/full.img "$root/tests/dropin.sh" -T "$tree" \
     -t "${VTREE_TIMEOUT:-400}" -o "$out/work" -c 'SET PATH=C:\VT\PATH;Z:\
 WIN /S /B' -i 'boot:shell=C:\VRP.EXE' "$@" > "$out/dropin.txt" 2>&1 || true
 if [ -f "$out/work/c/VRP.LOG" ]; then

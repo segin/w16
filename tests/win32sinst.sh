@@ -84,6 +84,14 @@ for f in $(cd "$d" && find . -type f | sed 's|^\./||'); do
     set -- "$@" -f "$d/$f=INST/WIN32S/$f"
 done
 
+# w16's tree without w16's own Win32s (the install tree has it: Setup then
+# found Win32s there and left W32S.386 out), as a 3.1 without Win32s that
+# Microsoft's is installed on
+nows=$out/tree-nows
+rm -rf "$nows"
+cp -a "$root/build/w16" "$nows"
+rm -rf "$nows/SYSTEM/W32SYS.DLL" "$nows/SYSTEM/WIN32S16.DLL" "$nows/SYSTEM/WIN32S"
+
 # PART dropin.sh-options...: one run of Setup in $out/PART
 run() {
     p=$1; shift
@@ -153,7 +161,7 @@ for p in $parts; do
     treems)
         w386=$root/.tools/ref/win31/cdrive/WINDOWS/SYSTEM/WIN386.EXE
         if [ ! -f "$w386" ]; then echo "ok   treems: skipped (no $w386)"; continue; fi
-        run treems -T "$root/build/w16" -3 -f "$w386=W16/SYSTEM/WIN386.EXE" \
+        run treems -T "$nows" -3 -f "$w386=W16/SYSTEM/WIN386.EXE" \
             -i '386Enh:PagingFile=C:\W16\WIN386.SWP' "$@"
         r=$(installed treems W16)
         f=$(freecell treems)
@@ -162,7 +170,7 @@ for p in $parts; do
         if [ "$f" = ok ]; then echo "ok   treems: Freecell dealt, moved cards and ended"
         else echo "FAIL treems: Freecell: $f ($out/treems)"; fails=$((fails + 1)); fi ;;
     tree)
-        run tree -T "$root/build/w16" -3 "$@"
+        run tree -T "$nows" -3 "$@"
         r=$(installed tree W16)
         f=$(freecell tree)
         if [ "$r" = ok ]; then echo "ok   tree: Win32s installed on w16's tree alone"

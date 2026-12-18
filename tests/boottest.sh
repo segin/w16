@@ -4403,7 +4403,11 @@ serial1=file file:$out/win386audit-vxp.com1" timeout 400 "$root/tests/inputrun.s
             case $(basename "$f") in README.TXT|SYSTEM|*.INI|*.GRP) continue ;; esac
             set -- "$@" -f "$f=WINDOWS/$(basename "$f")"
         done
-        for f in "$tree"/SYSTEM/*; do set -- "$@" -f "$f=WINDOWS/SYSTEM/$(basename "$f")"; done
+        for f in "$tree"/SYSTEM/*; do
+            if [ -d "$f" ]; then        # (SYSTEM's WIN32S: w16's Win32s)
+                for g in "$f"/*; do set -- "$@" -f "$g=WINDOWS/SYSTEM/$(basename "$f")/$(basename "$g")"; done
+            else set -- "$@" -f "$f=WINDOWS/SYSTEM/$(basename "$f")"; fi
+        done
         k=${part:-e386}
         case $k in
         e386)   set -- "$@" -c "WIN /3 /B" -f "$root/build/win386/WIN386.EXE=WINDOWS/SYSTEM/WIN386.EXE" ;;

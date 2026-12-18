@@ -1023,6 +1023,25 @@ static int w32s_name(const char *name)
 }
 static int w32s_seen;               /* load_devices(1): a W32S line found */
 
+/* Win32s installed beside this WIN386 (W32SYS.DLL in its directory, as
+ * Win32s Setup and w16's install tree put it), unless [w16]
+ * W32SReplace=0: w16's own W32S device is then loaded without a device=
+ * line for it, so that SYSTEM.INI names nothing Microsoft's WIN386 would
+ * look for as a file (the install tree under Microsoft's WIN386, the
+ * boot test's reference side). A w16 extension. */
+static int w32s_installed(void)
+{
+    char path[160];
+    int h;
+    if (strlen(sysdir) + 11 >= sizeof(path) || ini_w16_zero("W32SReplace")) return 0;
+    strcpy(path, sysdir);
+    strcat(path, "W32SYS.DLL");
+    h = open(path, O_RDONLY | O_BINARY);
+    if (h < 0) return 0;
+    close(h);
+    return 1;
+}
+
 /* Windows for Workgroups 3.11? (its [386Enh] loads ifsmgr.386, 3.1's has
  * no such device): its WIN386 is version 3.11, and its NDIS.386 refuses
  * a 3.10 one in its real-mode initialisation */
@@ -1042,16 +1061,18 @@ static void load_device(const char *name)
     unsigned char hdr[4];
     int h, i, ok = 0;
 
-    if (!*name || name_done(name)) return;
     {
         /* Win32s's device: a device= line naming W32S.386 (Win32s
          * Setup writes the full path, C:\WINDOWS\SYSTEM\WIN32S\W32S.386)
          * loads w16's own W32S module from WIN386.EXE's W3 table instead
          * of Microsoft's file, which needs the internals of Microsoft's
          * VMM (ARCHITECTURE.md 12.18, 12.20). [w16] W32SReplace=0 loads
-         * the file as written. */
-        if (w32s_name(name)) name = "*W32S";
+         * the file as written. Named before the check for a device
+         * already loaded: with Win32s installed WIN386 loads it without
+         * a line (load_devices), and any number of lines load it once. */
+        if (*name && w32s_name(name)) name = "*W32S";
     }
+    if (!*name || name_done(name)) return;
     if (name[0] == '*') {
         char mod[9];
         for (i = 0; i < 8; i++) mod[i] = ' ';
@@ -1170,6 +1191,9 @@ static void load_devices(int scan)
         while (*q && *q != '\n') q++;
         if (*q) q++;
     }
+    /* (Win32s installed without a device= line for it: above) */
+    if (scan && !w32s_seen && w32s_installed()) w32s_seen = 1;
+    if (!scan && w32s_seen) load_device("*W32S");
 }
 
 /* the DDB list into the image after the modules, for the VMM, then the

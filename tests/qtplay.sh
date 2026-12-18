@@ -150,6 +150,7 @@ done
 for f in "$tree"/SYSTEM/*; do
     b=$(basename "$f")
     case $b in *.INI) continue ;; esac
+    [ -d "$f" ] && continue             # (SYSTEM's WIN32S: w16's Win32s, not used here)
     ms "$b" || set -- "$@" -f "$f=WINDOWS/SYSTEM/$b"
 done
 k386=$tree/SYSTEM/KRNL386.EXE

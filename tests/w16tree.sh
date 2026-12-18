@@ -37,7 +37,14 @@ for f in "$tree"/*; do
     set -- "$@" -f "$f=WINDOWS/$(basename "$f")"
 done
 for f in "$tree"/SYSTEM/*; do
-    set -- "$@" -f "$f=WINDOWS/SYSTEM/$(basename "$f")"
+    if [ -d "$f" ]; then
+        # (a directory of SYSTEM's: WIN32S, w16's Win32s)
+        for g in "$f"/*; do
+            set -- "$@" -f "$g=WINDOWS/SYSTEM/$(basename "$f")/$(basename "$g")"
+        done
+    else
+        set -- "$@" -f "$f=WINDOWS/SYSTEM/$(basename "$f")"
+    fi
 done
 # (the tree's SYSTEM.INI names its own sound driver, MMSOUND.DRV)
 "$root/tests/dropin.sh" -k "$tree/SYSTEM/KRNL286.EXE" -X "$tree/SYSTEM/DOSX.EXE" \

@@ -2904,6 +2904,22 @@ $(W16)/WRITE.EXE: $(DOS)/WRITE.EXE
 $(W16)/README.TXT: assets/README.TXT
 	@mkdir -p $(@D)
 	sed 's/$$/\r/' $< > $@
+# w16's own Win32s (ARCHITECTURE.md 12.19-12.24): W32SYS.DLL and WIN32S16.DLL
+# in SYSTEM, WIN32S.EXE and the Win32 DLLs in SYSTEM\WIN32S, as Win32s Setup
+# lays them out; WIN386 loads its own W32S device when W32SYS.DLL is beside
+# it (win386/ldr/ldr.c). No file of Microsoft's.
+W16_WIN32S_SYS := W32SYS.DLL WIN32S16.DLL
+W16_WIN32S_DIR := WIN32S.EXE W32SKRNL.DLL USER32.DLL GDI32.DLL SHELL32.DLL ADVAPI32.DLL \
+                  COMDLG32.DLL LZ32.DLL VERSION.DLL WINMM.DLL OLECLI32.DLL OLESVR32.DLL \
+                  OLE32.DLL OLEAUT32.DLL COMCTL32.DLL WINSPOOL.DRV NETAPI32.DLL CRTDLL.DLL \
+                  OLEDLG.DLL RICHED32.DLL WSOCK32.DLL MPR.DLL
+install-tree: $(W16_WIN32S_SYS:%=$(W16SYS)/%) $(W16_WIN32S_DIR:%=$(W16SYS)/WIN32S/%)
+$(W16_WIN32S_SYS:%=$(W16SYS)/%): $(W16SYS)/%: $(DOS)/%
+	@mkdir -p $(@D)
+	cp $< $@
+$(W16_WIN32S_DIR:%=$(W16SYS)/WIN32S/%): $(W16SYS)/WIN32S/%: $(DOS)/%
+	@mkdir -p $(@D)
+	cp $< $@
 # the default SYSTEM.INI, WIN.INI and CONTROL.INI (assets/; w16's own, laid out
 # as 3.1's; CONTROL.INI: Control Panel's colour schemes, w16's own)
 install-tree: $(W16)/SYSTEM.INI $(W16)/WIN.INI $(W16)/CONTROL.INI
