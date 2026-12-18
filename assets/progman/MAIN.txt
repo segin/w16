@@ -20,7 +20,9 @@
 # the seventh item, after Windows Setup). w16's own VM Task Manager
 # (VMTASK.EXE, its own icon; ARCHITECTURE.md 15.12), which 3.1 does not
 # have, is the seventh item, "VM Task Manager" (the user's decision,
-# 2026-11-23; it was the last of Accessories before). Commands
+# 2026-11-23; it was the last of Accessories before). The Clipboard
+# Viewer (CLIPBRD.EXE, its own icon), in 3.1's Setup's Main group, is the
+# eighth, last so that the items before keep their places. Commands
 # and icon files are bare names, found in the w16 directory (or on the
 # PATH), as Setup writes them.
 file MAIN.GRP
@@ -35,3 +37,4 @@ item File Manager | WINFILE.EXE | WINFILE.EXE
 item Registry Editor | REGEDIT.EXE | REGEDIT.EXE
 item PIF Editor | PIFEDIT.EXE | PIFEDIT.EXE
 item VM Task Manager | VMTASK.EXE | VMTASK.EXE
+item Clipboard Viewer | CLIPBRD.EXE | CLIPBRD.EXE
