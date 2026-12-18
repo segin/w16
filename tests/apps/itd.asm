@@ -27,6 +27,9 @@ s_pre db 'C:\ITDPRE.LOG', 0
 s_key db 'inittask', 0
 cb16  dd 0                      ; the Universal Thunk's 16-bit callback (ITDINIT)
 nent  dw 0                      ; LibEntry's runs in this DGROUP (ITDUT's DX high: 1 a fresh load)
+ninit dw 0                      ; ITDINIT's calls in this DGROUP (ITDXL reports it)
+xfld  dd 0                      ; ITDXL's translated field (a 16:16 pointer)
+xlst  dd 0, 0                   ; ITDXL's translation list: xfld's address, NULL
 sv_sp dw 0
 sv_ss dw 0
 sv_bp dw 0
@@ -34,7 +37,7 @@ segment _BSS public align=2 class=BSS use16
 group DGROUP _DATA _BSS
 
 segment _TEXT public align=16 class=CODE use16
-global libentry, ITDGET, ITDUT, ITDINIT, ITDGP
+global libentry, ITDGET, ITDUT, ITDINIT, ITDGP, ITDXL
 
 libentry:
         push ds                         ; (DS = DGROUP at a DLL's entry)
@@ -276,8 +279,57 @@ ITDINIT:
         mov [cb16], ax
         mov ax, [bp+12]
         mov [cb16+2], ax
+        inc word [ninit]
         mov ax, 1
         xor dx, dx
+        pop ds
+        pop bp
+        retf 8
+
+; DWORD FAR PASCAL ITDXL(LPVOID lpBuf, DWORD dwUser): a Universal Thunk's
+; UTProc reporting what it was given (tests/win32s/w32ut.c): lpBuf's
+; offset and selector into its words 0 and 1, ITDINIT's calls in this
+; DGROUP into word 2; with ITDINIT's callback, it called with lpBuf, dwUser
+; and a translation list naming a field that holds lpBuf (16:16), the
+; field after the call into words 3 and 4, the callback's answer back
+; (0 without one)
+ITDXL:
+        push bp
+        mov bp, sp
+        push ds
+        push es
+        push bx
+        mov ax, DGROUP
+        mov ds, ax
+        les bx, [bp+10]                 ; lpBuf
+        mov [es:bx], bx
+        mov [es:bx+2], es
+        mov ax, [ninit]
+        mov [es:bx+4], ax
+        xor ax, ax
+        xor dx, dx
+        mov cx, [cb16]
+        or cx, [cb16+2]
+        jz .done
+        mov [xfld], bx
+        mov [xfld+2], es
+        mov word [xlst], xfld
+        mov [xlst+2], ds
+        push es                         ; lpBuf
+        push bx
+        push word [bp+8]                ; dwUser
+        push word [bp+6]
+        push ds                         ; lpTranslationList
+        push word xlst
+        call far [cb16]
+        les bx, [bp+10]
+        mov cx, [xfld]
+        mov [es:bx+6], cx
+        mov cx, [xfld+2]
+        mov [es:bx+8], cx
+.done:
+        pop bx
+        pop es
         pop ds
         pop bp
         retf 8

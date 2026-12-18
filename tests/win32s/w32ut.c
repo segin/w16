@@ -490,8 +490,9 @@ void w32utmain(void)
                 unreg(h);
             put("register with a UTInit of the wrong size (MOVETO)");
             SetLastError(0);
+            thunk = 0;
             r = reg(h, "GDI.EXE", "MOVETO", "LINETO", &thunk, (FARPROC)w32ut_cb, NULL);
-            wsprintfA(b, "  result %d err=%lu", r, GetLastError());
+            wsprintfA(b, "  result %d err=%lu thunk %s", r, GetLastError(), thunk ? "set" : "none");
             put(b);
             if (r)
                 unreg(h);
@@ -516,11 +517,71 @@ void w32utmain(void)
                 unreg(h);
             }
         }
-        one(reg, unreg, h, "W32UTNO.DLL", "X", 0);
+        {
+            /* a UTInit only (no UTProc, no callback), then ITD.DLL's ITDXL
+               by ordinal (6): its buffer's 16:16 offset, and ITDINIT's
+               calls in the DGROUP it finds (1: ITD.DLL stayed loaded from
+               the UTInit-only registration, 0: freed after it); then with
+               a callback, called with a translation list: its field after */
+            typedef DWORD (WINAPI *UT32)(LPVOID, DWORD, LPVOID *);
+            void *thunk;
+            static WORD v[48];
+            char b[128];
+            DWORD r, f;
+            put("register ITD.DLL init ITDINIT only, no UTProc, no callback");
+            SetLastError(0);
+            thunk = (void *)1;
+            r = reg(h, "ITD.DLL", "ITDINIT", NULL, &thunk, NULL, NULL);
+            wsprintfA(b, "  result %lu err=%lu thunk %s", r, GetLastError(),
+                      thunk == (void *)1 ? "untouched" : thunk ? "set" : "none");
+            put(b);
+            put("register ITD.DLL ordinal 6 (ITDXL), no init");
+            SetLastError(0);
+            thunk = 0;
+            r = reg(h, "ITD.DLL", NULL, (LPSTR)6, &thunk, NULL, NULL);
+            wsprintfA(b, "  result %lu err=%lu thunk %s", r, GetLastError(), thunk ? "set" : "none");
+            put(b);
+            if (r && thunk) {
+                v[0] = v[1] = v[2] = 0xEEEE;
+                ((UT32)thunk)(v, 9, NULL);
+                wsprintfA(b, "  ITDINIT calls %u; buffer offset %s", v[2],
+                          v[0] == 0 ? "0" : v[0] == ((DWORD)v & 0x7FFF) ? "the address mod 32 KB" :
+                          v[0] < 0x8000 ? "other, below 8000h" : "8000h or above");
+                put(b);
+            }
+            unreg(h);
+            put("  unregistered");
+            put("register ITD.DLL ITDXL, init ITDINIT, a callback");
+            SetLastError(0);
+            thunk = 0;
+            r = reg(h, "ITD.DLL", "ITDINIT", "ITDXL", &thunk, (FARPROC)w32ut_cb, NULL);
+            wsprintfA(b, "  result %lu err=%lu", r, GetLastError());
+            put(b);
+            if (r && thunk) {
+                v[3] = v[4] = 0xEEEE;
+                r = ((UT32)thunk)(v, 5, NULL);
+                f = v[3] | ((DWORD)v[4] << 16);
+                wsprintfA(b, "  ITDXL returned %lu; the list's field after the callback: %s", r,
+                          f == (DWORD)v ? "flat (not put back)" :
+                          f == (v[0] | ((DWORD)v[1] << 16)) ? "16:16 (put back)" : "other");
+                put(b);
+                unreg(h);
+                put("  unregistered");
+            }
+        }
         one(reg, unreg, h, "GDI.EXE", "W32UTNOSUCH", 0);
+        one(reg, unreg, h, "GDI.EXE", "MOVETO", 1);
+        one(reg, unreg, h, "GDI.EXE", "MOVETO", 0);
+        unreg(h);
+        put("  unregistered");
         one(reg, unreg, h, "GDI.EXE", "MOVETO", 1);
         one(reg, unreg, h, "GDI.EXE", "LINETO", 0);
         unreg(h);
+        put("  unregistered");
+        /* last: a 16-bit DLL that is not there (KERNEL's File Error box
+           unless the error mode says otherwise) */
+        SetErrorMode(SEM_NOOPENFILEERRORBOX);
+        one(reg, unreg, h, "W32UTNO.DLL", "X", 0);
         put("end");
     }
     ExitProcess(0);

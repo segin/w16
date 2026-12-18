@@ -814,9 +814,10 @@ static struct { DWORD lin; WORD sel; } ut_sels[UT_SELS];
 static WORD ut_next, ut_used;
 
 /**
- * @brief UTLinearToSelectorOffset: a Win32 address as a 16:16 pointer, with
- *        64 KB from its page on (a selector kept, used again for the same
- *        60 KB; the newest looked at first).
+ * @brief UTLinearToSelectorOffset: a Win32 address as a 16:16 pointer:
+ *        a selector of 64 KB from the address rounded down to 32 KB, its
+ *        offset below 8000h (the selector kept, used again for the same
+ *        32 KB; the newest looked at first).
  * @param w32 the Win32 address (0: NULL)
  * @return the 16:16 pointer
  */
@@ -829,10 +830,12 @@ void FAR * FAR PASCAL UTLinearToSelectorOffset(DWORD w32)
     lin = W32S_W32_TO_LIN(w32);
     for (k = 0, i = ut_next; k < ut_used; k++) {
         i = i ? i - 1 : UT_SELS - 1;
-        if (ut_sels[i].sel && lin >= ut_sels[i].lin && lin - ut_sels[i].lin < 0xF000UL)
+        if (ut_sels[i].sel && lin >= ut_sels[i].lin && lin - ut_sels[i].lin < 0x8000UL)
             return MAKELP(ut_sels[i].sel, (WORD)(lin - ut_sels[i].lin));
     }
-    base = lin & ~0xFFFUL;
+    /* (Win32s 1.30c: the offset the Win32 address modulo 32 KB, the
+       selector's 64 KB from there; tests/win32s/w32ut.c) */
+    base = W32S_W32_TO_LIN(w32 & ~0x7FFFUL);
     i = ut_next;
     ut_next = (WORD)((ut_next + 1) % UT_SELS);
     if (ut_used < UT_SELS)
