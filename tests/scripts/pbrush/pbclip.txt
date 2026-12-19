@@ -1,0 +1,21 @@
+; Paintbrush's cutout copied from a saved picture (C:\T.BMP, 200 by 150):
+; the Pick tool, an area swept, Edit > Copy: the clipboard's formats and
+; the link it offers (OwnerLink, ObjectLink: class|document|item)
+run PBRUSH.EXE C:\T.BMP
+wait 5000
+click 41 47
+wait 800
+drag 100 80 180 140
+wait 1000
+menu e
+wait 500
+char c
+wait 1500
+clipdump
+dump
+menu f
+wait 500
+char x
+wait 1500
+key 4E
+wait 1500

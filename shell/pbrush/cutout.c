@@ -341,8 +341,12 @@ BOOL cut_mouse(UINT msg, POINT p, BOOL right)
         }
         if (selecting) {
             if (mode || g_tool_cur == T_PICK) {
+                /* the Pick tool's sweep takes both end pixels: 100 to 180
+                   and 80 to 140 cut 81 by 61 on Windows 3.1 (tests/scripts/
+                   pbrush/pbclip.txt, its CF_BITMAP and link items) */
+                int inc = mode ? 0 : 1;
                 SetRect(&sel, anchor.x < p.x ? anchor.x : p.x, anchor.y < p.y ? anchor.y : p.y,
-                        anchor.x < p.x ? p.x : anchor.x, anchor.y < p.y ? p.y : anchor.y);
+                        (anchor.x < p.x ? p.x : anchor.x) + inc, (anchor.y < p.y ? p.y : anchor.y) + inc);
                 if (mode) {
                     /* (the cutout's own rectangle is kept: draw the drag's) */
                 }
@@ -444,6 +448,11 @@ void cut_command(UINT id)
             return;
         EmptyClipboard();
         SetClipboardData(CF_BITMAP, copy_bitmap());
+        {
+            RECT r;
+            SetRect(&r, sel.left, sel.top, sel.left + W, sel.top + H);
+            ole_copy_cutout(&r);        /* 3.1's other formats, links (ole.c) */
+        }
         CloseClipboard();
         if (id == CMD_CUT) {
             pb_undo_save();

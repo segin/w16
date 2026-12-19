@@ -58,8 +58,9 @@ static void show_size(HWND d, int id, int px, BOOL x)
                            : ((long)px * 254 + dpi(x) / 2) / dpi(x);
         /* the hundredths without a leading zero, as Windows 3.1's
            Paintbrush shows them: 200 pixels at 96 a inch, 2.08, as "2.8"
-           (tests/scripts/pbrush/pbini.txt; 1.56 and 4.60 as they are).
-           UNVERIFIED: how 3.1 reads such a value back */
+           (tests/scripts/pbrush/pbini.txt; 1.56 and 4.60 as they are);
+           read back as written (read_size), so OK unchanged makes 200 by
+           150 pixels 268 by 149 there and here */
         wsprintf(b, "%ld.%ld", v / 100, v % 100);
     }
     SetDlgItemText(d, id, b);
@@ -93,7 +94,10 @@ static int read_size(HWND d, int id, BOOL x)
         return (int)whole;
     {
         long hund = whole * 100 + frac * (100 / scale);
-        return (int)(unit == 0 ? (hund * dpi(x) + 50) / 100 : (hund * dpi(x) + 127) / 254);
+        /* the fraction of a pixel dropped, as Windows 3.1 does: its
+           "2.8" (200 pixels shown, above) and "1.56" read back unchanged
+           on OK as 268 and 149 (tests/scripts/pbrush/pbini.txt) */
+        return (int)(unit == 0 ? hund * dpi(x) / 100 : hund * dpi(x) / 254);
     }
 }
 

@@ -25,6 +25,9 @@
     to edit image.", as Windows 3.1 said for 19200 by 14400) */
 #define PB_MAXSIZE 4000
 
+/** PBRUSH.DLL's banded BitBlt (vbm.c) */
+BOOL FAR PASCAL VBitBlt(HDC, int, int, int, int, HDC, int, int, DWORD);
+
 int WINAPI ShellAbout(HWND, LPCSTR, LPCSTR, HICON);   /* SHELL.22 (not in the 3.1 SDK's headers) */
 
 /** @name Menu commands (the specification's numbers) */
@@ -181,6 +184,8 @@ BOOL ole_start(LPSTR cmd);
 void ole_update(void);
 void ole_end(void);
 BOOL ole_close_query(void);
+void ole_disconnect(void);
+void ole_copy_cutout(const RECT FAR *r);
 
 /* print.c */
 void print_command(UINT id);

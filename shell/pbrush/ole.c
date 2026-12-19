@@ -21,10 +21,10 @@
  * At its start Paintbrush also adds its classes to the registration
  * database and bmp= and pcx= to WIN.INI's [extensions], when they are not
  * there yet.
- * Not done yet: linking a cutout (Edit > Copy's OLE formats, the item
- * "left top right bottom"), the document's registration when it is not
- * embedded (links to a file open in Paintbrush), 3.1's Update dialog
- * (here a message box; UNVERIFIED its wording).
+ * Links: started with -Embedding FILE, Paintbrush opens the file and
+ * registers it as its document; an item "left top right bottom" is that
+ * part of the picture (its data and its link formats). Edit > Copy of a
+ * cutout from a saved picture offers that item (cutout.c).
  */
 #define SERVERONLY
 #include "pbrush.h"
@@ -58,6 +58,77 @@ static OLECLIPFORMAT cf_native, cf_ownerlink, cf_objectlink;
 
 /* ---- the picture as data ---- */
 
+/* The object's area: the whole picture (item ""), or the part an item
+   "left top right bottom" names, as a link to a Paintbrush cutout has
+   it (Windows 3.1's Paintbrush served "10 20 60 50" of ARCADE.BMP:
+   tests/olesvr/scripts/pbcut.os2). */
+static RECT area;
+static BOOL area_part;
+static char area_item[32];
+
+/** @brief The area's width and height. @param w @param h get them */
+static void area_size(int FAR *w, int FAR *h)
+{
+    *w = area_part ? area.right - area.left : g_imgw;
+    *h = area_part ? area.bottom - area.top : g_imgh;
+}
+
+/**
+ * @brief The object's area from an item name: "" the whole picture, four
+ *        numbers the part they bound (clipped to the picture).
+ * @param item the name
+ */
+static void set_area(LPCSTR item)
+{
+    int v[4], i = 0;
+    LPCSTR p = item;
+    area_part = FALSE;
+    area_item[0] = 0;
+    while (p && *p && i < 4) {
+        int n = 0;
+        BOOL dig = FALSE;
+        while (*p == ' ')
+            p++;
+        while (*p >= '0' && *p <= '9') {
+            n = n * 10 + (*p++ - '0');
+            dig = TRUE;
+        }
+        if (!dig)
+            break;
+        v[i++] = n;
+    }
+    if (i != 4)
+        return;
+    if (v[2] > g_imgw) v[2] = g_imgw;
+    if (v[3] > g_imgh) v[3] = g_imgh;
+    if (v[0] >= v[2] || v[1] >= v[3])
+        return;
+    SetRect(&area, v[0], v[1], v[2], v[3]);
+    area_part = TRUE;
+    lstrcpyn(area_item, item, sizeof area_item);
+}
+
+/** @brief The area as a bitmap of its own (the caller deletes it), or
+ *  NULL when it is the whole picture (g_img). */
+static HBITMAP area_bitmap(void)
+{
+    HBITMAP bm, old;
+    HDC dc;
+    int w, h;
+    if (!area_part)
+        return NULL;
+    area_size(&w, &h);
+    bm = CreateCompatibleBitmap(g_imgdc, w, h);
+    if (!bm)
+        return NULL;
+    dc = CreateCompatibleDC(g_imgdc);
+    old = SelectObject(dc, bm);
+    VBitBlt(dc, 0, 0, w, h, g_imgdc, area.left, area.top, SRCCOPY);
+    SelectObject(dc, old);
+    DeleteDC(dc);
+    return bm;
+}
+
 /**
  * @brief The picture as a packed DIB (header, colours, bits), 4 bits a
  *        pixel (1 for a black and white picture), after `skip` bytes left
@@ -67,15 +138,24 @@ static OLECLIPFORMAT cf_native, cf_ownerlink, cf_objectlink;
  */
 static HGLOBAL picture_dib(WORD skip)
 {
-    struct {
+    static struct {
         BITMAPINFOHEADER h;
-        RGBQUAD c[16];
+        RGBQUAD c[256];
     } bi;
-    int bpp = g_mono ? 1 : 4, colors = 1 << bpp;
-    DWORD row = ((DWORD)g_imgw * bpp + 31) / 32 * 4, bytes = row * g_imgh;
+    /* a 24- or 8-bit file's picture at its own depth (Windows 3.1's
+       Paintbrush served 24 bits for a 24-bit file on 16 colours:
+       pbcut.os2), others at 4 bits, 1 in black and white */
+    int bpp = g_mono ? 1 : g_ftype == FT_BMP24 ? 24 : g_ftype == FT_BMP8 ? 8 : 4;
+    int colors = bpp <= 8 ? 1 << bpp : 0, aw, ah;
+    DWORD row, bytes;
     DWORD head = sizeof bi.h + colors * sizeof(RGBQUAD);
-    HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE | GMEM_DDESHARE, skip + head + bytes);
-    LPSTR p = g ? GlobalLock(g) : 0;
+    HGLOBAL g;
+    LPSTR p;
+    area_size(&aw, &ah);
+    row = ((DWORD)aw * bpp + 31) / 32 * 4;
+    bytes = row * ah;
+    g = GlobalAlloc(GMEM_MOVEABLE | GMEM_DDESHARE, skip + head + bytes);
+    p = g ? GlobalLock(g) : 0;
     if (!p) {
         if (g)
             GlobalFree(g);
@@ -83,8 +163,8 @@ static HGLOBAL picture_dib(WORD skip)
     }
     pb_zero(&bi, sizeof bi);
     bi.h.biSize = sizeof bi.h;
-    bi.h.biWidth = g_imgw;
-    bi.h.biHeight = g_imgh;
+    bi.h.biWidth = aw;
+    bi.h.biHeight = ah;
     bi.h.biPlanes = 1;
     bi.h.biBitCount = bpp;
     bi.h.biSizeImage = bytes;
@@ -95,10 +175,23 @@ static HGLOBAL picture_dib(WORD skip)
         bi.h.biYPelsPerMeter = ((long)GetDeviceCaps(screen, LOGPIXELSY) * 10000 + 127) / 254;
         ReleaseDC(0, screen);
     }
-    GetDIBits(g_imgdc, g_img, 0, g_imgh, p + skip + (WORD)head, (LPBITMAPINFO)&bi, DIB_RGB_COLORS);
+    {
+        HBITMAP part = area_bitmap();
+        GetDIBits(g_imgdc, part ? part : g_img, 0, ah, p + skip + (WORD)head, (LPBITMAPINFO)&bi,
+                  DIB_RGB_COLORS);
+        if (part)
+            DeleteObject(part);
+    }
     hmemcpy(p + skip, &bi, head);
     GlobalUnlock(g);
     return g;
+}
+
+/** @brief A packed DIB's colour table's entries. @param bi its header
+ *  @return 2, 16, 256, or 0 at 24 bits */
+static int dib_colors(LPBITMAPINFOHEADER bi)
+{
+    return bi->biBitCount <= 8 ? 1 << bi->biBitCount : 0;
 }
 
 /**
@@ -114,7 +207,7 @@ static HGLOBAL native_data(void)
     fh = (BITMAPFILEHEADER __far *)GlobalLock(g);
     bi = (LPBITMAPINFOHEADER)(fh + 1);
     fh->bfType = 0x4D42;
-    fh->bfOffBits = sizeof *fh + bi->biSize + (bi->biBitCount == 1 ? 2 : 16) * sizeof(RGBQUAD);
+    fh->bfOffBits = sizeof *fh + bi->biSize + dib_colors(bi) * sizeof(RGBQUAD);
     fh->bfSize = fh->bfOffBits + bi->biSizeImage;    /* (exact: not the block's rounded size) */
     fh->bfReserved1 = fh->bfReserved2 = 0;
     GlobalUnlock(g);
@@ -157,13 +250,14 @@ static OLESTATUS set_native(HGLOBAL g)
 static HGLOBAL link_data(void)
 {
     LPCSTR d = g_path[0] ? (LPCSTR)g_path : (LPCSTR)host;
-    int n = lstrlen(d);
-    HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE | GMEM_DDESHARE | GMEM_ZEROINIT, 7 + n + 3);
+    int n = lstrlen(d), ni = lstrlen(area_item);
+    HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE | GMEM_DDESHARE | GMEM_ZEROINIT, 7 + n + 1 + ni + 2);
     LPSTR p = g ? GlobalLock(g) : 0;
     if (!p)
         return g;
     lstrcpy(p, "PBrush");
     lstrcpy(p + 7, d);
+    lstrcpy(p + 7 + n + 1, area_item);  /* the item: "" or the area */
     GlobalUnlock(g);
     return g;
 }
@@ -179,16 +273,17 @@ static HGLOBAL metafile_data(void)
     HDC mdc, screen;
     HMETAFILE mf;
     LPMETAFILEPICT mp;
-    int dx, dy;
+    int dx, dy, aw, ah;
     if (!dib)
         return 0;
+    area_size(&aw, &ah);
     bi = (LPBITMAPINFOHEADER)GlobalLock(dib);
     mdc = CreateMetaFile(NULL);
     if (mdc) {
         SetWindowOrg(mdc, 0, 0);
-        SetWindowExt(mdc, g_imgw, g_imgh);
-        StretchDIBits(mdc, 0, 0, g_imgw, g_imgh, 0, 0, g_imgw, g_imgh,
-                      (LPSTR)bi + (WORD)bi->biSize + (bi->biBitCount == 1 ? 2 : 16) * sizeof(RGBQUAD),
+        SetWindowExt(mdc, aw, ah);
+        StretchDIBits(mdc, 0, 0, aw, ah, 0, 0, aw, ah,
+                      (LPSTR)bi + (WORD)bi->biSize + dib_colors(bi) * sizeof(RGBQUAD),
                       (LPBITMAPINFO)bi, DIB_RGB_COLORS, SRCCOPY);
         mf = CloseMetaFile(mdc);
         g = mf ? GlobalAlloc(GMEM_MOVEABLE | GMEM_DDESHARE, sizeof(METAFILEPICT)) : 0;
@@ -199,8 +294,8 @@ static HGLOBAL metafile_data(void)
             dy = GetDeviceCaps(screen, LOGPIXELSY);
             ReleaseDC(0, screen);
             mp->mm = MM_ANISOTROPIC;
-            mp->xExt = (int)((long)g_imgw * 2540 / dx);
-            mp->yExt = (int)((long)g_imgh * 2540 / dy);
+            mp->xExt = (int)((long)aw * 2540 / dx);
+            mp->yExt = (int)((long)ah * 2540 / dy);
             mp->hMF = mf;
             GlobalUnlock(g);
         } else if (mf)
@@ -216,13 +311,16 @@ static HGLOBAL metafile_data(void)
  */
 static HBITMAP bitmap_data(void)
 {
-    HBITMAP bm = CreateCompatibleBitmap(g_imgdc, g_imgw, g_imgh), old;
+    HBITMAP bm, old;
     HDC dc;
+    int aw, ah;
+    area_size(&aw, &ah);
+    bm = CreateCompatibleBitmap(g_imgdc, aw, ah);
     if (!bm)
         return 0;
     dc = CreateCompatibleDC(g_imgdc);
     old = SelectObject(dc, bm);
-    BitBlt(dc, 0, 0, g_imgw, g_imgh, g_imgdc, 0, 0, SRCCOPY);
+    VBitBlt(dc, 0, 0, aw, ah, g_imgdc, area_part ? area.left : 0, area_part ? area.top : 0, SRCCOPY);
     SelectObject(dc, old);
     DeleteDC(dc);
     return bm;
@@ -239,6 +337,12 @@ OLESTATUS CALLBACK _export obj_release(LPOLEOBJECT o)
 {
     (void)o;
     obj.client = 0;
+    /* a link's source, started hidden for it: ended when the client lets
+       the object go (Windows 3.1's Paintbrush: its document window gone
+       at the client's TERMINATE, a new server for the next request;
+       tests/olesvr/scripts/pbcut.os2) */
+    if (!g_embedded && g_frame && !IsWindowVisible(g_frame))
+        PostMessage(g_frame, WM_USER + 2, 0, 0);
     return OLE_OK;
 }
 
@@ -378,7 +482,8 @@ OLESTATUS CALLBACK _export doc_setdocdimensions(LPOLESERVERDOC d, OLE_CONST RECT
 OLESTATUS CALLBACK _export doc_getobject(LPOLESERVERDOC d, OLE_LPCSTR item, LPOLEOBJECT FAR *out,
                                          LPOLECLIENT client)
 {
-    (void)d, (void)item;
+    (void)d;
+    set_area(item);
     obj.client = client;
     *out = &obj.o;
     return OLE_OK;
@@ -564,6 +669,16 @@ BOOL ole_start(LPSTR cmd)
     if (OleRegisterServer("PBrush", &srv.s, &srv.lh, g_inst, OLE_SERVER_MULTI) != OLE_OK)
         return FALSE;
     g_embedded = TRUE;
+    if (*cmd && file_load(cmd)) {
+        /* -Embedding FILE: a link's source, started by OLECLI for it
+           (Windows 3.1's Paintbrush answered for C:\WINDOWS\ARCADE.BMP
+           as the document's topic straight away: pbcut.os2): the file
+           open and registered as the server's document */
+        lstrcpyn(g_path, cmd, sizeof g_path);
+        g_embedded = FALSE;
+        if (OleRegisterServerDoc(srv.lh, g_path, &doc.d, &doc.lh) == OLE_OK)
+            doc.live = TRUE;
+    }
     return TRUE;
 }
 
@@ -603,7 +718,9 @@ void ole_end(void)
 }
 
 /**
- * @brief Exit while embedded, with changes: update the client first?
+ * @brief A command that ends the connection with the client (Exit &
+ *        Return, File > New, File > Open) while embedded, with changes:
+ *        update the client first?
  * @return FALSE when the user cancelled
  */
 BOOL ole_close_query(void)
@@ -612,11 +729,93 @@ BOOL ole_close_query(void)
     int r;
     if (!g_dirty)
         return TRUE;
-    wsprintf(m, "This object has changed. Update %s before proceeding?", (LPSTR)host);
+    /* (Windows 3.1's, tests/scripts/pbrush/pbembed.txt: for Exit &
+       Return and for File > New alike, Yes/No/Cancel, the exclamation) */
+    wsprintf(m, "The command you have chosen will close the connection between this open embedded "
+                "object and %s.\n\nDo you want to update the open embedded object before proceeding?",
+             (LPSTR)host);
     r = MessageBox(g_frame, m, "Paintbrush", MB_YESNOCANCEL | MB_ICONEXCLAMATION);
     if (r == IDCANCEL)
         return FALSE;
     if (r == IDYES)
         ole_update();
     return TRUE;
+}
+
+/**
+ * @brief The connection with the client ended without ending Paintbrush
+ *        (File > New or Open while embedded): the document revoked, the
+ *        title and the File menu's Save and Exit as for a picture of its
+ *        own. UNVERIFIED: what Windows 3.1's Paintbrush does after its
+ *        question there (pbembed.txt cancelled it).
+ */
+void ole_disconnect(void)
+{
+    HMENU m = GetMenu(g_frame);
+    if (doc.live) {
+        doc.live = FALSE;
+        OleRevokeServerDoc(doc.lh);
+    }
+    g_embedded = FALSE;
+    host[0] = 0;
+    ModifyMenu(m, CMD_SAVE, MF_BYCOMMAND | MF_STRING, CMD_SAVE, "&Save\tCtrl+S");
+    ModifyMenu(m, CMD_EXIT, MF_BYCOMMAND | MF_STRING, CMD_EXIT, "E&xit");
+    DrawMenuBar(g_frame);
+}
+
+/**
+ * @brief Edit > Copy or Cut of a cutout: after CF_BITMAP (cutout.c), the
+ *        formats Windows 3.1's Paintbrush puts on the clipboard, in its
+ *        order (tests/scripts/pbrush/pbclip.txt, a cutout of C:\T.BMP):
+ *        CF_PALETTE, Native (the cutout as a BMP file's bytes), ObjectLink
+ *        "PBrush", the file, the cutout's place "left top right bottom"
+ *        (a link to that part of the file: doc_getobject), OwnerLink with
+ *        the item "0 0 width height", CF_METAFILEPICT (left out with
+ *        Omit Picture Format). The clipboard is open.
+ *        UNVERIFIED: the formats for an untitled or embedded picture
+ *        (here no links), CF_PALETTE's colours (here the default palette).
+ * @param r the cutout in the picture's pixels
+ */
+void ole_copy_cutout(const RECT FAR *r)
+{
+    char item[32];
+    HPALETTE pal;
+    HGLOBAL h;
+    BOOL links = g_path[0] && !g_embedded;
+    if (!cf_native) {
+        cf_native = RegisterClipboardFormat("Native");
+        cf_ownerlink = RegisterClipboardFormat("OwnerLink");
+        cf_objectlink = RegisterClipboardFormat("ObjectLink");
+    }
+    {
+        LOGPALETTE FAR *lp;
+        HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, sizeof(LOGPALETTE) + 15 * sizeof(PALETTEENTRY));
+        pal = 0;
+        if (g && (lp = (LOGPALETTE FAR *)GlobalLock(g)) != NULL) {
+            lp->palVersion = 0x300;
+            lp->palNumEntries = (WORD)GetPaletteEntries(GetStockObject(DEFAULT_PALETTE), 0, 16,
+                                                         lp->palPalEntry);
+            pal = CreatePalette(lp);
+            GlobalUnlock(g);
+        }
+        if (g)
+            GlobalFree(g);
+        if (pal)
+            SetClipboardData(CF_PALETTE, pal);
+    }
+    wsprintf(item, "%d %d %d %d", r->left, r->top, r->right, r->bottom);
+    set_area(item);
+    if ((h = native_data()) != NULL)
+        SetClipboardData(cf_native, h);
+    if (links) {
+        if ((h = link_data()) != NULL)
+            SetClipboardData(cf_objectlink, h);
+        wsprintf(item, "0 0 %d %d", r->right - r->left, r->bottom - r->top);
+        lstrcpyn(area_item, item, sizeof area_item);
+        if ((h = link_data()) != NULL)
+            SetClipboardData(cf_ownerlink, h);
+    }
+    if (!GetProfileInt("Paintbrush", "OmitPictureFormat", 0) && (h = metafile_data()) != NULL)
+        SetClipboardData(CF_METAFILEPICT, h);
+    set_area("");
 }

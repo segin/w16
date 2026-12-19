@@ -13,7 +13,6 @@
 
 /** @name PBRUSH.DLL (the virtual bitmap manager): the copies go through it */
 /** @{ */
-BOOL FAR PASCAL VBitBlt(HDC, int, int, int, int, HDC, int, int, DWORD);
 /** @} */
 
 HINSTANCE g_inst;
@@ -284,6 +283,30 @@ static BOOL save(BOOL ask)
             return FALSE;
         ask = TRUE;
     }
+    if (!ask && g_path[0] && (g_ftype == FT_BMP24 || g_ftype == FT_BMP8)) {
+        /* a picture opened at more colours than the display has, saved
+           over its file: asked first, as Windows 3.1's Paintbrush does
+           (tests/scripts/pbrush/pbdepth.txt: a 24-bit BMP on 16 colours,
+           this text with the Stop icon, OK and Cancel; Cancel saves
+           nothing). UNVERIFIED: the same for a PCX file */
+        HDC dc = GetDC(0);
+        int disp = GetDeviceCaps(dc, BITSPIXEL) * GetDeviceCaps(dc, PLANES);
+        int fb = g_ftype == FT_BMP24 ? 24 : 8;
+        ReleaseDC(0, dc);
+        if (fb > disp) {
+            static char m[640];
+            wsprintf(m, "The picture you want to save was previously saved as a %d-bit bitmap.  "
+                        "Your monitor does not support this format.  If you save the picture using "
+                        "the current file name, the colors in the original picture will be reduced "
+                        "to the number allowed by your monitor.  To preserve the original colors, "
+                        "you can save this picture using a different file name.\n\n"
+                        "To give the picture a different file name, choose Cancel. Then use the "
+                        "Save As command from the File menu.\n\n"
+                        "To save the picture without preserving its original colors, choose OK.", fb);
+            if (MessageBox(g_frame, m, "Paintbrush", MB_OKCANCEL | MB_ICONSTOP) != IDOK)
+                return FALSE;
+        }
+    }
     if (ask || !g_path[0]) {
         if (!file_dialog(TRUE, p))
             return FALSE;
@@ -329,6 +352,12 @@ static void command(UINT id)
     char p[144];
     switch (id) {
     case CMD_NEW:
+        if (g_embedded) {
+            if (!ole_close_query())
+                break;
+            ole_disconnect();
+            g_dirty = FALSE;
+        }
         if (save_changes()) {
             g_path[0] = 0;
             g_ftype = g_mono ? FT_BMP1 : FT_BMP4;
@@ -337,6 +366,13 @@ static void command(UINT id)
         }
         break;
     case CMD_OPEN:
+        if (g_embedded) {
+            /* (as File > New: UNVERIFIED on Windows 3.1) */
+            if (!ole_close_query())
+                break;
+            ole_disconnect();
+            g_dirty = FALSE;
+        }
         if (save_changes() && file_dialog(FALSE, p)) {
             if (file_load(p)) {
                 lstrcpy(g_path, p);
@@ -457,6 +493,11 @@ LRESULT CALLBACK _export frame_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         } else if (save_changes())
             DestroyWindow(h);
         return 0;
+    case WM_USER + 2:
+        /* a link's source let go while hidden (ole.c, obj_release) */
+        if (!IsWindowVisible(h))
+            ole_end();
+        return 0;
     case WM_USER + 1:
         /* OLESVR released the server: Paintbrush ends */
         if (g_embedded || !IsWindowVisible(h))
@@ -529,10 +570,21 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     if (!pb_new_image(w, h))
         return 0;
     accel = LoadAccelerators(inst, "PBRUSH");
+    /* the default place USER gives, the bottom right corner at 636,408
+       (Windows 3.1: 0,0 to 636,408 started alone; 22,22 to 636,408
+       started by OLE over Cardfile, tests/scripts/pbrush/pbembed.txt) */
     CreateWindowEx(WS_EX_ACCEPTFILES, cls_frame, "Paintbrush - (Untitled)", WS_OVERLAPPEDWINDOW,
-                   0, 0, 636, 408, 0, 0, inst, 0);
+                   CW_USEDEFAULT, 0, 636, 408, 0, 0, inst, 0);
     if (!g_frame)
         return 0;
+    {
+        RECT r;
+        GetWindowRect(g_frame, &r);
+        /* (x as far in as y: 0,0 and 22,22 there; UNVERIFIED further down
+           the cascade) */
+        if (r.top < 408)
+            SetWindowPos(g_frame, 0, r.top, r.top, 636 - r.top, 408 - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
     pb_layout();
     if (cmd && ole_start(cmd)) {
         /* started by OLE: hidden until the client shows the object */

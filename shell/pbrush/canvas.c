@@ -59,8 +59,11 @@ void canvas_scrollbars(void)
     if (my < 0) my = 0;
     if (ox > mx) ox = mx;
     if (oy > my) oy = my;
-    SetScrollRange(g_paint, SB_HORZ, 0, mx > 0 ? mx : 1, FALSE);
-    SetScrollRange(g_paint, SB_VERT, 0, my > 0 ? my : 1, FALSE);
+    /* at its own size, a picture that fits the window has no scroll bar
+       that way (Windows 3.1, tests/scripts/pbrush/pbdepth.txt: 64 by 48
+       pixels, pbPaint without WS_HSCROLL and WS_VSCROLL) */
+    SetScrollRange(g_paint, SB_HORZ, 0, mx > 0 ? mx : zoom == 1 ? 0 : 1, FALSE);
+    SetScrollRange(g_paint, SB_VERT, 0, my > 0 ? my : zoom == 1 ? 0 : 1, FALSE);
     SetScrollPos(g_paint, SB_HORZ, ox, TRUE);
     SetScrollPos(g_paint, SB_VERT, oy, TRUE);
 }
@@ -433,16 +436,20 @@ LRESULT CALLBACK _export paint_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         GetClientRect(h, &c);
         BitBlt(dc, ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right - ps.rcPaint.left,
                ps.rcPaint.bottom - ps.rcPaint.top, g_imgdc, ps.rcPaint.left + ox, ps.rcPaint.top + oy, SRCCOPY);
-        /* past the picture: the window's background */
-        if (g_imgw - ox < c.right) {
+        /* past the picture: the window colour (white on Windows 3.1,
+           pbdepth.txt; UNVERIFIED that it follows COLOR_WINDOW) */
+        if (g_imgw - ox < c.right || g_imgh - oy < c.bottom) {
+            HBRUSH bg = CreateSolidBrush(GetSysColor(COLOR_WINDOW));
             RECT r;
-            SetRect(&r, g_imgw - ox, 0, c.right, c.bottom);
-            FillRect(dc, &r, GetStockObject(GRAY_BRUSH));
-        }
-        if (g_imgh - oy < c.bottom) {
-            RECT r;
-            SetRect(&r, 0, g_imgh - oy, c.right, c.bottom);
-            FillRect(dc, &r, GetStockObject(GRAY_BRUSH));
+            if (g_imgw - ox < c.right) {
+                SetRect(&r, g_imgw - ox, 0, c.right, c.bottom);
+                FillRect(dc, &r, bg);
+            }
+            if (g_imgh - oy < c.bottom) {
+                SetRect(&r, 0, g_imgh - oy, c.right, c.bottom);
+                FillRect(dc, &r, bg);
+            }
+            DeleteObject(bg);
         }
         cut_paint(dc, ox, oy);
         if (choosing) {

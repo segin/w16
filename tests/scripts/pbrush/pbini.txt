@@ -1,6 +1,7 @@
 ; Paintbrush's WIN.INI [Paintbrush] keys: Image Attributes in pels, width
 ; 200, height 150, Black and White, OK (a new picture?), then Exit: what
-; WIN.INI holds afterwards; then Paintbrush again: the dialog's values
+; WIN.INI holds afterwards; then Paintbrush again: the dialog's values,
+; and OK there in inches unchanged (200 pixels shown as "2.8": read back?)
 run PBRUSH.EXE
 wait 4000
 menu o
@@ -32,6 +33,9 @@ char i
 wait 1500
 dump
 snap C:\P2.BMP
+key 0D
+wait 1500
+dump
 key 1B
 wait 800
 menu f

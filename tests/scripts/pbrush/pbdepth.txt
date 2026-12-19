@@ -1,0 +1,21 @@
+; Paintbrush on 16 colours: a 24-bit BMP (C:\T24.BMP) opened, then File >
+; Save over it: what 3.1 says about the colours (the spec: a warning
+; that they become the display's, OK or Cancel)
+run PBRUSH.EXE C:\T24.BMP
+wait 5000
+dump
+snap C:\B1.BMP
+menu f
+char s
+wait 2000
+dump
+snap C:\B2.BMP
+key 1B
+wait 1500
+dump
+menu f
+char x
+wait 1500
+dump
+key 4E
+wait 2000

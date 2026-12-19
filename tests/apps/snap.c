@@ -1169,6 +1169,51 @@ static int clip_bmp(const char *file)
     return 1;
 }
 
+/* clipdump: the clipboard's formats, in their order, each its number
+   and name; OwnerLink's and ObjectLink's strings (class, document, item)
+   with '|' between them (what a server offers for Paste Link) */
+static void clip_dump(void)
+{
+    UINT f = 0, ol = RegisterClipboardFormat("ObjectLink"), ow = RegisterClipboardFormat("OwnerLink");
+    if (!OpenClipboard(NULL)) {
+        out(" -> cannot open");
+        return;
+    }
+    while ((f = EnumClipboardFormats(f)) != 0) {
+        char name[40];
+        out("\r\nCLIP ");
+        outhex(f, 4);
+        out(" ");
+        if (GetClipboardFormatName(f, name, sizeof name))
+            out(name);
+        if (f == CF_BITMAP) {
+            BITMAP b;
+            HBITMAP bm = GetClipboardData(CF_BITMAP);
+            if (bm && GetObject(bm, sizeof b, &b)) {
+                wsprintf(name, " %d x %d", b.bmWidth, b.bmHeight);
+                out(name);
+            }
+        }
+        if (f == ol || f == ow) {
+            HGLOBAL h = GetClipboardData(f);
+            LPSTR p = h ? GlobalLock(h) : NULL;
+            if (p) {
+                int k;
+                out(" \"");
+                for (k = 0; k < 3; k++) {
+                    out(p);
+                    if (k < 2)
+                        out("|");
+                    p += lstrlen(p) + 1;
+                }
+                out("\"");
+                GlobalUnlock(h);
+            }
+        }
+    }
+    CloseClipboard();
+}
+
 /* cliplink <file.bmp> <class>|<document>|<item>: the picture as clipbmp
    puts it, after ObjectLink and OwnerLink naming that link (the OLE 1
    clipboard formats, Programmer's Reference vol. 1 ch. on OLE: three
@@ -2177,6 +2222,8 @@ static void run_line(char *l)
         if (!clip_bmp(arg))
             out(" -> failed");
         pump(200);
+    } else if (same(l, "clipdump")) {
+        clip_dump();
     } else if (same(l, "cliplink")) {
         if (!clip_link(arg))
             out(" -> failed");
