@@ -1128,8 +1128,15 @@ BOOL input_message(HQUEUE hq, HWND hf, UINT lo, UINT hi, BOOL remove, MSG __far 
             journal_record(&e);
             /* WH_KEYBOARD as the key is taken; nonzero: thrown away (US30
                kbd on 3.1) */
-            if (kbd_hook(HC_ACTION, e.wParam, e.lParam))
+            if (kbd_hook(HC_ACTION, e.wParam, e.lParam)) {
+                /* a key-down thrown away still counts as the last key
+                   pressed: Alt let go after Ctrl+Alt+R taken by Program
+                   Manager's shortcut-key hook opened no menu on Windows
+                   3.1 (tests/scripts/input/pmhotlaunch.txt) */
+                if (!(e.lParam & 0x80000000L))
+                    lastkey = (BYTE)e.wParam;
                 continue;
+            }
             {
                 BYTE vk = (BYTE)e.wParam;
                 if (e.lParam & 0x80000000L)
