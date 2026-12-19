@@ -84,6 +84,63 @@ static BOOL CALLBACK w32ut_prop(HWND w, LPCSTR name, HANDLE v)
     return TRUE;
 }
 
+static int prop_calls, prop_stop;
+static HWND prop_win;
+
+/** @brief EnumPropsA's counting callback: [W32UT] prop=1's edge cases.
+ *  With prop_stop 1 it stops at the first property; with 2 it removes
+ *  each property it is given. @param w the window @param name its name
+ *  or atom @param v its value @return FALSE to stop */
+static BOOL CALLBACK w32ut_prop_count(HWND w, LPCSTR name, HANDLE v)
+{
+    (void)v;
+    prop_calls++;
+    if (prop_stop == 2)
+        RemovePropA(w, name);
+    return prop_stop != 1;
+}
+
+/** @brief EnumPropsExA's callback: the lParam it is given logged.
+ *  @param w the window @param name its name or atom @param v its value
+ *  @param lp the lParam @return TRUE */
+static BOOL CALLBACK w32ut_prop_ex(HWND w, LPSTR name, HANDLE v, DWORD lp)
+{
+    char b[64];
+    (void)w; (void)name;
+    wsprintfA(b, "  enumex %08lX lparam %08lX", (DWORD)v, lp);
+    put(b);
+    return TRUE;
+}
+
+/**
+ * @brief A window's properties as 16-bit USER sees them (ITD.DLL's
+ *        ITDPROP through a Universal Thunk): GetProp(hwnd, "W32UTP")'s
+ *        word, and how many properties EnumProps gives (a second one
+ *        holding a 32-bit value's high word?).
+ * @param h this module @param w the window @param what the line's start
+ */
+static void prop_16(HANDLE h, HWND w, const char *what)
+{
+    typedef BOOL (WINAPI *UTREG)(HANDLE, LPSTR, LPSTR, LPSTR, void **, FARPROC, LPVOID);
+    typedef VOID (WINAPI *UTUNREG)(HANDLE);
+    typedef DWORD (WINAPI *UT32)(LPVOID, DWORD, LPVOID *);
+    HMODULE k = GetModuleHandleA("KERNEL32.DLL");
+    UTREG reg = (UTREG)GetProcAddress(k, "UTRegister");
+    UTUNREG unreg = (UTUNREG)GetProcAddress(k, "UTUnRegister");
+    void *thunk = 0;
+    static WORD v[8];
+    char b[128];
+    if (reg && reg(h, "ITD.DLL", NULL, "ITDPROP", &thunk, NULL, NULL) && thunk) {
+        ((UT32)thunk)(v, (DWORD)w, NULL);
+        wsprintfA(b, "%s: GetProp %04X, EnumProps %u (%u by a string)", what, v[0], v[1], v[2]);
+        put(b);
+        unreg(h);
+    } else {
+        wsprintfA(b, "%s: ITD.DLL not registered", what);
+        put(b);
+    }
+}
+
 static int two_ticks;
 
 /** @brief [W32UT] two=1: the first instance's window: alive every tick,
@@ -340,6 +397,64 @@ void w32utmain(void)
         put("gp: came back");
         ExitProcess(0);
     }
+    if (GetProfileIntA("W32UT", "exp", 0)) {
+        /* [W32UT] exp=1: small exports, by GetProcAddress, and their
+           answers: IsTNT (KERNEL32 and USER32), GetVersion, GetVersionExA,
+           CreateThread (and the last error after it) */
+        static const char *const nm[] = { "IsTNT", "GetVersion", "GetVersionExA", "GetVersionExW",
+                                          "CreateThread", "ExitThread", "GetCurrentThreadId" };
+        HMODULE u = GetModuleHandleA("USER32.DLL");
+        char b[160];
+        int i2;
+        for (i2 = 0; i2 < 7; i2++) {
+            FARPROC p1, p2;
+            SetLastError(0);
+            p1 = GetProcAddress(k, nm[i2]);
+            wsprintfA(b, "KERNEL32 %s: %s err=%lu", nm[i2], p1 ? "there" : "not there", GetLastError());
+            put(b);
+            SetLastError(0);
+            p2 = u ? GetProcAddress(u, nm[i2]) : 0;
+            wsprintfA(b, "USER32 %s: %s err=%lu", nm[i2], p2 ? "there" : "not there", GetLastError());
+            put(b);
+        }
+        {
+            typedef BOOL (WINAPI *ISTNT)(void);
+            ISTNT t = (ISTNT)GetProcAddress(k, "IsTNT");
+            if (t) {
+                wsprintfA(b, "IsTNT() = %d", t());
+                put(b);
+            }
+        }
+        wsprintfA(b, "GetVersion() = %08lX", GetVersion());
+        put(b);
+        {
+            OSVERSIONINFOA vi;
+            BOOL r;
+            vi.dwOSVersionInfoSize = sizeof vi;
+            SetLastError(0);
+            r = GetVersionExA(&vi);
+            wsprintfA(b, "GetVersionExA = %d err=%lu: %lu.%lu build %08lX platform %lu \"%s\"", r, GetLastError(),
+                      vi.dwMajorVersion, vi.dwMinorVersion, vi.dwBuildNumber, vi.dwPlatformId, vi.szCSDVersion);
+            put(b);
+            vi.dwOSVersionInfoSize = 20;
+            SetLastError(0);
+            r = GetVersionExA(&vi);
+            wsprintfA(b, "GetVersionExA (size 20) = %d err=%lu", r, GetLastError());
+            put(b);
+        }
+        {
+            DWORD id = 0xEEEE;
+            HANDLE t;
+            SetLastError(0);
+            t = CreateThread(NULL, 0, (LPTHREAD_START_ROUTINE)w32ut_cb, NULL, 0, &id);
+            wsprintfA(b, "CreateThread = %s err=%lu id %08lX", t ? "a handle" : "NULL", GetLastError(), id);
+            put(b);
+            SetLastError(0);
+            wsprintfA(b, "GetCurrentThreadId = %s", GetCurrentThreadId() ? "nonzero" : "0");
+            put(b);
+        }
+        ExitProcess(0);
+    }
     if (GetProfileIntA("W32UT", "prop", 0)) {
         /* [W32UT] prop=1: window properties with 32-bit values (Photoshop
            4.0.1 keeps a window procedure in one) by name and by atom, read
@@ -348,6 +463,7 @@ void w32utmain(void)
         ATOM at = GlobalAddAtomA("W32UTATOM");
         char b[96];
         HANDLE r1, r2, r3;
+        prop_16(h, w, "  16-bit, a new window");
         put("SetPropA name 12345678, atom 9ABCDEF0, name2 0000BEEF");
         r1 = (HANDLE)SetPropA(w, "W32UTP", (HANDLE)0x12345678);
         r2 = (HANDLE)SetPropA(w, (LPCSTR)(DWORD)at, (HANDLE)0x9ABCDEF0);
@@ -358,11 +474,94 @@ void w32utmain(void)
                   (DWORD)GetPropA(w, (LPCSTR)(DWORD)at), (DWORD)GetPropA(w, "W32UTQ"));
         put(b);
         EnumPropsA(w, (PROPENUMPROCA)w32ut_prop);
+        prop_16(h, w, "  16-bit");
+        wsprintfA(b, "  enumex returned %d", EnumPropsExA(w, (PROPENUMPROCEXA)w32ut_prop_ex, 0x5A5A1234));
+        put(b);
         wsprintfA(b, "  remove %08lX %08lX %08lX", (DWORD)RemovePropA(w, "W32UTP"),
                   (DWORD)RemovePropA(w, (LPCSTR)(DWORD)at), (DWORD)RemovePropA(w, "W32UTQ"));
         put(b);
         wsprintfA(b, "  after %08lX", (DWORD)GetPropA(w, "W32UTP"));
         put(b);
+        /* the edge cases: no properties, a callback that stops, one that
+           removes what it is given, a low word of 0, an integer atom, a
+           window that is not there */
+        /* (each call made before its line: the compiler evaluates a
+           call's arguments last first) */
+        prop_win = w;
+        {
+            int er;
+            DWORD e, g1, g2, g3, g4;
+            prop_16(h, w, "  16-bit, none left");
+            prop_calls = 0;
+            prop_stop = 0;
+            SetLastError(0);
+            er = EnumPropsA(w, (PROPENUMPROCA)w32ut_prop_count);
+            e = GetLastError();
+            wsprintfA(b, "  enum with none: returned %d, calls %d, err=%lu", er, prop_calls, e);
+            put(b);
+            SetPropA(w, "W32UTA", (HANDLE)1);
+            SetPropA(w, "W32UTB", (HANDLE)2);
+            SetPropA(w, "W32UTC", (HANDLE)3);
+            prop_16(h, w, "  16-bit, values 1 2 3");
+            prop_calls = 0;
+            prop_stop = 1;
+            er = EnumPropsA(w, (PROPENUMPROCA)w32ut_prop_count);
+            wsprintfA(b, "  enum stopping: returned %d, calls %d", er, prop_calls);
+            put(b);
+            prop_calls = 0;
+            prop_stop = 0;
+            er = EnumPropsA(w, (PROPENUMPROCA)w32ut_prop_count);
+            wsprintfA(b, "  enum to the end: returned %d, calls %d", er, prop_calls);
+            put(b);
+            prop_calls = 0;
+            prop_stop = 2;
+            er = EnumPropsA(w, (PROPENUMPROCA)w32ut_prop_count);
+            g1 = (DWORD)GetPropA(w, "W32UTA");
+            g2 = (DWORD)GetPropA(w, "W32UTB");
+            g3 = (DWORD)GetPropA(w, "W32UTC");
+            wsprintfA(b, "  enum removing: returned %d, calls %d; left %lu %lu %lu", er, prop_calls, g1, g2, g3);
+            put(b);
+            SetLastError(0);
+            r1 = (HANDLE)SetPropA(w, "W32UTZ", (HANDLE)0x00010000);
+            e = GetLastError();
+            g1 = (DWORD)GetPropA(w, "W32UTZ");
+            prop_16(h, w, "  16-bit, value 00010000");
+            g2 = (DWORD)RemovePropA(w, "W32UTZ");
+            g3 = (DWORD)GetPropA(w, "W32UTZ");
+            wsprintfA(b, "  low word 0: set %lu err=%lu, get %08lX, remove %08lX, after %08lX", (DWORD)r1, e,
+                      g1, g2, g3);
+            put(b);
+            SetLastError(0);
+            r1 = (HANDLE)SetPropA(w, (LPCSTR)0x0100, (HANDLE)0x00070007);
+            e = GetLastError();
+            g1 = (DWORD)GetPropA(w, (LPCSTR)0x0100);
+            g4 = (DWORD)RemovePropA(w, (LPCSTR)0x0100);
+            wsprintfA(b, "  integer atom 0100h: set %lu err=%lu, get %08lX, remove %08lX", (DWORD)r1, e, g1, g4);
+            put(b);
+        }
+        {
+            HWND bad = (HWND)0x1234;
+            DWORD e1, e2, e3, e4;
+            DWORD v1, v2, v3;
+            int v4;
+            SetLastError(0);
+            v1 = (DWORD)SetPropA(bad, "W32UTP", (HANDLE)5);
+            e1 = GetLastError();
+            SetLastError(0);
+            v2 = (DWORD)GetPropA(bad, "W32UTP");
+            e2 = GetLastError();
+            SetLastError(0);
+            v3 = (DWORD)RemovePropA(bad, "W32UTP");
+            e3 = GetLastError();
+            SetLastError(0);
+            prop_calls = 0;
+            prop_stop = 0;
+            v4 = EnumPropsA(bad, (PROPENUMPROCA)w32ut_prop_count);
+            e4 = GetLastError();
+            wsprintfA(b, "  bad window: set %lu err=%lu, get %lu err=%lu, remove %lu err=%lu, enum %d err=%lu",
+                      v1, e1, v2, e2, v3, e3, v4, e4);
+            put(b);
+        }
         DestroyWindow(w);
         ExitProcess(0);
     }

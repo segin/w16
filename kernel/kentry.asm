@@ -827,7 +827,14 @@ _mod_call:
 ; ended the task), then failed the load (Photoshop's 16-bit plug-ins were
 ; gone and it faulted on PSUT32's missing functions).
 ; UNVERIFIED: ITD.DLL making the same call failed its load under W32UT
-; started from WIN.INI, and got AX 0 back started by TK96 (gdbtrace.sh)
+; started from WIN.INI, and got AX 0 back started by TK96 (gdbtrace.sh).
+; Loaded by a Win16 program (tests/apps/llp.c, [LLP] itd=1, under QEMU
+; on Windows 3.1), ITD.DLL's InitTask call did not come back: its log of
+; what it answered was never written, nor anything of LLP's after its
+; LoadLibrary; the program was gone, Windows went on. w16 loads the DLL
+; there too (the entry abandoned, as above) and the program goes on.
+; UNVERIFIED: what 3.1 does with such a call (the program's start-up
+; run again on the DLL's stack?), and whether any program relies on it.
 inittask_abort:
         mov ax, DGROUP
         mov ds, ax

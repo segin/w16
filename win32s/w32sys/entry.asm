@@ -153,3 +153,58 @@ global W32SYSORD8
 W32SYSORD8:
         mov ax, 2
         retf 0Eh
+
+; The named exports Microsoft's W32SYS.DLL has beside those above (its NE
+; name tables), observed with it on Windows 3.1 and Win32s 1.30c (probe
+; TK97, [TK97] ptr=1: a far pointer to a buffer of CCh bytes, then one to
+; a PE file's path, as the last argument, the others 0).
+
+; int FAR PASCAL GetWin32sInfo(LPWIN32SINFO) (ordinal 12, resident; the
+; Win32s Programmer's Reference's: bMajor, bMinor, wBuildNumber, fDebug):
+; 1, 30, 172 (1.30c, as W32SKRNL's GetVersion), 0; 0 back (no error).
+global GETWIN32SINFO
+GETWIN32SINFO:
+        push bp
+        mov bp, sp
+        push es
+        push bx
+        les bx, [bp + 6]
+        mov word [es:bx], 1E01h         ; bMajor 1, bMinor 30
+        mov word [es:bx + 2], 172       ; wBuildNumber
+        mov word [es:bx + 4], 0         ; fDebug
+        xor ax, ax
+        pop bx
+        pop es
+        pop bp
+        retf 4
+
+; GetW32sysVersion (ordinal 5): no arguments, 0100h back.
+global GETW32SYSVERSION
+GETW32SYSVERSION:
+        mov ax, 0100h
+        retf
+
+; GetPEExeInfo (ordinal 4): twelve bytes of arguments; 0 back for the
+; cases tried (a buffer and a PE file's path as the last argument, the
+; others 0), the buffers left as they were.
+; UNVERIFIED: its arguments and what it answers otherwise.
+global GETPEEXEINFO
+GETPEEXEINFO:
+        xor ax, ax
+        retf 0Ch
+
+; W32SError (ordinal 10, which Win32s's WIN32S16 imports by name): ten
+; bytes of arguments, 0 back in the cases tried.
+; UNVERIFIED: its arguments and what it does otherwise.
+global W32SERROR
+W32SERROR:
+        xor ax, ax
+        retf 0Ah
+
+; EXP1 (ordinal 11): a far pointer; 0 back. Win32s 1.30c wrote a dword
+; to the pointer's first four bytes (003B037Eh in the probe's run; DX:CX
+; too), which w16 does not: UNVERIFIED what it is.
+global EXP1
+EXP1:
+        xor ax, ax
+        retf 4

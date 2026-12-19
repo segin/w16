@@ -344,7 +344,9 @@ static void prop_set(u32 hwnd, const char *name, u32 v)
    [W32UT] prop=1: 12345678 back as set, by name and by atom), where 3.1's
    USER keeps a word. The low word is the property itself, as 16-bit code
    sees it; a high word that is not 0 is a second property, named
-   shadow_pfx "#" and the name's atom in hex, which EnumPropsA skips.
+   shadow_pfx "#" and the name's atom in hex (made for every property,
+   its high word 0 too, as Win32s 1.30c's: two 16-bit properties each),
+   which EnumPropsA skips.
    (Photoshop 4.0.1 keeps a 16:16 window procedure in one, and called its
    offset alone.) */
 static const char shadow_pfx[] = "W32sHi:";
@@ -403,6 +405,26 @@ static u32 prop16(u32 f, u32 hwnd, u32 name, int set, u32 v)
     return r;
 }
 
+/**
+ * @brief Whether a window is there (16-bit IsWindow): SetPropA, RemovePropA
+ *        and EnumPropsA fail on one that is not with ERROR_INVALID_PARAMETER
+ *        (87), EnumPropsA answering 0; GetPropA gives 0 and leaves the last
+ *        error (Win32s 1.30c: W32UT, [W32UT] prop=1).
+ * @param hwnd the window
+ * @return nonzero if it is there
+ */
+static int prop_win_ok(u32 hwnd)
+{
+    T16ARGS a;
+    USER16(f, "ISWINDOW");
+    a.n = 0;
+    t32_w(&a, hwnd);
+    if (t32_call(f, &a) & 0xFFFFu)
+        return 1;
+    SetLastError(0x57);
+    return 0;
+}
+
 /** @brief GetPropA: the value, both words. @param hwnd the window
  *  @param name a string or an atom @return the value (0: none) */
 u32 __stdcall GetPropA(u32 hwnd, const char *name)
@@ -425,14 +447,15 @@ u32 __stdcall SetPropA(u32 hwnd, const char *name, u32 v)
     u32 r, at;
     USER16(f, "SETPROP");
     USER16(rm, "REMOVEPROP");
+    if (!prop_win_ok(hwnd))
+        return 0;
     r = prop16(f, hwnd, (u32)name, 1, LOW(v));
     if (!r || !(at = name_atom((u32)name)))
         return r;
-    shadow_name(b, at);
-    if (HIGH(v))
-        prop16(f, hwnd, (u32)b, 1, HIGH(v));
-    else
-        prop16(rm, hwnd, (u32)b, 0, 0);
+    /* (the high word's property made for every value, 0 too: Win32s
+       1.30c's 16-bit EnumProps gives two properties for each, W32UT) */
+    (void)rm;
+    prop16(f, hwnd, (u32)shadow_name(b, at), 1, HIGH(v));
     return r;
 }
 
@@ -443,7 +466,7 @@ u32 __stdcall RemovePropA(u32 hwnd, const char *name)
     char b[16];
     u32 at = name_atom((u32)name), hi;
     USER16(rm, "REMOVEPROP");
-    if (!at)
+    if (!prop_win_ok(hwnd) || !at)
         return 0;
     hi = prop16(rm, hwnd, (u32)shadow_name(b, at), 0, 0);   /* (first: the name's atom lives while the property does) */
     return prop16(rm, hwnd, (u32)name, 0, 0) | hi << 16;
@@ -778,6 +801,8 @@ static u32 enum_props(u32 hwnd, u32 proc, u32 lp, int ex)
     USER16(g, "GETPROP");
     if (!proc)
         return (u32)-1;
+    if (!prop_win_ok(hwnd))
+        return 0;
     if (!stub)
         stub = t32_cb((u32)enum_props_in, 4, T32_CB_WORDS);
     props_buf = buf;
@@ -796,15 +821,24 @@ static u32 enum_props(u32 hwnd, u32 proc, u32 lp, int ex)
         if (!r)
             break;
     }
-    return (u32)r;
+    /* (Win32s 1.30c's answer, W32UT [W32UT] prop=1: -1 with no
+       properties, 1 when the callback stopped it, 0 when it went to the
+       end; the last error left as it was) */
+    return n ? (u32)(r ? 0 : 1) : (u32)-1;
 }
 
-u32 __stdcall EnumPropsA__(u32 hwnd, u32 proc)
+/** @brief EnumPropsA. @param hwnd the window @param proc the callback
+ *  @return -1 (no properties), 1 (the callback stopped), 0 (to the end),
+ *  0 with ERROR_INVALID_PARAMETER for a window that is not there */
+u32 __stdcall EnumPropsA(u32 hwnd, u32 proc)
 {
     return enum_props(hwnd, proc, 0, 0);
 }
 
-u32 __stdcall EnumPropsExA__(u32 hwnd, u32 proc, u32 lp)
+/** @brief EnumPropsExA, as EnumPropsA with the lParam given to the
+ *  callback. @param hwnd the window @param proc the callback @param lp
+ *  the lParam @return as EnumPropsA's */
+u32 __stdcall EnumPropsExA(u32 hwnd, u32 proc, u32 lp)
 {
     return enum_props(hwnd, proc, lp, 1);
 }

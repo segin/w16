@@ -16,7 +16,9 @@
 # OWNRUN_MSW32S=1 (Microsoft's Win32s files on w16's tree, for comparison),
 # OWNRUN_REF=1 (the Win32s reference install instead; OWNRUN_W16FONTS=1:
 # with w16's fonts), OWNRUN_WININI (WIN.INI), OWNRUN_KEYS="SECS:KEY,KEY ..." (keys sent then,
-# QEMU's sendkey names), QEMU_ACCEL/QEMU_CPU (default kvm/host), OWNRUN_MEM
+# QEMU's sendkey names), OWNRUN_MON="SECS:CMD|CMD ..." (QEMU monitor
+# commands then, '+' for a space), OWNRUN_QEMU (more QEMU options, e.g.
+# -machine pc,i8042=off), QEMU_ACCEL/QEMU_CPU (default kvm/host), OWNRUN_MEM
 # (megabytes, default 64).
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only
@@ -147,7 +149,7 @@ rm -f "$mon" "$out/com1.txt" "$out/screen.ppm"
 qemu-system-i386 -accel "$accel" -cpu "$cpu" -m "${OWNRUN_MEM:-64}" -machine pc -vga std -display none \
     -no-reboot -parallel none -serial "file:$out/com1.txt" \
     -monitor "unix:$mon,server,nowait" \
-    -drive file="$img",format=raw,if=ide,index=0 $netq > "$out/qemu.txt" 2>&1 &
+    -drive file="$img",format=raw,if=ide,index=0 $netq ${OWNRUN_QEMU:-} > "$out/qemu.txt" 2>&1 &
 pid=$!
 secs=${OWNRUN_SECS:-120}
 i=0
@@ -166,6 +168,21 @@ s.recv(65536)
 for k in sys.argv[2].split(','):
     s.sendall(b'sendkey ' + k.encode() + b'\n')
     time.sleep(0.3)
+PY
+    done
+    # OWNRUN_MON="SECS:CMD|CMD ...": QEMU monitor commands at those seconds,
+    # '+' for a space in each (e.g. 20:mouse_move+10+0|mouse_button+1)
+    for kv in ${OWNRUN_MON:-}; do
+        [ "${kv%%:*}" = "$i" ] || continue
+        python3 -I - "$mon" "${kv#*:}" <<'PY'
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX)
+s.connect(sys.argv[1])
+time.sleep(0.2)
+s.recv(65536)
+for c in sys.argv[2].split('|'):
+    s.sendall(c.replace('+', ' ').encode() + b'\n')
+    time.sleep(0.2)
 PY
     done
 done

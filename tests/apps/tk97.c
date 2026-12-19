@@ -209,6 +209,31 @@ int __cdecl __far tmain(void)
         if (!g_fn)
             continue;
         myds = get_ds();
+        if (GetProfileInt("TK97", "ptr", 0)) {
+            /* [TK97] ptr=1: only a far pointer to 64 CCh bytes (the
+               arguments' last), then one to a PE file's path, each
+               buffer's bytes after (W32SYS's named exports) */
+            static BYTE pb[2][64];
+            int k, j;
+            for (k = 0; k < 2; k++)
+                for (j = 0; j < 64; j++)
+                    pb[k][j] = 0xCC;
+            lstrcpy((LPSTR)pb[1], "C:\\WINDOWS\\SYSTEM\\WIN32S\\W32SKRNL.DLL");
+            if (GetProfileInt("TK97", "own", 0))
+                lstrcpy((LPSTR)pb[1], "C:\\W16\\SYSTEM\\WIN32S\\W32SKRNL.DLL");
+            for (i = 0; i < 8; i++)
+                g_args[i] = 0;
+            for (k = 0; k < 2; k++) {
+                g_args[0] = OFFSETOF((LPVOID)pb[k]);
+                g_args[1] = myds;
+                one(ord, k ? "path" : "ptr", myds);
+                put("buf ");
+                for (j = 0; j < 64; j++)
+                    hex(pb[k][j], 2);
+                put("\r\n");
+            }
+            continue;
+        }
         /* a fresh selector, as WIN32S16's (DPMI's: base 0, limit 0) */
         s = AllocSelector(0);
         for (i = 0; i < 8; i++)

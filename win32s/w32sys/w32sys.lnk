@@ -10,11 +10,14 @@
 #                          UNVERIFIED exported name: KERNEL imports ordinal 3)
 #   6 LOADPERESOURCE      (VER.DLL, ARCHITECTURE.md 20.2, shell/ver/ver.c)
 #   7 GETPERESOURCETABLE  (VER.DLL, ARCHITECTURE.md 20.2, shell/ver/ver.c)
-#   8, 9                  (Win32s's WIN32S16.DLL imports them; TK97 calls
+#   4 GETPEEXEINFO, 5 GETW32SYSVERSION, 10 W32SERROR, 11 EXP1,
+#   12 GETWIN32SINFO (resident) (TK97, [TK97] ptr=1: entry.asm)
+#   8 EXECPEEX, 9 ITSME   (Win32s's WIN32S16.DLL imports them; TK97 calls
 #                          them: entry.asm)
+# The names are Microsoft's W32SYS.DLL's (its NE name tables).
 #
 # Microsoft's W32SYS.DLL has ordinals 1 to 28 (TK97: GetProcAddress gives
-# an address for each, none above). UNVERIFIED: what 1, 4, 5 and 10-28 are
+# an address for each, none above). UNVERIFIED: what 1 and 13-28 are
 # (nothing of Win32s 1.30c was seen calling them: KERNEL's import trace,
 # GetProcAddress traced) and WEP's ordinal (KERNEL looks WEP up by resident
 # name; ordinal 1 here). wlink numbers its own entries for references to
@@ -37,5 +40,10 @@ export ISPEFORMAT.2
 export EXECPE.3
 export LOADPERESOURCE.6
 export GETPERESOURCETABLE.7
-export W32SYSORD8.8
-export W32SYSORD9.9
+export GETPEEXEINFO.4
+export GETW32SYSVERSION.5
+export EXECPEEX.8=W32SYSORD8
+export ITSME.9=W32SYSORD9
+export W32SERROR.10
+export EXP1.11
+export GETWIN32SINFO.12 resident

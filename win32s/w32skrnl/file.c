@@ -791,12 +791,14 @@ u32 W32API GetVersionExA(struct w32_osversion_info *lpVersionInfo)
         SetLastError(122);              /* ERROR_INSUFFICIENT_BUFFER (3.1's) */
         return 0u;
     }
+    /* (Win32s 1.30c: its own version, 1.30, build 172, and "Retail
+       version", where GetVersion gives Windows's: W32UT, [W32UT] exp=1) */
     v = GetVersion();
-    lpVersionInfo->dwMajorVersion = v & 0xFFu;
-    lpVersionInfo->dwMinorVersion = (v >> 8) & 0xFFu;
+    lpVersionInfo->dwMajorVersion = 1u;
+    lpVersionInfo->dwMinorVersion = 30u;
     lpVersionInfo->dwBuildNumber  = (v >> 16) & 0x7FFFu;
     lpVersionInfo->dwPlatformId   = 0u; /* VER_PLATFORM_WIN32s */
-    lpVersionInfo->szCSDVersion[0] = 0;
+    k_strcpy(lpVersionInfo->szCSDVersion, "Retail version");
     return 1u;
 }
 

@@ -76,8 +76,8 @@ SetWindowTextA      t SETWINDOWTEXT w s
 local GetPropA
 local SetPropA
 local RemovePropA
-local57 EnumPropsA
-local57 EnumPropsExA
+local EnumPropsA
+local EnumPropsExA
 GetClientRect       t GETCLIENTRECT w r
 GetWindowRect       t GETWINDOWRECT w r
 AdjustWindowRect    t ADJUSTWINDOWRECT r l w

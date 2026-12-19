@@ -16,6 +16,8 @@
 
 extern INITTASK
 extern GETPROFILEINT
+extern GETPROP
+extern ENUMPROPS
 
 segment _DATA public align=2 class=DATA use16
 r_in  times 13 dw 0
@@ -30,6 +32,9 @@ nent  dw 0                      ; LibEntry's runs in this DGROUP (ITDUT's DX hig
 ninit dw 0                      ; ITDINIT's calls in this DGROUP (ITDXL reports it)
 xfld  dd 0                      ; ITDXL's translated field (a 16:16 pointer)
 xlst  dd 0, 0                   ; ITDXL's translation list: xfld's address, NULL
+s_prp db 'W32UTP', 0            ; ITDPROP's property name
+pcnt  dw 0                      ; ITDPROP: the properties EnumProps gave
+pstr  dw 0                      ;   those named by a string
 sv_sp dw 0
 sv_ss dw 0
 sv_bp dw 0
@@ -37,7 +42,7 @@ segment _BSS public align=2 class=BSS use16
 group DGROUP _DATA _BSS
 
 segment _TEXT public align=16 class=CODE use16
-global libentry, ITDGET, ITDUT, ITDINIT, ITDGP, ITDXL
+global libentry, ITDGET, ITDUT, ITDINIT, ITDGP, ITDXL, ITDPROP
 
 libentry:
         push ds                         ; (DS = DGROUP at a DLL's entry)
@@ -330,6 +335,60 @@ ITDXL:
 .done:
         pop bx
         pop es
+        pop ds
+        pop bp
+        retf 8
+
+; DWORD FAR PASCAL ITDPROP(LPVOID lpBuf, DWORD dwUser): a Universal
+; Thunk's UTProc (tests/win32s/w32ut.c, [W32UT] prop=1): the window
+; dwUser's low word names, seen by 16-bit USER: GetProp(hwnd, "W32UTP")
+; into lpBuf's word 0, the properties EnumProps gives into word 1, those
+; of them named by a string into word 2; 0 back
+ITDPROP:
+        push bp
+        mov bp, sp
+        push ds
+        push es
+        push bx
+        mov ax, DGROUP
+        mov ds, ax
+        mov word [pcnt], 0
+        mov word [pstr], 0
+        push word [bp+6]                ; hwnd
+        push ds
+        push word s_prp
+        call far GETPROP
+        les bx, [bp+10]
+        mov [es:bx], ax
+        push word [bp+6]
+        push cs
+        push word .cb
+        call far ENUMPROPS
+        les bx, [bp+10]
+        mov ax, [pcnt]
+        mov [es:bx+2], ax
+        mov ax, [pstr]
+        mov [es:bx+4], ax
+        xor ax, ax
+        xor dx, dx
+        pop bx
+        pop es
+        pop ds
+        pop bp
+        retf 8
+; BOOL FAR PASCAL (HWND, LPCSTR, HANDLE): each property counted
+.cb:
+        push bp
+        mov bp, sp
+        push ds
+        mov ax, DGROUP
+        mov ds, ax
+        inc word [pcnt]
+        cmp word [bp+10], 0             ; the name's selector: 0 for an atom
+        je .atom
+        inc word [pstr]
+.atom:
+        mov ax, 1
         pop ds
         pop bp
         retf 8

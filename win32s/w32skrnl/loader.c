@@ -949,9 +949,36 @@ static void *resolve_forwarder(const char *fwd)
 
 static void *gpa_core(u32 hModule, const char *lpProcName);
 
+/**
+ * @brief GetProcAddress. Win32s 1.30c's KERNEL32, USER32, GDI32 and
+ *        ADVAPI32 are one module (W32SCOMB.DLL): a name any of them
+ *        exports is found through the handle of each (W32UT, [W32UT]
+ *        exp=1: USER32's handle gave KERNEL32's GetVersion and
+ *        CreateThread); a name none of them has fails with
+ *        ERROR_INVALID_PARAMETER (87, there: IsTNT), as in every module
+ *        here. UNVERIFIED: an ordinal through another of the four, and
+ *        a name missing from another module (87 here too).
+ * @param hModule the module
+ * @param lpProcName a name, or an ordinal below 10000h
+ * @return the address, or NULL
+ */
 void *W32API GetProcAddress(u32 hModule, const char *lpProcName)
 {
+    u32 err = GetLastError();
     void *p = gpa_core(hModule, lpProcName);
+    if (!p && hModule && lpProcName && (u32)lpProcName >= 0x10000u) {
+        static const char *const comb[4] = { "KERNEL32.DLL", "USER32.DLL", "GDI32.DLL", "ADVAPI32.DLL" };
+        u32 h[4], i, in = 0;
+        for (i = 0; i < 4; i++) {
+            h[i] = GetModuleHandleA(comb[i]);
+            if (h[i] && h[i] == hModule)
+                in = 1;
+        }
+        for (i = 0; in && !p && i < 4; i++)
+            if (h[i] && h[i] != hModule)
+                p = gpa_core(h[i], lpProcName);
+        SetLastError(p ? err : ERROR_INVALID_PARAMETER);   /* (found: as it was) */
+    }
 #ifdef W32SKRNL_TRACE
     if (!p) {
         /* every lookup that finds nothing: the module and the name */
