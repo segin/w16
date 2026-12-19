@@ -56,7 +56,11 @@ static void show_size(HWND d, int id, int px, BOOL x)
         /* hundredths of an inch or of a centimetre, rounded */
         long v = unit == 0 ? ((long)px * 100 + dpi(x) / 2) / dpi(x)
                            : ((long)px * 254 + dpi(x) / 2) / dpi(x);
-        wsprintf(b, "%ld.%02ld", v / 100, v % 100);
+        /* the hundredths without a leading zero, as Windows 3.1's
+           Paintbrush shows them: 200 pixels at 96 a inch, 2.08, as "2.8"
+           (tests/scripts/pbrush/pbini.txt; 1.56 and 4.60 as they are).
+           UNVERIFIED: how 3.1 reads such a value back */
+        wsprintf(b, "%ld.%ld", v / 100, v % 100);
     }
     SetDlgItemText(d, id, b);
 }
@@ -143,7 +147,7 @@ BOOL CALLBACK _export attribs_proc(HWND d, UINT m, WPARAM w, LPARAM l)
         case IDOK:
             att_w = read_size(d, ID_WIDTH, TRUE);
             att_h = read_size(d, ID_HEIGHT, FALSE);
-            if (att_w < 1 || att_h < 1 || att_w > 4000 || att_h > 4000) {
+            if (att_w < 1 || att_h < 1) {
                 MessageBox(d, "Please enter a size between 1 and 4000 pixels.", "Paintbrush",
                            MB_OK | MB_ICONEXCLAMATION);
                 return TRUE;
@@ -168,7 +172,25 @@ static void attribs(BOOL (*ask_save)(void))
     FARPROC p = MakeProcInstance((FARPROC)attribs_proc, g_inst);
     int r = DialogBox(g_inst, "ATTRIBS", g_frame, (DLGPROC)p);
     FreeProcInstance(p);
-    if (r != IDOK || (att_w == g_imgw && att_h == g_imgh && att_mono == g_mono))
+    if (r != IDOK)
+        return;
+    {
+        /* OK writes [Paintbrush] width, height (pixels) and clear, even
+           for a size it cannot make, which then gives "Not enough memory
+           to edit image." (observed on Windows 3.1, tests/scripts/pbrush/
+           pbini.txt; it is read at the next start, main.c) */
+        char b[8];
+        wsprintf(b, "%d", att_w);
+        WriteProfileString("Paintbrush", "width", b);
+        wsprintf(b, "%d", att_h);
+        WriteProfileString("Paintbrush", "height", b);
+        WriteProfileString("Paintbrush", "clear", att_mono ? "B/W" : "COLOR");
+    }
+    if (att_w > PB_MAXSIZE || att_h > PB_MAXSIZE) {
+        MessageBox(g_frame, "Not enough memory to edit image.", "Paintbrush", MB_OK | MB_ICONEXCLAMATION);
+        return;
+    }
+    if (att_w == g_imgw && att_h == g_imgh && att_mono == g_mono)
         return;
     if (!ask_save())
         return;

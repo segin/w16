@@ -508,12 +508,22 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     }
     {
         int dw, dh;
+        char c[8];
         pb_default_size(&dw, &dh);
+        /* [Paintbrush] width, height (pixels) and clear (COLOR or B/W),
+           as Image Attributes' OK writes them (observed on Windows 3.1,
+           tests/scripts/pbrush/pbini.txt: read again at the next start;
+           a size it cannot make, 19200 by 14400 there, gave "Not enough
+           memory to edit image." then too) */
         w = GetProfileInt("Paintbrush", "width", dw);
         h = GetProfileInt("Paintbrush", "height", dh);
-        if (w < 1 || w > 4000)
+        GetProfileString("Paintbrush", "clear", "COLOR", c, sizeof c);
+        g_mono = !lstrcmpi(c, "B/W");
+        if (w > PB_MAXSIZE || h > PB_MAXSIZE)
+            MessageBox(0, "Not enough memory to edit image.", "Paintbrush", MB_OK | MB_ICONEXCLAMATION);
+        if (w < 1 || w > PB_MAXSIZE)
             w = dw;
-        if (h < 1 || h > 4000)
+        if (h < 1 || h > PB_MAXSIZE)
             h = dh;
     }
     if (!pb_new_image(w, h))

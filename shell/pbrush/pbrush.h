@@ -21,6 +21,10 @@
 #include <commdlg.h>
 #include <shellapi.h>
 
+/** the largest picture side w16 makes, pixels (past it: "Not enough memory
+    to edit image.", as Windows 3.1 said for 19200 by 14400) */
+#define PB_MAXSIZE 4000
+
 int WINAPI ShellAbout(HWND, LPCSTR, LPCSTR, HICON);   /* SHELL.22 (not in the 3.1 SDK's headers) */
 
 /** @name Menu commands (the specification's numbers) */

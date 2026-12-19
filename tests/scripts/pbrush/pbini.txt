@@ -1,0 +1,39 @@
+; Paintbrush's WIN.INI [Paintbrush] keys: Image Attributes in pels, width
+; 200, height 150, Black and White, OK (a new picture?), then Exit: what
+; WIN.INI holds afterwards; then Paintbrush again: the dialog's values
+run PBRUSH.EXE
+wait 4000
+menu o
+char i
+wait 1500
+clickid 68
+clickid 86
+alt w
+type 200
+alt h
+type 150
+dump
+key 0D
+wait 1500
+dump
+snap C:\P1.BMP
+key 0D
+wait 1500
+menu f
+char x
+wait 1500
+dump
+key 4E
+wait 2000
+run PBRUSH.EXE
+wait 4000
+menu o
+char i
+wait 1500
+dump
+snap C:\P2.BMP
+key 1B
+wait 800
+menu f
+char x
+wait 2000
