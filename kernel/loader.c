@@ -2454,11 +2454,17 @@ u16 KAPI FreeModule(u16 h)                                     /* KERNEL.46 */
 static u16 copy_dir(const char *dir, char FAR *buf, u16 n)
 {
     u16 len = kstrlen(dir), i;
-    if (len >= n)
-        return len + 1;
-    for (i = 0; i <= len; i++)
+    /* a drive's root, kept as "X:", is "X:\" (Windows 3.1's KERNEL as
+       described for it, the KERNEL specs 2026-12: UNVERIFIED) */
+    int root = len == 2 && dir[1] == ':';
+    if (len + root >= n)
+        return len + root + 1;
+    for (i = 0; i < len; i++)
         buf[i] = dir[i];
-    return len;
+    if (root)
+        buf[i++] = '\\';
+    buf[i] = 0;
+    return len + root;
 }
 
 u16 KAPI_ES GetWindowsDirectory(char FAR *buf, u16 n)             /* KERNEL.134 */

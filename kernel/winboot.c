@@ -44,6 +44,7 @@ u32 KAPI GetProcAddress(u16 h, const char FAR *name);
 u32 KAPI GetModuleHandle(const char FAR *name);
 u16 KAPI GetPrivateProfileInt(const char FAR *sec, const char FAR *key, u16 def,
                               const char FAR *file);
+u16 KAPI GetProfileInt(const char FAR *sec, const char FAR *key, u16 def);
 
 /* ---- the boot log ---- */
 
@@ -339,6 +340,35 @@ u16 winboot(void)
     task_boot_tdb();
     wd_start(GetPrivateProfileInt("w16", "watchdog", 0, sysini));
     {
+        /* the fault box's Ignore (fault.c): WIN.INI [KERNEL] GPCONTINUE */
+        extern u16 gp_continue;
+        gp_continue = GetProfileInt("KERNEL", "GPCONTINUE", 1);
+    }
+    {
+        /* SYSTEM.INI [DEBUG] OUTPUTTO=FILE: OutputDebugString's text into
+           that file, made afresh and put on DOS handle 3, the auxiliary
+           device (Windows 3.1's KERNEL as described for it, the KERNEL
+           specs 2026-12: created, closed, opened read-write, duplicated
+           onto handle 3; UNVERIFIED) */
+        static char out[80];
+        extern u16 debug_to_aux;
+        int n = GetPrivateProfileString("DEBUG", "OUTPUTTO", "", out, sizeof out, sysini);
+        if (n > 0 && n < 78) {
+            int cf;
+            u16 fh = dos(0x3C00, 0, 0, FP_OFF((char FAR *)out), FP_SEG((char FAR *)out), &cf);
+            if (!cf) {
+                dos(0x3E00, fh, 0, 0, 0, &cf);
+                fh = dos(0x3D42, 0, 0, FP_OFF((char FAR *)out), FP_SEG((char FAR *)out), &cf);
+                if (!cf) {
+                    dos(0x4600, fh, 3, 0, 0, &cf);
+                    if (!cf)
+                        debug_to_aux = 1;
+                    dos(0x3E00, fh, 0, 0, 0, &cf);
+                }
+            }
+        }
+    }
+    {
         extern u16 sched_log, exit_msg, idle_1689;
         sched_log = GetPrivateProfileInt("w16", "schedlog", 0, sysini);
         idle_1689 = GetPrivateProfileInt("w16", "idle1689", 0, sysini);
@@ -346,7 +376,8 @@ u16 winboot(void)
         exit_msg = GetPrivateProfileInt("w16", "exitmsg", 0, sysini);
         {
             extern u16 debug_to_aux;
-            debug_to_aux = GetPrivateProfileInt("w16", "DebugToAux", 0, sysini) != 0;
+            if (GetPrivateProfileInt("w16", "DebugToAux", 0, sysini))
+                debug_to_aux = 1;       /* (or [DEBUG] OUTPUTTO, above) */
         }
         {
             extern u16 pe_error;        /* loader.c */

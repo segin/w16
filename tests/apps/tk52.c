@@ -1,7 +1,9 @@
 /*
  * tk52.c - the KERNEL exports that end a program: FatalAppExit
  * (KERNEL.137), DebugBreak (KERNEL.203) and UndefDynlink (KERNEL.120),
- * one per run, picked by the first letter of the command tail (f, b, u).
+ * and FatalExit (KERNEL.1), one per run, picked by the first letter of
+ * the command tail (f, b, u, x; n: FatalAppExit with no text, e: with
+ * SEM_NOGPFAULTERRORBOX set first).
  * Run as the shell with a screenshot (tests/dropin.sh -c 'WIN /S /B f'
  * -s shot.png, and -r for Windows 3.1): TK.LOG says whether the call
  * returned; the screen shows what Windows put up.
@@ -52,6 +54,25 @@ int __cdecl tmain(void)
         if (f)
             f();
         out("DebugBreak returned\r\n");
+    } else if (c == 'n' || c == 'e') {
+        /* FatalAppExit with no text (n), or after SetErrorMode(
+           SEM_NOGPFAULTERRORBOX) with the text (e) */
+        void (FAR PASCAL *f)(WORD, LPCSTR) =
+            (void (FAR PASCAL *)(WORD, LPCSTR))GetProcAddress(hk, MAKEINTRESOURCE(137));
+        if (c == 'e')
+            obs("SetErrorMode", SetErrorMode(SEM_NOGPFAULTERRORBOX));
+        out("calling FatalAppExit\r\n");
+        if (f)
+            f(0, c == 'n' ? NULL : msg);
+        out("FatalAppExit returned\r\n");
+    } else if (c == 'x') {
+        /* FatalExit (KERNEL.1) with code 5: a box, or the task just ends? */
+        void (FAR PASCAL *f)(WORD) =
+            (void (FAR PASCAL *)(WORD))GetProcAddress(hk, MAKEINTRESOURCE(1));
+        out("calling FatalExit(5)\r\n");
+        if (f)
+            f(5);
+        out("FatalExit returned\r\n");
     } else if (c == 'u') {
         void (FAR PASCAL *f)(void) =
             (void (FAR PASCAL *)(void))GetProcAddress(hk, MAKEINTRESOURCE(120));

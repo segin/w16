@@ -138,21 +138,28 @@ static u16 bios;                        /* 0040h's selector */
 
 u16 get_winflags(void)
 {
-    u16 f = WF_PMODE | WF_STANDARD;
-    u16 cpu = dpmi_cpu_type();
-    if (cpu >= 4)
-        f |= WF_CPU486;
-    else if (cpu == 3)
-        f |= WF_CPU386;
-    else
-        f |= WF_CPU286;
-    /* BIOS equipment word (0040:0010), bit 1: math coprocessor present
-       (the selector asked for once; DPMI's refusal, 0, is not used:
-       the second KERNEL audit, medium 14) */
-    if (!bios)
-        bios = dpmi_seg_to_desc(0x0040);
-    if (bios && (*(u16 FAR *)MK_FP(bios, 0x0010) & 2))
-        f |= WF_80x87;
+    /* the processor and the coprocessor, asked once (DPMI 0400h and the
+       BIOS equipment word do not change: KERNEL audit 2026-12-09 P5) */
+    static u16 hw;
+    u16 f;
+    if (!hw) {
+        u16 cpu = dpmi_cpu_type();
+        hw = WF_PMODE | WF_STANDARD;
+        if (cpu >= 4)
+            hw |= WF_CPU486;
+        else if (cpu == 3)
+            hw |= WF_CPU386;
+        else
+            hw |= WF_CPU286;
+        /* BIOS equipment word (0040:0010), bit 1: math coprocessor present
+           (the selector asked for once; DPMI's refusal, 0, is not used:
+           the second KERNEL audit, medium 14) */
+        if (!bios)
+            bios = dpmi_seg_to_desc(0x0040);
+        if (bios && (*(u16 FAR *)MK_FP(bios, 0x0010) & 2))
+            hw |= WF_80x87;
+    }
+    f = hw;
 #ifdef KRNL386
     /* 386 Enhanced mode (TK57: 0C29h there, 0419h in Standard mode;
        WF_PAGING with a paging file: k386c.c) */
@@ -746,8 +753,13 @@ static void reschedule(void)
         }
     }
     for (;;) {
-        for (t = task_head; t && !TW(t, TDB_EVENTS); t = TW(t, TDB_NEXT))
-            ;
+        /* a locked task that has an event again goes first (it gave the
+           processor away only while it waited: LockCurrentTask, KERNEL
+           audit 2026-12-09 M11; UNVERIFIED on 3.1 beyond TK62 "lock") */
+        t = kmisc_locked_task();
+        if (!(t && is_task(t) && TW(t, TDB_EVENTS)))
+            for (t = task_head; t && !TW(t, TDB_EVENTS); t = TW(t, TDB_NEXT))
+                ;
         if (t)
             break;
         idle();
@@ -1431,6 +1443,8 @@ static u16 ss_now(void);
    whenever an application calls FatalExit); it was never called
    (KERNEL audit, low). UNVERIFIED: what its result changes; the task
    ends either way. */
+void KAPI FatalAppExit(u16 action, const char FAR *msg);      /* kmisc2.c */
+
 void KAPI FatalExit(u16 code)                                 /* KERNEL.1 */
 {
     regs16 r;
@@ -1450,7 +1464,12 @@ void KAPI FatalExit(u16 code)                                 /* KERNEL.1 */
        11) */
     if (!cur_task)
         kexit_to_dos(0xFF);
-    r.ax = 0x4CFF;              /* ends the task through our INT 21h hook */
+    /* the retail KERNEL's FatalExit is FatalAppExit with its own text
+       (observed on Windows 3.1, tests/apps/tk52.c case x: with a message
+       queue the box "Application requested abnormal termination",
+       "Application Error", Close; without one, no box) */
+    FatalAppExit(0, "Application requested abnormal termination");
+    r.ax = 0x4CFF;              /* (not reached: FatalAppExit ends the task) */
     r.ds = r.es = 0;
     dos21(&r);
 }
@@ -1594,13 +1613,18 @@ u16 debug_to_aux;
    character device, bits 0 and 1 the console's input and output) */
 static int aux_not_console(void)
 {
+    /* asked once (KERNEL audit 2026-12-09 P5): handle 3 is the one DOS
+       gave Windows at its start */
+    static int known = -1;
     regs16 r;
+    if (known >= 0)
+        return known;
     r.ax = 0x4400;
     r.bx = 3;
     r.ds = r.es = 0;
     if (dos21(&r))
-        return 0;
-    return (r.dx & 0x80) && !(r.dx & 0x03);
+        return known = 0;
+    return known = (r.dx & 0x80) && !(r.dx & 0x03);
 }
 
 void KAPI OutputDebugString(const char FAR *s)                /* KERNEL.115 */

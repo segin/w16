@@ -22,6 +22,9 @@
 #define OF_EXIST        0x4000
 #define OF_REOPEN       0x8000
 #define TF_FORCEDRIVE   0x80
+#define DRIVE_REMOVABLE 2
+#define DRIVE_FIXED     3
+#define DRIVE_REMOTE    4
 
 #define OFS_PATHMAX     128     /* OFSTRUCT.szPathName (format bound) */
 
@@ -617,19 +620,24 @@ static void temp_dir(char *d, u16 max)
     GetWindowsDirectory(d, max);
 }
 
-/* observed: AL = the drive letter, AH = ':' ('C:' with and without TEMP).
-   UNVERIFIED: w16 takes the drive of the temporary directory. */
-u16 KAPI GetTempDrive(u8 drive)                                 /* KERNEL.92 */
+/* GetTempDrive: AL the drive letter, AH ':' (observed: 'C:' with and
+   without TEMP). Windows 3.1's KERNEL as described for it (the KERNEL
+   specs, 2026-12): the letter given (its low 7 bits; 0 the current
+   drive) with TF_FORCEDRIVE (80h); otherwise the first fixed drive
+   (GetDriveType 3) from A: on, DX 1, or the drive asked for with DX 0
+   when there is none. UNVERIFIED beyond the observation above. */
+u16 KAPI_ES GetDriveType(u16 drive);
+u32 KAPI GetTempDrive(u8 drive)                                 /* KERNEL.92 */
 {
-    char d[OFS_PATHMAX];
-    (void)drive;
-    temp_dir(d, sizeof d);
-    /* a TEMP without a drive ("\TMP"): the current drive (it gave the
-       path's first character, '\'.
-       UNVERIFIED on 3.1) */
-    if (d[1] != ':')
-        return ((u16)':' << 8) | (u8)('A' + cur_drive());
-    return ((u16)':' << 8) | (u8)upc(d[0]);
+    u16 c = drive & 0x7F, d;
+    if (!c)
+        c = 'A' + cur_drive();
+    c = upc((char)c);
+    if (!(drive & TF_FORCEDRIVE))
+        for (d = 0; d < 26; d++)
+            if (GetDriveType(d) == DRIVE_FIXED)
+                return 0x10000UL | ((u16)':' << 8) | (u8)('A' + d);
+    return ((u16)':' << 8) | (u8)c;
 }
 
 static u16 temp_name(char FAR *out, const char *dir, const char FAR *prefix, u16 u)
@@ -704,9 +712,6 @@ u16 KAPI GetTempFileName(u8 drive, const char FAR *prefix, u16 unique,
 
 /* ---- drives and handles ---- */
 
-#define DRIVE_REMOVABLE 2
-#define DRIVE_FIXED     3
-#define DRIVE_REMOTE    4
 
 /* observed on 3.1 in DOSBox: A: 2 (removable), B: 0, C: 3, D: 0, Z: (the
    emulator's own drive) 3, 26 and up 0. UNVERIFIED: w16 asks DOS (IOCTL

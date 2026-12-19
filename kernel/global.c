@@ -2144,8 +2144,15 @@ u32 KAPI GlobalCompact(u32 min_free)                          /* KERNEL.25 */
             ;
         compact();
     } else {
-        while (largest_free() < min_free && discard_oldest())
-            compact();
+        /* (none discarded when DPMI has the room anyway: every
+           discardable block went, with a compaction after each, only
+           for the answer to come from DPMI's largest block: the KERNEL
+           audit 2026-12-09, P1) */
+        d = dpmi_largest();
+        d = d > 0x60 ? d - 0x60 : 0;
+        if (d < min_free)
+            while (largest_free() < min_free && discard_oldest())
+                compact();
     }
     best = largest_free();
     d = dpmi_largest();

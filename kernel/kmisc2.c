@@ -391,11 +391,14 @@ void KAPI FatalAppExit(u16 action, const char FAR *msg)
     regs16 r;
     module FAR *u = module_find("USER");
     (void)action;
-    if (u && cur_task && *(u16 FAR *)MK_FP(cur_task, 0x20)) {
+    /* no text: "Closing current application."; with the task's error
+       mode SEM_NOGPFAULTERRORBOX (2) no box, the task just ends
+       (observed on Windows 3.1, tests/apps/tk52.c cases n and e) */
+    if (u && cur_task && *(u16 FAR *)MK_FP(cur_task, 0x20) && !(error_mode() & 2)) {
         syserrbox_fn box = (syserrbox_fn)GetProcAddress(u->ne_sel,
                                                         (const char FAR *)MK_FP(0, 320));
         if (box)
-            box(msg ? msg : "", "Application Error", 0, 0x8008, 0);
+            box(msg ? msg : "Closing current application.", "Application Error", 0, 0x8008, 0);
     }
     /* (the boot's own task counts as none: cur_task is it during the
        boot, and the message went unshown) */

@@ -20,6 +20,40 @@
         bits 16
         cpu 286
 
+
+; WMOVE / WZERO: CX words from DS:SI to ES:DI / zeros to ES:DI (AX 0),
+; CLD set. KRNL386: doublewords and an odd last word (the KERNEL audit
+; 2026-12-09, P13: half the iterations, half the time with interrupts
+; off in _seg_move); MOVS and STOS leave the flags, so SHR's carry is
+; still there for the last word
+%macro WMOVE 0
+%ifdef KRNL386
+        cpu 386
+        shr cx, 1
+        rep movsd
+        adc cx, cx
+        rep movsw
+        cpu 286
+%else
+        rep movsw
+%endif
+%endmacro
+%macro WZERO 0
+%ifdef KRNL386
+        cpu 386
+        push eax
+        xor eax, eax
+        shr cx, 1
+        rep stosd
+        adc cx, cx
+        rep stosw
+        pop eax
+        cpu 286
+%else
+        rep stosw
+%endif
+%endmacro
+
 segment _TEXT  public align=16 class=CODE use16
 segment _DATA  public align=16 class=DATA use16
 segment CONST  public align=2  class=DATA use16
@@ -1105,7 +1139,7 @@ _seg_move:
         xor si, si
         xor di, di
         cld
-        rep movsw
+        WMOVE
         pop cx
         mov ax, 0007h
         int 31h
@@ -1151,7 +1185,7 @@ _kcopyw:
         xor si, si
         xor di, di
         cld
-        rep movsw
+        WMOVE
         pop es
         pop ds
         pop di
@@ -1168,7 +1202,7 @@ _kzerow:
         xor di, di
         xor ax, ax
         cld
-        rep stosw
+        WZERO
         pop es
         pop di
         pop bp

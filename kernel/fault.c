@@ -1476,6 +1476,34 @@ static module FAR *mod_of_cs(u16 cs, u16 *segno)
     return 0;
 }
 
+/* WIN.INI [KERNEL] GPCONTINUE (winboot.c; default 1): bit 0 the Ignore
+   question at all, bit 2 for a fault in KERNEL's code, bit 3 in USER's;
+   none while DRWATSON is loaded (it handles the fault). After the
+   Windows 3.1 KRNL386's behaviour as described for it (KERNEL specs,
+   2026-12); UNVERIFIED beyond GPCONTINUE=0 and Dr. Watson
+   (tests/faultbox.sh) */
+u16 gp_continue = 1;
+u32 KAPI GetModuleHandle(const char FAR *name);
+
+#ifdef KRNL386
+static int gp_ignore_ok(u16 cs)
+{
+    u16 seg;
+    module FAR *m;
+    static const char dw[] = "DRWATSON";
+    if (!(gp_continue & 1))
+        return 0;
+    if ((u16)GetModuleHandle((const char FAR *)dw))
+        return 0;                       /* (AX: DX is KERNEL's always) */
+    m = mod_of_cs(cs, &seg);
+    if (m && !kstricmp(m->name, "KERNEL"))
+        return (gp_continue & 4) != 0;
+    if (m && !kstricmp(m->name, "USER"))
+        return (gp_continue & 8) != 0;
+    return 1;
+}
+#endif
+
 /* set > 0: mark t (0: it was not marked), < 0: unmark; 0: ask. In the
    task's own record (task.c): a table of 8 tasks let a ninth's second
    fault open another box over its first */
@@ -1771,7 +1799,7 @@ u16 __cdecl __far fault_box(u16 FAR *r)
         goto out;
     }
 #ifdef KRNL386
-    if ((r[0] == 0x0D || r[0] == 0x0E) && k386_enhanced &&
+    if ((r[0] == 0x0D || r[0] == 0x0E) && k386_enhanced && gp_ignore_ok(r[3]) &&
         seb("An error has occurred in your application.\n"
             "If you choose Ignore, you should save your work in a new file.\n"
             "If you choose Close, your application will terminate.",
