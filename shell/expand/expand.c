@@ -1,6 +1,6 @@
 /**
  * @file expand.c
- * @brief EXPAND.EXE: w16's File Expansion Utility, the MS-DOS program
+ * @brief EXPAND.EXE: w16's file expander, the DOS program
  *        that expands Windows 3.1's SZDD-compressed distribution files
  *        (*.??_) and copies files that are not compressed.
  *
@@ -46,6 +46,7 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <direct.h>
+#include "w16ver.h"
 
 #define RING    4096
 #define BUFSZ   4096
@@ -375,7 +376,7 @@ int main(int argc, char **argv)
     int nsrc = 0, i, rc = 0, to_dir, total;
     const char *dest = "";
 
-    printf("w16 File Expansion Utility  Version 2.00\n"
+    printf("w16 Expand, version " W16_VERSION "\n"
            "Public domain (CC0 1.0).\n\n");
     for (i = 1; i < argc; i++) {
         if ((argv[i][0] == '-' || argv[i][0] == '/') && toupper((unsigned char)argv[i][1]) == 'R' && !argv[i][2])

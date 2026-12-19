@@ -2866,11 +2866,12 @@ all: install-tree
 $(W16)/WIN.COM $(W16)/PROGMAN.EXE $(W16)/CLOCK.EXE: $(W16)/%: $(DOS)/%
 	@mkdir -p $(@D)
 	cp $< $@
-# EXPAND.EXE (shell/expand/): the File Expansion Utility, an MS-DOS
-# program, in the Windows directory as on 3.1 (tests/expandrun.sh)
-$(B)/shell/expand.o: shell/expand/expand.c
+# EXPAND.EXE (shell/expand/): the file expander, a DOS program, in the
+# Windows directory as on 3.1 (tests/expandrun.sh); its banner names
+# w16's version (build/w16ver.h)
+$(B)/shell/expand.o: shell/expand/expand.c $(B)/w16ver.h
 	@mkdir -p $(@D)
-	$(WCC) -q -zq -bt=dos -ms -s -ox -wx -i=$(WATCOM)/h -fo=$@ $<
+	$(WCC) -q -zq -bt=dos -ms -s -ox -wx -i=$(WATCOM)/h -i=$(B) -fo=$@ $<
 $(DOS)/EXPAND.EXE: $(B)/shell/expand.o
 	@mkdir -p $(@D)
 	$(WLINK) option quiet format dos name $@ option stack=4096 \
