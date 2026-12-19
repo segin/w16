@@ -1240,23 +1240,31 @@ static void sec_aux(void)
 /* ---- y: joystick ---- */
 
 /**
- * @brief ms milliseconds of a capture: the task's timer messages
- *        dispatched (MMSYSTEM polls the joystick from a task timer), the
- *        joystick messages that come logged (the first 12, then a count)
- * @param ms how long
+ * @brief A capture's polls: the task's timer messages dispatched
+ *        (MMSYSTEM polls the joystick from a task timer) until the
+ *        polls-th, then the joystick messages already posted; those come
+ *        logged (the first 12, then a count). A count of polls, not a time:
+ *        a time gave one poll more or fewer as the emulator ran.
+ * @param polls how many timer messages
+ * @param ms the longest to wait for them
  */
-static void joy_pump(DWORD ms)
+static void joy_pump(int polls, DWORD ms)
 {
     DWORD t;
     MSG m;
-    int n = 0;
+    int n = 0, done = 0;
     for (t = GetTickCount(); GetTickCount() - t < ms;) {
         if (!PeekMessage(&m, 0, 0, 0, PM_REMOVE)) {
+            if (done >= polls)
+                break;                  /* the last poll's messages taken */
             Yield();
             continue;
         }
         if (m.message == WM_TIMER) {
+            if (done >= polls)
+                continue;               /* (no poll past the count) */
             DispatchMessage(&m);
+            done++;
         } else if (m.message >= 0x3A0 && m.message <= 0x3B9) {
             if (n++ < 12)
                 lg("  joy message %04X to %s wParam %04X lParam %08lX", m.message,
@@ -1266,6 +1274,8 @@ static void joy_pump(DWORD ms)
     }
     if (n > 12)
         lg("  joy messages: %d", n);
+    if (done < polls)
+        lg("  joy polls: %d of %d", done, polls);
 }
 
 /* MMSYSTEM.109, not in the SDK's headers: the joystick and six pointers
@@ -1313,21 +1323,21 @@ static void sec_joy(void)
         flush();
     }
     {
-        /* a capture of joystick 1 for a second at 50 ms, changes only,
-           then of joystick 2 with every period: the messages that come */
+        /* a capture of joystick 1 at 50 ms, changes only, for 8 polls,
+           then of joystick 2 with every period for 5: the messages */
         r = joySetThreshold(0, 0);
         lg("joySetThreshold(0, 0) = %u", r);
         r = joySetCapture(dev_hwnd, 0, 50, TRUE);
         lg("joySetCapture(0, 50 ms, changed) = %u", r);
         r = joySetCapture(dev_hwnd, 0, 50, TRUE);
         lg("joySetCapture(0) again = %u", r);
-        joy_pump(1000);
+        joy_pump(8, 3000);
         r = joyReleaseCapture(0);
         lg("joyReleaseCapture(0) = %u", r);
         flush();
         r = joySetCapture(dev_hwnd, 1, 50, FALSE);
         lg("joySetCapture(1, 50 ms, every period) = %u", r);
-        joy_pump(400);
+        joy_pump(5, 3000);
         r = joyReleaseCapture(1);
         lg("joyReleaseCapture(1) = %u", r);
         flush();

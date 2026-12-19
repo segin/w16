@@ -97,9 +97,10 @@ shell/control/          =build/dos/CONTROL.EXE control cplclick* cpclose mousesp
 shell/cpl/              =build/dos/MAIN.CPL control cplclick* cpclose mousespeed svgacpl trails
 shell/ddeml/            ddeml
 shell/lzexpand/         lzexpand ver
+shell/expand/           -       # (its test is tests/expandrun.sh, not a boot-test case)
 shell/pbrush/           -       # (its tests are its own scripts, not boot-test cases)
 shell/calendar/         -       # (its tests are tests/calrun.sh and tests/calprintrun.sh, not boot-test cases)
-shell/mmsystem/         =build/dos/MMSYSTEM.DLL mmsystem timer quicktime sb16 sound*
+shell/mmsystem/         =build/dos/MMSYSTEM.DLL mmsystem mmjoy timer quicktime sb16 sound*
 shell/pifedit/          win386dospif
 shell/progman/          =build/dos/PROGMAN.EXE pm* w16groups ddescen w32s7zip zipsetup about helpmenus icons dragoff* exitwin
 shell/progman/          exittree runfront* runbrowse runassoc runpe missingdll tree treealone treek386 allw16full mouseall kbdall vgaall
