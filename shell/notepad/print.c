@@ -30,9 +30,23 @@ static BOOL setup_loaded;
 
 static HGLOBAL dev_mode, dev_names;     /* from Print Setup */
 
+/**
+ * @brief Whether margins are in centimetres: WIN.INI [intl] iMeasure=0.
+ * @param dec gets [intl] sDecimal's character (default '.')
+ * @return TRUE when metric
+ */
+static BOOL metric(char *dec)
+{
+    char d[4];
+    GetProfileString("intl", "sDecimal", ".", d, sizeof d);
+    *dec = d[0] ? d[0] : '.';
+    return GetProfileInt("intl", "iMeasure", 1) == 0;
+}
+
 static void load_setup(void)
 {
     int i;
+    char dec;
     if (setup_loaded)
         return;
     setup_loaded = TRUE;
@@ -40,27 +54,38 @@ static void load_setup(void)
     LoadString(g_hinst, IDS_FOOTER, footer, sizeof footer);
     for (i = 0; i < 4; i++)
         LoadString(g_hinst, IDS_LEFT + i, margin[i], sizeof margin[i]);
+    if (metric(&dec)) {
+        /* observed on Windows 3.1 (tests/scripts/np/npmetric.txt,
+           iMeasure=0 sDecimal=,): the same margins in centimetres, two
+           decimals with sDecimal: "1,91" (.75 inch) and "2,54" (1 inch) */
+        for (i = 0; i < 4; i++)
+            wsprintf(margin[i], i < 2 ? "1%c91" : "2%c54", dec);
+    }
 }
 
-/* A margin in thousandths of an inch: digits with at most one point,
-   blanks around them; -1 if it is not such a number. UNVERIFIED: which
-   values the original accepts beyond these (it also checks that the
-   margins fit the page). */
+/* A margin in thousandths of an inch: digits with at most one point
+   ('.' or [intl] sDecimal), blanks around them; with [intl] iMeasure=0
+   the number is centimetres; -1 if it is not such a number. UNVERIFIED:
+   which values the original accepts beyond these (it also checks that the
+   margins fit the page), and whether it takes '.' when sDecimal is
+   another character. */
 static long margin_mils(const char *s)
 {
     long in = 0, mils = 0;
     int scale = 100;
     BOOL point = FALSE, digits = FALSE;
+    char dec;
+    BOOL cm = metric(&dec);
     while (*s == ' ')
         s++;
     for (; *s && *s != ' '; s++) {
-        if (*s == '.' && !point) {
+        if ((*s == '.' || *s == dec) && !point) {
             point = TRUE;
         } else if (*s >= '0' && *s <= '9') {
             digits = TRUE;
             if (!point) {
                 in = in * 10 + (*s - '0');
-                if (in > 30)          /* MulDiv needs ints */
+                if (in > (cm ? 77 : 30))    /* MulDiv needs ints */
                     return -1;
             } else {
                 mils += (*s - '0') * scale;
@@ -74,6 +99,8 @@ static long margin_mils(const char *s)
         s++;
     if (*s || !digits)
         return -1;
+    if (cm)
+        return ((in * 1000 + mils) * 100 + 127) / 254;  /* cm to inches */
     return in * 1000 + mils;
 }
 

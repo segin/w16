@@ -3848,7 +3848,7 @@ dos: $(DOS)/SHELL.DLL
 .PHONY: shelldll
 # ---- shell: NOTEPAD.EXE (Windows 3.1; shell/notepad, ARCHITECTURE.md 15.1) ----
 NP_SRC  := main file find print help util
-SHELL_NP  := $(B)/shell/start.o $(NP_SRC:%=$(B)/shell/notepad/%.o)
+SHELL_NP  := $(B)/shell/start.o $(NP_SRC:%=$(B)/shell/notepad/%.o) $(B)/gdi/i4.o
 shell: $(DOS)/NOTEPAD.EXE
 $(B)/shell/res/notepad.ico: tools/npicon.py tools/mkicons.py
 	@mkdir -p $(@D)

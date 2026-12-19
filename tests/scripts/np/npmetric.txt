@@ -1,0 +1,14 @@
+; Page Setup with WIN.INI [intl] iMeasure=0 (metric): the default margins
+; as shown (centimetres? the decimal separator sDecimal=,)
+; ini intl:iMeasure=0
+; ini intl:sDecimal=,
+; log
+run NOTEPAD.EXE
+wait 3000
+menu f
+char t
+wait 1000
+snap C:\M1.BMP
+dump
+key 1B
+wait 600

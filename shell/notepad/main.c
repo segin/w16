@@ -560,13 +560,27 @@ static BOOL register_class(HINSTANCE hinst)
     return RegisterClass(&wc);
 }
 
-/* The command line: [/P] [file]. Blanks around it are dropped. */
+static BOOL g_setup;                    /* /.SETUP: Esc is Exit */
+
+/* The command line: [/.SETUP] [/P] [file]. Blanks around it are dropped.
+   /.SETUP (Windows Setup's viewer; in capitals) is observed on Windows
+   3.1 (tests/scripts/np/npsetup.txt): the file opens as usual, the menu
+   bar stays, and Esc ends Notepad. UNVERIFIED: the other keys said to
+   end it there (Ctrl+C, Ctrl+D, Ctrl+Z), and Esc with changes made. */
 static BOOL parse_cmdline(LPSTR cmd, char *file)
 {
     BOOL print = FALSE;
     int n;
     while (*cmd == ' ' || *cmd == '\t')
         cmd++;
+    if (cmd[0] == '/' && cmd[1] == '.' && cmd[2] == 'S' && cmd[3] == 'E' && cmd[4] == 'T' &&
+        cmd[5] == 'U' && cmd[6] == 'P' &&
+        (cmd[7] == ' ' || cmd[7] == '\t' || !cmd[7])) {
+        g_setup = TRUE;
+        cmd += 7;
+        while (*cmd == ' ' || *cmd == '\t')
+            cmd++;
+    }
     if ((cmd[0] == '/' || cmd[0] == '-') && (cmd[1] == 'p' || cmd[1] == 'P') &&
         (cmd[2] == ' ' || cmd[2] == '\t' || !cmd[2])) {
         print = TRUE;
@@ -599,7 +613,12 @@ int PASCAL WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int show)
     g_accel = LoadAccelerators(hinst, keys ? "W16ACC" : "MAINACC");
     g_findmsg = RegisterWindowMessage(FINDMSGSTRING);
     LoadString(hinst, IDS_APPNAME, title, sizeof title);
-    if (!CreateWindow(cls_main, title, WS_OVERLAPPEDWINDOW | WS_VSCROLL | WS_HSCROLL,
+    /* the command line read first for /.SETUP: its window has no
+       Minimize box (observed on Windows 3.1, tests/scripts/np/npsetup.txt:
+       style 14FD0000, 14FF0000 otherwise) */
+    print = parse_cmdline(cmdline, file);
+    if (!CreateWindow(cls_main, title,
+                      (WS_OVERLAPPEDWINDOW & ~(g_setup ? WS_MINIMIZEBOX : 0)) | WS_VSCROLL | WS_HSCROLL,
                       CW_USEDEFAULT, 0, CW_USEDEFAULT, 0, NULL,
                       keys ? LoadMenu(hinst, MAKEINTRESOURCE(IDM_MENU_W16)) : NULL,
                       hinst, NULL))
@@ -608,7 +627,6 @@ int PASCAL WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int show)
 
     /* observed: a file's messages (too large, not found) come before the
        window is shown */
-    print = parse_cmdline(cmdline, file);
     if (file[0]) {
         if (print) {
             /* observed: the window shows the file while it prints (with
@@ -635,6 +653,10 @@ int PASCAL WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int show)
     while (GetMessage(&msg, NULL, 0, 0)) {
         if (g_finddlg && IsDialogMessage(g_finddlg, &msg))
             continue;
+        if (g_setup && msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE) {
+            PostMessage(g_main, WM_COMMAND, IDM_EXIT, 0);
+            continue;
+        }
         if (!TranslateAccelerator(g_main, g_accel, &msg)) {
             TranslateMessage(&msg);
             DispatchMessage(&msg);

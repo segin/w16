@@ -1,0 +1,18 @@
+; Notepad /.SETUP FILE (Windows Setup's viewer): the window (no menu bar?),
+; then Esc (Exit there?); again, then Ctrl+D
+; files FOX.TXT
+; log
+run NOTEPAD.EXE /.SETUP C:\FOX.TXT
+wait 3000
+snap C:\S1.BMP
+dump
+key 1B
+wait 1500
+snap C:\S2.BMP
+run NOTEPAD.EXE /.SETUP C:\FOX.TXT
+wait 3000
+kdown 11
+char d
+kup 11
+wait 1500
+snap C:\S3.BMP
