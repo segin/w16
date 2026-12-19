@@ -1701,6 +1701,15 @@ $(DOS)/MCBCHK.EXE: $(B)/tests/mcbchk.o
 	@mkdir -p $(@D)
 	$(WLINK) option quiet format dos name $@ option stack=4096 \
 	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file $(B)/tests/mcbchk.o
+# ERR2OUT.EXE: a DOS program run with standard error on standard output
+# (tests/dos/err2out.c; tests/expandrun.sh)
+$(B)/tests/err2out.o: tests/dos/err2out.c
+	@mkdir -p $(@D)
+	$(WCC) -q -zq -bt=dos -ms -s -ox -i=$(WATCOM)/h -fo=$@ $<
+$(DOS)/ERR2OUT.EXE: $(B)/tests/err2out.o
+	@mkdir -p $(@D)
+	$(WLINK) option quiet format dos name $@ option stack=4096 \
+	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file $(B)/tests/err2out.o
 # DPMIPRB.COM: a raw DPMI client, 16- and 32-bit, for DOS boxes
 # (tests/dos/dpmiprb.asm and dpmibody.inc; tests/dpmirun.sh)
 $(DOS)/DPMIPRB.COM: tests/dos/dpmiprb.asm tests/dos/dpmibody.inc
@@ -2855,6 +2864,21 @@ $(W16SYS)/OLESVR.DLL: $(DOS)/OLESVR.DLL
 	cp $< $@
 all: install-tree
 $(W16)/WIN.COM $(W16)/PROGMAN.EXE $(W16)/CLOCK.EXE: $(W16)/%: $(DOS)/%
+	@mkdir -p $(@D)
+	cp $< $@
+# EXPAND.EXE (shell/expand/): the File Expansion Utility, an MS-DOS
+# program, in the Windows directory as on 3.1 (tests/expandrun.sh)
+$(B)/shell/expand.o: shell/expand/expand.c
+	@mkdir -p $(@D)
+	$(WCC) -q -zq -bt=dos -ms -s -ox -wx -i=$(WATCOM)/h -fo=$@ $<
+$(DOS)/EXPAND.EXE: $(B)/shell/expand.o
+	@mkdir -p $(@D)
+	$(WLINK) option quiet format dos name $@ option stack=4096 \
+	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file $(B)/shell/expand.o
+dos: $(DOS)/EXPAND.EXE
+W16TREE += $(W16)/EXPAND.EXE
+install-tree: $(W16)/EXPAND.EXE
+$(W16)/EXPAND.EXE: $(DOS)/EXPAND.EXE
 	@mkdir -p $(@D)
 	cp $< $@
 # File Manager (shell/winfile/): WINDOWS\WINFILE.EXE, as in 3.1
