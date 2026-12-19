@@ -106,14 +106,42 @@ static void load_group_n(int n, loading *l)
    Every file is read before any window is made (observed: 3.1's box for
    a damaged file comes up over an empty Program Manager, the groups
    before it in Order= not shown yet). */
+BOOL g_newdriver;
+
+/**
+ * @brief Whether the display driver changed since Program Manager last
+ *        ran: PROGMAN.INI [Settings] display.drv against SYSTEM.INI [boot]
+ *        display.drv (case aside); a missing key counts as a change.
+ *        Observed on Windows 3.1 (tests/scripts/pm/dispdrv.txt,
+ *        dispnone.txt): with ega.drv there, or none, on VGA.DRV, every
+ *        group's icons were taken again from their files and the group
+ *        files written (STARTUP.GRP, with no items, as it was), and
+ *        display.drv=vga.drv written to PROGMAN.INI (appended when the key
+ *        was missing).
+ * @param drv gets SYSTEM.INI's driver
+ * @param n its size
+ * @return TRUE if it changed
+ */
+static BOOL driver_changed(char *drv, int n)
+{
+    char old[80];
+    GetPrivateProfileString("boot", "display.drv", "", drv, n, "SYSTEM.INI");
+    GetPrivateProfileString(s_settings, "display.drv", "", old, sizeof old, g_ini);
+    return lstrcmpi(old, drv) != 0;
+}
+
 void load_groups(void)
 {
+    char drv[80];
+    BOOL changed = driver_changed(drv, sizeof drv);
     LPSTR order = profile_get(s_settings, "Order", g_ini);
     LPSTR keys = profile_keys(s_groups, g_ini);
     const char FAR *p = order;
     loading l;
     WORD k;
     int n;
+
+    g_newdriver = changed;
 
     l.tried = NULL;
     l.model = NULL;
@@ -148,6 +176,9 @@ void load_groups(void)
     mem_free(keys);
     mem_free((LPSTR)l.tried);
     mem_free((LPSTR)l.model);
+    if (g_newdriver && drv[0])
+        WritePrivateProfileString(s_settings, "display.drv", drv, g_ini);
+    g_newdriver = FALSE;
 }
 
 /* Order=: the groups' GroupN numbers in z-order, bottom first. Observed:

@@ -10,7 +10,8 @@
 # count above it fails, a count below it is reported so the baseline can
 # be tightened. PM_BASELINE=update rewrites the baseline from this run.
 # A scenario's lines ";pre <DOS command>" (comments to SNAP) run before
-# Windows starts, e.g. to set up PROGMAN.INI [Restrictions] or test files.
+# Windows starts, e.g. to set up PROGMAN.INI [Restrictions] or test files;
+# ";nocmp NAME" leaves a file out of the comparison (w16's icon art in it).
 #   usage: tests/pmscenarios.sh [scenario...]    (default: all)
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only: never the user's desktop
@@ -56,8 +57,12 @@ for n in $names; do
         fi
     done
     result=ok
+    # ";nocmp NAME" lines: files not compared in this scenario (their
+    # bytes hold w16's own icon art, e.g. an item with PROGMAN.EXE's icon)
+    nocmp=$(sed -n 's/^;nocmp //p' "$root/tests/scripts/pm/$n.txt")
     for f in $files; do
         b=$(basename "$f")
+        case " $nocmp " in *" $b "*) continue ;; esac
         if [ -f "$out/$n/orig/$b" ] || [ -f "$out/$n/w16/$b" ]; then
             cmp -s "$out/$n/orig/$b" "$out/$n/w16/$b" || { result=FAIL; echo "  $n: $b differs"; }
         fi

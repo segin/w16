@@ -470,6 +470,8 @@ static BOOL needs_convert(group FAR *g)
     display_format(&bits, &planes);
     if (g->hdr18[4] != bits || g->hdr18[5] != planes)
         return TRUE;
+    if (g_newdriver && g->nz)
+        return TRUE;                    /* another display driver (main.c) */
     if (planes > 1)
         return FALSE;
     for (i = 0; i < g->nz; i++) {

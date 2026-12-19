@@ -1,0 +1,21 @@
+; PROGMAN.INI [Settings] display.drv is missing; SYSTEM.INI has
+; [boot] display.drv=vga.drv: what Program Manager rewrites
+; (the group files' icons, PROGMAN.INI) when it starts and exits.
+;   MAIN.GRP is not compared: its MS-DOS Prompt item has PROGMAN.EXE's
+;   icon 9, which is w16's own art in the w16 run (its layout is 3.1's)
+;nocmp MAIN.GRP
+;pre ECHO [Settings]>C:\WINDOWS\PROGMAN.INI
+;pre ECHO Window=68 48 580 384 1>>C:\WINDOWS\PROGMAN.INI
+;pre ECHO Order= 2 3 4 1>>C:\WINDOWS\PROGMAN.INI
+;pre ECHO.>>C:\WINDOWS\PROGMAN.INI
+;pre ECHO [Groups]>>C:\WINDOWS\PROGMAN.INI
+;pre ECHO Group1=C:\WINDOWS\MAIN.GRP>>C:\WINDOWS\PROGMAN.INI
+;pre ECHO Group2=C:\WINDOWS\ACCESSOR.GRP>>C:\WINDOWS\PROGMAN.INI
+;pre ECHO Group3=C:\WINDOWS\GAMES.GRP>>C:\WINDOWS\PROGMAN.INI
+;pre ECHO Group4=C:\WINDOWS\STARTUP.GRP>>C:\WINDOWS\PROGMAN.INI
+run PROGMAN.EXE
+wait 4000
+snap C:\D1.BMP
+menu f
+char x
+wait 1500

@@ -159,6 +159,7 @@ extern HWND g_frame, g_client;
 extern BOOL g_autoarrange, g_minonrun, g_savesettings, g_isshell;
 extern char g_ini[];                    /* "PROGMAN.INI" */
 extern BOOL g_norun, g_noclose, g_nosave, g_nofilemenu;    /* [Restrictions] */
+extern BOOL g_newdriver;                /* the display driver changed (main.c) */
 extern UINT g_editlevel;
 extern BOOL g_stock_limits;             /* [w16] ProgmanUnlimited=0 */
 
