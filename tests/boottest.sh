@@ -933,6 +933,12 @@
 #              Alt+F4 and Alt+B (Browse's mnemonic) in the field; w16
 #              PROGMAN's screens against Microsoft's (the group icons left
 #              out; a screen may differ by the field's caret, 16 pixels)
+#   pmhotlaunch  item shortcut keys at work under real keys
+#              (pmhotlaunch.txt): an item given Ctrl+Alt+R, the key from
+#              Program Manager (started), with that program active, after
+#              Alt+Tab (switched to, not started again), with another
+#              program active; Home and End in a group; w16 PROGMAN's
+#              screens after each key against Microsoft's, to the pixel
 #   pmendsess  Windows ended by another program's ExitWindows (SNAP from
 #              load=, Program Manager the shell, its frame moved first):
 #              w16 PROGMAN saves Window= as Microsoft's does
@@ -1461,7 +1467,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers blockdev int13 sse quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
+cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers blockdev int13 sse quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -6240,6 +6246,22 @@ print(max(sum(1 for x in range(160, 480) if im.getpixel((x, y)) == (0, 0, 170)) 
         done
         if [ "$r" = ok ]; then echo "ok   pmhotkey: the Shortcut Key field takes keys, Alt+F4 and Alt+B as 3.1's (w16 PROGMAN)"
         else echo "FAIL pmhotkey: $r ($out)"; fails=$((fails + 1)); fi ;;
+    pmhotlaunch)
+        scr=$root/tests/scripts/input/pmhotlaunch.txt
+        refrun pmhotlaunch-ref pmhotlaunch "$root/tests/inputrun.sh" -s -b 40 -t 120 "$scr" "$out/pmhotlaunch-ref" -r
+        "$root/tests/inputrun.sh" -s -b 40 -t 120 "$scr" "$out/pmhotlaunch-pm" -r \
+            -f "$root/build/dos/PROGMAN.EXE=WINDOWS/PROGMAN.EXE" > "$out/pmhotlaunch-pm.txt" 2>&1 || true
+        r=ok
+        for s in 03-pressed 04-again 06-from-pm 07-winfile 08-from-winfile; do
+            [ -f "$out/pmhotlaunch-ref/$s.png" ] || { r="the reference has no $s"; break; }
+            [ -f "$out/pmhotlaunch-pm/$s.png" ] || { r="no $s"; break; }
+            n=$(magick compare -metric AE "$out/pmhotlaunch-pm/$s.png" "$out/pmhotlaunch-ref/$s.png" null: 2>&1 || true)
+            n=${n%% *}
+            n=${n%%.*}
+            [ "$n" = 0 ] || { r="$s: $n pixels differ"; break; }
+        done
+        if [ "$r" = ok ]; then echo "ok   pmhotlaunch: item shortcut keys start and switch to programs as 3.1's (w16 PROGMAN)"
+        else echo "FAIL pmhotlaunch: $r ($out)"; fails=$((fails + 1)); fi ;;
     pmendsess)
         printf 'wait 6000\r\nplace Progman 20 20 500 330\r\nwait 1000\r\nexitwin\r\nwait 3000\r\n' > "$out/pmendsess.txt"
         for k in ref pm; do

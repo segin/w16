@@ -89,6 +89,7 @@ typedef struct item {
     BOOL written;                       /* serialize: late bits written */
     int tw, th;                         /* its title's text size; th 0: not
                                            measured since the name was set */
+    HINSTANCE hotinst;                  /* started by its shortcut key */
 } item;
 
 typedef struct group {
@@ -816,7 +817,7 @@ static LPSTR serialize(group FAR *g, WORD *size, BOOL full)
 static BOOL write_file(group FAR *g, BOOL full)
 {
     WORD size;
-    LPSTR buf = serialize(g, &size, full);
+    LPSTR buf = (g_hkdirty = TRUE, serialize(g, &size, full));  /* (a shortcut key may have changed) */
     OFSTRUCT of;
     HFILE f;
     BOOL ok = FALSE;
@@ -885,6 +886,7 @@ static void unlink_group(group FAR *g)
 static void free_group(group FAR *g)
 {
     item FAR *t = g->dfirst;
+    g_hkdirty = TRUE;
     while (t) {
         item FAR *n = t->dnext;
         free_item(t);
@@ -1013,6 +1015,7 @@ HWND group_open(LPVOID model)
     group FAR *g = (group FAR *)model;
     if (!g)
         return NULL;
+    g_hkdirty = TRUE;
     if (!open_window(g, TRUE)) {
         free_group(g);
         return NULL;
@@ -1993,19 +1996,28 @@ static BOOL set_fields(item FAR *t, const char FAR *desc, const char FAR *cmd,
     return TRUE;
 }
 
+static BOOL item_props(item FAR *t, itemprops FAR *ip);
+
 /* The item's fields as the Properties dialog shows them. */
 BOOL group_get_props(HWND hwnd, itemprops FAR *ip)
 {
     group FAR *g = grp_of(hwnd);
-    item FAR *t;
+    ip->desc = ip->cmd = ip->dir = ip->iconpath = NULL;
+    ip->has_pos = FALSE;
+    if (!g || !g->sel)
+        return FALSE;
+    return item_props(g->sel, ip);
+}
+
+/** @brief Item t's fields (group_get_props). @param t the item
+ *  @param ip gets them @return FALSE without memory */
+static BOOL item_props(item FAR *t, itemprops FAR *ip)
+{
     const BYTE FAR *path;
     WORD np, nh;
     int n, d;
     ip->desc = ip->cmd = ip->dir = ip->iconpath = NULL;
     ip->has_pos = FALSE;
-    if (!g || !g->sel)
-        return FALSE;
-    t = g->sel;
     n = word_len(t->cmd);
     d = dir_part(t->cmd, n);
     path = find_tag(t, TAG_PATH, &np);
@@ -2901,10 +2913,8 @@ LRESULT CALLBACK __export GroupWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
         case VK_RIGHT: t = neighbour(g, 1, 0);  break;
         case VK_UP:    t = neighbour(g, 0, -1); break;
         case VK_DOWN:  t = neighbour(g, 0, 1);  break;
-        case VK_HOME:  t = g->dfirst;           break;
-        case VK_END:   for (t = g->dfirst; t && t->dnext; t = t->dnext)
-                           ;
-                       break;
+        /* (Home and End move nothing: observed on Windows 3.1 with real
+           keys, tests/scripts/input/pmhotlaunch.txt's first runs) */
         default:       return 0;
         }
         select_item(hwnd, g, t);
@@ -3017,4 +3027,92 @@ BOOL group_register(void)
     wc.lpszMenuName = NULL;
     wc.lpszClassName = cls_group;
     return RegisterClass(&wc) != 0;
+}
+
+
+/* ---- shortcut keys ----
+   Observed on Windows 3.1 with real keys (tests/scripts/input/
+   pmhotlaunch.txt): an item's shortcut key starts the item when the
+   program it started that way has no window any more, and otherwise
+   activates that program's window, from Program Manager and from any
+   other program alike (a second Write, started with Enter, active: the
+   key went to the first); pressed with that window active, nothing
+   changes. The key is the .GRP's word: virtual key low, modifiers high
+   (01h Shift, 02h Ctrl, 04h Alt). UNVERIFIED: an iconic window (here
+   restored), two items with one key (here the first found). */
+
+/** @brief The first top-level window of an instance. @param inst it
+ *  @return the window, or NULL */
+static HWND inst_window(HINSTANCE inst)
+{
+    HWND w;
+    for (w = GetWindow(GetDesktopWindow(), GW_CHILD); w; w = GetWindow(w, GW_HWNDNEXT))
+        if ((HINSTANCE)GetWindowWord(w, GWW_HINSTANCE) == inst && !GetWindow(w, GW_OWNER) &&
+            IsWindowVisible(w))
+            return w;
+    return NULL;
+}
+
+/**
+ * @brief A shortcut key pressed: the item that has it started, or the
+ *        program it started activated.
+ * @param hk the key (virtual key low, modifiers high)
+ * @param act FALSE: only whether an item has it (the keyboard hook's
+ *        question, main.c)
+ * @return TRUE if an item has it
+ */
+BOOL g_hkdirty;
+WORD g_hktab[HK_MAX];
+int g_hkn;
+
+/** @brief The shortcut keys' table (g_hktab) made again from the items:
+ *  the keyboard hook looks only at it, on other tasks' stacks (main.c) */
+void group_hotkeys_rebuild(void)
+{
+    group FAR *g;
+    WORD i, n;
+    int k = 0;
+    for (g = first; g; g = g->next)
+        for (i = 0; i < g->nz && k < HK_MAX; i++) {
+            const BYTE FAR *t = find_tag(g->s[i], TAG_HOTKEY, &n);
+            if (t && n >= 2 && rd16(t, 0))
+                g_hktab[k++] = rd16(t, 0) & 0x07FF;
+        }
+    g_hkn = k;
+    g_hkdirty = FALSE;
+}
+
+BOOL group_hotkey(WORD hk, BOOL act)
+{
+    group FAR *g;
+    WORD i, n;
+    for (g = first; g; g = g->next)
+        for (i = 0; i < g->nz; i++) {
+            item FAR *t = g->s[i];
+            const BYTE FAR *k = find_tag(t, TAG_HOTKEY, &n);
+            itemprops ip;
+            HWND w;
+            if (!k || n < 2 || (rd16(k, 0) & 0x07FF) != hk)
+                continue;
+            if (!act)
+                return TRUE;
+            if (t->hotinst && (w = inst_window(t->hotinst)) != NULL) {
+                if (IsIconic(w))
+                    ShowWindow(w, SW_RESTORE);
+                BringWindowToTop(w);
+                SetActiveWindow(w);
+                return TRUE;
+            }
+            if (item_props(t, &ip)) {
+                if (pm_exec(g_frame, ip.cmd, ip.dir, ip.minimized, FALSE)) {
+                    t->hotinst = pm_last_inst;
+                    dde_launched(pm_last_inst, &ip);
+                    if (g_minonrun)
+                        ShowWindow(g_frame, SW_MINIMIZE);
+                }
+                itemprops_free(&ip);
+            }
+            return TRUE;
+        }
+    return FALSE;
 }

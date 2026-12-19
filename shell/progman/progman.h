@@ -160,6 +160,12 @@ extern BOOL g_autoarrange, g_minonrun, g_savesettings, g_isshell;
 extern char g_ini[];                    /* "PROGMAN.INI" */
 extern BOOL g_norun, g_noclose, g_nosave, g_nofilemenu;    /* [Restrictions] */
 extern BOOL g_newdriver;                /* the display driver changed (main.c) */
+BOOL group_hotkey(WORD hk, BOOL act);   /* an item's shortcut key (group.c) */
+#define HK_MAX 256                      /* shortcut keys the hook knows */
+extern BOOL g_hkdirty;                  /* g_hktab to be made again */
+extern WORD g_hktab[HK_MAX];
+extern int g_hkn;
+void group_hotkeys_rebuild(void);
 extern UINT g_editlevel;
 extern BOOL g_stock_limits;             /* [w16] ProgmanUnlimited=0 */
 

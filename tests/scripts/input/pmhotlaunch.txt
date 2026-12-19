@@ -1,0 +1,46 @@
+; Program Manager's item shortcut keys at work (real keys): Main's last
+; item (Read Me: Write, which runs more than once) given Ctrl+Alt+R in
+; Properties, then the key pressed from Program Manager; again with Write
+; active (a second Write?); from Program Manager after Alt+Tab (switch or
+; start?); then with File Manager (started from Program Manager) active
+sleep 2
+key Down
+sleep 0.5
+key Right
+sleep 0.5
+key Right
+sleep 0.7
+key alt+f
+sleep 0.7
+key p
+sleep 2
+key alt+s
+sleep 0.7
+key r
+sleep 1.2
+shot 01-field
+key Return
+sleep 2
+shot 02-set
+key ctrl+alt+r
+sleep 5
+shot 03-pressed
+key ctrl+alt+r
+sleep 4
+shot 04-again
+key alt+Tab
+sleep 2
+shot 05-alttab
+key ctrl+alt+r
+sleep 4
+shot 06-from-pm
+key alt+Tab
+sleep 2
+key Home
+sleep 0.7
+key Return
+sleep 5
+shot 07-winfile
+key ctrl+alt+r
+sleep 4
+shot 08-from-winfile
