@@ -6,5 +6,14 @@ option heapsize=2k
 option modname=CPWIN386
 option description 'w16 386 Enhanced applet'
 library windows.lib
+# the exports and ordinals of Windows 3.1's CPWIN386.CPL (its NE name
+# tables): the dialog procedures and the arrow control's window procedure
+# by its names
 export CPLAPPLET.1
-export WEP resident
+export WIN386DLG.2=ENHPROC
+export SETUPSWAPFILE.3
+export PAGINGDLG.4=VMEMPROC
+export RESTARTDLG.5=VMRESTARTPROC
+export SETUPGETCURSETTING.6
+export WEP.7 resident
+export ARROWCONTROLPROC.24=ARROWPROC

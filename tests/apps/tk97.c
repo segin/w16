@@ -13,6 +13,8 @@
  *                        bytes the callee took off the stack beyond its
  *                        return address, and the argument selector's
  *                        base, limit and rights before and after
+ * [TK97] module= and file= probe another library alike (default W32SYS,
+ * W32SYS.DLL).
  * Values only, through KERNEL's own calls and LAR/LSL; nothing of Win32s's
  * code is looked at.
  */
@@ -173,10 +175,17 @@ int __cdecl __far tmain(void)
     int i;
     char calls[64], *p;
     lf = _lcreat("C:\\TK97.LOG", 0);
-    h = GetModuleHandle("W32SYS");
-    if (!h) {
-        HINSTANCE l = LoadLibrary("W32SYS.DLL");
-        h = (UINT)l >= 32 ? GetModuleHandle("W32SYS") : NULL;
+    {
+        /* [TK97] module= the module (default W32SYS), file= its file
+           (default W32SYS.DLL): another library's exports probed alike */
+        char mod[32], file[80];
+        GetProfileString("TK97", "module", "W32SYS", mod, sizeof mod);
+        GetProfileString("TK97", "file", "W32SYS.DLL", file, sizeof file);
+        h = GetModuleHandle(mod);
+        if (!h) {
+            HINSTANCE l = LoadLibrary(file);
+            h = (UINT)l >= 32 ? GetModuleHandle(mod) : NULL;
+        }
     }
     put("w32sys ");
     hex((WORD)h, 4);

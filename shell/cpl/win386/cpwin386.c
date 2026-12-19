@@ -715,3 +715,36 @@ int FAR PASCAL __loadds WEP(int exit)
     arrow_unregister(g_hinst);
     return 1;
 }
+
+/*
+ * SetupSwapFile (ordinal 3) and SetupGetCurSetting (6): the exports Windows
+ * 3.1's CPWIN386.CPL has for its SETUP.EXE. Observed with it on Windows 3.1
+ * in 386 Enhanced mode (probe TK97, [TK97] module=CPWIN386 ptr=1: a far
+ * pointer to a buffer of CCh bytes as the last argument, the others 0):
+ * SetupGetCurSetting takes the far pointer (4 bytes) and answers 0, having
+ * written 7 bytes there: a dword (03064000h there), a word (1) and the
+ * drive letter ('C') - the current swap file, its type 1 temporary;
+ * SetupSwapFile takes 10 bytes and answers 0, having written a dword
+ * (01729E00h), a word (2) and a word (0) at the pointer's offset 4 and
+ * a drive letter at 13.
+ * w16 answers 0 with the same bytes taken off the stack and writes
+ * nothing: UNVERIFIED what the fields are (the dwords' units), what the
+ * other arguments are, and what SetupSwapFile does with them.
+ */
+
+/** @brief SetupGetCurSetting: 0 back (UNVERIFIED: the record Windows
+ *  3.1's fills, above). @param rec the caller's record @return 0 */
+int FAR PASCAL __loadds SetupGetCurSetting(void FAR *rec)
+{
+    (void)rec;
+    return 0;
+}
+
+/** @brief SetupSwapFile: 0 back (UNVERIFIED: what Windows 3.1's does,
+ *  above). @param a1 @param a2 @param a3 its first three words
+ *  @param rec its far pointer @return 0 */
+int FAR PASCAL __loadds SetupSwapFile(WORD a1, WORD a2, WORD a3, void FAR *rec)
+{
+    (void)a1; (void)a2; (void)a3; (void)rec;
+    return 0;
+}

@@ -35,9 +35,10 @@
 #define IDS_VM_RECSIZE      19
 
 /* dialogs (w16's numbering) */
-#define DLG_ENH386          1
-#define DLG_VMEM            2
-#define DLG_VMRESTART       3
+/* (the dialogs' resource IDs Windows 3.1's CPWIN386.CPL has) */
+#define DLG_ENH386          1024
+#define DLG_VMEM            500
+#define DLG_VMRESTART       560
 
 #define IDC_HELP            0x77
 /* 386 Enhanced (IDs as 3.1's dialog reports them) */
