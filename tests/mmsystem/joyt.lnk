@@ -1,0 +1,10 @@
+# JOYT.DRV (tests/mmsystem/joyt.c), the MMSYSTEM probe's test joystick
+# driver: DriverProc, and JoytDump for the probe
+@tests/apps/dll.lnk
+option modname=JOYT
+option description 'joystick: w16 test joystick driver'
+segment type code fixed preload
+segment type data fixed preload
+export WEP.6 resident
+export DRIVERPROC.2 resident
+export JOYTDUMP.10

@@ -4596,7 +4596,7 @@ $(W16SYS)/TOOLHELP.DLL: $(DOS)/TOOLHELP.DLL
 # time), every entry loads its DS ----
 MMCFLAGS := -q -bt=windows -ml -zu -2 -s -zl -ox -wx -we -nt=MM_TEXT -i=$(WATCOM)/h -i=$(WATCOM)/h/win
 MMOBJS   := $(B)/mmsystem/mmfix.o $(B)/mmsystem/core.o $(B)/mmsystem/mmio.o $(B)/mmsystem/dev.o \
-            $(B)/mmsystem/snd.o $(B)/mmsystem/mci.o $(B)/mmsystem/stubs.o $(B)/gdi/i4.o
+            $(B)/mmsystem/snd.o $(B)/mmsystem/mci.o $(B)/mmsystem/joy.o $(B)/mmsystem/stubs.o $(B)/gdi/i4.o
 mmsystem: $(DOS)/MMSYSTEM.DLL $(DOS)/MMTASK.TSK
 dos: $(DOS)/MMSYSTEM.DLL $(DOS)/MMTASK.TSK
 .PHONY: mmsystem
@@ -4770,6 +4770,16 @@ $(DOS)/MDS%.DRV: $(MDSOBJS) tests/apps/dll.lnk tests/mmsystem/mds.lnk tests/mmsy
 	v=$$(echo $* | cut -c1 | tr A-Z a-z); \
 	$(WLINK) @tests/mmsystem/mds$$v.lnk option modname=MDS$* name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/mmsystem/tests/mds$*.map file { $(MDSOBJS) }
+# JOYT.DRV, the device probe's test joystick driver (tests/mmsystem/joyt.c)
+mmprobes: $(DOS)/JOYT.DRV
+$(B)/mmsystem/tests/joyt.o: tests/mmsystem/joyt.c
+	@mkdir -p $(@D)
+	$(WCC) $(TCFLAGS) -zu -fo=$@ $<
+JOYTOBJS := $(B)/tests/dllstart.o $(B)/mmsystem/tests/joyt.o
+$(DOS)/JOYT.DRV: $(JOYTOBJS) tests/apps/dll.lnk tests/mmsystem/joyt.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/mmsystem/joyt.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/mmsystem/tests/joyt.map file { $(JOYTOBJS) }
 # MCT.DRV, the MCI probe's test MCI driver (tests/mmsystem/mct.c), with
 # its command table (mct.rc)
 mmprobes: $(DOS)/MCT.DRV

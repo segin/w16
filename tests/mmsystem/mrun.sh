@@ -196,6 +196,11 @@ if [ -n "${MRUN_INI:-}" ]; then
 $MRUN_INI
 EOF
 fi
+# MRUN_FILES="HOST=C-PATH ...": more files into the scratch drive (e.g.
+# a test joystick driver: build/dos/JOYT.DRV=WINDOWS/SYSTEM/JOYT.DRV)
+for f in ${MRUN_FILES:-}; do
+    set -- "$@" -f "$f"
+done
 [ -n "${MRUN_X:-}" ] && [ "$snd" != sb16 ] && [ "$snd" != sb16w ] && set -- "$@" -p 386
 set -- "$@" -c "${MRUN_PRE:+$MRUN_PRE
 }WIN $mode"

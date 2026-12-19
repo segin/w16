@@ -99,11 +99,35 @@ static const char *hs(WORD v)
 }
 
 /* the drivers' records, the callbacks and the messages since the last */
+/** @brief JOYT.DRV's records (tests/mmsystem/joyt.c), when it is the
+ *  joystick driver: what MMSYSTEM sent it since the last step */
+static void joyt_flush(void)
+{
+    static WORD (FAR PASCAL *dump)(LPSTR, WORD);
+    static HGLOBAL g;
+    LPSTR b;
+    HMODULE h = GetModuleHandle("JOYT");
+    if (!h)
+        return;
+    if (!dump)
+        dump = (WORD (FAR PASCAL *)(LPSTR, WORD))GetProcAddress(h, "JOYTDUMP");
+    if (!g)
+        g = GlobalAlloc(GMEM_MOVEABLE, 16000);
+    if (!dump || !g)
+        return;
+    b = GlobalLock(g);
+    dump(b, 16000);
+    if (*b)
+        put(b, lstrlen(b));
+    GlobalUnlock(g);
+}
+
 static void flush(void)
 {
     MSG m;
     if (mldump)
         mldump("C:\\MMP.LOG");
+    joyt_flush();
     while (cbmark < dev_st->nrec && cbmark < MMC_NREC) {
         struct mmcrec FAR *r = &dev_st->rec[cbmark];
         lg("  cb h %s msg %04X user %04X%04X dw1 %s dw2 %04X%04X%s", (LPSTR)hs(r->w[21]),
@@ -1214,6 +1238,40 @@ static void sec_aux(void)
 }
 
 /* ---- y: joystick ---- */
+
+/**
+ * @brief ms milliseconds of a capture: the task's timer messages
+ *        dispatched (MMSYSTEM polls the joystick from a task timer), the
+ *        joystick messages that come logged (the first 12, then a count)
+ * @param ms how long
+ */
+static void joy_pump(DWORD ms)
+{
+    DWORD t;
+    MSG m;
+    int n = 0;
+    for (t = GetTickCount(); GetTickCount() - t < ms;) {
+        if (!PeekMessage(&m, 0, 0, 0, PM_REMOVE)) {
+            Yield();
+            continue;
+        }
+        if (m.message == WM_TIMER) {
+            DispatchMessage(&m);
+        } else if (m.message >= 0x3A0 && m.message <= 0x3B9) {
+            if (n++ < 12)
+                lg("  joy message %04X to %s wParam %04X lParam %08lX", m.message,
+                   (LPSTR)(m.hwnd == dev_hwnd ? "the window" : "another"), m.wParam, m.lParam);
+        } else
+            DispatchMessage(&m);
+    }
+    if (n > 12)
+        lg("  joy messages: %d", n);
+}
+
+/* MMSYSTEM.109, not in the SDK's headers: the joystick and six pointers
+   to the calibration values (MMP's pops: 26 bytes of arguments) */
+UINT FAR PASCAL joySetCalibration(UINT id, UINT FAR *xbase, UINT FAR *xdelta, UINT FAR *ybase,
+                                  UINT FAR *ydelta, UINT FAR *zbase, UINT FAR *zdelta);
 static void sec_joy(void)
 {
     JOYINFO ji;
@@ -1242,6 +1300,50 @@ static void sec_joy(void)
     lg("joySetCapture(NULL window) = %u", joySetCapture(0, 0, 100, FALSE));
     lg("joySetCapture(bad window) = %u", joySetCapture((HWND)0x1234, 0, 100, FALSE));
     flush();
+    for (k = 0; k < 3; k++) {
+        /* the capabilities, as a joystick driver gives them (JOYT.DRV) */
+        JOYCAPS jc;
+        fill(&jc, sizeof jc, 0xEE);
+        r = joyGetDevCaps(k, &jc, sizeof jc);
+        lg("joyGetDevCaps(%u) = %u: %04X %04X \"%s\" x %u-%u y %u-%u z %u-%u buttons %u period %u-%u", k, r,
+           jc.wMid, jc.wPid, (LPSTR)(r ? "" : jc.szPname), jc.wXmin, jc.wXmax, jc.wYmin, jc.wYmax,
+           jc.wZmin, jc.wZmax, jc.wNumButtons, jc.wPeriodMin, jc.wPeriodMax);
+        r = joyGetDevCaps(k, &jc, 10);
+        lg("joyGetDevCaps(%u, size 10) = %u", k, r);
+        flush();
+    }
+    {
+        /* a capture of joystick 1 for a second at 50 ms, changes only,
+           then of joystick 2 with every period: the messages that come */
+        r = joySetThreshold(0, 0);
+        lg("joySetThreshold(0, 0) = %u", r);
+        r = joySetCapture(dev_hwnd, 0, 50, TRUE);
+        lg("joySetCapture(0, 50 ms, changed) = %u", r);
+        r = joySetCapture(dev_hwnd, 0, 50, TRUE);
+        lg("joySetCapture(0) again = %u", r);
+        joy_pump(1000);
+        r = joyReleaseCapture(0);
+        lg("joyReleaseCapture(0) = %u", r);
+        flush();
+        r = joySetCapture(dev_hwnd, 1, 50, FALSE);
+        lg("joySetCapture(1, 50 ms, every period) = %u", r);
+        joy_pump(400);
+        r = joyReleaseCapture(1);
+        lg("joyReleaseCapture(1) = %u", r);
+        flush();
+    }
+    {
+        /* calibration: the values set and the ones given back */
+        UINT v[6] = { 100, 200, 300, 400, 500, 600 };
+        r = joySetCalibration(0, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]);
+        lg("joySetCalibration(0) = %u: %u %u %u %u %u %u", r, v[0], v[1], v[2], v[3], v[4], v[5]);
+        flush();
+        fill(&ji, sizeof ji, 0xEE);
+        r = joyGetPos(0, &ji);
+        lg("joyGetPos(0) after calibration = %u, %04X %04X %04X %04X", r, ji.wXpos, ji.wYpos, ji.wZpos,
+           ji.wButtons);
+        flush();
+    }
 }
 
 /* ---- x: sndPlaySound ---- */

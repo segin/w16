@@ -33,6 +33,7 @@ typedef WORD MMRESULT;
 #define TIMERR_NOCANDO          97
 #define TIMERR_STRUCT           129
 #define JOYERR_PARMS            165
+void joy_load(void);                    /* joy.c: the joystick driver opened */
 #define MCIERR_BASE             256
 #define MMIOERR_BASE            256
 

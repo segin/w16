@@ -20,7 +20,6 @@
 BOOL MMAPI SNDPLAYSOUND(LPCSTR name, UINT flags);    /* snd.c */
 
 HINSTANCE __cdecl mm_hinst;               /* set by mm_libentry (mmfix.asm) */
-static HDRVR joydrv;
 
 int __cdecl __far mm_init(void)
 {
@@ -51,7 +50,7 @@ static void load(void)
         } else
             CloseDriver(h, 0, 0);
     }
-    joydrv = OpenDriver("joystick", NULL, 0);
+    joy_load();                         /* the joystick driver (joy.c) */
 }
 
 LRESULT MMAPI MMDRIVERPROC(DWORD id, HDRVR h, UINT msg, LPARAM l1, LPARAM l2)
