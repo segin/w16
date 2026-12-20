@@ -1,0 +1,127 @@
+# waveaudio 1: MCIWAVE's answers through MCI strings: a file opened, its
+# capabilities, information, status in each time format, seeking, playing
+# parts with wait and notify, pause and resume, stop, set, and errors
+: devcaps and info of the device alone
+s open waveaudio alias w
+s capability w can play
+s capability w can record
+s capability w can save
+s capability w can eject
+s capability w compound device
+s capability w device type
+s capability w has audio
+s capability w has video
+s capability w uses files
+s capability w inputs
+s capability w outputs
+s info w product
+s info w input
+s info w output
+s info w file
+s status w mode
+s status w ready
+s status w length
+s status w position
+s status w time format
+s status w input
+s status w output
+s status w format tag
+s status w channels
+s status w samplespersec
+s status w bytespersec
+s status w alignment
+s status w bitspersample
+s status w level
+s status w media present
+s status w number of tracks
+s status w current track
+s play w
+s close w
+: a file
+s open c:\windows\chimes.wav alias c
+s info c file
+s status c mode
+s status c length
+s status c position
+s status c time format
+s status c format tag
+s status c channels
+s status c samplespersec
+s status c bytespersec
+s status c alignment
+s status c bitspersample
+s status c media present
+s status c number of tracks
+s status c length track 1
+s status c position track 1
+s status c start position
+s set c time format bytes
+s status c time format
+s status c length
+s set c time format samples
+s status c time format
+s status c length
+s set c time format milliseconds
+s set c time format ms
+s status c time format
+s set c time format frames
+s set c time format smpte 30
+s seek c to 500
+s status c position
+s seek c to end
+s status c position
+s seek c to start
+s status c position
+s seek c to 999999
+s seek c to 1000 to 2000
+: playing
+s play c from 0 to 300 wait
+s status c position
+s status c mode
+s play c from 200 to 100
+s play c from 999999
+s play c from 0 notify
+s status c mode
+s pause c
+s status c mode
+s resume c
+s status c mode
+s stop c
+s status c mode
+s play c notify
+w 3000
+s status c mode
+s status c position
+: set
+s set c channels 2
+s set c format tag pcm
+s set c samplespersec 22050
+s set c audio all off
+s set c door open
+s set c input 0
+s set c output 0
+s status c output
+s set c output 7
+s set c any input
+s set c any output
+s status c output
+s close c
+: notify and close
+s open c:\windows\chimes.wav alias d
+s play d notify
+w 100
+s close d
+w 300
+s open c:\windows\chimes.wav alias d
+s play d notify
+w 100
+s play d from 0 to 100 notify
+w 1000
+s close d
+: errors
+s open c:\nosuch.wav alias e
+s open c:\windows\win.ini type waveaudio alias e
+s close e
+s open waveaudio!c:\windows\chimes.wav alias f
+s status f length
+s close f

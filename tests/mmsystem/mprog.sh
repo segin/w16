@@ -10,6 +10,9 @@
 #   midimap   Control Panel's MIDI Mapper applet (MIDIMAP.DRV)
 #   mplayer   Media Player (layer 4, MCI): its Device menu, CHIMES.WAV
 #             opened (MCIWAVE.DRV) and played, CANYON.MID opened (MCISEQ)
+#   srec      Sound Recorder in more detail (shell/soundrec): its menus,
+#             About, an effect, Open, a play
+# MPROG_OURS=1: w16's SOUNDREC.EXE (build/dos) in place of 3.1's.
 #   usage: tests/mmsystem/mprog.sh OUTDIR ms|w16 PROG [-e REFDIR]
 # -e REFDIR: the Microsoft run's directory (the w16 run waits for the same
 # screens). OUTDIR gets the shots (0*.png).
@@ -31,10 +34,10 @@ for f in SNDBLST2 MSADLIB; do
 done
 cp "$root/.tools/ref/win31/cdrive/WINDOWS/WIN.INI" "$tmp/WIN.INI"
 case $prog in
-soundrec) run='C:\WINDOWS\DING.WAV' ;;     # run= starts the program each word names: the file opens Sound Recorder
+soundrec|srec) run='C:\WINDOWS\DING.WAV' ;;    # run= starts the program each word names: the file opens Sound Recorder
 sound|midimap) run=CONTROL.EXE ;;
 mplayer) run=MPLAYER.EXE ;;
-*) echo "PROG: soundrec, sound, midimap or mplayer" >&2; exit 2 ;;
+*) echo "PROG: soundrec, srec, sound, midimap or mplayer" >&2; exit 2 ;;
 esac
 python3 "$root/tests/scripts/iniset.py" "$tmp/WIN.INI" "windows:run=$run" \
     'windows:CursorBlinkRate=65535'
@@ -49,6 +52,7 @@ else
         -i 'drivers:wave=sndblst2.drv' -i 'drivers:midi=sndblst2.drv' \
         -i 'sndblst.drv:port=220' -i 'sndblst.drv:int=5'
 fi
+[ -n "${MPROG_OURS:-}" ] && set -- "$@" -f "$root/build/dos/SOUNDREC.EXE=WINDOWS/SOUNDREC.EXE"
 [ "$mm" = w16 ] && set -- "$@" -f "$root/build/dos/MMSYSTEM.DLL=WINDOWS/SYSTEM/MMSYSTEM.DLL" \
     -f "$root/build/dos/MMTASK.TSK=WINDOWS/SYSTEM/MMTASK.TSK"
 export DROPIN_CONF='[sblaster]

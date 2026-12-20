@@ -43,6 +43,8 @@
 # QuickTime for Windows installed by its own installer, as tests/qtplay.sh
 # does), so that MCIQTW.DRV can be reached through MCI.
 # MRUN_INI: more -i settings for tests/dropin.sh, one per line.
+# MRUN_MCIW16="MCIWAVE MCISEQ": with MRUN_MCISHIM, w16's MCI drivers
+# (build/dos) behind the logging drivers instead of Windows 3.1's.
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only: never the user's desktop
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -169,7 +171,11 @@ if [ -n "${MRUN_MCI:-}" ]; then
     case $shimargs in *MMSYSLOG*) ;; *) shimargs="$shimargs -f $dos/MMSYSLOG.DLL=WINDOWS/SYSTEM/MMSYSLOG.DLL" ;; esac
     if [ -n "${MRUN_MCISHIM:-}" ]; then
         for f in MCIWAVE MCISEQ; do
-            cp "$root/.tools/ref/win31/cdrive/WINDOWS/SYSTEM/$f.DRV" "$out/drv/"
+            # MRUN_MCIW16: w16's drivers (build/dos) in place of these
+            case " ${MRUN_MCIW16:-} " in
+            *" $f "*) cp "$dos/$f.DRV" "$out/drv/" ;;
+            *) cp "$root/.tools/ref/win31/cdrive/WINDOWS/SYSTEM/$f.DRV" "$out/drv/" ;;
+            esac
             python3 -I "$root/tools/nerename.py" "$out/drv/$f.DRV" --import MMSYSTEM=MMSYSLOG > /dev/null
             shimargs="$shimargs -f $out/drv/$f.DRV=WINDOWS/SYSTEM/$f.DRV"
         done

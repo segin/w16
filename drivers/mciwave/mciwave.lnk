@@ -1,0 +1,31 @@
+# wlink directives for w16's MCIWAVE.DRV (drivers/mciwave/). Objects,
+# resources and the output name come from the Makefile. WEP and
+# DriverProc with the ordinals Windows 3.1's MCIWAVE.DRV gives them (its
+# NE tables: WEP 1, DRIVERPROC 2); the task and the dialog procedure
+# exported for MMTASK and USER.
+format windows dll
+option modname=MCIWAVE
+option description 'mci:[MCI] Sound'
+option start=libentry
+option quiet
+option map
+option heapsize=1024
+option alignment=16
+segment type code moveable discardable
+segment type data moveable preload
+library windows.lib
+library mmsystem.lib
+export WEP.1 resident
+export DRIVERPROC.2 resident
+export MW_TASK.3
+export MW_CFGPROC.4
+import MCILOADCOMMANDRESOURCE MMSYSTEM.705
+import MCISETDRIVERDATA MMSYSTEM.707
+import MCIGETDRIVERDATA MMSYSTEM.708
+import MCIDRIVERYIELD MMSYSTEM.710
+import MCIDRIVERNOTIFY MMSYSTEM.711
+import MCIFREECOMMANDRESOURCE MMSYSTEM.713
+import MMTASKCREATE MMSYSTEM.900
+import MMTASKBLOCK MMSYSTEM.902
+import MMTASKSIGNAL MMSYSTEM.903
+import MMTASKYIELD MMSYSTEM.905

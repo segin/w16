@@ -77,6 +77,9 @@ drivers/system/         =build/dos/SYSTEM.DRV sysdrv* sysboot sysclock sysprobe
 drivers/sound/          =build/dos/MMSOUND.DRV sound*
 drivers/timer/          timer mmsystem quicktime
 drivers/sb16/           =build/dos/SB16.DRV sb16 quicktime
+drivers/mciwave/        mcidrv
+drivers/mciseq/         mcidrv
+shell/soundrec/         soundrec
 drivers/grabber/        alttabdos woados vgawoados win386dos win386dosw svgados qemubox
 drivers/pscript/        -       # (no boot-test case prints yet)
 

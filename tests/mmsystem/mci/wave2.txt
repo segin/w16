@@ -1,0 +1,88 @@
+# waveaudio 2: MCIWAVE's recording, editing and saving: a new element,
+# the recording format set, record with to and overwrite/insert, delete,
+# save, the saved file opened again; cue; status level while recording
+: a new element
+s open new type waveaudio alias n
+s status n length
+s status n format tag
+s status n channels
+s status n samplespersec
+s status n bitspersample
+s status n bytespersec
+s status n alignment
+s info n file
+s set n time format samples
+s set n format tag pcm channels 1 samplespersec 11025 bitspersample 8 alignment 1 bytespersec 11025
+s status n samplespersec
+s record n to 2205 wait
+s status n length
+s status n position
+s status n mode
+s set n time format ms
+s status n length
+s record n from 100 to 300 overwrite wait
+s status n length
+s record n from 100 to 300 insert wait
+s status n length
+s record n to 100 wait
+s status n length
+s delete n from 0 to 50
+s status n length
+s delete n from 400
+s status n length
+s delete n
+s status n length
+s delete n from 900 to 100
+s record n to 400 wait
+s status n length
+s cue n input
+s cue n output
+s status n mode
+s record n notify
+w 300
+s status n level
+s status n mode
+s stop n
+s status n length
+s save n c:\new1.wav wait
+s info n file
+s status n length
+s close n
+: the saved file
+s open c:\new1.wav alias o
+s status o length
+s status o samplespersec
+s status o channels
+s status o bitspersample
+s play o wait
+s close o
+: 16-bit stereo
+s open new type waveaudio alias s
+s set s format tag pcm channels 2 samplespersec 22050 bitspersample 16
+s status s alignment
+s status s bytespersec
+s set s alignment 4 bytespersec 88200
+s status s alignment
+s set s time format bytes
+s record s to 8820 wait
+s status s length
+s save s c:\new2.wav
+s close s
+s open c:\new2.wav alias t
+s status t channels
+s status t bitspersample
+s status t length
+s close t
+: save of a file element
+s open c:\windows\chimes.wav alias c
+s save c c:\chcopy.wav wait
+s close c
+s open c:\chcopy.wav alias c2
+s status c2 length
+s close c2
+: open with buffer
+s open c:\windows\chimes.wav alias b buffer 2
+s play b wait
+s close b
+s open c:\windows\chimes.wav alias b buffer 20
+s close b

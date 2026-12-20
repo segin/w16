@@ -18,7 +18,10 @@ follows from the order of the items: after dwCallback, each item that
 takes a value takes the next DWORD (a rectangle two), the return value
 first.
 
-usage: mkmcitab.py OUT.rc
+usage: mkmcitab.py OUT.rc [TABLE=NAME ...]
+With TABLE=NAME arguments only those tables are written, each under the
+resource name NAME: a driver's own table (MCIWAVE.DRV's "mciwave" is the
+WAVEAUDIO one).
 """
 import sys
 
@@ -219,8 +222,12 @@ def emit(out, name, cmds):
 
 def main():
     out = ['/* written by tools/mkmcitab.py: w16\'s MCI command tables */', '']
+    pick = dict(a.split('=', 1) for a in sys.argv[2:])
     for name, cmds in TABLES:
-        emit(out, name, cmds)
+        if not pick:
+            emit(out, name, cmds)
+        elif name in pick:
+            emit(out, pick[name], cmds)
     open(sys.argv[1], 'w').write('\n'.join(out))
 
 

@@ -1,0 +1,29 @@
+# wlink directives for w16's MCISEQ.DRV (drivers/mciseq/). Objects,
+# resources and the output name come from the Makefile. WEP and
+# DriverProc with the ordinals Windows 3.1's MCISEQ.DRV gives them (its NE
+# tables: WEP 1, DRIVERPROC 2); the task exported for MMTASK. The timer
+# callback's segment (MS_FIX) is fixed: it runs at interrupt time.
+format windows dll
+option modname=MCISEQ
+option description 'mci:[MCI] MIDI Sequencer'
+option start=libentry
+option quiet
+option map
+option heapsize=1024
+option alignment=16
+segment type code moveable discardable
+segment type data moveable preload
+segment MS_FIX fixed preload
+library windows.lib
+library mmsystem.lib
+export WEP.1 resident
+export DRIVERPROC.2 resident
+export MS_TASK.3
+import MCISETDRIVERDATA MMSYSTEM.707
+import MCIGETDRIVERDATA MMSYSTEM.708
+import MCIDRIVERYIELD MMSYSTEM.710
+import MCIDRIVERNOTIFY MMSYSTEM.711
+import MMTASKCREATE MMSYSTEM.900
+import MMTASKBLOCK MMSYSTEM.902
+import MMTASKSIGNAL MMSYSTEM.903
+import MMTASKYIELD MMSYSTEM.905

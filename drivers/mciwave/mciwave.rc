@@ -1,0 +1,27 @@
+/*
+ * mciwave.rc - w16's MCIWAVE.DRV resources: its command table (written by
+ * tools/mkmcitab.py: the waveaudio commands), the product name, the
+ * Configure dialog, the version.
+ */
+#include <windows.h>
+
+#include "mwtab.rc"
+
+STRINGTABLE
+BEGIN
+    0, "Sound"
+END
+
+1 DIALOG 40, 40, 160, 66
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Wave Audio Setup"
+FONT 8, "Helv"
+BEGIN
+    LTEXT "&Seconds of audio to buffer (2 to 9):", -1, 8, 10, 120, 10
+    EDITTEXT 100, 130, 8, 20, 12, WS_TABSTOP
+    DEFPUSHBUTTON "OK", IDOK, 30, 44, 44, 14, WS_TABSTOP
+    PUSHBUTTON "Cancel", IDCANCEL, 86, 44, 44, 14, WS_TABSTOP
+END
+
+
+1 16 MOVEABLE PURE "mwver.bin"

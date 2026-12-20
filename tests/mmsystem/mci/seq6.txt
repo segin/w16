@@ -1,0 +1,209 @@
+# sequencer 6 (an exploration): Windows 3.1's tick-to-time conversion
+# with a tempo change every tick (mkmidi.py's V1, V2) and every 10 ticks
+# (V3): each song pointer sought and read in milliseconds
+: V1.MID
+s open c:\V1.MID alias m
+s set m port none
+s status m length
+s set m time format ms
+s status m length
+s set m time format song pointer
+s seek m to 0
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 1
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 2
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 3
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 4
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 5
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 6
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 7
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 8
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 9
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 10
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 11
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 12
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 13
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 14
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 15
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 16
+w 150
+s set m time format ms
+s status m position
+s close m
+: V2.MID
+s open c:\V2.MID alias m
+s set m port none
+s status m length
+s set m time format ms
+s status m length
+s set m time format song pointer
+s seek m to 0
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 1
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 2
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 3
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 4
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 5
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 6
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 7
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 8
+w 150
+s set m time format ms
+s status m position
+s close m
+: V3.MID
+s open c:\V3.MID alias m
+s set m port none
+s status m length
+s set m time format ms
+s status m length
+s set m time format song pointer
+s seek m to 0
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 1
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 2
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 3
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 4
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 5
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 6
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 7
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 8
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 9
+w 150
+s set m time format ms
+s status m position
+s set m time format song pointer
+s seek m to 10
+w 150
+s set m time format ms
+s status m position
+s close m

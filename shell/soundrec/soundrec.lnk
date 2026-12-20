@@ -1,0 +1,15 @@
+# wlink directives for SOUNDREC.EXE (shell/soundrec/; objects and output
+# come from the Makefile). The window, dialog, hook and OLE procedures
+# exported by name, as 3.1's are.
+format windows
+option modname=SOUNDREC
+option quiet
+option start=start
+option stack=8k
+option heapsize=1k
+option description 'w16 Sound Recorder'
+library windows.lib
+library shell.lib
+library commdlg.lib
+library mmsystem.lib
+library olesvr.lib

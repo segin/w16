@@ -1,0 +1,48 @@
+; Sound Recorder in detail (tests/mmsystem/mprog.sh srec): DING.WAV opened
+; (WIN.INI run=); its window, each menu, About, Effects > Increase Volume,
+; File > Open's dialog, a play; each screen once it has held still
+click 1
+sleep 0.5
+move 200 200
+sleep 0.5
+settle 30 2
+shot 01-open
+key alt+f
+settle 10 1
+shot 02-file
+key Escape Escape
+key alt+e
+settle 10 1
+shot 03-edit
+key Escape Escape
+key alt+s
+settle 10 1
+shot 04-effects
+key Escape Escape
+key alt+h
+settle 10 1
+shot 05-help
+key Escape Escape
+key alt+h a
+settle 10 2
+shot 06-about
+key Return
+settle 10 1
+key alt+s i
+settle 10 2
+shot 07-louder
+key alt+f o
+settle 10 2
+shot 08-open
+key Escape
+settle 10 1
+key space
+sleep 3
+settle 10 2
+shot 09-played
+key alt+f n
+settle 10 2
+shot 10-new
+key Tab
+settle 10 1
+shot 11-new2

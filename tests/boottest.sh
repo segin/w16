@@ -672,6 +672,16 @@
 #              MIDI Mapper applet, Media Player opening and playing a
 #              .WAV and opening a .MID: every screen 0 pixels off,
 #              tests/mmsystem/mprog.sh)
+#   soundrec   w16's Sound Recorder (shell/soundrec) against Windows 3.1's on
+#              its Sound Blaster driver (tests/mmsystem/mprog.sh srec: DING.WAV,
+#              the menus, About, an effect, Open, a play): every screen within
+#              tests/scripts/srec.baseline (the microphone, the icon)
+#   mcidrv     w16's MCI drivers MCIWAVE.DRV and MCISEQ.DRV against
+#              Windows 3.1's, on Microsoft's MMSYSTEM and Sound Blaster
+#              drivers, behind the logging driver: the MCI scripts
+#              tests/mmsystem/mci/wave1, wave2, seq1, seq2, seq3, seq6, seq7.txt, the
+#              answers, parameter blocks and notifications identical
+#              (tests/mmsystem/mcidrv.sh)
 #   sb16       w16's SB16.DRV (ARCHITECTURE.md 24) in DOSBox-X as a Sound
 #              Blaster 16 (tests/sb16/sbscen.sh): parts dev (MMP's device
 #              sections over it: Microsoft's MMSYSTEM and w16's alike, and
@@ -1473,7 +1483,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers blockdev int13 sse quicktime timer mmsystem sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
+cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -5718,6 +5728,40 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         if [ -n "$part" ]; then partdone "$r"
         elif [ "$r" = ok ]; then echo "ok   bigmem"
         else echo "FAIL bigmem: $r ($out)"; fails=$((fails + 1)); fi ;;
+    soundrec)
+        # w16's Sound Recorder against Windows 3.1's (tests/mmsystem/mprog.sh
+        # srec): every screen within tests/scripts/srec.baseline's pixels
+        # (what w16's own art costs: the record button's microphone, the
+        # icon in About)
+        rm -rf "$out/soundrec-ms" "$out/soundrec-w16"
+        "$root/tests/mmsystem/mprog.sh" "$out/soundrec-ms" ms srec > /dev/null 2>&1 || true
+        MPROG_OURS=1 "$root/tests/mmsystem/mprog.sh" "$out/soundrec-w16" ms srec -e "$out/soundrec-ms" \
+            > /dev/null 2>&1 || true
+        r=ok
+        ls "$out/soundrec-ms"/[0-9]*.png > /dev/null 2>&1 || r="no screens from 3.1's ($out/soundrec-ms)"
+        for f in "$out/soundrec-ms"/[0-9]*.png; do
+            [ "$r" = ok ] || break
+            sn=$(basename "$f" .png)
+            [ -f "$out/soundrec-w16/$sn.png" ] || { r="no $sn"; break; }
+            n=$(magick compare -metric AE "$f" "$out/soundrec-w16/$sn.png" "$out/soundrec-$sn-diff.png" 2>&1 >/dev/null || true)
+            n=${n%% *}; n=${n%%.*}
+            a=$(awk -v k="$sn" '$1 == k { print $2 }' "$root/tests/scripts/srec.baseline")
+            [ -n "$a" ] || a=0
+            [ "$n" -le "$a" ] || { r="$sn: $n pixels off (allowed $a)"; break; }
+        done
+        if [ "$r" = ok ]; then
+            echo "ok   soundrec: w16's Sound Recorder's screens as 3.1's (its own art aside)"
+        else
+            echo "FAIL soundrec: $r ($out/soundrec-w16)"; fails=$((fails + 1))
+        fi ;;
+    mcidrv)
+        # w16's MCIWAVE.DRV and MCISEQ.DRV against Windows 3.1's
+        if "$root/tests/mmsystem/mcidrv.sh" -o "$out/mcidrv" > "$out/mcidrv.txt" 2>&1; then
+            echo "ok   mcidrv: MCIWAVE and MCISEQ answer as Windows 3.1's"
+        else
+            echo "FAIL mcidrv: $(grep -m1 '^FAIL' "$out/mcidrv.txt" || echo 'no result') ($out/mcidrv.txt)"
+            fails=$((fails + 1))
+        fi ;;
     mmsystem)
         # w16's MMSYSTEM.DLL against Microsoft's (ARCHITECTURE.md 23)
         r=ok

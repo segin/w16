@@ -1,0 +1,124 @@
+# sequencer 1: MCISEQ's answers through MCI strings: the device alone, a
+# MIDI file's capabilities, information and status, time formats,
+# seeking, playing parts with wait and notify, pause, resume, stop, set
+# (tempo, port, sync, offset) and errors (positions after a seek: seq2,
+# which waits for 3.1's seek to end)
+: the device alone
+s open sequencer alias q
+s capability q can play
+s capability q can record
+s capability q can save
+s capability q can eject
+s capability q compound device
+s capability q device type
+s capability q has audio
+s capability q has video
+s capability q uses files
+s info q product
+s info q file
+s status q mode
+s status q length
+s status q tempo
+s status q port
+s play q
+s close q
+: a file
+s open c:\windows\canyon.mid alias c
+s info c product
+s info c file
+s status c mode
+s status c ready
+s status c media present
+s status c length
+s status c position
+s status c start position
+s status c number of tracks
+s status c current track
+s status c length track 1
+s status c time format
+s status c tempo
+s status c port
+s status c slave
+s status c master
+s status c offset
+s status c division type
+s set c time format song pointer
+s status c time format
+s status c length
+s status c position
+s set c time format smpte 30
+s status c time format
+s status c length
+s set c time format smpte 25
+s status c length
+s set c time format smpte 24
+s status c length
+s set c time format smpte 30 drop
+s status c length
+s set c time format bytes
+s set c time format ms
+s status c length
+s seek c to 5000
+s seek c to end
+s seek c to start
+s seek c to 99999999
+: playing
+s play c from 0 to 500 wait
+s status c position
+s status c mode
+s play c from 600 to 500
+s play c from 0 notify
+w 500
+s status c mode
+s pause c
+s status c mode
+s status c position
+s resume c
+s status c mode
+w 300
+s stop c
+s status c mode
+s play c from 1000 to 1500 notify
+w 1500
+s status c mode
+s status c position
+: set
+s set c tempo 240
+s status c tempo
+s set c tempo 0
+s status c tempo
+s set c port none
+s status c port
+s play c from 0 to 300 wait
+s set c port mapper
+s status c port
+s set c port 0
+s status c port
+s set c port 9
+s status c port
+s set c slave none
+s status c slave
+s set c slave file
+s set c slave midi
+s set c master midi
+s status c master
+s set c master none
+s set c offset 100
+s status c offset
+s set c audio all off
+s set c door open
+s record c
+s save c c:\x.mid
+s close c
+: notify and close
+s open c:\windows\canyon.mid alias d
+s play d notify
+w 200
+s close d
+w 300
+: errors
+s open c:\nosuch.mid alias e
+s open c:\windows\win.ini type sequencer alias e
+s close e
+s open c:\windows\chimes.wav type sequencer alias e
+s close e

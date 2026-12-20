@@ -14,6 +14,9 @@ is newer. Neither mode needs anything of Microsoft's.
   NOTEPAD.EXE             Notepad
   CLOCK.EXE               Clock
   CALC.EXE                Calculator
+  SOUNDREC.EXE            Sound Recorder: plays, records, edits and
+                          saves sounds (.WAV), and puts sound objects
+                          into OLE documents
   CARDFILE.EXE            Cardfile (its help is CARDFILE.HLP)
   WRITE.EXE               Write (its help is WRITE.HLP)
   CONTROL.EXE             Control Panel
@@ -161,6 +164,15 @@ is newer. Neither mode needs anything of Microsoft's.
                           Mapper, and QuickTime for Windows' MCI driver
                           work)
   SYSTEM\MMTASK.TSK       the multimedia library's helper task
+  SYSTEM\MCIWAVE.DRV      the MCI driver for wave files (.WAV): plays,
+                          records, edits and saves them through the
+                          sound card's wave driver (Media Player, and
+                          programs that play sounds through MCI);
+                          Control Panel's Drivers sets how many seconds
+                          it buffers
+  SYSTEM\MCISEQ.DRV       the MCI driver for MIDI files (.MID, .RMI):
+                          plays them through the MIDI Mapper or a MIDI
+                          device
   SYSTEM\VSBD.386        the Sound Blaster between Windows and DOS
                           programs in 386 Enhanced mode
   SYSTEM\VMTASK.386       the VM Task Manager's device: counts each
@@ -234,8 +246,9 @@ installation, copied into the same places (Windows directory or its
 SYSTEM subdirectory, as there) without overwriting the files above:
 
   Windows directory:      any applications you want
-  SYSTEM:                 the sound and MCI drivers (*.DRV named in
-                          SYSTEM.INI [drivers] and [mci]),
+  SYSTEM:                 other sound and MCI drivers (*.DRV named in
+                          SYSTEM.INI [drivers] and [mci], such as
+                          MCICDA.DRV for audio CDs),
                           if you want them, Microsoft's TrueType fonts
                           (*.FOT, *.TTF, with their WIN.INI [fonts]
                           lines) and the plotter fonts (ROMAN.FON, SCRIPT.FON,

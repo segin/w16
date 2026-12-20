@@ -1,0 +1,14 @@
+# tests/boottest.sh soundrec: pixels each screen of w16's Sound Recorder may
+# differ from 3.1's (tests/mmsystem/mprog.sh srec): the record button's
+# microphone and the About box's icon are w16's own art
+01-open 33
+02-file 33
+03-edit 28
+04-effects 10
+05-help 33
+06-about 557
+07-louder 33
+08-open 33
+09-played 82
+10-new 33
+11-new2 33

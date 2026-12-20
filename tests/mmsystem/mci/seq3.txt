@@ -1,0 +1,172 @@
+# sequencer 3: lengths, positions and the time formats for MIDI files of
+# known contents (tests/mmsystem/mci/mkmidi.py, copied to C:\ by
+# tests/mmsystem/mcidrv.sh): tempo changes, the end of track after the
+# last event, tempo changes within the song, SMPTE division, an RMID form
+: T1.MID
+s open c:\T1.MID alias m
+s status m time format
+s status m length
+s status m division type
+s status m tempo
+s status m offset
+s set m time format ms
+s status m length
+s set m time format song pointer
+s status m length
+s set m time format smpte 25
+s status m length
+s set m time format smpte 30
+s status m length
+s set m time format ms
+s set m port none
+s seek m to 100
+w 300
+s status m position
+s play m from 0 to 150 wait
+s status m position
+s set m offset 0
+s close m
+: T2.MID
+s open c:\T2.MID alias m
+s status m time format
+s status m length
+s status m division type
+s status m tempo
+s status m offset
+s set m time format ms
+s status m length
+s set m time format song pointer
+s status m length
+s set m time format smpte 25
+s status m length
+s set m time format smpte 30
+s status m length
+s set m time format ms
+s set m port none
+s seek m to 100
+w 300
+s status m position
+s play m from 0 to 150 wait
+s status m position
+s set m offset 0
+s close m
+: T3.MID
+s open c:\T3.MID alias m
+s status m time format
+s status m length
+s status m division type
+s status m tempo
+s status m offset
+s set m time format ms
+s status m length
+s set m time format song pointer
+s status m length
+s set m time format smpte 25
+s status m length
+s set m time format smpte 30
+s status m length
+s set m time format ms
+s set m port none
+s seek m to 100
+w 300
+s status m position
+s play m from 0 to 150 wait
+s status m position
+s set m offset 0
+s close m
+: T4.MID
+s open c:\T4.MID alias m
+s status m time format
+s status m length
+s status m division type
+s status m tempo
+s status m offset
+s set m time format ms
+s status m length
+s set m time format song pointer
+s status m length
+s set m time format smpte 25
+s status m length
+s set m time format smpte 30
+s status m length
+s set m time format ms
+s set m port none
+s seek m to 100
+w 300
+s status m position
+s play m from 0 to 150 wait
+s status m position
+s set m offset 0
+s close m
+: T5.RMI
+s open c:\T5.RMI alias m
+s status m time format
+s status m length
+s status m division type
+s status m tempo
+s status m offset
+s set m time format ms
+s status m length
+s set m time format song pointer
+s status m length
+s set m time format smpte 25
+s status m length
+s set m time format smpte 30
+s status m length
+s set m time format ms
+s set m port none
+s seek m to 100
+w 300
+s status m position
+s play m from 0 to 150 wait
+s status m position
+s set m offset 0
+s close m
+: T6.MID
+s open c:\T6.MID alias m
+s status m time format
+s status m length
+s status m division type
+s status m tempo
+s status m offset
+s set m time format ms
+s status m length
+s set m time format song pointer
+s status m length
+s set m time format smpte 25
+s status m length
+s set m time format smpte 30
+s status m length
+s set m time format ms
+s set m port none
+s seek m to 100
+w 300
+s status m position
+s play m from 0 to 150 wait
+s status m position
+s set m offset 0
+s close m
+: T7.MID
+s open c:\T7.MID alias m
+s status m time format
+s status m length
+s status m division type
+s status m tempo
+s status m offset
+s set m time format ms
+s status m length
+s set m time format song pointer
+s status m length
+s set m time format smpte 25
+s status m length
+s set m time format smpte 30
+s status m length
+s set m time format ms
+s set m port none
+s seek m to 100
+w 300
+s status m position
+s play m from 0 to 150 wait
+s status m position
+s set m offset 0
+s close m

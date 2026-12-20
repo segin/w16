@@ -1,0 +1,135 @@
+/*
+ * soundrec.rc - w16 Sound Recorder's resources: the main dialog (3.1's
+ * layout: 180 x 80 dialog units, the controls where 3.1's are), the menu
+ * and accelerators, the strings, the icon (w16's own art, made by
+ * tools/mksricon.py), the version. Texts seen on 3.1's screens are as
+ * there (tests/mmsystem/mprog.sh srec); the others are w16's own words.
+ */
+#include <windows.h>
+#include "soundrec.h"
+
+IDI_SOUNDREC ICON "soundrec.ico"
+
+IDD_SOUNDREC DIALOG 0, 0, 180, 80
+STYLE WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
+CLASS "SoundRec"
+MENU AppMenu
+CAPTION "Sound Recorder"
+FONT 8, "MS Sans Serif"
+BEGIN
+    CONTROL "", ID_STATUSFRAME, "shadowframe", WS_CHILD | WS_VISIBLE, 6, 4, 168, 14
+    CONTROL "", ID_STATUSTXT, "noflickertext", WS_CHILD | WS_VISIBLE | SS_CENTER, 8, 6, 164, 10
+    CONTROL "", ID_POSFRAME, "shadowframe", WS_CHILD | WS_VISIBLE, 6, 22, 40, 23
+    CONTROL "Position:", ID_POSLABEL, "noflickertext", WS_CHILD | WS_VISIBLE | SS_CENTER, 8, 25, 36, 10
+    CONTROL "", ID_CURPOSTXT, "noflickertext", WS_CHILD | WS_VISIBLE | SS_CENTER, 8, 35, 36, 8
+    CONTROL "", ID_WAVEDISPLAY, "wavedisplay", WS_CHILD | WS_VISIBLE, 52, 22, 76, 23
+    CONTROL "", ID_LENFRAME, "shadowframe", WS_CHILD | WS_VISIBLE, 134, 22, 40, 23
+    CONTROL "Length:", ID_LENLABEL, "noflickertext", WS_CHILD | WS_VISIBLE | SS_CENTER, 136, 25, 36, 10
+    CONTROL "", ID_FILELENTXT, "noflickertext", WS_CHILD | WS_VISIBLE | SS_CENTER, 136, 35, 36, 8
+    CONTROL "", ID_CURPOSSB, "SCROLLBAR", WS_CHILD | WS_VISIBLE | WS_TABSTOP | SBS_HORZ, 6, 49, 168, 9
+    CONTROL "", ID_REWINDBTN, "SButton", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 6, 62, 32, 14
+    CONTROL "", ID_FORWARDBTN, "SButton", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 40, 62, 32, 14
+    CONTROL "", ID_PLAYBTN, "SButton", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 74, 62, 32, 14
+    CONTROL "", ID_STOPBTN, "SButton", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 108, 62, 32, 14
+    CONTROL "", ID_RECORDBTN, "SButton", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 142, 62, 32, 14
+END
+
+AppMenu MENU
+BEGIN
+    POPUP "&File"
+    BEGIN
+        MENUITEM "&New", IDM_NEW
+        MENUITEM "&Open...", IDM_OPEN
+        MENUITEM "&Save", IDM_SAVE
+        MENUITEM "Save &As...", IDM_SAVEAS
+        MENUITEM "&Revert...", IDM_REVERT
+        MENUITEM SEPARATOR
+        MENUITEM "E&xit", IDM_EXIT
+    END
+    POPUP "&Edit"
+    BEGIN
+        MENUITEM "&Copy\tCtrl+C", IDM_COPY
+        MENUITEM "&Paste Insert\tCtrl+V", IDM_PASTE_INSERT
+        MENUITEM "Paste Mi&x", IDM_PASTE_MIX
+        MENUITEM SEPARATOR
+        MENUITEM "&Insert File...", IDM_INSERTFILE
+        MENUITEM "&Mix with File...", IDM_MIXWITHFILE
+        MENUITEM SEPARATOR
+        MENUITEM "Delete &Before Current Position", IDM_DELETEBEFORE
+        MENUITEM "Delete &After Current Position", IDM_DELETEAFTER
+    END
+    POPUP "Effect&s"
+    BEGIN
+        MENUITEM "&Increase Volume (by 25%)", IDM_INCREASEVOLUME
+        MENUITEM "&Decrease Volume", IDM_DECREASEVOLUME
+        MENUITEM SEPARATOR
+        MENUITEM "I&ncrease Speed (by 100%)", IDM_INCREASESPEED
+        MENUITEM "D&ecrease Speed", IDM_DECREASESPEED
+        MENUITEM SEPARATOR
+        MENUITEM "&Add Echo", IDM_ADDECHO
+        MENUITEM "&Reverse", IDM_REVERSE
+    END
+    POPUP "&Help"
+    BEGIN
+        MENUITEM "&Contents", IDM_INDEX
+        MENUITEM "&Search for Help on...", IDM_SEARCH
+        MENUITEM "&How to use Help", IDM_HELPONHELP
+        MENUITEM SEPARATOR
+        MENUITEM "&About Sound Recorder...", IDM_ABOUT
+    END
+END
+
+SoundRec ACCELERATORS
+BEGIN
+    "^C", IDM_COPY
+    VK_INSERT, IDM_COPY, VIRTKEY, CONTROL
+    "^V", IDM_PASTE_INSERT
+    VK_INSERT, IDM_PASTE_INSERT, VIRTKEY, SHIFT
+    VK_F1, IDM_INDEX, VIRTKEY
+END
+
+STRINGTABLE
+BEGIN
+    IDS_APPTITLE,    "Sound Recorder"
+    IDS_UNTITLED,    "(Untitled)"
+    IDS_FILTER,      "Sounds (*.wav)#*.wav#All Files (*.*)#*.*#"
+    IDS_HELPFILE,    "SOUNDREC.HLP"
+    IDS_STOPPED,     "Stopped"
+    IDS_PLAYING,     "Playing"
+    IDS_RECORDING,   "Recording -- Maximum Length %d%c%02d Seconds"
+    IDS_PAUSED,      "Paused"
+    IDS_SECFMT,      "%d%c%02d sec."
+    IDS_ERRORWRITE,  "Cannot write the file '%s'. The disk may be full or protected."
+    IDS_OUTOFMEM,    "There is not enough memory for this. Close other programs and try again."
+    IDS_ERRORREAD,   "Cannot open the file '%s'."
+    IDS_NOTWAVE,     "'%s' is not a sound file (RIFF WAVE) Sound Recorder can read."
+    IDS_DEVICEBUSY,  "The sound device is in use by another program. Try again when it is free."
+    IDS_SAVECHANGES, "The file '%s' has been changed. Do you want to save these changes?"
+    IDS_POSITION,    "Position:"
+    IDS_LENGTH,      "Length:"
+    IDS_MONO,        "Mono"
+    IDS_STEREO,      "Stereo"
+    IDS_FMTABOUT,    "%s %d%c%03dkHz, %d-bit"
+    IDS_NOTPCM,      "Sounds can be inserted or mixed only when both are uncompressed (PCM)."
+    IDS_REVERT,      "Discard the changes and go back to the saved file?"
+    IDS_CANTRECORD,  "The sound device cannot record."
+    IDS_CANTRECFILE, "The sound device cannot record in this sound's format."
+    IDS_BADFORMAT,   "The sound device cannot play this sound's format."
+    IDS_UPDATEOBJ,   "Update the embedded object before saving it to another file?"
+    IDS_CLOSEOBJ,    "This command ends the link to the embedded object.\nUpdate '%s' first?"
+    IDS_NOSERVER,    "Sound Recorder could not start as a server for sound objects."
+    IDS_DELBEFORE,   "Everything before %s will be deleted. Continue?"
+    IDS_DELAFTER,    "Everything after %s will be deleted. Continue?"
+    IDS_EMBEDDING,   "Embedding"
+    IDS_NODEVICE,    "No sound driver is installed: Sound Recorder can neither record nor play. Install one with Control Panel's Drivers."
+    IDS_OBJECTIN,    "Sound in %s"
+    IDS_SOUND,       "Sound"
+    IDS_VERBPLAY,    "&Play"
+    IDS_VERBEDIT,    "&Edit"
+    IDS_UPDATE,      "&Update"
+    IDS_SAVE,        "&Save"
+    IDS_INSERTTITLE, "Insert File"
+    IDS_MIXTITLE,    "Mix With File"
+END
+
+1 16 MOVEABLE PURE "srver.bin"

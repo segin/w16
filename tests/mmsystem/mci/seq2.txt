@@ -1,0 +1,62 @@
+# sequencer 2: MCISEQ playing through a MIDI device (port 0: the Sound
+# Blaster's MIDI out): seeking (waited for), plays with wait and notify,
+# positions while playing, pause, resume, stop, a play superseded, tempo
+# changed while playing, the SMPTE formats, close while playing
+s open c:\windows\canyon.mid alias c
+s set c port 0
+s set c time format ms
+s seek c to 5000
+w 1000
+s status c position
+s seek c to end
+w 1000
+s status c position
+s seek c to start
+w 500
+s status c position
+s play c from 0 to 500 wait
+s status c position
+s status c mode
+s play c from 600 to 500
+s play c from 99999999
+s play c from 1000 to 2000 notify
+w 3000
+s status c mode
+s status c position
+s play c from 0 notify
+w 500
+s status c mode
+s pause c
+s status c mode
+s resume c
+s status c mode
+s stop c
+s status c mode
+s play c from 0 notify
+w 300
+s play c from 2000 to 2300 notify
+w 1500
+s status c position
+s set c time format song pointer
+s status c position
+s play c from 10 to 14 wait
+s status c position
+s set c tempo 300
+s status c tempo
+s play c from 0 to 16 wait
+s status c position
+s set c time format smpte 30
+s status c position
+s seek c to 0
+w 500
+s status c position
+s set c time format ms
+s play c from 0 notify
+w 300
+s close c
+w 500
+: another file opened twice
+s open c:\windows\canyon.mid alias a
+s open c:\windows\canyon.mid alias b
+s close a
+s close b

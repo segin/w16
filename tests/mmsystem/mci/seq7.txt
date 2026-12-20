@@ -1,0 +1,16 @@
+# sequencer 7 (an exploration): when Windows 3.1 plays tempo changes, not
+# only what it reports: mkmidi.py's U1 lasts 3500 ms played true, 4500 ms by
+# 3.1's reckoning of its times; whether a play from the start still runs at
+# 3.8 s and 4.3 s
+s open c:\U1.MID alias m
+s set m port none
+s play m from 0 notify
+w 3300
+s status m mode
+w 500
+s status m mode
+w 500
+s status m mode
+w 500
+s status m mode
+s close m

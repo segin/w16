@@ -2308,7 +2308,7 @@ CPU286 := KRNL286.EXE DOSX.EXE WIN.CNF WSWAP.EXE DSWAP.EXE USER.EXE GDI.EXE SYST
           TOOLHELP.DLL MMSYSTEM.DLL MMTASK.TSK OLECLI.DLL OLESVR.DLL MAIN.CPL CPWIN386.CPL \
           WINOLDAP.MOD PROGMAN.EXE NOTEPAD.EXE CALC.EXE CLOCK.EXE CLIPBRD.EXE CARDFILE.EXE CONTROL.EXE \
           PIFEDIT.EXE REGEDIT.EXE TASKMAN.EXE VMTASK.EXE WINFILE.EXE WINHELP.EXE WRITE.EXE \
-          SSSTARS.SCR TK6.EXE TK8.EXE TK9.EXE
+          SSSTARS.SCR MCIWAVE.DRV MCISEQ.DRV TK6.EXE TK8.EXE TK9.EXE
 CPU286ASM = $(filter-out kernel/k386.asm kernel/kpad.asm drivers/grabber/vga3gr/%, \
             $(shell find kernel dosx win win87em user gdi drivers shell ole swap winoldap -name '*.asm'))
 .PHONY: cpucheck
@@ -4118,6 +4118,70 @@ $(DOS)/SB16.DRV: $(SB16OBJS) $(B)/sb16/sb16.res drivers/sb16/sb16.lnk tools/nema
 	python3 tools/nemark.py $@ 3.10 8309 08
 dos: $(DOS)/SB16.DRV
 install-tree: $(W16SYS)/SB16.DRV
+# ---- MCIWAVE.DRV: w16's MCI driver for waveform audio, module MCIWAVE
+# (drivers/mciwave; README.md there): large model, SS != DS (it runs on
+# its callers' stacks and on its device tasks'); its command table from
+# tools/mkmcitab.py's waveaudio one ----
+MWCFLAGS := -q -bt=windows -ml -zu -2 -s -zl -ox -wx -we -nt=MW_TEXT -i=$(WATCOM)/h -i=$(WATCOM)/h/win
+MWOBJS := $(B)/mciwave/mwentry.o $(B)/mciwave/mciwave.o $(B)/ole/i4.o
+$(B)/mciwave/%.o: drivers/mciwave/%.asm
+	@mkdir -p $(@D)
+	$(NASM) $(NFLAGS) -o $@ $<
+$(B)/mciwave/%.o: drivers/mciwave/%.c drivers/mciwave/mciwave.h
+	@mkdir -p $(@D)
+	$(WCC) $(MWCFLAGS) -fo=$@ $<
+$(B)/mciwave/mwtab.rc: tools/mkmcitab.py
+	@mkdir -p $(@D)
+	python3 tools/mkmcitab.py $@ WAVEAUDIO=MCIWAVE
+$(B)/mciwave/mwver.bin: tools/mkver.py
+	@mkdir -p $(@D)
+	python3 tools/mkver.py $@ --file 1.0.0.0 --type 3 --subtype 0 \
+	    "CompanyName=w16 project" \
+	    "FileDescription=MCI waveform audio driver" \
+	    FileVersion=1.0 InternalName=mciwave.drv \
+	    "LegalCopyright=Public domain (CC0 1.0), see the w16 repository" \
+	    OriginalFilename=mciwave.drv ProductName=w16 ProductVersion=3.10
+$(B)/mciwave/mciwave.res: drivers/mciwave/mciwave.rc $(B)/mciwave/mwtab.rc $(B)/mciwave/mwver.bin
+	@mkdir -p $(@D)
+	cd $(B)/mciwave && $(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -fo=mciwave.res $(CURDIR)/drivers/mciwave/mciwave.rc
+$(DOS)/MCIWAVE.DRV: $(MWOBJS) $(B)/mciwave/mciwave.res drivers/mciwave/mciwave.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @drivers/mciwave/mciwave.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/mciwave/mciwave.map option resource=$(B)/mciwave/mciwave.res file { $(MWOBJS) }
+	python3 tools/nemark.py $@ 3.10 8309 08
+dos: $(DOS)/MCIWAVE.DRV
+install-tree: $(W16SYS)/MCIWAVE.DRV
+# ---- MCISEQ.DRV: w16's MCI driver for MIDI files, module MCISEQ
+# (drivers/mciseq; README.md there): large model, SS != DS; the timer
+# callback (mstimer.c) in a fixed segment of its own ----
+MSOBJS := $(B)/mciseq/msentry.o $(B)/mciseq/mciseq.o $(B)/mciseq/mstimer.o $(B)/ole/i4.o
+$(B)/mciseq/%.o: drivers/mciseq/%.asm
+	@mkdir -p $(@D)
+	$(NASM) $(NFLAGS) -o $@ $<
+$(B)/mciseq/mciseq.o: drivers/mciseq/mciseq.c drivers/mciseq/mciseq.h
+	@mkdir -p $(@D)
+	$(WCC) $(subst MW_TEXT,MS_TEXT,$(MWCFLAGS)) -fo=$@ $<
+$(B)/mciseq/mstimer.o: drivers/mciseq/mstimer.c drivers/mciseq/mciseq.h
+	@mkdir -p $(@D)
+	$(WCC) $(subst MW_TEXT,MS_FIX,$(MWCFLAGS)) -fo=$@ $<
+$(B)/mciseq/msver.bin: tools/mkver.py
+	@mkdir -p $(@D)
+	python3 tools/mkver.py $@ --file 1.0.0.0 --type 3 --subtype 0 \
+	    "CompanyName=w16 project" \
+	    "FileDescription=MCI MIDI sequencer driver" \
+	    FileVersion=1.0 InternalName=mciseq.drv \
+	    "LegalCopyright=Public domain (CC0 1.0), see the w16 repository" \
+	    OriginalFilename=mciseq.drv ProductName=w16 ProductVersion=3.10
+$(B)/mciseq/mciseq.res: drivers/mciseq/mciseq.rc $(B)/mciseq/msver.bin
+	@mkdir -p $(@D)
+	cd $(B)/mciseq && $(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -fo=mciseq.res $(CURDIR)/drivers/mciseq/mciseq.rc
+$(DOS)/MCISEQ.DRV: $(MSOBJS) $(B)/mciseq/mciseq.res drivers/mciseq/mciseq.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @drivers/mciseq/mciseq.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/mciseq/mciseq.map option resource=$(B)/mciseq/mciseq.res file { $(MSOBJS) }
+	python3 tools/nemark.py $@ 3.10 8309 08
+dos: $(DOS)/MCISEQ.DRV
+install-tree: $(W16SYS)/MCISEQ.DRV
 # VMTASK.386, the VM Task Manager's device (win386/vxd/vmtask.c;
 # ARCHITECTURE.md 15.12): SYSTEM\VMTASK.386, named by the tree's SYSTEM.INI
 install-tree: $(W16SYS)/VMTASK.386
@@ -4130,7 +4194,7 @@ install-tree: $(W16SYS)/VSBD.386
 $(W16SYS)/VSBD.386: $(DOS)/VSBD.386
 	@mkdir -p $(@D)
 	cp $< $@
-$(W16SYS)/SB16.DRV: $(DOS)/SB16.DRV
+$(W16SYS)/SB16.DRV $(W16SYS)/MCIWAVE.DRV $(W16SYS)/MCISEQ.DRV: $(W16SYS)/%: $(DOS)/%
 	@mkdir -p $(@D)
 	cp $< $@
 # SBP.EXE, its playing probe (tests/sb16/sbp.c; tests/sb16/sbaudio.sh)
@@ -4503,6 +4567,40 @@ $(DOS)/PBRUSH.DLL: $(PBVOBJS) shell/pbrush/pbrushv.lnk tools/nemark.py
 	$(WLINK) @shell/pbrush/pbrushv.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/pbrush/pbrushv.map file { $(PBVOBJS) }
 	python3 tools/nemark.py $@ 3.00
+# ---- shell: SOUNDREC.EXE (shell/soundrec), w16's Sound Recorder: in the
+# Windows directory as on 3.1 ----
+SR_NAMES := main ctrls wave file edit server
+SHELL_SR := $(B)/shell/start.o $(B)/ole/i4.o $(SR_NAMES:%=$(B)/shell/soundrec/%.o)
+shell: $(DOS)/SOUNDREC.EXE
+dos: $(DOS)/SOUNDREC.EXE
+$(B)/shell/soundrec/%.o: shell/soundrec/%.c shell/soundrec/soundrec.h
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -fo=$@ $<
+$(B)/shell/res/soundrec.ico: tools/mksricon.py tools/mkicons.py
+	@mkdir -p $(@D)
+	python3 tools/mksricon.py $@
+$(B)/shell/soundrec/srver.bin: tools/mkver.py
+	@mkdir -p $(@D)
+	python3 tools/mkver.py $@ --file 3.10.0.0 --type 1 \
+	    "CompanyName=w16 project" "FileDescription=Sound Recorder" \
+	    FileVersion=3.10 InternalName=SOUNDREC \
+	    "LegalCopyright=Public domain (CC0 1.0), see the w16 repository" \
+	    OriginalFilename=SOUNDREC.EXE ProductName=w16 ProductVersion=3.10
+$(B)/shell/soundrec/soundrec.res: shell/soundrec/soundrec.rc shell/soundrec/soundrec.h \
+                                  $(B)/shell/res/soundrec.ico $(B)/shell/soundrec/srver.bin
+	@mkdir -p $(@D)
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/soundrec -i=$(B)/shell/res \
+	    -i=$(B)/shell/soundrec -fo=$@ $<
+$(DOS)/SOUNDREC.EXE: $(SHELL_SR) $(B)/shell/soundrec/soundrec.res shell/soundrec/soundrec.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @shell/soundrec/soundrec.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/shell/soundrec/soundrec.map \
+	    option resource=$(B)/shell/soundrec/soundrec.res file { $(SHELL_SR) }
+	python3 tools/nemark.py $@ 3.10
+install-tree: $(W16)/SOUNDREC.EXE
+$(W16)/SOUNDREC.EXE: $(DOS)/SOUNDREC.EXE
+	@mkdir -p $(@D)
+	cp $< $@
 # ---- shell: PBRUSH.EXE (shell/pbrush; ARCHITECTURE.md 15), w16's Paintbrush
 PB_NAMES := main tools canvas file cutout text view dialogs print ole
 SHELL_PB := $(B)/shell/start.o $(B)/shell/write/i4.o $(PB_NAMES:%=$(B)/shell/pbrush/%.o)
