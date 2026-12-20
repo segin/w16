@@ -44,7 +44,7 @@ TESTS   := TK1 TK2 TK3 TK4 TK5 TK6 TK6N TK7 TK8 TK8T1 TK8T2 TK8T3 TK8T4 TK8T5 TK
 # probes for the Windows boot (tests/dropin.sh); not in make test
 # DX probes (tests/dosxtest.sh): DOS extender probes in the KERNEL slot
 DXPROBES := DX1 DX2 DX4 DX5 DX8 DX9
-DROPIN   := TK20 TK21 TK22 TK23 TK24 TK25 TK26 TK27 TK28 TK29 TK30 TK31 TK32 TK33 TK34 TK35 TK36 TK37 TK38 TK39 TK40 TK41 TK42 TK43 TK44 TK45 TK46 TK47 TK48 TK49 TK50 TK51 TK51C TK52 TK53 TK55 TK55X TK56 TK57 TK59 TK63 TK68 TK68W TK73 TK74 TK69 TK69A TK70 TK71 TK75 TK78 TK77 TK79 TK80 TK81 TK82 TK83 TK84 TK85 TK87 TK95 TK96 TK97 TK98 TK99 TK102
+DROPIN   := TK20 TK21 TK22 TK23 TK24 TK25 TK26 TK27 TK28 TK29 TK30 TK31 TK32 TK33 TK34 TK35 TK36 TK37 TK38 TK39 TK40 TK41 TK42 TK43 TK44 TK45 TK46 TK47 TK48 TK49 TK50 TK51 TK51C TK52 TK53 TK55 TK55X TK56 TK57 TK59 TK63 TK68 TK68W TK73 TK74 TK69 TK69A TK70 TK71 TK75 TK78 TK77 TK79 TK80 TK81 TK82 TK83 TK84 TK85 TK87 TK95 TK96 TK97 TK98 TK99 TK102 TK103
 # TK65's import DLLs (TK65IMP below)
 TK65I   := TK65I1.DLL TK65I2.DLL TK65I3.DLL TK65I4.DLL TK65I5.DLL TK65I6.DLL TK65I7.DLL TK65I8.DLL TK65I9.DLL
 # DLLs and files TK5 uses
@@ -1400,7 +1400,7 @@ W386INC  := win386/include
 # remove build/win386/*.o) first.
 W16_DEBUG ?= 0
 W386DBG  := $(if $(filter 1,$(W16_DEBUG)),-dW16_DEBUG)
-W386LDR  := $(W386)/ldr.o $(W386)/swap.o $(W386)/ldrasm.o
+W386LDR  := $(W386)/ldr.o $(W386)/swap.o $(W386)/wdprobe.o $(W386)/ldrasm.o
 W386VMM  := $(W386)/vmmasm.o $(W386)/ddb.o $(W386)/vmm.o $(W386)/fpu.o $(W386)/dpmi.o $(W386)/dosx.o $(W386)/vxdapi.o $(W386)/vxd.o $(W386)/io.o \
             $(W386)/vm.o $(W386)/shell.o $(W386)/vdd.o $(W386)/v86mmgr.o $(W386)/pager.o $(W386)/memsvc.o
 W386HDRS := $(W386INC)/w386.h $(W386INC)/w386.inc win386/vmm/vmm.h $(W386INC)/w16vxd.h
@@ -1410,6 +1410,9 @@ $(W386)/ldr.o: win386/ldr/ldr.c $(W386HDRS)
 	@mkdir -p $(@D)
 	$(WCC) -q -zq -bt=dos -ms -3 -s -os -i=$(WATCOM)/h -i=$(W386INC) -fo=$@ $<
 $(W386)/swap.o: win386/ldr/swap.c $(W386HDRS)
+	@mkdir -p $(@D)
+	$(WCC) -q -zq -bt=dos -ms -3 -s -os -i=$(WATCOM)/h -i=$(W386INC) -fo=$@ $<
+$(W386)/wdprobe.o: win386/ldr/wdprobe.c $(W386HDRS)
 	@mkdir -p $(@D)
 	$(WCC) -q -zq -bt=dos -ms -3 -s -os -i=$(WATCOM)/h -i=$(W386INC) -fo=$@ $<
 $(W386)/ldrasm.o: win386/ldr/ldrasm.asm $(W386HDRS)
@@ -1463,6 +1466,11 @@ $(W386)/BLOCKDEV.386: $(W386BLOCKDEV) win386/vxd/blockdev.lnk
 W386INT13 := $(W386)/vxd/int13ddb.o $(W386)/vxd/int13.o $(W386)/vxd/vxdrt.o
 $(W386)/INT13.386: $(W386INT13) win386/vxd/int13.lnk
 	$(WLINK) @win386/vxd/int13.lnk name $@ option map=$(W386)/int13.map file { $(W386INT13) }
+# WDCTRL: w16's 32-bit disk access for WD1003 / IDE controllers (its
+# real-mode checks: win386/ldr/wdprobe.c)
+W386WDCTRL := $(W386)/vxd/wdctrlddb.o $(W386)/vxd/wdctrl.o $(W386)/vxd/vxdrt.o
+$(W386)/WDCTRL.386: $(W386WDCTRL) win386/vxd/wdctrl.lnk
+	$(WLINK) @win386/vxd/wdctrl.lnk name $@ option map=$(W386)/wdctrl.map file { $(W386WDCTRL) }
 # VNETBIOS: w16's virtual NetBIOS device (Windows for Workgroups' *vnetbios;
 # ARCHITECTURE.md 12.8)
 W386VNETBIOS := $(W386)/vxd/vnetbiosd.o $(W386)/vxd/vnetbios.o $(W386)/vxd/vxdrt.o
@@ -1490,8 +1498,8 @@ $(DOS)/VMTASK.386: $(W386VMTASK) win386/vxd/vmtask.lnk tools/leautodata.py
 	$(WLINK) @win386/vxd/vmtask.lnk name $@ option map=$(W386)/vmtask.map file { $(W386VMTASK) }
 	python3 tools/leautodata.py $@
 dos: $(DOS)/VMTASK.386
-W386MODS := VPICD=$(W386)/VPICD.386 VMD=$(W386)/VMD.386 VKD=$(W386)/VKD.386 REBOOT=$(W386)/REBOOT.386 VSD=$(W386)/VSD.386 VMPOLL=$(W386)/VMPOLL.386 VDMAD=$(W386)/VDMAD.386 W32S=$(W386)/W32S.386 BLOCKDEV=$(W386)/BLOCKDEV.386 INT13=$(W386)/INT13.386 VNETBIOS=$(W386)/VNETBIOS.386
-$(W386)/WIN386.EXE: $(W386)/WIN386L.EXE $(W386)/VMM.386 $(W386)/VPICD.386 $(W386)/VMD.386 $(W386)/VKD.386 $(W386)/REBOOT.386 $(W386)/VSD.386 $(W386)/VMPOLL.386 $(W386)/VDMAD.386 $(W386)/W32S.386 $(W386)/BLOCKDEV.386 $(W386)/INT13.386 $(W386)/VNETBIOS.386 tools/mkw3.py
+W386MODS := VPICD=$(W386)/VPICD.386 VMD=$(W386)/VMD.386 VKD=$(W386)/VKD.386 REBOOT=$(W386)/REBOOT.386 VSD=$(W386)/VSD.386 VMPOLL=$(W386)/VMPOLL.386 VDMAD=$(W386)/VDMAD.386 W32S=$(W386)/W32S.386 BLOCKDEV=$(W386)/BLOCKDEV.386 INT13=$(W386)/INT13.386 WDCTRL=$(W386)/WDCTRL.386 VNETBIOS=$(W386)/VNETBIOS.386
+$(W386)/WIN386.EXE: $(W386)/WIN386L.EXE $(W386)/VMM.386 $(W386)/VPICD.386 $(W386)/VMD.386 $(W386)/VKD.386 $(W386)/REBOOT.386 $(W386)/VSD.386 $(W386)/VMPOLL.386 $(W386)/VDMAD.386 $(W386)/W32S.386 $(W386)/BLOCKDEV.386 $(W386)/INT13.386 $(W386)/WDCTRL.386 $(W386)/VNETBIOS.386 tools/mkw3.py
 	python3 tools/mkw3.py $@ $(W386)/WIN386L.EXE WIN386=$(W386)/VMM.386 $(W386MODS)
 
 # VX1-VX2.COM: the WIN386 probes (tests/vxobs.sh; ARCHITECTURE.md 12)

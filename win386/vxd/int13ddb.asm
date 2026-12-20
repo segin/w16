@@ -27,3 +27,5 @@ INT13_DDB:
         SERVICES _int13_service, 5
 
         VXDCALL _blockdev_send, 10h, 04h    ; BlockDev_Send_Command
+        VXDCALLC _vmm_lin_page_lock, 1, 63h, 3      ; _LinPageLock
+        VXDCALLC _vmm_lin_page_unlock, 1, 64h, 3    ; _LinPageUnlock

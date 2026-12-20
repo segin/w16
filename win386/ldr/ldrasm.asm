@@ -489,3 +489,42 @@ _rmc_tf_set:
         mov [cs:rmc_tf], al
         pop bp
         ret
+
+; int far13(struct r13 *r, unsigned off, unsigned seg): an INT 13h call
+; straight to a handler (pushf, call far seg:off; WDCTRL's real-mode
+; checks call the BIOS's own, below DOS's), struct r13 { ax, bx, cx, dx,
+; es } in and out; returns the flags (the carry in bit 0)
+global _far13
+_far13:
+        push bp
+        mov bp, sp
+        push si
+        push di
+        push es
+        mov si, [bp+4]
+        push word [bp+8]                ; [bp-8]: seg
+        push word [bp+6]                ; [bp-10]: off
+        mov ax, [si+8]
+        mov es, ax
+        mov ax, [si]
+        mov bx, [si+2]
+        mov cx, [si+4]
+        mov dx, [si+6]
+        push si
+        pushf
+        call far [bp-10]
+        pop si
+        pushf
+        mov [si], ax
+        mov [si+2], bx
+        mov [si+4], cx
+        mov [si+6], dx
+        mov ax, es
+        mov [si+8], ax
+        pop ax
+        add sp, 4
+        pop es
+        pop di
+        pop si
+        pop bp
+        ret

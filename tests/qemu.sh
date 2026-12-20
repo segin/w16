@@ -23,6 +23,8 @@
 #   QEMU_MEM     memory in MB (default 64)
 #   QEMU_TIMEOUT seconds (default 180)
 #   QEMU_KEEP    a directory: the image and QEMU's output are kept there
+#   QEMU_INI     SYSTEM.INI settings, tests/scripts/iniset.py's
+#                SECTION:KEY=VALUE, space separated
 # Needs qemu-system-i386, mtools, and the MS-DOS build.
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only: never the user's desktop
@@ -48,7 +50,8 @@ else
     wdir=WINDOWS
     cp -r "$ref/WINDOWS" "$work/$wdir"
 fi
-python3 -I "$root/tests/scripts/iniset.py" "$work/$wdir/SYSTEM.INI" "boot:shell=C:\\$name"
+# shellcheck disable=SC2086
+python3 -I "$root/tests/scripts/iniset.py" "$work/$wdir/SYSTEM.INI" "boot:shell=C:\\$name" ${QEMU_INI:-}
 printf 'FILES=30\r\nBUFFERS=20\r\nDEVICE=C:\\HIMEM.SYS\r\n' > "$work/CONFIG.SYS"
 printf '@ECHO OFF\r\nPATH C:\\%s\r\nCD \\%s\r\nWIN %s\r\nCD \\\r\nECHO WINEXIT> C:\\WINEXIT.TXT\r\nC:\\POWEROFF.COM\r\n' \
     "$wdir" "$wdir" "${QEMU_MODE:-/3}" > "$work/AUTOEXEC.BAT"

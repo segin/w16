@@ -373,8 +373,14 @@ POWEROFF.COM, which ends QEMU; headless (`-display none`), TK.LOG read
 back from the image. `QEMU_CPU` is QEMU's `-cpu` model (default qemu32;
 pentium, pentium2, Nehalem, host ...), under KVM when `/dev/kvm` can be
 opened and TCG otherwise (`QEMU_ACCEL`); `host` needs KVM, which is how a
-user's virtual machine runs w16. `QEMU_MEM` MB (default 64). A run takes
-seconds. `tests/cpuflags.sh -o DIR MACHINE...` compares TK88's processor
+user's virtual machine runs w16. `QEMU_MEM` MB (default 64);
+`QEMU_INI` SYSTEM.INI settings (`tests/scripts/iniset.py`'s
+`SECTION:KEY=VALUE`, space separated). A run takes seconds; every run's
+disk is a fresh image, thrown away after (`QEMU_KEEP=DIR` keeps it).
+`tests/fastdisk.sh [-o DIR]` compares TK103's INT 13h answers under 3.1
+and w16 with 32-bit disk access (WDCTRL, INT13, BLOCKDEV; WDCTRL forced
+on with `WDCtrlDrive0=on`, as QEMU's disk fails its checks at phase 7 on
+both) and checks w16's disk with `fsck.fat` after. `tests/cpuflags.sh -o DIR MACHINE...` compares TK88's processor
 and coprocessor report (GetWinFlags, DPMI 0400h and 0E00h) on w16's tree
 with 3.1's in both modes, on DOSBox-X cputypes (`486`, `486-nofpu`,
 `pentium_iii` ...), in a DOS box (`box-486`: DPMIPRB, `tests/dpmirun.sh 1`)

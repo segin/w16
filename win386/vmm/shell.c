@@ -465,6 +465,13 @@ int shell_service(u32 svc, struct svcregs *r)
     case 0x0000:                        /* SHELL_Get_Version (UNVERIFIED value) */
         r->eax = (r->eax & 0xFFFF0000u) | 0x030A;
         return 1;
+    case 0x0003:
+        /* SHELL_SYSMODAL_Message (EBX the VM, EAX the MB_ flags, ECX the
+         * text, EDI the caption -> EAX the button): UNVERIFIED and not
+         * shown: logged, answered IDOK (WDCTRL's warnings) */
+        trace("SHELL: system modal message \"%s\"\n", r->ecx ? (const char *)r->ecx : "");
+        r->eax = 1;
+        return 1;
     case 0x0004:
         return shell_message(r);
     case 0x0005: {                      /* SHELL_GetVMInfo: EBX the VM, EAX its flags */

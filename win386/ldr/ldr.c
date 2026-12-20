@@ -62,10 +62,34 @@ static unsigned v86cb_off, v86cb_seg;   /* Enable/Disable V86 mode callback (160
 static char fatalmsg[W386_FATAL_SIZE];  /* the VMM's message when it ends Windows early */
 
 /* ---- output ---- */
+/**
+ * @brief Before the loader's first message: text mode 3 (7 if that did
+ *        not take: a monochrome adapter), WIN.COM's start-up screen
+ *        cleared, as Windows 3.1's WIN386 does on its first console
+ *        output (its WDCTRL's message came on a cleared screen; QEMU,
+ *        tests/fastdisk.sh).
+ */
+void text_mode_once(void)
+{
+    static int done;
+    union REGS r;
+    if (done) return;
+    done = 1;
+    r.x.ax = 0x0003;
+    int86(0x10, &r, &r);
+    r.h.ah = 0x0F;
+    int86(0x10, &r, &r);
+    if ((r.h.al & 0x7F) != 3) {
+        r.x.ax = 0x0007;
+        int86(0x10, &r, &r);
+    }
+}
+
 static void out(const char *s)
 {
     union REGS r;
     struct SREGS sr;
+    text_mode_once();
 
     segread(&sr);
     r.h.ah = 0x40;
@@ -1054,6 +1078,8 @@ static unsigned long win_version(void)
     return 0x030A;
 }
 
+unsigned wdctrl_rm_init(unsigned long win_ver, unsigned long *ref);     /* wdprobe.c */
+
 static void load_device(const char *name)
 {
     char path[160];
@@ -1127,7 +1153,13 @@ static void load_device(const char *name)
         /* its real-mode initialisation (the loader specification, 4.3):
            1 leaves the device out, 2 ends Windows (8000h: without a
            message; UNVERIFIED the messages Windows gives) */
-        unsigned r = run_rm_init(&ref);
+        unsigned r;
+        if (!rm_have && !stricmp(name, "*wdctrl")) {
+            /* w16's WDCTRL: its real-mode checks are the loader's
+               (wdprobe.c), its answer its reference data */
+            r = wdctrl_rm_init(info.win_ver, &ref) & 0x7FFF;
+        } else
+            r = run_rm_init(&ref);
         if (r == 1) return;
         if (r == 2) fail("A device's initialisation stopped w16 in 386 enhanced mode.\r\n");
     }
@@ -1350,6 +1382,23 @@ int main(int argc, char **argv)
         /* UNVERIFIED wording; GEMMIS/the 1605h V86 callback is handled below,
          * a V86 monitor without it is not */
     }
+    /* DOS 3 to 9 (OS/2's DOS boxes report 10 and up), not in a 386
+     * enhanced mode Windows already (INT 2Fh 1600h: AL 0 or 80h without
+     * one), not loaded high (allocation strategy bit 7), as the loader
+     * specification has Windows 3.1's WIN386 check (UNVERIFIED wording:
+     * w16's for its) */
+    r.x.ax = 0x3000;
+    intdos(&r, &r);
+    if (r.h.al < 3 || r.h.al >= 10)
+        fail("Cannot run w16 in 386 enhanced mode with this version of MS-DOS.\r\n");
+    r.x.ax = 0x1600;
+    int86(0x2F, &r, &r);
+    if (r.h.al != 0 && r.h.al != 0x80)
+        fail("w16 is already running in 386 enhanced mode.\r\n");
+    r.x.ax = 0x5800;
+    intdos(&r, &r);
+    if (!r.x.cflag && (r.h.al & 0x80))
+        fail("You should not attempt to load w16 high.\r\n");
     /* where we are: SYSTEM.INI and KRNL386.EXE are found from here (a
      * DOS path is shorter than the buffers less the names added) */
     if (strlen(argv[0]) >= sizeof(ownpath) - 16)
