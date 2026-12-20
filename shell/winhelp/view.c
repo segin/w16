@@ -982,11 +982,68 @@ static void dotted(HDC dc, short x0, short x1, short y, COLORREF c)
             SetPixel(dc, x, y, c);
 }
 
+/* a colour from WIN.INI [Windows Help] KEY ("R G B"), or green */
+static COLORREF ini_color(LPCSTR key)
+{
+    char b[32];
+    int v[3], i = 0;
+    LPCSTR p = b;
+    if (!GetProfileString("Windows Help", key, "", b, sizeof b))
+        return GREEN;
+    while (i < 3) {
+        int n = 0;
+        BOOL dig = FALSE;
+        while (*p == ' ' || *p == ',')
+            p++;
+        while (*p >= '0' && *p <= '9') {
+            n = n * 10 + (*p++ - '0');
+            dig = TRUE;
+        }
+        if (!dig)
+            return GREEN;
+        v[i++] = n > 255 ? 255 : n;
+    }
+    return RGB(v[0], v[1], v[2]);
+}
+
+/** @brief A hot spot's colour: WIN.INI [Windows Help] JUMPCOLOR (a jump),
+ *  POPUPCOLOR (a popup), MACROCOLOR (a macro), IFJUMPCOLOR and
+ *  IFPOPUPCOLOR (a jump or popup into another file), each "R G B", green
+ *  without it (3.1's: tests/scripts/winhelp/WS11.txt, NOTEPAD.HLP's jumps
+ *  in JUMPCOLOR, its glossary popup, into GLOSSARY.HLP, in IFPOPUPCOLOR).
+ *  Read once. @param code the hot spot's code */
+static COLORREF hot_color(BYTE code)
+{
+    static BOOL read;
+    static COLORREF jump, popup, macro, ifjump, ifpopup;
+    if (!read) {
+        read = TRUE;
+        jump = ini_color("JUMPCOLOR");
+        popup = ini_color("POPUPCOLOR");
+        macro = ini_color("MACROCOLOR");
+        ifjump = ini_color("IFJUMPCOLOR");
+        ifpopup = ini_color("IFPOPUPCOLOR");
+    }
+    switch (code) {
+    case 0xE0:
+    case 0xE2:
+        return popup;
+    case 0xEA:
+        return ifpopup;
+    case 0xEB:
+        return ifjump;
+    case 0xC8:
+        return macro;
+    }
+    return jump;
+}
+
 void view_paint(VIEW *v, HDC dc, RECT *clip, short dx, long dy)
 {
     WORD i;
     HFONT old = NULL;
-    HBRUSH green = NULL;    /* (made once a jump's underline needs it) */
+    HBRUSH green = NULL;    /* a jump's underline's brush, and its colour */
+    COLORREF gc = 0;
     SetBkMode(dc, TRANSPARENT);
     for (i = 0; i < v->nitems; i++) {
         DITEM FAR *d = VITEM(v, i);
@@ -1009,16 +1066,22 @@ void view_paint(VIEW *v, HDC dc, RECT *clip, short dx, long dy)
             HFONT o = SelectObject(dc, f);
             if (!old)
                 old = o;
-            SetTextColor(dc, vis ? GREEN : font_color(v, d->font));
+            SetTextColor(dc, vis ? hot_color(code) : font_color(v, d->font));
             TextOut(dc, x, y, pool_str(v, d->text), d->len);
             if (vis) {
                 short uy = y + d->ascent + 1;
                 if (code == 0xE2 || code == 0xEA || code == 0xE0) {
-                    dotted(dc, x, x + d->cx, uy, GREEN);
+                    dotted(dc, x, x + d->cx, uy, hot_color(code));
                 } else {
                     RECT r;
-                    if (!green)
-                        green = CreateSolidBrush(GREEN);
+                    if (green && gc != hot_color(code)) {
+                        DeleteObject(green);
+                        green = NULL;
+                    }
+                    if (!green) {
+                        gc = hot_color(code);
+                        green = CreateSolidBrush(gc);
+                    }
                     SetRect(&r, x, uy, x + d->cx, uy + 1);
                     FillRect(dc, &r, green);
                 }

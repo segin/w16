@@ -1874,6 +1874,15 @@ static void run_line(char *l)
         PostMessage(target(), WM_KEYDOWN, vk, 1L);
         PostMessage(target(), WM_KEYUP, vk, 0xC0000001L);
         pump(200);
+    } else if (same(l, "ctrlkey")) {
+        /* Ctrl+key: Ctrl's own press and release posted around it (USER
+           keeps the key state as the program takes the messages) */
+        WORD vk = parse_num(arg, 16);
+        PostMessage(target(), WM_KEYDOWN, VK_CONTROL, 1L);
+        PostMessage(target(), WM_KEYDOWN, vk, 1L);
+        PostMessage(target(), WM_KEYUP, vk, 0xC0000001L);
+        PostMessage(target(), WM_KEYUP, VK_CONTROL, 0xC0000001L);
+        pump(200);
     } else if (same(l, "type")) {
         char *c;
         for (c = arg; *c; c++) {
@@ -2788,6 +2797,7 @@ static const char *const help[] = {
     "childcmd <hex>           WM_SYSCOMMAND to its active MDI child",
     "cmd <decimal id>         post WM_COMMAND id to the window",
     "key <vk-hex>             a key press to the focus window",
+    "ctrlkey <vk-hex>         the same with Ctrl held",
     "char <c>                 a WM_CHAR to the focus window",
     "alt <c>                  Alt+c (WM_SYSCHAR): dialog mnemonics",
     "type <text>              a WM_CHAR for each character",

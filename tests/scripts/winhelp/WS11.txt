@@ -1,0 +1,14 @@
+; WS11: WIN.INI [Windows Help] hotspot colours: NOTEPAD.HLP's contents (jumps) and a topic with a glossary popup
+; ini: Windows Help:JUMPCOLOR=255 0 0
+; ini: Windows Help:POPUPCOLOR=0 0 255
+; ini: Windows Help:MACROCOLOR=255 0 255
+; ini: Windows Help:IFJUMPCOLOR=0 128 0
+; ini: Windows Help:IFPOPUPCOLOR=128 128 0
+run WINHELP.EXE NOTEPAD.HLP
+wait 3000
+snap C:\S1.BMP
+click 297 325
+wait 1500
+snap C:\S2.BMP
+close
+wait 1500

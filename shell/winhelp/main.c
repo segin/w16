@@ -112,8 +112,29 @@ void full_path(LPCSTR name, LPSTR out)
     OFSTRUCT of;
     if (OpenFile(name, &of, OF_EXIST) != HFILE_ERROR)
         hlp_strcpyn(out, of.szPathName, PATHMAX);
-    else
+    else {
+        /* not found where OpenFile looks: WINHELP.INI's [files] may name
+           the directory it is in, under the file's own name (3.1's:
+           tests/scripts/winhelp/WS13.txt) */
+        char dir[PATHMAX], try_[PATHMAX];
+        LPCSTR base = name, p;
+        int n;
+        for (p = name; *p; p++)
+            if (*p == '\\' || *p == '/' || *p == ':')
+                base = p + 1;
         hlp_strcpyn(out, name, PATHMAX);
+        if (GetPrivateProfileString("files", base, "", dir, sizeof dir, "winhelp.ini")) {
+            n = lstrlen(dir);
+            hlp_strcpyn(try_, dir, PATHMAX);
+            if (n && dir[n - 1] != '\\' && n < PATHMAX - 1)
+                lstrcat(try_, "\\");
+            if (lstrlen(try_) + lstrlen(base) < PATHMAX) {
+                lstrcat(try_, base);
+                if (OpenFile(try_, &of, OF_EXIST) != HFILE_ERROR)
+                    hlp_strcpyn(out, of.szPathName, PATHMAX);
+            }
+        }
+    }
     AnsiUpper(out);
 }
 

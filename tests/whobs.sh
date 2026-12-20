@@ -11,7 +11,8 @@
 #   ; get: PATH                    a file under C:\ to bring back
 #   ; put: SRC=DEST                a file of the checkout as C:\DEST
 #   ; hlp: NAME                    tests/winhelp/NAME.hpj built by whc
-#   ; owhlp: NAME.hlp              OpenWatcom's $WATCOM/binw/NAME.hlp
+#   ; owhlp: NAME.hlp[=PATH]       OpenWatcom's $WATCOM/binw/NAME.hlp (in
+#                                  C:\WINDOWS, or C:\PATH)
 # Afterwards <outdir> holds the screenshots (*.png), SNAP's log (log.txt),
 # WIN.INI and WINHELP.BMK as the session left them, and the files asked for.
 set -eu
@@ -46,9 +47,12 @@ for n in $(sed -n 's/^; hlp: *//p' "$script"); do
     files="$files $out/$u.HLP=WINDOWS/$u.HLP"
 done
 for n in $(sed -n 's/^; owhlp: *//p' "$script"); do
-    f=${WATCOM:-/opt/watcom}/binw/$n
+    # NAME.hlp, or NAME.hlp=PATH/UNDER/C (somewhere else than WINDOWS)
+    d=WINDOWS/$(echo "${n%%=*}" | tr a-z A-Z)
+    case $n in *=*) d=${n#*=} ;; esac
+    f=${WATCOM:-/opt/watcom}/binw/${n%%=*}
     [ -f "$f" ] || { echo "whobs: no $f" >&2; exit 3; }
-    files="$files $f=WINDOWS/$(echo "$n" | tr a-z A-Z)"
+    files="$files $f=$d"
 done
 get="WINDOWS/WIN.INI WINDOWS/WINHELP.BMK ${WHOBS_GET:-} $(sed -n 's/^; get: *//p' "$script" | tr '\n' ' ')"
 REFRUN_FILES="$files $*" REFRUN_OUT=$out REFRUN_GET="$get" \

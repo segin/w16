@@ -1,0 +1,11 @@
+; WS13: WINHELP.INI [files]: CLR.HLP is in C:\OWHELP, where Help does not look, and WINHELP.INI says so
+; owhlp: clr.hlp=OWHELP/CLR.HLP
+; put: tests/scripts/winhelp/WS13.INI=WINDOWS/WINHELP.INI
+run WINHELP.EXE CLR.HLP
+wait 4000
+snap C:\S1.BMP
+dump
+key 0D
+wait 1000
+close
+wait 1500

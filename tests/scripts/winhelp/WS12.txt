@@ -1,0 +1,13 @@
+; WS12: WIN.INI [Windows Help] SeqTopicKeys=1, then Ctrl+Tab twice in NOTEPAD.HLP (3.1: the hot spot moves as with Tab; no topic change seen)
+; ini: Windows Help:SeqTopicKeys=1
+run WINHELP.EXE NOTEPAD.HLP
+wait 3000
+snap C:\S1.BMP
+ctrlkey 09
+wait 1500
+snap C:\S2.BMP
+ctrlkey 09
+wait 1500
+snap C:\S3.BMP
+close
+wait 1500
