@@ -226,11 +226,13 @@ LRESULT FAR PASCAL __loadds SubframeWndProc(HWND w, UINT msg, WPARAM wp, LPARAM 
 static void register_classes(void);
 
 /* DdeUninitialize waits this long for its partners' TERMINATEs before
-   the termination dialog, and this long again after Retry (3.1: 3 s and
-   30 s, tests/ddeml/scripts/xterm.dm with xtermr.in); TERMDIALOG's
-   buttons: Close 3, Retry 4, Continue 5 */
-#define TERM_WAIT    3000L
-#define TERM_RETRY   30000L
+   the termination dialog, and this long again after Retry: WIN.INI
+   [DDEML] ShutdownTimeout and ShutdownRetryTimeout, in ms, 3 s and 30 s
+   without them (3.1's: tests/ddeml/scripts/xterm.dm with xtermr.in, and
+   with the two set to 1000 and 2000); TERMDIALOG's buttons: Close 3,
+   Retry 4, Continue 5 */
+#define TERM_WAIT    ((DWORD)GetProfileInt("DDEML", "ShutdownTimeout", 3000))
+#define TERM_RETRY   ((DWORD)GetProfileInt("DDEML", "ShutdownRetryTimeout", 30000))
 #define TD_CLOSE     3
 #define TD_RETRY     4
 #define TD_CONTINUE  5
