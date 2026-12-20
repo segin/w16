@@ -1050,7 +1050,11 @@ s_woa:  db '~WOA1*.*', 0
 s_grb:  db '~GRB*.*', 0
 cl_dta: times 43 db 0
 
-m_noswitch: db 'w16 is not running in standard mode.', 0Dh, 0Ah, '$'
+; run from the command line, not by WIN.COM: what it is (Windows 3.1's
+; says so in two lines too, observed: run from the DOS prompt)
+m_noswitch: db 'w16 Task Swapper.', 0Dh, 0Ah, 0Dh, 0Ah
+            db 'This program is used internally by w16 and should not be run', 0Dh, 0Ah
+            db 'from the command line.', 0Dh, 0Ah, '$'
 m_nodosx:   db 'Cannot find DOSX.EXE.', 0Dh, 0Ah, '$'
 %ifdef PAD
             times PAD db 0              ; (a test build: WSWAP larger)

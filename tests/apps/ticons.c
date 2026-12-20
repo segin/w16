@@ -44,16 +44,19 @@ LRESULT CALLBACK __export IconsWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(w, &ps);
         WORD n = (WORD)ExtractIcon(inst, file, (UINT)-1), i;
+        /* ten across, 60 pixels apart; more than 80 icons (MORICONS.DLL's
+           106): fifteen across, 42 by 56 */
+        int cols = n > 80 ? 15 : 10, dx = n > 80 ? 42 : 60, dy = n > 80 ? 56 : 60;
         char b[8];
         for (i = 0; i < n; i++) {
             HICON h = ExtractIcon(inst, file, i);
-            int x = 8 + (i % 10) * 60, y = 8 + (i / 10) * 60;
+            int x = 8 + (i % cols) * dx, y = 8 + (i / cols) * dy;
             if ((UINT)h > 1) {
-                DrawIcon(dc, x + 10, y, h);
+                DrawIcon(dc, x + (dx - 40) / 2 + 4, y, h);
                 DestroyIcon(h);
             }
             num(b, i);
-            TextOut(dc, x + 22, y + 36, b, lstrlen(b));
+            TextOut(dc, x + (dx - 40) / 2 + 12, y + 34, b, lstrlen(b));
         }
         EndPaint(w, &ps);
         return 0;

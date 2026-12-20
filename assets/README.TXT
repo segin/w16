@@ -56,6 +56,12 @@ is newer. Neither mode needs anything of Microsoft's.
                           Drivers.... It needs SYSTEM\VMTASK.386
                           for the virtual machines; without it, and in
                           Standard mode, it shows the programs alone
+  MORICONS.DLL            more icons for Program Manager's Change Icon
+                          (File > Properties, Change Icon..., File Name
+                          MORICONS.DLL): 106 pictures for DOS programs
+                          (compilers, spreadsheets, databases, word
+                          processors, communications), in the order
+                          Windows 3.1's has them
   SYSTEM\KRNL286.EXE      KERNEL for an 80286
   SYSTEM\KRNL386.EXE      KERNEL for a 386 or later (Standard and 386
                           Enhanced mode)
@@ -228,7 +234,6 @@ installation, copied into the same places (Windows directory or its
 SYSTEM subdirectory, as there) without overwriting the files above:
 
   Windows directory:      any applications you want
-  Windows directory:      MORICONS.DLL (Program Manager's extra icons)
   SYSTEM:                 the sound and MCI drivers (*.DRV named in
                           SYSTEM.INI [drivers] and [mci]),
                           if you want them, Microsoft's TrueType fonts

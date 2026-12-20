@@ -2866,6 +2866,17 @@ all: install-tree
 $(W16)/WIN.COM $(W16)/PROGMAN.EXE $(W16)/CLOCK.EXE: $(W16)/%: $(DOS)/%
 	@mkdir -p $(@D)
 	cp $< $@
+# MORICONS.DLL: Program Manager's extra icons for DOS programs, a
+# resource-only library of 106 icons in 3.1's order, drawn anew
+# (tools/moricons.py), in the Windows directory as on 3.1
+$(DOS)/MORICONS.DLL: tools/moricons.py tools/mkicons.py tools/stockicons.py tools/mkne.py
+	@mkdir -p $(@D)
+	python3 tools/moricons.py $@
+dos: $(DOS)/MORICONS.DLL
+install-tree: $(W16)/MORICONS.DLL
+$(W16)/MORICONS.DLL: $(DOS)/MORICONS.DLL
+	@mkdir -p $(@D)
+	cp $< $@
 # EXPAND.EXE (shell/expand/): the file expander, a DOS program, in the
 # Windows directory as on 3.1 (tests/expandrun.sh); its banner names
 # w16's version (build/w16ver.h)

@@ -793,7 +793,11 @@ switch_out:
         call i24_on
         call vsave_regs
         ; room for it all? (UNVERIFIED what Windows 3.1's DSWAP does
-        ; without: w16's beeps and the program stays)
+        ; without: w16's beeps and the program stays. A clean-room account
+        ; of 3.1's says it shows a "task switcher support" screen naming
+        ; the full drive and resumes the program; with SwapDisk= a drive
+        ; of 5 KB free, 3.1 still switched away from an MS-DOS Prompt, so
+        ; its swap went elsewhere and that screen was not seen)
         call file_size                  ; DX:AX
         call disk_room
         jc .full
@@ -2061,7 +2065,11 @@ fresh:  ; the arena's end (as WSWAP)
         mov ax, 4C00h
         int 21h
 
-m_noswitch: db 'w16 is not running in standard mode.', 0Dh, 0Ah, '$'
+; run from the command line, not by WIN.COM: what it is (Windows 3.1's
+; says so in two lines too, observed: run from the DOS prompt)
+m_noswitch: db 'w16 Task Swapper.', 0Dh, 0Ah, 0Dh, 0Ah
+            db 'This program is used internally by w16 and should not be run', 0Dh, 0Ah
+            db 'from the command line.', 0Dh, 0Ah, '$'
 ; the MS-DOS Prompt's banner, as Windows 3.1's DSWAP writes it (to
 ; standard output), "w16" where it says "Windows"
 m_banner:
