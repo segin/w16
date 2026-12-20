@@ -6,7 +6,7 @@
  * - One window of class "Clock", style WS_OVERLAPPEDWINDOW |
  *   WS_CLIPSIBLINGS; with no title it is WS_BORDER | WS_THICKFRAME and has
  *   no menu, its window rectangle unchanged. Double-clicking the clock
- *   switches between the two; without a title the client area answers
+ *   switches between the two, and so does Esc; without a title the client area answers
  *   WM_NCHITTEST with HTCAPTION, so it can be dragged.
  * - Settings menu: Analog / Digital (checked), Set Font... (grayed in
  *   analog), No Title, Seconds, Date (checked), About Clock... . The
@@ -484,6 +484,13 @@ LRESULT FAR PASCAL __export ClockWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         if (!IsIconic(w))
             set_notitle(!g_opt.notitle);
         return 0;
+    case WM_KEYDOWN:
+        /* Esc switches No Title as double-clicking does (CK21) */
+        if (wp == VK_ESCAPE && !IsIconic(w)) {
+            set_notitle(!g_opt.notitle);
+            return 0;
+        }
+        break;
     case WM_NCLBUTTONDBLCLK:
         if (g_opt.notitle && wp == HTCAPTION && !IsIconic(w)) {
             set_notitle(FALSE);

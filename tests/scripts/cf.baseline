@@ -44,6 +44,14 @@ dialogs/M_FILE 0
 dialogs/M_HELP 0
 dialogs/M_SEARCH 0
 dialogs/M_VIEW 0
+dropfile/D1 0
+dropfile/D2 0
+dropfile/D3 0
+dropframe/F1 0
+dropframe/F2 0
+dropframe/F3 0
+dropframe/F4 0
+dropframe/F5 0
 files/F01 0
 files/F01B 0
 files/F02 0

@@ -591,6 +591,7 @@ LRESULT CALLBACK __export FrameWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         return query_save();
     case WM_DESTROY:
         help_quit();
+        validate_save();
         /* the front card's picture: its object, before the document is
            revoked (OLECLI refuses to revoke one that still has objects:
            OLE_ERROR_NOT_EMPTY), or its bitmap, which 3.1's GDI would

@@ -269,6 +269,9 @@ LRESULT CALLBACK __export EditWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         if (g_picmode && pic_mouse(msg, LOWORD(lp), HIWORD(lp)))
             return 0;
         break;
+    case WM_DROPFILES:
+        ole_drop((HDROP)wp);
+        return 0;
     case WM_PAINT:
         r = CallWindowProc(g_oldedit, w, msg, wp, lp);
         if (g_pic.kind != PIC_NONE) {

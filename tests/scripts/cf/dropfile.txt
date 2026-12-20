@@ -1,0 +1,21 @@
+; a file dropped on the card: in Text mode, then in Picture mode (Object
+; Packager); not saved (the Packager data 3.1 saves holds bytes it
+; leaves unset)
+run CARDFILE.EXE
+wait 3000
+drop 100 200 C:\DIR.TXT
+wait 3000
+snap C:\D1.BMP
+dump
+cmd 117
+wait 500
+drop 100 200 C:\DIR.TXT
+wait 6000
+snap C:\D2.BMP
+dump
+close
+wait 1500
+snap C:\D3.BMP
+dump
+key 4E
+wait 1500

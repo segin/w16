@@ -1,0 +1,37 @@
+; drops on the frame of an unchanged Cardfile: a card file, then a file
+; that is none; then two files dropped on one card (Picture mode): the
+; second replaces the first (not saved: the Packager data 3.1 saves
+; holds bytes it leaves unset)
+; needs: THREE.CRD
+blink 60000
+run CARDFILE.EXE
+wait 3000
+drop 400 100 C:\THREE.CRD
+wait 3000
+snap C:\F1.BMP
+dump
+drop 400 100 C:\DIR.TXT
+wait 3000
+snap C:\F2.BMP
+dump
+key 0D
+wait 1500
+snap C:\F3.BMP
+dump
+cmd 101
+wait 1500
+dump
+cmd 117
+wait 500
+drop 100 200 C:\DIR.TXT
+wait 4000
+drop 100 200 C:\THREE.CRD
+wait 4000
+snap C:\F4.BMP
+dump
+close
+wait 1500
+snap C:\F5.BMP
+dump
+key 4E
+wait 1500

@@ -90,6 +90,8 @@
  *                            long SendMessage took (GetTickCount, ms)
  *     postwin <class> <msg> <wp> <lp>   post it to the top-level window
  *                            of that class (one behind a modal dialog too)
+ *     drop x y <file>        WM_DROPFILES with that file to the window
+ *                            at screen point x y (3.x)
  *     timers                 take every timer USER has left (and log how
  *                            many), to see what a program does without one
  *     freetimers             give them back
@@ -2150,6 +2152,42 @@ static void run_line(char *l)
         ll = next_num(&s, 16);
         PostMessage(FindWindow(cls, NULL), msg, wp, MAKELONG(ll, 0));
         pump(300);
+#ifndef SNAP_WIN2
+    } else if (same(l, "drop")) {
+        /* drop x y file: WM_DROPFILES (233h) to the window at that screen
+           point (or its nearest parent with WS_EX_ACCEPTFILES), as SHELL's drop block (shell/shelldll/drag.c, observed:
+           WORD names' offset, POINT in the client, WORD 0 inside the
+           client area, the names, an empty one); the target frees it
+           with DragFinish */
+        int x, y, n;
+        char *q = word(arg, &x);
+        POINT pt;
+        HGLOBAL h;
+        char __far *p;
+        HWND w;
+        q = word(q, &y);
+        while (*q == ' ')
+            q++;
+        n = lstrlen(q);
+        pt.x = x;
+        pt.y = y;
+        w = WindowFromPoint(pt);
+        /* the shell drops on the nearest window that accepts files */
+        while (w && !(GetWindowLong(w, GWL_EXSTYLE) & 0x10L) && (GetWindowLong(w, GWL_STYLE) & WS_CHILD))
+            w = GetParent(w);
+        ScreenToClient(w, &pt);
+        h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT | GMEM_SHARE, 8 + n + 2);
+        p = GlobalLock(h);
+        *(WORD __far *)p = 8;
+        *(int __far *)(p + 2) = pt.x;
+        *(int __far *)(p + 4) = pt.y;
+        lstrcpy(p + 8, q);
+        GlobalUnlock(h);
+        out(" -> ");
+        outhex((WORD)w, 4);
+        PostMessage(w, 0x0233, (WPARAM)h, 0L);
+        pump(500);
+#endif
     } else if (same(l, "timers")) {
         UINT id;
         while (ntimers < MAXTIMERS && (id = SetTimer(NULL, 0, 60000u, NULL)) != 0)
@@ -2771,6 +2809,7 @@ static const char *const help[] = {
     "settime hh:mm:ss[.cc]    set the DOS time",
     "setdate mm/dd/yyyy       set the DOS date",
     "freeze hh:mm:ss <ms>     hold the DOS time there for <ms> ms",
+    "drop x y <file>          drop a file on the window at x y",
     "timers / freetimers      take every timer USER has / give back",
     "mark <n>                 label the next THELP observations",
     "; text                   a comment",

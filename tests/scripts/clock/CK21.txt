@@ -1,0 +1,16 @@
+; Esc: No Title on, then off again
+setdate 03/14/1993
+run CLOCK.EXE
+freeze 10:09:30.50 1500
+key 1B
+freeze 10:09:30.50 1100
+snap C:\E1.BMP
+dump
+dumpmenu
+key 1B
+freeze 10:09:30.50 1100
+snap C:\E2.BMP
+dump
+dumpmenu
+close
+wait 1000

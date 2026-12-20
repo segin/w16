@@ -192,6 +192,7 @@ int WINAPI ShellAbout(HWND, LPCSTR, LPCSTR, HICON);
 #define IDS_TEXTTOOLONG     61
 #define IDS_CANTCREATE      62
 #define IDS_NOMEMCOPYOBJ    256
+#define IDS_NOMEMGETOBJ     900         /* ours: 3.1's number not seen */
 #define IDS_NOSERVER        260
 #define IDS_CANTVIEW        261
 #define IDS_LINKBROKEN      262
@@ -365,6 +366,7 @@ void dlg_find(void);
 void find_next(void);
 void dlg_autodial(void);
 void dlg_pagesetup(void);
+void validate_save(void);
 BOOL file_dialog(int which, LPSTR path, int *fmt);   /* FD_OPEN, ... */
 void file_dialog_name(LPCSTR name);    /* the next one's File Name box */
 #define FD_OPEN             0
@@ -400,6 +402,7 @@ void ole_menu(HMENU edit);
 void ole_command(WORD id);
 BOOL ole_paste(BOOL link);
 void ole_insert(void);
+void ole_drop(HDROP h);
 void ole_links(void);
 void ole_paste_special(void);
 BOOL ole_can_paste(void);

@@ -1,0 +1,5 @@
+; started and closed at once: WIN.INI [Cardfile] ValidateFileWrite=1
+run CARDFILE.EXE
+wait 3000
+close
+wait 1500

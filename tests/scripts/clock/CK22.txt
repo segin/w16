@@ -1,0 +1,12 @@
+; CLOCK.INI NoShadow=1: analog, then digital
+setdate 03/14/1993
+run CLOCK.EXE
+freeze 10:09:30.50 1500
+snap C:\N1.BMP
+cmd 2
+freeze 10:09:30.50 1100
+snap C:\N2.BMP
+cmd 1
+freeze 10:09:30.50 600
+close
+wait 1000

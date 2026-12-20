@@ -597,6 +597,36 @@ void ole_insert(void)
     host_names(o);
 }
 
+/* a file dropped on the card, in Text or Picture mode: an Object
+   Packager object made from the file (an embedded "Package" holding the
+   file and its program's icon), in place of the card's picture, at the
+   top left; the first file only (dropfile, dropframe: 3.1's .CRD holds
+   such an object). When Packager can't make it (an empty file: Packager
+   says so first), "Not enough memory to retrieve the object." */
+void ole_drop(HDROP h)
+{
+    char path[144];
+    LPOLEOBJECT o = NULL;
+    OLESTATUS st;
+    DWORD id = g_lastobj;
+    DragQueryFile(h, 0, path, sizeof path);
+    DragFinish(h);
+    st = OleCreateFromFile(s_stdfile, &client, "Package", path, doc, obj_name(id), &o,
+                           olerender_draw, 0);
+    if (st == OLE_WAIT_FOR_RELEASE)
+        st = wait_for(o, st);
+    if (st != OLE_OK) {
+        if (o)
+            wait_for(o, OleDelete(o));
+        msg_box(IDS_NOMEMGETOBJ, NULL, MB_OK | MB_ICONEXCLAMATION);
+        return;
+    }
+    g_lastobj++;
+    new_object(o, id);
+    g_carddirty = TRUE;
+    InvalidateRect(g_edit, NULL, TRUE);
+}
+
 /* ---- Links ---- */
 
 #define LINKS_ACTIVATE  2               /* DialogBox's results */

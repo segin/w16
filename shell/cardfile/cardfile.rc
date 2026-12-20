@@ -147,6 +147,7 @@ BEGIN
     IDS_READONLY2,      "A read-only file cannot be changed and saved. If you want to save this version of %%, use the Save As command to save the file to a different file name or use the Properties command in File Manager to change the file attributes."
     IDS_TEXTTOOLONG,    "Cannot paste text onto the card. The text on the Clipboard is too long to fit on a Cardfile card."
     IDS_CANTCREATE,     "Cannot save %s because %s cannot be created."
+    IDS_NOMEMGETOBJ,    "Not enough memory to retrieve the object. Quit one or more applications to increase available memory, and then try again."
     IDS_NOMEMCOPYOBJ,   "Not enough memory to copy the object. Quit one or more applications to increase available memory, and then try again."
     IDS_NOSERVER,       "The server application cannot be found. Make sure the directory containing the application is included in the PATH in your AUTOEXEC.BAT file or try reinstalling the application."
     IDS_CANTVIEW,       "This card cannot be viewed. Delete the card."

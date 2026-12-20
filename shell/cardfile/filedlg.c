@@ -47,6 +47,26 @@ UINT CALLBACK __export SaveHook(HWND d, UINT msg, WPARAM wp, LPARAM lp)
     return FALSE;
 }
 
+/* Save As's Validate box (COMMDLG's read-only box): checked to begin
+   with; 3.1 writes WIN.INI [Cardfile] ValidateFileWrite=1 whenever it
+   exits (vfw1, dropfile: even straight after starting). UNVERIFIED:
+   that 3.1 reads the key at start and writes 0 once the box is
+   cleared (the spec's account; SNAP could not clear the box) */
+static int s_validate = -1;
+
+static BOOL validate(void)
+{
+    if (s_validate < 0)
+        s_validate = GetProfileInt("Cardfile", "ValidateFileWrite", 1) != 0;
+    return s_validate;
+}
+
+/** @brief Write the Validate box's state to WIN.INI, as 3.1 does on exit. */
+void validate_save(void)
+{
+    WriteProfileString("Cardfile", "ValidateFileWrite", validate() ? "1" : "0");
+}
+
 BOOL file_dialog(int which, LPSTR path, int *fmt)
 {
     static char file[144];
@@ -79,9 +99,13 @@ BOOL file_dialog(int which, LPSTR path, int *fmt)
         ofn.lpstrDefExt = defext;
         hook = MakeProcInstance((FARPROC)SaveHook, g_hinst);
         ofn.lpfnHook = (UINT (CALLBACK *)(HWND, UINT, WPARAM, LPARAM))hook;
-        ofn.Flags = OFN_ENABLEHOOK | OFN_READONLY | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
+        ofn.Flags = OFN_ENABLEHOOK | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
+        if (validate())
+            ofn.Flags |= OFN_READONLY;
         ofn.nFilterIndex = save_index;
         ok = GetSaveFileName(&ofn);
+        if (ok)
+            s_validate = (ofn.Flags & OFN_READONLY) != 0;
         save_index = ofn.nFilterIndex;
         *fmt = ofn.nFilterIndex == 2 ? FMT_MGC : -1;
     } else {
