@@ -17,7 +17,8 @@
  * which COMPRESS does not write), VER.DLL (VerInstallFile, a 3.1 caller
  * of LZOpenFile and LZCopy, and the library's version), I/O errors (a
  * source opened for writing only, a destination that is not a file),
- * reopen (LZOpenFile with OF_REOPEN, also without a name).
+ * reopen (LZOpenFile with OF_REOPEN, also without a name), high handles
+ * and dates (handles past 40Fh; LZCopy and the source's date and time).
  *
  * The explorations that worked out how 3.1's LZRead expands (the shell
  * has no arguments: tests/lzexpand/lzrun.sh's LZRUN_ARG writes C:\LZP.ARG):
@@ -505,6 +506,60 @@ static void t_close(void)
     a = LZOpenFile(p, &of, OF_READ);
     lg(" again a=%d", a);
     LZClose(a);
+}
+
+/* ---- high handles and dates ---- */
+static HFILE src(const char *name, int how);
+
+/* a DOS handle's date and time (INT 21h AX=5700h): date << 16 | time */
+static DWORD ftime(HFILE h)
+{
+    WORD d = 0, t = 0;
+    _asm {
+        mov bx, h
+        mov ax, 5700h
+        int 21h
+        jc no
+        mov d, dx
+        mov t, cx
+    no:
+    }
+    return ((DWORD)d << 16) | t;
+}
+
+/* handles past the compressed ones (400h-40Fh) given to LZSeek and
+   LZRead; whether LZCopy gives the copy the source's date and time (the
+   input files are dated when tests/lzexpand/mkinputs.py made them) */
+static void t_high(void)
+{
+    char p[80];
+    HFILE s, d;
+    long r;
+    static const char *const nm[] = { "TEXT.TX_", "TEXT.TXT", 0 };
+    int i;
+    lg("== high handles and dates");
+    sk("410", 0x410, 0, 0);
+    sk("411", 0x411, 5, 0);
+    sk("1234", 0x1234, 0, 0);
+    rd("410", 0x410, 10);
+    for (i = 0; nm[i]; i++) {
+        DWORD st;
+        path(p, nm[i]);
+        s = _lopen(p, OF_READ);
+        st = ftime(s);
+        _lclose(s);
+        s = src(nm[i], 0);
+        path(p, "OUT.DAT");
+        d = _lcreat(p, 0);
+        r = LZCopy(s, d);
+        lg(" LZCopy(%s) = %ld; dst dated as the source: %d", (LPSTR)nm[i], r,
+           ftime(d) == st);
+        LZClose(s);
+        _lclose(d);
+        d = _lopen(p, OF_READ);
+        lg("  reopened: %d (source dated: %d)", ftime(d) == st, st != 0);
+        _lclose(d);
+    }
 }
 
 /* ---- LZCopy ---- */
@@ -1577,6 +1632,7 @@ int __cdecl __far tmain(void)
     t_seek();
     t_close();
     t_copy();
+    t_high();
     t_start();
     t_name();
     t_limit();
