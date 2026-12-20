@@ -15,7 +15,10 @@
  * [W32UT] gp=1, a 16-bit fault in a thunk's call first (the task killed,
  * W32UT started again); with
  * [W32UT] prop=1, window properties' 32-bit values
- * instead; C:\W32UT.LOG gets each step
+ * instead; with [W32UT] ut2=1, only UTUnRegister of a module with two
+ * 16-bit DLLs. Also: a registration again after one whose UTInit failed, a
+ * callback given without a UTInit, and a Win32 DLL (W32UTD.DLL,
+ * tests/win32s/w32utd.c) freed with a registration still open; C:\W32UT.LOG gets each step
  * before it is made and each result with GetLastError.
  */
 #include <windows.h>
@@ -72,6 +75,26 @@ static DWORD WINAPI w32ut_cb(LPVOID buf, DWORD user)
 /** @brief EnumPropsA's callback: each property logged.
  *  @param w the window @param name its name or atom @param v its value
  *  @return TRUE (go on) */
+/**
+ * @brief How many times ITD.DLL's ITDINIT has run in the copy of ITD.DLL
+ *        now loaded: a registration of ITDXL with ITDINIT, one call, ended
+ *        (1: ITD.DLL was loaded afresh for it, more: it was still loaded).
+ * @param reg UTRegister @param unreg UTUnRegister @param h the module
+ * @return the count, 0 when the registration failed
+ */
+static DWORD itd_inits(UTREG reg, UTUNREG unreg, HANDLE h)
+{
+    typedef DWORD (WINAPI *UT32)(LPVOID, DWORD, LPVOID *);
+    static WORD v[48];
+    void *thunk = 0;
+    v[2] = 0;
+    if (!reg(h, "ITD.DLL", "ITDINIT", "ITDXL", &thunk, NULL, NULL) || !thunk)
+        return 0;
+    ((UT32)thunk)(v, 3, NULL);
+    unreg(h);
+    return v[2];
+}
+
 static BOOL CALLBACK w32ut_prop(HWND w, LPCSTR name, HANDLE v)
 {
     char b[96];
@@ -189,6 +212,24 @@ void w32utmain(void)
     UTREG reg = k ? (UTREG)GetProcAddress(k, "UTRegister") : 0;
     UTUNREG unreg = k ? (UTUNREG)GetProcAddress(k, "UTUnRegister") : 0;
     HANDLE h = GetModuleHandleA(NULL);
+    if (GetProfileIntA("W32UT", "ut2", 0) && reg && unreg) {
+        /* [W32UT] ut2=1: UTUnRegister of a module with two 16-bit DLLs
+           (ITD.DLL first, then GDI.EXE): whether ITD.DLL was freed too
+           (ITDINIT run afresh after) or left loaded */
+        void *t1 = 0, *t2 = 0;
+        char b[96];
+        DWORD r1, r2, n;
+        put("register ITD.DLL ITDXL with ITDINIT, then GDI.EXE MOVETO, then unregister");
+        r1 = reg(h, "ITD.DLL", "ITDINIT", "ITDXL", &t1, NULL, NULL);
+        r2 = reg(h, "GDI.EXE", NULL, "MOVETO", &t2, NULL, NULL);
+        unreg(h);
+        n = itd_inits(reg, unreg, h);
+        wsprintfA(b, "  results %lu %lu; ITDINIT after: %s", r1, r2,
+                  n == 1 ? "run afresh (ITD.DLL freed)" : n > 1 ? "run again (ITD.DLL stayed)" : "not run");
+        put(b);
+        put("end");
+        ExitProcess(0);
+    }
     if (GetProfileIntA("W32UT", "mb", 0)) {
         /* [W32UT] mb=1: only a MessageBoxA asking yes or no (the screen
            at the end shows what Win32s puts up for it, and before it) */
@@ -777,6 +818,68 @@ void w32utmain(void)
         one(reg, unreg, h, "GDI.EXE", "LINETO", 0);
         unreg(h);
         put("  unregistered");
+        {
+            /* a registration whose UTInit fails, then the same again
+               without UTUnRegister, and once more after it: whether the
+               failed one left its thunk registered (the second 1073) */
+            void *thunk = 0;
+            char b[96];
+            BOOL r1, r2, r3;
+            DWORD e1, e2, e3;
+            put("register GDI.EXE LINETO with UTInit MOVETO (fails), twice, unregister, again");
+            SetLastError(0);
+            r1 = reg(h, "GDI.EXE", "MOVETO", "LINETO", &thunk, (FARPROC)w32ut_cb, NULL);
+            e1 = GetLastError();
+            SetLastError(0);
+            r2 = reg(h, "GDI.EXE", "MOVETO", "LINETO", &thunk, (FARPROC)w32ut_cb, NULL);
+            e2 = GetLastError();
+            unreg(h);
+            SetLastError(0);
+            r3 = reg(h, "GDI.EXE", "MOVETO", "LINETO", &thunk, (FARPROC)w32ut_cb, NULL);
+            e3 = GetLastError();
+            unreg(h);
+            wsprintfA(b, "  results %d err=%lu, %d err=%lu, %d err=%lu", r1, e1, r2, e2, r3, e3);
+            put(b);
+        }
+        {
+            /* a callback given without a UTInit (GDI.EXE LINETO), then the
+               same callback with ITD.DLL's ITDINIT: whether the first made
+               a callback for the module (the second then 1073) */
+            void *t1 = 0, *t2 = 0;
+            char b[96];
+            BOOL r1, r2;
+            DWORD e1, e2;
+            put("register GDI.EXE LINETO with a callback and no UTInit, then ITD.DLL ITDUT with ITDINIT and the same callback");
+            SetLastError(0);
+            r1 = reg(h, "GDI.EXE", NULL, "LINETO", &t1, (FARPROC)w32ut_cb, NULL);
+            e1 = GetLastError();
+            SetLastError(0);
+            r2 = reg(h, "ITD.DLL", "ITDINIT", "ITDUT", &t2, (FARPROC)w32ut_cb, NULL);
+            e2 = GetLastError();
+            unreg(h);
+            wsprintfA(b, "  results %d err=%lu, %d err=%lu", r1, e1, r2, e2);
+            put(b);
+        }
+        {
+            /* a Win32 DLL (W32UTD.DLL) registers ITD.DLL for itself and is
+               freed without UTUnRegister: whether Win32s ended its
+               registration (ITD.DLL freed: ITDINIT run afresh after) */
+            typedef DWORD (WINAPI *DREG)(void);
+            HMODULE d = LoadLibraryA("W32UTD.DLL");
+            DREG f = d ? (DREG)GetProcAddress(d, "W32UTDReg") : 0;
+            char b[128];
+            DWORD r = 0xFFFFFFFFUL, n;
+            put("W32UTD.DLL registers ITD.DLL ITDXL with ITDINIT and is freed");
+            if (f)
+                r = f();
+            if (d)
+                FreeLibrary(d);
+            n = itd_inits(reg, unreg, h);
+            wsprintfA(b, "  %s; its result %lu err=%lu; ITDINIT after: %s", d ? "loaded" : "not loaded",
+                      r & 0xFFFF, r >> 16,
+                      n == 1 ? "run afresh (ITD.DLL freed)" : n > 1 ? "run again (ITD.DLL stayed)" : "not run");
+            put(b);
+        }
         /* last: a 16-bit DLL that is not there (KERNEL's File Error box
            unless the error mode says otherwise) */
         SetErrorMode(SEM_NOOPENFILEERRORBOX);

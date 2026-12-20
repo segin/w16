@@ -40,7 +40,13 @@
  * for a module 1073 (another function of the same DLL allowed), a DLL not
  * there LoadLibrary's code made a Win32 error (2); the buffer's 16:16
  * offset the address modulo 32 KB (WIN32S16's UTLinearToSelectorOffset);
- * the callback's translated fields left flat after it.
+ * the callback's translated fields left flat after it; a registration
+ * whose UTInit failed (1114) frees its DLL but stays registered, so the
+ * same function again is 1073 until UTUnRegister; a callback given
+ * without a UTInit makes nothing; UTUnRegister frees one 16-bit DLL, the
+ * last registration's (ITD.DLL left loaded when GDI.EXE came after it);
+ * a Win32 DLL freed with a registration open leaves it open (its 16-bit
+ * DLL loaded): ended with the process.
  * UNVERIFIED: LoadLibrary's other codes' Win32 errors (0: 8, 3: 3,
  * 11 to 14 and 21: 11, others 87), a NULL field's value ending the
  * 32-to-16 translation list.
@@ -73,6 +79,7 @@ static struct ut_reg {
     u32 cb16;                           /* the 16-bit callback (16:16), 0: none */
     UT32CB cb32;                        /* the Win32 callback */
     u32 pid;                            /* the process that registered it */
+    u32 dead;                           /* its UTInit failed: kept, unusable */
 } ut[UT_MAX];
 
 /** @brief The registering process's id (0: none current). @return it */
@@ -159,7 +166,7 @@ static u32 ut32_call(u32 i, void *buf, u32 user, void **xlat)
     struct ut_reg *r = &ut[i];
     u32 n = 0, buf16;
     u16 w[4];
-    if (!r->hmod || !r->proc16)
+    if (!r->hmod || !r->proc16 || r->dead)
         return 0;
     /* (Win32s 1.30c: the field still 16:16 after the call, its offset
        below 8000h; tests/win32s/w32ut.c) */
@@ -326,6 +333,7 @@ u32 W32API UTRegister(u32 hModule, const char *dll16, const char *init_name, con
     ut[i].cb16 = cb32 ? W32S_Callback16Ex((u32)ut16_cb, 6, 3, i) : 0;     /* W32S_CB_WORDS_DATA */
     ut[i].hmod = hModule;
     ut[i].pid = cur_pid();
+    ut[i].dead = 0;
     if (proc_name)
         *ppfn32 = ut32_fn[i];   /* (set before UTInit: left so when it fails) */
     if (init_name) {
@@ -357,8 +365,17 @@ u32 W32API UTRegister(u32 hModule, const char *dll16, const char *init_name, con
     }
     return 1;
 fail_slot:
-    ut[i].hmod = 0;
-    ut[i].proc16 = 0;
+    /* Win32s 1.30c frees the DLL and the callback but keeps the thunk
+       registered: the same function again is 1073 until UTUnRegister
+       (W32UT). Here it is kept for that, and a call through it gives 0 */
+    if (proc_name) {
+        ut[i].dead = 1;
+        ut[i].h16 = 0;
+        ut[i].cb32 = 0;
+    } else {
+        ut[i].hmod = 0;
+        ut[i].proc16 = 0;
+    }
 fail:
     w[0] = (u16)h16;
     kernel16("FREELIBRARY", 1, w);
@@ -377,7 +394,8 @@ void W32API UTUnRegister(u32 hModule)
     u16 w[1];
     for (i = 0; i < UT_MAX; i++)
         if (ut[i].hmod && ut[i].hmod == hModule && ut[i].pid == cur_pid()) {
-            h16 = ut[i].h16;
+            if (ut[i].h16)
+                h16 = ut[i].h16;
             ut[i].hmod = 0;
             ut[i].proc16 = 0;
         }
@@ -401,7 +419,8 @@ void ut_process_end(u32 pid)
     for (i = 0; i < UT_MAX; i++)
         if (ut[i].hmod && ut[i].pid == pid) {
             w[0] = (u16)ut[i].h16;
-            kernel16("FREELIBRARY", 1, w);
+            if (w[0])
+                kernel16("FREELIBRARY", 1, w);
             ut[i].hmod = 0;
             ut[i].proc16 = 0;
         }
