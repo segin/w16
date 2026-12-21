@@ -1,0 +1,3 @@
+# wlink directives for CDP.EXE (tests/cards/cdp.c), the CARDS.DLL probe
+@tests/apps/app.lnk
+option stack=16k

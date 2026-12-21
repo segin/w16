@@ -1,0 +1,21 @@
+# wlink directives for CARDS.DLL (shell/cards/). The interface of Windows
+# for Workgroups 3.11's CARDS.DLL: cdtInit 1, cdtDraw 2, cdtDrawExt 3,
+# cdtTerm 4, cdtAnimate 5 (non-resident), WEP 6 (resident).
+format windows dll
+option modname=CARDS
+option description 'w16 playing cards'
+option start=cards_libentry
+option quiet
+option map
+option heapsize=4096
+option alignment=16
+segment type code loadoncall moveable discardable
+segment ENTRY_TEXT fixed preload
+segment type data moveable preload
+library windows.lib
+export CDTINIT.1
+export CDTDRAW.2
+export CDTDRAWEXT.3
+export CDTTERM.4
+export CDTANIMATE.5
+export WEP.6 resident

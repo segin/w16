@@ -1,0 +1,7 @@
+/*
+ * cards.rc - CARDS.DLL's bitmaps: w16's own deck, drawn by
+ * tools/mkcards.py (the Makefile writes cards.rc2 and the bitmaps into
+ * the build directory). Faces 1-52, the outline 53, backs 54-65, the
+ * empty-stock markers 67 and 68, animation frames 678-684.
+ */
+#include "cards.rc2"

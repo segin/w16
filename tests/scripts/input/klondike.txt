@@ -1,0 +1,95 @@
+; w16 Klondike (shell/klondike) on Windows 3.1 with w16's CARDS.DLL
+; (tests/inputrun.sh; boot-test case klondike): deal 1234 (klondike.ini's
+; [Test] Deal=, started by WIN.INI's run=), the stock turned, a column's card
+; taken and put with the keyboard, Undo, a hint, the cards played up,
+; the menus, Options, Statistics, How to Play
+settle 30 3
+shot 01-deal
+key space
+settle 5 1
+shot 02-turned
+key Down Right Right Right
+key Return
+settle 5 1
+shot 03-taken
+key Left
+key Return
+settle 5 1
+shot 04-put
+key ctrl+z
+settle 5 1
+shot 05-undone
+key h
+settle 5 1
+shot 06-hint
+key Escape F3
+settle 5 1
+shot 07-played-up
+key alt+g
+settle 5 1
+shot 08-game-menu
+key b
+settle 5 1
+shot 09-backs-menu
+key n
+settle 5 1
+shot 10-night-back
+key alt+g o
+settle 5 1
+shot 11-options
+key Escape
+key alt+g s
+settle 5 1
+shot 12-statistics
+key Escape
+key alt+h h
+settle 5 1
+shot 13-rules
+key Escape
+settle 3 1
+; the mouse: the 7 of spades from the fourth column onto the 8 of
+; diamonds in the second, by a click on each, then dragged there after
+; Undo (the first click only makes DOSBox take the mouse; the run turns
+; Windows' mouse acceleration off, WIN.INI MouseSpeed=0, so the moves are
+; the pixels they say, and none is longer than about 150: longer ones
+; came out short; the keyboard's focus is put on the fourth column first,
+; where the clicks leave it, so that 14 and 17 compare)
+click 1
+sleep 1
+home
+move 150 112
+move 150 112
+key Right Right
+settle 3 1
+shot 14-pointer
+click 1
+settle 3 1
+shot 15-selected
+home
+move 134 186
+click 1
+settle 5 1
+shot 16-put
+key ctrl+z
+settle 5 1
+shot 17-undone
+home
+move 150 112
+move 150 112
+sleep 0.5
+down 1
+sleep 0.5
+move -10 -1
+sleep 0.5
+move -30 -2
+sleep 0.5
+move -40 -2
+sleep 0.5
+move -40 -2
+sleep 0.5
+move -40 -3
+settle 3 1
+shot 18-dragging
+up 1
+settle 5 1
+shot 19-dropped

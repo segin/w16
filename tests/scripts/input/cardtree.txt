@@ -1,10 +1,12 @@
 ; boot-test case olecli@tree: w16's install tree alone (with w16's
 ; OLECLI.DLL, which CARDFILE.EXE imports), the minimised Accessories group
-; restored (Ctrl+Tab twice from Main: Main, StartUp, Accessories), its
+; restored (Ctrl+Tab three times from Main: Main, StartUp, Games, Accessories), its
 ; Cardfile item (the third: Write, Notepad, Cardfile) started: Cardfile's window, then closed
 ; with Alt+F4.
 key ctrl+Tab
 sleep 0.5
+key ctrl+Tab
+sleep 1
 key ctrl+Tab
 sleep 1
 key Return

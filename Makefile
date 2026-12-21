@@ -2016,6 +2016,25 @@ $(DOS)/CLOCK.EXE: $(SHELL_CK) $(B)/shell/clock/clock.res shell/clock/clock.lnk t
 	    option resource=$(B)/shell/clock/clock.res file { $(SHELL_CK) }
 	python3 tools/nemark.py $@ 3.10
 
+# ---- shell: KLONDIKE.EXE (shell/klondike; ARCHITECTURE.md 15.15): w16's
+# own patience game, drawn with CARDS.DLL ----
+KLONDIKE_OBJ := $(B)/shell/start.o $(B)/shell/klondike/main.o $(B)/shell/klondike/game.o $(B)/gdi/i4.o
+shell: $(DOS)/KLONDIKE.EXE
+$(B)/shell/klondike/klondike.ico: tools/klondikeicon.py tools/mkicons.py
+	@mkdir -p $(@D)
+	python3 tools/klondikeicon.py $@
+$(B)/shell/klondike/%.o: shell/klondike/%.c shell/klondike/klondike.h
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -fo=$@ $<
+$(B)/shell/klondike/klondike.res: shell/klondike/klondike.rc shell/klondike/klondike.h $(B)/shell/klondike/klondike.ico
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/klondike -i=$(B)/shell/klondike -fo=$@ $<
+$(DOS)/KLONDIKE.EXE: $(KLONDIKE_OBJ) $(B)/shell/klondike/klondike.res shell/klondike/klondike.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @shell/klondike/klondike.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/shell/klondike/klondike.map \
+	    option resource=$(B)/shell/klondike/klondike.res file { $(KLONDIKE_OBJ) }
+	python3 tools/nemark.py $@ 3.10
+
 # ---- shell: CLIPBRD.EXE, the Clipboard Viewer (shell/clipbrd) ----
 CLIPBRD_SRC := main render clp
 CLIPBRD_OBJ := $(B)/shell/start.o $(CLIPBRD_SRC:%=$(B)/shell/clipbrd/%.o)
@@ -2846,6 +2865,10 @@ install-tree: $(W16)/CLIPBRD.EXE
 $(W16)/CLIPBRD.EXE: $(DOS)/CLIPBRD.EXE
 	@mkdir -p $(@D)
 	cp $< $@
+install-tree: $(W16)/KLONDIKE.EXE
+$(W16)/KLONDIKE.EXE: $(DOS)/KLONDIKE.EXE
+	@mkdir -p $(@D)
+	cp $< $@
 install-tree: $(W16)/CALC.EXE
 $(W16)/CALC.EXE: $(DOS)/CALC.EXE
 	@mkdir -p $(@D)
@@ -2998,7 +3021,7 @@ $(W16)/_DEFAULT.PIF: assets/_DEFAULT.PIF
 # .GRP files, which tools/mkgrp.py makes from the *.txt definitions and the
 # icons of w16's own programs; `make groups` makes them again, and make
 # test checks that they are up to date)
-GRPS := MAIN ACCESSOR STARTUP
+GRPS := MAIN ACCESSOR GAMES STARTUP
 install-tree: $(W16)/PROGMAN.INI $(GRPS:%=$(W16)/%.GRP)
 $(W16)/PROGMAN.INI: assets/progman/PROGMAN.INI
 	@mkdir -p $(@D)
@@ -3008,7 +3031,7 @@ $(GRPS:%=$(W16)/%.GRP): $(W16)/%: assets/progman/%
 	cp $< $@
 GRP_ICONS := $(DOS)/PROGMAN.EXE $(DOS)/CONTROL.EXE $(DOS)/NOTEPAD.EXE $(DOS)/CARDFILE.EXE $(DOS)/CALC.EXE $(DOS)/CLOCK.EXE \
              $(DOS)/WRITE.EXE $(DOS)/WINFILE.EXE $(DOS)/REGEDIT.EXE $(DOS)/PIFEDIT.EXE $(DOS)/VMTASK.EXE \
-             $(DOS)/CLIPBRD.EXE
+             $(DOS)/CLIPBRD.EXE $(DOS)/KLONDIKE.EXE
 groups: $(GRP_ICONS)
 	for g in $(GRPS); do python3 tools/mkgrp.py -d $(DOS) assets/progman/$$g.txt assets/progman/$$g.GRP || exit 1; done
 grpcheck: $(GRP_ICONS)
@@ -4682,6 +4705,35 @@ install-tree: $(W16SYS)/VER.DLL
 $(W16SYS)/VER.DLL: $(DOS)/VER.DLL
 	@mkdir -p $(@D)
 	cp $< $@
+# ---- CARDS.DLL (shell/cards/; ARCHITECTURE.md 25): the playing-card
+# library of Windows for Workgroups 3.11's interface with w16's own deck
+# (tools/mkcards.py writes the bitmaps, their .rc lines and the animation
+# table); large model, SS != DS, every entry loads its DS
+CARDSCFLAGS := -q -bt=windows -ml -zu -2 -s -zl -ox -wx -we -nt=CARDS_TEXT -i=$(WATCOM)/h -i=$(WATCOM)/h/win
+CARDSOBJS   := $(B)/cards/entry.o $(B)/cards/cards.o
+cards: $(DOS)/CARDS.DLL
+dos: $(DOS)/CARDS.DLL
+.PHONY: cards
+$(B)/cards/art/cards.rc2 $(B)/cards/art/cardsani.h: tools/mkcards.py
+	@mkdir -p $(@D)
+	python3 tools/mkcards.py $(B)/cards/art
+$(B)/cards/entry.o: shell/cards/entry.asm
+	@mkdir -p $(@D)
+	$(NASM) $(NFLAGS) -o $@ $<
+$(B)/cards/cards.o: shell/cards/cards.c $(B)/cards/art/cardsani.h
+	@mkdir -p $(@D)
+	$(WCC) $(CARDSCFLAGS) -i=$(B)/cards/art -fo=$@ $<
+$(B)/cards/cards.res: shell/cards/cards.rc $(B)/cards/art/cards.rc2
+	cd $(B)/cards/art && $(WRC) -q -r -bt=windows -fo=../cards.res $(CURDIR)/shell/cards/cards.rc
+$(DOS)/CARDS.DLL: $(CARDSOBJS) $(B)/cards/cards.res shell/cards/cards.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @shell/cards/cards.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/cards/cards.map option resource=$(B)/cards/cards.res file { $(CARDSOBJS) }
+	python3 tools/nemark.py $@ 3.00 8301 08
+install-tree: $(W16)/CARDS.DLL
+$(W16)/CARDS.DLL: $(DOS)/CARDS.DLL
+	@mkdir -p $(@D)
+	cp $< $@
 # ---- TOOLHELP.DLL (shell/toolhelp/; ARCHITECTURE.md 22): large model,
 # SS != DS (it runs on its callers' stacks), every entry loads its DS
 THCFLAGS := -q -bt=windows -ml -zu -2 -s -zl -ox -wx -we -nt=TH_TEXT -i=$(WATCOM)/h -i=$(WATCOM)/h/win
@@ -4785,6 +4837,18 @@ $(DOS)/VRP.EXE: $(B)/tests/start.o $(B)/ver/tests/vrp.o tests/apps/app.lnk tests
 	@mkdir -p $(@D)
 	$(WLINK) @tests/ver/vrp.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/ver/tests/vrp.map file { $(B)/tests/start.o $(B)/ver/tests/vrp.o }
+# ---- CDP.EXE, the CARDS.DLL probe (tests/cards/; ARCHITECTURE.md,
+# CARDS): tests/cards/crun.sh, compared by tests/cards/ccmp.sh ----
+cardsprobes: $(DOS)/CDP.EXE
+dos: $(DOS)/CDP.EXE
+.PHONY: cardsprobes
+$(B)/cards/tests/cdp.o: tests/cards/cdp.c
+	@mkdir -p $(@D)
+	$(WCC) $(TCFLAGS) -fo=$@ $<
+$(DOS)/CDP.EXE: $(B)/tests/start.o $(B)/cards/tests/cdp.o tests/apps/app.lnk tests/cards/cdp.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/cards/cdp.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/cards/tests/cdp.map file { $(B)/tests/start.o $(B)/cards/tests/cdp.o }
 # ---- THP.EXE, THC.EXE and THD.DLL: the TOOLHELP.DLL probe, its child and
 # its library (tests/toolhelp/; ARCHITECTURE.md 22): tests/toolhelp/thrun.sh
 thprobes: $(DOS)/THP.EXE $(DOS)/THC.EXE $(DOS)/THD.DLL

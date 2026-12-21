@@ -1,0 +1,15 @@
+# wlink directives for KLONDIKE.EXE (objects and output come from the
+# Makefile); the cards are CARDS.DLL's (shell/cards), imported by ordinal
+format windows
+option quiet
+option start=start
+option stack=8k
+option heapsize=4k
+option description 'w16 Klondike'
+library windows.lib
+library shell.lib
+import CDTINIT CARDS.1
+import CDTDRAW CARDS.2
+import CDTDRAWEXT CARDS.3
+import CDTTERM CARDS.4
+import CDTANIMATE CARDS.5

@@ -1,0 +1,101 @@
+/*
+ * klondike.rc - w16 Klondike's resources: its own menu, dialogs and icon
+ * (tools/klondikeicon.py); the cards come from CARDS.DLL.
+ */
+#include <windows.h>
+#include "klondike.h"
+
+IDI_KLONDIKE ICON "klondike.ico"
+
+IDM_MENU MENU
+BEGIN
+    POPUP "&Game"
+    BEGIN
+        MENUITEM "&New Deal\tF2", IDM_DEAL
+        MENUITEM "&Restart This Deal", IDM_RESTART
+        MENUITEM SEPARATOR
+        MENUITEM "&Undo\tCtrl+Z", IDM_UNDO
+        MENUITEM "&Hint\tH", IDM_HINT
+        MENUITEM "&Play Cards Up\tF3", IDM_AUTOPLAY
+        MENUITEM SEPARATOR
+        POPUP "Card &Back"
+        BEGIN
+            MENUITEM "&Lattice", IDM_BACK0
+            MENUITEM "&Checks", IDM_BACK0 + 1
+            MENUITEM "&Harbour", IDM_BACK0 + 2
+            MENUITEM "&Stars", IDM_BACK0 + 3
+            MENUITEM "Che&vrons", IDM_BACK0 + 4
+            MENUITEM "S&quares", IDM_BACK0 + 5
+            MENUITEM "&Dots", IDM_BACK0 + 6
+            MENUITEM "&Weave", IDM_BACK0 + 7
+            MENUITEM "&Triangles", IDM_BACK0 + 8
+            MENUITEM "&Night Sky", IDM_BACK0 + 9
+            MENUITEM "S&unrise", IDM_BACK0 + 10
+            MENUITEM "Cl&ock", IDM_BACK0 + 11
+        END
+        MENUITEM "&Options...", IDM_OPTIONS
+        MENUITEM "&Statistics...", IDM_STATS
+        MENUITEM SEPARATOR
+        MENUITEM "E&xit", IDM_EXIT
+    END
+    POPUP "&Help"
+    BEGIN
+        MENUITEM "&How to Play", IDM_RULES
+        MENUITEM SEPARATOR
+        MENUITEM "&About Klondike...", IDM_ABOUT
+    END
+END
+
+IDA_ACCEL ACCELERATORS
+BEGIN
+    VK_F2, IDM_DEAL, VIRTKEY
+    VK_F3, IDM_AUTOPLAY, VIRTKEY
+    "^Z", IDM_UNDO
+    VK_BACK, IDM_UNDO, VIRTKEY
+    "h", IDM_HINT
+    "H", IDM_HINT
+END
+
+IDD_OPTIONS DIALOG 30, 24, 206, 136
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Options"
+FONT 8, "Helv"
+BEGIN
+    GROUPBOX "Turn from the stock", -1, 6, 4, 88, 42
+    CONTROL "&One card", IDC_DRAW1, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 12, 16, 76, 10
+    CONTROL "Th&ree cards", IDC_DRAW3, "Button", BS_AUTORADIOBUTTON, 12, 30, 76, 10
+    GROUPBOX "Times through the stock", -1, 102, 4, 98, 56
+    CONTROL "&Any number", IDC_PASSANY, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 108, 16, 76, 10
+    CONTROL "T&hree", IDC_PASS3, "Button", BS_AUTORADIOBUTTON, 108, 30, 76, 10
+    CONTROL "Onc&e", IDC_PASS1, "Button", BS_AUTORADIOBUTTON, 108, 44, 76, 10
+    GROUPBOX "Score", -1, 6, 50, 88, 56
+    CONTROL "&None", IDC_SCORENONE, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 12, 62, 76, 10
+    CONTROL "&Points", IDC_SCOREPTS, "Button", BS_AUTORADIOBUTTON, 12, 76, 76, 10
+    CONTROL "&Cash", IDC_SCORECASH, "Button", BS_AUTORADIOBUTTON, 12, 90, 76, 10
+    CONTROL "Show the &time", IDC_TIMER, "Button", BS_AUTOCHECKBOX | WS_GROUP | WS_TABSTOP, 102, 70, 98, 10
+    CONTROL "Cards &go up by themselves", IDC_AUTOFOUND, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 102, 84, 102, 10
+    DEFPUSHBUTTON "OK", IDOK, 51, 114, 46, 14, WS_GROUP
+    PUSHBUTTON "Cancel", IDCANCEL, 109, 114, 46, 14
+END
+
+IDD_STATS DIALOG 40, 30, 160, 92
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Statistics"
+FONT 8, "Helv"
+BEGIN
+    LTEXT "", IDC_STATTEXT, 10, 8, 140, 56
+    PUSHBUTTON "C&lear", IDC_RESETSTATS, 24, 70, 50, 14
+    DEFPUSHBUTTON "OK", IDOK, 86, 70, 50, 14
+END
+
+IDD_RULES DIALOG 20, 16, 232, 172
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "How to Play Klondike"
+FONT 8, "Helv"
+BEGIN
+    LTEXT "Put all 52 cards on the four foundations at the top right, each built up by suit from the ace to the king.", -1, 8, 6, 216, 18
+    LTEXT "In the seven columns, put cards down in order, each one rank lower than the card it goes on and of the other colour: a red six on a black seven. A run of such cards moves as one. Only a king, or a run headed by a king, may go into an empty column.", -1, 8, 28, 216, 42
+    LTEXT "Click the stock at the top left to turn cards over; the top card of the waste beside it may be played. When the stock is used up, click its empty place to turn the waste over again, as often as the options allow.", -1, 8, 74, 216, 34
+    LTEXT "Drag cards to move them, or click them and then where they go. Double-click a card to send it up to its foundation; right-click (F3) to play up every card that can go. The arrow keys, Space and Enter play with the keyboard.", -1, 8, 112, 216, 34
+    DEFPUSHBUTTON "OK", IDOK, 93, 154, 46, 14
+END

@@ -611,6 +611,20 @@
 #              under its KRNL286 / KRNL386 (tests/lzexpand/lztree.sh), the
 #              same sections; quirks: the sections eof, zero and long
 #              matches, where w16 still differs (ARCHITECTURE.md, LZEXPAND)
+#   klondike   w16 Klondike (shell/klondike, ARCHITECTURE.md 15.15) with
+#              w16's CARDS.DLL on Windows 3.1, real input
+#              (tests/scripts/input/klondike.txt; deal 1234 from
+#              tests/scripts/input/klondike.ini): the keyboard, Undo, Hint,
+#              the menus and dialogs, a card moved by two clicks and by a
+#              drag; both moves leave the same table, and Undo the deal's
+#              (the pointer, the clock and the animated stock masked). w16's
+#              own game: nothing to compare with 3.1's
+#   cards      w16's CARDS.DLL (ARCHITECTURE.md 25): the probe CDP.EXE
+#              (tests/cards/cdp.c: every export, the drawing modes, the
+#              pixels the interface decides) as the shell of the reference
+#              3.1 with Windows for Workgroups 3.11's CARDS.DLL and with
+#              w16's, Standard and 386 Enhanced mode; the logs must be the
+#              same (tests/cards/ccmp.sh)
 #   drivers    USER's installable drivers (ARCHITECTURE.md 10.7): the probe
 #              DRP.EXE and its driver DRT.DLL (tests/drv/drun.sh) on w16's
 #              USER and on Microsoft's (KRNL286), again with DRT.DLL a boot
@@ -1488,7 +1502,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
+cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -5352,6 +5366,41 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         [ "$r" != ok ] || grep -q 'VX21 .*x87=ok' "$out/sse.txt" || r="VX21's x87 state lost ($out/sse.txt)"
         if [ "$r" = ok ]; then echo "ok   sse: SSE in Windows and a DOS box, each VM's XMM and x87 registers its own"
         else echo "FAIL sse: $r"; fails=$((fails + 1)); fi ;;
+    klondike)
+        # w16 Klondike on 3.1 with real input; the two ways of moving a
+        # card agree, and Undo takes it back
+        d=$out/klondike
+        "$root/tests/inputrun.sh" -s -b 60 -t 300 "$root/tests/scripts/input/klondike.txt" "$d" -r \
+            -i 'WIN.INI:windows:run=KLONDIKE.EXE' -i 'WIN.INI:windows:MouseSpeed=0' \
+            -f "$root/build/dos/KLONDIKE.EXE=WINDOWS/KLONDIKE.EXE" \
+            -f "$root/build/dos/CARDS.DLL=WINDOWS/CARDS.DLL" \
+            -f "$root/tests/scripts/input/klondike.ini=WINDOWS/KLONDIKE.INI" > "$d.txt" 2>&1 || true
+        r=ok
+        for s in 01-deal 02-turned 05-undone 08-game-menu 11-options 12-statistics 13-rules \
+                 14-pointer 15-selected 16-put 17-undone 18-dragging 19-dropped; do
+            [ -f "$d/$s.png" ] || { r="no $s ($d)"; break; }
+        done
+        m="rectangle 0,448 639,479 rectangle 8,44 96,148 rectangle 110,160 190,262 rectangle 276,196 336,266"
+        for pair in 16-put:19-dropped 14-pointer:17-undone; do
+            [ "$r" = ok ] || break
+            a=${pair%%:*} b=${pair#*:}
+            magick "$d/$a.png" -fill black -draw "$m" "$d-a.png"
+            magick "$d/$b.png" -fill black -draw "$m" "$d-b.png"
+            n=$(magick compare -metric AE "$d-a.png" "$d-b.png" "$d-$a-diff.png" 2>&1 >/dev/null || true)
+            n=${n%% *}
+            [ "$n" = 0 ] || r="$a and $b: $n pixels differ ($d-$a-diff.png)"
+        done
+        if [ "$r" = ok ]; then echo "ok   klondike: w16 Klondike played with the keyboard and the mouse (a click move and a drag agree, Undo restores)"
+        else echo "FAIL klondike: $r"; fails=$((fails + 1)); fi ;;
+    cards)
+        # w16's CARDS.DLL against Windows for Workgroups 3.11's: CDP's logs
+        r=ok
+        for m in S 3; do
+            "$root/tests/cards/ccmp.sh" "$out/cards-$m" "/$m" > "$out/cards-$m.txt" 2>&1 ||
+                { r="/$m: $(head -1 "$out/cards-$m.txt") ($out/cards-$m.txt)"; break; }
+        done
+        if [ "$r" = ok ]; then echo "ok   cards: CARDS.DLL's probe log as with Windows for Workgroups 3.11's (Standard and 386 Enhanced mode)"
+        else echo "FAIL cards: $r"; fails=$((fails + 1)); fi ;;
     drivers)
         # USER's installable drivers (ARCHITECTURE.md 10.7)
         if "$root/tests/drv/drun.sh" -o "$out/drivers" > "$out/drivers.txt" 2>&1; then
