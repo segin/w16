@@ -350,7 +350,7 @@ static void arrow_paint(HWND w, HDC dc)
     DeleteObject(face);
 }
 
-LRESULT FAR PASCAL __export ArrowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+LRESULT FAR PASCAL __export ArrowControlProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg) {
     case WM_PAINT: {
@@ -377,7 +377,7 @@ void ss_register_arrow(HINSTANCE h)
 {
     WNDCLASS wc;
     wc.style = CS_DBLCLKS;
-    wc.lpfnWndProc = ArrowProc;
+    wc.lpfnWndProc = ArrowControlProc;
     wc.cbClsExtra = wc.cbWndExtra = 0;
     wc.hInstance = h;
     wc.hIcon = NULL;
@@ -429,8 +429,15 @@ LRESULT WINAPI DefScreenSaverProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         if (!have_start) {
             pt_start = pt;
             have_start = TRUE;
-        } else if (pt.x != pt_start.x || pt.y != pt_start.y)
-            input(h);
+        } else {
+            /* small moves are jitter: 3.1's saver ends when the pointer
+               is 4 or more pixels (across plus down) from where it was:
+               (3,0), (0,3), (2,1) keep it, (4,0), (0,4), (2,2) end it
+               (tests/scripts/ss/jitter.txt) */
+            int dx = pt.x - pt_start.x, dy = pt.y - pt_start.y;
+            if ((dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy) >= 4)
+                input(h);
+        }
         return 0;
     }
     case WM_LBUTTONDOWN:

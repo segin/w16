@@ -1,0 +1,49 @@
+; The saver and small mouse moves: how far the mouse must move from where
+; it was when the saver started before the saver ends (each dump shows
+; whether its window is still there): across, then (a second saver) down,
+; then (a third) diagonally
+mmove 320 240
+wait 500
+run C:\WINDOWS\SSSTARS.SCR /s
+wait 3000
+mmove 322 240
+wait 1500
+dump
+mmove 323 240
+wait 1500
+dump
+mmove 324 240
+wait 1500
+dump
+mmove 325 240
+wait 1500
+dump
+mmove 320 240
+wait 500
+run C:\WINDOWS\SSSTARS.SCR /s
+wait 3000
+mmove 320 242
+wait 1500
+dump
+mmove 320 243
+wait 1500
+dump
+mmove 320 244
+wait 1500
+dump
+mmove 320 245
+wait 1500
+dump
+mmove 320 240
+wait 500
+run C:\WINDOWS\SSSTARS.SCR /s
+wait 3000
+mmove 322 242
+wait 1500
+dump
+mmove 323 243
+wait 1500
+dump
+mmove 324 244
+wait 1500
+dump
