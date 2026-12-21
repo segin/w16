@@ -51,6 +51,23 @@ start:
         int 10h
         mov ax, dx
         call log_hex4
+        ; the BIOS's rows - 1 and character height (0040:0084h, 0085h) and
+        ; equipment byte (0040:0010h): what a 43/50-line font leaves
+        mov si, s_rows
+        call log_str
+        push ds
+        mov ax, 40h
+        mov ds, ax
+        mov al, [84h]
+        mov ah, [85h]
+        mov bl, [10h]
+        pop ds
+        push bx
+        call log_hex4
+        mov si, s_equip
+        call log_str
+        pop ax
+        call log_hex2
         call log_nl
 
         mov al, [mode]
@@ -171,6 +188,8 @@ s_rc:     db 'rc=', 0
 s_video:  db ' video mode=', 0
 s_cols:   db ' cols=', 0
 s_cursor: db ' cursor=', 0
+s_rows:   db ' rows/char=', 0
+s_equip:  db ' equip=', 0
 rc:       dw 0
 mode:     db 0
 cols:     db 0

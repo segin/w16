@@ -31,18 +31,21 @@
 ;      centred in VGA mode 12h. (Windows 3.1's WIN.COM is WIN.CNF + a
 ;      .LGO program + a .RLE bitmap; w16's has no .LGO: it draws the
 ;      bitmap itself, and finds one appended after an .LGO too.)
-;   7. The environment for Windows: its own plus "windir=<WIN.COM's
-;      directory>" at the end (a lowercase name, which SET cannot make).
+;   7. The environment for Windows: its own with "windir=<WIN.COM's
+;      directory>" put in place at its end (a lowercase name, which SET
+;      cannot make); in standard mode PROMPT= and WINPMT= trade names.
+;      DOS's file table grown to 30 entries while Windows runs.
 ;   8. Runs WIN386.EXE, or WSWAP.EXE (which runs DOSX.EXE, which runs
 ;      KRNL386/KRNL286.EXE), and again while Windows exits with 42h
 ;      (restart) or 44h (run the ExitWindowsExec program, then restart).
 ;   9. Exits with Windows' exit code; enhanced mode: restores the video
 ;      mode it found (unless Windows ended with an error code).
 ;
-; The program is in two parts: the resident part (data, the INT 2Fh
-; handler, the run loop) stays in memory while Windows runs, followed by
-; the environment it builds; the start-up part after it, and the logo,
-; are given back to DOS before Windows starts.
+; The program is in three parts: the resident part (data, the INT 2Fh
+; handler, the run loop) stays in memory while Windows runs; the
+; standard-mode part after it (the switcher block and its INT 2Fh
+; functions) only in standard mode; the start-up part after that, and the
+; logo, are given back to DOS before Windows starts.
 
         bits 16
         cpu 8086
@@ -72,6 +75,7 @@ SB_ROWS     equ 177h        ; 19h: 25 (UNVERIFIED: screen rows?)
 SB_K1       equ 178h        ; 02h 70h 00h 30h (UNVERIFIED)
 SB_COUNT    equ 17Ch        ; counted down by SI=2, read by SI=4
 SB_17D      equ 17Dh        ; 1 when WSWAP ended to run a DOS program
+SB_MINDS    equ 15Fh        ; MinUserDiskSpace: two words (3.1: minspace)
 SB_17E      equ 17Eh        ; 0Fh; less 2 at each SI=3 (UNVERIFIED meaning)
 SB_K2       equ 17Dh        ; 00h 0Fh FFh FFh (UNVERIFIED)
 SB_DOSX     equ 189h        ; DOSX.EXE's full path, ASCIIZ
@@ -103,25 +107,29 @@ mode:       db 0            ; 2 standard, 3 386 enhanced
 cpu_type:   db 0            ; 0 8086, 2 80286, 3 80386 or later
 vid_mode:   db 3            ; video mode at start
 vid_cursor: dw 0607h        ; cursor shape at start (0040:0060h)
+vid_rows:   db 18h          ; the BIOS's rows - 1 at start (0040:0084h)
+vid_equip:  db 0            ; the equipment byte at start (0040:0010h)
+; DOS's system file table grown to 30 entries (as Windows 3.1's WIN.COM:
+; WC1's count, tests/wincom.sh files20): a block of sft_paras paragraphs
+; linked after the last one (sft_tail) while WIN runs
+sft_paras:  dw 0
+sft_count:  dw 0
+sft_seg:    dw 0
+sft_tail:   dd 0
+sft_old:    dd 0
 exit_code:  db 0
 save_ss:    dw 0
 save_sp:    dw 0
-env_seg:    dw 0            ; the environment we build (in our block)
+env_seg:    dw 0            ; Windows' environment: DOS's, windir= put
+                            ; in place, or one built in our block
 env_src:    dw 0            ; the one we were given
 pblock:     dw 0            ; EXEC parameter block: environment,
 pb_tail:    dw 80h, 0       ;   command tail,
 pb_fcb1:    dw 5Ch, 0       ;   our own FCBs (as Windows 3.1's WIN.COM)
 pb_fcb2:    dw 6Ch, 0
-; the block's constants (also for a restart: resident)
-sb_tail2:   db 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0FFh, 0FFh, 0FFh, 0FFh, 0, 0
-            db 0, 46h, 68h, 0Fh, 0, 0, 0, 0, 0, 0FFh, 0FFh, '0310', 1, 0, 0
-sb_k1:      db 02h, 70h, 00h, 30h, 00h, 00h, 0Fh, 0FFh, 0FFh
 wswap_tail: db 2, ' ', 8, 0Dh   ; WSWAP's tail, as Windows 3.1 gives it
                                 ; (UNVERIFIED: what the 08h means)
-s_windir:   db 'windir='
-windir:     times PATHMAX db 0  ; WIN.COM's directory, no trailing "\"
 prog_path:  times PATHMAX db 0  ; WIN386.EXE or WSWAP.EXE
-dswap_path: times PATHMAX db 0  ; DSWAP.EXE (standard mode's DOS programs)
 ; ExitWindowsExec's buffer (INT 2Fh AX=4B20h returns DX:CX = it). As
 ; Windows 3.1's USER fills it (TK77, tests/apps/tk77.c, which dumps it on
 ; 3.1 with Microsoft's WIN.COM): the program as given (a path or a bare
@@ -129,30 +137,8 @@ dswap_path: times PATHMAX db 0  ; DSWAP.EXE (standard mode's DOS programs)
 ; parameters as a DOS command tail (a length byte, the text without a
 ; leading blank, CR). WIN.COM runs it with that tail.
 exec_buf:   times 2*PATHMAX db 0
-exec_tail:  times PATHMAX db 0
-exec_pb:    dw 0, exec_tail, 0, 5Ch, 0, 6Ch, 0
-; MS-DOS 5 task switcher: our startup info (INT 2Fh AX=4B05h) and its one
-; instance data item, the last system file table block's link to the
-; next (4 bytes), as Windows 3.1's WIN.COM declares (WC4, WC8).
-swstart:    dw 3            ; version
-sw_next:    dd 0            ; the chain we were given
-            dd 0, 0         ; virtual device file, reference data
-            dw sw_inst, 0   ; instance data list
-sw_inst:    dd 0            ; -> the last SFT block's link
-            dw 4
-            dd 0            ; end of list
-; INT 2Fh AX=4A05h SI=6/7 return a pointer to the last task record's
-; name (Windows 3.1: block + 4C7h, "dosx.exe")
-sw_x        equ block + SB_TASKS + (SB_NTASKS - 1) * SB_TASKLEN + TK_NAME
+exec_pb:    dw 0, exec_buf + 80h, 0, 5Ch, 0, 6Ch, 0
 
-        align 2
-block:      times SB_SIZE db 0
-; INT 2Fh AX=4A05h SI=2's buffer: CX paragraphs (10h, from WSWAP and
-; DSWAP), zeros (WC3 on Windows 3.1: the 64 bytes at the DX:AX it returns
-; were 0 for both callers, DX 010Fh in two runs where WIN.COM was at
-; 0192h and 0194h: memory of its own, not its code)
-SW_BUFP     equ 10h
-sw_buf:     times SW_BUFP * 16 db 0
 
 ; ---- the INT 2Fh handler ----
 int2f:
@@ -176,6 +162,455 @@ int2f:
         cmp ax, 4B05h
         je sw_identify
 .chain: jmp far [cs:old2f]
+
+
+; ---- run Windows (and again while it asks to be restarted) ----
+; Entered from init (by a jump: init's code is given back here) with
+; DS = ES = CS. Keeps the resident part (in 386 enhanced mode only up to
+; enh_end: Windows 3.1's WIN.COM keeps 57h paragraphs there, EFh in
+; standard mode), grows DOS's file table, runs Windows.
+launch:
+        mov bx, enh_end
+        cmp byte [mode], 2
+        jne .k
+        mov bx, std_end
+.k:     cmp word [env_seg], 0           ; windir= in DOS's environment
+        jne .sz
+        call build_env                  ; else one of ours after the rest
+        mov bx, di
+.sz:    add bx, 15
+        mov cl, 4
+        shr bx, cl
+        mov ah, 4Ah                     ; keep the resident part
+        int 21h
+        call sft_grow
+run_loop:
+        mov ax, [env_seg]
+        mov [pblock], ax
+        mov [pb_tail + 2], cs
+        mov [pb_fcb1 + 2], cs
+        mov [pb_fcb2 + 2], cs
+        mov word [pb_tail], 80h
+        cmp byte [mode], 2
+        jne .exec
+        ; standard mode: WSWAP gets " \x08", in our PSP as well (as with
+        ; Windows 3.1's WIN.COM); its real tail is in the block
+        mov si, wswap_tail
+        mov di, 80h
+        mov cx, 4
+        rep movsb                       ; (the block is left as WSWAP left
+                                        ; it, as Windows 3.1's WIN.COM does)
+.exec:  mov word [0FEh], 'YW'            ; (the signature's other half: launch)
+        mov dx, prog_path
+        mov bx, pblock
+        call exec
+        jnc .ran
+        ; EXEC failed (WC1's execfail scenarios: an .EXE DOS cannot load):
+        ; Windows 3.1's WIN.COM writes "<WSWAP's path>: Missing/unable to
+        ; load." in standard mode, the same without a name in 386 enhanced
+        ; mode, and exits with FFh, the screen left as it is (the logo's
+        ; mode 12h too)
+        mov si, prog_path
+        cmp byte [mode], 2
+        je .nf
+        xor si, si
+.nf:    call unable
+        mov al, 0FFh
+        jmp run_exit
+.ran:   mov ah, 4Dh
+        int 21h                         ; AL = the program's exit code
+        cmp byte [mode], 2
+        jne .enh
+        jmp run_std
+.enh:   ; enhanced: restore the video mode found at the start, but only
+        ; when Windows ended normally or restarts (after an error Windows
+        ; 3.1's WIN.COM leaves the screen as it is; WC1 exit codes)
+        test al, al
+        jz .vid
+        cmp al, 42h
+        je .vid
+        cmp al, 44h
+        jne run_code
+.vid:   call vid_mode_set
+run_code:
+        cmp al, 42h                     ; EW_RESTARTWINDOWS
+        je .again
+        cmp al, 44h                     ; ExitWindowsExec
+        jne run_exit
+        call exec_program
+.again:                                 ; (the video mode: set above)
+        cmp byte [mode], 2
+        jne .t
+        call std_reset
+.t:     mov byte [80h], 0               ; restarted Windows gets no tail
+        mov byte [81h], 0Dh
+        jmp run_loop
+run_exit:
+        push ax
+        cmp byte [mode], 2
+        jne .unh
+        call std_exit
+.unh:   call sft_drop
+        push ds
+        lds dx, [old2f]                 ; unhook INT 2Fh
+        mov ax, 252Fh
+        int 21h
+        pop ds
+        pop ax
+        mov ah, 4Ch
+        int 21h
+
+; DOS's system file table to 30 entries (sft_paras, from init): a block
+; of sft_count zeroed entries linked after the last (its next FFFFh), as
+; Windows 3.1's WIN.COM does on DOS before 10 (WC1, files20); taken out
+; again when WIN ends (sft_drop). Without the memory: as it was.
+sft_grow:
+        mov bx, [sft_paras]
+        test bx, bx
+        jz .r
+        mov ah, 48h
+        int 21h
+        jc .r
+        mov [sft_seg], ax
+        mov es, ax
+        xor di, di
+        mov cl, 3
+        shl bx, cl                      ; words
+        mov cx, bx
+        xor ax, ax
+        rep stosw
+        mov word [es:0], 0FFFFh         ; the last: no next
+        mov ax, [sft_count]
+        mov [es:4], ax
+        mov ax, es
+        les di, [sft_tail]
+        mov bx, [es:di]
+        mov [sft_old], bx
+        mov bx, [es:di + 2]
+        mov [sft_old + 2], bx
+        mov word [es:di], 0
+        mov [es:di + 2], ax
+        push cs
+        pop es
+.r:     ret
+
+sft_drop:
+        cmp word [sft_seg], 0
+        je .r
+        les di, [sft_tail]
+        mov ax, [sft_old]
+        mov [es:di], ax
+        mov ax, [sft_old + 2]
+        mov [es:di + 2], ax
+        push cs
+        pop es
+.r:     ret
+
+; the video mode, the equipment byte and a 43/50-line font found at the
+; start (Windows 3.1's WIN.COM after its logo: 50 lines again, the 8x8
+; font, tests/wincom.sh rows50); keeps AX
+vid_mode_set:
+        push ax
+        push bx
+        push es
+        mov ax, 40h
+        mov es, ax
+        mov al, [vid_equip]
+        mov [es:10h], al
+        pop es
+        mov bl, [vid_mode]
+        cmp bl, 3                       ; (text modes 2 and 3 only)
+        ja .m
+        cmp bl, 2
+        jb .m
+        cmp byte [vid_rows], 2Ah        ; 43 lines: 350 scan lines first
+        jne .m
+        mov ax, 1201h
+        mov bl, 30h
+        int 10h
+.m:     mov al, [vid_mode]
+        xor ah, ah
+        int 10h
+        mov al, [vid_mode]
+        cmp al, 3
+        ja .r
+        cmp al, 2
+        jb .r
+        cmp byte [vid_rows], 2Ah
+        je .f
+        cmp byte [vid_rows], 31h        ; 50 lines
+        jne .r
+.f:     mov ax, 1112h                   ; the 8x8 font
+        xor bl, bl
+        int 10h
+.r:     pop bx
+        pop ax
+        ret
+
+; vid_mode_set and the cursor shape found at the start; keeps AX
+vid_restore:
+        call vid_mode_set
+        push ax
+        push cx
+        mov cx, [vid_cursor]
+        mov ax, 0100h
+        int 10h
+        pop cx
+        pop ax
+        ret
+
+; EXEC DS:DX with the parameter block at ES:BX (CS); keeps SS:SP
+exec:
+        mov [save_ss], ss
+        mov [save_sp], sp
+        mov ax, 4B00h
+        int 21h
+        cli
+        mov ss, [cs:save_ss]
+        mov sp, [cs:save_sp]
+        sti
+        cld
+        push cs
+        pop ds
+        push cs
+        pop es
+        ret
+
+; run the program ExitWindowsExec left in exec_buf (its tail at 80h, as
+; USER writes it: length, text, CR; at most 126 characters taken). The
+; buffer is left as USER wrote it (Windows 3.1's WIN.COM: TK77, boot test
+; exitexec; NULL parameters are 00 00 0Dh): the CR put after the tail for
+; DOS, and a cut length, are taken back after the run
+exec_program:
+        cmp byte [exec_buf], 0
+        je .r
+        mov byte [exec_buf + 7Fh], 0    ; (the path ends in its 80h bytes)
+        mov bl, [exec_buf + 80h]
+        push bx
+        cmp bl, 126
+        jbe .l
+        mov bl, 126
+        mov [exec_buf + 80h], bl
+.l:     xor bh, bh
+        push bx
+        mov al, 0Dh
+        xchg al, [exec_buf + 81h + bx]
+        push ax
+        mov ax, [env_seg]
+        mov [exec_pb], ax
+        mov [exec_pb + 4], cs
+        mov [exec_pb + 8], cs
+        mov [exec_pb + 12], cs
+        mov dx, exec_buf
+        mov bx, exec_pb
+        call exec
+        pop ax
+        pop bx
+        mov [exec_buf + 81h + bx], al
+        pop bx
+        mov [exec_buf + 80h], bl
+.r:     ret
+
+; write the ASCIIZ string at DS:SI to standard output
+print:
+        push ax
+        push bx
+        push cx
+        push dx
+        mov dx, si
+        xor cx, cx
+.l:     lodsb
+        test al, al
+        jz .w
+        inc cx
+        jmp .l
+.w:     mov bx, 1
+        mov ah, 40h
+        int 21h
+        pop dx
+        pop cx
+        pop bx
+        pop ax
+        ret
+
+; "<DS:SI>: Missing/unable to load." (SI = 0: no name), as Windows 3.1's
+; WIN.COM says it when EXEC fails
+unable: test si, si
+        jz .u
+        call print
+.u:     mov si, m_unable
+        jmp print
+
+m_unable:   db ': Missing/unable to load.', 0Ah, 0Dh, 0
+
+
+        align 2
+        times 256 db 0                  ; (WIN.COM's own calls only: while
+stack_top:                              ; Windows runs it is idle)
+enh_end:                                ; (386 enhanced mode keeps this much)
+
+; ---- the standard-mode part: resident in standard mode only ----
+
+; Windows (WSWAP) or a DOS program (DSWAP) has ended: what next
+run_std: ; standard mode. WSWAP ends for good when Windows does (its INT
+        ; 2Fh 4A05h SI=2 has freed record 15: 17Ch FFh), or to run a DOS
+        ; program; DSWAP ends when the program does or is switched away
+        ; from. Windows 3.1's WIN.COM then runs the session of record 17Eh
+        ; with its number at 173h (the record's bytes 2Bh, 2Ch; 0 for a new
+        ; program) as long as Windows is swapped out (16Dh, which WSWAP
+        ; sets when it swaps Windows out and clears when Windows ends; a
+        ; KERNEL ending with an error never swapped): WSWAP for Windows'
+        ; (0Fh), DSWAP for a DOS program's,
+        ; after setting the video mode (INT 10h AX=0003h before each, not
+        ; before the first WSWAP; SW1, tests/dos/sw1.asm; ARCHITECTURE.md
+        ; 9.9). A WSWAP that never marked the block (16Fh, a stand-in that
+        ; does not talk to us) ends WIN with FFh, as 3.1's
+        cmp byte [block + SB_DONE], 0
+        je .noapp
+        cmp word [block + SB_WINSID], 0 ; Windows not swapped out: it has
+        je .noapp                       ; ended (WSWAP clears 16Dh then)
+        cmp byte [block + SB_COUNT], 0FFh
+        je .noapp
+        mov bl, [block + SB_17E]
+        call sw_rec
+        cmp byte [bx + REC_KIND], 80h   ; (a free record: nothing to run)
+        je .noapp
+        mov ax, [bx + REC_SESS]
+        mov [block + SB_SID], ax
+        call vid_restore
+        cmp al, REC_WIN
+        jne .dos
+        jmp run_loop                    ; Windows: WSWAP
+.dos:   cmp byte [dswap_path], 0
+        je .direct
+        ; DSWAP.EXE (found in the system directory as WSWAP is, at the
+        ; start: dswap_path), with WSWAP's tail " \x08"
+        mov dx, dswap_path
+        mov bx, pblock
+        call exec
+        jnc run_std
+        ; DSWAP could not be started: Windows 3.1's WIN.COM writes
+        ; "<DSWAP's path>: Missing/unable to load." and goes back to
+        ; Windows, the program ended (its icon gone; an unloadable DSWAP.EXE
+        ; in tests/worun.sh); w16 ran it again and again before (an outside
+        ; audit, docs/notes/win-audit-triage.md H2, in git history)
+        mov si, dswap_path
+        call unable
+        jmp .ended
+.direct:
+        ; without DSWAP.EXE: the program at 189h itself (no banner, no
+        ; switching), then its record freed as DSWAP's SI=2 does
+        mov ax, [env_seg]
+        mov [exec_pb], ax
+        mov word [exec_pb + 2], block + SB_TAIL
+        mov [exec_pb + 4], cs
+        mov [exec_pb + 8], cs
+        mov [exec_pb + 12], cs
+        mov dx, block + SB_DOSX
+        mov bx, exec_pb
+        call exec
+        mov word [exec_pb + 2], exec_buf + 80h
+.ended: call sw_free
+        or byte [block + SB_K1], 08h
+        jmp run_std
+.noapp: ; WSWAP leaves Windows' exit code in the block; if it did not end
+        ; the way it should, Windows 3.1's WIN.COM exits with FFh
+        mov al, [block + SB_RC]
+        cmp byte [block + SB_DONE], 0
+        jne .sck
+        cmp byte [block + SB_COUNT], 0
+        jne .sck
+        mov al, 0FFh
+.sck:   test al, al                     ; (the screen: see .std)
+        jz .svid
+        cmp al, 42h
+        je .svid
+        cmp al, 44h
+        jne .c
+.svid:  call vid_restore
+.c:     jmp run_code
+
+; a restart: Windows' record and the block as at the start
+std_reset:
+        ; Windows' record (15) and the switching state as at the start: a
+        ; WSWAP started again for a restart then begins afresh rather than
+        ; resuming (it looks at record 15's session, 4F2h). UNVERIFIED what
+        ; 3.1's WIN.COM does here: its block after a restart was not dumped
+        mov si, sb_k1
+        mov di, block + SB_K1
+        mov cx, 9
+        rep movsb
+        mov si, sb_tail2
+        mov di, block + SB_TAIL2
+        mov cx, 22h
+        rep movsb
+        mov word [block + SB_SID], 0
+        mov byte [block + SB_DONE], 0
+        mov byte [block + SB_TAIL], 0
+        mov byte [block + SB_TAIL + 1], 0Dh
+        ret
+
+; WIN ends in standard mode
+std_exit:
+        ; MS-DOS 5 task switcher clients: the switcher is going (3.1's
+        ; WIN.COM in standard mode: INT 2Fh 4B01h, then each client's
+        ; function with AX=7, BX=1, ES:DI=0:0; SW1)
+        xor bx, bx
+        mov es, bx
+        xor cx, cx
+        xor dx, dx
+        mov ax, 4B01h
+        int 2Fh
+.cl:    mov ax, es
+        or ax, bx
+        jz .cld
+        push word [es:bx + 2]
+        push word [es:bx]
+        push word [es:bx + 6]
+        push word [es:bx + 4]
+        mov bp, sp
+        xor di, di
+        mov es, di
+        mov bx, 1
+        mov ax, 7
+        call far [bp]
+        add sp, 4
+        pop bx
+        pop es
+        jmp .cl
+.cld:   push cs
+        pop ds
+        push cs
+        pop es
+        jmp smart_restore
+
+; SMARTDrive 3's cache back to its size (init's smart_shrink took
+; smart_delta from it: IOCTL write 0Ch, as Windows 3.1's WIN.COM in
+; standard mode per the clean-room specification; UNVERIFIED, no
+; SMARTDrive 3 in DOSBox-X)
+smart_restore:
+        cmp word [smart_delta], 0
+        je smart_r
+        mov byte [smart_buf], 0Ch
+smart_write:                            ; smart_buf's function, smart_delta
+        mov ax, [smart_delta]
+        mov [smart_buf + 1], ax
+        mov dx, n_smartaar
+        mov ax, 3D00h
+        int 21h
+        jc smart_r
+        mov bx, ax
+        mov dx, smart_buf
+        mov cx, 3
+        mov ax, 4403h
+        int 21h
+        mov ah, 3Eh
+        int 21h
+smart_r:
+        ret
+n_smartaar: db 'SMARTAAR', 0
+smart_delta: dw 0
+smart_buf:  db 0, 0, 0
 
 ; INT 2Fh AX=4A05h: the switcher's interface, function in SI (observed on
 ; Windows 3.1 with WC3, WC5/WC6 and SW1, tests/dos/sw1.asm; ARCHITECTURE.md
@@ -392,269 +827,6 @@ sw_identify:
         xor ax, ax
         iret
 
-; ---- run Windows (and again while it asks to be restarted) ----
-; Entered from init (by a jump: init's code is overwritten here) with
-; DS = ES = CS. Builds the environment at env_area, gives the rest of
-; memory back to DOS, runs Windows.
-launch:
-        call build_env
-        mov bx, di                      ; DI = end of the environment
-        add bx, 15
-        mov cl, 4
-        shr bx, cl
-        mov ah, 4Ah                     ; keep the resident part and it
-        int 21h
-.run:   mov ax, [env_seg]
-        mov [pblock], ax
-        mov [pb_tail + 2], cs
-        mov [pb_fcb1 + 2], cs
-        mov [pb_fcb2 + 2], cs
-        mov word [pb_tail], 80h
-        cmp byte [mode], 2
-        jne .exec
-        ; standard mode: WSWAP gets " \x08", in our PSP as well (as with
-        ; Windows 3.1's WIN.COM); its real tail is in the block
-        mov si, wswap_tail
-        mov di, 80h
-        mov cx, 4
-        rep movsb                       ; (the block is left as WSWAP left
-                                        ; it, as Windows 3.1's WIN.COM does)
-.exec:  mov word [0FEh], 'YW'            ; (the signature's other half: launch)
-        mov dx, prog_path
-        mov bx, pblock
-        call exec
-        jnc .ran
-        ; EXEC failed (WC1's execfail scenarios: an .EXE DOS cannot load):
-        ; Windows 3.1's WIN.COM writes "<WSWAP's path>: Missing/unable to
-        ; load." in standard mode, the same without a name in 386 enhanced
-        ; mode, and exits with FFh, the screen left as it is (the logo's
-        ; mode 12h too)
-        mov si, prog_path
-        cmp byte [mode], 2
-        je .nf
-        xor si, si
-.nf:    call unable
-        mov al, 0FFh
-        jmp .exit
-.ran:   mov ah, 4Dh
-        int 21h                         ; AL = the program's exit code
-        cmp byte [mode], 2
-        je .std
-        ; enhanced: restore the video mode found at the start, but only
-        ; when Windows ended normally or restarts (after an error Windows
-        ; 3.1's WIN.COM leaves the screen as it is; WC1 exit codes)
-        test al, al
-        jz .vid
-        cmp al, 42h
-        je .vid
-        cmp al, 44h
-        jne .code
-.vid:   push ax
-        mov al, [vid_mode]
-        xor ah, ah
-        int 10h
-        pop ax
-        jmp .code
-.std:   ; standard mode. WSWAP ends for good when Windows does (its INT
-        ; 2Fh 4A05h SI=2 has freed record 15: 17Ch FFh), or to run a DOS
-        ; program; DSWAP ends when the program does or is switched away
-        ; from. Windows 3.1's WIN.COM then runs the session of record 17Eh
-        ; with its number at 173h (the record's bytes 2Bh, 2Ch; 0 for a new
-        ; program) as long as Windows is swapped out (16Dh, which WSWAP
-        ; sets when it swaps Windows out and clears when Windows ends; a
-        ; KERNEL ending with an error never swapped): WSWAP for Windows'
-        ; (0Fh), DSWAP for a DOS program's,
-        ; after setting the video mode (INT 10h AX=0003h before each, not
-        ; before the first WSWAP; SW1, tests/dos/sw1.asm; ARCHITECTURE.md
-        ; 9.9). A WSWAP that never marked the block (16Fh, a stand-in that
-        ; does not talk to us) ends WIN with FFh, as 3.1's
-        cmp byte [block + SB_DONE], 0
-        je .noapp
-        cmp word [block + SB_WINSID], 0 ; Windows not swapped out: it has
-        je .noapp                       ; ended (WSWAP clears 16Dh then)
-        cmp byte [block + SB_COUNT], 0FFh
-        je .noapp
-        mov bl, [block + SB_17E]
-        call sw_rec
-        cmp byte [bx + REC_KIND], 80h   ; (a free record: nothing to run)
-        je .noapp
-        mov ax, [bx + REC_SESS]
-        mov [block + SB_SID], ax
-        call vid_restore
-        cmp al, REC_WIN
-        jne .dos
-        jmp .run                        ; Windows: WSWAP
-.dos:   cmp byte [dswap_path], 0
-        je .direct
-        ; DSWAP.EXE (found in the system directory as WSWAP is, at the
-        ; start: dswap_path), with WSWAP's tail " \x08"
-        mov dx, dswap_path
-        mov bx, pblock
-        call exec
-        jnc .std
-        ; DSWAP could not be started: Windows 3.1's WIN.COM writes
-        ; "<DSWAP's path>: Missing/unable to load." and goes back to
-        ; Windows, the program ended (its icon gone; an unloadable DSWAP.EXE
-        ; in tests/worun.sh); w16 ran it again and again before (an outside
-        ; audit, docs/notes/win-audit-triage.md H2, in git history)
-        mov si, dswap_path
-        call unable
-        jmp .ended
-.direct:
-        ; without DSWAP.EXE: the program at 189h itself (no banner, no
-        ; switching), then its record freed as DSWAP's SI=2 does
-        mov ax, [env_seg]
-        mov [exec_pb], ax
-        mov word [exec_pb + 2], block + SB_TAIL
-        mov [exec_pb + 4], cs
-        mov [exec_pb + 8], cs
-        mov [exec_pb + 12], cs
-        mov dx, block + SB_DOSX
-        mov bx, exec_pb
-        call exec
-        mov word [exec_pb + 2], exec_tail
-.ended: call sw_free
-        or byte [block + SB_K1], 08h
-        jmp .std
-.noapp: ; WSWAP leaves Windows' exit code in the block; if it did not end
-        ; the way it should, Windows 3.1's WIN.COM exits with FFh
-        mov al, [block + SB_RC]
-        cmp byte [block + SB_DONE], 0
-        jne .sck
-        cmp byte [block + SB_COUNT], 0
-        jne .sck
-        mov al, 0FFh
-.sck:   test al, al                     ; (the screen: see .std)
-        jz .svid
-        cmp al, 42h
-        je .svid
-        cmp al, 44h
-        jne .code
-.svid:  call vid_restore
-.code:  cmp al, 42h                     ; EW_RESTARTWINDOWS
-        je .again
-        cmp al, 44h                     ; ExitWindowsExec
-        jne .exit
-        call exec_program
-.again:                                 ; (the video mode: set above)
-        ; Windows' record (15) and the switching state as at the start: a
-        ; WSWAP started again for a restart then begins afresh rather than
-        ; resuming (it looks at record 15's session, 4F2h). UNVERIFIED what
-        ; 3.1's WIN.COM does here: its block after a restart was not dumped
-        mov si, sb_k1
-        mov di, block + SB_K1
-        mov cx, 9
-        rep movsb
-        mov si, sb_tail2
-        mov di, block + SB_TAIL2
-        mov cx, 22h
-        rep movsb
-        mov word [block + SB_SID], 0
-        mov byte [block + SB_DONE], 0
-        mov byte [80h], 0               ; restarted Windows gets no tail
-        mov byte [81h], 0Dh
-        mov byte [block + SB_TAIL], 0
-        mov byte [block + SB_TAIL + 1], 0Dh
-        jmp .run
-.exit:  push ax
-        cmp byte [mode], 2
-        jne .unh
-        ; MS-DOS 5 task switcher clients: the switcher is going (3.1's
-        ; WIN.COM in standard mode: INT 2Fh 4B01h, then each client's
-        ; function with AX=7, BX=1, ES:DI=0:0; SW1)
-        xor bx, bx
-        mov es, bx
-        xor cx, cx
-        xor dx, dx
-        mov ax, 4B01h
-        int 2Fh
-.cl:    mov ax, es
-        or ax, bx
-        jz .cld
-        push word [es:bx + 2]
-        push word [es:bx]
-        push word [es:bx + 6]
-        push word [es:bx + 4]
-        mov bp, sp
-        xor di, di
-        mov es, di
-        mov bx, 1
-        mov ax, 7
-        call far [bp]
-        add sp, 4
-        pop bx
-        pop es
-        jmp .cl
-.cld:   push cs
-        pop ds
-        push cs
-        pop es
-.unh:   push ds
-        lds dx, [old2f]                 ; unhook INT 2Fh
-        mov ax, 252Fh
-        int 21h
-        pop ds
-        pop ax
-        mov ah, 4Ch
-        int 21h
-
-; the video mode and cursor shape found at the start; keeps AX
-vid_restore:
-        push ax
-        push cx
-        mov al, [vid_mode]
-        xor ah, ah
-        int 10h
-        mov cx, [vid_cursor]
-        mov ax, 0100h
-        int 10h
-        pop cx
-        pop ax
-        ret
-
-; EXEC DS:DX with the parameter block at ES:BX (CS); keeps SS:SP
-exec:
-        mov [save_ss], ss
-        mov [save_sp], sp
-        mov ax, 4B00h
-        int 21h
-        cli
-        mov ss, [cs:save_ss]
-        mov sp, [cs:save_sp]
-        sti
-        cld
-        push cs
-        pop ds
-        push cs
-        pop es
-        ret
-
-; run the program ExitWindowsExec left in exec_buf (its tail at 80h)
-exec_program:
-        cmp byte [exec_buf], 0
-        je .r
-        mov byte [exec_buf + 7Fh], 0    ; (the path ends in its 80h bytes)
-        mov si, exec_buf + 80h          ; the tail, at most 126 characters
-        mov di, exec_tail
-        lodsb
-        cmp al, 126
-        jbe .l
-        mov al, 126
-.l:     stosb
-        xor ch, ch
-        mov cl, al
-        rep movsb
-        mov byte [di], 0Dh
-        mov ax, [env_src]
-        mov [exec_pb], ax
-        mov [exec_pb + 4], cs
-        mov [exec_pb + 8], cs
-        mov [exec_pb + 12], cs
-        mov dx, exec_buf
-        mov bx, exec_pb
-        call exec
-.r:     ret
-
 ; Build the environment for Windows at env_area: ours, then
 ; "windir=<dir>". Returns DI = its end (offset in our segment). The strings
 ; that do not fit in our memory block (and our segment) with windir= after
@@ -703,44 +875,42 @@ build_env:
         stosb
         ret
 
-; write the ASCIIZ string at DS:SI to standard output
-print:
-        push ax
-        push bx
-        push cx
-        push dx
-        mov dx, si
-        xor cx, cx
-.l:     lodsb
-        test al, al
-        jz .w
-        inc cx
-        jmp .l
-.w:     mov bx, 1
-        mov ah, 40h
-        int 21h
-        pop dx
-        pop cx
-        pop bx
-        pop ax
-        ret
 
-; "<DS:SI>: Missing/unable to load." (SI = 0: no name), as Windows 3.1's
-; WIN.COM says it when EXEC fails
-unable: test si, si
-        jz .u
-        call print
-.u:     mov si, m_unable
-        jmp print
+; the block's constants (also for a restart: resident)
+sb_tail2:   db 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0FFh, 0FFh, 0FFh, 0FFh, 0, 0
+            db 0, 46h, 68h, 0Fh, 0, 0, 0, 0, 0, 0FFh, 0FFh, '0310', 1, 0, 0
+sb_k1:      db 02h, 70h, 00h, 30h, 00h, 00h, 0Fh, 0FFh, 0FFh
+s_windir:   db 'windir='
+windir:     times PATHMAX db 0  ; WIN.COM's directory, no trailing "\"
+dswap_path: times PATHMAX db 0  ; DSWAP.EXE (standard mode's DOS programs)
 
-m_unable:   db ': Missing/unable to load.', 0Ah, 0Dh, 0
+; MS-DOS 5 task switcher: our startup info (INT 2Fh AX=4B05h) and its one
+; instance data item, the last system file table block's link to the
+; next (4 bytes), as Windows 3.1's WIN.COM declares (WC4, WC8).
+swstart:    dw 3            ; version
+sw_next:    dd 0            ; the chain we were given
+            dd 0, 0         ; virtual device file, reference data
+            dw sw_inst, 0   ; instance data list
+sw_inst:    dd 0            ; -> the last SFT block's link
+            dw 4
+            dd 0            ; end of list
+; INT 2Fh AX=4A05h SI=6/7 return a pointer to the last task record's
+; name (Windows 3.1: block + 4C7h, "dosx.exe")
+sw_x        equ block + SB_TASKS + (SB_NTASKS - 1) * SB_TASKLEN + TK_NAME
 
         align 2
-        times 384 db 0
-stack_top:
+block:      times SB_SIZE db 0
+; INT 2Fh AX=4A05h SI=2's buffer: CX paragraphs (10h, from WSWAP and
+; DSWAP), zeros (WC3 on Windows 3.1: the 64 bytes at the DX:AX it returns
+; were 0 for both callers, DX 010Fh in two runs where WIN.COM was at
+; 0192h and 0194h: memory of its own, not its code)
+SW_BUFP     equ 10h
+sw_buf:     times SW_BUFP * 16 db 0
+
+std_end:                                ; (standard mode keeps this much)
         align 16
-env_area:                               ; the environment goes here, over
-                                        ; the start-up code
+env_area:                               ; an environment built here goes
+                                        ; over the start-up code
 
 ; ========================================================================
 ; start-up part (given back to DOS before Windows runs)
@@ -760,9 +930,13 @@ init:
         mov es, ax
         mov ax, [es:60h]                ; the BIOS's cursor shape
         mov [vid_cursor], ax
+        mov al, [es:84h]                ; rows - 1 (43/50 lines: their
+        mov [vid_rows], al              ; font back at the end)
+        mov al, [es:10h]
+        mov [vid_equip], al
         pop es
-        call check_win_version          ; exits if Windows is running
         call parse_flags
+        call check_win_version          ; exits if Windows is running
         call check_cpu
         call get_windir
         ; started as WIN3*.COM: 386 enhanced mode, whatever the switches
@@ -818,7 +992,10 @@ init:
         call find_file
         jnc .dswap
         mov byte [dswap_path], 0
-.dswap: call fill_block
+.dswap: call fill_block              ; (reads SYSTEM.INI)
+        call heap_check
+        call mcb_claim
+        call smart_shrink
         jmp .hook
 .enh:   mov si, n_win386
         mov di, prog_path
@@ -827,7 +1004,12 @@ init:
         mov si, m_nowin386
         jmp fail
 .enhok: call logo
-.hook:  mov ax, 352Fh
+.hook:  call sft_prep
+        call env_inplace
+        cmp byte [mode], 2
+        jne .hk
+        call prompt_swap
+.hk:    mov ax, 352Fh
         int 21h
         mov [old2f], bx
         mov [old2f + 2], es
@@ -848,10 +1030,7 @@ logo:
 ; back to the video mode we found (Windows 3.1's WIN.COM sets it when
 ; WSWAP is missing whether or not the logo was shown: the screen clears)
 logo_off:
-        mov al, [vid_mode]
-        xor ah, ah
-        int 10h
-        ret
+        jmp vid_mode_set
 
 ; print DS:SI, exit with FFh
 fail:
@@ -904,12 +1083,15 @@ get_original_vectors:
 
 ; ---- is Windows running? (INT 2Fh 160Ah; then 1600h and 4680h) ----
 check_win_version:
-        mov ax, 160Ah
+        mov byte [win_running], 1       ; (/?: the help without its last
+        mov ax, 160Ah                   ; line, exit code 5: 3.1, helprun*)
         xor bx, bx
         xor cx, cx
         int 2Fh
         test ax, ax
         jnz .no160a
+        cmp byte [want_help], 0
+        jne .help
         mov si, m_run_std
         cmp cx, 2
         je already_running
@@ -925,6 +1107,8 @@ check_win_version:
         mov ax, 1683h                   ; the current VM: 1 with MSDPMI
         xor bx, bx
         int 2Fh
+        cmp byte [want_help], 0
+        jne .help
         cmp bx, 1
         jne .generic
         mov si, m_msdpmi                ; (no "Type Exit..." lines after it)
@@ -936,6 +1120,7 @@ check_win_version:
         int 2Fh
         test ax, ax
         jz .t4b02
+        mov byte [win_running], 0
         ret
 .t4b02: ; 4680h answered: Windows 3.0, or MS-DOS 5's task switcher (its
         ; 4B02h answers AX=0 too: DOSSHELL, not Windows; WIN goes on)
@@ -947,8 +1132,11 @@ check_win_version:
         int 2Fh
         pop es
         test ax, ax
-        jnz .generic
-        ret
+        jnz .gen
+        mov byte [win_running], 0
+.help:  ret
+.gen:   cmp byte [want_help], 0
+        jne .help
 .generic:
         mov si, m_run
 already_running:
@@ -1106,12 +1294,104 @@ check_xms:
         jz .none
         mov si, m_himem
         jmp fail
-.vok:
-        mov ah, 08h                     ; query free extended memory
+.vok:   jmp xms_measure
+
+; XMS memory free, in KB, as Windows 3.1's WIN.COM counts it: the HMA's
+; 64 KB if it can be had (taken and given back), and XMS's total free
+; (3.1 with DOS out of the HMA: 1020 KB free plus the HMA is 386 enhanced
+; mode, tests/wincom.sh hma1020)
+xms_measure:
+        xor si, si
+        mov ah, 01h                     ; request the HMA
+        mov dx, 0FFFFh
+        call far [xms_entry]
+        cmp ax, 1
+        jne .nh
+        mov ah, 02h                     ; and give it back
+        call far [xms_entry]
+        mov si, 64
+.nh:    mov ah, 08h                     ; query free extended memory
         xor bl, bl
         call far [xms_entry]
-        mov [xms_free], dx              ; DX = total free, in KB
+        add si, dx                      ; DX = total free, in KB
+        jnc .s
+        mov si, 0FFFFh
+.s:     mov [xms_free], si
         ret
+
+; at least 1024 KB of XMS memory for 386 enhanced mode? ZF/CF as CMP of
+; xms_free with 1024. Short of it, as Windows 3.1's WIN.COM (per the
+; clean-room specification): INT 2Fh 1605h (Windows starting: TSRs such as
+; SMARTDrive 4 give memory up), counted again, 1606h (not after all); then
+; SMARTDrive 3's cache in XMS memory counted as free
+xms_enough:
+        cmp word [xms_free], 1024
+        jae .r
+        push ds
+        push es
+        xor bx, bx
+        mov cx, bx
+        mov dx, bx
+        mov si, bx
+        mov es, bx
+        mov ds, bx
+        mov di, 030Ah
+        mov ax, 1605h
+        int 2Fh
+        pop es
+        pop ds
+        call xms_measure
+        mov ax, 1606h
+        xor dx, dx
+        int 2Fh
+        cmp word [xms_free], 1024
+        jae .r
+        call smart_info
+        jc .no
+        cmp byte [smart_buf40 + 3], 1   ; the cache in XMS memory
+        jne .no
+        mov ax, [smart_buf40 + 22h]
+        sub ax, [smart_buf40 + 26h]
+        jbe .no
+        mov cl, 4
+        shl ax, cl                      ; (in 16 KB units)
+        add [xms_free], ax
+        jnc .no
+        mov word [xms_free], 0FFFFh
+.no:    cmp word [xms_free], 1024
+.r:     ret
+
+; SMARTDrive 3's state: SMARTAAR's 40 bytes (IOCTL read) into smart_buf40;
+; CF if there is none
+smart_info:
+        mov dx, n_smartaar
+        mov ax, 3D00h
+        int 21h
+        jc .r
+        mov bx, ax
+        mov ax, 4400h                   ; a device that takes IOCTL?
+        int 21h
+        jc .c
+        and dx, 4080h
+        cmp dx, 4080h
+        jne .cf
+        mov dx, smart_buf40
+        mov cx, 40
+        mov ax, 4402h
+        int 21h
+        jc .c
+        cmp ax, 40
+        jb .cf
+        mov ah, 3Eh
+        int 21h
+        clc
+        ret
+.cf:    stc
+.c:     pushf
+        mov ah, 3Eh
+        int 21h
+        popf
+.r:     ret
 
 ; ---- the mode: /S, /3, or by itself ----
 ; By itself (observed with WC8: 1020 KB free gives standard mode, 1024 KB
@@ -1125,15 +1405,17 @@ choose_mode:
         cmp byte [want_386], 0
         jne .r
         call default_mode
-        mov [mode], al
+        test al, al                     ; (neither: standard, which then
+        jnz .m                          ; finds no DOSX.EXE)
+        mov al, 2
+.m:     mov [mode], al
 .r:     ret
 
 ; AL = 3 or 2: the mode WIN chooses without switches
 default_mode:
-        mov al, 2
         cmp byte [cpu_type], 3
-        jb .r
-        cmp word [xms_free], 1024
+        jb .std
+        call xms_enough
         jb .std
         mov si, n_win386
         mov di, prog_path
@@ -1150,10 +1432,13 @@ default_mode:
         call find_file
         mov al, 2
         jnc .r
+        mov al, 0                       ; (neither: 0)
+        cmp byte [cpu_type], 3
+        jb .r
         mov si, n_win386
         mov di, prog_path
         call find_file
-        mov al, 2
+        mov al, 0
         jc .r
         mov al, 3
         ret
@@ -1162,6 +1447,8 @@ default_mode:
 show_help:
         mov si, m_help
         call print
+        cmp byte [win_running], 0       ; Windows running (3.1: helprun*)
+        jne .cannot
         cmp byte [cpu_type], 0          ; Windows cannot run here at all:
         je .cannot                      ; no last line, exit code 5
         mov ax, 4300h
@@ -1170,6 +1457,8 @@ show_help:
         jne .cannot
         call check_xms
         call default_mode
+        test al, al                     ; neither mode's program (3.1:
+        jz .cannot                      ; helpnone, helpnodosx)
         push ax
         mov si, m_help_cfg
         call print
@@ -1472,6 +1761,258 @@ sft_link:
         pop es
         ret
 
+; ---- standard mode: the heaps of SYSTEM.INI (read by fill_block) ----
+; [NonWindowsApp] GlobalHeapSize, plus [standard] NetHeapSize and 4 when
+; a NetBIOS answers, at most 64 KB: Windows 3.1's WIN.COM otherwise says
+; so on a screen set back to its mode (tests/wincom.sh gheapbig) and exits
+; with FFh. UNVERIFIED: the heap 3.1 then allocates and gives out (INT 2Fh
+; 4B06h per the specification): not made
+heap_check:
+        call netbios_check
+        mov ax, [ini_gheap]
+        cmp byte [netbios], 0
+        je .n
+        mov bx, [ini_netheap]
+        test bx, bx
+        jz .n
+        add bx, 4
+        jc .big
+        add ax, bx
+        jc .big
+.n:     cmp ax, 64
+        jbe .r
+.big:   call logo_off
+        mov si, m_heap
+        jmp fail
+.r:     ret
+
+; a NetBIOS: INT 5Ch set, and an invalid NCB (command 7Fh) answered 03h
+netbios_check:
+        mov byte [netbios], 0
+        mov ax, 355Ch
+        int 21h
+        mov ax, es
+        or ax, bx
+        push cs
+        pop es
+        jz .r
+        mov di, ncb
+        mov cx, 32
+        xor ax, ax
+        rep stosw
+        mov byte [ncb], 7Fh
+        mov bx, ncb
+        int 5Ch
+        push cs
+        pop es
+        cmp al, 03h
+        jne .r
+        mov byte [netbios], 1
+.r:     ret
+
+; ---- standard mode: the free memory blocks below WIN.COM made its own
+; (as Windows 3.1's WIN.COM on DOS before 10, per the specification; DOS
+; frees them when WIN ends) ----
+mcb_claim:
+        call dos_before10
+        jnc .r
+        push es
+        mov ah, 52h
+        int 21h
+        mov ax, [es:bx - 2]             ; the first memory block
+        mov dx, cs
+        dec dx                          ; (ours)
+.l:     cmp ax, dx
+        jae .d
+        mov es, ax
+        cmp word [es:1], 0
+        jne .n
+        mov [es:1], cs
+.n:     cmp byte [es:0], 'Z'
+        je .d
+        add ax, [es:3]
+        inc ax
+        jmp .l
+.d:     pop es
+.r:     ret
+
+; CF set on DOS before 10 (not OS/2's DOS box)
+dos_before10:
+        mov ax, 3000h
+        int 21h
+        cmp al, 10
+        ret
+
+; ---- standard mode: SMARTDrive 3's cache made smaller while Windows
+; runs (its XMS part, or with EMS under a VCPI server), given back at the
+; end (smart_restore). Per the specification; UNVERIFIED ----
+smart_shrink:
+        call smart_info
+        jc .r
+        test byte [smart_buf40 + 3], 1
+        jnz .y
+        mov ax, 3567h                   ; EMS under VCPI?
+        int 21h
+        mov ax, es
+        or ax, bx
+        push cs
+        pop es
+        jz .r
+        mov ax, 0DE00h
+        int 67h
+        test ah, ah
+        jnz .r
+.y:     mov ax, [smart_buf40 + 22h]
+        sub ax, [smart_buf40 + 26h]
+        jbe .r
+        mov [smart_delta], ax
+        mov byte [smart_buf], 0Bh
+        call smart_write
+.r:     ret
+
+; ---- DOS's system file table: entries short of 30, and the block they
+; need (sft_grow links it after the shrink; DOS before 10). Entry size:
+; 35h on DOS 3.0x-3.3x but 3.00 (38h), else 3Bh ----
+sft_prep:
+        call dos_before10
+        jnc .r
+        mov cx, 3Bh
+        cmp al, 3
+        jne .z
+        mov cl, 35h
+        test ah, ah
+        jnz .z
+        mov cl, 38h
+.z:     push es
+        push cx
+        mov ah, 52h
+        int 21h
+        les bx, [es:bx + 4]
+        xor dx, dx                      ; DX = entries
+.l:     add dx, [es:bx + 4]
+        cmp word [es:bx], 0FFFFh
+        je .t
+        les bx, [es:bx]
+        jmp .l
+.t:     mov [sft_tail], bx
+        mov [sft_tail + 2], es
+        pop cx
+        pop es
+        cmp dx, 30
+        jae .r
+        mov ax, 30
+        sub ax, dx
+        mov [sft_count], ax
+        mul cx
+        add ax, 6 + 15
+        mov cl, 4
+        shr ax, cl
+        mov [sft_paras], ax
+.r:     ret
+
+; ---- windir= in DOS's environment itself (as Windows 3.1's WIN.COM,
+; per the specification): over the end of the strings, the string count
+; and the program's path, which it always fits in; the programs get that
+; environment. Else (no environment, no path after it) launch builds one
+; (build_env). After the logo: own_size reads the path ----
+env_inplace:
+        mov ax, [2Ch]
+        test ax, ax
+        jz .no
+        mov es, ax
+        xor di, di
+.str:   cmp byte [es:di], 0             ; the empty string: the end
+        je .p
+.ch:    inc di
+        cmp byte [es:di - 1], 0
+        jne .ch
+        jmp .str
+.p:     cmp word [es:di + 1], 1         ; then the program's path
+        jne .no
+        lea bx, [di + 3]
+.al:    cmp byte [es:bx], 0
+        je .ae
+        inc bx
+        jmp .al
+.ae:    mov si, windir                  ; CX = what windir= takes
+        mov cx, 7 + 2
+.wl:    lodsb
+        test al, al
+        jz .we
+        inc cx
+        jmp .wl
+.we:    mov ax, bx                      ; the room: DI to BX, inclusive
+        sub ax, di
+        inc ax
+        cmp cx, ax
+        ja .no
+        mov si, s_windir                ; ("windir=", then windir)
+.cp:    lodsb
+        stosb
+        test al, al
+        jnz .cp
+        stosb                           ; the environment's end
+        mov ax, es
+        mov [env_seg], ax
+        mov [env_src], ax
+.no:    push cs
+        pop es
+        ret
+
+; ---- standard mode: PROMPT= and WINPMT= swap names when both are there
+; (their first five letters; Windows 3.1's WIN.COM, tests/wincom.sh
+; winpmt: so WINPMT is the prompt in Windows' DOS sessions) ----
+prompt_swap:
+        mov ax, [env_seg]
+        test ax, ax
+        jz .r
+        mov es, ax
+        mov si, n_prompt
+        call env_find
+        jc .r
+        mov dx, di
+        mov si, n_winpmt
+        call env_find
+        jc .r
+        mov si, dx
+        mov cx, 5
+.x:     mov al, [es:si]
+        xchg al, [es:di]
+        mov [es:si], al
+        inc si
+        inc di
+        loop .x
+.r:     push cs
+        pop es
+        ret
+
+; ES = an environment, DS:SI = "NAME=": ES:DI -> the string, CF if none
+env_find:
+        xor di, di
+.s:     cmp byte [es:di], 0
+        je .no
+        push si
+        push di
+.c:     lodsb
+        test al, al
+        jz .hit
+        cmp al, [es:di]
+        jne .miss
+        inc di
+        jmp .c
+.hit:   pop di
+        pop si
+        clc
+        ret
+.miss:  pop di
+        pop si
+.n:     inc di
+        cmp byte [es:di - 1], 0
+        jne .n
+        jmp .s
+.no:    stc
+        ret
+
 ; The swap directories: SYSTEM.INI [NonWindowsApp] SwapDisk= if it is a
 ; directory, else the TEMP variable's if it is one, else the root of the
 ; first local drive; each with a "\" at the end. The second: that drive's
@@ -1712,8 +2253,11 @@ find_env_var:
         stc
         ret
 
-; SYSTEM.INI (found as the programs are) [NonWindowsApp] SwapDisk= into
-; swap_dir. Read a line at a time, so the file may be any size.
+; SYSTEM.INI (found as the programs are): [NonWindowsApp] SwapDisk= into
+; swap_dir, GlobalHeapSize= (KB) into ini_gheap, MinUserDiskSpace= (one
+; or two numbers, KB) into the block at 15Fh and 161h (3.1: tests/wincom.sh
+; minspace); [standard] NetHeapSize= into ini_netheap. Read a line at a
+; time, so the file may be any size.
 read_swapdisk:
         mov si, n_sysini
         mov di, ini_path
@@ -1733,24 +2277,47 @@ read_swapdisk:
         cmp byte [si], '['
         jne .key
         inc si
+        mov byte [ini_sec], 0
+        mov bl, 1
         mov di, n_nonwin
         call match_ci
-        mov byte [ini_sec], 0
-        jne .line
-        cmp byte [si], ']'
-        jne .line
-        mov byte [ini_sec], 1
-        jmp .line
-.key:   cmp byte [ini_sec], 0
-        je .line
-        mov di, n_swapdisk
+        je .sec
+        mov bl, 2
+        mov di, n_standard
         call match_ci
         jne .line
-        call skip_blanks
-        cmp byte [si], '='
+.sec:   cmp byte [si], ']'
         jne .line
-        inc si
+        mov [ini_sec], bl
+        jmp .line
+.key:   cmp byte [ini_sec], 2
+        je .std
+        cmp byte [ini_sec], 1
+        jne .line
+        mov di, n_gheap
+        call ini_key
+        jne .k2
+        call read_dec
+        mov [ini_gheap], ax
+        jmp .line
+.k2:    mov di, n_minds
+        call ini_key
+        jne .k3
+        call read_dec
+        mov [block + SB_MINDS], ax
         call skip_blanks
+        call read_dec
+        mov [block + SB_MINDS + 2], ax
+        jmp .line
+.std:   mov di, n_netheap
+        call ini_key
+        jne .line
+        call read_dec
+        mov [ini_netheap], ax
+        jmp .line
+.k3:    mov di, n_swapdisk
+        call ini_key
+        jne .line
         mov di, swap_dir
         mov cx, PATHMAX - 1
 .cp:    lodsb
@@ -1771,6 +2338,47 @@ read_swapdisk:
 .close: mov bx, [ini_h]
         mov ah, 3Eh
         int 21h
+.r:     ret
+
+; the line at DS:SI is "KEY =" for the word at DI (any case)? ZF set if
+; so, SI then after "=" and blanks
+ini_key:
+        push si
+        call match_ci
+        jne .no
+        call skip_blanks
+        cmp byte [si], '='
+        jne .no
+        inc si
+        call skip_blanks
+        pop ax                          ; (drop the saved SI)
+        xor ax, ax
+        ret
+.no:    pop si
+        or al, 1
+        ret
+
+; a decimal number at DS:SI (0 if none; at most FFFFh) -> AX, SI after it
+read_dec:
+        xor ax, ax
+.l:     mov bl, [si]
+        sub bl, '0'
+        cmp bl, 9
+        ja .r
+        inc si
+        mov cx, 10
+        mul cx
+        jc .big
+        xor bh, bh
+        add ax, bx
+        jnc .l
+.big:   mov ax, 0FFFFh
+.s:     mov bl, [si]                    ; (the rest of the digits)
+        sub bl, '0'
+        cmp bl, 9
+        ja .r
+        inc si
+        jmp .s
 .r:     ret
 
 ; the next line of the INI file into ini_line (longer lines are cut: they
@@ -2266,6 +2874,12 @@ want_386:   db 0
 want_std:   db 0
 want_real:  db 0
 want_help:  db 0
+win_running: db 0                       ; Windows (or MSDPMI) found running
+netbios:    db 0
+ini_gheap:  dw 0                        ; [NonWindowsApp] GlobalHeapSize
+ini_netheap: dw 0                       ; [standard] NetHeapSize
+ncb:        times 64 db 0               ; NetBIOS: the invalid NCB
+smart_buf40: times 40 db 0              ; SMARTDrive 3's IOCTL read
 name_mode:  db 0                        ; the program name's 4th character
 xms_entry:  dd 0
 xms_free:   dw 0
@@ -2315,6 +2929,12 @@ n_krnl286:  db 'krnl286', 0
 n_temp:     db 'TEMP=', 0
 n_nonwin:   db 'NonWindowsApp', 0
 n_swapdisk: db 'SwapDisk', 0
+n_gheap:    db 'GlobalHeapSize', 0
+n_minds:    db 'MinUserDiskSpace', 0
+n_standard: db 'standard', 0
+n_netheap:  db 'NetHeapSize', 0
+n_prompt:   db 'PROMPT=', 0
+n_winpmt:   db 'WINPMT=', 0
 
 ; ---- messages: as Windows 3.1's WIN.COM writes them (WC2, redirected
 ; output), line ends and all, except that the product is called w16
@@ -2334,6 +2954,8 @@ m_himem:    db 'Missing HIMEM.SYS;', 0Ah, 0Dh
 m_badhimem: db 'Invalid HIMEM.SYS;', 0Ah, 0Dh
             db 'Make sure that the file is in your w16 directory and that its', 0Ah, 0Dh
             db 'location is correctly specified in your CONFIG.SYS file.', 0Ah, 0Dh, 0
+m_heap:     db 'NetHeapSize value too large.', 0Dh, 0Ah
+            db 'Reduce the size below 64K.', 0Dh, 0Ah, 0
 m_lowmem:   db 'Insufficient conventional memory to run w16.', 0Dh, 0Ah, 0
 m_msdpmi:   db 'The MS-DOS Protected Mode Interface (MSDPMI) is running on this computer.', 0Dh, 0Ah, 0
 m_nodosx:   db 'Cannot find DOSX.EXE needed to run in standard mode;', 0Ah, 0Dh

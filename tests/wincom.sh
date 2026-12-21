@@ -58,7 +58,9 @@ work=$(mktemp -d)
 # the commands write its C:\WC6.TXT), sw2 (SW2.COM in C:\; C:\SW2.LOG
 # is compared), wce (WCE.COM in C:\), w16only (where w16 differs from
 # Windows 3.1 on purpose, as 3.1 hangs or corrupts: only w16's WIN.COM runs,
-# and each want=TEXT, "_" for a blank, must be in its record).
+# and each want=TEXT, "_" for a blank, must be in its record), files=N
+# (DOS's FILES=), nodoshma (DOS not in the HMA: XMS can give it out),
+# ems=V (DOSBox-X's [dos] ems=: false, true, emm386).
 # WC2 "!..." resets the video mode to 3 after recording.
 scenarios='
 switches|standin|WIN /? > C:\O1.TXT;C:\WC2 !help;WIN /R > C:\O2.TXT;C:\WC2 !real;WIN /S;C:\WC2 !S;WIN /3;C:\WC2 !3;WIN;C:\WC2 !none;WIN /2 /B X  y;C:\WC2 !2 B X y;WIN calc;C:\WC2 !calc
@@ -97,6 +99,22 @@ otherdrive3|wc4 ddrive ini=NonWindowsApp:SwapDisk=D:\SW|MD D:\SW;WIN /S;CD D: > 
 ega|standin machine=ega|WIN /S;C:\WC2 !S;WIN /3;C:\WC2 !3
 cga|standin machine=cga|WIN /S;C:\WC2 !S
 hercules|standin machine=hercules|WIN /S;C:\WC2 !S
+helprun1|standin tsr=1|WIN /? > C:\O1.TXT;C:\WC2 !help
+helprun3|standin tsr=3|WIN /? > C:\O1.TXT;C:\WC2 !help
+helpnone|standin rm=WINDOWS/SYSTEM/WIN386.EXE rm=WINDOWS/SYSTEM/DOSX.EXE|WIN /? > C:\O1.TXT;C:\WC2 !help
+helpnodosx|standin rm=WINDOWS/SYSTEM/DOSX.EXE cpu=286|WIN /? > C:\O1.TXT;C:\WC2 !help
+winpmt|standin|SET WINPMT=[$p]$g;SET PROMPT=$p$g;WIN /S;C:\WC2 !S;WIN /3;C:\WC2 !3;SET PROMPT=;WIN /S;C:\WC2 !S1
+files20|standin files=20|WIN /S;C:\WC2 !S;WIN /3;C:\WC2 !3
+files40|standin files=40|WIN /S;C:\WC2 !S
+gheap|standin ini=NonWindowsApp:GlobalHeapSize=8|WIN /S;C:\WC2 !S;WIN /3;C:\WC2 !3
+gheapbig|standin ini=NonWindowsApp:GlobalHeapSize=70|WIN /S > C:\O1.TXT;C:\WC2 !S
+minspace|wc4 ini=NonWindowsApp:MinUserDiskSpace=500|WIN /S
+minspace2|wc4 ini=NonWindowsApp:MinUserDiskSpace=500_300|WIN /S
+rows50|standin|MODE CON LINES=50 > NUL;WIN /3;C:\WC2 !3;MODE CON LINES=50 > NUL;WIN /S;C:\WC2 !S;MODE CON LINES=43 > NUL;WIN /3 x;C:\WC2 !3x
+hma1020|standin mem=3 nodoshma|C:\WC8 577 > NUL;WIN /? > C:\O1.TXT;C:\WC2 !help;WIN;C:\WC2 !none
+hma997|standin mem=3 nodoshma|C:\WC8 600 > NUL;WIN /? > C:\O1.TXT;C:\WC2 !help;WIN;C:\WC2 !none
+noems|standin ems=false|WIN;C:\WC2 !none;WIN /S;C:\WC2 !S;WIN /3;C:\WC2 !3
+emm386|standin ems=emm386|WIN > C:\O1.TXT;C:\WC2 !none;WIN /S > C:\O2.TXT;C:\WC2 !S;WIN /3 > C:\O3.TXT;C:\WC2 !3
 chain|krnl|echo 7> C:\WCRC.TXT;WIN /S /B X  y;C:\WC2 !S7;WIN /3 a b;C:\WC2 !3 7;echo 66 9> C:\WCRC.TXT;WIN /S c;C:\WC2 !S 66 9;echo 66 8> C:\WCRC.TXT;WIN /3 d;C:\WC2 !3 66 8
 '
 
@@ -106,7 +124,7 @@ run_one() {   # run_one DIR WINCOM OPTIONS COMMANDS
     cp -r "$ref" "$d/c"
     cp "$wincom" "$d/c/WINDOWS/WIN.COM"
     cp "$dos/WC2.COM" "$dos/WC7.COM" "$dos/WC8.COM" "$d/c/"
-    mem=16 cpu=386 xms=true ver= machine=svga_s3 ddrive=
+    mem=16 cpu=386 xms=true ver= machine=svga_s3 ddrive= dosx=
     for o in $opts; do
         case $o in
         standin) for f in WSWAP DOSX WIN386; do cp "$dos/WC1.COM" "$d/c/WINDOWS/SYSTEM/$f.EXE"; done ;;
@@ -117,10 +135,16 @@ run_one() {   # run_one DIR WINCOM OPTIONS COMMANDS
         nohimem) xms=false ;;
         dos=*) ver="ver=${o#dos=}" ;;
         rm=*) rm -f "$d/c/${o#rm=}" ;;
-        ini=*) python3 "$root/tests/scripts/iniset.py" "$d/c/WINDOWS/SYSTEM.INI" "${o#ini=}" ;;
+        ini=*) python3 "$root/tests/scripts/iniset.py" "$d/c/WINDOWS/SYSTEM.INI" "$(printf "%s" "${o#ini=}" | tr _ " ")" ;;
         tsr=*) cmds="C:\\WC7 ${o#tsr=};$cmds" ;;
         bad=*) printf 'MZ\040\000\001\000\000\000\002\000\377\377\377\377\000\000\000\001\000\000\000\000\000\000\034\000\000\000\000\000\000\000' > "$d/c/${o#bad=}" ;;
         machine=*) machine=${o#machine=} ;;
+        files=*) dosx="${dosx}files=${o#files=}
+" ;;
+        nodoshma) dosx="${dosx}dos in hma=false
+" ;;
+        ems=*) dosx="${dosx}ems=${o#ems=}
+" ;;
         ddrive) mkdir -p "$d/d"; ddrive="mount d \"$d/d\"" ;;
         wc6) cp "$dos/WC6.COM" "$d/c/WINDOWS/SYSTEM/WSWAP.EXE" ;;
         sw2) cp "$dos/SW2.COM" "$d/c/" ;;
@@ -130,7 +154,7 @@ run_one() {   # run_one DIR WINCOM OPTIONS COMMANDS
     {
         printf '[sdl]\noutput=surface\n[dosbox]\nquit warning=false\nmachine=%s\nmemsize=%s\n' "$machine" "$mem"
         printf '[cpu]\ncore=normal\ncputype=%s\ncycles=max\n' "$cpu"
-        printf '[dos]\nxms=%s\n%s\n' "$xms" "$ver"
+        printf '[dos]\nxms=%s\n%s\n%s' "$xms" "$ver" "$dosx"
         printf '[mixer]\nnosound=true\n[speaker]\npcspeaker=false\n'
         printf '[autoexec]\nmount c "%s/c"\n%s\nc:\ncd \\WINDOWS\nCLS\n' "$d" "$ddrive"
         printf '%s\n' "$cmds" | tr ';' '\n'

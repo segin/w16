@@ -197,6 +197,26 @@ start:
         call log_hex4
         call log_nl
 
+        ; the system file table's entries, all its blocks (DOS list of
+        ; lists + 4: a far pointer to the first; each block: next, count)
+        mov si, s_sft
+        call log_str
+        push ds
+        mov ah, 52h
+        int 21h
+        lds si, [es:bx + 4]
+        xor ax, ax
+.sft:   cmp si, 0FFFFh
+        je .sftd
+        add ax, [si + 4]
+        lds si, [si]
+        jmp .sft
+.sftd:  pop ds
+        push cs
+        pop es
+        call log_hex4
+        call log_nl
+
         ; vectors
         mov si, s_vec
         call log_str
@@ -373,6 +393,7 @@ s_envs:   db 'env [', 0
 s_envcnt: db 'envcount=', 0
 s_video:  db 'video mode=', 0
 s_cols:   db ' cols=', 0
+s_sft:    db 'sft entries=', 0
 s_cursor: db ' cursor=', 0
 s_vec:    db 'vec', 0
 s_2f:     db 'i2f1600=', 0
