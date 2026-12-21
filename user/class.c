@@ -94,9 +94,10 @@ static PCLS register_class(const WNDCLASS __far *wc, BOOL system)
         a = AddAtom(wc->lpszClassName);
     if (!a)
         return 0;
-    if (wc->lpszMenuName && !ISATOM(wc->lpszMenuName))
+    /* an empty menu name is none (3.1, US54: GetClassInfo gives NULL) */
+    if (wc->lpszMenuName && !ISATOM(wc->lpszMenuName) && *wc->lpszMenuName)
         menu = uh_strdup(wc->lpszMenuName);
-    c = menu || !wc->lpszMenuName || ISATOM(wc->lpszMenuName) ?
+    c = menu || !wc->lpszMenuName || ISATOM(wc->lpszMenuName) || !*wc->lpszMenuName ?
         (PCLS)LocalAlloc(LPTR, sizeof(CLS) + (wc->cbClsExtra > 0 ? wc->cbClsExtra : 0)) : (PCLS)0;
     if (!c) {
         uh_free(&uhStr, menu);
@@ -114,7 +115,8 @@ static PCLS register_class(const WNDCLASS __far *wc, BOOL system)
     c->hIcon = wc->hIcon;
     c->hCursor = wc->hCursor;
     c->hbrBackground = wc->hbrBackground;
-    c->lpszMenuName = menu ? (LPCSTR)UH_PTR(&uhStr, menu) : wc->lpszMenuName;
+    c->lpszMenuName = menu ? (LPCSTR)UH_PTR(&uhStr, menu)
+                    : ISATOM(wc->lpszMenuName) ? wc->lpszMenuName : (LPCSTR)0;
     c->next = classes;
     classes = (WORD)c;
     return c;
@@ -291,6 +293,7 @@ WORD WINAPI SetClassWord(HWND h, int i, WORD v)
     case GCW_HCURSOR: old = (WORD)c->hCursor; c->hCursor = (HCURSOR)v; return old;
     case GCW_HICON: old = (WORD)c->hIcon; c->hIcon = (HICON)v; return old;
     case GCW_STYLE: old = c->style; c->style = v; return old;
+    case GCW_HMODULE: return (WORD)c->hModule;  /* not changed (3.1, US54) */
     }
     p = class_field(c, i, 2);
     if (!p)

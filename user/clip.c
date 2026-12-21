@@ -16,9 +16,12 @@
  * window showed (RegisterClipboardFormat was the first stub it called:
  * [w16] userlog=1).
  *
- * UNVERIFIED: the CF_TEXT/CF_OEMTEXT conversions 3.1 offers are not made;
- * GetClipboardData and EnumClipboardFormats need the clipboard opened by
- * the caller's task.
+ * CF_TEXT without CF_OEMTEXT, or the other way round, gets the other
+ * format at CloseClipboard, made when GetClipboardData asks for it (3.1,
+ * US54: CountClipboardFormats 1 while open, 2 after, EnumClipboardFormats
+ * 1 then 7, "Hi\xE9!" read as CF_OEMTEXT "Hi\x82!").
+ * UNVERIFIED: GetClipboardData and EnumClipboardFormats need the clipboard
+ * opened by the caller's task.
  */
 #include "user.h"
 
@@ -34,6 +37,10 @@ static HQUEUE hqClipOpen;
 static BOOL clip_is_open, clip_changed;
 static UINT clip_rendering;     /* the format WM_RENDERFORMAT asks for */
 static BOOL clip_render_all;    /* in WM_RENDERALLFORMATS */
+
+/* a format CloseClipboard added, made from the other text format when
+   asked for (3.1 marks it so: SetClipboardData refuses this handle, US54) */
+#define CLIP_SYNTH ((HANDLE)0xFFFF)
 
 static CLIPFMT *find_fmt(UINT fmt)
 {
@@ -51,7 +58,7 @@ static BOOL opened_by_caller(void)
 
 static void free_data(UINT fmt, HANDLE h)
 {
-    if (!h)
+    if (!h || h == CLIP_SYNTH)
         return;
     switch (fmt) {
     case CF_BITMAP:
@@ -85,8 +92,10 @@ static void free_data(UINT fmt, HANDLE h)
 
 BOOL WINAPI OpenClipboard(HWND h)
 {
+    /* again by the window that has it open: TRUE, nothing changed (3.1,
+       US54); by any other, or by none (NULL), FALSE */
     if (clip_is_open)
-        return FALSE;
+        return h == hwndClipOpen;
     if (h && !valid_wnd(h))
         return FALSE;
     clip_is_open = TRUE;
@@ -96,11 +105,18 @@ BOOL WINAPI OpenClipboard(HWND h)
     return TRUE;
 }
 
+static CLIPFMT *add_fmt(UINT fmt);
+
 BOOL WINAPI CloseClipboard(void)
 {
     BOOL changed = clip_changed;
     if (!clip_is_open)
         return FALSE;
+    /* the other text format, made later from this one */
+    if (find_fmt(CF_TEXT) && !find_fmt(CF_OEMTEXT))
+        add_fmt(CF_OEMTEXT);
+    else if (find_fmt(CF_OEMTEXT) && !find_fmt(CF_TEXT))
+        add_fmt(CF_TEXT);
     clip_is_open = FALSE;
     clip_changed = FALSE;
     hwndClipOpen = 0;
@@ -125,32 +141,40 @@ BOOL WINAPI EmptyClipboard(void)
     return TRUE;
 }
 
+/* a new entry for fmt, its handle CLIP_SYNTH; NULL without memory */
+static CLIPFMT *add_fmt(UINT fmt)
+{
+    CLIPFMT *f;
+    if (clip_n == clip_cap) {
+        WORD cap = clip_cap ? clip_cap * 2 : 8;
+        CLIPFMT __near *n = clip_fmts
+            ? (CLIPFMT __near *)LocalReAlloc((HLOCAL)clip_fmts, cap * sizeof(CLIPFMT), LMEM_MOVEABLE)
+            : (CLIPFMT __near *)LocalAlloc(LMEM_FIXED, cap * sizeof(CLIPFMT));
+        if (!n)
+            return NULL;
+        clip_fmts = n;
+        clip_cap = cap;
+    }
+    f = &clip_fmts[clip_n++];
+    f->fmt = fmt;
+    f->h = CLIP_SYNTH;
+    return f;
+}
+
 HANDLE WINAPI SetClipboardData(UINT fmt, HANDLE h)
 {
     CLIPFMT *f;
     /* the caller has it open, or the owner renders promised data */
     if (!opened_by_caller() && !clip_rendering && !clip_render_all)
         return 0;
-    if (!fmt)
+    if (!fmt || h == CLIP_SYNTH)
         return 0;
     f = find_fmt(fmt);
     if (f) {
         if (f->h && f->h != h)
             free_data(fmt, f->h);
-    } else {
-        if (clip_n == clip_cap) {
-            WORD cap = clip_cap ? clip_cap * 2 : 8;
-            CLIPFMT __near *n = clip_fmts
-                ? (CLIPFMT __near *)LocalReAlloc((HLOCAL)clip_fmts, cap * sizeof(CLIPFMT), LMEM_MOVEABLE)
-                : (CLIPFMT __near *)LocalAlloc(LMEM_FIXED, cap * sizeof(CLIPFMT));
-            if (!n)
-                return 0;
-            clip_fmts = n;
-            clip_cap = cap;
-        }
-        f = &clip_fmts[clip_n++];
-        f->fmt = fmt;
-    }
+    } else if ((f = add_fmt(fmt)) == NULL)
+        return 0;
     f->h = h;
     /* every global handle becomes USER's (GD9 on 3.1: CF_TEXT given in a
        block of the program's own, and in a shared one, is USER's after;
@@ -177,6 +201,46 @@ HANDLE WINAPI SetClipboardData(UINT fmt, HANDLE h)
     return h;
 }
 
+/* CF_TEXT made from CF_OEMTEXT, or CF_OEMTEXT from CF_TEXT, kept in the
+   format's entry (USER's block); 0 when the other cannot be had */
+static HANDLE synth_text(UINT fmt)
+{
+    HANDLE src = GetClipboardData(fmt == CF_TEXT ? CF_OEMTEXT : CF_TEXT);
+    HGLOBAL g;
+    LPSTR s, d;
+    DWORD n;
+    CLIPFMT *f;
+    if (!src || src == CLIP_SYNTH || (n = GlobalSize(src)) == 0)
+        return 0;
+    if (n > 0xFFFFL)
+        n = 0xFFFFL;
+    g = GlobalAlloc(GMEM_MOVEABLE | GMEM_DDESHARE, n);
+    if (!g)
+        return 0;
+    s = (LPSTR)GlobalLock(src);
+    d = (LPSTR)GlobalLock(g);
+    if (!s || !d) {
+        if (s)
+            GlobalUnlock(src);
+        GlobalFree(g);
+        return 0;
+    }
+    if (fmt == CF_TEXT)
+        KB_OEMTOANSIBUFF(s, d, (UINT)n);
+    else
+        KB_ANSITOOEMBUFF(s, d, (UINT)n);
+    GlobalUnlock(g);
+    GlobalUnlock(src);
+    K_FARSETOWNER(g, hModUser);
+    f = find_fmt(fmt);
+    if (!f) {
+        GlobalFree(g);
+        return 0;
+    }
+    f->h = g;
+    return g;
+}
+
 HANDLE WINAPI GetClipboardData(UINT fmt)
 {
     CLIPFMT *f;
@@ -185,6 +249,8 @@ HANDLE WINAPI GetClipboardData(UINT fmt)
     f = find_fmt(fmt);
     if (!f)
         return 0;
+    if (f->h == CLIP_SYNTH)
+        return synth_text(fmt);
     if (!f->h && hwndClipOwner && valid_wnd(hwndClipOwner)) {
         UINT was = clip_rendering;
         clip_rendering = fmt;

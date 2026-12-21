@@ -288,7 +288,7 @@ static int text_width(HDC hdc, LPCSTR s, int n, BOOL prefix, BOOL tabs, int tabw
 
 static void draw_line(HDC hdc, int x, int y, LPCSTR s, int n, BOOL prefix, BOOL tabs, int tabw)
 {
-    int cx = x, ul = -1;
+    int cx = x, ul = -1, ulw = 0;
     WORD i, start = 0, wn = (WORD)n;   /* (see text_width) */
     TEXTMETRIC tm;
     GetTextMetrics(hdc, &tm);
@@ -306,21 +306,23 @@ static void draw_line(HDC hdc, int x, int y, LPCSTR s, int n, BOOL prefix, BOOL 
                     cx += LOWORD(GetTextExtent(hdc, "&", 1)) - tm.tmOverhang;
                     i++;
                 } else if (i + 1 < wn && ul < 0) {
+                    /* the next character underlined, once it is drawn (in
+                       OPAQUE mode its cell's background would cover a line
+                       drawn first: USER audit, H13) */
                     ul = cx;
-                    /* underline the next character */
-                    {
-                        int cw = LOWORD(GetTextExtent(hdc, s + i + 1, 1));
-                        HPEN pen = CreatePen(PS_SOLID, 1, GetTextColor(hdc));
-                        HPEN old = SelectObject(hdc, pen);
-                        MoveTo(hdc, cx, y + tm.tmAscent + 1);
-                        LineTo(hdc, cx + cw, y + tm.tmAscent + 1);
-                        SelectObject(hdc, old);
-                        DeleteObject(pen);
-                    }
+                    ulw = LOWORD(GetTextExtent(hdc, s + i + 1, 1));
                 }
             }
             start = i + 1;
         }
+    }
+    if (ul >= 0) {
+        HPEN pen = CreatePen(PS_SOLID, 1, GetTextColor(hdc));
+        HPEN old = SelectObject(hdc, pen);
+        MoveTo(hdc, ul, y + tm.tmAscent + 1);
+        LineTo(hdc, ul + ulw, y + tm.tmAscent + 1);
+        SelectObject(hdc, old);
+        DeleteObject(pen);
     }
 }
 

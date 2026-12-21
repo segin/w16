@@ -73,6 +73,8 @@ extern void  __far __pascal KB_ENABLE(FARPROC, BYTE __far *);        /* 2 */
 extern void  __far __pascal KB_DISABLE(void);                        /* 3 */
 extern int   __far __pascal KB_TOASCII(WORD, WORD, BYTE __far *, DWORD __far *, WORD); /* 4 */
 extern int   __far __pascal KB_SETSPEED(int);                        /* 7 */
+extern void  __far __pascal KB_ANSITOOEMBUFF(LPCSTR, LPSTR, UINT);    /* 134 */
+extern void  __far __pascal KB_OEMTOANSIBUFF(LPCSTR, LPSTR, UINT);    /* 135 */
 extern WORD  __far __pascal MS_INQUIRE(void __far *);                /* 1 */
 extern void  __far __pascal MS_ENABLE(FARPROC);                      /* 2 */
 extern void  __far __pascal MS_DISABLE(void);                        /* 3 */
@@ -304,6 +306,7 @@ HDC  get_dc(HWND h, BOOL window, HRGN clip, WORD flags);
    CS_PARENTDC class (GetDC gives such a window its parent's area, as 3.1
    does for the system controls too: US32) */
 #define DCX_OWNCLIENT 4
+#define DCX_LOCKOK    8         /* (get_dc: GetDCEx's DCX_LOCKWINDOWUPDATE) */
 #define ctl_dc(h) get_dc((h), FALSE, 0, DCX_OWNCLIENT)
 void listbox_refit(HWND h, BOOL late);      /* listbox.c */
 BOOL is_combo(HWND h);                      /* combo.c */

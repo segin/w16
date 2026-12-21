@@ -235,6 +235,12 @@ static void caret_timer(BOOL on)
         U_BEAR182(hwndCaret, CARET_TIMER);
 }
 
+/* paint.c's ScrollWindow: the window that has the caret */
+HWND caret_window(void)
+{
+    return hwndCaret;
+}
+
 /* for savebits.c: where the caret shows on screen (FALSE: it does not) */
 BOOL caret_screen_rect(RECT *r)
 {

@@ -48,6 +48,10 @@ static WORD add_hook(int type, HOOKPROC proc, HINSTANCE hinst, HTASK task, BOOL 
     PHOOK h;
     if (!c || !proc)
         return 0;
+    /* system-wide only: the journal hooks and WH_SYSMSGFILTER (3.1, US54:
+       SetWindowsHookEx of these for a task 0) */
+    if (task && (type == WH_JOURNALRECORD || type == WH_JOURNALPLAYBACK || type == WH_SYSMSGFILTER))
+        return 0;
     hh = uh_alloc(&uhObj, LMEM_FIXED | LMEM_ZEROINIT, sizeof(HOOK));
     if (!hh)
         return 0;
@@ -104,8 +108,9 @@ HOOKPROC WINAPI SetWindowsHook(int type, HOOKPROC proc)
 {
     WORD *c = chain(type), first = c ? live_mine(*c) : 0;
     HOOKPROC prev = first ? HK(first)->proc : 0;
+    /* failed: -1 (3.1, US54: a type past WH_SHELL) */
     if (!add_hook(type, proc, 0, 0, TRUE))
-        return 0;
+        return (HOOKPROC)-1L;
     return prev;
 }
 

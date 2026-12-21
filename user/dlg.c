@@ -783,9 +783,11 @@ UINT WINAPI GetDlgItemInt(HWND h, int id, BOOL __far *ok, BOOL sign)
     }
     while (*p == ' ')
         p++;
-    good = any && !*p && !big && (sign ? v <= (neg ? 32768L : 32767L) : v <= 65535L);
+    /* (3.1, US54: -32768 is out of range too; "12x" gives 12 with *ok
+       FALSE; "+5" is no number) */
+    good = any && !big && (sign ? v <= 32767L : v <= 65535L);
     if (ok)
-        *ok = good;
+        *ok = good && !*p;
     if (!good)
         return 0;
     return (UINT)(neg ? -v : v);
@@ -838,32 +840,42 @@ HWND WINAPI GetNextDlgTabItem(HWND dlg, HWND c, BOOL prev)
     return prev ? (best ? best : last) : first;
 }
 
+/* a dialog item's group: from the item with WS_GROUP at or before it (or
+   the first) to the one before the next WS_GROUP (or the last) */
+static BOOL group_mark(HWND s)
+{
+    return (GetWindowLong(s, GWL_STYLE) & WS_GROUP) != 0;
+}
+
+static HWND group_next(HWND s, HWND first)
+{
+    HWND n = GetWindow(s, GW_HWNDNEXT);
+    return !n || group_mark(n) ? first : n;
+}
+
+static HWND group_prev(HWND s, HWND first)
+{
+    HWND n;
+    if (s != first)
+        return GetWindow(s, GW_HWNDPREV);
+    while ((n = GetWindow(s, GW_HWNDNEXT)) != 0 && !group_mark(n))
+        s = n;
+    return s;
+}
+
 HWND WINAPI GetNextDlgGroupItem(HWND dlg, HWND c, BOOL prev)
 {
-    /* the items between WS_GROUP marks around c, cycling */
-    HWND s, start = 0, end = 0, res;
-    HWND list[64];
-    int n = 0, i, at = 0;
-    for (s = GetWindow(dlg, GW_CHILD); s; s = GetWindow(s, GW_HWNDNEXT)) {
-        if ((GetWindowLong(s, GWL_STYLE) & WS_GROUP) && n) {
-            if (start)
-                break;
-            n = 0;
-        }
-        if (n < 64)
-            list[n++] = s;
-        if (s == c)
-            start = s;
-    }
-    (void)end;
-    for (i = 0; i < n; i++)
-        if (list[i] == c)
-            at = i;
-    for (i = 1; i <= n; i++) {
-        res = list[(at + (prev ? n - i : i)) % n];
-        if (IsWindowVisible(res) && IsWindowEnabled(res))
-            return res;
-    }
+    /* the items between WS_GROUP marks around c, cycling (walked in
+       place: a list of 64 cut longer groups; USER audit, M5) */
+    HWND first, s, p;
+    if (!c || GetParent(c) != dlg)
+        return c;
+    for (first = c; !group_mark(first) && (p = GetWindow(first, GW_HWNDPREV)) != 0; first = p)
+        ;
+    for (s = prev ? group_prev(c, first) : group_next(c, first); s && s != c;
+         s = prev ? group_prev(s, first) : group_next(s, first))
+        if (IsWindowVisible(s) && IsWindowEnabled(s))
+            return s;
     return c;
 }
 
@@ -909,6 +921,20 @@ static HWND mnemonic_item(HWND dlg, char ch)
     return 0;
 }
 
+/* Enter and Esc not the control's own: a multi-line Edit control (or a
+   superclass of one) without ES_WANTRETURN. Any other control that wants
+   all keys has them. */
+extern LRESULT WINAPI __loadds EditWndProc(HWND, UINT, WPARAM, LPARAM);
+static BOOL edit_wants_return(HWND h)
+{
+    PWND w = valid_wnd(h);
+    char cls[16];
+    if (!w || (w->style & (ES_MULTILINE | ES_WANTRETURN)) != ES_MULTILINE)
+        return TRUE;
+    GetClassName(h, cls, sizeof cls);
+    return lstr_cmpi(cls, "Edit") && ((PCLS)w->cls)->lpfnWndProc != (WNDPROC)EditWndProc;
+}
+
 BOOL WINAPI IsDialogMessage(HWND dlg, MSG __far *m)
 {
     UINT code;
@@ -923,6 +949,12 @@ BOOL WINAPI IsDialogMessage(HWND dlg, MSG __far *m)
         return TRUE;
     }
     code = (UINT)send_message(m->hwnd, WM_GETDLGCODE, m->wParam, (LPARAM)m);
+    /* a multi-line edit without ES_WANTRETURN says it wants all keys (3.1,
+       US54) but Enter presses the default button (3.1 SDK, ES_WANTRETURN)
+       and Esc cancels as in any other control (UNVERIFIED on 3.1) */
+    if ((code & DLGC_WANTALLKEYS) && m->message == WM_KEYDOWN &&
+        (m->wParam == VK_RETURN || m->wParam == VK_ESCAPE) && !edit_wants_return(m->hwnd))
+        code &= ~DLGC_WANTALLKEYS;
     if (code & DLGC_WANTMESSAGE) {
         TranslateMessage(m);
         DispatchMessage(m);

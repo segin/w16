@@ -3306,6 +3306,13 @@ $(DOS)/US53.EXE: $(B)/tests/start.o $(B)/tests/us53.o tests/apps/app.lnk
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/us53.map file { $(B)/tests/start.o $(B)/tests/us53.o }
 dos: $(DOS)/US53.EXE
+# US54: USER's answers for the specifications' claims (tests/apps/us54.c)
+$(B)/tests/us54.o: tests/apps/us54ref.h tests/apps/tklog.h
+$(DOS)/US54.EXE: $(B)/tests/start.o $(B)/tests/us54.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/us54.map file { $(B)/tests/start.o $(B)/tests/us54.o }
+dos: $(DOS)/US54.EXE
 # US27: USER's functions given a bad pointer, USER's "__GP" (tests/apps/us27.c,
 # us27s.asm: the TOOLHELP fault callback; us27.rc)
 $(B)/tests/us27.o: tests/apps/us27ref.h tests/apps/tklog.h

@@ -264,9 +264,13 @@ int lstr_cmpi(LPCSTR a, LPCSTR b)
    (after the sign and 0x), and then the 0 flag pads with spaces; a %c
    has none (US29 wsp on 3.1: %.2d of 5 "05", %.3d of -5 "-005", %05.3d
    of 7 "  007", %#.4x of 1Fh "0x001f", %.0d of 0 "0", %.3c "x"; w16
-   ignored it for numbers: USER audit, item 12). Precisions past 64 are
-   taken as 64 (UNVERIFIED what 3.1 does with them). ---- */
-#define WSP_MAXPREC 64
+   ignored it for numbers: USER audit, item 12). The width counts a minus
+   sign but not 0x, which the 0 flag's zeros follow (US54: %#08x of 1Fh
+   "0x0000001f"); precisions are kept however large (US54: %.80s 80
+   characters, %.100d 100; w16 stopped at 64); %c of 0 writes the 0 and
+   goes on (US54: "a%cb" 3); at most 1023 characters are written, the
+   1024th place the end, and 1024 returned (US54). ---- */
+#define WSP_MAX 1024
 /* A bad output buffer: 0. A bad format or argument list: an empty
    string, 0. A %s argument that is bad: an empty string in its place
    (3.1, US27: KERNEL's lstrlen of it gives 0). */
@@ -274,19 +278,23 @@ int WINAPI wvsprintf(LPSTR out, LPCSTR fmt, const void __far *args)
 {
     const BYTE __far *ap = (const BYTE __far *)args;
     LPSTR o = out;
+    WORD n = 0;
+    BOOL full = FALSE;
+#define PUT(c) do { if (n < WSP_MAX - 1) { *o++ = (char)(c); n++; } else full = TRUE; } while (0)
     if (GP_BAD(out))
         return 0;
     if (GP_BAD(fmt) || GP_BAD(args)) {
         *out = 0;
         return 0;
     }
-    while (*fmt) {
-        char buf[WSP_MAXPREC + 16], *b;
+    while (*fmt && !full) {
+        char buf[16], *b;
+        const char *pre = "";
         LPCSTR s;
-        int left = 0, zero = 0, alt = 0, width = 0, prec = -1, lng = 0, len, neg;
+        int left = 0, zero = 0, alt = 0, width = 0, prec = -1, lng = 0, len, neg, zeros, pad, i;
         DWORD v;
         if (*fmt != '%') {
-            *o++ = *fmt++;
+            PUT(*fmt++);
             continue;
         }
         fmt++;
@@ -297,19 +305,21 @@ int WINAPI wvsprintf(LPSTR out, LPCSTR fmt, const void __far *args)
             else break;
         }
         while (*fmt >= '0' && *fmt <= '9')
-            width = width * 10 + *fmt++ - '0';
+            if ((width = width * 10 + *fmt++ - '0') > WSP_MAX)
+                width = WSP_MAX;
         if (*fmt == '.') {
             prec = 0;
             fmt++;
             while (*fmt >= '0' && *fmt <= '9')
-                if ((prec = prec * 10 + *fmt++ - '0') > WSP_MAXPREC)
-                    prec = WSP_MAXPREC;
+                if ((prec = prec * 10 + *fmt++ - '0') > 0x7FFF / 10)
+                    prec = 0x7FFF / 10;
         }
         if (*fmt == 'l' || *fmt == 'L') {
             lng = 1;
             fmt++;
         }
         neg = 0;
+        zeros = 0;
         b = buf + sizeof buf;
         *--b = 0;
         switch (*fmt) {
@@ -335,8 +345,6 @@ int WINAPI wvsprintf(LPSTR out, LPCSTR fmt, const void __far *args)
                 *--b = (char)('0' + v % 10);
                 v /= 10;
             } while (v);
-            while (prec >= 0 && buf + sizeof buf - 1 - b < prec)
-                *--b = '0';
             s = b;
             break;
         case 'x':
@@ -352,12 +360,8 @@ int WINAPI wvsprintf(LPSTR out, LPCSTR fmt, const void __far *args)
                 *--b = (*fmt == 'x' ? "0123456789abcdef" : "0123456789ABCDEF")[v & 15];
                 v >>= 4;
             } while (v);
-            while (prec >= 0 && buf + sizeof buf - 1 - b < prec)
-                *--b = '0';
-            if (alt) {
-                *--b = *fmt;
-                *--b = '0';
-            }
+            if (alt)
+                pre = *fmt == 'x' ? "0x" : "0X";
             s = b;
             break;
         case 'c':
@@ -377,42 +381,43 @@ int WINAPI wvsprintf(LPSTR out, LPCSTR fmt, const void __far *args)
         case 0:
             continue;
         default:
-            *o++ = *fmt++;
+            PUT(*fmt++);
             continue;
         }
         fmt++;
-        len = lstr_len(s);
-        if (prec >= 0 && *(fmt - 1) == 's' && len > prec)
-            len = prec;
-        if (prec >= 0 && *(fmt - 1) != 's' && *(fmt - 1) != 'c')
+        if (*(fmt - 1) == 'c')
+            len = 1;
+        else {
+            len = lstr_len(s);
+            if (prec >= 0 && *(fmt - 1) == 's' && len > prec)
+                len = prec;
+        }
+        if (prec >= 0 && *(fmt - 1) != 's' && *(fmt - 1) != 'c') {
             zero = 0;           /* a number's precision: spaces pad */
-        if (!left) {
-            if (zero && neg) {
-                *o++ = '-';
-                neg = 0;
-                width--;
-            }
-            while (width > len + neg) {
-                *o++ = zero ? '0' : ' ';
-                width--;
-            }
+            if (prec > len)
+                zeros = prec - len;
         }
-        if (neg) {
-            *o++ = '-';
-            width--;
-        }
-        {
-            int i;
-            for (i = 0; i < len; i++)
-                *o++ = s[i];
-        }
-        while (left && width > len) {
-            *o++ = ' ';
-            width--;
-        }
+        if (neg)
+            pre = "-";
+        pad = width - len - zeros - neg;
+        if (!left && !zero)
+            for (; pad > 0; pad--)
+                PUT(' ');
+        for (i = 0; pre[i]; i++)
+            PUT(pre[i]);
+        if (!left && zero)
+            for (; pad > 0; pad--)
+                PUT('0');
+        for (; zeros > 0; zeros--)
+            PUT('0');
+        for (i = 0; i < len; i++)
+            PUT(s[i]);
+        for (; left && pad > 0; pad--)
+            PUT(' ');
     }
+#undef PUT
     *o = 0;
-    return (int)(o - out);
+    return full ? WSP_MAX : (int)n;
 }
 
 int __far __cdecl wsprintf(LPSTR out, LPCSTR fmt, ...)

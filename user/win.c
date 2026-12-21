@@ -1244,11 +1244,21 @@ LONG WINAPI SetWindowLong(HWND h, int i, LONG v)
     case GWL_WNDPROC: old = (LONG)w->lpfnWndProc; w->lpfnWndProc = (WNDPROC)v; return old;
     case GWL_STYLE:
         old = w->style;
+        /* a top-level window keeps WS_CLIPSIBLINGS (3.1, US54) */
+        if (w->hwndParent == hwndDesktop)
+            v |= WS_CLIPSIBLINGS;
         w->style = v;
         if ((old ^ v) & (WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | WS_MINIMIZE))
             invalidate_dce_cache();
         return old;
-    case GWL_EXSTYLE: old = w->exstyle; w->exstyle = v; return old;
+    case GWL_EXSTYLE:
+        old = w->exstyle;
+        /* WS_EX_TOPMOST is SetWindowPos's: kept as it was unless the new
+           value's high word is set (3.1, US54) */
+        if (!HIWORD(v))
+            v = (v & ~WS_EX_TOPMOST) | (old & WS_EX_TOPMOST);
+        w->exstyle = v;
+        return old;
     }
     p = extra_field(w, i, 4);
     if (!p)

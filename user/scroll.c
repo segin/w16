@@ -1005,6 +1005,23 @@ LRESULT WINAPI __loadds ScrollBarWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         break;
     case WM_GETDLGCODE:
         return DLGC_WANTARROWS;
+    /* the control's own messages, WM_USER + 0 to 4 (3.1, US54): SBM_SETPOS
+       (wParam the position, lParam's low word redraw: the old position),
+       SBM_GETPOS, SBM_SETRANGE (wParam redraw, lParam MAKELONG(min, max):
+       0), SBM_GETRANGE (MAKELONG(min, max)), SBM_ENABLE_ARROWS (wParam
+       ESB_*: 1) */
+    case WM_USER + 0:
+        return SetScrollPos(h, SB_CTL, (int)wp, LOWORD(lp));
+    case WM_USER + 1:
+        return GetScrollPos(h, SB_CTL);
+    case WM_USER + 2:
+        SetScrollRange(h, SB_CTL, (int)LOWORD(lp), (int)HIWORD(lp), wp);
+        return 0;
+    case WM_USER + 3:
+        return MAKELONG(s->min, s->max);
+    case WM_USER + 4:
+        EnableScrollBar(h, SB_CTL, wp);
+        return 1;
     case WM_KEYDOWN: {
         UINT code;
         switch (wp) {

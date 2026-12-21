@@ -50,6 +50,8 @@ typedef struct CB {
     RECT button;
     WORD od;                    /* CBS_OWNERDRAWFIXED/VARIABLE */
     WORD sizing;                /* the box resizing itself */
+    WORD quiet;                 /* the edit's text set by the box: no
+                                   CBN_EDITCHANGE (3.1, US54: CB_SETCURSEL) */
 } CB;
 typedef CB __near *PCB;
 
@@ -182,12 +184,55 @@ static void item_free(LPSTR p)
     GlobalFree(g);
 }
 
+extern HWND edit_kill_to;       /* edit.c */
+
+/* a window that is the box, its edit or its list (or inside one) */
+static BOOL inside(HWND h, PCB c, HWND w)
+{
+    return w == h || w == c->edit || w == c->list || IsChild(h, w) ||
+           (c->list && IsChild(c->list, w));
+}
+
+static void show_list(HWND h, PCB c, BOOL show);
+
+/* the focus has left the box and its edit */
+static void focus_gone(HWND h, PCB c)
+{
+    if (!c->focus)
+        return;
+    c->focus = 0;
+    show_list(h, c, FALSE);
+    InvalidateRect(h, NULL, FALSE);
+    notify(h, CBN_KILLFOCUS);
+}
+
+/* edit.c: a key in a CBS_DROPDOWN's or CBS_SIMPLE's edit that is the box's:
+   Up, Down, Page Up, Page Down, F4, Alt+Up and Alt+Down (3.1 SDK; US54);
+   TRUE when the box took it */
+BOOL combo_key(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    char cls[16];
+    if (!h || !valid_wnd(h))
+        return FALSE;
+    GetClassName(h, cls, sizeof cls);
+    if (lstr_cmpi(cls, "ComboBox"))
+        return FALSE;
+    if (msg == WM_SYSKEYDOWN ? (wp != VK_UP && wp != VK_DOWN)
+                             : (wp != VK_UP && wp != VK_DOWN && wp != VK_PRIOR && wp != VK_NEXT &&
+                                wp != VK_F4))
+        return FALSE;
+    send_message(h, WM_KEYDOWN, wp, lp);
+    return TRUE;
+}
+
 static void sel_to_edit(HWND h, PCB c)
 {
     int i = (int)send_message(c->list, LB_GETCURSEL, 0, 0);
     LPSTR t = item_text(c, i);
     if (c->edit) {
+        c->quiet++;
         SetWindowText(c->edit, t ? t : "");
+        c->quiet--;
         send_message(c->edit, EM_SETSEL, 0, MAKELONG(0, -1));
     }
     item_free(t);
@@ -450,18 +495,26 @@ LRESULT WINAPI __loadds ComboBoxWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_GETFONT:
         return (LONG)(WORD)c->font;
+    /* The focus in the box or its edit is one stay for the parent:
+       CBN_SETFOCUS when it comes, CBN_KILLFOCUS when it leaves both, never
+       for the move between them (3.1, US54: SetFocus of a CBS_DROPDOWN
+       box, CBN_SETFOCUS alone; of another window after, CBN_KILLFOCUS;
+       w16 sent CBN_KILLFOCUS, CBN_SETFOCUS, then nothing: USER audit,
+       H23) */
     case WM_SETFOCUS:
+        if (!c->focus) {
+            c->focus = 1;
+            InvalidateRect(h, NULL, FALSE);
+            notify(h, CBN_SETFOCUS);
+            if (!valid_wnd(h) || cb_of(h) != c)
+                return 0;
+        }
         if (c->edit)
             SetFocus(c->edit);
-        c->focus = 1;
-        InvalidateRect(h, NULL, FALSE);
-        notify(h, CBN_SETFOCUS);
         return 0;
     case WM_KILLFOCUS:
-        c->focus = 0;
-        show_list(h, c, FALSE);
-        InvalidateRect(h, NULL, FALSE);
-        notify(h, CBN_KILLFOCUS);
+        if (!wp || !inside(h, c, (HWND)wp))
+            focus_gone(h, c);
         return 0;
     case WM_GETDLGCODE:
         return DLGC_WANTARROWS | DLGC_WANTCHARS;
@@ -492,6 +545,12 @@ LRESULT WINAPI __loadds ComboBoxWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             show_list(h, c, TRUE);
         }
         return 0;
+    case WM_SYSKEYDOWN:
+        /* Alt+Down or Alt+Up: the list opened or closed (3.1 SDK) */
+        if (wp != VK_DOWN && wp != VK_UP)
+            break;
+        show_list(h, c, !c->dropped);
+        return 0;
     case WM_KEYDOWN:
         if (wp == VK_F4 || ((wp == VK_DOWN || wp == VK_UP) && (GetKeyState(VK_MENU) & 0x8000))) {
             show_list(h, c, !c->dropped);
@@ -501,12 +560,12 @@ LRESULT WINAPI __loadds ComboBoxWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             show_list(h, c, FALSE);
             return 0;
         }
+        /* the list moves and tells the box (LBN_SELCHANGE, WM_COMMAND
+           below), which tells the parent once (3.1, US54; w16 told it a
+           second time here: USER audit, H23) */
         if (wp == VK_UP || wp == VK_DOWN || wp == VK_HOME || wp == VK_END ||
-            wp == VK_PRIOR || wp == VK_NEXT) {
+            wp == VK_PRIOR || wp == VK_NEXT)
             send_message(c->list, WM_KEYDOWN, wp, lp);
-            sel_to_edit(h, c);
-            notify(h, CBN_SELCHANGE);
-        }
         return 0;
     case WM_CHAR:
         if (c->edit)
@@ -520,8 +579,19 @@ LRESULT WINAPI __loadds ComboBoxWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             notify(h, CBN_SELCHANGE);
         } else if (LOWORD((DWORD)lp) == (WORD)c->list && HIWORD(lp) == LBN_DBLCLK)
             notify(h, CBN_DBLCLK);
-        else if (c->edit && LOWORD((DWORD)lp) == (WORD)c->edit && HIWORD(lp) == EN_CHANGE)
-            notify(h, CBN_EDITCHANGE);
+        else if (c->edit && LOWORD((DWORD)lp) == (WORD)c->edit && HIWORD(lp) == EN_CHANGE) {
+            if (!c->quiet)
+                notify(h, CBN_EDITCHANGE);
+        } else if (c->edit && LOWORD((DWORD)lp) == (WORD)c->edit && HIWORD(lp) == EN_SETFOCUS) {
+            if (!c->focus) {
+                c->focus = 1;
+                InvalidateRect(h, NULL, FALSE);
+                notify(h, CBN_SETFOCUS);
+            }
+        } else if (c->edit && LOWORD((DWORD)lp) == (WORD)c->edit && HIWORD(lp) == EN_KILLFOCUS) {
+            if (!edit_kill_to || !inside(h, c, edit_kill_to))
+                focus_gone(h, c);
+        }
         return 0;
     case WM_SETTEXT:
     case WM_GETTEXT:

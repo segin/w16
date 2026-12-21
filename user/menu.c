@@ -347,9 +347,18 @@ static BOOL item_text(UINT flags, LPCSTR data, WORD *text)
 
 static void store_item(LPMITEM it, UINT flags, UINT id, LPCSTR data, WORD text)
 {
-    it->flags = flags & ~(MF_BYPOSITION | MF_CHANGE | MF_APPEND | MF_DELETE | MF_REMOVE | MF_INSERT);
+    /* (not MF_APPEND: 0100h is MF_OWNERDRAW too, and ChangeMenu takes its
+       MF_APPEND off itself; owner-drawn items lost their flag) */
+    it->flags = flags & ~(MF_BYPOSITION | MF_CHANGE | MF_DELETE | MF_REMOVE | MF_INSERT);
+    /* a separator stays one with 0100h on too (Win32s's MF_APPEND: 7-Zip's
+       File menu, 410 high on 3.1, was 9 taller with them owner-drawn) */
+    if (flags & MF_SEPARATOR)
+        it->flags &= ~MF_OWNERDRAW;
     it->id = id;
     it->text = text;
+    /* an owner-drawn item's data: all 32 bits (the 3.1 SDK's itemData) */
+    it->unused[0] = (flags & MF_OWNERDRAW) ? HIWORD((DWORD)data) : 0;
+    it->unused[3] = 0;          /* (measured again: od_measure) */
     /* a separator is also disabled (probe US18: 3.1's GetMenuState gives
        0802h for one made by AppendMenu, InsertMenu or a template) */
     if ((flags & MF_SEPARATOR) || (!data && !(flags & (MF_BITMAP | MF_OWNERDRAW | MF_POPUP))))
@@ -463,8 +472,15 @@ BOOL WINAPI ModifyMenu(HMENU h, UINT what, UINT flags, UINT id, LPCSTR data)
         return FALSE;
     }
     it = find_it(h, what, flags);       /* again: the string may have moved things */
-    free_item(it);
-    store_item(it, flags, id, data, text);
+    {
+        /* a popup replaced by something else is destroyed (3.1 SDK,
+           ModifyMenu; it was left: USER audit, H15) */
+        UINT oflags = it->flags, oid = it->id;
+        free_item(it);
+        store_item(it, flags, id, data, text);
+        if ((oflags & MF_POPUP) && (!(flags & MF_POPUP) || id != oid))
+            DestroyMenu((HMENU)oid);
+    }
     return TRUE;
 }
 
@@ -653,8 +669,16 @@ static const BYTE __far *load_items(HMENU h, const BYTE __far *p, DWORD *left)
             return NULL;
         p++, (*left)--;
         if (flags & MF_POPUP) {
-            HMENU sub = CreatePopupMenu();
+            /* (no deeper than 64: a made-up template nested its popups
+               until the stack ran out; USER audit, H15) */
+            static int depth;
+            HMENU sub;
+            if (depth >= 64)
+                return NULL;
+            sub = CreatePopupMenu();
+            depth++;
             p = load_items(sub, p, left);
+            depth--;
             if (!p) {
                 DestroyMenu(sub);
                 return NULL;
@@ -940,12 +964,102 @@ static int bitmap_width(HBITMAP b)
     return b && GetObject(b, sizeof bm, (LPSTR)&bm) ? bm.bmWidth : 0;
 }
 
+/* ---- owner-drawn items (MF_OWNERDRAW; 3.1 SDK): measured by
+   WM_MEASUREITEM and drawn by WM_DRAWITEM, CtlType ODT_MENU, itemID the
+   command, itemData the 32 bits given, hwndItem the menu, sent to the
+   window whose menu it is (the bar's window; the tracking window for a
+   popup: od_owner, set when either is laid out or opened). Drawing is the
+   owner's: nothing is drawn under it first (UNVERIFIED on 3.1). ---- */
+static HWND od_owner;
+static BOOL od_select;          /* a highlight change: ODA_SELECT */
+
+/* the menu whose items m holds (for hwndItem) */
+static HMENU menu_of(LPMENU m)
+{
+    return (HMENU)FP_OFF(m);
+}
+#define ITEMDATA(it) MAKELONG((it)->text, (it)->unused[0])
+
+/* measured once while the item stays as it is (3.1, US54: one
+   WM_MEASUREITEM for each item of a popup tracked and of a bar shown;
+   unused[1], [2] the size, [3] 1 once measured; store_item clears it) */
+static void od_measure(LPMITEM it, int *w, int *h)
+{
+    MEASUREITEMSTRUCT mis;
+    if (it->unused[3]) {
+        *w = it->unused[1];
+        *h = it->unused[2];
+        return;
+    }
+    mis.CtlType = ODT_MENU;
+    mis.CtlID = 0;
+    mis.itemID = it->id;
+    mis.itemWidth = 0;
+    mis.itemHeight = cySysChar;     /* (3.1, US54: 16 given on VGA) */
+    mis.itemData = ITEMDATA(it);
+    if (od_owner && valid_wnd(od_owner))
+        send_message(od_owner, WM_MEASUREITEM, 0, (LPARAM)(MEASUREITEMSTRUCT __far *)&mis);
+    *w = mis.itemWidth;
+    *h = mis.itemHeight;
+}
+
+/* the same, the size kept in the item at index i of m (the owner may change
+   the menu, and the heap move, while it answers) */
+static void od_measure_at(LPMENU m, UINT i, int *w, int *h)
+{
+    HMENU hm = menu_of(m);
+    od_measure(item_at(m, i), w, h);
+    m = valid_menu(hm);
+    if (m && i < m->count && (item_at(m, i)->flags & MF_OWNERDRAW)) {
+        LPMITEM it = item_at(m, i);
+        it->unused[1] = *w;
+        it->unused[2] = *h;
+        it->unused[3] = 1;
+    }
+}
+
+static void od_draw(HDC hdc, HMENU hm, LPMITEM it, const RECT *r, BOOL hil)
+{
+    DRAWITEMSTRUCT dis;
+    if (!od_owner || !valid_wnd(od_owner))
+        return;
+    dis.CtlType = ODT_MENU;
+    dis.CtlID = 0;
+    dis.itemID = it->id;
+    dis.itemAction = od_select ? ODA_SELECT : ODA_DRAWENTIRE;
+    dis.itemState = (hil ? ODS_SELECTED : 0) | ((it->flags & MF_GRAYED) ? ODS_GRAYED : 0) |
+                    ((it->flags & MF_DISABLED) ? ODS_DISABLED : 0) |
+                    ((it->flags & MF_CHECKED) ? ODS_CHECKED : 0);
+    dis.hwndItem = (HWND)hm;
+    dis.hDC = hdc;
+    dis.rcItem = *r;
+    dis.itemData = ITEMDATA(it);
+    send_message(od_owner, WM_DRAWITEM, 0, (LPARAM)(DRAWITEMSTRUCT __far *)&dis);
+}
+
 static int layout_bar(LPMENU m, int width, BOOL align)
 {
     HDC hdc = hdcScreen;
     HFONT old = SelectObject(hdc, GetStockObject(SYSTEM_FONT));
     int x = 0, y = 0, h = sysmet[SM_CYMENU];
     UINT i, help = m->count;
+    /* owner-drawn items measured first: the bar's rows as high as the
+       highest (3.1, US54: an item 20 high in a bar of 18), the width kept
+       in the item's rectangle meanwhile */
+    for (i = 0; i < m->count; i++) {
+        LPMITEM it = item_at(m, i);
+        if (it->flags & MF_OWNERDRAW) {
+            int ow, oh;
+            HMENU hm = menu_of(m);
+            od_measure_at(m, i, &ow, &oh);
+            if ((m = valid_menu(hm)) == 0 || i >= m->count)
+                break;
+            it = item_at(m, i);
+            it->rc.left = ow;
+            if (oh > h)
+                h = oh;
+        }
+    }
     for (i = 0; i < m->count; i++) {
         LPMITEM it = item_at(m, i);
         /* the text's width plus a system-font cell (8 pixels) on each side
@@ -958,7 +1072,12 @@ static int layout_bar(LPMENU m, int width, BOOL align)
                child's system-menu bitmap, 19 wide, then File at 19;
                UNVERIFIED for a bitmap taller than the bar) */
             w = bitmap_width((HBITMAP)it->text);
-        else if (align)
+        else if (it->flags & MF_OWNERDRAW) {
+            /* its width with the margins of a text, the row as high as it
+               if higher (3.1, US54: 50 wide, 20 high, at 44,23-110,43 of
+               the window) */
+            w = it->rc.left + 2 * cc;
+        } else if (align)
             /* CS_BYTEALIGNCLIENT: the width to the nearest 8 pixels
                (Program Manager on 3.1, its items highlighted: File 40,
                Options 64, Window 72, Help 48 for texts of 24, 50, 52, 30;
@@ -1009,6 +1128,7 @@ int menu_bar_height(PWND w, int width)
     LPMENU m = valid_menu((HMENU)w->hMenu);
     if (!m)
         return 0;
+    od_owner = HW(w);
     return layout_bar(m, width, (((PCLS)w->cls)->style & CS_BYTEALIGNCLIENT) != 0) +
            sysmet[SM_CYBORDER];
 }
@@ -1122,11 +1242,15 @@ static void draw_item_text(HDC hdc, LPMITEM it, int x, int y, int rightx, int ta
     }
 }
 
-static void draw_bar_item(HDC hdc, LPMITEM it, int ox, int oy)
+static void draw_bar_item(HDC hdc, LPMENU m, LPMITEM it, int ox, int oy)
 {
     BOOL hil = (it->flags & MF_HILITE) != 0;
     RECT r = it->rc;
     OffsetRect(&r, ox, oy);
+    if (it->flags & MF_OWNERDRAW) {
+        od_draw(hdc, menu_of(m), it, &r, hil);
+        return;
+    }
     if (it->flags & MF_BITMAP) {
         /* a bitmap, inverted when selected; the restore button of a
            maximised MDI child is drawn pushed instead (OBM_RESTORED)
@@ -1175,13 +1299,14 @@ void menu_draw_bar(HDC hdc, PWND w, int x, int y, int width)
     RECT r;
     if (!m)
         return;
+    od_owner = HW(w);
     layout_bar(m, width, (((PCLS)w->cls)->style & CS_BYTEALIGNCLIENT) != 0);
     m->hwnd = HW(w);
     old = SelectObject(hdc, GetStockObject(SYSTEM_FONT));
     SetRect(&r, x, y, x + width, y + m->cy);
     FillRect(hdc, &r, sysbrush[COLOR_MENU]);
     for (i = 0; i < m->count; i++)
-        draw_bar_item(hdc, item_at(m, i), x, y);
+        draw_bar_item(hdc, m, item_at(m, i), x, y);
     /* the black line under the bar */
     {
         HBRUSH ob = SelectObject(hdc, sysbrush[COLOR_WINDOWFRAME]);
@@ -1221,7 +1346,7 @@ static void layout_popup(LPMENU m)
 {
     HDC hdc = hdcScreen;
     HFONT old = SelectObject(hdc, GetStockObject(SYSTEM_FONT));
-    int y = 0, wmax = 0, tabmax = 0;
+    int y = 0, wmax = 0, tabmax = 0, odmax = 0;
     UINT i;
     for (i = 0; i < m->count; i++) {
         LPMITEM it = item_at(m, i);
@@ -1236,6 +1361,15 @@ static void layout_popup(LPMENU m)
                item; with "Two" (26), 15; "Long submenu name" (136) with
                "Xx", 16; US51's, 4 wider than its widest plain "Three") */
             int w = item_text_width(hdc, it) + ((it->flags & MF_POPUP) ? 16 : 0);
+            if (it->flags & MF_OWNERDRAW) {
+                /* the popup 16 wider than it, no text margins (3.1, US54:
+                   50 wide, the items 1-65 of a popup 66 wide) */
+                od_measure_at(m, i, &w, &h);
+                it = item_at(m, i);
+                if (w + 16 > odmax)
+                    odmax = w + 16;
+                w = 0;
+            }
             if (w > wmax)
                 wmax = w;
             if (*tab) {
@@ -1248,6 +1382,8 @@ static void layout_popup(LPMENU m)
         y += h;
     }
     m->cx = POP_LEFT + wmax + (tabmax ? POP_GAP + tabmax : 0) + POP_RIGHT + 2;
+    if (odmax > m->cx)
+        m->cx = odmax;
     m->cy = y + 2;
     m->tabx = POP_LEFT + wmax + POP_GAP;
     for (i = 0; i < m->count; i++) {
@@ -1273,18 +1409,31 @@ static void draw_popup_item(HDC hdc, LPMENU m, LPMITEM it, BOOL hil)
         SelectObject(hdc, ob);
         return;
     }
+    if (it->flags & MF_OWNERDRAW) {
+        od_draw(hdc, menu_of(m), it, &r, hil);
+        return;
+    }
     FillRect(hdc, &r, sysbrush[hil ? COLOR_HIGHLIGHT : COLOR_MENU]);
     SetBkMode(hdc, TRANSPARENT);
     SetTextColor(hdc, syscolor[(it->flags & MF_GRAYED) ? COLOR_GRAYTEXT :
                                hil ? COLOR_HIGHLIGHTTEXT : COLOR_MENUTEXT]);
-    if (it->flags & MF_CHECKED) {
-        if (!bmCheck)
-            bmCheck = LoadBitmap(0, MAKEINTRESOURCE(OBM_CHECK));
-        {
-            HBITMAP old = SelectObject(hdcMem, bmCheck);
+    /* the check mark: SetMenuItemBitmaps' for the item's state, else
+       OBM_CHECK when checked (3.1 SDK), centred in the item's height at
+       its left */
+    {
+        HBITMAP cb = (it->flags & MF_CHECKED) ? (HBITMAP)it->hbmCheck : (HBITMAP)it->hbmUncheck;
+        BITMAP bm;
+        if (!cb && (it->flags & MF_CHECKED)) {
+            if (!bmCheck)
+                bmCheck = LoadBitmap(0, MAKEINTRESOURCE(OBM_CHECK));
+            cb = bmCheck;
+        }
+        if (cb && GetObject(cb, sizeof bm, (LPSTR)&bm)) {
+            HBITMAP old = SelectObject(hdcMem, cb);
             COLORREF tc = SetTextColor(hdc, syscolor[hil ? COLOR_HIGHLIGHTTEXT : COLOR_MENUTEXT]);
             COLORREF bc = SetBkColor(hdc, syscolor[hil ? COLOR_HIGHLIGHT : COLOR_MENU]);
-            BitBlt(hdc, r.left, r.top + (r.bottom - r.top - 14) / 2, 14, 14, hdcMem, 0, 0, SRCCOPY);
+            int cx = cb == bmCheck ? 14 : bm.bmWidth, cy = cb == bmCheck ? 14 : bm.bmHeight;
+            BitBlt(hdc, r.left, r.top + (r.bottom - r.top - cy) / 2, cx, cy, hdcMem, 0, 0, SRCCOPY);
             SetTextColor(hdc, tc);
             SetBkColor(hdc, bc);
             SelectObject(hdcMem, old);
@@ -1455,8 +1604,14 @@ static void set_sysinv(MLOOP *l, BOOL on)
     }
 }
 
+static void select_popup_item(MLOOP *l, int sel);
+
 static void close_level(MLOOP *l)
 {
+    /* its item unselected first (3.1, US54: ODA_SELECT without
+       ODS_SELECTED for the selected owner-drawn item as Esc closed it) */
+    if (l->hwndPopup && l->sel >= 0)
+        select_popup_item(l, -1);
     if (l->hwndPopup) {
         DestroyWindow(l->hwndPopup);
         l->hwndPopup = 0;
@@ -1494,6 +1649,7 @@ static void select_popup_item(MLOOP *l, int sel)
         return;
     hdc = GetDC(l->hwndPopup);
     old = SelectObject(hdc, GetStockObject(SYSTEM_FONT));
+    od_select = TRUE;
     if (l->sel >= 0 && (UINT)l->sel < m->count) {
         item_at(m, l->sel)->flags &= ~MF_HILITE;
         draw_popup_item(hdc, m, item_at(m, l->sel), FALSE);
@@ -1507,6 +1663,7 @@ static void select_popup_item(MLOOP *l, int sel)
             send_message(l->owner, WM_MENUSELECT, (it->flags & MF_POPUP) ? (UINT)it->id : it->id,
                          MAKELONG(it->flags | (l->mouse ? MF_MOUSESELECT : 0), l->popup));
     }
+    od_select = FALSE;
     SelectObject(hdc, old);
     ReleaseDC(l->hwndPopup, hdc);
 }
@@ -1522,6 +1679,7 @@ static void open_popup(MLOOP *l, HMENU popup, int x, int y)
                             : MAKELONG(l->barsel, l->sysmenu));
     if ((m = valid_menu(popup)) == 0)  /* (again: the owner may have changed it) */
         return;
+    od_owner = l->owner;
     layout_popup(m);
     /* an icon's system menu (a click on it, Alt+Space or Alt+-): above
        the icon, its last line (the popup's shadow row) on the icon's
@@ -1549,9 +1707,11 @@ static void open_popup(MLOOP *l, HMENU popup, int x, int y)
                                  l->owner, 0, hInstUser, NULL);
     if (l->hwndPopup) {
         SetWindowWord(l->hwndPopup, 0, (WORD)popup);
+        /* painted by its WM_PAINT, after what is already posted (3.1,
+           US54: an owner-drawn popup closed by a posted Esc had no
+           ODA_DRAWENTIRE) */
         set_window_pos(l->hwndPopup, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE |
                        SWP_SHOWWINDOW | SWP_NOACTIVATE);
-        UpdateWindow(l->hwndPopup);
     }
 }
 
@@ -1581,6 +1741,7 @@ static BOOL open_sub(MLOOP *l)
        edge at 108) */
     x = pr.right - 1 - 8;
     y = pr.top + it->rc.top - 1;
+    od_owner = l->owner;
     layout_popup(sm);
     if (x + sm->cx > sysmet[SM_CXSCREEN])
         x = pr.left - sm->cx;
@@ -1635,9 +1796,11 @@ static void select_bar(MLOOP *l, int i, BOOL open)
         HFONT old = SelectObject(hdc, GetStockObject(SYSTEM_FONT));
         int ox = w->rcClient.left - w->rcWindow.left;
         int oy = w->rcClient.top - w->rcWindow.top - m->cy - sysmet[SM_CYBORDER];
+        od_owner = l->owner;
+        od_select = TRUE;
         if (l->barsel >= 0 && (UINT)l->barsel < m->count) {
             item_at(m, l->barsel)->flags &= ~MF_HILITE;
-            draw_bar_item(hdc, item_at(m, l->barsel), ox, oy);
+            draw_bar_item(hdc, m, item_at(m, l->barsel), ox, oy);
         }
         l->barsel = i;
         /* (an empty bar has no item 0: its MF_HILITE went into the menu
@@ -1645,10 +1808,12 @@ static void select_bar(MLOOP *l, int i, BOOL open)
         if (i >= 0 && (UINT)i < m->count) {
             LPMITEM it = item_at(m, i);
             it->flags |= MF_HILITE;
-            draw_bar_item(hdc, it, ox, oy);
+            draw_bar_item(hdc, m, it, ox, oy);
+            od_select = FALSE;
             send_message(l->owner, WM_MENUSELECT, (it->flags & MF_POPUP) ? (UINT)it->id : it->id,
                          MAKELONG(it->flags | (l->mouse ? MF_MOUSESELECT : 0), l->bar));
         }
+        od_select = FALSE;
         SelectObject(hdc, old);
     }
     release_dc(l->owner, hdc);
@@ -2218,6 +2383,7 @@ BOOL WINAPI TrackPopupMenu(HMENU hm, UINT flags, int x, int y, int r, HWND h, co
     l.barsel = -1;
     l.rbutton = (flags & TPM_RIGHTBUTTON) != 0;
     l.mouse = GetKeyState(VK_LBUTTON) < 0 || GetKeyState(VK_RBUTTON) < 0;
+    od_owner = h;
     layout_popup(m);
     if (flags & TPM_CENTERALIGN)
         x -= m->cx / 2;

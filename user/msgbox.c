@@ -175,6 +175,40 @@ int WINAPI MessageBox(HWND owner, LPCSTR text, LPCSTR caption, UINT type)
     case MB_ICONEXCLAMATION: iconid = IDI_EXCLAMATION; break;
     case MB_ICONASTERISK: iconid = IDI_ASTERISK; break;
     }
+    /* MB_TASKMODAL without an owner: the task's top-level windows that
+       are enabled disabled while the box is up (3.1 SDK; w16 ignored it:
+       USER audit, H18) */
+    if ((type & MB_TASKMODAL) && !owner) {
+        HQUEUE hq = cur_hq();
+        HWND t;
+        WORD k = 0, i;
+        HGLOBAL g;
+        HWND __far *l = 0;
+        int r;
+        for (t = PW(hwndDesktop)->hwndChild; t; t = PW(t)->hwndNext)
+            if (PW(t)->hq == hq && !(PW(t)->style & WS_DISABLED))
+                k++;
+        g = k ? GlobalAlloc(GMEM_MOVEABLE, k * sizeof(HWND)) : 0;
+        if (g && (l = (HWND __far *)GlobalLock(g)) != 0) {
+            i = 0;
+            for (t = PW(hwndDesktop)->hwndChild; t && i < k; t = PW(t)->hwndNext)
+                if (PW(t)->hq == hq && !(PW(t)->style & WS_DISABLED))
+                    l[i++] = t;
+            k = i;
+            for (i = 0; i < k; i++)
+                EnableWindow(l[i], FALSE);
+        } else
+            k = 0;
+        r = box(owner, text, caption, iconid, names, sets[set], n, def, (type & MB_SYSTEMMODAL) != 0);
+        for (i = 0; i < k; i++)
+            if (valid_wnd(l[i]))
+                EnableWindow(l[i], TRUE);
+        if (g) {
+            GlobalUnlock(g);
+            GlobalFree(g);
+        }
+        return r;
+    }
     return box(owner, text, caption, iconid, names, sets[set], n, def,
                (type & MB_SYSTEMMODAL) != 0);
 }

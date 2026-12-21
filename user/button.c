@@ -504,10 +504,26 @@ LRESULT WINAPI __loadds ButtonWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case BM_GETCHECK:
         return s & ST_CHECK;
-    case BM_SETCHECK:
-        set_state(h, (BYTE)((s & ~ST_CHECK) | (wp & ST_CHECK)));
-        if ((wp & ST_CHECK) != (s & ST_CHECK))
+    case BM_SETCHECK: {
+        /* any non-zero value checks; 2 and up make a 3-state box
+           indeterminate; push buttons and group boxes keep no check (3.1,
+           US54) */
+        UINT t = btype(h);
+        BYTE v;
+        if (t == BS_PUSHBUTTON || t == BS_DEFPUSHBUTTON || t == BS_GROUPBOX)
+            return 0;
+        v = (BYTE)(!wp ? 0 : wp >= 2 && (t == BS_3STATE || t == BS_AUTO3STATE) ? 2 : 1);
+        set_state(h, (BYTE)((s & ~ST_CHECK) | v));
+        if (v != (s & ST_CHECK))
             redraw(h);
+        return 0;
+    }
+    case 0x0463:
+        /* a click: WM_LBUTTONDOWN and WM_LBUTTONUP at 0,0 (3.1, US54: the
+           parent has BN_CLICKED before SendMessage returns) */
+        send_message(h, WM_LBUTTONDOWN, 0, 0);
+        if (valid_wnd(h))
+            send_message(h, WM_LBUTTONUP, 0, 0);
         return 0;
     case BM_GETSTATE:
         return s;
@@ -557,11 +573,13 @@ LRESULT WINAPI __loadds StaticWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                     ic = LoadIcon(0, cs->lpszName);
             }
             *(WORD __far *)(WND_EXTRA(w) + 2) = (WORD)ic;
-            /* the icon's size whether or not one is named yet (3.1,
-               W32OD: OLEDLG's icon statics, given theirs by STM_SETICON
-               after, 32 x 32 where their units made 32 x 33) */
-            SetWindowPos(h, 0, 0, 0, sysmet[SM_CXICON], sysmet[SM_CYICON],
-                         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            /* the icon's size once it has one: here or by STM_SETICON (3.1,
+               US54: made with "" it keeps its size, 32 x 32 after
+               STM_SETICON; W32OD: OLEDLG's icon statics, given theirs by
+               STM_SETICON, 32 x 32 where their units made 32 x 33) */
+            if (ic)
+                SetWindowPos(h, 0, 0, 0, sysmet[SM_CXICON], sysmet[SM_CYICON],
+                             SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
         return 0;
     case WM_PAINT: {
@@ -610,7 +628,7 @@ LRESULT WINAPI __loadds StaticWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_ERASEBKGND:
-        return 1;
+        return 0;               /* (3.1, US54; WM_PAINT fills it) */
     case WM_SETTEXT: {
         LONG r = DefWindowProc(h, msg, wp, lp);
         InvalidateRect(h, NULL, TRUE);
@@ -629,6 +647,8 @@ LRESULT WINAPI __loadds StaticWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case STM_SETICON: {
         WORD old = *(WORD __far *)(WND_EXTRA(w) + 2);
         *(WORD __far *)(WND_EXTRA(w) + 2) = wp;
+        SetWindowPos(h, 0, 0, 0, sysmet[SM_CXICON], sysmet[SM_CYICON],
+                     SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         InvalidateRect(h, NULL, TRUE);
         return old;
     }

@@ -136,6 +136,19 @@ static void push_event(WORD msg, WORD wp, DWORD lp)
 static BYTE __far alt_switched;       /* Alt+Tab or Alt+Esc since Alt went down */
 BYTE __far switch_ended;              /* and its switching loop has ended (switch.c) */
 
+/* EnableHardwareInput (USER.331): the keyboard's and the mouse's events
+   dropped while it is off; the old state back (3.1, US54: TRUE, TRUE for
+   two calls with TRUE). Journal playback's events still come. */
+static BOOL __far hw_input = TRUE;
+static BOOL __far hw_playback;          /* journal_poll's own call */
+
+BOOL WINAPI U_ENABLEHARDWAREINPUT(BOOL on)
+{
+    BOOL was = hw_input;
+    hw_input = on != 0;
+    return was;
+}
+
 /* KEYBOARD's event procedure: AL = virtual key, AH bit 7 = released,
    BL = scan code, BH bit 0 = extended key (DDK) */
 void __far __pascal __loadds KBD_EVENT(WORD ax, WORD bx, WORD si, WORD di)
@@ -146,6 +159,8 @@ void __far __pascal __loadds KBD_EVENT(WORD ax, WORD bx, WORD si, WORD di)
     BOOL alt = (keystate[VK_MENU] & 0x80) != 0;
     WORD msg;
     (void)si, (void)di;
+    if (!hw_input && !hw_playback)
+        return;
     if (up) {
         lp |= 0xC0000000L;
         keystate[vk] &= ~0x80;
@@ -189,6 +204,8 @@ void __far __pascal __loadds MOUSE_EVENT_C(WORD ax, WORD bx, WORD cx, WORD dx, W
 {
     int x = ptCursor.x, y = ptCursor.y;
     (void)dx, (void)si, (void)di;
+    if (!hw_input)
+        return;
     if (ax & 1) {
         if (ax & 0x8000) {
             x = (int)(((DWORD)bx * cxScreen) >> 16);
@@ -314,7 +331,9 @@ void journal_poll(void)
             push_event(ev.message, 0, MAKELONG(x, y));
     } else if (ev.message >= WM_KEYFIRST && ev.message <= WM_KEYLAST) {
         BOOL up = ev.message == WM_KEYUP || ev.message == WM_SYSKEYUP;
+        hw_playback = TRUE;
         KBD_EVENT((ev.paramL & 0xFF) | (up ? 0x8000 : 0), (ev.paramL >> 8) & 0xFF, 0, 0);
+        hw_playback = FALSE;
     }
     call_hook(WH_JOURNALPLAYBACK, HC_SKIP, 0, 0);
 }
@@ -1211,13 +1230,23 @@ BOOL WINAPI TranslateMessage(const MSG __far *m)
     UINT cm;
     if (GP_BAD(m))                      /* a bad MSG: FALSE (3.1, US27) */
         return FALSE;
+    /* the four key messages: TRUE whether a character comes of them or
+       not (3.1, US54: Shift down and up TRUE; WM_CHAR and a mouse
+       message FALSE) */
+    if (m->message == WM_KEYUP || m->message == WM_SYSKEYUP)
+        return TRUE;
     if (m->message != WM_KEYDOWN && m->message != WM_SYSKEYDOWN)
         return FALSE;
     GetKeyboardState(ks);
     n = KB_TOASCII(m->wParam, HIWORD(m->lParam), ks, &ch, 0);
-    if (n <= 0)
-        return FALSE;
-    cm = m->message == WM_KEYDOWN ? WM_CHAR : WM_SYSCHAR;
+    if (!n)
+        return TRUE;
+    /* a dead key: WM_DEADCHAR or WM_SYSDEADCHAR (3.1 SDK) */
+    if (n < 0) {
+        n = -n;
+        cm = m->message == WM_KEYDOWN ? WM_DEADCHAR : WM_SYSDEADCHAR;
+    } else
+        cm = m->message == WM_KEYDOWN ? WM_CHAR : WM_SYSCHAR;
     post_message(cur_hq(), m->hwnd, cm, (BYTE)ch, m->lParam);
     if (n > 1)
         post_message(cur_hq(), m->hwnd, cm, (BYTE)(ch >> 8), m->lParam);

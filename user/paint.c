@@ -296,10 +296,16 @@ static void validate(HWND h, HRGN rgn, const RECT *rc)
     } else
         r = CreateRectRgn(rc->left + w->rcClient.left, rc->top + w->rcClient.top,
                           rc->right + w->rcClient.left, rc->bottom + w->rcClient.top);
-    if (CombineRgn(w->hrgnUpdate, w->hrgnUpdate, r, RGN_DIFF) == NULLREGION) {
+    /* nothing left in the client area: no WM_PAINT, the frame's part only
+       its WM_NCPAINT still to come (3.1, US54: a loop of PeekMessage and
+       ValidateRect(h, NULL) for each WM_PAINT ended; on w16 the new
+       window's frame kept its WM_PAINT coming for ever) */
+    CombineRgn(w->hrgnUpdate, w->hrgnUpdate, r, RGN_DIFF);
+    SetRectRgn(r, w->rcClient.left, w->rcClient.top, w->rcClient.right, w->rcClient.bottom);
+    if (CombineRgn(r, r, w->hrgnUpdate, RGN_AND) == NULLREGION) {
         delete_private(w->hrgnUpdate);
         w->hrgnUpdate = 0;
-        w->flags &= ~(WF_UPDATENC | WF_ERASEBKGND | WF_ERASEFAILED | WF_UPDATEALL);
+        w->flags &= ~(WF_ERASEBKGND | WF_ERASEFAILED | WF_UPDATEALL);
         if (!(w->flags & WF_INTERNALPAINT))
             no_paint(w);
     } else
@@ -686,39 +692,192 @@ BOOL WINAPI RedrawWindow(HWND h, const RECT __far *rc, HRGN rgn, UINT flags)
         PW(h)->flags |= WF_INTERNALPAINT;
         need_paint(PW(h));
     }
-    if (flags & RDW_VALIDATE)
+    if (flags & RDW_VALIDATE) {
+        PWND w;
         validate(h, rgn, rc ? &r : 0);
-    if (flags & (RDW_UPDATENOW | RDW_ERASENOW))
+        /* what is still pending of the frame, the background and an
+           internal paint, dropped as asked (3.1 SDK, RedrawWindow) */
+        if ((w = valid_wnd(h)) != 0) {
+            if (flags & RDW_NOFRAME)
+                w->flags &= ~WF_UPDATENC;
+            if (flags & RDW_NOERASE)
+                w->flags &= ~(WF_ERASEBKGND | WF_ERASEFAILED);
+            if ((flags & RDW_NOINTERNALPAINT) && (w->flags & WF_INTERNALPAINT)) {
+                w->flags &= ~WF_INTERNALPAINT;
+                if (!w->hrgnUpdate)
+                    no_paint(w);
+            }
+        }
+    }
+    /* RDW_UPDATENOW: WM_PAINT too; RDW_ERASENOW alone: the frames and
+       backgrounds only (3.1 SDK; it sent WM_PAINT: USER audit, H12) */
+    if (flags & RDW_UPDATENOW)
         update_window(h, !(flags & RDW_NOCHILDREN));
+    else if (flags & RDW_ERASENOW)
+        sync_paint(h, FALSE);
     return TRUE;
 }
 
-/* move a window's children (and theirs: rectangles are on the screen) */
+/* move a window's children (and theirs: rectangles are on the screen),
+   their update regions with them */
 static void offset_children(PWND w, int dx, int dy)
 {
     HWND c;
     for (c = w->hwndChild; c; c = PW(c)->hwndNext) {
-        OffsetRect(&PW(c)->rcWindow, dx, dy);
-        OffsetRect(&PW(c)->rcClient, dx, dy);
-        offset_children(PW(c), dx, dy);
+        PWND cw = PW(c);
+        OffsetRect(&cw->rcWindow, dx, dy);
+        OffsetRect(&cw->rcClient, dx, dy);
+        if (cw->hrgnUpdate)
+            OffsetRgn(cw->hrgnUpdate, dx, dy);
+        offset_children(cw, dx, dy);
     }
 }
 
 void refresh_dcs(void);
+HWND caret_window(void);
 
-/* ScrollWindow: w16 repaints instead of copying bits (UNVERIFIED: the
-   result on screen equals Windows' when the window paints the same) */
+/*
+ * ScrollWindow and ScrollWindowEx (3.1, US54): the bits of the scroll
+ * rectangle (rc; the client area if NULL) that show move by dx, dy within
+ * the clip rectangle (clip, within the client area; the scroll rectangle
+ * if NULL); the part of the clip rectangle that shows and got no bits
+ * (uncovered, or whose bits came from where the window does not show:
+ * off the screen, under another window) is the invalid part, its type the
+ * result, in hupd and rupd (client coordinates) if given, and added to the
+ * update region with inval (erase: WM_ERASEBKGND too). A window with an
+ * update region in the clip rectangle gets all of the clip rectangle
+ * (US54: 3.1's after InvalidateRect of a small part). The update region in
+ * the scroll rectangle moves with the bits; the children move with kids
+ * (ScrollWindow without rc; ScrollWindowEx's SW_SCROLLCHILDREN), sent no
+ * messages; the caret is hidden meanwhile and moves with the bits it is
+ * in (3.1 SDK).
+ */
+static int scroll_window(HWND h, int dx, int dy, const RECT *rc, const RECT *clip, HRGN hupd,
+                         RECT *rupd, BOOL kids, BOOL inval, BOOL erase)
+{
+    PWND w = valid_wnd(h);
+    RECT sr, cr, box;
+    HRGN vis, moved, inv;
+    HDC hdc;
+    int ox, oy, type;
+    BOOL caret;
+    POINT cp;
+    if (!w)
+        return ERROR;
+    ox = w->rcClient.left;
+    oy = w->rcClient.top;
+    sr = w->rcClient;
+    if (rc) {
+        sr = *rc;
+        OffsetRect(&sr, ox, oy);
+    }
+    if (clip) {
+        cr = *clip;
+        OffsetRect(&cr, ox, oy);
+    } else
+        cr = sr;
+    IntersectRect(&cr, &cr, &w->rcClient);
+    caret = caret_window() == h;
+    if (caret)
+        HideCaret(h);
+    vis = visible_rgn(w, TRUE, (w->style & WS_CLIPCHILDREN) && !kids);
+    SetRectRgn(hrgnTmp1, cr.left, cr.top, cr.right, cr.bottom);
+    CombineRgn(vis, vis, hrgnTmp1, RGN_AND);    /* what shows of the clip rectangle */
+    moved = CreateRectRgnIndirect(&sr);
+    inv = CreateRectRgn(0, 0, 0, 0);
+    if (w->hrgnUpdate && CombineRgn(hrgnTmp1, hrgnTmp1, w->hrgnUpdate, RGN_AND) != NULLREGION) {
+        /* (an update region there: all of it) */
+        SetRectRgn(moved, 0, 0, 0, 0);
+    } else {
+        CombineRgn(moved, moved, vis, RGN_AND);
+        OffsetRgn(moved, dx, dy);
+        CombineRgn(moved, moved, vis, RGN_AND);
+    }
+    if (GetRgnBox(moved, &box) != NULLREGION) {
+        /* the bits, on the screen's DC, clipped to where they land */
+        hdc = get_dc(0, TRUE, 0, 0);
+        if (hdc) {
+            SelectClipRgn(hdc, moved);
+            BitBlt(hdc, box.left, box.top, box.right - box.left, box.bottom - box.top, hdc,
+                   box.left - dx, box.top - dy, SRCCOPY);
+            SelectClipRgn(hdc, 0);
+            release_dc(hwndDesktop, hdc);
+        }
+    }
+    CombineRgn(inv, vis, moved, RGN_DIFF);
+    /* the update region within the scroll rectangle moves */
+    if (w->hrgnUpdate) {
+        HRGN in = CreateRectRgnIndirect(&sr);
+        CombineRgn(in, in, w->hrgnUpdate, RGN_AND);
+        SetRectRgn(hrgnTmp1, sr.left, sr.top, sr.right, sr.bottom);
+        CombineRgn(w->hrgnUpdate, w->hrgnUpdate, hrgnTmp1, RGN_DIFF);
+        OffsetRgn(in, dx, dy);
+        SetRectRgn(hrgnTmp1, cr.left, cr.top, cr.right, cr.bottom);
+        CombineRgn(in, in, hrgnTmp1, RGN_AND);
+        if (CombineRgn(w->hrgnUpdate, w->hrgnUpdate, in, RGN_OR) == NULLREGION &&
+            !(w->flags & WF_UPDATENC))
+            validate_all(w);
+        DeleteObject(in);
+    }
+    if (kids && w->hwndChild) {
+        offset_children(w, dx, dy);
+        refresh_dcs();
+    }
+    if (caret) {
+        GetCaretPos(&cp);
+        if (cp.x + ox >= sr.left && cp.x + ox < sr.right && cp.y + oy >= sr.top && cp.y + oy < sr.bottom)
+            SetCaretPos(cp.x + dx, cp.y + dy);
+    }
+    type = GetRgnBox(inv, &box);
+    if (inval && type != NULLREGION)
+        add_update(w, inv, erase, TRUE);
+    if (hupd) {
+        CombineRgn(hupd, inv, 0, RGN_COPY);
+        OffsetRgn(hupd, -ox, -oy);
+    }
+    if (rupd) {
+        if (type == NULLREGION)
+            SetRectEmpty(&box);
+        else
+            OffsetRect(&box, -ox, -oy);
+        *rupd = box;
+    }
+    DeleteObject(vis);
+    DeleteObject(moved);
+    DeleteObject(inv);
+    if (caret)
+        ShowCaret(h);
+    return type;
+}
+
 /* a bad RECT: nothing (3.1, US27) */
 void WINAPI ScrollWindow(HWND h, int dx, int dy, const RECT __far *rc, const RECT __far *clip)
 {
-    PWND w = valid_wnd(h);
-    if (!w || GP_BAD(rc) || GP_BAD(clip))
+    RECT r, c;
+    if (!valid_wnd(h) || GP_BAD(rc) || GP_BAD(clip))
         return;
-    if (!rc)
-        offset_children(w, dx, dy);
-    (void)clip;
-    InvalidateRect(h, rc, TRUE);
-    refresh_dcs();
+    if ((rc && gp_copy(&r, rc, sizeof r) != sizeof r) || (clip && gp_copy(&c, clip, sizeof c) != sizeof c))
+        return;
+    scroll_window(h, dx, dy, rc ? &r : 0, clip ? &c : 0, 0, 0, !rc, TRUE, TRUE);
+}
+
+/* ScrollWindowEx (USER.319; 3.1 SDK): flags SW_SCROLLCHILDREN (1),
+   SW_INVALIDATE (2), SW_ERASE (4); the invalid part's type, ERROR for a
+   bad window or RECT */
+int WINAPI ScrollWindowEx(HWND h, int dx, int dy, const RECT __far *rc, const RECT __far *clip,
+                          HRGN hupd, RECT __far *rupd, UINT flags)
+{
+    RECT r, c, u;
+    int t;
+    if (!valid_wnd(h) || GP_BAD(rc) || GP_BAD(clip) || GP_BAD(rupd))
+        return ERROR;
+    if ((rc && gp_copy(&r, rc, sizeof r) != sizeof r) || (clip && gp_copy(&c, clip, sizeof c) != sizeof c))
+        return ERROR;
+    t = scroll_window(h, dx, dy, rc ? &r : 0, clip ? &c : 0, hupd, &u, (flags & SW_SCROLLCHILDREN) != 0,
+                      (flags & SW_INVALIDATE) != 0, (flags & SW_ERASE) != 0);
+    if (rupd)
+        gp_copy(rupd, &u, sizeof u);
+    return t;
 }
 
 /* UNVERIFIED: w16 does not yet exclude the update region from hdc */
@@ -793,8 +952,11 @@ BOOL WINAPI ScrollDC(HDC hdc, int dx, int dy, const RECT __far *scroll,
     if (!IsRectEmpty(&dst))
         BitBlt(hdc, dst.left, dst.top, dst.right - dst.left, dst.bottom - dst.top,
                hdc, dst.left - dx, dst.top - dy, SRCCOPY);
+    /* what the move leaves without bits: the clip rectangle less where
+       they landed (3.1, US54: 0,0-100,40 moved 30 down within 0,20-100,60
+       gives 0,20-100,50) */
     if (update || rcupdate) {
-        a = CreateRectRgnIndirect(&src);
+        a = CreateRectRgnIndirect(&cl);
         b = CreateRectRgnIndirect(&dst);
         if (a && b) {
             CombineRgn(a, a, b, RGN_DIFF);

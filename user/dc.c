@@ -33,7 +33,9 @@ typedef DCE __far *PDCE;
 #define DCE_PARENT  0x20        /* a CS_PARENTDC window's: the parent's
                                    visible region */
 #define DCE_DIRTY   0x40        /* cached visrgn is stale */
-#define DCE_MODE_MASK (DCE_WINDOW | DCE_PARENT | DCE_CLIPCHILDREN)
+#define DCE_LOCKOK  0x80        /* GetDCEx's DCX_LOCKWINDOWUPDATE: draws over
+                                   the window LockWindowUpdate locked */
+#define DCE_MODE_MASK (DCE_WINDOW | DCE_PARENT | DCE_CLIPCHILDREN | DCE_LOCKOK)
 
 static WORD dces;
 /* the driver name GDI gets; a buffer of its own (UNVERIFIED: GDI appears to
@@ -135,6 +137,8 @@ HRGN visible_rgn(PWND w, BOOL client, BOOL clipchildren)
     return r;
 }
 
+static HWND hwndLocked;         /* LockWindowUpdate's */
+
 static void setup_dc(PDCE d, PWND w)
 {
     BOOL window = (d->flags & DCE_WINDOW) != 0;
@@ -154,6 +158,11 @@ static void setup_dc(PDCE d, PWND w)
             r = visible_rgn(PW(w->hwndParent), TRUE, FALSE);
         else
             r = visible_rgn(w, !window, clipch);
+        /* the window LockWindowUpdate locked, and its children: nothing
+           shows (3.1, US54: GetClipBox of its GetDC NULLREGION) */
+        if (r && hwndLocked && !(d->flags & DCE_LOCKOK) &&
+            (HW(w) == hwndLocked || IsChild(hwndLocked, HW(w))))
+            SetRectRgn(r, 0, 0, 0, 0);
         if (r)
             G_MAKEOBJECTPRIVATE(r, TRUE);
         if (d->vis)
@@ -246,6 +255,8 @@ HDC get_dc(HWND h, BOOL window, HRGN clip, WORD flags)
             want |= DCE_PARENT;
         if (flags & 1)
             want |= DCE_CLIPCHILDREN;
+        if (flags & DCX_LOCKOK)
+            want |= DCE_LOCKOK;
         mode = want & DCE_MODE_MASK;
         for (dh = dces; dh; dh = d->next) {
             d = DC_(dh);
@@ -292,10 +303,18 @@ int release_dc(HWND h, HDC hdc)
     WORD dh;
     for (dh = dces; dh; dh = d->next)
         if ((d = DC_(dh))->hdc == hdc) {
+            BOOL clipped = d->clip != 0;
             if (d->clip) {
                 DeleteObject(d->clip);
                 d->clip = 0;
             }
+            /* an own DC kept by its window is no longer cut to BeginPaint's
+               region (3.1, US54: GetClipBox after EndPaint the whole client
+               area; w16 left it at the update region: USER audit, H11) */
+            if ((d->flags & DCE_OWN) && clipped && d->vis && !(d->flags & DCE_DIRTY))
+                G_SELECTVISRGN(d->hdc, d->vis);
+            else if ((d->flags & DCE_OWN) && clipped && d->hwnd && valid_wnd(d->hwnd))
+                setup_dc(d, PW(d->hwnd));
             if (d->flags & DCE_OWN) {
                 if (d->flags & DCE_CLIPCHILDREN) {
                     d->flags &= ~DCE_CLIPCHILDREN;
@@ -362,6 +381,8 @@ void free_window_dcs(HWND h)
 {
     PDCE d;
     WORD dh, next;
+    if (h == hwndLocked)
+        hwndLocked = 0;         /* the lock goes with the window */
     for (dh = dces; dh; dh = next) {
         d = DC_(dh);
         next = d->next;
@@ -461,22 +482,34 @@ HDC WINAPI U_GETDCEX(HWND h, HRGN clip, DWORD flags)
 {
     /* DCX_WINDOW 1, DCX_CLIPCHILDREN 8, DCX_INTERSECTRGN 80h (3.1 SDK;
        w16 took DCX_CACHE, 2, for DCX_CLIPCHILDREN: US33 gdc) */
+    PWND w;
     if (!h && !flags)
         return 0;               /* observed (US50); UNVERIFIED with flags */
-    return get_dc(h, (flags & 1) != 0, (flags & 0x80) ? clip : 0, (flags & 8) ? 1 : 0);
+    /* neither DCX_CACHE (2) nor DCX_USESTYLE (10000h): only a window's
+       own or its class's DC (3.1, US54: NULL for a plain window) */
+    w = h ? valid_wnd(h) : PW(hwndDesktop);
+    if (!(flags & 0x00010002L) && w && !(((PCLS)w->cls)->style & (CS_OWNDC | CS_CLASSDC)))
+        return 0;
+    /* DCX_LOCKWINDOWUPDATE (400h): through LockWindowUpdate's lock (3.1,
+       US54: SIMPLEREGION where GetDC's is NULLREGION) */
+    return get_dc(h, (flags & 1) != 0, (flags & 0x80) ? clip : 0,
+                  ((flags & 8) ? 1 : 0) | ((flags & 0x400) ? DCX_LOCKOK : 0));
 }
 
-/* the 3.1 SDK's LockWindowUpdate: drawing to the window is suppressed;
-   w16 only remembers the window (UNVERIFIED: Windows clips its DCs away) */
-static HWND hwndLocked;
+/* LockWindowUpdate: one window at a time; its DCs and its children's show
+   nothing while it is locked (setup_dc), and it is invalidated whole when
+   unlocked, for what it could not draw meanwhile (3.1, US54: a second
+   lock, of it or of another window, FALSE; GetClipBox NULLREGION) */
 BOOL WINAPI LockWindowUpdate(HWND h)
 {
-    if (h && hwndLocked)
+    HWND was = hwndLocked;
+    if (h && (hwndLocked || !valid_wnd(h)))
         return FALSE;
     if (!h && !hwndLocked)
         return FALSE;           /* nothing to unlock (observed, US50) */
     hwndLocked = h;
-    if (!h)
-        redraw_screen();
+    invalidate_dce_cache();
+    if (!h && valid_wnd(was))
+        RedrawWindow(was, NULL, 0, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
     return TRUE;
 }

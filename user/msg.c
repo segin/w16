@@ -122,6 +122,16 @@ BOOL post_message(HQUEUE hq, HWND h, UINT msg, WPARAM wp, LPARAM lp)
         return FALSE;
     q = q_of(hq);
     f = irq_off();
+    /* 0390h-03B0h: one posted right after the same message to the same
+       window takes its place (3.1, US54: two 0390h, one taken, the
+       second's wParam) */
+    if (msg >= 0x0390 && msg <= 0x03B0 && q->count) {
+        m = &q->msgs[(q->head + q->count - 1) % q->size];
+        if (m->msg.message == msg && m->msg.hwnd == h) {
+            irq_restore(f);
+            goto fill;
+        }
+    }
     if (q->count >= q->size) {
         irq_restore(f);
         return FALSE;
@@ -129,6 +139,7 @@ BOOL post_message(HQUEUE hq, HWND h, UINT msg, WPARAM wp, LPARAM lp)
     m = &q->msgs[(q->head + q->count) % q->size];
     q->count++;
     irq_restore(f);
+fill:
     m->msg.hwnd = h;
     m->msg.message = msg;
     m->msg.wParam = wp;
@@ -166,6 +177,10 @@ void WINAPI PostQuitMessage(int code)
 {
     HQUEUE hq = cur_hq();
     if (!hq)
+        return;
+    /* a second before the first is taken: its code is not used (3.1,
+       US54) */
+    if (q_of(hq)->quit)
         return;
     q_of(hq)->quit = 1;
     q_of(hq)->quitcode = code;
@@ -289,6 +304,8 @@ static LONG call_sent(PWND w, HWND h, UINT msg, WPARAM wp, LPARAM lp, BOOL other
 LRESULT WINAPI CallWindowProc(FARPROC f, HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
     PWND w = valid_wnd(h);
+    if (!f)
+        return 0;               /* (no call to 0:0; USER audit, M4) */
     return call_wndproc((WNDPROC)f, w ? (WORD)w->hInstance : 0, h, msg, wp, lp);
 }
 
@@ -637,7 +654,10 @@ static BOOL get_message(MSG __far *m, HWND hf, UINT lo, UINT hi, UINT flags, BOO
             break;
         if (in_filter(WM_PAINT, lo, hi) && paint_message(hq, hf, m))
             break;
-        if (in_filter(WM_TIMER, lo, hi) && timer_message(q_of(hq), hq, hf, lo, hi, remove, m))
+        /* (WM_SYSTIMER's range too: a filter of it alone never had its
+           timers; USER audit, M2) */
+        if ((in_filter(WM_TIMER, lo, hi) || in_filter(WM_SYSTIMER, lo, hi)) &&
+            timer_message(q_of(hq), hq, hf, lo, hi, remove, m))
             break;
         if (!wait) {
             if (!(flags & PM_NOYIELD))
@@ -657,7 +677,7 @@ static BOOL get_message(MSG __far *m, HWND hf, UINT lo, UINT hi, UINT flags, BOO
         rel = QS_SENDMESSAGE | (q->changebits & QS_POSTMESSAGE);
         if (in_filter(WM_PAINT, lo, hi))
             rel |= QS_PAINT;
-        if (in_filter(WM_TIMER, lo, hi))
+        if (in_filter(WM_TIMER, lo, hi) || in_filter(WM_SYSTIMER, lo, hi))
             rel |= QS_TIMER;
         if (!(q->wakebits & rel) && !input_pending) {
             idle_cursor_check(hq);

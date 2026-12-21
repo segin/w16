@@ -125,11 +125,13 @@ static void nc_calc_pos(PWND w, const WINDOWPOS *changing, const RECT *oldwin, c
      in their order. */
 static BOOL max_client_rule;     /* ShowWindow's maximise: WM_SIZE by the client size */
 
+/* (the windows moved one at a time, found again each time: a list of 32
+   left a bigger group's rest where it was; USER audit, M5) */
 static void owner_order(PWND w, HWND after)
 {
     PWND d = PW(hwndDesktop);
-    HWND list[32], s, owner;
-    int n = 0, i;
+    HWND s, owner, me = HW(w), last;
+    int n = 0, i, j;
     if (after == HWND_BOTTOM && w->hwndOwner && valid_wnd(w->hwndOwner) &&
         PW(w->hwndOwner)->hwndParent == hwndDesktop) {
         owner = w->hwndOwner;
@@ -138,28 +140,42 @@ static void owner_order(PWND w, HWND after)
         for (s = d->hwndChild; s && PW(s)->hwndNext != owner; s = PW(s)->hwndNext)
             ;
         link_window(w, d->hwndChild == owner ? HWND_TOP : s);
-        /* the group, in its order, to the bottom */
-        for (s = d->hwndChild; s && n < 32; s = PW(s)->hwndNext)
+        /* the group, in its order, to the bottom: each time the highest
+           of it not moved yet (those moved are all under it) */
+        for (s = d->hwndChild; s; s = PW(s)->hwndNext)
             if (s == owner || PW(s)->hwndOwner == owner)
-                list[n++] = s;
+                n++;
         for (i = 0; i < n; i++) {
-            unlink_window(PW(list[i]));
-            link_window(PW(list[i]), HWND_BOTTOM);
+            for (s = d->hwndChild; s && s != owner && PW(s)->hwndOwner != owner; s = PW(s)->hwndNext)
+                ;
+            if (!s)
+                break;
+            unlink_window(PW(s));
+            link_window(PW(s), HWND_BOTTOM);
         }
     } else if (after == HWND_TOP || after == (HWND)-1 || after == (HWND)-2) {
-        HWND me = HW(w);
         owner = w->hwndOwner && valid_wnd(w->hwndOwner) &&
                 PW(w->hwndOwner)->hwndParent == hwndDesktop ? w->hwndOwner : 0;
         /* an owned window: its owner and the owner's other windows come up
-           with it, under it (TK75 "z p shown") */
-        for (s = d->hwndChild; s && n < 32; s = PW(s)->hwndNext)
-            if (s != me && (PW(s)->hwndOwner == me ||
-                            (owner && (s == owner || PW(s)->hwndOwner == owner))))
-                list[n++] = s;
-        for (i = n - 1; i >= 0; i--) {
-            unlink_window(PW(list[i]));
-            link_window(PW(list[i]), HWND_TOP);
+           with it, under it (TK75 "z p shown"); each time the lowest not
+           moved yet goes to the top (those moved are the i first) */
+#define IN_GROUP(s) ((s) != me && (PW(s)->hwndOwner == me || \
+                     (owner && ((s) == owner || PW(s)->hwndOwner == owner))))
+        for (s = d->hwndChild; s; s = PW(s)->hwndNext)
+            if (IN_GROUP(s))
+                n++;
+        for (i = 0; i < n; i++) {
+            for (s = d->hwndChild, j = 0; s && j < i; s = PW(s)->hwndNext, j++)
+                ;
+            for (last = 0; s; s = PW(s)->hwndNext)
+                if (IN_GROUP(s))
+                    last = s;
+            if (!last)
+                break;
+            unlink_window(PW(last));
+            link_window(PW(last), HWND_TOP);
         }
+#undef IN_GROUP
         if (owner) {
             unlink_window(w);
             link_window(w, HWND_TOP);
@@ -545,9 +561,9 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
         ng = pos_group(w, after, grp, &k);
     for (i = 0; i < k; i++)
         group_changing(grp, i, shown_after);
-    /* (always: 0400h, SWP_NOSENDCHANGING, is Windows 95's; the 3.1 SDK
-       has no such flag) */
-    {
+    /* not with 0400h (SWP_NOSENDCHANGING: not in the 3.1 SDK, but 3.1
+       honours it, US54) */
+    if (!(flags & SWP_NOSENDCHANGING)) {
         if (k > 0)
             wp.hwndInsertAfter = grp[k - 1];
         /* (SWP_FRAMECHANGED alone too: US46 on 3.1, DrawMenuBar's

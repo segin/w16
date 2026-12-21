@@ -177,7 +177,7 @@ found:
         f = irq_off();
         t->used = 1;
         irq_restore(f);
-        return h ? id : t->id;
+        return h ? (id ? id : 1) : t->id;
     }
     f = irq_off();
     if (t->ready) {
@@ -188,7 +188,8 @@ found:
     t->left = t->rate;
     t->proc = proc;
     irq_restore(f);
-    return h ? id : t->id;
+    /* a window's timer 0: 1, as the 3.1 SDK's "nonzero" (3.1, US54) */
+    return h ? (id ? id : 1) : t->id;
 }
 
 UINT WINAPI SetTimer(HWND h, UINT id, UINT rate, TIMERPROC proc)

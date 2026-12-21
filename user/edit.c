@@ -887,11 +887,10 @@ static int text_x(HDC hdc, PED e, WORD start, WORD n)
         return 0;
     GetTextMetrics(hdc, &tm);
     if (E(e)->password) {
-        char buf[64];
-        WORD i;
-        for (i = 0; i < n && i < sizeof buf; i++)
-            buf[i] = E(e)->password;
-        x = LOWORD(GetTextExtent(hdc, buf, n < sizeof buf ? n : sizeof buf));
+        /* n of the password character, however many (64 at most were
+           measured: USER audit, M5) */
+        char c = E(e)->password;
+        x = (int)((DWORD)n * (LOWORD(GetTextExtent(hdc, &c, 1)) - tm.tmOverhang)) + tm.tmOverhang;
     } else
         x = LOWORD(GetTextExtent(hdc, text(e) + start, n));
     return x - tm.tmOverhang;
@@ -906,23 +905,37 @@ static void out_text(HDC hdc, HWND h, PED e, int x, int y, WORD start, WORD n, i
         TabbedTextOut(hdc, x, y, text(e) + start, n, tc.n, tc.st, origin);
         tabs_end(&tc);
     } else if (E(e)->password) {
+        /* in pieces of 64 (64 at most were drawn: USER audit, M5) */
         char buf[64];
-        WORD i;
-        for (i = 0; i < n && i < sizeof buf; i++)
+        WORD i, k;
+        TEXTMETRIC tm;
+        GetTextMetrics(hdc, &tm);
+        for (i = 0; i < sizeof buf; i++)
             buf[i] = E(e)->password;
-        TextOut(hdc, x, y, buf, n < sizeof buf ? n : sizeof buf);
+        while (n) {
+            k = n < sizeof buf ? n : sizeof buf;
+            TextOut(hdc, x, y, buf, k);
+            x += LOWORD(GetTextExtent(hdc, buf, k)) - tm.tmOverhang;
+            n -= k;
+        }
     } else
         TextOut(hdc, x, y, text(e) + start, n);
     (void)h;
 }
+
+/* the text and background colours the parent's WM_CTLCOLOR left in the
+   DC (DefWindowProc's: COLOR_WINDOWTEXT, COLOR_WINDOW), for the text that
+   is not selected (3.1 SDK, WM_CTLCOLOR; w16 drew it black on white
+   whatever the parent chose: USER audit, H19) */
+static COLORREF ctl_text, ctl_back;
 
 static void draw_run(HDC hdc, HWND h, PED e, int x, int y, WORD start, WORD n, BOOL sel, int origin)
 {
     if (!n)
         return;
     SetBkMode(hdc, OPAQUE);
-    SetBkColor(hdc, syscolor[sel ? COLOR_HIGHLIGHT : COLOR_WINDOW]);
-    SetTextColor(hdc, syscolor[sel ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT]);
+    SetBkColor(hdc, sel ? syscolor[COLOR_HIGHLIGHT] : ctl_back);
+    SetTextColor(hdc, sel ? syscolor[COLOR_HIGHLIGHTTEXT] : ctl_text);
     out_text(hdc, h, e, x, y, start, n, origin);
 }
 
@@ -964,7 +977,7 @@ static void paint_line(HDC hdc, HWND h, PED e, MEAS *m, int line, int x, int y, 
            EnableWindow(FALSE) gray, and a multi-line one black either way:
            7-Zip's installer disables its folder's field while it works) */
         SetBkMode(hdc, TRANSPARENT);
-        SetTextColor(hdc, syscolor[E(e)->grayed ? COLOR_GRAYTEXT : COLOR_WINDOWTEXT]);
+        SetTextColor(hdc, E(e)->grayed ? syscolor[COLOR_GRAYTEXT] : ctl_text);
         out_text(hdc, h, e, x, y, a, z - a, x);
     } else
         draw_run(hdc, h, e, x, y, a, z - a, FALSE, x);
@@ -980,6 +993,8 @@ static void paint(HWND h, PED e, HDC hdc)
     WORD s0 = E(e)->sel0 < E(e)->sel1 ? E(e)->sel0 : E(e)->sel1, s1 = E(e)->sel0 < E(e)->sel1 ? E(e)->sel1 : E(e)->sel0;
     BOOL showsel = E(e)->focus || E(e)->forcesel || (estyle(h) & ES_NOHIDESEL);
     int lh = line_height(h, e);
+    ctl_text = GetTextColor(hdc);
+    ctl_back = GetBkColor(hdc);
     GetClientRect(h, &r);
     FillRect(hdc, &r, b ? b : sysbrush[COLOR_WINDOW]);
     if (E(e)->framed) {
@@ -992,7 +1007,7 @@ static void paint(HWND h, PED e, HDC hdc)
             fr.bottom++;
         FrameRect(hdc, &fr, sysbrush[COLOR_WINDOWFRAME]);
     }
-    SetTextColor(hdc, syscolor[COLOR_WINDOWTEXT]);
+    SetTextColor(hdc, ctl_text);
     if (E(e)->multi) {
         MEAS m;
         int i, n = line_count(e), rows = visible_lines(h, e);
@@ -1490,7 +1505,7 @@ static BOOL undo(HWND h, PED e)
 {
     WORD pos, ins, del, len;
     HLOCAL keep = 0;
-    char __near *tmp = 0;
+    char __far *tmp = 0;
     if (!E(e)->ukind)
         return FALSE;
     pos = E(e)->upos;
@@ -1500,17 +1515,22 @@ static BOOL undo(HWND h, PED e)
     if (pos > len || ins > len - pos)
         return FALSE;
     /* the deleted text, copied out of the heap the change allocates in */
+    /* (a global block: in USER's DGROUP a large deletion's copy did not
+       fit and could not be undone; USER audit, H19) */
     if (del) {
-        keep = LocalAlloc(LMEM_FIXED, del);
-        if (!keep)
+        keep = (HLOCAL)GlobalAlloc(GMEM_MOVEABLE, del);
+        if (!keep || (tmp = (char __far *)GlobalLock((HGLOBAL)keep)) == 0) {
+            if (keep)
+                GlobalFree((HGLOBAL)keep);
             return FALSE;
-        tmp = (char __near *)keep;
-        fmemcpy((char __far *)tmp,
-                (char __far *)MK_FP(E(e)->sel, lh_deref(E(e)->sel, E(e)->ubuf)), del);
+        }
+        fmemcpy(tmp, (char __far *)MK_FP(E(e)->sel, lh_deref(E(e)->sel, E(e)->ubuf)), del);
     }
     if (!grow(e, len - ins + del, FALSE)) {
-        if (keep)
-            LocalFree(keep);
+        if (keep) {
+            GlobalUnlock((HGLOBAL)keep);
+            GlobalFree((HGLOBAL)keep);
+        }
         return FALSE;
     }
     /* the record turned round: what goes is kept, what comes is inserted */
@@ -1523,9 +1543,11 @@ static BOOL undo(HWND h, PED e)
     E(e)->utyped = 0;
     fmemcpy((char __far *)(text(e) + pos + del), (char __far *)(text(e) + pos + ins), len - pos - ins + 1);
     if (del)
-        fmemcpy((char __far *)(text(e) + pos), (char __far *)tmp, del);
-    if (keep)
-        LocalFree(keep);
+        fmemcpy((char __far *)(text(e) + pos), tmp, del);
+    if (keep) {
+        GlobalUnlock((HGLOBAL)keep);
+        GlobalFree((HGLOBAL)keep);
+    }
     E(e)->len = len - ins + del;
     E(e)->modified = 1;
     relayout_change(h, e, pos, ins, del);
@@ -1630,7 +1652,11 @@ static void paste(HWND h, PED e)
     g = GetClipboardData(CF_TEXT);
     p = g ? GlobalLock(g) : NULL;
     if (p) {
-        n = lstr_len(p);
+        /* no further than the block (a text of 64K or more without its
+           NUL in the first 64K went round for ever: USER audit, H19) */
+        DWORD sz = GlobalSize(g);
+        DWORD r = gp_strlen(p, sz > 0xFFFFL ? 0xFFFF : (WORD)sz);
+        n = LOWORD(r);
         /* a single-line control takes the first line (UNVERIFIED) */
         if (!E(e)->multi) {
             WORD i;
@@ -1872,6 +1898,9 @@ static void key_down(HWND h, PED e, WORD vk)
     refresh(h, e);
 }
 
+HWND edit_kill_to;               /* the window a WM_KILLFOCUS gave the focus to */
+BOOL combo_key(HWND combo, UINT msg, WPARAM wp, LPARAM lp);    /* combo.c */
+
 LRESULT WINAPI __loadds EditWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
     PED e;
@@ -2047,11 +2076,15 @@ LRESULT WINAPI __loadds EditWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         E(e)->forcesel = 0;
         DestroyCaret();
         InvalidateRect(h, NULL, TRUE);
+        edit_kill_to = (HWND)wp;        /* (for a combo box: combo.c) */
         notify(h, e, EN_KILLFOCUS);
         return 0;
     case WM_GETDLGCODE:
+        /* a multi-line edit wants all keys, ES_WANTRETURN or not, whatever
+           the key (3.1, US54: 8Dh); IsDialogMessage keeps Enter and Esc
+           for the dialog without ES_WANTRETURN (dlg.c, edit_wants_return) */
         return DLGC_WANTCHARS | DLGC_HASSETSEL | DLGC_WANTARROWS |
-               ((estyle(h) & ES_MULTILINE) && (estyle(h) & ES_WANTRETURN) ? DLGC_WANTALLKEYS : 0);
+               ((estyle(h) & ES_MULTILINE) ? DLGC_WANTALLKEYS : 0);
     case WM_LBUTTONDOWN:
         SetFocus(h);
         {
@@ -2158,6 +2191,14 @@ LRESULT WINAPI __loadds EditWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         }
         return 0;
     case WM_KEYDOWN:
+    case WM_SYSKEYDOWN:
+        /* a combo box's edit: the keys that move in its list or open it
+           are the box's (3.1, US54: Down in a CBS_DROPDOWN's or a
+           CBS_SIMPLE's edit selects the next item, CBN_SELCHANGE) */
+        if (GetWindowWord(h, GWW_ID) == 1001 && combo_key(GetParent(h), msg, wp, lp))
+            return 0;
+        if (msg == WM_SYSKEYDOWN)
+            break;
         key_down(h, e, wp);
         return 0;
     /* ---- EM_ messages ---- */

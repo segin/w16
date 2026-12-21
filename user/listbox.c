@@ -1695,7 +1695,8 @@ LRESULT WINAPI __loadds ListBoxWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             return 4;
         return item(lb, wp)->text ? lstr_len(STR(item(lb, wp)->text)) : 0;
     case LB_SETCURSEL:
-        if ((int)wp >= lb->count)
+        /* (a multiple-selection box: LB_ERR, nothing selected; 3.1, US54) */
+        if ((int)wp >= lb->count || multi(h))
             return LB_ERR;
         set_cur(h, lb, (int)wp);
         return (int)wp < 0 ? LB_ERR : wp;
@@ -1708,7 +1709,8 @@ LRESULT WINAPI __loadds ListBoxWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
            LB_SETSEL alone, and the rectangle is round it); the caret back
            (US33: drawn by the item's paint when that is to come) */
         int i, n = (int)LOWORD(lp);
-        if (n != -1 && (n < -1 || n >= lb->count))
+        /* (a single-selection box: LB_ERR; 3.1, US54) */
+        if (!multi(h) || (n != -1 && (n < -1 || n >= lb->count)))
             return LB_ERR;
         caret_off(h, lb);
         for (i = n == -1 ? 0 : n; i < lb->count && (n == -1 || i == n); i++)
@@ -1728,12 +1730,16 @@ LRESULT WINAPI __loadds ListBoxWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         return (int)wp >= 0 && (int)wp < lb->count ? (LRESULT)item(lb, wp)->sel : LB_ERR;
     case LB_GETSELCOUNT: {
         int i, n = 0;
+        if (!multi(h))
+            return LB_ERR;              /* (3.1, US54) */
         for (i = 0; i < lb->count; i++)
             n += item(lb, i)->sel != 0;
         return n;
     }
     case LB_GETSELITEMS: {
         int i, n = 0;
+        if (!multi(h))
+            return LB_ERR;              /* (3.1 SDK: multiple-selection boxes) */
         for (i = 0; i < lb->count && n < (int)wp; i++)
             if (item(lb, i)->sel)
                 ((int __far *)lp)[n++] = i;

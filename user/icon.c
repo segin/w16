@@ -68,6 +68,10 @@ static HGLOBAL make_block(const BYTE __far *res, BOOL cursor)
         hoty = cy / 2;
     }
     nc = dib_colors(bi);
+    /* (a resource that is no icon: none, rather than a block's size
+       wrapped or a lock of nothing written through; USER audit, H27) */
+    if (cx <= 0 || cy <= 0 || cx > 1024 || cy > 1024 || nc < 0 || nc > 256)
+        return 0;
     xorbits = res + bi->biSize + nc * sizeof(RGBQUAD);
     {
         DWORD xrow = ((cx * bi->biBitCount + 31) / 32) * 4;
@@ -90,6 +94,10 @@ static HGLOBAL make_block(const BYTE __far *res, BOOL cursor)
     if (!g)
         return 0;
     p = (BYTE __far *)GlobalLock(g);
+    if (!p) {
+        GlobalFree(g);
+        return 0;
+    }
     {
         ICONHDR __far *h = (ICONHDR __far *)p;
         h->hotx = hotx;
@@ -104,23 +112,34 @@ static HGLOBAL make_block(const BYTE __far *res, BOOL cursor)
     mono.h.biWidth = cx;
     mono.h.biHeight = cy;
     bm = CreateBitmap(cx, cy, 1, 1, NULL);
-    SetDIBits(hdcScreen, bm, 0, cy, andbits, (BITMAPINFO __far *)&mono, DIB_RGB_COLORS);
-    GetBitmapBits(bm, andsize, p + sizeof(ICONHDR));
-    DeleteObject(bm);
+    if (bm) {
+        SetDIBits(hdcScreen, bm, 0, cy, andbits, (BITMAPINFO __far *)&mono, DIB_RGB_COLORS);
+        GetBitmapBits(bm, andsize, p + sizeof(ICONHDR));
+        DeleteObject(bm);
+    }
     /* the XOR image, in the device's format */
     {
         BITMAPINFOHEADER __far *xb;
         HGLOBAL hx = GlobalAlloc(GMEM_MOVEABLE, bi->biSize + nc * sizeof(RGBQUAD));
-        xb = (BITMAPINFOHEADER __far *)GlobalLock(hx);
+        xb = hx ? (BITMAPINFOHEADER __far *)GlobalLock(hx) : 0;
+        if (!xb) {
+            if (hx)
+                GlobalFree(hx);
+            GlobalUnlock(g);
+            GlobalFree(g);
+            return 0;
+        }
         fmemcpy(xb, bi, (WORD)(bi->biSize + nc * sizeof(RGBQUAD)));
         xb->biHeight = cy;
         if (planes == 1 && bpp == 1)
             bm = CreateBitmap(cx, cy, 1, 1, NULL);
         else
             bm = CreateCompatibleBitmap(hdcScreen, cx, cy);
-        SetDIBits(hdcScreen, bm, 0, cy, xorbits, (BITMAPINFO __far *)xb, DIB_RGB_COLORS);
-        GetBitmapBits(bm, xorsize, p + sizeof(ICONHDR) + andsize);
-        DeleteObject(bm);
+        if (bm) {
+            SetDIBits(hdcScreen, bm, 0, cy, xorbits, (BITMAPINFO __far *)xb, DIB_RGB_COLORS);
+            GetBitmapBits(bm, xorsize, p + sizeof(ICONHDR) + andsize);
+            DeleteObject(bm);
+        }
         GlobalUnlock(hx);
         GlobalFree(hx);
     }
