@@ -466,7 +466,7 @@ HDC WINAPI BeginPaint(HWND h, PAINTSTRUCT __far *ps)
     PWND w = valid_wnd(h);
     HRGN upd;
     BOOL erase;
-    if (!w || GP_BAD(ps))
+    if (!w || GP_BADP(ps))
         return 0;
     HideCaret(h);
     if (w->flags & WF_UPDATENC) {

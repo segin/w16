@@ -3329,6 +3329,13 @@ $(DOS)/US53.EXE: $(B)/tests/start.o $(B)/tests/us53.o tests/apps/app.lnk
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/us53.map file { $(B)/tests/start.o $(B)/tests/us53.o }
 dos: $(DOS)/US53.EXE
+# US55: dialog templates cut short (tests/apps/us55.c; w16 only)
+$(B)/tests/us55.o: tests/apps/us55ref.h tests/apps/tklog.h
+$(DOS)/US55.EXE: $(B)/tests/start.o $(B)/tests/us55.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/us55.map file { $(B)/tests/start.o $(B)/tests/us55.o }
+dos: $(DOS)/US55.EXE
 # US54: USER's answers for the specifications' claims (tests/apps/us54.c)
 $(B)/tests/us54.o: tests/apps/us54ref.h tests/apps/tklog.h
 $(DOS)/US54.EXE: $(B)/tests/start.o $(B)/tests/us54.o tests/apps/app.lnk

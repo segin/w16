@@ -257,7 +257,7 @@ static BOOL dir_select(HWND dlg, LPSTR buf, int n, int idList, BOOL combo)
     HWND lb = GetDlgItem(dlg, idList);
     LRESULT i;
     int len;
-    if (!lb || n <= 0)
+    if (!lb || n <= 0 || GP_BADP(buf))
         return FALSE;
     i = send_message(lb, combo ? CB_GETCURSEL : LB_GETCURSEL, 0, 0);
     if (i < 0)

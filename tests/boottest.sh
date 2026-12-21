@@ -621,6 +621,11 @@
 #              menus and Select Card Back dialog against Windows 3.1's
 #              Solitaire's (tests/klondikemenus.sh: SNAP's dumps the same).
 #              The game itself is w16's own: nothing else to compare
+#   dlgtrunc   dialog templates cut short (the USER audit's C14): probe
+#              US55 (tests/apps/us55.c) as the shell with w16's USER on 3.1;
+#              each template running past its segment's end makes no
+#              dialog (3.1 faults there and ends the task: w16 only), the
+#              whole ones theirs; "US55 end" and no FAIL line
 #   cards      w16's CARDS.DLL (ARCHITECTURE.md 25): the probe CDP.EXE
 #              (tests/cards/cdp.c: every export, the drawing modes, the
 #              pixels the interface decides) as the shell of the reference
@@ -1504,7 +1509,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
+cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -5398,6 +5403,18 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         fi
         if [ "$r" = ok ]; then echo "ok   klondike: w16 Klondike played with the keyboard and the mouse (a click move and a drag agree, Undo restores); its menus and Select Card Back as Solitaire's"
         else echo "FAIL klondike: $r"; fails=$((fails + 1)); fi ;;
+    dlgtrunc)
+        # templates cut short: no dialog, no fault (w16 only; us55ref.h)
+        rm -rf "$out/dlgtrunc"
+        "$root/tests/dropin.sh" -t 120 -o "$out/dlgtrunc" -f "$root/build/dos/US55.EXE=US55.EXE" \
+            -i 'boot:shell=C:\US55.EXE' -W WINDOWS/TK.LOG -r -f "$user=WINDOWS/SYSTEM/USER.EXE" \
+            > "$out/dlgtrunc.out" 2>&1 || true
+        tr -d '\r' < "$out/dlgtrunc/c/WINDOWS/TK.LOG" > "$out/dlgtrunc.log" 2>/dev/null || : > "$out/dlgtrunc.log"
+        if ! grep -q '^US55 end' "$out/dlgtrunc.log"; then
+            echo "FAIL dlgtrunc: US55 did not end ($out/dlgtrunc.log)"; fails=$((fails + 1))
+        elif grep -q '^FAIL' "$out/dlgtrunc.log"; then
+            echo "FAIL dlgtrunc: $(grep -m1 '^FAIL' "$out/dlgtrunc.log") ($out/dlgtrunc.log)"; fails=$((fails + 1))
+        else echo "ok   dlgtrunc: templates cut short make no dialog and do not fault; whole ones make theirs"; fi ;;
     cards)
         # w16's CARDS.DLL against Windows for Workgroups 3.11's: CDP's logs
         r=ok

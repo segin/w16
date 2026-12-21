@@ -1121,7 +1121,7 @@ BOOL WINAPI IsZoomed(HWND h)
    51193 characters copied for 51194, NUL at buf[0] for 0) */
 int WINAPI GetWindowText(HWND h, LPSTR buf, int n)
 {
-    if (!valid_wnd(h))
+    if (!valid_wnd(h) || GP_BADP(buf))
         return 0;
     buf[0] = 0;
     if (!n)
@@ -1150,7 +1150,7 @@ void WINAPI SetWindowText(HWND h, LPCSTR s)
 LONG def_gettext(PWND w, WORD n, LPSTR buf)
 {
     /* n a WORD (US36: 32768 to 65535 copy the text) */
-    if (!n || GP_BAD(buf))
+    if (!n || GP_BADP(buf))
         return 0;
     if (!w->text) {
         buf[0] = 0;

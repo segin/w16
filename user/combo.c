@@ -612,7 +612,7 @@ LRESULT WINAPI __loadds ComboBoxWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                w16 zeros) */
             if (msg == WM_GETTEXTLENGTH)
                 return -1;
-            if (!wp || GP_BAD((LPSTR)lp))
+            if (!wp || GP_BADP((LPSTR)lp))
                 return 0;
             if ((buf = item_text(c, i)) == NULL)
                 return 0;

@@ -265,8 +265,25 @@ static const char *item_class(BYTE c)
     return "Static";
 }
 
+static BOOL template_fits(const BYTE __far *t);
+
+static HWND create_dialog_body(HINSTANCE hinst, const BYTE __far *t, HWND owner,
+                               DLGPROC proc, LPARAM param, BOOL modal);
+
+/**
+ * @brief Creates a dialog from a template (a resource's or a caller's);
+ * one that runs past its segment's end makes none (template_fits).
+ */
 HWND create_dialog(HINSTANCE hinst, const BYTE __far *t, HWND owner, DLGPROC proc,
                    LPARAM param, BOOL modal)
+{
+    if (!template_fits(t))
+        return 0;
+    return create_dialog_body(hinst, t, owner, proc, param, modal);
+}
+
+static HWND create_dialog_body(HINSTANCE hinst, const BYTE __far *t, HWND owner,
+                               DLGPROC proc, LPARAM param, BOOL modal)
 {
     DWORD style = *(const DWORD __far *)t;
     int n = t[4], x = ((const int __far *)(t + 5))[0], y = ((const int __far *)(t + 5))[1];
@@ -543,13 +560,84 @@ static const BYTE __far *find_template(HINSTANCE hinst, LPCSTR name, HGLOBAL *g)
     return (const BYTE __far *)LockResource(*g);
 }
 
+/**
+ * @brief Whether a template can be read to its end within its segment:
+ * the header, the menu, class, caption and font, and each item (its 14
+ * bytes, class, text and extra bytes), the strings to their NULs.
+ * create_dialog reads all of it with no checks of its own.
+ * @param t the template
+ * @return TRUE if all of it lies within the segment's limit
+ */
+static BOOL template_fits(const BYTE __far *t)
+{
+    DWORD lim = seg_limit(FP_SEG(t)), o = FP_OFF(t);
+    WORD n, i;
+    DWORD style;
+#define AT(k)   (o + (k) <= lim)
+#define BYTEAT  (t[(WORD)(o - FP_OFF(t))])
+#define SZ()    do { while (AT(0) && BYTEAT) o++; if (!AT(0)) return FALSE; o++; } while (0)
+    if (!lim || !AT(12))
+        return FALSE;
+    style = *(const DWORD __far *)t;
+    n = t[4];
+    o += 13;
+    if (!AT(0))
+        return FALSE;
+    if (BYTEAT == 0xFF) {
+        if (!AT(2))
+            return FALSE;
+        o += 3;
+    } else
+        SZ();                           /* menu */
+    if (!AT(0))
+        return FALSE;
+    SZ();                               /* class */
+    if (!AT(0))
+        return FALSE;
+    SZ();                               /* caption */
+    if (style & DS_SETFONT) {
+        if (!AT(2))
+            return FALSE;
+        o += 2;
+        SZ();                           /* face */
+    }
+    for (i = 0; i < n; i++) {
+        if (!AT(14))
+            return FALSE;
+        o += 14;
+        if (BYTEAT & 0x80)    /* class */
+            o++;
+        else
+            SZ();
+        if (!AT(0))
+            return FALSE;
+        if (BYTEAT == 0xFF) {  /* text */
+            if (!AT(2))
+                return FALSE;
+            o += 3;
+        } else
+            SZ();
+        if (!AT(0))
+            return FALSE;
+        o += 1 + BYTEAT;      /* the extra bytes */
+        if (o - 1 > lim)
+            return FALSE;
+    }
+    return TRUE;
+#undef AT
+#undef BYTEAT
+#undef SZ
+}
+
 /* A caller's template whose header (style, item count, position and
    size: 13 bytes) cannot be read: no dialog, 0 (3.1, US27: a freed or
-   not-present selector, 4 bytes before a segment's end) */
+   not-present selector, 4 bytes before a segment's end). One that runs
+   past its segment's end further on: no dialog either (3.1 faults there,
+   ending the task; w16 refuses it, as for a bad header) */
 static BOOL template_ok(const void __far *t)
 {
     BYTE h[13];
-    return gp_copy(h, t, sizeof h) == sizeof h;
+    return gp_copy(h, t, sizeof h) == sizeof h && template_fits((const BYTE __far *)t);
 }
 
 HWND WINAPI CreateDialogIndirectParam(HINSTANCE hinst, const void __far *t, HWND owner,
@@ -658,6 +746,10 @@ int WINAPI DialogBoxIndirectParam(HINSTANCE hinst, HGLOBAL ht, HWND owner, DLGPR
     HWND h;
     if (!t)
         return -1;
+    if (!template_ok(t)) {              /* (one cut short: -1, no dialog) */
+        GlobalUnlock(ht);
+        return -1;
+    }
     h = create_dialog(hinst, t, owner, proc, param, TRUE);
     GlobalUnlock(ht);
     return h ? modal_loop(h, owner) : -1;

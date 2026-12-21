@@ -332,6 +332,8 @@ void WINAPI SetCaretPos(int x, int y)
 
 void WINAPI GetCaretPos(POINT __far *p)
 {
+    if (GP_BADP(p))
+        return;
     p->x = caret_x;
     p->y = caret_y;
 }

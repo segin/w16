@@ -208,7 +208,7 @@ BOOL class_uses(HANDLE h)
 BOOL WINAPI GetClassInfo(HINSTANCE hinst, LPCSTR name, WNDCLASS __far *wc)
 {
     PCLS c;
-    if (GP_BAD(name) || GP_BAD(wc))
+    if (GP_BAD(name) || GP_BADP(wc))   /* (name: an atom has selector 0) */
         return FALSE;
     c = find_class(name, hinst);
     if (!c)
@@ -232,7 +232,7 @@ int WINAPI GetClassName(HWND h, LPSTR buf, int n)
 {
     PWND w = valid_wnd(h);
     PCLS c;
-    if (!w || n <= 0 || GP_BAD(buf))
+    if (!w || n <= 0 || GP_BADP(buf))
         return 0;
     c = (PCLS)w->cls;
     if (c->atom < 0xC000u) {

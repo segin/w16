@@ -717,7 +717,7 @@ void WINAPI U_USERYIELD(void)
    queue; DispatchMessage 0 (3.1, US27) */
 BOOL WINAPI GetMessage(MSG __far *m, HWND h, UINT lo, UINT hi)
 {
-    if (GP_BAD(m))
+    if (GP_BADP(m))
         return -1;
     get_message(m, h, lo, hi, PM_REMOVE, TRUE);
     return m->message != WM_QUIT;
@@ -725,7 +725,7 @@ BOOL WINAPI GetMessage(MSG __far *m, HWND h, UINT lo, UINT hi)
 
 BOOL WINAPI PeekMessage(MSG __far *m, HWND h, UINT lo, UINT hi, UINT flags)
 {
-    if (GP_BAD(m))
+    if (GP_BADP(m))
         return FALSE;
     return get_message(m, h, lo, hi, flags, FALSE);
 }

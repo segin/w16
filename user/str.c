@@ -144,7 +144,7 @@ LPSTR WINAPI AnsiLower(LPSTR s)
 UINT WINAPI AnsiUpperBuff(LPSTR s, UINT n)
 {
     DWORD i, k = n ? n : 0x10000UL;
-    if (GP_BAD(s))
+    if (GP_BADP(s))
         return 0;
     for (i = 0; i < k; i++)
         s[(UINT)i] = to_upper(s[(UINT)i]);
@@ -281,7 +281,7 @@ int WINAPI wvsprintf(LPSTR out, LPCSTR fmt, const void __far *args)
     WORD n = 0;
     BOOL full = FALSE;
 #define PUT(c) do { if (n < WSP_MAX - 1) { *o++ = (char)(c); n++; } else full = TRUE; } while (0)
-    if (GP_BAD(out))
+    if (GP_BADP(out))
         return 0;
     if (GP_BAD(fmt) || GP_BAD(args)) {
         *out = 0;

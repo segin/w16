@@ -2048,7 +2048,7 @@ LRESULT WINAPI __loadds EditWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_GETTEXT:
         /* the count a WORD (US36 on 3.1: 65535 copies all of 60000;
            0 writes nothing) */
-        if (!wp || GP_BAD(lp))
+        if (!wp || GP_BADP(lp))
             return 0;
     {
         /* the control's length of what is in the block (US20) */
@@ -2310,7 +2310,7 @@ LRESULT WINAPI __loadds EditWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         return line_of(e, wp > E(e)->len ? E(e)->len : wp);
     case EM_GETLINE: {
         WORD st, n, max;
-        if (GP_BAD(lp))
+        if (GP_BADP(lp))
             return 0;
         max = *(WORD __far *)lp;
         if (!E(e)->multi) {

@@ -547,7 +547,7 @@ UINT WINAPI GetMenuState(HMENU h, UINT what, UINT flags)
 int WINAPI GetMenuString(HMENU h, UINT what, LPSTR buf, int n, UINT flags)
 {
     LPMITEM it = find_it(h, what, flags);
-    if (!it || n <= 0 || GP_BAD(buf))
+    if (!it || n <= 0 || GP_BADP(buf))
         return 0;
     if ((it->flags & (MF_BITMAP | MF_OWNERDRAW | MF_SEPARATOR)) || !it->text) {
         buf[0] = 0;

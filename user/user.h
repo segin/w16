@@ -448,6 +448,12 @@ DWORD __far __cdecl gp_strlen(LPCSTR s, WORD max);      /* hi 1: it faulted */
    done nothing (US27: what each returns is in its comment); w16's check
    first. NULL and an atom (selector 0) pass. */
 #define GP_BAD(p)  (!gp_sel((const void __far *)(p)))
+/* a pointer that must point somewhere: a null selector is bad too (on a
+   processor its first access faults, ending the call as a bad pointer
+   does; under DOSBox it would write the real-mode interrupt table at
+   linear 0: US27's "NULL ... wrote" lines). GP_BAD alone lets NULL pass,
+   for the parameters where it means "none" */
+#define GP_BADP(p) (!SELECTOROF((const void __far *)(p)) || GP_BAD(p))
 
 /* ---- resources (icon.c) ---- */
 HICON load_icon_cursor(HINSTANCE hinst, LPCSTR name, BOOL cursor);

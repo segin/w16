@@ -57,7 +57,7 @@ user/                   =build/dos/USER.EXE user* uaudit shell shellk allw16* tr
 user/                   about dragoff* pmdrop tabs alttab* helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth edithandle capcursor
 user/                   trackmove gpuser deskver icons runfront* exitwin exittree destroytree nccalc mdidestroy mdimax
 user/                   swppaint lbdir zeroargs menuw32 lbclip lbdraw combo menutab editwrap edit32k dlgfocus input mouseall commuser
-user/                   rsrchandler drivers runbrowse winfile pmitems pmarrange pmkeys pmhotkey pmendsess pmclose
+user/                   rsrchandler drivers runbrowse winfile pmitems pmarrange pmkeys pmhotkey pmendsess pmclose dlgtrunc
 user/                   control cplclick cpclose woarestart kbdall vgaall sysdrvall
 user/input.c            timer
 user/driver.c           timer

@@ -1509,7 +1509,7 @@ BOOL WINAPI GetWindowPlacement(HWND h, WINDOWPLACEMENT __far *p)
 {
     PWND w = valid_wnd(h);
     PLACE *pl;
-    if (!w || GP_BAD(p))
+    if (!w || GP_BADP(p))
         return FALSE;
     pl = place_of(h, FALSE);
     p->length = sizeof(WINDOWPLACEMENT);

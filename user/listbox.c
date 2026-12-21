@@ -1676,7 +1676,7 @@ LRESULT WINAPI __loadds ListBoxWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case LB_GETCOUNT:
         return lb->count;
     case LB_GETTEXT:
-        if ((int)wp < 0 || (int)wp >= lb->count)
+        if ((int)wp < 0 || (int)wp >= lb->count || GP_BADP(lp))
             return LB_ERR;
         if (!hasstrings(h)) {
             *(DWORD __far *)lp = item(lb, wp)->data;
