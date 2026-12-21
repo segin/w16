@@ -5329,11 +5329,12 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         # INT13's translation (ARCHITECTURE.md 12.25): TK98 reads, writes
         # and verifies disk 81h through VXKD's FastDisk on w16's WIN386
         # (3.1's cannot be compared: it does not come up with that FastDisk)
+        # (a read leaves AL 50h, the WD1003 status, as 3.1's INT13: win386/vxd/int13.c)
         "$root/tests/int13probe.sh" w16 > "$out/int13.txt" 2>&1
         r=ok
-        for want in 'r001 ax=0001 cf=0 data=00.01.02.03.04.05.06.07' \
-                    'r002x2 ax=0002 cf=0 data=07.08.09.0A.0B.0C.0D.0E 0E.0F.10.11.12.13.14.15' \
-                    'w011 ax=0001 cf=0' 'r011 ax=0001 cf=0 data=54.4B.39.38.5E.5F.5C.5D' \
+        for want in 'r001 ax=0050 cf=0 data=00.01.02.03.04.05.06.07' \
+                    'r002x2 ax=0050 cf=0 data=07.08.09.0A.0B.0C.0D.0E 0E.0F.10.11.12.13.14.15' \
+                    'w011 ax=0001 cf=0' 'r011 ax=0050 cf=0 data=54.4B.39.38.5E.5F.5C.5D' \
                     'v001x3 ax=0003 cf=0' 'TK98 done'; do
             grep -qF "$want" "$out/int13.txt" || { r="no \"$want\" ($out/int13.txt)"; break; }
         done
