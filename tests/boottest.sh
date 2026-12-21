@@ -617,8 +617,10 @@
 #              tests/scripts/input/klondike.ini): the keyboard, Undo, Hint,
 #              the menus and dialogs, a card moved by two clicks and by a
 #              drag; both moves leave the same table, and Undo the deal's
-#              (the pointer, the clock and the animated stock masked). w16's
-#              own game: nothing to compare with 3.1's
+#              (the pointer, the clock and the animated stock masked); its
+#              menus and Select Card Back dialog against Windows 3.1's
+#              Solitaire's (tests/klondikemenus.sh: SNAP's dumps the same).
+#              The game itself is w16's own: nothing else to compare
 #   cards      w16's CARDS.DLL (ARCHITECTURE.md 25): the probe CDP.EXE
 #              (tests/cards/cdp.c: every export, the drawing modes, the
 #              pixels the interface decides) as the shell of the reference
@@ -5376,7 +5378,7 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
             -f "$root/build/dos/CARDS.DLL=WINDOWS/CARDS.DLL" \
             -f "$root/tests/scripts/input/klondike.ini=WINDOWS/KLONDIKE.INI" > "$d.txt" 2>&1 || true
         r=ok
-        for s in 01-deal 02-turned 05-undone 08-game-menu 11-options 12-statistics 13-rules \
+        for s in 01-deal 02-turned 05-undone 08-game-menu 09-deck 10-night-back 11-options 12-statistics 13-rules \
                  14-pointer 15-selected 16-put 17-undone 18-dragging 19-dropped; do
             [ -f "$d/$s.png" ] || { r="no $s ($d)"; break; }
         done
@@ -5390,7 +5392,11 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
             n=${n%% *}
             [ "$n" = 0 ] || r="$a and $b: $n pixels differ ($d-$a-diff.png)"
         done
-        if [ "$r" = ok ]; then echo "ok   klondike: w16 Klondike played with the keyboard and the mouse (a click move and a drag agree, Undo restores)"
+        if [ "$r" = ok ]; then
+            "$root/tests/klondikemenus.sh" "$d-menus" > "$d-menus.txt" 2>&1 ||
+                r="menus: $(head -1 "$d-menus.txt") ($d-menus.txt)"
+        fi
+        if [ "$r" = ok ]; then echo "ok   klondike: w16 Klondike played with the keyboard and the mouse (a click move and a drag agree, Undo restores); its menus and Select Card Back as Solitaire's"
         else echo "FAIL klondike: $r"; fails=$((fails + 1)); fi ;;
     cards)
         # w16's CARDS.DLL against Windows for Workgroups 3.11's: CDP's logs

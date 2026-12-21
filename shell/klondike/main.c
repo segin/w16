@@ -41,6 +41,9 @@ static BYTE ringCards[NCARDS];          /* in the order they left */
 static const int sinq[14] = {0, 121, 239, 355, 465, 568, 663, 749, 823,
                              885, 935, 971, 993, 1000};
 
+BOOL FAR PASCAL __export StatsDlg(HWND hdlg, UINT msg, WPARAM wp, LPARAM lp);
+static int dialog_owned(HWND owner, int id, FARPROC proc);
+
 /* ---- settings ---- */
 
 /**
@@ -667,6 +670,10 @@ BOOL FAR PASCAL __export OptionsDlg(HWND hdlg, UINT msg, WPARAM wp, LPARAM lp)
             EndDialog(hdlg, 0);
             return TRUE;
         }
+        if (wp == IDC_STATS) {
+            dialog_owned(hdlg, IDD_STATS, (FARPROC)StatsDlg);
+            return TRUE;
+        }
         break;
     }
     return FALSE;
@@ -737,27 +744,89 @@ BOOL FAR PASCAL __export RulesDlg(HWND hdlg, UINT msg, WPARAM wp, LPARAM lp)
 }
 
 /**
+ * @brief The Select Card Back dialog (as Windows 3.1's Solitaire's: each
+ * button a back drawn smaller, 46 x 78, three pixels in, on the window
+ * colour; the focused one framed two pixels deep in the highlight colour;
+ * the arrow keys and a click move the focus, a double click chooses and
+ * closes, OK takes the focused back). Its buttons' IDs are the backs.
+ */
+BOOL FAR PASCAL __export DeckDlg(HWND hdlg, UINT msg, WPARAM wp, LPARAM lp)
+{
+    static int sel;
+    switch (msg) {
+    case WM_INITDIALOG:
+        sel = FIRST_BACK + opt.back;
+        SetFocus(GetDlgItem(hdlg, sel));
+        return FALSE;
+    case WM_DRAWITEM: {
+        const DRAWITEMSTRUCT FAR *d = (const DRAWITEMSTRUCT FAR *)lp;
+        HBRUSH br = CreateSolidBrush(GetSysColor(COLOR_WINDOW));
+        RECT r = d->rcItem;
+        FillRect(d->hDC, &r, br);
+        DeleteObject(br);
+        if (d->itemState & ODS_FOCUS) {
+            HBRUSH hl = CreateSolidBrush(GetSysColor(COLOR_HIGHLIGHT));
+            int k;
+            sel = d->CtlID;
+            for (k = 0; k < 2; k++) {
+                FrameRect(d->hDC, &r, hl);
+                InflateRect(&r, -1, -1);
+            }
+            DeleteObject(hl);
+        }
+        cdtDrawExt(d->hDC, d->rcItem.left + 3, d->rcItem.top + 3,
+                   d->rcItem.right - d->rcItem.left - 6,
+                   d->rcItem.bottom - d->rcItem.top - 6, d->CtlID, MD_FACEDOWN,
+                   GetSysColor(COLOR_WINDOW));
+        return TRUE;
+    }
+    case WM_COMMAND:
+        if (wp >= FIRST_BACK && wp < FIRST_BACK + NBACKS) {
+            sel = wp;
+            if (HIWORD(lp) == BN_DOUBLECLICKED) {
+                opt.back = sel - FIRST_BACK;
+                EndDialog(hdlg, IDOK);
+            }
+            return TRUE;
+        }
+        if (wp == IDOK) {
+            opt.back = sel - FIRST_BACK;
+            EndDialog(hdlg, IDOK);
+            return TRUE;
+        }
+        if (wp == IDCANCEL) {
+            EndDialog(hdlg, IDCANCEL);
+            return TRUE;
+        }
+        break;
+    }
+    return FALSE;
+}
+
+/**
  * @brief Runs a dialog.
+ * @param owner its owner
+ * @param id its template
+ * @param proc its procedure
+ * @return what it ended with
+ */
+static int dialog_owned(HWND owner, int id, FARPROC proc)
+{
+    FARPROC p = MakeProcInstance(proc, hinst);
+    int r = DialogBox(hinst, MAKEINTRESOURCE(id), owner, (DLGPROC)p);
+    FreeProcInstance(p);
+    return r;
+}
+
+/**
+ * @brief Runs a dialog owned by the main window.
  * @param id its template
  * @param proc its procedure
  * @return what it ended with
  */
 static int dialog(int id, FARPROC proc)
 {
-    FARPROC p = MakeProcInstance(proc, hinst);
-    int r = DialogBox(hinst, MAKEINTRESOURCE(id), hwndMain, (DLGPROC)p);
-    FreeProcInstance(p);
-    return r;
-}
-
-/**
- * @brief Checks the chosen card back in the menu.
- */
-static void check_back(void)
-{
-    int i;
-    for (i = 0; i < NBACKS; i++)
-        CheckMenuItem(hmenu, IDM_BACK0 + i, i == opt.back ? MF_CHECKED : MF_UNCHECKED);
+    return dialog_owned(hwndMain, id, proc);
 }
 
 /**
@@ -767,15 +836,6 @@ static void check_back(void)
 static void command(int id)
 {
     int from, index, to;
-    if (id >= IDM_BACK0 && id < IDM_BACK0 + NBACKS) {
-        opt.back = id - IDM_BACK0;
-        check_back();
-        save_settings();
-        animFrame = 0;
-        animWait = 4;
-        refresh();
-        return;
-    }
     switch (id) {
     case IDM_DEAL:
         new_game(FALSE);
@@ -827,14 +887,24 @@ static void command(int id)
             break;
         }
         break;
-    case IDM_STATS:
-        dialog(IDD_STATS, (FARPROC)StatsDlg);
+    case IDM_DECK:
+        if (dialog(IDD_DECK, (FARPROC)DeckDlg) == IDOK) {
+            save_settings();
+            animFrame = 0;
+            animWait = 4;
+            refresh();
+        }
         break;
     case IDM_EXIT:
         PostMessage(hwndMain, WM_CLOSE, 0, 0);
         break;
-    case IDM_RULES:
+    case IDM_HELPCONTENTS:
+    case IDM_HELPSEARCH:
+        /* (no help file of its own: How to Play) */
         dialog(IDD_RULES, (FARPROC)RulesDlg);
+        break;
+    case IDM_HELPHELP:
+        WinHelp(hwndMain, "WINHELP.HLP", HELP_HELPONHELP, 0);
         break;
     case IDM_ABOUT:
         ShellAbout(hwndMain, szApp, "w16 Klondike, a game of patience",
@@ -877,8 +947,12 @@ LONG FAR PASCAL __export MainWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_CREATE:
         hwndMain = hwnd;
         hmenu = GetMenu(hwnd);
-        check_back();
         SetTimer(hwnd, TIMER_ANIM, 300, NULL);
+        return 0;
+    case WM_INITMENUPOPUP:
+        /* Undo grayed when there is nothing to take back (as Solitaire's
+           after a deal: state 3) */
+        EnableMenuItem(hmenu, IDM_UNDO, (g.nmoves && winStep < 0) ? MF_ENABLED : MF_GRAYED | MF_DISABLED);
         return 0;
     case WM_SIZE:
         cxClient = LOWORD(lp);

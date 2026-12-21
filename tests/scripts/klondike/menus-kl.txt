@@ -1,0 +1,24 @@
+; w16 Klondike against Windows 3.1's Solitaire: the menus (before and
+; after the Game menu is opened: Undo grayed then), the Select Card Back
+; dialog's window and controls, the focus moved with Right, a back chosen
+; (tests/klondikemenus.sh)
+run C:\KLONDIKE.EXE
+wait 4000
+dumpmenu
+menu g
+wait 800
+key 1B
+wait 300
+key 1B
+wait 300
+dumpmenu
+alt g
+wait 500
+type c
+wait 2000
+info === deck
+key 27
+wait 800
+info === deck right
+key 1B
+wait 800

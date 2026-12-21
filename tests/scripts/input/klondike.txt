@@ -2,7 +2,9 @@
 ; (tests/inputrun.sh; boot-test case klondike): deal 1234 (klondike.ini's
 ; [Test] Deal=, started by WIN.INI's run=), the stock turned, a column's card
 ; taken and put with the keyboard, Undo, a hint, the cards played up,
-; the menus, Options, Statistics, How to Play
+; the menus (as Solitaire's), Deck (Select Card Back, the Night Sky back
+; chosen with the arrows), Options, Statistics (from Options), How to
+; Play (Help > Contents)
 settle 30 3
 shot 01-deal
 key space
@@ -28,21 +30,28 @@ shot 07-played-up
 key alt+g
 settle 5 1
 shot 08-game-menu
-key b
+key c
 settle 5 1
-shot 09-backs-menu
-key n
+shot 09-deck
+key Right Right Right Right Right Right Right Right Right
+settle 3 1
+shot 09b-deck-night
+key Return
 settle 5 1
 shot 10-night-back
 key alt+g o
 settle 5 1
 shot 11-options
 key Escape
-key alt+g s
+key alt+g o
+settle 5 1
+key alt+s
 settle 5 1
 shot 12-statistics
 key Escape
-key alt+h h
+settle 3 1
+key Escape
+key alt+h c
 settle 5 1
 shot 13-rules
 key Escape

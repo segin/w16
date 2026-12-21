@@ -7,40 +7,26 @@
 
 IDI_KLONDIKE ICON "klondike.ico"
 
+/* the menus as Windows 3.1's Solitaire's (SNAP's dumpmenu on 3.1: the
+   names, their order, the separators and the IDs; no shortcut texts);
+   the games' own commands without a menu item are keys (IDA_ACCEL) */
 IDM_MENU MENU
 BEGIN
     POPUP "&Game"
     BEGIN
-        MENUITEM "&New Deal\tF2", IDM_DEAL
-        MENUITEM "&Restart This Deal", IDM_RESTART
+        MENUITEM "&Deal", IDM_DEAL
         MENUITEM SEPARATOR
-        MENUITEM "&Undo\tCtrl+Z", IDM_UNDO
-        MENUITEM "&Hint\tH", IDM_HINT
-        MENUITEM "&Play Cards Up\tF3", IDM_AUTOPLAY
-        MENUITEM SEPARATOR
-        POPUP "Card &Back"
-        BEGIN
-            MENUITEM "&Lattice", IDM_BACK0
-            MENUITEM "&Checks", IDM_BACK0 + 1
-            MENUITEM "&Harbour", IDM_BACK0 + 2
-            MENUITEM "&Stars", IDM_BACK0 + 3
-            MENUITEM "Che&vrons", IDM_BACK0 + 4
-            MENUITEM "S&quares", IDM_BACK0 + 5
-            MENUITEM "&Dots", IDM_BACK0 + 6
-            MENUITEM "&Weave", IDM_BACK0 + 7
-            MENUITEM "&Triangles", IDM_BACK0 + 8
-            MENUITEM "&Night Sky", IDM_BACK0 + 9
-            MENUITEM "S&unrise", IDM_BACK0 + 10
-            MENUITEM "Cl&ock", IDM_BACK0 + 11
-        END
+        MENUITEM "&Undo", IDM_UNDO
+        MENUITEM "De&ck...", IDM_DECK
         MENUITEM "&Options...", IDM_OPTIONS
-        MENUITEM "&Statistics...", IDM_STATS
         MENUITEM SEPARATOR
         MENUITEM "E&xit", IDM_EXIT
     END
     POPUP "&Help"
     BEGIN
-        MENUITEM "&How to Play", IDM_RULES
+        MENUITEM "&Contents", IDM_HELPCONTENTS
+        MENUITEM "&Search for Help on...", IDM_HELPSEARCH
+        MENUITEM "&How to Use Help", IDM_HELPHELP
         MENUITEM SEPARATOR
         MENUITEM "&About Klondike...", IDM_ABOUT
     END
@@ -49,11 +35,36 @@ END
 IDA_ACCEL ACCELERATORS
 BEGIN
     VK_F2, IDM_DEAL, VIRTKEY
+    VK_F2, IDM_RESTART, VIRTKEY, SHIFT
     VK_F3, IDM_AUTOPLAY, VIRTKEY
     "^Z", IDM_UNDO
     VK_BACK, IDM_UNDO, VIRTKEY
     "h", IDM_HINT
     "H", IDM_HINT
+END
+
+/* Select Card Back as Windows 3.1's Solitaire's (SNAP dumps on 3.1: the
+   system font, client 356 x 224 pixels; twelve owner-drawn buttons of
+   52 x 84 in two rows, their IDs the backs' card numbers in this order;
+   OK and Cancel 80 x 28); the backs shown are w16's own (CARDS.DLL) */
+IDD_DECK DIALOG 10, 0, 178, 112
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Select Card Back"
+BEGIN
+    CONTROL "", 54, "Button", BS_OWNERDRAW | WS_GROUP | WS_TABSTOP, 8, 4, 26, 42
+    CONTROL "", 55, "Button", BS_OWNERDRAW, 36, 4, 26, 42
+    CONTROL "", 60, "Button", BS_OWNERDRAW, 64, 4, 26, 42
+    CONTROL "", 61, "Button", BS_OWNERDRAW, 92, 4, 26, 42
+    CONTROL "", 58, "Button", BS_OWNERDRAW, 120, 4, 26, 42
+    CONTROL "", 59, "Button", BS_OWNERDRAW, 148, 4, 26, 42
+    CONTROL "", 56, "Button", BS_OWNERDRAW, 8, 48, 26, 42
+    CONTROL "", 57, "Button", BS_OWNERDRAW, 36, 48, 26, 42
+    CONTROL "", 62, "Button", BS_OWNERDRAW, 64, 48, 26, 42
+    CONTROL "", 63, "Button", BS_OWNERDRAW, 92, 48, 26, 42
+    CONTROL "", 64, "Button", BS_OWNERDRAW, 120, 48, 26, 42
+    CONTROL "", 65, "Button", BS_OWNERDRAW, 148, 48, 26, 42
+    DEFPUSHBUTTON "OK", IDOK, 44, 94, 40, 14, WS_GROUP | WS_TABSTOP
+    PUSHBUTTON "Cancel", IDCANCEL, 94, 94, 40, 14, WS_GROUP | WS_TABSTOP
 END
 
 IDD_OPTIONS DIALOG 30, 24, 206, 136
@@ -74,8 +85,9 @@ BEGIN
     CONTROL "&Cash", IDC_SCORECASH, "Button", BS_AUTORADIOBUTTON, 12, 90, 76, 10
     CONTROL "Show the &time", IDC_TIMER, "Button", BS_AUTOCHECKBOX | WS_GROUP | WS_TABSTOP, 102, 70, 98, 10
     CONTROL "Cards &go up by themselves", IDC_AUTOFOUND, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 102, 84, 102, 10
-    DEFPUSHBUTTON "OK", IDOK, 51, 114, 46, 14, WS_GROUP
-    PUSHBUTTON "Cancel", IDCANCEL, 109, 114, 46, 14
+    DEFPUSHBUTTON "OK", IDOK, 22, 114, 46, 14, WS_GROUP
+    PUSHBUTTON "Cancel", IDCANCEL, 80, 114, 46, 14
+    PUSHBUTTON "&Statistics...", IDC_STATS, 138, 114, 56, 14
 END
 
 IDD_STATS DIALOG 40, 30, 160, 92
@@ -88,7 +100,7 @@ BEGIN
     DEFPUSHBUTTON "OK", IDOK, 86, 70, 50, 14
 END
 
-IDD_RULES DIALOG 20, 16, 232, 172
+IDD_RULES DIALOG 20, 16, 232, 178
 STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "How to Play Klondike"
 FONT 8, "Helv"
@@ -96,6 +108,6 @@ BEGIN
     LTEXT "Put all 52 cards on the four foundations at the top right, each built up by suit from the ace to the king.", -1, 8, 6, 216, 18
     LTEXT "In the seven columns, put cards down in order, each one rank lower than the card it goes on and of the other colour: a red six on a black seven. A run of such cards moves as one. Only a king, or a run headed by a king, may go into an empty column.", -1, 8, 28, 216, 42
     LTEXT "Click the stock at the top left to turn cards over; the top card of the waste beside it may be played. When the stock is used up, click its empty place to turn the waste over again, as often as the options allow.", -1, 8, 74, 216, 34
-    LTEXT "Drag cards to move them, or click them and then where they go. Double-click a card to send it up to its foundation; right-click (F3) to play up every card that can go. The arrow keys, Space and Enter play with the keyboard.", -1, 8, 112, 216, 34
-    DEFPUSHBUTTON "OK", IDOK, 93, 154, 46, 14
+    LTEXT "Drag cards to move them, or click them and then where they go. Double-click a card to send it up to its foundation; right-click (F3) to play up every card that can go. The arrow keys, Space and Enter play with the keyboard; H gives a hint, Ctrl+Z undoes, F2 deals, Shift+F2 deals the same cards again. Statistics: Game > Options.", -1, 8, 112, 216, 40
+    DEFPUSHBUTTON "OK", IDOK, 93, 158, 46, 14
 END

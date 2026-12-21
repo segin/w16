@@ -23,18 +23,23 @@ int FAR PASCAL ShellAbout(HWND, LPCSTR, LPCSTR, HICON);   /* SHELL.22 */
 #define IDD_STATS       101
 #define IDD_RULES       102
 
+/* menu commands: the menus are laid out as Windows 3.1's Solitaire's
+   (observed with SNAP: names, order, separators, IDs) */
 #define IDM_DEAL        1000
-#define IDM_RESTART     1001
-#define IDM_UNDO        1002
-#define IDM_HINT        1003
-#define IDM_AUTOPLAY    1004
-#define IDM_OPTIONS     1005
-#define IDM_STATS       1006
-#define IDM_EXIT        1007
-#define IDM_RULES       1008
-#define IDM_ABOUT       1009
-#define IDM_BACK0       1100            /* + 0..11: the card backs */
+#define IDM_UNDO        1001
+#define IDM_DECK        1002
+#define IDM_OPTIONS     1003
+#define IDM_EXIT        1004
+#define IDM_HELPSEARCH  33
+#define IDM_HELPHELP    0xFFFC
+#define IDM_HELPCONTENTS 0xFFFF
+#define IDM_ABOUT       2000
+/* keyboard only (no menu item) */
+#define IDM_RESTART     1100
+#define IDM_HINT        1101
+#define IDM_AUTOPLAY    1102
 
+#define IDD_DECK        103
 #define IDC_DRAW1       200
 #define IDC_DRAW3       201
 #define IDC_PASSANY     202
@@ -48,6 +53,7 @@ int FAR PASCAL ShellAbout(HWND, LPCSTR, LPCSTR, HICON);   /* SHELL.22 */
 #define IDC_STATTEXT    210
 #define IDC_RESETSTATS  211
 #define IDC_RULETEXT    212
+#define IDC_STATS       213
 
 /* ---- CARDS.DLL (imported in klondike.lnk) ---- */
 BOOL FAR PASCAL cdtInit(int FAR *pdx, int FAR *pdy);
