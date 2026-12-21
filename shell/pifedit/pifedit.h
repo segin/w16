@@ -121,6 +121,10 @@
 #define IDS_ADVCANCEL   43
 #define IDS_OPENTITLE   44
 #define IDS_SAVETITLE   45
+#define IDS_CLOSE       46      /* Advanced's Cancel once the PIF is reloaded */
+#define IDS_ADVSEC      47      /* WIN.INI [PIFEDIT] advanced=yes */
+#define IDS_ADVKEY      48
+#define IDS_ADVYES      49
 /* the topic names of "Press F1 for Help on %s.", by topic number */
 #define IDS_TOPIC       100
 /* the menu items' status lines: IDS_MENU + the item's ID (the system
@@ -187,6 +191,13 @@ void view_fill(void);
 BOOL view_commit(BOOL validate);
 BOOL view_validate(HWND ctl);
 void adv_run(void);
+#define ADV_SELECT 1
+#define ADV_CARET  2
+void adv_open(int activate, int dy, BOOL closetext);
+void adv_close(void);
+BOOL adv_commit(void);
+void view_focus_remember(HWND c);
+void adv_reload(void);
 extern PIFVIEW g_v;
 
 /* hotkey.c */

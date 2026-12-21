@@ -1,0 +1,32 @@
+; PF15: Save while Advanced Options is up with a change not confirmed by
+; OK (386 Enhanced mode): EMS Memory Locked checked in Advanced, the
+; frame's Program Filename typed, Save As; then OK in Advanced and Save
+; again (P15A.PIF, P15B.PIF compared)
+; mode: /3
+; get: P15A.PIF
+; get: P15B.PIF
+run PIFEDIT.EXE
+wait 4000
+alt a
+wait 1500
+click 70 221
+wait 500
+snap C:\U1.BMP
+click 300 97
+wait 800
+type b.com
+wait 300
+cmd 13
+wait 1500
+type C:\P15A.PIF
+key 0D
+wait 2000
+snap C:\U2.BMP
+click 450 147
+wait 1500
+cmd 13
+wait 1500
+type C:\P15B.PIF
+key 0D
+wait 2000
+snap C:\U3.BMP

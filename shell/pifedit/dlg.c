@@ -12,6 +12,7 @@
  * dialog stays; when the focus leaves one, with the message first.
  */
 #include "pifedit.h"
+#include <shellapi.h>
 #include <string.h>
 
 PIFVIEW g_v;
@@ -382,12 +383,15 @@ void view_create(void)
     SetWindowPos(g_frame, NULL, 0, 0, r.right - r.left, r.bottom - r.top + 1,
                  SWP_NOZORDER | SWP_NOMOVE | SWP_NOACTIVATE);
     view_fill();
+    DragAcceptFiles(g_view, TRUE);      /* (each view, as 3.1's: PE2 dumps) */
     g_dirty = FALSE;
 }
 
 /* ---- Advanced Options ---- */
 
 static HWND adv_dlg;
+static int adv_dy;                      /* extra pixels down (adv_open) */
+static BOOL adv_active;                 /* opened with the focus */
 
 static void adv_fill(HWND d)
 {
@@ -435,15 +439,23 @@ BOOL CALLBACK adv_proc(HWND d, UINT msg, WPARAM wp, LPARAM lp)
         POINT p;
         p.x = p.y = 0;
         ClientToScreen(g_frame, &p);
-        SetWindowPos(d, NULL, (p.x + 12) & ~7, p.y + 13, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(d, NULL, (p.x + 12) & ~7, p.y + 13 + adv_dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         adv_dlg = g_adv = d;
+        DragAcceptFiles(d, TRUE);       /* (3.1's: WS_EX_ACCEPTFILES) */
         limits(d);
         adv_fill(d);
-        return TRUE;
+        /* opened beside the frame (advanced=yes at start-up): no focus,
+           which would activate it, its OK drawn as the frame's default
+           button is (PF14) */
+        return adv_active ? TRUE : FALSE;
     }
     case WM_VALIDATE:
         if (!validating && GetFocus() && GetParent(GetFocus()) == d)
             check_prio(d, (WORD)wp, FALSE);
+        return TRUE;
+    case WM_DROPFILES:
+        /* a file dropped on it: opened as one dropped on the frame */
+        SendMessage(g_frame, WM_DROPFILES, wp, lp);
         return TRUE;
     case WM_PAINT: {
         PAINTSTRUCT ps;
@@ -460,12 +472,12 @@ BOOL CALLBACK adv_proc(HWND d, UINT msg, WPARAM wp, LPARAM lp)
             if (adv_ok(d)) {
                 if (_fmemcmp(&before, &g_v, sizeof g_v) != 0)
                     g_dirty = TRUE;
-                EndDialog(d, IDOK);
+                adv_close();
             }
             return TRUE;
         }
         if (id == IDCANCEL) {
-            EndDialog(d, IDCANCEL);
+            adv_close();
             return TRUE;
         }
         if (code == EN_KILLFOCUS && (id == IDC_BGPRIO || id == IDC_FGPRIO)) {
@@ -492,14 +504,120 @@ BOOL CALLBACK adv_proc(HWND d, UINT msg, WPARAM wp, LPARAM lp)
     return FALSE;
 }
 
-/* Advanced... (386 Enhanced mode): its owner the frame; while it is up
-   the view's Advanced button is disabled (PE2) */
+/**
+ * @brief Opens Advanced Options (386 Enhanced mode). As 3.1's it is not
+ * modal: the frame stays enabled and usable (its style, PE2 dumps with
+ * WIN.INI [PIFEDIT] advanced=yes and without), only the view's Advanced
+ * button is disabled while it is up; its messages go through the main
+ * loop (IsDialogMessage).
+ * @param activate ADV_SELECT: the focus, its first box's text selected;
+ *        ADV_CARET: the focus, the caret at that text's start; FALSE: the
+ *        frame keeps the focus
+ * @param dy pixels further down than its usual place
+ * @param closetext its Cancel button says "Close" (3.1's at start-up with
+ *        advanced=yes)
+ */
+void adv_open(int activate, int dy, BOOL closetext)
+{
+    HWND b, d;
+    char t[16];
+    if (g_adv || !g_enh || !g_view)
+        return;
+    b = GetDlgItem(g_view, IDC_ADVANCED);
+    EnableWindow(b, FALSE);
+    adv_dy = dy;
+    adv_active = activate;
+    d = CreateDialog(g_inst, MAKEINTRESOURCE(DLG_ADVANCED), g_frame, (DLGPROC)adv_proc);
+    adv_dy = 0;
+    if (!d) {
+        EnableWindow(b, TRUE);
+        return;
+    }
+    if (closetext) {
+        rstr(IDS_CLOSE, t, sizeof t);
+        SetDlgItemText(d, IDCANCEL, t);
+    }
+    if (activate) {
+        /* the first box focused, its text selected as a dialog's would be
+           (Advanced...); opened by a mode switch only the caret, at the
+           start (3.1, PF14) */
+        HWND e = GetDlgItem(d, IDC_BGPRIO);
+        ShowWindow(d, SW_SHOW);
+        SetFocus(e);
+        if (activate == ADV_SELECT)
+            SendMessage(e, EM_SETSEL, 0, MAKELPARAM(0, -1));
+        else
+            SendMessage(e, EM_SETSEL, 0, MAKELPARAM(0, 0));
+    } else {
+        /* the frame keeps the activation and the focus, as 3.1's at
+           start-up (WM_INITDIALOG gave it no focus) */
+        ShowWindow(d, SW_SHOWNOACTIVATE);
+    }
+}
+
+/**
+ * @brief Closes Advanced Options (OK, Cancel, or the view going away);
+ * the view's Advanced button enabled again first, so that the frame,
+ * activated as it goes, can put the focus back on its last focus
+ * (frame_proc WM_SETFOCUS): Advanced... when that opened it and the frame
+ * was not used meanwhile (PE2), else what was (PF15); with the frame
+ * active already the focus stays where it is (PF14).
+ */
+void adv_close(void)
+{
+    HWND d = g_adv;
+    if (!d)
+        return;
+    adv_dlg = g_adv = NULL;
+    if (g_view)
+        EnableWindow(GetDlgItem(g_view, IDC_ADVANCED), TRUE);
+    DestroyWindow(d);
+}
+
+/**
+ * @brief Advanced Options' settings taken as they stand, as OK takes them
+ * but leaving it up: before Save, Save As, New, Open, a dropped file and
+ * Exit. 3.1's saves them unconfirmed (PF15: EMS Memory Locked checked in
+ * Advanced, Save As: the file has it, as after OK), and its Cancel reads
+ * "Close" from then on (PF14, at New's prompt).
+ * @return FALSE if a priority or the shortcut key is refused (the
+ *         command is not carried out)
+ */
+BOOL adv_commit(void)
+{
+    PIFVIEW before;
+    char t[16];
+    if (!g_adv)
+        return TRUE;
+    before = g_v;
+    if (!adv_ok(g_adv))
+        return FALSE;
+    if (_fmemcmp(&before, &g_v, sizeof g_v) != 0)
+        g_dirty = TRUE;
+    rstr(IDS_CLOSE, t, sizeof t);
+    SetDlgItemText(g_adv, IDCANCEL, t);
+    return TRUE;
+}
+
+/**
+ * @brief The PIF was loaded: Advanced shows its settings.
+ */
+void adv_reload(void)
+{
+    if (g_adv)
+        adv_fill(g_adv);
+}
+
+/**
+ * @brief Advanced... (386 Enhanced mode): Advanced Options opened, or
+ * brought forward when it is up.
+ */
 void adv_run(void)
 {
-    HWND b = GetDlgItem(g_view, IDC_ADVANCED);
-    EnableWindow(b, FALSE);
-    DialogBox(g_inst, MAKEINTRESOURCE(DLG_ADVANCED), g_frame, (DLGPROC)adv_proc);
-    adv_dlg = g_adv = NULL;
-    EnableWindow(b, TRUE);
-    SetFocus(b);
+    if (g_adv) {
+        SetActiveWindow(g_adv);
+        return;
+    }
+    view_focus_remember(GetDlgItem(g_view, IDC_ADVANCED));
+    adv_open(ADV_SELECT, 0, FALSE);
 }

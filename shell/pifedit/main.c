@@ -33,6 +33,18 @@ static char barfrm[96];         /* the frame's status line */
 static char baradv[96];         /* the Advanced dialog's */
 static HWND lastfocus;
 static HWND viewfocus;           /* the view's control last focused */
+
+/**
+ * @brief Makes @p c the view's last focus, where the focus goes when the
+ * frame is activated again (Advanced... opening Advanced Options: closed,
+ * the focus is back on the button, unless the frame was used meanwhile:
+ * PF02, PF15).
+ * @param c a control of the view
+ */
+void view_focus_remember(HWND c)
+{
+    viewfocus = c;
+}
 static HFONT barfont;
 static HHOOK filter;
 
@@ -197,6 +209,8 @@ static HWND adv_window(void)
 /* the focus moved: the status line of the window it is in says so; when
    it is in none of ours (a message box, a common dialog) the frame's line
    is empty (PE3, PE4) */
+static HWND advfocus;                   /* Advanced's last focus */
+
 static void focus_check(void)
 {
     HWND f = GetFocus(), a;
@@ -208,10 +222,15 @@ static void focus_check(void)
     if (GetParent(f) == g_view) {
         viewfocus = f;
         status_set(g_frame, status_topic(f));
+        /* Advanced (not modal) up beside it: its line names its last
+           focus again, as 3.1's does after a message box emptied it (PF14) */
+        if (g_adv && advfocus && IsChild(g_adv, advfocus))
+            status_set(g_adv, status_topic(advfocus));
         return;
     }
     a = adv_window();
     if (a && GetParent(f) == a) {
+        advfocus = f;
         status_set(a, status_topic(f));
         return;
     }
@@ -310,6 +329,7 @@ static void load_view(void)
     _fmemset(&g_v, 0, sizeof g_v);
     pif_get(&g_v, g_enh);
     view_fill();
+    adv_reload();
     g_dirty = FALSE;
 }
 
@@ -383,7 +403,7 @@ static BOOL file_dialog(BOOL save, LPSTR name)
 static BOOL do_save(BOOL as)
 {
     char name[144];
-    if (!view_commit(TRUE))
+    if (!view_commit(TRUE) || !adv_commit())
         return FALSE;
     if (as || !path[0]) {
         if (!file_dialog(TRUE, name))
@@ -400,6 +420,8 @@ static BOOL do_save(BOOL as)
 /* a change made: Yes saves, No goes on, Cancel stops (PE4) */
 static BOOL ask_save(void)
 {
+    if (!adv_commit())
+        return FALSE;
     if (!g_dirty)
         return TRUE;
     switch (msgbox(g_frame, IDS_SAVECHANGES, MB_YESNOCANCEL | MB_ICONEXCLAMATION)) {
@@ -462,6 +484,23 @@ static void do_open(void)
 
 /* Mode: the other mode than Windows runs in is chosen only after a
    warning (PE3, PE11) */
+/**
+ * @brief WIN.INI [PIFEDIT] advanced=yes: Advanced Options opens by itself
+ * in 386 Enhanced mode, at start-up (25 pixels further down, "Close" for
+ * Cancel, the frame keeping the focus) and on each switch to the mode
+ * (as Advanced... does). Observed on 3.1 (PE2's dumps with the key).
+ * @return TRUE if set
+ */
+static BOOL adv_always(void)
+{
+    char sec[12], key[12], yes[8], v[8];
+    rstr(IDS_ADVSEC, sec, sizeof sec);
+    rstr(IDS_ADVKEY, key, sizeof key);
+    rstr(IDS_ADVYES, yes, sizeof yes);
+    GetProfileString(sec, key, "", v, sizeof v);
+    return lstrcmpi(v, yes) == 0;
+}
+
 static void set_mode(BOOL enh)
 {
     HMENU m = GetMenu(g_frame);
@@ -472,6 +511,7 @@ static void set_mode(BOOL enh)
         return;
     if (!view_commit(TRUE))
         return;
+    adv_close();                        /* (3.1: gone with the 386 view) */
     pif_put(&g_v, g_enh);
     g_enh = enh;
     CheckMenuItem(m, IDM_STANDARD, enh ? MF_UNCHECKED : MF_CHECKED);
@@ -484,6 +524,8 @@ static void set_mode(BOOL enh)
     }
     lastfocus = NULL;
     SetFocus(GetDlgItem(g_view, IDC_PROGRAM));
+    if (enh && adv_always())
+        adv_open(ADV_CARET, 0, FALSE);  /* (3.1 with advanced=yes) */
 }
 
 /* the menu item under the cursor (PE18): its line; a menu's title the
@@ -675,7 +717,6 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     DragAcceptFiles(g_frame, TRUE);
     pif_new();
     view_create();
-    DragAcceptFiles(g_view, TRUE);
     load_view();
     set_title();
     while (*cmd == ' ')
@@ -688,12 +729,28 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     ShowWindow(g_frame, show);
     UpdateWindow(g_frame);
     SetFocus(GetDlgItem(g_view, IDC_PROGRAM));
+    if (g_enh && adv_always())
+        adv_open(FALSE, 25, TRUE);
     filter = SetWindowsHookEx(WH_MSGFILTER, (HOOKPROC)filter_proc, inst, GetCurrentTask());
     while (GetMessage(&msg, NULL, 0, 0)) {
         if (msg.message == WM_KEYDOWN && msg.wParam == VK_F1 && g_view &&
             (GetParent(msg.hwnd) == g_view || msg.hwnd == g_view)) {
             help_f1(GetFocus());
             continue;
+        }
+        /* Advanced Options (not modal): F1 is help, but in the shortcut
+           key box with Ctrl or Alt held a key like any other (PE12) */
+        if (g_adv && (msg.hwnd == g_adv || GetParent(msg.hwnd) == g_adv)) {
+            if (msg.message == WM_KEYDOWN && msg.wParam == VK_F1 &&
+                !(GetDlgCtrlID(msg.hwnd) == IDC_HOTKEY &&
+                  (GetKeyState(VK_CONTROL) < 0 || GetKeyState(VK_MENU) < 0))) {
+                help_f1(GetFocus());
+                continue;
+            }
+            if (IsDialogMessage(g_adv, &msg)) {
+                focus_check();
+                continue;
+            }
         }
         if (!g_view || !IsDialogMessage(g_view, &msg)) {
             TranslateMessage(&msg);

@@ -1,0 +1,38 @@
+; PF14: Advanced Options is not modal (386 Enhanced mode, WIN.INI
+; [PIFEDIT] advanced=yes): opened by itself at start-up (lower, "Close",
+; the frame keeping the focus), OK, the switch to Standard and back (it
+; opens again, as Advanced... would), left up while the frame is typed
+; in, New's prompt with it up ("Close" again)
+; mode: /3
+; ini: PIFEDIT:advanced=yes
+run PIFEDIT.EXE
+wait 4000
+snap C:\A1.BMP
+click 450 172
+wait 1500
+snap C:\A2.BMP
+alt m
+wait 300
+type s
+wait 1500
+key 0D
+wait 1500
+snap C:\A3.BMP
+alt m
+wait 300
+type 3
+wait 1500
+snap C:\A4.BMP
+click 300 102
+wait 800
+type x.com
+wait 800
+snap C:\A5.BMP
+alt f
+wait 300
+type n
+wait 1500
+snap C:\A6.BMP
+key 1B
+wait 800
+snap C:\A7.BMP
