@@ -1,0 +1,85 @@
+; ADM3: File Manager shares C:\ as PROBE1 (full access) and C:\WINDOWS as
+; PROBE2 (two passwords), changes PROBE2; Net Watcher with a session that
+; has a file open (smbprobe.py hold): properties, close file, disconnect,
+; event log; File Manager stops sharing
+run WINFILE.EXE
+wait 4000
+cmd 254
+wait 1500
+type PROBE1
+alt c
+type first remark
+alt f
+snap C:\C1.BMP
+key 0D
+wait 2500
+snap C:\C2.BMP
+cmd 254
+wait 1500
+type PROBE2
+alt p
+wait 300
+type C:\WINDOWS
+alt c
+type second remark
+alt d
+wait 300
+alt e
+type ROPW
+alt l
+type FULLPW
+snap C:\C3.BMP
+key 0D
+wait 2500
+snap C:\C4.BMP
+type ROPW
+key 09
+type FULLPW
+key 0D
+wait 2500
+run NETWATCH.EXE
+wait 9000
+snap C:\C5.BMP
+cmd 100
+wait 2000
+snap C:\C6.BMP
+key 1B
+wait 1000
+clickid 12f
+wait 500
+key 28
+wait 500
+snap C:\C6A.BMP
+cmd 109
+wait 2000
+snap C:\C7.BMP
+key 0D
+wait 2000
+cmd 101
+wait 2000
+snap C:\C8.BMP
+key 0D
+wait 2000
+cmd 102
+wait 2000
+snap C:\C9.BMP
+key 0D
+wait 500
+close
+wait 1500
+cmd 254
+wait 1500
+alt c
+type changed
+key 0D
+wait 2500
+snap C:\D0.BMP
+key 1B
+cmd 255
+wait 1500
+snap C:\D1.BMP
+dump
+key 20
+key 0D
+wait 2500
+snap C:\D2.BMP

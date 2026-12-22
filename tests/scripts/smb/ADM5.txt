@@ -1,0 +1,47 @@
+; ADM5: Control Panel's Network: the server's priority moved, every event
+; logged; then sessions come (smbprobe.py hold) and Net Watcher shows and
+; clears the log
+run WINFILE.EXE
+wait 4000
+cmd 254
+wait 1500
+type PROBE1
+alt f
+key 0D
+wait 2500
+place WFS_Frame 0 0 640 480
+run CONTROL.EXE NETWORK
+wait 5000
+dblclick 75 348
+wait 2000
+click 277 383
+wait 500
+snap C:\F1.BMP
+click 499 150
+wait 2000
+snap C:\F2.BMP
+wait 2000
+dblclick 195 348
+wait 3000
+click 75 137
+wait 500
+click 285 237
+wait 500
+snap C:\F3.BMP
+click 563 143
+wait 2500
+snap C:\F4.BMP
+key 1B
+wait 6000
+dumpmenu
+run NETWATCH.EXE
+wait 5000
+cmd 102
+wait 3000
+snap C:\F6.BMP
+alt c
+wait 2000
+snap C:\F7.BMP
+key 0D
+wait 2000
+snap C:\F8.BMP

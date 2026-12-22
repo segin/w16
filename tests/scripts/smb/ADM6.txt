@@ -1,0 +1,20 @@
+; ADM6: Print Manager shares a printer (w16's PSCRIPT.DRV on LPT1) as PROBELPT;
+; smbprobe.py print sends it a job
+run PRINTMAN.EXE
+wait 4000
+snap C:\G1.BMP
+cmd 9
+wait 2000
+snap C:\G2.BMP
+alt s
+type PROBELPT
+key 0D
+wait 3000
+snap C:\G3.BMP
+wait 15000
+snap C:\G4.BMP
+wait 15000
+snap C:\G5.BMP
+cmd 4
+wait 3000
+snap C:\G6.BMP

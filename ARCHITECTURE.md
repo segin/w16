@@ -2117,6 +2117,39 @@ Not done (DIFFERENT in the note): a free physical region (`_MapFreePhysReg` and 
 
 Each VM keeps a coprocessor state of its own (`win386/vmm/fpu.c`): the x87 registers and, on a processor with SSE, MXCSR and XMM0-7. Before, the VMM kept none: a DOS program computing in a background box changed the x87 registers under Windows' programs, and SSE instructions were invalid opcodes everywhere (the processor needs CR4.OSFXSR). The state is switched lazily, as Windows 3.1's VMCPD does with the x87: at a VM switch the VMM sets CR0.TS unless the VM coming in owns the coprocessor, and that VM's first x87 instruction or WAIT (CR0.MP set) takes exception 7, which saves the owner's state, loads the VM's (a VM that never had one gets FNINIT and MXCSR 1F80h) and goes on. The state is saved with FNSAVE, then STMXCSR and MOVUPS of XMM0-7 (256 bytes in `struct vm`), loaded with FRSTOR, LDMXCSR and MOVUPS: what FXSAVE holds for SSE, without FXSAVE, which under DOSBox-X's Pentium III lost both VMs' x87 registers. With CPUID's FXSR the VMM sets CR4.OSFXSR, with SSE also CR4.OSXMMEXCPT; an unmasked SIMD exception (#XM, vector 13h) goes to a protected-mode client's exception handler like any fault, and in V86 mode, where 13h is the BIOS's disk interrupt, as an invalid opcode (INT 6, what plain DOS gives). CR4 and CR0.MP go back as they were when Windows ends, with the System VM's state loaded. Without a coprocessor (CR0.EM) nothing changes. Intel's processors raise exception 7 for SSE instructions and WAIT too; DOSBox-X for x87 instructions only, so its SSE instructions after a switch read the last VM's XMM registers until the VM's first x87 instruction. The boot-test case `sse` (`tests/sseprobe.sh`: TK99 in Windows and VX21 in a DOS box, each with its own XMM7 and ST0, each using XMM7 after an FNOP) checks it; under Windows 3.1 TK99 ends at its first SSE instruction. UNVERIFIED: whether 3.1's VMCPD gives a new VM a fresh state or the System VM's.
 
+### 12.27 Windows for Workgroups' file server: what goes in and out of SERVER
+
+Recorded to write w16's own VSERVER.386 (SERVER, 0032h; none yet). The reference WfW 3.11 runs Microsoft's under QEMU (`tests/smb/smbrun.sh`, asked from the host by `smbprobe.py`); the probe VxD VXN.386 (`tests/vxd/vxn.c`, init order A0028000h, just before SERVER's) hooks the services of the drivers around it and its API procedures and logs registers and the data they point at. Only registers known to be pointers are followed (`ptrs[]`), and nothing inside a driver's image but SERVER's data and VNETSUP's settings: a stale register points anywhere, code included. `tests/smb/admrun.sh OUTDIR ADMn` drives WfW's own tools through the server (`tests/scripts/smb`), `vxnread.py` prints the log. The reference stops during start-up now and then, with nothing hooked too; admrun.sh tries again.
+
+**The protected-mode API** (INT 2Fh AX=1684h BX=0032h; AX the function, ES:BX a block, the result in AX, 32h for an unknown function). NETAPI.DLL is no way in: its NetShareAdd, NetShareEnum, NetSessionEnum... answer 2106 without a call here; WFWNET.DRV, Net Watcher, WinMeter and Print Manager call it. Strings are offsets from the block's start. A list's caller puts the block's size in its first word; a record of zeros ends it. The first call creates the server's VM ("Windows File Server") through System_Control.
+
+| AX | block |
+|---|---|
+| 00h add, 06h change a share | +0 name (13), +0Dh type (0 disk, 1 printer, 3 IPC), +0Eh path, +10h comment, +12h password for full access, +14h for reading (0: no such access); strings from +18h. A printer's path is the spool directory, C:\WINDOWS\ |
+| 01h remove a share | the name |
+| 02h list shares | size; back: the same records, 18h each |
+| 05h one share | size, 0, name at +4; back: its record. 906h: no such share |
+| 03h, 04h | Print Manager's callback (a far pointer); its buffer (+2 its selector, +4 65000; the server writes a job's record from +6: file `0002.SPL`, computer, share) |
+| 07h, 08h | the print queue's memory: AX a selector; given back (AX FFFFh) |
+| 0Ah files open under a share | size, 0, name at +4 |
+| 0Bh a session's files, 14h its shares | size, 0, session (dword), computer (16). 0Bh back: tree (dword), a word, file number, open mode; 14h back: share name, the tree at +12h |
+| 0Ch close a file | its number (word). 90Ah: not open |
+| 0Dh users of a share | name at +2; back: +0 the count |
+| 0Eh | five dwords, WinMeter's |
+| 10h | the priority (word): SYSTEM.INI [network] Priority |
+| 11h list sessions | size; back: session (dword), computer (16) |
+| 12h end, 13h one session | session, computer; 13h back: +14h user (16), +29h the dialect's number, +2Ah connected, +2Eh last active, +32h now (seconds since 1970) |
+| 15h | open files (word) |
+| 16h log an event | type, length, data (Print Manager: a job printed, 9) |
+| 17h, 1Ah, 1Bh | clear the log (32h when it is off); lock it for reading and let go |
+| 18h, 19h the log's settings, read and set | enabled (word), +4 events (3FFh all), +8 size in KB: [network] AuditEnabled, AuditEvents, AuditLogSize |
+
+Not seen called: 09h, 0Fh.
+
+**The services it calls**: IFSMGR 0484h (0 version 16h; 6 EAX seconds since 1970, EDX milliseconds; 7 EAX the time as DOS's date and time; 0Ah a server DOS call: EBX the server VM, EAX and ESI the block that INT 21h AX=5D00h takes; 11h from the worker loop, EBX the VM), VNETSUP 0480h (0 version 86h; 1 EAX the settings; 2 a shutdown callback; 3 a driver's status: 310h, its version, its table, on the stack, called whether it started or not; 4 told of a transport: 1, 32h, on the stack), VNETBIOS 0014h (2 EBX the NCB; 3 EAX the LANAs, 7 here), NWLINK 0487h (0 version 100h, 1 EBX the function), VREDIR 0481h (0 version 86h, 1 EAX the announcement, 5 and 8 hooks). VREDIR registers remote API 3Fh with SERVER's service 1, SERVER itself 68h. IFSMGR 0Ah returned with carry each time here (files on FAT, no 32-bit file access): INT 21h AX=5D00h then does the work, so w16's server needs that path first.
+
+**Passwords** are compared with their case (ROPW opened the share for reading, ropw did not; FULLPW for writing); a blank one asks whether the share has two passwords (error 2/2118); a longer one than the share's fails.
+
 ## 13. SHELL
 
 `SHELL.DLL` (module SHELL) is the shell library of Windows 3.1: the registration database, drag and drop for receivers, `ShellExecute`/`FindExecutable`, icon extraction, the About box, environment substitution, and the shell hook. w16's is `shell/shelldll/` (`make shelldll`: `build/dos/SHELL.DLL`, also `build/w16/SYSTEM/SHELL.DLL`). It is a drop-in replacement: copied over `WINDOWS\SYSTEM\SHELL.DLL` it serves Microsoft's Program Manager, File Manager and applets. Windows 2.x has no SHELL.DLL (§8), so there is no 2.x build.

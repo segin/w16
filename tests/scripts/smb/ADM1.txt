@@ -1,0 +1,17 @@
+; ADM1: WfW's own administration of its file server: File Manager shares a
+; directory (Disk, Share As), then Net Watcher
+run WINFILE.EXE
+wait 5000
+menu d
+wait 1000
+snap C:\A1.BMP
+key 1B
+key 1B
+wait 500
+dumpmenu
+run NETWATCH.EXE
+wait 5000
+snap C:\A2.BMP
+dumpmenu
+dump
+wait 2000

@@ -9,7 +9,9 @@ error class and code, flags, tree, user, word count and words, and data in
 hexadecimal. What varies from run to run (session keys, challenges, times)
 is left as it is.
 Exit status 1 if the server could not be reached."""
-import socket, struct, sys, time
+import functools, socket, struct, sys, time
+
+print = functools.partial(print, flush=True)    # (smbrun.sh stops it at the end)
 
 DIALECTS = ['PC NETWORK PROGRAM 1.0', 'MICROSOFT NETWORKS 1.03',
             'MICROSOFT NETWORKS 3.0', 'DOS LM1.2X002', 'LANMAN1.0',
@@ -28,6 +30,7 @@ class Smb:
     def __init__(self, host, port, server, client='SMBPROBE'):
         self.s = socket.create_connection((host, port), 10)
         self.s.settimeout(15)
+        self.where = host, port, server
         self.tid = self.uid = self.mid = 0
         self.pid = 0x1234
         body = nbname(server, 0x20) + nbname(client, 0)
@@ -92,7 +95,9 @@ class Reply:
     def __str__(self):
         return ('cmd %02x err %d/%d res %02x fl %02x/%04x tid %04x uid %04x wct %d [%s] bcc %d [%s]' % (
             self.cmd, self.cls, self.code, self.res, self.flags, self.flags2, self.tid, self.uid,
-            len(self.words) // 2, self.words.hex(' ', 2), self.bcc, self.data.hex()))
+            len(self.words) // 2, self.words.hex(' ', 2), self.bcc,
+            # (WfW's server sends unused memory along: the start is enough)
+            self.data[:256].hex() + ('...' if len(self.data) > 256 else '')))
 
 
 def dial(*names):
@@ -130,8 +135,14 @@ def sc_echo(new):
     negotiate(c)
     c.call('echo 1', 0x2B, struct.pack('<H', 1), b'hello')
     c.send(0x2B, struct.pack('<H', 3), b'abc')
+    c.s.settimeout(3)                   # (WfW's server sends one reply for three)
     for i in range(3):
-        print('echo 3, reply %d: %s' % (i + 1, c.recv()))
+        try:
+            print('echo 3, reply %d: %s' % (i + 1, c.recv()))
+        except socket.timeout:
+            print('echo 3, reply %d: none' % (i + 1))
+            break
+    c.s.settimeout(15)
     for op in (0x0E, 0x15, 0x20, 0x32, 0x33, 0x74, 0xA0, 0xD0, 0xFE):
         c.call('unknown %02x' % op, op)
 
@@ -176,12 +187,71 @@ def sc_rap(new):
     rap(c, 'unknown API 999', P('<H', 999) + b'WrLh\0B16\0' + P('<HH', 0, 4096))
 
 
+def sc_hold(new):
+    """a session with a file open for 80 seconds, for Net Watcher's lists (ADM3.txt)"""
+    for t in range(30):                 # until the share is made (ADM3.txt)
+        c = new()
+        negotiate(c)
+        if tcon(c, r'\\SRV\PROBE1', dev='A:').cls == 0:
+            break
+        time.sleep(3)
+    c.call('open', 0x02, struct.pack('<HH', 0x0042, 0), b'\x04\\AUTOEXEC.BAT\0')
+    time.sleep(80)
+    c.call('chkpth', 0x10, b'', b'\x04\\\0')
+
+
+def sc_password(new):
+    """a share with two passwords, ROPW and FULLPW (ADM3.txt's PROBE2)"""
+    for t in range(40):
+        c = new()
+        negotiate(c)
+        if tcon(c, r'\\SRV\PROBE2', dev='A:').code != 6:
+            break
+        time.sleep(3)
+    for pw in (b'', b' ', b'ROPW', b'ropw', b'FULLPW', b'BAD', b'FULLPW7890'):
+        c = new()
+        negotiate(c, 'MICROSOFT NETWORKS 1.03')
+        r = tcon(c, r'\\SRV\PROBE2', pw, dev='A:', what='tcon with "%s"' % pw.decode())
+        if r.cls == 0:
+            c.call('mkdir', 0x00, b'', b'\x04\\PWTEST\0')
+            c.call('rmdir', 0x01, b'', b'\x04\\PWTEST\0')
+    c = new()
+    negotiate(c)                        # (24 bytes: an answer to the challenge)
+    w = struct.pack('<BBHHH', 0xFF, 0, 0, 0, 24)
+    c.call('tconx, a wrong answer', 0x75, w, b'\x5a' * 24 + b'\\\\SRV\\PROBE2\0A:\0')
+
+
+def sc_print(new):
+    """a job for the shared printer PROBELPT (ADM6.txt), the queue asked for"""
+    for t in range(30):
+        c = new()
+        negotiate(c)
+        if tcon(c, r'\\SRV\PROBELPT', dev='LPT1:').cls == 0:
+            break
+        time.sleep(3)
+    P = struct.pack
+    r = c.call('open print', 0xC0, P('<HH', 0, 1), b'\x04PROBE JOB\0')
+    if r.cls:
+        return
+    fid = r.words[:2]
+    text = b'%!PS\n% a print job\nshowpage\n'
+    c.call('write print', 0xC1, fid, b'\x01' + P('<H', len(text)) + text)
+    c.call('close print', 0xC2, fid)
+    q = Smb(*c.where)
+    negotiate(q)
+    tcon(q, r'\\SRV\IPC$', dev='IPC')
+    for lv, d in ((0, b'B13'), (1, b'B13BWWWzzzzzWW'), (2, b'B13BWWWzzzzzWN\0WB21BB16B10zWWzDDz')):
+        rap(q, 'DosPrintQEnum %d' % lv, P('<H', 69) + b'WrLeh\0' + d + b'\0' + P('<HH', lv, 4096))
+    time.sleep(8)
+    rap(q, 'DosPrintQEnum 2 later', P('<H', 69) + b'WrLeh\0' + d + b'\0' + P('<HH', 2, 4096))
+
+
 SCENARIOS = {k[3:]: v for k, v in list(globals().items()) if k.startswith('sc_')}
 
 
 def main():
     host, port, server = sys.argv[1], int(sys.argv[2]), sys.argv[3]
-    names = sys.argv[4:] or list(SCENARIOS)
+    names = sys.argv[4:] or [n for n in SCENARIOS if n not in ('hold', 'print', 'password')]
     for t in range(60):                 # until the server answers
         try:
             Smb(host, port, server).s.close()

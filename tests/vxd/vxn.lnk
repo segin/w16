@@ -1,0 +1,5 @@
+# VXN.386: the file server's probe VxD (tests/vxd/vxn.c), an LE VxD with no device ID
+format windows vxd
+option quiet
+option nodefaultlibs
+export VXN_DDB.1

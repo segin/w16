@@ -1,0 +1,19 @@
+; ADM2: File Manager's Share As and Stop Sharing dialogs as they come up
+run WINFILE.EXE
+wait 5000
+cmd 254
+wait 2000
+snap C:\B1.BMP
+dump
+focus
+key 1B
+wait 1000
+run WINMETER.EXE
+wait 8000
+snap C:\B2.BMP
+dumpmenu
+run PRINTMAN.EXE
+wait 4000
+snap C:\B3.BMP
+dumpmenu
+dump

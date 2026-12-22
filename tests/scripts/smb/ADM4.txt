@@ -1,0 +1,14 @@
+; ADM4: Control Panel's Network: Startup Settings (the server's priority)
+; and Event Log Settings
+run CONTROL.EXE NETWORK
+wait 5000
+dblclick 75 348
+wait 2000
+snap C:\E1.BMP
+dump
+key 1B
+wait 1000
+dblclick 195 348
+wait 2000
+snap C:\E2.BMP
+dump
