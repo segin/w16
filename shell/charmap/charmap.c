@@ -30,15 +30,17 @@ static char cliptext[256];              /* what Copy put there (owner display) *
 static BOOL tabbing;                    /* a Tab key is being handled */
 static HBITMAP hbmtt;
 
-/* the status line (client coordinates; 3.1's on VGA): a black line at
-   169, the button face below it, two sunken panes */
-#define BAR_LINE   169
+/* the status line (client coordinates), placed by bar_layout: a black
+   line 23 pixels from the bottom, the button face below it, two sunken
+   panes (3.1's on VGA: 169; 8-427 and 448-602, 172-190) */
+static int barline, pane1r, pane2l, pane2r;
 #define PANE1_L    8
-#define PANE1_R    427
-#define PANE2_L    448
-#define PANE2_R    602
-#define PANE_T     172
-#define PANE_B     190
+#define PANE1_R    pane1r
+#define PANE2_L    pane2l
+#define PANE2_R    pane2r
+#define BAR_LINE   barline
+#define PANE_T     (barline + 3)
+#define PANE_B     (barline + 21)
 
 /**
  * @brief A string resource.
@@ -113,8 +115,8 @@ static void use_font(int i)
             z[k] = 0;
     }
     SendMessage(hcombo, CB_GETLBTEXT, i, (LPARAM)(LPSTR)curlf.lfFaceName);
-    /* (3.1's edit box: lfHeight 14, the face's pitch and set, weight 0) */
-    curlf.lfHeight = 14;
+    /* (3.1's edit box: lfHeight 14 on VGA, the face's pitch and set, weight 0) */
+    curlf.lfHeight = grid_font_height();
     curlf.lfPitchAndFamily = LOBYTE(LOWORD(data));
     curlf.lfCharSet = HIBYTE(LOWORD(data));
     if (heditfont)
@@ -167,7 +169,7 @@ static void paint_bar(HDC dc)
     HBRUSH face = CreateSolidBrush(GetSysColor(COLOR_BTNFACE));
     HFONT o;
     GetClientRect(hdlg, &c);
-    PatBlt(dc, 0, BAR_LINE, c.right, 1, BLACKNESS);
+    frame_bar(dc, 0, BAR_LINE, c.right, 1);
     SetRect(&r, 0, BAR_LINE + 1, c.right, c.bottom);
     FillRect(dc, &r, face);
     DeleteObject(face);
@@ -567,23 +569,43 @@ static DWORD GetDialogBaseUnitsOf(HWND d)
 }
 
 /**
+ * @brief Places the status line for the dialog's size and base units
+ * (3.1's: the panes' edges go with the dialog font's width).
+ */
+static void bar_layout(void)
+{
+    RECT c;
+    int bx = LOWORD(GetDialogBaseUnitsOf(hdlg));
+    GetClientRect(hdlg, &c);
+    barline = c.bottom - 23;
+    pane1r = 60 * bx + 7;
+    pane2l = 65 * bx - 7;
+    pane2r = c.right - 7;
+}
+
+/**
  * @brief Sets the controls up: the grid's size and place, the fonts, the
  * face from WIN.INI.
  */
 static void init_dialog(void)
 {
     char sec[16], key[8], def[LF_FACESIZE], face[LF_FACESIZE];
-    int cx, cy, i;
+    int cx, cy, w, i;
+    DWORD du;
     RECT r;
     hcombo = GetDlgItem(hdlg, IDC_FONT);
     hedit = GetDlgItem(hdlg, IDC_TOCOPY);
     /* the grid, made here (3.1's has no WS_EX_NOPARENTNOTIFY: not from the
-       template; the last window, so last in the tab order), as large as
-       its cells, at 7, 24.5 dialog units (12, 40 on VGA) */
-    grid_size(&cx, &cy);
-    SetRect(&r, 7, 49, 0, 0);
-    r.left = MulDiv(7, LOWORD(GetDialogBaseUnitsOf(hdlg)), 4);
-    r.top = MulDiv(49, HIWORD(GetDialogBaseUnitsOf(hdlg)), 16);
+       template; the last window, so last in the tab order): the largest
+       cells that fit 294 x 77 dialog units, centred in that width from 7
+       and between 20 and the status line (12, 40 on VGA). Fitted to 3.1's
+       program with dialog base units of 7 x 13 (VGA), 6 x 13 and 8 x 16 */
+    bar_layout();
+    du = GetDialogBaseUnitsOf(hdlg);
+    w = (294 * LOWORD(du) + 2) / 4;
+    grid_size(w, MulDiv(77, HIWORD(du), 8), &cx, &cy);
+    r.left = (7 * LOWORD(du) + 2) / 4 + (w - cx) / 2;
+    r.top = (MulDiv(20, HIWORD(du), 8) + barline - cy) / 2;
     hgrid = CreateWindow("CharGridWClass", "", WS_CHILD | WS_VISIBLE | WS_TABSTOP,
                          r.left, r.top, cx, cy, hdlg, (HMENU)IDC_GRID, g_inst, NULL);
     hbarfont = CreateFont(-11, 0, 0, 0, FW_NORMAL, 0, 0, 0, ANSI_CHARSET, 0, 0, 0,

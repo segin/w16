@@ -5,7 +5,7 @@
  *
  * As Windows 3.1's (SNAP dumps and screenshots on 3.1): 32 columns by 7
  * rows, characters 20h-FFh in the selected font, centred in their cells;
- * cells two dialog base units across by one and a pixel down (16 x 17 on VGA),
+ * cells the largest that fit the dialog's room for them (16 x 17 on VGA),
  * black lines at 1 + 16k and 1 + 17k in a white window 32 x 16 + 3 by
  * 7 x 17 + 3. The selected cell has a two-pixel black frame on its lines
  * (its four corner pixels left out) and, with the focus, a dotted focus
@@ -31,26 +31,28 @@ static BOOL zooming, mousezoom, hasfocus;
 static HWND hgrid;
 
 /**
- * @brief The cell size from the dialog base units: two widths by the
- * height + 1 (16 x 17 on VGA, as 3.1's).
+ * @brief Sets the cell size: the largest cells whose grid fits in an area
+ * (16 x 17 on VGA, as 3.1's), and tells the grid window's size for them.
+ * @param w the area's width
+ * @param h the area's height
+ * @param cx receives the grid's width
+ * @param cy receives the grid's height
  */
-static void metrics(void)
+void grid_size(int w, int h, int *cx, int *cy)
 {
-    DWORD du = GetDialogBaseUnits();
-    cw = LOWORD(du) * 2;
-    ch = HIWORD(du) + 1;
+    cw = max((w - 3) / NCOLS, 4);
+    ch = max((h - 3) / NROWS, 4);
+    *cx = NCOLS * cw + 3;
+    *cy = NROWS * ch + 3;
 }
 
 /**
- * @brief The grid window's size for the cells.
- * @param cx receives its width
- * @param cy receives its height
+ * @brief The characters' lfHeight for the cells (14 on VGA).
+ * @return a cell's height less 3
  */
-void grid_size(int *cx, int *cy)
+int grid_font_height(void)
 {
-    metrics();
-    *cx = NCOLS * cw + 3;
-    *cy = NROWS * ch + 3;
+    return ch - 3;
 }
 
 /**
@@ -63,6 +65,36 @@ static void cell_origin(int i, int *x, int *y)
 {
     *x = 1 + (i % NCOLS) * cw;
     *y = 1 + (i / NCOLS) * ch;
+}
+
+/**
+ * @brief Fills a rectangle with the window frame colour (every line, the
+ * zoom box's frame and its shadow: 3.1's).
+ * @param dc the DC
+ * @param x left
+ * @param y top
+ * @param w width
+ * @param h height
+ */
+void frame_bar(HDC dc, int x, int y, int w, int h)
+{
+    RECT r;
+    COLORREF o = SetBkColor(dc, GetSysColor(COLOR_WINDOWFRAME));
+    SetRect(&r, x, y, x + w, y + h);
+    ExtTextOut(dc, 0, 0, ETO_OPAQUE, &r, NULL, 0, NULL);
+    SetBkColor(dc, o);
+}
+
+/**
+ * @brief Fills a rectangle with the window colour.
+ * @param dc the DC
+ * @param r the rectangle
+ */
+static void fill_window(HDC dc, const RECT FAR *r)
+{
+    HBRUSH b = CreateSolidBrush(GetSysColor(COLOR_WINDOW));
+    FillRect(dc, r, b);
+    DeleteObject(b);
 }
 
 /**
@@ -94,10 +126,10 @@ static void draw_selection(HDC dc)
     int x, y;
     RECT r;
     cell_origin(sel, &x, &y);
-    PatBlt(dc, x + 1, y - 1, cw - 1, 2, BLACKNESS);
-    PatBlt(dc, x + 1, y + ch, cw - 1, 2, BLACKNESS);
-    PatBlt(dc, x - 1, y + 1, 2, ch - 1, BLACKNESS);
-    PatBlt(dc, x + cw, y + 1, 2, ch - 1, BLACKNESS);
+    frame_bar(dc, x + 1, y - 1, cw - 1, 2);
+    frame_bar(dc, x + 1, y + ch, cw - 1, 2);
+    frame_bar(dc, x - 1, y + 1, 2, ch - 1);
+    frame_bar(dc, x + cw, y + 1, 2, ch - 1);
     if (hasfocus) {
         SetRect(&r, x + 1, y + 1, x + cw, y + ch);
         DrawFocusRect(dc, &r);
@@ -115,14 +147,14 @@ static void paint(HDC dc, HWND w)
     int i;
     HFONT o;
     GetClientRect(w, &r);
-    FillRect(dc, &r, GetStockObject(WHITE_BRUSH));
+    fill_window(dc, &r);
     for (i = 0; i <= NCOLS; i++)
-        PatBlt(dc, 1 + i * cw, 1, 1, NROWS * ch + 1, BLACKNESS);
+        frame_bar(dc, 1 + i * cw, 1, 1, NROWS * ch + 1);
     for (i = 0; i <= NROWS; i++)
-        PatBlt(dc, 1, 1 + i * ch, NCOLS * cw + 1, 1, BLACKNESS);
+        frame_bar(dc, 1, 1 + i * ch, NCOLS * cw + 1, 1);
     o = SelectObject(dc, hfont ? hfont : GetStockObject(SYSTEM_FONT));
     SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, RGB(0, 0, 0));
+    SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
     for (i = 0; i < NCOLS * NROWS; i++)
         draw_char(dc, i);
     SelectObject(dc, o);
@@ -153,20 +185,20 @@ static void zoom_draw(void)
     x0 = zoomrc.left;
     y0 = zoomrc.top;
     SetRect(&r, x0 + 1, y0 + 1, x0 + ZOOMW - 1, y0 + ZOOMH - 1);
-    FillRect(dc, &r, GetStockObject(WHITE_BRUSH));
-    PatBlt(dc, x0, y0, ZOOMW, 1, BLACKNESS);
-    PatBlt(dc, x0, y0 + ZOOMH - 1, ZOOMW, 1, BLACKNESS);
-    PatBlt(dc, x0, y0, 1, ZOOMH, BLACKNESS);
-    PatBlt(dc, x0 + ZOOMW - 1, y0, 1, ZOOMH, BLACKNESS);
+    fill_window(dc, &r);
+    frame_bar(dc, x0, y0, ZOOMW, 1);
+    frame_bar(dc, x0, y0 + ZOOMH - 1, ZOOMW, 1);
+    frame_bar(dc, x0, y0, 1, ZOOMH);
+    frame_bar(dc, x0 + ZOOMW - 1, y0, 1, ZOOMH);
     /* the shadow, stepped at its ends (3.1's): its first column and row
        from a pixel in, the second from two */
-    PatBlt(dc, x0 + ZOOMW, y0 + 1, 1, ZOOMH, BLACKNESS);
-    PatBlt(dc, x0 + ZOOMW + 1, y0 + 2, 1, ZOOMH, BLACKNESS);
-    PatBlt(dc, x0 + 1, y0 + ZOOMH, ZOOMW, 1, BLACKNESS);
-    PatBlt(dc, x0 + 2, y0 + ZOOMH + 1, ZOOMW, 1, BLACKNESS);
+    frame_bar(dc, x0 + ZOOMW, y0 + 1, 1, ZOOMH);
+    frame_bar(dc, x0 + ZOOMW + 1, y0 + 2, 1, ZOOMH);
+    frame_bar(dc, x0 + 1, y0 + ZOOMH, ZOOMW, 1);
+    frame_bar(dc, x0 + 2, y0 + ZOOMH + 1, ZOOMW, 1);
     o = SelectObject(dc, hzoom ? hzoom : GetStockObject(SYSTEM_FONT));
     SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, RGB(0, 0, 0));
+    SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
     ext = GetTextExtent(dc, &c, 1);
     /* (centred in the box: 3.1's) */
     TextOut(dc, x0 + (ZOOMW - (int)LOWORD(ext)) / 2, y0 + (ZOOMH - (int)HIWORD(ext)) / 2, &c, 1);
@@ -214,8 +246,10 @@ static void zoom_show(BOOL show)
     if (!show)
         return;
     cell_origin(sel, &x, &y);
-    p.x = x - 11;
-    p.y = y - 11;
+    /* (the box and its shadow centred on the cell, a pixel up and left:
+       11 pixels before it on VGA, 9 across for 13-pixel cells, as 3.1's) */
+    p.x = x - (ZOOMW + SHADOW - cw) / 2 - 1;
+    p.y = y - (ZOOMH + SHADOW - ch) / 2 - 1;
     ClientToScreen(hgrid, &p);
     ScreenToClient(GetParent(hgrid), &p);
     SetRect(&zoomrc, p.x, p.y, p.x + ZOOMW, p.y + ZOOMH);

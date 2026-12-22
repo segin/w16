@@ -49,7 +49,9 @@
 BOOL grid_register(HINSTANCE inst);
 void grid_set_font(HWND grid, const LOGFONT FAR *lf);
 int grid_selected(HWND grid);
-void grid_size(int *cx, int *cy);
+void grid_size(int w, int h, int *cx, int *cy);
+int grid_font_height(void);
+void frame_bar(HDC dc, int x, int y, int w, int h);
 
 /* the grid tells its parent (WM_COMMAND, this ID's notification codes) */
 #define GN_SELCHANGE    1               /* the selected character changed */
