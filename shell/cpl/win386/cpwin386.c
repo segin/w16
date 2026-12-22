@@ -48,6 +48,7 @@
 #include "cplutil.h"
 
 HINSTANCE g_hinst;
+static UINT helpmsg;                    /* Control Panel's registered "ShellHelp" */
 
 static char s_enh[] = "386Enh";
 static char s_sysini[] = "SYSTEM.INI";
@@ -409,6 +410,10 @@ static void write_swap(HWND dlg, SWAP *s)
 
 BOOL FAR PASCAL __loadds VmemProc(HWND dlg, UINT m, WPARAM wp, LPARAM lp)
 {
+    if (m == helpmsg && m) {                /* F1 */
+        help(dlg, 0x25B);
+        return TRUE;
+    }
     switch (m) {
     case WM_INITDIALOG: {
         RECT r, g;
@@ -624,6 +629,10 @@ static void spin(HWND dlg, int edit, int delta)
 
 BOOL FAR PASCAL __loadds EnhProc(HWND dlg, UINT m, WPARAM wp, LPARAM lp)
 {
+    if (m == helpmsg && m) {                /* F1 */
+        help(dlg, 0x77);
+        return TRUE;
+    }
     switch (m) {
     case WM_INITDIALOG:
         init_enh(dlg);
@@ -680,6 +689,7 @@ LONG FAR PASCAL __loadds CPlApplet(HWND hwnd, UINT m, LPARAM l1, LPARAM l2)
 {
     switch (m) {
     case CPL_INIT:
+        helpmsg = RegisterWindowMessage("ShellHelp");
         /* observed: not in Control Panel in Standard mode */
         return (GetWinFlags() & WF_ENHANCED) != 0;
     case CPL_GETCOUNT:
@@ -692,6 +702,20 @@ LONG FAR PASCAL __loadds CPlApplet(HWND hwnd, UINT m, LPARAM l1, LPARAM l2)
         p->idName = IDS_NAME;
         p->idInfo = IDS_INFO;
         p->lData = 0;
+        return 0;
+    }
+    case CPL_NEWINQUIRE: {
+        LPNEWCPLINFO p = (LPNEWCPLINFO)l2;
+        if (l1 != 0 || p == NULL)
+            return 1;
+        p->dwSize = sizeof *p;
+        p->dwFlags = 0;
+        p->dwHelpContext = 0x77;
+        p->lData = 0;
+        p->hIcon = LoadIcon(g_hinst, MAKEINTRESOURCE(IDI_ENH386));
+        LoadString(g_hinst, IDS_NAME, p->szName, sizeof p->szName);
+        LoadString(g_hinst, IDS_INFO, p->szInfo, sizeof p->szInfo);
+        lstrcpy(p->szHelpFile, "control.hlp");
         return 0;
     }
     case CPL_DBLCLK:

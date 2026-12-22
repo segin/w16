@@ -127,6 +127,7 @@ BOOL FAR PASCAL __loadds AdvancedProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 {
     char key[16], t[64], fmt[64];
     (void)lp;
+    F1_HELP(dlg, msg);
     switch (msg) {
     case WM_INITDIALOG: {
         int i;
@@ -191,6 +192,7 @@ BOOL FAR PASCAL __loadds SettingsProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 {
     char key[8], val[64], t[64], fmt[64];
     (void)lp;
+    F1_HELP(dlg, msg);
     switch (msg) {
     case WM_INITDIALOG: {
         int i;
@@ -286,6 +288,7 @@ static void set_port(HWND dlg, int p)
 
 BOOL FAR PASCAL __loadds PortsProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 {
+    F1_HELP(dlg, msg);
     switch (msg) {
     case WM_INITDIALOG:
         ports_dlg = dlg;

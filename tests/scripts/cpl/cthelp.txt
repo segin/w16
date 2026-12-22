@@ -1,0 +1,49 @@
+;! build THELP.EXE WINDOWS/WINHELP.EXE
+; F1: on the selected applet, on menu items, in an applet's dialog
+blinktime 65535
+run CONTROL.EXE
+wait 5000
+mark 1
+key 70
+wait 1500
+mark 2
+menu s
+wait 500
+key 70
+wait 1500
+mark 3
+menu s
+wait 500
+key 28
+key 70
+wait 1500
+mark 4
+menu h
+wait 500
+key 28
+key 70
+wait 1500
+mark 5
+menu h
+wait 500
+key 26
+key 70
+wait 1500
+mark 6
+run CONTROL.EXE keyboard
+wait 2500
+key 70
+wait 1500
+key 1B
+wait 1000
+mark 7
+menu s
+wait 500
+key 26
+key 70
+wait 1500
+mark 8
+close
+wait 2000
+postwin CtlPanelClass 10 0 0
+wait 2000

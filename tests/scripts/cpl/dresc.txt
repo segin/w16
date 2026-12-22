@@ -1,0 +1,29 @@
+;! w16 DRIVERS.CPL WINDOWS/SYSTEM/DRIVERS.CPL
+;! file oemset2.inf OEM/OEMSETUP.INF
+;! file dct.ini DCT.INI
+;! build DCTA.DRV OEM/DCTA.DRV
+;! build DCTB.DRV OEM/DCTB.DRV
+;! file dct.ini OEM/DCTB.386
+;! file dct.ini OEM/DCTX.386
+;! build DCTA.DRV WINDOWS/SYSTEM/DCTA.DRV
+; each dialog given up in turn; the disk prompt's path the second time
+blinktime 65535
+run CONTROL.EXE DRIVERS
+wait 4000
+alt a
+wait 1500
+key 1B
+wait 1200
+dump
+snap A0.BMP
+alt a
+wait 1500
+key 0D
+wait 1500
+key 1B
+wait 1200
+dump
+snap A1.BMP
+postwin #32770 111 2 0
+wait 1500
+dump

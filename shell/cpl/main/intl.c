@@ -860,6 +860,7 @@ static char drv_prompt[160], drv_path[144];
 BOOL FAR PASCAL __loadds InstallDrvProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 {
     (void)lp;
+    F1_HELP(dlg, msg);
     switch (msg) {
     case WM_INITDIALOG:
         SetDlgItemText(dlg, IDC_DR_TEXT, drv_prompt);
@@ -1162,6 +1163,7 @@ static int count_of(const char *s, char c)
 BOOL FAR PASCAL __loadds IntlDateProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 {
     (void)lp;
+    F1_HELP(dlg, msg);
     switch (msg) {
     case WM_INITDIALOG: {
         int y, m, d;
@@ -1281,6 +1283,7 @@ BOOL FAR PASCAL __loadds IntlDateProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 BOOL FAR PASCAL __loadds IntlTimeProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 {
     (void)lp;
+    F1_HELP(dlg, msg);
     switch (msg) {
     case WM_INITDIALOG:
         CheckRadioButton(dlg, IDC_IT_12, IDC_IT_24, work.iTime ? IDC_IT_24 : IDC_IT_12);
@@ -1357,6 +1360,7 @@ static int digits_of(HWND dlg, int id, int old)
 
 BOOL FAR PASCAL __loadds IntlCurrProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 {
+    F1_HELP(dlg, msg);
     switch (msg) {
     case WM_INITDIALOG: {
         char b[8];
@@ -1402,6 +1406,7 @@ BOOL FAR PASCAL __loadds IntlCurrProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 BOOL FAR PASCAL __loadds IntlNumProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 {
     (void)lp;
+    F1_HELP(dlg, msg);
     switch (msg) {
     case WM_INITDIALOG: {
         char b[8];
@@ -1447,6 +1452,7 @@ static void sub_dialog(HWND dlg, int id, DLGPROC proc)
 
 BOOL FAR PASCAL __loadds IntlProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 {
+    F1_HELP(dlg, msg);
     switch (msg) {
     case WM_INITDIALOG:
         intl_dlg = dlg;

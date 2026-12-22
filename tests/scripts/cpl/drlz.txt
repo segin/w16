@@ -1,0 +1,36 @@
+;! w16 DRIVERS.CPL WINDOWS/SYSTEM/DRIVERS.CPL
+;! file oemset2.inf OEM/OEMSETUP.INF
+;! file dct.ini DCT.INI
+;! szdd DCTB.DRV OEM/DCTB.DR_
+; a compressed driver file on the disk
+blinktime 65535
+run CONTROL.EXE DRIVERS
+wait 4000
+alt a
+wait 1500
+key 0D
+wait 1500
+type C:\OEM
+wait 300
+key 0D
+wait 2500
+char b
+wait 300
+key 0D
+wait 4500
+dump
+snap A0.BMP
+exists C:\CMP.LOG C:\WINDOWS\SYSTEM\DCTA.DRV
+exists C:\CMP.LOG C:\WINDOWS\SYSTEM\DCTB.DRV
+exists C:\CMP.LOG C:\WINDOWS\SYSTEM\DCTB.386
+exists C:\CMP.LOG C:\WINDOWS\SYSTEM\DCTX.386
+alt d
+wait 1500
+dump
+snap A1.BMP
+key 1B
+wait 1500
+key 1B
+wait 1500
+key 1B
+wait 1500

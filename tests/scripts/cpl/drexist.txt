@@ -1,0 +1,47 @@
+;! w16 DRIVERS.CPL WINDOWS/SYSTEM/DRIVERS.CPL
+; a driver of SETUP.INF whose file is there already: Driver Exists; Current,
+; then again with New (its disk prompt, cancelled)
+blinktime 65535
+run CONTROL.EXE DRIVERS
+wait 4000
+alt a
+wait 1500
+char t
+wait 300
+key 0D
+wait 2500
+dump
+info
+snap E0.BMP
+alt r
+wait 4000
+dump
+info
+snap E1.BMP
+alt d
+wait 1500
+dump
+info
+snap E2.BMP
+alt a
+wait 1500
+char t
+wait 300
+key 0D
+wait 2000
+alt n
+wait 2500
+dump
+info
+snap E3.BMP
+key 1B
+wait 1500
+dump
+info
+snap E4.BMP
+key 1B
+wait 1500
+key 1B
+wait 1500
+key 1B
+wait 1500

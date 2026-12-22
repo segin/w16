@@ -1,0 +1,7 @@
+; Windows ended with Control Panel open: its place is saved
+run CONTROL.EXE
+wait 4000
+movewin 40 30 350 260
+wait 500
+exitwin
+wait 2000

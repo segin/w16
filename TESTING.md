@@ -121,7 +121,7 @@ Microsoft's; `tests/wfobs.sh` for observing the original; scripts with
 `; fmx:` load w16's File Manager extension probe FMX.DLL, `tests/apps/fmx.c`),
 `tests/cplscenarios.sh` (w16's Control Panel and applets against Microsoft's:
 CONTROL.INI, WIN.INI, SYSTEM.INI byte for byte and every screenshot within
-`tests/scripts/cpl.baseline`; `fn*` Fonts, `pt*` Ports, `en*` 386 Enhanced
+`tests/scripts/cpl.baseline`; `ct*` Control Panel's own window, `dr*` Drivers (its test drivers DCTA to DCTC, `tests/drv/dct.c`), `CPL_WFW=1` all of it on Windows for Workgroups 3.11; `fn*` Fonts, `pt*` Ports, `en*` 386 Enhanced
 in `WIN /3`, `en*w` with w16's WIN386 as well; C:\CMP.LOG compared too:
 broadcasts in `wnchange`, blink counts in `dkblk*`, keyboard SetSpeed
 calls in `kbspeed*`, which files are left in `fnaddtt*`, `fnremtt` (SNAP's `exists`); `;! survive` scenarios where 3.1's MAIN.CPL dies; the Help buttons' WinHelp requests in `cphelp*`, THELP standing in for WINHELP.EXE; `REFRUN_GDLOG=1 CPL_GET=GD.LOG` logs GDI's calls of both runs, `CPL_OUT` another output directory),

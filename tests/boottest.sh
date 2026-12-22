@@ -611,6 +611,12 @@
 #              under its KRNL286 / KRNL386 (tests/lzexpand/lztree.sh), the
 #              same sections; quirks: the sections eof, zero and long
 #              matches, where w16 still differs (ARCHITECTURE.md, LZEXPAND)
+#   drvcpl     the Drivers applet and Control Panel's own window (DRIVERS.CPL,
+#              CONTROL.EXE; ARCHITECTURE.md 14.2, 14.10): scenarios of
+#              tests/scripts/cpl (tests/cplscenarios.sh) with Microsoft's
+#              files and with w16's on the reference 3.1, and some on
+#              Windows for Workgroups 3.11: SYSTEM.INI and CONTROL.INI, the
+#              messages the test drivers got, the screens
 #   charmap    w16 Character Map (shell/charmap, ARCHITECTURE.md 15.16)
 #              against Windows 3.1's: each SNAP script in
 #              tests/scripts/charmap with Microsoft's CHARMAP.EXE and with
@@ -1515,7 +1521,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike charmap dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
+cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike charmap drvcpl dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -4263,9 +4269,13 @@ serial1=file file:$out/win386audit-vxp.com1" timeout 400 "$root/tests/inputrun.s
                     -b 40 -t 600 "$s" "$out/cpclose-t386" "$@" -3 > "$out/cpclose-t386.txt" 2>&1 || true
                 ccmp "$out/cpclose-t286" "$out/cpclose-t386" tree ;;
             *)
-                cp "$root/.tools/ref/win31/cdrive/WINDOWS/WIN.INI" "$out/cpclose-WIN.INI"
-                python3 "$root/tests/scripts/iniset.py" "$out/cpclose-WIN.INI" 'windows:run=CONTROL.EXE' \
+                # (made aside and moved in: the parts run at the same time and
+                # share it; one once read it while another wrote it)
+                _wi=$out/cpclose-WIN.$pk
+                cp "$root/.tools/ref/win31/cdrive/WINDOWS/WIN.INI" "$_wi"
+                python3 "$root/tests/scripts/iniset.py" "$_wi" 'windows:run=CONTROL.EXE' \
                     'windows:MouseSpeed=0' 'windows:CursorBlinkRate=65535'
+                mv "$_wi" "$out/cpclose-WIN.INI"
                 set -- -r -f "$out/cpclose-WIN.INI=WINDOWS/WIN.INI"
                 w16cp="-f $root/build/dos/CONTROL.EXE=WINDOWS/CONTROL.EXE -f $root/build/dos/MAIN.CPL=WINDOWS/SYSTEM/MAIN.CPL"
                 case $pk in
@@ -5379,6 +5389,19 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         [ "$r" != ok ] || grep -q 'VX21 .*x87=ok' "$out/sse.txt" || r="VX21's x87 state lost ($out/sse.txt)"
         if [ "$r" = ok ]; then echo "ok   sse: SSE in Windows and a DOS box, each VM's XMM and x87 registers its own"
         else echo "FAIL sse: $r"; fails=$((fails + 1)); fi ;;
+    drvcpl)
+        # the Drivers applet and Control Panel's window (tests/cplscenarios.sh),
+        # four scenarios at a time, then a few on WfW 3.11
+        : > "$out/drvcpl.txt"
+        for _w in "" 1; do
+            _n="dropen drrem drset2"
+            [ -n "$_w" ] || _n="dropen dradd drb2 drb8 drexist drlz drp6 drrem drset2 ctcolors ctdont ctdrv ctmenu ctsecond ctsel"
+            echo "$_n" | tr ' ' '\n' | CPL_WFW=$_w CPL_OUT=$out/drvcpl \
+                xargs -P 4 -n 1 "$root/tests/cplscenarios.sh" >> "$out/drvcpl.txt" 2>&1 || true
+        done
+        if [ "$(grep -c '^== .*: ok' "$out/drvcpl.txt")" = 18 ]; then
+            echo "ok   drvcpl: the Drivers applet and Control Panel as Windows 3.1's and 3.11's (18 scenarios: INI files, driver messages, screens)"
+        else echo "FAIL drvcpl: $(grep '^== .*FAIL' "$out/drvcpl.txt" | cut -d: -f1 | tr -d '=' | tr '\n' ' ') ($out/drvcpl.txt)"; fails=$((fails + 1)); fi ;;
     charmap)
         # Character Map against 3.1's (tests/charmapcmp.sh)
         if "$root/tests/charmapcmp.sh" "$out/charmap" > "$out/charmap.txt" 2>&1; then

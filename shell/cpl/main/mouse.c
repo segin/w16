@@ -150,6 +150,7 @@ static void set_dblclk_bar(HWND dlg)
 
 BOOL FAR PASCAL __loadds MouseProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 {
+    F1_HELP(dlg, msg);
     switch (msg) {
     case WM_INITDIALOG: {
         HWND sb;
@@ -297,6 +298,38 @@ BOOL FAR PASCAL __loadds MouseProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
         break;
     }
     return FALSE;
+}
+
+/**
+ * @brief The mouse driver's own icon, name and description, when MOUSE.DRV
+ * has an applet that gives them (its CplApplet asked with CPL_NEWINQUIRE,
+ * then CPL_INQUIRE, as Control Panel asks).
+ * @param parent Control Panel's window
+ * @param p filled in; untouched when the driver gives nothing
+ * @return TRUE when the driver answered
+ */
+BOOL mouse_inquire(HWND parent, NEWCPLINFO FAR *p)
+{
+    HMODULE m = GetModuleHandle("MOUSE");
+    MOUSEAPPLET f = m ? (MOUSEAPPLET)GetProcAddress(m, MAKEINTRESOURCE(6)) : NULL;
+    CPLINFO c;
+    if (!f)
+        return FALSE;
+    p->dwSize = 0;
+    f(parent, CPL_NEWINQUIRE, 0, (LPARAM)p);
+    if (p->dwSize == sizeof *p)
+        return TRUE;
+    c.idIcon = c.idName = c.idInfo = 0;
+    f(parent, CPL_INQUIRE, 0, (LPARAM)(LPCPLINFO)&c);
+    if (!c.idIcon || !c.idName)
+        return FALSE;
+    p->hIcon = LoadIcon(m, MAKEINTRESOURCE(c.idIcon));
+    p->szInfo[0] = 0;
+    LoadString(m, c.idName, p->szName, sizeof p->szName);
+    LoadString(m, c.idInfo, p->szInfo, sizeof p->szInfo);
+    p->lData = c.lData;
+    p->dwSize = sizeof *p;
+    return TRUE;
 }
 
 void mouse_applet(HWND parent)

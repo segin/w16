@@ -1,0 +1,5 @@
+# DCTC.DRV (tests/drv/dct.c), a driver for the Drivers applet's tests
+@tests/apps/dll.lnk
+option modname=DCTC
+option description 'AUX:w16 test driver C'
+export DRIVERPROC.1

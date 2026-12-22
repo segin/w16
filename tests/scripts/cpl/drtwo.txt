@@ -1,0 +1,67 @@
+;! w16 DRIVERS.CPL WINDOWS/SYSTEM/DRIVERS.CPL
+;! file oemset1.inf OEM/OEMSETUP.INF
+;! file dct.ini DCT.INI
+;! build DCTA.DRV OEM/DCTA.DRV
+;! build DCTB.DRV OEM/DCTB.DRV
+;! file dct.ini OEM/DCTB.386
+;! ini DCT.INI DCTB.DRV:m9=1
+; two drivers of one type: the second's alias; the same driver added again
+blinktime 65535
+run CONTROL.EXE DRIVERS
+wait 4000
+alt a
+wait 1500
+key 0D
+wait 1500
+type C:\OEM
+wait 300
+key 0D
+wait 2500
+key 0D
+wait 4500
+alt a
+wait 1500
+key 0D
+wait 1500
+type C:\OEM
+wait 300
+key 0D
+wait 2500
+key 28
+wait 300
+key 0D
+wait 5000
+dump
+info
+snap X0.BMP
+alt d
+wait 1500
+alt a
+wait 1500
+key 0D
+wait 1500
+type C:\OEM
+wait 300
+key 0D
+wait 2500
+key 0D
+wait 4000
+dump
+info
+snap X1.BMP
+alt n
+wait 4000
+dump
+info
+snap X2.BMP
+alt d
+wait 1500
+dump
+info
+snap X3.BMP
+key 1B
+wait 1500
+key 1B
+wait 1500
+key 1B
+wait 1500

@@ -1,0 +1,5 @@
+# DCTA.DRV (tests/drv/dct.c), a driver for the Drivers applet's tests
+@tests/apps/dll.lnk
+option modname=DCTA
+option description 'WAVE,MIDI:w16 test driver A'
+export DRIVERPROC.1

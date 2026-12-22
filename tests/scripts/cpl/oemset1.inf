@@ -1,0 +1,10 @@
+; a driver disk for the Drivers applet's tests (dr*.txt)
+[disks]
+    1 =. ,"w16 Test Disk #1",disk1
+    2 =. ,"w16 Test Disk #2",disk2
+
+[Installable.Drivers]
+; key = filename, type(s), description, VxD(s), Default Params
+tesb = 1:dctb.drv, "MIDI", "Test Driver B", 1:dctb.386,
+tesa = 1:dcta.drv, "WAVE,MIDI", "Test Driver A",,
+tesc = 2:dctc.drv, "AUX", "Test Driver C",,,tesb

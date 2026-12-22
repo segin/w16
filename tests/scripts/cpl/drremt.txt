@@ -1,0 +1,25 @@
+;! w16 DRIVERS.CPL WINDOWS/SYSTEM/DRIVERS.CPL
+; a driver of the system's (Timer) removed all the same
+blinktime 65535
+run CONTROL.EXE DRIVERS
+wait 4000
+key 28
+wait 500
+alt r
+wait 1500
+alt y
+wait 3500
+dump
+info
+snap T0.BMP
+alt d
+wait 2000
+dump
+info
+snap T1.BMP
+key 1B
+wait 1500
+key 1B
+wait 1500
+key 1B
+wait 1500

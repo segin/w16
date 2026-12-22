@@ -1,0 +1,48 @@
+;! w16 DRIVERS.CPL WINDOWS/SYSTEM/DRIVERS.CPL
+;! file oemset1.inf OEM/OEMSETUP.INF
+;! file dct.ini DCT.INI
+;! build DCTA.DRV OEM/DCTA.DRV
+;! build DCTB.DRV OEM/DCTB.DRV
+;! file dct.ini OEM/DCTB.386
+;! build DCTA.DRV WINDOWS/SYSTEM/DCTA.DRV
+;! build DCTB.DRV WINDOWS/SYSTEM/DCTB.DRV
+;! ini WINDOWS/SYSTEM.INI drivers:WAVE=dcta.drv /p 1
+;! ini WINDOWS/SYSTEM.INI drivers:MIDI=dctb.drv
+;! ini WINDOWS/SYSTEM.INI drivers:AUX=nosuch.drv
+;! ini DCT.INI DCTA.DRV:m7=2
+; drivers no INF file names (their module descriptions), one whose file is
+; missing, parameters; Setup, answered with a restart
+blinktime 65535
+run CONTROL.EXE DRIVERS
+wait 4000
+key 23
+wait 800
+dump
+info
+snap S0.BMP
+key 26
+wait 800
+snap S1.BMP
+key 26
+wait 500
+key 24
+wait 800
+dump
+info
+snap S2.BMP
+alt s
+wait 2500
+dump
+info
+snap S3.BMP
+alt d
+wait 1500
+dump
+info
+snap S4.BMP
+key 1B
+wait 1500
+key 1B
+wait 1500
+key 1B
+wait 1500

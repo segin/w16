@@ -1,0 +1,43 @@
+;! w16 DRIVERS.CPL WINDOWS/SYSTEM/DRIVERS.CPL
+;! file oemset1.inf OEM/OEMSETUP.INF
+;! file dct.ini DCT.INI
+;! build DCTA.DRV OEM/DCTA.DRV
+;! build DCTB.DRV OEM/DCTB.DRV
+;! file dct.ini OEM/DCTB.386
+; the Browse dialog
+blinktime 65535
+run CONTROL.EXE DRIVERS
+wait 4000
+alt a
+wait 1500
+key 0D
+wait 1500
+alt b
+wait 2500
+dump
+info
+snap W0.BMP
+key 1B
+wait 1000
+type C:\OEM
+wait 300
+alt b
+wait 2500
+dump
+info
+snap W1.BMP
+key 0D
+wait 1500
+dump
+info
+snap W2.BMP
+key 1B
+wait 800
+key 1B
+wait 800
+key 1B
+wait 1500
+key 1B
+wait 1500
+key 1B
+wait 1500

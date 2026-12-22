@@ -630,6 +630,7 @@ static void message(HWND w, UINT ids, LPCSTR arg, UINT flags, int *result)
 BOOL FAR PASCAL __loadds SaveSchemeProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 {
     (void)lp;
+    F1_HELP(dlg, msg);
     switch (msg) {
     case WM_INITDIALOG:
         SetDlgItemText(dlg, IDC_SS_NAME, save_name);
@@ -1064,6 +1065,7 @@ static void add_custom(void)
 
 BOOL FAR PASCAL __loadds CustomColorProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 {
+    F1_HELP(dlg, msg);
     switch (msg) {
     case WM_INITDIALOG: {
         cc = cur[element];
@@ -1222,6 +1224,7 @@ static void init_dialog(HWND dlg)
 
 BOOL FAR PASCAL __loadds ColorProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 {
+    F1_HELP(dlg, msg);
     switch (msg) {
     case WM_INITDIALOG:
         init_dialog(dlg);

@@ -11,3 +11,5 @@ library shell.lib
 library lzexpand.lib
 export CPLAPPLET.1
 export WEP resident
+import WNETGETCAPS USER.513
+import WNETDEVICEMODE USER.514

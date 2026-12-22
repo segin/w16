@@ -1,0 +1,41 @@
+;! w16 DRIVERS.CPL WINDOWS/SYSTEM/DRIVERS.CPL
+;! file oemset1.inf OEM/OEMSETUP.INF
+;! file dct.ini DCT.INI
+;! build DCTA.DRV OEM/DCTA.DRV
+;! build DCTB.DRV OEM/DCTB.DRV
+;! file dct.ini OEM/DCTB.386
+; Drivers: an unlisted driver from a disk with OEMSETUP.INF, no restart
+; asked for by it
+blinktime 65535
+run CONTROL.EXE DRIVERS
+wait 4000
+alt a
+wait 1500
+key 0D
+wait 2000
+dump
+info
+focus
+snap A0.BMP
+type C:\OEM
+wait 500
+snap A1.BMP
+key 0D
+wait 3000
+dump
+info
+snap A2.BMP
+key 0D
+wait 5000
+dump
+info
+snap A3.BMP
+key 1B
+wait 2000
+dump
+snap A4.BMP
+key 1B
+wait 2000
+snap A5.BMP
+key 1B
+wait 2000

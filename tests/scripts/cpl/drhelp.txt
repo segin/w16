@@ -1,0 +1,47 @@
+;! w16 DRIVERS.CPL WINDOWS/SYSTEM/DRIVERS.CPL
+;! file oemset2.inf OEM/OEMSETUP.INF
+;! build THELP.EXE WINDOWS/WINHELP.EXE
+; each dialog's Help button, F1 in one
+blinktime 65535
+run CONTROL.EXE DRIVERS
+wait 4000
+mark 1
+alt h
+wait 1500
+alt a
+wait 1500
+mark 2
+alt h
+wait 1500
+key 0D
+wait 1500
+mark 3
+alt h
+wait 1500
+alt b
+wait 1500
+mark 6
+alt h
+wait 1500
+key 1B
+wait 1000
+type C:\OEM
+wait 300
+key 0D
+wait 2500
+mark 4
+alt h
+wait 1500
+mark 5
+key 70
+wait 1500
+key 1B
+wait 1500
+key 1B
+wait 1500
+key 1B
+wait 1500
+close
+wait 2000
+postwin CtlPanelClass 10 0 0
+wait 2000

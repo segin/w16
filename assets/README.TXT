@@ -190,10 +190,13 @@ is newer. Neither mode needs anything of Microsoft's.
   SYSTEM\DISPCPL.CPL      Control Panel's Display applet (w16's own;
                           Windows 3.1 had none): chooses VGA or a Super
                           VGA mode, tests it, and restarts w16 in it
-  SYSTEM\MAIN.CPL         Control Panel's applets: Color, Desktop,
-                          Keyboard and Mouse work; Fonts, Ports,
-                          Printers, International and Date/Time are not
-                          w16's yet
+  SYSTEM\DRIVERS.CPL      Control Panel's Drivers applet: lists, sets up,
+                          removes and adds installable drivers, the
+                          added ones from a disk with an OEMSETUP.INF
+  SYSTEM\MAIN.CPL         Control Panel's applets: Color, Fonts, Ports,
+                          Mouse, Desktop, Keyboard, International,
+                          Date/Time and, with a network driver, Network;
+                          Printers is not w16's yet
   SYSTEM\VGASYS.FON       System font
   SYSTEM\VGAFIX.FON       Fixedsys font
   SYSTEM\VGAOEM.FON       Terminal font
@@ -253,8 +256,7 @@ SYSTEM subdirectory, as there) without overwriting the files above:
                           (*.FOT, *.TTF, with their WIN.INI [fonts]
                           lines) and the plotter fonts (ROMAN.FON, SCRIPT.FON,
                           MODERN.FON),
-                          DRIVERS.CPL and SND.CPL (Control Panel's
-                          Drivers and Sound)
+                          SND.CPL (Control Panel's Sound)
 
 Do not copy your KRNL386.EXE or KRNL286.EXE over w16's: on a 386 or
 later DOSX starts KRNL386.EXE when it is there and KRNL286.EXE only when

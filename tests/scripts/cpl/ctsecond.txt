@@ -1,0 +1,24 @@
+; a second CONTROL.EXE: the first comes to the front, opens the applet it
+; names and stays
+run CONTROL.EXE
+wait 4000
+snap S0.BMP
+run CONTROL.EXE keyboard
+wait 2500
+dump
+snap S1.BMP
+key 1B
+wait 1000
+dump
+snap S2.BMP
+syscmd F020
+wait 1000
+run CONTROL.EXE
+wait 2500
+dump
+snap S3.BMP
+run CONTROL.EXE No Such
+wait 2500
+snap S4.BMP
+close
+wait 2000

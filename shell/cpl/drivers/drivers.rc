@@ -1,0 +1,129 @@
+/* drivers.rc - w16 DRIVERS.CPL resources. The layouts are measured from
+   Windows 3.1's window dumps (tests/scripts/cpl/dr*.txt: class, ID, style,
+   rectangle; 8-point MS Sans Serif, base units 7 x 13), the labels its
+   plain UI text with user-facing "Windows" as "w16" (ARCHITECTURE.md 3,
+   branding); the icon is w16's own (tools/cplicons.py). */
+#include <windows.h>
+#include "drivers.h"
+
+IDI_DRIVERS ICON "drivers.ico"
+
+STRINGTABLE
+BEGIN
+    IDS_NAME,       "D&rivers"
+    IDS_INFO,       "Installs, removes, and configures drivers"
+    IDS_NODESC,     "[No Driver Description]"
+    IDS_UNLISTED,   "Unlisted or Updated Driver"
+    IDS_CLOSE,      "Close"
+    IDS_REMOVE,     "Remove"
+    IDS_REMOVEQ,    "Are you sure you want to remove\nthe %s driver?"
+    IDS_REQUIREDQ,  "This %s driver is required by the system. If you remove it, your system may not work properly.\n\nAre you sure you want to remove it?"
+    IDS_REMOVED,    "The %s driver has been removed. To remove the driver from your system, you must quit and restart w16."
+    IDS_ADDED,      "The %s driver has been added. For the new driver to take effect, you must quit and restart w16."
+    IDS_CHANGED,    "Your driver settings have changed. You will need to exit and restart w16 so that the new settings can take effect."
+    IDS_ERROR,      "Driver Error"
+    IDS_CANTLOAD,   "Cannot load the %s driver. The driver file may be missing. Try installing the driver again, or contact your system administrator."
+    IDS_ANYDISK,    "Insert the disk with the unlisted, updated, or vendor-provided driver in:"
+    IDS_DISK,       "Insert %s or the disk with the updated\n%s driver in:"
+    IDS_EXISTS,     "The required %s driver is already on the system. Do you want to use the current driver or install a new driver?"
+    IDS_NOMEM,      "Not enough memory available for this task.\n\nQuit one or more applications to increase available memory, and then try again."
+    IDS_NOCOPY,     "Cannot copy the %s file to the w16 SYSTEM directory. The disk may be full, or w16 may be using the file."
+END
+
+DLG_DRIVERS DIALOG 10, 18, 227, 112
+STYLE 0x80C800C0
+CAPTION "Drivers"
+FONT 8, "MS Sans Serif"
+BEGIN
+    CONTROL "&Installed Drivers", IDC_LABEL, "static", 0x50020000, 6, 2, 160, 13
+    CONTROL "", IDC_INSTALLED, "listbox", 0x50A11003, 6, 16, 160, 88
+    CONTROL "Cancel", IDCANCEL, "button", 0x50030001, 175, 6, 40, 14
+    CONTROL "&Add...", IDC_ADD, "button", 0x50010000, 175, 23, 40, 14
+    CONTROL "&Remove", IDC_REMOVE, "button", 0x50010000, 175, 40, 40, 14
+    CONTROL "&Setup...", IDC_SETUP, "button", 0x58010000, 175, 57, 40, 14
+    CONTROL "&Help", HC_DRIVERS, "button", 0x50010000, 175, 74, 40, 14
+END
+
+DLG_ADD DIALOG 10, 18, 220, 126
+STYLE 0x80C800C0
+CAPTION "Add"
+FONT 8, "MS Sans Serif"
+BEGIN
+    CONTROL "&List of Drivers", IDC_ADDLABEL, "static", 0x50020000, 6, 4, 170, 8
+    CONTROL "", IDC_ADDLIST, "listbox", 0x50A11003, 5, 15, 159, 88
+    CONTROL "OK", IDOK, "button", 0x50030001, 175, 9, 40, 14
+    CONTROL "Cancel", IDCANCEL, "button", 0x50010000, 175, 26, 40, 14
+    CONTROL "&Help", HC_ADD, "button", 0x50010000, 175, 43, 40, 14
+END
+
+DLG_UNLISTED DIALOG 55, 36, 220, 85
+STYLE 0x80C800C0
+CAPTION "Add Unlisted or Updated Driver"
+FONT 8, "MS Sans Serif"
+BEGIN
+    /* (as in 3.1, the list lies over its label) */
+    CONTROL "&List of Drivers:", IDC_UNLLABEL, "static", 0x50020000, 10, 18, 124, 8
+    CONTROL "", IDC_UNLLIST, "listbox", 0x50A11003, 6, 16, 160, 70
+    CONTROL "OK", IDOK, "button", 0x50030001, 175, 6, 40, 14
+    CONTROL "Cancel", IDCANCEL, "button", 0x50010000, 175, 23, 40, 14
+    CONTROL "&Help", HC_UNLISTED, "button", 0x50010000, 175, 40, 40, 14
+END
+
+DLG_INSTALL DIALOG 10, 18, 190, 75
+STYLE 0x80C800C0
+CAPTION "Install Driver"
+FONT 8, "MS Sans Serif"
+BEGIN
+    CONTROL "", IDC_PROMPT, "static", 0x50020000, 10, 5, 130, 24
+    CONTROL "", IDC_PATH, "edit", 0x50810480, 10, 34, 125, 14
+    CONTROL "OK", IDOK, "button", 0x50030001, 145, 6, 40, 14
+    CONTROL "Cancel", IDCANCEL, "button", 0x50010000, 145, 23, 40, 14
+    CONTROL "&Browse...", IDC_BROWSE, "button", 0x50010000, 145, 40, 40, 14
+    CONTROL "&Help", HC_INSTALL, "button", 0x50010000, 145, 57, 40, 14
+END
+
+DLG_EXISTS DIALOG 10, 12, 180, 80
+STYLE 0x80C800C0
+CAPTION "Driver Exists"
+FONT 8, "MS Sans Serif"
+BEGIN
+    CONTROL "", -1, "static", 0x50000003, 8, 14, 18, 20
+    CONTROL "", IDC_EXTEXT, "static", 0x50020000, 34, 8, 126, 35
+    CONTROL "&New", IDC_NEW, "button", 0x50030001, 20, 50, 40, 14
+    CONTROL "Cu&rrent", IDC_CURRENT, "button", 0x50010000, 70, 50, 40, 14
+    CONTROL "Cancel", IDCANCEL, "button", 0x50010000, 120, 50, 40, 14
+END
+
+DLG_RESTART DIALOG 10, 10, 225, 70
+STYLE 0x80C800C0
+CAPTION "System Setting Change"
+FONT 8, "MS Sans Serif"
+BEGIN
+    CONTROL "", IDC_RSTEXT, "static", 0x50020000, 30, 6, 170, 40
+    CONTROL "&Restart Now", IDOK, "button", 0x50030001, 120, 51, 80, 14
+    CONTROL "&Don't Restart Now", IDCANCEL, "button", 0x50010000, 30, 51, 80, 14
+    CONTROL "", -1, "static", 0x50000003, 8, 14, 18, 20
+END
+
+/* COMMDLG's open dialog with the directories only; the file list, its
+   edit line and types, chx1 and stc2 out of sight as on 3.1 */
+DLG_BROWSE DIALOG 46, 21, 158, 165
+STYLE 0x80C800C0
+CAPTION "Browse"
+FONT 8, "MS Sans Serif"
+BEGIN
+    CONTROL "", IDC_BRPROMPT, "static", 0x50020000, 5, 5, 147, 30
+    CONTROL "&Directories:", -1, "static", 0x50000000, 5, 40, 92, 9
+    CONTROL "", 0x440, "static", 0x50000000, 5, 50, 120, 8
+    CONTROL "", 0x461, "listbox", 0x50A11153, 5, 62, 92, 64
+    CONTROL "Dri&ves:", -1, "static", 0x50000000, 5, 135, 92, 9
+    CONTROL "", 0x471, "combobox", 0x50210353, 5, 145, 92, 68
+    CONTROL "OK", IDOK, "button", 0x50030001, 104, 63, 50, 14
+    CONTROL "Cancel", IDCANCEL, "button", 0x50030000, 104, 81, 50, 14
+    CONTROL "&Help", HC_BROWSE, "button", 0x50030000, 104, 121, 50, 14
+    CONTROL "", 0x480, "edit", 0x50000090, -100, -100, 10, 10
+    CONTROL "", 0x460, "listbox", 0x50800801, -100, -100, 10, 8
+    CONTROL "", 0x410, "button", 0x48000003, -100, -100, 10, 10
+    CONTROL "", 0x441, "static", 0x50020000, -100, -100, 10, 10
+    CONTROL "", 0x470, "combobox", 0x50200243, -100, -100, 10, 40
+END

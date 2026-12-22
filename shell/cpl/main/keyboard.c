@@ -42,6 +42,7 @@ static int scroll(int pos, int max, WPARAM code, int thumb)
 
 BOOL FAR PASCAL __loadds KeyboardProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 {
+    F1_HELP(dlg, msg);
     switch (msg) {
     case WM_INITDIALOG:
         delay = delay0 = GetProfileInt("windows", "KeyboardDelay", 2);

@@ -184,6 +184,22 @@ def drivers(i):
     i.frame(22, 15, 26, 19, BLACK)
 
 
+def network(i):
+    """Network: two computers on one cable"""
+    for x in (2, 18):
+        i.rect(x, 4, x + 11, 12, SILVER)
+        i.frame(x, 4, x + 11, 12, BLACK)
+        i.rect(x + 2, 6, x + 9, 10, TEAL)
+        i.rect(x + 2, 6, x + 5, 6, CYAN)
+        i.rect(x - 1, 14, x + 12, 17, SILVER)
+        i.frame(x - 1, 14, x + 12, 17, BLACK)
+        i.set(x + 9, 15, LIME)
+        i.rect(x + 5, 18, x + 6, 24, NAVY)
+    i.rect(2, 25, 29, 26, NAVY)
+    i.rect(1, 24, 2, 27, BLACK)
+    i.rect(29, 24, 30, 27, BLACK)
+
+
 def sound(i):
     """Sound: a loudspeaker with sound waves"""
     i.poly([(3, 12), (9, 12), (17, 5), (17, 27), (9, 20), (3, 20)], SILVER, BLACK)
@@ -247,7 +263,7 @@ ICONS = {
     'color': color, 'fonts': fonts, 'ports': ports, 'mouse': mouse,
     'desktop': desktop, 'keyboard': keyboard, 'printers': printers,
     'intl': intl, 'datetime': datetime,
-    'drivers': drivers, 'sound': sound, 'enh386': enh386,
+    'drivers': drivers, 'network': network, 'sound': sound, 'enh386': enh386,
     'display': display, 'w16': w16,
 }
 

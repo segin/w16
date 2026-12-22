@@ -1,0 +1,42 @@
+;! w16 DRIVERS.CPL WINDOWS/SYSTEM/DRIVERS.CPL
+;! ref WINDOWS/SYSTEM/MIDIMAP.DRV C1/MPU401.DRV
+;! ref WINDOWS/SYSTEM/MIDIMAP.DRV C1/DISK4/MPU401.DRV
+; a driver of SETUP.INF whose file is not there: the disk prompt with its
+; disk's name, a wrong place, the right one
+blinktime 65535
+run CONTROL.EXE DRIVERS
+wait 4000
+alt a
+wait 1500
+char r
+wait 300
+key 0D
+wait 2500
+dump
+info
+snap L0.BMP
+type C:\NOWHERE
+wait 300
+key 0D
+wait 2500
+dump
+info
+snap L1.BMP
+type C:\C1
+wait 300
+key 0D
+wait 4000
+dump
+info
+snap L2.BMP
+alt d
+wait 1500
+dump
+info
+snap L3.BMP
+key 1B
+wait 1500
+key 1B
+wait 1500
+key 1B
+wait 1500

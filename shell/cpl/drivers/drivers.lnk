@@ -1,0 +1,12 @@
+# wlink directives for DRIVERS.CPL (objects and output come from the Makefile)
+format windows dll
+option quiet
+option start=libentry
+option heapsize=2k
+option modname=DRIVERS
+option description 'w16 Drivers applet'
+library windows.lib
+library commdlg.lib
+library lzexpand.lib
+export CPLAPPLET.1
+export WEP resident

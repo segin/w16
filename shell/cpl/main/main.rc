@@ -15,6 +15,7 @@ IDI_KEYBOARD ICON "keyboard.ico"
 IDI_PRINTERS ICON "printers.ico"
 IDI_INTL     ICON "intl.ico"
 IDI_DATETIME ICON "datetime.ico"
+IDI_NETWORK  ICON "network.ico"
 
 STRINGTABLE
 BEGIN
@@ -29,6 +30,7 @@ BEGIN
     IDS_NAME_MOUSE,     "&Mouse"
     IDS_NAME_DATETIME,  "Date/&Time"
     IDS_NAME_DESKTOP,   "&Desktop"
+    IDS_NAME_NETWORK,   "&Network"
     600, "Changes the w16 screen colors"
     601, "Installs and removes printers, and sets printing options"
     602, "Adds and removes fonts and sets TrueType options"
@@ -38,6 +40,7 @@ BEGIN
     606, "Changes settings for your mouse"
     607, "Changes the date and time of your computer's clock"
     608, "Changes the look of your desktop"
+    610, "Specifies settings for your network connections"
     IDS_NOTYET,         "This applet is not part of w16 yet."
     IDS_CLOSE,          "Close"
     IDS_RS_TRUETYPE,    "Your TrueType setting has changed.\n\nYou will need to quit and restart w16 so that the new setting(s) can take effect."

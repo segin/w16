@@ -1,0 +1,16 @@
+;! w16 DRIVERS.CPL WINDOWS/SYSTEM/DRIVERS.CPL
+;! file dct.ini DCT.INI
+;! build DCTC.DRV WINDOWS/SYSTEM/DCTC.DRV
+;! ini WINDOWS/SYSTEM.INI drivers:AUX=dctc.drv
+; a driver whose module description names one type
+blinktime 65535
+run CONTROL.EXE DRIVERS
+wait 4000
+dump
+snap A0.BMP
+key 1B
+wait 1500
+key 1B
+wait 1500
+key 1B
+wait 1500

@@ -1,0 +1,21 @@
+;! w16 DRIVERS.CPL WINDOWS/SYSTEM/DRIVERS.CPL
+; Setup of the MCI sound driver
+blinktime 65535
+run CONTROL.EXE DRIVERS
+wait 4000
+key 23
+wait 500
+alt s
+wait 2500
+dump
+snap S0.BMP
+key 1B
+wait 1500
+dump
+snap S1.BMP
+key 1B
+wait 1500
+key 1B
+wait 1500
+key 1B
+wait 1500

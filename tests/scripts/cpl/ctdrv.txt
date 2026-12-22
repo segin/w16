@@ -1,0 +1,10 @@
+;! build CP1.CPL WINDOWS/SYSTEM/CPD.DRV
+;! ini WINDOWS/SYSTEM.INI boot:drivers=mmsystem.dll cpd.drv
+;! ini WINDOWS/CONTROL.INI MMCPL:Again=C:\WINDOWS\SYSTEM\CPD.DRV
+; an open installable driver's applets come after MAIN.CPL's; the same
+; module named again is not loaded twice
+run CONTROL.EXE
+wait 5000
+snap S0.BMP
+close
+wait 2000

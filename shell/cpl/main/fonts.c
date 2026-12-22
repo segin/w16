@@ -727,6 +727,10 @@ static void add_scan(HWND dlg)
 
 UINT FAR PASCAL __loadds AddHook(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 {
+    if (msg == g_helpmsg && msg) {          /* F1 */
+        cpl_help(dlg, HC_ADDFONTS);
+        return TRUE;
+    }
     switch (msg) {
     case WM_INITDIALOG:
         CheckDlgButton(dlg, IDC_AF_COPY, 1);
@@ -982,6 +986,7 @@ static BOOL tt_enable0, tt_only0, tt_only_kept;
 BOOL FAR PASCAL __loadds TrueTypeProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 {
     (void)lp;
+    F1_HELP(dlg, msg);
     switch (msg) {
     case WM_INITDIALOG:
         tt_enable0 = GetProfileInt(s_tt, "TTEnable", 1) != 0;
@@ -1055,6 +1060,7 @@ static void fill_installed(HWND dlg)
 
 BOOL FAR PASCAL __loadds FontsProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 {
+    F1_HELP(dlg, msg);
     switch (msg) {
     case WM_INITDIALOG:
         fonts_dlg = dlg;

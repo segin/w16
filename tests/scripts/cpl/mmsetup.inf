@@ -1,0 +1,5 @@
+[disks]
+    1 =. ,"w16 Multimedia Disk",disk1
+
+[Installable.Drivers]
+ka = 1:dctb.drv, "MIDI", "Bare Driver",,

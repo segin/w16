@@ -1,0 +1,42 @@
+;! w16 DRIVERS.CPL WINDOWS/SYSTEM/DRIVERS.CPL
+;! file oemset1.inf OEM/OEMSETUP.INF
+;! file dct.ini DCT.INI
+;! build DCTA.DRV OEM/DCTA.DRV
+;! build DCTB.DRV OEM/DCTB.DRV
+;! file dct.ini OEM/DCTB.386
+;! build DCTA.DRV WINDOWS/SYSTEM/DCTA.DRV
+;! ini WINDOWS/SYSTEM.INI drivers:WAVE=dcta.drv
+;! ini WINDOWS/SYSTEM.INI drivers:MIDI=dcta.drv
+;! ini WINDOWS/CONTROL.INI drivers.desc:dcta.drv=Test Driver A
+;! ini WINDOWS/CONTROL.INI Userinstallable.drivers:WAVE=dcta.drv
+;! ini WINDOWS/CONTROL.INI related.desc:WAVE=
+; an installed driver removed: the question, the restart
+blinktime 65535
+run CONTROL.EXE DRIVERS
+wait 4000
+key 28
+wait 800
+dump
+info
+snap M0.BMP
+alt r
+wait 2000
+dump
+info
+snap M1.BMP
+alt y
+wait 3500
+dump
+info
+snap M2.BMP
+alt d
+wait 2000
+dump
+info
+snap M3.BMP
+key 1B
+wait 1500
+key 1B
+wait 1500
+key 1B
+wait 1500

@@ -1,0 +1,12 @@
+[disks]
+    1 =. ,"w16 Test Disk #1",disk1
+
+[Installable.Drivers]
+ka = 1:dctb.drv, "MIDI", "Bare Driver",,
+kb = 1:dctb.drv, "MIDI", "Driver With VxD", 1:dctb.386,
+kc = 1:dctb.drv, "MIDI", "Parameters Driver",, "/x 1"
+kd = 1:dcta.drv, "WAVE", "Related Driver",,,ka
+ke = 1:dcta.drv, "WaveAudio", "Mci Driver",, "4"
+kf = 1:dcta.drv, "AUX,JOYSTICK,FOO", "Three Types", "1:dctb.386,1:dctx.386",
+kg = 1:dcta.drv, "WAVE", "Virtual Driver", *vdct,
+kh = 1:dctb.drv, "WAVE,MIDI", "Zero Driver",,

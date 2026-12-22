@@ -117,6 +117,18 @@ static int geti(const char *key, int def)
     return GetPrivateProfileInt("cp1", key, def, ini);
 }
 
+/**
+ * @brief An installable driver's entry, so that a copy of CP1.CPL named in
+ * SYSTEM.INI [boot] drivers= is an open driver that also has applets, which
+ * Control Panel offers (scenario ctdrv).
+ */
+LRESULT FAR PASCAL __loadds DriverProc(DWORD id, HDRVR h, UINT msg, LPARAM l1, LPARAM l2)
+{
+    if (msg >= DRV_LOAD && msg <= DRV_FREE)
+        return 1;
+    return DefDriverProc(id, h, msg, l1, l2);
+}
+
 LONG FAR PASCAL __loadds CPlApplet(HWND hwnd, UINT msg, LPARAM l1, LPARAM l2)
 {
     char buf[300], cls[40], cap[60], key[16], mod[80];

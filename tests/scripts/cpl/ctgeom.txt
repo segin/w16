@@ -1,0 +1,12 @@
+;! ini WINDOWS/CONTROL.INI MMCPL:X=2000
+;! ini WINDOWS/CONTROL.INI MMCPL:Y=900
+;! ini WINDOWS/CONTROL.INI MMCPL:W=300
+;! ini WINDOWS/CONTROL.INI MMCPL:H=200
+;! ini WINDOWS/CONTROL.INI MMCPL:NumApps=11
+; a saved position off the screen
+run CONTROL.EXE
+wait 4000
+dump
+snap S0.BMP
+close
+wait 2000

@@ -1,0 +1,8 @@
+;! ini WINDOWS/WIN.INI colors:AppWorkspace=128 128 128
+;! ini WINDOWS/WIN.INI colors:WindowText=255 0 0
+; the names black on a workspace whose red, green and blue add up to 384
+run CONTROL.EXE
+wait 4000
+snap S0.BMP
+close
+wait 2000

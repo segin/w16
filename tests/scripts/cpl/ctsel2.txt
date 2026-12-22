@@ -1,0 +1,31 @@
+;! cp1
+;! file cp1-20.ini CP1.INI
+; an applet opened twice, then another from the Settings menu
+run CONTROL.EXE
+wait 5000
+char a
+wait 500
+key 0D
+wait 1000
+snap S0.BMP
+key 0D
+wait 800
+key 0D
+wait 1000
+key 0D
+wait 800
+menu s
+wait 500
+key 26
+key 26
+key 26
+key 26
+key 0D
+wait 1500
+snap S1.BMP
+key 0D
+wait 1000
+key 70
+wait 1000
+close
+wait 2000

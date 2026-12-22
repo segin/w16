@@ -14,6 +14,8 @@
 #   ;! cp1                  CP1.CPL into WINDOWS\SYSTEM (both runs)
 #   ;! file NAME DEST       tests/scripts/cpl/NAME to C:\DEST (both runs)
 #   ;! build FILE DEST      build/dos/FILE to C:\DEST (both runs)
+#   ;! szdd FILE DEST       build/dos/FILE compressed (tools/szddenc.py) to
+#                           C:\DEST (both runs)
 #   ;! ref FILE DEST        the reference install's C:\FILE to C:\DEST (both
 #                           runs; e.g. a font file to add from another directory)
 #   ;! repo PATH DEST       the repository's PATH to C:\DEST (both runs; e.g.
@@ -23,7 +25,8 @@
 #                           tools/ttfstub.py)
 #   ;! w16 FILE DEST        build/dos/FILE (a path with a slash: build/FILE,
 #                           e.g. win386/WIN386.EXE) to C:\DEST in the w16 run
-#   ;! ini FILE SEC:KEY=VAL set a key in the reference's C:\FILE (both runs;
+#   ;! ini FILE SEC:KEY=VAL set a key in the reference's C:\FILE, or the one
+#                           an earlier ;! file brought (both runs;
 #                           tests/scripts/iniset.py)
 #   ;! saver DEST TEXT      w16's SSSTARS.SCR as C:\DEST (both runs), its
 #                           description "SCRNSAVE : TEXT" (at the original's
@@ -35,6 +38,8 @@
 #                           crashes): the w16 run must still finish (any
 #                           run must when 3.1's did)
 #   ;! mode /3              WIN.COM switch (default /S)
+#   ;! nowfw                not with CPL_WFW=1 (386 Enhanced mode, which WfW
+#                           always runs, does not start with a made-up VxD)
 # WinHelp requests, when a scenario has THELP.EXE stand in for WINHELP.EXE
 # (;! build THELP.EXE WINDOWS/WINHELP.EXE; tests/apps/thelp.c), must be
 # the same: command, topic and help file after each SNAP "mark N"
@@ -45,13 +50,21 @@
 # Output: build/ref/cpl/<scenario>/{orig,w16}/ (CPL_OUT: another directory;
 # CPL_GET: more files to fetch, e.g. GD.LOG with REFRUN_GDLOG=1, which
 # reaches tests/refrun.sh: every GDI call of both runs logged)
+# CPL_WFW=1: Windows for Workgroups 3.11 (.tools/ref/wfw311a, 386 Enhanced
+# mode only) in place of Windows 3.1, both runs; its baseline lines start
+# with "wfw:", the output goes to <CPL_OUT>-wfw.
 #   usage: tests/cplscenarios.sh [scenario...]    (default: all)
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only: never the user's desktop
 root=$(cd "$(dirname "$0")/.." && pwd)
 dir=$root/tests/scripts/cpl
-ref=$root/.tools/ref/win31/cdrive
+ref=$root/.tools/ref/win31/cdrive wfw=
 out=${CPL_OUT:-$root/build/ref/cpl}
+if [ -n "${CPL_WFW:-}" ]; then
+    ref=$root/.tools/ref/wfw311a/cdrive wfw=wfw:
+    out=$out-wfw
+    export REFRUN_TIMEOUT=${REFRUN_TIMEOUT:-240}   # (it starts slower)
+fi
 names=${*:-$(cd "$dir" && ls *.txt | sed 's/\.txt$//')}
 base=$root/tests/scripts/cpl.baseline
 [ -f "$base" ] || : > "$base"
@@ -78,14 +91,21 @@ helpreqs() {
         /block/    { cmd = $8 $7
                      t = (cmd == "0101" || cmd == "0105" || cmd == "0003" ||
                           cmd == "0004" || cmd == "0002") ? "-" : $12 $11 $10 $9
+                     texts = 0
                      printf "%smark %s cmd %s topic %s", sep, mark, cmd, t; sep = "\n"; next }
         /text/     { if (sep == "") next
+                     # (HELP_CONTEXT and HELP_QUIT have the file only: what follows it in
+                     # the block is what the memory held before)
+                     if ((cmd == "0001" || cmd == "0002") && texts++) next
                      sub(/^HELP text @[0-9A-F]+ /, ""); printf " %s", $0 }
         END { print "" }'
 }
 
 for n in $names; do
     s=$dir/$n.txt
+    if [ -n "$wfw" ] && grep -q '^;! nowfw' "$s"; then
+        echo "== $n: skipped on WfW 3.11"; continue
+    fi
     common="" w16="$root/build/dos/CONTROL.EXE=WINDOWS/CONTROL.EXE" mode=/S
     pre=$out/$n/pre
     rm -rf "$pre"; mkdir -p "$pre"
@@ -95,6 +115,9 @@ for n in $names; do
         cp1)  common="$common $root/build/dos/CP1.CPL=WINDOWS/SYSTEM/CP1.CPL" ;;
         file) common="$common $dir/$b=$c" ;;
         build) common="$common $root/build/dos/$b=$c" ;;
+        szdd)                           # build/dos/$b compressed (COMPRESS.EXE's format)
+            python3 -I "$root/tools/szddenc.py" "$root/build/dos/$b" "$pre/$(echo "$c" | tr / _)" > /dev/null
+            common="$common $pre/$(echo "$c" | tr / _)=$c" ;;
         ref)  common="$common $ref/$b=$c" ;;
         repo) common="$common $root/$b=$c" ;;
         ttfstub)
@@ -117,22 +140,28 @@ for n in $names; do
         ini)
             p=$pre/$(echo "$b" | tr / _)
             if [ ! -f "$p" ]; then
-                cp "$ref/$b" "$p"
+                # (a file the scenario brings itself: that one)
+                own=$(printf '%s\n' $common | sed -n "s|=$b\$||p" | tail -1)
+                cp "${own:-$ref/$b}" "$p"
                 common="$common $p=$b"
             fi
             python3 -I "$root/tests/scripts/iniset.py" "$p" "$c" ;;
         esac
     done < "$s"
+    [ -z "$wfw" ] || mode=/3
     for who in orig w16; do (
         d=$out/$n/$who
         rm -rf "$d"; mkdir -p "$d"
         extra=$common
         [ $who = w16 ] && extra="$extra $w16"
-        CPOBS_FILES="$extra" CPOBS_GET="WINDOWS/CONTROL.INI WINDOWS/WIN.INI WINDOWS/SYSTEM.INI CP1.LOG CMP.LOG ${CPL_GET:-}" \
+        CPOBS_REF=$ref CPOBS_FILES="$extra" CPOBS_GET="WINDOWS/CONTROL.INI WINDOWS/WIN.INI WINDOWS/SYSTEM.INI CP1.LOG CMP.LOG WINDOWS/SYSTEM/TK.LOG ${CPL_GET:-}" \
             "$root/tests/cpobs.sh" "$s" "$d" $mode) &
     done
     wait
     result=ok
+    # a run that shows nothing (Windows did not start) proves nothing
+    grep -aqs '^SNAP\|^HELP' "$out/$n/orig/log.txt" "$out/$n"/orig/*TK.LOG ||
+        { result=FAIL; echo "  $n: the original's run left no log"; }
     # ;! survive: 3.1's Control Panel never closes, so never writes its
     # [MMCPL] X=, Y=, W=, H= (CONTROL.EXE, on close): those left out (and
     # the line ends, which that leaves different)
@@ -152,8 +181,13 @@ for n in $names; do
         cmp -s "$out/$n/orig/cp1.norm" "$out/$n/w16/cp1.norm" || { result=FAIL; echo "  $n: CP1.LOG differs"; }
     fi
     if grep -q '^;! build THELP.EXE' "$s"; then
-        helpreqs "$out/$n/orig/log.txt" > "$out/$n/orig/help.txt"
-        helpreqs "$out/$n/w16/log.txt" > "$out/$n/w16/help.txt"
+        # (THELP writes its log in the current directory: DRIVERS.CPL's is
+        # the System directory)
+        for who in orig w16; do
+            h=$out/$n/$who/log.txt
+            [ ! -f "$out/$n/$who/TK.LOG" ] || h=$out/$n/$who/TK.LOG
+            helpreqs "$h" > "$out/$n/$who/help.txt"
+        done
         cmp -s "$out/$n/orig/help.txt" "$out/$n/w16/help.txt" || {
             result=FAIL; echo "  $n: the WinHelp requests differ"
             diff "$out/$n/orig/help.txt" "$out/$n/w16/help.txt" | sed 's/^/    /' | head -30; }
@@ -177,8 +211,8 @@ for n in $names; do
         fi
         px=$(magick compare -metric AE "$f" "$out/$n/w16/$k.BMP" null: 2>&1 | cut -d' ' -f1 | cut -d. -f1)
         shots="$shots $k=$px"
-        echo "$n/$k $px" >> "$newbase"
-        allowed=$(awk -v k="$n/$k" '$1 == k { print $2 }' "$base")
+        echo "$wfw$n/$k $px" >> "$newbase"
+        allowed=$(awk -v k="$wfw$n/$k" '$1 == k { print $2 }' "$base")
         if [ -z "$allowed" ]; then
             echo "  $n: $k has no baseline ($px pixels differ)"
             [ "${CPL_BASELINE:-}" = update ] || result=FAIL

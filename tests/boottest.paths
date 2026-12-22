@@ -96,7 +96,8 @@ shell/clipbrd/          =build/dos/CLIPBRD.EXE clipbrd
 shell/notepad/          =build/dos/NOTEPAD.EXE np* notepad* tabs edithandle sbdrag runfront* alttab treek386 icons win386close
 shell/cardfile/         =build/dos/CARDFILE.EXE cardfile olecli missingdll
 shell/commdlg/          =build/dos/COMMDLG.DLL commdlg runbrowse writefonts w16write w16winfile
-shell/control/          =build/dos/CONTROL.EXE control cplclick* cpclose mousespeed svgacpl trails
+shell/cpl/drivers/      =build/dos/DRIVERS.CPL drvcpl
+shell/control/          =build/dos/CONTROL.EXE drvcpl control cplclick* cpclose mousespeed svgacpl trails
 shell/cpl/              =build/dos/MAIN.CPL control cplclick* cpclose mousespeed svgacpl trails
 shell/ddeml/            ddeml
 shell/lzexpand/         lzexpand ver
@@ -117,6 +118,9 @@ shell/cards/            cards klondike
 tools/mkcards.py        cards klondike
 shell/klondike/         klondike
 shell/charmap/          charmap w16groups
+tests/drv/dct*          drvcpl
+tests/cplscenarios.sh   drvcpl
+tests/scripts/cpl/      drvcpl
 tools/charmapicon.py    charmap w16groups
 tools/klondikeicon.py   klondike
 shell/vmtask/           vmtasksoak vmtaskinst

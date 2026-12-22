@@ -1,0 +1,44 @@
+;! cp1
+;! file cp1-20.ini CP1.INI
+; what the applets are told as the selection moves (keys, letters, the
+; mouse), and opening one
+run CONTROL.EXE
+wait 5000
+key 23
+wait 500
+snap S0.BMP
+key 25
+wait 500
+key 26
+wait 500
+snap S1.BMP
+char f
+wait 500
+snap S2.BMP
+char M
+wait 500
+snap S3.BMP
+char a
+wait 500
+snap S4.BMP
+char a
+wait 500
+snap S5.BMP
+char 9
+wait 500
+snap S6.BMP
+key 24
+wait 300
+key 22
+wait 500
+snap S7.BMP
+key 21
+wait 500
+snap S8.BMP
+key 0D
+wait 1000
+snap S9.BMP
+key 0D
+wait 1000
+close
+wait 2000

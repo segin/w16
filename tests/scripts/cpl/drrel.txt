@@ -1,0 +1,47 @@
+;! w16 DRIVERS.CPL WINDOWS/SYSTEM/DRIVERS.CPL
+;! file oemset1.inf OEM/OEMSETUP.INF
+;! file dct.ini DCT.INI
+;! build DCTA.DRV OEM/DCTA.DRV
+;! build DCTB.DRV OEM/DCTB.DRV
+;! file dct.ini OEM/DCTB.386
+; an unlisted driver whose INF names a related driver; its file is on
+; disk 2, which is not there
+blinktime 65535
+run CONTROL.EXE DRIVERS
+wait 4000
+alt a
+wait 1500
+key 0D
+wait 1500
+type C:\OEM
+wait 300
+key 0D
+wait 2500
+key 23
+wait 300
+key 0D
+wait 4000
+dump
+info
+snap R0.BMP
+key 0D
+wait 2500
+dump
+info
+snap R1.BMP
+key 1B
+wait 2500
+dump
+info
+snap R2.BMP
+key 1B
+wait 2000
+dump
+info
+snap R3.BMP
+key 1B
+wait 1500
+key 1B
+wait 1500
+key 1B
+wait 1500

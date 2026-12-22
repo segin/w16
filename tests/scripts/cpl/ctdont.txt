@@ -1,0 +1,15 @@
+;! cp1
+;! file cp1-20.ini CP1.INI
+;! ini WINDOWS/CONTROL.INI don't load:Fonts=no
+;! ini WINDOWS/CONTROL.INI don't load:Sound=1
+;! ini WINDOWS/CONTROL.INI don't load:Applet 3=no
+; [don't load]: applets left out of the panel and its menu
+run CONTROL.EXE
+wait 5000
+snap S0.BMP
+dumpmenu
+key 23
+wait 400
+snap S1.BMP
+close
+wait 2000

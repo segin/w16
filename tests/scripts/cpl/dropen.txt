@@ -1,0 +1,38 @@
+;! w16 DRIVERS.CPL WINDOWS/SYSTEM/DRIVERS.CPL
+; Drivers: the main dialog, its list, moving in it, the Add list, the
+; remove question answered No
+blinktime 65535
+run CONTROL.EXE DRIVERS
+wait 4000
+dump
+info
+focus
+snap D0.BMP
+key 28
+wait 500
+snap D1.BMP
+key 28
+wait 500
+snap D2.BMP
+key 23
+wait 500
+snap D3.BMP
+alt a
+wait 2000
+dump
+info
+snap D4.BMP
+key 23
+wait 500
+snap D5.BMP
+key 1B
+wait 1000
+alt r
+wait 1500
+dump
+snap D6.BMP
+key 1B
+wait 1000
+snap D7.BMP
+key 1B
+wait 2000

@@ -3718,7 +3718,7 @@ $(DOS)/CP1.CPL: $(B)/shell/cpl/libentry.o $(B)/tests/cp1/cp1.o $(B)/tests/cp1/cp
 	    file { $(B)/shell/cpl/libentry.o $(B)/tests/cp1/cp1.o }
 # CONTROL.EXE: medium model like the other shell programs (shell/start.asm)
 CPICONS := $(patsubst %,$(B)/shell/cpl/res/%.ico,control color fonts ports mouse \
-             desktop keyboard printers intl datetime drivers sound enh386 display w16)
+             desktop keyboard printers intl datetime network drivers sound enh386 display w16)
 dos: $(DOS)/CONTROL.EXE
 $(CPICONS) &: tools/cplicons.py tools/mkicons.py
 	python3 tools/cplicons.py $(B)/shell/cpl/res
@@ -3778,6 +3778,26 @@ $(DOS)/CPWIN386.CPL: $(CPWIN386_O) $(B)/shell/cpl/win386/cpwin386.res shell/cpl/
 	$(WLINK) @shell/cpl/win386/cpwin386.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/shell/cpl/win386/cpwin386.map \
 	    option resource=$(B)/shell/cpl/win386/cpwin386.res file { $(CPWIN386_O) }
+
+# DRIVERS.CPL (shell/cpl/drivers): the Drivers applet, installable drivers
+# (ARCHITECTURE.md 14.10)
+DRIVERSCPL_O := $(B)/shell/cpl/libentry.o $(B)/shell/cpl/drivers/drivers.o \
+                $(B)/shell/cpl/drivers/add.o $(B)/shell/cpl/drivers/inf.o \
+                $(B)/shell/cpl/cplutil.o $(B)/gdi/i4.o
+dos: $(DOS)/DRIVERS.CPL
+$(B)/shell/cpl/drivers/%.o: shell/cpl/drivers/%.c shell/cpl/drivers/drivers.h shell/cpl/cpl.h \
+                            shell/cpl/cplutil.h
+	@mkdir -p $(@D)
+	$(WCC) $(CPCFLAGS) -fo=$@ $<
+$(B)/shell/cpl/drivers/drivers.res: shell/cpl/drivers/drivers.rc shell/cpl/drivers/drivers.h $(CPICONS)
+	@mkdir -p $(@D)
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/cpl/drivers -i=shell/cpl \
+	    -i=$(B)/shell/cpl/res -fo=$@ $<
+$(DOS)/DRIVERS.CPL: $(DRIVERSCPL_O) $(B)/shell/cpl/drivers/drivers.res shell/cpl/drivers/drivers.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @shell/cpl/drivers/drivers.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/shell/cpl/drivers/drivers.map \
+	    option resource=$(B)/shell/cpl/drivers/drivers.res file { $(DRIVERSCPL_O) }
 
 # DISPCPL.CPL (shell/cpl/display): w16's Display applet (a w16 extension:
 # the display driver, VGA.DRV or SVGA.DRV in a VBE mode; ARCHITECTURE.md 14.8)
@@ -4502,11 +4522,14 @@ vxprobes: $(DOS)/VX10.EXE
 # Control Panel in the install tree: CONTROL.EXE in the Windows directory,
 # MAIN.CPL in SYSTEM, as on 3.1
 install-tree: $(W16)/CONTROL.EXE $(W16SYS)/MAIN.CPL $(W16SYS)/CPWIN386.CPL $(W16SYS)/DISPCPL.CPL \
-              $(W16SYS)/W16CPL.CPL
+              $(W16SYS)/W16CPL.CPL $(W16SYS)/DRIVERS.CPL
 $(W16)/CONTROL.EXE: $(DOS)/CONTROL.EXE
 	@mkdir -p $(@D)
 	cp $< $@
 $(W16SYS)/MAIN.CPL: $(DOS)/MAIN.CPL
+	@mkdir -p $(@D)
+	cp $< $@
+$(W16SYS)/DRIVERS.CPL: $(DOS)/DRIVERS.CPL
 	@mkdir -p $(@D)
 	cp $< $@
 $(W16SYS)/DISPCPL.CPL: $(DOS)/DISPCPL.CPL
@@ -4940,6 +4963,23 @@ $(DOS)/DRT.DLL: $(B)/tests/dllstart.o $(B)/drv/tests/drt.o tests/apps/dll.lnk te
 	@mkdir -p $(@D)
 	$(WLINK) @tests/drv/drt.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/drv/tests/drt.map file { $(B)/tests/dllstart.o $(B)/drv/tests/drt.o }
+# DCTA.DRV, DCTB.DRV, DCTC.DRV: drivers for the Drivers applet's tests (tests/drv/dct.c)
+dos: $(DOS)/DCTA.DRV $(DOS)/DCTB.DRV $(DOS)/DCTC.DRV
+$(B)/drv/tests/dct.o: tests/drv/dct.c
+	@mkdir -p $(@D)
+	$(WCC) $(TCFLAGS) -zu -fo=$@ $<
+$(DOS)/DCTA.DRV: $(B)/tests/dllstart.o $(B)/drv/tests/dct.o tests/apps/dll.lnk tests/drv/dcta.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/drv/dcta.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/drv/tests/dcta.map file { $(B)/tests/dllstart.o $(B)/drv/tests/dct.o }
+$(DOS)/DCTB.DRV: $(B)/tests/dllstart.o $(B)/drv/tests/dct.o tests/apps/dll.lnk tests/drv/dctb.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/drv/dctb.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/drv/tests/dctb.map file { $(B)/tests/dllstart.o $(B)/drv/tests/dct.o }
+$(DOS)/DCTC.DRV: $(B)/tests/dllstart.o $(B)/drv/tests/dct.o tests/apps/dll.lnk tests/drv/dctc.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/drv/dctc.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/drv/tests/dctc.map file { $(B)/tests/dllstart.o $(B)/drv/tests/dct.o }
 # ---- MMP.EXE and MMC.DLL, the MMSYSTEM probe and its library
 # (tests/mmsystem/; ARCHITECTURE.md 23): tests/mmsystem/mrun.sh ----
 mmprobes: $(DOS)/MMP.EXE $(DOS)/MMC.DLL

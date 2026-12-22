@@ -1,0 +1,37 @@
+;! w16 DRIVERS.CPL WINDOWS/SYSTEM/DRIVERS.CPL
+;! file oemset1.inf OEM/OEMSETUP.INF
+;! file dct.ini DCT.INI
+;! build DCTA.DRV OEM/DCTA.DRV
+;! build DCTB.DRV OEM/DCTB.DRV
+;! file dct.ini OEM/DCTB.386
+; an unlisted driver with a VxD, parameters and DRV_INSTALL asking for a
+; restart: System Setting Change, answered Don't Restart Now
+blinktime 65535
+run CONTROL.EXE DRIVERS
+wait 4000
+alt a
+wait 1500
+key 0D
+wait 1500
+type C:\OEM
+wait 300
+key 0D
+wait 2500
+key 28
+wait 300
+key 0D
+wait 5000
+dump
+info
+snap V0.BMP
+alt d
+wait 2000
+dump
+info
+snap V1.BMP
+key 1B
+wait 1500
+key 1B
+wait 1500
+key 1B
+wait 1500

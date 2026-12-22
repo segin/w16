@@ -1,0 +1,53 @@
+;! nowfw
+;! w16 DRIVERS.CPL WINDOWS/SYSTEM/DRIVERS.CPL
+;! file oemset2.inf OEM/OEMSETUP.INF
+;! file dct.ini DCT.INI
+;! build DCTA.DRV OEM/DCTA.DRV
+;! build DCTB.DRV OEM/DCTB.DRV
+;! file dct.ini OEM/DCTB.386
+;! file dct.ini OEM/DCTX.386
+;! build DCTA.DRV WINDOWS/SYSTEM/DCTA.DRV
+;! build DCTB.DRV WINDOWS/SYSTEM/DCTB.DRV
+;! file dct.ini WINDOWS/SYSTEM/DCTB.386
+;! ini WINDOWS/SYSTEM.INI drivers:WAVE=dcta.drv
+;! ini WINDOWS/SYSTEM.INI drivers:MIDI=dctb.drv
+;! ini WINDOWS/SYSTEM.INI 386Enh:+device=dctb.386
+;! ini WINDOWS/CONTROL.INI drivers.desc:dcta.drv=Related Driver
+;! ini WINDOWS/CONTROL.INI drivers.desc:dctb.drv=Bare Driver
+;! ini WINDOWS/CONTROL.INI Userinstallable.drivers:WAVE=dcta.drv
+;! ini WINDOWS/CONTROL.INI Userinstallable.drivers:MIDI=dctb.drv,dctb.386
+;! ini WINDOWS/CONTROL.INI related.desc:WAVE=dctb.drv,
+; a driver with a related one and the related one's VxD, removed
+blinktime 65535
+run CONTROL.EXE DRIVERS
+wait 4000
+char r
+wait 500
+alt r
+wait 1500
+alt y
+wait 3500
+dump
+snap A0.BMP
+alt d
+wait 1500
+dump
+snap A1.BMP
+char b
+wait 500
+alt r
+wait 1500
+alt y
+wait 3500
+dump
+snap A2.BMP
+alt d
+wait 1500
+dump
+snap A3.BMP
+key 1B
+wait 1500
+key 1B
+wait 1500
+key 1B
+wait 1500

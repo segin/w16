@@ -509,6 +509,7 @@ static void pat_load(HWND dlg)
 
 BOOL FAR PASCAL __loadds EditPatternProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 {
+    F1_HELP(dlg, msg);
     switch (msg) {
     case WM_INITDIALOG: {
         HWND cb = GetDlgItem(dlg, IDC_EP_NAME);
@@ -651,6 +652,7 @@ BOOL FAR PASCAL __loadds EditPatternProc(HWND dlg, UINT msg, WPARAM wp, LPARAM l
 
 BOOL FAR PASCAL __loadds DesktopProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 {
+    F1_HELP(dlg, msg);
     switch (msg) {
     case WM_INITDIALOG: {
         HWND sb = GetDlgItem(dlg, IDC_DK_BLINK);

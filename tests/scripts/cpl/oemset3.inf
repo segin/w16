@@ -1,0 +1,12 @@
+[disks]
+    1 =. ,"w16 Test Disk #1",disk1
+
+[Installable.Drivers]
+pa = 1:dcta.drv, "WAVE", "Four",, "4"
+pb = 1:dcta.drv, "WAVE", "Slash",, "/x"
+pc = 1:dcta.drv, "WAVE", "Alpha",, "abc"
+pd = 1:dcta.drv, "WaveAudio", "[MCI] Beta",, "4"
+pe = 1:dcta.drv, "WAVE", "Gamma",,,
+pf = 1:dctb.drv, "MIDI", "Virtual Related", 1:dctb.386,,pe
+pg = 1:dctb.drv, "MIDI", "Zeta",, "/x 1"
+ph = 1:dctz.drv, "MIDI", "Omega",,

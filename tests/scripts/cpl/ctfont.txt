@@ -1,0 +1,15 @@
+;! ini WINDOWS/WIN.INI desktop:IconTitleFaceName=Arial
+;! ini WINDOWS/WIN.INI desktop:IconTitleSize=12
+;! ini WINDOWS/WIN.INI desktop:IconTitleStyle=1
+; the applet names in the icon titles' font
+run CONTROL.EXE
+wait 4000
+snap S0.BMP
+key 27
+wait 400
+snap S1.BMP
+key 23
+wait 400
+snap S2.BMP
+close
+wait 2000

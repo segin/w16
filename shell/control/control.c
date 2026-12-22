@@ -1,12 +1,13 @@
-/*
- * control.c - w16 Control Panel: the window, the applet DLLs, CONTROL.INI.
+/**
+ * @file control.c
+ * @brief w16 Control Panel: the window, the applet DLLs, CONTROL.INI.
  *
  * Observed on Windows 3.1 (tests/cpobs.sh; SNAP.EXE dumps, the CP1 applet
  * probe's log, screenshots measured pixel by pixel; ARCHITECTURE.md 14):
  *
  * Windows. The frame is class "CtlPanelClass", caption "Control Panel",
- * style WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX |
- * WS_CLIPCHILDREN (no maximize box). Its client holds two children: the
+ * style WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX (no
+ * maximize box). Its client holds two children: the
  * icon list, class "lb", ID 0x14, style WS_CHILD | WS_VISIBLE | WS_BORDER |
  * 0x0711 (the LBS_ bits of a multi-column owner-draw list box, but a class
  * of Control Panel's own), WS_VSCROLL added when the icons do not fit; and
@@ -15,39 +16,61 @@
  * the client's width and its height less the status line, overlapping the
  * status line's top border by one pixel.
  *
- * Icons. Cells are as wide as the widest applet name (in the 8 point MS
- * Sans Serif the names are drawn in) and SM_CYICON + 6 + the font height
- * (51) high, filled row by row. The icon sits 6 pixels below the cell top,
+ * Icons. The names are in the icon titles' font (WIN.INI [desktop]
+ * IconTitleFaceName..., 8 point MS Sans Serif by default). Cells are as
+ * wide as the widest applet name and SM_CYICON + 1 1/2 font heights high,
+ * filled row by row. The icon sits half a font height below the cell top,
  * centred; the name right under it, centred; the selected applet's name
  * on COLOR_ACTIVECAPTION in COLOR_CAPTIONTEXT, exactly as wide as its
- * text. The list shows
- * (list width - 18) / cell width columns.
+ * text, the others on COLOR_APPWORKSPACE, black when its red, green and
+ * blue add up to more than 383, else white. The list shows
+ * (list width - 18) / cell width columns. The arrow keys, Home and End
+ * move the selection; a letter goes to the next applet with that
+ * mnemonic (its name's first letter when it has none).
  *
- * Applets. MAIN.CPL from the SYSTEM directory first, then each module named
- * in CONTROL.INI [MMCPL] (other than the NumApps/X/Y/W/H keys), then the
- * other *.CPL files of the SYSTEM directory in directory order. Calls:
+ * Applets. MAIN.CPL from the SYSTEM directory first, then the open
+ * installable drivers that export CPlApplet (GetNextDriver), then each
+ * module named in CONTROL.INI [MMCPL] (other than the NumApps/X/Y/W/H
+ * keys), then the other *.CPL files of the SYSTEM directory in directory
+ * order; a module loaded already is not taken twice. Calls:
  * CPL_INIT (0: unload), CPL_GETCOUNT, then per applet CPL_NEWINQUIRE and,
- * when that returns nonzero, CPL_INQUIRE. Choosing an applet: CPL_SELECT,
- * then CPL_DBLCLK (applet, lData). Closing: the window hides, CPL_STOP per
+ * when that leaves dwSize alone, CPL_INQUIRE. An applet whose name (without
+ * '&') is a key of CONTROL.INI [don't load] with any value is left out.
+ * As the selection moves: CPL_SELECT; opening an applet: CPL_DBLCLK
+ * (applet, lData). Closing: the window hides, CPL_STOP per
  * applet (last first), CPL_EXIT. The window exists (and is shown, at its
  * old or default size) while the applets load.
  *
- * CONTROL.INI [MMCPL]: NumApps=<applets> is written once they are loaded;
- * X=, Y=, W=, H= (the window's normal rectangle) when Control Panel
- * closes. At start-up the window takes X/Y/W/H (default 0, 0, 430, 240 on
- * a 640x480 screen); if NumApps differs from the saved value and the
+ * CONTROL.INI [MMCPL]: NumApps=<applets shown> is written once they are
+ * loaded; X=, Y=, W=, H= (the window's normal rectangle) when Control
+ * Panel closes or Windows ends. At start-up the window takes X/Y/W/H
+ * (default: where USER puts it, 430 x 240), X and Y halved until they are
+ * on the screen; if NumApps differs from the saved value and the
  * icons do not fit, it is resized to six columns (fewer if the screen is
- * too narrow) and as many rows as needed (at most the screen's height).
+ * too narrow) and as many rows as needed (at most the screen's height),
+ * and moved left and up to stay on the screen.
  *
- * Command line: "CONTROL <applet name>" (any case, '&' ignored) opens
- * that applet with the window shown and disabled, then closes Control
- * Panel; "CONTROL <file>.CPL" loads only that file, without any window
- * (hwnd NULL in every call), and opens its first applet.
+ * Command line: "CONTROL <file> [<applet name>]", when the file loads and
+ * has applets: only that file, without any window (hwnd NULL in every
+ * call), opens the applet named (else its first), whether Control Panel
+ * runs already or not. "CONTROL <applet name>" (any case, '&' ignored)
+ * opens that applet with the window shown and disabled, then closes
+ * Control Panel. A second CONTROL.EXE hands its command line to the first
+ * (message 07E8h: wParam a window to tell or 0, lParam the name) and that
+ * comes to the front, opens the applet and stays. The window that gave
+ * 07E8h is disabled meanwhile and gets 07E9h (wParam: found).
+ *
+ * Help. F1 on the panel: the selected applet's help file and topic; on a
+ * menu item (a message filter sees the key): the topic 5000 + its ID, an
+ * applet's its own, the system menu's 7000; in an applet's dialog: the
+ * registered message "ShellHelp" goes to the dialog, which asks for its
+ * own topic.
  */
 #include "control.h"
 
 extern void FAR PASCAL DOS3Call(void);      /* KERNEL.102: INT 21h */
 extern int FAR PASCAL ShellAbout(HWND, LPCSTR, LPCSTR, HICON);  /* SHELL.22 */
+typedef void (FAR PASCAL *REGPENAPP)(UINT, BOOL);   /* Pen Windows */
 
 static void mem_zero(void FAR *p, unsigned n)
 {
@@ -60,7 +83,8 @@ static HINSTANCE hinst;
 static HWND hframe, hlist, hstatus;
 static HMENU hsettings;
 static HFONT hfont;
-static int font_h;                      /* tmHeight of hfont */
+static int font_h;                      /* hfont's line: tmHeight + tmExternalLeading */
+static int text_h;                      /* its tmHeight */
 static HFONT hsfont;                    /* the status line's */
 static int sfont_h;
 static char s_control_ini[] = "CONTROL.INI";
@@ -84,10 +108,11 @@ typedef struct {
     HICON icon;
     int width;                          /* name's text extent */
     DWORD helpctx;
-    char name[32];                      /* '&' removed */
-    char menu[36];                      /* as given, for the menu */
-    char info[64];
-    char help[128];
+    HGLOBAL hstr;                       /* the strings below, in one block */
+    char FAR *name;                     /* '&' removed */
+    char FAR *menu;                     /* as given, for the menu */
+    char FAR *info;
+    char FAR *help;
 } APPLET;
 
 static HGLOBAL hmods, happs;
@@ -97,7 +122,11 @@ static int nmods, napps, capmods, capapps;
 static int cur;                         /* selected applet */
 static int cell_w, cell_h;
 static int top_row;                     /* first row shown */
-static BOOL cmdline_mode;               /* opened for one applet: exit after */
+static BOOL in_applet;                  /* an applet's dialog is up */
+static UINT wm_shellhelp;               /* RegisterWindowMessage("ShellHelp") */
+static WORD menu_item, menu_flags;      /* WM_MENUSELECT's last */
+static FARPROC filter_proc;
+static HHOOK filter_hook;
 
 static BOOL grow(HGLOBAL *h, void FAR * FAR *p, int *cap, int need, int size)
 {
@@ -131,18 +160,49 @@ static void str_n(char FAR *d, const char FAR *s, int max)
     *d = 0;
 }
 
-/* name without '&' ("&&" keeps one) */
+/**
+ * @brief Copies a name without its '&'s.
+ * @param d the copy (as long as s at most)
+ * @param s the name
+ */
 static void strip_amp(char FAR *d, const char FAR *s)
 {
-    for (; *s; s++) {
-        if (*s == '&') {
-            if (s[1] != '&')
-                continue;
-            s++;
-        }
-        *d++ = *s;
-    }
+    for (; *s; s++)
+        if (*s != '&')
+            *d++ = *s;
     *d = 0;
+}
+
+/** @brief Is the applet called name (without '&') in [don't load]? */
+static BOOL dont_load(const char FAR *name)
+{
+    char v[10];
+    return GetPrivateProfileString("don't load", name, "", v, sizeof v, s_control_ini) != 0;
+}
+
+/**
+ * @brief Keeps an applet's strings in a block of their own.
+ * @param a the applet's record: hstr, name, menu, info and help are set
+ * @param menu its name as given
+ * @param info its description
+ * @param help its help file ("" none)
+ * @return FALSE when out of memory
+ */
+static BOOL keep_strings(APPLET FAR *a, const char *menu, const char *info, const char *help)
+{
+    int n = lstrlen(menu) + 1, i = lstrlen(info) + 1;
+    a->hstr = GlobalAlloc(GMEM_MOVEABLE, 2L * n + i + lstrlen(help) + 1);
+    if (!a->hstr)
+        return FALSE;
+    a->name = GlobalLock(a->hstr);
+    a->menu = a->name + n;
+    a->info = a->menu + n;
+    a->help = a->info + i;
+    strip_amp(a->name, menu);
+    lstrcpy(a->menu, menu);
+    lstrcpy(a->info, info);
+    lstrcpy(a->help, help);
+    return TRUE;
 }
 
 static void status_text(const char FAR *s)
@@ -176,6 +236,11 @@ static BOOL load_module(const char FAR *path)
         FreeLibrary(h);
         return FALSE;
     }
+    for (m = 0; m < nmods; m++)
+        if (mods[m].h == h) {               /* loaded already */
+            FreeLibrary(h);
+            return FALSE;
+        }
     if (!proc(hframe, CPL_INIT, 0, 0)) {     /* the whole LONG (observed) */
         FreeLibrary(h);
         return FALSE;
@@ -192,6 +257,7 @@ static BOOL load_module(const char FAR *path)
     for (i = 0; i < count; i++) {
         static NEWCPLINFO ni;
         static CPLINFO ci;
+        static char menu[124], info[128];
         APPLET FAR *a;
         if (!grow(&happs, (void FAR * FAR *)&apps, &capapps, napps + 1, sizeof(APPLET)))
             break;
@@ -203,24 +269,32 @@ static BOOL load_module(const char FAR *path)
            answer is used when the applet set dwSize, whatever it returns;
            otherwise CPL_INQUIRE follows */
         ni.dwSize = 0;
+        ni.dwFlags = 0;
         proc(hframe, CPL_NEWINQUIRE, i, (LPARAM)(NEWCPLINFO FAR *)&ni);
-        if (ni.dwSize) {
+        if (ni.dwSize == sizeof ni) {
             a->data = ni.lData;
             a->icon = ni.hIcon;
             a->helpctx = ni.dwHelpContext;
-            str_n(a->menu, ni.szName, sizeof a->menu);
-            str_n(a->info, ni.szInfo, sizeof a->info);
-            str_n(a->help, ni.szHelpFile, sizeof a->help);
+            str_n(menu, ni.szName, sizeof ni.szName + 1);
+            str_n(info, ni.szInfo, sizeof ni.szInfo + 1);
+            ni.szHelpFile[sizeof ni.szHelpFile - 1] = 0;
         } else {
             mem_zero(&ci, sizeof ci);
             /* UNVERIFIED: the answer is used whatever CPL_INQUIRE returns */
             proc(hframe, CPL_INQUIRE, i, (LPARAM)(CPLINFO FAR *)&ci);
             a->data = ci.lData;
             a->icon = LoadIcon(h, MAKEINTRESOURCE(ci.idIcon));
-            LoadString(h, ci.idName, a->menu, sizeof a->menu);
-            LoadString(h, ci.idInfo, a->info, sizeof a->info);
+            menu[0] = info[0] = 0;
+            LoadString(h, ci.idName, menu, sizeof menu - 1);
+            LoadString(h, ci.idInfo, info, sizeof info - 1);
         }
-        strip_amp(a->name, a->menu);
+        if (!keep_strings(a, menu, info, ni.dwSize == sizeof ni ? ni.szHelpFile : ""))
+            break;
+        if (hframe && dont_load(a->name)) {
+            GlobalUnlock(a->hstr);
+            GlobalFree(a->hstr);
+            continue;
+        }
         napps++;
     }
     return TRUE;
@@ -308,6 +382,13 @@ static void load_all(void)
 
     dir_join(path, sizeof path, "MAIN.CPL");
     load_module(path);
+    /* the open installable drivers that have applets */
+    {
+        HDRVR d = NULL;
+        while ((d = GetNextDriver(d, GND_FIRSTINSTANCEONLY)) != NULL)
+            if (GetModuleFileName(GetDriverModuleHandle(d), path, sizeof path))
+                load_module(path);
+    }
     if ((keys = mmcpl_keys()) != NULL) {
         const char *k;
         for (k = (const char *)keys; *k; k += lstrlen(k) + 1) {
@@ -371,7 +452,7 @@ static void measure(void)
     }
     SelectObject(dc, old);
     ReleaseDC(NULL, dc);
-    cell_h = GetSystemMetrics(SM_CYICON) + 6 + font_h;
+    cell_h = GetSystemMetrics(SM_CYICON) + font_h + font_h / 2;
 }
 
 /* The list and the status line hang one border width over the frame's
@@ -477,6 +558,7 @@ static void invalidate_item(int i)
     InvalidateRect(hlist, &r, TRUE);
 }
 
+/** @brief Draws applet i's icon and name (the font is in dc already). */
 static void draw_item(HDC dc, int i)
 {
     RECT r, t;
@@ -486,23 +568,27 @@ static void draw_item(HDC dc, int i)
     if (!RectVisible(dc, &r))
         return;
     if (a->icon)
-        DrawIcon(dc, r.left + (cell_w - GetSystemMetrics(SM_CXICON)) / 2, r.top + 6, a->icon);
+        DrawIcon(dc, r.left + (cell_w - GetSystemMetrics(SM_CXICON)) / 2, r.top + font_h / 2, a->icon);
     x = r.left + (cell_w - a->width) / 2;
-    SetRect(&t, x, r.top + 6 + GetSystemMetrics(SM_CYICON), x + a->width,
-            r.top + 6 + GetSystemMetrics(SM_CYICON) + font_h);
+    SetRect(&t, x, r.top + font_h / 2 + GetSystemMetrics(SM_CYICON), x + a->width,
+            r.top + font_h / 2 + GetSystemMetrics(SM_CYICON) + text_h);
     if (i == cur) {
         /* the caption's colours, active or not (observed on 3.1 with
            WIN.INI ActiveTitle, TitleText, Hilight and HilightText all
            different: the name on ActiveTitle in TitleText, also while
            another window is active; with the Arizona scheme it is dark
-           gray, the nearest solid colour to its ActiveTitle). w16 used
-           COLOR_HIGHLIGHT, the same colour in the default scheme only */
+           gray, the nearest solid colour to its ActiveTitle) */
+        SetBkMode(dc, OPAQUE);
         SetBkColor(dc, GetSysColor(COLOR_ACTIVECAPTION));
         SetTextColor(dc, GetSysColor(COLOR_CAPTIONTEXT));
         ExtTextOut(dc, x, t.top, ETO_OPAQUE | ETO_CLIPPED, &t, a->name, lstrlen(a->name), NULL);
     } else {
-        SetBkColor(dc, GetSysColor(COLOR_WINDOW));
-        SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
+        /* observed (ctcolors, ctcolor2): black or white by the workspace's
+           red + green + blue, whatever WIN.INI WindowText is */
+        COLORREF b = GetSysColor(COLOR_APPWORKSPACE);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, GetRValue(b) + GetGValue(b) + GetBValue(b) > 383 ? RGB(0, 0, 0)
+                                                                        : RGB(255, 255, 255));
         ExtTextOut(dc, x, t.top, 0, NULL, a->name, lstrlen(a->name), NULL);
     }
 }
@@ -525,29 +611,61 @@ static void ensure_visible(int i)
     InvalidateRect(hlist, NULL, TRUE);
 }
 
+/**
+ * @brief Selects applet i: the list, the status line and, when it was not
+ * selected already, CPL_SELECT to it (observed: ctsel).
+ */
 static void select_applet(int i)
 {
     if (i < 0 || i >= napps)
         return;
     if (i != cur) {
+        APPLET FAR *a = &apps[i];
         invalidate_item(cur);
         cur = i;
         invalidate_item(cur);
+        ensure_visible(i);
+        status_text(a->info);
+        mods[a->mod].proc(hframe, CPL_SELECT, a->num, a->data);
     }
-    ensure_visible(i);
-    status_text(apps[i].info);
 }
 
+/** @brief Opens applet i: CPL_DBLCLK, with the wait cursor until its dialog
+ * shows its own. Nothing while another one is open. */
 static void open_applet(int i)
 {
     APPLET FAR *a;
-    if (i < 0 || i >= napps)
+    HCURSOR old;
+    if (i < 0 || i >= napps || in_applet)
         return;
-    a = &apps[i];
     select_applet(i);
     UpdateWindow(hframe);
-    mods[a->mod].proc(hframe, CPL_SELECT, a->num, a->data);
+    a = &apps[i];
+    in_applet = TRUE;
+    old = SetCursor(LoadCursor(NULL, IDC_WAIT));
     mods[a->mod].proc(hframe, CPL_DBLCLK, a->num, a->data);
+    SetCursor(old);
+    in_applet = FALSE;
+}
+
+/** @brief The next applet after the selected one with mnemonic c (its
+ * name's first letter when it has none), round the end; -1 none. */
+static int applet_by_letter(int c)
+{
+    int k, i;
+    c |= 0x20;
+    for (k = 1; k <= napps; k++) {
+        const char FAR *p, FAR *q;
+        i = (cur + k) % napps;
+        for (p = q = apps[i].menu; *q; q++)
+            if (*q == '&') {
+                p = q + 1;
+                break;
+            }
+        if ((*p | 0x20) == c)
+            return i;
+    }
+    return -1;
 }
 
 static int hit(int x, int y)
@@ -587,8 +705,6 @@ LRESULT FAR PASCAL __export ListProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_KEYDOWN: {
         int cols = list_columns(), i = cur;
-        RECT r;
-        GetClientRect(w, &r);
         switch (wp) {
         case VK_LEFT:  i--; break;
         case VK_RIGHT: i++; break;
@@ -596,14 +712,27 @@ LRESULT FAR PASCAL __export ListProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         case VK_DOWN:  if (i + cols < napps) i += cols; break;
         case VK_HOME:  i = 0; break;
         case VK_END:   i = napps - 1; break;
-        case VK_PRIOR: i -= cols * (r.bottom / cell_h > 1 ? r.bottom / cell_h : 1); if (i < 0) i = cur % cols; break;
-        case VK_NEXT:  i += cols * (r.bottom / cell_h > 1 ? r.bottom / cell_h : 1); while (i >= napps) i -= cols; break;
         case VK_RETURN: open_applet(cur); return 0;
         default: return DefWindowProc(w, msg, wp, lp);
         }
         select_applet(i);
         return 0;
     }
+    case WM_CHAR:
+        select_applet(applet_by_letter((int)wp));
+        return 0;
+    /* the list box messages the class answers */
+    case LB_GETCOUNT:
+        return napps;
+    case LB_GETCURSEL:
+        return cur;
+    case LB_SETCURSEL:
+        if ((int)wp < 0 || (int)wp >= napps)
+            return LB_ERR;
+        select_applet((int)wp);
+        return (int)wp;
+    case LB_GETITEMDATA:
+        return wp < (WPARAM)napps ? MAKELONG(apps[wp].mod, apps[wp].num) : LB_ERR;
     case WM_VSCROLL: {
         RECT r;
         int vis, rows = rows_for(list_columns()), t = top_row;
@@ -650,7 +779,7 @@ LRESULT FAR PASCAL __export TextProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     case WM_PAINT: {
         PAINTSTRUCT ps;
         RECT r, box;
-        char text[80];
+        char text[160];
         HBRUSH b;
         HFONT old;
         int n;
@@ -679,10 +808,16 @@ LRESULT FAR PASCAL __export TextProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         EndPaint(w, &ps);
         return 0;
     }
-    case WM_SETTEXT:
+    case WM_SETTEXT: {
+        /* the same text again: nothing drawn */
+        char old[160];
+        GetWindowText(w, old, sizeof old);
+        if (!lstrcmp(old, (LPCSTR)lp))
+            return TRUE;
         DefWindowProc(w, msg, wp, lp);
         InvalidateRect(w, NULL, TRUE);
         return TRUE;
+    }
     }
     return DefWindowProc(w, msg, wp, lp);
 }
@@ -707,50 +842,142 @@ static void save_placement(void)
     put_int("H", wp.rcNormalPosition.bottom - wp.rcNormalPosition.top);
 }
 
+/** @brief CPL_STOP to every applet, the last first, then CPL_EXIT to each
+ * module and the modules freed. */
 static void unload_all(HWND w)
 {
     int m, i;
-    for (m = nmods - 1; m >= 0; m--) {
-        for (i = napps - 1; i >= 0; i--)
-            if (apps[i].mod == m)
-                mods[m].proc(w, CPL_STOP, apps[i].num, apps[i].data);
+    for (i = napps - 1; i >= 0; i--) {
+        mods[apps[i].mod].proc(w, CPL_STOP, apps[i].num, apps[i].data);
+        GlobalUnlock(apps[i].hstr);
+        GlobalFree(apps[i].hstr);
+    }
+    napps = 0;
+    for (m = 0; m < nmods; m++) {
         mods[m].proc(w, CPL_EXIT, 0, 0);
         FreeLibrary(mods[m].h);
     }
-    nmods = napps = 0;
+    nmods = 0;
 }
 
+/** @brief The applets' items in the Settings menu, before its separator: a
+ * new column every sixteen (observed: ctmenu). */
 static void build_menu(void)
 {
     int i;
-    char item[48];
-    /* observed: "<name>...", and a name without '&' gets its first
-       letter as the mnemonic */
+    char item[132];
     for (i = 0; i < napps; i++) {
         const char FAR *p = apps[i].menu;
         int n = 0;
         while (*p && *p != '&')
             p++;
         if (!*p)
-            item[n++] = '&';
+            item[n++] = '&';            /* observed: its first letter */
         lstrcpy(item + n, apps[i].menu);
         lstrcat(item, "...");
-        InsertMenu(hsettings, i, MF_BYPOSITION | MF_STRING, IDM_APPLET + i, item);
+        InsertMenu(hsettings, i, MF_BYPOSITION | MF_STRING | (i && !(i & 15) ? MF_MENUBARBREAK : 0),
+                   IDM_APPLET + i, item);
     }
 }
 
-static void help(HWND w)
+/** @brief Applet i's help: its file (CONTROL.HLP if none) at its topic, or
+ * the file's index without one. */
+static void help(HWND w, int i)
 {
-    APPLET FAR *a = cur < napps ? &apps[cur] : NULL;
-    if (a && a->help[0])
-        WinHelp(w, a->help, HELP_CONTEXT, a->helpctx);
+    APPLET FAR *a;
+    const char FAR *f;
+    if (i < 0 || i >= napps)
+        return;
+    a = &apps[i];
+    mods[a->mod].proc(hframe, CPL_SELECT, a->num, a->data);
+    f = a->help[0] ? a->help : (const char FAR *)s_helpfile;
+    if (a->helpctx)
+        WinHelp(w, f, HELP_CONTEXT, a->helpctx);
     else
-        WinHelp(w, s_helpfile, HELP_INDEX, 0);
+        WinHelp(w, f, HELP_INDEX, 0);
+}
+
+/** @brief F1 on the menu: the item that was selected (menu_item,
+ * menu_flags) gives the topic. */
+static void menu_help(HWND w)
+{
+    WORD item = menu_item, flags = menu_flags;
+    if (flags & MF_POPUP)
+        return;
+    SendMessage(w, WM_CANCELMODE, 0, 0);
+    if (flags & MF_SYSMENU)
+        WinHelp(w, s_helpfile, HELP_CONTEXT, 7000);
+    else if (item >= IDM_APPLET && item < IDM_APPLET + (WORD)napps)
+        help(w, item - IDM_APPLET);
+    else if (item)
+        WinHelp(w, s_helpfile, HELP_CONTEXT, item + 5000L);
+}
+
+/**
+ * @brief The task's message filter: F1 in a menu or in a dialog becomes
+ * "ShellHelp" for the panel (wParam 2 or 0, lParam the window).
+ * @param code MSGF_*
+ * @param wp 0
+ * @param lp the MSG
+ * @return 1 when it took the key
+ */
+LRESULT FAR PASCAL __export MessageFilter(int code, WPARAM wp, LPARAM lp)
+{
+    MSG FAR *m = (MSG FAR *)lp;
+    if ((code == MSGF_MENU || code == MSGF_DIALOGBOX) && m->message == WM_KEYDOWN &&
+        m->wParam == VK_F1 && (code == MSGF_DIALOGBOX || IsWindowEnabled(hframe))) {
+        PostMessage(hframe, wm_shellhelp, code, (LPARAM)(UINT)m->hwnd);
+        return 1;
+    }
+    return CallNextHookEx(filter_hook, code, wp, lp);
+}
+
+static int find_applet(const char FAR *name);
+
+/**
+ * @brief Message 07E8h: opens the applet named and tells the asker.
+ * @param tell the window disabled meanwhile and told with 07E9h, or NULL
+ * @param name the applet's name
+ */
+static void run_applet(HWND tell, const char FAR *name)
+{
+    int i = find_applet(name);
+    if (i >= 0) {
+        if (tell)
+            EnableWindow(tell, FALSE);
+        open_applet(i);
+        if (tell)
+            EnableWindow(tell, TRUE);
+    }
+    if (tell) {
+        PostMessage(tell, WM_CPL_DONE, i >= 0, 0);
+        if (tell == hframe && i >= 0)       /* CONTROL <applet name> */
+            PostMessage(hframe, WM_CLOSE, 0, 0);
+    }
 }
 
 LRESULT FAR PASCAL __export FrameProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
+    if (msg == wm_shellhelp && msg) {
+        if (wp == MSGF_MENU)
+            menu_help(w);
+        else {
+            HWND d = (HWND)LOWORD(lp);
+            while (d && (GetWindowLong(d, GWL_STYLE) & WS_CHILD))
+                d = GetParent(d);
+            if (d)
+                PostMessage(d, wm_shellhelp, 0, 0);
+        }
+        return 0;
+    }
     switch (msg) {
+    case WM_MENUSELECT:
+        menu_item = wp;
+        menu_flags = LOWORD(lp);
+        break;
+    case WM_CPL_LAUNCH:
+        run_applet((HWND)wp, (LPCSTR)lp);
+        return 0;
     case WM_SIZE:
         if (hlist)
             layout_children();
@@ -778,7 +1005,7 @@ LRESULT FAR PASCAL __export FrameProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             WinHelp(w, NULL, HELP_HELPONHELP, 0);
             return 0;
         case IDM_HELPAPPLET:
-            help(w);
+            help(w, cur);
             return 0;
         case IDM_ABOUT: {
             char t[64];
@@ -793,6 +1020,10 @@ LRESULT FAR PASCAL __export FrameProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         InvalidateRect(w, NULL, TRUE);
         if (hlist)
             InvalidateRect(hlist, NULL, TRUE);
+        break;
+    case WM_ENDSESSION:
+        if (wp)
+            save_placement();
         break;
     case WM_CLOSE:
         save_placement();
@@ -816,7 +1047,7 @@ static BOOL register_classes(void)
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     wc.lpfnWndProc = FrameProc;
     wc.hIcon = LoadIcon(hinst, MAKEINTRESOURCE(IDI_CONTROL));
-    wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+    wc.hbrBackground = (HBRUSH)(COLOR_APPWORKSPACE + 1);
     wc.lpszClassName = cls_frame;
     if (!RegisterClass(&wc))
         return FALSE;
@@ -840,39 +1071,46 @@ static BOOL register_classes(void)
     return RegisterClass(&wc);
 }
 
-/* observed: the applet names in 8 point MS Sans Serif, the status line
-   in 10 point */
-static HFONT make_font(int points, int *height)
+/** @brief A font's tmHeight; lead: its external leading. */
+static int font_height(HFONT f, int *lead)
 {
     HDC dc = GetDC(NULL);
     TEXTMETRIC tm;
-    HFONT f, old;
-    f = CreateFont(-MulDiv(points, GetDeviceCaps(dc, LOGPIXELSY), 72), 0, 0, 0, FW_NORMAL,
-                   0, 0, 0, ANSI_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                   DEFAULT_QUALITY, VARIABLE_PITCH | FF_SWISS, "MS Sans Serif");
-    old = SelectObject(dc, f);
+    HFONT old = SelectObject(dc, f);
     GetTextMetrics(dc, &tm);
-    *height = tm.tmHeight;
     SelectObject(dc, old);
     ReleaseDC(NULL, dc);
-    return f;
+    *lead = tm.tmExternalLeading;
+    return tm.tmHeight;
 }
 
-/* the command line's first word, upper case, and the whole tail */
-static BOOL is_cpl_file(const char FAR *s)
+/** @brief The fonts: the names in the icon titles' (observed: ctfont), the
+ * status line in 10 point MS Sans Serif. */
+static void make_fonts(void)
 {
-    const char FAR *e = s;
-    while (*e && *e != ' ')
-        e++;
-    return e - s > 4 && (e[-4] == '.') && (e[-3] | 0x20) == 'c' && (e[-2] | 0x20) == 'p'
-           && (e[-1] | 0x20) == 'l';
+    LOGFONT lf;
+    int lead;
+    HDC dc = GetDC(NULL);
+    SystemParametersInfo(SPI_GETICONTITLELOGFONT, sizeof lf, &lf, 0);
+    hfont = CreateFontIndirect(&lf);
+    text_h = font_height(hfont, &lead);
+    font_h = text_h + lead;             /* (observed: ctfont) */
+    hsfont = CreateFont(-MulDiv(10, GetDeviceCaps(dc, LOGPIXELSY), 72), 0, 0, 0, FW_NORMAL,
+                        0, 0, 0, ANSI_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                        DEFAULT_QUALITY, VARIABLE_PITCH | FF_SWISS, "MS Sans Serif");
+    ReleaseDC(NULL, dc);
+    sfont_h = font_height(hsfont, &lead);
 }
 
+/** @brief The applet called name (any case, '&' ignored); -1 none. */
 static int find_applet(const char FAR *name)
 {
+    char n[128], c[128];
     int i;
+    str_n(c, name, sizeof c);
+    strip_amp(n, c);
     for (i = 0; i < napps; i++)
-        if (!lstrcmpi(apps[i].name, name))
+        if (!lstrcmpi(apps[i].name, n))
             return i;
     return -1;
 }
@@ -882,11 +1120,16 @@ static void message(UINT id)
     char t[40], m[256];
     LoadString(hinst, IDS_TITLE, t, sizeof t);
     LoadString(hinst, id, m, sizeof m);
-    MessageBox(hframe, m, t, MB_OK | MB_ICONEXCLAMATION);
+    MessageBox(hframe, m, t, MB_OK | MB_ICONEXCLAMATION | MB_SYSTEMMODAL);
 }
 
-/* "CONTROL file.CPL": that file only, no window */
-static int run_file(LPSTR cmd)
+/**
+ * @brief "CONTROL <file> [<applet>]": that file's applet, without a window.
+ * @param cmd the command line
+ * @return FALSE when the first word is no module with applets (then it is
+ * an applet's name)
+ */
+static BOOL run_file(LPSTR cmd)
 {
     char path[160];
     int n = 0, i;
@@ -895,49 +1138,89 @@ static int run_file(LPSTR cmd)
         n++;
     }
     path[n] = 0;
-    if (!load_module(path)) {
-        message(IDS_NOCPL);
-        return 1;
-    }
+    if (!load_module(path) || !napps)
+        return FALSE;
     while (cmd[n] == ' ')
         n++;
-    i = cmd[n] ? find_applet(cmd + n) : 0;  /* UNVERIFIED: a named applet */
+    i = cmd[n] ? find_applet(cmd + n) : 0;
     if (i < 0)
-        i = 0;
+        i = 0;                          /* observed: not found, the first */
     mods[apps[i].mod].proc(NULL, CPL_DBLCLK, apps[i].num, apps[i].data);
     /* observed: no CPL_STOP or CPL_EXIT in this mode */
-    return 0;
+    FreeLibrary(mods[0].h);
+    return TRUE;
 }
 
+/**
+ * @brief A second CONTROL.EXE: the first one comes to the front and gets
+ * the command line (observed: ctsecond).
+ * @param hprev the first instance
+ * @param cmd the command line
+ */
+static void hand_over(HINSTANCE hprev, LPSTR cmd)
+{
+    GetInstanceData(hprev, (BYTE NEAR *)&hframe, sizeof hframe);
+    if (!hframe)
+        return;
+    if (IsIconic(hframe))
+        ShowWindow(hframe, SW_RESTORE);
+    else
+        SetActiveWindow(GetLastActivePopup(hframe));
+    if (*cmd && IsWindowEnabled(hframe))
+        SendMessage(hframe, WM_CPL_LAUNCH, 0, (LPARAM)cmd);
+}
+
+/** @brief Pen Windows told that this program knows of it (on) or ends. */
+static void pen_app(BOOL on)
+{
+    HINSTANCE h = (HINSTANCE)GetSystemMetrics(SM_PENWINDOWS);
+    REGPENAPP f = h ? (REGPENAPP)GetProcAddress(h, "RegisterPenApp") : NULL;
+    if (f)
+        f(1, on);
+}
+
+/**
+ * @brief Control Panel (see the top of this file).
+ * @param hInstance this instance
+ * @param hPrev the first one, when Control Panel runs already
+ * @param cmd the command line
+ * @param show how to show the window
+ * @return the exit code
+ */
 int PASCAL WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmd, int show)
 {
     MSG m;
     HACCEL acc;
     HMENU menu;
     char title[40];
-    int x, y, w, h, saved, want;
+    int x, y, w, h, saved;
 
-    (void)hPrev;
     hinst = hInstance;
     while (*cmd == ' ')
         cmd++;
-    hfont = make_font(8, &font_h);
-    hsfont = make_font(10, &sfont_h);
-    if (*cmd && is_cpl_file(cmd))
-        return run_file(cmd);
+    if (*cmd && run_file(cmd))
+        return 1;
+    if (hPrev) {
+        hand_over(hPrev, cmd);
+        return 0;
+    }
+    make_fonts();
     if (!register_classes())
         return 1;
     LoadString(hinst, IDS_TITLE, title, sizeof title);
     menu = LoadMenu(hinst, MAKEINTRESOURCE(IDM_CONTROL));
     hsettings = GetSubMenu(menu, 0);
-    x = GetPrivateProfileInt(s_mmcpl, "X", 0, s_control_ini);
+    x = GetPrivateProfileInt(s_mmcpl, "X", CW_USEDEFAULT, s_control_ini);
     y = GetPrivateProfileInt(s_mmcpl, "Y", 0, s_control_ini);
-    /* UNVERIFIED: the default size observed on 640x480 (430x240) is
-       scaled with the screen */
-    w = GetPrivateProfileInt(s_mmcpl, "W", MulDiv(GetSystemMetrics(SM_CXSCREEN), 43, 64), s_control_ini);
-    h = GetPrivateProfileInt(s_mmcpl, "H", GetSystemMetrics(SM_CYSCREEN) / 2, s_control_ini);
+    w = GetPrivateProfileInt(s_mmcpl, "W", 430, s_control_ini);
+    h = GetPrivateProfileInt(s_mmcpl, "H", 240, s_control_ini);
+    while (x >= GetSystemMetrics(SM_CXSCREEN))
+        x /= 2;
+    while (y >= GetSystemMetrics(SM_CYSCREEN))
+        y /= 2;
+    pen_app(TRUE);
     hframe = CreateWindow(cls_frame, title, WS_CAPTION | WS_SYSMENU | WS_THICKFRAME |
-                          WS_MINIMIZEBOX | WS_CLIPCHILDREN, x, y, w, h, NULL, menu, hinst, NULL);
+                          WS_MINIMIZEBOX, x, y, w, h, NULL, menu, hinst, NULL);
     if (!hframe)
         return 1;
     hlist = CreateWindow(cls_list, "", WS_CHILD | WS_VISIBLE | WS_BORDER | 0x0711,
@@ -958,28 +1241,29 @@ int PASCAL WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmd, int show)
     put_int("NumApps", napps);
     measure();
     build_menu();
-    if (saved != napps && !icons_fit()) {
-        size_for(&w, &want, 6);
-        MoveWindow(hframe, x, y, w, want, TRUE);
+    if (saved != napps && !IsIconic(hframe) && !icons_fit()) {
+        RECT r;
+        GetWindowRect(hframe, &r);
+        size_for(&w, &h, 6);
+        /* kept on the screen (observed: ctgeom2) */
+        if (r.left + w > GetSystemMetrics(SM_CXSCREEN))
+            r.left = GetSystemMetrics(SM_CXSCREEN) - w;
+        if (r.top + h > GetSystemMetrics(SM_CYSCREEN))
+            r.top = GetSystemMetrics(SM_CYSCREEN) - h;
+        SetWindowPos(hframe, NULL, r.left, r.top, w, h, SWP_NOZORDER);
     }
     layout_children();
     update_scroll();
-    cur = 0;
+    cur = -1;
     select_applet(0);
     InvalidateRect(hlist, NULL, TRUE);
     SetFocus(hlist);
 
-    if (*cmd) {
-        int i = find_applet(cmd);
-        if (i >= 0) {
-            cmdline_mode = TRUE;
-            UpdateWindow(hframe);
-            EnableWindow(hframe, FALSE);
-            open_applet(i);
-            EnableWindow(hframe, TRUE);
-            PostMessage(hframe, WM_CLOSE, 0, 0);
-        }
-    }
+    wm_shellhelp = RegisterWindowMessage("ShellHelp");
+    filter_proc = MakeProcInstance((FARPROC)MessageFilter, hinst);
+    filter_hook = SetWindowsHookEx(WH_MSGFILTER, (HOOKPROC)filter_proc, hinst, GetCurrentTask());
+    if (*cmd)
+        PostMessage(hframe, WM_CPL_LAUNCH, (WPARAM)hframe, (LPARAM)cmd);
 
     acc = LoadAccelerators(hinst, MAKEINTRESOURCE(IDA_CONTROL));
     while (GetMessage(&m, NULL, 0, 0)) {
@@ -988,6 +1272,10 @@ int PASCAL WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR cmd, int show)
             DispatchMessage(&m);
         }
     }
+    if (filter_hook)
+        UnhookWindowsHookEx(filter_hook);
+    FreeProcInstance(filter_proc);
+    pen_app(FALSE);
     DeleteObject(hfont);
     DeleteObject(hsfont);
     return m.wParam;

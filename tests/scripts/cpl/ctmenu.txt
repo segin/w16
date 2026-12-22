@@ -1,0 +1,15 @@
+;! cp1
+;! file cp1-40.ini CP1.INI
+; the Settings menu with many applets: IDs, columns
+run CONTROL.EXE
+wait 6000
+dumpmenu
+menu s
+wait 700
+snap S0.BMP
+key 1B
+key 1B
+wait 300
+info
+close
+wait 2000
