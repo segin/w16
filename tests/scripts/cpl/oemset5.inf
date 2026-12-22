@@ -1,0 +1,8 @@
+[disks]
+1=.,"Acme Disk 1",disk1
+[Installable.Drivers]
+qa=1:dcta.drv,"WAVE","Quoted related",,,"qb,qc"
+qb=1:dctb.drv,"MIDI","B part",,
+qc=1:dctc.drv,"AUX","C part",,
+qd=1:dcta.drv,"WAVE","Unquoted list",,,qb,qc
+qe=1:dcta.drv,"WAVE","Comment after",,,qb ; the B part

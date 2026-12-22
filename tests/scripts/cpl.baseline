@@ -159,6 +159,12 @@ drp4/A1 0
 drp6/A0 195
 drp6/A1 0
 drpath/A0 0
+drqcomm/A0 0
+drqcomm/A1 195
+drqlist/A0 0
+drqlist/A1 195
+drquote/A0 0
+drquote/A1 195
 drrel/R0 0
 drrel/R1 0
 drrel/R2 0
@@ -182,6 +188,10 @@ drtwo/X0 0
 drtwo/X1 0
 drtwo/X2 0
 drtwo/X3 0
+drvend/A0 0
+drvend/A1 195
+drvend2/A0 0
+drvend2/A1 293
 drvxd/V0 195
 drvxd/V1 0
 drvxdex/A0 195
@@ -422,6 +432,12 @@ wfw:drp4/A1 0
 wfw:drp6/A0 195
 wfw:drp6/A1 0
 wfw:drpath/A0 0
+wfw:drqcomm/A0 0
+wfw:drqcomm/A1 195
+wfw:drqlist/A0 0
+wfw:drqlist/A1 195
+wfw:drquote/A0 0
+wfw:drquote/A1 195
 wfw:drrel/R0 0
 wfw:drrel/R1 0
 wfw:drrel/R2 0
@@ -445,6 +461,10 @@ wfw:drtwo/X0 0
 wfw:drtwo/X1 0
 wfw:drtwo/X2 0
 wfw:drtwo/X3 0
+wfw:drvend/A0 0
+wfw:drvend/A1 195
+wfw:drvend2/A0 0
+wfw:drvend2/A1 293
 wfw:drvxd/V0 195
 wfw:drvxd/V1 0
 wfw:dtopen/D0 828

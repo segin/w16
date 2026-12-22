@@ -5395,12 +5395,12 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         : > "$out/drvcpl.txt"
         for _w in "" 1; do
             _n="dropen drrem drset2"
-            [ -n "$_w" ] || _n="dropen dradd drb2 drb8 drexist drlz drp6 drrem drset2 ctcolors ctdont ctdrv ctmenu ctsecond ctsel"
+            [ -n "$_w" ] || _n="dropen dradd drb2 drb8 drexist drlz drp6 drquote drrem drset2 drvend ctcolors ctdont ctdrv ctmenu ctsecond ctsel"
             echo "$_n" | tr ' ' '\n' | CPL_WFW=$_w CPL_OUT=$out/drvcpl \
                 xargs -P 4 -n 1 "$root/tests/cplscenarios.sh" >> "$out/drvcpl.txt" 2>&1 || true
         done
-        if [ "$(grep -c '^== .*: ok' "$out/drvcpl.txt")" = 18 ]; then
-            echo "ok   drvcpl: the Drivers applet and Control Panel as Windows 3.1's and 3.11's (18 scenarios: INI files, driver messages, screens)"
+        if [ "$(grep -c '^== .*: ok' "$out/drvcpl.txt")" = 20 ]; then
+            echo "ok   drvcpl: the Drivers applet and Control Panel as Windows 3.1's and 3.11's (20 scenarios: INI files, driver messages, screens)"
         else echo "FAIL drvcpl: $(grep '^== .*FAIL' "$out/drvcpl.txt" | cut -d: -f1 | tr -d '=' | tr '\n' ' ') ($out/drvcpl.txt)"; fails=$((fails + 1)); fi ;;
     charmap)
         # Character Map against 3.1's (tests/charmapcmp.sh)

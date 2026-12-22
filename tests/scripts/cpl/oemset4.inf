@@ -1,0 +1,14 @@
+; Acme Sound Card driver disk: written as vendors do (drvend.txt)
+[Disks]
+    1=.,"Acme Disk 1",disk1
+
+[display]
+foo=1:foo.drv,"Foo","100,96,96"
+
+[installable.drivers]
+;  key	file	types
+acmewav	=	1:DCTA.DRV,"WAVE,MIDI","Acme Wave, v1.0","1:dctb.386","",	"acmemid"	; the card
+acmemid = 1:DCTB.DRV, MIDI, Acme Music ,,
+
+[386Enh]
+x=1

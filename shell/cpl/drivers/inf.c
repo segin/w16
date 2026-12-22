@@ -10,7 +10,9 @@
  *       <disk> = <path>, "<disk's name>", <directory or tag file>
  *   [Installable.Drivers]
  *       <key> = <disk>:<file>, "<type>[,<type>]", "<description>",
- *               ["]<disk>:<vxd>[,...]["], ["<parameters>"], <related key>[,...]
+ *               ["]<disk>:<vxd>[,...]["], ["<parameters>"], "<related key>[,...]"
+ * A list needs its quotes: of an unquoted one only the first counts
+ * (drqlist).
  * ';' starts a comment line. 3.1 does nothing with the parameters (a "4"
  * or "abc" reaches neither SYSTEM.INI nor the driver), nor does w16.
  */
@@ -83,7 +85,9 @@ static BOOL is_section(char *s, const char *name)
 /**
  * @brief Takes the next comma-separated field off a line.
  * @param pp the rest of the line; moved past the field and its comma
- * @param d the field, its quotes and the blanks around it gone
+ * @param d the field: without its quotes, or, when it has none, without any
+ * blanks ("Acme Music" unquoted is AcmeMusic on 3.1, drvend2) and up to a
+ * comment's ';' (drqcomm)
  * @param size d's size
  */
 static void field(char **pp, char *d, int size)
@@ -97,14 +101,12 @@ static void field(char **pp, char *d, int size)
         while (*p && *p != ',')
             p++;
     } else {
-        for (; *p && *p != ','; p++)
-            if (n < size - 1)
+        for (; *p && *p != ',' && *p != ';'; p++)
+            if (n < size - 1 && *p != ' ' && *p != '\t')
                 d[n++] = *p;
-        while (n && (d[n - 1] == ' ' || d[n - 1] == '\t'))
-            n--;
     }
     d[n] = 0;
-    *pp = *p ? p + 1 : p;
+    *pp = *p == ',' ? p + 1 : p;
 }
 
 /** @brief Splits a line "key = rest". @return the rest, NULL if it is none */
@@ -163,8 +165,7 @@ int inf_read(const char *path, INFDRV FAR *d, int max)
         field(&p, e.desc, sizeof e.desc);
         field(&p, e.vxds, sizeof e.vxds);
         field(&p, params, sizeof params);
-        p = skip(p);
-        lstrcpyn(e.related, p, sizeof e.related);
+        field(&p, e.related, sizeof e.related);
         if (e.file[0] && e.desc[0])
             d[n++] = e;
     }
