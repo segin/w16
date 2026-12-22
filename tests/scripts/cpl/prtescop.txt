@@ -1,0 +1,10 @@
+;! w16 GDI.EXE WINDOWS/SYSTEM/GDI.EXE
+;! build ESCP.DRV WINDOWS/SYSTEM/ESCP.DRV
+;! build PRT.EXE PRT.EXE
+;! ini WINDOWS/WIN.INI Epson ESC/P 24-pin,\PRT.OUT:paper=9
+;! ini WINDOWS/WIN.INI Epson ESC/P 24-pin,\PRT.OUT:copies=2
+;! ini WINDOWS/WIN.INI Epson ESC/P 24-pin,\PRT.OUT:quality=1
+; ESCP.DRV: A4, two copies, 120 x 180
+blinktime 65535
+run C:\PRT.EXE ESCP|Epson ESC/P 24-pin|\PRT.OUT|
+wait 25000

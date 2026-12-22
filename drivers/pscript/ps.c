@@ -112,7 +112,9 @@ static void gdiinfo(GDIINFO __far *g, LPDEVMODE dm)
     g->dpCurves = 0;                    /* (GDI draws them as polylines and scan lines) */
     g->dpLines = 0x0002 | 0x0020;       /* LC_POLYLINE | LC_STYLED */
     g->dpPolygonals = 0x0008;           /* PC_SCANLINE */
-    g->dpText = 0x0001 | 0x0002;        /* TC_OP_CHARACTER | TC_OP_STROKE */
+    /* TC_OP_CHARACTER | TC_OP_STROKE | TC_RA_ABLE: GDI's fonts are drawn (3.1's
+       GDI gives a stroke font for every face without the last) */
+    g->dpText = 0x0001 | 0x0002 | 0x2000;
     g->dpClip = 1;                      /* CP_RECTANGLE */
     /* RC_BITBLT RC_BITMAP64 RC_GDI20_OUTPUT RC_DI_BITMAP RC_DIBTODEV
        RC_BIGFONT RC_STRETCHDIB */

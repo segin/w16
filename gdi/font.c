@@ -1112,8 +1112,10 @@ static XP dev_font(LPDC dc, const LOGFONT __far *lf)
        driver that realizes every LOGFONT (a printer's) does not take the
        place of the TrueType and raster faces (UNVERIFIED: 3.1's mapper
        weighs device fonts against GDI's; Adobe Type Manager's faces are
-       the ones asked) */
-    if (lf->lfFaceName[0] && str_icmp(f->face, lf->lfFaceName)) {
+       the ones asked). A device that cannot draw GDI's fonts (dpText
+       without TC_RA_ABLE) has its own for any face (PRT with TTY.DRV on
+       3.1's GDI) */
+    if ((dc->dev->info.dpText & 0x2000) && lf->lfFaceName[0] && str_icmp(f->face, lf->lfFaceName)) {
         xfree(x);
         GlobalUnlock(h);
         GlobalFree(h);
@@ -1234,6 +1236,12 @@ LPFONT font_realize(LPDC dc)
     if (!x && dflt && dev_first_font(dc, &lf))
         x = dev_font(dc, &lf);
     lf.lfWidth = dw;
+    /* a printer without a font of its own (Epson's: PRT with ESCP.DRV on
+       3.1's GDI): a fixed one, Courier New at 12 points, ten an inch */
+    if (!x && dflt) {
+        lf.lfPitchAndFamily = 0x31;     /* FIXED_PITCH | FF_MODERN */
+        lstrcpy(lf.lfFaceName, "Courier New");
+    }
     /* lfHeight 0: a 12-point character height (GD11 on 3.1: 16 pixels
        on VGA, MS Sans Serif's 20-pixel font) */
     if (!x)
@@ -1250,6 +1258,11 @@ LPFONT font_realize(LPDC dc)
         /* italic a font lacks: the outline slanted (GD11 on 3.1: tmItalic
            FFh and no overhang, unlike a raster font's) */
         int sim = lf.lfItalic && !((LPFONT)xptr(x))->italic;
+        /* dots that are not square (a 9-pin printer's 120 by 216 an inch):
+           without a width asked, as wide as the height means there (PRT on
+           3.1's GDI) */
+        if (!lf.lfWidth && dc->dev->info.dpLogPixelsX != dc->dev->info.dpLogPixelsY)
+            xppem = mul_div(ppem, dc->dev->info.dpLogPixelsX, dc->dev->info.dpLogPixelsY);
         x = font_scaled(x, sim ? 2 : 1, 1, (WORD)(ppem < 1 ? 1 : ppem), xppem);
         if (!x)
             return 0;

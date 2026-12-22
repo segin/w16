@@ -1215,6 +1215,15 @@ $(DOS)/SMBSHARE.EXE: $(B)/tests/start.o $(B)/tests/smbshare.o tests/apps/app.lnk
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/smbshare.map file { $(B)/tests/start.o $(B)/tests/smbshare.o }
 
+# PRT.EXE: prints two pages through a printer driver (tests/apps/prt.c)
+dos: $(DOS)/PRT.EXE
+$(B)/tests/prt.o: tests/apps/prt.c
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -fo=$@ $<
+$(DOS)/PRT.EXE: $(B)/shell/start.o $(B)/tests/prt.o $(B)/gdi/i4.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/prt.map file { $(B)/shell/start.o $(B)/tests/prt.o $(B)/gdi/i4.o }
 # CPCALL.EXE: calls MAIN.CPL as Print Manager does (tests/apps/cpcall.c)
 dos: $(DOS)/CPCALL.EXE
 $(B)/tests/cpcall.o: tests/apps/cpcall.c
@@ -4523,6 +4532,44 @@ install-tree: $(W16SYS)/VGA.DRV
 $(W16SYS)/VGA.DRV: $(DOS)/VGA.DRV
 	@mkdir -p $(@D)
 	cp $< $@
+
+# ---- TTY.DRV (Generic / Text Only) and ESCP.DRV (Epson ESC/P): drivers/tty,
+# drivers/escp and what they share, drivers/prn (prn.h there) ----
+PRNFLAGS := -q -bt=windows -ml -zu -zp1 -2 -s -zl -ox -wx -we -Idrivers/prn -Idrivers
+PRNOBJS  := $(B)/prn/entry.o $(B)/prn/prn.o $(B)/prn/setup.o $(B)/gdi/i4.o
+$(B)/prn/entry.o: drivers/prn/entry.asm
+	@mkdir -p $(@D)
+	$(NASM) $(NFLAGS) -o $@ $<
+$(B)/prn/%.o: drivers/prn/%.c drivers/prn/prn.h drivers/ddk.h
+	@mkdir -p $(@D)
+	$(WCC) $(PRNFLAGS) -fo=$@ $<
+$(B)/prn/tty.o: drivers/tty/tty.c drivers/prn/prn.h drivers/ddk.h
+	@mkdir -p $(@D)
+	$(WCC) $(PRNFLAGS) -fo=$@ $<
+$(B)/prn/escp.o: drivers/escp/escp.c drivers/prn/prn.h drivers/ddk.h
+	@mkdir -p $(@D)
+	$(WCC) $(PRNFLAGS) -fo=$@ $<
+$(DOS)/TTY.DRV: $(PRNOBJS) $(B)/prn/tty.o drivers/tty/tty.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @drivers/tty/tty.lnk name $@ option map=$(B)/prn/tty.map \
+	    libpath $(WATCOM)/lib286/win file { $(PRNOBJS) $(B)/prn/tty.o }
+	python3 tools/nemark.py $@ 3.10
+$(DOS)/ESCP.DRV: $(PRNOBJS) $(B)/prn/escp.o drivers/escp/escp.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @drivers/escp/escp.lnk name $@ option map=$(B)/prn/escp.map \
+	    libpath $(WATCOM)/lib286/win file { $(PRNOBJS) $(B)/prn/escp.o }
+	python3 tools/nemark.py $@ 3.10
+dos: $(DOS)/TTY.DRV $(DOS)/ESCP.DRV
+install-tree: $(W16SYS)/TTY.DRV $(W16SYS)/ESCP.DRV $(W16SYS)/CONTROL.INF
+$(W16SYS)/TTY.DRV: $(DOS)/TTY.DRV
+	@mkdir -p $(@D)
+	cp $< $@
+$(W16SYS)/ESCP.DRV: $(DOS)/ESCP.DRV
+	@mkdir -p $(@D)
+	cp $< $@
+$(W16SYS)/CONTROL.INF: assets/CONTROL.INF
+	@mkdir -p $(@D)
+	sed 's/$$/\r/' $< > $@
 
 # ---- PSCRIPT.DRV: w16's PostScript printer driver (drivers/pscript; ps.h
 # there): C (large model, SS != DS, exports __loadds) and entry.asm.

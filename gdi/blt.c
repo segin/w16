@@ -414,6 +414,9 @@ BOOL GDIAPI StretchBlt(HDC hdc, int x, int y, int w, int h, HDC hsrc, int xs, in
         return FALSE;
     if (!NEEDS_SRC(rop))
         return PatBlt(hdc, x, y, w, h, rop);
+    /* a device without RC_BITBLT: refused (PRT with TTY.DRV on 3.1) */
+    if (!(dc->flags & DCF_MEMORY) && !(dc->dev->info.dpRaster & 0x0001))
+        return FALSE;
     sdc = dc_out(hsrc);
     if (!sdc)
         return FALSE;

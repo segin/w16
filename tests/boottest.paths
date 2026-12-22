@@ -84,7 +84,12 @@ drivers/mciwave/        mcidrv
 drivers/mciseq/         mcidrv
 shell/soundrec/         soundrec
 drivers/grabber/        alttabdos woados vgawoados win386dos win386dosw svgados qemubox
-drivers/pscript/        -       # (no boot-test case prints yet)
+drivers/pscript/        printdrv
+drivers/prn/            printdrv
+drivers/tty/            printdrv
+drivers/escp/           printdrv
+tests/apps/prt.c        printdrv
+tests/escp2png.py       printdrv
 
 # fonts and artwork
 fonts/                  gdifont gdisubst writefonts w16write allw16full tree treealone w16groups about
@@ -99,7 +104,7 @@ shell/clipbrd/          =build/dos/CLIPBRD.EXE clipbrd
 shell/notepad/          =build/dos/NOTEPAD.EXE np* notepad* tabs edithandle sbdrag runfront* alttab treek386 icons win386close
 shell/cardfile/         =build/dos/CARDFILE.EXE cardfile olecli missingdll
 shell/commdlg/          =build/dos/COMMDLG.DLL commdlg runbrowse writefonts w16write w16winfile
-shell/cpl/drivers/      =build/dos/DRIVERS.CPL drvcpl
+shell/cpl/drivers/      drvcpl
 shell/control/          =build/dos/CONTROL.EXE drvcpl control cplclick* cpclose mousespeed svgacpl trails
 shell/cpl/              =build/dos/MAIN.CPL control cplclick* cpclose mousespeed svgacpl trails
 shell/ddeml/            ddeml
@@ -130,8 +135,8 @@ shell/cpl/main/pr*      printcpl
 shell/cpl/cplinf.*      drvcpl printcpl
 tests/drv/pct*          printcpl
 tests/apps/cpcall.c     printcpl
-tests/cplscenarios.sh   drvcpl printcpl
-tests/scripts/cpl/      drvcpl printcpl
+tests/cplscenarios.sh   drvcpl printcpl printdrv
+tests/scripts/cpl/      drvcpl printcpl printdrv
 tools/charmapicon.py    charmap w16groups
 tools/klondikeicon.py   klondike
 shell/vmtask/           vmtasksoak vmtaskinst

@@ -486,6 +486,9 @@ static int dib_bits(HDC hdc, HBITMAP hbm, WORD start, WORD n, void __far *bits,
     if (!dc || !pb || !bmi)
         return 0;
     fn = (DRVDEVBMBITS)dc->dev->fn[DRV_DEVICEBITMAPBITS];
+    if (!fn && display)                 /* (a printer driver without it: the brute
+                                           functions' way, brute.c) */
+        fn = (DRVDEVBMBITS)display->fn[DRV_DEVICEBITMAPBITS];
     if (!fn || !dib_buf(bmi, usage, &xi, !get && pal_on(dc)))
         return 0;
     dc = dc_get(hdc);
@@ -709,6 +712,12 @@ int GDIAPI StretchDIBits(HDC hdc, int xd, int yd, int wd, int hd, int xs, int ys
     }
     if (dib_to_driver(hdc, xd, yd, wd, hd, xs, ys, ws, hs, bits, bmi, usage, rop))
         return hs;
+    {
+        /* (as StretchBlt: refused by a device without RC_BITBLT) */
+        LPDC dc = dc_get(hdc);
+        if (!(dc->flags & DCF_MEMORY) && !(dc->dev->info.dpRaster & 0x0001))
+            return 0;
+    }
     hb = CreateCompatibleBitmap(hdc, w, h);
     if (!hb)
         return 0;

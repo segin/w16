@@ -1,0 +1,10 @@
+;! w16 GDI.EXE WINDOWS/SYSTEM/GDI.EXE
+;! build TTY.DRV WINDOWS/SYSTEM/TTY.DRV
+;! build PRT.EXE PRT.EXE
+;! ini WINDOWS/WIN.INI Generic / Text Only,\PRT.OUT:paper=39
+;! ini WINDOWS/WIN.INI Generic / Text Only,\PRT.OUT:copies=2
+;! ini WINDOWS/WIN.INI Generic / Text Only,\PRT.OUT:options=0
+; TTY.DRV: wide fanfold, two copies, Windows characters, no form feeds
+blinktime 65535
+run C:\PRT.EXE TTY|Generic / Text Only|\PRT.OUT|
+wait 25000

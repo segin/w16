@@ -1,0 +1,7 @@
+;! w16 GDI.EXE WINDOWS/SYSTEM/GDI.EXE
+;! build ESCP.DRV WINDOWS/SYSTEM/ESCP.DRV
+;! build PRT.EXE PRT.EXE
+; w16's printer driver under Microsoft's GDI and w16's (PRT.EXE's pages)
+blinktime 65535
+run C:\PRT.EXE ESCP|Epson ESC/P 9-pin|C:\PRT.OUT|DL
+wait 25000

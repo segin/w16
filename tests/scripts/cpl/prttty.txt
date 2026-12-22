@@ -1,0 +1,7 @@
+;! w16 GDI.EXE WINDOWS/SYSTEM/GDI.EXE
+;! build TTY.DRV WINDOWS/SYSTEM/TTY.DRV
+;! build PRT.EXE PRT.EXE
+; w16's printer driver under Microsoft's GDI and w16's (PRT.EXE's pages)
+blinktime 65535
+run C:\PRT.EXE TTY|Generic / Text Only|C:\PRT.OUT|
+wait 25000

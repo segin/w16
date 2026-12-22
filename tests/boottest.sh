@@ -625,6 +625,12 @@
 #              tests/scripts/cpl with Microsoft's files and with w16's on
 #              the reference 3.1: WIN.INI, CONTROL.INI, the calls the test
 #              printer drivers got, the WinHelp requests, the screens
+#   printdrv   w16's printer drivers (TTY, ESCP, PSCRIPT; ARCHITECTURE.md
+#              11.15, 11.16) under Microsoft's GDI and under w16's on the
+#              reference 3.1: two pages of tests/apps/prt.c into a file, the
+#              same capabilities and results; TTY's output the same bytes,
+#              ESCP's read back by tests/escp2png.py (as many pages, the
+#              dots within 3%)
 #   charmap    w16 Character Map (shell/charmap, ARCHITECTURE.md 15.16)
 #              against Windows 3.1's: each SNAP script in
 #              tests/scripts/charmap with Microsoft's CHARMAP.EXE and with
@@ -1536,7 +1542,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi charmap drvcpl printcpl dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
+cases=${*:-kernel dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -5473,6 +5479,32 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         if [ "$(grep -c '^== .*: ok' "$out/printcpl.txt")" = 17 ]; then
             echo "ok   printcpl: the Printers and Sound applets as Windows 3.1's (17 scenarios: INI files, driver calls, help, screens)"
         else echo "FAIL printcpl: $(grep '^== .*FAIL' "$out/printcpl.txt" | cut -d: -f1 | tr -d '=' | tr '\n' ' ') ($out/printcpl.txt)"; fails=$((fails + 1)); fi ;;
+    printdrv)
+        # the printer drivers under both GDIs (tests/cplscenarios.sh)
+        _n="prttty prttyopt prtesc9 prtesc9l prtesc24 prtescop prtps"
+        echo "$_n" | tr ' ' '\n' | CPL_GET=PRT.OUT CPL_OUT=$out/printdrv xargs -P 4 -n 1 "$root/tests/cplscenarios.sh" > "$out/printdrv.txt" 2>&1 || true
+        r=
+        [ "$(grep -c '^== .*: ok' "$out/printdrv.txt")" = 7 ] || r="the logs"
+        for _s in $_n; do
+            a=$out/printdrv/$_s/orig/PRT.OUT b=$out/printdrv/$_s/w16/PRT.OUT
+            if [ ! -s "$a" ] || [ ! -s "$b" ]; then r="$r $_s: no output;"; continue; fi
+            case $_s in
+            prttty*) cmp -s "$a" "$b" || r="$r $_s: the output differs;" ;;
+            prtesc*)
+                case $_s in prtesc9*) _p= ;; *) _p=-24 ;; esac
+                python3 -I "$root/tests/escp2png.py" $_p "$a" "${a%.OUT}" > "$a.txt" 2>&1 || r="$r $_s: 3.1's page;"
+                python3 -I "$root/tests/escp2png.py" $_p "$b" "${b%.OUT}" > "$b.txt" 2>&1 || r="$r $_s: w16's page;"
+                paste "$a.txt" "$b.txt" | awk '
+                    $1 != "page" || $7 == "" { bad = 1 }
+                    { n = split($0, h, "\t"); split(h[1], x, " "); split(h[2], y, " ")
+                      d = x[3] - y[3]; if (d < 0) d = -d
+                      if (n != 2 || y[1] != "page" || d > x[3] * 0.03) bad = 1 }
+                    END { exit bad || !NR }' || r="$r $_s: the pages differ;" ;;
+            esac
+        done
+        if [ -z "$r" ]; then
+            echo "ok   printdrv: text, Epson ESC/P and PostScript printing alike under Windows 3.1's GDI and w16's (7 scenarios)"
+        else echo "FAIL printdrv: $r ($out/printdrv.txt)"; fails=$((fails + 1)); fi ;;
     charmap)
         # Character Map against 3.1's (tests/charmapcmp.sh)
         if "$root/tests/charmapcmp.sh" "$out/charmap" > "$out/charmap.txt" 2>&1; then

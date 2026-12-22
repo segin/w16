@@ -1,0 +1,10 @@
+; w16's CONTROL.INF: the printers Control Panel's Printers offers
+; (ARCHITECTURE.md 14.11), all with drivers w16 installs in this directory:
+; the files have no disk ("6:TTY.DRV" would name one), so none is asked for.
+
+[io.device]
+; driver, "the printer's name", "scaling"
+TTY.DRV,"Generic / Text Only","DEVICESPECIFIC"
+ESCP.DRV,"Epson ESC/P 9-pin","DEVICESPECIFIC"
+ESCP.DRV,"Epson ESC/P 24-pin","DEVICESPECIFIC"
+PSCRIPT.DRV,"PostScript Printer","DEVICESPECIFIC"
