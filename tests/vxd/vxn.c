@@ -23,7 +23,8 @@
  * pair of a service and a calling address; later ones are not.
  * VXNHook (FFh by default): what is hooked, by bits: 1 System_Control, 2
  * VNETSUP, 4 IFSMGR, 8 VREDIR, 10h NWLINK, 20h VNETBIOS, 40h SERVER, 80h
- * SERVER's API procedures. VXNFrom, VXNTo: of VNETSUP and IFSMGR only
+ * SERVER's API procedures, 100h Simulate_Far_Call, Simulate_Push and
+ * Simulate_Far_Jmp. VXNFrom, VXNTo: of VNETSUP and IFSMGR only
  * services VXNFrom to VXNTo.
  */
 #include "w16vxd.h"
@@ -343,6 +344,11 @@ static void start(void)
     from = profile("VXNFrom", 0);
     to = profile("VXNTo", 0x3F);
     if (what & 1) hook(0x00010093);
+    if (what & 0x100) {                 /* how SERVER calls a program back */
+        hook(0x00010048);
+        hook(0x0001004D);
+        hook(0x00010049);
+    }
     /* IFSMGR, VNETSUP and the rest come before VXN in the list, which goes
      * one way only: their numbers of services from the hooks that fail */
     for (k = 0; k < 6; k++) {

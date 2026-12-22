@@ -1,0 +1,5 @@
+# VSERVER.386: w16's file server for Windows for Workgroups (win386/vserver), an LE VxD
+format windows vxd
+option quiet
+option nodefaultlibs
+export SERVER_DDB.1

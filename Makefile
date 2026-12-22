@@ -1208,6 +1208,13 @@ $(DOS)/TDDE.EXE: $(B)/tests/start.o $(B)/tests/tdde.o tests/apps/app.lnk
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/tdde.map file { $(B)/tests/start.o $(B)/tests/tdde.o }
 
+# SMBSHARE.EXE: shares for the file server's tests (tests/apps/smbshare.c,
+# tests/smb/smbrun.sh)
+$(DOS)/SMBSHARE.EXE: $(B)/tests/start.o $(B)/tests/smbshare.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/smbshare.map file { $(B)/tests/start.o $(B)/tests/smbshare.o }
+
 # SNAP2.EXE: SNAP for Windows 2.x (marked 2.0)
 $(B)/tests/snap2.o: tests/apps/snap.c tests/apps/snap.h
 	@mkdir -p $(@D)
@@ -1482,6 +1489,25 @@ $(W386)/VSD.386: $(W386VSD) win386/vxd/vsd.lnk
 W386VDMAD := $(W386)/vxd/vdmadddb.o $(W386)/vxd/vdmad.o $(W386)/vxd/vxdrt.o
 $(W386)/VDMAD.386: $(W386VDMAD) win386/vxd/vdmad.lnk
 	$(WLINK) @win386/vxd/vdmad.lnk name $@ option map=$(W386)/vdmad.map file { $(W386VDMAD) }
+# VSERVER.386: Windows for Workgroups' file server, w16's own
+# (win386/vserver; ARCHITECTURE.md 12.28): an LE VxD whose DOS part (the LE
+# file's stub) is the program its virtual machine runs
+W386VSERVER := $(patsubst %,$(W386)/vserver/%.o,srvd main smb share rap spool audit) $(W386)/vxd/vxdrt.o
+$(W386)/vserver/%.o: win386/vserver/%.c win386/vserver/srv.h $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -wx -i=$(WATCOM)/h -i=$(W386INC) -i=win386/vserver -fo=$@ $<
+$(W386)/vserver/srvd.o: win386/vserver/srvd.asm $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	$(NASM) -f obj -I$(W386INC)/ -o $@ $<
+$(W386)/vserver/stub.exe: win386/vserver/stub.asm
+	@mkdir -p $(@D)
+	$(NASM) -f obj -o $(W386)/vserver/stub.o $<
+	$(WLINK) format dos option quiet option nodefaultlibs name $@ file $(W386)/vserver/stub.o
+$(W386)/VSERVER.386: $(W386VSERVER) $(W386)/vserver/stub.exe win386/vserver/vserver.lnk
+	$(WLINK) @win386/vserver/vserver.lnk name $@ option map=$(W386)/vserver.map \
+	    option stub=$(W386)/vserver/stub.exe file { $(W386VSERVER) }
+	python3 tools/leautodata.py $@
+win386: $(W386)/VSERVER.386
 # VSBD.386: w16's Sound Blaster virtual device (win386/vxd/vsbd.c), an
 # external VxD beside SB16.DRV (SYSTEM.INI [386Enh] device=vsbd.386)
 W386VSBD := $(W386)/vxd/vsbdddb.o $(W386)/vxd/vsbd.o $(W386)/vxd/vxdrt.o

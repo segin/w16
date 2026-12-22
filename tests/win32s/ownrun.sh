@@ -18,7 +18,7 @@
 # with w16's fonts), OWNRUN_WININI (WIN.INI), OWNRUN_KEYS="SECS:KEY,KEY ..." (keys sent then,
 # QEMU's sendkey names), OWNRUN_MON="SECS:CMD|CMD ..." (QEMU monitor
 # commands then, '+' for a space), OWNRUN_QEMU (more QEMU options, e.g.
-# -machine pc,i8042=off), QEMU_ACCEL/QEMU_CPU (default kvm/host), OWNRUN_MEM
+# -machine pc,i8042=off), OWNRUN_STOP=FILE (ends when FILE is there), QEMU_ACCEL/QEMU_CPU (default kvm/host), OWNRUN_MEM
 # (megabytes, default 64).
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only
@@ -155,7 +155,7 @@ qemu-system-i386 -accel "$accel" -cpu "$cpu" -m "${OWNRUN_MEM:-64}" -machine pc 
 pid=$!
 secs=${OWNRUN_SECS:-120}
 i=0
-while [ $i -lt "$secs" ] && kill -0 $pid 2>/dev/null; do
+while [ $i -lt "$secs" ] && kill -0 $pid 2>/dev/null && [ ! -e "${OWNRUN_STOP:-/nonexistent}" ]; do
     sleep 1
     i=$((i + 1))
     # OWNRUN_KEYS="SECS:KEY,KEY ...": QEMU's sendkey names, at those seconds
