@@ -1,0 +1,9 @@
+# wlink directives for REVERSI.EXE (objects and output come from the Makefile)
+format windows
+option quiet
+option start=start
+option stack=12k
+option heapsize=2k
+option description 'w16 Reversi'
+library windows.lib
+library shell.lib

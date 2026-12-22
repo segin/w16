@@ -1,0 +1,89 @@
+/*
+ * reversi.rc - w16 Reversi's resources: menu, keys, dialogs and icon
+ * (tools/reversiicon.py), all its own.
+ */
+#include <windows.h>
+#include "reversi.h"
+
+IDI_REVERSI ICON "reversi.ico"
+
+IDM_MENU MENU
+BEGIN
+    POPUP "&Game"
+    BEGIN
+        MENUITEM "&New Game\tF2", IDM_NEW
+        MENUITEM SEPARATOR
+        MENUITEM "&Undo\tCtrl+Z", IDM_UNDO
+        MENUITEM "&Hint\tH", IDM_HINT
+        MENUITEM SEPARATOR
+        MENUITEM "&Options...", IDM_OPTIONS
+        MENUITEM "&Statistics...", IDM_STATS
+        MENUITEM SEPARATOR
+        MENUITEM "E&xit", IDM_EXIT
+    END
+    POPUP "&Help"
+    BEGIN
+        MENUITEM "&How to Play...\tF1", IDM_RULES
+        MENUITEM SEPARATOR
+        MENUITEM "&About Reversi...", IDM_ABOUT
+    END
+END
+
+IDA_ACCEL ACCELERATORS
+BEGIN
+    VK_F1, IDM_RULES, VIRTKEY
+    VK_F2, IDM_NEW, VIRTKEY
+    "^Z", IDM_UNDO
+    VK_BACK, IDM_UNDO, VIRTKEY
+    "h", IDM_HINT
+    "H", IDM_HINT
+END
+
+IDD_OPTIONS DIALOG 30, 24, 186, 122
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Options"
+FONT 8, "Helv"
+BEGIN
+    GROUPBOX "You play", -1, 6, 4, 84, 56
+    CONTROL "&Black (moves first)", IDC_BLACK, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 12, 16, 74, 10
+    CONTROL "&White", IDC_WHITE, "Button", BS_AUTORADIOBUTTON, 12, 30, 74, 10
+    CONTROL "&Two players", IDC_BOTH, "Button", BS_AUTORADIOBUTTON, 12, 44, 74, 10
+    GROUPBOX "The computer plays", -1, 96, 4, 84, 70
+    CONTROL "&Easily", IDC_LEVEL, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 102, 16, 74, 10
+    CONTROL "&Fairly well", 211, "Button", BS_AUTORADIOBUTTON, 102, 30, 74, 10
+    CONTROL "We&ll", 212, "Button", BS_AUTORADIOBUTTON, 102, 44, 74, 10
+    CONTROL "As well as it &can", 213, "Button", BS_AUTORADIOBUTTON, 102, 58, 74, 10
+    CONTROL "&Mark the squares you can play", IDC_MARKS, "Button", BS_AUTOCHECKBOX | WS_GROUP | WS_TABSTOP, 8, 78, 170, 10
+    CONTROL "&Show pieces turning over", IDC_ANIMATE, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 8, 90, 170, 10
+    DEFPUSHBUTTON "OK", IDOK, 40, 104, 46, 14, WS_GROUP
+    PUSHBUTTON "Cancel", IDCANCEL, 100, 104, 46, 14
+END
+
+IDD_STATS DIALOG 40, 30, 178, 84
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Games Against the Computer"
+FONT 8, "Helv"
+BEGIN
+    LTEXT "The computer played", -1, 10, 6, 76, 8
+    LTEXT "You won", -1, 84, 6, 30, 8
+    LTEXT "You lost", -1, 116, 6, 30, 8
+    LTEXT "Drawn", -1, 148, 6, 24, 8
+    LTEXT "Easily\nFairly well\nWell\nAs well as it can", -1, 10, 18, 76, 34
+    LTEXT "", IDC_STATTEXT, 84, 18, 22, 34
+    LTEXT "", 232, 116, 18, 22, 34
+    LTEXT "", 233, 148, 18, 24, 34
+    PUSHBUTTON "C&lear", IDC_CLEAR, 32, 62, 46, 14
+    DEFPUSHBUTTON "OK", IDOK, 92, 62, 46, 14
+END
+
+IDD_RULES DIALOG 20, 16, 226, 148
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "How to Play Reversi"
+FONT 8, "Helv"
+BEGIN
+    LTEXT "Black and White take turns to put a piece on an empty square. A move must trap at least one of the other side's pieces, in a straight line in any direction, between the new piece and another of the same colour. All the pieces trapped turn over.", -1, 8, 6, 210, 34
+    LTEXT "A side that cannot move misses its turn. When neither can move the game is over, and the side with more pieces wins.", -1, 8, 44, 210, 18
+    LTEXT "Pieces in the corners can never be turned over. The squares beside an empty corner often give it away.", -1, 8, 66, 210, 18
+    LTEXT "Click a square to play there, or go to it with the arrow keys and press Space or Enter. H shows a good move, Ctrl+Z takes your last move back, F2 starts a new game.", -1, 8, 88, 210, 26
+    DEFPUSHBUTTON "OK", IDOK, 90, 126, 46, 14
+END

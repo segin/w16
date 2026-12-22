@@ -117,6 +117,9 @@ shell/ver/              =build/dos/VER.DLL ver
 shell/cards/            cards klondike
 tools/mkcards.py        cards klondike
 shell/klondike/         klondike
+shell/reversi/          reversi
+tests/reversitest.c     reversi
+tools/reversiicon.py    reversi w16groups
 shell/charmap/          charmap w16groups
 tests/drv/dct*          drvcpl
 tests/cplscenarios.sh   drvcpl

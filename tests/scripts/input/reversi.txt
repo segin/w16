@@ -1,0 +1,109 @@
+; w16 Reversi (shell/reversi) on Windows 3.1 (tests/inputrun.sh; boot-test
+; case reversi): started by WIN.INI's run=, REVERSI.INI's [Test] Seed=1 and
+; the first level. The keyboard's frame (first shown on d3), a move there,
+; the computer's reply; Undo; a hint; Options (two players: Black and White
+; by hand); the results, How to Play, New Game; a game to its end; the
+; mouse, and New Game while the computer thinks
+settle 30 3
+shot 01-start
+key Down
+settle 3 1
+shot 02-frame
+key space
+sleep 0.2
+shot 03-turning
+settle 20 3
+shot 04-answered
+key ctrl+z
+settle 5 1
+shot 05-undone
+key h
+settle 20 2
+shot 06-hint
+key alt+g
+settle 5 1
+shot 07-menu
+key o
+settle 5 1
+shot 08-options
+key alt+t
+key Return
+settle 5 1
+shot 09-two-players
+key space
+settle 10 2
+shot 10-black-d3
+key Left
+key space
+settle 10 2
+shot 11-white-c3
+key ctrl+z
+settle 5 1
+shot 12-white-undone
+key alt+g s
+settle 5 1
+shot 13-results
+key Escape
+settle 3 1
+key F1
+settle 5 1
+shot 14-rules
+key Escape
+settle 3 1
+key F2
+settle 5 1
+shot 15-new
+; the shortest whole game (Black takes every piece in nine moves), by keys
+key Right
+key space
+settle 8 1
+key Left
+key space
+settle 8 1
+key Left
+key space
+settle 8 1
+key Right Right Up
+key space
+settle 8 1
+key Right Up
+key space
+settle 8 1
+key Left Down Down Down Down Down
+key space
+settle 8 1
+key Down
+key space
+settle 8 1
+key Right Up Up Up Up
+key space
+settle 8 1
+key Right Down
+key space
+settle 8 1
+shot 16-over
+key Return
+settle 5 1
+shot 17-another
+; the best level: a move by the mouse on d3, New Game while it thinks
+key alt+g o
+settle 5 1
+key alt+b alt+c
+key Return
+settle 5 1
+click 1
+sleep 1
+home
+move 150 112
+move 0 37
+settle 3 1
+shot 18-pointer
+click 1
+sleep 1.8
+shot 19-thinking
+key F2
+settle 5 1
+shot 20-new
+click 1
+settle 25 6
+shot 21-answered

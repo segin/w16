@@ -2046,6 +2046,30 @@ $(DOS)/KLONDIKE.EXE: $(KLONDIKE_OBJ) $(B)/shell/klondike/klondike.res shell/klon
 	    option resource=$(B)/shell/klondike/klondike.res file { $(KLONDIKE_OBJ) }
 	python3 tools/nemark.py $@ 3.10
 
+# ---- shell: REVERSI.EXE (shell/reversi; ARCHITECTURE.md 15.17), the
+# traditional game with w16's own board and computer player ----
+REVERSI_OBJ := $(B)/shell/start.o $(B)/shell/reversi/main.o $(B)/shell/reversi/game.o
+shell: $(DOS)/REVERSI.EXE
+$(B)/shell/reversi/reversi.ico: tools/reversiicon.py tools/mkicons.py
+	@mkdir -p $(@D)
+	python3 tools/reversiicon.py $@
+$(B)/shell/reversi/%.o: shell/reversi/%.c shell/reversi/reversi.h shell/reversi/game.h
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -fo=$@ $<
+$(B)/shell/reversi/reversi.res: shell/reversi/reversi.rc shell/reversi/reversi.h $(B)/shell/reversi/reversi.ico
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/reversi -i=$(B)/shell/reversi -fo=$@ $<
+$(DOS)/REVERSI.EXE: $(REVERSI_OBJ) $(B)/shell/reversi/reversi.res shell/reversi/reversi.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @shell/reversi/reversi.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/shell/reversi/reversi.map \
+	    option resource=$(B)/shell/reversi/reversi.res file { $(REVERSI_OBJ) }
+	python3 tools/nemark.py $@ 3.10
+# its rules and computer player on the host
+reversitest: tests/reversitest.c shell/reversi/game.c shell/reversi/game.h
+	@mkdir -p $(B)/tests
+	cc -O2 -Wall -o $(B)/tests/reversitest tests/reversitest.c shell/reversi/game.c
+	$(B)/tests/reversitest
+
 # ---- shell: CHARMAP.EXE (shell/charmap; ARCHITECTURE.md 15.16), the
 # Character Map: Windows 3.1's window and behaviour, w16's own icon, the
 # TrueType mark from COMMDLG's art ----
@@ -2900,6 +2924,10 @@ install-tree: $(W16)/CHARMAP.EXE
 $(W16)/CHARMAP.EXE: $(DOS)/CHARMAP.EXE
 	@mkdir -p $(@D)
 	cp $< $@
+install-tree: $(W16)/REVERSI.EXE
+$(W16)/REVERSI.EXE: $(DOS)/REVERSI.EXE
+	@mkdir -p $(@D)
+	cp $< $@
 install-tree: $(W16)/KLONDIKE.EXE
 $(W16)/KLONDIKE.EXE: $(DOS)/KLONDIKE.EXE
 	@mkdir -p $(@D)
@@ -3066,7 +3094,7 @@ $(GRPS:%=$(W16)/%.GRP): $(W16)/%: assets/progman/%
 	cp $< $@
 GRP_ICONS := $(DOS)/PROGMAN.EXE $(DOS)/CONTROL.EXE $(DOS)/NOTEPAD.EXE $(DOS)/CARDFILE.EXE $(DOS)/CALC.EXE $(DOS)/CLOCK.EXE \
              $(DOS)/WRITE.EXE $(DOS)/WINFILE.EXE $(DOS)/REGEDIT.EXE $(DOS)/PIFEDIT.EXE $(DOS)/VMTASK.EXE \
-             $(DOS)/CLIPBRD.EXE $(DOS)/KLONDIKE.EXE $(DOS)/CHARMAP.EXE
+             $(DOS)/CLIPBRD.EXE $(DOS)/KLONDIKE.EXE $(DOS)/REVERSI.EXE $(DOS)/CHARMAP.EXE
 groups: $(GRP_ICONS)
 	for g in $(GRPS); do python3 tools/mkgrp.py -d $(DOS) assets/progman/$$g.txt assets/progman/$$g.GRP || exit 1; done
 grpcheck: $(GRP_ICONS)

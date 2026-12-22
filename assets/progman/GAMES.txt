@@ -1,10 +1,11 @@
 # w16's default Games group (tools/mkgrp.py -> GAMES.GRP). Layout as
 # Windows 3.1 Setup's Games: minimized (show 2), its normal window the
-# cascade step after Accessories', its icon at 96,218. The item is w16's
-# own game (ARCHITECTURE.md 6.8: games get original designs).
+# cascade step after Accessories', its icon at 96,218. The items are w16's
+# own games (ARCHITECTURE.md 6.8: games get original designs).
 file GAMES.GRP
 name Games
 show 2
 rect 44 44 460 246
 min  96 218
 item Klondike | KLONDIKE.EXE | KLONDIKE.EXE
+item Reversi | REVERSI.EXE | REVERSI.EXE
