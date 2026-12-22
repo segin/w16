@@ -163,6 +163,8 @@ static vu32 full_path(const char *name, char *out)
     int n, any = 0;
     copys(out, C.t->sh->path, 130);
     n = len(out);
+    if (n && out[n - 1] == '\\')
+        n--;                            /* (File Manager gives it with one) */
     while (*name) {
         int k = 0, dot = 0;
         while (*name == '\\' || *name == '/')
@@ -296,6 +298,8 @@ void smb_close_file(struct file *f, vu32 time)
     d.ax = 0x3E00;
     d.bx = f->h;
     sdos(f->s, f->pid, &d);
+    if (j)
+        audit(AU_JOB, f->s, j->sh->name, 1);
     f->s = 0;
     f->job = 0;
     if (j)
@@ -855,9 +859,9 @@ static vu32 c_chkpth(void)
     if ((e = path_arg(0)) != 0)
         return e;
     e = look(&attr, &time, &size);
-    if (e == E_BADFILE || (!e && !(attr & 0x10)))
+    if (e == E_BADFILE)
         return E_BADPATH;
-    return e;
+    return e || attr & 0x10 ? e : E_NOACCESS;     /* (a file) */
 }
 static vu32 c_dskattr(void)
 {
@@ -1326,7 +1330,7 @@ static vu32 connect(const char *path, const char *dev, const vu8 *pw, vu32 n, st
             x->since = now();
             sh->users++;
             *t = x;
-            audit(AU_CONNECT, C.s, sh->name, 0);
+            audit(AU_CONNECT, C.s, sh->name, full);
             return 0;
         }
     return ERR(ERRSRV, 2239);           /* too many connections */
@@ -1339,7 +1343,7 @@ void smb_drop_tree(struct tree *t)
     for (i = 0; i < NFILE; i++)
         if (T->file[i].s && T->file[i].t == t)
             smb_close_file(&T->file[i], 0);
-    audit(AU_DISCONN, t->s, t->sh->name, 0);
+    audit(AU_DISCONN, t->s, t->sh->name, t->full);
     if (!--t->sh->users && t->sh->used == 2)
         t->sh->used = 0;
     t->s = 0;
@@ -1447,7 +1451,6 @@ void smb_request(struct sess *s)
     C.pid = r16(h + 26);
     C.t = find_tree(s, r16(h + 24));
     cmd = h[4];
-    dbg("SRV smb "); dbgx((vu32)(s - T->sess) << 16 | cmd); dbg("\r\n");
     C.o = s->tx + 32;
     for (;;) {
         C.cmd = cmd;

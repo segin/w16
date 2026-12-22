@@ -10,7 +10,8 @@
 # most a run takes (300); it ends when the scenarios are done.
 # SMBRUN_FILES="FILE ...": more files for C:\. The reference is WfW 3.11 with TCP/IP-32
 # (.tools/ref/wfw311t, tests/wfwnetsetup.sh), sharing turned on. Output:
-# smb.txt (the replies), SMBSHARE.LOG (the API's answers), smb.err, run/ (the QEMU run: screen.ppm, com1.txt).
+# smb.txt (the replies), SMBSHARE.LOG (the API's answers), AUDIT.LOG
+# (the event log, auditread.py; with [network] AuditEnabled=1), smb.err, run/ (the QEMU run: screen.ppm, com1.txt).
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=$1; shift
@@ -29,7 +30,7 @@ fi
 # (the reference stops during start-up now and then: tried again)
 for try in 1 2 3; do
     rm -f "$out/done"
-    { python3 -I "$root/tests/smb/smbprobe.py" 127.0.0.1 "$port" $name "$@" > "$out/smb.txt" 2> "$out/smb.err"
+    { python3 -I "$root/tests/smb/smbprobe.py" 127.0.0.1 "$port" $name "$@" > "$out/smb.txt" 2> "$out/smb.err" || true
       sleep "${SMBRUN_AFTER:-3}"; : > "$out/done"; } &
     probe=$!
     # shellcheck disable=SC2086
@@ -45,4 +46,5 @@ for try in 1 2 3; do
     echo "smbrun: no server (try $try)"
 done
 cp "$out/run/SMBSHARE.LOG" "$out/" 2>/dev/null || true
+MTOOLS_SKIP_CHECK=1 mcopy -n -i "$out/run/hdd.img@@32256" ::/WINDOWS/AUDIT.LOG "$out/AUDIT.LOG" 2>/dev/null || true
 grep -c '' "$out/smb.txt" | sed 's/$/ lines/'

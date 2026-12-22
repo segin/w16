@@ -3,8 +3,9 @@
 # Windows for Workgroups 3.11's own, in the same reference WfW 3.11: the
 # same SMB requests (tests/smb/smbprobe.py) must bring the same replies,
 # and SERVER's API the same answers (SMBSHARE.EXE's log). What varies is
-# masked there; what differs on purpose is left out below, or is in a
-# scenario of its own (times).
+# masked there. Two scenarios differ on purpose and are checked on w16's
+# server alone: times (all must work) and escape (names that lead out of the
+# share: all must be refused).
 #   usage: tests/smb/smbcmp.sh OUTDIR [SCENARIO...]
 # SMBCMP_REF=DIR: an earlier run's OUTDIR/ms in place of a new one.
 # Prints one line per scenario; exit code = failures.
@@ -14,7 +15,7 @@ out=$1; shift
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 # (files last: Microsoft's server takes no new session after it)
-[ $# -gt 0 ] || set -- negotiate echo tree rap dirs search andx shares raw spool locks files
+[ $# -gt 0 ] || set -- negotiate echo tree rap dirs search andx shares raw spool locks times escape files
 make -C "$root" build/win386/VSERVER.386 build/dos/SMBSHARE.EXE > /dev/null
 if [ -n "${SMBCMP_REF:-}" ]; then
     [ "$SMBCMP_REF" = "$out/ms" ] || { rm -rf "$out/ms"; cp -r "$SMBCMP_REF" "$out/ms"; }
@@ -28,6 +29,19 @@ for n in "$@"; do
     for k in ms w16; do
         awk -v n="$n" '/^== /{p = $2 == n} p' "$out/$k/smb.txt" > "$out/$n.$k"
     done
+    case $n in times|escape)
+        want=' err 0/0 '; [ "$n" = times ] || want=' err [1-9]'
+        all=$(grep -c ': cmd ' "$out/$n.w16" || :)
+        # (the connection itself works in both)
+        good=$(grep ': cmd ' "$out/$n.w16" | grep -v '^tcon' | grep -c "$want" || :)
+        cons=$(grep -c '^tcon' "$out/$n.w16" || :)
+        if [ "$good" -gt 3 ] && [ $((good + cons)) = "$all" ]; then
+            echo "ok   $n: $good replies as w16's should be"
+        else
+            echo "FAIL $n: $good of $((all - cons)) replies as they should be ($out/$n.w16)"; fails=$((fails + 1))
+        fi
+        continue ;;
+    esac
     if [ "$(wc -l < "$out/$n.ms")" -lt 2 ] || grep -q '^scenario ended' "$out/$n.ms"; then
         echo "FAIL $n: Microsoft's server did not finish it ($out/$n.ms)"; fails=$((fails + 1))
     elif diff "$out/$n.ms" "$out/$n.w16" > "$out/$n.diff"; then

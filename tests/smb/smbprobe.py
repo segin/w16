@@ -493,8 +493,6 @@ def sc_files(new):
     c.call('dskattr', 0x80, mw=(3,))
     c.call('process exit', 0x11)
     c.call('ctemp', 0x0E, P('<HI', 0, 0), path('\\'))
-    openf(c, r'..\WINDOWS\WIN.INI')
-    openf(c, r'\..\WINDOWS\WIN.INI')
     openf(c, r'C:\WINDOWS\WIN.INI')
     getatr(c, '\\', True)
     getatr(c, '', True)
@@ -505,6 +503,21 @@ def sc_files(new):
     getatr(c, r'\T.TXT', True)
     setatr(c, r'\NONE.TXT', 0, 0)
     unlink(c, r'\T.TXT')
+
+
+def sc_escape(new):
+    """names that lead out of the share (Microsoft's server opens them when
+    the share's path ends in a backslash, as File Manager's do; w16's must
+    not)"""
+    c = share(new)
+    openf(c, r'..\WINDOWS\WIN.INI')
+    openf(c, r'\..\WINDOWS\WIN.INI')
+    openf(c, r'\.\..\WINDOWS\WIN.INI')
+    openf(c, r'\NODIR\..\..\WINDOWS\WIN.INI')
+    openf(c, '../WINDOWS/WIN.INI')
+    getatr(c, r'\..\WINDOWS\WIN.INI', True)
+    c.call('chkpth ..', 0x10, b'', path(r'\..\WINDOWS'))
+    c.call('mkdir ..', 0, b'', path(r'\..\ESCAPED'))
 
 
 def sc_times(new):
@@ -584,8 +597,7 @@ def sc_search(new):
     find('find on', '', 2, key=k, op=0x82)
     c.call('find close', 0x84, P('<HH', 0, 0), path('') + b'\x05' + P('<H', len(k)) + k)
     find('find unique', r'\S\*.DAT', 2, op=0x83)
-    # (in a share's directory itself Microsoft's names it SMBTS)
-    find('search', r'\S', 5, 0x10, md=((25, 29), (33, 46)))
+    find('search', r'\S', 5, 0x10, md=((25, 29),))
     for a in (0, 2):
         c.call('unlink all', 0x06, P('<H', a), path(r'\S\*.*'))
     c.call('rmdir', 1, b'', path(r'\S'))
@@ -736,7 +748,7 @@ def sc_shares(new):
         getatr(c, r'\A.TXT')
         setatr(c, r'\A.TXT', 0x20, 0)
         c.call('chkpth', 0x10, b'', path('\\'))
-        c.call('search', 0x81, P('<HH', 1, 0), path(r'\A.*') + b'\x05\0\0', md=((3, 24), (33, 46)))
+        c.call('search', 0x81, P('<HH', 1, 0), path(r'\A.*') + b'\x05\0\0', md=((3, 24),))
         unlink(c, r'\C.TXT')
         unlink(c, r'\B.TXT')
         c.call('dskattr', 0x80, mw=(3,))
@@ -830,7 +842,7 @@ def sc_spool(new):
 
 def sc_admin(new):
     """sessions with several trees and files, for the lists SMBSHARE.EXE
-    writes (SMBRUN_ARGS=200)"""
+    writes"""
     c = share(new)
     f = create(c, r'\ADM1.TXT')
     write(c, f, 0, b'x')

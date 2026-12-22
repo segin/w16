@@ -68,7 +68,7 @@ struct share {
     vu8 used;                           /* 2: removed, its last user not gone */
     vu8 type;                           /* 0 disk, 1 printer, 2 device, 3 IPC */
     char name[13];
-    char path[130];                     /* no '\' at its end, but C: has none either */
+    char path[130];                     /* as given: C:\DIR\ */
     char remark[49];
     vu8 has_full, has_ro;               /* that access is there */
     char full[9], ro[9];                /* its password */
@@ -158,7 +158,7 @@ vu32 __cdecl vnetsup_answer(vu32 challenge, vu32 password, vu32 answer);
 
 /* main.c */
 extern char computer[17], comment[49], workgroup[17], windir[130];
-extern vu32 srv_vm, sys_vm, priority, cpu_total, cpu_server;
+extern vu32 srv_vm, sys_vm, priority, cpu_server;
 extern vu32 xlin, xseg, xoff;           /* the transfer buffer: linear (this VM's), segment, offset */
 extern int audit_on, audit_kb;
 extern vu32 audit_events;
@@ -217,13 +217,15 @@ struct job {
     vu16 id;
     struct share *sh;
     struct file *f;
-    char file[13], name[40], client[17], user[21];
+    char file[13], name[49], client[17], user[21];
     vu32 size, when;
 };
 extern struct job jobs[NJOB];
 struct job *spool_new(struct sess *s, struct share *sh, const char *name);
 void spool_done(struct job *j);
 void spool_drop(struct job *j);
+vu32 spool_op(vu32 job, vu32 op);       /* 2 hold, 3 go on, 4 delete */
+vu8 *spool_queue(const struct share *sh);
 vu32 spool_api(vu32 fn, vu32 lin, struct client_regs *c);
 
 /* audit.c */

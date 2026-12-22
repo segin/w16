@@ -1,0 +1,27 @@
+; ADM7: the event log (SYSTEM.INI [network] AuditEnabled=1 AuditEvents=3FF):
+; File Manager shares C:\ as PROBE1, a session comes (smbprobe.py hold),
+; Net Watcher shows the log, clears it, shows it again
+run WINFILE.EXE
+wait 4000
+cmd 254
+wait 1500
+type PROBE1
+alt f
+key 0D
+wait 8000
+run NETWATCH.EXE
+wait 6000
+cmd 102
+wait 3000
+snap C:\H1.BMP
+dump
+alt c
+wait 2000
+key 0D
+wait 3000
+snap C:\H2.BMP
+key 0D
+wait 1000
+cmd 102
+wait 3000
+snap C:\H3.BMP

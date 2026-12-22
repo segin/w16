@@ -1,0 +1,13 @@
+; ADM8: Windows ended with a session connected and a file open
+; (smbprobe.py hold): File Manager shares C:\ as PROBE1, then ExitWindows.
+; Windows asks whether to disconnect the user; admrun.sh presses Enter.
+; The machine turns itself off (POWEROFF.COM) when DOS is back
+run WINFILE.EXE
+wait 4000
+cmd 254
+wait 1500
+type PROBE1
+alt f
+key 0D
+wait 9000
+exitwin

@@ -47,6 +47,7 @@ _p_tick:        dd tick_
         VXDCALLC __HeapFree, 1, 51h, 2
         VXDCALLC __SelectorMapFlat, 1, 6Eh, 3
         VXDCALLC __Allocate_LDT_Selector, 1, 78h, 5
+        VXDCALLC __Free_LDT_Selector, 1, 79h, 3
         VXDCALL _vmm_priority_event, 1, 14h
         VXDCALL _vmm_sim_far_call, 1, 48h
         VXDCALL _vmm_sim_push, 1, 4Dh
@@ -79,3 +80,5 @@ _p_tick:        dd tick_
 ; the network's share-level passwords: vnetsup_answer(the 8 bytes sent, the
 ; password (capitals, 14 bytes), 24 bytes for what a client answers)
         VXDCALLC _vnetsup_answer, 480h, 5, 3
+; vnetsup_status(310h: started, the driver's version, 0 and its number and 12)
+        VXDCALLC _vnetsup_status, 480h, 3, 3

@@ -7,15 +7,18 @@
  * Makes C:\SMBT and shares it as SMBT (full access), SMBRO (reading only),
  * SMBPW (ROPW to read, FULLPW for all) and, as a printer, SMBLPT. Then
  * lists the shares, asks for one, changes one, tries what must fail, and
- * writes each result with the block to C:\SMBSHARE.LOG. With a number N on
- * the command line it then lists sessions, connections and files every
- * second for N seconds (only when they changed).
+ * writes each result with the block to C:\SMBSHARE.LOG. Then it lists
+ * sessions, connections and files every second (when they changed).
  */
 #include <windows.h>
 
+extern WORD __cdecl init_regs[7];        /* start.asm: InitTask's (DI the instance) */
+extern WORD FAR PASCAL WaitEvent(HTASK);
+extern BOOL FAR PASCAL InitApp(HINSTANCE);
+
 static HFILE lf;
 static DWORD api;
-static char b[2048], last[1024], all[1024], dir[] = "C:\\SMBT";
+static char b[2048], last[1024], all[1024], dir[] = "C:\\SMBT\\";     /* (as File Manager gives a directory) */
 
 static DWORD server_api(void);
 #pragma aux server_api = "xor di, di" "mov es, di" "mov ax, 1684h" "mov bx, 32h" "int 2Fh" \
@@ -151,18 +154,16 @@ static void sessions(void)
 
 int __cdecl __far tmain(void)
 {
-    LPCSTR cmd = (LPCSTR)MAKELP(GetCurrentPDB(), 0x81);
-    int secs = 0;
     HFILE h;
     DWORD t;
     MSG m;
+    WaitEvent(0);                       /* a message queue */
+    InitApp((HINSTANCE)init_regs[5]);
     lf = _lcreat("C:\\SMBSHARE.LOG", 0);
-    make_dir(dir);
+    make_dir("C:\\SMBT");
     h = _lcreat("C:\\SMBT\\READY.TXT", 0);
     _lwrite(h, "ready\r\n", 7);
     _lclose(h);
-    for (; *cmd && *cmd != '\r'; cmd++)
-        if (*cmd >= '0' && *cmd <= '9') secs = secs * 10 + *cmd - '0';
     api = server_api();
     if (!api) {
         out("no API\r\n");
@@ -173,7 +174,7 @@ int __cdecl __far tmain(void)
     share(0, "SMBPW", 0, dir, "two passwords", "FULLPW", "ROPW");
     share(0, "SMBLPT", 1, "C:\\WINDOWS\\", "a printer", "", NULL);
     share(0, "SMBT", 0, dir, "twice", "", NULL);
-    share(0, "NODIR", 0, "C:\\NOSUCH", "no directory", "", NULL);
+    share(0, "NODIR", 0, "C:\\NOSUCH\\", "no directory", "", NULL);
     sized("list", 2, 1024, "", 360);
     sized("list 40", 2, 40, "", 64);
     sized("get SMBPW", 5, 220, "SMBPW", 80);
@@ -203,7 +204,7 @@ int __cdecl __far tmain(void)
     word_fn("unknown FFFF", 0xFFFF, 0, 0);
     out("ready\r\n");
     _lclose(lf);
-    for (t = GetTickCount(); secs; secs--) t += 1000;
+    t = GetTickCount() + 600000;
     SetTimer(0, 1, 1000, 0);
     while ((LONG)(GetTickCount() - t) < 0 && GetMessage(&m, 0, 0, 0)) {
         if (m.message == WM_TIMER) {

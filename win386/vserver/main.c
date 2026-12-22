@@ -39,12 +39,13 @@ void __cdecl vmm_config_dir(struct vregs *r);
 void __cdecl vnetbios_submit(struct vregs *r);
 void __cdecl vnetbios_enum(struct vregs *r);
 void __cdecl ifs_net_time(struct vregs *r);
+vu32 __cdecl vnetsup_status(vu32 what, vu32 version, vu32 device);
 extern vu32 p_nb_post, p_wake_event, p_tick;
 
 struct tables *T = 0;
 char computer[17] = { 1 }, comment[49] = { 1 }, workgroup[17] = { 1 }, windir[130] = { 1 };
 static char stubpath[140] = { 1 }, startdir[130] = { 1 };
-vu32 srv_vm = 0, sys_vm = 0, priority = 80, cpu_total = 0, cpu_server = 0;
+vu32 srv_vm = 0, sys_vm = 0, priority = 80, cpu_server = 0;
 vu32 xlin = 0, xseg = 0, xoff = 0;
 int audit_on = 0, audit_kb = 50;
 vu32 audit_events = 0;
@@ -635,16 +636,19 @@ void __cdecl srv_v86_api(struct vregs *r0)
                 hangup(&T->sess[i]);
             }
         audit_idle();
-        cpu_server = 0;
+        zero(&r, sizeof r);
+        vmm_exec_time(&r);
+        cpu_server = r.eax;
         zero(&r, sizeof r);
         r.eax = sem;
         r.ecx = 5;                      /* Block_Svc_Ints | Block_Enable_Ints */
         vmm_wait_sem(&r);
     }
+    for (i = 0; i < NSESS; i++)
+        if (T->sess[i].since && T->sess[i].op != OP_LISTEN && T->sess[i].op != OP_FREE)
+            session_gone(&T->sess[i]);
     audit(AU_STOP, 0, 0, 0);
-    for (i = 0; i < NFILE; i++)
-        if (T->file[i].s)
-            smb_close_file(&T->file[i], 0);
+    audit_idle();
     zero(&r, sizeof r);
     vmm_end_nest(&r);
     zero(&r, sizeof r);
@@ -719,6 +723,7 @@ static int yes(const char *s) { return up(*s) == 'Y' || up(*s) == 'T' || *s == '
 static int start(void)
 {
     struct vregs r;
+    static vu32 me[8] = { 0, 0x32, 12 };
     int i;
     debug = number(setting("ServerDebug", "0"), 10);
     if (!yes(setting("EnableSharing", "yes")))
@@ -758,6 +763,9 @@ static int start(void)
     vnetbios_enum(&r);
     for (i = 0; i < NLANA; i++)
         lanas[i].used = (vu8)(r.eax >> i & 1);
+    /* started: WFWNET.DRV looks for this record (VNETSUP's API) and only
+     * then calls ours; without it no share and no server */
+    vnetsup_status(0x310, 0x30A, (vu32)me);
     dbg("SRV init "); dbg(computer); dbg(stubpath); dbg(" lanas "); dbgx(r.eax); dbg("\r\n");
     return 1;
 }

@@ -422,6 +422,13 @@ Program Manager's File > Run starts another task whose timer, paints,
 keys and SendMessages are counted, and an MS-DOS Prompt is started and
 ended; each run's `US49.LOG` is printed, to compare with 3.1's.
 
+The file server (`win386/vserver/`, ARCHITECTURE.md 12.27 and 12.28) is tested inside WfW 3.11 under QEMU.
+`tests/smb/smbcmp.sh OUTDIR [SCENARIO ...]` sends the same SMB requests (`tests/smb/smbprobe.py`) to Microsoft's
+VSERVER.386 and w16's and compares the replies, and SERVER's API's answers (`SMBSHARE.EXE`); `SMBCMP_REF=DIR`
+reuses an earlier run of Microsoft's; boot-test case `vserver`. `tests/smb/smbrun.sh` is one run of one server.
+`tests/smb/admrun.sh OUTDIR ADMn` drives File Manager, Net Watcher, Print Manager and the event log
+(`SMBRUN_VSERVER=build/win386/VSERVER.386`: on w16's server) and leaves their screens to look at.
+
 Run the boot test from a copy if you will edit the scripts while it runs:
 `cp tests/boottest.sh build/boottest-snapshot.sh && sh build/boottest-snapshot.sh`.
 

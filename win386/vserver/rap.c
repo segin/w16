@@ -198,54 +198,73 @@ static vu32 time_of_day(struct xact *x)
 
 /* ---- print queues ---- */
 
+/** @brief The offset o in Print Manager's queue memory q as a string. */
+static const char *qstr(const vu8 *q, vu32 o) { return o && o < 0xFF00 ? (const char *)q + o : ""; }
+
 static vu32 jobs_of(const struct share *s)
 {
-    vu32 n = 0;
+    const vu8 *q = spool_queue(s);
+    vu32 n = q ? r16(q + 8) : 0;
     int i;
+    if (n > 200)
+        n = 0;
     for (i = 0; i < NJOB; i++)
         n += jobs[i].used && jobs[i].sh == s;
     return n;
 }
+/** @brief A job's record (level 2). */
+static void job_rec(vu32 id, const char *user, const char *client, vu32 pos, vu32 status, const char *text,
+                    vu32 when, vu32 bytes, const char *name)
+{
+    f_word(id);
+    f_name(user, 21);
+    f_byte(0);
+    f_name(client, 16);
+    f_name("", 10);
+    f_str("");
+    f_word(pos);
+    f_word(status);
+    f_str(text);
+    f_long(when);
+    f_long(bytes);
+    f_str(name);
+}
 /** @brief One queue's record: its name; at level 1 and 2 its state; at 2
- * its jobs behind it. */
+ * its jobs behind it: Print Manager's, then those it has not got yet. */
 static void queue(const struct share *s, vu32 level)
 {
-    int i, k = 0;
+    const vu8 *q = spool_queue(s);
+    vu32 i, k = 0, n = q && r16(q + 8) <= 200 ? r16(q + 8) : 0;
     f_name(s->name, 13);
     if (!level)
         return;
     f_byte(0);
-    f_word(5);                          /* priority, start, until: always */
+    f_word(0);                          /* priority, start, until */
     f_word(0);
     f_word(0);
-    f_str("");                          /* separator page, processor, */
-    f_str("");                          /* where it goes, parameters, comment */
-    f_str("");
-    f_str("");
-    f_str(s->remark);
-    f_word(0);                          /* status: active */
+    f_long(0);                          /* no separator page or processor; */
+    f_long(0);
+    f_str(q ? qstr(q, r16(q + 4)) : "");    /* where it goes: LPT1, */
+    f_long(0);                          /* no parameters; the comment */
+    f_str(q && r16(q + 2) ? qstr(q, r16(q + 2)) : s->remark);
+    f_word(q ? r16(q + 6) : 0);
     f_word(jobs_of(s));
     if (level != 2)
         return;
+    for (i = 0; i < n; i++) {
+        const vu8 *e = q + 12 + 28 * i;
+        k = r16(e + 4);
+        job_rec(r16(e), qstr(q, r16(e + 2)), "", k, r16(e + 6), qstr(q, r16(e + 0x18)), r32(e + 8),
+                r32(e + 12), qstr(q, r16(e + 0x14)));
+    }
     for (i = 0; i < NJOB; i++) {
         const struct job *j = &jobs[i];
-        if (!j->used || j->sh != s)
-            continue;
-        f_word(j->id);
-        f_name(j->user[0] ? j->user : j->client, 21);
-        f_byte(0);
-        f_name(j->client, 16);
-        f_name("", 10);
-        f_str("");
-        f_word(++k);
-        f_word(j->used == 1 ? 0x10 : 0);    /* being spooled */
-        f_str("");
-        f_long(j->when);
-        f_long(j->size);
-        f_str(j->name);
+        if (j->used && j->sh == s)
+            job_rec(j->id, j->user[0] ? j->user : j->client, j->client, ++k, j->used == 1 ? 0x10 : 0, "",
+                    j->when, j->size, j->name);
     }
 }
-#define JOBREC 68
+#define JOBREC 74
 
 static vu32 print_queues(struct xact *x, vu32 level, const char *name)
 {
@@ -284,18 +303,34 @@ static vu32 print_queues(struct xact *x, vu32 level, const char *name)
     return 0;
 }
 
-/** @brief Deletes a job (its owner's computer only). */
-static vu32 job_delete(struct sess *s, vu32 id)
+/** @brief Is it this client's job? (blanks at the end do not count) */
+static int owner(const struct sess *s, const char *user)
 {
-    int i;
+    const char *me = s->user[0] ? s->user : s->client;
+    while (*me && *me != ' ' && up(*me) == up(*user))
+        me++, user++;
+    return (!*me || *me == ' ') && (!*user || *user == ' ');
+}
+
+/** @brief Holds, lets go on or deletes one of the client's own jobs. */
+static vu32 job_op(struct sess *s, vu32 id, vu32 op)
+{
+    vu32 i, k;
     for (i = 0; i < NJOB; i++) {
         struct job *j = &jobs[i];
         if (!j->used || j->id != id)
             continue;
-        if (!same(j->client, s->client))
+        if (!owner(s, j->user[0] ? j->user : j->client))
             return 5;
-        spool_drop(j);
+        if (op == 4)
+            spool_drop(j);
         return 0;
+    }
+    for (i = 0; i < NSHARE; i++) {
+        const vu8 *q = T->share[i].used == 1 ? spool_queue(&T->share[i]) : 0;
+        for (k = 0; q && k < r16(q + 8) && k < 200; k++)
+            if (r16(q + 12 + 28 * k) == id)
+                return owner(s, qstr(q, r16(q + 12 + 28 * k + 2))) ? spool_op(id, op) : 5;
     }
     return 0x867;                       /* no such job */
 }
@@ -308,6 +343,7 @@ static vu32 dispatch(struct sess *s, struct xact *x)
     vu8 *p = x->parm, *end = p + x->np;
     vu32 api, level;
     const char *name = 0;
+    str = 0;
     if (x->np < 6)
         return 87;
     x->parm[x->np < XPARM ? x->np : XPARM - 1] = 0;
@@ -347,8 +383,8 @@ static vu32 dispatch(struct sess *s, struct xact *x)
     case 63: return wksta_info(x, level);
     case 69: return print_queues(x, level, 0);
     case 70: return print_queues(x, level, name ? name : "");
-    case 81:
-        level = job_delete(s, level);
+    case 81: case 82: case 83:          /* delete, hold, go on */
+        level = job_op(s, level, api == 81 ? 4 : api - 80);
         if (!level)
             answer(x, 0, 0, 0, 0);
         return level;

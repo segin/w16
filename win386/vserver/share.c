@@ -40,6 +40,7 @@ void share_init(void)
     s->used = 1;
     s->type = SH_IPC;
     copys(s->name, "IPC$", 13);
+    copys(s->path, " ", 130);          /* (what 3.11's lists give) */
     copys(s->remark, "Remote IPC", 49);
     s->has_ro = 1;
 }
@@ -53,9 +54,6 @@ static void fill(struct share *s, const char *b)
     s->type = p[13];
     copys(s->path, b + r16(p + 0x0E), 130);
     copys(s->remark, r16(p + 0x10) ? b + r16(p + 0x10) : "", 49);
-    n = len(s->path);
-    if (n && s->type == SH_DISK && s->path[n - 1] == '\\')
-        s->path[n - 1] = 0;
     for (n = 0; s->path[n]; n++)
         s->path[n] = up(s->path[n]);
     s->has_full = r16(p + 0x12) != 0;
@@ -94,16 +92,9 @@ static vu32 del(const char *name)
     return 0;
 }
 
-/** @brief A share's path as the API gives it: a directory's own '\' kept
- * for a drive's root. */
-static int path_len(const struct share *s)
-{
-    int n = len(s->path);
-    return s->type == SH_DISK && n == 2 ? 3 : n;
-}
 static int string_bytes(const struct share *s)
 {
-    return path_len(s) + 1 + len(s->remark) + 1 + (s->has_full ? len(s->full) + 1 : 0)
+    return len(s->path) + 1 + len(s->remark) + 1 + (s->has_full ? len(s->full) + 1 : 0)
            + (s->has_ro ? len(s->ro) + 1 : 0);
 }
 /** @brief Writes a share's record at r of block b, its strings at *at. */
@@ -115,10 +106,7 @@ static void record(const struct share *s, vu8 *b, vu32 r, vu32 *at)
     p[13] = s->type;
     w16(p + 0x0E, *at);
     copys((char *)b + *at, s->path, 130);
-    *at += len(s->path);
-    if (path_len(s) == 3 && len(s->path) == 2)
-        b[(*at)++] = '\\';
-    b[(*at)++] = 0;
+    *at += len(s->path) + 1;
     w16(p + 0x10, *at);
     copys((char *)b + *at, s->remark, 49);
     *at += len(s->remark) + 1;
@@ -204,7 +192,9 @@ static struct sess *named(const vu8 *p)
 }
 static int live(const struct sess *s)
 {
-    return s->op != OP_FREE && s->op != OP_LISTEN && s->op != OP_IDLE && !s->closing;
+    int i;
+    for (i = 0; i < NTREE && T->tree[i].s != s; i++) ;      /* (connected to something) */
+    return i < NTREE && s->op != OP_FREE && s->op != OP_LISTEN && s->op != OP_IDLE && !s->closing;
 }
 
 static vu32 sessions(vu8 *b, vu32 size)
@@ -229,13 +219,10 @@ static vu32 sessions(vu8 *b, vu32 size)
 static vu32 session_info(vu8 *b)
 {
     struct sess *s = named(b);
-    int i;
     if (!s)
         return 0x908;                   /* no such computer connected */
     zero(b + 0x14, 0x22);
-    copys((char *)b + 0x14, s->user, 21);
-    for (i = len(s->user); i < 15 && s->user[0]; i++)
-        b[0x14 + i] = ' ';
+    copys((char *)b + 0x14, s->user[0] ? s->user : s->client, 21);
     b[0x29] = (vu8)s->proto;
     w32(b + 0x2A, s->since);
     w32(b + 0x2E, s->active);
@@ -243,61 +230,90 @@ static vu32 session_info(vu8 *b)
     return 0;
 }
 
+/** @brief A session's connections: name, type, 1 when only to read, the
+ * share's own number (14h bytes each). */
 static vu32 trees(vu8 *b, vu32 size)
 {
     struct sess *s = named(b + 4);
     vu32 n = 0;
-    int i, k;
+    int i;
     if (!s)
         return 0x908;
     for (i = 0; i < NTREE; i++) {
         struct tree *t = &T->tree[i];
-        vu8 *p = b + 0x16 * n;
+        vu8 *p = b + 0x14 * n;
         if (t->s != s)
             continue;
-        if (0x16 * (n + 2) > size)
+        if (0x14 * (n + 2) > size)
             return MORE;
-        zero(p, 0x16);
+        zero(p, 0x14);
         copys((char *)p, t->sh->name, 13);
         p[13] = t->sh->type;
         w16(p + 0x0E, t->full ? 0 : 1);
-        for (k = 0; k < NFILE; k++)
-            if (T->file[k].s && T->file[k].t == t)
-                w16(p + 0x10, r16(p + 0x10) + 1);
-        w32(p + 0x12, (vu32)t);
+        w32(p + 0x10, (vu32)t->sh);
         n++;
     }
-    zero(b + 0x16 * n, 0x16);
+    zero(b + 0x14 * n, 0x14);
     return 0;
 }
 
-/** @brief Lists files: a session's, or those under a share: the tree, the
- * name's place (names from the block's end), number, mode. */
+/** @brief The user of a file's session, as the lists have it. */
+static const char *user_of(const struct file *f)
+{
+    return f->s->user[0] ? f->s->user : f->s->client;
+}
+
+/**
+ * @brief Lists the files open: a session's (its name below the share's
+ * directory; 0Ah bytes a record: the share, the name's place, number,
+ * mode), those under a share (full path; 1Ch: user, place, number, mode)
+ * or those that are one file (26h: user, share, number, mode). Names go
+ * from the block's end down.
+ */
 static vu32 files(vu8 *b, vu32 size, struct sess *s, struct share *sh, const char *path)
 {
-    vu32 n = 0, at = size;
+    vu32 n = 0, at = size, rec = s ? 0x0A : sh ? 0x1C : 0x26;
     int i;
+    if (size < rec)
+        return 0x84B;
     for (i = 0; i < NFILE; i++) {
         struct file *f = &T->file[i];
-        const char *name;
-        int k;
+        const char *name = f->path;
+        vu8 *p = b + rec * n;
+        int k = 0;
         if (!f->s || (s && f->s != s) || (sh && f->t->sh != sh) || (path && !same(f->path, path)))
             continue;
-        name = f->path + len(f->t->sh->path);
-        if (*name == '\\')
-            name++;
-        k = len(name) + 1;
-        if (10 * (n + 2) + k > at)
+        if (s) {
+            name += len(f->t->sh->path);
+            if (*name == '\\')
+                name++;
+        }
+        if (!path)
+            k = len(name) + 1;
+        if (rec * (n + 2) + k > at)
             return MORE;
         at -= k;
         copy(b + at, name, k);
-        w32(b + 10 * n, (vu32)f->t);
-        w16(b + 10 * n + 4, at);
-        w16(b + 10 * n + 6, f->fid);
-        w16(b + 10 * n + 8, f->mode);
+        zero(p, rec);
+        if (s) {
+            w32(p, (vu32)f->t->sh);
+            w16(p + 4, at);
+            p += 6;
+        } else {
+            copys((char *)p, user_of(f), 21);
+            if (sh) {
+                w16(p + 0x16, at);
+                p += 0x18;
+            } else {
+                copys((char *)p + 0x15, f->t->sh->name, 13);
+                p += 0x22;
+            }
+        }
+        w16(p, f->fid);
+        w16(p + 2, f->mode);
         n++;
     }
-    zero(b + 10 * n, 10);
+    zero(b + rec * n, rec);
     return 0;
 }
 
@@ -341,7 +357,11 @@ static vu32 function(vu32 fn, vu8 *b, struct client_regs *c)
         return 0;
     case 0x03: case 0x04: case 0x07: case 0x08:
         return spool_api(fn, (vu32)b, c);
-    case 0x09: return files(b, size, 0, 0, (char *)b + 4);
+    case 0x09: {
+        static char path[130] = { 1 };
+        copys(path, (char *)b + 4, 130);
+        return files(b, size, 0, 0, path);
+    }
     case 0x0A:
         copys(name, (char *)b + 4, 13);
         if (!(sh = share_find(name)))
@@ -358,14 +378,23 @@ static vu32 function(vu32 fn, vu8 *b, struct client_regs *c)
             return NERR_NAME;
         w16(b, sh->users);
         return 0;
-    case 0x0E:                          /* WinMeter: time gone, the server's, idle */
-        w32(b, ticks());
-        w32(b + 4, cpu_server);
+    case 0x0E: {                        /* WinMeter, since its last call: the System */
+        static vu32 last[3] = { 0, 0, 0 };  /* VM's time, the server's, others', idle, all */
+        struct vregs r;
+        vu32 t = ticks();
+        zero(&r, sizeof r);
+        vmm_exec_time(&r);
+        w32(b, r.eax - last[0]);
+        w32(b + 4, cpu_server - last[1]);
         w32(b + 8, 0);
         w32(b + 12, 0);
-        w32(b + 16, ticks());
+        w32(b + 16, t - last[2]);
+        last[0] = r.eax;
+        last[1] = cpu_server;
+        last[2] = t;
         return 0;
-    case 0x0F: w16(b, priority); return 0;
+    }
+    case 0x0F: w32(b, priority); return 0;
     case 0x10:
         if (size < 10 || size > 9000)
             return 0x57;

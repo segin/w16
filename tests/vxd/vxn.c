@@ -24,7 +24,8 @@
  * VXNHook (FFh by default): what is hooked, by bits: 1 System_Control, 2
  * VNETSUP, 4 IFSMGR, 8 VREDIR, 10h NWLINK, 20h VNETBIOS, 40h SERVER, 80h
  * SERVER's API procedures, 100h Simulate_Far_Call, Simulate_Push and
- * Simulate_Far_Jmp. VXNFrom, VXNTo: of VNETSUP and IFSMGR only
+ * Simulate_Far_Jmp. VXNApi (32h): the device whose protected-mode API is
+ * logged. VXNFrom, VXNTo: of VNETSUP and IFSMGR only
  * services VXNFrom to VXNTo.
  */
 #include "w16vxd.h"
@@ -359,7 +360,7 @@ static void start(void)
     }
     puts_("VXN hooked "); hex(nsvc, 4); eol();
     if (!(what & 0x80)) return;
-    r.eax = SERVER_ID; r.esi = (vu32)vxn_pm_entry; r.eflags = 0;
+    r.eax = profile("VXNApi", SERVER_ID); r.esi = (vu32)vxn_pm_entry; r.eflags = 0;
     vmm_hook_pm_api(&r);
     vxn_pm_prev = r.esi;
     if (r.eflags & VF_CF) puts_("VXN no PM API hook\r\n");
