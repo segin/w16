@@ -8890,6 +8890,10 @@ done | sort -k1,1nr -k2,2n | cut -d' ' -f2-)
 total=$(echo "$cases" | wc -w)
 for c in $cases; do echo "$c"; done > "$out/.names"
 echo "$order" | while read -r n c; do echo "$n $c"; done > "$out/.order"
+# the emulators' logs kept small, loops noted (needs the wait for $pids
+# alone below: it runs until told to stop)
+"$root/tests/logwatch.sh" "$out" $$ < /dev/null > /dev/null 2>&1 &
+logwatch=$!
 while read -r n c; do
     while [ "$(running)" -ge "$jobs" ]; do flush; sleep 1; done
     (
@@ -8903,7 +8907,18 @@ while read -r n c; do
     pids="$pids $!"
 done < "$out/.order"
 while [ $next -le $total ]; do flush; [ $next -gt $total ] || sleep 1; done
-wait
+# shellcheck disable=SC2086
+wait $pids
+# emulators that ended stuck on an invalid opcode (tests/logwatch.sh): a
+# failure even when the case passed (Windows had ended by then)
+: > "$out/.logwatch-stop"
+wait "$logwatch"
+if [ -s "$out/loops.txt" ]; then
+    while read -r _ n _; do
+        echo "FAIL loop: the machine ended up on an invalid opcode for ever (INT 6: $out/$n)"
+        fails=$((fails + 1))
+    done < "$out/loops.txt"
+fi
 # this run's times for the next run's order (cases not run keep theirs)
 if [ -f "$timesfile" ]; then
     awk 'NR == FNR { new[$1] = 1; print; next } !($1 in new)' "$out/times.txt" "$timesfile"

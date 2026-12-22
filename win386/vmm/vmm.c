@@ -970,15 +970,21 @@ static void pic_init(u32 b1, u32 b2)
 static void exit_windows(struct cregs *r)
 {
     trace("VMM: exit, code %x\n", AX(r) & 0xFF);
+    /* where the loader goes on, before the devices' exits: an interrupt
+     * VPICD simulates meanwhile pushes its frames on r's stack for a
+     * handler that never runs. Taken after them, the loader came back to
+     * real mode on those frames, popped them for its registers and return
+     * address, and ran off to an invalid opcode (INT 6 for ever, about
+     * every other exit of one build, none of the next) */
+    info->exit_code = AX(r);
+    info->ret_ss = (u16)r->ss;
+    info->ret_sp = (u16)r->esp;
     vxd_exit(r);
     /* the timer's channel 0 as the BIOS keeps it (VTD ran it in mode 2,
      * at whatever period the VMs needed) */
     outb(0x43, 0x36);
     outb(0x40, 0);
     outb(0x40, 0);
-    info->exit_code = AX(r);
-    info->ret_ss = (u16)r->ss;
-    info->ret_sp = (u16)r->esp;
     if (!vpicd) pic_init(info->pic1_base, info->pic2_base);    /* else VPICD did, at Sys_Critical_Exit */
     fpu_exit();
     to_realmode(info->rm_tramp);

@@ -13,7 +13,9 @@
 #     -j JOBS   BOOTTEST_JOBS there (default: from the host's threads, see
 #               below)
 #     -t        make test only          -b   boot test only
-#     -k N      keep the last N boot-test result directories there (default 3)
+#     -k N      keep the last N boot-test result directories there (default 3;
+#               without their copies of Windows, but for a failed newest one;
+#               other run names' results go after a week)
 #     -e VAR=VALUE  set an environment variable for the tests there
 #               (repeatable), e.g. -e DROPIN_INI=w16:ExtendedUserHeap=1
 #     -c BASE, --changed BASE
@@ -138,6 +140,18 @@ if [ "$doboot" = 1 ]; then
     echo "boot test: $(grep -c '^ok' build/boot.log) ok; $(tail -n 1 build/boot.log)"
     # keep only the last $keep result directories
     ls -1dt build/boottest-[0-9]* 2>/dev/null | tail -n +$((keep + 1)) | while read -r d; do rm -rf -- "$d"; done
+    # the copies of Windows each session ran on (work/c, c, ...: most of a
+    # result's size) go too: the newest result keeps its own if it has
+    # failures; logs and screenshots stay
+    n=0
+    ls -1dt build/boottest-[0-9]* 2>/dev/null | while read -r d; do
+        n=$((n + 1))
+        [ $n = 1 ] && [ $rc != 0 ] && continue
+        find "$d" -mindepth 2 -type d \( -name WINDOWS -o -name W16 \) -prune -exec rm -rf -- {} + 2>/dev/null
+    done
+    # other run names' results: gone after a week (their checkouts stay)
+    find "$(dirname "$dir")" -mindepth 3 -maxdepth 3 -type d -path '*/build/boottest-*' \
+        -mtime +7 -not -path "$dir/*" -prune -exec rm -rf -- {} + 2>/dev/null
 fi
 if [ "$dotest" = 1 ]; then
     if [ -n "${tpid:-}" ]; then wait "$tpid"; trc=$?; fi
