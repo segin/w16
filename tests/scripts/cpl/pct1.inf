@@ -1,0 +1,13 @@
+; a printer driver disk for the Printers applet's tests (pr*.txt)
+[disks]
+    1 =. ,"w16 Printer Disk #1",disk1
+    2 =. ,"w16 Printer Disk #2",disk2
+
+[io.device]
+1:pcta.drv,"Probe Printer A","DEVICESPECIFIC"
+1:pcta.drv,"Another of A's","DEVICESPECIFIC"
+1:pctb.drv,"Probe Printer B","DEVICESPECIFIC"
+2:pctc.drv,"On the other disk","DEVICESPECIFIC"
+
+[io.dependent]
+  pcta.drv = 1:pcta.txt

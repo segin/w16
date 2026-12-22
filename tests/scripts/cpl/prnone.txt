@@ -1,0 +1,24 @@
+;! nowfw
+;! w16 MAIN.CPL WINDOWS/SYSTEM/MAIN.CPL
+; Printers without any printer: the list open, the unlisted ones' disk
+blinktime 65535
+run CONTROL.EXE PRINTERS
+wait 4000
+dump
+info
+focus
+snap A0.BMP
+alt a
+wait 2000
+dump
+snap A1.BMP
+key 0D
+wait 2500
+dump
+snap A2.BMP
+key 1B
+wait 800
+key 1B
+wait 800
+key 1B
+wait 800

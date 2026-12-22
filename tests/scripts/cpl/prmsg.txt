@@ -1,0 +1,25 @@
+;! nowfw
+;! w16 MAIN.CPL WINDOWS/SYSTEM/MAIN.CPL
+;! build PCTA.DRV WINDOWS/SYSTEM/PCTA.DRV
+;! build PCTB.DRV WINDOWS/SYSTEM/PCTB.DRV
+;! ini WINDOWS/WIN.INI windows:device=PrA,pcta,LPT1:
+;! ini WINDOWS/WIN.INI devices:PrA=pcta,LPT1:
+;! ini WINDOWS/WIN.INI PrinterPorts:PrA=pcta,LPT1:,15,45
+;! ini WINDOWS/WIN.INI devices:PrB=pctb,COM1:
+;! ini WINDOWS/WIN.INI PrinterPorts:PrB=pctb,COM1:,30,90
+;! ini WINDOWS/WIN.INI devices:PrC=nosuch,LPT2:
+;! ini WINDOWS/WIN.INI PrinterPorts:PrC=nosuch,LPT2:,15,45
+;! build CPCALL.EXE CPCALL.EXE
+; MAIN.CPL's message 64h as Print Manager's Printer Setup
+blinktime 65535
+run C:\CPCALL.EXE 64 0 0
+wait 4000
+dump
+snap A0.BMP
+focus
+key 1B
+wait 1500
+dump
+snap A1.BMP
+key 1B
+wait 1000

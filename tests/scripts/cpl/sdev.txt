@@ -1,0 +1,18 @@
+;! w16 SND.CPL WINDOWS/SYSTEM/SND.CPL
+;! ini WINDOWS/WIN.INI sounds:SystemDefault=ding.wav,Default Beep
+;! ini WINDOWS/WIN.INI sounds:SystemExit=chimes.wav,Windows Exit
+;! ini WINDOWS/WIN.INI sounds:Bare=nothing.wav
+;! ini WINDOWS/SYSTEM.INI drivers:wave=sb16.drv
+;! build SB16.DRV WINDOWS/SYSTEM/SB16.DRV
+; Sound with one: events, files
+blinktime 65535
+run CONTROL.EXE SOUND
+wait 4000
+dump
+info
+focus
+snap A0.BMP
+key 1B
+wait 800
+key 1B
+wait 800

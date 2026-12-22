@@ -1,0 +1,11 @@
+# wlink directives for SND.CPL (objects and output come from the Makefile)
+format windows dll
+option quiet
+option start=libentry
+option heapsize=2k
+option modname=SND
+option description 'w16 Sound applet'
+library windows.lib
+library mmsystem.lib
+export CPLAPPLET.1
+export WEP resident

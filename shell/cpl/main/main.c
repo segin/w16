@@ -18,6 +18,10 @@
 extern WORD FAR PASCAL WNetGetCaps(WORD);       /* USER.513 */
 extern WORD FAR PASCAL WNetDeviceMode(HWND);    /* USER.514 */
 
+/* messages of MAIN.CPL's own, for Print Manager and Setup */
+#define CPL_PRINTERS    100             /* the Printers dialog */
+#define CPL_NETPRINTERS 101             /* its connections to the network */
+
 HINSTANCE g_hinst;
 UINT g_helpmsg;
 static int applets = AP_COUNT - 1;      /* 10 with a network */
@@ -40,14 +44,6 @@ int cpl_dialog(HWND parent, int id, DLGPROC proc)
 void cpl_help(HWND dlg, DWORD topic)
 {
     WinHelp(dlg, "control.hlp", HELP_CONTEXT, topic);
-}
-
-static void not_yet(HWND parent, int applet)
-{
-    char t[40], m[160];
-    LoadString(g_hinst, name_ids[applet], t, sizeof t);
-    LoadString(g_hinst, IDS_NOTYET, m, sizeof m);
-    MessageBox(parent, m, t, MB_OK | MB_ICONINFORMATION);
 }
 
 static void run(HWND parent, int applet)
@@ -80,8 +76,8 @@ static void run(HWND parent, int applet)
     case AP_NETWORK:
         WNetDeviceMode(parent);
         break;
-    default:
-        not_yet(parent, applet);
+    case AP_PRINTERS:
+        printers_applet(parent);
         break;
     }
 }
@@ -125,6 +121,12 @@ LONG FAR PASCAL __loadds CPlApplet(HWND hwnd, UINT msg, LPARAM l1, LPARAM l2)
         lstrcpy(p->szHelpFile, "control.hlp");
         return 0;
     }
+    case CPL_PRINTERS:
+        printers_message(hwnd, l1, l2);
+        return 0;
+    case CPL_NETPRINTERS:
+        printers_network(hwnd);
+        return 0;
     case CPL_DBLCLK:
         if (i >= 0 && i < applets)
             run(hwnd, i);

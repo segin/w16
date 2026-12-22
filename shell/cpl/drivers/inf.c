@@ -18,113 +18,6 @@
  */
 #include "drivers.h"
 
-/** @brief A text file read line by line. */
-typedef struct {
-    HFILE f;
-    int at, n;
-    char buf[512];
-} LINES;
-
-/** @brief Opens path. @return FALSE if it is not there */
-static BOOL open_lines(LINES *l, const char *path)
-{
-    OFSTRUCT of;
-    l->f = OpenFile(path, &of, OF_READ | OF_SHARE_DENY_NONE);
-    l->at = l->n = 0;
-    return l->f != HFILE_ERROR;
-}
-
-/** @brief The next line without its end, cut at size - 1. @return FALSE at
- * the end of the file */
-static BOOL next_line(LINES *l, char *s, int size)
-{
-    int o = 0;
-    BOOL any = FALSE;
-    for (;;) {
-        char c;
-        if (l->at >= l->n) {
-            l->n = _lread(l->f, l->buf, sizeof l->buf);
-            l->at = 0;
-            if (l->n <= 0) {
-                l->n = 0;
-                break;
-            }
-        }
-        c = l->buf[l->at++];
-        any = TRUE;
-        if (c == '\n')
-            break;
-        if (c != '\r' && c != 0x1A && o < size - 1)
-            s[o++] = c;
-    }
-    s[o] = 0;
-    return any;
-}
-
-/** @brief s past its blanks. */
-static char *skip(char *s)
-{
-    while (*s == ' ' || *s == '\t')
-        s++;
-    return s;
-}
-
-/** @brief Is this line the section head [name] (any case)? */
-static BOOL is_section(char *s, const char *name)
-{
-    char *e;
-    s = skip(s);
-    if (*s++ != '[')
-        return FALSE;
-    for (e = s; *e && *e != ']'; e++)
-        ;
-    *e = 0;
-    return !lstrcmpi(s, name);
-}
-
-/**
- * @brief Takes the next comma-separated field off a line.
- * @param pp the rest of the line; moved past the field and its comma
- * @param d the field: without its quotes, or, when it has none, without any
- * blanks ("Acme Music" unquoted is AcmeMusic on 3.1, drvend2) and up to a
- * comment's ';' (drqcomm)
- * @param size d's size
- */
-static void field(char **pp, char *d, int size)
-{
-    char *p = skip(*pp);
-    int n = 0;
-    if (*p == '"') {
-        for (p++; *p && *p != '"'; p++)
-            if (n < size - 1)
-                d[n++] = *p;
-        while (*p && *p != ',')
-            p++;
-    } else {
-        for (; *p && *p != ',' && *p != ';'; p++)
-            if (n < size - 1 && *p != ' ' && *p != '\t')
-                d[n++] = *p;
-    }
-    d[n] = 0;
-    *pp = *p == ',' ? p + 1 : p;
-}
-
-/** @brief Splits a line "key = rest". @return the rest, NULL if it is none */
-static char *key_of(char *s, char *key, int size)
-{
-    int n = 0;
-    s = skip(s);
-    if (*s == ';' || *s == '[')
-        return NULL;
-    for (; *s && *s != '='; s++)
-        if (n < size - 1)
-            key[n++] = *s;
-    while (n && (key[n - 1] == ' ' || key[n - 1] == '\t'))
-        n--;
-    key[n] = 0;
-    return *s && n ? s + 1 : NULL;
-}
-
 /**
  * @brief Reads an INF file's [Installable.Drivers].
  * @param path the file
@@ -134,23 +27,23 @@ static char *key_of(char *s, char *key, int size)
  */
 int inf_read(const char *path, INFDRV FAR *d, int max)
 {
-    static LINES l;
+    static INFLINES l;
     static char line[400];
     static INFDRV e;
     BOOL in = FALSE;
     int n = 0;
-    if (!open_lines(&l, path))
+    if (!infl_open(&l, path))
         return 0;
-    while (n < max && next_line(&l, line, sizeof line)) {
+    while (n < max && infl_next(&l, line, sizeof line)) {
         char *p, spec[32], params[80], *c;
-        p = skip(line);
+        p = infl_skip(line);
         if (*p == '[') {
-            in = is_section(p, "Installable.Drivers");
+            in = infl_section(p, "Installable.Drivers");
             continue;
         }
-        if (!in || (p = key_of(p, e.key, sizeof e.key)) == NULL)
+        if (!in || (p = infl_key(p, e.key, sizeof e.key)) == NULL)
             continue;
-        field(&p, spec, sizeof spec);
+        infl_field(&p, spec, sizeof spec);
         for (c = spec; *c && *c != ':'; c++)
             ;
         if (*c) {
@@ -161,51 +54,16 @@ int inf_read(const char *path, INFDRV FAR *d, int max)
             e.disk[0] = 0;
         }
         lstrcpyn(e.file, c, sizeof e.file);
-        field(&p, e.types, sizeof e.types);
-        field(&p, e.desc, sizeof e.desc);
-        field(&p, e.vxds, sizeof e.vxds);
-        field(&p, params, sizeof params);
-        field(&p, e.related, sizeof e.related);
+        infl_field(&p, e.types, sizeof e.types);
+        infl_field(&p, e.desc, sizeof e.desc);
+        infl_field(&p, e.vxds, sizeof e.vxds);
+        infl_field(&p, params, sizeof params);
+        infl_field(&p, e.related, sizeof e.related);
         if (e.file[0] && e.desc[0])
             d[n++] = e;
     }
     _lclose(l.f);
     return n;
-}
-
-/**
- * @brief A disk's name and directory from [disks] or [oemdisks].
- * @param path the INF file
- * @param disk the disk's key
- * @param name its name; the key itself when the file does not have it
- * @param dir its last field (the disk's directory in a network copy), or ""
- * @param size name's and dir's size
- */
-void inf_disk(const char *path, const char *disk, char *name, char *dir, int size)
-{
-    static LINES l;
-    static char line[256];
-    BOOL in = FALSE;
-    lstrcpyn(name, disk, size);
-    dir[0] = 0;
-    if (!open_lines(&l, path))
-        return;
-    while (next_line(&l, line, sizeof line)) {
-        char *p = skip(line), key[16], dummy[80];
-        if (*p == '[') {
-            char again[80];
-            lstrcpyn(again, p, sizeof again);
-            in = is_section(p, "disks") || is_section(again, "oemdisks");
-            continue;
-        }
-        if (!in || (p = key_of(p, key, sizeof key)) == NULL || lstrcmpi(key, disk))
-            continue;
-        field(&p, dummy, sizeof dummy);
-        field(&p, name, size);
-        field(&p, dir, size);
-        break;
-    }
-    _lclose(l.f);
 }
 
 /**
@@ -218,26 +76,26 @@ void inf_disk(const char *path, const char *disk, char *name, char *dir, int siz
  */
 BOOL inf_desc(const char *path, LPCSTR file, char *desc, int size)
 {
-    static LINES l;
+    static INFLINES l;
     static char line[400];
     BOOL in = FALSE, found = FALSE;
-    if (!open_lines(&l, path))
+    if (!infl_open(&l, path))
         return FALSE;
-    while (!found && next_line(&l, line, sizeof line)) {
-        char *p = skip(line), key[32], spec[32], types[64], *c;
+    while (!found && infl_next(&l, line, sizeof line)) {
+        char *p = infl_skip(line), key[32], spec[32], types[64], *c;
         if (*p == '[') {
-            in = is_section(p, "Installable.Drivers");
+            in = infl_section(p, "Installable.Drivers");
             continue;
         }
-        if (!in || (p = key_of(p, key, sizeof key)) == NULL)
+        if (!in || (p = infl_key(p, key, sizeof key)) == NULL)
             continue;
-        field(&p, spec, sizeof spec);
+        infl_field(&p, spec, sizeof spec);
         for (c = spec; *c && *c != ':'; c++)
             ;
         if (lstrcmpi(*c ? c + 1 : spec, file))
             continue;
-        field(&p, types, sizeof types);
-        field(&p, desc, size);
+        infl_field(&p, types, sizeof types);
+        infl_field(&p, desc, size);
         found = desc[0] != 0;
     }
     _lclose(l.f);

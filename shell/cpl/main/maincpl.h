@@ -53,7 +53,6 @@
 #define IDS_NAME_DESKTOP    56
 #define IDS_NAME_NETWORK    58
 #define IDS_INFO_COLOR      600     /* + the name's offset from 48 */
-#define IDS_NOTYET          4000    /* w16's own */
 #define IDS_ELEMENT         4100    /* + scheme index: Screen Element names */
 #define IDS_SAMPLE_ACTIVE   93
 #define IDS_SAMPLE_INACTIVE 94
@@ -351,6 +350,9 @@ void color_applet(HWND parent);
 void desktop_applet(HWND parent);
 void fonts_applet(HWND parent);
 void ports_applet(HWND parent);
+void printers_applet(HWND parent);
+void printers_message(HWND parent, LPARAM l1, LPARAM l2);
+void printers_network(HWND parent);
 void intl_applet(HWND parent);
 /* intl.c: what Date & Time takes from WIN.INI [intl] */
 typedef struct {

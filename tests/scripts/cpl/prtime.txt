@@ -1,0 +1,125 @@
+;! nowfw
+;! w16 MAIN.CPL WINDOWS/SYSTEM/MAIN.CPL
+;! build PCTA.DRV WINDOWS/SYSTEM/PCTA.DRV
+;! build PCTB.DRV WINDOWS/SYSTEM/PCTB.DRV
+;! ini WINDOWS/WIN.INI windows:device=PrA,pcta,LPT1:
+;! ini WINDOWS/WIN.INI devices:PrA=pcta,LPT1:
+;! ini WINDOWS/WIN.INI PrinterPorts:PrA=pcta,LPT1:,15,45
+;! ini WINDOWS/WIN.INI devices:PrB=pctb,COM1:
+;! ini WINDOWS/WIN.INI PrinterPorts:PrB=pctb,COM1:,30,90
+;! ini WINDOWS/WIN.INI devices:PrC=nosuch,LPT2:
+;! ini WINDOWS/WIN.INI PrinterPorts:PrC=nosuch,LPT2:,15,45
+; the timeouts: rounded up to 5, refused
+blinktime 65535
+run CONTROL.EXE PRINTERS
+wait 4000
+alt c
+wait 1200
+alt d
+type 17
+alt t
+type 61
+wait 200
+dump
+snap B1.BMP
+key 0D
+wait 1000
+alt c
+wait 1200
+dump
+snap C1.BMP
+key 1B
+wait 700
+alt c
+wait 1200
+alt d
+type 13
+alt t
+type 63
+wait 200
+dump
+snap B2.BMP
+key 0D
+wait 1000
+alt c
+wait 1200
+dump
+snap C2.BMP
+key 1B
+wait 700
+alt c
+wait 1200
+alt d
+type 0
+alt t
+type 64
+wait 200
+dump
+snap B3.BMP
+key 0D
+wait 1000
+alt c
+wait 1200
+dump
+snap C3.BMP
+key 1B
+wait 700
+alt c
+wait 1200
+alt d
+type 1000
+alt t
+type 1001
+wait 200
+dump
+snap B4.BMP
+key 0D
+wait 1000
+alt c
+wait 1200
+dump
+snap C4.BMP
+key 1B
+wait 700
+alt c
+wait 1200
+alt d
+type -5
+alt t
+type 12
+wait 200
+dump
+snap B5.BMP
+key 0D
+wait 1000
+alt c
+wait 1200
+dump
+snap C5.BMP
+key 1B
+wait 700
+key 1B
+wait 700
+alt c
+wait 1200
+alt d
+type abc
+alt t
+type 7
+wait 200
+dump
+snap B6.BMP
+key 0D
+wait 1000
+alt c
+wait 1200
+dump
+snap C6.BMP
+key 1B
+wait 700
+key 1B
+wait 1000
+key 1B
+wait 1000
+key 1B
+wait 1000

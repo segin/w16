@@ -33,8 +33,6 @@
 #include <commdlg.h>
 #include <lzexpand.h>
 
-extern void FAR PASCAL DOS3Call(void);      /* KERNEL.102: INT 21h */
-
 #define MAX_INF 128                     /* entries read of an INF file */
 
 static HGLOBAL inf_mem;
@@ -147,94 +145,6 @@ BOOL FAR PASCAL __loadds InstallProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 
 /* ---- files ---- */
 
-/** @brief OpenFile(OF_EXIST) or, of a compressed copy, LZOpenFile, without
- * the critical error box of an empty drive. */
-static BOOL file_there(const char *name)
-{
-    OFSTRUCT of;
-    UINT old = SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
-    HFILE f = LZOpenFile(name, &of, OF_READ | OF_SHARE_DENY_NONE);
-    if (f >= 0)
-        LZClose(f);
-    SetErrorMode(old);
-    return f >= 0;
-}
-
-/** @brief INT 21h 56h: renames a file. */
-static BOOL dos_rename(const char *from, const char *to)
-{
-    WORD ok = 0;
-    WORD fseg = SELECTOROF((const char FAR *)from), foff = OFFSETOF((const char FAR *)from);
-    WORD tseg = SELECTOROF((const char FAR *)to), toff = OFFSETOF((const char FAR *)to);
-    _asm {
-        push ds
-        push di
-        mov di, toff
-        mov es, tseg
-        mov dx, foff
-        mov ds, fseg
-        mov ah, 56h
-        call DOS3Call
-        pop di
-        pop ds
-        mov ax, 1
-        jnc rnok
-        xor ax, ax
-    rnok:
-        mov ok, ax
-    }
-    return ok;
-}
-
-/**
- * @brief Copies a file into the System directory, expanded, under a
- * temporary name first (a failed copy leaves the old file).
- * @param dir where it is
- * @param file its name
- * @return 1 done, 0 not there, -1 cannot be written
- */
-static int copy_file(const char *dir, const char *file)
-{
-    char src[MAX_PATHLEN + 16], dst[MAX_PATHLEN], tmp[MAX_PATHLEN];
-    OFSTRUCT os, od;
-    HFILE hs, hd;
-    LONG r;
-    UINT old;
-    cpl_join(src, sizeof src, dir, file);
-    cpl_sysdir(dst, sizeof dst - 14);
-    lstrcpy(tmp, dst);
-    lstrcat(dst, file);
-    lstrcat(tmp, "W16DRV.TMP");
-    old = SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
-    hs = LZOpenFile(src, &os, OF_READ | OF_SHARE_DENY_NONE);
-    SetErrorMode(old);
-    if (hs < 0)
-        return 0;
-    OpenFile(dst, &od, OF_PARSE);
-    if (!lstrcmpi(os.szPathName, od.szPathName)) {
-        LZClose(hs);                    /* the System directory itself */
-        return 1;
-    }
-    hd = LZOpenFile(tmp, &od, OF_CREATE);
-    if (hd < 0) {
-        LZClose(hs);
-        return -1;
-    }
-    r = LZCopy(hs, hd);
-    LZClose(hs);
-    LZClose(hd);
-    if (r < 0) {
-        cpl_delete(tmp);
-        return -1;
-    }
-    cpl_delete(dst);
-    if (!dos_rename(tmp, dst)) {
-        cpl_delete(tmp);
-        return -1;
-    }
-    return 1;
-}
-
 /**
  * @brief One of a driver's files into the System directory, its disk asked
  * for until it is there.
@@ -247,18 +157,18 @@ static BOOL get_file(HWND dlg, const char *disk, const char *file)
 {
     char name[80], sub[80], f[100], t[MAX_PATHLEN];
     int r = 0;
-    inf_disk(inf_path, disk, name, sub, sizeof name);
+    infl_disk(inf_path, disk, name, sub, sizeof name);
     LoadString(g_hinst, IDS_DISK, f, sizeof f);
     wsprintf(prompt, f, (LPSTR)name, (LPSTR)file);
     if (path_known)
-        r = copy_file(path, file);
+        r = cpl_install_file(path, file);
     while (r == 0) {
         if (dialog(dlg, DLG_INSTALL, InstallProc) != IDOK)
             return FALSE;
-        r = copy_file(path, file);
+        r = cpl_install_file(path, file);
         if (r == 0 && sub[0]) {         /* a copy of all the disks */
             cpl_join(t, sizeof t, path, sub);
-            r = copy_file(t, file);
+            r = cpl_install_file(t, file);
         }
         if (r > 0)
             path_known = TRUE;
@@ -643,7 +553,7 @@ static void unlisted(HWND dlg)
         if (dialog(dlg, DLG_INSTALL, InstallProc) != IDOK)
             return;
         cpl_join(name, sizeof name, path, "OEMSETUP.INF");
-        if (file_there(name) && load_inf(name))
+        if (cpl_file_there(name) && load_inf(name))
             break;
     }
     path_known = TRUE;

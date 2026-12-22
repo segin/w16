@@ -1,0 +1,34 @@
+;! nowfw
+;! w16 MAIN.CPL WINDOWS/SYSTEM/MAIN.CPL
+;! build PCTA.DRV WINDOWS/SYSTEM/PCTA.DRV
+;! build PCTB.DRV WINDOWS/SYSTEM/PCTB.DRV
+;! ini WINDOWS/WIN.INI windows:device=PrA,pcta,LPT1:
+;! ini WINDOWS/WIN.INI devices:PrA=pcta,LPT1:
+;! ini WINDOWS/WIN.INI PrinterPorts:PrA=pcta,LPT1:,15,45
+;! ini WINDOWS/WIN.INI devices:PrB=pctb,COM1:
+;! ini WINDOWS/WIN.INI PrinterPorts:PrB=pctb,COM1:,30,90
+;! ini WINDOWS/WIN.INI devices:PrC=nosuch,LPT2:
+;! ini WINDOWS/WIN.INI PrinterPorts:PrC=nosuch,LPT2:,15,45
+; Setup: ExtDeviceMode, DeviceMode, a driver that is not there
+blinktime 65535
+run CONTROL.EXE PRINTERS
+wait 4000
+append C:\CMP.LOG setup A
+alt s
+wait 1500
+dump
+snap A0.BMP
+key 28
+wait 300
+append C:\CMP.LOG setup B
+alt s
+wait 1500
+key 28
+wait 300
+append C:\CMP.LOG setup C
+alt s
+wait 1500
+dump
+snap A1.BMP
+key 1B
+wait 800

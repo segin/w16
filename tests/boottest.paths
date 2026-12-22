@@ -125,8 +125,13 @@ tests/reversitest.c     reversi
 tools/reversiicon.py    reversi w16groups
 shell/charmap/          charmap w16groups
 tests/drv/dct*          drvcpl
-tests/cplscenarios.sh   drvcpl
-tests/scripts/cpl/      drvcpl
+shell/cpl/sound/        printcpl
+shell/cpl/main/pr*      printcpl
+shell/cpl/cplinf.*      drvcpl printcpl
+tests/drv/pct*          printcpl
+tests/apps/cpcall.c     printcpl
+tests/cplscenarios.sh   drvcpl printcpl
+tests/scripts/cpl/      drvcpl printcpl
 tools/charmapicon.py    charmap w16groups
 tools/klondikeicon.py   klondike
 shell/vmtask/           vmtasksoak vmtaskinst

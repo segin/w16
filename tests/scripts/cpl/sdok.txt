@@ -1,0 +1,34 @@
+;! w16 SND.CPL WINDOWS/SYSTEM/SND.CPL
+;! ini WINDOWS/SYSTEM.INI drivers:wave=sb16.drv
+;! build SB16.DRV WINDOWS/SYSTEM/SB16.DRV
+; sounds changed and system sounds off: WIN.INI
+blinktime 65535
+run CONTROL.EXE SOUND
+wait 4000
+key 28
+alt f
+key 24
+wait 200
+alt e
+key 23
+wait 200
+alt f
+key 24
+key 28
+wait 300
+alt n
+wait 200
+dump
+snap A0.BMP
+clickid 1
+wait 2000
+dump
+snap A1.BMP
+run CONTROL.EXE SOUND
+wait 3000
+dump
+snap A2.BMP
+key 1B
+wait 1000
+key 1B
+wait 1000

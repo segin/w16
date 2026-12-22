@@ -1,0 +1,63 @@
+;! nowfw
+;! w16 MAIN.CPL WINDOWS/SYSTEM/MAIN.CPL
+;! build PCTB.DRV WINDOWS/SYSTEM/PCTB.DRV
+;! ini WINDOWS/WIN.INI windows:device=PrA,pcta,LPT1:
+;! ini WINDOWS/WIN.INI devices:PrA=pcta,LPT1:
+;! ini WINDOWS/WIN.INI PrinterPorts:PrA=pcta,LPT1:,15,45
+;! ini WINDOWS/WIN.INI devices:PrB=pctb,COM1:
+;! ini WINDOWS/WIN.INI PrinterPorts:PrB=pctb,COM1:,30,90
+;! ini WINDOWS/WIN.INI devices:PrC=nosuch,LPT2:
+;! ini WINDOWS/WIN.INI PrinterPorts:PrC=nosuch,LPT2:,15,45
+;! file pct1.inf OEM/OEMSETUP.INF
+;! build PCTA.DRV OEM/PCTA.DRV
+;! build PCTB.DRV OEM/PCTB.DRV
+;! file pct1.inf OEM/PCTA.TXT
+;! build THELP.EXE WINDOWS/WINHELP.EXE
+; each dialog's Help
+blinktime 65535
+run CONTROL.EXE PRINTERS
+wait 4000
+mark 1
+alt h
+wait 1500
+alt c
+wait 1500
+mark 2
+alt h
+wait 1500
+key 1B
+wait 1000
+alt a
+wait 1500
+alt i
+wait 1500
+mark 3
+alt h
+wait 1500
+type C:\OEM
+key 0D
+wait 1500
+mark 4
+alt h
+wait 1500
+key 1B
+wait 1000
+alt i
+wait 1500
+alt b
+wait 2000
+mark 5
+alt h
+wait 1500
+dump
+snap A0.BMP
+key 1B
+wait 1000
+key 1B
+wait 1000
+key 70
+wait 1500
+key 1B
+wait 1000
+key 1B
+wait 1000

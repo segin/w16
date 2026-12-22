@@ -1,0 +1,63 @@
+;! nowfw
+;! w16 MAIN.CPL WINDOWS/SYSTEM/MAIN.CPL
+;! file pct1.inf OEM/OEMSETUP.INF
+;! build PCTA.DRV OEM/PCTA.DRV
+;! build PCTB.DRV OEM/PCTB.DRV
+;! file pct1.inf OEM/PCTA.TXT
+; the same printer again: a new port, the current one
+blinktime 65535
+run CONTROL.EXE PRINTERS
+wait 4000
+append C:\CMP.LOG first
+alt i
+wait 1500
+type C:\OEM
+key 0D
+wait 1500
+char p
+wait 200
+key 0D
+wait 3000
+append C:\CMP.LOG second
+alt i
+wait 1500
+type C:\OEM
+key 0D
+wait 1500
+char p
+wait 200
+key 0D
+wait 3000
+alt n
+wait 2500
+dump
+snap A0.BMP
+key 1B
+wait 500
+key 1B
+wait 500
+run CONTROL.EXE PRINTERS
+wait 4000
+alt a
+wait 1200
+append C:\CMP.LOG third
+alt i
+wait 1500
+type C:\OEM
+key 0D
+wait 1500
+char p
+wait 200
+key 0D
+wait 3000
+alt c
+wait 2500
+dump
+snap A1.BMP
+focus
+key 1B
+wait 1000
+key 1B
+wait 1000
+key 1B
+wait 1000

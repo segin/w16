@@ -1,0 +1,13 @@
+;! w16 SND.CPL WINDOWS/SYSTEM/SND.CPL
+; Sound without a wave device
+blinktime 65535
+run CONTROL.EXE SOUND
+wait 4000
+dump
+info
+focus
+snap A0.BMP
+key 1B
+wait 800
+key 1B
+wait 800

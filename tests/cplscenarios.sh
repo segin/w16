@@ -86,7 +86,10 @@ inifilter() {
 
 # the WinHelp requests THELP logged in a run's log.txt (as tests/rehelp.sh)
 helpreqs() {
-    grep -a '^HELP \(msg 0477\|block\|text\)' "$1" | awk '
+    grep -a '^HELP \(msg [0-9A-F]\{4\} \|block\|text\)' "$1" | awk '
+        /^HELP msg / && !/msg 0477/ { skip = 1; next }     # (WM_WININICHANGE: its string)
+        /msg 0477/ { skip = 0 }
+        skip { next }
         /msg 0477/ { mark = substr($4, 4); next }
         /block/    { cmd = $8 $7
                      t = (cmd == "0101" || cmd == "0105" || cmd == "0003" ||

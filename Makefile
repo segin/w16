@@ -1215,6 +1215,16 @@ $(DOS)/SMBSHARE.EXE: $(B)/tests/start.o $(B)/tests/smbshare.o tests/apps/app.lnk
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/smbshare.map file { $(B)/tests/start.o $(B)/tests/smbshare.o }
 
+# CPCALL.EXE: calls MAIN.CPL as Print Manager does (tests/apps/cpcall.c)
+dos: $(DOS)/CPCALL.EXE
+$(B)/tests/cpcall.o: tests/apps/cpcall.c
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -fo=$@ $<
+$(DOS)/CPCALL.EXE: $(B)/shell/start.o $(B)/tests/cpcall.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/cpcall.map file { $(B)/shell/start.o $(B)/tests/cpcall.o }
+
 # SNAP2.EXE: SNAP for Windows 2.x (marked 2.0)
 $(B)/tests/snap2.o: tests/apps/snap.c tests/apps/snap.h
 	@mkdir -p $(@D)
@@ -3796,13 +3806,14 @@ MAINCPL_O := $(B)/shell/cpl/libentry.o $(B)/shell/cpl/main/main.o \
              $(B)/shell/cpl/main/color.o $(B)/shell/cpl/main/desktop.o \
              $(B)/shell/cpl/main/fonts.o $(B)/shell/cpl/main/ports.o \
              $(B)/shell/cpl/main/intl.o $(B)/shell/cpl/main/datetime.o \
-             $(B)/shell/cpl/arrow.o $(B)/shell/cpl/cplutil.o $(B)/gdi/i4.o
+             $(B)/shell/cpl/main/printers.o $(B)/shell/cpl/main/prnadd.o \
+             $(B)/shell/cpl/cplinf.o $(B)/shell/cpl/arrow.o $(B)/shell/cpl/cplutil.o $(B)/gdi/i4.o
 dos: $(DOS)/MAIN.CPL
-$(B)/shell/cpl/%.o: shell/cpl/%.c shell/cpl/arrow.h shell/cpl/cplutil.h
+$(B)/shell/cpl/%.o: shell/cpl/%.c shell/cpl/arrow.h shell/cpl/cplutil.h shell/cpl/cplinf.h
 	@mkdir -p $(@D)
 	$(WCC) $(CPCFLAGS) -fo=$@ $<
 $(B)/shell/cpl/main/%.o: shell/cpl/main/%.c shell/cpl/main/maincpl.h shell/cpl/cpl.h \
-                         shell/cpl/arrow.h shell/cpl/cplutil.h
+                         shell/cpl/arrow.h shell/cpl/cplutil.h shell/cpl/cplinf.h
 	@mkdir -p $(@D)
 	$(WCC) $(CPCFLAGS) -fo=$@ $<
 $(B)/shell/cpl/main/main.res: shell/cpl/main/main.rc shell/cpl/main/maincpl.h $(CPICONS)
@@ -3837,10 +3848,10 @@ $(DOS)/CPWIN386.CPL: $(CPWIN386_O) $(B)/shell/cpl/win386/cpwin386.res shell/cpl/
 # (ARCHITECTURE.md 14.10)
 DRIVERSCPL_O := $(B)/shell/cpl/libentry.o $(B)/shell/cpl/drivers/drivers.o \
                 $(B)/shell/cpl/drivers/add.o $(B)/shell/cpl/drivers/inf.o \
-                $(B)/shell/cpl/cplutil.o $(B)/gdi/i4.o
+                $(B)/shell/cpl/cplinf.o $(B)/shell/cpl/cplutil.o $(B)/gdi/i4.o
 dos: $(DOS)/DRIVERS.CPL
 $(B)/shell/cpl/drivers/%.o: shell/cpl/drivers/%.c shell/cpl/drivers/drivers.h shell/cpl/cpl.h \
-                            shell/cpl/cplutil.h
+                            shell/cpl/cplutil.h shell/cpl/cplinf.h
 	@mkdir -p $(@D)
 	$(WCC) $(CPCFLAGS) -fo=$@ $<
 $(B)/shell/cpl/drivers/drivers.res: shell/cpl/drivers/drivers.rc shell/cpl/drivers/drivers.h $(CPICONS)
@@ -3852,6 +3863,24 @@ $(DOS)/DRIVERS.CPL: $(DRIVERSCPL_O) $(B)/shell/cpl/drivers/drivers.res shell/cpl
 	$(WLINK) @shell/cpl/drivers/drivers.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/shell/cpl/drivers/drivers.map \
 	    option resource=$(B)/shell/cpl/drivers/drivers.res file { $(DRIVERSCPL_O) }
+
+# SND.CPL (shell/cpl/sound): the Sound applet (ARCHITECTURE.md 14.12)
+SNDCPL_O := $(B)/shell/cpl/libentry.o $(B)/shell/cpl/sound/sound.o \
+            $(B)/shell/cpl/cplutil.o $(B)/gdi/i4.o
+dos: $(DOS)/SND.CPL
+$(B)/shell/cpl/sound/%.o: shell/cpl/sound/%.c shell/cpl/sound/sound.h shell/cpl/cpl.h \
+                          shell/cpl/cplutil.h
+	@mkdir -p $(@D)
+	$(WCC) $(CPCFLAGS) -fo=$@ $<
+$(B)/shell/cpl/sound/sound.res: shell/cpl/sound/sound.rc shell/cpl/sound/sound.h $(CPICONS)
+	@mkdir -p $(@D)
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/cpl/sound -i=shell/cpl \
+	    -i=$(B)/shell/cpl/res -fo=$@ $<
+$(DOS)/SND.CPL: $(SNDCPL_O) $(B)/shell/cpl/sound/sound.res shell/cpl/sound/sound.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @shell/cpl/sound/sound.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/shell/cpl/sound/sound.map \
+	    option resource=$(B)/shell/cpl/sound/sound.res file { $(SNDCPL_O) }
 
 # DISPCPL.CPL (shell/cpl/display): w16's Display applet (a w16 extension:
 # the display driver, VGA.DRV or SVGA.DRV in a VBE mode; ARCHITECTURE.md 14.8)
@@ -4576,7 +4605,7 @@ vxprobes: $(DOS)/VX10.EXE
 # Control Panel in the install tree: CONTROL.EXE in the Windows directory,
 # MAIN.CPL in SYSTEM, as on 3.1
 install-tree: $(W16)/CONTROL.EXE $(W16SYS)/MAIN.CPL $(W16SYS)/CPWIN386.CPL $(W16SYS)/DISPCPL.CPL \
-              $(W16SYS)/W16CPL.CPL $(W16SYS)/DRIVERS.CPL
+              $(W16SYS)/W16CPL.CPL $(W16SYS)/DRIVERS.CPL $(W16SYS)/SND.CPL
 $(W16)/CONTROL.EXE: $(DOS)/CONTROL.EXE
 	@mkdir -p $(@D)
 	cp $< $@
@@ -4584,6 +4613,9 @@ $(W16SYS)/MAIN.CPL: $(DOS)/MAIN.CPL
 	@mkdir -p $(@D)
 	cp $< $@
 $(W16SYS)/DRIVERS.CPL: $(DOS)/DRIVERS.CPL
+	@mkdir -p $(@D)
+	cp $< $@
+$(W16SYS)/SND.CPL: $(DOS)/SND.CPL
 	@mkdir -p $(@D)
 	cp $< $@
 $(W16SYS)/DISPCPL.CPL: $(DOS)/DISPCPL.CPL
@@ -5017,6 +5049,19 @@ $(DOS)/DRT.DLL: $(B)/tests/dllstart.o $(B)/drv/tests/drt.o tests/apps/dll.lnk te
 	@mkdir -p $(@D)
 	$(WLINK) @tests/drv/drt.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/drv/tests/drt.map file { $(B)/tests/dllstart.o $(B)/drv/tests/drt.o }
+# PCTA.DRV, PCTB.DRV: printer drivers for the Printers applet's tests (tests/drv/pct.c)
+dos: $(DOS)/PCTA.DRV $(DOS)/PCTB.DRV
+$(B)/drv/tests/pct.o: tests/drv/pct.c
+	@mkdir -p $(@D)
+	$(WCC) $(TCFLAGS) -zu -fo=$@ $<
+$(DOS)/PCTA.DRV: $(B)/tests/dllstart.o $(B)/drv/tests/pct.o tests/apps/dll.lnk tests/drv/pcta.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/drv/pcta.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/drv/tests/pcta.map file { $(B)/tests/dllstart.o $(B)/drv/tests/pct.o }
+$(DOS)/PCTB.DRV: $(B)/tests/dllstart.o $(B)/drv/tests/pct.o tests/apps/dll.lnk tests/drv/pctb.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/drv/pctb.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/drv/tests/pctb.map file { $(B)/tests/dllstart.o $(B)/drv/tests/pct.o }
 # DCTA.DRV, DCTB.DRV, DCTC.DRV: drivers for the Drivers applet's tests (tests/drv/dct.c)
 dos: $(DOS)/DCTA.DRV $(DOS)/DCTB.DRV $(DOS)/DCTC.DRV
 $(B)/drv/tests/dct.o: tests/drv/dct.c

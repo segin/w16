@@ -12,6 +12,7 @@
 #include <windows.h>
 #include "../cpl.h"
 #include "../cplutil.h"
+#include "../cplinf.h"
 
 #define IDI_DRIVERS     6000
 
@@ -126,7 +127,6 @@ extern BOOL g_restart;          /* Restart Now was chosen */
 
 /* inf.c: INF files */
 int inf_read(const char *path, INFDRV FAR *d, int max);
-void inf_disk(const char *path, const char *disk, char *name, char *dir, int size);
 BOOL inf_desc(const char *path, LPCSTR file, char *desc, int size);
 
 /* add.c: Add and what follows */

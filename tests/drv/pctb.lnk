@@ -1,0 +1,7 @@
+# PCTB.DRV (tests/drv/pct.c), a printer driver for the Printers applet's tests
+@tests/apps/dll.lnk
+option modname=PCTB
+option description 'DDRV Probe : w16 test printer driver B'
+export DISABLE.4
+export ENABLE.5
+export DEVICEMODE.13

@@ -5,6 +5,7 @@
    icons are w16's own (tools/cplicons.py). */
 #include <windows.h>
 #include "maincpl.h"
+#include "printers.h"
 
 IDI_COLOR    ICON "color.ico"
 IDI_FONTS    ICON "fonts.ico"
@@ -41,7 +42,21 @@ BEGIN
     607, "Changes the date and time of your computer's clock"
     608, "Changes the look of your desktop"
     610, "Specifies settings for your network connections"
-    IDS_NOTYET,         "This applet is not part of w16 yet."
+    IDS_PR_NONE,        "No Default Printer"
+    IDS_PR_ON,          "%s on %s"
+    IDS_PR_CONTINUE,    "Continue"
+    IDS_PR_REMOVEQ,     "Are you sure you want to remove the %s printer?"
+    IDS_PR_NODRIVER,    "Control Panel could not find the %s.DRV printer-driver file.\n\nTry installing the printer again."
+    IDS_PR_NUMBERS,     "Specify a positive number for the Transmission Retry and Device Not Selected options."
+    IDS_PR_NOINF,       "The information file is damaged or not in the SYSTEM directory.\n\nCopy the original CONTROL.INF or SETUP.INF on w16 Disk 1 to your SYSTEM directory, or contact your device manufacturer to get a new information file."
+    IDS_PR_NONET,       "The network driver you are using does not support connecting to network printers. You must print to a local printer."
+    IDS_PR_LOCAL,       "Local Port"
+    IDS_PR_ABSENT,      "Local Port Not Present"
+    IDS_PR_UNLISTED,    "Install Unlisted or Updated Printer"
+    IDS_PR_ANYDISK,     "Insert unlisted, updated, or vendor-provided printer driver disk in:"
+    IDS_PR_DISK,        "Insert %s or a disk with the updated %s file in:"
+    IDS_PR_NOCOPY,      "Control Panel could not copy the %s file."
+    IDS_PR_OPEN,        "The Printers dialog box is already open."
     IDS_CLOSE,          "Close"
     IDS_RS_TRUETYPE,    "Your TrueType setting has changed.\n\nYou will need to quit and restart w16 so that the new setting(s) can take effect."
     IDS_RS_COM,         "Your COM Port settings have changed.\n\nYou will need to quit and restart w16 so that the new setting(s) can take effect."
@@ -576,4 +591,119 @@ BEGIN
     CONTROL "OK", IDOK, "button", 0x50030001, 95, 4, 40, 14
     CONTROL "Cancel", IDCANCEL, "button", 0x50030000, 95, 20, 40, 14
     CONTROL "&Help", IDC_HELP, "button", 0x50030000, 95, 40, 40, 14
+END
+
+DLG_PRINTERS DIALOG 5, 0, 254, 202
+STYLE 0x80C800C0
+CAPTION "Printers"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "Default Printer", -1, "button", 0x50000007, 4, 2, 170, 22
+    CONTROL "", IDC_PR_DEFAULT, "static", 0x5000008C, 8, 12, 158, 10
+    CONTROL "Installed &Printers:", -1, "button", 0x50000007, 4, 26, 170, 76
+    CONTROL "", IDC_PR_INSTALLED, "listbox", 0x50A31003, 8, 38, 158, 43
+    CONTROL "S&et As Default Printer", IDC_PR_SETDEF, "button", 0x50030000, 47, 85, 80, 14
+    CONTROL "&Use Print Manager", IDC_PR_PRINTMAN, "button", 0x50030003, 4, 102, 75, 12
+    CONTROL "&List of Printers:", IDC_PR_LISTLABEL, "static", 0x50020000, 4, 120, 176, 9
+    CONTROL "", IDC_PR_LIST, "listbox", 0x50A30001, 4, 130, 170, 72
+    CONTROL "&Install...", IDC_PR_INSTALL, "button", 0x50030000, 196, 142, 54, 14
+    CONTROL "Select a printer from the list above, and choose Install. For additional instructions or for information about configuration options, choose Help.", IDC_PR_ADVICE, "static", 0x50020000, 4, 206, 246, 16
+    CONTROL "Cancel", IDOK, "button", 0x50030001, 196, 6, 54, 14
+    CONTROL "&Connect...", IDC_PR_CONNECT, "button", 0x50030000, 196, 26, 54, 14
+    CONTROL "&Setup...", IDC_PR_SETUP, "button", 0x50030000, 196, 43, 54, 14
+    CONTROL "&Remove", IDC_PR_REMOVE, "button", 0x50030000, 196, 60, 54, 14
+    CONTROL "&Add >>", IDC_PR_ADD, "button", 0x50030000, 196, 77, 54, 14
+    CONTROL "&Help", IDC_HELP, "button", 0x50030000, 196, 94, 54, 14
+END
+
+DLG_CONNECT DIALOG 114, 0, 200, 123
+STYLE 0x80C800C0
+CAPTION "Connect"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "", IDC_CN_NAME, "static", 0x50020080, 4, 4, 140, 10
+    CONTROL "&Ports:", -1, "static", 0x50020000, 4, 18, 48, 10
+    CONTROL "", IDC_CN_PORTS, "listbox", 0x50A31081, 4, 28, 124, 43
+    CONTROL "Timeouts (seconds)", -1, "button", 0x50000007, 4, 70, 124, 38
+    CONTROL "&Device Not Selected:", IDC_CN_SELLABEL, "static", 0x50020000, 8, 82, 78, 9
+    CONTROL "", IDC_CN_SELECT, "edit", 0x50830000, 98, 80, 18, 12
+    CONTROL "&Transmission Retry:", IDC_CN_RETLABEL, "static", 0x50020000, 8, 96, 78, 9
+    CONTROL "", IDC_CN_RETRY, "edit", 0x50830000, 98, 94, 18, 12
+    CONTROL "&Fast Printing Direct to Port", IDC_CN_FAST, "button", 0x50030003, 4, 110, 100, 10
+    CONTROL "OK", IDOK, "button", 0x50030001, 150, 4, 46, 14
+    CONTROL "Cancel", IDCANCEL, "button", 0x50030000, 150, 20, 46, 14
+    CONTROL "&Settings...", IDC_CN_SETTINGS, "button", 0x50030000, 150, 36, 46, 14
+    CONTROL "&Network...", IDC_CN_NETWORK, "button", 0x50030000, 150, 52, 46, 14
+    CONTROL "&Help", IDC_HELP, "button", 0x50030000, 150, 68, 46, 14
+END
+
+DLG_PRNUNLISTED DIALOG 9, 29, 202, 75
+STYLE 0x80C800C0
+CAPTION "Add Unlisted or Updated Printer"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "&List of Printers:", -1, "static", 0x50020000, 4, 4, 52, 9
+    CONTROL "", IDC_UN_LIST, "listbox", 0x50A31003, 4, 14, 156, 51
+    CONTROL "OK", IDOK, "button", 0x50010001, 165, 6, 33, 14
+    CONTROL "Cancel", IDCANCEL, "button", 0x50010000, 165, 23, 33, 14
+    CONTROL "&Help", IDC_HELP, "button", 0x50010000, 165, 43, 33, 14
+END
+
+DLG_PRNDISK DIALOG 55, 36, 186, 81
+STYLE 0x80C800C0
+CAPTION "Install Driver"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "", IDC_DK_PROMPT, "static", 0x50020080, 10, 5, 124, 24
+    CONTROL "", IDC_DK_PATH, "edit", 0x50810480, 10, 34, 124, 14
+    CONTROL "OK", IDOK, "button", 0x50030001, 140, 6, 40, 14
+    CONTROL "Cancel", IDCANCEL, "button", 0x50030000, 140, 23, 40, 14
+    CONTROL "&Browse...", IDC_DK_BROWSE, "button", 0x50030000, 140, 44, 40, 14
+    CONTROL "&Help", IDC_HELP, "button", 0x50030000, 140, 61, 40, 14
+END
+
+DLG_PRNDISK2 DIALOG 64, 65, 186, 81
+STYLE 0x80C800C0
+CAPTION "Install Driver"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "", IDC_DK_PROMPT, "static", 0x50020080, 10, 5, 124, 24
+    CONTROL "", IDC_DK_PATH, "edit", 0x50810480, 10, 34, 124, 14
+    CONTROL "OK", IDOK, "button", 0x50030001, 140, 6, 40, 14
+    CONTROL "Cancel", IDCANCEL, "button", 0x50030000, 140, 23, 40, 14
+    CONTROL "&Browse...", IDC_DK_BROWSE, "button", 0x50030000, 140, 44, 40, 14
+    CONTROL "&Help", IDC_HELP, "button", 0x50030000, 140, 61, 40, 14
+END
+
+DLG_PRNAGAIN DIALOG 50, 38, 180, 66
+STYLE 0x80C000C0
+CAPTION "Install Printer"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "", IDC_AG_ICON, "static", 0x50000003, 8, 14, 18, 20
+    CONTROL "This printer is already connected to a port. Do you want to use the current port connection, or do you want to connect to a new port?", 1, "static", 0x50020080, 36, 8, 136, 32
+    CONTROL "&Current", IDC_AG_CURRENT, "button", 0x50030001, 36, 50, 38, 14
+    CONTROL "&New", IDC_AG_NEW, "button", 0x50030000, 76, 50, 38, 14
+    CONTROL "Cancel", IDCANCEL, "button", 0x50030000, 116, 50, 38, 14
+END
+
+DLG_PRNBROWSE DIALOG 46, 21, 158, 165
+STYLE 0x80C800C0
+CAPTION "Browse"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "", 0x500, "static", 0x50020000, 5, 5, 147, 30
+    CONTROL "&Directories:", -1, "static", 0x50000000, 5, 40, 92, 9
+    CONTROL "", 0x440, "static", 0x50000000, 5, 50, 120, 8
+    CONTROL "", 0x461, "listbox", 0x50A11153, 5, 62, 92, 64
+    CONTROL "Dri&ves:", -1, "static", 0x50000000, 5, 135, 92, 9
+    CONTROL "", 0x471, "combobox", 0x50210353, 5, 145, 92, 68
+    CONTROL "OK", IDOK, "button", 0x50030001, 104, 63, 50, 14
+    CONTROL "Cancel", IDCANCEL, "button", 0x50030000, 104, 81, 50, 14
+    CONTROL "&Help", IDC_HELP, "button", 0x50030000, 104, 121, 50, 14
+    CONTROL "", 0x480, "edit", 0x50000090, -100, -100, 10, 10
+    CONTROL "", 0x460, "listbox", 0x50800801, -100, -100, 10, 8
+    CONTROL "", 0x410, "button", 0x48000003, -100, -100, 10, 10
+    CONTROL "", 0x441, "static", 0x50020000, -100, -100, 10, 10
+    CONTROL "", 0x470, "combobox", 0x50200243, -100, -100, 10, 40
 END

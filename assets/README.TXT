@@ -194,9 +194,11 @@ is newer. Neither mode needs anything of Microsoft's.
                           removes and adds installable drivers, the
                           added ones from a disk with an OEMSETUP.INF
   SYSTEM\MAIN.CPL         Control Panel's applets: Color, Fonts, Ports,
-                          Mouse, Desktop, Keyboard, International,
-                          Date/Time and, with a network driver, Network;
-                          Printers is not w16's yet
+                          Mouse, Desktop, Keyboard, Printers,
+                          International, Date/Time and, with a network
+                          driver, Network
+  SYSTEM\SND.CPL          Control Panel's Sound applet: the sounds of
+                          system events (WIN.INI [sounds])
   SYSTEM\VGASYS.FON       System font
   SYSTEM\VGAFIX.FON       Fixedsys font
   SYSTEM\VGAOEM.FON       Terminal font

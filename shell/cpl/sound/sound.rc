@@ -1,0 +1,31 @@
+/* sound.rc - SND.CPL's resources: the layout from 3.1's window dumps, the
+   icon w16's own (tools/cplicons.py) */
+#include <windows.h>
+#include "sound.h"
+
+IDI_SOUND ICON "sound.ico"
+
+STRINGTABLE
+BEGIN
+    IDS_NAME,    "&Sound"
+    IDS_INFO,    "Assigns sounds to system events"
+    IDS_NONE,    "<none>"
+    IDS_NOPLAY,  "Cannot play %s. The file is not there, is not a sound, or the sound card cannot play it."
+END
+
+DLG_SOUND DIALOG 19, 20, 241, 105
+STYLE 0x80C801C0
+CAPTION "Sound"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "&Events:", IDC_SD_EVLABEL, "static", 0x50000000, 5, 4, 102, 10
+    CONTROL "", IDC_SD_EVENTS, "listbox", 0x50A11083, 5, 15, 102, 70
+    CONTROL "&Files:", IDC_SD_FLABEL, "static", 0x50000000, 115, 4, 75, 10
+    CONTROL "", IDC_SD_FILES, "listbox", 0x50A11083, 115, 15, 75, 70
+    CONTROL "OK", IDOK, "button", 0x50010001, 196, 6, 40, 14
+    CONTROL "Cancel", IDCANCEL, "button", 0x50010000, 196, 23, 40, 14
+    CONTROL "&Test", IDC_SD_TEST, "button", 0x50010000, 196, 40, 40, 14
+    CONTROL "&Help", HC_SOUND, "button", 0x50010000, 196, 57, 40, 14
+    CONTROL "E&nable System Sounds", IDC_SD_ENABLE, "button", 0x50010003, 5, 89, 102, 10
+    CONTROL "", IDC_SD_DIR, "static", 0x50000000, 115, 90, 75, 10
+END

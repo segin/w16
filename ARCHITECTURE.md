@@ -2323,6 +2323,23 @@ An outside audit of `shell/cpl` (docs/notes/cpl-audit2-triage.md, in git history
 
 Tests: `tests/cplscenarios.sh dropen dradd ...` (every `dr*` scenario; `CPL_WFW=1` for WfW 3.11); boot-test case `drvcpl` (20 of them with Control Panel's own `ct*`, three on WfW 3.11). What the screens still differ in is "w16" for "Windows" in the restart question.
 
+### 14.11 Printers (MAIN.CPL)
+
+`shell/cpl/main/printers.c` the dialog, Connect, Setup, Remove; `prnadd.c` Install. Observed on 3.1 by window dumps and runs (`tests/scripts/cpl/pr*.txt`) with two logging printer drivers of w16's own (`tests/drv/pct.c`: PCTA.DRV with the 3.x entries, PCTB.DRV with DeviceMode only); w16's is the same to the pixel in all of them, with the same WIN.INI, CONTROL.INI and driver calls, but for "w16 Disk 1" in the message about a missing CONTROL.INF.
+
+- **The list** is WIN.INI [PrinterPorts] (`name=driver,port,select,retry[,port,select,retry]...`), a line a port, "name on port". Closing the dialog, changed or not, writes [PrinterPorts] and [devices] anew in the list's order (a printer only [devices] had is gone) and [windows] device= last in its section (none without a default), and broadcasts WM_WININICHANGE "devices" and "windows". Use Print Manager writes spooler= at once.
+- **Default**: a double click or Set As Default Printer. Removing it leaves none; the first printer installed becomes it.
+- **Setup**: ExtDeviceMode(window, module, NULL, printer, port, NULL, NULL, DM_PROMPT | DM_UPDATE), or DeviceMode. **DevInstall**(window, printer, old port, new port) on Install (from NULL), Connect and Remove (to NULL). A driver that is not there brings a box; the change is made.
+- **Connect**: the keys of [ports]; an LPTn: or COMn: is a "Local Port" when OpenComm opens it, "... Not Present" else. Device Not Selected for LPT ports only, Transmission Retry for LPT and COM; both are rounded up to a multiple of 5 and refused below 0. Fast Printing off is [windows] DosPrint=yes. Settings is Ports' dialog. Network (gray without a network driver's connection dialog) calls WNetConnectionDialog; not tried with a network.
+- **Install**: CONTROL.INF [io.device] in its order (`<disk>:<driver>[,<disk>:<file>]...,"<printer>",...`), [io.dependent] `<driver>=<disk>:<file>,...`, the disks' names from SETUP.INF [disks]. The disk is asked for even when the driver is there, again and again until the file is. "Install Unlisted or Updated Printer" asks for a disk with an OEMSETUP.INF (A:\ each time) and lists its printers. A printer goes on the first of [ports] it is not on. One already installed: Current (only the files) or New (the next port). CONTROL.INI [installed] 3.1=yes as Install begins. **w16's own**: a file without a disk is one w16 comes with, used without a question when it is in the System directory.
+- **Messages** of CPlApplet for Print Manager and Setup: 64h the dialog without Use Print Manager (lParam1 = lParam2 = 1), or with both 0 the list open, "Continue" in place of Cancel and a line of advice; 65h the network printers' connections (a box without a network). `tests/apps/cpcall.c` calls them.
+
+### 14.12 Sound (SND.CPL)
+
+`shell/cpl/sound`: WIN.INI [sounds] (`key=file,description`) by description, the .WAV files of the selected event's directory with its directories and the drives, "<none>" first. A file chosen gives the event its full path in capitals; Enter or a double click goes into a directory or plays a file, Test plays it. Without a wave device the lists and Test are gray. OK writes the section anew in the list's order, whatever another program did to it meanwhile, and Beep= when Enable System Sounds changed. The same as 3.1's to the pixel (`tests/scripts/cpl/sd*.txt`). w16's WIN.INI has the seven standard events, without files.
+
+Network (14.2) was compared on Windows for Workgroups 3.11 with its network running, w16's MAIN.CPL in place of Microsoft's: the same entry, the network driver's dialog in the same place.
+
 ## 15. Applets
 
 ### 15.1 Notepad (`shell/notepad/`, probes NP1-NP9)

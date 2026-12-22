@@ -1,0 +1,17 @@
+;! build CPCALL.EXE CPCALL.EXE
+; another program's 07E8h: an applet by its name
+blinktime 65535
+run CONTROL.EXE
+wait 4000
+run C:\CPCALL.EXE RUN Keyboard
+wait 3000
+dump
+snap A0.BMP
+key 1B
+wait 1500
+run C:\CPCALL.EXE RUN Nosuch
+wait 2000
+dump
+snap A1.BMP
+key 1B
+wait 1000

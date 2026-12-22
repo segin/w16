@@ -240,7 +240,8 @@ BOOL FAR PASCAL __loadds SettingsProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
                with nothing changed; Cancel sends none */
             SendMessage(HWND_BROADCAST, WM_WININICHANGE, 0, (LPARAM)(LPSTR)s_ports);
             LoadString(g_hinst, IDS_CLOSE, t, sizeof t);
-            SetDlgItemText(ports_dlg, IDOK, t);
+            if (ports_dlg)
+                SetDlgItemText(ports_dlg, IDOK, t);
             EndDialog(dlg, IDOK);
             return TRUE;
         }
@@ -325,6 +326,14 @@ BOOL FAR PASCAL __loadds PortsProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
         break;
     }
     return FALSE;
+}
+
+/** @brief A port's Settings dialog, for Printers' Connect. @param port 0 COM1 */
+void port_settings(HWND parent, int port)
+{
+    ports_dlg = NULL;
+    cur_port = port;
+    cpl_dialog(parent, DLG_PORTSET, SettingsProc);
 }
 
 void ports_applet(HWND parent)

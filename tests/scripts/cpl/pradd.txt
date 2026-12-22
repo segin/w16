@@ -1,0 +1,40 @@
+;! nowfw
+;! w16 MAIN.CPL WINDOWS/SYSTEM/MAIN.CPL
+;! build PSCRIPT.DRV WINDOWS/SYSTEM/PSCRIPT.DRV
+;! ini WINDOWS/WIN.INI windows:device=W16PS,pscript,LPT1:
+;! ini WINDOWS/WIN.INI devices:W16PS=pscript,LPT1:
+;! ini WINDOWS/WIN.INI PrinterPorts:W16PS=pscript,LPT1:,15,45
+;! ini WINDOWS/WIN.INI devices:Second=pscript,FILE:
+;! ini WINDOWS/WIN.INI PrinterPorts:Second=pscript,FILE:,30,90
+; Set As Default, Use Print Manager off, Add, a listed printer's disk
+blinktime 65535
+run CONTROL.EXE PRINTERS
+wait 4000
+key 28
+wait 300
+snap A0.BMP
+alt e
+wait 800
+dump
+snap A1.BMP
+alt u
+wait 800
+dump
+snap A2.BMP
+alt a
+wait 1500
+char g
+wait 500
+snap A3.BMP
+alt i
+wait 2500
+dump
+snap A4.BMP
+key 1B
+wait 1500
+dump
+snap A5.BMP
+key 1B
+wait 1000
+key 1B
+wait 1000

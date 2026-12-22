@@ -1,0 +1,42 @@
+;! nowfw
+;! w16 MAIN.CPL WINDOWS/SYSTEM/MAIN.CPL
+;! build PSCRIPT.DRV WINDOWS/SYSTEM/PSCRIPT.DRV
+;! ini WINDOWS/WIN.INI windows:device=W16PS,pscript,LPT1:
+;! ini WINDOWS/WIN.INI devices:W16PS=pscript,LPT1:
+;! ini WINDOWS/WIN.INI PrinterPorts:W16PS=pscript,LPT1:,15,45
+;! ini WINDOWS/WIN.INI devices:Second=pscript,FILE:
+;! ini WINDOWS/WIN.INI PrinterPorts:Second=pscript,FILE:,30,90
+; Printers with two: Connect and its ports, Setup, Remove refused
+blinktime 65535
+run CONTROL.EXE PRINTERS
+wait 4000
+dump
+focus
+snap A0.BMP
+alt c
+wait 2000
+dump
+focus
+snap A1.BMP
+alt s
+wait 1500
+dump
+snap A2.BMP
+key 1B
+wait 800
+key 1B
+wait 800
+alt s
+wait 3000
+dump
+snap A3.BMP
+key 1B
+wait 1500
+alt r
+wait 1500
+dump
+snap A4.BMP
+key 1B
+wait 1000
+key 1B
+wait 1000

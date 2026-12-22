@@ -1,0 +1,29 @@
+;! nowfw
+;! w16 MAIN.CPL WINDOWS/SYSTEM/MAIN.CPL
+;! build PCTA.DRV WINDOWS/SYSTEM/PCTA.DRV
+;! ini WINDOWS/WIN.INI windows:device=Multi,pcta,COM1:
+;! ini WINDOWS/WIN.INI devices:Multi=pcta,LPT1:,COM1:
+;! ini WINDOWS/WIN.INI PrinterPorts:Multi=pcta,LPT1:,15,45,COM1:,20,50
+;! ini WINDOWS/WIN.INI devices:Nowhere=pcta,None
+;! ini WINDOWS/WIN.INI PrinterPorts:Nowhere=pcta,None,15,45
+;! ini WINDOWS/WIN.INI devices:OnlyDev=pcta,LPT3:
+; a printer on None connected
+blinktime 65535
+run CONTROL.EXE PRINTERS
+wait 4000
+key 23
+wait 200
+alt c
+wait 1200
+dump
+snap A0.BMP
+key 24
+wait 100
+key 0D
+wait 1000
+dump
+snap A1.BMP
+key 1B
+wait 1000
+key 1B
+wait 1000

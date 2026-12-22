@@ -1,0 +1,32 @@
+;! w16 SND.CPL WINDOWS/SYSTEM/SND.CPL
+;! ini WINDOWS/WIN.INI sounds:SystemDefault=ding.wav,Default Beep
+;! ini WINDOWS/WIN.INI sounds:SystemStart=c:\oem\my.wav,Windows Start
+;! ini WINDOWS/WIN.INI sounds:Bare=nothing.wav
+;! ini WINDOWS/WIN.INI sounds:Mine=ding.wav,A Sound of Mine
+;! ini WINDOWS/WIN.INI sounds:NoFile=,An Empty One
+;! ref WINDOWS/DING.WAV OEM/MY.WAV
+;! ini WINDOWS/SYSTEM.INI drivers:wave=sb16.drv
+;! build SB16.DRV WINDOWS/SYSTEM/SB16.DRV
+; [sounds] of other kinds: no description, no file, a path
+blinktime 65535
+run CONTROL.EXE SOUND
+wait 4000
+dump
+snap A0.BMP
+key 28
+wait 300
+dump
+snap A1.BMP
+key 23
+wait 500
+dump
+snap A2.BMP
+alt f
+key 28
+wait 200
+dump
+snap A3.BMP
+clickid 1
+wait 1500
+key 1B
+wait 1000
