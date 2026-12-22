@@ -1,0 +1,97 @@
+/*
+ * printman.rc - w16 Print Manager's resources: the menus as Windows 3.1's
+ * (SNAP's dumpmenu: names, order, separators, IDs), the texts as its window
+ * and boxes show them, w16's own for what was not seen (the troubles after
+ * "offline", the network's); the icon is w16's (tools/printmanicon.py).
+ */
+#include <windows.h>
+#include "printman.h"
+
+IDI_PRINTMAN ICON "printman.ico"
+
+IDM_MENU MENU
+BEGIN
+    POPUP "&View"
+    BEGIN
+        MENUITEM "&Time/Date Sent", IDM_TIME
+        MENUITEM "&Print File Size", IDM_SIZE
+        MENUITEM SEPARATOR
+        MENUITEM "&Refresh\tF5", IDM_REFRESH
+        MENUITEM SEPARATOR
+        MENUITEM "&Selected Net Queue...", IDM_NETQUEUE
+        MENUITEM "&Other Net Queue...", IDM_OTHERQUEUE
+        MENUITEM SEPARATOR
+        MENUITEM "E&xit", IDM_EXIT
+    END
+    POPUP "&Options"
+    BEGIN
+        MENUITEM "&Low Priority", IDM_LOW
+        MENUITEM "&Medium Priority", IDM_MEDIUM
+        MENUITEM "&High Priority", IDM_HIGH
+        MENUITEM SEPARATOR
+        MENUITEM "&Alert Always", IDM_ALWAYS
+        MENUITEM "&Flash if Inactive", IDM_FLASH
+        MENUITEM "&Ignore if Inactive", IDM_IGNORE
+        MENUITEM SEPARATOR
+        MENUITEM "&Network Settings...", IDM_NETSETTINGS
+        MENUITEM "Network &Connections...", IDM_CONNECT
+        MENUITEM SEPARATOR
+        MENUITEM "&Printer Setup...", IDM_SETUP
+    END
+    POPUP "&Help"
+    BEGIN
+        MENUITEM "&Contents", IDM_CONTENTS
+        MENUITEM "&Search for Help On...", IDM_SEARCH
+        MENUITEM "&How to Use Help", IDM_USEHELP
+        MENUITEM SEPARATOR
+        MENUITEM "&About Print Manager...", IDM_ABOUT
+    END
+END
+
+IDA_ACCEL ACCELERATORS
+BEGIN
+    "P", IDC_PAUSE, VIRTKEY, ALT
+    "R", IDC_RESUME, VIRTKEY, ALT
+    "D", IDC_DELETE, VIRTKEY, ALT
+    VK_F5, IDM_REFRESH, VIRTKEY
+    VK_F1, IDM_CONTENTS, VIRTKEY
+END
+
+IDD_NETOPTIONS DIALOG 20, 20, 176, 56
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Network Settings"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "&Update Network Display", IDC_NETUPDATE, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 8, 10, 110, 10
+    CONTROL "&Print Net Jobs Direct", IDC_NETDIRECT, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 8, 26, 110, 10
+    DEFPUSHBUTTON "OK", IDOK, 126, 6, 42, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 126, 24, 42, 14
+END
+
+STRINGTABLE
+BEGIN
+    IDS_TITLE,       "Print Manager"
+    IDS_DISABLED,    "Print Manager has been disabled.\n\nChoose the Printers option in Control Panel to re-enable the Print Manager."
+    IDS_CLOSING,     "Closing Print Manager will cancel all pending print jobs."
+    IDS_QUITDOC,     "Do you want to quit printing the document %1?"
+    IDS_OFFLINE,     "The printer on %1 is offline or not selected. Make sure the printer is online or selected, and then resume the print queue."
+    IDS_NOPAPER,     "The printer on %1 is out of paper or its cable is not connected. Put this right, and then resume the print queue."
+    IDS_TIMEOUT,     "The printer on %1 takes no more data. Make sure it is ready and its Transmission Retry time is long enough, and then resume the print queue."
+    IDS_NOPORT,      "Cannot print to %1. Another program may be using it, or there is no such port or directory."
+    IDS_NOWRITE,     "Cannot write to %1. The disk may be full."
+    IDS_NOSPOOLFILE, "A page of the document waiting for %1 cannot be read: its temporary file is missing."
+    IDS_NOMAINCPL,   "Cannot open Control Panel's Printers (MAIN.CPL)."
+    IDS_NETNONE,     "The network has nothing to show for this queue."
+    20,              "Idle"
+    21,              "Printing"
+    22,              "Paused"
+    23,              "Waiting for Alert Response"
+    24,              "STALLED"
+    IDS_HEADER,      "%1 on %2 [%3]"
+    IDS_PRINTERIS,   "The %1 on %2 (Local) is %3"
+    IDS_CURRENT,     "%1 current on local %3 (%2)"
+    IDS_WAITING,     "%1 waiting on local %3 (%2)"
+    40,              "&Pause"
+    41,              "&Resume"
+    42,              "&Delete"
+END

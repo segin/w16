@@ -63,12 +63,32 @@ void mem_set(void __far *d, BYTE v, WORD n)
 
 /* ---- the output ---- */
 
-/** @brief Writes the buffered output into the job. */
+/**
+ * @brief Writes the buffered output into the job. The spooler takes it only
+ * within a page of its own (StartSpoolPage), begun when there is none.
+ */
 void out_flush(LPPDEV p)
 {
-    if (p->nbuf && p->job > 0 && !p->aborted && WriteSpool(p->job, p->buf, p->nbuf) < 0)
-        p->aborted = 1;
+    if (p->nbuf && p->job > 0 && !p->aborted) {
+        if (!p->spage) {
+            if (StartSpoolPage(p->job) < 0)
+                p->aborted = 1;
+            else
+                p->spage = 1;
+        }
+        if (!p->aborted && WriteSpool(p->job, p->buf, p->nbuf) < 0)
+            p->aborted = 1;
+    }
     p->nbuf = 0;
+}
+
+/** @brief Ends the spooler's page: Print Manager gets it. */
+static void out_page(LPPDEV p)
+{
+    out_flush(p);
+    if (p->spage && !p->aborted && EndSpoolPage(p->job) < 0)
+        p->aborted = 1;
+    p->spage = 0;
 }
 
 /** @brief Appends a byte to the output. */
@@ -198,7 +218,6 @@ BOOL page_need(LPPDEV p)
     if (p->pdType != PDEV_TYPE || !p->indoc || p->aborted || !p->page)
         return FALSE;
     if (!p->inpage) {
-        StartSpoolPage(p->job);
         drv_clear(p);
         p->inpage = 1;
     }
@@ -211,8 +230,7 @@ static void page_end(LPPDEV p)
     short i;
     for (i = 0; i < p->dm.dmCopies && !p->aborted; i++)
         drv_print(p);
-    out_flush(p);
-    EndSpoolPage(p->job);
+    out_page(p);
     p->inpage = 0;
 }
 
@@ -225,7 +243,7 @@ static void job_end(LPPDEV p, BOOL abort)
         if (p->inpage)
             page_end(p);
         drv_doc(p, FALSE);
-        out_flush(p);
+        out_page(p);
     }
     p->nbuf = 0;
     if (p->job > 0) {
@@ -260,7 +278,7 @@ static short start_doc(LPPDEV p, LPCSTR title)
     }
     p->job = j;
     p->indoc = 1;
-    p->aborted = p->inpage = p->band = 0;
+    p->aborted = p->inpage = p->band = p->spage = 0;
     p->nbuf = 0;
     drv_doc(p, TRUE);
     return 1;

@@ -1,0 +1,43 @@
+; PM3: the options and what WIN.INI gets; the window moved
+; ini: windows:device=W16PS,pscript,C:\OUT1.PRN
+; ini: devices:W16PS=pscript,C:\OUT1.PRN
+; ini: devices:Second=pscript,C:\OUT2.PRN
+; ini: PrinterPorts:W16PS=pscript,C:\OUT1.PRN,15,45
+; ini: PrinterPorts:Second=pscript,C:\OUT2.PRN,30,90
+; ini: ports:C:\OUT1.PRN=
+; ini: ports:C:\OUT2.PRN=
+; put: build/dos/PSCRIPT.DRV=WINDOWS/SYSTEM/PSCRIPT.DRV
+; put: build/dos/PRJ.EXE=PRJ.EXE
+; get: CMP.LOG
+; get: OUT1.PRN
+; get: OUT2.PRN
+run PRINTMAN.EXE
+wait 2500
+cmd 12
+cmd 100
+cmd 51
+wait 500
+alt o
+wait 500
+snap C:\C1.BMP
+key 1B
+key 1B
+alt v
+wait 500
+snap C:\C2.BMP
+key 1B
+key 1B
+movewin 40 30 400 240
+wait 500
+snap C:\C3.BMP
+dump
+close
+wait 1500
+run PRINTMAN.EXE
+wait 2500
+dump
+snap C:\C4.BMP
+cmd 10
+cmd 102
+close
+wait 1500

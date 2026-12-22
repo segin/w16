@@ -22,7 +22,9 @@
 # have, is the seventh item, "VM Task Manager" (the user's decision,
 # 2026-11-23; it was the last of Accessories before). The Clipboard
 # Viewer (CLIPBRD.EXE, its own icon), in 3.1's Setup's Main group, is the
-# eighth, last so that the items before keep their places. Commands
+# eighth, and Print Manager (PRINTMAN.EXE, its own icon; ARCHITECTURE.md
+# 15.18), there the third, the ninth: last so that the items before keep
+# their places. Commands
 # and icon files are bare names, found in the w16 directory (or on the
 # PATH), as Setup writes them.
 file MAIN.GRP
@@ -38,3 +40,4 @@ item Registry Editor | REGEDIT.EXE | REGEDIT.EXE
 item PIF Editor | PIFEDIT.EXE | PIFEDIT.EXE
 item VM Task Manager | VMTASK.EXE | VMTASK.EXE
 item Clipboard Viewer | CLIPBRD.EXE | CLIPBRD.EXE
+item Print Manager | PRINTMAN.EXE | PRINTMAN.EXE

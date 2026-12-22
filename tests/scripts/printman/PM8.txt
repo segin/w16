@@ -1,0 +1,43 @@
+; PM8: trouble with another program in front: Flash if Inactive
+; ini: windows:device=W16PS,pscript,C:\OUT1.PRN
+; ini: devices:W16PS=pscript,C:\OUT1.PRN
+; ini: devices:Second=pscript,C:\OUT2.PRN
+; ini: PrinterPorts:W16PS=pscript,C:\OUT1.PRN,15,45
+; ini: PrinterPorts:Second=pscript,C:\OUT2.PRN,30,90
+; ini: ports:C:\OUT1.PRN=
+; ini: ports:C:\OUT2.PRN=
+; put: build/dos/PSCRIPT.DRV=WINDOWS/SYSTEM/PSCRIPT.DRV
+; put: build/dos/PRJ.EXE=PRJ.EXE
+; get: CMP.LOG
+; get: OUT1.PRN
+; get: OUT2.PRN
+; ini: devices:Beta=pscript,LPT1:
+; ini: PrinterPorts:Beta=pscript,LPT1:,3,5
+; ini: ports:LPT1:=
+; ini: devices:Ser=pscript,COM1:
+; ini: PrinterPorts:Ser=pscript,COM1:,3,5
+; ini: ports:COM1:=9600,n,8,1
+; ini: devices:Bad=pscript,C:\NODIR\X.PRN
+; ini: PrinterPorts:Bad=pscript,C:\NODIR\X.PRN,3,5
+; ini: ports:C:\NODIR\X.PRN=
+run PRINTMAN.EXE
+wait 1500
+place PrintManager 0 0 600 230
+run CLOCK.EXE
+wait 1000
+place Clock 100 250 200 200
+wait 500
+run C:\PRJ.EXE LPT1: Lpt_Job 20
+wait 8000
+dump
+snap C:\P1.BMP
+wait 700
+snap C:\P2.BMP
+run PRINTMAN.EXE
+wait 1500
+dump
+snap C:\P3.BMP
+key 1B
+wait 1000
+dump
+snap C:\P4.BMP

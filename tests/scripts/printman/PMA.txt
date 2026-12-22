@@ -1,0 +1,69 @@
+; PMA: the keys Home, End, Page Up and Down from everywhere; scrolling
+; ini: windows:device=W16PS,pscript,C:\OUT1.PRN
+; ini: devices:W16PS=pscript,C:\OUT1.PRN
+; ini: devices:Second=pscript,C:\OUT2.PRN
+; ini: PrinterPorts:W16PS=pscript,C:\OUT1.PRN,15,45
+; ini: PrinterPorts:Second=pscript,C:\OUT2.PRN,30,90
+; ini: ports:C:\OUT1.PRN=
+; ini: ports:C:\OUT2.PRN=
+; put: build/dos/PSCRIPT.DRV=WINDOWS/SYSTEM/PSCRIPT.DRV
+; put: build/dos/PRJ.EXE=PRJ.EXE
+; get: CMP.LOG
+; get: OUT1.PRN
+; get: OUT2.PRN
+run PRINTMAN.EXE
+wait 1500
+place PrintManager 0 0 636 170
+cmd 2
+wait 500
+run C:\PRJ.EXE C:\OUT1.PRN First_Job 20
+wait 1500
+run C:\PRJ.EXE C:\OUT1.PRN Second_Job 40
+wait 1500
+run C:\PRJ.EXE C:\OUT1.PRN Third_Job_with_a_rather_long_name 1
+wait 1500
+run C:\PRJ.EXE C:\OUT1.PRN Other_Job 4
+wait 1500
+key 23
+wait 200
+dump
+snap C:\V1.BMP
+key 24
+wait 200
+dump
+key 28
+key 28
+key 28
+key 28
+key 28
+wait 200
+dump
+snap C:\V2.BMP
+key 24
+wait 200
+dump
+key 23
+wait 200
+dump
+key 26
+wait 200
+dump
+key 21
+wait 200
+dump
+snap C:\V3.BMP
+key 22
+wait 200
+dump
+snap C:\V4.BMP
+send 115 1 0
+wait 200
+snap C:\V5.BMP
+info
+send 115 3 0
+wait 200
+snap C:\V6.BMP
+key 28
+wait 200
+dump
+snap C:\V7.BMP

@@ -1,0 +1,17 @@
+# wlink directives for PRJ.EXE (output and objects come from the Makefile);
+# the spooler's functions by ordinal
+format windows
+option quiet
+option start=start
+option stack=8k
+option heapsize=1k
+library windows.lib
+import OPENJOB GDI.240
+import WRITESPOOL GDI.241
+import WRITEDIALOG GDI.242
+import CLOSEJOB GDI.243
+import DELETEJOB GDI.244
+import GETSPOOLJOB GDI.245
+import STARTSPOOLPAGE GDI.246
+import ENDSPOOLPAGE GDI.247
+import SPOOLFILE GDI.254

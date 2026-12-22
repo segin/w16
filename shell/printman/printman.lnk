@@ -1,0 +1,11 @@
+# wlink directives for PRINTMAN.EXE (objects and output come from the
+# Makefile); GDI's GetSpoolJob by ordinal
+format windows
+option quiet
+option start=start
+option stack=8k
+option heapsize=4k
+option description 'w16 Print Manager'
+library windows.lib
+library shell.lib
+import GETSPOOLJOB GDI.245

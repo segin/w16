@@ -224,10 +224,8 @@ BOOL page_need(LPPDEV p)
 {
     if (!p->indoc || p->aborted)
         return FALSE;
-    if (!p->inpage) {
-        StartSpoolPage(p->job);
+    if (!p->inpage)
         page_start(p);
-    }
     return TRUE;
 }
 
@@ -241,11 +239,10 @@ static void job_end(LPPDEV p, BOOL abort)
     if (!p->indoc)
         return;
     if (!abort) {
-        if (p->inpage) {
+        if (p->inpage)
             page_end(p);
-            EndSpoolPage(p->job);
-        }
         doc_end(p);
+        out_page(p);
     }
     p->nbuf = 0;
     if (p->job > 0) {
@@ -255,6 +252,7 @@ static void job_end(LPPDEV p, BOOL abort)
             CloseJob(p->job);
     }
     p->job = 0;
+    p->spage = 0;
     p->indoc = p->inpage = 0;
 }
 
@@ -292,6 +290,7 @@ WORD EXPORT Control(LPVOID dev, WORD fn, LPVOID in, LPVOID out)
         if (j <= 0)
             return (WORD)(j ? j : SP_ERROR);
         p->job = j;
+        p->spage = 0;
         p->indoc = 1;
         p->aborted = 0;
         p->page = 0;
@@ -304,8 +303,7 @@ WORD EXPORT Control(LPVOID dev, WORD fn, LPVOID in, LPVOID out)
             return (WORD)SP_ERROR;
         page_need(p);                   /* (an empty page is a page) */
         page_end(p);
-        out_flush(p);
-        EndSpoolPage(p->job);
+        out_page(p);
         if (p->aborted) {
             job_end(p, TRUE);
             return (WORD)-2;            /* SP_APPABORT */

@@ -125,6 +125,10 @@ shell/ver/              =build/dos/VER.DLL ver
 shell/cards/            cards klondike
 tools/mkcards.py        cards klondike
 shell/klondike/         klondike
+shell/printman/         printman
+tools/printmanicon.py   printman w16groups
+gdi/spool.c             printman
+tests/apps/pmx*         -       # (an observation tool: ARCHITECTURE.md 11.15)
 shell/reversi/          reversi
 tests/reversitest.c     reversi
 tools/reversiicon.py    reversi w16groups

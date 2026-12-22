@@ -87,7 +87,7 @@ typedef struct {
     char output[80];                    /**< the port or file */
     WORD hdc;                           /**< the DC (SETABORTPROC gives it) */
     short job;                          /**< the spool job, or 0 */
-    BYTE indoc, inpage, aborted;
+    BYTE indoc, inpage, aborted, spage;  /* (spage: a spooler's page is open) */
     short page;                         /**< pages begun */
     char title[64];                     /**< the document's (STARTDOC) */
     BYTE band;                          /**< NEXTBAND: the page's band given */
@@ -177,6 +177,7 @@ void out_str(LPPDEV p, LPCSTR s);
 void out_int(LPPDEV p, long v);
 void out_hex(LPPDEV p, BYTE b);
 void out_flush(LPPDEV p);
+void out_page(LPPDEV p);
 void out_pstr(LPPDEV p, LPCSTR s, int n);
 void out_color(LPPDEV p, DWORD rgb);
 void out_clip(LPPDEV p, LPRECT r);

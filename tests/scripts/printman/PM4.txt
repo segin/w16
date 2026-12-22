@@ -1,0 +1,34 @@
+; PM4: closed with jobs waiting
+; ini: windows:device=W16PS,pscript,C:\OUT1.PRN
+; ini: devices:W16PS=pscript,C:\OUT1.PRN
+; ini: devices:Second=pscript,C:\OUT2.PRN
+; ini: PrinterPorts:W16PS=pscript,C:\OUT1.PRN,15,45
+; ini: PrinterPorts:Second=pscript,C:\OUT2.PRN,30,90
+; ini: ports:C:\OUT1.PRN=
+; ini: ports:C:\OUT2.PRN=
+; put: build/dos/PSCRIPT.DRV=WINDOWS/SYSTEM/PSCRIPT.DRV
+; put: build/dos/PRJ.EXE=PRJ.EXE
+; get: CMP.LOG
+; get: OUT1.PRN
+; get: OUT2.PRN
+run PRINTMAN.EXE
+wait 2500
+cmd 2
+wait 500
+run C:\PRJ.EXE C:\OUT1.PRN First_Job 20
+wait 2000
+close
+wait 1500
+dump
+snap C:\D1.BMP
+key 1B
+wait 1000
+dump
+close
+wait 1500
+key 0D
+wait 1500
+dump
+run C:\PRJ.EXE C:\OUT2.PRN Later_Job 2
+wait 3000
+dump

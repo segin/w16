@@ -26,15 +26,38 @@
 
 /**
  * @brief Writes the buffered output into the job (or drops it without one).
+ *
+ * The spooler takes output only within a page (StartSpoolPage), so what
+ * comes before the first page and after the last goes into a spooler's page
+ * as well: the first's, and one of its own.
+ *
  * @param p the device
  */
 void out_flush(LPPDEV p)
 {
     if (p->nbuf && p->job > 0 && !p->aborted) {
-        if (WriteSpool(p->job, p->buf, p->nbuf) < 0)
+        if (!p->spage) {
+            if (StartSpoolPage(p->job) < 0)
+                p->aborted = 1;
+            else
+                p->spage = 1;
+        }
+        if (!p->aborted && WriteSpool(p->job, p->buf, p->nbuf) < 0)
             p->aborted = 1;
     }
     p->nbuf = 0;
+}
+
+/**
+ * @brief Ends the spooler's page: Print Manager gets it.
+ * @param p the device
+ */
+void out_page(LPPDEV p)
+{
+    out_flush(p);
+    if (p->spage && !p->aborted && EndSpoolPage(p->job) < 0)
+        p->aborted = 1;
+    p->spage = 0;
 }
 
 /**

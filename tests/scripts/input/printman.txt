@@ -1,0 +1,69 @@
+; Print Manager with real input (tests/inputrun.sh; boot-test case
+; printman): SNAP (tests/scripts/printman/keysetup.txt, from WIN.INI's
+; run=) has started it with four jobs in a paused queue. The arrows, a job
+; moved with Ctrl+Up and with the mouse, Delete by Alt+D and its question,
+; Pause and Resume by Alt+P and Alt+R
+settle 30 4
+shot 01-start
+key Down Down Down
+settle 3 1
+shot 02-third
+keydown ctrl
+key Up
+settle 3 1
+shot 03-moving
+keyup ctrl
+settle 3 1
+shot 04-moved
+key alt+d
+settle 5 1
+shot 05-ask
+key Escape
+settle 3 1
+shot 06-kept
+key alt+d
+settle 5 1
+key Return
+settle 5 1
+shot 07-deleted
+key Home
+settle 3 1
+shot 08-home
+key End
+settle 3 1
+shot 09-end
+click 1
+sleep 1
+home
+move 60 60
+move 60 53
+settle 3 1
+shot 10-pointer
+click 1
+settle 3 1
+shot 11-clicked
+down 1
+sleep 0.5
+move 0 8
+sleep 0.5
+move 0 10
+settle 3 1
+shot 12-dragging
+up 1
+settle 3 1
+shot 13-dropped
+key Up Up Up Up
+settle 3 1
+shot 14-top
+key alt+r
+settle 8 3
+shot 15-resumed
+key alt+p
+settle 3 1
+shot 16-paused
+key Tab
+settle 3 1
+shot 17-tab
+key F1
+settle 5 2
+shot 18-help

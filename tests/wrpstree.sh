@@ -2,7 +2,8 @@
 # w16's Write prints Windows 3.1's README.WRI with w16's PostScript
 # driver (drivers/pscript), on w16's install tree alone (tests/dropin.sh
 # -T): WIN.INI's printer is "PostScript Printer" (PSCRIPT) on the file
-# C:\README.PS, Print Manager off; SNAP.EXE as the shell runs
+# C:\README.PS, Print Manager off (WRPS_SPOOLER=yes: on, the same
+# PostScript through w16's Print Manager); SNAP.EXE as the shell runs
 # tests/scripts/write/tree/psprint.txt. The PostScript comes back as
 # OUTDIR/README.PS, the screens as OUTDIR/P*.png, SNAP's log as tk.log;
 # with ps2pdf on the host, OUTDIR/README.pdf as well.
@@ -19,7 +20,7 @@ set -- -f "$root/build/dos/SNAP.EXE=SNAP.EXE" -f "$out/SNAP.TXT=SNAP.TXT" \
 DROPIN_TREEDIR=WINDOWS "$root/tests/dropin.sh" -T "$root/build/w16" -t ${WRPS_TIME:-7300} \
     -o "$out/work" -i 'boot:shell=C:\SNAP.EXE' -i 'WIN.INI:windows:CursorBlinkRate=65000' \
     -i 'WIN.INI:windows:device=PostScript Printer,PSCRIPT,C:\README.PS' \
-    -i 'WIN.INI:windows:Spooler=no' \
+    -i "WIN.INI:windows:Spooler=${WRPS_SPOOLER:-no}" \
     -i 'WIN.INI:devices:PostScript Printer=PSCRIPT,C:\README.PS' \
     -i 'WIN.INI:PrinterPorts:PostScript Printer=PSCRIPT,C:\README.PS,15,45' \
     -i 'w16:watchdog=0' "$@" > "$out/dropin.txt" 2>&1 || true

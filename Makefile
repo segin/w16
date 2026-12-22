@@ -1233,6 +1233,22 @@ $(DOS)/CPCALL.EXE: $(B)/shell/start.o $(B)/tests/cpcall.o tests/apps/app.lnk
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/cpcall.map file { $(B)/shell/start.o $(B)/tests/cpcall.o }
+# PRJ.EXE: print jobs through the spooler's functions; PMX.EXE: stands in
+# for PRINTMAN.EXE and records what GDI tells it (tests/printmancmp.sh)
+$(B)/tests/prj.o $(B)/tests/pmx.o: $(B)/tests/%.o: tests/apps/%.c
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -fo=$@ $<
+dos: $(DOS)/PRJ.EXE $(DOS)/PMX.EXE
+$(DOS)/PRJ.EXE: $(B)/shell/start.o $(B)/tests/prj.o tests/apps/prj.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/prj.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/prj.map file { $(B)/shell/start.o $(B)/tests/prj.o }
+	python3 tools/nemark.py $@ 3.10
+$(DOS)/PMX.EXE: $(B)/shell/start.o $(B)/tests/pmx.o tests/apps/pmx.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/pmx.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/pmx.map file { $(B)/shell/start.o $(B)/tests/pmx.o }
+	python3 tools/nemark.py $@ 3.10
 
 # SNAP2.EXE: SNAP for Windows 2.x (marked 2.0)
 $(B)/tests/snap2.o: tests/apps/snap.c tests/apps/snap.h
@@ -2070,6 +2086,26 @@ $(DOS)/CLOCK.EXE: $(SHELL_CK) $(B)/shell/clock/clock.res shell/clock/clock.lnk t
 	$(WLINK) @shell/clock/clock.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/shell/clock/clock.map \
 	    option resource=$(B)/shell/clock/clock.res file { $(SHELL_CK) }
+	python3 tools/nemark.py $@ 3.10
+
+# ---- shell: PRINTMAN.EXE (shell/printman; ARCHITECTURE.md 15.18): Print
+# Manager ----
+PRINTMAN_OBJ := $(B)/shell/start.o $(B)/shell/printman/main.o $(B)/shell/printman/queue.o \
+                $(B)/shell/printman/port.o $(B)/gdi/i4.o
+shell: $(DOS)/PRINTMAN.EXE
+$(B)/shell/printman/printman.ico: tools/printmanicon.py tools/mkicons.py
+	@mkdir -p $(@D)
+	python3 tools/printmanicon.py $@
+$(B)/shell/printman/%.o: shell/printman/%.c shell/printman/printman.h
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -fo=$@ $<
+$(B)/shell/printman/printman.res: shell/printman/printman.rc shell/printman/printman.h $(B)/shell/printman/printman.ico
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/printman -i=$(B)/shell/printman -fo=$@ $<
+$(DOS)/PRINTMAN.EXE: $(PRINTMAN_OBJ) $(B)/shell/printman/printman.res shell/printman/printman.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @shell/printman/printman.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/shell/printman/printman.map \
+	    option resource=$(B)/shell/printman/printman.res file { $(PRINTMAN_OBJ) }
 	python3 tools/nemark.py $@ 3.10
 
 # ---- shell: KLONDIKE.EXE (shell/klondike; ARCHITECTURE.md 15.15): w16's
@@ -2973,6 +3009,10 @@ install-tree: $(W16)/REVERSI.EXE
 $(W16)/REVERSI.EXE: $(DOS)/REVERSI.EXE
 	@mkdir -p $(@D)
 	cp $< $@
+install-tree: $(W16)/PRINTMAN.EXE
+$(W16)/PRINTMAN.EXE: $(DOS)/PRINTMAN.EXE
+	@mkdir -p $(@D)
+	cp $< $@
 install-tree: $(W16)/KLONDIKE.EXE
 $(W16)/KLONDIKE.EXE: $(DOS)/KLONDIKE.EXE
 	@mkdir -p $(@D)
@@ -3139,7 +3179,8 @@ $(GRPS:%=$(W16)/%.GRP): $(W16)/%: assets/progman/%
 	cp $< $@
 GRP_ICONS := $(DOS)/PROGMAN.EXE $(DOS)/CONTROL.EXE $(DOS)/NOTEPAD.EXE $(DOS)/CARDFILE.EXE $(DOS)/CALC.EXE $(DOS)/CLOCK.EXE \
              $(DOS)/WRITE.EXE $(DOS)/WINFILE.EXE $(DOS)/REGEDIT.EXE $(DOS)/PIFEDIT.EXE $(DOS)/VMTASK.EXE \
-             $(DOS)/CLIPBRD.EXE $(DOS)/KLONDIKE.EXE $(DOS)/REVERSI.EXE $(DOS)/CHARMAP.EXE
+             $(DOS)/CLIPBRD.EXE $(DOS)/KLONDIKE.EXE $(DOS)/REVERSI.EXE $(DOS)/CHARMAP.EXE \
+             $(DOS)/PRINTMAN.EXE
 groups: $(GRP_ICONS)
 	for g in $(GRPS); do python3 tools/mkgrp.py -d $(DOS) assets/progman/$$g.txt assets/progman/$$g.GRP || exit 1; done
 grpcheck: $(GRP_ICONS)

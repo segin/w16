@@ -1,0 +1,10 @@
+# wlink directives for PMX.EXE (output and objects come from the Makefile);
+# the spooler's functions by ordinal
+format windows
+option quiet
+option start=start
+option stack=8k
+option heapsize=1k
+library windows.lib
+import GETSPOOLJOB GDI.245
+import QUERYJOB GDI.248

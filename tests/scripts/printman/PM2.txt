@@ -1,0 +1,73 @@
+; PM2: a paused queue, jobs in it, one deleted, one moved; resumed
+; ini: windows:device=W16PS,pscript,C:\OUT1.PRN
+; ini: devices:W16PS=pscript,C:\OUT1.PRN
+; ini: devices:Second=pscript,C:\OUT2.PRN
+; ini: PrinterPorts:W16PS=pscript,C:\OUT1.PRN,15,45
+; ini: PrinterPorts:Second=pscript,C:\OUT2.PRN,30,90
+; ini: ports:C:\OUT1.PRN=
+; ini: ports:C:\OUT2.PRN=
+; put: build/dos/PSCRIPT.DRV=WINDOWS/SYSTEM/PSCRIPT.DRV
+; put: build/dos/PRJ.EXE=PRJ.EXE
+; get: CMP.LOG
+; get: OUT1.PRN
+; get: OUT2.PRN
+run PRINTMAN.EXE
+wait 2500
+cmd 2
+wait 500
+dump
+snap C:\B1.BMP
+settime 10:20:30.00
+setdate 03/04/1993
+run C:\PRJ.EXE C:\OUT1.PRN First_Job 20
+wait 1500
+run C:\PRJ.EXE C:\OUT1.PRN Second_Job 40
+wait 1500
+run C:\PRJ.EXE C:\OUT1.PRN Third_Job_with_a_rather_long_name 1
+wait 1500
+run C:\PRJ.EXE C:\OUT2.PRN Other_Job 4
+wait 1500
+wait 500
+dump
+snap C:\B2.BMP
+key 28
+wait 300
+dump
+snap C:\B3.BMP
+key 28
+wait 300
+dump
+snap C:\B4.BMP
+ckey c 26
+wait 500
+snap C:\B5.BMP
+dump
+key 28
+key 28
+wait 300
+cmd 4
+wait 1000
+dump
+snap C:\B6.BMP
+key 0D
+wait 1000
+dump
+snap C:\B7.BMP
+cmd 51
+wait 500
+snap C:\B8.BMP
+cmd 52
+wait 500
+snap C:\B9.BMP
+cmd 51
+cmd 52
+wait 500
+key 24
+wait 300
+dump
+cmd 3
+wait 6000
+dump
+snap C:\BA.BMP
+close
+wait 1000

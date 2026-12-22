@@ -1,0 +1,14 @@
+; keysetup: SNAP's part of tests/scripts/input/printman.txt: Print Manager
+; with four jobs in a paused queue
+run PRINTMAN.EXE
+wait 2500
+cmd 2
+wait 500
+run C:\PRJ.EXE C:\OUT1.PRN Job_One 4
+wait 1000
+run C:\PRJ.EXE C:\OUT1.PRN Job_Two 3
+wait 1000
+run C:\PRJ.EXE C:\OUT1.PRN Job_Three 2
+wait 1000
+run C:\PRJ.EXE C:\OUT1.PRN Job_Four 1
+wait 1000

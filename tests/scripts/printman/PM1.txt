@@ -1,0 +1,54 @@
+; PM1: Print Manager alone: the window, its menus, the selection
+; ini: windows:device=W16PS,pscript,C:\OUT1.PRN
+; ini: devices:W16PS=pscript,C:\OUT1.PRN
+; ini: devices:Second=pscript,C:\OUT2.PRN
+; ini: PrinterPorts:W16PS=pscript,C:\OUT1.PRN,15,45
+; ini: PrinterPorts:Second=pscript,C:\OUT2.PRN,30,90
+; ini: ports:C:\OUT1.PRN=
+; ini: ports:C:\OUT2.PRN=
+; put: build/dos/PSCRIPT.DRV=WINDOWS/SYSTEM/PSCRIPT.DRV
+; put: build/dos/PRJ.EXE=PRJ.EXE
+; get: CMP.LOG
+; get: OUT1.PRN
+; get: OUT2.PRN
+run PRINTMAN.EXE
+wait 2500
+info
+dump
+focus
+snap C:\A1.BMP
+key 28
+wait 300
+snap C:\A2.BMP
+key 28
+wait 300
+dump
+key 26
+wait 300
+alt v
+wait 500
+info
+snap C:\A3.BMP
+key 1B
+key 1B
+alt o
+wait 500
+info
+snap C:\A4.BMP
+key 1B
+key 1B
+alt h
+wait 500
+snap C:\A5.BMP
+key 1B
+key 1B
+wait 300
+cmd 24
+wait 1500
+dump
+snap C:\A6.BMP
+key 0D
+wait 500
+close
+wait 1000
+dump

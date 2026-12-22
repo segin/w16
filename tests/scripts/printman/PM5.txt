@@ -1,0 +1,27 @@
+; PM5: started by a job: minimized, gone when it is done or not
+; ini: windows:device=W16PS,pscript,C:\OUT1.PRN
+; ini: devices:W16PS=pscript,C:\OUT1.PRN
+; ini: devices:Second=pscript,C:\OUT2.PRN
+; ini: PrinterPorts:W16PS=pscript,C:\OUT1.PRN,15,45
+; ini: PrinterPorts:Second=pscript,C:\OUT2.PRN,30,90
+; ini: ports:C:\OUT1.PRN=
+; ini: ports:C:\OUT2.PRN=
+; put: build/dos/PSCRIPT.DRV=WINDOWS/SYSTEM/PSCRIPT.DRV
+; put: build/dos/PRJ.EXE=PRJ.EXE
+; get: CMP.LOG
+; get: OUT1.PRN
+; get: OUT2.PRN
+run C:\PRJ.EXE C:\OUT1.PRN First_Job 20
+wait 500
+dump
+snap C:\E1.BMP
+wait 6000
+dump
+snap C:\E2.BMP
+run C:\PRJ.EXE C:\OUT2.PRN Second_Job 5
+wait 6000
+dump
+run PRINTMAN.EXE
+wait 1500
+dump
+snap C:\E3.BMP

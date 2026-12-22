@@ -83,6 +83,7 @@ typedef struct {
     WORD hdc;                           /**< the DC (SETABORTPROC gives it) */
     short job;                          /**< the spool job, or 0 */
     BYTE indoc, inpage, aborted, band;
+    BYTE spage;                         /**< a page of the spooler's is open */
     char title[64];
     BYTE pins24;                        /**< ESCP: a 24-pin printer */
     WORD hpage;                         /**< the page's memory while a document is open */

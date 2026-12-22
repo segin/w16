@@ -1,0 +1,15 @@
+; Windows ended with a job waiting in Print Manager
+settle 30 4
+shot 01-start
+key alt+Escape
+settle 5 2
+shot 02-progman
+key alt+F4
+settle 5 2
+shot 03-exit
+key Return
+settle 5 2
+shot 04-asked
+key Escape
+settle 5 2
+shot 05-stays
