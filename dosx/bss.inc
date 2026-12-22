@@ -1,6 +1,6 @@
 ; bss.inc - uninitialised data (part of the resident image).
 
-CBSEL_MAX       equ H3_SIZE / H3_CHUNK + 2
+CBSEL_MAX       equ LEVELS_MAX + 2
 
                 alignb 16
 gdt             resb GDT_ENTRIES * 8
@@ -23,9 +23,10 @@ ktail           equ tbuf
 kpath           equ tbuf + 130
 epb             equ tbuf + 274
 msgbuf          equ tbuf + 288
-hs_stack        resb HS_SIZE
-hs_stack_top:
 ; DOSX's own real-mode stack: DOS keeps the EXEC call's return frame on
 ; it while KERNEL runs, so the host stack must be another one
 init_stack      resb INIT_STACK
 stack_init:
+; the host stack last: stack_sizes may make it longer (the program's DOS
+; block with it)
+hs_stack        resb HS_SIZE

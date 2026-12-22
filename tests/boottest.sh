@@ -617,6 +617,9 @@
 #              files and with w16's on the reference 3.1, and some on
 #              Windows for Workgroups 3.11: SYSTEM.INI and CONTROL.INI, the
 #              messages the test drivers got, the screens
+#   dosxset    DOSX's SYSTEM.INI [standard] settings and stacks (DX11,
+#              tests/dosxtest.sh) as 3.1's; w16's DOSX above EMM386.EXE
+#              through VCPI in QEMU (tests/dosxqemu.sh)
 #   charmap    w16 Character Map (shell/charmap, ARCHITECTURE.md 15.16)
 #              against Windows 3.1's: each SNAP script in
 #              tests/scripts/charmap with Microsoft's CHARMAP.EXE and with
@@ -1528,7 +1531,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi charmap drvcpl dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
+cases=${*:-kernel dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi charmap drvcpl dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad memsvc vmprobe win386vxc msvc msvcapps faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -2136,6 +2139,55 @@ runcase() {
     case $c in
     kernel) ref; boot kernel; check kernel kernel ref ;;
     dosx)   ref; boot dosx -x; check dosx dosx ref ;;
+    dosxset)
+        # SYSTEM.INI [standard] and the real-mode stacks (DX11): what 3.1's
+        # DOSX and w16's send to real mode, how deep both nest; then above
+        # an active EMM386 (VCPI) in QEMU: the probe, and Windows on w16's
+        # DOSX against Microsoft's
+        d=$out/dosxset
+        mkdir -p "$d"
+        r=ok
+        : > "$d/runs"
+        n=0
+        while IFS='|' read -r t c k; do
+            n=$((n + 1))
+            echo "$d/$n -t 60 -a $t -c $c${k:+ -i standard:$k} DX11" >> "$d/runs"
+        done <<EOF
+1|386|
+1|386|Int28Filter=3
+1|386|Int28Filter=0
+1|386|Int28Filter=10
+1|386|Int28Filter=x
+1|286|
+5|386|
+5|286|
+3|386|Stacks=64
+6|386|
+EOF
+        DXROOT=$root xargs -P 5 -L 1 sh -c 'o=$1; shift; "$DXROOT/tests/dosxtest.sh" -q -o "$o" "$@" > /dev/null 2>&1' sh < "$d/runs" || true
+        for i in $(seq $n); do
+            for h in ms w16; do
+                grep -E '^OBS [^~]|Standard Mode|ERRORLEVEL|^DX11 end' "$d/$i/DX11.$h.log" > "$d/$i.$h" 2>/dev/null || :
+            done
+            grep -q '^DX11 end' "$d/$i.ms" || [ "$r" != ok ] || r="run $i ended early under 3.1's DOSX ($d/$i)"
+            cmp -s "$d/$i.ms" "$d/$i.w16" || [ "$r" != ok ] || r="run $i differs from 3.1's ($d/$i.ms, $i.w16)"
+        done
+        if command -v qemu-system-i386 > /dev/null; then
+            DOSXQ_ARGS=5 "$root/tests/dosxqemu.sh" "$d/v5" w16 DX11 NOEMS > "$d/v5.txt" 2>&1 || :
+            DOSXQ_ARGS=6 "$root/tests/dosxqemu.sh" "$d/v6" w16 DX11 NOEMS > "$d/v6.txt" 2>&1 || :
+            for k in 5 6; do
+                grep -q '^DX11 end' "$d/v$k.txt" || [ "$r" != ok ] || r="DX11 $k above EMM386 ($d/v$k.txt)"
+            done
+            grep -q 'vcpi_de00=0000' "$d/v6.txt" || [ "$r" != ok ] || r="EMM386 was not active ($d/v6.txt)"
+            grep -q 'blk_bad=0000' "$d/v6.txt" || [ "$r" != ok ] || r="memory above EMM386 ($d/v6.txt)"
+            for h in ms w16; do
+                DOSXQ_SECS=45 "$root/tests/dosxqemu.sh" "$d/win-$h" $h win NOEMS > "$d/win-$h.txt" 2>&1 || :
+            done
+            px=$(magick compare -metric AE "$d/win-ms/screen.png" "$d/win-w16/screen.png" null: 2>&1 || true)
+            [ "${px%% *}" = 0 ] || [ "$r" != ok ] || r="Windows above EMM386: $px pixels differ ($d/win-*)"
+        fi
+        if [ "$r" = ok ]; then echo "ok   dosxset: [standard] Int28Filter= and Stacks=, nesting as 3.1's DOSX; above an active EMM386 (VCPI) DX11 and Windows, 0 pixels"
+        else echo "FAIL dosxset: $r"; fails=$((fails + 1)); fi ;;
     dosxaudit)
         # DX9 runs: under Windows 3.1's DOSX through the reference cache,
         # under w16's every time, in four lanes

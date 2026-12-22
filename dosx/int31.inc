@@ -478,7 +478,7 @@ rmcall: sub sp, R_SIZE
         ; the client's structure (read now, written back afterwards) and
         ; the stack words: what ring 0 cannot reach fails (CF), and so do
         ; more words than the real-mode stack has room for (on DOSX's own
-        ; stack, SS:SP = 0, RM_RESERVE less 100h for the code's own use;
+        ; stack, SS:SP = 0, rm_room less 100h for the code's own use;
         ; on the client's, its SP); they overran DOSX's stacks or wrapped
         mov ax, [bp+F_ES]
         mov si, [bp+F_DI]
@@ -501,7 +501,9 @@ rmcall: sub sp, R_SIZE
         mov ax, [bx+R_SS]
         or ax, [bx+R_SP]
         jnz .own
-        cmp cx, RM_RESERVE - 100h
+        call rm_room
+        sub ax, 100h
+        cmp cx, ax
         ja .bad
         jmp .src
 .own:   cmp cx, [bx+R_SP]
@@ -895,8 +897,10 @@ d_pagesize:
         clc
         ret
 ; 0800h: no paging, the linear address is the physical one (DX5: BX:CX
-; unchanged for 0)
+; unchanged for 0); above a VCPI server the page tables are given it
 d_physmap:
+        cmp byte [vcpi], 0
+        jne near vp_physmap
         clc
         ret
 

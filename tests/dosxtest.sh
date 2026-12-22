@@ -17,6 +17,11 @@
 #     -t SECS    time limit per run (default 60)
 #     -o DIR     keep the logs in DIR (default build/dosxtest)
 #     -q         print only the diff and the verdict
+#     -i S:K=V   set a key in the scratch copy's SYSTEM.INI (repeatable)
+#     -D         no WIN: DOSX.EXE run from SYSTEM's directory's parent, by
+#                its path (what it prints and its errorlevel)
+#     -C LINE    one more dosbox.conf line (repeatable: "[dos]" "ems=false")
+#     -p FILE    a program run before WIN (a TSR), from C:\ (repeatable)
 # DOSXTEST_DOSX=FILE: use FILE as w16's DOSX (e.g. build/dos/DOSXT.EXE).
 # DX9 gets a floppy image as A: (BIOS drive 0) whose sectors hold their
 # own numbers (tests/scripts/mkfloppy.py --pattern), for its INT 13h test.
@@ -28,8 +33,8 @@ set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only: never the user's desktop
 root=$(cd "$(dirname "$0")/.." && pwd)
 ref=$root/.tools/ref/win31/cdrive
-which=both args= cpu=386 secs=60 out=$root/build/dosxtest quiet=
-while getopts m:a:c:t:o:q opt; do
+which=both args= cpu=386 secs=60 out=$root/build/dosxtest quiet= inis= direct= conf= pre=
+while getopts m:a:c:t:o:qi:DC:p: opt; do
     case $opt in
     m) which=$OPTARG ;;
     a) args=$OPTARG ;;
@@ -37,6 +42,12 @@ while getopts m:a:c:t:o:q opt; do
     t) secs=$OPTARG ;;
     o) out=$OPTARG ;;
     q) quiet=1 ;;
+    i) inis="$inis
+$OPTARG" ;;
+    D) direct=1 ;;
+    p) pre="$pre $OPTARG" ;;
+    C) conf="$conf
+$OPTARG" ;;
     *) sed -n '2,/^set -eu/p' "$0" | sed '$d'; exit 2 ;;
     esac
 done
@@ -62,6 +73,18 @@ run() {   # run PROBE HOST -> $out/PROBE.HOST.log
     if [ "$host" = w16 ]; then
         cp "${DOSXTEST_DOSX:-$root/build/dos/DOSX.EXE}" "$sys/DOSX.EXE"
     fi
+    echo "$inis" | while IFS= read -r kv; do
+        [ -z "$kv" ] || python3 -I "$root/tests/scripts/iniset.py" "$work/c/WINDOWS/SYSTEM.INI" "$kv"
+    done
+    prerun=
+    for f in $pre; do
+        cp "$f" "$work/c/"
+        prerun="$prerun
+$(basename "$f")"
+    done
+    start="WIN /S $args"
+    # (WINDIR as WIN.COM sets it)
+    [ -z "$direct" ] || start="SYSTEM\\DOSX.EXE $args"
     if [ "$cpu" = 286 ]; then
         emu="dosbox-x -nogui -fastlaunch" xdos="quit warning=false" cputype=286
     elif [ "$cpu" = 386x ]; then
@@ -87,13 +110,13 @@ cycles=max
 [mixer]
 nosound=true
 [speaker]
-pcspeaker=false
+pcspeaker=false$conf
 [autoexec]
 $floppy
 mount c "$work/c"
-c:
+c:$prerun
 cd \\WINDOWS
-WIN /S $args > C:\\OUT.TXT
+$start > C:\\OUT.TXT
 if errorlevel 1 echo ERRORLEVEL=NONZERO >> C:\\OUT.TXT
 echo WINEXIT >> C:\\OUT.TXT
 exit

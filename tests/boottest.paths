@@ -48,6 +48,9 @@ kernel/                 exitexec pestart wpregs mdistyle win32s w32m w32sbig w32
 kernel/                 win386tree win386pad win386plain missingdll runpe runassoc dlgfocus staroff atm cpuflags
 
 # the DOS extender, WIN.COM, the task switcher
+tests/dosxqemu.sh       dosxset
+tests/dosxtest.sh       dosxaudit dosxset
+tests/dos/dx11.asm      dosxset
 dosx/                   dosx* allw16* k386all bigmem kcmdline tree treealone msvccl cpuflags
 win/                    wincom* allw16* k386all lastexit exitexec tree treealone win386plain cpuflags
 swap/                   =build/dos/WSWAP.EXE =build/dos/DSWAP.EXE swap* dswapfail woados* wincomswap bigmem alttabdos

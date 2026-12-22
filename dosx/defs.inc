@@ -141,10 +141,20 @@ FL_NT   equ 4000h
 FL_ARITH equ 08D5h          ; OF SF ZF AF PF CF
 
 ; stacks and buffers (bytes)
-HS_SIZE         equ 1800h   ; ring 0 and real-mode host stack
-H3_SIZE         equ 1800h   ; ring-3 host stack (callbacks, exceptions)
+; the host stacks (stack_sizes): real-mode code DOSX calls gets RM_RESERVE
+; bytes of the ring-0 stack at the client's level, StackSize= + 80h below it
+; (from a callback or a hooked interrupt); HS_LEVEL is what a level needs besides
+HS_BASE         equ 900h    ; the client's level, and the last one's room
+HS_LEVEL        equ 100h
+HS_ROOM         equ 300h    ; least left for one more level (r0_rmx)
+LEVELS          equ 6       ; Stacks=12: one for the interrupt, one for the
+                            ; callback, as Microsoft's (DX11 05)
+LEVELS_MAX      equ 32      ; Stacks=64
+STKSZ           equ 384     ; StackSize='s default
+HS_SIZE         equ HS_BASE + LEVELS * (STKSZ + 80h + HS_LEVEL)
+H3_SIZE         equ LEVELS * H3_CHUNK   ; ring-3 host stack (callbacks, exceptions)
 H3_CHUNK        equ 400h    ; one nesting level of it
-RM_RESERVE      equ 600h    ; real-mode code's room on the host stack
+RM_RESERVE      equ 600h    ; real-mode code's room on the host stack at first
 TB_SIZE         equ 2000h   ; real-mode transfer buffer
 INIT_STACK      equ 200h
 EMB_KB_MAX      equ 300000h ; the most XMS 89h is asked for at once (3 GB): a

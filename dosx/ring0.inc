@@ -602,13 +602,17 @@ clr_cf: push es
         pop es
         ret
 
-; op_int28: INT 28h from protected mode (int28_stub): every tenth to real
-; mode as op_reflect would send it, the others end here
+; op_int28: INT 28h from protected mode (int28_stub): the first and then
+; every [int28f]th to real mode as op_reflect would send it, the others end
+; here; with [int28f] = 0 all of them
 op_int28:
-        dec byte [idle28_left]
+        mov ax, [int28f]
+        or ax, ax
+        jz .no
+        dec word [idle28_left]
         jz .go
-        ret
-.go:    mov byte [idle28_left], 10
+.no:    ret
+.go:    mov [idle28_left], ax
         mov ax, 2800h
         jmp r0_reflect
 
@@ -986,10 +990,12 @@ r0_terminate:
         mov ax, G_HD0
         mov es, ax
         mov ss, ax
-        mov sp, hs_stack_top
-        mov word [hs_top], hs_stack_top
-        mov word [h3_top], H3_SIZE
-        mov word [tss+2], hs_stack_top
+        mov sp, [hs_end]
+        mov [hs_top], sp
+        mov [tss+2], sp
+        push word [h3_size]
+        pop word [h3_top]
+        mov word [rmx_depth], 0
         mov word [tb_top], tbuf + TB_SIZE
         mov word [exc_ctx], 0
 %ifdef TRACE
@@ -1094,8 +1100,8 @@ r0_client_start:
         mov ax, [c_pspsel]
         mov [dta_sel], ax
         ; to ring 3
-        mov word [tss+2], hs_stack_top
-        mov sp, hs_stack_top
+        mov sp, [hs_end]
+        mov [tss+2], sp
         push word [c_sssel]
         push word [c_sp]
         mov ax, [c_fl]
@@ -1225,7 +1231,7 @@ r0_rmx:
         ; ring-3 one (G_HD3, H3_CHUNK per nesting level) must have room
         ; for another level, else DOSX ends the client (once overrun they
         ; spilled into the transfer buffer and the client's memory)
-        cmp sp, hs_stack + 200h
+        cmp sp, hs_stack + HS_ROOM
         jb near host_fault0
         cmp word [h3_top], H3_CHUNK
         jb near host_fault0

@@ -5,10 +5,20 @@ patch_tab       dw to_rm.seg, cb_c0.seg, 0
 msg_nomem       db 13, 10, '  Insufficient extended memory to run w16 in standard mode.'
                 db 13, 10, 13, 10, '  Increase the amount of available extended memory.'
                 db 13, 10, '$'
-; UNVERIFIED: Microsoft's texts for these three
-msg_cpu         db 13, 10, '  Standard Mode: an 80286 or later processor is needed.', 13, 10, '$'
-msg_v86         db 13, 10, '  Standard Mode: the processor is already in protected mode.', 13, 10, '$'
-msg_nokrnl      db 13, 10, '  Standard Mode: cannot run KRNL286.EXE.', 13, 10, '$'
+; (3.1's when XMS is missing, DOSX.EXE run directly; there it says Windows)
+msg_noxms       db 13, 10, '  Cannot start w16 in standard mode.', 13, 10
+                db '  Make sure you have installed HIMEM.SYS and that you have enough', 13, 10
+                db '  extended memory for it.', 13, 10, '$'
+; UNVERIFIED: 3.1's second lines for these two
+msg_cpu         db 13, 10, '  Cannot start w16 in standard mode.', 13, 10
+                db '  It needs an 80286 or later processor.', 13, 10, '$'
+msg_v86         db 13, 10, '  Cannot start w16 in standard mode.', 13, 10
+                db '  The memory manager that is running does not let programs use', 13, 10
+                db '  protected mode (VCPI).', 13, 10, '$'
+; (3.1's first line; its second says to run Windows Setup again)
+msg_nokrnl      db 13, 10, '  Cannot find files needed to run w16 in standard mode.', 13, 10
+                db 13, 10, '  KRNL386.EXE or KRNL286.EXE must be in the directory of DOSX.EXE, or', 13, 10
+                db '  try starting w16 in 386 enhanced mode by typing win /3.', 13, 10, '$'
 msg_clientfault db 13, 10, '  Standard Mode: Fault outside of MS-DOS Extender.', 13, 10, 0
 msg_hostfault   db 13, 10, '  Standard Mode: Fault in MS-DOS Extender.', 13, 10, 0
 msg_dpmiret     db 'Standard Mode: Invalid DPMI return from ', 0  ; (DX9 24)
@@ -21,6 +31,14 @@ s_krnl286       db 'KRNL286.EXE', 0
 s_sysini        db 'SYSTEM.INI', 0
 s_w16sec        db '[w16]', 0
 s_largemem      db 'largememory', 0
+s_stdsec        db '[standard]', 0
+s_int28         db 'int28filter', 0
+s_stacks        db 'stacks', 0
+s_stksize       db 'stacksize', 0
+s_faster        db 'fastermodeswitch', 0
+; [standard]'s keys and where their numbers go
+ini_std         dw s_int28, int28f, s_stksize, set_size, s_stacks, set_stacks
+                dw s_faster, set_faster, 0
 
 optab           dw op_reflect, op_int31, op_int21, op_excdef, op_int10, op_int15
                 dw op_int13, op_int2526, op_int33, op_int28
@@ -28,14 +46,38 @@ OP_COUNT        equ ($ - optab) / 2
 
 ; variables
 imgseg          dw 0
-idle28_left     db 1    ; op_int28: INT 28h calls until the next goes to real mode
+idle28_left     dw 1    ; op_int28: INT 28h calls until the next goes to real mode
 psp_seg         dw 0
 imglin          dd 0
 cpu_type        db 0
 is386           db 0
 xms_ok          db 0
 xms_stock       db 0            ; [w16] LargeMemory=0: XMS 08h/09h only
-ini_sec         db 0            ; ini_read: in [w16]
+ini_sec         db 0            ; ini_read: 1 in [w16], 2 in [standard]
+                align 2
+int28f          dw 0FFFEh       ; Int28Filter=; none given: int28_default
+set_stacks      dw 12           ; Stacks=, StackSize=, FasterModeSwitch=
+set_size        dw STKSZ
+set_faster      dw 0
+hs_end          dw 0            ; the host stacks' sizes (stack_sizes)
+h3_size         dw 0
+rm_deep         dw 0
+; VCPI (vcpi.inc)
+vcpi            db 0
+vp_used         db 0            ; spare page tables taken (0800h)
+vp_n            dw 0
+vp_pg           dw 0
+vp_phys         dd 0
+vp_add          dd 0
+vp_far          dd 0            ; the server's entry point
+                dw G_VSRV
+vp_desc         times 24 db 0
+vp_mv           times 16 db 0
+vsw             times 22 db 0
+v_eax           dd 0
+v_ebx           dd 0
+v_esi           dd 0
+v_sp            dw 0
 ini_h           dw 0
 ini_name        dw 0
 exit_code       db 0

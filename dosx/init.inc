@@ -28,6 +28,8 @@ start:  ; DOS: DS = ES = PSP, SS:SP from the header
 .cpuok: smsw ax
         test al, 1
         jz .rmok
+        call vcpi_find          ; (V86 mode: EMM386 or the like)
+        jnc .rmok
         mov dx, msg_v86
         jmp fail_msg
 .rmok:  ; the image's linear address
@@ -67,11 +69,16 @@ start:  ; DOS: DS = ES = PSP, SS:SP from the header
         mov ax, 4CFFh
         int 21h
 .go:    call ini_read
+        call stack_sizes
+        call int28_default
         call xms_init
         jnc .memok
         call end_bcast
+        mov dx, msg_noxms       ; (no driver; else too little memory)
+        cmp word [xms+2], 0
+        je .nomem
         mov dx, msg_nomem
-        jmp fail_msg
+.nomem: jmp fail_msg
 .memok:
 %ifdef TRACE
         call trc_create
@@ -79,10 +86,26 @@ start:  ; DOS: DS = ES = PSP, SS:SP from the header
         call tables_init
         call hooks_install
         ; keep only what stays resident: PSP + image + its data
+        ; (a longer host stack, Stacks= and StackSize=, when it fits)
         mov es, [psp_seg]
+        mov bx, [hs_end]
+        add bx, 31
+        shr bx, 4
+        add bx, 10h
+        mov ah, 4Ah
+        int 21h
+        jnc .kept
+        mov word [set_stacks], 12
+        mov word [set_size], STKSZ
+        call stack_sizes
         mov bx, (img_file_len + bss_len + 31) / 16 + 10h
         mov ah, 4Ah
         int 21h
+.kept:  mov ax, [hs_end]        ; (tables_init took the longer one's)
+        mov [tss+2], ax
+        mov [hs_top], ax
+        mov ax, [h3_size]
+        mov [h3_top], ax
         push ds
         pop es
         call run_kernel
@@ -224,6 +247,18 @@ xms_init:
         cpu 286
 .low:   ; the lowest block holds the LDT, the IDT, the ring-3 host stack
         ; (and the trace buffer): one too small for them is given back
+        cmp byte [vcpi], 0
+        je .lowr
+        cpu 386
+        call vp_need            ; and the page tables
+        add ecx, LOW_MIN
+        mov eax, [xb_end]
+        sub eax, [xb_lin]
+        cmp eax, ecx
+        cpu 286
+        jb .small
+        jmp .lowok
+.lowr:
         mov ax, [xb_end]
         mov dx, [xb_end+2]
         sub ax, [xb_lin]
@@ -246,7 +281,11 @@ xms_init:
         mov dx, [xb_lin+2]
         mov [emb_lin], ax
         mov [emb_lin+2], dx
-        mov bl, [xb_n]
+        cmp byte [vcpi], 0
+        je .nov
+        call vp_build           ; ([emb_lin] past the page tables)
+        jc .freeall
+.nov:   mov bl, [xb_n]
         xor bh, bh
         shl bx, 2
         mov ax, [xb_end+bx-4]
@@ -265,7 +304,7 @@ xms_init:
         adc dx, 0
         mov [h3_lin], ax        ; the ring-3 host stack (G_HD3)
         mov [h3_lin+2], dx
-        add ax, H3_SIZE
+        add ax, [h3_size]
         adc dx, 0
 %ifdef TRACE
         mov [trc_lin], ax       ; the trace buffer between LDT and pool
@@ -458,7 +497,74 @@ xms_release:
 .d:     ret
 
 ; ---------------------------------------------------------------------------
-; ini_read: w16's own key [w16] LargeMemory= from SYSTEM.INI, looked for in
+; stack_sizes: the host stacks from [standard] Stacks= (8 to 64, 12) and
+; StackSize= (192 to 512 bytes, 384), clamped as Windows 3.1's DOSX does
+; (DX11: the paragraphs it keeps). Its stacks are one for each interrupt
+; reflected to real mode and one for each real-mode callback, so 12 nest 6
+; deep; w16's are one ring-0 and one ring-3 stack with room for as many
+; levels, never fewer than 6 or with less room (deviation). The host stack
+; ends the image's segment at the latest.
+stack_sizes:
+        mov ax, [set_stacks]
+        cmp ax, 12
+        jae .s1
+        mov ax, 12
+.s1:    cmp ax, 64
+        jbe .s2
+        mov ax, 64
+.s2:    shr ax, 1
+        mov cx, ax              ; levels
+        shl ax, 10              ; H3_CHUNK
+        mov [h3_size], ax
+        mov ax, [set_size]
+        cmp ax, STKSZ
+        jae .z1
+        mov ax, STKSZ
+.z1:    cmp ax, 512
+        jbe .z2
+        mov ax, 512
+.z2:    add ax, 80h
+        mov [rm_deep], ax
+        add ax, HS_LEVEL
+        mul cx
+        add ax, HS_BASE
+        adc dx, 0
+        add ax, hs_stack
+        adc dx, 0
+        jnz .cap
+        cmp ax, 0FFF0h
+        jbe .set
+.cap:   mov ax, 0FFF0h
+.set:   and al, 0FEh
+        mov [hs_end], ax
+        ret
+%if H3_CHUNK != 400h
+%error "stack_sizes: H3_CHUNK"
+%endif
+
+; int28_default: without Int28Filter= one INT 28h in ten goes to real mode,
+; but none when no program has hooked it there (the vector's code is an IRET:
+; DX11 01 with a TSR before WIN whose handler is one, and one whose handler
+; is a NOP and an IRET)
+int28_default:
+        cmp word [int28f], 0FFFEh
+        jne .d
+        mov word [int28f], 10
+        push es
+        push bx
+        xor bx, bx
+        mov es, bx
+        les bx, [es:28h*4]
+        cmp byte [es:bx], 0CFh
+        pop bx
+        pop es
+        jne .d
+        mov word [int28f], 0
+.d:     ret
+
+; ---------------------------------------------------------------------------
+; ini_read: [standard] Int28Filter=, Stacks=, StackSize=, FasterModeSwitch=
+; and w16's own [w16] LargeMemory= from SYSTEM.INI, looked for in
 ; DOSX's directory and then in the one above it (WINDOWS\SYSTEM\DOSX.EXE,
 ; WINDOWS\SYSTEM.INI), as w16's WIN386 finds it. A value starting with 0
 ; sets [xms_stock] (XMS 08h/09h only, as 3.1); no file, section or key
@@ -544,7 +650,8 @@ ini_try:
         clc
 .r:     ret
 
-; ini_line: INI_LINE, CX characters: a section header, or the key in [w16]
+; ini_line: INI_LINE, CX characters: a section header, or a key in [w16] or
+; [standard]
 ini_line:
         push si
         push dx
@@ -558,13 +665,45 @@ ini_line:
         jne .key
         mov di, s_w16sec
         call ini_match
+        mov al, 1
+        jz .sec
+        mov di, s_stdsec
+        call ini_match
+        mov al, 2
+        jz .sec
         mov al, 0
-        jnz .sec
-        inc ax
 .sec:   mov [ini_sec], al
         jmp .d
-.key:   cmp byte [ini_sec], 0
-        je .d
+.key:   cmp byte [ini_sec], 1
+        je .w16
+        jb .d
+        ; [standard]: a number for one of ini_std's keys
+        push bp
+        mov bp, ini_std
+.k:     mov di, [bp]
+        or di, di
+        jz .kd
+        push si
+        call ini_match
+        jnz .kn
+        call ini_blank
+        cmp si, bx
+        jae .kn
+        cmp byte [si], '='
+        jne .kn
+        inc si
+        call ini_num
+        jc .kn                  ; no number: as if it were not there
+        mov di, [bp+2]
+        mov [di], ax
+        pop si
+        jmp .kd
+.kn:    pop si
+        add bp, 4
+        jmp .k
+.kd:    pop bp
+        jmp .d
+.w16:
         mov di, s_largemem
         call ini_match
         jnz .d
@@ -584,6 +723,43 @@ ini_line:
 .set:   mov [xms_stock], al
 .d:     pop dx
         pop si
+        ret
+
+; ini_num: AX = the decimal number at SI (up to BX), blanks before it and a
+; '-' allowed; CF if there is none
+ini_num:
+        push cx
+        push dx
+        call ini_blank
+        xor ax, ax
+        xor cx, cx              ; CL: digits seen, CH: negative
+        cmp si, bx
+        jae .e
+        cmp byte [si], '-'
+        jne .l
+        inc ch
+        inc si
+.l:     cmp si, bx
+        jae .e
+        mov dl, [si]
+        sub dl, '0'
+        cmp dl, 9
+        ja .e
+        push dx
+        mov dx, 10
+        mul dx
+        pop dx
+        xor dh, dh
+        add ax, dx
+        mov cl, 1
+        inc si
+        jmp .l
+.e:     or ch, ch
+        jz .p
+        neg ax
+.p:     cmp cl, 1               ; CF when no digit came
+        pop dx
+        pop cx
         ret
 
 ; ini_blank: SI past blanks and tabs (up to BX)
@@ -750,7 +926,13 @@ tables_init:
         mov word [gdt + G_GATER], ret3_entry
         mov word [gdt + G_GATER + 2], G_HC0
         mov word [gdt + G_GATER + 4], 0E400h
-        ; descriptor table registers
+        cmp byte [vcpi], 0
+        je .novs
+        mov si, vp_desc         ; the VCPI server's three descriptors
+        mov di, gdt + G_VSRV
+        mov cx, 12
+        rep movsw
+.novs:  ; descriptor table registers
         mov word [gdtr], GDT_ENTRIES * 8 - 1
         mov ax, gdt
         call base_img
@@ -767,10 +949,12 @@ tables_init:
         mov cx, 22
         xor ax, ax
         rep stosw
-        mov word [tss+2], hs_stack_top
+        mov ax, [hs_end]
+        mov [tss+2], ax
         mov word [tss+4], G_HD0
-        mov word [hs_top], hs_stack_top
-        mov word [h3_top], H3_SIZE
+        mov [hs_top], ax
+        mov ax, [h3_size]
+        mov [h3_top], ax
         mov word [tb_top], tbuf + TB_SIZE
         ; real-mode callbacks: entry 0's canonical address (cb_entries;
         ; the entries are a paragraph apart, so entry e is cb_seg + e)

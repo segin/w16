@@ -30,7 +30,9 @@
 ; here); vectors 00h-1Fh go to ring-0 code that sorts exceptions from
 ; hardware interrupts (IRQ 0-7, the PIC is not reprogrammed, as with
 ; Microsoft's DOSX) and software interrupts. Ring-3 stubs enter ring 0
-; through a call gate.
+; through a call gate. When a memory manager such as EMM386 already has
+; the processor in V86 mode, its VCPI server does the mode switches and
+; paging is on (vcpi.inc).
 
         bits 16
         cpu 286                 ; 386 instructions only in "cpu 386" blocks
@@ -62,6 +64,7 @@ img_start:
 %include "dosx/trace.inc"
 %include "dosx/init.inc"
 %include "dosx/switch.inc"
+%include "dosx/vcpi.inc"
 %include "dosx/ring0.inc"
 %include "dosx/ldt.inc"
 %include "dosx/mem.inc"
