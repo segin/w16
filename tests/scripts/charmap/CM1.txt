@@ -1,0 +1,15 @@
+; CM1: Character Map: window, controls, first screen, the font list open
+run CHARMAP.EXE
+wait 4000
+info
+dump
+focus
+snap C:\C1.BMP
+alt f
+wait 500
+key 73
+wait 1000
+snap C:\C2.BMP
+dump
+key 1B
+wait 500

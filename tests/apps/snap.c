@@ -1196,6 +1196,28 @@ static void clip_dump(void)
                 out(name);
             }
         }
+        if (f == CF_TEXT || f == CF_OEMTEXT ||
+            (GetClipboardFormatName(f, name, sizeof name) && lstrcmp(name, "Rich Text Format") == 0)) {
+            /* the text, bytes outside 20h-7Eh as \xx: what a program
+               copied (Character Map's CF_TEXT and RTF) */
+            HGLOBAL h = GetClipboardData(f);
+            BYTE FAR *p = h ? (BYTE FAR *)GlobalLock(h) : NULL;
+            if (p) {
+                DWORD k, n = GlobalSize(h);
+                out(" \"");
+                for (k = 0; k < n && k < 600 && p[(WORD)k]; k++) {
+                    char c[4];
+                    if (p[(WORD)k] >= 0x20 && p[(WORD)k] < 0x7F && p[(WORD)k] != '\\') {
+                        c[0] = p[(WORD)k];
+                        c[1] = 0;
+                    } else
+                        wsprintf(c, "\\%02X", p[(WORD)k]);
+                    out(c);
+                }
+                out("\"");
+                GlobalUnlock(h);
+            }
+        }
         if (f == ol || f == ow) {
             HGLOBAL h = GetClipboardData(f);
             LPSTR p = h ? GlobalLock(h) : NULL;

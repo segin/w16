@@ -1,0 +1,8 @@
+# wlink directives for CHARMAP.EXE (objects and output come from the Makefile)
+format windows
+option quiet
+option start=start
+option stack=5k
+option heapsize=1k
+option description 'w16 Character Map'
+library windows.lib

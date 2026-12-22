@@ -2035,6 +2035,26 @@ $(DOS)/KLONDIKE.EXE: $(KLONDIKE_OBJ) $(B)/shell/klondike/klondike.res shell/klon
 	    option resource=$(B)/shell/klondike/klondike.res file { $(KLONDIKE_OBJ) }
 	python3 tools/nemark.py $@ 3.10
 
+# ---- shell: CHARMAP.EXE (shell/charmap; ARCHITECTURE.md 15.16), the
+# Character Map: Windows 3.1's window and behaviour, w16's own icon, the
+# TrueType mark from COMMDLG's art ----
+CHARMAP_OBJ := $(B)/shell/start.o $(B)/shell/charmap/charmap.o $(B)/shell/charmap/grid.o
+shell: $(DOS)/CHARMAP.EXE
+$(B)/shell/charmap/charmap.ico: tools/charmapicon.py tools/mkicons.py
+	@mkdir -p $(@D)
+	python3 tools/charmapicon.py $@
+$(B)/shell/charmap/%.o: shell/charmap/%.c shell/charmap/charmap.h
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -fo=$@ $<
+$(B)/shell/charmap/charmap.res: shell/charmap/charmap.rc shell/charmap/charmap.h $(B)/shell/charmap/charmap.ico $(B)/commdlg/art/drives.bmp
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/charmap -i=$(B)/shell/charmap -i=$(B)/commdlg/art -fo=$@ $<
+$(DOS)/CHARMAP.EXE: $(CHARMAP_OBJ) $(B)/shell/charmap/charmap.res shell/charmap/charmap.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @shell/charmap/charmap.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/shell/charmap/charmap.map \
+	    option resource=$(B)/shell/charmap/charmap.res file { $(CHARMAP_OBJ) }
+	python3 tools/nemark.py $@ 3.10
+
 # ---- shell: CLIPBRD.EXE, the Clipboard Viewer (shell/clipbrd) ----
 CLIPBRD_SRC := main render clp
 CLIPBRD_OBJ := $(B)/shell/start.o $(CLIPBRD_SRC:%=$(B)/shell/clipbrd/%.o)
@@ -2865,6 +2885,10 @@ install-tree: $(W16)/CLIPBRD.EXE
 $(W16)/CLIPBRD.EXE: $(DOS)/CLIPBRD.EXE
 	@mkdir -p $(@D)
 	cp $< $@
+install-tree: $(W16)/CHARMAP.EXE
+$(W16)/CHARMAP.EXE: $(DOS)/CHARMAP.EXE
+	@mkdir -p $(@D)
+	cp $< $@
 install-tree: $(W16)/KLONDIKE.EXE
 $(W16)/KLONDIKE.EXE: $(DOS)/KLONDIKE.EXE
 	@mkdir -p $(@D)
@@ -3031,7 +3055,7 @@ $(GRPS:%=$(W16)/%.GRP): $(W16)/%: assets/progman/%
 	cp $< $@
 GRP_ICONS := $(DOS)/PROGMAN.EXE $(DOS)/CONTROL.EXE $(DOS)/NOTEPAD.EXE $(DOS)/CARDFILE.EXE $(DOS)/CALC.EXE $(DOS)/CLOCK.EXE \
              $(DOS)/WRITE.EXE $(DOS)/WINFILE.EXE $(DOS)/REGEDIT.EXE $(DOS)/PIFEDIT.EXE $(DOS)/VMTASK.EXE \
-             $(DOS)/CLIPBRD.EXE $(DOS)/KLONDIKE.EXE
+             $(DOS)/CLIPBRD.EXE $(DOS)/KLONDIKE.EXE $(DOS)/CHARMAP.EXE
 groups: $(GRP_ICONS)
 	for g in $(GRPS); do python3 tools/mkgrp.py -d $(DOS) assets/progman/$$g.txt assets/progman/$$g.GRP || exit 1; done
 grpcheck: $(GRP_ICONS)

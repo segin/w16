@@ -116,6 +116,8 @@ shell/ver/              =build/dos/VER.DLL ver
 shell/cards/            cards klondike
 tools/mkcards.py        cards klondike
 shell/klondike/         klondike
+shell/charmap/          charmap w16groups
+tools/charmapicon.py    charmap w16groups
 tools/klondikeicon.py   klondike
 shell/vmtask/           vmtasksoak vmtaskinst
 shell/winfile/          winfile w16winfile pmdrop win386close

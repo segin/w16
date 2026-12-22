@@ -1,0 +1,58 @@
+; CM3: Character Map: keystroke hints by character (Arial), double click, Help
+run CHARMAP.EXE
+wait 4000
+cbsel 69 0
+wait 1500
+mclick 53 120
+wait 700
+snap C:\A.BMP
+mclick 53 137
+wait 700
+snap C:\A.BMP
+mclick 453 120
+wait 700
+snap C:\Z.BMP
+mclick 453 137
+wait 700
+snap C:\Z.BMP
+mclick 469 120
+wait 700
+snap C:\LBR.BMP
+mclick 469 137
+wait 700
+snap C:\LCB.BMP
+mclick 517 137
+wait 700
+snap C:\TILDE.BMP
+mclick 37 137
+wait 700
+snap C:\GRAVE.BMP
+mclick 485 120
+wait 700
+snap C:\BSLASH.BMP
+mclick 533 137
+wait 700
+snap C:\DEL.BMP
+mclick 37 171
+wait 700
+snap C:\NBSP.BMP
+mclick 85 171
+wait 700
+snap C:\POUND.BMP
+mclick 37 103
+wait 700
+snap C:\SP.BMP
+mclick 69 103
+wait 700
+snap C:\DQ.BMP
+mclick 469 103
+wait 700
+snap C:\SEMI.BMP
+dblclick 117 120
+wait 1000
+dump
+snap C:\DBL.BMP
+alt h
+wait 3000
+dump
+snap C:\HELP.BMP

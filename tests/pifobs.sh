@@ -5,7 +5,8 @@
 #   usage: tests/pifobs.sh <script.txt> <outdir> [host files for C:\ ...]
 # The script is a SNAP.EXE script (tests/apps/snap.c); "run PIFEDIT.EXE"
 # starts the original from C:\WINDOWS. PIFOBS_EXE=path runs that file
-# instead, copied over C:\WINDOWS\PIFEDIT.EXE. PIFOBS_MODE=/3 runs 386
+# instead, copied over C:\WINDOWS\PIFEDIT.EXE (PIFOBS_AS=NAME.EXE: over that
+# one instead, e.g. CHARMAP.EXE). PIFOBS_MODE=/3 runs 386
 # Enhanced mode (default /S, Standard mode).
 # Script directives:
 #   ; ini: section:key=value       a WIN.INI key
@@ -27,8 +28,9 @@ mkdir -p "$out"
 sed 's/$/\r/' "$script" > "$out/SNAP.TXT"
 files="$out/SNAP.TXT"
 if [ -n "${PIFOBS_EXE:-}" ]; then
-    cp "$PIFOBS_EXE" "$out/PIFEDIT.EXE"
-    files="$files $out/PIFEDIT.EXE=WINDOWS/PIFEDIT.EXE"
+    _as=${PIFOBS_AS:-PIFEDIT.EXE}
+    cp "$PIFOBS_EXE" "$out/$_as"
+    files="$files $out/$_as=WINDOWS/$_as"
 fi
 # carets must not blink while screenshots are taken
 ref=$root/.tools/ref/win31/cdrive

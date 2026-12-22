@@ -1,0 +1,67 @@
+; CM4: Character Map: keyboard edges, typing in the grid, Copy of the selection, the edit typed into,
+; a drag, the font from WIN.INI, the Clipboard Viewer after Copy, minimized
+; ini: MSCharMap:Font=Times New Roman
+run CHARMAP.EXE
+wait 4000
+snap C:\G0.BMP
+dump
+key 25
+wait 500
+snap C:\G1.BMP
+key 26
+wait 500
+snap C:\G2.BMP
+key 24
+wait 500
+snap C:\G3.BMP
+key 23
+wait 500
+snap C:\G4.BMP
+key 21
+wait 500
+snap C:\G5.BMP
+key 22
+wait 500
+snap C:\G6.BMP
+key 28
+wait 500
+snap C:\G7.BMP
+type Q
+wait 500
+snap C:\G8.BMP
+type  
+wait 500
+snap C:\G9.BMP
+alt c
+wait 800
+clipdump
+snap C:\GA.BMP
+alt a
+wait 500
+type xyz
+wait 500
+snap C:\GB.BMP
+dump
+alt c
+wait 800
+clipdump
+mdown 69 137
+wait 400
+mmove 165 171
+wait 600
+snap C:\GC.BMP
+mup 165 171
+wait 600
+snap C:\GD.BMP
+run CLIPBRD.EXE
+wait 3000
+snap C:\GE.BMP
+dump
+close
+wait 1500
+syscmd F020
+wait 1500
+snap C:\GF.BMP
+syscmd F120
+wait 1500
+snap C:\GG.BMP

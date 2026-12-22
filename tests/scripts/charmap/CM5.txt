@@ -1,0 +1,18 @@
+; CM5: Character Map: the arrows at the row ends
+run CHARMAP.EXE
+wait 4000
+mclick 533 103
+wait 600
+key 27
+wait 600
+snap C:\E1.BMP
+mclick 37 120
+wait 600
+key 25
+wait 600
+snap C:\E2.BMP
+mclick 117 205
+wait 600
+key 28
+wait 600
+snap C:\E3.BMP

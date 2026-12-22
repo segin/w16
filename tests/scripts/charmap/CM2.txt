@@ -1,0 +1,98 @@
+; CM2: Character Map: the grid's zoom, double click, Select, Copy (clipboard), status lines, hints, fonts, Close
+run CHARMAP.EXE
+wait 4000
+snap C:\K0.BMP
+key 27
+wait 600
+snap C:\K1.BMP
+focus
+key 28
+wait 600
+snap C:\K2.BMP
+mdown 197 137
+wait 800
+snap C:\M1.BMP
+mup 197 137
+wait 800
+snap C:\M2.BMP
+mclick 53 103
+wait 300
+mclick 53 103
+wait 1000
+snap C:\D1.BMP
+dump
+alt s
+wait 800
+dump
+snap C:\D2.BMP
+alt c
+wait 1000
+clipdump
+snap C:\D3.BMP
+key 09
+wait 500
+snap C:\T1.BMP
+focus
+key 09
+wait 500
+snap C:\T2.BMP
+focus
+key 09
+wait 500
+snap C:\T3.BMP
+focus
+key 09
+wait 500
+snap C:\T4.BMP
+focus
+key 09
+wait 500
+snap C:\T5.BMP
+focus
+key 09
+wait 500
+snap C:\T6.BMP
+focus
+key 09
+wait 500
+snap C:\T7.BMP
+focus
+cbsel 69 0
+wait 1500
+snap C:\F1.BMP
+mclick 53 120
+wait 600
+snap C:\HA.BMP
+mclick 53 154
+wait 600
+snap C:\HA.BMP
+mclick 181 171
+wait 600
+snap C:\HCOPY.BMP
+mclick 309 103
+wait 600
+snap C:\HONE.BMP
+mclick 53 103
+wait 600
+snap C:\HEXCL.BMP
+mclick 533 205
+wait 600
+snap C:\HYDIA.BMP
+mclick 469 120
+wait 600
+snap C:\HBRACK.BMP
+mclick 517 154
+wait 600
+snap C:\HTILDE.BMP
+mclick 85 171
+wait 600
+snap C:\HPOUND.BMP
+cbsel 69 12
+wait 1500
+snap C:\F2.BMP
+cbsel 69 14
+wait 1500
+snap C:\F3.BMP
+dump
+close
+wait 2000

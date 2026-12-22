@@ -1,0 +1,60 @@
+/*
+ * charmap.rc - w16 Character Map's resources. The dialog's controls,
+ * their IDs, styles (Characters to Copy's WS_BORDER, which the edit
+ * control takes off its style and draws itself), places (in dialog units, from SNAP's dumps of
+ * Windows 3.1's Character Map on VGA) and texts, the status line's texts
+ * and the keystroke words are Windows 3.1's, observed at run time
+ * (ARCHITECTURE.md 3: interface facts); the icon is w16's own
+ * (tools/charmapicon.py), the TrueType mark COMMDLG's (tools/mkcdart.py).
+ */
+#include <windows.h>
+#include "charmap.h"
+
+IDI_CHARMAP ICON "charmap.ico"
+BMP_FONTTYPE BITMAP "fonttype.bmp"
+
+CHARMAP DIALOG 9, 33, 348, 118
+STYLE WS_POPUP | WS_CLIPSIBLINGS | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
+CLASS "MyDlgClass"
+CAPTION "Character Map"
+FONT 8, "MS Sans Serif"
+BEGIN
+    CONTROL "&Font:", IDC_FONTLABEL, "Static", SS_LEFT | WS_CHILD | WS_VISIBLE, 3, 6, 17, 8
+    CONTROL "", IDC_FONT, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_SORT |
+            CBS_HASSTRINGS | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL, 28, 4, 125, 61
+    CONTROL "Ch&aracters to Copy:", IDC_COPYLABEL, "Static", SS_LEFT | WS_CHILD | WS_VISIBLE,
+            163, 7, 65, 8
+    CONTROL "", IDC_TOCOPY, "Edit", ES_AUTOHSCROLL | ES_NOHIDESEL | WS_CHILD | WS_VISIBLE |
+            WS_TABSTOP | WS_BORDER, 230, 4, 66, 14
+    CONTROL "Close", IDC_CLOSE, "Button", BS_PUSHBUTTON | WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+            307, 4, 38, 14
+    CONTROL "&Select", IDC_SELECT, "Button", BS_DEFPUSHBUTTON | WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+            307, 21, 38, 14
+    CONTROL "&Copy", IDC_COPY, "Button", BS_PUSHBUTTON | WS_CHILD | WS_VISIBLE | WS_TABSTOP |
+            WS_DISABLED, 307, 38, 38, 14
+    CONTROL "&Help", IDC_HELP, "Button", BS_PUSHBUTTON | WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+            307, 55, 38, 14
+END
+
+STRINGTABLE
+BEGIN
+    IDS_TITLE, "Character Map"
+    IDS_HELPFILE, "charmap.hlp"
+    IDS_RTF, "Rich Text Format"
+    IDS_KEYSTROKE, "Keystroke: "
+    IDS_SPACEBAR, "Spacebar"
+    IDS_CTRL, "Ctrl+"
+    IDS_CTRLALT, "Ctrl+Alt+"
+    IDS_SHIFTCTRLALT, "Shift+Ctrl+Alt+"
+    IDS_ALT0, "Alt+0"
+    IDS_INISECTION, "MSCharMap"
+    IDS_INIKEY, "Font"
+    IDS_DEFFONT, "Symbol"
+    IDS_TOPIC + 0, "Provides Help for Character Map."
+    IDS_TOPIC + 1, "Closes the Character Map window."
+    IDS_TOPIC + 2, "Copies contents of the Characters to Copy box to the clipboard."
+    IDS_TOPIC + 3, "Places selected character in the Characters to Copy box."
+    IDS_TOPIC + 4, "Accumulated characters to be copied to the clipboard."
+    IDS_TOPIC + 5, "Fonts available for character selection."
+    IDS_TOPIC + 8, "Table of available characters in the selected font."
+END

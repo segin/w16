@@ -1,0 +1,19 @@
+; CM6: Character Map: Characters to Copy reached by Tab and by Alt+A, then typed into
+run CHARMAP.EXE
+wait 4000
+alt s
+wait 500
+key 09
+wait 300
+key 09
+wait 500
+snap C:\Q1.BMP
+type k
+wait 500
+dump
+alt a
+wait 500
+snap C:\Q2.BMP
+type m
+wait 500
+dump
