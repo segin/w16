@@ -112,7 +112,9 @@ fi
 # OWNRUN_NET=1: a network card (QEMU's ne2k_isa at 300h, IRQ 3, on its
 # user-mode network: DHCP, DNS) for a reference with WfW's networking and
 # TCP/IP-32 (W16_WIN32S_REF=.tools/ref/wfw311t/cdrive, tests/wfwnetsetup.sh):
-# LASTDRIVE=Z as its Network Setup left it, IFSHLP.SYS, no logon box
+# LASTDRIVE=Z as its Network Setup left it, IFSHLP.SYS, no logon box.
+# OWNRUN_HOSTFWD=tcp:127.0.0.1:PORT-:139 lets the host reach the guest
+# (QEMU's hostfwd: tests/smb/smbrun.sh, WfW's file server)
 net= netq=
 if [ -n "${OWNRUN_NET:-}" ]; then
     # (and IFSHLP.SYS, which WfW's network needs and its Setup, run in
@@ -120,7 +122,7 @@ if [ -n "${OWNRUN_NET:-}" ]; then
     printf 'DEVICE=C:\\%s\\IFSHLP.SYS\r\nLASTDRIVE=Z\r\n' "$wd" >> "$base/CONFIG.SYS"
     # (no NET START: its drivers all protected-mode ones, LoadRMDrivers=No,
     # Windows starts the network itself; NET START in real mode hung)
-    netq="-netdev user,id=n0 -device ne2k_isa,netdev=n0,iobase=0x300,irq=3"
+    netq="-netdev user,id=n0${OWNRUN_HOSTFWD:+,hostfwd=$OWNRUN_HOSTFWD} -device ne2k_isa,netdev=n0,iobase=0x300,irq=3"
     ini SYSTEM.INI 'network:AutoLogon=No'
 fi
 share= sharef=
