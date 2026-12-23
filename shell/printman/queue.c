@@ -75,6 +75,10 @@ void queues_load(void)
         q->in = q->out = -1;
         q->buf = NULL;
         q->message = NULL;
+        q->remote[0] = 0;
+        q->netlist = q->watched = q->sending = FALSE;
+        q->nnet = 0;
+        q->net = NULL;
     }
 }
 
@@ -136,6 +140,8 @@ LONG job_new(HGLOBAL jcb, int port)
             ;
         *pp = j;
         q->njobs++;
+        if (q->remote[0] && q->state == Q_STALLED)
+            q->state = Q_IDLE;          /* (the network is tried again, as 3.1 does) */
     }
     GlobalUnlock(jcb);
     if (!j)
@@ -186,7 +192,7 @@ static void remove_job(QUEUE *q, JOB *j, BOOL files)
     JOB **pp;
     WORD i;
     if (j == q->jobs) {
-        if (q->started)
+        if (q->buf)
             stop(q, FALSE);
         if (q->state != Q_PAUSED)
             q->state = Q_IDLE;
@@ -263,11 +269,16 @@ void queue_alert_answer(QUEUE *q, BOOL go_on)
 /**
  * @brief Fills the queue's block from the current page, or takes up a
  *        driver's message in it.
- * @return FALSE when the page is at its end or cannot be read
+ * @return 1; 0 when the page is at its end; -1 when its file is shorter
+ *         than the page
  */
-static BOOL fill(QUEUE *q, SPAGE FAR *g)
+static int fill(QUEUE *q, SPAGE FAR *g)
 {
     int n = BLOCK;
+    if (q->pos >= g->size)
+        return 0;
+    if (g->size - q->pos < (DWORD)n)
+        n = (int)(g->size - q->pos);
     if (q->part < g->parts) {
         DWORD at = q->base + g->part[q->part].at;
         if (at < q->pos) {              /* (only the place's low word is kept) */
@@ -285,18 +296,52 @@ static BOOL fill(QUEUE *q, SPAGE FAR *g)
             q->pos += cb;
             if (q->message)
                 driver_message(q);
-            return TRUE;
+            return 1;
         }
         if (at - q->pos < (DWORD)n)
             n = (int)(at - q->pos);
     }
-    n = _lread(q->in, (LPSTR)q->buf, n);
-    if (n <= 0)
-        return FALSE;
+    if (_lread(q->in, (LPSTR)q->buf, n) != (UINT)n)
+        return -1;
     q->pos += n;
     q->have = n;
     q->sent = 0;
-    return TRUE;
+    return 1;
+}
+
+/**
+ * @brief The next block of a queue's first job, or a message in it.
+ * @return 1; 0 when there are no more pages; -1 when a page's file is
+ *         missing or cut short
+ */
+static int next_block(QUEUE *q, JOB *j)
+{
+    int r = 0;
+    while (!r) {
+        JCB FAR *b = (JCB FAR *)GlobalLock(j->jcb);
+        HGLOBAL hpage = q->page < b->pages ? b->page[q->page] : 0;
+        SPAGE FAR *g;
+        GlobalUnlock(j->jcb);
+        if (!hpage)
+            return 0;
+        g = (SPAGE FAR *)GlobalLock(hpage);
+        if (!g)
+            return -1;
+        if (q->in < 0) {
+            OFSTRUCT of;
+            q->in = OpenFile((LPCSTR)g->of + 8, &of, OF_READ | OF_SHARE_DENY_NONE);
+            q->pos = q->base = 0;
+            q->part = 1;
+        }
+        r = q->in < 0 ? -1 : fill(q, g);
+        GlobalUnlock(hpage);
+        if (!r) {                       /* the page's end */
+            _lclose(q->in);
+            q->in = -1;
+            q->page++;
+        }
+    }
+    return r;
 }
 
 /**
@@ -306,9 +351,6 @@ static BOOL fill(QUEUE *q, SPAGE FAR *g)
 BOOL queue_step(QUEUE *q)
 {
     JOB *j = q->jobs;
-    JCB FAR *b;
-    HGLOBAL hpage;
-    WORD pages;
     int n, bad;
     if (q->state == Q_PAUSED || q->state == Q_STALLED || q->state == Q_ALERT || q->asked)
         return FALSE;
@@ -321,73 +363,60 @@ BOOL queue_step(QUEUE *q)
     }
     if (q->state != Q_PRINTING) {
         q->state = Q_PRINTING;
-        show_queue(q);
+        show_status();                  /* (the list once the job is read) */
         q->since = GetTickCount();
     }
-    if (!q->started) {
+    if (!q->buf) {
         q->buf = (BYTE NEAR *)LocalAlloc(LMEM_FIXED, BLOCK);
         if (!q->buf)
             return FALSE;
-        if (!port_open(q)) {
-            LocalFree((HLOCAL)q->buf);
-            q->buf = NULL;
-            trouble(q, IDS_NOPORT);
-            return FALSE;
-        }
-        q->started = TRUE;
         q->page = 0;
         q->in = -1;
         q->have = q->sent = 0;
         j->done = 0;
-        return TRUE;
     }
-    if (q->sent < q->have) {            /* what was read goes out */
-        n = port_write(q, q->buf + q->sent, q->have - q->sent, &bad);
-        q->sent += n;
-        j->done += n;
-        if (bad)
-            trouble(q, bad);
-        return n > 0;
-    }
-    b = (JCB FAR *)GlobalLock(j->jcb);
-    pages = b->pages;
-    hpage = q->page < pages ? b->page[q->page] : 0;
-    GlobalUnlock(j->jcb);
-    if (q->page >= pages) {             /* done, once the port has it all */
-        if (!port_empty(q))
+    if (q->sent >= q->have) {
+        n = next_block(q, j);
+        if (n < 0) {                    /* (told, and the job is gone, as 3.1's) */
+            temp_error(q);
+            if (q->jobs == j) {
+                remove_job(q, j, FALSE);
+                show_queue(q);
+            }
+            return FALSE;
+        }
+        if (!q->started) {
+            show_queue(q);
+            UpdateWindow(wnd);          /* (with nothing printed yet) */
+        }
+        if (n > 0 && q->sent < q->have)
+            goto write;
+        if (n > 0)                      /* (a driver's message) */
+            return TRUE;
+        if (!port_empty(q))             /* done, once the port has it all */
             return FALSE;
         stop(q, TRUE);
         remove_job(q, j, FALSE);
         show_queue(q);
         return TRUE;
     }
-    {
-        SPAGE FAR *g = (SPAGE FAR *)GlobalLock(hpage);
-        BOOL more = TRUE;
-        if (!g) {
-            q->page++;
-            return TRUE;
+write:
+    if (!q->started) {                  /* (opened once there is something for it) */
+        n = port_open(q);
+        if (n) {
+            stop(q, FALSE);
+            q->state = Q_STALLED;
+            if (n > 0)
+                port_error(q, n);
+            show_queue(q);
+            return FALSE;
         }
-        if (q->in < 0) {
-            OFSTRUCT of;
-            q->in = OpenFile((LPCSTR)g->of + 8, &of, OF_READ | OF_SHARE_DENY_NONE);
-            q->pos = q->base = 0;
-            q->part = 1;
-            if (q->in < 0) {
-                GlobalUnlock(hpage);
-                q->page++;
-                trouble(q, IDS_NOSPOOLFILE);
-                return FALSE;
-            }
-        } else
-            more = fill(q, g);
-        GlobalUnlock(hpage);
-        if (!more) {
-            _lclose(q->in);
-            q->in = -1;
-            q->have = q->sent = 0;
-            q->page++;
-        }
+        q->started = TRUE;
     }
-    return TRUE;
+    n = port_write(q, q->buf + q->sent, q->have - q->sent, &bad);
+    q->sent += n;
+    j->done += n;
+    if (bad)
+        trouble(q, bad);
+    return n > 0;
 }

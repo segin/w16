@@ -24,7 +24,8 @@
 # REFRUN_HDIMG = a raw hard disk image (512-byte sectors, 63 per track, 16
 # heads) attached as BIOS disk 80h without a DOS drive (imgmount 2 -fs none;
 # implies REFRUN_X): INT 13h's own disk. REFRUN_COM1 = a host file that gets
-# COM1 (serial1=file; implies REFRUN_X): a probe VxD's lines.
+# COM1 (serial1=file; implies REFRUN_X): a probe VxD's lines. With it,
+# REFRUN_LPT1 = the same for LPT1 (a printer that takes everything).
 # REFRUN_X=1: run in DOSBox-X instead of DOSBox (its FPU keeps the status
 # flags); REFRUN_FPU=false then runs without a coprocessor.
 # Standard mode (/S) on a 386 or later runs KRNL386.EXE; KRNL286.EXE only
@@ -110,7 +111,9 @@ fi
 if [ -n "${REFRUN_COM1:-}" ]; then
     rm -f "$REFRUN_COM1"
     com1="[serial]
-serial1=file file:$REFRUN_COM1"
+serial1=file file:$REFRUN_COM1${REFRUN_LPT1:+
+[parallel]
+parallel1=file append:$REFRUN_LPT1}"
     REFRUN_X=1
 fi
 if [ -n "${REFRUN_CPU:-}" ]; then

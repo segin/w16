@@ -26,8 +26,8 @@ static HFONT font, bold;
 static int rowcy, bcx, bcy, top;        /* a line, a button, where the list starts */
 static int cxClient, cyClient;
 
-static int selq;                        /* the queue selected */
-static JOB *selj;                       /* its job, NULL: the printer's line */
+int selq;                               /* the queue selected */
+JOB *selj;                              /* its job, NULL: the printer's line */
 static int first;                       /* the first line shown */
 static JOB *movej;                      /* the job being moved (with selq), NULL none */
 static int moveto;                      /* where to: its place in the queue */
@@ -36,12 +36,14 @@ static int downy;
 
 /* settings */
 static int priority = IDM_MEDIUM, alerts = IDM_FLASH;
-static BOOL show_time = TRUE, show_size = TRUE, net_update = TRUE, net_direct = TRUE;
-static BOOL network;
+static BOOL show_time = TRUE, show_size = TRUE;
+BOOL network;                           /* a network driver is there */
 
 static BOOL active;                     /* one of our windows is */
 static int boxes;                       /* message boxes up */
-static UINT help_msg;                   /* "ShellHelp"'s */
+UINT help_msg;                          /* "ShellHelp"'s */
+static UINT menu_item;                  /* the menus' item last pointed to */
+static HHOOK filter;
 static const char s_sec[] = "spooler", s_help[] = "PRINTMAN.HLP";
 static char title[40];
 
@@ -53,9 +55,9 @@ static char title[40];
 /* ---- texts ---- */
 
 /** @brief Loads string id with %1 to %4 replaced. */
-static void text(char *d, int size, int id, LPCSTR a1, LPCSTR a2, LPCSTR a3)
+void string(char *d, int size, int id, LPCSTR a1, LPCSTR a2, LPCSTR a3)
 {
-    char f[256];
+    char f[400];
     int i, n = 0;
     LoadString(inst, id, f, sizeof f);
     for (i = 0; f[i] && n < size - 1; i++) {
@@ -72,16 +74,39 @@ static void text(char *d, int size, int id, LPCSTR a1, LPCSTR a2, LPCSTR a3)
 /** @brief A queue's state in words. */
 static void state_text(const QUEUE *q, char *d, int size)
 {
-    LoadString(inst, IDS_STATE + q->state, d, size);
+    if (q->netlist)
+        LoadString(inst, IDS_NETSTATE + (q->neterr ? 5 : q->netstate > 4 ? 2 : q->netstate), d, size);
+    else
+        LoadString(inst, IDS_STATE + q->state, d, size);
 }
 
-/** @brief The time and date as a job shows them ("9:53 PM 3/4/1993"), in
+/** @brief A time and date as a job shows them ("9:53 PM 3/4/1993"), in
  * WIN.INI's [intl] order and signs. */
+void time_text(char *d, int year, int mon, int day, int h, int m)
+{
+    char sd[4], st[4], ap[8], t[16];
+    int order = GetProfileInt("intl", "iDate", 0);
+    GetProfileString("intl", "sDate", "/", sd, sizeof sd);
+    GetProfileString("intl", "sTime", ":", st, sizeof st);
+    ap[0] = 0;
+    if (!GetProfileInt("intl", "iTime", 0)) {
+        ap[0] = ' ';
+        GetProfileString("intl", h < 12 ? "s1159" : "s2359", h < 12 ? "AM" : "PM", ap + 1, sizeof ap - 1);
+        h = h % 12 ? h % 12 : 12;
+    }
+    wsprintf(t, GetProfileInt("intl", "iTLZero", 0) ? "%02d%s%02d" : "%d%s%02d", h, (LPSTR)st, m);
+    if (order == 1)
+        wsprintf(d, "%s%s %d%s%d%s%d", (LPSTR)t, (LPSTR)ap, day, (LPSTR)sd, mon, (LPSTR)sd, year);
+    else if (order == 2)
+        wsprintf(d, "%s%s %d%s%d%s%d", (LPSTR)t, (LPSTR)ap, year, (LPSTR)sd, mon, (LPSTR)sd, day);
+    else
+        wsprintf(d, "%s%s %d%s%d%s%d", (LPSTR)t, (LPSTR)ap, mon, (LPSTR)sd, day, (LPSTR)sd, year);
+}
+
+/** @brief The time now, so. */
 void now_text(char *d)
 {
     WORD cxr = 0, dxr = 0, year = 0;
-    char sd[4], st[4], ap[8], t[16];
-    int h, m, order;
     _asm {
         mov ah, 2Ch
         call DOS3Call
@@ -91,26 +116,7 @@ void now_text(char *d)
         mov year, cx
         mov dxr, dx
     }
-    h = HIBYTE(cxr);
-    m = LOBYTE(cxr);
-    GetProfileString("intl", "sDate", "/", sd, sizeof sd);
-    GetProfileString("intl", "sTime", ":", st, sizeof st);
-    order = GetProfileInt("intl", "iDate", 0);
-    ap[0] = 0;
-    if (!GetProfileInt("intl", "iTime", 0)) {
-        ap[0] = ' ';
-        GetProfileString("intl", h < 12 ? "s1159" : "s2359", h < 12 ? "AM" : "PM", ap + 1, sizeof ap - 1);
-        h = h % 12 ? h % 12 : 12;
-    }
-    wsprintf(t, GetProfileInt("intl", "iTLZero", 0) ? "%02d%s%02d" : "%d%s%02d", h, (LPSTR)st, m);
-    m = HIBYTE(dxr);
-    h = LOBYTE(dxr);
-    if (order == 1)
-        wsprintf(d, "%s%s %d%s%d%s%d", (LPSTR)t, (LPSTR)ap, h, (LPSTR)sd, m, (LPSTR)sd, year);
-    else if (order == 2)
-        wsprintf(d, "%s%s %d%s%d%s%d", (LPSTR)t, (LPSTR)ap, year, (LPSTR)sd, m, (LPSTR)sd, h);
-    else
-        wsprintf(d, "%s%s %d%s%d%s%d", (LPSTR)t, (LPSTR)ap, m, (LPSTR)sd, h, (LPSTR)sd, year);
+    time_text(d, year, HIBYTE(dxr), LOBYTE(dxr), HIBYTE(cxr), LOBYTE(cxr));
 }
 
 /* ---- the list's lines ---- */
@@ -120,7 +126,7 @@ static int line_of(int i)
 {
     int k, n = 0;
     for (k = 0; k < i; k++)
-        n += queues[k].njobs + 2;
+        n += ROWS(&queues[k]) + 2;
     return n;
 }
 
@@ -135,7 +141,7 @@ static int place(const QUEUE *q, const JOB *j)
 {
     const JOB *k;
     int n = 0;
-    for (k = q->jobs; k && k != j; k = k->next)
+    for (k = LIST(q); k && k != j; k = k->next)
         n++;
     return n;
 }
@@ -143,7 +149,7 @@ static int place(const QUEUE *q, const JOB *j)
 /** @brief The job at a place, NULL past the end. */
 static JOB *job_at(const QUEUE *q, int n)
 {
-    JOB *j = q->jobs;
+    JOB *j = LIST(q);
     while (j && n--)
         j = j->next;
     return j;
@@ -160,12 +166,12 @@ static BOOL at_line(int n, int *q, JOB **j)
 {
     int i;
     for (i = 0; i < nqueues; i++) {
-        if (n <= queues[i].njobs) {
+        if (n <= ROWS(&queues[i])) {
             *q = i;
             *j = n ? job_at(&queues[i], n - 1) : NULL;
             return n >= 0;
         }
-        n -= queues[i].njobs + 2;
+        n -= ROWS(&queues[i]) + 2;
         if (n < 0)
             return FALSE;
     }
@@ -205,10 +211,17 @@ static void repaint(void)
     InvalidateRect(wnd, &r, TRUE);
 }
 
-/** @brief The line about the selection, and which buttons are for it. */
-static void show_status(void)
+/** @brief Enables or disables a button that is not so yet. */
+static void enable(int i, BOOL on)
 {
-    char s[200], t[200], st[40];
+    if (IsWindowEnabled(buttons[i]) != on)
+        EnableWindow(buttons[i], on);
+}
+
+/** @brief The line about the selection, and which buttons are for it. */
+void show_status(void)
+{
+    char s[300], t[300], st[40];
     QUEUE *q;
     if (!status)
         return;
@@ -220,23 +233,38 @@ static void show_status(void)
         return;
     }
     q = &queues[selq];
-    if (selj)
-        text(s, sizeof s, selj == q->jobs ? IDS_CURRENT : IDS_WAITING, selj->title, q->name, q->port);
-    else {
+    if (selj && q->netlist) {
+        char f[80];
+        LoadString(inst, IDS_JOBSTATE + (selj->status & 3), st, sizeof st);
+        LoadString(inst, IDS_NETJOB, f, sizeof f);
+        wsprintf(s, f, selj->id, (LPSTR)selj->title, (LPSTR)st, (LPSTR)q->remote);
+    } else if (selj && q->remote[0]) {
+        char f[80];
+        LoadString(inst, IDS_SENDING, f, sizeof f);
+        wsprintf(s, f, (LPSTR)selj->title, (LPSTR)q->remote, (LPSTR)q->port, (LPSTR)q->name);
+    } else if (selj)
+        string(s, sizeof s, selj == q->jobs ? IDS_CURRENT : IDS_WAITING, selj->title, q->name, q->port);
+    else if (q->netlist && q->neterr)
+        net_text(q->neterr, s, sizeof s);
+    else if (q->remote[0]) {
+        /* (3.1's words here are not the list's: Problem is STALLED and
+           Pending Active; our own jobs' queue is always "Printing") */
+        char f[80];
+        LoadString(inst, !q->netlist ? IDS_STATE + Q_PRINTING : q->netstate == 1 ? IDS_NETSTATE + 1 :
+                   q->netstate == 0 || q->netstate == 3 ? IDS_NETSTATE : IDS_STATE + Q_STALLED, st, sizeof st);
+        LoadString(inst, IDS_NETPRINTERIS, f, sizeof f);
+        wsprintf(s, f, (LPSTR)q->name, (LPSTR)q->remote, (LPSTR)q->port, (LPSTR)st);
+    } else {
         state_text(q, st, sizeof st);
-        text(s, sizeof s, IDS_PRINTERIS, q->name, q->port, st);
+        string(s, sizeof s, IDS_PRINTERIS, q->name, q->port, st);
     }
     GetWindowText(status, t, sizeof t);
     if (lstrcmp(s, t))
         SetWindowText(status, s);
-    if (IsWindowEnabled(buttons[2]) != (selj != NULL)) {
-        EnableWindow(buttons[0], !selj);
-        EnableWindow(buttons[1], !selj);
-        EnableWindow(buttons[2], selj != NULL);
-    } else if (!selj && !IsWindowEnabled(buttons[0])) {
-        EnableWindow(buttons[0], TRUE);
-        EnableWindow(buttons[1], TRUE);
-    }
+    /* a queue of the network is not ours to pause, its jobs are */
+    enable(0, q->netlist ? selj != NULL : !selj);
+    enable(1, q->netlist ? selj != NULL : !selj);
+    enable(2, selj != NULL);
 }
 
 /**
@@ -251,7 +279,7 @@ void show_queue(QUEUE *q)
     JOB *j;
     (void)q;
     if (selj) {
-        for (j = queues[selq].jobs; j && j != selj; j = j->next)
+        for (j = LIST(&queues[selq]); j && j != selj; j = j->next)
             ;
         if (!j)
             selj = job_at(&queues[selq], lastplace);
@@ -345,24 +373,28 @@ static void paint_line(HDC hdc, int n)
     pen = SelectObject(hdc, CreatePen(PS_SOLID, 1, fg));
     if (!j) {
         state_text(q, st, sizeof st);
-        text(s, sizeof s, IDS_HEADER, q->name, q->port, st);
+        string(s, sizeof s, IDS_HEADER, q->name, q->remote[0] ? q->remote : q->port, st);
         ExtTextOut(hdc, 24 * rowcy / 16, r.top + LINEOFF, ETO_OPAQUE, &r, s, lstrlen(s), NULL);
-        if (q->state == Q_PAUSED)
+        if (q->netlist ? !q->neterr && q->netstate == 1 : q->state == Q_PAUSED)
             pause_mark(hdc, 3, r.top + LINEOFF);
-        else if (q->state == Q_PRINTING || q->state == Q_ALERT)
+        else if (!q->netlist && (q->state == Q_PRINTING || q->state == Q_ALERT))
             print_mark(hdc, 3, r.top + LINEOFF);
     } else {
         ExtTextOut(hdc, 48 * rowcy / 16, r.top + LINEOFF, ETO_OPAQUE, &r, j->title, lstrlen(j->title), NULL);
-        if (j == q->jobs)
+        if (q->netlist ? (j->status & 3) == 1 : FALSE)
+            pause_mark(hdc, 27 * rowcy / 16, r.top + LINEOFF);
+        else if (q->netlist && (j->status & 0x1FF8) && (j->status & 3) != 3)
+            TextOut(hdc, 27 * rowcy / 16, r.top + LINEOFF, "!", 1);
+        else if (q->netlist ? (j->status & 3) == 3 : j == q->jobs)
             print_mark(hdc, 27 * rowcy / 16, r.top + LINEOFF);
         else {
-            wsprintf(s, "%d", place(q, j) + 1);
+            wsprintf(s, "%d", q->netlist ? j->position : place(q, j) + 1);
             TextOut(hdc, 27 * rowcy / 16, r.top + LINEOFF, s, lstrlen(s));
         }
         if (show_size) {
-            DWORD size = job_size(j);
+            DWORD size = q->netlist ? j->size : job_size(j);
             DWORD k = (size + 1023) / 1024;
-            if (j == q->jobs) {
+            if (j == q->jobs && !q->netlist) {
                 DWORD p = size ? j->done / (size / 100 ? size / 100 : 1) : 0;
                 wsprintf(s, "%ld%% of %ldK", p > 100 ? 100L : p, k);
             } else
@@ -423,7 +455,7 @@ static void paint(void)
 /* ---- boxes ---- */
 
 /** @brief A message box; printing goes on under it. */
-static int box(HWND owner, LPCSTR s, LPCSTR cap, UINT flags)
+int box(HWND owner, LPCSTR s, LPCSTR cap, UINT flags)
 {
     int r;
     if (!boxes++)
@@ -450,14 +482,34 @@ static void cancel_move(void)
  * alert setting says (as 3.1's); Cancel stalls the queue. */
 void trouble(QUEUE *q, int id)
 {
-    char s[256];
-    text(s, sizeof s, id, q->port, q->name, NULL);
+    char s[400];
+    string(s, sizeof s, id, q->port, q->name, NULL);
     q->asked = TRUE;
     if (box(wnd, s, title, MB_RETRYCANCEL | MB_ICONSTOP) != IDRETRY && q->jobs)
         q->state = Q_STALLED;
     q->since = GetTickCount();
     q->asked = FALSE;
     show_queue(q);
+}
+
+/** @brief A queue's port cannot be opened: the queue is stalled already. */
+void port_error(QUEUE *q, int id)
+{
+    char s[256];
+    string(s, sizeof s, id, q->port, NULL, NULL);
+    q->asked = TRUE;
+    box(NULL, s, title, MB_OK | MB_ICONEXCLAMATION | MB_SYSTEMMODAL);
+    q->asked = FALSE;
+}
+
+/** @brief A page's temporary file is not as it was written. */
+void temp_error(QUEUE *q)
+{
+    char s[200];
+    LoadString(inst, IDS_NOSPOOLFILE, s, sizeof s);
+    q->asked = TRUE;
+    box(wnd, s, title, MB_OK | MB_ICONEXCLAMATION);
+    q->asked = FALSE;
 }
 
 /** @brief Asks the driver's messages that wait. */
@@ -527,7 +579,7 @@ static void load_settings(void)
     show_time = yes("DisplayTime", TRUE);
     show_size = yes("DisplaySize", TRUE);
     net_update = yes("netupdate", TRUE);
-    net_direct = yes("netspool", TRUE);
+    net_direct = !yes("netspool", FALSE);
 }
 
 /** @brief The window's place, kept as "x y cx cy" when it closes. */
@@ -557,59 +609,24 @@ static BOOL number(LPSTR *p, int *v)
     return any;
 }
 
-/** @brief Network Settings (only with a network). */
-BOOL FAR PASCAL __export NetOptionsDlg(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
-{
-    (void)lp;
-    switch (msg) {
-    case WM_INITDIALOG:
-        CheckDlgButton(dlg, IDC_NETUPDATE, net_update);
-        CheckDlgButton(dlg, IDC_NETDIRECT, net_direct);
-        return TRUE;
-    case WM_COMMAND:
-        if (wp == IDOK) {
-            net_update = IsDlgButtonChecked(dlg, IDC_NETUPDATE) != 0;
-            net_direct = IsDlgButtonChecked(dlg, IDC_NETDIRECT) != 0;
-            put_yes("netupdate", net_update);
-            put_yes("netspool", net_direct);
-        }
-        if (wp == IDOK || wp == IDCANCEL)
-            EndDialog(dlg, wp);
-        return TRUE;
-    }
-    return FALSE;
-}
-
 /* ---- commands ---- */
 
-/** @brief The network driver's functions (USER, by name). */
-static FARPROC net_fn(LPCSTR name)
+/** @brief The printers and their queues read anew. */
+static void reload(void)
 {
-    return GetProcAddress(GetModuleHandle("USER"), name);
+    net_close();
+    GetSpoolJob(31, 0);                 /* (CP_REINIT) */
+    queues_load();
+    selq = first = 0;
+    selj = NULL;
+    net_open();
+    show_queue(NULL);
 }
 
-/** @brief The network driver's view of a queue; NULL lets the user name one. */
-static void net_queue(LPSTR port)
-{
-    typedef WORD (FAR PASCAL *VIEW)(HWND, LPSTR);
-    typedef WORD (FAR PASCAL *GETCON)(LPSTR, LPSTR, UINT FAR *);
-    char name[130], s[200];
-    UINT n = sizeof name;
-    VIEW view = (VIEW)net_fn("WNETVIEWQUEUEDIALOG");
-    GETCON con = (GETCON)net_fn("WNETGETCONNECTION");
-    name[0] = 0;
-    if (port && (!con || con(port, name, &n)))
-        name[0] = 0;
-    if (port && !name[0] || !view || view(wnd, port ? name : NULL) == 1) {
-        text(s, sizeof s, IDS_NETNONE, port ? port : "", NULL, NULL);
-        box(wnd, s, title, MB_OK | MB_ICONINFORMATION);
-    }
-}
-
-/** @brief Printer Setup: Control Panel's Printers, asked of MAIN.CPL by the
- * messages 3.1's sends it (1, 100 with 1 and 1, 7); then the printers read
- * again if nothing waits. */
-static void printer_setup(void)
+/** @brief A dialog of Control Panel's Printers, asked of MAIN.CPL by the
+ * messages 3.1's sends it (1, msg, 7): 100 with 1 and 1 Printer Setup, 101
+ * Network Connections; then the printers read again if nothing waits. */
+static void control_panel(int msg, LPARAM l1, LPARAM l2)
 {
     typedef LONG (FAR PASCAL *APPLET)(HWND, UINT, LPARAM, LPARAM);
     HINSTANCE h;
@@ -625,7 +642,7 @@ static void printer_setup(void)
         if (!boxes++)
             SetTimer(wnd, TIMER_PRINT, 100, NULL);
         cpl(NULL, 1, 0, 0);
-        cpl(wnd, 100, 1, 1);
+        cpl(wnd, msg, l1, l2);
         cpl(NULL, 7, 0, 0);
         if (!--boxes)
             KillTimer(wnd, TIMER_PRINT);
@@ -635,11 +652,10 @@ static void printer_setup(void)
     }
     if (h >= HINSTANCE_ERROR)
         FreeLibrary(h);
-    if (!jobs_left()) {
-        GetSpoolJob(31, 0);             /* (CP_REINIT) */
-        queues_load();
-        selq = first = 0;
-        selj = NULL;
+    if (msg == 100 && !jobs_left())
+        reload();
+    else if (msg == 101) {
+        net_open();
         show_queue(NULL);
     }
 }
@@ -651,8 +667,12 @@ static void delete_job(void)
     JOB *j = selj, *k;
     if (!j)
         return;
+    if (queues[selq].netlist) {
+        net_command(&queues[selq], j, IDC_DELETE);
+        return;
+    }
     cancel_move();
-    text(s, sizeof s, IDS_QUITDOC, j->title, NULL, NULL);
+    string(s, sizeof s, IDS_QUITDOC, j->title, NULL, NULL);
     if (box(wnd, s, title, MB_OKCANCEL | MB_ICONEXCLAMATION) == IDCANCEL)
         return;
     for (k = queues[selq].jobs; k && k != j; k = k->next)
@@ -677,15 +697,38 @@ static BOOL may_close(BOOL session)
 static void init_menu(HMENU m)
 {
     int i;
-    static const int net[] = { IDM_REFRESH, IDM_NETQUEUE, IDM_OTHERQUEUE, IDM_NETSETTINGS, IDM_CONNECT };
+    BOOL look = network && net_can_look();
     for (i = IDM_HIGH; i <= IDM_LOW; i++)
         CheckMenuItem(m, i, i == priority ? MF_CHECKED : MF_UNCHECKED);
     for (i = IDM_ALWAYS; i <= IDM_IGNORE; i++)
         CheckMenuItem(m, i, i == alerts ? MF_CHECKED : MF_UNCHECKED);
     CheckMenuItem(m, IDM_TIME, show_time ? MF_CHECKED : MF_UNCHECKED);
     CheckMenuItem(m, IDM_SIZE, show_size ? MF_CHECKED : MF_UNCHECKED);
-    for (i = 0; i < 5; i++)
-        EnableMenuItem(m, net[i], network ? MF_ENABLED : MF_GRAYED);
+    EnableMenuItem(m, IDM_REFRESH, look ? MF_ENABLED : MF_GRAYED);
+    EnableMenuItem(m, IDM_NETQUEUE, look && nqueues && queues[selq].remote[0] ? MF_ENABLED : MF_GRAYED);
+    EnableMenuItem(m, IDM_OTHERQUEUE, look ? MF_ENABLED : MF_GRAYED);
+    EnableMenuItem(m, IDM_NETSETTINGS, network ? MF_ENABLED : MF_GRAYED);
+    EnableMenuItem(m, IDM_CONNECT, network ? MF_ENABLED : MF_GRAYED);
+}
+
+/** @brief The help topic of a command (its number and 5000, 3.1's). */
+void help_topic(int id)
+{
+    WinHelp(wnd, s_help, HELP_CONTEXT, 5000L + id);
+}
+
+/** @brief F1 in a menu or a dialog: "ShellHelp" for its window. */
+LRESULT FAR PASCAL __export MessageFilter(int code, WPARAM wp, LPARAM lp)
+{
+    MSG FAR *m = (MSG FAR *)lp;
+    if ((code == MSGF_MENU || code == MSGF_DIALOGBOX) && m->message == WM_KEYDOWN && m->wParam == VK_F1) {
+        HWND d = m->hwnd;
+        while (code == MSGF_DIALOGBOX && d && (GetWindowLong(d, GWL_STYLE) & WS_CHILD))
+            d = GetParent(d);
+        PostMessage(code == MSGF_MENU ? wnd : d, help_msg, code, 0);
+        return 1;
+    }
+    return CallNextHookEx(filter, code, wp, lp);
 }
 
 /** @brief A command of the menus, the buttons or the keys. */
@@ -694,7 +737,9 @@ static void command(int id)
     QUEUE *q = &queues[selq];
     switch (id) {
     case IDC_PAUSE:
-        if (nqueues && !selj) {
+        if (selj && q->netlist)
+            net_command(q, selj, id);
+        else if (nqueues && !selj && !q->netlist) {
             if (q->state != Q_ALERT)
                 q->state = Q_PAUSED;
             show_queue(q);
@@ -702,9 +747,11 @@ static void command(int id)
         SetFocus(wnd);
         break;
     case IDC_RESUME:
-        if (nqueues && !selj) {
+        if (selj && q->netlist)
+            net_command(q, selj, id);
+        else if (nqueues && !selj && !q->netlist) {
             if (q->state == Q_PAUSED || q->state == Q_STALLED) {
-                q->state = q->jobs ? Q_PRINTING : Q_IDLE;
+                q->state = Q_IDLE;      /* (queue_step goes on) */
                 q->since = GetTickCount();
             }
             show_queue(q);
@@ -738,30 +785,33 @@ static void command(int id)
         repaint();
         break;
     case IDM_REFRESH:
+        net_open();
         show_queue(NULL);
         break;
     case IDM_NETQUEUE:
-        if (nqueues)
-            net_queue(q->port);
+        if (nqueues && q->remote[0])
+            net_view(q);
         break;
     case IDM_OTHERQUEUE:
-        net_queue(NULL);
+        net_view(NULL);
         break;
     case IDM_NETSETTINGS: {
-        FARPROC p = MakeProcInstance((FARPROC)NetOptionsDlg, inst);
-        DialogBox(inst, MAKEINTRESOURCE(IDD_NETOPTIONS), wnd, (DLGPROC)p);
-        FreeProcInstance(p);
+        BOOL was = net_update;
+        if (!net_dialog(IDD_NETOPTIONS, NetOptionsDlg, 0))
+            break;
+        put_yes("netupdate", net_update);
+        put_yes("netspool", !net_direct);       /* (yes: through us) */
+        if (net_update != was) {
+            net_open();
+            show_queue(NULL);
+        }
         break;
     }
-    case IDM_CONNECT: {
-        typedef WORD (FAR PASCAL *CONDLG)(HWND, WORD);
-        CONDLG f = (CONDLG)net_fn("WNETCONNECTIONDIALOG");
-        if (f)
-            f(wnd, 2);                  /* (WNTYPE_PRINTER) */
+    case IDM_CONNECT:
+        control_panel(101, 0, 0);
         break;
-    }
     case IDM_SETUP:
-        printer_setup();
+        control_panel(100, 1, 1);
         break;
     case IDM_CONTENTS:
         WinHelp(wnd, s_help, HELP_INDEX, 0);
@@ -774,7 +824,7 @@ static void command(int id)
         break;
     case IDM_ABOUT: {
         char t[40];
-        text(t, sizeof t, IDS_TITLE, NULL, NULL, NULL);
+        string(t, sizeof t, IDS_TITLE, NULL, NULL, NULL);
         ShellAbout(wnd, t, "", LoadIcon(inst, MAKEINTRESOURCE(IDI_PRINTMAN)));
         break;
     }
@@ -831,7 +881,7 @@ static BOOL key(WPARAM vk)
     if (!nqueues)
         return FALSE;
     if ((vk == VK_UP || vk == VK_DOWN) && GetKeyState(VK_CONTROL) < 0) {
-        if (!selj || selj == queues[selq].jobs)
+        if (!selj || queues[selq].netlist || selj == queues[selq].jobs)
             return TRUE;
         if (!movej) {
             movej = selj;
@@ -859,12 +909,12 @@ static BOOL key(WPARAM vk)
             select(q, j);
         return TRUE;
     case VK_HOME:
-        if (queues[selq].jobs)
-            select(selq, queues[selq].jobs);
+        if (ROWS(&queues[selq]))
+            select(selq, LIST(&queues[selq]));
         return TRUE;
     case VK_END:
-        if (queues[selq].jobs)
-            select(selq, job_at(&queues[selq], queues[selq].njobs - 1));
+        if (ROWS(&queues[selq]))
+            select(selq, job_at(&queues[selq], ROWS(&queues[selq]) - 1));
         return TRUE;
     case VK_PRIOR:
     case VK_NEXT:
@@ -968,6 +1018,12 @@ LONG FAR PASCAL __export SpoolerWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case 0x1002:
         job_gone((HGLOBAL)wp);
         return 1;
+    case 0x0500:                        /* the network driver: queue wp changed */
+        if ((int)wp < nqueues) {
+            net_look(&queues[wp]);
+            show_queue(NULL);
+        }
+        return 0;
     case 0x1004:                        /* (posted, it ends the main loop's wait) */
         return 0;
 
@@ -1037,7 +1093,7 @@ LONG FAR PASCAL __export SpoolerWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         if ((int)HIWORD(lp) < top || !at_line(n, &i, &j))
             return 0;
         select(i, j);
-        if (j && j != queues[i].jobs) {
+        if (j && !queues[i].netlist && j != queues[i].jobs) {
             armed = TRUE;
             downy = HIWORD(lp);
             SetCapture(h);
@@ -1076,7 +1132,8 @@ LONG FAR PASCAL __export SpoolerWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_COMMAND:
         command(wp);
         return 0;
-    case WM_SETFOCUS:
+    case WM_MENUSELECT:
+        menu_item = LOWORD(lp) & (MF_POPUP | MF_SEPARATOR) ? 0 : wp;
         break;
     case WM_DROPFILES: {
         char name[144];
@@ -1089,11 +1146,7 @@ LONG FAR PASCAL __export SpoolerWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_WININICHANGE:
         if (!jobs_left() && (!lp || !lstrcmpi((LPSTR)lp, "devices") || !lstrcmpi((LPSTR)lp, "PrinterPorts"))) {
-            GetSpoolJob(31, 0);
-            queues_load();
-            selq = first = 0;
-            selj = NULL;
-            show_queue(NULL);
+            reload();
         }
         break;
     case WM_SYSCOLORCHANGE:
@@ -1116,6 +1169,7 @@ LONG FAR PASCAL __export SpoolerWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_DESTROY:
         GetSpoolJob(21, 0);             /* (no more news) */
+        net_close();
         jobs_drop_all();
         WinHelp(h, s_help, HELP_QUIT, 0);
         DragAcceptFiles(h, FALSE);
@@ -1125,15 +1179,22 @@ LONG FAR PASCAL __export SpoolerWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     default:
         if (msg == help_msg && help_msg) {
-            WinHelp(h, s_help, HELP_INDEX, 0);
+            if (wp == MSGF_MENU && menu_item && menu_item < 0xF000) {
+                SendMessage(h, WM_CANCELMODE, 0, 0);
+                help_topic(menu_item);
+            } else if (wp != MSGF_MENU)
+                WinHelp(h, s_help, HELP_INDEX, 0);
             return 0;
         }
     }
     return DefWindowProc(h, msg, wp, lp);
 }
 
-/** @brief Messages first; between them the queues print, a block each time,
- * more seldom with a lower priority; nothing to do: WaitMessage. */
+/** @brief Messages first; between them the queues print, a block each time.
+ * Between two blocks the others get so many turns with each priority that
+ * the time a job takes, and what it leaves them, are as measured on 3.1 (a
+ * file of 4 MB, SNAP's busy: some 76, 9 and 1 turns a block). Nothing to do:
+ * WaitMessage. */
 static int loop(void)
 {
     MSG m;
@@ -1157,7 +1218,7 @@ static int loop(void)
             if (queues[i].state == Q_PRINTING && !queues[i].asked)
                 busy = TRUE;            /* (a port that is not ready: tried again) */
         }
-        quiet = priority == IDM_HIGH ? 0 : priority == IDM_MEDIUM ? 1 : 4;
+        quiet = priority == IDM_HIGH ? 0 : priority == IDM_MEDIUM ? 10 : 79;
         if (!busy)
             WaitMessage();
     }
@@ -1171,6 +1232,8 @@ int PASCAL WinMain(HINSTANCE hinst, HINSTANCE prev, LPSTR cmd, int show)
     int x = CW_USEDEFAULT, y = 0, cx = CW_USEDEFAULT, cy = 0;
     typedef WORD (FAR PASCAL *GETCAPS)(WORD);
     GETCAPS caps;
+    FARPROC proc;
+    int r;
     (void)cmd;
     inst = hinst;
     LoadString(inst, IDS_TITLE, title, sizeof title);
@@ -1191,7 +1254,7 @@ int PASCAL WinMain(HINSTANCE hinst, HINSTANCE prev, LPSTR cmd, int show)
     }
     load_settings();
     caps = (GETCAPS)net_fn("WNETGETCAPS");
-    network = caps && caps(2) != 0;     /* (WNNC_NET_TYPE) */
+    network = caps && (caps(1) || caps(2));     /* (a driver is there) */
     help_msg = RegisterWindowMessage("ShellHelp");
     wc.style = CS_DBLCLKS;
     wc.lpfnWndProc = SpoolerWndProc;
@@ -1216,8 +1279,15 @@ int PASCAL WinMain(HINSTANCE hinst, HINSTANCE prev, LPSTR cmd, int show)
     DragAcceptFiles(wnd, TRUE);
     accel = LoadAccelerators(inst, MAKEINTRESOURCE(IDA_ACCEL));
     GetSpoolJob(21, (LONG)(WORD)wnd);   /* (SP_REGISTER: GDI's jobs come here) */
+    net_open();
     show_queue(NULL);
     ShowWindow(wnd, show);
     UpdateWindow(wnd);
-    return loop();
+    proc = MakeProcInstance((FARPROC)MessageFilter, inst);
+    filter = SetWindowsHookEx(WH_MSGFILTER, (HOOKPROC)proc, inst, GetCurrentTask());
+    r = loop();
+    if (filter)
+        UnhookWindowsHookEx(filter);
+    FreeProcInstance(proc);
+    return r;
 }

@@ -35,11 +35,9 @@ typedef void (FAR PASCAL *DEVM)(HWND, HINSTANCE, LPSTR, LPSTR);
 typedef int (FAR PASCAL *DEVINST)(HWND, LPSTR, LPSTR, LPSTR);
 
 /* USER's calls to the network driver (Windows 3.1 DDK) */
+#define WNNC_NET_TYPE 2
 #define WNNC_DIALOG 8
-#define WNNC_DLG_CONNECTION 0x0040
-#define WNTYPE_PRINTER 2
 extern WORD FAR PASCAL WNetGetCaps(WORD);               /* USER.513 */
-extern WORD FAR PASCAL WNetConnectionDialog(HWND, WORD);        /* USER.527 */
 
 PRINTER FAR *g_prn;
 static HGLOBAL prn_mem;
@@ -483,7 +481,7 @@ BOOL FAR PASCAL __loadds ConnectProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
         SetDlgItemInt(dlg, IDC_CN_RETRY, p.retry, TRUE);
         GetProfileString(s_windows, "DosPrint", "no", port, sizeof port);
         CheckDlgButton(dlg, IDC_CN_FAST, lstrcmpi(port, "yes") != 0);
-        EnableWindow(GetDlgItem(dlg, IDC_CN_NETWORK), WNetGetCaps(WNNC_DIALOG) & WNNC_DLG_CONNECTION);
+        EnableWindow(GetDlgItem(dlg, IDC_CN_NETWORK), WNetGetCaps(WNNC_NET_TYPE) != 0);
         port_kind(dlg);
         return TRUE;
     }
@@ -520,7 +518,7 @@ BOOL FAR PASCAL __loadds ConnectProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
                 port_settings(dlg, port_number(port, "COM") - 1);
             return TRUE;
         case IDC_CN_NETWORK:
-            WNetConnectionDialog(dlg, WNTYPE_PRINTER);
+            printers_network(dlg);
             SendDlgItemMessage(dlg, IDC_CN_PORTS, LB_RESETCONTENT, 0, 0);
             fill_ports(GetDlgItem(dlg, IDC_CN_PORTS));
             port_kind(dlg);
@@ -729,13 +727,4 @@ void printers_applet(HWND parent)
 void printers_message(HWND parent, LPARAM l1, LPARAM l2)
 {
     run(parent, l1 == 1 && LOWORD(l2) == 1 ? MODE_PLAIN : MODE_FIRST);
-}
-
-/** @brief CPlApplet's 65h: the connections to network printers. */
-void printers_network(HWND parent)
-{
-    if (WNetGetCaps(WNNC_DIALOG) & WNNC_DLG_CONNECTION)
-        WNetConnectionDialog(parent, WNTYPE_PRINTER);
-    else
-        prn_box(parent, IDS_PR_NONET, NULL);
 }

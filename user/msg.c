@@ -857,6 +857,7 @@ int WINAPI U_INITAPP(HINSTANCE hinst)
     q_of(hq)->expwinver = K_GETEXPWINVER(K_GETEXEPTR(hinst));
     if (booted) {
         open_boot_drivers();            /* the first InitApp's (driver.c) */
+        net_open();                     /* [boot] network.drv (net.c) */
         screensave_init();              /* its idle timer (misc.c) */
     }
     return 1;

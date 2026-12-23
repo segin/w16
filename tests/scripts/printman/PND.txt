@@ -1,0 +1,83 @@
+; PND: Previous Network Connections
+; sysini: boot:network.drv=nett.drv
+; ini: windows:device=W16PS,pscript,C:\OUT1.PRN
+; ini: devices:W16PS=pscript,C:\OUT1.PRN
+; ini: devices:Laser=pscript,LPT1:
+; ini: devices:Draft=pscript,LPT2:
+; ini: PrinterPorts:W16PS=pscript,C:\OUT1.PRN,15,45
+; ini: PrinterPorts:Laser=pscript,LPT1:,15,45
+; ini: PrinterPorts:Draft=pscript,LPT2:,15,45
+; ini: ports:C:\OUT1.PRN=
+; put: build/dos/PSCRIPT.DRV=WINDOWS/SYSTEM/PSCRIPT.DRV
+; put: build/dos/NETT.DRV=WINDOWS/SYSTEM/NETT.DRV
+; put: build/dos/PRJ.EXE=PRJ.EXE
+; put: tests/scripts/printman/net.ini=NET.INI
+; get: CMP.LOG
+; get: NET.LOG
+; get: WINDOWS/CONTROL.INI
+; get: NET1.PRN
+; get: NET2.PRN
+; get: OUT1.PRN
+; ini: devices:Hall=pscript,LPT3:
+; ini: PrinterPorts:Hall=pscript,LPT3:,15,45
+run C:\PRJ.EXE /I C:\NET.INI caps 6 3F
+wait 250
+run C:\PRJ.EXE /I C:\NET.INI caps 8 2
+wait 250
+run PRINTMAN.EXE
+wait 2500
+cmd 8021
+wait 700
+type \\SRV\OTHER
+alt c
+wait 400
+alt r
+key 23
+wait 200
+alt d
+wait 500
+wait 700
+dump
+snap C:\A1.BMP
+alt n
+wait 200
+type \\SRV\AAA
+alt c
+wait 700
+dump
+snap C:\A2.BMP
+alt p
+wait 500
+info
+wait 700
+dump
+snap C:\A3.BMP
+key 28
+wait 200
+alt s
+wait 700
+dump
+snap C:\A4.BMP
+alt p
+wait 500
+alt d
+wait 700
+dump
+snap C:\A5.BMP
+key 1B
+wait 400
+wait 700
+dump
+snap C:\A6.BMP
+alt b
+wait 500
+alt t
+wait 300
+key 28
+wait 700
+dump
+snap C:\A7.BMP
+key 0D
+wait 700
+dump
+snap C:\A8.BMP

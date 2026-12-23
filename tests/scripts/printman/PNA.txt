@@ -1,0 +1,95 @@
+; PNA: netspool=yes: jobs the network refuses
+; sysini: boot:network.drv=nett.drv
+; ini: windows:device=W16PS,pscript,C:\OUT1.PRN
+; ini: devices:W16PS=pscript,C:\OUT1.PRN
+; ini: devices:Laser=pscript,LPT1:
+; ini: devices:Draft=pscript,LPT2:
+; ini: PrinterPorts:W16PS=pscript,C:\OUT1.PRN,15,45
+; ini: PrinterPorts:Laser=pscript,LPT1:,15,45
+; ini: PrinterPorts:Draft=pscript,LPT2:,15,45
+; ini: ports:C:\OUT1.PRN=
+; put: build/dos/PSCRIPT.DRV=WINDOWS/SYSTEM/PSCRIPT.DRV
+; put: build/dos/NETT.DRV=WINDOWS/SYSTEM/NETT.DRV
+; put: build/dos/PRJ.EXE=PRJ.EXE
+; put: tests/scripts/printman/net.ini=NET.INI
+; get: CMP.LOG
+; get: NET.LOG
+; get: WINDOWS/CONTROL.INI
+; get: NET1.PRN
+; get: NET2.PRN
+; get: OUT1.PRN
+; ini: spooler:netspool=yes
+run PRINTMAN.EXE
+wait 2500
+run C:\PRJ.EXE /I C:\NET.INI ret OpenJob 1
+wait 250
+append C:\NET.LOG --- open 1
+run C:\PRJ.EXE LPT1: Err_1 3 0 1
+wait 1500
+dump
+snap C:\A1.BMP
+key 0D
+wait 800
+dump
+run C:\PRJ.EXE /I C:\NET.INI ret OpenJob 2
+wait 250
+append C:\NET.LOG --- open 2
+run C:\PRJ.EXE LPT1: Err_2 3 0 1
+wait 1500
+dump
+snap C:\A2.BMP
+key 0D
+wait 800
+dump
+run C:\PRJ.EXE /I C:\NET.INI ret OpenJob 7
+wait 250
+append C:\NET.LOG --- open 7
+run C:\PRJ.EXE LPT1: Err_7 3 0 1
+wait 1500
+dump
+snap C:\A7.BMP
+key 0D
+wait 800
+dump
+run C:\PRJ.EXE /I C:\NET.INI ret OpenJob 67
+wait 250
+append C:\NET.LOG --- open 43
+run C:\PRJ.EXE LPT1: Err_43 3 0 1
+wait 1500
+dump
+snap C:\A43.BMP
+key 0D
+wait 800
+dump
+run C:\PRJ.EXE /I C:\NET.INI ret OpenJob 69
+wait 250
+append C:\NET.LOG --- open 45
+run C:\PRJ.EXE LPT1: Err_45 3 0 1
+wait 1500
+dump
+snap C:\A45.BMP
+key 0D
+wait 800
+dump
+run C:\PRJ.EXE /I C:\NET.INI ret OpenJob 3
+wait 250
+append C:\NET.LOG --- open 3
+run C:\PRJ.EXE LPT1: Err_3 3 0 1
+wait 1500
+dump
+snap C:\A3.BMP
+key 0D
+wait 800
+dump
+run C:\PRJ.EXE /I C:\NET.INI ret OpenJob 0
+wait 250
+wait 1500
+wait 700
+dump
+snap C:\B1.BMP
+key 28
+cmd 3
+wait 1500
+wait 700
+dump
+snap C:\B2.BMP

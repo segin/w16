@@ -425,6 +425,8 @@ int  lstr_cmpi(LPCSTR a, LPCSTR b);
 WORD local_strdup(LPCSTR s);    /* a local (USER heap) copy, 0 for NULL */
 void diag(LPCSTR s);            /* DiagOutput, for BOOTLOG.TXT */
 void open_boot_drivers(void);           /* driver.c */
+void net_open(void);                    /* net.c */
+void net_close(void);
 void drivers_task_exit(BOOL killed);
 void drivers_exit_session(void);
 void drivers_oem(BOOL enable);

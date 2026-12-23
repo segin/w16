@@ -671,7 +671,14 @@
 #              (tests/scripts/input/printman.txt) with both on 3.1, the
 #              shots alike but for w16's marks, and on w16's own system,
 #              which must print the same; the end of Windows refused with
-#              jobs waiting (pmexit.txt)
+#              jobs waiting (pmexit.txt); a port that is not valid or in
+#              use (pmport.txt)
+#   printnet   Print Manager with a network driver that has no network
+#              (NETT.DRV, tests/drv/nett.c: the calls it gets, network
+#              queues, dialogs, connections in MAIN.CPL, every error) and
+#              with printer ports and their troubles, bytes that arrive
+#              included: tests/scripts/printman/PN*.txt and PE*.txt with
+#              Microsoft's and w16's (tests/printmancmp.sh)
 #   dlgtrunc   dialog templates cut short (the USER audit's C14): probe
 #              US55 (tests/apps/us55.c) as the shell with w16's USER on 3.1;
 #              each template running past its segment's end makes no
@@ -1566,7 +1573,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir memsvc vmprobe win386vxc msvc msvcapps printman faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
+cases=${*:-kernel dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -5635,31 +5642,38 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
             r="$(grep -m1 '^FAIL' "$out/pmcmp.txt" || echo 'no result') ($out/pmcmp.txt)"
         pm1='pscript,C:\OUT1.PRN' pm2='pscript,C:\OUT2.PRN'
         for k in ms w16 own; do
-            for sc in printman pmexit; do
-                [ $k$sc != ownpmexit ] || continue
-                d=$out/$sc-$k sys=WINDOWS/SYSTEM
+            for sc in printman pmexit portdir portuse; do
+                [ $k != own ] || [ $sc = printman ] || continue
+                d=$out/$sc-$k sys=WINDOWS/SYSTEM in=$sc snap=keysetup
+                bad= ser=
+                case $sc in port*)
+                    in=pmport snap=$sc bad='WIN.INI:PrinterPorts:Bad=pscript,C:\NODIR\X.PRN,3,5'
+                    ser='WIN.INI:PrinterPorts:Ser=pscript,COM1:,3,5' ;;
+                esac
                 case $k in
                 ms) set -- -r ;;
                 w16) set -- -r -f "$root/build/dos/PRINTMAN.EXE=WINDOWS/PRINTMAN.EXE" ;;
                 own) set -- -T "$root/build/w16" -3; sys=W16/SYSTEM ;;
                 esac
-                "$root/tests/inputrun.sh" -s -b 60 -t 300 "$root/tests/scripts/input/$sc.txt" "$d" "$@" \
+                [ -z "$bad" ] || set -- "$@" -i "$bad" -i "$ser"
+                "$root/tests/inputrun.sh" -s -b 60 -t 300 "$root/tests/scripts/input/$in.txt" "$d" "$@" \
                     -i 'WIN.INI:windows:run=C:\SNAP.EXE' -i 'WIN.INI:windows:MouseSpeed=0' \
                     -i "WIN.INI:devices:W16PS=$pm1" -i "WIN.INI:devices:Second=$pm2" \
                     -i "WIN.INI:PrinterPorts:W16PS=$pm1,15,45" -i "WIN.INI:PrinterPorts:Second=$pm2,30,90" \
                     -i 'WIN.INI:ports:C:\OUT1.PRN=' -i 'WIN.INI:ports:C:\OUT2.PRN=' \
                     -f "$root/build/dos/SNAP.EXE=SNAP.EXE" -f "$root/build/dos/PRJ.EXE=PRJ.EXE" \
                     -f "$root/build/dos/PSCRIPT.DRV=$sys/PSCRIPT.DRV" \
-                    -f "$root/tests/scripts/printman/keysetup.txt=SNAP.TXT" > "$d.txt" 2>&1 || true
+                    -f "$root/tests/scripts/printman/$snap.txt=SNAP.TXT" > "$d.txt" 2>&1 || true
                 grep -q 'script done' "$d/input.log" 2>/dev/null || [ "$r" != ok ] || r="$sc on $k did not end ($d)"
             done
         done
         # w16's marks for a paused queue and its first job
         m="rectangle 5,70 21,86 rectangle 28,87 44,102"
-        for f in "$out"/printman-ms/[01]*.png "$out"/pmexit-ms/0*.png; do
+        for f in "$out"/printman-ms/[01]*.png "$out"/pmexit-ms/0*.png "$out"/port*-ms/0*.png; do
             [ "$r" = ok ] || break
             b=$(basename "$f") d=$(dirname "$f"); d=${d%-ms}
             [ -f "$f" ] && [ -f "$d-w16/$b" ] || { r="no $b ($d-w16)"; break; }
+            case $d in */port*) m="rectangle 5,70 21,400 rectangle 28,70 44,400" ;; esac
             magick "$f" -fill black -draw "$m" "$d-a.png"
             magick "$d-w16/$b" -fill black -draw "$m" "$d-b.png"
             n=$(magick compare -metric AE "$d-a.png" "$d-b.png" "$d-diff-$b" 2>&1 >/dev/null || true)
@@ -5672,6 +5686,13 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         done
         if [ "$r" = ok ]; then echo "ok   printman: Print Manager and the spooler as Windows 3.1's ($(grep -c '^ok' "$out/pmcmp.txt") scenarios: dumps, menus, WIN.INI, what is printed, screens; the keyboard and the mouse, also on w16's own system)"
         else echo "FAIL printman: $r"; fails=$((fails + 1)); fi ;;
+    printnet)
+        (cd "$root/tests/scripts/printman" && ls PN*.txt PE*.txt) | sed 's/\.txt$//' |
+            xargs -P 5 -n 1 "$root/tests/printmancmp.sh" "$out/printnet" > "$out/printnet.txt" 2>&1 || true
+        n=$(ls "$root"/tests/scripts/printman/P[NE]*.txt | wc -l)
+        if [ "$(grep -c '^ok' "$out/printnet.txt")" = "$n" ]; then
+            echo "ok   printnet: Print Manager's network queues, connections and port troubles as Windows 3.1's ($n scenarios: dumps, the network driver's calls, INI files, output, screens)"
+        else echo "FAIL printnet: $(grep '^FAIL' "$out/printnet.txt" | cut -d: -f1 | cut -c6- | tr '\n' ' ') ($out/printnet.txt)"; fails=$((fails + 1)); fi ;;
     dlgtrunc)
         # templates cut short: no dialog, no fault (w16 only; us55ref.h)
         rm -rf "$out/dlgtrunc"

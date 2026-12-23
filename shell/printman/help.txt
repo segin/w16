@@ -1,0 +1,177 @@
+# w16 Print Manager's help (tools/mkhelp.py makes PRINTMAN.HLP of it).
+# The numbers are what Print Manager and MAIN.CPL ask for: 5000 and the
+# command's (shell/printman/printman.h), 13021 and 13032 the network
+# connections (shell/cpl/main/prnnet.c).
+title: Print Manager Help
+
+== contents : Print Manager Help Contents : contents
+Print Manager prints your documents in the background, so that you can go on working. It lists every printer with
+ the documents waiting for it.
+-- How To...
+* [Watch your documents print](queue)
+* [Pause and resume a printer](pause)
+* [Change the order of documents](order)
+* [Delete a document](delete)
+* [Set how fast Print Manager prints](priority)
+* [Choose how you are told of messages](alerts)
+* [Print without Print Manager](off)
+* [Put things right when a printer stops](trouble)
+* [Work with printers on a network](network)
+-- Commands
+* [View menu](viewmenu)
+* [Options menu](optionsmenu)
+* [Help menu](helpmenu)
+* [Keys](keys)
+
+== queue : Watching Your Documents Print : queue;list;documents
+Each printer has a line with its name, its port and what it is doing. Under it are its documents, in the order in
+ which they will print: their names, their sizes and when they were sent. For the document being printed you see
+ how much of it is done.
+Print Manager starts by itself, as an icon, when a program prints. A document prints once the program has finished
+ sending it.
+The line beside the buttons tells more about the printer or document you have selected.
+-- What a printer can be doing
+* **Idle**: it has nothing to do.
+* **Printing**: a document is on its way to it.
+* **Paused**: you have paused it. It has a sign with two bars.
+* **STALLED**: something went wrong, and you chose Cancel. See [When a Printer Stops](trouble).
+* **Waiting for Alert Response**: a document has a message for you. See [Messages](alerts).
+
+== pause : Pausing and Resuming a Printer : pause;resume
+1. Select the printer's line.
+2. Choose the Pause button. The document being printed stops where it is.
+3. To go on, select the line again and choose the Resume button.
+For a printer on a network you pause and resume your documents, not the printer: select the document.
+
+== order : Changing the Order of Documents : order;moving documents
+1. Point to a document that is waiting.
+2. Hold down the mouse button and drag the document to its new place. A dotted frame shows where it will go.
+3. Release the mouse button.
+With the keyboard, select the document, hold down Ctrl, press Up or Down until the frame is where you want it, and
+ release Ctrl.
+You cannot move the document being printed, put another one before it, or move documents in a network's queue.
+
+== delete : Deleting a Document : delete;cancel printing
+1. Select the document.
+2. Choose the Delete button.
+3. Choose OK when Print Manager asks you.
+If the document was already being printed, your printer may still hold part of it: turn it off and on again. A
+ document in a network's queue is deleted without a question.
+Closing Print Manager deletes all documents that are waiting. It asks you first.
+
+== priority 5010 5011 5012 : Low, Medium and High Priority : priority;speed
+These commands on the Options menu set how the computer's time is shared between printing and your programs.
+* **Low Priority**: your programs run faster, printing takes longer.
+* **Medium Priority**: both get about their share. This is the setting to begin with.
+* **High Priority**: printing goes as fast as it can, your programs run slower.
+
+== alerts 5100 5101 5102 : Alert Always, Flash if Inactive and Ignore if Inactive : alerts;messages
+A document can hold a message from the printer driver, such as a request to change the paper. These commands on the
+ Options menu set what happens when Print Manager is not the active window:
+* **Alert Always**: the message appears at once.
+* **Flash if Inactive**: the title bar or icon flashes. The message appears when you switch to Print Manager.
+* **Ignore if Inactive**: the message is passed over, and printing goes on.
+Choose OK in the message to go on, or Cancel to delete the document. Trouble with the printer itself is always
+ told at once.
+
+== off : Printing Without Print Manager : disabling Print Manager
+Open Control Panel, choose Printers, and clear the Use Print Manager check box. Programs then send documents
+ straight to the printer, and you wait until they are done. Select the check box to use Print Manager again.
+
+== trouble : When a Printer Stops : errors;offline;paper;stalled
+When a printer takes nothing for some time, Print Manager tells you what it knows. Put it right and choose Retry.
+ If you choose Cancel, the printer is STALLED and keeps its documents until you select its line and choose Resume.
+* **Offline or not selected**: turn the printer on and press its online button.
+* **Out of paper or not connected**: check the paper and the cable.
+* **Not responding**: the printer is busy for longer than its Transmission Retry time. Give it more in the
+ Connect dialog box of Control Panel's Printers.
+* **Cannot print**: the printer reports an error, the port's settings do not fit, or, when you print to a file,
+ the disk is full.
+* **Used by another application**: a port can have only one user. Close the other program and choose Resume.
+* **Not present, or not a valid port**: choose [Printer Setup](setup) and connect the printer to another port.
+* **Cannot read the TEMP file**: the document's temporary file has gone or is damaged. Print it again, and see that
+ the disk has room.
+
+== network : Printers on a Network : network printers
+A printer connected to a network's queue is listed with the queue's name instead of the port's, and with your
+ documents in that queue. An exclamation mark stands before one that needs attention, a sign with two bars before
+ one that is paused.
+* [Connect to a network printer](connections)
+* [See all documents in a queue](netqueue)
+* [See another queue](otherqueue)
+* [Bring the list up to date](refresh)
+* [Network Settings](netsettings)
+
+== viewmenu : View Menu : View menu
+* [Time/Date Sent](time)
+* [Print File Size](size)
+* [Refresh](refresh)
+* [Selected Net Queue](netqueue)
+* [Other Net Queue](otherqueue)
+* [Exit](exit)
+
+== optionsmenu : Options Menu : Options menu
+* [Low, Medium and High Priority](priority)
+* [Alert Always, Flash if Inactive and Ignore if Inactive](alerts)
+* [Network Settings](netsettings)
+* [Network Connections](connections)
+* [Printer Setup](setup)
+
+== helpmenu 5024 5030 5031 5032 : Help Menu : Help menu
+* **Contents**: the list of Print Manager's help topics.
+* **Search for Help On**: finds topics by a word.
+* **How to Use Help**: help about Help.
+* **About Print Manager**: the version, and the memory there is.
+
+== time 5051 : Time/Date Sent : time;date
+Shows or hides when each document was sent.
+
+== size 5052 : Print File Size : size
+Shows or hides each document's size in kilobytes, and how much of the first one is printed.
+
+== refresh 5054 : Refresh : refresh;updating
+Asks the network again which printers are connected and what is in their queues. The list also changes by itself
+ when the network tells of a change.
+
+== netqueue 5057 : Selected Net Queue : Selected Net Queue;queues, network
+Shows all documents in the selected printer's queue, those of other people too: the place in the queue, the user,
+ the size, when it was sent, and its name. Choose Close when you are done.
+
+== otherqueue 5058 : Other Net Queue : Other Net Queue;queues, network
+Shows the documents in a queue you are not connected to. Type the queue's path, such as \\SERVER\PRINTER, in the
+ Network Queue box, and choose View.
+
+== exit 5025 : Exit : exit;closing Print Manager
+Closes Print Manager. Documents that are waiting are deleted; you are asked first.
+
+== netsettings 5029 : Network Settings : Network Settings;Update Network Display;Print Net Jobs Direct
+* **Update Network Display**: the list shows what is in the network's queues. Clear the check box if that takes too
+ long; the list then has only documents on their way to the network.
+* **Print Net Jobs Direct**: programs send documents to the network themselves, which is usually faster. Clear the
+ check box to have them go through Print Manager.
+
+== connections 13021 : Network Connections : Network Connections;connecting
+Connects your printer ports to printers on the network.
+1. Type the printer's path, such as \\SERVER\PRINTER, in the Network Path box. Browse and
+ [Previous](previous) can fill it in for you.
+2. Select a port, and type the password if there is one.
+3. Choose Connect.
+To end a connection, select it in the list and choose Disconnect. Some networks have a dialog box of their own
+ here.
+
+== previous 13032 : Previous Network Connections : Previous Network Connections
+Lists the paths you connected to before. Select one and choose Select to use it again, or Delete to take it off
+ the list.
+
+== setup 13001 : Printer Setup : Printer Setup;installing printers
+Opens Control Panel's Printers, where you install and remove printers, connect them to ports and change their
+ settings.
+
+== keys : Keys : keys
+* **Up, Down**: to the line before or after.
+* **Home, End**: to the printer's first or last document.
+* **Page Up, Page Down**: a window's height.
+* **Ctrl+Up, Ctrl+Down**: moves the selected document.
+* **Alt+P, Alt+R, Alt+D**: Pause, Resume, Delete.
+* **F5**: Refresh.
+* **F1**: Help.

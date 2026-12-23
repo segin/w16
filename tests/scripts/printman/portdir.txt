@@ -1,0 +1,4 @@
+run PRINTMAN.EXE
+wait 2500
+run C:\PRJ.EXE C:\NODIR\X.PRN Bad_Job 2
+wait 3000

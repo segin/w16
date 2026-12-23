@@ -17,6 +17,10 @@
 #                                  files under .tools: they are copied at
 #                                  test time, never into the repository)
 #   ; mode: /3                     the WIN.COM switch, as PIFOBS_MODE
+#   ; pre: COMMAND                 a DOS command before Windows
+#   ; ports:                       what goes out of COM1 and LPT1 to
+#                                  <outdir>/COM1.OUT and LPT1.OUT (DOSBox-X)
+#   ; floppyfree: BYTES            a disk in drive B: with so much room
 # Afterwards <outdir> holds the screenshots (*.png), SNAP's log (log.txt),
 # WIN.INI as the session left it, and the files asked for.
 set -eu
@@ -60,6 +64,19 @@ done
 for name in $(sed -n 's/^; var: *\([^ ]*\).*/\1/p' "$script"); do
     files="$files $out/$name.in=$name"
 done
+pre=$(sed -n 's/^; pre: *//p' "$script")
+[ -z "$pre" ] || export REFRUN_PRE="$pre"
+if grep -q '^; ports:' "$script"; then
+    export REFRUN_COM1="$out/COM1.OUT" REFRUN_LPT1="$out/LPT1.OUT"
+fi
+free=$(sed -n 's/^; floppyfree: *//p' "$script")
+if [ -n "$free" ]; then
+    dd if=/dev/zero of="$out/b.in" bs=1024 count=1440 2> /dev/null
+    mformat -i "$out/b.in" -f 1440 ::
+    dd if=/dev/zero of="$out/fill.in" bs=512 count=$((2847 - free / 512)) 2> /dev/null
+    mcopy -i "$out/b.in" "$out/fill.in" ::FILL
+    export REFRUN_FLOPPY="$out/b.in"
+fi
 mode=${PIFOBS_MODE:-$(sed -n 's/^; mode: *//p' "$script" | head -1)}
 get="WINDOWS/WIN.INI $(sed -n 's/^; get: *//p' "$script" | tr '\n' ' ')"
 REFRUN_FILES="$files $*" REFRUN_OUT=$out REFRUN_GET="$get" \

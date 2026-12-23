@@ -2139,7 +2139,7 @@ $(DOS)/CLOCK.EXE: $(SHELL_CK) $(B)/shell/clock/clock.res shell/clock/clock.lnk t
 # ---- shell: PRINTMAN.EXE (shell/printman; ARCHITECTURE.md 15.18): Print
 # Manager ----
 PRINTMAN_OBJ := $(B)/shell/start.o $(B)/shell/printman/main.o $(B)/shell/printman/queue.o \
-                $(B)/shell/printman/port.o $(B)/gdi/i4.o
+                $(B)/shell/printman/port.o $(B)/shell/printman/net.o $(B)/gdi/i4.o
 shell: $(DOS)/PRINTMAN.EXE
 $(B)/shell/printman/printman.ico: tools/printmanicon.py tools/mkicons.py
 	@mkdir -p $(@D)
@@ -2155,6 +2155,12 @@ $(DOS)/PRINTMAN.EXE: $(PRINTMAN_OBJ) $(B)/shell/printman/printman.res shell/prin
 	    option map=$(B)/shell/printman/printman.map \
 	    option resource=$(B)/shell/printman/printman.res file { $(PRINTMAN_OBJ) }
 	python3 tools/nemark.py $@ 3.10
+
+# its help file, from a plain text (tools/mkhelp.py, OpenWatcom's whc)
+shell: $(DOS)/PRINTMAN.HLP
+$(DOS)/PRINTMAN.HLP: shell/printman/help.txt tools/mkhelp.py
+	@mkdir -p $(@D)
+	WATCOM=$(WATCOM) python3 tools/mkhelp.py $< $@
 
 # ---- shell: KLONDIKE.EXE (shell/klondike; ARCHITECTURE.md 15.15): w16's
 # own patience game, drawn with CARDS.DLL ----
@@ -3086,7 +3092,10 @@ install-tree: $(W16)/REVERSI.EXE
 $(W16)/REVERSI.EXE: $(DOS)/REVERSI.EXE
 	@mkdir -p $(@D)
 	cp $< $@
-install-tree: $(W16)/PRINTMAN.EXE
+install-tree: $(W16)/PRINTMAN.EXE $(W16)/PRINTMAN.HLP
+$(W16)/PRINTMAN.HLP: $(DOS)/PRINTMAN.HLP
+	@mkdir -p $(@D)
+	cp $< $@
 $(W16)/PRINTMAN.EXE: $(DOS)/PRINTMAN.EXE
 	@mkdir -p $(@D)
 	cp $< $@
@@ -3940,7 +3949,7 @@ MAINCPL_O := $(B)/shell/cpl/libentry.o $(B)/shell/cpl/main/main.o \
              $(B)/shell/cpl/main/color.o $(B)/shell/cpl/main/desktop.o \
              $(B)/shell/cpl/main/fonts.o $(B)/shell/cpl/main/ports.o \
              $(B)/shell/cpl/main/intl.o $(B)/shell/cpl/main/datetime.o \
-             $(B)/shell/cpl/main/printers.o $(B)/shell/cpl/main/prnadd.o \
+             $(B)/shell/cpl/main/printers.o $(B)/shell/cpl/main/prnadd.o $(B)/shell/cpl/main/prnnet.o \
              $(B)/shell/cpl/cplinf.o $(B)/shell/cpl/arrow.o $(B)/shell/cpl/cplutil.o $(B)/gdi/i4.o
 dos: $(DOS)/MAIN.CPL
 $(B)/shell/cpl/%.o: shell/cpl/%.c shell/cpl/arrow.h shell/cpl/cplutil.h shell/cpl/cplinf.h
@@ -5236,6 +5245,20 @@ $(DOS)/PCTB.DRV: $(B)/tests/dllstart.o $(B)/drv/tests/pct.o tests/apps/dll.lnk t
 	@mkdir -p $(@D)
 	$(WLINK) @tests/drv/pctb.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/drv/tests/pctb.map file { $(B)/tests/dllstart.o $(B)/drv/tests/pct.o }
+# LPTSIM.COM: a printer on LPT1 for its tests (tests/apps/lptsim.asm)
+dos: $(DOS)/LPTSIM.COM
+$(DOS)/LPTSIM.COM: tests/apps/lptsim.asm
+	@mkdir -p $(@D)
+	$(NASM) -f bin -o $@ $<
+# NETT.DRV: a network driver for Print Manager's tests (tests/drv/nett.c)
+dos: $(DOS)/NETT.DRV
+$(B)/drv/tests/nett.o: tests/drv/nett.c
+	@mkdir -p $(@D)
+	$(WCC) $(TCFLAGS) -zu -fo=$@ $<
+$(DOS)/NETT.DRV: $(B)/tests/dllstart.o $(B)/drv/tests/nett.o tests/apps/dll.lnk tests/drv/nett.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/drv/nett.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/drv/tests/nett.map file { $(B)/tests/dllstart.o $(B)/drv/tests/nett.o }
 # DCTA.DRV, DCTB.DRV, DCTC.DRV: drivers for the Drivers applet's tests (tests/drv/dct.c)
 dos: $(DOS)/DCTA.DRV $(DOS)/DCTB.DRV $(DOS)/DCTC.DRV
 $(B)/drv/tests/dct.o: tests/drv/dct.c

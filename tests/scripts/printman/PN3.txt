@@ -1,0 +1,81 @@
+; PN3: Network Options changed; a job sent through Print Manager
+; sysini: boot:network.drv=nett.drv
+; ini: windows:device=W16PS,pscript,C:\OUT1.PRN
+; ini: devices:W16PS=pscript,C:\OUT1.PRN
+; ini: devices:Laser=pscript,LPT1:
+; ini: devices:Draft=pscript,LPT2:
+; ini: PrinterPorts:W16PS=pscript,C:\OUT1.PRN,15,45
+; ini: PrinterPorts:Laser=pscript,LPT1:,15,45
+; ini: PrinterPorts:Draft=pscript,LPT2:,15,45
+; ini: ports:C:\OUT1.PRN=
+; put: build/dos/PSCRIPT.DRV=WINDOWS/SYSTEM/PSCRIPT.DRV
+; put: build/dos/NETT.DRV=WINDOWS/SYSTEM/NETT.DRV
+; put: build/dos/PRJ.EXE=PRJ.EXE
+; put: tests/scripts/printman/net.ini=NET.INI
+; get: CMP.LOG
+; get: NET.LOG
+; get: NET1.PRN
+; get: NET2.PRN
+; get: OUT1.PRN
+; get: W1.INI
+; get: W2.INI
+run PRINTMAN.EXE
+wait 2500
+cmd 29
+wait 700
+key 20
+wait 300
+wait 700
+dump
+snap C:\A1.BMP
+key 0D
+wait 700
+append C:\NET.LOG --- update off
+copyfile C:\WINDOWS\WIN.INI C:\W1.INI
+wait 700
+dump
+snap C:\A2.BMP
+cmd 29
+wait 700
+key 28
+wait 200
+key 20
+wait 300
+wait 700
+dump
+snap C:\A3.BMP
+key 0D
+wait 700
+append C:\NET.LOG --- direct off
+copyfile C:\WINDOWS\WIN.INI C:\W2.INI
+append C:\NET.LOG --- job
+run C:\PRJ.EXE LPT1: Net_Job 5 3000 2
+wait 1500
+wait 700
+dump
+snap C:\A4.BMP
+wait 1000
+wait 700
+dump
+snap C:\A5.BMP
+wait 2000
+wait 700
+dump
+snap C:\A6.BMP
+wait 5000
+wait 700
+dump
+snap C:\A7.BMP
+append C:\NET.LOG --- F5
+cmd 54
+wait 1000
+wait 700
+dump
+snap C:\A8.BMP
+cmd 29
+wait 700
+wait 700
+dump
+snap C:\A9.BMP
+key 1B
+wait 300

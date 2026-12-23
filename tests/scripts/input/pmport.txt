@@ -1,0 +1,11 @@
+; Print Manager and a port that cannot be opened (tests/printmancmp.sh's
+; SNAP cannot get past this box: it is system modal). SNAP starts Print
+; Manager and the job (tests/scripts/printman/port*.txt, from WIN.INI's run=)
+settle 40 5
+shot 01-box
+key Return
+settle 8 3
+shot 02-again
+key Escape
+settle 8 3
+shot 03-after

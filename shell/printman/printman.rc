@@ -1,8 +1,7 @@
 /*
  * printman.rc - w16 Print Manager's resources: the menus as Windows 3.1's
  * (SNAP's dumpmenu: names, order, separators, IDs), the texts as its window
- * and boxes show them, w16's own for what was not seen (the troubles after
- * "offline", the network's); the icon is w16's (tools/printmanicon.py).
+ * and boxes show them; the icon is w16's (tools/printmanicon.py).
  */
 #include <windows.h>
 #include "printman.h"
@@ -57,15 +56,38 @@ BEGIN
     VK_F1, IDM_CONTENTS, VIRTKEY
 END
 
-IDD_NETOPTIONS DIALOG 20, 20, 176, 56
-STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "Network Settings"
-FONT 8, "Helv"
+IDD_NETOPTIONS DIALOG 92, 70, 150, 63
+STYLE DS_MODALFRAME | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
+CAPTION "Network Options"
+FONT 8, "MS Sans Serif"
 BEGIN
-    CONTROL "&Update Network Display", IDC_NETUPDATE, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 8, 10, 110, 10
-    CONTROL "&Print Net Jobs Direct", IDC_NETDIRECT, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 8, 26, 110, 10
-    DEFPUSHBUTTON "OK", IDOK, 126, 6, 42, 14
-    PUSHBUTTON "Cancel", IDCANCEL, 126, 24, 42, 14
+    CONTROL "&Update Network Display", IDC_NETUPDATE, "Button", BS_CHECKBOX | WS_TABSTOP, 5, 10, 99, 10
+    CONTROL "&Print Net Jobs Direct", IDC_NETDIRECT, "Button", BS_CHECKBOX | WS_TABSTOP, 5, 22, 99, 10
+    DEFPUSHBUTTON "OK", IDOK, 105, 6, 40, 14, WS_GROUP
+    PUSHBUTTON "Cancel", IDCANCEL, 105, 23, 40, 14, WS_GROUP
+    PUSHBUTTON "&Help", IDC_NETHELP, 105, 43, 40, 14, WS_GROUP
+END
+
+IDD_NETQUEUE DIALOG 33, 20, 254, 101
+STYLE DS_MODALFRAME | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
+FONT 8, "MS Sans Serif"
+BEGIN
+    CONTROL "", IDC_NETLIST, "ListBox", LBS_NOTIFY | LBS_USETABSTOPS | WS_BORDER, 3, 3, 200, 88
+    DEFPUSHBUTTON "Close", IDOK, 208, 6, 40, 14
+    PUSHBUTTON "&Help", IDC_NETHELP, 208, 26, 40, 14, WS_GROUP
+END
+
+IDD_OTHERQUEUE DIALOG 33, 20, 206, 136
+STYLE DS_MODALFRAME | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
+CAPTION "Other Net Queue"
+FONT 8, "MS Sans Serif"
+BEGIN
+    CONTROL "&Network Queue:", IDC_NETLABEL, "Static", SS_RIGHT, 5, 103, 60, 10
+    CONTROL "", IDC_NETNAME, "Edit", ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 74, 102, 129, 12
+    DEFPUSHBUTTON "&View", IDOK, 45, 118, 35, 14
+    PUSHBUTTON "&Help", IDC_NETHELP, 85, 118, 35, 14, WS_GROUP
+    PUSHBUTTON "Close", IDCANCEL, 125, 118, 35, 14
+    CONTROL "", IDC_NETLIST, "ListBox", LBS_NOTIFY | LBS_USETABSTOPS | WS_BORDER, 3, 3, 200, 88
 END
 
 STRINGTABLE
@@ -75,13 +97,31 @@ BEGIN
     IDS_CLOSING,     "Closing Print Manager will cancel all pending print jobs."
     IDS_QUITDOC,     "Do you want to quit printing the document %1?"
     IDS_OFFLINE,     "The printer on %1 is offline or not selected. Make sure the printer is online or selected, and then resume the print queue."
-    IDS_NOPAPER,     "The printer on %1 is out of paper or its cable is not connected. Put this right, and then resume the print queue."
-    IDS_TIMEOUT,     "The printer on %1 takes no more data. Make sure it is ready and its Transmission Retry time is long enough, and then resume the print queue."
-    IDS_NOPORT,      "Cannot print to %1. Another program may be using it, or there is no such port or directory."
-    IDS_NOWRITE,     "Cannot write to %1. The disk may be full."
-    IDS_NOSPOOLFILE, "A page of the document waiting for %1 cannot be read: its temporary file is missing."
+    IDS_NOPAPER,     "The printer on %1 is out of paper or is not connected to your computer. Check the printer cable or network connection to make sure the printer is connected, or refresh the paper supply. Then resume the print queue."
+    IDS_TIMEOUT,     "The printer on %1 is not responding.\n\nCheck the printer or increase the Transmission Retry value in the Printers Connect dialog box, and then resume the print queue."
+    IDS_NOPORT,      "%1 is not present on your computer. Choose the Printers option in Control Panel or the Printer Setup command in Print Manager to assign an installed port to your printer."
+    IDS_NOPRINT,     "Print Manager cannot print to %1. The port settings may not match those required by your printer. Cancel the print job, or choose the Printers option in Control Panel or the Printer Setup command in Print Manager to specify the correct port settings."
+    IDS_NOSPOOLFILE, "Cannot read the TEMP file created by Print Manager.\n\nThis file may be corrupted. Try reprinting the document."
+    IDS_PORTUSED,    "%1 is being used by another application.\n\nWhen the application is finished with the port, resume the print queue."
+    IDS_BADPORT,     "%1 is not a valid port. Choose the Connect button in the Printers dialog box to assign a valid port to your printer."
     IDS_NOMAINCPL,   "Cannot open Control Panel's Printers (MAIN.CPL)."
-    IDS_NETNONE,     "The network has nothing to show for this queue."
+    IDS_NETPRINTERIS, "The %s on %s (%s) is %s"
+    IDS_SENDING,     "Sending %s to queue %s via %s (%s)"
+    IDS_NETJOB,      "Job %u (%s) is %s on %s"
+    IDS_ONNET,       "%1 on %2"
+    IDS_NOTITLE,     "(no title)"
+    IDS_PARMS,       "Parameters: "
+    45,              "Active"
+    46,              "Paused"
+    47,              "ERROR"
+    48,              "Pending"
+    49,              "Problem"
+    50,              "NETWORK ERROR"
+    51,              "queued"
+    52,              "paused"
+    53,              "spooling"
+    54,              "printing"
+    IDS_ERROR,       "Error"
     20,              "Idle"
     21,              "Printing"
     22,              "Paused"
@@ -94,4 +134,32 @@ BEGIN
     40,              "&Pause"
     41,              "&Resume"
     42,              "&Delete"
+END
+
+/* a network function's result (WN_*), as 3.1's boxes have it */
+STRINGTABLE
+BEGIN
+    1001,            "The network does not support this function."
+    1002,            "A general network error has occurred. \nTry again."
+    1003,            "Net: More data (Internal Error)"
+    1004,            "Net: Pointer error (Internal Error)"
+    1005,            "Net: Value error (Internal Error)"
+    1006,            "The password for the network is incorrect.\n\nUse the Networks option in Control Panel to specify the correct password."
+    1007,            "Access to the network printer is denied."
+    1008,            "The network is too busy.\n\nTry again later."
+    1009,            "Not enough memory or other system resource.\n\nQuit any applications you are not using, and then try again."
+    1010,            "The network username is incorrect.\n\nUse the Networks option in Control Panel to specify the correct username."
+    1011,            "Not enough memory.\n\nQuit any applications you are not using, and then try again."
+    1012,            "The network is not running or is not installed correctly. Check the network installation or start the network, and then try again."
+    1013,            "Net: Bad Cancel (Internal)"
+    1048,            "Net: Not connected (Internal error)"
+    1049,            "Net: Open files still exist (Internal error)"
+    1050,            "Net: Bad network name (Internal error)"
+    1064,            "Net: Bad Job ID (Internal)"
+    1065,            "The specified job is not in the network queue. The job may have finished printing or may have been removed by an administrator."
+    1066,            "The specified job has not been queued. There may be an error in the network. Check the network server for a listing of the print queue."
+    1067,            "The print queue does not exist. The print queue may have been removed by an administrator."
+    1068,            "Net: Bad file handle (Internal error)"
+    1069,            "Net: Can't set copies (Internal error)"
+    1070,            "Net: Queue already locked (Internal error)"
 END

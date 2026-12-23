@@ -126,6 +126,7 @@ typedef struct {
 typedef struct {
     BOOL used;
     HFILE file;
+    BOOL net;                           /* file is a network driver's: WNetCloseJob ends it */
     HDC hdc;
     int pages;
     HGLOBAL jcb;                        /* spooled: the block (0: straight to the output) */
@@ -553,6 +554,59 @@ static BOOL hand_over(HGLOBAL jcb, WORD flags)
 
 /* ---- the jobs ---- */
 
+#define NET_NOT    0                    /* not a network's queue */
+#define NET_TAKEN  1
+#define NET_FAILED 2
+
+/**
+ * @brief Asks the network driver to take a job, as 3.1's OpenJob does
+ *        before anything else (seen with tests/drv/nett.c), unless network
+ *        jobs go through Print Manager ([spooler] netspool=yes), which asks
+ *        it then.
+ * @param output  the port
+ * @param title   the job's title
+ * @param managed Print Manager would have the job
+ * @param f       gets the file the job is written to
+ * @return NET_*
+ */
+static int net_open(LPCSTR output, LPCSTR title, BOOL managed, HFILE *f)
+{
+    typedef WORD (__far __pascal *OPEN)(LPCSTR, LPCSTR, WORD, WORD __far *);
+    FARPROC fn = user_fn("WNETOPENJOB");
+    char port[80], s[4];
+    WORD h = 0;
+    lstrcpyn(port, output, sizeof port);
+    no_colon(port);
+    if (!fn || !str_icmp(port, "FILE"))
+        return NET_NOT;
+    if (managed) {
+        GetProfileString("spooler", "netspool", "no", s, sizeof s);
+        if (s[0] == 'y' || s[0] == 'Y')
+            return NET_NOT;
+    }
+    switch (((OPEN)fn)(port, title ? title : "", 1, &h)) {
+    case 0:                             /* WN_SUCCESS */
+    case 0x45:                          /* WN_CANT_SET_COPIES: a warning */
+        *f = h;
+        return NET_TAKEN;
+    case 1:                             /* WN_NOT_SUPPORTED */
+    case 0x43:                          /* WN_BAD_QUEUE: no queue's port */
+        return NET_NOT;
+    }
+    return NET_FAILED;
+}
+
+/** @brief A network job's end: the queue prints it (3.1 does the same for one
+ * its program deletes, and looks at no result). */
+static void net_close(HFILE f)
+{
+    typedef WORD (__far __pascal *CLOSE)(WORD, WORD __far *, LPSTR);
+    FARPROC fn = user_fn("WNETCLOSEJOB");
+    WORD id;
+    if (fn)
+        ((CLOSE)fn)(f, &id, 0);
+}
+
 /**
  * @brief Opens a job on an output (GDI.240).
  * @param output the port ("LPT1:"), "FILE:", or a file's path
@@ -574,7 +628,17 @@ HANDLE GDIAPI OpenJob(LPSTR output, LPSTR title, HDC hdc)         /* GDI.240 */
     jobs[i].page = jobs[i].jcb = 0;
     jobs[i].hdc = hdc;
     jobs[i].pages = 0;
-    if (spooling() && (port = printer_on(output)) >= 0 && have_manager()
+    jobs[i].net = FALSE;
+    port = spooling() ? printer_on(output) : -1;
+    switch (net_open(output, title, port >= 0, &f)) {
+    case NET_TAKEN:
+        jobs[i].used = jobs[i].net = TRUE;
+        jobs[i].file = f;
+        return (HANDLE)(i + 1);
+    case NET_FAILED:
+        return (HANDLE)SP_ERROR;
+    }
+    if (port >= 0 && have_manager()
             && (jobs[i].jcb = new_jcb(title, port, 0)) != 0) {
         jobs[i].used = TRUE;
         tell(FALSE, (HWND)0xFFFF, WM_JOBNEWS, 2, MAKELONG(1, jobs[i].jcb));
@@ -716,7 +780,10 @@ int GDIAPI CloseJob(HANDLE h)                                      /* GDI.243 */
     if (!j)
         return SP_ERROR;
     if (!j->jcb) {
-        _lclose(j->file);
+        if (j->net)
+            net_close(j->file);
+        else
+            _lclose(j->file);
         j->used = FALSE;
         return 1;
     }

@@ -57,6 +57,25 @@ BEGIN
     IDS_PR_DISK,        "Insert %s or a disk with the updated %s file in:"
     IDS_PR_NOCOPY,      "Control Panel could not copy the %s file."
     IDS_PR_OPEN,        "The Printers dialog box is already open."
+    IDS_PR_NETERROR,    "Error"
+    IDS_PR_NETFILES,    "Files are still printing on the selected network printer.\n\nAre you sure you want to disconnect from it?"
+    4301,               "The network driver does not support this task."
+    4302,               "A general network error has occurred."
+    4303,               "A buffer error has occurred."
+    4304,               "A pointer error has occurred."
+    4305,               "A value error has occurred."
+    4306,               "The password for the network printer is incorrect.\n\nVerify that you have the correct password, and then try again."
+    4307,               "Access to the network device is denied."
+    4309,               "Net: Windows error."
+    4310,               "The network username is incorrect.\n\nUse the Network option to specify the correct username, and then try again."
+    4311,               "Not enough memory available to perform this task.\n\nQuit one or more applications to increase memory, and then try again."
+    4348,               "Unable to connect."
+    4349,               "Unable to disconnect from the server.\n\nWait for the current files to finish printing, and then try again."
+    4350,               "Unable to connect to the specified server.\n\nMake sure the network path is correct."
+    4351,               "The local device name is invalid."
+    4352,               "You are already connected to the specified network printer."
+    4367,               "The print queue does not exist. The print queue may have been removed by a network administrator."
+    4370,               "A print-queue error has occurred."
     IDS_CLOSE,          "Close"
     IDS_RS_TRUETYPE,    "Your TrueType setting has changed.\n\nYou will need to quit and restart w16 so that the new setting(s) can take effect."
     IDS_RS_COM,         "Your COM Port settings have changed.\n\nYou will need to quit and restart w16 so that the new setting(s) can take effect."
@@ -706,4 +725,39 @@ BEGIN
     CONTROL "", 0x410, "button", 0x48000003, -100, -100, 10, 10
     CONTROL "", 0x441, "static", 0x50020000, -100, -100, 10, 10
     CONTROL "", 0x470, "combobox", 0x50200243, -100, -100, 10, 40
+END
+
+DLG_NETCONNECT DIALOG 1, 0, 241, 135
+STYLE 0x80C800C0
+CAPTION "Printers - Network Connections"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "New Connection", -1, "button", 0x50000007, 5, 3, 170, 53
+    CONTROL "&Network Path:", -1, "static", 0x50020000, 10, 15, 55, 10
+    CONTROL "", IDC_NC_PATH, "edit", 0x50830480, 65, 14, 100, 12
+    CONTROL "Por&t:", -1, "static", 0x50020000, 10, 28, 24, 10
+    CONTROL "", IDC_NC_PORT, "combobox", 0x50230303, 65, 28, 45, 50
+    CONTROL "Pass&word:", -1, "static", 0x50020000, 10, 43, 36, 10
+    CONTROL "", IDC_NC_PASSWORD, "edit", 0x508304A0, 65, 42, 100, 12
+    CONTROL "Current P&rinter Connections:", -1, "static", 0x50020000, 5, 62, 120, 10
+    CONTROL "", IDC_NC_LIST, "listbox", 0x50A11081, 5, 73, 160, 58
+    CONTROL "Close", IDOK, "button", 0x50030001, 190, 6, 45, 14
+    CONTROL "&Connect", IDC_NC_CONNECT, "button", 0x58010000, 190, 27, 45, 14
+    CONTROL "&Previous...", IDC_NC_PREVIOUS, "button", 0x58010000, 190, 44, 45, 14
+    CONTROL "&Browse...", IDC_NC_BROWSE, "button", 0x50030000, 190, 61, 45, 14
+    CONTROL "&Disconnect", IDC_NC_DISCONNECT, "button", 0x50030000, 190, 78, 45, 14
+    CONTROL "&Help", IDC_HELP, "button", 0x50030000, 190, 95, 45, 14
+END
+
+DLG_NETPREVIOUS DIALOG 32, 30, 231, 98
+STYLE 0x80C800C0
+CAPTION "Previous Network Connections"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "Network &Paths:", -1, "static", 0x50000000, 3, 3, 69, 10
+    CONTROL "", IDC_NC_PREVIOUS, "listbox", 0x50810003, 3, 15, 172, 80
+    CONTROL "&Select", IDOK, "button", 0x50010001, 181, 6, 44, 14
+    CONTROL "Cancel", IDCANCEL, "button", 0x50010000, 181, 24, 44, 14
+    CONTROL "&Delete", IDC_NC_DELETE, "button", 0x50010000, 181, 41, 44, 14
+    CONTROL "&Help", IDC_HELP, "button", 0x50010000, 181, 58, 44, 14
 END

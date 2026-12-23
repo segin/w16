@@ -1,0 +1,47 @@
+; w16's Print Manager (C:\PMW16.EXE) on Windows for Workgroups 3.11, LPT1
+; connected to another machine's shared printer (tests/smb/lanprn.sh)
+wait 20000
+run C:\PRJ.EXE /A \\SRVR\SMBLPT LPT1
+wait 5000
+dump
+; (not logged on yet: yes, the name, a password list, the password again)
+key 0D
+wait 4000
+key 0D
+wait 4000
+key 0D
+wait 4000
+key 0D
+wait 8000
+run C:\PMW16.EXE
+wait 5000
+dump
+snap C:\L1.BMP
+run C:\PRJ.EXE LPT1: Net_Job 5
+wait 6000
+cmd 54
+wait 3000
+key 28
+wait 500
+dump
+snap C:\L2.BMP
+cmd 2
+wait 3000
+cmd 54
+wait 2000
+dump
+cmd 57
+wait 3000
+dump
+snap C:\L3.BMP
+key 1B
+wait 1000
+cmd 4
+wait 3000
+dump
+key 0D
+wait 1000
+cmd 54
+wait 2000
+dump
+snap C:\L4.BMP

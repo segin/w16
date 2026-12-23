@@ -1,0 +1,37 @@
+; PE8: the disk full
+; pre: C:\LPTSIM.COM
+; ini: windows:device=W16PS,pscript,C:\OUT1.PRN
+; ini: devices:W16PS=pscript,C:\OUT1.PRN
+; ini: devices:Lpt=pscript,LPT1:
+; ini: devices:Ser=pscript,COM1:
+; ini: devices:Flop=pscript,B:\X.PRN
+; ini: PrinterPorts:W16PS=pscript,C:\OUT1.PRN,15,45
+; ini: PrinterPorts:Lpt=pscript,LPT1:,3,5
+; ini: PrinterPorts:Ser=pscript,COM1:,3,5
+; ini: PrinterPorts:Flop=pscript,B:\X.PRN,3,5
+; ini: ports:C:\OUT1.PRN=
+; ini: ports:B:\X.PRN=
+; ini: ports:LPT1:=
+; ini: ports:COM1:=9600,n,8,1
+; put: build/dos/PSCRIPT.DRV=WINDOWS/SYSTEM/PSCRIPT.DRV
+; put: build/dos/PRJ.EXE=PRJ.EXE
+; put: build/dos/LPTSIM.COM=LPTSIM.COM
+; get: CMP.LOG
+; get: OUT1.PRN
+; floppyfree: 6000
+run PRINTMAN.EXE
+wait 2500
+run C:\PRJ.EXE B:\X.PRN Big_Job 20 0
+wait 1200
+wait 4000
+wait 700
+dump
+snap C:\A1.BMP
+key 0D
+wait 700
+dump
+snap C:\A2.BMP
+key 1B
+wait 700
+dump
+snap C:\A3.BMP

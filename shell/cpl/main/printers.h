@@ -17,6 +17,8 @@
 #define DLG_PRNDISK2    31              /* a disk with an OEMSETUP.INF */
 #define DLG_PRNAGAIN    35
 #define DLG_PRNBROWSE   38
+#define DLG_NETCONNECT  60              /* prnnet.c */
+#define DLG_NETPREVIOUS 61
 
 /* Printers */
 #define IDC_PR_INSTALLED 300
@@ -49,6 +51,16 @@
 #define IDC_AG_ICON     8
 #define IDC_AG_CURRENT  7
 #define IDC_AG_NEW      6
+/* Network Connections */
+#define IDC_NC_LIST     630
+#define IDC_NC_PORT     634
+#define IDC_NC_PATH     635
+#define IDC_NC_PASSWORD 636
+#define IDC_NC_CONNECT  637
+#define IDC_NC_DISCONNECT 638
+#define IDC_NC_BROWSE   640
+#define IDC_NC_PREVIOUS 642             /* Previous..., and its dialog's list */
+#define IDC_NC_DELETE   644
 
 /* strings (w16's own numbers) */
 #define IDS_PR_NONE     4200            /* No Default Printer */
@@ -66,6 +78,9 @@
 #define IDS_PR_DISK     4212
 #define IDS_PR_NOCOPY   4213
 #define IDS_PR_OPEN     4214
+#define IDS_PR_NETERROR 4215
+#define IDS_PR_NETFILES 4216
+#define IDS_PR_WN       4300            /* + WN_* */
 
 /* CONTROL.HLP's topics (observed) */
 #define HC_PRINTERS     0x1389
@@ -102,6 +117,8 @@ void prn_far(char FAR *d, LPCSTR s, int size);
 BOOL prn_list(HWND dlg, HWND lb);
 void prn_list_free(void);
 void prn_install(HWND dlg, int line);
+/* prnnet.c */
+void printers_network(HWND parent);
 /* ports.c */
 void port_settings(HWND parent, int port);
 

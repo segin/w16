@@ -19,6 +19,16 @@
  *   PRJ.EXE /F <printer> <port> <title> <file> SpoolFile
  *   PRJ.EXE /Q <option> <number>|"<text>       GetSpoolJob; option 20: the
  *            names it gives, '|' for each NUL
+ *   PRJ.EXE /L <status>                        LPTSIM's printer's status
+ *            register from now on, hexadecimal (lptsim.asm; DF: ready)
+ *   PRJ.EXE /C <port> <ms>                     holds a port open so long
+ *   PRJ.EXE /X | /T                            the spooler's files deleted,
+ *            or cut to 100 bytes
+ *   PRJ.EXE /A <path> <port>                   WNetAddConnection
+ *   PRJ.EXE /N <n> [<queue>]                   USER's network function 500+n
+ *            of a window (25-27, with the type 3; 28, with the queue)
+ *   PRJ.EXE /I <file> <section> <key> [<value>]   WritePrivateProfileString
+ *            ("-" for the value: the key goes)
  * '_' in a title stands for a blank. Each function's result goes to
  * C:\CMP.LOG as "PRJ <title>: <function> <result>".
  */
@@ -34,7 +44,10 @@ int FAR PASCAL EndSpoolPage(HANDLE);                    /* GDI.247 */
 DWORD FAR PASCAL GetSpoolJob(int, LONG);                /* GDI.245 */
 HANDLE FAR PASCAL SpoolFile(LPSTR, LPSTR, LPSTR, LPSTR);        /* GDI.254 */
 
+extern void FAR PASCAL DOS3Call(void);                  /* KERNEL.102: INT 21h */
+
 static char title[40];
+static BYTE dta[44];
 
 /** @brief Adds a line to the log: a function and its result ("ok" for a
  * handle, whose value varies). */
@@ -90,6 +103,56 @@ static unsigned number(const char *s)
     return v;
 }
 
+/** @brief /X and /T: the spooler's temporary files. */
+static void spoiled(BOOL cut)
+{
+    char path[144], *e, *names;
+    BOOL more = TRUE;
+    HFILE f;
+    OFSTRUCT of;
+    GetTempFileName(0, "spl", 1, path);
+    for (e = path + lstrlen(path); e > path && e[-1] != '\\'; e--)
+        ;
+    lstrcpy(e, "~SPL*.TMP");
+    names = path;
+    _asm {
+        push ds
+        lea dx, dta
+        mov ah, 1Ah
+        call DOS3Call
+        pop ds
+    }
+    _asm {
+        push ds
+        mov dx, names
+        mov cx, 0
+        mov ah, 4Eh
+        call DOS3Call
+        pop ds
+        jnc found
+        mov more, 0
+    found:
+    }
+    while (more) {
+        lstrcpy(e, (LPSTR)dta + 30);
+        if (cut) {
+            f = _lopen(path, OF_READWRITE);
+            _llseek(f, 100, 0);
+            _lwrite(f, "", 0);
+            _lclose(f);
+        } else
+            OpenFile(path, &of, OF_DELETE);
+        result(cut ? "cut" : "deleted", 1, FALSE);
+        _asm {
+            mov ah, 4Fh
+            call DOS3Call
+            jnc again
+            mov more, 0
+        again:
+        }
+    }
+}
+
 int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
 {
     static char w[80], port[80], printer[40], file[80], block[1100];
@@ -106,6 +169,63 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
         cmd = word(cmd, title, sizeof title, TRUE);
         word(cmd, file, sizeof file, FALSE);
         result("SpoolFile", (int)SpoolFile(printer, port, title, file), TRUE);
+        return 0;
+    }
+    if (!lstrcmpi(w, "/L")) {
+        WORD state = 0;
+        cmd = word(cmd, w, sizeof w, FALSE);
+        for (b = 0; w[b]; b++)
+            state = (state << 4) + (w[b] >= 'A' ? w[b] - 'A' + 10 : w[b] - '0');
+        _asm {
+            mov dx, 3FFh
+            mov ax, state
+            out dx, al
+        }
+        return 0;
+    }
+    if (!lstrcmpi(w, "/C")) {
+        int id;
+        DWORD t = GetTickCount();
+        MSG m;
+        cmd = word(cmd, port, sizeof port, FALSE);
+        word(cmd, w, sizeof w, FALSE);
+        id = OpenComm(port, 128, 128);
+        lstrcpy(title, port);
+        result("OpenComm", id, TRUE);
+        while (GetTickCount() - t < number(w))
+            while (PeekMessage(&m, NULL, 0, 0, PM_REMOVE))
+                DispatchMessage(&m);
+        if (id >= 0)
+            CloseComm(id);
+        return 0;
+    }
+    if (!lstrcmpi(w, "/X") || !lstrcmpi(w, "/T")) {
+        spoiled(w[1] == 'T' || w[1] == 't');
+        return 0;
+    }
+    if (!lstrcmpi(w, "/A")) {
+        cmd = word(cmd, file, sizeof file, FALSE);
+        word(cmd, port, sizeof port, FALSE);
+        lstrcpy(title, port);
+        result("WNetAddConnection", WNetAddConnection(file, "", port), FALSE);
+        return 0;
+    }
+    if (!lstrcmpi(w, "/N")) {
+        FARPROC f;
+        cmd = word(cmd, title, sizeof title, FALSE);
+        word(cmd, port, sizeof port, FALSE);
+        b = number(title);
+        f = GetProcAddress(GetModuleHandle("USER"), MAKEINTRESOURCE(500 + b));
+        result("WNet", b == 28 ? (int)((WORD (FAR PASCAL *)(HWND, LPSTR))f)(GetActiveWindow(), port[0] ? port : NULL)
+                               : (int)((WORD (FAR PASCAL *)(HWND, WORD))f)(GetActiveWindow(), 3), FALSE);
+        return 0;
+    }
+    if (!lstrcmpi(w, "/I")) {
+        cmd = word(cmd, file, sizeof file, FALSE);
+        cmd = word(cmd, port, sizeof port, FALSE);
+        cmd = word(cmd, printer, sizeof printer, FALSE);
+        word(cmd, block, sizeof block, TRUE);
+        WritePrivateProfileString(port, printer, lstrcmp(block, "-") ? block : NULL, file);
         return 0;
     }
     if (!lstrcmpi(w, "/Q")) {
