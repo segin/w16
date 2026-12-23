@@ -22,8 +22,11 @@ unset DISPLAY WAYLAND_DISPLAY     # headless only: never the user's desktop
 sdl=$(cd "$(dirname "$0")/.." && pwd)/.tools/sdl12/lib
 [ ! -d "$sdl" ] || export LD_LIBRARY_PATH="$sdl${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 [ $# -ge 1 ] || { sed -n '2,/^set -eu/p' "$0" | sed '$d'; exit 2; }
+# (no RANDR: Xvfb 26.1 tells SDL through it that the screen is 1280x1024,
+# whatever -screen says; DOSBox's window, centred on that, hung over the
+# bottom of a 1024x768 one and its pictures lost their last 24 lines)
 d=$(mktemp -d "${TMPDIR:-/tmp}/w16xvfb.XXXXXX")
-Xvfb -displayfd 3 -screen 0 "${XVFB_SCREEN:-1024x768x24}" -nolisten tcp 3> "$d/display" 2> "$d/err" &
+Xvfb -displayfd 3 -screen 0 "${XVFB_SCREEN:-1024x768x24}" -nolisten tcp -extension RANDR 3> "$d/display" 2> "$d/err" &
 xpid=$!
 # killed itself (a boot test stopped by hand), it ends its server too
 cpid=

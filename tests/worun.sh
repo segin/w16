@@ -134,7 +134,7 @@ for try in 1 2 3 4 5; do   # parallel runs: pick a free display number
     while [ -e /tmp/.X$n-lock ] || [ -e /tmp/.X11-unix/X$n ]; do n=$((n + 1)); done
     # our own Xvfb (no xvfb-run: its authority file setup failed now and
     # then with several runs at once); local connections only
-    Xvfb :$n -screen 0 1024x768x24 -nolisten tcp > "$out/xvfb.txt" 2>&1 &
+    Xvfb :$n -screen 0 1024x768x24 -nolisten tcp -extension RANDR > "$out/xvfb.txt" 2>&1 &
     xpid=$!
     i=0
     while [ ! -e /tmp/.X11-unix/X$n ] && [ $i -lt 50 ] && kill -0 $xpid 2>/dev/null; do
