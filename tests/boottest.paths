@@ -191,3 +191,7 @@ tools/remote-test.sh    -
 tools/cases.py          -
 # Cardfile's test files (tests/cardscenarios.sh, not the boot test)
 tools/mkcrd.py          -
+user/net.c               wnet
+user/menu.c              menubits
+tests/wnetcmp.sh         wnet
+tests/scripts/wnet/      wnet

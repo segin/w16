@@ -15,10 +15,18 @@
  * Seen on 3.1 with a driver that logs its calls (tests/drv/nett.c): the
  * driver is asked its version and Enable is called; then, for the shell,
  * its connection capabilities, and unless it restores connections itself,
- * each of WIN.INI [Network]'s ("X:=\\SERVER\DIR", "LPT3=\\SERVER\QUEUE") is
- * made with WNetAddConnection and an empty password. Disable as Windows
- * ends. 3.1 calls the dialogs (25 on) only in a driver whose WNetGetCaps(1)
- * is 0A03h, not 030Ah as the DDK has it; here every driver's.
+ * WIN.INI [Network]'s ("X:=\\SERVER\DIR", "LPT3=\\SERVER\QUEUE") are made
+ * again (WNetRestoreConnection below). Disable as Windows ends. The
+ * driver's ordinals from 23 on are used only when it says version 30Dh or
+ * later (0A03h, the major number low, is that: 3.1's own dialogs came only
+ * from such a driver).
+ *
+ * WIN /N (WfW 3.11): no driver is loaded, and the switch is blanked in the
+ * command tail before the shell sees it.
+ *
+ * What the functions refuse, and WNetErrorText and WNetRestoreConnection,
+ * are as US57 (tests/apps/us57.c, tests/wnetcmp.sh) found them on Windows
+ * 3.1 and WfW 3.11, which are the same there.
  */
 #include "user.h"
 
@@ -26,27 +34,44 @@
 #define NET_LAST  32
 #define CAP_CONNECTION 6
 #define CON_RESTORE 0x0020
+#define CAP_DIALOG 8
+#define DLG_OWN 0x004C                  /* (as WfW and 3.1 hide them) */
+
+#define NET_NEW 23                      /* the first of version 30Dh's */
+#define SPEC_NEW 0x030D
 
 static FARPROC net_proc[NET_LAST + 1];  /* the driver's, by ordinal */
 static HINSTANCE net_mod;
+static BOOL net_off;                    /* WIN /N */
 typedef WORD (WINAPI *CAPS)(WORD);
 
 /** @brief The driver's function n. @return NULL: none */
 #define NET(n) (net_proc[n])
 
-/** @brief WIN.INI's connections made again. */
-static void restore(void)
+WORD WINAPI U_WNETGETCAPS(WORD i);
+WORD WINAPI U_WNETGETCONNECTION(DWORD l, DWORD r, DWORD n);
+WORD WINAPI U_WNETADDCONNECTION(DWORD p, DWORD w, DWORD l);
+WORD WINAPI U_WNETCANCELCONNECTION(DWORD p, WORD f);
+WORD WINAPI U_WNETERRORTEXT(WORD e, LPSTR buf, WORD n);
+WORD WINAPI U_WNETRESTORECONNECTION(HWND h, LPSTR dev);
+
+/**
+ * @brief WIN /N or -N anywhere in the command tail: no network driver this
+ * time. The switch is blanked, so that the shell does not see it. At USER's
+ * start, in KERNEL's PDB.
+ */
+void net_switch(void)
 {
-    char keys[512], path[128];
-    LPSTR k;
-    if (!NET(17) || !GetProfileString("Network", NULL, "", keys, sizeof keys))
-        return;
-    for (k = keys; *k; k += lstrlen(k) + 1) {
-        int n = lstrlen(k);
-        if (!(n == 2 && k[1] == ':') && !(n == 4 && k[3] >= '1' && k[3] <= '9'))
-            continue;                   /* (other settings) */
-        if (GetProfileString("Network", k, "", path, sizeof path) && path[0] == '\\')
-            ((WORD (WINAPI *)(LPSTR, LPSTR, LPSTR))NET(17))(path, "", k);
+    BYTE __far *psp = (BYTE __far *)MAKELP(GetCurrentPDB(), 0x80);
+    WORD n = psp[0] < 0x7F ? psp[0] : 0x7F, i;
+    for (i = 1; i + 1 <= n; i++) {
+        BYTE before = i > 1 ? psp[i - 1] : ' ', after = i + 2 <= n ? psp[i + 2] : ' ';
+        if ((psp[i] == '/' || psp[i] == '-') && (psp[i + 1] | 0x20) == 'n' &&
+            (before == ' ' || before == '\t') && (after == ' ' || after == '\t' || after == '\r')) {
+            psp[i] = psp[i + 1] = ' ';
+            net_off = TRUE;
+            return;
+        }
     }
 }
 
@@ -60,6 +85,8 @@ void net_open(void)
     if (done)
         return;
     done = TRUE;
+    if (net_off)
+        return;
     if (!GetPrivateProfileString("boot", "network.drv", "", name, sizeof name, "SYSTEM.INI"))
         return;
     old = SetErrorMode(SEM_NOOPENFILEERRORBOX);
@@ -69,16 +96,15 @@ void net_open(void)
         net_mod = 0;
         return;
     }
-    for (i = NET_FIRST; i <= NET_LAST; i++)
+    for (i = NET_FIRST; i < NET_NEW; i++)
         net_proc[i] = GetProcAddress(net_mod, MAKEINTRESOURCE(i));
-    if (NET(13))
-        ((CAPS)NET(13))(1);
+    if (U_WNETGETCAPS(1) >= SPEC_NEW)
+        for (; i <= NET_LAST; i++)
+            net_proc[i] = GetProcAddress(net_mod, MAKEINTRESOURCE(i));
     if (NET(21))
         ((WORD (WINAPI *)(void))NET(21))();
-    if (NET(13) && (((CAPS)NET(13))(CAP_CONNECTION) & CON_RESTORE) && NET(23))
-        ((WORD (WINAPI *)(HWND, LPSTR))NET(23))(0, NULL);
-    else
-        restore();
+    if (!GetProfileInt("windows", "SETUPWIN", 0))
+        U_WNETRESTORECONNECTION(0, NULL);
 }
 
 /** @brief Windows ends: the driver disabled. */
@@ -96,32 +122,48 @@ void net_close(void)
         return NET(n) ? ((WORD (WINAPI *)types)NET(n))args : WN_NOT_SUPPORTED; \
     }
 
-WORD WINAPI U_WNETERRORTEXT(DWORD d0, DWORD d1)                 /* 499 */
-{
-    (void)d0; (void)d1;
-    return WN_NOT_SUPPORTED;
-}
+/* What USER looks at first, before the driver is called (US57): a window
+   that is none (NULL passes, but for WatchQueue) gives WN_BAD_VALUE, and so
+   does a bad pointer to a function with a window; to another
+   WN_BAD_POINTER. NULL pointers go to the driver as they are.
+   Without a driver too. */
+#define H(h)     ((h) && !IsWindow((HWND)(h)))
+#define S(p)     ((p) && IsBadStringPtr((LPCSTR)(p), 0xFFFF))
+#define P(p, n)  ((p) && IsBadWritePtr((LPVOID)(p), n))
+/** @brief A buffer whose size is at n. */
+#define B(p, n)  (P(n, 2) || ((n) && P(p, *(WORD __far *)(n))))
 
-NETFN(OPENJOB, 1, (DWORD q, DWORD t, WORD n, DWORD f), (DWORD, DWORD, WORD, DWORD), (q, t, n, f))
-NETFN(CLOSEJOB, 2, (WORD f, DWORD i, DWORD q), (WORD, DWORD, DWORD), (f, i, q))
-NETFN(ABORTJOB, 3, (DWORD q, WORD f), (DWORD, WORD), (q, f))
-NETFN(HOLDJOB, 4, (DWORD q, WORD i), (DWORD, WORD), (q, i))
-NETFN(RELEASEJOB, 5, (DWORD q, WORD i), (DWORD, WORD), (q, i))
-NETFN(CANCELJOB, 6, (DWORD q, WORD i), (DWORD, WORD), (q, i))
-NETFN(SETJOBCOPIES, 7, (DWORD q, WORD i, WORD n), (DWORD, WORD, WORD), (q, i, n))
-NETFN(WATCHQUEUE, 8, (WORD h, DWORD l, DWORD u, WORD n), (WORD, DWORD, DWORD, WORD), (h, l, u, n))
-NETFN(UNWATCHQUEUE, 9, (DWORD l), (DWORD), (l))
-NETFN(LOCKQUEUEDATA, 10, (DWORD q, DWORD u, DWORD p), (DWORD, DWORD, DWORD), (q, u, p))
-NETFN(UNLOCKQUEUEDATA, 11, (DWORD q), (DWORD), (q))
-NETFN(GETCONNECTION, 12, (DWORD l, DWORD r, DWORD n), (DWORD, DWORD, DWORD), (l, r, n))
-NETFN(DEVICEMODE, 14, (WORD h), (WORD), (h))
-NETFN(BROWSEDIALOG, 15, (WORD h, WORD t, DWORD p), (WORD, WORD, DWORD), (h, t, p))
-NETFN(GETUSER, 16, (DWORD u, DWORD n), (DWORD, DWORD), (u, n))
-NETFN(ADDCONNECTION, 17, (DWORD p, DWORD w, DWORD l), (DWORD, DWORD, DWORD), (p, w, l))
-NETFN(CANCELCONNECTION, 18, (DWORD p, WORD f), (DWORD, WORD), (p, f))
-NETFN(GETERROR, 19, (DWORD e), (DWORD), (e))
-NETFN(GETERRORTEXT, 20, (WORD e, DWORD b, DWORD n), (WORD, DWORD, DWORD), (e, b, n))
-NETFN(RESTORECONNECTION, 23, (WORD h, DWORD d), (WORD, DWORD), (h, d))
+/** @brief NETFN with a test that refuses the call. */
+#define NETCHK(name, n, params, types, args, bad, err)                  \
+    WORD WINAPI U_WNET##name params                                     \
+    {                                                                   \
+        if (bad)                                                        \
+            return err;                                                 \
+        return NET(n) ? ((WORD (WINAPI *)types)NET(n))args : WN_NOT_SUPPORTED; \
+    }
+
+NETCHK(OPENJOB, 1, (DWORD q, DWORD t, WORD n, DWORD f), (DWORD, DWORD, WORD, DWORD), (q, t, n, f),
+       S(q) || S(t) || P(f, 2), WN_BAD_POINTER)
+NETCHK(CLOSEJOB, 2, (WORD f, DWORD i, DWORD q), (WORD, DWORD, DWORD), (f, i, q), P(i, 2) || S(q), WN_BAD_POINTER)
+NETCHK(ABORTJOB, 3, (DWORD q, WORD f), (DWORD, WORD), (q, f), S(q), WN_BAD_POINTER)
+NETCHK(HOLDJOB, 4, (DWORD q, WORD i), (DWORD, WORD), (q, i), S(q), WN_BAD_POINTER)
+NETCHK(RELEASEJOB, 5, (DWORD q, WORD i), (DWORD, WORD), (q, i), S(q), WN_BAD_POINTER)
+NETCHK(CANCELJOB, 6, (DWORD q, WORD i), (DWORD, WORD), (q, i), S(q), WN_BAD_POINTER)
+NETCHK(SETJOBCOPIES, 7, (DWORD q, WORD i, WORD n), (DWORD, WORD, WORD), (q, i, n), S(q), WN_BAD_POINTER)
+NETCHK(WATCHQUEUE, 8, (WORD h, DWORD l, DWORD u, WORD n), (WORD, DWORD, DWORD, WORD), (h, l, u, n),
+       !h || H(h) || S(l) || S(u), WN_BAD_VALUE)
+NETCHK(UNWATCHQUEUE, 9, (DWORD l), (DWORD), (l), S(l), WN_BAD_POINTER)
+NETCHK(LOCKQUEUEDATA, 10, (DWORD q, DWORD u, DWORD p), (DWORD, DWORD, DWORD), (q, u, p),
+       S(q) || S(u) || P(p, 4), WN_BAD_POINTER)
+NETCHK(UNLOCKQUEUEDATA, 11, (DWORD q), (DWORD), (q), S(q), WN_BAD_POINTER)
+NETCHK(GETCONNECTION, 12, (DWORD l, DWORD r, DWORD n), (DWORD, DWORD, DWORD), (l, r, n), S(l) || B(r, n), WN_BAD_POINTER)
+NETCHK(DEVICEMODE, 14, (WORD h), (WORD), (h), H(h), WN_BAD_VALUE)
+NETCHK(BROWSEDIALOG, 15, (WORD h, WORD t, DWORD p), (WORD, WORD, DWORD), (h, t, p), H(h) || P(p, 1), WN_BAD_VALUE)
+NETCHK(GETUSER, 16, (DWORD u, DWORD n), (DWORD, DWORD), (u, n), B(u, n), WN_BAD_POINTER)
+NETCHK(ADDCONNECTION, 17, (DWORD p, DWORD w, DWORD l), (DWORD, DWORD, DWORD), (p, w, l), S(p) || S(w) || S(l), WN_BAD_POINTER)
+NETCHK(CANCELCONNECTION, 18, (DWORD p, WORD f), (DWORD, WORD), (p, f), S(p), WN_BAD_POINTER)
+NETCHK(GETERROR, 19, (DWORD e), (DWORD), (e), P(e, 2), WN_BAD_POINTER)
+NETCHK(GETERRORTEXT, 20, (WORD e, DWORD b, DWORD n), (WORD, DWORD, DWORD), (e, b, n), B(b, n), WN_BAD_POINTER)
 NETFN(WRITEJOB, 24, (WORD f, DWORD b, DWORD n), (WORD, DWORD, DWORD), (f, b, n))
 NETFN(CONNECTDIALOG, 25, (WORD h, WORD t), (WORD, WORD), (h, t))
 NETFN(DISCONNECTDIALOG, 26, (WORD h, WORD t), (WORD, WORD), (h, t))
@@ -133,11 +175,310 @@ NETFN(DIRECTORYNOTIFY, 31, (WORD h, DWORD d, WORD o), (WORD, DWORD, WORD), (h, d
 NETFN(GETPROPERTYTEXT, 32, (WORD b, WORD s, DWORD n, DWORD x, WORD c, WORD t), (WORD, WORD, DWORD, DWORD, WORD, WORD),
       (b, s, n, x, c, t))
 
-WORD WINAPI U_WNETGETCAPS(WORD i)                               /* 513 */
+/**
+ * @brief WNetGetCaps (USER.513). Any index goes to the driver but FFFFh, its
+ * instance handle. WIN.INI [Network] DefaultDialogs=1 hides from the dialogs
+ * (index 8) the driver's own connect, disconnect and browse ones.
+ */
+WORD WINAPI U_WNETGETCAPS(WORD i)
 {
+    WORD v;
     if (i == 0xFFFF)
-        return (WORD)net_mod;           /* (not the driver's on 3.1 either) */
-    return NET(13) ? ((CAPS)NET(13))(i) : 0;
+        return (WORD)net_mod;
+    v = NET(13) ? ((CAPS)NET(13))(i) : 0;
+    if (i == CAP_DIALOG && v && GetProfileInt("Network", "DefaultDialogs", 0))
+        v &= ~DLG_OWN;
+    return v;
+}
+
+/** @brief An error's words (w16's own), NULL for one without. */
+static LPCSTR words(WORD e)
+{
+    switch (e) {
+    case WN_SUCCESS: return "The network request succeeded.";
+    case WN_NOT_SUPPORTED: return "The network cannot do this.";
+    case WN_NET_ERROR: return "The network reported an error.";
+    case WN_BAD_PASSWORD: return "The password is not right.";
+    case WN_ACCESS_DENIED: return "You do not have access to this.";
+    case WN_OUT_OF_MEMORY: return "There is not enough memory.";
+    case WN_NOT_CONNECTED: return "This device is not connected.";
+    case WN_OPEN_FILES: return "Files on this device are still open.";
+    case WN_BAD_NETNAME: return "There is no such network name.";
+    case WN_BAD_LOCALNAME: return "There is no such device.";
+    case WN_ALREADY_CONNECTED: return "This device is already connected.";
+    case WN_DEVICE_ERROR: return "The network device failed.";
+    case WN_CONNECTION_CLOSED: return "The connection was closed by the network.";
+    }
+    return NULL;
+}
+
+/**
+ * @brief WNetErrorText (USER.499): the text for a WN_ value; for
+ * WN_NET_ERROR the driver's own, if it has one.
+ * @param e the value @param buf the text's place @param n its size
+ * @return the text's length (the driver's as it counts it, with the NUL)
+ *
+ * 3.1 writes its text for an unknown value past a buffer too small for it;
+ * here what fits.
+ */
+WORD WINAPI U_WNETERRORTEXT(WORD e, LPSTR buf, WORD n)          /* 499 */
+{
+    WORD err = 0, size = n;
+    char t[40];
+    LPCSTR w = words(e);
+    if (e == WN_NET_ERROR && U_WNETGETERROR((DWORD)(LPVOID)&err) == WN_SUCCESS &&
+        U_WNETGETERRORTEXT(err, (DWORD)buf, (DWORD)(LPVOID)&size) == WN_SUCCESS)
+        return size;
+    if (!n || IsBadWritePtr(buf, n))
+        return 0;
+    if (!w) {
+        wsprintf(t, "Unknown network error, number %4.4X", e);
+        w = t;
+    }
+    lstrcpyn(buf, w, n);
+    return lstrlen(buf);
+}
+
+/* ---- connections made again ---- */
+
+static HWND restore_box;                /* "Connecting ...", while all are made */
+static char *restore_password;          /* the password box's answer */
+static LPSTR restore_path;
+
+#define ID_DEVICE  100
+#define ID_EDIT    101
+#define ID_PATH    102
+#define PASSWORD_MAX 31
+#define PASSWORD_WAIT 30000             /* ms: nobody there, Windows goes on starting */
+
+/** @brief The next string into a dialog template. */
+static BYTE __far *t_str(BYTE __far *p, LPCSTR s)
+{
+    while ((*p++ = *s++) != 0)
+        ;
+    return p;
+}
+
+/** @brief A dialog template's start. @return the place for its first control */
+static BYTE __far *t_box(BYTE __far *p, DWORD style, BYTE items, WORD cx, WORD cy)
+{
+    *(DWORD __far *)p = style | WS_POPUP | WS_CAPTION | DS_MODALFRAME;
+    p[4] = items;
+    ((WORD __far *)(p + 5))[0] = 40;
+    ((WORD __far *)(p + 5))[1] = 40;
+    ((WORD __far *)(p + 5))[2] = cx;
+    ((WORD __far *)(p + 5))[3] = cy;
+    p[13] = p[14] = 0;                  /* no menu, the dialog class */
+    return t_str(p + 15, "Network Connections");
+}
+
+/** @brief One control of a dialog template. @param cls 80h a button, 81h an edit control, 82h a static */
+static BYTE __far *t_item(BYTE __far *p, int x, int y, int cx, int cy, WORD id, DWORD style, BYTE cls, LPCSTR text)
+{
+    WORD __far *w = (WORD __far *)p;
+    w[0] = x; w[1] = y; w[2] = cx; w[3] = cy; w[4] = id;
+    *(DWORD __far *)(p + 10) = style | WS_CHILD | WS_VISIBLE;
+    p[14] = cls;
+    p = t_str(p + 15, text);
+    *p++ = 0;
+    return p;
+}
+
+/** @brief The password box. */
+static BOOL CALLBACK __loadds password_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
+{
+    switch (m) {
+    case WM_INITDIALOG:
+        SetDlgItemText(h, ID_PATH, restore_path);
+        SendDlgItemMessage(h, ID_EDIT, EM_LIMITTEXT, PASSWORD_MAX, 0);
+        SetTimer(h, 1, PASSWORD_WAIT, NULL);
+        return TRUE;
+    case WM_TIMER:                      /* nothing typed */
+        KillTimer(h, 1);
+        EndDialog(h, IDCANCEL);
+        return TRUE;
+    case WM_COMMAND:
+        if (wp == ID_EDIT && HIWORD(lp) == EN_CHANGE)
+            KillTimer(h, 1);
+        else if (wp == IDOK || wp == IDCANCEL) {
+            if (wp == IDOK)
+                GetDlgItemText(h, ID_EDIT, restore_password, PASSWORD_MAX + 1);
+            EndDialog(h, wp);
+        } else
+            break;
+        return TRUE;
+    }
+    return FALSE;
+}
+
+/** @brief The "Connecting" box: nothing to answer. */
+static BOOL CALLBACK __loadds status_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
+{
+    (void)h; (void)wp; (void)lp;
+    return m == WM_INITDIALOG;
+}
+
+/** @brief Asks for a connection's password. @return IDOK, with it in pw */
+static int ask_password(HWND owner, LPSTR path, char *pw)
+{
+    HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 512);
+    BYTE __far *p;
+    int r;
+    if (!g)
+        return IDCANCEL;
+    p = t_box((BYTE __far *)GlobalLock(g), WS_SYSMENU | WS_VISIBLE, 6, 200, 72);
+    p = t_item(p, 8, 8, 184, 8, 0xFFFF, SS_LEFT, 0x82, "This connection needs a password:");
+    p = t_item(p, 8, 20, 184, 8, ID_PATH, SS_LEFT | SS_NOPREFIX, 0x82, "");
+    p = t_item(p, 8, 36, 40, 8, 0xFFFF, SS_LEFT, 0x82, "&Password:");
+    p = t_item(p, 50, 34, 142, 12, ID_EDIT, ES_LEFT | ES_AUTOHSCROLL | ES_PASSWORD | WS_BORDER | WS_TABSTOP, 0x81, "");
+    p = t_item(p, 50, 53, 40, 14, IDOK, BS_DEFPUSHBUTTON | WS_TABSTOP, 0x80, "OK");
+    t_item(p, 110, 53, 40, 14, IDCANCEL, BS_PUSHBUTTON | WS_TABSTOP, 0x80, "Cancel");
+    GlobalUnlock(g);
+    restore_password = pw;
+    restore_path = path;
+    r = DialogBoxIndirect(hInstUser, g, owner, (DLGPROC)password_proc);
+    GlobalFree(g);
+    return r;
+}
+
+/** @brief Says which connection is being made, in a box of its own. */
+static void say_connecting(LPSTR dev, LPSTR path)
+{
+    if (!restore_box) {
+        HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 256);
+        BYTE __far *t, __far *p;
+        if (!g)
+            return;
+        t = (BYTE __far *)GlobalLock(g);
+        p = t_box(t, WS_VISIBLE, 3, 200, 36);
+        p = t_item(p, 8, 8, 60, 8, 0xFFFF, SS_LEFT, 0x82, "Connecting");
+        p = t_item(p, 70, 8, 122, 8, ID_DEVICE, SS_LEFT | SS_NOPREFIX, 0x82, "");
+        t_item(p, 8, 20, 184, 8, ID_PATH, SS_LEFT | SS_NOPREFIX, 0x82, "");
+        restore_box = CreateDialogIndirect(hInstUser, t, 0, (DLGPROC)status_proc);
+        GlobalUnlock(g);
+        GlobalFree(g);
+        if (!restore_box)
+            return;
+    }
+    SetDlgItemText(restore_box, ID_DEVICE, dev);
+    SetDlgItemText(restore_box, ID_PATH, path);
+    UpdateWindow(restore_box);
+}
+
+/**
+ * @brief One of WIN.INI [Network]'s connections made again.
+ * @param h the owner of the password box @param dev "X:" or "LPT1"
+ * @param all one of all of them: nothing is said of one that is there
+ * @param path 128 bytes for the network name, which the caller shows
+ * @return a WN_ value
+ */
+static WORD restore_one(HWND h, LPSTR dev, BOOL all, LPSTR path)
+{
+    char pw[PASSWORD_MAX + 1];
+    WORD r = WN_NOT_CONNECTED, size = 128;
+    if (lstrlen(dev) > 4)
+        return WN_BAD_VALUE;
+    path[0] = 0;
+    if (!all) {
+        r = U_WNETGETCONNECTION((DWORD)dev, (DWORD)path, (DWORD)(LPVOID)&size);
+        if (r == WN_SUCCESS)
+            return r;
+        if (r == WN_DEVICE_ERROR || r == WN_CONNECTION_CLOSED) {
+            if (U_WNETCANCELCONNECTION((DWORD)dev, FALSE) == WN_OPEN_FILES)
+                U_WNETCANCELCONNECTION((DWORD)dev, TRUE);
+        } else
+            path[0] = 0;
+    }
+    if (!path[0] && !GetProfileString("Network", dev, "", path, 128))
+        return all ? WN_SUCCESS : r;
+    if (all)
+        say_connecting(dev, path);
+    pw[0] = 0;
+    for (;;) {
+        r = U_WNETADDCONNECTION((DWORD)path, (DWORD)(LPSTR)pw, (DWORD)dev);
+        if (r != WN_BAD_PASSWORD && r != WN_ACCESS_DENIED)
+            break;
+        if (ask_password(all ? restore_box : h, path, pw) != IDOK) {
+            r = WN_CANCEL;
+            break;
+        }
+    }
+    for (size = 0; size < sizeof pw; size++)
+        ((volatile char *)pw)[size] = 0;
+    return all && r == WN_ALREADY_CONNECTED ? WN_SUCCESS : r;
+}
+
+/** @brief One of all: what went wrong is said. @param begun the mark in WIN.INI is made */
+static void restore_said(LPSTR dev, BOOL *begun)
+{
+    char path[128], text[400];
+    WORD r;
+    if (!GetProfileString("Network", dev, "", path, sizeof path))
+        return;
+    if (!*begun)
+        WriteProfileString("Network", "InRestoreNetConnect", "1");
+    *begun = TRUE;
+    r = restore_one(0, dev, TRUE, path);
+    if (r == WN_SUCCESS || r == WN_CANCEL)
+        return;
+    text[wsprintf(text, "%s could not be connected to %s.\n\n", dev, (LPSTR)path)] = 0;
+    U_WNETERRORTEXT(r, text + lstrlen(text), 200);
+    MessageBox(restore_box, text, "Network Connections", MB_OK | MB_ICONEXCLAMATION);
+}
+
+/**
+ * @brief WNetRestoreConnection (USER.523): WIN.INI [Network]'s connections,
+ * made again by the driver if it can (WNetGetCaps(6) bit 20h), else here.
+ * @param h the owner of the password box
+ * @param dev one device, or with a selector of 0 all of them, as when
+ * Windows starts: A: to Z: and LPT1 to LPT3, with a word about each that
+ * fails, unless [Network] Restore=0. While they are made,
+ * InRestoreNetConnect=1 stands there: found at the next start, that one
+ * did not come through, and the user is asked first.
+ * @return a WN_ value; for all of them WN_SUCCESS
+ */
+WORD WINAPI U_WNETRESTORECONNECTION(HWND h, LPSTR dev)
+{
+    char path[128], name[6];
+    BOOL begun = FALSE;
+    WORD r = WN_SUCCESS;
+    UINT old;
+    int i;
+    if (!net_mod)
+        return WN_NOT_SUPPORTED;
+    if (U_WNETGETCAPS(CAP_CONNECTION) & CON_RESTORE)
+        return NET(23) ? ((WORD (WINAPI *)(HWND, LPSTR))NET(23))(h, dev) : WN_NOT_SUPPORTED;
+    old = SetErrorMode(SEM_FAILCRITICALERRORS);
+    if (HIWORD((DWORD)dev))
+        r = S(dev) ? WN_BAD_POINTER : restore_one(h, dev, FALSE, path);
+    else if (GetProfileInt("Network", "Restore", 1)) {
+        if (GetProfileInt("Network", "InRestoreNetConnect", 0)) {
+            begun = TRUE;
+            if (MessageBox(0, "w16 did not finish connecting to the network the last time.\n\n"
+                              "Choose Retry to make your connections again, or Cancel to go on without them.",
+                           "Network Connections", MB_RETRYCANCEL | MB_ICONQUESTION) != IDRETRY)
+                goto end;
+        }
+        name[1] = ':';
+        name[2] = 0;
+        for (i = 0; i < 26; i++) {
+            name[0] = (char)('A' + i);
+            if (!GetDriveType(i))
+                restore_said(name, &begun);
+        }
+        for (i = 1; i <= 3; i++) {
+            wsprintf(name, "LPT%d", i);
+            restore_said(name, &begun);
+        }
+end:
+        if (restore_box)
+            DestroyWindow(restore_box);
+        restore_box = 0;
+        if (begun)
+            WriteProfileString("Network", "InRestoreNetConnect", NULL);
+    }
+    SetErrorMode(old);
+    return r;
 }
 
 WORD WINAPI U_WNETENABLE(void)                                  /* 521; without a driver 1 (US11) */

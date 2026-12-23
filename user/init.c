@@ -199,6 +199,8 @@ static BYTE msinfo[16];
 static BYTE cursorinfo[8];
 extern void UCB check_cursor_proc(void);
 
+void net_switch(void);
+
 int __far __cdecl user_init(HINSTANCE hinst)
 {
     hInstUser = hinst;
@@ -241,6 +243,7 @@ int __far __cdecl user_init(HINSTANCE hinst)
     load_fonts();
     diag("INITDONE=Fonts\r\n");
 
+    net_switch();                       /* WIN /N (net.c) */
     diag("INIT=Lang Driver\r\n");
     diag("INITDONE=Lang Driver\r\n");
 

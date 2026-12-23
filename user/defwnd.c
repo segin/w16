@@ -44,11 +44,12 @@ static void load_frame_bitmaps(void)
 }
 
 /* the frame bitmaps for others (the MDI controls in a frame's menu bar,
-   mdi.c and menu.c): 0 OBM_CLOSE, 1 OBM_RESTORE, 2 OBM_RESTORED */
+   mdi.c and menu.c): 0 OBM_CLOSE, 1 OBM_RESTORE, 2 OBM_RESTORED,
+   3 OBM_REDUCE, 4 OBM_REDUCED */
 HBITMAP frame_bitmap(int which)
 {
     load_frame_bitmaps();
-    return which == 0 ? bmClose : which == 1 ? bmRestore : bmRestoreD;
+    return which == 0 ? bmClose : which == 1 ? bmRestore : which == 2 ? bmRestoreD : which == 3 ? bmReduce : bmReduceD;
 }
 
 void follow_icon_title(HWND h);

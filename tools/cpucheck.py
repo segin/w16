@@ -471,6 +471,8 @@ def units(path, mapdir, verbose):
         if fl & 1 or not ln:            # a data segment, or nothing in the file
             continue
         sd = seeds.get(s, set()) | {o for o, _ in syms.get(s, [])}
+        # "__GP", an export of KERNEL, GDI and USER, is a table, not code
+        sd -= {o for o, n in syms.get(s, []) if n == "__GP"}
         out.append(("%d" % s, 0, d[off:off + ln], sorted(sd), syms))
     return out
 

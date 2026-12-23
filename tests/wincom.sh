@@ -175,6 +175,7 @@ run_one() {   # run_one DIR WINCOM OPTIONS COMMANDS
             -e 's/^\(4B05 ax es:bx\).*/\1/' -e 's/^\(instance list at\).*/\1/' \
             -e 's/^\(  0000: 0300000000000000 000000000000\)[0-9A-F]* /\1(list) /' \
             -e 's/^|\(.*\)\\5CWC2 !.*/|\1\\5CWC2 .../' \
+            -e 's:\[/N\] ::' -e '/^|\/N    Starts /d' \
             -e 's/^\(ax si bx cx dx di:\).*\( block+160h:\)/\1 (regs)\2/' \
             -e 's/ dx:cx [0-9A-F]*$/ dx:cx (masked)/' |
         # vectors into programs loaded after WIN.COM (WSWAP, DOSX) move
@@ -187,7 +188,13 @@ run_one() {   # run_one DIR WINCOM OPTIONS COMMANDS
                                     if (a[i] !~ /=(F000|C000|0701|C401):/) sub(/=.*/, "=(loaded)", a[i])
                                     v = v " " a[i] } }
                          print v}
-             {print}'
+             {print}' |
+        # (WIN /? is a line longer with /N: the blank one above it may have
+        # gone off the screen)
+        awk '$0 == "|" {if (b) print "|"; b = 1; next}
+             b && !/^\|Starts Windows\.$/ {print "|"}
+             {b = 0; print}
+             END {if (b) print "|"}'
         if [ -f "$d/c/SW2.LOG" ]; then
             echo "== SW2.LOG"
             tr -d '\r' < "$d/c/SW2.LOG"
@@ -195,7 +202,8 @@ run_one() {   # run_one DIR WINCOM OPTIONS COMMANDS
         for o in "$d"/c/O*.TXT; do
             [ -f "$o" ] || continue
             echo "== $(basename "$o")"
-            LC_ALL=C sed -e 's/w16/Windows/g' -e 's/this DOS prompt/this MS-DOS prompt/g' "$o" | od -An -c
+            # (/N is WfW 3.11's: not in 3.1's help)
+            LC_ALL=C sed -e 's:\[/N\] ::' -e '/^\/N    Starts w16/d' -e 's/w16/Windows/g' -e 's/this DOS prompt/this MS-DOS prompt/g' "$o" | od -An -c
         done
     } > "$d/result.txt"
 }

@@ -53,9 +53,15 @@ int __cdecl libmain(void)
 /** @brief A string for the log. */
 static LPCSTR str(LPCSTR s)
 {
+    LPCSTR p;
     if (!s)
         return "(null)";
-    return IsBadStringPtr(s, 128) ? (LPCSTR)"(bad)" : s;
+    if (IsBadStringPtr(s, 128))
+        return "(bad)";
+    for (p = s; *p; p++)
+        if (*p < ' ' || *p > '~' || p - s > 100)
+            return "(not a text)";      /* (memory of others: never logged) */
+    return s;
 }
 
 /** @brief A window for the log. */
@@ -319,8 +325,9 @@ NET WNetCancelConnection(LPSTR name, BOOL force)
 NET WNetGetError(WORD FAR *e)
 {
     WORD r = ret("GetError");
-    *e = GetPrivateProfileInt("ret", "error", 0, ini);
-    return done(wsprintf(line, "GetError()"), r);
+    if (e)
+        *e = GetPrivateProfileInt("ret", "error", 0, ini);
+    return done(wsprintf(line, e ? "GetError()" : "GetError(null)"), r);
 }
 
 NET WNetGetErrorText(WORD e, LPSTR buf, WORD FAR *size)

@@ -1020,11 +1020,16 @@ init:
         int 21h
         jmp launch
 
-; the logo, if nothing but switches was given
+; the logo, if nothing but switches was given; then /N back in the tail
+; for USER, which takes it out (user/net.c)
 logo:
         call tail_blank
-        jnz .r
+        jnz .n
         call show_logo
+.n:     mov si, [nonet_at]
+        test si, si
+        jz .r
+        mov word [si], '/N'
 .r:     ret
 
 ; back to the video mode we found (Windows 3.1's WIN.COM sets it when
@@ -1187,10 +1192,12 @@ parse_flags:
         jne .tn
         mov byte [want_real], 1
         jmp .blank
-.tn:    cmp al, 'N'                     ; /N, /L, /E: Windows 3.0's, taken
-        je .blank                       ; and ignored (blanked)
-        cmp al, 'L'
-        je .blank
+.tn:    cmp al, 'N'                     ; /N: no network. It is USER's: blank
+        jne .tl                         ; here (the logo is shown), put back
+        mov [nonet_at], si              ; for it by `logo`
+        jmp .blank
+.tl:    cmp al, 'L'                     ; /L, /E: Windows 3.0's, taken and
+        je .blank                       ; ignored (blanked)
         cmp al, 'E'
         jne .th
         jmp .blank
@@ -2873,6 +2880,7 @@ line_out:
 want_386:   db 0
 want_std:   db 0
 want_real:  db 0
+nonet_at:   dw 0                        ; where /N was in the tail
 want_help:  db 0
 win_running: db 0                       ; Windows (or MSDPMI) found running
 netbios:    db 0
@@ -2978,10 +2986,11 @@ m_run_tail: db 0FEh, ' Type Exit and press Enter to quit this DOS prompt and', 0
 m_help:     db 0Dh, 0Ah
             db 'Starts w16.', 0Dh, 0Ah
             db 0Dh, 0Ah
-            db 'WIN [/3] [/S] [/B] [/D:[F][S][V][X]]', 0Dh, 0Ah
+            db 'WIN [/3] [/S] [/N] [/B] [/D:[F][S][V][X]]', 0Dh, 0Ah
             db 0Dh, 0Ah
             db '/3    Starts w16 in 386 enhanced mode.', 0Dh, 0Ah
             db '/S    Starts w16 in standard mode.', 0Dh, 0Ah
+            db '/N    Starts w16 without its network driver.', 0Dh, 0Ah
             db '/B    Creates a file, BOOTLOG.TXT, that records system messages generated', 0Dh, 0Ah
             db '      during system startup (boot).', 0Dh, 0Ah
             db '/D    Used for troubleshooting when w16 does not start correctly.', 0Dh, 0Ah

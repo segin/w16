@@ -202,15 +202,33 @@ static int bad_char(char c)
    drive, current directory, "." and ".." resolved, '/' as '\'. Each
    component must be a DOS 8.3 name (wildcards pass). Returns 1, or 0
    with *err = 2 (as observed for every bad name: no name, a name too
-   long, blanks, a drive that is not ready) and a partial path in out. */
+   long, blanks, a drive that is not ready) and a partial path in out.
+   A network name ("\\SERVER\SHARE\FILE") keeps its start as given, and
+   its first two components may be of any length, with dots, as on WfW
+   3.11 (3.1 takes 11 characters and no dot there); a name of only these
+   two is none. Two backslashes together are refused after the start
+   (US57 on 3.1 and WfW). */
 int file_canon(const char FAR *name, char *out, u16 *err)
 {
     regs16 r;
     char cwd[64];
-    u16 n, drive, i, root, start;
+    u16 n, drive, i, root;
+    u16 net = 0;                        /* components of a network name still to come */
     const char FAR *p = name;
 
     *err = DOSE_NOFILE;
+    if ((p[0] == '\\' || p[0] == '/') && (p[1] == '\\' || p[1] == '/')) {
+        out[0] = *p++;
+        out[1] = *p++;
+        root = 2;
+        net = 2;
+        if (*p == '\\' || *p == '/') {   /* (a third is taken for a component) */
+            out[root++] = *p++;
+            net--;
+        }
+        out[n = root] = 0;
+        goto parts;
+    }
     if (p[0] && p[1] == ':') {
         /* a letter only: observed on 3.1 (TK62 "files"), "1:" and "@:"
            fail with 2; w16 took them as drives (KERNEL audit, H23) */
@@ -240,15 +258,21 @@ int file_canon(const char FAR *name, char *out, u16 *err)
             out[n++] = '\\';
         out[n] = 0;
     }
-    for (;;) {
+    if (*p == '\\' || *p == '/')
+        p++;
+parts:
+    for (;; p++) {                      /* (past the backslash) */
         u16 base = 0, ext = 0, dot = 0;
-        while (*p == '\\' || *p == '/')
-            p++;
+        if (*p == '\\' || *p == '/')
+            return 0;
         if (!*p)
             break;
-        start = n;
         if (p[0] == '.' && (!p[1] || p[1] == '\\' || p[1] == '/')) {
             p++;
+            if (!*p)
+                break;
+            if (net)
+                net--;
             continue;
         }
         if (p[0] == '.' && p[1] == '.' && (!p[2] || p[2] == '\\' || p[2] == '/')) {
@@ -259,6 +283,10 @@ int file_canon(const char FAR *name, char *out, u16 *err)
                     n--;
                 out[n] = 0;
             }
+            if (!*p)
+                break;
+            if (net)
+                net--;
             continue;
         }
         for (; *p && *p != '\\' && *p != '/'; p++) {
@@ -266,7 +294,9 @@ int file_canon(const char FAR *name, char *out, u16 *err)
                 out[n] = 0;
                 return 0;
             }
-            if (*p == '.') {
+            if (net)
+                ;
+            else if (*p == '.') {
                 if (dot++ || !base) {
                     out[n] = 0;
                     return 0;
@@ -277,13 +307,16 @@ int file_canon(const char FAR *name, char *out, u16 *err)
             }
             out[n++] = upc(*p);
         }
-        (void)start;
-        if (*p)
-            out[n++] = '\\';
         out[n] = 0;
+        if (!*p)
+            break;
+        out[n++] = '\\';
+        out[n] = 0;
+        if (net)
+            net--;
     }
     /* no name at the end ("C:\", "", "dir\") */
-    if (n == root || out[n - 1] == '\\')
+    if (net || n == root || out[n - 1] == '\\')
         return 0;
     return 1;
 }
@@ -322,6 +355,8 @@ static u16 join_canon(const char FAR *dir, const char FAR *name, char *out, u16 
 static int fixed_disk(char letter)
 {
     regs16 r;
+    if (letter == '\\' || letter == '/')
+        return 1;                       /* (a network name: US57) */
     rinit(&r, 0x4408);
     r.bx = (u16)(upc(letter) - 'A' + 1);
     return dos_call(&r) && r.ax == 1;

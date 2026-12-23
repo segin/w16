@@ -184,6 +184,11 @@
 #              requests and commands, the same answers and .CLP files
 #   winsetup   w16's Setup on its own tree under QEMU (tests/winsetup.sh): its
 #              boxes, a display and an OEM's mouse driver chosen, the first start
+#   wnet       USER's network functions with a driver that logs its calls,
+#              without one, and with WIN /N; OpenFile with network names
+#              (US57, tests/wnetcmp.sh)
+#   menubits   a menu bar's bitmaps by number (US58): 3.1 and w16's USER on
+#              3.1's display driver, 0 pixels
 #   vserverlan three real WfW 3.11 clients at work on w16's file server, on
 #              a private network of QEMU guests (tests/smb/lanclient.sh):
 #              what they find is what they found on WfW's own server
@@ -1583,7 +1588,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir ifshlp ramdrive clipsrv winsetup memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
+cases=${*:-kernel dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir ifshlp ramdrive clipsrv winsetup wnet menubits memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -5538,6 +5543,27 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         elif "$root/tests/winsetup.sh" "$out/winsetup" check > "$out/winsetup.txt" 2>&1; then
             echo "ok   winsetup: w16's Setup does what its boxes say ($(grep -c '^ok' "$out/winsetup.txt") scripts)"
         else echo "FAIL winsetup: $(grep -m1 '^FAIL' "$out/winsetup.txt" || echo 'no result') ($out/winsetup.txt)"; fails=$((fails + 1)); fi ;;
+    wnet)
+        if "$root/tests/wnetcmp.sh" "$out/wnet" check > "$out/wnet.txt" 2>&1; then
+            echo "ok   wnet: USER's network functions, the driver's calls, WIN /N ($(awk '/^ok/ { n += $3 } END { print n }' "$out/wnet.txt") lines)"
+        else echo "FAIL wnet: $(grep -m1 '^FAIL' "$out/wnet.txt" || echo 'no result') ($out/wnet.txt)"; fails=$((fails + 1)); fi ;;
+    menubits)
+        r=ok
+        set -- -r -t 60 -f "$root/build/dos/US58.EXE=US58.EXE" -i 'boot:shell=C:\US58.EXE'
+        "$root/tests/dropin.sh" "$@" -s "$out/menubits-ref.png" > "$out/menubits-ref.txt" 2>&1 || true
+        "$root/tests/dropin.sh" "$@" -f "$root/build/dos/USER.EXE=WINDOWS/SYSTEM/USER.EXE" -i w16:DesktopVersion=0 \
+            -s "$out/menubits-w16.png" > "$out/menubits-w16.txt" 2>&1 || true
+        # the windows 0 to 3, plain and chosen (0 chosen: 3.1 leaves a
+        # column of what was there before)
+        for a in 416x80+0+0 312x80+104+100; do
+            for k in ref w16; do magick "$out/menubits-$k.png" -crop $a +repage "$out/menubits-$k-c.png" 2>/dev/null || r="no picture ($k)"; done
+            [ "$r" = ok ] || break
+            [ "$(magick identify -format '%k' "$out/menubits-ref-c.png")" -gt 3 ] || r="the reference shows nothing"
+            n=$(magick compare -metric AE "$out/menubits-ref-c.png" "$out/menubits-w16-c.png" "$out/menubits-diff.png" 2>&1 >/dev/null || true)
+            [ "${n%% *}" = 0 ] || r="$a: ${n%% *} pixels differ"
+        done
+        if [ "$r" = ok ]; then echo "ok   menubits: USER's own buttons by number in a menu bar as on 3.1, 0 pixels"
+        else echo "FAIL menubits: $r ($out)"; fails=$((fails + 1)); fi ;;
     ramdrive)
         if ! command -v qemu-system-i386 > /dev/null; then
             echo "skip ramdrive: no QEMU"

@@ -1,0 +1,726 @@
+US57 start
+OBS command line=""
+OBS parse 0=0000
+OBS   error=0000
+OBS   fixed=0001
+OBS   path="\\SRV\DIR\FILE.TXT"
+OBS parse 1=0000
+OBS   error=0000
+OBS   fixed=0001
+OBS   path="\\SRV\DIR\FILE.TXT"
+OBS parse 2=0000
+OBS   error=0000
+OBS   fixed=0001
+OBS   path="\\LONGSERVERNAME1\DIR\FILE.TXT"
+OBS parse 3=0000
+OBS   error=0000
+OBS   fixed=0001
+OBS   path="\\SRV\LONGSHARENAME\FILE.TXT"
+OBS parse 4=0000
+OBS   error=0000
+OBS   fixed=0001
+OBS   path="\\LONGSERVER.X\DIR\FILE.TXT"
+OBS parse 5=0000
+OBS   error=0000
+OBS   fixed=0001
+OBS   path="\\SRV\SHARE.LONG\FILE.TXT"
+OBS parse 6=0000
+OBS   error=0000
+OBS   fixed=0001
+OBS   path="\\ELEVENCHARS\DIR\FILE.TXT"
+OBS parse 7=0000
+OBS   error=0000
+OBS   fixed=0001
+OBS   path="\\TWELVECHARSS\DIR\FILE.TXT"
+OBS parse 8=0000
+OBS   error=0000
+OBS   fixed=0001
+OBS   path="\\SRV\ELEVENCHARS\FILE.TXT"
+OBS parse 9=FFFF
+OBS   error=0002
+OBS   fixed=0000
+OBS   path="\\SRV\DIR\LONGFILE"
+OBS parse 10=FFFF
+OBS   error=0002
+OBS   fixed=0000
+OBS   path="\\SRV\DIR"
+OBS parse 11=FFFF
+OBS   error=0002
+OBS   fixed=0000
+OBS   path="\\SRV"
+OBS parse 12=FFFF
+OBS   error=0002
+OBS   fixed=0000
+OBS   path="\\"
+OBS parse 13=FFFF
+OBS   error=0002
+OBS   fixed=0000
+OBS   path="\\SRV\DIR\"
+OBS parse 14=0000
+OBS   error=0000
+OBS   fixed=0001
+OBS   path="\\SRV\FILE.TXT"
+OBS parse 15=0000
+OBS   error=0000
+OBS   fixed=0001
+OBS   path="\\FILE.TXT"
+OBS parse 16=0000
+OBS   error=0000
+OBS   fixed=0001
+OBS   path="//SRV\DIR\FILE.TXT"
+OBS parse 17=FFFF
+OBS   error=0002
+OBS   fixed=0000
+OBS   path="\\SRV\"
+OBS parse 18=FFFF
+OBS   error=0002
+OBS   fixed=0000
+OBS   path="\\SRV\DIR\"
+OBS parse 19=FFFF
+OBS   error=0002
+OBS   fixed=0000
+OBS   path="\\SRV"
+OBS parse 20=0000
+OBS   error=0000
+OBS   fixed=0001
+OBS   path="\\SRV\D$\FILE.TXT"
+OBS parse 21=FFFF
+OBS   error=0002
+OBS   fixed=0000
+OBS   path="C:\"
+OBS parse 22=0000
+OBS   error=0000
+OBS   fixed=0001
+OBS   path="\\SRV\A\B\C\D.E"
+OBS parse 23=0000
+OBS   error=0000
+OBS   fixed=0001
+OBS   path="\\\SRV\DIR\F"
+OBS parse 24=0000
+OBS   error=0000
+OBS   fixed=0001
+OBS   path="\\PIPE\X"
+OBS parse 25=FFFF
+OBS   error=0002
+OBS   fixed=0000
+OBS   path="\\SRV\DIR\A.B"
+OBS open 0=FFFF
+OBS   error=0003
+OBS   path="\\SRV\DIR\FILE.TXT"
+OBS open 1=FFFF
+OBS   error=0003
+OBS   path="\\SRV\DIR\FILE.TXT"
+OBS open 2=FFFF
+OBS   error=0003
+OBS   path="\\LONGSERVERNAME1\DIR\FILE.TXT"
+OBS block's limit=001F
+OBS its size=0020
+OBS past it, string=0001
+OBS past it, string of 16=0001
+OBS past it, read 2=0001
+OBS past it, write 2=0001
+OBS past it, write 16=0001
+OBS past it, write 17=0001
+OBS none, string=0001
+WIN.INI has X: 0009
+-- X:
+OBS restore X:=0001
+OBS   boxes=0000
+OBS   InRestoreNetConnect=0009
+-- W:, none
+OBS restore W:, none=0001
+OBS   boxes=0000
+OBS   InRestoreNetConnect=0009
+-- LPT3
+OBS restore LPT3=0001
+OBS   boxes=0000
+OBS   InRestoreNetConnect=0009
+-- LPT3:
+OBS restore LPT3:=0001
+OBS   boxes=0000
+OBS   InRestoreNetConnect=0009
+-- X:, failing
+OBS restore X:, failing=0001
+OBS   boxes=0000
+OBS   InRestoreNetConnect=0009
+-- X:, connected
+OBS restore X:, connected=0001
+OBS   boxes=0000
+OBS   InRestoreNetConnect=0009
+-- X:, no access, Cancel
+OBS restore X:, no access, Cancel=0001
+OBS   boxes=0000
+OBS   InRestoreNetConnect=0009
+-- X:, password, OK
+OBS restore X:, password, OK=0001
+OBS   boxes=0000
+OBS   InRestoreNetConnect=0009
+-- X:, password, left alone
+OBS restore X:, password, left alone=0001
+OBS   boxes=0000
+OBS   InRestoreNetConnect=0009
+-- X:, closed
+OBS restore X:, closed=0001
+OBS   boxes=0000
+OBS   InRestoreNetConnect=0009
+-- X:, closed, files open
+OBS restore X:, closed, files open=0001
+OBS   boxes=0000
+OBS   InRestoreNetConnect=0009
+-- all
+OBS restore all=0001
+OBS   boxes=0000
+OBS   InRestoreNetConnect=0009
+-- all, as the start
+OBS restore all, as the start=0001
+OBS   boxes=0000
+OBS   InRestoreNetConnect=0009
+-- all, failing
+OBS restore all, failing=0001
+OBS   boxes=0000
+OBS   InRestoreNetConnect=0009
+-- all, connected
+OBS restore all, connected=0001
+OBS   boxes=0000
+OBS   InRestoreNetConnect=0009
+-- all, password, Cancel
+OBS restore all, password, Cancel=0001
+OBS   boxes=0000
+OBS   InRestoreNetConnect=0009
+-- all, left behind, Cancel
+OBS restore all, left behind, Cancel=0001
+OBS   boxes=0000
+OBS   InRestoreNetConnect=0001
+-- all, left behind, OK
+OBS restore all, left behind, OK=0001
+OBS   boxes=0000
+OBS   InRestoreNetConnect=0001
+-- all, Restore=0
+OBS restore all, Restore=0=0001
+OBS   boxes=0000
+OBS   InRestoreNetConnect=0000
+-- X:, Restore=0
+OBS restore X:, Restore=0=0001
+OBS   boxes=0000
+OBS   InRestoreNetConnect=0000
+-- all, the driver's
+OBS restore all, the driver's=0001
+OBS   boxes=0000
+OBS   InRestoreNetConnect=0000
+-- X:, the driver's
+OBS restore X:, the driver's=0001
+OBS   boxes=0000
+OBS   InRestoreNetConnect=0000
+OBS caps(0000)=0000
+OBS caps(0001)=0000
+OBS caps(0002)=0000
+OBS caps(0003)=0000
+OBS caps(0004)=0000
+OBS caps(0005)=0000
+OBS caps(0006)=0000
+OBS caps(0007)=0000
+OBS caps(0008)=0000
+OBS caps(0009)=0000
+OBS caps(000A)=0000
+OBS caps(000B)=0000
+OBS caps(000C)=0000
+OBS caps(000D)=0000
+OBS caps(000E)=0000
+OBS caps(7FFF)=0000
+OBS caps(8000)=0000
+OBS caps(FFFE)=0000
+OBS caps(-1) is the driver=0001
+OBS caps 8, DefaultDialogs=1=0000
+OBS caps 8, DefaultDialogs=0=0000
+OBS text(0000)=001E
+OBS text 0 is there=0001
+OBS text 0 has its number=0000
+OBS text(0001)=001B
+OBS text 1 is there=0001
+OBS text 1 has its number=0000
+OBS text(0002)=001E
+OBS text 2 is there=0001
+OBS text 2 has its number=0000
+OBS text(0003)=0022
+OBS text 3 is there=0001
+OBS text 3 has its number=0001
+OBS text(0004)=0022
+OBS text 4 is there=0001
+OBS text 4 has its number=0001
+OBS text(0005)=0022
+OBS text 5 is there=0001
+OBS text 5 has its number=0001
+OBS text(0006)=001A
+OBS text 6 is there=0001
+OBS text 6 has its number=0000
+OBS text(0007)=001F
+OBS text 7 is there=0001
+OBS text 7 has its number=0000
+OBS text(0008)=0022
+OBS text 8 is there=0001
+OBS text 8 has its number=0001
+OBS text(0009)=0022
+OBS text 9 is there=0001
+OBS text 9 has its number=0001
+OBS text(000A)=0022
+OBS text 10 is there=0001
+OBS text 10 has its number=0001
+OBS text(000B)=001B
+OBS text 11 is there=0001
+OBS text 11 has its number=0000
+OBS text(000C)=0022
+OBS text 12 is there=0001
+OBS text 12 has its number=0001
+OBS text(000D)=0022
+OBS text 13 is there=0001
+OBS text 13 has its number=0001
+OBS text(000E)=0022
+OBS text 14 is there=0001
+OBS text 14 has its number=0001
+OBS text(000F)=0022
+OBS text 15 is there=0001
+OBS text 15 has its number=0001
+OBS text(0020)=0022
+OBS text 32 is there=0001
+OBS text 32 has its number=0001
+OBS text(0030)=001D
+OBS text 48 is there=0001
+OBS text 48 has its number=0000
+OBS text(0031)=0024
+OBS text 49 is there=0001
+OBS text 49 has its number=0000
+OBS text(0032)=001E
+OBS text 50 is there=0001
+OBS text 50 has its number=0000
+OBS text(0033)=0018
+OBS text 51 is there=0001
+OBS text 51 has its number=0000
+OBS text(0034)=0021
+OBS text 52 is there=0001
+OBS text 52 has its number=0000
+OBS text(0035)=001A
+OBS text 53 is there=0001
+OBS text 53 has its number=0000
+OBS text(0036)=0029
+OBS text 54 is there=0001
+OBS text 54 has its number=0000
+OBS text(0037)=0022
+OBS text 55 is there=0001
+OBS text 55 has its number=0001
+OBS text(0040)=0022
+OBS text 64 is there=0001
+OBS text 64 has its number=0001
+OBS text(0041)=0022
+OBS text 65 is there=0001
+OBS text 65 has its number=0001
+OBS text(0042)=0022
+OBS text 66 is there=0001
+OBS text 66 has its number=0001
+OBS text(0043)=0022
+OBS text 67 is there=0001
+OBS text 67 has its number=0001
+OBS text(0044)=0022
+OBS text 68 is there=0001
+OBS text 68 has its number=0001
+OBS text(0045)=0022
+OBS text 69 is there=0001
+OBS text 69 has its number=0001
+OBS text(0046)=0022
+OBS text 70 is there=0001
+OBS text 70 has its number=0001
+OBS text(0047)=0022
+OBS text 71 is there=0001
+OBS text 71 has its number=0001
+OBS text(0048)=0022
+OBS text 72 is there=0001
+OBS text 72 has its number=0001
+OBS text(0049)=0022
+OBS text 73 is there=0001
+OBS text 73 has its number=0001
+OBS text(004A)=0022
+OBS text 74 is there=0001
+OBS text 74 has its number=0001
+OBS text(004B)=0022
+OBS text 75 is there=0001
+OBS text 75 has its number=0001
+OBS text(0050)=0022
+OBS text 80 is there=0001
+OBS text 80 has its number=0001
+OBS text(0060)=0022
+OBS text 96 is there=0001
+OBS text 96 has its number=0001
+OBS text(0100)=0022
+OBS text 256 is there=0001
+OBS text 256 has its number=0001
+OBS text(FFFF)=0022
+OBS text 65535 is there=0001
+OBS text 65535 has its number=0001
+OBS text 2, room(0000)=0000
+OBS   its length(0000)=0008
+OBS text 6, room(0000)=0000
+OBS   its length(0000)=0008
+OBS text FFF, room(0000)=0000
+OBS   its length(0000)=0008
+OBS text 2, room(0001)=0000
+OBS   its length(0001)=0000
+OBS text 6, room(0001)=0000
+OBS   its length(0001)=0000
+OBS text FFF, room(0001)=0000
+OBS   its length(0001)=0000
+OBS text 2, room(0002)=0001
+OBS   its length(0002)=0001
+OBS text 6, room(0002)=0001
+OBS   its length(0002)=0001
+OBS text FFF, room(0002)=0001
+OBS   its length(0002)=0001
+OBS text 2, room(0003)=0002
+OBS   its length(0003)=0002
+OBS text 6, room(0003)=0002
+OBS   its length(0003)=0002
+OBS text FFF, room(0003)=0002
+OBS   its length(0003)=0002
+OBS text 2, GetErrorText fails=001E
+OBS text 2, GetError fails=001E
+OBS OpenJob 0- 0=0001
+OBS OpenJob 0s 1=0001
+OBS OpenJob 0s 2=0004
+OBS OpenJob 0s 3=0004
+OBS OpenJob 1S 1=0001
+OBS OpenJob 1S 2=0004
+OBS OpenJob 1S 3=0004
+OBS OpenJob 3w 1=0001
+OBS OpenJob 3w 2=0004
+OBS OpenJob 3w 3=0004
+OBS CloseJob 0- 0=0001
+OBS CloseJob 1w 1=0001
+OBS CloseJob 1w 2=0004
+OBS CloseJob 1w 3=0004
+OBS CloseJob 2s 1=0001
+OBS CloseJob 2s 2=0004
+OBS CloseJob 2s 3=0004
+OBS AbortJob 0- 0=0001
+OBS AbortJob 0s 1=0001
+OBS AbortJob 0s 2=0004
+OBS AbortJob 0s 3=0004
+OBS HoldJob 0- 0=0001
+OBS HoldJob 0s 1=0001
+OBS HoldJob 0s 2=0004
+OBS HoldJob 0s 3=0004
+OBS ReleaseJob 0- 0=0001
+OBS ReleaseJob 0s 1=0001
+OBS ReleaseJob 0s 2=0004
+OBS ReleaseJob 0s 3=0004
+OBS CancelJob 0- 0=0001
+OBS CancelJob 0s 1=0001
+OBS CancelJob 0s 2=0004
+OBS CancelJob 0s 3=0004
+OBS SetJobCopies 0- 0=0001
+OBS SetJobCopies 0s 1=0001
+OBS SetJobCopies 0s 2=0004
+OBS SetJobCopies 0s 3=0004
+OBS WatchQueue 0- 0=0001
+OBS WatchQueue 0h 1=0005
+OBS WatchQueue 0h 2=0005
+OBS WatchQueue 0h 3=0005
+OBS WatchQueue 1s 1=0001
+OBS WatchQueue 1s 2=0005
+OBS WatchQueue 1s 3=0005
+OBS WatchQueue 2S 1=0001
+OBS WatchQueue 2S 2=0005
+OBS WatchQueue 2S 3=0005
+OBS UnwatchQueue 0- 0=0001
+OBS UnwatchQueue 0s 1=0001
+OBS UnwatchQueue 0s 2=0004
+OBS UnwatchQueue 0s 3=0004
+OBS LockQueueData 0- 0=0001
+OBS LockQueueData 0s 1=0001
+OBS LockQueueData 0s 2=0004
+OBS LockQueueData 0s 3=0004
+OBS LockQueueData 1S 1=0001
+OBS LockQueueData 1S 2=0004
+OBS LockQueueData 1S 3=0004
+OBS LockQueueData 2d 1=0001
+OBS LockQueueData 2d 2=0004
+OBS LockQueueData 2d 3=0004
+OBS UnlockQueueData 0- 0=0001
+OBS UnlockQueueData 0s 1=0001
+OBS UnlockQueueData 0s 2=0004
+OBS UnlockQueueData 0s 3=0004
+OBS GetConnection 0- 0=0001
+OBS GetConnection 0s 1=0001
+OBS GetConnection 0s 2=0004
+OBS GetConnection 0s 3=0004
+OBS GetConnection 1b 1=0001
+OBS GetConnection 1b 2=0004
+OBS GetConnection 1b 3=0004
+OBS GetConnection 2w 1=0001
+OBS GetConnection 2w 2=0004
+OBS GetConnection 2w 3=0004
+OBS DeviceMode 0- 0=0001
+OBS DeviceMode 0h 1=0001
+OBS DeviceMode 0h 2=0005
+OBS DeviceMode 0h 3=0005
+OBS BrowseDialog 0- 0=0001
+OBS BrowseDialog 0h 1=0001
+OBS BrowseDialog 0h 2=0005
+OBS BrowseDialog 0h 3=0005
+OBS BrowseDialog 2b 1=0001
+OBS BrowseDialog 2b 2=0005
+OBS BrowseDialog 2b 3=0005
+OBS GetUser 0- 0=0001
+OBS GetUser 0b 1=0001
+OBS GetUser 0b 2=0004
+OBS GetUser 0b 3=0004
+OBS GetUser 1w 1=0001
+OBS GetUser 1w 2=0004
+OBS GetUser 1w 3=0004
+OBS AddConnection 0- 0=0001
+OBS AddConnection 0s 1=0001
+OBS AddConnection 0s 2=0004
+OBS AddConnection 0s 3=0004
+OBS AddConnection 1S 1=0001
+OBS AddConnection 1S 2=0004
+OBS AddConnection 1S 3=0004
+OBS AddConnection 2S 1=0001
+OBS AddConnection 2S 2=0004
+OBS AddConnection 2S 3=0004
+OBS CancelConnection 0- 0=0001
+OBS CancelConnection 0s 1=0001
+OBS CancelConnection 0s 2=0004
+OBS CancelConnection 0s 3=0004
+OBS GetError 0- 0=0001
+OBS GetError 0w 1=0001
+OBS GetError 0w 2=0004
+OBS GetError 0w 3=0004
+OBS GetErrorText 0- 0=0001
+OBS GetErrorText 1b 1=0001
+OBS GetErrorText 1b 2=0004
+OBS GetErrorText 1b 3=0004
+OBS GetErrorText 2w 1=0001
+OBS GetErrorText 2w 2=0004
+OBS GetErrorText 2w 3=0004
+OBS ConnectDialog 0- 0=0001
+OBS ConnectDialog 0h 1=0001
+OBS ConnectDialog 0h 2=0001
+OBS ConnectDialog 0h 3=0001
+OBS DisconnectDialog 0- 0=0001
+OBS DisconnectDialog 0h 1=0001
+OBS DisconnectDialog 0h 2=0001
+OBS DisconnectDialog 0h 3=0001
+OBS ConnectionDialog 0- 0=0001
+OBS ConnectionDialog 0h 1=0001
+OBS ConnectionDialog 0h 2=0001
+OBS ConnectionDialog 0h 3=0001
+OBS ViewQueueDialog 0- 0=0001
+OBS ViewQueueDialog 0h 1=0001
+OBS ViewQueueDialog 0h 2=0001
+OBS ViewQueueDialog 0h 3=0001
+OBS ViewQueueDialog 1s 1=0001
+OBS ViewQueueDialog 1s 2=0001
+OBS ViewQueueDialog 1s 3=0001
+OBS GetDirectoryType 0- 0=0001
+OBS GetDirectoryType 0s 1=0001
+OBS GetDirectoryType 0s 2=0001
+OBS GetDirectoryType 0s 3=0001
+OBS GetDirectoryType 1w 1=0001
+OBS GetDirectoryType 1w 2=0001
+OBS GetDirectoryType 1w 3=0001
+OBS DirectoryNotify 0- 0=0001
+OBS DirectoryNotify 0h 1=0001
+OBS DirectoryNotify 0h 2=0001
+OBS DirectoryNotify 0h 3=0001
+OBS DirectoryNotify 1s 1=0001
+OBS DirectoryNotify 1s 2=0001
+OBS DirectoryNotify 1s 3=0001
+OBS GetExePtr(0001)=0000
+OBS GetExePtr(0003)=0000
+OBS GetExePtr(0011)=0000
+OBS GetExePtr(0077)=0000
+OBS GetExePtr(0FFF)=0000
+OBS GetExePtr(1235)=0000
+OBS GetExePtr(1237)=0000
+OBS GetExePtr(7FFF)=0000
+OBS GetExePtr(8001)=0000
+OBS GetExePtr(FFF7)=0000
+OBS GetExePtr(FFFF)=0000
+US57 end
+== driver
+# X:
+# W:, none
+# LPT3
+# LPT3:
+# X:, failing
+# X:, connected
+# X:, no access, Cancel
+# X:, password, OK
+# X:, password, left alone
+# X:, closed
+# X:, closed, files open
+# all
+# all, as the start
+# all, failing
+# all, connected
+# all, password, Cancel
+# all, left behind, Cancel
+# all, left behind, OK
+# all, Restore=0
+# X:, Restore=0
+# all, the driver's
+# X:, the driver's
+# caps
+# texts
+# texts, small
+# texts, no error text
+# texts, no error
+# OpenJob 0- 0
+# OpenJob 0s 1
+# OpenJob 0s 2
+# OpenJob 0s 3
+# OpenJob 1S 1
+# OpenJob 1S 2
+# OpenJob 1S 3
+# OpenJob 3w 1
+# OpenJob 3w 2
+# OpenJob 3w 3
+# CloseJob 0- 0
+# CloseJob 1w 1
+# CloseJob 1w 2
+# CloseJob 1w 3
+# CloseJob 2s 1
+# CloseJob 2s 2
+# CloseJob 2s 3
+# AbortJob 0- 0
+# AbortJob 0s 1
+# AbortJob 0s 2
+# AbortJob 0s 3
+# HoldJob 0- 0
+# HoldJob 0s 1
+# HoldJob 0s 2
+# HoldJob 0s 3
+# ReleaseJob 0- 0
+# ReleaseJob 0s 1
+# ReleaseJob 0s 2
+# ReleaseJob 0s 3
+# CancelJob 0- 0
+# CancelJob 0s 1
+# CancelJob 0s 2
+# CancelJob 0s 3
+# SetJobCopies 0- 0
+# SetJobCopies 0s 1
+# SetJobCopies 0s 2
+# SetJobCopies 0s 3
+# WatchQueue 0- 0
+# WatchQueue 0h 1
+# WatchQueue 0h 2
+# WatchQueue 0h 3
+# WatchQueue 1s 1
+# WatchQueue 1s 2
+# WatchQueue 1s 3
+# WatchQueue 2S 1
+# WatchQueue 2S 2
+# WatchQueue 2S 3
+# UnwatchQueue 0- 0
+# UnwatchQueue 0s 1
+# UnwatchQueue 0s 2
+# UnwatchQueue 0s 3
+# LockQueueData 0- 0
+# LockQueueData 0s 1
+# LockQueueData 0s 2
+# LockQueueData 0s 3
+# LockQueueData 1S 1
+# LockQueueData 1S 2
+# LockQueueData 1S 3
+# LockQueueData 2d 1
+# LockQueueData 2d 2
+# LockQueueData 2d 3
+# UnlockQueueData 0- 0
+# UnlockQueueData 0s 1
+# UnlockQueueData 0s 2
+# UnlockQueueData 0s 3
+# GetConnection 0- 0
+# GetConnection 0s 1
+# GetConnection 0s 2
+# GetConnection 0s 3
+# GetConnection 1b 1
+# GetConnection 1b 2
+# GetConnection 1b 3
+# GetConnection 2w 1
+# GetConnection 2w 2
+# GetConnection 2w 3
+# DeviceMode 0- 0
+# DeviceMode 0h 1
+# DeviceMode 0h 2
+# DeviceMode 0h 3
+# BrowseDialog 0- 0
+# BrowseDialog 0h 1
+# BrowseDialog 0h 2
+# BrowseDialog 0h 3
+# BrowseDialog 2b 1
+# BrowseDialog 2b 2
+# BrowseDialog 2b 3
+# GetUser 0- 0
+# GetUser 0b 1
+# GetUser 0b 2
+# GetUser 0b 3
+# GetUser 1w 1
+# GetUser 1w 2
+# GetUser 1w 3
+# AddConnection 0- 0
+# AddConnection 0s 1
+# AddConnection 0s 2
+# AddConnection 0s 3
+# AddConnection 1S 1
+# AddConnection 1S 2
+# AddConnection 1S 3
+# AddConnection 2S 1
+# AddConnection 2S 2
+# AddConnection 2S 3
+# CancelConnection 0- 0
+# CancelConnection 0s 1
+# CancelConnection 0s 2
+# CancelConnection 0s 3
+# GetError 0- 0
+# GetError 0w 1
+# GetError 0w 2
+# GetError 0w 3
+# GetErrorText 0- 0
+# GetErrorText 1b 1
+# GetErrorText 1b 2
+# GetErrorText 1b 3
+# GetErrorText 2w 1
+# GetErrorText 2w 2
+# GetErrorText 2w 3
+# ConnectDialog 0- 0
+# ConnectDialog 0h 1
+# ConnectDialog 0h 2
+# ConnectDialog 0h 3
+# DisconnectDialog 0- 0
+# DisconnectDialog 0h 1
+# DisconnectDialog 0h 2
+# DisconnectDialog 0h 3
+# ConnectionDialog 0- 0
+# ConnectionDialog 0h 1
+# ConnectionDialog 0h 2
+# ConnectionDialog 0h 3
+# ViewQueueDialog 0- 0
+# ViewQueueDialog 0h 1
+# ViewQueueDialog 0h 2
+# ViewQueueDialog 0h 3
+# ViewQueueDialog 1s 1
+# ViewQueueDialog 1s 2
+# ViewQueueDialog 1s 3
+# GetDirectoryType 0- 0
+# GetDirectoryType 0s 1
+# GetDirectoryType 0s 2
+# GetDirectoryType 0s 3
+# GetDirectoryType 1w 1
+# GetDirectoryType 1w 2
+# GetDirectoryType 1w 3
+# DirectoryNotify 0- 0
+# DirectoryNotify 0h 1
+# DirectoryNotify 0h 2
+# DirectoryNotify 0h 3
+# DirectoryNotify 1s 1
+# DirectoryNotify 1s 2
+# DirectoryNotify 1s 3
+# end

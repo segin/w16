@@ -953,13 +953,25 @@ static int item_text_width(HDC hdc, LPMITEM it)
    Manager's frame class has it) */
 HBITMAP frame_bitmap(int which);
 
+/* MF_BITMAP with a number for a bitmap, 0 to 3: USER's own buttons (US58 on
+   3.1 and WfW 3.11: a window's system-menu box, an MDI child's, the restore
+   and the minimise button). *half: OBM_CLOSE's half for a box, else -1 */
+static HBITMAP item_bitmap(WORD v, int *half)
+{
+    HBITMAP b = (HBITMAP)v;
+    *half = v == 0 ? 0 : v == 1 || b == frame_bitmap(0) ? 1 : -1;
+    return v < 2 ? frame_bitmap(0) : v == 2 ? frame_bitmap(1) : v == 3 ? frame_bitmap(3) : b;
+}
+
 /* OBM_CLOSE in a bar is a maximised MDI child's system-menu box: the
    bitmap's right half and a black line, as in the child's caption (US18:
    19 x 18 in Program Manager's bar on 3.1) */
-static int bitmap_width(HBITMAP b)
+static int bitmap_width(WORD v)
 {
     BITMAP bm;
-    if (b && b == frame_bitmap(0))
+    int half;
+    HBITMAP b = item_bitmap(v, &half);
+    if (half >= 0)
         return sysmet[SM_CXSIZE] + 1;
     return b && GetObject(b, sizeof bm, (LPSTR)&bm) ? bm.bmWidth : 0;
 }
@@ -1071,7 +1083,7 @@ static int layout_bar(LPMENU m, int width, BOOL align)
             /* a bitmap: its own width, no margins (US18: a maximised MDI
                child's system-menu bitmap, 19 wide, then File at 19;
                UNVERIFIED for a bitmap taller than the bar) */
-            w = bitmap_width((HBITMAP)it->text);
+            w = bitmap_width(it->text);
         else if (it->flags & MF_OWNERDRAW) {
             /* its width with the margins of a text, the row as high as it
                if higher (3.1, US54: 50 wide, 20 high, at 44,23-110,43 of
@@ -1256,27 +1268,30 @@ static void draw_bar_item(HDC hdc, LPMENU m, LPMITEM it, int ox, int oy)
            maximised MDI child is drawn pushed instead (OBM_RESTORED)
            (US18: Windows 3.1's Program Manager, its bar's items chosen
            in turn from the keyboard) */
-        HBITMAP b = (HBITMAP)it->text, old;
+        int half;
+        HBITMAP b = item_bitmap(it->text, &half), old;
+        BOOL button = b == frame_bitmap(1) || b == frame_bitmap(3);
         BITMAP bm;
         FillRect(hdc, &r, sysbrush[COLOR_MENU]);
-        if (hil && b == frame_bitmap(1))
-            b = frame_bitmap(2);
+        if (hil && button)
+            b = frame_bitmap(b == frame_bitmap(1) ? 2 : 4);
         if (b && GetObject(b, sizeof bm, (LPSTR)&bm)) {
             int cx = bm.bmWidth, sx = 0;
-            if (b == frame_bitmap(0)) {
+            if (half >= 0) {
                 cx = sysmet[SM_CXSIZE];
-                sx = cx;
+                sx = half ? cx : 0;
+                cx += !half;            /* (no line after a window's: US58) */
             }
             old = SelectObject(hdcMem, b);
             BitBlt(hdc, r.left, r.top, cx, bm.bmHeight, hdcMem, sx, 0, SRCCOPY);
             SelectObject(hdcMem, old);
-            if (b == frame_bitmap(0)) {
+            if (half > 0) {
                 HBRUSH ob = SelectObject(hdc, sysbrush[COLOR_WINDOWFRAME]);
                 PatBlt(hdc, r.left + cx, r.top, 1, r.bottom - r.top, PATCOPY);
                 SelectObject(hdc, ob);
             }
         }
-        if (hil && (HBITMAP)it->text != frame_bitmap(1))
+        if (hil && !button)
             InvertRect(hdc, &r);
         return;
     }
