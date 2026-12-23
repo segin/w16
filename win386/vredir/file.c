@@ -686,23 +686,28 @@ static vu32 let_go(struct ioreq *p)
     struct file *f;
     struct req *q;
     vu32 e;
+again:
     for (f = files; f; f = f->next) {
         if (f->res != (struct res *)p->rh || f->shut || !same(f->path, p->path))
             continue;
         if (((f->mode & 0x70) != 0 && (f->mode & 0x70) != 0x70) || f->pid != p->pid)
             return E_SHARE;
+        f->pins++;                      /* (it may be closed meanwhile) */
         file_lock(f);
         if (f->ndirty && (e = cache_flush(p, f)) != 0)
             f->late = (vu16)e;
         file_unlock(f);
         q = begin_file(p, f, 0x04, &e);
         f->shut = 1;
-        if (!q)
-            continue;
-        rq_w(q, f->fid);
-        rq_d(q, 0xFFFFFFFF);
-        rq_call(q);
-        rq_free(q);
+        if (q) {
+            rq_w(q, f->fid);
+            rq_d(q, 0xFFFFFFFF);
+            rq_call(q);
+            rq_free(q);
+        }
+        f->pins--;
+        ifs_wakeup(f);
+        goto again;
     }
     return 0;
 }
