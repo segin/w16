@@ -9,6 +9,7 @@ Start w16 with  WIN /S  (Standard mode) for now. On a 386, plain WIN
 starts 386 Enhanced mode, as Windows 3.1's does; w16's 386 Enhanced mode
 is newer. Neither mode needs anything of Microsoft's.
 
+  FILES.TXT               every file here, and what it is
   WIN.COM                 the loader
   PROGMAN.EXE             Program Manager
   NOTEPAD.EXE             Notepad
@@ -229,8 +230,8 @@ is newer. Neither mode needs anything of Microsoft's.
                             Panel, File Manager, Registry Editor, PIF
                             Editor, VM Task Manager)
   ACCESSOR.GRP              Accessories (Write, Paintbrush, Notepad,
-                            Cardfile, Calculator, Clock, Character Map,
-                            Sound Recorder)
+                            Cardfile, Calendar, Calculator, Clock, Character
+                            Map, Sound Recorder)
   STARTUP.GRP               StartUp (empty)
 
 Main differs from Windows 3.1's on purpose: its prompt is called

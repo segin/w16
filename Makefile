@@ -3202,6 +3202,16 @@ install-tree: $(W16)/WRITE.EXE
 $(W16)/WRITE.EXE: $(DOS)/WRITE.EXE
 	@mkdir -p $(@D)
 	cp $< $@
+# FILES.TXT, the tree of everything installed: made last, from the tree
+# itself; a file assets/files.def does not name stops the build
+install-tree:
+	@python3 tools/mktree.py assets/files.def $(W16) $(W16)/FILES.TXT
+# ---- dist: what is given to others, in build/dist, named by version
+# and commit: the install tree zipped, and a bootable 256 MB hard disk for
+# QEMU: TD-DOS, HimemX, w16 in C:\W16 as just installed (tools/mkdist.sh)
+dist: install-tree $(B)/hdd/MBR.BIN
+	tools/mkdist.sh $(B)/dist
+.PHONY: dist
 $(W16)/README.TXT: assets/README.TXT
 	@mkdir -p $(@D)
 	sed 's/$$/\r/' $< > $@
@@ -3266,7 +3276,7 @@ $(GRPS:%=$(W16)/%.GRP): $(W16)/%: assets/progman/%
 GRP_ICONS := $(DOS)/PROGMAN.EXE $(DOS)/CONTROL.EXE $(DOS)/NOTEPAD.EXE $(DOS)/CARDFILE.EXE $(DOS)/CALC.EXE $(DOS)/CLOCK.EXE \
              $(DOS)/WRITE.EXE $(DOS)/WINFILE.EXE $(DOS)/REGEDIT.EXE $(DOS)/PIFEDIT.EXE $(DOS)/VMTASK.EXE \
              $(DOS)/CLIPBRD.EXE $(DOS)/KLONDIKE.EXE $(DOS)/REVERSI.EXE $(DOS)/CHARMAP.EXE \
-             $(DOS)/PRINTMAN.EXE $(DOS)/PBRUSH.EXE $(DOS)/SOUNDREC.EXE
+             $(DOS)/PRINTMAN.EXE $(DOS)/PBRUSH.EXE $(DOS)/SOUNDREC.EXE $(DOS)/CALENDAR.EXE
 groups: $(GRP_ICONS)
 	for g in $(GRPS); do python3 tools/mkgrp.py -d $(DOS) assets/progman/$$g.txt assets/progman/$$g.GRP || exit 1; done
 grpcheck: $(GRP_ICONS)

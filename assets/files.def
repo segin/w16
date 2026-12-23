@@ -1,0 +1,93 @@
+# What a clean install of w16 holds, for FILES.TXT in the w16 directory
+# (tools/mktree.py makes it at each `make install-tree`). A file that is
+# installed must be named here and a file named here must be installed, or
+# install-tree fails: a new file gets its line with the change that adds it.
+#
+# [DIR]            a directory ("." the w16 directory itself)
+# = GROUP          a heading within it
+# NAME... | text   files, and what they are (text may be left out)
+[.]
+= Starting w16, and its settings
+WIN.COM | starts w16
+WIN.INI SYSTEM.INI CONTROL.INI PROGMAN.INI | the settings
+CMD.PIF _DEFAULT.PIF | how DOS programs run
+README.TXT | read this first
+FILES.TXT | this list
+= Program Manager
+PROGMAN.EXE | Program Manager
+TASKMAN.EXE | the Task List
+MORICONS.DLL | more icons
+MAIN.GRP ACCESSOR.GRP GAMES.GRP STARTUP.GRP | the groups
+= Main
+WINFILE.EXE | File Manager
+CONTROL.EXE | Control Panel
+PRINTMAN.EXE PRINTMAN.HLP | Print Manager
+REGEDIT.EXE | Registry Editor
+PIFEDIT.EXE | PIF Editor
+VMTASK.EXE | VM Task Manager
+CLIPBRD.EXE | Clipboard Viewer
+WINHELP.EXE | Help
+EXPAND.EXE | expands compressed files (a DOS program)
+= Accessories
+WRITE.EXE | Write
+PBRUSH.EXE PBRUSH.DLL | Paintbrush
+NOTEPAD.EXE | Notepad
+CARDFILE.EXE | Cardfile
+CALENDAR.EXE | Calendar
+CALC.EXE | Calculator
+CLOCK.EXE | Clock
+CHARMAP.EXE | Character Map
+SOUNDREC.EXE | Sound Recorder
+= Games
+KLONDIKE.EXE CARDS.DLL | Klondike, and the cards
+REVERSI.EXE | Reversi
+= Screen savers
+SSSTARS.SCR | Starfield Simulation
+SSFLYWIN.SCR | Flying Windows
+SSMARQUE.SCR | Marquee
+SSMYST.SCR | Mystify
+SCRNSAVE.SCR | Blank Screen
+[SYSTEM]
+= The system
+KRNL286.EXE KRNL386.EXE USER.EXE GDI.EXE | w16 itself
+DOSX.EXE DSWAP.EXE WSWAP.EXE | Standard mode
+WIN386.EXE VMTASK.386 VSBD.386 | 386 Enhanced mode
+WINOLDAP.MOD WINOA386.MOD | running DOS programs
+= Drivers
+VGA.DRV VGACOLOR.2GR VGA.3GR | the display: VGA
+SVGA.DRV | the display: Super VGA
+KEYBOARD.DRV MOUSE.DRV COMM.DRV SYSTEM.DRV | keyboard, mouse, ports, system
+MMSOUND.DRV SB16.DRV TIMER.DRV | sound and multimedia timer
+MCIWAVE.DRV MCISEQ.DRV | playing WAV and MIDI files
+PSCRIPT.DRV ESCP.DRV TTY.DRV CONTROL.INF | the printers
+= Control Panel
+MAIN.CPL DRIVERS.CPL SND.CPL CPWIN386.CPL | its settings
+DISPCPL.CPL W16CPL.CPL | w16's own: Display, w16
+= Libraries
+SHELL.DLL COMMDLG.DLL COMMCTRL.DLL DDEML.DLL
+OLECLI.DLL OLESVR.DLL | object linking and embedding
+MMSYSTEM.DLL MMTASK.TSK | multimedia
+LZEXPAND.DLL VER.DLL | for installers
+TOOLHELP.DLL | for debuggers
+WIN87EM.DLL | floating point
+W32SYS.DLL WIN32S16.DLL | Win32s
+= Screen fonts
+VGASYS.FON VGAFIX.FON VGAOEM.FON | the system's
+SSERIFE.FON SERIFE.FON COURE.FON SMALLE.FON SYMBOLE.FON
+DOSAPP.FON CGA40WOA.FON CGA80WOA.FON EGA40WOA.FON EGA80WOA.FON | DOS windows
+= TrueType fonts (each a .TTF and its .FOT)
+LIBSANS* | Liberation Sans
+LIBSERF* | Liberation Serif
+LIBMONO* | Liberation Mono
+W16SAN* | w16 Sans
+W16SER* | w16 Serif
+W16MON* | w16 Mono
+OFL.TXT | the Liberation fonts' license
+[SYSTEM\WIN32S]
+= Win32s: 32-bit programs
+WIN32S.EXE W32SKRNL.DLL | w16's Win32s
+USER32.DLL GDI32.DLL ADVAPI32.DLL SHELL32.DLL
+COMDLG32.DLL COMCTL32.DLL CRTDLL.DLL RICHED32.DLL
+LZ32.DLL VERSION.DLL WINMM.DLL WINSPOOL.DRV
+OLE32.DLL OLEAUT32.DLL OLEDLG.DLL OLECLI32.DLL OLESVR32.DLL
+MPR.DLL NETAPI32.DLL WSOCK32.DLL | networks
