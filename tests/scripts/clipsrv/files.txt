@@ -1,0 +1,34 @@
+run CLIPSRV.EXE
+conn 1 ClipSrv System
+text Hello page
+exec 1 [saveas]C:\T.CLP
+wmf
+exec 1 [saveas]C:\W.CLP
+bitmap
+exec 1 [saveas]C:\B.CLP
+link Link
+fmt ObjectLink o
+exec 1 [saveas]C:\L.CLP
+file C:\T.CLP
+file C:\W.CLP
+file C:\B.CLP
+file C:\L.CLP
+empty
+exec 1 [open]C:\T.CLP
+clip
+exec 1 [open]C:\W.CLP
+clip
+exec 1 [open]C:\B.CLP
+clip
+exec 1 [open]C:\L.CLP
+clip
+exec 1 [open]C:\NONE.CLP
+clip
+exec 1 [open]C:\T.CLP
+exec 1 [paste]*FromOpen
+text new
+exec 1 [open]C:\CONFIG.SYS
+clip
+exec 1 [open]C:\T.CLP
+exec 1 [exit]
+clip

@@ -1,0 +1,66 @@
+run CLIPSRV.EXE
+wnd ClipSrvWClass
+conn 1 ClipSrv System
+req 1 Topics 1
+req 1 SysItems 1
+req 1 FormatList 1
+req 1 nosuch 1
+req 1 Topics 7
+adv 1 Topics 1
+text Hello page
+exec 1 [paste]*One
+shares
+req 1 Topics 1
+exec 1 [paste]Two
+exec 1 [paste]$Three
+exec 1 [paste]*One
+shares
+req 1 Topics 1
+conn 2 ClipSrv *One
+conn 3 ClipSrv One
+conn 4 ClipSrv $Three
+req 2 FormatList 1
+req 2 Text 1
+req 2 CF_TEXT 1
+req 2 1 1
+req 2 nosuch 1
+req 4 FormatList 1
+exec 1 [markshared]*One
+shares
+req 1 Topics 1
+req 2 FormatList 1
+exec 1 [markunshared]$One
+shares
+text other
+exec 1 [pasteshare]*One
+clip
+empty
+exec 1 [pasteshare]$Three
+clip
+exec 1 [copy]*One
+clip
+exec 2 [paste]*One
+exec 2 [pasteshare]
+clip
+exec 1 [open]C:\NOSUCH.CLP
+exec 1 [saveas]C:\SAVED.CLP
+file C:\SAVED.CLP
+exec 1 [open]C:\SAVED.CLP
+clip
+exec 1 [saveas]C:\SAVED2.CLP,*One
+exec 1 [nosuch]x
+exec 1 paste
+exec 1 [debug]
+exec 1 [delete]*One
+shares
+req 1 Topics 1
+exec 1 [delete]*Nosuch
+exec 1 [paste]*
+shares
+conn 5 ClipSrv nosuch
+conn 6 ClipSrv -
+poke 1 Topics abc
+query ClipSrvWClass
+exec 1 [exit]
+wnd ClipSrvWClass
+shares

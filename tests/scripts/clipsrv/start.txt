@@ -1,0 +1,32 @@
+# pages from SYSTEM.INI, one of a file that is not there
+ini ClipShares C:\WINDOWS\CBK0001.CLP *First
+ini ClipShares C:\WINDOWS\CBK0002.CLP $Second
+ini ClipShares C:\NOFILE.CLP Third
+run CLIPSRV.EXE
+conn 1 ClipSrv System
+req 1 Topics 1
+conn 2 ClipSrv $second
+req 2 FormatList 1
+conn 3 clipsrv system
+exec 1 [markshared]Third
+shares
+req 1 Topics 1
+exec 1 [markunshared]Third
+exec 1 [markshared]*Nosuch
+exec 1 [MARKSHARED]*First
+shares
+text x
+exec 1 [paste]*New
+exec 1 [paste]*new
+req 1 Topics 1
+conn 4 ClipSrv *New
+exec 1 [delete]*New
+req 4 FormatList 1
+req 1 Topics 1
+exec 1 [exit]
+run CLIPSRV.EXE
+conn 1 ClipSrv System
+req 1 Topics 1
+run CLIPSRV.EXE
+exec 1 [exit]
+wnd ClipSrvWClass

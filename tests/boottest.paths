@@ -165,6 +165,7 @@ msdos/                  cpuflags qemubox win386hdd
 win386/vserver/          vserver vserverlan
 win386/vredir/           vredir
 drivers/ifshlp/          ifshlp
+shell/clipsrv/           clipsrv
 drivers/ramdrive/        ramdrive
 tests/dossys.sh          ifshlp ramdrive
 win386/vxd/blockdev*     blockdev int13

@@ -1,0 +1,8 @@
+# wlink directives for CLIPSRV.EXE (objects and output come from the Makefile)
+format windows
+option quiet
+option start=start
+option stack=5k
+option heapsize=2k
+option description 'w16 ClipBook Server'
+library windows.lib

@@ -179,6 +179,9 @@
 #              does as on its own (three of vredir's scripts)
 #   ramdrive   WfW 3.11's RAMDRIVE.SYS and w16's in MS-DOS 4.00 under QEMU,
 #              for the same CONFIG.SYS lines (tests/ramdrive.sh)
+#   clipsrv    WfW 3.11's ClipBook Server and w16's CLIPSRV.EXE in the same
+#              reference WfW under QEMU (tests/clipsrv.sh): the same DDE
+#              requests and commands, the same answers and .CLP files
 #   vserverlan three real WfW 3.11 clients at work on w16's file server, on
 #              a private network of QEMU guests (tests/smb/lanclient.sh):
 #              what they find is what they found on WfW's own server
@@ -1578,7 +1581,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir ifshlp ramdrive memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
+cases=${*:-kernel dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir ifshlp ramdrive clipsrv memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -5517,6 +5520,15 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
                     "$root/tests/smb/clicmp.sh" "$out/ifshlp/net" conn files logon >> "$out/ifshlp.txt" 2>&1; then
                 echo "ok   ifshlp: w16's IFSHLP.SYS does as WfW 3.11's ($(awk '/^ok/ { n += $3 } END { print n }' "$out/ifshlp.txt") lines), and WfW's network runs on it"
             else echo "FAIL ifshlp: $(grep -m1 '^FAIL' "$out/ifshlp.txt" || echo 'no result') ($out/ifshlp.txt)"; fails=$((fails + 1)); fi
+        fi ;;
+    clipsrv)
+        if ! command -v qemu-system-i386 > /dev/null; then
+            echo "skip clipsrv: no QEMU"
+        else
+            key=$(cat "$root/tests/clipsrv.sh" "$root/tests/apps/csp.c" "$root"/tests/scripts/clipsrv/*.txt | sha256sum | cut -c1-16)
+            if CLIPSRV_REF=$root/build/refcache/clipsrv/$key "$root/tests/clipsrv.sh" "$out/clipsrv" cmp > "$out/clipsrv.txt" 2>&1; then
+                echo "ok   clipsrv: w16's ClipBook Server answers as WfW 3.11's ($(awk '/^ok/ { n += $3 } END { print n }' "$out/clipsrv.txt") lines)"
+            else echo "FAIL clipsrv: $(grep -m1 '^FAIL' "$out/clipsrv.txt" || echo 'no result') ($out/clipsrv.txt)"; fails=$((fails + 1)); fi
         fi ;;
     ramdrive)
         if ! command -v qemu-system-i386 > /dev/null; then

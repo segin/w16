@@ -2886,6 +2886,16 @@ Windows 3.1's Print Manager, from a clean-room behavioural specification and bla
 - **Not checked, not done:** a job for a second printer on the same port ("Waiting for other queue" in 3.1): GDI gives every job to the first printer with the port, so the state was not reached. WfW 3.11's own Print Manager is another program (it works with VSERVER's callback, 12.28): its look and its sharing are not w16's. With a real network w16's was only looked at, not compared (`tests/smb/lanprn.sh`: w16's PRINTMAN.EXE on a WfW 3.11 whose LPT1 is another WfW's printer: the job sent, listed, and shown by Selected Net Queue).
 - **Tests:** `tests/printmancmp.sh` (Microsoft's PRINTMAN.EXE and GDI against w16's: dumps, menus, WIN.INI, the spooler's results, what is printed, screens but for w16's marks, the times and the free memory): PM1-PM9, PMA the program, PN1-PNE the network driver (its calls equal too), PE1-PE9 ports, their errors, the bytes that leave LPT1 and COM1, and TTY.DRV and ESCP.DRV. Boot-test cases `printman`, which adds real input on both and on w16's own system, and `printnet` (PN*, PE*). `WRPS_SPOOLER=yes tests/wrpstree.sh` prints 3.1's README.WRI through it.
 
+### 15.19 ClipBook Server (`shell/clipsrv/`, CLIPSRV.EXE; scripts `tests/scripts/clipsrv/`, boot-test case `clipsrv`)
+
+WfW 3.11's hidden server behind the ClipBook Viewer: clipboard contents kept as named pages. Built, and WfW's own viewer works with it; not in the install tree, as w16's CLIPBRD.EXE is Windows 3.1's Clipboard Viewer, which knows no pages.
+
+**Pages.** SYSTEM.INI `[ClipShares]` has `C:\WINDOWS\CBKnnnn.CLP=NAME`; the name's first letter is `$` for shared, `*` for not. The file is a .CLP with 89-byte entries (a name of 79; 3.1's have 75), named as the viewer's menu names the formats (`&Text`). A page also has `LnkCpy` and `ObjLnkCpy`, the links for other computers (`\\COMPUTER\NDDE$`, `$PAGE.dde` or `.ole`, the item), `Clipbook Preview`, 64 by 64 in black and white, and a DIB of a bitmap that came without one.
+
+**DDE.** Service ClipSrv, topic System: item `Topics` is the names, newest first, tabs between; advise loops on it. Commands, in small letters: `[paste]NAME` makes a page of the clipboard, `[delete]NAME` (well with no such page too), `[markshared]NAME` and `[markunshared]NAME` change the first letter, `[saveas]FILE`, `[open]FILE` (formats given when asked for, all of them at the end), `[exit]`. A topic of a page's name: `FormatList`, and each name in it, whatever the format asked for. To this computer `LnkCpy` gives the link as it was; to another (a window of NetDDE's, NDDEAPI's NDdeGetWindow) `Link` gives `LnkCpy`, only shared pages are found and no commands taken. **Not tested:** other computers, as no NetDDE runs in the tests.
+
+It uses plain DDE messages, not DDEML. `shell/clipbrd/clpdata.c` has the formats' file form for it and the Clipboard Viewer.
+
 ## 16. OLE
 
 OLE 1.0 is two DLLs: OLECLI.DLL, the client library that Write, Cardfile

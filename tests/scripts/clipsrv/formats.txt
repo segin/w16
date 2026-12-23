@@ -1,0 +1,37 @@
+# every kind of format in a page
+run CLIPSRV.EXE
+conn 1 ClipSrv System
+wmf
+fmt 4 sylk
+fmt 5 dif
+fmt 6 tiff
+fmt 10 pen
+fmt 11 riff
+fmt 12 wave
+fmt MyFormat mine
+exec 1 [paste]*All
+conn 2 ClipSrv *All
+req 2 FormatList 1
+req 2 &Picture 3
+req 2 &Picture 0
+req 2 MyFormat 0
+link Link
+fmt 1 a line
+exec 1 [paste]*Links
+conn 3 ClipSrv *Links
+req 3 FormatList 1
+req 3 Link 0
+req 3 LnkCpy 0
+req 3 lnkcpy 0
+empty
+bitmap
+exec 1 [paste]*Bmp
+conn 4 ClipSrv *Bmp
+req 4 FormatList 1
+req 4 &Bitmap 2
+req 4 &DIB_Bitmap 8
+empty
+exec 1 [paste]*Empty
+conn 5 ClipSrv *Empty
+req 5 FormatList 1
+exec 1 [exit]

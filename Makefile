@@ -1215,6 +1215,12 @@ $(DOS)/SMBSHARE.EXE: $(B)/tests/start.o $(B)/tests/smbshare.o tests/apps/app.lnk
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/smbshare.map file { $(B)/tests/start.o $(B)/tests/smbshare.o }
 
+# CSP.EXE: a DDE client by a script, for the ClipBook Server
+# (tests/apps/csp.c, tests/clipsrv.sh)
+$(DOS)/CSP.EXE: $(B)/shell/start.o $(B)/tests/csp.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ option stack=8k option heapsize=2k libpath $(WATCOM)/lib286/win \
+	    libpath $(WATCOM)/lib286 option map=$(B)/tests/csp.map file { $(B)/shell/start.o $(B)/tests/csp.o }
 # SMBCLI.EXE: a client's calls by a script, for the redirector's tests
 # (tests/apps/smbcli.c, tests/smb/clirun.sh)
 $(B)/tests/smbcli.o: tests/apps/smbcli.c
@@ -2262,7 +2268,7 @@ $(DOS)/CHARMAP.EXE: $(CHARMAP_OBJ) $(B)/shell/charmap/charmap.res shell/charmap/
 	python3 tools/nemark.py $@ 3.10
 
 # ---- shell: CLIPBRD.EXE, the Clipboard Viewer (shell/clipbrd) ----
-CLIPBRD_SRC := main render clp
+CLIPBRD_SRC := main render clp clpdata
 CLIPBRD_OBJ := $(B)/shell/start.o $(CLIPBRD_SRC:%=$(B)/shell/clipbrd/%.o)
 shell: $(DOS)/CLIPBRD.EXE
 $(B)/shell/clipbrd/clipbrd.ico: tools/mkclipicon.py tools/mkicons.py
@@ -2275,7 +2281,7 @@ $(B)/shell/clipbrd/clipbrdver.bin: tools/mkver.py
 	    FileVersion=3.10 InternalName=Clipbrd \
 	    "LegalCopyright=Public domain (CC0 1.0), see the w16 repository" \
 	    OriginalFilename=CLIPBRD.EXE ProductName=w16 ProductVersion=3.10
-$(B)/shell/clipbrd/%.o: shell/clipbrd/%.c shell/clipbrd/clipbrd.h
+$(B)/shell/clipbrd/%.o: shell/clipbrd/%.c shell/clipbrd/clipbrd.h shell/clipbrd/clpdata.h
 	@mkdir -p $(@D)
 	$(WCC) $(SCFLAGS) -fo=$@ $<
 $(B)/shell/clipbrd/clipbrd.res: shell/clipbrd/clipbrd.rc shell/clipbrd/clipbrd.h \
@@ -2286,6 +2292,19 @@ $(DOS)/CLIPBRD.EXE: $(CLIPBRD_OBJ) $(B)/shell/clipbrd/clipbrd.res shell/clipbrd/
 	$(WLINK) @shell/clipbrd/clipbrd.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/shell/clipbrd/clipbrd.map \
 	    option resource=$(B)/shell/clipbrd/clipbrd.res file { $(CLIPBRD_OBJ) }
+	python3 tools/nemark.py $@ 3.10
+
+# ---- shell: CLIPSRV.EXE, the ClipBook Server of Windows for Workgroups
+# (shell/clipsrv; ARCHITECTURE.md 15.19) ----
+CLIPSRV_OBJ := $(B)/shell/start.o $(B)/shell/clipsrv/clipsrv.o $(B)/shell/clipbrd/clpdata.o
+shell: $(DOS)/CLIPSRV.EXE
+$(B)/shell/clipsrv/clipsrv.o: shell/clipsrv/clipsrv.c shell/clipbrd/clpdata.h
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -i=shell/clipbrd -fo=$@ $<
+$(DOS)/CLIPSRV.EXE: $(CLIPSRV_OBJ) shell/clipsrv/clipsrv.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @shell/clipsrv/clipsrv.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/shell/clipsrv/clipsrv.map file { $(CLIPSRV_OBJ) }
 	python3 tools/nemark.py $@ 3.10
 
 # ---- shell: screen savers (shell/scrnsave; ARCHITECTURE.md 15.8): the

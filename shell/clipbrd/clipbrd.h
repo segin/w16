@@ -46,7 +46,7 @@
 
 /* the .CLP file (Windows 3.1's): a header, then one 85-byte header a
    format, then the formats' data */
-#define CLP_ID          0xC350
+#include "clpdata.h"
 #define CLP_NAMELEN     75
 
 #pragma pack(1)
