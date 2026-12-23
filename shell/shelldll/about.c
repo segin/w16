@@ -11,7 +11,8 @@
  *   "Version %s %s" with USER's string 516 ("3.1") and "(Debug)" on a
  *   debugging version; the user's and organisation's names and the
  *   serial-number line are USER's strings 514, 515 and 517, which Setup
- *   fills in.
+ *   fills in (w16's USER has none: the names are WIN.INI's [MS User
+ *   Info] DefName= and DefCompany=, else the lines are empty).
  * - The mode line, "Memory:" GetFreeSpace(0) / 1024 KB with thousands
  *   separated by commas, "System Resources:" GetFreeSystemResources(0)
  *   percent; the SMARTDrive line's label is hidden (UNVERIFIED: whether
@@ -35,11 +36,24 @@ typedef struct {
     HICON icon;
 } ABOUT;
 
-static void user_string(HWND dlg, int id, WORD sid)
+/**
+ * @brief A line of USER's strings; without one, WIN.INI's.
+ * @param dlg the dialog
+ * @param id  the control
+ * @param sid the string (USER's, as 3.1's Setup writes it)
+ * @param key the key of WIN.INI's [MS User Info] w16 takes instead (the
+ *            section Microsoft's applications keep the user's name in);
+ *            NULL for none
+ */
+static void user_string(HWND dlg, int id, WORD sid, LPCSTR key)
 {
     char t[200];
-    if (LoadString(GetModuleHandle("USER"), sid, t, sizeof t))
-        SetDlgItemText(dlg, id, t);
+    if (!LoadString(GetModuleHandle("USER"), sid, t, sizeof t)) {
+        if (!key)
+            return;
+        GetProfileString("MS User Info", key, "", t, sizeof t);
+    }
+    SetDlgItemText(dlg, id, t);         /* (empty: no placeholder shown) */
 }
 
 /* fmt with the caller's string put in, in a block as long as it needs
@@ -103,9 +117,9 @@ static void init(HWND dlg, ABOUT __far *a)
     wsprintf(t, fmt, (LPSTR)ver, (LPSTR)num);
     SetDlgItemText(dlg, IDC_VERSION, t);
     SetDlgItemText(dlg, IDC_OTHER, a->other ? a->other : (LPCSTR)"");
-    user_string(dlg, IDC_USER, 514);
-    user_string(dlg, IDC_ORG, 515);
-    user_string(dlg, IDC_SERIAL, 517);
+    user_string(dlg, IDC_USER, 514, "DefName");
+    user_string(dlg, IDC_ORG, 515, "DefCompany");
+    user_string(dlg, IDC_SERIAL, 517, NULL);
 
     sid = flags & WF_ENHANCED ? IDS_ENHANCED : flags & WF_STANDARD ? IDS_STANDARD : IDS_REALMODE;
     LoadString(g_inst, sid, t, sizeof t);
