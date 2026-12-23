@@ -1,0 +1,80 @@
+sleep 1500: 
+use X: \\W16HOST\DATA: ok
+open 1 X:\STALE.TXT 42: ok
+read 1 10: ok 10 bytes, sum 05e2 6f6c6420636f6e74656e7473206f6620
+write 1 10 41: ok 10
+seek 1 0 0: ok 0
+read 1 20: ok 20 bytes, sum 0d3a 6f6c6420636f6e74656e7473206f6620
+seek 1 0 100: ok 100
+write 1 5 30: ok 5
+md X:\_CTL\STALE.TXT: ok
+sleep 800: 
+seek 1 0 0: ok 0
+read 1 20: ok 20 bytes, sum 0ce5 4e455720636f6e74656e7473206f6620
+seek 1 2 0: ok 145f
+read 1 10: ok 0 bytes, sum 0000
+seek 1 0 100: ok 100
+read 1 8: ok 8 bytes, sum 0226 30373e454c6c6420
+write 1 5 31: ok 5
+close 1: ok
+sum X:\STALE.TXT 200:  145f bytes, sum d1565585
+open 1 X:\STALE.TXT 40: ok
+read 1 5: ok 5 bytes, sum 016d 4e45572063
+md X:\_CTL\STALE.TXT: ok
+sleep 800: 
+read 1 5: ok 5 bytes, sum 0224 6f6e74656e
+seek 1 2 0: ok 146e
+close 1: ok
+open 1 X:\STALE.TXT 42: ok
+read 1 4: ok 4 bytes, sum 010a 4e455720
+md X:\_CTL\LOCK.TXT: ok
+seek 1 0 0: ok 0
+seek 1 0 80: ok 80
+read 1 4: ok 4 bytes, sum 00f2 0d0a6f6c
+md X:\_CTL\UNLOCK.TXT: ok
+close 1: ok
+creat 1 X:\S.TXT 0: ok
+write 1 3 1: ok 3
+write 1 3 2: ok 3
+write 1 3 3: ok 3
+dir X:\S.TXT 0: 
+    S.TXT 20 1cd03c08 9
+    1 found, sum 04b264f6, then error 18
+open 2 X:\S.TXT 40: error 32/10/2 (ax 5)
+read 2 20: error 6/7/4
+write 1 3 4: ok 3
+read 2 20: error 6/7/4
+seek 1 0 1: ok 1
+write 1 1 9: ok 1
+seek 2 0 0: error 6/7/4
+read 2 20: error 6/7/4
+seek 1 0 0: ok 0
+read 1 20: ok c bytes, sum 0073 01090f020910030a11040b12
+close 2: error 6/7/4
+write 1 2 5: ok 2
+del X:\S2.TXT: error 2/8/3
+close 1: ok
+open 1 X:\S.TXT 12: ok
+write 1 4 1: ok 4
+seek 1 0 100: ok 100
+write 1 4 2: ok 4
+seek 1 0 2: ok 2
+write 1 4 3: ok 4
+seek 1 2 0: ok 104
+seek 1 0 0: ok 0
+read 1 200: ok 104 bytes, sum 00c1 0108030a1118030a11040b12050c0000
+commit 1: ok
+sleep 1000: 
+write 1 1 1: ok 1
+close 1: ok
+sum X:\S.TXT 40:  105 bytes, sum 8b000167
+fill X:\T.TXT 2345 7 3:  2345 bytes, sum 00000000
+sum X:\T.TXT 5:  2345 bytes, sum 67337e5c
+sum X:\T.TXT 2000:  2345 bytes, sum 67337e5c
+open 1 X:\S.TXT 12: ok
+write 1 4 1: ok 4
+md X:\_CTL\DROPNEXT: ok
+attr X:\HELLO.TXT: ok 20
+close 1: error 55/5/4 (ax 6)
+attr X:\S.TXT: ok 20
+unuse X:: ok

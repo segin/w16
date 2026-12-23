@@ -77,6 +77,30 @@ _vr_hook26:
         ret
 .chain: jmp [_vr_hook26_prev]
 
+; vr_dos_name(name, number): DOS is told the computer's name (INT 21h
+; AX=5E01h, Exec_VxD_Int: DS:EDX flat); only while Windows starts
+global _vr_dos_name
+_vr_dos_name:
+        push ebx
+        push esi
+        push edi
+        push ebp
+        mov edx, [esp + 20]
+        mov ecx, [esp + 24]
+        mov ch, 1
+        mov eax, 5E01h
+        mov [saved_esp], esp
+        push dword 21h
+        int 20h
+        dd 1008Fh
+        mov esp, [saved_esp]
+        pop ebp
+        pop edi
+        pop esi
+        pop ebx
+        ret
+saved_esp: dd 0
+
 ; REGCALL name, device, service: as vxdrt.inc's VXDCALL, a dynamic link with
 ; the block's registers, but the caller's interrupt flag stays as it was
 ; (the file system's procedures run with interrupts on)

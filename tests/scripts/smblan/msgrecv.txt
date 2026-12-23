@@ -1,0 +1,12 @@
+# messages received
+mmake \MAILSLOT\MESSNGR 1f00
+sleep 7530
+sleep 7530
+sleep 7530
+mread 100
+mread 100
+mread 100
+mread 100
+mread 100
+mread 100
+mread 100

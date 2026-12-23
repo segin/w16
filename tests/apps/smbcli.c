@@ -18,7 +18,7 @@
  *   attr PATH, chattr PATH A, del PATH, ren A B, md, rd, cd PATH, pwd X
  *   dir PATTERN ATTR, count PATTERN ATTR, space X
  *   fill PATH TOTAL CHUNK SEED, sum PATH CHUNK  (a whole file; sum: size and sum)
- *   net AX BX CX [S1 [S2]]    INT 21h (2Fh for 11xx) in real mode: DS:SI = S1, ES:DI = DS:DX = a buffer
+ *   net AX BX CX [S1 [S2]]    INT 21h (2Fh for 11xx, 2Ah for 0 and 3xx) in real mode: DS:SI = S1, ES:DI = DS:DX = a buffer
  *                             (S2 copied to it) of CX bytes, shown; <x>: a far address into it
  *   nse \\SRV LEVEL SIZE      NETAPI.DLL's NetShareEnum; nsv NetServerEnum, nv2 NetServerEnum2 (TYPE, DOMAIN),
  *   nsi NetServerGetInfo, nwi NetWkstaGetInfo, tod NetRemoteTOD, npq DosPrintQEnum ("-": this computer)
@@ -28,6 +28,7 @@
  *   mmake NAME SIZE           a mailslot made (INT 21h AX=5F4Dh); minfo (5F4Fh), mread MS (5F50h), mdel (5F4Eh)
  *   mwrite NAME TEXT CLASS    5F52h
  *   msg NAME LENGTH           NETAPI.DLL's NetMessageBufferSend: a text of that length
+ *   ncb CMD LANA NAME KIND    INT 5Ch: the result, the length, an adapter status' names (33h)
  *   logon NAME PW             INT 2Fh AX=1181h, as WFWNET.DRV's logon does
  *   sleep MS, say TEXT, time, stay
  */
@@ -204,7 +205,7 @@ static void step(void)
         r_di = (unsigned)big;
         if (!dos()) out(big);
     } else if (IS("wadd")) {
-        n = WNetAddConnection(word_[1], word_[2][0] == '-' ? NULL : (LPSTR)word_[2], word_[3]);
+        n = WNetAddConnection(word_[1], word_[2][0] == '-' ? (LPSTR)"" : (LPSTR)word_[2], word_[3]);
         outf("%lu", n, 0, 0);
         if (n) { UINT e = 0; WNetGetError(&e); outf(" net error %lu", e, 0, 0); }
     } else if (IS("wcan")) {
@@ -384,7 +385,7 @@ static void step(void)
         static DWORD g;
         static WORD slot;
         BYTE FAR *d;
-        if (!g) g = GlobalDosAlloc(0x2000);
+        if (!g) g = GlobalDosAlloc(0x3000);
         d = (BYTE FAR *)MAKELP(LOWORD(g), 0);
         for (i = 0; i < sizeof m; i++) ((char *)&m)[i] = 0;
         m.ds = m.es = HIWORD(g);
@@ -392,7 +393,7 @@ static void step(void)
         for (i = 0; i < 0x800; i++) d[i] = 0;
         m.bx = slot;
         if (IS("mmake")) {
-            m.ax = 0x5F4D; m.bx = 0x80; m.cx = num(2); m.di = 0x1000;
+            m.ax = 0x5F4D; m.bx = num(2) > 0x800 ? 0x700 : 0x80; m.cx = num(2); m.di = 0x1000;
             lstrcpy((LPSTR)d, word_[1]);
         } else if (IS("minfo")) m.ax = 0x5F4F;
         else if (IS("mread")) { m.ax = 0x5F50; m.cx = num(1); m.di = 0x400; }
@@ -418,6 +419,31 @@ static void step(void)
         for (i = 0; i < n; i++) buf[i] = (char)('a' + i % 26);
         buf[n] = 0;
         outf("%lu", p ? ((WORD (FAR PASCAL *)(LPSTR, LPSTR, LPSTR, WORD))p)(NULL, word_[1], buf, n + 1) : 9999, 0, 0);
+    } else if (IS("ncb")) {
+        DWORD g = GlobalDosAlloc(0x500);
+        BYTE FAR *d = (BYTE FAR *)MAKELP(LOWORD(g), 0);
+        for (i = 0; i < 0x500; i++) d[i] = 0;
+        for (i = 0; i < sizeof m; i++) ((char *)&m)[i] = 0;
+        d[0] = (BYTE)num(1); d[0x30] = (BYTE)num(2);
+        *(DWORD FAR *)(d + 4) = MAKELONG(0x40, HIWORD(g));
+        *(WORD FAR *)(d + 8) = 0x400;
+        for (i = 0; i < 16; i++) d[10 + i] = d[26 + i] = ' ';
+        for (i = 0; word_[3][i] && i < 15; i++) d[10 + i] = d[26 + i] = word_[3][i];
+        d[25] = d[41] = nw > 4 ? (BYTE)num(4) : ' ';
+        d[42] = d[43] = 10;
+        m.es = m.ds = HIWORD(g);
+        m.fl = 0x200;
+        real_int(0x5C, &m);
+        outf("%02lx lsn %02lx num %02lx", d[1], d[2], d[3]);
+        outf(" len %lx", *(WORD FAR *)(d + 8), 0, 0);
+        if (d[0] == 0x33 && !d[1])
+            for (n = 0; n < *(WORD FAR *)(d + 0x40 + 58) && n < 20; n++) {
+                BYTE FAR *q = d + 0x40 + 60 + 18 * n;
+                out(" ");
+                for (i = 0; i < 15 && q[i] > ' '; i++) outf("%c", q[i], 0, 0);
+                outf("<%02lx>%02lx/%02lx", q[15], q[16], q[17]);
+            }
+        GlobalDosFree(LOWORD(g));
     } else if (IS("logon")) {
         DWORD g = GlobalDosAlloc(0x100);
         LPSTR d = (LPSTR)MAKELP(LOWORD(g), 0);
@@ -442,7 +468,7 @@ static void step(void)
         m.es = m.ds = HIWORD(g);
         m.fl = 0x200;
         if (nw > 5) lstrcpy((LPSTR)d + 0x100, word_[5]);
-        real_int((unsigned)m.ax >> 8 == 0x11 ? 0x2F : 0x21, &m);
+        real_int(!m.ax || (unsigned)m.ax >> 8 == 3 ? 0x2A : (unsigned)m.ax >> 8 == 0x11 ? 0x2F : 0x21, &m);
         if (m.fl & 1) out("error ");
         outf("ax %04lx bx %04lx cx %04lx ", (WORD)m.ax, (WORD)m.bx, (WORD)m.cx);
         outf("dx %04lx: ", (WORD)m.dx == 0x100 ? 0 : (WORD)m.dx, 0, 0);

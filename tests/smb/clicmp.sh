@@ -29,11 +29,14 @@ if [ "${1:-}" = -one ]; then            # one script: OUTDIR NAME REFDIR
     grep 'did not end' "$out/$n.w16.txt" >> "$out/$n.w16/SMBCLI.LOG" || :
     cp "$ref/$n.srv" "$out/$n.ms.srv" 2>/dev/null || :
     cp "$out/$n.w16/srv.log" "$out/$n.w16.srv" 2>/dev/null || :
-    want=$ref/$n.log
+    # (a name's number at the transport varies)
+    sed '/^net 5f81/s/800[1-9]/80../g' "$ref/$n.log" > "$out/$n.want"
+    sed '/^net 5f81/s/800[1-9]/80../g' "$out/$n.w16/SMBCLI.LOG" > "$out/$n.got"
+    want=$out/$n.want
     [ ! -f "$dir/$n.w16" ] || want=$dir/$n.w16
     if [ ! -f "$want" ] || [ "$(wc -l < "$want")" -lt 3 ]; then echo "FAIL $n: no result of Microsoft's ($out/$n.ms)"
-    elif diff "$want" "$out/$n.w16/SMBCLI.LOG" > "$out/$n.diff"; then
-        if [ "$want" = "$ref/$n.log" ]; then echo "ok   $n: $(wc -l < "$want") lines the same"
+    elif diff "$want" "$out/$n.got" > "$out/$n.diff"; then
+        if [ "$want" = "$out/$n.want" ]; then echo "ok   $n: $(wc -l < "$want") lines the same"
         else echo "ok   $n: $(wc -l < "$want") lines as w16's should be"; fi
     else echo "FAIL $n: $(grep -c '^>' "$out/$n.diff" || :) lines differ ($out/$n.diff)"; fi
     exit 0

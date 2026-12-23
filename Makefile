@@ -1562,7 +1562,7 @@ $(W386)/VSERVER.386: $(W386VSERVER) $(W386)/vserver/stub.exe win386/vserver/vser
 win386: $(W386)/VSERVER.386
 # VREDIR.386: Windows for Workgroups' redirector, w16's own
 # (win386/vredir; ARCHITECTURE.md 12.29)
-W386VREDIR := $(patsubst %,$(W386)/vredir/%.o,vrd main nb smb trans file net mail list) $(W386)/vxd/vxdrt.o
+W386VREDIR := $(patsubst %,$(W386)/vredir/%.o,vrd main nb smb trans file cache net mail message list) $(W386)/vxd/vxdrt.o
 $(W386)/vredir/%.o: win386/vredir/%.c win386/vredir/vr.h $(W386VXDHDRS)
 	@mkdir -p $(@D)
 	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -wx -i=$(WATCOM)/h -i=$(W386INC) -i=win386/vredir -fo=$@ $<

@@ -1,0 +1,16 @@
+# messages sent
+mmake \MAILSLOT\MESSNGR 1f00
+sleep 5000
+msg SRVA 10
+msg SRVA 78
+msg SRVA 150
+msg SRVA 600
+msg NOSUCH 10
+msg CLIB 10
+msg * 10
+msg WORKGROUP* 10
+sleep 1000
+mread 100
+mread 100
+sleep 1000
+net 5f40 0 10

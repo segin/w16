@@ -588,9 +588,9 @@ struct req *rq_begin(struct res *res, struct ioreq *p, vu32 cmd, vu32 *err)
         *err = res_connect(res, user);
         if (*err)
             return 0;
-        if (!vc->busy && !vc->excl && vc->nreq < vc->maxmpx && ready(res, user))
+        if (!vc->busy && !vc->excl && vc->nreq < vc->maxmpx + vc->urgent && ready(res, user))
             break;
-        if (vc->busy || vc->excl || vc->nreq >= vc->maxmpx)
+        if (vc->busy || vc->excl || vc->nreq >= vc->maxmpx + vc->urgent)
             ifs_block(vc);
     }
     q = rq_new(vc, cmd, p ? p->pid : 0);
@@ -664,6 +664,7 @@ void smb_tick(void)
     struct req *q;
     vu32 t = ticks();
     mail_tick(t);
+    cache_tick(t);
     for (q = reqs; q; q = q->next)
         if (q->used && !q->replied && q->limit && (int)(t - q->limit) >= 0) {
             dbg("VR no answer "); dbgx(q->cmd); dbg("\r\n");

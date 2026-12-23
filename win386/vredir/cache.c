@@ -168,7 +168,7 @@ void cache_flush_all(struct ioreq *p, struct res *res)
     struct file *f;
 again:
     for (f = files; f; f = f->next)
-        if (f->res == res && f->ndirty && !f->shut && !f->failed) {
+        if (f->res == res && f->ndirty && !f->shut) {
             vu32 e;
             file_lock(f);
             e = cache_flush(p, f);
@@ -184,7 +184,7 @@ void file_break(struct vc *vc, vu8 *m, vu32 n)
 {
     struct file *f;
     vu32 fid, i;
-    if (n < 51 || m[32] != 8 || !(m[40] & 0) && 0)
+    if (n < 51 || m[32] != 8)
         return;
     fid = r16(m + 37);
     dbg("VR break "); dbgx(fid); dbg("\r\n");
@@ -221,16 +221,20 @@ static void __cdecl work(struct event *e, struct ioreq *p)
 {
     struct file *f;
     struct req *q;
+    static struct ioreq own = { 0 };    /* (one such event at a time) */
     vu32 err;
     (void)e;
-    working = 0;
 again:
     for (f = files; f; f = f->next) {
         if (!f->breaking && !(f->ndirty && ticks() - f->since > 1500 && !f->busy))
             continue;
+        own.user = f->user;
+        own.pid = f->pid;
+        f->res->vc->urgent += 2;        /* (whoever waits for the server may wait for this) */
         file_lock(f);
-        if (f->ndirty && (err = cache_flush(p, f)) != 0)
+        if (f->ndirty && (err = cache_flush(&own, f)) != 0)
             f->late = (vu16)err;
+        f->res->vc->urgent -= 2;
         if (f->breaking) {
             f->breaking = 0;
             f->oplock = 0;
@@ -253,6 +257,7 @@ again:
         file_unlock(f);
         goto again;
     }
+    working = 0;
     if (p)
         ifs_free_ioreq(p);
 }
@@ -278,7 +283,7 @@ void cache_lost(struct vc *vc)
             f->breaking = f->oplock = 0;
             if (f->ndirty) {
                 f->ndirty = 0;
-                f->failed = 1;
+                f->late = E_DEVGONE;
             }
         }
 }

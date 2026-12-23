@@ -1,0 +1,84 @@
+# one file, two users: this computer and another one (the server's _CTL)
+sleep 1500
+use X: \\W16HOST\DATA
+# what was written here is at the server before another changes the file, and the change is seen
+open 1 X:\STALE.TXT 42
+read 1 10
+write 1 10 41
+seek 1 0 0
+read 1 20
+seek 1 0 100
+write 1 5 30
+md X:\_CTL\STALE.TXT
+sleep 800
+seek 1 0 0
+read 1 20
+seek 1 2 0
+read 1 10
+seek 1 0 100
+read 1 8
+write 1 5 31
+close 1
+sum X:\STALE.TXT 200
+# the same with a file open for reading only
+open 1 X:\STALE.TXT 40
+read 1 5
+md X:\_CTL\STALE.TXT
+sleep 800
+read 1 5
+seek 1 2 0
+close 1
+# locks of another
+open 1 X:\STALE.TXT 42
+read 1 4
+md X:\_CTL\LOCK.TXT
+seek 1 0 0
+seek 1 0 80
+read 1 4
+md X:\_CTL\UNLOCK.TXT
+close 1
+# small writes one after the other, one file open twice
+creat 1 X:\S.TXT 0
+write 1 3 1
+write 1 3 2
+write 1 3 3
+dir X:\S.TXT 0
+open 2 X:\S.TXT 40
+read 2 20
+write 1 3 4
+read 2 20
+seek 1 0 1
+write 1 1 9
+seek 2 0 0
+read 2 20
+seek 1 0 0
+read 1 20
+close 2
+write 1 2 5
+del X:\S2.TXT
+close 1
+open 1 X:\S.TXT 12
+write 1 4 1
+seek 1 0 100
+write 1 4 2
+seek 1 0 2
+write 1 4 3
+seek 1 2 0
+seek 1 0 0
+read 1 200
+commit 1
+sleep 1000
+write 1 1 1
+close 1
+sum X:\S.TXT 40
+fill X:\T.TXT 2345 7 3
+sum X:\T.TXT 5
+sum X:\T.TXT 2000
+# a lost session with something not written yet
+open 1 X:\S.TXT 12
+write 1 4 1
+md X:\_CTL\DROPNEXT
+attr X:\HELLO.TXT
+close 1
+attr X:\S.TXT
+unuse X:

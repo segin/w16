@@ -10,8 +10,10 @@
  * smb.c       requests and replies, sessions with servers, tree connections
  * trans.c     transactions, named pipes
  * file.c      IFSMGR's requests: connections, files, directories
+ * cache.c     files' data kept here, oplocks
  * net.c       the network functions of INT 21h and 2Fh, remote administration
  * mail.c      mailslots, the browser's part, messages, the services
+ * message.c   messages from one user to another
  * list.c      the list of servers
  *
  * Strings and paths are as IFSMGR hands them over. What comes from the
@@ -111,6 +113,7 @@ struct vc {
     vu16 uid[2];                        /* 0xFFFF: not logged on */
     vu32 gen;                           /* counts its connections */
     vu32 refs;                          /* connections (struct res) and callers in it */
+    vu32 urgent;                        /* so many requests more than maxmpx */
     vu32 nreq, excl;                    /* requests under way; one alone */
     vu32 calls, callerr;
     vu32 used;                          /* ticks when last used */
@@ -173,6 +176,13 @@ struct file {
     vu8 pipe;
     vu16 pipe_size;
     vu32 pipe_timeout, pipe_state;
+    vu8 busy, keep_read, keep_write;    /* what may be kept here (cache.c) */
+    vu8 oplock, breaking;
+    vu16 late;                          /* an error to be told */
+    vu32 pins;                          /* callers in it */
+    vu8 *rbuf, *wbuf;
+    vu32 rpos, nread;                   /* what was read: a page at rpos */
+    vu32 dirty, ndirty, since;          /* what was written: from dirty on, since when */
     char path[1];
 };
 
@@ -213,6 +223,7 @@ struct settings {
     vu32 timeout;                       /* seconds a server may take */
     vu32 keep;                          /* seconds an unused connection by a UNC name stays */
     int raw_read, raw_write;
+    int cache;                          /* files' data may be kept here */
     vu32 debug;
 };
 extern struct settings set;
@@ -255,6 +266,7 @@ void __cdecl server_version(struct vregs *r);
 void __cdecl server_register(struct vregs *r);
 extern vu32 p_nb_post, p_nb_event, vr_hook26_prev;
 void __cdecl vr_hook26(void);
+void __cdecl vr_dos_name(const char *name, vu32 number);
 
 /** @brief IFSMGR's event: fn(event, request block) is called later, with a
  * request block (to be freed) when flags has EV_IOREQ: it may wait then. */
@@ -300,7 +312,9 @@ vu32 dos_to_unix(vu32 d);
 #define NAME_MASTER     2               /* the workgroup's master browser */
 #define NAME_ELECT      3               /* its elections */
 #define NAME_BROWSE     4               /* all masters */
-#define NAMES           5
+#define NAME_MESSAGE    5               /* messages to this computer */
+#define NAME_USER       6               /* messages to the user */
+#define NAMES           7
 vu8 nb_num(vu32 lana, vu32 which);      /* its number, 0 not there */
 void nb_name(vu32 which, char *d);
 void nb_name16(char *d, const char *name, vu32 kind);
@@ -365,7 +379,23 @@ struct trans {
 vu32 transact(struct res *res, struct ioreq *p, struct trans *t);
 int tr_part(struct req *q, vu8 *m, vu32 n);
 
+/* cache.c */
+void file_lock(struct file *f);
+void file_unlock(struct file *f);
+void cache_open(struct file *f, int oplock);
+vu32 cache_flush(struct ioreq *p, struct file *f);
+void cache_flush_all(struct ioreq *p, struct res *res);
+vu32 cache_read(struct ioreq *p, struct file *f, vu32 pos, vu8 *d, vu32 n, vu32 *got);
+vu32 cache_write(struct ioreq *p, struct file *f, vu32 pos, const vu8 *d, vu32 n, vu32 *put);
+void cache_free(struct file *f);
+void cache_lost(struct vc *vc);
+void cache_tick(vu32 t);
+void file_break(struct vc *vc, vu8 *m, vu32 n);
+
 /* file.c */
+extern struct file *files;
+vu32 net_read(struct ioreq *p, struct file *f, vu32 pos, vu8 *d, vu32 n, vu32 *got);
+vu32 net_write(struct ioreq *p, struct file *f, vu32 pos, const vu8 *d, vu32 n, vu32 *put);
 typedef int (__cdecl *ifsproc)(struct ioreq *);
 /** @brief A table of procedures as IFSMGR wants it. */
 struct proctable { vu32 head; ifsproc f[7]; };
@@ -380,7 +410,6 @@ vu32 file_ok(struct file *f);
 struct req *begin_file(struct ioreq *p, struct file *f, vu32 cmd, vu32 *e);
 vu32 write_raw(struct ioreq *p, struct file *f, vu32 pos, const vu8 *d, vu32 n, vu32 *put);
 struct res *ipc_get(const char *server, vu32 user, vu32 *err);  /* its IPC$, pinned */
-void file_break(struct vc *vc, vu8 *m, vu32 n);
 
 /* mail.c */
 #define NBACKUP 8
@@ -398,6 +427,10 @@ void mail_tick(vu32 t);
 void mail_listen(vu32 lana, vu32 which);
 void mail_send(vu32 lana, const char *to, const char *slot, const vu8 *d, vu32 n);
 int __cdecl vr_mailslot(struct ioreq *p);
+
+/* message.c */
+void message_listen(vu32 lana, vu32 which);
+vu32 message_send(const char *to, const vu8 *d, vu32 n);
 
 /* list.c */
 void list_start(void);

@@ -327,7 +327,8 @@ void __cdecl vxn_called(struct vregs *r)
             if (svc[i].id == 0xF0000107) mem(no, "in", "data", *(vu32 *)(ret[1] + 0x14), 0x40);
             if (svc[i].id == 0x04840026 || svc[i].id == 0xF2000000) mem_(no, "in", "arg2", ret[2], 0x50);
             if (svc[i].id == 0x04840026 && (((vu16 *)ret[2])[14] == 0x5F3D || ((vu16 *)ret[2])[14] == 0x5F54
-                    || ((vu16 *)ret[2])[14] == 0x1181 || ((vu16 *)ret[2])[14] == 0x5F53))
+                    || ((vu16 *)ret[2])[14] == 0x1181 || ((vu16 *)ret[2])[14] == 0x5F53 || ((vu16 *)ret[2])[14] == 0x5F40
+                    || (((vu16 *)ret[2])[14] == 0x1184 && ((vu8 *)ret[2])[16] == 0x0D)))
                 mem_(no, "in", "data", call[k].desc = *(vu32 *)(ret[1] + 0x14), 0x40);  /* (a transaction's description) */
             call[k].arg2 = ret[2];
         }

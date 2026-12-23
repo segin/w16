@@ -177,6 +177,7 @@ static void settings(void)
     set.timeout = number(setting("SessTimeout", "45"));
     set.keep = number(setting("KeepConn", "600"));
     set.raw_read = up(*setting("RawRead", "yes")) != 'N';
+    set.cache = up(*setting("CacheFiles", "yes")) != 'N';
     set.raw_write = up(*setting("RawWrite", "yes")) != 'N';
 }
 
@@ -249,6 +250,14 @@ void __cdecl vr_control(struct vregs *r)
         break;
     case INIT_COMPLETE:
         start();
+        if (started) {                  /* (WFWNET.DRV asks for it when a user logs on) */
+            static char name[16] = { 1 };
+            int i;
+            for (i = 0; i < 15; i++)
+                name[i] = i < len(set.computer) ? set.computer[i] : ' ';
+            name[15] = 0;
+            vr_dos_name(name, 2);
+        }
         break;
     }
 }

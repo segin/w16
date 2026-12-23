@@ -33,15 +33,21 @@ int net_user(vu32 user, char *name, char *password)
  * Servers are told when they are asked something next. */
 static vu32 logon(const char *s)
 {
-    vu32 n;
+    vu32 n, l;
     if (!s)
         return E_PARAM;
     n = len(s);
+    for (l = 0; l < NLANA; l++)
+        nb_drop_name(l, NAME_USER);
     zero(user_password, sizeof user_password);
     copys(user_name, s, sizeof user_name);
     if (n)
         copys(user_password, s + n + 1, sizeof user_password);
     vc_new_user();
+    if (n && !same(user_name, set.computer))    /* (his messages; the computer has its own) */
+        for (l = 0; l < NLANA; l++)
+            if (lana_mask >> l & 1)
+                nb_add_name(l, NAME_USER, 0);
     return 0;
 }
 
@@ -230,7 +236,7 @@ static vu32 raw_transact(struct ioreq *p, struct client_regs *c)
 /** @brief 5F81h: the transports, 6 bytes each. */
 static vu32 transports(struct ioreq *p, struct client_regs *c)
 {
-    vu8 rec[6 * NLANA], *b = p->data;
+    vu8 rec[6 * NLANA + 6], *b = p->data;
     vu32 n = nb_list(rec) * 6, size = c->ecx & 0xFFFF;
     if (c->ebx & 0xFFFF)
         return 0x7C;
@@ -273,17 +279,33 @@ static vu32 services(struct client_regs *c, int one)
     return 0;
 }
 
-/** @brief 1184h: settings, by BX. @return DOS's error */
+/** @brief 1184h: settings, by BL (BH is used for something else, 0Dh only:
+ * WFWNET.DRV keeps a few bytes here). @return DOS's error */
 static vu32 config(struct client_regs *c)
 {
-    vu32 what = c->ebx & 0xFFFF;
+    static vu8 kept[256] = { 1 };
+    static vu32 nkept = 0;
+    vu32 what = c->ebx & 0xFF, n = c->ecx & 0xFFFF;
     char *b = (char *)client(c, 0x3800);
     if (what == 7) {
         set_w(&c->eax, 1);
         return 0;
     }
-    if (what == 0 || what == 13 || what == 14)
+    if (what == 0)
         return 0;
+    if (what == 13) {                   /* CX bytes at ES:DI are kept */
+        nkept = !b ? 0 : n > sizeof kept ? sizeof kept : n;
+        copy(kept, b, nkept);
+        return 0;
+    }
+    if (what == 14) {                   /* and given back */
+        if (n > nkept)
+            n = nkept;
+        if (b)
+            copy(b, kept, n);
+        set_w(&c->ecx, n);
+        return 0;
+    }
     if (!b)
         return E_PARAM;
     switch (what) {
@@ -321,6 +343,11 @@ int __cdecl vr_netfunction(struct ioreq *p, struct client_regs *c, vu32 id)
         e = 0;
         break;
     case 0x5F3D: case 0x5F54: e = raw_transact(p, c); break;
+    case 0x5F40: {                      /* NetMessageBufferSend: DS:DX +0 to whom, +4 the text, +8 its length */
+        vu8 *d = p->data, *to = d ? far_lin(c, r32(d)) : 0, *text = d ? far_lin(c, r32(d + 4)) : 0;
+        e = to && text ? message_send((char *)to, text, r16(d + 8)) : E_PARAM;
+        break;
+    }
     case 0x5F41: e = services(c, 0); break;
     case 0x5F42: e = services(c, 1); break;
     case 0x5F44: {
@@ -376,6 +403,7 @@ int __cdecl vr_netfunction(struct ioreq *p, struct client_regs *c, vu32 id)
         dbg("VR fn "); dbgx(c->eax); dbgx(c->ebx); dbgx(c->ecx); dbg("\r\n");
         return 1;
     }
+    dbg("VR fn "); dbgx(ax); dbgx(c->ebx); dbgx(c->ecx); dbgx(e); dbg("\r\n");
     p->error = (vu16)e;
     return 0;
 }

@@ -165,7 +165,7 @@ void mail_stop(void)
     for (l = 0; l < NLANA; l++)
         if (beacons[l].on && beacons[l].kinds) {
             beacons[l].kinds = 0;
-            announce(l, &beacons[l], 0, beacons[l].master ? 15 : 1);
+            announce(l, &beacons[l], 0, 1);
             beacons[l].on = 0;
         }
     state_proc = 0;

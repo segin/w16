@@ -115,11 +115,17 @@ void nb_name16(char *d, const char *name, vu32 kind)
 /** @brief One of our names (NAME_*), 16 bytes to d. */
 void nb_name(vu32 which, char *d)
 {
-    static const vu8 kinds[] = { 0, 0, 0x1D, 0x1E };
-    if (which == NAME_BROWSE)
+    static const vu8 kinds[] = { 0, 0, 0x1D, 0x1E, 0, 3, 3 };
+    char user[21], pw[17];
+    if (which == NAME_USER) {
+        user[0] = 0;
+        net_user(0, user, pw);
+        zero(pw, sizeof pw);
+        nb_name16(d, user, 3);
+    } else if (which == NAME_BROWSE)
         copy(d, "\1\2__MSBROWSE__\2\1", 16);
     else
-        nb_name16(d, which == NAME_COMPUTER ? set.computer : set.workgroup, kinds[which]);
+        nb_name16(d, which == NAME_COMPUTER || which == NAME_MESSAGE ? set.computer : set.workgroup, kinds[which]);
 }
 
 vu8 nb_num(vu32 l, vu32 which) { return l < NLANA ? lanas[l].num[which] : 0; }
@@ -132,7 +138,9 @@ static void name_done(struct xncb *x)
         lanas[l].num[which] = x->n.num;
     if (which <= NAME_GROUP && !--pending)
         ifs_wakeup(&pending);
-    if (!x->n.ret)
+    if (!x->n.ret && which >= NAME_MESSAGE)
+        message_listen(l, which);
+    else if (!x->n.ret)
         mail_listen(l, which);
     if (lanas[l].fn[which])
         lanas[l].fn[which](l, which, x->n.ret);
@@ -144,7 +152,7 @@ void nb_add_name(vu32 l, vu32 which, void (*fn)(vu32 lana, vu32 which, vu32 ret)
     struct xncb *x = &lanas[l].x[which];
     zero(x, sizeof *x);
     lanas[l].fn[which] = fn;
-    x->n.cmd = which == NAME_COMPUTER || which == NAME_MASTER ? 0xB0 : 0xB6;
+    x->n.cmd = which == NAME_COMPUTER || which == NAME_MASTER || which >= NAME_MESSAGE ? 0xB0 : 0xB6;
     x->n.lana = (vu8)l;
     nb_name(which, x->n.name);
     x->fn = name_done;
@@ -189,6 +197,7 @@ int nb_start(void)
         if (lana_mask >> i & 1) {
             nb_add_name(i, NAME_COMPUTER, 0);
             nb_add_name(i, NAME_GROUP, 0);
+            nb_add_name(i, NAME_MESSAGE, 0);
         }
     dbg("VR lanas "); dbgx(lana_mask); dbg("\r\n");
     return lana_mask != 0;
@@ -282,6 +291,7 @@ void nb_drop(struct vc *vc, vu32 err)
     vc->hang.fn = hung_up;
     vc->hang.ctx = vc;
     hangup(&vc->hang, vc->lana, vc->lsn);
+    cache_lost(vc);
     vc_requests_end(vc, err);
 }
 
