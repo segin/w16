@@ -228,8 +228,9 @@ is newer. Neither mode needs anything of Microsoft's.
   MAIN.GRP                  Main (Command Prompt, Read Me, Control
                             Panel, File Manager, Registry Editor, PIF
                             Editor, VM Task Manager)
-  ACCESSOR.GRP              Accessories (Notepad, Cardfile, Calculator,
-                            Clock)
+  ACCESSOR.GRP              Accessories (Write, Paintbrush, Notepad,
+                            Cardfile, Calculator, Clock, Character Map,
+                            Sound Recorder)
   STARTUP.GRP               StartUp (empty)
 
 Main differs from Windows 3.1's on purpose: its prompt is called

@@ -3235,7 +3235,7 @@ $(GRPS:%=$(W16)/%.GRP): $(W16)/%: assets/progman/%
 GRP_ICONS := $(DOS)/PROGMAN.EXE $(DOS)/CONTROL.EXE $(DOS)/NOTEPAD.EXE $(DOS)/CARDFILE.EXE $(DOS)/CALC.EXE $(DOS)/CLOCK.EXE \
              $(DOS)/WRITE.EXE $(DOS)/WINFILE.EXE $(DOS)/REGEDIT.EXE $(DOS)/PIFEDIT.EXE $(DOS)/VMTASK.EXE \
              $(DOS)/CLIPBRD.EXE $(DOS)/KLONDIKE.EXE $(DOS)/REVERSI.EXE $(DOS)/CHARMAP.EXE \
-             $(DOS)/PRINTMAN.EXE
+             $(DOS)/PRINTMAN.EXE $(DOS)/PBRUSH.EXE $(DOS)/SOUNDREC.EXE
 groups: $(GRP_ICONS)
 	for g in $(GRPS); do python3 tools/mkgrp.py -d $(DOS) assets/progman/$$g.txt assets/progman/$$g.GRP || exit 1; done
 grpcheck: $(GRP_ICONS)

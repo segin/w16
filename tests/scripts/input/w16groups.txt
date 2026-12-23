@@ -44,6 +44,7 @@ key Return
 match 04-accessories 20 3
 shot 04-accessories
 key Right
+key Right
 sleep 0.5
 markcolor 0000aa
 key Return

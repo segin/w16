@@ -2,16 +2,18 @@
 # Layout as Windows 3.1 Setup's Accessories: minimized (show 2), its
 # normal window one cascade step (22 pixels) below and right of Main's,
 # its icon at 21,218. The items are w16's own applets, in the order
-# Setup lists them (Write, Notepad, Cardfile, Calculator, Clock, Character
-# Map), each with the icon of w16's build of that program.
+# Setup lists them (Write, Paintbrush, Notepad, Cardfile, Calculator, Clock,
+# Character Map, Sound Recorder), each with the icon of w16's build of that program.
 file ACCESSOR.GRP
 name Accessories
 show 2
 rect 22 22 438 224
 min  21 218
 item Write | WRITE.EXE | WRITE.EXE
+item Paintbrush | PBRUSH.EXE | PBRUSH.EXE
 item Notepad | NOTEPAD.EXE | NOTEPAD.EXE
 item Cardfile | CARDFILE.EXE | CARDFILE.EXE
 item Calculator | CALC.EXE | CALC.EXE
 item Clock | CLOCK.EXE | CLOCK.EXE
 item Character Map | CHARMAP.EXE | CHARMAP.EXE
+item Sound Recorder | SOUNDREC.EXE | SOUNDREC.EXE
