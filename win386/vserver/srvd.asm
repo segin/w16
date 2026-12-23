@@ -82,3 +82,12 @@ _p_tick:        dd tick_
         VXDCALLC _vnetsup_answer, 480h, 5, 3
 ; vnetsup_status(310h: started, the driver's version, 0 and its number and 12)
         VXDCALLC _vnetsup_status, 480h, 3, 3
+        VXDCALL _vnetsup_config, 480h, 1
+; VREDIR's announcer (ARCHITECTURE.md 12.27, "The browser")
+        VXDCALL _vredir_version, 481h, 0
+        VXDCALLC _vredir_versions, 481h, 1, 2
+        VXDCALLC _vredir_type, 481h, 2, 3
+        VXDCALLC _vredir_changed, 481h, 3, 1
+        VXDCALLC _vredir_announce, 481h, 4, 2
+        VXDCALLC _vredir_hooks, 481h, 5, 3
+        VXDCALLC _vredir_master, 481h, 6, 2

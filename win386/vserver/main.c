@@ -39,6 +39,7 @@ void __cdecl vmm_config_dir(struct vregs *r);
 void __cdecl vnetbios_submit(struct vregs *r);
 void __cdecl vnetbios_enum(struct vregs *r);
 void __cdecl ifs_net_time(struct vregs *r);
+void __cdecl vnetsup_config(struct vregs *r);
 vu32 __cdecl vnetsup_status(vu32 what, vu32 version, vu32 device);
 extern vu32 p_nb_post, p_wake_event, p_tick;
 
@@ -49,6 +50,7 @@ vu32 srv_vm = 0, sys_vm = 0, priority = 80, cpu_server = 0;
 vu32 xlin = 0, xseg = 0, xoff = 0;
 int audit_on = 0, audit_kb = 50;
 vu32 audit_events = 0;
+static vu32 autodisc = 60;              /* minutes; 0 never */
 static vu32 enabled = 0, tried = 0, quit = 0, sem = 0, waking = 0, debug = 0;
 static struct client_regs saved = { 1 };
 
@@ -201,6 +203,8 @@ void __cdecl nb_post(struct vregs *r)
 {
     struct ncb *n = (struct ncb *)r->ebx;
     int i;
+    if (browser_post(n))
+        return;
     for (i = 0; i < NSESS; i++) {
         if (n == &T->sess[i].n)
             T->sess[i].done = 1;
@@ -230,6 +234,9 @@ static void submit(struct ncb *n, vu32 *done)
         wake();
     }
 }
+
+void ncb_submit(struct ncb *n, vu32 *done) { submit(n, done); }
+vu32 lana_name(vu32 l) { return lanas[l].num; }
 
 static void listen_on(struct sess *s, int l)
 {
@@ -304,6 +311,8 @@ void session_gone(struct sess *s)
     for (i = 0; i < NTREE; i++)
         if (T->tree[i].s == s)
             smb_drop_tree(&T->tree[i]);
+    for (i = 0; i < s->nodd; i++)
+        audit(AU_DISCONN, s, s->odd[i], s->oddfull[i]);
     trans_free(s);
     if (s->big)
         _HeapFree((vu32)s->big, 0);
@@ -385,6 +394,7 @@ static void lana_work(int l)
             if (!a->n.ret || a->n.ret == 0x0D) {
                 a->named = 1;
                 a->num = a->n.num;
+                browser_up(l);
             } else
                 a->again = ticks() + 5000;
         } else if (!a->adding && (int)(ticks() - a->again) >= 0) {
@@ -575,6 +585,32 @@ void set_priority(void)
     vmm_set_slice(&r);
 }
 
+/** @brief Once a minute: sessions idle for [network] AutoDisconnect minutes
+ * end, those connected to nothing after one, those with a file open never. */
+static void end_idle(void)
+{
+    static vu32 last = 0;
+    vu32 t = now();
+    int i, k;
+    if (t - last < 60)
+        return;
+    last = t;
+    for (i = 0; i < NSESS; i++) {
+        struct sess *s = &T->sess[i];
+        int trees = 0, files = 0;
+        if (s->op != OP_RECV || s->closing)
+            continue;
+        for (k = 0; k < NTREE; k++)
+            trees += T->tree[k].s == s;
+        for (k = 0; k < NFILE; k++)
+            files += T->file[k].s == s;
+        if (!files && t - s->active >= 60 && (!trees || (autodisc && (t - s->active) / 60 >= autodisc))) {
+            dbg("SRV idle "); dbg(s->client); dbg("\r\n");
+            hangup(s);
+        }
+    }
+}
+
 /** @brief The V86 API: the server's DOS program calls it once and is back
  * when Windows ends. DS:DX the buffer for DOS calls. */
 void __cdecl srv_v86_api(struct vregs *r0)
@@ -635,6 +671,8 @@ void __cdecl srv_v86_api(struct vregs *r0)
                 T->sess[i].kill = 0;
                 hangup(&T->sess[i]);
             }
+        end_idle();
+        browser_work();
         audit_idle();
         zero(&r, sizeof r);
         vmm_exec_time(&r);
@@ -763,6 +801,11 @@ static int start(void)
     vnetbios_enum(&r);
     for (i = 0; i < NLANA; i++)
         lanas[i].used = (vu8)(r.eax >> i & 1);
+    zero(&r, sizeof r);
+    vnetsup_config(&r);
+    if (r.eax >= 0x80000000)            /* VNETSUP's settings: AutoDisconnect */
+        autodisc = r16((vu8 *)r.eax + 0x3C);
+    browser_init(r.eax >= 0x80000000 ? ((vu8 *)r.eax)[0x45] : 0);
     /* started: WFWNET.DRV looks for this record (VNETSUP's API) and only
      * then calls ours; without it no share and no server */
     vnetsup_status(0x310, 0x30A, (vu32)me);

@@ -68,9 +68,11 @@ class Smb:
             if t != 0x85:               # keep-alive
                 return t, d
 
+    seq = 0                             # the sequence number (connectionless transports)
+
     def send(self, cmd, words=b'', data=b'', flags=0, flags2=0, tid=None):
         self.mid += 1
-        h = b'\xffSMB' + struct.pack('<BIBH12xHHHH', cmd, 0, flags, flags2,
+        h = b'\xffSMB' + struct.pack('<BIBH8xHxxHHHH', cmd, 0, flags, flags2, self.seq,
                                      self.tid if tid is None else tid, self.pid, self.uid, self.mid)
         m = h + bytes([len(words) // 2]) + words + struct.pack('<H', len(data)) + data
         self.s.sendall(struct.pack('>BBH', 0, 0, len(m)) + m)
@@ -193,7 +195,7 @@ def sc_tree(new):
     c.call('tdis again', 0x71)
 
 
-def rap(c, what, params, data=b'', maxdata=4096, maxparm=64, hide=()):
+def rap(c, what, params, data=b'', maxdata=4096, maxparm=64, hide=(), aux='', auxhide=(2, 9)):
     """a \\PIPE\\LANMAN transaction (TRANSACTION, 25h), its reply decoded by
     the descriptors: status, the words that follow the converter, records"""
     name = b'\\PIPE\\LANMAN\0'
@@ -215,15 +217,18 @@ def rap(c, what, params, data=b'', maxdata=4096, maxparm=64, hide=()):
             break
     descs = params[2:].split(b'\0')
     pd, rd = descs[0].decode(), descs[1].decode()
+    if not rd or not rd.isalnum() or 'P' in pd:
+        rd = ''
     status, conv = struct.unpack_from('<Hh', par + bytes(8))
     n = [k for k in pd if k in 'eh']
     counts = struct.unpack_from('<%dH' % len(n), par + bytes(8), 4)
-    out = 'status %d %s' % (status, ' '.join('%s %d' % (k, v) for k, v in zip(n, counts) if not status))
+    out = 'status %d %s' % (status, ' '.join('%s %d' % (k, v) for k, v in zip(n, counts) if status in (0, 234)))
     recs = 1 if 'e' not in n else counts[0]
     p = 0
-    if status in (0, 234):
-        for i in range(recs):
-            f = []
+    left = [(rd, hide)] * recs if status in (0, 234) and rd else []
+    if left:
+        while left:
+            (rd, hide), f = left.pop(0), []
             for m in re.finditer(r'([BWDzN])(\d*)', rd):
                 k, cnt = m[1], int(m[2] or 1)
                 if k == 'B' and m.start() and rd[:3] == 'B13' and m.start() == 3:
@@ -241,10 +246,13 @@ def rap(c, what, params, data=b'', maxdata=4096, maxparm=64, hide=()):
                     for j in range(cnt):
                         f.append('%x' % int.from_bytes(dat[p:p + z], 'little'))
                         p += z
+            if 'N' in rd:               # records of the other kind follow
+                left[:0] = [(aux, auxhide)] * int(f[-1], 16)
             for j in [j for j in hide if j < len(f)]:
                 f[j] = '*'
             out += ' (%s)' % ', '.join(f)
-    print('%s: %s' % (what, out))
+    if what:
+        print('%s: %s' % (what, out))
     return r
 
 
@@ -262,6 +270,40 @@ def sc_rap(new):
     rap(c, 'NetRemoteTOD', P('<H', 91) + b'rL\0DDBBBBWWBBWB\0' + P('<H', 21), hide=(0, 1, 2, 3, 4, 5))
     rap(c, 'DosPrintQEnum 0', P('<H', 69) + b'WrLeh\0B13\0' + P('<HH', 0, 4096))
     rap(c, 'unknown API 999', P('<H', 999) + b'WrLh\0B16\0' + P('<HH', 0, 4096))
+
+
+def servers(c, what, level=1, kind=0xFFFFFFFF, domain=None, size=4096):
+    """NetServerEnum2"""
+    rap(c, 'NetServerEnum2 %d, %s' % (level, what), P('<H', 104) + (b'WrLehDz' if domain is not None else b'WrLehDO')
+        + b'\0' + (b'B16BBDz' if level else b'B16') + b'\0' + P('<HHI', level, size, kind)
+        + (domain.encode() + b'\0' if domain is not None else b''))
+
+
+def sc_servers(new):
+    """the browser's lists (NetServerEnum2): servers, workgroups, by kind,
+    and what is refused"""
+    c = new()
+    negotiate(c)
+    tcon(c, r'\\SRV\IPC$', dev='IPC')
+    c.quiet = True
+    for t in range(40):                 # (elected after a minute and a half)
+        r = rap(c, None, P('<H', 104) + b'WrLeh\0B16\0' + P('<HHI', 0, 0, 0xFFFFFFFF))
+        if struct.unpack_from('<H', r.raw, struct.unpack_from('<H', r.words, 8)[0])[0] != 50:
+            break
+        time.sleep(5)
+    c.quiet = False
+    servers(c, 'all')
+    servers(c, 'names', 0)
+    servers(c, 'workgroups', 1, 0x80000000)
+    servers(c, 'servers', 1, 2)
+    servers(c, 'print servers', 1, 0x200)
+    servers(c, 'masters', 1, 0x40000)
+    servers(c, 'our workgroup', 1, 0xFFFFFFFF, 'WORKGROUP')
+    servers(c, 'another workgroup', 1, 0xFFFFFFFF, 'NOSUCH')
+    servers(c, 'workgroups and more', 1, 0x80000002)
+    servers(c, 'level 2', 2)
+    servers(c, 'little room', 1, 0xFFFFFFFF, None, 30)
+    servers(c, 'no room', 1, 0xFFFFFFFF, None, 0)
 
 
 def sc_hold(new):
@@ -298,6 +340,16 @@ def sc_password(new):
     c.call('tconx, a wrong answer', 0x75, w, b'\x5a' * 24 + b'\\\\SRV\\PROBE2\0A:\0')
 
 
+JOB = 'WB21BB16B10zWWzDDz'
+
+
+def queue(c, what, level, hide=(), auxhide=(2, 9)):
+    """DosPrintQEnum"""
+    d = ('B13', 'B13BWWWzzzzzWW', 'B13BWWWzzzzzWN')[level]
+    rap(c, what, P('<H', 69) + b'WrLeh\0' + d.encode() + b'\0' + P('<HH', level, 4096)
+        + (JOB.encode() + b'\0' if level == 2 else b''), hide=hide, aux=JOB, auxhide=auxhide)
+
+
 def sc_print(new):
     """a job for the shared printer PROBELPT (ADM6.txt), the queue asked for"""
     for t in range(30):
@@ -316,10 +368,10 @@ def sc_print(new):
     q = Smb(*c.where)
     negotiate(q)
     tcon(q, r'\\SRV\IPC$', dev='IPC')
-    for lv, d in ((0, b'B13'), (1, b'B13BWWWzzzzzWW'), (2, b'B13BWWWzzzzzWN\0WB21BB16B10zWWzDDz')):
-        rap(q, 'DosPrintQEnum %d' % lv, P('<H', 69) + b'WrLeh\0' + d + b'\0' + P('<HH', lv, 4096))
+    for lv in range(3):
+        queue(q, 'DosPrintQEnum %d' % lv, lv)
     time.sleep(8)
-    rap(q, 'DosPrintQEnum 2 later', P('<H', 69) + b'WrLeh\0' + d + b'\0' + P('<HH', 2, 4096))
+    queue(q, 'DosPrintQEnum 2 later', 2)
 
 
 P = struct.pack
@@ -821,16 +873,15 @@ def sc_spool(new):
     negotiate(q)
     tcon(q, r'\\SRV\IPC$', dev='IPC')
 
-    def queue(what):
-        for lv, d in ((0, b'B13'), (1, b'B13BWWWzzzzzWW'), (2, b'B13BWWWzzzzzWN\0WB21BB16B10zWWzDDz')):
-            rap(q, 'DosPrintQEnum %d, %s' % (lv, what), P('<H', 69) + b'WrLeh\0' + d + b'\0' + P('<HH', lv, 4096),
-                hide=range(1, 12) if lv else ())    # (Microsoft's are empty without Print Manager)
-    queue('open')
+    def queues(what):
+        for lv in range(3):             # (Microsoft's are empty without Print Manager, its jobs nameless)
+            queue(q, 'DosPrintQEnum %d, %s' % (lv, what), lv, range(1, 12) if lv else (), (0, 2, 9, 11))
+    queues('open')
     text = b'%!PS\n% a print job\nshowpage\n'
     c.call('write print', 0xC1, f, b'\x01' + P('<H', len(text)) + text)
     c.call('print job number', 0x27, f + P('<13H', 0x53, 0x60, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0, 0), md=((0, 3),))
     c.call('close print', 0xC2, f)
-    queue('closed')
+    queues('closed')
     f = openf(c, 'JOB2', 0x41)
     write(c, f, 0, text)
     close(c, f)
@@ -838,6 +889,247 @@ def sc_spool(new):
     # (Microsoft's lists the Windows directory here; w16's does not)
     c.call('get print queue', 0xC3, P('<HH', 5, 0))
     q.s.close()
+
+
+def sc_jobs(new):
+    """jobs Print Manager holds (its queue is paused: ADM9.txt): listed,
+    held, let go on, renamed, moved, deleted, by their owner and by another"""
+    c = share(new, 'PROBELPT', dev='LPT1:')
+    c.call('session setup', 0x73, P('<BBHHHHIHI', 0xFF, 0, 0, 2920, 2, 1, 0, 0, 0), b'OWNER\0')
+    time.sleep(20)                      # (the queue is paused by then)
+    for i in range(3):
+        f = fid(c.call('open print', 0xC0, P('<HH', 0, 1), path('JOB %d' % (i + 1)), mw=(0,)))
+        text = b'%!PS\nshowpage\n' * (i + 1)
+        c.call('write print', 0xC1, f, b'\x01' + P('<H', len(text)) + text)
+        c.call('print job number', 0x27, f + P('<13H', 0x53, 0x60, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0, 0), md=((0, 1),))
+        c.call('close print', 0xC2, f)
+        time.sleep(2)
+    q = Smb(*c.where, client='OTHER')
+    negotiate(q)
+    q.call('session setup', 0x73, P('<BBHHHHIHI', 0xFF, 0, 0, 2920, 2, 1, 0, 0, 0), b'SOMEONE\0')
+    lpt = c.tid
+    tcon(c, r'\\SRV\IPC$', dev='IPC')
+    tcon(q, r'\\SRV\IPC$', dev='IPC')
+    ipc = c.tid
+
+    def show(what):
+        time.sleep(3)
+        queue(c, 'queue, ' + what, 2)
+
+    def op(s, what, api, job):
+        rap(s, '%s %d' % (what, job), P('<H', api) + b'W\0\0' + P('<H', job))
+
+    def setinfo(s, what, job, parm, data, level=1):
+        rap(s, 'set %s of %d' % (what, job), P('<H', 147) + b'WWsTP\0'
+            + (b'WWzWWDDzz' if level == 3 else JOB.encode()) + b'\0'
+            + P('<HHHH', job, level, parm, len(data)), data)
+    show('three jobs')
+    one, two, three = 0x8000, 0x8001, 0x8002    # (Print Manager's own numbers)
+    op(q, "hold another's", 82, two)
+    op(c, 'hold', 82, two)
+    op(c, 'hold', 82, 99)
+    show('2 held')
+    op(c, 'go on', 83, two)
+    show('2 going on')
+    setinfo(c, 'comment', two, 11, b'NEW NAME\0')
+    show('2 renamed')
+    setinfo(c, 'place', three, 6, P('<H', 1))
+    show('3 first')
+    setinfo(c, 'place', three, 6, P('<H', 3))
+    show('3 last')
+    setinfo(c, 'place 2', one, 6, P('<H', 2))
+    setinfo(c, 'place 3', one, 6, P('<H', 3))
+    show('1 moved down')
+    for at in (0, 1, 2, 3, 4, 9):
+        setinfo(c, 'place %d' % at, two, 6, P('<H', at))
+    setinfo(q, "another's place", one, 6, P('<H', 3))
+    show('2 moved')
+    c.tid = lpt
+    f = fid(c.call('open print', 0xC0, P('<HH', 0, 1), path('JOB 4'), mw=(0,)))
+    r = c.call('print job number', 0x27, f + P('<13H', 0x53, 0x60, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0, 0), md=((0, 2),))
+    four = struct.unpack_from('<H', r.data, 1)[0]
+    lpt, c.tid = c.tid, ipc
+    setinfo(q, "another's comment", four, 11, b'X\0')
+    setinfo(c, 'comment', four, 11, b'NEW NAME\0')
+    setinfo(c, 'place', four, 6, P('<H', 1))
+    op(c, 'hold', 82, four)
+    show('4 being written')
+    op(c, 'go on', 83, four)
+    op(q, "delete another's", 81, four)
+    c.tid = lpt
+    c.call('write print', 0xC1, f, b'\x01' + P('<H', 4) + b'%!PS')
+    c.call('close print', 0xC2, f)
+    c.tid = ipc
+    show('4 there')
+    op(c, 'delete', 81, 0x8003)
+    setinfo(q, "another's comment", one, 11, b'X\0')
+    setinfo(c, 'nothing known', one, 3, P('<H', 1))
+    setinfo(c, 'comment, level 3', one, 11, b'LEVEL 3\0', 3)
+    setinfo(c, 'comment, level 0', one, 11, b'X\0', 0)
+    setinfo(c, 'comment', 99, 11, b'X\0')
+    op(q, "delete another's", 81, one)
+    op(c, 'delete', 81, one)
+    show('1 deleted')
+    op(c, 'delete', 81, two)
+    op(c, 'delete', 81, three)
+    op(c, 'delete', 81, three)
+    show('all deleted')
+    q.s.close()
+
+
+def sc_wmpx(new):
+    """WRITE MULTIPLEXED (1Eh) and its SECONDARY (1Fh)"""
+    c = share(new)
+    f = create(c, r'\MPX.BIN')
+
+    def first(what, tot, off, mode, data, mask=0, wait=True):
+        w = f + P('<HHIIHIHH', tot, 0, off, 0, mode, mask, len(data), 32 + 1 + 24 + 2 + 1)
+        c.send(0x1E, w, b'\0' + data)
+        return more(what) if wait else None
+
+    def more(what, secs=4):
+        c.s.settimeout(secs)
+        got = None
+        while True:
+            try:
+                got = c.recv()
+                got.want = c.tid
+                print('%s: %s' % (what, got))
+            except socket.timeout:
+                break
+            secs = 1
+            c.s.settimeout(1)
+        if got is None:
+            print('%s: no reply' % what)
+        c.s.settimeout(15)
+        return got
+
+    def second(what, tot, off, data, wait=False):
+        w = f + P('<HIIHH', tot, off, 0, len(data), 32 + 1 + 16 + 2 + 1)
+        mid = c.mid
+        c.mid -= 1                      # (the same multiplex number)
+        c.send(0x1F, w, b'\0' + data)
+        c.mid = mid
+        if wait:
+            more(what)
+
+    first('all in one', 6, 0, 0, b'ABCDEF')
+    read(c, f, 0, 8, md=((9, 11),))
+    first('all in one, written through', 6, 10, 1, b'abcdef')
+    first('two parts, the first', 10, 20, 1, b'01234')
+    second('two parts, the second', 10, 25, b'56789', True)
+    first('two parts not written through', 10, 30, 0, b'klmno')
+    second('the second', 10, 35, b'pqrst', True)
+    read(c, f, 0, 40, md=((9, 13), (19, 23)))   # (what was not written: anything)
+    first('parts in another order, the first', 9, 40, 1, b'XXX')
+    second('', 9, 46, b'ZZZ')
+    second('the middle last', 9, 43, b'YYY', True)
+    read(c, f, 40, 9)
+    first('nothing', 0, 0, 1, b'')
+    first('too much', 3, 60, 1, b'much')
+    g, f = f, b'\xee\xee'
+    first('a bad file', 4, 0, 1, b'none')
+    second('a bad file, the second', 4, 0, b'none', True)
+    f = g
+    second('a second without a first', 4, 90, b'none', True)
+    c.call('getatrE', 0x23, f, mw=(0, 1, 2, 3, 4, 5))
+    close(c, f)
+    f = openf(c, r'\MPX.BIN', 0x40)
+    first('opened to read', 4, 0, 1, b'none')
+    first('opened to read, not written through', 4, 0, 0, b'none')
+    # (Microsoft's reads something else than the file's data then)
+    read(c, f, 0, 4, md=((3, 7),))
+    close(c, f)
+    f = openf(c, r'\MPX.BIN', 0x42)
+    c.seq = 1
+    first('sequenced', 4, 100, 0x80, b'seq1', 1)
+    c.seq = 0
+    first('sequenced, more to come', 12, 104, 0x80, b'seq2', 1)
+    c.mid -= 1
+    first('sequenced, more to come', 12, 112, 0x80, b'seq4', 4)
+    c.mid -= 1
+    c.seq = 2
+    first('sequenced, the last', 12, 108, 0x80, b'seq3', 2)
+    c.seq = 0
+    read(c, f, 100, 16)
+    close(c, f)
+    unlink(c, r'\MPX.BIN')
+
+
+def sc_events(new):
+    """what the event log (AUDIT.LOG, auditread.py) says of connections that
+    come about and that do not: each by a client of its own name"""
+    share(new)
+    n = [0]
+
+    def one(what, *conns, name=None, wait=True):
+        n[0] += 1
+        c = Smb(*new.where, client=name or 'EV%02d' % n[0])
+        c.quiet = True
+        negotiate(c)
+        c.call('', 0x73, P('<BBHHHHIHI', 0xFF, 0, 0, 2920, 2, 1, 0, 0, 0), b'U%d\0' % n[0])
+        c.quiet = False
+        print('- client EV%02d: %s' % (n[0], what))
+        for share_, pw, dev in conns:
+            if share_ is None:
+                c.call('tdis', 0x71)
+            else:
+                tcon(c, '\\\\SRV\\' + share_, pw, dev=dev)
+        c.s.close()
+        time.sleep(1)
+    one('right', ('SMBRO', b'', 'A:'))
+    one('right, ended', ('SMBRO', b'', 'A:'), (None, 0, 0))
+    one('twice the same', ('SMBRO', b'', 'A:'), ('SMBRO', b'', 'A:'))
+    one('a wrong device', ('SMBRO', b'', 'LPT1:'))
+    one('three wrong devices', ('SMBRO', b'', 'LPT1:'), ('SMBRO', b'', 'IPC'), ('SMBRO', b'', 'COMM'))
+    one('a wrong device, then right', ('SMBRO', b'', 'LPT1:'), ('SMBRO', b'', 'A:'))
+    one('right, then a wrong device', ('SMBRO', b'', 'A:'), ('SMBRO', b'', 'LPT1:'))
+    one('a wrong device, two passwords', ('SMBPW', b'ROPW', 'IPC'))
+    for pw in (b'', b' ', b'ropw', b'ROPW ', b'BAD', b'FULLPW7890', b'123456789', b'1234567890'):
+        one('password "%s"' % pw.decode(), ('SMBPW', pw, 'A:'))
+    one('a wrong password and device', ('SMBPW', b'BAD', 'IPC'))
+    one('no such share', ('NOSUCH', b'', 'A:'))
+    one('IPC$', ('IPC$', b'', 'IPC'))
+
+
+def sc_idle(new):
+    """how long the server keeps sessions nobody uses ([network]'s
+    AutoDisconnect): one with nothing, one connected, one with a file open"""
+    c = share(new)
+    t0 = time.time()
+    f = openf(c, r'\READY.TXT', 0x40)
+    a = Smb(*c.where, client='IDLEA')
+    b = Smb(*c.where, client='IDLEB')
+    d = Smb(*c.where, client='IDLED')
+    e = Smb(*c.where, client='IDLEE')
+    for x in (b, d, e):
+        negotiate(x)
+    for x in (d, e):
+        tcon(x, r'\\SRV\SMBT', dev='A:')
+    socks = {'only a session': a, 'negotiated': b, 'connected': d, 'a file open': c, 'an echo every 20 s': e}
+    last = 0
+    while socks and time.time() - t0 < 330:
+        time.sleep(1)
+        if time.time() - last > 20:
+            last = time.time()
+            if 'an echo every 20 s' in socks:
+                e.send(0x10, b'', path('\\'))
+        for k, x in list(socks.items()):
+            x.s.setblocking(False)
+            try:
+                if x.s.recv(1000) == b'':
+                    raise ConnectionError
+            except BlockingIOError:
+                pass
+            except OSError:
+                print('%s: ended by the server after %d s' % (k, time.time() - t0))
+                del socks[k]
+            else:
+                continue
+            finally:
+                x.s.setblocking(True)
+    for k in socks:
+        print('%s: kept %d s' % (k, time.time() - t0))
 
 
 def sc_admin(new):
@@ -893,6 +1185,7 @@ def main():
                 o.s.close()
             open_[:] = [Smb(host, port, server)]
             return open_[0]
+        new.where = host, port, server
         try:
             SCENARIOS[n](new)
         except (OSError, EOFError) as e:

@@ -76,8 +76,8 @@ static void f_word(vu32 v) { w16(B + at, v); at += 2; }
 static void f_long(vu32 v) { w32(B + at, v); at += 4; }
 static void f_str(const char *s)
 {
-    vu32 n = len(s) + 1;
-    if (str + n > size) {
+    vu32 n = s ? len(s) + 1 : 0;
+    if (!s || str + n > size) {         /* (none) */
         f_long(0);
         return;
     }
@@ -122,6 +122,8 @@ static vu32 share_enum(struct xact *x, vu32 level)
     begin(x, need > room ? 0 : need);
     if (need > room) {
         str = 0;
+        for (i = 0; i < NSHARE; i++)    /* (one with two passwords counts as two here) */
+            all += T->share[i].used == 1 && T->share[i].has_full && T->share[i].has_ro;
         answer(x, 234, 0, all, 2);
         return 0;
     }
@@ -133,6 +135,41 @@ static vu32 share_enum(struct xact *x, vu32 level)
         n++;
     }
     answer(x, 0, n, all, 2);
+    return 0;
+}
+
+/** @brief NetServerEnum2: the browser's list of the network the client is
+ * on. */
+static vu32 server_enum(struct sess *s, struct xact *x, vu32 level, vu32 type, const char *domain)
+{
+    vu32 n = 0, all = 0, used = 0, version, kind, rec = level ? 26 : 16;
+    const char *name, *text;
+    int at_ = 0;
+    if (level > 1)
+        return 124;
+    if ((type & 0x80000000) && type != 0xFFFFFFFF && type != 0x80000000)
+        return 1;
+    if (!browser_has(s->lana))
+        return 50;
+    if (domain && domain[0] && !same(domain, workgroup))
+        return 2320;                    /* no such domain here */
+    while (browser_next(s->lana, type, &at_, &name, &version, &kind, &text)) {
+        used += rec + (level ? len(text) + 1 : 0);
+        if (n == all++ && used <= x->room)
+            n++;                        /* (as many as fit, comments and all) */
+    }
+    begin(x, n * rec);
+    for (at_ = 0, used = n; used--; ) {
+        browser_next(s->lana, type, &at_, &name, &version, &kind, &text);
+        f_name(name, 16);
+        if (level) {
+            f_byte(version);
+            f_byte(version >> 8);
+            f_long(kind);
+            f_str(text);
+        }
+    }
+    answer(x, n < all ? 234 : 0, n, all, 2);
     return 0;
 }
 
@@ -221,7 +258,7 @@ static void job_rec(vu32 id, const char *user, const char *client, vu32 pos, vu3
     f_byte(0);
     f_name(client, 16);
     f_name("", 10);
-    f_str("");
+    f_str(0);
     f_word(pos);
     f_word(status);
     f_str(text);
@@ -253,14 +290,14 @@ static void queue(const struct share *s, vu32 level)
         return;
     for (i = 0; i < n; i++) {
         const vu8 *e = q + 12 + 28 * i;
-        k = r16(e + 4);
-        job_rec(r16(e), qstr(q, r16(e + 2)), "", k, r16(e + 6), qstr(q, r16(e + 0x18)), r32(e + 8),
+        k = r16(e + 4) + 1;
+        job_rec(r16(e), qstr(q, r16(e + 2)), "", k - 1, r16(e + 6), qstr(q, r16(e + 0x18)), r32(e + 8),
                 r32(e + 12), qstr(q, r16(e + 0x14)));
     }
     for (i = 0; i < NJOB; i++) {
         const struct job *j = &jobs[i];
         if (j->used && j->sh == s)
-            job_rec(j->id, j->user[0] ? j->user : j->client, j->client, ++k, j->used == 1 ? 0x10 : 0, "",
+            job_rec(j->id, j->user[0] ? j->user : j->client, "", k++, j->used == 1 ? 2 : 0, 0,
                     j->when, j->size, j->name);
     }
 }
@@ -312,8 +349,10 @@ static int owner(const struct sess *s, const char *user)
     return (!*me || *me == ' ') && (!*user || *user == ' ');
 }
 
-/** @brief Holds, lets go on or deletes one of the client's own jobs. */
-static vu32 job_op(struct sess *s, vu32 id, vu32 op)
+/** @brief Holds (2), lets go on (3), deletes (4) or moves (5, to place arg)
+ * one of the client's own jobs. Those Print Manager has not got yet can
+ * only be deleted; nobody's job is moved up. */
+static vu32 job_op(struct sess *s, vu32 id, vu32 op, vu32 arg)
 {
     vu32 i, k;
     for (i = 0; i < NJOB; i++) {
@@ -322,17 +361,42 @@ static vu32 job_op(struct sess *s, vu32 id, vu32 op)
             continue;
         if (!owner(s, j->user[0] ? j->user : j->client))
             return 5;
-        if (op == 4)
-            spool_drop(j);
+        if (op != 4)
+            return 0x867;
+        spool_drop(j);
         return 0;
     }
     for (i = 0; i < NSHARE; i++) {
         const vu8 *q = T->share[i].used == 1 ? spool_queue(&T->share[i]) : 0;
         for (k = 0; q && k < r16(q + 8) && k < 200; k++)
-            if (r16(q + 12 + 28 * k) == id)
-                return owner(s, qstr(q, r16(q + 12 + 28 * k + 2))) ? spool_op(id, op) : 5;
+            if (r16(q + 12 + 28 * k) == id) {
+                if (!owner(s, qstr(q, r16(q + 12 + 28 * k + 2))) || (op == 5 && arg < r16(q + 12 + 28 * k + 4)))
+                    return 5;
+                return spool_op(id, op, arg);
+            }
     }
     return 0x867;                       /* no such job */
+}
+
+/** @brief DosPrintJobSetInfo: a job's comment (parameter 11; one Print
+ * Manager has not got yet) or its place (6; one it has, 1 the first). */
+static vu32 job_set(struct sess *s, vu32 id, vu32 parm, const vu8 *d, vu32 n)
+{
+    int i;
+    if (parm == 6 && n >= 2)
+        return job_op(s, id, 5, r16(d) - 1 & 0xFFFF);
+    if (parm != 11 || !n)
+        return 87;
+    for (i = 0; i < NJOB; i++) {
+        struct job *j = &jobs[i];
+        if (!j->used || j->id != id)
+            continue;
+        if (!owner(s, j->user[0] ? j->user : j->client))
+            return 5;
+        copys(j->name, (const char *)d, 49);
+        return 0;
+    }
+    return 0x867;
 }
 
 /* ---- the calls ---- */
@@ -384,11 +448,23 @@ static vu32 dispatch(struct sess *s, struct xact *x)
     case 69: return print_queues(x, level, 0);
     case 70: return print_queues(x, level, name ? name : "");
     case 81: case 82: case 83:          /* delete, hold, go on */
-        level = job_op(s, level, api == 81 ? 4 : api - 80);
+        level = job_op(s, level, api == 81 ? 4 : api - 80, 0);
+        if (!level)
+            answer(x, 0, 0, 0, 0);
+        return level;
+    case 147:                           /* the job, a level, what, its length */
+        if (p + 8 > end)
+            return 87;
+        x->data[x->nd < XDATA ? x->nd : XDATA - 1] = 0;
+        level = job_set(s, level, r16(p + 4), x->data, x->nd);
         if (!level)
             answer(x, 0, 0, 0, 0);
         return level;
     case 91: return time_of_day(x);
+    case 104:                           /* level, length, kinds, a workgroup */
+        if (p + 8 > end)
+            return 87;
+        return server_enum(s, x, level, r32(p + 4), p + 8 < end ? (const char *)p + 8 : 0);
     }
     return 50;
 }

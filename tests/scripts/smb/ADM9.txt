@@ -1,0 +1,28 @@
+; ADM9: Print Manager shares a printer (w16's PSCRIPT.DRV on LPT1) as
+; PROBELPT and holds its queue; smbprobe.py jobs sends jobs, holds, renames,
+; moves and deletes them
+run PRINTMAN.EXE
+wait 4000
+dumpmenu
+cmd 9
+wait 2000
+alt s
+type PROBELPT
+key 0D
+wait 3000
+alt p
+wait 500
+snap C:\J0.BMP
+key 1B
+key 1B
+cmd 2
+wait 2000
+snap C:\J1.BMP
+wait 24000
+snap C:\J2.BMP
+wait 8000
+snap C:\J3.BMP
+wait 12000
+snap C:\J4.BMP
+wait 60000
+snap C:\J5.BMP

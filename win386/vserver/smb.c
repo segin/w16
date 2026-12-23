@@ -299,7 +299,7 @@ void smb_close_file(struct file *f, vu32 time)
     d.bx = f->h;
     sdos(f->s, f->pid, &d);
     if (j)
-        audit(AU_JOB, f->s, j->sh->name, 1);
+        audit(AU_JOB, f->s, j->sh, 1);
     f->s = 0;
     f->job = 0;
     if (j)
@@ -362,8 +362,13 @@ vu32 file_write(struct file *f, vu32 off, const vu8 *data, vu32 n, vu32 *done)
  * at least this client's. */
 static vu32 file_arg(vu32 i, struct file **f)
 {
+    vu32 e;
     *f = find_file(W(i));
-    return *f ? 0 : E_BADFID;
+    if (!*f)
+        return E_BADFID;
+    e = (*f)->late;                     /* an earlier write's error, told now */
+    (*f)->late = 0;
+    return e;
 }
 
 /** @brief Opens P1. @param mode the client's: access and share mode, FFh as
@@ -1030,6 +1035,8 @@ static int raw_written(struct sess *s)
         send_reply(s, 37);
         return 0;
     }
+    if (e)
+        s->mf->late = e;
     _HeapFree((vu32)s->big, 0);
     s->big = 0;
     return 0;                           /* (still OP_RECV: the next request) */
@@ -1063,6 +1070,113 @@ static vu32 c_writeraw(void)
         word(0, done);
     }
     return 0;
+}
+
+/** @brief The end of a WRITE MULTIPLEXED: WRITE COMPLETE with the count. */
+static int mpx_complete(struct sess *s)
+{
+    struct file *f = s->mf;
+    vu32 e = 0, n = 0;
+    s->more = 0;
+    if (f && f->s == s) {
+        n = f->mpxdone;
+        e = f->late;
+        f->late = 0;
+        f->mpx = 0;
+    }
+    head(s, 0x20, e);
+    s->tx[32] = 1;
+    w16(s->tx + 33, n);
+    w16(s->tx + 35, 0);
+    send_reply(s, 37);
+    return 1;
+}
+
+/** @brief One part's data written, its error kept for the end. */
+static void mpx_data(struct file *f, vu32 off, const vu8 *p, vu32 n)
+{
+    vu32 e = 0, done = 0;
+    if (n && (e = file_write(f, off, p, n, &done)) == 0 && done < n)
+        e = ERR(ERRDOS, 112);
+    if (e)
+        f->late = e;
+    f->mpxdone += n;
+}
+
+/**
+ * @brief WRITE MULTIPLEXED: the first part answered at once, the others (1Fh)
+ * not; with bit 0 of the mode WRITE COMPLETE when all have come. Bit 7, for
+ * transports without connections: every part is a 1Eh with a bit of its own,
+ * and the one with a sequence number is answered with all bits come.
+ */
+static vu32 c_writempx(void)
+{
+    struct file *f;
+    vu32 e = file_arg(0, &f), n = W(10), at = W(11), mode = W(7);
+    const vu8 *p = C.h + at;
+    if (e)
+        return e;
+    if (n && (p < C.d || (vu32)(p - C.d) > C.dn || n > C.dn - (vu32)(p - C.d)))
+        return E_ERROR;
+    if ((f->mode & 7) == 0) {
+        C.s->rx[4] = 0x20;              /* (refused as WRITE COMPLETE) */
+        return E_NOACCESS;
+    }
+    if (mode & 0x80) {
+        if (!f->mpx)
+            f->mpxmask = f->mpxdone = 0;
+        f->mpx = 1;
+        mpx_data(f, D(3), p, n);
+        f->mpxmask |= D(8);
+        if (!r16(C.h + 20))
+            return NOREPLY;
+        f->mpx = 0;
+        e = f->late;
+        f->late = 0;
+        if (e)
+            return e;
+        words(2);
+        dword(0, f->mpxmask);
+        return 0;
+    }
+    f->mpx = mode & 1 ? 2 : 1;
+    f->mpxtotal = W(1);
+    f->mpxdone = 0;
+    mpx_data(f, D(3), p, n);
+    if (f->late) {
+        e = f->late;
+        f->late = 0;
+        f->mpx = 0;
+        C.s->rx[4] = 0x20;
+        return e;
+    }
+    words(1);
+    word(0, 0xFFFF);
+    if (f->mpxdone >= f->mpxtotal) {
+        if (f->mpx == 2) {
+            C.s->mf = f;
+            C.s->more = mpx_complete;
+        } else
+            f->mpx = 0;
+    }
+    return 0;
+}
+static vu32 c_writempx2(void)
+{
+    struct file *f = find_file(W(0));
+    vu32 n = W(6), at = W(7);
+    const vu8 *p = C.h + at;
+    if (!f || !f->mpx || (n && (p < C.d || (vu32)(p - C.d) > C.dn || n > C.dn - (vu32)(p - C.d))))
+        return NOREPLY;
+    mpx_data(f, D(2), p, n);
+    if (f->mpxdone >= f->mpxtotal) {
+        if (f->mpx == 2) {
+            C.s->mf = f;
+            mpx_complete(C.s);
+        } else
+            f->mpx = 0;
+    }
+    return NOREPLY;
 }
 
 /** @brief READ MULTIPLEXED: replies of the client's size, one after the
@@ -1307,8 +1421,6 @@ static vu32 connect(const char *path, const char *dev, const vu8 *pw, vu32 n, st
             name = path + 1;
     if (!(sh = share_find(name)))
         return E_INVNET;
-    if (!same_case(dev, "?????") && !same_case(dev, devs[sh->type]))
-        return E_INVDEV;
     if (sh->has_full && sh->has_ro && n && pw[0] == ' ' && (n == 1 || !pw[1]))
         return ERR(ERRSRV, 2118);       /* asked: which kind of share? */
     if (sh->has_full && password_ok(sh->full, pw, n))
@@ -1316,8 +1428,21 @@ static vu32 connect(const char *path, const char *dev, const vu8 *pw, vu32 n, st
     else if (sh->has_ro && password_ok(sh->ro, pw, n))
         full = 0;
     else {
-        audit(AU_BADPW, C.s, sh->name, 0);
+        if (!n || !pw[0])               /* (none given: not in the log) */
+            return E_BADPW;
+        audit(AU_BADPW, C.s, sh, 0);
         return E_BADPW;
+    }
+    if (!same_case(dev, "?????") && !same_case(dev, devs[sh->type])) {
+        /* logged as a connection all the same, as 3.11's log has it, and
+           as one ended with the session */
+        audit(AU_CONNECT, C.s, sh, full);
+        if (C.s->nodd < 8) {
+            C.s->odd[C.s->nodd] = sh;
+            C.s->oddfull[C.s->nodd++] = (vu8)full;
+        }
+        C.s->tries = 1;
+        return E_INVDEV;
     }
     for (i = 0; i < NTREE; i++)
         if (!T->tree[i].s) {
@@ -1330,7 +1455,8 @@ static vu32 connect(const char *path, const char *dev, const vu8 *pw, vu32 n, st
             x->since = now();
             sh->users++;
             *t = x;
-            audit(AU_CONNECT, C.s, sh->name, full);
+            C.s->tries = 1;
+            audit(AU_CONNECT, C.s, sh, full);
             return 0;
         }
     return ERR(ERRSRV, 2239);           /* too many connections */
@@ -1343,7 +1469,7 @@ void smb_drop_tree(struct tree *t)
     for (i = 0; i < NFILE; i++)
         if (T->file[i].s && T->file[i].t == t)
             smb_close_file(&T->file[i], 0);
-    audit(AU_DISCONN, t->s, t->sh->name, t->full);
+    audit(AU_DISCONN, t->s, t->sh, t->full);
     if (!--t->sh->users && t->sh->used == 2)
         t->sh->used = 0;
     t->s = 0;
@@ -1360,6 +1486,8 @@ static vu32 c_tcon(void)
     n = (vu32)(C.d + pos - 1 - pw);
     if (!(dev = string(&pos, 1)))
         return E_ERROR;
+    if (!C.s->tries)                    /* (the first one says who it is: the computer) */
+        C.s->user[0] = 0;
     if ((e = connect(path, dev, pw, n, &t)) != 0)
         return e;
     words(2);
@@ -1419,6 +1547,7 @@ static const struct { vu8 cmd, words; vu32 (*f)(void); } commands[] = {
     { 0x0C, 5, c_lock }, { 0x0D, 5, c_lock }, { 0x0F, 3, c_create }, { 0x10, 0, c_chkpth },
     { 0x11, 0, c_exit }, { 0x12, 4, c_seek }, { 0x13, 5, c_read }, { 0x14, 5, c_write },
     { 0x1A, 4, c_readraw }, { 0x1B, 4, c_readmpx }, { 0x1D, 12, c_writeraw },
+    { 0x1E, 12, c_writempx }, { 0x1F, 8, c_writempx2 },
     { 0x22, 7, c_setatre }, { 0x23, 1, c_getatre }, { 0x24, 8, c_lockx },
     { 0x25, 14, c_trans }, { 0x26, 8, c_trans }, { 0x27, 3, c_ioctl }, { 0x2B, 1, c_echo },
     { 0x2C, 6, c_writeclose }, { 0x2D, 15, c_openx }, { 0x2E, 10, c_readx }, { 0x2F, 12, c_writex },

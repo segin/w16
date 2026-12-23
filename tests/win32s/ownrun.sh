@@ -126,6 +126,9 @@ if [ -n "${OWNRUN_NET:-}" ]; then
     # (no NET START: its drivers all protected-mode ones, LoadRMDrivers=No,
     # Windows starts the network itself; NET START in real mode hung)
     netq="-netdev user,id=n0${OWNRUN_HOSTFWD:+,hostfwd=$OWNRUN_HOSTFWD}${OWNRUN_GUESTFWD:+,restrict=on,guestfwd=$OWNRUN_GUESTFWD} -device ne2k_isa,netdev=n0,iobase=0x300,irq=3"
+    # OWNRUN_NETDEV: QEMU's network options instead (tests/smb/lan.py: a
+    # private network of several guests)
+    [ -z "${OWNRUN_NETDEV:-}" ] || netq=$OWNRUN_NETDEV
     ini SYSTEM.INI 'network:AutoLogon=No'
 fi
 share= sharef=

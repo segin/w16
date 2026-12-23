@@ -78,6 +78,7 @@ extern vu32 vxn_pm_prev, vxn_v86_prev;
 #define R_EDI 16
 #define R_OUT 32
 #define R_STK 64                        /* the first argument on the stack */
+#define R_EAX 128                        /* EAX: before the call and after it */
 static const struct { vu32 id, regs, bytes; } ptrs[] = {
     { 0x00010093, R_ESI, 0x60 },        /* System_Control: Create_VM's block */
     { 0x00140002, R_EBX, 0x40 },        /* an NCB */
@@ -85,7 +86,7 @@ static const struct { vu32 id, regs, bytes; } ptrs[] = {
     { 0x04800001, R_OUT, 0xA8 },        /* the network's settings */
     { 0x04800003, R_OUT, 0x20 },        /* a status record */
     { 0x04810001, R_OUT, 0x40 },        /* the server's announcement */
-    { 0x0484000A, R_ESI, 0x60 },        /* a DOS call's registers and paths */
+    { 0x0484000A, R_ESI | R_EAX, 0x60 },    /* a DOS call's registers and paths */
     { 0x04840011, R_ESI, 0x40 },
     { 0x04840015, R_STK, 0x20 },        /* an event */
     { 0x04840016, R_STK, 0x20 },
@@ -103,7 +104,7 @@ static const struct { vu32 id, regs, bytes; } ptrs[] = {
 static struct { vu32 id, regs, bytes; } svc[NSVC] = { 1 };
 /** @brief a call that has not returned: where it returns to, its number
  * and service, the registers it was made with, sums of what they point at */
-static struct { vu32 ret, no, svc, reg[5], sum[5], block, bsum, arg2; } call[NRET] = { 1 };
+static struct { vu32 ret, no, svc, reg[5], sum[5], block, bsum, arg2, eax; } call[NRET] = { 1 };
 static vu32 nsvc = 0, calls = 0, limit = 0x40;
 static vu32 who = SERVER_ID;            /* VXNFor */
 static vu32 data_at = SERVER_DATA;      /* where data starts in its resident object */
@@ -329,7 +330,8 @@ void __cdecl vxn_called(struct vregs *r)
         }
         call[k].reg[0] = r->ebx; call[k].reg[1] = r->ecx; call[k].reg[2] = r->edx;
         call[k].reg[3] = r->esi; call[k].reg[4] = r->edi;
-        call[k].no = no; call[k].svc = i;
+        call[k].no = no; call[k].svc = i; call[k].eax = r->eax;
+        if (svc[i].regs & R_EAX) mem(no, "in", "eax", r->eax, svc[i].bytes);
         for (j = 0; j < 5; j++) {
             if (!(svc[i].regs & 1 << j)) continue;
             mem(no, "in", rname[j], call[k].reg[j], svc[i].bytes);
@@ -352,6 +354,7 @@ vu32 __cdecl vxn_returned(struct vregs *r)
     eol();
     if (svc[call[k].svc].id == 0x04800001) config = r->eax;
     if (follow & R_OUT) mem(call[k].no, "out", "eax", r->eax, n);
+    if (follow & R_EAX) mem(call[k].no, "out", "eax", call[k].eax, n);
     for (j = 0; j < 5; j++) {
         if ((follow & 1 << j) && sum(call[k].reg[j], n) != call[k].sum[j])
             mem(call[k].no, "chg", rname[j], call[k].reg[j], n);

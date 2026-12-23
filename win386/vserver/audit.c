@@ -30,7 +30,7 @@ static vu32 q_in = 0, q_out = 0, cleared = 0;
 static vu32 h = 0, opened = 0;          /* the file */
 static vu32 fsize = 0, tail = 0, gap = 0;
 static vu32 round = 0;                  /* the ring has begun again: records follow the space */
-static vu32 newest = 0, reading = 0, wipe = 0;
+static vu32 newest = 0, reading = 0, wipe = 0, wiped = 0;
 
 /* ---- the file (the server's machine only) ---- */
 
@@ -250,22 +250,21 @@ static void end(vu32 n)
 }
 
 /** @brief An event for the log. @param arg the access: 1 all, 0 to read */
-void audit(int what, struct sess *s, const char *share, vu32 arg)
+void audit(int what, struct sess *s, const struct share *sh, vu32 arg)
 {
-    struct share *sh = share ? share_find(share) : 0;
     vu8 *p;
     vu32 i;
     if (!audit_on || !(audit_events >> what & 1) || (sh && sh->type == SH_IPC) || !(p = begin(what)))
         return;
-    if (s) {
-        p[0] = sh ? sh->type : 0;
+    if (s && sh) {
+        p[0] = sh->type;
         p[1] = arg ? 0xBF : 0x89;
         copy(p + 2, s->client, 15);
         copys((char *)p + 18, s->user[0] ? s->user : s->client, 16);
         for (i = len((char *)p + 18); i < 15; i++)
             p[18 + i] = ' ';
-        copys((char *)p + 34, share, 13);
-        end(34 + len(share) + 1);
+        copys((char *)p + 34, sh->name, 13);
+        end(34 + len(sh->name) + 1);
     } else
         end(0);
 }
@@ -310,13 +309,14 @@ vu32 audit_api(vu32 fn, vu32 lin)
         return 0;
     case 0x17:
         wipe = 1;
+        wiped++;
         q_out = q_in;
         wake();
         return 0;
     case 0x1A:
         reading = 1;
         w32(b, oldest());
-        w32(b + 4, newest);
+        w32(b + 4, newest ? newest : wiped);    /* (3.11's: 1, 2... after clearing it) */
         return 0;
     }
     return 0x32;

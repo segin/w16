@@ -1,0 +1,4 @@
+; LANEXIT: Windows ended after 3 1/2 minutes: what a browse master does then
+; (tests/smb/lan.py script=)
+wait 210000
+exitwin

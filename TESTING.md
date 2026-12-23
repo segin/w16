@@ -428,6 +428,11 @@ VSERVER.386 and w16's and compares the replies, and SERVER's API's answers (`SMB
 reuses an earlier run of Microsoft's; boot-test case `vserver`. `tests/smb/smbrun.sh` is one run of one server.
 `tests/smb/admrun.sh OUTDIR ADMn` drives File Manager, Net Watcher, Print Manager and the event log
 (`SMBRUN_VSERVER=build/win386/VSERVER.386`: on w16's server) and leaves their screens to look at.
+`tests/smb/lan.py OUTDIR SECS GUEST ...` runs several WfW 3.11 guests on a private network (a multicast group on
+the loopback interface, QEMU's `-netdev socket`; nothing reaches a real network) and writes every frame decoded to
+OUTDIR/net.txt: `lan.py out 480 ALPHA,w16 BETA,start=10 GAMMA,w16,start=20` mixes the servers.
+`tests/smb/lanclient.sh OUTDIR ms|w16` puts three clients to work on one server (`LANCLI.EXE`); its log.txt of the
+two servers is compared by hand (times apart, the same).
 
 The redirector (`win386/vredir/`, 12.29) likewise: `tests/smb/clicmp.sh OUTDIR [SCRIPT ...]` has SMBCLI.EXE carry out
 the scripts of `tests/scripts/smbcli` with Microsoft's VREDIR.386 and w16's against a test server on the host

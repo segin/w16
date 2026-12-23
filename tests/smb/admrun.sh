@@ -23,7 +23,8 @@ case $name in
     ADM5) secs=130 ;;
     # (Windows asks whether to disconnect the users: Enter)
     ADM8) secs=170; export OWNRUN_KEYS="80:ret 100:ret 120:ret 140:ret" ;;
-    ADM6) scen=${scen:-print} files="$root/build/dos/PSCRIPT.DRV=WINDOWS/SYSTEM/PSCRIPT.DRV"
+    ADM6|ADM9) [ $name = ADM6 ] || { scen=${scen:-jobs}; secs=240; }
+          scen=${scen:-print} files="$root/build/dos/PSCRIPT.DRV=WINDOWS/SYSTEM/PSCRIPT.DRV"
           export OWNRUN_WININI="windows:device=W16PS,pscript,LPT1: devices:W16PS=pscript,LPT1: PrinterPorts:W16PS=pscript,LPT1:,15,45" ;;
 esac
 make -s -C "$root" build/dos/SNAP.EXE build/dos/VXN.386 ${files:+build/dos/PSCRIPT.DRV} > /dev/null

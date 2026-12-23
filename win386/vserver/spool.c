@@ -28,13 +28,15 @@ vu32 __cdecl _Allocate_LDT_Selector(vu32 vm, vu32 hi, vu32 lo, vu32 count, vu32 
 vu32 __cdecl _Free_LDT_Selector(vu32 vm, vu32 sel, vu32 flags);
 extern vu32 p_print_event;
 
-/* A record: +0 the job, +4 what (1 a new one, 2 hold, 3 go on, 4 delete); of
- * a new one +6 its file, +13h its user, +28h the share, +35h a comment */
+/* A record: +0 what (1 a new job, 2 hold, 3 go on, 4 delete, 5
+ * move), +2 the job (Print Manager's number; of a new one the server's), +4 where
+ * to move it (0 first); of a new one +6 its file, +13h
+ * its user, +28h the share, +35h a comment */
 #define RECORD  0x66
 #define NOPS    16
 
 /* what clients want done with Print Manager's jobs */
-static struct { vu16 job, op; } ops[NOPS] = { 1 };
+static struct { vu16 job, op, arg; } ops[NOPS] = { 1 };
 static vu32 nops = 0;
 
 /** @brief A shared printer's queue memory. */
@@ -126,8 +128,8 @@ void __cdecl print_event(struct vregs *r0)
         if (j->used != 2)
             continue;
         zero(p, RECORD);
-        w16(p, j->id);
-        w16(p + 4, 1);
+        w16(p, 1);
+        w16(p + 2, j->id);
         copys((char *)p + 6, j->file, 13);
         copys((char *)p + 0x13, j->user[0] ? j->user : j->client, 21);
         copys((char *)p + 0x28, j->sh->name, 13);
@@ -138,8 +140,9 @@ void __cdecl print_event(struct vregs *r0)
     for (; nops && (n + 1) * RECORD <= room; n++) {
         vu8 *p = (vu8 *)lin + n * RECORD;
         zero(p, RECORD);
-        w16(p, ops[0].job);
-        w16(p + 4, ops[0].op);
+        w16(p, ops[0].op);
+        w16(p + 2, ops[0].job);
+        w16(p + 4, ops[0].arg);
         copy(ops, ops + 1, --nops * sizeof ops[0]);
     }
     if (!n)
@@ -200,13 +203,14 @@ void spool_drop(struct job *j)
 }
 
 /** @brief Something for Print Manager to do with one of its jobs. */
-vu32 spool_op(vu32 job, vu32 op)
+vu32 spool_op(vu32 job, vu32 op, vu32 arg)
 {
     if (!callback)
         return 0x867;                   /* no such job */
     if (nops == NOPS)
         return 0x92D;
     ops[nops].job = (vu16)job;
+    ops[nops].arg = (vu16)arg;
     ops[nops++].op = (vu16)op;
     tell();
     return 0;

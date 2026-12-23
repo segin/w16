@@ -1225,6 +1225,13 @@ $(DOS)/SMBCLI.EXE: $(B)/shell/start.o $(B)/tests/smbcli.o tests/apps/app.lnk
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/smbcli.map file { $(B)/shell/start.o $(B)/tests/smbcli.o }
 
+# LANCLI.EXE: a WfW client at work on a server's shares (tests/apps/lancli.c,
+# tests/smb/lan.py)
+$(DOS)/LANCLI.EXE: $(B)/tests/start.o $(B)/tests/lancli.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/lancli.map file { $(B)/tests/start.o $(B)/tests/lancli.o }
+
 # PRT.EXE: prints two pages through a printer driver (tests/apps/prt.c)
 dos: $(DOS)/PRT.EXE
 $(B)/tests/prt.o: tests/apps/prt.c
@@ -1537,7 +1544,7 @@ $(W386)/VDMAD.386: $(W386VDMAD) win386/vxd/vdmad.lnk
 # VSERVER.386: Windows for Workgroups' file server, w16's own
 # (win386/vserver; ARCHITECTURE.md 12.28): an LE VxD whose DOS part (the LE
 # file's stub) is the program its virtual machine runs
-W386VSERVER := $(patsubst %,$(W386)/vserver/%.o,srvd main smb share rap spool audit) $(W386)/vxd/vxdrt.o
+W386VSERVER := $(patsubst %,$(W386)/vserver/%.o,srvd main smb share rap spool audit browser) $(W386)/vxd/vxdrt.o
 $(W386)/vserver/%.o: win386/vserver/%.c win386/vserver/srv.h $(W386VXDHDRS)
 	@mkdir -p $(@D)
 	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -wx -i=$(WATCOM)/h -i=$(W386INC) -i=win386/vserver -fo=$@ $<

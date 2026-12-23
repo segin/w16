@@ -8,14 +8,16 @@
 # share: all must be refused).
 #   usage: tests/smb/smbcmp.sh OUTDIR [SCENARIO...]
 # SMBCMP_REF=DIR: an earlier run's OUTDIR/ms in place of a new one.
-# Prints one line per scenario; exit code = failures.
+# Prints one line per scenario; exit code = failures. The scenario events is
+# compared by what the event log has of it (AUDIT.LOG).
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=$1; shift
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 # (files last: Microsoft's server takes no new session after it)
-[ $# -gt 0 ] || set -- negotiate echo tree rap dirs search andx shares raw spool locks times escape files
+[ $# -gt 0 ] || set -- negotiate echo tree rap dirs search andx shares raw wmpx spool locks times escape events files
+export SMBRUN_SYSINI="network:AuditEnabled=1 network:AuditEvents=3FF network:AuditLogSize=64 ${SMBRUN_SYSINI:-}"
 make -C "$root" build/win386/VSERVER.386 build/dos/SMBSHARE.EXE > /dev/null
 if [ -n "${SMBCMP_REF:-}" ]; then
     [ "$SMBCMP_REF" = "$out/ms" ] || { rm -rf "$out/ms"; cp -r "$SMBCMP_REF" "$out/ms"; }
@@ -28,6 +30,10 @@ fails=0
 for n in "$@"; do
     for k in ms w16; do
         awk -v n="$n" '/^== /{p = $2 == n} p' "$out/$k/smb.txt" > "$out/$n.$k"
+        # (connections and wrong passwords: which ends of connections
+        # refused for their device Microsoft's has varies)
+        [ "$n" != events ] || python3 "$root/tests/smb/auditread.py" "$out/$k/AUDIT.LOG" |
+            sed -n "s/^\([24]: [0-9a-f]* 'EV[^']*' '[^']*' '[^']*'\).*/\1/p" >> "$out/$n.$k"
     done
     case $n in times|escape)
         want=' err 0/0 '; [ "$n" = times ] || want=' err [1-9]'

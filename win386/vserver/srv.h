@@ -12,6 +12,7 @@
  * rap.c       remote administration (TRANSACTION to \PIPE\LANMAN)
  * spool.c     print jobs
  * audit.c     the event log
+ * browser.c   the workgroup's list of servers
  */
 #ifndef W16_SRV_H
 #define W16_SRV_H
@@ -97,6 +98,9 @@ struct file {
     vu16 fid, pid, h;                   /* ours, the client's process, DOS's handle */
     vu16 mode;                          /* the open mode asked for */
     vu8 gen, wrote, kill;
+    vu32 late;                          /* an error of a write nobody waited for */
+    vu32 mpxtotal, mpxdone, mpxmask;    /* WRITE MULTIPLEXED: bytes to come, come; parts */
+    vu8 mpx;                            /* 1 under way, 2 with an answer at its end */
     struct job *job;                    /* a print job's file */
     vu32 pos;
     char path[130];
@@ -127,6 +131,8 @@ struct sess {
     struct file *mf;
     vu32 moff, mleft, mtotal, mdone;
     struct xact *x;
+    struct share *odd[8];               /* connections refused for their device (event log) */
+    vu8 oddfull[8], nodd, tries;
     vu32 retry;                         /* a lock waited for: when to give up (ms), 0 none */
 };
 #define OP_FREE     0
@@ -169,6 +175,8 @@ vu32 ticks(void);                       /* milliseconds */
 void start_server(struct vregs *r);
 int dos(struct dosregs *d);             /* INT 21h; DOS's error or 0 */
 int sdos(struct sess *s, vu32 pid, struct dosregs *d);  /* the same for a client (5D00h) */
+void ncb_submit(struct ncb *n, vu32 *done);
+vu32 lana_name(vu32 l);                 /* the number of our name on it */
 void hangup(struct sess *s);
 void session_gone(struct sess *s);
 void wake(void);
@@ -224,9 +232,17 @@ extern struct job jobs[NJOB];
 struct job *spool_new(struct sess *s, struct share *sh, const char *name);
 void spool_done(struct job *j);
 void spool_drop(struct job *j);
-vu32 spool_op(vu32 job, vu32 op);       /* 2 hold, 3 go on, 4 delete */
+vu32 spool_op(vu32 job, vu32 op, vu32 arg); /* 2 hold, 3 go on, 4 delete, 5 move (arg the place) */
 vu8 *spool_queue(const struct share *sh);
 vu32 spool_api(vu32 fn, vu32 lin, struct client_regs *c);
+
+/* browser.c */
+void browser_init(vu32 maintain);       /* at Init_Complete */
+void browser_up(vu32 lana);             /* our name is on it */
+void browser_work(void);
+int browser_post(struct ncb *n);        /* was it one of the browser's? */
+int browser_has(vu32 lana);
+int browser_next(vu32 l, vu32 type, int *at, const char **name, vu32 *version, vu32 *kind, const char **text);
 
 /* audit.c */
 #define AU_START    0
@@ -235,7 +251,7 @@ vu32 spool_api(vu32 fn, vu32 lin, struct client_regs *c);
 #define AU_DISCONN  3
 #define AU_BADPW    4
 #define AU_JOB      5
-void audit(int what, struct sess *s, const char *share, vu32 arg);
+void audit(int what, struct sess *s, const struct share *sh, vu32 arg);
 void audit_idle(void);
 vu32 audit_api(vu32 fn, vu32 lin);
 
