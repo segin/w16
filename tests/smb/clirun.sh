@@ -9,7 +9,7 @@
 # VREDIR.386 in place of Microsoft's (w16's: build/win386/VREDIR.386).
 # CLIRUN_SRV="OPTION=VALUE ...": the server's options (smbsrv.py).
 # CLIRUN_PROBE=1: with the probe VxD VXN.386 (tests/vxd/vxn.c), its log in
-# run/com1.txt. CLIRUN_SECS (120): the longest a run takes. CLIRUN_SYSINI,
+# run/com1.txt. CLIRUN_SECS (75): the longest a run takes. CLIRUN_SYSINI,
 # CLIRUN_FILES as ownrun.sh takes them. Output: SMBCLI.LOG (what the
 # program saw), srv.log (the requests the server got), run/ (QEMU's).
 set -eu
@@ -35,7 +35,7 @@ sed 's/$/\r/' "$script" > "$tmp/SMBCLI.TXT"
 printf '10.0.2.100 W16HOST #PRE\r\n10.0.2.100 W16HOST2 #PRE\r\n' > "$tmp/LMHOSTS"
 port=${CLIRUN_PORT:-$((20000 + $$ % 20000))}
 # (the reference stops during start-up now and then: tried again)
-for try in 1 2 3; do
+for try in 1 2 3 4 5 6; do
     : > "$out/srv.log"
     # shellcheck disable=SC2086
     python3 "$root/tests/smb/smbsrv.py" "$port" "$out/srv.log" $CLIRUN_SRV > "$out/srv.err" 2>&1 &
@@ -43,7 +43,7 @@ for try in 1 2 3; do
     # shellcheck disable=SC2086
     OWNRUN_REF=1 OWNRUN_NET=1 W16_WIN32S_REF="$root/.tools/ref/wfw311t/cdrive" \
         OWNRUN_GUESTFWD="tcp:10.0.2.100:139-cmd:$root/tests/smb/smbrelay.py" SMBRELAY_PORT=$port \
-        OWNRUN_SECS=${CLIRUN_SECS:-120} OWNRUN_SYSINI="NBT:LmHostFile=C:\\WINDOWS\\LMHOSTS $sysini" \
+        OWNRUN_SECS=${CLIRUN_SECS:-75} OWNRUN_SYSINI="NBT:LmHostFile=C:\\WINDOWS\\LMHOSTS $sysini" \
         "$root/tests/win32s/ownrun.sh" "$out/run" "$root/build/dos/SMBCLI.EXE" \
         -- "$tmp/SMBCLI.TXT" "$tmp/LMHOSTS=WINDOWS/LMHOSTS" $files > "$out/run.txt" 2>&1 || true
     kill $srv 2>/dev/null || true

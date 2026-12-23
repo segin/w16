@@ -18,9 +18,10 @@ if [ "${1:-}" = -one ]; then            # one script: OUTDIR NAME REFDIR
     if [ -f "$dir/$n.w16" ]; then : > "$ref/$n.log"
     elif [ ! -s "$ref/$n.log" ] || [ "$dir/$n.txt" -nt "$ref/$n.log" ]; then
         CLIRUN_PORT=$port "$root/tests/smb/clirun.sh" "$out/$n.ms" "$n" > "$out/$n.ms.txt" 2>&1 || :
-        cp "$out/$n.ms/SMBCLI.LOG" "$ref/$n.log" 2>/dev/null || :
+        rm -f "$ref/$n.log"
+        # (kept only when Windows ended: the script was done)
+        grep -q 'did not end' "$out/$n.ms.txt" || cp "$out/$n.ms/SMBCLI.LOG" "$ref/$n.log" 2>/dev/null || :
         cp "$out/$n.ms/srv.log" "$ref/$n.srv" 2>/dev/null || :
-        grep 'did not end' "$out/$n.ms.txt" >> "$ref/$n.log" || :
         rm -rf "$out/$n.ms/run/tree" "$out/$n.ms/run/hdd.img"
     fi
     CLIRUN_PORT=$port CLIRUN_VREDIR=$root/build/win386/VREDIR.386 \
@@ -30,6 +31,7 @@ if [ "${1:-}" = -one ]; then            # one script: OUTDIR NAME REFDIR
     cp "$ref/$n.srv" "$out/$n.ms.srv" 2>/dev/null || :
     cp "$out/$n.w16/srv.log" "$out/$n.w16.srv" 2>/dev/null || :
     # (a name's number at the transport varies)
+    [ -f "$ref/$n.log" ] || : > "$ref/$n.log"
     sed '/^net 5f81/s/800[1-9]/80../g' "$ref/$n.log" > "$out/$n.want"
     sed '/^net 5f81/s/800[1-9]/80../g' "$out/$n.w16/SMBCLI.LOG" > "$out/$n.got"
     want=$out/$n.want
