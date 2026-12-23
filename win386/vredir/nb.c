@@ -18,9 +18,10 @@ static vu32 scheduled = 0;
 
 /** @brief A LANA's names. */
 static struct lana {
-    vu8 num;                            /* the computer's name's; 0 not there */
-    vu8 r1, r2, r3;
-    struct xncb a, g;                   /* the computer's name, the workgroup's */
+    vu8 num[NAMES];                     /* 0: not there */
+    vu8 r[3];
+    struct xncb x[NAMES];               /* being added */
+    void (*fn[NAMES])(vu32 lana, vu32 which, vu32 ret);
 } lanas[NLANA] = { 1 };
 
 /** @brief An NCB has ended (its POST: EBX the NCB). */
@@ -101,7 +102,7 @@ vu32 nrc_error(vu32 nrc)
 }
 
 /** @brief A NetBIOS name: 15 characters, blanks after them, its kind. */
-static void name16(char *d, const char *name, vu8 kind)
+void nb_name16(char *d, const char *name, vu32 kind)
 {
     int i;
     for (i = 0; i < 15; i++)
@@ -111,25 +112,67 @@ static void name16(char *d, const char *name, vu8 kind)
 
 /* ---- names ---- */
 
-static void name_done(struct xncb *x)
+/** @brief One of our names (NAME_*), 16 bytes to d. */
+void nb_name(vu32 which, char *d)
 {
-    struct lana *l = (struct lana *)x->ctx;
-    dbg("VR name "); dbgx(x->n.lana); dbgx(x->n.cmd); dbgx(x->n.ret); dbg("\r\n");
-    if (x == &l->a && !x->n.ret)
-        l->num = x->n.num;
-    if (!--pending)
-        ifs_wakeup(&pending);
+    static const vu8 kinds[] = { 0, 0, 0x1D, 0x1E };
+    if (which == NAME_BROWSE)
+        copy(d, "\1\2__MSBROWSE__\2\1", 16);
+    else
+        nb_name16(d, which == NAME_COMPUTER ? set.computer : set.workgroup, kinds[which]);
 }
 
-static void add_name(struct lana *l, struct xncb *x, int cmd, const char *name)
+vu8 nb_num(vu32 l, vu32 which) { return l < NLANA ? lanas[l].num[which] : 0; }
+
+static void name_done(struct xncb *x)
 {
+    vu32 l = x->n.lana, which = (vu32)x->ctx;
+    dbg("VR name "); dbgx(l); dbgx(which); dbgx(x->n.ret); dbg("\r\n");
+    if (!x->n.ret)
+        lanas[l].num[which] = x->n.num;
+    if (which <= NAME_GROUP && !--pending)
+        ifs_wakeup(&pending);
+    if (!x->n.ret)
+        mail_listen(l, which);
+    if (lanas[l].fn[which])
+        lanas[l].fn[which](l, which, x->n.ret);
+}
+
+/** @brief Adds a name on a LANA; fn, if any, hears how it went. */
+void nb_add_name(vu32 l, vu32 which, void (*fn)(vu32 lana, vu32 which, vu32 ret))
+{
+    struct xncb *x = &lanas[l].x[which];
     zero(x, sizeof *x);
-    x->n.cmd = (vu8)cmd;
-    x->n.lana = (vu8)(l - lanas);
-    name16(x->n.name, name, 0);
+    lanas[l].fn[which] = fn;
+    x->n.cmd = which == NAME_COMPUTER || which == NAME_MASTER ? 0xB0 : 0xB6;
+    x->n.lana = (vu8)l;
+    nb_name(which, x->n.name);
     x->fn = name_done;
-    x->ctx = l;
-    pending++;
+    x->ctx = (void *)which;
+    if (which <= NAME_GROUP)
+        pending++;
+    submit(x);
+}
+
+static void forget_ncb(struct xncb *x) { mfree(x); }
+static vu32 dropping = 0;
+static void name_gone(struct xncb *x)
+{
+    dropping--;
+    mfree(x);
+}
+
+void nb_drop_name(vu32 l, vu32 which)
+{
+    struct xncb *x;
+    if (!nb_num(l, which) || !(x = alloc(sizeof *x)))
+        return;
+    lanas[l].num[which] = 0;
+    x->n.cmd = 0xB1;
+    x->n.lana = (vu8)l;
+    nb_name(which, x->n.name);
+    x->fn = name_gone;
+    dropping++;
     submit(x);
 }
 
@@ -144,8 +187,8 @@ int nb_start(void)
     zero(lanas, sizeof lanas);
     for (i = 0; i < NLANA; i++)
         if (lana_mask >> i & 1) {
-            add_name(&lanas[i], &lanas[i].a, 0xB0, set.computer);
-            add_name(&lanas[i], &lanas[i].g, 0xB6, set.workgroup);
+            nb_add_name(i, NAME_COMPUTER, 0);
+            nb_add_name(i, NAME_GROUP, 0);
         }
     dbg("VR lanas "); dbgx(lana_mask); dbg("\r\n");
     return lana_mask != 0;
@@ -161,7 +204,7 @@ vu32 nb_list(vu8 *rec)
             w16(rec, i);
             w16(rec + 2, 0);
             rec[4] = 0x80;
-            rec[5] = lanas[i].num;
+            rec[5] = lanas[i].num[0];
             rec += 6;
             n++;
         }
@@ -182,7 +225,7 @@ static void receive(struct vc *vc)
     x->n.cmd = 0x95;
     x->n.lana = vc->lana;
     x->n.lsn = vc->lsn;
-    x->n.num = lanas[vc->lana].num;
+    x->n.num = lanas[vc->lana].num[0];
     x->n.buf = (vu32)vc->rx;
     x->n.len = RXSIZE;
     if (q && q->rawgot && q->rawgot < q->rawmax) {      /* the rest of a raw reply */
@@ -216,8 +259,6 @@ static void hung_up(struct xncb *x)
     vc->hangbusy = 0;
     ifs_wakeup(vc);
 }
-static void forget_ncb(struct xncb *x) { mfree(x); }
-
 static void hangup(struct xncb *x, vu32 lana, vu32 lsn)
 {
     zero(&x->n, sizeof x->n);
@@ -296,15 +337,15 @@ vu32 nb_call(struct vc *vc)
     vc->callerr = 0;
     for (i = 0; i < NLANA; i++) {
         struct xncb *x;
-        if (!lanas[i].num || !(x = alloc(sizeof *x)))
+        if (!lanas[i].num[0] || !(x = alloc(sizeof *x)))
             continue;
         x->fn = called;
         x->ctx = vc;
         x->n.cmd = 0x90;
         x->n.lana = (vu8)i;
-        x->n.num = lanas[i].num;
-        name16(x->n.call, vc->server, 0x20);
-        name16(x->n.name, set.computer, 0);
+        x->n.num = lanas[i].num[0];
+        nb_name16(x->n.call, vc->server, 0x20);
+        nb_name(NAME_COMPUTER, x->n.name);
         vc->calls++;
         submit(x);
     }
@@ -358,7 +399,7 @@ void nb_send(struct req *q, vu8 *buf, vu32 n)
     q->n.n.cmd = 0x94;
     q->n.n.lana = vc->lana;
     q->n.n.lsn = vc->lsn;
-    q->n.n.num = lanas[vc->lana].num;
+    q->n.n.num = lanas[vc->lana].num[0];
     q->n.n.buf = (vu32)buf;
     q->n.n.len = (vu16)n;
     submit(&q->n);
@@ -372,13 +413,11 @@ void nb_stop(void)
     for (vc = vcs; vc; vc = vc->next)
         nb_drop(vc, E_DEVGONE);
     for (i = 0; i < NLANA; i++)
-        if (lanas[i].num) {
-            add_name(&lanas[i], &lanas[i].a, 0xB1, set.computer);
-            add_name(&lanas[i], &lanas[i].g, 0xB1, set.workgroup);
-        }
+        for (left = 0; left < NAMES; left++)
+            nb_drop_name(i, left);
     do {                                /* (what is under way has its NCB in our memory) */
         ifs_yield();
-        left = pending;
+        left = pending + dropping;
         for (vc = vcs; vc; vc = vc->next)
             left += vc->rxbusy + vc->hangbusy + vc->calls;
     } while (left && ticks() - t < 3000);

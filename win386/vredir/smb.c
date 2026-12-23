@@ -663,6 +663,7 @@ void smb_tick(void)
     struct res *res, *next;
     struct req *q;
     vu32 t = ticks();
+    mail_tick(t);
     for (q = reqs; q; q = q->next)
         if (q->used && !q->replied && q->limit && (int)(t - q->limit) >= 0) {
             dbg("VR no answer "); dbgx(q->cmd); dbg("\r\n");

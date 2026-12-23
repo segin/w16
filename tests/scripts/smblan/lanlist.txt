@@ -1,0 +1,14 @@
+# lists of servers
+sleep 9c40
+net 5f4c 0 100
+net 5f4c 1 100
+net 5f4c 1 20
+nsv - 1 400
+nv2 - 1 400 ffffffff
+nv2 - 1 400 80000000
+nv2 - 1 400 ffffffff WORKGROUP
+nv2 - 1 400 ffffffff NOGROUP
+nv2 - 0 20 ffffffff
+net 5f88 1 100
+use X: \\SRVA\IPC$
+enum 1

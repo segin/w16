@@ -25,6 +25,9 @@
  *
  *   pinfo H LEVEL, pstate H, pset H STATE, peek H N, ptrans H N SEED OUT, pwait NAME MS,
  *   pcall NAME N SEED OUT MS  named pipes: INT 21h AX=5F32h to 5F38h
+ *   mmake NAME SIZE           a mailslot made (INT 21h AX=5F4Dh); minfo (5F4Fh), mread MS (5F50h), mdel (5F4Eh)
+ *   mwrite NAME TEXT CLASS    5F52h
+ *   msg NAME LENGTH           NETAPI.DLL's NetMessageBufferSend: a text of that length
  *   logon NAME PW             INT 2Fh AX=1181h, as WFWNET.DRV's logon does
  *   sleep MS, say TEXT, time, stay
  */
@@ -377,6 +380,44 @@ static void step(void)
             if (i) show((char FAR *)d, i < 0x1000 ? i : 0x1000);
         }
         GlobalDosFree(LOWORD(g));
+    } else if (IS("mmake") || IS("minfo") || IS("mread") || IS("mdel") || IS("mwrite")) {
+        static DWORD g;
+        static WORD slot;
+        BYTE FAR *d;
+        if (!g) g = GlobalDosAlloc(0x2000);
+        d = (BYTE FAR *)MAKELP(LOWORD(g), 0);
+        for (i = 0; i < sizeof m; i++) ((char *)&m)[i] = 0;
+        m.ds = m.es = HIWORD(g);
+        m.fl = 0x200;
+        for (i = 0; i < 0x800; i++) d[i] = 0;
+        m.bx = slot;
+        if (IS("mmake")) {
+            m.ax = 0x5F4D; m.bx = 0x80; m.cx = num(2); m.di = 0x1000;
+            lstrcpy((LPSTR)d, word_[1]);
+        } else if (IS("minfo")) m.ax = 0x5F4F;
+        else if (IS("mread")) { m.ax = 0x5F50; m.cx = num(1); m.di = 0x400; }
+        else if (IS("mdel")) m.ax = 0x5F4E;
+        else {
+            m.ax = 0x5F52; m.bx = num(3); m.cx = lstrlen(word_[2]) + 1; m.dx = 1; m.di = 0x200;
+            lstrcpy((LPSTR)d, word_[1]);
+            *(DWORD FAR *)(d + 0x200) = 2000;
+            *(DWORD FAR *)(d + 0x204) = MAKELONG(0x300, HIWORD(g));
+            lstrcpy((LPSTR)d + 0x300, word_[2]);
+        }
+        real_int(0x21, &m);
+        if (m.fl & 1) outf("error %lu", (WORD)m.ax, 0, 0);
+        else {
+            out("ok");
+            if (IS("mmake")) slot = (WORD)m.ax;
+            if (IS("minfo")) { outf(" %lx %lx %lx", (WORD)m.ax, (WORD)m.bx, (WORD)m.cx); outf(" %lx %lx", (WORD)m.dx, (WORD)m.si, 0); }
+            if (IS("mread")) show((char FAR *)d + 0x400, (WORD)m.ax);
+        }
+    } else if (IS("msg")) {
+        FARPROC p = GetProcAddress(LoadLibrary("NETAPI.DLL"), "NETMESSAGEBUFFERSEND");
+        n = (unsigned)num(2);
+        for (i = 0; i < n; i++) buf[i] = (char)('a' + i % 26);
+        buf[n] = 0;
+        outf("%lu", p ? ((WORD (FAR PASCAL *)(LPSTR, LPSTR, LPSTR, WORD))p)(NULL, word_[1], buf, n + 1) : 9999, 0, 0);
     } else if (IS("logon")) {
         DWORD g = GlobalDosAlloc(0x100);
         LPSTR d = (LPSTR)MAKELP(LOWORD(g), 0);
@@ -437,6 +478,19 @@ static void step(void)
         else
             r = ((WORD (FAR PASCAL *)(LPSTR, WORD, LPSTR, WORD, WORD FAR *))p)(srv, lv, buf, cb, &t);
         outf("%lu read %lu total %lu:", r, a, t);
+        if (r && r != 234 && r != 2123) return;     /* (left over from something else) */
+        if (IS("nsv") || IS("nv2")) {
+            for (i = 0; i < a && i < 40; i++) {
+                LPSTR e = buf + i * (lv ? 26 : 16);
+                wsprintf(big, " %s", e);
+                out(big);
+                if (lv) {
+                    wsprintf(big, " %u.%u %08lx \"%s\"", (BYTE)e[16], (BYTE)e[17], *(DWORD FAR *)(e + 18), *(LPSTR FAR *)(e + 22));
+                    out(big);
+                }
+            }
+            return;
+        }
         for (k = 4096; k && !buf[k - 1]; k--) ;
         for (n = 0; n < k; n++) {
             WORD FAR *w = (WORD FAR *)(buf + n);

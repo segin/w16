@@ -141,6 +141,35 @@ static vu32 wksta(vu32 level, vu8 *b, vu32 size, vu32 base, vu32 *need)
     return k.need > size ? 0x84B : 0;
 }
 
+/** @brief A remote computer asks SERVER for NetWkstaGetInfo.
+ * @param ctx SERVER's @param args the call's arguments, the last one first:
+ * where the length goes, the buffer's size and address, the level (addresses
+ * are linear) @return its status */
+static vu32 __cdecl remote_wksta(vu32 *ctx, vu8 *args)
+{
+    vu32 need = 0, buf = r32(args + 6), e;
+    (void)ctx;
+    if (!buf || !r32(args))
+        return E_PARAM;
+    e = wksta(r16(args + 10), (vu8 *)buf, r16(args + 4), buf, &need);
+    w16((vu8 *)r32(args), need);
+    return e;
+}
+static struct { vu32 fn; const char *form; vu32 nulls, data; } remote_desc = { (vu32)remote_wksta, "WrLh", 0, 0 };
+
+void net_server(void)
+{
+    struct vregs r;
+    zero(&r, sizeof r);
+    server_version(&r);
+    if ((r.eflags & VF_CF) || !(r.eax & 0xFFFF))
+        return;                         /* (not loaded) */
+    zero(&r, sizeof r);
+    r.eax = 63;
+    r.esi = (vu32)&remote_desc;
+    server_register(&r);
+}
+
 /* ---- the functions ---- */
 
 /** @brief A far address in a program's structure as a linear one. */
@@ -301,11 +330,26 @@ int __cdecl vr_netfunction(struct ioreq *p, struct client_regs *c, vu32 id)
             set_w(&c->edx, need);
         break;
     }
-    case 0x5F4C: case 0x5F53:
-        set_w(&c->ebx, 0);
-        set_w(&c->ecx, 0);
-        e = 0x17E6;                     /* no list of servers */
+    case 0x5F4C: {                      /* NetServerEnum: servers */
+        vu8 *b = client(c, 0x3800);
+        vu32 n = 0, all = 0;
+        e = b ? server_list(p, c->ebx & 0xFFFF, b, c->ecx & 0xFFFF, c->es << 16 | c->edi & 0xFFFF, 2, 0, &n, &all)
+              : E_PARAM;
+        set_w(&c->eax, 0);
+        set_w(&c->ebx, n);
+        set_w(&c->ecx, all);
         break;
+    }
+    case 0x5F53: {                      /* NetServerEnum2: DS:DX +0 level, +2 buffer, +6 size, +8 kinds, +0Ch workgroup */
+        vu8 *d = p->data, *b = d ? far_lin(c, r32(d + 2)) : 0;
+        vu32 n = 0, all = 0;
+        e = d ? server_list(p, r16(d), b, b ? r16(d + 6) : 0, r32(d + 2), r32(d + 8),
+                            (char *)far_lin(c, r32(d + 0x0C)), &n, &all) : E_PARAM;
+        set_w(&c->eax, 0);
+        set_w(&c->ebx, n);
+        set_w(&c->ecx, all);
+        break;
+    }
     case 0x5F81: e = transports(p, c); break;
     case 0x1181:
         e = logon((const char *)p->data);

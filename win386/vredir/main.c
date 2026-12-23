@@ -198,6 +198,7 @@ static void __cdecl shutdown(void)
     if (!started)
         return;
     dbg("VR shutdown\r\n");
+    mail_stop();
     started = 0;
     ifs_deregister(provider, 4);
     nb_stop();
@@ -209,6 +210,8 @@ static void start(void)
     struct vregs r;
     static vu32 me[3] = { 0, 0x481, 12 };
     net_start();
+    mail_start();
+    list_start();
     if (!set.computer[0] || !nb_start())
         return;
     vnetsup_status(0x310, 0x86, (vu32)me);
@@ -221,6 +224,7 @@ static void start(void)
     vmm_hook_service(&r);
     vr_hook26_prev = r.esi;
     started = 1;
+    net_server();
     ifs_sched_event(&tick_event, 500);
     dbg("VR provider "); dbgx(provider); dbg("\r\n");
 }

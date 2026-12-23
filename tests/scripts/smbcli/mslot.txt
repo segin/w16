@@ -1,0 +1,21 @@
+# mailslots of this computer
+mmake \MAILSLOT\W16T 200
+minfo
+mread 100
+mwrite \MAILSLOT\W16T hello 2
+minfo
+mread 100
+mread 100
+mwrite \MAILSLOT\NONE hello 2
+mwrite \\W16REFER\MAILSLOT\W16T own 2
+mwrite \\*\MAILSLOT\W16T all 2
+sleep 2000
+minfo
+mread 100
+mwrite \\WORKGROUP\MAILSLOT\W16T group 2
+mwrite \\NOSUCHPC\MAILSLOT\W16T nobody 2
+sleep 2000
+mread 100
+mread 100
+mdel
+minfo

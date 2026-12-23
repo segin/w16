@@ -12,6 +12,7 @@
  * file.c      IFSMGR's requests: connections, files, directories
  * net.c       the network functions of INT 21h and 2Fh, remote administration
  * mail.c      mailslots, the browser's part, messages, the services
+ * list.c      the list of servers
  *
  * Strings and paths are as IFSMGR hands them over. What comes from the
  * network is never trusted: every count and offset in a reply is checked
@@ -250,6 +251,7 @@ vu32 __cdecl ifs_free_ioreq(struct ioreq *p);
 vu32 __cdecl ifs_make_mailslot(const char *name, void *fn);
 vu32 __cdecl ifs_write_mailslot(const char *name, void *data, vu32 n, vu32 max);
 vu32 __cdecl ifs_deregister(vu32 id, vu32 what);
+void __cdecl server_version(struct vregs *r);
 void __cdecl server_register(struct vregs *r);
 extern vu32 p_nb_post, p_nb_event, vr_hook26_prev;
 void __cdecl vr_hook26(void);
@@ -292,6 +294,18 @@ vu32 unix_to_dos(vu32 t);               /* date << 16 | time */
 vu32 dos_to_unix(vu32 d);
 
 /* nb.c */
+/* our names on a LANA */
+#define NAME_COMPUTER   0
+#define NAME_GROUP      1
+#define NAME_MASTER     2               /* the workgroup's master browser */
+#define NAME_ELECT      3               /* its elections */
+#define NAME_BROWSE     4               /* all masters */
+#define NAMES           5
+vu8 nb_num(vu32 lana, vu32 which);      /* its number, 0 not there */
+void nb_name(vu32 which, char *d);
+void nb_name16(char *d, const char *name, vu32 kind);
+void nb_add_name(vu32 lana, vu32 which, void (*fn)(vu32 lana, vu32 which, vu32 ret));
+void nb_drop_name(vu32 lana, vu32 which);
 extern vu32 lana_mask;
 void submit(struct xncb *x);
 int nb_start(void);
@@ -369,11 +383,31 @@ struct res *ipc_get(const char *server, vu32 user, vu32 *err);  /* its IPC$, pin
 void file_break(struct vc *vc, vu8 *m, vu32 n);
 
 /* mail.c */
+#define NBACKUP 8
+/** @brief What is known of the browsers of a LANA. */
+struct browsers {
+    char master[17];
+    vu8 answered;
+    char backup[NBACKUP][17];
+    vu32 nbackup, token;
+};
+extern struct browsers browsers[NLANA];
+void mail_start(void);
+void mail_stop(void);
+void mail_tick(vu32 t);
+void mail_listen(vu32 lana, vu32 which);
+void mail_send(vu32 lana, const char *to, const char *slot, const vu8 *d, vu32 n);
 int __cdecl vr_mailslot(struct ioreq *p);
+
+/* list.c */
+void list_start(void);
+vu32 server_list(struct ioreq *p, vu32 level, vu8 *out, vu32 size, vu32 base, vu32 kinds, const char *group,
+                 vu32 *n, vu32 *total);
 
 /* net.c */
 int net_user(vu32 user, char *name, char *password);    /* who is logged on */
 extern char user_domain[17];
 void net_start(void);
+void net_server(void);                  /* SERVER is told of NetWkstaGetInfo */
 
 #endif
