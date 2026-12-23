@@ -10,7 +10,7 @@ hexadecimal. What varies from run to run (session keys, challenges, times,
 tree and file numbers) is shown as '*', and so is what Microsoft's server
 sends of its unused memory.
 Exit status 1 if the server could not be reached."""
-import functools, re, socket, struct, sys, time
+import functools, os, re, socket, struct, sys, time
 
 print = functools.partial(print, flush=True)    # (smbrun.sh stops it at the end)
 
@@ -382,9 +382,9 @@ def path(*names):
     return b''.join(b'\x04' + n.encode('latin-1') + b'\0' for n in names)
 
 
-def share(new, name='SMBT', password=b'', dialects=(), dev='A:'):
+def share(new, name=os.environ.get('SMBPROBE_SHARE', 'SMBT'), password=b'', dialects=(), dev='A:'):
     """A session with a tree connection to one of SMBSHARE.EXE's shares, not
-    printed; waits until it is there"""
+    printed; waits until it is there (SMBPROBE_SHARE: another than SMBT)"""
     for t in range(40):
         c = new()
         c.quiet = True

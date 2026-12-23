@@ -1,0 +1,70 @@
+-- client A
+connected: 0
+share is ready: 0
+big file up: 163841
+checked there: 163841
+big file down: 163841
+checked here: 163841
+seek: 100000
+written in the middle: 6
+seek back: 99996
+read around it: 12
+right: 1
+length: 163841
+file in it: 7
+rmdir, not empty: -5
+rename: 0
+old name: 0
+new name: 1
+read-only: 0
+opened to write: -5
+deleted: -5
+deleted, not read-only: 0
+rmdir: 0
+no such file: -2
+found of 40: 40
+a program up: 1
+run from the share: 0
+tasks more: 1
+opened to write while it runs: 0
+read-only share: 0
+read there: -2
+created there: -5
+password share, wrong: 6
+password share, full: 0
+written there: 1
+deleted there: 0
+disconnected: 0
+printer: 0
+opened: 0
+printed: 30
+closed: 0
+printer let go: 0
+lock 0-99: 0
+B came: 0
+own read under the lock: 10
+unlock: 0
+B again: 0
+lock B's: -33
+C came: 0
+C's file deleted at once: -5
+A done: 0
+-- client B
+connected: 0
+share is ready: 0
+A's lock: 0
+opened: 0
+read the locked part: -5
+read the rest: 10
+lock across: -33
+lock beside: 0
+write the locked part: -5
+A's second: 0
+lock 0-99: 0
+write: 3
+A's third: 0
+B done: 0
+-- client C
+connected: 0
+share is ready: 0
+begun: 0

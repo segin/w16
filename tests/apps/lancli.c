@@ -12,6 +12,8 @@
  *                     then waits until the file C was writing can be deleted
  *   B SERVER          tries A's locks
  *   C SERVER          writes X:\CUT.BIN until its machine is switched off
+ *   M SERVER          shares X:\ itself again, as NETSH: files that are not
+ *                     DOS's for this machine's server
  */
 #include <windows.h>
 
@@ -32,6 +34,13 @@ static int dos_lock(int ax, int h, int from, int len);
 static int dos_rename(const char FAR *a, const char FAR *b);
 #pragma aux dos_rename = "push ds" "mov ds, cx" "mov ax, 5600h" "int 21h" "pop ds" "jnc ok" "neg ax" "jmp done" \
     "ok: xor ax, ax" "done:" parm [cx dx] [es di] value [ax] modify [cx si];
+
+static DWORD api;
+static DWORD server_api(void);
+#pragma aux server_api = "xor di, di" "mov es, di" "mov ax, 1684h" "mov bx, 32h" "int 2Fh" \
+    "mov ax, di" "mov dx, es" value [dx ax] modify [bx es di];
+static unsigned call_fn(unsigned fn, char FAR *p);
+#pragma aux call_fn = "mov es, cx" "call dword ptr api" parm [ax] [cx bx] value [ax] modify [bx cx dx es si di];
 
 static void pause_(unsigned ms)
 {
@@ -220,6 +229,7 @@ static void role_a(void)
     say("B came", await("X:\\B1", 200));
     say("own read under the lock", read_(h, back, 10));
     say("unlock", dos_lock(0x5C01, h, 0, 100));
+    pause_(2000);                       /* (the redirector sends it a fifth of a second later) */
     mark("X:\\A2");
     say("B again", await("X:\\B2", 60));
     say("lock B's", dos_lock(0x5C00, h, 0, 10));
@@ -228,7 +238,7 @@ static void role_a(void)
     /* C is cut off while it writes */
     say("C came", await("X:\\CUT.BIN", 200));
     t0 = GetTickCount();
-    for (i = 0; i < 600; i++) {
+    for (i = 0; i < 900; i++) {
         k = del("X:\\CUT.BIN");
         if (!i) say("C's file deleted at once", k < 0 ? k : 0);
         if (k >= 0) break;
@@ -282,6 +292,19 @@ static void role_c(void)
     say("ended", k);
 }
 
+static void role_m(void)
+{
+    unsigned i;
+    api = server_api();
+    for (i = 0; i < 64; i++) buf[i] = 0;
+    lstrcpy(buf, "NETSH");
+    *(WORD FAR *)(buf + 0x0E) = 0x20;
+    *(WORD FAR *)(buf + 0x10) = 0x28;
+    *(WORD FAR *)(buf + 0x12) = 0x2A;
+    lstrcpy(buf + 0x20, "X:\\");
+    say("shared again", api ? call_fn(0, buf) : -1);
+}
+
 int __cdecl __far tmain(void)
 {
     static char line[40];
@@ -303,6 +326,7 @@ int __cdecl __far tmain(void)
     say("share is ready", await("X:\\READY.TXT", 60));
     if (role == 'A') role_a();
     else if (role == 'B') role_b();
+    else if (role == 'M') role_m();
     else role_c();
     for (;;) pause_(1000);
 }

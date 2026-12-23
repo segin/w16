@@ -24,7 +24,7 @@ static struct {
     struct tree *t;
 } C = { 0 };
 
-#define PATH1 0x20                      /* in the transfer buffer */
+#define PATH1 0x22                      /* in the transfer buffer, behind sdos's block */
 #define PATH2 0xB0
 #define DTA   0x140
 #define DATA  0x400
@@ -928,7 +928,7 @@ static vu32 c_search(void)
         C.rd = 3;
         return 0;
     }
-    i = (BUFSIZE - 64) / 43;
+    i = ((C.s->maxbuf < BUFSIZE ? C.s->maxbuf : BUFSIZE) - 64) / 43;
     if (max > i)
         max = i;
     if (klen) {
@@ -1333,10 +1333,10 @@ static vu32 c_negotiate(void)
     words(13);
     word(0, idx);
     word(1, dialects[best].kind == 2 ? 2 : 0);
-    word(2, BUFSIZE);
-    word(3, 2);                         /* requests at once */
+    word(2, s->ipx ? IPXBUF : BUFSIZE);
+    word(3, s->ipx ? 1 : 2);            /* requests at once */
     word(4, 1);
-    word(5, 3);                         /* raw reads and writes */
+    word(5, s->ipx ? 0 : 3);            /* raw reads and writes */
     t = now();
     dword(6, ((vu32)(s - T->sess) + 1) << 16 | (vu32)s->lana << 8 | s->lsn);
     i = unix_to_dos(t);

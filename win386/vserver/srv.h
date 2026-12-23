@@ -13,6 +13,7 @@
  * spool.c     print jobs
  * audit.c     the event log
  * browser.c   the workgroup's list of servers
+ * nwlink.c    sessions straight over IPX
  */
 #ifndef W16_SRV_H
 #define W16_SRV_H
@@ -28,6 +29,9 @@
 #define NSHARE      48
 #define NJOB        32
 #define NLANA       8
+#define NIPX        16                  /* the "LANA" of what goes straight over IPX (VREDIR's number) */
+#define NNET        17
+#define IPXBUF      0x0596              /* the message size there */
 #define BUFSIZE     0x0B68              /* the message size told to clients */
 #define RXSIZE      0x1100
 #define TXSIZE      0x1100
@@ -113,6 +117,7 @@ struct sess {
     struct ncb n, hn;                   /* the operation's; the hang-up's */
     vu32 hdone;
     vu8 lana, lsn, closing, kill;       /* kill: Net Watcher ends it */
+    vu8 ipx;                            /* no NetBIOS session: nwlink.c's */
     char client[17];                    /* its computer name, blanks to 15, a NUL */
     char user[21];
     vu32 since, active;                 /* seconds since 1970 */
@@ -178,6 +183,9 @@ int sdos(struct sess *s, vu32 pid, struct dosregs *d);  /* the same for a client
 void ncb_submit(struct ncb *n, vu32 *done);
 vu32 lana_name(vu32 l);                 /* the number of our name on it */
 void hangup(struct sess *s);
+struct sess *sess_new(void);            /* a free one with its buffers, or 0 */
+void sess_begin(struct sess *s, const vu8 *client);
+void session_event(struct sess *s);
 void session_gone(struct sess *s);
 void wake(void);
 void set_priority(void);
@@ -187,6 +195,7 @@ void copy(void *d, const void *s, vu32 n);
 void zero(void *d, vu32 n);
 int len(const char *s);
 int same(const char *a, const char *b); /* any case */
+int same_bytes(const void *a, const void *b, vu32 n);
 int same_case(const char *a, const char *b);
 void copys(char *d, const char *s, int size);
 char up(char c);
@@ -240,9 +249,22 @@ vu32 spool_api(vu32 fn, vu32 lin, struct client_regs *c);
 void browser_init(vu32 maintain);       /* at Init_Complete */
 void browser_up(vu32 lana);             /* our name is on it */
 void browser_work(void);
+void browser_end(void);                 /* Windows ends */
 int browser_post(struct ncb *n);        /* was it one of the browser's? */
 int browser_has(vu32 lana);
 int browser_next(vu32 l, vu32 type, int *at, const char **name, vu32 *version, vu32 *kind, const char **text);
+
+/* nwlink.c */
+void nw_init(void);                     /* at Init_Complete */
+void nw_work(void);
+void nw_send(struct sess *s, const vu8 *buf, vu32 n);
+void nw_gone(struct sess *s);
+void nw_say(const char *name, vu32 kind, const vu8 *data, vu32 n);
+void nw_ask(const char *name, struct ncb *n, vu32 *done);   /* another server's address, */
+void nw_ask_send(vu8 *buf, vu32 n, vu32 room);      /* a request to it, its reply */
+void nw_ask_more(void);
+void nw_ask_end(void);
+void nw_end(void);
 
 /* audit.c */
 #define AU_START    0

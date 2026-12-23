@@ -431,8 +431,8 @@ reuses an earlier run of Microsoft's; boot-test case `vserver`. `tests/smb/smbru
 `tests/smb/lan.py OUTDIR SECS GUEST ...` runs several WfW 3.11 guests on a private network (a multicast group on
 the loopback interface, QEMU's `-netdev socket`; nothing reaches a real network) and writes every frame decoded to
 OUTDIR/net.txt: `lan.py out 480 ALPHA,w16 BETA,start=10 GAMMA,w16,start=20` mixes the servers.
-`tests/smb/lanclient.sh OUTDIR ms|w16` puts three clients to work on one server (`LANCLI.EXE`); its log.txt of the
-two servers is compared by hand (times apart, the same).
+`tests/smb/lanclient.sh OUTDIR ms|w16` puts three clients to work on one server (`LANCLI.EXE`) and compares what they find with
+what they found on Microsoft's (`lanclient.txt`); `ipx nonbf` after it: straight over IPX; boot-test case `vserverlan`.
 
 The redirector (`win386/vredir/`, 12.29) likewise: `tests/smb/clicmp.sh OUTDIR [SCRIPT ...]` has SMBCLI.EXE carry out
 the scripts of `tests/scripts/smbcli` with Microsoft's VREDIR.386 and w16's against a test server on the host

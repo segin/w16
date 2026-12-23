@@ -39,6 +39,7 @@ void __cdecl vmm_config_dir(struct vregs *r);
 void __cdecl vnetbios_submit(struct vregs *r);
 void __cdecl vnetbios_enum(struct vregs *r);
 void __cdecl ifs_net_time(struct vregs *r);
+void __cdecl ifs_dos_call(struct vregs *r);
 void __cdecl vnetsup_config(struct vregs *r);
 vu32 __cdecl vnetsup_status(vu32 what, vu32 version, vu32 device);
 extern vu32 p_nb_post, p_wake_event, p_tick;
@@ -48,6 +49,7 @@ char computer[17] = { 1 }, comment[49] = { 1 }, workgroup[17] = { 1 }, windir[13
 static char stubpath[140] = { 1 }, startdir[130] = { 1 };
 vu32 srv_vm = 0, sys_vm = 0, priority = 80, cpu_server = 0;
 vu32 xlin = 0, xseg = 0, xoff = 0;
+static vu32 xpsp = 0;                   /* the DOS program's */
 int audit_on = 0, audit_kb = 50;
 vu32 audit_events = 0;
 static vu32 autodisc = 60;              /* minutes; 0 never */
@@ -120,6 +122,13 @@ int same(const char *a, const char *b)
     while (*a && up(*a) == up(*b))
         a++, b++;
     return up(*a) == up(*b);
+}
+int same_bytes(const void *a, const void *b, vu32 n)
+{
+    const vu8 *p = a, *q = b;
+    while (n && *p == *q)
+        n--, p++, q++;
+    return !n;
 }
 int same_case(const char *a, const char *b)
 {
@@ -257,6 +266,10 @@ static void receive(struct sess *s)
 {
     zero(&s->n, sizeof s->n);
     s->op = OP_RECV;
+    if (s->ipx) {                       /* (nwlink.c listens for all) */
+        wake();
+        return;
+    }
     s->n.cmd = 0x95;
     s->n.lana = s->lana;
     s->n.lsn = s->lsn;
@@ -275,6 +288,12 @@ static void send(struct sess *s, vu8 *buf, vu32 n)
 {
     zero(&s->n, sizeof s->n);
     s->op = OP_SEND;
+    if (buf == s->tx)
+        s->txlen = n;
+    if (s->ipx) {
+        nw_send(s, buf, n);
+        return;
+    }
     s->n.cmd = 0x94;
     s->n.lana = s->lana;
     s->n.lsn = s->lsn;
@@ -293,6 +312,12 @@ void hangup(struct sess *s)
     if (s->closing || s->op == OP_FREE || s->op == OP_LISTEN)
         return;
     s->closing = 1;
+    if (s->ipx) {                       /* (nobody is told; the loop clears it away) */
+        s->op = OP_WAIT;
+        s->hdone = 1;
+        wake();
+        return;
+    }
     zero(&s->hn, sizeof s->hn);
     s->hn.cmd = 0x92;
     s->hn.lana = s->lana;
@@ -314,6 +339,8 @@ void session_gone(struct sess *s)
     for (i = 0; i < s->nodd; i++)
         audit(AU_DISCONN, s, s->odd[i], s->oddfull[i]);
     trans_free(s);
+    if (s->ipx)
+        nw_gone(s);
     if (s->big)
         _HeapFree((vu32)s->big, 0);
     zero(s, sizeof *s);
@@ -321,8 +348,37 @@ void session_gone(struct sess *s)
     s->tx = tx;
 }
 
+/** @brief A session begins; its first request is awaited. @param client the
+ * computer's name, 16 bytes */
+void sess_begin(struct sess *s, const vu8 *client)
+{
+    copy(s->client, client, 15);
+    s->client[15] = ' ';
+    s->client[16] = 0;
+    s->since = s->active = now();
+    s->proto = 1;
+    s->dialect = -1;
+    s->maxbuf = 0xFFFF;
+    receive(s);
+}
+
+/** @brief The buffers a session needs. @return 0: no memory */
+static int buffers(struct sess *s)
+{
+    return (s->rx || (s->rx = (vu8 *)_HeapAllocate(RXSIZE, 0)) != 0)
+           && (s->tx || (s->tx = (vu8 *)_HeapAllocate(TXSIZE, 0)) != 0);
+}
+struct sess *sess_new(void)
+{
+    int i;
+    for (i = 0; i < NSESS; i++)
+        if (T->sess[i].op == OP_FREE)
+            return buffers(&T->sess[i]) ? &T->sess[i] : 0;
+    return 0;
+}
+
 /** @brief What the end of a session's operation brings. */
-static void session_event(struct sess *s)
+void session_event(struct sess *s)
 {
     vu32 op = s->op, ret = s->n.ret;
     s->done = 0;
@@ -334,14 +390,7 @@ static void session_event(struct sess *s)
             return;
         }
         s->lsn = s->n.lsn;
-        copy(s->client, s->n.call, 15);
-        s->client[15] = ' ';
-        s->client[16] = 0;
-        s->since = s->active = now();
-        s->proto = 1;
-        s->dialect = -1;
-        s->maxbuf = 0xFFFF;
-        receive(s);
+        sess_begin(s, (vu8 *)s->n.call);
         return;
     }
     if (ret && !(op == OP_RECV && ret == 6)) {
@@ -418,9 +467,7 @@ static void lana_work(int l)
             spare = s;
     }
     if (idle < NIDLE && spare) {
-        if (!spare->rx && !(spare->rx = (vu8 *)_HeapAllocate(RXSIZE, 0)))
-            return;
-        if (!spare->tx && !(spare->tx = (vu8 *)_HeapAllocate(TXSIZE, 0)))
+        if (!buffers(spare))
             return;
         listen_on(spare, l);
         wake();                         /* (and the next) */
@@ -470,6 +517,41 @@ int dos(struct dosregs *d)
     return 31;
 }
 
+/**
+ * @brief The same call for a file system that is not DOS's (a network drive
+ * shared again, 32-bit file access): behind the 16 words IFSMGR's service
+ * has linear addresses: DS:DX's, the DTA's, the PSP's.
+ * @return DOS's error, 0, or -1: DOS has to do it
+ */
+static int ifs_call(vu8 *p, struct dosregs *d)
+{
+    struct client_regs *c = (struct client_regs *)CB_CLIENT(srv_vm);
+    struct vregs r;
+    w32(p + 22, CB_HIGH_LINEAR(srv_vm) + (d->ds << 4) + (d->dx & 0xFFFF));
+    w32(p + 26, xlin + 0x140);
+    w32(p + 30, CB_HIGH_LINEAR(srv_vm) + (xpsp << 4));
+    c->eax = d->ax; c->ebx = d->bx; c->ecx = d->cx; c->edx = d->dx;
+    c->esi = d->si; c->edi = d->di;
+    c->ds = (vu16)d->ds; c->es = (vu16)d->es;
+    c->eflags &= ~1u;
+    zero(&r, sizeof r);
+    r.ebx = srv_vm;
+    r.eax = r.esi = (vu32)p;
+    r.ecx = d->ax >> 8;
+    r.ebp = (vu32)c;
+    ifs_dos_call(&r);
+    if (r.eflags & VF_CF)
+        return -1;
+    if (debug > 1) {
+        dbg("SRV ifs "); dbgx(d->ax); dbgx(r.eax); dbgx(c->eax); dbgx(c->ecx); dbgx(c->eflags); dbg("\r\n");
+    }
+    d->ax = c->eax & 0xFFFF; d->bx = c->ebx & 0xFFFF;
+    d->cx = c->ecx & 0xFFFF; d->dx = c->edx & 0xFFFF;
+    d->si = c->esi & 0xFFFF; d->di = c->edi & 0xFFFF;
+    d->cf = c->eflags & 1;
+    return d->cf ? (int)d->ax : 0;
+}
+
 /** @brief A DOS call for a client: INT 21h AX=5D00h with its machine and
  * process number, which SHARE goes by. The machine's own number is 0. */
 int sdos(struct sess *s, vu32 pid, struct dosregs *d)
@@ -482,17 +564,19 @@ int sdos(struct sess *s, vu32 pid, struct dosregs *d)
     w16(p + 16, 0);
     w16(p + 18, 0x8000 + (s ? (vu32)(s - T->sess) + 1 : 0));
     w16(p + 20, pid);
+    if ((e = ifs_call(p, d)) >= 0)
+        return e;
     zero(&q, sizeof q);
     q.ax = 0x5D00;
     q.ds = xseg;
     q.dx = xoff;
     if (debug > 1) {
-        dbg("SRV call "); dbgx(r32(p)); dbgx(r32(p + 4)); dbg((char *)p + 0x20); dbg("\r\n");
+        dbg("SRV call "); dbgx(r32(p)); dbgx(r32(p + 4)); dbg((char *)p + 0x22); dbg("\r\n");
     }
     e = dos(&q);
     *d = q;
     if (debug > 1 || (e && debug)) {
-        dbg("SRV dos "); dbgx(r32(p)); dbgx(e); dbg((char *)p + 0x20); dbg("\r\n");
+        dbg("SRV dos "); dbgx(r32(p)); dbgx(e); dbg((char *)p + 0x22); dbg("\r\n");
     }
     return e;
 }
@@ -607,7 +691,8 @@ static void end_idle(void)
         if (!files && t - s->active >= 60 && (!trees || (autodisc && (t - s->active) / 60 >= autodisc))) {
             dbg("SRV idle "); dbg(s->client); dbg("\r\n");
             hangup(s);
-        }
+        } else if (s->ipx && t - s->active >= 600)  /* (one alive sends an ECHO now and then) */
+            hangup(s);
     }
 }
 
@@ -644,6 +729,10 @@ void __cdecl srv_v86_api(struct vregs *r0)
     d.ds = xseg;
     d.dx = xoff + 0x140;
     dos(&d);
+    zero(&d, sizeof d);
+    d.ax = 0x5100;
+    dos(&d);
+    xpsp = d.bx;
     dos_patch();
     audit(AU_START, 0, 0, 0);
     set_tick();
@@ -671,6 +760,7 @@ void __cdecl srv_v86_api(struct vregs *r0)
                 T->sess[i].kill = 0;
                 hangup(&T->sess[i]);
             }
+        nw_work();
         end_idle();
         browser_work();
         audit_idle();
@@ -685,6 +775,8 @@ void __cdecl srv_v86_api(struct vregs *r0)
     for (i = 0; i < NSESS; i++)
         if (T->sess[i].since && T->sess[i].op != OP_LISTEN && T->sess[i].op != OP_FREE)
             session_gone(&T->sess[i]);
+    browser_end();
+    nw_end();
     audit(AU_STOP, 0, 0, 0);
     audit_idle();
     zero(&r, sizeof r);
@@ -806,6 +898,8 @@ static int start(void)
     if (r.eax >= 0x80000000)            /* VNETSUP's settings: AutoDisconnect */
         autodisc = r16((vu8 *)r.eax + 0x3C);
     browser_init(r.eax >= 0x80000000 ? ((vu8 *)r.eax)[0x45] : 0);
+    if (r.eax >= 0x80000000 && ((vu8 *)r.eax)[0x44])    /* DirectHost */
+        nw_init();
     /* started: WFWNET.DRV looks for this record (VNETSUP's API) and only
      * then calls ours; without it no share and no server */
     vnetsup_status(0x310, 0x30A, (vu32)me);

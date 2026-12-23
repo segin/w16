@@ -109,6 +109,8 @@ class Guest:
                     os.remove(stop)
                     print('lan: %s did not start (try %d)' % (self.name, t + 1), flush=True)
                 else:
+                    if time.time() - began < 5:
+                        print('lan: %s ended at once (%s.txt)' % (self.name, self.name), flush=True)
                     break
         img = os.path.join(self.dir, 'hdd.img')
         for f in os.environ.get('LAN_FETCH', '').split() + (['TK.LOG'] if self.get('script') else []):

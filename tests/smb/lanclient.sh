@@ -5,8 +5,8 @@
 # writes.
 #   usage: tests/smb/lanclient.sh OUTDIR ms|w16 [ITEM...]
 # ITEM: more items of lan.py for all four (ipx, for one). OUTDIR/log.txt:
-# what the clients found, to be compared between the two servers (the lines
-# with a time in them left out). Exit code 1 when a client did not finish.
+# what the clients found; it must be what they found on Microsoft's server
+# (tests/smb/lanclient.txt; lines that vary left out). Exit code 1 if not.
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=$1 who=$2
@@ -31,7 +31,9 @@ for c in A B C; do
     echo "-- client $c" >> "$out/log.txt"
     tr -d '\r' < "$out/CLI$c/LANCLI.LOG" >> "$out/log.txt" 2>/dev/null || bad=1
 done
-grep -q '^A done' "$out/log.txt" || bad=1
-grep -q '^B done' "$out/log.txt" || bad=1
-cat "$out/log.txt"
+grep -v '^blocks\|(after\|^mkdir' "$out/log.txt" > "$out/log.cmp" || :
+diff "$root/tests/smb/lanclient.txt" "$out/log.cmp" > "$out/log.diff" || bad=1
+if [ $bad = 0 ]; then echo "ok   lanclient $who: $(wc -l < "$out/log.cmp") lines as on Windows for Workgroups 3.11's server"
+else echo "FAIL lanclient $who: $out/log.diff"; cat "$out/log.diff"; fi
+grep '(after' "$out/log.txt" || :
 exit $bad

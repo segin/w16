@@ -1544,7 +1544,7 @@ $(W386)/VDMAD.386: $(W386VDMAD) win386/vxd/vdmad.lnk
 # VSERVER.386: Windows for Workgroups' file server, w16's own
 # (win386/vserver; ARCHITECTURE.md 12.28): an LE VxD whose DOS part (the LE
 # file's stub) is the program its virtual machine runs
-W386VSERVER := $(patsubst %,$(W386)/vserver/%.o,srvd main smb share rap spool audit browser) $(W386)/vxd/vxdrt.o
+W386VSERVER := $(patsubst %,$(W386)/vserver/%.o,srvd main smb share rap spool audit browser nwlink) $(W386)/vxd/vxdrt.o
 $(W386)/vserver/%.o: win386/vserver/%.c win386/vserver/srv.h $(W386VXDHDRS)
 	@mkdir -p $(@D)
 	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -wx -i=$(WATCOM)/h -i=$(W386INC) -i=win386/vserver -fo=$@ $<

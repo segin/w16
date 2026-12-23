@@ -37,7 +37,9 @@ _SERVER_DDB:
         ENTRY wake_event_, _wake_event
         ENTRY tick_, _tick
         ENTRY print_event_, _print_event
-global _p_nb_post, _p_wake_event, _p_tick, _p_print_event
+        ENTRY nw_event_, _nw_event
+global _p_nb_post, _p_wake_event, _p_tick, _p_print_event, _p_nw_event
+_p_nw_event:    dd nw_event_
 _p_print_event: dd print_event_
 _p_nb_post:     dd nb_post_
 _p_wake_event:  dd wake_event_
@@ -77,6 +79,9 @@ _p_tick:        dd tick_
         VXDCALL _vnetbios_submit, 14h, 2
         VXDCALL _vnetbios_enum, 14h, 3
         VXDCALL _ifs_net_time, 484h, 6
+; a server's DOS call for the file systems IFSMGR knows (EBX the machine,
+; EAX and ESI its block); carry: not one of theirs, DOS does it
+        VXDCALL _ifs_dos_call, 484h, 0Ah
 ; the network's share-level passwords: vnetsup_answer(the 8 bytes sent, the
 ; password (capitals, 14 bytes), 24 bytes for what a client answers)
         VXDCALLC _vnetsup_answer, 480h, 5, 3
@@ -91,3 +96,6 @@ _p_tick:        dd tick_
         VXDCALLC _vredir_announce, 481h, 4, 2
         VXDCALLC _vredir_hooks, 481h, 5, 3
         VXDCALLC _vredir_master, 481h, 6, 2
+; NWLINK's IPX interface: function EBX, block ESI
+        VXDCALL _nwlink_version, 487h, 0
+        VXDCALL _nwlink_call, 487h, 1

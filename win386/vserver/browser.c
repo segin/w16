@@ -71,7 +71,7 @@ static struct bnet {
     char boss[17];                      /* the master, "" none known */
     vu8 copied;                         /* a backup that has its lists */
     vu32 fetch, errors;                 /* a backup's lists: when again, how often it went wrong */
-} nets[NLANA] = { 1 };
+} nets[NNET] = { 1 };
 
 static struct pkt {
     vu32 lana, n;
@@ -133,6 +133,7 @@ static void say(vu32 l, const char *name, vu32 kind, const vu8 *data, vu32 n)
     struct dgram *g = 0;
     int i;
     vu8 *p;
+    static vu8 ipx[86 + PKTMAX] = { 1 };
     for (i = 0; i < NDGRAM; i++)
         if (!dgrams[i].busy || dgrams[i].done) {
             g = &dgrams[i];
@@ -141,7 +142,9 @@ static void say(vu32 l, const char *name, vu32 kind, const vu8 *data, vu32 n)
     if (!g || n > PKTMAX)
         return;                         /* (a datagram may get lost) */
     zero(g, sizeof *g);
-    p = g->d;
+    p = l == NIPX ? ipx : g->d;
+    if (l == NIPX)
+        zero(p, 86);
     copy(p, "\xFFSMB\x25", 5);
     p[32] = 17;
     w16(p + 35, n);                     /* TRANSACTION: data only, one part */
@@ -153,6 +156,10 @@ static void say(vu32 l, const char *name, vu32 kind, const vu8 *data, vu32 n)
     w16(p + 67, 17 + n);
     copy(p + 69, "\\MAILSLOT\\BROWSE", 17);
     copy(p + 86, data, n);
+    if (l == NIPX) {
+        nw_say(name, kind, p, 86 + n);
+        return;
+    }
     g->n.cmd = 0xA0;
     g->n.num = (vu8)lana_name(l);
     g->n.lana = (vu8)l;
@@ -179,7 +186,7 @@ static vu32 count(vu32 l, int kind, vu32 type);
 
 static vu32 criteria(const struct bnet *b)
 {
-    return 0x01030B00 | (b->master ? 2 : b->backup ? 1 : 0) | (maintain == 2 && count(b - nets, 1, 0) ? 4 : 0);
+    return 0x01030B00 | (b->master ? 2 : b->backup ? 1 : 0) | (maintain == 2 && !b->copied && count(b - nets, 1, 0) ? 4 : 0);
 }
 
 /** @brief An election's message; nothing: criteria 0, which any computer
@@ -288,10 +295,7 @@ static void become_master(vu32 l)
     b->electing = 0;
     b->master = 1;
     b->upkeep = ticks() + 90000;
-    if (b->backup) {                    /* (its copy is what is known) */
-        b->backup = b->copied = 0;
-        vredir_type(T_BACKUP, 0, l);
-    }
+    b->backup = b->copied = 0;          /* (its copy is what is known; still announced as one) */
     copys(b->boss, own_name(), 17);
     vredir_type(T_MASTER, T_MASTER, l);
     vredir_master(l, 1);
@@ -310,7 +314,7 @@ static void resign(vu32 l, int tell)
     b->finds = 0;
     if (tell)
         vredir_master(l, 0);
-    vredir_type(T_MASTER, 0, l);
+    vredir_type(T_MASTER | T_BACKUP, 0, l);
     vredir_announce(l, 1000);
     forget(l);
     if (maintain == 2)
@@ -377,7 +381,7 @@ static void ask_send(void)
     } else if (asked == 1) {            /* SESSION SETUP: no password, our name */
         p[32] = 10;
         p[33] = 0xFF;
-        w16(p + 37, ABUF - 256);
+        w16(p + 37, ask.lana == NIPX ? IPXBUF : ABUF - 256);
         w16(p + 39, 1);
         q = p + 55;
         copys((char *)q, own_name(), 17);
@@ -426,6 +430,11 @@ static void ask_send(void)
         ask.dlen = 0xFFFFFFFF;
     }
     zero(&ask.n, sizeof ask.n);
+    if (ask.lana == NIPX) {             /* (sent until the reply is there) */
+        nw_ask_send(p, n, ABUF);
+        ask.step = ASK_REPLY;
+        return;
+    }
     ask.n.cmd = 0x94;
     ask.n.lsn = ask.lsn;
     ask.n.lana = (vu8)ask.lana;
@@ -439,6 +448,10 @@ static void ask_send(void)
 static void ask_receive(void)
 {
     zero(&ask.n, sizeof ask.n);
+    if (ask.lana == NIPX) {
+        nw_ask_more();
+        return;
+    }
     ask.n.cmd = 0x95;
     ask.n.lsn = ask.lsn;
     ask.n.lana = (vu8)ask.lana;
@@ -452,6 +465,13 @@ static void ask_receive(void)
 static void ask_hangup(void)
 {
     zero(&ask.n, sizeof ask.n);
+    if (ask.lana == NIPX) {             /* (nothing to end) */
+        nw_ask_end();
+        ask.step = ASK_HANGUP;
+        ask.done = 1;
+        wake();
+        return;
+    }
     ask.n.cmd = 0x92;
     ask.n.lsn = ask.lsn;
     ask.n.lana = (vu8)ask.lana;
@@ -485,7 +505,10 @@ static int ask_begin(vu32 l, const char *who, int what)
     ask.n.name[15] = 0x20;
     ask.n.rto = ask.n.sto = 20;         /* ten seconds */
     ask.step = ASK_CALL;
-    ncb_submit(&ask.n, &ask.done);
+    if (l == NIPX)
+        nw_ask(ask.n.call, &ask.n, &ask.done);
+    else
+        ncb_submit(&ask.n, &ask.done);
     return 1;
 }
 
@@ -564,6 +587,11 @@ static void ask_end(void)
         b->fetch = ticks() + (b->errors > 6 ? 1800000 : 30000);
         if (b->errors > 6)
             b->errors = 0;
+        if (!ask.lsn && !b->electing) { /* not there at all: somebody has to be */
+            b->boss[0] = 0;
+            b->finds = 4;
+            b->find = ticks();
+        }
     }
 }
 
@@ -588,7 +616,7 @@ static void ask_work(void)
     }
     switch (ask.step) {
     case ASK_CALL:
-        ask.lsn = ask.n.lsn;
+        ask.lsn = ask.lana == NIPX ? 1 : ask.n.lsn;
         ask_send();
         return;
     case ASK_SENT:
@@ -718,13 +746,15 @@ static void message(struct pkt *p)
     vu32 l = p->lana, op = p->d[0];
     struct bnet *b;
     static char name[17] = { 1 };
-    if (l >= NLANA || !nets[l].up || !p->n)
+    if (l >= NNET || !nets[l].up || !p->n)
         return;
     b = &nets[l];
     if (op >= M_STATE) {
         dbg("SRV browser state "); dbgx(op); dbgx(l); dbg("\r\n");
-        if (op == M_STATE + 1 && b->master)
-            request(l, 0x1E);           /* it has the names: who is there? */
+        if (op == M_STATE + 1 && b->master) {   /* it has the names: who is there? */
+            request(l, 0x1E);
+            put_node(l, 2, workgroup, 0, 0, T_DOMAIN, own_name(), 0x3FFFFFFF);
+        }
         else if (op == M_STATE + 2)
             resign(l, 0);
         return;
@@ -735,6 +765,11 @@ static void message(struct pkt *p)
         if (p->n < 32)
             return;
         copys(name, (char *)p->d + 6, 16);
+        if (op == M_LOCAL && !r32(p->d + 24)) {     /* the master goes */
+            if (same(b->boss, name) && !b->master)
+                b->boss[0] = 0, b->finds = 0, b->find = ticks() + 0x40000000;
+            return;                     /* (3.11 waits until a client wants one) */
+        }
         if (op == M_LOCAL && !same(name, own_name())) {
             copys(b->boss, name, 17);
             b->electing = 0;
@@ -844,10 +879,38 @@ void browser_work(void)
         pout++;
     }
     ask_work();
-    for (l = 0; l < NLANA; l++)
+    for (l = 0; l < NNET; l++)
         if (nets[l].up)
             timed(l);
 }
+
+/* ---- NetServerEnum2 ---- */
+
+/**
+ * @brief The next entry of a network's list.
+ * @param l the network
+ * @param type the kinds wanted; T_DOMAIN alone: workgroups
+ * @param at where to go on, 0 at first
+ * @return the record: name, version, kind, comment; 0 at the end
+ */
+int browser_next(vu32 l, vu32 type, int *at, const char **name, vu32 *version, vu32 *kind, const char **text)
+{
+    int want = type == T_DOMAIN ? 2 : 1;
+    while (*at < NNODE) {
+        struct node *n = &nodes[(*at)++];
+        if (n->used != want || n->lana != l || !(n->type & type))
+            continue;
+        *name = n->name;
+        *version = n->major | n->minor << 8;
+        *kind = n->type;
+        *text = n->comment;
+        return 1;
+    }
+    return 0;
+}
+
+/** @brief Does this computer have a network's lists? */
+int browser_has(vu32 l) { return l < NNET && nodes && (nets[l].master || nets[l].copied); }
 
 /* ---- VREDIR's calls (any context) ---- */
 
@@ -887,45 +950,42 @@ static vu32 __cdecl on_packet(const vu8 *d, vu32 n, vu32 l, const vu8 *names, vu
                   : 0;
 }
 
-/** @brief This computer itself wants a list. */
-static vu32 __cdecl on_list(vu32 a)
-{
-    vu32 *p = &a;
-    int i;
-    dbg("SRV list ");
-    for (i = 0; i < 10; i++)
-        dbgx(p[i]);
-    dbg("\r\n");
-    return 0x32;
-}
-
-/* ---- NetServerEnum2 ---- */
-
 /**
- * @brief The next entry of a network's list.
- * @param l the network
- * @param type the kinds wanted; T_DOMAIN alone: workgroups
- * @param at where to go on, 0 at first
- * @return the record: name, version, kind, comment; 0 at the end
+ * @brief This computer itself wants a list: NetServerEnum2 without a
+ * network. @param b the workgroup, kinds, where the number there and the
+ * number given go, the buffer's size (word) and address, the level (word)
+ * @return 0 or an error; 32h: ask over the network
  */
-int browser_next(vu32 l, vu32 type, int *at, const char **name, vu32 *version, vu32 *kind, const char **text)
+static vu32 __cdecl on_list(const vu8 *b, vu32 l)
 {
-    int want = type == T_DOMAIN ? 2 : 1;
-    while (*at < NNODE) {
-        struct node *n = &nodes[(*at)++];
-        if (n->used != want || n->lana != l || !(n->type & type))
-            continue;
-        *name = n->name;
-        *version = n->major | n->minor << 8;
-        *kind = n->type;
-        *text = n->comment;
-        return 1;
+    vu32 size = r16(b + 16), level = r16(b + 22), type = r32(b + 4), n = 0, all = 0, at, rec = level ? 26 : 16;
+    vu8 *d = (vu8 *)r32(b + 18);
+    const char *group = (const char *)r32(b), *name, *text;
+    vu32 version, kind;
+    int i = 0;
+    l &= 0xFF;
+    if (!browser_has(l) || level > 1 || (group && group[0] && !same(group, workgroup)))
+        return 0x32;
+    at = size;                          /* (the comments from the buffer's end down) */
+    while (browser_next(l, type, &i, &name, &version, &kind, &text)) {
+        vu32 k = level ? len(text) + 1 : 0;
+        if (n == all++ && rec * (n + 1) + k <= at) {
+            vu8 *r = d + rec * n++;
+            zero(r, rec);
+            copys((char *)r, name, 16);
+            if (level) {
+                at -= k;
+                copy(d + at, text, k);
+                w16(r + 16, version);
+                w32(r + 18, kind);
+                w32(r + 22, (vu32)d + at);
+            }
+        }
     }
-    return 0;
+    w16((vu8 *)r32(b + 8), all);
+    w16((vu8 *)r32(b + 12), n);
+    return n < all ? 234 : 0;
 }
-
-/** @brief Does this computer have a network's lists? */
-int browser_has(vu32 l) { return l < NLANA && nodes && (nets[l].master || nets[l].copied); }
 
 /* ---- start ---- */
 
@@ -940,6 +1000,15 @@ void browser_init(vu32 want)
     if (maintain)
         before = vredir_hooks((vu32)on_state, (vu32)on_packet, (vu32)on_list);
     vredir_versions(0x3301, 0x30B);     /* 1.51, the browser's 3.11 */
+}
+
+/** @brief Windows ends: a master gives its names up, all sign off. */
+void browser_end(void)
+{
+    int l;
+    for (l = 0; l < NNET; l++)
+        if (nets[l].up && nets[l].master)
+            resign(l, 1);
 }
 
 /** @brief The server's name is on a network: it announces itself. */

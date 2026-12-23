@@ -1,0 +1,31 @@
+; LANBROW: File Manager's Connect Network Drive, which shows the
+; workgroup's computers (tests/smb/lan.py's script=), after the browser's
+; election; the logon boxes first (no password list yet)
+wait 60000
+wait 60000
+wait 20000
+run WINFILE.EXE
+wait 4000
+dumpmenu
+cmd 252
+wait 3000
+snap C:\B0.BMP
+key 0D
+wait 4000
+key 0D
+wait 4000
+key 0D
+wait 4000
+key 0D
+wait 12000
+snap C:\B1.BMP
+dump
+wait 20000
+snap C:\B2.BMP
+wait 60000
+key 1B
+wait 2000
+cmd 252
+wait 15000
+snap C:\B3.BMP
+dump
