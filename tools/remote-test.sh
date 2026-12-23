@@ -106,6 +106,9 @@ cd "$dir" || exit 2
 [ -e .tools ] || ln -s "$tools" .tools
 # (an older libSDL-1.2 for DOSBox, tests/xvfb.sh)
 [ ! -d .tools/sdl12/lib ] || export LD_LIBRARY_PATH="$(cd .tools/sdl12/lib && pwd)"
+# DOSBox-X 2026.12.01 fails the floating-point probes (TK6, TK67; 2026-12-23,
+# the same w16 passes on 2026.10.01): an older one in .tools/dosbox-x/bin
+[ ! -x .tools/dosbox-x/bin/dosbox-x ] || export PATH="$(cd .tools/dosbox-x/bin && pwd):$PATH"
 mkdir -p build
 cache=$(cd .. && pwd)/../w16-refcache
 [ -e build/refcache ] || ln -s "$cache" build/refcache
