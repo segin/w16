@@ -73,8 +73,14 @@ static BOOL clips_kids(PWND w)
    its own edges). A window the region covers entirely is invalid as a
    whole (WF_UPDATEALL: WM_NCPAINT's wParam 1). Top-level windows take
    what is left after the ones above them; a child gets its parent's
-   region within the parent's client area. */
-static void add_update(PWND w, HRGN rgn, BOOL erase, BOOL children)
+   region within the parent's client area, always with its background to
+   be erased (3.1, US56: InvalidateRect(parent, rc, FALSE) too). children:
+   KIDS_NONE, KIDS_ALL, or KIDS_PLAIN, not past a WS_CLIPCHILDREN window
+   (3.1, US56: InvalidateRect, and RedrawWindow without RDW_ALLCHILDREN). */
+#define KIDS_NONE  0
+#define KIDS_ALL   1
+#define KIDS_PLAIN 2
+static void add_update(PWND w, HRGN rgn, BOOL erase, int children)
 {
     HRGN r, inwin, own;
     HWND c;
@@ -148,7 +154,8 @@ kids:
        or what the window paints itself; Notepad's edit control, Program
        Manager's groups and Character Map's controls were painted over
        their icons) */
-    if (children && !(w->style & WS_MINIMIZE)) {
+    if (children && !(w->style & WS_MINIMIZE) &&
+        (children != KIDS_PLAIN || !(w->style & WS_CLIPCHILDREN))) {
         HRGN k = CreateRectRgnIndirect(&w->rcClient);
         BOOL top = !w->hwndParent, clip = clips_kids(w);
         HWND n;
@@ -161,7 +168,7 @@ kids:
             SetRectRgn(hrgnTmp2, cw->rcWindow.left, cw->rcWindow.top,
                        cw->rcWindow.right, cw->rcWindow.bottom);
             if (c != upd_skip && CombineRgn(hrgnTmp2, hrgnTmp2, k, RGN_AND) != NULLREGION)
-                add_update(cw, k, erase, TRUE);
+                add_update(cw, k, TRUE, children);
             /* (a top-level window hides what is under it; in upd_clip, a
                child what is under it of its WS_CLIPSIBLINGS siblings) */
             if (top || (clip && n && (PW(n)->style & WS_CLIPSIBLINGS))) {
@@ -252,9 +259,9 @@ void validate_all(PWND w)
     no_paint(w);
 }
 
-static BOOL children_of(HWND parent)
+static int children_of(HWND parent)
 {
-    return !(PW(parent)->style & WS_CLIPCHILDREN);
+    return (PW(parent)->style & WS_CLIPCHILDREN) ? KIDS_NONE : KIDS_PLAIN;
 }
 
 /* A caller's RECT through gp_copy (gp.asm). A bad one: nothing
@@ -280,6 +287,29 @@ void WINAPI InvalidateRgn(HWND h, HRGN rgn, BOOL erase)
     invalidate(h, rgn, 0, erase, children_of(h), FALSE);
 }
 
+/**
+ * @brief Takes a region out of a window's update region.
+ * @param w the window (with an update region)
+ * @param r the region, in screen coordinates (changed here)
+ */
+static void cut_update(PWND w, HRGN r)
+{
+    /* nothing left in the client area: no WM_PAINT, the frame's part only
+       its WM_NCPAINT still to come (3.1, US54: a loop of PeekMessage and
+       ValidateRect(h, NULL) for each WM_PAINT ended; on w16 the new
+       window's frame kept its WM_PAINT coming for ever) */
+    CombineRgn(w->hrgnUpdate, w->hrgnUpdate, r, RGN_DIFF);
+    SetRectRgn(r, w->rcClient.left, w->rcClient.top, w->rcClient.right, w->rcClient.bottom);
+    if (CombineRgn(r, r, w->hrgnUpdate, RGN_AND) == NULLREGION) {
+        delete_private(w->hrgnUpdate);
+        w->hrgnUpdate = 0;
+        w->flags &= ~(WF_ERASEBKGND | WF_ERASEFAILED | WF_UPDATEALL);
+        if (!(w->flags & WF_INTERNALPAINT))
+            no_paint(w);
+    } else
+        w->flags &= ~WF_UPDATEALL;
+}
+
 static void validate(HWND h, HRGN rgn, const RECT *rc)
 {
     PWND w = valid_wnd(h);
@@ -296,21 +326,41 @@ static void validate(HWND h, HRGN rgn, const RECT *rc)
     } else
         r = CreateRectRgn(rc->left + w->rcClient.left, rc->top + w->rcClient.top,
                           rc->right + w->rcClient.left, rc->bottom + w->rcClient.top);
-    /* nothing left in the client area: no WM_PAINT, the frame's part only
-       its WM_NCPAINT still to come (3.1, US54: a loop of PeekMessage and
-       ValidateRect(h, NULL) for each WM_PAINT ended; on w16 the new
-       window's frame kept its WM_PAINT coming for ever) */
-    CombineRgn(w->hrgnUpdate, w->hrgnUpdate, r, RGN_DIFF);
-    SetRectRgn(r, w->rcClient.left, w->rcClient.top, w->rcClient.right, w->rcClient.bottom);
-    if (CombineRgn(r, r, w->hrgnUpdate, RGN_AND) == NULLREGION) {
-        delete_private(w->hrgnUpdate);
-        w->hrgnUpdate = 0;
-        w->flags &= ~(WF_ERASEBKGND | WF_ERASEFAILED | WF_UPDATEALL);
-        if (!(w->flags & WF_INTERNALPAINT))
-            no_paint(w);
-    } else
-        w->flags &= ~WF_UPDATEALL;
+    cut_update(w, r);
     DeleteObject(r);
+}
+
+/**
+ * @brief Before UpdateWindow (or RedrawWindow's RDW_UPDATENOW) paints a
+ * child: its whole rectangle is taken out of its parents' update
+ * regions, up to a parent with WS_CLIPCHILDREN, so that a parent painted
+ * later does not erase what the child drew (3.1, US56; BeginPaint alone
+ * does not do it). Character Map's grid was wiped by its dialog as the
+ * zoom box moved.
+ * @param w the child
+ */
+static void validate_parents(PWND w)
+{
+    HWND h;
+    HRGN mine, r;
+    if (!w->hrgnUpdate)
+        return;
+    mine = CreateRectRgnIndirect(&w->rcWindow);
+    r = CreateRectRgn(0, 0, 0, 0);
+    for (h = w->hwndParent; h && h != hwndDesktop; h = PW(h)->hwndParent) {
+        PWND p = PW(h);
+        if (p->style & WS_CLIPCHILDREN)
+            break;
+        SetRectRgn(r, p->rcClient.left, p->rcClient.top, p->rcClient.right, p->rcClient.bottom);
+        if (CombineRgn(mine, mine, r, RGN_AND) == NULLREGION)
+            break;
+        if (p->hrgnUpdate) {
+            CombineRgn(r, mine, 0, RGN_COPY);
+            cut_update(p, r);
+        }
+    }
+    DeleteObject(r);
+    DeleteObject(mine);
 }
 
 void WINAPI ValidateRect(HWND h, const RECT __far *rc)
@@ -530,6 +580,7 @@ void update_window(HWND h, BOOL children)
             /* (an icon's: WM_PAINTICON, as GetMessage's below; 3.1,
                US43: UpdateWindow of a window shown minimised) */
             BOOL icon = (w->style & WS_MINIMIZE) && ((PCLS)w->cls)->hIcon;
+            validate_parents(w);
             w->flags |= WF_PAINTPENDING;
             send_message(h, icon ? WM_PAINTICON : WM_PAINT, icon, 0);
         }
@@ -686,7 +737,8 @@ BOOL WINAPI RedrawWindow(HWND h, const RECT __far *rc, HRGN rgn, UINT flags)
         return FALSE;
     if (flags & RDW_INVALIDATE)
         invalidate(h, rgn, rc ? &r : 0, (flags & RDW_ERASE) != 0,
-                   (flags & RDW_ALLCHILDREN) || (!(flags & RDW_NOCHILDREN) && children_of(h)),
+                   (flags & RDW_ALLCHILDREN) ? KIDS_ALL :
+                   (flags & RDW_NOCHILDREN) ? KIDS_NONE : children_of(h),
                    (flags & RDW_FRAME) != 0);
     if (flags & RDW_INTERNALPAINT) {
         PW(h)->flags |= WF_INTERNALPAINT;

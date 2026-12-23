@@ -3485,6 +3485,13 @@ $(DOS)/US55.EXE: $(B)/tests/start.o $(B)/tests/us55.o tests/apps/app.lnk
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/us55.map file { $(B)/tests/start.o $(B)/tests/us55.o }
 dos: $(DOS)/US55.EXE
+# US56: UpdateWindow of a child while its parent waits (tests/apps/us56.c)
+$(B)/tests/us56.o: tests/apps/us56ref.h tests/apps/tklog.h
+$(DOS)/US56.EXE: $(B)/tests/start.o $(B)/tests/us56.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/us56.map file { $(B)/tests/start.o $(B)/tests/us56.o }
+dos: $(DOS)/US56.EXE
 # US54: USER's answers for the specifications' claims (tests/apps/us54.c)
 $(B)/tests/us54.o: tests/apps/us54ref.h tests/apps/tklog.h
 $(DOS)/US54.EXE: $(B)/tests/start.o $(B)/tests/us54.o tests/apps/app.lnk

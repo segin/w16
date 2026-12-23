@@ -1,0 +1,26 @@
+; CM7: Character Map: the zoom box moved over the grid, by the keyboard and by dragging with the button down: what it covered is there again
+run CHARMAP.EXE
+wait 4000
+key 27
+wait 400
+key 27
+wait 400
+key 28
+wait 600
+snap C:\R1.BMP
+mdown 197 137
+wait 500
+mmove 261 137
+wait 600
+snap C:\R2.BMP
+mmove 421 171
+wait 600
+snap C:\R3.BMP
+mmove 85 103
+wait 600
+snap C:\R4.BMP
+mup 85 103
+wait 800
+snap C:\R5.BMP
+close
+wait 2000

@@ -822,6 +822,10 @@
 #              tree (@tree) the same as on 3.1 (w16's VGA.DRV read back
 #              three to five times as slowly, and US46's log looked
 #              stopped)
+#   childupd   UpdateWindow of a child while its parent waits to be painted
+#              too (Character Map's zoom box): US56 as the shell on 3.1 and
+#              with w16's USER: the update regions, what each WM_PAINT and
+#              WM_ERASEBKGND may draw on
 #   swppaint   the painting SetWindowPos does within the call (WM_NCPAINT
 #              and its region, WM_ERASEBKGND and its clip box, the
 #              caption's WM_GETTEXT) and what it leaves for WM_PAINT, for
@@ -1554,7 +1558,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver memsvc vmprobe win386vxc msvc msvcapps printman faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
+cases=${*:-kernel dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver memsvc vmprobe win386vxc msvc msvcapps printman faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -5702,7 +5706,7 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         if [ -n "$part" ]; then partdone "$r"
         elif [ "$r" = ok ]; then echo "ok   sb16"
         else echo "FAIL sb16: $r ($out)"; fails=$((fails + 1)); fi ;;
-    nametable|dlgfocus|rsrchandler|strstack|lbdir|zeroargs|zeroargsgdi|menuw32|destroytree|nccalc|mdidestroy|gdiread|swppaint|ownpopup|uspec)
+    nametable|dlgfocus|rsrchandler|strstack|lbdir|zeroargs|zeroargsgdi|menuw32|destroytree|nccalc|mdidestroy|gdiread|swppaint|childupd|ownpopup|uspec)
         # a probe as the shell on 3.1 and with w16's KERNEL, USER or GDI:
         # the logs (TK.LOG) must be equal (rsrchandler: two probes, each
         # part runs both)
@@ -5724,6 +5728,11 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         uspec) prs=US54 p=${part:-user} ;;
         # (US46's case not alike yet: ARCHITECTURE.md 10.4, US46)
         mdidestroy) prs=US46 p=${part:-user} pbt=400 US47SKIP=icon ;;
+        # (a child updated while its parent waits to be painted)
+        childupd) prs=US56 p=${part:-user}
+            # (not alike yet: 3.1 leaves a child's background to be erased
+            # after a parent's that waits)
+            US47SKIP="getupdaterect erasenow" ;;
         gdiread) prs=GD17 p=${part:-gdi} pbt=300 ;;
         # (US47's cases not alike yet: ARCHITECTURE.md 10.4, US47)
         swppaint) prs=US47 p=${part:-user} pbt=400
@@ -5748,9 +5757,9 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
             tr -d '\r' < "$out/$_pn/c/WINDOWS/TK.LOG" > "$out/$_pn.log" 2>/dev/null || : > "$out/$_pn.log"
             # (US46, US47: the cases not alike yet left out, whole, from both
             # logs; ARCHITECTURE.md 10.4, US47)
-            if [ "$pr" = US47 ] || [ "$pr" = US46 ]; then
+            if [ "$pr" = US47 ] || [ "$pr" = US46 ] || [ "$pr" = US56 ]; then
                 mv "$out/$_pn.log" "$out/$_pn.raw"
-                awk -v skip=" $(echo ${US47SKIP:-}) " '/^T /{s=index(skip, " " $2 " ") > 0} /^US4[67] end/{s=0} !s' \
+                awk -v skip=" $(echo ${US47SKIP:-}) " '/^T /{s=index(skip, " " $2 " ") > 0} /^US(4[67]|56) end/{s=0} !s' \
                     "$out/$_pn.raw" > "$out/$_pn.log" || :
             fi
             # (GD17: its time, ~T, not compared)
