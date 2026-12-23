@@ -1,0 +1,21 @@
+;! ini WINDOWS/CONTROL.INI Screen Saver.Marquee:Font=Arial
+;! ini WINDOWS/CONTROL.INI Screen Saver.Marquee:Size=24
+;! ini WINDOWS/CONTROL.INI Screen Saver.Marquee:Speed=30
+;! ini WINDOWS/CONTROL.INI Screen Saver.Marquee:Attributes=11111
+;! ini WINDOWS/CONTROL.INI Screen Saver.Marquee:Text=Agxx
+;! ini WINDOWS/CONTROL.INI Screen Saver.Marquee:BackgroundColor=0 0 128
+;! ini WINDOWS/CONTROL.INI Screen Saver.Marquee:TextColor=255 255 0
+;! runs marque
+; SSMARQUE.SCR running: with every setting changed, a key ends it
+run C:\WINDOWS\SSMARQUE.SCR /s
+wait 2500
+dump
+snap R1.BMP
+wait 1500
+snap R2.BMP
+wait 1500
+snap R3.BMP
+kdown 41
+kup 41
+wait 1500
+dump

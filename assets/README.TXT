@@ -25,6 +25,10 @@ is newer. Neither mode needs anything of Microsoft's.
                           it in Control Panel's Desktop (Screen Saver,
                           Name), where Setup... sets its warp speed,
                           the number of stars and a password
+  SSFLYWIN.SCR            more of them: Flying Windows,
+  SSMARQUE.SCR            Marquee (a line of text of your own),
+  SSMYST.SCR              Mystify,
+  SCRNSAVE.SCR            and Blank Screen
   REGEDIT.EXE             the Registration Info Editor: file types and
                           the registration database (REGEDIT /V shows
                           all of it; its help is REGEDIT.HLP and

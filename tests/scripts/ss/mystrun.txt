@@ -1,0 +1,14 @@
+;! runs myst
+; SSMYST.SCR running: its window, its pictures (saver.py), a key ends it
+run C:\WINDOWS\SSMYST.SCR /s
+wait 2500
+dump
+snap R1.BMP
+wait 1500
+snap R2.BMP
+wait 1500
+snap R3.BMP
+kdown 41
+kup 41
+wait 1500
+dump

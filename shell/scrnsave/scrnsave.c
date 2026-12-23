@@ -324,8 +324,12 @@ void ss_set_password(HWND dlg)
    column c are c, c-1..c+1, c-2..c+1, c-2..c+2, c-3..c+2, c-4..c+3. A
    press sends the parent WM_VSCROLL SB_LINEUP or SB_LINEDOWN with the
    control in the high word of lParam. */
-static const signed char arrow_span[6][2] = {
+static const signed char arrow_wide[6][2] = {
     { 0, 0 }, { -1, 1 }, { -2, 1 }, { -2, 2 }, { -3, 2 }, { -4, 3 }
+};
+/* in a control 12 pixels wide (Mystify's) */
+static const signed char arrow_narrow[6][2] = {
+    { 0, 0 }, { -1, 0 }, { -1, 1 }, { -2, 1 }, { -2, 2 }, { -3, 2 }
 };
 
 static void arrow_paint(HWND w, HDC dc)
@@ -333,7 +337,9 @@ static void arrow_paint(HWND w, HDC dc)
     RECT r, t;
     HBRUSH face, black;
     int mid, cx, k;
+    const signed char (*arrow_span)[2];
     GetClientRect(w, &r);
+    arrow_span = r.right < 12 ? arrow_narrow : arrow_wide;
     face = CreateSolidBrush(GetSysColor(COLOR_BTNFACE));
     black = GetStockObject(BLACK_BRUSH);
     FillRect(dc, &r, face);

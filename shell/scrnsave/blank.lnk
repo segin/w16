@@ -1,0 +1,11 @@
+# wlink directives for SCRNSAVE.SCR (objects and output come from the Makefile);
+# the description is what Control Panel lists the saver by (3.1 SDK 14.2.3)
+format windows
+option quiet
+option start=start
+option stack=4k
+option heapsize=1k
+option description 'SCRNSAVE : Blank Screen'
+library windows.lib
+# the exports' ordinals as Windows 3.1's saver has them
+export DEFAULTPROC.1

@@ -2,8 +2,8 @@
 # Screen saver regression against the original (ARCHITECTURE.md 15.8):
 # each scenario in tests/scripts/ss/*.txt (a SNAP.EXE script,
 # tests/apps/snap.c) runs once on the reference Windows 3.1 as it is and
-# once with w16's SSSTARS.SCR (and whatever else the scenario names)
-# copied over Microsoft's. The INI files (CONTROL.INI, WIN.INI,
+# once with w16's savers (SAVERS below, and whatever else the scenario
+# names) copied over Microsoft's. The INI files (CONTROL.INI, WIN.INI,
 # SYSTEM.INI) must come out byte-identical; the window dumps in the
 # logs must be the same (the lines "WIN ..."); no screenshot may differ
 # from the original's by more pixels than tests/scripts/ss.baseline
@@ -20,6 +20,9 @@
 #   ;! ini FILE SEC:KEY=VAL set a key in the reference's C:\FILE (both runs;
 #                           tests/scripts/iniset.py)
 #   ;! stars N              the density the R*.BMP screens are checked for
+#   ;! runs KIND            the R*.BMP screens are Flying Windows', Marquee's
+#                           or Mystify's (flywin, marque, myst:
+#                           tests/scripts/ss/saver.py), not the starfield's
 #   ;! timeout SECS         the session's time limit (default 120)
 #   ;! nodump               do not compare the window dumps
 #   ;! dumpskip REGEX       leave the dump lines matching REGEX out (windows
@@ -52,8 +55,9 @@ dumps() {
 
 for n in $names; do
     s=$dir/$n.txt
-    common="" w16="$root/build/dos/SSSTARS.SCR=WINDOWS/SSSTARS.SCR" stars=25 tmo=120 nodump=
-    get="" inis="CONTROL.INI WIN.INI SYSTEM.INI" crops="" dskip=""
+    common="" w16="" stars=25 tmo=120 nodump=
+    get="" kind="" inis="CONTROL.INI WIN.INI SYSTEM.INI" crops="" dskip=""
+    for sv in SSSTARS SSFLYWIN SSMARQUE SSMYST SCRNSAVE; do w16="$w16 $root/build/dos/$sv.SCR=WINDOWS/$sv.SCR"; done
     pre=$out/$n/pre
     rm -rf "$pre"; mkdir -p "$pre"
     while read -r tag a b c; do
@@ -63,6 +67,7 @@ for n in $names; do
         build) common="$common $root/build/dos/$b=$c" ;;
         w16)   w16="$w16 $root/build/dos/$b=$c" ;;
         stars) stars=$b ;;
+        runs)  kind=$b ;;
         timeout) tmo=$b ;;
         nodump) nodump=1 ;;
         dumpskip) dskip="$b" ;;
@@ -110,7 +115,8 @@ for n in $names; do
         case $k in
         R*)
             for who in orig w16; do
-                if ! r=$(python3 -I "$dir/stars.py" "$out/$n/$who/$k.BMP" "$stars"); then
+                if [ -n "$kind" ]; then set -- "$dir/saver.py" "$kind"; else set -- "$dir/stars.py"; fi
+                if ! r=$(python3 -I "$@" "$out/$n/$who/$k.BMP" "$stars"); then
                     result=FAIL; echo "  $n: $who's $k: $r"
                 fi
             done

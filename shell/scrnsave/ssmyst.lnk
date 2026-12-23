@@ -1,0 +1,17 @@
+# wlink directives for SSMYST.SCR (objects and output come from the Makefile);
+# the description is what Control Panel lists the saver by (3.1 SDK 14.2.3)
+format windows
+option quiet
+option start=start
+option stack=8k
+option heapsize=4k
+option description 'SCRNSAVE : Mystify'
+library windows.lib
+# the exports' ordinals as Windows 3.1's saver has them
+export SCREENSAVERPROC.1
+export ARROWCONTROLPROC.2
+export SCREENSAVERCONFIGUREDIALOG.3
+export DLGCHANGEPASSWORD.4
+export DLGGETPASSWORD.5
+export DLGINVALIDPASSWORD.6
+export HELPMESSAGEFILTERHOOKFUNCTION.7

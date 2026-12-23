@@ -1,0 +1,47 @@
+/*
+ * ssmyst.rc - SSMYST.SCR's resources. The Setup dialog's layout (dialog
+ * units, control IDs, styles, text) is Windows 3.1's as its window dump
+ * and screenshots show it (tests/scripts/ss; ARCHITECTURE.md 3); the icon
+ * is our own (tools/savericons.py).
+ */
+#include <windows.h>
+#include "scrnsave.h"
+#include "ssmyst.h"
+
+ID_APP ICON "ssmyst.ico"
+
+STRINGTABLE
+BEGIN
+    IDS_DESCRIPTION,  "Mystify"
+    IDS_POLYGON1,     "Polygon 1"
+    IDS_POLYGON1 + 1, "Polygon 2"
+    idsAppName,       "Screen Saver.Mystify"
+END
+
+DLG_SCRNSAVECONFIGURE DIALOG 8, 16, 236, 120
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Mystify Setup"
+FONT 8, "MS Sans Serif"
+BEGIN
+    CONTROL "OK", IDOK, "Button", BS_DEFPUSHBUTTON | WS_TABSTOP | WS_GROUP, 178, 8, 50, 14
+    CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP | WS_GROUP, 178, 26, 50, 14
+    CONTROL "&Help", IDC_HELP, "Button", BS_PUSHBUTTON | WS_TABSTOP | WS_GROUP, 178, 44, 50, 14
+    CONTROL "Object", -1, "Button", BS_GROUPBOX, 4, 3, 168, 79
+    CONTROL "Sh&ape:", -1, "Static", SS_LEFT | WS_GROUP, 8, 20, 30, 12
+    CONTROL "", IDC_SHAPE, "ComboBox", CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP | WS_GROUP, 42, 19, 48, 60
+    CONTROL "Acti&ve", IDC_ACTIVE, "Button", BS_CHECKBOX | WS_TABSTOP | WS_GROUP, 94, 19, 32, 14
+    CONTROL "&Lines:", -1, "Static", SS_LEFT | WS_GROUP, 140, 9, 30, 10
+    CONTROL "", IDC_LINES, "Edit", WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP | WS_GROUP, 140, 19, 12, 12
+    CONTROL "", IDC_LINESA, "cpArrow", WS_BORDER | WS_TABSTOP | WS_GROUP, 152, 19, 7, 12
+    CONTROL "Colors To Use", IDC_COLORSBOX, "Button", BS_GROUPBOX, 8, 34, 158, 42
+    CONTROL "&Two Colors", IDC_TWOCOLORS, "Button", BS_RADIOBUTTON | WS_GROUP, 12, 44, 60, 12
+    CONTROL "", IDC_COLOR1, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | WS_VSCROLL | WS_TABSTOP | WS_DISABLED, 76, 44, 40, 80
+    CONTROL "", IDC_COLOR2, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | WS_VSCROLL | WS_TABSTOP | WS_DISABLED, 120, 44, 40, 80
+    CONTROL "&Multiple Random Colors", IDC_MANYCOLORS, "Button", BS_RADIOBUTTON | WS_TABSTOP | WS_GROUP, 12, 61, 100, 12
+    CONTROL "Password Options", -1, "Button", BS_GROUPBOX, 4, 84, 168, 30
+    CONTROL "&Password Protected", IDC_PROTECTED, "Button", BS_CHECKBOX | WS_TABSTOP | WS_GROUP, 8, 95, 80, 14
+    CONTROL "&Set Password...", IDC_SETPASSWORD, "Button", BS_PUSHBUTTON | WS_TABSTOP | WS_GROUP | WS_DISABLED, 90, 95, 73, 14
+    CONTROL "&Clear Screen", IDC_CLEAR, "Button", BS_CHECKBOX | WS_TABSTOP | WS_GROUP, 178, 62, 60, 14
+END
+
+#include "scrnsave.dlg"

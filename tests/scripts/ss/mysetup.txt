@@ -1,0 +1,42 @@
+;! nodump
+; Mystify: Setup (Two Colors, the lists, Lines' limits, Polygon 2, not
+; Active, Clear Screen; no dumps: the lists' entries), OK
+blinktime 65535
+run C:\WINDOWS\SSMYST.SCR /c
+wait 3000
+snap S1.BMP
+alt t
+wait 400
+snap S2.BMP
+key 09
+key 28
+wait 400
+snap S3.BMP
+key 73
+wait 500
+snap S4.BMP
+key 73
+alt l
+type 0
+wait 300
+snap S5.BMP
+key 08
+type 16
+wait 300
+snap S6.BMP
+key 08
+key 08
+type 9
+mclick 284 71
+wait 300
+snap S7.BMP
+alt a
+key 28
+wait 300
+alt v
+wait 300
+snap S8.BMP
+alt c
+wait 200
+key 0D
+wait 1500

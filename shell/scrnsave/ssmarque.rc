@@ -1,0 +1,48 @@
+/*
+ * ssmarque.rc - SSMARQUE.SCR's resources. The Setup dialog's layout
+ * (dialog units, control IDs, styles, text) is Windows 3.1's as its window
+ * dump and screenshots show it (tests/scripts/ss; ARCHITECTURE.md 3); the
+ * icon is our own (tools/savericons.py).
+ */
+#include <windows.h>
+#include "scrnsave.h"
+#include "ssmarque.h"
+
+ID_APP ICON "ssmarque.ico"
+
+STRINGTABLE
+BEGIN
+    IDS_DESCRIPTION, "Marquee"
+    IDS_DEFTEXT,     "w16"                  /* BRANDING */
+    IDS_FORMATTEXT,  "Format Text"
+    idsAppName,      "Screen Saver.Marquee"
+END
+
+DLG_SCRNSAVECONFIGURE DIALOG 8, 16, 286, 150
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Marquee Setup"
+FONT 8, "MS Sans Serif"
+BEGIN
+    CONTROL "OK", IDOK, "Button", BS_DEFPUSHBUTTON | WS_TABSTOP | WS_GROUP, 214, 8, 64, 14
+    CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP | WS_GROUP, 214, 26, 64, 14
+    CONTROL "&Format Text...", IDC_FORMAT, "Button", BS_PUSHBUTTON | WS_TABSTOP | WS_GROUP, 214, 44, 64, 14
+    CONTROL "Position", -1, "Button", BS_GROUPBOX | WS_GROUP, 4, 4, 112, 28
+    CONTROL "&Centered", IDC_CENTERED, "Button", BS_RADIOBUTTON | WS_TABSTOP | WS_GROUP, 8, 15, 50, 12
+    CONTROL "&Random", IDC_RANDOM, "Button", BS_RADIOBUTTON, 62, 15, 50, 12
+    CONTROL "&Background Color:", -1, "Static", SS_LEFT | WS_GROUP, 4, 38, 68, 10
+    CONTROL "", IDC_BACKCOLOR, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | WS_VSCROLL | WS_TABSTOP | WS_GROUP, 74, 36, 42, 50
+    CONTROL "Spee&d", -1, "Button", BS_GROUPBOX | WS_GROUP, 118, 4, 91, 44
+    CONTROL "Slow", -1, "Static", SS_LEFT | WS_GROUP, 123, 18, 16, 8
+    CONTROL "Fast", -1, "Static", SS_LEFT | WS_GROUP, 190, 18, 15, 8
+    CONTROL "", IDC_SPEED, "ScrollBar", SBS_HORZ | WS_TABSTOP | WS_GROUP, 123, 33, 82, 12
+    CONTROL "Te&xt:", -1, "Static", SS_LEFT | WS_GROUP, 4, 53, 18, 9
+    CONTROL "", IDC_TEXT, "Edit", WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP | WS_GROUP, 32, 51, 177, 12
+    CONTROL "Text Example", -1, "Button", BS_GROUPBOX | WS_GROUP, 4, 64, 205, 50
+    CONTROL "", IDC_EXAMPLE, "showtext", WS_BORDER | WS_GROUP, 8, 78, 197, 30
+    CONTROL "Password Options", -1, "Button", BS_GROUPBOX, 4, 115, 205, 31
+    CONTROL "&Password Protected", IDC_PROTECTED, "Button", BS_CHECKBOX | WS_TABSTOP | WS_GROUP, 8, 126, 80, 14
+    CONTROL "&Set Password...", IDC_SETPASSWORD, "Button", BS_PUSHBUTTON | WS_TABSTOP | WS_GROUP | WS_DISABLED, 100, 126, 80, 14
+    CONTROL "&Help", IDC_HELP, "Button", BS_PUSHBUTTON | WS_TABSTOP | WS_GROUP, 214, 62, 64, 14
+END
+
+#include "scrnsave.dlg"

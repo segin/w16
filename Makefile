@@ -2232,7 +2232,7 @@ $(DOS)/CLIPBRD.EXE: $(CLIPBRD_OBJ) $(B)/shell/clipbrd/clipbrd.res shell/clipbrd/
 # library (scrnsave.c, pwenc.c, scrnsave.dlg) linked into each saver ----
 SCRNSAVE_O := $(B)/shell/start.o $(B)/shell/write/i4.o $(B)/shell/scrnsave/scrnsave.o $(B)/shell/scrnsave/pwenc.o
 SCRNSAVE_H := shell/scrnsave/scrnsave.h
-SAVERS     := SSSTARS
+SAVERS     := SSSTARS SSFLYWIN SSMARQUE SSMYST SCRNSAVE
 shell: $(SAVERS:%=$(DOS)/%.SCR)
 $(B)/shell/scrnsave/%.o: shell/scrnsave/%.c $(SCRNSAVE_H) $(wildcard shell/scrnsave/ss*.h)
 	@mkdir -p $(@D)
@@ -2243,13 +2243,38 @@ $(B)/shell/scrnsave/ssstars.ico: tools/starsicon.py tools/mkicons.py
 $(B)/shell/scrnsave/%.res: shell/scrnsave/%.rc shell/scrnsave/scrnsave.dlg $(SCRNSAVE_H) \
                            shell/scrnsave/%.h $(B)/shell/scrnsave/%.ico
 	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/scrnsave -i=$(B)/shell/scrnsave -fo=$@ $<
-$(DOS)/SSSTARS.SCR: $(SCRNSAVE_O) $(B)/shell/scrnsave/ssstars.o $(B)/shell/scrnsave/ssstars.res \
-                    shell/scrnsave/ssstars.lnk tools/nemark.py
+$(B)/shell/scrnsave/ssflywin.ico $(B)/shell/scrnsave/ssmarque.ico $(B)/shell/scrnsave/ssmyst.ico: \
+        $(B)/shell/scrnsave/ss%.ico: tools/savericons.py tools/mkicons.py
 	@mkdir -p $(@D)
-	$(WLINK) @shell/scrnsave/ssstars.lnk name $@ libpath $(WATCOM)/lib286/win \
-	    option map=$(B)/shell/scrnsave/ssstars.map \
-	    option resource=$(B)/shell/scrnsave/ssstars.res \
-	    file { $(SCRNSAVE_O) $(B)/shell/scrnsave/ssstars.o }
+	python3 tools/savericons.py $* $@
+# (the colour lists: Marquee and Mystify)
+$(DOS)/SSMARQUE.SCR $(DOS)/SSMYST.SCR: SAVER_X := $(B)/shell/scrnsave/sscolor.o
+$(DOS)/SSMARQUE.SCR $(DOS)/SSMYST.SCR: $(B)/shell/scrnsave/sscolor.o
+define saver
+$(DOS)/$(1).SCR: $(SCRNSAVE_O) $(B)/shell/scrnsave/$(2).o $(B)/shell/scrnsave/$(2).res \
+                 shell/scrnsave/$(2).lnk tools/nemark.py
+	@mkdir -p $$(@D)
+	$(WLINK) @shell/scrnsave/$(2).lnk name $$@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/shell/scrnsave/$(2).map \
+	    option resource=$(B)/shell/scrnsave/$(2).res \
+	    file { $(SCRNSAVE_O) $(B)/shell/scrnsave/$(2).o $$(SAVER_X) }
+	python3 tools/nemark.py $$@ 3.10
+endef
+$(eval $(call saver,SSSTARS,ssstars))
+$(eval $(call saver,SSFLYWIN,ssflywin))
+$(eval $(call saver,SSMARQUE,ssmarque))
+$(eval $(call saver,SSMYST,ssmyst))
+# SCRNSAVE.SCR, Blank Screen: not on the library
+$(B)/shell/scrnsave/blank.o: shell/scrnsave/blank.h
+$(B)/shell/scrnsave/blank.res: shell/scrnsave/blank.rc shell/scrnsave/blank.h
+	@mkdir -p $(@D)
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/scrnsave -fo=$@ $<
+$(DOS)/SCRNSAVE.SCR: $(B)/shell/start.o $(B)/shell/scrnsave/blank.o $(B)/shell/scrnsave/blank.res \
+                     shell/scrnsave/blank.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @shell/scrnsave/blank.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/shell/scrnsave/blank.map option resource=$(B)/shell/scrnsave/blank.res \
+	    file { $(B)/shell/start.o $(B)/shell/scrnsave/blank.o }
 	python3 tools/nemark.py $@ 3.10
 
 # the password encoding on the host against 3.1's observed passwords

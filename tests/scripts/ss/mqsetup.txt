@@ -1,0 +1,47 @@
+;! ini WINDOWS/CONTROL.INI Screen Saver.Marquee:Text=Hello
+;! crop C1 500x140+8+2
+;! crop C2 500x140+8+2
+;! crop C3 500x128+8+2
+;! crop C4 200x60+8+60
+;! nodump
+; Marquee: Setup (the example box, which moves, left out of the shots;
+; the colour list's entries hold what is Microsoft's own, so no dumps),
+; Format Text, OK (Centered again before it: 3.1 loses a Random chosen
+; before other settings are changed, w16 keeps it)
+blinktime 65535
+run C:\WINDOWS\SSMARQUE.SCR /c
+wait 3000
+snap C1.BMP
+mclick 160 60
+alt d
+key 22
+key 27
+key 23
+wait 300
+snap C2.BMP
+alt x
+type Hi there
+alt b
+key 28
+key 28
+wait 300
+snap C3.BMP
+key 73
+wait 500
+snap C4.BMP
+key 73
+clickid 6D
+wait 2500
+alt k
+wait 200
+type Arial
+key 09
+wait 500
+key 0D
+wait 1000
+alt p
+wait 300
+mclick 60 60
+wait 300
+key 0D
+wait 1500

@@ -1130,7 +1130,7 @@
 #              blocks the ACKs return, the group files and PROGMAN.INI with
 #              w16's PROGMAN as with Microsoft's, on the reference install
 #   scrnsave   the screen savers (tests/ssscenarios.sh, a part per
-#              tests/scripts/ss/*.txt): w16's SSSTARS.SCR on the reference
+#              tests/scripts/ss/*.txt): w16's five savers on the reference
 #              install against Microsoft's: the Setup and password dialogs,
 #              Control Panel's Desktop with it (w16's MAIN.CPL), the running
 #              saver (stars), USER starting it (w16's USER: time-out,

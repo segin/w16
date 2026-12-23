@@ -1,0 +1,19 @@
+# wlink directives for SSMARQUE.SCR (objects and output come from the Makefile);
+# the description is what Control Panel lists the saver by (3.1 SDK 14.2.3)
+format windows
+option quiet
+option start=start
+option stack=8k
+option heapsize=4k
+option description 'SCRNSAVE : Marquee'
+library windows.lib
+library commdlg.lib
+# the exports' ordinals as Windows 3.1's saver has them
+export SCREENSAVERPROC.1
+export SCREENSAVERCONFIGUREDIALOG.2
+export SHOWTEXTPROC.3
+export DLGCHANGEPASSWORD.4
+export DLGGETPASSWORD.5
+export DLGINVALIDPASSWORD.6
+export CHOOSEFONTHOOKPROC.7
+export HELPMESSAGEFILTERHOOKFUNCTION.8

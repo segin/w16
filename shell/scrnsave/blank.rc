@@ -1,0 +1,10 @@
+/* blank.rc - SCRNSAVE.SCR's strings, as Windows 3.1's saver shows them
+   (tests/scripts/ss/blank.txt). */
+#include <windows.h>
+#include "blank.h"
+
+STRINGTABLE
+BEGIN
+    IDS_TITLE,     "Default Screen Saver"
+    IDS_NOOPTIONS, "This screen saver has no options that you can set."
+END

@@ -1,0 +1,36 @@
+; Flying Windows: Setup (keys, limits, the password box), OK
+blinktime 65535
+run C:\WINDOWS\SSFLYWIN.SCR /c
+wait 3000
+alt w
+wait 200
+key 23
+wait 200
+snap A1.BMP
+key 24
+key 22
+wait 200
+snap A2.BMP
+alt d
+wait 200
+type 201
+wait 200
+snap A3.BMP
+key 08
+key 08
+key 08
+type 30
+wait 200
+alt p
+wait 200
+key 20
+wait 200
+snap A4.BMP
+wait 700
+key 0D
+wait 1500
+run C:\WINDOWS\SSFLYWIN.SCR /c
+wait 2500
+dump
+key 1B
+wait 1000
