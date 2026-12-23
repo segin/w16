@@ -23,8 +23,9 @@
 # 2026-11-23; it was the last of Accessories before). The Clipboard
 # Viewer (CLIPBRD.EXE, its own icon), in 3.1's Setup's Main group, is the
 # eighth, and Print Manager (PRINTMAN.EXE, its own icon; ARCHITECTURE.md
-# 15.18), there the third, the ninth: last so that the items before keep
-# their places. Commands
+# 15.18), there the third, the ninth; w16 Setup (WINSETUP.EXE, 15.20),
+# there the sixth, the tenth: last so that the items before keep their
+# places. Commands
 # and icon files are bare names, found in the w16 directory (or on the
 # PATH), as Setup writes them.
 file MAIN.GRP
@@ -41,3 +42,4 @@ item PIF Editor | PIFEDIT.EXE | PIFEDIT.EXE
 item VM Task Manager | VMTASK.EXE | VMTASK.EXE
 item Clipboard Viewer | CLIPBRD.EXE | CLIPBRD.EXE
 item Print Manager | PRINTMAN.EXE | PRINTMAN.EXE
+item w16 Setup | WINSETUP.EXE | WINSETUP.EXE

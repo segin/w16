@@ -1,0 +1,11 @@
+# wlink directives for WINSETUP.EXE (objects and output come from the Makefile)
+format windows
+option quiet
+option start=start
+option stack=12k
+option heapsize=2k
+option description 'w16 Setup'
+library windows.lib
+library shell.lib
+library commdlg.lib
+library ver.lib

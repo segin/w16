@@ -27,9 +27,12 @@
  *                           service is the first answer's item
  *   answer ITEM TEXT        what it gets then (~ a tab, ^ LF, ` CR)
  *   menu CLASS, cmd CLASS ID, active, type ID TEXT, press ID
- *                           another program's menu; a command to it; the
+ *                           another program's menu (CLASS "-": the window
+ *                           in front); a command to it; the
  *                           window in front and its controls; text for one
  *                           of those; a button of it
+ *   radio ID FIRST LAST    a radio button of the window in front
+ *   pick ID N               line N of a list or a combo box of the window in front
  *   key CLASS CHILD VK [N]  a key to a window below it (a list: line N chosen first)
  *   sleep MS
  */
@@ -37,7 +40,7 @@
 #include <string.h>
 
 static HFILE lf;
-static char script[16000], b[4000], w[6][200], rest[300];
+static char script[16000], b[6000], w[6][200], rest[300];
 static int nw;
 static char ans[8][2][200];     /* what "answer" gave: an item, its text */
 static int nans;
@@ -106,6 +109,14 @@ static HWND below(HWND h, LPCSTR c)
         if ((r = below(k, c)) != 0) return r;
     }
     return 0;
+}
+
+/** @brief The window in front. @return it */
+static HWND front(void)
+{
+    HWND h = GetWindow(GetDesktopWindow(), GW_CHILD);
+    while (h && !IsWindowVisible(h)) h = GetWindow(h, GW_HWNDNEXT);
+    return h;
 }
 
 /** @brief The part of a server ("raw"): what a client asks is logged,
@@ -378,8 +389,8 @@ static void step(void)
         while (*q == ' ') q++;
         for (; *q; q++) *o++ = *q == '~' ? '\t' : *q == '^' ? '\n' : *q == '`' ? '\r' : *q;
         *o = 0; nans++;
-    } else if (IS("menu")) { HWND h = FindWindow(rest, NULL); if (h) menu(GetMenu(h), 0); }
-    else if (IS("cmd")) { HWND h = FindWindow(w[1], NULL); PostMessage(h, WM_COMMAND, format(w[2]), 0); pump(1500); }
+    } else if (IS("menu")) { HWND h = lstrcmp(rest, "-") ? FindWindow(rest, NULL) : front(); if (h) menu(GetMenu(h), 0); }
+    else if (IS("cmd")) { HWND h = lstrcmp(w[1], "-") ? FindWindow(w[1], NULL) : front(); PostMessage(h, WM_COMMAND, format(w[2]), 0); pump(1500); }
     else if (IS("active")) {
         HWND h = GetActiveWindow(), k;
         HWND f = GetFocus();
@@ -390,6 +401,15 @@ static void step(void)
         for (k = GetWindow(h, GW_CHILD); k; k = GetWindow(k, GW_HWNDNEXT)) {
             GetClassName(k, b, 40); wsprintf(t, "\r\n  %u %s ", GetWindowWord(k, GWW_ID), (LPSTR)b); out(t);
             b[0] = 0; SendMessage(k, WM_GETTEXT, 100, (LPARAM)(LPSTR)b); out(b);
+            {   RECT r; POINT o; int q, c2;
+                GetWindowRect(k, &r); o.x = r.left; o.y = r.top; ScreenToClient(h, &o);
+                wsprintf(t, " @%d,%d %dx%d%s", o.x, o.y, r.right - r.left, r.bottom - r.top,
+                         (LPSTR)(!IsWindowVisible(k) ? " hidden" : !IsWindowEnabled(k) ? " gray" : "")); out(t);
+                GetClassName(k, b, 40);
+                c2 = !lstrcmpi(b, "ListBox") ? LB_GETCOUNT : !lstrcmpi(b, "ComboBox") ? CB_GETCOUNT : 0;
+                if (c2) for (q = 0; q < (int)SendMessage(k, c2, 0, 0) && q < 40; q++) {
+                    b[0] = 0; SendMessage(k, c2 == LB_GETCOUNT ? LB_GETTEXT : CB_GETLBTEXT, q, (LPARAM)(LPSTR)b);
+                    b[90] = 0; out("\r\n      - "); out(b); } }
         }
     } else if (IS("type") || IS("press") || IS("dump")) {
         HWND h = GetWindow(GetDesktopWindow(), GW_CHILD);
@@ -407,6 +427,17 @@ static void step(void)
             PostMessage(k, WM_KEYDOWN, format(w[3]), 1); PostMessage(k, WM_KEYUP, format(w[3]), 0xC0000001ul);
             pump(1500);
         }
+    } else if (IS("radio")) {
+        CheckRadioButton(front(), format(w[2]), format(w[3]), format(w[1]));
+    } else if (IS("pick")) {            /* a line of a list or a combo box */
+        HWND k = GetDlgItem(front(), format(w[1]));
+        GetClassName(k, b, 40);
+        if (!lstrcmpi(b, "ComboBox")) {
+            SendMessage(k, CB_SETCURSEL, format(w[2]), 0);
+            PostMessage(front(), WM_COMMAND, format(w[1]), MAKELPARAM(k, CBN_SELENDOK));
+        } else if (GetWindowLong(k, GWL_STYLE) & (LBS_MULTIPLESEL | LBS_EXTENDEDSEL)) SendMessage(k, LB_SETSEL, TRUE, MAKELPARAM(format(w[2]), 0));
+        else SendMessage(k, LB_SETCURSEL, format(w[2]), 0);
+        pump(800);
     } else if (IS("sleep")) { long v = 0; char *p = rest; while (*p >= '0') v = v * 10 + *p++ - '0'; pump(v); }
     else out("?");
     i = 0; i = i;
@@ -414,11 +445,19 @@ static void step(void)
 
 int PASCAL WinMain(HINSTANCE hi, HINSTANCE prev, LPSTR cmd, int sc)
 {
-    HFILE f = _lopen("C:\\CSP.TXT", OF_READ);
+    HFILE f;
     char *p = script;
     int n = 0;
     prev = prev; cmd = cmd; sc = sc;
     me = hi;
+    if ((f = _lopen("C:\\CSP.LOG", OF_READ)) != HFILE_ERROR) {     /* Windows was restarted */
+        lf = _lopen("C:\\CSP.LOG", OF_WRITE);
+        _llseek(lf, 0, 2);
+        out("Windows started again\r\n");
+        ExitWindows(0, 0);
+        return 0;
+    }
+    f = _lopen("C:\\CSP.TXT", OF_READ);
     lf = _lcreat("C:\\CSP.LOG", 0);
     if (f != HFILE_ERROR) { n = _lread(f, script, sizeof script - 1); _lclose(f); }
     script[n] = 0;

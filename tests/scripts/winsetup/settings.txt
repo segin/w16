@@ -1,0 +1,25 @@
+# another display and keyboard; then a mouse from an OEM's disk
+run WINSETUP.EXE
+sleep 1000
+cmd - 111
+pick 16385 2
+pick 16386 1
+press 1
+active
+press 2
+active
+cmd - 111
+pick 16388 1
+type 101 C:\NOTHERE
+press 1
+press 1
+active
+type 101 C:\OEM
+press 1
+active
+press 1
+press 1
+active
+press 2
+active
+file C:\W16\SYSTEM\OEMMOUSE.DRV

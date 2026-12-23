@@ -1,0 +1,75 @@
+run WINSETUP.EXE: 1
+sleep 1500: 
+active: #32770 "w16 Setup"
+  65535 Static Welcome to w16. Type your name and, if you like, your company's; About boxes show them. @14,13 378x29
+  65535 Static &Name: @14,55 88x13
+  111 Edit  @105,52 287x20
+  65535 Static &Company: @14,85 88x13
+  112 Edit  @105,81 287x20
+  1 Button OK @105,124 88x23
+  2 Button Cancel @214,124 88x23
+type 111 A Name: 
+type 112 A Company: 
+press 1: 
+active: #32770 "w16 Setup"
+  65535 Static  @18,48 32x32
+  65535 Static This is what you typed:
+
+Name:	A Name
+Company:	A Company
+
+Is it right? @68,16 186x96
+  6 Button &Yes @68,134 58x28
+  7 Button &No @142,134 58x28
+press 6: 
+sleep 1000: 
+active: #32770 "Changes to CONFIG.SYS and AUTOEXEC.BAT"
+  65535 Static w16 runs best with some changes to CONFIG.SYS and AUTOEXEC.BAT. What is Setup to do? @14,13 385x29
+  4400 Button &Make the changes now. The old files are kept as .OLD. @21,52 385x20
+  4401 Button &Save the changed files beside them, as .WIN. @21,75 385x20
+  4402 Button &Leave both files as they are. @21,98 385x20
+  1 Button OK @53,150 88x23
+  2 Button Cancel @161,150 88x23
+  107 Button &Review... @270,150 88x23
+press 107: 
+active: #32770 "The Changed Files"
+  65535 Static &CONFIG.SYS: @14,10 350x13
+  109 Edit FILES=30
+BUFFERS=20
+DEVICE=C:\HIMEMX.EXE
+STACKS=9,256
+ @14,26 476x98
+  65535 Static &AUTOEXEC.BAT: @14,133 350x13
+  110 Edit @ECHO OFF
+PATH C:\W16
+SET TEMP=C:\W16\TEMP
+CD \W16
+WIN /3
+CD \
+C:\POWEROFF.COM
+ @14,150 476x98
+  1 Button OK @154,257 88x23
+  2 Button Cancel @263,257 88x23
+press 1: 
+press 1: 
+sleep 14000: 
+active: #32770 "Set Up Applications"
+  65535 Static Setup can search your hard disks for applications and then set them up to run with w16. Choose wher @14,13 336x52
+  65535 Static Setup &will search: @14,72 172x13
+  102 ListBox  @13,88 214x80
+      - Path
+      - C: (Local Drive)
+  1 Button &Search Now @261,78 88x23
+  2 Button Cancel @261,111 88x23
+  4100 Button &Help @261,143 88x23
+press 2: 
+sleep 1000: 
+active: #32770 "Exit w16 Setup"
+  65535 Static The changes take effect when w16 starts again. Save your work in other programs before you restart  @14,13 350x42
+  1 Button &Restart w16 @60,72 116x23
+  2 Button &Continue @200,72 116x23
+press 2: 
+sleep 1000: 
+active: Progman "Program Manager"
+  1 MDIClient  @-1,-1 506x292
+Windows started again

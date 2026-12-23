@@ -1,0 +1,23 @@
+# the first start
+run WINSETUP.EXE
+sleep 1500
+active
+type 111 A Name
+type 112 A Company
+press 1
+active
+press 6
+sleep 1000
+active
+press 107
+active
+press 1
+press 1
+sleep 14000
+active
+press 2
+sleep 1000
+active
+press 2
+sleep 1000
+active

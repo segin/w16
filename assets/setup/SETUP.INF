@@ -1,0 +1,83 @@
+; SETUP.INF - what w16's Setup (WINSETUP.EXE) can install and change.
+; The sections are those of Microsoft's Device Driver Adaptation Guide, so
+; an OEMSETUP.INF reads the same. tools/mksetupinf.py fills in the sizes
+; (@) and [progman.groups] when w16 is built.
+
+[disks]
+1 = ., "w16 (its W16 directory; drivers are in SYSTEM)"
+
+; name = driver, "description", "aspect", 286 grabber, logo, virtual
+;        device, 386 grabber, EGA driver, logo data, more settings
+[display]
+vga = 1:vga.drv, "VGA", "100,96,96", 1:vgacolor.2gr,, *vddvga, 1:vga.3gr
+svga648 = 1:svga.drv, "Super VGA (640x480, 256 colors)", "100,96,96", 1:vgacolor.2gr,, *vddvga, 1:vga.3gr,,, svga648
+svga808 = 1:svga.drv, "Super VGA (800x600, 256 colors)", "100,96,96", 1:vgacolor.2gr,, *vddvga, 1:vga.3gr,,, svga808
+svga8016 = 1:svga.drv, "Super VGA (800x600, 65536 colors)", "100,96,96", 1:vgacolor.2gr,, *vddvga, 1:vga.3gr,,, svga8016
+svga108 = 1:svga.drv, "Super VGA (1024x768, 256 colors)", "100,96,96", 1:vgacolor.2gr,, *vddvga, 1:vga.3gr,,, svga108
+svga1016 = 1:svga.drv, "Super VGA (1024x768, 65536 colors)", "100,96,96", 1:vgacolor.2gr,, *vddvga, 1:vga.3gr,,, svga1016
+
+; file, where to, .INI file, section, "line to go", "line to add"
+[svga648]
+,, system.ini, svga,, "Width=640"
+,, system.ini, svga,, "Height=480"
+,, system.ini, svga,, "BitsPerPixel=8"
+[svga808]
+,, system.ini, svga,, "Width=800"
+,, system.ini, svga,, "Height=600"
+,, system.ini, svga,, "BitsPerPixel=8"
+[svga8016]
+,, system.ini, svga,, "Width=800"
+,, system.ini, svga,, "Height=600"
+,, system.ini, svga,, "BitsPerPixel=16"
+[svga108]
+,, system.ini, svga,, "Width=1024"
+,, system.ini, svga,, "Height=768"
+,, system.ini, svga,, "BitsPerPixel=8"
+[svga1016]
+,, system.ini, svga,, "Width=1024"
+,, system.ini, svga,, "Height=768"
+,, system.ini, svga,, "BitsPerPixel=16"
+
+[keyboard.drivers]
+kbd = 1:keyboard.drv
+
+; tTYPEsSUBTYPEname = "description"
+[keyboard.types]
+t1s0xt = "PC-XT 83 key keyboard"
+t3s0at = "All AT type keyboards (84 - 86 keys)"
+t4s0enha = "Enhanced 101 or 102 key US and Non US keyboards"
+
+; name = driver, "description", virtual device, more settings
+[pointing.device]
+ps2 = 1:mouse.drv, "PS/2 mouse", *vmd
+
+; Add/Remove Components: section = "check box"
+[components]
+comp.readme = "&Readme Files"
+comp.acc = "&Accessories"
+comp.games = "&Games"
+comp.scr = "&Screen Savers"
+
+; "title", bytes, Program Manager's group, files
+[comp.readme]
+"Read Me", @, Main, 1:README.TXT
+"List of files", @,, 1:FILES.TXT
+[comp.acc]
+"Write", @, Accessories, 1:WRITE.EXE
+"Paintbrush", @, Accessories, 1:PBRUSH.EXE, 1:PBRUSH.DLL
+"Cardfile", @, Accessories, 1:CARDFILE.EXE
+"Calendar", @, Accessories, 1:CALENDAR.EXE
+"Calculator", @, Accessories, 1:CALC.EXE
+"Clock", @, Accessories, 1:CLOCK.EXE
+"Character Map", @, Accessories, 1:CHARMAP.EXE
+"Sound Recorder", @, Accessories, 1:SOUNDREC.EXE
+[comp.games]
+"Klondike", @, Games, 1:KLONDIKE.EXE, 1:CARDS.DLL
+"Reversi", @, Games, 1:REVERSI.EXE
+[comp.scr]
+"Starfield Simulation", @,, 1:SSSTARS.SCR
+"Flying Windows", @,, 1:SSFLYWIN.SCR
+"Marquee", @,, 1:SSMARQUE.SCR
+"Mystify", @,, 1:SSMYST.SCR
+"Blank Screen", @,, 1:SCRNSAVE.SCR
+

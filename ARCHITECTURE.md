@@ -2896,6 +2896,18 @@ WfW 3.11's hidden server behind the ClipBook Viewer: clipboard contents kept as 
 
 It uses plain DDE messages, not DDEML. `shell/clipbrd/clpdata.c` has the formats' file form for it and the Clipboard Viewer.
 
+### 15.20 Setup (`shell/winsetup/`, WINSETUP.EXE; scripts `tests/scripts/winsetup/`, boot-test case `winsetup`)
+
+w16's Setup under Windows, after WfW 3.11's WINSETUP.EXE: its window, menu and the boxes Change System Settings, Set Up Applications and Add/Remove Components are laid out as that one's (seen running, `tests/apps/csp.c`), the rest is w16's own. In Main's group as "w16 Setup".
+
+- **Change System Settings:** SYSTEM\SETUP.INF and an OEM's OEMSETUP.INF, both in the form of Microsoft's Device Driver Adaptation Guide: [display], [keyboard.drivers], [keyboard.types], [keyboard.tables], [pointing.device], [disks] and sections of more files and settings. Files are copied by VerInstallFile, compressed ones too; the disk is asked for, and the user before a newer file is replaced. All files are there before the first line of SYSTEM.INI changes. Then w16 restarts, if the user likes.
+- **Set Up Applications:** a search of the path or whole drives, or one program named. Windows programs are told by their NE header (libraries and OS/2 programs left out) and named by their description; DOS programs are those SYSTEM\APPS.INF knows, and get a .PIF (the PIF Editor's `pif.c`). They go into the group Applications by DDE.
+- **Add/Remove Components:** SETUP.INF [components]; `tools/mksetupinf.py` fills in the sizes, and the default groups from `assets/progman/*.txt`.
+- **`WINSETUP /P`** makes the default groups anew; items of the user's stay.
+- **The first start** (SYSTEM.INI [boot] SetupState=1, or SETUPWIN=1 in the environment; nothing sets either yet): the user's name and company into WIN.INI [MS User Info], CONFIG.SYS and AUTOEXEC.BAT (FILES, BUFFERS, STACKS, IFSHLP.SYS where VREDIR is used, PATH, TEMP; an XMS driver missed is told of), the groups, a search for programs, a restart.
+
+**Not there:** copying w16 itself from disks and the DOS half that would start it (SETUP.EXE); the names are not written into USER.EXE; batch files (/H), administrative setup (/A), printers (Control Panel has them), the tutorial, SETUP.HLP. **Not tested:** Change Network Settings, which calls WfW's WFWSETUP.DLL where there is one.
+
 ## 16. OLE
 
 OLE 1.0 is two DLLs: OLECLI.DLL, the client library that Write, Cardfile

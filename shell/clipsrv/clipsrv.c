@@ -368,7 +368,7 @@ static PAGE *find_page(LPCSTR name, BOOL exact)
 /** @brief One more page, before the others. @return it, 0 */
 static PAGE *new_page(LPCSTR file, LPCSTR name)
 {
-    PAGE *p = (PAGE *)LocalAlloc(LPTR, sizeof(PAGE));
+    PAGE *p = (PAGE NEAR *)LocalAlloc(LPTR, sizeof(PAGE));
     if (!p) return 0;
     lstrcpyn(p->file, file, NAMELEN);
     lstrcpyn(p->name, name, NAMELEN);
@@ -616,7 +616,7 @@ static void initiate(HWND from, LPARAM lp)
         if (p->name[0] != '$' && is_remote(from)) return;
     }
     for (i = 0; i < 32 && convs[i]; i++) ;
-    if (i == 32 || (c = (CONV *)LocalAlloc(LPTR, sizeof(CONV))) == 0) return;
+    if (i == 32 || (c = (CONV NEAR *)LocalAlloc(LPTR, sizeof(CONV))) == 0) return;
     c->partner = from;
     if (p) lstrcpy(c->topic, t);
     convs[i] = CreateWindow("ClipSrvConv", "", WS_CHILD, 0, 0, 0, 0, hwndMain, 0, inst, NULL);

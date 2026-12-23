@@ -166,6 +166,8 @@ win386/vserver/          vserver vserverlan
 win386/vredir/           vredir
 drivers/ifshlp/          ifshlp
 shell/clipsrv/           clipsrv
+shell/winsetup/          winsetup
+assets/setup/            winsetup
 drivers/ramdrive/        ramdrive
 tests/dossys.sh          ifshlp ramdrive
 win386/vxd/blockdev*     blockdev int13

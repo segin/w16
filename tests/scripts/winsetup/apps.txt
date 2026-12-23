@@ -1,0 +1,22 @@
+# programs found on the disk; one named by the user
+run WINSETUP.EXE
+sleep 1000
+cmd - 113
+press 1
+active
+pick 102 1
+press 1
+sleep 6000
+active
+press 106
+press 1
+sleep 5000
+active
+cmd - 113
+radio 4301 4300 4301
+press 1
+active
+type 101 C:\DOSP\ODD.COM
+press 1
+sleep 3000
+active

@@ -1,0 +1,34 @@
+; APPS.INF - DOS programs w16's Setup knows, for the .PIF it makes them.
+; Add lines of your own.
+;   file = "title", KB needed, KB wanted, options
+; Options: win (in a window) or full (the whole screen), bgd (runs in the
+; background), exc (alone), gra (keeps memory for graphics), xms=KB, ems=KB,
+; noclose (its window stays when it ends).
+
+[dos.apps]
+123.EXE = "Lotus 1-2-3", 256, 640, full, ems=2048
+4DOS.COM = "4DOS", 128, 640, win, bgd
+BASICA.COM = "BASICA", 128, 640, full, gra
+DBASE.EXE = "dBASE", 256, 640, full
+DEBUG.EXE = "Debug", 128, 640, win
+DOOM.EXE = "Doom", 384, 640, full, gra, exc, xms=8192
+E.EXE = "E Editor", 128, 640, win
+EDIT.COM = "MS-DOS Editor", 330, 640, win
+EDLIN.COM = "Edlin", 128, 640, win
+GWBASIC.EXE = "GW-BASIC", 128, 640, full, gra
+MSD.EXE = "Microsoft Diagnostics", 256, 640, full
+NC.EXE = "Norton Commander", 256, 640, win
+NORTON.EXE = "Norton Utilities", 384, 640, full
+PKUNZIP.EXE = "PKUNZIP", 128, 640, win, bgd, noclose
+PKZIP.EXE = "PKZIP", 128, 640, win, bgd, noclose
+PROCOMM.EXE = "ProComm", 192, 640, win, bgd
+Q.EXE = "QEdit", 128, 640, win
+QBASIC.EXE = "QBasic", 330, 640, full, gra
+QUATTRO.EXE = "Quattro", 384, 640, full, gra
+TELIX.EXE = "Telix", 192, 640, win, bgd
+TURBO.EXE = "Turbo Pascal", 384, 640, full
+WOLF3D.EXE = "Wolfenstein 3-D", 512, 640, full, gra, exc, xms=1024
+WORD.EXE = "Microsoft Word for MS-DOS", 384, 640, full
+WP.EXE = "WordPerfect", 384, 640, full, ems=1024
+WS.EXE = "WordStar", 256, 640, full
+XTREE.EXE = "XTree", 192, 640, win

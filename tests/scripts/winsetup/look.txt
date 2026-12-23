@@ -1,0 +1,17 @@
+# the windows and boxes
+run WINSETUP.EXE
+sleep 1500
+active
+menu -
+cmd - 111
+active
+press 2
+cmd - 113
+active
+press 2
+cmd - 118
+active
+press 2
+cmd - 103
+active
+press 1
