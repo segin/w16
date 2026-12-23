@@ -538,6 +538,12 @@ class Conn(threading.Thread):
         if self.tree(False) == 'LPT':
             h = self.opened(Node('JOB', 0x20, b''), 0x11)
             return P('<HHIIHHHHIH', h.fid, 0, T0, 0, 1, 1, 0, 2, 0, 0), b''
+        if self.tree(False) == 'IPC$':
+            if name.upper() not in ('\\PIPE\\ECHO', '\\PIPE\\MSG'):
+                bad(1, 2)
+            h = self.opened(Node('PIPE', 0, b''), 0x42)
+            h.queue, h.state = [], 0x05FF if name.upper().endswith('MSG') else 0x00FF
+            return P('<HHIIHHHHIH', h.fid, 0, 0, 0, 2, 2, h.state, 1, 0, 0), b''
         self.tree()
         if mode & 7:
             self.write_ok()
@@ -657,6 +663,14 @@ class Conn(threading.Thread):
         return P('<H8x', len(d)), b'\x01' + P('<H', len(d)) + d
 
     def get(self, h, off, n):
+        if h.node.name == 'PIPE':       # what was written, turned round
+            if not h.queue:
+                bad(1, 232)
+            m = h.queue.pop(0)
+            if len(m) > n:
+                h.queue.insert(0, m[n:])
+                self.more = h.state & 0x100
+            return m[:n]
         if h.mode & 7 == 1:
             bad(1, 5)
         if lockhit(h.node, (h, self.pid), off, n):
@@ -664,6 +678,12 @@ class Conn(threading.Thread):
         return bytes(h.node.data[off:off + n])
 
     def put(self, h, off, data):
+        if h.node.name == 'PIPE':
+            if h.state & 0x100 or not h.queue:
+                h.queue.append(bytes(data[::-1]))
+            else:
+                h.queue[-1] += bytes(data[::-1])
+            return
         if h.mode & 7 == 0:
             bad(1, 5)
         if lockhit(h.node, (h, self.pid), off, len(data)):
@@ -844,16 +864,40 @@ class Conn(threading.Thread):
         pc, po, dc, do = U('<4H', w, 18)
         par, dat = self.head[po:po + pc], self.head[do:do + dc]
         name = b.split(b'\0')[0].decode('latin-1').upper()
+        ns = w[26]
+        st = U('<%dH' % ns, w, 28)
         if name == '\\PIPE\\LANMAN':
             r, d = self.rap(par, dat, md)
-        elif name == '\\PIPE\\ECHO' or self.files:
-            r, d = b'', dat[::-1]
+        elif ns >= 2:
+            r, d = self.pipe(st, name, par, dat, md)
         else:
             bad(1, 2)
         if self.noreply:
             return
         return P('<10H', len(r), len(d), 0, len(r), 0, 0, len(d), 0, 0, 0), lambda at, w: \
             (w[:8] + P('<H', at) + w[10:14] + P('<H', at + len(r)) + w[16:], r + d)
+
+    def pipe(self, st, name, par, dat, md):
+        if st[0] in (0x53, 0x54):       # WaitNmPipe, CallNmPipe
+            if name not in ('\\PIPE\\ECHO', '\\PIPE\\MSG'):
+                bad(1, 2)
+            return b'', dat[::-1][:md] if st[0] == 0x54 else b''
+        h = self.files.get(st[1])
+        if not h:
+            bad(1, 6)
+        if st[0] == 0x01:
+            h.state = h.state & 0xFF | U('<H', par)[0]
+            return b'', b''
+        if st[0] == 0x21:
+            return P('<H', h.state), b''
+        if st[0] == 0x22:
+            return b'', P('<HHBBB', 1024, 1024, 255, 1, 11) + b'\\PIPE\\ECHO\0'
+        if st[0] == 0x23:
+            m = h.queue[0] if h.queue else b''
+            return P('<HHH', sum(map(len, h.queue)), len(m), 3), m[:md]
+        if st[0] == 0x26:
+            return b'', dat[::-1][:md]
+        bad(1, 1)
 
     def rap(self, par, dat, md):
         api = U('<H', par)[0]

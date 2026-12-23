@@ -208,6 +208,7 @@ static void start(void)
 {
     struct vregs r;
     static vu32 me[3] = { 0, 0x481, 12 };
+    net_start();
     if (!set.computer[0] || !nb_start())
         return;
     vnetsup_status(0x310, 0x86, (vu32)me);

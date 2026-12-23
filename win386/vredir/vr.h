@@ -8,6 +8,7 @@
  * main.c      start-up and end, settings, small things
  * nb.c        NetBIOS: names, sessions, NCBs
  * smb.c       requests and replies, sessions with servers, tree connections
+ * trans.c     transactions, named pipes
  * file.c      IFSMGR's requests: connections, files, directories
  * net.c       the network functions of INT 21h and 2Fh, remote administration
  * mail.c      mailslots, the browser's part, messages, the services
@@ -168,6 +169,8 @@ struct file {
     vu8 shut;                           /* closed at the server already */
     vu16 attr;
     vu32 pid, size, time;               /* time: DOS's */
+    vu8 pipe;
+    vu16 pipe_size;
     vu32 pipe_timeout, pipe_state;
     char path[1];
 };
@@ -180,6 +183,8 @@ struct req {
     vu32 gen;                           /* of vc's when it was made */
     vu8 used, cmd, user;
     vu8 sent, replied;                  /* its message has gone; an answer or an error is here */
+    vu8 patient;                        /* the answer may take as long as it likes */
+    struct answer *tr;                  /* a transaction's (trans.c) */
     vu8 noreply, forget;                /* no answer is waited for; it frees itself */
     vu16 mid;
     vu32 err;                           /* DOS's error, 0 fine */
@@ -215,6 +220,8 @@ extern vu32 sys_vm, provider, started;
 /* the services linked to (vrd.asm) */
 vu32 __cdecl _HeapAllocate(vu32 n, vu32 flags);
 vu32 __cdecl _HeapFree(vu32 p, vu32 flags);
+vu32 __cdecl _SelectorMapFlat(vu32 vm, vu32 sel, vu32 flags);
+void __cdecl vmm_get_cur_vm(struct vregs *r);
 void __cdecl vmm_get_sys_vm(struct vregs *r);
 void __cdecl vmm_call_global_event(struct vregs *r);
 void __cdecl vmm_system_time(struct vregs *r);
@@ -324,9 +331,41 @@ vu32 rq_call(struct req *q);            /* sends it and waits: 0 or DOS's error 
 vu32 rq_reply(struct req *q, vu32 words, struct reply *r);      /* at least that many words: 0 or an error */
 void vc_alone(struct vc *vc);           /* waits until no other request is under way and keeps them out */
 void vc_shared(struct vc *vc);
+void vc_new_user(void);                 /* sessions are to log on again */
+
+void rq_again(struct req *q, vu32 cmd); /* another message of the same request */
+
+/* trans.c */
+/** @brief A transaction: what goes out; where the answer goes. */
+struct trans {
+    const char *name;
+    const vu16 *setup;
+    vu32 cmd, ns;                       /* 25h or 32h; words of setup */
+    const vu8 *par, *data;
+    vu32 np, nd;
+    vu8 *rp, *rd;
+    vu32 maxp, maxd;                    /* the rooms there; then how much came */
+    vu32 timeout, patient;
+    vu32 gen;                           /* of the session a file belongs to, 0 any */
+};
+vu32 transact(struct res *res, struct ioreq *p, struct trans *t);
+int tr_part(struct req *q, vu8 *m, vu32 n);
 
 /* file.c */
+typedef int (__cdecl *ifsproc)(struct ioreq *);
+/** @brief A table of procedures as IFSMGR wants it. */
+struct proctable { vu32 head; ifsproc f[7]; };
+extern struct proctable pipe_misc;      /* (trans.c) */
+extern ifsproc pipe_procs[4];
 int __cdecl vr_mount(struct ioreq *p);
+int __cdecl vr_close(struct ioreq *p);
+int __cdecl unsupported(struct ioreq *p);
+int __cdecl nothing(struct ioreq *p);
+int done(struct ioreq *p, vu32 e);      /* stores the error, returns it */
+vu32 file_ok(struct file *f);
+struct req *begin_file(struct ioreq *p, struct file *f, vu32 cmd, vu32 *e);
+vu32 write_raw(struct ioreq *p, struct file *f, vu32 pos, const vu8 *d, vu32 n, vu32 *put);
+struct res *ipc_get(const char *server, vu32 user, vu32 *err);  /* its IPC$, pinned */
 void file_break(struct vc *vc, vu8 *m, vu32 n);
 
 /* mail.c */
@@ -334,5 +373,7 @@ int __cdecl vr_mailslot(struct ioreq *p);
 
 /* net.c */
 int net_user(vu32 user, char *name, char *password);    /* who is logged on */
+extern char user_domain[17];
+void net_start(void);
 
 #endif

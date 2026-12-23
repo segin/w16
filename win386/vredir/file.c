@@ -10,8 +10,6 @@
  */
 #include "vr.h"
 
-typedef int (__cdecl *ifsproc)(struct ioreq *);
-
 /** @brief Entries of a search read ahead. */
 struct search {
     struct search *next;
@@ -23,13 +21,13 @@ static struct file *files = 0;
 static struct search *searches = 0;
 static vu32 nsearch = 0;
 
-static int done(struct ioreq *p, vu32 e)
+int done(struct ioreq *p, vu32 e)
 {
     p->error = (vu16)e;
     return (int)e;
 }
-static int __cdecl unsupported(struct ioreq *p) { return done(p, E_ACCESS); }
-static int __cdecl nothing(struct ioreq *p) { return done(p, 0); }
+int __cdecl unsupported(struct ioreq *p) { return done(p, E_ACCESS); }
+int __cdecl nothing(struct ioreq *p) { return done(p, 0); }
 
 /** @brief Is an error the end of the session, after which a request that
  * does not depend on it is worth another try? */
@@ -72,7 +70,7 @@ static vu32 simple(struct ioreq *p, vu32 cmd, const vu16 *w, vu32 nw, const char
 
 /* ---- files ---- */
 
-static vu32 file_ok(struct file *f)
+vu32 file_ok(struct file *f)
 {
     struct res *r = f->res;
     if (f->shut)
@@ -82,7 +80,7 @@ static vu32 file_ok(struct file *f)
 
 /** @brief A request about an open file, with its number as the first word.
  * A file does not outlive its session. */
-static struct req *begin_file(struct ioreq *p, struct file *f, vu32 cmd, vu32 *e)
+struct req *begin_file(struct ioreq *p, struct file *f, vu32 cmd, vu32 *e)
 {
     struct req *q;
     *e = file_ok(f);
@@ -136,7 +134,7 @@ static vu32 read_raw(struct ioreq *p, struct file *f, vu32 pos, vu8 *d, vu32 n, 
 
 /** @brief WRITE RAW: n bytes at pos, the first of them with the request, the
  * rest bare. @return DOS's error (FAh to FCh: another way should be taken); *put how many */
-static vu32 write_raw(struct ioreq *p, struct file *f, vu32 pos, const vu8 *d, vu32 n, vu32 *put)
+vu32 write_raw(struct ioreq *p, struct file *f, vu32 pos, const vu8 *d, vu32 n, vu32 *put)
 {
     struct vc *vc = f->res->vc;
     struct req *q;
@@ -376,7 +374,7 @@ static void file_free(struct file *f)
 }
 
 /** @brief Flags 2: the last handle of a file is closed. */
-static int __cdecl vr_close(struct ioreq *p)
+int __cdecl vr_close(struct ioreq *p)
 {
     struct file *f = (struct file *)p->fh;
     struct req *q;
@@ -447,10 +445,10 @@ static int __cdecl vr_times(struct ioreq *p)
     return done(p, 0);
 }
 
-static struct { vu32 head; ifsproc f[7]; } file_misc = {
+static struct proctable file_misc = {
     0x07010314, { vr_seek, vr_close, vr_commit, vr_lock, vr_times, unsupported, unsupported }
 };
-static struct { vu32 head; ifsproc f[7]; } print_misc = {
+static struct proctable print_misc = {
     0x07010314, { nothing, vr_close, nothing, unsupported, vr_times, unsupported, unsupported }
 };
 
@@ -554,6 +552,7 @@ static vu32 open_x(struct ioreq *p, struct file *f, const char *name, vu32 act, 
             f->time = unix_to_dos(r32(r.w + 8));
             f->size = r32(r.w + 12);
             *did = r16(r.w + 22) & 3;
+            f->pipe_state = r16(r.w + 20);
             f->gen = q->gen;
         }
         rq_free(q);
@@ -576,8 +575,6 @@ static int __cdecl vr_open(struct ioreq *p)
     vu32 e, did = 1, n = len(p->path);
     if (p->len & 8)
         return done(p, E_ACCESS);       /* a volume label */
-    if (res->type == RT_IPC || res->type == RT_COMM)
-        return done(p, E_ACCESS);
     f = alloc(sizeof *f + n);
     if (!f)
         return done(p, E_NOMEM);
@@ -607,7 +604,9 @@ static int __cdecl vr_open(struct ioreq *p)
         f->mode = 1;
         f->print = 1;
         f->time = unix_to_dos(now());
-    } else if (!(res->vc->caps & CAP_COREOPEN))
+    } else if (res->type == RT_IPC && (res->vc->caps & CAP_COREOPEN))
+        e = E_NOTSUPP;
+    else if (!(res->vc->caps & CAP_COREOPEN))
         e = open_x(p, f, p->path, p->options, &did);
     else
         e = open_core(p, f, p->path, p->options, &did);
@@ -621,7 +620,15 @@ static int __cdecl vr_open(struct ioreq *p)
     files = f;
     t[0] = vr_read;
     t[1] = vr_write;
-    t[2] = res->type == RT_PRINT ? (ifsproc)&print_misc : (ifsproc)&file_misc;
+    if (res->type == RT_IPC) {
+        t[0] = pipe_procs[0];
+        t[1] = pipe_procs[1];
+        f->pipe = 1;
+        f->pipe_timeout = 500;
+        f->pipe_size = 64;
+        t[2] = (ifsproc)&pipe_misc;
+    } else
+        t[2] = res->type == RT_PRINT ? (ifsproc)&print_misc : (ifsproc)&file_misc;
     p->len = f->attr;
     p->options = (vu16)did;
     p->fh = (vu32)f;
@@ -927,9 +934,41 @@ static int __cdecl vr_disconnect(struct ioreq *p)
     return done(p, 0);
 }
 
+/** @brief A pipe function by name (trans.c). */
+static int __cdecl pipe_function(struct ioreq *p)
+{
+    if (((struct res *)p->rh)->type != RT_IPC)
+        return done(p, E_NOTSUPP);
+    return pipe_procs[2](p);
+}
+
+/** @brief The connection to a server's IPC$. @return it, pinned, or 0 */
+struct res *ipc_get(const char *server, vu32 user, vu32 *err)
+{
+    struct vc *vc = vc_get(server);
+    struct res *res;
+    *err = E_NOMEM;
+    if (!vc)
+        return 0;
+    res = res_find(vc, "IPC$", RT_IPC);
+    if (!res && (res = res_make(vc, "IPC$", RT_IPC)) != 0)
+        res->flags |= RF_UNC;
+    vc_put(vc);
+    if (!res)
+        return 0;
+    res->pins++;
+    *err = res_connect(res, user);
+    if (!res->ifs)                      /* (IFSMGR does not know it) */
+        res->expire = ticks() + 2000;
+    if (!*err)
+        return res;
+    res->pins--;
+    return 0;
+}
+
 static struct { vu32 head; ifsproc f[13]; } volume = {
     0x0D010314, { vr_delete, vr_dir, vr_attrib, nothing, vr_disk, vr_open, vr_rename, vr_search,
-                  vr_query, vr_disconnect, unsupported, unsupported, unsupported }
+                  vr_query, vr_disconnect, pipe_function, unsupported, unsupported }
 };
 
 /** @brief The mount procedure: a connection to \\SERVER\SHARE. +04 its type

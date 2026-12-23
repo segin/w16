@@ -6,13 +6,42 @@
  */
 #include "vr.h"
 
+static char user_name[21] = { 1 }, user_password[17] = { 1 };
+char user_domain[17] = { 1 };           /* INT 2Fh AX=118Eh's */
+static char user_other[17] = { 1 };     /* 118Ch's */
+
+void net_start(void)
+{
+    zero(user_name, sizeof user_name);
+    zero(user_password, sizeof user_password);
+    zero(user_domain, sizeof user_domain);
+    zero(user_other, sizeof user_other);
+}
+
 /** @brief Who is logged on. @param user 0 or 1 @param name (21)
  * @param password (17) @return 0: nobody */
 int net_user(vu32 user, char *name, char *password)
 {
-    (void)user;
-    (void)name;
-    (void)password;
+    if (user || !user_name[0])
+        return 0;
+    copys(name, user_name, 21);
+    copys(password, user_password, 17);
+    return 1;
+}
+
+/** @brief INT 2Fh AX=1181h: a user logs on; his name and password at DS:DX.
+ * Servers are told when they are asked something next. */
+static vu32 logon(const char *s)
+{
+    vu32 n;
+    if (!s)
+        return E_PARAM;
+    n = len(s);
+    zero(user_password, sizeof user_password);
+    copys(user_name, s, sizeof user_name);
+    if (n)
+        copys(user_password, s + n + 1, sizeof user_password);
+    vc_new_user();
     return 0;
 }
 
@@ -88,7 +117,7 @@ static vu32 wksta(vu32 level, vu8 *b, vu32 size, vu32 base, vu32 *need)
         pk_str(&k, user, fixed);
         pk_str(&k, set.workgroup, fixed);
         pk_w(&k, 0x3302);               /* 2.51 */
-        pk_str(&k, user[0] ? set.workgroup : "", fixed);
+        pk_str(&k, user_domain, fixed);
         pk_str(&k, "", fixed);
     } else {
         k.at = 6;
@@ -103,7 +132,7 @@ static vu32 wksta(vu32 level, vu8 *b, vu32 size, vu32 base, vu32 *need)
         pk_str(&k, "", fixed);
         pk_w(&k, 1);
         if (level == 1) {
-            pk_str(&k, user[0] ? set.workgroup : "", fixed);
+            pk_str(&k, user_domain, fixed);
             pk_str(&k, "", fixed);
             pk_w(&k, 3);
         }
@@ -113,6 +142,61 @@ static vu32 wksta(vu32 level, vu8 *b, vu32 size, vu32 base, vu32 *need)
 }
 
 /* ---- the functions ---- */
+
+/** @brief A far address in a program's structure as a linear one. */
+static vu8 *far_lin(struct client_regs *c, vu32 a)
+{
+    struct vregs r;
+    vu32 b;
+    if (!a)
+        return 0;
+    zero(&r, sizeof r);
+    vmm_get_cur_vm(&r);
+    if (c->eflags & 0x20000)
+        return (vu8 *)((a >> 16 << 4) + (a & 0xFFFF) + CB_HIGH_LINEAR(r.ebx));
+    b = _SelectorMapFlat(r.ebx, a >> 16, 0);
+    return b == 0xFFFFFFFF ? 0 : (vu8 *)(b + (a & 0xFFFF));
+}
+
+/** @brief 5F3Dh: a transaction to a server's pipe, which NETAPI.DLL makes
+ * remote administration of. At DS:DX: +0 \\SERVER\PIPE\NAME, +8 the
+ * parameters, +0Ch the data, +14h and +18h where the answer's go (far
+ * addresses), +1Ch their lengths, +20h the rooms there, +28h milliseconds. */
+static vu32 raw_transact(struct ioreq *p, struct client_regs *c)
+{
+    vu8 *d = p->data;
+    char server[17], *s;
+    struct trans t;
+    struct res *res;
+    vu32 e, n;
+    if (!d || !(s = (char *)far_lin(c, r32(d))) || s[0] != '\\' || s[1] != '\\')
+        return E_PARAM;
+    s += 2;
+    for (n = 0; *s && *s != '\\'; s++)
+        if (n < 16)
+            server[n++] = up(*s);
+    server[n] = 0;
+    if (!n || n > 15 || !*s)
+        return E_NOSERVER;
+    zero(&t, sizeof t);
+    t.cmd = 0x25;
+    t.name = s;
+    t.par = far_lin(c, r32(d + 8));
+    t.data = far_lin(c, r32(d + 0x0C));
+    t.rp = far_lin(c, r32(d + 0x14));
+    t.rd = far_lin(c, r32(d + 0x18));
+    t.np = t.par ? r16(d + 0x1C) : 0;
+    t.nd = t.data ? r16(d + 0x1E) : 0;
+    t.maxp = t.rp ? r16(d + 0x20) : 0;
+    t.maxd = t.rd ? r16(d + 0x22) : 0;
+    t.timeout = r32(d + 0x28);
+    res = ipc_get(server, 0, &e);
+    if (!res)
+        return e == E_NOSHARE ? 0x85D : e;
+    e = transact(res, p, &t);
+    res->pins--;
+    return e;
+}
 
 /** @brief 5F81h: the transports, 6 bytes each. */
 static vu32 transports(struct ioreq *p, struct client_regs *c)
@@ -207,6 +291,7 @@ int __cdecl vr_netfunction(struct ioreq *p, struct client_regs *c, vu32 id)
         set_w(&c->eax, 0xFB);
         e = 0;
         break;
+    case 0x5F3D: case 0x5F54: e = raw_transact(p, c); break;
     case 0x5F41: e = services(c, 0); break;
     case 0x5F42: e = services(c, 1); break;
     case 0x5F44: {
@@ -222,13 +307,22 @@ int __cdecl vr_netfunction(struct ioreq *p, struct client_regs *c, vu32 id)
         e = 0x17E6;                     /* no list of servers */
         break;
     case 0x5F81: e = transports(p, c); break;
+    case 0x1181:
+        e = logon((const char *)p->data);
+        p->error = (vu16)e;
+        return e ? 0 : 2;
+    case 0x118C: case 0x118E: {
+        const char *b = (const char *)client(c, 0x3800);
+        if (b)
+            copys(ax == 0x118C ? user_other : user_domain, b, 17);
+        e = 0;
+        break;
+    }
     case 0x1180: case 0x118B: case 0x118D: {    /* who is logged on; where */
-        char user[21], pw[17], *b = (char *)client(c, 0x3800);
-        user[0] = 0;
-        net_user(0, user, pw);
+        char *b = (char *)client(c, 0x3800);
         if (b && (c->ecx & 0xFFFF))
-            copys(b, ax == 0x118D && user[0] ? set.workgroup : user, c->ecx & 0xFFFF);
-        if (ax == 0x1180 && !user[0])
+            copys(b, ax == 0x1180 ? user_name : ax == 0x118B ? user_other : user_domain, c->ecx & 0xFFFF);
+        if (ax == 0x1180)
             set_w(&c->ecx, 0);
         e = 0;
         break;

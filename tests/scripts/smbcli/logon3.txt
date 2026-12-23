@@ -1,0 +1,8 @@
+# logged on with a wrong password, then rightly
+#srv sec=3
+sleep 3000
+logon GOOD WRONGPW
+use X: \\W16HOST\DATA
+logon GOOD USERPW
+use X: \\W16HOST\DATA
+unuse X:

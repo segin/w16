@@ -1,0 +1,36 @@
+# named pipes: \PIPE\ECHO (bytes) and \PIPE\MSG (messages) give back what is written, turned round
+sleep 1500
+open 1 \\W16HOST\PIPE\ECHO 42
+pstate 1
+pinfo 1 1
+write 1 10 5
+peek 1 20
+read 1 10
+write 1 100 5
+read 1 40
+read 1 200
+ioctl 1
+seek 1 0 0
+commit 1
+close 1
+open 1 \\W16HOST\PIPE\MSG 42
+pstate 1
+pset 1 0100
+pstate 1
+write 1 40 7
+write 1 20 9
+peek 1 10
+read 1 10
+read 1 100
+read 1 100
+ptrans 1 80 3 100
+ptrans 1 80 3 20
+write 1 1000 1
+read 1 1000
+close 1
+open 1 \\W16HOST\PIPE\NONE 42
+pwait \\W16HOST\PIPE\ECHO 1000
+pwait \\W16HOST\PIPE\NONE 1000
+pcall \\W16HOST\PIPE\ECHO 30 4 100 1000
+pcall \\W16HOST\PIPE\NONE 30 4 100 1000
+open 1 \\NOSUCHPC\PIPE\ECHO 42

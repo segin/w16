@@ -1,0 +1,16 @@
+# logged on, a server with user-level security
+#srv sec=3
+sleep 3000
+net 1180 0 10
+logon GOOD USERPW
+net 1180 0 5
+net 118d 0 a
+net 5f44 a 100
+net 5f44 0 100
+use X: \\W16HOST\DATA
+dir X:\HELLO.TXT 0
+use Y: \\W16HOST\PW
+unuse Y:
+open 1 \\W16HOST\PIPE\ECHO 42
+close 1
+unuse X:

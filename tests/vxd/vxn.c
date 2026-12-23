@@ -104,7 +104,7 @@ static const struct { vu32 id, regs, bytes; } ptrs[] = {
 static struct { vu32 id, regs, bytes; } svc[NSVC] = { 1 };
 /** @brief a call that has not returned: where it returns to, its number
  * and service, the registers it was made with, sums of what they point at */
-static struct { vu32 ret, no, svc, reg[5], sum[5], block, bsum, arg2, eax; } call[NRET] = { 1 };
+static struct { vu32 ret, no, svc, reg[5], sum[5], block, bsum, arg2, desc, eax; } call[NRET] = { 1 };
 static vu32 nsvc = 0, calls = 0, limit = 0x40;
 static vu32 who = SERVER_ID;            /* VXNFor */
 static vu32 data_at = SERVER_DATA;      /* where data starts in its resident object */
@@ -318,7 +318,7 @@ void __cdecl vxn_called(struct vregs *r)
     if (who == VREDIR_ID) registered(svc[i].id, ret + 1);
     for (k = 0; k < NRET && call[k].ret; k++) ;
     if (k < NRET) {
-        call[k].block = 0;
+        call[k].block = call[k].desc = 0;
         if (svc[i].id >> 28 || svc[i].regs & R_STK) {   /* (a block of the file system's) */
             call[k].block = ret[1];
             mem(no, "in", "block", ret[1], svc[i].bytes);
@@ -326,6 +326,9 @@ void __cdecl vxn_called(struct vregs *r)
             if (svc[i].id >> 28 == 0xF && (svc[i].id >> 24) == 0xF0 || svc[i].id == 0x04840026) name(no, "in", ret[1]);
             if (svc[i].id == 0xF0000107) mem(no, "in", "data", *(vu32 *)(ret[1] + 0x14), 0x40);
             if (svc[i].id == 0x04840026 || svc[i].id == 0xF2000000) mem_(no, "in", "arg2", ret[2], 0x50);
+            if (svc[i].id == 0x04840026 && (((vu16 *)ret[2])[14] == 0x5F3D || ((vu16 *)ret[2])[14] == 0x5F54
+                    || ((vu16 *)ret[2])[14] == 0x1181))
+                mem_(no, "in", "data", call[k].desc = *(vu32 *)(ret[1] + 0x14), 0x40);  /* (a transaction's description) */
             call[k].arg2 = ret[2];
         }
         call[k].reg[0] = r->ebx; call[k].reg[1] = r->ecx; call[k].reg[2] = r->edx;
@@ -364,6 +367,7 @@ vu32 __cdecl vxn_returned(struct vregs *r)
     if (svc[call[k].svc].id >> 28 == 0xF) tables(svc[call[k].svc].id, call[k].block);
     if (svc[call[k].svc].id == 0xF0000107) mem(call[k].no, "out", "data", *(vu32 *)(call[k].block + 0x14), 0x40);
     if (svc[call[k].svc].id == 0xF0000108) name(call[k].no, "out", call[k].block);
+    if (call[k].desc) mem_(call[k].no, "out", "data", call[k].desc, 0x40);
     if (svc[call[k].svc].id == 0x04840026) mem_(call[k].no, "out", "arg2", call[k].arg2, 0x50);
     ret = call[k].ret;
     call[k].ret = 0;

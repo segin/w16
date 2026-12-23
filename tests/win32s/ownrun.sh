@@ -129,7 +129,7 @@ if [ -n "${OWNRUN_NET:-}" ]; then
     # OWNRUN_NETDEV: QEMU's network options instead (tests/smb/lan.py: a
     # private network of several guests)
     [ -z "${OWNRUN_NETDEV:-}" ] || netq=$OWNRUN_NETDEV
-    ini SYSTEM.INI 'network:AutoLogon=No'
+    ini SYSTEM.INI "network:AutoLogon=${OWNRUN_LOGON:-No}"
 fi
 share= sharef=
 if [ -n "${OWNRUN_SHARE:-}" ]; then

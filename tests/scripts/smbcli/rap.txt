@@ -1,0 +1,20 @@
+# remote administration through NETAPI.DLL
+sleep 1500
+nse \\W16HOST 1 1000
+nse \\W16HOST 0 1000
+nse \\W16HOST 1 40
+nse \\W16HOST 2 1000
+nsi \\W16HOST 0 100
+nsi \\W16HOST 1 100
+nsi \\W16HOST 1 10
+nwi \\W16HOST a 100
+tod \\W16HOST 0 15
+nsv \\W16HOST 1 400
+nsv \\W16HOST 0 400
+nv2 \\W16HOST 1 400 ffffffff
+nv2 \\W16HOST 1 400 ffffffff WORKGROUP
+npq \\W16HOST 1 400
+nse \\NOSUCHPC 1 1000
+nse - 1 1000
+use X: \\W16HOST\IPC$
+unuse X:

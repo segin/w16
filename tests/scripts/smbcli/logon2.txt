@@ -1,0 +1,8 @@
+# logged on, a server with passwords for shares
+sleep 3000
+logon GOOD USERPW
+use X: \\W16HOST\DATA
+use Y: \\W16HOST\PW
+use Y: \\W16HOST\PW SECRET
+unuse Y:
+unuse X:

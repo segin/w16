@@ -20,7 +20,12 @@
  *   fill PATH TOTAL CHUNK SEED, sum PATH CHUNK  (a whole file; sum: size and sum)
  *   net AX BX CX [S1 [S2]]    INT 21h (2Fh for 11xx) in real mode: DS:SI = S1, ES:DI = DS:DX = a buffer
  *                             (S2 copied to it) of CX bytes, shown; <x>: a far address into it
- *   enum LEVEL TYPE           5F4Ch, NetServerEnum
+ *   nse \\SRV LEVEL SIZE      NETAPI.DLL's NetShareEnum; nsv NetServerEnum, nv2 NetServerEnum2 (TYPE, DOMAIN),
+ *   nsi NetServerGetInfo, nwi NetWkstaGetInfo, tod NetRemoteTOD, npq DosPrintQEnum ("-": this computer)
+ *
+ *   pinfo H LEVEL, pstate H, pset H STATE, peek H N, ptrans H N SEED OUT, pwait NAME MS,
+ *   pcall NAME N SEED OUT MS  named pipes: INT 21h AX=5F32h to 5F38h
+ *   logon NAME PW             INT 2Fh AX=1181h, as WFWNET.DRV's logon does
  *   sleep MS, say TEXT, time, stay
  */
 #include <windows.h>
@@ -52,6 +57,8 @@ static void int21(void);
 static void real_int(unsigned n, void *regs);
 #pragma aux real_int = "push es" "push ds" "pop es" "xor cx, cx" "mov ax, 0300h" "int 31h" "pop es" \
     parm [bx] [di] modify [ax cx dx];
+
+static struct { long di, si, bp, z, bx, dx, cx, ax; WORD fl, es, ds, fs, gs, ip, cs, sp, ss; } m;
 
 static void out(const char *s) { _lwrite(lf, s, lstrlen(s)); }
 static void outf(const char *f, unsigned long a, unsigned long b, unsigned long c)
@@ -327,8 +334,63 @@ static void step(void)
         regs0(0x3E00);
         r_bx = hf;
         if (!dos()) outf(" %lx bytes, sum %08lx", total, sum, 0);
+    } else if (IS("pinfo") || IS("pstate") || IS("pset") || IS("peek") || IS("ptrans") || IS("pwait") || IS("pcall")) {
+        DWORD g = GlobalDosAlloc(0x3000);
+        BYTE FAR *d = (BYTE FAR *)MAKELP(LOWORD(g), 0);
+        WORD seg = HIWORD(g);
+        for (i = 0; i < 0x3000; i++) d[i] = 0;
+        for (i = 0; i < sizeof m; i++) ((char *)&m)[i] = 0;
+        m.ds = m.es = seg;
+        m.fl = 0x200;
+        m.bx = h[f];
+        i = 0;
+        if (IS("pinfo")) { m.ax = 0x5F32; m.dx = num(2); m.cx = 0x40; i = 0x20; }
+        else if (IS("pstate")) m.ax = 0x5F33;
+        else if (IS("pset")) { m.ax = 0x5F34; m.cx = num(2); }
+        else if (IS("peek")) { m.ax = 0x5F35; m.cx = num(2); }
+        else if (IS("ptrans")) {
+            m.ax = 0x5F36; m.cx = num(2); m.dx = num(4); m.di = 0x1800;
+            pattern((char FAR *)d, (unsigned)num(2), 0, (unsigned)num(3));
+        } else if (IS("pwait")) {
+            m.ax = 0x5F38; m.bx = 0; m.cx = num(2);
+            lstrcpy((LPSTR)d, word_[1]);
+        } else {
+            m.ax = 0x5F37; m.bx = 0;
+            *(DWORD FAR *)d = num(5);                       /* the time; where the count goes */
+            *(DWORD FAR *)(d + 4) = MAKELONG(0x20, seg);
+            *(WORD FAR *)(d + 8) = (WORD)num(4);
+            *(DWORD FAR *)(d + 10) = MAKELONG(0x1800, seg);
+            *(WORD FAR *)(d + 14) = (WORD)num(2);
+            *(DWORD FAR *)(d + 16) = MAKELONG(0x100, seg);
+            *(DWORD FAR *)(d + 20) = MAKELONG(0x40, seg);
+            lstrcpy((LPSTR)d + 0x40, word_[1]);
+            pattern((char FAR *)d + 0x100, (unsigned)num(2), 0, (unsigned)num(3));
+        }
+        real_int(0x21, &m);
+        if (m.fl & 1) outf("error %lu", (WORD)m.ax, 0, 0);
+        else {
+            outf("ok ax %04lx ", (WORD)m.ax, 0, 0);
+            outf("bx %04lx cx %04lx dx %04lx", IS("pinfo") || IS("pcall") || IS("pwait") ? 0 : (WORD)m.bx == h[f] ? 1 : 2, (WORD)m.cx, (WORD)m.dx);
+            if (IS("peek")) { outf(" si %04lx di %04lx", (WORD)m.si, (WORD)m.di, 0); i = (WORD)m.cx; }
+            if (IS("ptrans")) show((char FAR *)d + 0x1800, (WORD)m.cx);
+            if (IS("pcall")) show((char FAR *)d + 0x1800, (WORD)m.cx);
+            if (i) show((char FAR *)d, i < 0x1000 ? i : 0x1000);
+        }
+        GlobalDosFree(LOWORD(g));
+    } else if (IS("logon")) {
+        DWORD g = GlobalDosAlloc(0x100);
+        LPSTR d = (LPSTR)MAKELP(LOWORD(g), 0);
+        for (i = 0; i < 0x100; i++) d[i] = 0;
+        lstrcpy(d, word_[1]);
+        lstrcpy(d + lstrlen(d) + 1, word_[2]);
+        for (i = 0; i < sizeof m; i++) ((char *)&m)[i] = 0;
+        m.ax = 0x1181;
+        m.ds = m.es = HIWORD(g);
+        m.fl = 0x200;
+        real_int(0x2F, &m);
+        outf(m.fl & 1 ? "error %lx" : "ok %lx", (WORD)m.ax, 0, 0);
+        GlobalDosFree(LOWORD(g));
     } else if (IS("net")) {
-        static struct { long di, si, bp, z, bx, dx, cx, ax; WORD fl, es, ds, fs, gs, ip, cs, sp, ss; } m;
         DWORD g = GlobalDosAlloc(0x1100);
         BYTE FAR *d = (BYTE FAR *)MAKELP(LOWORD(g), 0);
         for (i = 0; i < 0x1100; i++) d[i] = 0;
@@ -354,6 +416,34 @@ static void step(void)
             } else outf("%02lx", d[0x100 + n], 0, 0);
         }
         GlobalDosFree(LOWORD(g));
+    } else if (IS("nse") || IS("nsv") || IS("nv2") || IS("nsi") || IS("nwi") || IS("tod") || IS("npq")) {
+        static HINSTANCE lib;
+        LPCSTR fn = IS("nse") ? "NETSHAREENUM" : IS("nsv") ? "NETSERVERENUM" : IS("nv2") ? "NETSERVERENUM2"
+            : IS("nsi") ? "NETSERVERGETINFO" : IS("nwi") ? "NETWKSTAGETINFO" : IS("npq") ? "DOSPRINTQENUM" : "NETREMOTETOD";
+        FARPROC p;
+        LPSTR srv = word_[1][0] == '-' ? NULL : (LPSTR)word_[1];
+        WORD a = 0, t = 0, r, lv = (WORD)num(2), cb = (WORD)num(3), k;
+        if (!lib) lib = LoadLibrary("NETAPI.DLL");
+        p = lib > (HINSTANCE)32 ? GetProcAddress(lib, fn) : NULL;
+        if (!p) { out("no such function"); return; }
+        for (n = 0; n < 4096; n++) buf[n] = 0;
+        if (IS("nse") || IS("nsv") || IS("npq"))
+            r = ((WORD (FAR PASCAL *)(LPSTR, WORD, LPSTR, WORD, WORD FAR *, WORD FAR *))p)(srv, lv, buf, cb, &a, &t);
+        else if (IS("nv2"))
+            r = ((WORD (FAR PASCAL *)(LPSTR, WORD, LPSTR, WORD, WORD FAR *, WORD FAR *, DWORD, LPSTR))p)
+                (srv, lv, buf, cb, &a, &t, num(4), nw > 5 ? (LPSTR)word_[5] : NULL);
+        else if (IS("tod"))
+            r = ((WORD (FAR PASCAL *)(LPSTR, LPSTR, WORD))p)(srv, buf, cb);
+        else
+            r = ((WORD (FAR PASCAL *)(LPSTR, WORD, LPSTR, WORD, WORD FAR *))p)(srv, lv, buf, cb, &t);
+        outf("%lu read %lu total %lu:", r, a, t);
+        for (k = 4096; k && !buf[k - 1]; k--) ;
+        for (n = 0; n < k; n++) {
+            WORD FAR *w = (WORD FAR *)(buf + n);
+            if (n + 3 < k && w[1] == bufseg) { outf("<%lx>", w[0], 0, 0); n += 3; }
+            else if (buf[n] >= ' ' && buf[n] < 127) { char c[2]; c[0] = buf[n]; c[1] = 0; out(c); }
+            else outf("\\%02lx", (BYTE)buf[n], 0, 0);
+        }
     } else if (IS("enum")) {
         regs0(0x5F4C);
         r_bx = (unsigned)num(1);
@@ -381,7 +471,7 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     static char bigbuf[2048];
     HFILE s = _lopen("C:\\SMBCLI.TXT", 0);
     char *p = script, *q;
-    MSG m;
+    MSG msg;
     int i;
     (void)inst; (void)prev; (void)cmd; (void)show;
     big = bigbuf;
@@ -418,9 +508,9 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
         step();
         out("\r\n");
         _lclose(lf);
-        while (PeekMessage(&m, 0, 0, 0, PM_REMOVE)) DispatchMessage(&m);
+        while (PeekMessage(&msg, 0, 0, 0, PM_REMOVE)) DispatchMessage(&msg);
     }
     if (!stay) ExitWindows(0, 0);
-    while (GetMessage(&m, 0, 0, 0)) DispatchMessage(&m);
+    while (GetMessage(&msg, 0, 0, 0)) DispatchMessage(&msg);
     return 0;
 }

@@ -50,7 +50,8 @@ _p_nb_event:    dd nb_event_
 
 ; IFSMGR's service 26h (the network functions of INT 21h and 2Fh), hooked:
 ; _vr_netfunction(request block, client's registers, provider) returns 1 for a
-; call that is not ours, which then goes to the previous procedure
+; call that is not ours, which then goes to the previous procedure, 2 for one
+; that is done and goes on all the same
 global _vr_hook26, _vr_hook26_prev
 extern _vr_netfunction
 _vr_hook26_prev: dd 0
@@ -62,6 +63,17 @@ _vr_hook26:
         add esp, 12
         cmp eax, 1
         je .chain
+        cmp eax, 2
+        je .both
+        ret
+.both:  push dword [esp + 12]
+        push dword [esp + 12]
+        push dword [esp + 12]
+        call [_vr_hook26_prev]
+        add esp, 12
+        mov eax, [esp + 4]              ; (nobody else's: ours was enough)
+        mov word [eax + 1Ah], 0
+        xor eax, eax
         ret
 .chain: jmp [_vr_hook26_prev]
 
@@ -107,6 +119,8 @@ global %1
 
         VXDCALLC __HeapAllocate, 1, 4Fh, 2
         VXDCALLC __HeapFree, 1, 51h, 2
+        VXDCALLC __SelectorMapFlat, 1, 6Eh, 3
+        REGCALL _vmm_get_cur_vm, 1, 01h
         REGCALL _vmm_get_sys_vm, 1, 03h
         REGCALL _vmm_call_global_event, 1, 0Eh
         REGCALL _vmm_map_flat, 1, 1Ch

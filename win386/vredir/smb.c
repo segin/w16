@@ -55,6 +55,9 @@ struct req *rq_new(struct vc *vc, vu32 cmd, vu32 pid)
     q->gen = vc->gen;
     q->res = 0;
     q->cmd = (vu8)cmd;
+    q->tr = 0;
+    q->patient = 0;
+    q->user = 0;
     q->sent = q->replied = q->noreply = q->forget = 0;
     q->err = q->rxlen = q->limit = 0;
     q->raw = 0;
@@ -140,6 +143,14 @@ void rq_buf4(struct req *q, const char *s)
     rq_str(q, s);
 }
 
+/** @brief q's message has gone: another one of the same request, with cmd. */
+void rq_again(struct req *q, vu32 cmd)
+{
+    q->tx[4] = (vu8)cmd;
+    q->wat = q->txlen = 33;
+    q->bat = 0;
+}
+
 void rq_send(struct req *q)
 {
     struct vc *vc = q->vc;
@@ -147,7 +158,8 @@ void rq_send(struct req *q)
     w16(q->tx + 24, q->res ? q->res->tid : 0);
     if (vc->uid[q->user] != 0xFFFF)
         w16(q->tx + 28, vc->uid[q->user]);
-    if (!q->noreply)
+    q->limit = 0;
+    if (!q->noreply && !q->patient)
         q->limit = ticks() + set.timeout * 1000;
     if (vc->gen != q->gen) {
         q->sent = q->replied = 1;
@@ -287,6 +299,8 @@ void vc_message(struct vc *vc, vu8 *m, vu32 n, int more)
         return;
     copy(q->rx, m, n);
     q->rxlen = n;
+    if (q->tr && !tr_part(q, m, n))
+        return;
     q->replied = 1;
     ifs_wakeup(q);
 }
@@ -339,6 +353,14 @@ void vc_shared(struct vc *vc)
 {
     vc->excl = 0;
     ifs_wakeup(vc);
+}
+
+void vc_new_user(void)
+{
+    struct vc *vc;
+    for (vc = vcs; vc; vc = vc->next)
+        if (vc->caps & CAP_LM)
+            vc->uid[0] = 0xFFFF;
 }
 
 static vu32 negotiate(struct vc *vc)
@@ -431,9 +453,9 @@ static void put_setup(struct req *q, struct vc *vc, vu32 user, vu8 *buf)
     rq_put(q, buf, n);
     rq_str(q, name);
     if (vc->caps & CAP_LM21) {
-        rq_str(q, set.workgroup);
+        rq_str(q, user_domain);
         rq_str(q, "Windows 3.1");
-        rq_str(q, "Windows for Workgroups 3.11");
+        rq_str(q, "Windows For Workgroups 1.0");
     }
 }
 
@@ -465,7 +487,10 @@ static vu32 logon_and_tree(struct vc *vc, struct res *res, vu32 user, vu32 pid)
     if (!conn && (vc->caps & CAP_LM)) {
         if (setup)
             rq_next(q, 0x75);
-        if (res->type == RT_IPC || (vc->sec & 1)) {
+        if (vc->sec & 1 && !res->password[0]) {
+            buf[0] = 0;                 /* (the user's is enough) */
+            n = 1;
+        } else if (res->type == RT_IPC) {
             buf[0] = ' ';
             buf[1] = 0;
             n = 2;
