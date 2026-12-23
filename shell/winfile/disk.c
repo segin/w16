@@ -314,7 +314,10 @@ BOOL CALLBACK _export LabelDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                     LPDIRWIN e = dirwin_of(w);
                     if (e)
                         InvalidateRect(e->drives, NULL, TRUE);
+                    if (e && g_wfw)
+                        treewin_title(e);
                 }
+                bars_drives();
             }
             return TRUE;
         case IDCANCEL:

@@ -1191,7 +1191,9 @@
 #              with Microsoft's pictures, tests/wfmsres.sh), every screen
 #              within tests/scripts/winfile.baseline and the WINFILE.INI
 #              each leaves the same; wf14 loads the extension probe
-#              FMX.DLL into both and compares its log
+#              FMX.DLL into both and compares its log; the wk parts are
+#              WfW 3.11's File Manager on WfW 3.11, with w16's
+#              COMMCTRL.DLL (wk04: the network driver FNET.DRV's log)
 #   cardfile   Cardfile under real keys (WIN.INI run=, tests/scripts/input/
 #              cardfile.txt: typing, Index, Add, Ctrl+Shift+letter, PgUp,
 #              List view, Find, Autodial, the Edit menu, Exit without
@@ -4697,12 +4699,12 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         else echo "FAIL writefonts: $r ($out)"; fails=$((fails + 1)); fi ;;
     w16winfile)
         r=ok
-        for pk in ${part:-$(cd "$root/tests/scripts/winfile" && ls WF*.txt | sed 's/\.txt$//' | tr A-Z a-z)}; do
+        for pk in ${part:-$(cd "$root/tests/scripts/winfile" && ls W[FK]*.txt | sed 's/\.txt$//' | tr A-Z a-z)}; do
             rm -rf "$out/w16winfile-$pk"
             WFSCEN_OUT=$out/w16winfile-$pk "$root/tests/wfscenarios.sh" \
                 "$(echo "$pk" | tr a-z A-Z)" > "$out/w16winfile-$pk.txt" 2>&1 || true
-            grep -q '^== WF[0-9]*: ok' "$out/w16winfile-$pk.txt" ||
-                { r="$pk: $(grep -m1 '^  WF' "$out/w16winfile-$pk.txt" || echo 'no result') ($out/w16winfile-$pk)"; break; }
+            grep -q '^== W[FK][0-9]*: ok' "$out/w16winfile-$pk.txt" ||
+                { r="$pk: $(grep -m1 '^  W[FK]' "$out/w16winfile-$pk.txt" || echo 'no result') ($out/w16winfile-$pk)"; break; }
         done
         if [ -n "$part" ]; then partdone "$r"
         elif [ "$r" = ok ]; then echo "ok   w16winfile: every scenario within its baseline"
@@ -8915,7 +8917,7 @@ caseparts() {
     control) echo "$1@ms $1@k286 $1@k386 $1@tree $1@resize" ;;
     writefonts) echo "$1@ms $1@w16 $1@tree" ;;
     w16write) echo "$1@ms $1@k286 $1@k386 $1@tree"; for v in $WRSCEN_BOOT; do printf '%s@%s ' "$1" "$v"; done ;;
-    w16winfile) for v in $(cd "$root/tests/scripts/winfile" && ls WF*.txt | sed 's/\.txt$//' | tr A-Z a-z); do printf '%s@%s ' "$1" "$v"; done ;;
+    w16winfile) for v in $(cd "$root/tests/scripts/winfile" && ls W[FK]*.txt | sed 's/\.txt$//' | tr A-Z a-z); do printf '%s@%s ' "$1" "$v"; done ;;
     cplclick) for v in kb ms dk co; do printf "%s@%s-ms %s@%s-tree " "$1" $v "$1" $v; done ;;
     cplclickus) for v in kb ms dk co; do printf "%s@%s-us " "$1" $v; done ;;
     cpclose) echo "$1@us $1@usw $1@ctl $1@tree" ;;

@@ -1,0 +1,68 @@
+; WK02: WfW 3.11's look: Properties of a program, a file and a directory,
+; Customize Toolbar (a button added), Move, Associate, a selection's size
+; wfw:
+; mask: 150,107,320,123
+; mask: 12,455,220,474
+; mask: 220,44,480,66
+; mask: 12,44,40,66
+; mask: 5,70,130,91
+; mask: 12,103,40,268
+; mask: 324,103,352,268
+; wfini: Settings:dir1=0,0,522,249,-1,-1,1,0,201,1905,174,C:\WINDOWS\*.*
+run WINFILE.EXE
+wait 5000
+key 09
+wait 200
+char w
+wait 700
+snap C:\S01.BMP
+cmd 110
+wait 1500
+snap C:\S02.BMP
+key 1B
+wait 400
+char p
+char p
+wait 300
+cmd 110
+wait 1500
+snap C:\S03.BMP
+key 1B
+wait 400
+cmd 106
+wait 1000
+snap C:\S04.BMP
+key 1B
+wait 400
+cmd 103
+wait 1500
+snap C:\S05.BMP
+key 1B
+wait 400
+ckey s 28
+ckey s 28
+wait 700
+snap C:\S06.BMP
+key 09
+key 09
+wait 200
+cmd 110
+wait 1500
+snap C:\S07.BMP
+key 1B
+wait 400
+cmd 512
+wait 1200
+snap C:\S08.BMP
+clickid c9
+wait 300
+key 28
+wait 300
+clickid 1
+wait 700
+snap C:\S09.BMP
+clickid 2
+wait 700
+snap C:\S10.BMP
+close
+wait 1500

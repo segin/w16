@@ -42,6 +42,12 @@
  *   with hwnd 0 and lParam 0, then FreeLibrary; on a reload the menus go
  *   and [AddOns] is read again.
  * - The queries: see ext_message.
+ * - In WfW 3.11's look (g_wfw) also, as documented for its File Manager:
+ *   after a load that worked FMEVENT_TOOLBARLOAD (105) with an
+ *   FMS_TOOLBARLOAD for the extension's toolbar buttons, FMEVENT_HELPSTRING
+ *   (106) with an FMS_HELPSTRING for the status bar while its menu is
+ *   walked (idCommand -1: the popup itself), FMEVENT_HELPMENUITEM (107,
+ *   lParam the item) for F1 on an item.
  * - Files made or changed (KERNEL's FileCdr, main.c): a change in a
  *   directory no window shows makes FM_GETDRIVEINFO give FFFFFFFFh free
  *   bytes until the drive is read again (F5, a directory read: WF21); an
@@ -55,6 +61,9 @@
 #define FMEVENT_INITMENU        102
 #define FMEVENT_USER_REFRESH    103
 #define FMEVENT_SELCHANGE       104
+#define FMEVENT_TOOLBARLOAD     105
+#define FMEVENT_HELPSTRING      106
+#define FMEVENT_HELPMENUITEM    107
 
 #define FMFOCUS_DIR             1
 #define FMFOCUS_TREE            2
@@ -87,6 +96,23 @@ typedef struct {
     char  szShare[128];
 } FMS_GETDRIVEINFO, FAR *LPFMS_GETDRIVEINFO;
 
+typedef struct {
+    WORD  idCommand, idsHelp, fsStyle;
+} EXT_BUTTON, FAR *LPEXT_BUTTON;
+
+typedef struct {
+    DWORD dwSize;
+    LPEXT_BUTTON lpButtons;
+    WORD  cButtons, cBitmaps, idBitmap;
+    HBITMAP hBitmap;
+} FMS_TOOLBARLOAD;
+
+typedef struct {
+    int   idCommand;
+    HMENU hMenu;
+    char  szHelp[128];
+} FMS_HELPSTRING;
+
 typedef DWORD (FAR PASCAL *FMEXTPROC)(HWND, WORD, LONG);
 
 typedef struct {
@@ -98,6 +124,131 @@ typedef struct {
 
 static EXT ext[EXT_MAX];
 static int g_next;                      /* extensions loaded */
+
+/* the extensions' toolbar buttons (WfW's look) */
+#define XBTN_MAX                40
+static struct {
+    int cmd, pic, ids, ext;
+    BYTE style;
+} xbtn[XBTN_MAX];
+static int nxbtn;
+
+/** @brief Asks extension i for its toolbar buttons. */
+static void load_buttons(int i)
+{
+    FMS_TOOLBARLOAD tl;
+    LPBYTE z = (LPBYTE)&tl;
+    int k, pic, at = 0;
+    for (k = 0; k < (int)sizeof tl; k++)
+        z[k] = 0;
+    tl.dwSize = sizeof tl;
+    if (!ext[i].proc(g_frame, FMEVENT_TOOLBARLOAD, (LONG)(LPVOID)&tl) || tl.dwSize != sizeof tl ||
+        !tl.cButtons || !tl.lpButtons || (!tl.idBitmap && !tl.hBitmap))
+        return;
+    pic = tl.idBitmap ? bars_addbitmap(tl.cBitmaps, ext[i].lib, tl.idBitmap) :
+                        bars_addbitmap(tl.cBitmaps, NULL, (WORD)tl.hBitmap);
+    for (k = 0; k < (int)tl.cButtons && nxbtn < XBTN_MAX; k++) {
+        xbtn[nxbtn].style = (BYTE)tl.lpButtons[k].fsStyle;
+        xbtn[nxbtn].cmd = (xbtn[nxbtn].style & 1) ? 0 : tl.lpButtons[k].idCommand + ext[i].delta;
+        xbtn[nxbtn].ids = tl.lpButtons[k].idsHelp;
+        xbtn[nxbtn].pic = (xbtn[nxbtn].style & 1) ? 0 : pic + at++;
+        xbtn[nxbtn].ext = i;
+        nxbtn++;
+    }
+}
+
+/** @brief All the extensions' buttons put at the toolbar's end (bars.c). */
+void ext_buttons(void)
+{
+    int i;
+    for (i = 0; i < nxbtn; i++)
+        bars_addbutton(xbtn[i].cmd, xbtn[i].pic, xbtn[i].style);
+}
+
+/** @brief Customize Toolbar's i-th button of the extensions' (separators
+ *  left out). @return FALSE past the last */
+BOOL ext_button(int i, int FAR *cmd, int FAR *pic, BYTE FAR *style, LPSTR name, int n)
+{
+    int k;
+    for (k = 0; k < nxbtn; k++)
+        if (!(xbtn[k].style & 1) && i-- == 0)
+            break;
+    if (k == nxbtn)
+        return FALSE;
+    *cmd = xbtn[k].cmd;
+    *pic = xbtn[k].pic;
+    *style = xbtn[k].style;
+    name[0] = 0;
+    /* its name: the string, or what it says as help (WK05) */
+    if (!xbtn[k].ids || !LoadString(ext[xbtn[k].ext].lib, xbtn[k].ids, name, n))
+        ext_help(xbtn[k].cmd, ext[xbtn[k].ext].menu, name, n);
+    return TRUE;
+}
+
+/** @brief The extensions' files, "A.DLL,B.DLL,", for WINFILE.INI's
+ *  AddOns= (WK05). */
+void ext_names(LPSTR out, int n)
+{
+    int i;
+    out[0] = 0;
+    for (i = 0; i < g_next; i++) {
+        char t[PATHLEN];
+        LPSTR p, b;
+        GetModuleFileName(ext[i].lib, t, sizeof t);
+        for (p = b = t; *p; p++)
+            if (*p == '\\' || *p == ':')
+                b = p + 1;
+        s_cat(out, b, n);
+        s_cat(out, ",", n);
+    }
+}
+
+/** @brief The status bar's text for an extension's menu item or button.
+ *  @return FALSE if the command is no extension's */
+BOOL ext_help(int cmd, HMENU menu, LPSTR out, int n)
+{
+    FMS_HELPSTRING h;
+    int i;
+    for (i = 0; i < g_next; i++)
+        if (cmd > (int)ext[i].delta && cmd < (int)ext[i].delta + EXT_DELTASTEP) {
+            h.idCommand = cmd - ext[i].delta;
+            h.hMenu = menu;
+            h.szHelp[0] = 0;
+            ext[i].proc(g_frame, FMEVENT_HELPSTRING, (LONG)(LPVOID)&h);
+            s_cpy(out, h.szHelp, n);
+            return TRUE;
+        }
+    return FALSE;
+}
+
+/** @brief The same for the popup menu itself. */
+BOOL ext_popuphelp(HMENU menu, LPSTR out, int n)
+{
+    FMS_HELPSTRING h;
+    int i;
+    for (i = 0; i < g_next; i++)
+        if (ext[i].menu == menu) {
+            h.idCommand = -1;
+            h.hMenu = menu;
+            h.szHelp[0] = 0;
+            ext[i].proc(g_frame, FMEVENT_HELPSTRING, (LONG)(LPVOID)&h);
+            s_cpy(out, h.szHelp, n);
+            return TRUE;
+        }
+    return FALSE;
+}
+
+/** @brief F1 on an extension's item. @return FALSE if it is none's */
+BOOL ext_menuhelp(int cmd)
+{
+    int i;
+    for (i = 0; i < g_next; i++)
+        if (cmd > (int)ext[i].delta && cmd < (int)ext[i].delta + EXT_DELTASTEP) {
+            ext[i].proc(g_frame, FMEVENT_HELPMENUITEM, cmd - ext[i].delta);
+            return TRUE;
+        }
+    return FALSE;
+}
 
 /* every item of m and its submenus: the ID plus the delta */
 static void renumber(HMENU m, WORD delta)
@@ -178,6 +329,8 @@ static BOOL load_one(LPCSTR path, FMS_LOAD FAR *ld)
     InsertMenu(GetMenu(g_frame), window_pos(), MF_BYPOSITION | MF_POPUP,
                (UINT)e->menu, ld->szMenuName);
     g_next++;
+    if (g_wfw)
+        load_buttons(g_next - 1);
     return TRUE;
 }
 
@@ -242,15 +395,20 @@ void ext_unload(BOOL menus)
                     break;
                 }
         }
+        if (menus && g_wfw)
+            bars_dropbuttons(ext[i].delta + 1, ext[i].delta + EXT_DELTASTEP - 1);
         FreeLibrary(ext[i].lib);
     }
     g_next = 0;
+    nxbtn = 0;
 }
 
 void ext_reload(void)
 {
     ext_unload(TRUE);
     ext_load();
+    if (g_wfw)
+        ext_buttons();
     DrawMenuBar(g_frame);
 }
 
@@ -407,6 +565,8 @@ LRESULT ext_message(UINT msg, WPARAM wp, LPARAM lp)
         s_cpy(g->szPath, path, sizeof g->szPath);
         volume_label(drive, g->szVolume, sizeof g->szVolume);
         g->szShare[0] = 0;
+        if (g_wfw)
+            net_connection(drive, g->szShare, sizeof g->szShare);
         return 1;
     }
     case FM_REFRESH_WINDOWS:

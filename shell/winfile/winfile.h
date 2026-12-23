@@ -23,11 +23,14 @@ int WINAPI ShellAbout(HWND, LPCSTR, LPCSTR, HICON);
 /* ---- resources ---- */
 #define IDM_MAIN            500         /* the menu */
 #define IDA_MAIN            1
+#define IDM_MAINWFW         501         /* the same in WfW 3.11's look (g_wfw) */
+#define IDA_MAINWFW         2
 #define IDI_WINFILE         200         /* the program */
 #define IDI_TREE            201         /* a minimised window: tree only, */
 #define IDI_DIR             202         /* file list only, */
 #define IDI_TREEDIR         204         /* both (WF04: 3.1's IDs) */
 #define IDB_STRIP           100         /* the small pictures (tools/mkwfbmp.py) */
+#define IDB_TOOLS           101         /* the toolbar's, small drives (tools/mkwftool.py) */
 #define IDC_SPLIT           303         /* the split cursor (w16's art) */
 #define IDC_DRAGFILE        300         /* dragging: a file, */
 #define IDC_DRAGFILES       301         /* several, */
@@ -50,6 +53,7 @@ int WINAPI ShellAbout(HWND, LPCSTR, LPCSTR, HICON);
 #define IDM_MAKEDIR         111
 #define IDM_EXIT            115
 #define IDM_SELECT          116
+#define IDM_UNDELETE        117         /* WfW: with an undelete library */
 #define IDM_DISKCOPY        201
 #define IDM_LABEL           202
 #define IDM_FORMAT          203
@@ -57,6 +61,10 @@ int WINAPI ShellAbout(HWND, LPCSTR, LPCSTR, HICON);
 #define IDM_CONNECT         205
 #define IDM_DISCONNECT      206
 #define IDM_DRIVESMORE      251
+#define IDM_CONNECTIONS     252         /* WfW's look, by the network driver (net.c) */
+#define IDM_VIEWSHARES      253
+#define IDM_SHAREAS         254
+#define IDM_STOPSHARE       255
 #define IDM_EXPONE          301
 #define IDM_EXPSUB          302
 #define IDM_EXPALL          303
@@ -77,8 +85,12 @@ int WINAPI ShellAbout(HWND, LPCSTR, LPCSTR, HICON);
 #define IDM_STATUSBAR       503
 #define IDM_MINONRUN        504
 #define IDM_EXPANDTREE      505
+#define IDM_DRIVEBAR        507         /* WfW's look */
+#define IDM_TOOLBAR         508
+#define IDM_NEWWINCONN      509
 #define IDM_FONT            510
 #define IDM_SAVESETTINGS    511
+#define IDM_TOOLBARCUST     512         /* WfW's look */
 #define IDM_CASCADE         1001
 #define IDM_TILE            1002
 #define IDM_REFRESH         1003
@@ -89,6 +101,21 @@ int WINAPI ShellAbout(HWND, LPCSTR, LPCSTR, HICON);
 #define IDM_HELPHELP        1102
 #define IDM_ABOUT           1103
 #define IDM_HELPSEARCH      30
+/* the Window and Help menus' IDs in WfW's look (its extensions' items may
+   go to 1099), translated to the ones above by command (main.c) */
+#define IDW_CASCADE         1101
+#define IDW_TILEVERT        1102
+#define IDW_TILEHORZ        1103
+#define IDW_REFRESH         1104
+#define IDW_ARRANGE         1105
+#define IDW_NEWWINDOW       1106
+#define IDW_CHILDSTART      1107
+#define IDW_HELPINDEX       1201
+#define IDW_HELPHELP        1202
+#define IDW_ABOUT           1203
+#define IDM_TILEHORZ        29997       /* ours: what they become */
+#define IDM_TILEVERT        29998
+#define IDM_DROPDRIVES      2000        /* F2: the toolbar's drive box */
 #define IDM_HELPCONTEXT     29999       /* ours: F1 on a menu item (lp: its ID) */
 
 /* the menu bar's popups, left to right */
@@ -172,6 +199,35 @@ int WINAPI ShellAbout(HWND, LPCSTR, LPCSTR, HICON);
 #define IDS_COPYSUBDIR      69
 #define IDS_MOVESUBDIR      70
 
+#define IDS_NBYTES          71          /* WfW's look: "%ld bytes" ... */
+#define IDS_DRIVEFREESIZE   72
+#define IDS_SELECTEDSIZE    73
+#define IDS_TOTALSIZE       74
+#define IDS_SHAREDAS        75
+#define IDS_NOTSHARED       76
+#define IDS_CDROM           77
+#define IDS_MCONNECT        78          /* the network's menu items */
+#define IDS_MDISCONNECT     79
+#define IDS_MCONNECTIONS    80
+#define IDS_MSHAREAS        81
+#define IDS_MSTOPSHARE      82
+#define IDS_MNEWWINCONN     83
+#define IDS_NETERROR        84
+#define IDS_NETERRORT       85
+#define IDS_NOTMARKED       86
+#define IDS_ROOTDIR         87
+#define IDS_NOTAPPLICABLE   88
+#define IDS_DIRNAME         89
+#define IDS_MUNDELETE       90
+#define IDS_CUSTOMIZING     91
+#define IDS_MVIEWSHARES     92
+/* the status bar's help on the menus: MH_BASE + a command's ID, MH_POPUPS
+   + File...Options' place, Window, Help */
+#define MH_POPUPS           3984
+#define MH_WINDOWMENU       3994
+#define MH_HELPMENU         3995
+#define MH_BASE             4000
+
 /* ---- WINFILE.INI ([Settings]; WF1, WF2, WF4) ---- */
 #define INI_FILE            "WINFILE.INI"
 #define INI_SETTINGS        "Settings"
@@ -236,6 +292,8 @@ int WINAPI ShellAbout(HWND, LPCSTR, LPCSTR, HICON);
 #define BM_OPENPLUS         8
 #define BM_OPENMINUS        9
 #define BM_CLOSEDMINUS      10
+#define BM_SHARED           11          /* a shared directory, closed, open */
+#define BM_SHAREDOPEN       12
 /* the drive pictures: index into the third row */
 #define BM_DRVCDROM         0
 #define BM_DRVFLOPPY        1
@@ -248,6 +306,7 @@ int WINAPI ShellAbout(HWND, LPCSTR, LPCSTR, HICON);
 #define CY_BM               16
 #define CX_DRIVEBM          27
 #define CY_DRIVEBM          14
+#define CX_BARDRIVE         23          /* in WfW's look */
 
 /* a DOS path, with drive, and room for a file name and pattern: DOS's
    own bound (64-character directories, 8.3 names) */
@@ -290,6 +349,7 @@ typedef struct tagTNODE {
 #define TF_LASTCHILD        0x02        /* the last of its parent's */
 #define TF_HASKIDS          0x04        /* has subdirectories */
 #define TF_SCANNED          0x08        /* TF_HASKIDS is known */
+#define TF_SHARED           0x10        /* the network shows it apart (net.c) */
 
 /* The status bar's left box shows the drive, the selection or nothing;
    which one changes on events, not with the focus: a selection change in
@@ -364,6 +424,9 @@ BOOL  is_search(HWND w);
 void  file_search(LPDIRWIN d);
 HGLOBAL search_selected(void);
 void  search_changed(char drive);
+WORD  search_getview(void);
+void  search_setview(WORD view);
+void  search_refresh(void);
 int   search_sel(int want, LPSTR name, LPVOID fmsel);
 LPCSTR search_start(void);
 
@@ -384,6 +447,73 @@ void  ext_refresh(void);
 void  ext_initmenu(HMENU m);
 BOOL  ext_command(WPARAM id);
 LRESULT ext_message(UINT msg, WPARAM wp, LPARAM lp);
+
+void  ext_buttons(void);
+void  ext_names(LPSTR out, int n);
+BOOL  ext_button(int i, int FAR *cmd, int FAR *pic, BYTE FAR *style, LPSTR name, int n);
+BOOL  ext_help(int cmd, HMENU menu, LPSTR out, int n);
+BOOL  ext_popuphelp(HMENU menu, LPSTR out, int n);
+BOOL  ext_menuhelp(int cmd);
+
+/* bars.c: WfW 3.11's look */
+extern BOOL g_wfw, g_toolbar, g_drivebar, g_newwinnet;
+extern HWND g_drives;
+void  bars_init(void);
+void  bars_free(void);
+void  bars_create(void);
+void  bars_buttons(void);
+void  bars_layout(void);
+void  bars_update(void);
+void  bars_drives(void);
+void  bars_menuselect(WPARAM wp, LPARAM lp);
+BOOL  bars_command(WPARAM id, LPARAM lp, LRESULT FAR *res);
+BOOL  bars_drawitem(UINT msg, LPARAM lp);
+BOOL  bars_key(const MSG FAR *m);
+extern int g_bardrive;
+void  bars_customize(void);
+void  bars_dropdrives(void);
+void  bars_colors(void);
+int   bars_addbitmap(int n, HINSTANCE inst, WORD id);
+void  bars_addbutton(int cmd, int pic, BYTE style);
+void  bars_dropbuttons(int lo, int hi);
+void  bars_drawdrive(HDC dc, int x, int y, int pic);
+void  drive_name(int drive, LPSTR out, int n, BOOL look);
+LPSTR s_size(LPSTR out, DWORD n);
+
+/* net.c */
+#define NET_CONNECT         1           /* Connect, Disconnect Network Drive */
+#define NET_CONNECTIONS     2           /* one box for both */
+#define NET_SHARE           3           /* Share As, Stop Sharing */
+#define NET_BUTTONS         4           /* buttons for Properties */
+void  net_init(void);
+BOOL  net_has(int what);
+void  net_menus(HMENU bar);
+int   net_connection(int drive, LPSTR out, int n);
+BOOL  net_drives(void);
+BOOL  net_restore(int drive);
+void  net_command(WPARAM id);
+BOOL  net_sharename(LPCSTR path, LPSTR out, int n);
+BOOL  net_shares(void);
+BOOL  net_shared(LPCSTR path);
+void  net_share(LPDIRWIN d, WPARAM id);
+int   net_notify(LPCSTR path, int op);
+BOOL  net_button(int i, int sel, LPSTR names, LPSTR out, int n);
+void  net_property(HWND box, int i, int sel, LPSTR names);
+
+#define IDD_VERLIST         263         /* Properties' version items, */
+#define IDD_VERTEXT         264         /* their text, */
+#define IDD_VERFRAME        262         /* the group */
+#define IDD_VERSION         259
+#define IDD_COPYRIGHT       265
+/* version.c: Properties' version information */
+void  version_init(HWND box, LPCSTR path);
+void  version_select(HWND box);
+void  version_free(void);
+
+/* undel.c */
+void  undelete_init(HMENU bar);
+void  undelete_command(LPDIRWIN d);
+void  undelete_free(void);
 
 /* disk.c */
 void  disk_copy(void);
@@ -422,15 +552,18 @@ void  treewin_split(LPDIRWIN d);
 void  treewin_title(LPDIRWIN d);
 void  treewin_change_dir(LPDIRWIN d, LPCSTR path);
 void  treewin_set_drive(LPDIRWIN d, int drive);
+void  treewin_open_drive(int drive);
+int   pane_top(void);
 LRESULT treewin_command(LPDIRWIN d, WPARAM id);
 
 /* drives.c */
 BOOL  drives_register(void);
 void  drives_scan(void);
-extern int g_ndrives;
+extern int g_ndrives, g_dxdrive;
 extern BYTE g_drivelist[26];
 extern BYTE g_drivepic[26];
 int   drive_index(int drive);
+int   drives_height(void);
 void  drives_paint_label(LPDIRWIN d);
 BOOL  volume_label(int drive, LPSTR out, int n);
 int   drive_free(int drive, DWORD FAR *fr, DWORD FAR *tot);
@@ -441,6 +574,7 @@ BOOL  tree_register(void);
 void  tree_read(LPDIRWIN d);
 void  tree_clone(LPDIRWIN d, LPDIRWIN src);
 void  tree_refresh(LPDIRWIN d);
+void  tree_shares(LPDIRWIN d);
 void  tree_select_path(LPDIRWIN d, LPCSTR path);
 void  tree_expand(LPDIRWIN d, int item, int how);
 void  tree_collapse(LPDIRWIN d, int item);
@@ -456,6 +590,10 @@ void  dir_read(LPDIRWIN d);
 void  dir_set_view(LPDIRWIN d);
 void  dir_columns(LPDIRWIN d);
 int   dir_selected(LPDIRWIN d, DWORD FAR *bytes);
+int   dir_selected_one(LPDIRWIN d, DWORD FAR *bytes, LPDENTRY FAR *one);
+void  dir_shares(LPDIRWIN d);
+void  dir_details(HDC dc, int x, int ty, WORD view, const DENTRY FAR *e);
+int   find_name(HWND lb, int ch, LPCSTR (*name)(HWND, int));
 LPDENTRY dir_item(LPDIRWIN d, int i);
 HGLOBAL dir_sel_save(LPDIRWIN d);
 void  dir_sel_restore(LPDIRWIN d, HGLOBAL h);

@@ -1,6 +1,6 @@
 #!/bin/sh
 # File Manager regression against the original: each scenario in
-# tests/scripts/winfile/WF*.txt (a SNAP.EXE script that starts "run
+# tests/scripts/winfile/W[FK]*.txt (a SNAP.EXE script that starts "run
 # WINFILE.EXE", see tests/wfobs.sh) runs once with the original File
 # Manager and once with w16's (build/dos/WINFILE.EXE, over
 # C:\WINDOWS\WINFILE.EXE) on the reference Windows 3.1. Afterwards the
@@ -10,6 +10,8 @@
 # differ by more pixels than tests/scripts/winfile.baseline records
 # ("scenario/SHOT count"; above fails, below is reported).
 # WF_BASELINE=update rewrites the baseline from this run.
+# The WK scenarios ("; wfw:") run on Windows for Workgroups 3.11, w16's File
+# Manager with WfW's look and w16's COMMCTRL.DLL.
 #   usage: tests/wfscenarios.sh [scenario...]    (default: all)
 # Results go to build/ref/wfscen/<date-time>/ (WFSCEN_OUT=DIR: there).
 # w16's File Manager runs with Microsoft's strip of pictures linked in
@@ -23,7 +25,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 out=${WFSCEN_OUT:-$root/build/ref/wfscen/$(date +%Y%m%d-%H%M%S)}
 mkdir -p "$out/msres"
 "$root/tests/wfmsres.sh" "$out/msres/WINFILE.EXE"
-names=${*:-$(cd "$root/tests/scripts/winfile" && ls WF*.txt | sed 's/\.txt$//')}
+"$root/tests/wfmsres.sh" "$out/msres/WFWFILE.EXE" "$root/.tools/ref/wfw311a/cdrive/WINDOWS/WINFILE.EXE"
+names=${*:-$(cd "$root/tests/scripts/winfile" && ls W[FK]*.txt | sed 's/\.txt$//')}
 status=0
 base=$root/tests/scripts/winfile.baseline
 [ -f "$base" ] || : > "$base"
@@ -31,7 +34,9 @@ newbase=$(mktemp); trap 'rm -f "$newbase"' EXIT
 for n in $names; do
     script=$root/tests/scripts/winfile/$n.txt
     "$root/tests/wfobs.sh" "$script" "$out/$n/orig" > /dev/null &
-    WFOBS_EXE=$out/msres/WINFILE.EXE "$root/tests/wfobs.sh" "$script" "$out/$n/w16" > /dev/null &
+    exe=WINFILE.EXE
+    ! grep -q '^; wfw:' "$script" || exe=WFWFILE.EXE
+    WFOBS_COMMCTRL=$root/build/dos/COMMCTRL.DLL WFOBS_EXE=$out/msres/$exe "$root/tests/wfobs.sh" "$script" "$out/$n/w16" > /dev/null &
     wait
     result=ok
     if [ "${WF_INICMP:-1}" = 1 ] && [ -f "$out/$n/orig/WINFILE.INI" ]; then
@@ -49,6 +54,13 @@ for n in $names; do
     for f in $(sed -n 's/^; get: *//p' "$script"); do
         b=$(basename "$f")
         [ -f "$out/$n/orig/$b" ] || continue
+        if [ "$b" = FNET.LOG ]; then
+            # (how often the capabilities are asked is each program's own)
+            for w in orig w16; do
+                grep -v '^GetCaps' "$out/$n/$w/$b" > "$out/$n/$w/FNET.cmp" || :
+            done
+            b=FNET.cmp
+        fi
         cmp -s "$out/$n/orig/$b" "$out/$n/w16/$b" 2>/dev/null || { result=FAIL; echo "  $n: $b differs"; }
     done
     masks=$(sed -n 's/^; mask: *//p' "$script" | tr '\n' ' ')

@@ -178,6 +178,12 @@ static int read_children(LPDIRWIN d, int i, LPTNODE n)
                     list[k]->flags |= TF_HASKIDS;
                 list[k]->flags |= TF_SCANNED;
             }
+            if (g_wfw) {
+                char p[PATHLEN];
+                tree_path_of(list[k], p, d->drive);
+                if (net_shared(p))
+                    list[k]->flags |= TF_SHARED;
+            }
             SendMessage(d->treelb, LB_INSERTSTRING, i + 1 + k, (LPARAM)list[k]);
             widen(d, dc, list[k]);
         }
@@ -503,6 +509,30 @@ void tree_collapse(LPDIRWIN d, int i)
     InvalidateRect(d->treelb, NULL, TRUE);
 }
 
+/** @brief Asks the network of each directory in the tree whether to show
+ *  it apart (shared: net.c). */
+void tree_shares(LPDIRWIN d)
+{
+    int n = (int)SendMessage(d->treelb, LB_GETCOUNT, 0, 0), i;
+    char path[PATHLEN];
+    if (!g_wfw)
+        return;
+    for (i = 0; i < n; i++) {
+        LPTNODE t = item(d, i);
+        BYTE f;
+        RECT r;
+        if (!t)
+            continue;
+        tree_path_of(t, path, d->drive);
+        f = net_shared(path) ? t->flags | TF_SHARED : t->flags & ~TF_SHARED;
+        if (f == t->flags)
+            continue;
+        t->flags = f;
+        if (SendMessage(d->treelb, LB_GETITEMRECT, i, (LPARAM)(RECT FAR *)&r) != LB_ERR)
+            InvalidateRect(d->treelb, &r, FALSE);
+    }
+}
+
 /* ---- drawing ---- */
 
 static void draw_item(LPDIRWIN d, DRAWITEMSTRUCT FAR *di)
@@ -564,6 +594,8 @@ static void draw_item(LPDIRWIN d, DRAWITEMSTRUCT FAR *di)
         else
             pic = BM_CLOSED;
     }
+    if (n->flags & TF_SHARED)
+        pic = sel ? BM_SHAREDOPEN : BM_SHARED;
     s_cpy(name, n->name, sizeof name);
     if (g_lower)
         s_lower(name);
@@ -691,6 +723,8 @@ LRESULT CALLBACK _export TreeControlWndProc(HWND w, UINT msg, WPARAM wp, LPARAM 
             break;
         case LBN_SETFOCUS:
             d->lastpane = ID_TREELIST;
+            if (g_wfw && d->stleft == ST_SELECTED)
+                d->stleft = ST_DRIVE;   /* (WK02; 3.1: the focus changes nothing) */
             /* fall through */
         case LBN_KILLFOCUS:
             InvalidateRect(d->treelb, NULL, FALSE);

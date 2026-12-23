@@ -211,6 +211,13 @@ Commit ecb291b (layer 5, on master 8463e1e) on installation-05
 ok, 2 failures, both of the known flaky list (holdbtn, lzexpand quirks);
 w16winfile 14 of 14 parts (WF01-WF14) ok.
 
+## WfW 3.11's look (2026-12-23)
+
+ARCHITECTURE.md 15.7 and 15.7a. `; wfw:` in a script runs it on WfW 3.11
+(`tests/wfobs.sh`), `; fnet:` puts the logging network driver FNET.DRV in,
+`tests/wfnetobs.sh` runs it in the networked reference under QEMU.
+`OBS_AS=.w16 WFOBS_EXE=... WFOBS_COMMCTRL=... obs.sh NAME` is w16's run.
+
 ## Where to resume
 
 The known differences above; then FileCdr in KERNEL (with whoever owns

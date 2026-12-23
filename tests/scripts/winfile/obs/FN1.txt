@@ -1,0 +1,107 @@
+; FN1: WfW 3.11's File Manager on the stand-in network driver FNET.DRV
+; (tests/apps/fnet.c): what it asks the driver, its menus and bars, sharing,
+; connecting, Properties' button, directories made and removed
+; wfw:
+; fnet: Z:=\\FAKE\DOS
+; fnet: ConnectDrive=E
+; fnet: Button=&Open by...
+; fnet: Connection=31
+; sysini: Network:FileSharing=yes
+; wfini: Settings:dir1=0,0,522,249,-1,-1,1,0,201,1905,174,C:\WFTEST\*.*
+run WINFILE.EXE
+wait 5000
+wait 700
+snap C:\F1.BMP
+dumpmenu
+dump
+append C:\FNET.LOG -- share as
+cmd 254
+wait 1500
+snap C:\F2.BMP
+dump
+menu d
+key 28
+key 28
+key 28
+key 28
+wait 700
+snap C:\F3.BMP
+key 28
+wait 700
+snap C:\F4.BMP
+key 28
+wait 700
+snap C:\F5.BMP
+key 28
+wait 700
+snap C:\F6.BMP
+key 1B
+key 1B
+wait 300
+append C:\FNET.LOG -- properties of a directory
+cmd 110
+wait 1500
+snap C:\F7.BMP
+dump
+clickid 130
+wait 700
+key 1B
+wait 500
+append C:\FNET.LOG -- to the root
+key 26
+wait 1500
+snap C:\F8.BMP
+append C:\FNET.LOG -- stop sharing
+cmd 255
+wait 1500
+snap C:\F9.BMP
+append C:\FNET.LOG -- the list: ALPHA selected, share as
+key 09
+wait 200
+cmd 401
+wait 300
+wait 700
+snap C:\FA.BMP
+cmd 254
+wait 1500
+snap C:\FB.BMP
+append C:\FNET.LOG -- make a directory
+cmd 111
+wait 700
+type NEWDIR
+key 0D
+wait 1500
+snap C:\FC.BMP
+append C:\FNET.LOG -- connect
+cmd 205
+wait 2500
+snap C:\FD.BMP
+dump
+append C:\FNET.LOG -- disconnect
+cmd 206
+wait 2500
+snap C:\FE.BMP
+dump
+menu o
+key 28
+key 28
+key 28
+key 28
+key 28
+key 28
+wait 700
+snap C:\FF.BMP
+key 1B
+key 1B
+append C:\FNET.LOG -- drive Z
+ckey c 5A
+wait 2000
+snap C:\FG.BMP
+dump
+cmd 512
+wait 1500
+snap C:\FH.BMP
+key 1B
+wait 500
+close
+wait 1500

@@ -1,0 +1,58 @@
+; WN4: how many bytes of arguments WFWNET.DRV's functions 140 to 148 take
+; (CCP.EXE; each called with zeros, a box it shows cancelled)
+; put: build/dos/CCP.EXE=CCP.EXE
+; secs: 90
+; get: CCP.LOG
+wait 3000
+run C:\CCP.EXE
+wait 2000
+cmd 139
+wait 1200
+cmd 144
+wait 1200
+snap C:\N144.BMP
+key 1B
+wait 500
+cmd 145
+wait 1200
+snap C:\N145.BMP
+key 1B
+wait 500
+cmd 148
+wait 1200
+snap C:\N148.BMP
+key 1B
+wait 500
+cmd 143
+wait 1200
+snap C:\N143.BMP
+key 1B
+wait 500
+cmd 146
+wait 1200
+snap C:\N146.BMP
+key 1B
+wait 500
+cmd 147
+wait 1200
+snap C:\N147.BMP
+key 1B
+wait 500
+cmd 140
+wait 1200
+snap C:\N140.BMP
+key 1B
+wait 500
+cmd 141
+wait 1200
+snap C:\N141.BMP
+key 1B
+wait 500
+cmd 142
+wait 1200
+snap C:\N142.BMP
+key 1B
+wait 500
+close
+wait 1000
+exitwin

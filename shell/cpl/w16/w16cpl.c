@@ -49,6 +49,7 @@ static const KEYDEF keys[] = {
     { "NotepadAccelerators", "1", "0", K_ENH, c_on1 },
     { "ProgmanUnlimited",    "1", "0", K_ENH, c_on1 },
     { "PEError",             "1", "0", K_ENH, c_on1 },
+    { "FileManagerWfW",      "1", "0", K_ENH, c_on1 },
     { "PifFieldFix",         "1", "0", K_ENH, c_on1 },
     { "LargeMemory",         "1", "0", K_ENH, c_on1 },
     { "V86HltYield",         "1", "0", K_ENH, c_on1 },

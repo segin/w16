@@ -1,0 +1,48 @@
+; WN3: WfW 3.11's File Manager, network drives: Connect Network Drive, the
+; new window, the drive bar and box, Disconnect
+; secs: 200
+; sysini: network:LogonValidated=no
+wait 3000
+run WINFILE.EXE
+wait 5000
+cmd 205
+wait 5000
+snap C:\R1.BMP
+dump
+key 0D
+wait 4000
+snap C:\R2.BMP
+dump
+key 0D
+wait 4000
+snap C:\R3.BMP
+dump
+key 0D
+wait 3000
+key 0D
+wait 6000
+snap C:\R0.BMP
+dump
+alt p
+wait 300
+type \\W16HOST\DATA
+key 0D
+wait 9000
+snap C:\R4.BMP
+dump
+menu d
+wait 700
+snap C:\R5.BMP
+key 1B
+key 1B
+cmd 206
+wait 3000
+snap C:\R6.BMP
+dump
+key 0D
+wait 3000
+snap C:\R7.BMP
+dump
+close
+wait 2000
+exitwin

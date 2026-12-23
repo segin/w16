@@ -89,8 +89,8 @@ static BOOL target_of(HWND w, int x, int y, LPSTR out)
     hit_item = -1;
     GetClassName(w, cls, sizeof cls);
     if (!lstrcmp(cls, "WFS_Drives")) {
-        int i = x < 0 ? -1 : x / 44;
-        d = dirwin_of(p);
+        int i = x < 0 ? -1 : x / g_dxdrive;
+        d = dirwin_of(g_wfw ? active_dirwin() : p);
         if (!d || i < 0 || i >= g_ndrives)
             return FALSE;
         out[0] = (char)('A' + g_drivelist[i]);

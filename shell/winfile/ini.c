@@ -14,6 +14,8 @@
  *   ConfirmMouse, ConfirmFormat: 0 or 1, written when changed;
  *   Face, Size, LowerCase (bit 0 lower case, bit 2 italic), FaceWeight:
  *   the font, written when it is chosen.
+ * In WfW's look also ToolBar, DriveBar, NewWinOnNetConnect, and the
+ * toolbar's AddOns, NumButtons and ToolbarWindow (bars.c).
  * Window= and the dirN lines are written when File Manager ends with
  * Save Settings on Exit checked.
  */
@@ -45,6 +47,9 @@ void ini_write_str(LPCSTR key, LPCSTR v)
 void ini_load(void)
 {
     g_statusbar = get_int("StatusBar", 1);
+    g_toolbar = get_int("ToolBar", 1);
+    g_drivebar = get_int("DriveBar", 1);
+    g_newwinnet = get_int("NewWinOnNetConnect", 1);
     g_minonrun = get_int("MinOnRun", 0);
     g_saveonexit = get_int("Save Settings", 1);
     g_confdel = get_int("ConfirmDelete", 1);
@@ -176,7 +181,7 @@ void ini_restore_windows(int cmdshow)
         path[2] = '\\';
         if (dos_getcwd(drv + 1, path + 3) != 0)
             path[3] = 0;
-        treewin_create(path, "*.*", VIEW_NAMEONLY, SORT_NAME, ATTR_DEFAULT, 250, NULL,
+        treewin_create(path, "*.*", VIEW_NAMEONLY, SORT_NAME, ATTR_DEFAULT, g_wfw ? -1 : 250, NULL,
                        SW_SHOWNORMAL, NULL);
     }
 }

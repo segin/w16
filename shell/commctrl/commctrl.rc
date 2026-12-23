@@ -1,0 +1,39 @@
+/*
+ * commctrl.rc - w16 COMMCTRL.DLL's resources: Customize Toolbar, laid out
+ * as WfW 3.11's box is on the screen (obs CC1, tools/snapdlg.py).
+ */
+#include <windows.h>
+#include "cc.h"
+
+DLG_CUSTOMIZE DIALOG -11, 20, 357, 125
+STYLE 0x94C800C0L
+CAPTION "Customize Toolbar"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "C&lose", IDCANCEL, "Button", 0x0001 | 0x00010000L, 308, 6, 44, 14
+    CONTROL "R&eset", IDC_RESET, "Button", 0x0000 | 0x00010000L, 308, 23, 44, 14
+    CONTROL "&Help", IDC_APPHELP, "Button", 0x0000 | 0x00010000L, 308, 40, 44, 14
+    CONTROL "Move &Up", IDC_MOVEUP, "Button", 0x0000 | 0x00010000L, 308, 74, 44, 14
+    CONTROL "Move &Down", IDC_MOVEDOWN, "Button", 0x0000 | 0x00010000L, 308, 91, 44, 14
+    CONTROL "A&vailable Buttons:", -1, "Static", 0x0000 | 0x00020000L, 4, 5, 84, 10
+    CONTROL "", IDC_AVAILABLE, "ListBox", 0x1151 | 0x00B10000L, 4, 17, 120, 100
+    CONTROL "&Add ->", IDOK, "Button", 0x0000 | 0x00010000L, 131, 42, 44, 14
+    CONTROL "<- &Remove", IDC_REMOVE, "Button", 0x0000 | 0x00010000L, 131, 62, 44, 14
+    CONTROL "&Toolbar Buttons:", -1, "Static", 0x0000 | 0x00020000L, 182, 5, 78, 10
+    CONTROL "", IDC_CURRENT, "ListBox", 0x1151 | 0x00B10000L, 182, 17, 120, 100
+END
+
+STRINGTABLE
+BEGIN
+    IDS_SEPARATOR, "Separator"
+    IDS_SYSMENU + 0x00, "Changes the size of the window"
+    IDS_SYSMENU + 0x01, "Moves the window to another position"
+    IDS_SYSMENU + 0x02, "Reduces the window to an icon"
+    IDS_SYSMENU + 0x03, "Enlarges the window to its maximum size"
+    IDS_SYSMENU + 0x04, "Switches to the next window"
+    IDS_SYSMENU + 0x06, "Closes the window"
+    IDS_SYSMENU + 0x12, "Restores the window to its previous size"
+    IDS_SYSMENU + 0x13, "Opens Task List"
+END
+
+1 16 MOVEABLE PURE "ccver.bin"

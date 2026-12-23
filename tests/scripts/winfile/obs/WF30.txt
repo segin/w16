@@ -1,0 +1,56 @@
+; WF30: a letter typed in the file list; Search from a window with details,
+; the View commands in Search Results
+; wfini: Settings:dir1=0,0,522,249,-1,-1,1,0,201,1905,174,C:\WFTEST\*.*
+run WINFILE.EXE
+wait 5000
+key 09
+wait 300
+char n
+wait 700
+snap C:\A1.BMP
+char z
+wait 700
+snap C:\A2.BMP
+char z
+wait 700
+snap C:\A3.BMP
+char q
+wait 700
+snap C:\A4.BMP
+kdown 10
+key 26
+kup 10
+wait 200
+char a
+wait 700
+snap C:\A5.BMP
+cmd 402
+wait 500
+cmd 104
+wait 800
+type *.TXT
+key 0D
+wait 2500
+snap C:\A6.BMP
+cmd 401
+wait 700
+snap C:\A7.BMP
+info
+cmd 402
+wait 700
+snap C:\A8.BMP
+cmd 407
+wait 700
+snap C:\A9.BMP
+key 28
+key 28
+wait 700
+snap C:\AA.BMP
+char c
+wait 700
+snap C:\AB.BMP
+childcmd F060
+wait 700
+snap C:\AC.BMP
+close
+wait 1500

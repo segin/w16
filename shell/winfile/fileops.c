@@ -29,6 +29,8 @@
 #define IDD_DESELECT    6
 #define IDD_HELP        254
 
+BOOL CALLBACK _export AttribsDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp);
+
 static LPDIRWIN op_dir;
 static int op_kind;                     /* the command */
 static HGLOBAL op_from;                 /* the names, a text */
@@ -557,6 +559,8 @@ static void do_copy(LPDIRWIN d, LPCSTR fromlist, LPCSTR dest, int kind)
     while (!cp_cancel && next_name(&p, name, sizeof name)) {
         full_path(d, name, src);
         if (kind == IDM_RENAME) {
+            if (is_dir(src) && net_notify(src, 3) != 0)
+                continue;
             if (dos_rename(src, target) == 0) {
                 /* the new name takes the old one's place in the selection
                    (when the old one was in this window's directory) */
@@ -585,7 +589,7 @@ static void do_copy(LPDIRWIN d, LPCSTR fromlist, LPCSTR dest, int kind)
                 break;
             }
             if (!todir) {
-                if (dos_mkdir(target) != 0)
+                if (net_notify(target, 1) < 0 || dos_mkdir(target) != 0)
                     break;
                 tree_made(target);
                 todir = TRUE;
@@ -636,6 +640,12 @@ static void do_delete(LPDIRWIN d, LPCSTR list)
         if (r != IDYES)
             continue;
         if (dir) {
+            r = net_notify(path, 2);
+            if (r != 0) {
+                if (r < 0)
+                    break;
+                continue;
+            }
             if (!delete_tree(path))
                 break;
         } else {
@@ -796,7 +806,8 @@ BOOL CALLBACK _export MakeDirDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             EndDialog(h, 1);
             if (name[0]) {
                 full_path(d, name, path);
-                dos_mkdir(path);
+                if (net_notify(path, 1) == 0)
+                    dos_mkdir(path);
                 refresh_all();
                 tree_refresh(d);
                 /* the tree shows the new directory: its parent opens
@@ -850,6 +861,181 @@ BOOL CALLBACK _export RunDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         break;
     }
     return FALSE;
+}
+
+/* ---- Properties in WfW's look: a file with its version information, a
+   directory, the network's buttons ---- */
+
+#define IDD_NETBUTTON   0x130           /* the first of up to six */
+#define NETBUTTONS      6
+
+static char prop_path[PATHLEN];         /* the one file or directory */
+static HGLOBAL prop_names;              /* what the network is asked about */
+static int prop_sel;                    /* 0 a file, 1 a directory, 2 several */
+
+/** @brief The network driver's buttons between Cancel and Help, which
+ *  goes down for them (obs WN2: "Open by..." for a shared directory). */
+static void prop_buttons(HWND h)
+{
+    int i, dy;
+    RECT c, o, l;
+    char t[40];
+    HWND b, helpw = GetDlgItem(h, IDD_HELP);
+    LPSTR names = prop_names ? (LPSTR)GlobalLock(prop_names) : NULL;
+    if (!names)
+        return;
+    GetWindowRect(GetDlgItem(h, IDOK), &o);
+    GetWindowRect(GetDlgItem(h, IDCANCEL), &c);
+    GetWindowRect(helpw, &l);
+    ScreenToClient(h, (LPPOINT)&l.left);
+    dy = c.top - o.top;
+    ScreenToClient(h, (LPPOINT)&c.left);
+    if (net_has(NET_BUTTONS))
+        l.top = c.top + dy;             /* (obs WN2) */
+    for (i = 0; i < NETBUTTONS && net_button(i, prop_sel, names, t, sizeof t); i++) {
+        b = CreateWindow("Button", t, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, l.left, l.top + i * dy,
+                         o.right - o.left, o.bottom - o.top, h, (HMENU)(IDD_NETBUTTON + i), g_hinst, NULL);
+        SendMessage(b, WM_SETFONT, (WPARAM)SendMessage(h, WM_GETFONT, 0, 0), 0);
+        /* (before Help in the tab order too) */
+        SetWindowPos(b, GetWindow(helpw, GW_HWNDPREV), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    }
+    if (net_has(NET_BUTTONS))
+        SetWindowPos(helpw, NULL, l.left, l.top + i * dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+    GlobalUnlock(prop_names);
+}
+
+BOOL CALLBACK _export PropDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    LPDIRWIN d = op_dir;
+    char t[PATHLEN + 24], u[24], v[24];
+    FINDBUF f;
+    BOOL root = s_len(prop_path) <= 3;
+    switch (msg) {
+    case WM_INITDIALOG:
+        s_cpy(t, prop_path, sizeof t);
+        if (!root)
+            path_strip(t);
+        SetDlgItemText(h, IDD_PATH, t);
+        wsprintf(t, load_str(IDS_PROPERTIES), (LPSTR)(root ? (LPCSTR)prop_path : base_name(prop_path)));
+        SetWindowText(h, t);
+        SetDlgItemText(h, IDD_NAME, root ? load_str(IDS_ROOTDIR) : (LPSTR)base_name(prop_path));
+        if (root) {
+            int i;
+            SetDlgItemText(h, IDD_DATE, load_str(IDS_NOTAPPLICABLE));
+            for (i = IDD_READONLY; i <= IDD_SYSTEM; i++)
+                EnableWindow(GetDlgItem(h, i), FALSE);
+        } else if (dos_findfirst(prop_path, ATTR_HS | ATTR_READONLY | ATTR_ARCHIVE | ATTR_DIR, &f) == 0) {
+            fmt_date(u, f.date);
+            fmt_time(v, f.time);
+            wsprintf(t, "%s  %s", (LPSTR)u, (LPSTR)v);
+            SetDlgItemText(h, IDD_DATE, t);
+            if (prop_sel == 0) {
+                wsprintf(t, load_str(IDS_BYTES), (LPSTR)s_commas(u, f.size));
+                SetDlgItemText(h, IDD_SIZE, t);
+            }
+            CheckDlgButton(h, IDD_READONLY, (f.attr & ATTR_READONLY) != 0);
+            CheckDlgButton(h, IDD_HIDDEN, (f.attr & ATTR_HIDDEN) != 0);
+            CheckDlgButton(h, IDD_ARCHIVE, (f.attr & ATTR_ARCHIVE) != 0);
+            CheckDlgButton(h, IDD_SYSTEM, (f.attr & ATTR_SYSTEM) != 0);
+        }
+        if (prop_sel == 0)
+            version_init(h, prop_path);
+        prop_buttons(h);
+        return TRUE;
+    case WM_COMMAND:
+        if (wp >= IDD_NETBUTTON && wp < IDD_NETBUTTON + NETBUTTONS) {
+            LPSTR names = prop_names ? (LPSTR)GlobalLock(prop_names) : NULL;
+            if (names) {
+                net_property(h, wp - IDD_NETBUTTON, prop_sel, names);
+                GlobalUnlock(prop_names);
+            }
+            return TRUE;
+        }
+        switch (wp) {
+        case IDD_VERLIST:
+            if (HIWORD(lp) == LBN_SELCHANGE)
+                version_select(h);
+            return TRUE;
+        case IDOK: {
+            int a = root ? -1 : dos_getattr(prop_path);
+            if (a >= 0) {
+                int n = a & ~(ATTR_READONLY | ATTR_HIDDEN | ATTR_ARCHIVE | ATTR_SYSTEM);
+                if (IsDlgButtonChecked(h, IDD_READONLY))
+                    n |= ATTR_READONLY;
+                if (IsDlgButtonChecked(h, IDD_HIDDEN))
+                    n |= ATTR_HIDDEN;
+                if (IsDlgButtonChecked(h, IDD_ARCHIVE))
+                    n |= ATTR_ARCHIVE;
+                if (IsDlgButtonChecked(h, IDD_SYSTEM))
+                    n |= ATTR_SYSTEM;
+                if (n != a) {
+                    dos_setattr(prop_path, n & ~ATTR_DIR);
+                    EndDialog(h, 1);
+                    refresh_all();
+                    return TRUE;
+                }
+            }
+            EndDialog(h, 1);
+            return TRUE;
+        }
+        case IDCANCEL:
+            EndDialog(h, 0);
+            return TRUE;
+        case IDD_HELP:
+            WinHelp(g_frame, load_str(IDS_HELPFILE), HELP_CONTEXT, 5000L + IDM_ATTRIBS);
+            return TRUE;
+        }
+        break;
+    case WM_DESTROY:
+        version_free();
+        break;
+    }
+    (void)d;
+    return FALSE;
+}
+
+/** @brief File > Properties in WfW's look, for the selection in op_from:
+ *  one file, one directory, or several (3.1's box). */
+static void properties(void)
+{
+    char name[PATHLEN], full[PATHLEN];
+    LPSTR from = op_from ? (LPSTR)GlobalLock(op_from) : NULL;
+    LPCSTR p = from;
+    HGLOBAL all;
+    LPSTR q;
+    int count = 0;
+    prop_path[0] = 0;
+    /* the network is asked with full names, a blank between them */
+    all = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 0x4000);
+    q = all ? (LPSTR)GlobalLock(all) : NULL;
+    while (from && next_name(&p, name, sizeof name)) {
+        full_path(op_dir, name, full);
+        if (count++ == 0)
+            s_cpy(prop_path, full, sizeof prop_path);
+        if (q && s_len(q) + s_len(full) < 0x3FF0) {
+            if (q[0])
+                s_cat(q, " ", 0x4000);
+            s_cat(q, full, 0x4000);
+        }
+    }
+    if (from)
+        GlobalUnlock(op_from);
+    if (!count) {
+        s_cpy(prop_path, op_dir->path, sizeof prop_path);
+        if (q)
+            s_cpy(q, prop_path, 0x4000);
+    }
+    if (all)
+        GlobalUnlock(all);
+    prop_names = all;
+    prop_sel = count > 1 ? 2 : is_dir(prop_path) || s_len(prop_path) <= 3 ? 1 : 0;
+    if (count > 1)
+        run_dialog("DLG_ATTRIBS", (FARPROC)AttribsDlgProc);
+    else
+        run_dialog(prop_sel == 1 ? "DLG_PROPDIR" : "DLG_PROPFILE", (FARPROC)PropDlgProc);
+    if (all)
+        GlobalFree(all);
+    prop_names = NULL;
 }
 
 BOOL CALLBACK _export AttribsDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
@@ -1061,7 +1247,10 @@ void file_command(LPDIRWIN d, WPARAM id)
         run_dialog("DLG_RUN", (FARPROC)RunDlgProc);
         break;
     case IDM_ATTRIBS:
-        run_dialog("DLG_ATTRIBS", (FARPROC)AttribsDlgProc);
+        if (g_wfw)
+            properties();
+        else
+            run_dialog("DLG_ATTRIBS", (FARPROC)AttribsDlgProc);
         break;
     case IDM_SELECT:
         run_dialog("DLG_SELECT", (FARPROC)SelectDlgProc);

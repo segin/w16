@@ -1,0 +1,33 @@
+; WK03: WfW 3.11's look: Search Results with details, a drive's new window,
+; a minimised and a maximised window
+; wfw:
+; mask: 220,44,480,66
+; mask: 12,44,40,66
+; mask: 5,70,130,91
+; wfini: Settings:dir1=0,0,522,249,-1,-1,1,30,201,1905,174,C:\WFTEST\*.*
+run WINFILE.EXE
+wait 5000
+cmd 104
+wait 800
+type *.TXT
+key 0D
+wait 2000
+snap C:\S01.BMP
+cmd 401
+wait 700
+snap C:\S02.BMP
+childcmd F060
+wait 500
+childcmd F020
+wait 700
+snap C:\S03.BMP
+childcmd F120
+wait 500
+dblclick 112 80
+wait 1500
+snap C:\S04.BMP
+childcmd F030
+wait 700
+snap C:\S05.BMP
+close
+wait 1500

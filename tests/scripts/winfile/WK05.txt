@@ -1,0 +1,33 @@
+; WK05: WfW 3.11's look: an extension's toolbar buttons and help texts
+; (FMX.DLL, Buttons=1): its log, the bars, its menu walked, F1 on an item,
+; a button clicked
+; wfw:
+; mask: 220,44,540,66
+; mask: 12,44,40,66
+; mask: 5,70,130,91
+; wfini: Settings:dir1=0,0,522,249,-1,-1,1,0,201,1905,174,C:\WFTEST\*.*
+; wfini: AddOns:FMX One=C:\FMX1.DLL
+; fmx: FMX1
+; fmxini: FMX1:Quiet=1
+; fmxini: FMX1:Buttons=1
+run WINFILE.EXE
+wait 5000
+snap C:\S01.BMP
+mclick 392 55
+wait 700
+menu 1
+wait 400
+snap C:\S02.BMP
+key 28
+wait 300
+snap C:\S03.BMP
+key 1B
+key 1B
+wait 300
+cmd 512
+wait 1200
+key 1B
+wait 400
+snap C:\S04.BMP
+close
+wait 1500

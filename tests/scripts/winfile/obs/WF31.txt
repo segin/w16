@@ -1,0 +1,32 @@
+; WF31: how long after a change on the drive 3.1's Search Results window
+; asks to be updated (SNAP's memory log: no file is made but the copy)
+; wfini: Settings:dir1=0,0,522,249,-1,-1,1,0,201,1905,174,C:\WFTEST\*.*
+memlog C:\X.LOG
+run WINFILE.EXE
+wait 5000
+cmd 104
+wait 800
+type *.TXT
+key 0D
+wait 3000
+copyfile C:\WFTEST\NOTES.TXT C:\WFTEST\NEW2.TXT
+wait 400
+dump
+wait 400
+dump
+wait 400
+dump
+wait 400
+dump
+wait 400
+dump
+wait 400
+dump
+wait 400
+dump
+wait 400
+dump
+wait 400
+dump
+close
+wait 1000

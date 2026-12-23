@@ -141,9 +141,9 @@ static int widest(LPDIRWIN d)
     return w;
 }
 
-/* the width of a line with details: as far as the attributes' "rhsa"
-   (UNVERIFIED: WF03's scroll bars only show that it is wider than the
-   pane) */
+/* the width of a line with details: as far as the attributes' "rhsa", in
+   WfW's look to where they begin (which pane widths have a scroll bar:
+   WF03, WF05, WK03) */
 static int details_width(LPDIRWIN d)
 {
     int x = DIR_TEXTX + (d->colw - 21);
@@ -154,7 +154,7 @@ static int details_width(LPDIRWIN d)
     if (d->view & VIEW_TIME)
         x += DX_TIME;
     if (d->view & VIEW_FLAGS)
-        x += DX_FLAGS + 4 * g_dxtext;
+        x += DX_FLAGS + (g_wfw ? 0 : 4 * g_dxtext);     /* (WF05; WfW: WK03) */
     return x;
 }
 
@@ -207,6 +207,8 @@ void dir_read(LPDIRWIN d)
             d->bytes += f.size;         /* and what DOS says of their size */
         } while (dos_findnext(&f) == 0);
     }
+    if (g_wfw)
+        dir_shares(d);
     dir_columns(d);
     {
         int n = (int)SendMessage(d->dirlb, LB_GETCOUNT, 0, 0);
@@ -222,21 +224,53 @@ void dir_read(LPDIRWIN d)
     InvalidateRect(d->dirlb, NULL, TRUE);
 }
 
-/* the number of selected files and their bytes */
-int dir_selected(LPDIRWIN d, DWORD FAR *bytes)
+/** @brief The number of selected files and their bytes.
+ *  @param one gets the last of them */
+int dir_selected_one(LPDIRWIN d, DWORD FAR *bytes, LPDENTRY FAR *one)
 {
     int n = (int)SendMessage(d->dirlb, LB_GETCOUNT, 0, 0), i, k = 0;
     *bytes = 0;
+    *one = NULL;
     for (i = 0; i < n; i++) {
         if (SendMessage(d->dirlb, LB_GETSEL, i, 0) > 0) {
             LPDENTRY e = dir_item(d, i);
             if (e && e->pic != BM_PARENT) {
                 k++;
+                *one = e;
                 *bytes += e->size;
             }
         }
     }
     return k;
+}
+
+int dir_selected(LPDIRWIN d, DWORD FAR *bytes)
+{
+    LPDENTRY one;
+    return dir_selected_one(d, bytes, &one);
+}
+
+/** @brief The shared directories' pictures again, after one was shared or
+ *  is no longer. */
+void dir_shares(LPDIRWIN d)
+{
+    int n = (int)SendMessage(d->dirlb, LB_GETCOUNT, 0, 0), i;
+    char path[PATHLEN];
+    for (i = 0; i < n; i++) {
+        LPDENTRY e = dir_item(d, i);
+        BYTE pic;
+        RECT r;
+        if (!e || !(e->attr & ATTR_DIR) || e->pic == BM_PARENT)
+            continue;
+        s_cpy(path, d->path, sizeof path);
+        path_add(path, e->name, sizeof path);
+        pic = net_shared(path) ? BM_SHARED : BM_CLOSED;
+        if (pic == e->pic)
+            continue;
+        e->pic = pic;
+        if (SendMessage(d->dirlb, LB_GETITEMRECT, i, (LPARAM)(RECT FAR *)&r) != LB_ERR)
+            InvalidateRect(d->dirlb, &r, FALSE);
+    }
 }
 
 /* ---- keeping the selection over a new listing (a view or sort change):
@@ -385,6 +419,71 @@ void dir_set_view(LPDIRWIN d)
         SetFocus(d->dirlb);
 }
 
+/** @brief A line's details in the columns the view has.
+ *  @param x past the widest name; the columns' right edges follow from it
+ *  (WF2 A02: the size's 59 on, the date's 55 past that; WF03)
+ *  @param ty the text's top */
+void dir_details(HDC dc, int x, int ty, WORD view, const DENTRY FAR *e)
+{
+    char t[40];
+    int tw;
+    if (view & VIEW_SIZE) {
+        x += DX_SIZE;
+        if (!(e->attr & ATTR_DIR)) {
+            s_utoa(t, e->size);
+            tw = LOWORD(GetTextExtent(dc, t, s_len(t)));
+            TextOut(dc, x - tw, ty, t, s_len(t));
+        }
+    }
+    if (view & VIEW_DATE) {
+        x += DX_DATE;
+        fmt_date(t, e->date);
+        tw = LOWORD(GetTextExtent(dc, t, s_len(t)));
+        TextOut(dc, x - tw, ty, t, s_len(t));
+    }
+    if (view & VIEW_TIME) {
+        x += DX_TIME;
+        fmt_time(t, e->time);
+        if (g_lower)
+            s_lower(t);
+        tw = LOWORD(GetTextExtent(dc, t, s_len(t)));
+        TextOut(dc, x - tw, ty, t, s_len(t));
+    }
+    if (view & VIEW_FLAGS) {
+        x += DX_FLAGS;
+        fmt_attr(t, e->attr);
+        if (g_lower)
+            s_lower(t);
+        TextOut(dc, x, ty, t, s_len(t));
+    }
+}
+
+/** @brief The next line whose name begins with a letter, after the caret's
+ *  and round (obs WF30: Z, Z goes from ZZZ to the directory ZULU).
+ *  @return the line, or -1 */
+int find_name(HWND lb, int ch, LPCSTR (*name)(HWND, int))
+{
+    int n = (int)SendMessage(lb, LB_GETCOUNT, 0, 0), i = (int)SendMessage(lb, LB_GETCARETINDEX, 0, 0), k;
+    char c = (char)(DWORD)AnsiUpper((LPSTR)(DWORD)(BYTE)ch), f;
+    if (n <= 0)
+        return -1;
+    for (k = 1; k <= n; k++) {
+        LPCSTR s = name(lb, (i + k) % n);
+        if (!s)
+            continue;
+        f = (char)(DWORD)AnsiUpper((LPSTR)(DWORD)(BYTE)s[0]);
+        if (f == c)
+            return (i + k) % n;
+    }
+    return -1;
+}
+
+static LPCSTR line_name(HWND lb, int i)
+{
+    LPDENTRY e = (LPDENTRY)SendMessage(lb, LB_GETITEMDATA, i, 0);
+    return e && e->pic != BM_PARENT ? e->name : NULL;
+}
+
 /* ---- drawing ---- */
 
 static void draw_item(LPDIRWIN d, DRAWITEMSTRUCT FAR *di)
@@ -401,7 +500,7 @@ static void draw_item(LPDIRWIN d, DRAWITEMSTRUCT FAR *di)
     BOOL details = (d->view & VIEW_DETAILMASK) != VIEW_NAMEONLY;
     /* with details everything starts a pixel further left (WF03) */
     int left = r.left - (details ? 1 : 0);
-    int x = left + DIR_PICX, ty = r.top + (g_dyitem - g_dytext + 1) / 2, tw;
+    int x = left + DIR_PICX, ty = r.top + (g_dyitem - g_dytext + 1) / 2;
 
     if ((int)di->itemID < 0 || !e)
         return;
@@ -424,38 +523,7 @@ static void draw_item(LPDIRWIN d, DRAWITEMSTRUCT FAR *di)
         t[0] = 0;
     TextOut(dc, left + DIR_TEXTX, ty, t, s_len(t));
     if ((d->view & VIEW_DETAILMASK) != VIEW_NAMEONLY && e->pic != BM_PARENT) {
-        /* the columns' right edges, from the widest name (WF2 A02: the
-           size's 59 past it, the date's 55 past that; WF03) */
-        int x = left + DIR_TEXTX + (d->colw - 21) + 1;
-        if (d->view & VIEW_SIZE) {
-            x += DX_SIZE;
-            if (!(e->attr & ATTR_DIR)) {
-                s_utoa(t, e->size);
-                tw = LOWORD(GetTextExtent(dc, t, s_len(t)));
-                TextOut(dc, x - tw, ty, t, s_len(t));
-            }
-        }
-        if (d->view & VIEW_DATE) {
-            x += DX_DATE;
-            fmt_date(t, e->date);
-            tw = LOWORD(GetTextExtent(dc, t, s_len(t)));
-            TextOut(dc, x - tw, ty, t, s_len(t));
-        }
-        if (d->view & VIEW_TIME) {
-            x += DX_TIME;
-            fmt_time(t, e->time);
-            if (g_lower)
-                s_lower(t);
-            tw = LOWORD(GetTextExtent(dc, t, s_len(t)));
-            TextOut(dc, x - tw, ty, t, s_len(t));
-        }
-        if (d->view & VIEW_FLAGS) {
-            x += DX_FLAGS;
-            fmt_attr(t, e->attr);
-            if (g_lower)
-                s_lower(t);
-            TextOut(dc, x, ty, t, s_len(t));
-        }
+        dir_details(dc, left + DIR_TEXTX + (d->colw - 21) + 1, ty, d->view, e);
     }
     if (sel && !filled) {
         /* a pixel in from the line's sides (WF03 S12) */
@@ -522,6 +590,8 @@ LRESULT CALLBACK _export DirWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         switch (HIWORD(lp)) {
         case LBN_SETFOCUS:
             d->lastpane = ID_DIRLIST;
+            if (g_wfw && d->stleft == ST_DRIVE && d->ready)
+                d->stleft = ST_SELECTED;
             /* fall through */
         case LBN_KILLFOCUS: {
             /* the selected lines are filled or framed with the focus:
@@ -549,7 +619,8 @@ LRESULT CALLBACK _export DirWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         }
         return 0;
     case WM_CHARTOITEM:
-        return -1;
+        d = me(w);
+        return d ? find_name(d->dirlb, wp, line_name) : -1;
     case WM_VKEYTOITEM:
         d = me(w);
         if (!d)

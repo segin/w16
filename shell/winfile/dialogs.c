@@ -51,16 +51,18 @@ static void center_help(HWND h, int topic)
 
 /* ---- Partial Details ---- */
 
+/* (dlg_dir NULL: for the Search Results window) */
 BOOL CALLBACK _export OtherDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
     LPDIRWIN d = dlg_dir;
+    WORD view = d ? d->view : search_getview();
     (void)lp;
     switch (msg) {
     case WM_INITDIALOG:
-        check(h, IDD_SIZE, (d->view & VIEW_SIZE) != 0);
-        check(h, IDD_DATE, (d->view & VIEW_DATE) != 0);
-        check(h, IDD_TIME, (d->view & VIEW_TIME) != 0);
-        check(h, IDD_FLAGS, (d->view & VIEW_FLAGS) != 0);
+        check(h, IDD_SIZE, (view & VIEW_SIZE) != 0);
+        check(h, IDD_DATE, (view & VIEW_DATE) != 0);
+        check(h, IDD_TIME, (view & VIEW_TIME) != 0);
+        check(h, IDD_FLAGS, (view & VIEW_FLAGS) != 0);
         return TRUE;
     case WM_COMMAND:
         switch (wp) {
@@ -75,7 +77,9 @@ BOOL CALLBACK _export OtherDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             if (checked(h, IDD_FLAGS))
                 v |= VIEW_FLAGS;
             EndDialog(h, 1);
-            if (v != (d->view & VIEW_DETAILMASK)) {
+            if (!d) {
+                search_setview(v);
+            } else if (v != (d->view & VIEW_DETAILMASK)) {
                 BOOL relist = ((d->view & VIEW_DETAILMASK) == VIEW_NAMEONLY) != (v == VIEW_NAMEONLY);
                 d->view = (WORD)((d->view & ~VIEW_DETAILMASK) | v);
                 if (relist) {

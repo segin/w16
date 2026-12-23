@@ -8,12 +8,14 @@
 # make). The output holds Microsoft's resources: it belongs in a scratch
 # or build directory, never in the repository or the install tree.
 #
-#   usage: tests/wfmsres.sh OUT.EXE
+#   usage: tests/wfmsres.sh OUT.EXE [WINFILE.EXE]
+# with the pictures of the given File Manager (Windows for Workgroups
+# 3.11's, whose strip differs a little) instead of 3.1's.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
-[ $# -eq 1 ] || { sed -n '2,/^set -eu/p' "$0" | sed '$d'; exit 2; }
+[ $# -ge 1 ] || { sed -n '2,/^set -eu/p' "$0" | sed '$d'; exit 2; }
 outf=$1
-mswf=$root/.tools/ref/win31/cdrive/WINDOWS/WINFILE.EXE
+mswf=${2:-$root/.tools/ref/win31/cdrive/WINDOWS/WINFILE.EXE}
 W=${WATCOM:-/opt/watcom}
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 # Microsoft's bitmap under w16's file name, found first by the resource
@@ -31,7 +33,7 @@ python3 "$root/tools/ne2ico.py" "$mswf" 204 "$tmp/treedir.ico"
 case $outf in /*) ;; *) outf=$PWD/$outf ;; esac
 # the objects make links (Makefile WF_C)
 objs="build/shell/start.o build/shell/winfile/dosfn.o"
-for c in $(sed -n 's/^WF_C *:= *//p' "$root/Makefile"); do objs="$objs build/shell/winfile/$c.o"; done
+for c in $(sed -n '/^WF_C *:=/,/[^\\]$/p' "$root/Makefile" | sed 's/^WF_C *:= *//; s/\\$//'); do objs="$objs build/shell/winfile/$c.o"; done
 (cd "$root" && PATH=$W/binl64:$PATH WATCOM=$W \
     wlink @shell/winfile/winfile.lnk name "$outf" libpath "$W/lib286/win" \
     option resource="$tmp/wf.res" option map="$tmp/wf.map" file { $objs }) \

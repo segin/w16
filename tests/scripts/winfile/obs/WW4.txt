@@ -1,0 +1,97 @@
+; WW4: WfW 3.11's File Manager: the drive box dropped, a toolbar button
+; held, the system menu's help, Search Results, a minimised window, a drive
+; double-clicked, Select Files, Customize with a button added and the INI
+; wfw:
+; wfini: Settings:dir1=0,0,522,249,-1,-1,1,0,201,1905,174,C:\WFTEST\*.*
+run WINFILE.EXE
+wait 5000
+mclick 208 55
+wait 700
+snap C:\U1.BMP
+key 1B
+key 1B
+wait 300
+mdown 262 55
+wait 700
+snap C:\U2.BMP
+mup 262 55
+wait 700
+snap C:\U3.BMP
+mdown 340 55
+wait 700
+snap C:\U4.BMP
+mup 340 200
+wait 700
+snap C:\U5.BMP
+alt  
+wait 700
+snap C:\U6.BMP
+key 28
+wait 700
+snap C:\U7.BMP
+key 1B
+key 1B
+alt -
+wait 700
+snap C:\U8.BMP
+key 1B
+key 1B
+cmd 104
+wait 800
+type *.TXT
+key 0D
+wait 2500
+snap C:\U9.BMP
+dump
+dumpmenu
+cmd 1104
+wait 500
+childcmd F060
+wait 500
+childcmd F020
+wait 700
+snap C:\UA.BMP
+dump
+childcmd F120
+wait 500
+dblclick 112 80
+wait 1500
+snap C:\UB.BMP
+dump
+cmd 116
+wait 1000
+snap C:\UC.BMP
+key 1B
+wait 300
+ckey s 73
+wait 700
+snap C:\UD.BMP
+ckey s 74
+wait 700
+snap C:\UE.BMP
+key 71
+wait 700
+snap C:\UF.BMP
+focus
+childcmd F030
+wait 700
+snap C:\UG.BMP
+dump
+cmd 512
+wait 1000
+clickid c9
+wait 300
+key 28
+wait 300
+clickid 1
+wait 500
+clickid 1
+wait 700
+snap C:\UH.BMP
+clickid 2
+wait 700
+snap C:\UI.BMP
+cmd 507
+wait 500
+close
+wait 1500

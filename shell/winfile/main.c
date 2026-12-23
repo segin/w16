@@ -96,8 +96,10 @@ static void reread(LPDIRWIN d)
     HGLOBAL sel = dir_sel_save(d);
     dir_read(d);
     dir_sel_restore(d, sel);
-    status_set(d, ST_SELECTED);         /* the selection's line after it (WF21:
-                                           "Selected 0 file(s) (0 bytes)") */
+    if (!g_wfw)
+        status_set(d, ST_SELECTED);     /* the selection's line after it (WF21:
+                                           "Selected 0 file(s) (0 bytes)"; WfW's
+                                           keeps what it shows: WW2 T4) */
 }
 
 /* one change: the windows showing its directory */
@@ -241,6 +243,10 @@ static void status_rects(RECT FAR *bar, RECT FAR *left, RECT FAR *right)
 void status_invalidate(void)
 {
     RECT bar, l, r;
+    if (g_wfw) {
+        bars_update();
+        return;
+    }
     if (!g_statusbar)
         return;
     status_rects(&bar, &l, &r);
@@ -333,6 +339,10 @@ static void status_paint(HDC dc)
 void frame_layout(void)
 {
     RECT r;
+    if (g_wfw) {
+        bars_layout();
+        return;
+    }
     GetClientRect(g_frame, &r);
     MoveWindow(g_mdi, -1, -1, r.right + 2,
                r.bottom + 2 - (g_statusbar ? g_dystatus + 1 : 0), TRUE);
@@ -349,7 +359,12 @@ static void check(HMENU m, UINT id, BOOL on)
 static void init_menu(HMENU m, int pos)
 {
     LPDIRWIN d = dirwin_of(active_dirwin());
-    if (pos == MENU_VIEW && d) {
+    if (pos == MENU_VIEW && !d && is_search((HWND)LOWORD(SendMessage(g_mdi, WM_MDIGETACTIVE, 0, 0)))) {
+        WORD v = search_getview();
+        check(m, IDM_VNAME, v == VIEW_NAMEONLY);
+        check(m, IDM_VDETAILS, v == VIEW_EVERYTHING);
+        check(m, IDM_VOTHER, v != VIEW_NAMEONLY && v != VIEW_EVERYTHING);
+    } else if (pos == MENU_VIEW && d) {
         /* a minimised window: the pane items grey and unchecked (WF05) */
         BOOL icon = IsIconic(d->hwnd);
         UINT en = MF_BYCOMMAND | (icon ? MF_GRAYED : MF_ENABLED);
@@ -372,6 +387,14 @@ static void init_menu(HMENU m, int pos)
         check(m, IDM_STATUSBAR, g_statusbar);
         check(m, IDM_MINONRUN, g_minonrun);
         check(m, IDM_SAVESETTINGS, g_saveonexit);
+        if (g_wfw) {
+            check(m, IDM_TOOLBAR, g_toolbar);
+            check(m, IDM_DRIVEBAR, g_drivebar);
+            check(m, IDM_NEWWINCONN, g_newwinnet);
+        }
+    } else if (pos == MENU_DISK && g_wfw) {
+        EnableMenuItem(m, IDM_DISCONNECT, MF_BYCOMMAND | (net_drives() ? MF_ENABLED : MF_GRAYED));
+        EnableMenuItem(m, IDM_STOPSHARE, MF_BYCOMMAND | (net_shares() ? MF_ENABLED : MF_GRAYED));
     } else if (pos == MENU_TREE && d) {
         check(m, IDM_EXPANDTREE, (d->view & VIEW_PLUSES) != 0);
     }
@@ -438,12 +461,86 @@ static void repaint_all(void)
     }
 }
 
+/** @brief A command of WfW's menus as the ones of 3.1's below: the Window
+ *  and Help menus have other IDs there.
+ *  @return 0 for one that is not File Manager's in that look */
+static WPARAM wfw_command(WPARAM id)
+{
+    switch (id) {
+    case IDW_CASCADE:   return IDM_CASCADE;
+    case IDW_TILEVERT:  return IDM_TILEVERT;
+    case IDW_TILEHORZ:  return IDM_TILEHORZ;
+    case IDW_REFRESH:   return IDM_REFRESH;
+    case IDW_ARRANGE:   return IDM_ARRANGE;
+    case IDW_NEWWINDOW: return IDM_NEWWINDOW;
+    case IDW_HELPINDEX: return IDM_HELPINDEX;
+    case IDW_HELPHELP:  return IDM_HELPHELP;
+    case IDW_ABOUT:     return IDM_ABOUT;
+    }
+    return id >= IDM_CASCADE && id <= IDW_ABOUT ? 0 : id;
+}
+
 static LRESULT command(HWND w, WPARAM id, LPARAM lp)
 {
+    WPARAM raw = id;
+    BOOL search = is_search((HWND)LOWORD(SendMessage(g_mdi, WM_MDIGETACTIVE, 0, 0)));
     HWND aw = active_dirwin();
     LPDIRWIN d = dirwin_of(aw);
-    (void)lp;
+    if (g_wfw)
+        id = wfw_command(id);
     switch (id) {
+    case IDM_TOOLBAR:
+    case IDM_DRIVEBAR:
+        if (!g_wfw)
+            break;
+        if (id == IDM_TOOLBAR) {
+            g_toolbar = !g_toolbar;
+            ini_write_int("ToolBar", g_toolbar);
+        } else {
+            g_drivebar = !g_drivebar;
+            ini_write_int("DriveBar", g_drivebar);
+        }
+        frame_layout();
+        return 0;
+    case IDM_NEWWINCONN:
+        if (!g_wfw)
+            break;
+        g_newwinnet = !g_newwinnet;
+        ini_write_int("NewWinOnNetConnect", g_newwinnet);
+        return 0;
+    case IDM_TOOLBARCUST:
+        if (!g_wfw)
+            break;
+        bars_customize();
+        return 0;
+    case IDM_DROPDRIVES:
+        if (!g_wfw)
+            break;
+        bars_dropdrives();
+        return 0;
+    case IDM_CONNECT:
+    case IDM_DISCONNECT:
+    case IDM_CONNECTIONS:
+    case IDM_VIEWSHARES:
+        if (!g_wfw)
+            break;
+        net_command(id);
+        return 0;
+    case IDM_SHAREAS:
+    case IDM_STOPSHARE:
+        if (!g_wfw)
+            break;
+        net_share(d, id);
+        return 0;
+    case IDM_UNDELETE:
+        undelete_command(d);
+        return 0;
+    case IDM_TILEHORZ:
+    case IDM_TILEVERT:
+        if (!g_wfw)
+            break;
+        SendMessage(g_mdi, WM_MDITILE, id == IDM_TILEVERT ? MDITILE_VERTICAL : MDITILE_HORIZONTAL, 0);
+        return 0;
     case IDM_EXIT:
         PostMessage(w, WM_CLOSE, 0, 0);
         return 0;
@@ -501,9 +598,18 @@ static LRESULT command(HWND w, WPARAM id, LPARAM lp)
         if (d)
             file_associate(d);
         return 0;
-    case IDM_VOTHER:
+    case IDM_VNAME:
+    case IDM_VDETAILS:
         if (d)
+            break;                      /* (below: the window's) */
+        if (search)
+            search_setview(id == IDM_VNAME ? VIEW_NAMEONLY : VIEW_EVERYTHING);
+        status_update();
+        return 0;
+    case IDM_VOTHER:
+        if (d || search)
             dlg_other(d);
+        status_update();
         return 0;
     case IDM_VINCLUDE:
         if (d)
@@ -565,15 +671,17 @@ static LRESULT command(HWND w, WPARAM id, LPARAM lp)
     if (id == IDM_REFRESH) {
         if (d)
             treewin_command(d, id);
+        else if (g_wfw && search)
+            search_refresh();           /* (obs WW4) */
         /* then each extension (WF15) */
         ext_refresh();
         return 0;
     }
     /* an extension's item: File Manager's own commands first (F5 with a
        fifth extension, delta 1000, is Refresh, not its item 3: WF14) */
-    if (ext_command(id))
+    if (ext_command(raw))
         return 0;
-    return DefFrameProc(w, g_mdi, WM_COMMAND, id, lp);
+    return DefFrameProc(w, g_mdi, WM_COMMAND, raw, lp);
 }
 
 LRESULT CALLBACK _export FrameWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
@@ -582,11 +690,16 @@ LRESULT CALLBACK _export FrameWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     case WM_CREATE: {
         CLIENTCREATESTRUCT cc;
         cc.hWindowMenu = GetSubMenu(GetMenu(w), MENU_WINDOW);
-        cc.idFirstChild = IDM_CHILDSTART;
+        cc.idFirstChild = g_wfw ? IDW_CHILDSTART : IDM_CHILDSTART;
         g_frame = w;
         g_mdi = CreateWindow("MDIClient", NULL,
                              WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_BORDER | WS_VSCROLL | WS_HSCROLL,
                              0, 0, 0, 0, w, (HMENU)1, g_hinst, (LPSTR)&cc);
+        if (g_mdi && g_wfw) {
+            bars_create();
+            net_menus(GetMenu(w));
+        }
+        undelete_init(GetMenu(w));
         return g_mdi ? 0 : -1;
     }
     case WM_SIZE:
@@ -596,7 +709,7 @@ LRESULT CALLBACK _export FrameWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(w, &ps);
-        if (g_statusbar && !IsIconic(w))
+        if (g_statusbar && !g_wfw && !IsIconic(w))
             status_paint(dc);
         EndPaint(w, &ps);
         return 0;
@@ -611,13 +724,26 @@ LRESULT CALLBACK _export FrameWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     case WM_MENUSELECT:
         /* the item under the menu's highlight, for F1 */
         menu_item = (LOWORD(lp) & (MF_POPUP | MF_SEPARATOR)) ? 0 : wp;
+        if (g_wfw)
+            bars_menuselect(wp, lp);
         break;
     case WM_COMMAND:
         if (wp == IDM_HELPCONTEXT) {
-            help(HELP_CONTEXT, 5000L + (WORD)lp);
+            if (!g_wfw || !ext_menuhelp((WORD)lp))
+                help(HELP_CONTEXT, 5000L + (WORD)lp);
             return 0;
         }
+        {
+            LRESULT r;
+            if (bars_command(wp, lp, &r))
+                return r;
+        }
         return command(w, wp, lp);
+    case WM_MEASUREITEM:
+    case WM_DRAWITEM:
+        if (bars_drawitem(msg, lp))
+            return TRUE;
+        break;
     case FM_GETFOCUS:
     case FM_GETDRIVEINFO:
     case FM_GETSELCOUNT:
@@ -633,6 +759,7 @@ LRESULT CALLBACK _export FrameWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         break;
     case WM_SYSCOLORCHANGE:
         bm_load();
+        bars_colors();
         repaint_all();
         InvalidateRect(w, NULL, TRUE);  /* the status bar, the split */
         break;
@@ -668,7 +795,7 @@ static BOOL register_frame(void)
     wc.hIcon = LoadIcon(g_hinst, MAKEINTRESOURCE(IDI_WINFILE));
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     wc.hbrBackground = (HBRUSH)(COLOR_APPWORKSPACE + 1);
-    wc.lpszMenuName = MAKEINTRESOURCE(IDM_MAIN);
+    wc.lpszMenuName = MAKEINTRESOURCE(g_wfw ? IDM_MAINWFW : IDM_MAIN);
     wc.lpszClassName = cls_frame;
     return RegisterClass(&wc);
 }
@@ -716,6 +843,8 @@ static void cleanup(void)
         DeleteObject(status_font);
     status_font = NULL;
     bm_free();
+    undelete_free();
+    bars_free();
 }
 
 int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
@@ -736,6 +865,8 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     }
     g_hinst = inst;
     util_init();
+    bars_init();
+    net_init();
     ini_load();
     make_font();
     bm_load();
@@ -745,7 +876,7 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
         cleanup();
         return 0;
     }
-    accel = LoadAccelerators(inst, MAKEINTRESOURCE(IDA_MAIN));
+    accel = LoadAccelerators(inst, MAKEINTRESOURCE(g_wfw ? IDA_MAINWFW : IDA_MAIN));
     filter_thunk = MakeProcInstance((FARPROC)MessageFilter, inst);
     filter = SetWindowsHookEx(WH_MSGFILTER, (HOOKPROC)filter_thunk, inst, GetCurrentTask());
     /* first start: the whole screen, not maximised (WF1) */
@@ -767,6 +898,8 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     /* the extensions, before the frame shows or has a directory window
        (WF15) */
     ext_load();
+    if (g_wfw)
+        bars_buttons();
     if (show == SW_SHOWNORMAL || show == SW_SHOW)
         show = fshow;
     ShowWindow(g_frame, show);
@@ -783,7 +916,7 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     while (GetMessage(&m, NULL, 0, 0)) {
         if (TranslateMDISysAccel(g_mdi, &m))
             continue;
-        if (drive_key(&m))
+        if (bars_key(&m) || drive_key(&m))
             continue;
         if (accel && TranslateAccelerator(g_frame, accel, &m))
             continue;

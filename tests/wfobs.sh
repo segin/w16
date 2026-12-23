@@ -5,7 +5,7 @@
 # The script is a SNAP.EXE script (tests/apps/snap.c); "run WINFILE.EXE"
 # starts the original from C:\WINDOWS. WFOBS_EXE=path runs that file
 # instead, copied over C:\WINDOWS\WINFILE.EXE (so both runs see the same
-# directories). The test tree tests/scripts/winfile/mktree.py (C:\WFTEST,
+# directories); WFOBS_COMMCTRL=path that COMMCTRL.DLL (with "; wfw:"). The test tree tests/scripts/winfile/mktree.py (C:\WFTEST,
 # fixed dates) is laid over C:\ in every run.
 # Script directives:
 #   ; ini: section:key=value       a WIN.INI key
@@ -27,6 +27,15 @@
 #                                  of several kinds (mktree.py --many)
 #   ; ddrive:                      an empty drive D: as well (; get: D:/X
 #                                  brings back D:\X)
+#   ; wfw:                         on Windows for Workgroups 3.11 (as
+#                                  WFOBS_WFW=1: .tools/ref/wfw311a, no
+#                                  network, 386 Enhanced mode)
+#   ; fnet: KEY=VALUE              the stand-in network driver FNET.DRV
+#                                  (tests/apps/fnet.c) as [boot]
+#                                  network.drv, this key in its [FNET] of
+#                                  C:\FNET.INI ("; fnet:" alone: as it is);
+#                                  C:\FNET.LOG brought back
+#   ; sysini: section:key=value    a SYSTEM.INI key
 #   ; dosbox-x:                    run in DOSBox-X (REFRUN_X): its DOS sets a
 #                                  file's date and time (5701h), DOSBox's
 #                                  does not
@@ -37,6 +46,15 @@ unset DISPLAY WAYLAND_DISPLAY     # headless only: never the user's desktop
 root=$(cd "$(dirname "$0")/.." && pwd)
 script=$1 out=$2
 shift 2
+grep -q '^; wfw:' "$script" && WFOBS_WFW=1
+ref=$root/.tools/ref/win31/cdrive
+if [ -n "${WFOBS_WFW:-}" ]; then
+    ref=$root/.tools/ref/wfw311a/cdrive
+    # (w16's File Manager as WfW's, whatever refrun.sh says)
+    export REFRUN_INI="w16:FileManagerWfW=1${REFRUN_INI:+
+$REFRUN_INI}"
+    WFOBS_MODE=/3 WFOBS_TIMEOUT=${WFOBS_TIMEOUT:-300}
+fi
 mkdir -p "$out"
 sed 's/$/\r/' "$script" > "$out/SNAP.TXT"
 files="$out/SNAP.TXT"
@@ -45,12 +63,13 @@ if [ -n "${WFOBS_EXE:-}" ]; then
     # bytes in C:\WINDOWS (NE loaders read no further than the header
     # and segment table say)
     cp "$WFOBS_EXE" "$out/WINFILE.EXE"
-    ms=$(stat -c %s "$root/.tools/ref/win31/cdrive/WINDOWS/WINFILE.EXE")
+    ms=$(stat -c %s "$ref/WINDOWS/WINFILE.EXE")
     [ "$(stat -c %s "$out/WINFILE.EXE")" -le "$ms" ] && truncate -s "$ms" "$out/WINFILE.EXE"
     files="$files $out/WINFILE.EXE=WINDOWS/WINFILE.EXE"
 fi
+[ -z "${WFOBS_WFW:-}" ] || [ -z "${WFOBS_COMMCTRL:-}" ] || files="$files $WFOBS_COMMCTRL=WINDOWS/SYSTEM/COMMCTRL.DLL"
 # carets must not blink while screenshots are taken
-tr -d '\r' < "$root/.tools/ref/win31/cdrive/WINDOWS/WIN.INI" | sed 's/$/\r/' > "$out/WIN.INI.in"
+tr -d '\r' < "$ref/WINDOWS/WIN.INI" | sed 's/$/\r/' > "$out/WIN.INI.in"
 python3 -I "$root/tests/scripts/iniset.py" "$out/WIN.INI.in" "windows:CursorBlinkRate=${WFOBS_BLINK:-65000}"
 for s in ${WFOBS_INI:-}; do
     python3 -I "$root/tests/scripts/iniset.py" "$out/WIN.INI.in" "$s"
@@ -89,6 +108,21 @@ fi
 for p in $(sed -n 's/^; put: *//p' "$script"); do
     files="$files $root/${p%%=*}=${p#*=}"
 done
+fnetget=
+if grep -q '^; fnet:' "$script"; then
+    fnetget=FNET.LOG
+    printf '[FNET]\r\n' > "$out/FNET.INI.in"
+    sed -n 's/^; fnet: *//p' "$script" | while IFS= read -r s; do
+        [ -z "$s" ] || printf '%s\r\n' "$s" >> "$out/FNET.INI.in"
+    done
+    files="$files $out/FNET.INI.in=FNET.INI $root/build/dos/FNET.DRV=WINDOWS/SYSTEM/FNET.DRV"
+    export REFRUN_INI="boot:network.drv=fnet.drv${REFRUN_INI:+
+$REFRUN_INI}"
+fi
+if grep -q '^; sysini:' "$script"; then
+    export REFRUN_INI="$(sed -n 's/^; sysini: *//p' "$script")${REFRUN_INI:+
+$REFRUN_INI}"
+fi
 tree=$(mktemp -d) ddrive=$(mktemp -d); trap 'rm -rf "$tree" "$ddrive"' EXIT
 python3 -I "$root/tests/scripts/winfile/mktree.py" "$tree"
 sed -n 's/^; mkfile: *//p' "$script" | while read -r p n; do
@@ -99,8 +133,8 @@ sed -n 's/^; mkmany: *//p' "$script" | while read -r p n s k; do
 done
 grep -q '^; ddrive:' "$script" && export REFRUN_DDRIVE=$ddrive
 grep -q '^; dosbox-x:' "$script" && export REFRUN_X=1
-get="WINDOWS/WIN.INI WINDOWS/WINFILE.INI $fmxget ${WFOBS_GET:-} $(sed -n 's/^; get: *//p' "$script" | tr '\n' ' ')"
+get="WINDOWS/WIN.INI WINDOWS/WINFILE.INI $fmxget $fnetget ${WFOBS_GET:-} $(sed -n 's/^; get: *//p' "$script" | tr '\n' ' ')"
 REFRUN_FILES="$files $*" REFRUN_TREE=$tree REFRUN_OUT=$out REFRUN_GET="$get" \
     REFRUN_TIMEOUT=${WFOBS_TIMEOUT:-180} \
-    "$root/tests/refrun.sh" "$root/build/dos/SNAP.EXE" "${WFOBS_MODE:-/S}" > "$out/log.txt" || true
+    "$root/tests/refrun.sh" "$root/build/dos/SNAP.EXE" "${WFOBS_MODE:-/S}" "$ref" > "$out/log.txt" || true
 grep -v '^WIN ' "$out/log.txt" | head -${WFOBS_LINES:-40}

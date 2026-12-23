@@ -1,0 +1,144 @@
+; WW5: WfW 3.11's File Manager, how the status bar writes sizes: files of
+; many sizes selected one after another (the text of the status bar)
+; wfw:
+; wfini: Settings:dir1=0,0,600,300,-1,-1,1,0,201,1905,200,C:\SIZES\*.*
+; mkfile: SIZES/F00.DAT 0
+; mkfile: SIZES/F01.DAT 1
+; mkfile: SIZES/F02.DAT 999
+; mkfile: SIZES/F03.DAT 1000
+; mkfile: SIZES/F04.DAT 1001
+; mkfile: SIZES/F05.DAT 1023
+; mkfile: SIZES/F06.DAT 1024
+; mkfile: SIZES/F07.DAT 1025
+; mkfile: SIZES/F08.DAT 1029
+; mkfile: SIZES/F09.DAT 1034
+; mkfile: SIZES/F10.DAT 9999
+; mkfile: SIZES/F11.DAT 10000
+; mkfile: SIZES/F12.DAT 10137
+; mkfile: SIZES/F13.DAT 10239
+; mkfile: SIZES/F14.DAT 10240
+; mkfile: SIZES/F15.DAT 10241
+; mkfile: SIZES/F16.DAT 102399
+; mkfile: SIZES/F17.DAT 102400
+; mkfile: SIZES/F18.DAT 999999
+; mkfile: SIZES/F19.DAT 1000000
+; mkfile: SIZES/F20.DAT 1000001
+; mkfile: SIZES/F21.DAT 1022975
+; mkfile: SIZES/F22.DAT 1023999
+; mkfile: SIZES/F23.DAT 1024000
+; mkfile: SIZES/F24.DAT 1048575
+; mkfile: SIZES/F25.DAT 1048576
+; mkfile: SIZES/F26.DAT 1050000
+; mkfile: SIZES/F27.DAT 10485759
+; mkfile: SIZES/F28.DAT 10485760
+; mkfile: SIZES/F29.DAT 12000000
+run WINFILE.EXE
+wait 5000
+key 09
+wait 300
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+key 28
+wait 250
+dump
+snap C:\V1.BMP
+kdown 10
+key 26
+key 26
+kup 10
+wait 400
+ckey s 26
+ckey s 26
+wait 400
+dump
+snap C:\V2.BMP
+close
+wait 1500

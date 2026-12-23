@@ -12,6 +12,7 @@ IDI_TREE    ICON tree.ico
 IDI_DIR     ICON dir.ico
 IDI_TREEDIR ICON treedir.ico
 IDB_STRIP   BITMAP wfstrip.bmp
+IDB_TOOLS   BITMAP wftools.bmp
 IDC_SPLIT   CURSOR split.cur
 IDC_DRAGFILE  CURSOR dragfile.cur
 IDC_DRAGFILES CURSOR dragfiles.cur
@@ -106,6 +107,99 @@ BEGIN
     END
 END
 
+/* WfW 3.11's look (g_wfw, bars.c; obs WW1); the network's items go in
+   when a network driver has them (net.c) */
+IDM_MAINWFW MENU
+BEGIN
+    POPUP "&File"
+    BEGIN
+        MENUITEM "&Open\tEnter",            IDM_OPEN
+        MENUITEM "&Move...\tF7",            IDM_MOVE
+        MENUITEM "&Copy...\tF8",            IDM_COPY
+        MENUITEM "&Delete...\tDel",         IDM_DELETE
+        MENUITEM "Re&name...",              IDM_RENAME
+        MENUITEM "Proper&ties...\tAlt+Enter", IDM_ATTRIBS
+        MENUITEM SEPARATOR
+        MENUITEM "&Run...",                 IDM_RUN
+        MENUITEM "&Print...",               IDM_PRINT
+        MENUITEM "&Associate...",           IDM_ASSOCIATE
+        MENUITEM SEPARATOR
+        MENUITEM "Cr&eate Directory...",    IDM_MAKEDIR
+        MENUITEM "Searc&h...",              IDM_SEARCH
+        MENUITEM "&Select Files...",        IDM_SELECT
+        MENUITEM SEPARATOR
+        MENUITEM "E&xit",                   IDM_EXIT
+    END
+    POPUP "&Disk"
+    BEGIN
+        MENUITEM "&Copy Disk...",           IDM_DISKCOPY
+        MENUITEM "&Label Disk...",          IDM_LABEL
+        MENUITEM SEPARATOR
+        MENUITEM "&Format Disk...",         IDM_FORMAT
+        MENUITEM "&Make System Disk...",    IDM_SYSDISK
+        MENUITEM SEPARATOR
+        MENUITEM "&Select Drive...",        IDM_DRIVESMORE
+    END
+    POPUP "&Tree"
+    BEGIN
+        MENUITEM "E&xpand One Level\t+",    IDM_EXPONE
+        MENUITEM "Expand &Branch\t*",       IDM_EXPSUB
+        MENUITEM "Expand &All\tCtrl+*",     IDM_EXPALL
+        MENUITEM "&Collapse Branch\t-",     IDM_COLLAPSE
+        MENUITEM SEPARATOR
+        MENUITEM "&Indicate Expandable Branches", IDM_EXPANDTREE
+    END
+    POPUP "&View"
+    BEGIN
+        MENUITEM "T&ree and Directory",     IDM_BOTH
+        MENUITEM "Tr&ee Only",              IDM_TREEONLY
+        MENUITEM "Directory &Only",         IDM_DIRONLY
+        MENUITEM SEPARATOR
+        MENUITEM "Sp&lit",                  IDM_SPLIT
+        MENUITEM SEPARATOR
+        MENUITEM "&Name",                   IDM_VNAME
+        MENUITEM "&All File Details",       IDM_VDETAILS, CHECKED
+        MENUITEM "&Partial Details...",     IDM_VOTHER
+        MENUITEM SEPARATOR
+        MENUITEM "&Sort by Name",           IDM_BYNAME
+        MENUITEM "Sort &by Type",           IDM_BYTYPE
+        MENUITEM "Sort by Si&ze",           IDM_BYSIZE
+        MENUITEM "Sort by &Date",           IDM_BYDATE
+        MENUITEM SEPARATOR
+        MENUITEM "By File &Type...",        IDM_VINCLUDE
+    END
+    POPUP "&Options"
+    BEGIN
+        MENUITEM "&Confirmation...",        IDM_CONFIRM
+        MENUITEM "&Font...",                IDM_FONT
+        MENUITEM "Customize Tool&bar...",   IDM_TOOLBARCUST
+        MENUITEM SEPARATOR
+        MENUITEM "&Toolbar",                IDM_TOOLBAR, CHECKED
+        MENUITEM "&Drivebar",               IDM_DRIVEBAR, CHECKED
+        MENUITEM "&Status Bar",             IDM_STATUSBAR, CHECKED
+        MENUITEM SEPARATOR
+        MENUITEM "&Minimize on Use",        IDM_MINONRUN
+        MENUITEM "Save Settings on &Exit",  IDM_SAVESETTINGS, CHECKED
+    END
+    POPUP "&Window"
+    BEGIN
+        MENUITEM "&New Window",             IDW_NEWWINDOW
+        MENUITEM "&Cascade\tShift+F5",      IDW_CASCADE
+        MENUITEM "Tile &Horizontally",      IDW_TILEHORZ
+        MENUITEM "&Tile Vertically\tShift+F4", IDW_TILEVERT
+        MENUITEM "&Arrange Icons",          IDW_ARRANGE
+        MENUITEM "&Refresh\tF5",            IDW_REFRESH
+    END
+    POPUP "&Help"
+    BEGIN
+        MENUITEM "&Contents",               IDW_HELPINDEX
+        MENUITEM "&Search for Help on...",  IDM_HELPSEARCH
+        MENUITEM "&How to Use Help",        IDW_HELPHELP
+        MENUITEM SEPARATOR
+        MENUITEM "&About File Manager...",  IDW_ABOUT
+    END
+END
+
 IDA_MAIN ACCELERATORS
 BEGIN
     VK_F7,       IDM_MOVE,     VIRTKEY
@@ -117,6 +211,20 @@ BEGIN
     VK_F5,       IDM_REFRESH,  VIRTKEY
     VK_MULTIPLY, IDM_EXPALL,   VIRTKEY, CONTROL
     VK_F1,       IDM_HELPINDEX, VIRTKEY
+END
+
+IDA_MAINWFW ACCELERATORS
+BEGIN
+    VK_F7,       IDM_MOVE,     VIRTKEY
+    VK_F8,       IDM_COPY,     VIRTKEY
+    VK_DELETE,   IDM_DELETE,   VIRTKEY
+    VK_RETURN,   IDM_ATTRIBS,  VIRTKEY, ALT
+    VK_F5,       IDW_CASCADE,  VIRTKEY, SHIFT
+    VK_F4,       IDW_TILEVERT, VIRTKEY, SHIFT
+    VK_F5,       IDW_REFRESH,  VIRTKEY
+    VK_MULTIPLY, IDM_EXPALL,   VIRTKEY, CONTROL
+    VK_F1,       IDW_HELPINDEX, VIRTKEY
+    VK_F2,       IDM_DROPDRIVES, VIRTKEY
 END
 
 STRINGTABLE
@@ -191,6 +299,100 @@ BEGIN
     IDS_CAP1200, "1.2 MB"
     IDS_CAP360, "360 KB"
     IDS_CAPUNKNOWN, "Drive Capacity"
+    IDS_NBYTES,         "%ld bytes"
+    IDS_DRIVEFREESIZE,  "%c: %s free,  %s total"
+    IDS_SELECTEDSIZE,   "Selected %d file(s) (%s)"
+    IDS_TOTALSIZE,      "Total %d file(s) (%s)"
+    IDS_SHAREDAS,       "Shared as %s"
+    IDS_NOTSHARED,      "Not shared"
+    IDS_CDROM,          "CD-ROM"
+    IDS_MCONNECT,       "Connect &Network Drive..."
+    IDS_MDISCONNECT,    "&Disconnect Network Drive..."
+    IDS_MCONNECTIONS,   "&Network Connections..."
+    IDS_MSHAREAS,       "Share &As..."
+    IDS_MSTOPSHARE,     "S&top Sharing..."
+    IDS_MNEWWINCONN,    "&Open New Window on Connect"
+    IDS_NETERROR,       "Network error."
+    IDS_NETERRORT,      "Network Error"
+    IDS_NOTMARKED,      "Not marked"
+    IDS_ROOTDIR,        "(Root Directory)"
+    IDS_NOTAPPLICABLE,  "(Not Applicable)"
+    IDS_MUNDELETE,      "&Undelete..."
+    IDS_MVIEWSHARES,    "View S&hared Directories..."
+END
+
+/* the status bar's help on the menus (WfW 3.11's look: obs WW6, FN1) */
+STRINGTABLE
+BEGIN
+    MH_POPUPS + 0,      "Commands for working with files"
+    MH_POPUPS + 1,      "Commands for working with disks"
+    MH_POPUPS + 2,      "Commands for working in the tree window"
+    MH_POPUPS + 3,      "Commands for determining how information is displayed"
+    MH_POPUPS + 4,      "Commands for setting options"
+    MH_WINDOWMENU,      "Commands for arranging windows"
+    MH_HELPMENU,        "Commands for displaying File Manager Help"
+    MH_BASE + IDM_OPEN, "Opens selected item"
+    MH_BASE + IDM_MOVE, "Moves selected item"
+    MH_BASE + IDM_COPY, "Copies files and directories"
+    MH_BASE + IDM_DELETE, "Deletes files and directories"
+    MH_BASE + IDM_UNDELETE, "Recovers deleted files"
+    MH_BASE + IDM_RENAME, "Renames a file or directory"
+    MH_BASE + IDM_ATTRIBS, "Sets file attributes and displays properties"
+    MH_BASE + IDM_RUN, "Starts or opens an application or document"
+    MH_BASE + IDM_PRINT, "Prints a document"
+    MH_BASE + IDM_ASSOCIATE, "Associates a file with an application"
+    MH_BASE + IDM_MAKEDIR, "Creates a directory"
+    MH_BASE + IDM_SEARCH, "Searches for files and directories"
+    MH_BASE + IDM_SELECT, "Selects files and directories"
+    MH_BASE + IDM_EXIT, "Quits File Manager"
+    MH_BASE + IDM_DISKCOPY, "Copies the contents of a floppy disk"
+    MH_BASE + IDM_LABEL, "Assigns or changes a disk's volume label"
+    MH_BASE + IDM_FORMAT, "Formats a floppy disk"
+    MH_BASE + IDM_SYSDISK, "Copies MS-DOS files to a floppy disk"
+    MH_BASE + IDM_CONNECT, "Connects to a network drive"
+    MH_BASE + IDM_DISCONNECT, "Disconnects from a network drive"
+    MH_BASE + IDM_CONNECTIONS, "Connects to and disconnects from network drives"
+    MH_BASE + IDM_VIEWSHARES, "Shows the shared directories"
+    MH_BASE + IDM_SHAREAS, "Shares a directory"
+    MH_BASE + IDM_STOPSHARE, "Stops sharing a directory"
+    MH_BASE + IDM_DRIVESMORE, "Selects a different drive"
+    MH_BASE + IDM_EXPONE, "Displays another level of a directory"
+    MH_BASE + IDM_EXPSUB, "Displays all levels of a directory"
+    MH_BASE + IDM_EXPALL, "Displays all levels of all directories"
+    MH_BASE + IDM_COLLAPSE, "Collapses all directories of a selected directory"
+    MH_BASE + IDM_EXPANDTREE, "Indicates directories that have subdirectories"
+    MH_BASE + IDM_BOTH, "Displays the directory tree and the contents of the current directory"
+    MH_BASE + IDM_TREEONLY, "Displays the directory tree"
+    MH_BASE + IDM_DIRONLY, "Displays the contents of the current directory"
+    MH_BASE + IDM_SPLIT, "Splits a directory window or moves the split bar"
+    MH_BASE + IDM_VNAME, "Shows filenames only"
+    MH_BASE + IDM_VDETAILS, "Shows all file details"
+    MH_BASE + IDM_VOTHER, "Shows partial file details"
+    MH_BASE + IDM_BYNAME, "Sorts files by name"
+    MH_BASE + IDM_BYTYPE, "Sorts files by type"
+    MH_BASE + IDM_BYSIZE, "Sorts files by size"
+    MH_BASE + IDM_BYDATE, "Sorts files by date"
+    MH_BASE + IDM_VINCLUDE, "Shows files of a specified type"
+    MH_BASE + IDM_CONFIRM, "Controls confirmation messages"
+    MH_BASE + IDM_FONT, "Changes the File Manager font"
+    MH_BASE + IDM_TOOLBARCUST, "Customizes the toolbar"
+    MH_BASE + IDM_TOOLBAR, "Displays or hides the toolbar"
+    MH_BASE + IDM_DRIVEBAR, "Displays or hides the drive bar"
+    MH_BASE + IDM_STATUSBAR, "Displays or hides the status bar"
+    MH_BASE + IDM_NEWWINCONN, "Opens a new window when you connect to a network drive"
+    MH_BASE + IDM_MINONRUN, "Reduces File Manager to an icon at startup"
+    MH_BASE + IDM_SAVESETTINGS, "Saves settings when you quit File Manager"
+    MH_BASE + IDW_NEWWINDOW, "Opens a new window"
+    MH_BASE + IDW_CASCADE, "Arranges windows"
+    MH_BASE + IDW_TILEHORZ, "Arranges windows"
+    MH_BASE + IDW_TILEVERT, "Arranges windows"
+    MH_BASE + IDW_ARRANGE, "Arranges icons"
+    MH_BASE + IDW_REFRESH, "Updates the contents of a window"
+    MH_BASE + IDW_HELPINDEX, "Displays contents for File Manager Help"
+    MH_BASE + IDM_HELPSEARCH, "Searches for a topic in File Manager Help"
+    MH_BASE + IDW_HELPHELP, "Displays information about using Help"
+    MH_BASE + IDW_ABOUT, "Displays information about File Manager"
+    IDS_CUSTOMIZING,    "Add, move, and remove buttons on the toolbar"
 END
 
 /* ---- dialogs: layouts, IDs and texts observed on the running original
@@ -503,4 +705,58 @@ BEGIN
     CONTROL "Now copying system files", 100, "Static", 0x0001, 0, 6, 174, 8
     CONTROL "Press Cancel if you want to abort.", 100, "Static", 0x0001, 0, 14, 174, 8
     CONTROL "Cancel", 2, "Button", 0x0000 | 0x00010000L, 66, 39, 44, 14
+END
+
+/* Properties in WfW 3.11's look (obs WW3, WN1, WN2) */
+DLG_PROPFILE DIALOG 23, 13, 250, 195
+STYLE 0x94C800C0L
+CAPTION "Properties"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "OK", 1, "Button", 0x0001 | 0x00030000L, 194, 6, 50, 14
+    CONTROL "Cancel", 2, "Button", 0x0000 | 0x00010000L, 194, 23, 50, 14
+    CONTROL "&Help", 254, "Button", 0x0000 | 0x00010000L, 194, 40, 50, 14
+    CONTROL "&File Name:", 261, "Static", 0x000C, 5, 5, 55, 10
+    CONTROL "", 201, "Edit", 0x0880 | 0x00010000L, 60, 5, 134, 10
+    CONTROL "&Path:", 100, "Static", 0x000C, 5, 16, 51, 10
+    CONTROL "", 101, "Edit", 0x0880 | 0x00010000L, 60, 16, 134, 10
+    CONTROL "Last Change:", 100, "Static", 0x000C, 5, 27, 62, 10
+    CONTROL "", 204, "Static", 0x000C, 60, 27, 97, 10
+    CONTROL "Version:", 258, "Static", 0x000C, 5, 38, 45, 10
+    CONTROL "", IDD_VERSION, "Static", 0x008C, 60, 38, 90, 10
+    CONTROL "&Copyright:", -1, "Static", 0x0000 | 0x00020000L, 5, 49, 45, 10
+    CONTROL "", IDD_COPYRIGHT, "Edit", 0x0880 | 0x00010000L, 60, 49, 134, 10
+    CONTROL "Size:", 260, "Static", 0x000C, 5, 60, 45, 10
+    CONTROL "", 203, "Static", 0x000C, 60, 60, 90, 10
+    CONTROL "Attributes", 100, "Button", 0x0007, 4, 74, 120, 42
+    CONTROL "&Read Only", 215, "Button", 0x0003 | 0x00030000L, 9, 86, 52, 12
+    CONTROL "H&idden", 216, "Button", 0x0003, 71, 86, 49, 12
+    CONTROL "&Archive", 217, "Button", 0x0003, 9, 98, 52, 12
+    CONTROL "&System", 218, "Button", 0x0003, 71, 98, 49, 12
+    CONTROL "&Version Information", IDD_VERFRAME, "Button", 0x0007, 4, 121, 242, 72
+    CONTROL "", IDD_VERLIST, "ListBox", 0x1003 | 0x00A10000L, 9, 132, 91, 58
+    CONTROL "", IDD_VERTEXT, "Edit", 0x0804 | 0x00A10000L, 103, 132, 138, 57
+END
+
+DLG_PROPDIR DIALOG 23, 13, 250, 107
+STYLE 0x94C800C0L
+CAPTION "Properties"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "OK", 1, "Button", 0x0001 | 0x00030000L, 194, 6, 50, 14
+    CONTROL "Cancel", 2, "Button", 0x0000 | 0x00010000L, 194, 23, 50, 14
+    CONTROL "&Help", 254, "Button", 0x0000 | 0x00010000L, 194, 43, 50, 14
+    CONTROL "&Directory Name:", 261, "Static", 0x000C, 5, 5, 55, 10
+    CONTROL "", 201, "Edit", 0x0880 | 0x00010000L, 60, 5, 134, 10
+    CONTROL "&Path:", 100, "Static", 0x000C, 5, 16, 51, 10
+    CONTROL "", 101, "Edit", 0x0880 | 0x00010000L, 60, 16, 134, 10
+    CONTROL "Last Change:", 100, "Static", 0x000C, 5, 27, 62, 10
+    CONTROL "", 204, "Static", 0x000C, 60, 27, 97, 10
+    CONTROL "Size:", 260, "Static", 0x000C | NOT WS_VISIBLE, 5, 38, 45, 10
+    CONTROL "0 bytes", 203, "Static", 0x000C | NOT WS_VISIBLE, 60, 38, 90, 10
+    CONTROL "Attributes", 100, "Button", 0x0007, 4, 52, 120, 42
+    CONTROL "&Read Only", 215, "Button", 0x0003 | 0x00030000L, 9, 64, 52, 12
+    CONTROL "H&idden", 216, "Button", 0x0003, 71, 64, 49, 12
+    CONTROL "&Archive", 217, "Button", 0x0003, 9, 76, 52, 12
+    CONTROL "&System", 218, "Button", 0x0003, 71, 76, 49, 12
 END

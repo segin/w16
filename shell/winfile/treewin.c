@@ -35,17 +35,24 @@ LPDIRWIN dirwin_of(HWND w)
     return (LPDIRWIN)GetWindowLong(w, 0);
 }
 
-int drives_height(void);
+/** @brief Where the panes start: under the drive bar; that is the frame's
+ *  in WfW's look, and the panes' top border is then under the window's
+ *  own line (obs WW1). */
+int pane_top(void)
+{
+    return g_wfw ? -1 : drives_height();
+}
 
 void treewin_layout(LPDIRWIN d)
 {
     RECT r;
-    int dh = drives_height(), cy;
+    int dh = pane_top(), cy;
     GetClientRect(d->hwnd, &r);
     cy = r.bottom - dh + 1;
     if (cy < 0)
         cy = 0;
-    MoveWindow(d->drives, 0, 0, r.right, dh, TRUE);
+    if (!g_wfw)
+        MoveWindow(d->drives, 0, 0, r.right, dh, TRUE);
     switch (d->panes) {
     case PANES_TREE:
         ShowWindow(d->dir, SW_HIDE);
@@ -114,12 +121,17 @@ static void base_title(LPDIRWIN d, LPSTR t, int n)
 
 static void set_text(LPDIRWIN d)
 {
-    char t[PATHLEN + 8], u[PATHLEN + 8];
+    char t[PATHLEN + 100], u[PATHLEN + 100];
     base_title(d, t, sizeof t);
     if (d->number) {
         char num[8];
         wsprintf(num, ":%d", d->number);
         s_cat(t, num, sizeof t);
+    }
+    if (g_wfw) {
+        /* and the drive's label or resource: "C:\\*.* - [C_DRIVE]" */
+        s_cat(t, " - ", sizeof t);
+        drive_name(d->drive, t + s_len(t), sizeof t - s_len(t), TRUE);
     }
     GetWindowText(d->hwnd, u, sizeof u);
     if (lstrcmp(t, u))
@@ -171,6 +183,8 @@ void treewin_set_drive(LPDIRWIN d, int drive)
     char cwd[PATHLEN];
     if (drive == d->drive)
         return;
+    if (g_wfw && !net_restore(drive))
+        return;
     cwd[0] = (char)('A' + drive);
     cwd[1] = ':';
     cwd[2] = '\\';
@@ -192,6 +206,31 @@ void treewin_set_drive(LPDIRWIN d, int drive)
     treewin_title(d);
     dir_read(d);
     status_set(d, ST_DRIVE);
+}
+
+/** @brief A new window on a drive (WfW's look: a double click on the drive
+ *  bar, a drive just connected): its current directory, the active
+ *  window's view. */
+void treewin_open_drive(int drive)
+{
+    LPDIRWIN d = dirwin_of(active_dirwin());
+    char cwd[PATHLEN];
+    if (!net_restore(drive))
+        return;
+    cwd[0] = (char)('A' + drive);
+    cwd[1] = ':';
+    cwd[2] = '\\';
+    if (dos_getcwd(drive + 1, cwd + 3) != 0) {
+        char text[64], title[40];
+        LoadString(g_hinst, IDS_SELDRIVE, title, sizeof title);
+        LoadString(g_hinst, IDS_NOTEXIST, cwd, sizeof cwd);
+        wsprintf(text, cwd, 'A' + drive);
+        MessageBox(g_frame, text, title, MB_OK | MB_ICONSTOP);
+        return;
+    }
+    treewin_create(cwd, "*.*", d ? d->view : VIEW_NAMEONLY, d ? d->sort : SORT_NAME, d ? d->attribs : ATTR_DEFAULT,
+                   -1, NULL, SW_SHOWNORMAL, NULL);
+    status_update();
 }
 
 LRESULT treewin_command(LPDIRWIN d, WPARAM id)
@@ -277,7 +316,7 @@ static void split_draw(LPDIRWIN d, int x)
     RECT r;
     HDC dc = GetDC(d->hwnd);
     GetClientRect(d->hwnd, &r);
-    PatBlt(dc, x - 2, drives_height(), 4, r.bottom - drives_height(), DSTINVERT);
+    PatBlt(dc, x - 2, pane_top(), 4, r.bottom - pane_top(), DSTINVERT);
     ReleaseDC(d->hwnd, dc);
 }
 
@@ -318,7 +357,7 @@ static void split_end(LPDIRWIN d, BOOL set)
 
 static BOOL on_split(LPDIRWIN d, int x, int y)
 {
-    return d->panes == PANES_BOTH && y >= drives_height() && x >= d->split && x < d->split + 3;
+    return d->panes == PANES_BOTH && y >= pane_top() && x >= d->split && x < d->split + 3;
 }
 
 void treewin_split(LPDIRWIN d)
@@ -330,7 +369,7 @@ void treewin_split(LPDIRWIN d)
     split_keyed = FALSE;
     split_move(d, r.right / 2);
     p.x = r.right / 2;
-    p.y = (drives_height() + r.bottom) / 2;
+    p.y = (pane_top() + r.bottom) / 2;
     ClientToScreen(d->hwnd, &p);
     SetCursorPos(p.x, p.y);
     SetCursor(LoadCursor(g_hinst, MAKEINTRESOURCE(IDC_SPLIT)));
@@ -357,7 +396,7 @@ static void paint(LPDIRWIN d)
         r.right = x + 3;
         r.top = r.bottom - GetSystemMetrics(SM_CYHSCROLL);
         fill_sys(dc, &r, COLOR_WINDOWFRAME);
-        r.top = drives_height();        /* and its top row, under the bar */
+        r.top = pane_top();             /* and its top row, under the bar */
         r.bottom = r.top + 1;
         fill_sys(dc, &r, COLOR_WINDOWFRAME);
     }
@@ -395,10 +434,18 @@ LRESULT CALLBACK _export TreeWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         d->sort = p->sort;
         d->attribs = p->attribs;
         d->split = p->split;
+        if (d->split < 0) {
+            /* WfW's first windows: a third of the window (obs WW1: 174 of
+               522) */
+            RECT r;
+            GetWindowRect(w, &r);
+            d->split = (r.right - r.left) / 3;
+        }
         d->panes = PANES_BOTH;
         d->lowerdrives = g_lower;
         d->lastpane = ID_TREELIST;
-        d->drives = CreateWindow("WFS_Drives", NULL, WS_CHILD | WS_VISIBLE, 0, 0, 0, 0,
+        d->drives = g_wfw ? g_drives :
+                    CreateWindow("WFS_Drives", NULL, WS_CHILD | WS_VISIBLE, 0, 0, 0, 0,
                                  w, (HMENU)ID_DRIVES, g_hinst, NULL);
         d->tree = CreateWindow("DirTree", NULL, WS_CHILD | WS_VISIBLE, 0, 0, 0, 0,
                                w, (HMENU)ID_TREE, g_hinst, NULL);

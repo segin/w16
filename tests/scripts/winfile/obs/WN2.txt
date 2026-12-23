@@ -1,0 +1,57 @@
+; WN2: WfW 3.11's File Manager with sharing: a directory shared (its folder,
+; the status bar), Share As again, its parent's window, details, Properties
+; of a shared directory, Stop Sharing
+; secs: 200
+; wfini: Settings:dir1=0,0,522,249,-1,-1,1,0,201,1905,174,C:\WFTEST\*.*
+wait 3000
+run WINFILE.EXE
+wait 5000
+cmd 254
+wait 1500
+key 0D
+wait 3000
+snap C:\Q1.BMP
+cmd 254
+wait 2000
+snap C:\Q4.BMP
+dump
+key 1B
+wait 500
+menu d
+wait 700
+snap C:\Q6.BMP
+key 1B
+key 1B
+key 26
+wait 1500
+snap C:\QA.BMP
+key 28
+key 28
+wait 1500
+snap C:\QB.BMP
+cmd 110
+wait 1500
+snap C:\QC.BMP
+dump
+key 1B
+wait 500
+key 26
+wait 700
+cmd 110
+wait 1500
+snap C:\QD.BMP
+dump
+key 1B
+wait 500
+cmd 255
+wait 2000
+snap C:\Q7.BMP
+dump
+key 28
+key 20
+key 0D
+wait 3000
+snap C:\QE.BMP
+close
+wait 2000
+exitwin

@@ -1225,6 +1225,17 @@ $(DOS)/SMBCLI.EXE: $(B)/shell/start.o $(B)/tests/smbcli.o tests/apps/app.lnk
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/smbcli.map file { $(B)/shell/start.o $(B)/tests/smbcli.o }
 
+# CCP.EXE: the 16-bit COMMCTRL.DLL's toolbar and status bar, driven by a
+# SNAP script (tests/apps/ccp.c; ARCHITECTURE.md, COMMCTRL)
+$(B)/tests/ccp.o: tests/apps/ccp.c
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -fo=$@ $<
+dos: $(DOS)/CCP.EXE
+$(DOS)/CCP.EXE: $(B)/shell/start.o $(B)/tests/ccp.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/ccp.map file { $(B)/shell/start.o $(B)/tests/ccp.o }
+
 # LANCLI.EXE: a WfW client at work on a server's shares (tests/apps/lancli.c,
 # tests/smb/lan.py)
 $(DOS)/LANCLI.EXE: $(B)/tests/start.o $(B)/tests/lancli.o tests/apps/app.lnk
@@ -1297,6 +1308,13 @@ $(DOS)/FMX.DLL: $(B)/tests/dllstart.o $(B)/tests/dll/fmx.o tests/apps/dll.lnk te
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/fmx.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/fmx.map file { $(B)/tests/dllstart.o $(B)/tests/dll/fmx.o }
+# FNET.DRV: a network driver that only logs what it is asked, for File
+# Manager's network commands (tests/apps/fnet.c, tests/wfobs.sh "; fnet:")
+dos: $(DOS)/FNET.DRV
+$(DOS)/FNET.DRV: $(B)/tests/dllstart.o $(B)/tests/dll/fnet.o tests/apps/dll.lnk tests/apps/fnet.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/fnet.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/fnet.map file { $(B)/tests/dllstart.o $(B)/tests/dll/fnet.o }
 # XHELL.DLL: logs a program's SHELL registration calls (tests/apps/xhell.c,
 # probe RE15; the program's SHELL imports renamed by tools/nerename.py)
 dos: $(DOS)/XHELL.DLL
@@ -2331,7 +2349,8 @@ $(DOS)/WRITE.EXE: $(SHELL_WR) $(B)/shell/write/write.res shell/write/write.lnk t
 
 # ---- shell: WINFILE.EXE (shell/winfile/; ARCHITECTURE.md 15.7), Windows
 # 3.1 only ----
-WF_C     := main ini treewin drives tree dir dialogs fileops assoc search dnd disk ext bitmap util
+WF_C     := main ini treewin drives tree dir dialogs fileops assoc search dnd disk ext bitmap util \
+            bars net version undel
 SHELL_WF := $(B)/shell/start.o $(B)/shell/winfile/dosfn.o $(WF_C:%=$(B)/shell/winfile/%.o)
 shell: $(DOS)/WINFILE.EXE
 $(B)/shell/winfile/%.o: shell/winfile/%.c shell/winfile/winfile.h
@@ -2346,8 +2365,11 @@ $(B)/shell/winfile/winfile.ico: tools/mkwfileicon.py tools/mkicons.py
 $(B)/shell/winfile/wfstrip.bmp: tools/mkwfbmp.py
 	@mkdir -p $(@D)
 	python3 tools/mkwfbmp.py $@
+$(B)/shell/winfile/wftools.bmp: tools/mkwftool.py
+	@mkdir -p $(@D)
+	python3 tools/mkwftool.py $@
 $(B)/shell/winfile/winfile.res: shell/winfile/winfile.rc shell/winfile/winfile.h \
-    $(B)/shell/winfile/winfile.ico $(B)/shell/winfile/wfstrip.bmp tools/mkwfileicon.py
+    $(B)/shell/winfile/winfile.ico $(B)/shell/winfile/wfstrip.bmp $(B)/shell/winfile/wftools.bmp tools/mkwfileicon.py
 	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/winfile -i=$(B)/shell/winfile -fo=$@ $<
 $(DOS)/WINFILE.EXE: $(SHELL_WF) $(B)/shell/winfile/winfile.res shell/winfile/winfile.lnk tools/nemark.py
 	@mkdir -p $(@D)
@@ -2522,7 +2544,7 @@ $(B)/host/ttfbctest: tests/ttf/ttfbctest.c gdi/ttf/ttfx.c gdi/ttf/ttfx.h gdi/ttf
 # must run on an 8086 too (-8: no 80186 or 80286 instruction either).
 CPU286 := KRNL286.EXE DOSX.EXE WIN.CNF WSWAP.EXE DSWAP.EXE USER.EXE GDI.EXE SYSTEM.DRV \
           KEYBOARD.DRV MOUSE.DRV VGA.DRV COMM.DRV TIMER.DRV MMSOUND.DRV SB16.DRV \
-          VGACOLOR.2GR WIN87EM.DLL COMMDLG.DLL SHELL.DLL DDEML.DLL LZEXPAND.DLL VER.DLL \
+          VGACOLOR.2GR WIN87EM.DLL COMMDLG.DLL COMMCTRL.DLL SHELL.DLL DDEML.DLL LZEXPAND.DLL VER.DLL \
           TOOLHELP.DLL MMSYSTEM.DLL MMTASK.TSK OLECLI.DLL OLESVR.DLL MAIN.CPL CPWIN386.CPL \
           WINOLDAP.MOD PROGMAN.EXE NOTEPAD.EXE CALC.EXE CLOCK.EXE CLIPBRD.EXE CARDFILE.EXE CONTROL.EXE \
           PIFEDIT.EXE REGEDIT.EXE TASKMAN.EXE VMTASK.EXE WINFILE.EXE WINHELP.EXE WRITE.EXE \
@@ -4591,6 +4613,8 @@ $(W16SYS)/KEYBOARD.DRV: $(DOS)/KEYBOARD.DRV
 
 # COMMDLG.DLL and its probe (shell/commdlg/commdlg.mk)
 include shell/commdlg/commdlg.mk
+# COMMCTRL.DLL (shell/commctrl/commctrl.mk)
+include shell/commctrl/commctrl.mk
 # MS5.COM: counts the idle calls (INT 28h, INT 2Fh 1689h) and INT 74h that
 # reach real mode (tests/dos/ms5.asm; TK49 reads it)
 $(DOS)/MS5.COM: tests/dos/ms5.asm

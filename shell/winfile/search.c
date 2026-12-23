@@ -30,6 +30,13 @@ static char s_pattern[PATHLEN], s_start[PATHLEN];
 static BOOL s_subdirs = TRUE;
 static LPDIRWIN s_dir;
 
+/* the results' details: the view of the window the search started from,
+   or as the View commands set it since (obs WF30), the widest name, the
+   entries (the lines' item data) */
+static WORD s_view;
+static int s_widest;
+static ARENA s_arena;
+
 BOOL is_search(HWND w)
 {
     return w && w == search_win;
@@ -73,8 +80,18 @@ static BOOL search_dir(LPCSTR pat, BOOL sub)
                 continue;
             path_add(s_path, f.name, sizeof s_path);
             i = (int)SendMessage(search_lb, LB_ADDSTRING, 0, (LPARAM)(LPSTR)s_path);
-            if (i >= 0)
-                SendMessage(search_lb, LB_SETITEMDATA, i, found_pic(s_path, f.attr));
+            if (i >= 0) {
+                LPDENTRY e = (LPDENTRY)arena_alloc(&s_arena, sizeof(DENTRY));
+                if (e) {
+                    e->size = f.size;
+                    e->date = f.date;
+                    e->time = f.time;
+                    e->attr = f.attr;
+                    e->pic = (BYTE)found_pic(s_path, f.attr);
+                    s_cpy(e->name, f.name, sizeof e->name);
+                }
+                SendMessage(search_lb, LB_SETITEMDATA, i, (LPARAM)e);
+            }
             s_path[k] = 0;
             if (i < 0)
                 return FALSE;
@@ -109,6 +126,43 @@ static void no_match(void)
     char t[PATHLEN + 40];
     wsprintf(t, load_str(IDS_SEARCHTITLE), (LPSTR)"");
     MessageBox(g_frame, load_str(IDS_NOTFOUND), t, MB_OK | MB_ICONINFORMATION);
+}
+
+/** @brief The widest of the names listed, for the details' columns: in
+ *  capitals, whatever case is shown (obs WF30: the size ends 122 past the
+ *  widest name as shown, 59 past it in capitals). */
+static void measure(void)
+{
+    int n = (int)SendMessage(search_lb, LB_GETCOUNT, 0, 0), i, w;
+    char t[PATHLEN];
+    HDC dc = GetDC(search_lb);
+    HFONT of = SelectObject(dc, g_font);
+    s_widest = 0;
+    for (i = 0; i < n; i++) {
+        SendMessage(search_lb, LB_GETTEXT, i, (LPARAM)(LPSTR)t);
+        w = LOWORD(GetTextExtent(dc, t, s_len(t)));
+        if (w > s_widest)
+            s_widest = w;
+    }
+    SelectObject(dc, of);
+    ReleaseDC(search_lb, dc);
+}
+
+static int changes;                     /* since the last search or View command */
+
+WORD search_getview(void)
+{
+    return s_view;
+}
+
+/** @brief View > Name, All File Details, Partial Details in the Search
+ *  Results window. */
+void search_setview(WORD view)
+{
+    s_view = view & VIEW_DETAILMASK;
+    changes = 0;
+    if (search_lb)
+        InvalidateRect(search_lb, NULL, TRUE);
 }
 
 static void run_search(void)
@@ -151,11 +205,14 @@ static void run_search(void)
     }
     SendMessage(search_lb, WM_SETREDRAW, FALSE, 0);
     SendMessage(search_lb, LB_RESETCONTENT, 0, 0);
+    arena_free(&s_arena);
+    changes = 0;
     g_found = 0;
     s_cpy(s_path, s_start, sizeof s_path);
     search_dir(s_pattern, s_subdirs);
     if (g_found)
         SendMessage(search_lb, LB_SETSEL, TRUE, 0);
+    measure();
     SendMessage(search_lb, WM_SETREDRAW, TRUE, 0);
     InvalidateRect(search_lb, NULL, TRUE);
     SetCursor(oc);
@@ -177,7 +234,8 @@ static void run_search(void)
    comes first (scenario WF10: a close posted just after a change closes
    File Manager on 3.1 with no box), so the question is posted to the
    window (WM_SEARCHASK). UNVERIFIED: whether a change on another drive
-   asks too (here: no). */
+   asks too (here: no). The first change after the search (or a View
+   command) does not ask yet, the next does (obs WF30, WF31, WW4). */
 #define WM_SEARCHASK    (WM_USER + 0x40)
 static BOOL ask_posted, asking, ask_again;
 
@@ -189,6 +247,8 @@ void search_changed(char drive)
         ask_again = TRUE;
         return;
     }
+    if (++changes < 2)
+        return;
     if (!ask_posted) {
         ask_posted = TRUE;
         PostMessage(search_win, WM_SEARCHASK, 0, 0);
@@ -207,6 +267,14 @@ static void search_ask(void)
             run_search();
     } while (ask_again && search_win);
     asking = FALSE;
+}
+
+/** @brief Window > Refresh in the Search Results window: the search done
+ *  again. */
+void search_refresh(void)
+{
+    if (search_win)
+        run_search();
 }
 
 BOOL CALLBACK _export SearchDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
@@ -229,6 +297,8 @@ BOOL CALLBACK _export SearchDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             s_upper(s_pattern);
             s_upper(s_start);
             EndDialog(h, 1);
+            if (s_dir)
+                s_view = s_dir->view & VIEW_DETAILMASK;
             run_search();
             return TRUE;
         case IDCANCEL:
@@ -274,20 +344,22 @@ static void draw_item(DRAWITEMSTRUCT FAR *di)
     RECT r = di->rcItem;
     BOOL sel = (di->itemState & ODS_SELECTED) != 0;
     BOOL filled = sel && GetFocus() == di->hwndItem;
-    int pic;
+    LPDENTRY e = (LPDENTRY)di->itemData;
+    int ty = r.top + (g_dyitem - g_dytext + 1) / 2;
     HFONT of;
     if ((int)di->itemID < 0)
         return;
     SendMessage(di->hwndItem, LB_GETTEXT, di->itemID, (LPARAM)(LPSTR)t);
-    pic = (int)di->itemData;            /* found_pic's */
     if (g_lower)
         s_lower(t);
     of = SelectObject(dc, g_font);
     fill_sys(dc, &r, filled ? COLOR_HIGHLIGHT : COLOR_WINDOW);
     SetTextColor(dc, GetSysColor(filled ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT));
     SetBkMode(dc, TRANSPARENT);
-    bm_draw(dc, r.left + 2, r.top, pic, filled);   /* as with details (WF10) */
-    TextOut(dc, r.left + 19, r.top + (g_dyitem - g_dytext + 1) / 2, t, s_len(t));
+    bm_draw(dc, r.left + 2, r.top, e ? e->pic : BM_FILE, filled);   /* as with details (WF10) */
+    TextOut(dc, r.left + 19, ty, t, s_len(t));
+    if (e && s_view)
+        dir_details(dc, r.left + 26 + s_widest, ty, s_view, e);
     SelectObject(dc, of);
     if (sel && !filled) {
         HBRUSH hb = CreateSolidBrush(GetSysColor(COLOR_HIGHLIGHT));
@@ -370,6 +442,7 @@ void search_newfont(void)
 {
     if (search_lb) {
         SendMessage(search_lb, LB_SETITEMHEIGHT, 0, MAKELPARAM(g_dyitem, 0));
+        measure();
         InvalidateRect(search_lb, NULL, TRUE);
     }
 }
@@ -388,6 +461,12 @@ static void open_selected(void)
         return;
     if ((UINT)ShellExecute(g_frame, NULL, t, NULL, NULL, SW_SHOWNORMAL) > 32 && g_minonrun)
         ShowWindow(g_frame, SW_MINIMIZE);
+}
+
+static LPCSTR line_name(HWND lb, int i)
+{
+    LPDENTRY e = (LPDENTRY)SendMessage(lb, LB_GETITEMDATA, i, 0);
+    return e ? e->name : NULL;
 }
 
 LRESULT CALLBACK _export SearchWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
@@ -434,6 +513,8 @@ LRESULT CALLBACK _export SearchWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             return -2;
         }
         return -1;
+    case WM_CHARTOITEM:
+        return find_name(search_lb, wp, line_name);
     case WM_MDIACTIVATE:
         status_update();
         break;
@@ -450,6 +531,7 @@ LRESULT CALLBACK _export SearchWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         search_win = NULL;
         ask_posted = FALSE;             /* (its question went with it) */
         search_lb = NULL;
+        arena_free(&s_arena);
         g_found = 0;
         status_update();
         break;

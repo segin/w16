@@ -18,7 +18,16 @@ BYTE g_drivepic[26];                    /* BM_DRV* of each */
 
 static char cls_drives[] = "WFS_Drives";
 
-static int g_dxdrive = 44;
+int g_dxdrive = 44;
+
+/** @brief The directory window whose drives the bar shows: its parent, or
+ *  in WfW's look, where the frame has the one bar, the active one. */
+static LPDIRWIN bar_window(HWND w)
+{
+    return dirwin_of(g_wfw ? active_dirwin() : GetParent(w));
+}
+
+#define DRIVE_CLICK     1               /* the timer: a click, no double click */
 
 int drive_index(int drive)
 {
@@ -63,6 +72,20 @@ void drives_scan(void)
             break;
         case DRIVE_REMOTE:
             pic = is_cdrom(d) ? BM_DRVCDROM : BM_DRVNET;
+            /* WfW's look asks the network whose drive it is (DOSBox's Z:
+               is nobody's: a hard disk, obs WW1); connected again later:
+               its own picture */
+            if (g_wfw && pic == BM_DRVNET) {
+                char t[80];
+                switch (net_connection(d, t, sizeof t)) {
+                case 0:
+                    pic = BM_DRVHARD;
+                    break;
+                case 2:
+                    pic = BM_DRVNETOFF;
+                    break;
+                }
+            }
             break;
         default:
             pic = BM_DRVHARD;
@@ -149,11 +172,20 @@ int drive_free(int drive, DWORD FAR *fr, DWORD FAR *tot)
     return drive_info[drive].freeok ? 0 : -1;
 }
 
+static void draw_drive(HDC dc, int x, int pic)
+{
+    if (g_wfw)
+        bars_drawdrive(dc, x, 4, pic);
+    else
+        bm_draw_drive(dc, x, 4, pic);
+}
+
 static void paint(HWND w)
 {
+    int dxpic = g_wfw ? CX_BARDRIVE : CX_DRIVEBM;
     PAINTSTRUCT ps;
     HDC dc = BeginPaint(w, &ps);
-    LPDIRWIN d = dirwin_of(GetParent(w));
+    LPDIRWIN d = bar_window(w);
     RECT rc, r;
     HFONT of = SelectObject(dc, g_font);
     HBRUSH frame;
@@ -165,15 +197,16 @@ static void paint(HWND w)
     for (i = 0; i < g_ndrives; i++) {
         char letter[2];
         int x = i * g_dxdrive + 4;
-        bm_draw_drive(dc, x, 4, g_drivepic[i]);
+        BOOL current = g_wfw ? g_drivelist[i] == g_bardrive : d && g_drivelist[i] == d->drive;
+        draw_drive(dc, x, g_drivepic[i]);
         letter[0] = (char)('a' + g_drivelist[i]);
         letter[1] = 0;
         /* the case the font had when the window was made (WF05: upper
            case from the start; WF07: still lower after Font) */
         if (d && !d->lowerdrives)
             s_upper(letter);
-        TextOut(dc, x + CX_DRIVEBM + 2, 4, letter, 1);
-        if (d && GetFocus() == w && i == d->drivefocus && g_drivelist[i] != d->drive) {
+        TextOut(dc, x + dxpic + 2, 4, letter, 1);
+        if (d && GetFocus() == w && i == d->drivefocus && !current) {
             /* the bar's keyboard place on another drive: a dotted
                rectangle round its cell (WF06 S06) */
             drive_rect(i, &r);
@@ -183,17 +216,17 @@ static void paint(HWND w)
             DrawFocusRect(dc, &r);
             SetTextColor(dc, GetSysColor(COLOR_BTNTEXT));
         }
-        if (d && g_drivelist[i] == d->drive) {
+        if (current) {
             drive_rect(i, &r);
-            if (GetFocus() == w && i == d->drivefocus) {
+            if (d && GetFocus() == w && i == d->drivefocus) {
                 /* focused: the whole cell filled, the focus rectangle on
                    its edge, the letter in the highlight text colour (WF5
                    E03) */
                 InflateRect(&r, 1, 1);
                 fill_sys(dc, &r, COLOR_HIGHLIGHT);
-                bm_draw_drive(dc, x, 4, g_drivepic[i]);
+                draw_drive(dc, x, g_drivepic[i]);
                 SetTextColor(dc, GetSysColor(COLOR_HIGHLIGHTTEXT));
-                TextOut(dc, x + CX_DRIVEBM + 2, 4, letter, 1);
+                TextOut(dc, x + dxpic + 2, 4, letter, 1);
                 SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
                 SetBkColor(dc, GetSysColor(COLOR_WINDOW));
                 DrawFocusRect(dc, &r);
@@ -205,7 +238,7 @@ static void paint(HWND w)
             }
         }
     }
-    if (d) {
+    if (d && !g_wfw) {
         int k = drive_index(d->drive);
         label[0] = 0;
         if (k >= 0 && g_drivepic[k] == BM_DRVCDROM)
@@ -233,6 +266,7 @@ static int hit(HWND w, int x)
 
 LRESULT CALLBACK _export DrivesWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
+    static int clicked;                 /* the drive of a click that waits */
     LPDIRWIN d;
     int i;
     switch (msg) {
@@ -241,13 +275,32 @@ LRESULT CALLBACK _export DrivesWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_LBUTTONDOWN:
         i = hit(w, LOWORD(lp));
-        if (i >= 0 && (d = dirwin_of(GetParent(w))) != NULL) {
+        if (i >= 0 && (d = bar_window(w)) != NULL) {
             d->drivefocus = i;
+            if (g_wfw) {
+                /* a double click opens a window and leaves this one its
+                   drive (obs WW4): wait for it */
+                clicked = g_drivelist[i];
+                if (!SetTimer(w, DRIVE_CLICK, GetDoubleClickTime(), NULL))
+                    treewin_set_drive(d, clicked);
+                return 0;
+            }
             treewin_set_drive(d, g_drivelist[i]);
         }
         return 0;
+    case WM_LBUTTONDBLCLK:              /* (CS_DBLCLKS in WfW's look only) */
+        KillTimer(w, DRIVE_CLICK);
+        i = hit(w, LOWORD(lp));
+        if (i >= 0)
+            treewin_open_drive(g_drivelist[i]);
+        return 0;
+    case WM_TIMER:
+        KillTimer(w, DRIVE_CLICK);
+        if ((d = bar_window(w)) != NULL)
+            treewin_set_drive(d, clicked);
+        return 0;
     case WM_SETFOCUS:
-        d = dirwin_of(GetParent(w));
+        d = bar_window(w);
         if (d) {
             d->drivefocus = drive_index(d->drive);
             d->lastpane = ID_DRIVES;
@@ -264,7 +317,7 @@ LRESULT CALLBACK _export DrivesWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     case WM_GETDLGCODE:
         return DLGC_WANTARROWS | DLGC_WANTTAB;
     case WM_KEYDOWN:
-        d = dirwin_of(GetParent(w));
+        d = bar_window(w);
         if (!d)
             break;
         i = drive_index(d->drive);
@@ -298,7 +351,7 @@ LRESULT CALLBACK _export DrivesWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 BOOL drives_register(void)
 {
     WNDCLASS wc;
-    wc.style = 0;
+    wc.style = g_wfw ? CS_DBLCLKS : 0;
     wc.lpfnWndProc = DrivesWndProc;
     wc.cbClsExtra = 0;
     wc.cbWndExtra = 0;

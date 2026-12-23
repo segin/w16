@@ -1,0 +1,56 @@
+; WK01: WfW 3.11's look (on WfW 3.11): the bars, the menus with their help,
+; toolbar, drive bar and status bar off and on, Tile, the views, the drive box
+; wfw:
+; mask: 220,44,480,66
+; mask: 12,44,40,66
+; mask: 5,70,130,91
+; wfini: Settings:dir1=0,0,522,249,-1,-1,1,0,201,1905,174,C:\WFTEST\*.*
+run WINFILE.EXE
+wait 5000
+wait 700
+snap C:\S01.BMP
+menu o
+wait 700
+snap C:\S02.BMP
+key 1B
+key 1B
+menu w
+wait 700
+snap C:\S03.BMP
+key 1B
+key 1B
+cmd 507
+wait 700
+snap C:\S04.BMP
+cmd 508
+wait 700
+snap C:\S05.BMP
+cmd 507
+wait 700
+snap C:\S06.BMP
+cmd 503
+wait 700
+snap C:\S07.BMP
+cmd 503
+cmd 508
+wait 500
+cmd 1106
+wait 700
+cmd 1103
+wait 700
+snap C:\S08.BMP
+cmd 1102
+wait 700
+snap C:\S09.BMP
+cmd 402
+wait 500
+cmd 407
+wait 700
+snap C:\S10.BMP
+mclick 208 55
+wait 700
+snap C:\S11.BMP
+key 1B
+wait 300
+close
+wait 1500

@@ -145,6 +145,7 @@ tools/charmapicon.py    charmap w16groups
 tools/klondikeicon.py   klondike
 shell/vmtask/           vmtasksoak vmtaskinst
 shell/winfile/          winfile w16winfile pmdrop win386close
+shell/commctrl/         =build/dos/COMMCTRL.DLL w16winfile
 shell/winhelp/          helpmenus cpclose
 shell/write/            =build/dos/WRITE.EXE write w16write writefonts kbdwrite
 shell/Makefile          *

@@ -195,16 +195,32 @@ BOOL CALLBACK _export AssociateDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             name[0] = 0;
         if (from)
             GlobalUnlock(assoc_from);
-        s_cpy(assoc_ext, s_ext(name), sizeof assoc_ext);
+        s_cpy(assoc_ext, g_wfw && is_program(name) ? (LPCSTR)"" : s_ext(name), sizeof assoc_ext);
         s_upper(assoc_ext);
         SendDlgItemMessage(h, IDD_EXT, EM_LIMITTEXT, 3, 0);
         fill_classes(h);
         SetDlgItemText(h, IDD_EXT, assoc_ext);
         show_assoc(h);
+        if (g_wfw && !assoc_ext[0]) {
+            /* a program has nothing to associate (WK02) */
+            EnableWindow(GetDlgItem(h, IDOK), FALSE);
+            EnableWindow(GetDlgItem(h, IDD_BROWSE), FALSE);
+            SendMessage(h, DM_SETDEFID, IDCANCEL, 0);
+        }
         return TRUE;
     }
     case WM_COMMAND:
         switch (wp) {
+        case IDD_EXT:
+            if (g_wfw && HIWORD(lp) == EN_CHANGE) {
+                BOOL any = GetWindowTextLength((HWND)LOWORD(lp)) != 0;
+                EnableWindow(GetDlgItem(h, IDOK), any);
+                EnableWindow(GetDlgItem(h, IDD_BROWSE), any);
+                SendMessage(h, DM_SETDEFID, any ? IDOK : IDCANCEL, 0);
+            }
+            if (HIWORD(lp) == EN_CHANGE)
+                show_assoc(h);
+            return TRUE;
         case IDD_CLASSES:
             if (HIWORD(lp) == LBN_SELCHANGE) {
                 char t[160];
@@ -221,10 +237,6 @@ BOOL CALLBACK _export AssociateDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 }
                 SetDlgItemText(h, IDD_ASSOC, t);
             }
-            return TRUE;
-        case IDD_EXT:
-            if (HIWORD(lp) == EN_CHANGE)
-                show_assoc(h);
             return TRUE;
         case IDD_BROWSE:
             browse(h);

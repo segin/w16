@@ -1,0 +1,30 @@
+; CC3: the 16-bit COMMCTRL.DLL: TB_SAVERESTORE's restore from an INI file
+; (407, a separator, 420, a hidden one, 403, 401, and 9999, unknown), then
+; TB_ADDBITMAP, TB_ADDBUTTONS, TB_ADDSTRING
+; wfw:
+; put: build/dos/CCP.EXE=CCP.EXE
+; put: tests/scripts/winfile/obs/CCP.INI=WINDOWS/CCP.INI
+; get: CCP.LOG
+; get: WINDOWS/CCP.INI
+run C:\CCP.EXE
+wait 2500
+cmd 102
+wait 800
+snap C:\E1.BMP
+cmd 103
+cmd 116
+wait 800
+snap C:\E2.BMP
+cmd 103
+cmd 118
+wait 800
+snap C:\E3.BMP
+cmd 114
+wait 800
+snap C:\E4.BMP
+cmd 117
+wait 800
+snap C:\E5.BMP
+cmd 103
+close
+wait 1000

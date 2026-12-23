@@ -1,0 +1,46 @@
+; WW2: WfW 3.11's toolbar: Customize, the bars toggled, Tile Horizontally
+; and Vertically, the view commands' buttons
+; wfw:
+run WINFILE.EXE
+wait 5000
+cmd 512
+wait 1500
+snap C:\T1.BMP
+dump
+key 1B
+wait 500
+cmd 507
+wait 700
+snap C:\T2.BMP
+dump
+cmd 508
+wait 700
+snap C:\T3.BMP
+dump
+cmd 507
+wait 700
+snap C:\T4.BMP
+dump
+cmd 503
+wait 700
+snap C:\T5.BMP
+cmd 503
+cmd 508
+wait 500
+cmd 1106
+wait 700
+cmd 1103
+wait 700
+snap C:\T6.BMP
+dump
+cmd 1102
+wait 700
+snap C:\T7.BMP
+cmd 402
+wait 700
+snap C:\T8.BMP
+cmd 407
+wait 700
+snap C:\T9.BMP
+close
+wait 2000

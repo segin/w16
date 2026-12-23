@@ -1,0 +1,63 @@
+; CC1: the 16-bit COMMCTRL.DLL (tests/apps/ccp.c), Microsoft's or w16's:
+; the messages, what the window is sent, the screens
+; wfw:
+; put: build/dos/CCP.EXE=CCP.EXE
+; get: CCP.LOG
+; get: WINDOWS/CCP.INI
+run C:\CCP.EXE
+wait 2500
+snap C:\C1.BMP
+dump
+cmd 103
+cmd 107
+cmd 106
+wait 800
+snap C:\C2.BMP
+cmd 103
+cmd 104
+wait 800
+snap C:\C3.BMP
+cmd 105
+wait 800
+snap C:\C4.BMP
+cmd 110
+cmd 109
+wait 800
+snap C:\C5.BMP
+cmd 103
+cmd 111
+wait 800
+snap C:\C6.BMP
+cmd 108
+wait 800
+snap C:\C7.BMP
+cmd 107
+cmd 108
+wait 500
+cmd 112
+wait 800
+snap C:\C8.BMP
+cmd 103
+cmd 113
+cmd 101
+wait 500
+cmd 115
+wait 500
+snap C:\C9.BMP
+menu t
+wait 500
+snap C:\CA.BMP
+key 1B
+key 1B
+wait 300
+cmd 100
+wait 1500
+snap C:\CB.BMP
+dump
+key 1B
+wait 500
+cmd 102
+wait 500
+cmd 103
+close
+wait 1000

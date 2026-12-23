@@ -1,0 +1,10 @@
+; CC4: WfW's sharing policy as SCONFIG.DLL gives it (tests/apps/ccp.c)
+; wfw:
+; put: build/dos/CCP.EXE=CCP.EXE
+; get: CCP.LOG
+run C:\CCP.EXE
+wait 2000
+cmd 138
+wait 500
+close
+wait 800

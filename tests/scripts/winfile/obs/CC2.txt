@@ -1,0 +1,60 @@
+; CC2: the 16-bit COMMCTRL.DLL's toolbar with the mouse and Customize
+; Toolbar (tests/apps/ccp.c): what the window is sent, the screens, the INI
+; wfw:
+; put: build/dos/CCP.EXE=CCP.EXE
+; get: CCP.LOG
+; get: WINDOWS/CCP.INI
+run C:\CCP.EXE
+wait 2500
+cmd 101
+mclick 52 74
+wait 300
+mclick 106 74
+wait 300
+mclick 130 74
+wait 300
+mclick 154 74
+wait 300
+mdown 77 74
+wait 300
+snap C:\D1.BMP
+mmove 77 200
+wait 300
+snap C:\D2.BMP
+mup 77 200
+wait 300
+dblclick 400 74
+wait 1500
+snap C:\D3.BMP
+dump
+clickid cb
+wait 700
+snap C:\D4.BMP
+key 28
+wait 300
+key 28
+wait 300
+snap C:\D5.BMP
+clickid ce
+wait 700
+snap C:\D6.BMP
+clickid cc
+wait 700
+snap C:\D7.BMP
+clickid 1
+wait 700
+snap C:\D8.BMP
+clickid cd
+wait 700
+snap C:\D9.BMP
+clickid ca
+wait 700
+snap C:\DA.BMP
+dump
+clickid 2
+wait 700
+snap C:\DB.BMP
+cmd 103
+cmd 101
+close
+wait 1000

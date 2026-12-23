@@ -1,0 +1,86 @@
+; WN1: WfW 3.11's File Manager with a network: menus, bars, a network
+; drive, Share As and Stop Sharing, the shared directory, the dialogs that
+; have a Browse or Network button
+; secs: 200
+; cli: wadd \\W16HOST\DATA - F:
+wait 3000
+run C:\SMBCLI.EXE
+wait 6000
+run WINFILE.EXE
+wait 6000
+snap C:\N1.BMP
+dumpmenu
+dump
+menu d
+wait 700
+snap C:\N2.BMP
+key 1B
+key 1B
+menu o
+wait 700
+snap C:\N3.BMP
+key 1B
+key 1B
+cmd 205
+wait 3000
+snap C:\N4.BMP
+dump
+key 1B
+wait 500
+cmd 206
+wait 2000
+snap C:\N5.BMP
+dump
+key 1B
+wait 500
+cmd 254
+wait 1500
+snap C:\N6.BMP
+type PROBE1
+key 0D
+wait 3000
+snap C:\N7.BMP
+dump
+cmd 255
+wait 2000
+snap C:\N8.BMP
+dump
+key 1B
+wait 500
+cmd 106
+wait 1500
+snap C:\N9.BMP
+dump
+key 1B
+wait 500
+cmd 111
+wait 1500
+snap C:\NA.BMP
+dump
+key 1B
+wait 500
+cmd 110
+wait 1500
+snap C:\NB.BMP
+dump
+key 1B
+wait 500
+ckey c 46
+wait 2500
+snap C:\NC.BMP
+dump
+cmd 110
+wait 1500
+snap C:\ND.BMP
+dump
+key 1B
+wait 500
+cmd 512
+wait 2000
+snap C:\NE.BMP
+dump
+key 1B
+wait 500
+close
+wait 2000
+exitwin

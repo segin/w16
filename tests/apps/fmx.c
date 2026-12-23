@@ -429,6 +429,31 @@ DWORD FAR PASCAL __loadds FMExtensionProc(HWND hwnd, WORD msg, LONG lp)
         }
         return 0;
     }
+    /* Windows for Workgroups 3.11's (scenario WK05): with Buttons=1 two
+       toolbar buttons and a separator are given, a help text for any item */
+    if (msg == 105) {
+        static struct { WORD id, ids, style; } b[3] = { { 0, 0, 1 }, { 1, 0, 0 }, { 5, 0, 2 } };
+        struct { DWORD size; LPVOID b; WORD n, pics, id; HBITMAP bm; } FAR *t = (LPVOID)lp;
+        say("TOOLBARLOAD(%u) size=%lu", msg, t->size);
+        if (!GetPrivateProfileInt(mod, "Buttons", 0, ininame))
+            return 0;
+        t->b = b;
+        t->n = 3;
+        t->pics = 2;
+        t->id = 0;
+        t->bm = CreateBitmap(32, 15, 1, 1, NULL);
+        return 1;
+    }
+    if (msg == 106) {
+        struct { int id; HMENU m; char t[128]; } FAR *t = (LPVOID)lp;
+        say("HELPSTRING(%u) id=%d", msg, t->id);
+        wsprintf(t->t, "Help of the extension's item %d", t->id);
+        return 1;
+    }
+    if (msg == 107) {
+        say("HELPMENUITEM(%u) lp=%ld", msg, lp);
+        return 1;
+    }
     begin();
     putf("MSG %u (%04x) lp=%lx hwnd=", msg, msg, lp);
     put_wnd(hwnd);
