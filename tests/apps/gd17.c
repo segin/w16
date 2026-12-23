@@ -25,7 +25,12 @@
  *   M <dx>,<dy> h=<hash>  a window's client area copied onto itself, moved
  *                    by dx, dy, through a clip region of four rectangles
  *                    (two bands of two), then read back
- *   S gdi kept|lost  GDI's free resources after the rounds against before
+ *   ~H end ...       GDI's free resources and its heap's free bytes, before
+ *                    and after the rounds (not compared)
+ *   S gdi kept|lost  the heap's free bytes after the rounds against before:
+ *                    lost when 600 fewer (3.1 takes 354 in the first
+ *                    rounds, w16 280, then no more; GetFreeSystemResources
+ *                    counts whole kilobytes, so a few bytes can be 2%)
  *   ~T <ms>          the time the read-backs took (not compared)
  *   GD17 end         every round done
  * The first 16 rounds' 4-bit DIBs are also written to C:\GD17-NN.BMP.
@@ -36,6 +41,7 @@ extern WORD __cdecl init_regs[7];
 extern void __cdecl log_write(const char FAR *buf, WORD len);
 extern WORD __cdecl __far get_ahincr(void);
 extern BOOL FAR PASCAL InitApp(HINSTANCE);
+DWORD WINAPI GetHeapSpaces(HMODULE);    /* KERNEL.138: free low, total high */
 
 static void out(const char FAR *s)
 {
@@ -217,7 +223,7 @@ int __cdecl tmain(void)
     WNDCLASS wc;
     char b[80];
     int i;
-    WORD gdi0, gdi1;
+    WORD gdi0, gdi1, free0, free1;
     static const short sz[][2] = {
         { 500, 360 }, { 320, 200 }, { 600, 440 }, { 124, 78 }, { 498, 302 }, { 560, 420 },
         { 10, 10 }, { 256, 254 },
@@ -239,6 +245,7 @@ int __cdecl tmain(void)
     RegisterClass(&wc);
     pump(10);
     gdi0 = GetFreeSystemResources(GFSR_GDIRESOURCES);
+    free0 = LOWORD(GetHeapSpaces(GetModuleHandle("GDI")));
     for (i = 0; i < 48; i++) {
         /* each size at eight places, every x mod 8 among them: from the
            window's DC, then from the screen's */
@@ -302,7 +309,10 @@ int __cdecl tmain(void)
         pump(5);
     }
     gdi1 = GetFreeSystemResources(GFSR_GDIRESOURCES);
-    wsprintf(b, "S gdi %s\r\n~T %ld\r\n", (LPSTR)(gdi1 + 1 >= gdi0 ? "kept" : "lost"), tall);
+    free1 = LOWORD(GetHeapSpaces(GetModuleHandle("GDI")));
+    wsprintf(b, "~H end %u%% %u -> %u%% %u\r\n", gdi0, free0, gdi1, free1);
+    out(b);
+    wsprintf(b, "S gdi %s\r\n~T %ld\r\n", (LPSTR)(free1 + 600 >= free0 ? "kept" : "lost"), tall);
     out(b);
     out("GD17 end\r\n");
     return 0;

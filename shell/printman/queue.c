@@ -127,7 +127,7 @@ LONG job_new(HGLOBAL jcb, int port)
     b = (JCB FAR *)GlobalLock(jcb);
     if (!b)
         return 0;
-    j = (JOB *)LocalAlloc(LPTR, sizeof(JOB));
+    j = (JOB NEAR *)LocalAlloc(LPTR, sizeof(JOB));
     if (j) {
         j->jcb = jcb;
         lstrcpyn(j->title, b->title, sizeof j->title);
@@ -277,7 +277,7 @@ static BOOL fill(QUEUE *q, SPAGE FAR *g)
         if (at == q->pos) {
             WORD cb = g->part[q->part].cb;
             q->part++;
-            q->message = (char *)LocalAlloc(LPTR, cb + 1);
+            q->message = (char NEAR *)LocalAlloc(LPTR, cb + 1);
             if (q->message)
                 _lread(q->in, q->message, cb);
             else
@@ -325,7 +325,7 @@ BOOL queue_step(QUEUE *q)
         q->since = GetTickCount();
     }
     if (!q->started) {
-        q->buf = (BYTE *)LocalAlloc(LMEM_FIXED, BLOCK);
+        q->buf = (BYTE NEAR *)LocalAlloc(LMEM_FIXED, BLOCK);
         if (!q->buf)
             return FALSE;
         if (!port_open(q)) {

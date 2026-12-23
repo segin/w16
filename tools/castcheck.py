@@ -28,7 +28,7 @@ usage: castcheck.py FILE...    exit status 1 when anything is flagged
 import re
 import sys
 
-FAR_TYPEDEFS = r'(?:LP[A-Z]+|FARPROC|PWORD)'
+FAR_TYPEDEFS = r'(?:LP(?!ARAM\b)[A-Z]+|FARPROC|PWORD)'
 CAST = r'\(\s*((?:const\s+)?[A-Za-z_][\w\s]*?(?:\*\s*)+|' + FAR_TYPEDEFS + r')\s*\)'
 SRC = r'\s*\(?\s*(?:Local(?:Re)?Alloc|LocalHandle|lh_(?:re)?alloc|uh_(?:re)?alloc|uh_strdup(?:_in)?|x(?:re)?alloc\b|\(\s*(?:HLOCAL|HANDLE|UINT|WORD|XP)\s*\))'
 PAT = re.compile(CAST + SRC)

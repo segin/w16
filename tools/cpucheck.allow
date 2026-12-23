@@ -13,3 +13,8 @@ KRNL286.EXE  *  6633C0,660FB7D3,660F03C2,668BD0,66C1EA10,660F02C2,662500FFF000,6
 # after XMS 3.0 was found there; dosx.asm is "cpu 286" otherwise, so NASM
 # makes no 386 instruction outside those blocks (its source is checked)
 DOSX.EXE  *  O32  cpu 386 blocks behind [is386]
+# dosx/vcpi.inc, all of it (above EMM386): vcpi_find leaves at once without
+# [is386], everything else there is called only with [vcpi], which it sets.
+# (When DOSX's code before it moves, take the range from NASM's -l listing:
+# vcpi_find to the start of ring0.inc)
+DOSX.EXE  file:1133-1584  *  vcpi.inc: behind [is386], [vcpi]
