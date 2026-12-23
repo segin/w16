@@ -1,0 +1,43 @@
+sleep 2000
+net 5f30 0 0
+net 5f44 0 0100
+net 5f44 1 0100
+net 5f44 2 0100
+net 5f44 a 0100
+net 5f44 a 0010
+net 5f81 0 0100
+net 5f81 0 000a
+net 5f81 1 0100
+net 5f41 0 0100
+net 5f41 1 0100
+net 5f41 2 0100
+net 5f41 3 0100
+net 5f42 0 0100 WORKSTATION
+net 5f42 2 0100 WORKSTATION
+net 5f42 0 0100 NOSUCH
+net 1180 0 0010
+net 118b 0 0010
+net 118d 0 0010
+net 118a 0 0100
+net 1184 0 0100
+net 1184 1 0100
+net 1184 2 0100
+net 1184 3 0100
+net 1184 4 0100
+net 1184 5 0100
+net 1184 6 0100
+net 1184 7 0100
+net 1184 8 0100
+net 1184 9 0100
+net 1184 a 0100
+net 1184 b 0100
+net 1184 c 0100
+net 1184 d 0100
+net 1184 e 0100
+net 1184 f 0100
+net 5f34 0 0100
+net 5f4c 0 0100
+net 5f4c 1 0100
+net 5f53 0 0100
+net 5f88 0 0010
+net 5f3c 1 0100 \\W16HOST

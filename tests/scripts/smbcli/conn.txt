@@ -1,0 +1,53 @@
+# connections: names, shares, passwords, drives
+sleep 1500
+use X: \\NOSUCHPC\DATA
+use X: \\W16HOST\NOSUCH
+use X: \\W16HOST\DATA
+use Y: \\W16HOST\DATA
+use X: \\W16HOST\RO
+list
+dir Y:\HELLO.TXT 0
+open 1 X:\HELLO.TXT 0
+unuse X:
+close 1
+unuse X:
+dir Y:\HELLO.TXT 0
+unuse Y:
+use X: \\W16HOST\RO
+creat 1 X:\NEW.TXT 0
+del X:\HELLO.TXT
+md X:\D
+open 1 X:\HELLO.TXT 0
+read 1 5
+close 1
+unuse X:
+use X: \\W16HOST\PW
+use X: \\W16HOST\PW WRONG
+use X: \\W16HOST\PW SECRET
+dir X:\HELLO.TXT 0
+unuse X:
+use X: \\W16HOST\PW secret
+unuse X:
+dir \\W16HOST\PW\HELLO.TXT 0
+dir \\W16HOST\NOSUCH\HELLO.TXT 0
+dir \\NOSUCHPC\DATA\HELLO.TXT 0
+dir \\W16REFER\DATA\HELLO.TXT 0
+use X: \\W16HOST\IPC$
+use LPT1: \\W16HOST\DATA
+use LPT1: \\W16HOST\LPT
+list
+unuse LPT1:
+use X: \\W16HOST\LPT
+use X: \\W16HOST
+use X: W16HOST\DATA
+use X: \\W16HOST\DATA\SUB
+unuse X:
+use X: \\W16HOST2\DATA
+use Z: \\W16REFER\DATA
+use : \\W16HOST\DATA
+use X: \\W16HOST\DATA
+wget X:
+wget Y:
+wcan X: 0
+wcan X: 0
+list

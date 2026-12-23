@@ -1,0 +1,15 @@
+# a printer
+sleep 1500
+use LPT1: \\W16HOST\LPT
+open 1 LPT1 1
+write 1 100 5
+write 1 2000 7
+close 1
+creat 1 LPT1 0
+write 1 10 5
+close 1
+creat 1 \\W16HOST\LPT 0
+write 1 10 5
+close 1
+fill \\W16HOST\LPT 5000 1000 3
+unuse LPT1:

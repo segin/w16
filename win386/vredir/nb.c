@@ -1,0 +1,386 @@
+/**
+ * @file nb.c
+ * @brief VREDIR.386's transport, NetBIOS (ARCHITECTURE.md 12.29): the
+ * names, the calls to servers, messages sent and received.
+ *
+ * An NCB's POST may come at interrupt time: it only puts the NCB into a
+ * list, and a global event then does what is to be done, in the order they
+ * ended. A session always has a RECEIVE under way, so that whatever a
+ * server sends is taken in the order it came: replies, the bare data that
+ * answers a READ RAW, an oplock that is broken.
+ */
+#include "vr.h"
+
+vu32 lana_mask = 0;
+static vu32 pending = 0;                /* names being added */
+static struct xncb *first = 0, *last = 0;
+static vu32 scheduled = 0;
+
+/** @brief A LANA's names. */
+static struct lana {
+    vu8 num;                            /* the computer's name's; 0 not there */
+    vu8 r1, r2, r3;
+    struct xncb a, g;                   /* the computer's name, the workgroup's */
+} lanas[NLANA] = { 1 };
+
+/** @brief An NCB has ended (its POST: EBX the NCB). */
+void __cdecl nb_post(struct vregs *r)
+{
+    struct xncb *x = (struct xncb *)r->ebx;
+    struct vregs q;
+    if (x->ended)
+        return;
+    x->ended = 1;
+    x->next = 0;
+    if (last)
+        last->next = x;
+    else
+        first = x;
+    last = x;
+    if (scheduled)
+        return;
+    scheduled = 1;
+    zero(&q, sizeof q);
+    q.esi = p_nb_event;
+    vmm_call_global_event(&q);
+}
+
+/** @brief The global event: here the services may be used. */
+void __cdecl nb_event(struct vregs *r)
+{
+    struct xncb *x;
+    vu32 f;
+    (void)r;
+    scheduled = 0;
+    for (;;) {
+        f = cli_();
+        x = first;
+        if (x && !(first = x->next))
+            last = 0;
+        sti_(f);
+        if (!x)
+            return;
+        x->fn(x);
+    }
+}
+
+/** @brief Hands an NCB to the transport. One refused at once ends as if by
+ * its POST. */
+void submit(struct xncb *x)
+{
+    struct vregs r;
+    vu32 f;
+    x->ended = 0;
+    x->n.post = p_nb_post;
+    x->n.ret = x->n.done = 0xFF;
+    zero(&r, sizeof r);
+    r.ebx = (vu32)x;
+    vnetbios_submit(&r);
+    f = cli_();
+    if ((r.eax & 0xFF) && !x->ended) {
+        x->n.ret = (vu8)r.eax;
+        r.ebx = (vu32)x;
+        nb_post(&r);
+    }
+    sti_(f);
+}
+
+/** @brief NetBIOS's error as DOS's. */
+vu32 nrc_error(vu32 nrc)
+{
+    static const vu8 t[][2] = {
+        { 0x05, 0x36 }, { 0x06, 0x3A }, { 0x08, 0x37 }, { 0x09, 0x36 }, { 0x0A, 0x37 }, { 0x0D, 0x34 },
+        { 0x11, 0x45 }, { 0x12, 0x33 }, { 0x14, 0x35 }, { 0x16, 0x34 }, { 0x18, 0x37 }, { 0x19, 0x34 },
+        { 0x1A, 0x3C }, { 0x21, 0x36 }, { 0x22, 0x38 }
+    };
+    int i;
+    for (i = 0; i < sizeof t / sizeof t[0]; i++)
+        if (t[i][0] == nrc)
+            return t[i][1];
+    return E_NETERR;
+}
+
+/** @brief A NetBIOS name: 15 characters, blanks after them, its kind. */
+static void name16(char *d, const char *name, vu8 kind)
+{
+    int i;
+    for (i = 0; i < 15; i++)
+        d[i] = *name ? up(*name++) : ' ';
+    d[15] = (char)kind;
+}
+
+/* ---- names ---- */
+
+static void name_done(struct xncb *x)
+{
+    struct lana *l = (struct lana *)x->ctx;
+    dbg("VR name "); dbgx(x->n.lana); dbgx(x->n.cmd); dbgx(x->n.ret); dbg("\r\n");
+    if (x == &l->a && !x->n.ret)
+        l->num = x->n.num;
+    if (!--pending)
+        ifs_wakeup(&pending);
+}
+
+static void add_name(struct lana *l, struct xncb *x, int cmd, const char *name)
+{
+    zero(x, sizeof *x);
+    x->n.cmd = (vu8)cmd;
+    x->n.lana = (vu8)(l - lanas);
+    name16(x->n.name, name, 0);
+    x->fn = name_done;
+    x->ctx = l;
+    pending++;
+    submit(x);
+}
+
+/** @brief The LANAs, our names on them. @return 0: no transport */
+int nb_start(void)
+{
+    struct vregs r;
+    int i;
+    zero(&r, sizeof r);
+    vnetbios_enum(&r);
+    lana_mask = r.eax & 0xFF;
+    zero(lanas, sizeof lanas);
+    for (i = 0; i < NLANA; i++)
+        if (lana_mask >> i & 1) {
+            add_name(&lanas[i], &lanas[i].a, 0xB0, set.computer);
+            add_name(&lanas[i], &lanas[i].g, 0xB6, set.workgroup);
+        }
+    dbg("VR lanas "); dbgx(lana_mask); dbg("\r\n");
+    return lana_mask != 0;
+}
+
+/** @brief The transports for INT 21h AX=5F81h: LANA, error, 80h, our
+ * name's number there. @return how many */
+vu32 nb_list(vu8 *rec)
+{
+    vu32 i, n = 0;
+    for (i = 0; i < NLANA; i++)
+        if (lana_mask >> i & 1) {
+            w16(rec, i);
+            w16(rec + 2, 0);
+            rec[4] = 0x80;
+            rec[5] = lanas[i].num;
+            rec += 6;
+            n++;
+        }
+    return n;
+}
+
+/* ---- sessions ---- */
+
+static void received(struct xncb *x);
+
+static void receive(struct vc *vc)
+{
+    struct req *q = vc->rawq;
+    struct xncb *x = &vc->rxn;
+    zero(&x->n, sizeof x->n);
+    x->fn = received;
+    x->ctx = vc;
+    x->n.cmd = 0x95;
+    x->n.lana = vc->lana;
+    x->n.lsn = vc->lsn;
+    x->n.num = lanas[vc->lana].num;
+    x->n.buf = (vu32)vc->rx;
+    x->n.len = RXSIZE;
+    if (q && q->rawgot && q->rawgot < q->rawmax) {      /* the rest of a raw reply */
+        x->n.buf = (vu32)(q->raw + q->rawgot);
+        x->n.len = (vu16)(q->rawmax - q->rawgot);
+    }
+    vc->rxbusy = 1;
+    submit(x);
+}
+
+/** @brief A message has come, or a part (error 6), or the session is over. */
+static void received(struct xncb *x)
+{
+    struct vc *vc = (struct vc *)x->ctx;
+    vu32 ret = x->n.ret, n = x->n.len;
+    vc->rxbusy = 0;
+    if (vc->state == VC_UP && x->n.lsn == vc->lsn && (!ret || ret == 6)) {
+        vc_message(vc, (vu8 *)x->n.buf, n, ret == 6);
+        if (vc->state == VC_UP) {
+            receive(vc);
+            return;
+        }
+    } else if (vc->state == VC_UP)
+        nb_drop(vc, nrc_error(ret));
+    ifs_wakeup(vc);
+}
+
+static void hung_up(struct xncb *x)
+{
+    struct vc *vc = (struct vc *)x->ctx;
+    vc->hangbusy = 0;
+    ifs_wakeup(vc);
+}
+static void forget_ncb(struct xncb *x) { mfree(x); }
+
+static void hangup(struct xncb *x, vu32 lana, vu32 lsn)
+{
+    zero(&x->n, sizeof x->n);
+    x->n.cmd = 0x92;
+    x->n.lana = (vu8)lana;
+    x->n.lsn = (vu8)lsn;
+    submit(x);
+}
+
+/** @brief The session ends; the requests on it with the error err. */
+void nb_drop(struct vc *vc, vu32 err)
+{
+    if (vc->state != VC_UP)
+        return;
+    dbg("VR drop "); dbg(vc->server); dbgx(err); dbg("\r\n");
+    vc->state = VC_NONE;
+    vc->gen++;
+    vc->dialect = DIA_NONE;
+    vc->uid[0] = vc->uid[1] = 0xFFFF;
+    vc->hangbusy = 1;
+    vc->hang.fn = hung_up;
+    vc->hang.ctx = vc;
+    hangup(&vc->hang, vc->lana, vc->lsn);
+    vc_requests_end(vc, err);
+}
+
+void nb_settle(struct vc *vc)
+{
+    vu32 f = cli_();
+    while (vc->rxbusy || vc->hangbusy)
+        ifs_block(vc);
+    sti_(f);
+}
+
+/** @brief A CALL has ended: the first that got through is the session. */
+static void called(struct xncb *x)
+{
+    struct vc *vc = (struct vc *)x->ctx;
+    vu32 e;
+    vc->calls--;
+    dbg("VR called "); dbgx(x->n.lana); dbgx(x->n.ret); dbg("\r\n");
+    if (!x->n.ret) {
+        if (vc->state == VC_CALLING) {
+            vc->state = VC_UP;
+            vc->lana = x->n.lana;
+            vc->lsn = x->n.lsn;
+            vc->dialect = DIA_NONE;
+            receive(vc);
+        } else {
+            x->fn = forget_ncb;
+            hangup(x, x->n.lana, x->n.lsn);
+            ifs_wakeup(vc);
+            return;
+        }
+    } else {
+        e = nrc_error(x->n.ret);
+        if (!vc->callerr || vc->callerr == E_NOSERVER)
+            vc->callerr = e;
+    }
+    mfree(x);
+    ifs_wakeup(vc);
+}
+
+/** @brief Calls vc's server on all LANAs. The caller has vc->busy. */
+vu32 nb_call(struct vc *vc)
+{
+    vu32 i, f;
+    f = cli_();
+    while (pending)
+        ifs_block(&pending);
+    sti_(f);
+    nb_settle(vc);
+    if (!vc->rx && !(vc->rx = alloc(RXSIZE)))
+        return E_NOMEM;
+    vc->state = VC_CALLING;
+    vc->callerr = 0;
+    for (i = 0; i < NLANA; i++) {
+        struct xncb *x;
+        if (!lanas[i].num || !(x = alloc(sizeof *x)))
+            continue;
+        x->fn = called;
+        x->ctx = vc;
+        x->n.cmd = 0x90;
+        x->n.lana = (vu8)i;
+        x->n.num = lanas[i].num;
+        name16(x->n.call, vc->server, 0x20);
+        name16(x->n.name, set.computer, 0);
+        vc->calls++;
+        submit(x);
+    }
+    f = cli_();
+    while (vc->state == VC_CALLING && vc->calls)
+        ifs_block(vc);
+    sti_(f);
+    if (vc->state == VC_UP)
+        return 0;
+    vc->state = VC_NONE;
+    return vc->callerr ? vc->callerr : E_NOSERVER;
+}
+
+/** @brief A request's message has gone, or cannot. */
+static void sent(struct xncb *x)
+{
+    struct req *q = (struct req *)x->ctx;
+    q->sent = 1;
+    if (x->n.ret) {
+        if (q->vc->gen == q->gen)
+            nb_drop(q->vc, nrc_error(x->n.ret));
+        q->replied = 1;
+        if (!q->err)
+            q->err = nrc_error(x->n.ret);
+    }
+    if (q->forget) {
+        rq_free(q);
+        return;
+    }
+    if (q->noreply)
+        q->replied = 1;
+    ifs_wakeup(q);
+}
+
+/** @brief Sends n bytes at buf on q's session. */
+void nb_send(struct req *q, vu8 *buf, vu32 n)
+{
+    struct vc *vc = q->vc;
+    zero(&q->n.n, sizeof q->n.n);
+    q->n.fn = sent;
+    q->n.ctx = q;
+    q->sent = 0;
+    q->gen = vc->gen;
+    if (vc->state != VC_UP) {
+        q->sent = q->replied = 1;
+        q->err = E_DEVGONE;
+        if (q->forget)
+            rq_free(q);
+        return;
+    }
+    q->n.n.cmd = 0x94;
+    q->n.n.lana = vc->lana;
+    q->n.n.lsn = vc->lsn;
+    q->n.n.num = lanas[vc->lana].num;
+    q->n.n.buf = (vu32)buf;
+    q->n.n.len = (vu16)n;
+    submit(&q->n);
+}
+
+/** @brief Windows ends: the sessions, then the names. */
+void nb_stop(void)
+{
+    struct vc *vc;
+    vu32 i, t = ticks(), left;
+    for (vc = vcs; vc; vc = vc->next)
+        nb_drop(vc, E_DEVGONE);
+    for (i = 0; i < NLANA; i++)
+        if (lanas[i].num) {
+            add_name(&lanas[i], &lanas[i].a, 0xB1, set.computer);
+            add_name(&lanas[i], &lanas[i].g, 0xB1, set.workgroup);
+        }
+    do {                                /* (what is under way has its NCB in our memory) */
+        ifs_yield();
+        left = pending;
+        for (vc = vcs; vc; vc = vc->next)
+            left += vc->rxbusy + vc->hangbusy + vc->calls;
+    } while (left && ticks() - t < 3000);
+    dbg("VR stopped "); dbgx(left); dbg("\r\n");
+}

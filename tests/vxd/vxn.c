@@ -27,6 +27,13 @@
  * Simulate_Far_Jmp. VXNApi (32h): the device whose protected-mode API is
  * logged. VXNFrom, VXNTo: of VNETSUP and IFSMGR only
  * services VXNFrom to VXNTo.
+ *
+ * VXNFor=481: the redirector (VREDIR) takes SERVER's place: the services it
+ * calls (VCACHE's and SERVER's too) and the procedures it registers with
+ * IFSMGR, whose calls are "FS" services F0000000h on: 0 its mount
+ * procedure, 1 its mailslot procedure, 100h on the volume and 200h on the
+ * file procedures it hands out, with the request block they get as data
+ * (tests/smb/clirun.sh, CLIRUN_PROBE=1).
  */
 #include "w16vxd.h"
 
@@ -70,6 +77,7 @@ extern vu32 vxn_pm_prev, vxn_v86_prev;
 #define R_ESI 8
 #define R_EDI 16
 #define R_OUT 32
+#define R_STK 64                        /* the first argument on the stack */
 static const struct { vu32 id, regs, bytes; } ptrs[] = {
     { 0x00010093, R_ESI, 0x60 },        /* System_Control: Create_VM's block */
     { 0x00140002, R_EBX, 0x40 },        /* an NCB */
@@ -79,6 +87,14 @@ static const struct { vu32 id, regs, bytes; } ptrs[] = {
     { 0x04810001, R_OUT, 0x40 },        /* the server's announcement */
     { 0x0484000A, R_ESI, 0x60 },        /* a DOS call's registers and paths */
     { 0x04840011, R_ESI, 0x40 },
+    { 0x04840015, R_STK, 0x20 },        /* an event */
+    { 0x04840016, R_STK, 0x20 },
+    { 0x04840017, R_STK, 0x20 },
+    { 0x04840019, R_STK, 0x20 },        /* a mailslot's name */
+    { 0x0484001B, R_STK, 0x20 },
+    { 0x0484001D, R_STK, 0x20 },        /* a name */
+    { 0x0484000B, R_STK, 0xA0 },
+    { 0x04840026, R_STK, 0xA0 },
     { 0x04870001, R_ESI | R_EDI, 0x40 } /* an IPX control block */
 };
 
@@ -87,8 +103,10 @@ static const struct { vu32 id, regs, bytes; } ptrs[] = {
 static struct { vu32 id, regs, bytes; } svc[NSVC] = { 1 };
 /** @brief a call that has not returned: where it returns to, its number
  * and service, the registers it was made with, sums of what they point at */
-static struct { vu32 ret, no, svc, reg[5], sum[5]; } call[NRET] = { 1 };
+static struct { vu32 ret, no, svc, reg[5], sum[5], block, bsum, arg2; } call[NRET] = { 1 };
 static vu32 nsvc = 0, calls = 0, limit = 0x40;
+static vu32 who = SERVER_ID;            /* VXNFor */
+static vu32 data_at = SERVER_DATA;      /* where data starts in its resident object */
 static vu32 srv_lo = 0, srv_hi = 0, init_lo = 0, init_hi = 0;
 static vu32 config = 0;                 /* VNETSUP's settings, once asked for */
 
@@ -140,7 +158,7 @@ static vu32 data_only(vu32 lin, vu32 n)
     vu32 sp = (vu32)&n;
     if (lin < 0x110000) return 0;       /* DOS's and the BIOS's code */
     if (lin < IMAGES || lin >= IMAGES_END) return n;
-    if (lin >= srv_lo + SERVER_DATA && lin < srv_hi) return srv_hi - lin < n ? srv_hi - lin : n;
+    if (lin >= srv_lo + data_at && lin < srv_hi) return srv_hi - lin < n ? srv_hi - lin : n;
     if (lin >= sp && lin < sp + 0x800) return sp + 0x800 - lin < n ? sp + 0x800 - lin : n;
     if (lin == config) return n < CONFIG_LEN ? n : CONFIG_LEN;
     return 0;
@@ -200,13 +218,91 @@ static int counted(vu32 i, vu32 a)
 
 static const char *const rname[5] = { "ebx", "ecx", "edx", "esi", "edi" };
 
+/* VREDIR: where its services 0 and 5 are in its objects, their sizes and
+ * where data starts in the resident one */
+#define VREDIR_ID 0x481
+#define VREDIR_SVC0 0xE9B0
+#define VREDIR_LEN 0xF8B5
+#define VREDIR_DATA 0xF828
+#define VREDIR_ICODE_SVC5 0x9DC
+#define VREDIR_ICODE_LEN 0x1471
+
+/** @brief A procedure to log like a service.
+ * @param proc its address @param id the number it is logged under
+ * @param bytes how much of the request block (its first argument) to log
+ * @return the address to use in its place */
+static vu32 wrap(vu32 proc, vu32 id, vu32 bytes)
+{
+    vu32 i;
+    if (!proc) return 0;
+    for (i = 0; i < nsvc; i++)
+        if (vxn_stub[i] == proc) return proc;
+        else if (vxn_prev[i] == proc && svc[i].id == id) return vxn_stub[i];
+    if (nsvc >= NSVC) return proc;
+    svc[nsvc].id = id;
+    svc[nsvc].regs = 0;
+    svc[nsvc].bytes = bytes;
+    vxn_prev[nsvc] = proc;
+    return vxn_stub[nsvc++];
+}
+
+/** @brief The name a file system's request is about, at 0Ch in its block:
+ * IFSMGR's own data, wherever it is. */
+static void name(vu32 no, const char *when, vu32 block)
+{
+    vu8 *p;
+    vu32 n = 0;
+    if (readable(block, 0x30) != 0x30) return;
+    p = *(vu8 **)(block + 0x0C);
+    if ((vu32)p < 0x110000) return;
+    while (n < 80 && readable((vu32)p + n, 1) && p[n] >= ' ' && p[n] < 127) n++;
+    if (n) mem_(no, when, "name", (vu32)p, n);
+}
+
+/** @brief The tables a request's procedures are in, once it is done:
+ * their procedures logged from now on too. */
+static void tables(vu32 id, vu32 block)
+{
+    vu32 *b = (vu32 *)block, *t, i;
+    if (readable(block, 0x30) != 0x30) return;
+    if (id == 0xF0000000) {             /* mounted: 10h, the volume's */
+        t = (vu32 *)b[4];
+        if (readable((vu32)t, 0x40) != 0x40 || t[0] != 0x0D010314) return;
+        mem_(0, "tbl", "vol", (vu32)t, 0x38);
+        for (i = 0; i < 13; i++) t[1 + i] = wrap(t[1 + i], 0xF0000100 + i, 0xA0);
+    }
+    if (id == 0xF0000105) {             /* opened: 10h, reading, writing, the rest */
+        t = (vu32 *)b[4];
+        if ((vu32)t < 0x80200000 || readable((vu32)t, 12) != 12) return;
+        mem_(0, "tbl", "file", (vu32)t, 12);
+        if ((t[0] >> 24) != 0x80 || (t[1] >> 24) != 0x80) return;
+        t[0] = wrap(t[0], 0xF0000200, 0xA0);
+        t[1] = wrap(t[1], 0xF0000201, 0xA0);
+        t = (vu32 *)t[2];
+        if ((vu32)t < 0x80200000 || readable((vu32)t, 0x20) != 0x20) return;
+        mem_(0, "tbl", "misc", (vu32)t, 0x20);
+        for (i = 0; i < 7; i++)
+            if ((t[1 + i] >> 24) == 0x80) t[1 + i] = wrap(t[1 + i], 0xF0000210 + i, 0xA0);
+    }
+}
+
+/** @brief What VREDIR hands to IFSMGR: its mount and mailslot procedures. */
+static void registered(vu32 id, vu32 *arg)
+{
+    if (id == 0x04840002) arg[0] = wrap(arg[0], 0xF0000000, 0xA0);
+    if (id == 0x04840003) arg[0] = wrap(arg[0], 0xF0000001, 0xA0);
+    if ((id == 0x04840015 || id == 0x04840016) && readable(arg[0], 0x18) == 0x18)   /* an event's */
+        ((vu32 *)arg[0])[3] = wrap(((vu32 *)arg[0])[3], 0xF1000000 | (arg[0] & 0xFFFFFF), 0xA0);
+    if (id == 0x04840019) arg[1] = wrap(arg[1], 0xF2000000, 0x40);
+}
+
 /** @brief A hooked service is called (vxnddb.asm): logged, and its return
  * sent to a ret_stub when one is free.
  * @param r the registers; arg the service's index, the return address after it */
 void __cdecl vxn_called(struct vregs *r)
 {
     vu32 *ret = &r->arg + 1, i = r->arg, k, j, no;
-    if ((svc[i].id >> 16) != SERVER_ID && (svc[i].id >> 16) != 0x0480 && !from_server(*ret)) return;
+    if ((svc[i].id >> 16) != who && (svc[i].id >> 16) != 0x0480 && !(svc[i].id >> 28) && svc[i].id != 0x04840026 && !from_server(*ret)) return;
     if (!counted(i, *ret)) return;
     no = ++calls;
     puts_("VXN call "); hex(no, 6);
@@ -218,8 +314,19 @@ void __cdecl vxn_called(struct vregs *r)
     puts_(" stk");
     for (k = 1; k <= 6; k++) { putc_(' '); hex(ret[k], 8); }
     eol();
+    if (who == VREDIR_ID) registered(svc[i].id, ret + 1);
     for (k = 0; k < NRET && call[k].ret; k++) ;
     if (k < NRET) {
+        call[k].block = 0;
+        if (svc[i].id >> 28 || svc[i].regs & R_STK) {   /* (a block of the file system's) */
+            call[k].block = ret[1];
+            mem(no, "in", "block", ret[1], svc[i].bytes);
+            call[k].bsum = sum(ret[1], svc[i].bytes);
+            if (svc[i].id >> 28 == 0xF && (svc[i].id >> 24) == 0xF0 || svc[i].id == 0x04840026) name(no, "in", ret[1]);
+            if (svc[i].id == 0xF0000107) mem(no, "in", "data", *(vu32 *)(ret[1] + 0x14), 0x40);
+            if (svc[i].id == 0x04840026 || svc[i].id == 0xF2000000) mem_(no, "in", "arg2", ret[2], 0x50);
+            call[k].arg2 = ret[2];
+        }
         call[k].reg[0] = r->ebx; call[k].reg[1] = r->ecx; call[k].reg[2] = r->edx;
         call[k].reg[3] = r->esi; call[k].reg[4] = r->edi;
         call[k].no = no; call[k].svc = i;
@@ -249,6 +356,12 @@ vu32 __cdecl vxn_returned(struct vregs *r)
         if ((follow & 1 << j) && sum(call[k].reg[j], n) != call[k].sum[j])
             mem(call[k].no, "chg", rname[j], call[k].reg[j], n);
     }
+    if (call[k].block && sum(call[k].block, n) != call[k].bsum)
+        mem(call[k].no, "chg", "block", call[k].block, n);
+    if (svc[call[k].svc].id >> 28 == 0xF) tables(svc[call[k].svc].id, call[k].block);
+    if (svc[call[k].svc].id == 0xF0000107) mem(call[k].no, "out", "data", *(vu32 *)(call[k].block + 0x14), 0x40);
+    if (svc[call[k].svc].id == 0xF0000108) name(call[k].no, "out", call[k].block);
+    if (svc[call[k].svc].id == 0x04840026) mem_(call[k].no, "out", "arg2", call[k].arg2, 0x50);
     ret = call[k].ret;
     call[k].ret = 0;
     return ret;
@@ -333,10 +446,13 @@ static void start(void)
         eol();
         if (d->device_id == SERVER_ID) srv = d;
     }
-    if (!srv) { puts_("VXN no SERVER\r\n"); return; }
-    srv_lo = srv->control - SERVER_CTL;
-    srv_hi = srv_lo + SERVER_LEN;
-    if (srv->svc_count > 1) {
+    who = profile("VXNFor", SERVER_ID);
+    if (!srv && who == SERVER_ID) { puts_("VXN no SERVER\r\n"); return; }
+    if (srv) {
+        srv_lo = srv->control - SERVER_CTL;
+        srv_hi = srv_lo + SERVER_LEN;
+    }
+    if (srv && srv->svc_count > 1) {
         init_lo = ((vu32 *)srv->svc_table)[1] - SERVER_ICODE_SVC1;
         init_hi = init_lo + SERVER_ICODE_LEN;
     }
@@ -352,11 +468,24 @@ static void start(void)
     }
     /* IFSMGR, VNETSUP and the rest come before VXN in the list, which goes
      * one way only: their numbers of services from the hooks that fail */
-    for (k = 0; k < 6; k++) {
-        static const vu32 dev[6] = { 0x0480, 0x0484, 0x0481, 0x0487, 0x0014, SERVER_ID };
-        static const vu32 cnt[6] = { 6, 0x40, 9, 0x10, 4, 5 };
+    for (k = 0; k < 7; k++) {
+        static const vu32 dev[7] = { 0x0480, 0x0484, 0x0481, 0x0487, 0x0014, SERVER_ID, 0x048B };
+        static const vu32 cnt[7] = { 6, 0x40, 9, 0x10, 4, 5, 0x18 };
+        if (k == 6 && who != VREDIR_ID) break;
         if (!(what & 2 << k)) continue;
         for (i = 0; i < cnt[k]; i++) if (k > 1 || (i >= from && i <= to)) hook(dev[k] << 16 | i);
+    }
+    if (who == VREDIR_ID) {
+        srv_lo = srv_hi = init_lo = init_hi = 0;
+        for (i = 0; i < nsvc; i++) {
+            if (svc[i].id == 0x04810000) srv_lo = vxn_prev[i] - VREDIR_SVC0;
+            if (svc[i].id == 0x04810005) init_lo = vxn_prev[i] - VREDIR_ICODE_SVC5;
+        }
+        srv_hi = srv_lo + VREDIR_LEN;
+        init_hi = init_lo + VREDIR_ICODE_LEN;
+        data_at = VREDIR_DATA;
+        what &= ~0x80;
+        field("VXN image", srv_lo, 8); field("init", init_lo, 8); eol();
     }
     puts_("VXN hooked "); hex(nsvc, 4); eol();
     if (!(what & 0x80)) return;
@@ -378,6 +507,7 @@ void __cdecl vxn_control(struct vregs *r)
     else if (m == DEVICE_INIT || m == INIT_COMPLETE || m == SYS_VM_INIT || m == SYSTEM_EXIT
              || m == SYS_VM_TERMINATE || m == END_PM_APP) {
         puts_("VXN control "); hex(m, 2); eol();
+        if (m == SYS_VM_INIT && who == VREDIR_ID) hook(0x04840026);     /* (after VREDIR's own hook) */
     }
     r->eflags &= ~VF_CF;
 }

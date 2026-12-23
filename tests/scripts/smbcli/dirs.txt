@@ -1,0 +1,53 @@
+# directories and searches
+sleep 1500
+use X: \\W16HOST\DATA
+md X:\D1
+md X:\D1
+md X:\D1\D2
+md X:\NO\D2
+rd X:\D1
+rd X:\D1\D2
+rd X:\D1
+rd X:\D1
+rd X:\HELLO.TXT
+cd X:\SUB\DEEP
+pwd X:
+cd X:\NODIR
+cd X:\HELLO.TXT
+pwd X:
+attr X:\SUB
+chattr X:\SUB 10
+chattr X:\SUB 12
+attr X:\SUB
+chattr X:\SUB 0
+attr X:\
+cd X:\
+count X:\MANY\*.* 16
+count X:\MANY\FILE00?.DAT 0
+count X:\MANY\FILE07*.* 0
+count X:\MANY\*.TXT 0
+dir X:\MANY\FILE01?.DAT 0
+dir X:\MANY\FILE042.DAT 0
+dir X:\MANY 10
+dir X:\*.* 0
+dir X:\*.* 8
+dir X:\*.TXT 2
+dir X:\NODIR\*.* 0
+dir X:\HELLO.TXT\*.* 0
+dir X:\SUB\DEEP\*.* 16
+dir X:\SUB\DEEP\*.* 0
+creat 1 X:\MANY\MORE.TXT 0
+close 1
+del X:\MANY\FILE06?.DAT
+count X:\MANY\*.* 0
+ren X:\MANY\FILE00?.DAT X:\MANY\NAME00?.OLD
+count X:\MANY\NAME*.* 0
+count X:\MANY\*.* 0
+space X
+dpath X:\SUB\..\HELLO.TXT
+dpath \\W16HOST\DATA\SUB\..\HELLO.TXT
+dir \\W16HOST\DATA\*.TXT 0
+attr \\W16HOST\DATA\HELLO.TXT
+md \\W16HOST\DATA\UNC
+rd \\W16HOST\DATA\UNC
+unuse X:

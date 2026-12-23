@@ -1,0 +1,426 @@
+/**
+ * @file smbcli.c
+ * @brief SMBCLI.EXE, a test program: DOS and Windows calls on network
+ * drives and UNC names, by a script, their results logged, to compare
+ * redirectors (Microsoft's VREDIR.386 and w16's; tests/smb/clirun.sh).
+ *
+ * Reads C:\SMBCLI.TXT (tests/scripts/smbcli), one call a line, numbers in
+ * hexadecimal, H a digit that names an open file; writes C:\SMBCLI.LOG,
+ * each line with the result: ok or DOS's extended error (code/class), and
+ * what came back. At the end Windows ends (unless "stay" was read).
+ *
+ *   use X: \\SRV\SHARE [PW]   INT 21h 5F03h     unuse X:            5F04h
+ *   list                      5F02h, all        dpath PATH          60h
+ *   wadd PATH PW X:, wcan X: FORCE, wget X:     WNet*Connection
+ *   creat H PATH ATTR, new H PATH ATTR, open H PATH MODE, ext H PATH MODE ACTION ATTR
+ *   read H N, write H N SEED, cut H, seek H HOW OFF, close H, commit H
+ *   lock H OFF N, unlock H OFF N, ftime H, sftime H DATE TIME, ioctl H, ioctld X
+ *   attr PATH, chattr PATH A, del PATH, ren A B, md, rd, cd PATH, pwd X
+ *   dir PATTERN ATTR, count PATTERN ATTR, space X
+ *   fill PATH TOTAL CHUNK SEED, sum PATH CHUNK  (a whole file; sum: size and sum)
+ *   net AX BX CX [S1 [S2]]    INT 21h (2Fh for 11xx) in real mode: DS:SI = S1, ES:DI = DS:DX = a buffer
+ *                             (S2 copied to it) of CX bytes, shown; <x>: a far address into it
+ *   enum LEVEL TYPE           5F4Ch, NetServerEnum
+ *   sleep MS, say TEXT, time, stay
+ */
+#include <windows.h>
+
+static unsigned r_ax, r_bx, r_cx, r_dx, r_si, r_di, r_ds, r_es, r_fl;
+#define FP_SEG(p) HIWORD((DWORD)(p))
+extern UINT WINAPI WNetGetError(UINT FAR *);
+static HFILE lf;
+static char line[512], word_[8][160], *big;
+static char FAR *buf;
+static unsigned bufseg;
+static char script[20000];
+static int nw, h[16] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 }, stay;
+
+/** @brief INT 21h with the registers r_*. */
+static void int21(void);
+#pragma aux int21 = \
+    "push ds" "push es" "push bp" \
+    "mov ax, r_ax" "mov bx, r_bx" "mov cx, r_cx" "mov dx, r_dx" \
+    "mov si, r_si" "mov di, r_di" "mov es, r_es" "mov ds, r_ds" \
+    "int 21h" \
+    "mov ss:r_ax, ax" "mov ss:r_bx, bx" "mov ss:r_cx, cx" "mov ss:r_dx, dx" \
+    "mov ss:r_si, si" "mov ss:r_di, di" "mov ss:r_es, es" "mov ss:r_ds, ds" \
+    "pushf" "pop ax" "mov ss:r_fl, ax" \
+    "pop bp" "pop es" "pop ds" \
+    modify [ax bx cx dx si di];
+
+/** @brief DPMI 0300h: a real-mode interrupt. */
+static void real_int(unsigned n, void *regs);
+#pragma aux real_int = "push es" "push ds" "pop es" "xor cx, cx" "mov ax, 0300h" "int 31h" "pop es" \
+    parm [bx] [di] modify [ax cx dx];
+
+static void out(const char *s) { _lwrite(lf, s, lstrlen(s)); }
+static void outf(const char *f, unsigned long a, unsigned long b, unsigned long c)
+{
+    char t[120];
+    wsprintf(t, f, a, b, c);
+    out(t);
+}
+
+/** @brief A hexadecimal word of the line. */
+static unsigned long num(int i)
+{
+    unsigned long v = 0;
+    char *p = word_[i];
+    if (i >= nw)
+        return 0;
+    for (; *p; p++)
+        v = v * 16 + (*p <= '9' ? *p - '0' : (*p | 0x20) - 'a' + 10);
+    return v;
+}
+
+static void regs0(unsigned ax)
+{
+    r_ax = ax;
+    r_bx = r_cx = r_dx = r_si = r_di = 0;
+    r_ds = r_es = FP_SEG((char FAR *)line);
+}
+
+/** @brief The call in r_*; logs an error, DOS's extended one. @return 0 or 1 */
+static int dos(void)
+{
+    unsigned ax;
+    int21();
+    if (!(r_fl & 1))
+        return 0;
+    ax = r_ax;
+    regs0(0x5900);
+    int21();
+    outf("error %lu/%lu/%lu", r_ax, r_bx >> 8, r_bx & 0xFF);
+    if (ax != r_ax)
+        outf(" (ax %lu)", ax, 0, 0);
+    return 1;
+}
+
+/** @brief A call with DS:DX = a name. */
+static int named(unsigned ax, int i)
+{
+    regs0(ax);
+    r_dx = (unsigned)word_[i];
+    return dos();
+}
+static void ok(void) { out("ok"); }
+
+static void pattern(char FAR *p, unsigned n, unsigned long off, unsigned seed)
+{
+    while (n--) {
+        *p++ = (char)((unsigned)off * 7 + (unsigned)(off >> 8) + seed);
+        off++;
+    }
+}
+static void show(char FAR *p, unsigned n)
+{
+    unsigned i, s = 0;
+    for (i = 0; i < n; i++)
+        s += (BYTE)p[i];
+    outf(" %lx bytes, sum %04lx", n, s, 0);
+    if (n) out(" ");
+    for (i = 0; i < n && i < 16; i++)
+        outf("%02lx", (BYTE)p[i], 0, 0);
+}
+
+/** @brief FindFirst, FindNext to the end. */
+static void dir(int list)
+{
+    static char dta[44];
+    unsigned n = 0;
+    unsigned long sum = 0;
+    char *p;
+    regs0(0x1A00);
+    r_dx = (unsigned)dta;
+    int21();
+    regs0(0x4E00);
+    r_dx = (unsigned)word_[1];
+    r_cx = (unsigned)num(2);
+    for (;;) {
+        int21();
+        if (r_fl & 1)
+            break;
+        n++;
+        for (p = dta + 21; p < dta + 30; p++)
+            sum = sum * 3 + (BYTE)*p;
+        for (p = dta + 30; *p; p++)
+            sum = sum * 3 + (BYTE)*p;
+        if (list) {
+            out("\r\n    ");
+            out(dta + 30);
+            outf(" %02lx %08lx %lx", (BYTE)dta[21], *(unsigned long *)(dta + 22), *(unsigned long *)(dta + 26));
+        }
+        regs0(0x4F00);
+    }
+    if (list) out("\r\n   ");
+    regs0(0x5900);
+    int21();
+    outf(" %lu found, sum %08lx, then error %lu", n, sum, r_ax);
+}
+
+/** @brief Carries out one line. */
+static void step(void)
+{
+    char *c = word_[0];
+    int f = nw > 1 ? word_[1][0] - '0' & 15 : 0;
+    unsigned long v;
+    unsigned n, i;
+#define IS(s) (!lstrcmp(c, s))
+    if (IS("use")) {
+        regs0(0x5F03);
+        r_bx = word_[1][1] == ':' ? 4 : 3;
+        r_si = (unsigned)word_[1];
+        lstrcpy(big, word_[2]);
+        lstrcpy(big + lstrlen(big) + 1, nw > 3 ? word_[3] : "");
+        r_di = (unsigned)big;
+        if (!dos()) ok();
+    } else if (IS("unuse")) {
+        regs0(0x5F04);
+        r_si = (unsigned)word_[1];
+        if (!dos()) ok();
+    } else if (IS("list")) {
+        for (i = 0; i < 40; i++) {
+            regs0(0x5F02);
+            r_bx = i;
+            r_si = (unsigned)word_[2];
+            r_di = (unsigned)big;
+            if (dos()) break;
+            outf("bx %04lx cx %04lx ", r_bx, r_cx, 0);
+            out(word_[2]); out(" = "); out(big); out("; ");
+        }
+    } else if (IS("dpath")) {
+        regs0(0x6000);
+        r_si = (unsigned)word_[1];
+        r_di = (unsigned)big;
+        if (!dos()) out(big);
+    } else if (IS("wadd")) {
+        n = WNetAddConnection(word_[1], word_[2][0] == '-' ? NULL : (LPSTR)word_[2], word_[3]);
+        outf("%lu", n, 0, 0);
+        if (n) { UINT e = 0; WNetGetError(&e); outf(" net error %lu", e, 0, 0); }
+    } else if (IS("wcan")) {
+        n = WNetCancelConnection(word_[1], (BOOL)num(2));
+        outf("%lu", n, 0, 0);
+        if (n) { UINT e = 0; WNetGetError(&e); outf(" net error %lu", e, 0, 0); }
+    } else if (IS("wget")) {
+        UINT k = 200;
+        big[0] = 0;
+        n = WNetGetConnection(word_[1], big, &k);
+        outf("%lu ", n, 0, 0);
+        out(big);
+    } else if (IS("creat") || IS("new")) {
+        regs0(c[0] == 'c' ? 0x3C00 : 0x5B00);
+        r_dx = (unsigned)word_[2];
+        r_cx = (unsigned)num(3);
+        if (!dos()) { h[f] = r_ax; ok(); }
+    } else if (IS("open")) {
+        regs0(0x3D00 | (unsigned)num(3));
+        r_dx = (unsigned)word_[2];
+        if (!dos()) { h[f] = r_ax; ok(); }
+    } else if (IS("ext")) {
+        regs0(0x6C00);
+        r_bx = (unsigned)num(3);
+        r_dx = (unsigned)num(4);
+        r_cx = (unsigned)num(5);
+        r_si = (unsigned)word_[2];
+        if (!dos()) { h[f] = r_ax; outf("ok, action %lx", r_cx, 0, 0); }
+    } else if (IS("read")) {
+        regs0(0x3F00);
+        r_bx = h[f];
+        r_cx = (unsigned)num(2);
+        r_ds = bufseg;
+        if (!dos()) { ok(); show(buf, r_ax); }
+    } else if (IS("write") || IS("cut")) {
+        regs0(0x4000);
+        r_bx = h[f];
+        r_cx = c[0] == 'c' ? 0 : (unsigned)num(2);
+        r_ds = bufseg;
+        pattern(buf, r_cx, 0, (unsigned)num(3));
+        if (!dos()) outf("ok %lx", r_ax, 0, 0);
+    } else if (IS("seek")) {
+        regs0(0x4200 | (unsigned)num(2));
+        r_bx = h[f];
+        v = num(3);
+        r_cx = (unsigned)(v >> 16);
+        r_dx = (unsigned)v;
+        if (!dos()) outf("ok %lx", (unsigned long)r_dx << 16 | r_ax, 0, 0);
+    } else if (IS("close") || IS("commit")) {
+        regs0(c[1] == 'l' ? 0x3E00 : 0x6800);
+        r_bx = h[f];
+        if (!dos()) ok();
+    } else if (IS("lock") || IS("unlock")) {
+        regs0(c[0] == 'l' ? 0x5C00 : 0x5C01);
+        r_bx = h[f];
+        v = num(2);
+        r_cx = (unsigned)(v >> 16);
+        r_dx = (unsigned)v;
+        v = num(3);
+        r_si = (unsigned)(v >> 16);
+        r_di = (unsigned)v;
+        if (!dos()) ok();
+    } else if (IS("ftime")) {
+        regs0(0x5700);
+        r_bx = h[f];
+        if (!dos()) outf("ok %04lx %04lx", r_dx, r_cx, 0);
+    } else if (IS("sftime")) {
+        regs0(0x5701);
+        r_bx = h[f];
+        r_dx = (unsigned)num(2);
+        r_cx = (unsigned)num(3);
+        if (!dos()) ok();
+    } else if (IS("ioctl")) {
+        regs0(0x4400);
+        r_bx = h[f];
+        if (!dos()) outf("ok %04lx", r_dx & 0xFFC0, 0, 0);
+    } else if (IS("ioctld")) {
+        regs0(0x4409);
+        r_bx = word_[1][0] - '@';
+        if (!dos()) outf("ok %04lx", r_dx, 0, 0);
+    } else if (IS("attr")) {
+        if (!named(0x4300, 1)) outf("ok %02lx", r_cx, 0, 0);
+    } else if (IS("chattr")) {
+        regs0(0x4301);
+        r_dx = (unsigned)word_[1];
+        r_cx = (unsigned)num(2);
+        if (!dos()) ok();
+    } else if (IS("del")) { if (!named(0x4100, 1)) ok();
+    } else if (IS("md")) { if (!named(0x3900, 1)) ok();
+    } else if (IS("rd")) { if (!named(0x3A00, 1)) ok();
+    } else if (IS("cd")) { if (!named(0x3B00, 1)) ok();
+    } else if (IS("ren")) {
+        regs0(0x5600);
+        r_dx = (unsigned)word_[1];
+        r_di = (unsigned)word_[2];
+        if (!dos()) ok();
+    } else if (IS("pwd")) {
+        regs0(0x4700);
+        r_dx = word_[1][0] - '@';
+        r_si = (unsigned)big;
+        if (!dos()) { out("\\"); out(big); }
+    } else if (IS("dir")) dir(1);
+    else if (IS("count")) dir(0);
+    else if (IS("space")) {
+        regs0(0x3600);
+        r_dx = word_[1][0] - '@';
+        int21();
+        outf("%lx %lx %lx", r_ax, r_bx, r_cx);
+        outf(" %lx", r_dx, 0, 0);
+    } else if (IS("fill") || IS("sum")) {
+        unsigned long left = num(2), total = 0, sum = 0;
+        int hf, fill = c[0] == 'f';
+        n = (unsigned)num(fill ? 3 : 2);
+        regs0(fill ? 0x3C00 : 0x3D00);
+        r_dx = (unsigned)word_[1];
+        if (dos()) return;
+        hf = r_ax;
+        for (;;) {
+            if (fill && left < n) n = (unsigned)left;
+            if (!n) break;
+            if (fill) pattern(buf, n, total, (unsigned)num(4));
+            regs0(fill ? 0x4000 : 0x3F00);
+            r_bx = hf; r_cx = n; r_ds = bufseg;
+            if (dos()) { outf(" at %lx", total, 0, 0); break; }
+            if (!r_ax) break;
+            total += r_ax;
+            left -= r_ax;
+            if (!fill) for (i = 0; i < r_ax; i++) sum = (sum << 1 | sum >> 31) + (BYTE)buf[i];
+        }
+        regs0(0x3E00);
+        r_bx = hf;
+        if (!dos()) outf(" %lx bytes, sum %08lx", total, sum, 0);
+    } else if (IS("net")) {
+        static struct { long di, si, bp, z, bx, dx, cx, ax; WORD fl, es, ds, fs, gs, ip, cs, sp, ss; } m;
+        DWORD g = GlobalDosAlloc(0x1100);
+        BYTE FAR *d = (BYTE FAR *)MAKELP(LOWORD(g), 0);
+        for (i = 0; i < 0x1100; i++) d[i] = 0;
+        lstrcpy((LPSTR)d, word_[4]);
+        for (i = 0; i < sizeof m; i++) ((char *)&m)[i] = 0;
+        m.ax = num(1); m.bx = num(2); m.cx = num(3);
+        m.di = m.dx = 0x100;
+        m.es = m.ds = HIWORD(g);
+        m.fl = 0x200;
+        if (nw > 5) lstrcpy((LPSTR)d + 0x100, word_[5]);
+        real_int((unsigned)m.ax >> 8 == 0x11 ? 0x2F : 0x21, &m);
+        if (m.fl & 1) out("error ");
+        outf("ax %04lx bx %04lx cx %04lx ", (WORD)m.ax, (WORD)m.bx, (WORD)m.cx);
+        outf("dx %04lx: ", (WORD)m.dx == 0x100 ? 0 : (WORD)m.dx, 0, 0);
+        i = (unsigned)num(3);
+        if (i > 0x400) i = 0x400;
+        while (i && !d[0x0FF + i]) i--;         /* (up to the last byte that is not 0) */
+        for (n = 0; n < i; n++) {
+            WORD FAR *w = (WORD FAR *)(d + 0x100 + n);
+            if (n + 3 < i && w[1] == HIWORD(g)) {       /* a far address of ours */
+                outf("<%lx>", w[0] - 0x100, 0, 0);
+                n += 3;
+            } else outf("%02lx", d[0x100 + n], 0, 0);
+        }
+        GlobalDosFree(LOWORD(g));
+    } else if (IS("enum")) {
+        regs0(0x5F4C);
+        r_bx = (unsigned)num(1);
+        r_cx = 1000;
+        r_di = (unsigned)big;
+        if (!dos()) {
+            unsigned step_ = num(1) ? 26 : 16;
+            outf("%lu of %lu:", r_bx, r_cx, 0);
+            n = r_bx;
+            for (i = 0; i < n && i < 20; i++) { out(" "); out(big + i * step_); }
+        }
+    } else if (IS("sleep")) {
+        v = GetTickCount() + num(1);
+        while ((LONG)(GetTickCount() - v) < 0) {
+            MSG m;
+            while (PeekMessage(&m, 0, 0, 0, PM_REMOVE)) DispatchMessage(&m);
+        }
+    } else if (IS("time")) outf("%lu", GetTickCount(), 0, 0);
+    else if (IS("stay")) stay = 1;
+    else if (!IS("say")) out("?");
+}
+
+int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
+{
+    static char bigbuf[2048];
+    HFILE s = _lopen("C:\\SMBCLI.TXT", 0);
+    char *p = script, *q;
+    MSG m;
+    int i;
+    (void)inst; (void)prev; (void)cmd; (void)show;
+    big = bigbuf;
+    SetErrorMode(1);                    /* (no boxes for sharing violations) */
+    script[_lread(s, script, sizeof script - 1)] = 0;
+    _lclose(s);
+    i = GlobalAlloc(GMEM_MOVEABLE, 0xFFF0);
+    buf = GlobalLock((HGLOBAL)i);
+    bufseg = FP_SEG(buf);
+    _lclose(_lcreat("C:\\SMBCLI.LOG", 0));
+    regs0(0x3300);
+    while (*p) {
+        for (q = line; *p && *p != '\n'; p++)
+            if (*p != '\r' && q < line + sizeof line - 1) *q++ = *p;
+        if (*p) p++;
+        *q = 0;
+        if (!line[0] || line[0] == '#') continue;
+        for (i = 0; i < 8; i++) word_[i][0] = 0;
+        for (nw = 0, q = line; nw < 8; nw++) {
+            char *w = word_[nw];
+            while (*q == ' ') q++;
+            if (!*q) break;
+            while (*q && *q != ' ') *w++ = *q++;
+            *w = 0;
+        }
+        /* (the log is closed after each line: a crash leaves it) */
+        lf = _lopen("C:\\SMBCLI.LOG", OF_WRITE);
+        _llseek(lf, 0, 2);
+        out(line);
+        out(": ");
+        _lclose(lf);
+        lf = _lopen("C:\\SMBCLI.LOG", OF_WRITE);
+        _llseek(lf, 0, 2);
+        step();
+        out("\r\n");
+        _lclose(lf);
+        while (PeekMessage(&m, 0, 0, 0, PM_REMOVE)) DispatchMessage(&m);
+    }
+    if (!stay) ExitWindows(0, 0);
+    while (GetMessage(&m, 0, 0, 0)) DispatchMessage(&m);
+    return 0;
+}

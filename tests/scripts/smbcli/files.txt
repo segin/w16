@@ -1,0 +1,117 @@
+# a file's life: modes, sharing, places, sizes, times, what must fail
+sleep 1500
+use X: \\W16HOST\DATA
+creat 1 X:\A.TXT 0
+write 1 200 1
+seek 1 0 10
+write 1 10 77
+seek 1 0 0
+read 1 400
+seek 1 2 0
+seek 1 2 fffffff0
+read 1 40
+seek 1 1 0
+seek 1 1 fffffff8
+read 1 40
+seek 1 0 300
+write 1 5 9
+seek 1 0 1f8
+read 1 200
+seek 1 0 100
+cut 1
+seek 1 2 0
+seek 1 0 400
+cut 1
+seek 1 2 0
+commit 1
+close 1
+attr X:\A.TXT
+open 1 X:\A.TXT 0
+write 1 10 1
+read 1 10
+close 1
+open 1 X:\A.TXT 1
+read 1 10
+write 1 10 3
+close 1
+open 1 X:\A.TXT 2
+sftime 1 1d21 4a00
+ftime 1
+close 1
+open 1 X:\A.TXT 2
+ftime 1
+close 1
+open 1 X:\A.TXT 42
+open 2 X:\A.TXT 42
+write 1 10 5
+seek 2 0 0
+read 2 10
+seek 1 0 0
+write 1 10 6
+seek 2 0 0
+read 2 10
+lock 1 0 20
+seek 2 0 0
+read 2 10
+write 2 10 0
+lock 2 10 10
+lock 2 20 10
+unlock 1 0 20
+unlock 1 0 20
+seek 2 0 0
+read 2 10
+close 1
+close 2
+open 1 X:\A.TXT 12
+open 2 X:\A.TXT 40
+close 1
+open 1 X:\A.TXT 20
+open 2 X:\A.TXT 41
+open 2 X:\A.TXT 40
+close 1
+close 2
+open 1 X:\RDONLY.TXT 0
+close 1
+open 1 X:\RDONLY.TXT 2
+open 1 X:\SUB 0
+open 1 X:\NODIR\A.TXT 0
+creat 1 X:\NODIR\A.TXT 0
+creat 1 X:\RDONLY.TXT 0
+new 1 X:\A.TXT 0
+new 1 X:\B.TXT 2
+write 1 3 0
+close 1
+attr X:\B.TXT
+ext 1 X:\C.TXT 2042 1 0
+ext 1 X:\C.TXT 2042 11 0
+write 1 9 0
+close 1
+ext 1 X:\C.TXT 2042 11 0
+read 1 20
+close 1
+ext 1 X:\C.TXT 2042 2 0
+read 1 20
+close 1
+ext 1 X:\C.TXT 2042 12 0
+close 1
+ext 1 X:\C.TXT 2042 10 0
+ext 1 X:\D.TXT 2042 2 0
+chattr X:\C.TXT 21
+attr X:\C.TXT
+del X:\C.TXT
+chattr X:\C.TXT 0
+del X:\C.TXT
+del X:\NOTHERE.TXT
+ren X:\B.TXT X:\RDONLY.TXT
+ren X:\B.TXT X:\SUB\B.TXT
+ren X:\SUB\B.TXT X:\SUB\C.TXT
+ren X:\NOTHERE.TXT X:\Q.TXT
+open 1 X:\A.TXT 2
+del X:\A.TXT
+ren X:\A.TXT X:\Z.TXT
+close 1
+del X:\A.TXT
+del X:\SUB\C.TXT
+read 1 10
+dir X:\*.* 16
+unuse X:

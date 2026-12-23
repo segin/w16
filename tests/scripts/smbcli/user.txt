@@ -1,0 +1,61 @@
+# user-level security, nobody logged on
+#srv sec=3
+sleep 1500
+use X: \\W16HOST\DATA
+open 1 X:\HELLO.TXT 40
+read 1 10
+seek 1 2 0
+lock 1 5 6
+unlock 1 5 6
+commit 1
+close 1
+creat 1 X:\A.TXT 0
+write 1 200 1
+sftime 1 1c81 6000
+close 1
+new 1 X:\A.TXT 0
+new 1 X:\B.TXT 0
+close 1
+open 1 X:\B.TXT 2
+close 1
+open 1 X:\NO.TXT 2
+ext 1 X:\C.TXT 2042 1 0
+ext 1 X:\C.TXT 2042 11 0
+write 1 9 0
+close 1
+ext 1 X:\C.TXT 2042 11 0
+read 1 20
+close 1
+ext 1 X:\C.TXT 2042 2 0
+read 1 20
+close 1
+ext 1 X:\C.TXT 2042 12 0
+write 1 9 0
+close 1
+ext 1 X:\C.TXT 2042 10 0
+attr X:\C.TXT
+chattr X:\C.TXT 1
+del X:\C.TXT
+chattr X:\C.TXT 20
+del X:\C.TXT
+md X:\D1
+rd X:\D1
+cd X:\SUB
+cd X:\
+dir X:\*.* 16
+count X:\MANY\*.* 0
+space X
+sum X:\BIG.BIN 4000
+fill X:\F1.BIN 9000 4000 3
+sum X:\F1.BIN 4000
+use Y: \\W16HOST\PW SECRET
+dir Y:\HELLO.TXT 0
+unuse Y:
+use Y: \\W16HOST\PW WRONG
+use LPT1: \\W16HOST\LPT
+open 1 LPT1 1
+write 1 100 5
+close 1
+unuse LPT1:
+list
+unuse X:

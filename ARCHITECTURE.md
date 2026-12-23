@@ -2196,6 +2196,41 @@ SERVER (0032h) as WfW 3.11 loads it (SYSTEM.INI [386Enh] network=...,vserver.386
 - **Not done:** the browser (master and backup lists, elections, NetServerEnum2), SMB straight over IPX (NWLINK), DosPrintJobSetInfo, ending idle sessions, IFSMGR's service 0Ah for files on drives that are not DOS's.
 - **Tested:** `tests/smb/smbcmp.sh`: the same requests to both servers in the reference WfW: 12 scenarios, 358 replies the same, and SERVER's API; two more, on w16's server alone, for what differs on purpose: times and escape (boot-test case `vserver`); `tests/smb/admrun.sh` with `SMBRUN_VSERVER` for WfW's own programs and for ending Windows with a session connected (ADM8). Microsoft's event log can hold more connections than ours for the same requests, for a reason not found. `[network] ServerDebug=1` writes a trace to COM1.
 
+### 12.29 VREDIR.386: w16's redirector for Windows for Workgroups (`win386/vredir/`)
+
+VRedir (0481h), the client of SMB servers, as WfW 3.11 loads it (SYSTEM.INI [386Enh] network=...,vredir.386), in place of Microsoft's; built with `make win386` (`build/win386/VREDIR.386`), not part of the install tree: like VSERVER.386 (12.28) it needs WfW's IFSMGR, VNETSUP and transports and is developed and tested inside the reference WfW 3.11.
+
+**What crosses its interfaces** (recorded at run time: VXN.386 with `[386Enh] VXNFor=481` hooks the services Microsoft's VREDIR calls and the procedures it registers; `tests/smb/clirun.sh` with `CLIRUN_PROBE=1`; `vxnread.py`). IFSMGR's services take their arguments on the stack:
+
+| IFSMGR | |
+|---|---|
+| 2 | the mount procedure, 16h: back the provider's number (0Ah); 3 the mailslot procedure, 16h |
+| 0Dh, 0Eh | memory, and given back; 12h, 13h wait for an address, wake those who do; 14h let others run |
+| 15h, 16h | an event: 18h bytes, +0Ch its procedure, +14h flags; later by so many milliseconds, or soon. The procedure gets the event and, with flag 10h, a request block (18h frees it): then it may wait |
+| 19h, 1Bh | a mailslot made (name, procedure); written to (name, data, length, largest) |
+| 26h | a network function of INT 21h (AX=5Fxxh) or 2Fh (11xxh): request block, client's registers, provider (-1 any). Hooked by a redirector: back 0 done, the error in the request block; 1 not known |
+| 30h | the end: the provider's number, 4 |
+
+Every procedure gets a request block and returns DOS's error, also stored at +1Ah: +0 a length (attributes for open, delete, rename, search), +4 what is asked (byte), +5 the user, +8 the process, +0Ch the name (ASCII, long dead pointers when there is none), +10h a second name, +14h the data's address, +18h options (word), +1Ch the connection, +20h the file, +24h the place in it, +28h a time, a length, a password.
+- **Mount** (`\\SERVER\SHARE\...`): +4 the type (0 any, 1 disk, 2 printer, 3 device, 4 IPC), options 2 for a drive or device, 1 for a UNC name, +20h IFSMGR's own number; back +0Ch the rest of the name, +10h the table of the volume's procedures (0D010314h, then delete, directory, attributes, -, disk space, open, rename, search, query, disconnect, three more), +1Ch our number, +20h IFSMGR's number for a connection that was already there, options 2.
+- **Open**: +4 the mode, options 1 open, 2 empty, 10h make; +10h where the addresses of the file's procedures go: read, write, and a table (07010314h, then seek, close, commit, lock, times, two for pipes); back attributes, what was done, size, time.
+- **Search**: the first entry (+4 0) or the next (1) as the server sends it, 43 bytes, at +14h. IFSMGR uses its first byte itself: the server's is kept at 11h, one of the client's own.
+
+**How ours works.** `nb.c`: the computer's and workgroup's names on every LANA; a server is called on all at once and the first that answers is taken. A session always has a RECEIVE under way (Microsoft's uses RECEIVE ANY), so replies, the bare data of a READ RAW and notices are taken in the order they come. An NCB's POST only queues it for a global event. `smb.c`: requests (as many at once as the server takes) and their replies, every count and offset checked against the message; a session, a logon or a tree connection is made when a request needs it, again after the server went away. `file.c`: IFSMGR's requests. `net.c`: the network functions 5F30h, 5F41h, 5F42h, 5F44h, 5F81h, 1180h, 1184h, 118Bh, 118Dh. `[network] RedirDebug=1` writes a trace to COM1.
+- Five dialects, `PC NETWORK PROGRAM 1.0` to `Windows for Workgroups 3.1a`; share-level passwords in clear or as answers to a challenge; OPEN AND X or the core protocol's opens, READ and WRITE, RAW for longer ones; locks, searches read ahead 20 entries, printing to a share.
+
+**Different on purpose.**
+- A file's data is never kept here: with the core protocol and LAN Manager 1.0 Microsoft's gave a program the old contents of a file it had just emptied (INT 21h AX=6C00h action 2), and after a lost session what it had read before; ours gives none and error 55. A file replaced by the core protocol is reported as replaced (3), not made (2).
+- A reply whose counts or offsets point outside it: Microsoft's showed a program the kernel memory behind it (a directory of it); ours gives what is there, or error 58.
+- 118Bh and 118Dh copy the name asked for; Microsoft's fills the whole buffer with what follows it.
+- No name of a workgroup is refused (Microsoft's refuses WINBALL).
+- The first server a LANA finds is used; Microsoft's prefers the LANAs in an order.
+- No check at start-up for a real-mode redirector.
+
+**Not done:** keeping data here (oplocks, delayed closing), named pipes and transactions, remote administration, logging on (user-level servers are asked as nobody), mailslots, the browser's part and the services 1 to 8 (they answer but do nothing), messages, SMB straight over IPX.
+
+**Tested:** `tests/smb/clicmp.sh`: SMBCLI.EXE (`tests/apps/smbcli.c`) carries out the scripts of `tests/scripts/smbcli` in the reference WfW, with Microsoft's VREDIR.386 and with ours, against `tests/smb/smbsrv.py`, a small SMB server on the host with fixed files that can also misbehave (sessions dropped, late, short and damaged replies); the guest reaches nothing else. The results must be the same; what differs on purpose is in the scripts' `.w16` files. Boot-test case `vredir`.
+
 ## 13. SHELL
 
 `SHELL.DLL` (module SHELL) is the shell library of Windows 3.1: the registration database, drag and drop for receivers, `ShellExecute`/`FindExecutable`, icon extraction, the About box, environment substitution, and the shell hook. w16's is `shell/shelldll/` (`make shelldll`: `build/dos/SHELL.DLL`, also `build/w16/SYSTEM/SHELL.DLL`). It is a drop-in replacement: copied over `WINDOWS\SYSTEM\SHELL.DLL` it serves Microsoft's Program Manager, File Manager and applets. Windows 2.x has no SHELL.DLL (§8), so there is no 2.x build.

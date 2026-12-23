@@ -1215,6 +1215,16 @@ $(DOS)/SMBSHARE.EXE: $(B)/tests/start.o $(B)/tests/smbshare.o tests/apps/app.lnk
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/smbshare.map file { $(B)/tests/start.o $(B)/tests/smbshare.o }
 
+# SMBCLI.EXE: a client's calls by a script, for the redirector's tests
+# (tests/apps/smbcli.c, tests/smb/clirun.sh)
+$(B)/tests/smbcli.o: tests/apps/smbcli.c
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -fo=$@ $<
+$(DOS)/SMBCLI.EXE: $(B)/shell/start.o $(B)/tests/smbcli.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/smbcli.map file { $(B)/shell/start.o $(B)/tests/smbcli.o }
+
 # PRT.EXE: prints two pages through a printer driver (tests/apps/prt.c)
 dos: $(DOS)/PRT.EXE
 $(B)/tests/prt.o: tests/apps/prt.c
@@ -1543,6 +1553,19 @@ $(W386)/VSERVER.386: $(W386VSERVER) $(W386)/vserver/stub.exe win386/vserver/vser
 	    option stub=$(W386)/vserver/stub.exe file { $(W386VSERVER) }
 	python3 tools/leautodata.py $@
 win386: $(W386)/VSERVER.386
+# VREDIR.386: Windows for Workgroups' redirector, w16's own
+# (win386/vredir; ARCHITECTURE.md 12.29)
+W386VREDIR := $(patsubst %,$(W386)/vredir/%.o,vrd main nb smb file net mail) $(W386)/vxd/vxdrt.o
+$(W386)/vredir/%.o: win386/vredir/%.c win386/vredir/vr.h $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -wx -i=$(WATCOM)/h -i=$(W386INC) -i=win386/vredir -fo=$@ $<
+$(W386)/vredir/vrd.o: win386/vredir/vrd.asm $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	$(NASM) -f obj -I$(W386INC)/ -o $@ $<
+$(W386)/VREDIR.386: $(W386VREDIR) win386/vredir/vredir.lnk
+	$(WLINK) @win386/vredir/vredir.lnk name $@ option map=$(W386)/vredir.map file { $(W386VREDIR) }
+	python3 tools/leautodata.py $@
+win386: $(W386)/VREDIR.386
 # VSBD.386: w16's Sound Blaster virtual device (win386/vxd/vsbd.c), an
 # external VxD beside SB16.DRV (SYSTEM.INI [386Enh] device=vsbd.386)
 W386VSBD := $(W386)/vxd/vsbdddb.o $(W386)/vxd/vsbd.o $(W386)/vxd/vxdrt.o

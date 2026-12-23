@@ -1,0 +1,40 @@
+# long transfers and odd places
+sleep 1500
+use X: \\W16HOST\DATA
+sum X:\BIG.BIN 1000
+sum X:\BIG.BIN fff0
+sum X:\BIG.BIN 1ff
+fill X:\F1.BIN 30000 8000 3
+sum X:\F1.BIN 8000
+sum X:\F1.BIN 7777
+fill X:\F2.BIN 12345 fff0 9
+sum X:\F2.BIN 2000
+fill X:\F3.BIN 3000 200 5
+sum X:\F3.BIN 200
+fill X:\F4.BIN 1234 1 5
+sum X:\F4.BIN 1234
+open 1 X:\BIG.BIN 40
+seek 1 0 b67
+read 1 b38
+read 1 b39
+read 1 1fff
+seek 1 0 30d30
+read 1 8000
+read 1 8000
+seek 1 0 40000
+read 1 8000
+close 1
+open 1 X:\F1.BIN 42
+seek 1 0 fff
+write 1 2 1
+seek 1 0 ff8
+read 1 10
+seek 1 0 2000
+write 1 9000 21
+seek 1 0 1ff0
+read 1 9030
+close 1
+sum X:\F1.BIN 8000
+del X:\F1.BIN
+del X:\F2.BIN
+unuse X:

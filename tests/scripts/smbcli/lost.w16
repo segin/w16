@@ -1,0 +1,32 @@
+sleep 1500: 
+use X: \\W16HOST\DATA: ok
+open 1 X:\HELLO.TXT 40: ok
+read 1 5: ok 5 bytes, sum 01f4 48656c6c6f
+md X:\_CTL\DROP: error 55/5/4 (ax 5)
+read 1 5: error 55/5/4 (ax 5)
+attr X:\HELLO.TXT: ok 20
+read 1 5: error 55/5/4 (ax 5)
+close 1: ok
+open 1 X:\HELLO.TXT 40: ok
+read 1 5: ok 5 bytes, sum 01f4 48656c6c6f
+close 1: ok
+md X:\_CTL\DROPNEXT: ok
+attr X:\HELLO.TXT: ok 20
+md X:\_CTL\DROPNEXT: ok
+space X: 4 4e20 200 9c40
+md X:\_CTL\DROPNEXT: ok
+dir X:\*.TXT 0: 
+    HELLO.TXT 20 1cd03c08 16
+    STALE.TXT 20 1cd03c08 1450
+    RDONLY.TXT 21 1cd03c08 e
+    3 found, sum 234c019e, then error 18
+md X:\_CTL\DROPNEXT: ok
+creat 1 X:\N.TXT 0: ok
+close 1: ok
+md X:\_CTL\DELAY: ok
+attr X:\HELLO.TXT: ok 20
+md X:\_CTL\GARBAGE: ok
+attr X:\HELLO.TXT: ok 20
+attr X:\HELLO.TXT: ok 20
+list: bx 0004 cx 0000 X: = \\W16HOST\DATA; error 18/8/3
+unuse X:: ok

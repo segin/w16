@@ -114,7 +114,10 @@ fi
 # TCP/IP-32 (W16_WIN32S_REF=.tools/ref/wfw311t/cdrive, tests/wfwnetsetup.sh):
 # LASTDRIVE=Z as its Network Setup left it, IFSHLP.SYS, no logon box.
 # OWNRUN_HOSTFWD=tcp:127.0.0.1:PORT-:139 lets the host reach the guest
-# (QEMU's hostfwd: tests/smb/smbrun.sh, WfW's file server)
+# (QEMU's hostfwd: tests/smb/smbrun.sh, WfW's file server);
+# OWNRUN_GUESTFWD="ADDRESS:PORT-cmd:COMMAND" lets the guest reach a program
+# there, started for each connection (no blanks in it), and nothing else
+# outside (tests/smb/clirun.sh)
 net= netq=
 if [ -n "${OWNRUN_NET:-}" ]; then
     # (and IFSHLP.SYS, which WfW's network needs and its Setup, run in
@@ -122,7 +125,7 @@ if [ -n "${OWNRUN_NET:-}" ]; then
     printf 'DEVICE=C:\\%s\\IFSHLP.SYS\r\nLASTDRIVE=Z\r\n' "$wd" >> "$base/CONFIG.SYS"
     # (no NET START: its drivers all protected-mode ones, LoadRMDrivers=No,
     # Windows starts the network itself; NET START in real mode hung)
-    netq="-netdev user,id=n0${OWNRUN_HOSTFWD:+,hostfwd=$OWNRUN_HOSTFWD} -device ne2k_isa,netdev=n0,iobase=0x300,irq=3"
+    netq="-netdev user,id=n0${OWNRUN_HOSTFWD:+,hostfwd=$OWNRUN_HOSTFWD}${OWNRUN_GUESTFWD:+,restrict=on,guestfwd=$OWNRUN_GUESTFWD} -device ne2k_isa,netdev=n0,iobase=0x300,irq=3"
     ini SYSTEM.INI 'network:AutoLogon=No'
 fi
 share= sharef=

@@ -1,0 +1,26 @@
+# replies whose lengths point outside them (w16's only: Microsoft's shows its memory)
+sleep 1500
+use X: \\W16HOST\DATA
+md X:\_CTL\BADLEN
+attr X:\HELLO.TXT
+md X:\_CTL\BADLEN
+dir X:\*.* 16
+md X:\_CTL\BADLEN
+space X
+md X:\_CTL\BADLEN
+open 1 X:\HELLO.TXT 40
+open 1 X:\HELLO.TXT 40
+md X:\_CTL\BADLEN
+read 1 10
+md X:\_CTL\BADLEN
+seek 1 2 0
+close 1
+open 1 X:\BIG.BIN 40
+md X:\_CTL\GARBAGE
+read 1 1000
+close 1
+md X:\_CTL\SHORT
+attr X:\HELLO.TXT
+attr X:\HELLO.TXT
+dir X:\*.TXT 0
+unuse X:

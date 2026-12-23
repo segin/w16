@@ -1,0 +1,72 @@
+sleep 1500: 
+use X: \\W16HOST\DATA: ok
+open 1 X:\HELLO.TXT 40: ok
+read 1 10: ok 10 bytes, sum 05b1 48656c6c6f2066726f6d207468652068
+seek 1 2 0: ok 16
+lock 1 5 6: ok
+unlock 1 5 6: ok
+commit 1: ok
+close 1: ok
+creat 1 X:\A.TXT 0: ok
+write 1 200 1: ok 200
+sftime 1 1c81 6000: ok
+close 1: ok
+new 1 X:\A.TXT 0: error 80/12/3
+new 1 X:\B.TXT 0: ok
+close 1: ok
+open 1 X:\B.TXT 2: ok
+close 1: ok
+open 1 X:\NO.TXT 2: error 2/8/3
+ext 1 X:\C.TXT 2042 1 0: error 2/8/3
+ext 1 X:\C.TXT 2042 11 0: ok, action 2
+write 1 9 0: ok 9
+close 1: ok
+ext 1 X:\C.TXT 2042 11 0: ok, action 1
+read 1 20: ok 9 bytes, sum 00fc 00070e151c232a3138
+close 1: ok
+ext 1 X:\C.TXT 2042 2 0: ok, action 3
+read 1 20: ok 0 bytes, sum 0000
+close 1: ok
+ext 1 X:\C.TXT 2042 12 0: ok, action 3
+write 1 9 0: ok 9
+close 1: ok
+ext 1 X:\C.TXT 2042 10 0: error 80/12/3
+attr X:\C.TXT: ok 20
+chattr X:\C.TXT 1: ok
+del X:\C.TXT: error 5/3/3
+chattr X:\C.TXT 20: ok
+del X:\C.TXT: ok
+md X:\D1: ok
+rd X:\D1: ok
+cd X:\SUB: ok
+cd X:\: ok
+dir X:\*.* 16: 
+    _CTL 10 1cd03c08 0
+    HELLO.TXT 20 1cd03c08 16
+    STALE.TXT 20 1cd03c08 1450
+    RDONLY.TXT 21 1cd03c08 e
+    HIDDEN.TXT 22 1cd03c08 8
+    BIG.BIN 20 1cd03c08 30d40
+    SUB 10 1cd03c08 0
+    MANY 10 1cd03c08 0
+    A.TXT 20 1c816000 200
+    B.TXT 20 1cd03c08 0
+    10 found, sum df756b6e, then error 18
+count X:\MANY\*.* 0:  75 found, sum d092f8f6, then error 18
+space X: 4 4e20 200 9c40
+sum X:\BIG.BIN 4000:  30d40 bytes, sum a36ab89b
+fill X:\F1.BIN 9000 4000 3:  9000 bytes, sum 00000000
+sum X:\F1.BIN 4000:  9000 bytes, sum bbaa3855
+use Y: \\W16HOST\PW SECRET: ok
+dir Y:\HELLO.TXT 0: 
+    HELLO.TXT 20 1cd03c08 16
+    1 found, sum 7cdaed0e, then error 18
+unuse Y:: ok
+use Y: \\W16HOST\PW WRONG: error 99/13/4
+use LPT1: \\W16HOST\LPT: ok
+open 1 LPT1 1: ok
+write 1 100 5: ok 100
+close 1: ok
+unuse LPT1:: ok
+list: bx 0004 cx 0000 X: = \\W16HOST\DATA; error 18/8/3
+unuse X:: ok

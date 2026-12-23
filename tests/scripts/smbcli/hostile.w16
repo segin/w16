@@ -1,0 +1,38 @@
+sleep 1500: 
+use X: \\W16HOST\DATA: ok
+md X:\_CTL\BADLEN: ok
+attr X:\HELLO.TXT: ok 3f
+md X:\_CTL\BADLEN: ok
+dir X:\*.* 16: 
+    ÿÿÿÿÿÿÿÿÿÿÿÿ ff ffffffff ffffffff
+    ÿÿÿÿÿÿÿÿÿÿÿÿ ff ffffffff ffffffff
+    ÿÿÿÿÿÿÿÿÿÿÿÿ ff ffffffff ffffffff
+    ÿÿÿÿÿÿÿÿÿÿÿÿ ff ffffffff ffffffff
+    ÿÿÿÿÿÿÿÿÿÿÿÿ ff ffffffff ffffffff
+    ÿÿÿÿÿÿÿÿÿÿÿÿ ff ffffffff ffffffff
+    ÿÿÿÿÿÿÿÿÿÿÿÿ ff ffffffff ffffffff
+    ÿÿÿÿÿÿÿÿÿÿÿÿ ff ffffffff ffffffff
+    8 found, sum ae4e3ef0, then error 18
+md X:\_CTL\BADLEN: ok
+space X: ffff ffff ffff ffff
+md X:\_CTL\BADLEN: ok
+open 1 X:\HELLO.TXT 40: ok
+open 1 X:\HELLO.TXT 40: ok
+md X:\_CTL\BADLEN: ok
+read 1 10: ok 10 bytes, sum 0ff0 ffffffffffffffffffffffffffffffff
+md X:\_CTL\BADLEN: ok
+seek 1 2 0: ok ffffffff
+close 1: ok
+open 1 X:\BIG.BIN 40: ok
+md X:\_CTL\GARBAGE: ok
+read 1 1000: ok 1000 bytes, sum f694 00000000b179379e62f36e3c136da6da
+close 1: ok
+md X:\_CTL\SHORT: ok
+attr X:\HELLO.TXT: ok 20
+attr X:\HELLO.TXT: ok 20
+dir X:\*.TXT 0: 
+    HELLO.TXT 20 1cd03c08 16
+    STALE.TXT 20 1cd03c08 1450
+    RDONLY.TXT 21 1cd03c08 e
+    3 found, sum 234c019e, then error 18
+unuse X:: ok

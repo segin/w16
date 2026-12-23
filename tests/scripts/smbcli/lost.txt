@@ -1,0 +1,29 @@
+# a session that goes away, late and strange answers
+sleep 1500
+use X: \\W16HOST\DATA
+open 1 X:\HELLO.TXT 40
+read 1 5
+md X:\_CTL\DROP
+read 1 5
+attr X:\HELLO.TXT
+read 1 5
+close 1
+open 1 X:\HELLO.TXT 40
+read 1 5
+close 1
+md X:\_CTL\DROPNEXT
+attr X:\HELLO.TXT
+md X:\_CTL\DROPNEXT
+space X
+md X:\_CTL\DROPNEXT
+dir X:\*.TXT 0
+md X:\_CTL\DROPNEXT
+creat 1 X:\N.TXT 0
+close 1
+md X:\_CTL\DELAY
+attr X:\HELLO.TXT
+md X:\_CTL\GARBAGE
+attr X:\HELLO.TXT
+attr X:\HELLO.TXT
+list
+unuse X:

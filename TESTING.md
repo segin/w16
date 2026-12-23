@@ -429,6 +429,11 @@ reuses an earlier run of Microsoft's; boot-test case `vserver`. `tests/smb/smbru
 `tests/smb/admrun.sh OUTDIR ADMn` drives File Manager, Net Watcher, Print Manager and the event log
 (`SMBRUN_VSERVER=build/win386/VSERVER.386`: on w16's server) and leaves their screens to look at.
 
+The redirector (`win386/vredir/`, 12.29) likewise: `tests/smb/clicmp.sh OUTDIR [SCRIPT ...]` has SMBCLI.EXE carry out
+the scripts of `tests/scripts/smbcli` with Microsoft's VREDIR.386 and w16's against a test server on the host
+(`tests/smb/smbsrv.py`) and compares what the program saw; the requests each client sent are kept beside it.
+`CLICMP_REF=DIR` keeps Microsoft's results for later runs; boot-test case `vredir`. `tests/smb/clirun.sh` is one run.
+
 Run the boot test from a copy if you will edit the scripts while it runs:
 `cp tests/boottest.sh build/boottest-snapshot.sh && sh build/boottest-snapshot.sh`.
 

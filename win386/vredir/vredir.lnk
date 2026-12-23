@@ -1,0 +1,5 @@
+# VREDIR.386: w16's redirector for Windows for Workgroups (win386/vredir), an LE VxD
+format windows vxd
+option quiet
+option nodefaultlibs
+export VREDIR_DDB.1
