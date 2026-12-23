@@ -1,7 +1,7 @@
-; SETUP.INF - what w16's Setup (WINSETUP.EXE) can install and change.
+; SETUP.INF - what w16's Setup (WINSETUP.EXE) can change.
 ; The sections are those of Microsoft's Device Driver Adaptation Guide, so
-; an OEMSETUP.INF reads the same. tools/mksetupinf.py fills in the sizes
-; (@) and [progman.groups] when w16 is built.
+; an OEMSETUP.INF reads the same. tools/mksetupinf.py adds [progman.groups]
+; when w16 is built.
 
 [disks]
 1 = ., "w16 (its W16 directory; drivers are in SYSTEM)"
@@ -50,34 +50,4 @@ t4s0enha = "Enhanced 101 or 102 key US and Non US keyboards"
 ; name = driver, "description", virtual device, more settings
 [pointing.device]
 ps2 = 1:mouse.drv, "PS/2 mouse", *vmd
-
-; Add/Remove Components: section = "check box"
-[components]
-comp.readme = "&Readme Files"
-comp.acc = "&Accessories"
-comp.games = "&Games"
-comp.scr = "&Screen Savers"
-
-; "title", bytes, Program Manager's group, files
-[comp.readme]
-"Read Me", @, Main, 1:README.TXT
-"List of files", @,, 1:FILES.TXT
-[comp.acc]
-"Write", @, Accessories, 1:WRITE.EXE
-"Paintbrush", @, Accessories, 1:PBRUSH.EXE, 1:PBRUSH.DLL
-"Cardfile", @, Accessories, 1:CARDFILE.EXE
-"Calendar", @, Accessories, 1:CALENDAR.EXE
-"Calculator", @, Accessories, 1:CALC.EXE
-"Clock", @, Accessories, 1:CLOCK.EXE
-"Character Map", @, Accessories, 1:CHARMAP.EXE
-"Sound Recorder", @, Accessories, 1:SOUNDREC.EXE
-[comp.games]
-"Klondike", @, Games, 1:KLONDIKE.EXE, 1:CARDS.DLL
-"Reversi", @, Games, 1:REVERSI.EXE
-[comp.scr]
-"Starfield Simulation", @,, 1:SSSTARS.SCR
-"Flying Windows", @,, 1:SSFLYWIN.SCR
-"Marquee", @,, 1:SSMARQUE.SCR
-"Mystify", @,, 1:SSMYST.SCR
-"Blank Screen", @,, 1:SCRNSAVE.SCR
 

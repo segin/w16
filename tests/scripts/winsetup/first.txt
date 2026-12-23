@@ -18,6 +18,3 @@ active
 press 2
 sleep 1000
 active
-press 2
-sleep 1000
-active

@@ -183,8 +183,7 @@
 #              reference WfW under QEMU (tests/clipsrv.sh): the same DDE
 #              requests and commands, the same answers and .CLP files
 #   winsetup   w16's Setup on its own tree under QEMU (tests/winsetup.sh): its
-#              boxes, a display and an OEM's mouse driver chosen, components
-#              taken away and put back, programs set up, the first start
+#              boxes, a display and an OEM's mouse driver chosen, the first start
 #   vserverlan three real WfW 3.11 clients at work on w16's file server, on
 #              a private network of QEMU guests (tests/smb/lanclient.sh):
 #              what they find is what they found on WfW's own server

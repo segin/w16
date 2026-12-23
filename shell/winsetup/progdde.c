@@ -10,8 +10,6 @@
 #define WM_DDE_INITIATE  0x03E0
 #define WM_DDE_TERMINATE 0x03E1
 #define WM_DDE_ACK       0x03E4
-#define WM_DDE_DATA      0x03E5
-#define WM_DDE_REQUEST   0x03E6
 #define WM_DDE_EXECUTE   0x03E8
 
 static HWND me, pm;             /* our window, Program Manager's */
@@ -27,7 +25,7 @@ LRESULT CALLBACK _export DdeWndProc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         GlobalDeleteAtom(HIWORD(lp));
         return 0;
     }
-    if (m == WM_DDE_ACK || m == WM_DDE_DATA) { got = m; got_lp = lp; return 0; }
+    if (m == WM_DDE_ACK) { got = m; got_lp = lp; return 0; }
     if (m == WM_DDE_TERMINATE) { got = m; pm = 0; return 0; }
     return DefWindowProc(h, m, wp, lp);
 }
@@ -55,7 +53,7 @@ static void initiate(void)
 }
 
 /** @brief Begin; Program Manager is started when it does not run. @return FALSE: no answer */
-BOOL pm_begin(void)
+static BOOL pm_begin(void)
 {
     static BOOL reg;
     int k;
@@ -76,7 +74,7 @@ BOOL pm_begin(void)
 }
 
 /** @brief One command, e.g. "[AddItem(%s,%s)]". @return FALSE: refused */
-BOOL pm_exec(LPCSTR fmt, ...)
+static BOOL pm_exec(LPCSTR fmt, ...)
 {
     char s[300];
     HGLOBAL g;
@@ -93,27 +91,8 @@ BOOL pm_exec(LPCSTR fmt, ...)
     return ok;
 }
 
-/** @brief The groups' names, a line each. @return a block of text, 0 */
-HGLOBAL pm_groups(void)
-{
-    HGLOBAL g, r = 0;
-    WORD FAR *w;
-    if (!pm) return 0;
-    got = 0;
-    PostMessage(pm, WM_DDE_REQUEST, (WPARAM)me, MAKELPARAM(CF_TEXT, GlobalAddAtom("GROUPS")));
-    if (answer(5000) == WM_DDE_DATA && LOWORD(got_lp)) {
-        g = (HGLOBAL)LOWORD(got_lp);
-        w = (WORD FAR *)GlobalLock(g);
-        if ((r = GlobalAlloc(GMEM_MOVEABLE, lstrlen((LPSTR)(w + 2)) + 1)) != 0) { lstrcpy((LPSTR)GlobalLock(r), (LPSTR)(w + 2)); GlobalUnlock(r); }
-        if (w[0] & 0x8000) PostMessage(pm, WM_DDE_ACK, (WPARAM)me, MAKELPARAM(0x8000, HIWORD(got_lp)));
-        else GlobalDeleteAtom(HIWORD(got_lp));
-        if (w[0] & 0x2000) { GlobalUnlock(g); GlobalFree(g); } else GlobalUnlock(g);
-    } else if (got == WM_DDE_ACK) GlobalDeleteAtom(HIWORD(got_lp));
-    return r;
-}
-
 /** @brief End the conversation. */
-void pm_end(void)
+static void pm_end(void)
 {
     if (pm) { got = 0; PostMessage(pm, WM_DDE_TERMINATE, (WPARAM)me, 0); answer(3000); }
     if (me) DestroyWindow(me);

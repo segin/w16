@@ -1,28 +1,17 @@
 #!/usr/bin/env python3
-"""mksetupinf - SETUP.INF for w16's Setup: assets/setup/SETUP.INF with the
-files' sizes in place of '@' and Program Manager's default groups
-(assets/progman/*.txt, as tools/mkgrp.py reads them) at the end.
+"""mksetupinf - SETUP.INF for w16's Setup: assets/setup/SETUP.INF with
+Program Manager's default groups (assets/progman/*.txt, as tools/mkgrp.py
+reads them) at the end.
 
-usage: mksetupinf.py TEMPLATE W16TREE GROUP.txt... > SETUP.INF
+usage: mksetupinf.py TEMPLATE GROUP.txt... > SETUP.INF
 """
 import os
-import re
 import sys
 
 
-def size_of(line, tree):
-    """@brief The bytes of the files a line names (0 for one not built yet:
-    FILES.TXT is made last).
-    @param line it @param tree the install tree @return the sum"""
-    return sum(os.path.getsize(os.path.join(tree, f)) if os.path.exists(os.path.join(tree, f)) else 0
-               for f in re.findall(r'1:([\w.]+)', line))
-
-
 def main():
-    template, tree, *groups = sys.argv[1:]
-    out = []
-    for line in open(template, encoding='ascii').read().split('\n'):
-        out.append(line.replace(', @,', ', %d,' % size_of(line, tree)))
+    template, *groups = sys.argv[1:]
+    out = open(template, encoding='ascii').read().split('\n')
     names, sections = [], []
     for g in groups:
         key = 'group.' + os.path.splitext(os.path.basename(g))[0].lower()

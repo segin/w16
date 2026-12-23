@@ -53,17 +53,6 @@ C:\POWEROFF.COM
 press 1: 
 press 1: 
 sleep 14000: 
-active: #32770 "Set Up Applications"
-  65535 Static Setup can search your hard disks for applications and then set them up to run with w16. Choose wher @14,13 336x52
-  65535 Static Setup &will search: @14,72 172x13
-  102 ListBox  @13,88 214x80
-      - Path
-      - C: (Local Drive)
-  1 Button &Search Now @261,78 88x23
-  2 Button Cancel @261,111 88x23
-  4100 Button &Help @261,143 88x23
-press 2: 
-sleep 1000: 
 active: #32770 "Exit w16 Setup"
   65535 Static The changes take effect when w16 starts again. Save your work in other programs before you restart  @14,13 350x42
   1 Button &Restart w16 @60,72 116x23

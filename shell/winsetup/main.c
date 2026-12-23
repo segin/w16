@@ -4,10 +4,9 @@
  *        Workgroups' (ARCHITECTURE.md 15.20).
  *
  * Its window shows the display, keyboard, mouse and network, its menu
- * changes them, sets programs up and adds or removes components. With
- * SYSTEM.INI [boot] SetupState=1, or SETUPWIN=1 in the environment, it is
- * the first start's: the user's name, CONFIG.SYS and AUTOEXEC.BAT, the
- * groups, programs. WINSETUP /P makes Program Manager's groups anew.
+ * changes them. With SYSTEM.INI [boot] SetupState=1, or SETUPWIN=1 in the
+ * environment, it is the first start's: the user's name, CONFIG.SYS and
+ * AUTOEXEC.BAT, the groups. WINSETUP /P makes Program Manager's groups anew.
  */
 #include <windows.h>
 #include <shellapi.h>
@@ -145,7 +144,6 @@ static void first_start(void)
         say(0, MB_ICONQUESTION | MB_YESNO, "Setup is not done yet. Do you want to go on without your name?") != IDYES) return;
     dos_files(0, TRUE);
     default_groups(0);
-    search_apps(0);
     WritePrivateProfileString("boot", "SetupState", NULL, "SYSTEM.INI");
     restart_box(0);
 }
@@ -175,8 +173,6 @@ BOOL CALLBACK _export MainDlg(HWND h, UINT m, WPARAM wp, LPARAM lp)
                 show_settings(h);
             }
             return TRUE; }
-        case IDM_APPS: setup_apps(h); return TRUE;
-        case IDM_COMPONENTS: components(h); return TRUE;
         case IDM_CONTENTS: WinHelp(h, "SETUP.HLP", HELP_CONTENTS, 0); return TRUE;
         case IDM_SEARCH: WinHelp(h, "SETUP.HLP", HELP_PARTIALKEY, (DWORD)(LPSTR)""); return TRUE;
         case IDM_HELPHELP: WinHelp(h, NULL, HELP_HELPONHELP, 0); return TRUE;

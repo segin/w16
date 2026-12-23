@@ -2308,9 +2308,9 @@ $(DOS)/CLIPSRV.EXE: $(CLIPSRV_OBJ) shell/clipsrv/clipsrv.lnk tools/nemark.py
 	python3 tools/nemark.py $@ 3.10
 
 # ---- shell: WINSETUP.EXE, w16's Setup (shell/winsetup; ARCHITECTURE.md
-# 15.20), with the PIF Editor's file code ----
-WINSETUP_SRC := main inf copy settings comps apps progdde dosini
-WINSETUP_OBJ := $(B)/shell/start.o $(WINSETUP_SRC:%=$(B)/shell/winsetup/%.o) $(B)/shell/pifedit/pif.o
+# 15.20) ----
+WINSETUP_SRC := main inf copy settings progdde dosini
+WINSETUP_OBJ := $(B)/shell/start.o $(WINSETUP_SRC:%=$(B)/shell/winsetup/%.o)
 shell: $(DOS)/WINSETUP.EXE
 $(B)/shell/winsetup/winsetup.ico: tools/setupicon.py tools/mkicons.py
 	@mkdir -p $(@D)
@@ -3228,22 +3228,15 @@ $(DOS)/EXPAND.EXE: $(B)/shell/expand.o
 	$(WLINK) option quiet format dos name $@ option stack=4096 \
 	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file $(B)/shell/expand.o
 dos: $(DOS)/EXPAND.EXE
-# w16's Setup and its files: SETUP.INF has the sizes of the programs that
-# can be left out and the default groups
+# w16's Setup and its SETUP.INF, which has the default groups
 W16TREE += $(W16)/WINSETUP.EXE
-install-tree: $(W16)/WINSETUP.EXE $(W16SYS)/APPS.INF $(W16SYS)/SETUP.INF
+install-tree: $(W16)/WINSETUP.EXE $(W16SYS)/SETUP.INF
 $(W16)/WINSETUP.EXE: $(DOS)/WINSETUP.EXE
 	@mkdir -p $(@D)
 	cp $< $@
-$(W16SYS)/APPS.INF: assets/setup/APPS.INF
+$(W16SYS)/SETUP.INF: assets/setup/SETUP.INF tools/mksetupinf.py $(wildcard assets/progman/*.txt)
 	@mkdir -p $(@D)
-	sed 's/$$/\r/' $< > $@
-$(W16SYS)/SETUP.INF: assets/setup/SETUP.INF tools/mksetupinf.py $(wildcard assets/progman/*.txt) \
-    $(W16)/WRITE.EXE $(W16)/PBRUSH.EXE $(W16)/PBRUSH.DLL $(W16)/CARDFILE.EXE $(W16)/CALENDAR.EXE $(W16)/CALC.EXE \
-    $(W16)/CLOCK.EXE $(W16)/CHARMAP.EXE $(W16)/SOUNDREC.EXE $(W16)/KLONDIKE.EXE $(W16)/CARDS.DLL $(W16)/REVERSI.EXE \
-    $(SAVERS:%=$(W16)/%.SCR)
-	@mkdir -p $(@D)
-	python3 tools/mksetupinf.py $< $(W16) $(GRPS:%=assets/progman/%.txt) > $@
+	python3 tools/mksetupinf.py $< $(GRPS:%=assets/progman/%.txt) > $@
 # RAMDRIVE.SYS, in the Windows directory as on 3.1
 W16TREE += $(W16)/RAMDRIVE.SYS
 install-tree: $(W16)/RAMDRIVE.SYS

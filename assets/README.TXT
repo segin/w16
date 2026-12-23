@@ -49,11 +49,8 @@ is newer. Neither mode needs anything of Microsoft's.
                           memory; neither: below 640 KB)
   WINSETUP.EXE            w16 Setup (in Main): another display, keyboard
                           or mouse, a driver from a disk with an
-                          OEMSETUP.INF, programs of yours set up in an
-                          Applications group (DOS ones with a .PIF
-                          made from SYSTEM\APPS.INF), parts of w16
-                          taken away or put back. WINSETUP /P makes
-                          Program Manager's groups anew
+                          OEMSETUP.INF. WINSETUP /P makes Program
+                          Manager's groups anew
   WINHELP.EXE             Help: shows Windows 3.x .HLP files, and the
                           topics programs ask for (their Help menus and
                           F1). The help files themselves are not part of

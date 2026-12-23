@@ -1,6 +1,6 @@
 /**
  * @file inf.c
- * @brief Setup information files: SETUP.INF, APPS.INF, OEMSETUP.INF. The
+ * @brief Setup information files: SETUP.INF, OEMSETUP.INF. The
  *        form is the one Microsoft's Device Driver Adaptation Guide gives:
  *        [sections] of lines "key = field, "field", ...", comments from ';'.
  */

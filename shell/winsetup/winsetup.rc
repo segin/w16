@@ -1,9 +1,8 @@
 /*
  * winsetup.rc - w16 Setup's resources. The main window, its menu, Change
- * System Settings, Set Up Applications and Add/Remove Components are laid
- * out as Windows for Workgroups' WINSETUP.EXE shows them (their controls'
- * places and numbers seen running, tests/apps/csp.c); the texts say w16,
- * the other boxes are w16's own. The icon: tools/setupicon.py.
+ * System Settings are laid out as Windows for Workgroups' WINSETUP.EXE
+ * shows them (their controls' places and numbers seen running,
+ * tests/apps/csp.c); the texts say w16, the other boxes are w16's own. The icon: tools/setupicon.py.
  */
 #include <windows.h>
 #include "winsetup.h"
@@ -16,9 +15,6 @@ BEGIN
     BEGIN
         MENUITEM "&Change System Settings...", IDM_SETTINGS
         MENUITEM "Change &Network Settings...", IDM_NETWORK
-        MENUITEM SEPARATOR
-        MENUITEM "&Set Up Applications...", IDM_APPS
-        MENUITEM "&Add/Remove w16 Components...", IDM_COMPONENTS
         MENUITEM SEPARATOR
         MENUITEM "E&xit", IDM_EXIT
     END
@@ -109,125 +105,6 @@ BEGIN
     LTEXT "The changes take effect when w16 starts again. Save your work in other programs before you restart it.", -1, 8, 8, 200, 26
     DEFPUSHBUTTON "&Restart w16", IDOK, 34, 44, 66, 14
     PUSHBUTTON "&Continue", IDCANCEL, 114, 44, 66, 14
-END
-
-DLG_APPS DIALOG 20, 20, 228, 98
-BOX
-CAPTION "Set Up Applications"
-FONT 8, "Helv"
-BEGIN
-    LTEXT "Setup can search for applications to set up for use with w16, or ask you to specify an application to set up.", -1, 8, 8, 212, 18
-    LTEXT "Setup will:", -1, 8, 32, 44, 8
-    CONTROL "&Search for applications.", IDC_SEARCH, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 16, 44, 127, 12
-    CONTROL "&Ask you to specify an application.", IDC_SPECIFY, "Button", BS_AUTORADIOBUTTON, 16, 56, 133, 12
-    DEFPUSHBUTTON "OK", IDOK, 26, 78, 45, 14, WS_GROUP
-    PUSHBUTTON "Cancel", IDCANCEL, 88, 78, 45, 14
-    PUSHBUTTON "&Help", IDC_HELPBTN, 152, 78, 45, 14
-END
-
-DLG_SEARCH DIALOG 20, 20, 208, 112
-BOX
-CAPTION "Set Up Applications"
-FONT 8, "Helv"
-BEGIN
-    LTEXT "Setup can search your hard disks for applications and then set them up to run with w16. Choose where it is to search, then Search Now.", -1, 8, 8, 192, 32
-    LTEXT "Setup &will search:", -1, 8, 44, 98, 8
-    LISTBOX IDC_LIST, 8, 55, 121, 49, LBS_NOTIFY | LBS_MULTIPLESEL | WS_BORDER | WS_VSCROLL | WS_TABSTOP
-    DEFPUSHBUTTON "&Search Now", IDOK, 149, 48, 50, 14
-    PUSHBUTTON "Cancel", IDCANCEL, 149, 68, 50, 14
-    PUSHBUTTON "&Help", IDC_HELPBTN, 149, 88, 50, 14
-END
-
-DLG_SELECT DIALOG 20, 20, 284, 142
-BOX
-CAPTION "Set Up Applications"
-FONT 8, "Helv"
-BEGIN
-    LTEXT "&Applications found on your hard disks:", -1, 8, 8, 108, 18
-    LISTBOX IDC_LIST, 8, 28, 108, 74, LBS_NOTIFY | LBS_SORT | LBS_EXTENDEDSEL | WS_BORDER | WS_VSCROLL | WS_TABSTOP
-    LTEXT "Set &up for use with w16:", -1, 168, 8, 108, 18
-    LISTBOX IDC_LIST2, 168, 28, 108, 74, LBS_NOTIFY | LBS_SORT | LBS_EXTENDEDSEL | WS_BORDER | WS_VSCROLL | WS_TABSTOP
-    PUSHBUTTON "A&dd ->", IDC_ADD, 120, 34, 44, 14
-    PUSHBUTTON "<- &Remove", IDC_REMOVE, 120, 53, 44, 14
-    PUSHBUTTON "Add A&ll", IDC_ADDALL, 120, 76, 44, 14
-    LTEXT "", IDC_PATH, 8, 106, 268, 8, SS_NOPREFIX
-    DEFPUSHBUTTON "OK", IDOK, 55, 121, 50, 14
-    PUSHBUTTON "Cancel", IDCANCEL, 117, 121, 50, 14
-    PUSHBUTTON "&Help", IDC_HELPBTN, 179, 121, 50, 14
-END
-
-DLG_SPECIFY DIALOG 20, 20, 232, 82
-BOX
-CAPTION "Set Up Applications"
-FONT 8, "Helv"
-BEGIN
-    LTEXT "Application &path and filename:", -1, 8, 8, 216, 8
-    EDITTEXT IDC_PATH, 8, 18, 216, 12, ES_AUTOHSCROLL
-    LTEXT "&Add to program group:", -1, 8, 38, 84, 8
-    CONTROL "", IDC_GROUPS, "ComboBox", CBS_DROPDOWNLIST | CBS_SORT | WS_VSCROLL | WS_TABSTOP, 94, 36, 130, 70
-    DEFPUSHBUTTON "OK", IDOK, 29, 60, 50, 14
-    PUSHBUTTON "Cancel", IDCANCEL, 91, 60, 50, 14
-    PUSHBUTTON "&Browse...", IDC_BROWSE, 153, 60, 50, 14
-END
-
-DLG_COMPONENTS DIALOG 20, 20, 242, 220
-BOX
-CAPTION "w16 Setup"
-FONT 8, "Helv"
-BEGIN
-    ICON IDI_SETUP, -1, 8, 8, 18, 20
-    LTEXT "These optional components are installed on your system.", -1, 36, 8, 196, 10
-    LTEXT " * To add an entire component, check the check box.", -1, 36, 18, 196, 8
-    LTEXT " * To delete an entire component, clear the check box.", -1, 36, 27, 196, 8
-    LTEXT " * To choose among its files, choose ""Select Files.""", -1, 36, 36, 204, 8
-    LTEXT "Bytes Used", -1, 113, 55, 51, 8
-    CONTROL "", IDC_COMP0 + 0, "Button", BS_3STATE | WS_TABSTOP, 8, 66, 100, 10
-    RTEXT "0", IDC_SIZE0 + 0, 118, 67, 40, 8
-    PUSHBUTTON "Select Files...", IDC_FILES0 + 0, 176, 65, 54, 12
-    CONTROL "", IDC_COMP0 + 1, "Button", BS_3STATE | WS_TABSTOP, 8, 80, 100, 10
-    RTEXT "0", IDC_SIZE0 + 1, 118, 81, 40, 8
-    PUSHBUTTON "Select Files...", IDC_FILES0 + 1, 176, 79, 54, 12
-    CONTROL "", IDC_COMP0 + 2, "Button", BS_3STATE | WS_TABSTOP, 8, 94, 100, 10
-    RTEXT "0", IDC_SIZE0 + 2, 118, 95, 40, 8
-    PUSHBUTTON "Select Files...", IDC_FILES0 + 2, 176, 93, 54, 12
-    CONTROL "", IDC_COMP0 + 3, "Button", BS_3STATE | WS_TABSTOP, 8, 108, 100, 10
-    RTEXT "0", IDC_SIZE0 + 3, 118, 109, 40, 8
-    PUSHBUTTON "Select Files...", IDC_FILES0 + 3, 176, 107, 54, 12
-    CONTROL "", IDC_COMP0 + 4, "Button", BS_3STATE | WS_TABSTOP, 8, 122, 100, 10
-    RTEXT "0", IDC_SIZE0 + 4, 118, 123, 40, 8
-    PUSHBUTTON "Select Files...", IDC_FILES0 + 4, 176, 121, 54, 12
-    CONTROL "", IDC_COMP0 + 5, "Button", BS_3STATE | WS_TABSTOP, 8, 136, 100, 10
-    RTEXT "0", IDC_SIZE0 + 5, 118, 137, 40, 8
-    PUSHBUTTON "Select Files...", IDC_FILES0 + 5, 176, 135, 54, 12
-    LTEXT "Disk space used by installed components:", -1, 8, 154, 146, 8
-    RTEXT "0", IDC_USED, 156, 154, 50, 8
-    LTEXT "Bytes", -1, 211, 154, 24, 8
-    LTEXT "Additional space needed:", -1, 8, 166, 148, 8
-    RTEXT "0", IDC_NEEDED, 156, 166, 50, 8
-    LTEXT "Bytes", -1, 211, 166, 24, 8
-    LTEXT "Space available on your hard disk:", -1, 8, 178, 146, 8
-    RTEXT "0", IDC_FREE, 156, 178, 50, 8
-    LTEXT "Bytes", -1, 211, 178, 24, 8
-    DEFPUSHBUTTON "OK", IDOK, 29, 198, 50, 15
-    PUSHBUTTON "Cancel", IDCANCEL, 95, 198, 50, 15
-    PUSHBUTTON "&Help", IDC_HELPBTN, 161, 198, 50, 15
-END
-
-DLG_FILES DIALOG 20, 20, 284, 124
-BOX
-CAPTION "w16 Setup"
-FONT 8, "Helv"
-BEGIN
-    LTEXT "", IDC_TEXT, 8, 6, 268, 8
-    LTEXT "&Do not install these:", -1, 8, 18, 108, 8
-    LISTBOX IDC_LIST, 8, 28, 108, 66, LBS_NOTIFY | LBS_SORT | LBS_EXTENDEDSEL | WS_BORDER | WS_VSCROLL | WS_TABSTOP
-    LTEXT "&Install these on the hard disk:", -1, 168, 18, 108, 8
-    LISTBOX IDC_LIST2, 168, 28, 108, 66, LBS_NOTIFY | LBS_SORT | LBS_EXTENDEDSEL | WS_BORDER | WS_VSCROLL | WS_TABSTOP
-    PUSHBUTTON "&Add ->", IDC_ADD, 120, 34, 44, 14
-    PUSHBUTTON "<- &Remove", IDC_REMOVE, 120, 53, 44, 14
-    PUSHBUTTON "A&dd All", IDC_ADDALL, 120, 76, 44, 14
-    DEFPUSHBUTTON "OK", IDOK, 86, 103, 50, 14
-    PUSHBUTTON "Cancel", IDCANCEL, 148, 103, 50, 14
 END
 
 DLG_USER DIALOG 20, 20, 232, 100

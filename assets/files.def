@@ -62,7 +62,7 @@ KEYBOARD.DRV MOUSE.DRV COMM.DRV SYSTEM.DRV | keyboard, mouse, ports, system
 MMSOUND.DRV SB16.DRV TIMER.DRV | sound and multimedia timer
 MCIWAVE.DRV MCISEQ.DRV | playing WAV and MIDI files
 PSCRIPT.DRV ESCP.DRV TTY.DRV CONTROL.INF | the printers
-SETUP.INF APPS.INF | what w16 Setup knows
+SETUP.INF | what w16 Setup knows
 = Control Panel
 MAIN.CPL DRIVERS.CPL SND.CPL CPWIN386.CPL | its settings
 DISPCPL.CPL W16CPL.CPL | w16's own: Display, w16

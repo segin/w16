@@ -7,5 +7,4 @@ option heapsize=2k
 option description 'w16 Setup'
 library windows.lib
 library shell.lib
-library commdlg.lib
 library ver.lib

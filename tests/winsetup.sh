@@ -15,25 +15,19 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 out=$1 script=$2; shift 2
 if [ "$script" = check ]; then
     rm -rf "$out"; mkdir -p "$out/x"; out=$(cd "$out" && pwd) x=$out/x fails=0
-    make -s -C "$root" build/dos/CSP.EXE build/dos/CCP.EXE install-tree > /dev/null
-    # an OEM's disk with a mouse driver (w16's own), DOS programs that end at once
+    make -s -C "$root" build/dos/CSP.EXE install-tree > /dev/null
+    # an OEM's disk with a mouse driver (w16's own)
     printf '[disks]\r\n1 = .,"OEM Mouse driver disk #1"\r\n[pointing.device]\r\noemmouse = 1:oemmouse.drv,"OEM Mouse driver",*vmd,oemmore\r\n[oemmore]\r\n1:oemhelp.txt,0:,win.ini,oemmouse,,"Speed=3"\r\n' > "$x/OEMSETUP.INF"
     cp "$root/build/dos/MOUSE.DRV" "$x/OEMMOUSE.DRV"; echo help > "$x/OEMHELP.TXT"
-    printf '\270\000\114\315\041' > "$x/EDIT.COM"; cp "$x/EDIT.COM" "$x/ODD.COM"
-    W=$root/build/w16
     "$0" "$out/look" look > "$out/look.txt" 2>&1 &
     WINSETUP_EXTRA="$x/OEMSETUP.INF=OEM/OEMSETUP.INF $x/OEMMOUSE.DRV=OEM/OEMMOUSE.DRV $x/OEMHELP.TXT=OEM/OEMHELP.TXT" \
         "$0" "$out/settings" settings W16/SYSTEM.INI W16/WIN.INI W16/OEMHELP.TXT > "$out/settings.txt" 2>&1 &
-    WINSETUP_EXTRA="$W/KLONDIKE.EXE=SRC/KLONDIKE.EXE $W/CARDS.DLL=SRC/CARDS.DLL $W/REVERSI.EXE=SRC/REVERSI.EXE" \
-        "$0" "$out/comps" comps W16/GAMES.GRP > "$out/comps.txt" 2>&1 &
-    WINSETUP_EXTRA="$x/EDIT.COM=DOSP/EDIT.COM $x/ODD.COM=DOSP/ODD.COM $root/build/dos/CCP.EXE=WAPP/CCP.EXE" \
-        "$0" "$out/apps" apps W16/EDIT.PIF W16/ODD.PIF W16/PROGMAN.INI W16/APPLICAT.GRP > "$out/apps.txt" 2>&1 &
     WINSETUP_SYSINI="boot:SetupState=1" \
         "$0" "$out/first" first CONFIG.SYS AUTOEXEC.BAT CONFIG.OLD AUTOEXEC.OLD W16/WIN.INI W16/SYSTEM.INI > "$out/first.txt" 2>&1 &
     wait
     # in the file: is the text there?
     has() { grep -a -q -i -- "$2" "$out/$s/files/$1" 2>/dev/null || echo "no \"$2\" in $1"; }
-    for s in look settings comps apps first; do
+    for s in look settings first; do
         # (numbers that vary: sizes, memory, the disk's)
         sed -E 's/Static [0-9,]+( KB Free| %? ?Free|% Free)? @/Static N @/; s/([A-Z]:.*\.(EXE|DLL|DRV): )[0-9]+ .*/\1there/' "$out/$s/CSP.LOG" > "$out/$s.got" 2>/dev/null || :
         w=$root/tests/scripts/winsetup/$s.want
@@ -42,8 +36,6 @@ if [ "$script" = check ]; then
         case $s in
         settings) r=$(has SYSTEM.INI '^display.drv=svga.drv'; has SYSTEM.INI '^Width=800'; has SYSTEM.INI '^type=3'
                       has SYSTEM.INI '^mouse.drv=oemmouse.drv'; has WIN.INI '^Speed=3'; has OEMHELP.TXT help) ;;
-        apps) r=$(has EDIT.PIF 'DOSP.EDIT.COM'; has ODD.PIF 'DOSP.ODD.COM'; has APPLICAT.GRP 'MS-DOS Editor'; has APPLICAT.GRP 'WAPP.CCP.EXE') ;;
-        comps) r=$(has GAMES.GRP Reversi) ;;
         first) r=$(has CONFIG.SYS '^STACKS=9,256'; has AUTOEXEC.BAT '^SET TEMP=C:.W16.TEMP'; has CONFIG.OLD '^FILES'; has AUTOEXEC.OLD '^PATH'
                    has WIN.INI '^DefName=A Name'; ! grep -qi SetupState "$out/$s/files/SYSTEM.INI" || echo "SetupState stayed") ;;
         esac

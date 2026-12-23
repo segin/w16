@@ -9,8 +9,6 @@
 /* the menu (the reference's numbers, seen running) */
 #define IDM_SETTINGS    111
 #define IDM_NETWORK     119
-#define IDM_APPS        113
-#define IDM_COMPONENTS  118
 #define IDM_EXIT        101
 #define IDM_CONTENTS    114
 #define IDM_SEARCH      33
@@ -27,12 +25,6 @@
 #define DLG_SETTINGS    5008
 #define DLG_OEM         5021
 #define DLG_RESTART     5012
-#define DLG_APPS        5100
-#define DLG_SEARCH      5101
-#define DLG_SELECT      5102
-#define DLG_SPECIFY     5103
-#define DLG_COMPONENTS  5104
-#define DLG_FILES       5105
 #define DLG_USER        5106
 #define DLG_CONFIG      5040
 #define DLG_REVIEW      5041
@@ -47,22 +39,9 @@
 #define IDC_TEXT        100
 #define IDC_PATH        101
 #define IDC_LIST        102
-#define IDC_LIST2       103
-#define IDC_ADD         104
-#define IDC_REMOVE      105
-#define IDC_ADDALL      106
 #define IDC_BROWSE      107
-#define IDC_GROUPS      108
 #define IDC_OLD         109
 #define IDC_NEW         110
-#define IDC_SEARCH      4300
-#define IDC_SPECIFY     4301
-#define IDC_COMP0       200     /* a component's check box, + its number */
-#define IDC_SIZE0       206
-#define IDC_FILES0      212
-#define IDC_USED        4024
-#define IDC_NEEDED      4010
-#define IDC_FREE        4011
 #define IDC_NAME        111
 #define IDC_COMPANY     112
 #define IDC_CHANGE      4400
@@ -109,18 +88,7 @@ BOOL ask_disk(HWND h, INF *i, const char *disk, const char *file);
 void show_settings(HWND h);
 void change_settings(HWND h);
 
-/* comps.c */
-void components(HWND h);
-
-/* apps.c */
-void setup_apps(HWND h);
-void search_apps(HWND h);
-
 /* progdde.c */
-BOOL pm_begin(void);
-BOOL pm_exec(LPCSTR fmt, ...);
-HGLOBAL pm_groups(void);
-void pm_end(void);
 void default_groups(HWND h);
 
 /* dosini.c */

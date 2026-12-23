@@ -14,9 +14,6 @@ menu -:
   1 111 &Change System Settings...
   1 119 Change &Network Settings...
   1 0 
-  1 113 &Set Up Applications...
-  1 118 &Add/Remove w16 Components...
-  1 0 
   1 101 E&xit
   0 0 &Help
   1 114 &Contents
@@ -48,55 +45,6 @@ active: #32770 "Change System Settings"
   1 Button OK @116,98 88x26
   2 Button Cancel @224,98 88x26
   4100 Button &Help @333,98 88x26
-press 2: 
-cmd - 113: 
-active: #32770 "Set Up Applications"
-  65535 Static Setup can search for applications to set up for use with w16, or ask you to specify an application  @14,13 371x29
-  65535 Static Setup will: @14,52 77x13
-  4300 Button &Search for applications. @28,72 222x20
-  4301 Button &Ask you to specify an application. @28,91 233x20
-  1 Button OK @46,127 79x23
-  2 Button Cancel @154,127 79x23
-  4100 Button &Help @266,127 79x23
-press 2: 
-cmd - 118: 
-active: #32770 "w16 Setup"
-  65535 Static  @14,13 32x32
-  65535 Static These optional components are installed on your system. @63,13 343x16
-  65535 Static  * To add an entire component, check the check box. @63,29 343x13
-  65535 Static  * To delete an entire component, clear the check box. @63,44 343x13
-  65535 Static  * To choose among its files, choose "Select Files." @63,59 357x13
-  65535 Static Bytes Used @198,89 89x13
-  200 Button &Readme Files @14,107 175x16
-  206 Static N @207,109 70x13
-  212 Button Select Files... @308,106 95x20
-  201 Button &Accessories @14,130 175x16
-  207 Static N @207,132 70x13
-  213 Button Select Files... @308,128 95x20
-  202 Button &Games @14,153 175x16
-  208 Static N @207,154 70x13
-  214 Button Select Files... @308,151 95x20
-  203 Button &Screen Savers @14,176 175x16
-  209 Static N @207,177 70x13
-  215 Button Select Files... @308,174 95x20
-  204 Button  @14,198 175x16 hidden
-  210 Static N @207,200 70x13 hidden
-  216 Button Select Files... @308,197 95x20 hidden
-  205 Button  @14,221 175x16 hidden
-  211 Static N @207,223 70x13 hidden
-  217 Button Select Files... @308,219 95x20 hidden
-  65535 Static Disk space used by installed components: @14,250 256x13
-  4024 Static N @273,250 88x13
-  65535 Static Bytes @369,250 42x13
-  65535 Static Additional space needed: @14,270 259x13
-  4010 Static N @273,270 88x13
-  65535 Static Bytes @369,270 42x13
-  65535 Static Space available on your hard disk: @14,289 256x13
-  4011 Static N @273,289 88x13
-  65535 Static Bytes @369,289 42x13
-  1 Button OK @51,322 88x24
-  2 Button Cancel @166,322 88x24
-  4100 Button &Help @282,322 88x24
 press 2: 
 cmd - 103: 
 active: #32770 "About Setup"
