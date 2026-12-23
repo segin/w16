@@ -3,12 +3,13 @@
 # commit as the releases are: OUTDIR/w16-V-COMMIT.zip, the install tree
 # (build/w16) as W16\ with the licence beside it; OUTDIR/w16-V-COMMIT-qemu.img,
 # a bootable hard disk with the same tree in C:\W16, and -qemu.zip, that
-# disk zipped. "-dirty": files not committed went in.
+# disk zipped with assets/dist/README.TXT. "-dirty": files not committed went in.
 #   usage: tools/mkdist.sh OUTDIR
 # The disk: tools/mkhdd.py's (256 MB, one FAT16 partition), MS-DOS 4.00
 # built from Microsoft's MIT-licensed source (make msdos), HimemX as the
-# XMS driver ($W16_HIMEMX, default .tools/himemx/HIMEMX.EXE: free software
-# with a licence of its own, not in this repository), WIN from
+# XMS driver ($W16_HIMEMX, default .tools/himemx/HIMEMX.EXE: free software,
+# not in this repository; assets/dist/HIMEMX.TXT, its notice, licence and
+# source, goes with it), WIN from
 # AUTOEXEC.BAT. Without them the zip alone is made.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -31,13 +32,17 @@ fi
 printf 'FILES=40\r\nBUFFERS=20\r\nDEVICE=C:\\HIMEMX.EXE\r\n' > "$work/CONFIG.SYS"
 printf '@ECHO OFF\r\nPROMPT $P$G\r\nPATH C:\\W16;C:\\\r\nSET TEMP=C:\\TEMP\r\nSET BLASTER=A220 I7 D1 H5 T6\r\nCD \\W16\r\nWIN\r\n' > "$work/AUTOEXEC.BAT"
 sed 's/$/\r/' "$root/msdos/LICENSE" > "$work/MSDOS.TXT"
+sed 's/$/\r/' "$root/assets/dist/HIMEMX.TXT" > "$work/HIMEMX.TXT"
 mkdir "$work/TEMP"
 echo 'Temporary files of programs go here.' | sed 's/$/\r/' > "$work/TEMP/README.TXT"
 rm -f "$out/$name-qemu.img"
 python3 "$root/tools/mkhdd.py" "$out/$name-qemu.img" --mbr "$root/build/hdd/MBR.BIN" --os tddos --cyl 520 \
-    "$work/CONFIG.SYS" "$work/AUTOEXEC.BAT" "$xms=HIMEMX.EXE" "$work/LICENSE.TXT" "$work/MSDOS.TXT" \
+    "$work/CONFIG.SYS" "$work/AUTOEXEC.BAT" "$xms=HIMEMX.EXE" "$work/LICENSE.TXT" "$work/MSDOS.TXT" "$work/HIMEMX.TXT" \
     "$work/W16=W16" "$work/TEMP=TEMP" > "$work/log" 2>&1 || { cat "$work/log" >&2; exit 1; }
 echo "mkdist: $out/$name-qemu.img, $(stat -c %s "$out/$name-qemu.img") bytes"
 rm -f "$out/$name-qemu.zip"
-(cd "$out" && zip -q -X "$name-qemu.zip" "$name-qemu.img")
+sed -e "s/@VERSION@/$(cat "$root/VERSION")/; s/@NAME@/$name-qemu/" -e 's/$/\r/' \
+    "$root/assets/dist/README.TXT" > "$work/README.TXT"
+(cd "$out" && zip -q -X "$name-qemu.zip" "$name-qemu.img" && zip -q -X -j "$name-qemu.zip" "$work/README.TXT" \
+    "$work/HIMEMX.TXT" "$work/MSDOS.TXT" "$work/LICENSE.TXT")
 echo "mkdist: $out/$name-qemu.zip, $(stat -c %s "$out/$name-qemu.zip") bytes"
