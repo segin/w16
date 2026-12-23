@@ -17,6 +17,10 @@
 # PID afterwards. Exit status: COMMAND's.
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only: never the user's desktop
+# sdl12-compat 1.2.78 crashes DOSBox in SDL_UpdateRects (2026-12-23): an
+# older libSDL-1.2 in .tools/sdl12/lib is taken instead
+sdl=$(cd "$(dirname "$0")/.." && pwd)/.tools/sdl12/lib
+[ ! -d "$sdl" ] || export LD_LIBRARY_PATH="$sdl${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 [ $# -ge 1 ] || { sed -n '2,/^set -eu/p' "$0" | sed '$d'; exit 2; }
 d=$(mktemp -d "${TMPDIR:-/tmp}/w16xvfb.XXXXXX")
 Xvfb -displayfd 3 -screen 0 "${XVFB_SCREEN:-1024x768x24}" -nolisten tcp 3> "$d/display" 2> "$d/err" &

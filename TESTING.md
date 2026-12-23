@@ -440,6 +440,8 @@ the scripts of `tests/scripts/smbcli` with Microsoft's VREDIR.386 and w16's agai
 `CLICMP_REF=DIR` keeps Microsoft's results for later runs; boot-test case `vredir`. `tests/smb/clirun.sh` is one run.
 `tests/smb/lanlist.sh OUTDIR [ms|w16 [ms|w16]]` has two guests on a private network and looks at the browser.
 
+Drivers for CONFIG.SYS: `tests/dossys.sh` boots MS-DOS 4.00 under QEMU with one and runs a program; `tests/ramdrive.sh OUTDIR [NAME ...]` (RAMDRIVE.SYS, 12.31) and `tests/ifshlp.sh OUTDIR [PART ...]` (IFSHLP.SYS, 12.30) compare w16's with WfW 3.11's, boot-test cases `ramdrive` and `ifshlp`.
+
 Run the boot test from a copy if you will edit the scripts while it runs:
 `cp tests/boottest.sh build/boottest-snapshot.sh && sh build/boottest-snapshot.sh`.
 

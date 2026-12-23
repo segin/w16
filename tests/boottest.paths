@@ -164,6 +164,9 @@ win386/                 =build/win386/WIN386.EXE win386* k386* dosx* vsd vdmad m
 msdos/                  cpuflags qemubox win386hdd
 win386/vserver/          vserver vserverlan
 win386/vredir/           vredir
+drivers/ifshlp/          ifshlp
+drivers/ramdrive/        ramdrive
+tests/dossys.sh          ifshlp ramdrive
 win386/vxd/blockdev*     blockdev int13
 win386/vxd/int13*        int13
 win386/vmm/              sse

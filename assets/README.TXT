@@ -42,6 +42,11 @@ is newer. Neither mode needs anything of Microsoft's.
                           PIFEDIT.HLP)
   CMD.PIF                 "Command Prompt": COMMAND.COM in a window in
                           386 Enhanced mode (File > Run CMD.PIF)
+  RAMDRIVE.SYS            a disk in memory, a DOS driver. In
+                          CONFIG.SYS, after the XMS driver:
+                          DEVICE=C:\W16\RAMDRIVE.SYS 2048 /E
+                          (2048 KB of extended memory; /A expanded
+                          memory; neither: below 640 KB)
   WINHELP.EXE             Help: shows Windows 3.x .HLP files, and the
                           topics programs ask for (their Help menus and
                           F1). The help files themselves are not part of

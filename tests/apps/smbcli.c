@@ -30,9 +30,12 @@
  *   msg NAME LENGTH           NETAPI.DLL's NetMessageBufferSend: a text of that length
  *   ncb CMD LANA NAME KIND    INT 5Ch: the result, the length, an adapter status' names (33h)
  *   logon NAME PW             INT 2Fh AX=1181h, as WFWNET.DRV's logon does
+ *   doscds X, dossft          what the redirector put in MS-DOS's own tables: the drive's current directory
+ *                             structure from 43h on, the open files marked as the network's (MS-DOS 4 and up)
  *   sleep MS, say TEXT, time, stay
  */
 #include <windows.h>
+#include <string.h>
 
 static unsigned r_ax, r_bx, r_cx, r_dx, r_si, r_di, r_ds, r_es, r_fl;
 #define FP_SEG(p) HIWORD((DWORD)(p))
@@ -70,6 +73,63 @@ static void outf(const char *f, unsigned long a, unsigned long b, unsigned long 
     char t[120];
     wsprintf(t, f, a, b, c);
     out(t);
+}
+
+/** @brief A selector for real-mode memory. @param seg its segment @return it */
+static UINT lowsel(unsigned seg)
+{
+    static UINT sel;
+    if (!sel) sel = AllocSelector(HIWORD((DWORD)(void FAR *)&sel));
+    SetSelectorBase(sel, (DWORD)seg << 4);
+    SetSelectorLimit(sel, 0xFFFFul);
+    return sel;
+}
+
+/** @brief Bytes of one of DOS's tables, far addresses in it named when
+ *         they are the NUL device's header (NUL).
+ *  @param p the entry @param from the first @param to past the last
+ *  @param nul NUL's header, a real-mode address */
+static void table(const BYTE FAR *p, int from, int to, DWORD nul)
+{
+    for (; from < to; from++) {
+        if (from + 4 <= to && *(DWORD FAR *)(p + from) == nul) { outf(" %lx=NUL", from, 0, 0); from += 3; }
+        else outf(" %lx=%02lx", from, p[from], 0);
+    }
+    out("\r\n");
+}
+
+/** @brief doscds and dossft. @param drive 0 = A:, -1 = the open files */
+static void dostables(int drive)
+{
+    DWORD nul, t;
+    unsigned seg, off, n, i;
+    const BYTE FAR *p;
+    memset(&m, 0, sizeof(m));
+    m.ax = 0x5200;
+    real_int(0x21, &m);
+    seg = m.es; off = (unsigned)m.bx;
+    nul = MAKELONG(off + 0x22, seg);
+    /* where IFS$HLP$ is */
+    for (t = nul; LOWORD(t) != 0xFFFF; t = *(DWORD FAR *)p) {
+        p = MAKELP(lowsel(HIWORD(t)), LOWORD(t));
+        if (!_fmemcmp(p + 10, "IFS$HLP$", 8)) { outf("IFS$HLP$ at %04lx:%04lx;", HIWORD(t), LOWORD(t), 0);
+            out(" data"); table(p, 0x12, 0x4C, nul); break; }
+    }
+    p = MAKELP(lowsel(seg), off);
+    if (drive >= 0) {
+        t = *(DWORD FAR *)(p + 0x16);
+        p = MAKELP(lowsel(HIWORD(t)), LOWORD(t));
+        table(p + drive * 0x58, 0x43, 0x58, nul);
+        return;
+    }
+    t = *(DWORD FAR *)(p + 4);
+    while (LOWORD(t) != 0xFFFF) {
+        p = MAKELP(lowsel(HIWORD(t)), LOWORD(t));
+        n = *(WORD FAR *)(p + 4);
+        for (i = 0; i < n && i < 255; i++)
+            if (*(WORD FAR *)(p + 6 + i * 0x3B) && (p[6 + i * 0x3B + 6] & 0x80)) table(p + 6 + i * 0x3B, 0, 0x3B, nul);
+        t = *(DWORD FAR *)p;
+    }
 }
 
 /** @brief A hexadecimal word of the line. */
@@ -542,6 +602,8 @@ static void step(void)
             while (PeekMessage(&m, 0, 0, 0, PM_REMOVE)) DispatchMessage(&m);
         }
     } else if (IS("time")) outf("%lu", GetTickCount(), 0, 0);
+    else if (IS("doscds")) dostables(word_[1][0] - 'A');
+    else if (IS("dossft")) dostables(-1);
     else if (IS("stay")) stay = 1;
     else if (!IS("say")) out("?");
 }

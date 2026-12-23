@@ -104,6 +104,8 @@ IFS=,; for e in $envs; do [ -n "$e" ] && export "$(printf '%s' "$e" | base64 -d)
 cases="$*"
 cd "$dir" || exit 2
 [ -e .tools ] || ln -s "$tools" .tools
+# (an older libSDL-1.2 for DOSBox, tests/xvfb.sh)
+[ ! -d .tools/sdl12/lib ] || export LD_LIBRARY_PATH="$(cd .tools/sdl12/lib && pwd)"
 mkdir -p build
 cache=$(cd .. && pwd)/../w16-refcache
 [ -e build/refcache ] || ln -s "$cache" build/refcache

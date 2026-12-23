@@ -2253,6 +2253,28 @@ Every procedure gets a request block and returns DOS's error, also stored at +1A
 
 **Tested:** `tests/smb/clicmp.sh`: SMBCLI.EXE (`tests/apps/smbcli.c`) carries out the scripts of `tests/scripts/smbcli` in the reference WfW, with Microsoft's VREDIR.386 and with ours, against `tests/smb/smbsrv.py`, a small SMB server on the host with fixed files that can also misbehave (sessions dropped, late, short and damaged replies); the guest reaches nothing else. The results must be the same; what differs on purpose is in the scripts' `.w16` files. Boot-test case `vredir`. `tests/smb/lanclient.sh OUTDIR ms|w16 file=...VREDIR.386=WINDOWS/SYSTEM/VREDIR.386`: three clients with ours on Microsoft's server and on w16's (copies both ways compared, a program run from the share, printing, locks between two, one switched off while it writes): the same results as with Microsoft's redirector, though it wrote less in the same time (each write is waited for). `tests/smb/lanlist.sh`: the lists of servers on a private network, w16's and Microsoft's redirectors and servers in any pairing.
 
+### 12.30 IFSHLP.SYS: the redirector's helper in real mode (`drivers/ifshlp/`)
+
+A character device, `IFS$HLP$`, that WfW 3.11 needs in CONFIG.SYS: IFSMGR.386 finds it at start-up. w16's is one NASM file, built as `build/dos/IFSHLP.SYS`; like VREDIR.386 it is not in the install tree, as w16 has no network of its own to use it.
+
+**Finding it.** Reading 8 bytes from the device, or IOCTL read of 8 bytes whose buffer starts E970h, 3734h, gives DWORD EF703734h and the address of the far entry (C calling, the function number first): 0 the shared block, 1 attach a handler, 2 detach, 3/4 make a parallel port exist or not (port address 2 in the BIOS's table), 5 hand over to Windows, 6/7 the lock flag (both answer 1), 8 the flags, 9/11 the second set of vectors on and off (INT 2Ah, 28h, 08h to 0Fh, 70h, 72h to 74h, 76h, 77h), 10 a callback for one of them, 12 the information block.
+
+**The shared block** is longer than its first fields, and the redirector uses the rest: work areas' addresses at +28h, a flag byte for each function of INT 2Fh AH=11h from +2Eh, and at +1C8h the address it marks its drives and open files with (MS-DOS 4's CDS+52h and SFT+37h). With other bytes there WfW does not start, or gives other error numbers.
+
+**The handler** gets a far jump with interrupts off, the caller's registers but BX, a number, and on the stack BX and an IRET frame, to the caller or back into the driver. Attached, it gets: INT 21h AH=5Eh from AL=2, AH=5Fh but 2 to 4 and 6 to 8 (DOS's own); INT 2Fh AH=11h: names without a drive (DOS's THISCDS is FFFFh) for the functions that take a name, 1Dh (then passed on), 1Eh (its answer goes into the caller's registers, INT 2Fh AX=1218h), 80h to 82h, 84h, 86h, 8Bh to 8Fh; AH=05h (carry: passed on); 1605h after the others, 1606h, 1608h, 1609h before them; the two deadlines in the shared block, in milliseconds counted at INT 08h. INT 2Ah AH=1 and 4 become INT 5Ch.
+
+**Different on purpose:** the seconds since 1980 are right (the reference's days are off by a constant); a caller gets its own flags back but for carry; INT 2Fh AX=BF02h and BF03h leave DX alone; registering with the kernel debugger (INT 68h) is not done.
+
+**Tested:** `tests/ifshlp.sh`: IFSPROBE.EXE (`tests/dos/ifsprobe.c`) attaches its own handler and makes every call, in MS-DOS 4.00 under QEMU, on both drivers; CHAINSEE.SYS below them counts what they pass on. All of `tests/smb/clicmp.sh`'s scripts in WfW 3.11 on w16's driver give the reference's results. Boot-test case `ifshlp`. **Not tested:** MS-DOS 3.3 and 5 and later; WfW's real-mode redirector (NET START).
+
+### 12.31 RAMDRIVE.SYS (`drivers/ramdrive/`)
+
+`DEVICE=C:\W16\RAMDRIVE.SYS [KB [sector size [root entries]]] [/E | /A]`: a disk in conventional, extended (XMS) or expanded (EMS 3.2) memory, one NASM file, in the install tree. The volume is the reference's to the byte: one FAT of 12-bit entries, media F8h, clusters doubled until at most 4072 are left, the smallest FAT that holds them, a directory of 16 entries where the one asked for does not fit; sectors of 128 and 256 bytes are doubled from 8 and 16 MB on. Extended memory gives what there is when less than asked, expanded memory whole 16 KB pages; in conventional memory 64 KB must be left. The driver keeps only the engine it needs and formats the disk from a copy of itself, as in conventional memory the disk begins where its loading code lies. With /A it takes INT 19h to give the pages back.
+
+**Different on purpose:** the maker's name in the first line; 540 KB of conventional memory is refused (the reference takes it, and DOS then has no room to start). As there, MS-DOS 7 is refused, and MS-DOS 4 does not go on with sectors of 1024 bytes.
+
+**Tested:** `tests/ramdrive.sh`: RDPROBE.EXE (`tests/dos/rdprobe.c`) with both drivers for the same CONFIG.SYS lines: messages, volume, requests put to the driver, sectors and files written and read. Boot-test case `ramdrive`.
+
 ## 13. SHELL
 
 `SHELL.DLL` (module SHELL) is the shell library of Windows 3.1: the registration database, drag and drop for receivers, `ShellExecute`/`FindExecutable`, icon extraction, the About box, environment substitution, and the shell hook. w16's is `shell/shelldll/` (`make shelldll`: `build/dos/SHELL.DLL`, also `build/w16/SYSTEM/SHELL.DLL`). It is a drop-in replacement: copied over `WINDOWS\SYSTEM\SHELL.DLL` it serves Microsoft's Program Manager, File Manager and applets. Windows 2.x has no SHELL.DLL (§8), so there is no 2.x build.

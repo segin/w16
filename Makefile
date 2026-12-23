@@ -1829,6 +1829,42 @@ $(DOS)/MCBCHK.EXE: $(B)/tests/mcbchk.o
 	@mkdir -p $(@D)
 	$(WLINK) option quiet format dos name $@ option stack=4096 \
 	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file $(B)/tests/mcbchk.o
+# RAMDRIVE.SYS: a disk in memory, for CONFIG.SYS
+$(DOS)/RAMDRIVE.SYS: drivers/ramdrive/ramdrive.asm
+	@mkdir -p $(@D)
+	$(NASM) -f bin -o $@ $<
+dos: $(DOS)/RAMDRIVE.SYS
+# IFSHLP.SYS: the real-mode helper of Windows for Workgroups' redirector
+$(DOS)/IFSHLP.SYS: drivers/ifshlp/ifshlp.asm
+	@mkdir -p $(@D)
+	$(NASM) -f bin -o $@ $<
+dos: $(DOS)/IFSHLP.SYS
+# RDPROBE.EXE: a RAM disk driver asked directly and through DOS
+# (tests/dos/rdprobe.c; tests/ramdrive.sh, boot-test case ramdrive)
+$(B)/tests/rdprobe.o: tests/dos/rdprobe.c
+	@mkdir -p $(@D)
+	$(WCC) -q -zq -bt=dos -ms -s -ox -i=$(WATCOM)/h -fo=$@ $<
+$(DOS)/RDPROBE.EXE: $(B)/tests/rdprobe.o
+	@mkdir -p $(@D)
+	$(WLINK) option quiet format dos name $@ option stack=4096 \
+	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file $(B)/tests/rdprobe.o
+dos: $(DOS)/RDPROBE.EXE
+# IFSPROBE.EXE: what IFSHLP.SYS does, asked through IFS$$HLP$$
+# (tests/dos/ifsprobe.c, ifsasm.asm; tests/ifshlp.sh, boot-test case ifshlp)
+$(B)/tests/ifsprobe.o: tests/dos/ifsprobe.c
+	@mkdir -p $(@D)
+	$(WCC) -q -zq -bt=dos -ms -s -os -i=$(WATCOM)/h -fo=$@ $<
+$(B)/tests/ifsasm.o: tests/dos/ifsasm.asm
+	@mkdir -p $(@D)
+	$(NASM) -f obj -o $@ $<
+$(DOS)/IFSPROBE.EXE: $(B)/tests/ifsprobe.o $(B)/tests/ifsasm.o
+	@mkdir -p $(@D)
+	$(WLINK) option quiet format dos name $@ option map=$(B)/tests/ifsprobe.map option stack=4096 \
+	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file { $(B)/tests/ifsprobe.o $(B)/tests/ifsasm.o }
+$(DOS)/CHAINSEE.SYS: tests/dos/chainsee.asm
+	@mkdir -p $(@D)
+	$(NASM) -f bin -o $@ $<
+dos: $(DOS)/IFSPROBE.EXE $(DOS)/CHAINSEE.SYS
 # ERR2OUT.EXE: a DOS program run with standard error on standard output
 # (tests/dos/err2out.c; tests/expandrun.sh)
 $(B)/tests/err2out.o: tests/dos/err2out.c
@@ -3153,6 +3189,12 @@ $(DOS)/EXPAND.EXE: $(B)/shell/expand.o
 	$(WLINK) option quiet format dos name $@ option stack=4096 \
 	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file $(B)/shell/expand.o
 dos: $(DOS)/EXPAND.EXE
+# RAMDRIVE.SYS, in the Windows directory as on 3.1
+W16TREE += $(W16)/RAMDRIVE.SYS
+install-tree: $(W16)/RAMDRIVE.SYS
+$(W16)/RAMDRIVE.SYS: $(DOS)/RAMDRIVE.SYS
+	@mkdir -p $(@D)
+	cp $< $@
 W16TREE += $(W16)/EXPAND.EXE
 install-tree: $(W16)/EXPAND.EXE
 $(W16)/EXPAND.EXE: $(DOS)/EXPAND.EXE
