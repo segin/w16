@@ -12,6 +12,7 @@ WIN.COM | starts w16
 WIN.INI SYSTEM.INI CONTROL.INI PROGMAN.INI | the settings
 CMD.PIF _DEFAULT.PIF | how DOS programs run
 RAMDRIVE.SYS | a disk in memory, for CONFIG.SYS
+IFSHLP.SYS | what a network needs of DOS, for CONFIG.SYS
 README.TXT | read this first
 FILES.TXT | this list
 = Program Manager

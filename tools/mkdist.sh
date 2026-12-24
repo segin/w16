@@ -29,7 +29,7 @@ if [ ! -f "$xms" ] || [ ! -f "$root/build/msdos/src/BIOS/IO.SYS" ]; then
     echo "mkdist: no disk image (it needs HimemX, \$W16_HIMEMX, and make msdos)"
     exit 0
 fi
-printf 'FILES=40\r\nBUFFERS=20\r\nDEVICE=C:\\HIMEMX.EXE\r\n' > "$work/CONFIG.SYS"
+printf 'FILES=40\r\nBUFFERS=20\r\nDEVICE=C:\\HIMEMX.EXE\r\nDEVICE=C:\\W16\\IFSHLP.SYS\r\nDEVICE=C:\\W16\\RAMDRIVE.SYS 2048 /E\r\nLASTDRIVE=Z\r\n' > "$work/CONFIG.SYS"
 printf '@ECHO OFF\r\nPROMPT $P$G\r\nPATH C:\\W16;C:\\\r\nSET TEMP=C:\\TEMP\r\nSET BLASTER=A220 I7 D1 H5 T6\r\nCD \\W16\r\nWIN\r\n' > "$work/AUTOEXEC.BAT"
 sed 's/$/\r/' "$root/msdos/LICENSE" > "$work/MSDOS.TXT"
 sed 's/$/\r/' "$root/assets/dist/HIMEMX.TXT" > "$work/HIMEMX.TXT"

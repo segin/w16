@@ -3317,6 +3317,12 @@ install-tree: $(W16)/RAMDRIVE.SYS
 $(W16)/RAMDRIVE.SYS: $(DOS)/RAMDRIVE.SYS
 	@mkdir -p $(@D)
 	cp $< $@
+# IFSHLP.SYS, there too as on Windows for Workgroups
+W16TREE += $(W16)/IFSHLP.SYS
+install-tree: $(W16)/IFSHLP.SYS
+$(W16)/IFSHLP.SYS: $(DOS)/IFSHLP.SYS
+	@mkdir -p $(@D)
+	cp $< $@
 W16TREE += $(W16)/EXPAND.EXE
 install-tree: $(W16)/EXPAND.EXE
 $(W16)/EXPAND.EXE: $(DOS)/EXPAND.EXE

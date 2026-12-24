@@ -13,7 +13,8 @@ w16 @VERSION@ - QEMU disk image
   C:\W16                             w16 @VERSION@ (public domain, CC0 1.0;
                                      LICENSE.TXT); FILES.TXT there lists
                                      every file
-  C:\CONFIG.SYS, C:\AUTOEXEC.BAT     load HimemX and start WIN
+  C:\CONFIG.SYS, C:\AUTOEXEC.BAT     load HimemX, w16's IFSHLP.SYS and
+                                     RAMDRIVE.SYS (D:, 2 MB) and start WIN
 
 Run it with QEMU and KVM:
 
