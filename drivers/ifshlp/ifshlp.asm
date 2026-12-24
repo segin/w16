@@ -15,10 +15,15 @@
 ; caller's but BX, a number for what happened; on the stack BX's own value,
 ; then an IRET frame. "pop bx / iret" goes back: to the caller itself, or
 ; into this driver where it has something left to do.
-;     BX = AH of INT 21h (5Eh, 5Fh)        76h + AL of INT 2Fh AH=11h (its
+;     BX = AH of INT 21h                   76h + AL of INT 2Fh AH=11h (its
 ;          functions 80h to 8Fh: 26h + AL)
-;          C7h Windows starts or ends      CAh, CBh a deadline came
-;          CEh Windows ended (function 5)  D2h INT 2Fh AH=05h
+;          C7h Windows starts or ends      C9h DOS idle
+;          CAh, CBh a deadline came        CCh a printer's area is full
+;          CDh INT 2Fh AH=02h, BFh         CEh Windows ended (function 5)
+;          D2h INT 2Fh AH=05h
+;
+; Which calls it gets, the redirector says with a byte of flags for each
+; number from 0 to 255 (flags, 52h): its drives, its open files, its printers.
 ;
 ; Build: nasm -f bin -o IFSHLP.SYS ifshlp.asm
 
@@ -47,30 +52,41 @@ nuldev  dw 0, 0                 ; 20h: the NUL device's header
 shared:                         ; 24h: what function 0 points at
 crit    dw 0, 0                 ; DOS's critical error flag (InDOS after it)
 thissft dw 59Eh                 ; 28h: in DOS's segment: THISSFT, THISCDS after it
-        dw 33Ch, 56Bh           ; the process, the attribute asked for
+saveat  dw 33Ch, 56Bh           ; its critical errors' room (the ways out that
+                                ; may be offered at +0Fh); the attribute
         dw 9
 lol     dw 0, 0                 ; 30h: the List of Lists
 drive   db 0                    ; 34h: the current drive at function 1
 control db 0                    ; 35h: bit 0: leave the timer alone
         db 8
-        db 0
+waiting db 0                    ; 37h: tell the handler when DOS is idle
 seconds dd 0                    ; 38h: since 1980
 millis  dd 0                    ; 3Ch: 55 a tick
 due0    dw -1, NEVER            ; 40h: in millis: called at each tick from then
 due1    dw -1, NEVER            ; 44h: called once
-helper  dw nothing, 0           ; 48h: an address in this driver
-        dw work0, work1, work2  ; 4Ch
-; 52h: of each function of INT 2Fh AH=11h, by AL, what the redirector does
-; with it (its own flags: 80h = it has it)
-        db 0A0h, 0A0h, 82h, 82h, 0A2h, 0C0h, 0C2h, 82h, 0C2h, 0C0h
+helper  dw criterr, 0           ; 48h: for a critical error
+areas   dw work0, work1, work2  ; 4Ch: the printers'
+; 52h: flags, by a number that is a drive (1 = A:), DOS's number of an open
+; file, a printer's digit ('1') or a function
+F_DRIVE equ 1                   ; the redirector's drive
+F_DOS5F equ 2                   ; INT 21h AH=5Fh, by AL: DOS's own
+F_FILE  equ 4                   ; the redirector's open file
+F_LPT   equ 10h                 ; its printer
+F_2A    equ 20h                 ; INT 2Ah, by AH: looked at
+F_WIN   equ 40h                 ; INT 2Fh AH=16h, by AL: looked at
+F_REDIR equ 80h                 ; INT 2Fh AH=11h, by AL: looked at
+flags:  db 0A0h, 0A0h, 82h, 82h, 0A2h, 0C0h, 0C2h, 82h, 0C2h, 0C0h
         times 26h db 80h
         times 47h db 0
         db 82h
         times 8 db 0
         db 0C2h, 80h, 80h, 80h, 0A0h
         times 0Bh db 80h
-        times 156h - ($ - $$) db 0
-; three work areas of the redirector's
+        times 153h - ($ - $$) db 0
+busy    db 0                    ; 153h: how deep in the redirector (it counts)
+printed dw 0                    ; 154h: characters taken for its printers
+; a printer's characters on their way: how many (FFh: nothing begun), for how
+; many there is room, they
 work0   db 0FFh, 1
         times 14 db 0
 work1   db 0FFh, 1
@@ -80,14 +96,18 @@ work2   db 0FFh, 1
         times 1D7h - ($ - $$) db 0
         dw -1, -1
         db 0, 10h, 0, 0, 0, 0
-        db 'LPT?    '           ; 1E1h
-        times 1ECh - ($ - $$) db 0
+        db 'LPT?   '            ; 1E1h
+ended   dw ' ', 0               ; 1E8h: how a program was ended, its parent
 ; the address the redirector marks its drives and open files with, in
 ; MS-DOS 4's structures (CDS+52h, SFT+37h)
 mark    dw markblk, 0           ; 1ECh
 
 reqptr  dw 0, 0
+dosbp   dw 0                    ; DOS's registers during INT 2Fh AX=111Eh
+dosds   dw 0
+doses   dw 0
 part    dw 0                    ; of a second, in ms
+pmode   db 0                    ; the printers' redirection mode (INT 2Fh AX=1125h)
 handed  db 0                    ; function 5 was called: tell at Windows' end
         align 2, db 0
 markblk times 16 db 0
@@ -223,7 +243,7 @@ f_attach:
         mov ax, NEVER
         mov [due0 + 2], ax
         mov [due1 + 2], ax
-        mov byte [control + 2], 0
+        mov byte [waiting], 0
         mov bx, first
         mov cx, nfirst
         call hook
@@ -482,25 +502,99 @@ slots   times nsecond dd 0
 %%back:
 %endmacro
 
-; ---- INT 21h: the network functions DOS has none of its own for ----
+; ---- INT 21h: calls on the redirector's drives and open files, and the
+; network functions DOS has none of its own for ----
+K_DRIVE equ 1                   ; a drive in DL
+K_FILE  equ 2                   ; a handle in BX
+K_44    equ 3
+K_5E    equ 4
+K_5F    equ 5
+kinds:  times 1Ch db 0
+        db K_DRIVE                      ; 1Ch
+        times 36h - 1Dh db 0
+        db K_DRIVE                      ; 36h
+        times 3Eh - 37h db 0
+        db K_FILE, K_FILE, K_FILE, 0, K_FILE, 0, K_44, 0, 0, K_DRIVE    ; 3Eh..47h
+        times 57h - 48h db 0
+        db K_FILE                       ; 57h
+        times 5Ch - 58h db 0
+        db K_FILE, 0, K_5E, K_5F        ; 5Ch..5Fh
+        times 68h - 60h db 0
+        db K_FILE                       ; 68h
+
 h21h:   test byte [cs:status], ATTACHED
         jz .pass
-        cmp ah, 5Eh
-        je .5e
-        cmp ah, 5Fh
-        jne .pass
-        cmp al, 2               ; the list and connections: DOS asks for
-        jb .take                ; them itself, INT 2Fh AX=111Eh
-        cmp al, 5
-        je .take
-        cmp al, 8
-        jbe .pass
-.take:  push bx
+        cmp ah, 68h
+        ja .pass
+        push bx
         mov bl, ah
         xor bh, bh
-        jmp far [cs:handler]
+        mov bl, [cs:kinds + bx]
+        cmp bl, 0
+        je .no
+        cmp bl, K_DRIVE
+        je .drive
+        cmp bl, K_FILE
+        je .file
+        cmp bl, K_5E
+        je .5e
+        cmp bl, K_5F
+        je .5f
+        cmp al, 3               ; 44h: by its function
+        jbe .file
+        cmp al, 6
+        jb .no
+        cmp al, 7
+        jbe .file
+        cmp al, 0Ah
+        je .file
+        ja .no
+        pop bx                  ; 4408h, 4409h: a drive in BL
+        push bx
+        jmp short .drv
+.drive: mov bl, dl
+.drv:   xor bh, bh
+        cmp bl, 0
+        jne .known
+        push ds                 ; the current one
+        lds bx, [cs:crit]
+        mov bl, [bx + 16h]
+        pop ds
+        xor bh, bh
+        inc bx
+.known: test byte [cs:flags + bx], F_DRIVE
+.if:    jz .no
+.take:  mov bl, ah
+        xor bh, bh
+        jmp far [cs:handler]    ; (BX pushed above)
+.file:  pop bx
+        push bx
+        push ds
+        push si
+        lds si, [cs:crit]
+        mov ds, [si + 10h]      ; the program's PSP: its handles
+        cmp [32h], bx
+        jb .none
+        lds si, [34h]
+        mov bl, [si + bx]
+        xor bh, bh
+        test byte [cs:flags + bx], F_FILE
+        pop si
+        pop ds
+        jmp .if
+.none:  pop si
+        pop ds
+        jmp short .no
 .5e:    cmp al, 2               ; 0, 1: the machine's name, DOS's
-        jae .take
+        jb .no
+        cmp al, 5
+        jbe .take
+        jmp short .no
+.5f:    mov bl, al              ; (the list and connections: DOS asks for them
+        xor bh, bh              ; itself, INT 2Fh AX=111Eh)
+        test byte [cs:flags + bx], F_DOS5F
+        jz .take
+.no:    pop bx
 .pass:  db 0EAh
 ..@old21h  dd 0
 
@@ -517,8 +611,10 @@ h2Fh:   cmp ax, 1606h
         je .errors
         cmp ah, 0B8h
         je .net
-        cmp ax, 200h
-        je .there
+        cmp ah, 2
+        je .print
+        cmp ah, 0BFh
+        je .print2
 .pass:  db 0EAh
 ..@old2Fh  dd 0
 
@@ -538,15 +634,56 @@ h2Fh:   cmp ax, 1606h
         mov bx, 0CEh
         jmp far [cs:saved]
 
-; 1605h: the others first; 1606h, 1608h, 1609h: this first
-.win:   cmp al, 5
+; AH=02h: what a program asks of the network's printer (DX), once there is
+; something of it; 1 has nothing to do. BX of AH=BFh, 2 and 3: from 1
+.print: cmp al, 0
+        je .there
+        cmp al, 4
+        ja .pass
+        push bx
+        jmp short .printer
+.print2:
+        cmp al, 2
+        jb .pass
+        cmp al, 3
+        ja .pass
+        push bx
+        cmp bx, 1
+        jb .notours
+        cmp bx, 3
+        ja .notours
+        mov dx, bx
+        dec dx
+.printer:
+        cmp dx, 3
+        jae .notours
+        mov bx, dx
+        add bx, bx
+        mov bx, [cs:areas + bx]
+        cmp byte [cs:bx], 0FFh
+        je .notours
+        mov bx, 0CDh
+        cmp ax, 201h
+        je .printed
+        jmp far [cs:handler]
+.printed:
+        pop bx
+        iret
+.notours:
+        pop bx
+        jmp .pass
+
+; 1605h: the others first; 1606h, 1608h, 1609h: this first; 1680h: idle
+.win:   push bx
+        mov bl, al
+        xor bh, bh
+        test byte [cs:flags + bx], F_WIN
+        pop bx
+        jz .pass
+        cmp al, 80h
+        je .idle
+        cmp al, 5
         je .winstart
-        cmp al, 6
-        je .wintell
-        cmp al, 8
-        je .wintell
-        cmp al, 9
-        jne .pass
 .wintell:
         tell 0C7h
         jmp .pass
@@ -556,6 +693,11 @@ h2Fh:   cmp ax, 1606h
         push bx
         mov bx, 0C7h
         jmp far [cs:handler]
+
+.idle:  cmp byte [cs:waiting], 0
+        je .pass2
+        jmp tellidle
+.pass2: jmp .pass
 
 ; AH=B8h: the network's installation check, its version
 .net:   cmp al, 0
@@ -586,48 +728,121 @@ h2Fh:   cmp ax, 1606h
         jmp .pass
 
 ; AH=11h: DOS's redirector calls
-.redir: cmp al, 0
-        je .there
-        cmp al, 1Dh
-        je .closeall
-        cmp al, 1Eh
-        je .function
-        cmp al, 25h
-        je .printmode
-        cmp al, 80h
-        jae .control
-        cmp al, 2Eh
-        ja .pass
-        ; the rest: only names without a drive (DOS's THISCDS is FFFF)
-        push bx
+.redir: push bx
         mov bl, al
         xor bh, bh
-        cmp byte [cs:isname + bx], 0
-        je .notours
-        push ds
+        test byte [cs:flags + bx], F_REDIR
+        jz .notours
+        cmp al, 80h
+        jae .control
+        cmp al, 2Fh
+        ja .notours
+        mov bl, [cs:redirkind + bx]
+        add bx, bx
+        jmp [cs:.rkinds + bx]
+.rkinds dw .notours, .rcheck, .name, .openfile, .next, .closeall, .function
+        dw .lptname, .printmode, .seek
+.rcheck:
+        pop bx
+        jmp .there
+
+; a name: the one DOS works on begins with a drive of the redirector's, or it
+; has none (DOS's THISCDS is FFFF)
+.name:  push ds
         mov ds, [cs:crit + 2]
         mov bx, [cs:thissft]
         cmp word [bx + 4], -1
+        je .named
+        mov bx, [bx + 14h]
+        cmp byte [bx + 1], ':'
+        jne .notnamed
+        mov bl, [bx]
+        or bl, 20h
+        sub bl, 'a' - 1
+        jbe .notnamed
+        cmp bl, 26
+        ja .notnamed
+        xor bh, bh
+        test byte [cs:flags + bx], F_DRIVE
+        jnz .named
+.notnamed:
         pop ds
-        jne .notours
-        mov bl, al
+        jmp .notours
+.named: pop ds
+.tonum: mov bl, al
         xor bh, bh
         add bx, 76h
-        push bp                 ; (AX: the word DOS pushed before its INT,
-        mov bp, sp              ; an argument of some of these)
+        push bp                 ; AX: the word DOS pushed before its INT, an
+        mov bp, sp              ; argument of some of these
         mov ax, [bp + 10]
         pop bp
         jmp far [cs:handler]    ; (BX pushed above)
-.notours:
+
+; the next of a search: the drive is in the transfer area
+.next:  push ds
+        lds bx, [cs:crit]
+        lds bx, [bx + 0Ch]
+        mov bl, [bx]
+        pop ds
+        cmp bl, 0FFh
+        je .tonum
+        mov bh, bl
+        and bh, 0E0h
+        cmp bh, 80h
+        jne .notours
+        and bx, 1Fh
+        test byte [cs:flags + bx], F_DRIVE
+        jnz .tonum
+        jmp .notours
+
+; an open file, ES:DI: the redirector's? ZF: no
+.ours:  cmp word [es:di + 7], 1
+        jne .foreign
+        cmp word [es:di + 9], 1
+        jne .foreign
+        mov bx, [es:di + 1Dh]
+        cmp bl, 0FFh
+        je .own
+        cmp bh, 0
+        jne .foreign
+        test byte [cs:flags + bx], F_FILE
+        ret
+.foreign:
+        cmp al, al
+        ret
+.own:   or bl, bl
+        ret
+; closing, reading, writing: DX:AX the position, there and back; the number
+; of the file in BX's place on the stack
+.openfile:
+        call .ours
+        jz .notours
         pop bx
-        jmp .pass
+        mov bl, al
+        xor bh, bh
+        add bx, 76h
+        mov ax, [es:di + 15h]
+        mov dx, [es:di + 17h]
+        pushf
+        push cs
+        call .filego
+        mov [es:di + 15h], ax
+        mov [es:di + 17h], dx
+        jmp giveback
+.filego:
+        push word [es:di + 1Dh]
+        jmp far [cs:handler]
+.seek:  call .ours
+        jz .notours
+        pop bx
+        push word [es:di + 1Dh]
+        mov bx, 97h
+        jmp far [cs:handler]
 
 ; 80h to 8Fh, the redirector's own functions (logging on and the like)
 .control:
         cmp al, 8Fh
-        ja .pass
-        push bx
-        mov bl, al
+        ja .notours
         and bx, 0Fh
         cmp byte [cs:iscontrol + bx], 0
         je .notours
@@ -636,30 +851,128 @@ h2Fh:   cmp ax, 1606h
 
 ; 1Dh, close all of a process: the handler, then the others
 .closeall:
+        pop bx
         tell 93h
         jmp .pass
 
-; 25h, DOS's 5D07h to 5D09h, the printer's redirection mode: the first,
-; asking for it, is well with nothing changed
+; 25h, DOS's 5D07h to 5D09h (on the stack), the printers' redirection mode
 .printmode:
+        pop bx
         push bp
         mov bp, sp
-        cmp word [bp + 8], 5D07h
+        cmp byte [bp + 8], 8
         pop bp
-        jne .passon
+        ja .passon
+        je .setmode
+        mov dl, [cs:pmode]
+        xor dh, dh
         clc
         jmp giveback
+.setmode:
+        mov [cs:pmode], dl
 .passon:
+        jmp .pass
+
+; 23h, a name (DS:SI) made whole (ES:DI): one that is a printer of the
+; redirector's becomes its digit. PRN is LPT1; a directory before it and an
+; extension after it do not count
+.lptname:
+        pop bx
+        push ax
+        push bx
+        push si
+        push bp
+        mov bp, si
+        cmp byte [si], 0
+        je .lno
+        cmp byte [si + 1], ':'
+        jne .lend
+        inc bp                  ; where the name itself starts
+        inc bp
+.lend:  lodsb
+        cmp al, 0
+        jne .lend
+        dec si
+        mov bx, si              ; the end; an extension of three at most
+        push cx
+        mov cx, 4
+.ldot:  cmp bx, bp
+        jbe .lwhole
+        dec bx
+        cmp byte [bx], '.'
+        je .lcut
+        loop .ldot
+.lwhole:
+        mov bx, si
+.lcut:  pop cx
+        sub bx, 3               ; BX: the last three characters
+        jc .lno
+        cmp bx, bp
+        jb .lno
+        mov ax, [bx]
+        and ax, 0DFDFh
+        cmp ax, 'PR'
+        jne .llpt
+        mov al, [bx + 2]
+        and al, 0DFh
+        cmp al, 'N'
+        jne .lno
+        mov al, '1'
+        jmp short .ldigit
+.llpt:  cmp ax, 'PT'
+        jne .lno
+        cmp bx, bp
+        je .lno
+        dec bx
+        mov al, [bx]
+        and al, 0DFh
+        cmp al, 'L'
+        jne .lno
+        mov al, [bx + 3]
+        cmp al, '1'
+        jb .lno
+        cmp al, '3'
+        ja .lno
+.ldigit:
+        cmp bx, bp              ; at the start, or after a directory
+        je .lfound
+        cmp byte [bx - 1], '\'
+        je .lfound
+        cmp byte [bx - 1], '/'
+        jne .lno
+.lfound:
+        mov bl, al
+        xor bh, bh
+        test byte [cs:flags + bx], F_LPT
+        jz .lno
+        mov [es:di], bx
+        pop bp
+        pop si
+        pop bx
+        pop ax
+        clc
+        jmp giveback
+.lno:   pop bp
+        pop si
+        pop bx
+        pop ax
         jmp .pass
 
 ; 1Eh, DOS's 5Fh functions: their AX lies above the frame, and the caller's
 ; own registers in DOS's stack get the answer
 .function:
+        pop bx
         push bp
         mov bp, sp
         mov ax, [bp + 8]
         pop bp
+        mov [cs:dosbp], bp      ; DOS goes on with its own BP, DS and ES
+        mov [cs:dosds], ds      ; (FreeDOS needs them); not on the stack, where
+        mov [cs:doses], es      ; the handler finds DOS's frame above its own
         tell 94h
+        mov bp, [cs:dosbp]
+        mov ds, [cs:dosds]
+        mov es, [cs:doses]
         jc giveback
         push ax
         push bx
@@ -670,8 +983,10 @@ h2Fh:   cmp ax, 1606h
         push dx
         push cx
         push bx
+        push ax
         mov ax, 1218h
         int 2Fh                 ; DS:SI = AX BX CX DX SI DI BP DS ES
+        pop word [si]           ; (MS-DOS puts AX there itself, FreeDOS not)
         pop word [si + 2]
         pop word [si + 4]
         pop word [si + 6]
@@ -693,33 +1008,105 @@ giveback:
 .go:    pop bp
         iret
 
-; the functions of AH=11h that name a file or directory
-isname  db 0, 1, 1, 1, 1, 1, 0, 0,  0, 0, 0, 0, 0, 1, 1, 1
-        db 1, 1, 1, 1, 1, 1, 1, 1,  1, 1, 0, 1, 0, 0, 0, 0
-        db 0, 0, 0, 0, 0, 0, 0, 0,  0, 0, 0, 0, 0, 0, 1
+; DOS is idle (INT 2Ah AH=84h, INT 2Fh AX=1680h) and the redirector waits
+; for that, once
+tellidle:
+        mov byte [cs:waiting], 0
+        push bx
+        mov bx, 0C9h
+        jmp far [cs:handler]
+
+; what each function of AH=11h goes by (h2Fh.rkinds): 0 not looked at, 1 the
+; check, 2 a name, 3 an open file, 4 a search, 5 to 9 its own
+redirkind:
+        db 1, 2, 2, 2, 2, 2, 3, 0,  3, 3, 0, 0, 0, 2, 2, 2
+        db 2, 2, 2, 2, 2, 2, 2, 2,  2, 2, 4, 2, 4, 5, 6, 0
+        db 0, 9, 0, 7, 0, 8, 0, 0,  0, 0, 0, 0, 0, 0, 2, 0
 ; of 80h to 8Fh, those that are
 iscontrol db 1, 1, 1, 0, 1, 0, 1, 0,  0, 0, 0, 1, 1, 1, 1, 1
 
 ; ---- INT 2Ah: the network's old interface ----
 h2Ah:   test byte [cs:status], ATTACHED
         jz .pass
+        push bx
+        mov bl, ah
+        xor bh, bh
+        test byte [cs:flags + bx], F_2A
+        pop bx
+        jz .pass
         cmp ah, 0
         je .check
-        cmp ah, 1
-        je .netbios
-        cmp ah, 4
-        jne .pass
+        cmp ah, 84h
+        je .idle
 .netbios:                       ; a NetBIOS request, its answer in AL
         int 5Ch
         mov ah, 0FEh
         iret
 .check: inc ah
         iret
+.idle:  cmp byte [cs:waiting], 0        ; (not from within the redirector)
+        je .pass
+        cmp byte [cs:busy], 0
+        jne .pass
+        jmp tellidle
 .pass:  db 0EAh
 ..@old2Ah  dd 0
 
-; ---- INT 17h: the chain only ----
-h17h:   db 0EAh
+; ---- INT 17h: a printer of the redirector's: characters gathered, 14 at a
+; time to the handler; the first by itself, in AL, as the area is FFh, 1 then --
+S_READY equ 90h                 ; the state answered: not busy, selected
+S_BUSY  equ 10h
+h17h:   test byte [cs:status], ATTACHED
+        jz .pass
+        cmp ah, 2
+        ja .pass
+        cmp dx, 3
+        jae .pass
+        push bx
+        mov bx, dx
+        test byte [cs:flags + '1' + bx], F_LPT
+        jz .no
+        add bx, bx
+        mov bx, [cs:areas + bx]
+        cmp byte [cs:bx + 1], 0
+        jne .room
+        cmp byte [cs:busy], 0
+        jne .full
+        push ax
+        tell 0CCh               ; (BX, the area, on the stack)
+        pop ax
+        cmp byte [cs:bx + 1], 0
+        je .full
+.room:  cmp ah, 0
+        je .char
+        mov ah, S_READY
+        pop bx
+        iret
+.char:  push si
+        inc word [cs:printed]
+        mov ah, [cs:bx]
+        cmp ah, 0FFh
+        je .begin
+        push ax
+        mov al, ah
+        xor ah, ah
+        mov si, ax
+        pop ax
+        mov [cs:bx + si + 2], al
+.begin: inc byte [cs:bx]
+        dec byte [cs:bx + 1]
+        pop si
+        mov ah, S_BUSY
+        jnz .out
+        cmp byte [cs:busy], 0
+        jne .out
+        mov bx, 0CCh
+        jmp far [cs:handler]
+.full:  mov ah, S_BUSY
+.out:   pop bx
+        iret
+.no:    pop bx
+.pass:  db 0EAh
 ..@old17h  dd 0
 
 ; ---- INT 08h: the clock and the deadlines ----
@@ -755,7 +1142,9 @@ h08h:   test byte [cs:status], ATTACHED
         mov ax, [millis]
         cmp ax, [due0]
         jb .one
-.call0: tell 0CAh
+.call0: cmp byte [busy], 2
+        jae .one
+        tell 0CAh
 .one:   mov ax, [cs:millis + 2]
         cmp ax, [cs:due1 + 2]
         jb .done
@@ -763,11 +1152,95 @@ h08h:   test byte [cs:status], ATTACHED
         mov ax, [cs:millis]
         cmp ax, [cs:due1]
         jb .done
-.call1: add word [cs:due1 + 2], 7000h   ; once
+.call1: cmp byte [cs:busy], 0           ; (kept until then)
+        jne .done
+        add word [cs:due1 + 2], 7000h   ; once
         tell 0CBh
 .done:  pop ds
         pop ax
         iret
+
+; ---- the helper at 48h: a critical error, for the handler ----
+; Entered by a jump with AX, DI, BP:SI as INT 24h wants them (AH what may be
+; offered, DI the error), CX the number the handler was called with, DX the
+; error for the caller; on the stack the caller's AX BX CX DX SI DI BP DS ES,
+; then an IRET frame. Try again: to the handler, as the first time; give up:
+; back to the caller with AX = DX; end the program: noted, and ended.
+criterr:
+        push ax                 ; (DOS's own stack?)
+        mov ax, ss
+        cmp ax, [cs:crit + 2]
+        pop ax
+        jne .program
+        mov bx, [cs:saveat]
+        mov [ss:bx + 0Fh], ah
+        push cx
+        push dx
+        push ds
+        push es
+        push ss
+        pop ds
+        push ax                 ; (DOS takes INT 24h's AX from here)
+        mov ax, 1206h
+        int 2Fh
+        pop bx
+        pop es
+        pop ds
+        pop dx
+        pop cx
+        jmp short .answer
+.program:                       ; (nothing between the caller's registers and
+        lds bx, [cs:crit]       ; INT 24h's frame: its handler may look at them)
+        inc byte [bx]
+        int 24h
+        lds bx, [cs:crit]
+        dec byte [bx]
+        cmp al, 1
+        je .again
+        cmp al, 2
+        je .end
+        mov word [bx + 4], 53h  ; the extended error: fail on INT 24h (on its
+        jmp short .fail         ; own stack DOS sets it)
+.answer:
+        cmp al, 1
+        je .again
+        cmp al, 2
+        je .end
+.fail:  pop ax
+        pop bx
+        pop cx
+        mov ax, dx
+        pop dx
+        pop si
+        pop di
+        pop bp
+        pop ds
+        pop es
+        iret
+.again: mov bp, sp
+        mov bx, cx
+        mov es, [bp + 16]
+        mov ax, [bp + 2]        ; BX, where the handler looks for it
+        mov [bp + 16], ax
+        pop ax
+        pop cx
+        pop cx
+        pop dx
+        pop si
+        pop di
+        pop bp
+        pop ds
+        jmp far [cs:handler]
+.end:   mov dh, 2
+        mov [cs:ended], dx
+        mov ah, 62h
+        int 21h
+        mov ds, bx
+        mov ax, [16h]
+        mov [cs:ended + 2], ax
+        mov al, dl
+        mov ah, 4Ch
+        int 21h
 
 ; the seconds since 1980 from DOS, when it can be asked. DS = CS
 settime:
@@ -958,6 +1431,23 @@ init:   mov ah, 30h
         mov cx, nalways
         call hook
         sti
+        ; a kernel debugger (WDEB386) is told where this module is
+        mov ax, [es:68h * 4]
+        or ax, [es:68h * 4 + 2]
+        jz .nodebug
+        mov ax, 4300h
+        int 68h                 ; one there?
+        cmp ax, 0F386h
+        jne .nodebug
+        push cs
+        pop es
+        mov ax, 5010h           ; a real-mode segment: BX its number in the
+        xor bx, bx              ; module, CX where it is, ES:DI the name
+        mov cx, cs
+        xor dx, dx
+        mov di, m_debug
+        int 68h
+.nodebug:
         pop bx
         pop es
         mov ax, 100h
@@ -971,5 +1461,6 @@ say:    push ax
         pop ax
         ret
 
+m_debug db 'workgrp', 0
 m_banner db 'w16 IFS helper (IFSHLP.SYS)', 13, 10, '$'
 m_dos   db 'IFSHLP: MS-DOS 3.30 or later is needed', 13, 10, '$'

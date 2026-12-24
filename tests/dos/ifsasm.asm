@@ -8,13 +8,18 @@
 ;   3  takes BX back from the stack and IRETs, with the AX and flags given
 ;   5  the same, AX and the flags as they came
 ;   4  the same as 3, CX DX SI DI changed
+;   6  the first time as 2, then as 3
+;   7  the first time as 2 with _h_push (16 words, the top one first) on the
+;      stack too, then leaves; with _h_npush 9, the registers themselves in
+;      BX's place, and carry in the interrupt's flags
+; _h_area not 0: the printer's area there (a far address) is emptied
 ; and puts the running number of CHAINSEE.SYS (_g_seq) in _h_seq
         cpu 386
         bits 16
         segment _TEXT class=CODE align=16 use16 public
 
         global _doint_, doint_, api_, handler_
-        extern _g_in, _g_out, _g_hit, _h_mode, _h_ax, _h_fl, _h_next, _h_rec, _g_api, _g_seq, _h_seq, _h_ext, _h_sda
+        extern _g_in, _g_out, _g_hit, _h_mode, _h_ax, _h_fl, _h_next, _h_rec, _g_api, _g_seq, _h_seq, _h_ext, _h_sda, _h_push, _h_npush, _h_area
 
 ; the registers' order in _g_in/_g_out: ax bx cx dx si di bp ds es flags
 %macro store 1                  ; the registers to %1 in DGROUP
@@ -83,6 +88,13 @@ back:   store _g_out
         pop bx
         ret
 
+; where a program's end comes back to (its PSP:0Ah): as an interrupt does
+        global ended_
+ended_: xor ax, ax
+        push ax
+        popf
+        jmp _int_back
+
 ; void api(int words): a far call of _g_api, _g_in[0..] pushed as C's
 ; arguments (the first last); AX BX CX DX ES in _g_out
 api_:   push bx
@@ -143,6 +155,28 @@ handler_:
         mov [_h_seq], ax
         cmp word [_h_mode], 0
         je .leave
+        cmp word [_h_mode], 7
+        jne .regs
+        cmp word [_g_hit], 1
+        je .regs
+        cmp word [_h_rec + 2], 0D2h     ; (DOS asking for the error's text:
+        jne .leave                      ; it has it itself)
+        mov cx, [_h_rec + 4]
+        mov si, [_h_rec + 8]
+        mov di, [_h_rec + 10]
+        mov es, [_h_rec + 16]
+        mov ax, [_h_rec]
+        mov ds, [_h_rec + 14]
+        mov bx, sp
+        or byte [ss:bx + 6], 1
+        pop bx
+        iret
+.regs:
+        cmp word [_h_area + 2], 0
+        je .noarea
+        les di, [_h_area]
+        mov word [es:di], 0E00h
+.noarea:
         mov ax, [_h_next]
         mov [cs:nxt], ax
         mov ax, [_h_next + 2]
@@ -158,7 +192,33 @@ handler_:
         mov byte [es:di + 3], 4
         mov [es:di + 4], ax
         mov word [es:di + 6], 0D04h
-.noext: cmp word [_h_mode], 5
+.noext: cmp word [_h_mode], 7
+        jne .six
+        mov cx, [_h_npush]
+        jcxz .jump
+        cmp cx, 9
+        jne .words
+        pop ax
+        mov bx, sp
+        or byte [ss:bx + 4], 1
+        or byte [cs:hax + 1], 38h       ; (ignore, retry, fail may be answered)
+        mov si, 16
+.reg:   push word [_h_rec + si]
+        sub si, 2
+        jnc .reg
+        mov bx, [_h_rec + 2]
+        jmp .jump
+.words: mov si, cx
+        add si, si
+.push:  push word [_h_push - 2 + si]
+        sub si, 2
+        loop .push
+        jmp .jump
+.six:   cmp word [_h_mode], 6
+        jne .five
+        cmp word [_g_hit], 1
+        je .jump
+.five:  cmp word [_h_mode], 5
         jne .mode
         mov ax, [_h_rec]
         mov [cs:hax2], ax
@@ -167,7 +227,7 @@ handler_:
         mov [cs:hfl2], ax
 .mode:  cmp word [_h_mode], 3
         jae .iret
-        cmp word [_h_mode], 1
+.jump:  cmp word [_h_mode], 1
         mov cx, [_h_rec + 4]
         mov si, [_h_rec + 8]
         mov di, [_h_rec + 10]

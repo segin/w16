@@ -176,7 +176,8 @@
 #              test server on the host: the same calls, the same results
 #   ifshlp     WfW 3.11's IFSHLP.SYS and w16's in MS-DOS 4.00 under QEMU
 #              (tests/ifshlp.sh), and WfW 3.11 on w16's: its network client
-#              does as on its own (three of vredir's scripts)
+#              does as on its own (three of vredir's scripts); WfW's network
+#              in real mode on it (tests/smb/dosnet.sh)
 #   ramdrive   WfW 3.11's RAMDRIVE.SYS and w16's in MS-DOS 4.00 under QEMU,
 #              for the same CONFIG.SYS lines (tests/ramdrive.sh)
 #   clipsrv    WfW 3.11's ClipBook Server and w16's CLIPSRV.EXE in the same
@@ -5521,11 +5522,13 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
             echo "skip ifshlp: no QEMU"
         else
             key=$(cat "$root"/tests/dossys.sh "$root"/tests/dos/ifs*.[ca]* "$root/tests/dos/chainsee.asm" | sha256sum | cut -c1-16)
+            dkey=$(cat "$root"/tests/smb/dosnet.sh "$root/tests/smb/lan.py" "$root"/tests/scripts/dosnet/*.bat | sha256sum | cut -c1-16)
             nkey=$(cat "$root"/tests/smb/cli*.sh "$root"/tests/smb/smbsrv.py "$root/tests/apps/smbcli.c" | sha256sum | cut -c1-16)
             if IFSHLP_REF=$root/build/refcache/ifshlp/$key "$root/tests/ifshlp.sh" "$out/ifshlp" > "$out/ifshlp.txt" 2>&1 &&
+                DOSNET_REF=$root/build/refcache/dosnet/$dkey "$root/tests/smb/dosnet.sh" "$out/ifshlp/dosnet" >> "$out/ifshlp.txt" 2>&1 &&
                 CLIRUN_FILES="$root/build/dos/IFSHLP.SYS=WINDOWS/IFSHLP.SYS" CLICMP_REF=$root/build/refcache/smbcli/$nkey \
                     "$root/tests/smb/clicmp.sh" "$out/ifshlp/net" conn files logon >> "$out/ifshlp.txt" 2>&1; then
-                echo "ok   ifshlp: w16's IFSHLP.SYS does as WfW 3.11's ($(awk '/^ok/ { n += $3 } END { print n }' "$out/ifshlp.txt") lines), and WfW's network runs on it"
+                echo "ok   ifshlp: w16's IFSHLP.SYS does as WfW 3.11's ($(awk '/^ok/ { n += $3 } END { print n }' "$out/ifshlp.txt") lines), and WfW's network runs on it, in real mode too"
             else echo "FAIL ifshlp: $(grep -m1 '^FAIL' "$out/ifshlp.txt" || echo 'no result') ($out/ifshlp.txt)"; fails=$((fails + 1)); fi
         fi ;;
     clipsrv)

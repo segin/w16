@@ -2267,13 +2267,32 @@ A character device, `IFS$HLP$`, that WfW 3.11 needs in CONFIG.SYS: IFSMGR.386 fi
 
 **Finding it.** Reading 8 bytes from the device, or IOCTL read of 8 bytes whose buffer starts E970h, 3734h, gives DWORD EF703734h and the address of the far entry (C calling, the function number first): 0 the shared block, 1 attach a handler, 2 detach, 3/4 make a parallel port exist or not (port address 2 in the BIOS's table), 5 hand over to Windows, 6/7 the lock flag (both answer 1), 8 the flags, 9/11 the second set of vectors on and off (INT 2Ah, 28h, 08h to 0Fh, 70h, 72h to 74h, 76h, 77h), 10 a callback for one of them, 12 the information block.
 
-**The shared block** is longer than its first fields, and the redirector uses the rest: work areas' addresses at +28h, a flag byte for each function of INT 2Fh AH=11h from +2Eh, and at +1C8h the address it marks its drives and open files with (MS-DOS 4's CDS+52h and SFT+37h). With other bytes there WfW does not start, or gives other error numbers.
+**The shared block** is longer than its first fields, and the redirector uses the rest (offsets in the driver; the block starts at 24h): 24h DOS's critical error flag, 28h where DOS keeps THISSFT, 34h the drive current at attaching, 35h bit 0 leaves the timer alone, 37h "tell me when DOS is idle", 38h the seconds since 1980, 3Ch milliseconds, 40h and 44h the two deadlines, 48h the helper for critical errors, 4Ch the printers' areas, 52h the flags, 153h how deep in the redirector (the redirector counts), 154h characters taken for printers, 1E8h how a program was ended by the helper, 1ECh the address drives and open files are marked with (MS-DOS 4's CDS+52h and SFT+37h; 0 in 3.3).
 
-**The handler** gets a far jump with interrupts off, the caller's registers but BX, a number, and on the stack BX and an IRET frame, to the caller or back into the driver. Attached, it gets: INT 21h AH=5Eh from AL=2, AH=5Fh but 2 to 4 and 6 to 8 (DOS's own); INT 2Fh AH=11h: names without a drive (DOS's THISCDS is FFFFh) for the functions that take a name, 1Dh (then passed on), 1Eh (its answer goes into the caller's registers, INT 2Fh AX=1218h), 80h to 82h, 84h, 86h, 8Bh to 8Fh; AH=05h (carry: passed on); 1605h after the others, 1606h, 1608h, 1609h before them; the two deadlines in the shared block, in milliseconds counted at INT 08h. INT 2Ah AH=1 and 4 become INT 5Ch.
+**The flags**, 256 bytes at 52h, say what is the redirector's; each bit counts by a number of its own:
 
-**Different on purpose:** the seconds since 1980 are right (the reference's days are off by a constant); a caller gets its own flags back but for carry; INT 2Fh AX=BF02h and BF03h leave DX alone; registering with the kernel debugger (INT 68h) is not done.
+| Bit | Number | Set |
+|---|---|---|
+| 01h | drive (1 = A:) | the redirector's: INT 21h AH=1Ch, 36h, 47h, AX=4408h, 4409h, and names in INT 2Fh AH=11h go to the handler |
+| 02h | AL of INT 21h AH=5Fh | DOS's own (2 to 4, 6 to 8, 77h, 80h); all others go to the handler |
+| 04h | DOS's number of an open file | the redirector's: INT 21h AH=3Eh, 3Fh, 40h, 42h, 57h, 5Ch, 68h, AH=44h with AL 0 to 3, 6, 7, 0Ah |
+| 10h | '1' to '3' | the redirector's printer |
+| 20h | AH of INT 2Ah | looked at (0, 1, 4, 84h) |
+| 40h | AL of INT 2Fh AH=16h | looked at (5, 6, 8, 9, 80h) |
+| 80h | AL of INT 2Fh AH=11h | looked at |
 
-**Tested:** `tests/ifshlp.sh`: IFSPROBE.EXE (`tests/dos/ifsprobe.c`) attaches its own handler and makes every call, in MS-DOS 4.00 under QEMU, on both drivers; CHAINSEE.SYS below them counts what they pass on. All of `tests/smb/clicmp.sh`'s scripts in WfW 3.11 on w16's driver give the reference's results. Boot-test case `ifshlp`. **Not tested:** MS-DOS 3.3 and 5 and later; WfW's real-mode redirector (NET START).
+So a read or a free-space call on a network drive never gets to DOS; opening, searching and the rest that takes a name does, and comes back as INT 2Fh AH=11h.
+
+**The handler** gets a far jump with interrupts off, the caller's registers but BX, a number, and on the stack BX and an IRET frame, to the caller or back into the driver:
+- INT 21h: BX = AH; the calls above and AH=5Eh with AL 2 to 5.
+- INT 2Fh AH=11h: BX = 76h + AL (80h to 8Fh: 26h + AL). A function with a name: when the name DOS works on begins with a drive of the redirector's, or has no drive (THISCDS is FFFFh); AX is the word DOS pushed. 6, 8, 9, 21h: when the file at ES:DI is its own (words 1 and 1 at +7 and +9, its number at +1Dh, FFh always); that number lies in BX's place, and for the first three DX:AX is the position, there and back. 1Ah, 1Ch: by the first byte of the transfer area. 1Dh (then passed on), 1Eh (its answer goes into the caller's registers, INT 2Fh AX=1218h), 80h to 82h, 84h, 86h, 8Bh to 8Fh always. The driver answers 0 itself, 23h (a name that is a printer of the redirector's becomes its digit; directory and extension do not count) and 25h (the printers' redirection mode).
+- C7h Windows: 1605h after the others, 1606h, 1608h, 1609h before them; CEh its end after function 5; C9h DOS idle (INT 2Ah AH=84h outside the redirector, INT 2Fh AX=1680h), once for each time 37h is set; CAh, CBh the deadlines (the second once, neither deep in the redirector); D2h INT 2Fh AH=05h (carry: passed on); CCh a printer's area is full, 14 characters of INT 17h; CDh INT 2Fh AH=02h and BFh for a printer that has had some.
+
+INT 2Ah AH=1 and 4 become INT 5Ch. **The helper** (48h) puts a critical error to the user for the handler: INT 24h, or INT 2Fh AX=1206h on DOS's own stack; "retry" enters the handler again with everything as the first time, "abort" ends the program, the others go back to the caller with the error.
+
+**Different on purpose:** the seconds since 1980 are right (the reference's days are off by a constant); a caller gets its own flags back but for carry; INT 2Fh AX=BF02h and BF03h leave DX alone where nothing is told; after INT 2Fh AX=111Eh the caller keeps its own BP (the reference puts the handler's there); no INT 3 for the functions of AH=11h nobody should call.
+
+**Tested:** `tests/ifshlp.sh`: IFSPROBE.EXE (`tests/dos/ifsprobe.c`) attaches its own handler, sets the flags and makes every call, in MS-DOS 4.00 under QEMU, on both drivers; CHAINSEE.SYS below them counts what they pass on. The same in FreeDOS saying it is MS-DOS 3.30, 5.0 and 6.22, for the driver's own choices by version. `tests/smb/dosnet.sh`: WfW 3.11's network in real mode (NET START FULL) against a WfW server: drives and a printer connected, files and directories made, read, copied, renamed and deleted, the same output with both. `tests/smb/clicmp.sh`: WfW 3.11 itself. Boot-test case `ifshlp`. **Not tested:** real MS-DOS 3.3, 5 and later.
 
 ### 12.31 RAMDRIVE.SYS (`drivers/ramdrive/`)
 

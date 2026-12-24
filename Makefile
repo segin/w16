@@ -1870,7 +1870,10 @@ $(DOS)/IFSPROBE.EXE: $(B)/tests/ifsprobe.o $(B)/tests/ifsasm.o
 $(DOS)/CHAINSEE.SYS: tests/dos/chainsee.asm
 	@mkdir -p $(@D)
 	$(NASM) -f bin -o $@ $<
-dos: $(DOS)/IFSPROBE.EXE $(DOS)/CHAINSEE.SYS
+$(DOS)/IFSLOG.SYS: tests/dos/ifslog.asm
+	@mkdir -p $(@D)
+	$(NASM) -f bin -o $@ $<
+dos: $(DOS)/IFSPROBE.EXE $(DOS)/CHAINSEE.SYS $(DOS)/IFSLOG.SYS
 # ERR2OUT.EXE: a DOS program run with standard error on standard output
 # (tests/dos/err2out.c; tests/expandrun.sh)
 $(B)/tests/err2out.o: tests/dos/err2out.c

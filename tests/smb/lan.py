@@ -14,6 +14,7 @@ GUEST: NAME[,ITEM...] with the items
   text=NAME:TEXT  a file C:\\NAME with that text ('+' for a space)
   file=A[=B]      a file put on C: (repeatable)
   script=FILE     prog=SNAP.EXE with this script (C:\\SNAP.TXT)
+  dos=FILE        no Windows: MS-DOS with these batch lines (dosnet.sh)
   keys=T:K+K      keys sent at those seconds (QEMU's names; repeatable)
   probe           VXN.386 logs what the server says (NAME/com1.txt)
   tcp=PORT        TCP/IP too, on QEMU's user-mode network beside the private
@@ -93,6 +94,8 @@ class Guest:
                                   + ('-netdev user,id=n2,hostfwd=tcp:127.0.0.1:%s-:139 '
                                      '-netdev hubport,id=h2,hubid=1,netdev=n2 ' % self.get('tcp') if self.get('tcp') else '')
                                   + '-device ne2k_isa,netdev=n0,iobase=0x300,irq=3,mac=52:54:00:16:00:%02x' % (self.n + 1)))
+        if self.get('dos'):
+            env['OWNRUN_DOSBAT'] = os.path.abspath(self.get('dos'))
         a = [os.path.join(root, 'tests/win32s/ownrun.sh'), self.dir, prog, '--'] + files
         stop, end = os.path.join(self.dir, 'stop'), time.time() + self.secs
         time.sleep(int(self.get('start', 0)))

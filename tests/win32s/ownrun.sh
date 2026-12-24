@@ -122,14 +122,22 @@ net= netq=
 if [ -n "${OWNRUN_NET:-}" ]; then
     # (and IFSHLP.SYS, which WfW's network needs and its Setup, run in
     # DOSBox-X, left out of CONFIG.SYS)
-    printf 'DEVICE=C:\\%s\\IFSHLP.SYS\r\nLASTDRIVE=Z\r\n' "$wd" >> "$base/CONFIG.SYS"
+    printf 'DEVICE=C:\\%s\\IFSHLP.SYS\r\n%sLASTDRIVE=Z\r\n' "$wd" "${OWNRUN_IFSLOG:+DEVICE=C:\IFSLOG.SYS$(printf '\r\n_')}" | tr -d _ >> "$base/CONFIG.SYS"
     # (no NET START: its drivers all protected-mode ones, LoadRMDrivers=No,
-    # Windows starts the network itself; NET START in real mode hung)
+    # Windows starts the network itself; NET START would ask who logs on)
     netq="-netdev user,id=n0${OWNRUN_HOSTFWD:+,hostfwd=$OWNRUN_HOSTFWD}${OWNRUN_GUESTFWD:+,restrict=on,guestfwd=$OWNRUN_GUESTFWD} -device ne2k_isa,netdev=n0,iobase=0x300,irq=3"
     # OWNRUN_NETDEV: QEMU's network options instead (tests/smb/lan.py: a
     # private network of several guests)
     [ -z "${OWNRUN_NETDEV:-}" ] || netq=$OWNRUN_NETDEV
     ini SYSTEM.INI "network:AutoLogon=${OWNRUN_LOGON:-No}"
+fi
+# OWNRUN_DOSBAT=FILE: no Windows but these batch lines (WfW's real-mode
+# network, tests/smb/dosnet.sh): SYSTEM.INI has NET START load its drivers
+start='WIN /3\r\n'
+if [ -n "${OWNRUN_DOSBAT:-}" ]; then
+    ini SYSTEM.INI "network drivers:LoadRMDrivers=Yes"
+    sed 's/\r*$/\r/' "$OWNRUN_DOSBAT" > "$base/DOSBAT.BAT"
+    start='CALL C:\DOSBAT.BAT\r\n' dosbat=$base/DOSBAT.BAT
 fi
 share= sharef=
 if [ -n "${OWNRUN_SHARE:-}" ]; then
@@ -140,13 +148,13 @@ if [ -n "${OWNRUN_SHARE:-}" ]; then
     fi
     [ -f "$sharef" ] || { echo "no $sharef (make msdos, tools/freedos-fetch.sh)"; exit 2; }
 fi
-printf "@ECHO OFF\r\n$share$net"'PATH C:\\%s\r\nCD \\%s\r\nWIN /3\r\nCD \\\r\nC:\\POWEROFF.COM\r\n' "$wd" "$wd" > "$base/AUTOEXEC.BAT"
+printf "@ECHO OFF\r\n$share$net"'PATH C:\\%s\r\nCD \\%s\r\n'"$start"'CD \\\r\nC:\\POWEROFF.COM\r\n' "$wd" "$wd" > "$base/AUTOEXEC.BAT"
 img=$out/hdd.img
 rm -f "$img"
 python3 "$root/tools/mkhdd.py" "$img" --mbr "$root/build/hdd/MBR.BIN" \
     --os "${W16_DOS:-tddos}" \
     "$base/CONFIG.SYS" "$base/AUTOEXEC.BAT" \
-    "$root/build/dos/POWEROFF.COM" "$xms" $sharef "$prog" "$base/$wd=$wd" "$@" > "$out/mkhdd.txt" 2>&1
+    "$root/build/dos/POWEROFF.COM" "$xms" $sharef ${dosbat:-} "$prog" "$base/$wd=$wd" "$@" > "$out/mkhdd.txt" 2>&1
 accel=${QEMU_ACCEL:-} cpu=${QEMU_CPU:-}
 if [ -z "$accel" ]; then
     if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then accel=kvm; else accel=tcg; fi

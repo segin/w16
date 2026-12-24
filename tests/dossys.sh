@@ -6,6 +6,7 @@
 # LOG: the file PROGRAM writes in C:\, copied to OUT.LOG (COM1: what it
 # sends to the serial port). LINE: CONFIG.SYS
 # lines. FILE (or FILE=DEST): more files for C:\ (the driver).
+# W16_DOS=freedos: FreeDOS instead (a line VERSION=5.0 is what it says it is).
 # DOSSYS_ARGS: PROGRAM's arguments. DOSSYS_SECS: the most it takes (90). DOSSYS_MEM: megabytes (16).
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only: never the user's desktop
@@ -16,7 +17,7 @@ trap 'rm -rf "$work"' EXIT
 printf 'FILES=20\r\nBUFFERS=10\r\nLASTDRIVE=Z\r\n%s\r\n' "$(echo "$lines" | sed 's/|/\r\n/g')" > "$work/CONFIG.SYS"
 printf '@ECHO OFF\r\nC:\\%s %s\r\nC:\\POWEROFF.COM\r\n' "$(basename "$prog")" "${DOSSYS_ARGS:-}" > "$work/AUTOEXEC.BAT"
 img=$work/hdd.img
-python3 "$root/tools/mkhdd.py" "$img" --mbr "$root/build/hdd/MBR.BIN" --os tddos \
+python3 "$root/tools/mkhdd.py" "$img" --mbr "$root/build/hdd/MBR.BIN" --os "${W16_DOS:-tddos}" \
     "$work/CONFIG.SYS" "$work/AUTOEXEC.BAT" "$root/build/dos/POWEROFF.COM" "$prog" "$@" > "$work/mk.txt" 2>&1 ||
     { cat "$work/mk.txt"; exit 2; }
 if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then accel=kvm; else accel=tcg; fi

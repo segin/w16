@@ -29,6 +29,9 @@ u32 _cdecl h_next, _cdecl g_api;
 u8 far * _cdecl h_sda;
 u16 _cdecl h_ext;              /* an extended error the handler sets in DOS's data */
 u16 far * _cdecl g_seq, _cdecl h_seq;   /* CHAINSEE.SYS's running number, and it at the handler */
+u16 _cdecl h_push[16], _cdecl h_npush;    /* what mode 7 puts on the stack */
+u8 far * _cdecl h_area;
+extern void far ended(void);
 extern void doint(int vec);
 extern void api(int words);
 extern void far handler(void);
@@ -198,7 +201,10 @@ static void int21(int hfile)
             if (ah == 0x46) { if (bxs[i] < 5) continue; g_in[CX] = 19; }
             sprintf(nm, "21/%02x handle %u", ah, bxs[i]);
             one(nm, 0x21);
-            if (ah == 0x45 && !(g_out[FL] & 1) && !g_hit) _dos_close(g_out[AX]);
+            if (ah == 0x45 && !(g_out[FL] & 1) && !g_hit) {     /* (not to the handler) */
+                u8 far *f = shared + 0x2E + (*(u8 far * far *)MK_FP(_psp, 0x34))[g_out[AX]], was = *f;
+                *f &= ~4; _dos_close(g_out[AX]); *f = was;
+            }
         }
         if (i) continue;
         for (i = 0; i < sizeof(dls) / 2; i++) {
@@ -606,6 +612,364 @@ static void others(void)
     (void)s;
 }
 
+/** @brief Bytes, in hexadecimal. */
+static void dump(const char *nm, u8 far *p, int n)
+{
+    out("%s:", nm);
+    while (n--) out(" %02x", *p++);
+    out("\n");
+}
+static u16 seen[64][4], nseen, seen_on;
+static void (_interrupt _far *old2f)();
+/** @brief INT 2Fh while seen_on: AX, whose the drive is (DOS's THISCDS), and
+ *         what comes back. */
+static void _interrupt _far see2f(union INTPACK r)
+{
+    u16 i = nseen;
+    if (seen_on && r.h.ah != 0x12 && i < 64) {
+        nseen++;
+        seen[i][0] = r.w.ax;
+        seen[i][1] = *(u16 far *)MK_FP(*(u16 far *)(shared + 2), *(u16 far *)(shared + 4) + 4);
+        /* on with the caller's registers and what it pushed: only noted */
+        seen[i][2] = r.w.bx; seen[i][3] = r.w.cx;
+    }
+    _chain_intr(old2f);
+}
+/** @brief How the real-mode redirector marks its drive T: and a file open
+ *         there, and what it left in the shared block (dosnet.sh). */
+static void marks(void)
+{
+    union REGS r; struct SREGS s;
+    int fd = -1;
+    u8 far *jft = *(u8 far * far *)MK_FP(_psp, 0x34);
+    out("driver %04x\n", hseg);
+    dump("shared", shared, 0x40); dump("flags", shared + 0x2E, 0x90); dump("1b0", shared + 0x1B0, 0x20);
+    dump("head", MK_FP(hseg, 0), 0x24);
+    dump("cds C", cds + 2 * 0x58, 0x58);
+    dump("cds T", cds + 19 * 0x58, 0x58);
+    if (_dos_open("T:\\READY.TXT", O_RDWR, &fd)) { out("no file\n"); return; }
+    segread(&s);
+    r.x.ax = 0x1216; r.x.bx = jft[fd]; int86x(0x2F, &r, &r, &s);
+    dump("sft", MK_FP(s.es, r.x.di), 0x3B);
+    _dos_close(fd);
+}
+/** @brief What changed in the driver's segment since part s kept it in a
+ *         file: where, and the values in the shared block only (what lies
+ *         behind it is the driver's own). @param keep keep it */
+static void changed(int keep)
+{
+    static u8 was[0xF00];
+    u8 far *p = MK_FP(hseg, 0);
+    int fd, i, k;
+    unsigned n;
+    if (keep) {
+        _fmemcpy(was, p, sizeof(was));
+        if (!_dos_creat("C:\\WAS.BIN", 0, &fd)) { _dos_write(fd, was, sizeof(was), &n); _dos_close(fd); }
+        return;
+    }
+    if (_dos_open("C:\\WAS.BIN", O_RDONLY, &fd)) return;
+    _dos_read(fd, was, sizeof(was), &n); _dos_close(fd); remove("C:\\WAS.BIN");
+    out("changed:");
+    for (i = 0; i < sizeof(was); i = k) {
+        for (k = i; k < sizeof(was) && was[k] != p[k]; k++) ;
+        if (k == i) { k++; continue; }
+        out(" %03x-%03x", i, k - 1);
+        if (i < 0x1F0) { out("("); for (; i < k; i++) out("%02x>%02x ", was[i], p[i]); out(")"); }
+    }
+    out("\n");
+}
+/** @brief INT 2Fh while files are used on T:. */
+static void t_calls(void)
+{
+    static const char *what[] = { "open", "read", "close", "find", "attributes", "make directory", "remove it", "free space", "change to it" };
+    union REGS r; struct SREGS s;
+    static u8 b[128];
+    int fd = -1, i, k;
+    out("cds T at %04x, int 2f %s, 21 %s\n", (u16)(cds + 19 * 0x58), who(*(u16 far *)MK_FP(0, 0x2F * 4 + 2)), who(*(u16 far *)MK_FP(0, 0x21 * 4 + 2)));
+    old2f = _dos_getvect(0x2F); _dos_setvect(0x2F, see2f);
+    for (i = 0; i < 9; i++) {
+        segread(&s);
+        memset(&r, 0, sizeof(r));
+        r.x.ax = i == 0 ? 0x3D00 : i == 1 ? 0x3F00 : i == 2 ? 0x3E00 : i == 3 ? 0x4E00 : i == 4 ? 0x4300 : i == 5 ? 0x3900 : i == 6 ? 0x3A00 : i == 7 ? 0x3600 : 0x3B00;
+        r.x.bx = fd; r.x.cx = i == 1 ? 7 : 0;
+        r.x.dx = i == 1 ? (u16)b : i == 5 || i == 6 ? (u16)"T:\\PRB" : i == 7 ? 20 : i == 8 ? (u16)"T:\\" : (u16)"T:\\READY.TXT";
+        nseen = 0; seen_on = 1; int86x(0x21, &r, &r, &s); seen_on = 0;
+        if (!i) fd = r.x.cflag ? -1 : r.x.ax;
+        out("%s: carry %u ax %04x:", what[i], r.x.cflag, r.x.ax);
+        for (k = 0; k < nseen; k++) out(" %04x(cds %04x)", seen[k][0], seen[k][1]);
+        out("\n");
+    }
+    _dos_setvect(0x2F, old2f);
+}
+
+/** @brief What reaches the handler for the redirector's own drive T: and a
+ *         file there: ours in its place for the moment, then with the
+ *         drive's entry changed byte by byte. */
+static void t_handler(void)
+{
+    static char p_t[] = "T:\\READY.TXT";
+    static u8 b[128];
+    u32 far *hp = (u32 far *)MK_FP(hseg, 0x12);
+    u32 was = *hp;
+    u8 far *e = cds + 19 * 0x58, k;
+    u16 far *net = (u16 far *)MK_FP(hseg, 0x37);
+    int fd = -1, i;
+    char nm[40];
+    _dos_open(p_t, O_RDONLY, &fd);
+    for (i = 0; i < 9; i++) {
+        static const u16 ax[] = { 0x3D00, 0x3F00, 0x4200, 0x4E00, 0x4300, 0x3600, 0x3B00, 0x4409, 0x4400 };
+        set(ax[i], i == 7 ? 20 : fd, i == 1 ? 7 : 0, i == 1 ? (u16)b : i == 5 ? 20 : i == 6 || i == 0 || i == 3 || i == 4 ? (u16)p_t : 0);
+        sprintf(nm, "T: %04x", ax[i]);
+        *hp = (u32)(void far *)handler; one(nm, 0x21); *hp = was;
+    }
+    for (i = 0x43; i < 0x58; i++) {
+        k = e[i];
+        e[i] = i == 0x44 ? 0x80 : (u8)~k;
+        set(0x3D00, 0, 0, (u16)p_t);
+        sprintf(nm, "T: 3d00, cds %02x other", i);
+        *hp = (u32)(void far *)handler; one(nm, 0x21); *hp = was;
+        e[i] = k;
+    }
+    k = *(u8 far *)net; *(u8 far *)net = 0;
+    set(0x3D00, 0, 0, (u16)p_t);
+    *hp = (u32)(void far *)handler; one("T: 3d00, 37h 0", 0x21); *hp = was;
+    *(u8 far *)net = k;
+    if (fd >= 0) _dos_close(fd);
+}
+
+/* ---- the flag table, at 52h of the driver ---- */
+/** its byte for a drive (1 = A:), an open file, a printer's digit, a function */
+#define FLAGS (shared + 0x2E)
+/** how deep in the redirector: its handler counts it */
+#define BUSY shared[0x12F]
+/** something is waiting for DOS to be idle */
+#define WAITING shared[0x13]
+
+/** @brief DOS's number for an open file. @param h its handle @return it */
+static u16 sftno(int h) { return (*(u8 far * far *)MK_FP(_psp, 0x34))[h]; }
+
+/** @brief Where DOS keeps an open file. @param h its handle @return its SFT */
+static u8 far *sftof(int h)
+{
+    union REGS r; struct SREGS s;
+    segread(&s);
+    r.x.ax = 0x1216; r.x.bx = sftno(h); int86x(0x2F, &r, &r, &s);
+    return MK_FP(s.es, r.x.di);
+}
+
+/** @brief INT 2Fh AH=11h once more, by what decides with the flags: the
+ *         drive of the name DOS works on, of the transfer area, the file's
+ *         owner; and the position the handler gives back. @param h a file */
+static void flagged(int h)
+{
+    static const char *nm[] = { "Z:", "z:", "C:", "Zx", "[:", "\\\\" };
+    static const u8 dta[] = { 0xFF, 0x9A, 0x1A, 0x5A, 0xDA, 0xBA, 0x83, 0x80, 0x9F };
+    static const u8 fns[] = { 6, 8, 9, 0x21 };
+    static u8 area[128];
+    u16 dos = *(u16 far *)(shared + 2), i, k, al;
+    u8 far *path = MK_FP(dos, *(u16 far *)MK_FP(dos, *(u16 far *)(shared + 4) + 0x14)), a, b;
+    u32 far *cd = (u32 far *)MK_FP(dos, *(u16 far *)(shared + 4) + 4), c0 = *cd;
+    u8 far *f = sftof(h), keep[0x3B];
+    char t[40];
+    a = path[0]; b = path[1];
+    for (k = 0; k < 6; k++) {
+        out("name %s:", nm[k]);
+        for (al = 1; al < 0x30; al++) {
+            path[0] = nm[k][0]; path[1] = nm[k][1]; *cd = 0;
+            set(0x1100 | al, 0, 0, 0); g_in[ES] = FP_SEG(f); g_in[DI] = FP_OFF(f);
+            g_hit = 0; h_mode = 0; doint(0x2F);
+            if (g_hit) out(" %02x", al);
+        }
+        out("\n");
+    }
+    path[0] = a; path[1] = b; *cd = c0;
+    { union REGS r; r.h.ah = 0x1A; r.x.dx = (u16)area; intdos(&r, &r); }
+    for (k = 0; k < sizeof(dta); k++) for (i = 0x1A; i < 0x1D; i += 2) {
+        area[0] = dta[k];
+        set(0x1100 | i, 0, 0, 0); sprintf(t, "transfer area %02x, 11%02x", dta[k], i); one(t, 0x2F);
+    }
+    _fmemcpy(keep, f, 0x3B);
+    for (k = 0; k < 8; k++) for (i = 0; i < 4; i++) {
+        *(u16 far *)(f + 7) = k == 1 ? 0 : k == 2 ? 2 : 1;
+        *(u16 far *)(f + 9) = k == 3 ? 0 : k == 4 ? 0x0101 : 1;
+        *(u16 far *)(f + 0x1D) = k == 5 ? 0xFF : k == 6 ? 0x12FF : k == 7 ? sftno(h) + 1 : sftno(h);
+        *(u32 far *)(f + 0x15) = 0x00123456;
+        set(0x1100 | fns[i], 0x0B0B, 0x0C0C, 0x0D0D); g_in[ES] = FP_SEG(f); g_in[DI] = FP_OFF(f);
+        sprintf(t, "file %u, 11%02x", k, fns[i]);
+        if (one(t, 0x2F) && k == 0) for (al = 0; al < 2; al++) {
+            h_mode = 3; set(0x1100 | fns[i], 0x0B0B, 0x0C0C, 0x0D0D); g_in[ES] = FP_SEG(f); g_in[DI] = FP_OFF(f);
+            ret(t, 0x2F, 0x1234, 0x202 + al);
+            out("    position %08lx\n", *(u32 far *)(f + 0x15));
+        }
+    }
+    _fmemcpy(f, keep, 0x3B);
+}
+
+/** @brief The printers' part: their three areas, the count of characters. */
+static void areas(void)
+{
+    int i, k;
+    for (k = 0; k < 3; k++) { out(" ["); for (i = 0; i < 16; i++) out("%x ", shared[0x132 + k * 16 + i]); out("]"); }
+    out(" count %u\n", *(u16 far *)(shared + 0x130));
+}
+
+/** @brief INT 17h, INT 2Fh AH=02h, BFh and 1123h with LPT1 and LPT3 the
+ *         redirector's. */
+static void printers(void)
+{
+    static const char *nm[] = { "LPT1", "lpt1", "PRN", "LPT2", "LPT3", "LPT1.TXT", "C:LPT1", "C:\\LPT1", "LPT1:", "LPT4", "XLPT1", "\\LPT1",
+                                "C:\\A\\LPT3", "C:\\A/PRN", "LPT", "", "LPT1.", "prn.x", "LPT1.ABCD", "C:PRN", "/LPT1", "A\\LPT1", "AUX", "LPT1 " };
+    static char buf[80];
+    static u8 room[16];
+    u32 far *tick = (u32 far *)MK_FP(0x40, 0x6C), t0;
+    char t[40];
+    int i, k, dx, b;
+    FLAGS['1'] |= 0x10; FLAGS['3'] |= 0x10;
+    out("areas:"); areas();
+    for (b = 0; b < 3; b++) for (dx = 0; dx < 5; dx++) for (k = 0; k < 5; k++) {
+        static const u16 ax[] = { 0x0041, 0x0100, 0x0200, 0x0300, 0xFF00 };
+        BUSY = b;
+        set(ax[k], 0x0B0B, 0x0C0C, dx); sprintf(t, "17/%04x dx %u busy %u", ax[k], dx, b); one(t, 0x17);
+        if (!g_hit) out("  ax %04x", g_out[AX]);
+        areas();
+    }
+    for (b = 0; b < 2; b++) for (k = 0; k < 3; k++) for (i = 0; i < 7; i++) for (dx = 0; dx < 2; dx++) {
+        /* by what the area says; the handler emptying it (dx) or not */
+        static const u8 st[][2] = { { 0xFF, 1 }, { 0xFF, 0 }, { 0, 14 }, { 3, 11 }, { 0, 0 }, { 14, 0 }, { 13, 1 } };
+        memset(room, 0, sizeof(room));
+        _fmemset(shared + 0x132, 0xEE, 16); shared[0x132] = st[i][0]; shared[0x133] = st[i][1];
+        BUSY = b; h_mode = 5; g_hit = 0; h_area = dx ? shared + 0x132 : 0;
+        set(k << 8 | 0x61, 0x0B0B, 0x0C0C, 0); doint(0x17); h_area = 0;
+        out("17/%02x area %x %x busy %u emptied %u: hits %u (ax %04x bx %04x) ax %04x bx %04x", k, st[i][0], st[i][1], b, dx, g_hit,
+            g_hit ? h_rec[AX] : 0, g_hit ? h_rec[BX] : 0, g_out[AX], g_out[BX]);
+        areas();
+    }
+    shared[0x132] = 0; shared[0x133] = 0;
+    BUSY = 0;
+    for (b = 0; b < 2; b++) for (i = 0; i < 34; i++) {      /* on and on, the handler emptying the area or not */
+        h_mode = 5; g_hit = 0; set(0x0061 + i % 26, 0x0B0B, 0x0C0C, 0);
+        doint(0x17);
+        out("char %d: hits %u ax %04x", i, g_hit, g_out[AX]); areas();
+        if (g_hit) { h_mode = 0; memcpy(g_in, h_rec, 18); entrylog(); if (b) { shared[0x132] = 0; shared[0x133] = 14; } }
+    }
+    out("waiting:"); h_mode = 5; g_hit = 0; t0 = *tick; while (*tick - t0 < 200) ; out(" hits %u", g_hit); areas();
+    for (b = 0; b < 3; b++) for (k = 0; k < 7; k++) for (dx = 0; dx < 4; dx++) {
+        static const u16 ax[] = { 0x0201, 0x0202, 0x0203, 0x0204, 0x0205, 0xBF02, 0xBF03 };
+        shared[0x132] = b == 0 ? 0xFF : b == 1 ? 0 : 3;
+        set(ax[k], ax[k] >> 8 == 2 ? 0x0B0B : dx, 0x0C0C, dx); sprintf(t, "2f/%04x printer %u area %u", ax[k], dx, b); one(t, 0x2F);
+        if (!g_hit) out("  ax %04x\n", g_out[AX]);
+    }
+    for (i = 0; i < sizeof(nm) / sizeof(nm[0]); i++) {
+        strcpy(buf, nm[i]); memset(room, 0xEE, sizeof(room));
+        set(0x1123, 0, 0, 0); g_in[SI] = (u16)buf; g_in[DI] = (u16)room;
+        g_hit = 0; h_mode = 0; k = g_seq[4]; doint(0x2F);
+        out("1123 \"%s\": hits %u passed on %u carry %u ax %04x room %02x %02x %02x\n", nm[i], g_hit, g_seq[4] - k, g_out[FL] & 1, g_out[AX], room[0], room[1], room[2]);
+    }
+    for (i = 0; i < 6; i++) {
+        static const u16 ax[] = { 0x5D07, 0x5D08, 0x5D07, 0x5D08, 0x5D07, 0x5D09 }, d[] = { 0x5555, 1, 0x5555, 0x7702, 0x5555, 0 };
+        set(ax[i], 0, 0, d[i]); g_hit = 0; h_mode = 0; doint(0x21);
+        out("%04x dx %04x: carry %u dx %04x\n", ax[i], d[i], g_out[FL] & 1, g_out[DX]);
+    }
+    FLAGS['1'] &= ~0x10; FLAGS['3'] &= ~0x10;
+}
+
+/** @brief DOS idle, and the deadlines, by how deep in the redirector. */
+static void idle(void)
+{
+    static const struct { int vec; u16 ax; } q[] = { { 0x2A, 0x8400 }, { 0x2A, 0x8434 }, { 0x2F, 0x1680 }, { 0x28, 0 } };
+    u32 far *t = (u32 far *)(shared + 0x1C), far *ms = (u32 far *)(shared + 0x18), far *tick = (u32 far *)MK_FP(0x40, 0x6C), t0;
+    char nm[40];
+    int i, w, b, k;
+    for (i = 0; i < 4; i++) for (w = 0; w < 3; w++) for (b = 0; b < 3; b++) {
+        WAITING = w == 2 ? 0x80 : w; BUSY = b;
+        sprintf(nm, "%x/%04x waiting %u busy %u", q[i].vec, q[i].ax, w, b);
+        set(q[i].ax, 0x0B0B, 0x0C0C, 0x0D0D); one(nm, q[i].vec);
+        out("  now %u\n", WAITING);
+        if (g_hit) { h_mode = 3; WAITING = 1; set(q[i].ax, 0x0B0B, 0x0C0C, 0x0D0D); ret(nm, q[i].vec, 0x1234, 0x203); }
+    }
+    WAITING = 0;
+    for (i = 0; i < 2; i++) for (b = 0; b < 4; b++) {
+        BUSY = b; h_mode = 5; g_hit = 0;
+        _disable(); t[i] = *ms + 100; _enable();
+        t0 = *tick; while (*tick - t0 < 10) ;
+        k = g_hit; t[i] = 0x7FFFFFFF; BUSY = 0;
+        out("deadline %d busy %u: %s\n", i, b, k > 1 ? "again and again" : k ? "once" : "not");
+    }
+}
+
+extern u16 getss(void);
+#pragma aux getss = "mov ax, ss" value [ax];
+static u16 e_n, e_al, e_ss, e_r[12], e_st[24], e_flag;
+/** @brief INT 24h: noted, answered with e_al (a second one: fail). */
+static void _interrupt _far crit24(union INTPACK r)
+{
+    u16 far *p = MK_FP(getss(), r.w.sp);
+    u16 i;
+    out("  [INT 24h ax %04x di %04x]\n", r.w.ax, r.w.di);
+    if (!e_n) {
+        e_r[0] = r.w.ax; e_r[1] = r.w.bx; e_r[2] = r.w.cx; e_r[3] = r.w.dx; e_r[4] = r.w.si; e_r[5] = r.w.di; e_r[6] = r.w.bp;
+        e_r[7] = r.w.ds; e_r[8] = r.w.es; e_ss = getss(); e_flag = *(u16 far *)*(u32 far *)shared;
+        for (i = 0; i < 24; i++) e_st[i] = p[i];
+    }
+    r.h.al = e_n++ ? 3 : e_al;
+}
+
+/** @brief The helper for critical errors, whose address the shared block
+ *         has: entered from the handler with everything as it came. */
+static void helper(void)
+{
+    static const char *nm[] = { "ax", "bx", "cx", "dx", "si", "di", "bp", "ds", "es" };
+    void (_interrupt _far *was)() = _dos_getvect(0x24);
+    u8 far *sda = *(u8 far * far *)shared;
+    union REGS r;
+    int i, k;
+    _dos_setvect(0x24, crit24);
+    for (i = 0; i < 8; i++) {
+        /* (abort ends the program: back to it here) */
+        static const u8 al[] = { 3, 0, 1, 1, 2, 3, 0, 1 };
+        u32 far *end = (u32 far *)MK_FP(_psp, 0x0A), was_end = *end;
+        u16 far *parent = (u16 far *)MK_FP(_psp, 0x16), was_parent = *parent;
+        /* the helper finds AX BX CX DX SI DI BP DS ES above an IRET frame:
+           eight of ours and the BX of the handler's stack; or all ours; or,
+           on DOS's stack, the registers as they came */
+        h_npush = i == 3 ? 16 : i > 4 ? 9 : 8;
+        if (i == 4) { *end = (u32)ended; *parent = _psp; }
+        e_n = 0; e_al = al[i]; g_hit = 0; h_mode = 7; h_next = *(u32 far *)(shared + 0x24);
+        for (k = 0; k < 16; k++) h_push[k] = 0xA000 + k;
+        set(i > 4 ? 0x3D00 : 0x3600, 0x0B0B, 0x0C0C, i > 4 ? (u16)p_z : 26);
+        out("helper from %04x, %u words, answer %u\n", g_in[AX], h_npush, e_al);
+        doint(0x21);
+        if (i == 4) { *end = was_end; *parent = was_parent; _dos_setvect(0x24, crit24); /* (DOS put it back) */ g_out[BX] = g_out[DS] = 0; r.h.ah = 0x4D; intdos(&r, &r); out("  ended: %04x, parent %s\n", r.x.ax, *(u16 far *)(shared + 0x1C6) == _psp ? "kept" : "not"); }
+        out("  back: ax %04x bx %04x cx %04x dx %04x si %04x di %04x bp %04x ds %s es %s carry %u, INT 24h %u times", g_out[AX], g_out[BX], g_out[CX],
+            g_out[DX], g_out[SI], g_out[DI], g_out[BP], who(g_out[DS]), who(g_out[ES]), g_out[FL] & 1, e_n);
+        for (k = 0; k < 9; k++) out(" %s %s", nm[k], who(e_r[k]));
+        out(" ss %s flags %04x\n  stack", e_ss == myds ? "Pd" : "DOS", e_flag);
+        for (k = 4; k < 20; k++) out(" %s", who(e_st[k]));
+        out("\n  hits %u:", g_hit); entrylog();
+        out("  now"); for (k = 0; k < 8; k++) out(" %02x", sda[k]);
+        out("; 1e8: %x\n", *(u16 far *)(shared + 0x1C4));
+        *indos = 0; sda[0] = 0;
+    }
+    _dos_setvect(0x24, was);
+}
+
+/** @brief What CHAINSEE.SYS /D, a kernel debugger's INT 68h, was asked while
+ *         CONFIG.SYS loaded the driver. */
+static void debugger(void)
+{
+    u16 far *p = g_seq + 16, n = *p++, i, k;
+    out("INT 68h: %u calls\n", n);
+    for (i = 0; i < n && i < 8; i++, p += 12) {
+        out("  ax %04x", p[0]);
+        if (p[0] >> 8 != 0x43) {
+            out(" bx %04x cx %s dx %04x es %s \"", p[1], who(p[2]), p[3], who(p[6]));
+            for (k = 0; k < 10 && ((u8 far *)(p + 7))[k]; k++) out("%c", ((u8 far *)(p + 7))[k]);
+            out("\"");
+        }
+        out("\n");
+    }
+}
+
 /** @brief The program. @return 0 */
 int main(int argc, char **argv)
 {
@@ -619,7 +983,7 @@ int main(int argc, char **argv)
         if (!n) continue;
         out("scr |"); for (x = 0; x < n; x++) out("%c", v[(y * 80 + x) * 2] < 32 ? '?' : v[(y * 80 + x) * 2]); out("\n"); } }
     r.x.ax = 0xF600; r.x.bx = 0; int86x(0x2F, &r, &r, &s);
-    if (r.x.bx == 0) { out("no CHAINSEE.SYS\n"); return 1; }
+    if (r.x.bx == 0 && part[0] != 'r' && part[0] != 's') { out("no CHAINSEE.SYS\n"); return 1; }
     g_seq = MK_FP(s.es, r.x.bx);
     r.h.ah = 0x34; int86x(0x21, &r, &r, &s); indos = MK_FP(s.es, r.x.bx);
     r.h.ah = 0x52; int86x(0x21, &r, &r, &s); cds = *(u8 far * far *)MK_FP(s.es, r.x.bx + 0x16);
@@ -646,6 +1010,8 @@ int main(int argc, char **argv)
     if (!hseg) { return 1; }
     call(1, 0, 0, 0, 0);
     shared = MK_FP(g_out[DX], g_out[AX]);
+    if (part[0] == 's') { changed(1); return 0; }
+    if (part[0] == 'r') { changed(0); marks(); t_calls(); t_handler(); return 0; }
     out("#header %04x\n", *(u16 far *)(shared + 0x24));
     vectors("at first"); data("at first");
     apilog(1, 8, 0, 0, 0); apilog(1, 2, 0, 0, 0); apilog(1, 7, 0, 0, 0); apilog(1, 6, 0, 0, 0); apilog(1, 6, 0, 0, 0);
@@ -662,6 +1028,12 @@ int main(int argc, char **argv)
     attach(0);
     h = -1; _dos_open("C:\\CONFIG.SYS", O_RDONLY, &h);
     attach(1);
+    /* 11, 12, 13: what the real-mode redirector sets: bit 0 the byte at 37h
+       of the driver, bit 1 the lowest bit at 66h */
+    if (part[1] & 1) shared[0x13] = 1;
+    if (part[1] & 2) shared[0x42] |= 1;
+    /* 14, 24, 34, 94: Z: and the open file flagged as the redirector does */
+    if (part[1] & 4) { FLAGS[26] |= 1; if (h >= 0) FLAGS[sftno(h)] |= 4; }
     switch (part[0]) {
     case '1':           /* what reaches the handler, nothing on the network */
         int21(h); int2f(); int17();
@@ -674,6 +1046,19 @@ int main(int argc, char **argv)
         int21(h);
         break;
     case '6': if (h >= 0) whose(h); break;
+    case 'a': debugger(); break;
+    case 'b':           /* the network functions by number, all of them */
+        { static u8 room[256]; char nm[8]; u16 k;
+          for (k = 0; k < 512; k++) {
+              sprintf(nm, "21/%04x", (k & 256 ? 0x5F00 : 0x5E00) | k & 255);
+              set((k & 256 ? 0x5F00 : 0x5E00) | k & 255, 0, 0, (u16)room); g_in[SI] = g_in[DI] = (u16)room;
+              one(nm, 0x21);
+          } }
+        break;
+    case 'c': netdrive(); if (h >= 0) flagged(h); break;
+    case 'd': printers(); break;
+    case 'e': idle(); break;
+    case 'f': netdrive(); helper(); break;
     case '7': clocks(); break;
     case '8': netbios(); break;
     case '9': if (h >= 0) redirector(h); break;
