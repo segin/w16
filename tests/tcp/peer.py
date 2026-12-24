@@ -45,6 +45,17 @@ SCRIPT, one step a line (from 10.9.0.1's port P; a connection is named by it):
                             addresses), PTR a name, NX, FAIL, NONE (exists,
                             no address), LATE (nothing the first time),
                             CUT (all of it by TCP only: which it has not)
+  nbt on                    log NetBIOS over TCP/IP: names (UDP 137), datagrams
+                            (138), sessions (TCP 139)
+  ns NAME<20> ANSWER        what it says when asked for a name, or told of one:
+                            ADDR[,ADDR...] [group] [ttl=S], neg, conflict (when
+                            the guest registers it), wack=S, ok (as a WINS)
+  ns ask NAME<20> [status] [all] [from=P]      ask the guest
+  ns reg|over|release NAME<20> [group] [all] [addr=A]   tell the guest
+  dg FROM<00> TO<20> N [all] [group] [from=ADDR]        a datagram of N bytes
+  P nbss call CALLED CALLING | msg N [part=K] | keep | pos | neg CODE |
+         retarget ADDR PORT | raw HEX          on a session of port P's
+                            (part: only the first K bytes; rest: the others)
   note TEXT
 """
 import select, socket, struct, sys, time
@@ -76,6 +87,35 @@ def pat(i):
     return (i ^ i >> 8 ^ i >> 13) & 255
 
 
+def nbenc(n):
+    """NAME<20> as NetBIOS over TCP/IP writes it."""
+    kind = 0
+    if n.endswith('>'):
+        n, k = n[:-1].rsplit('<', 1)
+        kind = int(k, 16)
+    b = n.encode().ljust(15, b' ')[:15] + bytes([kind])
+    if n == '*':
+        b = b'*' + bytes(15)
+    return b'\x20' + b''.join(bytes([65 + (c >> 4), 65 + (c & 15)]) for c in b) + b'\0'
+
+
+def nbdec(b, i):
+    """The name at b[i:] as NAME<20>, with its scope, and where it ends."""
+    if b[i] & 0xC0:
+        return '(as asked)', i + 2
+    raw = b[i + 1:i + 1 + b[i]]
+    i += 1 + b[i]
+    try:
+        n = bytes((raw[k] - 65) << 4 | raw[k + 1] - 65 for k in range(0, 32, 2))
+        t = '%s<%02x>' % (''.join(chr(c) if 32 < c < 127 else '.' for c in n[:15].rstrip(b' \0')), n[15])
+    except (ValueError, IndexError):
+        t = 'BAD ' + raw.hex()
+    while i < len(b) and b[i]:
+        t += '.' + b[i + 1:i + 1 + b[i]].decode('latin1')
+        i += 1 + b[i]
+    return t, i + 1
+
+
 class Conn:
     def __init__(self, port):
         self.port, self.guest = port, None
@@ -83,6 +123,7 @@ class Conn:
         self.irs, self.rcv = None, None                             # theirs
         self.win, self.ackall, self.sent, self.last, self.max = 8192, True, 0, None, None
         self.queue = []
+        self.nb, self.stream, self.rest = False, b'', b''
 
 
 class Peer:
@@ -95,6 +136,7 @@ class Peer:
         self.logging, self.full, self.own, self.pid = True, False, {ME}, 0
         self.dh, self.asked = {}, ''
         self.zone = {}
+        self.nbt, self.nbnames, self.nbid = False, {}, None
 
     def out(self, s, timed=False):
         now = time.time()
@@ -196,6 +238,90 @@ class Peer:
             r += o + struct.pack('!HHIH', t, 1, 3600, len(x)) + x
         self.udp(53, struct.unpack('!H', d[:2])[0], r)
 
+    def names137(self, d, src, dst):
+        """A packet of the name service: logged, answered as "ns" says."""
+        sp, b = struct.unpack('!H', d[:2])[0], d[8:]
+        ident, fl, qd, an, ns, ar = struct.unpack('!HHHHHH', b[:12])
+        op, resp, bcast = fl >> 11 & 15, fl >> 15, fl >> 4 & 1
+        what = {0: 'query', 5: 'register', 6: 'release', 7: 'wack', 8: 'refresh', 9: 'refresh9', 15: 'register15'}.get(op, 'op%d' % op)
+        i, text, name, qt = 12, '', '', 0
+        for _ in range(qd):
+            name, i = nbdec(b, i)
+            qt = struct.unpack('!H', b[i:i + 2])[0]
+            i += 4
+            text += ' %s%s' % (name, '' if qt == 0x20 else ' type %x' % qt)
+        for _ in range(an + ns + ar):
+            n, i = nbdec(b, i)
+            t, cl, ttl, ln = struct.unpack('!HHIH', b[i:i + 10])
+            x = b[i + 10:i + 10 + ln]
+            i += 10 + ln
+            if t == 0x20:
+                x = ' '.join('%04x %s' % (struct.unpack('!H', x[k:k + 2])[0], '.'.join(map(str, x[k + 2:k + 6]))) for k in range(0, len(x) - 5, 6)) or x.hex()
+            elif t == 0x21:
+                x = '%d names:' % x[0] + ''.join(' %s<%02x> %04x' % (x[1 + 18 * k:16 + 18 * k].decode('latin1').rstrip(), x[16 + 18 * k],
+                    struct.unpack('!H', x[17 + 18 * k:19 + 18 * k])[0]) for k in range(x[0])) + ' card %s rest %d' % (x[1 + 18 * x[0]:7 + 18 * x[0]].hex(), len(x) - 7 - 18 * x[0])
+            else:
+                x = 'type %x %s' % (t, x.hex())
+            text += ' | %s ttl %d %s' % (n, ttl, x)
+        self.out('nbns %s%s flags=%04x%s to %s%s%s' % (what, ' answer' if resp else '', fl, text,
+                 'all' if dst != ME else 'us', '' if sp == 137 else ' from port %d' % sp, ' same id' if ident == self.nbid else ''), True)
+        self.nbid = ident
+        if len(b) != i:
+            self.out('  %d bytes more' % (len(b) - i))
+        z = self.nbnames.get(name)
+        if resp or not z:
+            return
+        back = lambda f, ttl, data, t=0x20: self.udp(137, sp, struct.pack('!HHHHHH', ident, f, 0, 1, 0, 0) + b[12:12 + 34] + struct.pack('!HHIH', t, 1, ttl, len(data)) + data, src)
+        opts = dict(x.split('=') for x in z if '=' in x)
+        ttl = int(opts.get('ttl', 300))
+        if op == 0 and qt == 0x20:
+            if z[0] == 'neg':
+                back(0x8583, 0, b'', 0x0A)
+            elif z[0][0].isdigit():
+                back(0x8580, ttl, b''.join(struct.pack('!H', 0x8000 if 'group' in z else 0) + bytes(map(int, a.split('.'))) for a in z[0].split(',')))
+        elif op in (5, 15, 8, 9):
+            own = b[-6:]
+            if 'wack' in opts:
+                back(0xBC00, int(opts['wack']), b'\x29\0')
+                del z[[k for k, x in enumerate(z) if x.startswith('wack')][0]]
+            elif z[0] == 'conflict':
+                back(0xAD86, 0, own)
+            elif z[0] == 'ok':
+                back(0xAD80, ttl, own)
+        elif op == 6 and z[0] == 'ok':
+            back(0xB400, 0, b[-6:])
+
+    def datagram138(self, d, dst):
+        b = d[8:]
+        t, f, ident, ip, port, ln, off = struct.unpack('!BBH4sHHH', b[:14])
+        a, i = nbdec(b, 14)
+        c, i = nbdec(b, i)
+        self.out('nbdg type %02x flags %02x from %s:%d %s to %s, length %d, %s, %d bytes sum %08x' % (t, f, '.'.join(map(str, ip)), port, a, c, ln,
+                 'all' if dst != ME else 'us', len(b) - i, sum(x * (k + 1) for k, x in enumerate(b[i:]))), True)
+
+    def session(self, c, data):
+        """Bytes of a NetBIOS session, in order: its messages."""
+        c.stream += data
+        while len(c.stream) >= 4:
+            t, f, n = c.stream[0], c.stream[1], struct.unpack('!H', c.stream[2:4])[0]
+            n += (f & 1) << 16
+            if len(c.stream) < 4 + n:
+                return
+            x, c.stream = c.stream[4:4 + n], c.stream[4 + n:]
+            if t == 0x81:
+                a, i = nbdec(x, 0)
+                e, i = nbdec(x, i)
+                text = 'call %s from %s' % (a, e)
+            else:
+                text = {0: 'message', 0x82: 'yes', 0x83: 'no', 0x84: 'elsewhere', 0x85: 'keep alive'}.get(t, '%02x' % t)
+                text += ' %d %s%s' % (n, x[:16].hex(), ' sum %08x' % sum(v * (k + 1) for k, v in enumerate(x)) if n else '')
+            self.out('  nbss %d: %s' % (c.port, text))
+
+    def raw(self, c, data):
+        """Bytes to the guest as a segment, in order."""
+        self.tcp(c, 24, data)
+        c.nxt += len(data)
+
     def packet(self, p):
         """One frame; a TCP segment for a connection is queued."""
         kind, b = struct.unpack('!H', p[12:14])[0], p[14:]
@@ -213,6 +339,14 @@ class Peer:
         hl, n = (b[0] & 15) * 4, struct.unpack('!H', b[2:4])[0]
         proto, src, dst, df, ttl = b[9], b[12:16], b[16:20], b[6] >> 6 & 1, b[8]
         d = b[hl:n]
+        if self.nbt and proto == 17 and not frag_of(b) and struct.unpack('!H', d[2:4])[0] in (137, 138) and src != ME:
+            if not b[6] & 0x20 and d[6:8] != b'\0\0' and cksum(src + dst + struct.pack('!HH', 17, len(d)) + d):
+                self.out('BAD SUM')
+            if d[3] == 137:
+                self.names137(d, src, dst)
+            else:
+                self.datagram138(d, dst)
+            return
         if self.full and proto == 17 and not frag_of(b) and struct.unpack('!H', d[2:4])[0] in (137, 138):
             return                              # (NetBIOS, on a clock of its own)
         if self.full and proto != 6:
@@ -267,7 +401,7 @@ class Peer:
                 c.irs, c.guest, c.rcv, c.max = seq, sp, seq + 1, seq
                 print('%d: first sequence number %08x, %.3f s' % (dp, seq, time.time()), flush=True)    # (not in the log: another each time)
             base = c.irs if c.irs is not None else seq
-            for i, x in enumerate(data):
+            for i, x in enumerate(data if not c.nb else b''):
                 if x != pat((seq - base - 1 + i) & 0xFFFFFFFF):
                     bad += ' WRONG DATA'
                     break
@@ -285,6 +419,8 @@ class Peer:
                 text += ' opt %s' % opts.hex()
             text += ' df=%d ttl=%d%s%s' % (df, ttl, ' again' if rep else '', bad)
             self.out(text, True)
+            if c.nb and data and c.rcv is not None and seq <= c.rcv < seq + len(data):
+                self.session(c, data[c.rcv - seq:])
             if end - (c.max or 0) > 0:
                 c.max = end
             new = 0
@@ -321,6 +457,51 @@ class Peer:
             self.out('-- quiet %s' % w[1])
         elif w[0] == 'ip':
             self.full = True
+        elif w[0] == 'nbt':
+            self.nbt = True
+        elif w[0] == 'ns' and w[1] in ('ask', 'reg', 'over', 'release'):
+            a = dict(x.split('=') for x in w if '=' in x)
+            to = YOU[:3] + b'\xff' if 'all' in w else YOU
+            self.nbid = self.nbid or 0
+            self.asks = getattr(self, 'asks', 0x5000) + 1
+            f = {'ask': 0x0100, 'reg': 0x2900, 'over': 0x2800, 'release': 0x3000}[w[1]] | (0x10 if 'all' in w else 0)
+            m = struct.pack('!HHHHHH', self.asks, f, 1, 0, 0, 0 if w[1] == 'ask' else 1) + nbenc(w[2]) + struct.pack('!HH', 0x21 if 'status' in w else 0x20, 1)
+            if w[1] != 'ask':
+                m += b'\xc0\x0c' + struct.pack('!HHIHH', 0x20, 1, 0 if w[1] == 'release' else 300000, 6, 0x8000 if 'group' in w else 0) + bytes(map(int, a.get('addr', '10.9.0.1').split('.')))
+            self.out('-- ' + line)
+            self.udp(int(a.get('from', 137)), 137, m, to)
+        elif w[0] == 'ns':
+            self.nbnames[w[1]] = w[2:]
+        elif w[0] == 'dg':
+            a = dict(x.split('=') for x in w if '=' in x)
+            data = bytes(pat(i) for i in range(int(w[3])))
+            n = nbenc(w[1]) + nbenc(w[2]) + data
+            self.out('-- ' + line)
+            self.udp(138, 138, struct.pack('!BBH4sHHH', 0x12 if w[2].startswith('*') else 0x11 if 'group' in w else 0x10, 2, 0x77,
+                     bytes(map(int, a.get('from', '10.9.0.1').split('.'))), 138, len(n), 0) + n, YOU[:3] + b'\xff' if 'all' in w else YOU)
+        elif w[1:2] == ['nbss']:
+            c, op = self.conn(w[0]), w[2]
+            a = dict(x.split('=') for x in w if '=' in x)
+            if op == 'call':
+                m = nbenc(w[3]) + nbenc(w[4])
+                m = b'\x81\0' + struct.pack('!H', len(m)) + m
+            elif op == 'msg':
+                n = int(w[3])
+                m = bytes([0, n >> 16]) + struct.pack('!H', n & 0xFFFF) + bytes(pat(i) for i in range(n))
+            elif op == 'neg':
+                m = b'\x83\0\0\1' + bytes.fromhex(w[3])
+            elif op == 'retarget':
+                m = b'\x84\0\0\6' + bytes(map(int, w[3].split('.'))) + struct.pack('!H', int(w[4]))
+            elif op == 'rest':
+                m = c.rest
+            else:
+                m = {'keep': b'\x85\0\0\0', 'pos': b'\x82\0\0\0'}.get(op) or bytes.fromhex(w[3])
+            if 'part' in a:
+                m, c.rest = m[:int(a['part'])], m[int(a['part']):]
+            self.out('-- ' + line)
+            while m:
+                self.raw(c, m[:1460])
+                m = m[1460:]
         elif w[0] == 'dns':
             self.zone[w[1].lower()] = w[2:]
         elif w[:2] == ['dhcp', 'wait']:
@@ -450,6 +631,8 @@ def main():
         w = x.split()
         if w[0].isdigit():
             p.conn(w[0])
+            if any(y.split()[:2] == [w[0], 'nbss'] for y in steps):
+                p.conn(w[0]).nb = True
     # Windows starts, perhaps at the second or third go: the first thing the
     # script waits for has time
     first = True

@@ -1,0 +1,9 @@
+nbt on
+# WINS servers 10.9.0.1 and .3, hybrid
+dhcp opts=2c080a0900010a0900032e0108
+ns ONE<20> ok ttl=600
+ns TAKEN<20> conflict
+ns SLOW<20> ok wack=4
+ns THERE<20> 10.7.7.7
+udp wait 9000 1000
+quiet 90

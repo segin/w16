@@ -1,0 +1,67 @@
+# sessions on the wire
+socket 9 udp
+sendto 9 1 10.9.0.1 9000
+sleep 4000
+nb 1 30 name=ONE<20>
+nbw 1 8000
+# we call
+nb 2 10 name=ONE<20> call=THERE<20>
+nbw 2 9000
+nb 3 14 lsn=s2 n=100 fill=1
+nbw 3 3000
+nb 4 15 lsn=s2 n=1000
+nbw 4 5000
+nb 4 15 lsn=s2 n=1000
+nbw 4 5000
+nb 4 15 lsn=s2 n=1000
+nbw 4 5000
+sleep 4500
+nb 4 15 lsn=s2 n=1000
+nbw 4 5000
+nb 4 15 lsn=s2 n=100
+nbw 4 5000
+nb 4 15 lsn=s2 n=5000
+nbw 4 5000
+nb 4 15 lsn=s2 n=100
+nb 3 12 lsn=s2
+nbw 3 3000
+nbw 4 3000
+sleep 8000
+# refused, in three ways
+nb 2 10 name=ONE<20> call=THERE<20>
+nbw 2 9000
+sleep 3000
+nb 2 10 name=ONE<20> call=THERE<20>
+nbw 2 9000
+sleep 3000
+nb 2 10 name=ONE<20> call=THERE<20>
+nbw 2 9000
+sleep 1500
+nb 3 12 lsn=s2
+nbw 3 2000
+sleep 3000
+# they hang up
+nb 2 10 name=ONE<20> call=THERE<20>
+nbw 2 9000
+nb 4 15 lsn=s2 n=100
+nbw 4 9000
+nb 4 15 lsn=s2 n=100
+nbw 4 1000
+nb 3 14 lsn=s2 n=100
+nbw 3 1000
+nb 3 12 lsn=s2
+nbw 3 1000
+# they call
+sleep 9000
+nb 5 11 name=ONE<20> call=*
+nb 6 11 name=ONE<20> call=EXACT<00>
+sendto 9 1 10.9.0.1 9000
+nbw 6 30000
+nbw 5 9000
+nb 4 15 lsn=s6 n=100
+nbw 4 9000
+nb 4 15 lsn=s6 n=100
+nbw 4 9000
+nb 3 14 lsn=s6 n=10
+nbw 3 2000
+sleep 9000

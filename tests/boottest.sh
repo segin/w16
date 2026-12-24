@@ -5581,7 +5581,7 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
             if VTDICMP_REF=$root/build/refcache/vtdi/$key "$root/tests/smb/vtdicmp.sh" "$out/tcpip" > "$out/tcpip.txt" 2>&1 &&
                 TCPCMP_REF=$root/build/refcache/vtcp/$tkey "$root/tests/tcp/tcpcmp.sh" "$out/tcpip/tcp" >> "$out/tcpip.txt" 2>&1 &&
                 "$root/tests/tcp/dhcptest.sh" "$out/tcpip/dhcp" >> "$out/tcpip.txt" 2>&1; then
-                echo "ok   tcpip: w16's VTDI, VIP, VTCP, VDHCP, WSOCK, WSTCP, WINSOCK and IPCONFIG do as Microsoft's ($(awk '/^ok/ { n += $3 } END { print n }' "$out/tcpip.txt") lines)"
+                echo "ok   tcpip: w16's VTDI, VIP, VTCP, VDHCP, VNBT, WSOCK, WSTCP, WINSOCK and IPCONFIG do as Microsoft's ($(awk '/^ok/ { n += $3 } END { print n }' "$out/tcpip.txt") lines)"
             else echo "FAIL tcpip: $(grep -m1 '^FAIL' "$out/tcpip.txt" || echo 'no result') ($out/tcpip.txt)"; fails=$((fails + 1)); fi
         fi ;;
     tcptools)

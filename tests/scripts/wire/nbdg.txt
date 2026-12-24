@@ -1,0 +1,32 @@
+# datagrams on the wire
+socket 9 udp
+sendto 9 1 10.9.0.1 9000
+sleep 4000
+nb 1 30 name=ONE<20>
+nbw 1 8000
+nb 2 36 name=GRP<1e>
+nbw 2 8000
+nb 3 20 num=s1 call=THERE<20> n=50 fill=1
+nbw 3 5000
+nb 3 20 num=s1 call=GRP<1e> n=50 fill=1
+nbw 3 5000
+nb 3 22 num=s1 n=50 fill=1
+nbw 3 5000
+nb 3 20 num=s1 call=THERE<20> n=1400 fill=1
+nbw 3 5000
+nb 3 20 num=s1 call=THERE<20> n=4000 fill=1
+nbw 3 5000
+nb 3 20 num=s1 call=NOBODY<20> n=50 fill=1
+nbw 3 5000
+sleep 3500
+nb 4 21 num=s1 n=500
+nb 5 21 num=s1 n=500
+nb 6 21 num=s2 n=500
+nb 7 23 num=s1 n=500
+sleep 500
+sendto 9 1 10.9.0.1 9000
+nbw 4 9000
+nbw 5 9000
+nbw 6 9000
+nbw 7 9000
+sleep 1000

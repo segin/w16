@@ -1,0 +1,5 @@
+# VNBT.386: NetBIOS over TCP/IP (win386/tcpip/vnbt), an LE VxD
+format windows vxd
+option quiet
+option nodefaultlibs
+export VNBT_DDB.1

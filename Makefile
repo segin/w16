@@ -1666,6 +1666,14 @@ $(W386)/WSTCP.386: $(W386WSTCP) win386/tcpip/wstcp/wstcp.lnk
 	$(WLINK) @win386/tcpip/wstcp/wstcp.lnk name $@ option map=$(W386)/wstcp.map file { $(W386WSTCP) }
 	python3 tools/leautodata.py $@
 win386: $(W386)/WSTCP.386
+W386VNBT := $(patsubst %,$(W386)/tcpip/vnbt/%.o,vnbtd main ncb name files sess dgram) $(W386)/vxd/vxdrt.o
+$(W386)/tcpip/vnbt/%.o: win386/tcpip/vnbt/%.c win386/tcpip/vnbt/nbt.h $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -wx -i=$(WATCOM)/h -i=$(W386INC) -i=win386/tcpip/vnbt -fo=$@ $<
+$(W386)/VNBT.386: $(W386VNBT) win386/tcpip/vnbt/vnbt.lnk
+	$(WLINK) @win386/tcpip/vnbt/vnbt.lnk name $@ option map=$(W386)/vnbt.map file { $(W386VNBT) }
+	python3 tools/leautodata.py $@
+win386: $(W386)/VNBT.386
 # TCP/IP-32's programs for DOS boxes, w16's own (ARCHITECTURE.md 12.38)
 $(W386)/tcpip/tools/%.o: win386/tcpip/tools/%.c win386/tcpip/tools/stack.h
 	@mkdir -p $(@D)
@@ -5464,7 +5472,7 @@ $(W16SYS)/VER.DLL: $(DOS)/VER.DLL
 	cp $< $@
 # ---- WINSOCK.DLL and WSASRV.EXE: Windows Sockets over WSOCK.386
 # (shell/winsock, shell/wsasrv; ARCHITECTURE.md 12.36). Large model, SS !=
-# DS. Not in the install tree: VNBT.386 is still missing ----
+# DS. Not in the install tree yet ----
 WSK16CFLAGS := -q -bt=windows -ml -zu -2 -s -zl -ox -wx -we -nt=WS_TEXT -i=$(WATCOM)/h -i=$(WATCOM)/h/win
 WSK16OBJS   := $(B)/winsock/entry.o $(B)/winsock/sock.o $(B)/winsock/names.o $(B)/winsock/i4.o
 winsock: $(DOS)/WINSOCK.DLL $(DOS)/WSASRV.EXE

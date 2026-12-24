@@ -1,0 +1,3 @@
+nbt on
+udp wait 9000 1000
+quiet 200

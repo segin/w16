@@ -2307,7 +2307,7 @@ INT 2Ah AH=1 and 4 become INT 5Ch. **The helper** (48h) puts a critical error to
 
 ### 12.32 TCP/IP's tables and setup files (`assets/tcpip/`)
 
-HOSTS.SAM, LMHOSTS.SAM, NETWORKS, PROTOCOL, SERVICES, MSTCP32.DEF and OEMSETUP.INF, w16's own in place of those on Microsoft's TCP/IP-32 3.11b disk. Not in the install tree: the last driver, VNBT.386, is still missing.
+HOSTS.SAM, LMHOSTS.SAM, NETWORKS, PROTOCOL, SERVICES, MSTCP32.DEF and OEMSETUP.INF, w16's own in place of those on Microsoft's TCP/IP-32 3.11b disk. Not in the install tree yet.
 
 **How Microsoft's WINSOCK reads the tables** (all in the Windows directory; WS1.EXE, `tests/apps/ws1.c`, asked it by script, `tests/scripts/wsdb/`): a name must start its line (one after blanks is passed over in SERVICES and gives a garbled answer in HOSTS); names compare without case; aliases are found for services and hosts, not for protocols; a port of 65536 or in hexadecimal is 0; at most 34 aliases; the last line needs no line end; an entry without aliases may show those of the one before. **When a port is asked for with its protocol, a line with that port and the other protocol makes it skip the next line too, unless a remark ends the line**: so in w16's SERVICES the first of two such lines always has a remark. getnetbyname (ordinal 1101) stopped the probe (cause unknown), so NETWORKS is only checked by its form.
 
@@ -2526,6 +2526,18 @@ w16's own in place of those of Microsoft TCP/IP-32 3.11b; each works with the ot
 16-bit DOS programs (OpenWatcom), w16's own in place of those of TCP/IP-32 3.11b; Microsoft's drivers do for them too. `stack.c` is the way to the drivers: INT 2Fh AX=1684h, and WSOCK's function 118h (WsControl) for questions to TCP/IP. Not in the install tree yet.
 
 **IPCONFIG.EXE** prints Microsoft's lines letter by letter. Cards and addresses come from IP's tables, DHCP's from VDHCP, NetBIOS's from DHCP.BIN or VNBT, the rest from SYSTEM.INI. **Different on purpose:** `/release` and `/renew` take an adapter's name and then do only that one (Microsoft's accepts a word and ignores it); the exit code is 1 if one failed; midnight is 12, not 0; the domain DHCP gave is shown if SYSTEM.INI has none; the help is in w16's words. **Tested** over Microsoft's drivers and w16's (`tcpcmp.sh ws2/ipconfig`, `ws2/ipcargs` read by eye). **Not tested:** two cards, WINS servers, a scope, gateways.
+
+### 12.39 VNBT.386: NetBIOS over TCP/IP (`win386/tcpip/vnbt/`)
+
+w16's own in place of that of Microsoft TCP/IP-32 3.11b (device 049Bh): what file sharing and other NetBIOS programs need to go over TCP/IP (RFC 1001, 1002). It registers a LANA with VNETBIOS for each card ([NBT] LANABASE and on) and takes its commands (NCBs); down it uses VTCP ("MSTCP"), UDP ports 137 and 138, TCP 139. Settings are Microsoft's, `[NBT]` and `[DNS]` of SYSTEM.INI, else DHCP's.
+
+`ncb.c`: a command is refused at once (AL not 0, no POST), or taken: AL 0, for VNETBIOS takes anything else for the end of it. What waits has a record of its own (`struct req`): the end of a command block is VNETBIOS's. `main.c`: what calls out is noted with interrupts off and done in that order by `work()`; the timer measures the time, for the VMM's comes late; some memory is kept ready for interrupts.
+
+`name.c`, by the node's kind (B by broadcast, P at WINS servers, M, H; without a setting H if there is a WINS server): our names are told of (three times and once more as a demand, 750 ms apart; servers three times, 1.5 s), defended, refreshed and given up; others' asked for the same ways, then in LMHOSTS, HOSTS and at DNS, and kept for CacheTimeout. A server that does not answer is left alone for 15 s. `files.c` reads LMHOSTS and HOSTS when Windows starts and on NBTSTAT -R. `sess.c`: received data goes straight into the waiting command's buffer; without one it stays with VTCP, whose window closes. `dgram.c`: datagrams. The API (NBTSTAT, IPCONFIG, WINSOCK) is in `main.c`.
+
+**Different on purpose** (Microsoft's behaviour behind it): RECEIVE DATAGRAM for all names (FFh) works (stops Windows when one comes); a card without an address when Windows starts gets its LANA all the same and works when the address comes (no NetBIOS until the next start); a name given up is said to be (nothing is said); a name of ours is not given up because somebody says so (it is); CANCEL of a CALL ends (it never does); a message of 0 bytes is received (skipped); four connections wait to be called, always (two, not always filled up); an adapter's status has its length (0), one that does not fit has the names that do (none); FIND NAME of a group has its addresses (one of 0.0.0.0 more); IPCONFIG shows "Broadcast" without a WINS server ("Hybrid"); LMHOSTS and HOSTS are read ahead (for each question, or not if DOS is busy). **Not done:** the WINS proxy (EnableProxy), RandomAdapter, `#INCLUDE` of files on servers.
+
+**Tested:** `tcpcmp.sh wire/nb...` against Microsoft's: 50 single commands with their errors, names by broadcast and with a WINS server, sessions and datagrams, packet for packet; the redirector's scripts (`smb/conn`, `smb/files`); `wire/nbours`: what only w16's can. **Not tested:** two cards, real WINS servers and refreshing, a scope, DNS and HOSTS, keep alives, many sessions.
 
 ## 13. SHELL
 

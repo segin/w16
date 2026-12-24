@@ -1,0 +1,86 @@
+nbt on
+ns THERE<20> 10.9.0.1
+udp wait 9000 1000
+note called
+139 expect S 30
+139 send SA mss=1460
+139 data 72
+139 nbss pos
+139 data 104
+note in pieces
+139 nbss msg 200 part=2
+quiet 0.5
+139 nbss rest
+quiet 1
+139 nbss keep
+139 nbss msg 300
+quiet 1.5
+note nobody receives
+139 nbss msg 60
+139 nbss msg 4500
+139 expect FA 20
+139 send FA
+note no: not listening
+139 again
+139 expect S 30
+139 send SA mss=1460
+139 data 72
+139 nbss neg 80
+139 expect FA
+139 send FA
+note no: nobody of that name
+139 again
+139 expect S 30
+139 send SA mss=1460
+139 data 72
+139 nbss neg 82
+139 expect FA
+139 send FA
+note elsewhere
+139 again
+139 expect S 30
+139 send SA mss=1460
+139 data 72
+139 nbss retarget 10.9.0.1 1390
+139 expect FA 4
+1390 expect S 5
+139 send FA
+1390 send SA mss=1460
+1390 data 72
+1390 nbss pos
+quiet 1
+1390 expect FA
+1390 send FA
+note a session they end
+139 again
+139 expect S 30
+139 send SA mss=1460
+139 data 72
+139 nbss pos
+quiet 1
+139 send FA
+quiet 6
+note we call: nobody of that name
+udp wait 9000 60
+5301 open 139
+5301 nbss call NOTME<20> PEER<00>
+quiet 1
+note two who listen
+5302 open 139
+5302 nbss call ONE<20> EXACT<00>
+quiet 0.5
+5303 open 139
+5303 nbss call ONE<20> PEER<00>
+quiet 0.5
+5302 nbss msg 50
+quiet 0.5
+5302 send FA
+quiet 3
+note nobody listens
+5304 open 139
+5304 nbss call ONE<20> PEER<00>
+quiet 1
+note nonsense
+5305 open 139
+5305 nbss raw 00000005
+quiet 5

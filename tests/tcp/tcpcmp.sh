@@ -5,15 +5,15 @@
 # (tests/scripts/smbcli, clirun.sh) must come out the same.
 #   usage: tests/tcp/tcpcmp.sh OUTDIR [ws2/NAME|wire/NAME|smb/NAME...]
 # TCPCMP_REF=DIR: Microsoft's results are kept there and used again.
-# TCPCMP_DRIVERS ("VTDI VIP VTCP VDHCP WSOCK WSTCP WINSOCK IPCONFIG"): which ones are w16's. One line per script;
+# TCPCMP_DRIVERS ("VTDI VIP VTCP VDHCP VNBT WSOCK WSTCP WINSOCK IPCONFIG"): which ones are w16's. One line per script;
 # exit code = failures. TCPCMP_JOBS (3): scripts at once.
 set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$1"; out=$(cd "$1" && pwd); shift
 ref=${TCPCMP_REF:-$out/ref}; mkdir -p "$ref"
-[ $# != 0 ] || set -- ws2/loop ws2/udp ws2/calls ws2/tables ws2/tools ws2/ipconfig ws2/wait wire/talk wire/serve wire/full wire/slow wire/ip wire/names smb/conn smb/files
+[ $# != 0 ] || set -- ws2/loop ws2/udp ws2/calls ws2/tables ws2/tools ws2/ipconfig ws2/wait wire/talk wire/serve wire/full wire/slow wire/ip wire/names wire/nbself wire/nbname wire/nbsess wire/nbdg wire/nbwins smb/conn smb/files
 files=; vxds=
-for d in ${TCPCMP_DRIVERS:-VTDI VIP VTCP VDHCP WSOCK WSTCP WINSOCK IPCONFIG}; do
+for d in ${TCPCMP_DRIVERS:-VTDI VIP VTCP VDHCP VNBT WSOCK WSTCP WINSOCK IPCONFIG}; do
     case $d in
     WINSOCK) files="$files $root/build/dos/WINSOCK.DLL=WINDOWS/WINSOCK.DLL $root/build/dos/WSASRV.EXE=WINDOWS/SYSTEM/WSASRV.EXE"; vxds="$vxds winsock" ;;
     IPCONFIG) files="$files $root/build/dos/$d.EXE=WINDOWS/$d.EXE"; vxds="$vxds build/dos/$d.EXE" ;;
@@ -37,11 +37,13 @@ one() {         # KIND NAME FILES
 }
 # How long a ping takes is the machine's, and when it was. w16's DHCP client
 # asks for more than Microsoft's: the bytes counted differ; and after a
-# release Microsoft's leaves a broadcast route by 0.0.0.0, w16's none. How many
+# release Microsoft's leaves a broadcast route by 0.0.0.0, w16's none.
+# Without a WINS server Microsoft's VNBT says Hybrid, w16's Broadcast. How many
 # messages say that data has come while much is read depends on its pieces.
 plain() {
     sed 's/time[<=][0-9]*ms/time/; s/\( read\)\{3,\}/ read read+/; s/\(Lease [OE].*: \).*/\1/' "$1" |
-        case " ${TCPCMP_DRIVERS:-VTDI VIP VTCP VDHCP WSOCK WSTCP WINSOCK IPCONFIG} " in
+        case " ${TCPCMP_DRIVERS:-VTDI VIP VTCP VDHCP VNBT WSOCK WSTCP WINSOCK IPCONFIG} " in
+        *" VNBT "*) sed '/^Bytes  /d; /^ *255\.255\.255\.255 .* 0\.0\.0\.0  *1$/d; /Node Type/d' ;;
         *" VDHCP "*) sed '/^Bytes  /d; /^ *255\.255\.255\.255 .* 0\.0\.0\.0  *1$/d' ;;
         *) cat ;;
         esac

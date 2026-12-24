@@ -19,6 +19,11 @@
  *   close N    wait MS       sleep MS               startup   (again)
  *   fill N BYTES             (send without the other side reading; how many)
  *   dos COMMAND              a DOS program and what it says (NETSTAT -a)
+ *   nb S CMD KEY=VALUE...    NetBIOS: command block S (0-15), CMD in hex, not waited for; lana=
+ *                            (2: TCP/IP's here), lsn= and num= (a number, or sS: block S's), call=
+ *                            name= (NAME<20>), n= the buffer's length, n2= a second one's, rto= sto=,
+ *                            tgt=S (what to cancel), wait=1 without 80h, fill=B
+ *   nbw S MS                 wait for block S: its result, what came
  *   win COMMAND              a Windows program, until it ends (2 minutes)
  *   block N 1|0              the socket's calls wait, or not
  *   brecv N BYTES            one call that may wait; how long it took (s)
@@ -113,6 +118,35 @@ static HFILE lf;
 static HWND win;
 static WPARAM asyncid;
 static LPARAM asyncl;
+
+/* ---- NetBIOS ---- */
+typedef struct { BYTE cmd, ret, lsn, num; BYTE FAR *buf; WORD len; char call[16], name[16]; BYTE rto, sto; void FAR *post;
+    BYTE lana, done, res[14]; } NCB5;
+static NCB5 FAR *nb[16];                /* each with 8 KB behind it */
+void FAR PASCAL NetBiosCall(void);
+void submit(void FAR *n);
+#pragma aux submit = "push si" "push di" "push bp" "call far ptr NetBiosCall" "pop bp" "pop di" "pop si" parm [es bx] modify [ax bx cx dx es];
+static void nbname(LPSTR d, LPCSTR v)
+{
+    int i;
+    for (i = 0; i < 16; i++) d[i] = ' ';
+    d[15] = 0;
+    for (i = 0; i < 16 && *v; i++) {
+        if (*v == '<') {
+            BYTE h = 0;
+            for (v++; *v && *v != '>'; v++) h = (BYTE)(h * 16 + (*v <= '9' ? *v - '0' : (*v | 32) - 'a' + 10));
+            d[*v && v[1] ? i : 15] = h;
+            if (*v) v++;
+        } else d[i] = *v++;
+    }
+}
+static void nbshow(LPSTR b, LPCSTR n)
+{
+    int i, e;
+    for (e = 15; e && n[e - 1] == ' '; e--) ;
+    for (i = 0; i < e; i++) *b++ = n[i] > ' ' ? n[i] : '.';
+    wsprintf(b, "<%02x>", (BYTE)n[15]);
+}
 static int asyncn;
 #define WM_ASYNC (WM_USER + 2)
 static int result(int r);
@@ -120,7 +154,10 @@ static DWORD patience = 5000;
 static char script[24000], b[400], wsadata[512], data[8192];
 
 /** @brief Text to the log. */
-static void out(LPCSTR s) { _lwrite(lf, s, lstrlen(s)); }
+/* (written through: what comes before a hang is wanted most) */
+static void commit(HFILE f);
+#pragma aux commit = "mov ah, 68h" "int 21h" parm [bx] modify [ax];
+static void out(LPCSTR s) { _lwrite(lf, s, lstrlen(s)); commit(lf); }
 /** @brief Network order. */
 static WORD swap(WORD v) { return (WORD)(v << 8 | v >> 8); }
 /** @brief The pattern's byte at a place. */
@@ -225,6 +262,80 @@ static void step(LPSTR s)
     DWORD t0 = GetTickCount(), v, want, got;
     ADDR a;
     if (*s == '#' || !*s) return;
+    if (s[0] == 'n' && s[1] == 'b') {
+        BOOL waits = s[2] == 'w';
+        char t[40];
+        NCB5 FAR *q;
+        lstrcpyn(copy, s + (waits ? 4 : 3), sizeof copy);
+        out(s); out(": ");
+        i = (int)num(&p) & 15;
+        if (!nb[i]) nb[i] = (NCB5 FAR *)GlobalLock(GlobalAlloc(GMEM_FIXED | GMEM_SHARE | GMEM_ZEROINIT, sizeof(NCB5) + 8192));
+        q = nb[i];
+        while (*p == ' ') p++;
+        if (waits) {
+            v = num(&p);
+            while (q->done == 0xFF && GetTickCount() - t0 < v) pump();
+            if (q->done == 0xFF) { out("still waits\r\n"); return; }
+            /* (how long a status is Microsoft's VNBT does not say) */
+            wsprintf(b, (q->cmd & 0x7F) == 0x33 ? "%02x lsn %d num %d" : "%02x lsn %d num %d len %u", q->done, q->lsn, q->num, q->len); out(b);
+            nbshow(t, q->call); wsprintf(b, " call %s", (LPSTR)t); out(b);
+            n = (q->cmd & 0x7F) >= 0x33 && (q->cmd & 0x7F) <= 0x34 ? 0 : q->len < 24 ? q->len : 24;
+            if (q->done && q->done != 6) n = 0;
+            if (n && q->buf) { out(" "); for (r = 0; r < n; r++) { wsprintf(b, "%02x", q->buf[r]); out(b); }
+                for (v = r = 0; r < (int)q->len; r++) v = v * 31 + q->buf[r];
+                wsprintf(b, " sum %08lx", v); out(b); }
+            if ((q->cmd & 0x7F) == 0x33 && (!q->done || q->done == 6)) {        /* an adapter's status: its names */
+                BYTE FAR *a = q->buf;
+                wsprintf(b, " card %02x%02x%02x%02x%02x%02x %d names", a[0], a[1], a[2], a[3], a[4], a[5], *(WORD FAR *)(a + 58)); out(b);
+                for (r = 0; r < (int)*(WORD FAR *)(a + 58) && r < 40; r++) {
+                    nbshow(t, (LPSTR)a + 60 + 18 * r); wsprintf(b, "\r\n  %s %d %02x", (LPSTR)t, a[60 + 18 * r + 16], a[60 + 18 * r + 17]); out(b); }
+            }
+            if ((q->cmd & 0x7F) == 0x34 && (!q->done || q->done == 6)) {        /* sessions */
+                BYTE FAR *a = q->buf;
+                wsprintf(b, " name %d sess %d dg %d any %d", a[0], a[1], a[2], a[3]); out(b);
+                for (r = 0; r < a[1] && 4 + 36 * r + 36 <= (int)q->len; r++) {
+                    BYTE FAR *e = a + 4 + 36 * r;
+                    nbshow(t, (LPSTR)e + 2); wsprintf(b, "\r\n  lsn %d state %d %s", e[0], e[1], (LPSTR)t); out(b);
+                    nbshow(t, (LPSTR)e + 18); wsprintf(b, " with %s recv %d send %d", (LPSTR)t, e[34], e[35]); out(b); }
+            }
+            out("\r\n");
+            return;
+        }
+        if (q->done == 0xFF && q->cmd) { out("in use\r\n"); return; }
+        for (r = 0; r < sizeof *q; r++) ((char FAR *)q)[r] = 0;
+        for (v = 0; *p && *p != ' '; p++) v = v * 16 + (*p <= '9' ? *p - '0' : (*p | 32) - 'a' + 10);
+        q->cmd = (BYTE)(v | 0x80); q->lana = 2; q->buf = (BYTE FAR *)(q + 1);
+        nbname(q->call, ""); nbname(q->name, "");
+        flags = 0;
+        while (*p) {
+            LPSTR k2 = p, e;
+            while (*p == ' ') { p++; k2 = p; }
+            while (*p && *p != '=') p++;
+            if (!*p) break;
+            *p++ = 0; e = p;
+            while (*p && *p != ' ') p++;
+            if (*p) *p++ = 0;
+            if (!lstrcmp(k2, "call")) { nbname(q->call, e); continue; }
+            if (!lstrcmp(k2, "name")) { nbname(q->name, e); continue; }
+            if (*e == 's') { e++; r = (int)num(&e) & 15; v = nb[r] ? (*k2 == 'l' ? nb[r]->lsn : nb[r]->num) : 0; } else v = num(&e);
+            if (!lstrcmp(k2, "lana")) q->lana = (BYTE)v;
+            if (!lstrcmp(k2, "lsn")) q->lsn = (BYTE)v;
+            if (!lstrcmp(k2, "num")) q->num = (BYTE)v;
+            if (!lstrcmp(k2, "n")) q->len = (WORD)v;
+            if (!lstrcmp(k2, "rto")) q->rto = (BYTE)v;
+            if (!lstrcmp(k2, "sto")) q->sto = (BYTE)v;
+            if (!lstrcmp(k2, "fill")) flags = (int)v;
+            if (!lstrcmp(k2, "wait")) q->cmd &= 0x7F;
+            if (!lstrcmp(k2, "tgt") && nb[(int)v & 15]) q->buf = (BYTE FAR *)nb[(int)v & 15];
+            if (!lstrcmp(k2, "n2")) { *(WORD FAR *)q->call = (WORD)v; *(void FAR * FAR *)(q->call + 2) = (BYTE FAR *)(q + 1) + 4096; }
+        }
+        if (q->buf == (BYTE FAR *)(q + 1)) for (r = 0; r < 8192; r++) q->buf[r] = (BYTE)(flags ? flags + r % 23 : 0);
+        q->done = 0xFF;
+        submit(q);
+        if (!(q->cmd & 0x80) && q->done == 0xFF) q->done = q->ret;
+        wsprintf(b, "%02x\r\n", q->ret); out(b);
+        return;
+    }
     if (s[0] == 'w' && s[1] == 'i' && s[2] == 'n' && s[3] == ' ') {
         UINT h = WinExec(s + 4, SW_SHOWNORMAL);
         out(s);

@@ -1,0 +1,34 @@
+nbt on
+ns TAKEN<20> conflict
+ns THERE<20> 10.9.0.1
+ns MANY<1c> 10.9.0.1,10.7.7.7 group
+udp wait 9000 1000
+quiet 20
+note asked
+ns ask ONE<20> all
+quiet 0.5
+ns ask ONE<20>
+quiet 0.5
+ns ask NOBODY<20>
+quiet 0.5
+ns ask NOBODY<20> all
+quiet 0.5
+ns ask *<00> status
+quiet 0.5
+ns ask ONE<20> status
+quiet 0.5
+note somebody else wants it
+ns reg ONE<20> all
+quiet 0.5
+ns reg GRP<1e> all
+quiet 0.5
+ns reg GRP<1e> all group
+quiet 0.5
+ns release GRP<1e> group
+quiet 0.5
+ns release THERE<20> all
+quiet 0.5
+ns over ONE<20>
+quiet 0.5
+ns release ONE<20>
+quiet 40

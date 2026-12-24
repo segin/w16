@@ -1,0 +1,29 @@
+# names on the wire, no WINS
+socket 9 udp
+sendto 9 1 10.9.0.1 9000
+sleep 4000
+nb 1 30 name=ONE<20>
+nbw 1 8000
+nb 2 30 name=TAKEN<20>
+nbw 2 8000
+nb 2 36 name=GRP<1e>
+nbw 2 8000
+nb 0 33 call=THERE<20> n=1000
+nbw 0 6000
+nb 0 78 call=THERE<20> n=300
+nbw 0 6000
+nb 0 78 call=THERE<20> n=300
+nbw 0 6000
+nb 0 78 call=NOBODY<20> n=300
+nbw 0 9000
+sleep 16000
+nb 0 33 call=* n=1000
+nbw 0 1000
+nb 0 31 name=ONE<20>
+nbw 0 5000
+nb 0 31 name=GRP<1e>
+nbw 0 5000
+dos NBTSTAT -c
+dos NBTSTAT -r
+dos NBTSTAT -A 10.9.0.1
+sleep 1000

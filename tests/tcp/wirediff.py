@@ -8,13 +8,23 @@ import difflib
 import re
 import sys
 
-TIME = re.compile(r'^\s*(?:\+(\d*\.\d+))?\s+(?=(?:\d+: |udp|icmp|fragment|ip |arp |dhcp |dns ))|^\+(\d+\.\d+) ')
+TIME = re.compile(r'^\s*(?:\+(\d*\.\d+))?\s+(?=(?:\d+: |udp|icmp|fragment|ip |arp |dhcp |dns |nbns |nbdg ))|^\+(\d+\.\d+) ')
 
 
 def load(name):
     """The lines, each as (text without its time, time)."""
     r, carry = [], 0.0          # (w16's DHCP client asks for more: another size)
     for x in open(name, errors='replace').read().split('\n'):
+        # (w16's VNBT gives a name up aloud; Microsoft's says of itself that it
+        # is a mixed node, and writes its refusals with bytes left over)
+        if re.search(r'nbns release |^  \d+ bytes more|ary WINS Server', x):
+            continue
+        x = re.sub(r'(Registered By Broadcast +=).*', r'\1', x.replace(' same id', '').replace(' type a ', ' '))
+        # (whether a command ended before it was back)
+        x = re.sub(r'^(nb \d+ \w\w .*: )(00|06|ff)$', r'\1taken', x)
+        x = re.sub(r'(Lease [OE].*: ).*', r'\1', x)
+        if ' names: ' in x:
+            x = re.sub(r'(<\w\w> )(\w)(\w{3})', lambda k: k.group(1) + '%x' % (int(k.group(2), 16) & 8) + k.group(3), re.sub(r'rest \d+', '', x))
         x = re.sub(r'\d+ bytes(.* udp 68 to 67)', r'DHCP\1', x)
         x = re.sub(r'(dhcp \w+ to \w+ from \S+ flags=\w+) opts.*', r'\1', x)
         x = re.sub(r'error 1100[14]', 'not found', x)   # (w16's WINSOCK says which)
@@ -22,11 +32,57 @@ def load(name):
         t = float((m.group(1) or m.group(2) or 0)) if m else 0.0
         t += carry if m else 0
         carry = t if ' igmp ' in x else 0.0 if m else carry
-        r.append((x[m.end():] if m else x, 0.0 if ' igmp ' in x else t))
+        # (NBTSTAT's question: when the DOS box had started)
+        r.append((x[m.end():] if m else x, 0.0 if ' igmp ' in x or '*<00> type 21' in x else t))
     return r
 
 
-a, b = load(sys.argv[1]), load(sys.argv[2])
+def sort(r):
+    """Names told of at the same time: in no order."""
+    i = 0
+    while i < len(r):
+        k = i + 1
+        if r[i][0].startswith('nbns register flags'):
+            while k < len(r) and r[k][0].startswith('nbns register flags') and r[k][1] < 0.45:
+                k += 1
+            t = [x[1] for x in r[i:k]]
+            r[i:k] = [(x, y) for x, y in zip(sorted(x[0] for x in r[i:k]), t)]
+        i = k
+    who = ''                            # (another name than the last one: when a program asks is its own)
+    for i, (x, t) in enumerate(r):
+        k = re.search(r'nbns (\w+) flags=\w+ (\S+)', x)
+        if k and k.groups() != who:
+            who, r[i] = k.groups(), (x, 0.0)
+    return r
+
+
+def messages(r):
+    """nbsess: VNBT's messages count, not in which packets VTCP puts them (its
+    own scripts look at that): no bare acknowledgements, an end by itself."""
+    out, last, end = [], 0.0, None
+    for x, t in r:
+        if re.match(r'\d+: A seq', x):
+            last += t
+            continue
+        if end and '  nbss' not in x:   # (behind the message that came with it)
+            out.append(end)
+            end = None
+        k = re.match(r'(\d+): (F?P?A) seq (\d+)(?:\+(\d+))?', x)
+        if k:
+            if k.group(4):
+                out.append(('%s: data %s+%s' % (k.group(1), k.group(3), k.group(4)), t + last))
+            if 'F' in k.group(2):
+                end = ('%s: end' % k.group(1), 0.0 if k.group(4) else t + last)
+        else:
+            out.append((x, t + last if t else 0.0))
+        last = 0.0
+    out += [end] if end else []
+    return out
+
+
+a, b = sort(load(sys.argv[1])), sort(load(sys.argv[2]))
+if 'nbsess' in sys.argv[1]:
+    a, b = messages(a), messages(b)
 bad, started = 0, False
 for op, i, j, k, m in difflib.SequenceMatcher(None, [x[0] for x in a], [x[0] for x in b], False).get_opcodes():
     if op == 'equal':
