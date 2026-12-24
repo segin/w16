@@ -2,19 +2,29 @@ w16 - a Windows directory with w16's programs
 =============================================
 
 This directory is laid out like a Windows 3.1 directory (the one that
-holds WIN.COM) and contains only what w16 builds (public domain under CC0 1.0, see
-the w16 repository's LICENSE):
+holds WIN.COM) and contains only what w16 builds (public domain under CC0
+1.0, see the w16 repository's LICENSE):
 
 Start w16 with  WIN /S  (Standard mode) for now. On a 386, plain WIN
 starts 386 Enhanced mode, as Windows 3.1's does; w16's 386 Enhanced mode
 is newer. Neither mode needs anything of Microsoft's.
 
+  README.TXT              this text ("Read Me" in Main)
   FILES.TXT               every file here, and what it is
   WIN.COM                 the loader
   PROGMAN.EXE             Program Manager
+  WINVER.EXE              shows w16's version and the mode it runs in
+                          (from DOS: prints the version)
   NOTEPAD.EXE             Notepad
   CLOCK.EXE               Clock
   CALC.EXE                Calculator
+  CALENDAR.EXE            Calendar: appointments, with an alarm
+  CHARMAP.EXE             Character Map: copies characters that are not
+                          on the keyboard into documents
+  CLIPBRD.EXE             the Clipboard Viewer: shows what was cut or
+                          copied, saves it and opens it again (.CLP)
+  PBRUSH.EXE, PBRUSH.DLL  Paintbrush, and its bitmap library; puts
+                          pictures into OLE documents
   SOUNDREC.EXE            Sound Recorder: plays, records, edits and
                           saves sounds (.WAV), and puts sound objects
                           into OLE documents
@@ -22,6 +32,13 @@ is newer. Neither mode needs anything of Microsoft's.
   WRITE.EXE               Write (its help is WRITE.HLP)
   CONTROL.EXE             Control Panel
   WINFILE.EXE             File Manager (its help is WINFILE.HLP)
+  PRINTMAN.EXE            Print Manager: prints in the background, and
+                          shows, holds, reorders and deletes the jobs
+                          that wait (its help, w16's own, is
+                          PRINTMAN.HLP)
+  KLONDIKE.EXE            Klondike, a patience game of w16's own
+  CARDS.DLL               its cards, for other card games too
+  REVERSI.EXE             Reversi, against the computer or for two
   SSSTARS.SCR             the Starfield Simulation screen saver: choose
                           it in Control Panel's Desktop (Screen Saver,
                           Name), where Setup... sets its warp speed,
@@ -42,11 +59,20 @@ is newer. Neither mode needs anything of Microsoft's.
                           PIFEDIT.HLP)
   CMD.PIF                 "Command Prompt": COMMAND.COM in a window in
                           386 Enhanced mode (File > Run CMD.PIF)
+  _DEFAULT.PIF            the settings of DOS programs that have no
+                          .PIF of their own
+  EXPAND.EXE              expands files compressed with COMPRESS (the
+                          *.??_ files on setup disks); a DOS program:
+                          EXPAND -r A:\*.??_ C:\NEW
   RAMDRIVE.SYS            a disk in memory, a DOS driver. In
                           CONFIG.SYS, after the XMS driver:
                           DEVICE=C:\W16\RAMDRIVE.SYS 2048 /E
                           (2048 KB of extended memory; /A expanded
                           memory; neither: below 640 KB)
+  IFSHLP.SYS              a DOS driver that the 32-bit network of
+                          Windows for Workgroups 3.11 needs; w16 has no
+                          network of its own. In CONFIG.SYS:
+                          DEVICE=C:\W16\IFSHLP.SYS
   WINSETUP.EXE            w16 Setup (in Main): another display, keyboard
                           or mouse, a driver from a disk with an
                           OEMSETUP.INF. WINSETUP /P makes Program
@@ -54,8 +80,9 @@ is newer. Neither mode needs anything of Microsoft's.
   WINHELP.EXE             Help: shows Windows 3.x .HLP files, and the
                           topics programs ask for (their Help menus and
                           F1). The help files themselves are not part of
-                          w16: copy them from your own Windows 3.1, or
-                          use those that come with your programs
+                          w16, but for Print Manager's: copy them from
+                          your own Windows 3.1, or use those that come
+                          with your programs
   TASKMAN.EXE             the Task List (Ctrl+Esc, or a double-click
                           on the desktop): switch to, close, cascade or
                           tile the programs' windows, arrange icons
@@ -84,6 +111,9 @@ is newer. Neither mode needs anything of Microsoft's.
                           Enhanced mode)
   SYSTEM\USER.EXE         USER (windows, menus, dialogs, messages)
   SYSTEM\GDI.EXE          GDI (graphics)
+  SYSTEM\SYSEDIT.EXE      the System Configuration Editor: SYSTEM.INI,
+                          WIN.INI, CONFIG.SYS and AUTOEXEC.BAT in a
+                          window each (in no group: File > Run SYSEDIT)
   SYSTEM\WINOLDAP.MOD     runs DOS programs under w16
   SYSTEM\WSWAP.EXE        the task switcher's w16 side: WIN.COM starts
                           it, it starts DOSX.EXE, and it swaps w16
@@ -91,18 +121,18 @@ is newer. Neither mode needs anything of Microsoft's.
   SYSTEM\DSWAP.EXE        the task switcher's DOS side: runs a DOS
                           program full screen (Alt+Tab, Alt+Esc and
                           Ctrl+Esc switch away from it)
-  SYSTEM\VGA.DRV         the display driver (VGA, 640x480, 16 colours)
-  SYSTEM\SVGA.DRV        a Super VGA display driver for any card with a
+  SYSTEM\VGA.DRV          the display driver (VGA, 640x480, 16 colours)
+  SYSTEM\SVGA.DRV         a Super VGA display driver for any card with a
                           VESA BIOS: 640x480 up to 1920x1080 with 16,
                           256, 32,768, 65,536 or 16.7 million colours.
                           Not used unless chosen: Control Panel's
-                          Display applet (see below)
+                          Display applet or w16 Setup (see below)
   SYSTEM\VGACOLOR.2GR     the display grabber for DOS programs in
                           Standard mode: saves and restores a DOS
                           program's screen when it is switched away
                           from and back to, and copies its text to the
                           clipboard (PrintScreen)
-  SYSTEM\VGA.3GR         the display grabber for 386 Enhanced mode
+  SYSTEM\VGA.3GR          the display grabber for 386 Enhanced mode
   SYSTEM\WINOA386.MOD    runs DOS programs in 386 Enhanced mode, each
                           in a virtual machine of its own, full screen
                           or in a window (Alt+Enter between them)
@@ -120,7 +150,7 @@ is newer. Neither mode needs anything of Microsoft's.
                           sounds, packages) embedded in or linked to
                           documents, as Cardfile and Write keep them;
                           editing one needs its program (the server),
-                          e.g. your Paintbrush
+                          e.g. Paintbrush
   SYSTEM\OLESVR.DLL       the OLE server library, which programs such
                           as Paintbrush use to serve those objects
   SYSTEM\DDEML.DLL        the DDE Management Library: conversations,
@@ -142,6 +172,8 @@ is newer. Neither mode needs anything of Microsoft's.
                           traces, notifications and fault handling
   SYSTEM\COMMDLG.DLL      the common dialogs (Open, Save As, Print,
                           Print Setup, Font, Color, Find, Replace)
+  SYSTEM\COMMCTRL.DLL     the 16-bit common controls (toolbar and
+                          status bar)
   SYSTEM\MOUSE.DRV        the mouse driver, for a PS/2 mouse (with a
                           serial, bus or InPort mouse, use your own
                           Windows 3.1 MOUSE.DRV instead)
@@ -187,7 +219,7 @@ is newer. Neither mode needs anything of Microsoft's.
   SYSTEM\MCISEQ.DRV       the MCI driver for MIDI files (.MID, .RMI):
                           plays them through the MIDI Mapper or a MIDI
                           device
-  SYSTEM\VSBD.386        the Sound Blaster between Windows and DOS
+  SYSTEM\VSBD.386         the Sound Blaster between Windows and DOS
                           programs in 386 Enhanced mode
   SYSTEM\VMTASK.386       the VM Task Manager's device: counts each
                           virtual machine's time and w16's idle time
@@ -199,8 +231,38 @@ is newer. Neither mode needs anything of Microsoft's.
                           to 44100 Hz), MIDI out and in through the
                           card's MPU-401 port, and the mixer's volumes
                           (master, wave, MIDI, CD, line) as auxiliary
-                          devices; Standard mode only. Enabled in
-                          SYSTEM.INI [drivers] (see below)
+                          devices; in 386 Enhanced mode it needs
+                          VSBD.386. Enabled in SYSTEM.INI [drivers]
+                          (see below)
+  SYSTEM\PSCRIPT.DRV      printer driver: PostScript printers
+  SYSTEM\ESCP.DRV         printer driver: Epson ESC/P, 9 and 24 pins
+  SYSTEM\TTY.DRV          printer driver: Generic / Text Only (text
+                          alone, no pictures)
+  SYSTEM\CONTROL.INF      the list of these printers, for Control
+                          Panel's Printers
+  SYSTEM\SETUP.INF        the displays, keyboards and mice w16 Setup
+                          offers, and Program Manager's groups
+  SYSTEM\W32SYS.DLL, WIN32S16.DLL
+                          the 16-bit side of w16's own Win32s, which
+                          runs 32-bit programs (see below)
+  SYSTEM\WIN32S\          its 32-bit side:
+    WIN32S.EXE              the task each 32-bit program runs in
+    W32SKRNL.DLL            the Win32s kernel
+    USER32.DLL, GDI32.DLL, ADVAPI32.DLL, SHELL32.DLL
+                            windows, graphics, registry, shell
+    COMDLG32.DLL, COMCTL32.DLL, RICHED32.DLL
+                            common dialogs, common controls, rich text
+    OLE32.DLL, OLEAUT32.DLL, OLEDLG.DLL
+                            OLE 2, over the 16-bit OLE 2 libraries that
+                            come with programs (w16 has none)
+    OLECLI32.DLL, OLESVR32.DLL
+                            OLE 1
+    WINMM.DLL, WINSPOOL.DRV multimedia, printing
+    CRTDLL.DLL              the C run-time library
+    LZ32.DLL, VERSION.DLL   compressed files, version information
+    WSOCK32.DLL             Windows Sockets, over your TCP/IP's 16-bit
+                            WINSOCK.DLL
+    MPR.DLL, NETAPI32.DLL   network functions
   SYSTEM\DISPCPL.CPL      Control Panel's Display applet (w16's own;
                           Windows 3.1 had none): chooses VGA or a Super
                           VGA mode, tests it, and restarts w16 in it
@@ -213,6 +275,11 @@ is newer. Neither mode needs anything of Microsoft's.
                           driver, Network
   SYSTEM\SND.CPL          Control Panel's Sound applet: the sounds of
                           system events (WIN.INI [sounds])
+  SYSTEM\CPWIN386.CPL     Control Panel's 386 Enhanced applet (only in
+                          that mode): device contention, scheduling,
+                          virtual memory
+  SYSTEM\W16CPL.CPL       Control Panel's w16 applet (w16's own): shows
+                          and changes the [w16] settings (see below)
   SYSTEM\VGASYS.FON       System font
   SYSTEM\VGAFIX.FON       Fixedsys font
   SYSTEM\VGAOEM.FON       Terminal font
@@ -221,11 +288,16 @@ is newer. Neither mode needs anything of Microsoft's.
   SYSTEM\SERIFE.FON       MS Serif font
   SYSTEM\SMALLE.FON       Small Fonts (and MS Serif 6 and 7 point)
   SYSTEM\SYMBOLE.FON      Symbol font
+  SYSTEM\W16SAN*.TTF, W16SER*.TTF, W16MON*.TTF and their .FOT files
+                          w16 Sans, Serif and Mono, w16's own TrueType
+                          fonts (each regular, bold, italic and bold
+                          italic; see below)
   SYSTEM\LIBSANS*.TTF, LIBSERF*.TTF, LIBMONO*.TTF and their .FOT files
                           the Liberation Sans, Serif and Mono TrueType
                           fonts (regular, bold B, italic I, bold
                           italic Z), under the SIL Open Font License
-                          (see below; SYSTEM\OFL.TXT is the licence)
+                          (see below)
+  SYSTEM\OFL.TXT          that licence
   SYSTEM\DOSAPP.FON       Terminal sizes for DOS windows
   SYSTEM\EGA80WOA.FON, EGA40WOA.FON, CGA80WOA.FON, CGA40WOA.FON
                           the grabber's fonts for DOS windows
@@ -237,10 +309,12 @@ is newer. Neither mode needs anything of Microsoft's.
   PROGMAN.INI             Program Manager's settings and its groups:
   MAIN.GRP                  Main (Command Prompt, Read Me, Control
                             Panel, File Manager, Registry Editor, PIF
-                            Editor, VM Task Manager)
+                            Editor, VM Task Manager, Clipboard Viewer,
+                            Print Manager, w16 Setup)
   ACCESSOR.GRP              Accessories (Write, Paintbrush, Notepad,
-                            Cardfile, Calendar, Calculator, Clock, Character
-                            Map, Sound Recorder)
+                            Cardfile, Calendar, Calculator, Clock,
+                            Character Map, Sound Recorder)
+  GAMES.GRP                 Games (Klondike, Reversi)
   STARTUP.GRP               StartUp (empty)
 
 Main differs from Windows 3.1's on purpose: its prompt is called
@@ -269,19 +343,22 @@ SYSTEM subdirectory, as there) without overwriting the files above:
   SYSTEM:                 other sound and MCI drivers (*.DRV named in
                           SYSTEM.INI [drivers] and [mci], such as
                           MCICDA.DRV for audio CDs),
-                          if you want them, Microsoft's TrueType fonts
-                          (*.FOT, *.TTF, with their WIN.INI [fonts]
-                          lines) and the plotter fonts (ROMAN.FON, SCRIPT.FON,
-                          MODERN.FON),
-                          SND.CPL (Control Panel's Sound)
+                          if you want them, other printer drivers, and
+                          Microsoft's TrueType fonts (*.FOT, *.TTF, with
+                          their WIN.INI [fonts] lines). The plotter
+                          fonts (ROMAN.FON, SCRIPT.FON, MODERN.FON) are
+                          of no use yet: w16's GDI does not draw them
 
 Do not copy your KRNL386.EXE or KRNL286.EXE over w16's: on a 386 or
 later DOSX starts KRNL386.EXE when it is there and KRNL286.EXE only when
 it is not, and WIN386.EXE (386 Enhanced mode) always KRNL386.EXE.
 
-Notepad uses your NOTEPAD.HLP (Windows directory) for Help; w16 ships no
-help text. Printing needs your printer's driver (installed with Control
-Panel, as on Windows 3.1).
+Notepad uses your NOTEPAD.HLP (Windows directory) for Help; the only help
+file w16 ships is Print Manager's.
+
+Printing: no printer is set up at first. Control Panel's Printers installs
+one: w16 has drivers for PostScript printers, for Epson ESC/P printers and
+for plain text; another printer needs its own Windows 3.1 driver.
 
 Arial, Times New Roman and Courier New are w16 Sans, Serif and Mono
 here: WIN.INI's [FontSubstitutes] names them so, as Windows 3.1's names
@@ -294,9 +371,10 @@ copy must not be called that.
 
 Write's help is your WRITE.HLP (Windows directory).
 
-32-bit programs (PE files) run only with Microsoft's Win32s
-installed; without it Program Manager says so instead of starting
-them.
+32-bit programs (PE files) made for Win32s run on w16's own Win32s
+(SYSTEM\W32SYS.DLL, SYSTEM\WIN32S16.DLL and SYSTEM\WIN32S), in 386 Enhanced
+mode only, as with Microsoft's. Without those files Program Manager says
+that Win32s is not installed instead of starting them.
 
 The display: w16 starts in VGA (SYSTEM.INI [boot] display.drv=vga.drv).
 Control Panel's Display applet lists the Super VGA modes your card's
@@ -352,7 +430,8 @@ w16's own settings are in the [w16] section of SYSTEM.INI. Each of its
 additions to Windows 3.1 (the scroll-bar shortcut menu, the version
 stamp on the desktop, Notepad's Ctrl+O/Ctrl+S keys and so on) can be
 switched back to Windows 3.1's behaviour there; the repository's
-docs/w16-settings.md lists every key.
+docs/w16-settings.md lists every key, and Control Panel's w16 applet
+shows and changes them.
 
 Memory: on a 386 or later w16 uses all the extended memory the XMS
 driver gives: in Standard mode all of it, in w16's 386 Enhanced mode up
