@@ -168,17 +168,23 @@ ret3_stub:
 
 ; INT 2Fh in protected mode: 1686h answers 0 (in protected mode), 168Ah
 ; with DS:SI = "MS-DOS" gives the vendor entry in ES:DI and AX = 0
-; (TK18, DX1); everything else goes to real mode
+; (TK18, DX1); all other 16xxh end here with their registers as they are, as
+; under Microsoft's DOSX (1600h: AL = 0, no enhanced mode; 1689h, KERNEL's
+; idle call: MS5, ARCHITECTURE.md 12.15), and so do 4003h and 4004h;
+; everything else goes to real mode
 int2f_stub:
         cmp ax, 1686h
         jne .k
         xor ax, ax
         iret
-.k:     cmp ax, 1689h           ; KERNEL's idle call: ends here (MS5:
-        jne .v                  ; none reached real mode under
-        iret                    ; Microsoft's DOSX, ARCHITECTURE.md 12.15)
-.v:     cmp ax, 168Ah
+.k:     cmp ax, 4003h
+        je .end
+        cmp ax, 4004h
+        je .end
+        cmp ah, 16h
         jne .chain
+        cmp ax, 168Ah
+        jne .end
         push es
         push di
         push si
@@ -193,17 +199,23 @@ int2f_stub:
         pop si
         pop di
         pop es
-        jne .chain
+        jne .end
         xor ax, ax
         push cs
         pop es
         mov di, vendor_entry
-        iret
+.end:   iret
 .chain: jmp refstub_tab + 2Fh * 3
 
 ; the vendor entry: AX = 0100h gives the LDT's alias selector (TK18:
-; 009Bh, CF clear). UNVERIFIED: other functions (they fail here).
+; 009Bh, CF clear), AX = 0 the version, 0100h; other functions fail.
 vendor_entry:
+        or ax, ax
+        jnz .n
+        mov ax, 0100h
+        clc
+        retf
+.n:
         cmp ax, 0100h
         jne .f
         mov ax, G_LDTA | 3

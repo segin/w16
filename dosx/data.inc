@@ -19,6 +19,8 @@ msg_v86         db 13, 10, '  Cannot start w16 in standard mode.', 13, 10
 msg_nokrnl      db 13, 10, '  Cannot find files needed to run w16 in standard mode.', 13, 10
                 db 13, 10, '  KRNL386.EXE or KRNL286.EXE must be in the directory of DOSX.EXE, or', 13, 10
                 db '  try starting w16 in 386 enhanced mode by typing win /3.', 13, 10, '$'
+msg_noconv      db 13, 10, '  Insufficient conventional memory to run w16 in standard mode.', 13, 10
+                db 13, 10, '  Free some conventional memory before starting w16.', 13, 10, '$'
 msg_clientfault db 13, 10, '  Standard Mode: Fault outside of MS-DOS Extender.', 13, 10, 0
 msg_hostfault   db 13, 10, '  Standard Mode: Fault in MS-DOS Extender.', 13, 10, 0
 msg_dpmiret     db 'Standard Mode: Invalid DPMI return from ', 0  ; (DX9 24)
@@ -35,10 +37,8 @@ s_stdsec        db '[standard]', 0
 s_int28         db 'int28filter', 0
 s_stacks        db 'stacks', 0
 s_stksize       db 'stacksize', 0
-s_faster        db 'fastermodeswitch', 0
 ; [standard]'s keys and where their numbers go
-ini_std         dw s_int28, int28f, s_stksize, set_size, s_stacks, set_stacks
-                dw s_faster, set_faster, 0
+ini_std         dw s_int28, int28f, s_stksize, set_size, s_stacks, set_stacks, 0
 
 optab           dw op_reflect, op_int31, op_int21, op_excdef, op_int10, op_int15
                 dw op_int13, op_int2526, op_int33, op_int28
@@ -56,9 +56,8 @@ xms_stock       db 0            ; [w16] LargeMemory=0: XMS 08h/09h only
 ini_sec         db 0            ; ini_read: 1 in [w16], 2 in [standard]
                 align 2
 int28f          dw 0FFFEh       ; Int28Filter=; none given: int28_default
-set_stacks      dw 12           ; Stacks=, StackSize=, FasterModeSwitch=
+set_stacks      dw 12           ; Stacks=, StackSize=
 set_size        dw STKSZ
-set_faster      dw 0
 hs_end          dw 0            ; the host stacks' sizes (stack_sizes)
 h3_size         dw 0
 rm_deep         dw 0
@@ -90,6 +89,7 @@ xms3            db 0            ; XMS 3.0's 88h/89h are used
 xb_n            db 0            ; XMS blocks taken (xms_init)
 xb_hcur         dw 0
 xb_kb           dd 0
+xms_kb          dd 0                    ; all blocks together
                 align 2
 xb_h            times XB_MAX dw 0       ; their handles, in address order
 xb_lin          times XB_MAX dd 0       ; their linear addresses

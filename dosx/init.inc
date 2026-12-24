@@ -47,9 +47,8 @@ start:  ; DOS: DS = ES = PSP, SS:SP from the header
         ; then prints nothing of its own, broadcasts 1606h and returns to
         ; DOS (Windows 3.1 DDK, INT 2Fh 1605h). Once 1605h has gone out,
         ; every way out sends 1606h (DDK, INT 2Fh 1606h; w16's DOSX did not
-        ; when XMS failed). UNVERIFIED: the exit code then (here FFh, as
-        ; after DOSX's other fatal messages), and an ES:BX chain of instance
-        ; data (w16's ignores it).
+        ; when XMS failed); the exit code is 2 then. UNVERIFIED: an ES:BX
+        ; chain of instance data (w16's ignores it).
         push ds
         xor bx, bx
         mov es, bx
@@ -66,7 +65,7 @@ start:  ; DOS: DS = ES = PSP, SS:SP from the header
         mov byte [did1605], 1
         jcxz .go
         call end_bcast
-        mov ax, 4CFFh
+        mov ax, 4C02h
         int 21h
 .go:    call ini_read
         call stack_sizes
@@ -382,6 +381,10 @@ xb_take:
         shl si, 1
         mov di, si
         shl di, 1
+        mov ax, [xb_kb]         ; how much there is, for run_kernel
+        add [xms_kb], ax
+        mov ax, [xb_kb+2]
+        adc [xms_kb+2], ax
         mov ax, [xb_hcur]
         mov [xb_h+si], ax
         mov [xb_lin+di], bx
@@ -563,7 +566,7 @@ int28_default:
 .d:     ret
 
 ; ---------------------------------------------------------------------------
-; ini_read: [standard] Int28Filter=, Stacks=, StackSize=, FasterModeSwitch=
+; ini_read: [standard] Int28Filter=, Stacks=, StackSize=
 ; and w16's own [w16] LargeMemory= from SYSTEM.INI, looked for in
 ; DOSX's directory and then in the one above it (WINDOWS\SYSTEM\DOSX.EXE,
 ; WINDOWS\SYSTEM.INI), as w16's WIN386 finds it. A value starting with 0
@@ -1055,8 +1058,19 @@ hooks_remove:
 ; Microsoft's DOSX gives them, TK18/DX1: AX=0, BX=0 (16-bit clients
 ; only), CL = processor, DX = 005Ah (version 0.90), SI = 0 (no host
 ; data), ES:DI = the mode-switch entry)
+; Windows started once more from here is told no (1605h: CX not 0); the end
+; and the beginning of what must not be interrupted (1681h, 1682h) end here.
 int2f_rm:
-        cmp ax, 1687h
+        cmp ax, 1605h
+        jne .n5
+        mov cx, 0FFFFh
+        iret
+.n5:    cmp ax, 1681h
+        je .ret
+        cmp ax, 1682h
+        jne .n1
+.ret:   iret
+.n1:    cmp ax, 1687h
         jne .chain
         xor ax, ax
         xor bx, bx
@@ -1174,8 +1188,12 @@ run_kernel:
         push ds
         pop es
         mov [kname], bx
-        mov si, s_krnl386
+        mov si, s_krnl386       ; on a 386 with 1 MB of extended memory
         cmp byte [cpu_type], 3
+        jb .k286
+        cmp word [xms_kb+2], 0
+        jne .try
+        cmp word [xms_kb], 1024
         jae .try
 .k286:  mov si, s_krnl286
 .try:   mov di, [kname]
@@ -1211,6 +1229,10 @@ run_kernel:
         cmp byte [di+4], '3'
         je .k286
 .nok:   mov dx, msg_nokrnl
+        cmp ax, 8
+        jne .say
+        mov dx, msg_noconv
+.say:
         mov ah, 09h
         int 21h
         mov al, 0FFh

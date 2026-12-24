@@ -4,11 +4,11 @@
 ; Real mode to protected mode: LMSW with PE set (80286 and later).
 ; Protected mode to real mode: on a 386 or later, clear PE in CR0 (Intel
 ; 80386 Programmer's Reference, "Switching back to real-address mode");
-; on an 80286, which cannot leave protected mode, reset the processor
-; through the keyboard controller with CMOS shutdown code 0Ah, so the
-; BIOS resumes at the address in 0040:0067 without reinitialising
-; anything (IBM PC AT Technical Reference, shutdown byte 0Fh); with
-; [standard] FasterModeSwitch=1 through port 92h (PS/2) if there is one.
+; on an 80286, which cannot leave protected mode, reset the processor by
+; a triple fault, with CMOS shutdown code 0Ah, so the BIOS resumes at the
+; address in 0040:0067 without reinitialising anything (IBM PC AT
+; Technical Reference, shutdown byte 0Fh).
+; [standard] FasterModeSwitch= changes nothing.
 ;
 ; The host stack (hs_stack) serves ring 0 and real mode alike: the
 ; segment registers change, the memory and SP do not. hs_top is where
@@ -102,27 +102,16 @@ to_rm_286:
         out 70h, al
         mov al, 0Ah
         out 71h, al
-        ; [standard] FasterModeSwitch=1: the PS/2's fast reset first (system
-        ; control port A, 92h: bit 0 going from 0 to 1 resets the processor;
-        ; bit 1 is A20's, kept), the keyboard controller's after it for
-        ; machines without that port. UNVERIFIED: which of the two 3.1's
-        ; DOSX takes; its Windows runs alike with and without the key (DX11
-        ; 04 in DOSBox-X, where a reset costs no time either way)
-        cmp word [set_faster], 0
-        je .kw
-        in al, 92h
-        and al, 0FEh
-        out 92h, al
-        jmp short $+2
-        or al, 1
-        out 92h, al
-.kw:    in al, 64h
-        test al, 2
-        jnz .kw
-        mov al, 0FEh            ; pulse the reset line
-        out 64h, al
+        ; a triple fault resets the processor, as Microsoft's DOSX does it:
+        ; every AT has that, and it is quicker than the keyboard
+        ; controller's reset. (3.1's goes by [standard] FasterModeSwitch=
+        ; for the shutdown code alone: 9 without it, for which the BIOS
+        ; takes longer, 0Ah with it; w16's always takes 0Ah.)
+        lidt [.noidt]
+        int3
 .halt:  hlt
         jmp .halt
+.noidt: dw 0, 0, 0
 .resume:
         cli
         mov ax, cs
