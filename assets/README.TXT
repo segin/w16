@@ -14,6 +14,7 @@ choose. Neither mode needs anything of Microsoft's.
   WIN.COM                 the loader
   PROGMAN.EXE             Program Manager
   WINVER.EXE              shows w16's version and the mode it runs in
+                          ("w16 Version" in Main)
                           (from DOS: prints the version)
   NOTEPAD.EXE             Notepad
   CLOCK.EXE               Clock
@@ -113,7 +114,7 @@ choose. Neither mode needs anything of Microsoft's.
   SYSTEM\GDI.EXE          GDI (graphics)
   SYSTEM\SYSEDIT.EXE      the System Configuration Editor: SYSTEM.INI,
                           WIN.INI, CONFIG.SYS and AUTOEXEC.BAT in a
-                          window each (in no group: File > Run SYSEDIT)
+                          window each ("System Editor" in Main)
   SYSTEM\WINOLDAP.MOD     runs DOS programs under w16
   SYSTEM\WSWAP.EXE        the task switcher's w16 side: WIN.COM starts
                           it, it starts DOSX.EXE, and it swaps w16
@@ -310,7 +311,8 @@ choose. Neither mode needs anything of Microsoft's.
   MAIN.GRP                  Main (Command Prompt, Read Me, Control
                             Panel, File Manager, Registry Editor, PIF
                             Editor, VM Task Manager, Clipboard Viewer,
-                            Print Manager, w16 Setup)
+                            Print Manager, w16 Setup, System
+                            Editor, w16 Version)
   ACCESSOR.GRP              Accessories (Write, Paintbrush, Notepad,
                             Cardfile, Calendar, Calculator, Clock,
                             Character Map, Sound Recorder)
@@ -319,7 +321,8 @@ choose. Neither mode needs anything of Microsoft's.
 
 Main differs from Windows 3.1's on purpose: its prompt is called
 "Command Prompt" (3.1: "MS-DOS Prompt"), and it has the Registry Editor
-(REGEDIT.EXE), which 3.1 puts in no group, and the VM Task Manager
+(REGEDIT.EXE), the System Editor (SYSEDIT.EXE) and w16 Version
+(WINVER.EXE), which 3.1 puts in no group, and the VM Task Manager
 (VMTASK.EXE), which 3.1 does not have. For 3.1's Main, select those
 items and press Del, and rename the prompt with File > Properties;
 Program Manager keeps the change in MAIN.GRP.

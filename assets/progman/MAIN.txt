@@ -24,10 +24,12 @@
 # Viewer (CLIPBRD.EXE, its own icon), in 3.1's Setup's Main group, is the
 # eighth, and Print Manager (PRINTMAN.EXE, its own icon; ARCHITECTURE.md
 # 15.18), there the third, the ninth; w16 Setup (WINSETUP.EXE, 15.20),
-# there the sixth, the tenth: last so that the items before keep their
-# places. Commands
-# and icon files are bare names, found in the w16 directory (or on the
-# PATH), as Setup writes them.
+# there the sixth, the tenth; the System Configuration Editor
+# (SYSTEM\SYSEDIT.EXE, 15.22) and WINVER.EXE (15.21), which 3.1's Setup
+# puts in no group, the eleventh and twelfth (the user's decision,
+# 2026-12-24): last so that the items before keep their places. Commands
+# and icon files are bare names, found in the w16 directory, its SYSTEM
+# directory or on the PATH, as Setup writes them.
 file MAIN.GRP
 name Main
 show 1
@@ -43,3 +45,5 @@ item VM Task Manager | VMTASK.EXE | VMTASK.EXE
 item Clipboard Viewer | CLIPBRD.EXE | CLIPBRD.EXE
 item Print Manager | PRINTMAN.EXE | PRINTMAN.EXE
 item w16 Setup | WINSETUP.EXE | WINSETUP.EXE
+item System Editor | SYSEDIT.EXE | SYSEDIT.EXE
+item w16 Version | WINVER.EXE | WINVER.EXE
