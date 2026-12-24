@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """smallicons - icons of w16's small programs, drawn here (our own designs,
 ARCHITECTURE.md 6.8): winver, w16's stacked slabs with a sheet's number;
-sysedit, three sheets of settings; sheet, one of them.
+sysedit, three sheets of settings; sheet, one of them; telnet, a terminal's
+screen with a prompt and a line that goes out to the world.
 
 usage: smallicons.py NAME OUT.ICO
 """
@@ -38,6 +39,20 @@ def make(name):
         page(i, 11, 1, 19, 19, 4)
         page(i, 6, 6, 19, 19, 4)
         page(i, 1, 11, 19, 19, 4)
+    elif name == 'telnet':
+        i.rect(2, 3, 24, 19, SILVER)
+        i.frame(2, 3, 24, 19, BLACK)
+        i.rect(5, 6, 21, 16, NAVY)
+        i.rect(7, 8, 8, 8, WHITE)
+        i.rect(8, 9, 9, 9, WHITE)
+        i.rect(7, 10, 8, 10, WHITE)
+        i.rect(11, 11, 15, 11, TEAL)
+        i.rect(8, 20, 18, 21, GRAY)
+        i.rect(4, 22, 22, 25, SILVER)
+        i.frame(4, 22, 22, 25, BLACK)
+        i.rect(23, 24, 28, 24, BLACK)
+        i.rect(28, 12, 28, 24, BLACK)
+        i.poly([(25, 12), (28, 8), (31, 12)], BLUE, BLACK)
     else:
         page(i, 5, 2, 21, 27, 7)
     return i

@@ -1650,6 +1650,32 @@ $(W386)/VTCP.386: $(W386VTCP) win386/tcpip/vtcp/vtcp.lnk
 	$(WLINK) @win386/tcpip/vtcp/vtcp.lnk name $@ option map=$(W386)/vtcp.map file { $(W386VTCP) }
 	python3 tools/leautodata.py $@
 win386: $(W386)/VTCP.386
+W386WSOCK := $(patsubst %,$(W386)/tcpip/wsock/%.o,wsockd wsock) $(W386)/vxd/vxdrt.o
+$(W386)/tcpip/wsock/%.o: win386/tcpip/wsock/%.c win386/tcpip/wsock/ws.h $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -wx -i=$(WATCOM)/h -i=$(W386INC) -i=win386/tcpip/wsock -fo=$@ $<
+$(W386)/WSOCK.386: $(W386WSOCK) win386/tcpip/wsock/wsock.lnk
+	$(WLINK) @win386/tcpip/wsock/wsock.lnk name $@ option map=$(W386)/wsock.map file { $(W386WSOCK) }
+	python3 tools/leautodata.py $@
+win386: $(W386)/WSOCK.386
+W386WSTCP := $(patsubst %,$(W386)/tcpip/wstcp/%.o,wstcpd wstcp) $(W386)/vxd/vxdrt.o
+$(W386)/tcpip/wstcp/%.o: win386/tcpip/wstcp/%.c win386/tcpip/wsock/ws.h $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -wx -i=$(WATCOM)/h -i=$(W386INC) -i=win386/tcpip/wsock -fo=$@ $<
+$(W386)/WSTCP.386: $(W386WSTCP) win386/tcpip/wstcp/wstcp.lnk
+	$(WLINK) @win386/tcpip/wstcp/wstcp.lnk name $@ option map=$(W386)/wstcp.map file { $(W386WSTCP) }
+	python3 tools/leautodata.py $@
+win386: $(W386)/WSTCP.386
+# TCP/IP-32's programs for DOS boxes, w16's own (ARCHITECTURE.md 12.38)
+$(W386)/tcpip/tools/%.o: win386/tcpip/tools/%.c win386/tcpip/tools/stack.h
+	@mkdir -p $(@D)
+	$(WCC) -q -zq -bt=dos -ms -3 -s -os -wx -zp1 -i=$(WATCOM)/h -fo=$@ $<
+$(DOS)/IPCONFIG.EXE: $(W386)/tcpip/tools/ipconfig.o $(W386)/tcpip/tools/stack.o
+	@mkdir -p $(@D)
+	$(WLINK) option quiet format dos name $@ option map=$(W386)/ipconfig.map option stack=4096 \
+	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file { $^ }
+.PHONY: tcptools
+tcptools: $(DOS)/IPCONFIG.EXE
 W386VIP := $(patsubst %,$(W386)/tcpip/vip/%.o,vipd main link ip icmp query) $(W386)/vxd/vxdrt.o
 $(W386)/tcpip/vip/%.o: win386/tcpip/vip/%.c win386/tcpip/vip/ip.h $(W386VXDHDRS)
 	@mkdir -p $(@D)
@@ -2438,6 +2464,32 @@ $(DOS)/SYSEDIT.EXE: $(B)/shell/start.o $(B)/shell/sysedit/sysedit.o $(B)/shell/s
 	    option resource=$(B)/shell/sysedit/sysedit.res file { $(B)/shell/start.o $(B)/shell/sysedit/sysedit.o }
 	python3 tools/nemark.py $@ 3.10
 
+# ---- shell: TELNET.EXE (shell/telnet; ARCHITECTURE.md 15.23) ----
+# (not in the install tree: a program of TCP/IP's)
+TELNET_OBJ := $(B)/shell/start.o $(B)/shell/telnet/telnet.o $(B)/shell/telnet/term.o
+winsock: $(DOS)/TELNET.EXE
+$(B)/shell/telnet/%.ico: tools/smallicons.py tools/mkicons.py
+	@mkdir -p $(@D)
+	python3 tools/smallicons.py $* $@
+$(B)/shell/telnet/telnetver.bin: tools/mkver.py
+	@mkdir -p $(@D)
+	python3 tools/mkver.py $@ --file 3.11.0.160 --type 1 \
+	    "CompanyName=the w16 contributors" "FileDescription=w16 Telnet" \
+	    FileVersion=3.10 InternalName=TELNET \
+	    "LegalCopyright=Public domain (CC0 1.0), see the w16 repository" \
+	    OriginalFilename=TELNET.EXE ProductName=w16 ProductVersion=3.10
+$(B)/shell/telnet/%.o: shell/telnet/%.c shell/telnet/telnet.h shell/telnet/term.h
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -fo=$@ $<
+$(B)/shell/telnet/telnet.res: shell/telnet/telnet.rc shell/telnet/telnet.h $(B)/shell/telnet/telnet.ico $(B)/shell/telnet/telnetver.bin
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/telnet -i=$(B)/shell/telnet -fo=$@ $<
+$(DOS)/TELNET.EXE: $(TELNET_OBJ) $(B)/shell/telnet/telnet.res shell/telnet/telnet.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @shell/telnet/telnet.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/shell/telnet/telnet.map \
+	    option resource=$(B)/shell/telnet/telnet.res file { $(TELNET_OBJ) }
+	python3 tools/nemark.py $@ 3.10
+
 # ---- shell: REVERSI.EXE (shell/reversi; ARCHITECTURE.md 15.17), the
 # traditional game with w16's own board and computer player ----
 REVERSI_OBJ := $(B)/shell/start.o $(B)/shell/reversi/main.o $(B)/shell/reversi/game.o
@@ -2855,6 +2907,7 @@ test: dos fonts grpcheck cpucheck $(B)/host/pwtest $(B)/hlpdump $(B)/host/ttfxte
 	python3 tests/scripts/ss/pwtest.py $(B)/host/pwtest
 	$(B)/host/ttfxtest tests/fixtures/fonts/LiberationSans-Regular.ttf
 	$(B)/host/ttfbctest
+	tests/termtest.sh
 	$(B)/host/ttvhost -2 tests/fixtures/fonts/LiberationSans-Regular.ttf $(B)/host/libspec.pg > /dev/null
 	python3 tests/ttf/ttvspec.py tests/fixtures/fonts/LiberationSans-Regular.ttf $(B)/host/libspec.pg \
 	    tests/fixtures/fonts/LiberationSans-win31.scr 85
@@ -5385,7 +5438,7 @@ $(W16SYS)/VER.DLL: $(DOS)/VER.DLL
 	cp $< $@
 # ---- WINSOCK.DLL and WSASRV.EXE: Windows Sockets over WSOCK.386
 # (shell/winsock, shell/wsasrv; ARCHITECTURE.md 12.36). Large model, SS !=
-# DS. Not in the install tree: w16 has no WSOCK.386 yet ----
+# DS. Not in the install tree: VNBT.386 is still missing ----
 WSK16CFLAGS := -q -bt=windows -ml -zu -2 -s -zl -ox -wx -we -nt=WS_TEXT -i=$(WATCOM)/h -i=$(WATCOM)/h/win
 WSK16OBJS   := $(B)/winsock/entry.o $(B)/winsock/sock.o $(B)/winsock/names.o $(B)/winsock/i4.o
 winsock: $(DOS)/WINSOCK.DLL $(DOS)/WSASRV.EXE

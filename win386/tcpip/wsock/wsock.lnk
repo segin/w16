@@ -1,0 +1,5 @@
+# WSOCK.386: w16's Windows Sockets device (win386/tcpip/wsock), an LE VxD
+format windows vxd
+option quiet
+option nodefaultlibs
+export WSOCK_DDB.1

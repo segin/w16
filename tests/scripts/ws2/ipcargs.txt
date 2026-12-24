@@ -1,0 +1,9 @@
+# IPCONFIG's arguments (w16's own words: to be read, not compared)
+sleep 1000
+dos IPCONFIG /all /renew
+dos IPCONFIG -release /ALL
+dos IPCONFIG /foo
+dos IPCONFIG bar
+dos IPCONFIG /renew nosuch
+dos IPCONFIG /release novell 2000
+dos IPCONFIG /renew

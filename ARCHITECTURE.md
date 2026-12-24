@@ -2307,7 +2307,7 @@ INT 2Ah AH=1 and 4 become INT 5Ch. **The helper** (48h) puts a critical error to
 
 ### 12.32 TCP/IP's tables and setup files (`assets/tcpip/`)
 
-HOSTS.SAM, LMHOSTS.SAM, NETWORKS, PROTOCOL, SERVICES, MSTCP32.DEF and OEMSETUP.INF, w16's own in place of those on Microsoft's TCP/IP-32 3.11b disk. Not in the install tree: w16 has no Windows Sockets of its own yet.
+HOSTS.SAM, LMHOSTS.SAM, NETWORKS, PROTOCOL, SERVICES, MSTCP32.DEF and OEMSETUP.INF, w16's own in place of those on Microsoft's TCP/IP-32 3.11b disk. Not in the install tree: the last driver, VNBT.386, is still missing.
 
 **How Microsoft's WINSOCK reads the tables** (all in the Windows directory; WS1.EXE, `tests/apps/ws1.c`, asked it by script, `tests/scripts/wsdb/`): a name must start its line (one after blanks is passed over in SERVICES and gives a garbled answer in HOSTS); names compare without case; aliases are found for services and hosts, not for protocols; a port of 65536 or in hexadecimal is 0; at most 34 aliases; the last line needs no line end; an entry without aliases may show those of the one before. **When a port is asked for with its protocol, a line with that port and the other protocol makes it skip the next line too, unless a remark ends the line**: so in w16's SERVICES the first of two such lines always has a remark. getnetbyname (ordinal 1101) stopped the probe (cause unknown), so NETWORKS is only checked by its form.
 
@@ -2489,7 +2489,7 @@ Windows for Workgroups 3.11's three external VxDs, w16's own, built to `build/wi
 
 ### 12.36 WINSOCK.DLL and WSASRV.EXE: Windows Sockets (`shell/winsock/`, `shell/wsasrv/`)
 
-w16's own in place of those of Microsoft TCP/IP-32 3.11b, over its WSOCK.386 (device 003Eh). Not in the install tree: w16 has no WSOCK.386 yet. The exports, ordinals and results are Microsoft's: Windows Sockets 1.1 (1-23, 51-57, 101-116, 151), WSControl 1001, WSTaskCleanup 1002, inet_network 1100, getnetbyname 1101, WSARecvEx 1107.
+w16's own in place of those of Microsoft TCP/IP-32 3.11b, over WSOCK.386 (device 003Eh), Microsoft's or w16's (12.37). Not in the install tree yet. The exports, ordinals and results are Microsoft's: Windows Sockets 1.1 (1-23, 51-57, 101-116, 151), WSControl 1001, WSTaskCleanup 1002, inet_network 1100, getnetbyname 1101, WSARecvEx 1107.
 
 **Calls down** (`sock.c`): AX a function, ES:BX a block of dwords with the far pointers first, CX its size. The device converts the pointers in place, so a block is filled anew for each call. FFFFh back: the call waits; the device writes a status (dword) and a byte into the program's record when something came. `bind` and `connect` take the status for the result, the others are made once more. `select` is two calls (10Ah, 10Bh) with a wait between.
 
@@ -2502,6 +2502,30 @@ w16's own in place of those of Microsoft TCP/IP-32 3.11b, over its WSOCK.386 (de
 **Different on purpose:** a host that does not exist is 11001, not always 11004; a cancelled lookup ends at once with 10004, one by message sends none; WM_QUIT during a call that waits stays for the program and ends the call (Microsoft's swallows it); an address as text is its own answer to gethostbyname; accept without a free number says 10024; WSAStartup takes any version from 1.1 on also the second time; WSAGetLastError before it says 10093; aliases are found in PROTOCOL; a name after blanks counts in SERVICES and HOSTS; a program's end closes its connections in order; DNS's question numbers cannot be guessed as easily; getnetbyname works.
 
 **Tested:** in the reference WfW 3.11 over Microsoft's drivers and w16's: `tcpcmp.sh` (WS2.EXE: all calls, waiting, hooks and cancelling, `select`, messages, names by a scripted DNS), `tests/wsdb.sh` (WS1.EXE: every service and protocol), the same as Microsoft's but for the above. **Not tested:** DNS by TCP, NetBIOS names, several DNS servers, HOSTS with DNS off, a program that ends without cleaning up.
+
+### 12.37 WSOCK.386 and WSTCP.386: sockets (`win386/tcpip/wsock/`, `win386/tcpip/wstcp/`)
+
+w16's own in place of those of Microsoft TCP/IP-32 3.11b; each works with the other's too. Not in the install tree yet.
+
+**WSOCK** (device 003Eh, 5 services, one API for V86 and protected mode) is what WINSOCK.DLL calls (12.36). It checks what does not depend on the protocol, keeps most of the `SOL_SOCKET` options and who waits for what, and calls the protocol driver, which has registered a table of 15 procedures (`struct provider` in `ws.h`; none of them waits). A call that cannot be done yet leaves a note (socket, events, the program's record) and returns FFFFh.
+
+**Events:** the protocol driver says what happened (service 3), at interrupt time too. The notes for it, and WSAAsyncSelect's window, become items of a queue, done in an event in the program's VM: a status and a byte written into the record, or USER's PostMessage by a nested call. If the window's queue is full it is tried again after 500 ms. `active` in the socket's record says what is so now (for `select`), `disabled` what has been told and is not told again before the program asked for it.
+
+**A socket's record** is made by the protocol driver; its first 74h bytes are shared. Who changes what, found by running each driver with Microsoft's other one: WSTCP clears `disabled` when a connection is made and when data was asked for; WSOCK sets the shut down bits before it calls, and the state before it closes.
+
+**WSTCP** (device 0495h) makes VTCP's addresses and connections (TDI, 12.33) into sockets. Received data is kept until there is more than SO_RCVBUF, then VTCP keeps it (its window closes) and is asked for 4380 bytes once there is room. A program may send while no more than SO_SNDBUF is not acknowledged. `listen` opens as many connections as the backlog says, `accept` one more. Closing: cut off if data was not read or the linger time is 0, else ended when all is acknowledged; the connection's record stays until the other side has ended too.
+
+**Memory at interrupt time:** IFSMGR gives little then. Buffers of three sizes are kept ready, more with more sockets, and with each new socket a piece is taken from the heap and given back, so that VTCP finds free memory when it has to keep a window full.
+
+**Different on purpose:** a connection nobody answers ends with 10060 (timed out), where Microsoft's WSTCP makes VTCP's result 20h into 10004.
+
+**Tested:** `tcpcmp.sh`, each alone among Microsoft's drivers and all of w16's together: calls, errors, waiting, messages, options, and on the wire talking, serving, a closed window, nobody answering. The number of FD_READ messages while much is read at once can differ. **Not tested:** DOS programs calling the API, a DOS box closed with sockets open, the message queue full, more than a few sockets at once.
+
+### 12.38 TCP/IP's programs for DOS boxes (`win386/tcpip/tools/`)
+
+16-bit DOS programs (OpenWatcom), w16's own in place of those of TCP/IP-32 3.11b; Microsoft's drivers do for them too. `stack.c` is the way to the drivers: INT 2Fh AX=1684h, and WSOCK's function 118h (WsControl) for questions to TCP/IP. Not in the install tree yet.
+
+**IPCONFIG.EXE** prints Microsoft's lines letter by letter. Cards and addresses come from IP's tables, DHCP's from VDHCP, NetBIOS's from DHCP.BIN or VNBT, the rest from SYSTEM.INI. **Different on purpose:** `/release` and `/renew` take an adapter's name and then do only that one (Microsoft's accepts a word and ignores it); the exit code is 1 if one failed; midnight is 12, not 0; the domain DHCP gave is shown if SYSTEM.INI has none; the help is in w16's words. **Tested** over Microsoft's drivers and w16's (`tcpcmp.sh ws2/ipconfig`, `ws2/ipcargs` read by eye). **Not tested:** two cards, WINS servers, a scope, gateways.
 
 ## 13. SHELL
 
@@ -3147,6 +3171,18 @@ SYSTEM.INI and WIN.INI from the Windows directory, C:\CONFIG.SYS and C:\AUTOEXEC
 **Different on purpose:** after Save the cursor stays (Microsoft's goes to the top); a save that failed leaves the text changed, so closing asks again; when it fails while closing, the window stays; a file of more than 60,000 bytes, or with a zero byte in it, is refused with a message and never saved over (Microsoft's reads its size modulo 64 KB); About does not copy the selection; a DOS error is not taken for "read-only"; tabs are printed.
 
 **Tested:** `tests/scripts/input/sysedit.txt` with real keys on 3.1, Microsoft's and w16's: 19 screens the same but for the messages' words and WINVER's box, the saved file and its backup the same to the byte. **Not tested:** printing, the messages about files that cannot be written, files near 60,000 bytes.
+
+### 15.23 Telnet (`shell/telnet/`, TELNET.EXE; `tests/tcp/telnetrun.sh`, `tests/termtest.sh`)
+
+A terminal on another computer, over WINSOCK.DLL (loaded when it starts; a message if it is not there). Menu, dialogs, numbers and WIN.INI's `[MSTELNET]` as Microsoft TCP/IP-32 3.11b's. `TELNET [computer [port]]`. Not in the install tree: a part of TCP/IP's.
+
+`term.c` is the terminal alone: a field of cells (character, look, two colours) as a ring of lines, of which the last 25 are the terminal and the others what scrolled away. VT100 and VT52, with what programs expect of a VT220 or xterm: colours, inserting and deleting, erased characters, titles skipped. It knows no window, so it is tested on the host with fixed input. `telnet.c` draws it (the VT100's lines with PatBlt, no font of Windows has them), sends keys, and speaks the protocol. Nothing waits: the name, the connection and data come by messages.
+
+**Different on purpose** (Microsoft's behaviour behind it): the cursor's place is reported right (always column 0); DCH, scrolling regions and `?5l` work (wrong by one, checked against the columns, never off); options are answered only when they change (every WONT is answered with DONT); FFh in what is typed is said twice (not); the window's size is told, NAWS (refused); colours, bold and underlined (only reverse); lines beyond 25 are what scrolled away (a larger terminal); a long paste waits for the host; Home, End, Page keys and F5 to F12 send a VT220's; Shift+PgUp and PgDn look back; Preferences' Cancel changes nothing (it kept some); `TELNET -?` shows the command line (tried to connect to it); messages say why a connection failed; control characters without a meaning are not shown (as glyphs).
+
+"VT100 Arrows" sends ESC O always; without it the host decides. There is no TELNET.HLP yet: its menu items say so.
+
+**Tested:** the terminal, 40 cases; in WfW 3.11 on a scripted server over Microsoft's drivers and w16's: options, terminal type, screen, keys, copy and paste, the end. **Not tested:** a real host, urgent data, other fonts and colours, VT52 in the window, many lines.
 
 ## 16. OLE
 

@@ -1,0 +1,5 @@
+# WSTCP.386: TCP and UDP for WSOCK.386 (win386/tcpip/wstcp), an LE VxD
+format windows vxd
+option quiet
+option nodefaultlibs
+export WSTCP_DDB.1
