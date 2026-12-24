@@ -1,0 +1,12 @@
+; Programs at COM1 through COMM.DRV, with a peer
+[ini]
+386Enh:+device=C:\VXO.386
+[win]
+OCOM1:9600,n,8,1 T#1; z1000 G Q T#2; z2500 G Q Y1 Tabc z300 Q Y2 z300 Q Y3 r4 Y4 r4 Y5 r4 Y6 r4 Y8 Y9 YA X OCOM2:1200,e,7,1 X
+OCOM1:9600,n,8,1 OCOM1:9600,n,8,1 X OCOM5:9600,n,8,1 q
+[peer]
+wait #1; 60
+send hello from the peer
+wait #2; 60
+bytes 600
+sleep 3

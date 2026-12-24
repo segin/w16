@@ -1601,6 +1601,23 @@ $(W386)/VREDIR.386: $(W386VREDIR) win386/vredir/vredir.lnk
 	$(WLINK) @win386/vredir/vredir.lnk name $@ option map=$(W386)/vredir.map file { $(W386VREDIR) }
 	python3 tools/leautodata.py $@
 win386: $(W386)/VREDIR.386
+# VCOMM.386, SERIAL.386, LPT.386: Windows for Workgroups 3.11's 32-bit
+# communications, w16's own (win386/vcomm; ARCHITECTURE.md 12.33)
+$(W386)/vcomm/%.o: win386/vcomm/%.c win386/vcomm/vcomm.h $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -wx -i=$(WATCOM)/h -i=$(W386INC) -i=win386/vcomm -fo=$@ $<
+$(W386)/vcomm/%d.o: win386/vcomm/%d.asm win386/vcomm/vcomm.inc $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	$(NASM) -f obj -I$(W386INC)/ -Iwin386/vcomm/ -o $@ $<
+define VCOMM_VXD
+$(W386)/$(2).386: $(W386)/vcomm/$(1)d.o $(W386)/vcomm/$(1).o $(W386)/vxd/vxdrt.o win386/vcomm/$(1).lnk
+	$$(WLINK) @win386/vcomm/$(1).lnk name $$@ option map=$(W386)/$(1).map file { $(W386)/vcomm/$(1)d.o $(W386)/vcomm/$(1).o $(W386)/vxd/vxdrt.o }
+	python3 tools/leautodata.py $$@
+win386: $(W386)/$(2).386
+endef
+$(eval $(call VCOMM_VXD,vcomm,VCOMM))
+$(eval $(call VCOMM_VXD,serial,SERIAL))
+$(eval $(call VCOMM_VXD,lpt,LPT))
 # VSBD.386: w16's Sound Blaster virtual device (win386/vxd/vsbd.c), an
 # external VxD beside SB16.DRV (SYSTEM.INI [386Enh] device=vsbd.386)
 W386VSBD := $(W386)/vxd/vsbdddb.o $(W386)/vxd/vsbd.o $(W386)/vxd/vxdrt.o
@@ -1839,7 +1856,8 @@ $(DOS)/MCBCHK.EXE: $(B)/tests/mcbchk.o
 	@mkdir -p $(@D)
 	$(WLINK) option quiet format dos name $@ option stack=4096 \
 	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file $(B)/tests/mcbchk.o
-# VXU.386, COMT.EXE, COMTW.EXE: the COM port device's probes: the VxD, and
+# VXU.386, COMT.EXE, COMTW.EXE (and VXO.386, VCOMM's: tests/vxd/vxo.c): the
+# COM port device's probes: the VxD, and
 # a program of a port script for a DOS box and for Windows
 # (tests/vxd/vxu.c, tests/apps/comt.c; tests/vcdprobe.sh)
 $(B)/tests/vxu.o: tests/vxd/vxu.c $(W386VXDHDRS)
@@ -1851,6 +1869,16 @@ $(B)/tests/vxuddb.o: tests/vxd/vxuddb.asm $(W386VXDHDRS)
 $(DOS)/VXU.386: $(B)/tests/vxuddb.o $(B)/tests/vxu.o $(W386)/vxd/vxdrt.o tests/vxd/vxu.lnk
 	@mkdir -p $(@D)
 	$(WLINK) @tests/vxd/vxu.lnk name $@ file { $(B)/tests/vxuddb.o $(B)/tests/vxu.o $(W386)/vxd/vxdrt.o }
+	python3 tools/leautodata.py $@
+$(B)/tests/vxo.o: tests/vxd/vxo.c win386/vcomm/vcomm.h $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -i=$(WATCOM)/h -i=$(W386INC) -i=win386/vcomm -fo=$@ $<
+$(B)/tests/vxoddb.o: tests/vxd/vxoddb.asm $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	$(NASM) -f obj -I$(W386INC)/ -o $@ $<
+$(DOS)/VXO.386: $(B)/tests/vxoddb.o $(B)/tests/vxo.o $(W386)/vxd/vxdrt.o tests/vxd/vxo.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/vxd/vxo.lnk name $@ file { $(B)/tests/vxoddb.o $(B)/tests/vxo.o $(W386)/vxd/vxdrt.o }
 	python3 tools/leautodata.py $@
 $(B)/tests/comt.o: tests/apps/comt.c
 	@mkdir -p $(@D)
@@ -1869,7 +1897,7 @@ $(DOS)/COMTW.EXE: $(B)/tests/start.o $(B)/tests/comtw.o $(B)/tests/vx3s.o $(B)/t
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/comtw.map file { $(B)/tests/start.o $(B)/tests/comtw.o $(B)/tests/vx3s.o $(B)/tests/comts.o }
-dos: $(DOS)/VXU.386 $(DOS)/COMT.EXE $(DOS)/COMTW.EXE
+dos: $(DOS)/VXU.386 $(DOS)/VXO.386 $(DOS)/COMT.EXE $(DOS)/COMTW.EXE
 # RAMDRIVE.SYS: a disk in memory, for CONFIG.SYS
 $(DOS)/RAMDRIVE.SYS: drivers/ramdrive/ramdrive.asm
 	@mkdir -p $(@D)

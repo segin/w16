@@ -1,0 +1,7 @@
+; VCOMM from below: COM9 is the probe's, a program uses it through COMM.DRV
+[ini]
+386Enh:+device=C:\VXO.386
+[win]
+M1 OCOM9:9600,e,7,2 Q Thello T1 G Y1 Y5 E Q N1 z300 N2 z300 N4 z300 X
+OCOM9:300,n,8,1 M0 Tabc G Q S X M1
+OCOM9:9600,n,8,1 OCOM9:9600,n,8,1 X q

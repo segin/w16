@@ -17,7 +17,8 @@
 #            to com1.txt; [peer2] COM2's
 #   [input]  qemubox.py's lines (keys, shots), after which Windows' end is
 #            waited for
-#   [qemu]   more QEMU arguments, one a line
+#   [qemu]   more QEMU arguments, one a line; @LPT@: LPT1 there, its bytes
+#            in lpt1.txt
 # VCDPROBE_TRACE=N: w16's VMM trace ([w16] vmmtrace=N) in vxu.raw too.
 # VCDPROBE_NOVCD=1: w16's WIN386 with *vcd taken out of SYSTEM.INI.
 # VCDPROBE_WAIT=SECS (100): how long Windows may take to end.
@@ -75,12 +76,15 @@ fi
 } > "$o/s/script"
 set --
 while read -r l; do [ -z "$l" ] || set -- "$@" -i "$l"; done < "$o/s/ini"
-while read -r l; do [ -z "$l" ] || set -- "$@" "-q=$(echo "$l" | sed "s|@SOCK@|$sock|")"; done < "$o/s/qemu"
+while read -r l; do [ -z "$l" ] || [ "$l" = @LPT@ ] || set -- "$@" "-q=$(echo "$l" | sed "s|@SOCK@|$sock|")"; done < "$o/s/qemu"
 for x in ${VCDPROBE_FILES:-}; do set -- "$@" -F "$x"; done
 ! grep -q "VXS.386" "$o/s/ini" || set -- "$@" -F "$root/build/dos/VXSH.386=VXS.386"
 [ "$side" != w16 ] || set -- "$@" -F "${VCDPROBE_WIN386:-$root/build/win386/WIN386.EXE}=WINDOWS/SYSTEM/WIN386.EXE" -i "w16:vmmtraceport=${VCDPROBE_TRACE:+E9}"
 [ -z "${VCDPROBE_NOVCD:-}" ] || [ "$side" != w16 ] || set -- "$@" -i '386Enh:-device=*vcd'
 [ -z "${VCDPROBE_TRACE:-}" ] || set -- "$@" -i "w16:vmmtrace=$VCDPROBE_TRACE"
+# (VCOMM's probe, and LPT1's output, when the scenario names them)
+! grep -q 'VXO.386' "$o/s/ini" || set -- "$@" -F "$root/build/dos/VXO.386=VXO.386"
+! grep -q '^@LPT@' "$o/s/qemu" || set -- "$@" -P "file:$o/lpt1.txt"
 grep -q '^-serial' "$o/s/qemu" || set -- "$@" -q=-serial "-q=$ser2"
 accel=tcg cpu=qemu32
 if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then accel=kvm cpu=host; fi
@@ -95,3 +99,4 @@ echo "== $side $sc: $(cat "$o/run/result.txt" 2>/dev/null || tail -n 1 "$o/run.t
 cat "$o/vxu.txt"
 [ ! -f "$o/peer.txt" ] || { sleep 0.3; sed 's/^/peer /' "$o/peer.txt"; }
 [ ! -f "$o/peer2.txt" ] || sed 's/^/peer2 /' "$o/peer2.txt"
+[ ! -f "$o/lpt1.txt" ] || echo "lpt1 $(wc -c < "$o/lpt1.txt") bytes, $(md5sum < "$o/lpt1.txt" | cut -c1-8)"

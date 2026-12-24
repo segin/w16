@@ -1,0 +1,5 @@
+# VXO.386: VCOMM's probe VxD (tests/vxd/vxo.c), an LE VxD
+format windows vxd
+option quiet
+option nodefaultlibs
+export VXO_DDB.1

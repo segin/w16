@@ -60,6 +60,7 @@ for s; do
     [ -s "$ref/$s.ms" ] || ! grep -q 'vm1 end' "$o/$s.ms.txt" || same "$o/$s.ms.txt" > "$ref/$s.ms"
     same "$o/$s.w16.txt" > "$o/$s.w16"
     if [ ! -s "$ref/$s.ms" ]; then echo "FAIL $s: Windows 3.1's run did not end"
+    elif grep -q 'bad script\|flag never set' "$ref/$s.ms"; then echo "FAIL $s: its script did not run"
     elif diff "$ref/$s.ms" "$o/$s.w16" > "$o/$s.diff"; then echo "ok   $s: $(wc -l < "$o/$s.w16") lines"; continue
     else echo "FAIL $s: $(grep -c '^[<>]' "$o/$s.diff") lines differ ($o/$s.diff)"
     fi

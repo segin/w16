@@ -9,9 +9,9 @@ vxu:hooks=1
 [win]
 xC:\A.PIF xC:\B.PIF g8 g9 z500 q
 [a]
-b1 w3=03 w4=0B r5 s1 L5,4000 g2 s8 q
+b1 w3=03 w4=0B r5 s1 L5,2400 g2 s8 q
 [b]
-b1 g1 r5 z2500 r5 v2,1 s2 s9 q
+b1 g1 r5 b2 B27 b1 r5 v2,1 s2 s9 q
 [input]
 sleep 16
 shot 1

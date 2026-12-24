@@ -13,6 +13,7 @@ usage: qemubox.py -o OUTDIR [options] SCRIPT
   -R DIR     another reference C: drive (.tools/ref/wfw311a/cdrive)
   -S SPEC    COM1's QEMU character device instead of the file com1.txt
              (e.g. unix:SOCK,server=on,wait=off); -q=-serial -q=SPEC: COM2
+  -P SPEC    LPT1's (default none: no such port), e.g. file:lpt1.txt
   -I IMAGE   boot a copy of this hard disk image instead (MBR, FAT16 at
              sector 63) as it is; -T, -x, -i, -f leave it alone
   -m MB      memory (default 64)      -c CPU   -cpu model (default qemu32)
@@ -409,6 +410,7 @@ def main():
     ap.add_argument('-T', dest='tree')
     ap.add_argument('-R', dest='ref')
     ap.add_argument('-S', dest='serial')
+    ap.add_argument('-P', dest='parallel', default='none')
     ap.add_argument('-I', dest='image')
     ap.add_argument('-m', dest='mem', default='64')
     ap.add_argument('-c', dest='cpu', default='qemu32')
@@ -451,7 +453,7 @@ def main():
         qemu = subprocess.Popen(
             ['qemu-system-i386', '-accel', accel, '-cpu', a.cpu, '-m', a.mem,
              '-machine', 'pc', '-vga', 'std', '-display', a.ui, '-no-reboot',
-             '-monitor', 'none', '-parallel', 'none',
+             '-monitor', 'none', '-parallel', a.parallel,
              '-serial', a.serial or 'file:' + os.path.join(out, 'com1.txt'),
              '-qmp', 'unix:%s,server=on,wait=off' % sock,
              '-drive', 'file=%s,format=raw,if=ide,index=0' % img] + a.qemu,

@@ -1,0 +1,5 @@
+# VCOMM.386: w16's (win386/vcomm), an LE VxD, device 002Bh
+format windows vxd
+option quiet
+option nodefaultlibs
+export VCOMM_DDB.1

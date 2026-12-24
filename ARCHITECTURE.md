@@ -1612,7 +1612,7 @@ A complete replacement for WIN386.EXE provides the VMM and every VxD that the or
 - **External `.386` files:**
   - IFSMGR (0484h), VFAT (0486h), VCACHE (048Bh), IOS (0010h; it takes BLOCKDEV's ID): 32-bit file and disk access;
   - VSHARE (0483h), VXDLDR (0027h), VPMTD (003Ah);
-  - VCOMM (002Bh), SERIAL and LPT.
+  - VCOMM (002Bh), SERIAL and LPT: w16 has its own (12.33).
 - **In a networked install** (not in our reference copy; a networked WfW 3.11 reference is in progress, not merged yet): the redirector, server, NDIS and protocol VxDs.
 
 **The boot set.** The VMM itself calls into VPICD, VTD, V86MMGR, PageSwap, VMCPD, VNETBIOS, DOSMGR and SHELL. The VxDs that do work during Sys_Critical_Init, Device_Init and Init_Complete add VDD, VKD, BLOCKDEV, VDMAD and PageFile. Of the VMM's 242 services, 199 are called by some module.
@@ -2329,6 +2329,37 @@ Opening the port's IRQ at the interrupt controller contends too. **Contending:**
 **Found on the way, fixed:** a box whose program ended under MS-DOS did not come back when KRNL386 had added a table to DOS's chain of file tables (its end is instance data now); a program that ended before its window was there left the box behind; the VMM's trace no longer writes to COM1 while something uses the port ([w16] vmmtraceport).
 
 **Tested:** `tests/vcdcmp.sh`, boot-test case `vcd`: the 33 compared scenarios have the same log under Windows 3.1's WIN386 and w16's (1438 lines: the registers a box sees, who gets the port and when, the questions and their answers, the PM API, bytes both ways at 9600 to 115200 baud, a second device on the IRQ, service 3 with a list of a probe's), with Windows 3.1's COMM.DRV; four of them also with w16's COMM.DRV and four with w16's WINOA386, whose Device Conflict box is the same as 3.1's pixel for pixel; a WIN386 without VCD is noticed. **Not tested:** real hardware; a serial mouse (VMD does not yet make its port global); MCA machines; more than four ports; a COMM.DRV of Windows 3.0 (COMMDRV30). w16 has no COMBUFF yet: a box's bytes are not buffered.
+
+### 12.33 VCOMM.386, SERIAL.386, LPT.386: 32-bit communications (`win386/vcomm`)
+
+Windows for Workgroups 3.11's three external VxDs, w16's own, built to `build/win386`. They work in Windows for Workgroups 3.11, each beside Microsoft's others and all together, with its COMM.DRV. They are not in the install tree: w16's COMM.DRV drives the chips itself.
+
+- **VCOMM** (002Bh, 1.00, init order 2FFFFFFFh) owns no hardware: port drivers register ports by name, clients open them and call the driver's functions through VCOMM.
+- **SERIAL** (no device number, 30000000h): COM1 to COM4, from the BIOS's table or COMxBase with COMxIrq (both must be there); 8250 to 16550A.
+- **LPT** (80000000h): LPT1 to LPT3, polled, up to 800 bytes at once, the rest 10 ms later. It does not call VPD, which w16 does not have.
+
+**VCOMM's services** (C calling convention but 0; the port's structure is the handle): 0 version (EAX 0100h), 1 driver registered (called back at once with 0), 2 / 3 / 22 a port taken from VCD, given back, wanted back, 4 opened by name (or IE_ error), 5 SetCommState, 6 GetCommState, 7 SetupComm, 8 TransmitCommChar, 9 close, 10 queue status, 11 ClearCommError, 12 modem status, 13 properties, 14 EscapeCommFunction, 15 purge, 16 / 17 event mask, 18 write, 19 read, 20 notification, 21 the last error, 23 / 24 read and write notification, 25 a port added. The API (V86 and protected mode, AX 0 to 13) is COMM.DRV's; `vcomm.c` has its registers. The port structure's first 94h bytes, the DCB and the driver's 19 functions are in `vcomm.h`.
+
+**Observed, and followed:**
+- Read, TransmitCommChar and LPT's queue status return -1 for success, the others 1.
+- SetCommState's last argument: bit 0 baud rate, 1 flags, 2 XonLim, 3 XoffLim, any of 4 to 6 the whole line format, 7 XonChar, 8 XoffChar, 9 ErrorChar, 10 EofChar, 11 EvtChar, 12 EvtChar2, 13 to 15 the RLSD, CTS and DSR time-outs, 16 TxDelay. The word at 14h is always taken.
+- Baud rates from FF10h on are CBR_ values: 115200 is refused (IE_BAUDRATE).
+- API 13: DX is the receive count, SI the transmit count. API 2 has the port on the stack only.
+- CN_EVENT comes only when an event's bit was not set yet. Event 4000h: a byte was sent.
+- Microsoft's drivers do not keep all registers in calls with the C convention: w16's save their own around each call of another device.
+
+**Different on purpose:**
+- Notifications of several kinds that come together are told in one call with all their bits; Microsoft's tells only the first.
+- XON received or a break ended while bytes wait starts the transmitter; with Microsoft's it stands still until the next write.
+- 1.5 stop bits with 5 data bits are sent; Microsoft's sends one.
+- LPTn cannot be opened a second time while it is open.
+- GetCommProperties gives the port's properties; Microsoft's SERIAL copies unrelated memory.
+- The API takes only ports it opened itself (EBX is a ring-0 address from the program); a VM's ports are closed when it ends.
+- Messages in w16's words.
+
+**Tested:** `tests/vcommcmp.sh`, boot-test case `vcomm`: 19 scenarios in Windows for Workgroups 3.11 on QEMU, each with w16's drivers in Microsoft's place one at a time and together: 57 comparisons, 2946 lines of log, all the same as with Microsoft's three. The probe VxD VXO.386 is a port driver below VCOMM (every function, its arguments, what goes back to the program) and a client above it; programs use COM1, COM2 and LPT1 through COMM.DRV; a scripted far end; queues, flow control both ways, baud rates and line formats in the chip, notifications, FIFO settings, a DOS box that takes COM1. A SERIAL.386 without ports is noticed.
+
+**Not tested:** real hardware; parity, framing and overrun errors, carrier detect and ring (QEMU's port has none); a printer that is busy, out of paper or off (the CE_ errors, RESETDEV's effect); COMxForceDSR; the IRQ conflict message; w16's WIN386 under them. **Not done:** ETX/ENQ flow control, the CTS, DSR and RLSD time-outs of the DCB (kept only).
 
 ## 13. SHELL
 

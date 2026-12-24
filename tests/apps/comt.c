@@ -37,6 +37,15 @@
  *   G       ReadComm, what came logged     Q  GetCommError
  *   YN      EscapeCommFunction N           S  SetCommState again
  *   q       the end
+ *   with VXO.386, VCOMM's probe (tests/vxd/vxo.c; tests/vcommcmp.sh):
+ *   VS,A..  VCOMM's service S (decimal) with up to six arguments: numbers, $ the port
+ *           the last V4 opened, @N place N of VXO's buffer, & its
+ *           notification procedure, * this VM
+ *   DN,C    C bytes of VXO's buffer from N on logged
+ *   FN=HH.. bytes put there (hexadecimal)      AN=T  a text put there
+ *   C       the buffer filled with 0, 1, 2 ...
+ *   P       the open port's structure logged
+ *   NE      COM9's client notified of events E    MV  what COM9's functions return
  */
 #ifdef WINPROBE
 #include <windows.h>
@@ -77,7 +86,7 @@ WORD get_ds(void);
 
 static char script[4096], line[256];
 static int ll;
-static void __far *vxu, __far *vcd;
+static void __far *vxu, __far *vcd, __far *vxo;
 #ifdef WINPROBE
 static int cid = -1;
 static DCB dcb;
@@ -98,6 +107,13 @@ static WORD api(WORD f, WORD bx, WORD dx)
     r[0] = f; r[1] = bx; r[2] = 0; r[3] = dx; r[4] = r[5] = 0; r[6] = get_ds(); r[7] = 0;
     if (vxu) vx_call(vxu, r);
     return r[0];
+}
+/* a call of VXO's */
+static void vapi(WORD f, WORD bx, WORD cx, WORD dx)
+{
+    WORD r[8];
+    r[0] = f; r[1] = bx; r[2] = cx; r[3] = dx; r[4] = r[5] = 0; r[6] = get_ds(); r[7] = 0;
+    if (vxo) vx_call(vxo, r);
 }
 static void flush_(void) { api(1, 0, (WORD)line); ll = 0; line[0] = 0; }
 
@@ -213,6 +229,8 @@ LRESULT __far __pascal __export nproc(HWND h, UINT m, WPARAM w, LPARAM l)
 }
 #endif
 
+static int strlen_(const char *t) { int n = 0; while (t[n]) n++; return n; }
+
 static int step(void)
 {
     static const WORD bases[4] = { 0x3F8, 0x2F8, 0x3E8, 0x2E8 };
@@ -298,6 +316,32 @@ static int step(void)
             outb(base, w[i]);
         }
         break;
+    case 'V': {
+        static DWORD a[7];
+        for (i = 0; i < 7; i++) a[i] = 0;
+        for (i = 0; i < 7; i++) {
+            DWORD k = 0;
+            if (*p == '$') k = 0xEA000000, p++;
+            else if (*p == '@') k = 0xEB000000, p++;
+            else if (*p == '&') k = 0xEC000000, p++;
+            else if (*p == '*') k = 0xED000000, p++;
+            a[i] = i ? k + hexn() : dec();
+            if (*p != ',') break;
+            p++;
+        }
+        vapi(1, 0, 0, (WORD)a);
+        break;
+    }
+    case 'D': n = (WORD)hexn(); p++; vapi(2, 0, (WORD)hexn(), n); break;
+    case 'F':
+        n = (WORD)hexn(); p++;
+        while (*p > ' ') { char h[3]; char *q = p + 2; h[0] = p[0]; h[1] = p[1]; h[2] = 0; p = h; v = (WORD)hexn(); p = q; vapi(3, n++, 0, v); }
+        break;
+    case 'A': n = (WORD)hexn(); p++; word_(w, sizeof(w)); for (i = 0; i <= (WORD)strlen_(w); i++) vapi(3, n + i, 0, w[i]); break;
+    case 'C': vapi(7, 0, 0, 0); break;
+    case 'P': vapi(4, 0, 0, 0); break;
+    case 'N': vapi(5, (WORD)hexn(), 0, 0); break;
+    case 'M': vapi(6, (WORD)hexn(), 0, 0); break;
     case 't': word_(w, sizeof(w)); put(w); flush_(); break;
 #ifndef WINPROBE
     case 'B':
@@ -408,6 +452,7 @@ static void run(void)
 {
     vxu = entry(0x7E56);
     vcd = entry(0x000E);
+    vxo = entry(0x7E57);
     put(vcd ? "start, VCD API" : "start, no VCD API");
     flush_();
     p = script;
