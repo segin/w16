@@ -1,0 +1,43 @@
+; what the owner and another box see of each register; COM1AutoAssign=3: the port taken over after 3 s without use
+[ini]
+386Enh:COM1Buffer=0
+386Enh:COM2Buffer=0
+386Enh:COM3Buffer=0
+386Enh:COM4Buffer=0
+386Enh:COM1AutoAssign=3
+vxu:hooks=1
+[win]
+xC:\A.PIF xC:\B.PIF g8 g9 z500 q
+[a]
+b1 w3=83 w0=0C w1=00 w3=03 w4=0B w7=55 r0 r1 r2 r3 r4 r5 r6 r7 v2,1 p3 p4 s1 g2
+t3_s_later r3 r4 r1 v2,1 r5 r5 r2 w3=83 r0 r1 w3=03 p3 p4 s8 q
+[b]
+b1 g1 r2 r3 r4 r1 r7 v2,1 r5 r6 r3 r5 r6 r5 r0 w0=41 v2,1
+w3=9A r3 r0 r1 w0=18 w1=01 r0 r1 w3=1A r3 r5 r6 r5 r6
+w1=0F r1 w4=03 r4 w4=08 r4 w4=10 r4 w2=C7 r2 w5=00 w6=00 R3 I3,4 R0 W3=0207 r3 r4 v2,1
+twaiting z3300 r2 r4 v2,1 r5 v2,1 r0 r1 r2 r3 r4 r5 r6 p1 p3 p4 w3=9A r0 r1 w3=1A z100 s2 s9 q
+[input]
+sleep 14
+shot 1
+key Return
+sleep 4
+shot 2
+key Return
+sleep 4
+shot 3
+key Return
+sleep 4
+shot 4
+key Return
+sleep 4
+shot 5
+key Return
+sleep 4
+shot 6
+key Return
+sleep 4
+shot 7
+key Return
+sleep 4
+shot 8
+key Return

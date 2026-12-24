@@ -82,10 +82,12 @@ extern DWORD __far __pascal AdjustInitEndPt(LPEPS, int, int);      /* 17: (Y, X)
 #define WM_SHELL_FAULT  0x41B          /* a fault ended the VM (wParam 4: #GP) */
 #define WM_SHELL_ENDED  0x418
 #define WM_SHELL_DISP   0x41A
+#define WM_SHELL_CONFLICT 0x41D         /* our VM wants a device another VM has */
 #define WM_SHELL_SWITCH 0x41E
 #define WM_SHELL_PASTED 0x41C          /* a paste (SHELL 0Fh) is done */
 #define WM_SHELL_MESSAGE 0x4F0          /* w16's: SHELL_Message for this VM (win386/vmm/shell.c) */
 #define WM_START        (WM_USER + 0x80)
+#define WM_WHOSE_VM     (WM_USER + 0xA0)        /* is lParam your VM? (between w16's WINOA386s) */
 
 #define SHELL_ID 0x0017
 #define VKD_ID   0x000D
@@ -1653,6 +1655,82 @@ BOOL FAR PASCAL TerminateProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     return FALSE;
 }
 
+/* ---- Device Conflict (Windows 3.1, tests/scripts/vcd: warn, winown, evt,
+   dlg): our VM wants a device another one has. SHELL function 0Dh with
+   the event's record says whose it is (EDX) and its name (ESI, flat,
+   eight characters); the box offers the two programs by their titles, the
+   one that has the device chosen; function 0Ch gives the record back with
+   the VM chosen in ECX (EAX FFFFh, as Windows 3.1's) ---- */
+static char cf_name[9], cf_owner[80];
+
+/* the title of the program that runs in VM v */
+static void vm_program(DWORD v, char *buf, int n)
+{
+    HWND w;
+    char cls[20], mine[20];
+    buf[0] = 0;
+    if (v == sysvm) {
+        LoadString(hinst, IDS_WINDOWS, buf, n);
+        return;
+    }
+    GetClassName(hwnd, mine, sizeof mine);
+    for (w = GetWindow(GetDesktopWindow(), GW_CHILD); w; w = GetWindow(w, GW_HWNDNEXT)) {
+        GetClassName(w, cls, sizeof cls);
+        if (!lstrcmp(cls, mine) && SendMessage(w, WM_WHOSE_VM, 0, v)) {
+            GetWindowText(w, buf, n);
+            return;
+        }
+    }
+}
+
+BOOL FAR PASCAL ConflictProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    (void)lp;
+    switch (msg) {
+    case WM_INITDIALOG:
+        SetDlgItemText(h, IDC_OWNER, cf_owner);
+        SetDlgItemText(h, IDC_CONTENDER, title);
+        SetDlgItemText(h, IDC_CONFLICT, cf_name);
+        SendDlgItemMessage(h, 970, STM_SETICON, (WPARAM)LoadIcon(NULL, IDI_EXCLAMATION), 0);
+        CheckRadioButton(h, IDC_OWNER, IDC_CONTENDER, IDC_OWNER);
+        SetFocus(GetDlgItem(h, IDC_OWNER));
+        return FALSE;
+    case WM_COMMAND:
+        switch (wp) {
+        case IDC_OWNER:
+        case IDC_CONTENDER:
+            CheckRadioButton(h, IDC_OWNER, IDC_CONTENDER, wp);
+            return TRUE;
+        case IDOK:
+            EndDialog(h, IsDlgButtonChecked(h, IDC_CONTENDER) ? 2 : 1);
+            return TRUE;
+        case IDCANCEL:
+            EndDialog(h, 1);
+            return TRUE;
+        }
+        break;
+    }
+    return FALSE;
+}
+
+static void conflict(LPARAM rec)
+{
+    DWORD owner;
+    BOOL front = running && !ended && focused == vm;
+    VREGS *v = shell_call(0x0D, 0, vm, 0, (DWORD)(WORD)hwnd, rec);
+    int r;
+    owner = v->edx;
+    read_linear(v->esi, cf_name, 8, FALSE);
+    cf_name[8] = 0;
+    vm_program(owner, cf_owner, sizeof cf_owner);
+    if (front) focus(sysvm, 1);
+    r = DialogBox(hinst, MAKEINTRESOURCE(IDD_CONFLICT), hwnd,
+                  (DLGPROC)MakeProcInstance((FARPROC)ConflictProc, hinst));
+    shell_call(0x0C, 0xFFFF, (DWORD)(WORD)hwnd, r == 2 ? vm : owner, 0, rec);
+    if (front && running && !ended && (!windowed || GetActiveWindow() == hwnd))
+        focus(vm, windowed ? 1 : (DWORD)(WORD)&cblk);
+}
+
 static void to_full(LPARAM rec);
 static void to_window(LPARAM rec);
 static void apply_settings(UINT f);
@@ -2129,6 +2207,11 @@ LRESULT FAR PASCAL WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_SHELL_SWITCH:
         switched(lp);
         return 0;
+    case WM_SHELL_CONFLICT:
+        conflict(lp);
+        return 0;
+    case WM_WHOSE_VM:
+        return running && (DWORD)lp == vm;
     case WM_SHELL_ENDED:
         program_ended(lp);
         return 0;

@@ -288,6 +288,11 @@
 #              device with bad pointers, on the Win32s reference) too; VXP.386's two
 #              VPICD_Call_When_Hw_Int callbacks both called and chained as
 #              under 3.1, its DDB_Next set (DOSBox-X, COM1)
+#   vcd        the virtual COM port device (win386/vxd/vcd.c), QEMU: who
+#              has a port, what the others see, the device conflict box,
+#              Windows' serial driver with a peer at the far end: every
+#              scenario of tests/scripts/vcd (tests/vcdcmp.sh) as under
+#              Microsoft's WIN386; and that a WIN386 without VCD differs
 #   vsd        the Virtual Sound Device (win386/vxd/vsd.c): tests/vsdprobe.sh
 #              fg under w16's WIN386 and Microsoft's (DOSBox-X, the sound
 #              recorded): the probe VxD VXV.386's VSD_Get_Version and
@@ -1588,7 +1593,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir ifshlp ramdrive clipsrv winsetup wnet menubits memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
+cases=${*:-kernel dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vcd vsd vdmad vserver vserverlan vredir ifshlp ramdrive clipsrv winsetup wnet menubits memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -2981,6 +2986,24 @@ EOF
         done
         if [ "$r" = ok ]; then echo "ok   $c: as with Microsoft's WIN386"
         else echo "FAIL $c: $r ($out/$c-w16)"; fails=$((fails + 1)); fi ;;
+    vcd)
+        # (Microsoft's results are kept, as ifshlp's: the same scripts')
+        if ! command -v qemu-system-i386 > /dev/null; then
+            echo "skip vcd: no QEMU"
+        else
+            key=$(cat "$root"/tests/vcd*.sh "$root/tests/serpeer.py" "$root/tests/qemubox.py" "$root"/tests/vxd/vxu* \
+                "$root"/tests/apps/comt* "$root"/tests/scripts/vcd/*.txt | sha256sum | cut -c1-16)
+            VCDCMP_REF=$root/build/refcache/vcd/$key "$root/tests/vcdcmp.sh" -j 3 -o "$out/vcd" > "$out/vcd.txt" 2>&1 || true
+            # a WIN386 whose SYSTEM.INI leaves VCD out must be noticed
+            VCDPROBE_NOVCD=1 VCDCMP_REF=$root/build/refcache/vcd/$key "$root/tests/vcdcmp.sh" -o "$out/vcdno" two > "$out/vcdno.txt" 2>&1 || true
+            if grep -q '^FAIL' "$out/vcd.txt" || ! grep -q '^ok' "$out/vcd.txt"; then
+                echo "FAIL vcd: $(grep -c '^FAIL' "$out/vcd.txt") scenario(s), first: $(grep -m1 '^FAIL' "$out/vcd.txt" || echo 'no result') ($out/vcd.txt)"
+                fails=$((fails + 1))
+            elif ! grep -q '^FAIL' "$out/vcdno.txt"; then
+                echo "FAIL vcd: a WIN386 without VCD passed too ($out/vcdno.txt)"; fails=$((fails + 1))
+            else echo "ok   vcd: $(grep -c '^ok' "$out/vcd.txt") scenarios, $(awk '/^ok/ { n += $3 } END { print n }' "$out/vcd.txt") lines as under Microsoft's; without VCD noticed"
+            fi
+        fi ;;
     vsd)
         # the Virtual Sound Device: tests/vsdprobe.sh fg (VXV.386's bells
         # and ports, SPK.COM's tones in a full-screen box, Alt+Tab

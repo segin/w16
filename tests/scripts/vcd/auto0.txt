@@ -1,0 +1,14 @@
+; COM1AutoAssign=0 (Never Warn): the other box takes the port at once
+[ini]
+386Enh:COM1Buffer=0
+386Enh:COM2Buffer=0
+386Enh:COM3Buffer=0
+386Enh:COM4Buffer=0
+386Enh:COM1AutoAssign=0
+vxu:hooks=1
+[win]
+xC:\A.PIF xC:\B.PIF g8 g9 z500 q
+[a]
+b1 w3=83 w0=0C w1=00 w3=03 w4=0B r3 v2,1 s1 g2 r3 r4 r5 v2,1 r5 v2,1 r3 r4 p3 p4 s3 g4 r3 r4 r5 r5 v2,1 s8 q
+[b]
+b1 g1 r5 v2,1 r5 v2,1 w3=02 w4=01 r3 s2 g3 r0 v2,1 p3 p4 p1 w4=08 v2,1 s4 s9 q

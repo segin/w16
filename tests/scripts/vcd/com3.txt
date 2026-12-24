@@ -1,0 +1,23 @@
+; COM3 on COM1's interrupt, COM4 absent: what is there, who gets the line
+[ini]
+386Enh:COM1Buffer=0
+386Enh:COM2Buffer=0
+386Enh:COM3Buffer=0
+386Enh:COM4Buffer=0
+vxu:hooks=3
+[qemu]
+-serial
+null
+-device
+isa-serial,iobase=0x3e8,irq=4,chardev=c3
+-chardev
+null,id=c3
+[win]
+b1 v2,1 v2,2 v2,3 v2,4 v2,5 a0,0,0,1 b3 r5 v2,3 b1 r5 v2,1 i4 a2,0,0,4 a2,0,2,4 a0,0,2,5 a0,0,0,5 q
+[input]
+sleep 14
+shot 1
+key Return
+sleep 3
+shot 2
+key Return

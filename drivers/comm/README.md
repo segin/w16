@@ -10,7 +10,8 @@ is (`SYSTEM.INI` `[boot] comm.drv=comm.drv`, as Setup leaves it).
 `build/dos/COMM.DRV` (one fixed code segment, one fixed data segment,
 expected Windows version 3.10) and copies it into the install tree.
 8250, 16450 and 16550(A) UARTs on COM1-COM4, LPT1-LPT3 through their ports.
-Standard mode; 386 Enhanced mode is not verified (below).
+Standard mode, and 386 Enhanced mode as any program of the System VM's
+(below).
 
 Applications never call the driver: USER's OpenComm, ReadComm, WriteComm,
 ... do (DDK "About the Communications Driver"). Windows 3.1's USER imports
@@ -312,8 +313,13 @@ with Windows 3.1's COMM.DRV and once with w16's, and compares the logs.
 
 ## Not verified / not done
 
-- 386 Enhanced mode: there VCD virtualises the ports for DOS boxes, and
-  COMM.DRV talks to it (`[386Enh] COMnBuffer`, COMBUFF.386); not run.
+- 386 Enhanced mode: the driver runs under Windows 3.1's WIN386 and w16's
+  (`tests/vcdcmp.sh` with VCDPROBE_FILES, four scenarios, the same log),
+  but does not use VCD's API (ARCHITECTURE.md 12.32) as Windows 3.1's
+  does: it contends for the port through its registers, and is not told
+  when a DOS box takes the port. No bimodal interrupt handler: a busy DOS
+  box can cost bytes at high rates. `[386Enh] COMnBuffer` (COMBUFF.386)
+  is for DOS boxes.
 - Carrier detect and ring (EV_RLSD, EV_RING, EV_RingTe, RlsTimeout with
   RLSD on, CS_RLSDHOLD): DOSBox's nullmodem cannot signal them; parity,
   framing and overrun errors other than a break's.

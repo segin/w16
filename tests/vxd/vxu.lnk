@@ -1,0 +1,5 @@
+# VXU.386: the COM port device's probe VxD (tests/vxd/vxu.c), an LE VxD
+format windows vxd
+option quiet
+option nodefaultlibs
+export VXU_DDB.1

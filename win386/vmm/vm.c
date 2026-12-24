@@ -63,7 +63,7 @@ static void devev_run(struct vm *v, void *arg);
 static void crit_gone(struct vm *v);
 static void i13_frame_check(struct cregs *r);
 static struct vm *boost;                /* a VM with events: next to run */
-static int resched;
+int resched;
 static struct vm *cwd_owner;            /* the VM DOS's current directory is (vm_dos_cwd) */
 
 void vmm_switch(struct vm *n);
@@ -73,8 +73,8 @@ void page_free(u32 phys);
 
 /* ---- instance data ---- */
 struct irange { u32 lin, len; };
-static struct irange irng[8];
-static u32 n_irng, inst_size;
+static struct irange *irng;
+static u32 n_irng, max_irng, inst_size;
 static u8 *inst_snap;                   /* as at Windows' start */
 static u32 priv_start, priv_end;        /* the private pages (linear, 4 KB aligned) */
 /* what follows the free arena in the private pages, as at Windows' start:
@@ -84,7 +84,15 @@ static u32 tail_lin, tail_size;
 
 static void add_range(u32 lin, u32 len)
 {
-    if (!len || n_irng == sizeof(irng) / sizeof(irng[0])) return;
+    if (!len) return;
+    if (n_irng == max_irng) {
+        u32 n = max_irng ? max_irng * 2 : 16;
+        struct irange *t = kmalloc(n * sizeof(*t));
+        if (!t) return;
+        if (irng) { memcpy(t, irng, n_irng * sizeof(*t)); kfree(irng); }
+        irng = t;
+        max_irng = n;
+    }
     irng[n_irng].lin = lin;
     irng[n_irng].len = len;
     n_irng++;
@@ -252,9 +260,10 @@ u32 vm_temp_v86_area(u32 n)
 /* an instance data range before vm_snapshot (GVDAInstance); 0 after */
 int vm_add_instance(u32 lin, u32 len)
 {
-    if (inst_snap || n_irng == sizeof(irng) / sizeof(irng[0])) return 0;
+    u32 n = n_irng;
+    if (inst_snap) return 0;
     add_range(lin, len);
-    return 1;
+    return !len || n_irng > n;
 }
 
 int vm_instance_range(u32 lin, u32 len)
@@ -286,6 +295,13 @@ void vm_snapshot(void)
     if (info->cds_lin && info->cds_size && info->cds_size <= 26 * 0x58
         && info->cds_lin + info->cds_size <= ((u32)info->free_mcb << 4))
         add_range(info->cds_lin, info->cds_size);
+    /* the end of DOS's chain of system file tables: Windows 3.1's KRNL386
+     * hooks one of its own there, in the System VM's private memory. A box
+     * whose program ended went on along the chain into its own memory:
+     * MS-DOS 4.00's $ABORT (INT 21h 4Ch), which looks at every file entry
+     * there is, did not come back (COMT.EXE in a box, tests/vcdprobe.sh;
+     * DOSBox's own DOS does not look) */
+    if (info->sft_end_lin) add_range(info->sft_end_lin, 4);
     if (info->free_mcb && top > mcb + 0x2000) {
         /* the MCB's paragraph is instance data even when the arena
          * starts on a page (a page of its own then started there, zeros:
@@ -1593,7 +1609,13 @@ int vm_service(u32 svc, struct svcregs *s)
         /* (a slice of ticks here: the milliseconds in whole ticks, at
          * least the tick it is in) */
         if ((v = vm_of(s->ebx)) == NULL || !scheduled(v)) return 1;
-        if ((s32)s->eax > 0) v->slice += (s->eax + 54) / 55;
+        /* (gathered: a tick more for every 55 ms asked for; before, each
+         * call gave one, and VCD's 2 ms per interrupt a whole one) */
+        if ((s32)s->eax > 0) {
+            v->more_ms += s->eax;
+            v->slice += v->more_ms / 55;
+            v->more_ms %= 55;
+        }
         else if (v->slice > (u32)(-(s32)s->eax) / 55 + 1) v->slice -= (u32)(-(s32)s->eax) / 55;
         else v->slice = 1;
         return 1;

@@ -1,0 +1,27 @@
+; COMxBase where the BIOS has no address and where it has one
+[ini]
+386Enh:COM1Buffer=0
+386Enh:COM2Buffer=0
+386Enh:COM3Buffer=0
+386Enh:COM4Buffer=0
+386Enh:COM1Base=2E8
+386Enh:COM3Base=2E8
+386Enh:COM3Irq=5
+386Enh:COM4Irq=5
+vxu:hooks=1
+[qemu]
+-serial
+null
+-device
+isa-serial,iobase=0x2e8,irq=5,chardev=c3
+-chardev
+null,id=c3
+[win]
+v2,1 v2,2 v2,3 v2,4 a0,0,0,1 a2,0,0,4 a2,0,1,4 a2,0,2,4 a2,0,3,4 q
+[input]
+sleep 14
+shot 1
+key Return
+sleep 3
+shot 2
+key Return

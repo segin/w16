@@ -724,7 +724,7 @@ static int load_vmm(void)
 static const char *const builtin[] = {
     "vnetbios", "dosnet", "ebios", "vddvga", "vtd",
     "v86mmgr", "pageswap", "dosmgr",
-    "wshell", "blockdev", "pagefile", "vfd", "parity", "biosxlat", "vcd",
+    "wshell", "blockdev", "pagefile", "vfd", "parity", "biosxlat",
     "vmcpd", "combuff", "cdpscsi", "int13", "wdctrl", "qemmfix",
     /* (Windows for Workgroups 3.11's own: its SYSTEM.INI names them) */
     "vpd", "vwc", "netbeui", 0
@@ -1656,6 +1656,15 @@ int main(int argc, char **argv)
         sr.es = 0;
         intdosx(&r, &r, &sr);
         lol = (unsigned char far *)MK_FP(sr.es, r.x.bx);
+        if (sr.es) {
+            /* the system file tables' chain (the list's +4: a next pointer,
+             * offset FFFFh at the end, a count, the entries): its end, where
+             * KERNEL hooks in a table of its own (vm.c) */
+            unsigned long far *t = (unsigned long far *)(lol + 4);
+            unsigned n = 0;
+            while ((unsigned)*t != 0xFFFF && ++n < 100) t = (unsigned long far *)*t;
+            if ((unsigned)*t == 0xFFFF) info.sft_end_lin = ((unsigned long)FP_SEG(t) << 4) + FP_OFF(t);
+        }
         if (sr.es && *(unsigned long far *)(lol + 0x16)) {
             unsigned long p = *(unsigned long far *)(lol + 0x16);
             info.cds_lin = ((p >> 16) << 4) + (p & 0xFFFF);
@@ -1720,6 +1729,21 @@ int main(int argc, char **argv)
         for (q = ini; q && *q; q++)
             if ((*q == 'v' || *q == 'V') && !_fmemicmp(q, "vmmtrace=", 9) && q[9] >= '1' && q[9] <= '4')
                 info.trace = q[9] - '0';
+    }
+    {   /* [w16] vmmtraceport=HEX: the trace's serial port (0: no trace) */
+        char __far *q;
+        for (q = ini; q && *q; q++)
+            if ((*q == 'v' || *q == 'V') && !_fmemicmp(q, "vmmtraceport=", 13)) {
+                unsigned v = 0;
+                for (q += 13; ; q++) {
+                    int c = *q | 0x20;
+                    if (c >= '0' && c <= '9') v = v * 16 + c - '0';
+                    else if (c >= 'a' && c <= 'f') v = v * 16 + c - 'a' + 10;
+                    else break;
+                }
+                info.log_port = v;
+                break;
+            }
     }
     read_sched(&info);
     dma_setup(&info);

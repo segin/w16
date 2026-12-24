@@ -171,6 +171,8 @@ assets/setup/            winsetup
 drivers/ramdrive/        ramdrive
 tests/dossys.sh          ifshlp ramdrive
 win386/vxd/blockdev*     blockdev int13
+win386/vxd/vcd*          vcd comm commuser commall mouse mouseall
+win386/vxd/vpicd*        vcd
 win386/vxd/int13*        int13
 win386/vmm/              sse
 win32s/                 -

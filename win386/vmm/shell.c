@@ -64,7 +64,7 @@ struct shvm {
     int idle_detect;                    /* the PIF's Detect Idle Time (+01h bit 10h) */
     u32 flags;                          /* function 6 */
     u32 flags2;                         /* function 6 with CX FFFFh */
-    u32 ended_posted;
+    u32 ended_posted, end_waits;
     int hk_pending;                     /* a hot key's event not acted on (function 5) */
     char title[32];                     /* function 3's block +2Eh: the window's title */
     u32 hwnd;                           /* function 15h */
@@ -458,6 +458,181 @@ static int shell_message(struct svcregs *r)
     return 1;
 }
 
+/* ---- a device two VMs want (SHELL_Resolve_Contention) ----
+ * Windows 3.1 (VXU.386 and VXSH.386, tests/scripts/vcd: warn, winown,
+ * wincont, evt): a DOS VM that wants a device another VM has is suspended
+ * and its WINOA386 gets event 41Dh (wParam 0, the record as with the
+ * others); it calls function 0Dh with the record in EDI, for the owner's
+ * VM (EDX) and the device's name (ESI, flat: 8 characters), shows the
+ * Device Conflict box with the two programs' titles, the owner's chosen,
+ * and hands the record back with function 0Ch, the VM chosen in ECX. When
+ * Windows is the one that wants the device there is no box but a text
+ * screen that asks for Y or N. Here the text screen also comes when the
+ * DOS VM is inside DOS or the BIOS: suspended there, no other VM could
+ * use DOS while the box is up. */
+#define SHELL_EV_CONFLICT 0x41D
+struct conflict { char name[8]; u32 owner, contender; };
+extern int resched;                     /* (vm.c) */
+static struct conflict *conf;           /* the one the user is asked about (ring 3 reads its name) */
+static u32 conf_winner;                 /* 0 until the answer */
+static int conf_busy;
+static struct reboot_link *rb_link;
+
+static const char *vm_title(struct vm *v)
+{
+    struct shvm *s = sh_of(v);
+    return v == &sysvm ? "w16" : s && s->title[0] ? s->title : "MS-DOS Prompt";
+}
+
+/** @brief A message as a text screen (REBOOT's): its answer, 1 yes. Before
+ *         the System VM runs there is none: 1. */
+static int text_screen(const char *title, const char *text, int ask)
+{
+    trace("SHELL: \"%s\"\n", text);
+    if (!vmm_running() || !rb_link || !rb_link->message) return 1;
+    return rb_link->message(title, text, ask);
+}
+
+static char *add(char *t, const char *s)
+{
+    while (*s) *t++ = *s++;
+    *t = 0;
+    return t;
+}
+
+/** @brief The current VM, inside a device's procedure, lets the others run. */
+static void let_others(void)
+{
+    struct cregs in;
+    resched = 1;
+    memset(&in, 0, sizeof(in));
+    in.cs = info->ldr_cs;
+    in.eip = info->bp_off + W386_BP_NOEMS;
+    in.ds = in.es = xbuf_seg();
+    v86_farcall(&in, 1);
+}
+
+/** @brief SHELL_Resolve_Contention: EAX the owner's VM, EBX the one that
+ *         wants the device (the current one), ESI the device's name.
+ *         EBX the VM that gets it; carry: not resolved. */
+static int contention(struct svcregs *r)
+{
+    struct vm *o = vm_of(r->eax), *v = vm_of(r->ebx);
+    struct shvm *s = v ? sh_of(v) : NULL;
+    u32 i, contender = r->ebx;
+    int boxed = v && v != &sysvm && v == cur_vm && s && s->cb_sel && !conf_busy && evs
+                && !v->ndos && !v->indos && !v->in13 && !v->crit;
+    if (!o || !v) { r->eflags |= EFL_CF; return 1; }
+    if (boxed) {
+        /* (a program that has just started: WINOA386 has not told of the
+         * window yet, function 15h; at most 3 seconds) */
+        u32 t0 = vmm_system_time();
+        while (!s->hwnd && vmm_system_time() - t0 < 3000) {
+            v->idle = 1;
+            v->idle_until = vmm_system_time() + 20;
+            let_others();
+        }
+    }
+    if (boxed && s->hwnd && !conf_busy) {
+        struct postarg *a = kmalloc(sizeof(*a));
+        if (!conf && (conf = kmalloc(8192)) != NULL) {
+            conf = (struct conflict *)(((u32)conf + 4095) & ~4095u);
+            make_user((u32)conf, sizeof(*conf));
+        }
+        if (!conf || !a) { kfree(a); r->eflags |= EFL_CF; return 1; }
+        memcpy(conf->name, (void *)r->esi, 8);
+        conf->owner = r->eax;
+        conf->contender = contender;
+        conf_winner = 0;
+        conf_busy = 1;
+        a->msg = SHELL_EV_CONFLICT;
+        a->wparam = 0;
+        a->data = (u32)conf;
+        a->vm = v;
+        a->gen = v->gen;
+        a->norec = 0;
+        vm_event(&sysvm, post_now, a);
+        /* this VM waits, the others run (as Suspend_VM, without the
+         * devices' messages: its programs are to notice nothing) */
+        v->susp_count++;
+        while (!conf_winner) let_others();
+        conf_busy = 0;
+        r->ebx = conf_winner;
+        return 1;
+    }
+    {
+        char text[256], *t = text;
+        t = add(t, "'"); t = add(t, vm_title(v));
+        t = add(t, "' is attempting to use the ");
+        for (i = 0; i < 8 && ((char *)r->esi)[i] > ' '; i++) *t++ = ((char *)r->esi)[i];
+        t = add(t, " device, which '"); t = add(t, vm_title(o));
+        t = add(t, "' is currently using. Do you want '"); t = add(t, vm_title(v));
+        t = add(t, "' to take control of the device?");
+        r->ebx = text_screen("Device Conflict", text, 1) ? contender : VMH(o);
+    }
+    return 1;
+}
+
+static u32 conflict_vms(int which)
+{
+    return which ? conf->contender : conf->owner;
+}
+
+/** @brief The answer from WINOA386: the VM chosen. */
+static void conflict_answer(u32 vm)
+{
+    struct vm *v = conf ? vm_of(conf->contender) : NULL;
+    trace("SHELL: %x gets the device\n", vm);
+    if (!conf_busy || conf_winner) return;
+    conf_winner = vm ? vm : conf->owner;
+    if (v && v->susp_count) v->susp_count--;
+    if (v) vm_wake(v);
+}
+
+/* a message for the System VM, shown when it can be (an event) */
+struct sysmsg { u32 flags, cb, ref; char title[40], text[1]; };
+static void sysmsg_now(struct vm *sys, void *arg)
+{
+    struct sysmsg *m = arg;
+    struct svcregs c;
+    int ask = (m->flags & 0x0F) >= 3, yes;
+    (void)sys;
+    yes = text_screen(m->title, m->text, ask);
+    if (m->cb) {
+        memset(&c, 0, sizeof(c));
+        c.eax = !ask ? 1 : yes ? 6 : 7;     /* IDOK; IDYES, IDNO */
+        c.edx = m->ref;
+        vmm_call_proc(m->cb, &c);
+    }
+    kfree(m);
+}
+
+/** @brief SHELL_Message for the System VM, SHELL_SYSMODAL_Message (now,
+ *         EAX the button). The caption: EDI's, "w16" without one. */
+static int system_message(struct svcregs *r, int modal)
+{
+    const char *text = r->ecx ? (const char *)r->ecx : "", *title = r->edi ? (const char *)r->edi : "w16";
+    struct sysmsg *m;
+    u32 n = 0, i;
+    if (modal) {
+        int ask = (r->eax & 0x0F) >= 3, yes = text_screen(title, text, ask);
+        r->eax = !ask ? 1 : yes ? 6 : 7;
+        return 1;
+    }
+    while (text[n]) n++;
+    m = kmalloc(sizeof(*m) + n);
+    if (!m) { r->eflags |= EFL_CF; return 1; }
+    m->flags = r->eax;
+    m->cb = r->esi;
+    m->ref = r->edx;
+    for (i = 0; i < sizeof(m->title) - 1 && title[i]; i++) m->title[i] = title[i];
+    m->title[i] = 0;
+    memcpy(m->text, text, n + 1);
+    vm_event(&sysvm, sysmsg_now, m);
+    r->eax = (u32)m;
+    return 1;
+}
+
 /* the SHELL device's services (device 0017h) for other VxDs */
 int shell_service(u32 svc, struct svcregs *r)
 {
@@ -467,13 +642,15 @@ int shell_service(u32 svc, struct svcregs *r)
         return 1;
     case 0x0003:
         /* SHELL_SYSMODAL_Message (EBX the VM, EAX the MB_ flags, ECX the
-         * text, EDI the caption -> EAX the button): UNVERIFIED and not
-         * shown: logged, answered IDOK (WDCTRL's warnings) */
-        trace("SHELL: system modal message \"%s\"\n", r->ecx ? (const char *)r->ecx : "");
-        r->eax = 1;
-        return 1;
+         * text, EDI the caption -> EAX the button): Windows 3.1 has a text
+         * screen for it (VCD's interrupt conflict, tests/scripts/vcd/
+         * conflict.txt). While Windows starts none can be shown: logged,
+         * answered IDOK (WDCTRL's warnings) */
+        return system_message(r, 1);
     case 0x0004:
-        return shell_message(r);
+        return r->ebx == VMH(&sysvm) ? system_message(r, 0) : shell_message(r);
+    case 0x0001:
+        return contention(r);
     case 0x0005: {                      /* SHELL_GetVMInfo: EBX the VM, EAX its flags */
         /* the DDK: the PIF's settings as SGVMI_ flags (names only; the
          * values not given). SGVMI_Windowed is 04h (Windows 3.1:
@@ -576,7 +753,7 @@ static void create(struct cregs *r)
     s->flags = (b[0] & 4) ? SHELL_WINDOWED : 0;
     if (s->flags & SHELL_WINDOWED) vdd_window(v, 1);
     s->flags2 = 0;
-    s->ended_posted = 0;
+    s->ended_posted = s->end_waits = 0;
     s->hwnd = 0;
     s->cb_sel = next_sel;
     s->cb_off = next_off;
@@ -668,6 +845,11 @@ static void put_banner(struct vm *v)
     vm_set_message(v, buf, n);
 }
 
+static int conf_busy;
+struct conflict;
+static void conflict_answer(u32 vm);
+static u32 conflict_vms(int which);
+
 static void destroy(struct vm *v)
 {
     struct shvm **pp, *s;
@@ -692,6 +874,7 @@ static void destroy(struct vm *v)
         switch_key = 0;
         switch_wnd = 0;
     }
+    if (conf_busy && (VMH(v) == conflict_vms(0) || VMH(v) == conflict_vms(1))) conflict_answer(conflict_vms(1));
     vxd_send(DESTROY_VM, v, 0, 0x0F20, 0);
     vdd_vm_destroy(v);
     for (pp = &shvms; (s = *pp) != NULL; pp = &s->next)
@@ -957,6 +1140,10 @@ void shell_api(struct cregs *r)
             s = old;
         }
         if (s) s->hwnd = SI(r);
+        if (s && s->end_waits) {
+            s->end_waits = 0;
+            post(s->vm, 0x418, 0);
+        }
         /* a windowed VM started as an icon (WinExec with SW_SHOWMINNOACTIVE)
          * gets no function 5: it runs now, without the focus (Windows 3.1,
          * VXT.386: Create_VM, VM_Resume, VM_Critical_Init, VM_Init with
@@ -968,7 +1155,19 @@ void shell_api(struct cregs *r)
         trace("SHELL: VM %d's window %x\n", s ? s->vm->id : 0, SI(r));
         return;
     }
+    case 0x0D: {                        /* event 41Dh: which device, who has it */
+        if (!conf_busy || !evs || r->edi < (u32)evs || r->edi >= (u32)(evs + NEVENTS)
+            || ((struct shev *)r->edi)->msg != SHELL_EV_CONFLICT) { r->eflags |= EFL_CF; return; }
+        r->esi = (u32)conf;                 /* the name, through the flat selector */
+        r->edx = conf->owner;
+        return;
+    }
     case 0x0C:                          /* an event record back */
+        if (conf_busy && r->edi >= (u32)evs && r->edi < (u32)(evs + NEVENTS)
+            && ((struct shev *)r->edi)->msg == SHELL_EV_CONFLICT) {
+            conflict_answer(r->ecx);
+            return;
+        }
         /* EAX 1 (after a switching key, Windows 3.1): the devices' focus
          * and the execution focus to the System VM, EAX 1 back. (After
          * Alt+Tab let go on a Windows window Microsoft's WINOA386 passes
@@ -1093,7 +1292,9 @@ void shell_vm_nuked(struct vm *v)
     vxd_send(VM_NOT_EXECUTEABLE, v, 2, 0, 0);
     if (s && !s->ended_posted) {
         s->ended_posted = 1;
-        post(v, 0x418, 0);
+        /* (a program that ends before WINOA386 has told of its window:
+         * the event would go to window 0; it waits for function 15h) */
+        if (s->hwnd) post(v, 0x418, 0); else s->end_waits = 1;
     }
 }
 
@@ -1135,6 +1336,7 @@ struct reboot_link *reboot_link_of(u32 ref)
 {
     struct reboot_link *l = (struct reboot_link *)ref;
     if (!l || l->magic != REBOOT_LINK_MAGIC) return 0;
+    rb_link = l;
     l->title = link_title;
     l->close = link_close;
     return l;
@@ -1171,6 +1373,7 @@ void shell_vm_ended(struct vm *v)
     }
     if (s && !s->ended_posted) {
         s->ended_posted = 1;
-        post(v, 0x418, 0);
+        /* (its window not known yet: shell_vm_nuked) */
+        if (s->hwnd) post(v, 0x418, 0); else s->end_waits = 1;
     }
 }

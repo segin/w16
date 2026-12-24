@@ -26,7 +26,8 @@ typedef signed int     s32;
 #define SEL_PMBP    0x3B    /* ring 3 code: PM breakpoints (HLT bytes) */
 #define SEL_BIOSDATA 0x40   /* ring 3 data: the BIOS data area (40:0), as Windows 3.1's */
 #define SEL_HSTK32  0x83    /* ring 3 data, big: a DOS VM's 32-bit client's host stack (dpmi.c) */
-#define GDT_ENTRIES 17          /* up to SEL_HSTK32 (index 16) */
+#define GDT_FIRST_FREE 17       /* past SEL_HSTK32 (index 16): VPICD's (gdt_alloc) */
+#define GDT_ENTRIES 512         /* a page */
 
 #define EFL_CF  0x0001
 #define EFL_ZF  0x0040
@@ -158,6 +159,7 @@ struct vm {
     u32 *own;               /* a DOS VM's private pages (physical, one per page of vm.c's private range): freed with it, whatever a device mapped there since */
     u8 assigned[36];        /* memsvc.c: V86 pages assigned to a device in this VM only (_Assign_Device_V86_Pages) */
     u8 pageable[32];        /* memsvc.c: _SetResetV86Pageable's pages */
+    u32 more_ms;            /* Adjust_Execution_Time's, less than a tick so far */
     u32 kstack_top;         /* its ring-0 stack (the System VM: kstack) */
     u32 kjb[6];             /* its ring-0 context while another VM runs */
     int started;            /* has run (kjb holds its context) */
@@ -443,6 +445,9 @@ void shell_vm_crashed(struct vm *v);
 void shell_vm_nuked(struct vm *v);
 void shell_vm_closing(struct vm *v);
 struct reboot_link *reboot_link_of(u32 ref);
+u32 gdt_alloc(u32 base, u32 limit, u32 access);
+void gdt_free(u32 sel);
+extern int (*vmm_com_in_use)(u32 base);    /* VCD's: a COM port has a user */
 void vm_crashed(struct cregs *r);
 void vm_close(struct vm *v);
 int vxd_v86_int_hooks(struct cregs *r, int vec);

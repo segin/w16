@@ -30,6 +30,17 @@
  * Physical masking follows the VM's mask (auto-masking, the default)
  * unless the IRQ's device used VPICD_Physically_Mask/Unmask.
  *
+ * Sharing. Devices that all say VPICD_Opt_Can_Share may virtualise one IRQ
+ * together (at most 32, the DDK): a hardware interrupt goes to the newest
+ * first and on to the next while the carry comes back; each has requests
+ * of its own, the VM sees their union, and its EOI goes to those whose
+ * request it was.
+ *
+ * Bimodal interrupt handlers (the PM API's functions 1 and 2, the DDK's
+ * VPICD_Install_Handler and VPICD_Remove_Handler): a protected-mode
+ * program's interrupt handler that VPICD calls in ring 0, whichever VM
+ * runs (Windows' serial driver: COMM.DRV). Below, "bimodal".
+ *
  * Sources: the Windows 3.1 DDK's Virtual Device Adaptation Guide (.tools/
  * docs/vdag31: the VPICD services, VPICD_IRQ_Descriptor, the VID_*
  * procedures, Set_Global_Time_Out); the 8259A data sheet (ICWs, OCWs,
@@ -69,6 +80,11 @@ void __cdecl vmm_simulate_io(struct vregs *r);
 void __cdecl vmm_set_global_time_out(struct vregs *r);
 void __cdecl vmm_cancel_time_out(struct vregs *r);
 vu32 __cdecl vmm_alloc_cb_area(vu32 size, vu32 flags);
+void __cdecl vmm_map_flat(struct vregs *r);
+void __cdecl vmm_schedule_vm_event(struct vregs *r);
+vu32 __cdecl vmm_heap_alloc(vu32 size, vu32 flags);
+vu32 __cdecl vmm_heap_free(vu32 p, vu32 flags);
+vu32 __cdecl vmm_selector_map_flat(vu32 vm, vu32 sel, vu32 flags);
 static vu32 next_vm(vu32 vm);
 extern vu8 vpicd_io_table[];
 extern char vpicd_tmo[];                /* ENTRY: the IRET time-out */
@@ -85,10 +101,13 @@ struct virq {
     struct vid d;
     vu32 irq;
     int phys_mode;          /* 0 auto-masking, 1 physically masked, 2 unmasked */
+    struct virq *next;      /* another device's, the IRQ shared */
+    vu32 slot;              /* its bit in the VMs' requests for the IRQ (0-31) */
 };
 #define VIRQ_MAGIC 0x51524956u      /* "VIRQ" */
 static struct virq virqs[NIRQ];
-static struct virq *owner[NIRQ];
+static struct virq *owner[NIRQ];        /* the newest device's first */
+#define OPT_SHARE 2                     /* VID_Options: VPICD_Opt_Can_Share */
 /* VPICD_Call_When_Hw_Int: the newest callback first; each chains to the
  * one the service handed it in ESI (the DDK: JMP [Next_Callback], EBX
  * kept), the oldest to vpicd_hw_end. Windows 3.1 (VXP.386, tests/vxd/
@@ -116,6 +135,7 @@ static int imr_valid;
 struct vpic {
     vu32 imr, isr;                      /* bit per IRQ, the slave's in 8-15 */
     vu32 req;                           /* the devices' requests for this VM */
+    vu32 reqs[NIRQ];                    /* whose: a bit for each device sharing the IRQ */
     vu32 def_req;                       /* VPICD's own (nobody's IRQs; the System VM's) */
     vu32 base[2];                       /* ICW2: the vector bases */
     int icw_step[2], icw4[2], single[2], aeoi[2];
@@ -179,20 +199,46 @@ static int phys_request(vu32 irq)
 }
 
 /* the 8259s' masks from the state: an IRQ is masked while physically in
- * service, when its device masked it, or (auto-masking) when the System
- * VM has (UNVERIFIED: which VM's mask Windows 3.1 follows); the cascade
- * (IRQ 2) is left open */
+ * service, when its device masked it, or (auto-masking) when every VM has
+ * (the DDK, VPICD_Set_Auto_Masking; for an IRQ nobody has virtualised the
+ * System VM's mask counts); the cascade (IRQ 2) is left open */
+static vu32 imr_all = 0xFFFF;           /* the IRQs every VM masks */
+
+/** @brief imr_all from the VMs' masks, but VM gone's (a VM being destroyed). */
+static void imr_changed(vu32 gone)
+{
+    vu32 vm = sys_vm, m = 0xFFFF;
+    do {
+        if (vm != gone) m &= VP(vm)->imr;
+        vm = next_vm(vm);
+    } while (vm && vm != sys_vm);
+    imr_all = m;
+}
+
+/** @brief How the devices that share an IRQ want it: 2 one of them
+ *         unmasked it, 1 one masked it, 0 none said. */
+static int phys_mode(struct virq *v)
+{
+    int m = 0;
+    for (; v; v = v->next) {
+        if (v->phys_mode == 2) return 2;
+        if (v->phys_mode) m = 1;
+    }
+    return m;
+}
+
 static void phys_update(void)
 {
     vu32 m = 0, irq;
     struct vpic *vp = VP(sys_vm);
     for (irq = 0; irq < NIRQ; irq++) {
         struct virq *v = owner[irq];
-        int on;
+        int on, mode;
         if (irq == 2) continue;
+        mode = phys_mode(v);
         if (phys_isr & (1u << irq)) on = 1;
-        else if (v && v->phys_mode == 1) on = 1;
-        else if (v && v->phys_mode == 2) on = 0;
+        else if (mode) on = mode == 1;
+        else if (v && vm_ready) on = (imr_all >> irq) & 1;
         else if (!v && local_owner[irq]) on = (VP(local_owner[irq])->imr >> irq) & 1;
         else on = ((vm_ready ? vp->imr : dos_masks) >> irq) & 1;
         if (on) m |= 1u << irq;
@@ -244,27 +290,119 @@ static vu32 irq_status(struct vpic *vp, vu32 irq, struct virq *caller)
     if (vp->imr & (1u << irq)) s |= ST_VIRT_MASK;
     if (requested(vp, irq)) s |= ST_VIRT_REQ;
     if (phys_request(irq)) s |= ST_PHYS_REQ;
-    if (caller && ((vp->req >> irq) & 1)) s |= ST_VIRT_DEV_REQ;
+    if (caller && ((vp->reqs[irq] >> caller->slot) & 1)) s |= ST_VIRT_DEV_REQ;
     return s;
 }
 
 static struct virq *handle(vu32 h)
 {
     struct virq *v = (struct virq *)h;
-    if (v < virqs || v >= virqs + NIRQ || v->magic != VIRQ_MAGIC) return NULL;
+    vu32 i;
+    if (v >= virqs && v < virqs + NIRQ) return v->magic == VIRQ_MAGIC ? v : NULL;
+    for (i = 0; i < NIRQ; i++)              /* (a sharer's: from the heap) */
+        for (v = owner[i]; v; v = v->next)
+            if ((vu32)v == h) return v;
+    return NULL;
+}
+
+/** @brief VM vm's request of device v for its IRQ set or cleared. */
+static void request(struct virq *v, vu32 vm, int on)
+{
+    struct vpic *vp = VP(vm);
+    if (on) vp->reqs[v->irq] |= 1u << v->slot;
+    else vp->reqs[v->irq] &= ~(1u << v->slot);
+    if (vp->reqs[v->irq]) vp->req |= 1u << v->irq;
+    else vp->req &= ~(1u << v->irq);
+}
+
+/** @brief An IRQ taken for a device (VPICD_Virtualize_IRQ): NULL when
+ *         another has it and one of them does not share. */
+static struct virq *take(struct vid *d)
+{
+    vu32 irq = d->irq, used = 0;
+    struct virq *v;
+    if (irq >= NIRQ || irq == 2 || !d->hw_int_proc) return NULL;
+    for (v = owner[irq]; v; v = v->next) {
+        if (!(d->options & v->d.options & OPT_SHARE)) return NULL;
+        used |= 1u << v->slot;
+    }
+    if (used == 0xFFFFFFFFu) return NULL;
+    v = &virqs[irq];
+    if (v->magic == VIRQ_MAGIC && (v = (struct virq *)vmm_heap_alloc(sizeof(*v), 1)) == NULL) return NULL;
+    v->magic = VIRQ_MAGIC;
+    v->d = *d;
+    v->irq = irq;
+    v->phys_mode = 0;
+    for (v->slot = 0; (used >> v->slot) & 1; v->slot++) ;
+    if (!owner[irq]) {
+        /* a request of VPICD's own becomes the device's */
+        struct vpic *vp = VP(sys_vm);
+        if ((vp->def_req >> irq) & 1) request(v, sys_vm, 1);
+        vp->def_req &= ~(1u << irq);
+        /* (the device never saw this one come: it will not end it
+         * with VPICD_Phys_EOI, and the IRQ stayed masked) */
+        phys_isr &= ~(1u << irq);
+    }
+    v->next = owner[irq];
+    owner[irq] = v;
+    phys_update();
     return v;
 }
 
-static void call_vid(vu32 proc, struct virq *v, vu32 vm, vu32 ecx, vu32 flags)
+/** @brief The device's part in its IRQ ended (VPICD_Force_Default_
+ *         Behavior): the last one's requests become VPICD's own. */
+static void give_back(struct virq *v)
+{
+    vu32 vm = sys_vm, irq = v->irq;
+    struct virq **pp;
+    int last = owner[irq] == v && !v->next;
+    do {
+        if (last && ((VP(vm)->reqs[irq] >> v->slot) & 1)) VP(vm)->def_req |= 1u << irq;
+        request(v, vm, 0);
+        vm = next_vm(vm);
+    } while (vm && vm != sys_vm);
+    for (pp = &owner[irq]; *pp && *pp != v; pp = &(*pp)->next)
+        ;
+    if (*pp) *pp = v->next;
+    /* (what the device said of the physical mask stays with an IRQ that
+     * others share: Windows 3.1, bis.txt: open after the handler that
+     * unmasked it was gone) */
+    if (owner[irq] && v->phys_mode && !owner[irq]->phys_mode) owner[irq]->phys_mode = v->phys_mode;
+    v->magic = 0;
+    if (v < virqs || v >= virqs + NIRQ) vmm_heap_free((vu32)v, 0);
+    phys_update();
+}
+
+/** @brief A device's procedure called: EAX its handle, EBX the VM.
+ *  @return the flags it came back with */
+static vu32 call_vid(vu32 proc, struct virq *v, vu32 vm, vu32 ecx, vu32 flags)
 {
     struct vregs r;
-    if (!proc) return;
+    if (!proc) return 0;
     vregs_clear(&r);
     r.eax = (vu32)v;
     r.ebx = vm;
     r.ecx = ecx;
     r.eflags = flags;
     vxd_call_proc(proc, &r);
+    return r.eflags;
+}
+
+/** @brief Has any device that shares the IRQ a VID_IRET_Proc? */
+static struct virq *iret_wanted(struct virq *v)
+{
+    while (v && !v->d.iret_proc) v = v->next;
+    return v;
+}
+
+/** @brief The IRQ's VID_IRET_Procs called (flags: carry for a time-out). */
+static void call_irets(vu32 irq, vu32 vm, vu32 flags)
+{
+    struct virq *v, *n;
+    for (v = owner[irq]; v; v = n) {
+        n = v->next;
+        call_vid(v->d.iret_proc, v, vm, 0, flags);
+    }
 }
 
 /* ---- simulating interrupts into the VM ---- */
@@ -297,8 +435,8 @@ static void deliver_pending(void)
      * priority walk was a third of a trapped IN's time, 12.14) */
     if (!((vp->req | vp->def_req) & ~vp->imr & 0xFFFF)) return;
     while ((irq = next_irq(vp)) >= 0) {
-        struct virq *v = owner[irq];
-        int want_iret = v && v->d.iret_proc;
+        struct virq *v = owner[irq], *w = iret_wanted(v);
+        int want_iret = w != NULL;
         if (!vpicd_link.can_deliver()) return;          /* interrupts off */
         /* another request waits behind this one: the handler's IRET is
          * where it can go (a handler ends the interrupt with interrupts
@@ -331,16 +469,17 @@ static void deliver_pending(void)
                 vpicd_link.log(t);
             }
         }
-        if (v) call_vid(v->d.virt_int_proc, v, vm, 0, 0);
+        for (; v; v = v->next)
+            if (v->d.virt_int_proc && ((vp->reqs[irq] >> v->slot) & 1)) call_vid(v->d.virt_int_proc, v, vm, 0, 0);
         if (want_iret && vp->n_irets < NIRET) {
             struct vregs r;
             int n = vp->n_irets;
             vp->irets[n].irq = irq;
             vp->irets[n].timed_out = 0;
             vp->irets[n].tmo = 0;
-            if (v && v->d.iret_proc && v->d.iret_time_out) {
+            if (w && w->d.iret_time_out) {
                 vregs_clear(&r);
-                r.eax = v->d.iret_time_out;
+                r.eax = w->d.iret_time_out;
                 r.edx = (vu32)&vp->irets[n];
                 r.esi = (vu32)vpicd_tmo;
                 vmm_set_global_time_out(&r);
@@ -387,8 +526,7 @@ static void iret_done(void)
         r.esi = vp->irets[vp->n_irets].tmo;
         vmm_cancel_time_out(&r);
     }
-    if (!timed_out && owner[irq])
-        call_vid(owner[irq]->d.iret_proc, owner[irq], vm, 0, 0);     /* carry clear */
+    if (!timed_out) call_irets(irq, vm, 0);     /* carry clear */
 }
 
 /* the IRET time-out (VMM global time-out: EDX our entry, in whichever
@@ -409,7 +547,7 @@ void __cdecl vpicd_time_out(struct vregs *r)
             vu32 irq = vp->irets[i].irq;
             vp->irets[i].timed_out = 1;
             vp->irets[i].tmo = 0;
-            if (owner[irq]) call_vid(owner[irq]->d.iret_proc, owner[irq], vm, 0, VF_CF);
+            call_irets(irq, vm, VF_CF);
             return;
         }
 }
@@ -428,7 +566,13 @@ static void virt_eoi(vu32 vm, vu32 irq)
      * all the same, and VMD and VSBD ended the physical interrupt) */
     if (!was) return;
     if (v) {
-        if (v->d.eoi_proc) call_vid(v->d.eoi_proc, v, vm, 0, 0);
+        /* (shared: to those whose request it was) */
+        vu32 mine = v->next ? vp->reqs[irq] : 0xFFFFFFFFu;
+        struct virq *n;
+        for (; v; v = n) {
+            n = v->next;
+            if ((mine >> v->slot) & 1) call_vid(v->d.eoi_proc, v, vm, 0, 0);
+        }
         return;
     }
     /* VPICD's own: the request done, the IRQ open again */
@@ -486,8 +630,18 @@ static void hw_int(vu32 irq)
         r.eax = irq; r.ebx = CUR();
         vxd_call_proc(hw_head, &r);
     }
-    if (v) call_vid(v->d.hw_int_proc, v, CUR(), 0, 0);
-    else {                                  /* to the System VM, or its default owner */
+    if (v) {
+        /* the newest device first; the carry back: not its interrupt, the
+         * next one's (the DDK, for a shared IRQ). Nobody's: ended here */
+        struct virq *n;
+        vu32 fl = 0;
+        for (; v; v = n) {
+            n = v->next;
+            fl = call_vid(v->d.hw_int_proc, v, CUR(), 0, 0);
+            if (!(fl & VF_CF) || !(v->d.options & OPT_SHARE)) break;
+        }
+        if (!v) { phys_isr &= ~(1u << irq); phys_update(); }
+    } else {                                  /* to the System VM, or its default owner */
         vu32 to = def_owner[irq] ? def_owner[irq] : local_owner[irq] ? local_owner[irq] : sys_vm;
         VP(to)->def_req |= 1u << irq;
         if (CUR() != to) vpicd_link.wake(to);
@@ -586,6 +740,7 @@ static void pic_data(vu32 vm, int c, vu32 v)
     }
     old = vp->imr;                          /* OCW1 */
     vp->imr = (vp->imr & ~(0xFFu << shift)) | ((v & 0xFF) << shift);
+    if (vp->imr != old) imr_changed(0);
     {   /* a local IRQ unmasked: this VM's (above) */
         int mine = 0;
         for (irq = shift; irq < shift + 8; irq++) {
@@ -595,11 +750,16 @@ static void pic_data(vu32 vm, int c, vu32 v)
                 local_owner[irq] = vm;
             if (local_owner[irq] == vm && ((old ^ vp->imr) & b)) mine = 1;
         }
-        if (vm == sys_vm || mine) phys_update();
+        if (vm == sys_vm || mine || vp->imr != old) phys_update();
     }
     for (irq = shift; irq < shift + 8; irq++)
-        if (((old ^ vp->imr) >> irq) & 1 && owner[irq])
-            call_vid(owner[irq]->d.mask_change_proc, owner[irq], vm, (vp->imr >> irq) & 1, 0);
+        if (((old ^ vp->imr) >> irq) & 1) {
+            struct virq *w, *n;
+            for (w = owner[irq]; w; w = n) {
+                n = w->next;
+                call_vid(w->d.mask_change_proc, w, vm, (vp->imr >> irq) & 1, 0);
+            }
+        }
 }
 
 static vu32 pic_read(vu32 vm, int c, int data)
@@ -645,37 +805,19 @@ void __cdecl vpicd_service(struct vregs *r)
         r->ebx = 1;                         /* observed; UNVERIFIED meaning (flags) */
         r->ecx = NIRQ - 1;                  /* the highest IRQ */
         return;
-    case 0x01: {                            /* VPICD_Virtualize_IRQ: EDI the descriptor */
-        struct vid *d = (struct vid *)r->edi;
-        irq = d->irq;
-        if (irq >= NIRQ || irq == 2 || owner[irq] || !d->hw_int_proc) { r->eflags |= VF_CF; return; }
-        v = &virqs[irq];
-        v->magic = VIRQ_MAGIC;
-        v->d = *d;
-        v->irq = irq;
-        v->phys_mode = 0;
-        {   /* a request of VPICD's own becomes the device's */
-            struct vpic *vp = VP(sys_vm);
-            if ((vp->def_req >> irq) & 1) vp->req |= 1u << irq;
-            vp->def_req &= ~(1u << irq);
-            /* (the device never saw this one come: it will not end it
-             * with VPICD_Phys_EOI, and the IRQ stayed masked) */
-            phys_isr &= ~(1u << irq);
-        }
-        owner[irq] = v;
-        phys_update();
+    case 0x01:                              /* VPICD_Virtualize_IRQ: EDI the descriptor */
+        if ((v = take((struct vid *)r->edi)) == NULL) { r->eflags |= VF_CF; return; }
         r->eax = (vu32)v;
         return;
-    }
     case 0x02:                              /* VPICD_Set_Int_Request: EAX handle, EBX VM */
         if ((v = handle(r->eax)) == NULL || !r->ebx) return;
-        VP(r->ebx)->req |= 1u << v->irq;
+        request(v, r->ebx, 1);
         if (r->ebx == CUR()) deliver_pending();     /* now, if the VM can take it */
         else vpicd_link.wake(r->ebx);
         return;
     case 0x03:                              /* VPICD_Clear_Int_Request: EAX handle, EBX VM */
         if ((v = handle(r->eax)) == NULL || !r->ebx) return;
-        VP(r->ebx)->req &= ~(1u << v->irq);
+        request(v, r->ebx, 0);
         return;
     case 0x04:                              /* VPICD_Phys_EOI: EAX handle */
         if ((v = handle(r->eax)) == NULL) return;
@@ -738,19 +880,7 @@ void __cdecl vpicd_service(struct vregs *r)
         return;
     case 0x11:                              /* VPICD_Force_Default_Behavior: EAX handle */
         /* the IRQ is VPICD's own again; the handle is no longer valid */
-        if ((v = handle(r->eax)) == NULL) return;
-        {
-            vu32 vm = sys_vm;
-            do {
-                struct vpic *vp = VP(vm);
-                if ((vp->req >> v->irq) & 1) vp->def_req |= 1u << v->irq;
-                vp->req &= ~(1u << v->irq);
-                vm = next_vm(vm);
-            } while (vm && vm != sys_vm);
-        }
-        owner[v->irq] = NULL;
-        v->magic = 0;
-        phys_update();
+        if ((v = handle(r->eax)) != NULL) give_back(v);
         return;
     case 0x12:                              /* VPICD_Auto_Mask_At_Inst_Swap */
     case 0x13:                              /* VPICD_Begin_Inst_Page_Swap */
@@ -761,6 +891,7 @@ void __cdecl vpicd_service(struct vregs *r)
 }
 
 /* ---- the control procedure ---- */
+static void bimodal_gone(vu32 vm);
 
 /* the next VM's handle (VMM Get_Next_VM_Handle) */
 void __cdecl vmm_get_next_vm(struct vregs *r);
@@ -800,6 +931,7 @@ void __cdecl vpicd_control(struct vregs *r)
          * (status 4): the VM's masks come later (UNVERIFIED: when) */
         VP(sys_vm)->imr = dos_masks;
         vm_ready = 1;
+        imr_changed(0);
         phys_update();
         break;
     case CREATE_VM:
@@ -808,6 +940,8 @@ void __cdecl vpicd_control(struct vregs *r)
         VP(r->ebx)->base[0] = vpicd_link.rm_base1;
         VP(r->ebx)->base[1] = vpicd_link.rm_base2;
         VP(r->ebx)->imr = dos_masks;
+        imr_changed(0);
+        phys_update();
         break;
     case DESTROY_VM: {
         /* the VM's IRET time-outs go (its control block is used again by
@@ -843,6 +977,9 @@ void __cdecl vpicd_control(struct vregs *r)
                 phys_update();
             }
         }
+        bimodal_gone(r->ebx);
+        imr_changed(r->ebx);
+        phys_update();
         break;
     }
     case SYS_CRITICAL_EXIT:
@@ -855,14 +992,252 @@ void __cdecl vpicd_control(struct vregs *r)
     }
 }
 
+/* ---- bimodal interrupt handlers (the DDK: Bimodal_Int_Struc,
+ * VPICD_Install_Handler, VPICD_Remove_Handler). A program hands over a
+ * structure in its data segment: an IRQ, its handler's offset, its code
+ * and data selectors and any others the handler uses. VPICD makes ring-0
+ * twins of the selectors and calls the handler there at every interrupt,
+ * in whichever VM; what the handler needs of VPICD (the EOI, the masks) it
+ * calls through the structure's supervisor-mode API address.
+ *
+ * Windows 3.1's, observed (COMT's command j, tests/apps/comts.asm,
+ * tests/scripts/vcd/bis.txt; ARCHITECTURE.md 12.8): the API's AX is 1 to
+ * install, 2 to remove; the IRQ is virtualised with VPICD_Opt_Can_Share
+ * and a hardware interrupt procedure only; the handler's own fields: at
+ * 08h a handle, 0Ch the structure's supervisor-mode address, 28h the API,
+ * 30h and 32h the selectors (0 again once removed). The handler is called
+ * far with a 16-bit return address, EAX that handle, EBX the current VM,
+ * ECX its offset, ESI the structure's flat address, ES:DI the structure,
+ * DS flat, BIS_Mode 4 and BIS_VM_ID the current VM's; the carry back: not
+ * its interrupt. The API: AX 0 the EOI, 1 the IRQ masked, 2 unmasked, 3
+ * the carry when it is masked, 4 when it is requested, 5 when it is in
+ * service, 6 the user-mode procedure CX:DX called once VM BX can run it
+ * (asked for twice before it ran: called once; DS the program's, ES:DI
+ * the structure), every register kept. ---- */
+#pragma pack(1)
+struct bis {                            /* the DDK's Bimodal_Int_Struc */
+    vu16 irq, vm_id;                    /* 00 */
+    vu32 next, res[4], flags;           /* 04 */
+    vu16 mode, entry, control, pad;     /* 1C */
+    vu32 user_api, super_api;           /* 24 */
+    vu16 user_cs, user_ds, super_cs, super_ds, count;   /* 2C */
+    struct { vu16 user, pad, super; } sel[1];           /* 36 the EBIS_Sel_Strucs */
+};
+/* the registers the handler gets (vpicdddb.asm's bih_call) */
+struct bih_call {
+    vu32 eax, ebx, ecx, esi, edi, es;
+    vu32 target;                        /* the handler, selector:offset */
+    vu32 eflags;                        /* as it came back */
+};
+/* ... and those it calls the API with (bih_api32) */
+struct sapi { vu32 es, ds, edi, esi, ebp, esp0, ebx, edx, ecx, eax, eflags; };
+#pragma pack()
+struct bimodal {
+    struct bimodal *next;
+    struct virq *v;
+    struct bis *b;                      /* flat */
+    vu32 vm;                            /* whose */
+    vu32 off;                           /* the structure's offset in the data segments */
+    vu32 cb_proc;                       /* function 6's call that waits (0: none) */
+};
+static struct bimodal *bims;
+extern char vpicd_bih[], vpicd_bih_event[], bih_seg16[];
+#pragma aux vpicd_bih "*"
+#pragma aux vpicd_bih_event "*"
+#pragma aux bih_seg16 "*"
+extern vu32 bih_seg16_size;
+void __cdecl bih_call(struct bih_call *c);
+void __cdecl bih_init(vu32 sel16);
+static vu32 sel_api;                    /* the 16-bit code segment of the way in and out */
+
+#define DESC_CODE16 0x9A                /* present, DPL 0, code, readable */
+#define DESC_DATA   0xF2                /* present, DPL 3, data, writable */
+
+/** @brief A ring-0 twin of a client's selector (0 for 0), good whichever
+ *         VM runs (a program's fixed segments lie below 1 MB). */
+static vu16 twin(vu32 vm, vu32 sel, vu32 access)
+{
+    vu32 base;
+    if (!(sel & ~3u)) return 0;
+    base = vmm_selector_map_flat(vm, sel, 0);
+    if (base == 0xFFFFFFFFu) return 0;
+    return (vu16)(vpicd_link.gdt_alloc(ANY_VM(vm, base), 0xFFFF, access) | ((access >> 5) & 3));
+}
+
+static void bimodal_remove(struct bimodal *m)
+{
+    struct bimodal **pp;
+    vu32 i;
+    for (pp = &bims; *pp && *pp != m; pp = &(*pp)->next)
+        ;
+    if (*pp) *pp = m->next;
+    for (i = 0; i < m->b->count; i++) {
+        vpicd_link.gdt_free(m->b->sel[i].super);
+        m->b->sel[i].super = 0;
+    }
+    vpicd_link.gdt_free(m->b->super_cs);
+    vpicd_link.gdt_free(m->b->super_ds);
+    m->b->super_cs = m->b->super_ds = 0;
+    if (m->v) give_back(m->v);
+    if (m->cb_proc) m->b = NULL;            /* (its event frees it) */
+    else vmm_heap_free((vu32)m, 0);
+}
+
+/** @brief A VM that ends takes its handlers with it. */
+static void bimodal_gone(vu32 vm)
+{
+    struct bimodal *m, *n;
+    for (m = bims; m; m = n) {
+        n = m->next;
+        if (m->vm == vm) bimodal_remove(m);
+    }
+}
+
+/** @brief VPICD_Install_Handler: the structure at b, off its offset. */
+static int bimodal_install(vu32 vm, struct bis *b, vu32 off)
+{
+    struct bimodal *m = (struct bimodal *)vmm_heap_alloc(sizeof(*m), 1);
+    struct vid d;
+    vu32 i;
+    if (!m) return 0;
+    if (!sel_api) {
+        sel_api = vpicd_link.gdt_alloc((vu32)bih_seg16, bih_seg16_size - 1, DESC_CODE16);
+        if (!sel_api) { vmm_heap_free((vu32)m, 0); return 0; }
+        bih_init(sel_api);
+    }
+    m->b = b;
+    m->vm = vm;
+    m->off = off;
+    b->super_cs = twin(vm, b->user_cs, DESC_CODE16);
+    b->super_ds = twin(vm, b->user_ds, DESC_DATA);
+    for (i = 0; i < b->count; i++) b->sel[i].super = twin(vm, b->sel[i].user, DESC_DATA);
+    b->super_api = sel_api << 16;
+    b->res[1] = ((vu32)b->super_ds << 16) | (off & 0xFFFF);
+    m->next = bims;
+    bims = m;
+    d.irq = b->irq;
+    d.options = OPT_SHARE;
+    d.hw_int_proc = (vu32)vpicd_bih;
+    d.virt_int_proc = d.eoi_proc = d.mask_change_proc = d.iret_proc = 0;
+    d.iret_time_out = 500;
+    m->v = b->super_cs && b->super_ds ? take(&d) : NULL;
+    if (!m->v) { bimodal_remove(m); return 0; }
+    b->res[0] = (vu32)m->v;
+    return 1;
+}
+
+/** @brief VID_Hw_Int_Proc of a bimodal handler: the handler called. */
+void __cdecl vpicd_bih_hw(struct vregs *r)
+{
+    struct bimodal *m;
+    struct bih_call c;
+    vu16 mode;
+    for (m = bims; m && (vu32)m->v != r->eax; m = m->next)
+        ;
+    if (!m) { r->eflags |= VF_CF; return; }
+    m->b->vm_id = (vu16)CB_VMID(r->ebx);
+    mode = m->b->mode;
+    m->b->mode = 4;
+    c.eax = r->eax;
+    c.ebx = r->ebx;
+    c.ecx = m->b->entry;
+    c.esi = (vu32)m->b;
+    c.edi = m->off;
+    c.es = m->b->super_ds;
+    c.target = ((vu32)m->b->super_cs << 16) | m->b->entry;
+    bih_call(&c);
+    m->b->mode = mode;
+    r->eflags = (r->eflags & ~VF_CF) | (c.eflags & VF_CF);
+}
+
+/** @brief The event for function 6: the user-mode procedure called in its
+ *         VM, as an interrupt's handler would be. */
+void __cdecl vpicd_bih_callback(struct vregs *r)
+{
+    struct bimodal *m = (struct bimodal *)r->edx;
+    vu32 proc = m->cb_proc;
+    m->cb_proc = 0;
+    if (!m->b) { vmm_heap_free((vu32)m, 0); return; }
+    vpicd_link.user_call(proc >> 16, proc & 0xFFFF, m->b->user_ds, m->b->user_ds, m->off);
+}
+
+/** @brief The supervisor-mode API (above), ES:DI the structure. */
+void __cdecl vpicd_super_api(struct sapi *f)
+{
+    struct bimodal *m;
+    struct vregs s;
+    vu32 vm;
+    for (m = bims; m && (m->b->super_ds != (f->es & 0xFFFF) || (m->off & 0xFFFF) != (f->edi & 0xFFFF)); m = m->next)
+        ;
+    if (!m) { f->eflags |= VF_CF; return; }
+    switch (f->eax & 0xFFFF) {
+    case 0:
+        phys_isr &= ~(1u << m->v->irq);
+        phys_update();
+        return;
+    case 1:
+    case 2:
+        m->v->phys_mode = (f->eax & 0xFFFF) == 1 ? 1 : 2;
+        phys_update();
+        return;
+    case 3:
+        /* (in service it is masked here, for VPICD's own reasons) */
+        f->eflags &= ~VF_CF;
+        if (phys_mode(owner[m->v->irq]) == 1
+            || (!phys_mode(owner[m->v->irq]) && ((imr_all >> m->v->irq) & 1))) f->eflags |= VF_CF;
+        return;
+    case 4:
+        f->eflags &= ~VF_CF;
+        if (phys_request(m->v->irq)) f->eflags |= VF_CF;
+        return;
+    case 5:
+        f->eflags &= ~VF_CF;
+        if ((phys_isr >> m->v->irq) & 1) f->eflags |= VF_CF;
+        return;
+    case 6:
+        for (vm = sys_vm; CB_VMID(vm) != (f->ebx & 0xFFFF); ) {
+            vm = next_vm(vm);
+            if (!vm || vm == sys_vm) { f->eflags |= VF_CF; return; }
+        }
+        f->eflags &= ~VF_CF;
+        if (m->cb_proc) return;             /* it waits already */
+        m->cb_proc = (f->ecx << 16) | (f->edx & 0xFFFF);
+        vregs_clear(&s);
+        s.ebx = vm;
+        s.edx = (vu32)m;
+        s.esi = (vu32)vpicd_bih_event;
+        vmm_schedule_vm_event(&s);
+        return;
+    }
+    f->eflags |= VF_CF;
+}
+
 /* the PM (and V86) API: function 0, the version (VX3 under Windows 3.1:
- * AX=030Ah) */
+ * AX=030Ah); in protected mode 1 and 2, a bimodal handler installed and
+ * removed: ES:DI its structure */
 void __cdecl vpicd_api(struct vregs *r)
 {
     struct client_regs *c = (struct client_regs *)r->ebp;
-    if ((c->eax & 0xFFFF) == 0) {
+    struct vregs s;
+    struct bimodal *m;
+    vu32 fn = c->eax & 0xFFFF;
+    c->eflags &= ~VF_CF;
+    if (fn == 0) {
         c->eax = (c->eax & 0xFFFF0000u) | 0x030A;
-        c->eflags &= ~VF_CF;
-    } else
-        c->eflags |= VF_CF;
+        return;
+    }
+    if ((fn == 1 || fn == 2) && !(c->eflags & 0x20000) && vpicd_link.gdt_alloc) {
+        vregs_clear(&s);
+        s.eax = 0x3800;                     /* Client_ES, Client_EDI */
+        s.ebp = r->ebp;
+        vmm_map_flat(&s);
+        if (s.eax != 0xFFFFFFFFu) s.eax = ANY_VM(r->ebx, s.eax);
+        for (m = bims; m && (vu32)m->b != s.eax; m = m->next)
+            ;
+        if (s.eax != 0xFFFFFFFFu) {
+            if (fn == 1 && !m && bimodal_install(r->ebx, (struct bis *)s.eax, c->edi & 0xFFFF)) return;
+            if (fn == 2 && m) { bimodal_remove(m); return; }
+        }
+    }
+    c->eflags |= VF_CF;
 }

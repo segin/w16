@@ -1,0 +1,19 @@
+; a port virtualised by another device (service 3): its twenty procedures
+[ini]
+386Enh:COM1Buffer=0
+386Enh:COM2Buffer=0
+386Enh:COM3Buffer=0
+386Enh:COM4Buffer=0
+386Enh:COM1AutoAssign=0
+vxu:hooks=1
+vxu:vport=1
+[win]
+xC:\A.PIF xC:\B.PIF g8 g9 z500 q
+[a]
+b1 w3=83 w0=0C w1=00 w3=03 w4=0B r2 r5 r6 k4 w1=01 z100 oV1; z1500 c i4 w1=00 K s1 g2 r3 r5 r5 s7 s8 q
+[b]
+b1 g1 w3=03 r5 r5 r0 W0=4142 s2 g7 s9 q
+[peer]
+wait V1; 60
+bytes 3 5
+sleep 5

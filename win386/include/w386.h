@@ -172,6 +172,9 @@ struct w386_info {
        Workgroups 3.11, whose SYSTEM.INI loads ifsmgr.386): what the
        real-mode initialisations get in AX and Get_VMM_Version answers */
     w_u32 win_ver;
+    /* where the chain of DOS's system file tables ends (the last one's
+       next pointer; linear, 0 unknown): instance data */
+    w_u32 sft_end_lin;
 };
 #pragma pack()
 

@@ -4,9 +4,9 @@
  * Windows 3.1 hands out a PM entry for exactly the devices whose DDB
  * declares a PM API procedure (observed with VX1, ARCHITECTURE.md 12.2):
  * VPICD, VTD, Reboot, VDD, VMD, VKD, VCD, SHELL, PageFile and VTDAPI. w16
- * gives the same set. Each entry is a HLT in the host's ring-3 breakpoint
- * segment, called far by the client; the device's handler gets the
- * client's registers.
+ * gives the same set (VCD's is its module's own, 12.32). Each entry is a
+ * HLT in the host's ring-3 breakpoint segment, called far by the client;
+ * the device's handler gets the client's registers.
  *
  * Until each device's API is implemented (from the DDK documentation and
  * what VX3 records under Windows 3.1), a call is logged to the trace with
@@ -33,7 +33,6 @@ static const struct vxdapi apis[] = {
      * (carry set), SHELL's BX is 1000h */
     { 0x0005, "VTD",      api_vtd,     0x030A, 0, 0 },
     { 0x000A, "VDD",      api_vdd,     0x030A, 0, 0 },
-    { 0x000E, "VCD",      api_default, 0x030A, 0, 0 },
     { 0x0017, "SHELL",    api_shell,   0x030A, 0x1000, 0 },
     { 0x0021, "PageFile", api_default, 0x010A, 0, 0 },
     { 0x0442, "VTDAPI",   api_default, 0x0001, 0, 0 },

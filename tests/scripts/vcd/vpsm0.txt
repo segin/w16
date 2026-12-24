@@ -1,0 +1,14 @@
+; not compared, 3.1 stops: service 3 with procedure 0 left out
+[ini]
+386Enh:COM1Buffer=0
+386Enh:COM2Buffer=0
+386Enh:COM3Buffer=0
+386Enh:COM4Buffer=0
+vxu:vport=1
+vxu:vmask=1
+[win]
+b1 k4 w4=0B w1=01 oV1; z1500 c i4 K i4 q
+[peer]
+wait V1; 60
+bytes 3 5
+sleep 5

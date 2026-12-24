@@ -1,0 +1,41 @@
+; the port open in Windows with data coming: is that use? (COM1AutoAssign=1)
+[ini]
+386Enh:COM1Buffer=0
+386Enh:COM2Buffer=0
+386Enh:COM3Buffer=0
+386Enh:COM4Buffer=0
+386Enh:COM1AutoAssign=1
+vxu:hooks=1
+[win]
+b1 OCOM1:9600,n,8,1 T#1; xC:\A.PIF g1 z500 v2,1 G Q s2 g8 X v2,1 q
+[a]
+b1 r5 z3500 r5 v2,1 s1 g2 s8 q
+[peer]
+wait #1; 60
+bytes 300 40
+sleep 5
+[input]
+sleep 14
+shot 1
+key Return
+sleep 4
+shot 2
+key Return
+sleep 4
+shot 3
+key Return
+sleep 4
+shot 4
+key Return
+sleep 4
+shot 5
+key Return
+sleep 4
+shot 6
+key Return
+sleep 4
+shot 7
+key Return
+sleep 4
+shot 8
+key Return
