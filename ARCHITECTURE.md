@@ -3182,7 +3182,7 @@ A terminal on another computer, over WINSOCK.DLL (loaded when it starts; a messa
 
 "VT100 Arrows" sends ESC O always; without it the host decides. There is no TELNET.HLP yet: its menu items say so.
 
-**Tested:** the terminal, 40 cases; in WfW 3.11 on a scripted server over Microsoft's drivers and w16's: options, terminal type, screen, keys, copy and paste, the end. **Not tested:** a real host, urgent data, other fonts and colours, VT52 in the window, many lines.
+**Tested:** (boot case `tcptools`) the terminal, 40 cases; in WfW 3.11 on a scripted server over Microsoft's drivers and w16's: options, terminal type, screen, keys, copy and paste, the end. **Not tested:** a real host, urgent data, other fonts and colours, VT52 in the window, many lines.
 
 ### 15.24 FTP (`shell/ftp/`, FTP.EXE; `tests/tcp/ftprun.sh`)
 
@@ -3192,7 +3192,7 @@ Files to and from other computers, by typed commands or a script (`-s:FILE`), ov
 
 **Different on purpose** (Microsoft's behaviour behind it): in ascii mode single LFs become CR LF both ways and Ctrl+Z ends a text that is sent (bytes unchanged); PWD, MKD and RMD, XPWD and the like only if the server does not know them (the old ones only); `passive`; `ls` leaves `verbose` alone; an answer of several lines ends where RFC 959 says (at any line with the code); 421 ends the connection; names a DOS cannot have are made into ones (as they are); a local file is only made once the server has something for it; "..." is one word; Enter at `User` is anonymous ("(none)"); a password is not shown with `debug`; `cd ..` is CDUP; `type tenex` is `L 8`; File/Stop stops a transfer (Ctrl+C ended the program); `trace` does nothing.
 
-**Tested** in WfW 3.11 on `ftpsrv.py`, over Microsoft's drivers and w16's: a script with 35 commands (100 KB there and back by both kinds of connection, unchanged; texts), by keyboard with password, `mget`, hash marks, stopping, closing; an old server. **Not tested:** a real server, a full disk, a server that hangs up in the middle, ACCT, a second FTP at the same time.
+**Tested** (boot case `tcptools`) in WfW 3.11 on `ftpsrv.py`, over Microsoft's drivers and w16's: a script with 35 commands (100 KB there and back by both kinds of connection, unchanged; texts), by keyboard with password, `mget`, hash marks, stopping, closing; an old server. **Not tested:** a real server, a full disk, a server that hangs up in the middle, ACCT, a second FTP at the same time.
 
 ## 16. OLE
 

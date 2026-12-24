@@ -169,6 +169,8 @@ win386/vredir/           vredir
 win386/tcpip/            tcpip
 shell/winsock/           tcpip
 shell/wsasrv/            tcpip
+shell/ftp/               tcptools
+shell/telnet/            tcptools
 drivers/ifshlp/          ifshlp
 shell/clipsrv/           clipsrv
 shell/winsetup/          winsetup

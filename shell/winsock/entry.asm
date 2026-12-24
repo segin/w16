@@ -3,7 +3,7 @@
 ; with DS = the data segment, DI = the instance, CX = the local heap's size.
 
         bits 16
-        cpu 386
+        cpu 286
 
 segment _NULL  public align=16 class=BEGDATA use16
 segment _DATA  public align=2  class=DATA use16

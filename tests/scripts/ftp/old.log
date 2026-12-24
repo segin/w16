@@ -1,0 +1,33 @@
+called
+  220-A server for tests.
+USER w16
+  331 Password, please.
+PASS wrong
+  530 No.
+USER w16
+  331 Password, please.
+PASS secret word
+  230 Hello.
+PWD
+  500 PWD is not known here.
+XPWD
+  257 "/" is where you are.
+MKD d
+  500 MKD is not known here.
+XMKD d
+  250 Done.
+RMD d
+  500 RMD is not known here.
+XRMD d
+  250 Done.
+PASV
+  500 PASV is not known here.
+TYPE I
+  200 Type I.
+PORT
+  200 Port.
+STOR win.com
+  150 Go ahead.
+  226 Stored.
+QUIT
+  221 Bye.

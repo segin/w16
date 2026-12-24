@@ -66,6 +66,7 @@ static HANDLE lookup;
 static char found[1024];
 static BYTE outbuf[4096];               /* what could not be sent yet */
 static int nout;
+static BOOL gathering;                  /* more comes at once: not sent bit by bit */
 static TERM t;
 static HGLOBAL cellmem;
 static LOGFONT lf;
@@ -381,7 +382,7 @@ static BOOL out(const void FAR *p, int n)
     if (n > (int)sizeof outbuf - nout) return FALSE;
     _fmemcpy(outbuf + nout, p, n);
     nout += n;
-    flush();
+    if (!gathering) flush();
     return TRUE;
 }
 /** @brief What was typed: FFh said twice; seen here too if wished. */
@@ -630,18 +631,20 @@ static void pasteon(void)
     if (!pasting) return;
     p = GlobalLock(pasting);
     size = GlobalSize(pasting);
+    gathering = TRUE;
     while (state == ON && pasted < size && p[pasted]) {
         for (n = 0; n < 16 && pasted + n < size && p[pasted + n]; n++) b[n] = p[pasted + n];
-        size = GlobalSize(pasting);
         {
             char o[40];
             int i, k = 0;
             for (i = 0; i < n; i++) if (b[i] != '\n') { o[k++] = b[i]; if (b[i] == '\r') o[k++] = '\n'; }
             if (k > 30) { n /= 2; for (i = k = 0; i < n; i++) if (b[i] != '\n') { o[k++] = b[i]; if (b[i] == '\r') o[k++] = '\n'; } }
-            if (!type(o, k)) { GlobalUnlock(pasting); SetTimer(wnd, 2, 100, NULL); return; }
+            if (!type(o, k)) { gathering = FALSE; GlobalUnlock(pasting); SetTimer(wnd, 2, 100, NULL); return; }
         }
         pasted += n;
     }
+    gathering = FALSE;
+    flush();
     GlobalUnlock(pasting); GlobalFree(pasting); pasting = 0;
     KillTimer(wnd, 2);
 }

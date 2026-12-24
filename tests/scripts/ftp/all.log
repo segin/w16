@@ -1,0 +1,179 @@
+called
+  220-A server for tests.
+USER w16
+  331 Password, please.
+PASS secret word
+  230 Hello.
+PWD
+  257 "/" is where you are.
+PORT
+  200 Port.
+LIST
+  150 Here it comes.
+  226 Done.
+PORT
+  200 Port.
+RETR text.txt
+  150 Here it comes.
+  226 Done.
+PORT
+  200 Port.
+STOR text2.txt
+  150 Go ahead.
+  226 Stored.
+TYPE I
+  200 Type I.
+PORT
+  200 Port.
+RETR random.bin
+  150 Here it comes.
+  226 Done.
+PORT
+  200 Port.
+STOR random2.bin
+  150 Go ahead.
+  226 Stored.
+PORT
+  200 Port.
+RETR a long name.tar.gz
+  150 Here it comes.
+  226 Done.
+PORT
+  200 Port.
+STOR short.gz
+  150 Go ahead.
+  226 Stored.
+PORT
+  200 Port.
+RETR text.txt
+  150 Here it comes.
+  226 Done.
+TYPE A
+  200 Type A.
+PORT
+  200 Port.
+STOR text3.txt
+  150 Go ahead.
+  226 Stored.
+PORT
+  200 Port.
+APPE text3.txt
+  150 Go ahead.
+  226 Stored.
+PORT
+  200 Port.
+RETR nosuch
+  550 nosuch: no such file.
+PORT
+  200 Port.
+RETR empty
+  150 Here it comes.
+  226 Done.
+MKD dir
+  250 Done.
+CWD dir
+  250 There.
+PWD
+  257 "/dir" is where you are.
+TYPE I
+  200 Type I.
+PORT
+  200 Port.
+STOR random.bin
+  150 Go ahead.
+  226 Stored.
+CDUP
+  250 There.
+RNFR text2.txt
+  350 To what?
+RNTO text4.txt
+  250 Renamed.
+DELE text3.txt
+  250 Done.
+TYPE A
+  200 Type A.
+PASV
+  227
+NLST
+  150 Here it comes.
+  226 Done.
+TYPE I
+  200 Type I.
+PASV
+  227
+RETR random.bin
+  150 Here it comes.
+  226 Done.
+PASV
+  227
+STOR random3.bin
+  150 Go ahead.
+  226 Stored.
+TYPE A
+  200 Type A.
+PASV
+  227
+NLST *.txt
+  150 Here it comes.
+  226 Done.
+PASV
+  227
+NLST e*
+  150 Here it comes.
+  226 Done.
+TYPE I
+  200 Type I.
+PASV
+  227
+RETR text.txt
+  150 Here it comes.
+  226 Done.
+PASV
+  227
+RETR text4.txt
+  150 Here it comes.
+  226 Done.
+PASV
+  227
+RETR empty
+  150 Here it comes.
+  226 Done.
+PASV
+  227
+STOR win.com
+  150 Go ahead.
+  226 Stored.
+PASV
+  227
+STOR system.ini
+  150 Go ahead.
+  226 Stored.
+TYPE A
+  200 Type A.
+PASV
+  227
+NLST win.*
+  150 Here it comes.
+  226 Done.
+DELE win.com
+  250 Done.
+PASV
+  227
+NLST
+  150 Here it comes.
+  226 Done.
+TYPE I
+  200 Type I.
+PASV
+  227
+STOR list.txt
+  150 Go ahead.
+  226 Stored.
+NOOP
+  502 NOOP: not here.
+HELP
+  214-These are known:
+RMD nosuch
+  550 nosuch: that does not work.
+QUIT
+  221 Bye.
