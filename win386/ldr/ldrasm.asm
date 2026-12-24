@@ -319,9 +319,20 @@ rm_real:
         mov ds, ax
         mov es, ax
         lidt [rm_idtr]
+        ; the registers' high halves too, ESP's above all, as DOS programs
+        ; have them: an instruction that goes by ESP (the next WIN's own
+        ; loader did, rmc_ below) faults in real mode when it is above
+        ; FFFFh, and DOS's handler of INT 0Ch goes back to it for ever
+        xor ebx, ebx
+        xor ecx, ecx
+        xor edx, edx
+        xor esi, esi
+        xor edi, edi
+        xor ebp, ebp
+        xor eax, eax
         mov bx, [cur_info]
         mov ss, [bx+I_RET_SS]
-        mov sp, [bx+I_RET_SP]
+        movzx esp, word [bx+I_RET_SP]
         mov ax, [bx+I_EXIT_CODE]
         pop es
         pop ds
@@ -384,6 +395,7 @@ _rm_init_call:
         cmp byte [cs:rmc_tf], 0
         je .call
         pushf
+        movzx esp, sp                   ; (whatever ran before may have left more there)
         or word [esp], 0100h            ; TF: step it
         popf
 .call:
@@ -396,6 +408,7 @@ _rm_init_call:
         jmp far [cs:rmc_target]
 .back:
         pushf
+        movzx esp, sp
         and word [esp], 0FEFFh
         popf
         mov [cs:rmc_res_ds], ds

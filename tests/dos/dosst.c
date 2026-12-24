@@ -12,6 +12,8 @@
  *                    (5803h BX=1, the link put back after)
  *   STRAT, LINK      the allocation strategy and UMB link (5800h, 5802h)
  *   PIC              the two interrupt controllers' masks
+ *   ESP              the stack pointer's high half (a 386): not 0, and an
+ *                    instruction that goes by ESP faults in real mode
  *   BDA              40:00-40:FF less the timer count and keyboard buffer
  *                    head/tail (they change on their own)
  *   MOUSE            the INT 33h driver's user event handler (0014h swaps
@@ -52,6 +54,10 @@ static unsigned dos(unsigned ax, unsigned bx, int *cf)
     if (cf) *cf = r.x.cflag ? 1 : 0;
     return r.x.ax;
 }
+
+/** @brief ESP's high half. */
+static unsigned esp_high(void);
+#pragma aux esp_high = 0x66 0x89 0xE0 /* mov eax, esp */ 0x66 0xC1 0xE8 0x10 /* shr eax, 16 */ value [ax] modify exact [ax];
 
 static unsigned first_mcb(void)
 {
@@ -201,6 +207,7 @@ int main(int argc, char **argv)
         out("VEC %02X %04X:%04X %s\n", i, s, o, owner_of(((unsigned long)s << 4) + o, b));
     }
     out("PIC %02X %02X\n", inp(0x21), inp(0xA1));
+    out("ESP %04X\n", esp_high());
     for (i = 0; i < 256; i += 16) {
         int k;
         out("BDA %02X", i);
