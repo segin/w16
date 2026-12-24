@@ -1,0 +1,6 @@
+# no server at the start, later there is one
+socket 0 udp
+dos IPCONFIG
+sleep 60000
+dos IPCONFIG /renew
+sendto 0 1 10.9.0.1 9000

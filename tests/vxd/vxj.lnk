@@ -1,0 +1,5 @@
+# VXJ.386: NDIS 3.0's probe VxD (tests/vxd/vxj.c), an LE VxD with no device ID
+format windows vxd
+option quiet
+option nodefaultlibs
+export VXJ_DDB.1

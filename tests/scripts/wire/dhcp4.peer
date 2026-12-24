@@ -1,0 +1,4 @@
+ip on
+dhcp lease=40
+udp wait 9000 1000
+quiet 90

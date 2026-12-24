@@ -1,0 +1,22 @@
+# 121 in two parts: all by way of 10.9.0.1, 10.20.0.0/16 by 10.9.0.6; 3 (10.9.0.9) does not count then;
+# 6, 15, 23 (77 hops), 26 (1000 bytes); 44 and 46 in the server's name
+ip on
+dhcp silent=1 opts=03040a0900097907000a090001100a06080a0900010a0900030f087731362e7465737417014d1a0203e87905140a090006 over=2c040a0900042e0101
+dhcp wait release 1000
+note away; back in two messages
+dhcp rapid=1
+dhcp wait discover 60
+quiet 3
+note renewed, but refused: a new one
+dhcp rapid=0 nak=1
+dhcp wait request 60
+quiet 6
+note a short lease; then nobody answers
+dhcp lease=60
+dhcp wait request 60
+quiet 2
+dhcp silent=9
+dhcp wait discover 90
+quiet 3
+dhcp silent=0
+quiet 40

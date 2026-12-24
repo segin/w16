@@ -1646,6 +1646,22 @@ $(W386)/VTCP.386: $(W386VTCP) win386/tcpip/vtcp/vtcp.lnk
 	$(WLINK) @win386/tcpip/vtcp/vtcp.lnk name $@ option map=$(W386)/vtcp.map file { $(W386VTCP) }
 	python3 tools/leautodata.py $@
 win386: $(W386)/VTCP.386
+W386VIP := $(patsubst %,$(W386)/tcpip/vip/%.o,vipd main link ip icmp query) $(W386)/vxd/vxdrt.o
+$(W386)/tcpip/vip/%.o: win386/tcpip/vip/%.c win386/tcpip/vip/ip.h $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -wx -i=$(WATCOM)/h -i=$(W386INC) -i=win386/tcpip/vip -fo=$@ $<
+$(W386)/VIP.386: $(W386VIP) win386/tcpip/vip/vip.lnk
+	$(WLINK) @win386/tcpip/vip/vip.lnk name $@ option map=$(W386)/vip.map file { $(W386VIP) }
+	python3 tools/leautodata.py $@
+win386: $(W386)/VIP.386
+W386VDHCP := $(patsubst %,$(W386)/tcpip/vdhcp/%.o,vdhcpd main dhcp) $(W386)/vxd/vxdrt.o
+$(W386)/tcpip/vdhcp/%.o: win386/tcpip/vdhcp/%.c win386/tcpip/vdhcp/dhcp.h $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -wx -i=$(WATCOM)/h -i=$(W386INC) -i=win386/tcpip/vdhcp -fo=$@ $<
+$(W386)/VDHCP.386: $(W386VDHCP) win386/tcpip/vdhcp/vdhcp.lnk
+	$(WLINK) @win386/tcpip/vdhcp/vdhcp.lnk name $@ option map=$(W386)/vdhcp.map file { $(W386VDHCP) }
+	python3 tools/leautodata.py $@
+win386: $(W386)/VDHCP.386
 # VSBD.386: w16's Sound Blaster virtual device (win386/vxd/vsbd.c), an
 # external VxD beside SB16.DRV (SYSTEM.INI [386Enh] device=vsbd.386)
 W386VSBD := $(W386)/vxd/vsbdddb.o $(W386)/vxd/vsbd.o $(W386)/vxd/vxdrt.o
@@ -1667,7 +1683,7 @@ $(W386)/WIN386.EXE: $(W386)/WIN386L.EXE $(W386)/VMM.386 $(W386)/VPICD.386 $(W386
 	python3 tools/mkw3.py $@ $(W386)/WIN386L.EXE WIN386=$(W386)/VMM.386 $(W386MODS)
 
 # VX1-VX2.COM: the WIN386 probes (tests/vxobs.sh; ARCHITECTURE.md 12)
-VXPROBES := $(DOS)/VX1.COM $(DOS)/VX2.COM $(DOS)/VX3.EXE $(DOS)/VX4.COM $(DOS)/VX5.EXE $(DOS)/VX6.COM $(DOS)/VX7.COM $(DOS)/VX8.EXE $(DOS)/VX11.EXE $(DOS)/VX12.COM $(DOS)/VX13.EXE $(DOS)/VX16.EXE $(DOS)/VX17.EXE $(DOS)/VX18.EXE $(DOS)/VX14.COM $(DOS)/VX15.COM $(DOS)/VX19.COM $(DOS)/VX21.COM $(DOS)/MEMLOAD.EXE $(DOS)/MCBCHK.EXE $(DOS)/DOSST.EXE $(DOS)/DPMIPRB.COM $(DOS)/CWDPRB.COM $(DOS)/HRD.COM $(DOS)/VXT.386 $(DOS)/VXI.386 $(DOS)/VXP.386 $(DOS)/VXK.386 $(DOS)/VXQ.386 $(DOS)/VXS.386 $(DOS)/VXC.386 $(DOS)/VXV.386 $(DOS)/SPK.COM $(DOS)/VXM.386 $(DOS)/VXMR.386 $(DOS)/VXW.386 $(DOS)/VXY.386 $(DOS)/VXE.386 $(DOS)/VXR.386 $(DOS)/VXB.386 $(DOS)/SBD.COM $(DOS)/VXH.386 $(DOS)/VXN.386 $(DOS)/VXU.386 $(DOS)/VXG.386 $(DOS)/PGT.COM
+VXPROBES := $(DOS)/VX1.COM $(DOS)/VX2.COM $(DOS)/VX3.EXE $(DOS)/VX4.COM $(DOS)/VX5.EXE $(DOS)/VX6.COM $(DOS)/VX7.COM $(DOS)/VX8.EXE $(DOS)/VX11.EXE $(DOS)/VX12.COM $(DOS)/VX13.EXE $(DOS)/VX16.EXE $(DOS)/VX17.EXE $(DOS)/VX18.EXE $(DOS)/VX14.COM $(DOS)/VX15.COM $(DOS)/VX19.COM $(DOS)/VX21.COM $(DOS)/MEMLOAD.EXE $(DOS)/MCBCHK.EXE $(DOS)/DOSST.EXE $(DOS)/DPMIPRB.COM $(DOS)/CWDPRB.COM $(DOS)/HRD.COM $(DOS)/VXT.386 $(DOS)/VXI.386 $(DOS)/VXP.386 $(DOS)/VXK.386 $(DOS)/VXQ.386 $(DOS)/VXS.386 $(DOS)/VXC.386 $(DOS)/VXV.386 $(DOS)/SPK.COM $(DOS)/VXM.386 $(DOS)/VXMR.386 $(DOS)/VXW.386 $(DOS)/VXY.386 $(DOS)/VXE.386 $(DOS)/VXR.386 $(DOS)/VXB.386 $(DOS)/SBD.COM $(DOS)/VXH.386 $(DOS)/VXN.386 $(DOS)/VXU.386 $(DOS)/VXG.386 $(DOS)/VXJ.386 $(DOS)/PGT.COM
 vxprobes: $(VXPROBES)
 dos: $(VXPROBES)
 $(B)/tests/vx3.o: tests/apps/vx3ref.h tests/apps/tklog.h
@@ -1842,6 +1858,17 @@ $(B)/tests/vxgddb.o: tests/vxd/vxgddb.asm $(W386VXDHDRS)
 $(DOS)/VXG.386: $(B)/tests/vxgddb.o $(B)/tests/vxg.o $(W386)/vxd/vxdrt.o tests/vxd/vxg.lnk
 	@mkdir -p $(@D)
 	$(WLINK) @tests/vxd/vxg.lnk name $@ file { $(B)/tests/vxgddb.o $(B)/tests/vxg.o $(W386)/vxd/vxdrt.o }
+	python3 tools/leautodata.py $@
+# VXJ.386: what is said to NDIS 3.0 (tests/vxd/vxj.c)
+$(B)/tests/vxj.o: tests/vxd/vxj.c $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -i=$(WATCOM)/h -i=$(W386INC) -fo=$@ $<
+$(B)/tests/vxjddb.o: tests/vxd/vxjddb.asm $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	$(NASM) -f obj -I$(W386INC)/ -o $@ $<
+$(DOS)/VXJ.386: $(B)/tests/vxjddb.o $(B)/tests/vxj.o $(W386)/vxd/vxdrt.o tests/vxd/vxj.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/vxd/vxj.lnk name $@ file { $(B)/tests/vxjddb.o $(B)/tests/vxj.o $(W386)/vxd/vxdrt.o }
 	python3 tools/leautodata.py $@
 # VXU.386: TCP/IP-32's VTDI asked (tests/vxd/vxu.c, tests/smb/vtdicmp.sh)
 $(B)/tests/vxu.o: tests/vxd/vxu.c $(W386VXDHDRS)

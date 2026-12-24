@@ -1,0 +1,5 @@
+# VDHCP.386: w16's DHCP client for TCP/IP-32 (win386/tcpip/vdhcp), an LE VxD
+format windows vxd
+option quiet
+option nodefaultlibs
+export VDHCP_DDB.1

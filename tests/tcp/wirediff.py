@@ -3,21 +3,24 @@
 in front of the packets (+3.0, the seconds since the line before) may differ
 by 0.6 s or a tenth, whichever is more; that of a connection's first packet
 is the program's own, that of the very first Windows' start: they do not
-count. Prints what differs; exit code 1."""
+count; a group report's (IGMP) is random: its time is the next line's. Prints what differs; exit code 1."""
 import difflib
 import re
 import sys
 
-TIME = re.compile(r'^\s*(?:\+(\d*\.\d+))?\s+(?=(?:\d+: |udp|icmp|fragment))|^\+(\d+\.\d+) ')
+TIME = re.compile(r'^\s*(?:\+(\d*\.\d+))?\s+(?=(?:\d+: |udp|icmp|fragment|ip |arp ))|^\+(\d+\.\d+) ')
 
 
 def load(name):
     """The lines, each as (text without its time, time)."""
-    r = []
+    r, carry = [], 0.0          # (w16's DHCP client asks for more: another size)
     for x in open(name, errors='replace').read().split('\n'):
+        x = re.sub(r'\d+ bytes(.* udp 68 to 67)', r'DHCP\1', x)
         m = TIME.match(x)
         t = float((m.group(1) or m.group(2) or 0)) if m else 0.0
-        r.append((x[m.end():] if m else x, t))
+        t += carry if m else 0
+        carry = t if ' igmp ' in x else 0.0 if m else carry
+        r.append((x[m.end():] if m else x, 0.0 if ' igmp ' in x else t))
     return r
 
 

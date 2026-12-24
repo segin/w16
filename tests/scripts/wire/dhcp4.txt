@@ -1,0 +1,5 @@
+# a lease renewed by itself while Windows runs is in DHCP.BIN
+socket 0 udp
+sendto 0 1 10.9.0.1 9000
+sleep 75000
+dos IPCONFIG

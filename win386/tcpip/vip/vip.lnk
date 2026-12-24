@@ -1,0 +1,5 @@
+# VIP.386: w16's Internet Protocol for TCP/IP-32 (win386/tcpip/vip), an LE VxD
+format windows vxd
+option quiet
+option nodefaultlibs
+export VIP_DDB.1

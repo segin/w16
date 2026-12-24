@@ -1,0 +1,56 @@
+ip on
+udp wait 9000 1000
+quiet 1
+arp ask
+quiet 0.5
+ping 56
+quiet 0.3
+ping 0
+quiet 0.3
+ping 1472
+quiet 0.3
+ping 3000 frag=1480
+quiet 0.5
+ping 3000 frag=1480 order=210
+quiet 0.5
+ping 3000 frag=1000 over=200
+quiet 0.5
+ping 8000 frag=1480
+quiet 0.5
+ping 20000 frag=1480
+quiet 0.5
+ping 56 df=1
+quiet 0.3
+ping 56 dst=10.9.0.255
+quiet 0.3
+ping 56 dst=10.9.0.99
+quiet 0.3
+badip 56
+quiet 0.3
+icmpraw 13 0 16
+quiet 0.3
+icmpraw 17 0 8
+quiet 0.3
+icmpraw 10 0 4
+quiet 0.3
+icmpraw 77 0 4
+quiet 0.3
+proto 99 40
+quiet 0.3
+udp 9100 9101 10
+quiet 0.3
+ping 100 frag=24 order=43210
+quiet 0.5
+ping 100 frag=24 over=16
+quiet 0.5
+note half of it: how long is it kept
+ping 3000 frag=1480 drop=1
+quiet 70
+note the end of it only
+ping 3000 frag=1480 drop=0
+note what the guest does by itself, until its last group report
+quiet 48
+note a redirect
+redirect 10.1.1.1 10.9.0.5
+arp answer 10.9.0.1,10.9.0.5
+quiet 6

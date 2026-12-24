@@ -35,6 +35,11 @@ SCRIPT, one step a line (from 10.9.0.1's port P; a connection is named by it):
   proto P N                 a datagram of a protocol P, N bytes
   badip N                   an echo request whose IP header sum is wrong
   redirect ADDR GATEWAY     ICMP's: for ADDR go to GATEWAY
+  dhcp KEY=VALUE...         how DHCP is answered from now on, its messages logged:
+                            silent=N not at all N times, nak=N refused N times,
+                            lease=S, rapid=1 at once (RFC 4039), opts=HEX
+                            more options, over=HEX some in the sname field
+  dhcp wait NAME S          until a discover, request or release comes
   note TEXT
 """
 import select, socket, struct, sys, time
@@ -83,6 +88,7 @@ class Peer:
         self.mac, self.conns, self.ipid = b'\xff' * 6, {}, 1
         self.log, self.t = open(log, 'w'), time.time()
         self.logging, self.full, self.own, self.pid = True, False, {ME}, 0
+        self.dh, self.asked = {}, ''
 
     def out(self, s, timed=False):
         now = time.time()
@@ -118,21 +124,40 @@ class Peer:
         s = cksum(ME + YOU + struct.pack('!HH', 6, len(t)) + t)
         self.ip(6, t[:16] + struct.pack('!H', s) + t[18:])
 
-    def dhcp(self, b, mac):
-        kind = 0
-        i = 240
+    def dhcp(self, b, mac, src, dst):
+        """A DHCP client's message; the answer as "dhcp KEY=VALUE" says."""
+        o, i = [], 240
         while i < len(b) and b[i] != 255:
             if b[i] == 0:
                 i += 1
                 continue
-            if b[i] == 53:
-                kind = b[i + 2]
+            o.append((b[i], b[i + 2:i + 2 + b[i + 1]]))
             i += 2 + b[i + 1]
+        kind, a = (dict(o).get(53) or b'\0')[0], self.dh
+        name = {1: 'discover', 3: 'request', 4: 'decline', 7: 'release', 8: 'inform'}.get(kind, str(kind))
+        if a:
+            self.out('dhcp %s to %s from %s flags=%04x opts %s' % (name, 'all' if dst == b'\xff' * 4 else 'us', '.'.join(map(str, b[12:16])),
+                     struct.unpack('!H', b[10:12])[0], ' '.join('%d%s' % (t, '=' + v.hex() if t in (50, 54, 57) else '') for t, v in o)), True)
+        self.asked = name
         if kind not in (1, 3):
             return
-        r = struct.pack('!BBBB', 2, 1, 6, 0) + b[4:8] + b'\0\0\x80\0' + b'\0' * 4 + YOU + ME + b'\0' * 4 + b[28:44] + b'\0' * 192
-        r += b'\x63\x82\x53\x63' + bytes([53, 1, 2 if kind == 1 else 5, 54, 4]) + ME + b'\x33\x04\0\x01\x51\x80\x01\x04\xff\xff\xff\0\x03\x04' + ME + b'\xff'
-        self.udp(67, 68, r.ljust(300, b'\0'), b'\xff' * 4)
+        if a.get('silent', 0) > 0:
+            a['silent'] -= 1
+            return
+        to = 5 if kind == 3 or a.get('rapid') and 80 in dict(o) else 2
+        if kind == 3 and a.get('nak', 0) > 0:
+            a['nak'] -= 1
+            to = 6
+        extra, sname, over = a.get('opts', b''), bytes(64), b''
+        if a.get('over'):                       # (the last ones in the server name's field)
+            sname, over = (a['over'] + b'\xff').ljust(64, b'\0'), b'\x34\x01\x02'
+        r = struct.pack('!BBBB', 2, 1, 6, 0) + b[4:8] + b'\0\0\x80\0' + b'\0' * 4 + (YOU if to != 6 else b'\0' * 4) + ME + b'\0' * 4 + b[28:44] + sname + b'\0' * 128
+        r += b'\x63\x82\x53\x63' + bytes([53, 1, to, 54, 4]) + ME
+        if to != 6:
+            r += b'\x33\x04' + struct.pack('!I', a.get('lease', 86400)) + b'\x01\x04\xff\xff\xff\0' + (b'\x03\x04' + ME if not a.get('opts') else b'') + over + extra
+            if to == 5 and kind == 1:
+                r += b'\x50\0'
+        self.udp(67, 68, (r + b'\xff').ljust(300, b'\0'), b'\xff' * 4)
 
     def packet(self, p):
         """One frame; a TCP segment for a connection is queued."""
@@ -176,7 +201,7 @@ class Peer:
             self.out('fragment at %d: %d bytes%s proto %d' % ((frag & 0x1FFF) * 8, len(d), ' more' if frag & 0x2000 else '', proto), True)
             return
         if proto == 17 and struct.unpack('!H', d[2:4])[0] == 67:
-            self.dhcp(d[8:], p[6:12])
+            self.dhcp(d[8:], p[6:12], src, dst)
         elif dst != ME:
             return
         elif proto == 17:
@@ -256,6 +281,14 @@ class Peer:
             self.out('-- quiet %s' % w[1])
         elif w[0] == 'ip':
             self.full = True
+        elif w[:2] == ['dhcp', 'wait']:
+            self.asked = ''
+            if not self.run(time.time() + float(w[3]), lambda: self.asked == w[2]):
+                self.out('-- %s: did not come' % line)
+        elif w[0] == 'dhcp':
+            self.out('-- ' + line)
+            for k, v in (x.split('=') for x in w[1:]):
+                self.dh[k] = bytes.fromhex(v) if k in ('opts', 'over') else int(v)
         elif w[0] == 'arp':
             self.out('-- ' + line)
             if w[1] == 'answer':
@@ -380,8 +413,8 @@ def main():
     first = True
     for x in steps:
         w = x.split()
-        if first and (w[1:2] in (['expect'], ['data']) or w[:2] == ['udp', 'wait']):
-            x = ' '.join(w[:3] + ['1000'])
+        if first and (w[1:2] in (['expect'], ['data']) or w[:2] in (['udp', 'wait'], ['dhcp', 'wait'])):
+            x = ' '.join(w[:3] + ['3000'])
             first = False
         p.step(x)
     p.out('end')

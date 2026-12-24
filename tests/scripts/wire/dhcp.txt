@@ -1,0 +1,19 @@
+# the lease and what the server says besides; dhcp.peer is the server
+socket 0 udp
+dos IPCONFIG /all
+dos NETSTAT -rn
+sendto 0 2000 10.9.0.1 9000
+dos IPCONFIG /release
+sleep 3000
+sendto 0 1 10.9.0.1 9000
+dos IPCONFIG /renew
+sendto 0 2 10.9.0.1 9000
+sleep 8000
+dos IPCONFIG /renew
+sendto 0 3 10.9.0.1 9000
+sleep 12000
+dos IPCONFIG /renew
+sleep 75000
+dos IPCONFIG
+sleep 25000
+dos IPCONFIG

@@ -1,0 +1,8 @@
+# nobody answers: the lease of last time is used all the same
+ip on
+dhcp silent=99 lease=86400
+udp wait 9000 1000
+note answered again: asked for within about a minute
+dhcp silent=0
+dhcp wait request 90
+quiet 2

@@ -1,0 +1,4 @@
+ip on
+dhcp silent=4
+dhcp wait request 1000
+quiet 5

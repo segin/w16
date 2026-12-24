@@ -1,0 +1,13 @@
+# the DHCP client by way of IPCONFIG: what it got, renewed, given back
+sleep 1000
+dos IPCONFIG /all
+dos NETSTAT -rn
+dos NETSTAT -an
+dos NBTSTAT -n
+dos IPCONFIG /renew
+dos IPCONFIG /release
+dos IPCONFIG
+dos NETSTAT -rn
+dos IPCONFIG /renew
+dos NETSTAT -rn
+dos PING -n 1 10.0.2.2

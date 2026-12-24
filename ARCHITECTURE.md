@@ -2370,6 +2370,45 @@ On the wire it does what Microsoft's does: a SYN with the segment size and no ot
 
 **Tested:** `tests/tcp/tcpcmp.sh`, w16's in Microsoft's place, everything compared: WS2.EXE (`tests/apps/ws2.c`), Windows Sockets by a script, both ends in one program (every state's errors, WSAAsyncSelect's messages, urgent data, half-closed connections, lingering, bulk data), and NETSTAT, ARP, ROUTE, NBTSTAT and PING's output; a scripted computer on QEMU's network (`tests/tcp/peer.py`) that says what a TCP would never say and logs each packet of ours with its time; WfW's redirector and its server's files. What the interface is was seen with VXG.386 (`tests/vxd/vxg.c`), which logs the calls between the drivers. **Not tested:** multicasts over a network, IP options, path MTU and dead gateways, Token Ring.
 
+**VIP.386** (`vip/`; device 0489h, init order 54008000h) is IP, ARP, ICMP and IGMP on network cards by way of NDIS 3.0, and the loopback. It binds to the cards of SYSTEM.INI `[MSTCP]` Interfaces= (each a section of its own: Binding, IPAddress, IPMask, DefaultGateway, ZeroBroadcast, MaxMTU). Services 1 to 6 have the C calling convention:
+
+| No. | Service | |
+|---|---|---|
+| 0 | version | AX 0100h |
+| 1 | IP's functions for a transport (room, size) | 18 dwords: version, IP's header size, then transmit, register, open and close a route's entry, kind of address, our MTU, path's MTU and speed, check a route, options (four), ask, set, entity list, multicast |
+| 2 | a protocol above (number, received, sent, status, all received) | its entry, 0 when there are four |
+| 3 | another maker's ARP driver | never there |
+| 4 | give an address, or take it (context, address, mask) | 0 when there is one already; the context is the last field of the address table |
+| 5 | an echo (request, size, answer, size) | waits |
+| 6 | the address DHCP sends for (context, or above FFFFh none) | from 0.0.0.0 to all; answers to any address come in then |
+
+The V86 API is PING's: the request on the program's stack (function 0, address, time, data, sizes, options), the status in DX:AX. NETSTAT, ARP, ROUTE, IPCONFIG come through VTCP's.
+
+On the wire as Microsoft's: one ARP request for a packet, the next with the next packet, one packet waits meanwhile; its own address announced once and defended; fragments put together in any order and overlapping (a middle one's odd bytes behind the last eighth are left out), given up after their TTL's seconds with ICMP 11/1; ICMP errors quote 28 bytes; echoes, address masks and redirects are served, time stamps are not; IGMP version 1, a report at once and one more within ten seconds. A packet sent is a copy; tables change with interrupts off, and nothing is called out to so.
+
+**Not in it:** passing packets on between cards (EnableRouting), Token Ring, FDDI and ARCnet, source routing. **w16's own:** `TdiSetInformationEx` on IP with ID 16Dh sets an address's largest packet (address, bytes).
+
+**VDHCP.386** (`vdhcp/`; device 049Ah, init order 5400B500h) is the DHCP client for the addresses VIP has as 0.0.0.0. Windows' start waits for it, 45 s at most. Services with the C calling convention: 1 an option of an adapter (address or FFFFFFFFh, option, room, size: 0, 9 too long, 21h no room given, 1Ah none), 2 tell me when an address changes (operation 1: procedure, argument) or set an option (2). The API (V86 and protected mode; ES:BX a buffer, CX its size): AX 1 all adapters, 2 renew, 3 release, the last two by hardware address; IPCONFIG and WINSOCK.DLL use it.
+
+Leases are kept in `DHCP.BIN` in the Windows directory in Microsoft's format (512 bytes a card; either driver goes on with the other's). It is written whenever something changed, within half a second, once DOS is not busy, by DOS calls from an event of the system VM.
+
+**Different on purpose** from Microsoft's, which asks for options 1, 3, 6, 15, 44, 46 and 47 and drops all others:
+
+| | |
+|---|---|
+| asked for besides | 2, 23, 26, 28, 33, 42, 43, 119, 121, 249; every option that comes is kept, for service 1 |
+| used at once | 121 or 249 classless routes (3 and 33 do not count then, RFC 3442), 33 static routes, 23 hops (unless DefaultTTL= is set), 26 the largest packet (w16's VIP only); 28 by VNBT |
+| 52, long options in parts | understood (RFC 2132, RFC 3396) |
+| 80 | a lease in two messages when the server can (RFC 4039) |
+| 57 | messages up to 1472 bytes |
+| the packets | options asked for in the discover too; the host name without a zero byte; the seconds in the network's order; "to all" is not asked for at a release |
+| time | tries after 4, 8, 16 s; T2 is 7/8 of the lease, not 4/5; again after half of what is left, a minute at least, not five; the lease of last time is asked about again a minute after it was used unconfirmed |
+| messages | none, but with SYSTEM.INI `[MSTCP]` DHCPMessages=1: Windows shows a driver's message on a screen of its own and stands still until a key is pressed |
+
+**Not in it, nor in Microsoft's:** a look whether somebody has the address already (DECLINE; VIP reports the conflict), an address without any server (169.254.x.x). After a release Microsoft's VIP keeps a broadcast route by 0.0.0.0, w16's none. Cards that need an address wait for each other: VIP can send without one for a single card at a time.
+
+**Tested:** `tcpcmp.sh` with all of them (IPCONFIG, NBTSTAT, TRACERT and the packets of `tests/scripts/wire/ip.peer` besides what is above), VIP alone too; `tests/tcp/dhcptest.sh`: a scripted server that is silent, refuses, gives short leases and all the options above. VXJ.386 (`tests/vxd/vxj.c`) logs the calls to NDIS and the settings read. **Not tested:** several cards, an address conflict, DHCP without IFSMGR's other drivers.
+
 ## 13. SHELL
 
 `SHELL.DLL` (module SHELL) is the shell library of Windows 3.1: the registration database, drag and drop for receivers, `ShellExecute`/`FindExecutable`, icon extraction, the About box, environment substitution, and the shell hook. w16's is `shell/shelldll/` (`make shelldll`: `build/dos/SHELL.DLL`, also `build/w16/SYSTEM/SHELL.DLL`). It is a drop-in replacement: copied over `WINDOWS\SYSTEM\SHELL.DLL` it serves Microsoft's Program Manager, File Manager and applets. Windows 2.x has no SHELL.DLL (§8), so there is no 2.x build.

@@ -25,7 +25,7 @@ Cancel_Priority_VM_Event equ 15h
 Release_Time_Slice      equ 38h
 Set_Global_Time_Out     equ 3Ch
 Cancel_Time_Out         equ 3Eh
-Begin_Nest_V86_Exec     equ 83h
+Begin_Nest_Exec         equ 83h
 Resume_Exec             equ 85h
 End_Nest_Exec           equ 86h
 Get_Crit_Section_Status equ 0F1h
@@ -159,7 +159,7 @@ cancel: push esi
 
 ; 5 and 9: block(block): the current VM runs on until the block is signalled;
 ; EAX the result
-block:  VXDLINK VMM, Begin_Nest_V86_Exec
+block:  VXDLINK VMM, Begin_Nest_Exec
 .wait:  mov edx, [esp + 4]
         cmp dword [edx + 4], 0
         jne .done

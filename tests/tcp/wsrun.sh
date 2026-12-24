@@ -6,6 +6,7 @@
 # FILE: e.g. build/win386/VTCP.386=WINDOWS/SYSTEM/VTCP.386.
 # WSRUN_SYSINI: as ownrun.sh's. WSRUN_NETDEV: QEMU's network (by default a
 # user-mode one that lets nothing out). WSRUN_SECS (150): the longest.
+# WSRUN_KEEP: files of the guest's drive to keep in OUTDIR.
 # Prints WS2.LOG (OUTDIR/WS2.LOG); OUTDIR/run/com1.txt: what probes sent.
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -24,6 +25,7 @@ while [ $n -lt ${WSRUN_TRIES:-4} ]; do                # (the reference stops dur
     MTOOLS_SKIP_CHECK=1 mtype -i "$out/run/hdd.img@@32256" '::WS2.LOG' 2>/dev/null | tr -d '\r' > "$out/WS2.LOG" || true
     [ ! -s "$out/WS2.LOG" ] || break
 done
+for f in ${WSRUN_KEEP:-}; do MTOOLS_SKIP_CHECK=1 mcopy -n -i "$out/run/hdd.img@@32256" "::$f" "$out/" 2>/dev/null || true; done
 rm -rf "$out/run/hdd.img" "$out/run/tree"
 cat "$out/WS2.LOG"
 grep -q '^end' "$out/WS2.LOG" || { echo "wsrun: not done ($out/run)"; exit 1; }
