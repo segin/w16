@@ -1,0 +1,45 @@
+open 10.0.2.9
+w16
+secret word
+status
+pwd
+dir
+get text.txt
+put text.txt text2.txt
+binary
+get random.bin
+put random.bin random2.bin
+get "a long name.tar.gz"
+put a_long_n.gz short.gz
+get text.txt lf.txt
+ascii
+put lf.txt text3.txt
+append text.txt text3.txt
+get nosuch
+get empty
+mkdir dir
+cd dir
+pwd
+binary
+put random.bin
+cd ..
+rename text2.txt text4.txt
+delete text3.txt
+passive
+ls
+get random.bin r2.bin
+put r2.bin random3.bin
+hash
+mget *.txt e*
+lcd c:\windows
+mput win.com system.in?
+lcd c:\
+mdelete win.*
+ls "" c:\list.txt
+put c:\list.txt
+quote NOOP
+remotehelp
+rmdir nosuch
+xyz
+ma
+bye

@@ -1,0 +1,28 @@
+/* ftp.rc - w16's FTP.EXE (ARCHITECTURE.md 15.24) */
+#include <windows.h>
+#include "con.h"
+
+FTP ICON "ftp.ico"
+1 16 "ftpver.bin"
+
+FTP MENU
+BEGIN
+    POPUP "&File"
+    BEGIN
+        MENUITEM "&Stop\tCtrl+C", IDM_STOP
+        MENUITEM SEPARATOR
+        MENUITEM "E&xit\tAlt+F4", IDM_EXIT
+    END
+    POPUP "&Edit"
+    BEGIN
+        MENUITEM "&Copy\tCtrl+Ins", IDM_COPY
+        MENUITEM "&Paste\tShift+Ins", IDM_PASTE
+        MENUITEM SEPARATOR
+        MENUITEM "&Select All", IDM_ALL
+        MENUITEM "C&lear Window", IDM_CLEAR
+    END
+    POPUP "&Help"
+    BEGIN
+        MENUITEM "&About FTP...", IDM_ABOUT
+    END
+END

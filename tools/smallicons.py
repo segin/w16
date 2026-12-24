@@ -2,7 +2,8 @@
 """smallicons - icons of w16's small programs, drawn here (our own designs,
 ARCHITECTURE.md 6.8): winver, w16's stacked slabs with a sheet's number;
 sysedit, three sheets of settings; sheet, one of them; telnet, a terminal's
-screen with a prompt and a line that goes out to the world.
+screen with a prompt and a line that goes out to the world; ftp, two sheets
+that change places.
 
 usage: smallicons.py NAME OUT.ICO
 """
@@ -53,6 +54,11 @@ def make(name):
         i.rect(23, 24, 28, 24, BLACK)
         i.rect(28, 12, 28, 24, BLACK)
         i.poly([(25, 12), (28, 8), (31, 12)], BLUE, BLACK)
+    elif name == 'ftp':
+        page(i, 1, 1, 14, 18, 3)
+        page(i, 16, 12, 14, 18, 3)
+        i.poly([(17, 6), (23, 6), (23, 3), (29, 8), (23, 11), (23, 9), (17, 9)], BLUE, BLACK)
+        i.poly([(14, 23), (8, 23), (8, 20), (2, 25), (8, 29), (8, 26), (14, 26)], TEAL, BLACK)
     else:
         page(i, 5, 2, 21, 27, 7)
     return i

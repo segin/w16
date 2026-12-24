@@ -19,6 +19,7 @@
  *   close N    wait MS       sleep MS               startup   (again)
  *   fill N BYTES             (send without the other side reading; how many)
  *   dos COMMAND              a DOS program and what it says (NETSTAT -a)
+ *   win COMMAND              a Windows program, until it ends (2 minutes)
  *   block N 1|0              the socket's calls wait, or not
  *   brecv N BYTES            one call that may wait; how long it took (s)
  *   baccept N NEW            the same
@@ -224,6 +225,14 @@ static void step(LPSTR s)
     DWORD t0 = GetTickCount(), v, want, got;
     ADDR a;
     if (*s == '#' || !*s) return;
+    if (s[0] == 'w' && s[1] == 'i' && s[2] == 'n' && s[3] == ' ') {
+        UINT h = WinExec(s + 4, SW_SHOWNORMAL);
+        out(s);
+        if (h < 32) { wsprintf(b, ": not started, %u\r\n", h); out(b); return; }
+        while (GetTickCount() - t0 < 120000 && GetModuleUsage((HINSTANCE)h)) pump();
+        out(GetTickCount() - t0 < 120000 ? ": ended\r\n" : ": still there\r\n");
+        return;
+    }
     if (s[0] == 'd' && s[1] == 'o' && s[2] == 's' && s[3] == ' ') {
         /* (from a batch file, whose last act is a file that says so) */
         static char f[] = "C:\\WS2DOS.BAT", o[] = "C:\\WS2DOS.OUT", e[] = "C:\\WS2DOS.END";

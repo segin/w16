@@ -1,0 +1,12 @@
+open 10.0.2.9
+w16
+wrong
+user w16 "secret word"
+pwd
+mkdir d
+rmdir d
+passive
+ls
+passive
+binary
+put c:\windows\win.com

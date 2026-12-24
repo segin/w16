@@ -1,0 +1,30 @@
+# wlink directives for FTP.EXE (objects and output come from the Makefile)
+format windows
+option quiet
+option start=start
+option stack=12k
+option heapsize=2k
+option description 'w16 FTP'
+library windows.lib
+library shell.lib
+# (only its far memory functions, directories and the like: no start-up)
+library clibm.lib
+import ACCEPT WINSOCK.1
+import BIND WINSOCK.2
+import CLOSESOCKET WINSOCK.3
+import CONNECT WINSOCK.4
+import GETSOCKNAME WINSOCK.6
+import INET_ADDR WINSOCK.10
+import LISTEN WINSOCK.13
+import RECV WINSOCK.16
+import SELECT WINSOCK.18
+import SEND WINSOCK.19
+import SETSOCKOPT WINSOCK.21
+import SHUTDOWN WINSOCK.22
+import SOCKET WINSOCK.23
+import GETHOSTBYNAME WINSOCK.52
+import WSAGETLASTERROR WINSOCK.111
+import WSACANCELBLOCKINGCALL WINSOCK.113
+import WSAISBLOCKING WINSOCK.114
+import WSASTARTUP WINSOCK.115
+import WSACLEANUP WINSOCK.116

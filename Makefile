@@ -2490,6 +2490,32 @@ $(DOS)/TELNET.EXE: $(TELNET_OBJ) $(B)/shell/telnet/telnet.res shell/telnet/telne
 	    option resource=$(B)/shell/telnet/telnet.res file { $(TELNET_OBJ) }
 	python3 tools/nemark.py $@ 3.10
 
+# ---- shell: FTP.EXE (shell/ftp; ARCHITECTURE.md 15.24) ----
+# (not in the install tree: a program of TCP/IP's)
+FTP_OBJ := $(B)/shell/start.o $(B)/shell/ftp/ftp.o $(B)/shell/ftp/con.o
+winsock: $(DOS)/FTP.EXE
+$(B)/shell/ftp/%.ico: tools/smallicons.py tools/mkicons.py
+	@mkdir -p $(@D)
+	python3 tools/smallicons.py $* $@
+$(B)/shell/ftp/ftpver.bin: tools/mkver.py
+	@mkdir -p $(@D)
+	python3 tools/mkver.py $@ --file 3.11.0.160 --type 1 \
+	    "CompanyName=the w16 contributors" "FileDescription=w16 FTP" \
+	    FileVersion=3.10 InternalName=FTP \
+	    "LegalCopyright=Public domain (CC0 1.0), see the w16 repository" \
+	    OriginalFilename=FTP.EXE ProductName=w16 ProductVersion=3.10
+$(B)/shell/ftp/%.o: shell/ftp/%.c shell/ftp/con.h
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -fo=$@ $<
+$(B)/shell/ftp/ftp.res: shell/ftp/ftp.rc shell/ftp/con.h $(B)/shell/ftp/ftp.ico $(B)/shell/ftp/ftpver.bin
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/ftp -i=$(B)/shell/ftp -fo=$@ $<
+$(DOS)/FTP.EXE: $(FTP_OBJ) $(B)/shell/ftp/ftp.res shell/ftp/ftp.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @shell/ftp/ftp.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/shell/ftp/ftp.map \
+	    option resource=$(B)/shell/ftp/ftp.res file { $(FTP_OBJ) }
+	python3 tools/nemark.py $@ 3.10
+
 # ---- shell: REVERSI.EXE (shell/reversi; ARCHITECTURE.md 15.17), the
 # traditional game with w16's own board and computer player ----
 REVERSI_OBJ := $(B)/shell/start.o $(B)/shell/reversi/main.o $(B)/shell/reversi/game.o
