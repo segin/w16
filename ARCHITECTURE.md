@@ -1590,7 +1590,7 @@ ZOI: the VMM's limits are the architecture's: 8192 LDT descriptors (64 KB), the 
 
 ### 12.5 The VxD API entries (INT 2Fh 1684h)
 
-`vxdapi.c` hands out protected-mode entries for exactly Windows 3.1's set (VPICD, VTD, Reboot, VDD, VMD, VKD, VCD, SHELL, PageFile, VTDAPI; ARCHITECTURE 12.2) as HLT breakpoints in the host's ring-3 segment. VX3 (`tests/apps/vx3.c`, run as the shell with `tests/refrun.sh VX3.EXE /3`) recorded function 0 of each under Windows 3.1: AX=030Ah for VPICD, VTD, VDD, VCD, SHELL (BX=1000h); VMD 0300h, VKD 0200h, PageFile 010Ah, VTDAPI 0001h; Reboot has none (carry set). w16 returns these. During the boot to Program Manager only these come: VPICD 0 (version), VMD AX=0100h (MOUSE.DRV: BX=7404h CX=0071h DX=0500h), VDD AX=000Ch (VGA.DRV: BX=9B0Ah CX=3101h DX=0 SI=01F4h DI=0106h), Reboot AX=0201h (KERNEL). VX5 (`tests/apps/vx5.c`, `tests/refrun.sh VX5.EXE /3`) replays them with the same registers under Windows 3.1: VMD 0100h fails, carry set and every register unchanged, also when it is the first call (w16's MOUSE.DRV in place of Microsoft's); VDD 000Ch returns AX = BX, carry clear, the rest unchanged; Reboot 0202h returns in ES:DI exactly what KERNEL's 0201h set (0117h:A5ADh). Ralf Brown's Interrupt List 61 (INT 2Fh 1684h BX=0009h) documents Reboot's 0100h (warm boot), 0201h (set KERNEL's Ctrl+Alt+Del handler ES:DI and its sanity-check byte DS:SI), 0202h (get it), 0203h (the "application not responding" box), 0204h (set/reset the PM INT 01h handler). w16 answers VMD 0100h, VDD 000Ch and Reboot 0201h/0202h as observed; other functions are traced and fail with carry set. VX5 also showed that the entries' offsets (003Bh:0360h + 2n) are handed out in the order devices are first asked for, not in device order (they differ between a boot with Microsoft's MOUSE.DRV and one with w16's); w16 uses device order (UNVERIFIED that anything depends on it). No V86 API entries yet (Windows 3.1 has VPICD, VTD, VMD, DOSMGR).
+`vxdapi.c` hands out protected-mode entries for Windows 3.1's set, but for the devices that are modules with an API of their own (VCD's: 12.34) (VPICD, VTD, Reboot, VDD, VMD, VKD, VCD, SHELL, PageFile, VTDAPI; ARCHITECTURE 12.2) as HLT breakpoints in the host's ring-3 segment. VX3 (`tests/apps/vx3.c`, run as the shell with `tests/refrun.sh VX3.EXE /3`) recorded function 0 of each under Windows 3.1: AX=030Ah for VPICD, VTD, VDD, VCD, SHELL (BX=1000h); VMD 0300h, VKD 0200h, PageFile 010Ah, VTDAPI 0001h; Reboot has none (carry set). w16 returns these. During the boot to Program Manager only these come: VPICD 0 (version), VMD AX=0100h (MOUSE.DRV: BX=7404h CX=0071h DX=0500h), VDD AX=000Ch (VGA.DRV: BX=9B0Ah CX=3101h DX=0 SI=01F4h DI=0106h), Reboot AX=0201h (KERNEL). VX5 (`tests/apps/vx5.c`, `tests/refrun.sh VX5.EXE /3`) replays them with the same registers under Windows 3.1: VMD 0100h fails, carry set and every register unchanged, also when it is the first call (w16's MOUSE.DRV in place of Microsoft's); VDD 000Ch returns AX = BX, carry clear, the rest unchanged; Reboot 0202h returns in ES:DI exactly what KERNEL's 0201h set (0117h:A5ADh). Ralf Brown's Interrupt List 61 (INT 2Fh 1684h BX=0009h) documents Reboot's 0100h (warm boot), 0201h (set KERNEL's Ctrl+Alt+Del handler ES:DI and its sanity-check byte DS:SI), 0202h (get it), 0203h (the "application not responding" box), 0204h (set/reset the PM INT 01h handler). w16 answers VMD 0100h, VDD 000Ch and Reboot 0201h/0202h as observed; other functions are traced and fail with carry set. VX5 also showed that the entries' offsets (003Bh:0360h + 2n) are handed out in the order devices are first asked for, not in device order (they differ between a boot with Microsoft's MOUSE.DRV and one with w16's); w16 uses device order (UNVERIFIED that anything depends on it). No V86 API entries yet (Windows 3.1 has VPICD, VTD, VMD, DOSMGR).
 
 ### 12.6 The VxDs w16 needs
 
@@ -1613,7 +1613,7 @@ A complete replacement for WIN386.EXE provides the VMM and every VxD that the or
 - **External `.386` files:**
   - IFSMGR (0484h), VFAT (0486h), VCACHE (048Bh), IOS (0010h; it takes BLOCKDEV's ID): 32-bit file and disk access;
   - VSHARE (0483h), VXDLDR (0027h), VPMTD (003Ah);
-  - VCOMM (002Bh), SERIAL and LPT.
+  - VCOMM (002Bh), SERIAL and LPT: w16 has its own (12.35).
 - **In a networked install** (not in our reference copy; a networked WfW 3.11 reference is in progress, not merged yet): the redirector, server, NDIS and protocol VxDs.
 
 **The boot set.** The VMM itself calls into VPICD, VTD, V86MMGR, PageSwap, VMCPD, VNETBIOS, DOSMGR and SHELL. The VxDs that do work during Sys_Critical_Init, Device_Init and Init_Complete add VDD, VKD, BLOCKDEV, VDMAD and PageFile. Of the VMM's 242 services, 199 are called by some module.
@@ -1629,7 +1629,7 @@ Each piece's route is recorded here as it is built.
 - **API entries** for the ten VxDs Windows 3.1 exposes to programs (§12.5).
 - **Answered as Windows 3.1 does** (VX5, §12.5): the VMD, VDD and Reboot API calls of the boot.
 - **The VxD loader** (§12.7): SYSTEM.INI's devices loaded, the control messages in init order, INT 20h dynamic links; Microsoft's VTDAPI.386 loads and answers its API. w16's built-in devices are part of the VMM module so far (VTD's services, the API entries of §12.5).
-- **w16's own VxD modules** (§12.8): VPICD, VMD, VKD, REBOOT, VSD, VMPOLL, VDMAD so far.
+- **w16's own VxD modules** (§12.8): VPICD, VMD, VKD, REBOOT, VSD, VMPOLL, VDMAD, BLOCKDEV and INT13 (§12.25), WDCTRL, VNETBIOS, VCD (§12.34).
 - **Not yet:** most of the 242 VMM services, the other built-in devices as W3 modules, devices that run code in the VM at init (Simulate_Int, nested execution). The DDK's Virtual Device Adaptation Guide (`.tools/docs/vdag31`, from the same help-file archive as `ddag31`) documents the control messages, the services and the client register structure.
 
 ### 12.7 The VxD loader
@@ -1650,7 +1650,7 @@ Each piece's route is recorded here as it is built.
 
 ### 12.8 w16's own VxD modules; VPICD
 
-**Modules.** w16's built-in devices become LE modules of their own in WIN386.EXE's W3 table, under Windows 3.1's module names, loaded by the `*name` SYSTEM.INI gives (12.7) like any other device; the first is VPICD. They are written in C (`win386/vxd/*.c`, wcc386 flat) with a small nasm part per module (`*ddb.asm`: the DDB with Windows 3.1's name, ID, version and init order, read from its file with readexe; the service table) and the shared run-time `win386/vxd/vxdrt.asm` and `win386/include/vxdrt.inc`: ENTRY (a control, API or callback procedure handing the registers to a C function as a `struct vregs`, flags included), SERVICES (the DDB's service table into one C dispatcher), VXDCALL (a dynamic link callable from C) and `vxd_call_proc` (calling another device's procedure with a register block). `win386/include/w16vxd.h` holds what they share with the VMM: `struct vregs`, the DDK's Client_Reg_Struc, VxD_Desc_Block and VPICD_IRQ_Descriptor. The loader's list of built-in names that need no module (12.7) shrinks as modules come.
+**Modules.** w16's built-in devices become LE modules of their own in WIN386.EXE's W3 table, under Windows 3.1's module names, loaded by the `*name` SYSTEM.INI gives (12.7) like any other device; the first is VPICD, the newest VCD (12.34). They are written in C (`win386/vxd/*.c`, wcc386 flat) with a small nasm part per module (`*ddb.asm`: the DDB with Windows 3.1's name, ID, version and init order, read from its file with readexe; the service table) and the shared run-time `win386/vxd/vxdrt.asm` and `win386/include/vxdrt.inc`: ENTRY (a control, API or callback procedure handing the registers to a C function as a `struct vregs`, flags included), SERVICES (the DDB's service table into one C dispatcher), VXDCALL (a dynamic link callable from C) and `vxd_call_proc` (calling another device's procedure with a register block). `win386/include/w16vxd.h` holds what they share with the VMM: `struct vregs`, the DDK's Client_Reg_Struc, VxD_Desc_Block and VPICD_IRQ_Descriptor. The loader's list of built-in names that need no module (12.7) shrinks as modules come.
 
 **What Windows 3.1's VPICD answers** (VXP, at its Sys_Critical_Init unless said): VPICD_Get_Version AX=030Ah, EBX=1, ECX=0Fh; VPICD_Get_IRQ_Complete_Status (service 0Bh) carry set for IRQ 0 (VTD's; ECX=40h) and IRQ 1 (VKD's; ECX=0), clear for IRQ 5 (ECX=4: it is masked) and for IRQ 12 at init (ECX=0) but set at System_Exit (VMD takes IRQ 12 later, when the mouse driver registers); VPICD_Convert_IRQ_To_Int (0Dh) in the System VM 1 -> 9, 12 -> 74h, 16 carry set; VPICD_Convert_Int_To_IRQ (0Eh) carry set for 74h and 21h. Its PM API function 0 gives AX=030Ah (12.5). Its DDB: "VPICD", 0003h, 3.10, init order 0C000000h, 21 services, V86 and PM API procedures.
 
@@ -2409,6 +2409,84 @@ Leases are kept in `DHCP.BIN` in the Windows directory in Microsoft's format (51
 
 **Tested:** `tcpcmp.sh` with all of them (IPCONFIG, NBTSTAT, TRACERT and the packets of `tests/scripts/wire/ip.peer` besides what is above), VIP alone too; `tests/tcp/dhcptest.sh`: a scripted server that is silent, refuses, gives short leases and all the options above. VXJ.386 (`tests/vxd/vxj.c`) logs the calls to NDIS and the settings read. **Not tested:** several cards, an address conflict, DHCP without IFSMGR's other drivers.
 
+### 12.34 VCD: the virtual COM port device (`win386/vxd/vcd.c`)
+
+A module of WIN386.EXE, VCD (000Eh, 3.10, init order 30000000h), as Windows 3.1's. A COM port has one owner among the VMs. The owner's accesses go straight to the chip; the others' are trapped. Until it, w16 let every VM at the ports, Windows 3.1's COMM.DRV could open no port under w16's WIN386, and a DOS box got 2 of 300 bytes at 900 a second.
+
+**What a VM without the port sees** (registers 0 to 6; 7 is not trapped; words and strings come byte by byte):
+
+| Register | Read | Write |
+|---|---|---|
+| data | contends for the port | contends |
+| data, interrupt enable with the divisor latch on | its own divisor | kept |
+| interrupt enable, line control | its own | kept; line control also makes the two status registers fresh |
+| interrupt cause | 01h | nothing |
+| modem control | its own | kept; with OUT2 or loop mode contends |
+| line status, modem status | the first time as DOS left them (line status with 60h set), then contends | nothing |
+
+Opening the port's IRQ at the interrupt controller contends too. **Contending:** a port nobody has is given at once; so is one whose owner has not used it for COMxAutoAssign seconds (default 2; 0 at once, -1 never). Use is getting the port, the end of an interrupt, an INT 14h, a call of Windows' serial driver; not a program that only polls. Else the user is asked, once: the VM that does not get the port reads FFh and its writes go nowhere, without another question, until it has had the port again or the time is over. A new owner's divisor, line control, interrupt enables and modem control go into the chip; the old one's are kept, its interrupts and OUT2 turned off, DTR, RTS and the line control left.
+
+**Asking.** SHELL_Resolve_Contention (SHELL's service 1): a DOS program that wants the device is held, its WINOA386 gets event 41Dh, asks SHELL (function 0Dh) for the owner (EDX) and the device's name (ESI), shows Device Conflict with both titles and gives the event back with the VM chosen in ECX (function 0Ch). When Windows wants the device, and in w16 also when the DOS program is inside DOS, a text screen asks for Y or N. SHELL_Message for the System VM and SHELL_SYSMODAL_Message are such text screens (REBOOT's; before, only a line in the trace).
+
+**Services:** 0 the version; 1 a port global (another device shares it out: nothing trapped, no contention) or not; 2 its owner; 3 a port virtualised: a list of twenty procedures (owner changed; hardware interrupt, virtual interrupt, EOI, mask change, IRET; in and out for each register), extra bytes behind the port's structure at 64h and in every VM's control block. Its fields up to 3Ch are where Windows 3.1's are: COMBUFF reads them. Each procedure gets ESI the structure. Under Windows for Workgroups 3.11's version also its services 4 to 8, for VCOMM.386.
+
+**The PM API** (System VM only; DX the function, CX the port from 0):
+
+| DX | |
+|---|---|
+| 0, 1 | the version; the ports there are, a bit each |
+| 2, 3 | COMxAutoAssign in ms, BX:AX, read and set |
+| 4 | the port for the serial driver; AL bit 0 although a DOS program has it, bit 1 a driver of Windows 3.1; DS:SI+DI a byte whose bit 0 tells it that a DOS program took the port. AX the address, DX the IRQ, CX:EDI a ring-0 procedure to call when it uses the port, EBX for that call's ESI. Carry: not to be had, with the zero flag when a DOS program has it |
+| 5 | given back |
+| 6 | wanted back: AX FFh when it is had |
+
+**Settings** ([386Enh]): MaxCOMPort, COMxBase (only where the BIOS has no address), COMxIrq (0 or past 15: no such port), COMxAutoAssign, COMVerifyBase, COMMDRV30, COMBoostTime.
+
+**VPICD** gained what the serial driver needs: an IRQ shared by several devices (the newest is asked first; carry passes it on; requests per device), the masks of all VMs together for automatic masking (before, the System VM's alone), and the bimodal interrupt handlers of its PM API (1 install, 2 remove; the handler's registers and the API it calls in ring 0 are in `vpicd.c`). The driver's segments lie below 1 MB, which is each VM's own: ring 0 must use the VM's high linear address for them.
+
+**Different on purpose:**
+- COMBoostTime works, in milliseconds. Windows 3.1 reads COMBoostTimeBase instead (seconds, three decimals) and leaves COMBoostTime alone; w16 takes both.
+- A box with COM3 that opens IRQ 4 is not asked about COM1, which has the same IRQ (3.1 asks, and the first box then gets no more bytes).
+- A list of service 3 without a control or an EOI procedure does not stop Windows. With such a list 3.1's service 2 answers that nobody has the port, and a new box starts with line control 0; w16's gives the owner, and the chip's.
+- A VM that does not run gets the processor at once for its port's interrupt, for at most 50 ms.
+- COMIrqSharing is not read: 3.1 shared COM1's and COM3's IRQ with it and without it.
+- The messages are in w16's words; the text screens and the box as Windows 3.1's.
+
+**Found on the way, fixed:** a box whose program ended under MS-DOS did not come back when KRNL386 had added a table to DOS's chain of file tables (its end is instance data now); a program that ended before its window was there left the box behind; the VMM's trace no longer writes to COM1 while something uses the port ([w16] vmmtraceport).
+
+**Tested:** `tests/vcdcmp.sh`, boot-test case `vcd`: the 33 compared scenarios have the same log under Windows 3.1's WIN386 and w16's (1438 lines: the registers a box sees, who gets the port and when, the questions and their answers, the PM API, bytes both ways at 9600 to 115200 baud, a second device on the IRQ, service 3 with a list of a probe's), with Windows 3.1's COMM.DRV; four of them also with w16's COMM.DRV and four with w16's WINOA386, whose Device Conflict box is the same as 3.1's pixel for pixel; a WIN386 without VCD is noticed. **Not tested:** real hardware; a serial mouse (VMD does not yet make its port global); MCA machines; more than four ports; a COMM.DRV of Windows 3.0 (COMMDRV30). w16 has no COMBUFF yet: a box's bytes are not buffered.
+
+### 12.35 VCOMM.386, SERIAL.386, LPT.386: 32-bit communications (`win386/vcomm`)
+
+Windows for Workgroups 3.11's three external VxDs, w16's own, built to `build/win386`. They work in Windows for Workgroups 3.11, each beside Microsoft's others and all together, with its COMM.DRV. They are not in the install tree: w16's COMM.DRV drives the chips itself.
+
+- **VCOMM** (002Bh, 1.00, init order 2FFFFFFFh) owns no hardware: port drivers register ports by name, clients open them and call the driver's functions through VCOMM.
+- **SERIAL** (no device number, 30000000h): COM1 to COM4, from the BIOS's table or COMxBase with COMxIrq (both must be there); 8250 to 16550A.
+- **LPT** (80000000h): LPT1 to LPT3, polled, up to 800 bytes at once, the rest 10 ms later. It does not call VPD, which w16 does not have.
+
+**VCOMM's services** (C calling convention but 0; the port's structure is the handle): 0 version (EAX 0100h), 1 driver registered (called back at once with 0), 2 / 3 / 22 a port taken from VCD, given back, wanted back, 4 opened by name (or IE_ error), 5 SetCommState, 6 GetCommState, 7 SetupComm, 8 TransmitCommChar, 9 close, 10 queue status, 11 ClearCommError, 12 modem status, 13 properties, 14 EscapeCommFunction, 15 purge, 16 / 17 event mask, 18 write, 19 read, 20 notification, 21 the last error, 23 / 24 read and write notification, 25 a port added. The API (V86 and protected mode, AX 0 to 13) is COMM.DRV's; `vcomm.c` has its registers. The port structure's first 94h bytes, the DCB and the driver's 19 functions are in `vcomm.h`.
+
+**Observed, and followed:**
+- Read, TransmitCommChar and LPT's queue status return -1 for success, the others 1.
+- SetCommState's last argument: bit 0 baud rate, 1 flags, 2 XonLim, 3 XoffLim, any of 4 to 6 the whole line format, 7 XonChar, 8 XoffChar, 9 ErrorChar, 10 EofChar, 11 EvtChar, 12 EvtChar2, 13 to 15 the RLSD, CTS and DSR time-outs, 16 TxDelay. The word at 14h is always taken.
+- Baud rates from FF10h on are CBR_ values: 115200 is refused (IE_BAUDRATE).
+- API 13: DX is the receive count, SI the transmit count. API 2 has the port on the stack only.
+- CN_EVENT comes only when an event's bit was not set yet. Event 4000h: a byte was sent.
+- Microsoft's drivers do not keep all registers in calls with the C convention: w16's save their own around each call of another device.
+
+**Different on purpose:**
+- Notifications of several kinds that come together are told in one call with all their bits; Microsoft's tells only the first.
+- XON received or a break ended while bytes wait starts the transmitter; with Microsoft's it stands still until the next write.
+- 1.5 stop bits with 5 data bits are sent; Microsoft's sends one.
+- LPTn cannot be opened a second time while it is open.
+- GetCommProperties gives the port's properties; Microsoft's SERIAL copies unrelated memory.
+- The API takes only ports it opened itself (EBX is a ring-0 address from the program); a VM's ports are closed when it ends.
+- Messages in w16's words.
+
+**Tested:** `tests/vcommcmp.sh`, boot-test case `vcomm`: 19 scenarios in Windows for Workgroups 3.11 on QEMU, each with w16's drivers in Microsoft's place one at a time and together: 57 comparisons, 2946 lines of log, all the same as with Microsoft's three. The probe VxD VXO.386 is a port driver below VCOMM (every function, its arguments, what goes back to the program) and a client above it; programs use COM1, COM2 and LPT1 through COMM.DRV; a scripted far end; queues, flow control both ways, baud rates and line formats in the chip, notifications, FIFO settings, a DOS box that takes COM1. A SERIAL.386 without ports is noticed.
+
+**Not tested:** real hardware; parity, framing and overrun errors, carrier detect and ring (QEMU's port has none); a printer that is busy, out of paper or off (the CE_ errors, RESETDEV's effect); COMxForceDSR; the IRQ conflict message; w16's WIN386 under them. **Not done:** ETX/ENQ flow control, the CTS, DSR and RLSD time-outs of the DCB (kept only).
+
 ## 13. SHELL
 
 `SHELL.DLL` (module SHELL) is the shell library of Windows 3.1: the registration database, drag and drop for receivers, `ShellExecute`/`FindExecutable`, icon extraction, the About box, environment substitution, and the shell hook. w16's is `shell/shelldll/` (`make shelldll`: `build/dos/SHELL.DLL`, also `build/w16/SYSTEM/SHELL.DLL`). It is a drop-in replacement: copied over `WINDOWS\SYSTEM\SHELL.DLL` it serves Microsoft's Program Manager, File Manager and applets. Windows 2.x has no SHELL.DLL (§8), so there is no 2.x build.
@@ -2543,7 +2621,7 @@ ZOI: no fixed limit on applets, applet DLLs or [MMCPL] entries (arrays grow); th
 
 **Observed on 3.1** (`WIN /3`, its own WIN386; `tests/scripts/cpl/en*.txt`): Control Panel shows "386 Enhanced" only in 386 Enhanced mode, from SYSTEM\CPWIN386.CPL. Device Contention lists the serial ports the BIOS reports ("Com1", "Com2" in DOSBox) with Always Warn, Never Warn, Idle (in sec.) (2 when absent); Scheduling: Windows in Foreground and Background (WinTimeslice, 100,50), Exclusive in Foreground (WinExclusive), Minimum Timeslice (MinTimeslice, 20). OK checks the minimum timeslice first ("Invalid minimum timeslice value; it must be a value between 1 and 10000."), then the foreground and background values ("Invalid foreground value.", "Invalid background value.") in "Control Panel - 386 Enhanced" boxes, then writes MinTimeslice, WinTimeslice=fg,bg, WinExclusive (0/1) and ComNAutoAssign for every listed port (0 Never Warn, -1 Always Warn, else the seconds), changed or not, and closes without a restart prompt. Virtual Memory: Current Settings (drive, size, "Temporary (using MS-DOS)"); Change>> widens the dialog to New Settings (drive with a picture, type Permanent/Temporary/None, Space Available, Recommended Maximum Size, New Size) and removes the disabled Use 32-Bit Disk Access; OK after Change asks "Are you sure you want to make changes to virtual-memory settings?"; Yes writes [386Enh]: a temporary file's new size as MaxPagingFileSize (no restart), None as Paging=0 with PagingFile and MaxPagingFileSize removed, followed by a restart dialog (Restart Windows, Continue) over the Virtual Memory dialog, which closes after it; None keeps the temporary file's figures. A permanent file on DOSBox's drive is refused ("A permanent swap file has been found on a drive where one cannot be created ..."), so what 3.1 writes for one was not seen.
 
-**w16** (`shell/cpl/win386`): the same dialogs (layouts, IDs and styles from the window dumps; the cpArrow class shared with MAIN.CPL, `shell/cpl/arrow.c`; the icon w16's own, `tools/cplicons.py`: a chip marked "32", where 3.1's, as seen on screen, is a chip marked "386"). Differences: the swap file's figures (3.1 takes them from its WIN386, presumably the PageFile device's API, not observed; w16 computes Space Available as the drive's free space plus the current temporary file, the recommended maximum as half of it at most MaxPagingFileSize: 61,440 KB where 3.1 shows 59,376); a permanent file is written as PermSwapDOSDrive/PermSwapSizeK (the keys 3.1's Setup documents) without making 386SPART.PAR. **What w16's WIN386 honours** (`win386/ldr` reads them, `vm.c` schedules): WinTimeslice is the System VM's foreground and background priority, MinTimeslice scales every VM's slice (priority / 50 ticks at 20 ms; w16's slices at the defaults are what they were), WinExclusive keeps the other VMs from running while Windows has the focus; all three at Windows' start (UNVERIFIED whether 3.1's applet changes the running VMM at once: it asks for no restart; w16's does not). ComNAutoAssign, COMnBase/COMnIrq and the swap file keys are saved only: w16's WIN386 has no virtual COM device (VCD) and does no paging yet (12.4).
+**w16** (`shell/cpl/win386`): the same dialogs (layouts, IDs and styles from the window dumps; the cpArrow class shared with MAIN.CPL, `shell/cpl/arrow.c`; the icon w16's own, `tools/cplicons.py`: a chip marked "32", where 3.1's, as seen on screen, is a chip marked "386"). Differences: the swap file's figures (3.1 takes them from its WIN386, presumably the PageFile device's API, not observed; w16 computes Space Available as the drive's free space plus the current temporary file, the recommended maximum as half of it at most MaxPagingFileSize: 61,440 KB where 3.1 shows 59,376); a permanent file is written as PermSwapDOSDrive/PermSwapSizeK (the keys 3.1's Setup documents) without making 386SPART.PAR. **What w16's WIN386 honours** (`win386/ldr` reads them, `vm.c` schedules): WinTimeslice is the System VM's foreground and background priority, MinTimeslice scales every VM's slice (priority / 50 ticks at 20 ms; w16's slices at the defaults are what they were), WinExclusive keeps the other VMs from running while Windows has the focus; all three at Windows' start (UNVERIFIED whether 3.1's applet changes the running VMM at once: it asks for no restart; w16's does not). ComNAutoAssign, COMnBase and COMnIrq are w16's VCD's (12.34); the swap file keys are saved only.
 
 **Results** (`tests/cplscenarios.sh`, installation-05, 2026-11-21): the scenarios `fnsample`, `fnadd`, `fnaddnc`, `fnremove`, `fntt`, `fnttonly` (Fonts), `ptset`, `ptadv` (Ports), `en386`, `envalid`, `envm` (386 Enhanced in `WIN /3` on 3.1's WIN386) and `en386w`, `envmw` (the w16 run on w16's WIN386 as well): CONTROL.INI, WIN.INI and SYSTEM.INI byte-identical to 3.1's in all 13; every Fonts sample (TrueType, raster, vector), the TrueType dialog, the Remove dialog and the 386 Enhanced dialog and its error boxes 0 pixels; what differs is w16's icon art (the panel, the Ports buttons), "w16" for "Windows" in the restart prompts and the swap file's figures (`tests/scripts/cpl.baseline`).
 

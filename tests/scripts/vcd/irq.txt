@@ -1,0 +1,20 @@
+; interrupts: the transmitter's, received bytes, the port taken over with its interrupts on, the owner gone
+[ini]
+386Enh:COM1Buffer=0
+386Enh:COM2Buffer=0
+386Enh:COM3Buffer=0
+386Enh:COM4Buffer=0
+386Enh:COM1AutoAssign=0
+vxa:hooks=1
+[win]
+xC:\A.PIF xC:\B.PIF g8 g9 z2000 i4 q
+[a]
+b1 w3=83 w0=0C w1=00 w3=03 w4=0B r0 k4 w1=07 z200 c w1=01 oA1; z1500 c s1 g2 z500 c r1 r4 i4 c s8 q
+[b]
+b1 g1 r5 v2,1 r5 v2,1 w1=05 w4=0B w3=03 p1 p4 k4 oB1; z1500 c p1 p4 i4 K s2 s9 q
+[peer]
+wait A1; 60
+bytes 40 400
+wait B1; 60
+bytes 60 400
+sleep 5

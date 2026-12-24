@@ -1,0 +1,14 @@
+; the chip after its owner: a box ended, one switched away from, the values a new box starts with
+[ini]
+386Enh:COM1Buffer=0
+386Enh:COM2Buffer=0
+386Enh:COM3Buffer=0
+386Enh:COM4Buffer=0
+386Enh:COM1AutoAssign=0
+vxa:hooks=1
+[win]
+b1 p1 p3 p4 xC:\A.PIF g8 z2000 v2,1 p1 p3 p4 i4 p5 xC:\B.PIF g9 z2000 p1 p3 p4 v2,1 r3 r1 r4 w3=83 r0 r1 w3=03 q
+[a]
+b1 w3=83 w0=18 w1=00 w3=1B w1=0F w4=0B r1 r3 r4 v2,1 k4 p1 p3 p4 s8 q
+[b]
+b1 r3 r4 r1 w3=83 r0 r1 w3=03 r5 r5 v2,1 p1 p3 p4 w4=0B w1=01 p1 p4 s9 q

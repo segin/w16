@@ -1,0 +1,5 @@
+; Notifications of several kinds at once (not compared: Microsoft's tells only of the first)
+[ini]
+386Enh:+device=C:\VXO.386
+[win]
+M1 OCOM9:9600,e,7,2 E N7 z500 N3 z300 N4 z300 X q

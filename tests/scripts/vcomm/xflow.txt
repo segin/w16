@@ -1,0 +1,22 @@
+; XON and XOFF, both ways, and the lines
+[ini]
+386Enh:+device=C:\VXO.386
+[win]
+A0=COM1 V4,@0,* V7,$,@400,100,@600,80,0
+F700=300000008025000001030000200000002000000000000800001113000000000000000000000000000000000000000000
+V5,$,@700,FFFFFFFF A800=#1;abcdefgh V18,$,@800,3,@760 z1500 V18,$,@803,8,@760 z500 V10,$,@740 D740,C A800=#2; V8,$,41 V10,$,@740 D740,C z2500 V10,$,@740 D740,C
+A800=#3; V18,$,@800,3,@760 z2500 V10,$,@740 D740,C V19,$,@900,40,@760 V10,$,@740 D740,C V19,$,@900,100,@760 D760,4 z500 V10,$,@740 D740,C z500 V10,$,@740 D740,C
+F700=300000008025000001600000200000002000000000000800001113000000000000000000000000000000000000000000 V5,$,@700,FFFFFFFF p4 A800=#4; V18,$,@800,3,@760 z2000 p4 V19,$,@900,100,@760 D760,4 p4 z500 p4 V9,$ q
+[peer]
+wait #1; 60
+send \x13
+sleep 3
+send \x11
+wait #3; 60
+bytes 16
+send \x20
+sleep 0.3
+bytes 17 1000
+send zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+wait #4; 60
+send yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy

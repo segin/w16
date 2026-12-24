@@ -1,0 +1,11 @@
+; COM1Fifo=2, COM1RxTrigger=4, COM1TxFifo
+[ini]
+386Enh:+device=C:\VXO.386
+386Enh:COM1Fifo=2
+386Enh:COM1RxTrigger=4
+386Enh:COM1TxFifo=0
+[win]
+OCOM1:9600,n,8,1 p2 Tthe_transmitter_with_its_queue z500 T#1; z1500 G Q X p2 q
+[peer]
+wait #1; 60
+bytes 200

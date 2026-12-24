@@ -108,6 +108,25 @@ BEGIN
     CONTROL "", IDC_FONTPREVIEW, "WOAFontPreview", 0x50000000, 11, 125, 218, 26
 END
 
+/* Device Conflict: measured on Windows 3.1's screen (tests/scripts/vcd/
+   dlg.txt; the box is system modal, so no program can ask for its
+   controls while it is up): the window 348 x 177 at 18,22 from the box's
+   client area, MS Sans Serif 8 bold, whose dialog base units are 7 x 13 */
+IDD_CONFLICT DIALOG 13, 28, 194, 92
+STYLE DS_SYSMODAL | DS_MODALFRAME | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
+CAPTION "Device Conflict"
+FONT 8, "MS Sans Serif"
+BEGIN
+    CONTROL "", IDC_OWNER, "Button", 0x50030004, 50, 5, 140, 12
+    CONTROL "", IDC_CONTENDER, "Button", 0x50000004, 50, 20, 140, 12
+    CONTROL "", 970, "Static", 0x50020003, 11, 7, 18, 20
+    CONTROL "Both of these programs want to use", 100, "Static", 0x50020000, 7, 38, 146, 10
+    CONTROL "", IDC_CONFLICT, "Static", 0x50020000, 154, 38, 38, 10
+    CONTROL "now, and it can serve only one of them.", 101, "Static", 0x50020000, 7, 48, 180, 10
+    CONTROL "Choose the program that gets it.", 102, "Static", 0x50020000, 7, 58, 180, 10
+    CONTROL "OK", IDOK, "Button", 0x50030001, 81, 72, 32, 14
+END
+
 STRINGTABLE
 BEGIN
     /* the control menu's items: the standard ones without their
@@ -135,5 +154,6 @@ BEGIN
     IDS_NOMEM       "Insufficient memory to run the application.\n\nQuit one or more w16 applications to increase available memory, and try again."
     IDS_NOGRABBER   "Cannot run the application."
     IDS_NOWINDOW    "This application cannot run in a window due to the way it uses the display.\n\nRun the application in a full screen."
+    IDS_WINDOWS     "w16"
     IDS_GPFAULT     "This application has violated system integrity due to an invalid general protection fault and will be terminated.\n\nQuit all applications, quit w16, and then restart your computer."
 END

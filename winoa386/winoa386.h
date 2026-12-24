@@ -52,3 +52,10 @@
 #define IDC_CHARH           210
 #define IDC_WINPREVIEW      500
 #define IDC_FONTPREVIEW     501
+#define IDS_WINDOWS         26      /* Windows' name in the conflict box */
+
+/* a device two programs want */
+#define IDD_CONFLICT        7
+#define IDC_OWNER           10
+#define IDC_CONTENDER       11
+#define IDC_CONFLICT        12

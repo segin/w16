@@ -1,0 +1,24 @@
+; the device conflict box: its window and controls; the second program chosen with the keys
+[ini]
+386Enh:COM1Buffer=0
+386Enh:COM2Buffer=0
+386Enh:COM3Buffer=0
+386Enh:COM4Buffer=0
+386Enh:COM1AutoAssign=-1
+vxa:hooks=1
+[win]
+xC:\A.PIF xC:\B.PIF g1 dDevice_Conflict s3 g8 g9 z500 q
+[a]
+b1 w3=03 w4=0B r5 v2,1 s1 g2 r3 v2,1 r5 r5 v2,1 s7 s8 q
+[b]
+b1 g1 r5 r5 v2,1 r5 v2,1 s2 g7 s9 q
+[input]
+sleep 34
+shot 1
+key Down
+sleep 1
+shot 2
+key Return
+sleep 4
+shot 3
+key Return

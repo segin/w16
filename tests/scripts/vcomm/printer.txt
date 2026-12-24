@@ -1,0 +1,5 @@
+; VCOMM from below: LPT3 is the probe's, a program uses it through COMM.DRV
+[ini]
+386Enh:+device=C:\VXO.386
+[win]
+M1 OLPT3:9600,n,8,1 Q Tabc E N2 z300 Q Y7 P X q

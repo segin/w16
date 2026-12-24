@@ -1,0 +1,16 @@
+; COMBoostTimeBase=50: the same
+[ini]
+386Enh:COM1Buffer=0
+386Enh:COM2Buffer=0
+386Enh:COM3Buffer=0
+386Enh:COM4Buffer=0
+386Enh:COMBoostTimeBase=50
+vxa:hooks=4
+[win]
+xC:\A.PIF g8 z300 q
+[a]
+b1 w3=83 w0=0C w1=00 w3=03 w4=0B r0 k4 w1=01 oA1; z1200 c s8 q
+[peer]
+wait A1; 60
+bytes 20 40
+sleep 5

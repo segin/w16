@@ -1,0 +1,5 @@
+# LPT.386: w16's (win386/vcomm), an LE VxD, the parallel ports' driver
+format windows vxd
+option quiet
+option nodefaultlibs
+export LPT_DDB.1

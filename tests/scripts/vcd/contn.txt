@@ -1,0 +1,24 @@
+; Windows wants the port a box has: No
+[ini]
+386Enh:COM1Buffer=0
+386Enh:COM2Buffer=0
+386Enh:COM3Buffer=0
+386Enh:COM4Buffer=0
+386Enh:COM1AutoAssign=-1
+vxa:hooks=1
+[win]
+b1 xC:\A.PIF g1 r5 r5 v2,1 r5 v2,1 s2 g8 r5 v2,1 s7 z500 q
+[a]
+b1 w4=0B r5 s1 g2 r5 v2,1 s8 g7 q
+[input]
+sleep 16
+shot 1
+key x
+sleep 1
+shot 2
+key n
+sleep 2
+shot 3
+key Return
+sleep 2
+shot 4

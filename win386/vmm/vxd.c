@@ -893,6 +893,20 @@ static void link_log(const char *s)
 {
     trace("%s", s);
 }
+/** @brief A procedure of the current VM's protected-mode program called to
+ *         its return, on the host stack (VPICD's bimodal handlers' function
+ *         6; only from an event, where that is safe). */
+static void link_user_call(vu32 sel, vu32 off, vu32 ds, vu32 es, vu32 edi)
+{
+    struct cregs in;
+    if (!cur_vm->pm) return;
+    memset(&in, 0, sizeof(in));
+    in.ds = ds;
+    in.es = es;
+    in.edi = edi;
+    dpmi_pm_farcall_regs(&in, sel, off, NULL, 0, NULL);
+}
+
 static int link_user_ok(vu32 lin, vu32 len, int write)
 {
     return lin_user_ok(lin, len, write);
@@ -1023,6 +1037,13 @@ void vxd_init(void)
         }
     for (i = 0; i < ndevs; i++)                     /* REBOOT's link (w16vxd.h) */
         if (devs[i]->device_id == 9 && devs[i]->ref_data) reboot_link_of(devs[i]->ref_data);
+    for (i = 0; i < ndevs; i++)                     /* VCD's link (w16vxd.h) */
+        if (devs[i]->device_id == 0x0E && devs[i]->ref_data
+            && ((struct vcd_link *)devs[i]->ref_data)->magic == VCD_LINK_MAGIC)
+            vmm_com_in_use = ((struct vcd_link *)devs[i]->ref_data)->in_use;
+    vpicd->gdt_alloc = gdt_alloc;
+    vpicd->gdt_free = gdt_free;
+    vpicd->user_call = link_user_call;
     vpicd->deliver = vmm_deliver;
     vpicd->cur_vm = link_cur_vm;
     vpicd->wake = link_wake;
@@ -2603,6 +2624,29 @@ static int prof_service(u32 svc, struct svcregs *s)
         v = prof_next((const char *)s->edi, (char *)s->edx);
         if (v) s->edx = (u32)v; else s->eflags |= EFL_CF;
         return 1;
+    case 0xAD: {                        /* Get_Profile_Fixed_Point: EAX default, ECX decimals */
+        /* the DDK: digits, a point, digits, a sign before them; EAX the
+         * number times 10 ** ECX, more decimals than that dropped */
+        u32 places = s->ecx;
+        int point = 0;
+        v = prof_find((const char *)s->esi, (const char *)s->edi, NULL);
+        s->eflags &= ~EFL_ZF;
+        if (!v) { s->eflags |= EFL_CF; return 1; }
+        if (!*v) { s->eflags |= EFL_ZF; return 1; }
+        if (*v == '+' || *v == '-') neg = *v++ == '-';
+        for (; ; v++) {
+            if (*v == '.' && !point) { point = 1; continue; }
+            if (*v < '0' || *v > '9') break;
+            any = 1;
+            if (point && !places) continue;
+            n = n * 10 + *v - '0';
+            if (point) places--;
+        }
+        if (*v && *v != ' ' && *v != '\t' && *v != ';') ok = 0;
+        while (places--) n *= 10;
+        if (any && ok) s->eax = neg ? (u32)-(s32)n : n; else s->eflags |= EFL_CF;
+        return 1;
+    }
     case 0xAB:                          /* Get_Profile_Decimal_Int: EAX default */
     case 0xAF:                          /* Get_Profile_Hex_Int */
     case 0xB1:                          /* Get_Profile_Boolean */

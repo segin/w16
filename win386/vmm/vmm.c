@@ -61,6 +61,27 @@ int io_trap_bit_on(u32 port)
     return port <= 0xFFFF && (tss.iomap[port >> 3] & (1 << (port & 7)));
 }
 
+/** @brief A free GDT descriptor made a 16-bit segment.
+ *  @param access the descriptor's access byte
+ *  @return its selector (RPL 0), 0 when the table is full */
+u32 gdt_alloc(u32 base, u32 limit, u32 access)
+{
+    u32 i;
+    for (i = GDT_FIRST_FREE; i < GDT_ENTRIES; i++)
+        if (!gdt[i * 8 + 5]) {
+            set_desc(gdt + i * 8, base, limit, access, 0);
+            return i * 8;
+        }
+    return 0;
+}
+
+/** @brief gdt_alloc's selector free again. */
+void gdt_free(u32 sel)
+{
+    sel &= 0xFFF8;
+    if (sel >= GDT_FIRST_FREE * 8 && sel < sizeof(gdt)) memset(gdt + sel, 0, 8);
+}
+
 /* a selector's descriptor, NULL for a null selector or an index past its
  * table */
 static u8 *sel_desc(u32 sel)
@@ -180,7 +201,9 @@ int memcmp(const void *a, const void *b, u32 n)
     return 0;
 }
 
-/* ---- trace on a serial port (COM1; DOSBox-X: serial1=file file:...) ---- */
+/* ---- trace on a serial port (COM1; DOSBox-X: serial1=file file:...;
+ * [w16] vmmtraceport): not while a VM has that port (VCD's link) ---- */
+int (*vmm_com_in_use)(u32 base);
 static void pic_init(u32 b1, u32 b2);
 static char *tbuf;                     /* fatal(): its message goes here */
 static u32 tbuf_len;
@@ -194,6 +217,7 @@ static void tchar(int c)
         return;
     }
     if (!info || !info->log_port) return;
+    if (vmm_com_in_use && vmm_com_in_use(info->log_port)) return;
     for (i = 0; i < 100000 && !(inb(info->log_port + 5) & 0x20); i++)
         ;
     outb(info->log_port, c);

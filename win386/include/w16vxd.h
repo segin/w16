@@ -119,17 +119,39 @@ struct vpicd_link {
        thousandth) */
     void (*log)(const char *s);
     vu32 trace;
+    /* the VMM's: a 16-bit GDT selector for base, limit and the access byte
+     * (0: no room), and one given back: the ring-0 twins of a bimodal
+     * interrupt handler's segments */
+    vu32 (*gdt_alloc)(vu32 base, vu32 limit, vu32 access);
+    void (*gdt_free)(vu32 sel);
+    /* the VMM's: a far procedure of the current VM's protected-mode
+     * program called, from an event (ds, es, edi as given) */
+    void (*user_call)(vu32 sel, vu32 off, vu32 ds, vu32 es, vu32 edi);
+};
+
+/* The VMM and w16's VCD: the DDB's reference data points at a struct
+ * vcd_link: has the COM port at an I/O address a user (the VMM's trace
+ * keeps off COM1 then) */
+#define VCD_LINK_MAGIC 0x4B4E4C43u          /* "CLNK" */
+struct vcd_link {
+    vu32 magic;
+    int (*in_use)(vu32 base);
 };
 
 /* The VMM and w16's REBOOT: the DDB's reference data points at a struct
  * reboot_link, whose functions the VMM fills in: a DOS VM's title (its
  * PIF's, as SHELL had it from WINOA386: the Ctrl+Alt+Del screen for a DOS
- * program shows it) and closing a DOS VM (that screen's Enter) */
+ * program shows it) and closing a DOS VM (that screen's Enter); REBOOT's
+ * for the VMM: a message as a text screen of its own, for SHELL's messages
+ * that Windows cannot show */
 #define REBOOT_LINK_MAGIC 0x4B4E4C52u       /* "RLNK" */
 struct reboot_link {
     vu32 magic;
     int (*title)(vu32 vm, char *buf, int n);    /* 0: none */
     void (*close)(vu32 vm);
+    /* title and text (broken into lines there); ask: "Press Y for Yes or N
+     * for No", 1 for Yes; else any key ends it */
+    int (*message)(const char *title, const char *text, int ask);
 };
 
 /* The VMM and w16's VDMAD: the DDB's reference data points at a struct
@@ -195,5 +217,8 @@ struct w32s_link {
 #define CB_HIGH_LINEAR(vm)  (*(vu32 *)((vm) + 4))
 #define CB_CLIENT(vm)       (*(vu32 *)((vm) + 8))
 #define CB_VMID(vm)         (*(vu32 *)((vm) + 12))
+/* a VM's linear address lin as it is reached whichever VM runs: the first
+ * megabyte is each VM's own, and has a second place high up */
+#define ANY_VM(vm, lin)     ((lin) < 0x110000u ? (lin) + CB_HIGH_LINEAR(vm) : (lin))
 
 #endif

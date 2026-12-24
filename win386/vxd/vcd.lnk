@@ -1,0 +1,5 @@
+# VCD.386: w16's VCD module (win386/vxd), an LE VxD, device 000Eh
+format windows vxd
+option quiet
+option nodefaultlibs
+export VCD_DDB.1

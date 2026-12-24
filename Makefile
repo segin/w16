@@ -1592,6 +1592,10 @@ $(W386)/WDCTRL.386: $(W386WDCTRL) win386/vxd/wdctrl.lnk
 W386VNETBIOS := $(W386)/vxd/vnetbiosd.o $(W386)/vxd/vnetbios.o $(W386)/vxd/vxdrt.o
 $(W386)/VNETBIOS.386: $(W386VNETBIOS) win386/vxd/vnetbios.lnk
 	$(WLINK) @win386/vxd/vnetbios.lnk name $@ option map=$(W386)/vnetbios.map file { $(W386VNETBIOS) }
+# VCD: w16's virtual COM port device (ARCHITECTURE.md 12.34)
+W386VCD := $(W386)/vxd/vcdddb.o $(W386)/vxd/vcd.o $(W386)/vxd/vxdrt.o
+$(W386)/VCD.386: $(W386VCD) win386/vxd/vcd.lnk
+	$(WLINK) @win386/vxd/vcd.lnk name $@ option map=$(W386)/vcd.map file { $(W386VCD) }
 W386VSD := $(W386)/vxd/vsdddb.o $(W386)/vxd/vsd.o $(W386)/vxd/vxdrt.o
 $(W386)/VSD.386: $(W386VSD) win386/vxd/vsd.lnk
 	$(WLINK) @win386/vxd/vsd.lnk name $@ option map=$(W386)/vsd.map file { $(W386VSD) }
@@ -1662,6 +1666,23 @@ $(W386)/VDHCP.386: $(W386VDHCP) win386/tcpip/vdhcp/vdhcp.lnk
 	$(WLINK) @win386/tcpip/vdhcp/vdhcp.lnk name $@ option map=$(W386)/vdhcp.map file { $(W386VDHCP) }
 	python3 tools/leautodata.py $@
 win386: $(W386)/VDHCP.386
+# VCOMM.386, SERIAL.386, LPT.386: Windows for Workgroups 3.11's 32-bit
+# communications, w16's own (win386/vcomm; ARCHITECTURE.md 12.35)
+$(W386)/vcomm/%.o: win386/vcomm/%.c win386/vcomm/vcomm.h $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -wx -i=$(WATCOM)/h -i=$(W386INC) -i=win386/vcomm -fo=$@ $<
+$(W386)/vcomm/%d.o: win386/vcomm/%d.asm win386/vcomm/vcomm.inc $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	$(NASM) -f obj -I$(W386INC)/ -Iwin386/vcomm/ -o $@ $<
+define VCOMM_VXD
+$(W386)/$(2).386: $(W386)/vcomm/$(1)d.o $(W386)/vcomm/$(1).o $(W386)/vxd/vxdrt.o win386/vcomm/$(1).lnk
+	$$(WLINK) @win386/vcomm/$(1).lnk name $$@ option map=$(W386)/$(1).map file { $(W386)/vcomm/$(1)d.o $(W386)/vcomm/$(1).o $(W386)/vxd/vxdrt.o }
+	python3 tools/leautodata.py $$@
+win386: $(W386)/$(2).386
+endef
+$(eval $(call VCOMM_VXD,vcomm,VCOMM))
+$(eval $(call VCOMM_VXD,serial,SERIAL))
+$(eval $(call VCOMM_VXD,lpt,LPT))
 # VSBD.386: w16's Sound Blaster virtual device (win386/vxd/vsbd.c), an
 # external VxD beside SB16.DRV (SYSTEM.INI [386Enh] device=vsbd.386)
 W386VSBD := $(W386)/vxd/vsbdddb.o $(W386)/vxd/vsbd.o $(W386)/vxd/vxdrt.o
@@ -1678,8 +1699,8 @@ $(DOS)/VMTASK.386: $(W386VMTASK) win386/vxd/vmtask.lnk tools/leautodata.py
 	$(WLINK) @win386/vxd/vmtask.lnk name $@ option map=$(W386)/vmtask.map file { $(W386VMTASK) }
 	python3 tools/leautodata.py $@
 dos: $(DOS)/VMTASK.386
-W386MODS := VPICD=$(W386)/VPICD.386 VMD=$(W386)/VMD.386 VKD=$(W386)/VKD.386 REBOOT=$(W386)/REBOOT.386 VSD=$(W386)/VSD.386 VMPOLL=$(W386)/VMPOLL.386 VDMAD=$(W386)/VDMAD.386 W32S=$(W386)/W32S.386 BLOCKDEV=$(W386)/BLOCKDEV.386 INT13=$(W386)/INT13.386 WDCTRL=$(W386)/WDCTRL.386 VNETBIOS=$(W386)/VNETBIOS.386
-$(W386)/WIN386.EXE: $(W386)/WIN386L.EXE $(W386)/VMM.386 $(W386)/VPICD.386 $(W386)/VMD.386 $(W386)/VKD.386 $(W386)/REBOOT.386 $(W386)/VSD.386 $(W386)/VMPOLL.386 $(W386)/VDMAD.386 $(W386)/W32S.386 $(W386)/BLOCKDEV.386 $(W386)/INT13.386 $(W386)/WDCTRL.386 $(W386)/VNETBIOS.386 tools/mkw3.py
+W386MODS := VPICD=$(W386)/VPICD.386 VMD=$(W386)/VMD.386 VKD=$(W386)/VKD.386 REBOOT=$(W386)/REBOOT.386 VSD=$(W386)/VSD.386 VMPOLL=$(W386)/VMPOLL.386 VDMAD=$(W386)/VDMAD.386 W32S=$(W386)/W32S.386 BLOCKDEV=$(W386)/BLOCKDEV.386 INT13=$(W386)/INT13.386 WDCTRL=$(W386)/WDCTRL.386 VNETBIOS=$(W386)/VNETBIOS.386 VCD=$(W386)/VCD.386
+$(W386)/WIN386.EXE: $(W386)/WIN386L.EXE $(W386)/VMM.386 $(W386)/VPICD.386 $(W386)/VMD.386 $(W386)/VKD.386 $(W386)/REBOOT.386 $(W386)/VSD.386 $(W386)/VMPOLL.386 $(W386)/VDMAD.386 $(W386)/W32S.386 $(W386)/BLOCKDEV.386 $(W386)/INT13.386 $(W386)/WDCTRL.386 $(W386)/VNETBIOS.386 $(W386)/VCD.386 tools/mkw3.py
 	python3 tools/mkw3.py $@ $(W386)/WIN386L.EXE WIN386=$(W386)/VMM.386 $(W386MODS)
 
 # VX1-VX2.COM: the WIN386 probes (tests/vxobs.sh; ARCHITECTURE.md 12)
@@ -1933,6 +1954,48 @@ $(DOS)/MCBCHK.EXE: $(B)/tests/mcbchk.o
 	@mkdir -p $(@D)
 	$(WLINK) option quiet format dos name $@ option stack=4096 \
 	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file $(B)/tests/mcbchk.o
+# VXA.386, COMT.EXE, COMTW.EXE (and VXO.386, VCOMM's: tests/vxd/vxo.c): the
+# COM port device's probes: the VxD, and
+# a program of a port script for a DOS box and for Windows
+# (tests/vxd/vxa.c, tests/apps/comt.c; tests/vcdprobe.sh)
+$(B)/tests/vxa.o: tests/vxd/vxa.c $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -i=$(WATCOM)/h -i=$(W386INC) -fo=$@ $<
+$(B)/tests/vxaddb.o: tests/vxd/vxaddb.asm $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	$(NASM) -f obj -I$(W386INC)/ -o $@ $<
+$(DOS)/VXA.386: $(B)/tests/vxaddb.o $(B)/tests/vxa.o $(W386)/vxd/vxdrt.o tests/vxd/vxa.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/vxd/vxa.lnk name $@ file { $(B)/tests/vxaddb.o $(B)/tests/vxa.o $(W386)/vxd/vxdrt.o }
+	python3 tools/leautodata.py $@
+$(B)/tests/vxo.o: tests/vxd/vxo.c win386/vcomm/vcomm.h $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -i=$(WATCOM)/h -i=$(W386INC) -i=win386/vcomm -fo=$@ $<
+$(B)/tests/vxoddb.o: tests/vxd/vxoddb.asm $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	$(NASM) -f obj -I$(W386INC)/ -o $@ $<
+$(DOS)/VXO.386: $(B)/tests/vxoddb.o $(B)/tests/vxo.o $(W386)/vxd/vxdrt.o tests/vxd/vxo.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/vxd/vxo.lnk name $@ file { $(B)/tests/vxoddb.o $(B)/tests/vxo.o $(W386)/vxd/vxdrt.o }
+	python3 tools/leautodata.py $@
+$(B)/tests/comt.o: tests/apps/comt.c
+	@mkdir -p $(@D)
+	$(WCC) -q -zq -bt=dos -ml -2 -s -ox -zu -i=$(WATCOM)/h -fo=$@ $<
+$(DOS)/COMT.EXE: $(B)/tests/comt.o $(B)/tests/vx3s.o
+	@mkdir -p $(@D)
+	$(WLINK) option quiet format dos name $@ option stack=4096 \
+	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file { $(B)/tests/comt.o $(B)/tests/vx3s.o }
+$(B)/tests/comtw.o: tests/apps/comt.c
+	@mkdir -p $(@D)
+	$(WCC) $(TCFLAGS) -zu -dWINPROBE -fo=$@ $<
+$(B)/tests/comts.o: tests/apps/comts.asm
+	@mkdir -p $(@D)
+	$(NASM) -f obj -o $@ $<
+$(DOS)/COMTW.EXE: $(B)/tests/start.o $(B)/tests/comtw.o $(B)/tests/vx3s.o $(B)/tests/comts.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/comtw.map file { $(B)/tests/start.o $(B)/tests/comtw.o $(B)/tests/vx3s.o $(B)/tests/comts.o }
+dos: $(DOS)/VXA.386 $(DOS)/VXO.386 $(DOS)/COMT.EXE $(DOS)/COMTW.EXE
 # RAMDRIVE.SYS: a disk in memory, for CONFIG.SYS
 $(DOS)/RAMDRIVE.SYS: drivers/ramdrive/ramdrive.asm
 	@mkdir -p $(@D)

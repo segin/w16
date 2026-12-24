@@ -1,0 +1,13 @@
+; a bimodal interrupt handler of a Windows program (VPICD's API): how it is called
+[ini]
+386Enh:COM1Buffer=0
+386Enh:COM2Buffer=0
+386Enh:COM3Buffer=0
+386Enh:COM4Buffer=0
+vxa:hooks=2
+[win]
+b1 a2,0,0,4 i4 j4 i4 w3=83 w0=0C w1=00 w3=03 w4=0B w1=01 z100 oR1; z700 i4 u4 z1500 i4 w1=00 U4 z100 i4 J i4 a0,0,0,5 z100 i4 v2,1 j4 J j9 J q
+[peer]
+wait R1; 60
+bytes 5 5
+sleep 5

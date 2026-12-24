@@ -46,7 +46,8 @@ void __cdecl vmm_get_cur_vm(struct vregs *r);
 void __cdecl vmm_get_exec_focus(struct vregs *r);
 
 /* the VMM's half (w16vxd.h): a DOS VM's title, closing it */
-struct reboot_link reboot_link = { REBOOT_LINK_MAGIC, 0, 0 };
+static int message(const char *title, const char *text, int ask);
+struct reboot_link reboot_link = { REBOOT_LINK_MAGIC, 0, 0, message };
 extern char rb_cad[];
 #pragma aux rb_cad "*"
 
@@ -228,6 +229,16 @@ static const struct line lines_d[] = {
     { 0, 0, 0 }
 };
 
+/* E: SHELL's messages (a device conflict, SHELL_SYSMODAL_Message). Windows
+ * 3.1's (tests/scripts/vcd: wincont, conflict, msg30): the title, a blank
+ * row, the text in lines of up to 69 characters from column 5, a blank
+ * row, the prompt centred, all of it in the middle of the screen: a text
+ * of 2 or 3 lines with its title on row 10, of 4 on row 9 */
+#define SCREEN_E 4
+static const char *msg_text;
+static int msg_ask;
+static vu32 msg_row, msg_col;           /* the prompt's end: the cursor */
+
 static void put(vu32 row, vu32 col, const char *s, vu8 attr)
 {
     vu16 *v = (vu16 *)(vga_mem() + 0x18000) + row * 80 + col;
@@ -247,6 +258,42 @@ static void title(vu32 row, const char *name)
     put(row, 40 - (n + 1) / 2, t, 0x71);
 }
 
+/** @brief Screen E: the text broken at blanks, the prompt under it. */
+static void show_message(const char *name)
+{
+    static char line[72];
+    const char *p, *q, *prompt = msg_ask ? "Press Y for Yes or N for No: Y" : "Press any key to continue";
+    vu32 pass, rows = 0, row = 0, n, i, len = 0;
+    for (pass = 0; pass < 2; pass++) {
+        if (pass) {
+            row = rows < 21 ? (27 - (rows + 4)) / 2 : 1;
+            title(row, name);
+            row += 2;
+        }
+        for (p = msg_text; *p; ) {
+            for (n = 0, q = p; ; ) {        /* the words that fit */
+                while (*q == ' ') q++;
+                while (*q && *q != ' ' && *q != '\n') q++;
+                if (q - p > 69 && n) break;
+                n = q - p;
+                if (*q != ' ') break;
+            }
+            if (n > 69) n = 69;
+            for (i = 0; i < n; i++) line[i] = p[i];
+            line[n] = 0;
+            if (pass) put(row++, 5, line, 0x1F); else rows++;
+            p += n;
+            while (*p == ' ') p++;
+            if (*p == '\n') p++;
+        }
+    }
+    while (prompt[len]) len++;
+    msg_row = row + 1;
+    msg_col = (80 - len) / 2;
+    put(msg_row, msg_col, prompt, 0x1F);
+    msg_col += msg_ask ? len - 1 : len + 1;
+}
+
 static void show_screen(int kind, const char *name)
 {
     vu16 *v = (vu16 *)(vga_mem() + 0x18000);
@@ -254,6 +301,7 @@ static void show_screen(int kind, const char *name)
                          : kind == SCREEN_D ? lines_d : lines_c;
     vu32 i;
     for (i = 0; i < 80 * 25; i++) v[i] = 0x1F20;
+    if (kind == SCREEN_E) { show_message(name); return; }
     if (kind == SCREEN_A) title(6, "w16");             /* Windows 3.1: " Windows " */
     else if (kind == SCREEN_D) title(6, name);
     else title(8, kind == SCREEN_B ? name : "WARNING!");
@@ -340,6 +388,10 @@ static vu32 wait_key(int kind, int *cad)
         if (code == 0x1D || code == 0x38 || code == 0x2A || code == 0x36) continue;
         *cad = (code == 0x53 && held[0x1D] && held[0x38]);
         if (*cad) return code;
+        if (kind == SCREEN_E && msg_ask && code != 0x15 && code != 0x31 && code != 0x01 && code != 0x1C) {
+            bell();                         /* (not Y, N, Esc or Enter) */
+            continue;
+        }
         if ((kind == SCREEN_B || kind == SCREEN_D) && code != 0x01 && code != 0x1C) {
             /* a key the screen has no use for beeps (Windows 3.1, tests/
              * vsdprobe.sh hung: x, Space and F1 each a VSD_Bell's tone) */
@@ -383,7 +435,7 @@ static vu32 screen(int kind, const char *name)
     bios_video(0x0003, 0, 0);
     show_screen(kind, name);
     /* the cursor: after the prompt (A, C), on its "OK" (B) */
-    bios_video(0x0200, 0, kind == SCREEN_A ? (19 << 8) | 53 : kind == SCREEN_B ? (18 << 8) | 58
+    bios_video(0x0200, 0, kind == SCREEN_E ? (msg_row << 8) | msg_col : kind == SCREEN_A ? (19 << 8) | 53 : kind == SCREEN_B ? (18 << 8) | 58
                           : kind == SCREEN_D ? (19 << 8) | 58 : (18 << 8) | 53);
     key = wait_key(kind, &cad);
     del_down = held[0x53];
@@ -443,6 +495,19 @@ static vu32 screen_once(int kind, const char *name)
     key = screen(kind, name);
     cad_state = 0;
     return key;
+}
+
+/** @brief A message as a text screen (the VMM's SHELL): 1 for Yes or, when
+ *         nothing is asked, any key; 0 for No (N, Esc). */
+static int message(const char *name, const char *text, int ask)
+{
+    vu32 key, was = cad_state;
+    if (was == 3) return 1;                 /* (a screen is up already) */
+    msg_text = text;
+    msg_ask = ask;
+    key = screen_once(SCREEN_E, name);
+    cad_state = was;
+    return !(ask && (key == 0x31 || key == 0x01));
 }
 
 static void screen_a(void)

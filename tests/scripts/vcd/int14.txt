@@ -1,0 +1,21 @@
+; the BIOS's serial calls are use of the port (COM1AutoAssign=1)
+[ini]
+386Enh:COM1Buffer=0
+386Enh:COM2Buffer=0
+386Enh:COM3Buffer=0
+386Enh:COM4Buffer=0
+386Enh:COM1AutoAssign=1
+vxa:hooks=1
+[win]
+xC:\A.PIF xC:\B.PIF g8 g9 z500 q
+[a]
+b1 w3=03 w4=0B r5 s1 B40 g2 s8 q
+[b]
+b1 g1 r5 b2 B25 b1 r5 v2,1 s2 s9 q
+[input]
+sleep 16
+shot 1
+key Return
+sleep 3
+shot 2
+key Return

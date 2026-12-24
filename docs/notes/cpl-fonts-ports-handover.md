@@ -42,8 +42,7 @@ New directive: `;! ref FILE DEST` (a file of the reference install). `;! w16` no
   To match, observe what CPWIN386 asks the PageFile device: VXS.386 could hook its PM API as it does SHELL's (`tests/vxd/vxs.asm`).
 - **Permanent swap file.** DOSBox's drive refuses one on 3.1, so its keys were not seen. w16 writes PermSwapDOSDrive/PermSwapSizeK and makes no 386SPART.PAR. w16's WIN386 does no paging.
 - **Saved but not acted on:**
-  - ComNAutoAssign (device contention): w16 has no VCD;
-  - COMnBase/COMnIrq.
+  - (ComNAutoAssign, COMnBase, COMnIrq: w16's VCD reads them now, ARCHITECTURE.md 12.34.)
 - **Not observed:**
   - whether 3.1 applies WinTimeslice and the rest to the running VMM at once;
   - the idle seconds' range;

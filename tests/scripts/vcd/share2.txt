@@ -1,0 +1,53 @@
+; not compared, 3.1 asks who has COM1 when the box with COM3 opens the IRQ: COM1 and COM3 on one interrupt, a box each, interrupts of both
+[ini]
+386Enh:COM1Buffer=0
+386Enh:COM2Buffer=0
+386Enh:COM3Buffer=0
+386Enh:COM4Buffer=0
+vxa:hooks=1
+[qemu]
+-serial
+null
+-device
+isa-serial,iobase=0x3e8,irq=4,chardev=c3
+-chardev
+socket,id=c3,path=@SOCK@/2,server=on,wait=off
+[win]
+xC:\A.PIF xC:\B.PIF g8 g9 z500 q
+[a]
+b1 w3=83 w0=0C w1=00 w3=03 w4=0B k4 w1=01 oready1; z4000 c w1=00 K v2,1 v2,3 s8 q
+[b]
+b3 w3=83 w0=0C w1=00 w3=03 w4=0B k4 w1=01 oready2; z2500 c w1=00 K s9 q
+[peer]
+wait ready1; 60
+bytes 100 40
+sleep 5
+[peer2]
+wait ready2; 60
+bytes 60 40
+sleep 5
+[input]
+sleep 14
+shot 1
+key Return
+sleep 4
+shot 2
+key Return
+sleep 4
+shot 3
+key Return
+sleep 4
+shot 4
+key Return
+sleep 4
+shot 5
+key Return
+sleep 4
+shot 6
+key Return
+sleep 4
+shot 7
+key Return
+sleep 4
+shot 8
+key Return

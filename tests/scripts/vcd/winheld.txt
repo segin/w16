@@ -1,0 +1,28 @@
+; the port open in Windows, unused for longer than COM1AutoAssign: a box wants it
+[ini]
+386Enh:COM1Buffer=0
+386Enh:COM2Buffer=0
+386Enh:COM3Buffer=0
+386Enh:COM4Buffer=0
+386Enh:COM1AutoAssign=1
+vxa:hooks=1
+[win]
+b1 OCOM1:9600,n,8,1 T#1; z200 xC:\A.PIF z3000 g1 v2,1 T#2; z300 G Q s2 g8 X v2,1 q
+[a]
+b1 z2500 r5 r5 v2,1 r5 v2,1 r0 s1 g2 r5 v2,1 s8 q
+[peer]
+wait #1; 60
+send hello
+wait #2; 20
+send again
+sleep 5
+[input]
+sleep 16
+shot 1
+key Return
+sleep 3
+shot 2
+key Return
+sleep 3
+shot 3
+key Return

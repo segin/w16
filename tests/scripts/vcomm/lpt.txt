@@ -1,0 +1,9 @@
+; LPT1 through COMM.DRV and through VCOMM
+[ini]
+386Enh:+device=C:\VXO.386
+[win]
+OLPT1:9600,n,8,1 Q Tprinted z300 Q Y7 G Q E Tmore z300 Q X A0=lpt1 A10=LPT2 A20=LPT3
+V4,@0,* P V6,$,@700 D700,30 V7,$,0,0,@600,80,0 P V13,$,@780 C V18,$,@0,800,@760 V21,$ D760,4 V18,$,@0,800,@760 D760,4 V10,$,@740 D740,C V11,$,@740,@750 D740,14 z500 P
+V8,$,41 V21,$ V14,$,5,0,@760 V21,$ V14,$,7,0,@760 V21,$ V19,$,@900,10,@760 V21,$ D760,4 V12,$,@760 D760,4 V15,$,0 V9,$ V21,$ A0=LPT1 A10=LPT2 A20=LPT3 V4,@10,* V4,@20,* V4,@0,* V9,$ q
+[qemu]
+@LPT@
