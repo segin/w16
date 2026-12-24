@@ -1,0 +1,20 @@
+# wlink directives for TCP32UI.DLL (objects and output come from the Makefile)
+format windows dll
+option modname=TCPSETUP
+option description 'w16 TCP/IP settings for Network Setup'
+option start=libentry
+option quiet
+option heapsize=4k
+option map
+segment type code loadoncall moveable discardable
+segment type data moveable preload
+library windows.lib
+library ddeml.lib
+# (only its memory functions: no start-up)
+library clibl.lib
+export NWSPROC.2
+import NWSGETPROTOCOLINI WFWSETUP.110
+import NWSGETSYSTEMINI WFWSETUP.113
+import NWSGETLANA WFWSETUP.119
+import NWSGETMACINFOEX WFWSETUP.141
+import NWSGETSTACKINFO WFWSETUP.160

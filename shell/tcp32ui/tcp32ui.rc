@@ -1,0 +1,171 @@
+/* tcp32ui.rc - w16's TCP32UI.DLL (ARCHITECTURE.md 15.25): the three dialogs
+   where those of Microsoft TCP/IP-32 3.11b have everything (measured on the
+   screen), help lines and messages in w16's words */
+#include <windows.h>
+#include "tcp32ui.h"
+
+1 16 "tcp32uiver.bin"
+
+#define PUSH(t, id, x, y, w, h) CONTROL t, id, "BUTTON", BS_PUSHBUTTON | WS_TABSTOP, x, y, w, h
+#define CHECK(t, id, x, y, w) CONTROL t, id, "BUTTON", BS_AUTOCHECKBOX | WS_TABSTOP, x, y, w, 10
+#define ARROW(id, x, y) CONTROL "", id, "BUTTON", BS_OWNERDRAW | WS_TABSTOP, x, y, 15, 15
+#define ADDRESS(id, x, y) CONTROL "", id, "w16IPAddress", WS_BORDER | WS_TABSTOP, x, y, 75, 13
+#define LIST LBS_NOTIFY | WS_BORDER | WS_VSCROLL | WS_TABSTOP | LBS_NOINTEGRALHEIGHT
+
+IDD_MAIN DIALOG 97, -40, 276, 210
+STYLE WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME
+CAPTION "TCP/IP Configuration"
+FONT 8, "Helv"
+BEGIN
+    GROUPBOX "&Adapter:  ", IDC_CARD, 10, 10, 180, 155
+    COMBOBOX IDC_ADAPTER, 47, 10, 135, 165, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    GROUPBOX "", -1, 18, 35, 164, 60
+    CHECK("&Enable Automatic DHCP Configuration", IDC_DHCP, 23, 34, 140)
+    LTEXT "&IP Address:", IDC_IPL, 28, 55, 45, 10
+    ADDRESS(IDC_IP, 102, 53)
+    LTEXT "S&ubnet Mask:", IDC_MASKL, 28, 75, 46, 10
+    ADDRESS(IDC_MASK, 102, 73)
+    LTEXT "&Default Gateway:", -1, 18, 105, 59, 10
+    ADDRESS(IDC_GATEWAY, 102, 103)
+    LTEXT "&Primary WINS Server:", -1, 18, 125, 77, 10
+    ADDRESS(IDC_WINS1, 102, 123)
+    LTEXT "&Secondary WINS Server:", -1, 18, 145, 83, 10
+    ADDRESS(IDC_WINS2, 102, 143)
+    CONTROL "OK", IDOK, "BUTTON", BS_DEFPUSHBUTTON | WS_TABSTOP, 200, 6, 70, 14
+    PUSH("Cancel", IDCANCEL, 200, 23, 70, 14)
+    PUSH("D&NS...", IDC_DNS, 200, 40, 70, 14)
+    PUSH("Ad&vanced...", IDC_ADV, 200, 57, 70, 14)
+    PUSH("&Help", IDC_HELP, 200, 74, 70, 14)
+    CONTROL "", IDC_HELPTEXT, "STATIC", SS_LEFT | SS_NOPREFIX, 2, 178, 270, 30
+END
+
+IDD_DNS DIALOG 86, -30, 281, 209
+STYLE WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME
+CAPTION "TCP/IP - Connectivity Configuration"
+FONT 8, "Helv"
+BEGIN
+    LTEXT "Host &Name:", -1, 10, 10, 40, 10
+    EDITTEXT IDC_HOST, 50, 7, 70, 12, ES_AUTOHSCROLL
+    LTEXT "Doma&in Name:", -1, 125, 10, 65, 10
+    EDITTEXT IDC_DOMAIN, 190, 7, 75, 12, ES_AUTOHSCROLL
+    GROUPBOX "Domain Name &Service (DNS) Search Order", -1, 10, 24, 260, 61
+    ADDRESS(IDC_SRV, 14, 50)
+    PUSH("&Add ->", IDC_SRVADD, 93, 41, 40, 14)
+    PUSH("<- &Remove", IDC_SRVDEL, 93, 62, 40, 14)
+    LISTBOX IDC_SRVLIST, 140, 39, 85, 40, LIST
+    LTEXT "Order", -1, 230, 34, 20, 8
+    ARROW(IDC_SRVUP, 233, 44)
+    ARROW(IDC_SRVDOWN, 233, 64)
+    GROUPBOX "D&omain Suffix Search Order", -1, 11, 87, 260, 65
+    EDITTEXT IDC_SUF, 22, 113, 65, 12, ES_AUTOHSCROLL
+    PUSH("A&dd ->", IDC_SUFADD, 96, 102, 40, 14)
+    PUSH("<- R&emove", IDC_SUFDEL, 96, 121, 40, 14)
+    LISTBOX IDC_SUFLIST, 140, 97, 85, 50, LIST
+    LTEXT "Order", -1, 231, 96, 20, 8
+    ARROW(IDC_SUFUP, 234, 105)
+    ARROW(IDC_SUFDOWN, 234, 124)
+    CONTROL "OK", IDOK, "BUTTON", BS_DEFPUSHBUTTON | WS_TABSTOP, 61, 157, 40, 14
+    PUSH("Cancel", IDCANCEL, 117, 157, 40, 14)
+    PUSH("&Help", IDC_HELP, 173, 157, 40, 14)
+    CONTROL "", IDC_HELPTEXT, "STATIC", SS_LEFT | SS_NOPREFIX, 2, 177, 275, 30
+END
+
+IDD_ADV DIALOG 22, -40, 313, 269
+STYLE WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME
+CAPTION "Advanced TCP/IP Configuration"
+FONT 8, "MS Sans Serif"
+BEGIN
+    GROUPBOX "", IDC_CARD, 10, 10, 295, 130
+    LTEXT "&IP Address:", IDC_AIPL, 20, 28, 70, 10
+    ADDRESS(IDC_AIP, 20, 40)
+    LTEXT "&SubnetMask:", IDC_AMASKL, 20, 55, 66, 10
+    ADDRESS(IDC_AMASK, 20, 67)
+    PUSH("&Add ->", IDC_IPADD, 105, 40, 40, 14)
+    PUSH("<- &Remove", IDC_IPDEL, 105, 65, 40, 14)
+    LTEXT "IP Addresses", IDC_IPHEAD, 155, 24, 53, 8
+    LTEXT "Subnet Masks", IDC_MASKHEAD, 225, 24, 64, 8
+    LISTBOX IDC_IPLIST, 150, 33, 140, 50, LIST | LBS_USETABSTOPS
+    LTEXT "De&fault Gateway:", -1, 20, 95, 66, 10
+    ADDRESS(IDC_AGW, 20, 110)
+    PUSH("A&dd ->", IDC_GWADD, 105, 95, 40, 14)
+    PUSH("<- R&emove", IDC_GWDEL, 105, 115, 40, 14)
+    LISTBOX IDC_GWLIST, 152, 90, 115, 40, LIST
+    ARROW(IDC_GWUP, 280, 90)
+    ARROW(IDC_GWDOWN, 280, 115)
+    GROUPBOX "Windows Networking Parameters", -1, 11, 145, 170, 67
+    CHECK("Ena&ble DNS for Windows Name Resolution", IDC_WINDNS, 20, 160, 157)
+    CHECK("Enable &LMHOSTS Lookup", IDC_LMHOSTS, 20, 175, 121)
+    LTEXT "S&cope ID:", -1, 20, 190, 40, 10
+    EDITTEXT IDC_SCOPE, 70, 190, 95, 12, ES_AUTOHSCROLL
+    CHECK("E&nable IP Routing", IDC_ROUTING, 200, 160, 97)
+    CHECK("Enable &WINS Proxy Agent", IDC_PROXY, 200, 180, 96)
+    CONTROL "OK", IDOK, "BUTTON", BS_DEFPUSHBUTTON | WS_TABSTOP, 87, 217, 40, 14
+    PUSH("Cancel", IDCANCEL, 143, 217, 40, 14)
+    PUSH("&Help", IDC_HELP, 199, 217, 40, 14)
+    CONTROL "", IDC_HELPTEXT, "STATIC", SS_LEFT | SS_NOPREFIX, 2, 237, 307, 30
+END
+
+STRINGTABLE
+BEGIN
+    IDS_TITLE       "TCP/IP"
+    IDS_NOIP        "%s needs an IP address and a subnet mask, or DHCP, which gets them by itself."
+    IDS_BADIP       "%s cannot be the address of a computer. The first number has to be from 1 to 223, and not 127."
+    IDS_HOSTPART    "%s stands for a whole network, or for all computers on it, with this subnet mask. Please choose another address."
+    IDS_BADMASK     "%s cannot be a subnet mask: from the left, its bits have to be ones first and then zeros only."
+    IDS_GATEWAY     "The gateway %s is not on the same network as this computer. Please check the address, the subnet mask and the gateway."
+    IDS_BADADDR     "This address is not complete: it needs four numbers."
+    IDS_DHCP        "A DHCP server on your network then gives this computer its address and other settings, each time Windows starts. What you enter in these dialogs yourself goes before what the server says.\n\nUse DHCP?"
+    IDS_FULL        "There is no room for more."
+    IDS_TWICE       "%s is in the list already."
+    IDS_BADNAME     "%s cannot be used as a name. Names have letters, digits and hyphens, begin and end with a letter or digit, and have dots between their parts, each of up to 63 characters."
+    IDS_WINS1       "Please enter a primary WINS server before a secondary one."
+    IDS_NEEDDNS     "To find Windows computers by DNS, a DNS server is needed. Please enter one under DNS..., unless DHCP names it."
+    IDS_OCTET       "Each of the four numbers can be 255 at the most."
+    IDS_OWNGATEWAY  "The gateway is this computer itself. TCP/IP then takes every address for one on its own network.\n\nIs this what you want?"
+    IDS_NOGROUP     "Program Manager did not make the group for TCP/IP's programs. Continue without it?"
+    IDS_MASK255     "The 255s that belong to this kind of address cannot be changed, only what comes behind them."
+    IDS_NOCARD      "TCP/IP is not used with any network adapter."
+    IDS_NOHELP      "There is no help file for TCP/IP here (MTCPIP32.HLP)."
+    1000 + IDOK         "Keeps what you entered here."
+    1000 + IDCANCEL     "Leaves everything as it was."
+    1000 + IDC_HELP     "More about this dialog box."
+    1000 + IDC_ADAPTER  "The network adapter these settings are for."
+    1000 + IDC_DHCP     "A DHCP server on your network gives this computer its address and the other settings. Whoever looks after your network knows if there is one."
+    1000 + IDC_IP       "This computer's address in the network. No other computer may have it too."
+    1000 + IDC_MASK     "Which part of the address is the network's, and which is the computer's. All computers of your network have the same one."
+    1000 + IDC_GATEWAY  "The router that passes on what is for other networks."
+    1000 + IDC_WINS1    "This server knows the addresses that belong to the names of Windows computers."
+    1000 + IDC_WINS2    "This server is asked when the primary one does not answer."
+    1000 + IDC_DNS      "This computer's name, and the servers that know the names of others."
+    1000 + IDC_ADV      "More addresses and gateways, and how names of Windows computers are found."
+    1000 + IDC_HOST     "The name by which programs for TCP/IP know this computer."
+    1000 + IDC_DOMAIN   "What comes behind the computer's name, as in example.com."
+    1000 + IDC_SRV      "The address of a DNS server, to be added to the list."
+    1000 + IDC_SRVADD   "Puts the server into the list."
+    1000 + IDC_SRVDEL   "Takes the selected server out of the list."
+    1000 + IDC_SRVLIST  "These DNS servers are asked for names, from the first to the last."
+    1000 + IDC_SRVUP    "The selected server is asked earlier."
+    1000 + IDC_SRVDOWN  "The selected server is asked later."
+    1000 + IDC_SUF      "A domain, to be added to the list."
+    1000 + IDC_SUFADD   "Puts the domain into the list."
+    1000 + IDC_SUFDEL   "Takes the selected domain out of the list."
+    1000 + IDC_SUFLIST  "These domains are tried behind a name that has none, from the first to the last."
+    1000 + IDC_SUFUP    "The selected domain is tried earlier."
+    1000 + IDC_SUFDOWN  "The selected domain is tried later."
+    1000 + IDC_AIP      "One more address for this adapter."
+    1000 + IDC_AMASK    "The subnet mask that belongs to it."
+    1000 + IDC_IPADD    "Puts the address into the list."
+    1000 + IDC_IPDEL    "Takes the selected address out of the list."
+    1000 + IDC_IPLIST   "The addresses of this adapter."
+    1000 + IDC_AGW      "One more gateway for this adapter."
+    1000 + IDC_GWADD    "Puts the gateway into the list."
+    1000 + IDC_GWDEL    "Takes the selected gateway out of the list."
+    1000 + IDC_GWLIST   "The gateways of this adapter. The next one is used when one does not answer."
+    1000 + IDC_GWUP     "The selected gateway is used earlier."
+    1000 + IDC_GWDOWN   "The selected gateway is used later."
+    1000 + IDC_WINDNS   "Names of Windows computers are also looked for at the DNS servers."
+    1000 + IDC_LMHOSTS  "Names of Windows computers are also looked for in the file LMHOSTS in the Windows directory."
+    1000 + IDC_SCOPE    "Only computers with the same scope see each other. It is usually empty."
+    1000 + IDC_ROUTING  "This computer passes on what goes from one of its networks to another."
+    1000 + IDC_PROXY    "This computer asks the WINS server for others that can only ask all around."
+END

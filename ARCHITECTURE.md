@@ -3206,6 +3206,27 @@ Files to and from other computers, by typed commands or a script (`-s:FILE`), ov
 
 **Tested** (boot case `tcptools`) in WfW 3.11 on `ftpsrv.py`, over Microsoft's drivers and w16's: a script with 35 commands (100 KB there and back by both kinds of connection, unchanged; texts), by keyboard with password, `mget`, hash marks, stopping, closing; an old server. **Not tested:** a real server, a full disk, a server that hangs up in the middle, ACCT, a second FTP at the same time.
 
+### 15.25 TCP/IP's settings (`shell/tcp32ui/`, TCP32UI.DLL; `tests/nwslog.sh`)
+
+What Windows for Workgroups' Network Setup opens for TCP/IP-32 3.11b: OEMSETUP.INF names the DLL, WFWSETUP.DLL calls its `NWSPROC` (ordinal 2). Three dialogs (addresses, DNS, Advanced) with the original's places, sizes, control numbers and mnemonics, w16's words, and a line at the bottom about the control with the focus.
+
+`DWORD NWSPROC(WORD session, WORD msg, WORD, DWORD lParam)`:
+
+| Message | Meaning | Answer |
+|---|---|---|
+| 200 | begin: SYSTEM.INI's settings, or MSTCP32.DEF's for DNS and scope when TCP/IP was not there | 0; 105: no SYSTEM.INI |
+| 10 | can it be set up? | 10h |
+| 205 | bound to a card (1): with the first one the group "TCP/IP-32" (FTP, TELNET) in Program Manager; no longer bound (2) | 0; 904: do not go on |
+| 203 | the dialogs | 0; 912: nothing changed |
+| 204 | write, after Setup's own files; a new card gets MSTCP32.DEF's settings, and the dialogs come up unless that says DHCP; with no card left everything goes | 40000h (restart Windows) + 0, 108 (no LANABASE in PROTOCOL.INI), 602 (not written) |
+| 201 | end | 0 |
+
+- **Files:** WFWSETUP gives the names of the files it works on (`NwsGetSystemIni`, `NwsGetProtocolIni`, which are copies until its OK); they are read and written with KERNEL's functions for such files, not with WFWSETUP's Cfg functions. Per card and address a section, the card's name in lower case and a number (`[ms$ne2clone0]`, listed in `[MSTCP] Interfaces`); `[DNS]`, `[NBT]`. HostName is written only when it is not the ComputerName.
+- **Limits:** 8 cards, 5 addresses, 4 gateways, 3 DNS servers, 6 suffixes.
+- **Different on purpose:** `deadgwdetect`, `pmtudiscovery` and another name in `LmHostFile` stay when somebody set them (3.11b's writes its own over them each time); Cancel undoes everything, also what was entered for other cards; a mask with holes is refused; an address standing in a field but not added yet is added by OK; the group is made by DDE.
+- **Not done:** ODI drivers (their name from LSL, and the line for Token Ring in NET.CFG). **Not tested:** two cards, w16's own Network Setup (there is none).
+- **Tests:** `tests/nwslog.sh OUTDIR [TCP32UI.DLL]` installs TCP/IP-32 in WfW 3.11 under QEMU with a recorder around the DLL (`tests/apps/nwswrap.c`) and one in WFWSETUP's place (`tests/apps/nwslog.c`); NWSLOG_STEPS and NWSLOG_FROM do other things on an installation. Compared with Microsoft's DLL: SYSTEM.INI and PROTOCOL.INI after installing, after filling in everything, and after removing: the same (the order of the keys left out).
+
 ## 16. OLE
 
 OLE 1.0 is two DLLs: OLECLI.DLL, the client library that Write, Cardfile

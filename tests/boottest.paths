@@ -171,6 +171,8 @@ shell/winsock/           tcpip
 shell/wsasrv/            tcpip
 shell/ftp/               tcptools
 shell/telnet/            tcptools
+# (in WfW's Network Setup, by hand: tests/nwslog.sh)
+shell/tcp32ui/           -
 drivers/ifshlp/          ifshlp
 shell/clipsrv/           clipsrv
 shell/winsetup/          winsetup

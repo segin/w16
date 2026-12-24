@@ -2524,6 +2524,29 @@ $(DOS)/FTP.EXE: $(FTP_OBJ) $(B)/shell/ftp/ftp.res shell/ftp/ftp.lnk tools/nemark
 	    option resource=$(B)/shell/ftp/ftp.res file { $(FTP_OBJ) }
 	python3 tools/nemark.py $@ 3.10
 
+# ---- shell: TCP32UI.DLL (shell/tcp32ui; ARCHITECTURE.md 15.25): TCP/IP's
+# settings in WfW's Network Setup. Large model, SS != DS ----
+T32_OBJ := $(B)/shell/cpl/libentry.o $(B)/shell/tcp32ui/tcp32ui.o $(B)/shell/tcp32ui/ipedit.o
+winsock: $(DOS)/TCP32UI.DLL
+$(B)/shell/tcp32ui/%.o: shell/tcp32ui/%.c shell/tcp32ui/tcp32ui.h
+	@mkdir -p $(@D)
+	$(WCC) -q -bt=windows -ml -zu -2 -s -zl -ox -wx -we -i=$(WATCOM)/h -i=$(WATCOM)/h/win -fo=$@ $<
+$(B)/shell/tcp32ui/tcp32uiver.bin: tools/mkver.py
+	@mkdir -p $(@D)
+	python3 tools/mkver.py $@ --file 3.11.0.160 --type 2 \
+	    "CompanyName=the w16 contributors" "FileDescription=TCP/IP's settings for Network Setup" \
+	    FileVersion=3.11 InternalName=TCP32UI \
+	    "LegalCopyright=Public domain (CC0 1.0), see the w16 repository" \
+	    OriginalFilename=TCP32UI.DLL ProductName=w16 ProductVersion=3.11
+$(B)/shell/tcp32ui/tcp32ui.res: shell/tcp32ui/tcp32ui.rc shell/tcp32ui/tcp32ui.h $(B)/shell/tcp32ui/tcp32uiver.bin
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/tcp32ui -i=$(B)/shell/tcp32ui -fo=$@ $<
+$(DOS)/TCP32UI.DLL: $(T32_OBJ) $(B)/shell/tcp32ui/tcp32ui.res shell/tcp32ui/tcp32ui.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @shell/tcp32ui/tcp32ui.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/shell/tcp32ui/tcp32ui.map \
+	    option resource=$(B)/shell/tcp32ui/tcp32ui.res file { $(T32_OBJ) }
+	python3 tools/nemark.py $@ 3.10
+
 # ---- shell: REVERSI.EXE (shell/reversi; ARCHITECTURE.md 15.17), the
 # traditional game with w16's own board and computer player ----
 REVERSI_OBJ := $(B)/shell/start.o $(B)/shell/reversi/main.o $(B)/shell/reversi/game.o
@@ -4989,6 +5012,21 @@ $(DOS)/KRNLOG.DLL: $(B)/tests/dllstart.o $(B)/tests/dll/krnlog.o $(B)/tests/krnl
 	    option map=$(B)/tests/krnlog.map file { $(B)/tests/dllstart.o $(B)/tests/dll/krnlog.o $(B)/tests/krnlogs.o }
 	python3 tools/nemark.py $@ 3.10
 dos: $(DOS)/KRNLOG.DLL
+# WFWSETLG.DLL, NWSWRAP.DLL: what WfW's Network Setup and TCP/IP's setup DLL
+# say to each other (tests/apps/nwslog.c, nwswrap.c; tests/nwslog.sh)
+$(B)/tests/nwslog_s.o: tests/apps/nwslog.asm
+	@mkdir -p $(@D)
+	$(NASM) $(NFLAGS) -o $@ $<
+$(DOS)/WFWSETLG.DLL: $(B)/tests/dllstart.o $(B)/tests/dll/nwslog.o $(B)/tests/nwslog_s.o tests/apps/nwslog.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/nwslog.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/nwslog.map file { $(B)/tests/dllstart.o $(B)/tests/dll/nwslog.o $(B)/tests/nwslog_s.o }
+	python3 tools/nemark.py $@ 3.10
+$(DOS)/NWSWRAP.DLL: $(B)/tests/dllstart.o $(B)/tests/dll/nwswrap.o tests/apps/nwswrap.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/nwswrap.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/nwswrap.map file { $(B)/tests/dllstart.o $(B)/tests/dll/nwswrap.o }
+	python3 tools/nemark.py $@ 3.10
 # COMMREC.DRV: a recording stand-in for COMM.DRV, in front of the real one
 # renamed MCOM (tests/apps/commrec.c; tests/commusr.sh)
 $(DOS)/COMMREC.DRV: $(B)/tests/dllstart.o $(B)/tests/dll/commrec.o \

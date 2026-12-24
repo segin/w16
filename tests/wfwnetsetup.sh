@@ -30,7 +30,7 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 unset DISPLAY WAYLAND_DISPLAY     # headless only: never the user's desktop
 out=${1:?usage: tests/wfwnetsetup.sh OUTDIR}
-ref=$root/.tools/ref/wfw311s/cdrive
+ref=${WFWNETSETUP_REF:-$root/.tools/ref/wfw311s/cdrive}       # (another start: an earlier run's c)
 src=$root/.tools/ref/wfw311a/src
 tcp=$(find "$root/.tools/tcpip32" -name OEMSETUP.INF -printf '%h\n' 2>/dev/null | head -1)
 [ -f "$ref/WINDOWS/WIN.COM" ] || { echo "no WfW reference at $ref" >&2; exit 2; }
@@ -46,6 +46,8 @@ if [ -n "${WFWNETSETUP_FILES:-}" ]; then
 fi
 c=$out/c
 cp -r "$ref" "$c"
+# WFWNETSETUP_ADD=DIR: these files into its Windows directory first
+[ -z "${WFWNETSETUP_ADD:-}" ] || cp "$WFWNETSETUP_ADD"/* "$c/WINDOWS/"
 : > "$out/fd.img"
 cat > "$out/dosbox.conf" <<EOF
 [sdl]
