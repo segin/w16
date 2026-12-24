@@ -1,0 +1,11 @@
+# IWLIB.DLL (tests/apps/iwlib.c): logs what SCRNSAVE.SCR asks IdleWild's
+@tests/apps/dll.lnk
+option modname=IWLIB
+export FINITSCRSAVE.2
+export TERMSCRSAVE.3
+export SCRBLANK.4
+export SCRSETIGNORE.5
+export SCRLOADSERVER.6
+export SCRSETSERVER.7
+export SCRINVOKEDLG.8
+export WEP.1=WEP resident

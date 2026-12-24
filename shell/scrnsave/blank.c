@@ -10,8 +10,13 @@
  * one runs ends at once, as does the saver when another program becomes
  * active; mouse moves of up to 3 pixels, across and down together, are
  * let pass (a clean-room description of 3.1's).
- * Not done: what 3.1's does with an IWLIB.DLL (a third party's saver kit)
- * when there is one: how its functions are called is not known.
+ * With IdleWild (Microsoft Entertainment Pack): a file named beside the
+ * switch, an IdleWild module, is shown by IWLIB.DLL when there is one. Its
+ * functions and their arguments are as a logging IWLIB.DLL saw 3.1's saver
+ * call them (tests/apps/iwlib.c, tests/scripts/ss/iw*.txt). Different on
+ * purpose: '-' and '/' are switches only where a word starts (3.1's takes
+ * the one in A-C.IW for one and does not find the file), and an IWLIB.DLL
+ * without the functions needed is left alone (3.1's calls them anyway).
  */
 #include <windows.h>
 #include "blank.h"
@@ -56,22 +61,107 @@ LRESULT FAR PASCAL __export DefaultProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     return DefWindowProc(w, msg, wp, lp);
 }
 
+/** IWLIB.DLL's functions used here; what they give back counts for the first two. */
+static struct {
+    HINSTANCE lib;
+    BOOL (FAR PASCAL *init)(HINSTANCE inst, HINSTANCE prev);    /* FInitScrSave */
+    BOOL (FAR PASCAL *load)(LPCSTR module);                     /* ScrLoadServer */
+    void (FAR PASCAL *term)(void);                              /* TermScrSave */
+    void (FAR PASCAL *blank)(BOOL on);                          /* ScrBlank */
+    void (FAR PASCAL *ignore)(BOOL on);                         /* ScrSetIgnore */
+    void (FAR PASCAL *dialog)(HINSTANCE inst, HWND owner);      /* ScrInvokeDlg */
+} iw;
+
+/**
+ * @brief Have IWLIB.DLL load an IdleWild module.
+ * @param inst this program
+ * @param module the module's file name
+ * @return whether it did; if not, nothing of it is left
+ */
+static BOOL iw_open(HINSTANCE inst, LPCSTR module)
+{
+    OFSTRUCT of;
+    if (!*module || OpenFile(module, &of, OF_EXIST) == HFILE_ERROR ||
+        OpenFile("IWLIB.DLL", &of, OF_EXIST) == HFILE_ERROR)
+        return FALSE;
+    iw.lib = LoadLibrary("IWLIB.DLL");
+    if (iw.lib < HINSTANCE_ERROR)
+        return FALSE;
+    *(FARPROC *)&iw.init = GetProcAddress(iw.lib, "FInitScrSave");
+    *(FARPROC *)&iw.load = GetProcAddress(iw.lib, "ScrLoadServer");
+    *(FARPROC *)&iw.term = GetProcAddress(iw.lib, "TermScrSave");
+    *(FARPROC *)&iw.blank = GetProcAddress(iw.lib, "ScrBlank");
+    *(FARPROC *)&iw.ignore = GetProcAddress(iw.lib, "ScrSetIgnore");
+    *(FARPROC *)&iw.dialog = GetProcAddress(iw.lib, "ScrInvokeDlg");
+    if (iw.init && iw.load && iw.term && iw.blank && iw.ignore && iw.dialog && iw.init(inst, NULL)) {
+        if (iw.load(module))
+            return TRUE;
+        iw.term();
+    }
+    FreeLibrary(iw.lib);
+    return FALSE;
+}
+
+/** @brief Dispatch messages until WM_QUIT. */
+static void run(void)
+{
+    MSG m;
+    while (GetMessage(&m, NULL, 0, 0)) {
+        TranslateMessage(&m);
+        DispatchMessage(&m);
+    }
+}
+
+/**
+ * @brief Take the switches out of the command line.
+ * @param cmd the command line; the file name's place in it afterwards
+ * @return whether /s (the last of /s and /c) is there
+ */
+static BOOL switches(LPSTR FAR *cmd)
+{
+    LPSTR p;
+    BOOL on = FALSE, start = TRUE;
+    for (p = *cmd; *p; p = AnsiNext(p)) {
+        if (start && (*p == '/' || *p == '-') && p[1]) {
+            if ((p[1] | 0x20) == 's')
+                on = TRUE;
+            else if ((p[1] | 0x20) == 'c')
+                on = FALSE;
+            p[0] = p[1] = ' ';
+        }
+        start = *p == ' ';
+    }
+    while (**cmd == ' ')
+        ++*cmd;                 /* (blanks behind it stay, as in 3.1's) */
+    return on;
+}
+
 /** @brief The saver. @return 0 */
 int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
 {
     char title[40], text[80];
     WNDCLASS wc;
-    HWND w;
-    MSG m;
+    HWND w, owner = GetActiveWindow();
+    BOOL on;
     (void)show;
     if (prev)
         return 0;
     LoadString(inst, IDS_TITLE, title, sizeof title);
-    while (*cmd == ' ')
-        cmd++;
-    if ((*cmd != '/' && *cmd != '-') || (cmd[1] | 0x20) != 's') {
+    on = switches(&cmd);
+    if (iw_open(inst, cmd)) {
+        if (on) {               /* the library ends it with WM_QUIT */
+            iw.ignore(TRUE);
+            iw.blank(TRUE);
+            run();
+        } else
+            iw.dialog(inst, owner);
+        iw.term();
+        FreeLibrary(iw.lib);
+        return 0;
+    }
+    if (!on) {
         LoadString(inst, IDS_NOOPTIONS, text, sizeof text);
-        MessageBox(GetActiveWindow(), text, title, MB_OK | MB_ICONEXCLAMATION);
+        MessageBox(owner, text, title, MB_OK | MB_ICONEXCLAMATION);
         return 0;
     }
     wc.style = 0;
@@ -90,9 +180,6 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     if (!w)
         return 0;
     SetCursor(NULL);
-    while (GetMessage(&m, NULL, 0, 0)) {
-        TranslateMessage(&m);
-        DispatchMessage(&m);
-    }
+    run();
     return 0;
 }

@@ -1328,6 +1328,23 @@ $(DOS)/XHELL.DLL: $(B)/tests/dllstart.o $(B)/tests/dll/xhell.o tests/apps/dll.ln
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/xhell.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/xhell.map file { $(B)/tests/dllstart.o $(B)/tests/dll/xhell.o }
+# IWLIB.DLL: logs what SCRNSAVE.SCR asks of IdleWild's library
+# (tests/apps/iwlib.c, iwstub.asm; tests/ssscenarios.sh)
+$(B)/tests/dll/iwstub.o: tests/apps/iwstub.asm
+	@mkdir -p $(@D)
+	$(NASM) -f obj -o $@ $<
+# (IWFISH.IW, IWBEES.IW: the same as IdleWild modules, by their descriptions)
+dos: $(DOS)/IWLIB.DLL $(DOS)/IWFISH.IW $(DOS)/IWBEES.IW
+$(B)/tests/iwfish.lnk $(B)/tests/iwbees.lnk: tests/apps/iwlib.lnk Makefile
+	@mkdir -p $(@D)
+	(cat $<; echo "option description '$(if $(findstring fish,$@),SCRNSAVE : Aquarium,IDLEWILD : Bees)'") > $@
+$(DOS)/IWFISH.IW $(DOS)/IWBEES.IW: $(DOS)/IW%.IW: $(DOS)/IWLIB.DLL $(B)/tests/iwfish.lnk $(B)/tests/iwbees.lnk
+	$(WLINK) @$(B)/tests/$(if $(findstring FISH,$@),iwfish,iwbees).lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/$(@F).map file { $(B)/tests/dllstart.o $(B)/tests/dll/iwlib.o $(B)/tests/dll/iwstub.o }
+$(DOS)/IWLIB.DLL: $(B)/tests/dllstart.o $(B)/tests/dll/iwlib.o $(B)/tests/dll/iwstub.o tests/apps/dll.lnk tests/apps/iwlib.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/iwlib.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/iwlib.map file { $(B)/tests/dllstart.o $(B)/tests/dll/iwlib.o $(B)/tests/dll/iwstub.o }
 # SNAP.EXE: its icon (tools/snapicon.py) and the interactive window
 $(B)/tests/snap.ico: tools/snapicon.py tools/mkicons.py
 	@mkdir -p $(@D)

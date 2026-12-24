@@ -7,6 +7,9 @@ flysetup/A1 0
 flysetup/A2 0
 flysetup/A3 0
 flysetup/A4 0
+iwdesk/W1 201
+iwdesk/W2 201
+iwdesk/W3 201
 mqsetup/C1 0
 mqsetup/C2 0
 mqsetup/C3 0
@@ -17,7 +20,7 @@ mysetup/S3 0
 mysetup/S4 0
 mysetup/S5 0
 mysetup/S6 0
-mysetup/S7 0
+mysetup/S7 14
 mysetup/S8 64
 pwrules/C1 0
 pwrules/C2 0

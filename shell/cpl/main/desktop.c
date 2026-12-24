@@ -29,11 +29,13 @@
  *   one (dkblk*.txt). The sample left of the bar is inverted at that rate:
  *   yellow on a navy window, black on white (dkcolors.txt).
  * - Patterns: CONTROL.INI [Patterns] (name=8 numbers), "(None)" first,
- *   sorted. Screen savers: the Windows directory's *.SCR files, listed by
+ *   sorted. Screen savers: IdleWild's too (*.IW beside IWLIB.DLL, run by
+ *   SCRNSAVE.SCR), and the Windows directory's *.SCR files, listed by
  *   the name in their module description ("SCRNSAVE : Blank Screen").
  *   Wallpapers: its *.BMP files, lower case, after "(None)".
+ *   Test and Setup run the saver with " /s" and " /c" (iwdesk.txt).
  * UNVERIFIED: the order in which absent keys other than the three above
- * are appended; the saver's Test and Setup command lines (/s, /c).
+ * are appended.
  */
 #include "maincpl.h"
 #include "cplutil.h"
@@ -67,11 +69,19 @@ static void lower(char *s)
 
 /* a screen saver's name: its NE module description after "SCRNSAVE :"
    (cpl_ne_desc: the non-resident name table's first entry) */
-static BOOL saver_name(const char *path, char *name, int size)
+static BOOL saver_name(const char *path, char *name, int size, BOOL iw)
 {
     char desc[80], *p;
     if (!cpl_ne_desc(path, desc, sizeof desc))
         return FALSE;
+    if (iw) {                   /* an IdleWild module: all of it, but for that word */
+        char word[9];
+        lstrcpyn(word, desc, sizeof word);
+        if (lstrcmpi(word, "SCRNSAVE")) {
+            lstrcpyn(name, desc, size);
+            return desc[0] != 0;
+        }
+    }
     for (p = desc; *p && *p != ':'; p++)
         ;
     if (!*p)
@@ -182,36 +192,64 @@ static void fill_patterns(HWND cb, const char *current)
     SendMessage(cb, CB_SETCURSEL, sel >= 0 ? sel : none, 0);
 }
 
-static void fill_savers(HWND dlg)
+/**
+ * @brief Add a directory's savers to the list; an item's data is a local
+ *        block with what runs it.
+ * @param cb the list
+ * @param path the directory with its backslash, n characters, and room for
+ *        a file name (used)
+ * @param n its length
+ * @param iw IdleWild's modules (*.IW), which SCRNSAVE.SCR runs, not *.SCR
+ */
+static void add_savers(HWND cb, char *path, int n, BOOL iw)
 {
-    HWND cb = GetDlgItem(dlg, IDC_DK_SAVER);
-    char path[160], cur[160], name[60];
-    int n = windir(path, sizeof path), sel = 0, i;
+    static const char by[] = "SCRNSAVE.SCR ";
+    const char *pat = iw ? "*.IW" : "*.SCR";
+    char name[60];
     BOOL more;
     CPLFIND fd;
-    SendMessage(cb, CB_ADDSTRING, 0, (LPARAM)(LPSTR)s_none);
-    GetPrivateProfileString("boot", "SCRNSAVE.EXE", "", cur, sizeof cur, "SYSTEM.INI");
-    lstrcpy(path + n, "*.SCR");
+    int i;
+    lstrcpy(path + n, pat);
     /* one pass, each file read as found: cpl_find keeps its own DTA and
        puts Control Panel's back after every call */
     for (more = cpl_find(path, 0, &fd, TRUE); more; more = cpl_find(path, 0, &fd, FALSE)) {
-        char full[160];
-        lstrcpy(full, path);
-        lstrcpy(full + n, fd.name);
-        if (saver_name(full, name, sizeof name)) {
+        lstrcpy(path + n, fd.name);
+        if (saver_name(path, name, sizeof name, iw)) {
             i = (int)SendMessage(cb, CB_ADDSTRING, 0, (LPARAM)(LPSTR)name);
-            /* the item data: an atom-free copy of the path (none when the
-               list is full: CB_ERR, CB_ERRSPACE) */
+            /* (none when the list is full: CB_ERR, CB_ERRSPACE) */
             if (i >= 0) {
-                HLOCAL h = LocalAlloc(LMEM_FIXED, lstrlen(full) + 1);
+                HLOCAL h = LocalAlloc(LMEM_FIXED, lstrlen(path) + sizeof by);
                 if (h) {
-                    lstrcpy(LocalLock(h), full);
+                    char *c = LocalLock(h);
+                    lstrcpy(c, iw ? by : "");
+                    lstrcat(c, path);
                     LocalUnlock(h);
                 }
                 SendMessage(cb, CB_SETITEMDATA, i, MAKELPARAM(h, 0));
             }
         }
-        lstrcpy(path + n, "*.SCR");
+        lstrcpy(path + n, pat);
+    }
+}
+
+static void fill_savers(HWND dlg)
+{
+    HWND cb = GetDlgItem(dlg, IDC_DK_SAVER);
+    char path[160], cur[160];
+    int n = windir(path, sizeof path), sel = 0;
+    OFSTRUCT of;
+    SendMessage(cb, CB_ADDSTRING, 0, (LPARAM)(LPSTR)s_none);
+    GetPrivateProfileString("boot", "SCRNSAVE.EXE", "", cur, sizeof cur, "SYSTEM.INI");
+    add_savers(cb, path, n, FALSE);
+    /* IdleWild's modules, beside the IWLIB.DLL that OpenFile finds
+       (observed: tests/scripts/ss/iwdesk.txt) */
+    if (OpenFile("IWLIB.DLL", &of, OF_EXIST) != HFILE_ERROR) {
+        char *p, *e = path;
+        OemToAnsi((LPSTR)of.szPathName, path);
+        for (p = path; *p; p = AnsiNext(p))
+            if (*p == '\\')
+                e = p + 1;
+        add_savers(cb, path, (int)(e - path), TRUE);
     }
     /* "(None)" where the sorting put it: a saver's name may sort before
        it (observed with "!Starfield Simulatio": the list starts with that

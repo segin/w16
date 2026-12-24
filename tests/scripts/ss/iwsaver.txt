@@ -1,0 +1,121 @@
+;! build IWLIB.DLL WINDOWS/IWLIB.DLL
+;! build IWLIB.DLL WINDOWS/FISH.IW
+;! build IWLIB.DLL WINDOWS/NOLOAD.IW
+;! build IWLIB.DLL WINDOWS/SYSTEM/SYS.IW
+;! get IWLIB.LOG
+;! timeout 180
+; Blank Screen with IdleWild's library: the logging IWLIB.DLL
+; (tests/apps/iwlib.c) must be called alike by both savers; what 3.1's does
+; with each command line, and when the module is not there or not loaded
+append C:\IWLIB.LOG == /s FISH.IW
+run C:\WINDOWS\SCRNSAVE.SCR /s FISH.IW
+wait 2000
+dump
+kdown 0D
+kup 0D
+wait 1500
+append C:\IWLIB.LOG == /c FISH.IW
+run C:\WINDOWS\SCRNSAVE.SCR /c FISH.IW
+wait 2000
+dump
+kdown 0D
+kup 0D
+wait 1500
+append C:\IWLIB.LOG == FISH.IW /s
+run C:\WINDOWS\SCRNSAVE.SCR FISH.IW /s
+wait 2000
+dump
+kdown 0D
+kup 0D
+wait 1500
+append C:\IWLIB.LOG == C:\WINDOWS\FISH.IW
+run C:\WINDOWS\SCRNSAVE.SCR C:\WINDOWS\FISH.IW
+wait 2000
+dump
+kdown 0D
+kup 0D
+wait 1500
+append C:\IWLIB.LOG == -S fish.iw
+run C:\WINDOWS\SCRNSAVE.SCR -S fish.iw
+wait 2000
+dump
+kdown 0D
+kup 0D
+wait 1500
+append C:\IWLIB.LOG == /sFISH.IW
+run C:\WINDOWS\SCRNSAVE.SCR /sFISH.IW
+wait 2000
+dump
+kdown 0D
+kup 0D
+wait 1500
+append C:\IWLIB.LOG == /s   FISH.IW
+run C:\WINDOWS\SCRNSAVE.SCR /s   FISH.IW
+wait 2000
+dump
+kdown 0D
+kup 0D
+wait 1500
+append C:\IWLIB.LOG == /c /s FISH.IW
+run C:\WINDOWS\SCRNSAVE.SCR /c /s FISH.IW
+wait 2000
+dump
+kdown 0D
+kup 0D
+wait 1500
+append C:\IWLIB.LOG == /x FISH.IW
+run C:\WINDOWS\SCRNSAVE.SCR /x FISH.IW
+wait 2000
+dump
+kdown 0D
+kup 0D
+wait 1500
+append C:\IWLIB.LOG == /s SYS.IW
+run C:\WINDOWS\SCRNSAVE.SCR /s SYS.IW
+wait 2000
+dump
+kdown 0D
+kup 0D
+wait 1500
+append C:\IWLIB.LOG == /s NOLOAD.IW
+run C:\WINDOWS\SCRNSAVE.SCR /s NOLOAD.IW
+wait 2000
+dump
+kdown 0D
+kup 0D
+wait 1500
+append C:\IWLIB.LOG == /c NOLOAD.IW
+run C:\WINDOWS\SCRNSAVE.SCR /c NOLOAD.IW
+wait 2000
+dump
+kdown 0D
+kup 0D
+wait 1500
+append C:\IWLIB.LOG == /s FISH
+run C:\WINDOWS\SCRNSAVE.SCR /s FISH
+wait 2000
+dump
+kdown 0D
+kup 0D
+wait 1500
+append C:\IWLIB.LOG == /s FISH.IW MORE
+run C:\WINDOWS\SCRNSAVE.SCR /s FISH.IW MORE
+wait 2000
+dump
+kdown 0D
+kup 0D
+wait 1500
+append C:\IWLIB.LOG == /c NOFILE.IW
+run C:\WINDOWS\SCRNSAVE.SCR /c NOFILE.IW
+wait 2000
+dump
+kdown 0D
+kup 0D
+wait 1500
+append C:\IWLIB.LOG == /s
+run C:\WINDOWS\SCRNSAVE.SCR /s
+wait 2000
+dump
+kdown 0D
+kup 0D
+wait 1500

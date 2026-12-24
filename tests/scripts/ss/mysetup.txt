@@ -1,6 +1,7 @@
 ;! nodump
 ; Mystify: Setup (Two Colors, the lists, Lines' limits, Polygon 2, not
 ; Active, Clear Screen; no dumps: the lists' entries), OK
+; (S7: the caret in the field, 14 pixels, shows or not from run to run, on 3.1 too)
 blinktime 65535
 run C:\WINDOWS\SSMYST.SCR /c
 wait 3000
