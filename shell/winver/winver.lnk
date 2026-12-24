@@ -1,0 +1,8 @@
+# wlink directives for WINVER.EXE (objects and output come from the Makefile)
+format windows
+option quiet
+option start=start
+option stack=4k
+option heapsize=256
+option description 'w16 Version'
+library windows.lib

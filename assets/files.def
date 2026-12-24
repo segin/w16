@@ -18,6 +18,7 @@ FILES.TXT | this list
 = Program Manager
 PROGMAN.EXE | Program Manager
 TASKMAN.EXE | the Task List
+WINVER.EXE | which version and mode runs
 MORICONS.DLL | more icons
 MAIN.GRP ACCESSOR.GRP GAMES.GRP STARTUP.GRP | the groups
 = Main
@@ -53,6 +54,7 @@ SCRNSAVE.SCR | Blank Screen
 [SYSTEM]
 = The system
 KRNL286.EXE KRNL386.EXE USER.EXE GDI.EXE | w16 itself
+SYSEDIT.EXE | System Configuration Editor: SYSTEM.INI, WIN.INI, CONFIG.SYS, AUTOEXEC.BAT
 DOSX.EXE DSWAP.EXE WSWAP.EXE | Standard mode
 WIN386.EXE VMTASK.386 VSBD.386 | 386 Enhanced mode
 WINOLDAP.MOD WINOA386.MOD | running DOS programs

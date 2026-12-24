@@ -120,6 +120,8 @@ shell/regedit/          runassoc
 shell/scrnsave/         scrnsave
 shell/shelldll/         =build/dos/SHELL.DLL shell shellk about runassoc pmdrop ddescen
 shell/taskman/          taskman* alttab alttabdos
+shell/sysedit/          sysedit
+shell/winver/           sysedit
 shell/toolhelp/         toolhelp
 shell/ver/              =build/dos/VER.DLL ver
 shell/cards/            cards klondike

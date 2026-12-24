@@ -1,0 +1,102 @@
+/* sysedit.rc - w16's System Configuration Editor: menu, keys and dialogs as
+   Windows 3.1's (format facts: ARCHITECTURE.md 3), the words of its messages
+   and its pictures w16's own */
+#include <windows.h>
+#include "sysedit.h"
+
+1 ICON "sysedit.ico"
+2 ICON "sheet.ico"
+1 16 "syseditver.bin"
+
+1 MENU
+BEGIN
+    POPUP "&File"
+    BEGIN
+        MENUITEM "&Save", IDM_SAVE
+        MENUITEM SEPARATOR
+        MENUITEM "&Print...", IDM_PRINT
+        MENUITEM "P&rint Setup...", IDM_SETUP
+        MENUITEM SEPARATOR
+        MENUITEM "E&xit", IDM_EXIT
+        MENUITEM "&About...", IDM_ABOUT
+    END
+    POPUP "&Edit"
+    BEGIN
+        MENUITEM "&Undo\tCtrl+Z", IDM_UNDO
+        MENUITEM SEPARATOR
+        MENUITEM "Cu&t\tCtrl+X", IDM_CUT
+        MENUITEM "&Copy\tCtrl+C", IDM_COPY
+        MENUITEM "&Paste\tCtrl+V", IDM_PASTE
+        MENUITEM "C&lear\tDel", IDM_CLEAR
+        MENUITEM SEPARATOR
+        MENUITEM "&Select all", IDM_ALL
+    END
+    POPUP "&Search"
+    BEGIN
+        MENUITEM "&Find...", IDM_FIND
+        MENUITEM "&Next\tF3", IDM_NEXT
+        MENUITEM "&Previous\tF4", IDM_PREV
+    END
+    POPUP "&Window"
+    BEGIN
+        MENUITEM "&Tile", IDM_TILE
+        MENUITEM "&Cascade", IDM_CASCADE
+        MENUITEM "Arrange &Icons", IDM_ARRANGE
+    END
+END
+
+1 ACCELERATORS
+BEGIN
+    VK_INSERT, IDM_COPY, VIRTKEY, CONTROL, NOINVERT
+    VK_INSERT, IDM_PASTE, VIRTKEY, SHIFT, NOINVERT
+    VK_BACK, IDM_UNDO, VIRTKEY, ALT, NOINVERT
+    VK_F3, IDM_NEXT, VIRTKEY, NOINVERT
+    VK_F4, IDM_PREV, VIRTKEY, NOINVERT
+    "^Z", IDM_UNDO
+    "^X", IDM_CUT
+    "^C", IDM_COPY
+    "^V", IDM_PASTE
+END
+
+IDD_FIND DIALOG 18, 13, 167, 69
+STYLE WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME
+CAPTION "Find"
+FONT 8, "MS Sans Serif"
+BEGIN
+    CONTROL "&Find:", 100, "STATIC", SS_RIGHT | WS_CHILD | WS_VISIBLE, 6, 12, 31, 10
+    CONTROL "", IDC_TEXT, "EDIT", ES_LEFT | WS_BORDER | WS_TABSTOP | WS_CHILD | WS_VISIBLE, 43, 11, 114, 12
+    CONTROL "&Case Sensitive", IDC_CASE, "BUTTON", BS_CHECKBOX | WS_TABSTOP | WS_CHILD | WS_VISIBLE, 19, 28, 137, 12
+    CONTROL "Next", IDOK, "BUTTON", BS_DEFPUSHBUTTON | WS_TABSTOP | WS_CHILD | WS_VISIBLE, 11, 48, 45, 14
+    CONTROL "Previous", IDC_PREV, "BUTTON", BS_PUSHBUTTON | WS_TABSTOP | WS_CHILD | WS_VISIBLE, 63, 48, 45, 14
+    CONTROL "Cancel", IDCANCEL, "BUTTON", BS_PUSHBUTTON | WS_TABSTOP | WS_CHILD | WS_VISIBLE, 116, 48, 43, 14
+END
+
+IDD_PRINT DIALOG 56, 61, 174, 66
+STYLE WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME
+CAPTION "Print"
+FONT 8, "MS Sans Serif"
+BEGIN
+    CONTROL "Now printing", 100, "STATIC", SS_CENTER | WS_CHILD | WS_VISIBLE, 2, 6, 170, 8
+    CONTROL "", IDC_TITLE, "STATIC", SS_CENTER | WS_CHILD | WS_VISIBLE, 2, 15, 170, 8
+    CONTROL "", IDC_DEVICE, "STATIC", SS_CENTER | WS_CHILD | WS_VISIBLE, 2, 24, 170, 8
+    CONTROL "", IDC_PORT, "STATIC", SS_CENTER | WS_CHILD | WS_VISIBLE, 2, 33, 170, 8
+    CONTROL "Cancel", IDOK, "BUTTON", BS_DEFPUSHBUTTON | WS_TABSTOP | WS_CHILD | WS_VISIBLE, 121, 46, 47, 14
+END
+
+STRINGTABLE
+BEGIN
+    IDS_OPEN        "%s\nThis file cannot be opened."
+    IDS_READ        "%s\nThis file cannot be read to its end."
+    IDS_CREATE      "%s\nA new file cannot be made there."
+    IDS_WRITE       "%s\nThis file cannot be written."
+    IDS_READONLY    "%s\nThis file is read-only.\nYour changes are not saved."
+    IDS_CHANGED     "%s\nThis text has been changed.\n\nDo you want to save it?"
+    IDS_NOTFOUND    "'%s' is not found."
+    IDS_BACKUP      "%s\nThe old backup copy cannot be replaced.\nYour changes are not saved."
+    IDS_TOOBIG      "%s\nThis file is too large to be edited here."
+    IDS_APP         "System Configuration Editor"
+    IDS_NAME        "SysEdit"
+    IDS_NOPRINT     "%s\nThis file cannot be printed.\n\nIs the printer connected and set up?"
+    IDS_ONTHE       "on the %s"
+    IDS_ON          "on %s"
+END

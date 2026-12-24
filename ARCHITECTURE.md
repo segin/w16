@@ -211,7 +211,7 @@ Commonly found on 3.1 systems but **not** shipped with base 3.1 (apps install th
 | `CONTROL.EXE` + `MAIN.CPL`, `DRIVERS.CPL`, `SND.CPL` | P2 | The `.CPL` (`CPlApplet`) interface is ABI-relevant |
 | `TASKMAN.EXE` | P2 | Ctrl+Esc task list: done (`shell/taskman/`, 15.5) |
 | `WINFILE.EXE` | P2 | File Manager. Its extension DLL interface is ABI-relevant |
-| `CLIPBRD.EXE`, `SYSEDIT.EXE` | P3 | |
+| `CLIPBRD.EXE`, `SYSEDIT.EXE` (15.22), `WINVER.EXE` (15.21) | P3 | |
 | `REGEDIT.EXE` | P3 | Registration Info Editor: done (`shell/regedit/`, 15.9), with a New Style view (`[w16] RegeditNewStyle`) |
 | `PIFEDIT.EXE` | P3 | PIF Editor: done (`shell/pifedit/`, 15.11), both modes, .PIF files byte for byte as 3.1's |
 | `VMTASK.EXE` + `VMTASK.386` | — | VM Task Manager, a w16 extension with no 3.1 counterpart: CPU use per VM and per Windows task in 386 Enhanced mode (`shell/vmtask/`, `win386/vxd/vmtask.c`, 15.12) |
@@ -3119,6 +3119,18 @@ w16's Setup under Windows, after WfW 3.11's WINSETUP.EXE: its window, menu and t
 - **The first start** (SYSTEM.INI [boot] SetupState=1, or SETUPWIN=1 in the environment; nothing sets either yet): the user's name and company into WIN.INI [MS User Info], CONFIG.SYS and AUTOEXEC.BAT (FILES, BUFFERS, STACKS, IFSHLP.SYS where VREDIR is used, PATH, TEMP; an XMS driver missed is told of), the groups, a restart.
 
 **Not there:** Set Up Applications and Add/Remove Components, on purpose: w16 is not divided into components; copying w16 itself from disks and the DOS half that would start it (SETUP.EXE); the names are not written into USER.EXE; batch files (/H), administrative setup (/A), printers (Control Panel has them), the tutorial, SETUP.HLP. **Not tested:** Change Network Settings, which calls WfW's WFWSETUP.DLL where there is one.
+
+### 15.21 Version (`shell/winver/`, WINVER.EXE)
+
+A box of its own (not ShellAbout's), dialog 100: the mode, "DEBUG " with a debugging USER, GetVersion's number (3.01 as 3.0a). As Windows 3.1's: any command closes it, the result is 1; a second copy ends at once with 0; the command line and the show command do not matter. Started from DOS, the program's stub prints the version, exit code 1. The words are w16's ("... w16, Windows Version 3.10", "Public domain") and the icon.
+
+### 15.22 System Configuration Editor (`shell/sysedit/`, SYSEDIT.EXE; boot-test case `sysedit`)
+
+SYSTEM.INI and WIN.INI from the Windows directory, C:\CONFIG.SYS and C:\AUTOEXEC.BAT, a window each, the last on top; behind them SCHDPLUS.INI, MSMAIL.INI and PROTOCOL.INI if they are there (Windows for Workgroups' SYSEDIT; 3.1's does not look). A file that cannot be opened has an empty window. The texts are EDIT controls in the program's local heap, 64 KB for all. Search goes from the selection to an end, not round it. Save writes a temporary file on the same drive, then NAME becomes NAME.SYD (the old .SYD goes) and the new file NAME. Print: the printer's font from the paper's edge, no header. A second copy brings the first one up.
+
+**Different on purpose:** after Save the cursor stays (Microsoft's goes to the top); a save that failed leaves the text changed, so closing asks again; when it fails while closing, the window stays; a file of more than 60,000 bytes, or with a zero byte in it, is refused with a message and never saved over (Microsoft's reads its size modulo 64 KB); About does not copy the selection; a DOS error is not taken for "read-only"; tabs are printed.
+
+**Tested:** `tests/scripts/input/sysedit.txt` with real keys on 3.1, Microsoft's and w16's: 19 screens the same but for the messages' words and WINVER's box, the saved file and its backup the same to the byte. **Not tested:** printing, the messages about files that cannot be written, files near 60,000 bytes.
 
 ## 16. OLE
 

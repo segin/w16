@@ -1,0 +1,9 @@
+# wlink directives for SYSEDIT.EXE (objects and output come from the Makefile)
+format windows
+option quiet
+option start=start
+option stack=8k
+option heapsize=2k
+option description 'w16 System Configuration Editor'
+library windows.lib
+library shell.lib

@@ -685,6 +685,8 @@
 #              menus and Select Card Back dialog against Windows 3.1's
 #              Solitaire's (tests/klondikemenus.sh: SNAP's dumps the same).
 #              The game itself is w16's own: nothing else to compare
+#   sysedit    the System Configuration Editor and WINVER (shell/sysedit,
+#              shell/winver; ARCHITECTURE.md 15.21, 15.22) against 3.1's
 #   reversi    w16 Reversi (shell/reversi, ARCHITECTURE.md 15.17): its rules
 #              and computer player on the host (make reversitest); on
 #              Windows 3.1 and on w16's own system (its install tree,
@@ -1602,7 +1604,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir tcpip ifshlp ramdrive clipsrv winsetup wnet menubits memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
+cases=${*:-kernel dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir tcpip ifshlp ramdrive clipsrv winsetup wnet menubits memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -5734,6 +5736,33 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         fi
         if [ "$r" = ok ]; then echo "ok   klondike: w16 Klondike played with the keyboard and the mouse (a click move and a drag agree, Undo restores); its menus and Select Card Back as Solitaire's"
         else echo "FAIL klondike: $r"; fails=$((fails + 1)); fi ;;
+    sysedit)
+        # the System Configuration Editor and WINVER, Microsoft's and w16's
+        # on 3.1 with the same real keys: the screens (but for the texts of
+        # messages, a caret, WINVER's words) and the files saved
+        r=ok
+        for k in ms w16; do
+            set -- -r -i 'WIN.INI:windows:run=SYSEDIT.EXE' -i 'WIN.INI:windows:MouseSpeed=0' \
+                -f "$root/tests/scripts/sysedit/AUTOEXEC.BAT=AUTOEXEC.BAT" -f "$root/tests/scripts/sysedit/CONFIG.SYS=CONFIG.SYS"
+            [ $k = ms ] || set -- "$@" -f "$root/build/dos/SYSEDIT.EXE=WINDOWS/SYSTEM/SYSEDIT.EXE" -f "$root/build/dos/WINVER.EXE=WINDOWS/WINVER.EXE"
+            "$root/tests/inputrun.sh" -s -b 60 -t 300 "$root/tests/scripts/input/sysedit.txt" "$out/sysedit-$k" "$@" > "$out/sysedit-$k.txt" 2>&1 &
+        done
+        wait
+        for f in 01-start 02-file 03-edit 04-search 05-window 06-tile 07-cascade 08-find 09-typed 10-found 11-next \
+                 12-none 13-back 14-changed 15-saved 16-ask 17-gone 18-winver 19-closed; do
+            [ "$r" = ok ] || break
+            most=40
+            case $f in 12-none) most=1200 ;; 16-ask) most=3000 ;; 18-winver) most=4000 ;; esac
+            n=$(magick compare -metric AE "$out/sysedit-ms/$f.png" "$out/sysedit-w16/$f.png" null: 2>&1 >/dev/null || true)
+            n=${n%% *}; n=${n%%.*}
+            [ "$n" -le $most ] 2>/dev/null || r="$f: $n pixels differ ($out/sysedit-ms, $out/sysedit-w16)"
+        done
+        for f in AUTOEXEC.BAT AUTOEXEC.SYD; do
+            cmp -s "$out/sysedit-ms/work/c/$f" "$out/sysedit-w16/work/c/$f" || [ "$r" != ok ] || r="$f saved differently"
+        done
+        [ -f "$out/sysedit-w16/work/c/AUTOEXEC.SYD" ] || [ "$r" != ok ] || r="nothing was saved ($out/sysedit-w16)"
+        if [ "$r" = ok ]; then echo "ok   sysedit: SYSEDIT and WINVER as 3.1's: 19 screens, the saved file and its backup"
+        else echo "FAIL sysedit: $r"; fails=$((fails + 1)); fi ;;
     reversi)
         # w16 Reversi with real input, on 3.1 and on w16's install tree; the
         # keyboard's frame (yellow, on c3, d3 or f4) left out of the pairs

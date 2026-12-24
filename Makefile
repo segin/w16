@@ -2387,6 +2387,57 @@ $(DOS)/KLONDIKE.EXE: $(KLONDIKE_OBJ) $(B)/shell/klondike/klondike.res shell/klon
 	    option resource=$(B)/shell/klondike/klondike.res file { $(KLONDIKE_OBJ) }
 	python3 tools/nemark.py $@ 3.10
 
+# ---- shell: WINVER.EXE (shell/winver; ARCHITECTURE.md 15.21) ----
+shell: $(DOS)/WINVER.EXE
+$(B)/shell/winver/%.ico: tools/smallicons.py tools/mkicons.py
+	@mkdir -p $(@D)
+	python3 tools/smallicons.py $* $@
+$(B)/shell/winver/winverver.bin: tools/mkver.py
+	@mkdir -p $(@D)
+	python3 tools/mkver.py $@ --file 3.10.0.103 --type 1 \
+	    "CompanyName=the w16 contributors" "FileDescription=w16 Version" \
+	    FileVersion=3.10 InternalName=WINVER \
+	    "LegalCopyright=Public domain (CC0 1.0), see the w16 repository" \
+	    OriginalFilename=WINVER.EXE ProductName=w16 ProductVersion=3.10
+$(B)/shell/winver/winver.o: shell/winver/winver.c shell/winver/winver.h
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -fo=$@ $<
+$(B)/shell/winver/winver.res: shell/winver/winver.rc shell/winver/winver.h $(B)/shell/winver/winver.ico $(B)/shell/winver/winverver.bin
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/winver -i=$(B)/shell/winver -fo=$@ $<
+$(B)/shell/winver/stub.exe: shell/winver/stub.asm
+	@mkdir -p $(@D)
+	$(NASM) -f bin -o $@ $<
+$(DOS)/WINVER.EXE: $(B)/shell/start.o $(B)/shell/winver/winver.o $(B)/shell/winver/winver.res shell/winver/winver.lnk $(B)/shell/winver/stub.exe tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @shell/winver/winver.lnk name $@ option stub=$(B)/shell/winver/stub.exe libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/shell/winver/winver.map \
+	    option resource=$(B)/shell/winver/winver.res file { $(B)/shell/start.o $(B)/shell/winver/winver.o }
+	python3 tools/nemark.py $@ 3.10
+
+# ---- shell: SYSEDIT.EXE (shell/sysedit; ARCHITECTURE.md 15.22) ----
+shell: $(DOS)/SYSEDIT.EXE
+$(B)/shell/sysedit/%.ico: tools/smallicons.py tools/mkicons.py
+	@mkdir -p $(@D)
+	python3 tools/smallicons.py $* $@
+$(B)/shell/sysedit/syseditver.bin: tools/mkver.py
+	@mkdir -p $(@D)
+	python3 tools/mkver.py $@ --file 3.10.0.103 --type 1 \
+	    "CompanyName=the w16 contributors" "FileDescription=w16 System Configuration Editor" \
+	    FileVersion=3.10 InternalName=SYSEDIT \
+	    "LegalCopyright=Public domain (CC0 1.0), see the w16 repository" \
+	    OriginalFilename=SYSEDIT.EXE ProductName=w16 ProductVersion=3.10
+$(B)/shell/sysedit/sysedit.o: shell/sysedit/sysedit.c shell/sysedit/sysedit.h
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -fo=$@ $<
+$(B)/shell/sysedit/sysedit.res: shell/sysedit/sysedit.rc shell/sysedit/sysedit.h $(B)/shell/sysedit/sysedit.ico $(B)/shell/sysedit/sheet.ico $(B)/shell/sysedit/syseditver.bin
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/sysedit -i=$(B)/shell/sysedit -fo=$@ $<
+$(DOS)/SYSEDIT.EXE: $(B)/shell/start.o $(B)/shell/sysedit/sysedit.o $(B)/shell/sysedit/sysedit.res shell/sysedit/sysedit.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @shell/sysedit/sysedit.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/shell/sysedit/sysedit.map \
+	    option resource=$(B)/shell/sysedit/sysedit.res file { $(B)/shell/start.o $(B)/shell/sysedit/sysedit.o }
+	python3 tools/nemark.py $@ 3.10
+
 # ---- shell: REVERSI.EXE (shell/reversi; ARCHITECTURE.md 15.17), the
 # traditional game with w16's own board and computer player ----
 REVERSI_OBJ := $(B)/shell/start.o $(B)/shell/reversi/main.o $(B)/shell/reversi/game.o
@@ -3316,6 +3367,16 @@ $(W16SYS)/WSWAP.EXE $(W16SYS)/DSWAP.EXE: $(W16SYS)/%: $(DOS)/%
 # the Task List (ARCHITECTURE.md 15.5), in the Windows directory as on 3.1
 install-tree: $(W16)/TASKMAN.EXE
 $(W16)/TASKMAN.EXE: $(DOS)/TASKMAN.EXE
+	@mkdir -p $(@D)
+	cp $< $@
+install-tree: $(W16)/WINVER.EXE
+W16TREE += $(W16)/WINVER.EXE
+$(W16)/WINVER.EXE: $(DOS)/WINVER.EXE
+	@mkdir -p $(@D)
+	cp $< $@
+install-tree: $(W16SYS)/SYSEDIT.EXE
+W16TREE += $(W16SYS)/SYSEDIT.EXE
+$(W16SYS)/SYSEDIT.EXE: $(DOS)/SYSEDIT.EXE
 	@mkdir -p $(@D)
 	cp $< $@
 # Calculator (ARCHITECTURE.md 15.3)

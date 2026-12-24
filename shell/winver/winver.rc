@@ -1,0 +1,25 @@
+/* winver.rc - w16's WINVER.EXE: the box as Windows 3.1's, its words and
+   picture w16's own */
+#include <windows.h>
+#include "winver.h"
+
+#undef WINVER                           /* (windows.h: a number; here a name) */
+WINVER ICON "winver.ico"
+1 16 "winverver.bin"
+
+IDD_VERSION DIALOG 22, 17, 200, 80
+STYLE WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME
+FONT 8, "Helv"
+BEGIN
+    CONTROL "", IDC_LINE, "STATIC", SS_CENTER | WS_CHILD | WS_VISIBLE, 0, 5, 200, 10
+    CONTROL "Public domain (CC0 1.0)", -1, "STATIC", SS_CENTER | WS_CHILD | WS_VISIBLE, 0, 47, 200, 10   /* BRANDING */
+    CONTROL "WinVer", -1, "STATIC", SS_ICON | WS_CHILD | WS_VISIBLE, 92, 21, 32, 32
+    CONTROL "OK", IDOK, "BUTTON", BS_DEFPUSHBUTTON | WS_GROUP | WS_TABSTOP | WS_CHILD | WS_VISIBLE, 84, 59, 32, 16
+END
+
+STRINGTABLE
+BEGIN
+    IDS_STANDARD    "Standard Mode"
+    IDS_ENHANCED    "386 Enhanced Mode"
+    IDS_FORMAT      "%s w16, Windows %sVersion %d.%d%c"     /* BRANDING */
+END

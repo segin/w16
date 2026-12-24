@@ -1,0 +1,75 @@
+; The System Configuration Editor on Windows 3.1 (tests/inputrun.sh;
+; boot-test case sysedit): the four files, the menus, windows tiled and
+; cascaded, Find with and without case, F3 to the end and back with F4, a
+; line typed, saved; a change discarded at the end. Then WINVER.
+settle 40 3
+shot 01-start
+key alt+f
+settle 5 1
+shot 02-file
+key Right
+settle 5 1
+shot 03-edit
+key Right
+settle 5 1
+shot 04-search
+key Right
+settle 5 1
+shot 05-window
+key t
+settle 5 1
+shot 06-tile
+key alt+w
+key c
+settle 5 1
+shot 07-cascade
+key alt+s
+key f
+settle 5 1
+shot 08-find
+typex temp
+settle 5 1
+shot 09-typed
+key Return
+settle 5 1
+shot 10-found
+key F3
+settle 5 1
+shot 11-next
+key F3
+settle 5 1
+key F3
+settle 5 1
+shot 12-none
+key Return
+key F4
+settle 5 1
+shot 13-back
+key ctrl+Home
+typex REM typed
+key Return
+settle 5 1
+shot 14-changed
+key alt+f
+key s
+settle 5 1
+shot 15-saved
+key ctrl+Home
+typex x
+key alt+F4
+settle 5 1
+shot 16-ask
+key n
+settle 5 1
+shot 17-gone
+key alt+f
+key r
+settle 5 1
+typex winver
+key Return
+settle 5 1
+shot 18-winver
+; (its icon and words are each their own)
+key Return
+settle 5 1
+shot 19-closed
