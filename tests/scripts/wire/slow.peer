@@ -1,0 +1,18 @@
+note a SYN without an answer
+5101 expect S
+quiet 46
+note data without an answer
+5102 expect S
+5102 ackall off
+5102 send SA mss=1460
+5102 expect A
+quiet 55
+note no window
+5103 expect S
+5103 send SA mss=1460 win=0
+5103 win 0
+5103 expect A
+quiet 20
+5103 win 8192
+5103 send A
+quiet 8

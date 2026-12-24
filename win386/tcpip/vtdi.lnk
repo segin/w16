@@ -1,0 +1,5 @@
+# VTDI.386: w16's timers, events and transport list for TCP/IP-32 (win386/tcpip), an LE VxD
+format windows vxd
+option quiet
+option nodefaultlibs
+export VTDI_DDB.1

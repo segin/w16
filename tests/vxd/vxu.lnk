@@ -1,0 +1,5 @@
+# VXU.386: the probe VxD for VTDI.386 (tests/vxd/vxu.c), an LE VxD with no device ID
+format windows vxd
+option quiet
+option nodefaultlibs
+export VXU_DDB.1

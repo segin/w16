@@ -1,0 +1,5 @@
+# VTCP.386: w16's TCP and UDP for TCP/IP-32 (win386/tcpip/vtcp), an LE VxD
+format windows vxd
+option quiet
+option nodefaultlibs
+export VTCP_DDB.1

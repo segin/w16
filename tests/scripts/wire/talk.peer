@@ -1,0 +1,62 @@
+5001 expect S
+5001 send SA mss=1460
+5001 expect A
+5001 data 10
+5001 send PA 10
+quiet 1
+# two at once: an answer at once
+5001 send A 100
+5001 send PA 100
+quiet 1
+# out of order, and the gap filled
+5001 send PA 100 seq=100
+quiet 1
+5001 send PA 100
+5001 skip 100
+quiet 1
+# partly old
+5001 send PA 200 seq=-100
+5001 skip 100
+quiet 1
+5001 send PA 100
+5001 data 4000
+quiet 1
+5001 send FA
+5001 expect FA
+quiet 2
+note refused
+5002 expect S
+5002 send RA
+quiet 4
+note reset
+5003 expect S
+5003 send SA mss=1000
+5003 expect A
+quiet 0.3
+5003 send RA
+quiet 3
+note strange
+5004 expect S
+5004 send SA mss=1460
+5004 expect A
+quiet 1
+note an ACK of what was not sent
+5004 send A ack=0 seq=0 win=8192
+5004 send PA 5 seq=20000
+quiet 0.5
+5004 send R seq=50000
+quiet 0.5
+5004 send SA
+5004 skip -1
+quiet 1
+5004 send S seq=5
+quiet 1
+note nobody there
+5005 send S mss=1460 port=7999
+5005 expect RA 3
+5006 send A port=7998
+quiet 1
+5007 send FA port=7998
+quiet 1
+udp 9100 9101 10
+quiet 6

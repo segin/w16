@@ -1,0 +1,111 @@
+# calls out of place, and their errors
+socket 0 tcp
+listen 0 1
+accept 0 1
+send 0 10
+recv 0 10
+shutdown 0 1
+peer 0
+name 0
+bind 0 0.0.0.0 7000
+bind 0 0.0.0.0 7001
+socket 1 tcp
+bind 1 0.0.0.0 7000
+bind 1 1.2.3.4 7002
+opt 1 reuse 1
+bind 1 0.0.0.0 7000
+listen 0 1
+connect 0 127.0.0.1 7000
+wait 500
+accept 0 2
+wait 5000
+socket 3 tcp
+async 3 0x3f
+async 0 0x3f
+connect 3 127.0.0.1 7000
+accept 0 4
+async 4 0x3f
+sleep 300
+events
+send 3 10
+sleep 300
+events
+send 3 10
+sleep 300
+events
+recv 4 20
+sleep 300
+events
+send 3 5000
+sleep 500
+events
+recv 4 100
+recv 4 4900
+sleep 300
+events
+send 3 1 oob
+sleep 500
+events
+recv 4 1 oob
+sleep 200
+events
+# many bytes nobody reads, then read
+wait 1500
+fill 3 200000
+sleep 300
+events
+recv 4 200000
+sleep 500
+events
+wait 5000
+shutdown 3 1
+sleep 300
+events
+send 3 5
+recv 4 1
+send 4 10
+sleep 300
+events
+recv 3 10
+close 4
+sleep 300
+events
+recv 3 1
+close 3
+# a close with data unread, and cut off
+socket 5 tcp
+connect 5 127.0.0.1 7000
+accept 0 6
+async 5 0x3f
+async 6 0x3f
+opt 5 linger 1 0
+close 5
+sleep 500
+events
+recv 6 1
+send 6 1
+close 6
+socket 7 tcp
+connect 7 127.0.0.1 7000
+accept 0 8
+opt 7 nodelay 1
+opt 7 keepalive 1
+getopt 7 nodelay
+getopt 7 keepalive
+opt 7 oobinline 1
+opt 8 oobinline 1
+send 7 3
+send 7 1 oob
+send 7 3
+sleep 300
+mark 8
+recv 8 7
+avail 8
+close 7
+close 8
+close 0
+close 1
+# the listener is gone
+socket 9 tcp
+connect 9 127.0.0.1 7000
+close 9

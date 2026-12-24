@@ -1,0 +1,20 @@
+# nobody answers: how often, how long
+wait 48000
+socket 0 tcp
+async 0 0x3f
+connect 0 10.9.0.1 5101
+events
+close 0
+socket 1 tcp
+async 1 0x3f
+connect 1 10.9.0.1 5102
+send 1 100
+sleep 60000
+events
+send 1 10
+close 1
+socket 2 tcp
+connect 2 10.9.0.1 5103
+send 2 100
+sleep 30000
+close 2

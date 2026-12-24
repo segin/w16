@@ -1,0 +1,36 @@
+udp wait 9000 200
+5301 open 7000
+note filled
+5301 send A 1460
+quiet 0.3
+5301 send A 1460
+quiet 0.3
+5301 send A 1460
+quiet 0.3
+5301 send A 1460
+quiet 0.3
+5301 send A 1460
+quiet 0.3
+5301 send PA 1460
+quiet 0.3
+5301 send A 1460
+quiet 0.3
+5301 send A 1460
+quiet 0.3
+5301 send A 1460
+quiet 0.3
+5301 send A 1460
+quiet 0.3
+5301 send A 1460
+quiet 0.3
+5301 send PA 1460
+quiet 1
+note one byte more, twice
+5301 send A 1 seq=0 keep=1
+quiet 1
+5301 send A 1 keep=1
+quiet 1
+note then it is read
+quiet 12
+5301 send FA
+quiet 6

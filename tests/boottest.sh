@@ -174,6 +174,9 @@
 #   vredir     WfW 3.11's redirector and w16's VREDIR.386 in the same
 #              reference WfW under QEMU (tests/smb/clicmp.sh), against a
 #              test server on the host: the same calls, the same results
+#   tcpip      Microsoft TCP/IP-32's VTDI.386 and VTCP.386 and w16's in the
+#              reference WfW under QEMU (tests/smb/vtdicmp.sh, tests/tcp/
+#              tcpcmp.sh): the calls, the packets, the redirector over TCP/IP
 #   ifshlp     WfW 3.11's IFSHLP.SYS and w16's in MS-DOS 4.00 under QEMU
 #              (tests/ifshlp.sh), and WfW 3.11 on w16's: its network client
 #              does as on its own (three of vredir's scripts); WfW's network
@@ -1589,7 +1592,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir ifshlp ramdrive clipsrv winsetup wnet menubits memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
+cases=${*:-kernel dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir tcpip ifshlp ramdrive clipsrv winsetup wnet menubits memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -5515,6 +5518,18 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
             if CLICMP_REF=$root/build/refcache/smbcli/$key "$root/tests/smb/clicmp.sh" "$out/vredir" > "$out/vredir.txt" 2>&1; then
                 echo "ok   vredir: w16's redirector does as WfW 3.11's ($(awk '/^ok/ { n += $3 } END { print n }' "$out/vredir.txt") lines of $(grep -c '^ok' "$out/vredir.txt") scripts)"
             else echo "FAIL vredir: $(grep -m1 '^FAIL' "$out/vredir.txt" || echo 'no result') ($out/vredir.txt)"; fails=$((fails + 1)); fi
+        fi ;;
+    tcpip)
+        if ! command -v qemu-system-i386 > /dev/null; then
+            echo "skip tcpip: no QEMU"
+        else
+            key=$(cat "$root"/tests/smb/cli*.sh "$root"/tests/smb/smbsrv.py "$root/tests/apps/smbcli.c" "$root"/tests/vxd/vxu* | sha256sum | cut -c1-16)
+            tkey=$(cat "$root"/tests/tcp/* "$root"/tests/scripts/ws2/* "$root"/tests/scripts/wire/* "$root"/tests/scripts/smbcli/*.txt \
+                "$root"/tests/smb/cli*.sh "$root"/tests/smb/smbsrv.py "$root/tests/apps/ws2.c" "$root/tests/apps/smbcli.c" | sha256sum | cut -c1-16)
+            if VTDICMP_REF=$root/build/refcache/vtdi/$key "$root/tests/smb/vtdicmp.sh" "$out/tcpip" > "$out/tcpip.txt" 2>&1 &&
+                TCPCMP_VTDI=1 TCPCMP_REF=$root/build/refcache/vtcp/$tkey "$root/tests/tcp/tcpcmp.sh" "$out/tcpip/tcp" >> "$out/tcpip.txt" 2>&1; then
+                echo "ok   tcpip: w16's VTDI.386 and VTCP.386 do as Microsoft's ($(awk '/^ok/ { n += $3 } END { print n }' "$out/tcpip.txt") lines)"
+            else echo "FAIL tcpip: $(grep -m1 '^FAIL' "$out/tcpip.txt" || echo 'no result') ($out/tcpip.txt)"; fails=$((fails + 1)); fi
         fi ;;
     ifshlp)
         # (Microsoft's results are kept, as vredir's: the same scripts')

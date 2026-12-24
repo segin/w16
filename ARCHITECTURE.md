@@ -2314,6 +2314,59 @@ HOSTS.SAM, LMHOSTS.SAM, NETWORKS, PROTOCOL, SERVICES, MSTCP32.DEF and OEMSETUP.I
 
 **Tested:** `tests/wsdb.sh OUTDIR tables|names assets/tcpip/SERVICES ...`: every port, protocol and name under Microsoft's WINSOCK, against the answers with its own files. `WFWNETSETUP_FILES=assets/tcpip tests/wfwnetsetup.sh`: WfW's Network Setup installs TCP/IP-32 from w16's OEMSETUP.INF and leaves the same SYSTEM.INI, PROTOCOL.INI and files as from Microsoft's.
 
+### 12.33 TCP/IP-32's drivers (`win386/tcpip/`)
+
+w16's own in place of those of Microsoft TCP/IP-32 3.11b for WfW 3.11, one at a time beside Microsoft's others. Not in the install tree: they need WfW's IFSMGR and NDIS.
+
+**VTDI.386** (`vtdi.asm`; device 0488h, init order 54006000h, no API) is what the protocol drivers stand on: timers, events, waiting, and the list of transports by name. It starts at Device_Init, and fails without IFSMGR. Services 1 to 9 have the C calling convention:
+
+| No. | Service | |
+|---|---|---|
+| 0 | version | AX 0100h |
+| 1 | start a timer (timer, ms, procedure, argument) | EAX the VMM's time-out. One already running goes on by itself: both come |
+| 2 | stop it | EAX not 0 if it ran or its call was waiting |
+| 3 | schedule an event (event, argument) | in the system VM, never at once; one waiting keeps its argument, EAX is then the event itself |
+| 4 | cancel it | EAX not 0 if it was waiting |
+| 5, 9 | wait (block) | nested execution until it is signalled; EAX the result. No time limit |
+| 6 | signal (block, result) | at interrupt time too |
+| 7 | register a transport (name, table) | EAX its entry, 0 if the name is taken; neither is copied |
+| 8 | look one up (name) | EAX the table, EDX the entry; upper and lower case differ |
+
+The structures are the callers', who clear them and write an event's procedure themselves: an event has the procedure at +4, the argument at +8, the VMM's event at +0Ch; a timer is an event with the VMM's time-out at +14h; a block has the result at +0 and "signalled" at +4. A procedure gets (its structure, the argument), and may free the structure. It is put off, as an event waiting for interrupts, while the VM has interrupts off, or while the current VM is above the critical section's priority and another has it.
+
+**Different on purpose:** all services stay in memory (Microsoft's 0, 7 and 8 are in its start-up part); 32 transports, one more is refused (Microsoft's does not check).
+
+**Tested:** `tests/smb/vtdicmp.sh`: the probe VxD VXU.386 (`tests/vxd/vxu.c`) asks both drivers the same, and WfW's redirector works over Microsoft's TCP/IP on w16's VTDI (`clirun.sh`'s scripts, the same results). Boot-test case `tcpip`. **Not tested:** the putting off because of the critical section.
+
+**VTCP.386** (`vtcp/`; device 048Ah, init order 5400A000h) is TCP and UDP. (Microsoft's disk has a VUDP.386 too, with the same device number and UDP alone; nothing loads it, and w16 has none.) It asks VIP for IP's functions, registers protocols 6 and 17 there, and itself with VTDI as "MSTCP": a table of 20 functions with the C calling convention, each but the event one with a request first (handle, completion procedure, its argument, status):
+
+| Slot | Function | Arguments behind the request |
+|---|---|---|
+| 0, 1 | open, close an address | transport address, protocol, option bytes (1 shared, 2 DHCP's) |
+| 2, 3 | open, close a connection | the client's name for it |
+| 4, 5 | give it an address, take it | the address's handle |
+| 6 | connect | time (ms), to whom, room for who it was |
+| 7 | disconnect | time, flags (2 at once, 4 orderly), two more |
+| 8, 9 | listen, accept | nobody uses them; not tested |
+| 10 | receive | flags (word, back 0), size, buffers |
+| 11 | send | flags (20h urgent), size, buffers |
+| 12, 13 | send, receive a datagram | whom, (whose,) size, room for how much, buffers |
+| 14 | set an event | (no request:) handle, event, procedure, argument |
+| 15 | ask | what (2 the transport, 3 an address, 4 a connection, 5 counts), buffers, size, is it a connection |
+| 18, 19 | ask, set (MIB) | the subject (5 dwords), buffers, size, where to go on |
+
+A completion procedure gets (argument, status, bytes), once for each request answered FFh, perhaps before the call is back. The events: 0 a connection wanted (answer 18h: taken, with the connection's name, the completion for it), 1 the end (flags 2 cut off, 4 orderly), 3 data, 4 a datagram, 5 urgent data. A client told of data takes all or part of it (0, how much), or hands over a request for it (18h: for data the request goes into the place given, for a datagram a pointer to it), or refuses (17h): then it is told again when it has asked for data and got some. **Completions come before events:** Windows Sockets counts on it, and stops otherwise.
+
+NETSTAT, ARP and ROUTE ask through the V86 API (the MIB functions, their arguments on the program's stack).
+
+How it is built: packets come at interrupt time, so all state changes with interrupts off, and what is to be called out to (a completion, an event, a segment to IP) is noted and done by `work()` with the caller's interrupt flag; the client may call back in from there. Data to send stays in the client's buffers until it is acknowledged, each packet is a copy.
+
+On the wire it does what Microsoft's does: a SYN with the segment size and no other option, window 8192 there and rounded up to whole segments (at least four) after; answers after 200 ms or to every second segment; no quick retransmission; a refused connection tried again three times, half a second later at first; retransmission from 300 ms to 240 s, doubled each time, five times for data and three for a SYN. Settings: SYSTEM.INI `[MSTCP]` DeadGWDetect, PMTUDiscovery, PMTUBlackHoleDetect, KeepAliveTime, KeepAliveInterval, DefaultRcvWindow, MaxConnections, MaxConnectRetries, MaxDataRetries, BSDUrgent.
+
+**Different on purpose:** a connection's first sequence number cannot be guessed (Microsoft's is the milliseconds since Windows started, which lets others slip data into a connection or pretend to be somebody else): a 4 µs clock plus HalfSipHash of both addresses and ports, with a key taken at the first connection from the times packets came until then, to 840 ns (RFC 6528). It is as good as that chance is: on a machine without any traffic before its first connection there is little of it. The ports picked still go up one by one.
+
+**Tested:** `tests/tcp/tcpcmp.sh`, w16's in Microsoft's place, everything compared: WS2.EXE (`tests/apps/ws2.c`), Windows Sockets by a script, both ends in one program (every state's errors, WSAAsyncSelect's messages, urgent data, half-closed connections, lingering, bulk data), and NETSTAT, ARP, ROUTE, NBTSTAT and PING's output; a scripted computer on QEMU's network (`tests/tcp/peer.py`) that says what a TCP would never say and logs each packet of ours with its time; WfW's redirector and its server's files. What the interface is was seen with VXG.386 (`tests/vxd/vxg.c`), which logs the calls between the drivers. **Not tested:** multicasts over a network, IP options, path MTU and dead gateways, Token Ring.
+
 ## 13. SHELL
 
 `SHELL.DLL` (module SHELL) is the shell library of Windows 3.1: the registration database, drag and drop for receivers, `ShellExecute`/`FindExecutable`, icon extraction, the About box, environment substitution, and the shell hook. w16's is `shell/shelldll/` (`make shelldll`: `build/dos/SHELL.DLL`, also `build/w16/SYSTEM/SHELL.DLL`). It is a drop-in replacement: copied over `WINDOWS\SYSTEM\SHELL.DLL` it serves Microsoft's Program Manager, File Manager and applets. Windows 2.x has no SHELL.DLL (§8), so there is no 2.x build.

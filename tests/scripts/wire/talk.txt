@@ -1,0 +1,47 @@
+# a conversation, delays and order
+wait 200000
+socket 0 tcp
+connect 0 10.9.0.1 5001
+wait 8000
+send 0 10
+recv 0 10
+sleep 1500
+recv 0 200
+sleep 1500
+recv 0 200
+sleep 1500
+recv 0 200
+send 0 1000
+send 0 3000
+recv 0 1
+sleep 1000
+send 0 20
+shutdown 0 1
+sleep 1500
+close 0
+# refused
+socket 1 tcp
+connect 1 10.9.0.1 5002
+sleep 1500
+close 1
+# reset in the middle
+socket 2 tcp
+async 2 0x3f
+connect 2 10.9.0.1 5003
+sleep 1500
+events
+recv 2 5
+send 2 5
+close 2
+# the other side asks strange things
+socket 3 tcp
+async 3 0x3f
+connect 3 10.9.0.1 5004
+sleep 6000
+events
+recv 3 5
+close 3
+socket 6 udp
+sendto 6 100 10.9.0.1 9000
+sendto 6 3000 10.9.0.1 9000
+sleep 1000

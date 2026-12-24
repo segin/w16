@@ -1,0 +1,58 @@
+udp wait 9000 200
+note plain
+5201 open 7000
+quiet 0.5
+5201 send PA 50
+5201 data 50
+quiet 1
+5201 send FA
+5201 expect FA
+quiet 1
+note said twice, wrong
+5202 send S mss=1460 port=7000
+5202 expect SA
+quiet 0.3
+5202 send S seq=-1
+quiet 1
+5202 send A ack=500
+quiet 0.5
+5202 send PA 30
+quiet 1
+5202 send FA
+quiet 1
+note reset
+5203 send S port=7000
+5203 expect SA
+5203 send R
+quiet 7
+note half closed
+5204 open 7000
+5204 expect FA
+quiet 0.5
+5204 send PA 20
+quiet 0.5
+5204 send FA
+quiet 1
+note both at once
+5205 ackall off
+5205 open 7000
+5205 expect FA
+5205 send FA ack=-1
+quiet 0.5
+5205 send A ack=0
+quiet 0.5
+5205 send FA seq=-1
+quiet 0.5
+5205 ackall on
+5205 skip 5000
+5205 again
+5205 open 7000
+5205 send PA 5
+quiet 1
+5205 send FA
+quiet 1
+note three, one too many
+5206 open 7000
+5207 open 7000
+5208 send S port=7000
+quiet 3

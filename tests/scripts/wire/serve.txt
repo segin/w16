@@ -1,0 +1,43 @@
+# a server, called by a script
+socket 0 tcp
+bind 0 0.0.0.0 7000
+listen 0 2
+# (the first of the others' packets to come says that Windows is there)
+socket 9 udp
+sendto 9 1 10.9.0.1 9000
+wait 30000
+accept 0 1
+recv 1 50
+send 1 50
+recv 1 1
+close 1
+# a SYN that is said twice, an ACK that is wrong, data with the handshake
+accept 0 2
+recv 2 30
+close 2
+# reset instead of an ACK
+wait 6000
+accept 0 3
+close 3
+# data after the FIN of ours
+accept 0 4
+shutdown 4 1
+recv 4 20
+recv 4 1
+close 4
+# the end from both sides at once, and the port again in TIME_WAIT
+accept 0 5
+sleep 1500
+close 5
+accept 0 6
+recv 6 5
+close 6
+# more of them than the backlog
+sleep 4000
+accept 0 7
+accept 0 8
+sleep 2000
+close 7
+close 8
+close 0
+sleep 2000

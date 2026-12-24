@@ -1,0 +1,15 @@
+# nobody reads: the window closes, is asked for, opens
+socket 0 tcp
+bind 0 0.0.0.0 7000
+listen 0 2
+socket 9 udp
+sendto 9 1 10.9.0.1 9000
+wait 30000
+accept 0 1
+sleep 12000
+recv 1 20000
+sleep 5000
+recv 1 100000
+close 1
+close 0
+sleep 1000

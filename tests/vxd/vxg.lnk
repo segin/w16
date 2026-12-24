@@ -1,0 +1,5 @@
+# VXG.386: the transport interface's probe VxD (tests/vxd/vxg.c), an LE VxD with no device ID
+format windows vxd
+option quiet
+option nodefaultlibs
+export VXG_DDB.1

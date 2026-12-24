@@ -1,0 +1,38 @@
+# both ends in one program, over 127.0.0.1
+socket 0 tcp
+bind 0 0.0.0.0 7000
+name 0
+listen 0 2
+getopt 0 acceptconn
+socket 1 tcp
+connect 1 127.0.0.1 7000
+accept 0 2
+name 1
+peer 1
+name 2
+peer 2
+send 1 10
+recv 2 10
+send 2 3000
+recv 1 3000
+send 1 30000
+recv 2 30000
+send 1 100
+recv 2 50 peek
+avail 2
+recv 2 100
+send 1 1 oob
+sleep 300
+mark 2
+recv 2 1 oob
+shutdown 1 1
+recv 2 1
+send 2 500
+recv 1 500
+close 2
+recv 1 1
+close 1
+socket 3 tcp
+connect 3 127.0.0.1 7001
+close 3
+close 0

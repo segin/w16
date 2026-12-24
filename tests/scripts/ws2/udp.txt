@@ -1,0 +1,48 @@
+# datagrams over 127.0.0.1
+socket 0 udp
+bind 0 0.0.0.0 7100
+socket 1 udp
+sendto 1 0 127.0.0.1 7100
+recvfrom 0 100
+sendto 1 1 127.0.0.1 7100
+recvfrom 0 100
+sendto 1 1000 127.0.0.1 7100
+recvfrom 0 2000
+sendto 1 4000 127.0.0.1 7100
+recvfrom 0 5000
+sendto 1 300 127.0.0.1 7100
+recvfrom 0 100
+sendto 1 10 127.0.0.1 7100
+sendto 1 20 127.0.0.1 7100
+sleep 200
+avail 0
+recvfrom 0 100 peek
+recvfrom 0 100
+recvfrom 0 100
+name 1
+connect 1 127.0.0.1 7100
+send 1 50
+recvfrom 0 100
+peer 1
+wait 1000
+recvfrom 0 100
+sendto 1 5 127.0.0.1 7999
+# the same port twice
+socket 2 udp
+bind 2 0.0.0.0 7100
+bind 2 127.0.0.1 7100
+opt 2 reuse 1
+bind 2 0.0.0.0 7100
+bind 2 1.2.3.4 7200
+opt 1 ttl 5
+getopt 1 ttl
+opt 1 mttl 3
+opt 1 broadcast 1
+sendto 1 5 224.0.0.9 7100
+opt 0 join 224.0.0.9 0.0.0.0
+sendto 1 6 224.0.0.9 7100
+recvfrom 0 100
+opt 0 leave 224.0.0.9 0.0.0.0
+close 0
+close 1
+close 2

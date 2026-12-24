@@ -1,0 +1,71 @@
+# more connections than the table is for, ports used up, big datagrams
+socket 0 udp
+bind 0 0.0.0.0 7100
+socket 1 udp
+sendto 1 8000 127.0.0.1 7100
+recvfrom 0 8192
+socket 2 tcp
+bind 2 0.0.0.0 7000
+listen 2 5
+socket 3 tcp
+connect 3 127.0.0.1 7000
+socket 4 tcp
+connect 4 127.0.0.1 7000
+socket 5 tcp
+connect 5 127.0.0.1 7000
+sleep 500
+accept 2 6
+accept 2 7
+accept 2 8
+send 3 100
+send 4 200
+send 5 300
+recv 6 100
+recv 7 200
+recv 8 300
+close 3
+close 7
+close 5
+sleep 300
+recv 6 1
+recv 4 1
+recv 8 1
+close 6
+close 4
+close 8
+# to the same port of ours, bound
+socket 9 tcp
+bind 9 0.0.0.0 7300
+connect 9 127.0.0.1 7000
+accept 2 10
+close 9
+sleep 300
+close 10
+sleep 300
+socket 9 tcp
+bind 9 0.0.0.0 7300
+connect 9 127.0.0.1 7000
+close 9
+# a backlog that is full
+socket 11 tcp
+bind 11 0.0.0.0 7001
+listen 11 1
+socket 12 tcp
+connect 12 127.0.0.1 7001
+socket 13 tcp
+connect 13 127.0.0.1 7001
+socket 14 tcp
+connect 14 127.0.0.1 7001
+socket 15 tcp
+connect 15 127.0.0.1 7001
+close 12
+close 13
+close 14
+close 15
+close 11
+connect 0 127.0.0.1 7100
+send 0 10
+recv 0 10
+close 0
+close 1
+close 2
