@@ -1,0 +1,17 @@
+# wlink directives for WSASRV.EXE (objects and output come from the Makefile)
+format windows
+option quiet
+option start=start
+option stack=8k
+option heapsize=1k
+option description 'w16 Windows Sockets request server'
+library windows.lib
+library toolhelp.lib
+import GETHOSTBYADDR WINSOCK.51
+import GETHOSTBYNAME WINSOCK.52
+import WSAGETLASTERROR WINSOCK.111
+import WSACANCELBLOCKINGCALL WINSOCK.113
+import WSAISBLOCKING WINSOCK.114
+import WSASTARTUP WINSOCK.115
+import WSACLEANUP WINSOCK.116
+import WSTASKCLEANUP WINSOCK.1002

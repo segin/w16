@@ -5383,6 +5383,55 @@ install-tree: $(W16SYS)/VER.DLL
 $(W16SYS)/VER.DLL: $(DOS)/VER.DLL
 	@mkdir -p $(@D)
 	cp $< $@
+# ---- WINSOCK.DLL and WSASRV.EXE: Windows Sockets over WSOCK.386
+# (shell/winsock, shell/wsasrv; ARCHITECTURE.md 12.36). Large model, SS !=
+# DS. Not in the install tree: w16 has no WSOCK.386 yet ----
+WSK16CFLAGS := -q -bt=windows -ml -zu -2 -s -zl -ox -wx -we -nt=WS_TEXT -i=$(WATCOM)/h -i=$(WATCOM)/h/win
+WSK16OBJS   := $(B)/winsock/entry.o $(B)/winsock/sock.o $(B)/winsock/names.o $(B)/winsock/i4.o
+winsock: $(DOS)/WINSOCK.DLL $(DOS)/WSASRV.EXE
+dos: winsock
+.PHONY: winsock
+$(B)/winsock/i4.o: ole/olecli/i4.asm
+	@mkdir -p $(@D)
+	$(NASM) $(NFLAGS) -o $@ $<
+$(B)/winsock/%.o: shell/winsock/%.asm
+	@mkdir -p $(@D)
+	$(NASM) $(NFLAGS) -o $@ $<
+$(B)/winsock/%.o: shell/winsock/%.c shell/winsock/ws.h
+	@mkdir -p $(@D)
+	$(WCC) $(WSK16CFLAGS) -fo=$@ $<
+$(B)/winsock/winsockver.bin: tools/mkver.py
+	@mkdir -p $(@D)
+	python3 tools/mkver.py $@ --file 3.11.0.160 --type 2 \
+	    "CompanyName=the w16 contributors" "FileDescription=Windows Sockets 1.1" \
+	    FileVersion=3.11 InternalName=WINSOCK \
+	    "LegalCopyright=Public domain (CC0 1.0), see the w16 repository" \
+	    OriginalFilename=WINSOCK.DLL ProductName=w16 ProductVersion=3.11
+$(B)/winsock/winsock.res: shell/winsock/winsock.rc $(B)/winsock/winsockver.bin
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=$(B)/winsock -fo=$@ $<
+$(DOS)/WINSOCK.DLL: $(WSK16OBJS) $(B)/winsock/winsock.res shell/winsock/winsock.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @shell/winsock/winsock.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/winsock/winsock.map option resource=$(B)/winsock/winsock.res file { $(WSK16OBJS) }
+	python3 tools/nemark.py $@ 3.10
+$(B)/shell/wsasrv/wsasrv.o: shell/wsasrv/wsasrv.c shell/winsock/ws.h
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -fo=$@ $<
+$(B)/shell/wsasrv/wsasrvver.bin: tools/mkver.py
+	@mkdir -p $(@D)
+	python3 tools/mkver.py $@ --file 3.11.0.160 --type 1 \
+	    "CompanyName=the w16 contributors" "FileDescription=Windows Sockets request server" \
+	    FileVersion=3.11 InternalName=WSASRV \
+	    "LegalCopyright=Public domain (CC0 1.0), see the w16 repository" \
+	    OriginalFilename=WSASRV.EXE ProductName=w16 ProductVersion=3.11
+$(B)/shell/wsasrv/wsasrv.res: shell/wsasrv/wsasrv.rc $(B)/shell/wsasrv/wsasrvver.bin
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=$(B)/shell/wsasrv -fo=$@ $<
+$(DOS)/WSASRV.EXE: $(B)/shell/start.o $(B)/shell/wsasrv/wsasrv.o $(B)/shell/wsasrv/wsasrv.res shell/wsasrv/wsasrv.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @shell/wsasrv/wsasrv.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/shell/wsasrv/wsasrv.map \
+	    option resource=$(B)/shell/wsasrv/wsasrv.res file { $(B)/shell/start.o $(B)/shell/wsasrv/wsasrv.o }
+	python3 tools/nemark.py $@ 3.10
 # ---- CARDS.DLL (shell/cards/; ARCHITECTURE.md 25): the playing-card
 # library of Windows for Workgroups 3.11's interface with w16's own deck
 # (tools/mkcards.py writes the bitmaps, their .rc lines and the animation

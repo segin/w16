@@ -167,6 +167,8 @@ msdos/                  cpuflags qemubox win386hdd
 win386/vserver/          vserver vserverlan
 win386/vredir/           vredir
 win386/tcpip/            tcpip
+shell/winsock/           tcpip
+shell/wsasrv/            tcpip
 drivers/ifshlp/          ifshlp
 shell/clipsrv/           clipsrv
 shell/winsetup/          winsetup

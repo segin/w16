@@ -1,0 +1,19 @@
+# names by HOSTS and DNS; names.peer is the server ([DNS] by DHCP)
+socket 0 udp
+sendto 0 1 10.9.0.1 9000
+sleep 1000
+host one.w16.test
+host one.w16.test
+host ONE
+host two.w16.test
+host other
+host none.w16.test
+host nowhere.w16.test
+host nowhere
+host late.w16.test
+host dot.w16.test.
+addr 10.7.7.1
+addr 10.7.7.9
+ahost three.w16.test 1000
+ahost three.w16.test 30
+ahost nowhere.w16.test 1000

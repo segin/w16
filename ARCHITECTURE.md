@@ -2487,6 +2487,22 @@ Windows for Workgroups 3.11's three external VxDs, w16's own, built to `build/wi
 
 **Not tested:** real hardware; parity, framing and overrun errors, carrier detect and ring (QEMU's port has none); a printer that is busy, out of paper or off (the CE_ errors, RESETDEV's effect); COMxForceDSR; the IRQ conflict message; w16's WIN386 under them. **Not done:** ETX/ENQ flow control, the CTS, DSR and RLSD time-outs of the DCB (kept only).
 
+### 12.36 WINSOCK.DLL and WSASRV.EXE: Windows Sockets (`shell/winsock/`, `shell/wsasrv/`)
+
+w16's own in place of those of Microsoft TCP/IP-32 3.11b, over its WSOCK.386 (device 003Eh). Not in the install tree: w16 has no WSOCK.386 yet. The exports, ordinals and results are Microsoft's: Windows Sockets 1.1 (1-23, 51-57, 101-116, 151), WSControl 1001, WSTaskCleanup 1002, inet_network 1100, getnetbyname 1101, WSARecvEx 1107.
+
+**Calls down** (`sock.c`): AX a function, ES:BX a block of dwords with the far pointers first, CX its size. The device converts the pointers in place, so a block is filled anew for each call. FFFFh back: the call waits; the device writes a status (dword) and a byte into the program's record when something came. `bind` and `connect` take the status for the result, the others are made once more. `select` is two calls (10Ah, 10Bh) with a wait between.
+
+**A program** has a record (WSAStartup makes it): errors, hook, the buffers the get... functions return. Socket numbers run from 1 to 255, not reused at once, and any program may use them. A program that ended is cleared away when another one starts, or when WSASRV.EXE (TOOLHELP) tells.
+
+**Names** (`names.c`): ourselves, HOSTS, DNS, NetBIOS over TCP/IP (NCB 78h), in the order of SYSTEM.INI `[DNS]` LocalPriority, HostsPriority, DnsPriority, NetbtPriority; settings from `[DNS]`, else from DHCP by VDHCP.386's API. DNS: each server in turn, four rounds of 4 s and more; suffixes from DNSDomains or our domain and those above it; an answer that was cut is asked for by TCP. Answers are kept as long as they say, ResolverCacheEntries (10) of them.
+
+**WSASRV.EXE** looks up WSAAsyncGetHostByName and -Addr's, one after the other: messages 1401h (a 32-byte request in global memory), 1402h cancel, 1403h a program ended. Either's DLL works with the other's server. Services and protocols are answered by the DLL itself, with a message posted at once.
+
+**Different on purpose:** a host that does not exist is 11001, not always 11004; a cancelled lookup ends at once with 10004, one by message sends none; WM_QUIT during a call that waits stays for the program and ends the call (Microsoft's swallows it); an address as text is its own answer to gethostbyname; accept without a free number says 10024; WSAStartup takes any version from 1.1 on also the second time; WSAGetLastError before it says 10093; aliases are found in PROTOCOL; a name after blanks counts in SERVICES and HOSTS; a program's end closes its connections in order; DNS's question numbers cannot be guessed as easily; getnetbyname works.
+
+**Tested:** in the reference WfW 3.11 over Microsoft's drivers and w16's: `tcpcmp.sh` (WS2.EXE: all calls, waiting, hooks and cancelling, `select`, messages, names by a scripted DNS), `tests/wsdb.sh` (WS1.EXE: every service and protocol), the same as Microsoft's but for the above. **Not tested:** DNS by TCP, NetBIOS names, several DNS servers, HOSTS with DNS off, a program that ends without cleaning up.
+
 ## 13. SHELL
 
 `SHELL.DLL` (module SHELL) is the shell library of Windows 3.1: the registration database, drag and drop for receivers, `ShellExecute`/`FindExecutable`, icon extraction, the About box, environment substitution, and the shell hook. w16's is `shell/shelldll/` (`make shelldll`: `build/dos/SHELL.DLL`, also `build/w16/SYSTEM/SHELL.DLL`). It is a drop-in replacement: copied over `WINDOWS\SYSTEM\SHELL.DLL` it serves Microsoft's Program Manager, File Manager and applets. Windows 2.x has no SHELL.DLL (§8), so there is no 2.x build.

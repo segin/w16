@@ -1,0 +1,59 @@
+# calls that wait, select, answers by message, numbers
+versions
+inet 1.2.3.4
+inet 0x10.010.8.9
+inet 1.2
+inet 1.2.3
+inet 16777216
+inet 1.2.3.4 more
+inet 1.2.3.4more
+inet 1.2.3.256
+inet 1.2.3.4.5
+inet 255.255.255.255
+inet abc
+hname
+hname 5
+ctl
+socket 0 tcp
+bind 0 0.0.0.0 7000
+listen 0 2
+select 0 r 1000
+select 99 r 1000
+select 5 r 1000
+socket 1 tcp
+connect 1 127.0.0.1 7000
+select 0 r 5000
+select 1 w 5000
+select 1 r 500
+block 0 1
+baccept 0 2
+block 2 1
+cancel 1000
+brecv 2 100
+send 1 50
+brecv 2 100
+cancel 1000
+baccept 0 3
+opt 2 rcvbuf 2000
+cancel 1000
+select 2 r 5000
+close 1
+brecv 2 100
+close 2
+aserv telnet tcp 1000
+aserv telnet tcp 20
+aserv nosuch tcp 1000
+aserv smtp tcp 1000
+aport 23 tcp 1000
+aport 53 udp 1000
+aport 9999 tcp 1000
+aproto tcp 1000
+aproto tcp 10
+aproto nosuch 1000
+ahost localhost 1000
+ahost localhost 20
+aaddr 127.0.0.1 1000
+host localhost
+host loopback
+addr 127.0.0.1
+close 0

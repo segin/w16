@@ -1,0 +1,68 @@
+# wlink directives for WINSOCK.DLL (shell/winsock/; ARCHITECTURE.md 12.36).
+# Names and ordinals are Windows Sockets 1.1's and those Microsoft's
+# TCP/IP-32 adds (24, 500, 1001 and up).
+format windows dll
+option modname=WINSOCK
+option description 'w16 Windows Sockets'
+option start=winsock_libentry
+option quiet
+option map
+option heapsize=512
+segment type code loadoncall moveable discardable
+segment ENTRY_TEXT fixed preload
+segment type data moveable preload
+library windows.lib
+export ACCEPT.1
+export BIND.2
+export CLOSESOCKET.3
+export CONNECT.4
+export GETPEERNAME.5
+export GETSOCKNAME.6
+export GETSOCKOPT.7
+export HTONL.8
+export HTONS.9
+export INET_ADDR.10
+export INET_NTOA.11
+export IOCTLSOCKET.12
+export LISTEN.13
+export NTOHL.14
+export NTOHS.15
+export RECV.16
+export RECVFROM.17
+export SELECT.18
+export SEND.19
+export SENDTO.20
+export SETSOCKOPT.21
+export SHUTDOWN.22
+export SOCKET.23
+export ___EXPORTEDSTUB.24
+export GETHOSTBYADDR.51
+export GETHOSTBYNAME.52
+export GETPROTOBYNAME.53
+export GETPROTOBYNUMBER.54
+export GETSERVBYNAME.55
+export GETSERVBYPORT.56
+export GETHOSTNAME.57
+export WSAASYNCSELECT.101
+export WSAASYNCGETHOSTBYADDR.102
+export WSAASYNCGETHOSTBYNAME.103
+export WSAASYNCGETPROTOBYNUMBER.104
+export WSAASYNCGETPROTOBYNAME.105
+export WSAASYNCGETSERVBYPORT.106
+export WSAASYNCGETSERVBYNAME.107
+export WSACANCELASYNCREQUEST.108
+export WSASETBLOCKINGHOOK.109
+export WSAUNHOOKBLOCKINGHOOK.110
+export WSAGETLASTERROR.111
+export WSASETLASTERROR.112
+export WSACANCELBLOCKINGCALL.113
+export WSAISBLOCKING.114
+export WSASTARTUP.115
+export WSACLEANUP.116
+export __WSAFDISSET.151
+export WEP.500 resident
+export WSCONTROL.1001
+export WSTASKCLEANUP.1002
+export INET_NETWORK.1100
+export GETNETBYNAME.1101
+export WSARECVEX.1107

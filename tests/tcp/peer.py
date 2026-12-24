@@ -40,6 +40,11 @@ SCRIPT, one step a line (from 10.9.0.1's port P; a connection is named by it):
                             lease=S, rapid=1 at once (RFC 4039), opts=HEX
                             more options, over=HEX some in the sname field
   dhcp wait NAME S          until a discover, request or release comes
+  dns NAME TYPE ANSWER...   what its DNS says of a name from now on: TYPE A
+                            with addresses, CNAME (a name, then its
+                            addresses), PTR a name, NX, FAIL, NONE (exists,
+                            no address), LATE (nothing the first time),
+                            CUT (all of it by TCP only: which it has not)
   note TEXT
 """
 import select, socket, struct, sys, time
@@ -89,6 +94,7 @@ class Peer:
         self.log, self.t = open(log, 'w'), time.time()
         self.logging, self.full, self.own, self.pid = True, False, {ME}, 0
         self.dh, self.asked = {}, ''
+        self.zone = {}
 
     def out(self, s, timed=False):
         now = time.time()
@@ -159,6 +165,37 @@ class Peer:
                 r += b'\x50\0'
         self.udp(67, 68, (r + b'\xff').ljust(300, b'\0'), b'\xff' * 4)
 
+    def dns(self, d):
+        """A question to its DNS, port 53."""
+        q, i, name = d[8:], 12, []
+        while q[i]:
+            name.append(q[i + 1:i + 1 + q[i]].decode('latin1'))
+            i += 1 + q[i]
+        n, (kind, cl) = '.'.join(name), struct.unpack('!HH', q[i + 1:i + 5])
+        z = self.zone.get(n.lower())
+        self.out('dns %s type %d class %d flags %s' % (n, kind, cl, q[2:4].hex()), True)
+        enc = lambda s: b''.join(bytes([len(x)]) + x.encode() for x in s.split('.')) + b'\0'
+        ans, code, flags = [], 0, 0x8580
+        ip = lambda x: bytes(map(int, x.split('.')))
+        if not z or z[0] == 'NX':
+            code = 3
+        elif z[0] == 'FAIL':
+            code = 2
+        elif z[0] == 'LATE':
+            z[0] = 'A'
+            return
+        elif z[0] == 'PTR':
+            ans = [(b'\xc0\x0c', 12, enc(x)) for x in z[1:]]
+        elif z[0] == 'CNAME':
+            ans = [(b'\xc0\x0c', 5, enc(z[1]))] + [(enc(z[1]), 1, ip(x)) for x in z[2:]]
+        elif z[0] in ('A', 'CUT'):
+            ans = [(b'\xc0\x0c', 1, ip(x)) for x in z[1:]]
+            flags |= 0x200 if z[0] == 'CUT' else 0
+        r = q[:2] + struct.pack('!HHHHH', flags | code, 1, len(ans), 0, 0) + q[12:i + 5]
+        for o, t, x in ans:
+            r += o + struct.pack('!HHIH', t, 1, 3600, len(x)) + x
+        self.udp(53, struct.unpack('!H', d[:2])[0], r)
+
     def packet(self, p):
         """One frame; a TCP segment for a connection is queued."""
         kind, b = struct.unpack('!H', p[12:14])[0], p[14:]
@@ -199,6 +236,9 @@ class Peer:
             return
         if frag and dst == ME:
             self.out('fragment at %d: %d bytes%s proto %d' % ((frag & 0x1FFF) * 8, len(d), ' more' if frag & 0x2000 else '', proto), True)
+            return
+        if self.zone and proto == 17 and dst == ME and struct.unpack('!H', d[2:4])[0] == 53:
+            self.dns(d)
             return
         if proto == 17 and struct.unpack('!H', d[2:4])[0] == 67:
             self.dhcp(d[8:], p[6:12], src, dst)
@@ -281,6 +321,8 @@ class Peer:
             self.out('-- quiet %s' % w[1])
         elif w[0] == 'ip':
             self.full = True
+        elif w[0] == 'dns':
+            self.zone[w[1].lower()] = w[2:]
         elif w[:2] == ['dhcp', 'wait']:
             self.asked = ''
             if not self.run(time.time() + float(w[3]), lambda: self.asked == w[2]):

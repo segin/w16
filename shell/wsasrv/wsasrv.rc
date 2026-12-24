@@ -1,0 +1,2 @@
+#include <windows.h>
+1 16 "wsasrvver.bin"

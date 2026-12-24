@@ -1,0 +1,12 @@
+# option 6 (10.9.0.1) and 15 (w16.test)
+dhcp opts=03040a09000106040a0900010f087731362e74657374
+dns one.w16.test A 10.7.7.1
+dns two.w16.test A 10.7.7.2 10.7.7.3 10.7.7.4
+dns three.w16.test A 10.7.7.5
+dns other.w16.test CNAME real.w16.test 10.7.7.6
+dns none.w16.test NONE
+dns late.w16.test LATE 10.7.7.7
+dns dot.w16.test A 10.7.7.8
+dns 1.7.7.10.in-addr.arpa PTR one.w16.test
+udp wait 9000 1000
+quiet 60

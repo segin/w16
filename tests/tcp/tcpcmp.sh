@@ -5,15 +5,20 @@
 # (tests/scripts/smbcli, clirun.sh) must come out the same.
 #   usage: tests/tcp/tcpcmp.sh OUTDIR [ws2/NAME|wire/NAME|smb/NAME...]
 # TCPCMP_REF=DIR: Microsoft's results are kept there and used again.
-# TCPCMP_DRIVERS ("VTDI VIP VTCP VDHCP"): which ones are w16's. One line per script;
+# TCPCMP_DRIVERS ("VTDI VIP VTCP VDHCP WINSOCK"): which ones are w16's. One line per script;
 # exit code = failures. TCPCMP_JOBS (3): scripts at once.
 set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$1"; out=$(cd "$1" && pwd); shift
 ref=${TCPCMP_REF:-$out/ref}; mkdir -p "$ref"
-[ $# != 0 ] || set -- ws2/loop ws2/udp ws2/calls ws2/tables ws2/tools ws2/ipconfig wire/talk wire/serve wire/full wire/slow wire/ip smb/conn smb/files
+[ $# != 0 ] || set -- ws2/loop ws2/udp ws2/calls ws2/tables ws2/tools ws2/ipconfig ws2/wait wire/talk wire/serve wire/full wire/slow wire/ip wire/names smb/conn smb/files
 files=; vxds=
-for d in ${TCPCMP_DRIVERS:-VTDI VIP VTCP VDHCP}; do files="$files $root/build/win386/$d.386=WINDOWS/SYSTEM/$d.386"; vxds="$vxds build/win386/$d.386"; done
+for d in ${TCPCMP_DRIVERS:-VTDI VIP VTCP VDHCP WINSOCK}; do
+    case $d in
+    WINSOCK) files="$files $root/build/dos/WINSOCK.DLL=WINDOWS/WINSOCK.DLL $root/build/dos/WSASRV.EXE=WINDOWS/SYSTEM/WSASRV.EXE"; vxds="$vxds winsock" ;;
+    *) files="$files $root/build/win386/$d.386=WINDOWS/SYSTEM/$d.386"; vxds="$vxds build/win386/$d.386" ;;
+    esac
+done
 # shellcheck disable=SC2086
 make -s -C "$root" $vxds build/dos/WS2.EXE build/dos/SMBCLI.EXE > "$out/make.txt" 2>&1 ||
     { echo "FAIL build ($out/make.txt)"; exit 1; }
@@ -34,7 +39,7 @@ one() {         # KIND NAME FILES
 # release Microsoft's leaves a broadcast route by 0.0.0.0, w16's none.
 plain() {
     sed 's/time[<=][0-9]*ms/time/; s/\(Lease [OE].*: \).*/\1/' "$1" |
-        case " ${TCPCMP_DRIVERS:-VTDI VIP VTCP VDHCP} " in
+        case " ${TCPCMP_DRIVERS:-VTDI VIP VTCP VDHCP WINSOCK} " in
         *" VDHCP "*) sed '/^Bytes  /d; /^ *255\.255\.255\.255 .* 0\.0\.0\.0  *1$/d' ;;
         *) cat ;;
         esac

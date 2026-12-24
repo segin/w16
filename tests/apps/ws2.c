@@ -19,6 +19,20 @@
  *   close N    wait MS       sleep MS               startup   (again)
  *   fill N BYTES             (send without the other side reading; how many)
  *   dos COMMAND              a DOS program and what it says (NETSTAT -a)
+ *   block N 1|0              the socket's calls wait, or not
+ *   brecv N BYTES            one call that may wait; how long it took (s)
+ *   baccept N NEW            the same
+ *   cancel MS                WSACancelBlockingCall after so long, from a
+ *                            timer; before that a second call is tried
+ *   quit MS                  WM_QUIT posted after so long, then looked for
+ *   select N r|w|x MS        one socket in one set; N 99: none; how long
+ *   host NAME  addr ADDR  hname [SIZE]    looked up, waited for
+ *   ahost NAME SIZE  aaddr ADDR SIZE  aserv NAME PROTO SIZE  aport N PROTO SIZE
+ *   aproto NAME SIZE         by message; what is in the buffer
+ *   acancel NAME             asked for and cancelled at once
+ *   inet TEXT                inet_addr, inet_network, inet_ntoa of it
+ *   versions                 WSAStartup with one version after the other
+ *   ctl                      WSControl: IP's address table
  *   #...                     a remark
  */
 #include <windows.h>
@@ -46,6 +60,23 @@ static int  (FAR PASCAL *s_setopt)(SOCK, int, int, LPVOID, int);
 static int  (FAR PASCAL *s_shutdown)(SOCK, int);
 static SOCK (FAR PASCAL *s_socket)(int, int, int);
 static int  (FAR PASCAL *s_async)(SOCK, HWND, UINT, long);
+typedef struct { LPSTR name; LPSTR FAR *aliases; short type, length; LPSTR FAR *list; } HOSTENT;
+static int  (FAR PASCAL *s_select)(int, WORD FAR *, WORD FAR *, WORD FAR *, long FAR *);
+static int  (FAR PASCAL *cancelcall)(void);
+static BOOL (FAR PASCAL *isblocking)(void);
+static HOSTENT FAR *(FAR PASCAL *byname)(LPCSTR);
+static HOSTENT FAR *(FAR PASCAL *byaddr)(DWORD FAR *, int, int);
+static int  (FAR PASCAL *hname)(LPSTR, int);
+static HANDLE (FAR PASCAL *a_name)(HWND, UINT, LPCSTR, LPSTR, int);
+static HANDLE (FAR PASCAL *a_addr)(HWND, UINT, LPVOID, int, int, LPSTR, int);
+static HANDLE (FAR PASCAL *a_serv)(HWND, UINT, LPCSTR, LPCSTR, LPSTR, int);
+static HANDLE (FAR PASCAL *a_port)(HWND, UINT, WORD, LPCSTR, LPSTR, int);
+static HANDLE (FAR PASCAL *a_proto)(HWND, UINT, LPCSTR, LPSTR, int);
+static int  (FAR PASCAL *a_cancel)(HANDLE);
+static DWORD (FAR PASCAL *toaddr)(LPCSTR);
+static DWORD (FAR PASCAL *tonet)(LPCSTR);
+static LPSTR (FAR PASCAL *totext)(DWORD);
+static DWORD (FAR PASCAL *control)(DWORD, DWORD, LPVOID, DWORD FAR *, LPVOID, DWORD FAR *);
 static struct { FARPROC NEAR *p; int ord; } procs[] = {
     { (FARPROC NEAR *)&startup, 115 }, { (FARPROC NEAR *)&cleanup, 116 }, { (FARPROC NEAR *)&lasterr, 111 },
     { (FARPROC NEAR *)&s_accept, 1 }, { (FARPROC NEAR *)&s_bind, 2 }, { (FARPROC NEAR *)&s_close, 3 },
@@ -53,7 +84,13 @@ static struct { FARPROC NEAR *p; int ord; } procs[] = {
     { (FARPROC NEAR *)&s_getopt, 7 }, { (FARPROC NEAR *)&s_ioctl, 12 }, { (FARPROC NEAR *)&s_listen, 13 },
     { (FARPROC NEAR *)&s_recv, 16 }, { (FARPROC NEAR *)&s_recvfrom, 17 }, { (FARPROC NEAR *)&s_send, 19 },
     { (FARPROC NEAR *)&s_sendto, 20 }, { (FARPROC NEAR *)&s_setopt, 21 }, { (FARPROC NEAR *)&s_shutdown, 22 },
-    { (FARPROC NEAR *)&s_socket, 23 }, { (FARPROC NEAR *)&s_async, 101 }, { 0, 0 } };
+    { (FARPROC NEAR *)&s_socket, 23 }, { (FARPROC NEAR *)&s_async, 101 },
+    { (FARPROC NEAR *)&s_select, 18 }, { (FARPROC NEAR *)&cancelcall, 113 }, { (FARPROC NEAR *)&isblocking, 114 },
+    { (FARPROC NEAR *)&byname, 52 }, { (FARPROC NEAR *)&byaddr, 51 }, { (FARPROC NEAR *)&hname, 57 },
+    { (FARPROC NEAR *)&a_name, 103 }, { (FARPROC NEAR *)&a_addr, 102 }, { (FARPROC NEAR *)&a_serv, 107 },
+    { (FARPROC NEAR *)&a_port, 106 }, { (FARPROC NEAR *)&a_proto, 105 }, { (FARPROC NEAR *)&a_cancel, 108 },
+    { (FARPROC NEAR *)&toaddr, 10 }, { (FARPROC NEAR *)&tonet, 1100 }, { (FARPROC NEAR *)&totext, 11 },
+    { (FARPROC NEAR *)&control, 1001 }, { 0, 0 } };
 
 /** options by name: level, number, bytes */
 static struct { char *nm; int level, opt, size; } opts[] = {
@@ -73,6 +110,11 @@ static WORD ev[NSOCK][24], everr[NSOCK][24];
 static int nev[NSOCK];
 static HFILE lf;
 static HWND win;
+static WPARAM asyncid;
+static LPARAM asyncl;
+static int asyncn;
+#define WM_ASYNC (WM_USER + 2)
+static int result(int r);
 static DWORD patience = 5000;
 static char script[24000], b[400], wsadata[512], data[8192];
 
@@ -93,6 +135,14 @@ static void pump(void)
 LRESULT FAR PASCAL __export proc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
     int i;
+    if (m == WM_TIMER) {
+        KillTimer(h, w);
+        if (w == 2) { PostQuitMessage(7); return 0; }
+        wsprintf(b, "(blocking %d, ", isblocking()); out(b);
+        out("another call: "); result(s_listen(so[0], 1)); out(", cancel: "); result(cancelcall()); out(") ");
+        return 0;
+    }
+    if (m == WM_ASYNC) { asyncid = w; asyncl = l; asyncn++; return 0; }
     if (m == WM_SOCK) {
         for (i = 0; i < NSOCK; i++) if (so[i] == (SOCK)w && nev[i] < 24) {
             ev[i][nev[i]] = LOWORD(l); everr[i][nev[i]++] = HIWORD(l);
@@ -147,6 +197,21 @@ static int again(DWORD t0)
     if (lasterr() != WOULDBLOCK || GetTickCount() - t0 > patience) return 0;
     pump();
     return 1;
+}
+
+/** @brief How long it took, in seconds. */
+static void took(DWORD t0) { wsprintf(b, " %lus", (GetTickCount() - t0 + 500) / 1000); out(b); }
+/** @brief A computer's names and addresses. */
+static void host(HOSTENT FAR *h)
+{
+    LPSTR FAR *p;
+    if (!h) { result(-1); return; }
+    out(h->name);
+    for (p = h->aliases; *p; p++) { out(" ("); out(*p); out(")"); }
+    for (p = h->list; *p; p++) {
+        BYTE FAR *q = (BYTE FAR *)*p;
+        wsprintf(b, " %d.%d.%d.%d", q[0], q[1], q[2], q[3]); out(b);
+    }
 }
 
 /** @brief One line of the script. */
@@ -298,7 +363,77 @@ static void step(LPSTR s)
         }
     } else if (!lstrcmp(w[0], "wait")) { p = w[1]; patience = num(&p); out("ok"); }
     else if (!lstrcmp(w[0], "sleep")) { p = w[1]; v = num(&p); while (GetTickCount() - t0 < v) pump(); out("ok"); }
-    else if (!lstrcmp(w[0], "startup")) { wsprintf(b, "%d", startup(0x0101, wsadata)); out(b); }
+    else if (!lstrcmp(w[0], "block")) { v = *w[2] != '1'; result(s_ioctl(k, 0x8004667EL, &v)); }
+    else if (!lstrcmp(w[0], "brecv")) {
+        p = w[2]; r = s_recv(k, data, (int)num(&p), 0);
+        if (r == -1) result(r); else { wsprintf(b, "%d", r); out(b); inpos[i] += r; }
+        took(t0);
+    } else if (!lstrcmp(w[0], "baccept")) {
+        p = w[2]; n = (int)num(&p) & (NSOCK - 1); len = sizeof a;
+        so[n] = s_accept(k, &a, &len); result(so[n] == 0xFFFF ? -1 : 0); took(t0);
+        outpos[n] = inpos[n] = 0; nev[n] = 0;
+    } else if (!lstrcmp(w[0], "cancel") || !lstrcmp(w[0], "quit")) {
+        p = w[1]; SetTimer(win, *w[0] == 'q' ? 2 : 1, (UINT)num(&p), 0); out("ok");
+    } else if (!lstrcmp(w[0], "quitted")) {
+        MSG m;
+        out(PeekMessage(&m, 0, WM_QUIT, WM_QUIT, PM_REMOVE) || PeekMessage(&m, 0, 0, 0, PM_REMOVE) && m.message == WM_QUIT ? "yes" : "no");
+    } else if (!lstrcmp(w[0], "select")) {
+        WORD set[2];
+        long tv[2];
+        set[0] = 1; set[1] = k; p = w[1]; if (num(&p) == 99) set[0] = 0;
+        p = w[3]; v = num(&p); tv[0] = v / 1000; tv[1] = v % 1000 * 1000;
+        r = s_select(0, *w[2] == 'r' ? set : 0, *w[2] == 'w' ? set : 0, *w[2] == 'x' ? set : 0, tv);
+        if (r == -1) result(r); else { wsprintf(b, "%d, left %d", r, set[0]); out(b); }
+        took(t0);
+    } else if (!lstrcmp(w[0], "host")) { host(byname(w[1])); took(t0); }
+    else if (!lstrcmp(w[0], "addr")) { v = dotted(w[1]); host(byaddr(&v, 4, 2)); took(t0); }
+    else if (!lstrcmp(w[0], "hname")) { p = w[1]; len = *p ? (int)num(&p) : 200; if (result(hname(data, len))) { out(" "); out(data); } }
+    else if (*w[0] == 'a' && (!lstrcmp(w[0], "ahost") || !lstrcmp(w[0], "aaddr") || !lstrcmp(w[0], "aserv") || !lstrcmp(w[0], "aport")
+             || !lstrcmp(w[0], "aproto") || !lstrcmp(w[0], "acancel"))) {
+        HANDLE h;
+        for (n = 0; n < 1000; n++) data[n] = 0x55;
+        asyncn = 0; v = dotted(w[1]); p = w[1];
+        if (w[0][1] == 'c') {
+            h = a_name(win, WM_ASYNC, w[1], data, 1000);
+            result(a_cancel(h)); out(", again: "); result(a_cancel(h));
+        } else if (w[0][1] == 'h') { p = w[2]; h = a_name(win, WM_ASYNC, w[1], data, (int)num(&p)); }
+        else if (w[0][1] == 'a') { p = w[2]; h = a_addr(win, WM_ASYNC, &v, 4, 2, data, (int)num(&p)); }
+        else if (w[0][1] == 's') { p = w[3]; h = a_serv(win, WM_ASYNC, w[1], w[2], data, (int)num(&p)); }
+        else if (w[0][2] == 'o') { WORD port = swap((WORD)num(&p)); p = w[3]; h = a_port(win, WM_ASYNC, port, w[2], data, (int)num(&p)); }
+        else { p = w[2]; h = a_proto(win, WM_ASYNC, w[1], data, (int)num(&p)); }
+        if (!h) result(-1);
+        else {
+            while (!asyncn && GetTickCount() - t0 < (w[0][1] == 'c' ? 3000 : 70000)) pump();
+            if (!asyncn) out(", no message");
+            else {
+                wsprintf(b, "message%s, needs %u, error %u ", (LPSTR)(asyncid == (WPARAM)h ? "" : " of another"),
+                         HIWORD(asyncl) && HIWORD(asyncl) != 10055 ? 0 : LOWORD(asyncl), HIWORD(asyncl)); out(b);
+                if (!HIWORD(asyncl)) {
+                    if (w[0][1] == 'h' || w[0][2] == 'a' || w[0][1] == 'a') host((HOSTENT FAR *)(LPSTR)data);
+                    else {
+                        LPSTR FAR *al;
+                        out(*(LPSTR FAR *)data);
+                        wsprintf(b, " %u", w[0][2] == 'r' ? *(WORD FAR *)(data + 8) : swap(*(WORD FAR *)(data + 8))); out(b);
+                        for (al = *(LPSTR FAR *FAR *)(data + 4); *al; al++) { out(" "); out(*al); }
+                        if (w[0][2] != 'r') { out("/"); out(*(LPSTR FAR *)(data + 10)); }
+                    }
+                }
+            }
+        }
+    } else if (!lstrcmp(w[0], "inet")) {
+        LPSTR t = s + 5;
+        v = toaddr(t); wsprintf(b, "%08lx %08lx %s", v, tonet(t), totext(v)); out(b);
+    } else if (!lstrcmp(w[0], "versions")) {
+        static WORD vs[] = { 0, 0x100, 1, 0x101 };
+        for (n = 0; n < 4; n++) { wsprintf(b, " %04x: %d", vs[n], r = startup(vs[n], wsadata)); out(b); if (!r) cleanup(); }
+    } else if (!lstrcmp(w[0], "ctl")) {
+        DWORD in[9], il = 36, ol = sizeof data;
+        for (n = 0; n < 9; n++) in[n] = 0;
+        in[0] = 0x301; in[2] = 0x200; in[3] = 0x100; in[4] = 0x102;
+        v = control(6, 0, in, &il, data, &ol); wsprintf(b, "%ld, %ld bytes; ", v, ol); out(b);
+        in[0] = 77; ol = sizeof data; v = control(6, 0, in, &il, data, &ol); wsprintf(b, "%ld; ", v); out(b);
+        v = control(6, 9, in, &il, data, &ol); wsprintf(b, "%ld", v); out(b);
+    } else if (!lstrcmp(w[0], "startup")) { wsprintf(b, "%d", startup(0x0101, wsadata)); out(b); }
     else out("?");
     out("\r\n");
     _lclose(lf);                /* (kept if Windows stops) */

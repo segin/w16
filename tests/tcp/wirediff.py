@@ -8,7 +8,7 @@ import difflib
 import re
 import sys
 
-TIME = re.compile(r'^\s*(?:\+(\d*\.\d+))?\s+(?=(?:\d+: |udp|icmp|fragment|ip |arp ))|^\+(\d+\.\d+) ')
+TIME = re.compile(r'^\s*(?:\+(\d*\.\d+))?\s+(?=(?:\d+: |udp|icmp|fragment|ip |arp |dhcp |dns ))|^\+(\d+\.\d+) ')
 
 
 def load(name):
@@ -16,6 +16,8 @@ def load(name):
     r, carry = [], 0.0          # (w16's DHCP client asks for more: another size)
     for x in open(name, errors='replace').read().split('\n'):
         x = re.sub(r'\d+ bytes(.* udp 68 to 67)', r'DHCP\1', x)
+        x = re.sub(r'(dhcp \w+ to \w+ from \S+ flags=\w+) opts.*', r'\1', x)
+        x = re.sub(r'error 1100[14]', 'not found', x)   # (w16's WINSOCK says which)
         m = TIME.match(x)
         t = float((m.group(1) or m.group(2) or 0)) if m else 0.0
         t += carry if m else 0
