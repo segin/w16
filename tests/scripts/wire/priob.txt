@@ -1,0 +1,5 @@
+socket 9 udp
+sendto 9 1 10.9.0.1 9000
+sleep 1000
+host one.w16.test
+host one

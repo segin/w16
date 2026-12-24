@@ -77,27 +77,39 @@ static void add(const char *name, vu32 ip, int any)
     for (p = &entries; *p; p = &(*p)->next) ;
     *p = e;
 }
-/** @brief A name known for good. */
+/** @brief A name known for good; the last line about it counts. */
 static void preset(const char *name, vu32 ip, int group)
 {
     struct known *k = known_find(name);
     vu32 f = lock();
     if (!k && (k = known_new(name, 1)) != 0) { k->preset = 1; k->group = (vu8)group; }
+    if (k && !group) k->n = 0;
     if (k && k->n < (group ? NIPS : 1)) k->ip[k->n++] = ip;
     flags_back(f);
 }
-/** @brief One line. @param hosts HOSTS, not LMHOSTS @param include a file named
- *         by #INCLUDE goes here */
-static void a_line(const char *p, int hosts, char *include)
+static int read_file(struct client_regs *c, const char *path, int hosts, int depth);
+/* #BEGIN_ALTERNATE: of the files named up to its end one is enough */
+static int among, enough;
+
+/** @brief One line. @param hosts HOSTS, not LMHOSTS @param depth 0: a file
+ *         named by #INCLUDE is read too, now */
+static void a_line(struct client_regs *c, const char *p, int hosts, int depth)
 {
     char name[16];
     vu32 ip = 0, i, v;
     int any = 1;
     p = skip(p);
-    if (!hosts && word(p, "#INCLUDE") && include) {
-        p = skip(p + 8);
-        for (i = 0; *p > ' ' && i < 129; ) include[i++] = *p++;
-        include[i] = 0;
+    if (!hosts && !depth && *p == '#') {
+        if (word(p, "#BEGIN_ALTERNATE")) { among = 1; enough = 0; }
+        else if (word(p, "#END_ALTERNATE")) among = enough = 0;
+        else if (word(p, "#INCLUDE") && !enough) {
+            char path[130];
+            p = skip(p + 8);
+            for (i = 0; *p > ' ' && i < sizeof path - 1; ) path[i++] = *p++;
+            path[i] = 0;
+            /* (not one on a server: there is no network yet) */
+            if (i && !(path[0] == '\\' && path[1] == '\\') && read_file(c, path, 0, 1) && among) enough = 1;
+        }
         return;
     }
     for (i = 0; i < 4; i++) {
@@ -123,7 +135,7 @@ static void a_line(const char *p, int hosts, char *include)
             if (*p) p++;
         } else {
             for (i = 0; *p > ' ' && *p != '#'; p++) { if (i < 15) name[i] = up(*p); i++; }
-            if (i > 15) { if (hosts) continue; return; }        /* (too long for NetBIOS) */
+            if (i > 15 && hosts) continue;      /* (too long for NetBIOS; LMHOSTS's are cut off) */
         }
         add(name, ip, any);
         if (!hosts) break;
@@ -144,27 +156,34 @@ static void a_line(const char *p, int hosts, char *include)
         }
     }
 }
-static void read_file(struct client_regs *c, const char *path, int hosts, char *include)
+/** @brief A file's lines. @return 0: it is not there */
+static int read_file(struct client_regs *c, const char *path, int hosts, int depth)
 {
-    char line[256];
+    static char lines[2][256];
+    static vu8 data[2][BUFSIZE];        /* (a file named in it uses DOS's buffer too) */
+    char *line = lines[depth];
     vu8 *b = (vu8 *)v86buf;
     vu32 n = 0;
     int h, k, i;
     for (i = 0; path[i] && i < 129; i++) b[i] = path[i];
     b[i] = 0;
-    if ((h = dos(c, 0x3D00, 0, 0)) < 0) return;
-    while ((k = dos(c, 0x3F00, (vu32)h, BUFSIZE)) > 0) for (i = 0; i < k; i++) {
-        if (b[i] == '\n' || b[i] == 26) { line[n] = 0; a_line(line, hosts, include); n = 0; }
-        else if (n < sizeof line - 1) line[n++] = b[i];
+    if ((h = dos(c, 0x3D00, 0, 0)) < 0) return 0;
+    while ((k = dos(c, 0x3F00, (vu32)h, BUFSIZE)) > 0) {
+        copy(data[depth], b, BUFSIZE);
+        for (i = 0; i < k; i++) {
+            char x = (char)data[depth][i];
+            if (x == '\n' || x == 26) { line[n] = 0; n = 0; a_line(c, line, hosts, depth); }
+            else if (n < sizeof lines[0] - 1) line[n++] = x;
+        }
     }
     line[n] = 0;
-    a_line(line, hosts, include);
+    a_line(c, line, hosts, depth);
     dos(c, 0x3E00, (vu32)h, 0);
+    return 1;
 }
 /** @brief LMHOSTS and HOSTS read (anew). When DOS is busy: another time. */
 void files_read(void)
 {
-    static char include[130];
     struct client_regs *c;
     struct entry *e;
     char path[140];
@@ -182,9 +201,8 @@ void files_read(void)
     while ((e = entries) != 0) { entries = e->next; mfree(e); }
     flags_back(f);
     if (lmhosts[0]) {
-        include[0] = 0;
-        read_file(c, lmhosts, 0, include);
-        if (include[0] && include[0] != '\\') read_file(c, include, 0, 0);      /* (not one on a server: there is no network yet) */
+        among = enough = 0;
+        read_file(c, lmhosts, 0, 0);
     }
     if (set_dns) {
         for (i = 0; windir[i]; i++) path[i] = windir[i];

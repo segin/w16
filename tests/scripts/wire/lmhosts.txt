@@ -1,0 +1,36 @@
+# LMHOSTS: who is found, and where
+socket 9 udp
+sendto 9 1 10.9.0.1 9000
+sleep 4000
+nb 1 30 name=ONE<20>
+nbw 1 8000
+dos NBTSTAT -c
+nb 0 78 call=PLAIN<20> n=400
+nbw 0 9000
+nb 0 78 call=LOADED<20> n=400
+nbw 0 9000
+nb 0 78 call=LOADED<00> n=400
+nbw 0 9000
+nb 0 78 call=LOWER<20> n=400
+nbw 0 9000
+nb 0 78 call=TABS<20> n=400
+nbw 0 9000
+nb 0 78 call=QUOTED<14> n=400
+nbw 0 9000
+nb 0 78 call=QUOTED<20> n=400
+nbw 0 9000
+nb 0 78 call=TWICE<20> n=400
+nbw 0 9000
+nb 0 78 call=LATER<20> n=400
+nbw 0 9000
+nb 0 78 call=INFIRST<20> n=400
+nbw 0 9000
+nb 0 78 call=INPLAIN<20> n=400
+nbw 0 9000
+nb 0 78 call=INSECOND<20> n=400
+nbw 0 9000
+nb 0 78 call=BEHIND<20> n=400
+nbw 0 9000
+dos NBTSTAT -R
+sleep 1000
+dos NBTSTAT -c

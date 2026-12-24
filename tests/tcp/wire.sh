@@ -14,13 +14,16 @@ ref=${WIRE_REF:-$out/ref}; mkdir -p "$ref"
 make -s -C "$root" build/dos/WS2.EXE build/win386/VTCP.386 > /dev/null || exit 1
 files=${WIRE_FILES-$root/build/win386/VTCP.386=WINDOWS/SYSTEM/VTCP.386}
 run() {         # KIND NAME FILE...
-    local kind=$1 n=$2 p; shift 2
+    local kind=$1 n=$2 p f more=; shift 2
+    # NAME.files/: into the guest's Windows directory; NAME.ini: SYSTEM.INI
+    for f in "$root/tests/scripts/wire/$n.files"/*; do [ ! -f "$f" ] || more="$more $f=WINDOWS/$(basename "$f")"; done
     p=$((20000 + 2 * ($(printf %s "$out$kind$n" | cksum | cut -d' ' -f1) % 15000)))
     rm -rf "$out/$n.$kind"; mkdir -p "$out/$n.$kind"
     python3 "$root/tests/tcp/peer.py" $p $((p + 1)) "$out/$n.$kind/peer.log" "$root/tests/scripts/wire/$n.peer" > "$out/$n.$kind/peer.txt" 2>&1 &
     local peer=$!
     WSRUN_NETDEV="-netdev dgram,id=n0,local.type=inet,local.host=127.0.0.1,local.port=$((p + 1)),remote.type=inet,remote.host=127.0.0.1,remote.port=$p" \
-        "$root/tests/tcp/wsrun.sh" "$out/$n.$kind/ws" "$root/tests/scripts/wire/$n.txt" "$@" > "$out/$n.$kind/ws.txt" 2>&1
+        WSRUN_SYSINI="$(cat "$root/tests/scripts/wire/$n.ini" 2>/dev/null)" \
+        "$root/tests/tcp/wsrun.sh" "$out/$n.$kind/ws" "$root/tests/scripts/wire/$n.txt" $more "$@" > "$out/$n.$kind/ws.txt" 2>&1
     kill $peer 2>/dev/null
     { cat "$out/$n.$kind/ws/WS2.LOG"; echo ==; cat "$out/$n.$kind/peer.log"; } > "$out/$n.$kind.log" 2>/dev/null
 }

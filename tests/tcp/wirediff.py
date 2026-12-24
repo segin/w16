@@ -33,7 +33,7 @@ def load(name):
         t += carry if m else 0
         carry = t if ' igmp ' in x else 0.0 if m else carry
         # (NBTSTAT's question: when the DOS box had started)
-        r.append((x[m.end():] if m else x, 0.0 if ' igmp ' in x or '*<00> type 21' in x else t))
+        r.append((x[m.end():] if m else x, 0.0 if ' igmp ' in x or '*<00> type 21' in x or x.endswith('udp to 9000: 1 bytes df=0 ttl=32') else t))
     return r
 
 
@@ -47,6 +47,10 @@ def sort(r):
                 k += 1
             t = [x[1] for x in r[i:k]]
             r[i:k] = [(x, y) for x, y in zip(sorted(x[0] for x in r[i:k]), t)]
+        elif re.match(r'\S+ *<\w\w>  (UNIQUE|GROUP) ', r[i][0]):       # (NBTSTAT's table)
+            while k < len(r) and re.match(r'\S+ *<\w\w>  (UNIQUE|GROUP) ', r[k][0]):
+                k += 1
+            r[i:k] = sorted(r[i:k])
         i = k
     who = ''                            # (another name than the last one: when a program asks is its own)
     for i, (x, t) in enumerate(r):
