@@ -1,6 +1,6 @@
 /* lpt.c - w16's LPT.386, VCOMM's driver for the parallel ports of Windows
  * for Workgroups 3.11 (an external VxD: SYSTEM.INI [386Enh]
- * device=lpt.386): ARCHITECTURE.md 12.33.
+ * device=lpt.386): ARCHITECTURE.md 12.34.
  *
  * LPT1 to LPT3 without their interrupt: bytes wait in a queue and go while the printer takes them, the rest from a timer 10 ms later. It
  * takes no part in what DOS programs do with the port (VPD's business).

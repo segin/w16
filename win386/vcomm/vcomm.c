@@ -1,6 +1,6 @@
 /* vcomm.c - w16's VCOMM.386, the virtual communications device (002Bh) of
  * Windows for Workgroups 3.11, an external VxD (SYSTEM.INI [386Enh]
- * device=vcomm.386): ARCHITECTURE.md 12.33.
+ * device=vcomm.386): ARCHITECTURE.md 12.34.
  *
  * VCOMM owns no hardware. Port drivers (SERIAL.386, LPT.386 and other
  * makers') register their ports' names with it; its clients open a port by
@@ -89,7 +89,7 @@ static int ask_user(vu32 vm, vu32 n)
     s.edi = (vu32)"Device Conflict";
     shell_message(&s);
     /* (without a callback the answer is in EAX, as Windows for
-     * Workgroups' SHELL gives it: VXU.386, commbox) */
+     * Workgroups' SHELL gives it: VXQ.386, commbox) */
     return !(s.eflags & VF_CF) && s.eax == 6;
 }
 

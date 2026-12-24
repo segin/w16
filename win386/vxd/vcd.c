@@ -19,7 +19,7 @@
  * Sources: the Windows 3.1 DDK's Virtual Device Adaptation Guide (VCD's
  * four services, the port procedures, SHELL_Resolve_Contention, the VPICD
  * services); a clean-room specification of VCD; the 8250/16450/16550 data
- * sheets. What Windows 3.1's does was observed with VXU.386 and COMT
+ * sheets. What Windows 3.1's does was observed with VXQ.386 and COMT
  * (tests/vcdprobe.sh, tests/scripts/vcd): ARCHITECTURE.md 12.32 has it all.
  */
 #include "w16vxd.h"

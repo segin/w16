@@ -5,7 +5,7 @@
 386Enh:COM3Buffer=0
 386Enh:COM4Buffer=0
 386Enh:COM1AutoAssign=2
-vxu:hooks=3
+vxq:hooks=3
 [win]
 b1 v2,1 OCOM1:9600,n,8,1 v2,1 r1 r3 r4 T#1; z1000 G Q T#2; z2500 G Q Y4 z100 r4 X v2,1 r1 r3 r4 z100 OCOM2:1200,e,7,1 v2,2 X v2,2 v2,1 xC:\A.PIF g8 OCOM1:9600,n,8,1 v2,1 X v2,1 q
 [a]

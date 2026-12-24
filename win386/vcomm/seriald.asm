@@ -1,5 +1,5 @@
 ; seriald.asm - w16's SERIAL.386: DDB, entry points and dynamic links
-; (win386/vcomm/serial.c; ARCHITECTURE.md 12.33). DDB as Windows for
+; (win386/vcomm/serial.c; ARCHITECTURE.md 12.34). DDB as Windows for
 ; Workgroups 3.11's: "SERIAL", no device number, 1.00, init order 30000000h,
 ; no services, no API.
 

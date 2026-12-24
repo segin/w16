@@ -1,6 +1,6 @@
 #!/bin/sh
 # w16's VCOMM.386, SERIAL.386 and LPT.386 against Windows for Workgroups
-# 3.11's (ARCHITECTURE.md 12.33): scenarios of tests/scripts/vcomm in WfW
+# 3.11's (ARCHITECTURE.md 12.34): scenarios of tests/scripts/vcomm in WfW
 # 3.11 (its own WIN386 and COMM.DRV; tests/vcdprobe.sh, the probe VxD
 # VXO.386) with Microsoft's three, with w16's in the place of one of them
 # at a time, and with all of w16's; the logs compared.
@@ -52,7 +52,7 @@ of() {
 }
 # What may differ: WfW's own devices' lines, times
 same() {
-    grep -a '^VXU\|^peer\|^lpt1' "$1" | sed -E '/VPICD_Virtualize_IRQ/d; /VCD_Get_Focus|VCD_Get_Version|^VXU irq/d
+    grep -a '^VXQ\|^peer\|^lpt1' "$1" | sed -E '/VPICD_Virtualize_IRQ/d; /VCD_Get_Focus|VCD_Get_Version|^VXQ irq/d
         /^peer2? >/d; s/( text )[0-9A-F]+/\1-/; s/(VCD svc . in: .*) edx .*/\1/'
 }
 {

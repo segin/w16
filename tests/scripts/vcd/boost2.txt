@@ -5,7 +5,7 @@
 386Enh:COM3Buffer=0
 386Enh:COM4Buffer=0
 386Enh:COMBoostTimeBase=50
-vxu:hooks=4
+vxq:hooks=4
 [win]
 xC:\A.PIF g8 z300 q
 [a]

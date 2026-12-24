@@ -1,5 +1,5 @@
 /* vcomm.h - what w16's VCOMM.386, SERIAL.386 and LPT.386 share (Windows for
- * Workgroups 3.11's 32-bit communications: ARCHITECTURE.md 12.33). VCOMM's
+ * Workgroups 3.11's 32-bit communications: ARCHITECTURE.md 12.34). VCOMM's
  * structures are an interface: port drivers and VCOMM's clients of other
  * makers have them too, so every field that crosses it is where Windows for
  * Workgroups' are (a clean-room specification, checked with the probe

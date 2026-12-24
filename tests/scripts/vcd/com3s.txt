@@ -6,7 +6,7 @@
 386Enh:COM4Buffer=0
 386Enh:COMIrqSharing=1
 386Enh:MaxCOMPort=3
-vxu:hooks=3
+vxq:hooks=3
 [qemu]
 -serial
 null

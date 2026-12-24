@@ -1612,7 +1612,7 @@ A complete replacement for WIN386.EXE provides the VMM and every VxD that the or
 - **External `.386` files:**
   - IFSMGR (0484h), VFAT (0486h), VCACHE (048Bh), IOS (0010h; it takes BLOCKDEV's ID): 32-bit file and disk access;
   - VSHARE (0483h), VXDLDR (0027h), VPMTD (003Ah);
-  - VCOMM (002Bh), SERIAL and LPT: w16 has its own (12.33).
+  - VCOMM (002Bh), SERIAL and LPT: w16 has its own (12.34).
 - **In a networked install** (not in our reference copy; a networked WfW 3.11 reference is in progress, not merged yet): the redirector, server, NDIS and protocol VxDs.
 
 **The boot set.** The VMM itself calls into VPICD, VTD, V86MMGR, PageSwap, VMCPD, VNETBIOS, DOSMGR and SHELL. The VxDs that do work during Sys_Critical_Init, Device_Init and Init_Complete add VDD, VKD, BLOCKDEV, VDMAD and PageFile. Of the VMM's 242 services, 199 are called by some module.
@@ -2330,7 +2330,7 @@ Opening the port's IRQ at the interrupt controller contends too. **Contending:**
 
 **Tested:** `tests/vcdcmp.sh`, boot-test case `vcd`: the 33 compared scenarios have the same log under Windows 3.1's WIN386 and w16's (1438 lines: the registers a box sees, who gets the port and when, the questions and their answers, the PM API, bytes both ways at 9600 to 115200 baud, a second device on the IRQ, service 3 with a list of a probe's), with Windows 3.1's COMM.DRV; four of them also with w16's COMM.DRV and four with w16's WINOA386, whose Device Conflict box is the same as 3.1's pixel for pixel; a WIN386 without VCD is noticed. **Not tested:** real hardware; a serial mouse (VMD does not yet make its port global); MCA machines; more than four ports; a COMM.DRV of Windows 3.0 (COMMDRV30). w16 has no COMBUFF yet: a box's bytes are not buffered.
 
-### 12.33 VCOMM.386, SERIAL.386, LPT.386: 32-bit communications (`win386/vcomm`)
+### 12.34 VCOMM.386, SERIAL.386, LPT.386: 32-bit communications (`win386/vcomm`)
 
 Windows for Workgroups 3.11's three external VxDs, w16's own, built to `build/win386`. They work in Windows for Workgroups 3.11, each beside Microsoft's others and all together, with its COMM.DRV. They are not in the install tree: w16's COMM.DRV drives the chips itself.
 

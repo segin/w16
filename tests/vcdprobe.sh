@@ -1,8 +1,8 @@
 #!/bin/sh
 # The virtual COM port device (VCD, device 000Eh; ARCHITECTURE.md 12.32):
 # a scenario under Windows 3.1's WIN386 (ms), Windows for Workgroups 3.11's
-# (wfw) or w16's (w16), on QEMU with two 16550s, the probe VxD VXU.386
-# (tests/vxd/vxu.c) logging to QEMU's debugging port, COMTW.EXE as
+# (wfw) or w16's (w16), on QEMU with two 16550s, the probe VxD VXQ.386
+# (tests/vxd/vxq.c) logging to QEMU's debugging port, COMTW.EXE as
 # Windows' shell and COMT.EXE in DOS boxes doing what the scenario's
 # scripts say (tests/apps/comt.c). Headless.
 #   usage: tests/vcdprobe.sh [-o DIR] ms|wfw|w16 SCENARIO
@@ -19,11 +19,11 @@
 #            waited for
 #   [qemu]   more QEMU arguments, one a line; @LPT@: LPT1 there, its bytes
 #            in lpt1.txt
-# VCDPROBE_TRACE=N: w16's VMM trace ([w16] vmmtrace=N) in vxu.raw too.
+# VCDPROBE_TRACE=N: w16's VMM trace ([w16] vmmtrace=N) in vxq.raw too.
 # VCDPROBE_NOVCD=1: w16's WIN386 with *vcd taken out of SYSTEM.INI.
 # VCDPROBE_WAIT=SECS (100): how long Windows may take to end.
 # VCDPROBE_WIN386=FILE: that WIN386.EXE for w16's side; VCDPROBE_FILES:
-# more files, SRC=DST each. Output: vxu.txt (the log), peer.txt, run/ (the
+# more files, SRC=DST each. Output: vxq.txt (the log), peer.txt, run/ (the
 # shots, input.log).
 set -u
 unset DISPLAY WAYLAND_DISPLAY     # headless only: never the user's desktop
@@ -89,14 +89,14 @@ grep -q '^-serial' "$o/s/qemu" || set -- "$@" -q=-serial "-q=$ser2"
 accel=tcg cpu=qemu32
 if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then accel=kvm cpu=host; fi
 python3 -I "$root/tests/qemubox.py" -o "$o/run" -a $accel -c $cpu -t "${VCDPROBE_SECS:-240}" -R "$ref" -S "$ser1" \
-    -q=-debugcon "-q=file:$o/vxu.raw" -w '/3' \
-    -i 'boot:shell=C:\COMTW.EXE' -i '386Enh:+device=C:\VXU.386' \
-    -F "$root/build/dos/VXU.386=VXU.386" -F "$root/build/dos/COMTW.EXE=COMTW.EXE" -F "$root/build/dos/COMT.EXE=COMT.EXE" \
+    -q=-debugcon "-q=file:$o/vxq.raw" -w '/3' \
+    -i 'boot:shell=C:\COMTW.EXE' -i '386Enh:+device=C:\VXQ.386' \
+    -F "$root/build/dos/VXQ.386=VXQ.386" -F "$root/build/dos/COMTW.EXE=COMTW.EXE" -F "$root/build/dos/COMT.EXE=COMT.EXE" \
     -F "$o/s/W.T=W.T" -F "$o/s/A.T=A.T" -F "$o/s/B.T=B.T" -F "$o/s/A.PIF=A.PIF" -F "$o/s/B.PIF=B.PIF" \
     "$@" "$o/s/script" > "$o/run.txt" 2>&1
-tr -d '\r' < "$o/vxu.raw" 2>/dev/null | grep -a '^VXU' > "$o/vxu.txt"
+tr -d '\r' < "$o/vxq.raw" 2>/dev/null | grep -a '^VXQ' > "$o/vxq.txt"
 echo "== $side $sc: $(cat "$o/run/result.txt" 2>/dev/null || tail -n 1 "$o/run.txt")"
-cat "$o/vxu.txt"
+cat "$o/vxq.txt"
 [ ! -f "$o/peer.txt" ] || { sleep 0.3; sed 's/^/peer /' "$o/peer.txt"; }
 [ ! -f "$o/peer2.txt" ] || sed 's/^/peer2 /' "$o/peer2.txt"
 [ ! -f "$o/lpt1.txt" ] || echo "lpt1 $(wc -c < "$o/lpt1.txt") bytes, $(md5sum < "$o/lpt1.txt" | cut -c1-8)"

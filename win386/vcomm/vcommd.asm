@@ -1,5 +1,5 @@
 ; vcommd.asm - w16's VCOMM.386: DDB, service table, entry points and dynamic
-; links (win386/vcomm/vcomm.c; ARCHITECTURE.md 12.33). DDB as Windows for
+; links (win386/vcomm/vcomm.c; ARCHITECTURE.md 12.34). DDB as Windows for
 ; Workgroups 3.11's: "VCOMM", device 002Bh, 1.00, init order 2FFFFFFFh, 26
 ; services, one API procedure for V86 and protected mode.
 

@@ -5,7 +5,7 @@
 386Enh:COM3Buffer=0
 386Enh:COM4Buffer=0
 386Enh:COM1AutoAssign=-1
-vxu:hooks=1
+vxq:hooks=1
 [win]
 xC:\A.PIF xC:\B.PIF g1 dDevice_Conflict s3 g8 g9 z500 q
 [a]

@@ -5,7 +5,7 @@
 386Enh:COM3Buffer=0
 386Enh:COM4Buffer=0
 386Enh:COM1AutoAssign=0
-vxu:hooks=1
+vxq:hooks=1
 [win]
 b1 p1 p3 p4 xC:\A.PIF g8 z2000 v2,1 p1 p3 p4 i4 p5 xC:\B.PIF g9 z2000 p1 p3 p4 v2,1 r3 r1 r4 w3=83 r0 r1 w3=03 q
 [a]

@@ -4,7 +4,7 @@
 386Enh:COM2Buffer=0
 386Enh:COM3Buffer=0
 386Enh:COM4Buffer=0
-vxu:hooks=1
+vxq:hooks=1
 [qemu]
 -serial
 null

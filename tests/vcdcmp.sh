@@ -35,14 +35,14 @@ fi
 # order of two VMs' lines (each VM's are put together); the IRQ taken for a
 # bimodal handler (inside w16's VPICD, not through its service)
 same() {
-    grep -a '^VXU\|^peer' "$1" | sed -E '/VPICD_Virtualize_IRQ: irq [CD0] /,+1d; /VXU b[ahqu]( |$)/d; /^VXU callback/d
+    grep -a '^VXQ\|^peer' "$1" | sed -E '/VPICD_Virtualize_IRQ: irq [CD0] /,+1d; /VXQ b[ahqu]( |$)/d; /^VXQ callback/d
         /VCD_Get_Version/d; /^peer2? >/d; /VPICD_Virtualize_IRQ out/d
         /virt no eoi no mask no iret no/d
         s/(status )[0-9A-F]*([4567CDEF]) /\1masked /; s/(status )[0-9A-F]+ /\1open /
-        s/VPICD API (in|out) .*/VPICD API \1/; /^VXU   es:/d
+        s/VPICD API (in|out) .*/VPICD API \1/; /^VXQ   es:/d
         s/(VCD API (in |out)) eax .*cf/\1 cf/; s/(api [^>]*> [0-9A-F]{4} )[0-9A-F]{4} [0-9A-F]{4}( [0-9A-F]{4} cf 0)/\1- -\2/
         s/( text )[0-9A-F]+/\1-/; s/ out 00[0-9A-F]{2}$/ out -/' |
-    awk '/^VXU vm/ { k = $2 } !/^VXU vm/ { k = /^peer/ ? "z" : /VPICD_Virtualize/ ? "1" : /(Create|Destroy)_VM|System_Exit/ ? "2" $0 : "0"; gsub(/ /, "_", k) } { print k, NR, $0 }' | sort -s -k1,1 | cut -d" " -f3-
+    awk '/^VXQ vm/ { k = $2 } !/^VXQ vm/ { k = /^peer/ ? "z" : /VPICD_Virtualize/ ? "1" : /(Create|Destroy)_VM|System_Exit/ ? "2" $0 : "0"; gsub(/ /, "_", k) } { print k, NR, $0 }' | sort -s -k1,1 | cut -d" " -f3-
 }
 {
     for s; do

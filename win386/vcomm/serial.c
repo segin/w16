@@ -1,6 +1,6 @@
 /* serial.c - w16's SERIAL.386, VCOMM's driver for the serial ports of
  * Windows for Workgroups 3.11 (an external VxD: SYSTEM.INI [386Enh]
- * device=serial.386): ARCHITECTURE.md 12.33.
+ * device=serial.386): ARCHITECTURE.md 12.34.
  *
  * COM1 to COM4 with an 8250, 16450 or 16550A: queues in both directions
  * filled and emptied from a ring-0 interrupt handler, flow control with

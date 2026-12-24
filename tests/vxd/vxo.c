@@ -1,8 +1,8 @@
 /* vxo.c - VXO.386, a probe VxD for Windows for Workgroups 3.11's VCOMM
- * (device 002Bh; ARCHITECTURE.md 12.33), w16's own, test only: it stands
+ * (device 002Bh; ARCHITECTURE.md 12.34), w16's own, test only: it stands
  * on both sides of VCOMM. Loaded with "device=vxo.386" after VCOMM.386, it
  * writes one line per result to port E9h (QEMU's debugging console), every
- * line starting "VXU " as VXU.386's.
+ * line starting "VXQ " as VXQ.386's.
  *
  * Below VCOMM it is a port driver: ports COM9 and LPT3 (one at a time), which a
  * program opens as any other; every function logs what it gets and hands out set values.
@@ -34,7 +34,7 @@ S(vmm_map_flat) S(vmm_get_time)
 #undef S
 vu32 __cdecl vcomm_call(vu32 svc, vu32 *args);
 
-/* ---- the log (as vxu.c's) ---- */
+/* ---- the log (as vxq.c's) ---- */
 static vu32 int_off(void);
 #pragma aux int_off = "pushfd" "pop eax" "cli" value [eax] modify exact [eax];
 static void int_back(vu32 f);
@@ -68,7 +68,7 @@ static void LOG(const char *f, ...)
     va_list a;
     vu32 fl = int_off();                /* (a line of an interrupt's not inside another) */
     va_start(a, f);
-    puts_("VXU ");
+    puts_("VXQ ");
     for (; *f; f++) {
         if (*f != '%') { putc_(*f); continue; }
         switch (*++f) {
@@ -84,7 +84,7 @@ static void LOG(const char *f, ...)
 static void bytes(const char *what, const vu8 *p, vu32 n)
 {
     vu32 i;
-    puts_("VXU ");
+    puts_("VXQ ");
     puts_(what);
     for (i = 0; i < n; i++) { if (!(i & 3)) putc_(' '); hex(p[i], 2); }
     putc_('\n');

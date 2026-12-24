@@ -2,7 +2,7 @@
 [ini]
 386Enh:+device=C:\VXO.386
 386Enh:COM1AutoAssign=2
-vxu:hooks=1
+vxq:hooks=1
 [win]
 OCOM1:9600,n,8,1 T#1; z500 z3000 xC:\A.PIF g1 z500 P Q Tlost G S z1000 Q T#2; X s2 g3 z200 OCOM1:9600,n,8,1 z300 X s4 g5 q
 [a]

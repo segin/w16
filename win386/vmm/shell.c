@@ -459,7 +459,7 @@ static int shell_message(struct svcregs *r)
 }
 
 /* ---- a device two VMs want (SHELL_Resolve_Contention) ----
- * Windows 3.1 (VXU.386 and VXSH.386, tests/scripts/vcd: warn, winown,
+ * Windows 3.1 (VXQ.386 and VXSH.386, tests/scripts/vcd: warn, winown,
  * wincont, evt): a DOS VM that wants a device another VM has is suspended
  * and its WINOA386 gets event 41Dh (wParam 0, the record as with the
  * others); it calls function 0Dh with the record in EDI, for the owner's

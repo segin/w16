@@ -1602,7 +1602,7 @@ $(W386)/VREDIR.386: $(W386VREDIR) win386/vredir/vredir.lnk
 	python3 tools/leautodata.py $@
 win386: $(W386)/VREDIR.386
 # VCOMM.386, SERIAL.386, LPT.386: Windows for Workgroups 3.11's 32-bit
-# communications, w16's own (win386/vcomm; ARCHITECTURE.md 12.33)
+# communications, w16's own (win386/vcomm; ARCHITECTURE.md 12.34)
 $(W386)/vcomm/%.o: win386/vcomm/%.c win386/vcomm/vcomm.h $(W386VXDHDRS)
 	@mkdir -p $(@D)
 	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -wx -i=$(WATCOM)/h -i=$(W386INC) -i=win386/vcomm -fo=$@ $<
@@ -1856,19 +1856,19 @@ $(DOS)/MCBCHK.EXE: $(B)/tests/mcbchk.o
 	@mkdir -p $(@D)
 	$(WLINK) option quiet format dos name $@ option stack=4096 \
 	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file $(B)/tests/mcbchk.o
-# VXU.386, COMT.EXE, COMTW.EXE (and VXO.386, VCOMM's: tests/vxd/vxo.c): the
+# VXQ.386, COMT.EXE, COMTW.EXE (and VXO.386, VCOMM's: tests/vxd/vxo.c): the
 # COM port device's probes: the VxD, and
 # a program of a port script for a DOS box and for Windows
-# (tests/vxd/vxu.c, tests/apps/comt.c; tests/vcdprobe.sh)
-$(B)/tests/vxu.o: tests/vxd/vxu.c $(W386VXDHDRS)
+# (tests/vxd/vxq.c, tests/apps/comt.c; tests/vcdprobe.sh)
+$(B)/tests/vxq.o: tests/vxd/vxq.c $(W386VXDHDRS)
 	@mkdir -p $(@D)
 	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -i=$(WATCOM)/h -i=$(W386INC) -fo=$@ $<
-$(B)/tests/vxuddb.o: tests/vxd/vxuddb.asm $(W386VXDHDRS)
+$(B)/tests/vxqddb.o: tests/vxd/vxqddb.asm $(W386VXDHDRS)
 	@mkdir -p $(@D)
 	$(NASM) -f obj -I$(W386INC)/ -o $@ $<
-$(DOS)/VXU.386: $(B)/tests/vxuddb.o $(B)/tests/vxu.o $(W386)/vxd/vxdrt.o tests/vxd/vxu.lnk
+$(DOS)/VXQ.386: $(B)/tests/vxqddb.o $(B)/tests/vxq.o $(W386)/vxd/vxdrt.o tests/vxd/vxq.lnk
 	@mkdir -p $(@D)
-	$(WLINK) @tests/vxd/vxu.lnk name $@ file { $(B)/tests/vxuddb.o $(B)/tests/vxu.o $(W386)/vxd/vxdrt.o }
+	$(WLINK) @tests/vxd/vxq.lnk name $@ file { $(B)/tests/vxqddb.o $(B)/tests/vxq.o $(W386)/vxd/vxdrt.o }
 	python3 tools/leautodata.py $@
 $(B)/tests/vxo.o: tests/vxd/vxo.c win386/vcomm/vcomm.h $(W386VXDHDRS)
 	@mkdir -p $(@D)
@@ -1897,7 +1897,7 @@ $(DOS)/COMTW.EXE: $(B)/tests/start.o $(B)/tests/comtw.o $(B)/tests/vx3s.o $(B)/t
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/comtw.map file { $(B)/tests/start.o $(B)/tests/comtw.o $(B)/tests/vx3s.o $(B)/tests/comts.o }
-dos: $(DOS)/VXU.386 $(DOS)/VXO.386 $(DOS)/COMT.EXE $(DOS)/COMTW.EXE
+dos: $(DOS)/VXQ.386 $(DOS)/VXO.386 $(DOS)/COMT.EXE $(DOS)/COMTW.EXE
 # RAMDRIVE.SYS: a disk in memory, for CONFIG.SYS
 $(DOS)/RAMDRIVE.SYS: drivers/ramdrive/ramdrive.asm
 	@mkdir -p $(@D)

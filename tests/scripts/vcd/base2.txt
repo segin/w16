@@ -8,7 +8,7 @@
 386Enh:COM3Base=2E8
 386Enh:COM3Irq=5
 386Enh:COM4Irq=5
-vxu:hooks=1
+vxq:hooks=1
 [qemu]
 -serial
 null

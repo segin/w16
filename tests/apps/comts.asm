@@ -167,7 +167,7 @@ outd:   push eax
 uapi:   retf
 
 ; WORD __cdecl __far bis_watch(WORD __far *w): the supervisor-mode address
-; of the wrapper below, for VXU to put in another handler's structure in
+; of the wrapper below, for VXQ to put in another handler's structure in
 ; place of VPICD's API (w: its selector, its offset, the segment and
 ; offset of the word pair that must hold VPICD's own address)
 global _bis_watch

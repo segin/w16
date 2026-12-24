@@ -2996,7 +2996,7 @@ EOF
         if ! command -v qemu-system-i386 > /dev/null; then
             echo "skip vcd: no QEMU"
         else
-            key=$(cat "$root"/tests/vcd*.sh "$root/tests/serpeer.py" "$root/tests/qemubox.py" "$root"/tests/vxd/vxu* \
+            key=$(cat "$root"/tests/vcd*.sh "$root/tests/serpeer.py" "$root/tests/qemubox.py" "$root"/tests/vxd/vxq* \
                 "$root"/tests/apps/comt* "$root"/tests/scripts/vcd/*.txt | sha256sum | cut -c1-16)
             VCDCMP_REF=$root/build/refcache/vcd/$key "$root/tests/vcdcmp.sh" -j 3 -o "$out/vcd" > "$out/vcd.txt" 2>&1 || true
             # a WIN386 whose SYSTEM.INI leaves VCD out must be noticed

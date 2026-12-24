@@ -1,6 +1,6 @@
 /* comt.c - COMT.EXE (DOS) and COMTW.EXE (Windows, run as the shell): a COM
  * port driven from a script, its results logged through the probe VxD
- * VXU.386 (tests/vxd/vxu.c), to compare virtual COM port devices (VCD;
+ * VXQ.386 (tests/vxd/vxq.c), to compare virtual COM port devices (VCD;
  * ARCHITECTURE.md 12.32, tests/vcdprobe.sh). w16's own, test only.
  *
  * The script: C:\W.T for COMTW, the command line's file for COMT. Words
@@ -86,7 +86,7 @@ WORD get_ds(void);
 
 static char script[4096], line[256];
 static int ll;
-static void __far *vxu, __far *vcd, __far *vxo;
+static void __far *vxq, __far *vcd, __far *vxo;
 #ifdef WINPROBE
 static int cid = -1;
 static DCB dcb;
@@ -100,12 +100,12 @@ static void hx(DWORD v, int n)
     b[1] = 0;
     while (n--) { b[0] = "0123456789ABCDEF"[(WORD)(v >> (n * 4)) & 15]; put(b); }
 }
-/* a call of VXU's API; AX comes back */
+/* a call of VXQ's API; AX comes back */
 static WORD api(WORD f, WORD bx, WORD dx)
 {
     WORD r[8];
     r[0] = f; r[1] = bx; r[2] = 0; r[3] = dx; r[4] = r[5] = 0; r[6] = get_ds(); r[7] = 0;
-    if (vxu) vx_call(vxu, r);
+    if (vxq) vx_call(vxq, r);
     return r[0];
 }
 /* a call of VXO's */
@@ -450,7 +450,7 @@ static int step(void)
 
 static void run(void)
 {
-    vxu = entry(0x7E56);
+    vxq = entry(0x7E56);
     vcd = entry(0x000E);
     vxo = entry(0x7E57);
     put(vcd ? "start, VCD API" : "start, no VCD API");
