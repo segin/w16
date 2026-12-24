@@ -1,0 +1,9 @@
+# NETWORKS - names for networks, for Windows Sockets and ROUTE (w16)
+#
+# On each line: the name, the network's number (as many of an address's
+# four numbers as belong to the network), then any other names. The name
+# starts the line. Everything from a # on is a remark.
+#
+#   office    192.168.1
+
+loopback        127

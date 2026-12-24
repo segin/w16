@@ -1,0 +1,17 @@
+# PROTOCOL - names for the protocols above IP, for Windows Sockets (w16)
+#
+# On each line: the name, the number IP knows the protocol by, then any
+# other names. The name starts the line. Everything from a # on is a
+# remark. The numbers are the Internet's (RFC 1060).
+
+ip          0     IP          # the Internet Protocol itself
+icmp        1     ICMP        # its messages: errors, echo (PING)
+ggp         3     GGP         # gateways among themselves, long ago
+tcp         6     TCP         # connections
+egp         8     EGP         # gateways between networks
+pup         12    PUP         # Xerox's PUP
+udp         17    UDP         # single datagrams
+hmp         20    HMP         # watching hosts
+xns-idp     22    XNS-IDP     # Xerox's XNS
+rdp         27    RDP         # reliable datagrams
+rvd         66    RVD         # MIT's remote disks

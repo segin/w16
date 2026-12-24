@@ -2302,6 +2302,18 @@ INT 2Ah AH=1 and 4 become INT 5Ch. **The helper** (48h) puts a critical error to
 
 **Tested:** `tests/ramdrive.sh`: RDPROBE.EXE (`tests/dos/rdprobe.c`) with both drivers for the same CONFIG.SYS lines: messages, volume, requests put to the driver, sectors and files written and read. Boot-test case `ramdrive`.
 
+### 12.32 TCP/IP's tables and setup files (`assets/tcpip/`)
+
+HOSTS.SAM, LMHOSTS.SAM, NETWORKS, PROTOCOL, SERVICES, MSTCP32.DEF and OEMSETUP.INF, w16's own in place of those on Microsoft's TCP/IP-32 3.11b disk. Not in the install tree: w16 has no Windows Sockets of its own yet.
+
+**How Microsoft's WINSOCK reads the tables** (all in the Windows directory; WS1.EXE, `tests/apps/ws1.c`, asked it by script, `tests/scripts/wsdb/`): a name must start its line (one after blanks is passed over in SERVICES and gives a garbled answer in HOSTS); names compare without case; aliases are found for services and hosts, not for protocols; a port of 65536 or in hexadecimal is 0; at most 34 aliases; the last line needs no line end; an entry without aliases may show those of the one before. **When a port is asked for with its protocol, a line with that port and the other protocol makes it skip the next line too, unless a remark ends the line**: so in w16's SERVICES the first of two such lines always has a remark. getnetbyname (ordinal 1101) stopped the probe (cause unknown), so NETWORKS is only checked by its form.
+
+**LMHOSTS**, as Microsoft's VNBT reads it: `#PRE`, `#NOFNR`, `#DOM:`, quoted names, tabs, leading blanks and lower case all work; the later of two entries wins; the block words are `#BEGIN_ALTERNATE` and `#END_ALTERNATE` (Microsoft's sample says `#BEGIN_INCLUDE`, which is only a remark).
+
+**Different on purpose:** SERVICES has http, https and imap, `users` for systat on the one line, and not Microsoft's slips (aliases that repeat the name, "MIT disk" as names of rvd-control); port 512 without a protocol is exec, not biff.
+
+**Tested:** `tests/wsdb.sh OUTDIR tables|names assets/tcpip/SERVICES ...`: every port, protocol and name under Microsoft's WINSOCK, against the answers with its own files. `WFWNETSETUP_FILES=assets/tcpip tests/wfwnetsetup.sh`: WfW's Network Setup installs TCP/IP-32 from w16's OEMSETUP.INF and leaves the same SYSTEM.INI, PROTOCOL.INI and files as from Microsoft's.
+
 ## 13. SHELL
 
 `SHELL.DLL` (module SHELL) is the shell library of Windows 3.1: the registration database, drag and drop for receivers, `ShellExecute`/`FindExecutable`, icon extraction, the About box, environment substitution, and the shell hook. w16's is `shell/shelldll/` (`make shelldll`: `build/dos/SHELL.DLL`, also `build/w16/SYSTEM/SHELL.DLL`). It is a drop-in replacement: copied over `WINDOWS\SYSTEM\SHELL.DLL` it serves Microsoft's Program Manager, File Manager and applets. Windows 2.x has no SHELL.DLL (§8), so there is no 2.x build.

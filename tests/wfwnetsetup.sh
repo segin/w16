@@ -14,7 +14,8 @@
 # OUTDIR/c is the C: drive (stored as .tools/ref/wfw311t/cdrive: WfW 3.11,
 # Win32s, TCP/IP-32), OUTDIR/shot-*.png each step's screen, OUTDIR/steps.log
 # the steps. WFWNETSETUP_STEPS=FILE: another steps file (tests/win32ssetup.sh's
-# language).
+# language). WFWNETSETUP_FILES=DIR: TCP/IP-32's disk with these files in
+# place of its own (assets/tcpip: w16's OEMSETUP.INF and tables).
 #
 # The steps (each screen in OUTDIR/shot-*): Network Setup; Networks...,
 # Install Microsoft Windows Network; Drivers..., Add Adapter..., NE2000
@@ -37,6 +38,12 @@ tcp=$(find "$root/.tools/tcpip32" -name OEMSETUP.INF -printf '%h\n' 2>/dev/null 
 [ -e "$out" ] && { echo "$out exists; choose a new directory" >&2; exit 2; }
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
+if [ -n "${WFWNETSETUP_FILES:-}" ]; then
+    mkdir "$out/tcp"
+    for f in "$tcp"/*; do cp "$f" "$out/tcp/$(basename "$f" | tr a-z A-Z)"; done
+    cp "$WFWNETSETUP_FILES"/* "$out/tcp/"
+    tcp=$out/tcp
+fi
 c=$out/c
 cp -r "$ref" "$c"
 : > "$out/fd.img"

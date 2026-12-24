@@ -1,0 +1,37 @@
+# LMHOSTS.SAM - an example of an LMHOSTS file (w16)
+#
+# NetBIOS over TCP/IP finds computers of Microsoft networks by their
+# computer names. On the same network segment it asks everybody; for a
+# computer elsewhere, when there is no WINS server to ask, its address must
+# be in a file: LMHOSTS in the Windows directory (SYSTEM.INI, [NBT]
+# LmHostFile= names another). To have one, copy this file to LMHOSTS (no
+# extension) and add your computers.
+#
+# On each line: the address, then the computer name. A remark starts with
+# a #, but these words after a name, in capitals, mean something:
+#
+#   #PRE           keep the name in memory from the start. Other names are
+#                  looked up here only when nobody else knew them.
+#   #DOM:domain    the computer is a domain controller of that domain
+#                  (together with #PRE)
+#
+# and so do these at the start of a line:
+#
+#   #INCLUDE file         read that file too. \\SERVER\SHARE\FILE works when
+#                         SERVER is further up in this file, with #PRE.
+#   #BEGIN_ALTERNATE      several #INCLUDE lines, of which the first that
+#   #END_ALTERNATE        can be read is enough
+#
+# A name with a character that cannot be typed, or with a certain sixteenth
+# character, goes between quotation marks: 15 characters, filled up with
+# blanks, then \0x and two hexadecimal digits.
+#
+#   10.1.0.5    MAINSRV                      #PRE #DOM:OFFICE
+#   10.1.0.6    "APPSRV         \0x14"       # a special sixteenth character
+#   10.1.0.7    ARCHIVE
+#   #BEGIN_ALTERNATE
+#   #INCLUDE \\MAINSRV\PUBLIC\LMHOSTS
+#   #INCLUDE \\BACKUP\PUBLIC\LMHOSTS
+#   #END_ALTERNATE
+#
+# The whole file is read, remarks too: keep a real one short.

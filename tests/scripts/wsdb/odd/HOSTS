@@ -1,0 +1,6 @@
+# hosts
+10.1.2.3 hosta.test aliasa # x
+10.1.2.3	hostb.test
+  10.1.2.5  hostc.test
+10.1.2.300 badip.test
+10.1.2.4 lasth.test

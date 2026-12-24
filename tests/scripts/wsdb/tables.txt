@@ -1,0 +1,6 @@
+ports 1 11000 tcp
+ports 1 11000 udp
+ports 1 11000 -
+pnums
+proto TCP
+host localhost

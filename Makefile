@@ -1221,6 +1221,14 @@ $(DOS)/CSP.EXE: $(B)/shell/start.o $(B)/tests/csp.o tests/apps/app.lnk
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/app.lnk name $@ option stack=8k option heapsize=2k libpath $(WATCOM)/lib286/win \
 	    libpath $(WATCOM)/lib286 option map=$(B)/tests/csp.map file { $(B)/shell/start.o $(B)/tests/csp.o }
+# WS1.EXE: Windows Sockets' name tables by a script (tests/apps/ws1.c, tests/wsdb.sh)
+$(B)/tests/ws1.o: tests/apps/ws1.c
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -fo=$@ $<
+$(DOS)/WS1.EXE: $(B)/shell/start.o $(B)/tests/ws1.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/ws1.map file { $(B)/shell/start.o $(B)/tests/ws1.o }
 # SMBCLI.EXE: a client's calls by a script, for the redirector's tests
 # (tests/apps/smbcli.c, tests/smb/clirun.sh)
 $(B)/tests/smbcli.o: tests/apps/smbcli.c

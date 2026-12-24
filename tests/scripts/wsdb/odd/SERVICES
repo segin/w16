@@ -1,0 +1,21 @@
+# a comment
+
+plain 3001/tcp a1 a2 a3 # tail
+plain 3001/udp
+tabbed		3002/tcp	tab1
+   indented 3004/tcp
+glued 3005/tcp x1#x2 x3
+upper 3006/TCP
+noproto 3007
+zero 0/tcp
+top 65535/tcp
+over 65536/tcp
+hex 0x10/tcp
+spaced 3008 / tcp
+twice 3003/tcp one
+twice 3009/udp two
+twice 3010/tcp three
+other 3011/ddp
+many 3012/tcp m1 m2 m3 m4 m5 m6 m7 m8 m9 m10 m11 m12 m13 m14 m15 m16 m17 m18 m19 m20 m21 m22 m23 m24 m25 m26 m27 m28 m29 m30 m31 m32 m33 m34 m35 m36 m37 m38 m39 m40
+lfonly 3013/tcp l1
+last 3014/tcp z1

@@ -1,0 +1,8 @@
+net neta
+net NETA
+net alia
+net netb
+net netc
+net netd
+net bad
+net lastn

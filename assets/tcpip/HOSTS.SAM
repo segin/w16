@@ -1,0 +1,14 @@
+# HOSTS.SAM - an example of a HOSTS file for Windows Sockets (w16)
+#
+# Windows Sockets looks in HOSTS, in the Windows directory, for a computer's
+# address before it asks a name server. To have one, copy this file to HOSTS
+# (no extension) and add your computers.
+#
+# On each line: the address, the name, then any other names for the same
+# computer, with blanks or tabs between them. The address starts the line.
+# Everything from a # on is a remark.
+#
+#   192.168.1.10    server.example.com    server
+#   192.168.1.20    printer.example.com   # the one downstairs
+
+127.0.0.1       localhost

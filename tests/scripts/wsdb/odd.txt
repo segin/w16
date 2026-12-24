@@ -1,0 +1,56 @@
+serv plain tcp
+serv plain udp
+serv plain -
+serv PLAIN tcp
+serv plain TCP
+serv a1 -
+serv a3 -
+serv A1 -
+serv tabbed tcp
+serv indented tcp
+serv glued tcp
+serv glued# tcp
+serv upper tcp
+serv upper TCP
+serv upper -
+serv noproto -
+serv zero tcp
+serv top tcp
+serv over tcp
+serv hex tcp
+serv spaced tcp
+serv twice tcp
+serv twice udp
+serv twice -
+port 3003 -
+serv other ddp
+serv other -
+serv many tcp
+serv last tcp
+serv lfonly tcp
+serv # -
+serv nosuch tcp
+port 3001 tcp
+port 3001 udp
+port 3001 -
+port 0 -
+port 9999 -
+proto one
+proto ONE
+proto uno
+proto Uno
+pnum 201
+pnum 202
+proto big
+pnum 300
+proto lastp
+pnum 0
+host hosta.test
+host HOSTA.TEST
+host aliasa
+host hostb.test
+host hostc.test
+host badip.test
+host lasth.test
+addr 10.1.2.3
+addr 10.1.2.4

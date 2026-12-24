@@ -1,0 +1,150 @@
+# SERVICES - names for ports, for Windows Sockets and NETSTAT (w16)
+#
+# On each line: the service's name, its port and the protocol, then any
+# other names. The name starts the line. Everything from a # on is a
+# remark. When a port stands here twice, the first name is the one shown.
+#
+# Below 1024 the Internet's numbers (RFC 1060 and later), and those BSD
+# Unix and its relatives have used; above, what some systems agreed on.
+
+echo            7/tcp                         # sends back what it gets
+echo            7/udp
+discard         9/tcp       sink null         # takes anything, says nothing
+discard         9/udp       sink null
+systat          11/tcp      users             # who is logged on
+daytime         13/tcp                        # date and time as text
+daytime         13/udp
+netstat         15/tcp                        # the machine's connections
+qotd            17/tcp      quote             # quote of the day
+qotd            17/udp      quote
+chargen         19/tcp      ttytst source     # characters without end
+chargen         19/udp      ttytst source
+ftp-data        20/tcp                        # FTP's files
+ftp             21/tcp                        # file transfer
+telnet          23/tcp                        # terminal
+smtp            25/tcp      mail              # mail on its way
+time            37/tcp      timserver         # time as a number
+time            37/udp      timserver
+rlp             39/udp      resource          # where a resource is
+name            42/tcp      nameserver        # names, before DNS
+name            42/udp      nameserver
+whois           43/tcp      nicname           # who somebody is
+domain          53/tcp      nameserver        # DNS
+domain          53/udp      nameserver
+mtp             57/tcp
+bootp           67/udp                        # starting without a disk, DHCP
+tftp            69/udp                        # simple file transfer
+rje             77/tcp      netrjs            # remote job entry
+finger          79/tcp                        # about a user
+http            80/tcp      www               # the web
+link            87/tcp      ttylink           # terminal link
+supdup          95/tcp                        # terminal
+hostnames       101/tcp     hostname          # host tables
+iso-tsap        102/tcp                       # ISO transport over TCP
+dictionary      103/tcp     webster
+x400            103/tcp                       # X.400 mail
+x400-snd        104/tcp                       # X.400 mail, sending
+csnet-ns        105/tcp                       # CSNET names
+pop             109/tcp     postoffice        # mailbox, version 2
+pop2            109/tcp                       # (the same)
+pop3            110/tcp     postoffice        # mailbox, version 3
+portmap         111/tcp                       # Sun RPC's list of ports
+portmap         111/udp                       # (the same)
+sunrpc          111/tcp                       # (the same)
+sunrpc          111/udp
+auth            113/tcp     authentication    # whose a connection is
+sftp            115/tcp                       # simple file transfer
+path            117/tcp
+uucp-path       117/tcp                       # UUCP paths
+nntp            119/tcp     usenet            # news
+ntp             123/udp     ntpd              # time of day
+nbname          137/udp                       # NetBIOS names
+nbdatagram      138/udp                       # NetBIOS datagrams
+nbsession       139/tcp                       # NetBIOS sessions: shared folders
+imap            143/tcp                       # mailbox kept on the server
+NeWS            144/tcp     news              # Sun's window system
+sgmp            153/udp                       # gateway monitoring
+tcprepo         158/tcp     repository
+snmp            161/udp                       # network management
+snmp-trap       167/udp     snmp              # its reports
+print-srv       170/tcp
+vmnet           175/tcp
+load            315/udp
+vmnet0          400/tcp
+https           443/tcp                       # the web, encrypted
+sytek           500/udp
+exec            512/tcp                       # rexec
+biff            512/udp     comsat            # mail has come
+login           513/tcp                       # rlogin
+who             513/udp     whod              # who is on (rwho)
+shell           514/tcp     cmd               # rsh, rcp
+syslog          514/udp                       # log messages
+printer         515/tcp     spooler           # line printer (LPR)
+talk            517/udp                       # typed conversation
+ntalk           518/udp                       # the same, newer
+efs             520/tcp                       # extended file names
+route           520/udp     router routed     # routes (RIP)
+timed           525/udp     timeserver        # clocks kept together
+tempo           526/tcp     newdate
+courier         530/tcp     rpc
+conference      531/tcp     chat              # typed conference
+rvd-control     531/udp
+netnews         532/tcp     readnews          # reading news
+netwall         533/udp                       # message to everybody
+uucp            540/tcp     uucpd             # UUCP over TCP
+klogin          543/tcp                       # rlogin with Kerberos
+kshell          544/tcp     cmd               # rsh with Kerberos
+new-rwho        550/udp     new-who
+remotefs        556/tcp     rfs_server rfs    # RFS, files
+rmonitor        560/udp     rmonitord
+monitor         561/udp
+garcon          600/tcp
+maitrd          601/tcp
+busboy          602/tcp
+acctmaster      700/udp
+acctslave       701/udp
+acct            702/udp
+acctlogin       703/udp
+acctprinter     704/udp
+acctinfo        705/udp
+acctslave2      706/udp
+acctdisk        707/udp
+kerberos        750/tcp     kdc               # tickets
+kerberos        750/udp     kdc
+kerberos_master 751/tcp                       # its administration
+kerberos_master 751/udp
+passwd_server   752/udp
+userreg_server  753/udp
+krb_prop        754/tcp
+erlogin         888/tcp
+kpop            1109/tcp                      # mailbox with Kerberos
+phone           1167/udp
+ingreslock      1524/tcp                      # Ingres database
+maze            1666/udp
+nfs             2049/udp                      # NFS, files
+knetd           2053/tcp
+eklogin         2105/tcp                      # rlogin with Kerberos, encrypted
+rmt             5555/tcp    rmtd              # remote tape
+mtb             5556/tcp    mtbd
+man             9535/tcp                      # manual pages
+w               9536/tcp
+mantst          9537/tcp
+bnews           10000/tcp                     # news, B News
+rscs0           10000/udp
+queue           10001/tcp                     # queue manager
+rscs1           10001/udp
+poker           10002/tcp                     # card game
+rscs2           10002/udp
+gateway         10003/tcp                     # gateway
+rscs3           10003/udp
+remp            10004/tcp                     # remote print
+rscs4           10004/udp
+rscs5           10005/udp
+rscs6           10006/udp
+rscs7           10007/udp
+rscs8           10008/udp
+rscs9           10009/udp
+rscsa           10010/udp
+rscsb           10011/udp
+qmaster         10012/tcp                     # queue master
+qmaster         10012/udp

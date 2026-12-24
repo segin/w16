@@ -1,0 +1,7 @@
+# networks
+neta 10 alia
+netb 172.16
+netc 192.168.5
+netd 10.1.2.3
+bad 284.122.107
+lastn 127

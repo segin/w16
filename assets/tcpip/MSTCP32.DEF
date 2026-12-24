@@ -1,0 +1,32 @@
+; MSTCP32.DEF - what TCP/IP-32's Setup proposes when it is installed (w16)
+;
+; For whoever installs TCP/IP on many computers: fill in here what is the
+; same everywhere, before running Setup. It goes to SYSTEM.INI, where each
+; computer's own can be changed.
+
+[MSTCP]
+; 1: go on with another gateway when one does not answer any more
+deadgwdetect=1
+; 1: find the largest packet a route takes
+pmtudiscovery=1
+
+[NBT]
+; the WINS servers' addresses
+NameServer1=
+NameServer2=
+; only computers with the same NetBIOS scope hear each other
+ScopeID=
+
+[DNS]
+DomainName=
+; addresses of name servers, in the order they are asked
+DNSServers=
+; domains tried after a name that is not complete
+DNSDomains=
+
+[MISC]
+; 1: addresses come from a DHCP server
+DHCPEnabled=0
+RouterEnabled=1
+IPMask=
+DefaultGateway=
