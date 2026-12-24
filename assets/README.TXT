@@ -5,9 +5,9 @@ This directory is laid out like a Windows 3.1 directory (the one that
 holds WIN.COM) and contains only what w16 builds (public domain under CC0
 1.0, see the w16 repository's LICENSE):
 
-Start w16 with  WIN /S  (Standard mode) for now. On a 386, plain WIN
-starts 386 Enhanced mode, as Windows 3.1's does; w16's 386 Enhanced mode
-is newer. Neither mode needs anything of Microsoft's.
+Start w16 with  WIN . On a 386 or later with enough memory that is 386
+Enhanced mode, else Standard mode, as with Windows 3.1; WIN /S and WIN /3
+choose. Neither mode needs anything of Microsoft's.
 
   README.TXT              this text ("Read Me" in Main)
   FILES.TXT               every file here, and what it is
