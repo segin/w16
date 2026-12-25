@@ -482,6 +482,17 @@ int __cdecl libmain(void)
     return 1;
 }
 
+/** @brief The undelete library's one function (SDK), for WINFILE.INI
+ *  [Settings] UNDELETE.DLL=: logged; C:\\FMX.INI [module] Undelete= is its
+ *  answer (default 1, IDOK). */
+int FAR PASCAL __loadds UndeleteFile(HWND hwnd, LPSTR dir)
+{
+    char c[24];
+    GetClassName(hwnd, c, sizeof c);
+    say("UndeleteFile %s \"%s\"", (LPSTR)c, dir);
+    return GetPrivateProfileInt(mod, "Undelete", 1, ininame);
+}
+
 int FAR PASCAL __loadds WEP(int param)
 {
     if (param != WEP_SYSTEM_EXIT)

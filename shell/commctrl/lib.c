@@ -12,6 +12,9 @@ static HFONT font;                      /* the status bar's, made when needed */
 
 LRESULT CCAPI StatusWndProc(HWND, UINT, WPARAM, LPARAM);
 LRESULT CCAPI ToolbarWndProc(HWND, UINT, WPARAM, LPARAM);
+LRESULT CCAPI HeaderWndProc(HWND, UINT, WPARAM, LPARAM);
+LRESULT CCAPI UpDownWndProc(HWND, UINT, WPARAM, LPARAM);
+LRESULT CCAPI TrackBarWndProc(HWND, UINT, WPARAM, LPARAM);
 
 /** @brief A block of global memory, zeroed.
  *  @param n its size  @param p gets its address  @return its handle, or 0 */
@@ -115,6 +118,9 @@ int __cdecl __far cc_libmain(HINSTANCE inst)
     cc_inst = inst;
     add_class("ToolbarWindow", ToolbarWndProc);
     add_class("msctls_statusbar", StatusWndProc);
+    add_class("msctls_headerbar", HeaderWndProc);
+    add_class("msctls_updown", UpDownWndProc);
+    add_class("msctls_trackbar", TrackBarWndProc);
     return 1;
 }
 
@@ -124,6 +130,7 @@ int CCAPI WEP(int how)
     if (font)
         DeleteObject(font);
     font = NULL;
+    header_end();
     return 1;
 }
 

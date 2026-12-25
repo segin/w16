@@ -1,0 +1,48 @@
+; CC7: the header: columns, texts, borders dragged, saved widths
+; wfw:
+; put: build/dos/CCQ.EXE=CCQ.EXE
+; get: CCQ.LOG
+; get: WINDOWS/CCQ.INI
+run C:\CCQ.EXE
+wait 2500
+cmd 206
+wait 500
+snap C:\D1.BMP
+mdown 276 51
+wait 300
+snap C:\D2.BMP
+mmove 300 51
+wait 300
+snap C:\D3.BMP
+mup 300 51
+wait 300
+cmd 207
+snap C:\D4.BMP
+mdown 380 51
+wait 300
+mmove 250 51
+wait 300
+mup 250 51
+wait 300
+cmd 207
+snap C:\D5.BMP
+mclick 60 51
+wait 300
+dblclick 60 51
+wait 700
+cmd 208
+wait 300
+mdown 400 51
+wait 300
+mmove 50 51
+wait 300
+mup 50 51
+wait 300
+cmd 207
+snap C:\D6.BMP
+place CCQ 20 20 400 400
+wait 500
+cmd 207
+snap C:\D7.BMP
+close
+wait 1000

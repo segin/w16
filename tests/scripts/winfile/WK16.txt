@@ -1,0 +1,36 @@
+; WK16: COMMCTRL.DLL by CCQ.EXE, not File Manager: the up-down control, track bar, drag list, header (obs CC5)
+; wfw:
+; put: build/dos/CCQ.EXE=CCQ.EXE
+run C:\CCQ.EXE
+wait 2500
+snap C:\D1.BMP
+cmd 200
+wait 300
+cmd 201
+wait 500
+cmd 202
+wait 500
+snap C:\D2.BMP
+cmd 203
+wait 300
+cmd 204
+wait 300
+snap C:\D3.BMP
+cmd 205
+wait 300
+snap C:\D4.BMP
+wait 300
+snap C:\D5.BMP
+cmd 207
+wait 300
+snap C:\D6.BMP
+cmd 208
+wait 300
+cmd 209
+wait 300
+snap C:\D7.BMP
+;
+wait 500
+snap C:\D8.BMP
+close
+wait 1000

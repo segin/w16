@@ -23,6 +23,10 @@ BEGIN
     CONTROL "", IDC_CURRENT, "ListBox", 0x1151 | 0x00B10000L, 182, 17, 120, 100
 END
 
+/* a drag list's cursors: File Manager's */
+IDC_DLCOPY CURSOR "copyfile.cur"
+IDC_DLMOVE CURSOR "dragfile.cur"
+
 STRINGTABLE
 BEGIN
     IDS_SEPARATOR, "Separator"

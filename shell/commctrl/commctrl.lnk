@@ -1,9 +1,6 @@
 # wlink directives for w16's COMMCTRL.DLL (shell/commctrl; objects, output
 # and resources come from shell/commctrl/commctrl.mk). Ordinals and names
-# are WfW 3.11's (docs/exportdb). Not here, because nothing of w16's needs
-# them: 9 CreateHeaderWindow, 12 UpDownWndProc, 13 to 15 the drag list
-# functions, 16 CreateUpDownControl, 20 and 21 the header's and the track
-# bar's procedures (WfW's Print Manager imports 9, 13 and 14).
+# are WfW 3.11's (docs/exportdb).
 format windows dll
 option modname=COMMCTRL
 option description 'w16 Common Controls'
@@ -19,8 +16,16 @@ export DRAWSTATUSTEXT.5
 export CREATESTATUSWINDOW.6
 export CREATETOOLBAR.7
 export CREATEMAPPEDBITMAP.8
+export CREATEHEADERWINDOW.9
 export WRITEPRIVATEPROFILESTRUCT.10
 export GETPRIVATEPROFILESTRUCT.11
+export UPDOWNWNDPROC.12 resident
+export MAKEDRAGLIST.13
+export LBITEMFROMPT.14
+export DRAWINSERT.15
+export CREATEUPDOWNCONTROL.16
 export INITCOMMONCONTROLS.17
 export STATUSWNDPROC.18 resident
 export TOOLBARWNDPROC.19 resident
+export HEADERWNDPROC.20 resident
+export TRACKBARWNDPROC.21 resident

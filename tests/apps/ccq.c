@@ -12,7 +12,8 @@
  *   202 the up-down control's messages (WM_USER + 101 on), 203 its position
  *       with and without a buddy's text
  *   204 the track bar's messages, 205 with ticks and a selection
- *   206 the header's messages (WM_USER + 256 on), 207 its text, its width
+ *   206 the header's parts, texts, saved and restored; 207 its parts;
+ *       213 its adjusting by the keyboard (WM_USER + 257)
  *   208 LBItemFromPt all over the list, 209 DrawInsert at item 2 (and away)
  *   210 which messages of WM_USER 0 to 300 each control answers
  *   211 what the drag list's message answers: 0; 212 a cursor (the next)
@@ -201,20 +202,41 @@ static void do_cmd(WORD id)
         sm(tb, "SELEND", WM_USER + 18, 0, 0);
         sm(tb2, "SETTICFREQ", WM_USER + 20, 10, 0);
         break;
-    case 206:
-        for (i = 0; i < 12; i++) {
-            int a[8];
-            for (k = 0; k < 8; k++)
-                a[k] = 40 + 20 * k;
-            out("header +%d -> %08lX", 256 + i, SendMessage(head, WM_USER + 256 + i, 3, (LPARAM)(LPVOID)a));
-            out("  %d %d %d %d %d", a[0], a[1], a[2], a[3], a[4]);
-        }
-        break;
-    case 207:
-        SetWindowText(head, "Name\tSize\tDate");
-        InvalidateRect(head, NULL, TRUE);
+    case 206: {
+        /* the status bar's messages, as Print Manager sends them; its
+           fifth's text with other flags */
+        static int w[] = { 120, 80, 100, 60 };
+        static LPCSTR sr[2] = { "CCQ", "CCQ.INI" };
+        int g[6];
+        out("header SETPARTS -> %08lX", SendMessage(head, WM_USER + 4, 4, (LPARAM)(LPVOID)w));
+        for (i = 0; i < 4; i++)
+            out("header SETTEXT -> %08lX", SendMessage(head, WM_USER + 1, i ? i : i | 0x400,
+                (LPARAM)(LPSTR)(i == 0 ? "Name of it" : i == 1 ? "Size" : i == 2 ? "\tMiddle" : "\t\tRight")));
+        for (i = 0; i < 6; i++)
+            g[i] = -1;
+        out("header GETPARTS -> %08lX", SendMessage(head, WM_USER + 6, 6, (LPARAM)(LPVOID)g));
+        out("  %d %d %d %d %d %d", g[0], g[1], g[2], g[3], g[4], g[5]);
+        out("header SAVE -> %08lX", SendMessage(head, WM_USER + 256, 1, (LPARAM)(LPVOID)sr));
+        w[0] = 200;
+        SendMessage(head, WM_USER + 4, 4, (LPARAM)(LPVOID)w);
+        out("header RESTORE -> %08lX", SendMessage(head, WM_USER + 256, 0, (LPARAM)(LPVOID)sr));
+        SendMessage(head, WM_USER + 6, 6, (LPARAM)(LPVOID)g);
+        out("  %d %d %d %d %d %d", g[0], g[1], g[2], g[3], g[4], g[5]);
         about("header", head);
         break;
+    }
+    case 213:
+        out("header ADJUST");
+        out("header ADJUST -> %08lX", SendMessage(head, WM_USER + 257, 0, 0));
+        break;
+    case 207: {
+        int g[6];
+        for (i = 0; i < 6; i++)
+            g[i] = -1;
+        SendMessage(head, WM_USER + 6, 6, (LPARAM)(LPVOID)g);
+        out("header parts %d %d %d %d %d %d", g[0], g[1], g[2], g[3], g[4], g[5]);
+        break;
+    }
     case 208: {
         FROMPT f = (FROMPT)func(14);
         POINT p;
@@ -269,7 +291,9 @@ LRESULT CALLBACK _export WndProc(HWND w, UINT m, WPARAM wp, LPARAM lp)
             do_cmd(wp);
             return 0;
         }
-        if (wp != 304)                  /* (the edit's own) */
+        if (wp == 301)
+            out("header: %04X item %d", HIWORD(lp), LOWORD(lp));
+        else if (wp != 304)             /* (the edit's own) */
             out("WM_COMMAND %u from %s, %04X", wp, who((HWND)LOWORD(lp)), HIWORD(lp));
         return 0;
     case WM_HSCROLL:

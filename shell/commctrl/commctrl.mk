@@ -3,7 +3,7 @@
 # SYSTEM\COMMCTRL.DLL. File Manager's toolbar and status bar.
 CMC_CFLAGS := -q -bt=windows -ml -zu -2 -s -zl -ox -wx -we -zp1 \
             -i=$(WATCOM)/h -i=$(WATCOM)/h/win -ishell/commctrl
-CMC_SRC    := entry lib status toolbar custom
+CMC_SRC    := entry lib status toolbar custom header updown track draglist
 CMC_OBJS   := $(CMC_SRC:%=$(B)/commctrl/%.o)
 
 .PHONY: commctrl
@@ -22,9 +22,9 @@ $(B)/commctrl/ccver.bin: tools/mkver.py
 	    FileVersion=3.11 InternalName=COMMCTRL \
 	    "LegalCopyright=Public domain (CC0 1.0), see the w16 repository" \
 	    OriginalFilename=COMMCTRL.DLL ProductName=w16 ProductVersion=3.11
-$(B)/commctrl/commctrl.res: shell/commctrl/commctrl.rc shell/commctrl/cc.h $(B)/commctrl/ccver.bin
+$(B)/commctrl/commctrl.res: shell/commctrl/commctrl.rc shell/commctrl/cc.h $(B)/commctrl/ccver.bin $(B)/shell/winfile/winfile.ico
 	@mkdir -p $(@D)
-	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/commctrl -i=$(B)/commctrl -fo=$@ $<
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/commctrl -i=$(B)/shell/winfile -i=$(B)/commctrl -fo=$@ $<
 $(DOS)/COMMCTRL.DLL: $(CMC_OBJS) $(B)/commctrl/commctrl.res shell/commctrl/commctrl.lnk tools/nemark.py
 	@mkdir -p $(@D)
 	$(WLINK) @shell/commctrl/commctrl.lnk name $@ libpath $(WATCOM)/lib286/win \

@@ -1,0 +1,30 @@
+; WF28: File > Undelete by the library WINFILE.INI names (the probe FMX.DLL's
+; UndeleteFile): the menu, what it is given for the list, the tree, a directory
+; fmx: FMX1
+; wfini: Settings:UNDELETE.DLL=C:\FMX1.DLL
+; wfini: Settings:dir1=0,0,522,249,-1,-1,1,0,201,1905,174,C:\WFTEST\*.*
+run WINFILE.EXE
+wait 5000
+menu f
+wait 700
+snap C:\F1.BMP
+key 1B
+key 1B
+wait 300
+cmd 117
+wait 1000
+snap C:\F2.BMP
+key 09
+key 28
+wait 300
+cmd 117
+wait 1000
+snap C:\F3.BMP
+key 26
+cmd 101
+wait 1000
+cmd 117
+wait 1000
+snap C:\F4.BMP
+close
+wait 1500

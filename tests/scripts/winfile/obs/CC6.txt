@@ -1,0 +1,71 @@
+; CC6: the same with the mouse and keys: what their parent gets
+; wfw:
+; put: build/dos/CCQ.EXE=CCQ.EXE
+; get: CCQ.LOG
+run C:\CCQ.EXE
+wait 2500
+append C:\CCQ.LOG -- up
+mclick 130 110
+wait 300
+append C:\CCQ.LOG -- down
+mclick 130 122
+wait 300
+mdown 130 110
+wait 1200
+snap C:\D1.BMP
+mup 130 110
+wait 300
+append C:\CCQ.LOG -- the lone one
+mclick 191 110
+wait 300
+mclick 191 122
+wait 300
+append C:\CCQ.LOG -- track, right of the thumb
+mclick 200 154
+wait 300
+append C:\CCQ.LOG -- track keys
+key 25
+wait 300
+key 27
+wait 300
+key 21
+wait 300
+key 22
+wait 300
+key 24
+wait 300
+key 23
+wait 300
+snap C:\D2.BMP
+append C:\CCQ.LOG -- list
+mclick 320 118
+wait 300
+append C:\CCQ.LOG -- list drag
+mdown 320 118
+mmove 325 150
+wait 300
+snap C:\D3.BMP
+mmove 100 300
+wait 300
+mup 100 300
+wait 300
+append C:\CCQ.LOG -- header drag
+mdown 80 51
+wait 300
+snap C:\D4.BMP
+mmove 140 51
+wait 300
+snap C:\D5.BMP
+mup 140 51
+wait 300
+snap C:\D6.BMP
+append C:\CCQ.LOG -- track drag
+mdown 48 154
+wait 200
+mmove 120 154
+wait 200
+mup 120 154
+wait 300
+snap C:\D7.BMP
+close
+wait 1000

@@ -2,7 +2,8 @@
  * @file cc.h
  * @brief COMMCTRL.DLL, the 16-bit common controls of Windows for
  * Workgroups 3.11, w16's own (ARCHITECTURE.md, COMMCTRL): the toolbar and
- * the status bar with the functions round them. w16's File Manager uses it
+ * the status bar with the functions round them, the header, the up-down
+ * control, the track bar and the drag lists. w16's File Manager uses it
  * (shell/winfile/bars.c); so can Microsoft's, whose toolbar then is ours.
  *
  * The interface is the documented one (the messages, notifications and
@@ -83,6 +84,10 @@ typedef struct {
 #define SBT_NOBORDERS       0x0100
 #define SBT_POPOUT          0x0200
 
+/* the cursors of a drag list */
+#define IDC_DLCOPY      301
+#define IDC_DLMOVE      302
+
 /* CreateMappedBitmap */
 typedef struct {
     COLORREF from, to;
@@ -132,6 +137,10 @@ void cc_copy(LPVOID d, const void FAR *s, WORD n);
 void cc_fill(HDC dc, int x0, int y0, int x1, int y1, int color);
 void cc_edge(HDC dc, const RECT FAR *r, BOOL sunken);
 HFONT cc_font(void);
+
+/* header.c, draglist.c */
+void header_end(void);
+int CCAPI LBItemFromPt(HWND, POINT, BOOL);
 
 /* toolbar.c */
 LPTBBUTTON tb_lock(LPTB t);
