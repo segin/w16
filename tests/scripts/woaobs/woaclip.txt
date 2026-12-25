@@ -1,0 +1,27 @@
+; INT 2Fh 17xxh from a DOS box (CL1.COM, C:\CL1.LOG) in a window, then full
+; screen, then to a window by Alt+Enter; the box's end
+sleep 4
+key alt+f
+key r
+sleep 2
+typex c:\winpr.pif
+key Return
+sleep 15
+typex cl1
+key Return
+sleep 6
+shot 01-window
+key alt+Return
+sleep 5
+shot 02-full
+typex cl1
+key Return
+sleep 6
+shot 03-full
+key alt+Return
+sleep 5
+shot 04-window
+typex exit
+key Return
+sleep 5
+shot 05-ended

@@ -155,5 +155,11 @@ BEGIN
     IDS_NOGRABBER   "Cannot run the application."
     IDS_NOWINDOW    "This application cannot run in a window due to the way it uses the display.\n\nRun the application in a full screen."
     IDS_WINDOWS     "w16"
+    IDS_NOTEXT      "The Clipboard holds no text to paste."
+    IDS_PASTEERR    "The text could not be pasted completely."
+    IDS_NOHANDLES   "DOS has no file handle left to open the program with.\n\nMake the number after FILES= in CONFIG.SYS larger."
+    IDS_NOACCESS    "The program file cannot be opened now.\n\nAnother program may be using it."
+    IDS_SHARING     "Another program is using this file.\n\nMaking the file read-only lets several programs share it."
+    IDS_NOTPROGRAM  "This is not a DOS program.\n\nA DOS program's file name ends in .COM, .EXE or .BAT."
     IDS_GPFAULT     "This application has violated system integrity due to an invalid general protection fault and will be terminated.\n\nQuit all applications, quit w16, and then restart your computer."
 END

@@ -445,6 +445,7 @@ void dpmi_pm_farcall_regs(const struct cregs *in, u32 sel, u32 off, const u16 *a
 /* shell.c, vdd.c: w16's SHELL and VDD (devices in the VMM module) */
 void shell_init(void);
 void shell_api(struct cregs *r);
+int shell_clipboard(struct cregs *r);   /* INT 2Fh 17xxh from a DOS box */
 int shell_service(u32 svc, struct svcregs *r);   /* device 0017h's services */
 void shell_vm_ended(struct vm *v);
 void shell_vm_init(struct vm *v);   /* VM_Init done: VMPOLL from the PIF */

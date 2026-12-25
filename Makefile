@@ -3507,6 +3507,9 @@ $(DOS)/WM.COM: tests/dos/wm.asm
 # (tests/woaobs.sh; the boot-test case win386woamenu makes it)
 $(DOS)/PK1.COM: tests/dos/pk1.asm
 	@mkdir -p $(@D) && $(NASM) -f bin -o $@ tests/dos/pk1.asm
+# CL1.COM: Windows' clipboard from a DOS box (tests/woaobs.sh, tests/dos/cl1.asm)
+$(DOS)/CL1.COM: tests/dos/cl1.asm
+	@mkdir -p $(@D) && $(NASM) -f bin -o $@ $<
 
 # ---- install-tree: build/w16, a Windows 3.1-style directory with w16's
 # programs only, each where Windows 3.1 keeps it (the reference install:

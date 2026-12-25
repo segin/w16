@@ -71,7 +71,19 @@ struct shvm {
     u16 caller_ds;                      /* function 3's ES: the creating WINOA386's data segment */
     u32 cb_sel, cb_off;                 /* function 9: its event procedure */
     int pif_excl;                       /* the block's +00h bit 01h: Exclusive */
+    u32 fl;                             /* the block's flags (+00h), as SHELL_GetVMInfo gives them */
+    int held;                           /* function 7's 10h: suspended until it is clear again */
+    u32 hotkey;                         /* the PIF's shortcut key (VKD's handle), 0 none */
+    struct cregs clip;                  /* INT 2Fh 17xxh under way: the box's registers */
+    int clip_busy;                      /* 1 asked, 2 answered */
+    u32 clip_answer;                    /* DX:AX */
 };
+#define BF_EXCLUSIVE  0x00000001u       /* the block's flags */
+#define BF_BACKGROUND 0x00000002u
+#define BF_WINDOWED   0x00000004u
+#define BF_SUSPENDED  0x00000010u
+#define BF_HOTKEY     0x00004000u
+#define BF_CLOSE      0x40000000u
 
 /* the PIF's Exclusive holds while the VM is full screen (sh_mode) */
 static void sh_mode(struct shvm *s)
@@ -92,6 +104,12 @@ struct shev { u32 own1, own2, vm; u16 hwnd, zero; u32 data; u16 msg; u8 rest[0x4
 static struct shev *evs;
 static struct shev *sw_rec;             /* the last switching key's record (event 41Eh) */
 static u32 ev_next;
+/* what the VMM keeps with a record, out of ring 3's reach */
+static struct evk { int kind; u32 cb, ref, text, title, flags; } evk[NEVENTS];
+#define EK_MESSAGE 1                    /* SHELL_Message: cb is told the button */
+#define EK_CLIP    2                    /* INT 2Fh 17xxh (event 417h) */
+static struct shev *ev_rec(u32 lin, int kind);
+static void ev_answer(struct shev *e, u32 answer, int failed);
 
 static int is_command(const char *p);
 static void put_banner(struct vm *v);
@@ -126,6 +144,16 @@ static const struct hk hks[] = {
     { 0x01, 0x00070002, HK_CTRLESC },
     { 0x39, 0x00070004, HK_ALTSPACE },
 };
+#define NHKS (sizeof(hks) / sizeof(hks[0]))
+static u32 hk_handle[NHKS];
+/* the block's flags that reserve each for the DOS program (the PIF's
+ * Reserve Shortcut Keys), in hks' order */
+static const u32 hk_reserve[NHKS] = { 0x100, 0x20, 0x40, 0x800, 0x80 };
+/* the shortcut keys of programs: function 15h */
+#define HK_GLOBAL 0x100                 /* + its place in hk_global */
+#define HK_VM     0x10000               /* + the VM's ID */
+#define NGLOBAL 32
+static struct { u32 handle, mods; } hk_global[NGLOBAL];
 static u32 switch_key;                  /* the switching key being acted on (function 10h) */
 static u32 switch_wnd;                  /* function 10h's first ECX */
 /* Alt+Tab held in a full-screen VM: function 10h's titles (below) */
@@ -152,9 +180,63 @@ static void define_hot_keys(void)
         s.esi = (u32)shell_hk_entry;
         s.edx = hks[i].code;
         if (!vxd_service_call(0x000D, 0x01, &s) || (s.eflags & EFL_CF)) continue;
+        hk_handle[i] = s.eax;
         s.ebx = VMH(&sysvm);
         vxd_service_call(0x000D, 0x04, &s);     /* VKD_Local_Disable_Hot_Key: EAX the key */
     }
+}
+
+/** @brief A shortcut key as a PIF has it (+18h, function 15h's block): the
+ *         scan code, the shift keys (3 Shift, 4 Ctrl, 8 Alt), their mask.
+ *         Not for the System VM, whose USER has its own.
+ *  @return VKD's handle, 0 if there is none; *mods its shift keys (VKD's) */
+static u32 define_shortcut(const u16 *b, u32 code, u32 *mods)
+{
+    struct svcregs s;
+    u32 m = ((b[1] & 3) ? 1 : 0) | ((b[1] & 4) ? 2 : 0) | ((b[1] & 8) ? 4 : 0);
+    if (!(b[0] & 0xFF)) return 0;
+    memset(&s, 0, sizeof(s));
+    s.eax = (b[0] & 0xFF) | (0xFF << 8);
+    s.ebx = 0x00070000u | m;
+    s.ecx = 1;
+    s.esi = (u32)shell_hk_entry;
+    s.edx = code;
+    if (!vxd_service_call(0x000D, 0x01, &s) || (s.eflags & EFL_CF)) return 0;
+    s.ebx = VMH(&sysvm);
+    vxd_service_call(0x000D, 0x04, &s);
+    if (mods) *mods = m;
+    return s.eax;
+}
+
+static void remove_shortcut(u32 *h)
+{
+    struct svcregs s;
+    if (!*h) return;
+    memset(&s, 0, sizeof(s));
+    s.eax = *h;
+    vxd_service_call(0x000D, 0x02, &s);         /* VKD_Remove_Hot_Key */
+    *h = 0;
+}
+
+/** @brief Hot key hk with the shift keys mods (VKD's) to Windows: the System
+ *         VM gets the focus, the shift keys down and the key's press. */
+static void key_to_windows(u32 hk, u32 mods)
+{
+    static const u8 scan[3] = { 0x2A, 0x1D, 0x38 };     /* Shift, Ctrl, Alt */
+    static u8 keys[3];
+    struct svcregs k;
+    u32 i;
+    focus3(&sysvm, 0, 1);
+    vm_set_focus(&sysvm);
+    memset(&k, 0, sizeof(k));
+    k.esi = (u32)keys;
+    for (i = 0; i < 3; i++) if (mods & (1u << i)) keys[k.ecx++] = scan[i];
+    if (k.ecx) vxd_service_call(0x000D, 0x07, &k);  /* VKD_Force_Keys */
+    memset(&k, 0, sizeof(k));
+    k.eax = hk;
+    k.ebx = VMH(&sysvm);
+    k.ecx = mods;
+    vxd_service_call(0x000D, 0x05, &k);             /* VKD_Reflect_Hot_Key */
 }
 
 /* the hot key's callback (VKD: EAX the scan code, EDX our number), in
@@ -171,6 +253,27 @@ void __cdecl shell_hot_key(struct svcregs *r)
     }
     if (v == &sysvm || !sh_of(v)) return;
     trace("SHELL: hot key %d in VM %d\n", r->edx, v->id);
+    if (r->edx >= HK_VM) {
+        /* a box's own shortcut key: its WINOA386 comes to the front (event
+         * 414h, wParam 2) */
+        struct shvm *t;
+        for (t = shvms; t && (u32)t->vm->id != r->edx - HK_VM; t = t->next)
+            ;
+        if (t && t->hwnd && t->vm != v) post(t->vm, 0x414, 2);
+        return;
+    }
+    if (r->edx >= HK_GLOBAL) {
+        /* a Windows program's: USER acts on it, the box as at Ctrl+Esc */
+        struct shvm *s = sh_of(v);
+        u32 i = r->edx - HK_GLOBAL;
+        if (i >= NGLOBAL || !hk_global[i].handle) return;
+        key_to_windows(r->ebx, hk_global[i].mods);
+        if (!(s->flags & SHELL_WINDOWED) && !v->suspended) {
+            v->suspended = 1;
+            vxd_send(VM_SUSPEND, v, 1, 0, 0);
+        }
+        return;
+    }
     if (sh_of(v)->hk_pending) return;   /* the key repeated */
     sh_of(v)->hk_pending = 1;
     if (r->edx == HK_ALTENTER) {
@@ -298,7 +401,7 @@ int shell_display_changed(struct vm *v, int cursor)
 
 /* SHELL's event: WINOA386's procedure in the System VM, (hwnd, msg,
  * wParam, lParam = the record) */
-struct postarg { u32 msg, wparam; struct vm *vm; u32 gen; u32 data; int norec; };
+struct postarg { u32 msg, wparam; struct vm *vm; u32 gen; u32 data; int norec; struct evk k; };
 
 static void post_now(struct vm *sys, void *arg)
 {
@@ -307,11 +410,25 @@ static void post_now(struct vm *sys, void *arg)
     struct shvm *s = a->vm->gen == a->gen && a->vm->id ? sh_of(a->vm) : NULL;
     struct shev *e;
     u16 args[5];
+    struct cregs back;
     (void)sys;
-    if (!s || !s->cb_sel || !evs) { kfree(a); return; }
+    memset(&back, 0, sizeof(back));
+    if (!s || !s->cb_sel || !evs) {
+        if (a->k.kind == EK_MESSAGE && a->k.cb) {       /* (nobody to show it) */
+            struct svcregs c;
+            memset(&c, 0, sizeof(c));
+            c.edx = a->k.ref;
+            c.eflags = EFL_CF;
+            vmm_call_proc(a->k.cb, &c);
+        }
+        kfree(a);
+        return;
+    }
     e = &evs[ev_next++ % NEVENTS];
     if (e == sw_rec) sw_rec = NULL;     /* (its slot used again) */
+    if (evk[e - evs].kind) ev_answer(e, 0, 1);  /* (never answered) */
     memset(e, 0, sizeof(*e));
+    evk[e - evs] = a->k;
     e->vm = VMH(a->vm);
     e->hwnd = (u16)s->hwnd;
     e->data = a->data;
@@ -324,8 +441,41 @@ static void post_now(struct vm *sys, void *arg)
     args[4] = a->norec ? 0 : (u16)(u32)e;
     trace("SHELL: event %x (%x) for VM %d to %x:%x\n", a->msg, a->wparam,
           a->vm->id, s->cb_sel, s->cb_off);
-    dpmi_pm_farcall(s->cb_sel, s->cb_off, args, 5, NULL);
+    dpmi_pm_farcall(s->cb_sel, s->cb_off, args, 5, &back);
+    /* (the procedure's answer: PostMessage's. Only these wait for one) */
+    if (a->k.kind && !AX(&back)) ev_answer(e, 0, 1);
     kfree(a);
+}
+
+/** @brief The record at lin (function 0Ch's EDI and others'), if it is one
+ *         of that kind that waits for its answer. */
+static struct shev *ev_rec(u32 lin, int kind)
+{
+    u32 i;
+    if (!evs || lin < (u32)evs || lin >= (u32)(evs + NEVENTS)) return NULL;
+    i = (lin - (u32)evs) / sizeof(*evs);
+    return lin == (u32)&evs[i] && evk[i].kind == kind ? &evs[i] : NULL;
+}
+
+/** @brief A record's answer from WINOA386 (failed: there will be none). */
+static void ev_answer(struct shev *e, u32 answer, int failed)
+{
+    struct evk k = evk[e - evs];
+    struct shvm *s;
+    evk[e - evs].kind = 0;
+    if (k.kind == EK_MESSAGE && k.cb) {
+        struct svcregs c;
+        memset(&c, 0, sizeof(c));
+        c.eax = answer;
+        c.edx = k.ref;
+        c.eflags = failed ? EFL_CF : 0;
+        vmm_call_proc(k.cb, &c);
+    } else if (k.kind == EK_CLIP && (s = sh_of(vm_of(e->vm))) != NULL && s->clip_busy == 1) {
+        s->clip_answer = failed ? 0 : answer;
+        s->clip_busy = 2;
+        if (s->vm->susp_count) s->vm->susp_count--;
+        vm_wake(s->vm);
+    }
 }
 
 static void post(struct vm *v, u32 msg, u32 wparam)
@@ -339,6 +489,7 @@ static void post(struct vm *v, u32 msg, u32 wparam)
     a->vm = v;
     a->gen = v->gen;
     a->norec = 0;
+    a->k.kind = 0;
     vm_event(&sysvm, post_now, a);
 }
 
@@ -373,6 +524,7 @@ void __cdecl shell_paste_done(struct svcregs *r)
         a->vm = p->vm;
         a->gen = p->gen;
         a->norec = 1;
+        a->k.kind = 0;
         vm_event(&sysvm, post_now, a);
     }
     kfree(p->buf);
@@ -410,23 +562,26 @@ static void paste(struct cregs *r)
 }
 
 /* SHELL_Message (SHELL service 4: EBX the VM, EAX the MB_ flags, ECX the
- * text, EDI the caption, ESI a callback with EDX): a DOS VM's message goes
- * to its WINOA386 as w16's event SHELL_EV_MESSAGE (wParam the flags, the
- * event record's data the text's linear address), which shows it in a
- * message box with the VM's title (Windows 3.1: VSBD.386's contention
- * message came so, captioned with the box's title, the box inactive behind
- * it: ARCHITECTURE.md 24.6). UNVERIFIED: the event Windows 3.1's SHELL
- * sends for it (w16's WINOA386 has this one; Microsoft's ignores it), a
- * caption given in EDI (not shown), the System VM's messages (carry: none
- * shown), the callback (called at once with IDOK) */
-#define SHELL_EV_MESSAGE 0x4F0
-#define NMSG 4                          /* texts WINOA386 can read (ring 3) */
+ * text, EDI the caption or 0, ESI a callback with EDX): event 419h to the
+ * VM's WINOA386, which asks for the text (function 0Bh), shows it and
+ * hands the record back with the button in ECX; then the callback gets it
+ * in EAX, or carry if nobody could be asked. (The System VM's:
+ * system_message) */
+#define SHELL_EV_MESSAGE 0x419
+#define NMSG 8                          /* texts WINOA386 can read (ring 3) */
 static char (*msgbuf)[256];
 static u32 msg_next;
+/** @brief A device's text (at most 255 characters) where ring 3 can read it */
+static u32 msg_copy(const char *f)
+{
+    char *t = msgbuf[msg_next++ % NMSG];
+    u32 i;
+    for (i = 0; i < 255 && f[i]; i++) t[i] = f[i];
+    t[i] = 0;
+    return (u32)t;
+}
 static int shell_message(struct svcregs *r)
 {
-    char *t;
-    u32 i;
     struct vm *v = vm_of(r->ebx);
     struct shvm *s = v ? sh_of(v) : NULL;
     struct postarg *a;
@@ -435,26 +590,21 @@ static int shell_message(struct svcregs *r)
         msgbuf = (char (*)[256])(((u32)msgbuf + 4095) & ~4095u);
         make_user((u32)msgbuf, NMSG * 256);
     }
-    if (!s || !s->cb_sel || !msgbuf || !(a = kmalloc(sizeof(*a)))) { r->eflags |= EFL_CF; return 1; }
-    /* the text where the VM's WINOA386 can read it (the device's own
-     * memory is ring 0's) */
-    t = msgbuf[msg_next++ % NMSG];
-    for (i = 0; i < 255 && ((const char *)r->ecx)[i]; i++) t[i] = ((const char *)r->ecx)[i];
-    t[i] = 0;
+    if (!s || !s->cb_sel || !msgbuf || !r->ecx || !(a = kmalloc(sizeof(*a)))) { r->eflags |= EFL_CF; return 1; }
     a->msg = SHELL_EV_MESSAGE;
-    a->wparam = r->eax & 0xFFFF;
-    a->data = (u32)t;
+    a->wparam = 0;
+    a->k.kind = EK_MESSAGE;
+    a->k.cb = r->esi;
+    a->k.ref = r->edx;
+    a->k.flags = r->eax;
+    a->k.text = msg_copy((const char *)r->ecx);
+    a->k.title = r->edi ? msg_copy((const char *)r->edi) : 0;
+    a->data = a->k.text;
     a->vm = v;
     a->gen = v->gen;
+    a->norec = 0;
     vm_event(&sysvm, post_now, a);
     r->eax = (u32)a;
-    if (r->esi) {
-        struct svcregs c;
-        memset(&c, 0, sizeof(c));
-        c.eax = 1;
-        c.edx = r->edx;
-        vmm_call_proc(r->esi, &c);
-    }
     return 1;
 }
 
@@ -551,6 +701,7 @@ static int contention(struct svcregs *r)
         a->vm = v;
         a->gen = v->gen;
         a->norec = 0;
+        a->k.kind = 0;
         vm_event(&sysvm, post_now, a);
         /* this VM waits, the others run (as Suspend_VM, without the
          * devices' messages: its programs are to notice nothing) */
@@ -570,6 +721,40 @@ static int contention(struct svcregs *r)
         t = add(t, "' to take control of the device?");
         r->ebx = text_screen("Device Conflict", text, 1) ? contender : VMH(o);
     }
+    return 1;
+}
+
+/** @brief INT 2Fh 17xxh from a DOS box, Windows' clipboard for DOS
+ *         programs: AL 0 the version, 1 open, 2 empty, 3 set data (DX the
+ *         format, ES:BX, SI:CX bytes), 4 a format's size (DX:AX), 5 get data,
+ *         8 close, 9 compact (SI:CX), 0Ah a display's GetDeviceCaps index DX.
+ *         The box's WINOA386 does it (event 417h, function 0Eh) while the box
+ *         waits, as for a device two VMs want.
+ *  @return 1 answered in *r; 0: not ours (no WINOA386 to ask) */
+int shell_clipboard(struct cregs *r)
+{
+    struct vm *v = cur_vm;
+    struct shvm *s = v == &sysvm ? NULL : sh_of(v);
+    struct postarg *a;
+    u32 fn = r->eax & 0xFF;
+    if (!s || !s->hwnd || !s->cb_sel || !evs || fn > 10 || s->clip_busy || v->ended
+        || v->ndos || v->indos || v->in13 || v->crit || !(a = kmalloc(sizeof(*a)))) return 0;
+    s->clip = *r;
+    s->clip_answer = 0;
+    s->clip_busy = 1;
+    memset(a, 0, sizeof(*a));
+    a->msg = 0x417;
+    a->wparam = r->eax & 0xFFFF;        /* (3.1's: the whole AX) */
+    a->data = a->wparam << 16;
+    a->vm = v;
+    a->gen = v->gen;
+    a->k.kind = EK_CLIP;
+    vm_event(&sysvm, post_now, a);
+    v->susp_count++;
+    while (s->clip_busy == 1) let_others();
+    s->clip_busy = 0;
+    SETW(r->eax, s->clip_answer);
+    SETW(r->edx, s->clip_answer >> 16); /* (3.1: always, 0 for the others) */
     return 1;
 }
 
@@ -633,6 +818,14 @@ static int system_message(struct svcregs *r, int modal)
     return 1;
 }
 
+/** @brief VM s's flags as function 3's block and function 6 have them, now */
+static u32 block_flags(struct shvm *s)
+{
+    return (s->fl & ~(BF_EXCLUSIVE | BF_BACKGROUND | BF_WINDOWED | BF_SUSPENDED))
+           | (s->pif_excl ? BF_EXCLUSIVE : 0) | (s->vm->background ? BF_BACKGROUND : 0)
+           | (s->flags & SHELL_WINDOWED ? BF_WINDOWED : 0) | (s->held ? BF_SUSPENDED : 0);
+}
+
 /* the SHELL device's services (device 0017h) for other VxDs */
 int shell_service(u32 svc, struct svcregs *r)
 {
@@ -653,14 +846,14 @@ int shell_service(u32 svc, struct svcregs *r)
         return contention(r);
     case 0x0005: {                      /* SHELL_GetVMInfo: EBX the VM, EAX its flags */
         /* the DDK: the PIF's settings as SGVMI_ flags (names only; the
-         * values not given). SGVMI_Windowed is 04h (Windows 3.1:
+         * values not given), which are function 3's block's. SGVMI_Windowed is 04h (Windows 3.1:
          * 40021004h for a windowed box, 40021000h for the same PIF full
          * screen; VMTASK.386, tests/vmtaskrun.sh, ARCHITECTURE.md 15.12);
          * here the VM's window state now. UNVERIFIED and left 0: the
          * other flags (reserved keys, polling, locks, close on exit),
          * and whether 3.1's bit follows Alt+Enter */
         struct shvm *s = sh_of(vm_of(r->ebx));
-        r->eax = s && (s->flags & SHELL_WINDOWED) ? 0x04 : 0;
+        r->eax = s ? block_flags(s) : 0;
         return 1;
     }
     }
@@ -697,7 +890,7 @@ static void set_focus(struct vm *v, u32 edi)
     int windowed = s && (s->flags & SHELL_WINDOWED);
     focus3(v, edi, v == &sysvm || !windowed);
     vm_set_focus(v);
-    if (v != &sysvm) resume_vm(v);
+    if (v != &sysvm) { if (!s || !s->held) resume_vm(v); }
     else if (old != &sysvm && (s = sh_of(old)) != NULL && !(s->flags & SHELL_WINDOWED))
         suspend_vm(old);                /* a full-screen VM in the background: stopped
                                          * (also with its PIF's Background: its video
@@ -777,6 +970,9 @@ static void create(struct cregs *r)
     s->idle_detect = (b[1] & 0x10) != 0;
     s->pif_excl = (b[0] & 1) != 0;
     v->background = (b[0] & 2) != 0;
+    s->fl = *(u32 *)b;
+    s->held = s->clip_busy = 0;
+    s->hotkey = 0;
     sh_mode(s);
     vm_set_program(v, prog, tail, dir);
     vm_set_memory(v, *(u16 *)(b + 0x1A));
@@ -794,6 +990,21 @@ static void create(struct cregs *r)
         r->eax = 0;
         r->eflags |= EFL_CF;
         return;
+    }
+    /* the shortcut keys the PIF reserves for the program are no hot keys in
+     * this VM; its own shortcut key, active in the other boxes (+4Eh; in
+     * its own it does nothing: shell_hot_key) */
+    {
+        struct svcregs k;
+        u32 i;
+        u16 *hb = (u16 *)cl_ptr(r->es, r->edi + 0x4E, 16, 0);
+        for (i = 0; i < NHKS; i++) if (hk_handle[i] && (s->fl & hk_reserve[i])) {
+            memset(&k, 0, sizeof(k));
+            k.eax = hk_handle[i];
+            k.ebx = VMH(v);
+            vxd_service_call(0x000D, 0x04, &k); /* VKD_Local_Disable_Hot_Key */
+        }
+        if (hb && (s->fl & BF_HOTKEY)) s->hotkey = define_shortcut(hb, HK_VM + v->id, NULL);
     }
     r->eax = VMH(v);
 }
@@ -878,7 +1089,7 @@ static void destroy(struct vm *v)
     vxd_send(DESTROY_VM, v, 0, 0x0F20, 0);
     vdd_vm_destroy(v);
     for (pp = &shvms; (s = *pp) != NULL; pp = &s->next)
-        if (s->vm == v) { *pp = s->next; kfree(s); break; }
+        if (s->vm == v) { *pp = s->next; remove_shortcut(&s->hotkey); kfree(s); break; }
     vm_destroy(v);
 }
 
@@ -1003,6 +1214,22 @@ void shell_api(struct cregs *r)
         SETW(r->eax, 0x030A);
         r->ebx = VMH(&sysvm);
         return;
+    case 0x01:                          /* the System VM's priorities (Control Panel) */
+        SETW(r->eax, info->win_exclusive ? 1 : 0);
+        SETW(r->ecx, sysvm.prio_fg);
+        SETW(r->ebx, sysvm.prio_bg);
+        SETW(r->esi, info->min_slice ? info->min_slice : 20);
+        return;
+    case 0x02:
+        if (!CX(r) || CX(r) > 10000 || !BX(r) || BX(r) > 10000 || !SI(r) || SI(r) > 10000) {
+            r->eflags |= EFL_CF;
+            return;
+        }
+        info->win_exclusive = AX(r) & 1;
+        sysvm.prio_fg = CX(r);
+        sysvm.prio_bg = BX(r);
+        info->min_slice = SI(r);
+        return;
     case 0x09:                          /* the event procedure; the flat selector */
         {
             u8 *b = cl_ptr(r->es, r->edi, 48, 0);
@@ -1044,80 +1271,67 @@ void shell_api(struct cregs *r)
         set_focus(v, r->edi);
         r->eax = 0;
         return;
-    case 0x06:                          /* the VM's flags */
-        /* WINOA386 calls it twice at each change, the second time with
-         * CX FFFFh. Observed (VXS.386 under Windows 3.1 and w16's trace,
-         * Microsoft's WINOA386): to a window (AX 1, CX 07B7h), (AX 1, CX
-         * FFFFh); back to full screen with DOSPRMPT.PIF (AX 0, CX 1), (AX
-         * 10h, CX FFFFh), and for COMMAND.COM without a PIF (AX 0, CX 0),
-         * (AX 1, CX FFFFh), which Windows 3.1's SHELL also took for full
-         * screen. So the first call's AX is the flags (bit 0 windowed);
-         * the CX FFFFh call is something else, kept aside (UNVERIFIED:
-         * what CX and that second word mean; ECX's high word is left
-         * over). w16 read (AX & CX) as the bits to set: COMMAND.COM's
-         * window never went back to full screen (it became an icon) */
-        if ((s = sh_of(vm_of(r->ebx))) != NULL) {
-            u32 old = s->flags;
-            if (CX(r) == 0xFFFF) {
-                s->flags2 = AX(r);
-                return;
-            }
-            /* Settings' OK (Windows 3.1's WINOA386 under w16's SHELL,
-             * tests/woaobs.sh -s, one change at a time): (AX 110h, CX its
-             * DS) every time; (AX 1, CX its DS) with Background on; the
-             * priorities changed: (AX the background one, CX the
-             * foreground one, here 32h, C8h), then function 7 with the
-             * status. None of these is the display: AX 0 and 1 are (to
-             * full screen and to a window); a background priority of 1 is
-             * taken for the window's (UNVERIFIED what 3.1's SHELL makes
-             * of each) */
-            if (AX(r) > 1) {
-                struct vm *pv = s->vm;
-                if (AX(r) != 0x110 && AX(r) <= 10000 && CX(r) >= 1 && CX(r) <= 10000) {
-                    pv->prio_bg = AX(r);
-                    pv->prio_fg = CX(r);
-                }
-                return;
-            }
-            s->flags = AX(r);
-            if ((old ^ s->flags) & SHELL_WINDOWED)
-                vdd_window(s->vm, (s->flags & SHELL_WINDOWED) != 0);
-            sh_mode(s);
-        }
+    case 0x06: {                        /* the VM's state into the block ES:EDI */
+        /* (its registers otherwise are what WINOA386 happened to have in
+         * them: w16 took AX and CX for arguments before) */
+        u8 *b = cl_ptr(r->es, r->edi, 0x22, 1);
+        if ((s = sh_of(vm_of(r->ebx))) == NULL || !b) { r->eflags |= EFL_CF; return; }
+        *(u32 *)b = (*(u32 *)b & ~(BF_EXCLUSIVE | BF_BACKGROUND | BF_WINDOWED | BF_CLOSE))
+                    | (block_flags(s) & (BF_EXCLUSIVE | BF_BACKGROUND | BF_WINDOWED | BF_CLOSE));
+        *(u16 *)(b + 0x1E) = (u16)s->vm->prio_fg;
+        *(u16 *)(b + 0x20) = (u16)s->vm->prio_bg;
         return;
-    case 0x07:                          /* the block's status word */
-        /* its bits as the block's +00h byte: 01h Exclusive, 02h
-         * Background, 04h windowed (3.1's WINOA386: 7 at a window, 5
-         * and 7 after Settings turned Exclusive and Background on, 3
-         * full screen with both); 10h while Edit > Mark holds the
-         * window (14h) */
-        if ((s = sh_of(vm_of(r->ebx))) != NULL) {
-            if (lin_user_ok(s->block, 2, 1))
-                *(u16 *)s->block = (u16)((*(u16 *)s->block & ~0x001Fu) | (AX(r) & 0x001F));
-            s->pif_excl = (AX(r) & 1) != 0;
-            s->vm->background = (AX(r) & 2) != 0;
-            sh_mode(s);
+    }
+    case 0x07: {                        /* the VM's state from the block ES:EDI */
+        u8 *b = cl_ptr(r->es, r->edi, 0x22, 0);
+        u32 f, held;
+        if ((s = sh_of(vm_of(r->ebx))) == NULL || !b) { r->eflags |= EFL_CF; return; }
+        f = *(u32 *)b;
+        held = f & BF_SUSPENDED;
+        s->pif_excl = (f & BF_EXCLUSIVE) != 0;
+        s->vm->background = (f & BF_BACKGROUND) != 0;
+        s->fl = f;
+        if (((s->flags & SHELL_WINDOWED) != 0) != ((f & BF_WINDOWED) != 0)) {
+            s->flags ^= SHELL_WINDOWED;
+            vdd_window(s->vm, (s->flags & SHELL_WINDOWED) != 0);
         }
+        if (*(u16 *)(b + 0x1E) <= 10000 && *(u16 *)(b + 0x20) <= 10000) {
+            s->vm->prio_fg = *(u16 *)(b + 0x1E);
+            s->vm->prio_bg = *(u16 *)(b + 0x20);
+        }
+        sh_mode(s);
+        /* 10h while Edit > Mark or Scroll holds the program */
+        if (held && !s->held) { s->held = 1; suspend_vm(s->vm); }
+        else if (!held && s->held) { s->held = 0; resume_vm(s->vm); }
         return;
-    case 0x12:                          /* end the VM's program */
-        /* Close on a box whose PIF allows Close When Active, after its
-         * "Application still active" box (3.1's WINOA386 under w16's
-         * SHELL: AX 10h, then functions 5 and 4, no event 418h waited
-         * for): the VM stops here; WINOA386 destroys it (UNVERIFIED
-         * what Windows 3.1's SHELL does and returns) */
-        if ((v = vm_of(r->ebx)) != NULL && v != &sysvm && (s = sh_of(v)) != NULL && (AX(r) & 0x10)) {
-            s->ended_posted = 1;
-            if (!v->ended) {
-                v->ended = 1;
-                if (vm_focus == v) {
-                    focus3(&sysvm, 0, 1);
-                    vm_set_focus(&sysvm);
-                }
-                suspend_vm(v);
-                vxd_send(VM_NOT_EXECUTEABLE, v, 2, 0, 0);
-            }
-        }
-        r->eax = 0;
+    }
+    case 0x0B: {                        /* event 419h: the message */
+        struct shev *e = ev_rec(r->edi, EK_MESSAGE);
+        if (!e) { r->eflags |= EFL_CF; return; }
+        r->edx = evk[e - evs].text;
+        r->ecx = evk[e - evs].title;
+        r->eax = evk[e - evs].flags;
+        return;
+    }
+    case 0x0E: {                        /* event 417h: the box's INT 2Fh 17xxh (CL) */
+        struct shev *e = ev_rec(r->edi, EK_CLIP);
+        u32 hl;
+        if (!e || (s = sh_of(vm_of(e->vm))) == NULL) { r->eflags |= EFL_CF; return; }
+        hl = s->vm->cb->high_linear + (((u32)(u16)s->clip.es) << 4) + BX(&s->clip);
+        r->edx = DX(&s->clip);
+        r->ecx = (u32)SI(&s->clip) << 16 | CX(&s->clip);
+        if ((r->eax & 0xFF) == 5 || (s->clip.eax & 0xFF) == 5) {
+            r->esi = (u32)(u16)s->clip.es << 16 | BX(&s->clip);
+            r->edi = hl;
+        } else r->esi = hl;
+        return;
+    }
+    case 0x12:                          /* may the VM be destroyed? */
+        if ((v = vm_of(r->ebx)) == NULL || v == &sysvm || vxd_send(QUERY_DESTROY, v, 0, 0, 0))
+            r->eflags |= EFL_CF;
+        return;
+    case 0x13:                          /* the devices' focus to the caller's VM */
+        focus3(cur_vm, 0, 1);
         return;
     case 0x15: {                        /* WINOA386's window, for the VM just created */
         /* which VM: EBX the VM's handle (w16's WINOA386), else the one
@@ -1127,7 +1341,31 @@ void shell_api(struct cregs *r)
          * one: three boxes started together (MEMLOAD C) had their windows
          * given to the wrong VMs, and a box whose program ended destroyed
          * another box's VM while it ran */
+        /* AX says what: 0 Windows programs' shortcut keys all taken back, 2
+         * one more (ES:EDI, as a PIF has it), 1 VM EBX's own. WINOA386's
+         * first call after function 3 is also where the box's window is
+         * known to be ready */
         struct shvm *t, *old = NULL;
+        if (AX(r) == 0) {
+            u32 i;
+            for (i = 0; i < NGLOBAL; i++) remove_shortcut(&hk_global[i].handle);
+        } else if (AX(r) == 2 || AX(r) == 1) {
+            u16 *hb = (u16 *)cl_ptr(r->es, r->edi, 16, 0);
+            u32 i;
+            if (!hb) { r->eflags |= EFL_CF; return; }
+            if (AX(r) == 1) {
+                if ((s = sh_of(vm_of(r->ebx))) == NULL) { r->eflags |= EFL_CF; return; }
+                remove_shortcut(&s->hotkey);
+                s->hotkey = define_shortcut(hb, HK_VM + s->vm->id, NULL);
+                if (!s->hotkey) r->eflags |= EFL_CF;
+                return;
+            }
+            for (i = 0; i < NGLOBAL && hk_global[i].handle; i++)
+                ;
+            if (i == NGLOBAL || !(hk_global[i].handle = define_shortcut(hb, HK_GLOBAL + i, &hk_global[i].mods)))
+                r->eflags |= EFL_CF;
+            return;
+        }
         v = vm_of(r->ebx);
         for (s = shvms; s && (s->hwnd || !v || s->vm != v); s = s->next)
             ;
@@ -1163,6 +1401,15 @@ void shell_api(struct cregs *r)
         return;
     }
     case 0x0C:                          /* an event record back */
+        {
+            struct shev *e = ev_rec(r->edi, EK_MESSAGE);
+            if (!e) e = ev_rec(r->edi, EK_CLIP);
+            if (e) {
+                trace("SHELL: c eax %x ebx %x ecx %x esi %x edi %x\n", r->eax, r->ebx, r->ecx, r->esi, r->edi);
+                ev_answer(e, r->ecx, 0);
+                return;
+            }
+        }
         if (conf_busy && r->edi >= (u32)evs && r->edi < (u32)(evs + NEVENTS)
             && ((struct shev *)r->edi)->msg == SHELL_EV_CONFLICT) {
             conflict_answer(r->ecx);

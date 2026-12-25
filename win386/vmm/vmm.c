@@ -943,6 +943,7 @@ u32 xbuf_size(void)
 /* ---- INT 2Fh in V86 mode: the Windows functions (DDK INT 2Fh 16xxh) ---- */
 static int int2f_v86(struct cregs *r)
 {
+    if ((AX(r) >> 8) == 0x17 && cur_vm != &sysvm) return shell_clipboard(r);    /* the clipboard */
     switch (AX(r)) {
     case 0x1600:                        /* Enhanced mode installed: 3.10 */
         SETW(r->eax, 0x0A03);

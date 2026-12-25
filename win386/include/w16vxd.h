@@ -31,6 +31,7 @@ typedef unsigned int   vu32;
 #define VM_RESUME           0x0E
 #define SET_DEVICE_FOCUS    0x0F
 #define BEGIN_MESSAGE_MODE  0x10
+#define QUERY_DESTROY       0x13
 #define END_MESSAGE_MODE    0x11
 #define BEGIN_PM_APP        0x15
 #define END_PM_APP          0x16

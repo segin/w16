@@ -76,7 +76,7 @@ struct hotkey {
     vu32 proc, ref;
     vu32 off[8];            /* a bit per VM ID: disabled there (Local_Disable) */
 };
-#define NHOT 32
+#define NHOT 128                        /* (SHELL's: its own, 32 programs', each box's) */
 static struct hotkey hot[NHOT];
 
 static struct vid vkd_vid;

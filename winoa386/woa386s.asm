@@ -65,7 +65,7 @@ _vxd_call:
         mov bp, sp
         call far [ss:bp + 2]
         pop bp
-        add sp, 4
+        lea sp, [esp + 4]               ; (the flags stay: SHELL's carry)
         pushf
         push ds
         push esi
@@ -109,6 +109,7 @@ woa_event:
         push word [bp + 8]              ; lParam, high
         push word [bp + 6]              ; low
         call far POSTMESSAGE
+        mov [bp - 8], ax                ; (EAX of PUSHAD: SHELL gets the answer)
         popad
         pop es
         pop ds

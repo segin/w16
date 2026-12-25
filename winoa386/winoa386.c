@@ -24,11 +24,13 @@
  *       (woa386s.asm), which SHELL calls far with (hwnd, message, wParam,
  *       lParam = an event record's linear address)
  *   3   create the VM: ES:DI the block below; EAX back the VM's handle
- *   15h our window (ESI) for the VM just created
+ *   15h shortcut keys: AX 0 Windows programs' all taken back (and, for w16's
+ *       SHELL, our window, ESI, ready for the VM just created), 2 one more, 1
+ *       VM EBX's own; 12h may the VM be destroyed? 0Bh, 0Dh, 0Eh, 11h what an
+ *       event is about
  *   5   the focus to VM EBX (a full-screen VM gets the display, a windowed
  *       one the keyboard)
- *   6   flags, twice: (AX the flags, bit 0 windowed), then (AX, CX FFFFh)
- *   7   a status word (4 windowed, 0 full screen)
+ *   6   the VM's state (flags, priorities) into the block ES:DI; 7 from it
  *   0Ch an event record handed back (EDI); 10h, 14h after a switching key;
  *   16h, 4 (destroy), 0Ah when the program has ended.
  * Events (window messages): 414h a hot key in a full-screen VM (wParam 1:
@@ -55,6 +57,8 @@ static WORD get_ds(void);
 /* its directory there, without the first backslash */
 static void get_dir(char FAR *to);
 #pragma aux get_dir = "push ds" "mov ds, dx" "xor dl, dl" "mov ah, 47h" "int 21h" "pop ds" parm [dx si] modify [ax dx];
+static WORD dev_info(HFILE f);  /* INT 21h 4400h */
+#pragma aux dev_info = "mov ax, 4400h" "int 21h" "jnc ok" "xor dx, dx" "ok:" parm [bx] value [dx] modify [ax];
 static WORD get_drive(void);    /* DOS's current drive, 0 = A: */
 #pragma aux get_drive = "mov ah, 19h" "int 21h" "xor ah, ah" value [ax];
 
@@ -88,7 +92,17 @@ extern DWORD __far __pascal AdjustInitEndPt(LPEPS, int, int);      /* 17: (Y, X)
 #define WM_SHELL_CONFLICT 0x41D         /* our VM wants a device another VM has */
 #define WM_SHELL_SWITCH 0x41E
 #define WM_SHELL_PASTED 0x41C          /* a paste (SHELL 0Fh) is done */
-#define WM_SHELL_MESSAGE 0x4F0          /* w16's: SHELL_Message for this VM (win386/vmm/shell.c) */
+#define WM_SHELL_FOCUS  0x415           /* wParam 0 our VM gets the focus, 1 Windows */
+#define WM_SHELL_FULL   0x416           /* the VM was made full screen */
+#define WM_SHELL_CLIP   0x417           /* the VM's INT 2Fh 17xxh (wParam: AX) */
+#define WM_SHELL_MESSAGE 0x419          /* a device's message for this VM (SHELL_Message) */
+#define WM_SHELL_CAST   0x41F           /* a device's message to every window */
+#define WM_SHELL_LEAVE  0x421           /* out of the full-screen VM to Windows */
+#define WM_HOTKEYS      0x40B           /* Windows programs' shortcut keys to SHELL again */
+#ifndef WM_SETHOTKEY
+#define WM_SETHOTKEY    0x0032
+#define WM_GETHOTKEY    0x0033
+#endif
 #define WM_START        (WM_USER + 0x80)
 #define WM_WHOSE_VM     (WM_USER + 0xA0)        /* is lParam your VM? (between w16's WINOA386s) */
 
@@ -124,6 +138,7 @@ static BOOL in_syscmd;                  /* Move or Size tracking */
 #define EPS_WINDOWED 0x00010000L
 static BOOL allowclose;                 /* the PIF's Allow Close When Active */
 static WORD prio_fg, prio_bg;           /* the box's priorities */
+static int mouse_mode;                  /* [NonWindowsApp] MouseInDosBox: 0 the mouse marks, else the program's */
 static int emode;                       /* Edit's modes: */
 static BOOL mk_select, mk_drag;         /* Mark: with the mouse ("Select"); its button down */
 #define EM_NONE   0
@@ -132,6 +147,10 @@ static BOOL mk_select, mk_drag;         /* Mark: with the mouse ("Select"); its 
 static void apply_dosapp(void);
 static void write_dosapp(void);
 static BOOL dosapp_done, was_windowed;  /* DOSAPP.INI's settings applied; the box has had its window */
+static void to_front(void);
+static BOOL may_destroy(void);
+static void end_mode(void);
+static HWND next_window(HWND w);
 static HGLOBAL paste_mem;               /* the entries SHELL 0Fh was given, while it pastes */
 static void pasted(void);
 
@@ -151,7 +170,10 @@ static struct {                         /* SHELL function 3's block (make_block)
     WORD hwnd;                          /* +2A */
     WORD hinst;                         /* +2C */
     char title[32];                     /* +2E */
+    BYTE hotkey[16];                    /* +4E the 386 data's +18h: the shortcut key */
 } cblk;
+#define CB_FG (*(WORD *)(cblk.mem + D386_FG))   /* +1E */
+#define CB_BG (*(WORD *)(cblk.mem + D386_BG))   /* +20 */
 #pragma pack()
 
 /* ---- strings ---- */
@@ -187,6 +209,25 @@ static void focus(DWORD v, DWORD edi)
     shell_call(5, 0, v, 0, (DWORD)(WORD)hwnd, edi);
 }
 
+/* the VM's state from the block, and into it (functions 7 and 6) */
+static void set_state(void)
+{
+    shell_call(7, 0, vm, 0, (DWORD)(WORD)hwnd, (DWORD)(WORD)&cblk);
+}
+static void get_state(void)
+{
+    shell_call(6, 0, vm, 0, (DWORD)(WORD)hwnd, (DWORD)(WORD)&cblk);
+    prio_fg = CB_FG;
+    prio_bg = CB_BG;
+}
+
+/* an event's record back with an answer (ECX, and EAX: 3.1's WINOA386 has it
+   in both, and 3.1's SHELL gives a DOS program EAX's) */
+static void answer(LPARAM rec, DWORD v)
+{
+    shell_call(0x0C, v, 0, v, 0, rec);
+}
+
 static void handback(LPARAM rec)
 {
     if (!rec)                           /* (Settings: no event to hand back) */
@@ -197,6 +238,8 @@ static void handback(LPARAM rec)
 /* bytes at a linear address (str: a string, up to n - 1 bytes and a
  * NUL), through a selector of KERNEL's for the while */
 UINT FAR PASCAL AllocSelector(UINT);
+DWORD FAR PASCAL DoEnvironmentSubst(LPSTR, WORD);       /* SHELL.37: %NAME% in place */
+BOOL FAR PASCAL RegisterShellHook(HWND, WORD);          /* SHELL.102 */
 UINT FAR PASCAL FreeSelector(UINT);
 UINT FAR PASCAL SetSelectorBase(UINT, DWORD);
 UINT FAR PASCAL SetSelectorLimit(UINT, DWORD);
@@ -219,21 +262,237 @@ static void read_linear(DWORD lin, char *buf, int n, BOOL str)
     FreeSelector(sel);
 }
 
-/* SHELL_Message for our VM (a device's: VSBD.386's contention message):
- * the event record's data is the text's linear address; shown in a
- * message box with the window's title, on Windows' screen (Windows 3.1:
- * the box inactive behind it), the box in front again after it if it was */
-static void shell_message(UINT flags, LPARAM rec)
+/* a device's message for our VM (event 419h: VSBD.386's contention
+ * message): function 0Bh gives the text and the caption (EDX, ECX, linear
+ * addresses; no caption: ours) and the box's kind (EAX); shown on Windows'
+ * screen (Windows 3.1: the box inactive behind it), the box in front again
+ * after it if it was; the button goes back with the record */
+static void shell_message(LPARAM rec)
 {
-    static char text[256];
-    DWORD lin;
+    static char text[256], cap[80];
     BOOL front = running && !ended && !windowed && focused == vm;
-    read_linear((DWORD)rec + 0x10, (char *)&lin, sizeof lin, FALSE);
+    VREGS *v = shell_call(0x0B, 0, 0, 0, 0, rec);
+    DWORD lin = v->edx, lcap = v->ecx;
+    UINT flags = LOWORD(v->eax);
+    if (v->flags & 1)
+        return;
     read_linear(lin, text, sizeof text, TRUE);
+    lstrcpy(cap, title[0] ? title : "WINOLDAP");
+    if (lcap)
+        read_linear(lcap, cap, sizeof cap, TRUE);
     if (front) focus(sysvm, rec);
-    handback(rec);
-    MessageBox(hwnd, text, title[0] ? title : "WINOLDAP", flags | MB_TASKMODAL);
+    answer(rec, MessageBox(hwnd, text, cap, flags | ((flags & 0x3000) ? 0 : MB_TASKMODAL)));
     if (front && running && !ended) focus(vm, (DWORD)(WORD)&cblk);
+}
+
+/* ---- Windows' clipboard for DOS programs (INT 2Fh 17xxh, event 417h: the
+ * box waits meanwhile). Function 0Eh gives the call's registers: EDX the
+ * format, ECX a size, ESI or EDI the box's buffer as a linear address. The
+ * answer, DX:AX for the box, goes back with the record. A bitmap and a
+ * metafile picture are passed as the SDK's structure with the data behind
+ * it (the Windows 3.1 SDK's description of this interface) ---- */
+static BOOL clip_open;                  /* the DOS program has it open */
+
+/* off bytes into a block of any size */
+static BYTE FAR *at(BYTE FAR *base, DWORD off)
+{
+    off += LOWORD((DWORD)base);
+    return (BYTE FAR *)MAKELP(HIWORD((DWORD)base) + HIWORD(off) * 8, LOWORD(off));
+}
+
+/* copies n bytes between a linear address and memory of ours */
+static BOOL linear_copy(DWORD lin, BYTE FAR *m, DWORD n, BOOL in)
+{
+    UINT sel = AllocSelector(get_ds());
+    BYTE FAR *p;
+    if (!sel) return FALSE;
+    SetSelectorLimit(sel, 0xFFFF);
+    p = (BYTE FAR *)MAKELP(sel, 0);
+    while (n) {
+        UINT k = n > 0x4000 ? 0x4000 : (UINT)n;
+        SetSelectorBase(sel, lin);
+        if (in) hmemcpy(m, p, k); else hmemcpy(p, m, k);
+        m = at(m, k);
+        lin += k;
+        n -= k;
+    }
+    FreeSelector(sel);
+    return TRUE;
+}
+
+static DWORD clip_set(UINT fmt, DWORD size, DWORD lin)
+{
+    HGLOBAL g, bits;
+    BYTE FAR *m;
+    HANDLE h = 0;
+    if (!size || size > 0x100000L || !(g = GlobalAlloc(GMEM_MOVEABLE | GMEM_DDESHARE, size)))
+        return 0;
+    m = (BYTE FAR *)GlobalLock(g);
+    if (!linear_copy(lin, m, size, TRUE)) {
+        GlobalUnlock(g);
+        GlobalFree(g);
+        return 0;
+    }
+    if (fmt == CF_BITMAP && size > sizeof(BITMAP)) {
+        BITMAP FAR *b = (BITMAP FAR *)m;
+        if ((DWORD)b->bmWidthBytes * b->bmHeight * b->bmPlanes <= size - sizeof(BITMAP)) {
+            b->bmBits = (void FAR *)(m + sizeof(BITMAP));
+            h = CreateBitmapIndirect(b);
+        }
+    } else if (fmt == CF_METAFILEPICT && size > sizeof(METAFILEPICT)) {
+        METAFILEPICT FAR *mp = (METAFILEPICT FAR *)m, FAR *np;
+        DWORD k = size - sizeof(METAFILEPICT);
+        h = GlobalAlloc(GMEM_MOVEABLE | GMEM_DDESHARE, (DWORD)sizeof(METAFILEPICT));
+        bits = GlobalAlloc(GMEM_MOVEABLE | GMEM_DDESHARE, k);
+        if (h && bits) {
+            hmemcpy(GlobalLock(bits), m + sizeof(METAFILEPICT), k);
+            GlobalUnlock(bits);
+            np = (METAFILEPICT FAR *)GlobalLock(h);
+            *np = *mp;
+            np->hMF = SetMetaFileBits(bits);
+            GlobalUnlock(h);
+        } else {
+            if (h) GlobalFree(h);
+            if (bits) GlobalFree(bits);
+            h = 0;
+        }
+    } else if (fmt != CF_BITMAP && fmt != CF_METAFILEPICT) {
+        GlobalUnlock(g);
+        if (SetClipboardData(fmt, g))
+            return 1;
+        GlobalFree(g);
+        return 0;
+    }
+    GlobalUnlock(g);
+    GlobalFree(g);
+    return h && SetClipboardData(fmt, h) ? 1 : 0;
+}
+
+/* format fmt's size, and with lin its data there */
+static DWORD clip_get(UINT fmt, DWORD lin)
+{
+    HANDLE h = GetClipboardData(fmt);
+    BYTE FAR *m;
+    DWORD n = 0;
+    if (!h)
+        return 0;
+    if (fmt == CF_BITMAP) {
+        BITMAP b;
+        HGLOBAL g;
+        if (!GetObject(h, sizeof b, (LPSTR)&b))
+            return 0;
+        n = (DWORD)b.bmWidthBytes * b.bmHeight * b.bmPlanes;
+        if (!lin)
+            return n + sizeof b;
+        if (!(g = GlobalAlloc(GMEM_MOVEABLE, n + sizeof b)))
+            return 0;
+        m = (BYTE FAR *)GlobalLock(g);
+        GetBitmapBits(h, n, m + sizeof b);
+        b.bmBits = NULL;
+        *(BITMAP FAR *)m = b;
+        n += sizeof b;
+        if (!linear_copy(lin, m, n, FALSE)) n = 0;
+        GlobalUnlock(g);
+        GlobalFree(g);
+        return n;
+    }
+    if (fmt == CF_METAFILEPICT) {
+        METAFILEPICT FAR *mp = (METAFILEPICT FAR *)GlobalLock(h);
+        HMETAFILE copy;
+        HGLOBAL bits;
+        if (!mp)
+            return 0;
+        copy = CopyMetaFile(mp->hMF, NULL);
+        bits = copy ? GetMetaFileBits(copy) : 0;
+        if (bits) {
+            n = GlobalSize(bits) + sizeof(METAFILEPICT);
+            if (lin) {
+                linear_copy(lin, (BYTE FAR *)mp, sizeof(METAFILEPICT), FALSE);
+                linear_copy(lin + sizeof(METAFILEPICT), (BYTE FAR *)GlobalLock(bits), GlobalSize(bits), FALSE);
+                GlobalUnlock(bits);
+            }
+            GlobalFree(bits);
+        }
+        GlobalUnlock(h);
+        return n;
+    }
+    n = GlobalSize(h);
+    if (lin && n) {
+        m = (BYTE FAR *)GlobalLock(h);
+        if (!m || !linear_copy(lin, m, n, FALSE)) n = 0;
+        if (m) GlobalUnlock(h);
+    }
+    return n;
+}
+
+static void dos_clipboard(UINT fn, LPARAM rec)
+{
+    VREGS *v = shell_call(0x0E, fn, 0, fn, 0, rec);
+    UINT fmt = LOWORD(v->edx);
+    DWORD size = v->ecx, lin = fn == 5 ? v->edi : v->esi, a = 0;
+    HDC dc;
+    if (v->flags & 1)
+        return;
+    switch (fn) {
+    case 0: a = 0x0002; break;          /* the interface's version */
+    case 1: a = clip_open || OpenClipboard(hwnd) != 0; if (a) clip_open = TRUE; break;
+    case 2: a = clip_open && EmptyClipboard() != 0; break;
+    case 3: a = clip_open ? clip_set(fmt, size, lin) : 0; break;
+    case 4: a = clip_open ? clip_get(fmt, 0) : 0; break;
+    case 5: a = clip_open ? clip_get(fmt, lin) != 0 : 0; break;
+    case 8: a = clip_open && CloseClipboard() != 0; clip_open = FALSE; break;
+    case 9: a = GlobalCompact(size); break;
+    case 10:
+        dc = GetDC(NULL);
+        a = (WORD)GetDeviceCaps(dc, fmt);
+        ReleaseDC(NULL, dc);
+        break;
+    }
+    answer(rec, a);
+}
+
+/* the DOS program ended with the clipboard open: others need it */
+static void clip_end(void)
+{
+    if (clip_open)
+        CloseClipboard();
+    clip_open = FALSE;
+}
+
+/* ---- the shortcut keys of Windows' programs (WM_SETHOTKEY's), which
+ * SHELL watches for while a DOS box has the keyboard: all taken back
+ * (function 15h, AX 0), then each window's (AX 2: the scan code, the shift
+ * keys as a PIF has them). Again when windows come and go ---- */
+static void hotkey_block(WORD hk, WORD *b)
+{
+    WORD m = HIBYTE(hk);                /* HOTKEYF_: 1 Shift, 2 Ctrl, 4 Alt */
+    int i;
+    for (i = 0; i < 8; i++)
+        b[i] = 0;
+    b[0] = MapVirtualKey(LOBYTE(hk), 0);
+    b[1] = (m & 1 ? 3 : 0) | (m & 2 ? 4 : 0) | (m & 4 ? 8 : 0);
+    b[2] = 0x0F;
+}
+
+static UINT wm_created, wm_destroyed;   /* RegisterShellHook's messages */
+static BOOL hotkeys_due;
+static void windows_hotkeys(void)
+{
+    static WORD b[8];
+    HWND w;
+    char cls[8];
+    shell_call(0x15, 0, vm, 0, (DWORD)(WORD)hwnd, 0);
+    for (w = GetWindow(GetDesktopWindow(), GW_CHILD); w; w = GetWindow(w, GW_HWNDNEXT)) {
+        WORD hk;
+        if (GetWindow(w, GW_OWNER) || (GetClassName(w, cls, sizeof cls) && !lstrcmp(cls, "tty")))
+            continue;                   /* (a DOS box's is its PIF's: SHELL has it) */
+        hk = (WORD)SendMessage(w, WM_GETHOTKEY, 0, 0);
+        if (LOBYTE(hk)) {
+            hotkey_block(hk, b);
+            if (b[0])
+                shell_call(0x15, 2, vm, 0, (DWORD)(WORD)hwnd, (DWORD)(WORD)b);
+        }
+    }
 }
 
 /* ---- the PIF (winoldap/pifread.c: as Windows 3.1's WINOA386 reads it) ---- */
@@ -277,6 +536,8 @@ static void make_block(void)
     cblk.video = *(DWORD *)(pif.d386 + D386_VIDEO);
     for (i = 0; i < 16; i++)
         cblk.mem[i] = pif.d386[i];
+    for (i = 0; i < 16; i++)
+        cblk.hotkey[i] = pif.d386[D386_HOTKEY + i];
 }
 
 static int has_ext(const char *p, const char *ext)
@@ -312,11 +573,14 @@ static void trim(char *s)
         s[--n] = 0;
 }
 
+static UINT open_error;                 /* DOS's, when exists says no */
 static BOOL exists(const char *name, char *full)
 {
     OFSTRUCT of;
-    if (OpenFile(name, &of, OF_READ | OF_EXIST) == HFILE_ERROR)
+    if (OpenFile(name, &of, OF_READ | OF_EXIST) == HFILE_ERROR) {
+        open_error = of.nErrCode;
         return FALSE;
+    }
     if (full)
         lstrcpy(full, of.szPathName);
     return TRUE;
@@ -340,7 +604,7 @@ static BOOL dir_exists(const char *d)
 }
 
 /* the Parameters dialog ("?" as the PIF's parameters) */
-static char param_buf[64];
+static char param_buf[127];
 
 BOOL FAR PASCAL DialogProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
@@ -713,10 +977,13 @@ static void init_menu(void)
     RECT r;
     BOOL win = windowed && !IsIconic(hwnd);
     EnableMenuItem(m, SC_CLOSE, (allowclose || ended) ? MF_ENABLED : MF_GRAYED);
+    /* (Ctrl+Esc is the program's: the PIF's Reserve Shortcut Keys) */
+    EnableMenuItem(m, SC_TASKLIST, (cblk.flags[1] & 0x08) ? MF_GRAYED : MF_ENABLED);
+    EnableMenuItem(m, IDM_SETTINGS, ended ? MF_GRAYED : MF_ENABLED);
     EnableMenuItem(m, IDM_COPY, (emode == EM_MARK && selection) ? MF_ENABLED : MF_GRAYED);
-    EnableMenuItem(m, IDM_PASTE, emode == EM_MARK || paste_mem || ended ? MF_GRAYED : MF_ENABLED);
+    EnableMenuItem(m, IDM_PASTE, emode != EM_NONE || paste_mem || ended ? MF_GRAYED : MF_ENABLED);
     EnableMenuItem(m, IDM_SCROLL, (win && emode != EM_MARK && has_bars()) ? MF_ENABLED : MF_GRAYED);
-    EnableMenuItem(m, IDM_MARK, win ? MF_ENABLED : MF_GRAYED);
+    EnableMenuItem(m, IDM_MARK, win && emode != EM_SCROLL ? MF_ENABLED : MF_GRAYED);
     EnableMenuItem(m, IDM_FONTS, win ? MF_ENABLED : MF_GRAYED);
     if (IsZoomed(hwnd)) {
         GetWindowRect(hwnd, &r);
@@ -745,9 +1012,9 @@ static void set_caption(void)
 static void to_window(LPARAM rec)
 {
     focus(sysvm, rec);
-    shell_call(6, 1, vm, 1, 0x500, (DWORD)(WORD)&cblk);
-    shell_call(6, 1, vm, 0xFFFF, 0x500, (DWORD)(WORD)&cblk);
-    shell_call(7, 4 | (cblk.flags[0] & 0x03), vm, 0, 0x500, (DWORD)(WORD)&cblk);
+    get_state();
+    cblk.flags[0] |= 0x04;
+    set_state();
     windowed = TRUE;
     eps.EPStatusFlags |= EPS_WINDOWED;
     eps.EPStatusFlags &= ~EPS_STATEVALID;
@@ -772,9 +1039,9 @@ static void to_window(LPARAM rec)
 static void to_full(LPARAM rec)
 {
     focus(sysvm, rec);
-    shell_call(6, 0, vm, 1, 0x500, (DWORD)(WORD)&cblk);
-    shell_call(6, 0x10, vm, 0xFFFF, 0x500, (DWORD)(WORD)&cblk);
-    shell_call(7, cblk.flags[0] & 0x03, vm, 0, 0x500, (DWORD)(WORD)&cblk);
+    get_state();
+    cblk.flags[0] &= ~0x04;
+    set_state();
     windowed = FALSE;
     eps.EPStatusFlags &= ~EPS_WINDOWED;
     CursorOff(&eps);
@@ -947,6 +1214,7 @@ static void update(LPARAM rec)
 /* the program has ended (event 418h) */
 /* the VM goes (function 4) and the window with it */
 static BOOL inactive;                   /* ended, kept: close window on exit off */
+static int exit_code;                   /* the task's: the DOS program's, or why it did not start */
 
 static void destroy_vm(void)
 {
@@ -964,9 +1232,9 @@ static void program_ended(LPARAM rec)
     write_dosapp();
     ended = TRUE;
     focus(sysvm, rec);
-    /* (3.1: function 6 with AX 418h here, the event's number) */
-    shell_call(6, 0x418, vm, 0, (DWORD)(WORD)hwnd, (DWORD)(WORD)&cblk);
-    shell_call(0x16, 0, 0, 0, (DWORD)(WORD)hwnd, rec);
+    clip_end();
+    get_state();
+    exit_code = LOBYTE(LOWORD(shell_call(0x16, 0, 0, 0, (DWORD)(WORD)hwnd, rec)->ecx));
     handback(rec);
     if (!(cblk.flags[3] & 0x40)) {
         /* close window on exit off (the PIF's 63h 10h clear; block +03h):
@@ -976,9 +1244,8 @@ static void program_ended(LPARAM rec)
            ednoclose, VXS.386); then function 4 */
         char t[48];
         inactive = TRUE;
-        shell_call(6, 0, vm, 0x47, 0x38, (DWORD)(WORD)&cblk);
-        shell_call(6, 0, vm, 0xFFFF, 0x38, (DWORD)(WORD)&cblk);
-        shell_call(7, 4, vm, 0, 0x38, (DWORD)(WORD)&cblk);
+        cblk.flags[0] |= 0x04;
+        set_state();
         wsprintf(t, "(Inactive %s)", (LPSTR)title);
         SetWindowText(hwnd, t);
         if (!windowed) {
@@ -1159,6 +1426,9 @@ static void do_scroll(int bar, WORD code, int pos)
     case SB_LINEDOWN: *cur += cell; break;
     case SB_PAGEUP: *cur -= page; break;
     case SB_PAGEDOWN: *cur += page; break;
+    case SB_THUMBTRACK:                 /* (in text modes, a cell at a time) */
+        if (eps.state.mode > 3 && eps.state.mode != 7) return;
+        pos = pos / cell * cell;
     case SB_THUMBPOSITION: *cur = pos; break;
     case SB_TOP: *cur = 0; break;
     case SB_BOTTOM: *cur = max; break;
@@ -1237,9 +1507,10 @@ static void mk_invert(void)
 
 static void mk_status(BOOL on)
 {
-    shell_call(6, 0, vm, 0xFFFF, (DWORD)(WORD)hwnd, (DWORD)(WORD)&cblk);
-    shell_call(7, (on ? 0x10 : 0) | (windowed ? 0x04 : 0) | (cblk.flags[0] & 0x03), vm, 0,
-               (DWORD)(WORD)hwnd, (DWORD)(WORD)&cblk);
+    get_state();
+    if (on) cblk.flags[0] |= 0x10; else cblk.flags[0] &= ~0x10;
+    set_state();
+    cblk.flags[0] &= ~0x10;
 }
 
 static void mark_begin(void)
@@ -1391,6 +1662,8 @@ static void end_mode_copy(BOOL copy)
 {
     if (emode == EM_MARK)
         mark_end(copy);
+    else if (emode == EM_SCROLL && running && !ended)
+        mk_status(FALSE);
 }
 
 static void end_mode(void)
@@ -1419,6 +1692,8 @@ static void scroll_key(WORD vk)
     case VK_RIGHT: do_scroll(SB_HORZ, SB_LINEDOWN, 0); break;
     case VK_HOME: do_scroll(SB_HORZ, SB_TOP, 0); break;
     case VK_END: do_scroll(SB_HORZ, SB_BOTTOM, 0); break;
+    case 'C':                           /* Ctrl+C */
+        if (GetKeyState(VK_CONTROL) >= 0) break;
     case VK_ESCAPE:
     case VK_RETURN: end_mode(); break;
     }
@@ -1435,6 +1710,8 @@ static void begin_mode(int m)
         focus(sysvm, 0);                /* the keys to the window */
     if (m == EM_MARK)
         mark_begin();
+    else if (running && !ended)
+        mk_status(TRUE);                /* (the program waits, its screen stays) */
 }
 
 /* Copy (Enter in Mark mode, or Edit > Copy) */
@@ -1463,9 +1740,16 @@ static void copy_mark(void)
    02h added to the status, 0Fh (EBX the VM, ES:EDI the entries, ECX how
    many, ESI the text's length with its NUL), the caption "Paste TITLE"
    until SHELL's event 41Ch, then 6 and 7 with the status again ---- */
-static UINT paste_status(BOOL on)
+static BOOL paste_bg;                   /* Background was off before */
+static void paste_status(BOOL on)
 {
-    return (on ? 0x02 : 0) | (windowed ? 0x04 : 0) | (cblk.flags[0] & 0x03);
+    get_state();
+    if (on)
+        paste_bg = !(cblk.flags[0] & 0x02);
+    if (paste_bg) {
+        if (on) cblk.flags[0] |= 0x02; else cblk.flags[0] &= ~0x02;
+        set_state();
+    }
 }
 
 static void paste(void)
@@ -1481,11 +1765,12 @@ static void paste(void)
     t = h ? GlobalLock(h) : NULL;
     if (!t) {
         CloseClipboard();
+        message(IDS_NOTEXT, MB_OK | MB_ICONEXCLAMATION);
         return;
     }
     len = lstrlen(t);
     for (n = i = 0; i < len; i++)
-        if (t[i] != '\n')
+        if (t[i] != '\n' || !i || t[i - 1] != '\r')
             n++;
     paste_mem = n ? GlobalAlloc(GMEM_FIXED, (DWORD)n * 4) : 0;
     e = paste_mem ? (BYTE FAR *)GlobalLock(paste_mem) : NULL;
@@ -1500,8 +1785,8 @@ static void paste(void)
         BYTE c = (BYTE)t[i];
         char a[2];
         int v;
-        if (c == '\n')
-            continue;
+        if (c == '\n' && i && t[i - 1] == '\r')
+            continue;                   /* (the line's end is CR's key) */
         a[0] = (char)c;
         a[1] = 0;
         OemToAnsi(a, a);
@@ -1523,8 +1808,7 @@ static void paste(void)
     GlobalUnlock(h);
     CloseClipboard();
     set_caption();
-    shell_call(6, 0, vm, 0xFFFF, (DWORD)(WORD)hwnd, (DWORD)(WORD)&cblk);
-    shell_call(7, paste_status(TRUE), vm, 0, (DWORD)(WORD)hwnd, (DWORD)(WORD)&cblk);
+    paste_status(TRUE);
     sr.eax = 0;
     sr.ebx = vm;
     sr.ecx = n;
@@ -1548,24 +1832,20 @@ static void pasted(void)
     }
     set_caption();
     if (running && !ended) {
-        shell_call(6, 0, vm, 0xFFFF, (DWORD)(WORD)hwnd, (DWORD)(WORD)&cblk);
-        shell_call(7, paste_status(FALSE), vm, 0, (DWORD)(WORD)hwnd, (DWORD)(WORD)&cblk);
+        paste_status(FALSE);
     }
 }
 
 /* the VM's program ended by the user (Settings' Terminate, Close with
    Allow Close When Active): the VM goes as when its program ends
-   (UNVERIFIED: the call Windows 3.1's WINOA386 makes; here VMM's
-   Nuke_VM through SHELL's event, as w16's SHELL does for a VM closed) */
+   (SHELL function 4, which stops a VM still running) */
 static void destroy_vm(void);
 
 static void terminate_vm(void)
 {
     if (!running || ended)
         return;
-    /* (3.1, Close with Allow Close When Active, under w16's SHELL:
-       function 12h with AX 10h, the focus to the System VM, function 4) */
-    shell_call(0x12, 0x10, vm, 0, (DWORD)(WORD)hwnd, 0);
+    clip_end();
     ended = TRUE;
     focus(sysvm, 0);
     destroy_vm();
@@ -1574,7 +1854,7 @@ static void terminate_vm(void)
 /* ---- Settings (3.1's template 4; w16's import trace of 3.1's
    WINOA386: CheckRadioButton(5, 6), CheckDlgButton 9 and 8, the two
    priorities with SetDlgItemInt, the title; a number that is not one
-   (or out of 1-10000) beeps and its old value comes back; OK reads the
+   (or over 10000) beeps and its old value comes back; OK reads the
    buttons and the numbers and ends the dialog) ---- */
 #ifndef STM_SETICON
 #define STM_SETICON (WM_USER + 0)
@@ -1584,7 +1864,7 @@ static void check_prio(HWND h, int id, WORD old)
 {
     BOOL ok;
     UINT v = GetDlgItemInt(h, id, &ok, FALSE);
-    if (!ok || v < 1 || v > 10000) {
+    if (!ok || v > 10000) {
         MessageBeep(MB_ICONEXCLAMATION);
         SetDlgItemInt(h, id, old, FALSE);
     }
@@ -1738,33 +2018,29 @@ static void to_full(LPARAM rec);
 static void to_window(LPARAM rec);
 static void apply_settings(UINT f);
 
-/* Settings' OK: the display (as Alt+Enter), the tasking options and
-   the priorities into SHELL's block (UNVERIFIED: how Windows 3.1's
-   WINOA386 tells SHELL of them) */
+/* Settings' OK: the tasking options and the priorities (function 7), then
+   the display (as Alt+Enter) */
 static void apply_settings(UINT f)
 {
-    BOOL prio = *(WORD *)(cblk.mem + D386_FG) != prio_fg || *(WORD *)(cblk.mem + D386_BG) != prio_bg;
-    UINT st;
+    WORD fg = prio_fg, bg = prio_bg;    /* (the dialog's) */
+    if (running && !ended)
+        get_state();
     cblk.flags[0] = (BYTE)((cblk.flags[0] & ~0x03) | (f & 0x03));
-    *(WORD *)(cblk.mem + D386_FG) = prio_fg;
-    *(WORD *)(cblk.mem + D386_BG) = prio_bg;
+    CB_FG = prio_fg = fg;
+    CB_BG = prio_bg = bg;
     if (!running || ended)
         return;
-    /* SHELL: the status (function 7: 01h Exclusive, 02h Background, 04h
-       windowed), new priorities with function 6 (AX the background, CX
-       the foreground one) and the status again, as Windows 3.1's
-       WINOA386 ends its calls (tests/woaobs.sh -s: 7 with 5, 7; 6 with
-       32h, C8h, then 7 with CX C8h) */
-    st = (f & 0x03) | (windowed ? 0x04 : 0);
-    shell_call(7, st, vm, 0, (DWORD)(WORD)hwnd, (DWORD)(WORD)&cblk);
-    if (prio) {
-        shell_call(6, prio_bg, vm, prio_fg, (DWORD)(WORD)hwnd, (DWORD)(WORD)&cblk);
-        shell_call(7, st, vm, prio_fg, (DWORD)(WORD)hwnd, (DWORD)(WORD)&cblk);
-    }
+    set_state();
     if ((f & 0x04) && !windowed)
         to_window(0);
     else if (!(f & 0x04) && windowed)
         to_full(0);
+}
+
+/* may the VM be destroyed? (function 12h: every device is asked) */
+static BOOL may_destroy(void)
+{
+    return !(shell_call(0x12, 0, vm, 0, (DWORD)(WORD)hwnd, 0)->flags & 1);
 }
 
 static BOOL settings(void)
@@ -1776,10 +2052,13 @@ static BOOL settings(void)
        EDI 1) */
     if (running && !ended && windowed)
         focus(sysvm, 4);
+    if (running && !ended)
+        get_state();                    /* (as they are now) */
     r = DialogBox(hinst, MAKEINTRESOURCE(IDD_SETTINGS), hwnd,
                   (DLGPROC)MakeProcInstance((FARPROC)SettingsProc, hinst));
     if (r == IDC_TERMINATE) {
-        if (DialogBox(hinst, MAKEINTRESOURCE(IDD_TERMINATE), hwnd,
+        /* (no warning for a program that may be closed at any time) */
+        if ((allowclose && may_destroy()) || DialogBox(hinst, MAKEINTRESOURCE(IDD_TERMINATE), hwnd,
                       (DLGPROC)MakeProcInstance((FARPROC)TerminateProc, hinst)) == 1)
             terminate_vm();
         return TRUE;
@@ -2169,6 +2448,21 @@ static void write_dosapp(void)
     WritePrivateProfileString("DOS Applications", appkey, b, "DOSAPP.INI");
 }
 
+/* the box in front: its window, or full screen */
+static void to_front(void)
+{
+    if (!running || ended)
+        return;
+    if (windowed) {
+        if (IsIconic(hwnd))
+            ShowWindow(hwnd, SW_RESTORE);
+        SetActiveWindow(hwnd);
+        if (focused != vm)
+            focus(vm, 0);
+    } else
+        focus(vm, (DWORD)(WORD)&cblk);
+}
+
 static BOOL sys_command(WPARAM wp)
 {
     switch (wp) {
@@ -2197,12 +2491,74 @@ static BOOL sys_command(WPARAM wp)
 
 LRESULT FAR PASCAL WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
+    if (msg >= 0xC000 && (msg == wm_created || msg == wm_destroyed)) {
+        if (!hotkeys_due)               /* (once for many) */
+            hotkeys_due = PostMessage(h, WM_HOTKEYS, 0, 0);
+        return 0;
+    }
     switch (msg) {
     case WM_SHELL_HOTKEY:
         if (wp == 1) {
             if (windowed) to_full(lp); else to_window(lp);
-        } else
+        } else if (wp == 2) {
+            /* the box's shortcut key, pressed in another box */
             handback(lp);
+            to_front();
+        } else {
+            /* Alt+Space: to a window, its control menu opened */
+            if (running && !ended && !windowed)
+                to_window(lp);
+            else
+                handback(lp);
+            PostMessage(h, WM_SYSCOMMAND, SC_KEYMENU, (LPARAM)' ');
+        }
+        return 0;
+    case WM_SHELL_FOCUS:
+        if (running && !ended) {
+            if (wp == 1)
+                focus(sysvm, 0);
+            else
+                to_front();
+        }
+        handback(lp);
+        return 0;
+    case WM_SHELL_FULL:
+        get_state();
+        if (windowed && !(cblk.flags[0] & 0x04)) {
+            end_mode();
+            CursorOff(&eps);
+            windowed = FALSE;
+            eps.EPStatusFlags &= ~EPS_WINDOWED;
+            ShowWindow(h, SW_SHOWMINNOACTIVE);
+        }
+        handback(lp);
+        return 0;
+    case WM_SHELL_CLIP:
+        dos_clipboard(LOBYTE(wp), lp);
+        return 0;
+    case WM_SHELL_CAST: {
+        /* function 11h: the message's parameter, then its text */
+        static char b[256];
+        VREGS *v = shell_call(0x11, 0, 0, 0, 0, lp);
+        if (!(v->flags & 1)) {
+            read_linear(v->esi, b, sizeof b, FALSE);
+            SendMessage((HWND)0xFFFF, 0x0034, *(WORD *)b, (LPARAM)(LPSTR)(b + 2));
+        }
+        handback(lp);
+        return 0;
+    }
+    case WM_SHELL_LEAVE: {
+        HWND w = next_window(h);
+        focus(sysvm, 0);
+        handback(lp);
+        if (w && w != h)
+            SetActiveWindow(w);
+        return 0;
+    }
+    case WM_HOTKEYS:
+        hotkeys_due = FALSE;
+        if (running && !ended)
+            windows_hotkeys();
         return 0;
     case WM_SHELL_DISP:
         update(lp);
@@ -2221,9 +2577,11 @@ LRESULT FAR PASCAL WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_SHELL_PASTED:
         pasted();
         handback(lp);                   /* (3.1's SHELL: lParam 0) */
+        if (wp == 2)
+            message(IDS_PASTEERR, MB_OK | MB_ICONEXCLAMATION);
         return 0;
     case WM_SHELL_MESSAGE:
-        shell_message((UINT)wp, lp);
+        shell_message(lp);
         return 0;
     case WM_SHELL_FAULT:
         /* Windows 3.1 (VX12 G): a stop box with the window's title, then
@@ -2278,8 +2636,19 @@ LRESULT FAR PASCAL WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             focus(vm, 0);
         return 0;
     case WM_LBUTTONDOWN:
+        /* (MouseInDosBox=0: a drag marks without Edit > Mark) */
+        if (!mouse_mode && emode == EM_NONE && windowed && !IsIconic(h) && !paste_mem)
+            begin_mode(EM_MARK);
         if (emode == EM_MARK && windowed) {
             mark_mouse_down(lp);
+            return 0;
+        }
+        break;
+    case WM_RBUTTONDOWN:
+        if (emode == EM_MARK) {         /* copies, as Enter */
+            if (mk_drag)
+                mark_mouse_up();
+            copy_mark();
             return 0;
         }
         break;
@@ -2299,7 +2668,7 @@ LRESULT FAR PASCAL WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         if (emode == EM_MARK) {
-            if (wp == VK_ESCAPE)
+            if (wp == VK_ESCAPE || (wp == 'C' && GetKeyState(VK_CONTROL) < 0))
                 end_mode();
             else if (wp == VK_RETURN)
                 copy_mark();
@@ -2358,7 +2727,7 @@ LRESULT FAR PASCAL WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             /* Allow Close When Active (3.1: "Application still active.
                Choose OK to end it.", OK and Cancel; OK ends the program) */
             if (allowclose) {
-                if (message(IDS_CLOSEACTIVE, MB_OKCANCEL | MB_ICONEXCLAMATION) == IDOK)
+                if (may_destroy() && message(IDS_CLOSEACTIVE, MB_OKCANCEL | MB_ICONEXCLAMATION | MB_SYSTEMMODAL) == IDOK)
                     terminate_vm();
             } else
                 message(IDS_STILLACTIVE, MB_OK | MB_ICONEXCLAMATION);
@@ -2371,10 +2740,16 @@ LRESULT FAR PASCAL WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         break;
     case WM_QUERYENDSESSION:
         if (!ended) {
+            if (allowclose && may_destroy())
+                return message(IDS_CLOSEACTIVE, MB_OKCANCEL | MB_ICONEXCLAMATION | MB_SYSTEMMODAL) == IDOK;
             message(IDS_QUITFIRST, MB_OK | MB_ICONEXCLAMATION);
             return FALSE;
         }
         return TRUE;
+    case WM_ENDSESSION:
+        if (wp && running && !ended)
+            terminate_vm();
+        return 0;
     case WM_CLOSE:
         if (!ended) {
             message(IDS_STILLACTIVE, MB_OK | MB_ICONEXCLAMATION);
@@ -2387,6 +2762,7 @@ LRESULT FAR PASCAL WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         }
         break;
     case WM_DESTROY:
+        RegisterShellHook(h, 0);
         PostQuitMessage(0);
         return 0;
     }
@@ -2394,6 +2770,58 @@ LRESULT FAR PASCAL WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 }
 
 /* ---- start-up ---- */
+#define EXIT_FILE   0x81                /* the task's exit codes when nothing starts (3.1's) */
+#define EXIT_MEMORY 0x82
+#define EXIT_SETUP  0x84
+
+static BOOL refuse(int id, int code)
+{
+    exit_code = code;
+    message(id, MB_OK | MB_ICONEXCLAMATION);
+    return FALSE;
+}
+
+/* which message for a program OpenFile (exists) did not find: DOS's error */
+static int find_error(void)
+{
+    return open_error == 4 ? IDS_NOHANDLES : open_error == 5 ? IDS_NOACCESS :
+           open_error == 32 || open_error == 33 ? IDS_SHARING : IDS_NOFILE;
+}
+
+/* a character device's name (INT 21h 4400h: DX bit 7) */
+static BOOL is_device(const char *name)
+{
+    HFILE f = _lopen(name, READ);
+    WORD i;
+    if (f == HFILE_ERROR)
+        return FALSE;
+    i = dev_info(f);
+    _lclose(f);
+    return (i & 0x80) != 0;
+}
+
+/* [NonWindowsApp] CommandEnvSize=N: COMMAND.COM's environment, " /e:N"
+   before its other switches unless they say so already */
+static void env_size(char *t, int max, BOOL force)
+{
+    UINT n = GetPrivateProfileInt("NonWindowsApp", "CommandEnvSize", 0, "SYSTEM.INI");
+    char b[140];
+    const char *p;
+    if (!n || (!force && lstrcmpi(base_name(program), "COMMAND.COM")))
+        return;
+    if (HIWORD(GetVersion()) < 0x0314)  /* (since DOS 3.20) */
+        return;
+    if (n < 160) n = 160;
+    if (n > 32768U) n = 32768U;
+    for (p = t; *p; p++)
+        if (p[0] == '/' && (p[1] | 0x20) == 'c')
+            break;
+        else if (p[0] == '/' && (p[1] | 0x20) == 'e')
+            return;
+    wsprintf(b, " /e:%u%s", n, (LPSTR)t);
+    lstrcpyn(t, b, max);
+}
+
 static BOOL setup(LPSTR cmd)
 {
     char path[128], args[130], name[80], pifpath[128], t[130];
@@ -2429,6 +2857,11 @@ static BOOL setup(LPSTR cmd)
         }
     }
     pif_read(pifpath, &pif, PIF_386);
+    DoEnvironmentSubst(pif.title, sizeof pif.title);
+    DoEnvironmentSubst(pif.program, sizeof pif.program);
+    DoEnvironmentSubst(pif.directory, sizeof pif.directory);
+    if (pif.params[0] != '?')
+        DoEnvironmentSubst(pif.params, sizeof pif.params);
     /* DOSAPP.INI's key: the file as started, in capitals */
     lstrcpyn(appkey, path, sizeof appkey);
     AnsiUpper(appkey);
@@ -2447,14 +2880,20 @@ static BOOL setup(LPSTR cmd)
             /* 3.1: "Cannot find file." titled with the program as the PIF
                names it */
             lstrcpyn(title, pif.program, sizeof title);
-            message(IDS_NOFILE, MB_OK | MB_ICONEXCLAMATION);
-            return FALSE;
+            return refuse(find_error(), EXIT_FILE);
         }
     } else if (!exists(path, program)) {
+        i = find_error();
         stem(path, title, sizeof title);
-        message(IDS_NOFILE, MB_OK | MB_ICONEXCLAMATION);
-        return FALSE;
+        return refuse(i, EXIT_FILE);
     }
+    /* a DOS program's name ends in .COM, .EXE or .BAT ([NonWindowsApp]
+       ExtentionChecking=0, spelt so, takes any), and a device is none */
+    if (GetPrivateProfileInt("NonWindowsApp", "ExtentionChecking", 1, "SYSTEM.INI") &&
+        !has_ext(program, ".COM") && !has_ext(program, ".EXE") && !has_ext(program, ".BAT"))
+        return refuse(IDS_NOTPROGRAM, EXIT_FILE);
+    if (is_device(program))
+        return refuse(IDS_NOFILE, EXIT_FILE);
     /* the parameters: those given to WinExec as they are, else the 386
        section's (never the base's) after a blank, blanks and case kept
        (3.1: "  ea  eb  " gave "   ea  eb  "); "?" asks for them */
@@ -2484,6 +2923,7 @@ static BOOL setup(LPSTR cmd)
         lstrcpyn(t, t2, sizeof t);
         lstrcpy(program, name);
     }
+    env_size(t, sizeof t, batch);
     n = lstrlen(t);
     if (n > 126) n = 126;
     tail[0] = (char)n;
@@ -2497,8 +2937,7 @@ static BOOL setup(LPSTR cmd)
     if (pif.directory[0]) {
         lstrcpy(directory, pif.directory);
         if (!dir_exists(directory)) {
-            message(IDS_NODIR, MB_OK | MB_ICONEXCLAMATION);
-            return FALSE;
+            return refuse(IDS_NODIR, EXIT_FILE);
         }
     } else {
         /* (with its directory: WfW 3.11's box is where the program that
@@ -2549,14 +2988,15 @@ int PASCAL WinMain(HINSTANCE hi, HINSTANCE hprev, LPSTR cmd, int show)
         wc.lpszClassName = "WOAFontPreview";
         RegisterClass(&wc);
     }
+    mouse_mode = GetPrivateProfileInt("NonWindowsApp", "MouseInDosBox", 2, "SYSTEM.INI");
     if (!setup(cmd))
-        return 0;
+        return exit_code;
 
     /* the VxDs (3.1's order: SHELL, then VMD and VKD) */
     shell = vxd_find(SHELL_ID);
     if (!shell) {
-        message(IDS_NOSHELL, MB_OK | MB_ICONEXCLAMATION);
-        return 0;
+        refuse(IDS_NOSHELL, EXIT_SETUP);
+        return exit_code;
     }
     r = shell_call(0, 0x1684, 0xFFFF0017L, 0, 0, 0);
     sysvm = r->ebx;
@@ -2613,11 +3053,20 @@ int PASCAL WinMain(HINSTANCE hi, HINSTANCE hprev, LPSTR cmd, int show)
        pifread.sh; their meaning is UNVERIFIED) */
     r = shell_call(3, 0x1902, 0xF0, 0x07C7 | ((DWORD)pif.d386[D386_F2] << 16), 8, (DWORD)(WORD)&cblk);
     if ((r->flags & 1) || !r->eax) {
-        message(IDS_NOMEM, MB_OK | MB_ICONEXCLAMATION);
+        /* once more with Windows' memory put together. (Function 3 has made
+           the block's pointers linear: again as they were) */
+        GlobalCompact((DWORD)-1);
+        cblk.prog_off = (WORD)program; cblk.prog_sel = ds_;
+        cblk.tail_off = (WORD)tail; cblk.tail_sel = ds_;
+        cblk.dir_off = (WORD)directory; cblk.dir_sel = ds_;
+        r = shell_call(3, 0x1902, 0xF0, 0x07C7 | ((DWORD)pif.d386[D386_F2] << 16), 8, (DWORD)(WORD)&cblk);
+    }
+    if ((r->flags & 1) || !r->eax) {
+        refuse(IDS_NOMEM, EXIT_MEMORY);
         ended = TRUE;
         DestroyWindow(hwnd);
         free_fonts();
-        return 0;
+        return exit_code;
     }
     vm = r->eax;
     SetWindowLong(hwnd, 0, vm);
@@ -2648,10 +3097,14 @@ int PASCAL WinMain(HINSTANCE hi, HINSTANCE hprev, LPSTR cmd, int show)
         shell_call(0x15, 0, vm, 0, (DWORD)(WORD)hwnd, 0);
     }
 
+    wm_created = RegisterWindowMessage("OTHERWINDOWCREATED");
+    wm_destroyed = RegisterWindowMessage("OTHERWINDOWDESTROYED");
+    RegisterShellHook(hwnd, 1);
+    hotkeys_due = PostMessage(hwnd, WM_HOTKEYS, 0, 0);
     while (GetMessage(&msg, NULL, 0, 0)) {
         TranslateMessage(&msg);
         DispatchMessage(&msg);
     }
     free_fonts();
-    return 0;
+    return exit_code;
 }

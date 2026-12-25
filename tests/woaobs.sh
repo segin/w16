@@ -7,6 +7,7 @@
 #   C:\GV1.COM    fixed screens per video mode (tests/dos/gv1.asm)
 #   C:\PK1.COM    the keys a program gets from Paste (tests/dos/pk1.asm;
 #                 C:\PK1.LOG, kept as OUTDIR/pk1.log)
+#   C:\CL1.COM    the clipboard from DOS (tests/dos/cl1.asm; OUTDIR/cl1.log)
 #   C:\CB1.EXE    the clipboard recorder (WIN.INI load=; C:\CB.LOG)
 #   C:\DB1.EXE    the DOS box observer (WIN.INI run=; C:\DB1.LOG: the box
 #                 window's style, rectangles, scroll bars, WM_GETMINMAXINFO
@@ -49,7 +50,7 @@ shift 2
 [ -e "$out" ] && { echo "$out exists" >&2; exit 2; }
 mkdir -p "$out.gen"
 gen=$(cd "$out.gen" && pwd)
-make -C "$root" -s build/dos/GV1.COM build/dos/CB1.EXE build/dos/WM.COM build/dos/PK1.COM build/tests/start.o >/dev/null
+make -C "$root" -s build/dos/GV1.COM build/dos/CB1.EXE build/dos/WM.COM build/dos/PK1.COM build/dos/CL1.COM build/tests/start.o >/dev/null
 # DB1.EXE, built here (an observation tool, not part of the build)
 w=${WATCOM:-/opt/watcom}
 env WATCOM="$w" "$w/binl64/wcc" -q -bt=windows -ml -2 -s -zl -ox -wx -we -i="$w/h" -i="$w/h/win" \
@@ -63,7 +64,7 @@ python3 -I "$root/tests/scripts/iniset.py" "$gen/win.ini" 'windows:load=C:\CB1.E
 [ -n "$nodb" ] || python3 -I "$root/tests/scripts/iniset.py" "$gen/win.ini" 'windows:run=C:\DB1.EXE'
 set -- -p 386 -c "WIN /3 /B" -f "$gen/WINPR.PIF=WINPR.PIF" -f "$root/build/dos/GV1.COM=GV1.COM" \
     -f "$root/build/dos/CB1.EXE=CB1.EXE" -f "$gen/DB1.EXE=DB1.EXE" -f "$root/build/dos/WM.COM=WM.COM" \
-    -f "$root/build/dos/PK1.COM=PK1.COM" -f "$gen/win.ini=WINDOWS/WIN.INI" "$@"
+    -f "$root/build/dos/PK1.COM=PK1.COM" -f "$root/build/dos/CL1.COM=CL1.COM" -f "$gen/win.ini=WINDOWS/WIN.INI" "$@"
 if [ -n "$k" ]; then set -- -3 "$@"
 else set -- -r -f "$ref/SYSTEM/KRNL386.EXE=WINDOWS/SYSTEM/KRNL386.EXE" "$@"
 fi
@@ -89,6 +90,7 @@ c=$out/work/c
 for f in "$c"/DB1DDE*.BIN; do [ ! -f "$f" ] || cp "$f" "$out/"; done
 [ ! -f "$c/CB.LOG" ] || tr -d '\r' < "$c/CB.LOG" > "$out/cb.log"
 [ ! -f "$c/PK1.LOG" ] || tr -d '\r' < "$c/PK1.LOG" > "$out/pk1.log"
+[ ! -f "$c/CL1.LOG" ] || tr -d '\r' < "$c/CL1.LOG" > "$out/cl1.log"
 [ ! -f "$gen/com1.txt" ] || tr -d '\r' < "$gen/com1.txt" > "$out/com1.txt"
 [ ! -f "$c/WINDOWS/DOSAPP.INI" ] || tr -d '\r' < "$c/WINDOWS/DOSAPP.INI" > "$out/dosapp.ini"
 [ ! -f "$c/W16DBG.LOG" ] || tr -d '\r' < "$c/W16DBG.LOG" > "$out/w16dbg.log"

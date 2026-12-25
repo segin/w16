@@ -32,6 +32,12 @@
 #define IDS_CLOSEACTIVE     23      /* Close with Allow Close When Active */
 #define IDS_BADPRIORITY     24
 #define IDS_PASTE           25
+#define IDS_NOTEXT          27
+#define IDS_PASTEERR        28
+#define IDS_NOHANDLES       29
+#define IDS_NOACCESS        30
+#define IDS_SHARING         31
+#define IDS_NOTPROGRAM      32
 
 /* Settings (3.1's template 4, its control ids: DB1) and Terminate's warning */
 #define IDD_SETTINGS        4
