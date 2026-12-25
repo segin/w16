@@ -20,6 +20,7 @@ files() {
     put "$root/build/dos/WSASRV.EXE" "$dest/SYSTEM/WSASRV.EXE"
     put "$root/build/dos/WINSOCK.DLL" "$dest/WINSOCK.DLL"
     for f in IPCONFIG PING TRACERT NETSTAT ROUTE ARP NBTSTAT; do put "$root/build/dos/$f.EXE" "$dest/$f.EXE"; done
+    for f in FTP TELNET; do put "$root/build/dos/$f.EXE" "$dest/$f.EXE"; done
     for f in NETWORKS PROTOCOL SERVICES; do put "$root/assets/tcpip/$f" "$dest/$f"; done
 }
 [ "$1" != -d ] || { files; exit 0; }
@@ -47,5 +48,17 @@ open(d + '/PROTOCOL.INI', 'w', newline='').write('\r\n'.join(['[NE2000]', 'Adapt
 P
 put "$tmp/SYSTEM.INI" W16/SYSTEM.INI
 put "$tmp/PROTOCOL.INI" W16/PROTOCOL.INI
+# FTP and Telnet in Accessories (the way update.sh adds items, if it is there)
+add=$root/build/qemu-apps/addgrp.py
+if [ -f "$add" ]; then
+    mkdir "$tmp/tree" "$tmp/img" "$tmp/grp"
+    cp "$root/build/dos/FTP.EXE" "$root/build/dos/TELNET.EXE" "$tmp/tree/"
+    { cat "$root/assets/progman/ACCESSOR.txt"; echo 'item Telnet | TELNET.EXE | TELNET.EXE'; echo 'item FTP | FTP.EXE | FTP.EXE'; } > "$tmp/ACCESSOR.txt"
+    python3 "$root/tools/mkgrp.py" -d "$root/build/dos" "$tmp/ACCESSOR.txt" "$tmp/tree/ACCESSOR.GRP" > /dev/null
+    grep '^item' "$root/assets/progman/ACCESSOR.txt" | sed 's/.*| *//; s/^/ACCESSOR.GRP|/' > "$tmp/seen"
+    mcopy -n -i "$at" ::W16/ACCESSOR.GRP "$tmp/img/ACCESSOR.GRP" < /dev/null
+    python3 "$add" "$root/tools" "$tmp/tree" "$tmp/img" "$tmp/grp" "$tmp/seen"
+    [ ! -f "$tmp/grp/ACCESSOR.GRP" ] || put "$tmp/grp/ACCESSOR.GRP" W16/ACCESSOR.GRP
+fi
 mv "$2.new" "$2"
 echo "qemu-net: $2"
