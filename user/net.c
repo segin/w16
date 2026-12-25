@@ -16,7 +16,8 @@
  * driver is asked its version and Enable is called; then, for the shell,
  * its connection capabilities, and unless it restores connections itself,
  * WIN.INI [Network]'s ("X:=\\SERVER\DIR", "LPT3=\\SERVER\QUEUE") are made
- * again (WNetRestoreConnection below). Disable as Windows ends. The
+ * again (WNetRestoreConnection below); a driver that restores them itself is
+ * called for it with no window and 0:1 for the device. Disable as Windows ends. The
  * driver's ordinals from 23 on are used only when it says version 30Dh or
  * later (0A03h, the major number low, is that: 3.1's own dialogs came only
  * from such a driver).
@@ -104,7 +105,7 @@ void net_open(void)
     if (NET(21))
         ((WORD (WINAPI *)(void))NET(21))();
     if (!GetProfileInt("windows", "SETUPWIN", 0))
-        U_WNETRESTORECONNECTION(0, NULL);
+        U_WNETRESTORECONNECTION(0, (LPSTR)MAKELP(0, 1));    /* (all; 3.1's driver gets it so) */
 }
 
 /** @brief Windows ends: the driver disabled. */

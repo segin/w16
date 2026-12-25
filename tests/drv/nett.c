@@ -53,9 +53,14 @@ int __cdecl libmain(void)
 /** @brief A string for the log. */
 static LPCSTR str(LPCSTR s)
 {
+    static char near0[8];
     LPCSTR p;
     if (!s)
         return "(null)";
+    if (!HIWORD((DWORD)s)) {            /* (a number, no text) */
+        wsprintf(near0, "0:%04X", LOWORD((DWORD)s));
+        return near0;
+    }
     if (IsBadStringPtr(s, 128))
         return "(bad)";
     for (p = s; *p; p++)
