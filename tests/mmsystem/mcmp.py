@@ -123,6 +123,10 @@ SKIP = re.compile(r"^~|^  to MMSYSTEM's window: 0113 ")
 TASKEXIT = re.compile(r'^  MD \S+ DriverProc 000C ')
 
 KNOWN = [
+    # the damaged MIDI setup's text: w16's says its own name (and so has
+    # another length)
+    (re.compile(r'^(midi(?:In|Out)GetErrorText\(69\) = 0 ".*) to the (?:Windows|w16) (SYSTEM directory.*") \(\d+\)'),
+     r'\1 to the (name) \2 (n)'),
     # The task function's BX, CX and DI: the instance handle of MMTASK's
     # data (DI) and what is left from the start-up calls (BX, CX); handle
     # values follow the global heap's state, which w16's MMSYSTEM's own
