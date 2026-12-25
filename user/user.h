@@ -283,6 +283,25 @@ void screensave_init(void);             /* misc.c: at the first InitApp once up 
 void screensave_run(void);              /* misc.c: SC_SCREENSAVE's saver */
 extern volatile DWORD __far tickcount;   /* interrupt-time data: fixed segment */
 
+/* ---- WH_SHELL (hook.c) ---- */
+#ifndef HSHELL_WINDOWCREATED
+#define HSHELL_WINDOWCREATED    1
+#define HSHELL_WINDOWDESTROYED  2
+#endif
+void shell_notify(int code, HWND h);
+
+/* ---- window hot keys (hotkey.c) ---- */
+#ifndef WM_SETHOTKEY
+#define WM_SETHOTKEY    0x0032
+#define WM_GETHOTKEY    0x0033
+#endif
+#ifndef SC_HOTKEY
+#define SC_HOTKEY       0xF150
+#endif
+WORD hotkey_set(HWND h, WORD key);
+WORD hotkey_get(HWND h);
+HWND hotkey_pressed(BYTE vk, const BYTE __far *ks);
+
 /* ---- input (input.c) ---- */
 void input_init(void);
 void input_enable(void);

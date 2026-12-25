@@ -89,7 +89,7 @@ typedef struct item {
     BOOL written;                       /* serialize: late bits written */
     int tw, th;                         /* its title's text size; th 0: not
                                            measured since the name was set */
-    HINSTANCE hotinst;                  /* started by its shortcut key */
+    HINSTANCE inst;                     /* the program it last started */
 } item;
 
 typedef struct group {
@@ -817,7 +817,7 @@ static LPSTR serialize(group FAR *g, WORD *size, BOOL full)
 static BOOL write_file(group FAR *g, BOOL full)
 {
     WORD size;
-    LPSTR buf = (g_hkdirty = TRUE, serialize(g, &size, full));  /* (a shortcut key may have changed) */
+    LPSTR buf = serialize(g, &size, full);
     OFSTRUCT of;
     HFILE f;
     BOOL ok = FALSE;
@@ -886,7 +886,6 @@ static void unlink_group(group FAR *g)
 static void free_group(group FAR *g)
 {
     item FAR *t = g->dfirst;
-    g_hkdirty = TRUE;
     while (t) {
         item FAR *n = t->dnext;
         free_item(t);
@@ -1015,7 +1014,6 @@ HWND group_open(LPVOID model)
     group FAR *g = (group FAR *)model;
     if (!g)
         return NULL;
-    g_hkdirty = TRUE;
     if (!open_window(g, TRUE)) {
         free_group(g);
         return NULL;
@@ -1428,19 +1426,15 @@ static item FAR *neighbour(group FAR *g, int dx, int dy)
     return best;
 }
 
+static BOOL start_item(item FAR *t);
+
 BOOL group_open_selected(HWND hwnd)
 {
     group FAR *g = grp_of(hwnd);
-    itemprops ip;
-    BOOL ok;
-    if (!g || !g->sel || !group_get_props(hwnd, &ip))
+    if (!g || !g->sel)
         return FALSE;
     /* run the program from its own path, in the working directory */
-    ok = pm_exec(g_frame, ip.cmd, ip.dir, ip.minimized, FALSE);
-    if (ok)
-        dde_launched(pm_last_inst, &ip);    /* (WINOA386 asks for these) */
-    itemprops_free(&ip);
-    if (ok && g_minonrun)
+    if (start_item(g->sel) && g_minonrun)
         ShowWindow(g_frame, SW_MINIMIZE);
     return TRUE;
 }
@@ -2365,14 +2359,11 @@ static LRESULT drag_drop(HWND hwnd, group FAR *g, LPARAM lp)
 void group_run_all(HWND hwnd)
 {
     group FAR *g = grp_of(hwnd);
-    item FAR *t, FAR *keep;
+    item FAR *t;
     WORD i, k;
     if (!g)
         return;
-    keep = g->sel;
     for (i = 0;; i++) {
-        itemprops ip;
-        BOOL got;
         /* the i-th item in data order, found afresh each time: a program
            started, or an error box, lets other messages in (a DDE
            DeleteItem or DeleteGroup can free items or the group) */
@@ -2382,19 +2373,8 @@ void group_run_all(HWND hwnd)
             k++;
         if (!t)
             break;
-        g->sel = t;                     /* group_get_props reads the selection */
-        got = group_get_props(hwnd, &ip);
-        g->sel = keep;
-        if (got) {
-            if (pm_exec(g_frame, ip.cmd, ip.dir, ip.minimized, FALSE))
-                dde_launched(pm_last_inst, &ip);
-            itemprops_free(&ip);
-        }
-        if ((g = grp_of(hwnd)) != NULL && zindex(g, keep) < 0)
-            keep = g->sel;              /* the selected item went */
+        start_item(t);
     }
-    if (g)
-        g->sel = keep;
 }
 
 /* ---- for the DDE interface ---- */
@@ -3031,88 +3011,197 @@ BOOL group_register(void)
 
 
 /* ---- shortcut keys ----
-   Observed on Windows 3.1 with real keys (tests/scripts/input/
-   pmhotlaunch.txt): an item's shortcut key starts the item when the
-   program it started that way has no window any more, and otherwise
-   activates that program's window, from Program Manager and from any
-   other program alike (a second Write, started with Enter, active: the
-   key went to the first); pressed with that window active, nothing
-   changes. The key is the .GRP's word: virtual key low, modifiers high
-   (01h Shift, 02h Ctrl, 04h Alt). UNVERIFIED: an iconic window (here
-   restored), two items with one key (here the first found). */
+   As Windows 3.1's Program Manager does it (real keys, tests/scripts/
+   input/pmhotlaunch.txt, pmhotwin.txt, pmhotself.txt, pmhotdup.txt): the
+   key is given to the windows of the program an item started
+   (WM_SETHOTKEY, as they are made), and USER switches to them from any
+   program; only while Program Manager is active does the key start an item
+   (main.c, WinMain's loop). The key is the .GRP's word: virtual key low,
+   modifiers high (01h Shift, 02h Ctrl, 04h Alt, 08h a key of the extended
+   part of the keyboard). The 08h is left out here: 3.1 passes it on, and
+   USER never matches a key with it, so Ctrl+Alt+Insert started a program
+   and never found it again. */
 
-/** @brief The first top-level window of an instance. @param inst it
- *  @return the window, or NULL */
-static HWND inst_window(HINSTANCE inst)
+#define HK_MATCH 0x07FF                 /* what is compared */
+
+/** @brief An item's shortcut key, without the extended bit.
+ *  @param t the item @return the key, 0 for none */
+static WORD item_key(item FAR *t)
 {
-    HWND w;
-    for (w = GetWindow(GetDesktopWindow(), GW_CHILD); w; w = GetWindow(w, GW_HWNDNEXT))
-        if ((HINSTANCE)GetWindowWord(w, GWW_HINSTANCE) == inst && !GetWindow(w, GW_OWNER) &&
-            IsWindowVisible(w))
-            return w;
+    WORD n;
+    const BYTE FAR *k = find_tag(t, TAG_HOTKEY, &n);
+    return k && n >= 2 ? rd16(k, 0) & HK_MATCH : 0;
+}
+
+/**
+ * @brief The item that has a shortcut key.
+ * @param hk the key
+ * @param skip an item not to look at (the one being edited), or NULL
+ * @param pg gets its group
+ * @return the first one, NULL for none
+ */
+static item FAR *key_item(WORD hk, item FAR *skip, group FAR * FAR *pg)
+{
+    group FAR *g;
+    WORD i;
+    for (g = first; g && (hk &= HK_MATCH); g = g->next)
+        for (i = 0; i < g->nz; i++)
+            if (g->z[i] != skip && item_key(g->z[i]) == hk) {
+                *pg = g;
+                return g->z[i];
+            }
     return NULL;
 }
 
 /**
- * @brief A shortcut key pressed: the item that has it started, or the
- *        program it started activated.
- * @param hk the key (virtual key low, modifiers high)
- * @param act FALSE: only whether an item has it (the keyboard hook's
- *        question, main.c)
- * @return TRUE if an item has it
+ * @brief Another item's use of a shortcut key (Program Item Properties).
+ * @param hk the key
+ * @param except the group whose selected item is being edited, NULL for a
+ *        new item
+ * @param iname gets the other item's name @param gname its group's
+ * @return whether there is one
  */
-BOOL g_hkdirty;
-WORD g_hktab[HK_MAX];
-int g_hkn;
-
-/** @brief The shortcut keys' table (g_hktab) made again from the items:
- *  the keyboard hook looks only at it, on other tasks' stacks (main.c) */
-void group_hotkeys_rebuild(void)
+BOOL group_key_used(WORD hk, HWND except, LPCSTR FAR *iname, LPCSTR FAR *gname)
 {
-    group FAR *g;
-    WORD i, n;
-    int k = 0;
-    for (g = first; g; g = g->next)
-        for (i = 0; i < g->nz && k < HK_MAX; i++) {
-            const BYTE FAR *t = find_tag(g->s[i], TAG_HOTKEY, &n);
-            if (t && n >= 2 && rd16(t, 0))
-                g_hktab[k++] = rd16(t, 0) & 0x07FF;
-        }
-    g_hkn = k;
-    g_hkdirty = FALSE;
+    group FAR *g, FAR *e = except ? grp_of(except) : NULL;
+    item FAR *t = key_item(hk, e ? e->sel : NULL, &g);
+    if (!t)
+        return FALSE;
+    *iname = t->name;
+    *gname = g->name;
+    return TRUE;
 }
 
-BOOL group_hotkey(WORD hk, BOOL act)
+/** @brief Whether an item is still there (messages went by meanwhile).
+ *  @param t the item @return TRUE if some group has it */
+static BOOL item_there(item FAR *t)
 {
     group FAR *g;
-    WORD i, n;
     for (g = first; g; g = g->next)
-        for (i = 0; i < g->nz; i++) {
-            item FAR *t = g->s[i];
-            const BYTE FAR *k = find_tag(t, TAG_HOTKEY, &n);
-            itemprops ip;
-            HWND w;
-            if (!k || n < 2 || (rd16(k, 0) & 0x07FF) != hk)
-                continue;
-            if (!act)
-                return TRUE;
-            if (t->hotinst && (w = inst_window(t->hotinst)) != NULL) {
-                if (IsIconic(w))
-                    ShowWindow(w, SW_RESTORE);
-                BringWindowToTop(w);
-                SetActiveWindow(w);
-                return TRUE;
-            }
-            if (item_props(t, &ip)) {
-                if (pm_exec(g_frame, ip.cmd, ip.dir, ip.minimized, FALSE)) {
-                    t->hotinst = pm_last_inst;
-                    dde_launched(pm_last_inst, &ip);
-                    if (g_minonrun)
-                        ShowWindow(g_frame, SW_MINIMIZE);
-                }
-                itemprops_free(&ip);
-            }
+        if (zindex(g, t) >= 0)
             return TRUE;
-        }
     return FALSE;
 }
+
+/**
+ * @brief An item started, from its Properties: its program, in its
+ *        directory; WINOA386's questions about it answered from now on
+ *        (dde.c), its windows given the item's shortcut key.
+ * @param t the item (it may be gone afterwards)
+ * @return FALSE: not started
+ */
+static item FAR *starting;               /* start_item's, in ShellExecute */
+
+static BOOL start_item(item FAR *t)
+{
+    item FAR *before = starting;
+    itemprops ip;
+    BOOL ok;
+    if (!item_props(t, &ip))
+        return FALSE;
+    starting = t;
+    ok = pm_exec(g_frame, ip.cmd, ip.dir, ip.minimized, FALSE);
+    starting = before;
+    if (ok) {
+        dde_launched(pm_last_inst, &ip);
+        if (item_there(t))
+            t->inst = pm_last_inst;
+    }
+    itemprops_free(&ip);
+    return ok;
+}
+
+/**
+ * @brief A program has been started: no item's any more that had the same
+ *        instance handle before (KERNEL uses them again).
+ * @param inst it
+ */
+void group_forget_inst(HINSTANCE inst)
+{
+    group FAR *g;
+    WORD i;
+    for (g = first; g; g = g->next)
+        for (i = 0; i < g->nz; i++)
+            if (g->z[i]->inst == inst)
+                g->z[i]->inst = 0;
+}
+
+#ifndef W16_WIN2
+/** @brief The item that started a program. @param inst the program
+ *  @return the item, NULL for none */
+static item FAR *inst_item(HINSTANCE inst)
+{
+    group FAR *g;
+    WORD i;
+    for (g = first; g && inst; g = g->next)
+        for (i = 0; i < g->nz; i++)
+            if (g->z[i]->inst == inst)
+                return g->z[i];
+    return NULL;
+}
+
+/**
+ * @brief A top-level window made somewhere (the shell hook's message): one
+ *        of a program an item started gets the item's shortcut key.
+ * @param w the window
+ */
+void group_new_window(HWND w)
+{
+    item FAR *t;
+    WORD hk;
+    if (!IsWindow(w))
+        return;
+    t = inst_item((HINSTANCE)GetWindowWord(w, GWW_HINSTANCE));
+    if (t && (hk = item_key(t)) != 0)
+        SendMessage(w, WM_SETHOTKEY, hk, 0);
+}
+
+/**
+ * @brief Program Manager started a second time, by an item of its own (3.1,
+ *        pmhotself.txt): the running one's window gets the item's shortcut
+ *        key, its description as the title and its icon; with Run
+ *        Minimized it goes to its icon.
+ *        Its message comes while ShellExecute still runs.
+ * @param inst the second one
+ * @return TRUE if it has been minimized
+ */
+BOOL group_self_started(HINSTANCE inst)
+{
+    static HICON own;                   /* the copy the class has */
+    item FAR *t = starting && item_there(starting) ? starting : inst_item(inst);
+    WORD n, hk;
+    HICON h;
+    if (!t)
+        return FALSE;
+    if ((hk = item_key(t)) != 0)
+        SendMessage(g_frame, WM_SETHOTKEY, hk, 0);
+    SetWindowText(g_frame, t->name);
+    if ((h = t->hicon ? CopyIcon(g_hinst, t->hicon) : NULL) != NULL) {
+        SetClassWord(g_frame, GCW_HICON, (WORD)h);
+        if (own)
+            DestroyIcon(own);
+        own = h;
+    }
+    if (!find_tag(t, TAG_MINIMIZE, &n))
+        return FALSE;
+    ShowWindow(g_frame, SW_MINIMIZE);
+    return TRUE;
+}
+
+/**
+ * @brief A key pressed in Program Manager: the item that has it as its
+ *        shortcut key started.
+ * @param hk the key (virtual key low, modifiers high)
+ * @return TRUE if an item has it
+ */
+BOOL group_hotkey(WORD hk)
+{
+    group FAR *g;
+    item FAR *t = key_item(hk, NULL, &g);
+    if (!t)
+        return FALSE;
+    if (start_item(t) && g_minonrun)
+        ShowWindow(g_frame, SW_MINIMIZE);
+    return TRUE;
+}
+#endif

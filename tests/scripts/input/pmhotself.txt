@@ -1,0 +1,41 @@
+; Program Manager started from an item of its own with a shortcut key
+; (real keys): a new item PROGMAN.EXE with Ctrl+Alt+P; started; File
+; Manager started; the key from there
+sleep 2
+key alt+f
+sleep 0.7
+key n
+sleep 2
+key Return
+sleep 2
+type Own
+sleep 0.5
+key Tab
+sleep 0.5
+type PROGMAN.EXE
+sleep 0.5
+key alt+s
+sleep 0.7
+key p
+sleep 1.2
+shot 01-item
+key Return
+sleep 3
+shot 02-added
+key Return
+sleep 4
+shot 03-started
+key Up
+sleep 0.5
+key Left
+sleep 0.5
+key Left
+sleep 0.5
+key Left
+sleep 0.7
+key Return
+sleep 5
+shot 04-winfile
+key ctrl+alt+p
+sleep 3
+shot 05-key

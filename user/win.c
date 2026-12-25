@@ -352,6 +352,26 @@ void minmax(PWND w, MINMAXINFO __far *mm)
    observed) */
 static int cascade;
 
+/**
+ * @brief Whether WH_SHELL hears of a window: top-level ones without an
+ *        owner (US60 on 3.1: no owned popup, no child, no combo box's
+ *        list, menu or icon title); as CreateWindow ends, after the window
+ *        has been shown, and first in DestroyWindow, before it is hidden.
+ *        SHELL.DLL tells Program Manager and WINOA386 (RegisterShellHook).
+ * @param h the window
+ * @return TRUE if so
+ */
+static BOOL told_of(HWND h)
+{
+    PWND w = valid_wnd(h);
+    ATOM a;
+    if (!w || (w->style & WS_CHILD) || w->hwndOwner || h == hwndDesktop ||
+        w->lpfnWndProc == (WNDPROC)ComboLBoxWndProc)
+        return FALSE;
+    a = ((PCLS)w->cls)->atom;           /* USER's own but dialogs (32770) */
+    return a < 32768 || a > 32772 || a == 32770;
+}
+
 HWND create_window(DWORD exstyle, LPCSTR clsname, LPCSTR title, DWORD style,
                    int x, int y, int cx, int cy, HWND parent, HMENU menu,
                    HINSTANCE hinst, void __far *param)
@@ -616,6 +636,11 @@ HWND create_window(DWORD exstyle, LPCSTR clsname, LPCSTR title, DWORD style,
             sw = SW_SHOWMAXIMIZED;
         ShowWindow(h, sw);
     }
+    if (told_of(h)) {
+        shell_notify(HSHELL_WINDOWCREATED, h);
+        if (!valid_wnd(h))
+            return 0;
+    }
     return valid_wnd(h) ? h : 0;
 }
 
@@ -642,6 +667,8 @@ static void free_window(PWND w)
 {
     HWND h = HW(w);
     kill_window_timers(h);
+    if (!(w->style & WS_CHILD))
+        hotkey_set(h, 0);
     if (w->hrgnUpdate) {
         if ((WORD)w->hrgnUpdate > 1)
             delete_private(w->hrgnUpdate);
@@ -868,6 +895,11 @@ BOOL destroy_window(HWND h)
        once. 3.1 starts over then, and over again for ever: US29 dw, the
        owned window got WM_DESTROY until the stack ran out. */
     w->flags |= WF_DESTROYING;
+    if (told_of(h)) {
+        shell_notify(HSHELL_WINDOWDESTROYED, h);
+        if (!(w = valid_wnd(h)))
+            return TRUE;
+    }
     /* owned windows go first, in z-order (US29 dw.owner on 3.1: W2 W82
        O2 O82). The list is looked at again from the top after each, as
        a WM_DESTROY can change it, but a window already being destroyed is

@@ -113,8 +113,8 @@ int WINAPI ShellAbout(HWND, LPCSTR, LPCSTR, HICON);
 #define IDC_ICONLIST        0x66
 
 /* the shortcut key control (class "pmhotkey", observed) */
-#define HKM_SETHOTKEY       (WM_USER + 0)
-#define HKM_GETHOTKEY       (WM_USER + 1)
+#define HKM_SETHOTKEY       0x0032      /* WM_SETHOTKEY, WM_GETHOTKEY */
+#define HKM_GETHOTKEY       0x0033
 #define HOTKEY_CTRLALT      0x0600      /* modifier byte observed in .GRP */
 BOOL hotkey_register(void);
 BOOL iconlist_register(void);            /* 2.x: pmiconlist, pmicon */
@@ -152,6 +152,8 @@ BOOL iconlist_register(void);            /* 2.x: pmiconlist, pmicon */
 #define IDS_GROUPERROR      31  /* the caption of the one below */
 #define IDS_GROUPDAMAGED    32  /* a group file 3.1 would not read */
 #define IDS_GROUPMISSING    33  /* a group file that is not there */
+#define IDS_DUPKEYTITLE     34  /* another item has the shortcut key */
+#define IDS_DUPKEY          35
 
 /* ---- shared state ---- */
 extern HINSTANCE g_hinst;
@@ -160,12 +162,16 @@ extern BOOL g_autoarrange, g_minonrun, g_savesettings, g_isshell;
 extern char g_ini[];                    /* "PROGMAN.INI" */
 extern BOOL g_norun, g_noclose, g_nosave, g_nofilemenu;    /* [Restrictions] */
 extern BOOL g_newdriver;                /* the display driver changed (main.c) */
-BOOL group_hotkey(WORD hk, BOOL act);   /* an item's shortcut key (group.c) */
-#define HK_MAX 256                      /* shortcut keys the hook knows */
-extern BOOL g_hkdirty;                  /* g_hktab to be made again */
-extern WORD g_hktab[HK_MAX];
-extern int g_hkn;
-void group_hotkeys_rebuild(void);
+/* shortcut keys (group.c) */
+#ifndef WM_SETHOTKEY
+#define WM_SETHOTKEY 0x0032
+#define WM_GETHOTKEY 0x0033
+#endif
+BOOL group_hotkey(WORD hk);
+BOOL group_key_used(WORD hk, HWND except, LPCSTR FAR *iname, LPCSTR FAR *gname);
+void group_forget_inst(HINSTANCE inst);
+void group_new_window(HWND w);
+BOOL group_self_started(HINSTANCE inst);
 extern UINT g_editlevel;
 extern BOOL g_stock_limits;             /* [w16] ProgmanUnlimited=0 */
 
@@ -308,6 +314,7 @@ int  s_icmp(const char FAR *a, const char FAR *b);
 void s_utoa(char FAR *d, unsigned v);
 void s_itoa(char FAR *d, int v);
 int  s_atoi(const char FAR **ps);
+int ask2(HWND owner, int title_ids, int ids, const char FAR *arg, const char FAR *arg2, UINT flags);
 void message(HWND owner, int ids, const char FAR *arg);
 int  ask(HWND owner, int title_ids, int ids, const char FAR *arg, UINT flags);
 

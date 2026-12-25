@@ -2140,6 +2140,7 @@ static void drag_to(MLOOP *l, POINT pt)
 
 /* the loop: messages for the menu are read here; others are passed on */
 extern int menu_mode;
+extern WORD lastkey;                    /* input.c: Alt alone opens the menu */
 
 static void run_menu(MLOOP *l)
 {
@@ -2182,6 +2183,14 @@ static void run_menu(MLOOP *l)
         switch (msg.message) {
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN:
+            /* Alt ends the menu, and let go opens none (US60 on 3.1: the
+               control menu up, Ctrl+Alt+B, a window's hot key: the menu
+               gone, the window switched to) */
+            if (msg.wParam == VK_MENU && !(msg.lParam & 0x40000000L)) {
+                lastkey = 0;
+                l->done = TRUE;
+                continue;
+            }
             /* the characters for mnemonics come from here: without this a
                menu opened from the keyboard ignored its item letters. Not
                for Return and Esc, the menu's own keys: their WM_CHAR was

@@ -196,6 +196,8 @@ static BOOL exec_here(HWND owner, const char FAR *cmd, BOOL minimized, BOOL run)
     }
     r = (UINT)ShellExecute(owner, NULL, line, *params ? params : NULL, rdir, show);
     pm_last_inst = r > 32 ? (HINSTANCE)r : 0;
+    if (pm_last_inst)
+        group_forget_inst(pm_last_inst);
     if (rdir)
         mem_free(rdir);
     if (r == 31) {
@@ -1150,6 +1152,19 @@ BOOL CALLBACK __export ItemPropsDlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp
             ip.cmd = dlg_text(dlg, IDC_CMDLINE);
             ip.dir = dlg_text(dlg, IDC_WORKDIR);
             ip.hotkey = (WORD)SendDlgItemMessage(dlg, IDC_HOTKEY, HKM_GETHOTKEY, 0, 0);
+            {   /* another item's shortcut key: asked first; Cancel (the
+                   default) goes back to the field (3.1, pmhotdup.txt) */
+                LPCSTR in, gn;
+                if (ip.hotkey && group_key_used(ip.hotkey, props_group, &in, &gn) &&
+                    ask2(dlg, IDS_DUPKEYTITLE, IDS_DUPKEY, in, gn,
+                         MB_OKCANCEL | MB_ICONEXCLAMATION | MB_DEFBUTTON2) != IDOK) {
+                    mem_free(ip.desc);
+                    mem_free(ip.cmd);
+                    mem_free(ip.dir);
+                    SetFocus(GetDlgItem(dlg, IDC_HOTKEY));
+                    return TRUE;
+                }
+            }
             ip.minimized = IsDlgButtonChecked(dlg, IDC_ITEMMIN);
             /* only an icon chosen with Change Icon replaces the cached one */
             ip.iconpath = pi_icon_chosen && pi_iconpath ? s_dup(pi_iconpath) : NULL;

@@ -101,6 +101,26 @@ static HWND popup_of(HWND h)
     return w && (w->style & WS_VISIBLE) && !(w->style & WS_DISABLED) ? p : h;
 }
 
+/**
+ * @brief The window of an active window's group to send to the bottom, so
+ *        that all of the group goes (pos.c's owner_order): the topmost one
+ *        it owns, else itself (US60 on 3.1: A, active, with a popup under
+ *        no focus above it, went down with the popup).
+ * @param h the active window
+ * @return the window
+ */
+HWND group_head(HWND h)
+{
+    PWND w = valid_wnd(h);
+    HWND s;
+    if (!w || (w->hwndOwner && valid_wnd(w->hwndOwner)))
+        return h;
+    for (s = PW(hwndDesktop)->hwndChild; s; s = PW(s)->hwndNext)
+        if (PW(s)->hwndOwner == h && ((PCLS)PW(s)->cls)->atom != 32772)
+            return s;
+    return h;
+}
+
 static BOOL in_ring(HWND t)
 {
     PWND w = valid_wnd(t);
@@ -466,7 +486,7 @@ void switch_windows(HWND h, WPARAM cmd, LPARAM lp)
     /* (Alt+Shift+Esc from an owned popup moved nothing: 3.1, US43, from
        C's popup Cp to B; from A to Cp, A got WM_WINDOWPOSCHANGING) */
     if (cur && (!back || !GetWindow(popup_of(cur), GW_OWNER))) {
-        pos_companion = popup_of(cur);
+        pos_companion = back ? popup_of(cur) : group_head(popup_of(cur));
         pos_companion_after = back ? HWND_TOP : HWND_BOTTOM;
     }
     switch_to(t, FALSE);

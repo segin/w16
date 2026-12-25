@@ -60,7 +60,7 @@ user/                   =build/dos/USER.EXE user* uaudit shell shellk allw16* tr
 user/                   about dragoff* pmdrop tabs alttab* helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth edithandle capcursor
 user/                   trackmove gpuser deskver icons runfront* exitwin exittree destroytree nccalc mdidestroy mdimax
 user/                   swppaint childupd charmap lbdir zeroargs menuw32 lbclip lbdraw combo menutab editwrap edit32k dlgfocus input mouseall commuser
-user/                   rsrchandler drivers runbrowse winfile pmitems pmarrange pmkeys pmhotkey pmendsess pmclose dlgtrunc
+user/                   userhotkey pmhot* rsrchandler drivers runbrowse winfile pmitems pmarrange pmkeys pmhotkey pmendsess pmclose dlgtrunc
 user/                   control cplclick cpclose woarestart kbdall vgaall sysdrvall
 user/input.c            timer
 user/driver.c           timer
@@ -73,6 +73,7 @@ gdi/                    svga svgatree trails vgaall mouseall kbdall atm acroread
 # drivers
 drivers/vga/            =build/dos/VGA.DRV vga* trails icons qemubox
 drivers/svga/           =build/dos/SVGA.DRV svga* pmformat qemubox
+drivers/dosmouse/       mousecom
 drivers/mouse/          =build/dos/MOUSE.DRV mouse* mousespeed mmerge input allw16input allw16bootinput allw16nolock
 drivers/keyboard/       =build/dos/KEYBOARD.DRV kbd* input allw16input
 drivers/comm/           =build/dos/COMM.DRV comm* termclose

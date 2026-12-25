@@ -14,28 +14,34 @@
  * + Alt + E"); with none, Ctrl or Shift alone, Ctrl and Alt are added
  * (Q, Ctrl+R "Ctrl + Alt + ..", Shift+T "Ctrl + Shift + Alt + T"); with
  * Alt alone nothing changes (Alt+B is Browse's mnemonic only, Alt+F4
- * neither a key nor the dialog's Close). Backspace and Delete clear it
- * (UNVERIFIED).
+ * neither a key nor the dialog's Close). Any other key does, the arrows
+ * too, but Backspace, Delete, Space, Tab, Enter and Esc clear it (boot-test
+ * case pmhotdup). Ctrl or Shift held shows what they will make ("Ctrl +
+ * Alt + "; with both "Ctrl + Shift + "), and one let go before a key has
+ * come, or the focus going, leaves "None". A key of the keyboard's extended
+ * part has 08h too, as 3.1 stores it (group.c ignores it).
  */
 #include "progman.h"
 
 #define HK_SHIFT        0x0100          /* the modifier byte's bits */
 #define HK_CTRL         0x0200
 #define HK_ALT          0x0400
+#define HK_EXT          0x0800
 #define GWW_VALUE       0
 #define GWW_FONT        2
 
 static char cls_hotkey[] = "pmhotkey";
 
-static void key_name(WORD vk, char *buf, int size)
+static void key_name(WORD vk, BOOL ext, char *buf, int size)
 {
+    (void)ext;                          /* (2.x: GetKeyNameText names none) */
     if ((vk >= '0' && vk <= '9') || (vk >= 'A' && vk <= 'Z')) {
         buf[0] = (char)vk;
         buf[1] = 0;
     } else if (vk >= VK_F1 && vk <= VK_F24) {
         buf[0] = 'F';
         s_utoa(buf + 1, vk - VK_F1 + 1);
-    } else if (!GetKeyNameText((LONG)MapVirtualKey(vk, 0) << 16, buf, size)) {
+    } else if (!GetKeyNameText(((LONG)MapVirtualKey(vk, 0) << 16) | (ext ? 0x01000000L : 0), buf, size)) {
         buf[0] = 0;
     }
 }
@@ -55,8 +61,10 @@ static void text_of(HWND w, char *buf, int size)
         s_cat(buf, "Shift + ", size);
     if (v & HK_ALT)
         s_cat(buf, "Alt + ", size);
-    key_name(LOBYTE(v), name, sizeof name);
-    s_cat(buf, name, size);
+    if (LOBYTE(v)) {
+        key_name(LOBYTE(v), (v & HK_EXT) != 0, name, sizeof name);
+        s_cat(buf, name, size);
+    }
 }
 
 static void place_caret(HWND w)
@@ -78,19 +86,24 @@ static void place_caret(HWND w)
     SetCaretPos(1 + LOWORD(ext), 1);
 }
 
-static BOOL is_hotkey(WORD vk)
+/** @brief Shift, Ctrl or Alt itself. @param vk the key @return TRUE for them */
+static BOOL is_modifier(WORD vk)
 {
-    return (vk >= '0' && vk <= '9') || (vk >= 'A' && vk <= 'Z') ||
-           (vk >= VK_F1 && vk <= VK_F24) || (vk >= VK_NUMPAD0 && vk <= VK_DIVIDE) ||
-           vk == VK_INSERT || vk == VK_HOME || vk == VK_END || vk == VK_PRIOR ||
-           vk == VK_NEXT || (vk >= 0xBA && vk <= 0xC0) || (vk >= 0xDB && vk <= 0xDE);
+    return vk == VK_SHIFT || vk == VK_CONTROL || vk == VK_MENU;
+}
+
+/** @brief A key that clears the field. @param vk the key @return TRUE */
+static BOOL is_clear(WORD vk)
+{
+    return vk == VK_BACK || vk == VK_DELETE || vk == VK_SPACE || vk == VK_TAB || vk == VK_RETURN ||
+           vk == VK_ESCAPE;
 }
 
 LRESULT CALLBACK __export HotkeyWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg) {
     case WM_GETDLGCODE:
-        return DLGC_WANTCHARS;          /* letters are keys here, not mnemonics */
+        return DLGC_WANTCHARS | DLGC_WANTARROWS;        /* letters are keys here, not mnemonics */
     case WM_SETFONT:
         SetWindowWord(w, GWW_FONT, wp);
         if (LOWORD(lp))
@@ -107,9 +120,9 @@ LRESULT CALLBACK __export HotkeyWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         return GetWindowWord(w, GWW_VALUE);
     case WM_KEYDOWN:
     case WM_SYSKEYDOWN:
-        if (wp == VK_BACK || wp == VK_DELETE) {
+        if (is_clear(wp)) {
             SendMessage(w, HKM_SETHOTKEY, 0, 0);
-        } else if (is_hotkey(wp)) {
+        } else {
             WORD mods = (GetKeyState(VK_SHIFT) < 0 ? HK_SHIFT : 0) |
                         (GetKeyState(VK_CONTROL) < 0 ? HK_CTRL : 0) |
                         (GetKeyState(VK_MENU) < 0 || (lp & 0x20000000L) ? HK_ALT : 0);
@@ -119,11 +132,16 @@ LRESULT CALLBACK __export HotkeyWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             if (mods != (HK_SHIFT | HK_CTRL) && mods != (HK_SHIFT | HK_ALT) &&
                 mods != (HK_SHIFT | HK_CTRL | HK_ALT))
                 mods |= HOTKEY_CTRLALT; /* none, or one: Ctrl and Alt added */
-            SendMessage(w, HKM_SETHOTKEY, mods | (BYTE)wp, 0);
-        } else if (msg == WM_SYSKEYDOWN) {
-            break;                      /* Alt+letter: dialog mnemonics */
+            if (!is_modifier(wp))
+                mods |= (BYTE)wp | (lp & 0x01000000L ? HK_EXT : 0);
+            SendMessage(w, HKM_SETHOTKEY, mods, 0);
         }
         return 0;
+    case WM_KEYUP:
+    case WM_SYSKEYUP:
+        if (is_modifier(wp) && GetWindowWord(w, GWW_VALUE) && !LOBYTE(GetWindowWord(w, GWW_VALUE)))
+            SendMessage(w, HKM_SETHOTKEY, 0, 0);
+        break;
     case WM_CHAR:
         return 0;
     case WM_LBUTTONDOWN:
@@ -144,6 +162,8 @@ LRESULT CALLBACK __export HotkeyWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_KILLFOCUS:
         DestroyCaret();
+        if (!LOBYTE(GetWindowWord(w, GWW_VALUE)) && GetWindowWord(w, GWW_VALUE))
+            SendMessage(w, HKM_SETHOTKEY, 0, 0);
         return 0;
     case WM_ENABLE:
         InvalidateRect(w, NULL, TRUE);

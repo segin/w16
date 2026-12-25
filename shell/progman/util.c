@@ -221,9 +221,17 @@ int s_atoi(const char FAR **ps)
     return neg ? -v : v;
 }
 
-/* A message box: string resource `ids` with "%s" replaced by arg, under
-   the title string `title_ids`. Returns MessageBox's answer. */
-int ask(HWND owner, int title_ids, int ids, const char FAR *arg, UINT flags)
+/**
+ * @brief A message box: a string resource with its first "%s" replaced by
+ *        arg, the next by arg2.
+ * @param owner its owner
+ * @param title_ids the title, a string resource
+ * @param ids the text
+ * @param arg, arg2 what goes in, or NULL
+ * @param flags MessageBox's
+ * @return MessageBox's answer
+ */
+int ask2(HWND owner, int title_ids, int ids, const char FAR *arg, const char FAR *arg2, UINT flags)
 {
     /* our own resource strings: these buffers fit all of them */
     char fmt[200], title[40];
@@ -232,7 +240,7 @@ int ask(HWND owner, int title_ids, int ids, const char FAR *arg, UINT flags)
     fmt[0] = title[0] = 0;              /* (if LoadString fails) */
     LoadString(g_hinst, ids, fmt, sizeof fmt);
     LoadString(g_hinst, title_ids, title, sizeof title);
-    text = mem_alloc(s_len(fmt) + (arg ? s_len(arg) : 0) + 1);
+    text = mem_alloc(s_len(fmt) + (arg ? s_len(arg) : 0) + (arg2 ? s_len(arg2) : 0) + 1);
     if (!text)
         return MessageBox(owner, fmt, title, flags);
     for (i = 0; fmt[i]; i++) {
@@ -241,6 +249,8 @@ int ask(HWND owner, int title_ids, int ids, const char FAR *arg, UINT flags)
             for (k = 0; arg[k]; k++)
                 text[j++] = arg[k];
             i++;
+            arg = arg2;
+            arg2 = NULL;
         } else {
             text[j++] = fmt[i];
         }
@@ -249,6 +259,12 @@ int ask(HWND owner, int title_ids, int ids, const char FAR *arg, UINT flags)
     r = MessageBox(owner, text, title, flags);
     mem_free(text);
     return r;
+}
+
+/** @brief ask2 with one argument. */
+int ask(HWND owner, int title_ids, int ids, const char FAR *arg, UINT flags)
+{
+    return ask2(owner, title_ids, ids, arg, NULL, flags);
 }
 
 #ifndef W16_WIN2

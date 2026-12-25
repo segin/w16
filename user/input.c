@@ -904,12 +904,31 @@ static BOOL consume(WORD at, const SYSEV *e)
     return ok;
 }
 
+/**
+ * @brief GetKeyState's array, and the last key pressed, as of a key event
+ *        taken from the system queue.
+ * @param e the event
+ */
+static void key_taken(const SYSEV *e)
+{
+    BYTE vk = (BYTE)e->wParam;
+    if (e->lParam & 0x80000000L)
+        qkeystate[vk] &= ~0x80;
+    else {
+        lastkey = vk;
+        if (!(qkeystate[vk] & 0x80))
+            qkeystate[vk] ^= 1;
+        qkeystate[vk] |= 0x80;
+    }
+}
+
 BOOL input_message(HQUEUE hq, HWND hf, UINT lo, UINT hi, BOOL remove, MSG __far *m)
 {
     SYSEV e;
     HWND target;
     PWND w;
     int hit = HTCLIENT;
+    BOOL keys_left = FALSE;     /* a key passed over for the filter */
     WORD f, at = 0;             /* the event looked at, from the head */
     for (;; at++) {
         f = irq_off();
@@ -1118,14 +1137,32 @@ BOOL input_message(HQUEUE hq, HWND hf, UINT lo, UINT hi, BOOL remove, MSG __far 
                 m->lParam = MAKELONG(c.x, c.y);
             }
         } else {
+            /* a window's hot key (hotkey.c): taken here, whichever task
+               reads and whatever it asked for, PM_NOREMOVE included, and
+               before any hook: the active window is posted SC_HOTKEY (3.1,
+               US60). Not when a key before this one was left in the queue:
+               the shift keys as of this one are not known then */
+            if (!keys_left && (e.msg == WM_KEYDOWN || e.msg == WM_SYSKEYDOWN) &&
+                (target = hotkey_pressed((BYTE)e.wParam, qkeystate)) != 0) {
+                BOOL took = consume(at, &e);
+                at = (WORD)-1;
+                if (!took)
+                    continue;
+                PostMessage(hwndActive, WM_SYSCOMMAND, SC_HOTKEY, MAKELONG(target, 0));
+                key_taken(&e);
+                journal_record(&e);
+                continue;
+            }
             target = key_target();
             w = valid_wnd(target);
             if (w && w->hq && w->hq != hq) {
                 set_wakebit(w->hq, QS_KEY);
                 return FALSE;
             }
-            if (!wanted(e.msg, e.msg, w ? target : hwndActive, hf, lo, hi))
+            if (!wanted(e.msg, e.msg, w ? target : hwndActive, hf, lo, hi)) {
+                keys_left = TRUE;
                 continue;
+            }
             if (!remove) {
                 m->hwnd = w ? target : hwndActive;
                 m->message = e.msg;
@@ -1148,25 +1185,13 @@ BOOL input_message(HQUEUE hq, HWND hf, UINT lo, UINT hi, BOOL remove, MSG __far 
             /* WH_KEYBOARD as the key is taken; nonzero: thrown away (US30
                kbd on 3.1) */
             if (kbd_hook(HC_ACTION, e.wParam, e.lParam)) {
-                /* a key-down thrown away still counts as the last key
-                   pressed: Alt let go after Ctrl+Alt+R taken by Program
-                   Manager's shortcut-key hook opened no menu on Windows
-                   3.1 (tests/scripts/input/pmhotlaunch.txt) */
-                if (!(e.lParam & 0x80000000L))
-                    lastkey = (BYTE)e.wParam;
+                /* GetKeyState has it all the same (US60 on 3.1: Ctrl and
+                   Alt thrown away, B a window's Ctrl+Alt+B), and a
+                   key-down counts as the last key pressed */
+                key_taken(&e);
                 continue;
             }
-            {
-                BYTE vk = (BYTE)e.wParam;
-                if (e.lParam & 0x80000000L)
-                    qkeystate[vk] &= ~0x80;
-                else {
-                    lastkey = vk;
-                    if (!(qkeystate[vk] & 0x80))
-                        qkeystate[vk] ^= 1;
-                    qkeystate[vk] |= 0x80;
-                }
-            }
+            key_taken(&e);
             /* Print Screen: a copy of the screen on the clipboard;
                KEYBOARD's BX (the scan-code byte here) 1 the whole screen,
                0 the active window (Alt+Print Screen). Only the key-up is

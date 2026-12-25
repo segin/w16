@@ -535,18 +535,29 @@ void start_taskman(int x, int y)
     WinExec(cmd, SW_SHOWNORMAL);
 }
 
-/* USER.172 SwitchToThisWindow(hwnd, fRestore) (Schulman, Undocumented
-   Windows: the Task List's Switch To; fRestore restores an icon). On 3.1
-   (probe TM2 under the Task List, ARCHITECTURE.md 15.5) the window is
-   activated and brought to the top, then an icon gets WM_SYSCOMMAND
-   SC_RESTORE (it answers WM_QUERYOPEN and is restored by DefWindowProc).
-   UNVERIFIED: fRestore FALSE (only activated here) */
-void WINAPI SwitchToThisWindow(HWND h, BOOL restore)
+/**
+ * @brief SwitchToThisWindow (USER.172; Schulman, Undocumented Windows): the
+ *        Task List's Switch To, a window's hot key. As the switching keys
+ *        do it (US60 on 3.1): SetWindowPos to the top, which activates the
+ *        window, a disabled one too.
+ * @param h the window
+ * @param alttab TRUE: as Alt+Tab, an icon then restored (WM_SYSCOMMAND
+ *        SC_RESTORE sent); FALSE: as Alt+Esc, the window active until now
+ *        and its group to the bottom, an icon stays one
+ */
+void WINAPI SwitchToThisWindow(HWND h, BOOL alttab)
 {
+    extern HWND pos_companion, pos_companion_after;     /* pos.c */
+    extern HWND group_head(HWND h);                     /* switch.c */
     if (!valid_wnd(h))
         return;
-    activate_window(h, FALSE);
-    if (restore && IsIconic(h))
+    if (!alttab && hwndActive && hwndActive != h && valid_wnd(hwndActive)) {
+        pos_companion = group_head(hwndActive);
+        pos_companion_after = HWND_BOTTOM;
+    }
+    SetWindowPos(h, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    pos_companion = 0;
+    if (alttab && IsIconic(h))
         send_message(h, WM_SYSCOMMAND, SC_RESTORE, 0);
 }
 
@@ -717,6 +728,8 @@ static void track_caption_button(HWND h, int hit)
                      MAKELONG(m.pt.x, m.pt.y));
 }
 
+extern int menu_mode;                   /* input.c: menu loops running */
+
 static void sys_command(HWND h, PWND w, WPARAM cmd, LPARAM lp)
 {
     switch (cmd & 0xFFF0) {
@@ -785,6 +798,14 @@ static void sys_command(HWND h, PWND w, WPARAM cmd, LPARAM lp)
         /* (an MDI child's are DefMDIChildProc's) */
         if (!(w->style & WS_CHILD))
             switch_windows(h, cmd, lp);
+        break;
+    case SC_HOTKEY:
+        /* a window's hot key (input.c, hotkey.c), lParam the window: its
+           last active popup (3.1, US60) */
+        if (valid_wnd(LOWORD(lp))) {
+            HWND p = GetLastActivePopup(LOWORD(lp));
+            SwitchToThisWindow(valid_wnd(p) ? p : LOWORD(lp), TRUE);
+        }
         break;
     case SC_SCREENSAVE:                 /* SYSTEM.INI's saver (3.1 SDK) */
         screensave_run();
@@ -1004,7 +1025,19 @@ LRESULT WINAPI DefWindowProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_QUERYENDSESSION:
     case WM_QUERYOPEN:
         return 1;
+    case WM_SETHOTKEY:                  /* (the high word 0 always: 3.1, US60) */
+        return hotkey_set(h, wp);
+    case WM_GETHOTKEY:
+        return hotkey_get(h);
     case WM_SYSCOMMAND:
+        /* a hot key does nothing while the mouse is captured (a menu, a
+           window being moved, Alt+Tab's box), nor in a disabled window,
+           and WH_CBT is not asked then (3.1, US60) */
+        if ((wp & 0xFFF0) == SC_HOTKEY) {
+            if (hwndCapture || menu_mode || (w->style & WS_DISABLED))
+                return 0;
+            wp = SC_HOTKEY;             /* (WH_CBT sees F150h for F155h) */
+        }
         /* WH_CBT first; nonzero: nothing (US30 cbt on 3.1: C8 with the
            SC_ value, a refused SC_MAXIMIZE left the window as it was) */
         if (cbt_hook(HCBT_SYSCOMMAND, wp, lp) || !(w = valid_wnd(h)))

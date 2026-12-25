@@ -196,6 +196,11 @@
 #   wnet       USER's network functions with a driver that logs its calls,
 #              without one, and with WIN /N; OpenFile with network names
 #              (US57, tests/wnetcmp.sh)
+#   userhotkey window hot keys (US60, tests/apps/us60.c, its keys played from
+#              a journal): WM_SETHOTKEY's answers, what a key's press does,
+#              SwitchToThisWindow, what WH_SHELL is told, on 3.1's USER and
+#              w16's: tests/scripts/us60log.py's lines identical, and the
+#              one deliberate difference as it is meant
 #   menubits   a menu bar's bitmaps by number (US58): 3.1 and w16's USER on
 #              3.1's display driver, 0 pixels
 #   vserverlan three real WfW 3.11 clients at work on w16's file server, on
@@ -1082,6 +1087,16 @@
 #              Alt+Tab (switched to, not started again), with another
 #              program active; Home and End in a group; w16 PROGMAN's
 #              screens after each key against Microsoft's, to the pixel
+#   pmhotwin   shortcut keys, windows and Program Manager under real keys,
+#              parts win (pmhotwin.txt: the key from File Manager before and
+#              after the item's program runs, the program behind, an icon,
+#              ended), dos (pmhotdos.txt, 386 Enhanced mode: the key in a
+#              full-screen DOS box, w16's WIN386 and WINOA386 too), dup (pmhotdup.txt: a key another item has, the box,
+#              Cancel, OK; the field's arrows, Insert, clearing keys, Ctrl
+#              and Shift held) and self (pmhotself.txt: PROGMAN.EXE as an
+#              item with a key): w16's PROGMAN on 3.1, and with w16's USER,
+#              every screen as Microsoft's (the group icons, the pointer,
+#              File Manager's status bar left out)
 #   pmendsess  Windows ended by another program's ExitWindows (SNAP from
 #              load=, Program Manager the shell, its frame moved first):
 #              w16 PROGMAN saves Window= as Microsoft's does
@@ -1612,7 +1627,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel mousecom dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir tcpip tcptools ifshlp ramdrive clipsrv winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
+cases=${*:-kernel mousecom dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk userhotkey gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmhotwin pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir tcpip tcptools ifshlp ramdrive clipsrv winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -5674,6 +5689,29 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         if "$root/tests/wnetcmp.sh" "$out/wnet" check > "$out/wnet.txt" 2>&1; then
             echo "ok   wnet: USER's network functions, the driver's calls, WIN /N ($(awk '/^ok/ { n += $3 } END { print n }' "$out/wnet.txt") lines)"
         else echo "FAIL wnet: $(grep -m1 '^FAIL' "$out/wnet.txt" || echo 'no result') ($out/wnet.txt)"; fails=$((fails + 1)); fi ;;
+    userhotkey)
+        r=ok
+        set -- -r -t 200 -W US60.END -f "$root/build/dos/US60.EXE=US60.EXE" \
+            -f "$root/build/dos/US60B.EXE=WINDOWS/US60B.EXE" -i 'boot:shell=C:\US60.EXE'
+        refrun userhotkey-ref userhotkey "$root/tests/dropin.sh" "$@" -o "$out/userhotkey-ref"
+        "$root/tests/dropin.sh" "$@" -f "$user=WINDOWS/SYSTEM/USER.EXE" -i w16:DesktopVersion=0 \
+            -o "$out/userhotkey-w16" > "$out/userhotkey-w16.txt" 2>&1 || true
+        for k in ref w16; do
+            [ -f "$out/userhotkey-$k/c/US60.END" ] || { r="$k: the probe did not end"; break; }
+            tr -d '\r' < "$out/userhotkey-$k/c/US60.LOG" > "$out/userhotkey-$k.log"
+            python3 "$root/tests/scripts/us60log.py" "$out/userhotkey-$k.log" > "$out/userhotkey-$k.cmp"
+        done
+        [ "$r" != ok ] || cmp -s "$out/userhotkey-ref.cmp" "$out/userhotkey-w16.cmp" ||
+            r="the logs differ, first at line $(diff "$out/userhotkey-ref.cmp" "$out/userhotkey-w16.cmp" | head -1) ($out/userhotkey-ref.cmp, userhotkey-w16.cmp)"
+        # step 14: the first window with the key hidden: 3.1 does nothing,
+        # w16 goes to the next one that has it
+        for k in ref:US60A w16:US60B; do
+            [ "$r" = ok ] || break
+            [ "$(sed -n '/^step 14$/,/^step 15$/s/^state act=\([^ ]*\).*/\1/p' "$out/userhotkey-${k%%:*}.log")" = "${k#*:}" ] ||
+                r="${k%%:*}: a hidden window's key: ${k#*:} is not active"
+        done
+        if [ "$r" = ok ]; then echo "ok   userhotkey: window hot keys as 3.1's ($(wc -l < "$out/userhotkey-ref.cmp") lines the same)"
+        else echo "FAIL userhotkey: $r ($out)"; fails=$((fails + 1)); fi ;;
     menubits)
         r=ok
         set -- -r -t 60 -f "$root/build/dos/US58.EXE=US58.EXE" -i 'boot:shell=C:\US58.EXE'
@@ -6932,6 +6970,68 @@ print(max(sum(1 for x in range(160, 480) if im.getpixel((x, y)) == (0, 0, 170)) 
         done
         if [ "$r" = ok ]; then echo "ok   pmhotlaunch: item shortcut keys start and switch to programs as 3.1's (w16 PROGMAN)"
         else echo "FAIL pmhotlaunch: $r ($out)"; fails=$((fails + 1)); fi ;;
+    pmhotwin)
+        r=ok
+        k386=$root/.tools/ref/win31/cdrive/WINDOWS/SYSTEM/KRNL386.EXE
+        for p in ${part:-win dup self dos}; do
+            if [ $p = dos ]; then
+                scr=$root/tests/scripts/input/pmhotdos.txt
+                set -- -r -p 386 -c "WIN /3 /B" -f "$k386=WINDOWS/SYSTEM/KRNL386.EXE"
+                refrun pmhotdos-ref pmhotwin env DROPIN_NOREDIR=1 INPUTRUN_KEYDELAY=150 INPUTRUN_STAY=1 \
+                    "$root/tests/inputrun.sh" -s -b 200 -t 400 "$scr" "$out/pmhotdos-ref" "$@"
+                DROPIN_NOREDIR=1 INPUTRUN_KEYDELAY=150 INPUTRUN_STAY=1 \
+                    "$root/tests/inputrun.sh" -s -b 200 -t 400 "$scr" "$out/pmhotdos-w16" "$@" \
+                    -f "$user=WINDOWS/SYSTEM/USER.EXE" -f "$root/build/win386/WIN386.EXE=WINDOWS/SYSTEM/WIN386.EXE" \
+                    -f "$root/build/dos/WINOA386.MOD=WINDOWS/SYSTEM/WINOA386.MOD" \
+                    -f "$root/build/dos/PROGMAN.EXE=WINDOWS/PROGMAN.EXE" -i w16:DesktopVersion=0 \
+                    > "$out/pmhotdos-w16.txt" 2>&1 || true
+                for k in ref w16; do
+                    [ "$(magick identify -format '%wx%h' "$out/pmhotdos-$k/03-dos.png" 2>/dev/null)" = 720x400 ] ||
+                        { r="dos, $k: no full-screen DOS box"; break; }
+                    # (Write, the box's icon; the pointer and the caret not)
+                    magick "$out/pmhotdos-$k/04-key.png" -fill black -draw "rectangle 312,228 345,270 rectangle 24,48 36,72" \
+                        "$out/pmhotdos-$k-m.png" 2>/dev/null || r="dos, $k: no 04-key"
+                done
+                [ "$r" = ok ] || break
+                n=$(magick compare -metric AE "$out/pmhotdos-w16-m.png" "$out/pmhotdos-ref-m.png" "$out/pmhotdos-04-key-diff.png" 2>&1 >/dev/null || true)
+                n=${n%%[. ]*}
+                [ "${n:-99999}" -le 40 ] || { r="dos: 04-key.png: $n pixels differ"; break; }
+                continue
+            fi
+            scr=$root/tests/scripts/input/pmhot$p.txt
+            refrun pmhot$p-ref pmhotwin "$root/tests/inputrun.sh" -s -b 40 -t 200 "$scr" "$out/pmhot$p-ref" -r
+            ls "$out/pmhot$p-ref"/[01]*.png > /dev/null 2>&1 || { r="$p: the reference has no screens"; break; }
+            for k in pm us; do
+                set -- -f "$root/build/dos/PROGMAN.EXE=WINDOWS/PROGMAN.EXE"
+                [ $k = pm ] || set -- "$@" -f "$user=WINDOWS/SYSTEM/USER.EXE" -i w16:DesktopVersion=0
+                "$root/tests/inputrun.sh" -s -b 40 -t 200 "$scr" "$out/pmhot$p-$k" -r "$@" \
+                    > "$out/pmhot$p-$k.txt" 2>&1 || true
+                # (the group icons; the pointer; File Manager's status bar;
+                # the item Own's icon, Program Manager's; w16's USER: the
+                # focus rectangle in File Manager's tree, there before too)
+                m="rectangle 72,310 290,342 rectangle 312,228 345,270 rectangle 0,456 639,479"
+                [ $k = pm ] || m="$m rectangle 26,105 91,120"
+                [ $p != self ] || m="$m rectangle 322,186 364,228"
+                for f in "$out/pmhot$p-ref"/[01]*.png; do
+                    s=$(basename "$f")
+                    [ -f "$out/pmhot$p-$k/$s" ] || { r="$p, $k: no $s"; break; }
+                    magick "$f" -fill black -draw "$m" "$out/pmhot$p-$k-a.png"
+                    magick "$out/pmhot$p-$k/$s" -fill black -draw "$m" "$out/pmhot$p-$k-b.png"
+                    n=$(magick compare -metric AE "$out/pmhot$p-$k-b.png" "$out/pmhot$p-$k-a.png" "$out/pmhot$p-$k-${s%.png}-diff.png" 2>&1 >/dev/null || true)
+                    n=${n%%[. ]*}
+                    # (a caret: 16; Write's is taller; USER's own message box
+                    # stands otherwise: its buttons' gap, 10.4)
+                    lim=40
+                    case $p$k$s in dupus*box.png) lim=1500 ;; esac
+                    [ "${n:-99999}" -le $lim ] || { r="$p, $k: $s: $n pixels differ"; break; }
+                done
+                rm -f "$out/pmhot$p-$k-a.png" "$out/pmhot$p-$k-b.png"
+                [ "$r" = ok ] || break 2
+            done
+        done
+        if [ -n "$part" ]; then partdone "$r"
+        elif [ "$r" = ok ]; then echo "ok   pmhotwin: shortcut keys start items and find their windows, a key twice, Program Manager's own key: as 3.1's (w16 PROGMAN, w16 USER)"
+        else echo "FAIL pmhotwin: $r ($out)"; fails=$((fails + 1)); fi ;;
     pmendsess)
         printf 'wait 6000\r\nplace Progman 20 20 500 330\r\nwait 1000\r\nexitwin\r\nwait 3000\r\n' > "$out/pmendsess.txt"
         for k in ref pm; do
@@ -9166,6 +9266,7 @@ caseparts() {
     alttabdos) echo "$1@std $1@e386 $1@w386 $1@treestd $1@tree386" ;;
     runbrowse) echo "$1@cmp $1@all" ;;
     missingdll) echo "$1@pm $1@tk59 $1@tree" ;;
+    pmhotwin) echo "$1@win $1@dup $1@self $1@dos" ;;
     runassoc) echo "$1@probe $1@pm $1@pmk286 $1@pmk386 $1@tree $1@dir" ;;
     runpe) echo "$1@k286 $1@k386 $1@on286 $1@on386" ;;
     olecli) printf '%s@tree %s@cardw16 ' "$1" "$1"; for v in $(cd "$root/tests/ole/obs" && ls *.txt | sed 's/\.txt$//'); do printf '%s@%s ' "$1" "$v"; done ;;

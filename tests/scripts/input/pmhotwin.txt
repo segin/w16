@@ -1,0 +1,56 @@
+; Program Manager and window hot keys (real keys): Main's last item (Read
+; Me: Write) given Ctrl+Alt+R in Properties; the key from File Manager,
+; nothing started with it yet; the key from Program Manager (starts it);
+; from File Manager again (its window brought up); with Write minimised;
+; with Write closed, from Program Manager's message loop again
+sleep 2
+key Down
+sleep 0.5
+key Right
+sleep 0.5
+key Right
+sleep 0.7
+key alt+f
+sleep 0.7
+key p
+sleep 2
+key alt+s
+sleep 0.7
+key r
+sleep 1.2
+key Return
+sleep 2
+key Up
+sleep 0.5
+key Left
+sleep 0.5
+key Left
+sleep 0.7
+key Return
+sleep 5
+shot 01-winfile
+key ctrl+alt+r
+sleep 5
+shot 02-not-running
+key alt+Tab
+sleep 2
+key ctrl+alt+r
+sleep 5
+shot 03-started
+key alt+Escape
+sleep 2
+shot 04-behind
+key ctrl+alt+r
+sleep 3
+shot 05-back
+key alt+space
+sleep 0.7
+key n
+sleep 2
+shot 06-icon
+key ctrl+alt+r
+sleep 3
+shot 07-restored
+key alt+F4
+sleep 3
+shot 08-closed

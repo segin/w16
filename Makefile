@@ -4370,6 +4370,15 @@ $(DOS)/US59.EXE: $(B)/tests/start.o $(B)/tests/us59.o tests/apps/app.lnk
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/us59.map file { $(B)/tests/start.o $(B)/tests/us59.o }
 dos: $(DOS)/US59.EXE
+# US60: window hot keys (tests/apps/us60.c), and its other task's module
+$(DOS)/US60.EXE: $(B)/tests/start.o $(B)/tests/us60.o $(B)/tests/us29s.o tests/apps/app.lnk tests/apps/us37.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/us37.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/us60.map file { $(B)/tests/start.o $(B)/tests/us60.o $(B)/tests/us29s.o }
+$(DOS)/US60B.EXE: $(DOS)/US60.EXE tools/nerename.py
+	cp $< $@
+	python3 tools/nerename.py $@ --module US6B
+dos: $(DOS)/US60.EXE $(DOS)/US60B.EXE
 # CWD: the directory a run= program starts in (tests/apps/cwd.c)
 $(DOS)/CWD.EXE: $(B)/tests/start.o $(B)/tests/cwd.o tests/apps/app.lnk
 	@mkdir -p $(@D)

@@ -1,0 +1,38 @@
+; A window hot key pressed in a full-screen DOS box (386 Enhanced mode,
+; real keys): Read Me given Ctrl+Alt+R and started with it, the MS-DOS
+; Prompt started, the key there: Write in front, the box an icon
+sleep 4
+key Down
+sleep 0.5
+key Right
+sleep 0.5
+key Right
+sleep 0.7
+key alt+f
+sleep 1
+key p
+sleep 2
+key alt+s
+sleep 0.7
+key r
+sleep 1.2
+key Return
+sleep 2
+key ctrl+alt+r
+sleep 6
+shot 01-write
+key alt+Escape
+sleep 2
+key Up
+sleep 0.5
+key Right
+sleep 0.5
+key Right
+sleep 0.7
+shot 02-pm
+key Return
+sleep 15
+shot 03-dos
+key ctrl+alt+r
+sleep 8
+shot 04-key

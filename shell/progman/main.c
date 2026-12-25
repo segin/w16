@@ -592,54 +592,28 @@ static void pen_register(BOOL on)
         reg(1, on);                     /* RPA_DEFAULT */
 }
 
-#define WM_PMHOTKEY (WM_USER + 0x7E)    /* an item's shortcut key (wParam) */
-static HHOOK kb_hook;
-static FARPROC kb_thunk;
+#define WM_PMSELF (WM_USER + 100)       /* a second Program Manager started: wParam it */
+extern BOOL FAR PASCAL RegisterShellHook(HWND w, WORD on);      /* SHELL.102 */
+static UINT wm_created;                 /* the shell hook's message for a new window */
 
 /**
- * @brief The keyboard hook (WH_KEYBOARD, every task's keys): a key with
- *        modifiers that an item has as its shortcut key is taken, and
- *        Program Manager starts or activates the item's program when its
- *        own message comes (group_hotkey). Items' shortcut keys work
- *        from any program on Windows 3.1 (group.c, "shortcut keys").
- * It runs on the pressing task's stack: __loadds gives it Program
- * Manager's DGROUP (the smart callbacks of -zWs take DS from SS).
- * @param code HC_ACTION as the key is taken
- * @param vk the virtual key
- * @param lp the key data (bit 31: released, bit 30: already down)
- * @return nonzero: the key taken
+ * @brief A message of Program Manager's loop: a key that is an item's
+ *        shortcut key starts the item (3.1: only while Program Manager's
+ *        window is the active one; from other programs the key reaches the
+ *        started program's window through USER, or nobody).
+ * @param m the message
+ * @return TRUE: taken
  */
-DWORD CALLBACK __export __loadds KbHookProc(int code, WPARAM vk, LPARAM lp)
+static BOOL shortcut_key(const MSG *m)
 {
-    if (code == HC_ACTION && !(lp & 0xC0000000L) && vk != VK_SHIFT && vk != VK_CONTROL &&
-        vk != VK_MENU) {
-        WORD mods = (GetKeyState(VK_SHIFT) < 0 ? 0x0100 : 0) | (GetKeyState(VK_CONTROL) < 0 ? 0x0200 : 0) |
-                    (GetKeyState(VK_MENU) < 0 ? 0x0400 : 0);
-        WORD hk = mods | (BYTE)vk;
-        int i;
-        /* (on the pressing task's stack: only g_hktab, no pointers to
-           locals, which are not in Program Manager's DGROUP here) */
-        for (i = 0; mods && i < g_hkn; i++)
-            if (g_hktab[i] == hk) {
-                PostMessage(g_frame, WM_PMHOTKEY, hk, 0);
-                return 1;
-            }
-    }
-    return CallNextHookEx(kb_hook, code, vk, lp);
-}
-
-/** @brief The keyboard hook installed (TRUE) or taken off (FALSE).
- *  @param on which */
-void pm_kbhook(BOOL on)
-{
-    if (on && !kb_hook) {
-        kb_thunk = MakeProcInstance((FARPROC)KbHookProc, g_hinst);
-        kb_hook = SetWindowsHookEx(WH_KEYBOARD, (HOOKPROC)kb_thunk, g_hinst, NULL);
-    } else if (!on && kb_hook) {
-        UnhookWindowsHookEx(kb_hook);
-        FreeProcInstance(kb_thunk);
-        kb_hook = NULL;
-    }
+    WORD mods;
+    if ((m->message != WM_KEYDOWN && m->message != WM_SYSKEYDOWN) || (m->lParam & 0x40000000L) ||
+        GetActiveWindow() != g_frame || m->wParam == VK_RETURN || m->wParam == VK_SHIFT ||
+        m->wParam == VK_CONTROL || m->wParam == VK_MENU)
+        return FALSE;
+    mods = (GetKeyState(VK_SHIFT) < 0 ? 0x0100 : 0) | (GetKeyState(VK_CONTROL) < 0 ? 0x0200 : 0) |
+           (GetKeyState(VK_MENU) < 0 ? 0x0400 : 0);
+    return group_hotkey(mods | (BYTE)m->wParam);
 }
 #endif
 
@@ -663,10 +637,20 @@ LRESULT CALLBACK __export FrameWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
     if (msg == WM_CLOSE)
         dbg("FrameWndProc WM_CLOSE", 0);
 #endif
+#ifndef W16_WIN2
+    if (msg >= 0xC000 && msg == wm_created) {
+        group_new_window((HWND)wp);
+        return 0;
+    }
+#endif
     switch (msg) {
     case WM_CREATE: {
         CLIENTCREATESTRUCT cc;
         g_frame = hwnd;
+#ifndef W16_WIN2
+        wm_created = RegisterWindowMessage("OTHERWINDOWCREATED");
+        RegisterShellHook(hwnd, 1);
+#endif
 #ifdef W16_WIN2
         SetMenu(hwnd, pm_load_menu(g_hinst, MAKEINTRESOURCE(IDM_MAIN)));
 #endif
@@ -776,13 +760,12 @@ LRESULT CALLBACK __export FrameWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
             save_settings(FALSE);
         return 0;
 #ifndef W16_WIN2
-    case WM_PMHOTKEY:
-        group_hotkey((WORD)wp, TRUE);
-        return 0;
+    case WM_PMSELF:
+        return group_self_started((HINSTANCE)wp);
 #endif
     case WM_DESTROY:
 #ifndef W16_WIN2
-        pm_kbhook(FALSE);
+        RegisterShellHook(hwnd, 0);
         pen_register(FALSE);
 #endif
         help_quit(hwnd);               /* UNVERIFIED: the original's */
@@ -834,6 +817,10 @@ int PASCAL WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int show)
     if (hprev) {
         /* one Program Manager: bring the existing one forward */
         HWND w = FindWindow(cls_frame, NULL);
+#ifndef W16_WIN2
+        if (w && SendMessage(w, WM_PMSELF, (WPARAM)hinst, 0))
+            return 0;
+#endif
         if (w) {
             if (IsIconic(w))
                 ShowWindow(w, SW_RESTORE);
@@ -917,7 +904,6 @@ int PASCAL WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int show)
     UpdateWindow(g_frame);
     load_groups();
 #ifndef W16_WIN2
-    pm_kbhook(TRUE);
     pen_register(TRUE);
 #endif
     if (g_isshell)
@@ -926,8 +912,8 @@ int PASCAL WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int show)
     acc = LoadAccelerators(hinst, MAKEINTRESOURCE(IDA_MAIN));
     while (GetMessage(&msg, NULL, 0, 0)) {
 #ifndef W16_WIN2
-        if (g_hkdirty)
-            group_hotkeys_rebuild();
+        if (shortcut_key(&msg))
+            continue;
 #endif
         if (!TranslateMDISysAccel(g_client, &msg) &&
             !TranslateAccelerator(g_frame, acc, &msg)) {
