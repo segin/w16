@@ -161,7 +161,7 @@ ole/olecli/             =build/dos/OLECLI.DLL olecli olesvr missingdll msvcapps
 ole/olesvr/             =build/dos/OLESVR.DLL olesvr
 
 # 386 Enhanced mode
-win386/                 =build/win386/WIN386.EXE win386* k386* dosx* vsd vdmad memsvc vmprobe msvc* cvdos msquery
+win386/                 =build/win386/WIN386.EXE win386* k386* dosx* vsd vdmad vmevents memsvc vmprobe msvc* cvdos msquery
 # MS-DOS 4.00 (vendored, make msdos): the cases that boot it from a disk image
 msdos/                  cpuflags qemubox win386hdd
 win386/vserver/          vserver vserverlan

@@ -168,6 +168,7 @@ struct vm {
     void *exec;
     u16 refstk_seg, refstk_top;     /* the V86 stack of the VMM's nested calls */
     u8 *inst;               /* its instance data while another VM runs */
+    int ev_if0;             /* Resume_Exec waits with the VM's interrupts off (vxd.c) */
     int crit;               /* in a DOS critical section (INT 2Ah 80h/81h) */
     int indos;              /* inside an INT 21h call the VMM made (v86_int) */
     int ndos;               /* V86 INT 21h calls under way (vm_int21): their */
@@ -335,6 +336,12 @@ struct svcregs {
 };
 #pragma pack()
 u32 __cdecl vmm_call_proc(u32 proc, struct svcregs *r);
+/* a device's procedure with interrupts on: sti_target set, this called */
+void __cdecl vmm_sti_call(void);
+extern u32 sti_target;
+extern int in_hwint, r0_depth;              /* vmm.c: in VPICD for an interrupt; of those from ring 0 */
+void vm_events_late(u32 now);                /* vm.c: priority events whose time is over */
+void vm_resume_events(void);                /* vm.c: Resume_Exec: the devices' events now */
 
 /* vxd.c */
 void vxd_client(struct cregs *r, struct client_regs *c);

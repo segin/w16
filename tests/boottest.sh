@@ -327,6 +327,8 @@
 #              16-bit DMA and a transfer through VDMAD's buffer; the probe
 #              VxD VXM.386's VDMAD service results, trapped ports and
 #              channel callbacks (tools/vdmadcmp.py: the logs, the tones)
+#   vmevents   devices' events in the VMM (tests/vxfprobe.sh): VXF.386's
+#              lines under w16's WIN386 and Microsoft's compared
 #   memsvc     the VMM's memory and page-hooking services (tests/memsvc.sh):
 #              the probe VxD VXH.386 and PGT.COM in two DOS boxes under
 #              w16's WIN386 and Microsoft's, VXH's lines compared
@@ -1606,7 +1608,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir tcpip tcptools ifshlp ramdrive clipsrv winsetup wnet menubits memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
+cases=${*:-kernel dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir tcpip tcptools ifshlp ramdrive clipsrv winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -3054,6 +3056,13 @@ EOF
         FAIL*) echo "FAIL vsd: ${r#FAIL } ($out/vsd-w16, $out/vsdh-w16)"; fails=$((fails + 1)) ;;
         *) echo "ok   vsd: $r; $h" ;;
         esac ;;
+    vmevents)
+        # devices' events, time-outs, nested execution, the critical section:
+        # tests/vxfprobe.sh (VXF.386's lines), w16's WIN386 against
+        # Microsoft's
+        if r=$("$root/tests/vxfprobe.sh" cmp 2>&1); then echo "ok   vmevents: ${r##*ok   vxf: }"
+        else echo "FAIL vmevents: $(echo "$r" | grep -c '^[<>]') lines differ ($root/build/vxf-ms.txt, vxf-w16.txt)"; fails=$((fails + 1)); fi
+        ;;
     memsvc)
         # the VMM's memory, paging and page-hooking services: tests/memsvc.sh
         # (VXH.386's results at Device_Init and Init_Complete, a hooked V86

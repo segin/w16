@@ -1,0 +1,6 @@
+# VXF.386: the events probe VxD (tests/vxd/vxf.c)
+format windows vxd
+option quiet
+option nodefaultlibs
+option map
+export VXF_DDB.1

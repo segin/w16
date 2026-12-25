@@ -59,6 +59,8 @@ static u32 cb_next = VM_CB_RESERVED;    /* _Allocate_Device_CB_Area */
 
 struct vmev { struct vmev *next; struct vm *vm; void (*fn)(struct vm *, void *); void *arg; };
 static struct vmev *events;             /* VM events (vm_event) */
+/* a device's event (event_service, below): what is to be called, and how */
+struct devev { u32 proc, ref, cancelled, global, flags, due; s32 boost; };
 static void devev_run(struct vm *v, void *arg);
 static void crit_gone(struct vm *v);
 static void i13_frame_check(struct cregs *r);
@@ -580,7 +582,10 @@ void vm_destroy(struct vm *v)
     {   /* its events */
         struct vmev **ep, *e;
         for (ep = &events; (e = *ep) != NULL; )
-            if (e->vm == v) {
+            if (e->vm == v && e->fn == devev_run && ((struct devev *)e->arg)->global) {
+                e->vm = &sysvm;         /* (not this VM's: whichever runs) */
+                ep = &e->next;
+            } else if (e->vm == v) {
                 *ep = e->next;
                 if (e->fn == devev_run) kfree(e->arg);  /* (a device's event: M9) */
                 kfree(e);
@@ -939,6 +944,21 @@ void vm_event(struct vm *v, void (*fn)(struct vm *, void *), void *arg)
     if (v != cur_vm) { boost = v; resched = 1; }
 }
 
+/* the same, before all others (the devices' events: the newest first) */
+static void vm_event_first(struct vm *v, void (*fn)(struct vm *, void *), void *arg)
+{
+    struct vmev **pp, *e, *old = events;
+    vm_event(v, fn, arg);
+    if (!old || events != old) return;  /* (it is the only one, or there was no memory) */
+    for (pp = &events; (*pp)->next; pp = &(*pp)->next)
+        ;
+    e = *pp;
+    if (e->arg != arg) return;
+    *pp = NULL;
+    e->next = events;
+    events = e;
+}
+
 u32 vm_events_waiting(void)
 {
     struct vmev *e;
@@ -957,18 +977,43 @@ int dpmi_in_handler(void);
  * the reference data, EBP its client registers; ESI back the handle.
  * Windows 3.1's VTDAPI.386 uses Call_Priority_VM_Event (MMSYSTEM's timer
  * events in 386 Enhanced mode: MCISEQ under w16's WIN386 stopped on it).
- * Call_Priority_VM_Event's flags (ECX): 1 waits until the VM has interrupts
- * on, 2 until it is not in the critical section. (Before, both were passed
- * over: w16's VTDI, which asks for a VM's event again as long as its
+ * As Windows 3.1 has them (VXF, tests/vxfprobe.sh, ARCHITECTURE.md 12.43):
+ * the Call_ ones run at once when they can (nobody is inside the VMM, the
+ * VM is the current one, what the flags ask for holds; ESI is 0 then); of
+ * those that wait the newest is first, global ones before a VM's; a VM's
+ * wait neither for its interrupts nor for protected mode, unless they say
+ * so; all have the processor's interrupts on. Call_Priority_VM_Event's
+ * flags (ECX): 1 waits until the VM has interrupts on, 2 until nobody has
+ * the critical section, 4 keeps the boost (EAX), 8 never at once, 10h only
+ * EDI ms (then called with carry). (Before, all were queued and the flags
+ * passed over: w16's VTDI, which asks for a VM's event again as long as its
  * interrupts are off, went round for good when a DOS box began.)
- * UNVERIFIED: the priority boost and the other flags (here: no boost), a
- * Call_ run at once when it could be (here: always queued) ---- */
-struct devev { u32 proc, ref, cancelled, global, flags; };
+ * From an interrupt all wait for the trap's end here ---- */
+#define CRIT_BOOST 0x100000             /* (the critical section, below) */
+static int crit_held(void);
+/* a device's procedure for an event; late: its time is over (carry); ints:
+ * interrupts on */
+static void devev_call(struct devev *d, struct vm *v, int late, int ints)
+{
+    struct svcregs s;
+    memset(&s, 0, sizeof(s));
+    s.ebx = VMH(v);
+    s.edx = d->ref;
+    s.ebp = (u32)v->client;
+    if (late) s.eflags = EFL_CF;
+    sti_target = d->proc;
+    vmm_call_proc(ints ? (u32)vmm_sti_call : d->proc, &s);
+}
+
+static void devev_unboost(struct devev *d, struct vm *v)
+{
+    if (d->boost) { v->exec_prio -= d->boost; d->boost = 0; resched = 1; }
+}
+
 static void devev_run(struct vm *v, void *arg)
 {
     struct devev *d = arg;
     struct cregs *r = vmm_trap_state(NULL);
-    struct svcregs s;
     vmm_trap_state(r);
     if (!d->cancelled && r) {
         /* (the block's own state put back: the VM can be inside a device's
@@ -977,17 +1022,28 @@ static void devev_run(struct vm *v, void *arg)
            the call was resumed there: IPCONFIG /renew in a box ended w16
            with "return breakpoint outside a nested call") */
         struct client_regs outer = *v->client;
-        memset(&s, 0, sizeof(s));
-        s.ebx = VMH(v);
-        s.edx = d->ref;
-        s.ebp = (u32)v->client;
         vxd_client(r, v->client);
-        vmm_call_proc(d->proc, &s);
+        /* (no interrupt is simulated into r meanwhile: the procedure has
+           interrupts on, and what it leaves in the client's registers goes
+           over r then. The VM's timer interrupt, begun there and thrown
+           away, stayed in service for good, and no key came any more) */
+        vmm_trap_state(NULL);
+        devev_call(d, v, 0, 1);
+        vmm_trap_state(r);
         vxd_client_back(r, v->client);
         *v->client = outer;
     }
+    if (d->flags & 4) d->boost = 0;
+    devev_unboost(d, v);
     kfree(d);
 }
+/* may a priority event with these flags be called now? */
+static int prio_ok(struct vm *v, u32 f, u32 eflags)
+{
+    if ((f & 1) && (!(eflags & EFL_IF) || v->ev_if0)) return 0;
+    return !((f & 2) && (crit_held() || v->exec_prio >= CRIT_BOOST));
+}
+
 static int event_service(u32 svc, struct svcregs *s)
 {
     struct devev *d;
@@ -996,13 +1052,26 @@ static int event_service(u32 svc, struct svcregs *s)
     case 0x0E: case 0x10:               /* Schedule/Call_Global_Event: ESI, EDX */
     case 0x0F: case 0x11: case 0x14:    /* Schedule/Call_(Priority_)VM_Event: EBX too */
         v = (svc == 0x0E || svc == 0x10) ? cur_vm : vm_of(s->ebx);
-        if (!v || !s->esi || (d = kmalloc(sizeof(*d))) == NULL) { s->esi = 0; return 1; }
+        if (!v || !s->esi) { s->esi = 0; return 1; }
+        if ((svc == 0x10 || svc == 0x11 || svc == 0x14) && v == cur_vm && !in_hwint && !r0_depth
+            && !(svc == 0x14 && ((s->ecx & 8) || !prio_ok(v, s->ecx, v->client->eflags)))) {
+            struct devev now;
+            now.proc = s->esi;
+            now.ref = s->edx;
+            devev_call(&now, v, 0, (s->eflags & EFL_IF) != 0);
+            s->esi = 0;
+            return 1;
+        }
+        if ((d = kmalloc(sizeof(*d))) == NULL) { s->esi = 0; return 1; }
         d->proc = s->esi;
         d->ref = s->edx;
         d->cancelled = 0;
         d->global = svc == 0x0E || svc == 0x10;
         d->flags = svc == 0x14 ? s->ecx : 0;
-        vm_event(v, devev_run, d);
+        d->boost = svc == 0x14 ? (s32)s->eax : 0;
+        v->exec_prio += d->boost;
+        d->due = vmm_last_time() + s->edi;
+        vm_event_first(v, devev_run, d);
         s->esi = (u32)d;
         return 1;
     case 0x12: case 0x13: case 0x15: {  /* Cancel_*: ESI the handle (0: nothing) */
@@ -1011,7 +1080,11 @@ static int event_service(u32 svc, struct svcregs *s)
          * to), and ESI kept (the DDK: Uses Flags; an outside audit, M9) */
         struct vmev *e;
         for (e = events; e; e = e->next)
-            if (e->fn == devev_run && e->arg == (void *)s->esi) { ((struct devev *)e->arg)->cancelled = 1; break; }
+            if (e->fn == devev_run && e->arg == (void *)s->esi) {
+                ((struct devev *)e->arg)->cancelled = 1;
+                devev_unboost(e->arg, e->vm);
+                break;
+            }
         return 1;
     }
     }
@@ -1024,34 +1097,77 @@ static int events_ok(struct cregs *r)
     return sysvm.pm && (r->eflags & EFL_IF) && !dpmi_in_handler();
 }
 
-/* does a device's event wait for more than its VM's turn? */
-static int devev_waits(struct vmev *e, struct cregs *r)
+/* the next event that can run in the current VM, unlinked; NULL: none.
+ * devs: only the devices' */
+static struct vmev *next_event(struct cregs *r, int devs)
 {
-    u32 f = e->fn == devev_run ? ((struct devev *)e->arg)->flags : 0;
-    return ((f & 1) && !(r->eflags & EFL_IF)) || ((f & 2) && e->vm->crit > 0);
+    struct vmev **pp, **vmev = NULL, *e;
+    for (pp = &events; (e = *pp) != NULL; pp = &e->next) {
+        struct devev *d = e->fn == devev_run ? e->arg : NULL;
+        if (d && (d->global || d->cancelled)) { vmev = pp; break; }    /* (whatever VM is the current one) */
+        if (vmev || e->vm != cur_vm) continue;
+        if (d ? prio_ok(cur_vm, d->flags, r->eflags) : !devs && events_ok(r)) vmev = pp;
+    }
+    if (!vmev) return NULL;
+    e = *vmev;
+    *vmev = e->next;
+    return e;
+}
+
+static void run_some_events(struct cregs *r, int devs)
+{
+    struct vmev *e;
+    struct cregs *o;
+    while ((e = next_event(r, devs)) != NULL) {
+        o = vmm_trap_state(r);
+        hb_ev_run++;
+        e->fn(e->fn == devev_run && ((struct devev *)e->arg)->global ? cur_vm : e->vm, e->arg);
+        vmm_trap_state(o);
+        kfree(e);
+    }
 }
 
 static void run_events(struct cregs *r)
 {
-    struct vmev **pp, *e;
-    struct cregs *o;
-    for (pp = &events; (e = *pp) != NULL; ) {
-        /* (a global event whatever the VM's state, the DDK: WfW 3.11's
-           NDIS.386 takes its card's packets in one, and VDHCP.386 waits
-           for its DHCP answer in its Device_Init, before Windows' own
-           protected mode has started) */
-        /* (and any device's event before that has ever started, once
-           interrupts are on: w16's VTDI on w16 itself, VDHCP waiting so) */
-        if (e->vm != cur_vm || (!events_ok(r) && !(e->fn == devev_run &&
-                (((struct devev *)e->arg)->global || (!sysvm.pm && (r->eflags & EFL_IF))))) || devev_waits(e, r)) {
-            pp = &e->next;
-            continue;
-        }
-        *pp = e->next;
-        o = vmm_trap_state(r);
+    run_some_events(r, 0);
+}
+
+/* a device waits (Resume_Exec with nothing to call), or has left the
+ * critical section: the devices' events that can run now, in the state its
+ * client registers have */
+void vm_resume_events(void)
+{
+    struct cregs r, *o;
+    struct vmev *e;
+    if (!events) return;
+    memset(&r, 0, sizeof(r));
+    o = vmm_trap_state(NULL);           /* (no interrupt simulated meanwhile) */
+    for (;;) {
+        struct devev *d;
+        r.eflags = cur_vm->client->eflags;
+        if ((e = next_event(&r, 1)) == NULL) break;
+        d = e->arg;
         hb_ev_run++;
-        e->fn(e->vm, e->arg);
-        vmm_trap_state(o);
+        if (!d->cancelled) devev_call(d, cur_vm, 0, 1);
+        if (d->flags & 4) d->boost = 0;
+        devev_unboost(d, e->vm);
+        kfree(d);
+        kfree(e);
+    }
+    vmm_trap_state(o);
+}
+
+/* priority events whose time (flag 10h, EDI ms) is over: called with carry */
+void vm_events_late(u32 now)
+{
+    struct vmev **pp, *e;
+    for (pp = &events; (e = *pp) != NULL; ) {
+        struct devev *d = e->fn == devev_run ? e->arg : NULL;
+        if (!d || !(d->flags & 0x10) || (s32)(now - d->due) < 0) { pp = &e->next; continue; }
+        *pp = e->next;
+        if (!d->cancelled) devev_call(d, e->vm, 1, 0);
+        devev_unboost(d, e->vm);
+        kfree(d);
         kfree(e);
         pp = &events;
     }
@@ -1285,9 +1401,13 @@ void vm_exited(struct cregs *r)
  * DDK): one owner, a claim count; the owner gets a priority boost while
  * it holds it (CRIT_BOOST, w16's value: above any device boost w16's
  * devices give), and another VM that claims it waits for the owner ---- */
-#define CRIT_BOOST 0x100000
 static struct vm *crit_owner;
 static u32 crit_count;
+
+static int crit_held(void)
+{
+    return crit_owner != NULL;
+}
 
 static void crit_claim(u32 n)
 {
@@ -1568,6 +1688,7 @@ int vm_service(u32 svc, struct svcregs *s)
         return 1;
     case 0x0020:                        /* End_Critical_Section */
         crit_release(1);
+        if (!crit_owner) vm_resume_events();
         return 1;
     case 0x0023:                        /* Release_Critical_Section: ECX claims */
         if (s->ecx) crit_release(s->ecx);

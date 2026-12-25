@@ -611,7 +611,18 @@ _vxd_control:
         pop ebp
         ret
 
+; a device's procedure called with interrupts on, as Windows 3.1 calls
+; events and most control messages (VXF, ARCHITECTURE.md 12.43): this
+; given as the procedure, the real one in _sti_target; what comes back is
+; the caller's (vmm_call_proc, vxd_control)
+global _vmm_sti_call, _sti_target
+_vmm_sti_call:
+        push dword [_sti_target]
+        sti
+        ret
+
 segment _DATA public align=4 class=DATA use32 flat
+_sti_target: dd 0
 global _trap_stubs
 _trap_stubs:
 %assign i 0

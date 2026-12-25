@@ -1405,6 +1405,8 @@ static void heartbeat(struct cregs *r)
     trace("\n");
 }
 
+int in_hwint, r0_depth;
+
 void __cdecl trap(struct tframe *f)
 {
     /* the client's state is worked on in this frame's own copy: handlers
@@ -1428,7 +1430,9 @@ void __cdecl trap(struct tframe *f)
              * 8259 kept that IRQ and every lower one from then on */
             if (vpicd) {
                 irq_count[vec - IRQ_BASE]++;
+                r0_depth++; in_hwint++;
                 vpicd->hw_int(vec - IRQ_BASE);
+                r0_depth--; in_hwint--;
             }
             return;
         }
@@ -1515,7 +1519,9 @@ void __cdecl trap(struct tframe *f)
         /* (by the system time: the real timer may run faster than the
          * BIOS's 18.2 Hz, VTD) */
         if (irq == 0 && vmm_last_time() - hb_ticks >= 20000) heartbeat(r);
+        in_hwint++;
         vpicd->hw_int(irq);
+        in_hwint--;
     } else if (vec == 13 && !f->err && !(r->eflags & EFL_VM) && r->cs == SEL_PMBP && r->eip < info->pmbp_count) {
         /* the host's breakpoint segment holds HLT bytes only: no need
          * to read the instruction (P1) */

@@ -294,7 +294,9 @@ static void broadcast(u32 msg, u32 esi, u32 edx, u32 edi, int rev)
            (the loader's bd_rm_probe) */
         if (msg == SYS_CRITICAL_INIT && ref_of(devs[i]))
             devs[i]->ref_data = ref_of(devs[i]);
-        fail = vxd_control(devs[i]->control, msg, (u32)sys_cb, esi,
+        /* (interrupts on but for the first message and the last: VXF) */
+        sti_target = devs[i]->control;
+        fail = vxd_control(msg == SYS_CRITICAL_INIT || msg == SYS_CRITICAL_EXIT || vxd_step_on ? devs[i]->control : (u32)vmm_sti_call, msg, (u32)sys_cb, esi,
                            msg == SYS_CRITICAL_INIT && devs[i]->device_id == 0x10 ? info->bd_rm_flags
                            : msg <= INIT_COMPLETE ? ref_of(devs[i]) : edx,
                            edi, (u32)sys_client);
@@ -452,6 +454,7 @@ static void tmo_tick(void)
     struct client_regs *c = cur_vm->client, outer;
     vmm_trap_state(tr);
     tmo_ticks++;
+    vm_events_late(sys_ms);
     if (!tmos) return;
     outer = *c;
     for (pp = &tmos; (t = *pp) != NULL; ) {
@@ -467,7 +470,13 @@ static void tmo_tick(void)
         s.edx = t->ref;
         s.ebp = (u32)c;
         if (tr) client_fill(c, tr);
-        vmm_call_proc(t->proc, &s);
+        {   /* (no interrupt any more: its EOI was sent, and what the
+               callback calls at once is called at once) */
+            int in = in_hwint;
+            in_hwint = 0;
+            vmm_call_proc(t->proc, &s);
+            in_hwint = in;
+        }
         kfree(t);
         pp = &tmos;                         /* the callback may have changed the list */
     }
@@ -1056,6 +1065,7 @@ void vxd_init(void)
     broadcast(SYS_CRITICAL_INIT, info->tail_lin, 0, 0, 0);
     crit_init_done = 1;
     vtd_init();
+    sys_client->eflags |= EFL_VM | EFL_IF;      /* (V86, interrupts on: VXF) */
     broadcast(DEVICE_INIT, info->tail_lin, 0, 0, 0);
     broadcast(INIT_COMPLETE, info->tail_lin, 0, 0, 0);
     broadcast(SYS_VM_INIT, info->tail_lin, 0, 0, 0);
@@ -1611,11 +1621,19 @@ static int nest_service(u32 svc, struct svcregs *s)
                Release_Time_Slice) for its card's answer, and with the
                VMM's interrupts off it waited for good */
             struct cregs in;
+            int off = cur_vm->ev_if0;
+            vm_resume_events();
+            f = cur_vm->nestblk;
             memset(&in, 0, sizeof(in));
             in.cs = info->ldr_cs;
             in.eip = info->bp_off + W386_BP_NOEMS;
             in.ds = in.es = xbuf_seg();
+            /* (the IRET runs with interrupts on whatever the VM's are: an
+               event that waits for the VM's must not take them for these) */
+            cur_vm->ev_if0 = !(cur_vm->client->eflags & EFL_IF);
             v86_farcall(&in, 1);
+            cur_vm->ev_if0 = off;
+            if (!f) return 1;
         }
         f->call = 0;
         f->nargs = 0;
@@ -1694,7 +1712,7 @@ void vxd_pm_callback(struct cregs *r, u32 n)
  * one). ---- */
 static struct { u32 proc, ref; } v86cbs[W386_NV86CB];
 static u32 nv86cb;
-static u32 reenter_count;               /* (the VMM is never re-entered here: 0) */
+static u32 reenter_count;               /* (interrupts that came in ring 0: r0_depth) */
 
 static void call_client_proc(u32 proc, u32 ref, struct cregs *r)
 {
@@ -1764,8 +1782,8 @@ static int reent_service(u32 svc, struct svcregs *s)
 {
     switch (svc) {
     case 0x06:                          /* Get_VMM_Reenter_Count -> ECX */
-        s->ecx = reenter_count;
-        ZF_SET(s, !reenter_count);
+        s->ecx = reenter_count + (u32)r0_depth;
+        ZF_SET(s, !s->ecx);
         return 1;
     case 0x07:                          /* Begin_Reentrant_Execution -> ECX the old count */
         s->ecx = reenter_count;
@@ -1875,7 +1893,8 @@ static int reent_service(u32 svc, struct svcregs *s)
         fatal("%s\n", s->esi ? (const char *)s->esi : "Fatal error");
         return 1;
     case 0xBB: {                        /* Get_Machine_Info */
-        /* EAX: Windows' version; EBX: BL the BIOS's model byte (F000:FFFEh),
+        /* EAX: DOS's version, the major one in AH (VXF on 3.1; WfW's NDIS
+           reads it so); EBX: BL the BIOS's model byte (F000:FFFEh),
            BH DOS's OEM number, the high word GMIF_80486 (1), GMIF_PCXT (2:
            model FEh, FFh, FBh), GMIF_MCA (4: the configuration table's
            feature byte 1, bit 1), GMIF_EISA (8: "EISA" at F000:FFD9h);
@@ -1888,7 +1907,7 @@ static int reent_service(u32 svc, struct svcregs *s)
         if (model == 0xFE || model == 0xFF || model == 0xFB) f |= 2;
         if (!memcmp((void *)0xFFFD9, "EISA", 4)) f |= 8;
         if (cpu_has_ac()) f |= 1;
-        s->eax = 0x030A;
+        s->eax = info->dos_oem >> 16;
         s->ebx = (f << 16) | ((info->dos_oem & 0xFF) << 8) | model;
         s->ecx = info->rom_cfg_lin;
         s->edx = *(u16 *)0x410;

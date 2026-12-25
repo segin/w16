@@ -2571,6 +2571,17 @@ w16's install tree with NDIS, NE2000, VTDI, VIP, VDHCP, VTCP, VNBT, WSOCK, WSTCP
 
 **Seen to work:** an address by DHCP while w16 starts, IPCONFIG (all of it) and PING in DOS boxes, 123 socket calls with the answers they have in WfW.
 
+### 12.43 Devices' events (`win386/vmm/vm.c`; VXF, `tests/vxfprobe.sh`, boot case `vmevents`)
+
+As Windows 3.1's VMM has them (a clean-room specification of how its parts work together, and VXF.386, `tests/vxd/vxf.c`, which asks 3.1 and w16 the same at Device_Init, at Init_Complete and from a time-out in running Windows):
+
+- `Call_Global_Event`, `Call_VM_Event` and `Call_Priority_VM_Event` call the procedure at once (ESI 0) if nobody is inside the VMM, the VM is the current one and the flags' conditions hold; else, and with `Schedule_`, it waits. The newest is called first, global ones before a VM's.
+- A VM's events wait neither for its interrupts nor for protected mode. `Call_Priority_VM_Event`'s flags: 1 the VM has interrupts on, 2 nobody has the critical section (then called within `End_Critical_Section`), 4 the boost stays, 8 never at once, 10h only EDI ms, then with carry; EDI is not looked at without 10h, other bits never.
+- Procedures get the processor's interrupts on when they waited, the caller's when they are called at once. Control messages come with interrupts on but for Sys_Critical_Init and Sys_Critical_Exit. While a procedure runs no interrupt is simulated into the interrupted state: what the procedure leaves there would go over it.
+- `Resume_Exec` with nothing to call runs what can run. `Get_Machine_Info`'s EAX is DOS's version, the major one in AH.
+
+**Different on purpose:** of two time-outs at the same moment 3.1 calls one with interrupts on (WfW 3.11 both); w16 none. From a hardware interrupt the `Call_` ones wait for its end. **Not done** of the specification: the processor time a waiting VM is given (LIFO is the order of events only), nested execution in protected mode, WfW 3.11's own version number.
+
 ## 13. SHELL
 
 `SHELL.DLL` (module SHELL) is the shell library of Windows 3.1: the registration database, drag and drop for receivers, `ShellExecute`/`FindExecutable`, icon extraction, the About box, environment substitution, and the shell hook. w16's is `shell/shelldll/` (`make shelldll`: `build/dos/SHELL.DLL`, also `build/w16/SYSTEM/SHELL.DLL`). It is a drop-in replacement: copied over `WINDOWS\SYSTEM\SHELL.DLL` it serves Microsoft's Program Manager, File Manager and applets. Windows 2.x has no SHELL.DLL (§8), so there is no 2.x build.

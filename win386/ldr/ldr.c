@@ -1631,10 +1631,10 @@ int main(int argc, char **argv)
          * (MS-DOS 4.00 and later; 3.x: 51h) at the list of lists' +16h */
         unsigned char far *lol;
         unsigned major;
-        r.h.ah = 0x30;
+        r.x.ax = 0x3000;                /* (AL 0: BH the OEM number) */
         intdos(&r, &r);
         major = r.h.al;
-        info.dos_oem = r.h.bh;
+        info.dos_oem = r.h.bh | (unsigned long)(major << 8 | r.h.ah) << 16;
         {
             /* the start-up information services' (Get_Exec_Path,
                Get_Config_Directory, Get_Environment_String,
