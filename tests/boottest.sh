@@ -179,7 +179,8 @@
 #              test server on the host: the same calls, the same results
 #   tcpip      Microsoft TCP/IP-32's VTDI, VIP, VTCP, VDHCP and w16's in the
 #              reference WfW under QEMU (tests/smb/vtdicmp.sh, tests/tcp/
-#              tcpcmp.sh, dhcptest.sh): the calls, the packets, the redirector
+#              tcpcmp.sh, dhcptest.sh): the calls, the packets, the redirector;
+#              each network card's driver on w16 itself (tests/tcp/cards.sh)
 #   tcptools   w16's FTP.EXE and TELNET.EXE in the reference WfW under QEMU,
 #              on test servers (tests/tcp/toolstest.sh)
 #   ifshlp     WfW 3.11's IFSHLP.SYS and w16's in MS-DOS 4.00 under QEMU
@@ -5696,7 +5697,8 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
                 "$root"/tests/smb/cli*.sh "$root"/tests/smb/smbsrv.py "$root/tests/apps/ws2.c" "$root/tests/apps/smbcli.c" | sha256sum | cut -c1-16)
             if VTDICMP_REF=$root/build/refcache/vtdi/$key "$root/tests/smb/vtdicmp.sh" "$out/tcpip" > "$out/tcpip.txt" 2>&1 &&
                 TCPCMP_REF=$root/build/refcache/vtcp/$tkey "$root/tests/tcp/tcpcmp.sh" "$out/tcpip/tcp" >> "$out/tcpip.txt" 2>&1 &&
-                "$root/tests/tcp/dhcptest.sh" "$out/tcpip/dhcp" >> "$out/tcpip.txt" 2>&1; then
+                "$root/tests/tcp/dhcptest.sh" "$out/tcpip/dhcp" >> "$out/tcpip.txt" 2>&1 &&
+                "$root/tests/tcp/cards.sh" "$out/tcpip/cards" >> "$out/tcpip.txt" 2>&1; then
                 echo "ok   tcpip: w16's VTDI, VIP, VTCP, VDHCP, VNBT, WSOCK, WSTCP, WINSOCK and IPCONFIG do as Microsoft's ($(awk '/^ok/ { n += $3 } END { print n }' "$out/tcpip.txt") lines)"
             else echo "FAIL tcpip: $(grep -m1 '^FAIL' "$out/tcpip.txt" || echo 'no result') ($out/tcpip.txt)"; fails=$((fails + 1)); fi
         fi ;;

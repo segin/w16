@@ -2624,6 +2624,8 @@ NDIS (0028h), between cards' drivers and protocols: NDIS 3.0 as WfW 3.11 has it,
 
 NE2000 cards and those like them: a DP8390 with 16 KB behind a port. Its cards are those of `[NE2000] Adapters=`; per card `IOBASE` (hexadecimal, 300), `INTERRUPT` (3), `NetworkAddress`, `MAXMULTICAST` (16). Two frames can wait in the card's memory for sending, the rest of it is a ring for what comes. The interrupt only says no to more; all else is done in NDIS's event. A frame is sent at once if there is room, and the packet is its owner's again; else it waits in a queue. Protocols see 238 bytes at once and fetch the rest. Answers to questions as those of Microsoft's NE2000.386, but for the name "NE2000 compatible". Every second it looks whether a frame is stuck.
 
+**Two parts:** `card.c` is the same for every card (protocols and their questions, the queue, own frames that come back, the watch, adding and removing cards), `ne2000.c` is the chip; `card.h` lists the `chip_` functions a driver has to have. Each driver is a VxD of its own with `card.c` in it.
+
 **Tested** (12.40 and 12.41): `tcpcmp.sh` in WfW 3.11 with Microsoft's NE2000, NetBEUI, NWLink, TCP/IP on w16's NDIS, with w16's card driver too, and with every driver from the card to the sockets w16's: the same answers and packets. **Not tested:** a real card, two cards, a shared interrupt, NDIS2SUP (real-mode card drivers), 8-bit NE1000 (not supported).
 
 ### 12.42 TCP/IP on w16 itself (`tests/tcp/ownnet.sh`)
@@ -2692,6 +2694,18 @@ A box's key is known in two places: USER has it while Windows has the keyboard (
 - **Windows programs' keys** go to SHELL (AX 0, then AX 2 for each) when windows come and go: after two Yields, since Program Manager gives a new window its key after the same message; owned windows too; one entry for a key and task. One box, the one with the lowest window handle, does it for all.
 - **Alt+Esc and Alt+Tab to another full-screen box** take the screen to it; before, only its icon became active.
 - **Open:** Standard mode: up to 16 windows' keys for the task switcher (`winoldap/`, `swap/`).
+
+### 12.49 RTL8139.386: PCI network cards (`win386/ndis/rtl8139.c`, `pci.c`)
+
+Cards with Realtek's RTL8139, 10 and 100 Mbit/s, under Realtek's and other names (`ids[]`); written from the chip's published description. SYSTEM.INI `netcard=rtl8139.386`; its cards are those of `[RTL8139] Adapters=`, per card `CARD` (which one, if there are several; 0), `INTERRUPT` (instead of the BIOS's), `NetworkAddress`, `MAXMULTICAST`.
+- **PCI** (`pci.c`, for other drivers too): configuration mechanism 1; the BIOS's address and interrupt are taken as they are, the card is woken and may read memory. The interrupt is shared.
+- **Memory:** 40 KB in one piece below 16 MB: a ring of 32 KB for what comes, with room behind it, so that each frame is in one piece and protocols get it where it is; four places for frames to be sent.
+- **RCR is written once.** Writing it again sets QEMU's ring back to its beginning while the driver reads on from where it was: the first answers after DHCP were lost. Frames nobody asked for are left out by `card.c`; only "all frames" starts the chip anew.
+- At the end of Windows, also a bad one, the card is reset: it must not write into memory that is somebody else's then.
+
+**Tested** in QEMU: DHCP, the tools, 1.7 MB each way with every byte checked, pings of 8000 bytes (`tests/tcp/cards.sh`, in boot-test case `tcpip`; `tools/qemu-me.sh -u -n -c rtl8139`). **Not tested:** a real card, WfW 3.11 with this driver, two cards, an interrupt really shared, a full ring, 16 collisions, a card that sleeps.
+
+**VMStat_PM_Exec** (found by this test, with both cards): the VMM set the bit in CB_VM_Status from the state of the last task switch, now and then of the other mode. WSOCK.386 took a caller's selectors for segments then and said WSAENOTSOCK. It follows the client registers now (`vxd_exec_mode`).
 
 ## 13. SHELL
 

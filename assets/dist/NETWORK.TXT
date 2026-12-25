@@ -2,7 +2,13 @@ TCP/IP for w16 (development snapshot)
 =====================================
 
 These files are w16's own TCP/IP, not yet part of what is installed. They
-work in 386 Enhanced mode, with an NE2000 or compatible ISA card only.
+work in 386 Enhanced mode, with one of these network cards:
+
+  NE2000    ISA cards that are NE2000 compatible (16 bit)
+  RTL8139   PCI cards with Realtek's RTL8139 (new, and so far tried in
+            QEMU only, not on a real card)
+
+The steps are for an NE2000; what is different for an RTL8139 is below.
 
 1. Copy the files here into the w16 directory (C:\W16), and those in
    SYSTEM into its SYSTEM directory.
@@ -52,6 +58,16 @@ work in 386 Enhanced mode, with an NE2000 or compatible ISA card only.
      [NE2000CARD]
      IOBASE=0x300
      INTERRUPT=3
+
+   An RTL8139 finds its address and interrupt itself. In SYSTEM.INI, put
+   netcard=rtl8139.386 instead of netcard=ne2000.386, and in PROTOCOL.INI:
+
+     [RTL8139]
+     Adapters=NE2000CARD
+
+     [NE2000CARD]
+
+   (NE2000CARD is only a name, the same in both files.)
 
 4. Start w16 again. IPCONFIG in a Command Prompt shows the address, and
    PING tries the network.

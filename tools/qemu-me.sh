@@ -2,7 +2,7 @@
 # qemu-me.sh - boot the w16 apps image (build/qemu-apps/w16.img: MS-DOS
 # 4.00, HimemX, WIN /3) in QEMU on the desktop, detached: the command
 # returns at once with QEMU's PID, QEMU keeps running after it.
-#   usage: tools/qemu-me.sh [-u] [-n] [-d DISPLAY] [QEMU options...]
+#   usage: tools/qemu-me.sh [-u] [-n] [-c CARD] [-d DISPLAY] [QEMU options...]
 #     -u          update the image first (build/qemu-apps/update.sh: the
 #                 install tree's changed files into C:\W16; INI and group
 #                 files left as they are). Refused while QEMU has the image.
@@ -10,6 +10,8 @@
 #                 network drivers and tools (tools/qemu-net.sh) and an
 #                 NE2000 on QEMU's own network. Made the first time, and
 #                 anew with -u: what was changed in it is lost then.
+#     -c CARD     with -n: the network card, ne2000 (the default) or rtl8139;
+#                 another than the image was made for needs -u too.
 #     -d DISPLAY  the X display (default $QEMU_ME_DISPLAY, else :1)
 # Already running on the image: says so and starts nothing (closing it is
 # the user's: never killed here). QEMU's output: build/qemu-apps/qemu.log.
@@ -19,11 +21,13 @@ dir=$root/build/qemu-apps
 img=$dir/w16.img
 update=0
 net=0
+card=ne2000
 disp=${QEMU_ME_DISPLAY:-:1}
 while [ $# -gt 0 ]; do
     case $1 in
     -u) update=1; shift ;;
     -n) net=1; shift ;;
+    -c) card=$2; shift 2 ;;
     -d) disp=$2; shift 2 ;;
     *) break ;;
     esac
@@ -47,9 +51,13 @@ if [ $net = 1 ]; then
             echo "qemu-me: QEMU has $main open; close it first" >&2
             exit 1
         fi
-        "$root/tools/qemu-net.sh" "$main" "$img"
+        "$root/tools/qemu-net.sh" "$main" "$img" "$card"
     fi
-    set -- -netdev user,id=n0 -device ne2k_isa,netdev=n0,iobase=0x300,irq=3 "$@"
+    case $card in
+    ne2000) dev=ne2k_isa,netdev=n0,iobase=0x300,irq=3 ;;
+    *) dev=$card,netdev=n0 ;;
+    esac
+    set -- -netdev user,id=n0 -device "$dev" "$@"
 fi
 export W16_IMG="$img"
 # setsid -f: QEMU in a session of its own, so this returns at once and

@@ -1,0 +1,5 @@
+# RTL8139.386: network cards with the RTL8139 (win386/ndis), an LE VxD
+format windows vxd
+option quiet
+option nodefaultlibs
+export RTL8139_DDB.1

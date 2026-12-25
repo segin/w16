@@ -1760,7 +1760,7 @@ win386: $(W386)/VIP.386
 W386NDIS := $(patsubst %,$(W386)/ndis/%.o,ndisd core config hw) $(W386)/vxd/vxdrt.o
 $(W386)/ndis/%.o: win386/ndis/%.asm $(W386VXDHDRS)
 	@mkdir -p $(@D)
-	$(NASM) -f obj -I$(W386INC)/ -o $@ $<
+	$(NASM) -f obj -I$(W386INC)/ -Iwin386/ndis/ -o $@ $<
 $(W386)/ndis/%.o: win386/ndis/%.c win386/ndis/ndis.h $(W386VXDHDRS)
 	@mkdir -p $(@D)
 	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -wx -i=$(WATCOM)/h -i=$(W386INC) -i=win386/ndis -fo=$@ $<
@@ -1768,12 +1768,19 @@ $(W386)/NDIS.386: $(W386NDIS) win386/ndis/ndis.lnk
 	$(WLINK) @win386/ndis/ndis.lnk name $@ option map=$(W386)/ndis.map file { $(W386NDIS) }
 	python3 tools/leautodata.py $@
 win386: $(W386)/NDIS.386
-# a card's driver: NE2000 and its like (ARCHITECTURE.md 12.41)
-W386NE := $(W386)/ndis/ne2000d.o $(W386)/ndis/ne2000.o $(W386)/vxd/vxdrt.o
-$(W386)/NE2000.386: $(W386NE) win386/ndis/ne2000.lnk
-	$(WLINK) @win386/ndis/ne2000.lnk name $@ option map=$(W386)/ne2000.map file { $(W386NE) }
-	python3 tools/leautodata.py $@
-win386: $(W386)/NE2000.386
+# network cards' drivers: card.c talks to NDIS, a file to each chip
+# (ARCHITECTURE.md 12.41 NE2000, 12.49 RTL8139)
+$(W386)/ndis/ne2000d.o $(W386)/ndis/rtl8139d.o: win386/ndis/cardlink.inc
+$(W386)/ndis/card.o $(W386)/ndis/pci.o $(W386)/ndis/ne2000.o $(W386)/ndis/rtl8139.o: win386/ndis/card.h
+# CARD_VXD(name, NAME, parts besides its own)
+define CARD_VXD
+$(W386)/$(2).386: $(W386)/ndis/$(1)d.o $(W386)/ndis/$(1).o $(patsubst %,$(W386)/ndis/%.o,$(3)) $(W386)/vxd/vxdrt.o win386/ndis/$(1).lnk
+	$$(WLINK) @win386/ndis/$(1).lnk name $$@ option map=$(W386)/$(1).map file { $$(filter %.o,$$^) }
+	python3 tools/leautodata.py $$@
+win386: $(W386)/$(2).386
+endef
+$(eval $(call CARD_VXD,ne2000,NE2000,card))
+$(eval $(call CARD_VXD,rtl8139,RTL8139,card pci))
 W386VDHCP := $(patsubst %,$(W386)/tcpip/vdhcp/%.o,vdhcpd main dhcp) $(W386)/tcpip/heap.o $(W386)/vxd/vxdrt.o
 $(W386)/tcpip/vdhcp/%.o: win386/tcpip/vdhcp/%.c win386/tcpip/vdhcp/dhcp.h $(W386VXDHDRS)
 	@mkdir -p $(@D)

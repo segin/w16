@@ -36,7 +36,8 @@ open Command Prompt and try
   IPCONFIG
   PING example.com
 TRACERT, NETSTAT, ROUTE, ARP and NBTSTAT are there too, and WINSOCK.DLL
-for Windows Sockets programs. Other cards, and file sharing, are not
-supported yet.
+for Windows Sockets programs. A driver for PCI cards with an RTL8139 is
+there too (NETWORK.TXT in the .zip without the disk). Other cards, and
+file sharing, are not supported yet.
 
 No Microsoft Windows files are included.
