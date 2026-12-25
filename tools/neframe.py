@@ -38,25 +38,37 @@ Entry points that begin with that frame alone (inc bp, push bp, mov bp,sp:
 GDI's far procedures it calls from its other segments) get the same
 8B EC.
 
+The functions ATM hooks must lie in at most two code segments: with them in
+three (2026-12-25) it gave up on GDI before it hooked anything, whatever
+their entries looked like. The linker packs the object files in the order
+the Makefile names them; a layout ATM cannot take is an error here.
+
 usage: neframe.py FILE  (prints how many exported entries it changed)
 """
 import struct
 import sys
 
+# what ATM hooks (by name there; GDI's ordinals)
+HOOKED = {33: 'TextOut', 38: 'Escape', 45: 'SelectObject', 53: 'CreateDC', 70: 'EnumFonts', 91: 'GetTextExtent',
+          330: 'EnumFontFamilies', 350: 'GetCharWidth', 351: 'ExtTextOut', 376: 'ResetDC', 377: 'StartDoc',
+          378: 'EndDoc', 379: 'StartPage', 380: 'EndPage', 381: 'SetAbortProc', 382: 'AbortDoc',
+          471: 'GetTextExtentPoint'}
+
 PRE = (b'\x1e\x58\x90', b'\x8c\xd8\x90')        # (KERNEL patches both)
 
 
 def entries(d, ne):
-    """(segment, offset) of each entry point in a segment"""
+    """{ordinal: (segment, offset)} of the entry points in a segment"""
     p = ne + struct.unpack_from('<H', d, ne + 0x04)[0]
     end = p + struct.unpack_from('<H', d, ne + 0x06)[0]
-    out = []
+    out, ordinal = {}, 0
     while p < end:
         n, kind = d[p], d[p + 1]
         p += 2
         if n == 0:
             break
         for _ in range(n):
+            ordinal += 1
             if kind == 0:
                 continue
             if kind == 0xFF:
@@ -66,8 +78,8 @@ def entries(d, ne):
                 seg, off = kind, struct.unpack_from('<H', d, p + 1)[0]
                 p += 3
             if kind != 0xFE:
-                out.append((seg, off))
-    return sorted(set(out))
+                out[ordinal] = (seg, off)
+    return out
 
 
 def main(path):
@@ -81,7 +93,15 @@ def main(path):
     shift = struct.unpack_from('<H', d, ne + 0x32)[0]
     segs = [struct.unpack_from('<4H', d, segtab + i * 8) for i in range(nseg)]
     changed = 0
-    for seg, off in entries(d, ne):
+    table = entries(d, ne)
+    where = {}
+    for o, name in HOOKED.items():
+        if o in table:
+            where.setdefault(table[o][0], []).append(name)
+    if len(where) > 2:
+        sys.exit("%s: Adobe Type Manager's functions are in %d code segments, it takes two (the order of GOBJS "
+                 'in the Makefile): %s' % (path, len(where), '; '.join('%d: %s' % (k, ' '.join(v)) for k, v in sorted(where.items()))))
+    for seg, off in sorted(set(table.values())):
         sect, _, flags, _ = segs[seg - 1]
         if flags & 1 or not sect:               # a data segment
             continue
