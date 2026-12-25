@@ -765,7 +765,7 @@ static void uses(module FAR *m, int delta)
 }
 
 static void destroy(module FAR *m);
-static void call_wep(module FAR *m);
+static void call_wep(module FAR *m, u16 why);
 
 /* Free the DLLs nobody uses any more, importers first (the module list
    has a module before the modules it imports). Not while loading. A DLL
@@ -819,7 +819,7 @@ static void sweep(void)
                program imports, the program's load or start having failed
                first; KERNEL audit, low). UNVERIFIED on 3.1 */
             if ((NE_HDR(m)->flags & MDBF_WEP) && m->lib_ran)
-                call_wep(m);
+                call_wep(m, 0);
             if (MOD_USAGE(m)) {         /* loaded again by its WEP */
                 m->ending = 0;
                 m = m->next;
@@ -875,7 +875,7 @@ extern u16 wep_task;                            /* fault.c */
 
 /* A DLL nobody uses any more gets its WEP called (observed on Windows
    3.1: with 0, WEP_FREE_DLL) before it is freed. */
-static void call_wep(module FAR *m)
+static void call_wep(module FAR *m, u16 why)
 {
     static const u8 wep[] = "\3WEP";
     u16 ord, sel, off;
@@ -886,9 +886,31 @@ static void call_wep(module FAR *m)
         /* (a fault in it returns 0 here: fault.c, wep_task) */
         u16 was = wep_task;
         wep_task = cur_task ? cur_task : 0xFFFF;
-        wep_call(sel, off, entry_ds(m), module_instance(m), 0);
+        wep_call(sel, off, entry_ds(m), module_instance(m), why);
         wep_task = was;
     }
+}
+
+/**
+ * @brief Windows ends: the WEP of every DLL still loaded, with 1
+ *        (WEP_SYSTEM_EXIT), in the order they were loaded. Observed on
+ *        Windows 3.1 (TK85 case O: DLLs a program left loaded, their WEPs
+ *        after the shell's end, in both modes); w16 called none. Once: a WEP
+ *        that ends Windows again does not start over.
+ */
+void loader_exit_weps(void)
+{
+    static u8 done;
+    module FAR *m;
+    if (done)
+        return;
+    done = 1;
+    for (m = module_first; m; m = m->next)
+        if (m != module_first && (m->flags & NEF_LIBRARY) && !m->ending && m->lib_ran &&
+            (NE_HDR(m)->flags & MDBF_WEP)) {
+            m->ending = 1;
+            call_wep(m, 1);
+        }
 }
 
 /* One use less of a DLL (FreeLibrary, FreeModule); KERNEL and programs
@@ -1690,7 +1712,7 @@ static module FAR *load_body(const char FAR *name, const char *ext, int program,
         if (!mod_call(m->seg[h.cs - 1].sel, h.ip, entry_ds(m), h.heap_size,
                       module_instance(m), 0, m->ne_sel)) {     /* (arg: hModule, kentry.asm) */
             *err = LE_FAILED;
-            call_wep(m);
+            call_wep(m, 0);
             module_signal(m->ne_sel, 0x80);     /* Pietrek: after WEP, as
                                                    sweep (audit, medium 10) */
             destroy(m);

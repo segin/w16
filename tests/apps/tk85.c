@@ -26,6 +26,15 @@
  *   C  g in an EnumWindows callback
  *   T  g in a TIMERPROC (DispatchMessage)
  *   M  g in its window procedure, in a SendMessage from the shell (TK85)
+ *   F  no fault, no box: FatalAppExit after SetErrorMode(
+ *      SEM_NOGPFAULTERRORBOX); the program ends, Windows goes on
+ *   O  no fault: C:\TK85O.DLL and TK85Q.DLL loaded and left so: their WEPs
+ *      run as Windows ends (after X), each logging "O WEP w" (w its
+ *      argument, 1: WEP_SYSTEM_EXIT)
+ *   P  no fault: C:\TK85B.EXE, this program importing TK85P.DLL, run to its
+ *      end: "P WEP w", then the stack its WEP has, as the check Microsoft's
+ *      C compiler puts into DLLs looks at it: "P S n", n 1 SP is above the
+ *      word at SS:0Ah, 2 that is not 0, 4 SP is not above the word at SS:0Eh
  *   4-9  no fault: USER's SysErrorBox ("Application Error", Close) with
  *      the text in line 0-5 of C:\TK85.TXT (\n, \r in it: LF, CR)
  *   X  (the shell itself, after the cases and another n: g in TK85;
@@ -335,6 +344,25 @@ static void run_case(void)
             TranslateMessage(&msg);
             DispatchMessage(&msg);
         }
+        break;
+    case 'F': {
+        void (FAR PASCAL *f)(WORD, LPCSTR) = (void (FAR PASCAL *)(WORD, LPCSTR))
+            GetProcAddress(GetModuleHandle("KERNEL"), MAKEINTRESOURCE(137));
+        SetErrorMode(SEM_NOGPFAULTERRORBOX);
+        line(mode, "F", 0, 0);
+        f(0, "TK85");
+        line(mode, "A", 0, 0);
+        break;
+    }
+    case 'O':
+        line(mode, "R", 1, LoadLibrary("C:\\TK85O.DLL") >= (HINSTANCE)32);
+        line(mode, "R", 1, LoadLibrary("C:\\TK85Q.DLL") >= (HINSTANCE)32);
+        break;
+    case 'P':
+        line(mode, "R", 1, WinExec("C:\\TK85B.EXE o", SW_SHOWNORMAL) >= 32);
+        do
+            pump_for(200);
+        while (GetModuleHandle("TK85B"));
         break;
     case '4': case '5': case '6': case '7': case '8': case '9': {
         /* USER's SysErrorBox ("Application Error", Close) with line

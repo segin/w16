@@ -1757,6 +1757,12 @@ int task_is_boot(u16 t)
     return boot_tdb && t == boot_tdb;
 }
 
+/** @brief No task switch from here on: Windows ends (ExitKernel). */
+void task_no_switch(void)
+{
+    in_sched = 1;
+}
+
 void task_boot_tdb_end(void)
 {
     u16 t = boot_tdb;

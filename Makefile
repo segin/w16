@@ -484,6 +484,15 @@ $(B)/tests/tk85l.o: tests/apps/tk85d.asm
 $(B)/tests/tk85w.o: tests/apps/tk85d.asm
 	@mkdir -p $(@D)
 	$(NASM) $(NFLAGS) -DWEPFAULT -o $@ $<
+$(B)/tests/tk85o.o: tests/apps/tk85d.asm
+	@mkdir -p $(@D)
+	$(NASM) $(NFLAGS) -DWEPLOG="'O'" -o $@ $<
+$(B)/tests/tk85q.o: tests/apps/tk85d.asm
+	@mkdir -p $(@D)
+	$(NASM) $(NFLAGS) -DWEPLOG="'Q'" -o $@ $<
+$(B)/tests/tk85p.o: tests/apps/tk85d.asm
+	@mkdir -p $(@D)
+	$(NASM) $(NFLAGS) -DWEPLOG="'P'" -DWEPSTACK -o $@ $<
 $(DOS)/TK85D.DLL: $(B)/tests/tk85d.o tests/apps/tk85d.lnk
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/tk85d.lnk name $@ libpath $(WATCOM)/lib286/win option modname=TK85D \
@@ -496,7 +505,25 @@ $(DOS)/TK85W.DLL: $(B)/tests/tk85w.o tests/apps/tk85d.lnk
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/tk85d.lnk name $@ libpath $(WATCOM)/lib286/win option modname=TK85W \
 	    option map=$(B)/tests/tk85w.map file { $< }
-dos: $(DOS)/TK85A.EXE $(DOS)/TK85D.DLL $(DOS)/TK85L.DLL $(DOS)/TK85W.DLL
+$(DOS)/TK85O.DLL: $(B)/tests/tk85o.o tests/apps/tk85d.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/tk85d.lnk name $@ libpath $(WATCOM)/lib286/win option modname=TK85O \
+	    option map=$(B)/tests/tk85o.map file { $< }
+$(DOS)/TK85Q.DLL: $(B)/tests/tk85q.o tests/apps/tk85d.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/tk85d.lnk name $@ libpath $(WATCOM)/lib286/win option modname=TK85Q \
+	    option map=$(B)/tests/tk85q.map file { $< }
+$(DOS)/TK85P.DLL: $(B)/tests/tk85p.o tests/apps/tk85d.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/tk85d.lnk name $@ libpath $(WATCOM)/lib286/win option modname=TK85P \
+	    option map=$(B)/tests/tk85p.map file { $< }
+$(DOS)/TK85B.EXE: $(B)/tests/start.o $(B)/tests/tk85.o $(B)/tests/tk85s.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win import INITAPP USER.5 \
+	    import D_GP TK85P.2 reference D_GP \
+	    option map=$(B)/tests/tk85b.map file { $(B)/tests/start.o $(B)/tests/tk85.o $(B)/tests/tk85s.o }
+dos: $(DOS)/TK85A.EXE $(DOS)/TK85D.DLL $(DOS)/TK85L.DLL $(DOS)/TK85W.DLL $(DOS)/TK85O.DLL \
+    $(DOS)/TK85P.DLL $(DOS)/TK85Q.DLL $(DOS)/TK85B.EXE
 # TK84.EXE: the stack KERNEL's string functions use below their caller's
 # (tests/apps/tk84.c, the meter tk84s.asm)
 $(B)/tests/tk84.o: tests/apps/tk84ref.h tests/apps/tklog.h

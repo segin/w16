@@ -306,6 +306,8 @@ void task_set_env(u16 t, u16 env);
 u16  task_boot(void);
 u16  task_boot_tdb(void);               /* makes it */
 int  task_is_boot(u16 t);
+void task_no_switch(void);
+void loader_exit_weps(void);
 void module_signal(u16 hmod, u16 code);   /* USER's SignalProc: 40h, 80h */
 void task_boot_tdb_end(void);
 u16  task_pdb(void);                    /* the running task's PDB, or 0 */

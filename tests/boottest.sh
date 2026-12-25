@@ -3255,11 +3255,12 @@ EOF
         # general protection fault, whose first box offers Ignore)
         d=$root/build/dos
         set -- -f "$d/TK85.EXE=TK85.EXE" -f "$d/TK85A.EXE=TK85A.EXE" -f "$d/TK85D.DLL=TK85D.DLL" \
-            -f "$d/TK85L.DLL=TK85L.DLL" -f "$d/TK85W.DLL=TK85W.DLL"
+            -f "$d/TK85L.DLL=TK85L.DLL" -f "$d/TK85W.DLL=TK85W.DLL" \
+            -f "$d/TK85O.DLL=TK85O.DLL" -f "$d/TK85P.DLL=TK85P.DLL" -f "$d/TK85Q.DLL=TK85Q.DLL" -f "$d/TK85B.EXE=TK85B.EXE"
         fa=
         case ${part:-k286} in
-        k286|k386|tree) fr=faultbox-refstd fc=guzZsn3GLWKUCTMX fo= ;;
-        e386|etree) fr=faultbox-refenh fc=guzZspGLCMX fo=1 ;;
+        k286|k386|tree) fr=faultbox-refstd fc=guzZsn3GLWKUCTFPOMX fo= ;;
+        e386|etree) fr=faultbox-refenh fc=guzZspGLCFPOMX fo=1 ;;
         ign) fr=faultbox-refign fc=g2p fo=1 fa="i i Return" ;;
         esac
         if [ -n "$fo" ]; then

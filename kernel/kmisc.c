@@ -47,6 +47,8 @@ static u16 filecdr_task;        /* the task that installed it */
    19h; w16 exits with 43h. */
 void KAPI ExitKernel(u16 code)
 {
+    task_no_switch();
+    loader_exit_weps();
     win_screen = 0;                     /* USER's ExitWindows disabled the
                                            display: text mode */
     trace_print();                      /* [w16] trace, if any */
