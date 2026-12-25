@@ -107,7 +107,7 @@ int main(int argc, char **argv)
         case 'a': names = 1; break;
         case 'f': opt.flags = 2; break;
         case 'n': count = NUMBER(1, 0xFFFFFFFFul); forever = 0; break;
-        case 'l': size = (unsigned)NUMBER(0, 65500ul); break;
+        case 'l': size = (unsigned)NUMBER(0, 65527ul); break;
         case 'i': opt.ttl = (BYTE)NUMBER(0, 255); break;
         case 'v': opt.tos = (BYTE)NUMBER(0, 255); break;
         case 'w': ms = NUMBER(0, 0xFFFFFFFFul); break;

@@ -1,0 +1,36 @@
+# PING's switches: what it takes, exit codes, what it sends (ERRS: stdout, the
+# exit code, stderr). What is different on purpose is not here (ARCHITECTURE.md
+# 12.44): the exit code when nobody answered (the lines without ERRS), -r
+# before -j, wrong switches
+socket 9 udp
+sendto 9 1 10.9.0.1 9000
+sleep 3000
+dos ERRS PING
+dos ERRS PING -?
+dos ERRS PING /?
+dos ERRS PING -n 1 10.9.0.1
+dos ERRS PING -nfoo 1bar 10.9.0.1
+dos ERRS PING -l abc -n 1 10.9.0.1
+dos ERRS PING -n 010 -n 1 10.9.0.1
+dos ERRS PING -t -n 1 10.9.0.1
+dos ERRS PING -l 65527 -n 1
+dos ERRS PING -l 65528 10.9.0.1
+dos ERRS PING -i 256 10.9.0.1
+dos PING -i 0 -n 1 10.9.0.1
+dos ERRS PING -v 256 10.9.0.1
+dos ERRS PING -s 0 10.9.0.1
+dos ERRS PING -s 5 10.9.0.1
+dos PING -r 0 -n 1 10.9.0.1
+dos ERRS PING -s
+dos ERRS PING -w
+dos ERRS PING -j 10.9.0.1 -r 1 -n 1 10.9.0.1
+dos ERRS PING -j far.test 10.9.0.1
+dos ERRS PING -k 10.9.0.1 -n 1 10.9.0.1
+dos ERRS PING 255.255.255.255 -n 1
+dos ERRS PING 10.9.0.1 10.9.0.1
+dos ERRS PING nobody.test
+dos ERRS PING -n 1 -l 0 10.9.0.1
+dos ERRS PING -n 1 -l 33 10.9.0.1
+dos ERRS PING -n 1 -l 1472 -f 10.9.0.1
+dos PING -n 1 -l 1473 -f 10.9.0.1
+sleep 500

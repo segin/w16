@@ -1,0 +1,10 @@
+ip on
+# option 6 (10.9.0.1) and 15 (w16.test)
+dhcp opts=03040a09000106040a0900010f087731362e74657374
+dns short.w16.test A 10.9.0.1
+dns far.test A 10.9.0.1
+dns also.test CNAME far.test 10.9.0.1
+dns 1.0.9.10.in-addr.arpa PTR far.test
+dns nobody.test NX
+udp wait 9000 1000
+quiet 120
