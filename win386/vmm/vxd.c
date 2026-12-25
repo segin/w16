@@ -191,6 +191,17 @@ static u32 *make_slots(u32 dev, u32 n)
     return slots;
 }
 
+/* CB_VM_Status's VMStat_PM_Exec: the mode of the client registers that
+ * devices get. It was kept from the state saved at the last task switch,
+ * which can be of the other mode: an API procedure that asks it how to read
+ * the caller's pointers (WSOCK.386, Map_Flat's users) took selectors for
+ * segments now and then */
+void vxd_exec_mode(void)
+{
+    if (cur_vm->pm && !(cur_vm->client->eflags & EFL_VM)) cur_vm->cb->status |= 0x20;
+    else cur_vm->cb->status &= ~0x20u;
+}
+
 static void client_fill(struct client_regs *c, struct cregs *r)
 {
     if (!r) return;
@@ -199,6 +210,7 @@ static void client_fill(struct client_regs *c, struct cregs *r)
     c->eip = r->eip; c->cs = (u16)r->cs; c->eflags = r->eflags; c->esp = r->esp;
     c->ss = (u16)r->ss; c->es = (u16)r->es; c->ds = (u16)r->ds;
     c->fs = (u16)r->fs; c->gs = (u16)r->gs;
+    if (c == cur_vm->client) vxd_exec_mode();
 }
 
 /* a control message about VM v to every device, in init order (EBX v's
@@ -481,6 +493,7 @@ static void tmo_tick(void)
         pp = &tmos;                         /* the callback may have changed the list */
     }
     *c = outer;
+    vxd_exec_mode();
 }
 
 /* the real channel 0: counts gone in its period (interrupts off) */
@@ -1165,6 +1178,7 @@ void vxd_call_api(u32 proc, struct cregs *r)
     vxd_control(proc, r->eax, VMH(cur_vm), r->esi, r->edx, r->edi, (u32)c);
     client_store(r, c);
     *v->client = outer;
+    vxd_exec_mode();
 }
 
 /* ---- dynamic links ---- */
@@ -1649,6 +1663,7 @@ static int nest_service(u32 svc, struct svcregs *s)
         return 1;
     case 0x8E:                          /* Restore_Client_State: ESI a buffer */
         memcpy(c, (void *)s->esi, sizeof(*c));
+        vxd_exec_mode();
         return 1;
     }
     return 0;
@@ -1688,6 +1703,7 @@ void vxd_pm_callback(struct cregs *r, u32 n)
         trace(" -> %x:%x AX=%x BX=%x CX=%x DX=%x fl %x\n", c->cs, c->eip, c->eax, c->ebx, c->ecx, c->edx, c->eflags);
     client_store(r, c);
     *c = outer;
+    vxd_exec_mode();
 }
 
 /* ---- V86 callbacks and returns (the DDK's Allocate_V86_Call_Back,
@@ -1726,6 +1742,7 @@ static void call_client_proc(u32 proc, u32 ref, struct cregs *r)
     vmm_call_proc(proc, &sv);
     client_store(r, c);
     *c = outer;
+    vxd_exec_mode();
 }
 
 void vxd_v86_callback(struct cregs *r, u32 n)
@@ -2371,6 +2388,7 @@ int vxd_v86_int_hooks(struct cregs *r, int vec)
     }
     client_store(r, c);
     *c = outer;
+    vxd_exec_mode();
     return done;
 }
 
@@ -2466,6 +2484,7 @@ void vxd_pm_fault(struct cregs *r, int vec, u32 err)
     fault_err = saved_err;
     client_store(r, c);
     *c = outer;
+    vxd_exec_mode();
 }
 
 /* the default handler's entry, called by a device's handler that chains:
@@ -2507,6 +2526,7 @@ int vxd_v86_fault(struct cregs *r, int vec, u32 err)
     fault_err = saved_err;
     if (took) client_store(r, c);
     *c = outer;
+    vxd_exec_mode();
     return took;
 }
 

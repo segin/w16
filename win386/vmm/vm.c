@@ -702,7 +702,8 @@ static void status_of(struct vm *v)
     if (v->ended) st |= VMSTAT_NOT_EXEC;
     if (v->pm) {
         st |= VMSTAT_PM_APP;
-        if (v == cur_vm ? !(cur_vm->r.eflags & EFL_VM) : !(v->r.eflags & EFL_VM)) st |= VMSTAT_PM_EXEC;
+        /* (v->r is what it was at the last switch; vxd_exec_mode) */
+        if (!((v == cur_vm ? v->client->eflags : v->r.eflags) & EFL_VM)) st |= VMSTAT_PM_EXEC;
     }
     if (scheduled(v)) st |= VMSTAT_TS_SCHED;
     if (v->idle) st |= VMSTAT_IDLE;
@@ -1059,6 +1060,7 @@ static void devev_run(struct vm *v, void *arg)
         vmm_trap_state(r);
         vxd_client_back(r, v->client);
         *v->client = outer;
+        vxd_exec_mode();
     }
     if (d->flags & 4) d->boost = 0;
     devev_unboost(d, v);

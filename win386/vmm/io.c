@@ -348,6 +348,7 @@ int io_trap(struct cregs *r, u8 *op)
         trace("<%x%c%x>", port, (type & IO_OUTPUT) ? '=' : ':', (type & IO_OUTPUT) ? r->eax & 0xFF : c->eax & 0xFF);
     vxd_client_back(r, c);
     *c = outer;
+    vxd_exec_mode();
     return 1;
 }
 

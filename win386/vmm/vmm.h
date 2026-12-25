@@ -346,6 +346,7 @@ void vm_resume_events(void);                /* vm.c: Resume_Exec: the devices' e
 /* vxd.c */
 void vxd_client(struct cregs *r, struct client_regs *c);
 void vxd_client_back(struct cregs *r, struct client_regs *c);
+void vxd_exec_mode(void);               /* CB_VM_Status: is the client in protected mode? */
 void vxd_init(void);
 const char *vmm_svc_name(u32 svc);  /* a VMM service's DDK name */
 const char *vxd_owner(u32 addr);    /* the device whose image holds addr */
