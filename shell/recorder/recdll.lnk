@@ -1,0 +1,30 @@
+# wlink directives for RECORDER.DLL (shell/recorder; ARCHITECTURE.md 15.26).
+# Module, names and ordinals 1 to 17 are Windows 3.1's; 18 is w16's own.
+# Its hooks are called in every task: code and data are fixed.
+format windows dll
+option modname=RECORDER
+option description 'w16 Recorder library'
+option start=rec_libentry
+option quiet
+option heapsize=512
+segment type code preload fixed
+segment type data preload fixed
+library windows.lib
+export JRHOOK.1
+export STARTRECORD.2
+export STOPRECORD.3
+export STARTPLAYBACK.4
+export STOPPLAYBACK.5
+export JPHOOK.6
+export KHOOK.7
+export ADDHOTKEY.8
+export DELHOTKEY.9
+export ENAHOTKEYS.10
+export INITRDLL.11
+export SUSPENDRECORD.12
+export WAIT.13
+export SETPBWINDOW.14
+export ENABLEBREAK.15
+export CLOSERDLL.16
+export WEP.17 resident
+export WINDOWID.18

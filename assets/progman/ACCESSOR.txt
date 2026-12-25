@@ -3,7 +3,7 @@
 # normal window one cascade step (22 pixels) below and right of Main's,
 # its icon at 21,218. The items are w16's own applets, in the order
 # Setup lists them (Write, Paintbrush, Notepad, Cardfile, Calendar, Calculator, Clock,
-# Character Map, Sound Recorder), each with the icon of w16's build of that program.
+# Character Map, Sound Recorder, Recorder), each with the icon of w16's build of that program.
 file ACCESSOR.GRP
 name Accessories
 show 2
@@ -18,3 +18,4 @@ item Calculator | CALC.EXE | CALC.EXE
 item Clock | CLOCK.EXE | CLOCK.EXE
 item Character Map | CHARMAP.EXE | CHARMAP.EXE
 item Sound Recorder | SOUNDREC.EXE | SOUNDREC.EXE
+item Recorder | RECORDER.EXE | RECORDER.EXE

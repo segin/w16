@@ -262,8 +262,9 @@ static DWORD jdue;
 /* WH_JOURNALRECORD (system-wide): each event as it is taken from the
    system queue (US30 jr on 3.1: HC_ACTION with WM_KEYDOWN, WM_KEYUP and
    the virtual key in paramL's low byte, as the messages are removed). The
-   EVENTMSG as playback takes it (above); paramH a key's repeat count
-   (UNVERIFIED). */
+   EVENTMSG as playback takes it (above); paramH a key's repeat count,
+   8000h for an extended key (Home: 3.1's Recorder's files, boot-test case
+   recorder). */
 static void journal_record(const SYSEV *e)
 {
     extern LRESULT call_hook(int type, int code, WPARAM wp, LPARAM lp);
@@ -276,7 +277,7 @@ static void journal_record(const SYSEV *e)
         ev.paramH = HIWORD(e->lParam);
     } else {
         ev.paramL = (BYTE)e->wParam | ((WORD)(BYTE)HIWORD(e->lParam) << 8);
-        ev.paramH = LOWORD(e->lParam);
+        ev.paramH = LOWORD(e->lParam) & 0x7FFF | (HIWORD(e->lParam) & 0x100 ? 0x8000 : 0);
     }
     ev.time = e->time;
     call_hook(WH_JOURNALRECORD, HC_ACTION, 0, (LPARAM)(EVENTMSG __far *)&ev);
@@ -332,7 +333,7 @@ void journal_poll(void)
     } else if (ev.message >= WM_KEYFIRST && ev.message <= WM_KEYLAST) {
         BOOL up = ev.message == WM_KEYUP || ev.message == WM_SYSKEYUP;
         hw_playback = TRUE;
-        KBD_EVENT((ev.paramL & 0xFF) | (up ? 0x8000 : 0), (ev.paramL >> 8) & 0xFF, 0, 0);
+        KBD_EVENT((ev.paramL & 0xFF) | (up ? 0x8000 : 0), (ev.paramL >> 8 & 0xFF) | (ev.paramH & 0x8000 ? 0x100 : 0), 0, 0);
         hw_playback = FALSE;
     }
     call_hook(WH_JOURNALPLAYBACK, HC_SKIP, 0, 0);

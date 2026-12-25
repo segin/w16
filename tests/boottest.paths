@@ -139,6 +139,7 @@ shell/reversi/          reversi
 tests/reversitest.c     reversi
 tools/reversiicon.py    reversi w16groups
 shell/charmap/          charmap w16groups
+shell/recorder/         recorder w16groups
 tests/drv/dct*          drvcpl
 shell/cpl/sound/        printcpl
 shell/cpl/main/pr*      printcpl

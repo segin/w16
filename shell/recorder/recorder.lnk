@@ -1,0 +1,26 @@
+# wlink directives for RECORDER.EXE (shell/recorder; objects and output come
+# from recorder.mk). The module's name is 3.1's: RECORDER is the library's.
+format windows
+option quiet
+option modname=Recmain
+option start=start
+option stack=8k
+option heapsize=1k
+option description 'w16 Recorder'
+library windows.lib
+library commdlg.lib
+library shell.lib
+import STARTRECORD RECORDER.2
+import STOPRECORD RECORDER.3
+import STARTPLAYBACK RECORDER.4
+import STOPPLAYBACK RECORDER.5
+import ADDHOTKEY RECORDER.8
+import DELHOTKEY RECORDER.9
+import ENAHOTKEYS RECORDER.10
+import INITRDLL RECORDER.11
+import SUSPENDRECORD RECORDER.12
+import WAIT RECORDER.13
+import SETPBWINDOW RECORDER.14
+import ENABLEBREAK RECORDER.15
+import CLOSERDLL RECORDER.16
+import WINDOWID RECORDER.18

@@ -693,6 +693,8 @@
 #              same capabilities and results; TTY's output the same bytes,
 #              ESCP's read back by tests/escp2png.py (as many pages, the
 #              dots within 3%)
+#   recorder   w16 Recorder (shell/recorder, ARCHITECTURE.md 15.26): its
+#              dialog boxes, a recording and playing it, against 3.1's
 #   charmap    w16 Character Map (shell/charmap, ARCHITECTURE.md 15.16)
 #              against Windows 3.1's: each SNAP script in
 #              tests/scripts/charmap with Microsoft's CHARMAP.EXE and with
@@ -1644,7 +1646,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel mousecom dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk userhotkey gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdispec gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swaphot swapesc pmkeys pmhotkey pmhotlaunch pmhotwin woahot pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir tcpip tcptools ifshlp ramdrive clipsrv clipsrvlan winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
+cases=${*:-kernel mousecom dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk userhotkey gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdispec gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap recorder drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swaphot swapesc pmkeys pmhotkey pmhotlaunch pmhotwin woahot pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir tcpip tcptools ifshlp ramdrive clipsrv clipsrvlan winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -5857,6 +5859,45 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         if [ -z "$r" ]; then
             echo "ok   printdrv: text, Epson ESC/P and PostScript printing alike under Windows 3.1's GDI and w16's (7 scenarios)"
         else echo "FAIL printdrv: $r ($out/printdrv.txt)"; fails=$((fails + 1)); fi ;;
+    recorder)
+        # Recorder (shell/recorder, ARCHITECTURE.md 15.26). Its windows: each
+        # control's class, text, style and place as 3.1's
+        # (tests/scripts/recorder/RC1.txt, a file 3.1's Recorder made). Real
+        # keys and mouse recorded and played (tests/scripts/input/recorder.txt)
+        # with 3.1's Recorder, with w16's on 3.1, on w16's install tree: the
+        # same events in the file, the same text in Notepad
+        r=ok
+        rfiles="-f $root/build/dos/RECORDER.EXE=WINDOWS/RECORDER.EXE -f $root/build/dos/RECORDER.DLL=WINDOWS/RECORDER.DLL"
+        "$root/tests/pifobs.sh" "$root/tests/scripts/recorder/RC1.txt" "$out/rec-dlg-ms" > /dev/null 2>&1 || true
+        PIFOBS_EXE=$root/build/dos/RECORDER.EXE PIFOBS_AS=RECORDER.EXE "$root/tests/pifobs.sh" \
+            "$root/tests/scripts/recorder/RC1.txt" "$out/rec-dlg-w16" "$root/build/dos/RECORDER.DLL=WINDOWS/RECORDER.DLL" > /dev/null 2>&1 || true
+        for s in ms w16; do grep '^WIN\|focus' "$out/rec-dlg-$s/log.txt" > "$out/rec-dlg-$s.txt" 2>/dev/null || true; done
+        [ "$(wc -l < "$out/rec-dlg-ms.txt")" -gt 100 ] || r="no dump from 3.1"
+        diff "$out/rec-dlg-ms.txt" "$out/rec-dlg-w16.txt" > "$out/rec-dlg.diff" || r="the windows differ (rec-dlg.diff)"
+        scr=$root/tests/scripts/input/recorder.txt
+        run='WIN.INI:windows:run=NOTEPAD.EXE,RECORDER.EXE'
+        INPUTRUN_STAY=1 "$root/tests/inputrun.sh" -b 30 -t 150 "$scr" "$out/rec-ms" -r -i "$run" > "$out/rec-ms.txt" 2>&1 || true
+        # shellcheck disable=SC2086
+        INPUTRUN_STAY=1 "$root/tests/inputrun.sh" -b 30 -t 150 "$scr" "$out/rec-w16" -r -i "$run" $rfiles > "$out/rec-w16.txt" 2>&1 || true
+        INPUTRUN_STAY=1 "$root/tests/inputrun.sh" -s -b 50 -t 170 "$scr" "$out/rec-own" -T "$root/build/w16" -i "$run" > "$out/rec-own.txt" 2>&1 || true
+        for s in ms w16 own; do
+            python3 "$root/tests/recdump.py" "$out/rec-$s/work/c/M1.REC" -t > "$out/rec-$s.events" 2>&1 || r="no file from $s"
+            magick "$out/rec-$s/05-played.png" -crop 200x40+4+42 +repage "$out/rec-$s-text.png" 2>/dev/null || r="no screen from $s"
+        done
+        for s in w16 own; do
+            [ "$r" = ok ] || break
+            diff "$out/rec-ms.events" "$out/rec-$s.events" > "$out/rec-$s.diff" || r="$s: other events (rec-$s.diff)"
+        done
+        # (3.1's plays the switch at the recording's end too: its Notepad is
+        # covered then. The two of w16's show the line twice)
+        magick "$out/rec-ms/01-recorded.png" -crop 200x13+4+42 +repage "$out/rec-line.png" 2>/dev/null || r="no 01-recorded"
+        for s in w16 own; do for y in 0 13; do
+            [ "$r" = ok ] || break 2
+            n=$(magick "$out/rec-$s-text.png" -crop "200x13+0+$y" +repage "$out/rec-line.png" -metric AE -compare -format '%[distortion]' info: 2>/dev/null || true); n=${n%%[. ]*}
+            [ "${n:-9999}" -le 40 ] || r="$s: line at $y is not the one recorded ($n pixels)"
+        done; done
+        if [ "$r" = ok ]; then echo "ok   recorder: windows, recorded events and playing as 3.1's ($(grep -c '^ 0' "$out/rec-ms.events") events)"
+        else echo "FAIL recorder: $r ($out)"; fails=$((fails + 1)); fi ;;
     charmap)
         # Character Map against 3.1's (tests/charmapcmp.sh)
         if "$root/tests/charmapcmp.sh" "$out/charmap" > "$out/charmap.txt" 2>&1; then

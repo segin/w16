@@ -1,0 +1,258 @@
+/*
+ * recorder.rc - w16 Recorder's menus, dialog boxes and texts. The menus,
+ * the boxes' controls with their numbers and places, and the wording of
+ * what a user looks for are Windows 3.1's, observed at run time
+ * (tests/scripts/recorder; ARCHITECTURE.md 3: interface facts); the error
+ * texts and the icon (tools/recordericon.py) are w16's own.
+ */
+#include "recorder.h"
+#define E_NOMEMORY 2000
+#define E_NOPOINT 2008
+#define E_GONE 2009
+#define E_NESTED 2010
+#define E_TOODEEP 2011
+#define E_TOOLONG 2013
+#define E_OFFSCREEN 2016
+#define E_COVERED 2018
+#define E_NOWINDOW 2020
+#define E_RECMODAL 2022
+#define E_PLAYMODAL 2023
+
+IDI_REC ICON "recorder.ico"
+
+IDM_REC MENU
+BEGIN
+    POPUP "&File"
+    BEGIN
+        MENUITEM "&New", CM_NEW
+        MENUITEM "&Open...", CM_OPEN
+        MENUITEM "&Save", CM_SAVE
+        MENUITEM "Save &As...", CM_SAVEAS
+        MENUITEM "&Merge...", CM_MERGE
+        MENUITEM SEPARATOR
+        MENUITEM "E&xit", CM_EXIT
+    END
+    POPUP "&Macro"
+    BEGIN
+        MENUITEM "&Run", CM_RUN
+        MENUITEM "Re&cord...", CM_RECORD
+        MENUITEM "&Delete", CM_DELETE
+        MENUITEM "&Properties...", CM_PROPS
+    END
+    POPUP "&Options"
+    BEGIN
+        MENUITEM "&Control+Break Checking", CM_BREAK
+        MENUITEM "&Shortcut Keys", CM_KEYS
+        MENUITEM "&Minimize On Use", CM_MINIMIZE
+        MENUITEM "&Preferences...", CM_PREFS
+    END
+    POPUP "&Help"
+    BEGIN
+        MENUITEM "&Contents", CM_HELP
+        MENUITEM "&Search for Help On...", CM_HELPSEARCH
+        MENUITEM "&How to Use Help", CM_HELPHELP
+        MENUITEM SEPARATOR
+        MENUITEM "&About Recorder...", CM_ABOUT
+    END
+END
+
+IDA_REC ACCELERATORS
+BEGIN
+    VK_F1, CM_HELP, VIRTKEY
+END
+
+DLG_RECORD DIALOG 19, 6, 291, 181
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Record Macro"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "Record Macro &Name:", 0, "Static", SS_LEFT | WS_CHILD | WS_VISIBLE | WS_GROUP,
+            7, 3, 72, 9
+    CONTROL "", ID_NAME, "Edit", ES_LEFT | WS_BORDER | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            7, 13, 164, 12
+    CONTROL "Shortcut &Key", 0, "Button", BS_GROUPBOX | WS_CHILD | WS_VISIBLE | WS_GROUP,
+            8, 26, 80, 68
+    CONTROL "", ID_KEY, "ComboBox", CBS_DROPDOWN | WS_VSCROLL | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            13, 40, 63, 80
+    CONTROL "Ctrl", ID_CTRL, "Button", BS_AUTOCHECKBOX | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            22, 54, 32, 12
+    CONTROL "Shift", ID_SHIFT, "Button", BS_AUTOCHECKBOX | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            22, 65, 36, 12
+    CONTROL "Alt", ID_ALT, "Button", BS_AUTOCHECKBOX | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            22, 76, 28, 12
+    CONTROL "&Playback", 0, "Button", BS_GROUPBOX | WS_CHILD | WS_VISIBLE | WS_GROUP,
+            92, 26, 138, 68
+    CONTROL "To:", 0, "Static", SS_LEFT | WS_CHILD | WS_VISIBLE | WS_GROUP,
+            103, 43, 12, 8
+    CONTROL "", ID_TO, "ComboBox", CBS_DROPDOWNLIST | WS_VSCROLL | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            145, 40, 76, 40
+    CONTROL "Speed:", 0, "Static", SS_LEFT | WS_CHILD | WS_VISIBLE | WS_GROUP,
+            103, 56, 24, 8
+    CONTROL "", ID_SPEED, "ComboBox", CBS_DROPDOWNLIST | WS_VSCROLL | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            145, 53, 76, 40
+    CONTROL "Continuous Loop", ID_LOOP, "Button", BS_AUTOCHECKBOX | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            103, 67, 76, 12
+    CONTROL "Enable Shortcut Keys", ID_NEST, "Button", BS_AUTOCHECKBOX | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            103, 80, 96, 12
+    CONTROL "Record &Mouse:", 0, "Static", SS_LEFT | WS_CHILD | WS_VISIBLE | WS_GROUP,
+            6, 101, 52, 9
+    CONTROL "", ID_MOUSE, "ComboBox", CBS_DROPDOWNLIST | WS_VSCROLL | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            60, 99, 68, 50
+    CONTROL "&Relative to:", ID_NOTE, "Static", SS_LEFT | WS_CHILD | WS_VISIBLE | WS_GROUP,
+            132, 101, 48, 9
+    CONTROL "", ID_RELATIVE, "ComboBox", CBS_DROPDOWNLIST | WS_VSCROLL | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            185, 99, 44, 40
+    CONTROL "&Description", 0, "Static", SS_LEFT | WS_CHILD | WS_VISIBLE | WS_GROUP,
+            6, 113, 44, 9
+    CONTROL "", ID_TEXT, "Edit", ES_MULTILINE | ES_AUTOVSCROLL | WS_BORDER | WS_VSCROLL | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            6, 123, 224, 53
+    CONTROL "&Start", IDOK, "Button", BS_PUSHBUTTON | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            238, 1, 48, 14
+    CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            238, 17, 48, 14
+END
+
+DLG_PROPS DIALOG 20, 6, 284, 182
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Macro Properties"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "Macro &Name:", 0, "Static", SS_LEFT | WS_CHILD | WS_VISIBLE | WS_GROUP,
+            7, 3, 60, 9
+    CONTROL "", ID_NAME, "Edit", ES_LEFT | WS_BORDER | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            7, 13, 164, 12
+    CONTROL "Shortcut &Key", 0, "Button", BS_GROUPBOX | WS_CHILD | WS_VISIBLE | WS_GROUP,
+            8, 26, 80, 68
+    CONTROL "", ID_KEY, "ComboBox", CBS_DROPDOWN | WS_VSCROLL | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            13, 40, 63, 80
+    CONTROL "Ctrl", ID_CTRL, "Button", BS_AUTOCHECKBOX | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            22, 54, 32, 12
+    CONTROL "Shift", ID_SHIFT, "Button", BS_AUTOCHECKBOX | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            22, 65, 36, 12
+    CONTROL "Alt", ID_ALT, "Button", BS_AUTOCHECKBOX | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            22, 76, 28, 12
+    CONTROL "&Playback", 0, "Button", BS_GROUPBOX | WS_CHILD | WS_VISIBLE | WS_GROUP,
+            92, 26, 138, 68
+    CONTROL "To:", 0, "Static", SS_LEFT | WS_CHILD | WS_VISIBLE | WS_GROUP,
+            103, 43, 12, 8
+    CONTROL "", ID_TO, "ComboBox", CBS_DROPDOWNLIST | WS_VSCROLL | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            145, 40, 76, 40
+    CONTROL "Speed:", 0, "Static", SS_LEFT | WS_CHILD | WS_VISIBLE | WS_GROUP,
+            103, 56, 24, 8
+    CONTROL "", ID_SPEED, "ComboBox", CBS_DROPDOWNLIST | WS_VSCROLL | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            145, 53, 76, 40
+    CONTROL "Continuous Loop", ID_LOOP, "Button", BS_AUTOCHECKBOX | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            103, 68, 76, 12
+    CONTROL "Enable Shortcut Keys", ID_NEST, "Button", BS_AUTOCHECKBOX | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            103, 79, 96, 12
+    CONTROL "Mouse Coordinates Relative To:", 0, "Static", SS_LEFT | WS_CHILD | WS_VISIBLE | WS_GROUP,
+            6, 97, 120, 8
+    CONTROL "", ID_RELATIVE, "Static", SS_LEFT | WS_CHILD | WS_VISIBLE | WS_GROUP,
+            134, 97, 48, 8
+    CONTROL "", ID_NOTE, "Static", SS_LEFT | WS_CHILD | WS_VISIBLE | WS_GROUP,
+            6, 107, 250, 8
+    CONTROL "&Description", 0, "Static", SS_LEFT | WS_CHILD | WS_VISIBLE | WS_GROUP,
+            6, 116, 44, 9
+    CONTROL "", ID_TEXT, "Edit", ES_MULTILINE | ES_AUTOVSCROLL | WS_BORDER | WS_VSCROLL | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            6, 127, 224, 53
+    CONTROL "OK", IDOK, "Button", BS_PUSHBUTTON | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            238, 1, 40, 14
+    CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            238, 17, 40, 14
+END
+
+DLG_PREFS DIALOG 19, 20, 202, 102
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Default Preferences"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "To:", 0, "Static", SS_LEFT | WS_CHILD | WS_VISIBLE | WS_GROUP,
+            10, 15, 12, 8
+    CONTROL "", ID_TO, "ComboBox", CBS_DROPDOWNLIST | WS_VSCROLL | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            50, 12, 76, 40
+    CONTROL "Speed:", 0, "Static", SS_LEFT | WS_CHILD | WS_VISIBLE | WS_GROUP,
+            10, 29, 24, 8
+    CONTROL "", ID_SPEED, "ComboBox", CBS_DROPDOWNLIST | WS_VSCROLL | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            50, 27, 76, 40
+    CONTROL "Record &Mouse:", 0, "Static", SS_LEFT | WS_CHILD | WS_VISIBLE | WS_GROUP,
+            10, 53, 62, 9
+    CONTROL "", ID_MOUSE, "ComboBox", CBS_DROPDOWNLIST | WS_VSCROLL | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            75, 50, 76, 50
+    CONTROL "&Relative to:", 0, "Static", SS_LEFT | WS_CHILD | WS_VISIBLE | WS_GROUP,
+            10, 69, 62, 9
+    CONTROL "", ID_RELATIVE, "ComboBox", CBS_DROPDOWNLIST | WS_VSCROLL | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            75, 67, 76, 40
+    CONTROL "OK", IDOK, "Button", BS_PUSHBUTTON | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            156, 6, 44, 14
+    CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            156, 27, 44, 14
+    CONTROL "&Playback", 0, "Button", BS_GROUPBOX | WS_CHILD | WS_VISIBLE | WS_GROUP,
+            5, 1, 146, 47
+END
+
+DLG_EVENTS DIALOG 20, 20, 228, 137
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Macro Events"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "", ID_EVENTS, "ListBox", LBS_NOTIFY | WS_BORDER | WS_VSCROLL | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            5, 30, 215, 97
+    CONTROL "OK", IDOK, "Button", BS_DEFPUSHBUTTON | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP,
+            184, 7, 36, 14
+    CONTROL "", ID_NOTE, "Static", SS_LEFT | WS_CHILD | WS_VISIBLE | WS_GROUP,
+            5, 10, 120, 8
+END
+
+DLG_PAUSED DIALOG 0, 0, 119, 94
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Recorder"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "Macro Recording Suspended!", ID_NOTE, "Static", SS_LEFT | WS_CHILD | WS_VISIBLE | WS_GROUP, 9, 11, 106, 8
+    CONTROL "&Save Macro", ID_SAVE, "Button", BS_AUTORADIOBUTTON | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP, 21, 25, 80, 12
+    CONTROL "&Resume Recording", ID_RESUME, "Button", BS_AUTORADIOBUTTON | WS_CHILD | WS_VISIBLE, 21, 39, 90, 12
+    CONTROL "&Cancel Recording", ID_CANCELREC, "Button", BS_AUTORADIOBUTTON | WS_CHILD | WS_VISIBLE, 21, 53, 90, 12
+    CONTROL "OK", IDOK, "Button", BS_DEFPUSHBUTTON | WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP, 39, 70, 36, 14
+END
+
+STRINGTABLE
+BEGIN
+    S_TITLE, "Recorder"
+    S_UNTITLED, "(Untitled)"
+    S_ERROR, "Recorder Error"
+    S_FILTER, "Recorder files(*.REC)|*.REC|All files(*.*)|*.*|"
+    S_ABORTED, "Recorder Playback Aborted!"
+    S_STOPPED, "Macro Playback Aborted"
+    S_NOMOUSE, "Contains no mouse messages."
+    S_SCREEN, "Recorded on a %d x %d screen, the same as this one."
+    S_OTHERSCREEN, "Recorded on a %d x %d screen; this one is another size."
+    S_DELETE, "Do you want to delete the macro: %s?"
+    S_NOEVENTS, "Nothing was recorded: everything you did was of a kind that is ignored.\n\nChoose another Record Mouse setting, and then try again."
+    S_EMPTY, "This file has no macros any more.\n\nChoose OK to delete the file, or Cancel to keep it as it was."
+    S_CHANGED, "The macro file %s has changed.\n\nDo you want to save the changes?"
+    S_DUPKEYS, "Some shortcut keys in the merged file were in use already and have been removed.\n\nGive those macros new ones with Properties."
+    S_NEEDNAME, "A macro needs a name or a shortcut key."
+    S_DUPNAME, "Another macro without a shortcut key has this name.\n\nChoose another name, or a shortcut key."
+    S_DUPKEY, "Another macro has this shortcut key."
+    S_BADKEY, "Cannot recognize the value for the Shortcut Key option.\n\nMake sure it is spelled correctly."
+    S_NOOPEN, "Cannot open the %s file.\n\nMake sure the path and filename are correct."
+    S_NOTREC, "%s is not a Recorder file."
+    S_BADFILE, "The %s file is damaged and cannot be read."
+    S_NOWRITE, "Cannot write the %s file.\n\nMake sure the disk is not full or write-protected."
+    S_CMDLINE, "Recorder does not understand '%s'.\n\nUse: RECORDER [-h shortcutkey] [file]"
+    S_KEYNEEDSFILE, "A shortcut key on the command line needs a file with it."
+    S_KEYNOTINFILE, "No macro in the file has the shortcut key %s."
+    S_BADDLL, "RECORDER.DLL is of another version than Recorder."
+    S_TOOMANY, "There are too many macros."
+    E_NOMEMORY, "There is not enough memory.\n\nClose one or more applications, and then try again."
+    E_NOPOINT, "The mouse cannot go to the window it was recorded in: it is an icon or hidden."
+    E_GONE, "The window the macro plays to is gone."
+    E_NESTED, "This macro is playing already."
+    E_TOODEEP, "Too many macros started each other. The limit is five."
+    E_TOOLONG, "The macro is as long as it can be."
+    E_OFFSCREEN, "The mouse would go beyond the edge of the screen."
+    E_COVERED, "Another window covers the place the mouse goes to."
+    E_NOWINDOW, "The window the macro was recorded in is not there."
+    E_RECMODAL, "Recording is not possible while a system message is on the screen."
+    E_PLAYMODAL, "Playing is not possible while a system message is on the screen."
+END

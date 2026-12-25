@@ -3413,6 +3413,17 @@ What Windows for Workgroups' Network Setup opens for TCP/IP-32 3.11b: OEMSETUP.I
 - **Not done:** ODI drivers (their name from LSL, and the line for Token Ring in NET.CFG). **Not tested:** two cards, w16's own Network Setup (there is none).
 - **Tests:** `tests/nwslog.sh OUTDIR [TCP32UI.DLL]` installs TCP/IP-32 in WfW 3.11 under QEMU with a recorder around the DLL (`tests/apps/nwswrap.c`) and one in WFWSETUP's place (`tests/apps/nwslog.c`); NWSLOG_STEPS and NWSLOG_FROM do other things on an installation. Compared with Microsoft's DLL: SYSTEM.INI and PROTOCOL.INI after installing, after filling in everything, and after removing: the same (the order of the keys left out).
 
+### 15.26 Recorder (`shell/recorder/`, RECORDER.EXE and RECORDER.DLL; boot-test case `recorder`)
+
+Records keys and the mouse and plays them, as Windows 3.1's (WfW 3.11 has none). Windows, menus, dialog boxes, the file format and the order of things are 3.1's, compared with SNAP (`tests/scripts/recorder`) and with real input (`tests/scripts/input/recorder.txt`); the error texts and the icon are w16's own.
+- **Files** (.REC): 1776h, version 6, the directory's place, how many; each macro's events behind 1789h, its description behind 1492h; the directory behind 1969h, 60 bytes a macro (`rec.h`; `tests/recdump.py` prints one). An event is 10 bytes: the message (8000h: its window to the top first, 4000h: opened if an icon), paramL, paramH (a key's 8000h: extended), the time since the last in 55 ms, where its window's name is ("PROGMAN!Progman"). Read and written both ways with 3.1's. Bad files are refused before anything of them is used; w16 writes a file beside the old one, which goes last.
+- **The library** has 3.1's module, names and ordinals 1 to 17; StopRecord's result and WindowId (18) are w16's own, so the two programs' libraries cannot be exchanged. Its hooks run in any task: code and data are fixed.
+- **Recording** (WH_JOURNALRECORD) begins with the first key or button pressed, leaves out Recorder's own windows, pauses when its icon is chosen or Ctrl+Break is pressed, and asks: save, go on, give up. Alt+Tab and Alt+Esc become "its window to the top" with the next event, unless every mouse move is recorded.
+- **Playing** (WH_JOURNALPLAYBACK): no key counts as down at the start, though the shortcut's is; the lock keys as they were recorded, and back after. "Same Application" waits up to 9 seconds for the window. Up to five macros in each other. Ctrl+Break lets go of all keys and buttons that are down.
+- **Different on purpose:** a switch to another window at the very end of a recording (how it was ended) is left out; 3.1's keeps it and plays it. Playback errors are message boxes with the macro and the event.
+- **USER** (`user/input.c`): WH_JOURNALRECORD and WH_JOURNALPLAYBACK carry the extended key's bit now (8000h of paramH).
+- **Not tested:** system-modal boxes while recording or playing, a covered window, playing at another screen size, 5000 events, Resume after a pause.
+
 ## 16. OLE
 
 OLE 1.0 is two DLLs: OLECLI.DLL, the client library that Write, Cardfile

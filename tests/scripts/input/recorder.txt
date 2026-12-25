@@ -1,0 +1,46 @@
+; Recorder (tests/boottest.sh case recorder; NOTEPAD.EXE and RECORDER.EXE
+; by WIN.INI run=): keys, a click and a drag in Notepad recorded, the
+; recording ended with a switch to Recorder's icon, saved as C:\M1.REC;
+; played into Notepad
+click 1
+sleep 1
+key alt+m
+key c
+sleep 2
+typex Three
+key Tab
+typex j
+sleep 1
+key alt+s
+sleep 3
+typex hello world and all
+key Return
+key ctrl+Home
+sleep 1
+click 1
+sleep 1
+down 1
+glide 6,0 6,0.1
+up 1
+sleep 1
+shot 01-recorded
+key alt+shift+Tab
+sleep 3
+shot 02-paused
+key Return
+sleep 2
+key alt+Tab
+sleep 2
+shot 03-list
+key alt+f
+key a
+sleep 2
+typex C:\M1.REC
+key Return
+sleep 3
+shot 04-saved
+key alt+Tab
+sleep 2
+key ctrl+j
+sleep 5
+shot 05-played

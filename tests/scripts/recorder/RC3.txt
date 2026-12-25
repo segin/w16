@@ -1,0 +1,17 @@
+; RC3: Recorder: six macros that start each other (NEST.REC: five is the
+; limit); a macro whose window is not there
+; put: tests/scripts/recorder/NEST.REC=NEST.REC
+; put: tests/scripts/recorder/M1.REC=M1.REC
+run RECORDER.EXE -h ^1 C:\NEST.REC
+wait 6000
+dump
+snap C:\D1.BMP
+key 0D
+wait 1000
+run RECORDER.EXE -h ^{F5} C:\M1.REC
+wait 14000
+dump
+snap C:\D2.BMP
+key 0D
+wait 1000
+exitwin

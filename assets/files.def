@@ -43,6 +43,8 @@ CALC.EXE | Calculator
 CLOCK.EXE | Clock
 CHARMAP.EXE | Character Map
 SOUNDREC.EXE | Sound Recorder
+RECORDER.EXE | Recorder: macros of keys and mouse
+RECORDER.DLL | Recorder's library
 = Games
 KLONDIKE.EXE CARDS.DLL | Klondike, and the cards
 REVERSI.EXE | Reversi

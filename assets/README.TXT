@@ -29,6 +29,8 @@ choose. Neither mode needs anything of Microsoft's.
   SOUNDREC.EXE            Sound Recorder: plays, records, edits and
                           saves sounds (.WAV), and puts sound objects
                           into OLE documents
+  RECORDER.EXE, .DLL      Recorder: records what you do with keys and
+                          mouse and plays it again (.REC)
   CARDFILE.EXE            Cardfile (its help is CARDFILE.HLP)
   WRITE.EXE               Write (its help is WRITE.HLP)
   CONTROL.EXE             Control Panel

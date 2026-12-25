@@ -1,0 +1,68 @@
+; RC1: Recorder: its window, menus and dialog boxes, with one macro
+; put: tests/scripts/recorder/M1.REC=M1.REC
+; get: WINDOWS\WIN.INI
+run RECORDER.EXE
+wait 3000
+dump
+snap C:\A1.BMP
+alt o
+wait 300
+char p
+wait 1500
+dump
+focus
+snap C:\A2.BMP
+key 1B
+wait 500
+alt m
+wait 300
+char c
+wait 1500
+dump
+focus
+snap C:\A3.BMP
+key 1B
+wait 500
+alt f
+wait 300
+char x
+wait 1000
+run RECORDER.EXE C:\M1.REC
+wait 3000
+dump
+snap C:\A4.BMP
+alt m
+wait 300
+char p
+wait 1500
+dump
+focus
+snap C:\A5.BMP
+key 1B
+wait 500
+alt h
+wait 300
+char a
+wait 1500
+snap C:\A6.BMP
+key 0D
+wait 500
+kdown 10
+alt m
+wait 300
+char p
+wait 1500
+kup 10
+dump
+snap C:\A7.BMP
+key 1B
+wait 500
+alt m
+wait 300
+char d
+wait 1500
+dump
+snap C:\A8.BMP
+key 1B
+wait 500
+exitwin
