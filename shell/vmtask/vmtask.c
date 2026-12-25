@@ -511,7 +511,7 @@ static void sample(void)
                 sysrun = v->run_ms;
                 dsysrun = d;
                 busy_win = (long)(d - didle) > 0 ? d - didle : 0;
-                w = add_row(R_VM, 0, "Windows", v->handle);
+                w = add_row(R_VM, 0, "w16", v->handle);
                 if (!w) break;
                 w->sys = 1;
                 w->pct = have_prev ? pct10(busy_win, dsys) : -1;
@@ -559,7 +559,7 @@ static void sample(void)
         prev_sys = snap.h.sys_time;
         prev_idle = snap.h.idle_ms;
         if (have_prev && dsys)
-            wsprintf(statline, "Windows idle: %d%%    In use: %d%%",
+            wsprintf(statline, "w16 idle: %d%%    In use: %d%%",
                      (pct10(didle, dsys) + 5) / 10, 100 - (pct10(didle, dsys) + 5) / 10);
     } else {
         DWORD dh = vmt_hidle - prev_hidle;
@@ -569,7 +569,7 @@ static void sample(void)
             add_row(R_MSG, 0, "VMTASK.386 is not loaded: virtual", 0);
             add_row(R_MSG, 0, "machines are not shown.", 0);
         }
-        w = add_row(R_VM, 0, "Windows", 1);
+        w = add_row(R_VM, 0, "w16", 1);
         if (w) w->sys = 1;
         if (w && mem_done) w->mem_kb = (win_bytes + 1023) / 1024;
         if (w && have_prev) {
@@ -578,7 +578,7 @@ static void sample(void)
         }
         task_rows(dwall, 0, 0);
         if (have_prev && dwall)
-            wsprintf(statline, "Windows idle: %d%%", (pct10(dh, dwall) + 5) / 10);
+            wsprintf(statline, "w16 idle: %d%%", (pct10(dh, dwall) + 5) / 10);
         dsys = dwall;
         didle = dh;
     }
@@ -1357,7 +1357,7 @@ static void details(struct row *r, char *t)
             p += wsprintf(p, "Memory: %lu K (global blocks its PDB or module owns; approximate)\r\n", r->mem_kb);
         return;
     }
-    p += wsprintf(p, "%s\r\n", (LPSTR)(r->sys ? "Windows (the System VM)" : r->name));
+    p += wsprintf(p, "%s\r\n", (LPSTR)(r->sys ? "w16 (the System VM)" : r->name));
     if (r->vmh) {
         p += wsprintf(p, "VM ID: %lu\r\nVM handle: %08lX\r\n", r->vmid, r->vmh);
         p += wsprintf(p, "Status: %s (CB_VM_Status %04lX)\r\n", (LPSTR)r->status, r->vmstat);
@@ -1369,7 +1369,7 @@ static void details(struct row *r, char *t)
                       (LPSTR)(r->shflags & SGVMI_WINDOWED ? "window" : "full screen"), r->shflags);
     if (r->hwnd) p += wsprintf(p, "Window: %04X\r\n", r->hwnd);
     if (r->sys && r->mem_kb != 0xFFFFFFFFul)
-        p += wsprintf(p, "Memory: %lu K in Windows' global heap\r\n", r->mem_kb);
+        p += wsprintf(p, "Memory: %lu K in w16's global heap\r\n", r->mem_kb);
     else if (r->mem_kb != 0xFFFFFFFFul)
         p += wsprintf(p, "Memory: %lu K (_GetVMPgCount: %lu pages; not mapped in its first MB: %lu)\r\n"
                       "EMS at most %lu K, XMS at most %lu K\r\n", r->mem_kb, r->mem_kb / 4, r->out_kb / 4,

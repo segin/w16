@@ -1929,7 +1929,7 @@ static int reent_service(u32 svc, struct svcregs *s)
         s->ebx = info->dos_int2f;
         return 1;
     case 0xBF:                          /* Fatal_Memory_Error */
-        fatal("There is not enough memory to run Windows in 386 enhanced mode.\n");
+        fatal("There is not enough memory to run w16 in 386 enhanced mode.\n");
         return 1;
     case 0xDC:                          /* Get_Debug_Options: AL the letter -> ZF set if given */
         ZF_SET(s, 0);                   /* (w16's WIN386 takes no /D: switches) */

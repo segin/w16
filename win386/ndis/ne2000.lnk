@@ -1,0 +1,5 @@
+# NE2000.386: NE2000 network cards and their like (win386/ndis), an LE VxD
+format windows vxd
+option quiet
+option nodefaultlibs
+export NE2000_DDB.1

@@ -15,7 +15,7 @@ int in_windows(void)
     union REGS r;
     r.x.ax = 0x1600;
     int86(0x2F, &r, &r);
-    return r.h.al != 0x80 && (r.h.al > 3 || r.h.al == 3 && r.h.ah >= 11);
+    return r.h.al != 0x80 && (r.h.al > 3 || r.h.al == 3 && r.h.ah >= 10);
 }
 
 DWORD driver(WORD id)

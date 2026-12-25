@@ -51,7 +51,7 @@ BEGIN
     IDS_HISTORY,    "w16 Help History"
     IDS_NOFILE,     "Cannot open Help file."
     IDS_NOTOPIC,    "Help topic does not exist."
-    IDS_NOTHELP,    "This file is not a Windows Help file."
+    IDS_NOTHELP,    "This file is not a w16 Help file."
     IDS_NOMEM,      "Out of memory."
     IDS_FILTER,     "Help Files (*.HLP)|*.hlp|"
     IDS_OPENTITLE,  "Open"

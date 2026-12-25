@@ -52,6 +52,9 @@ extern void __cdecl dos_setdrive(int drive);
 
 static WORD get_ds(void);
 #pragma aux get_ds = "mov ax, ds" value [ax];
+/* its directory there, without the first backslash */
+static void get_dir(char FAR *to);
+#pragma aux get_dir = "push ds" "mov ds, dx" "xor dl, dl" "mov ah, 47h" "int 21h" "pop ds" parm [dx si] modify [ax dx];
 static WORD get_drive(void);    /* DOS's current drive, 0 = A: */
 #pragma aux get_drive = "mov ah, 19h" "int 21h" "xor ah, ah" value [ax];
 
@@ -2498,9 +2501,14 @@ static BOOL setup(LPSTR cmd)
             return FALSE;
         }
     } else {
+        /* (with its directory: WfW 3.11's box is where the program that
+           started it is, C:\ under WS2.EXE from C:\, not where Windows was
+           started) */
         directory[0] = (char)('A' + get_drive());
         directory[1] = ':';
-        directory[2] = 0;
+        directory[2] = '\\';
+        directory[3] = 0;
+        get_dir(directory + 3);
     }
     make_block();
     prio_fg = *(WORD *)(cblk.mem + D386_FG);

@@ -68,8 +68,8 @@ int24:  mov al, 3
 int23:  iret
 
 api     dw 0, 0
-text    db 'This is the file server of Windows for Workgroups (w16). It is started', 13, 10
-        db 'by Windows, with a device= or network= line in SYSTEM.INI.', 13, 10, '$'
+text    db 'This is the w16 file server. It is started', 13, 10
+        db 'by w16, with a device= or network= line in SYSTEM.INI.', 13, 10, '$'
         align 16
 last:
 buffer  equ last

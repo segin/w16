@@ -30,10 +30,11 @@ version:
         xor ax, ax                      ; (carry clear too)
         ret
 
-        VXDCALL _ifs_version, 484h, 0
-        VXDCALLC _ifs_getheap, 484h, 0Dh, 1
-        VXDCALLC _ifs_retheap, 484h, 0Eh, 1
-        VXDCALLC _ifs_fillspare, 484h, 11h, 0
+        VXDCALL _real_version, 484h, 0
+        VXDCALLC _real_getheap, 484h, 0Dh, 1
+        VXDCALLC _real_retheap, 484h, 0Eh, 1
+        VXDCALLC _real_fillspare, 484h, 11h, 0
+        VXDCALLC _heap_vmm, 1, 4Fh, 2
         VXDCALL _vtdi_version, 488h, 0
         VXDCALLC _td_lookup, 488h, 8, 1
         VXDCALL _vip_version, 489h, 0

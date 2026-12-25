@@ -1,4 +1,4 @@
-# PROTOCOL - names for the protocols above IP, for Windows Sockets (w16)
+# PROTOCOL - names for the protocols above IP, for w16
 #
 # On each line: the name, the number IP knows the protocol by, then any
 # other names. The name starts the line. Everything from a # on is a

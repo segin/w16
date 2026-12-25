@@ -618,7 +618,7 @@ void start_server(struct vregs *r0)
     vmb.need = 128;
     vmb.fore = 100;
     vmb.back = (vu16)priority;
-    copys(vmb.title, "Windows File Server", 32);
+    copys(vmb.title, "w16 File Server", 32);
     dbg("SRV sem "); dbgx(sem); dbg("\r\n");
     r = *r0;                            /* (EBX the caller's machine, EBP its registers) */
     r.eax = CREATE_VM;

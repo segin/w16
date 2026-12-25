@@ -1,6 +1,6 @@
-# HOSTS.SAM - an example of a HOSTS file for Windows Sockets (w16)
+# HOSTS.SAM - an example of a HOSTS file for w16
 #
-# Windows Sockets looks in HOSTS, in the Windows directory, for a computer's
+# w16 looks in HOSTS, in the w16 directory, for a computer's
 # address before it asks a name server. To have one, copy this file to HOSTS
 # (no extension) and add your computers.
 #

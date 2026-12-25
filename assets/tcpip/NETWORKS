@@ -1,4 +1,4 @@
-# NETWORKS - names for networks, for Windows Sockets and ROUTE (w16)
+# NETWORKS - names for networks, for w16 and ROUTE
 #
 # On each line: the name, the network's number (as many of an address's
 # four numbers as belong to the network), then any other names. The name

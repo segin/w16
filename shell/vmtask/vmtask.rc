@@ -40,7 +40,7 @@ BEGIN
         MENUITEM "&Refresh Now\tF5", IDM_REFRESH
         MENUITEM SEPARATOR
         MENUITEM "Always on &Top", IDM_ONTOP
-        MENUITEM "Show &Windows Tasks", IDM_TASKS
+        MENUITEM "Show &w16 Tasks", IDM_TASKS
         MENUITEM "Show &IDs", IDM_IDS
         MENUITEM "Show &History", IDM_GRAPH
     END

@@ -62,8 +62,7 @@ sysvm:  dd 0
 nnames: dd 0
 names:  times MAXNAMES * 2 dd 0         ; name, dispatch table
 
-; the messages: at Device_Init the file system manager must be there
-; (carry, and with it the driver's failure, when it is not)
+; the messages: at Device_Init the System VM's handle is kept
 control:
         cmp eax, 1                      ; Device_Init
         je .init
@@ -73,7 +72,7 @@ control:
         VXDLINK VMM, Get_Sys_VM_Handle
         mov [sysvm], ebx
         pop ebx
-        VXDLINK 484h, 0                 ; IFSMgr_Get_Version
+        clc                             ; (WfW's IFSMGR need not be there: heap.c)
         ret
 
 ; 0: the version

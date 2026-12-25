@@ -237,7 +237,7 @@ int main(int argc, char **argv)
     int i, k, done = 0, failed = 0;
     static char only[130];
     int what = -1;
-    printf("\nWindows IP Configuration\n\n");
+    printf("\nw16 IP Configuration\n\n");
     for (i = 1; i < argc; i++) {
         char *a = argv[i];
         if (*a != '/' && *a != '-') {
@@ -255,9 +255,9 @@ int main(int argc, char **argv)
         if (what >= 0 && what != k) { printf("Error: Command line arguments conflict (/%s and /%s)\n\n", names[k], names[what]); usage(); }
         what = k;
     }
-    if (!in_windows()) fail("This program must be run from within Windows");
-    if (!driver(DEV_WSOCK)) fail("Windows Sockets (WSOCK.386) is not there");
-    if (!windows_dir(dir)) fail("couldn't locate Windows installation");
+    if (!in_windows()) fail("This program must be run in a DOS box, in 386 Enhanced mode");
+    if (!driver(DEV_WSOCK)) fail("The sockets driver (WSOCK.386) is not there");
+    if (!windows_dir(dir)) fail("couldn't find the system's directory");
     if (!find_cards() && what < 1) fail("Failed to retrieve required information from TCP/IP");
     if (what < 1) { show(what == 0); return 0; }
     for (i = 0; i < ncards; i++) {

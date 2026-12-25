@@ -324,7 +324,7 @@ static void arp_input(struct link *l, struct arphdr *h, vu32 n)
     if (us && us->link == l) {                  /* somebody else has our address */
         if (us->claiming && op == 2) {          /* and had it before: we give way */
             l->oper = 2;
-            say("The IP address ", spa, sha, ". The network is not used until Windows is started again with another address.");
+            say("The IP address ", spa, sha, ". The network is not used until w16 is started again with another address.");
             l->oper = 1; arp_send(l, 1, everybody, sha, spa, 0, spa); l->oper = 2;
         } else {
             if (op == 1) arp_send(l, 2, sha, l->mac, spa, sha, spa);

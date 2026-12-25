@@ -167,6 +167,7 @@ msdos/                  cpuflags qemubox win386hdd
 win386/vserver/          vserver vserverlan
 win386/vredir/           vredir
 win386/tcpip/            tcpip
+win386/ndis/             tcpip
 shell/winsock/           tcpip
 shell/wsasrv/            tcpip
 shell/ftp/               tcptools

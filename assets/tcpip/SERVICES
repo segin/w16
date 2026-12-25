@@ -1,4 +1,4 @@
-# SERVICES - names for ports, for Windows Sockets and NETSTAT (w16)
+# SERVICES - names for ports, for w16 and NETSTAT
 #
 # On each line: the service's name, its port and the protocol, then any
 # other names. The name starts the line. Everything from a # on is a

@@ -1,4 +1,4 @@
-w16 - a Windows directory with w16's programs
+w16 - a directory with w16's programs
 =============================================
 
 This directory is laid out like a Windows 3.1 directory (the one that
@@ -220,7 +220,7 @@ choose. Neither mode needs anything of Microsoft's.
   SYSTEM\MCISEQ.DRV       the MCI driver for MIDI files (.MID, .RMI):
                           plays them through the MIDI Mapper or a MIDI
                           device
-  SYSTEM\VSBD.386         the Sound Blaster between Windows and DOS
+  SYSTEM\VSBD.386         the Sound Blaster between w16 and DOS
                           programs in 386 Enhanced mode
   SYSTEM\VMTASK.386       the VM Task Manager's device: counts each
                           virtual machine's time and w16's idle time
@@ -261,7 +261,7 @@ choose. Neither mode needs anything of Microsoft's.
     WINMM.DLL, WINSPOOL.DRV multimedia, printing
     CRTDLL.DLL              the C run-time library
     LZ32.DLL, VERSION.DLL   compressed files, version information
-    WSOCK32.DLL             Windows Sockets, over your TCP/IP's 16-bit
+    WSOCK32.DLL             network sockets, over your TCP/IP's 16-bit
                             WINSOCK.DLL
     MPR.DLL, NETAPI32.DLL   network functions
   SYSTEM\DISPCPL.CPL      Control Panel's Display applet (w16's own;
@@ -420,11 +420,11 @@ A key that is missing comes from the BLASTER environment setting
 (A220 I5 D1 H5 P330), else from the card's own mixer (IRQ and DMA),
 else from the defaults above (Control Panel's Drivers applet, Setup,
 shows and changes them). Without a card the driver offers no devices
-and Windows starts as usual. In 386 Enhanced mode the card is shared
+and w16 starts as usual. In 386 Enhanced mode the card is shared
 with DOS programs by SYSTEM\VSBD.386 ([386Enh] device=vsbd.386, in the
-SYSTEM.INI shipped): Windows has it while a program plays, a DOS program
+SYSTEM.INI shipped): w16 has it while a program plays, a DOS program
 has it while its box is open, and a DOS program that wants it while
-Windows plays is told it is in use; without VSBD.386 the driver offers
+w16 plays is told it is in use; without VSBD.386 the driver offers
 no devices there. The MIDI Mapper needs a setup that
 sends to "Sound Blaster 16 MIDI" before programs that use it (Media
 Player's MIDI Sequencer) play through the card.
@@ -442,7 +442,7 @@ to 1 GB. With an XMS 3.0 driver it takes it in blocks of any size, so
 programs see one large free block (DPMI, GetFreeSpace); Windows 3.1
 takes blocks of at most 64 MB, and [w16] LargeMemory=0 in SYSTEM.INI
 does the same. Each block a program allocates is still at most 16 MB,
-as in Windows 3.1. On an 80286 Windows can use 16 MB at most.
+as in Windows 3.1. On an 80286 w16 can use 16 MB at most.
 
 HIMEM.SYS (or another XMS driver) must be loaded. 386 Enhanced mode
 (WIN /3, or WIN on a 386 with enough memory) uses w16's WIN386.EXE; the

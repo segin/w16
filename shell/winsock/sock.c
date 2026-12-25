@@ -223,7 +223,7 @@ int WSAPI WSASTARTUP(WORD version, WSADATA FAR *d)
     t->starts++;
     if (d) {
         d->version = d->high = 0x0101;
-        lstrcpy(d->descr, "w16 Windows Sockets Version 1.1.");
+        lstrcpy(d->descr, "w16 Sockets Version 1.1.");
         lstrcpy(d->status, wsock ? "Running." : "WSOCK.386 is not loaded.");
         d->maxsock = NSOCK;
         d->maxdg = 65467u;

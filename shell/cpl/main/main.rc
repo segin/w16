@@ -66,7 +66,7 @@ BEGIN
     4305,               "A value error has occurred."
     4306,               "The password for the network printer is incorrect.\n\nVerify that you have the correct password, and then try again."
     4307,               "Access to the network device is denied."
-    4309,               "Net: Windows error."
+    4309,               "Net: w16 error."
     4310,               "The network username is incorrect.\n\nUse the Network option to specify the correct username, and then try again."
     4311,               "Not enough memory available to perform this task.\n\nQuit one or more applications to increase memory, and then try again."
     4348,               "Unable to connect."

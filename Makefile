@@ -1642,7 +1642,10 @@ $(W386)/VTDI.386: $(W386)/tcpip/vtdi.o win386/tcpip/vtdi.lnk
 	$(WLINK) @win386/tcpip/vtdi.lnk name $@ option map=$(W386)/vtdi.map file { $(W386)/tcpip/vtdi.o }
 	python3 tools/leautodata.py $@
 win386: $(W386)/VTDI.386
-W386VTCP := $(patsubst %,$(W386)/tcpip/vtcp/%.o,vtcpd main tdi udp tcp) $(W386)/vxd/vxdrt.o
+$(W386)/tcpip/heap.o: win386/tcpip/heap.c $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -wx -i=$(WATCOM)/h -i=$(W386INC) -fo=$@ $<
+W386VTCP := $(patsubst %,$(W386)/tcpip/vtcp/%.o,vtcpd main tdi udp tcp) $(W386)/tcpip/heap.o $(W386)/vxd/vxdrt.o
 $(W386)/tcpip/vtcp/%.o: win386/tcpip/vtcp/%.c win386/tcpip/vtcp/tcp.h $(W386VXDHDRS)
 	@mkdir -p $(@D)
 	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -wx -i=$(WATCOM)/h -i=$(W386INC) -i=win386/tcpip/vtcp -fo=$@ $<
@@ -1650,7 +1653,7 @@ $(W386)/VTCP.386: $(W386VTCP) win386/tcpip/vtcp/vtcp.lnk
 	$(WLINK) @win386/tcpip/vtcp/vtcp.lnk name $@ option map=$(W386)/vtcp.map file { $(W386VTCP) }
 	python3 tools/leautodata.py $@
 win386: $(W386)/VTCP.386
-W386WSOCK := $(patsubst %,$(W386)/tcpip/wsock/%.o,wsockd wsock) $(W386)/vxd/vxdrt.o
+W386WSOCK := $(patsubst %,$(W386)/tcpip/wsock/%.o,wsockd wsock) $(W386)/tcpip/heap.o $(W386)/vxd/vxdrt.o
 $(W386)/tcpip/wsock/%.o: win386/tcpip/wsock/%.c win386/tcpip/wsock/ws.h $(W386VXDHDRS)
 	@mkdir -p $(@D)
 	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -wx -i=$(WATCOM)/h -i=$(W386INC) -i=win386/tcpip/wsock -fo=$@ $<
@@ -1658,7 +1661,7 @@ $(W386)/WSOCK.386: $(W386WSOCK) win386/tcpip/wsock/wsock.lnk
 	$(WLINK) @win386/tcpip/wsock/wsock.lnk name $@ option map=$(W386)/wsock.map file { $(W386WSOCK) }
 	python3 tools/leautodata.py $@
 win386: $(W386)/WSOCK.386
-W386WSTCP := $(patsubst %,$(W386)/tcpip/wstcp/%.o,wstcpd wstcp) $(W386)/vxd/vxdrt.o
+W386WSTCP := $(patsubst %,$(W386)/tcpip/wstcp/%.o,wstcpd wstcp) $(W386)/tcpip/heap.o $(W386)/vxd/vxdrt.o
 $(W386)/tcpip/wstcp/%.o: win386/tcpip/wstcp/%.c win386/tcpip/wsock/ws.h $(W386VXDHDRS)
 	@mkdir -p $(@D)
 	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -wx -i=$(WATCOM)/h -i=$(W386INC) -i=win386/tcpip/wsock -fo=$@ $<
@@ -1666,7 +1669,7 @@ $(W386)/WSTCP.386: $(W386WSTCP) win386/tcpip/wstcp/wstcp.lnk
 	$(WLINK) @win386/tcpip/wstcp/wstcp.lnk name $@ option map=$(W386)/wstcp.map file { $(W386WSTCP) }
 	python3 tools/leautodata.py $@
 win386: $(W386)/WSTCP.386
-W386VNBT := $(patsubst %,$(W386)/tcpip/vnbt/%.o,vnbtd main ncb name files sess dgram) $(W386)/vxd/vxdrt.o
+W386VNBT := $(patsubst %,$(W386)/tcpip/vnbt/%.o,vnbtd main ncb name files sess dgram) $(W386)/tcpip/heap.o $(W386)/vxd/vxdrt.o
 $(W386)/tcpip/vnbt/%.o: win386/tcpip/vnbt/%.c win386/tcpip/vnbt/nbt.h $(W386VXDHDRS)
 	@mkdir -p $(@D)
 	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -wx -i=$(WATCOM)/h -i=$(W386INC) -i=win386/tcpip/vnbt -fo=$@ $<
@@ -1684,7 +1687,7 @@ $(DOS)/IPCONFIG.EXE: $(W386)/tcpip/tools/ipconfig.o $(W386)/tcpip/tools/stack.o
 	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file { $^ }
 .PHONY: tcptools
 tcptools: $(DOS)/IPCONFIG.EXE
-W386VIP := $(patsubst %,$(W386)/tcpip/vip/%.o,vipd main link ip icmp query) $(W386)/vxd/vxdrt.o
+W386VIP := $(patsubst %,$(W386)/tcpip/vip/%.o,vipd main link ip icmp query) $(W386)/tcpip/heap.o $(W386)/vxd/vxdrt.o
 $(W386)/tcpip/vip/%.o: win386/tcpip/vip/%.c win386/tcpip/vip/ip.h $(W386VXDHDRS)
 	@mkdir -p $(@D)
 	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -wx -i=$(WATCOM)/h -i=$(W386INC) -i=win386/tcpip/vip -fo=$@ $<
@@ -1692,7 +1695,25 @@ $(W386)/VIP.386: $(W386VIP) win386/tcpip/vip/vip.lnk
 	$(WLINK) @win386/tcpip/vip/vip.lnk name $@ option map=$(W386)/vip.map file { $(W386VIP) }
 	python3 tools/leautodata.py $@
 win386: $(W386)/VIP.386
-W386VDHCP := $(patsubst %,$(W386)/tcpip/vdhcp/%.o,vdhcpd main dhcp) $(W386)/vxd/vxdrt.o
+# network cards and protocols brought together (win386/ndis; ARCHITECTURE.md 12.40)
+W386NDIS := $(patsubst %,$(W386)/ndis/%.o,ndisd core config hw) $(W386)/vxd/vxdrt.o
+$(W386)/ndis/%.o: win386/ndis/%.asm $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	$(NASM) -f obj -I$(W386INC)/ -o $@ $<
+$(W386)/ndis/%.o: win386/ndis/%.c win386/ndis/ndis.h $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -wx -i=$(WATCOM)/h -i=$(W386INC) -i=win386/ndis -fo=$@ $<
+$(W386)/NDIS.386: $(W386NDIS) win386/ndis/ndis.lnk
+	$(WLINK) @win386/ndis/ndis.lnk name $@ option map=$(W386)/ndis.map file { $(W386NDIS) }
+	python3 tools/leautodata.py $@
+win386: $(W386)/NDIS.386
+# a card's driver: NE2000 and its like (ARCHITECTURE.md 12.41)
+W386NE := $(W386)/ndis/ne2000d.o $(W386)/ndis/ne2000.o $(W386)/vxd/vxdrt.o
+$(W386)/NE2000.386: $(W386NE) win386/ndis/ne2000.lnk
+	$(WLINK) @win386/ndis/ne2000.lnk name $@ option map=$(W386)/ne2000.map file { $(W386NE) }
+	python3 tools/leautodata.py $@
+win386: $(W386)/NE2000.386
+W386VDHCP := $(patsubst %,$(W386)/tcpip/vdhcp/%.o,vdhcpd main dhcp) $(W386)/tcpip/heap.o $(W386)/vxd/vxdrt.o
 $(W386)/tcpip/vdhcp/%.o: win386/tcpip/vdhcp/%.c win386/tcpip/vdhcp/dhcp.h $(W386VXDHDRS)
 	@mkdir -p $(@D)
 	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -wx -i=$(WATCOM)/h -i=$(W386INC) -i=win386/tcpip/vdhcp -fo=$@ $<
@@ -4293,6 +4314,12 @@ $(DOS)/US59.EXE: $(B)/tests/start.o $(B)/tests/us59.o tests/apps/app.lnk
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/us59.map file { $(B)/tests/start.o $(B)/tests/us59.o }
 dos: $(DOS)/US59.EXE
+# CWD: the directory a run= program starts in (tests/apps/cwd.c)
+$(DOS)/CWD.EXE: $(B)/tests/start.o $(B)/tests/cwd.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/cwd.map file { $(B)/tests/start.o $(B)/tests/cwd.o }
+dos: $(DOS)/CWD.EXE
 # US11: argument sizes of USER's undocumented exports; GetNextQueueWindow
 $(B)/tests/us11.o: tests/apps/us11ref.h tests/apps/tklog.h
 $(DOS)/US11.EXE: $(B)/tests/start.o $(B)/tests/us11.o tests/apps/app.lnk

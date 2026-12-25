@@ -23,6 +23,7 @@ def load(name):
         # (whether a command ended before it was back)
         x = re.sub(r'^(nb \d+ \w\w .*: )(00|06|ff)$', r'\1taken', x)
         x = re.sub(r'(Lease [OE].*: ).*', r'\1', x)
+        x = re.sub(r'^(Windows|w16) IP Config', 'IP Config', re.sub(r'Novell 2000|NE2000 compatible', 'CARD', x))      # (IPCONFIG's heading, the card's name: ours)
         if ' names: ' in x:
             x = re.sub(r'(<\w\w> )(\w)(\w{3})', lambda k: k.group(1) + '%x' % (int(k.group(2), 16) & 8) + k.group(3), re.sub(r'rest \d+', '', x))
         x = re.sub(r'\d+ bytes(.* udp 68 to 67)', r'DHCP\1', x)

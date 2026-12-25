@@ -92,8 +92,8 @@ BEGIN
     LISTBOX IDC_GWLIST, 152, 90, 115, 40, LIST
     ARROW(IDC_GWUP, 280, 90)
     ARROW(IDC_GWDOWN, 280, 115)
-    GROUPBOX "Windows Networking Parameters", -1, 11, 145, 170, 67
-    CHECK("Ena&ble DNS for Windows Name Resolution", IDC_WINDNS, 20, 160, 157)
+    GROUPBOX "NetBIOS Parameters", -1, 11, 145, 170, 67
+    CHECK("Ena&ble DNS for NetBIOS Name Resolution", IDC_WINDNS, 20, 160, 157)
     CHECK("Enable &LMHOSTS Lookup", IDC_LMHOSTS, 20, 175, 121)
     LTEXT "S&cope ID:", -1, 20, 190, 40, 10
     EDITTEXT IDC_SCOPE, 70, 190, 95, 12, ES_AUTOHSCROLL
@@ -114,12 +114,12 @@ BEGIN
     IDS_BADMASK     "%s cannot be a subnet mask: from the left, its bits have to be ones first and then zeros only."
     IDS_GATEWAY     "The gateway %s is not on the same network as this computer. Please check the address, the subnet mask and the gateway."
     IDS_BADADDR     "This address is not complete: it needs four numbers."
-    IDS_DHCP        "A DHCP server on your network then gives this computer its address and other settings, each time Windows starts. What you enter in these dialogs yourself goes before what the server says.\n\nUse DHCP?"
+    IDS_DHCP        "A DHCP server on your network then gives this computer its address and other settings, each time w16 starts. What you enter in these dialogs yourself goes before what the server says.\n\nUse DHCP?"
     IDS_FULL        "There is no room for more."
     IDS_TWICE       "%s is in the list already."
     IDS_BADNAME     "%s cannot be used as a name. Names have letters, digits and hyphens, begin and end with a letter or digit, and have dots between their parts, each of up to 63 characters."
     IDS_WINS1       "Please enter a primary WINS server before a secondary one."
-    IDS_NEEDDNS     "To find Windows computers by DNS, a DNS server is needed. Please enter one under DNS..., unless DHCP names it."
+    IDS_NEEDDNS     "To find computers by their NetBIOS names with DNS, a DNS server is needed. Please enter one under DNS..., unless DHCP names it."
     IDS_OCTET       "Each of the four numbers can be 255 at the most."
     IDS_OWNGATEWAY  "The gateway is this computer itself. TCP/IP then takes every address for one on its own network.\n\nIs this what you want?"
     IDS_NOGROUP     "Program Manager did not make the group for TCP/IP's programs. Continue without it?"
@@ -134,10 +134,10 @@ BEGIN
     1000 + IDC_IP       "This computer's address in the network. No other computer may have it too."
     1000 + IDC_MASK     "Which part of the address is the network's, and which is the computer's. All computers of your network have the same one."
     1000 + IDC_GATEWAY  "The router that passes on what is for other networks."
-    1000 + IDC_WINS1    "This server knows the addresses that belong to the names of Windows computers."
+    1000 + IDC_WINS1    "This server knows the addresses that belong to NetBIOS names."
     1000 + IDC_WINS2    "This server is asked when the primary one does not answer."
     1000 + IDC_DNS      "This computer's name, and the servers that know the names of others."
-    1000 + IDC_ADV      "More addresses and gateways, and how names of Windows computers are found."
+    1000 + IDC_ADV      "More addresses and gateways, and how NetBIOS names are found."
     1000 + IDC_HOST     "The name by which programs for TCP/IP know this computer."
     1000 + IDC_DOMAIN   "What comes behind the computer's name, as in example.com."
     1000 + IDC_SRV      "The address of a DNS server, to be added to the list."
@@ -163,8 +163,8 @@ BEGIN
     1000 + IDC_GWLIST   "The gateways of this adapter. The next one is used when one does not answer."
     1000 + IDC_GWUP     "The selected gateway is used earlier."
     1000 + IDC_GWDOWN   "The selected gateway is used later."
-    1000 + IDC_WINDNS   "Names of Windows computers are also looked for at the DNS servers."
-    1000 + IDC_LMHOSTS  "Names of Windows computers are also looked for in the file LMHOSTS in the Windows directory."
+    1000 + IDC_WINDNS   "NetBIOS names are also looked for at the DNS servers."
+    1000 + IDC_LMHOSTS  "NetBIOS names are also looked for in the file LMHOSTS in the w16 directory."
     1000 + IDC_SCOPE    "Only computers with the same scope see each other. It is usually empty."
     1000 + IDC_ROUTING  "This computer passes on what goes from one of its networks to another."
     1000 + IDC_PROXY    "This computer asks the WINS server for others that can only ask all around."

@@ -1,0 +1,5 @@
+# NDIS.386: network cards and protocols brought together (win386/ndis), an LE VxD
+format windows vxd
+option quiet
+option nodefaultlibs
+export NDIS_DDB.1

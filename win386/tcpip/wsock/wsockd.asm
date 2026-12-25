@@ -51,7 +51,8 @@ version:
         VXDCALL _vmm_nest_end, 1, 86h
         VXDCALL _vmm_save_client, 1, 8Dh
         VXDCALL _vmm_restore_client, 1, 8Eh
-        VXDCALL _ifs_version, 484h, 0
-        VXDCALLC _ifs_getheap, 484h, 0Dh, 1
-        VXDCALLC _ifs_retheap, 484h, 0Eh, 1
-        VXDCALLC _ifs_fillspare, 484h, 11h, 0
+        VXDCALL _real_version, 484h, 0
+        VXDCALLC _real_getheap, 484h, 0Dh, 1
+        VXDCALLC _real_retheap, 484h, 0Eh, 1
+        VXDCALLC _real_fillspare, 484h, 11h, 0
+        VXDCALLC _heap_vmm, 1, 4Fh, 2

@@ -30,7 +30,7 @@ windir = 1:lmhosts.sam
 windir = 1:services
 windir = 1:protocol
 windir = 1:networks
-; Windows Sockets, help, Setup's defaults
+; sockets, help, Setup's defaults
 windir = 1:readme.txt
 windir = 1:mtcpip32.hlp
 windir = 1:winsock.dll

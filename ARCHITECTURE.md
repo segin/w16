@@ -87,6 +87,7 @@ Notes:
 
 **Branding: user-facing "Windows" is "w16" (the user's decision, 2026-11-10).** Wherever w16's own programs and modules show the product's name to a user (resource strings, menus, dialog captions and texts, message boxes, console messages), it says "w16" where Windows 3.1 says "Windows": Program Manager's Help > w16 Tutorial and File > Exit w16..., the Exit w16 dialog ("This will end your w16 session."), Notepad's can't-quit message, WINOLDAP's messages, WIN.COM's console messages and `/?` help, DOSX's and WIN386's fatal messages, and the install tree's README. Everything else in that text stays as observed. Unchanged:
 - functional identifiers other software matches: INI sections and keys (`[windows]`, `[NonWindowsApp]`, `windir`), class and module names, file and directory names (`WINDOWS\`, `WINDOWS\SYSTEM`), DDE and help-file names and topics;
+- names of others' products and of functions: the scheme "Windows Default" (CONTROL.INI), the screen saver Flying Windows, SSFLYWIN's section, what WinVer says w16 is like ("w16, Windows Version 3.10");
 - the term "non-Windows application" (a DOS program, as in `[NonWindowsApp]` and PIF files) in WINOLDAP's messages;
 - text that names Microsoft's product or another version: Program Manager's Windows 2.x build's About box ("Windows 2.x", the system it runs on), the README's "your own Windows 3.1 installation" and "Windows directory";
 - the linker's DOS stub text ("This is a Windows executable") and module descriptions (`.def` DESCRIPTION);
@@ -2543,6 +2544,32 @@ w16's own in place of that of Microsoft TCP/IP-32 3.11b (device 049Bh): what fil
 **Different on purpose** (Microsoft's behaviour behind it): RECEIVE DATAGRAM for all names (FFh) works (stops Windows when one comes); a card without an address when Windows starts gets its LANA all the same and works when the address comes (no NetBIOS until the next start); a name given up is said to be (nothing is said); a name of ours is not given up because somebody says so (it is); CANCEL of a CALL ends (it never does); a message of 0 bytes is received (skipped); four connections wait to be called, always (two, not always filled up); an adapter's status has its length (0), one that does not fit has the names that do (none); FIND NAME of a group has its addresses (one of 0.0.0.0 more); IPCONFIG shows "Broadcast" without a WINS server ("Hybrid"); LMHOSTS and HOSTS are read ahead (for each question, or not if DOS is busy). RandomAdapter only gives out addresses that have the name (any card's); nobody is told to give up a name because two answers came (a computer with two addresses gives two); a name can come from a file on a server also without `#PRE` (Microsoft's finds DOS busy then). #DOM: groups can be asked for by FIND NAME (not).
 
 **Tested:** `tcpcmp.sh wire/nb...` against Microsoft's: 50 single commands with their errors, names by broadcast and with a WINS server, sessions and datagrams, packet for packet; the redirector's scripts (`smb/conn`, `smb/files`); `wire/nbours`: what only w16's can. By eye, for the order and moment of some packets differ: `wire/nbproxy`, `wire/nbpreg` (the proxy), `wire/nblate` (a WINS server that comes later), `wire/nbmulti`, `wire/nbrandom` (two addresses of a card), `smb/lmfar` (LMHOSTS on a server). **Not tested:** two cards, real WINS servers, a scope, DNS and HOSTS, keep alives, many sessions.
+
+### 12.40 NDIS.386: network cards and protocols (`win386/ndis/`)
+
+NDIS (0028h), between cards' drivers and protocols: NDIS 3.0 as WfW 3.11 has it, 81 services, all but the version (0) with C's calling convention. Structures have no gaps, strings are single bytes and count their last 0. Built with `make win386`; not in the install tree yet.
+
+- **Cards** (`core.c`): a driver registers with its name; the section of that name in PROTOCOL.INI says which cards it has (`Adapters=`), for each of which it is called. A card is known by its own section's name. Protocols open it by that name, large and small letters alike; one that is not there yet is an error, nothing is kept for later. Sending, receiving and questions go straight through: nothing is queued, filtered or given back here; loopback, groups and several protocols on a card are the card's driver's.
+- **What a driver's settings are found by** (seen at run time; the "configuration context"): a structure whose first field points to the section's name as an NDIS string. Cards' drivers get it with each card, protocols make their own.
+- **Packets**: 56 bytes and the protocol's own; the first DWORD is not used, then pages, length, first and last buffer, pool, number of buffers. Buffers have 20 bytes: not used, next, address, pool, length.
+- **Interrupts** (`hw.c`): the driver's first part runs at interrupt time and says whether it was its card; the second is an event with interrupts on. Lines are shared if all want it. A timer of 0 ms is an event.
+- **Settings** (`config.c`): PROTOCOL.INI is read once, at Device_Init. What drivers complain of goes to NDISLOG.TXT in the Windows directory.
+
+**Different on purpose:** it loads without IFSHLP.SYS (WfW's does not, unless `AlwaysLoadNdisWrapper`), and does not ask that whether a real-mode redirector has the card; pools can be used at interrupt time; a 0 ms timer can be cancelled; a card's shutdown procedure runs also when protocols still have it open; the log has w16's words, and only from the start of Windows. **Not done:** DMA channels, EISA and Micro Channel, the API for statistics programs, telling VNETSUP of errors (Network Setup's messages).
+
+### 12.41 NE2000.386: a card's driver (`win386/ndis/ne2000.c`)
+
+NE2000 cards and those like them: a DP8390 with 16 KB behind a port. Its cards are those of `[NE2000] Adapters=`; per card `IOBASE` (hexadecimal, 300), `INTERRUPT` (3), `NetworkAddress`, `MAXMULTICAST` (16). Two frames can wait in the card's memory for sending, the rest of it is a ring for what comes. The interrupt only says no to more; all else is done in NDIS's event. A frame is sent at once if there is room, and the packet is its owner's again; else it waits in a queue. Protocols see 238 bytes at once and fetch the rest. Answers to questions as those of Microsoft's NE2000.386, but for the name "NE2000 compatible". Every second it looks whether a frame is stuck.
+
+**Tested** (12.40 and 12.41): `tcpcmp.sh` in WfW 3.11 with Microsoft's NE2000, NetBEUI, NWLink, TCP/IP on w16's NDIS, with w16's card driver too, and with every driver from the card to the sockets w16's: the same answers and packets. **Not tested:** a real card, two cards, a shared interrupt, NDIS2SUP (real-mode card drivers), 8-bit NE1000 (not supported).
+
+### 12.42 TCP/IP on w16 itself (`tests/tcp/ownnet.sh`)
+
+w16's install tree with NDIS, NE2000, VTDI, VIP, VDHCP, VTCP, VNBT, WSOCK, WSTCP (SYSTEM.INI `netmisc=`, `netcard=`, `transport=`, `network=vnetbios.386`), WINSOCK.DLL and IPCONFIG, PROTOCOL.INI with the card; no file of WfW's. Not in the install tree yet. The drivers take their memory from IFSMGR in WfW and from a heap of their own without it (`win386/tcpip/heap.c`).
+
+**What w16's own VMM needed for it:** devices' events also before Windows' protected mode has started (VDHCP waits for its answer in Device_Init); `Call_Priority_VM_Event`'s flags 1 and 2 (VTDI asks again as long as a VM's interrupts are off); a VM's client registers put back after an event (a DOS box inside a device's call that waits was resumed in the middle of the VMM). Program Manager starts `run=` programs in their own directory, and WINOA386 a box in the starting program's, as 3.1's do.
+
+**Seen to work:** an address by DHCP while w16 starts, IPCONFIG (all of it) and PING in DOS boxes, 123 socket calls with the answers they have in WfW.
 
 ## 13. SHELL
 

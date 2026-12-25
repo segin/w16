@@ -492,7 +492,7 @@ static void failed(int err)
     LPCSTR why = err == 10061 ? "The computer refuses connections there." : err == 10060 ? "The computer does not answer." :
         err == 10051 || err == 10065 ? "There is no way to that network." : err >= 11001 && err <= 11004 ? "There is no computer of that name." :
         err == 10050 ? "The network is not working." : NULL;
-    if (why) wsprintf(b, "%s\n\n%s", (LPSTR)now.host, why); else wsprintf(b, "%s\n\nWindows Sockets error %d.", (LPSTR)now.host, err);
+    if (why) wsprintf(b, "%s\n\n%s", (LPSTR)now.host, why); else wsprintf(b, "%s\n\nNetwork error %d.", (LPSTR)now.host, err);
     hangup();
     say(b, "Connect failed!");
 }
@@ -995,7 +995,7 @@ static BOOL sockets(void)
     int i;
     ws = LoadLibrary("WINSOCK.DLL");
     SetErrorMode(old);
-    if (ws < HINSTANCE_ERROR) { ws = 0; say("Windows Sockets (WINSOCK.DLL) is not there. Telnet needs TCP/IP.", app); return FALSE; }
+    if (ws < HINSTANCE_ERROR) { ws = 0; say("WINSOCK.DLL is not there. Telnet needs TCP/IP.", app); return FALSE; }
     for (i = 0; i < (int)(sizeof ordinals / sizeof ordinals[0]); i++)
         if (!(((FARPROC *)&s)[i] = GetProcAddress(ws, MAKEINTRESOURCE(ordinals[i])))) { say("This WINSOCK.DLL cannot be used.", app); return FALSE; }
     if (s.startup(0x101, data)) { say("The network is not working (WSOCK.386).", app); return FALSE; }

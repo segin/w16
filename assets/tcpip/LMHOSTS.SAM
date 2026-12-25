@@ -3,7 +3,7 @@
 # NetBIOS over TCP/IP finds computers of Microsoft networks by their
 # computer names. On the same network segment it asks everybody; for a
 # computer elsewhere, when there is no WINS server to ask, its address must
-# be in a file: LMHOSTS in the Windows directory (SYSTEM.INI, [NBT]
+# be in a file: LMHOSTS in the w16 directory (SYSTEM.INI, [NBT]
 # LmHostFile= names another). To have one, copy this file to LMHOSTS (no
 # extension) and add your computers.
 #

@@ -291,8 +291,21 @@ static void run_list(const char *key, BOOL minimized)
             p++;
         if (*p)
             *p++ = 0;
-        if (*w)
-            pm_exec(g_frame, w, NULL, minimized, FALSE);
+        if (*w) {
+            /* in the program's own directory (3.1 and WfW 3.11: CWD.EXE,
+               tests/apps/cwd.c) */
+            char dir[128];
+            int i, n = 0;
+            for (i = 0; w[i] && i < (int)sizeof dir - 1; i++) {
+                dir[i] = w[i];
+                if (w[i] == '\\' || w[i] == ':')
+                    n = i + 1;
+            }
+            if (n > 1 && dir[n - 1] == '\\' && dir[n - 2] != ':')
+                n--;                    /* C:\DIR, but C:\ */
+            dir[n] = 0;
+            pm_exec(g_frame, w, n ? dir : NULL, minimized, FALSE);
+        }
     }
     mem_free(list);
 }

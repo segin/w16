@@ -957,10 +957,13 @@ int dpmi_in_handler(void);
  * the reference data, EBP its client registers; ESI back the handle.
  * Windows 3.1's VTDAPI.386 uses Call_Priority_VM_Event (MMSYSTEM's timer
  * events in 386 Enhanced mode: MCISEQ under w16's WIN386 stopped on it).
- * UNVERIFIED: the priority boost and the flags (here: no boost, always as
- * soon as the VM runs with interrupts on), a Call_ run at once when it
- * could be (here: always queued) ---- */
-struct devev { u32 proc, ref, cancelled, global; };
+ * Call_Priority_VM_Event's flags (ECX): 1 waits until the VM has interrupts
+ * on, 2 until it is not in the critical section. (Before, both were passed
+ * over: w16's VTDI, which asks for a VM's event again as long as its
+ * interrupts are off, went round for good when a DOS box began.)
+ * UNVERIFIED: the priority boost and the other flags (here: no boost), a
+ * Call_ run at once when it could be (here: always queued) ---- */
+struct devev { u32 proc, ref, cancelled, global, flags; };
 static void devev_run(struct vm *v, void *arg)
 {
     struct devev *d = arg;
@@ -968,6 +971,12 @@ static void devev_run(struct vm *v, void *arg)
     struct svcregs s;
     vmm_trap_state(r);
     if (!d->cancelled && r) {
+        /* (the block's own state put back: the VM can be inside a device's
+           call that waits, Resume_Exec, and goes on with it after that. It
+           kept the waiting code's CS:IP, and the DOS program that had made
+           the call was resumed there: IPCONFIG /renew in a box ended w16
+           with "return breakpoint outside a nested call") */
+        struct client_regs outer = *v->client;
         memset(&s, 0, sizeof(s));
         s.ebx = VMH(v);
         s.edx = d->ref;
@@ -975,6 +984,7 @@ static void devev_run(struct vm *v, void *arg)
         vxd_client(r, v->client);
         vmm_call_proc(d->proc, &s);
         vxd_client_back(r, v->client);
+        *v->client = outer;
     }
     kfree(d);
 }
@@ -991,6 +1001,7 @@ static int event_service(u32 svc, struct svcregs *s)
         d->ref = s->edx;
         d->cancelled = 0;
         d->global = svc == 0x0E || svc == 0x10;
+        d->flags = svc == 0x14 ? s->ecx : 0;
         vm_event(v, devev_run, d);
         s->esi = (u32)d;
         return 1;
@@ -1013,6 +1024,13 @@ static int events_ok(struct cregs *r)
     return sysvm.pm && (r->eflags & EFL_IF) && !dpmi_in_handler();
 }
 
+/* does a device's event wait for more than its VM's turn? */
+static int devev_waits(struct vmev *e, struct cregs *r)
+{
+    u32 f = e->fn == devev_run ? ((struct devev *)e->arg)->flags : 0;
+    return ((f & 1) && !(r->eflags & EFL_IF)) || ((f & 2) && e->vm->crit > 0);
+}
+
 static void run_events(struct cregs *r)
 {
     struct vmev **pp, *e;
@@ -1022,7 +1040,10 @@ static void run_events(struct cregs *r)
            NDIS.386 takes its card's packets in one, and VDHCP.386 waits
            for its DHCP answer in its Device_Init, before Windows' own
            protected mode has started) */
-        if (e->vm != cur_vm || (!events_ok(r) && !(e->fn == devev_run && ((struct devev *)e->arg)->global))) {
+        /* (and any device's event before that has ever started, once
+           interrupts are on: w16's VTDI on w16 itself, VDHCP waiting so) */
+        if (e->vm != cur_vm || (!events_ok(r) && !(e->fn == devev_run &&
+                (((struct devev *)e->arg)->global || (!sysvm.pm && (r->eflags & EFL_IF))))) || devev_waits(e, r)) {
             pp = &e->next;
             continue;
         }

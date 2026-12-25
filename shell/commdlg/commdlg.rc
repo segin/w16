@@ -283,7 +283,7 @@ BEGIN
     1099, "Size must be between %d and %d points."
     1100, "This font style is imitated for the display. The closest matching style will be used for printing."
     1101, "This is a TrueType font. This same font will be used on both your printer and your screen."
-    1102, "This is a printer font.  The closest matching Windows font will be used on your screen."
+    1102, "This is a printer font.  The closest matching w16 font will be used on your screen."
     1103, "This is a screen font.  The closest matching printer font will be used for printing."
     1104, "The 'From' value is below the minimum page."
     1105, "The 'From' value is above the maximum page."

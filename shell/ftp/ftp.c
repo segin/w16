@@ -77,7 +77,7 @@ static void why(const char *what)
         { 10065, "there is no way to that computer" }, { 0, 0 } };
     int e = WSAGETLASTERROR(), i;
     for (i = 0; t[i].e && t[i].e != e; i++) ;
-    if (t[i].e) con_print("%s: %s.\n", S(what), S(t[i].s)); else con_print("%s: Windows Sockets error %d.\n", S(what), e);
+    if (t[i].e) con_print("%s: %s.\n", S(what), S(t[i].s)); else con_print("%s: network error %d.\n", S(what), e);
 }
 static void stop(void) { if (WSAISBLOCKING()) WSACANCELBLOCKINGCALL(); }
 
