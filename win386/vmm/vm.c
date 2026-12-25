@@ -1217,7 +1217,18 @@ void vm_end_trap(struct cregs *r)
      * the VM go anywhere in DOS after it, and DOS's EXIT path then ended
      * WIN386 with "return breakpoint outside a nested call") */
     if (cur_vm->in13) i13_frame_check(r);
-    if ((cur_vm->crit > 0 || cur_vm->indos > 0 || cur_vm->in13 > 0 || hw_hold(cur_vm)
+    /* (in a hardware interrupt's handler also when the VM is marked idle:
+     * a tick simulated into the idle System VM left the mark, a key pressed
+     * in that handler's first instructions switched to the DOS box, whose
+     * own handler ran over the same stacks of DOS's (STACKS=), and the
+     * System VM's tick never ended: IRQ 0 in service there for good, the
+     * mouse's interrupt behind it, and the keyboard behind the mouse's
+     * byte. A box died after a few keys typed: the user's report,
+     * 2026-12-24, QEMU) */
+    if (hw_hold(cur_vm) && runnable(cur_vm)) return;
+    /* (nor in the BIOS's disk call, which may halt as it waits) */
+    if (cur_vm->in13 > 0 && runnable(cur_vm)) return;
+    if ((cur_vm->crit > 0 || cur_vm->indos > 0
          || (cur_vm->ndos > 0 && !waits))
         && runnable(cur_vm) && !cur_vm->idle) return;
     resched = 0;
@@ -1368,6 +1379,7 @@ void vm_int21(struct cregs *r)
     v86_push16(r, (u16)info->ldr_cs);
     v86_push16(r, (u16)(info->bp_off + W386_BP_INT21RET));
     dos_frames_check(r);
+    cur_vm->idle = 0;                   /* (as in v86_int) */
     if (cur_vm->ndos < 8) {
         cur_vm->dos_ss[cur_vm->ndos] = (u16)r->ss;
         cur_vm->dos_sp[cur_vm->ndos] = (u16)r->esp;
@@ -1467,7 +1479,7 @@ static void crit_free(void)
 }
 
 /* The BIOS's disk calls, INT 13h from V86 code: the VM keeps the
- * processor until the call returns (or it idles), as inside a DOS call.
+ * processor until the call returns, as inside a DOS call.
  * A DOS VM's EXEC is no DOS call the scheduler holds on to (the child
  * runs inside it), and a box's DOS reads COMMAND.COM inside its EXEC:
  * the box was switched out halfway through a BIOS read and Windows read
@@ -1527,6 +1539,7 @@ void vm_int13_ret(struct cregs *r)
 
 int vm_hw_begin(void)
 {
+    cur_vm->idle = 0;                   /* (it has something to do) */
     if (!cur_vm->hw_depth++) cur_vm->hw_since = vmm_system_time();
     return cur_vm->hw_depth - 1;
 }

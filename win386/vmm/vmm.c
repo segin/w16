@@ -809,6 +809,12 @@ void v86_int(struct cregs *v, int vec)
     v->cs = ivt[vec * 2 + 1];
     if (vec == 0x21 && vm_dos_call(v->eax)) {
         struct vm *m = cur_vm;          /* the same VM when it returns */
+        /* (no longer idle: with the mark KERNEL's idle call had left, the
+         * System VM was switched out in the middle of opening a file when a
+         * key went to a DOS box waiting in DOS for it, and the box went on
+         * with the stack pointer DOS had for the file: it ran into data
+         * with interrupts off, and the whole machine stood still) */
+        m->idle = 0;
         m->indos++;
         exec_v86(v);
         if (m->indos > 0) m->indos--;
