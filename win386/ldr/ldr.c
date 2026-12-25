@@ -1461,8 +1461,9 @@ int main(int argc, char **argv)
             fail("Cannot run w16 in 386 enhanced mode with the currently installed\r\n"
                  "memory manager.\r\n");
         }
-        /* ES:BX: the Win386_Startup_Info_Struc chain; not used yet (no
-         * VxDs from TSRs, no instance data): see ARCHITECTURE.md 12 */
+        /* ES:BX: the Win386_Startup_Info_Struc chain: its instance data
+         * (vm.c). Not used yet: the VxDs it may name (ARCHITECTURE.md 12) */
+        info.startup_info = (unsigned long)bs.es << 16 | b.x.bx;
     }
 
     /* all the extended memory: the largest free block. XMS 08h and 09h

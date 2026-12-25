@@ -156,6 +156,8 @@
 #              Prompt, Standard mode), e386 (full screen, windowed, full
 #              screen, EXIT under w16's WIN386): text screens, Windows back
 #              as before (0 pixels)
+#   mousecom   MOUSE.COM, w16's DOS mouse driver, against Windows 3.1's, in
+#              plain DOS and in a full-screen DOS box (tests/mousecom.sh)
 #   qemubox    a windowed MS-DOS Prompt on QEMU's PC under w16's WIN386
 #              (tests/qemuboxcheck.sh: SeaBIOS, the standard VGA, 2 GB),
 #              one part on VGA.DRV, one on SVGA.DRV at 1024x768x8: keys
@@ -1609,7 +1611,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir tcpip tcptools ifshlp ramdrive clipsrv winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
+cases=${*:-kernel mousecom dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir tcpip tcptools ifshlp ramdrive clipsrv winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -8840,6 +8842,34 @@ serial1=nullmodem server:127.0.0.1 port:$port" "$root/tests/inputrun.sh" "$@" -i
         if [ -n "$part" ]; then partdone "$r"
         elif [ "$r" = ok ]; then echo "ok   svgados"
         else echo "FAIL svgados: $r ($out)"; fails=$((fails + 1)); fi ;;
+    mousecom)
+        # w16's MOUSE.COM and Windows 3.1's (8.20) on MS-DOS in QEMU with the
+        # same moves and clicks: M33.COM's log the same but for what is each
+        # one's own (the saved state's size, code addresses, the functions
+        # above 0024h it has, the arrow's shape); then under w16 in a
+        # full-screen DOS box, the log the same as in plain DOS
+        d=$out/mousecom
+        mkdir -p "$d"
+        r=ok
+        if command -v qemu-system-i386 > /dev/null; then
+            "$root/tests/mousecom.sh" "$d/ms" ms > "$d/ms.out" 2>&1 & p1=$!
+            "$root/tests/mousecom.sh" "$d/w16" w16 > "$d/w16.out" 2>&1 & p2=$!
+            "$root/tests/mousecom.sh" "$d/box" w16 box > "$d/box.out" 2>&1 || :
+            wait $p1 $p2 || :
+            for h in ms w16 box; do
+                sed -e '/^size:/d' -e '/^active:/d' -e '/^screen with/d' -e 's/^\(alternate Shift.*: ....\) ..../\1/' \
+                    "$d/$h/m33.txt" > "$d/$h.txt" 2> /dev/null || :
+                grep -q '^end' "$d/$h.txt" || [ "$r" != ok ] || r="$h: the probe did not end ($d/$h)"
+            done
+            sed -i '/^screen without/d' "$d/ms.txt"
+            sed '/^screen without/d' "$d/w16.txt" > "$d/w16b.txt"
+            cmp -s "$d/ms.txt" "$d/w16b.txt" || [ "$r" != ok ] || r="differs from Microsoft's ($d/ms.txt, w16b.txt)"
+            cmp -s "$d/w16.txt" "$d/box.txt" || [ "$r" != ok ] || r="differs in a DOS box ($d/w16.txt, box.txt)"
+            ! grep 'screen without' "$d/w16.txt" | grep -v ': 0000$' | grep -q . || [ "$r" != ok ] || r="the cursor leaves something behind ($d/w16.txt)"
+            cmp -s "$d/box/before.ppm" "$d/box/box.ppm" && [ "$r" = ok ] && r="Windows' pointer stands still after the box ($d/box)"
+        fi
+        if [ "$r" = ok ]; then echo "ok   mousecom: INT 33h as Mouse 8.20's, in plain DOS and in a full-screen DOS box"
+        else echo "FAIL mousecom: $r"; fails=$((fails + 1)); fi ;;
     qemubox)
         # a windowed MS-DOS Prompt on QEMU's PC (tests/qemuboxcheck.sh)
         r=ok

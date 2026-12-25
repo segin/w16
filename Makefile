@@ -2081,6 +2081,15 @@ $(DOS)/COMTW.EXE: $(B)/tests/start.o $(B)/tests/comtw.o $(B)/tests/vx3s.o $(B)/t
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/comtw.map file { $(B)/tests/start.o $(B)/tests/comtw.o $(B)/tests/vx3s.o $(B)/tests/comts.o }
 dos: $(DOS)/VXA.386 $(DOS)/VXO.386 $(DOS)/COMT.EXE $(DOS)/COMTW.EXE
+# MOUSE.COM: the mouse for DOS programs (INT 33h; ARCHITECTURE.md 12.46), and
+# M33.COM, its probe (tests/mousecom.sh)
+$(DOS)/MOUSE.COM: drivers/dosmouse/mouse.asm
+	@mkdir -p $(@D)
+	$(NASM) -f bin -o $@ $<
+$(DOS)/M33.COM: tests/dos/m33.asm
+	@mkdir -p $(@D)
+	$(NASM) -f bin -o $@ $<
+dos: $(DOS)/MOUSE.COM $(DOS)/M33.COM
 # RAMDRIVE.SYS: a disk in memory, for CONFIG.SYS
 $(DOS)/RAMDRIVE.SYS: drivers/ramdrive/ramdrive.asm
 	@mkdir -p $(@D)
@@ -3626,6 +3635,12 @@ $(W16)/WINSETUP.EXE: $(DOS)/WINSETUP.EXE
 $(W16SYS)/SETUP.INF: assets/setup/SETUP.INF tools/mksetupinf.py $(wildcard assets/progman/*.txt)
 	@mkdir -p $(@D)
 	python3 tools/mksetupinf.py $< $(GRPS:%=assets/progman/%.txt) > $@
+# MOUSE.COM, in the Windows directory as on 3.1
+W16TREE += $(W16)/MOUSE.COM
+install-tree: $(W16)/MOUSE.COM
+$(W16)/MOUSE.COM: $(DOS)/MOUSE.COM
+	@mkdir -p $(@D)
+	cp $< $@
 # RAMDRIVE.SYS, in the Windows directory as on 3.1
 W16TREE += $(W16)/RAMDRIVE.SYS
 install-tree: $(W16)/RAMDRIVE.SYS

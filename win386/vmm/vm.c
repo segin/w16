@@ -276,6 +276,32 @@ int vm_instance_range(u32 lin, u32 len)
     return 0;
 }
 
+/** @brief The instance data DOS's resident programs asked for as Windows
+ *         started (the DDK, INT 2Fh 1605h: ES:BX a chain of
+ *         Win386_Startup_Info_Struc: +02h the next, +0Eh a list of 6-byte
+ *         items, a far pointer and a size, ended by a pointer of 0): a mouse
+ *         driver's pointer, a command line editor's lines. */
+static void startup_instances(void)
+{
+    u32 p = info->startup_info, n, k, top = (u32)info->mem_top << 4;
+    for (n = 0; p && n < 64; n++) {
+        const u8 *s = (const u8 *)(((p >> 16) << 4) + (p & 0xFFFF));
+        u32 l = *(const u32 *)(s + 0x0E);
+        if (s[0] < 3) break;                    /* (the structure's version) */
+        for (k = 0; l && k < 64; k++) {
+            const u8 *it = (const u8 *)(((l >> 16) << 4) + (l & 0xFFFF)) + k * 6;
+            u32 a = *(const u32 *)it, len = *(const u16 *)(it + 4), lin = ((a >> 16) << 4) + (a & 0xFFFF);
+            if (!a) break;
+            /* (what lies in the VMs' own memory is each one's anyway) */
+            if (len && lin + len <= top && lin + len <= ((u32)info->free_mcb << 4)) {
+                trace("VMM: instance data of a resident program: %x, %d bytes\n", lin, len);
+                add_range(lin, len);
+            }
+        }
+        p = *(const u32 *)(s + 2);
+    }
+}
+
 /* the instance data new VMs start with: Windows' start (after the
  * devices' initialisation, before KRNL386 runs) */
 void vm_snapshot(void)
@@ -289,6 +315,7 @@ void vm_snapshot(void)
     if (mcb >= top || (*(u8 *)mcb != 'M' && *(u8 *)mcb != 'Z') || *(u16 *)(mcb + 1)) mcb = 0;
     info->free_mcb = (u16)(mcb >> 4);
     add_range(0, 0x500);
+    startup_instances();
     if (info->sda_lin && info->sda_size) add_range(info->sda_lin, info->sda_size);
     /* the current directories (DOS's CDS): Windows' tasks change them
      * (KERNEL's INT 21h 3Bh as it switches tasks), and a box shared them:

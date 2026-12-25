@@ -173,6 +173,10 @@ struct w386_info {
        Workgroups 3.11, whose SYSTEM.INI loads ifsmgr.386): what the
        real-mode initialisations get in AX and Get_VMM_Version answers */
     w_u32 win_ver;
+    /* what DOS's resident programs answered INT 2Fh 1605h with in ES:BX (the
+       DDK's Win386_Startup_Info_Struc chain; seg:off, 0: none): their
+       instance data (vm.c) */
+    w_u32 startup_info;
     /* where the chain of DOS's system file tables ends (the last one's
        next pointer; linear, 0 unknown): instance data */
     w_u32 sft_end_lin;
