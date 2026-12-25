@@ -127,6 +127,7 @@ KNOWN = [
     # another length)
     (re.compile(r'^(midi(?:In|Out)GetErrorText\(69\) = 0 ".*) to the (?:Windows|w16) (SYSTEM directory.*") \(\d+\)'),
      r'\1 to the (name) \2 (n)'),
+    (re.compile(r'^(mciGetErrorString\((?:69|277)\) = 1 ".*)(?:Windows|w16)(.*")$'), r'\1(name)\2'),
     # The task function's BX, CX and DI: the instance handle of MMTASK's
     # data (DI) and what is left from the start-up calls (BX, CX); handle
     # values follow the global heap's state, which w16's MMSYSTEM's own

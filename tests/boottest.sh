@@ -3379,7 +3379,7 @@ EOF
         #         Win32 installer: "a fault in the fault report")
         fr_cases="S S2 P X W N2 N4 V VX A Z D F"
         printf 'WIN /3 /B\r\nC:\\TXTDUMP\r\n' > "$out/faultrep-GOV.BAT"
-        printf 'WIN /3 /B > C:\\OUT1.TXT\r\nWIN /S /B > C:\\OUT.TXT\r\n' > "$out/faultrep-GOA.BAT"
+        printf 'WIN /3 /B > C:\\OUT1.TXT\r\nC:\\W16\\WIN /S /B > C:\\OUT.TXT\r\n' > "$out/faultrep-GOA.BAT"
         head -c 70000 /dev/zero | tr '\0' 'x' > "$out/faultrep-big.txt"
         : > "$out/faultrep-dir.txt"
         for k in $fr_cases; do

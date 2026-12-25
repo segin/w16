@@ -12,7 +12,9 @@ if [ "$w" = cmp ]; then
     "$0" ms | grep "^VXF" > build/vxf-ms.txt; "$0" w16 | grep "^VXF" > build/vxf-w16.txt
     grep -q "windows client" build/vxf-ms.txt || { echo "FAIL vxf: Microsoft's did not get to the end"; exit 1; }
     # (of two time-outs at once 3.1 calls one with interrupts on, by mistake)
-    if diff <(grep -v 'time-out [12]' build/vxf-ms.txt) <(grep -v 'time-out [12]' build/vxf-w16.txt); then echo "ok   vxf: $(wc -l < build/vxf-ms.txt) lines the same"; exit 0; else echo "FAIL vxf"; exit 1; fi
+    # (and where the last time-out finds Windows, in V86 mode or not, is chance: Microsoft's differs from run to run)
+    same() { sed '/time-out [12]/d; /^VXF windows /s/client if.*/client/' "$1"; }
+    if diff <(same build/vxf-ms.txt) <(same build/vxf-w16.txt); then echo "ok   vxf: $(wc -l < build/vxf-ms.txt) lines the same"; exit 0; else echo "FAIL vxf"; exit 1; fi
 fi
 shift
 K=.tools/ref/win31/cdrive/WINDOWS/SYSTEM/KRNL386.EXE
