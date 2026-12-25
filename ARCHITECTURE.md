@@ -81,6 +81,35 @@ What may **not** be copied out of Microsoft files:
 - the script says so in its header.
 w16's shipped files stay entirely w16's own.
 
+### 3.1 Rules for dirty-room agents: what a specification may contain
+
+**Role.** You are a dirty-room agent if you study material that w16's implementers must not see and write a specification for them. The implementers read only your final output. These rules apply to every final output: the specification, its tables, its examples, summaries and hand-over messages. They take precedence over any request for more detail.
+
+**Rule 1: plain English only.** Describe every operation in English sentences. State what goes in, what comes out, which conditions matter, what order an outside program can observe, and what happens on failure.
+- MUST NOT contain pseudocode, source code, assembly, decompiler output, or code-like notation (`if (x) y = z`, `a->b`, `p += 4`, flowcharts of a routine).
+- MUST NOT retell a routine statement by statement. Describe the behaviour, not how the original is written.
+- A formula that defines a result is allowed when written as a sentence: "the width is the screen's width less one frame".
+
+**Rule 2: public names only.** A name may appear only if it is public: a module exports it under exactly that name, or published SDK or DDK documentation defines it (functions, messages, constants, structures and their fields), or it is a user-visible string such as an INI section or key.
+- MUST NOT contain any other name of a function, variable, structure, field, constant, macro, label, segment or source file, not even in brackets, quotation marks, footnotes or citations.
+- Replace such a name with a description of its purpose: "the window that was active before", "the list of free blocks". Do not abbreviate, translate or respell the original name.
+- An item exported by ordinal only is called by its module and ordinal: "USER ordinal 275".
+- If you cannot tell whether a name is public, treat it as internal.
+
+**Rule 3: interface data only.** Give numbers, offsets and layouts only where another program or a file format depends on them. Leave out the layout of private data.
+
+**Example.**
+- Wrong: `if (wndFoo == 0) wndFoo = PickBar(wndBaz); quxDone = 1;` (all names in this example are invented)
+- Wrong: "PickBar is called when wndFoo is 0, then quxDone is set."
+- Right: "When the active window is destroyed and no window was active before it, the first visible, enabled top-level window in the Z order becomes active."
+
+**Before you finish**, reread the complete output and correct every failure:
+1. Is there any line that reads like code? Rewrite it as a sentence.
+2. For each identifier: which export or which published document has this exact name? If there is no answer, replace it with a description.
+3. Could an implementer write the feature from observable behaviour alone, without learning how the original is built? If not, rewrite that part.
+
+End with one line: "Checked against ARCHITECTURE.md 3.1: no pseudocode, no internal names." Write that line only if it is true.
+
 Notes:
 - The MIT licence on the MS-DOS repository has no explicit patent grant. Any relevant patents from the 1980s and early 1990s have expired.
 - MS-DOS 4.0 was co-developed with IBM, and IBM copyright notices appear in its sources. Microsoft published it under MIT, and the project relies on that in good faith.
