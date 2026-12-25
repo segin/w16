@@ -1025,11 +1025,10 @@ BOOL GDIAPI QueryJob(int opt, HANDLE h)                            /* GDI.248 */
 /**
  * @brief Asks a program's abort procedure whether to go on (GDI.155, SDK).
  * @param hdc the printer DC
- * @param err unused
+ * @param err the code it gets: 0, or an SP_ error
  * @return FALSE to stop
  */
 BOOL GDIAPI QueryAbort(HDC hdc, int err)                           /* GDI.155 */
 {
-    (void)err;
-    return dc_abort_ok(hdc);
+    return dc_abort(hdc, err);
 }
