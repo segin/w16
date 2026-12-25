@@ -13,7 +13,7 @@ TIME = re.compile(r'^\s*(?:\+(\d*\.\d+))?\s+(?=(?:\d+: |udp|icmp|fragment|ip |ar
 
 def load(name):
     """The lines, each as (text without its time, time)."""
-    usage, again = False, 0
+    usage, again, asked = False, 0, None
     r, carry = [], 0.0          # (w16's DHCP client asks for more: another size)
     for x in open(name, errors='replace').read().split('\n'):
         # (w16's VNBT gives a name up aloud; Microsoft's says of itself that it
@@ -60,8 +60,16 @@ def load(name):
         t = float((m.group(1) or m.group(2) or 0)) if m else 0.0
         t += carry if m else 0
         carry = t if ' igmp ' in x else 0.0 if m else carry
-        # (NBTSTAT's question, PING's for a name: when the DOS box had started)
-        r.append((x[m.end():] if m else x, 0.0 if ' igmp ' in x or '*<00> type 21' in x or x.endswith('udp to 9000: 1 bytes df=0 ttl=32') or 'wire/ping' in name and x.endswith(' to 53') else t))
+        # (a PING's first echo request, seen by its size and options, comes when
+        # its DOS box has started: 2.0 to 3.0 s, Microsoft's too)
+        q = re.search(r'proto 1, (\d+ bytes at 0).*?(opts=\w+)? icmp 8/0', x) if 'wire/ping' in name else None
+        if q:
+            if q.groups() != asked:
+                t = 0.0
+            asked = q.groups()
+        # (NBTSTAT's question, PING's and TRACERT's for a name: when the DOS box
+        # had started: 8.0 to 9.5 s in Microsoft's own logs)
+        r.append((x[m.end():] if m else x, 0.0 if ' igmp ' in x or '*<00> type 21' in x or x.endswith('udp to 9000: 1 bytes df=0 ttl=32') or re.search('wire/(ping|tracert)', name) and x.endswith(' to 53') else t))
     return r
 
 
