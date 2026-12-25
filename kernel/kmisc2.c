@@ -402,7 +402,7 @@ void KAPI FatalAppExit(u16 action, const char FAR *msg)
     }
     /* (the boot's own task counts as none: cur_task is it during the
        boot, and the message went unshown) */
-    if (!cur_task || cur_task == task_boot_tdb()) {
+    if (!cur_task || task_is_boot(cur_task)) {
         /* no task to end (a driver's or DLL's initialisation during the
            boot): Windows ends with the message on the text screen, as
            other reports that end it, not by a DOS exit of KERNEL's own

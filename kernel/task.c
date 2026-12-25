@@ -1745,6 +1745,18 @@ u16 task_boot_tdb(void)
     return t;
 }
 
+/**
+ * @brief Whether a task is the boot task (task_boot_tdb makes a new one and
+ *        makes it the current task: FatalAppExit asked with it, and ended
+ *        w16 for every program that called it).
+ * @param t the task
+ * @return nonzero if so
+ */
+int task_is_boot(u16 t)
+{
+    return boot_tdb && t == boot_tdb;
+}
+
 void task_boot_tdb_end(void)
 {
     u16 t = boot_tdb;

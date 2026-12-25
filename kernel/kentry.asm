@@ -79,6 +79,15 @@ extern _filecdr_proc            ; kmisc.c: FileCdr's callback (0: none)
 extern _filecdr_notify          ; kmisc.c
 
 segment _DATA
+; The first 16 bytes as every DGROUP has them (KERNEL's InitTask fills a
+; program's): a DLL's WEP runs on exit_stack with SS = DGROUP, and the stack
+; check Microsoft's C compiler puts into DLLs compares SP with the word at
+; SS:0Ah. Data of KERNEL's stood there: "stack overflow" by chance (MSACM's
+; WEP as Windows Media Player 5.2 ended)
+                times 10 db 0
+                dw exit_stack wrt DGROUP        ; 0Ah the stack's lowest place
+                dw exit_stack_top wrt DGROUP    ; 0Ch the lowest SP so far
+                dw exit_stack_top wrt DGROUP    ; 0Eh its top
 global _old21
 _old21          dd 0            ; previous protected-mode INT 21h vector
 
