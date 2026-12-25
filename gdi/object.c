@@ -170,6 +170,65 @@ void __far *obj_get(HANDLE h, WORD magic)
     return (OBJHDR NEAR *)DEREF(h);
 }
 
+static void brush_free(HANDLE h);
+static void obj_set_ghost(HANDLE h, WORD m);
+
+/* ---- an object deleted while a DC has it selected ----
+   3.1 deletes it there and then: DeleteObject answers 1, the handle is
+   none any more (GD18, "del"), and the DC keeps pointers to what was
+   freed. w16 takes the signature's 4000h away, so that no call knows the
+   handle, but keeps the block until no DC has it selected (obj_reap):
+   the DC goes on drawing, and nothing is left behind when a program
+   deletes its pens before it puts the old ones back. */
+#define GHOST(m) ((m) & ~0x4000)
+
+/**
+ * @brief The object a DC has selected, one deleted meanwhile too.
+ * @param h     the handle in the DC
+ * @param magic the kind's signature
+ * @return the object, or 0
+ */
+void __far *obj_sel(HANDLE h, WORD magic)
+{
+    void __far *o = obj_get(h, magic);
+    LPOBJHDR g;
+    if (o || !h)
+        return o;
+    if (gdi_extended) {
+        XP body;
+        if (!stub_of(h, &body))
+            return 0;
+        g = xptr(body);
+    } else {
+        if ((h & 3) != 2 || h > seg_limit(get_ds()) - 1 || LocalSize(h) < sizeof(OBJHDR))
+            return 0;
+        g = (OBJHDR NEAR *)DEREF(h);
+    }
+    return g && (g->wMagic & 0x5FFF) == GHOST(magic) ? g : 0;
+}
+
+/**
+ * @brief Frees an object that was deleted while selected, once no DC has
+ *        it (called with what a DC has just let go).
+ * @param h the handle, of any object
+ */
+void obj_reap(HANDLE h)
+{
+    LPBITMAPOBJ bm;
+    if (!h || obj_magic(h) || dc_uses(h))
+        return;
+    if ((bm = obj_sel(h, BITMAP_MAGIC)) != 0) {
+        if (!bm->hdcSel) {
+            obj_set_ghost(h, BITMAP_MAGIC);
+            bm_free(h);
+        }
+    } else if (obj_sel(h, BRUSH_MAGIC)) {
+        obj_set_ghost(h, BRUSH_MAGIC);
+        brush_free(h);
+    } else if (obj_sel(h, PEN_MAGIC) || obj_sel(h, FONT_MAGIC))
+        obj_free(h);
+}
+
 void obj_set_magic(HANDLE h, WORD m)
 {
     LPOBJHDR o = obj_get(h, 0);
@@ -178,6 +237,24 @@ void obj_set_magic(HANDLE h, WORD m)
     o->wMagic = m;
     if (gdi_extended)
         ((OBJSTUB NEAR *)h)->wMagic = m;
+}
+
+/**
+ * @brief Gives an object any signature, whether the handle is known or not.
+ * @param h the handle (its block is there)
+ * @param m the signature
+ */
+static void obj_set_ghost(HANDLE h, WORD m)
+{
+    if (gdi_extended) {
+        XP body;
+        OBJSTUB NEAR *o = stub_of(h, &body);
+        if (o) {
+            o->wMagic = m;
+            ((LPOBJHDR)xptr(body))->wMagic = m;
+        }
+    } else
+        ((OBJHDR NEAR *)DEREF(h))->wMagic = m;
 }
 
 int obj_type(HANDLE h)
@@ -224,9 +301,8 @@ HPEN GDIAPI CreatePenIndirect(const LOGPEN __far *lp)              /* GDI.62 */
     if (!h)
         return 0;
     p = obj_get(h, PEN_MAGIC);
-    p->lp = *lp;
-    if (p->lp.lopnStyle > 6)            /* PS_INSIDEFRAME is the last */
-        p->lp.lopnStyle = 0;
+    p->lp = *lp;                        /* (GD18: any style as given; dc_ppen draws an
+                                           unknown one solid) */
     return h;
 }
 
@@ -529,9 +605,10 @@ int GDIAPI GetObject(HGDIOBJ h, int n, void __far *buf)            /* GDI.82 */
     int size;
     void __far *src;
     BITMAP bm;
-    LOGFONT lf;
     if (!o || n < 0)
         return 0;
+    if (!n && (o->wMagic & MAGIC_MASK) != PAL_MAGIC)
+        return 0;                       /* GD18 */
     switch (o->wMagic & MAGIC_MASK) {
     case PEN_MAGIC:
         src = &((LPPENOBJ)o)->lp;
@@ -542,20 +619,22 @@ int GDIAPI GetObject(HGDIOBJ h, int n, void __far *buf)            /* GDI.82 */
         size = sizeof(LOGBRUSH);
         break;
     case FONT_MAGIC: {
-        /* the block ends after the face name: the rest is zeros */
+        /* up to and with the face name's zero, whatever was asked for
+           above that; the rest of the program's LOGFONT stays as it was
+           (GD18, "get": 50 bytes of a font "Zapf" are 23) */
         LPFONTOBJ f = (LPFONTOBJ)o;
         int i;
-        mem_set(&lf, 0, sizeof lf);
-        mem_copy(&lf, &f->lf, LF_FIXEDPART);
         for (i = 0; i < LF_FACESIZE - 1 && f->lf.lfFaceName[i]; i++)
-            lf.lfFaceName[i] = f->lf.lfFaceName[i];
-        src = &lf;
-        size = sizeof(LOGFONT);
+            ;
+        src = &f->lf;
+        size = LF_FIXEDPART + i + 1;
         break;
     }
     case PAL_MAGIC:
         src = &((LPPALOBJ)o)->nEntries;
         size = 2;
+        if (n == 1)                     /* GD18: the word all the same */
+            n = 2;
         break;
     case BITMAP_MAGIC: {
         LPPBITMAP pb = bm_pbitmap(h);
@@ -604,21 +683,32 @@ BOOL GDIAPI MakeObjectPrivate(HANDLE h, BOOL priv)                  /* GDI.463 *
     if (!m)
         return 0;
     obj_set_magic(h, priv ? m | OBJ_PRIVATE : m & ~OBJ_PRIVATE);
-    return (m & OBJ_PRIVATE) != 0;
+    return m & OBJ_PRIVATE;             /* GD18: 2000h */
 }
 
-/* the brush's realizations are made again (with the DC's brush origin
-   when next used) */
+/**
+ * @brief UnrealizeObject: a brush's realizations are made again (with the
+ *        DC's brush origin when next used), a palette's mapping too.
+ * @param h the object
+ * @return TRUE for a brush or a palette of the program's own; 0 for stock
+ *         objects and every other kind (GD18, "unreal"; 3.1's value for a
+ *         brush is some nonzero word)
+ */
 BOOL GDIAPI UnrealizeObject(HGDIOBJ h)                              /* GDI.150 */
 {
     WORD m = obj_magic(h);
-    if (!m)
+    if (!m || is_stock(h))
         return FALSE;
     if ((m & MAGIC_MASK) == BRUSH_MAGIC) {
         ((LPBRUSHOBJ)obj_get(h, BRUSH_MAGIC))->wOrgLock = 0;
         dc_brush_changed(h);
+        return TRUE;
     }
-    return TRUE;
+    if ((m & MAGIC_MASK) == PAL_MAGIC) {
+        pal_unrealize(h);
+        return TRUE;
+    }
+    return FALSE;
 }
 
 /* SetObjectOwner (GDI.461): the retail 3.1 does nothing (Schulman) */
@@ -628,28 +718,42 @@ HANDLE GDIAPI SetObjectOwner(HANDLE h, HANDLE owner)                /* GDI.461 *
     return h;
 }
 
+/** @brief Frees a brush: its pattern, its DIB, the object. */
+static void brush_free(HANDLE h)
+{
+    LPBRUSHOBJ b = obj_get(h, BRUSH_MAGIC);
+    HGLOBAL pat = b->hPatBits;
+    if (b->lb.lbStyle == 5)
+        GlobalFree(b->lb.lbHatch);
+    if (pat) {
+        GlobalUnlock(pat);
+        GlobalFree(pat);
+    }
+    obj_free(h);
+}
+
+/**
+ * @brief DeleteObject. As 3.1 (GD18, "del"): stock and private objects
+ *        answer TRUE and stay; a pen, brush, font or bitmap goes even when
+ *        a DC has it selected (obj_sel); a DC's or information context's
+ *        handle is DeleteDC.
+ * @param h the object
+ * @return FALSE for no object, or a metafile DC
+ */
 BOOL GDIAPI DeleteObject(HGDIOBJ h)                                 /* GDI.69 */
 {
-    WORD m = obj_magic(h);
+    WORD m = obj_magic(h), kind = m & MAGIC_MASK;
     if (!m)
         return FALSE;
-    if (is_stock(h))
+    if ((m & OBJ_PRIVATE) || is_stock(h))
         return TRUE;
-    /* the metafiles recording it get META_DELETEOBJECT (mf_deleted) only
-       once the deletion is certain: an object DeleteObject refuses is
-       still alive and keeps its slot */
-    switch (m & MAGIC_MASK) {
+    switch (kind) {
     case DC_MAGIC:
     case DISDC_MAGIC:
     case METADC_MAGIC:
+        return DeleteDC(h);
     case METAFILEDC_MAGIC:
         return FALSE;
-    case BITMAP_MAGIC:
-        if (((LPBITMAPOBJ)obj_get(h, BITMAP_MAGIC))->hdcSel)
-            return FALSE;
-        mf_deleted(h);
-        bm_free(h);
-        return TRUE;
     case RGN_MAGIC:
         mf_deleted(h);
         rgn_free(h);
@@ -658,28 +762,23 @@ BOOL GDIAPI DeleteObject(HGDIOBJ h)                                 /* GDI.69 */
         mf_deleted(h);
         pal_free(h);
         return TRUE;
-    case BRUSH_MAGIC: {
-        HGLOBAL pat;
-        if (dc_uses(h))
-            return FALSE;
+    case BITMAP_MAGIC:
         mf_deleted(h);
+        if (((LPBITMAPOBJ)obj_get(h, BITMAP_MAGIC))->hdcSel)
+            obj_set_ghost(h, GHOST(m));
+        else
+            bm_free(h);
+        return TRUE;
+    }
+    mf_deleted(h);                      /* a pen, brush or font */
+    if (dc_uses(h)) {
+        obj_set_ghost(h, GHOST(m));
+        return TRUE;
+    }
+    if (kind == BRUSH_MAGIC) {
         dc_brush_changed(h);
-        pat = ((LPBRUSHOBJ)obj_get(h, BRUSH_MAGIC))->hPatBits;
-        if (((LPBRUSHOBJ)obj_get(h, BRUSH_MAGIC))->lb.lbStyle == 5)
-            GlobalFree(((LPBRUSHOBJ)obj_get(h, BRUSH_MAGIC))->lb.lbHatch);
-        if (pat) {
-            GlobalUnlock(pat);
-            GlobalFree(pat);
-        }
+        brush_free(h);
+    } else
         obj_free(h);
-        return TRUE;
-    }
-    default:
-        if (dc_uses(h))
-            return FALSE;
-        if ((m & MAGIC_MASK) < DC_MAGIC)
-            mf_deleted(h);              /* a pen or font */
-        obj_free(h);
-        return TRUE;
-    }
+    return TRUE;
 }

@@ -116,6 +116,8 @@ LPSTR WINAPI lstrcat(LPSTR, LPCSTR);
 HTASK WINAPI GetCurrentTask(void);
 void WINAPI FatalExit(int);
 WORD WINAPI GetExeVersion(void);
+WORD WINAPI GetExpWinVer(HINSTANCE);
+HINSTANCE WINAPI GetExePtr(HANDLE);
 DWORD WINAPI GetWinFlags(void);
 BOOL WINAPI IsBadReadPtr(const void __far *, WORD);
 BOOL WINAPI IsBadWritePtr(void __far *, WORD);
@@ -264,6 +266,8 @@ typedef WORD (__far __pascal *DRVENUMDFONTS)(LPVOID, LPCSTR, FARPROC, LPVOID);
 #define OS_BEGINNSCAN 80
 #define OS_ENDNSCAN 81
 
+typedef DWORD XP;                       /* a block in GDI's own heaps (below) */
+
 /* a device GDI drives: the display, or a printer driver */
 typedef struct DEVICE {
     struct DEVICE NEAR *next;
@@ -275,7 +279,8 @@ typedef struct DEVICE {
     HGLOBAL hPDevice;
     LPVOID lpPDevice;
     WORD pbrushSize, ppenSize;          /* sizes RealizeObject asked for */
-    BYTE printer;                       /* a printer's: one PDEVICE per DC (dev_open_printer) */
+    BYTE printer;                       /* a printer's (dev_open_printer) */
+    XP xDevice, xOutput;                /* ... its device's name and its output, or 0 */
 } DEVICE;
 typedef DEVICE NEAR *NPDEVICE;
 
@@ -296,7 +301,6 @@ typedef DEVICE NEAR *NPDEVICE;
    calls that may call GDI, DC hooks, enumeration callbacks): it is made
    again from its handle afterwards. Nothing here is used at interrupt
    time. */
-typedef DWORD XP;
 void xheap_init(void);
 XP xalloc(WORD size);                   /* zeroed; 0: no room */
 XP xrealloc(XP p, WORD size);           /* the block, perhaps elsewhere; 0: no room (p kept) */
@@ -467,7 +471,7 @@ typedef RGNDATA __far *LPRGN;
 typedef struct DC {
     OBJHDR hdr;                         /* 00 hNext: the SaveDC stack's top is xSaved */
     WORD flags;                         /* 0A byFlags, byFlags2 (w16: DCF_*) */
-    HANDLE hMetaFile;                   /* 0C */
+    HANDLE hMetaFile;                   /* 0C (a banding DC: the page's metafile DC) */
     HRGN hClipRgn;                      /* 0E hrgnClip (screen coordinates, as 3.1: GD8) */
     HDC hLink;                          /* 10 hPDevice (w16: next DC in GDI's list) */
     HPEN hPen;                          /* 12 hLPen */
@@ -497,7 +501,8 @@ typedef struct DC {
     short charExtra;                    /* 7E wXFormFlags (w16: logical extra) */
     WORD relAbs, polyFill, stretchMode; /* 80 82 84 */
     BYTE planes, bitsPixel;             /* 86 */
-    WORD w88, w8A;                      /* 88 wPenWidth, wPenHeight */
+    XP xPage;                           /* 88 wPenWidth, wPenHeight (w16: a banding DC's state
+                                           at the page's start, print.c) */
     WORD textAlign;                     /* 8C */
     DWORD mapperFlags;                  /* 8E */
     POINT brushOrg;                     /* 92 */
@@ -510,7 +515,7 @@ typedef struct DC {
     FARPROC lpfnPrint;                  /* A6 the abort procedure (SETABORTPROC; spool.c) */
     BYTE wAA[10];                       /* AA atoms, PostScale */
     RECT bounds;                        /* B4 rectBounds */
-    RECT rectLVB;                       /* BC */
+    RECT appBounds;                     /* BC rectLVB (w16: what a program's GetBoundsRect sees) */
     FARPROC hook;                       /* C4 lpfnNotify */
     DWORD hookData;                     /* C8 lpHookData */
     WORD wDCGlobFlags;                  /* CC */
@@ -522,6 +527,9 @@ typedef DC __far *LPDC;
 #define DCF_PRINTER 0x0008              /* a printer's (dev_open_printer) */
 #define DCF_STATE 0x0010                /* GetDCState copy */
 #define DCF_PALBK 0x0020                /* the palette realizes in the background (pal.c) */
+#define DCF_BANDING 0x0040              /* a driver with RC_BANDING: a page goes into hMetaFile (print.c) */
+#define DCF_MANBAND 0x0080              /* the program asks for the bands itself (NEXTBAND) */
+#define DCF_INPAGE 0x0100               /* between StartPage and EndPage */
 typedef char dc_size_check[sizeof(DC) == 0xCE ? 1 : -1];   /* Schulman: CEh */
 
 /* a saved state (SaveDC), in GDI's heaps */
@@ -545,6 +553,8 @@ WORD obj_magic(HANDLE h);               /* the signature with its flags, 0: none
 void obj_set_magic(HANDLE h, WORD m);
 int obj_type(HANDLE h);
 void obj_free(HANDLE h);
+void __far *obj_sel(HANDLE h, WORD magic);  /* obj_get, also one deleted while a DC has it */
+void obj_reap(HANDLE h);                /* ... which goes when no DC has it any more */
 extern HANDLE stock[20];
 extern DWORD obj_seq;
 #define STOCK_COUNT 18
@@ -554,6 +564,7 @@ LPDC dc_get(HDC h);
 void dc_rao_invalidate(LPDC dc);
 LPRGN dc_rao(LPDC dc);
 void dc_lp_to_dp(LPDC dc, int __far *pts, int n);
+void dc_lp_to_sp(LPDC dc, int __far *pts, int n);      /* ... to the surface's (dcOrg added) */
 void dc_dp_to_lp(LPDC dc, int __far *pts, int n);
 int dc_scale_x(LPDC dc, int x);
 int dc_scale_y(LPDC dc, int y);
@@ -567,14 +578,18 @@ HDC dc_first(void);
 /* driver.c */
 
 NPDEVICE dev_open(LPCSTR name);
-NPDEVICE dev_open_printer(LPCSTR driver, LPCSTR device, LPCSTR output, LPVOID init);
+NPDEVICE dev_open_printer(LPCSTR driver, LPCSTR device, LPCSTR output, LPVOID init, BOOL ic,
+                          BOOL fresh);
 void dev_close(NPDEVICE d);
 extern NPDEVICE display;
 DWORD dev_colorinfo(LPDC dc, COLORREF c);
+COLORREF dev_rgb(LPDC dc, COLORREF c);  /* PALETTEINDEX and PALETTERGB resolved */
+extern const DWORD vga16[16];
 #define DRVFN(d, n) ((d)->fn[n])
 
 /* rgn.c */
 HRGN rgn_new(int l, int t, int r, int b);
+HRGN GDIAPI CreateRectRgn(int, int, int, int);
 void rgn_set_rect(HRGN h, int l, int t, int r, int b);
 int rgn_combine(HRGN dst, HRGN a, HRGN b, int mode);
 int rgn_op_rect(HRGN h, int l, int t, int r, int b, int mode);
@@ -585,6 +600,10 @@ LPRGN rgn_ptr(HRGN h);
 XP rgn_dup_data(HRGN h);                /* a copy of the rectangles, 0 for none */
 int rgn_set_data(HRGN h, XP x);         /* take the rectangles (x is then the region's) */
 void rgn_free(HRGN h);
+BOOL rgn_rect_in(LPRGN r, const RECT __far *rc, WORD cs);      /* RectInRegion's test */
+/* the code segment that called an exported (far Pascal) function, from its
+   last parameter: the return address lies right below it */
+#define CALLER_CS(last) (((WORD __far *)&(last))[-1])
 #define NULLREGION 1
 #define SIMPLEREGION 2
 #define COMPLEXREGION 3
@@ -603,6 +622,11 @@ HGLOBAL bm_pattern_copy(HBITMAP h);
 BYTE __far *bm_scan(LPPBITMAP pb, int y);
 void bm_free(HBITMAP h);
 LPDC dc_out(HDC hdc);
+LPDC dc_draw(HDC hdc);                  /* the same for drawing: 0 for an information context */
+XP dc_snapshot(HDC hdc);                /* a DC's state as SaveDC keeps it, 0: no memory */
+void dc_apply(HDC hdc, XP x);           /* it is the DC's again (x stays) */
+void dc_snapshot_free(XP x);
+void dc_redevice(HDC hdc, struct DEVICE NEAR *d);      /* another device, everything else as new */
 int dc_uses(HANDLE h);
 HPALETTE pal_default(void);
 void pal_free(HPALETTE h);
@@ -619,6 +643,7 @@ COLORREF pal_rgb(COLORREF c);
 WORD pal_match(BYTE r, BYTE g, BYTE b);
 void pal_animate(HPALETTE h, WORD start, WORD n);
 void pal_gone(HPALETTE h);
+void pal_unrealize(HPALETTE h);
 WORD pal_sysentries(WORD start, WORD n, PALETTEENTRY __far *pe);
 int pal_iscurrent(LPDC dc);
 WORD pal_getuse(void);
@@ -627,6 +652,23 @@ int pal_update(LPDC dc);
 void dc_palette_changed(HPALETTE h);
 void stock_init(void);
 extern HBITMAP stock_bitmap;
+
+/* draw.c: a span list, rows of [x0, x1) pairs filled with the DC's brush or
+   pen, or in one colour (spans_color) */
+typedef struct {
+    LPDC dc;
+    int usePen;
+    int begun;
+    POINT pts[1 + 2 * 64];
+    int npts;
+    XP xpen;
+    DRAWMODE dm;
+} SPANS;
+void spans_begin(SPANS *s, LPDC dc, int usePen);
+BOOL spans_color(SPANS *s, COLORREF c);
+void spans_row(SPANS *s, int y, int *xs, int n);
+void spans_end(SPANS *s);
+void fill_polygon(SPANS *s, POINT __far *p, int n, int winding);
 
 /* font.c: the font table, in GDI's heaps */
 typedef struct FONTENT {
@@ -647,7 +689,7 @@ typedef struct FONTENT {
     /* an integer-scaled copy (ARCHITECTURE.md 11.10): base is the real
        font's entry, sx and sy the factors (1 for a real font) */
     XP base;
-    BYTE sx, sy;
+    BYTE sx, sy;                        /* (TrueType: sx 2 slanted, sy 2 turned text's) */
     BYTE bits;                          /* a scaled copy's bits are made */
     /* TrueType (ttfont.c): tt is set for a .FOT's entry and its sizes;
        ttf the TTFILE of the base entry (shared by its sizes, freed with
@@ -658,6 +700,8 @@ typedef struct FONTENT {
     WORD ppem, xppem;                   /* (xppem: across, for lfWidth; 0 the same) */
     XP ttf;
     BYTE done[32];
+    short upos, uthick, spos, sthick;   /* a TrueType size's underline and strike-out: the
+                                           place above the baseline and the rows */
     /* a device font (font.c dev_font): the driver's physical font in
        hMem, fi its start, devsize its size; after it a DEVKEY (the
        PDEVICE, LOGFONT and TEXTXFORM it was realized with) */
@@ -679,6 +723,8 @@ LPCSTR font_text_face(LPDC dc);         /* GetTextFace's name (after font_realiz
 BYTE __far *font_huge(BYTE __far *base, DWORD off);    /* a byte of a block over 64K */
 
 /* ttfont.c: TrueType fonts (.FOT pointing at a .TTF; gdi/ttf/ttfx.c) */
+void tt_turned(SPANS *s, XP xs, int x, int y, LPCSTR str, int n, const int __far *pos, long cs,
+               long sn);                /* text along a turned line (after font_realize) */
 extern BYTE tt_enabled;                 /* WIN.INI [TrueType] TTEnable */
 extern BYTE tt_hint;                    /* SYSTEM.INI [w16] TrueTypeHinting: TTFX_HINT_*, TT_HINT_WIDTHS */
 #define TT_HINT_WIDTHS 16               /* advance widths from the instructions (no hdmx record) */
@@ -712,9 +758,35 @@ BOOL GDIAPI DeleteObject(HGDIOBJ);
 HDC GDIAPI CreateCompatibleDC(HDC);
 BOOL GDIAPI DeleteDC(HDC);
 HGDIOBJ GDIAPI GetStockObject(int);
+int GDIAPI Escape(HDC, int, int, LPCSTR, void __far *);
+
+/* print.c */
+void band_begin(HDC hdc);
+void band_drop(HDC hdc);
+BOOL dc_abort(HDC hdc, int err);        /* the abort procedure's answer, TRUE without one */
 
 /* meta.c: recording on a metafile DC (ARCHITECTURE.md 11.8) */
 int mf_dc(HDC h);
+HDC mf_target(HDC h);                   /* the metafile DC a call on h is recorded in, or 0:
+                                           h itself, or the page of a banding printer's DC */
+/* a call that changes a DC: recorded, and for a banding DC carried out as
+   well (call uses mf, the metafile DC) */
+#define MF_ATTR(type, call) \
+    { \
+        HDC mf = mf_target(hdc); \
+        if (mf) { \
+            type mr = (type)(call); \
+            if (mf == hdc) \
+                return mr; \
+        } \
+    }
+/* a call that draws: only recorded */
+#define MF_DRAW(call) \
+    { \
+        HDC mf = mf_target(hdc); \
+        if (mf) \
+            return call; \
+    }
 BOOL mf_rec0(HDC h, WORD fn);
 BOOL mf_rec1(HDC h, WORD fn, WORD a);
 BOOL mf_rec2(HDC h, WORD fn, WORD a, WORD b);
@@ -793,7 +865,7 @@ void mem_copy(void __far *d, const void __far *s, WORD n);
 void mem_set(void __far *d, BYTE v, WORD n);
 int str_icmp(const char __far *a, const char __far *b);
 int str_nicmp(const char __far *a, const char __far *b, int n);
-BOOL dc_abort_ok(HDC hdc);              /* the DC's abort procedure's answer (misc.c) */
+BOOL dc_abort_ok(HDC hdc);              /* the DC's abort procedure's answer (print.c) */
 int mul_div(int a, int b, int c);
 extern HINSTANCE gdi_inst;
 

@@ -29,7 +29,11 @@ LPRGN rgn_ptr(HRGN h)
 
 int rgn_complexity(LPRGN r)
 {
-    return !r ? ERROR : !r->n ? NULLREGION : r->n == 1 ? SIMPLEREGION : COMPLEXREGION;
+    if (!r)
+        return ERROR;
+    if (!r->n)                          /* (rgn_api_rect: an upside-down one) */
+        return r->box.left < r->box.right ? SIMPLEREGION : NULLREGION;
+    return r->n == 1 ? SIMPLEREGION : COMPLEXREGION;
 }
 
 /* make room for n rectangles; the rectangles may move */
@@ -73,18 +77,22 @@ static void rgn_fix_box(LPRGN r)
     }
 }
 
+/**
+ * @brief Makes a region one rectangle.
+ * @param h  the region
+ * @param l  its left
+ * @param t  its top
+ * @param r_ its right; at or left of l: an empty region (GD18, "rect": it
+ *           is not put right)
+ * @param b  its bottom; at or above t: also empty, though a program's own
+ *           region then keeps the rectangle (rgn_api_rect)
+ */
 void rgn_set_rect(HRGN h, int l, int t, int r_, int b)
 {
-    LPRGN r;
-    int x;
-    if (l > r_)
-        x = l, l = r_, r_ = x;
-    if (t > b)
-        x = t, t = b, b = x;
-    r = rgn_reserve(h, 1);
+    LPRGN r = rgn_reserve(h, 1);
     if (!r)
         return;
-    if (l == r_ || t == b) {
+    if (l >= r_ || t >= b) {
         r->n = 0;
     } else {
         r->n = 1;
@@ -94,6 +102,29 @@ void rgn_set_rect(HRGN h, int l, int t, int r_, int b)
         r->r[0].bottom = b;
     }
     rgn_fix_box(r);
+}
+
+/**
+ * @brief CreateRectRgn's and SetRectRgn's rectangle. 3.1 makes a region
+ *        with nothing in it for a right edge at or left of the left one,
+ *        but not for a bottom at or above the top (GD18, "rect"): that one
+ *        counts as SIMPLEREGION, has the box as given and equals another
+ *        such, though no point is in it. Its rectangle is noted in the box
+ *        alone, so that every operation takes the region as the empty one
+ *        it is.
+ * @param h the region
+ */
+static void rgn_api_rect(HRGN h, int l, int t, int r_, int b)
+{
+    LPRGN r;
+    rgn_set_rect(h, l, t, r_, b);
+    r = rgn_ptr(h);
+    if (r && l < r_ && t >= b) {
+        r->box.left = l;
+        r->box.top = t;
+        r->box.right = r_;
+        r->box.bottom = b;
+    }
 }
 
 HRGN rgn_new(int l, int t, int r, int b)
@@ -182,6 +213,13 @@ void rgn_offset(HRGN h, int dx, int dy)
         r->r[i].right += dx;
         r->r[i].top += dy;
         r->r[i].bottom += dy;
+    }
+    if (!r->n && r->box.left < r->box.right) {  /* (rgn_api_rect) */
+        r->box.left += dx;
+        r->box.right += dx;
+        r->box.top += dy;
+        r->box.bottom += dy;
+        return;
     }
     rgn_fix_box(r);
 }
@@ -348,15 +386,12 @@ int rgn_combine(HRGN dst, HRGN ha, HRGN hb, int mode)
     return combine(dst, ha, hb, 0, mode);
 }
 
-/* h = h op the rectangle l, t, r, b (no region object needed) */
+/* h = h op the rectangle l, t, r, b (no region object needed); an
+   inverted one is empty (GD18, "clip": IntersectClipRect(28, 28, 0, 0)
+   leaves nothing) */
 int rgn_op_rect(HRGN h, int l, int t, int r, int b, int mode)
 {
     RGNDATA one;
-    int x;
-    if (l > r)
-        x = l, l = r, r = x;
-    if (t > b)
-        x = t, t = b, b = x;
     one.cap = 1;
     one.n = l < r && t < b;
     one.r[0].left = l;
@@ -371,19 +406,22 @@ int rgn_op_rect(HRGN h, int l, int t, int r, int b, int mode)
 
 HRGN GDIAPI CreateRectRgn(int l, int t, int r, int b)              /* GDI.64 */
 {
-    return rgn_new(l, t, r, b);
+    HRGN h = rgn_new(0, 0, 0, 0);
+    if (h)
+        rgn_api_rect(h, l, t, r, b);
+    return h;
 }
 
 HRGN GDIAPI CreateRectRgnIndirect(const RECT __far *rc)            /* GDI.65 */
 {
-    return rc ? rgn_new(rc->left, rc->top, rc->right, rc->bottom) : 0;
+    return rc ? CreateRectRgn(rc->left, rc->top, rc->right, rc->bottom) : 0;
 }
 
 HRGN GDIAPI SetRectRgn(HRGN h, int l, int t, int r, int b)         /* GDI.172 */
 {
     if (!rgn_ptr(h))
         return 0;
-    rgn_set_rect(h, l, t, r, b);
+    rgn_api_rect(h, l, t, r, b);
     return h;
 }
 
@@ -424,27 +462,49 @@ BOOL GDIAPI PtInRegion(HRGN h, int x, int y)                        /* GDI.161 *
     return FALSE;
 }
 
-static BOOL rect_in(LPRGN r, const RECT __far *rc)
+/**
+ * @brief Does a rectangle meet a region: the test of RectInRegion and
+ *        RectVisible (GD18, "rectin", the probe marked as made for 3.0 and
+ *        for 3.1).
+ *
+ * An inverted rectangle is put right. To code of a module made for 3.0 or
+ * earlier its right and bottom edges belong to it (an empty one is a
+ * point); to code made for 3.1 they do not, and an empty one meets nothing.
+ *
+ * @param r  the region's rectangles
+ * @param rc the rectangle
+ * @param cs the calling code's segment
+ * @return 0101h when they meet, as 3.1 answers, or 0
+ */
+BOOL rgn_rect_in(LPRGN r, const RECT __far *rc, WORD cs)
 {
     WORD i;
+    long l, t, rt, b;
     if (!r || !rc)
         return FALSE;
+    l = min(rc->left, rc->right);
+    rt = max(rc->left, rc->right);
+    t = min(rc->top, rc->bottom);
+    b = max(rc->top, rc->bottom);
+    if (GetExpWinVer(cs) <= 0x0300)
+        rt++, b++;
+    if (l >= rt || t >= b)
+        return FALSE;
     for (i = 0; i < r->n; i++)
-        if (rc->left < r->r[i].right && rc->right > r->r[i].left &&
-            rc->top < r->r[i].bottom && rc->bottom > r->r[i].top)
-            return TRUE;
+        if (l < r->r[i].right && rt > r->r[i].left && t < r->r[i].bottom && b > r->r[i].top)
+            return 0x0101;
     return FALSE;
 }
 
-/* GD2: 3.1 returned 0101h for a rectangle in the region (USER's calls) */
+/* GDI.181 and GDI.466 answer alike (GD18) */
 BOOL GDIAPI RectInRegionOld(HRGN h, const RECT __far *rc)           /* GDI.181 */
 {
-    return rect_in(rgn_ptr(h), rc) ? 0x0101 : 0;
+    return rgn_rect_in(rgn_ptr(h), rc, CALLER_CS(rc));
 }
 
 BOOL GDIAPI RectInRegion(HRGN h, const RECT __far *rc)              /* GDI.466 */
 {
-    return rect_in(rgn_ptr(h), rc);
+    return rgn_rect_in(rgn_ptr(h), rc, CALLER_CS(rc));
 }
 
 BOOL GDIAPI EqualRgn(HRGN a, HRGN b)                                /* GDI.72 */
@@ -455,6 +515,9 @@ BOOL GDIAPI EqualRgn(HRGN a, HRGN b)                                /* GDI.72 */
         return ERROR;
     if (ra->n != rb->n)
         return FALSE;
+    if (!ra->n)                         /* (rgn_api_rect) */
+        return ra->box.left == rb->box.left && ra->box.top == rb->box.top &&
+               ra->box.right == rb->box.right && ra->box.bottom == rb->box.bottom;
     for (i = 0; i < ra->n; i++)
         if (ra->r[i].left != rb->r[i].left || ra->r[i].right != rb->r[i].right ||
             ra->r[i].top != rb->r[i].top || ra->r[i].bottom != rb->r[i].bottom)

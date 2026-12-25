@@ -1,6 +1,6 @@
 /*
  * misc.c - GDI's initialisation, palettes (for a non-palette device such
- * as VGA), Escape, MulDiv and the small USER services.
+ * as VGA), MulDiv, the priority queue and the small USER services.
  */
 #include "gdi.h"
 
@@ -77,7 +77,8 @@ typedef struct { WORD palVersion, palNumEntries; PALETTEENTRY pe[1]; } LOGPALETT
 HPALETTE GDIAPI CreatePalette(const LOGPALETTE __far *lp)          /* GDI.360 */
 {
     /* no entries: NULL (observed, US50) */
-    return lp && lp->palNumEntries ? pal_new(lp->palNumEntries, lp->pe) : 0;
+    /* and for a version other than 300h (GD18, "pal") */
+    return lp && lp->palVersion == 0x300 && lp->palNumEntries ? pal_new(lp->palNumEntries, lp->pe) : 0;
 }
 
 WORD GDIAPI GetPaletteEntries(HPALETTE h, WORD start, WORD n, PALETTEENTRY __far *pe) /* GDI.363 */
@@ -131,9 +132,12 @@ static void pal_record(HPALETTE h, WORD fn, WORD start, WORD n, const PALETTEENT
     xfree(x);
 }
 
-/* the entries of a PC_RESERVED entry change; on VGA nothing is drawn
-   again, on a palette device the system palette's entry changes too
-   (pal.c) */
+/**
+ * @brief AnimatePalette: PC_RESERVED entries change, in the palette and in
+ *        the system palette (pal.c), of a palette that is realized. GD18
+ *        ("pal"): on a device without a palette, where none ever is, 3.1
+ *        leaves the palette's entries as they were.
+ */
 void GDIAPI AnimatePalette(HPALETTE h, WORD start, WORD n, const PALETTEENTRY __far *pe) /* GDI.367 */
 {
     LPPALOBJ p = obj_get(h, PAL_MAGIC);
@@ -142,6 +146,8 @@ void GDIAPI AnimatePalette(HPALETTE h, WORD start, WORD n, const PALETTEENTRY __
         return;
     pal_record(h, MR_ANIMATEPALETTE, start, n, pe);
     p = obj_get(h, PAL_MAGIC);
+    if (!p->xXlat)
+        return;
     for (i = 0; i < n && start + i < p->nEntries; i++)
         if (pal_entries(p)[start + i].peFlags & 1)      /* PC_RESERVED */
             pal_entries(p)[start + i] = pe[i];
@@ -153,8 +159,10 @@ BOOL GDIAPI ResizePalette(HPALETTE h, WORD n)                      /* GDI.368 */
     LPPALOBJ p = obj_get(h, PAL_MAGIC);
     XP x;
     WORD old;
-    if (!p || h == stock[15] || !n || n > 0x3FC0)
+    if (!p || h == stock[15] || n > 0x3FC0)
         return FALSE;
+    if (!n)                             /* GD18: TRUE for no entries; w16 leaves it one */
+        n = 1;
     x = xalloc(n * sizeof(PALETTEENTRY));
     if (!x)
         return FALSE;
@@ -224,7 +232,7 @@ WORD GDIAPI GetSystemPaletteUse(HDC hdc)                           /* GDI.374 */
 {
     if (!hdc)
         return 0;                       /* observed (US50) */
-    return pal_getuse();                /* SYSPAL_STATIC on VGA */
+    return pal_getuse();                /* 0 on VGA */
 }
 
 WORD GDIAPI SetSystemPaletteUse(HDC hdc, WORD u)                   /* GDI.373 */
@@ -232,7 +240,7 @@ WORD GDIAPI SetSystemPaletteUse(HDC hdc, WORD u)                   /* GDI.373 */
     if (!hdc)
         return 0;                       /* observed (US50) */
     if (!pal_on(dc_get(hdc)))
-        return 1;
+        return 0;                       /* GD18: no palette, 0 */
     return pal_setuse(u);
 }
 
@@ -258,6 +266,8 @@ WORD GDIAPI GetNearestPaletteIndex(HPALETTE h, COLORREF c)         /* GDI.370 */
     long bd = 0x7FFFFFFFL;
     if (!p)
         return 0;
+    if ((BYTE)(c >> 24) == 1)           /* PALETTEINDEX: that entry (GD18) */
+        return LOWORD(c) < p->nEntries ? LOWORD(c) : 0;
     e = pal_entries(p);
     for (i = 0; i < p->nEntries; i++) {
         /* each square at most 65025: 16-bit unsigned products (inline MUL,
@@ -288,104 +298,103 @@ int GDIAPI MulDiv(int a, int b, int c)                             /* GDI.128 */
     return (int)q;
 }
 
-/* GD8 (GD1's log) on 3.1: on a memory DC no Control call; QUERYESCSUPPORT
-   and GETCOLORTABLE return 0 there (UNVERIFIED for the other escapes) */
-int GDIAPI Escape(HDC hdc, int fn, int n, LPCSTR in, void __far *out) /* GDI.38 */
-{
-    LPDC dc = dc_get(hdc);
-    if (mf_dc(hdc))                     /* GD9: any escape, recorded, 1 */
-        return mf_escape(hdc, fn, n, in);
-    (void)n;
-    if (!dc || !dc->dev->fn[DRV_CONTROL] || (dc->flags & DCF_MEMORY))
-        return 0;
-    /* SETABORTPROC: GDI keeps the procedure, which the spooler calls as a
-       job's data goes out (spool.c); the driver gets a pointer to the DC's
-       handle instead, which it gives OpenJob (DDK, SETABORTPROC) */
-    if (fn == 9) {
-        HDC h = hdc;
-        dc->lpfnPrint = (FARPROC)in;
-        return ((DRVCONTROL)dc->dev->fn[DRV_CONTROL])(dc->lpPDevice, fn, (LPVOID)&h, out);
-    }
-    return ((DRVCONTROL)dc->dev->fn[DRV_CONTROL])(dc->lpPDevice, fn, (LPVOID)in, out);
-}
-
-/**
- * @brief Calls a DC's abort procedure (SETABORTPROC), if it has one.
- * @param hdc the printer DC
- * @return its answer: FALSE to end the job; TRUE without one
- */
-BOOL dc_abort_ok(HDC hdc)
-{
-    LPDC dc = dc_get(hdc);
-    FARPROC f = dc ? dc->lpfnPrint : 0;
-    if (!f)
-        return TRUE;
-    return ((BOOL (__far __pascal *)(HDC, int))f)(hdc, 0);
-}
-
-/* ---- the printing API: the escapes under it (3.1 SDK: StartDoc is
-   STARTDOC, EndPage NEWFRAME, and so on); a bad DC gives SP_ERROR
-   (observed, US50: NULL gives -1 from each) ---- */
-
+/* ---- a small priority queue (GDI.230-235; Schulman) ----
+   As GD18 ("pq") saw it: a queue is made for so many entries, each a tag
+   and a key; the least key's tag is looked at (MinPQ) or taken out
+   (ExtractPQ), -1 when there is none; InsertPQ answers the queue, -1 when
+   it is full; SizePQ makes room for so many more and answers 0. */
 typedef struct {
-    short cbSize;
-    LPCSTR lpszDocName;
-    LPCSTR lpszOutput;
-} W16DOCINFO;
+    int n, max;
+    struct { int tag, key; } e[1];
+} PQ;
 
-int GDIAPI StartDoc(HDC hdc, const W16DOCINFO __far *di)           /* GDI.377 */
+static PQ NEAR *pq_of(HANDLE h)
 {
-    LPCSTR name = di && di->lpszDocName ? di->lpszDocName : "";
-    if (!dc_get(hdc) && !mf_dc(hdc))
-        return -1;
-    return Escape(hdc, 10, lstrlen(name), name, NULL);           /* STARTDOC */
+    if (!h)
+        return 0;
+    return (PQ NEAR *)LocalLock(h);
 }
 
-int GDIAPI EndDoc(HDC hdc)                                         /* GDI.378 */
+HANDLE GDIAPI CreatePQ(int max)                                    /* GDI.230 */
 {
-    if (!dc_get(hdc) && !mf_dc(hdc))
-        return -1;
-    return Escape(hdc, 11, 0, NULL, NULL);                       /* ENDDOC */
+    HANDLE h;
+    PQ NEAR *q;
+    if (max < 0 || max > 0x3FF0)
+        return 0;
+    h = LocalAlloc(LMEM_MOVEABLE | LMEM_ZEROINIT, sizeof(PQ) + max * 4);
+    q = pq_of(h);
+    if (q) {
+        q->max = max;
+        LocalUnlock(h);
+    }
+    return h;
 }
 
-int GDIAPI StartPage(HDC hdc)                                      /* GDI.379 */
+/** @brief The least key's tag, taken out or only looked at. */
+static int pq_min(HANDLE h, BOOL take)
 {
-    /* (3.1's printers start a page by themselves after NEWFRAME;
-       UNVERIFIED what StartPage does under the escapes) */
-    if (!dc_get(hdc) && !mf_dc(hdc))
+    PQ NEAR *q = pq_of(h);
+    int i, m = 0, tag = -1;
+    if (!q)
         return -1;
-    return 1;
+    if (q->n) {
+        for (i = 1; i < q->n; i++)
+            if (q->e[i].key < q->e[m].key)
+                m = i;
+        tag = q->e[m].tag;
+        if (take)
+            q->e[m] = q->e[--q->n];
+    }
+    LocalUnlock(h);
+    return tag;
 }
 
-int GDIAPI EndPage(HDC hdc)                                        /* GDI.380 */
+int GDIAPI MinPQ(HANDLE h)                                         /* GDI.231 */
 {
-    if (!dc_get(hdc) && !mf_dc(hdc))
-        return -1;
-    return Escape(hdc, 1, 0, NULL, NULL);                        /* NEWFRAME */
+    return pq_min(h, FALSE);
 }
 
-int GDIAPI SetAbortProc(HDC hdc, FARPROC f)                        /* GDI.381 */
+int GDIAPI ExtractPQ(HANDLE h)                                     /* GDI.232 */
 {
-    if (!dc_get(hdc) && !mf_dc(hdc))
-        return -1;
-    return Escape(hdc, 9, 0, (LPCSTR)f, NULL);                   /* SETABORTPROC */
+    return pq_min(h, TRUE);
 }
 
-int GDIAPI AbortDoc(HDC hdc)                                       /* GDI.382 */
+int GDIAPI InsertPQ(HANDLE h, int tag, int key)                    /* GDI.233 */
 {
-    if (!dc_get(hdc) && !mf_dc(hdc))
+    PQ NEAR *q = pq_of(h);
+    int r = -1;
+    if (!q)
         return -1;
-    return Escape(hdc, 2, 0, NULL, NULL);                        /* ABORTDOC */
+    if (q->n < q->max) {
+        q->e[q->n].tag = tag;
+        q->e[q->n++].key = key;
+        r = h;
+    }
+    LocalUnlock(h);
+    return r;
 }
 
-/* GDI.309: no glyph outlines yet (w16's rasterizer does not make them):
-   GDI_ERROR, as 3.1 gives for a NULL DC (US50), not 0, which a program
-   would take for a glyph of no bytes */
-DWORD GDIAPI GetGlyphOutline(HDC hdc, WORD c, WORD fmt, void __far *gm, DWORD n,
-                             void __far *buf, const void __far *mat)  /* GDI.309 */
+int GDIAPI SizePQ(HANDLE h, int more)                              /* GDI.234 */
 {
-    (void)hdc, (void)c, (void)fmt, (void)gm, (void)n, (void)buf, (void)mat;
-    return (DWORD)-1L;
+    PQ NEAR *q = pq_of(h);
+    int max;
+    if (!q)
+        return -1;
+    max = q->max + more;
+    if (max < q->n)
+        max = q->n;
+    LocalUnlock(h);
+    if (max > 0x3FF0 || !LocalReAlloc(h, sizeof(PQ) + max * 4, LMEM_MOVEABLE))
+        return -1;
+    q = pq_of(h);
+    q->max = max;
+    LocalUnlock(h);
+    return 0;
+}
+
+BOOL GDIAPI DeletePQ(HANDLE h)                                     /* GDI.235 */
+{
+    return LocalFree(h) != 0;           /* (0 when it is gone) */
 }
 
 /* USER's last initialisation call: the desktop brush (Schulman); nothing

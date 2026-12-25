@@ -320,11 +320,41 @@ void pal_gone(HPALETTE h)
         fgpal = 0;
 }
 
+/**
+ * @brief UnrealizeObject for a palette: its entries are looked for anew
+ *        when it is realized next, wherever they were.
+ * @param h the palette
+ */
+void pal_unrealize(HPALETTE h)
+{
+    LPPALOBJ p = obj_get(h, PAL_MAGIC);
+    WORD i;
+    WORD __far *t;
+    if (!p || !p->xXlat)
+        return;
+    t = xptr(p->xXlat);
+    for (i = 0; i < p->nEntries; i++)
+        t[i] = 0xFFFF;
+}
+
+/**
+ * @brief GetSystemPaletteEntries. On a device without a palette (GD18,
+ *        "pal") the sixteen colours of the VGA.
+ * @param start the first entry
+ * @param n     how many
+ * @param pe    receives them, or NULL to ask how many there are
+ * @return the entries copied, or their count
+ */
 WORD pal_sysentries(WORD start, WORD n, PALETTEENTRY __far *pe)
 {
     WORD i;
-    if (!pal_dev)
-        return 0;
+    if (!pal_dev) {
+        if (!pe)
+            return 16;
+        for (i = 0; i < n && start + i < 16; i++)
+            *(DWORD __far *)&pe[i] = vga16[start + i];
+        return i;
+    }
     if (!pe)
         return nsys;
     for (i = 0; i < n && start + i < nsys; i++)
@@ -339,7 +369,7 @@ int pal_iscurrent(LPDC dc)
 
 WORD pal_getuse(void)
 {
-    return pal_dev ? sysuse : 1;
+    return pal_dev ? sysuse : 0;                /* (GD18: 0 on the VGA) */
 }
 
 /* SetSystemPaletteUse: SYSPAL_NOSTATIC (2) leaves black and white only

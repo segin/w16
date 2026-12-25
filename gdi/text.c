@@ -163,23 +163,46 @@ static void text_hline(LPDC dc, LPVOID pen, int x0, int x1, int y, const RECT *c
    when there is no room); the strike-out's is a third of the way from the
    baseline up to the internal leading, (2 ascent + internal leading) / 3,
    less half the thickness. With italic each line starts (height - its
-   top row) / 2 to the right. */
+   top row) / 2 to the right. A TrueType font's lines are where its own
+   tables put them (GD19, "shape"; tt_info): line_rows. */
+static void line_rows(LPDC dc, int strike, int *top, int *t)
+{
+    LPFONT f = dc_font(dc);
+    LPFONTINFO fi = f->fi;
+    int h = fi->dfPixHeight;
+    if (f->tt && f->uthick) {
+        *t = strike ? f->sthick : f->uthick;
+        if (*t < 1)
+            *t = 1;
+        *top = fi->dfAscent - (strike ? f->spos : f->upos);
+        return;
+    }
+    *t = h / 12;
+    if (*t < 1)
+        *t = 1;
+    if (strike)
+        *top = (2 * fi->dfAscent + fi->dfInternalLeading) / 3 - *t / 2;
+    else {
+        *top = fi->dfAscent + 1;
+        if (*top + *t > h)
+            *top = h - *t;
+    }
+}
+
 static void text_lines(HDC hdc, int x, int y, int lw, int io, const TEXTXFORM *tx,
                        const RECT *cr)
 {
     LPDC dc = dc_get(hdc);
     LPFONTINFO fi = dc_font(dc)->fi;
     DRVREALIZE rz = (DRVREALIZE)dc->dev->fn[DRV_REALIZEOBJECT];
-    int h = fi->dfPixHeight, t = h / 12, pass, top, x0, r;
+    int h = fi->dfPixHeight, t, pass, top, x0, r;
     LOGPEN lp;
     WORD size;
     XP xpen;
-    if (t < 1)
-        t = 1;
     lp.lopnStyle = 0;
     lp.lopnWidth.x = 0;
     lp.lopnWidth.y = 0;
-    lp.lopnColor = dc->dm.LTextColor;
+    lp.lopnColor = dev_rgb(dc, dc->dm.LTextColor);
     size = LOWORD(rz(dc->lpPDevice, OBJ_PEN, &lp, 0, 0));
     if (!size || size == 0xFFFF || !(xpen = xalloc(size)))
         return;
@@ -188,13 +211,7 @@ static void text_lines(HDC hdc, int x, int y, int lw, int io, const TEXTXFORM *t
     for (pass = 0; pass < 2; pass++) {
         if (!(tx->txfAccelerator & (pass ? 0x1000 : 0x0800)))
             continue;
-        if (pass)
-            top = (2 * fi->dfAscent + fi->dfInternalLeading) / 3 - t / 2;
-        else {
-            top = fi->dfAscent + 1;
-            if (top + t > h)
-                top = h - t;
-        }
+        line_rows(dc, pass, &top, &t);
         x0 = x + (io ? (h - top) / 2 : 0);
         for (r = 0; r < t; r++)
             text_hline(dc, xptr(xpen), x0, x0 + lw, y + top + r, cr);
@@ -202,10 +219,136 @@ static void text_lines(HDC hdc, int x, int y, int lw, int io, const TEXTXFORM *t
     xfree(xpen);
 }
 
+/** @brief The sine of an angle in tenths of a degree, as a 16.16 number. */
+static long sine(int a)
+{
+    static const DWORD deg[92] = {
+        0, 1144, 2287, 3430, 4572, 5712, 6850, 7987, 9121, 10252,
+        11380, 12505, 13626, 14742, 15855, 16962, 18064, 19161, 20252, 21336,
+        22415, 23486, 24550, 25607, 26656, 27697, 28729, 29753, 30767, 31772,
+        32768, 33754, 34729, 35693, 36647, 37590, 38521, 39441, 40348, 41243,
+        42126, 42995, 43852, 44695, 45525, 46341, 47143, 47930, 48703, 49461,
+        50203, 50931, 51643, 52339, 53020, 53684, 54332, 54963, 55578, 56175,
+        56756, 57319, 57865, 58393, 58903, 59396, 59870, 60326, 60764, 61183,
+        61584, 61966, 62328, 62672, 62997, 63303, 63589, 63856, 64104, 64332,
+        64540, 64729, 64898, 65048, 65177, 65287, 65376, 65446, 65496, 65526,
+        65536, 65526
+    };
+    long v;
+    int neg = 0;
+    a %= 3600;
+    if (a < 0)
+        a += 3600;
+    if (a >= 1800) {
+        a -= 1800;
+        neg = 1;
+    }
+    if (a > 900)
+        a = 1800 - a;
+    v = (long)deg[a / 10] + ((long)deg[a / 10 + 1] - (long)deg[a / 10]) * (a % 10) / 10;
+    return neg ? -v : v;
+}
+
+/** @brief A length along or across a turned line, in whole dots. */
+static int turned(int v, long s)
+{
+    long p = (long)v * (s >> 2) + 0x2000;   /* (14 bits: the product stays a long) */
+    return (int)(p >> 14);
+}
+
+/**
+ * @brief ExtTextOut with a TrueType font whose lfEscapement is not 0 (GD19,
+ *        "turn"): the text along a line at that angle about the point it is
+ *        aligned on, its cell's background when the DC's is OPAQUE;
+ *        ETO_OPAQUE's rectangle is filled as it lies, ETO_CLIPPED does not
+ *        cut the text. Raster fonts are not turned. Underline and strike-out
+ *        along the line (UNVERIFIED: their place).
+ * @param hdc the DC, its font realized
+ * @param x   the reference point on the surface
+ * @param y
+ * @param s   the text, n characters
+ * @param n   at least 1
+ * @param dx  device widths, or NULL
+ */
+static void text_turned(HDC hdc, int x, int y, LPCSTR s, int n, short __far *dx, const TEXTXFORM *tx)
+{
+    LPDC dc = dc_get(hdc);
+    LPFONTINFO fi = dc_font(dc)->fi;
+    int esc = ((LPFONTOBJ)obj_sel(dc->hFont, FONT_MAGIC))->lf.lfEscapement;
+    long sn = sine(esc), cs = sine(esc + 900);
+    int w, ox = 0, oy = fi->dfAscent, i, asc = fi->dfAscent, desc = fi->dfPixHeight - fi->dfAscent;
+    XP xpos = xalloc((n + 1) * sizeof(int));
+    int __far *pos;
+    SPANS sp;
+    POINT q[4];
+    if (!xpos)
+        return;
+    pos = xptr(xpos);
+    pos[0] = 0;
+    for (i = 1; i <= n; i++) {
+        DWORD e = drv_extent_w(dc, s, i, dx);
+        pos = xptr(xpos);
+        pos[i] = LOWORD(e);
+        if (dx && i < n)                /* (the driver's last width is the character's own) */
+            pos[i] = pos[i - 1] + dx[i - 1];
+    }
+    w = pos[n];
+    if ((dc->textAlign & TA_CENTER) == TA_CENTER)
+        ox = -(w / 2);
+    else if ((dc->textAlign & TA_CENTER) == TA_RIGHT)
+        ox = -w;
+    if ((dc->textAlign & TA_BASELINE) == TA_BASELINE)
+        oy = 0;
+    else if (dc->textAlign & TA_BOTTOM)
+        oy = -desc;
+    x += turned(ox, cs) + turned(oy, sn);
+    y += turned(oy, cs) - turned(ox, sn);
+    /* a box from a to b above the baseline, from 0 to w along it */
+#define BOX(a, b)                                                                       \
+    (q[0].x = x - turned(a, sn), q[0].y = y - turned(a, cs),                            \
+     q[1].x = q[0].x + turned(w, cs), q[1].y = q[0].y - turned(w, sn),                  \
+     q[3].x = x - turned(b, sn), q[3].y = y - turned(b, cs),                            \
+     q[2].x = q[3].x + turned(w, cs), q[2].y = q[3].y - turned(w, sn))
+    if (dc->dm.bkMode == 2) {
+        spans_begin(&sp, dc, 0);
+        BOX(asc, -desc);
+        if (spans_color(&sp, dc->dm.LbkColor))
+            fill_polygon(&sp, q, 4, 1);
+        spans_end(&sp);
+        dc = dc_get(hdc);
+    }
+    spans_begin(&sp, dc, 0);
+    if (spans_color(&sp, dc->dm.LTextColor)) {
+        int t, top;
+        tt_turned(&sp, dc->xFont, x, y, s, n, (int __far *)xptr(xpos), cs, sn);
+        for (i = 0; i < 2; i++) {
+            if (!(tx->txfAccelerator & (i ? 0x1000 : 0x0800)))
+                continue;
+            line_rows(dc, i, &top, &t);
+            BOX(asc - top, asc - top - t);
+            fill_polygon(&sp, q, 4, 1);
+        }
+    }
+    spans_end(&sp);
+    dc = dc_get(hdc);
+    if ((dc->textAlign & TA_UPDATECP) && (dc->textAlign & TA_CENTER) <= TA_RIGHT) {
+        int cx = turned(w, cs), cy = -turned(w, sn);
+        if (dc->mapMode != 1) {
+            cx = mul_div(cx, dc->wndExt.x, dc->vpExt.x);
+            cy = mul_div(cy, dc->wndExt.y, dc->vpExt.y);
+        }
+        if ((dc->textAlign & TA_CENTER) == TA_RIGHT)
+            cx = -cx, cy = -cy;
+        dc->cur.x += cx;
+        dc->cur.y += cy;
+    }
+    xfree(xpos);
+}
+
 BOOL GDIAPI ExtTextOut(HDC hdc, int x, int y, WORD opt, const RECT __far *rc,
                        LPCSTR s, int n, const short __far *dx)    /* GDI.351 */
 {
-    LPDC dc = dc_out(hdc);
+    LPDC dc = dc_draw(hdc);
     LPFONTINFO fi;
     DRVEXTTEXTOUT fn;
     int p[4];
@@ -215,9 +358,8 @@ BOOL GDIAPI ExtTextOut(HDC hdc, int x, int y, WORD opt, const RECT __far *rc,
     short __far *ddx = 0;
     XP xdx = 0;
     TEXTXFORM tx;
-    int tw, lw, io;
-    if (mf_dc(hdc))
-        return mf_exttext(hdc, x, y, opt, rc, s, n, dx);
+    int tw, lw, io, turn, rx, ry, rn;
+    MF_DRAW(mf_exttext(mf, x, y, opt, rc, s, n, dx))
     if (!dc)
         return FALSE;
     if (!font_realize(dc))
@@ -226,7 +368,9 @@ BOOL GDIAPI ExtTextOut(HDC hdc, int x, int y, WORD opt, const RECT __far *rc,
     if (n > 0 && s) {
         /* TrueType: the glyphs not drawn yet; else a scaled copy's bits,
            the first time (FALSE: no memory for them) */
-        if (!(dc_font(dc)->tt ? tt_glyphs(dc->xFont, s, n) : font_bits(dc_font(dc))))
+        if (dc_font(dc)->tt && dc_font(dc)->sy == 2)
+            ;                           /* (turned: each glyph as it is drawn) */
+        else if (!(dc_font(dc)->tt ? tt_glyphs(dc->xFont, s, n) : font_bits(dc_font(dc))))
             return FALSE;
         dc = dc_get(hdc);
     }
@@ -256,40 +400,42 @@ BOOL GDIAPI ExtTextOut(HDC hdc, int x, int y, WORD opt, const RECT __far *rc,
     }
     p[0] = x;
     p[1] = y;
-    dc_lp_to_dp(dc, p, 1);
+    dc_lp_to_sp(dc, p, 1);
     x = p[0];
     y = p[1];
+    turn = n > 0 && dc_font(dc)->tt && dc_font(dc)->sy == 2;
+    rx = x;
+    ry = y;
+    rn = n;
+    if (turn)                           /* (below, only ETO_OPAQUE's rectangle) */
+        n = 0;
     /* the width: the driver's extent (GD1's log of GD10 on 3.1: with
        the caller's widths, if any), which the underline and strike-out
        take, and the simulated italic's overhang beyond it */
     lw = n > 0 ? LOWORD(drv_extent_w(dc, s, n, xdx ? (short __far *)xptr(xdx) : ddx)) : 0;
     tw = n > 0 ? lw + io : 0;
-    if (dc->textAlign & TA_CENTER) {
-        if ((dc->textAlign & TA_CENTER) == TA_CENTER)
-            x -= tw / 2;
-        else
-            x -= tw;
-    }
+    if ((dc->textAlign & TA_CENTER) == TA_CENTER)
+        x -= tw / 2;
+    else if ((dc->textAlign & TA_CENTER) == TA_RIGHT)
+        x -= tw;                        /* (4 alone is TA_LEFT: GD19, "text") */
     if ((dc->textAlign & TA_BASELINE) == TA_BASELINE)
         y -= fi->dfAscent;
     else if (dc->textAlign & TA_BOTTOM)
         y -= fi->dfPixHeight;
-    x += dc->dcOrg.x;
-    y += dc->dcOrg.y;
     if (rc && (opt & (ETO_OPAQUE | ETO_CLIPPED))) {
         p[0] = rc->left;
         p[1] = rc->top;
         p[2] = rc->right;
         p[3] = rc->bottom;
-        dc_lp_to_dp(dc, p, 2);
-        orc.left = min(p[0], p[2]) + dc->dcOrg.x;
-        orc.right = max(p[0], p[2]) + dc->dcOrg.x;
-        orc.top = min(p[1], p[3]) + dc->dcOrg.y;
-        orc.bottom = max(p[1], p[3]) + dc->dcOrg.y;
+        dc_lp_to_sp(dc, p, 2);
+        orc.left = min(p[0], p[2]);
+        orc.right = max(p[0], p[2]);
+        orc.top = min(p[1], p[3]);
+        orc.bottom = max(p[1], p[3]);
     } else
         opt &= ~(ETO_OPAQUE | ETO_CLIPPED);
     rao = dc_rao(dc);
-    nrects = rao->n;
+    nrects = turn && !(opt & ETO_OPAQUE) ? 0 : rao->n;
     for (k = 0; k < nrects; k++) {
         rao = rgn_ptr(dc->hRao);
         clip = nrects == 1 ? rao->box : rao->r[k];
@@ -319,6 +465,8 @@ BOOL GDIAPI ExtTextOut(HDC hdc, int x, int y, WORD opt, const RECT __far *rc,
             }
         }
     }
+    if (turn)
+        text_turned(hdc, rx, ry, s, rn, xdx ? (short __far *)xptr(xdx) : ddx, &tx);
     if (n && (tx.txfAccelerator & 0x1800))
         text_lines(hdc, x, y, lw, io, &tx, (opt & ETO_CLIPPED) ? &orc : (RECT *)0);
     dc = dc_get(hdc);
@@ -358,8 +506,7 @@ BOOL GDIAPI ExtTextOut(HDC hdc, int x, int y, WORD opt, const RECT __far *rc,
 
 BOOL GDIAPI TextOut(HDC hdc, int x, int y, LPCSTR s, int n)        /* GDI.33 */
 {
-    if (mf_dc(hdc))
-        return mf_text(hdc, x, y, s, n);
+    MF_DRAW(mf_text(mf, x, y, s, n))
     if (!hdc)
         return FALSE;                   /* observed (US50) */
     if (n <= 0)
@@ -371,14 +518,12 @@ BOOL GDIAPI GetTextMetrics(HDC hdc, TEXTMETRIC __far *tm)          /* GDI.93 */
 {
     LPDC dc = dc_get(hdc);
     LPFONTINFO fi;
-    LPFONTOBJ fo;
     TEXTXFORM tx;
     if (!dc || !tm || !font_realize(dc))
         return FALSE;
     dc = dc_get(hdc);
     fi = dc_font(dc)->fi;
     font_xform(dc, dc_font(dc), &tx);
-    fo = obj_get(dc->hFont, FONT_MAGIC);
     tm->tmHeight = fi->dfPixHeight;
     tm->tmAscent = fi->dfAscent;
     tm->tmDescent = fi->dfPixHeight - fi->dfAscent;
@@ -437,10 +582,12 @@ int GDIAPI GetTextFace(HDC hdc, int n, LPSTR buf)                  /* GDI.92 */
     LPDC dc = dc_get(hdc);
     LPCSTR face;
     int i;
-    if (!dc || !buf || !font_realize(dc) || n <= 0)
+    if (!dc || !font_realize(dc) || n <= 0)
         return 0;
     dc = dc_get(hdc);
     face = font_text_face(dc);
+    if (!buf)                           /* its length (GD19: "System" is 6) */
+        return lstrlen(face);
     for (i = 0; i < n - 1 && face[i]; i++)
         buf[i] = face[i];
     buf[i] = 0;
@@ -480,11 +627,33 @@ DWORD GDIAPI SetMapperFlags(HDC hdc, DWORD f)                      /* GDI.349 */
 {
     LPDC dc = dc_get(hdc);
     DWORD old;
-    if (mf_dc(hdc))
-        return mf_rec2(hdc, MR_SETMAPPERFLAGS, LOWORD(f), HIWORD(f));
+    MF_DRAW(mf_rec2(mf, MR_SETMAPPERFLAGS, LOWORD(f), HIWORD(f)))
     if (!dc)
         return 0;
     old = dc->mapperFlags;
     dc->mapperFlags = f;                /* GD5: 3.1 keeps the whole DWORD */
     return old;
+}
+
+/**
+ * @brief GetAspectRatioFilter: the device's dots an inch while the mapper
+ *        is told to look at fonts made for that aspect only (SetMapperFlags
+ *        1), else 0 (GD19, "text").
+ */
+DWORD GDIAPI GetAspectRatioFilter(HDC hdc)                          /* GDI.353 */
+{
+    LPDC dc = dc_get(hdc);
+    if (!dc || !(dc->mapperFlags & 1))
+        return 0;
+    return MAKELONG(dc->dev->info.dpLogPixelsX, dc->dev->info.dpLogPixelsY);
+}
+
+BOOL GDIAPI GetAspectRatioFilterEx(HDC hdc, POINT __far *sz)        /* GDI.486 */
+{
+    DWORD v = GetAspectRatioFilter(hdc);
+    if (!dc_get(hdc) || !sz)
+        return FALSE;
+    sz->x = (int)LOWORD(v);
+    sz->y = (int)HIWORD(v);
+    return TRUE;
 }

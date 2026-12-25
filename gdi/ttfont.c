@@ -44,6 +44,7 @@ long WINAPI _llseek(int, long, int);
 int WINAPI _lcreat(LPCSTR, int);
 WORD WINAPI _lwrite(int, const void __far *, WORD);
 int WINAPI lstrlen(LPCSTR);
+BOOL GDIAPI GetTextMetrics(HDC, TEXTMETRIC __far *);
 
 /* what a .TTF's tables say once, kept with its base entry */
 typedef struct {
@@ -375,6 +376,16 @@ static int rnd(long v, WORD ppem, WORD upem)
     return (int)ttfx_MulDivRound(v, ppem, upem);
 }
 
+/** @brief A value in font units at a size, as GetOutlineTextMetrics rounds it:
+ *         a half added and the rest cut, towards 0 (GD19: -5.1 is -4). */
+static int otm_round(long v, WORD ppem, WORD upem)
+{
+    long p = v * ppem;
+    if (v > 0x7FFFFFFFL / ppem || v < -(0x7FFFFFFFL / ppem))
+        return rnd(v, ppem, upem);
+    return (int)((p + upem / 2) / (long)upem);
+}
+
 /* tmAscent and tmDescent at a size */
 static void tt_vert(LPTTFILE t, WORD ppem, int *a, int *d)
 {
@@ -547,6 +558,10 @@ LPFONTINFO tt_info(XP xs)
         t = xptr(b->ttf);
     }
     tt_vert(t, ppem, &a, &d);
+    if (s->sy == 2) {                   /* turned: usWin's, not VDMX's (GD19, "turn") */
+        a = rnd(t->winA, ppem, t->upem);
+        d = rnd(t->winD, ppem, t->upem);
+    }
     first = s->first;
     last = s->last;
     dfbreak = s->brk;
@@ -589,6 +604,14 @@ LPFONTINFO tt_info(XP xs)
     *(DWORD __far *)(q + 0x76) = (s->pitch & 1) ? 2 : 1;       /* dfFlags */
     mem_copy(q + (WORD)fi->dfFace, s->face, flen + 1);
     size = off = bits;
+    if (ttf.post && ttf.os2) {
+        s->upos = rnd(ttfx_I16(&ttf, ttf.post + 8), ppem, t->upem);
+        s->uthick = rnd(ttfx_I16(&ttf, ttf.post + 10), ppem, t->upem);
+        s->sthick = rnd(ttfx_I16(&ttf, ttf.os2 + 26), ppem, t->upem);
+        s->spos = rnd(ttfx_I16(&ttf, ttf.os2 + 28), ppem, t->upem);
+        if (s->uthick < 1)
+            s->uthick = 1;
+    }
     hrec = xp == ppem ? tt_hdmx(t, ppem) : 0;   /* (found once: the same for every glyph) */
     for (i = 0; i < n; i++) {
         WORD c = i < n - 1 ? first + i : first + dfbreak;      /* (the last: the break) */
@@ -799,6 +822,228 @@ BOOL tt_glyphs(XP xs, LPCSTR str, int n)
     return TRUE;
 }
 
+/* ---- outlines: turned text, GetGlyphOutline ---- */
+
+/**
+ * @brief A glyph's outline as TrueType points, grid-fitted by its
+ *        instructions when the size has them, else as it is in the font.
+ * @param g     the glyph
+ * @param sx    the scale across
+ * @param sy    the scale down
+ * @param slant nonzero for a simulated italic
+ * @param o     receives it (ttfx_FreeOutline; tt_used starts over with the
+ *              next glyph)
+ * @return FALSE when there is no memory
+ */
+static BOOL tt_outline(WORD g, ttfx_scale sx, ttfx_scale sy, int slant, ttfx_outline *o)
+{
+    ttfx_vertex __far *v;
+    int nv, i, n = 0, nc = 0;
+    tt_used = 0;
+    if (ttf.bc && !slant && ttfx_LoadOutline(&ttf, g, sx, sy, o))
+        return TRUE;
+    mem_set(o, 0, sizeof *o);
+    o->dropout = TTFX_DROP_SIMPLE;
+    nv = ttfx_GetGlyphShape(&ttf, g, &v);
+    if (!nv)
+        return TRUE;                    /* (blank) */
+    if ((DWORD)nv * (2 * sizeof(ttfx_point) + 2 + 2) > 60000L)
+        return FALSE;
+    o->mem = ttfx_alloc(0, (DWORD)nv * (2 * sizeof(ttfx_point) + 2 + 2));
+    if (!o->mem)
+        return FALSE;
+    o->p = o->mem;
+    o->on = (ttfx_u8 __far *)(o->p + 2 * nv);
+    o->ends = (ttfx_u16 __far *)(o->on + 2 * nv);
+    for (i = 0; i < nv; i++) {
+        long x = v[i].x, cx = v[i].cx;
+        if (slant) {                    /* (as tt_draw's) */
+            x += v[i].y / 4;
+            cx += v[i].cy / 4;
+        }
+        if (v[i].type == TTFX_vmove) {
+            if (n)
+                o->ends[nc++] = n - 1;
+        } else if (v[i].type == TTFX_vcurve) {
+            o->p[n].x = ttfx_Scale26(cx, sx);
+            o->p[n].y = -ttfx_Scale26(v[i].cy, sy);
+            o->on[n++] = 0;
+        }
+        o->p[n].x = ttfx_Scale26(x, sx);
+        o->p[n].y = -ttfx_Scale26(v[i].y, sy);
+        o->on[n++] = 1;
+        /* (a contour's last point is its first again) */
+        if (i + 1 == nv || v[i + 1].type == TTFX_vmove) {
+            WORD first = nc ? o->ends[nc - 1] + 1 : 0;
+            if ((WORD)n - 1 > first && o->p[n - 1].x == o->p[first].x && o->p[n - 1].y == o->p[first].y)
+                n--;
+        }
+    }
+    if (n)
+        o->ends[nc++] = n - 1;
+    o->n = n;
+    o->nc = nc;
+    return TRUE;
+}
+
+/**
+ * @brief An outline's black box as 3.1 gives it (GD19, "ggo", "shape"): the
+ *        dots whose middles it can hold, its ends rounded to nearest; all 0
+ *        for a blank glyph.
+ */
+static void tt_box(const ttfx_outline *o, int *x0, int *y0, int *x1, int *y1)
+{
+    unsigned i;
+    long lx = 0, ly = 0, hx = 0, hy = 0;
+    for (i = 0; i < o->n; i++) {
+        long x = o->p[i].x, y = o->p[i].y;
+        if (!i || x < lx) lx = x;
+        if (!i || x > hx) hx = x;
+        if (!i || y < ly) ly = y;
+        if (!i || y > hy) hy = y;
+    }
+    *x0 = (int)((lx + 32) >> 6);
+    *y0 = (int)((ly + 32) >> 6);
+    *x1 = (int)((hx + 32) >> 6);
+    *y1 = (int)((hy + 32) >> 6);
+    if (o->n && *x1 == *x0)
+        ++*x1;
+    if (o->n && *y1 == *y0)
+        ++*y1;
+}
+
+/**
+ * @brief An outline's points through a matrix of 16.16 numbers: x' = x m11
+ *        + y m21, y' = x m12 + y m22, y counted upwards (MAT2's, SDK).
+ */
+static void tt_transform(ttfx_outline *o, long m11, long m12, long m21, long m22)
+{
+    unsigned i;
+    for (i = 0; i < o->n; i++) {
+        long x = o->p[i].x, y = -o->p[i].y;
+        o->p[i].x = ttfx__MulDiv(x, m11, 0x10000L, 1) + ttfx__MulDiv(y, m21, 0x10000L, 1);
+        o->p[i].y = -(ttfx__MulDiv(x, m12, 0x10000L, 1) + ttfx__MulDiv(y, m22, 0x10000L, 1));
+    }
+}
+
+/**
+ * @brief The font of a DC opened for its outlines: the file, the arena, the
+ *        size's instructions.
+ * @param s   the size's entry
+ * @param sx  receives the scale across
+ * @param sy  receives the scale down
+ * @param bch receives what tt_shut wants
+ * @return FALSE when that fails
+ */
+static BOOL tt_ready(LPFONT s, WORD ppem, WORD xppem, ttfx_scale *sx, ttfx_scale *sy, HGLOBAL *bch)
+{
+    LPFONT b = xptr(s->base);
+    XP xt = b->ttf;
+    *bch = 0;
+    if (!tt_open(xptr(xt)))
+        return FALSE;
+    if (!arena_get()) {
+        tt_close();
+        return FALSE;
+    }
+    tt_load(xptr(xt));
+    *sy = ttfx_ScaleForMappingEmToPixels(&ttf, ppem);
+    *sx = xppem && xppem != ppem ? ttfx_ScaleForMappingEmToPixels(&ttf, xppem) : *sy;
+    if (s->sx != 2)
+        *bch = tt_bc_get(xt, ppem, xppem == ppem ? 0 : xppem, *sy, *sx);
+    return TRUE;
+}
+
+/** @brief The counterpart of tt_ready. */
+static void tt_shut(HGLOBAL bch)
+{
+    tt_bc_put(bch);
+    arena_put();
+    tt_close();
+}
+
+/**
+ * @brief Draws characters along a line that is turned: each glyph's grid-
+ *        fitted outline turned about its origin, which is a whole dot (GD19,
+ *        "turn").
+ * @param s   the spans, in the text's colour
+ * @param xs  the DC's realized font
+ * @param x   the line's start on the baseline
+ * @param y
+ * @param str the characters
+ * @param n   how many
+ * @param pos where each starts along the line
+ * @param cs  the cosine of the angle, 16.16
+ * @param sn  its sine (counter-clockwise)
+ */
+void tt_turned(SPANS *s, XP xs, int x, int y, LPCSTR str, int n, const int __far *pos, long cs,
+               long sn)
+{
+    LPFONT f = xptr(xs);
+    LPTTFILE t;
+    ttfx_scale sx, sy;
+    HGLOBAL bch;
+    int i, aslant;
+    void __far *held = 0;
+    if (!tt_ready(f, f->ppem, f->xppem, &sx, &sy, &bch))
+        return;
+    /* across and down the outline is grid-fitted first; aslant it is as it
+       is in the font (GD19) */
+    aslant = cs && sn;
+    if (aslant) {
+        held = ttf.bc;
+        ttf.bc = 0;
+    }
+    for (i = 0; i < n; i++) {
+        LPFONTINFO fi;
+        BYTE c = (BYTE)str[i];
+        ttfx_outline o;
+        ttfx_bitmap bm;
+        int x0, y0, x1, y1, ox, oy, row, k, xl[128], nx, in;
+        f = xptr(xs);
+        t = xptr(((LPFONT)xptr(f->base))->ttf);
+        fi = f->fi;
+        if (c < fi->dfFirstChar || c > fi->dfLastChar)
+            c = fi->dfDefaultChar + fi->dfFirstChar;
+        if (!tt_outline(tt_glyph(t, c), sx, sy, f->sx == 2, &o) || !o.n)
+            continue;
+        if (aslant)
+            o.dropout = TTFX_DROP_NONE;
+        tt_transform(&o, cs, sn, -sn, cs);
+        ttfx_OutlineBox(&o, &x0, &y0, &x1, &y1);
+        if (x1 <= x0 || y1 <= y0)
+            continue;
+        bm.w = x1 - x0;
+        bm.h = y1 - y0;
+        bm.stride = (bm.w + 7) >> 3;
+        if ((DWORD)bm.stride * bm.h > 30000L || !(bm.pixels = ttfx_alloc(0, (DWORD)bm.stride * bm.h)))
+            continue;                   /* (as tt_draw: a glyph over 30000 bytes is blank) */
+        mem_set(bm.pixels, 0, bm.stride * bm.h);
+        ttfx_RenderOutline(&ttf, &bm, &o, x0, y0);
+        ox = x + (int)ttfx__MulDiv(pos[i], cs, 0x10000L, 1) + x0;
+        oy = y - (int)ttfx__MulDiv(pos[i], sn, 0x10000L, 1) + y0;
+        for (row = 0; row < bm.h; row++) {
+            const BYTE __far *p = bm.pixels + row * bm.stride;
+            for (k = 0, nx = 0, in = 0; k <= bm.w; k++) {
+                int on = k < bm.w && (p[k >> 3] & (0x80 >> (k & 7)));
+                if (!on == !in)
+                    continue;
+                in = on;
+                xl[nx++] = ox + k;
+                if (nx == 128) {
+                    spans_row(s, oy + row, xl, nx);
+                    nx = 0;
+                }
+            }
+            if (nx)
+                spans_row(s, oy + row, xl, nx);
+        }
+    }
+    if (aslant)
+        ttf.bc = held;
+    tt_shut(bch);
+}
+
 LPFONT tt_dc_font(LPDC dc)
 {
     LPFONT f = dc_font(dc);
@@ -929,8 +1174,7 @@ BOOL GDIAPI GetCharABCWidths(HDC hdc, WORD first, WORD last, void __far *p) /* G
         ttfx_outline o;
         tt_used = 0;
         if (ttf.bc && ttfx_LoadOutline(&ttf, g, sx, sy, &o)) {
-            o.dropout = TTFX_DROP_NONE;         /* (the outline's own box) */
-            ttfx_OutlineBox(&o, &x0, &y0, &x1, &y1);
+            tt_box(&o, &x0, &y0, &x1, &y1);
             ttfx_FreeOutline(&ttf, &o);
         } else
             ttfx_GetGlyphBitmapBox(&ttf, g, sx, sy, 0, 0, &x0, &y0, &x1, &y1);
@@ -1002,13 +1246,352 @@ int GDIAPI GetKerningPairs(HDC hdc, int n, void __far *p)          /* GDI.332 */
     return out;
 }
 
+/* the SDK's types for GetGlyphOutline */
+typedef struct { WORD fract; short value; } FIXED;
+typedef struct { FIXED eM11, eM12, eM21, eM22; } MAT2;
+typedef struct {
+    WORD gmBlackBoxX, gmBlackBoxY;
+    POINT gmptGlyphOrigin;
+    short gmCellIncX, gmCellIncY;
+} GLYPHMETRICS;
+
+/* a native outline being written: its bytes, and where (0: only counted) */
+typedef struct {
+    BYTE __far *buf;
+    DWORD at;
+} NATIVE;
+
+static void nat_word(NATIVE *w, WORD v)
+{
+    if (w->buf)
+        *(WORD __far *)font_huge(w->buf, w->at) = v;
+    w->at += 2;
+}
+
+/** @brief A point: x and y as 16.16 numbers, y upwards. */
+static void nat_point(NATIVE *w, long x, long y)
+{
+    x <<= 10;
+    y = -y << 10;
+    nat_word(w, LOWORD(x));
+    nat_word(w, HIWORD(x));
+    nat_word(w, LOWORD(y));
+    nat_word(w, HIWORD(y));
+}
+
+/**
+ * @brief An outline as GGO_NATIVE gives it (SDK: TTPOLYGONHEADER and
+ *        TTPOLYCURVE records).
+ *
+ * Each contour from its first point on the curve; runs of points on it are
+ * TT_PRIM_LINE records, runs from one off it to the next on it
+ * TT_PRIM_QSPLINE ones. The line back to the start is not written, a curve
+ * back to it ends with the start (GD19, "ggo").
+ *
+ * @param o   the outline
+ * @param buf where to, or NULL
+ * @return the bytes
+ */
+static DWORD tt_native(const ttfx_outline *o, BYTE __far *buf)
+{
+    NATIVE w;
+    unsigned c, first = 0;
+    w.buf = buf;
+    w.at = 0;
+    for (c = 0; c < o->nc; c++) {
+        unsigned n = o->ends[c] - first + 1, s, k, m;
+        DWORD head = w.at, rec;
+#define PT(i) (first + (s + (i)) % n)
+        for (s = 0; s < n && !(o->on[first + s] & 1); s++)
+            ;
+        if (n < 2 || s == n) {          /* (UNVERIFIED: a contour with no point on it) */
+            first += n;
+            continue;
+        }
+        nat_word(&w, 0);
+        nat_word(&w, 0);
+        nat_word(&w, 24);               /* TT_POLYGON_TYPE */
+        nat_word(&w, 0);
+        nat_point(&w, o->p[PT(0)].x, o->p[PT(0)].y);
+        for (k = 1; k < n; ) {
+            int line = o->on[PT(k)] & 1;
+            rec = w.at;
+            nat_word(&w, line ? 1 : 2);
+            nat_word(&w, 0);
+            m = 0;
+            if (line)
+                for (; k < n && (o->on[PT(k)] & 1); k++, m++) {
+                    /* (a point before a curve ends the lines) */
+                    nat_point(&w, o->p[PT(k)].x, o->p[PT(k)].y);
+                }
+            else
+                for (; k <= n; k++, m++) {
+                    int on = o->on[PT(k)] & 1;
+                    nat_point(&w, o->p[PT(k)].x, o->p[PT(k)].y);
+                    if (on) {
+                        k++;
+                        m++;
+                        break;
+                    }
+                }
+            if (buf)
+                *(WORD __far *)font_huge(buf, rec + 2) = m;
+        }
+        if (buf)
+            *(DWORD __far *)font_huge(buf, head) = w.at - head;
+        first += n;
+#undef PT
+    }
+    return w.at;
+}
+
+/**
+ * @brief GetGlyphOutline (SDK): a TrueType character's black box and cell
+ *        advance, its bitmap or its outline, through a matrix, all in the
+ *        device's dots (GD19, "ggo", "ggom").
+ *
+ * A matrix that only stretches is the size's instructions run at the
+ * stretched size; one that mirrors or turns by a right angle turns the
+ * grid-fitted outline, any other the outline as it is in the font.
+ *
+ * @param hdc the DC, with a TrueType font
+ * @param c   the character
+ * @param fmt GGO_METRICS (0), GGO_BITMAP (1; rows of whole DWORDs, top
+ *            first), GGO_NATIVE (2)
+ * @param gm  receives the metrics
+ * @param n   the buffer's length; 0 or no buffer: only the length wanted
+ * @param buf the buffer
+ * @param mat the matrix
+ * @return the bytes of the format, 0 for GGO_METRICS and any other format;
+ *         -1 for a DC without a TrueType font; for a buffer too short the
+ *         length wanted for a bitmap, 0000FFFFh for an outline, as 3.1
+ */
+DWORD GDIAPI GetGlyphOutline(HDC hdc, WORD c, WORD fmt, GLYPHMETRICS __far *gm, DWORD n,
+                             void __far *buf, const MAT2 __far *mat)  /* GDI.309 */
+{
+    LPTTFILE t;
+    LPFONT s = tt_hdc(hdc, &t);
+    LPFONTINFO fi;
+    ttfx_scale sx, sy;
+    HGLOBAL bch;
+    ttfx_outline o;
+    long m11 = 0x10000L, m12 = 0, m21 = 0, m22 = 0x10000L;
+    WORD ppem, xppem, g;
+    int x0, y0, x1, y1, w;
+    DWORD size = 0;
+    if (!s)
+        return 0xFFFFFFFFUL;
+    if (mat) {
+        m11 = *(const long __far *)&mat->eM11;
+        m12 = *(const long __far *)&mat->eM12;
+        m21 = *(const long __far *)&mat->eM21;
+        m22 = *(const long __far *)&mat->eM22;
+    }
+    ppem = s->ppem;
+    xppem = s->xppem ? s->xppem : ppem;
+    if (!m12 && !m21 && m11 > 0 && m22 > 0 && (m11 != 0x10000L || m22 != 0x10000L)) {
+        long px = ttfx__MulDiv(xppem, m11, 0x10000L, 1), py = ttfx__MulDiv(ppem, m22, 0x10000L, 1);
+        if (px > 0 && px < 0x4000 && py > 0 && py < 0x4000) {
+            xppem = (WORD)px;
+            ppem = (WORD)py;
+            m11 = m22 = 0x10000L;
+        }
+    }
+    if (!tt_ready(s, ppem, xppem, &sx, &sy, &bch))
+        return 0xFFFFFFFFUL;
+    s = tt_dc_font(dc_get(hdc));
+    t = xptr(((LPFONT)xptr(s->base))->ttf);
+    fi = s->fi;
+    c &= 0xFF;
+    if (c < fi->dfFirstChar || c > fi->dfLastChar)
+        c = fi->dfDefaultChar + fi->dfFirstChar;
+    g = tt_glyph(t, (BYTE)c);
+    w = tt_width(t, g, xppem, xppem == ppem ? tt_hdmx(t, ppem) : 0, sx, sy);
+    if (!((!m12 && !m21) || (!m11 && !m22))) {
+        tt_bc_put(bch);
+        bch = 0;
+    }
+    if (!tt_outline(g, sx, sy, s->sx == 2, &o)) {
+        tt_shut(bch);
+        return 0xFFFFFFFFUL;
+    }
+    if (m12 || m21 || m11 != 0x10000L || m22 != 0x10000L)
+        tt_transform(&o, m11, m12, m21, m22);
+    {
+        tt_box(&o, &x0, &y0, &x1, &y1);
+    }
+    if (gm) {
+        gm->gmBlackBoxX = x1 - x0;
+        gm->gmBlackBoxY = y1 - y0;
+        gm->gmptGlyphOrigin.x = x0;
+        gm->gmptGlyphOrigin.y = -y0;
+        gm->gmCellIncX = (short)ttfx__MulDiv(w, m11, 0x10000L, 1);
+        gm->gmCellIncY = (short)ttfx__MulDiv(w, m12, 0x10000L, 1);
+    }
+    if (fmt == 1) {
+        WORD stride = (WORD)(((x1 - x0 + 31) >> 5) << 2), y;
+        size = (DWORD)stride * (WORD)(y1 - y0);
+        if (buf && n >= size && size) {
+            ttfx_bitmap bm;
+            bm.w = x1 - x0;
+            bm.h = y1 - y0;
+            bm.stride = stride;
+            bm.pixels = size < 60000L ? ttfx_alloc(0, size) : 0;
+            if (!bm.pixels)
+                size = 0xFFFFFFFFUL;
+            else {
+                mem_set(bm.pixels, 0, (WORD)size);
+                ttfx_RenderOutline(&ttf, &bm, &o, x0, y0);
+                for (y = 0; y < (WORD)size; y++)
+                    *font_huge(buf, y) = bm.pixels[y];
+            }
+        }
+    } else if (fmt == 2) {
+        size = tt_native(&o, 0);
+        if (buf && n) {
+            if (n < size)
+                size = 0xFFFFL;
+            else
+                tt_native(&o, buf);
+        }
+    }
+    tt_shut(bch);
+    return size;
+}
+
+/** @brief A height in font units at a size, in logical units, its sign kept. */
+static short otm_y(LPDC dc, long v, WORD ppem, WORD upem)
+{
+    int d = otm_round(v, ppem, upem);
+    if (dc->mapMode != 1) {
+        long a = dc->wndExt.y, b = dc->vpExt.y;
+        d = mul_div(d, (int)(a < 0 ? -a : a), (int)(b < 0 ? -b : b));
+    }
+    return d;
+}
+
+/** @brief The same for a width. */
+static short otm_x(LPDC dc, long v, WORD ppem, WORD upem)
+{
+    int d = otm_round(v, ppem, upem);
+    if (dc->mapMode != 1) {
+        long a = dc->wndExt.x, b = dc->vpExt.x;
+        d = mul_div(d, (int)(a < 0 ? -a : a), (int)(b < 0 ? -b : b));
+    }
+    return d;
+}
+
+/**
+ * @brief GetOutlineTextMetrics (SDK): an OUTLINETEXTMETRIC and its names, from
+ *        the font's tables at the DC's size (GD19, "otm").
+ *
+ * The widths, too, are at the size's height, whatever lfWidth asked.
+ * otmsCapEmHeight and otmsXHeight are half and a quarter of the em whatever
+ * the font (every font there); otmusMinimumPPEM is 0.
+ *
+ * @param hdc the DC, with a TrueType font
+ * @param n   the buffer's length: no more is written
+ * @param buf the buffer, or NULL to ask the length
+ * @return the length, or 1 with a buffer; 0 without a TrueType font
+ */
+WORD GDIAPI GetOutlineTextMetrics(HDC hdc, WORD n, void __far *buf)  /* GDI.308 */
+{
+    LPTTFILE t;
+    LPFONT s = tt_hdc(hdc, &t);
+    LPDC dc;
+    XP x;
+    BYTE __far *o;
+    WORD at, k, p, u, len;
+    ttfx_i32 os2, hh, post;
+    static const BYTE ids[4] = { 1, 4, 2, 3 };      /* family, face (the full name), style, the
+                                                       unique name */
+    long under, thick, cap;
+    BOOL ok;
+    if (!s)
+        return 0;
+    x = xalloc(0x72 + 4 * 128);
+    if (!x)
+        return 0;
+    s = tt_hdc(hdc, &t);
+    if (!s || !tt_open(t)) {
+        xfree(x);
+        return 0;
+    }
+    tt_load(t);
+    dc = dc_get(hdc);
+    o = xptr(x);
+    p = s->ppem;
+    u = t->upem;
+    os2 = ttf.os2;
+    hh = ttf.hhea;
+    post = ttf.post;
+    GetTextMetrics(hdc, (TEXTMETRIC __far *)(o + 2));
+#define OS2(off) (os2 ? (long)ttfx_I16(&ttf, os2 + (off)) : 0L)
+#define PUTY(at, v) *(short __far *)(o + (at)) = otm_y(dc, v, p, u)
+#define PUTX(at, v) *(short __far *)(o + (at)) = otm_x(dc, v, p, u)
+#define PUT(at, v) *(short __far *)(o + (at)) = (short)(v)
+    if (os2) {
+        ttfx_Read(&ttf, os2 + 32, o + 0x22, 10);    /* PANOSE */
+        PUT(0x2C, OS2(62));             /* fsSelection */
+        PUT(0x2E, OS2(8));              /* fsType */
+    }
+    PUT(0x30, ttfx_I16(&ttf, hh + 18));
+    PUT(0x32, ttfx_I16(&ttf, hh + 20));
+    if (post)                           /* tenths of a degree, rounded down */
+        PUT(0x34, (long)ttfx_I16(&ttf, post + 4) * 10 + (((long)ttfx_U16(&ttf, post + 6) * 10) >> 16));
+    PUT(0x36, u);
+    PUTY(0x38, OS2(68));
+    PUTY(0x3A, OS2(70));
+    PUTY(0x3C, OS2(72));
+    cap = u / 2;
+    PUTY(0x3E, cap);
+    PUTY(0x40, cap / 2);
+    {
+        int bx0, by0, bx1, by1;
+        ttfx_GetFontBoundingBox(&ttf, &bx0, &by0, &bx1, &by1);
+        PUTX(0x42, bx0);
+        PUTY(0x44, by1);
+        PUTX(0x46, bx1);
+        PUTY(0x48, by0);
+    }
+    PUTY(0x4A, ttfx_I16(&ttf, hh + 4));
+    PUTY(0x4C, ttfx_I16(&ttf, hh + 6));
+    PUTY(0x4E, ttfx_I16(&ttf, hh + 8));
+    PUTX(0x52, OS2(10));                /* the subscripts' size and offset */
+    PUTY(0x54, OS2(12));
+    PUTX(0x56, OS2(14));
+    PUTY(0x58, OS2(16));
+    PUTX(0x5A, OS2(18));                /* the superscripts' */
+    PUTY(0x5C, OS2(20));
+    PUTX(0x5E, OS2(22));
+    PUTY(0x60, OS2(24));
+    PUTY(0x62, OS2(26));                /* the strike-out's size and position */
+    PUTY(0x64, OS2(28));
+    under = post ? ttfx_I16(&ttf, post + 8) : 0;
+    thick = post ? ttfx_I16(&ttf, post + 10) : 0;
+    PUTY(0x66, under);
+    PUTY(0x68, thick);
+    for (at = 0x72, k = 0; k < 4; k++) {
+        PUT(0x6A + 2 * k, at);
+        at += tt_name(ids[k], (char __far *)o + at, 128) + 1;
+    }
+    tt_close();
+    len = at;
+    PUT(0, (len + 1) & ~1);
+    ok = buf != 0;
+    if (ok)
+        mem_copy(buf, o, min(n, len));
+    xfree(x);
+    return ok ? 1 : len;
+}
+
 /* ---- CreateScalableFontResource: writing a .FOT ---- */
 
 /* a name record as ANSI (platform 3 Unicode, US English; else Macintosh
    Roman), at most n - 1 characters */
 static int tt_name(int id, char __far *out, int n)
 {
-    BYTE buf[128];
+    BYTE buf[256];
     int len = ttfx_GetFontNameString(&ttf, buf, sizeof buf, 3, 1, 0x409, id), i, k = 0;
     if (len < 0)
         len = ttfx_GetFontNameString(&ttf, buf, sizeof buf, 3, 0, 0x409, id);

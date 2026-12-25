@@ -446,6 +446,13 @@ static void substitute(LPCSTR face, char *out)
             return;
     }
     GetProfileString("FontSubstitutes", name, name, out, LF_FACESIZE);
+    if (!str_icmp(out, name) && (!str_icmp(name, "Arial MT") || !str_icmp(name, "ArialPS")))
+        GetProfileString("FontSubstitutes", "Arial", "Arial", out, LF_FACESIZE);
+    /* names 3.1 knows without a line for them in WIN.INI (GD19, "names"):
+       "Arial MT" and "ArialPS" are Arial, Windows 2's "TmsRmn" and "Tms Rmn"
+       MS Serif, answered by the name asked */
+    if (!str_icmp(out, name) && (!str_icmp(name, "TmsRmn") || !str_icmp(name, "Tms Rmn")))
+        lstrcpy(out, "MS Serif");
 }
 
 /* w16's font aliases (SYSTEM.INI [w16] FontAliases, a comma-separated
@@ -510,7 +517,7 @@ LPCSTR font_text_face(LPDC dc)
 {
     static char asked[LF_FACESIZE];
     char subst[LF_FACESIZE];
-    LPFONTOBJ fo = obj_get(dc->hFont, FONT_MAGIC);
+    LPFONTOBJ fo = obj_sel(dc->hFont, FONT_MAGIC);
     LPFONT f = dc_font(dc);
     int i;
     if (!fo || !f)
@@ -573,11 +580,23 @@ static int xfor(int w, int aw)
    the size asked, in a character set the request takes; a TrueType font
    below 10 pixels per em */
 static BYTE exact, tt_small;
+static BYTE known_face;                 /* (map_request:) some font has the face asked */
 
+/**
+ * @brief How far a font is from a request.
+ * @param f    the font
+ * @param lf   the request
+ * @param face the face to look for, "" for any
+ * @param h    the height, never 0
+ * @param px   receives the factor across
+ * @param py   receives the factor down
+ * @return the penalty, 7FFFFFFFh for no candidate
+ */
 static long penalty(LPFONT f, const LOGFONT __far *lf, const char *face, int h, int *px, int *py)
 {
     long p = 0, d;
     int ref, want, k, x, w = lf->lfWidth < 0 ? -lf->lfWidth : lf->lfWidth;
+    BOOL other = face[0] && str_icmp(face, f->face);
     *px = *py = 1;
     exact = tt_small = 0;
     if (f->tt && !tt_usable(f))
@@ -599,22 +618,28 @@ static long penalty(LPFONT f, const LOGFONT __far *lf, const char *face, int h, 
        with TrueType's 1 below 9925 in all. One request is left
        ("Small Fonts" 39 FF_ROMAN: 3.1 keeps Small Fonts at 9996): the
        scaling terms are a fit (ARCHITECTURE.md 11.10) */
-    if (lf->lfCharSet != f->charset && !(lf->lfCharSet == 1) &&
-        !(f->tt && face[0] && !str_icmp(face, f->face)))
+    /* (the character sets: map_request) */
+    if (lf->lfCharSet != f->charset && lf->lfCharSet != 1)
         p += 65000L;
-    if (face[0] && str_icmp(face, f->face))
-        p += f->tt ? 9924 : 10000;
     if ((lf->lfPitchAndFamily & 0xF0) && (lf->lfPitchAndFamily & 0xF0) != (f->pitch & 0xF0))
         p += 9000;
-    if ((lf->lfPitchAndFamily & 3) == 1 && (f->pitch & 1))
-        p += 15000;                      /* fixed asked, variable font */
-    if ((lf->lfPitchAndFamily & 3) == 2 && !(f->pitch & 1))
-        p += 350;                        /* variable asked, fixed font */
+    /* the pitch counts for nothing in a TrueType font of the face asked
+       (GD19, "fam": Arial with FIXED_PITCH is Arial) */
+    if (!f->tt || !face[0] || other) {
+        if ((lf->lfPitchAndFamily & 3) == 1 && (f->pitch & 1))
+            p += 15000;                  /* fixed asked, variable font */
+        if ((lf->lfPitchAndFamily & 3) == 2 && !(f->pitch & 1))
+            p += 350;                    /* variable asked, fixed font */
+    }
+    if (other)
+        p += f->tt ? 9924 : 10000;
     /* GD11 on 3.1, no face, default pitch: a fixed-pitch raster font of
        exactly the size asked loses to TrueType ("" -20 is Arial, not
        Courier's 20-pixel font; "" -12 Arial, not Fixedsys) but not to a
        variable one ("" -16 is MS Sans Serif). UNVERIFIED: how much */
-    if (!(lf->lfPitchAndFamily & 3) && !(f->pitch & 1) && !f->tt)
+    /* (but not when its family is asked: GD19, "" -20 FF_MODERN is Courier) */
+    if (!(lf->lfPitchAndFamily & 3) && !(f->pitch & 1) && !f->tt &&
+        (lf->lfPitchAndFamily & 0xF0) != (f->pitch & 0xF0))
         p += 2;
     if (f->tt) {
         /* TrueType: any size, exactly, at 1 more than a raster font of
@@ -636,11 +661,18 @@ static long penalty(LPFONT f, const LOGFONT __far *lf, const char *face, int h, 
         }
         d = (lf->lfWeight ? lf->lfWeight : 400) - f->weight;
         p += 3L * (d < 0 ? -d : d) / 100;
+        /* a bold face for less than its weight is worse than the regular one
+           made bolder (GD19, "wght": Arial 600 is Arial, emboldened, "" -16
+           600 MS Sans Serif, but "" -16 600 italic Arial Italic) */
+        if (d < 0 && f->weight > 400)
+            p += 10;
         if (!!lf->lfItalic != !!f->italic)
             p += 4;
         return p;
     }
     tt_small = 0;
+    if (lf->lfOutPrecision == 4)        /* OUT_TT_PRECIS: TrueType where there is a choice */
+        p += 8;
     if (h > 0) {
         want = h;
         ref = f->height;
@@ -657,18 +689,25 @@ static long penalty(LPFONT f, const LOGFONT __far *lf, const char *face, int h, 
             k = 1;
         if (k > 8)
             k = 8;
+        if (lf->lfQuality == 2)         /* PROOF_QUALITY: never scaled (GD19, "qual") */
+            k = 1;
         if (want > ref && k > ref - 3)
             return 0x7FFFFFFFL;          /* no candidate */
     }
     d = (long)ref * k - want;
     exact = k == 1 && !d && !w && !(f->type & 1) &&
             (lf->lfCharSet == f->charset || lf->lfCharSet == 1);
+    /* a raster font of another face, but of exactly the size asked, before
+       a TrueType one (GD19, "fam": "MS Serif" -20 with
+       FIXED_PITCH is Courier's 20-pixel font) */
+    if (exact && other && known_face)
+        p -= 10000 - 9924;
     if (d < 0)
         p += 150L * -d + (k == 1);
     else if (d > 0)
         p += 600 + 150L * d;
     if (w)
-        x = (f->type & 1) ? 1 : xfor(w, f->avgWidth);
+        x = (f->type & 1) || lf->lfQuality == 2 ? 1 : xfor(w, f->avgWidth);
     else
         x = k < 5 ? k : 5;
     if (w) {
@@ -690,24 +729,112 @@ static long penalty(LPFONT f, const LOGFONT __far *lf, const char *face, int h, 
     return p;
 }
 
-/* the best font for lf (device units), with its factors */
-static XP font_map(const LOGFONT __far *lf, int h0, int *psx, int *psy)
+/**
+ * @brief What the font table has of a face.
+ * @param face the face
+ * @param cs   a character set, 1 for any
+ * @return 1 a raster font, 2 a TrueType one, 4 one in the character set cs,
+ *         8 a font of another face in that character set, 16 one that is in
+ *         SYMBOL_CHARSET, added
+ */
+static int face_has(const char *face, int cs)
 {
+    int r = 0;
+    XP x;
+    for (x = fonts; x; x = ((LPFONT)xptr(x))->next) {
+        LPFONT f = xptr(x);
+        BOOL here;
+        if (!enum_listed(f, 0) && !enum_listed(f, 1))
+            continue;
+        here = cs == 1 || cs == f->charset;
+        if (str_icmp(face, f->face))
+            r |= here ? 8 : 0;
+        else
+            r |= (f->tt ? 2 : 1) | (here ? 4 : 0) | (f->charset == 2 ? 16 : 0);
+    }
+    return r;
+}
+
+/**
+ * @brief A request made ready for the penalties: what the face asked means
+ *        when no font has it, or not in the character set asked (GD19,
+ *        "precis", "fam", "wght", "chset" on 3.1).
+ *
+ * - Symbol (a face with a raster font in the symbol character set) is taken
+ *   whatever set is asked; Wingdings, TrueType only, is not.
+ * - A face that has no font in the set asked, when others do, counts for
+ *   nothing: "Arial" in SYMBOL_CHARSET is Symbol.
+ * - A face no font has: with a height, a normal or bold weight, an ANSI or
+ *   the default character set, no family and no fixed pitch it is Times New
+ *   Roman; with a family or a fixed pitch the TrueType font of it that the
+ *   penalties find; else it counts for nothing.
+ * - OUT_TT_ONLY_PRECIS (7) with a height: a face without a TrueType font is
+ *   one no font has.
+ *
+ * @param lf   the request, changed
+ * @param face the face to look for (substituted), changed
+ */
+static void map_request(LOGFONT *lf, char *face)
+{
+    BOOL only = lf->lfOutPrecision == 7 && lf->lfHeight;
+    int has;
+    known_face = 1;
+    if (!only)
+        lf->lfOutPrecision = lf->lfOutPrecision == 7 ? 0 : lf->lfOutPrecision;
+    if (!face[0] && !only)
+        return;
+    has = face_has(face, lf->lfCharSet);
+    /* a PostScript printer's name for its symbol font (GD19, "names") */
+    if (!(has & 3) && (!str_icmp(face, "Zapf Dingbats") || !str_icmp(face, "ZapfDingbats"))) {
+        face[0] = 0;
+        lf->lfCharSet = 2;
+        return;
+    }
+    if ((has & 16) && ((has & 1) || !str_icmp(face, "Symbol")))
+        lf->lfCharSet = 2;
+    else if ((has & 3) && !(has & 4) && (has & 8)) {
+        face[0] = 0;
+        if (!only)
+            return;
+    }
+    if (only ? has & 2 : has & 3)
+        return;
+    known_face = 0;
+    if (lf->lfHeight && (lf->lfWeight == 400 || lf->lfWeight == 700) && lf->lfCharSet <= 1) {
+        if (!(lf->lfPitchAndFamily & 0xF0) && (lf->lfPitchAndFamily & 3) != 1) {
+            char def[LF_FACESIZE];
+            substitute("Times New Roman", def);
+            if (face_has(def, 1) & 2)
+                lstrcpy(face, def);
+        }
+    } else
+        face[0] = 0;
+}
+
+/* the best font for lf (device units), with its factors */
+static XP font_map(const LOGFONT __far *plf, int h0, int *psx, int *psy)
+{
+    LOGFONT req, *lf = &req;
     char face[LF_FACESIZE];
     XP x, best = 0;
     long bp = 0x7FFFFFFFL;
-    int h = lf->lfHeight ? lf->lfHeight : h0, sx, sy;
+    int h = plf->lfHeight ? plf->lfHeight : h0, sx, sy;
     XP bexact = 0;
     int best_small = 0;
+    req = *plf;
     substitute(lf->lfFaceName, face);
     if ((lf->lfPitchAndFamily & 3) == 1 && fixed_face[0] && !str_icmp(face, "System")) {
         int i;
         for (i = 0; i < LF_FACESIZE; i++)
             face[i] = fixed_face[i];
     }
+    map_request(lf, face);
     *psx = *psy = 1;
     for (x = fonts; x; x = ((LPFONT)xptr(x))->next) {
-        long p = penalty(xptr(x), lf, face, h, &sx, &sy);
+        long p;
+        if (lf->lfOutPrecision == 7 && !((LPFONT)xptr(x))->tt)
+            continue;                   /* OUT_TT_ONLY_PRECIS */
+        p = penalty(xptr(x), lf, face, h, &sx, &sy);
         if (p < bp) {
             bp = p;
             best = x;
@@ -1173,7 +1300,7 @@ static BOOL dev_first_font(LPDC dc, LOGFONT __far *lf)
 
 LPFONT font_realize(LPDC dc)
 {
-    LPFONTOBJ fo = obj_get(dc->hFont, FONT_MAGIC);
+    LPFONTOBJ fo = obj_sel(dc->hFont, FONT_MAGIC);
     XP x;
     LPFONT f;
     LOGFONT lf;
@@ -1263,7 +1390,7 @@ LPFONT font_realize(LPDC dc)
            3.1's GDI) */
         if (!lf.lfWidth && dc->dev->info.dpLogPixelsX != dc->dev->info.dpLogPixelsY)
             xppem = mul_div(ppem, dc->dev->info.dpLogPixelsX, dc->dev->info.dpLogPixelsY);
-        x = font_scaled(x, sim ? 2 : 1, 1, (WORD)(ppem < 1 ? 1 : ppem), xppem);
+        x = font_scaled(x, sim ? 2 : 1, fo->lf.lfEscapement % 3600 ? 2 : 1, (WORD)(ppem < 1 ? 1 : ppem), xppem);
         if (!x)
             return 0;
     } else if (sx > 1 || sy > 1) {
@@ -1298,7 +1425,7 @@ LPFONT font_realize(LPDC dc)
 /* the TEXTXFORM the driver gets for the DC's realized font f */
 void font_xform(LPDC dc, LPFONT f, TEXTXFORM __far *tx)
 {
-    LPFONTOBJ fo = obj_get(dc->hFont, FONT_MAGIC);
+    LPFONTOBJ fo = obj_sel(dc->hFont, FONT_MAGIC);
     LPFONTINFO fi = f->fi;
     if (f->dev) {                       /* a device font's, the driver's */
         *tx = dev_key(f)->tx;
@@ -1455,8 +1582,7 @@ static int enum_first(XP x, int pass)
      when nothing was listed, 0 for a metafile DC or no DC.
    - every DC alike: screen, memory, CreateDC and CreateIC of the
      display. TrueType fonts at 24 points of the device (32 pixels per
-     em at 96 dpi). UNVERIFIED: a printer's DC (w16 drives no printer
-     yet: its own fonts, the driver's EnumDFonts, are not asked for). */
+     em at 96 dpi). A printer's DC has its own before these. */
 
 /* the entry after x, whose place in the table was pos: when a callback
    ran (called), x may have been removed (then the entry now at its
@@ -1580,6 +1706,14 @@ static int enum_fonts1(HDC hdc, LPCSTR face, FARPROC proc, DWORD data)
         if ((alias = font_alias(asked, 0)) != 0)
             for (i = 0; i < LF_FACESIZE; i++)
                 name[i] = alias_spelled[i];     /* as FontAliases spells it */
+    }
+    /* a printer's own fonts first, as its driver lists them (GD20, "enum":
+       their type is DEVICE_FONTTYPE, the driver's to say) */
+    if (dc->flags & DCF_PRINTER) {
+        DRVENUMDFONTS en = (DRVENUMDFONTS)dc->dev->fn[DRV_ENUMDFONTS];
+        if (en && !(r = (int)en(dc->lpPDevice, face, proc, (LPVOID)data)))
+            return 0;
+        r = 1;
     }
     for (pass = 0; pass < 2; pass++) {
         for (x = fonts, pos = 0; x; x = enum_next(x, &pos, called)) {

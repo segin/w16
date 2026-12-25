@@ -16,15 +16,16 @@
  *  - Polygon: OS_BEGINNSCAN, one OS_SCANLINES per row from the top vertex
  *    to the row above the bottom one (pen NULL, the brush; spans as pairs,
  *    lpClipRect NULL: GDI clips), OS_ENDNSCAN, then the closed outline as a
- *    polyline clipped to the box. Span ends are the edges' x at the row's
- *    y rounded to the nearest integer, [left, right) (checked against the
- *    ALTERNATE and WINDING star of GD3).
+ *    polyline clipped to the box. Span ends are where the edges' lines, drawn
+ *    dot by dot, stand in the row, [left, right) (edge_x).
  *  - Ellipse: scan lines for the inside, then the outline as one polyline
- *    of many points. UNVERIFIED: 3.1's ellipse points; here the ellipse
- *    equation, so ellipses, round rectangles, arcs, pies and chords differ
- *    from 3.1 by a few pixels.
- *  - Wide pens: drawn as filled shapes with the pen (scan lines with the
- *    physical pen, no brush), UNVERIFIED geometry.
+ *    of many points.
+ * The geometry of curves and of wide pens was fitted to GD18's pictures
+ * ("ell", "arc", "rrect", "pen", "wide", "ellall"; ARCHITECTURE.md 11.17):
+ * a quadrant of an ellipse with whole radii, found dot by dot (QUAD), four of
+ * them set apart make ellipses and round rectangles (ROUND), whose outline
+ * runs counter-clockwise from the right; a wide pen is a polygon that leaves
+ * its shape at both ends of a line and the band between (WPEN).
  */
 #include "gdi.h"
 
@@ -55,8 +56,10 @@ static int out_polyline(LPDC dc, POINT __far *p, int n)
         if (p[i].y < box.top) box.top = p[i].y;
         if (p[i].y > box.bottom) box.bottom = p[i].y;
     }
-    box.right++;
-    box.bottom++;
+    if (box.right < 0x7FFF)             /* (a coordinate at the int range's end) */
+        box.right++;
+    if (box.bottom < 0x7FFF)
+        box.bottom++;
     for (k = 0; k < rao->n; k++) {
         RECT c = rao->r[k];
         if (c.left < box.left) c.left = box.left;
@@ -72,40 +75,59 @@ static int out_polyline(LPDC dc, POINT __far *p, int n)
     return 1;
 }
 
-/* a span list: rows of [x0, x1) pairs, filled with the brush (or the pen) */
-typedef struct {
-    LPDC dc;
-    int usePen;
-    int begun;
-    POINT pts[1 + 2 * 64];
-    int npts;
-} SPANS;
-
-static void spans_begin(SPANS *s, LPDC dc, int usePen)
+void spans_begin(SPANS *s, LPDC dc, int usePen)
 {
     s->dc = dc;
     s->usePen = usePen;
     s->begun = 0;
     s->npts = 0;
+    s->xpen = 0;
+}
+
+/**
+ * @brief Spans of one colour, whatever the DC's pen, brush and ROP2 (turned
+ *        text): with a solid pen realized for it, as underlines are.
+ * @param s  begun; spans_end frees the pen
+ * @param c  the colour
+ * @return FALSE when there is no memory
+ */
+BOOL spans_color(SPANS *s, COLORREF c)
+{
+    LPDC dc = s->dc;
+    DRVREALIZE rz = (DRVREALIZE)dc->dev->fn[DRV_REALIZEOBJECT];
+    LOGPEN lp;
+    WORD size;
+    lp.lopnStyle = 0;
+    lp.lopnWidth.x = lp.lopnWidth.y = 0;
+    lp.lopnColor = dev_rgb(dc, c);
+    size = rz ? LOWORD(rz(dc->lpPDevice, OBJ_PEN, &lp, 0, 0)) : 0;
+    if (!size || size == 0xFFFF || !(s->xpen = xalloc(size)))
+        return FALSE;
+    rz(dc->lpPDevice, OBJ_PEN, &lp, xptr(s->xpen), xptr(s->xpen));
+    s->dm = dc->dm;
+    s->dm.Rop2 = R2_COPYPEN;
+    return TRUE;
 }
 
 static void spans_flush_row(SPANS *s)
 {
     LPDC dc = s->dc;
     DRVOUTPUT fn = (DRVOUTPUT)dc->dev->fn[DRV_OUTPUT];
-    LPVOID pen = s->usePen ? dc_ppen(dc) : 0, br = s->usePen ? 0 : dc_pbrush(dc);
+    LPVOID pen = s->xpen ? xptr(s->xpen) : s->usePen ? dc_ppen(dc) : 0;
+    LPVOID br = s->xpen || s->usePen ? 0 : dc_pbrush(dc);
+    DRAWMODE __far *dm = s->xpen ? (DRAWMODE __far *)&s->dm : &dc->dm;
     if (s->npts <= 1)
         return;
     if (!s->begun) {
-        fn(dc->lpPDevice, OS_BEGINNSCAN, 0, 0, pen, br, &dc->dm, 0);
+        fn(dc->lpPDevice, OS_BEGINNSCAN, 0, 0, pen, br, dm, 0);
         s->begun = 1;
     }
-    fn(dc->lpPDevice, OS_SCANLINES, s->npts, s->pts, pen, br, &dc->dm, 0);
+    fn(dc->lpPDevice, OS_SCANLINES, s->npts, s->pts, pen, br, dm, 0);
     s->npts = 0;
 }
 
 /* one row's spans, clipped to the composite region */
-static void spans_row(SPANS *s, int y, int *xs, int n)
+void spans_row(SPANS *s, int y, int *xs, int n)
 {
     LPDC dc = s->dc;
     LPRGN rao = rgn_ptr(dc->hRao);
@@ -138,22 +160,25 @@ static void spans_row(SPANS *s, int y, int *xs, int n)
     spans_flush_row(s);
 }
 
-static void spans_end(SPANS *s)
+void spans_end(SPANS *s)
 {
     LPDC dc = s->dc;
     if (s->begun)
         ((DRVOUTPUT)dc->dev->fn[DRV_OUTPUT])(dc->lpPDevice, OS_ENDNSCAN, 0, 0, 0, 0, &dc->dm, 0);
+    if (s->xpen)
+        xfree(s->xpen);
+    s->xpen = 0;
 }
 
 static int brush_hollow(LPDC dc)
 {
-    LPBRUSHOBJ b = obj_get(dc->hBrush, BRUSH_MAGIC);
+    LPBRUSHOBJ b = obj_sel(dc->hBrush, BRUSH_MAGIC);
     return !b || b->lb.lbStyle == 1;
 }
 
 static LPPENOBJ pen_of(LPDC dc)
 {
-    return obj_get(dc->hPen, PEN_MAGIC);
+    return obj_sel(dc->hPen, PEN_MAGIC);
 }
 
 static int pen_null(LPDC dc)
@@ -174,6 +199,29 @@ static int pen_width(LPDC dc)
     return w <= 1 ? 1 : w;
 }
 
+static long isqrt(long v)
+{
+    long r = 0, b = 1L << 30;
+    if (v <= 0)
+        return 0;
+    while (b > v)
+        b >>= 2;
+    while (b) {
+        if (v >= r + b) {
+            v -= r + b;
+            r = (r >> 1) + b;
+        } else
+            r >>= 1;
+        b >>= 2;
+    }
+    return r;
+}
+
+static int sat16(long v)
+{
+    return v < -32768L ? -32768 : v > 32767L ? 32767 : (int)v;
+}
+
 /* a buffer of n points in GDI's heaps; 0 when n is negative or more than
    one block holds (the size was counted in a word and wrapped) */
 #define PTS_MAX 0x3FC0
@@ -184,22 +232,26 @@ static XP pts_alloc(long n)
     return xalloc((WORD)n * sizeof(POINT));
 }
 
-/* an outline polyline built point by point, drawn in pieces of at most
-   PTS_MAX points (each piece starts at the last one's end, which the
-   driver leaves undrawn, so every pixel is drawn once) */
+/* an outline polyline built point by point: a point further on in the last
+   one's direction takes its place; drawn in pieces of at most PTS_MAX points
+   (each piece starts at the last one's end, which the driver leaves undrawn,
+   so every pixel is drawn once) */
 typedef struct {
     LPDC dc;
     XP h;
-    WORD n, cap, started;
+    WORD n, cap;
+    int dx, dy;                         /* the last step's direction */
+    BYTE started, pieces;               /* pieces: some of it is drawn already */
     POINT first;
 } OUTLINE;
 
-static int ol_begin(OUTLINE *o, LPDC dc, long n)
+static int ol_begin(OUTLINE *o, LPDC dc)
 {
     o->dc = dc;
     o->n = 0;
-    o->started = 0;
-    o->cap = n > PTS_MAX ? PTS_MAX : n < 2 ? 2 : (WORD)n;
+    o->started = o->pieces = 0;
+    o->dx = o->dy = 0;
+    o->cap = 128;
     o->h = pts_alloc(o->cap);
     return o->h != 0;
 }
@@ -207,11 +259,42 @@ static int ol_begin(OUTLINE *o, LPDC dc, long n)
 static void ol_add(OUTLINE *o, int x, int y)
 {
     POINT __far *p = xptr(o->h);
+    int dx = 0, dy = 0;
+    if (o->n) {
+        long sx = (long)x - p[o->n - 1].x, sy = (long)y - p[o->n - 1].y;
+        if (!sx && !sy)
+            return;
+        /* a direction that can be continued: along an axis, or a dot aslant */
+        if (!sx || !sy || ((sx == 1 || sx == -1) && (sy == 1 || sy == -1))) {
+            dx = sx > 0 ? 1 : sx ? -1 : 0;
+            dy = sy > 0 ? 1 : sy ? -1 : 0;
+        }
+        if (o->n > 1 && (dx || dy) && dx == o->dx && dy == o->dy) {
+            p[o->n - 1].x = x;
+            p[o->n - 1].y = y;
+            return;
+        }
+    }
+    o->dx = dx;
+    o->dy = dy;
     if (o->n == o->cap) {
-        out_polyline(o->dc, p, o->n);
+        XP h = 0;
+        if (o->cap < PTS_MAX) {
+            WORD cap = o->cap > PTS_MAX / 2 ? PTS_MAX : o->cap * 2;
+            h = xrealloc(o->h, cap * sizeof(POINT));
+            if (h) {
+                o->h = h;
+                o->cap = cap;
+            }
+        }
         p = xptr(o->h);
-        p[0] = p[o->n - 1];
-        o->n = 1;
+        if (!h) {
+            out_polyline(o->dc, p, o->n);
+            o->pieces = 1;
+            p = xptr(o->h);
+            p[0] = p[o->n - 1];
+            o->n = 1;
+        }
     }
     if (!o->started) {
         o->started = 1;
@@ -223,10 +306,13 @@ static void ol_add(OUTLINE *o, int x, int y)
     o->n++;
 }
 
-/* closes the outline (back to its first point) and draws the rest */
-static void ol_end(OUTLINE *o)
+/* draws the outline, first closed (back to its first point) when asked */
+static void ol_end(OUTLINE *o, int close)
 {
-    ol_add(o, o->first.x, o->first.y);
+    if (close && o->started) {
+        o->dx = o->dy = 0;
+        ol_add(o, o->first.x, o->first.y);
+    }
     out_polyline(o->dc, (POINT __far *)xptr(o->h), o->n);
     xfree(o->h);
 }
@@ -242,11 +328,7 @@ static XP to_screen(LPDC dc, const POINT __far *p, int n, int close)
     q = (POINT __far *)xptr(h);
     for (i = 0; i < n; i++)
         q[i] = p[i];
-    dc_lp_to_dp(dc, (int __far *)(POINT __far *)q, n);
-    for (i = 0; i < n; i++) {
-        q[i].x += dc->dcOrg.x;
-        q[i].y += dc->dcOrg.y;
-    }
+    dc_lp_to_sp(dc, (int __far *)(POINT __far *)q, n);
     if (close)
         q[n] = q[0];
     return h;
@@ -254,16 +336,33 @@ static XP to_screen(LPDC dc, const POINT __far *p, int n, int close)
 
 /* ---- polygons: spans by edge crossings at each row ---- */
 
-/* the x where edge a-b (a.y < b.y) crosses row y (a.y <= y < b.y),
-   rounded to the nearest integer (halves away from a.x), in 32 bits:
-   points up to 65535 apart (16-bit differences wrapped); off the int
-   range: its end */
+/**
+ * @brief Where a polygon's edge stands in a row, as 3.1's (GD18, "wide":
+ *        the triangle without a pen, wide lines).
+ *
+ * The edge is a line of dots from its upper end: a steep one has one dot in
+ * the row, the nearest (a half goes right); a flat one a run of them, of
+ * which the last counts, but in the upper end's own row the first.
+ *
+ * @param a the upper end
+ * @param b the lower end (a.y < b.y)
+ * @param y the row, a.y <= y < b.y
+ * @return the x, the end of the int range when it is beyond
+ */
 static int edge_x(POINT a, POINT b, int y)
 {
     long dx = (long)b.x - a.x, q;
+    unsigned long adx = (unsigned long)(dx < 0 ? -dx : dx);
     unsigned long den = (unsigned long)((long)b.y - a.y);
-    unsigned long m = (unsigned long)((long)y - a.y) * (unsigned long)(dx < 0 ? -dx : dx);
-    q = (long)((m + den / 2) / den);
+    unsigned long m = (unsigned long)((long)y - a.y) * adx, rem;    /* (32 bits: ends 65535 apart) */
+    if (y == a.y)
+        return a.x;
+    q = (long)(m / den);
+    rem = m % den;
+    if (adx > den)
+        q += (2 * rem + adx - 1) / (2 * den);
+    else if (dx < 0 ? 2 * rem > den : 2 * rem >= den)
+        q++;
     q = dx < 0 ? a.x - q : a.x + q;
     return q < -32768L ? -32768 : q > 32767L ? 32767 : (int)q;
 }
@@ -339,21 +438,19 @@ static void fill_polys(SPANS *s, POINT __far *p, const int __far *cnt, int npoly
     }
 }
 
-static void fill_polygon(SPANS *s, POINT __far *p, int n, int winding)
+void fill_polygon(SPANS *s, POINT __far *p, int n, int winding)
 {
     fill_polys(s, p, (const int __far *)&n, 1, winding, 1);
 }
 
-/* ---- ellipses: the inside and the outline ---- */
+/* ---- ellipses and round rectangles ---- */
 
-/* The pixels of an ellipse in the box l, t, r, b (right and bottom
-   exclusive), row y: [*x0, *x1] inclusive. Fitted to 3.1's outlines (GD3:
-   the 60 x 30, 7 x 5 and 20 x 20 ellipses): pixel (x, y) is in when
-   ((x - cx) / a)^2 + ((y - cy) / b)^2 <= 1.02 with cx, cy the box's centre
-   pixel position ((l + r - 1) / 2) and a, b half its width and height. This
-   reproduces the 7 x 5 and 20 x 20 ones exactly and the 60 x 30 one but
-   for its top and bottom rows (one pixel wider each side). UNVERIFIED: 3.1
-   seems to step through the quadrant incrementally. */
+/* An ellipse too big for quad_walk's 32 bits, by its equation (UNVERIFIED:
+   3.1's dots at that size). The pixels of an ellipse in the box l, t, r, b
+   (right and bottom exclusive), row y: [*x0, *x1] inclusive: pixel (x, y) is
+   in when ((x - cx) / a)^2 + ((y - cy) / b)^2 <= 1.02 with cx, cy the box's
+   centre pixel position ((l + r - 1) / 2) and a, b half its width and
+   height. */
 static void ellipse_row(int l, int t, int r, int b, int y, int *x0, int *x1)
 {
     long A = (long)r - l, B = (long)b - t;  /* 2a, 2b */
@@ -403,178 +500,601 @@ static void ellipse_row(int l, int t, int r, int b, int y, int *x0, int *x1)
     *x1 = X1 > r - 1 ? r - 1 : (int)X1;
 }
 
-/* an ellipse's rows, each computed once: row y and row t + b - 1 - y
-   are the same (ellipse_row uses Y^2 only). The table holds (x0, x1) of
-   rows t .. t + (b - t - 1) / 2; without it (no room) each row is
-   computed when asked for. */
+/* A quadrant of an ellipse's outline with whole radii a and b: for each row
+   d dots from the centre, 0 to b, the outermost dot's x (t). The row's dots
+   reach in to the one after the next row's outermost (quad_in). */
 typedef struct {
-    int l, t, r, b;
-    XP h;
-} EROWS;
+    int a, b;
+    XP h;                               /* b + 1 ints, or 0: no room, by the equation */
+} QUAD;
 
-static void er_row(const EROWS *e, int y, int *x0, int *x1)
+/** @brief Row d's outermost dot by the ellipse's equation. */
+static int quad_equation(int a, int b, int d)
 {
-    long m = (long)y - e->t, mm = (long)e->b - 1 - y;
-    if (e->h && m >= 0 && mm >= 0) {
-        POINT __far *q = (POINT __far *)xptr(e->h) + (WORD)(m < mm ? m : mm);
-        *x0 = q->x;
-        *x1 = q->y;
+    int x0, x1;
+    if (!a || !b)
+        return a;
+    if (a > 16383 || b > 16383) {       /* (the box in ints) */
+        ellipse_row(0, 0, (a >> 1) * 2 + 1, (b >> 1) * 2 + 1, (b >> 1) - (d >> 1), &x0, &x1);
+        return x1 < x0 ? 0 : min((x1 - (a >> 1)) * 2, a);
+    }
+    ellipse_row(0, 0, 2 * a + 1, 2 * b + 1, b - d, &x0, &x1);
+    return x1 < x0 ? 0 : x1 - a;
+}
+
+/**
+ * @brief A finished row of quad_walk's: its outermost dot noted.
+ * @param t    the table
+ * @param y    the row
+ * @param x    its outermost dot
+ * @param prev the last row's (one further out), -1 before the first
+ * @param turn nonzero when the quadrant is walked with its axes exchanged:
+ *             x is then a row, and each dot of the run is noted there
+ */
+static void quad_put(int __far *t, int y, int x, int *prev, int turn)
+{
+    if (turn) {
+        int i = *prev < x ? *prev + 1 : x;
+        for (; i <= x; i++)
+            if (t[i] < 0)
+                t[i] = y;
     } else
-        ellipse_row(e->l, e->t, e->r, e->b, y, x0, x1);
+        t[y] = x;
+    *prev = x;
 }
 
-static void er_begin(EROWS *e, int l, int t, int r, int b)
+/**
+ * @brief The quadrant's dots, 3.1's way (GD18, "ellall" and "ellext": every
+ *        size from 2 to 13 and all radii from 1 to 28 agree).
+ *
+ * From the top (0, b), a <= b: while the curve is flatter than 45 degrees
+ * each step goes right, and down too when the point midway between the two
+ * dots is outside; then each step goes down, and right when the point half
+ * a dot to the right is still inside. The dot where the two meet is left out
+ * when the next step goes straight down.
+ *
+ * @param t    the table, all -1
+ * @param a    the smaller radius, at least 1
+ * @param b    the other; a * b * b below 2^27
+ * @param turn see quad_put
+ */
+static void quad_walk(int __far *t, int a, int b, int turn)
 {
-    long n = ((long)b - t + 1) / 2, i;
-    e->l = l;
-    e->t = t;
-    e->r = r;
-    e->b = b;
-    e->h = n > 0 ? pts_alloc(n) : 0;
-    for (i = 0; e->h && i < n; i++) {
-        int x0, x1;
-        POINT __far *q;
-        ellipse_row(l, t, r, b, (int)(t + i), &x0, &x1);
-        q = (POINT __far *)xptr(e->h) + (WORD)i;
-        q->x = x0;
-        q->y = x1;
+    long a2 = (long)a * a, b2 = (long)b * b;
+    long dx = 0, dy = 2 * a2 * b, d = 4 * b2 - 4 * a2 * b + a2, e;
+    int x = 0, y = b, row = b, v = 0, prev = -1;
+    while (dx < dy) {
+        int flat = d < 0;
+        x++;
+        dx += 2 * b2;
+        if (flat)
+            d += 4 * (dx + b2);
+        else {
+            quad_put(t, row, min(v, a), &prev, turn);
+            y--;
+            dy -= 2 * a2;
+            d += 4 * (dx + b2 - dy);
+        }
+        /* (e: the test of the steps down, at (x + 1/2, y - 1)) */
+        if (flat && dx >= dy && d - b2 * (4L * x + 3) - a2 * (4L * y - 3) >= 0)
+            ;
+        else {
+            row = y;
+            v = x;
+        }
     }
-}
-
-static void er_end(EROWS *e)
-{
-    if (e->h)
-        xfree(e->h);
-}
-
-/* the inside, as 3.1 fills it: rows t .. b-2, spans [x0, x1) */
-static void ellipse_fill(SPANS *s, const EROWS *e)
-{
-    int y, t = e->t, b = e->b;
-    for (y = t; y < b - 1; y++) {
-        int xs[2];
-        er_row(e, y, &xs[0], &xs[1]);
-        if (xs[0] < xs[1])
-            spans_row(s, y, xs, 2);
+    e = d - b2 * (4L * x + 3) - a2 * (4L * y - 3);
+    while (y > 0) {
+        quad_put(t, row, min(v, a), &prev, turn);
+        y--;
+        if (e < 0) {
+            x++;
+            e += 8 * b2 * x;
+        }
+        e -= 4 * a2 * (2L * y - 1);
+        row = y;
+        v = x;
     }
+    quad_put(t, 0, a, &prev, turn);
 }
 
-/* the outline: per row the pixels between this row's end and the
-   neighbouring row's, as runs joined diagonally (3.1's outline polyline
-   is made of such runs) */
-static void ellipse_outline(LPDC dc, const EROWS *e)
+/** @brief A quadrant's table made; radii 0 and up. */
+static void quad_begin(QUAD *q, int a, int b)
 {
-    int t = e->t, b = e->b;
-    long h = (long)b - t;
-    int y, half = (int)(t + (h - 1) / 2);
-    OUTLINE o;
-    int x0, x1, px0, px1, nx0, nx1;
-    if (h <= 0 || !ol_begin(&o, dc, 4 * h + 8))
+    long big = max(a, b), i;
+    int __far *t;
+    q->a = a;
+    q->b = b;
+    q->h = b < 0x7F00 ? xalloc((WORD)(b + 1) * sizeof(int)) : 0;
+    if (!q->h)
         return;
-    er_row(e, t, &x0, &x1);
-    ol_add(&o, x0, t);
-    ol_add(&o, x1, t);
-    px1 = x1;
-    for (y = t + 1; y < b - 1; y++) {              /* right side, down */
-        er_row(e, y, &x0, &x1);
-        if (y <= half) {
-            int from = px1 + 1 <= x1 ? px1 + 1 : x1;
-            ol_add(&o, from, y);
-            if (x1 != from) ol_add(&o, x1, y);
-        } else {
-            er_row(e, y + 1, &nx0, &nx1);
-            ol_add(&o, x1, y);
-            if (nx1 + 1 < x1) ol_add(&o, nx1 + 1, y);
-        }
-        px1 = x1;
-    }
-    if (b - 1 > t) {
-        er_row(e, b - 1, &x0, &x1);
-        ol_add(&o, x1, b - 1);
-        ol_add(&o, x0, b - 1);
-        px0 = x0;
-        for (y = b - 2; y > t; y--) {              /* left side, up */
-            er_row(e, y, &x0, &x1);
-            if (y > half) {
-                int from = px0 - 1 >= x0 ? px0 - 1 : x0;
-                ol_add(&o, from, y);
-                if (x0 != from) ol_add(&o, x0, y);
-            } else {
-                er_row(e, y - 1, &nx0, &nx1);
-                ol_add(&o, x0, y);
-                if (nx0 - 1 > x0) ol_add(&o, nx0 - 1, y);
-            }
-            px0 = x0;
-        }
-    }
-    ol_end(&o);
+    t = xptr(q->h);
+    if (a && b && big * big < 0x8000000L / min(a, b)) {
+        for (i = 0; i <= b; i++)
+            t[(WORD)i] = -1;
+        if (a <= b)
+            quad_walk(t, a, b, 0);
+        else
+            quad_walk(t, b, a, 1);
+    } else
+        for (i = 0; i <= b; i++)
+            t[(WORD)i] = quad_equation(a, b, (int)i);
 }
 
-/* ---- wide pens: UNVERIFIED geometry (3.1's not observed in detail) ----
-   each segment a filled quadrilateral w wide, each vertex a filled disc
-   w across, drawn as scan lines with the pen */
-
-static long isqrt(long v)
+/** @brief Row d's outermost dot. */
+static int quad_out(const QUAD *q, int d)
 {
-    long r = 0, b = 1L << 30;
-    if (v <= 0)
+    return q->h ? ((int __far *)xptr(q->h))[d] : quad_equation(q->a, q->b, d);
+}
+
+/** @brief Row d's innermost dot of the outline. */
+static int quad_in(const QUAD *q, int d)
+{
+    int x, o;
+    if (d >= q->b)
         return 0;
-    while (b > v)
-        b >>= 2;
-    while (b) {
-        if (v >= r + b) {
-            v -= r + b;
-            r = (r >> 1) + b;
-        } else
-            r >>= 1;
-        b >>= 2;
-    }
-    return r;
+    x = quad_out(q, d);
+    o = quad_out(q, d + 1) + 1;
+    return min(x, o);
 }
 
-static int sat16(long v)
+static void quad_end(QUAD *q)
 {
-    return v < -32768L ? -32768 : v > 32767L ? 32767 : (int)v;
+    if (q->h)
+        xfree(q->h);
+}
+
+/* A box with four such quadrants in its corners: an ellipse when they fill
+   it (radii half of a side less one dot, so that an even side has two middle
+   dots), else a round rectangle. */
+typedef struct {
+    int l, t, r, b;                     /* the box, right and bottom exclusive */
+    int xl, xr, yt, yb;                 /* the quadrants' centres */
+    QUAD q;
+} ROUND;
+
+/**
+ * @brief A round box begun (round_end frees it).
+ * @param o  receives it
+ * @param rc the box, not empty
+ * @param a  the corners' radius across, cut to what the box has room for
+ * @param b  their radius down
+ */
+static void round_begin(ROUND *o, const RECT *rc, long a, long b)
+{
+    long w = (long)rc->right - rc->left, h = (long)rc->bottom - rc->top;
+    if (a > (w - 1) / 2)
+        a = (w - 1) / 2;
+    if (b > (h - 1) / 2)
+        b = (h - 1) / 2;
+    if (a < 0)
+        a = 0;
+    if (b < 0)
+        b = 0;
+    o->l = rc->left;
+    o->t = rc->top;
+    o->r = rc->right;
+    o->b = rc->bottom;
+    o->xl = (int)(rc->left + a);
+    o->xr = (int)(rc->right - 1 - a);
+    o->yt = (int)(rc->top + b);
+    o->yb = (int)(rc->bottom - 1 - b);
+    quad_begin(&o->q, (int)a, (int)b);
+}
+
+static void round_end(ROUND *o)
+{
+    quad_end(&o->q);
+}
+
+/**
+ * @brief A row of the inside as 3.1 fills it, the region of the shape too:
+ *        rows t to b - 2, from the outline's outermost dot to before the
+ *        one on the right, and in the lower half from its innermost ones.
+ * @param o  the shape
+ * @param y  the row
+ * @param xs receives the span
+ * @return TRUE unless it is empty
+ */
+static BOOL round_span(const ROUND *o, int y, int *xs)
+{
+    int k;
+    if (y < o->t || y >= o->b - 1)
+        return FALSE;
+    k = y <= o->yt ? quad_out(&o->q, o->yt - y) : y < o->yb ? o->q.a : quad_in(&o->q, y - o->yb);
+    xs[0] = o->xl - k;
+    xs[1] = o->xr + k;
+    return xs[0] < xs[1];
+}
+
+/**
+ * @brief A row between the outline's outermost dots, both of them counted
+ *        (what a PS_INSIDEFRAME pen fills between two of: GD18, "wide").
+ */
+static BOOL round_whole(const ROUND *o, int y, int *xs)
+{
+    int k;
+    if (y < o->t || y >= o->b)
+        return FALSE;
+    k = y < o->yt ? o->yt - y : y > o->yb ? y - o->yb : 0;
+    k = quad_out(&o->q, k);
+    xs[0] = o->xl - k;
+    xs[1] = o->xr + k + 1;
+    return TRUE;
+}
+
+/** @brief The rows to draw: only those of the composite region's box. */
+static void visible_rows(LPDC dc, int *t, int *b)
+{
+    LPRGN rao = rgn_ptr(dc->hRao);
+    if (rao) {
+        if (*t < rao->box.top)
+            *t = rao->box.top;
+        if (*b > rao->box.bottom)
+            *b = rao->box.bottom;
+    }
+}
+
+/** @brief The inside with the brush. */
+static void round_fill(LPDC dc, const ROUND *o)
+{
+    SPANS s;
+    int y, t = o->t, b = o->b, xs[2];
+    visible_rows(dc, &t, &b);
+    spans_begin(&s, dc, 0);
+    for (y = t; y < b; y++)
+        if (round_span(o, y, xs))
+            spans_row(&s, y, xs, 2);
+    spans_end(&s);
+}
+
+/* the outline's dots one after the other */
+typedef void (*DOTFN)(void *ctx, int x, int y, int quadrant);
+
+/**
+ * @brief The outline, counter-clockwise from the right-hand side's middle:
+ *        the quadrants upper right, upper left, lower left, lower right (0
+ *        to 3). Of the straight pieces between them only the last dot. The
+ *        same dot may come twice where two quadrants meet.
+ */
+static void round_walk(const ROUND *o, DOTFN fn, void *ctx)
+{
+    int d, x, e, k;
+    for (k = 0; k < 4; k++) {
+        int cx = k == 0 || k == 3 ? o->xr : o->xl, cy = k < 2 ? o->yt : o->yb;
+        int up = !(k & 1), n;
+        for (n = 0; n <= o->q.b; n++) {
+            d = up ? n : o->q.b - n;
+            x = quad_out(&o->q, d);
+            /* (in a straight side only its dot, the corner's row apart) */
+            e = o->q.b || d ? quad_in(&o->q, d) : 0;
+            if (up)
+                for (; x >= e; x--)
+                    fn(ctx, k == 0 ? cx + x : cx - x, k == 0 ? cy - d : cy + d, k);
+            else
+                for (; e <= x; e++)
+                    fn(ctx, k == 1 ? cx - e : cx + e, k == 1 ? cy - d : cy + d, k);
+        }
+    }
+}
+
+static void dot_add(void *ctx, int x, int y, int quadrant)
+{
+    (void)quadrant;
+    ol_add(ctx, x, y);
+}
+
+/**
+ * @brief The outline with the pen: one dot wide a polyline of its dots; a
+ *        wide pen fills what lies between the shape grown and the shape
+ *        shrunk by half the pen, a PS_INSIDEFRAME one what lies between the
+ *        shape and the shape shrunk by all of it (GD18, "pen", "wide": exact
+ *        for the ellipses and the round rectangles there).
+ */
+static void round_outline(LPDC dc, const ROUND *o)
+{
+    int w = pen_width(dc), frame = pen_of(dc)->lp.lopnStyle == 6;
+    if (w <= 1) {
+        OUTLINE ol;
+        if (!ol_begin(&ol, dc))
+            return;
+        round_walk(o, dot_add, &ol);
+        ol_end(&ol, 1);
+    } else {
+        SPANS s;
+        ROUND out, in;
+        RECT rc;
+        int lo = frame ? 0 : w / 2, hi = (w + 1) / 2, y, t, b, inside;
+        BOOL (*span)(const ROUND *, int, int *) = frame ? round_whole : round_span;
+        int whole = o->xr - o->xl < 2 && o->yb - o->yt < 2;     /* an ellipse stays one */
+        rc.left = sat16((long)o->l - lo);
+        rc.top = sat16((long)o->t - lo);
+        rc.right = sat16((long)o->r + (frame ? 0 : hi));
+        rc.bottom = sat16((long)o->b + (frame ? 0 : hi));
+        if (frame)
+            lo = hi = w;
+        round_begin(&out, &rc, whole ? 0x7FFF : (long)o->q.a + (frame ? 0 : lo),
+                    whole ? 0x7FFF : (long)o->q.b + (frame ? 0 : lo));
+        rc.left = sat16((long)o->l + hi);
+        rc.top = sat16((long)o->t + hi);
+        rc.right = sat16((long)o->r - lo);
+        rc.bottom = sat16((long)o->b - lo);
+        inside = rc.left < rc.right && rc.top < rc.bottom;
+        if (inside)
+            round_begin(&in, &rc, whole ? 0x7FFF : (long)o->q.a - hi,
+                        whole ? 0x7FFF : (long)o->q.b - hi);
+        t = out.t;
+        b = out.b;
+        visible_rows(dc, &t, &b);
+        spans_begin(&s, dc, 1);
+        for (y = t; y < b; y++) {
+            int xs[4], n = 2, k[2];
+            if (!span(&out, y, xs))
+                continue;
+            if (inside && span(&in, y, k)) {
+                xs[3] = xs[1];
+                xs[1] = k[0];
+                xs[2] = k[1];
+                n = 4;
+            }
+            spans_row(&s, y, xs, n);
+        }
+        spans_end(&s);
+        if (inside)
+            round_end(&in);
+        round_end(&out);
+    }
+}
+
+/**
+ * @brief An ellipse or round rectangle drawn: the inside with the brush, then
+ *        the outline with the pen.
+ */
+static void round_draw(HDC hdc, RECT *rc, long a, long b)
+{
+    LPDC dc = dc_get(hdc);
+    int pen = !pen_null(dc);
+    ROUND o;
+    round_begin(&o, rc, a, b);
+    dc = dc_get(hdc);
+    if (!brush_hollow(dc))
+        round_fill(dc, &o);
+    if (pen)
+        round_outline(dc, &o);
+    round_end(&o);
+}
+
+/* ---- wide pens ----
+   Fitted to GD18's lines ("pen", "wide": exact up to 8, for 10 and for 20
+   dots, some dots off at the round ends of 9, 13 and 31): a pen up to 5 dots
+   is a square, a bigger one the polygon around the dots of a circle, the
+   odd ones a dot less on the right and below. A line is the pen at both of
+   its ends and the band between the two corners that stand out furthest
+   to its sides. */
+
+typedef struct {
+    int w, r, lo, hi;                   /* the width, the circle's radius; the pen's rows
+                                           go from -lo to before hi */
+    XP h;                               /* each row's first dot and the one after its last */
+} WPEN;
+
+/** @brief A round pen's half width in row d (0 to r) from its middle. */
+static int wp_half(int r, int d)
+{
+    int t = (2 * r + 5) / 10;           /* (half the flat top's: 1, 1, 1, 2, 3 for r = 4, 5,
+                                           7, 10, 16) */
+    if (t < 1)
+        t = 1;
+    if (d >= r)
+        return t;
+    if (d <= t)
+        return r;
+    return (int)isqrt((long)r * r - (long)d * d);
+}
+
+/** @brief One side's corner is needed: does b lie at or inside a-c? */
+static BOOL wp_flat(POINT a, POINT b, POINT c)
+{
+    return ((long)b.x - a.x) * ((long)c.y - a.y) <= ((long)c.x - a.x) * ((long)b.y - a.y);
+}
+
+/**
+ * @brief Fills in the pen's rows on one side.
+ * @param wp   the pen
+ * @param side 0 left, 1 right
+ */
+static void wp_side(WPEN *wp, int side)
+{
+    XP hv = pts_alloc((long)wp->lo + wp->hi + 1);
+    POINT __far *v;
+    POINT __far *row = xptr(wp->h);
+    int y, n = 0, i;
+    if (!hv)
+        return;
+    v = xptr(hv);
+    row = xptr(wp->h);
+    for (y = -wp->lo; y <= wp->hi; y++) {
+        POINT c;
+        int x = wp_half(wp->r, y < 0 ? -y : y);
+        if (side && x > wp->hi)
+            x = wp->hi;
+        c.x = x;                        /* (the left side mirrored) */
+        c.y = y;
+        while (n > 1 && wp_flat(v[n - 2], v[n - 1], c))
+            n--;
+        v[n++] = c;
+    }
+    for (i = 0; i + 1 < n; i++)
+        for (y = v[i].y; y < v[i + 1].y; y++) {
+            POINT a = v[i], b = v[i + 1];
+            if (!side) {
+                a.x = -a.x;
+                b.x = -b.x;
+                row[y + wp->lo].x = edge_x(a, b, y);
+            } else
+                row[y + wp->lo].y = edge_x(a, b, y);
+        }
+    xfree(hv);
+}
+
+/** @brief A pen of w dots, w over 1. */
+static void wp_begin(WPEN *wp, int w)
+{
+    wp->w = w;
+    wp->h = 0;
+    if (w > 5) {
+        int i;
+        wp->r = wp->lo = (int)(((long)w + 1) / 2);
+        wp->hi = w / 2;
+        wp->h = pts_alloc((long)wp->lo + wp->hi);
+        if (wp->h) {
+            for (i = 0; i < wp->lo + wp->hi; i++) {
+                POINT __far *p = (POINT __far *)xptr(wp->h) + i;
+                p->x = -wp->lo;
+                p->y = wp->hi;
+            }
+            wp_side(wp, 0);
+            wp_side(wp, 1);
+            return;
+        }
+    }
+    wp->lo = w / 2;                     /* a square (a round one too, without memory) */
+    wp->hi = (int)(((long)w + 1) / 2);
+}
+
+/** @brief The pen's dots in row y with its middle at c joined to [*a, *b). */
+static void wp_dots(const WPEN *wp, POINT c, int y, long *a, long *b)
+{
+    long d = (long)y - c.y, x0, x1;
+    if (d < -(long)wp->lo || d >= wp->hi)
+        return;
+    if (wp->h) {
+        POINT __far *q = (POINT __far *)xptr(wp->h) + (int)(d + wp->lo);
+        x0 = (long)c.x + q->x;
+        x1 = (long)c.x + q->y;
+    } else {
+        x0 = (long)c.x - wp->lo;
+        x1 = (long)c.x + wp->hi;
+    }
+    if (x0 >= x1)
+        return;
+    if (x0 < *a)
+        *a = x0;
+    if (x1 > *b)
+        *b = x1;
+}
+
+/**
+ * @brief The corners of the pen that stand out furthest to the sides of a
+ *        line going down (or level) by dx, dy.
+ */
+static void wp_corners(const WPEN *wp, long dx, long dy, POINT *a, POINT *b)
+{
+    if (!wp->h) {
+        a->x = wp->hi;
+        a->y = dx > 0 ? -wp->lo : wp->hi;
+        b->x = -wp->lo;
+        b->y = dx > 0 ? wp->hi : -wp->lo;
+    } else {
+        long best = 0;
+        int y, i;
+        while (dx > 16383L || dx < -16383L || dy > 16383L) {
+            dx /= 2;
+            dy /= 2;
+        }
+        a->x = a->y = 0;
+        for (y = -wp->r; y <= wp->r; y++) {
+            int x = wp_half(wp->r, y < 0 ? -y : y);
+            long v = x * dy - y * dx;
+            /* (of a side along the line the corner nearest its middle) */
+            if (y == -wp->r || v > best ||
+                (v == best && max(x, y < 0 ? -y : y) < max(a->x, a->y < 0 ? -a->y : a->y))) {
+                best = v;
+                a->x = x;
+                a->y = y;
+            }
+        }
+        b->x = -a->x;
+        b->y = -a->y;
+        /* an odd pen's: a dot less below a flat line, right of a steep one */
+        if (wp->w & 1)
+            for (i = 0; i < 2; i++) {
+                POINT *c = i ? b : a;
+                long adx = dx < 0 ? -dx : dx;
+                if (adx > dy && c->y > 0)
+                    c->y--;
+                if (dy > adx && c->x > 0)
+                    c->x--;
+                if (c->x > wp->hi)
+                    c->x = wp->hi;
+                if (c->y > wp->hi)
+                    c->y = wp->hi;
+            }
+    }
+}
+
+/** @brief One line with the pen. */
+static void wp_line(SPANS *s, const WPEN *wp, POINT p, POINT q)
+{
+    POINT a, b, v[4];
+    int y, t, e, i, band;
+    if (p.y > q.y) {
+        POINT c = p;
+        p = q;
+        q = c;
+    }
+    band = p.x != q.x || p.y != q.y;
+    if (band) {
+        wp_corners(wp, (long)q.x - p.x, (long)q.y - p.y, &a, &b);
+        v[0].x = sat16((long)p.x + a.x); v[0].y = sat16((long)p.y + a.y);
+        v[1].x = sat16((long)q.x + a.x); v[1].y = sat16((long)q.y + a.y);
+        v[2].x = sat16((long)q.x + b.x); v[2].y = sat16((long)q.y + b.y);
+        v[3].x = sat16((long)p.x + b.x); v[3].y = sat16((long)p.y + b.y);
+    }
+    t = sat16((long)p.y - wp->lo);
+    e = sat16((long)q.y + wp->hi);
+    visible_rows(s->dc, &t, &e);
+    for (y = t; y < e; y++) {
+        long x0 = 0x7FFFFFFFL, x1 = -0x7FFFFFFFL;
+        wp_dots(wp, p, y, &x0, &x1);
+        wp_dots(wp, q, y, &x0, &x1);
+        for (i = 0; band && i < 4; i++) {
+            POINT c = v[i], d = v[(i + 1) & 3];
+            int x;
+            if (c.y > d.y) {
+                POINT h = c;
+                c = d;
+                d = h;
+            }
+            if (y < c.y || y >= d.y)
+                continue;
+            x = edge_x(c, d, y);
+            if (x < x0)
+                x0 = x;
+            if (x > x1)
+                x1 = x;
+        }
+        if (x0 < x1) {
+            int xs[2];
+            xs[0] = sat16(x0);
+            xs[1] = sat16(x1);
+            spans_row(s, y, xs, 2);
+        }
+    }
 }
 
 static int wide_polyline(LPDC dc, POINT __far *p, int n, int w)
 {
     SPANS s;
-    int i, y;
+    WPEN wp;
+    int i;
+    wp_begin(&wp, w);
     spans_begin(&s, dc, 1);
-    for (i = 0; i + 1 < n; i++) {
-        /* in 32 bits (points up to 65535 apart); the squares' sum fits
-           when each difference is at most 32767: a longer one halved
-           (only its direction counts) */
-        long dx = (long)p[i + 1].x - p[i].x, dy = (long)p[i + 1].y - p[i].y, len;
-        POINT q[4];
-        int ox, oy;
-        while (dx > 32767L || dx < -32767L || dy > 32767L || dy < -32767L) {
-            dx /= 2;
-            dy /= 2;
-        }
-        len = isqrt(dx * dx + dy * dy);
-        if (!len)
-            continue;
-        ox = (int)((-dy * w + len) / (2 * len));
-        oy = (int)((dx * w + len) / (2 * len));
-        q[0].x = sat16((long)p[i].x + ox);     q[0].y = sat16((long)p[i].y + oy);
-        q[1].x = sat16((long)p[i + 1].x + ox); q[1].y = sat16((long)p[i + 1].y + oy);
-        q[2].x = sat16((long)p[i + 1].x - ox); q[2].y = sat16((long)p[i + 1].y - oy);
-        q[3].x = sat16((long)p[i].x - ox);     q[3].y = sat16((long)p[i].y - oy);
-        fill_polygon(&s, q, 4, 1);
-    }
-    for (i = 0; i < n; i++) {
-        int l = p[i].x - w / 2, t = p[i].y - w / 2;
-        for (y = t; y < t + w; y++) {
-            int xs[2];
-            ellipse_row(l, t, l + w, t + w, y, &xs[0], &xs[1]);
-            xs[1]++;
-            if (xs[0] < xs[1])
-                spans_row(&s, y, xs, 2);
-        }
-    }
+    for (i = 0; i + 1 < n; i++)
+        wp_line(&s, &wp, p[i], p[i + 1]);
     spans_end(&s);
+    if (wp.h)
+        xfree(wp.h);
     return 1;
 }
 
@@ -587,19 +1107,18 @@ static void dev_box(LPDC dc, int l, int t, int r, int b, RECT *o)
     p[1] = t;
     p[2] = r;
     p[3] = b;
-    dc_lp_to_dp(dc, p, 2);
-    o->left = min(p[0], p[2]) + dc->dcOrg.x;
-    o->right = max(p[0], p[2]) + dc->dcOrg.x;
-    o->top = min(p[1], p[3]) + dc->dcOrg.y;
-    o->bottom = max(p[1], p[3]) + dc->dcOrg.y;
+    dc_lp_to_sp(dc, p, 2);
+    o->left = min(p[0], p[2]);
+    o->right = max(p[0], p[2]);
+    o->top = min(p[1], p[3]);
+    o->bottom = max(p[1], p[3]);
 }
 
 BOOL GDIAPI LineTo(HDC hdc, int x, int y)                         /* GDI.19 */
 {
-    LPDC dc = dc_out(hdc);
+    LPDC dc = dc_draw(hdc);
     POINT p[2];
-    if (mf_dc(hdc))
-        return mf_rec2(hdc, MR_LINETO, y, x);
+    MF_DRAW(mf_rec2(mf, MR_LINETO, y, x))
     if (!dc)
         return FALSE;
     p[0] = dc->cur;
@@ -608,22 +1127,17 @@ BOOL GDIAPI LineTo(HDC hdc, int x, int y)                         /* GDI.19 */
     dc->cur = p[1];
     if (pen_null(dc))
         return TRUE;
-    dc_lp_to_dp(dc, (int __far *)p, 2);
-    p[0].x += dc->dcOrg.x;
-    p[0].y += dc->dcOrg.y;
-    p[1].x += dc->dcOrg.x;
-    p[1].y += dc->dcOrg.y;
+    dc_lp_to_sp(dc, (int __far *)p, 2);
     out_polyline(dc, p, 2);
     return TRUE;
 }
 
 BOOL GDIAPI Polyline(HDC hdc, const POINT __far *pts, int n)      /* GDI.37 */
 {
-    LPDC dc = dc_out(hdc);
+    LPDC dc = dc_draw(hdc);
     XP h;
     int i, k;
-    if (mf_dc(hdc))
-        return mf_poly(hdc, MR_POLYLINE, pts, n);
+    MF_DRAW(mf_poly(mf, MR_POLYLINE, pts, n))
     if (!dc || n < 2)
         return FALSE;
     if (pen_null(dc))
@@ -668,11 +1182,10 @@ static void wide_frame(LPDC dc, RECT *r, int w)
 
 BOOL GDIAPI Rectangle(HDC hdc, int l, int t, int r, int b)        /* GDI.27 */
 {
-    LPDC dc = dc_out(hdc);
+    LPDC dc = dc_draw(hdc);
     RECT rc;
     int nopen, w;
-    if (mf_dc(hdc))
-        return mf_rec4(hdc, MR_RECTANGLE, b, r, t, l);
+    MF_DRAW(mf_rec4(mf, MR_RECTANGLE, b, r, t, l))
     if (!dc)
         return FALSE;
     dev_box(dc, l, t, r, b, &rc);
@@ -744,11 +1257,13 @@ BOOL GDIAPI Rectangle(HDC hdc, int l, int t, int r, int b)        /* GDI.27 */
 
 static BOOL polygon(HDC hdc, const POINT __far *pts, int n, int close_outline)
 {
-    LPDC dc = dc_out(hdc);
+    LPDC dc = dc_draw(hdc);
     XP h;
     POINT __far *q;
-    if (!dc || n < 2)
+    if (!dc || n < 0)
         return FALSE;
+    if (n < 2)
+        return TRUE;                    /* GD18 ("draw"): nothing drawn, TRUE */
     h = to_screen(dc, pts, n, 1);
     if (!h)
         return FALSE;
@@ -768,8 +1283,7 @@ static BOOL polygon(HDC hdc, const POINT __far *pts, int n, int close_outline)
 
 BOOL GDIAPI Polygon(HDC hdc, const POINT __far *pts, int n)       /* GDI.36 */
 {
-    if (mf_dc(hdc))
-        return mf_poly(hdc, MR_POLYGON, pts, n);
+    MF_DRAW(mf_poly(mf, MR_POLYGON, pts, n))
     return polygon(hdc, pts, n, 1);
 }
 
@@ -779,12 +1293,11 @@ BOOL GDIAPI Polygon(HDC hdc, const POINT __far *pts, int n)       /* GDI.36 */
    edge back to a polygon's first point */
 BOOL GDIAPI PolyPolygon(HDC hdc, const POINT __far *pts, const int __far *counts, int n) /* GDI.450 */
 {
-    LPDC dc = dc_out(hdc);
+    LPDC dc = dc_draw(hdc);
     long total = 0;
     int i, base;
     XP h;
-    if (mf_dc(hdc))
-        return mf_polypoly(hdc, pts, counts, n);
+    MF_DRAW(mf_polypoly(mf, pts, counts, n))
     if (!dc || n <= 0)
         return FALSE;
     for (i = 0; i < n; i++) {
@@ -812,224 +1325,168 @@ BOOL GDIAPI PolyPolygon(HDC hdc, const POINT __far *pts, const int __far *counts
     return TRUE;
 }
 
+/* GD5 on 3.1: an 8000 x 8000 ellipse is drawn, 10000 x 10000 fails, 10000 x
+   64 is drawn; an 18064 x 18064 arc fails, a round rectangle of that size
+   does not. UNVERIFIED: the limit; here the product of the half axes up to
+   2^24 */
+#define CURVE_TOO_BIG(rc) \
+    ((((long)(rc).right - (rc).left) / 2) * (((long)(rc).bottom - (rc).top) / 2) > 0x1000000L)
+
+/**
+ * @brief The box of an ellipse, round rectangle or arc.
+ * @return FALSE for one with no dot between its edges, which 3.1 refuses
+ *         (GD18, "draw": Ellipse(5, 5, 6, 6) answers 0)
+ */
+static BOOL curve_box(LPDC dc, int l, int t, int r, int b, RECT *rc)
+{
+    dev_box(dc, l, t, r, b, rc);
+    return (long)rc->right - rc->left > 1 && (long)rc->bottom - rc->top > 1;
+}
+
 BOOL GDIAPI Ellipse(HDC hdc, int l, int t, int r, int b)          /* GDI.24 */
 {
-    LPDC dc = dc_out(hdc);
+    LPDC dc = dc_draw(hdc);
     RECT rc;
-    int nopen;
-    if (mf_dc(hdc))
-        return mf_rec4(hdc, MR_ELLIPSE, b, r, t, l);
-    if (!dc)
+    MF_DRAW(mf_rec4(mf, MR_ELLIPSE, b, r, t, l))
+    if (!dc || !curve_box(dc, l, t, r, b, &rc))
         return FALSE;
-    dev_box(dc, l, t, r, b, &rc);
-    nopen = pen_null(dc);
-    if (rc.left >= rc.right || rc.top >= rc.bottom)
-        return TRUE;
-    /* GD5 on 3.1: an 8000 x 8000 ellipse is drawn, 10000 x 10000 fails,
-       10000 x 64 is drawn. UNVERIFIED: the limit; here the product of the
-       half axes up to 2^24 */
-    if ((((long)rc.right - rc.left) / 2) * (((long)rc.bottom - rc.top) / 2) > 0x1000000L)
+    if (CURVE_TOO_BIG(rc))
         return FALSE;
-    {
-        EROWS e;
-        er_begin(&e, rc.left, rc.top, rc.right, rc.bottom);
-        dc = dc_get(hdc);
-        if (!brush_hollow(dc)) {
-            SPANS s;
-            spans_begin(&s, dc, 0);
-            ellipse_fill(&s, &e);
-            spans_end(&s);
-        }
-        if (!nopen)
-            ellipse_outline(dc, &e);
-        er_end(&e);
-    }
+    round_draw(hdc, &rc, 0x7FFF, 0x7FFF);
     return TRUE;
 }
 
-/* UNVERIFIED: round rectangles as a rectangle with elliptic corners */
+/**
+ * @brief RoundRect: a rectangle whose corners are quadrants of an ellipse
+ *        ew across and eh high (their radii half of it, cut: GD18, "rrect").
+ */
 BOOL GDIAPI RoundRect(HDC hdc, int l, int t, int r, int b, int ew, int eh) /* GDI.28 */
 {
-    LPDC dc = dc_out(hdc);
+    LPDC dc = dc_draw(hdc);
     RECT rc;
-    int nopen, y, w, h;
-    SPANS s;
-    EROWS e;
-    if (mf_dc(hdc))
-        return mf_rec6(hdc, MR_ROUNDRECT, eh, ew, b, r, t, l);
-    if (!dc)
+    long w, h;
+    MF_DRAW(mf_rec6(mf, MR_ROUNDRECT, eh, ew, b, r, t, l))
+    if (!dc || !curve_box(dc, l, t, r, b, &rc))
         return FALSE;
-    dev_box(dc, l, t, r, b, &rc);
     w = dc_scale_x(dc, ew);
     h = dc_scale_y(dc, eh);
-    if (w < 0) w = -w;
-    if (h < 0) h = -h;
-    if (w > rc.right - rc.left) w = rc.right - rc.left;
-    if (h > rc.bottom - rc.top) h = rc.bottom - rc.top;
-    nopen = pen_null(dc);
-    if (nopen) {
-        rc.right--;
-        rc.bottom--;
-    }
-    if (rc.left >= rc.right || rc.top >= rc.bottom)
-        return TRUE;
-    /* row extents: an ellipse of w x h split in its middle (its rows
-       computed once: every middle row is its middle one) */
-    er_begin(&e, rc.left, rc.top, rc.left + w, rc.top + h);
-    dc = dc_get(hdc);
-    if (!brush_hollow(dc)) {
-        spans_begin(&s, dc, 0);
-        for (y = rc.top + !nopen; y < rc.bottom - !nopen; y++) {
-            int xs[2], ey, x0, x1;
-            if (y < rc.top + h / 2)
-                ey = rc.top + (y - rc.top);
-            else if (y >= rc.bottom - (h - h / 2))
-                ey = rc.top + h - (rc.bottom - y);
-            else
-                ey = rc.top + h / 2;
-            er_row(&e, ey, &x0, &x1);
-            xs[0] = rc.left + (x0 - rc.left) + !nopen;
-            xs[1] = rc.right - (rc.left + w - (x1 + 1)) - !nopen;
-            if (xs[0] < xs[1])
-                spans_row(&s, y, xs, 2);
-        }
-        spans_end(&s);
-    }
-    if (!nopen) {
-        OUTLINE o;
-        if (!ol_begin(&o, dc, 2 * ((long)rc.bottom - rc.top) + 4)) {
-            er_end(&e);
-            return FALSE;
-        }
-        for (y = rc.top; y < rc.bottom; y++) {
-            int ey, x0, x1;
-            if (y < rc.top + h / 2)
-                ey = y;
-            else if (y >= rc.bottom - (h - h / 2))
-                ey = rc.top + h - (rc.bottom - y);
-            else
-                ey = rc.top + h / 2;
-            er_row(&e, ey, &x0, &x1);
-            ol_add(&o, rc.right - 1 - (rc.left + w - (x1 + 1)), y);
-        }
-        for (y = rc.bottom - 1; y >= rc.top; y--) {
-            int ey, x0, x1;
-            if (y < rc.top + h / 2)
-                ey = y;
-            else if (y >= rc.bottom - (h - h / 2))
-                ey = rc.top + h - (rc.bottom - y);
-            else
-                ey = rc.top + h / 2;
-            er_row(&e, ey, &x0, &x1);
-            ol_add(&o, x0, y);
-        }
-        ol_end(&o);
-    }
-    er_end(&e);
+    if (w < 0)
+        w = -w;
+    if (h < 0)
+        h = -h;
+    round_draw(hdc, &rc, w / 2, h / 2);
     return TRUE;
 }
 
-/* ---- arcs: UNVERIFIED approximations (the outline points between the
-   two radials, counter-clockwise from the start radial) ---- */
+/* ---- arcs ----
+   The outline's dots, counter-clockwise, from the first at or after the
+   start radial to the first at or after the end radial, both through the
+   box's middle; the last dot is a line's end, not drawn (GD18, "arc",
+   "pie", "chord": exact but for one dot at the end of some). */
 
-static long cross(int ax, int ay, int bx, int by)
+typedef struct {
+    int rx, ry, cx, cy, q;              /* the radial, y upwards; the middle; its quadrant */
+    long i, at;                         /* the dots so far; the one found, or -1 */
+} RADIAL;
+
+static void dot_radial(void *ctx, int x, int y, int k)
 {
-    return (long)ax * by - (long)ay * bx;
+    RADIAL *a = ctx;
+    if (a->at < 0) {
+        if (k == a->q) {
+            int px = x - a->cx, py = a->cy - y;
+            if ((long)a->rx * py - (long)a->ry * px >= 0)
+                a->at = a->i;
+        } else if (a->q < 3 && k == a->q + 1)
+            a->at = a->i;
+    }
+    a->i++;
 }
 
-/* is point (x, y) (relative to the centre) counter-clockwise from s and
-   clockwise from e (screen y downwards: counter-clockwise on screen) */
-static int in_arc(int x, int y, int sx, int sy, int ex, int ey)
+/** @brief The number of the outline's dot a radial through (x, y) meets. */
+static long radial_at(const ROUND *o, long x, long y, long *total)
 {
-    long a = cross(sx, sy, x, y), b = cross(x, y, ex, ey), se = cross(sx, sy, ex, ey);
-    if (!se && (long)sx * ex + (long)sy * ey > 0)
-        return 1;                /* the same radial: the whole ellipse (GD5 on 3.1) */
-    if (se <= 0)                 /* the arc spans less than half a turn */
-        return a <= 0 && b <= 0;
-    return a <= 0 || b <= 0;
+    RADIAL a;
+    long rx, ry;
+    a.cx = (int)(((long)o->xl + o->xr + 1) >> 1);
+    a.cy = (int)(((long)o->yt + o->yb + 1) >> 1);
+    /* its quadrant about the true middle (two dots for even sides) */
+    rx = 2 * x - ((long)o->xl + o->xr);
+    ry = ((long)o->yt + o->yb) - 2 * y;
+    a.q = rx > 0 && ry >= 0 ? 0 : rx <= 0 && ry > 0 ? 1 : rx < 0 ? 2 : 3;
+    rx = x - a.cx;
+    ry = a.cy - y;
+    while (rx > 16383 || rx < -16383 || ry > 16383 || ry < -16383) {
+        rx /= 2;
+        ry /= 2;
+    }
+    a.rx = (int)rx;
+    a.ry = (int)ry;
+    a.i = 0;
+    a.at = -1;
+    round_walk(o, dot_radial, &a);
+    *total = a.i;
+    return a.at < 0 ? 0 : a.at;
 }
 
+typedef struct {
+    OUTLINE ol;
+    long i, from, to;
+} ARCDOTS;
+
+static void dot_arc(void *ctx, int x, int y, int k)
+{
+    ARCDOTS *a = ctx;
+    (void)k;
+    if (a->i >= a->from && a->i <= a->to)
+        ol_add(&a->ol, x, y);
+    a->i++;
+}
+
+/**
+ * @brief Arc, Pie and Chord.
+ * @param kind 0 an arc, 1 a pie (closed through the middle), 2 a chord
+ */
 static BOOL arcs(HDC hdc, int l, int t, int r, int b, int x3, int y3, int x4, int y4, int kind)
 {
-    LPDC dc = dc_out(hdc);
+    LPDC dc = dc_draw(hdc);
     RECT rc;
-    int p3[2], p4[2], cx, cy, y, n = 0, nopen;
-    XP hp;
-    POINT __far *p;
-    EROWS e;
-    if (!dc)
+    ROUND o;
+    ARCDOTS a;
+    int p[4];
+    long n;
+    if (!dc || !curve_box(dc, l, t, r, b, &rc) || CURVE_TOO_BIG(rc))
         return FALSE;
-    dev_box(dc, l, t, r, b, &rc);
-    p3[0] = x3; p3[1] = y3; p4[0] = x4; p4[1] = y4;
-    dc_lp_to_dp(dc, p3, 1);
-    dc_lp_to_dp(dc, p4, 1);
-    cx = (rc.left + rc.right - 1) / 2;
-    cy = (rc.top + rc.bottom - 1) / 2;
-    p3[0] += dc->dcOrg.x - cx; p3[1] += dc->dcOrg.y - cy;
-    p4[0] += dc->dcOrg.x - cx; p4[1] += dc->dcOrg.y - cy;
-    nopen = pen_null(dc);
-    hp = pts_alloc(2 * ((long)rc.bottom - rc.top) + 8);  /* UNVERIFIED: 3.1 past 8000 rows */
-    if (!hp)
+    p[0] = x3;
+    p[1] = y3;
+    p[2] = x4;
+    p[3] = y4;
+    dc_lp_to_sp(dc, p, 2);
+    if (!ol_begin(&a.ol, dc))
         return FALSE;
-    er_begin(&e, rc.left, rc.top, rc.right, rc.bottom);
+    round_begin(&o, &rc, 0x7FFF, 0x7FFF);
     dc = dc_get(hdc);
-    p = (POINT __far *)xptr(hp);
-    /* walk the outline counter-clockwise from the right-hand side's top */
-    {
-        int start = -1, i, m = 0, total;
-        POINT __far *o = p;
-        for (y = rc.bottom - 1; y >= rc.top; y--) {     /* right side, up */
-            int x0, x1;
-            er_row(&e, y, &x0, &x1);
-            o[m].x = x1; o[m].y = y; m++;
-        }
-        for (y = rc.top; y < rc.bottom; y++) {          /* left side, down */
-            int x0, x1;
-            er_row(&e, y, &x0, &x1);
-            o[m].x = x0; o[m].y = y; m++;
-        }
-        total = m;
-        /* the points inside the arc, in order, starting after a gap */
-        for (i = 0; i < total; i++)
-            if (!in_arc(o[i].x - cx, o[i].y - cy, p3[0], p3[1], p4[0], p4[1])) {
-                start = i;
-                break;
-            }
-        if (start < 0)
-            start = 0;
-        {
-            XP hq = pts_alloc((long)total + 4);
-            POINT __far *q;
-            if (!hq) {
-                er_end(&e);
-                xfree(hp);
-                return FALSE;
-            }
-            q = (POINT __far *)xptr(hq);
-            p = (POINT __far *)xptr(hp);
-            for (i = 0; i < total; i++) {
-                POINT pt = p[(start + i) % total];
-                if (in_arc(pt.x - cx, pt.y - cy, p3[0], p3[1], p4[0], p4[1]))
-                    q[n++] = pt;
-            }
-            if (kind == 1 && n) {                /* pie: back to the centre */
-                q[n].x = cx; q[n].y = cy; n++;
-                q[n] = q[0]; n++;
-            } else if (kind == 2 && n)           /* chord: close */
-                q[n++] = q[0];
-            if (kind && !brush_hollow(dc) && n > 2) {
-                SPANS s;
-                spans_begin(&s, dc, 0);
-                fill_polygon(&s, q, n - 1, 0);
-                spans_end(&s);
-            }
-            if (!nopen && n > 1)
-                out_polyline(dc, (POINT __far *)q, n);
-            xfree(hq);
-        }
+    a.from = radial_at(&o, p[0], p[1], &n);
+    a.to = radial_at(&o, p[2], p[3], &n);
+    if (a.to <= a.from)                 /* (the same radial: all of it, GD5) */
+        a.to += n;
+    a.i = 0;
+    round_walk(&o, dot_arc, &a);
+    if (a.to >= n)
+        round_walk(&o, dot_arc, &a);
+    if (kind == 1)
+        ol_add(&a.ol, o.xl, o.yt);
+    round_end(&o);
+    if (kind && !a.ol.pieces && a.ol.n > 2 && !brush_hollow(dc)) {
+        SPANS s;
+        spans_begin(&s, dc, 0);
+        fill_polygon(&s, (POINT __far *)xptr(a.ol.h), a.ol.n, 0);
+        spans_end(&s);
     }
-    er_end(&e);
-    xfree(hp);
+    if (!pen_null(dc))
+        ol_end(&a.ol, kind != 0);
+    else
+        xfree(a.ol.h);
     return TRUE;
 }
 
@@ -1050,7 +1507,8 @@ typedef struct {
     DRVSCANLR scan;
     DWORD pc;
     WORD out;                           /* ScanLR's style for a pixel not filled */
-    RECT box;
+    LPRGN rgn;                          /* the composite region, which bounds the area */
+    RECT box;                           /* ... and its box */
     WORD rowb;                          /* bytes a row of the marks */
     HGLOBAL hmark, hstack;
     BYTE __far *mark;                   /* a bit a pixel of the box: filled */
@@ -1097,30 +1555,56 @@ static int ff_scan(FILL *f, int x, int y, WORD style)
     return (int)f->scan(f->dev, x, y, f->pc, style);
 }
 
-/* the area around (x, y) (device coordinates, in the box): its spans
+/**
+ * @brief The region's rectangle in row y that x is in, or the next one to
+ *        the right.
+ * @return its left and right ends in *l and *r (from x on: *l at least x);
+ *         FALSE when there is none
+ */
+static int ff_clip(FILL *f, int x, int y, int *l, int *r)
+{
+    WORD i;
+    int any = 0;
+    for (i = 0; i < f->rgn->n; i++) {
+        RECT __far *c = &f->rgn->r[i];
+        if (y < c->top || y >= c->bottom || x >= c->right || (any && c->left >= *l))
+            continue;
+        *l = c->left;
+        *r = c->right;
+        any = 1;
+    }
+    return any;
+}
+
+/* the area around (x, y) (device coordinates, in the region): its spans
    marked, each run of the area on the rows above and below pushed */
 static void ff_search(FILL *f, int x, int y)
 {
     ff_push(f, x, y);
     while (f->nstack) {
-        int l, r, k, ny, d;
+        int l, r, k, ny, d, cl, cr;
         f->nstack--;
         x = f->stack[f->nstack].x;
         y = f->stack[f->nstack].y;
-        if (ff_marked(f, x, y))
+        if (ff_marked(f, x, y) || !ff_clip(f, x, y, &cl, &cr))
             continue;
         k = ff_scan(f, x, y, f->out | 2);
-        l = k < f->box.left ? f->box.left : k + 1;
+        l = k < cl ? cl : k + 1;
         k = ff_scan(f, x, y, f->out);
-        r = k < 0 || k > f->box.right ? f->box.right : k;
+        r = k < 0 || k > cr ? cr : k;
         for (k = l; k < r; k++)
             *ff_at(f, k, y) |= 0x80 >> ((k - f->box.left) & 7);
         for (d = -1; d <= 1; d += 2) {
             ny = y + d;
             if (ny < f->box.top || ny >= f->box.bottom)
                 continue;
-            for (k = l; k < r; ) {
-                int e = ff_scan(f, k, ny, f->out);
+            for (k = l; k < r && ff_clip(f, k, ny, &cl, &cr); ) {
+                int e;
+                if (k < cl) {           /* (outside the region up to there) */
+                    k = cl;
+                    continue;
+                }
+                e = ff_scan(f, k, ny, f->out);
                 if (e == k) {           /* not in the area: the next that is */
                     e = ff_scan(f, k, ny, f->out ^ 1);
                     if (e < 0)
@@ -1130,8 +1614,8 @@ static void ff_search(FILL *f, int x, int y)
                 }
                 if (!ff_marked(f, k, ny))
                     ff_push(f, k, ny);
-                if (e < 0)
-                    break;
+                if (e < 0 || e > cr)
+                    e = cr;
                 k = e;
             }
         }
@@ -1145,9 +1629,9 @@ static void ff_search(FILL *f, int x, int y)
    (FLOODFILLBORDER) or of the colour (FLOODFILLSURFACE, 1), filled with
    the brush; FALSE when (x, y) is outside the clip region or not in such
    an area. The whole area is found before any of it is painted (the
-   brush's own pixels never stop or extend it). UNVERIFIED: 3.1's
-   connectivity, and how its search treats the clip region (here it
-   searches the region's box and paints only the region). */
+   brush's own pixels never stop or extend it). The clip region bounds the
+   search too (GD18, "flood": two clip rectangles are not joined outside
+   it). */
 BOOL GDIAPI ExtFloodFill(HDC hdc, int x, int y, COLORREF c, WORD type) /* GDI.372 */
 {
     LPDC dc;
@@ -1162,27 +1646,30 @@ BOOL GDIAPI ExtFloodFill(HDC hdc, int x, int y, COLORREF c, WORD type) /* GDI.37
         mf_recw(hdc, MR_EXTFLOODFILL, 5, w);
         return FALSE;
     }
-    dc = dc_out(hdc);
+    dc = dc_draw(hdc);
     if (!dc)
         return FALSE;
     f.scan = (DRVSCANLR)dc->dev->fn[DRV_SCANLR];
-    if (!f.scan || brush_hollow(dc))
+    if (!f.scan)
         return FALSE;
     p[0] = x;
     p[1] = y;
-    dc_lp_to_dp(dc, p, 1);
-    x = p[0] + dc->dcOrg.x;
-    y = p[1] + dc->dcOrg.y;
+    dc_lp_to_sp(dc, p, 1);
+    x = p[0];
+    y = p[1];
     if (!PtInRegion(dc->hRao, x, y))
         return FALSE;
     dc = dc_get(hdc);
     f.dev = dc->lpPDevice;
-    ((DRVCOLORINFO)dc->dev->fn[DRV_COLORINFO])(dc->lpPDevice, c, &f.pc);
-    f.out = type == 1 ? 0 : 1;
+    ((DRVCOLORINFO)dc->dev->fn[DRV_COLORINFO])(dc->lpPDevice, dev_rgb(dc, c), &f.pc);
+    f.out = type ? 0 : 1;               /* (GD18: 2 as FLOODFILLSURFACE too) */
     if (ff_scan(&f, x, y, f.out) == x)
         return FALSE;                   /* (x, y) is not in such an area */
+    if (brush_hollow(dc))
+        return TRUE;                    /* (GD18) */
     rao = rgn_ptr(dc->hRao);
     f.box = rao->box;
+    f.rgn = rao;
     f.rowb = (WORD)(((long)f.box.right - f.box.left + 7) >> 3);
     f.hmark = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT,
                           (DWORD)f.rowb * ((long)f.box.bottom - f.box.top));
@@ -1236,22 +1723,19 @@ BOOL GDIAPI FloodFill(HDC hdc, int x, int y, COLORREF c)          /* GDI.25 */
 
 BOOL GDIAPI Arc(HDC hdc, int l, int t, int r, int b, int x3, int y3, int x4, int y4) /* GDI.23 */
 {
-    if (mf_dc(hdc))
-        return mf_arc(hdc, MR_ARC, l, t, r, b, x3, y3, x4, y4);
+    MF_DRAW(mf_arc(mf, MR_ARC, l, t, r, b, x3, y3, x4, y4))
     return arcs(hdc, l, t, r, b, x3, y3, x4, y4, 0);
 }
 
 BOOL GDIAPI Pie(HDC hdc, int l, int t, int r, int b, int x3, int y3, int x4, int y4) /* GDI.26 */
 {
-    if (mf_dc(hdc))
-        return mf_arc(hdc, MR_PIE, l, t, r, b, x3, y3, x4, y4);
+    MF_DRAW(mf_arc(mf, MR_PIE, l, t, r, b, x3, y3, x4, y4))
     return arcs(hdc, l, t, r, b, x3, y3, x4, y4, 1);
 }
 
 BOOL GDIAPI Chord(HDC hdc, int l, int t, int r, int b, int x3, int y3, int x4, int y4) /* GDI.348 */
 {
-    if (mf_dc(hdc))
-        return mf_arc(hdc, MR_CHORD, l, t, r, b, x3, y3, x4, y4);
+    MF_DRAW(mf_arc(mf, MR_CHORD, l, t, r, b, x3, y3, x4, y4))
     return arcs(hdc, l, t, r, b, x3, y3, x4, y4, 2);
 }
 
@@ -1358,88 +1842,52 @@ static void rb_end(RBUILD *b, HRGN h)
     rgn_set_data(h, b->x);
 }
 
-static HRGN rgn_from_rows(int t, int b, int l, int r, int kind)
+/**
+ * @brief A round box's region: the rows its inside is filled in (GD18,
+ *        "ellrgn", "rrrgn").
+ */
+static HRGN rgn_round(int l, int t, int r, int b, long ra, long rb_)
 {
     HRGN h = rgn_new(0, 0, 0, 0);
     RBUILD rb;
-    EROWS e;
-    int y;
-    (void)kind;
+    ROUND o;
+    RECT rc;
+    int y, xs[2];
     if (!h)
         return 0;
     if (!rb_begin(&rb))
         return h;
-    er_begin(&e, l, t, r, b);
-    for (y = t; y < b; y++) {
-        int xs[2];
-        er_row(&e, y, &xs[0], &xs[1]);
-        if (xs[0] > xs[1])
-            continue;
-        xs[1]++;
-        rb_row(&rb, y, xs, 2);
-    }
-    er_end(&e);
+    rc.left = l;
+    rc.top = t;
+    rc.right = r;
+    rc.bottom = b;
+    round_begin(&o, &rc, ra, rb_);
+    for (y = t; y < b; y++)
+        if (round_span(&o, y, xs))
+            rb_row(&rb, y, xs, 2);
+    round_end(&o);
     rb_end(&rb, h);
     return h;
 }
 
-/* UNVERIFIED: 3.1's elliptic region rows */
 HRGN GDIAPI CreateEllipticRgn(int l, int t, int r, int b)        /* GDI.54 */
 {
-    if (l == r || t == b)
-        return 0;               /* observed (US50): (0, 0, 0, 0) gives NULL */
-    return rgn_from_rows(min(t, b), max(t, b), min(l, r), max(l, r), 0);
+    if ((l < r ? (long)r - l : (long)l - r) < 2 || (t < b ? (long)b - t : (long)t - b) < 2)
+        return 0;               /* observed (US50, GD18): NULL for a side of 0 or 1 */
+    return rgn_round(min(l, r), min(t, b), max(l, r), max(t, b), 0x7FFF, 0x7FFF);
 }
 
-/* a rectangle with corners of an ellipse ew x eh, as RoundRect fills it
-   (UNVERIFIED: 3.1's rows); an empty one is an empty region, not NULL
-   (observed, US50: (0, 0, 0, 0, 0, 0) gives a region) */
+/* a rectangle with corners of an ellipse ew x eh, as RoundRect fills it; an
+   empty one is an empty region, not NULL (observed, US50: (0, 0, 0, 0, 0,
+   0) gives a region) */
 HRGN GDIAPI CreateRoundRectRgn(int l, int t, int r, int b, int ew, int eh) /* GDI.444 */
 {
-    HRGN h;
-    RBUILD rb;
-    EROWS e;
-    int y, w, hh, x;
-    if (l > r)
-        x = l, l = r, r = x;
-    if (t > b)
-        x = t, t = b, b = x;
-    h = rgn_new(0, 0, 0, 0);
-    if (!h || l >= r || t >= b)
-        return h;
-    w = ew < 0 ? -ew : ew;
-    hh = eh < 0 ? -eh : eh;
-    if (w > r - l)
-        w = r - l;
-    if (hh > b - t)
-        hh = b - t;
-    if (!rb_begin(&rb))
-        return h;
-    if (w && hh)
-        er_begin(&e, l, t, l + w, t + hh);
-    for (y = t; y < b; y++) {
-        int xs[2], ey, x0, x1;
-        if (y < t + hh / 2)
-            ey = y;
-        else if (y >= b - (hh - hh / 2))
-            ey = t + hh - (b - y);
-        else
-            ey = t + hh / 2;
-        if (w && hh) {
-            er_row(&e, ey, &x0, &x1);
-            xs[0] = x0;
-            xs[1] = r - (l + w - (x1 + 1));
-        } else {
-            xs[0] = l;
-            xs[1] = r;
-        }
-        if (xs[0] < xs[1])
-            rb_row(&rb, y, xs, 2);
-    }
-    if (w && hh)
-        er_end(&e);
-    rb_end(&rb, h);
-    return h;
+    long w = ew < 0 ? -(long)ew : ew, h = eh < 0 ? -(long)eh : eh;
+    if (l == r || t == b)
+        return rgn_new(0, 0, 0, 0);
+    if (w < 2 || h < 2)                 /* no corners: the rectangle, all of it (GD18) */
+        return CreateRectRgn(min(l, r), min(t, b), max(l, r), max(t, b));
+    return rgn_round(min(l, r), min(t, b), max(l, r), max(t, b), w / 2, h / 2);
 }
 
 HRGN GDIAPI CreateEllipticRgnIndirect(const RECT __far *rc)       /* GDI.55 */
@@ -1447,13 +1895,28 @@ HRGN GDIAPI CreateEllipticRgnIndirect(const RECT __far *rc)       /* GDI.55 */
     return rc ? CreateEllipticRgn(rc->left, rc->top, rc->right, rc->bottom) : 0;
 }
 
-HRGN GDIAPI CreatePolygonRgn(const POINT __far *pts, int n, int mode) /* GDI.63 */
+/**
+ * @brief The region of polygons' edges, each polygon closed.
+ * @param pts    their points, device coordinates
+ * @param counts how many each has
+ * @param npoly  how many polygons
+ * @param mode   WINDING for 2 and 0, ALTERNATE for 1 and 3 (GD18, "polyrgn")
+ * @return the region, or 0
+ */
+static HRGN rgn_polys(const POINT __far *pts, const int __far *counts, int npoly, int mode)
 {
-    HRGN h = rgn_new(0, 0, 0, 0);
+    HRGN h;
     POINT __far *p;
     XP hp;
     RBUILD rb;
-    int i, y, ymin, ymax;
+    long n = 0;
+    int i, k, base, y, ymin, ymax;
+    for (k = 0; k < npoly; k++) {
+        if (counts[k] < 0)
+            return 0;
+        n += counts[k];
+    }
+    h = rgn_new(0, 0, 0, 0);
     if (!h || n < 3)
         return h;
     hp = pts_alloc(n);
@@ -1462,10 +1925,10 @@ HRGN GDIAPI CreatePolygonRgn(const POINT __far *pts, int n, int mode) /* GDI.63 
         return 0;
     }
     p = (POINT __far *)xptr(hp);
-    for (i = 0; i < n; i++)
+    for (i = 0; i < (int)n; i++)
         p[i] = pts[i];
     ymin = ymax = p[0].y;
-    for (i = 1; i < n; i++) {
+    for (i = 1; i < (int)n; i++) {
         if (p[i].y < ymin) ymin = p[i].y;
         if (p[i].y > ymax) ymax = p[i].y;
     }
@@ -1476,8 +1939,9 @@ HRGN GDIAPI CreatePolygonRgn(const POINT __far *pts, int n, int mode) /* GDI.63 
     for (y = ymin; y < ymax; y++) {
         int xs[128], d[128], out[128], m = 0, j, w = 0, no = 0;
         p = (POINT __far *)xptr(hp);
-        for (i = 0; i < n && m < 128; i++) {
-            POINT a = p[i], b = p[(i + 1) % n];
+        for (k = 0, base = 0; k < npoly; base += counts[k], k++)
+        for (i = 0; i < counts[k] && m < 128; i++) {
+            POINT a = p[base + i], b = p[base + (i + 1) % counts[k]];
             int dir = 1;
             if (a.y == b.y)
                 continue;
@@ -1495,7 +1959,7 @@ HRGN GDIAPI CreatePolygonRgn(const POINT __far *pts, int n, int mode) /* GDI.63 
         for (i = 0; i + 1 < m; i++) {
             int in;
             w += d[i];
-            in = mode == 2 ? w != 0 : (i & 1) == 0;
+            in = mode & 1 ? (i & 1) == 0 : w != 0;
             if (in && xs[i] < xs[i + 1]) {
                 out[no++] = xs[i];
                 out[no++] = xs[i + 1];
@@ -1506,4 +1970,57 @@ HRGN GDIAPI CreatePolygonRgn(const POINT __far *pts, int n, int mode) /* GDI.63 
     rb_end(&rb, h);
     xfree(hp);
     return h;
+}
+
+HRGN GDIAPI CreatePolygonRgn(const POINT __far *pts, int n, int mode) /* GDI.63 */
+{
+    return rgn_polys(pts, (const int __far *)&n, 1, mode);
+}
+
+HRGN GDIAPI CreatePolyPolygonRgn(const POINT __far *pts, const int __far *counts, int n,
+                                 int mode)                            /* GDI.451 */
+{
+    return pts && counts ? rgn_polys(pts, counts, n, mode) : 0;
+}
+
+/**
+ * @brief LineDDA: every dot of a line but the last to a callback.
+ *
+ * As 3.1 (GD18, "dda"): as many dots as the longer side is; the other
+ * coordinate rounded to nearest, a half staying with the start, except on a
+ * line going up, where it goes on.
+ *
+ * @param x1 the start
+ * @param y1
+ * @param x2 the end
+ * @param y2
+ * @param fn receives x, y and data
+ * @param data the program's
+ */
+void GDIAPI LineDDA(int x1, int y1, int x2, int y2, FARPROC fn, DWORD data) /* GDI.100 */
+{
+    long dx = (long)x2 - x1, dy = (long)y2 - y1;
+    long ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, n = max(ax, ay), i, e;
+    int x = x1, y = y1;
+    if (!fn)
+        return;
+    /* e: twice the other coordinate's distance run, less what was stepped */
+    e = dy >= 0 ? n - 1 : n;
+    for (i = 0; i < n; i++) {
+        ((void (__far __pascal *)(int, int, DWORD))fn)(x, y, data);
+        e += 2 * (ax >= ay ? ay : ax);
+        if (ax >= ay) {
+            x += dx < 0 ? -1 : 1;
+            if (e >= 2 * n) {
+                e -= 2 * n;
+                y += dy < 0 ? -1 : 1;
+            }
+        } else {
+            y += dy < 0 ? -1 : 1;
+            if (e >= 2 * n) {
+                e -= 2 * n;
+                x += dx < 0 ? -1 : 1;
+            }
+        }
+    }
 }

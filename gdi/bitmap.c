@@ -43,8 +43,32 @@ BYTE __far *bm_scan(LPPBITMAP pb, int y)
 }
 
 static DWORD bits_copy(HBITMAP h, DWORD n, void __far *buf, int get);
+static HBITMAP bm_make(int w, int h, int planes, int bpp, WORD line, const void __far *bits,
+                       WORD flags);
 
+/**
+ * @brief Makes a bitmap.
+ * @param w      its width
+ * @param h      its height
+ * @param planes its planes
+ * @param bpp    its bits per pixel and plane
+ * @param bits   its first contents (as SetBitmapBits), or NULL
+ * @param flags  BMF_*
+ * @return the bitmap, or 0
+ */
 HBITMAP bm_create(int w, int h, int planes, int bpp, const void __far *bits, WORD flags)
+{
+    return bm_make(w, h, planes, bpp, 0, bits, flags);
+}
+
+/**
+ * @brief bm_create with the length of a scan line given
+ *        (CreateBitmapIndirect's bmWidthBytes).
+ * @param line the bytes of a plane's scan line, even; one the width does
+ *             not fit in is not taken
+ */
+static HBITMAP bm_make(int w, int h, int planes, int bpp, WORD line, const void __far *bits,
+                       WORD flags)
 {
     HANDLE hb;
     LPBITMAPOBJ b;
@@ -56,6 +80,8 @@ HBITMAP bm_create(int w, int h, int planes, int bpp, const void __far *bits, WOR
     /* one scan line of all planes must fit a segment (PBITMAP's layout:
        bmScanSegment lines a segment) */
     wbl = (((DWORD)w * bpp + 15) >> 4) << 1;
+    if (line > wbl)
+        wbl = line;
     if (wbl * planes > 0xFFFFL)
         return 0;
     wb = (WORD)wbl;
@@ -164,25 +190,42 @@ void bm_free(HBITMAP h)
 
 /* ---- API ---- */
 
-/* no size: a bitmap all the same (3.1, US50: CreateBitmap(0, 0, 0, 0)
-   and a zeroed BITMAP give one; w16 gives a monochrome 1 x 1, as Win32
-   documents; UNVERIFIED which 3.1 gives) */
+/**
+ * @brief CreateBitmap.
+ * @return the bitmap; the 1 x 1 monochrome one every memory DC starts
+ *         with when there is no width or no height (GD18, "bmp": a new
+ *         DC's own SelectObject returns the same handle, and DeleteObject
+ *         leaves it)
+ */
 HBITMAP GDIAPI CreateBitmap(int w, int h, BYTE planes, BYTE bpp, const void __far *bits) /* GDI.48 */
 {
     if (!w || !h)
-        return bm_create(1, 1, 1, 1, NULL, 0);
+        return stock_bitmap;
     return bm_create(w, h, planes, bpp, bits, 0);
 }
 
+/**
+ * @brief CreateBitmapIndirect: bmWidthBytes is taken as it is (GD18,
+ *        "bmp": 4 and 10 for 9 pixels stay, and the bits are read so); an
+ *        odd one is refused. (3.1 ends with one of 0; here, and when it
+ *        is too short, the width's own is used.) bmType counts for nothing.
+ * @param bm the BITMAP
+ * @return the bitmap, or 0
+ */
 HBITMAP GDIAPI CreateBitmapIndirect(const BITMAP __far *bm)        /* GDI.49 */
 {
-    return bm ? CreateBitmap(bm->bmWidth, bm->bmHeight, bm->bmPlanes, bm->bmBitsPixel, bm->bmBits) : 0;
+    if (!bm || (bm->bmWidthBytes & 1))
+        return 0;
+    if (!bm->bmWidth || !bm->bmHeight)
+        return stock_bitmap;
+    return bm_make(bm->bmWidth, bm->bmHeight, bm->bmPlanes, bm->bmBitsPixel, bm->bmWidthBytes,
+                   bm->bmBits, 0);
 }
 
 /* USER's: the same as CreateBitmap (Schulman: owned by USER) */
 HBITMAP GDIAPI CreateUserBitmap(int w, int h, BYTE planes, BYTE bpp, const void __far *bits) /* GDI.407 */
 {
-    return bm_create(w, h, planes, bpp, bits, 0);
+    return CreateBitmap(w, h, planes, bpp, bits);
 }
 
 HBITMAP GDIAPI CreateCompatibleBitmap(HDC hdc, int w, int h)       /* GDI.51 */
@@ -193,7 +236,7 @@ HBITMAP GDIAPI CreateCompatibleBitmap(HDC hdc, int w, int h)       /* GDI.51 */
     if (!dc)
         return 0;
     if (!w || !h)
-        return bm_create(1, 1, 1, 1, 0, 0);
+        return stock_bitmap;            /* (as CreateBitmap: GD18) */
     if (dc->flags & DCF_MEMORY) {
         LPPBITMAP cur = dc->lpPDevice;
         hb = bm_create(w, h, cur->bmPlanes, cur->bmBitsPixel, 0, 0);
@@ -230,41 +273,55 @@ HBITMAP GDIAPI CreateUserDiscardableBitmap(HDC hdc, int w, int h)  /* GDI.409 */
     return CreateDiscardableBitmap(hdc, w, h);
 }
 
-/* raw bits, in the PBITMAP's layout without the segment fill; buf may
-   cross segments (__AHINCR apart) */
+/**
+ * @brief Raw bits to or from a bitmap: GetBitmapBits, SetBitmapBits.
+ *
+ * Scan line after scan line, each with its planes one after the other, as
+ * they lie in the bitmap, but without its segments' fill. A bitmap over
+ * 64K is given plane by plane instead (GD18, "huge": all lines of the first
+ * plane, then the second's).
+ *
+ * @param h   the bitmap
+ * @param n   the most bytes
+ * @param buf the program's bits; they may cross segments (__AHINCR apart)
+ * @param get nonzero to read the bitmap
+ * @return the bytes copied
+ */
 static DWORD bits_copy(HBITMAP h, DWORD n, void __far *buf, int get)
 {
     LPPBITMAP pb = bm_pbitmap(h);
-    WORD scan, sel, off;
+    WORD piece, sel, off;
     DWORD done = 0;
-    int y;
+    int y, p, passes;
     if (!pb)
         return 0;
-    scan = pb->bmWidthBytes * pb->bmPlanes;
+    passes = pb->bmSegmentIndex ? pb->bmPlanes : 1;
+    piece = pb->bmWidthBytes * (pb->bmPlanes / passes);
     sel = SELECTOROF(buf);
     off = OFFSETOF(buf);
-    for (y = 0; y < pb->bmHeight && done < n; y++) {
-        WORD k = n - done < scan ? (WORD)(n - done) : scan, part;
-        BYTE __far *bm = bm_scan(pb, y);
-        part = off && (WORD)(0x10000L - off) < k ? (WORD)(0x10000L - off) : k;
-        if (get)
-            mem_copy(MAKELP(sel, off), bm, part);
-        else
-            mem_copy(bm, MAKELP(sel, off), part);
-        if (part < k) {
-            sel += gdi_ahincr;
+    for (p = 0; p < passes; p++)
+        for (y = 0; y < pb->bmHeight && done < n; y++) {
+            WORD k = n - done < piece ? (WORD)(n - done) : piece, part;
+            BYTE __far *bm = bm_scan(pb, y) + p * piece;
+            part = off && (WORD)(0x10000L - off) < k ? (WORD)(0x10000L - off) : k;
             if (get)
-                mem_copy(MAKELP(sel, 0), bm + part, k - part);
+                mem_copy(MAKELP(sel, off), bm, part);
             else
-                mem_copy(bm + part, MAKELP(sel, 0), k - part);
-            off = k - part;
-        } else {
-            off += k;
-            if (!off && k)
+                mem_copy(bm, MAKELP(sel, off), part);
+            if (part < k) {
                 sel += gdi_ahincr;
+                if (get)
+                    mem_copy(MAKELP(sel, 0), bm + part, k - part);
+                else
+                    mem_copy(bm + part, MAKELP(sel, 0), k - part);
+                off = k - part;
+            } else {
+                off += k;
+                if (!off && k)
+                    sel += gdi_ahincr;
+            }
+            done += k;
         }
-        done += k;
-    }
     return done;
 }
 
@@ -360,6 +417,47 @@ static void dib_log(const char __far *call, const void __far *bmi, WORD usage, W
     }
     gdi_loghex(" usage", usage);
     gdi_loghex(" returned", r);
+}
+
+/**
+ * @brief Is a DIB's header one 3.1 takes? One field wrong at a time (GD18,
+ *        "dib"), every DIB call refuses biSize other than 40 and 12, planes
+ *        other than 1, bit counts other than 1, 4, 8 and 24, and negative
+ *        or over-long sides; no width or height is let through.
+ * @param bmi   the header
+ * @param usage DIB_RGB_COLORS or DIB_PAL_COLORS
+ * @param any   nonzero: any bit count (CreateDIBitmap without CBM_INIT)
+ * @param w     receives the width, or NULL
+ * @param h     receives the height, or NULL
+ * @return FALSE to refuse the call
+ */
+static BOOL dib_ok(const void __far *bmi, WORD usage, int any, int *w, int *h)
+{
+    const BITMAPCOREHEADER __far *bc = bmi;
+    const BITMAPINFOHEADER __far *bi = bmi;
+    long wd, ht;
+    WORD planes, bpp;
+    if (bc->bcSize == sizeof(BITMAPCOREHEADER)) {
+        wd = bc->bcWidth;
+        ht = bc->bcHeight;
+        planes = bc->bcPlanes;
+        bpp = bc->bcBitCount;
+    } else if (bi->biSize == sizeof(BITMAPINFOHEADER)) {
+        wd = bi->biWidth;
+        ht = bi->biHeight;
+        planes = bi->biPlanes;
+        bpp = bi->biBitCount;
+    } else
+        return FALSE;
+    if (usage > 1 || planes != 1 || wd < 0 || ht < 0 || wd > 0x7FFF || ht > 0x7FFF)
+        return FALSE;
+    if (!any && bpp != 1 && bpp != 4 && bpp != 8 && bpp != 24)
+        return FALSE;
+    if (w)
+        *w = (int)wd;
+    if (h)
+        *h = (int)ht;
+    return TRUE;
 }
 
 /* the colour table's entries (1, 4 and 8 bits a pixel) */
@@ -482,9 +580,9 @@ static int dib_bits(HDC hdc, HBITMAP hbm, WORD start, WORD n, void __far *bits,
     DRVDEVBMBITS fn;
     HPALETTE hpal;
     XP xi;
-    int r;
-    if (!dc || !pb || !bmi)
-        return 0;
+    int r, h;
+    if (!dc || !pb || !bmi || !dib_ok(bmi, usage, 0, 0, &h) || (!get && !h))
+        return 0;                       /* (no lines to set: 0 whatever the driver says) */
     fn = (DRVDEVBMBITS)dc->dev->fn[DRV_DEVICEBITMAPBITS];
     if (!fn && display)                 /* (a printer driver without it: the brute
                                            functions' way, brute.c) */
@@ -517,12 +615,19 @@ int GDIAPI GetDIBits(HDC hdc, HBITMAP hbm, WORD start, WORD n, void __far *bits,
     if (!pb || !bi)
         return 0;
     if (bi->biSize == sizeof(BITMAPINFOHEADER) && !bi->biBitCount) {
-        /* UNVERIFIED: a zero bit count asks for the bitmap's format */
+        /* w16's own: a zero bit count asks for the bitmap's format, as
+           Win32's GetDIBits has it. 3.1 answers 0 and leaves the header
+           (GD18, "getdib") */
         bi->biWidth = pb->bmWidth;
         bi->biHeight = pb->bmHeight;
         bi->biPlanes = 1;
         bi->biBitCount = pb->bmPlanes * pb->bmBitsPixel;
         return pb->bmHeight;
+    }
+    if (!bits && !dib_ok(bmi, usage, 0, 0, 0)) {
+        if (bi->biSize == sizeof(BITMAPINFOHEADER))
+            bi->biSizeImage = 0;        /* (GD18) */
+        return 0;
     }
     if (bi->biSize == sizeof(BITMAPINFOHEADER) && !bits) {
         WORD bpp = bi->biBitCount;
@@ -550,26 +655,74 @@ int GDIAPI GetDIBits(HDC hdc, HBITMAP hbm, WORD start, WORD n, void __far *bits,
     return dib_bits(hdc, hbm, start, n, bits, bmi, usage, 1);
 }
 
+/**
+ * @brief CreateDIBitmap: a bitmap in the DC's format, set from a DIB with
+ *        CBM_INIT (4).
+ * @return the bitmap, the 1 x 1 one for no width or height (without
+ *         CBM_INIT); 0 for a header 3.1 does not take, or, with CBM_INIT,
+ *         when no line could be set (GD18, "dib")
+ */
 HBITMAP GDIAPI CreateDIBitmap(HDC hdc, const void __far *bmih, DWORD init,
                               const void __far *bits, void __far *bmi, WORD usage) /* GDI.442 */
 {
-    const BITMAPINFOHEADER __far *bi = bmih;
-    const BITMAPCOREHEADER __far *bc = bmih;
     int w, h;
     HBITMAP hb;
-    if (!bmih)
+    if (!bmih || !dib_ok(bmih, 0, 1, &w, &h))
         return 0;
-    if (bc->bcSize == sizeof(BITMAPCOREHEADER)) {
-        w = bc->bcWidth;
-        h = bc->bcHeight;
-    } else {
-        w = (int)bi->biWidth;
-        h = (int)bi->biHeight;
-    }
     hb = CreateCompatibleBitmap(hdc, w, h);
-    if (hb && (init & 4) && bits && bmi)
-        SetDIBits(hdc, hb, 0, h, bits, bmi, usage);
+    if (hb && (init & 4) && bits && bmi &&
+        !SetDIBits(hdc, hb, 0, h, bits, bmi, usage) && usage <= 1) {
+        DeleteObject(hb);
+        hb = 0;
+    }
     return hb;
+}
+
+/**
+ * @brief SetDIBitsToDevice for a device whose driver does not do it
+ *        (GDIINFO's dpRaster without RC_DIBTODEV: printers): the lines set
+ *        into a bitmap in the DC's format, which is copied one dot to one
+ *        whatever the mapping (GD20, "bits").
+ * @param x   the destination's left in the DC's device coordinates
+ * @param y   its top
+ * @param w   the DIB's width
+ * @param h   its height
+ * @return the lines set, or 0
+ */
+static int dib_by_bitmap(HDC hdc, int x, int y, int cx, int cy, int xs, int ys, WORD start, WORD n,
+                         const void __far *bits, void __far *bmi, WORD usage, int w, int h)
+{
+    HBITMAP hb = CreateCompatibleBitmap(hdc, w, h), old;
+    HDC mdc = hb ? CreateCompatibleDC(hdc) : 0;
+    int r = 0, lo, hi;
+    if (mdc) {
+        LPDC dc;
+        int mode;
+        POINT wo, vo;
+        r = SetDIBits(hdc, hb, start, n, bits, bmi, usage);
+        old = SelectObject(mdc, hb);
+        dc = dc_get(hdc);
+        mode = dc->mapMode;
+        wo = dc->wndOrg;
+        vo = dc->vpOrg;
+        dc->mapMode = 1;                /* (dots as they are) */
+        dc->wndOrg.x = dc->wndOrg.y = dc->vpOrg.x = dc->vpOrg.y = 0;
+        /* the lines wanted that are there: line s counts from the bottom,
+           and is row h - 1 - s of the bitmap */
+        lo = max(ys, (int)start);
+        hi = min(ys + cy, (int)start + r);
+        if (lo < hi)
+            BitBlt(hdc, x, y + ys + cy - hi, cx, hi - lo, mdc, xs, h - hi, 0x00CC0020L);
+        dc = dc_get(hdc);
+        dc->mapMode = mode;
+        dc->wndOrg = wo;
+        dc->vpOrg = vo;
+        SelectObject(mdc, old);
+        DeleteDC(mdc);
+    }
+    if (hb)
+        DeleteObject(hb);
+    return r;
 }
 
 /* SetDIBitsToDevice: the driver's DIBScreenBlt (ordinal 21) draws scan
@@ -583,20 +736,27 @@ int GDIAPI SetDIBitsToDevice(HDC hdc, int x, int y, int cx, int cy, int xs, int 
                              WORD start, WORD n, void __far *bits, void __far *bmi,
                              WORD usage)                           /* GDI.443 */
 {
-    LPDC dc = dc_out(hdc);
+    LPDC dc = dc_draw(hdc);
     void __far *bi;
     DRVSETDIBTODEV fn;
     LPRGN rao;
-    int p[2], X, Y, r = n;
+    int p[2], X, Y, r = n, w, h;
     RECT d;
     WORD k;
     XP xi;
-    if (mf_dc(hdc))
-        return mf_dibtodev(hdc, x, y, cx, cy, xs, ys, start, n, bits, bmi, usage);
+    MF_DRAW(mf_dibtodev(mf, x, y, cx, cy, xs, ys, start, n, bits, bmi, usage))
     if (!dc || !bmi || !bits)
         return 0;
     if (dc->flags & DCF_MEMORY)
         return -1;
+    if (!dib_ok(bmi, usage, 0, &w, &h) || !w)
+        return 0;
+    if (!(dc->dev->info.dpRaster & 0x0200)) {   /* RC_DIBTODEV */
+        p[0] = x;
+        p[1] = y;
+        dc_lp_to_dp(dc, p, 1);
+        return dib_by_bitmap(hdc, p[0], p[1], cx, cy, xs, ys, start, n, bits, bmi, usage, w, h);
+    }
     fn = (DRVSETDIBTODEV)dc->dev->fn[DRV_SETDIBITSTODEVICE];
     if (!fn || !dib_buf(bmi, usage, &xi, pal_on(dc)))
         return 0;
@@ -604,9 +764,9 @@ int GDIAPI SetDIBitsToDevice(HDC hdc, int x, int y, int cx, int cy, int xs, int 
     bi = dib_info(bmi, usage, xi ? xptr(xi) : 0, dc->hPal, pal_on(dc) ? dc : 0);
     p[0] = x;
     p[1] = y;
-    dc_lp_to_dp(dc, p, 1);
-    d.left = p[0] + dc->dcOrg.x;
-    d.top = p[1] + dc->dcOrg.y;
+    dc_lp_to_sp(dc, p, 1);
+    d.left = p[0];
+    d.top = p[1];
     d.right = d.left + cx;
     d.bottom = d.top + cy;
     X = d.left - xs;
@@ -665,13 +825,13 @@ static BOOL dib_to_driver(HDC hdc, int xd, int yd, int wd, int hd, int xs, int y
     p[1] = yd;
     p[2] = xd + wd;
     p[3] = yd + hd;
-    dc_lp_to_dp(dc, p, 2);
+    dc_lp_to_sp(dc, p, 2);
     rao = dc_rao(dc);
     if (xi)
         bi = xptr(xi);
     for (k = 0; k < rao->n; k++) {
         RECT c = rao->r[k];
-        if (fn(dc->lpPDevice, 0, (short)(p[0] + dc->dcOrg.x), (short)(p[1] + dc->dcOrg.y),
+        if (fn(dc->lpPDevice, 0, (short)p[0], (short)p[1],
                (short)(p[2] - p[0]), (short)(p[3] - p[1]), (short)xs, (short)ys, (short)ws,
                (short)hs, bits, bi, 0, rop, dc_pbrush(dc), &dc->dm, &c))
             drawn = TRUE;
@@ -695,21 +855,14 @@ int GDIAPI StretchDIBits(HDC hdc, int xd, int yd, int wd, int hd, int xs, int ys
                          const void __far *bits, void __far *bmi, WORD usage,
                          DWORD rop)                                /* GDI.439 */
 {
-    const BITMAPCOREHEADER __far *bc = bmi;
     int w, h;
     HBITMAP hb, old;
     HDC mdc;
-    if (mf_dc(hdc))
-        return mf_stretchdib(hdc, xd, yd, wd, hd, xs, ys, ws, hs, bits, bmi, usage, rop);
-    if (!dc_out(hdc) || !bmi || !bits)
+    MF_DRAW(mf_stretchdib(mf, xd, yd, wd, hd, xs, ys, ws, hs, bits, bmi, usage, rop))
+    if (!dc_draw(hdc) || !bmi || !bits)
         return 0;
-    if (bc->bcSize == sizeof(BITMAPCOREHEADER)) {
-        w = bc->bcWidth;
-        h = bc->bcHeight;
-    } else {
-        w = (int)((const BITMAPINFOHEADER __far *)bmi)->biWidth;
-        h = (int)((const BITMAPINFOHEADER __far *)bmi)->biHeight;
-    }
+    if (!dib_ok(bmi, usage, 0, &w, &h) || !h)
+        return 0;
     if (dib_to_driver(hdc, xd, yd, wd, hd, xs, ys, ws, hs, bits, bmi, usage, rop))
         return hs;
     {

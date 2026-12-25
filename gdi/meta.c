@@ -234,6 +234,23 @@ int mf_dc(HDC h)
     return mf_list && h && (obj_magic(h) & MAGIC_MASK) == METAFILEDC_MAGIC;
 }
 
+/**
+ * @brief The metafile DC a call on a DC is recorded in.
+ * @param h the DC
+ * @return h when it is a metafile DC, the page's metafile DC for a printer
+ *         that prints in bands (print.c), else 0
+ */
+HDC mf_target(HDC h)
+{
+    LPDC dc;
+    if (!mf_list || !h)
+        return 0;
+    if (mf_dc(h))
+        return h;
+    dc = dc_get(h);
+    return dc && (dc->flags & DCF_BANDING) ? dc->hMetaFile : 0;
+}
+
 static LPMFDC mf_get(HDC h)
 {
     return (LPMFDC)obj_get(h, METAFILEDC_MAGIC);
