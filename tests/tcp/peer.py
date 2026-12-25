@@ -365,7 +365,7 @@ class Peer:
             self.out('ip %s to %s%s: proto %d, %d bytes at %d%s%s ttl=%d tos=%d%s%s' % (
                 '.'.join(map(str, src)), '.'.join(map(str, dst)), ' (all)' if p[:6] == b'\xff' * 6 else ' (mac %s)' % p[:6].hex() if p[0] & 1 else '',
                 proto, len(d), (w & 0x1FFF) * 8, ' more' if w & 0x2000 else '', ' df' if w & 0x4000 else '', ttl, b[1],
-                '' if cksum(b[:hl]) == 0 else ' BAD IP SUM', what), True)
+                (' opts=' + b[20:hl].hex() if hl > 20 else '') + ('' if cksum(b[:hl]) == 0 else ' BAD IP SUM'), what), True)
         frag = struct.unpack('!H', b[6:8])[0] & 0x3FFF
         if self.full and proto == 17 and struct.unpack('!H', d[2:4])[0] != 67 and not (self.zone and d[2:4] == b'\0\x35'):
             self.seen = True

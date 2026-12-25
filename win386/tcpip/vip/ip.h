@@ -203,6 +203,7 @@ void ip_input(struct link *l, vu8 *d, vu32 n, int bcast);
 vu32 ip_send(vu32 proto, const void *data, vu32 n, vu32 dest, vu32 src, IPOPT *o);
 struct route *route_add(vu32 dest, vu32 mask, vu32 gw, struct addr *a, vu32 metric, vu32 proto);
 int route_del(vu32 dest, vu32 mask, vu32 gw, struct addr *a);
+int route_own(vu32 dest, vu32 mask, vu32 gw);
 void routes_of(struct addr *a, int add);
 struct route *route_find(vu32 dest, struct addr *a);
 void rce_stale(void);

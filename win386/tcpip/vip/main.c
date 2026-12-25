@@ -403,18 +403,26 @@ static vu32 __cdecl copyopts(vu8 *raw, vu32 n, IPOPT *o)
     while (i < n && raw[i]) {
         if (raw[i] == 1) { i++; continue; }
         if (i + 1 >= n || raw[i + 1] < 2 || i + raw[i + 1] > n) return S_BADOPT;
+        /* a route written down or to go by: room for one address or more */
+        if ((raw[i] == 7 || raw[i] == 0x83 || raw[i] == 0x89) && (raw[i + 1] < 7 || (raw[i + 1] - 3) % 4)) return S_BADOPT;
         i += raw[i + 1];
     }
     if (!(p = alloc(m))) return S_NOMEM;
     copy(p, raw, n);
-    /* a way to go by: the first stop is where the packet is sent, the end
-       goes to the list's end */
+    /* a way to go by, its end last: the header names the first stop, which
+       leaves the list; what is behind moves up (seen in Microsoft's packets) */
     for (i = 0; i < n && p[i]; i += p[i] == 1 ? 1 : p[i + 1])
-        if ((p[i] == 0x83 || p[i] == 0x89) && p[i + 1] >= 7) {
+        if (p[i] == 0x83 || p[i] == 0x89) {
+            vu32 k, cut = p[i + 1] == 7 ? 7 : 4;        /* (the only stop: no list) */
             o->hop = *(vu32 *)(p + i + 3);
             if (p[i] == 0x89) o->flags |= 0x80;
+            if (cut == 4) p[i + 1] -= 4;
+            for (k = cut == 4 ? i + 3 : i; k + cut < m; k++) p[k] = p[k + cut];
+            for (; k < m; k++) p[k] = 0;
+            m = (n - cut + 3) & ~3;
             break;
         }
+    if (!m) { mfree(p); return OK; }
     o->options = p; o->len = (vu8)m;
     return OK;
 }
@@ -541,6 +549,7 @@ void __cdecl vip_api(struct vregs *r)
             vu8 *d = flat(vm, so->data);
             if (so->n && d) st = copyopts(d, so->n, &o);
             o.ttl = so->ttl; o.tos = so->tos; o.flags = (vu8)(o.flags | so->flags);
+            if (!o.ttl && st == OK) st = S_BADOPT;      /* (as Microsoft's) */
         }
         if (st == OK && !(e = alloc(sizeof *e))) st = S_NOMEM;
         if (st == OK) {

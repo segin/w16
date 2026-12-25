@@ -164,6 +164,8 @@ vu32 __cdecl ip_set(TID *id, void *buf, vu32 size)
             vu32 gw, m;
             if (size < 48) return T_PARAM;
             m = w[10]; gw = w[6];
+            /* a card's own routes stay: ROUTE -f asks for all to go (as Microsoft's) */
+            if (w[7] == 2 && route_own(w[0], m, gw)) return T_PARAM;
             if (w[7] == 2) return route_del(w[0], m, w[7] == 2 && addr_of(gw) ? 0 : gw, 0) ? OK : T_PARAM;
             if (w[7] != 3 && w[7] != 4 || w[0] & ~m) return T_PARAM;
             if (!w[1] || w[1] > nlinks) return T_PARAM;

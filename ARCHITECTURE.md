@@ -2660,7 +2660,7 @@ Lines, columns and messages that scripts look for are Microsoft TCP/IP-32 3.11b'
 
 **Tested** by `tests/tcp/tcpcmp.sh` with TCPCMP_DRIVERS="PING TRACERT NETSTAT ROUTE ARP NBTSTAT": wire/ping, wire/pingcl, wire/tracert (`way` in the peer's script puts routers in between), wire/nettools, wire/arp (ERRS.EXE, `tests/apps/errs.c`, tells stdout, exit code and stderr apart), ws2/tools and the scripts of VNBT that call NBTSTAT; `wirediff.py` leaves out the times and the programs' help.
 
-**Open:** a source route (`-j`, `-k`) goes to the right first router over w16's VIP.386, but the header still names the end of the way as its destination and not that router.
+A source route (`-j`, `-k`): the header names the first router, which leaves the option's list; the others and the end of the way stay in it (`copyopts`); a TTL of 0 and an option without room for an address are refused ("Bad option specified"), as over Microsoft's VIP.
 
 ### 12.45 The network for others: `tools/qemu-net.sh`, `make snapshot`
 

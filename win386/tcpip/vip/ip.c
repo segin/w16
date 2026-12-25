@@ -31,17 +31,24 @@ void rce_stale(void)
     RCE *r;
     for (r = rces; r; r = r->next) { r->valid = 0; r->r = 0; }
 }
+/** @brief Where a route lies: a network by its class's network number, as
+ *  Microsoft's (seen from the order ROUTE PRINT has: 10.9.0.0/24 as 10.0.0.0) */
+static struct route **slot(vu32 dest, vu32 mask)
+{
+    if (mask != ALLONES) dest &= !(dest & 0x80) ? 0xFF : !(dest & 0x40) ? 0xFFFF : 0xFFFFFF;
+    return &routes[bucket(dest)];
+}
 /** @brief A route, new or changed. @param gw 0: at hand @return it, or 0 */
 struct route *route_add(vu32 dest, vu32 mask, vu32 gw, struct addr *a, vu32 metric, vu32 proto)
 {
     struct route *r, **pr;
     vu32 f = lock();
     dest &= mask;
-    for (pr = &routes[bucket(dest)]; (r = *pr) != 0; pr = &r->next)
+    for (pr = slot(dest, mask); (r = *pr) != 0; pr = &r->next)
         if (r->dest == dest && r->mask == mask && r->gw == gw && r->a == a) break;
     if (!r) {
         if (!(r = alloc(sizeof *r))) { unlock(f); return 0; }
-        for (pr = &routes[bucket(dest)]; *pr && bits((*pr)->mask) >= bits(mask); pr = &(*pr)->next) ;
+        for (pr = slot(dest, mask); *pr && bits((*pr)->mask) >= bits(mask); pr = &(*pr)->next) ;
         r->next = *pr; *pr = r;
         r->dest = dest; r->mask = mask; r->gw = gw; r->a = a; r->mtu = a->mtu;
     }
@@ -56,13 +63,27 @@ int route_del(vu32 dest, vu32 mask, vu32 gw, struct addr *a)
     struct route *r, **pr;
     int n = 0;
     vu32 f = lock();
-    for (pr = &routes[bucket(dest & mask)]; (r = *pr) != 0; )
+    for (pr = slot(dest & mask, mask); (r = *pr) != 0; )
         if (r->dest == (dest & mask) && r->mask == mask && (gw == ALLONES || r->gw == gw) && (!a || r->a == a)) {
             *pr = r->next; mfree(r); n++;
         } else pr = &r->next;
     if (n) rce_stale();
     unlock(f);
     return n;
+}
+/** @brief Is it a route an address of ours brought with it (routes_of), not by
+ *  way of a gateway? @param gw one of our addresses, or it is none */
+int route_own(vu32 dest, vu32 mask, vu32 gw)
+{
+    struct route *r;
+    vu32 f;
+    int own = 0;
+    if (!addr_of(gw)) return 0;
+    f = lock();
+    for (r = *slot(dest & mask, mask); r; r = r->next)
+        if (r->dest == (dest & mask) && r->mask == mask && !r->gw && r->proto == 2) own = 1;
+    unlock(f);
+    return own;
 }
 /** @brief The routes an address brings with it, or takes away. */
 void routes_of(struct addr *a, int add)
@@ -176,7 +197,7 @@ static void finish(struct pkt *p, vu32 hl, vu32 n, vu32 frag, vu32 id, vu32 prot
 {
     struct iphdr *h = (struct iphdr *)PAYLOAD(p);
     h->verlen = (vu8)(0x40 | hl / 4); h->tos = o->tos; h->len = swap16((vu16)(hl + n)); h->id = (vu16)id;
-    h->frag = swap16((vu16)frag); h->ttl = o->ttl; h->proto = (vu8)proto; h->sum = 0; h->src = src; h->dst = dest;
+    h->frag = swap16((vu16)frag); h->ttl = o->ttl; h->proto = (vu8)proto; h->sum = 0; h->src = src; h->dst = o->hop ? o->hop : dest;
     h->sum = sum16(h, hl);
     p->n = hl + n;
     if (p->link == &links[0]) loop_out(p); else arp_out(p);

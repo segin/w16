@@ -43,6 +43,8 @@ one() {         # KIND NAME FILES
 plain() {
     # (IPCONFIG's heading and the card's name are w16's own)
     sed -E 's/^(Windows|w16) IP Config/IP Config/; s/Novell 2000|NE2000 compatible/CARD/' "$1" |
+    # (NETSTAT -r: Microsoft's starts ROUTE, whose lines come before its own in a file)
+    sed '/^Route Table$/d; /^$/d; s/Recieved/Received/' |
     sed 's/time[<=][0-9]*ms/time/; s/\( read\)\{3,\}/ read read+/; s/\(Lease [OE].*: \).*/\1/' |
         case " ${TCPCMP_DRIVERS:-NDIS NE2000 VTDI VIP VTCP VDHCP VNBT WSOCK WSTCP WINSOCK IPCONFIG PING TRACERT NETSTAT ROUTE ARP NBTSTAT} " in
         *" VNBT "*) sed '/^Bytes  /d; /^ *255\.255\.255\.255 .* 0\.0\.0\.0  *1$/d; /Node Type/d' ;;

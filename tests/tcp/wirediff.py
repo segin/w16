@@ -13,7 +13,7 @@ TIME = re.compile(r'^\s*(?:\+(\d*\.\d+))?\s+(?=(?:\d+: |udp|icmp|fragment|ip |ar
 
 def load(name):
     """The lines, each as (text without its time, time)."""
-    usage = False
+    usage, again = False, 0
     r, carry = [], 0.0          # (w16's DHCP client asks for more: another size)
     for x in open(name, errors='replace').read().split('\n'):
         # (w16's VNBT gives a name up aloud; Microsoft's says of itself that it
@@ -38,17 +38,30 @@ def load(name):
         if re.match(r'(\+0\.0 )?(Route Table)?$', x):
             continue
         x = re.sub(r'^(Windows|w16) IP Config', 'IP Config', re.sub(r'Novell 2000|NE2000 compatible', 'CARD', x))      # (IPCONFIG's heading, the card's name: ours)
+        # (behind Microsoft's NBTSTAT there is no new line; the bytes counted: DHCP's among them)
+        if re.match(r'Registered By Name Server = \d+end$', x):
+            r.append((x[:-3], 0.0))
+            x = 'end'
+        if re.match(r'Bytes  +\d+  +\d+$', x):
+            continue
         if ' names: ' in x:
             x = re.sub(r'(<\w\w> )(\w)(\w{3})', lambda k: k.group(1) + '%x' % (int(k.group(2), 16) & 8) + k.group(3), re.sub(r'rest \d+', '', x))
         x = re.sub(r'\d+ bytes(.* udp 68 to 67)', r'DHCP\1', x)
         x = re.sub(r'(dhcp \w+ to \w+ from \S+ flags=\w+) opts.*', r'\1', x)
         x = re.sub(r'error 1100[14]', 'not found', x)   # (w16's WINSOCK says which)
+        x = re.sub(r'^(host .*: not found) [23]s$', r'\1 2-3s', x)     # (whole seconds)
+        # (talk: a refused connection's third repetition falls at the run's end: in
+        # one of four of Microsoft's logs, in some of w16's)
+        if '5002: S seq 0' in x and x.endswith('again'):
+            again += 1
+            if again > 2:
+                continue
         m = TIME.match(x)
         t = float((m.group(1) or m.group(2) or 0)) if m else 0.0
         t += carry if m else 0
         carry = t if ' igmp ' in x else 0.0 if m else carry
-        # (NBTSTAT's question: when the DOS box had started)
-        r.append((x[m.end():] if m else x, 0.0 if ' igmp ' in x or '*<00> type 21' in x or x.endswith('udp to 9000: 1 bytes df=0 ttl=32') else t))
+        # (NBTSTAT's question, PING's for a name: when the DOS box had started)
+        r.append((x[m.end():] if m else x, 0.0 if ' igmp ' in x or '*<00> type 21' in x or x.endswith('udp to 9000: 1 bytes df=0 ttl=32') or 'wire/ping' in name and x.endswith(' to 53') else t))
     return r
 
 
@@ -62,6 +75,10 @@ def sort(r):
                 k += 1
             t = [x[1] for x in r[i:k]]
             r[i:k] = [(x, y) for x, y in zip(sorted(x[0] for x in r[i:k]), t)]
+        elif re.match(r'  UDP  ', r[i][0]):     # (NETSTAT's: as they lie in the driver)
+            while k < len(r) and re.match(r'  UDP  ', r[k][0]):
+                k += 1
+            r[i:k] = sorted(r[i:k])
         elif re.match(r'\S+ *<\w\w>  (UNIQUE|GROUP) ', r[i][0]):       # (NBTSTAT's table)
             while k < len(r) and re.match(r'\S+ *<\w\w>  (UNIQUE|GROUP) ', r[k][0]):
                 k += 1
