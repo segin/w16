@@ -60,11 +60,8 @@ static char *printable(int at)
     return t;
 }
 static const char *kind(BYTE flags) { return flags & 0x80 ? "GROUP" : "UNIQUE"; }
-static void node(void)
-{
-    nbt(0x71, 0, 0);
-    printf("\nNode IpAddress: [%s] Scope Id: [%s]\n", dotted(swapped(dword_at(0))), "");
-}
+static DWORD own;                       /* this computer's address, asked before the table */
+static void node(void) { printf("\nNode IpAddress: [%s] Scope Id: [%s]\n", dotted(swapped(own)), ""); }
 /** @brief The lines of an adapter status. */
 static void names(void)
 {
@@ -79,16 +76,18 @@ static void own_names(void)
     BYTE in[24];
     memset(in, 0, sizeof in);
     in[0x11] = 1;                       /* (100h: an adapter status) */
-    node();
+    own = nbt(0x71, 0, 0) ? 0 : dword_at(0);
     if (nbt(0x68, in, sizeof in) || !word_at(0x3A)) { printf("No names in cache"); return; }
+    node();
     printf("\n            NetBIOS Local Name Table\n\n");
     names();
 }
 static void cache(void)
 {
     int i, at = 0x3C;
-    node();
+    own = nbt(0x71, 0, 0) ? 0 : dword_at(0);
     if (nbt(0x69, 0, 0) || !word_at(0x3A)) { printf("No names in cache"); return; }
+    node();
     printf("\n              NetBIOS Remote Cache Name Table\n\n    Name              Type       Host Address    Life [sec]\n"
            "------------------------------------------------------------\n");
     for (i = 0; i < (int)word_at(0x3A); i++, at += 27)

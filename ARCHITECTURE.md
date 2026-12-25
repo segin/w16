@@ -2597,6 +2597,8 @@ Lines, columns and messages that scripts look for are Microsoft TCP/IP-32 3.11b'
 
 **Tested** by `tests/tcp/tcpcmp.sh` with TCPCMP_DRIVERS="PING TRACERT NETSTAT ROUTE ARP NBTSTAT": wire/ping, wire/tracert (`way` in the peer's script puts routers in between), wire/nettools, ws2/tools and the scripts of VNBT that call NBTSTAT; `wirediff.py` leaves out the times and the programs' help.
 
+**Open:** a source route (`-j`, `-k`) goes to the right first router over w16's VIP.386, but the header still names the end of the way as its destination and not that router.
+
 ### 12.45 The network for others: `tools/qemu-net.sh`, `make snapshot`
 
 Until TCP/IP is in the install tree, `tools/qemu-net.sh FROM.img TO.img` puts drivers, tools and settings (DHCP, an NE2000 at 300h, IRQ 3) into a copy of a disk image; `tools/qemu-me.sh -n` boots such a copy. `make snapshot` (`tools/mksnapshot.sh`) packs the last commit, exported and built apart, as a development snapshot: it says "snapshot DATE" where a release has its version, the disk image has TCP/IP set up, the zip has it in `NETWORK\` with instructions. Under `-display none` QEMU's user network hands over answers from outside once a second only; with a window it does not.

@@ -548,6 +548,9 @@ void __cdecl vip_api(struct vregs *r)
             if (st == OK && repn) {
                 if (e->n > *repn) st = S_SMALL;
                 else { if (rep) copy(rep, e->data, e->n); *repn = (vu16)e->n; }
+            } else if (repn) {          /* an error: who told of it, four bytes, or nothing */
+                if (e->told && rep && *repn >= 4) { copy(rep, (vu8 *)&e->from, 4); *repn = 4; }
+                else *repn = 0;
             }
             if (ro) {
                 vu8 *d = flat(vm, ro->data);

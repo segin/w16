@@ -224,6 +224,7 @@ struct echo {
     vu32 due, sent, from, rtt, n, ttl, tos, optlen;
     vu16 seq;
     vu8 *data, opt[40];                 /* the answer's */
+    vu32 told;                          /* an ICMP error came: from tells who sent it */
 };
 vu32 echo(struct echo *e, vu32 dest, vu32 ms, const vu8 *data, vu32 n, IPOPT *o);  /* waits; the status */
 

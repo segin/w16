@@ -82,7 +82,7 @@ static void about(vu32 src, vu8 *d, vu32 n)
         if (i->type != 8 || i->id != ECHOID) return;
         f = lock();
         for (e = echoes; e && e->seq != i->seq; e = e->next) ;
-        if (e && !e->done) { e->from = src; e->rtt = now_ms() - e->sent; over(e, code); }
+        if (e && !e->done) { e->from = src; e->told = 1; e->rtt = now_ms() - e->sent; over(e, code); }
         unlock(f);
         return;
     }
