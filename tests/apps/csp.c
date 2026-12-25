@@ -7,6 +7,8 @@
  * its result. At the end Windows ends.
  *   run PROGRAM             WinExec
  *   conn N SERVICE TOPIC    a conversation, N a digit ("-": an empty topic)
+ *   try N SECS SERVICE TOPIC   the same, again and again so long until it is
+ *                           there (another computer's: tests/smb/lanclip.sh)
  *   req N ITEM FORMAT       WM_DDE_REQUEST (_ in ITEM is a blank): the
  *                           data, text as text
  *   exec N STRING           WM_DDE_EXECUTE (the rest of the line)
@@ -262,15 +264,21 @@ static void step(void)
 #define IS(s) (!lstrcmp(c, s))
     if (n < 0 || n > 9) n = 0;
     if (IS("run")) { wsprintf(t, "%u", WinExec(rest, SW_SHOW) > 31); out(t); pump(1500); }
-    else if (IS("conn")) {
-        ATOM a1 = GlobalAddAtom(w[2]), a2;
+    else if (IS("conn") || IS("try")) {
+        int more = IS("try");           /* (its words are one further) */
+        DWORD secs = more ? format(w[2]) : 0, began = GetTickCount();
+        ATOM a1 = GlobalAddAtom(w[2 + more]), a2;
         char *q = rest;                 /* (a topic may have blanks) */
-        for (i = 0; i < 2; i++) { while (*q && *q != ' ') q++; while (*q == ' ') q++; }
+        for (i = 0; i < 2 + more; i++) { while (*q && *q != ' ') q++; while (*q == ' ') q++; }
         a2 = lstrcmp(q, "-") ? GlobalAddAtom(q) : 0;
         if (cv[n].me) DestroyWindow(cv[n].me);
         cv[n].server = 0;
         cv[n].me = CreateWindow("CspConv", "", WS_OVERLAPPED, 0, 0, 1, 1, 0, 0, me, NULL);
-        SendMessage((HWND)-1, 0x3E0, (WPARAM)cv[n].me, MAKELPARAM(a1, a2));
+        for (;;) {
+            SendMessage((HWND)-1, 0x3E0, (WPARAM)cv[n].me, MAKELPARAM(a1, a2));
+            if (cv[n].server || GetTickCount() - began >= secs * 1000) break;
+            pump(3000);
+        }
         GlobalDeleteAtom(a1); if (a2) GlobalDeleteAtom(a2);
         out(cv[n].server ? "ok" : "none");
     } else if (IS("req")) ask(n, 0x3E6, format(w[3]), w[2]);

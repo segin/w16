@@ -40,7 +40,6 @@
 #define DATA_RESPONSE   0x1000
 #define ADVISE_DEFER    0x4000
 
-#define MAXFMT  32
 #define NAMELEN 80
 
 /** a page */
@@ -51,8 +50,9 @@ typedef struct PAGE {
 } PAGE;
 
 /** a conversation: its window's words are its address */
-typedef struct {
-    HWND partner;
+typedef struct CONV {
+    struct CONV *next;
+    HWND me, partner;
     char topic[NAMELEN];        /* a page's name, "" for the topic System */
     UINT advise;                /* the format Topics are sent in, 0 none */
     BOOL defer;                 /* ... only told of */
@@ -65,6 +65,11 @@ typedef struct {
     DWORD len, off;
     char  name[79];
 } ENTRY;
+/** an entry in memory, with the format's data while a file is being made */
+typedef struct {
+    ENTRY e;
+    HGLOBAL data;
+} SLOT;
 typedef struct {
     WORD  id, count;
 } HEAD;
@@ -75,22 +80,36 @@ extern WORD WINAPI WNetGetCaps(WORD);
 static HINSTANCE inst;
 static HWND hwndMain;
 static PAGE *pages;             /* the newest first */
-static HWND convs[32];
+static CONV *convs;
 static BOOL closing;            /* we have ended the conversations */
 static UINT f_link, f_objlink, f_lnkcpy, f_objlnkcpy, f_preview;
-static ENTRY entries[MAXFMT];
-static HGLOBAL packed[MAXFMT];
+static SLOT FAR *table;         /* the formats of the file read or made */
+static UINT room;               /* its size in slots: want() makes it larger */
 static char opened[NAMELEN];    /* the file [open] put on the clipboard */
 static FARPROC exit_confirm;    /* the network driver's WNetExitConfirm */
 static const char s_ini[] = "SYSTEM.INI", s_shares[] = "ClipShares", s_app[] = "ClipSrv", s_topics[] = "Topics";
 
-/** @brief A format's name as the viewer's menu has it. @param f it @param b room for it */
+/** @brief Room in the table for so many formats. @param n how many @return FALSE without memory */
+static BOOL want(UINT n)
+{
+    HGLOBAL g = table ? (HGLOBAL)LOWORD(GlobalHandle(SELECTOROF(table))) : 0, h;
+    if (n <= room) return TRUE;
+    if (n > 0xFFF0u / sizeof(SLOT)) return FALSE;       /* (a segment's worth) */
+    n = n + 16 > 0xFFF0u / sizeof(SLOT) ? n : n + 16;
+    if (g) GlobalUnlock(g);
+    h = g ? GlobalReAlloc(g, (DWORD)n * sizeof(SLOT), GMEM_MOVEABLE) : GlobalAlloc(GMEM_MOVEABLE, (DWORD)n * sizeof(SLOT));
+    if (h) room = n;
+    if (h || g) table = (SLOT FAR *)GlobalLock(h ? h : g);
+    return h != 0;
+}
+
+/** @brief A format's name as the viewer's menu has it. @param f it @param b room for it (80 bytes) */
 static void format_name(UINT f, char *b)
 {
     static const char *nm[] = { "&Text", "&Bitmap", "&Picture", "&Sylk", "&DIF", "T&IFF", "&OEM Text", "&DIB Bitmap",
                                 "P&alette", "Pe&n Data", "&RIFF", "&Wave Audio" };
     if (f >= 1 && f <= sizeof nm / sizeof nm[0]) lstrcpy(b, nm[f - 1]);
-    else if (f < 0xC000u || !GetClipboardFormatName(f, b, sizeof entries[0].name)) wsprintf(b, "&%u", f);
+    else if (f < 0xC000u || !GetClipboardFormatName(f, b, 79)) wsprintf(b, "&%u", f);
 }
 
 /* ---- files ---- */
@@ -104,11 +123,13 @@ static int read_table(LPCSTR path, HFILE *fd)
 {
     HEAD h;
     OFSTRUCT of;
+    UINT i;
     *fd = OpenFile(path, &of, OF_READ);
     if (*fd == HFILE_ERROR) return -1;
-    if (_lread(*fd, (LPSTR)&h, sizeof h) == sizeof h && h.id == CLP_ID && h.count <= MAXFMT &&
-        _lread(*fd, (LPSTR)entries, h.count * sizeof(ENTRY)) == h.count * sizeof(ENTRY))
-        return h.count;
+    if (_lread(*fd, (LPSTR)&h, sizeof h) == sizeof h && h.id == CLP_ID && want(h.count)) {
+        for (i = 0; i < h.count && _lread(*fd, (LPSTR)&table[i].e, sizeof(ENTRY)) == sizeof(ENTRY); i++) table[i].e.name[78] = 0;
+        if (i == h.count) return h.count;
+    }
     _lclose(*fd);
     return -1;
 }
@@ -118,7 +139,7 @@ static int read_table(LPCSTR path, HFILE *fd)
  * @param fd the file @param e its entry @param before bytes left free before it
  * @return a block for DDE or the clipboard, 0
  */
-static HGLOBAL read_data(HFILE fd, const ENTRY *e, UINT before)
+static HGLOBAL read_data(HFILE fd, const ENTRY FAR *e, UINT before)
 {
     HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE | GMEM_DDESHARE | GMEM_ZEROINIT, e->len + before + 1);
     LPSTR p;
@@ -130,15 +151,17 @@ static HGLOBAL read_data(HFILE fd, const ENTRY *e, UINT before)
     return g;
 }
 
-/** @brief One more format for the file being made. @param f it @param g its bytes @param len how many */
+/** @brief One more format for the file being made. @param n how many there are @param f it @param g its bytes @param len how many @return how many there are now */
 static int add(int n, UINT f, HGLOBAL g, DWORD len)
 {
-    if (!g || n == MAXFMT) { if (g) GlobalFree(g); return n; }
-    memset(&entries[n], 0, sizeof(ENTRY));
-    entries[n].format = f;
-    entries[n].len = len;
-    format_name(f, entries[n].name);
-    packed[n] = g;
+    char name[80];
+    if (!g || !want(n + 1)) { if (g) GlobalFree(g); return n; }
+    _fmemset(&table[n], 0, sizeof(SLOT));
+    table[n].e.format = f;
+    table[n].e.len = len;
+    format_name(f, name);
+    lstrcpyn(table[n].e.name, name, sizeof table[n].e.name);
+    table[n].data = g;
     return n + 1;
 }
 
@@ -280,7 +303,7 @@ static BOOL save(LPCSTR path, const char *page)
     HGLOBAL g;
     BOOL ok;
     if (!OpenClipboard(hwndMain)) return FALSE;
-    for (f = EnumClipboardFormats(0); f && n < MAXFMT; f = EnumClipboardFormats(f)) {
+    for (f = EnumClipboardFormats(0); f; f = EnumClipboardFormats(f)) {
         if (!clp_savable(f)) continue;
         g = clp_pack(f, GetClipboardData(f), &len);
         n = add(n, f, g, len);
@@ -291,26 +314,27 @@ static BOOL save(LPCSTR path, const char *page)
         g = make_preview(&len);
         n = add(n, f_preview, g, len);
         if (IsClipboardFormatAvailable(CF_BITMAP)) {
-            for (i = 0; i < n && entries[i].format != CF_DIB; i++) ;
+            for (i = 0; i < n && table[i].e.format != CF_DIB; i++) ;
             if (i == n) { g = make_dib((HBITMAP)GetClipboardData(CF_BITMAP), &len); n = add(n, CF_DIB, g, len); }
         }
     }
     CloseClipboard();
     h.id = CLP_ID; h.count = n;
     off = sizeof h + n * sizeof(ENTRY);
-    for (i = 0; i < n; i++) { entries[i].off = off; off += entries[i].len; }
+    for (i = 0; i < n; i++) { table[i].e.off = off; off += table[i].e.len; }
     fd = _lcreat(path, 0);
     ok = fd != HFILE_ERROR;
     if (ok) {
-        ok = _lwrite(fd, (LPSTR)&h, sizeof h) == sizeof h && _lwrite(fd, (LPSTR)entries, n * sizeof(ENTRY)) == n * sizeof(ENTRY);
+        ok = _lwrite(fd, (LPSTR)&h, sizeof h) == sizeof h;
+        for (i = 0; i < n && ok; i++) ok = _lwrite(fd, (LPSTR)&table[i].e, sizeof(ENTRY)) == sizeof(ENTRY);
         for (i = 0; i < n && ok; i++) {
-            ok = _hwrite(fd, GlobalLock(packed[i]), entries[i].len) == (long)entries[i].len;
-            GlobalUnlock(packed[i]);
+            ok = _hwrite(fd, GlobalLock(table[i].data), table[i].e.len) == (long)table[i].e.len;
+            GlobalUnlock(table[i].data);
         }
         if (_lclose(fd)) ok = FALSE;
         if (!ok) { OFSTRUCT of; OpenFile(path, &of, OF_DELETE); }
     }
-    for (i = 0; i < n; i++) GlobalFree(packed[i]);
+    for (i = 0; i < n; i++) GlobalFree(table[i].data);
     return ok;
 }
 
@@ -323,13 +347,13 @@ static void render(UINT f)
     int i, n = read_table(opened, &fd);
     if (n < 0) return;
     for (i = 0; i < n; i++) {
-        UINT k = entries[i].format;
+        UINT k = table[i].e.format;
         HGLOBAL g;
         HANDLE h;
-        if (k >= 0xC000u) k = RegisterClipboardFormat(entries[i].name);
+        if (k >= 0xC000u) k = RegisterClipboardFormat(table[i].e.name);
         if (f && k != f) continue;
-        if ((g = read_data(fd, &entries[i], 0)) == 0) continue;
-        if ((h = clp_unpack(k, g, entries[i].len)) != 0) SetClipboardData(k, h);
+        if ((g = read_data(fd, &table[i].e, 0)) == 0) continue;
+        if ((h = clp_unpack(k, g, table[i].e.len)) != 0) SetClipboardData(k, h);
     }
     _lclose(fd);
 }
@@ -345,8 +369,8 @@ static BOOL open_file(LPCSTR path)
     EmptyClipboard();                   /* (WM_DESTROYCLIPBOARD: opened is "") */
     lstrcpyn(opened, path, sizeof opened);
     for (i = 0; i < n; i++) {
-        UINT k = entries[i].format;
-        if (k >= 0xC000u) k = RegisterClipboardFormat(entries[i].name);
+        UINT k = table[i].e.format;
+        if (k >= 0xC000u) k = RegisterClipboardFormat(table[i].e.name);
         if (k == f_lnkcpy || k == f_objlnkcpy || k == f_preview) continue;
         SetClipboardData(k, 0);
     }
@@ -379,15 +403,24 @@ static PAGE *new_page(LPCSTR file, LPCSTR name)
 /** @brief The pages SYSTEM.INI names. */
 static void load_pages(void)
 {
-    HLOCAL h = LocalAlloc(LPTR, 4096);
-    char *b = (char *)h, *k, t[NAMELEN];
-    if (!b) return;
-    GetPrivateProfileString(s_shares, NULL, "", b, 4096, s_ini);
+    UINT size = 2048;
+    HGLOBAL h;
+    LPSTR b, k;
+    char t[NAMELEN];
+    for (;;) {                          /* (a buffer all the keys fit in) */
+        if ((h = GlobalAlloc(GMEM_MOVEABLE, size)) == 0) return;
+        b = (LPSTR)GlobalLock(h);
+        if ((UINT)GetPrivateProfileString(s_shares, NULL, "", b, size, s_ini) < size - 2 || size == 0x8000u) break;
+        GlobalUnlock(h);
+        GlobalFree(h);
+        size *= 2;
+    }
     for (k = b; *k; k += lstrlen(k) + 1) {
         GetPrivateProfileString(s_shares, k, "", t, sizeof t, s_ini);
         if (t[0]) new_page(k, t);
     }
-    LocalFree(h);
+    GlobalUnlock(h);
+    GlobalFree(h);
 }
 
 /** @brief The list of pages for item Topics: names with tabs between. @param before bytes left free @return a block */
@@ -458,13 +491,12 @@ static void send_data(CONV *c, HWND h, HGLOBAL g, UINT f, UINT flags, ATOM item)
 /** @brief The pages changed: to those who asked to be told. */
 static void changed(void)
 {
-    int i;
-    for (i = 0; i < 32; i++) {
-        CONV *c = convs[i] ? conv(convs[i]) : 0;
+    CONV *c;
+    for (c = convs; c; c = c->next) {
         HGLOBAL g;
-        if (!c || !c->advise) continue;
-        if (c->defer) PostMessage(c->partner, WM_DDE_DATA, (WPARAM)convs[i], MAKELPARAM(0, GlobalAddAtom(s_topics)));
-        else if ((g = topics(4)) != 0) send_data(c, convs[i], g, c->advise, DATA_RELEASE, GlobalAddAtom(s_topics));
+        if (!c->advise) continue;
+        if (c->defer) PostMessage(c->partner, WM_DDE_DATA, (WPARAM)c->me, MAKELPARAM(0, GlobalAddAtom(s_topics)));
+        else if ((g = topics(4)) != 0) send_data(c, c->me, g, c->advise, DATA_RELEASE, GlobalAddAtom(s_topics));
     }
 }
 
@@ -523,24 +555,27 @@ static HGLOBAL page_item(CONV *c, const char *item, UINT f)
     if (!lstrcmpi(item, "FormatList")) {
         UINT len = 1;
         LPSTR o;
-        for (i = 0; i < n; i++) len += lstrlen(entries[i].name) + 1;
+        for (i = 0; i < n; i++) len += lstrlen(table[i].e.name) + 1;
         if ((g = GlobalAlloc(GMEM_MOVEABLE | GMEM_DDESHARE | GMEM_ZEROINIT, 4 + len)) != 0) {
             o = (LPSTR)GlobalLock(g) + 4;
             for (i = 0; i < n; i++) {
-                lstrcpy(o, entries[i].name);
+                lstrcpy(o, table[i].e.name);
                 o += lstrlen(o);
                 if (i < n - 1) *o++ = '\t';
             }
             GlobalUnlock(g);
         }
     } else {
-        /* another computer gets the links it can follow, this one the
-           links as they were, by either name */
+        /* another computer gets the links it can follow by the usual names
+           and the links as they were by the others; this one the links as
+           they were by either */
         lstrcpy(want, item);
-        if (!lstrcmpi(item, "Link") || !lstrcmpi(item, "LnkCpy")) lstrcpy(want, remote ? "LnkCpy" : "Link");
-        else if (!lstrcmpi(item, "ObjectLink") || !lstrcmpi(item, "ObjLnkCpy")) lstrcpy(want, remote ? "ObjLnkCpy" : "ObjectLink");
-        for (i = 0; i < n && lstrcmpi(entries[i].name, want); i++) ;
-        if (i < n) g = read_data(fd, &entries[i], 4);
+        if (!lstrcmpi(item, "Link")) lstrcpy(want, remote ? "LnkCpy" : "Link");
+        else if (!lstrcmpi(item, "LnkCpy")) lstrcpy(want, "Link");
+        else if (!lstrcmpi(item, "ObjectLink")) lstrcpy(want, remote ? "ObjLnkCpy" : "ObjectLink");
+        else if (!lstrcmpi(item, "ObjLnkCpy")) lstrcpy(want, "ObjectLink");
+        for (i = 0; i < n && lstrcmpi(table[i].e.name, want); i++) ;
+        if (i < n) g = read_data(fd, &table[i].e, 4);
     }
     _lclose(fd);
     return g;
@@ -551,7 +586,7 @@ LRESULT CALLBACK _export ConvWndProc(HWND h, UINT m, WPARAM wp, LPARAM lp)
 {
     CONV *c = conv(h);
     char item[80];
-    int i;
+    CONV **q;
     HGLOBAL g;
     BOOL ok;
     switch (m) {
@@ -592,7 +627,8 @@ LRESULT CALLBACK _export ConvWndProc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         DestroyWindow(h);
         return 0;
     case WM_DESTROY:
-        for (i = 0; i < 32; i++) if (convs[i] == h) convs[i] = 0;
+        for (q = &convs; *q && *q != c; q = &(*q)->next) ;
+        if (*q) *q = c->next;
         if (c) LocalFree((HLOCAL)c);
         SetWindowWord(h, 0, 0);
         return 0;
@@ -606,7 +642,6 @@ static void initiate(HWND from, LPARAM lp)
     char t[NAMELEN];
     PAGE *p = 0;
     CONV *c;
-    int i;
     if (!LOWORD(lp) || !HIWORD(lp)) return;
     GlobalGetAtomName((ATOM)LOWORD(lp), t, sizeof t);
     if (lstrcmpi(t, s_app)) return;
@@ -615,14 +650,15 @@ static void initiate(HWND from, LPARAM lp)
         if ((p = find_page(t, FALSE)) == 0) return;
         if (p->name[0] != '$' && is_remote(from)) return;
     }
-    for (i = 0; i < 32 && convs[i]; i++) ;
-    if (i == 32 || (c = (CONV NEAR *)LocalAlloc(LPTR, sizeof(CONV))) == 0) return;
+    if ((c = (CONV NEAR *)LocalAlloc(LPTR, sizeof(CONV))) == 0) return;
     c->partner = from;
     if (p) lstrcpy(c->topic, t);
-    convs[i] = CreateWindow("ClipSrvConv", "", WS_CHILD, 0, 0, 0, 0, hwndMain, 0, inst, NULL);
-    if (!convs[i]) { LocalFree((HLOCAL)c); return; }
-    SetWindowWord(convs[i], 0, (WORD)c);
-    SendMessage(from, WM_DDE_ACK, (WPARAM)convs[i], MAKELPARAM(GlobalAddAtom(s_app), GlobalAddAtom(t)));
+    c->me = CreateWindow("ClipSrvConv", "", WS_CHILD, 0, 0, 0, 0, hwndMain, 0, inst, NULL);
+    if (!c->me) { LocalFree((HLOCAL)c); return; }
+    c->next = convs;
+    convs = c;
+    SetWindowWord(c->me, 0, (WORD)c);
+    SendMessage(from, WM_DDE_ACK, (WPARAM)c->me, MAKELPARAM(GlobalAddAtom(s_app), GlobalAddAtom(t)));
 }
 
 /** @brief The server's window: the clipboard's owner, hidden. */
@@ -652,16 +688,16 @@ LRESULT CALLBACK _export MainWndProc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         if (exit_confirm) ((CONFIRM)exit_confirm)(0, (wp & 1) + 1);
         return 0;
     case WM_CLOSE: {                    /* the conversations end first */
-        int i, left = 1;
+        CONV *c;
+        int left = 1;
         DWORD t = GetTickCount();
         MSG msg;
         if (closing) return 0;
         closing = TRUE;
-        for (i = 0; i < 32; i++)
-            if (convs[i]) PostMessage(conv(convs[i])->partner, WM_DDE_TERMINATE, (WPARAM)convs[i], 0);
+        for (c = convs; c; c = c->next) PostMessage(c->partner, WM_DDE_TERMINATE, (WPARAM)c->me, 0);
         while (left && GetTickCount() - t < 2000) {
             while (PeekMessage(&msg, 0, 0, 0, PM_REMOVE)) DispatchMessage(&msg);
-            for (i = left = 0; i < 32; i++) if (convs[i] && IsWindow(conv(convs[i])->partner)) left++;
+            for (c = convs, left = 0; c; c = c->next) if (IsWindow(c->partner)) left++;
         }
         break; }
     case WM_DESTROY:

@@ -1,0 +1,32 @@
+; WfW's ClipBook Viewer looks at the pages of SRVA (tests/smb/lanclip.sh
+; OUTDIR ms|w16 viewer)
+wait 45000
+run CLIPBRD.EXE
+wait 6000
+dumpmenu
+snap C:\V1.BMP
+cmd 30
+wait 5000
+; (not logged on yet: yes, the name, a password list, the password again)
+key 0D
+wait 4000
+key 0D
+wait 4000
+key 0D
+wait 4000
+key 0D
+wait 12000
+dump
+snap C:\V3.BMP
+type \\SRVA
+key 0D
+wait 15000
+dump
+snap C:\V4.BMP
+key 28
+wait 500
+snap C:\V5.BMP
+key 0D
+wait 6000
+dump
+snap C:\V6.BMP

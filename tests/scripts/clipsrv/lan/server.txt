@@ -1,0 +1,23 @@
+# the sharing computer (tests/smb/lanclip.sh): pages for another one
+ini DDEShares $Shared ClipSrv,$Shared,,31,,0,,0,0,0
+ini DDEShares *Private ClipSrv,*Private,,31,,0,,0,0,0
+ini DDEShares $Links ClipSrv,$Links,,31,,0,,0,0,0
+run NETDDE.EXE
+run CLIPSRV.EXE
+conn 1 ClipSrv System
+text Hello page
+exec 1 [paste]$Shared
+text not for you
+exec 1 [paste]*Private
+link Link
+fmt ObjectLink o
+fmt 1 a line
+exec 1 [paste]$Links
+conn 2 ClipSrv $Links
+req 2 Link 0
+req 2 LnkCpy 0
+req 2 ObjectLink 0
+shares
+sleep 210000
+req 1 Topics 1
+shares

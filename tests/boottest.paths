@@ -176,7 +176,8 @@ shell/telnet/            tcptools
 # (in WfW's Network Setup, by hand: tests/nwslog.sh)
 shell/tcp32ui/           -
 drivers/ifshlp/          ifshlp
-shell/clipsrv/           clipsrv
+shell/clipsrv/           clipsrv clipsrvlan
+shell/clipbrd/clpdata.c  clipbrd clipsrv
 shell/winsetup/          winsetup
 assets/setup/            winsetup
 drivers/ramdrive/        ramdrive

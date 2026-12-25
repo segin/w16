@@ -1,0 +1,27 @@
+# the other computer (tests/smb/lanclip.sh)
+run NETDDE.EXE
+try 1 150 \\SRVA\NDDE$ CLPBK$
+req 1 Topics 1
+adv 1 Topics 1
+try 2 10 \\SRVA\NDDE$ $Shared
+req 2 FormatList 1
+req 2 &Text 1
+try 4 10 \\SRVA\NDDE$ $Links
+req 4 FormatList 1
+req 4 &Text 1
+req 4 Link 0
+req 4 LnkCpy 0
+req 4 ObjectLink 0
+req 4 ObjLnkCpy 0
+try 3 10 \\SRVA\NDDE$ *Private
+req 3 FormatList 1
+req 3 &Text 1
+text from the other one
+exec 1 [paste]$Mine
+req 1 Topics 1
+exec 1 [markunshared]$Shared
+req 1 Topics 1
+exec 1 [delete]$Links
+req 1 Topics 1
+exec 1 [exit]
+req 1 Topics 1
