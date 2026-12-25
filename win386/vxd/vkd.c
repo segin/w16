@@ -157,6 +157,7 @@ struct kq {
     vu32 q_head, q_len;
     vu32 cur;               /* the VM's port 60h */
     int obf;                /* the VM's output buffer full (status bit 0) */
+    int taken;              /* a byte was read since the last EOI */
     vu32 mods;              /* the shift keys the VM was given down (MOD_*) */
     int ext;                /* the last byte it was given was E0h */
     /* a paste (VKD_Start_Paste) into this VM */
@@ -319,11 +320,18 @@ void __cdecl vkd_hw_int(struct vregs *r)
     r->eflags &= ~VF_CF;
 }
 
-/* VID_EOI_Proc for IRQ 1: the VM's handler is done; the next byte */
+/* VID_EOI_Proc for IRQ 1: the VM's handler is done; the next byte. A byte
+ * the handler left unread gets no second interrupt. But one that came up
+ * after the handler had read its own keeps its interrupt, as an 8042's does:
+ * SeaBIOS reads the status once more after the byte, which brings the next
+ * one of the queue up (vkd_port64). Before, that one's interrupt was taken
+ * back here, and the box got no key any more: when keys were typed while it
+ * started, or faster than it took them */
 void __cdecl vkd_eoi_proc(struct vregs *r)
 {
-    if (KQ(r->ebx)->obf)                    /* not read: no second interrupt for it */
+    if (KQ(r->ebx)->obf && !KQ(r->ebx)->taken)
         request(r->ebx, 0);
+    KQ(r->ebx)->taken = 0;
     present(r->ebx);
     r->eflags &= ~VF_CF;
 }
@@ -359,6 +367,7 @@ void __cdecl vkd_port60(struct vregs *r)
     r->eax = (r->eax & ~0xFFu) | k->cur;
     if (k->obf) {
         k->obf = 0;
+        k->taken = 1;
         request(r->ebx, 0);
     }
 }
