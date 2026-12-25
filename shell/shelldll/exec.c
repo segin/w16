@@ -37,6 +37,7 @@ typedef struct {
     char cmd[512];              /* the command line */
     char prog[160];             /* the command's program (first word) */
     char regprog[160];          /* the registered command's program */
+    char given[160];            /* the file with the extension found for it, or empty */
     char ext[8];
     int is_program;
     int registered;             /* the class came from the database */
@@ -183,10 +184,13 @@ static int association(JOB *j, LPCSTR op, LPCSTR params, int verbonly)
 /* resolve file into j: 0 or an error (2, 3, 27, 31) */
 static int prepare(JOB *j, LPCSTR file, LPCSTR op, LPCSTR params)
 {
+    static char progs[128];
+    char *p, *stem = NULL;
+    int err;
     OFSTRUCT of;
     char name[160];
     const char __far *e;
-    j->cmd[0] = j->prog[0] = j->regprog[0] = 0;
+    j->cmd[0] = j->prog[0] = j->regprog[0] = j->given[0] = 0;
     /* a program has no association: without this, a program WinExec
        could not start (2: a DLL it imports missing) took ShellExecute
        into the Program Not Found dialog with a garbage name */
@@ -199,11 +203,35 @@ static int prepare(JOB *j, LPCSTR file, LPCSTR op, LPCSTR params)
         WORD n = sh_len(name);
         if (n && name[n - 1] != '.')
             lstrcat(name, ".");
+        stem = name + sh_len(name);
         lstrcat(name, "EXE");
         e = sh_ext(name);
     }
-    if (OpenFile(name, &of, OF_EXIST) == HFILE_ERROR)
-        return of.nErrCode ? of.nErrCode : 2;
+    if (OpenFile(name, &of, OF_EXIST) == HFILE_ERROR) {
+        err = of.nErrCode ? of.nErrCode : 2;
+        if (!stem)
+            return err;
+        /* no extension and no .EXE: the others of WIN.INI's Programs=, in
+           its order ("command" is COMMAND.COM). UNVERIFIED: whether
+           Windows 3.1's looks for .EXE before the list's others too */
+        GetProfileString("windows", "Programs", "com exe bat pif", progs, sizeof progs);
+        for (p = progs;;) {
+            WORD k = 0;
+            while (*p == ' ')
+                p++;
+            if (!*p)
+                return err;
+            while (*p && *p != ' ') {
+                if (k < 3)
+                    stem[k++] = *p;
+                p++;
+            }
+            stem[k] = 0;
+            if (OpenFile(name, &of, OF_EXIST) != HFILE_ERROR)
+                break;
+        }
+        lstrcpy(j->given, name);        /* WinExec itself knows .EXE only */
+    }
     OemToAnsi(of.szPathName, j->full);
     lstrcpyn(j->ext, sh_ext(j->full) ? sh_ext(j->full) : "", sizeof j->ext);
     j->is_program = sh_is_program(j->full);
@@ -390,7 +418,7 @@ HINSTANCE SHAPI ShellExecute(HWND w, LPCSTR op, LPCSTR file, LPCSTR params, LPCS
             return (HINSTANCE)SE_ERR_NOASSOC;
         }
         j.cmd[0] = 0;
-        append(j.cmd, &n, file, sizeof j.cmd);
+        append(j.cmd, &n, j.given[0] ? (LPCSTR)j.given : file, sizeof j.cmd);
         if (params && *params) {
             append(j.cmd, &n, " ", sizeof j.cmd);
             append(j.cmd, &n, params, sizeof j.cmd);
