@@ -1,0 +1,29 @@
+; LF4: FM_* messages with long names
+; wfw:
+; ddrive:
+; fnet: LongDrive=D
+; fnet: D:=\\SRV\LONG
+; fnet: Admin=7
+; wfini: Settings:LongFileNames=1
+; wfini: Settings:dir1=0,0,522,249,-1,-1,1,0,201,1905,174,D:\*.*
+; fmx: FMX1
+; wfini: AddOns:One=C:\FMX1.DLL
+run WINFILE.EXE
+wait 5000
+key 09
+wait 300
+key 28
+wait 300
+cmd 601
+wait 700
+ckey s 28
+wait 300
+cmd 601
+wait 700
+ckey s 28
+wait 300
+cmd 601
+wait 700
+key 1B
+close
+wait 1500

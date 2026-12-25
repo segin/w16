@@ -34,6 +34,7 @@
 #define WNNC_ADMIN          9
 #define WNNC_ADM_DIRTYPE    0x0001
 #define WNNC_ADM_NOTIFY     0x0002
+#define WNNC_ADM_LONGNAMES  0x0004
 #define WNNC_ADM_DEFDRIVE   0x0008      /* WNetSetDefaultDrive (WfW's) */
 #define WNTYPE_DRIVE        1
 #define WNTYPE_FILE         2
@@ -138,6 +139,8 @@ void net_init(void)
     if (admin & WNNC_ADM_DEFDRIVE)
         set_default = (PCOUNT)drv(143);
     last_conn = (PLASTCONN)drv(148);
+    if ((admin & WNNC_ADM_LONGNAMES) && lfn_wanted())
+        lfn_init(driver);
 }
 
 BOOL net_has(int what)

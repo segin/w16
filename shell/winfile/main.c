@@ -361,6 +361,17 @@ static void init_menu(HMENU m, int pos)
     LPDIRWIN d = dirwin_of(active_dirwin());
     if (pos == MENU_VIEW && !d && is_search((HWND)LOWORD(SendMessage(g_mdi, WM_MDIGETACTIVE, 0, 0)))) {
         WORD v = search_getview();
+        /* neither panes nor a sort there: by name (obs WF32) */
+        static const int none[] = { IDM_BOTH, IDM_TREEONLY, IDM_DIRONLY, IDM_SPLIT, IDM_BYNAME, IDM_BYTYPE,
+                                    IDM_BYSIZE, IDM_BYDATE, IDM_VINCLUDE };
+        int i;
+        for (i = 0; i < (int)(sizeof none / sizeof none[0]); i++)
+            EnableMenuItem(m, none[i], MF_BYCOMMAND | MF_GRAYED);
+        check(m, IDM_BOTH, FALSE);
+        check(m, IDM_TREEONLY, FALSE);
+        check(m, IDM_DIRONLY, FALSE);
+        for (i = IDM_BYNAME; i <= IDM_BYDATE; i++)
+            check(m, i, i == IDM_BYNAME);
         check(m, IDM_VNAME, v == VIEW_NAMEONLY);
         check(m, IDM_VDETAILS, v == VIEW_EVERYTHING);
         check(m, IDM_VOTHER, v != VIEW_NAMEONLY && v != VIEW_EVERYTHING);
@@ -378,6 +389,7 @@ static void init_menu(HMENU m, int pos)
         EnableMenuItem(m, IDM_BYTYPE, en);
         EnableMenuItem(m, IDM_BYSIZE, en);
         EnableMenuItem(m, IDM_BYDATE, en);
+        EnableMenuItem(m, IDM_VINCLUDE, MF_BYCOMMAND | MF_ENABLED);
         check(m, IDM_BOTH, !icon && d->panes == PANES_BOTH);
         check(m, IDM_TREEONLY, !icon && d->panes == PANES_TREE);
         check(m, IDM_DIRONLY, !icon && d->panes == PANES_DIR);

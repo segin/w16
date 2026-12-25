@@ -166,7 +166,7 @@ void ini_restore_windows(int cmdshow)
         if (k > 3)
             k--;
         path[k] = 0;
-        s_upper(path);
+        path_upper(path);
         if (sort < SORT_NAME || sort > SORT_DATE)
             sort = SORT_NAME;
         if (treewin_create(path, spec, (WORD)view, (WORD)sort, (WORD)attribs, split, &r,
@@ -184,6 +184,13 @@ void ini_restore_windows(int cmdshow)
         treewin_create(path, "*.*", VIEW_NAMEONLY, SORT_NAME, ATTR_DEFAULT, g_wfw ? -1 : 250, NULL,
                        SW_SHOWNORMAL, NULL);
     }
+}
+
+/** @brief Whether long file names are wanted where a network driver has
+ *  them: [Settings] LongFileNames=1 (obs LF1; not by default). */
+BOOL lfn_wanted(void)
+{
+    return GetPrivateProfileInt(INI_SETTINGS, "LongFileNames", 0, INI_FILE) != 0;
 }
 
 void ini_save(void)

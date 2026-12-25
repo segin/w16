@@ -44,7 +44,7 @@ BOOL is_search(HWND w)
 
 /* The directory being searched, kept here, not on each level's stack: a
    level of search_dir holds its find buffer and a length, and goes no
-   deeper than DOS_MAXDEPTH (no path past DOS_PATHMAX) */
+   deeper than FS_MAXDEPTH (no path past fs_maxpath) */
 static char s_path[PATHLEN];
 static BOOL s_probe;                    /* stop at the first match */
 
@@ -52,7 +52,7 @@ static BOOL s_probe;                    /* stop at the first match */
    paint: the list keeps it as the item's data) */
 static int found_pic(LPCSTR path, BYTE attr)
 {
-    return (attr & ATTR_DIR) ? BM_CLOSED : (attr & ATTR_HS) ? BM_SYSFILE :
+    return (attr & ATTR_DIR) ? (g_wfw && net_shared(path) ? BM_SHARED : BM_CLOSED) : (attr & ATTR_HS) ? BM_SYSFILE :
            is_program(path) ? BM_PROGRAM : is_document(path) ? BM_DOC : BM_FILE;
 }
 
@@ -65,7 +65,7 @@ static BOOL search_dir(LPCSTR pat, BOOL sub)
     if (k + 1 + s_len(pat) >= PATHLEN)
         return TRUE;
     path_add(s_path, pat, sizeof s_path);
-    r = dos_findfirst(s_path, ATTR_DIR | ATTR_READONLY | ATTR_ARCHIVE, &f);
+    r = fs_findfirst(s_path, ATTR_DIR | ATTR_READONLY | ATTR_ARCHIVE, &f);
     s_path[k] = 0;
     if (r == 0) {
         do {
@@ -74,47 +74,53 @@ static BOOL search_dir(LPCSTR pat, BOOL sub)
                 continue;
             if (s_probe) {
                 g_found = 1;
+                fs_findclose(&f);
                 return FALSE;
             }
-            if (k + 1 + s_len(f.name) >= DOS_PATHMAX)
+            if (k + 1 + s_len(f.name) >= fs_maxpath(s_path))
                 continue;
             path_add(s_path, f.name, sizeof s_path);
             i = (int)SendMessage(search_lb, LB_ADDSTRING, 0, (LPARAM)(LPSTR)s_path);
             if (i >= 0) {
-                LPDENTRY e = (LPDENTRY)arena_alloc(&s_arena, sizeof(DENTRY));
+                LPDENTRY e = (LPDENTRY)arena_alloc(&s_arena, sizeof(DENTRY) + s_len(f.name));
                 if (e) {
                     e->size = f.size;
                     e->date = f.date;
                     e->time = f.time;
                     e->attr = f.attr;
                     e->pic = (BYTE)found_pic(s_path, f.attr);
-                    s_cpy(e->name, f.name, sizeof e->name);
+                    e->islong = f.h && lfn_name(f.name);
+                    s_cpy(e->name, f.name, s_len(f.name) + 1);
                 }
                 SendMessage(search_lb, LB_SETITEMDATA, i, (LPARAM)e);
             }
             s_path[k] = 0;
-            if (i < 0)
+            if (i < 0) {
+                fs_findclose(&f);
                 return FALSE;
+            }
             g_found++;
-        } while (dos_findnext(&f) == 0);
+        } while (fs_findnext(&f) == 0);
     }
     if (!sub)
         return TRUE;
     path_add(s_path, "*.*", sizeof s_path);
-    r = dos_findfirst(s_path, ATTR_DIR, &f);
+    r = fs_findfirst(s_path, ATTR_DIR, &f);
     s_path[k] = 0;
     if (r == 0) {
         do {
             BOOL go;
             if (!(f.attr & ATTR_DIR) || f.name[0] == '.' ||
-                k + 1 + s_len(f.name) >= DOS_PATHMAX)
+                k + 1 + s_len(f.name) >= fs_maxpath(s_path))
                 continue;
             path_add(s_path, f.name, sizeof s_path);
             go = search_dir(pat, TRUE);
             s_path[k] = 0;
-            if (!go)
+            if (!go) {
+                fs_findclose(&f);
                 return FALSE;
-        } while (dos_findnext(&f) == 0);
+            }
+        } while (fs_findnext(&f) == 0);
     }
     return TRUE;
 }
@@ -294,8 +300,9 @@ BOOL CALLBACK _export SearchDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             s_subdirs = IsDlgButtonChecked(h, IDD_SUBDIRS);
             if (!s_pattern[0])
                 s_cpy(s_pattern, "*.*", sizeof s_pattern);
-            s_upper(s_pattern);
-            s_upper(s_start);
+            path_upper(s_start);
+            if (!lfn_path(s_start))
+                s_upper(s_pattern);
             EndDialog(h, 1);
             if (s_dir)
                 s_view = s_dir->view & VIEW_DETAILMASK;
@@ -350,7 +357,7 @@ static void draw_item(DRAWITEMSTRUCT FAR *di)
     if ((int)di->itemID < 0)
         return;
     SendMessage(di->hwndItem, LB_GETTEXT, di->itemID, (LPARAM)(LPSTR)t);
-    if (g_lower)
+    if (g_lower && !(e && e->islong))
         s_lower(t);
     of = SelectObject(dc, g_font);
     fill_sys(dc, &r, filled ? COLOR_HIGHLIGHT : COLOR_WINDOW);
@@ -408,11 +415,15 @@ HGLOBAL search_selected(void)
 /* for FM_GETFILESEL (ext.c): the selected entries; the want-th (or the
    last, if fewer) into name and, as FMS_GETFILESEL's first members, its
    time, date, size and attributes; returns how many are selected */
-int search_sel(int want, LPSTR name, LPVOID fmsel)
+int search_sel(int want, LPSTR name, LPVOID fmsel, BOOL all)
 {
     int n = search_lb ? (int)SendMessage(search_lb, LB_GETCOUNT, 0, 0) : 0, i, k = 0, at = -1;
     for (i = 0; i < n; i++) {
+        LPDENTRY e;
         if (SendMessage(search_lb, LB_GETSEL, i, 0) <= 0)
+            continue;
+        e = (LPDENTRY)SendMessage(search_lb, LB_GETITEMDATA, i, 0);
+        if (e && e->islong && !all)
             continue;
         if (k <= want)
             at = i;
@@ -423,7 +434,7 @@ int search_sel(int want, LPSTR name, LPVOID fmsel)
         FINDBUF f;
         LPBYTE p = fmsel;
         SendMessage(search_lb, LB_GETTEXT, at, (LPARAM)name);
-        if (dos_findfirst(name, ATTR_DIR | ATTR_READONLY | ATTR_ARCHIVE | ATTR_HS, &f) != 0) {
+        if (fs_stat(name, &f) != 0) {
             /* the file went since the search: nothing known of it */
             f.time = f.date = 0;
             f.size = 0;
@@ -478,7 +489,7 @@ LRESULT CALLBACK _export SearchWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     case WM_CREATE:
         search_win = w;
         search_lb = CreateWindow("ListBox", NULL,
-                                 WS_CHILD | WS_VISIBLE | WS_BORDER | LBS_NOTIFY | LBS_SORT |
+                                 WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_NOTIFY | LBS_SORT |
                                  LBS_OWNERDRAWFIXED | LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT |
                                  LBS_WANTKEYBOARDINPUT | LBS_EXTENDEDSEL,
                                  0, 0, 0, 0, w, (HMENU)ID_DIRLIST, g_hinst, NULL);

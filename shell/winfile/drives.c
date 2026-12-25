@@ -67,6 +67,7 @@ static BOOL is_cdrom(int d)
 void drives_scan(void)
 {
     int d;
+    lfn_forget();
     g_ndrives = 0;
     for (d = 0; d < 26; d++) {
         UINT t = GetDriveType(d);
@@ -167,10 +168,15 @@ BOOL volume_label(int drive, LPSTR out, int n)
     s_cpy(spec + 1, ":\\*.*", sizeof spec - 1);
     if (dos_findfirst(spec, ATTR_VOLUME, &f) == 0 && (f.attr & ATTR_VOLUME)) {
         int i, k = 0;
-        for (i = 0; f.name[i] && k < (int)sizeof t - 1; i++)
-            if (f.name[i] != '.')           /* the label has no dot */
-                t[k++] = f.name[i];
+        for (i = 0; f.dosname[i] && k < (int)sizeof t - 1; i++)
+            if (f.dosname[i] != '.')        /* the label has no dot */
+                t[k++] = f.dosname[i];
         t[k] = 0;
+    }
+    if (!t[0] && lfn_drive(drive)) {    /* (DOS's first: obs LF4) */
+        char l[32];
+        lfn_label(drive, l);
+        s_cpy(t, l, sizeof t);
     }
     if (keep) {
         s_cpy(drive_info[drive].label, t, sizeof drive_info[drive].label);

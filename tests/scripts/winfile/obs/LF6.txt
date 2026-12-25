@@ -1,0 +1,57 @@
+; LF6: Search Results, a move
+; wfw:
+; ddrive:
+; fnet: LongDrive=D
+; fnet: D:=\\SRV\LONG
+; fnet: Admin=7
+; wfini: Settings:LongFileNames=1
+; wfini: Settings:dir1=0,0,522,249,-1,-1,1,0,201,1905,174,D:\*.*
+memlog C:\M.LOG
+run WINFILE.EXE
+wait 5000
+key 09
+wait 300
+append C:\FNET.LOG -- search
+cmd 104
+wait 700
+ckey c 41
+type *.t*
+key 0D
+wait 2500
+snap C:\F1.BMP
+cmd 402
+wait 700
+snap C:\F2.BMP
+childcmd F060
+wait 700
+append C:\FNET.LOG -- move
+cmd 106
+wait 700
+type "Other dir"
+key 0D
+wait 1500
+snap C:\F3.BMP
+key 0D
+wait 1500
+snap C:\F4.BMP
+key 1B
+wait 500
+append C:\FNET.LOG -- delete it
+cmd 108
+wait 700
+key 0D
+wait 1500
+snap C:\F5.BMP
+key 41
+wait 300
+clickid 6B
+wait 2000
+snap C:\F6.BMP
+key 1B
+wait 300
+append C:\FNET.LOG -- C, copy there
+ckey c 43
+wait 1500
+snap C:\F7.BMP
+close
+wait 1500

@@ -104,7 +104,7 @@ static BYTE pic_of(BYTE attr, WORD kind)
 
 static void add(LPDIRWIN d, FINDBUF FAR *f, BYTE pic)
 {
-    LPDENTRY e = (LPDENTRY)arena_alloc(&d->darena, sizeof(DENTRY));
+    LPDENTRY e = (LPDENTRY)arena_alloc(&d->darena, sizeof(DENTRY) + s_len(f->name));
     if (!e)
         return;
     e->size = f->size;
@@ -113,7 +113,8 @@ static void add(LPDIRWIN d, FINDBUF FAR *f, BYTE pic)
     e->attr = f->attr;
     e->pic = pic;
     e->sel = 0;
-    s_cpy(e->name, f->name, sizeof e->name);
+    e->islong = f->h && lfn_name(f->name);
+    s_cpy(e->name, f->name, s_len(f->name) + 1);
     SendMessage(d->dirlb, LB_ADDSTRING, 0, (LPARAM)e);
 }
 
@@ -125,13 +126,11 @@ static int widest(LPDIRWIN d)
     HFONT of = SelectObject(dc, g_font);
     for (i = 0; i < n; i++) {
         LPDENTRY e = dir_item(d, i);
-        char t[16];
+        char t[PATHLEN];
         int x;
         if (!e)
             continue;
-        s_cpy(t, e->pic == BM_PARENT ? ".." : e->name, sizeof t);
-        if (g_lower)
-            s_lower(t);
+        show_name(t, e->pic == BM_PARENT ? ".." : e->name, e->islong);
         x = LOWORD(GetTextExtent(dc, t, s_len(t)));
         if (x > w)
             w = x;
@@ -183,7 +182,8 @@ void dir_read(LPDIRWIN d)
     d->bytes = 0;
     if (s_len(d->path) > 3) {
         FINDBUF up;
-        s_cpy(up.name, "..", sizeof up.name);
+        up.name = "..";
+        up.h = 0;
         up.attr = ATTR_DIR;
         up.size = 0;
         up.date = up.time = 0;
@@ -194,7 +194,7 @@ void dir_read(LPDIRWIN d)
        list sorts them (compare: directories first) */
     s_cpy(spec, d->path, sizeof spec);
     path_add(spec, d->spec, sizeof spec);
-    if (!drive_away(d->drive) && dos_findfirst(spec, a, &f) == 0) {
+    if (!drive_away(d->drive) && fs_findfirst(spec, a, &f) == 0) {
         do {
             WORD kind;
             if ((f.attr & ATTR_VOLUME) || ((f.attr & ATTR_DIR) && f.name[0] == '.'))
@@ -205,7 +205,7 @@ void dir_read(LPDIRWIN d)
             add(d, &f, pic_of(f.attr, kind));
             d->nfiles++;                /* "Total n file(s)" counts directories (WF01) */
             d->bytes += f.size;         /* and what DOS says of their size */
-        } while (dos_findnext(&f) == 0);
+        } while (fs_findnext(&f) == 0);
     }
     if (g_wfw)
         dir_shares(d);
@@ -263,6 +263,18 @@ int dir_selected(LPDIRWIN d, DWORD FAR *bytes)
     return dir_selected_one(d, bytes, &one);
 }
 
+/** @brief Line i's entry gets another name (Rename: before the list is read
+ *  again the selection is kept by the names). */
+void dir_renamed(LPDIRWIN d, int i, LPCSTR name)
+{
+    LPDENTRY e = dir_item(d, i), n;
+    if (!e || !(n = (LPDENTRY)arena_alloc(&d->darena, sizeof(DENTRY) + s_len(name))))
+        return;
+    *n = *e;
+    s_cpy(n->name, name, s_len(name) + 1);
+    SendMessage(d->dirlb, LB_SETITEMDATA, i, (LPARAM)n);
+}
+
 /** @brief The shared directories' pictures again, after one was shared or
  *  is no longer. */
 void dir_shares(LPDIRWIN d)
@@ -291,9 +303,9 @@ void dir_shares(LPDIRWIN d)
 
 /* the saved selection: the caret's line, then the caret's name and the
    selected names, ending with an empty one; a huge block (4,000 names
-   pass 64 KB), its slots 16 bytes so that none spans two segments */
-#define SELNAME     13
-#define SELSLOT     16
+   pass 64 KB), its slots a power of two, 16 bytes for 8.3 names, so that
+   none spans two segments */
+static WORD sel_slot;                   /* kept in the first one too */
 typedef LPSTR HPSELNAMES;               /* the block's start */
 
 /* the selector step from one 64 KB piece of a block to the next */
@@ -308,7 +320,7 @@ static WORD ahincr(void)
 /* name slot k (slot 0 before them: the caret's line) */
 static LPSTR sel_name(HPSELNAMES p, long k)
 {
-    DWORD off = (DWORD)OFFSETOF(p) + (DWORD)(k + 1) * SELSLOT;
+    DWORD off = (DWORD)OFFSETOF(p) + (DWORD)(k + 1) * sel_slot;
     return (LPSTR)MAKELP(SELECTOROF(p) + (WORD)(off >> 16) * ahincr(), (WORD)off);
 }
 
@@ -322,20 +334,27 @@ HGLOBAL dir_sel_save(LPDIRWIN d)
     if (!d->dirlb)
         return NULL;
     n = (int)SendMessage(d->dirlb, LB_GETCOUNT, 0, 0);
-    h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, ((long)n + 3) * SELSLOT);
+    sel_slot = 16;
+    for (i = 0; i < n; i++) {
+        c = dir_item(d, i);
+        while (c && (WORD)s_len(c->name) >= sel_slot)
+            sel_slot *= 2;
+    }
+    h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, ((long)n + 3) * sel_slot);
     if (!h)
         return NULL;
     p = (HPSELNAMES)GlobalLock(h);
     caret = (int)SendMessage(d->dirlb, LB_GETCARETINDEX, 0, 0);
-    *(int FAR *)p = caret;
+    ((WORD FAR *)p)[0] = caret;
+    ((WORD FAR *)p)[1] = sel_slot;
     c = dir_item(d, caret);
     if (c)
-        s_cpy(sel_name(p, 0), c->name, SELNAME);
+        s_cpy(sel_name(p, 0), c->name, sel_slot);
     for (i = 0; i < n; i++)
         if (SendMessage(d->dirlb, LB_GETSEL, i, 0) > 0) {
             LPDENTRY e = dir_item(d, i);
             if (e)
-                s_cpy(sel_name(p, k++), e->name, SELNAME);
+                s_cpy(sel_name(p, k++), e->name, sel_slot);
         }
     GlobalUnlock(h);
     return h;
@@ -350,7 +369,8 @@ void dir_sel_restore(LPDIRWIN d, HGLOBAL h)
     if (!h)
         return;
     p = (HPSELNAMES)GlobalLock(h);
-    caret = *(int FAR *)p;
+    caret = ((WORD FAR *)p)[0];
+    sel_slot = ((WORD FAR *)p)[1];
     n = (int)SendMessage(d->dirlb, LB_GETCOUNT, 0, 0);
     if (!*sel_name(p, 1)) {
         /* nothing was selected: the caret keeps its line, and with
@@ -457,7 +477,7 @@ void dir_details(HDC dc, int x, int ty, WORD view, const DENTRY FAR *e)
     if (view & VIEW_TIME) {
         x += DX_TIME;
         fmt_time(t, e->time);
-        if (g_lower)
+        if (g_lower && !e->islong)      /* (as the name: obs LF1) */
             s_lower(t);
         tw = LOWORD(GetTextExtent(dc, t, s_len(t)));
         TextOut(dc, x - tw, ty, t, s_len(t));
@@ -465,7 +485,7 @@ void dir_details(HDC dc, int x, int ty, WORD view, const DENTRY FAR *e)
     if (view & VIEW_FLAGS) {
         x += DX_FLAGS;
         fmt_attr(t, e->attr);
-        if (g_lower)
+        if (g_lower && !e->islong)
             s_lower(t);
         TextOut(dc, x, ty, t, s_len(t));
     }
@@ -509,7 +529,7 @@ static void draw_item(LPDIRWIN d, DRAWITEMSTRUCT FAR *di)
     /* a selection in a list without the focus is only framed (WF03 S13) */
     BOOL filled = sel && GetFocus() == di->hwndItem;
     HFONT of;
-    char t[40];
+    char t[PATHLEN];
     BOOL details = (d->view & VIEW_DETAILMASK) != VIEW_NAMEONLY;
     /* with details everything starts a pixel further left (WF03) */
     int left = r.left - (details ? 1 : 0);
@@ -539,9 +559,7 @@ static void draw_item(LPDIRWIN d, DRAWITEMSTRUCT FAR *di)
     SetBkMode(dc, TRANSPARENT);
     if (!e->sel)                        /* e->sel: being dragged (dnd.c) */
         bm_draw(dc, x, r.top, e->pic, filled);
-    s_cpy(t, e->pic == BM_PARENT ? ".." : e->name, sizeof t);
-    if (g_lower)
-        s_lower(t);
+    show_name(t, e->name, e->islong);
     if (e->pic == BM_PARENT)
         t[0] = 0;
     TextOut(dc, left + DIR_TEXTX, ty, t, s_len(t));

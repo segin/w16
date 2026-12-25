@@ -38,13 +38,13 @@ static LPTNODE item(LPDIRWIN d, int i)
 /* "C:\" for the root, else "C:\A\B" */
 void tree_path_of(LPTNODE n, LPSTR buf, int drive)
 {
-    LPTNODE chain[DOS_MAXDEPTH];
+    LPTNODE chain[FS_MAXDEPTH];
     int k = 0;
     buf[0] = (char)('A' + drive);
     buf[1] = ':';
     buf[2] = '\\';
     buf[3] = 0;
-    while (n && n->parent && k < DOS_MAXDEPTH) {
+    while (n && n->parent && k < FS_MAXDEPTH) {
         chain[k++] = n;
         n = n->parent;
     }
@@ -52,17 +52,27 @@ void tree_path_of(LPTNODE n, LPSTR buf, int drive)
         path_add(buf, chain[k]->name, PATHLEN);
 }
 
-/* a node: one a collapse gave back (d->tfree, chained through parent),
-   else a new one; a tree expanded and collapsed again and again stays
-   the same size */
-static LPTNODE new_node(LPDIRWIN d)
+/** @brief A node of that name: one a collapse gave back (d->tfree, chained
+ *  through parent) with room for it, else a new one; a tree expanded and
+ *  collapsed again and again stays the same size. */
+static LPTNODE new_node(LPDIRWIN d, LPCSTR name)
 {
-    LPTNODE c = d->tfree;
+    LPTNODE c, FAR *link = &d->tfree;
+    WORD room = s_len(name) + 1;
+    if (room < 13)
+        room = 13;                      /* (any 8.3 name's fits another) */
+    for (c = d->tfree; c && c->room < room; c = c->parent)
+        link = &c->parent;
     if (c) {
-        d->tfree = c->parent;
-        return c;
+        *link = c->parent;
+    } else {
+        c = (LPTNODE)arena_alloc(&d->tarena, sizeof(TNODE) + room);
+        if (!c)
+            return NULL;
+        c->room = room;
     }
-    return (LPTNODE)arena_alloc(&d->tarena, sizeof(TNODE));
+    s_cpy(c->name, name, c->room);
+    return c;
 }
 
 static void free_nodes(LPDIRWIN d)
@@ -77,11 +87,9 @@ static void free_nodes(LPDIRWIN d)
    (3.1 scrolls the tree sideways: obs WF24) */
 static void widen(LPDIRWIN d, HDC dc, LPTNODE n)
 {
-    char name[16];
+    char name[PATHLEN];
     int w;
-    s_cpy(name, n->name, sizeof name);
-    if (g_lower)
-        s_lower(name);
+    show_name(name, n->name, (n->flags & TF_LONG) != 0);
     w = TREE_X0 + n->level * TREE_DX + CX_BM + 3 + LOWORD(GetTextExtent(dc, name, s_len(name))) + 3;
     if (w > d->treeext) {
         d->treeext = w;
@@ -96,12 +104,14 @@ static BOOL has_subdirs(LPDIRWIN d, LPCSTR path)
     int a = ATTR_DIR | ((d->attribs & ATTR_HS) ? ATTR_HS : 0);
     s_cpy(spec, path, sizeof spec);
     path_add(spec, "*.*", sizeof spec);
-    if (dos_findfirst(spec, a, &f) != 0)
+    if (fs_findfirst(spec, a, &f) != 0)
         return FALSE;
     do {
-        if ((f.attr & ATTR_DIR) && f.name[0] != '.')
+        if ((f.attr & ATTR_DIR) && f.name[0] != '.') {
+            fs_findclose(&f);
             return TRUE;
-    } while (dos_findnext(&f) == 0);
+        }
+    } while (fs_findnext(&f) == 0);
     return FALSE;
 }
 
@@ -118,7 +128,7 @@ static int read_children(LPDIRWIN d, int i, LPTNODE n)
 
     tree_path_of(n, spec, d->drive);
     path_add(spec, "*.*", sizeof spec);
-    if (!drive_away(d->drive) && dos_findfirst(spec, a, &f) == 0) {
+    if (!drive_away(d->drive) && fs_findfirst(spec, a, &f) == 0) {
         do {
             LPTNODE c;
             if (!(f.attr & ATTR_DIR) || f.name[0] == '.')
@@ -141,15 +151,15 @@ static int read_children(LPDIRWIN d, int i, LPTNODE n)
                 hl = nh;
                 list = (LPTNODE FAR *)GlobalLock(hl);
             }
-            c = new_node(d);
+            c = new_node(d, f.name);
             if (!c)
                 break;
             c->parent = n;
             c->level = (BYTE)(n->level + 1);
-            c->flags = 0;
-            s_cpy(c->name, f.name, sizeof c->name);
+            c->flags = f.h && lfn_name(f.name) ? TF_LONG : 0;
             list[count++] = c;
-        } while (dos_findnext(&f) == 0);
+        } while (fs_findnext(&f) == 0);
+        fs_findclose(&f);
     }
     if (!count) {
         n->flags = (BYTE)((n->flags & ~TF_HASKIDS) | TF_SCANNED | TF_EXPANDED);
@@ -218,7 +228,7 @@ static int find_child(LPDIRWIN d, int i, LPCSTR name)
    is the answer if it is not there */
 static int find_path(LPDIRWIN d, LPCSTR path, BOOL open)
 {
-    char comp[13];
+    char comp[PATHLEN];
     LPCSTR p;
     int i = 0;
     if (!item(d, 0))
@@ -229,7 +239,7 @@ static int find_path(LPDIRWIN d, LPCSTR path, BOOL open)
         int k = 0, c;
         LPTNODE n = item(d, i);
         while (*p && *p != '\\') {
-            if (k < 12)
+            if (k < PATHLEN - 1)
                 comp[k++] = *p;
             p++;
         }
@@ -255,17 +265,18 @@ static int find_path(LPDIRWIN d, LPCSTR path, BOOL open)
 static void add_root(LPDIRWIN d)
 {
     LPTNODE root;
+    char name[4];
+    name[0] = (char)('A' + d->drive);
+    name[1] = ':';
+    name[2] = '\\';
+    name[3] = 0;
     free_nodes(d);
-    root = new_node(d);
+    root = new_node(d, name);
     if (!root)
         return;
     root->parent = NULL;
     root->level = 0;
     root->flags = TF_LASTCHILD;
-    root->name[0] = (char)('A' + d->drive);
-    root->name[1] = ':';
-    root->name[2] = '\\';
-    root->name[3] = 0;
     if (g_wfw && !drive_away(d->drive) && net_shared(root->name))
         root->flags |= TF_SHARED;
     SendMessage(d->treelb, LB_ADDSTRING, 0, (LPARAM)root);
@@ -413,7 +424,7 @@ void tree_refresh(LPDIRWIN d)
    selection (Window > New Window: WF04 S03) */
 void tree_clone(LPDIRWIN d, LPDIRWIN src)
 {
-    LPTNODE at[DOS_MAXDEPTH + 1];       /* the last copy at each level */
+    LPTNODE at[FS_MAXDEPTH + 1];        /* the last copy at each level */
     int n = (int)SendMessage(src->treelb, LB_GETCOUNT, 0, 0), i;
     HDC dc;
     HFONT of;
@@ -424,12 +435,13 @@ void tree_clone(LPDIRWIN d, LPDIRWIN src)
     of = SelectObject(dc, g_font);
     for (i = 0; i < n; i++) {
         LPTNODE s = item(src, i), c;
-        if (!s || s->level > DOS_MAXDEPTH)
+        if (!s || s->level > FS_MAXDEPTH)
             continue;
-        c = new_node(d);
+        c = new_node(d, s->name);
         if (!c)
             break;
-        *c = *s;
+        c->level = s->level;
+        c->flags = s->flags;
         c->parent = s->level ? at[s->level - 1] : NULL;
         at[s->level] = c;
         SendMessage(d->treelb, LB_ADDSTRING, 0, (LPARAM)c);
@@ -557,7 +569,7 @@ static void draw_item(LPDIRWIN d, DRAWITEMSTRUCT FAR *di)
     BOOL sel = (di->itemState & ODS_SELECTED) != 0;
     BOOL focus = GetFocus() == di->hwndItem;
     BOOL plus;
-    char name[16];
+    char name[PATHLEN];
     LPTNODE a;
     HPEN pen, op;
     DWORD ext;
@@ -609,9 +621,7 @@ static void draw_item(LPDIRWIN d, DRAWITEMSTRUCT FAR *di)
     }
     if (n->flags & TF_SHARED)
         pic = sel ? BM_SHAREDOPEN : BM_SHARED;
-    s_cpy(name, n->name, sizeof name);
-    if (g_lower)
-        s_lower(name);
+    show_name(name, n->name, (n->flags & TF_LONG) != 0);
     {
         HFONT of = SelectObject(dc, g_font);
         ext = GetTextExtent(dc, name, s_len(name));

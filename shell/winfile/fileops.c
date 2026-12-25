@@ -37,8 +37,43 @@ static HGLOBAL op_from;                 /* the names, a text */
 
 /* ---- the selection as "NAME NAME " ---- */
 
+/** @brief A sign DOS allows in no file name. */
+static BOOL quoted_sign(char c)
+{
+    static const char no[] = "\"*+,./:;<=>?[\\]|";
+    LPCSTR p;
+    for (p = no; *p; p++)
+        if (*p == c)
+            return TRUE;
+    return FALSE;
+}
+
+/** @brief Whether a name stands in quotes in the text: one with a blank
+ *  (obs LF2; long file names). */
+static BOOL quoted(LPCSTR s)
+{
+    for (; *s; s++)
+        if (*s == ' ')
+            return TRUE;
+    return FALSE;
+}
+
+/** @brief A name in the text, in quotes if need be. @return past it */
+static LPSTR put_name(LPSTR p, LPCSTR name)
+{
+    BOOL q = g_wfw && quoted(name);
+    if (q)
+        *p++ = '"';
+    lstrcpy(p, name);
+    p += s_len(p);
+    if (q)
+        *p++ = '"';
+    *p = 0;
+    return p;
+}
+
 /* item i of the list as it goes in the text (NULL: not at all) and its
-   length there with the blank after it */
+   length there with quotes and the blank after it at the most */
 static LPDENTRY sel_entry(LPDIRWIN d, int i, int *len)
 {
     LPDENTRY e;
@@ -48,7 +83,7 @@ static LPDENTRY sel_entry(LPDIRWIN d, int i, int *len)
     if (!e || e->pic == BM_PARENT)
         return NULL;
     /* a directory by its full path (obs WF10: "C:\WFTEST\BETA ") */
-    *len = s_len(e->name) + 1;
+    *len = s_len(e->name) + 3;
     if (e->attr & ATTR_DIR)
         *len += s_len(d->path) + 1;
     return e;
@@ -63,7 +98,7 @@ HGLOBAL selected_text(LPDIRWIN d, BOOL tree)
     HGLOBAL h;
     LPSTR p;
     if (tree) {
-        need += s_len(d->path);
+        need += s_len(d->path) + 2;
     } else {
         for (i = 0; i < n; i++)
             if (sel_entry(d, i, &len))
@@ -78,7 +113,7 @@ HGLOBAL selected_text(LPDIRWIN d, BOOL tree)
     if (tree) {
         /* the tree has the focus: its directory, no blank after it (obs
            WF22: "C:\WFTEST") */
-        lstrcpy(p, d->path);
+        put_name(p, d->path);
     } else {
         for (i = 0; i < n; i++) {
             LPDENTRY e = sel_entry(d, i, &len);
@@ -88,11 +123,10 @@ HGLOBAL selected_text(LPDIRWIN d, BOOL tree)
                 char full[PATHLEN];
                 s_cpy(full, d->path, sizeof full);
                 path_add(full, e->name, sizeof full);
-                lstrcpy(p, full);
+                p = put_name(p, full);
             } else {
-                lstrcpy(p, e->name);
+                p = put_name(p, e->name);
             }
-            p += s_len(p);
             *p++ = ' ';
         }
         *p = 0;
@@ -116,13 +150,13 @@ static void cur_dir_text(HWND h, LPDIRWIN d)
 
 static BOOL copy_file(LPCSTR from, LPCSTR to)
 {
-    int a, b, n, attr;
-    HGLOBAL hb = GlobalAlloc(GMEM_MOVEABLE, (DWORD)COPY_CHUNK);
+    int a, b, n, attr = lfn_copy(from, to);
+    HGLOBAL hb = attr >= 0 ? NULL : GlobalAlloc(GMEM_MOVEABLE, (DWORD)COPY_CHUNK);
     LPBYTE buf;
     DWORD stamp;
     BOOL ok = TRUE;
     if (!hb)
-        return FALSE;
+        return attr == 1;               /* (the driver's copy; or no memory) */
     buf = (LPBYTE)GlobalLock(hb);
     attr = dos_getattr(from);
     a = dos_open(from, 0x20);           /* read, deny write */
@@ -190,7 +224,7 @@ static void file_line(HWND h, int id, LPCSTR path)
 {
     FINDBUF f;
     char t[64], dt[16], tm[16], num[12];
-    if (dos_findfirst(path, ATTR_HS | ATTR_READONLY | ATTR_ARCHIVE, &f) != 0)
+    if (fs_stat(path, &f) != 0)
         return;
     fmt_date(dt, f.date);
     fmt_time(tm, f.time);
@@ -302,30 +336,116 @@ static BOOL is_dir(LPCSTR path)
 {
     char t[PATHLEN];
     int k = s_len(path), a;
+    if (k == 3 && path[1] == ':' && path[2] == '\\' && lfn_path(path))
+        return TRUE;
     if (k == 3 && path[1] == ':' && path[2] == '\\')
         return dos_getcwd((path[0] | 0x20) - 'a' + 1, t) == 0;
     s_cpy(t, path, sizeof t);
     if (k > 3 && t[k - 1] == '\\')
         t[k - 1] = 0;
-    a = dos_getattr(t);
+    a = fs_getattr(t);
     return a >= 0 && (a & ATTR_DIR);
 }
 
 /* The copy works on two paths kept here, not on each level's stack: a
    level of copy_tree holds its find buffer and two lengths, and goes no
-   deeper than DOS_MAXDEPTH (cp_push keeps the paths within DOS_PATHMAX) */
+   deeper than FS_MAXDEPTH (cp_push keeps the paths within fs_maxpath) */
 static char cp_from[PATHLEN], cp_to[PATHLEN];
 static BOOL cp_cancel;                  /* Cancel in Confirm File Replace */
 
-/* name added to both paths; FALSE (nothing added) past DOS's length */
+/** @brief Select Filename: a name DOS can have for one that it cannot (obs
+ *  LF2, LF3). lParam: a buffer with one to begin with. */
+BOOL CALLBACK _export GetNameDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    static LPSTR name;
+    char t[PATHLEN];
+    switch (msg) {
+    case WM_INITDIALOG:
+        name = (LPSTR)lp;
+        SetDlgItemText(h, IDD_FROM, cp_from);
+        s_cpy(t, cp_to, sizeof t);
+        path_strip(t);
+        SetDlgItemText(h, IDD_CURDIR, t);
+        SetDlgItemText(h, IDD_TO, name);
+        SendDlgItemMessage(h, IDD_TO, EM_SETSEL, 0, MAKELPARAM(0, -1));
+        SetFocus(GetDlgItem(h, IDD_TO));
+        return FALSE;
+    case WM_COMMAND:
+        if (wp == IDOK) {
+            GetDlgItemText(h, IDD_TO, t, sizeof t);
+            if (!t[0] || lfn_name(t)) {
+                MessageBeep(0);
+                SetFocus(GetDlgItem(h, IDD_TO));
+                return TRUE;
+            }
+            s_cpy(name, t, 13);
+            EndDialog(h, 1);
+            return TRUE;
+        }
+        if (wp == IDCANCEL) {
+            EndDialog(h, 0);
+            return TRUE;
+        }
+        if (wp == IDD_HELP) {
+            WinHelp(g_frame, load_str(IDS_HELPFILE), HELP_CONTEXT, 5000L + op_kind);    /* UNVERIFIED */
+            return TRUE;
+        }
+        break;
+    }
+    return FALSE;
+}
+
+static LPCSTR base_name(LPCSTR path);
+
+/** @brief The last name of cp_to made one that its drive can have: asked
+ *  for when it is a long one and the drive DOS's, begun with the name
+ *  without its blanks and signs, cut to 8 and 3.
+ *  @return FALSE: Cancel */
+static BOOL cp_shorten(void)
+{
+    LPSTR name = (LPSTR)base_name(cp_to);
+    LPCSTR ext, p;
+    char t[13];
+    int n = 0, k = 0;
+    FARPROC proc;
+    BOOL ok;
+    if (lfn_path(cp_to) || !lfn_name(name))
+        return TRUE;
+    ext = s_ext(name);
+    for (p = name; *p && (*ext ? p < ext - 1 : TRUE) && n < 8; p++)
+        if (*p > ' ' && !quoted_sign(*p))
+            t[n++] = *p;
+    if (*ext) {
+        t[n++] = '.';
+        for (p = ext; *p && k < 3; p++)
+            if (*p > ' ' && !quoted_sign(*p)) {
+                t[n++] = *p;
+                k++;
+            }
+    }
+    t[n] = 0;
+    proc = MakeProcInstance((FARPROC)GetNameDlgProc, g_hinst);
+    ok = DialogBoxParam(g_hinst, "DLG_GETNAME", GetActiveWindow(), (DLGPROC)proc, (LPARAM)(LPSTR)t) == 1;
+    FreeProcInstance(proc);
+    if (!ok) {
+        cp_cancel = TRUE;
+        return FALSE;
+    }
+    s_upper(t);
+    s_cpy(name, t, sizeof cp_to - (int)(name - (LPSTR)cp_to));
+    return TRUE;
+}
+
+/* name added to both paths; FALSE (nothing added) past the longest path of
+   either drive, or when no shorter name was given */
 static BOOL cp_push(LPCSTR name)
 {
-    int n = s_len(name) + 1;
-    if (s_len(cp_from) + n >= DOS_PATHMAX || s_len(cp_to) + n >= DOS_PATHMAX)
+    int n = s_len(name) + 1, kt = s_len(cp_to);
+    if (s_len(cp_from) + n >= fs_maxpath(cp_from) || kt + (lfn_path(cp_to) ? n : 13) >= fs_maxpath(cp_to))
         return FALSE;
     path_add(cp_from, name, sizeof cp_from);
     path_add(cp_to, name, sizeof cp_to);
-    return TRUE;
+    return cp_shorten();
 }
 
 static BOOL same_drive(LPCSTR a, LPCSTR b)
@@ -343,7 +463,7 @@ static BOOL copy_one(BOOL move)
         return copy_tree(move);
     if (!lstrcmpi(cp_from, cp_to))
         return FALSE;
-    if (dos_getattr(cp_to) >= 0) {
+    if (fs_getattr(cp_to) >= 0) {
         int r = confirm_replace(cp_to, cp_from);
         if (r == IDCANCEL) {
             cp_cancel = TRUE;
@@ -351,16 +471,16 @@ static BOOL copy_one(BOOL move)
         }
         if (r != IDYES)
             return TRUE;
-        dos_setattr(cp_to, 0);
-        dos_unlink(cp_to);
+        fs_setattr(cp_to, 0);
+        fs_unlink(cp_to);
     }
-    if (move && same_drive(cp_from, cp_to) && dos_rename(cp_from, cp_to) == 0)
+    if (move && same_drive(cp_from, cp_to) && fs_rename(cp_from, cp_to) == 0)
         return TRUE;
     if (!copy_file(cp_from, cp_to))
         return FALSE;
     if (move) {
-        dos_setattr(cp_from, 0);
-        dos_unlink(cp_from);
+        fs_setattr(cp_from, 0);
+        fs_unlink(cp_from);
     }
     return TRUE;
 }
@@ -372,18 +492,25 @@ static BOOL copy_tree(BOOL move)
     BOOL ok = TRUE;
     /* a directory moved on its drive is renamed (if DOS will not move
        it to another parent that way, it is copied) */
-    if (move && same_drive(cp_from, cp_to) && dos_getattr(cp_to) < 0 &&
-        dos_rename(cp_from, cp_to) == 0) {
+    if (move && same_drive(cp_from, cp_to) && fs_getattr(cp_to) < 0 &&
+        fs_rename(cp_from, cp_to) == 0) {
         tree_made(cp_to);
         return TRUE;
     }
     if (!is_dir(cp_to)) {
-        if (dos_mkdir(cp_to) != 0)
+        /* the network is told of the directory itself, not of the one it
+           goes into (obs LF3) */
+        r = net_notify(cp_to, 1);
+        if (r < 0) {
+            cp_cancel = TRUE;
+            return FALSE;
+        }
+        if (r == 0 && fs_mkdir(cp_to) != 0)
             return FALSE;
         tree_made(cp_to);
     }
     path_add(cp_from, "*.*", sizeof cp_from);
-    r = dos_findfirst(cp_from, ATTR_DIR | ATTR_HS | ATTR_READONLY | ATTR_ARCHIVE, &f);
+    r = fs_findfirst(cp_from, ATTR_DIR | ATTR_HS | ATTR_READONLY | ATTR_ARCHIVE, &f);
     cp_from[kf] = 0;
     if (r == 0) {
         do {
@@ -391,6 +518,8 @@ static BOOL copy_tree(BOOL move)
                 continue;
             if (!cp_push(f.name)) {
                 ok = FALSE;
+                cp_from[kf] = 0;
+                cp_to[kt] = 0;
                 continue;
             }
             if (!copy_one(move))
@@ -399,10 +528,11 @@ static BOOL copy_tree(BOOL move)
             cp_to[kt] = 0;
             /* the search continues in our buffer f: DOS keeps its state
                there, so the copies in between do not disturb it */
-        } while (!cp_cancel && dos_findnext(&f) == 0);
+        } while (!cp_cancel && fs_findnext(&f) == 0);
+        fs_findclose(&f);
     }
     if (move && ok)
-        dos_rmdir(cp_from);
+        fs_rmdir(cp_from);
     return ok;
 }
 
@@ -426,50 +556,69 @@ static void copy_error(int kind, LPCSTR path, int ids)
                MB_OK | MB_ICONSTOP);
 }
 
-/* a directory and what is in it, each file and directory confirmed as
-   it comes (obs WF10: BETA, then GAMMA.DOC in it); FALSE on Cancel */
-static BOOL delete_tree(LPCSTR path)
+/* the directory being deleted, one path for every level */
+static char del_at[PATHLEN];
+
+/** @brief The directory del_at and what is in it, each file and directory
+ *  confirmed as it comes (obs WF10: BETA, then GAMMA.DOC in it).
+ *  @return FALSE on Cancel */
+static BOOL delete_level(void)
 {
-    char spec[PATHLEN], a[PATHLEN];
     FINDBUF f;
-    int r;
-    s_cpy(spec, path, sizeof spec);
-    path_add(spec, "*.*", sizeof spec);
-    if (dos_findfirst(spec, ATTR_DIR | ATTR_HS | ATTR_READONLY | ATTR_ARCHIVE, &f) == 0) {
+    int r, k = s_len(del_at);
+    path_add(del_at, "*.*", sizeof del_at);
+    r = fs_findfirst(del_at, ATTR_DIR | ATTR_HS | ATTR_READONLY | ATTR_ARCHIVE, &f);
+    del_at[k] = 0;
+    if (r == 0) {
         do {
-            if (f.name[0] == '.')
+            if (f.name[0] == '.' || k + 1 + s_len(f.name) >= sizeof del_at)
                 continue;
-            s_cpy(a, path, sizeof a);
-            path_add(a, f.name, sizeof a);
-            progress(a);
-            r = confirm_delete(a, (f.attr & ATTR_DIR) != 0);
-            if (r == IDCANCEL)
+            path_add(del_at, f.name, sizeof del_at);
+            progress(del_at);
+            r = confirm_delete(del_at, (f.attr & ATTR_DIR) != 0);
+            if (r == IDCANCEL) {
+                fs_findclose(&f);
                 return FALSE;
-            if (r != IDYES)
-                continue;
-            if (f.attr & ATTR_DIR) {
-                if (!delete_tree(a))
-                    return FALSE;
-            } else {
-                dos_setattr(a, 0);
-                dos_unlink(a);
             }
-        } while (dos_findnext(&f) == 0);
+            if (r == IDYES) {
+                if (f.attr & ATTR_DIR) {
+                    if (!delete_level()) {
+                        fs_findclose(&f);
+                        return FALSE;
+                    }
+                } else {
+                    fs_setattr(del_at, 0);
+                    fs_unlink(del_at);
+                }
+            }
+            del_at[k] = 0;
+        } while (fs_findnext(&f) == 0);
+        fs_findclose(&f);
     }
-    dos_rmdir(path);
+    fs_rmdir(del_at);
     return TRUE;
 }
 
-/* the next name of a "A B C" list into buf; FALSE at the end */
+static BOOL delete_tree(LPCSTR path)
+{
+    s_cpy(del_at, path, sizeof del_at);
+    return delete_level();
+}
+
+/* the next name of a "A B C" list into buf; FALSE at the end. In WfW's
+   look a name with blanks stands in quotes (obs LF2) */
 BOOL next_name(LPCSTR FAR *p, LPSTR buf, int n)
 {
     int k = 0;
+    BOOL in = FALSE;
     while (**p == ' ')
         (*p)++;
     if (!**p)
         return FALSE;
-    while (**p && **p != ' ') {
-        if (k < n - 1)
+    while (**p && (in || **p != ' ')) {
+        if (**p == '"' && g_wfw)
+            in = !in;
+        else if (k < n - 1)
             buf[k++] = **p;
         (*p)++;
     }
@@ -490,7 +639,33 @@ void full_path(LPDIRWIN d, LPCSTR name, LPSTR out)
         s_cpy(out, d->path, PATHLEN);
         path_add(out, name, PATHLEN);
     }
-    s_upper(out);
+    path_upper(out);
+    if (g_wfw && !lfn_path(out)) {
+        /* DOS has no blanks in names: "New Long Dir" becomes NEW_LONG (obs
+           LF5) */
+        LPSTR q, base = out;
+        int len = 0, ext = -1;
+        for (q = out; *q; q++)
+            if (*q == '\\')
+                base = q + 1;
+        if (!quoted(base))
+            return;
+        for (q = base; *q; q++) {
+            char c = *q;
+            if (c == '.' && ext < 0) {
+                ext = 0;
+            } else if (ext < 0 ? len >= 8 : ext >= 3) {
+                continue;
+            } else {
+                if (c == ' ' || quoted_sign(c))
+                    c = '_';
+                if (ext >= 0)
+                    ext++;
+            }
+            base[len++] = c;
+        }
+        base[len] = 0;
+    }
 }
 
 /* every window's listing again (the files changed) */
@@ -561,7 +736,7 @@ static void do_copy(LPDIRWIN d, LPCSTR fromlist, LPCSTR dest, int kind)
         if (kind == IDM_RENAME) {
             if (is_dir(src) && net_notify(src, 3) != 0)
                 continue;
-            if (dos_rename(src, target) == 0) {
+            if (fs_rename(src, target) == 0) {
                 /* the new name takes the old one's place in the selection
                    (when the old one was in this window's directory) */
                 int n = (int)SendMessage(d->dirlb, LB_GETCOUNT, 0, 0), i;
@@ -574,7 +749,7 @@ static void do_copy(LPDIRWIN d, LPCSTR fromlist, LPCSTR dest, int kind)
                     for (i = 0; i < n; i++) {
                         LPDENTRY e = dir_item(d, i);
                         if (e && !lstrcmpi(e->name, old))
-                            s_cpy(e->name, base_name(target), sizeof e->name);
+                            dir_renamed(d, i, base_name(target));
                     }
             }
             continue;
@@ -583,13 +758,15 @@ static void do_copy(LPDIRWIN d, LPCSTR fromlist, LPCSTR dest, int kind)
         if (is_dir(src)) {
             s_cpy(cp_to, target, sizeof cp_to);
             path_add(cp_to, base_name(src), sizeof cp_to);
+            if (!cp_shorten())
+                break;
             if (path_within(cp_to, src)) {
                 /* before anything is made (obs WF25: no SUB) */
                 copy_error(kind, src, kind == IDM_MOVE ? IDS_MOVESUBDIR : IDS_COPYSUBDIR);
                 break;
             }
             if (!todir) {
-                if (net_notify(target, 1) < 0 || dos_mkdir(target) != 0)
+                if (fs_mkdir(target) != 0)
                     break;
                 tree_made(target);
                 todir = TRUE;
@@ -597,6 +774,8 @@ static void do_copy(LPDIRWIN d, LPCSTR fromlist, LPCSTR dest, int kind)
         } else if (todir) {
             s_cpy(cp_to, target, sizeof cp_to);
             path_add(cp_to, base_name(src), sizeof cp_to);
+            if (!cp_shorten())
+                break;
         } else {
             s_cpy(cp_to, target, sizeof cp_to);
         }
@@ -649,8 +828,8 @@ static void do_delete(LPDIRWIN d, LPCSTR list)
             if (!delete_tree(path))
                 break;
         } else {
-            dos_setattr(path, 0);
-            dos_unlink(path);
+            fs_setattr(path, 0);
+            fs_unlink(path);
         }
     }
     refresh_reselect(d, caret);
@@ -689,6 +868,25 @@ static void copy_to_clipboard(LPDIRWIN d, LPCSTR list)
 }
 
 /* ---- the dialogs ---- */
+
+/** @brief The To box's text as one name, without its quotes.
+ *  @return FALSE: none, or more than one (told; WfW's look only: a name
+ *  with blanks wants quotes) */
+static BOOL one_name(LPSTR to)
+{
+    char name[PATHLEN], more[4];
+    LPCSTR p = to;
+    if (!g_wfw)
+        return to[0] != 0;
+    if (!next_name(&p, name, sizeof name))
+        return FALSE;
+    if (next_name(&p, more, sizeof more)) {
+        copy_error(op_kind, "", IDS_ONENAME);
+        return FALSE;
+    }
+    s_cpy(to, name, PATHLEN);
+    return TRUE;
+}
 
 BOOL CALLBACK _export SuperDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
@@ -756,7 +954,7 @@ BOOL CALLBACK _export SuperDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 /* fall through */
             case IDM_MOVE:
             case IDM_RENAME:
-                if (to[0])
+                if (one_name(to))
                     do_copy(d, from, to, op_kind);
                 break;
             case IDM_DELETE:
@@ -802,12 +1000,13 @@ BOOL CALLBACK _export MakeDirDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_COMMAND:
         if (wp == IDOK) {
             char name[PATHLEN], path[PATHLEN];
-            GetDlgItemText(h, IDD_NAME, name, sizeof name);
+            LPCSTR p = path;
+            GetDlgItemText(h, IDD_NAME, path, sizeof path);
             EndDialog(h, 1);
-            if (name[0]) {
+            if (next_name(&p, name, sizeof name)) {     /* (the first: obs LF1) */
                 full_path(d, name, path);
                 if (net_notify(path, 1) == 0)
-                    dos_mkdir(path);
+                    fs_mkdir(path);
                 refresh_all();
                 tree_refresh(d);
                 /* the tree shows the new directory: its parent opens
@@ -940,7 +1139,7 @@ BOOL CALLBACK _export PropDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             SetDlgItemText(h, IDD_DATE, load_str(IDS_NOTAPPLICABLE));
             for (i = IDD_READONLY; i <= IDD_SYSTEM; i++)
                 EnableWindow(GetDlgItem(h, i), FALSE);
-        } else if (dos_findfirst(prop_path, ATTR_HS | ATTR_READONLY | ATTR_ARCHIVE | ATTR_DIR, &f) == 0) {
+        } else if (fs_stat(prop_path, &f) == 0) {
             fmt_date(u, f.date);
             fmt_time(v, f.time);
             wsprintf(t, "%s  %s", (LPSTR)u, (LPSTR)v);
@@ -973,7 +1172,7 @@ BOOL CALLBACK _export PropDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 version_select(h);
             return TRUE;
         case IDOK: {
-            int a = root ? -1 : dos_getattr(prop_path);
+            int a = root ? -1 : fs_getattr(prop_path);
             if (a >= 0) {
                 int n = a & ~(ATTR_READONLY | ATTR_HIDDEN | ATTR_ARCHIVE | ATTR_SYSTEM);
                 if (IsDlgButtonChecked(h, IDD_READONLY))
@@ -985,7 +1184,7 @@ BOOL CALLBACK _export PropDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 if (IsDlgButtonChecked(h, IDD_SYSTEM))
                     n |= ATTR_SYSTEM;
                 if (n != a) {
-                    dos_setattr(prop_path, n & ~ATTR_DIR);
+                    fs_setattr(prop_path, n & ~ATTR_DIR);
                     EndDialog(h, 1);
                     refresh_all();
                     return TRUE;
@@ -1029,9 +1228,9 @@ static void properties(void)
         if (count++ == 0)
             s_cpy(prop_path, full, sizeof prop_path);
         if (q && s_len(q) + s_len(full) < 0x3FF0) {
-            if (q[0])
-                s_cat(q, " ", 0x4000);
-            s_cat(q, full, 0x4000);
+            put_name(q + s_len(q), full);
+            if (op_dir->lastpane != ID_TREELIST)
+                s_cat(q, " ", 0x4000);  /* (after each, obs LF2; not the tree's) */
         }
     }
     if (from)
@@ -1075,7 +1274,7 @@ BOOL CALLBACK _export AttribsDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         SetWindowText(h, t);
         SetDlgItemText(h, IDD_NAME, name);
         SetDlgItemText(h, IDD_PATH, d->path);
-        if (dos_findfirst(path, ATTR_HS | ATTR_READONLY | ATTR_ARCHIVE | ATTR_DIR, &f) == 0) {
+        if (fs_stat(path, &f) == 0) {
             char num[16];
             wsprintf(t, load_str(IDS_BYTES), (LPSTR)s_commas(num, f.size));
             SetDlgItemText(h, IDD_SIZE, t);
@@ -1092,7 +1291,7 @@ BOOL CALLBACK _export AttribsDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_COMMAND:
         if (wp == IDOK) {
-            int a = dos_getattr(path);
+            int a = fs_getattr(path);
             if (a >= 0) {
                 a &= ~(ATTR_READONLY | ATTR_HIDDEN | ATTR_ARCHIVE | ATTR_SYSTEM);
                 if (IsDlgButtonChecked(h, IDD_READONLY))
@@ -1103,7 +1302,7 @@ BOOL CALLBACK _export AttribsDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                     a |= ATTR_ARCHIVE;
                 if (IsDlgButtonChecked(h, IDD_SYSTEM))
                     a |= ATTR_SYSTEM;
-                dos_setattr(path, a & ~ATTR_DIR);
+                fs_setattr(path, a & ~ATTR_DIR);
             }
             EndDialog(h, 1);
             refresh_all();

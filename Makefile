@@ -1277,6 +1277,17 @@ $(DOS)/CCP.EXE: $(B)/shell/start.o $(B)/tests/ccp.o tests/apps/app.lnk
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/ccp.map file { $(B)/shell/start.o $(B)/tests/ccp.o }
 
+# CCQ.EXE: the 16-bit COMMCTRL.DLL's other controls, driven by a
+# SNAP script (tests/apps/ccq.c; ARCHITECTURE.md, COMMCTRL)
+$(B)/tests/ccq.o: tests/apps/ccq.c
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -fo=$@ $<
+dos: $(DOS)/CCQ.EXE
+$(DOS)/CCQ.EXE: $(B)/shell/start.o $(B)/tests/ccq.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/ccq.map file { $(B)/shell/start.o $(B)/tests/ccq.o }
+
 # LANCLI.EXE: a WfW client at work on a server's shares (tests/apps/lancli.c,
 # tests/smb/lan.py)
 $(DOS)/LANCLI.EXE: $(B)/tests/start.o $(B)/tests/lancli.o tests/apps/app.lnk
@@ -2845,7 +2856,7 @@ $(DOS)/WRITE.EXE: $(SHELL_WR) $(B)/shell/write/write.res shell/write/write.lnk t
 # ---- shell: WINFILE.EXE (shell/winfile/; ARCHITECTURE.md 15.7), Windows
 # 3.1 only ----
 WF_C     := main ini treewin drives tree dir dialogs fileops assoc search dnd disk ext bitmap util \
-            bars net netbox version undel
+            bars net netbox lfn version undel
 SHELL_WF := $(B)/shell/start.o $(B)/shell/winfile/dosfn.o $(WF_C:%=$(B)/shell/winfile/%.o)
 shell: $(DOS)/WINFILE.EXE
 $(B)/shell/winfile/%.o: shell/winfile/%.c shell/winfile/winfile.h

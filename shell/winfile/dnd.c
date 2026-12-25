@@ -304,7 +304,7 @@ static void start_drag(HWND lb)
         char full[PATHLEN];
         int a;
         full_path(d, name, full);
-        a = dos_getattr(full);
+        a = fs_getattr(full);
         kind = (a >= 0 && (a & ATTR_DIR)) ? DOF_DIRECTORY :
                is_program(name) ? DOF_EXECUTABLE : DOF_DOCUMENT;
     }

@@ -1,0 +1,53 @@
+; WF32: Search Results and View's sort commands: grey in the menu and the
+; toolbar; only a posted command gets at them, and then hides columns
+; wfini: Settings:dir1=0,0,522,249,-1,-1,1,0,201,1905,174,C:\WFTEST\*.*
+memlog C:\M.LOG
+run WINFILE.EXE
+wait 5000
+cmd 104
+wait 800
+type *.*
+key 0D
+wait 2500
+snap C:\F1.BMP
+menu v
+wait 500
+snap C:\F2.BMP
+key 1B
+key 1B
+cmd 404
+wait 700
+snap C:\F3.BMP
+cmd 402
+wait 700
+snap C:\F4.BMP
+cmd 404
+wait 700
+snap C:\F5.BMP
+cmd 405
+wait 700
+snap C:\F6.BMP
+cmd 406
+wait 700
+snap C:\F7.BMP
+cmd 407
+wait 700
+snap C:\F8.BMP
+menu v
+wait 500
+snap C:\F9.BMP
+key 1B
+key 1B
+cmd 402
+wait 700
+snap C:\FA.BMP
+cmd 409
+wait 700
+snap C:\FB.BMP
+key 1B
+wait 500
+cmd 413
+wait 500
+snap C:\FC.BMP
+close
+wait 1500

@@ -201,13 +201,22 @@ void treewin_title(LPDIRWIN d)
 
 /** @brief The directory last shown on each drive: a window that comes back
  *  to the drive shows it (obs FN9, 3.1 and WfW), not DOS's current one. */
-static char last_dir[26][DOS_PATHMAX];
+static NPSTR last_dir[26];
 
 /** @brief Keeps a window's directory as its drive's. */
 void drive_keepdir(LPDIRWIN d)
 {
-    if (d->drive >= 0 && d->drive < 26 && s_len(d->path) < DOS_PATHMAX)
-        s_cpy(last_dir[d->drive], d->path, DOS_PATHMAX);
+    NPSTR p;
+    if (d->drive < 0 || d->drive > 25 ||
+        (last_dir[d->drive] && !lstrcmp(last_dir[d->drive], d->path)))
+        return;
+    p = (NPSTR)LocalAlloc(LMEM_FIXED, s_len(d->path) + 1);
+    if (!p)
+        return;
+    lstrcpy(p, d->path);
+    if (last_dir[d->drive])
+        LocalFree((HLOCAL)last_dir[d->drive]);
+    last_dir[d->drive] = p;
 }
 
 /** @brief The directory to show on a drive: the last shown, else DOS's
@@ -216,8 +225,8 @@ void drive_keepdir(LPDIRWIN d)
  *  @return FALSE when DOS has no such drive */
 BOOL drive_dir(int drive, LPSTR out)
 {
-    if (drive >= 0 && drive < 26 && last_dir[drive][3] && !drive_away(drive)) {
-        int a = dos_getattr(last_dir[drive]);
+    if (drive >= 0 && drive < 26 && last_dir[drive] && last_dir[drive][3] && !drive_away(drive)) {
+        int a = fs_getattr(last_dir[drive]);
         if (a >= 0 && (a & ATTR_DIR)) {
             s_cpy(out, last_dir[drive], PATHLEN);
             return TRUE;
@@ -229,7 +238,7 @@ BOOL drive_dir(int drive, LPSTR out)
     out[3] = 0;
     /* (a network drive is shown whatever DOS says of it: obs FN1, FN5) */
     if (dos_getcwd(drive + 1, out + 3) == 0) {
-        if (last_dir[drive][0])
+        if (last_dir[drive])
             out[3] = 0;                 /* the root was shown, or it is gone */
         return TRUE;
     }

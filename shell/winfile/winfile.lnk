@@ -2,7 +2,7 @@
 format windows
 option quiet
 option start=start
-option stack=12k
+option stack=24k
 option heapsize=8k
 option description 'w16 File Manager'
 library windows.lib

@@ -460,14 +460,14 @@ static HWND active_child(void)
 /* the selected files of the active window: the file list's (not "..")
    or Search Results'; i-th into f (the last one if fewer), returns how
    many there are */
-static int selected(int want, LPFMS_GETFILESEL f)
+static int selected(int want, LPFMS_GETFILESEL f, BOOL all)
 {
     HWND a = active_child();
     LPDIRWIN d = dirwin_of(a);
     LPDENTRY at = NULL;
     int n, i, k = 0;
     if (is_search(a))
-        return search_sel(want, f ? f->szName : NULL, f ? (LPVOID)f : NULL);
+        return search_sel(want, f ? f->szName : NULL, f ? (LPVOID)f : NULL, all);
     if (!d)
         return 0;
     n = (int)SendMessage(d->dirlb, LB_GETCOUNT, 0, 0);
@@ -476,7 +476,7 @@ static int selected(int want, LPFMS_GETFILESEL f)
         if (SendMessage(d->dirlb, LB_GETSEL, i, 0) <= 0)
             continue;
         e = dir_item(d, i);
-        if (!e || e->pic == BM_PARENT)
+        if (!e || e->pic == BM_PARENT || (e->islong && !all))
             continue;
         if (k <= want)
             at = e;
@@ -486,13 +486,15 @@ static int selected(int want, LPFMS_GETFILESEL f)
         f->wTime = at->time;
         f->wDate = at->date;
         f->dwSize = at->size;
-        f->bAttr = at->attr;
+        f->bAttr = at->attr | (at->islong ? FM_ATTR_LONG : 0);
         full_path(d, at->name, f->szName);
     }
     return k;
 }
 
-/* The FM_* messages, as 3.1 answers them (WF14, WF15, WF17, WF19), for
+/* Long file names (lfn.c, obs LF4): only the messages for them count and
+   give them, their attributes with 80h.
+   The FM_* messages, as 3.1 answers them (WF14, WF15, WF17, WF19), for
    the active MDI window:
    FM_GETFOCUS: 1 the file list, 2 the tree, 3 the drive bar, 4 Search
    Results. FM_GETSELCOUNT(LFN): the file list's selected entries but
@@ -525,10 +527,10 @@ LRESULT ext_message(UINT msg, WPARAM wp, LPARAM lp)
     }
     case FM_GETSELCOUNT:
     case FM_GETSELCOUNTLFN:
-        return selected(-1, NULL);
+        return selected(-1, NULL, msg == FM_GETSELCOUNTLFN);
     case FM_GETFILESEL:
     case FM_GETFILESELLFN: {
-        int n = selected((int)wp, (LPFMS_GETFILESEL)lp);
+        int n = selected((int)wp, (LPFMS_GETFILESEL)lp, msg == FM_GETFILESELLFN);
         /* the index asked, but not past the count (WF15, WF17) */
         return (int)wp < n ? wp : n;
     }

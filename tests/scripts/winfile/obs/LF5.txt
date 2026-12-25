@@ -1,0 +1,80 @@
+; LF5: as LF2 without LongFileNames
+; wfw:
+; ddrive:
+; fnet: LongDrive=D
+; fnet: D:=\\SRV\LONG
+; fnet: Admin=7
+; get: FNETLONG.INI
+; wfini: Settings:dir1=0,0,522,249,-1,-1,1,0,201,1905,174,D:\*.*
+run WINFILE.EXE
+wait 5000
+key 09
+key 28
+wait 500
+snap C:\F1.BMP
+append C:\FNET.LOG -- copy box
+cmd 107
+wait 700
+snap C:\F2.BMP
+dump
+type C:\WFTEST
+key 0D
+wait 1500
+snap C:\F3.BMP
+dump
+append C:\FNET.LOG -- after
+type SHORTER.TXT
+key 0D
+wait 1500
+snap C:\F4.BMP
+key 1B
+wait 300
+append C:\FNET.LOG -- rename
+cmd 109
+wait 700
+type "Another long name.text"
+key 0D
+wait 1500
+snap C:\F5.BMP
+key 1B
+wait 300
+append C:\FNET.LOG -- mkdir
+cmd 111
+wait 700
+type "New Long Dir"
+key 0D
+wait 1500
+snap C:\F6.BMP
+key 1B
+wait 300
+append C:\FNET.LOG -- properties
+cmd 110
+wait 700
+snap C:\F7.BMP
+dump
+key 1B
+wait 300
+append C:\FNET.LOG -- both selected, copy box
+ckey s 28
+wait 300
+cmd 107
+wait 700
+snap C:\F8.BMP
+key 1B
+wait 300
+append C:\FNET.LOG -- delete
+cmd 108
+wait 700
+key 0D
+wait 1500
+snap C:\F9.BMP
+key 0D
+wait 1500
+snap C:\FA.BMP
+key 0D
+wait 1500
+snap C:\FB.BMP
+key 1B
+wait 500
+close
+wait 1500

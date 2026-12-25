@@ -278,9 +278,9 @@ static void current_label(int d, LPSTR out, int n)
     spec[0] = (char)('A' + d);
     s_cpy(spec + 1, ":\\*.*", sizeof spec - 1);
     if (dos_findfirst(spec, ATTR_VOLUME, &f) == 0 && (f.attr & ATTR_VOLUME)) {
-        for (i = 0; f.name[i] && k < n - 1; i++)
-            if (f.name[i] != '.')
-                out[k++] = f.name[i];
+        for (i = 0; f.dosname[i] && k < n - 1; i++)
+            if (f.dosname[i] != '.')
+                out[k++] = f.dosname[i];
         out[k] = 0;
     }
 }
@@ -687,29 +687,42 @@ void disk_sysdisk(void)
     refresh_all();
 }
 
+/** @brief Whether the start-up drive has a file in its root. */
+static BOOL boot_has(int boot, LPCSTR name)
+{
+    char t[16];
+    FINDBUF f;
+    t[0] = (char)('A' + boot - 1);
+    s_cpy(t + 1, ":\\", sizeof t - 1);
+    s_cat(t, name, sizeof t);
+    return dos_findfirst(t, ATTR_HS | ATTR_READONLY | ATTR_ARCHIVE, &f) == 0;
+}
+
 /* the system files onto disk_drive, "Now copying system files" while it
    works (obs WF14) */
 static void sys_files(void)
 {
-    int boot;
-    char t[16];
-    FINDBUF f;
+    int boot = dos_bootdrive();
     HWND prog;
     FARPROC p;
-    BOOL ok;
+    BOOL ok, ibm = !boot_has(boot, "IO.SYS") && boot_has(boot, "IBMBIO.COM");
+    if (boot_has(boot, "NTLDR")) {
+        /* another system's loader starts this machine: what is on the drive
+           may not be the DOS that would start from the disk (the original
+           sends to DOS's SYS; its box was not seen: it wants a disk) */
+        box(IDS_NTLOADER, IDS_SYSERRT, MB_OK | MB_ICONSTOP);
+        return;
+    }
     p = MakeProcInstance((FARPROC)SysProgDlgProc, g_hinst);
     prog = CreateDialog(g_hinst, "DLG_SYSPROG", g_frame, (DLGPROC)p);
     if (prog) {
         EnableWindow(g_frame, FALSE);
         UpdateWindow(prog);
     }
-    boot = dos_bootdrive();
-    t[0] = (char)('A' + boot - 1);
-    s_cpy(t + 1, ":\\IO.SYS", sizeof t - 1);
-    ok = dos_findfirst(t, ATTR_HS | ATTR_READONLY | ATTR_ARCHIVE, &f) == 0;
-    if (ok) {
-        ok = copy_sys(boot, "IO.SYS", ATTR_HS | ATTR_READONLY) &&
-             copy_sys(boot, "MSDOS.SYS", ATTR_HS | ATTR_READONLY) &&
+    if (ibm || boot_has(boot, "IO.SYS")) {
+        /* (IBM's DOS has other names for the two) */
+        ok = copy_sys(boot, ibm ? "IBMBIO.COM" : "IO.SYS", ATTR_HS | ATTR_READONLY) &&
+             copy_sys(boot, ibm ? "IBMDOS.COM" : "MSDOS.SYS", ATTR_HS | ATTR_READONLY) &&
              copy_sys(boot, "COMMAND.COM", 0);
         if (!ok) {
             EnableWindow(g_frame, TRUE);

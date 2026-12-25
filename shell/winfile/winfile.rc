@@ -320,6 +320,8 @@ BEGIN
     IDS_MUNDELETE,      "&Undelete..."
     IDS_MVIEWSHARES,    "View S&hared Directories..."
     IDS_NETOPENFILES,   "The drive cannot be disconnected: files on it are still open."
+    IDS_NTLOADER,       "This computer starts more than one system: File Manager cannot copy DOS from it.\n\nMake the disk with the SYS command of DOS."
+    IDS_ONENAME,        "Type only one name in the To box.  A name with blanks goes in quotation marks."
     IDS_NOPATH,         "The path cannot be found.\n\nMake sure that it is typed correctly."
     IDS_NETNODRIVE,     "The network drive is not available."
 END
@@ -799,4 +801,22 @@ BEGIN
     CONTROL "Close", 2, "Button", 0x0000 | 0x00010000L, 181, 24, 44, 14
     CONTROL "&Delete", 219, "Button", 0x0000 | 0x00010000L, 181, 41, 44, 14
     CONTROL "&Help", 254, "Button", 0x0000 | 0x00010000L, 181, 58, 44, 14
+END
+
+/* a name for a file with a long name on a drive without them (obs LF2) */
+DLG_GETNAME DIALOG 9, 28, 250, 78
+STYLE 0x94C800C0L
+CAPTION "Select Filename"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "The drive takes only DOS file names, of 8 and 3 characters.  Please type another name.", 99, "Static", 0x0000, 4, 4, 190, 24
+    CONTROL "&New Name:", 99, "Static", 0x0002, 5, 56, 50, 12
+    CONTROL "", 103, "Edit", 0x0000 | 0x00810000L, 57, 55, 130, 12
+    CONTROL "Original Path:", 99, "Static", 0x0002, 5, 28, 50, 11
+    CONTROL "", 102, "Edit", 0x0880 | 0x00010000L, 57, 28, 130, 12
+    CONTROL "To Directory:", 99, "Static", 0x0002, 5, 42, 50, 11
+    CONTROL "", 101, "Edit", 0x0880 | 0x00010000L, 57, 42, 130, 12
+    CONTROL "OK", 1, "Button", 0x0001 | 0x00010000L, 205, 4, 40, 14
+    CONTROL "Cancel", 2, "Button", 0x0000 | 0x00010000L, 205, 20, 40, 14
+    CONTROL "&Help", 254, "Button", 0x0000 | 0x00010000L, 205, 36, 40, 14
 END

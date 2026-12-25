@@ -179,6 +179,16 @@ void fmt_attr(LPSTR out, BYTE attr)
     *out = 0;
 }
 
+/** @brief A name as it is shown: in lower case with Lowercase on, but a
+ *  long one as it is. @param out PATHLEN characters. @return out */
+LPSTR show_name(LPSTR out, LPCSTR name, BOOL islong)
+{
+    s_cpy(out, name, PATHLEN);
+    if (g_lower && !islong)
+        s_lower(out);
+    return out;
+}
+
 /* ---- paths ---- */
 
 /* path + "\" + name; "C:\" + name for a root */

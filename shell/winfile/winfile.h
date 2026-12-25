@@ -222,6 +222,8 @@ int WINAPI ShellAbout(HWND, LPCSTR, LPCSTR, HICON);
 #define IDS_CUSTOMIZING     91
 #define IDS_MVIEWSHARES     92
 #define IDS_NETOPENFILES    93
+#define IDS_NTLOADER        97
+#define IDS_ONENAME         96
 #define IDS_NOPATH          95
 #define IDS_NETNODRIVE      94          /* in the list of a drive that is away */
 /* the status bar's help on the menus: MH_BASE + a command's ID, MH_POPUPS
@@ -311,14 +313,14 @@ int WINAPI ShellAbout(HWND, LPCSTR, LPCSTR, HICON);
 #define CY_DRIVEBM          14
 #define CX_BARDRIVE         23          /* in WfW's look */
 
-/* a DOS path, with drive, and room for a file name and pattern: DOS's
-   own bound (64-character directories, 8.3 names) */
-#define PATHLEN             144
+/* a path with a pattern, its end included: the bound of the network
+   drivers' long file names (DDK: 260); DOS's own is less */
+#define PATHLEN             260
 /* the longest path DOS takes: "C:\", 63 more and the 0; a recursion one
-   directory a level (copy, delete, search) is no deeper than DOS_MAXDEPTH,
-   each level at least a backslash and a letter */
+   directory a level (copy, delete, search) is no deeper than FS_MAXDEPTH,
+   each level at least a backslash and a letter (lfn.c, fs_maxpath) */
 #define DOS_PATHMAX         67
-#define DOS_MAXDEPTH        ((DOS_PATHMAX - 3) / 2)
+#define FS_MAXDEPTH         ((PATHLEN - 3) / 2)
 
 /* ---- a growing store of small records (a directory's files, a drive's
    tree): blocks of global memory, freed together ---- */
@@ -337,7 +339,8 @@ typedef struct tagDENTRY {
     BYTE  attr;
     BYTE  pic;                          /* BM_* */
     BYTE  sel;                          /* scratch */
-    char  name[13];
+    BYTE  islong;                       /* a name DOS cannot have (lfn.c) */
+    char  name[1];                      /* as long as it is */
 } DENTRY, FAR *LPDENTRY;
 
 /* ---- a directory of the tree (the tree's items) ---- */
@@ -346,13 +349,15 @@ typedef struct tagTNODE {
     LPTNODE parent;
     BYTE    level;
     BYTE    flags;
-    char    name[13];
+    WORD    room;                       /* for the name, its end included */
+    char    name[1];
 } TNODE;
 #define TF_EXPANDED         0x01        /* its subdirectories are listed */
 #define TF_LASTCHILD        0x02        /* the last of its parent's */
 #define TF_HASKIDS          0x04        /* has subdirectories */
 #define TF_SCANNED          0x08        /* TF_HASKIDS is known */
 #define TF_SHARED           0x10        /* the network shows it apart (net.c) */
+#define TF_LONG             0x20        /* a name DOS cannot have (lfn.c) */
 
 /* The status bar's left box shows the drive, the selection or nothing;
    which one changes on events, not with the focus: a selection change in
@@ -432,10 +437,11 @@ void  search_changed(char drive);
 WORD  search_getview(void);
 void  search_setview(WORD view);
 void  search_refresh(void);
-int   search_sel(int want, LPSTR name, LPVOID fmsel);
+int   search_sel(int want, LPSTR name, LPVOID fmsel, BOOL all);
 LPCSTR search_start(void);
 
 /* ext.c: the extension interface (FMEXT) */
+#define FM_ATTR_LONG        0x80        /* FMS_GETFILESEL.bAttr: a long name */
 #define FM_GETFOCUS         (WM_USER + 0x200)
 #define FM_GETDRIVEINFO     (WM_USER + 0x201)
 #define FM_GETSELCOUNT      (WM_USER + 0x202)
@@ -552,6 +558,7 @@ BOOL  dos_match(LPCSTR name, LPCSTR pat);
 
 /* ini.c */
 void  ini_load(void);
+BOOL  lfn_wanted(void);
 void  ini_save(void);
 void  ini_write_int(LPCSTR key, int v);
 void  ini_write_str(LPCSTR key, LPCSTR v);
@@ -613,6 +620,7 @@ void  dir_columns(LPDIRWIN d);
 int   dir_selected(LPDIRWIN d, DWORD FAR *bytes);
 int   dir_selected_one(LPDIRWIN d, DWORD FAR *bytes, LPDENTRY FAR *one);
 void  dir_shares(LPDIRWIN d);
+void  dir_renamed(LPDIRWIN d, int i, LPCSTR name);
 BOOL  dir_empty(LPDIRWIN d);
 void  dir_details(HDC dc, int x, int ty, WORD view, const DENTRY FAR *e);
 int   find_name(HWND lb, int ch, LPCSTR (*name)(HWND, int));
@@ -632,6 +640,7 @@ void  s_cpy(LPSTR d, LPCSTR s, int n);
 void  s_cat(LPSTR d, LPCSTR s, int n);
 int   s_icmp(LPCSTR a, LPCSTR b);
 void  s_lower(LPSTR s);
+LPSTR show_name(LPSTR out, LPCSTR name, BOOL islong);
 void  s_upper(LPSTR s);
 int   s_atoi(LPCSTR s);
 LPSTR s_utoa(LPSTR buf, DWORD v);
@@ -651,13 +660,35 @@ void  fill_sys(HDC dc, const RECT FAR *r, int color);
 extern char g_thousand;
 
 /* DOS (shell/start.asm, dosfn.asm) */
-typedef struct tagFINDBUF {             /* the DOS find buffer (DTA) */
+typedef struct tagFINDBUF {             /* the DOS find buffer (DTA), and */
     BYTE  reserved[21];
     BYTE  attr;
     WORD  time, date;
     DWORD size;
-    char  name[13];
+    char  dosname[13];
+    WORD  h;                            /* lfn.c's: the driver's search, 0 DOS's */
+    LPSTR name;                         /* the name found, until the next call */
 } FINDBUF;
+/* lfn.c: the files, by DOS or a network driver's long file names */
+void  lfn_init(HINSTANCE driver);
+void  lfn_forget(void);
+BOOL  lfn_drive(int drive);
+BOOL  lfn_path(LPCSTR path);
+BOOL  lfn_name(LPCSTR name);
+int   lfn_copy(LPCSTR from, LPCSTR to);
+BOOL  lfn_label(int drive, LPSTR out);
+int   fs_maxpath(LPCSTR path);
+int   fs_findfirst(LPCSTR spec, int attr, FINDBUF FAR *f);
+int   fs_findnext(FINDBUF FAR *f);
+void  fs_findclose(FINDBUF FAR *f);
+int   fs_stat(LPCSTR path, FINDBUF FAR *f);
+void  path_upper(LPSTR path);
+int   fs_getattr(LPCSTR path);
+int   fs_setattr(LPCSTR path, int attr);
+int   fs_unlink(LPCSTR path);
+int   fs_mkdir(LPCSTR path);
+int   fs_rmdir(LPCSTR path);
+int   fs_rename(LPCSTR from, LPCSTR to);
 extern int __cdecl dos_findfirst(const char FAR *spec, int attr, FINDBUF FAR *d);
 extern int __cdecl dos_findnext(FINDBUF FAR *d);
 extern int __cdecl dos_getcwd(int drive, char FAR *buf);

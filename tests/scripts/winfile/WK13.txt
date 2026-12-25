@@ -1,0 +1,42 @@
+; WK13: Search Results: what the View menu has there, details, the menu of a
+; directory window after it (obs WF32)
+; wfw:
+; fnet: C:\WFTEST\ALPHA=2
+; sysini: Network:FileSharing=yes
+; mask: 220,44,480,66
+; mask: 12,44,40,66
+; mask: 5,70,400,91
+; wfini: Settings:dir1=0,0,522,249,-1,-1,1,0,201,1905,174,C:\WFTEST\*.*
+memlog C:\M.LOG
+run WINFILE.EXE
+wait 5000
+cmd 104
+wait 800
+type *.*
+key 0D
+wait 2500
+snap C:\F1.BMP
+menu v
+wait 500
+snap C:\F2.BMP
+key 1B
+key 1B
+cmd 402
+wait 700
+snap C:\F3.BMP
+menu v
+wait 500
+snap C:\F4.BMP
+key 1B
+key 1B
+wait 300
+childcmd F060
+wait 700
+menu v
+wait 500
+snap C:\F5.BMP
+key 1B
+key 1B
+wait 300
+close
+wait 1500
