@@ -1,0 +1,3 @@
+# SWHK.EXE (tests/apps/swhk.c): is a task a DOS program's?
+@tests/apps/app.lnk
+import ISWINOLDAPTASK KERNEL.158

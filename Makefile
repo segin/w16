@@ -4466,6 +4466,12 @@ $(DOS)/US60B.EXE: $(DOS)/US60.EXE tools/nerename.py
 	cp $< $@
 	python3 tools/nerename.py $@ --module US6B
 dos: $(DOS)/US60.EXE $(DOS)/US60B.EXE
+# SWHK: windows with shortcut keys beside DOS programs (tests/swap.sh, hotwin)
+$(DOS)/SWHK.EXE: $(B)/tests/start.o $(B)/tests/swhk.o tests/apps/app.lnk tests/apps/swhk.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/swhk.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/swhk.map file { $(B)/tests/start.o $(B)/tests/swhk.o }
+dos: $(DOS)/SWHK.EXE
 # CWD: the directory a run= program starts in (tests/apps/cwd.c)
 $(DOS)/CWD.EXE: $(B)/tests/start.o $(B)/tests/cwd.o tests/apps/app.lnk
 	@mkdir -p $(@D)

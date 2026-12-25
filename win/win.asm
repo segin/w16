@@ -686,10 +686,10 @@ sw_api:
         jmp .walk
 .found: cmp si, 7
         jne .name
-        mov [cs:block + SB_17E], bl
-        push bx                         ; (sw_rotate changes BX)
-        call sw_rotate
-        pop bx
+        push dx
+        mov dl, bl
+        call sw_front
+        pop dx
         jmp .n7
 .name:  push cs
         pop es
@@ -761,54 +761,56 @@ sw_free:
         pop cx
         ret
 
-; SI=7: record 17Eh first in the ring (after record 15), the ring rotated,
-; the others keeping their cyclic order (fits every SI=7 seen on 3.1, and
-; Microsoft's DSWAP on w16's WIN.COM needs it: tests/swap.sh -w two;
-; WINOLDAP's resume orders differently: winoldap.c to_front)
-sw_rotate:
+; SI=7: record DL (the one chosen) before record 17Eh in the ring, the
+; others in their order (SWHK on 3.1, tests/swap.sh hotwin: 15 10 11 12 13
+; 14 with 12 chosen from 10 became 15 12 10 11 13 14), and it is 17Eh then
+sw_front:
         push ax
+        push bx
         push cx
-        push dx
         push si
-        mov cl, [cs:block + SB_17E]
-        cmp cl, REC_WIN
+        mov cl, [cs:block + SB_17E]     ; CL the old one
+        mov [cs:block + SB_17E], dl
+        cmp cl, dl
         je .r
-        mov bl, REC_WIN
-        call sw_rec
-        mov si, bx                      ; SI -> record 15
-        cmp [cs:si + REC_NEXT], cl
-        je .r
-        mov ch, REC_WIN                 ; CH: the one before 17Eh
-        mov dh, REC_WIN                 ; DH: the last before 15
-        mov dl, [cs:si + REC_NEXT]
-        mov ah, 17
-.w:     cmp dl, REC_WIN
-        je .done
+        mov ch, dl
+        call .prev                      ; SI: the one before DL
+        jc .r
+        push si
         mov bl, dl
         call sw_rec
         mov al, [cs:bx + REC_NEXT]
-        cmp al, cl
-        jne .n
-        mov ch, dl
-.n:     mov dh, dl
-        mov dl, al
-        dec ah
-        jnz .w
-        jmp .r
-.done:  cmp ch, REC_WIN                 ; (not in the ring)
+        cmp al, cl                      ; (before the old one already)
+        pop si
         je .r
-        mov al, [cs:si + REC_NEXT]
-        mov bl, dh
+        mov [cs:si + REC_NEXT], al      ; taken out
+        mov ch, cl
+        call .prev                      ; SI: the one before the old one
+        jc .r
+        mov [cs:si + REC_NEXT], dl
+        mov bl, dl
         call sw_rec
-        mov [cs:bx + REC_NEXT], al      ; the last -> the old first
-        mov bl, ch
-        call sw_rec
-        mov byte [cs:bx + REC_NEXT], REC_WIN
-        mov [cs:si + REC_NEXT], cl
+        mov [cs:bx + REC_NEXT], cl
 .r:     pop si
-        pop dx
         pop cx
+        pop bx
         pop ax
+        ret
+; SI = the record whose next is CH; CF: none
+.prev:  mov ah, 0
+.p:     mov bl, ah
+        call sw_rec
+        cmp byte [cs:bx + REC_KIND], 80h
+        je .n
+        cmp [cs:bx + REC_NEXT], ch
+        je .g
+.n:     inc ah
+        cmp ah, REC_WIN
+        jbe .p
+        stc
+        ret
+.g:     mov si, bx
+        clc
         ret
 
 sw_stub:

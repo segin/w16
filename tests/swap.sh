@@ -21,6 +21,8 @@
 #     tests/dos/sw2.asm, an MS-DOS 5 task switcher client: the
 #     notifications it was sent, its instance data byte as DOS programs
 #     saw it, the BIOS keyboard flags);
+#   - C:\SWHK.LOG when the scenario runs SWHK.EXE (opts hk;
+#     tests/apps/swhk.c): what windows with shortcut keys were told;
 #   - the screenshots, pixel by pixel; on text screens the MS-DOS Prompt's
 #     banner box (rows 1-5) is left out, since w16's says "w16" where 3.1's
 #     says "Windows"; up to 40 pixels may differ (a cursor or caret).
@@ -96,6 +98,7 @@ run_one() {   # run_one DIR SIDE OPTIONS SCRIPT
         wait) set -- "$@" -f "$work/files/WCWAIT.TXT=WCWAIT.TXT" ;;
         pif) set -- "$@" -f "$work/files/PROBE.PIF=PROBE.PIF" ;;
         notemp) pre= ;;
+        hk) set -- "$@" -f "$dos/SWHK.EXE=SWHK.EXE" -n 'windows:run=C:\SWHK.EXE' ;;
         sw2) sw2='C:\SW2' ;;
         sw2=*) sw2="C:\\SW2 ${o#sw2=}" ;;
         t=*) tmax=${o#t=} ;;
@@ -144,9 +147,11 @@ for n in $names; do
         if [ -f "$work/$n/$s/c/WC.LOG" ]; then tr -d '\r' < "$work/$n/$s/c/WC.LOG" |
             grep -v '^psp=\|^envseg=\|^vec ' | sed 's/parentenv=[0-9A-F]*//'; fi > "$work/$n/$s.wc"
         swapfiles "$work/$n/$s" > "$work/$n/$s.files"
+        if [ -f "$work/$n/$s/c/SWHK.LOG" ]; then tr -d '\r' < "$work/$n/$s/c/SWHK.LOG"; fi > "$work/$n/$s.hk"
         if [ -f "$work/$n/$s/c/SW2.LOG" ]; then tr -d '\r' < "$work/$n/$s/c/SW2.LOG"; fi > "$work/$n/$s.sw2"
     done
     diff -u "$work/$n/ms.sw2" "$work/$n/w16.sw2" > "$work/$n/sw2.diff" || bad="$bad SW2.LOG"
+    diff -u "$work/$n/ms.hk" "$work/$n/w16.hk" > "$work/$n/hk.diff" || bad="$bad SWHK.LOG"
     diff -u "$work/$n/ms.wc" "$work/$n/w16.wc" > "$work/$n/wc.diff" || bad="$bad WC.LOG"
     diff -u "$work/$n/ms.files" "$work/$n/w16.files" > "$work/$n/files.diff" || bad="$bad files"
     mkdir -p "$work/$n/diff"
@@ -175,7 +180,7 @@ for n in $names; do
         echo "PASS $n"
     else
         echo "FAIL $n:$bad"
-        for f in blocks wc files sw2; do
+        for f in blocks wc files sw2 hk; do
             [ ! -s "$work/$n/$f.diff" ] || sed 's/^/    /' "$work/$n/$f.diff" | head -30
         done
         failures=$((failures + 1))

@@ -1065,6 +1065,8 @@
 #              [w16] PEError=0 against all of Microsoft's: every screen
 #              3.1's, the stub run; on286, on386: PEError=1: w16's box,
 #              nothing run, the Run box back, then the boot's screen
+#   swaphot    windows' shortcut keys in a DOS program in Standard mode,
+#              w16's install tree alone against 3.1
 #   swapall    swapalt on w16's install tree alone (build/w16 as C:\W16;
 #              no file of Microsoft's): every part w16's (VGACOLOR.2GR and
 #              MMSOUND.DRV too),
@@ -1642,7 +1644,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel mousecom dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk userhotkey gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdispec gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmhotwin woahot pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir tcpip tcptools ifshlp ramdrive clipsrv clipsrvlan winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
+cases=${*:-kernel mousecom dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk userhotkey gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdispec gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swaphot swapesc pmkeys pmhotkey pmhotlaunch pmhotwin woahot pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir tcpip tcptools ifshlp ramdrive clipsrv clipsrvlan winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -6882,6 +6884,38 @@ print(max(sum(1 for x in range(160, 480) if im.getpixel((x, y)) == (0, 0, 170)) 
         [ -z "$left" ] || [ "$r" != ok ] || r="swap files left: $left"
         if [ "$r" = ok ]; then echo "ok   $c: w16's WSWAP/DSWAP, the DOS screens as 3.1's and Windows back as it was"
         else echo "FAIL $c: $r ($out/$c-w16)"; fails=$((fails + 1)); fi ;;
+    swaphot)
+        # Shortcut keys in Standard mode (tests/scripts/input/swaphot.txt,
+        # SWHK.EXE: windows with keys): from an MS-DOS Prompt straight to a
+        # window and to a minimised one, Alt+Tab back each time,
+        # Alt+Shift+Esc: w16's install tree alone against Windows 3.1:
+        # which windows were activated and asked for their keys, in order,
+        # and each screen's mode; the prompt as it was left
+        scr=$root/tests/scripts/input/swaphot.txt
+        set -- -f "$root/build/dos/SWHK.EXE=SWHK.EXE" -i 'WIN.INI:windows:run=C:\SWHK.EXE'
+        refrun swaphot-ref swaphot env INPUTRUN_STAY=1 "$root/tests/inputrun.sh" -b 30 -t 260 "$scr" "$out/swaphot-ref" \
+            -r "$@" -i 'NonWindowsApp:SwapDisk=C:\WINDOWS\TEMP'
+        INPUTRUN_STAY=1 "$root/tests/inputrun.sh" -s -b 50 -t 280 "$scr" "$out/swaphot-w16" \
+            -T "$root/build/w16" "$@" -i 'NonWindowsApp:SwapDisk=C:\W16' > "$out/swaphot-w16.txt" 2>&1 || true
+        r=ok
+        for s in ref w16; do
+            tr -d '\r' < "$out/swaphot-$s/work/c/SWHK.LOG" 2>/dev/null | grep ' ACTIVATE 0001\| GETHOTKEY ' | uniq > "$out/swaphot-$s.log"
+        done
+        [ -s "$out/swaphot-ref.log" ] || r="no log from 3.1"
+        cmp -s "$out/swaphot-ref.log" "$out/swaphot-w16.log" || r="the windows' messages differ (swaphot-ref.log, swaphot-w16.log)"
+        for f in 01-first 02-hotone 03-first 04-hottwo 05-first 06-windows; do
+            [ "$r" = ok ] || break
+            a=$(magick identify -format '%wx%h' "$out/swaphot-ref/$f.png" 2>/dev/null) b=$(magick identify -format '%wx%h' "$out/swaphot-w16/$f.png" 2>/dev/null)
+            [ -n "$a" ] && [ "$a" = "$b" ] || r="$f: screen $b, 3.1's $a"
+        done
+        for f in 03-first 05-first; do
+            [ "$r" = ok ] || break
+            n=$(magick compare -metric AE "$out/swaphot-w16/$f.png" "$out/swaphot-w16/01-first.png" null: 2>&1 >/dev/null || true)
+            n=${n%%[. ]*}
+            [ "${n:-99999}" -le 40 ] || r="$f: the prompt is not as it was left ($n pixels)"
+        done
+        if [ "$r" = ok ]; then echo "ok   swaphot: windows' shortcut keys in a DOS program, Standard mode, as with 3.1"
+        else echo "FAIL swaphot: $r ($out/swaphot-w16)"; fails=$((fails + 1)); fi ;;
     swapesc)
         # switching away from the MS-DOS Prompt and back on w16's install
         # tree alone (build/w16 as C:\W16, as swapall), the user's steps

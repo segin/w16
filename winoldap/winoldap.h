@@ -25,3 +25,4 @@
 #define IDS_NOSWITCHER      55
 #define IDS_TOOMANY         56
 #define IDS_PREVENTED       57
+#define IDS_MORE            60  /* more windows than records */

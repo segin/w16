@@ -23,6 +23,9 @@ B_PROGRAM   equ 189h        ; the program's path (DOSX's at the start)
 B_RECS      equ 1D9h        ; sixteen task records
 REC_SIZE    equ 32h
 R_NAME      equ 00h         ; the title
+R_PREFIX    equ 25h         ; its shortcut key: E0h or 0, the scan code
+R_SCAN      equ 26h         ; (0: none), 02h Shift, 04h Ctrl, 08h Alt
+R_SHIFT     equ 27h
 R_FLAGS     equ 28h         ; 08h: show the MS-DOS Prompt's banner
 R_KIND      equ 29h         ; 80h free, 00h DOS program, 28h Windows
                             ; application, 68h Windows itself

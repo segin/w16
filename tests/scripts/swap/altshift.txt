@@ -1,0 +1,38 @@
+# Alt+Shift+Esc; Alt+Tab, Shift+Tab and Esc in the title screen, with four
+# windows open (SWHK.EXE)
+# opts: hk t=420
+sleep 32
+key Right Right Right Right
+sleep 1
+key Return
+sleep 10
+shot p1
+keydown alt
+key Tab
+sleep 3
+shot t1
+key Tab
+sleep 3
+shot t2
+keydown shift
+key Tab
+sleep 3
+shot t3
+key Tab
+sleep 3
+shot t4
+key Tab
+sleep 3
+shot t5
+keyup shift
+key Escape
+sleep 10
+shot esc
+keyup alt
+sleep 2
+key alt+Tab
+sleep 10
+shot b1
+key alt+shift+Escape
+sleep 10
+shot w1

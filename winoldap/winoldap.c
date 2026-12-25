@@ -18,10 +18,17 @@
 #include <windows.h>
 #include "winoldap.h"
 #include "pifread.h"
+#ifndef GCW_ATOM
+#define GCW_ATOM (-32)
+#endif
+#ifndef WM_GETHOTKEY
+#define WM_GETHOTKEY 0x0033
+#endif
 
 /* KERNEL / USER exports not in OpenWatcom's windows.h */
 extern void FAR PASCAL DisableOEMLayer(void);   /* USER.4 */
 extern void FAR PASCAL EnableOEMLayer(void);    /* USER.3 */
+extern BOOL FAR PASCAL IsWinOldApTask(HTASK);     /* KERNEL.158 */
 extern void FAR PASCAL WinOldApCall(WORD mode);   /* KERNEL.151 (Schulman ch. 5) */
 
 /* woasm.asm */
@@ -44,8 +51,9 @@ extern void __cdecl dos_setdrive(int drive);
 #define B_173       0x173       /* FFFFh as a switch starts */
 #define B_177       0x177
 #define B_178       0x178       /* bit 08h: Ctrl+Esc (run the Task List) */
-#define B_17A       0x17A       /* 0Fh 10h tasks 01h */
+#define B_17A       0x17A       /* 0Fh 10h (the title screen's colours) tasks windows */
 #define B_COUNT     0x17C       /* tasks in the list (not counting Windows') */
+#define B_17D       0x17D       /* those of them that are Windows' windows */
 #define B_17E       0x17E       /* 0Fh as a switch starts */
 #define B_DOSMEM    0x183       /* paragraphs DOS programs get */
 #define B_LINEAR    0x185       /* linear address of a buffer for Windows' low memory */
@@ -56,6 +64,9 @@ extern void __cdecl dos_setdrive(int drive);
 #define R_WINDOWS   15
 #define R_1F        0x1F        /* a DOS program's KB Required (word) */
 #define R_21        0x21        /* FFFFFFFFh for a Windows application's */
+#define R_25        0x25        /* its shortcut key: E0h or 0, the scan code, */
+#define R_26        0x26        /* 02h Shift, 04h Ctrl, 08h Alt */
+#define R_27        0x27
 #define R_FLAGS     0x28        /* 0Ch new DOS program, 04h swapped out, 06h Windows application, 46h Windows */
 #define R_KIND      0x29        /* 80h free, 00h DOS program, 28h Windows application, 68h Windows */
 #define R_NEXT      0x2A        /* the next record in switching order */
@@ -70,7 +81,6 @@ static char dosx_path[80];      /* what B_PROGRAM held before we wrote it */
 
 static HINSTANCE hinst;
 static HWND hwnd;
-static HWND first_active;      /* the active window as we started */
 static int rec = -1;            /* our record */
 static char title[NAME_MAX + 2];
 static char program[128];       /* full path */
@@ -187,6 +197,7 @@ static BYTE FAR *recp(int r)
     return blk + B_RECORDS + r * REC_SIZE;
 }
 
+/** @brief The highest record that is free. @return -1: none */
 static int free_record(void)
 {
     int r;
@@ -225,70 +236,145 @@ static void move_front(int r)
     w[R_NEXT] = (BYTE)r;
 }
 
-/* record r first in the switching order, the Windows application the
-   user leaves second, the others in their order after them (Windows 3.1's
-   WINOLDAP resuming 12 from Windows: 13 12 14 and 14 12 13 both became
-   12 14 13; tests/swap.sh -O two, tests/winoldap.sh two) */
-static void to_front(int r)
+/**
+ * @brief A record out of the switching order and free.
+ * @param r its number
+ */
+static void drop_record(int r)
 {
-    int q;
-    for (q = 0; q < R_WINDOWS; q++)
-        if (recp(q)[R_KIND] == 0x28) {
-            move_front(q);
+    int p = R_WINDOWS, guard;
+    for (guard = 0; guard < NREC; guard++) {
+        BYTE FAR *q = recp(p);
+        if (q[R_NEXT] == r) {
+            q[R_NEXT] = recp(r)[R_NEXT];
             break;
         }
-    move_front(r);
+        p = q[R_NEXT];
+        if (p >= NREC)
+            break;
+    }
+    recp(r)[R_FLAGS] = 0;
+    recp(r)[R_KIND] = 0x80;
+    recp(r)[R_SESSION] = recp(r)[R_2C] = recp(r)[R_2D] = 0;
+    *(WORD FAR *)(recp(r) + R_HWND) = 0xFFFF;
+    if (blk[B_COUNT])
+        blk[B_COUNT]--;
 }
 
-/* the Windows application the user leaves: one record, made when the
-   first DOS program starts (the active window's title and handle) and not
-   changed afterwards (WO2: a resume or a second program leaves it) */
-static void windows_record(void)
+/** @brief The records of Windows' windows away: they are made anew for each
+ *         switch (Windows 3.1's; SWHK, tests/swap.sh hotwin). */
+static void drop_windows(void)
 {
-    HWND a, o;
     int r;
-    char t[NAME_MAX + 1];
     for (r = 0; r < R_WINDOWS; r++)
-        if (recp(r)[R_KIND] == 0x28)
-            return;
-    /* the window that was active when this task started (with a PIF's
-       Parameters dialog in between, Windows 3.1's still names Program
-       Manager: WO2) */
-    a = (first_active && IsWindow(first_active)) ? first_active : GetActiveWindow();
-    while (a && (o = GetParent(a)) != NULL)
-        a = o;
-    if (a == hwnd || (a && (!IsWindowVisible(a) || !GetWindowTextLength(a))))
-        a = NULL;
-    /* else the first visible, titled top-level window in Z order (File >
-       Run: Windows 3.1's names Program Manager, not the Run dialog) */
-    for (o = GetWindow(GetDesktopWindow(), GW_CHILD); !a && o; o = GetWindow(o, GW_HWNDNEXT))
-        if (o != hwnd && IsWindowVisible(o) && GetWindowTextLength(o) &&
-            !(GetWindowLong(o, GWL_STYLE) & WS_CHILD))
-            a = o;
+        if ((recp(r)[R_KIND] & 0xA0) == 0x20)
+            drop_record(r);
+    blk[B_17D] = 0;
+    recp(R_WINDOWS)[R_KIND] |= 0x40;
+}
+
+/**
+ * @brief A window's shortcut key into its record, as the keyboard sends it.
+ * @param r the record
+ * @param w the window: WM_GETHOTKEY says which (virtual key, HOTKEYF_)
+ */
+static void hot_key(BYTE FAR *r, HWND w)
+{
+    WORD k = IsWindow(w) ? (WORD)SendMessage(w, WM_GETHOTKEY, 0, 0L) : 0;
+    BYTE f = HIBYTE(k), scan = k ? (BYTE)MapVirtualKey(LOBYTE(k), 0) : 0;
+    r[R_25] = scan && (f & 0x08) ? 0xE0 : 0;    /* an extended key */
+    r[R_26] = scan;
+    r[R_27] = !scan ? 0 : (BYTE)((f & 0x01 ? 0x02 : 0) | (f & 0x02 ? 0x04 : 0) | (f & 0x04 ? 0x08 : 0));
+}
+
+/**
+ * @brief Is it one of the windows a DOS program can switch to?
+ * @param w a top-level window
+ * @return TRUE: seen, no other window's, with a title, not a DOS program's
+ */
+static BOOL listed(HWND w)
+{
+    /* (GCW_ATOM: a DOS program's whose task KERNEL does not know as one:
+       ours on Microsoft's KERNEL) */
+    return w != hwnd && GetClassWord(w, GCW_ATOM) != GetClassWord(hwnd, GCW_ATOM) && IsWindowVisible(w) && !GetWindow(w, GW_OWNER) &&
+        !IsWinOldApTask(GetWindowTask(w)) && GetWindowTextLength(w);
+}
+
+/** @brief A record for a window, first in the switching order. */
+static void add_window(HWND w)
+{
+    int r = free_record();
+    BYTE FAR *q;
+    char t[NAME_MAX + 1];
+    if (r < 0)
+        return;
+    q = recp(r);
+    q[R_1F] = q[R_1F + 1] = 0;
+    q[R_21] = q[R_21 + 1] = q[R_21 + 2] = q[R_21 + 3] = 0xFF;
+    q[R_FLAGS] = 0x06;
+    q[R_KIND] = 0x28;
+    q[R_SESSION] = R_WINDOWS;
+    q[R_2C] = 0x10;
+    q[R_2D] = 0;
+    q[R_NEXT] = recp(R_WINDOWS)[R_NEXT];
+    recp(R_WINDOWS)[R_NEXT] = (BYTE)r;
+    blk[B_COUNT]++;
+    blk[B_17D]++;
+    t[0] = 0;
+    GetWindowText(w, t, sizeof t);
+    AnsiToOem(t, t);
+    set_name(q, t);
+    *(WORD FAR *)(q + R_HWND) = (WORD)w;
+    hot_key(q, w);
+}
+
+/**
+ * @brief The switching order for DOS programs: Windows' windows and the DOS
+ *        programs swapped out as they lie on the screen, the top one first
+ *        (3.1: records from 14 down for the windows from the bottom up).
+ * @param room so many records must stay free
+ */
+static void list_windows(int room)
+{
+    HWND w;
+    int r, n = 0;
+    BOOL any = FALSE;
+    drop_windows();
+    for (r = 0; r < R_WINDOWS; r++)
+        if (recp(r)[R_KIND] == 0x80)
+            n++;
+    n -= room;
+    /* (too many: those at the bottom are left out, Windows itself stands
+       for them) */
+    for (w = GetWindow(GetDesktopWindow(), GW_CHILD); w; w = GetWindow(w, GW_HWNDNEXT))
+        if (listed(w) && --n < 0)
+            break;
+    if (w) {
+        char t[NAME_MAX + 1];
+        LoadString(hinst, IDS_MORE, t, sizeof t);
+        set_name(recp(R_WINDOWS), t);
+        recp(R_WINDOWS)[R_KIND] &= ~0x40;
+        w = GetWindow(w, GW_HWNDPREV);
+    } else
+        w = GetWindow(GetWindow(GetDesktopWindow(), GW_CHILD), GW_HWNDLAST);
+    for (; w; w = GetWindow(w, GW_HWNDPREV)) {
+        if (listed(w)) {
+            add_window(w);
+            any = TRUE;
+            continue;
+        }
+        for (r = 0; r < R_WINDOWS; r++)
+            if (!(recp(r)[R_KIND] & 0xA0) && *(WORD FAR *)(recp(r) + R_HWND) == (WORD)w) {
+                move_front(r);
+                hot_key(recp(r), w);
+            }
+    }
     /* Windows 3.1's WINOLDAP looks for another window here and never
        finds one when the shell has no window (it stops, ARCHITECTURE.md
        9.7); WSWAP needs a Windows application in its list to come back
        to, so w16 enters the desktop then */
-    if (!a)
-        a = GetDesktopWindow();
-    {
-        r = free_record();
-        if (r < 0)
-            return;
-        recp(r)[R_21] = recp(r)[R_21 + 1] = recp(r)[R_21 + 2] = recp(r)[R_21 + 3] = 0xFF;
-        recp(r)[R_FLAGS] = 0x06;
-        recp(r)[R_KIND] = 0x28;
-        recp(r)[R_NEXT] = recp(R_WINDOWS)[R_NEXT];
-        recp(r)[R_SESSION] = R_WINDOWS;
-        recp(r)[R_2C] = 0x10;
-        recp(r)[R_2D] = 0;
-        recp(R_WINDOWS)[R_NEXT] = (BYTE)r;
-        blk[B_COUNT]++;
-    }
-    t[0] = 0;
-    GetWindowText(a, t, sizeof t);
-    set_name(recp(r), t);
-    *(WORD FAR *)(recp(r) + R_HWND) = (WORD)a;
+    if (!any)
+        add_window(GetDesktopWindow());
 }
 
 /* the tail in its field (05h-86h: length, text, CR): 3.1 writes tails of
@@ -387,6 +473,7 @@ static void rec_pif(BYTE FAR *r)
 /* ---- the switch ---- */
 static void do_switch(void)
 {
+    HWND target;
     /* the buffer WSWAP keeps Windows' low memory in while the program
        runs: allocated for each switch and freed after it, as Windows 3.1's
        (its INT 31h 0006h comes before every INT 2Fh 4B80h, and the address
@@ -417,22 +504,22 @@ static void do_switch(void)
     blk[B_173] = blk[B_173 + 1] = 0xFF;
     blk[B_178] &= ~0x08;
     blk[B_17E] = R_WINDOWS;
+    list_windows(started ? 0 : 1);
     if (!started) {
         write_tail();
         put_string(B_GRABBER, grabber, B_SWAPDIR - B_GRABBER);
         blk[B_17A] = R_WINDOWS;
         blk[B_17A + 1] = 0x10;
-        blk[B_17A + 3] = 0x01;
         put_string(B_PROGRAM, program, B_RECORDS - B_PROGRAM);
     } else
         put_string(B_PROGRAM, dosx_path, B_RECORDS - B_PROGRAM);
-    windows_record();
     if (!started) {
         BYTE FAR *r;
         rec = free_record();
         if (rec < 0) {
             GlobalFree(hbuf);
             hbuf = NULL;
+            drop_windows();
             message(IDS_TOOMANY, MB_OK | MB_ICONEXCLAMATION);
             ended = TRUE;
             DestroyWindow(hwnd);
@@ -442,11 +529,12 @@ static void do_switch(void)
         set_name(r, title);
         *(WORD FAR *)(r + R_HWND) = (WORD)hwnd;
         rec_pif(r);
+        hot_key(r, hwnd);
         r[R_NEXT] = recp(R_WINDOWS)[R_NEXT];
         recp(R_WINDOWS)[R_NEXT] = (BYTE)rec;
         blk[B_COUNT]++;
     } else
-        to_front(rec);
+        move_front(rec);
     linear = woa_selbase(SELECTOROF(GlobalLock(hbuf)));
     *(DWORD FAR *)(blk + B_LINEAR) = linear;
     started = TRUE;
@@ -471,23 +559,13 @@ static void do_switch(void)
            after the disk-space warning): Windows 3.1's WINOLDAP ends then
            and its icon goes. UNVERIFIED: what it does with the record;
            w16 gives it back */
-        int p = R_WINDOWS, guard;
-        for (guard = 0; guard < NREC; guard++) {
-            BYTE FAR *q = recp(p);
-            if (q[R_NEXT] == rec) {
-                q[R_NEXT] = recp(rec)[R_NEXT];
-                break;
-            }
-            p = q[R_NEXT];
-            if (p >= NREC)
-                break;
-        }
-        recp(rec)[R_FLAGS] = 0;
-        recp(rec)[R_KIND] = 0x80;
-        recp(rec)[R_SESSION] = recp(rec)[R_2C] = recp(rec)[R_2D] = 0;
-        if (blk[B_COUNT])
-            blk[B_COUNT]--;
+        drop_record(rec);
     }
+    /* the window to go to; the windows' records are gone then */
+    target = NULL;
+    if (blk[B_17E] < R_WINDOWS && (recp(blk[B_17E])[R_KIND] & 0xA0) == 0x20)
+        target = (HWND)*(WORD FAR *)(recp(blk[B_17E]) + R_HWND);
+    drop_windows();
     if (recp(rec)[R_KIND] == 0x80) {            /* the program has ended */
         ended = TRUE;
         *(WORD FAR *)(recp(rec) + R_HWND) = 0xFFFF;
@@ -495,17 +573,18 @@ static void do_switch(void)
         return;
     }
     /* swapped out: WSWAP left at 17Eh the record to come back to; for a
-       Windows application, activate its window with our icon next in Z
+       Windows application, its window to the top with our icon next in Z
        order, so that USER's Alt+Tab from there comes back to this program
        (as with Windows 3.1: with two prompts swapped out, Alt+Tab returned
-       to the one left last) */
+       to the one left last); an icon is opened (3.1: SWHK's messages). Record 15, Windows
+       itself (Alt+Shift+Esc): all as it was left */
     if (!(blk[B_178] & 0x08)) {     /* (after Ctrl+Esc: the Task List) */
-        int t = blk[B_17E];
-        BringWindowToTop(hwnd);
-        if (t < R_WINDOWS && recp(t)[R_KIND] == 0x28) {
-            HWND w = (HWND)*(WORD FAR *)(recp(t) + R_HWND);
-            if (IsWindow(w))
-                SetActiveWindow(w);
+        if (target && target != hwnd && IsWindow(target) && target != GetDesktopWindow()) {
+            BringWindowToTop(hwnd);
+            if (IsIconic(target))
+                ShowWindow(target, SW_SHOWNORMAL);
+            else
+                SetWindowPos(target, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
         }
     }
     if (blk[B_178] & 0x08) {                    /* Ctrl+Esc */
@@ -792,7 +871,6 @@ int PASCAL WinMain(HINSTANCE hi, HINSTANCE hprev, LPSTR cmd, int show)
     (void)show;
 
     hinst = hi;
-    first_active = GetActiveWindow();
     if (!hprev) {
         wc.style = 0;
         wc.lpfnWndProc = WndProc;

@@ -1,0 +1,38 @@
+; Shortcut keys in Standard mode (tests/boottest.sh case swaphot; SWHK.EXE
+; by WIN.INI run=): from COMMAND.COM to a window, to a minimised one, back
+; with Alt+Tab each time; Alt+Shift+Esc: Windows as it was left. Ctrl and
+; Shift once more after each switch to Windows, which has not seen them let
+; go. (From one DOS program to another: tests/swap.sh hotdos)
+click 1
+sleep 1
+shot 00-before
+key alt+f
+sleep 1
+key r
+sleep 2
+type COMMAND.COM
+key Return
+sleep 15
+type echo first
+key Return
+sleep 2
+shot 01-first
+key ctrl+alt+n
+sleep 15
+shot 02-hotone
+key Control_L
+key Shift_L
+key alt+Tab
+sleep 15
+shot 03-first
+key ctrl+shift+k
+sleep 15
+shot 04-hottwo
+key Control_L
+key Shift_L
+key alt+Tab
+sleep 15
+shot 05-first
+key alt+shift+Escape
+sleep 15
+shot 06-windows

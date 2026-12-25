@@ -193,7 +193,17 @@ start_dirb: db '\'
 start_dir:  times 68 db 0
 ioctl0:     times 5 dw 0        ; device information of handles 0-4
 brk0:       db 0
-pending:    db 0                ; 1 Alt+Tab, 2 Alt+Esc, 3 Ctrl+Esc
+pending:    db 0                ; 1 Alt+Tab, 2 Alt+Esc, 3 Ctrl+Esc, 4 a
+                                ; shortcut key; 80h more: with Shift
+key_e0:     db 0                ; the last scan code was a prefix, E0h
+rflags:     db 0                ; the program's record: 01h no switching
+rkeys:      db 0                ; its own: 01h Alt+Tab, 02h Alt+Esc, 04h
+                                ; Ctrl+Esc
+hot_rec:    db 0                ; the shortcut key's record
+; shortcut keys, in the ring's order: prefix, scan code, shift state (as
+; 0040:0017 has it, either Shift 03h), record
+n_hot:      dw 0
+hot:        times 16 * 4 db 0
 in_switch:  db 0
 in_bios:    db 0
 in28:       db 0
@@ -252,37 +262,123 @@ vb_pal:     times 17 db 0
 vb_pad:     dw 0
 
 ; ---- INT 15h AH=4Fh: the hot keys ----
+; Exactly these shift keys (3.1; tests/swap.sh hotwin, hotdos). A key the
+; PIF reserves for the program is the program's; with "Prevent Program
+; Switch" the others are taken all the same, and do nothing.
 int15:  cmp ah, 4Fh
         jne .c
         cmp byte [cs:in_switch], 0
         jne .c
         push ds
         push bx
-        mov bx, 40h
-        mov ds, bx
-        mov bh, [17h]                   ; the shift flags
-        cmp al, 0Fh                     ; Tab
-        jne .n1
-        test bh, 08h                    ; Alt
-        jz .no
-        mov byte [cs:pending], 1
-        jmp .eat
-.n1:    cmp al, 01h                     ; Esc
-        jne .no
-        test bh, 08h
-        jz .n2
-        mov byte [cs:pending], 2
-        jmp .eat
-.n2:    test bh, 04h                    ; Ctrl
-        jz .no
-        mov byte [cs:pending], 3
-.eat:   pop bx
+        push cx
+        push si
+        push cs
+        pop ds
+        mov bl, [key_e0]
+        mov byte [key_e0], 0
+        cmp al, 0E0h
+        jne .n0
+        mov [key_e0], al
+        jmp .no
+.n0:    test al, 80h                    ; (let go)
+        jnz .no
+        push ds
+        mov cx, 40h
+        mov ds, cx
+        mov bh, [17h]                   ; the shift state
+        pop ds
+        and bh, 0Fh
+        test bh, 03h
+        jz .n1
+        or bh, 03h
+.n1:    cmp al, 0Fh                     ; Tab
+        jne .n2
+        mov cx, 0101h                   ; CH its bit, CL what is pending
+        jmp .alt
+.n2:    cmp al, 01h                     ; Esc
+        jne .app
+        mov cx, 0202h
+        cmp bh, 04h                     ; Ctrl
+        jne .alt
+        mov cx, 0403h
+        jmp .is
+.alt:   cmp bh, 08h                     ; Alt
+        je .is
+        cmp bh, 0Bh                     ; Alt and Shift
+        jne .app
+        or cl, 80h
+.is:    test [rkeys], ch
+        jz .take
+.app:   mov si, hot                     ; a window's or another program's?
+        mov cx, [n_hot]
+        jcxz .no
+.l:     cmp [si + 1], al
+        jne .nx
+        cmp [si + 2], bh
+        jne .nx
+        cmp [si], bl
+        jne .nx
+        mov bl, [si + 3]
+        mov cl, 4
+        test byte [rflags], 01h
+        jnz .eat
+        mov [hot_rec], bl
+        jmp .take
+.nx:    add si, 4
+        loop .l
+.no:    pop si
+        pop cx
+        pop bx
+        pop ds
+.c:     jmp far [cs:old15]
+.take:  test byte [rflags], 01h
+        jnz .eat
+        mov [pending], cl
+.eat:   pop si
+        pop cx
+        pop bx
         pop ds
         clc                             ; the key is ours
         retf 2
-.no:    pop bx
-        pop ds
-.c:     jmp far [cs:old15]
+
+; the program's flags and the shortcut keys of all others, from the block
+; (at the start and when the program is back: Windows' windows change)
+hot_load:
+        push es
+        call rec_ptr
+        mov al, [es:di + bx + B_RECS + R_FLAGS]
+        mov [rflags], al
+        mov al, [es:di + bx + B_RECS + R_KIND]
+        mov [rkeys], al
+        mov word [n_hot], 0
+        mov si, hot
+        mov cx, 16
+.l:     mov al, [es:di + bx + B_RECS + R_NEXT]
+        and al, 0Fh
+        cmp al, [rec]
+        je .d
+        mov dl, al
+        mov ah, REC_SIZE
+        mul ah
+        mov bx, ax
+        mov al, [es:di + bx + B_RECS + R_SCAN]
+        test al, al
+        jz .n
+        mov [si + 1], al
+        mov al, [es:di + bx + B_RECS + R_PREFIX]
+        mov [si], al
+        mov al, [es:di + bx + B_RECS + R_SHIFT]
+        test al, 03h
+        jz .s
+        or al, 03h
+.s:     mov [si + 2], al
+        mov [si + 3], dl
+        add si, 4
+        inc word [n_hot]
+.n:     loop .l
+.d:     pop es
+        ret
 
 ; ---- where a switch can happen ----
 ; INT 16h: a program waiting for a key. A blocking read (AH=00h, 10h)
@@ -837,19 +933,45 @@ switch_out:
         call sw_call
         DBG 1
         mov al, [pending]
+        mov ah, al
+        and al, 7Fh
         cmp al, 1
         je .alttab
         cmp al, 3
         je .ctrlesc
+        cmp al, 4
+        je .hot
+.altesc:
+        test ah, 80h
+        jnz .prev
         mov si, SW_NEXT                 ; Alt+Esc: 17Eh := the next record
         call sw_call
+        jmp .go
+.prev:  call rec_ptr                    ; Alt+Shift+Esc: 17Eh := the one
+        mov bx, B_RECS                  ; before ours, the ring as it is
+        xor al, al                      ; (3.1; ours first: Windows itself,
+.pl:    cmp byte [es:di + bx + R_KIND], 80h     ; as it was left)
+        je .pn
+        mov ah, [es:di + bx + R_NEXT]
+        cmp ah, [rec]
+        je .pf
+.pn:    add bx, REC_SIZE
+        inc al
+        cmp al, REC_WIN
+        jbe .pl
+        jmp .back
+.pf:    mov [es:di + B_CUR], al
+        jmp .go
+.hot:   call hot_go
         jmp .go
 .ctrlesc:
         call ctrl_esc
         jmp .go
 .alttab:
         call alt_tab
-        jc .back
+        jnc .go
+        mov ah, [at_shift]              ; Esc: as Alt+Esc
+        jmp .altesc
 .go:    call get_blk
         mov al, [es:di + B_CUR]
         mov ah, [rec]
@@ -1069,12 +1191,101 @@ to_windows:
         call sw_call
         ret
 
+; BX = AT_N steps in the ring from ours: the one after or before, but for
+; Windows itself (it has no title); 0 is ours
+at_next:
+        mov cx, 17
+.l:     mov ax, [at_n]
+        inc ax
+        cmp ax, [at_all]
+        jb .s
+        xor ax, ax
+.s:     mov [at_n], ax
+        call at_is
+        loopne .l
+        ret
+at_prev:
+        call at_count
+        mov cx, 17
+.l:     mov ax, [at_n]
+        dec ax
+        jns .s
+        mov ax, [at_all]
+        dec ax
+.s:     mov [at_n], ax
+        call at_is
+        loopne .l
+        ret
+at_is:  push cx                         ; ZF: it can be shown
+        mov bx, [at_n]
+        mov si, SW_PEEK
+        call sw_call                    ; ES:AX -> the title
+        mov si, ax
+        pop cx
+        test byte [es:si + R_KIND], 40h
+        ret
+at_count:                               ; how many there are, all together
+        mov si, SW_COUNT
+        call sw_call
+        xor ah, ah
+        inc ax
+        mov [at_all], ax
+        ret
+; the one shown becomes the current one
+at_take:
+        mov si, SW_BLOCK
+        call sw_call
+        mov bx, [at_n]
+        test bx, bx                     ; (ours: 17Eh is it already)
+        jz .r
+        mov si, SW_TAKE
+        call sw_call
+.r:     ret
+
+; A shortcut key: its record the current one. (A DOS program's title is
+; shown for a moment, as 3.1's does)
+hot_go: call at_count
+        mov word [at_n], 0
+.l:     inc word [at_n]
+        mov ax, [at_n]
+        cmp ax, [at_all]
+        jae .none
+        mov bx, ax
+        mov si, SW_PEEK
+        call sw_call
+        push ax
+        call get_blk
+        mov al, REC_SIZE
+        mul byte [hot_rec]
+        add ax, di
+        add ax, B_RECS
+        mov dx, ax
+        pop ax
+        cmp ax, dx
+        jne .l
+        mov si, ax
+        mov es, [blk + 2]
+        test byte [es:si + R_KIND], 20h ; (a window: straight to it)
+        jnz at_take
+        call at_draw
+        jmp at_take
+.none:  ret
+
 ; Alt+Tab: the title of the next task in the ring on a screen of its own,
-; Tab for the one after, until Alt is let go (CF clear, 17Eh the chosen
-; one) or Esc (CF set). IRQ 1 is ours meanwhile.
+; Tab for the one after, Shift+Tab for the one before, until Alt is let go
+; (CF clear, 17Eh the chosen one) or Esc (CF set: the next task at once, as
+; Alt+Esc). IRQ 1 is ours meanwhile.
 alt_tab:
-        mov word [at_n], 1
-        mov byte [at_key], 0
+        call at_count
+        mov word [at_n], 0
+        mov al, [pending]
+        and al, 80h
+        mov [at_shift], al
+        jnz .p0
+        call at_next
+        jmp .p1
+.p0:    call at_prev
+.p1:    mov byte [at_key], 0
         cli
         push es
         xor ax, ax
@@ -1101,23 +1312,37 @@ alt_tab:
         mov al, [at_key]
         mov byte [at_key], 0
         sti
+        mov ah, 80h
+        cmp al, 2Ah                     ; Shift, left and right
+        je .sh
+        cmp al, 36h
+        je .sh
+        xor ah, ah
+        cmp al, 0AAh
+        je .sh
+        cmp al, 0B6h
+        je .sh
         cmp al, 0Fh                     ; Tab
         jne .w1
-        inc word [at_n]
+        cmp byte [at_shift], 0
+        jne .back
+        call at_next
         jmp .show
+.back:  call at_prev
+        jmp .show
+.sh:    mov [at_shift], ah
+        jmp .wait
 .w1:    cmp al, 0B8h                    ; Alt let go
         je .take
         cmp al, 01h                     ; Esc
         jne .wait
+        test byte [rkeys], 02h
+        jnz .wait
         call at_unhook
         stc
         ret
 .take:  call at_unhook
-        mov si, SW_BLOCK
-        call sw_call
-        mov bx, [at_n]
-        mov si, SW_TAKE
-        call sw_call
+        call at_take
         DBG 3
         clc
         ret
@@ -1133,7 +1358,7 @@ at_unhook:
         ; (the BIOS never saw Alt let go)
         mov ax, 40h
         mov es, ax
-        and byte [es:17h], 0F7h         ; Alt, left Alt, right Alt (101
+        and byte [es:17h], 0F4h         ; Shift, Alt, left Alt, right Alt (101
         and byte [es:18h], 0FDh         ; keys) up
         and byte [es:96h], 0F7h
         pop es
@@ -1150,6 +1375,8 @@ at_int9:
         pop ax
         iret
 at_n:       dw 0
+at_all:     dw 0
+at_shift:   db 0                ; 80h: Shift is down
 at_key:     db 0
 at_old9:    dd 0
 
@@ -1725,6 +1952,7 @@ t_resume:
         call ivt_in
         mov si, instx
         call inst_load
+        call hot_load
         call restore_dos
         call sda_back
         mov ax, 0C00h
@@ -1967,6 +2195,7 @@ fresh:  ; the arena's end (as WSWAP)
         mov al, [rec]
         mov [es:di + bx + B_RECS + R_SESS], al
         mov byte [es:di + bx + B_RECS + R_SESSHI], SESS_HI
+        call hot_load
         ; the program
         mov ax, [2Ch]
         mov [exec_pb], ax

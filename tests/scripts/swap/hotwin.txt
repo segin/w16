@@ -1,0 +1,49 @@
+# windows' shortcut keys in the MS-DOS Prompt (SWHK.EXE): Ctrl+Alt+N a
+# window, Ctrl+Shift+K a minimised one, a key nobody has, Ctrl+Alt+H a
+# hidden one; back each time with Alt+Tab
+# (Ctrl and Shift once more: Windows has not seen them let go)
+# opts: hk t=420
+sleep 32
+shot start
+key Right Right Right Right
+sleep 1
+key Return
+sleep 10
+shot p1
+key ctrl+alt+n
+sleep 10
+shot w1
+key Control_L
+sleep 1
+key Shift_L
+sleep 1
+key alt+Tab
+sleep 10
+shot b1
+key ctrl+shift+k
+sleep 10
+shot w2
+key Control_L
+sleep 1
+key Shift_L
+sleep 1
+key alt+Tab
+sleep 10
+shot b2
+key ctrl+alt+z
+sleep 5
+shot b3
+key ctrl+alt+h
+sleep 10
+shot w4
+key Control_L
+sleep 1
+key Shift_L
+sleep 1
+key alt+Tab
+sleep 10
+shot b4
+type exit
+key Return
+sleep 10
+shot end
