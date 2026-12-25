@@ -375,6 +375,24 @@ static void init_menu(HMENU m, int pos)
         check(m, IDM_VNAME, v == VIEW_NAMEONLY);
         check(m, IDM_VDETAILS, v == VIEW_EVERYTHING);
         check(m, IDM_VOTHER, v != VIEW_NAMEONLY && v != VIEW_EVERYTHING);
+    } else if (pos == MENU_FILE) {
+        /* Properties wants a selection, or the tree; Print the list, and in
+           it no directory alone (WF29) */
+        BOOL prop = TRUE, print = TRUE;
+        if (d) {
+            HWND f = GetFocus();
+            int n = (int)SendMessage(d->dirlb, LB_GETCOUNT, 0, 0), i, files = 0, dirs = 0;
+            for (i = 0; i < n; i++)
+                if (SendMessage(d->dirlb, LB_GETSEL, i, 0) > 0) {
+                    LPDENTRY e = dir_item(d, i);
+                    if (e && e->pic != BM_PARENT)
+                        *((e->attr & ATTR_DIR) ? &dirs : &files) += 1;
+                }
+            prop = f == d->treelb || files + dirs > 0;
+            print = f == d->dirlb && (files > 0 || !dirs);
+        }
+        EnableMenuItem(m, IDM_ATTRIBS, MF_BYCOMMAND | (prop ? MF_ENABLED : MF_GRAYED));
+        EnableMenuItem(m, IDM_PRINT, MF_BYCOMMAND | (print ? MF_ENABLED : MF_GRAYED));
     } else if (pos == MENU_VIEW && d) {
         /* a minimised window: the pane items grey and unchecked (WF05) */
         BOOL icon = IsIconic(d->hwnd);
@@ -811,6 +829,18 @@ LRESULT CALLBACK _export FrameWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     return DefFrameProc(w, g_mdi, msg, wp, lp);
 }
 
+/** @brief Pen Windows, when it is there, told that this program's edit
+ *  controls take the pen, and at the end that they do not (RegisterPenApp,
+ *  Pen Windows' SDK; UNVERIFIED: no Pen Windows to test with). */
+static void pen_register(BOOL on)
+{
+    typedef void (WINAPI *PREGISTER)(UINT, BOOL);
+    HINSTANCE pen = (HINSTANCE)GetSystemMetrics(41 /* SM_PENWINDOWS */);
+    PREGISTER f = pen ? (PREGISTER)GetProcAddress(pen, "RegisterPenApp") : NULL;
+    if (f && g_wfw)
+        f(1 /* RPA_DEFAULT */, on);
+}
+
 static BOOL register_frame(void)
 {
     WNDCLASS wc;
@@ -903,6 +933,7 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
         cleanup();
         return 0;
     }
+    pen_register(TRUE);
     accel = LoadAccelerators(inst, MAKEINTRESOURCE(g_wfw ? IDA_MAINWFW : IDA_MAIN));
     filter_thunk = MakeProcInstance((FARPROC)MessageFilter, inst);
     filter = SetWindowsHookEx(WH_MSGFILTER, (HOOKPROC)filter_thunk, inst, GetCurrentTask());
@@ -952,6 +983,7 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     }
     /* the frame is gone: FMEVENT_UNLOAD gets hwnd 0 (WF15) */
     ext_unload(FALSE);
+    pen_register(FALSE);
     cleanup();
     return m.wParam;
 }

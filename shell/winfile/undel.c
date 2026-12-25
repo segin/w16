@@ -5,7 +5,8 @@
  * it).
  *
  * The interface is the Windows 3.1 SDK's (vol. 1 ch. 16.6, vol. 2
- * UndeleteFile): the library exports UndeleteFile(hwndParent, lpszDir), which
+ * UndeleteFile): the library exports UndeleteFile(hwndParent, lpszDir; the
+ * parent the directory window: WF28), which
  * shows its own box for the directory and returns -1 on an error, IDOK after a file
  * came back (the directory is read again), IDCANCEL.
  */
@@ -50,7 +51,7 @@ void undelete_command(LPDIRWIN d)
     if (!undelete || !d)
         return;
     s_cpy(dir, d->path, sizeof dir);
-    if (undelete(g_frame, dir) == IDOK) {
+    if (undelete(d->hwnd, dir) == IDOK) {
         refresh_all();
         tree_refresh(d);
     }

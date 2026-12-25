@@ -1,0 +1,79 @@
+; WK19: the File menu's Properties and Print as the selection and the pane have
+; it; the status bar after a directory and a drive from the list
+; wfw:
+; mask: 220,44,480,66
+; mask: 12,44,40,66
+; mask: 5,70,400,91
+; wfini: Settings:dir1=0,0,522,249,-1,-1,1,0,201,1905,174,C:\WFTEST\*.*
+memlog C:\M.LOG
+run WINFILE.EXE
+wait 5000
+key 09
+wait 300
+menu f
+wait 500
+snap C:\F1.BMP
+key 1B
+key 1B
+wait 300
+key 20
+wait 300
+menu f
+wait 500
+snap C:\F2.BMP
+key 1B
+key 1B
+wait 300
+key 28
+key 28
+key 28
+key 28
+wait 300
+menu f
+wait 500
+snap C:\F3.BMP
+key 1B
+key 1B
+wait 300
+ckey s 28
+wait 300
+menu f
+wait 500
+snap C:\F4.BMP
+key 1B
+key 1B
+wait 300
+key 24
+key 28
+wait 300
+cmd 101
+wait 1000
+snap C:\F5.BMP
+key 09
+wait 300
+menu f
+wait 500
+snap C:\F6.BMP
+key 1B
+key 1B
+wait 300
+key 09
+wait 300
+ckey c 5A
+wait 1000
+snap C:\F8.BMP
+ckey c 43
+wait 1000
+cmd 104
+wait 700
+type *.TXT
+key 0D
+wait 1500
+menu f
+wait 500
+snap C:\F7.BMP
+key 1B
+key 1B
+wait 300
+close
+wait 1500

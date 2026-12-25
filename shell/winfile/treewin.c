@@ -254,7 +254,7 @@ void treewin_change_dir(LPDIRWIN d, LPCSTR path)
     drive_keepdir(d);
     treewin_title(d);
     dir_read(d);
-    status_set(d, ST_DRIVE);
+    status_set(d, GetFocus() == d->dirlb ? ST_SELECTED : ST_DRIVE);     /* (WF29) */
 }
 
 void treewin_set_drive(LPDIRWIN d, int drive)
@@ -282,7 +282,7 @@ void treewin_set_drive(LPDIRWIN d, int drive)
     tree_read(d);
     treewin_title(d);
     dir_read(d);
-    status_set(d, g_wfw && GetFocus() == d->dirlb ? ST_SELECTED : ST_DRIVE);    /* (obs FN1) */
+    status_set(d, GetFocus() == d->dirlb ? ST_SELECTED : ST_DRIVE);     /* (obs FN1, WF29) */
 }
 
 /** @brief A new window on a drive (a double click on the drive bar, Enter
@@ -319,6 +319,7 @@ LRESULT treewin_command(LPDIRWIN d, WPARAM id)
         break;
     case IDM_EXPALL:
         tree_expand(d, 0, 2);
+        status_set(d, ST_DRIVE);        /* (WF23 S07) */
         break;
     case IDM_COLLAPSE:
         tree_collapse(d, i);
