@@ -4,6 +4,7 @@
  * (ARCHITECTURE.md 12.44). For DOS boxes; the switches and lines of Microsoft
  * TCP/IP-32 3.11b's.
  */
+#include <ctype.h>
 #include <malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,6 +29,32 @@ static void usage(void)
     exit(1);
 }
 static void bad(const char *f, const char *a) { fprintf(stderr, f, self, a); exit(1); }
+/** @brief A computer's address, never a name: one to four numbers, decimal,
+ *  octal (its digits may be 8 and 9) or hexadecimal, missing ones 0, blanks
+ *  behind them; also 255.255.255.255, which address() cannot tell from none.
+ *  @return 0: it is none */
+static int number_address(const char *s, DWORD *ip)
+{
+    DWORD v = 0, whole = 0, most;
+    int base, d, n = 0;
+    for (;;) {
+        base = 10; v = 0;
+        if (*s == '0') { base = 8; if ((*++s | 0x20) == 'x') { base = 16; s++; } }
+        for (; isdigit(*s) || base == 16 && isxdigit(*s); s++) {
+            d = isdigit(*s) ? *s - '0' : (*s | 0x20) - 'a' + 10;
+            if (v > (0xFFFFFFFFul - d) / base) return 0;
+            v = v * base + d;
+        }
+        if (*s != '.') break;
+        if (v > 255 || ++n == 4) return 0;
+        whole |= v << (32 - 8 * n);
+        s++;
+    }
+    most = 0xFFFFFFFFul >> 8 * n;
+    if (*s && !isspace(*s) || v > most) return 0;
+    *ip = swapped(whole | v);
+    return 1;
+}
 /** @brief The card that has an address of ours. @return its index, ANY: none */
 static DWORD own(const char *s)
 {
@@ -42,8 +69,10 @@ static DWORD own(const char *s)
     if (r == ANY) bad("%s: bad argument: %s.\n", s);
     return r;
 }
-/** @brief All cards' tables, one after the other. @param f for each line */
-static int each(DWORD ip, DWORD index, void (*f)(struct arp_entry *, DWORD instance))
+/** @brief All cards' tables, one after the other. @param ip 0: every
+ *  computer's @param index of the card, ANY: all @param f for each line
+ *  @return how many there were */
+static int each(const DWORD *ip, DWORD index, void (*f)(struct arp_entry *, DWORD instance))
 {
     static struct arp_entry one;
     struct { DWORD entity, instance; } far *e;
@@ -53,7 +82,7 @@ static int each(DWORD ip, DWORD index, void (*f)(struct arp_entry *, DWORD insta
     for (i = 0; e && i < n; i++) {
         if (e[i].entity != E_ARP || !(t = get_table(E_ARP, e[i].instance, 0x101, sizeof *t, &m))) continue;
         for (j = 0; j < m; j++) {
-            if (ip != ANY && t[j].ip != ip || index != ANY && t[j].index != index) continue;
+            if (ip && t[j].ip != *ip || index != ANY && t[j].index != index) continue;
             one = t[j];
             f(&one, e[i].instance);
             hits++;
@@ -63,6 +92,7 @@ static int each(DWORD ip, DWORD index, void (*f)(struct arp_entry *, DWORD insta
     _ffree(e);
     return hits;
 }
+/** @brief A line of the table, and its card's heading before the first. */
 static void show(struct arp_entry *e, DWORD instance)
 {
     static const char *const types[] = { "", "Other", "Invalid", "Dynamic", "Static" };
@@ -81,6 +111,7 @@ static void show(struct arp_entry *e, DWORD instance)
     for (i = 0; i < (int)e->len && i < 8; i++) sprintf(mac + strlen(mac), i ? "-%02x" : "%02x", e->addr[i]);
     printf("  %-20s  %-20s  %-10s\n", dotted(e->ip), mac, types[e->type < 5 ? (int)e->type : 0]);
 }
+/** @brief A line deleted: written back as invalid. */
 static void drop(struct arp_entry *e, DWORD instance)
 {
     WORD st;
@@ -96,7 +127,7 @@ int main(int argc, char **argv)
     char *arg[3], *a;
     int c, i, n = 0, action = 0, only = 0;
     unsigned b[6];
-    DWORD ip = ANY, index = ANY;
+    DWORD ip, index = ANY;
     WORD st;
     interruptible();
     self = argv[0];
@@ -109,18 +140,20 @@ int main(int argc, char **argv)
             default: usage();
         } else { if (n == 3) usage(); arg[n++] = a; }
     }
-    if (!action || action == 'a' && only && !n || action == 's' && n < 2 || action == 'd' && !n) usage();
     if (!tables_open()) { fprintf(stderr, "TCP/IP is not running.\n"); return 1; }
+    if (!action) return 0;              /* (nothing to do is no error) */
+    if (action == 'a' && only && !n || action == 's' && n < 2 || action == 'd' && !n) usage();
     if (action == 'a') {
-        if (n && !(only && n == 1) && (ip = address(arg[0])) == NOADDRESS) bad("%s: bad argument: %s.\n", arg[0]);
-        if (only) index = own(arg[n - 1]);
-        each(ip, index, show);
+        int one = n > 1 || n && !only;  /* a computer's; behind it, or alone with -N, a card's */
+        if (one && !number_address(arg[0], &ip)) bad("%s: bad argument: %s.\n", arg[0]);
+        if (n > one) index = own(arg[one]);
+        each(one ? &ip : 0, index, show);
         return 0;
     }
-    if ((ip = address(arg[0])) == NOADDRESS) bad("%s: bad IP address: %s.\n", arg[0]);
+    if (!number_address(arg[0], &ip)) bad("%s: bad IP address: %s.\n", arg[0]);
     if (action == 'd') {
         if (n > 1) index = own(arg[1]);
-        if (!each(ip, index, drop)) { fprintf(stderr, "The specified entry was not found.\n"); return 1; }
+        if (!each(&ip, index, drop)) fprintf(stderr, "The specified entry was not found.\n");
         return 0;
     }
     if (sscanf(arg[1], "%2x-%2x-%2x-%2x-%2x-%2x", b, b + 1, b + 2, b + 3, b + 4, b + 5) != 6) bad("%s: bad argument: %s.\n", arg[1]);

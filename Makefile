@@ -1344,6 +1344,12 @@ $(DOS)/WS2.EXE: $(B)/shell/start.o $(B)/tests/ws2.o tests/apps/app.lnk
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/ws2.map file { $(B)/shell/start.o $(B)/tests/ws2.o }
+# ERRS.EXE: a DOS program's stdout, exit code and stderr told apart (tests/apps/errs.c)
+$(DOS)/ERRS.EXE: tests/apps/errs.c
+	@mkdir -p $(@D) $(B)/tests
+	$(WCC) -q -zq -bt=dos -ms -s -os -wx -i=$(WATCOM)/h -fo=$(B)/tests/errs.o $<
+	$(WLINK) option quiet format dos name $@ option map=$(B)/tests/errs.map option stack=4096 \
+	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file { $(B)/tests/errs.o }
 # IWLIB.DLL: logs what SCRNSAVE.SCR asks of IdleWild's library
 # (tests/apps/iwlib.c, iwstub.asm; tests/ssscenarios.sh)
 $(B)/tests/dll/iwstub.o: tests/apps/iwstub.asm

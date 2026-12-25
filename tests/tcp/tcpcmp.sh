@@ -11,7 +11,7 @@ set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$1"; out=$(cd "$1" && pwd); shift
 ref=${TCPCMP_REF:-$out/ref}; mkdir -p "$ref"
-[ $# != 0 ] || set -- ws2/loop ws2/udp ws2/calls ws2/tables ws2/tools ws2/ipconfig ws2/wait wire/talk wire/serve wire/full wire/slow wire/ip wire/names wire/nbself wire/nbname wire/nbsess wire/nbdg wire/nbwins wire/lmhosts wire/ping wire/tracert wire/nettools wire/priod wire/priob smb/conn smb/files
+[ $# != 0 ] || set -- ws2/loop ws2/udp ws2/calls ws2/tables ws2/tools ws2/ipconfig ws2/wait wire/talk wire/serve wire/full wire/slow wire/ip wire/names wire/nbself wire/nbname wire/nbsess wire/nbdg wire/nbwins wire/lmhosts wire/ping wire/tracert wire/nettools wire/arp wire/priod wire/priob smb/conn smb/files
 files=; vxds=
 for d in ${TCPCMP_DRIVERS:-NDIS NE2000 VTDI VIP VTCP VDHCP VNBT WSOCK WSTCP WINSOCK IPCONFIG PING TRACERT NETSTAT ROUTE ARP NBTSTAT}; do
     case $d in

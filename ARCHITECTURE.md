@@ -2592,10 +2592,10 @@ Lines, columns and messages that scripts look for are Microsoft TCP/IP-32 3.11b'
 - TRACERT: the number behind `-h` and `-w` is not taken for a computer too; the message about an unknown name names that one and not the first argument; "port unreachable" is not called "protocol unreachable"; too many routers after `-j` are refused.
 - NETSTAT: `-r` prints the table itself and does not start ROUTE; 0.0.0.0 is not looked up; `-p` with nothing behind it is an error.
 - ROUTE: failures give exit code 1 (Microsoft's: 0); CHANGE looks whether the gateway can be reached before it deletes the old route; DELETE and CHANGE heed MASK; a bad netmask is refused (Microsoft's takes 255.255.255.255).
-- ARP: an own address that no card has is refused with `-d` too (Microsoft's deletes the line on all cards); failures give exit code 1.
+- ARP: an own address that no card has is refused with `-s` and `-d` too (Microsoft's adds nothing and says nothing, or deletes the line on all cards); `-a -N address` always shows that card's table (Microsoft's depends on what was left on its stack); a number of more than 32 bits is refused and not cut; a line of an unknown type ends its line; what the driver refuses is said, with exit code 1 (Microsoft's: silent, 0); without TCP/IP the message is that of the other programs. As Microsoft's: no `-a`, `-s` or `-d` does nothing and gives 0, `-d` for a line that is not there says so and gives 0.
 - NBTSTAT: numbers are not cut to 16 bits; repeated display waits by the clock, not for a key; a session list without sessions has no line `ntstatus = 0`; long names are cut to 15 characters.
 
-**Tested** by `tests/tcp/tcpcmp.sh` with TCPCMP_DRIVERS="PING TRACERT NETSTAT ROUTE ARP NBTSTAT": wire/ping, wire/tracert (`way` in the peer's script puts routers in between), wire/nettools, ws2/tools and the scripts of VNBT that call NBTSTAT; `wirediff.py` leaves out the times and the programs' help.
+**Tested** by `tests/tcp/tcpcmp.sh` with TCPCMP_DRIVERS="PING TRACERT NETSTAT ROUTE ARP NBTSTAT": wire/ping, wire/tracert (`way` in the peer's script puts routers in between), wire/nettools, wire/arp (ERRS.EXE, `tests/apps/errs.c`, tells stdout, exit code and stderr apart), ws2/tools and the scripts of VNBT that call NBTSTAT; `wirediff.py` leaves out the times and the programs' help.
 
 **Open:** a source route (`-j`, `-k`) goes to the right first router over w16's VIP.386, but the header still names the end of the way as its destination and not that router.
 

@@ -11,12 +11,14 @@ set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$1"; out=$(cd "$1" && pwd); shift
 ref=${WIRE_REF:-$out/ref}; mkdir -p "$ref"
-make -s -C "$root" build/dos/WS2.EXE build/win386/VTCP.386 > /dev/null || exit 1
+make -s -C "$root" build/dos/WS2.EXE build/dos/ERRS.EXE build/win386/VTCP.386 > /dev/null || exit 1
 files=${WIRE_FILES-$root/build/win386/VTCP.386=WINDOWS/SYSTEM/VTCP.386}
 run() {         # KIND NAME FILE...
     local kind=$1 n=$2 p f more=; shift 2
     # NAME.files/: into the guest's Windows directory; NAME.ini: SYSTEM.INI
     for f in "$root/tests/scripts/wire/$n.files"/*; do [ ! -f "$f" ] || more="$more $f=WINDOWS/$(basename "$f")"; done
+    # (a DOS program's outputs told apart)
+    ! grep -q '^dos ERRS ' "$root/tests/scripts/wire/$n.txt" || more="$more $root/build/dos/ERRS.EXE=WINDOWS/ERRS.EXE"
     p=$((20000 + 2 * ($(printf %s "$out$kind$n" | cksum | cut -d' ' -f1) % 15000)))
     rm -rf "$out/$n.$kind"; mkdir -p "$out/$n.$kind"
     python3 "$root/tests/tcp/peer.py" $p $((p + 1)) "$out/$n.$kind/peer.log" "$root/tests/scripts/wire/$n.peer" > "$out/$n.$kind/peer.txt" 2>&1 &

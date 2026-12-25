@@ -1,0 +1,52 @@
+# ARP: what it takes, where its lines go (ERRS: stdout, the exit code, stderr)
+socket 9 udp
+sendto 9 1 10.9.0.1 9000
+sleep 3000
+dos ERRS ARP
+dos ERRS ARP -g
+dos ERRS ARP -?
+dos ERRS ARP what
+dos ERRS ARP -
+dos ERRS ARP -N 1.2.3.4
+dos ERRS ARP -a 1.2.3.4 1.2.3.4 1.2.3.4 1.2.3.4
+dos ERRS ARP -a
+dos ERRS ARP -a -N
+dos ERRS ARP -s
+dos ERRS ARP -s 10.9.0.88
+dos ERRS ARP -d
+dos ERRS ARP -s 10.9.0.88 00-11-22-AA-BB-CC
+dos ERRS ARP /S 10.9.0.89 0-1-2-3-4-5xyz 10.9.0.2
+dos ERRS ARP 10.9.0.90 00-11-22-33-44-55-66 own.w16.test -s
+dos ERRS ARP -s 0xa.9.0133 00-11-22-33-44-77
+dos ERRS ARP -s 10.9.0.092 00-11-22-33-44-88
+dos ERRS ARP -a
+dos ERRS ARP /A 10.9.0.88
+dos ERRS ARP -ds 10.9.0.88 00-11-22-33-44-66
+dos ERRS ARP -a 10.9.0.88 10.9.0.2
+dos ERRS ARP -aN 10.9.0.88 10.9.0.2
+dos ERRS ARP -a 10.9.0.88 10.9.0.2 what
+dos ERRS ARP -a 10.9.88
+dos ERRS ARP -a 10.9.0.99
+dos ERRS ARP -a 255.255.255.255
+dos ERRS ARP -a localhost
+dos ERRS ARP -a 10.9.0.256
+dos ERRS ARP -a 10.9.0.1.2
+dos ERRS ARP -a 10.9.0.88x
+dos ERRS ARP -a 10.9.0.88 255.255.255.255
+dos ERRS ARP -a 10.9.0.88 10.9.0.55
+dos ERRS ARP -a -N 300.1.1.1
+dos ERRS ARP -s localhost 00-11-22-33-44-55
+dos ERRS ARP -s 10.9.0.93 00:11:22:33:44:55
+dos ERRS ARP -s 10.9.0.93 00-11-22-33-44
+dos ERRS ARP -s 10.9.0.93 00-11-22-33-44-55 300.1.1.1
+dos ERRS ARP -s 192.0.2.10 00-11-22-33-44-55
+dos ERRS ARP -a 192.0.2.10
+dos ERRS ARP -d 192.0.2.10
+dos ERRS ARP -d *
+dos ERRS ARP -d 10.9.0.88 300.1.1.1
+dos ERRS ARP -d 10.9.0.88
+dos ERRS ARP -d 10.9.0.88
+dos ERRS ARP -d 10.9.0.89 10.9.0.2
+dos ERRS ARP -d 10.9.0.90 own.w16.test what
+dos ERRS ARP -a
+sleep 500
