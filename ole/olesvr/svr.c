@@ -309,10 +309,13 @@ static BOOL is_name(const char FARP *a, const char *b)
 BOOL one_command(const char FARP *t)
 {
     WORD n = str_len(t), i;
+    BOOL quoted = FALSE;                /* (a "]" in a name ends nothing) */
     if (n < 3 || t[0] != '[' || t[n - 1] != ']')
         return FALSE;
     for (i = 1; i < n - 1; i++)
-        if (t[i] == ']')
+        if (t[i] == '"')
+            quoted = !quoted;
+        else if (t[i] == ']' && !quoted)
             return FALSE;
     return TRUE;
 }

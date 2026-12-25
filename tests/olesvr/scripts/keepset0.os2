@@ -1,0 +1,20 @@
+; who frees SetData's block when SetData returns 0 (OS1 keeps it)?
+reg OS1Probe=OS1 Probe
+reg OS1Probe\protocol\StdFileEditing\server=C:\OS1.EXE
+run C:\OS1.EXE -Embedding /R:KeepSetData=1 /R:SetData=0
+wait 2000
+init OS1Probe OLEsystem
+exec [StdNewDocument("OS1Probe","KEEP")]
+term
+init OS1Probe KEEP
+poke item1 Native some data for it
+wait 500
+req item1 Native
+exec [StdCloseDocument]
+wait 1000
+term
+init OS1Probe OLEsystem
+exec [StdExit]
+wait 2000
+term
+waitgone OS1

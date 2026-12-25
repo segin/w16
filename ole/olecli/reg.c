@@ -32,10 +32,23 @@ BOOL reg_server(LPCSTR cls, LPCSTR protocol, LPSTR out, WORD cb)
         return TRUE;
     if (!lstrcmp(protocol, "StdFileEditing")) {
         /* [embedding] class=description,description,server,format */
-        char line[300];
-        WORD i = 0, commas = 0, j = 0;
-        if (!GetProfileString("embedding", cls, "", line, sizeof line))
-            return FALSE;
+        HGLOBAL h = NULL;
+        LPSTR line;
+        WORD i = 0, commas = 0, j = 0, n, size = 256;
+        /* (a line of any length: a larger block until it fits) */
+        do {
+            if (h) {
+                GlobalUnlock(h);
+                GlobalFree(h);
+            }
+            size *= 2;
+            h = GlobalAlloc(GMEM_MOVEABLE, size);
+            if (!h || !(line = (LPSTR)GlobalLock(h))) {
+                gfree(h);
+                return FALSE;
+            }
+            n = GetProfileString("embedding", cls, "", line, size);
+        } while (n >= size - 2 && size < 0x8000);
         while (line[i] && commas < 2)
             if (line[i++] == ',')
                 commas++;
@@ -46,6 +59,8 @@ BOOL reg_server(LPCSTR cls, LPCSTR protocol, LPSTR out, WORD cb)
         while (j && (out[j - 1] == ' ' || out[j - 1] == '\t'))
             j--;
         out[j] = 0;
+        GlobalUnlock(h);
+        GlobalFree(h);
         return j != 0;
     }
     return FALSE;

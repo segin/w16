@@ -481,6 +481,8 @@ static HGLOBAL pb_metafile(LPOBJ o)
     mf = CloseMetaFile(mdc);
     dib_himetric(b, &cx, &cy);
     GlobalUnlock(h);
+    if (!mf)
+        return NULL;
     r = GlobalAlloc(GMEM_MOVEABLE | GMEM_DDESHARE, sizeof(METAFILEPICT));
     if (!r) {
         DeleteMetaFile(mf);
@@ -501,7 +503,7 @@ OLESTATUS pres_getdata(LPOBJ o, OLECLIPFORMAT f, HANDLE FAR *h)
         if (f != CF_METAFILEPICT)
             return OLE_ERROR_FORMAT;
         if (!o->hnative)
-            return OLE_ERROR_BLANK;
+            return o->type == OT_LINK ? OLE_ERROR_MEMORY : OLE_ERROR_BLANK;    /* (observed) */
         *h = pb_metafile(o);
         return *h ? OLE_WARN_DELETE_DATA : OLE_ERROR_MEMORY;
     }
@@ -528,7 +530,8 @@ OLECLIPFORMAT pres_enum(LPOBJ o, OLECLIPFORMAT f)
         list[n++] = cf_ownerlink;
     } else if (o->type == OT_LINK) {
         list[n++] = cf_objectlink;
-        list[n++] = cf_native;
+        if (o->hnative)                 /* (one without it: not named, observed) */
+            list[n++] = cf_native;
     }
     if (pf)
         list[n++] = pf;
@@ -540,13 +543,14 @@ OLECLIPFORMAT pres_enum(LPOBJ o, OLECLIPFORMAT f)
     return 0;
 }
 
-/* a static object keeps only a picture */
-void pres_make_static(LPOBJ o)
+/* a static object keeps only a picture. FALSE: no memory (a Paintbrush picture's metafile could not be made) */
+BOOL pres_make_static(LPOBJ o)
 {
     if (o->pb && o->hnative) {
         HGLOBAL mf = pb_metafile(o);
-        if (mf)
-            pres_set(o, CF_METAFILEPICT, mf);
+        if (!mf)
+            return FALSE;
+        pres_set(o, CF_METAFILEPICT, mf);
     }
     gfree(o->hnative);
     o->hnative = NULL;
@@ -554,6 +558,7 @@ void pres_make_static(LPOBJ o)
     gfree(o->hclass);
     o->hclass = gstr_new(o->pres == PRES_MF ? "METAFILEPICT" : o->pres == PRES_BM ? "BITMAP"
                          : "DIB");
+    return o->hclass != 0;
 }
 
 /* "class\0topic\0item\0\0" (OwnerLink, ObjectLink) */

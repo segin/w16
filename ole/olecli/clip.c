@@ -66,16 +66,23 @@ static BOOL has_picture(void)
 
 static OLESTATUS query(LPCSTR protocol, OLEOPT_RENDER r, OLECLIPFORMAT f, BOOL link)
 {
-    (void)r;
-    (void)f;
     if (!protocol)
         return OLE_ERROR_PROTOCOL;
-    if (!lstrcmp(protocol, "Static"))
-        return !link && has_picture() ? OLE_OK : OLE_ERROR_FORMAT;
+    /* (observed, tests/ole/obs/audit.txt: a format asked for must be there;
+       a picture without one is none; a link is never "Static") */
+    if (!lstrcmp(protocol, "Static")) {
+        if (link)
+            return OLE_ERROR_PROTOCOL;
+        if (r == olerender_format)
+            return IsClipboardFormatAvailable(f) ? OLE_OK : OLE_ERROR_FORMAT;
+        return r != olerender_none && has_picture() ? OLE_OK : OLE_ERROR_FORMAT;
+    }
     if (lstrcmp(protocol, "StdFileEditing"))
         return OLE_ERROR_PROTOCOL;
     if (link)
         return IsClipboardFormatAvailable(cf_objectlink) ? OLE_OK : OLE_ERROR_FORMAT;
+    if (r == olerender_format && !IsClipboardFormatAvailable(f))
+        return OLE_ERROR_FORMAT;
     return IsClipboardFormatAvailable(cf_native) && IsClipboardFormatAvailable(cf_ownerlink)
                ? OLE_OK : OLE_ERROR_FORMAT;
 }
@@ -92,52 +99,59 @@ OLESTATUS OLEAPI OleQueryLinkFromClip(LPCSTR protocol, OLEOPT_RENDER r, OLECLIPF
     return query(protocol, r, f, TRUE);
 }
 
-/* the three strings of an OwnerLink or ObjectLink block */
-static BOOL parse_link(HANDLE h, LPSTR cls, WORD ccls, LPSTR file, WORD cfile, LPSTR item,
-                       WORD citem)
+/* the three strings of an OwnerLink or ObjectLink block, in a copy of it
+   that ends in NULs (locked; link_free): a name of any length. NULL: no
+   block, no memory or no class */
+static HGLOBAL parse_link(HANDLE h, LPSTR FAR *cls, LPSTR FAR *file, LPSTR FAR *item)
 {
-    LPSTR p;
+    LPSTR p, src;
+    HGLOBAL c;
     DWORD n;
     WORD i = 0, k;
-    LPSTR outs[3];
-    WORD cbs[3];
     if (!h)
-        return FALSE;
-    n = GlobalSize(h);
-    p = (LPSTR)GlobalLock(h);
-    if (!p)
-        return FALSE;
+        return NULL;
     /* the strings are read from the block's first 64K (one segment) */
-    if (n > 0xFFFF)
-        n = 0xFFFF;
-    outs[0] = cls;
-    outs[1] = file;
-    outs[2] = item;
-    cbs[0] = ccls;
-    cbs[1] = cfile;
-    cbs[2] = citem;
+    n = GlobalSize(h);
+    if (n > 0xFFF0)
+        n = 0xFFF0;
+    c = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, n + 3);
+    if (!c)
+        return NULL;
+    p = (LPSTR)GlobalLock(c);
+    src = (LPSTR)GlobalLock(h);
+    if (src) {
+        hmemcpy(p, src, n);
+        GlobalUnlock(h);
+    }
     for (k = 0; k < 3; k++) {
-        WORD j = 0, cb = cbs[k];
-        while (i < n && p[i]) {
-            if (j + 1 < cb)
-                outs[k][j++] = p[i];
+        *(k == 0 ? cls : k == 1 ? file : item) = p + i;
+        while (p[i])
             i++;
-        }
-        outs[k][j] = 0;
-        if (i < n)
+        if (i < (WORD)n + 2)
             i++;
     }
-    GlobalUnlock(h);
-    return cls[0] != 0;
+    if (!**cls) {
+        GlobalUnlock(c);
+        GlobalFree(c);
+        return NULL;
+    }
+    return c;
+}
+
+static void link_free(HGLOBAL c)
+{
+    GlobalUnlock(c);
+    GlobalFree(c);
 }
 
 /* the clipboard's picture for an object rendered "draw" (metafile first) */
-static void take_picture(LPOBJ o, OLEOPT_RENDER r, OLECLIPFORMAT f)
+/* FALSE: there is one, and no memory for it */
+static BOOL take_picture(LPOBJ o, OLEOPT_RENDER r, OLECLIPFORMAT f)
 {
     WORD cf = 0;
     HANDLE h;
     if (r == olerender_none)
-        return;
+        return TRUE;
     if (r == olerender_format)
         cf = f;
     else if (IsClipboardFormatAvailable(CF_METAFILEPICT))
@@ -147,11 +161,13 @@ static void take_picture(LPOBJ o, OLEOPT_RENDER r, OLECLIPFORMAT f)
     else if (IsClipboardFormatAvailable(CF_BITMAP))
         cf = CF_BITMAP;
     if (!cf || cf == cf_native)
-        return;
+        return TRUE;
     h = GetClipboardData(cf);
-    if (!h)
-        return;
+    if (!h)                             /* (a format asked for: OLE_ERROR_MEMORY, observed) */
+        return r != olerender_format;
     h = pres_copy(cf, h);
+    if (!h)
+        return FALSE;
     if (h && cf == CF_DIB && GlobalSize(h) >= sizeof(BITMAPINFOHEADER)) {
         /* a DIB without a resolution gets the screen's (3.1's OLECLI:
            3780 pixels a metre on VGA in Write's pasted pictures and
@@ -175,6 +191,44 @@ static void take_picture(LPOBJ o, OLEOPT_RENDER r, OLECLIPFORMAT f)
         }
     }
     pres_set(o, cf, h);
+    return TRUE;
+}
+
+/* a copied link: its OwnerLink lies on the clipboard before its Native, an
+   embedded object's behind it (clip_copy). Observed: 3.1's OleCreateFromClip
+   makes a link of the first (tests/ole/obs/audit3.txt) */
+static BOOL copied_link(void)
+{
+    UINT f = 0;
+    while ((f = EnumClipboardFormats(f)) != 0) {
+        if (f == cf_ownerlink)
+            return TRUE;
+        if (f == cf_native)
+            return FALSE;
+    }
+    return FALSE;
+}
+
+/* the link of a copied link: a Paintbrush one's picture is its Native */
+static OLESTATUS paste_link(LPDOC d, LPOLECLIENT c, LPCSTR cls, LPCSTR file, LPCSTR item,
+                            LPCSTR name, LPOLEOBJECT FAR *out, OLEOPT_RENDER r,
+                            OLECLIPFORMAT f)
+{
+    LPOBJ o = link_new(d, c, cls, file, item, name, r, f);
+    BOOL ok = TRUE;
+    if (!o)
+        return OLE_ERROR_MEMORY;
+    o->pb = is_pbrush(cls) && r != olerender_format;
+    if (o->pb && r == olerender_draw)
+        ok = (o->hnative = copy_global(GetClipboardData(cf_native))) != 0;
+    else if (!o->pb)
+        ok = take_picture(o, r, f);
+    if (!ok) {
+        obj_free(o);
+        return OLE_ERROR_MEMORY;
+    }
+    *out = (LPOLEOBJECT)o;
+    return link_connect_running(o);
 }
 
 /* OLECLI.12 */
@@ -184,7 +238,8 @@ OLESTATUS OLEAPI OleCreateFromClip(LPCSTR protocol, LPOLECLIENT c, LHCLIENTDOC l
 {
     LPDOC d = doc_check(lh);
     LPOBJ o;
-    char cls[128], file[260], item[260];
+    HGLOBAL names;
+    LPSTR cls, file, item;
     if (!out)
         return OLE_ERROR_ADDRESS;
     *out = NULL;
@@ -193,13 +248,19 @@ OLESTATUS OLEAPI OleCreateFromClip(LPCSTR protocol, LPOLECLIENT c, LHCLIENTDOC l
     if (!protocol)
         return OLE_ERROR_PROTOCOL;
     if (!lstrcmp(protocol, "Static")) {
-        if (!has_picture())
-            return OLE_ERROR_CLIPBOARD;
+        /* (observed, tests/ole/obs/audit2.txt) */
+        if (r == olerender_none)
+            return OLE_ERROR_OPTION;
+        if (r == olerender_format ? !IsClipboardFormatAvailable(f) : !has_picture())
+            return OLE_ERROR_FORMAT;
         o = obj_new(c, d, name);
         if (!o)
             return OLE_ERROR_MEMORY;
         o->type = OT_STATIC;
-        take_picture(o, olerender_draw, 0);
+        if (!take_picture(o, r, f)) {
+            obj_free(o);
+            return OLE_ERROR_MEMORY;
+        }
         o->hclass = gstr_new(o->pres == PRES_MF ? "METAFILEPICT" : o->pres == PRES_BM
                              ? "BITMAP" : "DIB");
         *out = (LPOLEOBJECT)o;
@@ -208,20 +269,29 @@ OLESTATUS OLEAPI OleCreateFromClip(LPCSTR protocol, LPOLECLIENT c, LHCLIENTDOC l
     if (lstrcmp(protocol, "StdFileEditing"))
         return OLE_ERROR_PROTOCOL;
     if (!IsClipboardFormatAvailable(cf_native) ||
-        !parse_link(GetClipboardData(cf_ownerlink), cls, sizeof cls, file, sizeof file, item,
-                        sizeof item))
+        !(names = parse_link(GetClipboardData(cf_ownerlink), &cls, &file, &item)))
         return OLE_ERROR_CLIPBOARD;
+    if (copied_link()) {
+        OLESTATUS s = paste_link(d, c, cls, file, item, name, out, r, f);
+        link_free(names);
+        return s;
+    }
     o = obj_new(c, d, name);
-    if (!o)
+    if (!o) {
+        link_free(names);
         return OLE_ERROR_MEMORY;
+    }
     o->type = OT_EMBEDDED;
     o->hclass = gstr_new(cls);
     o->render = r;
     o->renderfmt = f;
-    o->pb = is_pbrush(cls) && r == olerender_draw;
+    o->pb = is_pbrush(cls) && r != olerender_format;    /* (none: as draw, observed) */
+    link_free(names);
     o->hnative = copy_global(GetClipboardData(cf_native));
-    if (!o->pb)
-        take_picture(o, r, f);
+    if (!o->hclass || !o->hnative || (!o->pb && !take_picture(o, r, f))) {
+        obj_free(o);
+        return OLE_ERROR_MEMORY;
+    }
     obj_set_number(o);
     o->htopic = obj_embedded_topic(o);
     *out = (LPOLEOBJECT)o;
@@ -234,7 +304,9 @@ OLESTATUS OLEAPI OleCreateLinkFromClip(LPCSTR protocol, LPOLECLIENT c, LHCLIENTD
                                        OLEOPT_RENDER r, OLECLIPFORMAT f)
 {
     LPDOC d = doc_check(lh);
-    char cls[128], file[260], item[260];
+    HGLOBAL names;
+    LPSTR cls, file, item;
+    OLESTATUS s;
     if (!out)
         return OLE_ERROR_ADDRESS;
     *out = NULL;
@@ -242,17 +314,23 @@ OLESTATUS OLEAPI OleCreateLinkFromClip(LPCSTR protocol, LPOLECLIENT c, LHCLIENTD
         return OLE_ERROR_HANDLE;
     if (!protocol || lstrcmp(protocol, "StdFileEditing"))
         return OLE_ERROR_PROTOCOL;
-    if (!parse_link(GetClipboardData(cf_objectlink), cls, sizeof cls, file, sizeof file, item,
-                    sizeof item))
+    names = parse_link(GetClipboardData(cf_objectlink), &cls, &file, &item);
+    if (!names)
         return OLE_ERROR_CLIPBOARD;
     if (r == olerender_draw && has_picture()) {
         /* the clipboard's picture is the presentation (le.c link_new) */
         LPOBJ o = link_new(d, c, cls, file, item, name, r, f);
+        link_free(names);
         if (!o)
             return OLE_ERROR_MEMORY;
-        take_picture(o, r, f);
+        if (!take_picture(o, r, f)) {
+            obj_free(o);
+            return OLE_ERROR_MEMORY;
+        }
         *out = (LPOLEOBJECT)o;
         return link_connect_running(o);
     }
-    return link_from_clip(d, c, cls, file, item, name, out, r, f);
+    s = link_from_clip(d, c, cls, file, item, name, out, r, f);
+    link_free(names);
+    return s;
 }

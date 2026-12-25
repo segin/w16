@@ -1,0 +1,14 @@
+; a "]" inside a command's quoted name
+reg OS1Probe=OS1 Probe
+reg OS1Probe\protocol\StdFileEditing\server=C:\OS1.EXE
+run C:\OS1.EXE -Embedding /S
+wait 2000
+init OS1Probe OLEsystem
+exec [StdNewDocument("OS1Probe","A]B")]
+wait 500
+exec [StdNewDocument("OS1Probe","PLAIN")]
+exec [StdCloseDocument("A]B")]
+exec [StdExit]
+wait 2000
+term
+waitgone OS1

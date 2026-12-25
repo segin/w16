@@ -160,7 +160,7 @@ OLESTATUS OLEAPI SetNetName(LPOLEOBJECT p)
 {
     LPOBJ o = obj_check(p);
     char drive[3], net[128];
-    UINT n = sizeof net;
+    UINT n = sizeof net, r;
     LPSTR f;
     if (!o || o->type != OT_LINK)
         return OLE_ERROR_OBJECT;
@@ -169,11 +169,25 @@ OLESTATUS OLEAPI SetNetName(LPOLEOBJECT p)
     drive[1] = f[0] ? f[1] : 0;         /* an empty name has no second */
     drive[2] = 0;
     gstr_unlock(o->htopic);
+    /* (the name of an earlier file's drive goes) */
+    gfree(o->hnet);
+    o->hnet = NULL;
     if (drive[1] != ':')
         return OLE_OK;
-    if (WNetGetConnection(drive, net, &n) == WN_SUCCESS) {
-        gfree(o->hnet);
+    r = WNetGetConnection(drive, net, &n);
+    if (r == WN_SUCCESS)
         o->hnet = gstr_new(net);
+    else if (r == WN_MORE_DATA && n > sizeof net) {
+        /* a longer name: n is what it takes */
+        HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE | GMEM_DDESHARE, n);
+        LPSTR p = h ? (LPSTR)GlobalLock(h) : NULL;
+        r = p ? WNetGetConnection(drive, p, &n) : WN_OUT_OF_MEMORY;
+        if (p)
+            GlobalUnlock(h);
+        if (r == WN_SUCCESS)
+            o->hnet = h;
+        else
+            gfree(h);
     }
     return OLE_OK;
 }

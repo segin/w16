@@ -429,6 +429,10 @@ static HGLOBAL make_picture(void)
     return h;
 }
 
+/** @brief The data of the last SetData with /R:KeepSetData=1, and whether it
+ *  is still there: who frees it when SetData fails? */
+static HGLOBAL kept;
+
 OLESTATUS CALLBACK __export ObjGetData(LPOLEOBJECT o, OLECLIPFORMAT cf, HANDLE FAR *ph)
 {
     OBJ *ob = (OBJ *)o;
@@ -438,6 +442,8 @@ OLESTATUS CALLBACK __export ObjGetData(LPOLEOBJECT o, OLECLIPFORMAT cf, HANDLE F
     if (cf >= 0xC000)
         GetClipboardFormatName(cf, fmt, sizeof fmt);
     P("CB Obj.GetData obj=%d fmt=%u %s", objno(o), cf, (LPCSTR)fmt);
+    if (kept)
+        P("  SetData's block: %s", (LPCSTR)(GlobalSize(kept) ? "still there" : "freed"));
     if (cf == cf_native) {
         if (ob->native) {
             DWORD n = GlobalSize(ob->native);
@@ -474,6 +480,10 @@ OLESTATUS CALLBACK __export ObjSetData(LPOLEOBJECT o, OLECLIPFORMAT cf, HANDLE h
     P("CB Obj.SetData obj=%d fmt=%u %s h=%s", objno(o), cf, (LPCSTR)fmt, h ? "nz" : "0");
     if (h)
         OsDumpData(cf, (HGLOBAL)h, 0);
+    if (h && forced("KeepSetData", 0)) {
+        kept = (HGLOBAL)h;
+        RET("SetData", OLE_OK);
+    }
     if (cf == cf_native && h) {
         if (ob->native)
             GlobalFree(ob->native);
@@ -494,7 +504,7 @@ OLESTATUS CALLBACK __export ObjSetData(LPOLEOBJECT o, OLECLIPFORMAT cf, HANDLE h
             GlobalFree((HGLOBAL)h);
             ob->native = c;
         }
-    } else if (h && !forced("KeepSetData", 0))
+    } else if (h)
         GlobalFree((HGLOBAL)h);
     RET("SetData", OLE_OK);
 }

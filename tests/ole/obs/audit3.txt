@@ -1,0 +1,74 @@
+; OleCreateFromClip on a copied link (its OwnerLink before Native) and on a
+; copied embedded object (Native before OwnerLink), with each render option
+spy
+doc 0 OCDOC
+linkfile 0 PBrush C:\WINDOWS\ARCADE.BMP - lnk0 draw 0
+wait 2500
+copy 0
+fromclip 1 StdFileEditing a1 draw 0
+fromclip 2 StdFileEditing a2 none 0
+fromclip 3 StdFileEditing a3 format CF_METAFILEPICT
+fromclip 4 StdFileEditing a4 format CF_TEXT
+fromclip 5 StdFileEditing a5 format CF_DIB
+querytype 1
+enumfmts 1
+bounds 1
+getdata 1 Native
+getdata 1 ObjectLink
+getdata 1 OwnerLink
+getdata 1 CF_METAFILEPICT
+getlinkopt 1
+querytype 2
+enumfmts 2
+bounds 2
+getdata 2 Native
+getdata 2 ObjectLink
+getdata 2 OwnerLink
+getdata 2 CF_METAFILEPICT
+getlinkopt 2
+querytype 3
+enumfmts 3
+bounds 3
+getdata 3 Native
+getdata 3 ObjectLink
+getdata 3 OwnerLink
+getdata 3 CF_METAFILEPICT
+getlinkopt 3
+save 1 C:\A1.BIN
+save 2 C:\A2.BIN
+save 3 C:\A3.BIN
+fromfile 6 PBrush C:\WINDOWS\ARCADE.BMP - emb draw 0
+wait 2500
+copy 6
+qclip StdFileEditing format CF_TEXT
+fromclip 7 StdFileEditing b1 draw 0
+fromclip 8 StdFileEditing b2 none 0
+fromclip 9 StdFileEditing b3 format CF_METAFILEPICT
+fromclip 10 StdFileEditing b4 format CF_TEXT
+querytype 7
+enumfmts 7
+bounds 7
+getdata 7 Native
+getdata 7 ObjectLink
+getdata 7 OwnerLink
+getdata 7 CF_METAFILEPICT
+getlinkopt 7
+querytype 8
+enumfmts 8
+bounds 8
+getdata 8 Native
+getdata 8 ObjectLink
+getdata 8 OwnerLink
+getdata 8 CF_METAFILEPICT
+getlinkopt 8
+querytype 9
+enumfmts 9
+bounds 9
+getdata 9 Native
+getdata 9 ObjectLink
+getdata 9 OwnerLink
+getdata 9 CF_METAFILEPICT
+getlinkopt 9
+save 7 C:\B1.BIN
+save 8 C:\B2.BIN
+save 9 C:\B3.BIN

@@ -1,0 +1,41 @@
+; what an audit of OLECLI left open: the clipboard asked with a render option,
+; and a link's update option changed while its document is open
+spy
+doc 0 OCDOC
+linkfile 0 PBrush C:\WINDOWS\ARCADE.BMP - lnk0 draw 0
+wait 2000
+clipclear
+copy 0
+qclip StdFileEditing draw 0
+qclip StdFileEditing none 0
+qclip StdFileEditing format CF_METAFILEPICT
+qclip StdFileEditing format CF_TEXT
+qclip StdFileEditing format CF_DIB
+qclip Static draw 0
+qclip Static none 0
+qclip Static format CF_METAFILEPICT
+qclip Static format CF_TEXT
+qclip Bogus draw 0
+qlink StdFileEditing draw 0
+qlink StdFileEditing none 0
+qlink StdFileEditing format CF_TEXT
+qlink Static draw 0
+setlinkopt 0 2
+activate 0 0 1 1
+wait 2000
+setlinkopt 0 0
+wait 500
+setlinkopt 0 0
+wait 500
+setlinkopt 0 1
+wait 500
+setlinkopt 0 2
+wait 500
+setlinkopt 0 1
+wait 500
+setlinkopt 0 0
+wait 500
+close 0
+wait 2500
+delete 0
+revokedoc 0

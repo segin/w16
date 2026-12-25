@@ -197,6 +197,8 @@ void pres_save_body(void FAR *out, LPOBJ ob, BOOL with_class)
 
 static OLESTATUS save(OUT FAR *o, LPOBJ ob)
 {
+    /* a blank object's record is begun before it is refused (observed,
+       tests/ole/obs/errors.txt) */
     put_dw(o, OLE_VERSION);
     put_dw(o, ob->type);
     if (ob->type == OT_STATIC) {
@@ -230,6 +232,8 @@ OLESTATUS strm_save(LPOBJ ob, LPOLESTREAM s)
     o.s = s;
     o.n = 0;
     o.err = FALSE;
+    if (!s)                             /* (0 only counts: strm_size) */
+        return OLE_ERROR_STREAM;
     if (ob->busy)
         return OLE_BUSY;
     return save(&o, ob);
@@ -359,8 +363,12 @@ static void load_body(IN FAR *i, LPOBJ ob, LPCSTR cls)
         m->xExt = hdr[1];
         m->yExt = hdr[2];
         m->hMF = SetMetaFileBits(bits);
-        if (!m->hMF)                    /* not a metafile: still ours */
+        if (!m->hMF) {                  /* not a metafile: still ours; no picture */
+            GlobalUnlock(mfp);
+            GlobalFree(mfp);
             GlobalFree(bits);
+            return;
+        }
         GlobalUnlock(mfp);
         pres_set(ob, CF_METAFILEPICT, mfp);
     } else if (!lstrcmp(cls, "DIB")) {

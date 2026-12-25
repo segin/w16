@@ -3726,11 +3726,18 @@ An outside read-only audit of `ole/` (32 findings) was checked against the code 
 - **UNADVISE:** item 0 removes the client's advises on every item.
 - **Registration:** a full atom table fails registration; OleRegisterServerDoc checks the document pointer.
 
-**Not changed:**
-- the DDE byte order of POKE ACKs (no double free: the block is freed only with a positive ACK and fRelease);
-- SetData's failure (who owns the data then is not documented);
-- re-advising open links in LeSetUpdateOptions, OleCreateFromClip's copy failures, and quoted "]" in commands (UNVERIFIED on 3.1);
-- the medium findings on partial stream headers and the remaining fixed buffers of paths (DOS's own limits).
+**The rest, 2026-12-25** (observed with 3.1's libraries: `tests/ole/obs/audit.txt`, `audit2.txt`, `audit3.txt`, `tests/olesvr/scripts/bracket.os2`, `keepset0.os2`, `keepset19.os2`):
+- **OleSetLinkUpdateOptions on an open link** tells the server at once (OLE_WAIT_FOR_RELEASE, method OLE_SETUPDATEOPTIONS): UNADVISE of the old option's item (format 0), ADVISE of the new one's ("/Save" for on-save), and for "always" a REQUEST and OLE_CHANGED. The same option again, or a closed link: OLE_OK, nothing sent.
+- **OleCreateFromClip on a copied link** (OwnerLink before Native on the clipboard) makes a link, not an embedded object. A format asked for that is not there: OLE_ERROR_MEMORY; for "Static" OLE_ERROR_FORMAT, and OLE_ERROR_OPTION for `olerender_none`.
+- **OleQueryCreateFromClip** looks at the render option: a format asked for must be there; "Static" without a picture is refused; OleQueryLinkFromClip refuses "Static" with OLE_ERROR_PROTOCOL.
+- **OleCopyToClipboard** returns OLE_OK with the clipboard closed, as w16's did.
+- **"]" in quotes** ends no command: a document may be named `A]B`.
+- **SetData's block is the server's** also when SetData fails; OLESVR frees nothing (as before).
+- **Out of memory:** an operation one of whose steps could not be queued, or whose data could not be copied, fails with OLE_ERROR_MEMORY as a whole; copies of objects likewise.
+- **Streams:** a NULL stream is OLE_ERROR_STREAM. A blank object's header is written before OLE_ERROR_BLANK, as 3.1 does it (`errors.txt`): the audit's advice to write nothing was not followed.
+- **Names:** clipboard link names, `[embedding]` lines and network names of any length; a link moved to a local drive loses its network name.
+
+**Not changed:** the block of a POKE is freed only with a positive ACK and fRelease (no double free).
 
 ## 17. COMMDLG
 

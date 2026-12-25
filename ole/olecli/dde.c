@@ -58,6 +58,7 @@ void dde_unregister(HINSTANCE inst)
     UnregisterClass(DOC_CLASS, inst);
 }
 
+static void clear_steps(LPOBJ o);
 static HWND make_window(LPOBJ o, BOOL doc)
 {
     HWND w = CreateWindow(doc ? DOC_CLASS : SRVR_CLASS, doc ? "Window Name" : "",
@@ -86,6 +87,13 @@ static HWND initiate(HWND w, LPCSTR app, LPCSTR topic)
        may initiate a conversation of its own through OLECLI meanwhile
        (SendMessage nests), so the outer one's state is kept */
     HWND prev_i = g_initiating, prev_a = g_answer;
+    if (!w) {                           /* (no window: nobody to answer to) */
+        if (a)
+            GlobalDeleteAtom(a);
+        if (t)
+            GlobalDeleteAtom(t);
+        return NULL;
+    }
     g_initiating = w;
     g_answer = NULL;
     SendMessage((HWND)-1, WM_DDE_INITIATE, (WPARAM)w, MAKELONG(a, t));
@@ -146,6 +154,11 @@ BOOL dde_add(LPOBJ o, WORD op, WORD fmt, HGLOBAL data, WORD arg)
 {
     STEP FAR *s;
     WORD cap = o->hsteps ? (WORD)(GlobalSize(o->hsteps) / sizeof(STEP)) : 0;
+    /* a command or a POKE whose data there was no memory for is not sent */
+    if (!data && (op == ST_EXEC || op == ST_SYS_EXEC || op == ST_POKE)) {
+        o->no_memory = TRUE;
+        return FALSE;
+    }
     if (o->nsteps >= cap) {
         HGLOBAL h;
         cap = cap ? cap * 2 : 8;
@@ -153,6 +166,7 @@ BOOL dde_add(LPOBJ o, WORD op, WORD fmt, HGLOBAL data, WORD arg)
                       : GlobalAlloc(GMEM_MOVEABLE | GMEM_DDESHARE, cap * sizeof(STEP));
         if (!h) {
             step_data_free(op, fmt, data);
+            o->no_memory = TRUE;
             return FALSE;
         }
         o->hsteps = h;
@@ -490,6 +504,7 @@ static int step_do(LPOBJ o, STEP FAR *s, OLESTATUS FAR *err)
             cls = gstr(o->hclass);
             lstrcpyn(buf, cls, sizeof buf);
             gstr_unlock(o->hclass);
+            kill_window(&o->hdoc);      /* one whose server went silently */
             o->hdoc = make_window(o, TRUE);
             tp = gstr(t);
             r = initiate(o->hdoc, buf, tp);
@@ -520,6 +535,7 @@ static int step_do(LPOBJ o, STEP FAR *s, OLESTATUS FAR *err)
             p = gstr(o->htopic);
             lstrcpyn(file, p, sizeof file);
             gstr_unlock(o->htopic);
+            kill_window(&o->hdoc);
             o->hdoc = make_window(o, TRUE);
             r = initiate(o->hdoc, buf, file);
             if (r) {
@@ -620,6 +636,19 @@ static int step_do(LPOBJ o, STEP FAR *s, OLESTATUS FAR *err)
             if (!PostMessage(o->hsrvdoc, WM_DDE_ADVISE, (WPARAM)o->hdoc, MAKELONG(h, item))) {
                 GlobalFree(h);
                 s->data = NULL;
+                if (item)
+                    GlobalDeleteAtom(item);
+                *err = OLE_ERROR_COMM;
+                return R_FAIL;
+            }
+            return R_WAIT;
+        }
+
+    case ST_UNADVISE:
+        {
+            ATOM item = GlobalAddAtom(item_name(o, s->arg, buf, sizeof buf));
+            o->wait = W_ACK;
+            if (!PostMessage(o->hsrvdoc, WM_DDE_UNADVISE, (WPARAM)o->hdoc, MAKELONG(0, item))) {
                 if (item)
                     GlobalDeleteAtom(item);
                 *err = OLE_ERROR_COMM;
@@ -758,6 +787,7 @@ static int step_do(LPOBJ o, STEP FAR *s, OLESTATUS FAR *err)
             p = gstr(o->htopic);
             lstrcpyn(file, p, sizeof file);
             gstr_unlock(o->htopic);
+            kill_window(&o->hdoc);
             o->hdoc = make_window(o, TRUE);
             r = initiate(o->hdoc, buf, file);
             if (!r) {
@@ -871,6 +901,12 @@ static OLESTATUS run(LPOBJ o, BOOL from_api)
 
 OLESTATUS dde_run(LPOBJ o)
 {
+    if (o->no_memory) {
+        /* the whole operation fails, instead of running with a step gone */
+        o->no_memory = FALSE;
+        clear_steps(o);
+        return OLE_ERROR_MEMORY;
+    }
     return run(o, TRUE);
 }
 
@@ -1038,6 +1074,10 @@ static void on_ack(LPOBJ o, HWND w, HWND from, LPARAM lp)
         }
         s[o->cur].data = NULL;
         break;
+    case ST_UNADVISE:                   /* (a refusal changes nothing) */
+        if (hi)
+            GlobalDeleteAtom(hi);
+        break;
     case ST_POKE:
         if (hi)
             GlobalDeleteAtom(hi);
@@ -1111,8 +1151,11 @@ static void on_data(LPOBJ o, HWND w, HWND from, LPARAM lp)
         /* observed: after the "/Close" data OLECLI sends
            [StdCloseDocument] and the client gets OLE_CLOSED at once, before
            the server's TERMINATE (which is then just answered) */
-        HGLOBAL c = dde_exec_str("StdCloseDocument", NULL, NULL);
-        if (!PostMessage(o->hsrvdoc, WM_DDE_EXECUTE, (WPARAM)o->hdoc, MAKELONG(0, c)))
+        /* (one still out is that very command: not a second) */
+        HGLOBAL c = o->hloose ? (HGLOBAL)0 : dde_exec_str("StdCloseDocument", NULL, NULL);
+        if (!c)
+            ;                           /* (no memory: only not told) */
+        else if (!PostMessage(o->hsrvdoc, WM_DDE_EXECUTE, (WPARAM)o->hdoc, MAKELONG(0, c)))
             GlobalFree(c);
         else {
             o->hloose = c;
@@ -1155,6 +1198,13 @@ static void on_terminate(LPOBJ o, HWND w, HWND from)
         else if (o->wait != W_NONE && (at = find_step(o, ST_WAIT_DOCTERM)) != 0xFFFF) {
             /* closing anyway: the server's end is the close's (observed:
                no OLE_CLOSED then); the steps skipped are never sent */
+            if (cur_op(o) == ST_EXEC || cur_op(o) == ST_SYS_EXEC) {
+                /* its command comes back with no ACK any more */
+                STEP FAR *s = steps(o);
+                step_data_free(s[o->cur].op, s[o->cur].fmt, s[o->cur].data);
+                s[o->cur].data = NULL;
+                GlobalUnlock(o->hsteps);
+            }
             drop_steps(o, o->cur + 1, at);
             o->cur = at;
             step_next(o);

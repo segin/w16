@@ -78,6 +78,7 @@ struct OBJ {
     /* the operation in progress */
     HGLOBAL hsteps;             /* STEP[] */
     WORD nsteps, cur;
+    BOOL no_memory;             /* a step could not be queued: dde_run fails */
     WORD wait;                  /* what the current step waits for */
     WORD pending_saved;         /* advise data seen since the last callback */
     BYTE advflags;              /* which advise item delivered data */
@@ -153,7 +154,7 @@ HMETAFILE copy_metafile(HMETAFILE mf);
 HBITMAP copy_bitmap(HBITMAP b);
 BOOL pres_has_picture(LPOBJ o);
 void pres_save_body(void FAR *out, LPOBJ ob, BOOL with_class);
-void pres_make_static(LPOBJ o);
+BOOL pres_make_static(LPOBJ o);
 HGLOBAL link_data(LPOBJ o);
 HGLOBAL poke_block(WORD cf, HANDLE h);
 LPOBJ link_new(LPDOC d, LPOLECLIENT c, LPCSTR cls, LPCSTR file, LPCSTR item,
@@ -234,6 +235,7 @@ enum {                          /* steps */
     ST_BECOME_EMBEDDED,         /* the object's topic is its DDE name now */
     ST_CONNECT_RUNNING,         /* INITIATE on the document; no start */
     ST_WAIT_SYSTERM,            /* wait for the system conversation's end */
+    ST_UNADVISE,                /* UNADVISE item (arg as ST_ADVISE's), every format */
     ST_SKIP_UNLESS_LAUNCHED     /* skip arg steps unless a server was started */
 };
 enum {                          /* DDE item names (step arg) */

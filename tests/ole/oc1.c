@@ -34,7 +34,7 @@
  *   convert <i> <j> <protocol>; colors <i>; target <i>
  *   draw <i> <file.bmp> <w> <h>; drawmeta <i> <w> <h>
  *   enumobjs <d>; version; isdcmeta
- *   clipdump; clipclear
+ *   clipdump; clipclear; copyclosed <i> (copy, the clipboard not opened)
  *   regset <key> <value>; regget <key>
  *   run <cmd>; wait <ms>; waitrel <i> <ms>; autowait 0|1; retry 0|1
  *   menu <class> <item text>; wmclose <class>; wins
@@ -1054,6 +1054,10 @@ static void cmd(char *l)
         s = OleCopyToClipboard(obj[i]);
         CloseClipboard();
         done(i, s);
+    } else if (same(c, "copyclosed")) {
+        i = idx();
+        put("OleCopyToClipboard (closed) = ");
+        done(i, OleCopyToClipboard(obj[i]));
     } else if (same(c, "clipdump")) {
         clipdump();
     } else if (same(c, "clipclear")) {

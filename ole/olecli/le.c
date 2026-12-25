@@ -190,7 +190,7 @@ OLESTATUS OLEAPI OleCreateFromFile(LPCSTR protocol, LPOLECLIENT c, LPCSTR cls,
 static void add_link_advises(LPOBJ o)
 {
     WORD pf = obj_advise_pres(o);
-    /* UNVERIFIED: a link updated on save advises "<item>/Save" */
+    /* (a link updated on save advises "<item>/Save": observed) */
     WORD it = o->update == oleupdate_onsave ? IT_LINKSAVE : IT_LINK;
     dde_add(o, ST_ADVISE, cf_native, NULL, it);
     if (pf)                             /* UNVERIFIED: order for presentations */
@@ -442,8 +442,8 @@ OLESTATUS OLEAPI LeGetData(LPOLEOBJECT p, OLECLIPFORMAT f, HANDLE FAR *h)
     if (f == cf_native) {
         if (o->type == OT_STATIC)
             return OLE_ERROR_FORMAT;
-        if (!o->hnative)
-            return OLE_ERROR_BLANK;
+        if (!o->hnative)                /* (a link offers none then: observed) */
+            return o->type == OT_LINK ? OLE_ERROR_FORMAT : OLE_ERROR_BLANK;
         *h = o->hnative;
         return OLE_OK;
     }
@@ -662,6 +662,13 @@ static OLESTATUS copy_obj(LPOBJ o, LPOLECLIENT c, LHCLIENTDOC lh, LPCSTR name,
         n->htopic = obj_embedded_topic(n);
     } else
         n->htopic = copy_global(o->htopic);
+    /* a copy with a part gone for want of memory is none */
+    if ((o->hclass && !n->hclass) || (o->hnative && !n->hnative) || (o->hpres && !n->hpres)
+        || !n->htopic && (type == OT_EMBEDDED || o->htopic)
+        || (type != OT_EMBEDDED && ((o->hitem && !n->hitem) || (o->hnet && !n->hnet)))) {
+        obj_free(n);
+        return OLE_ERROR_MEMORY;
+    }
     *out = (LPOLEOBJECT)n;
     return OLE_OK;
 }
@@ -905,8 +912,11 @@ OLESTATUS OLEAPI LeObjectConvert(LPOLEOBJECT p, OLE_LPCSTR protocol,
     if (!pres_has_picture(o))
         return OLE_ERROR_BLANK;
     s = copy_obj(o, c, lh, name, out, OT_STATIC);
-    if (s == OLE_OK)
-        pres_make_static((LPOBJ)*out);
+    if (s == OLE_OK && !pres_make_static((LPOBJ)*out)) {
+        obj_free((LPOBJ)*out);
+        *out = NULL;
+        s = OLE_ERROR_MEMORY;
+    }
     return s;
 }
 
@@ -930,8 +940,26 @@ OLESTATUS OLEAPI LeSetUpdateOptions(LPOLEOBJECT p, OLEOPT_UPDATE u)
         return OLE_ERROR_OPTION;
     if (busy_check(o))
         return OLE_BUSY;
+    if (u == o->update || !o->open || !o->hsrvdoc) {
+        o->update = u;
+        return OLE_OK;
+    }
+    /* the document is open: the server hears of it at once (observed with
+       3.1's, tests/ole/obs/audit.txt): the old advises off, the new ones on,
+       and the data asked for when the link follows every change */
+    dde_start(o, OLE_SETUPDATEOPTIONS);
+    if (o->update != oleupdate_oncall)
+        dde_add(o, ST_UNADVISE, 0, NULL, o->update == oleupdate_onsave ? IT_LINKSAVE : IT_LINK);
     o->update = u;
-    return OLE_OK;
+    if (u != oleupdate_oncall) {
+        WORD pf = obj_advise_pres(o), it = u == oleupdate_onsave ? IT_LINKSAVE : IT_LINK;
+        dde_add(o, ST_ADVISE, cf_native, NULL, it);
+        if (pf)
+            dde_add(o, ST_ADVISE, pf, NULL, it);
+        if (u == oleupdate_always)
+            add_requests(o, IT_LINK);
+    }
+    return dde_run(o);
 }
 
 /* a new name; an embedded object gets a new DDE name number (observed:

@@ -379,8 +379,11 @@ static OLESTATUS item_data(ITEM FARP *it, WORD cf, HANDLE FAR *h)
             it->obj->lpvtbl->SetTargetDevice(it->obj, t);
             if (!item_alive(it))
                 return OLE_ERROR_OBJECT;    /* SetTargetDevice revoked it */
-        } else if (t)
+        } else if (t) {
+            if (dst)
+                GlobalUnlock(t);
             GlobalFree(t);
+        }
     }
     r = it->obj->lpvtbl->GetData(it->obj, cf, h);
     if (!item_alive(it)) {

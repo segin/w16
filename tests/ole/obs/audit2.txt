@@ -1,0 +1,29 @@
+; the clipboard: copies with it closed, a static object's, blank ones; static
+; objects made with a render option; wrong protocols
+spy
+doc 0 OCDOC
+linkfile 0 PBrush C:\WINDOWS\ARCADE.BMP - lnk0 draw 0
+wait 2500
+copyclosed 0
+copy 0
+clipdump
+fromclip 1 Static s1 draw 0
+fromclip 2 Static s2 none 0
+fromclip 3 Static s3 format CF_METAFILEPICT
+fromclip 4 Static s4 format CF_TEXT
+fromclip 5 StdFileEditing e5 format CF_TEXT
+fromclip 6 StdFileEditing e6 format CF_METAFILEPICT
+enumfmts 6
+fromclip 7 StdFileEditing e7 none 0
+enumfmts 7
+linkclip 8 Static l8 draw 0
+copyclosed 1
+copy 1
+clipdump
+convert 0 9 Static
+convert 0 10 Bogus
+clipclear
+fromclip 11 Static s5 draw 0
+fromclip 12 StdFileEditing e8 draw 0
+linkclip 13 StdFileEditing l9 draw 0
+revokedoc 0
