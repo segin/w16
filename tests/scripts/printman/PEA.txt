@@ -1,0 +1,48 @@
+; PEA: a job for the second printer on a port while the first one's is
+; printed, and paused half-way
+; ini: windows:device=W16PS,pscript,C:\OUT1.PRN
+; ini: devices:W16PS=pscript,C:\OUT1.PRN
+; ini: devices:Second=pscript,C:\OUT1.PRN
+; ini: devices:Third=pscript,C:\OUT2.PRN
+; ini: PrinterPorts:W16PS=pscript,C:\OUT1.PRN,15,45
+; ini: PrinterPorts:Second=pscript,C:\OUT1.PRN,30,90
+; ini: PrinterPorts:Third=pscript,C:\OUT2.PRN,30,90
+; ini: ports:C:\OUT1.PRN=
+; ini: ports:C:\OUT2.PRN=
+; put: build/dos/PSCRIPT.DRV=WINDOWS/SYSTEM/PSCRIPT.DRV
+; put: build/dos/PRJ.EXE=PRJ.EXE
+; get: CMP.LOG
+; get: OUT1.PRN
+; get: OUT2.PRN
+run PRINTMAN.EXE
+wait 2500
+dump
+cmd 12
+run C:\PRJ.EXE C:\OUT1.PRN Big_Job 4000
+wait 2000
+run C:\PRJ.EXE /P 1 C:\OUT1.PRN Second_Job 30
+wait 100
+cmd 2
+wait 1500
+dump
+snap C:\A1.BMP
+key 28
+key 28
+wait 200
+dump
+snap C:\A2.BMP
+cmd 2
+wait 200
+dump
+snap C:\A3.BMP
+cmd 3
+wait 500
+dump
+snap C:\A4.BMP
+key 26
+key 26
+wait 200
+cmd 3
+wait 12000
+dump
+snap C:\A5.BMP

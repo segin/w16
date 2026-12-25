@@ -30,6 +30,12 @@ wait 3000
 cmd 54
 wait 2000
 dump
+; let go again
+cmd 3
+wait 3000
+cmd 54
+wait 2000
+dump
 cmd 57
 wait 3000
 dump

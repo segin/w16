@@ -95,6 +95,7 @@ DWORD FAR PASCAL GetSpoolJob(int, LONG);                  /* GDI.245 */
 #define Q_PAUSED        2
 #define Q_ALERT         3               /* a driver's message to be answered */
 #define Q_STALLED       4               /* trouble, and the user chose Cancel */
+#define Q_WAITING       5               /* another printer's queue has the port */
 
 /** @brief A job in a queue. */
 typedef struct job {

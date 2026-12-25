@@ -1224,6 +1224,19 @@ static int loop(void)
     }
 }
 
+/** @brief Tells Pen Windows, if it is there, that our edit controls take
+ * the pen (RegisterPenApp of the module GetSystemMetrics names).
+ * @param on as we start; FALSE as we end */
+static void pen_app(BOOL on)
+{
+    typedef void (FAR PASCAL *PENAPP)(WORD, BOOL);
+    HINSTANCE pen = (HINSTANCE)GetSystemMetrics(41);    /* SM_PENWINDOWS */
+    PENAPP f = pen ? (PENAPP)GetProcAddress(pen, "RegisterPenApp") : NULL;
+    if (f)
+        f(1, on);                       /* (RPA_DEFAULT) */
+}
+
+/** @brief The program. */
 int PASCAL WinMain(HINSTANCE hinst, HINSTANCE prev, LPSTR cmd, int show)
 {
     WNDCLASS wc;
@@ -1253,6 +1266,7 @@ int PASCAL WinMain(HINSTANCE hinst, HINSTANCE prev, LPSTR cmd, int show)
         return 0;
     }
     load_settings();
+    pen_app(TRUE);
     caps = (GETCAPS)net_fn("WNETGETCAPS");
     network = caps && (caps(1) || caps(2));     /* (a driver is there) */
     help_msg = RegisterWindowMessage("ShellHelp");
@@ -1265,8 +1279,10 @@ int PASCAL WinMain(HINSTANCE hinst, HINSTANCE prev, LPSTR cmd, int show)
     wc.hbrBackground = NULL;
     wc.lpszMenuName = MAKEINTRESOURCE(IDM_MENU);
     wc.lpszClassName = "PrintManager";
-    if (!RegisterClass(&wc))
+    if (!RegisterClass(&wc)) {
+        pen_app(FALSE);
         return 1;
+    }
     if (GetProfileString(s_sec, "window", "", s, sizeof s)) {
         int a, b, c, d;
         if (number(&p, &a) && number(&p, &b) && number(&p, &c) && number(&p, &d) && c > 0 && d > 0)
@@ -1274,8 +1290,10 @@ int PASCAL WinMain(HINSTANCE hinst, HINSTANCE prev, LPSTR cmd, int show)
     }
     queues_load();
     if (!CreateWindow("PrintManager", title, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, x, y, cx, cy, NULL,
-                      NULL, inst, NULL))
+                      NULL, inst, NULL)) {
+        pen_app(FALSE);
         return 1;
+    }
     DragAcceptFiles(wnd, TRUE);
     accel = LoadAccelerators(inst, MAKEINTRESOURCE(IDA_ACCEL));
     GetSpoolJob(21, (LONG)(WORD)wnd);   /* (SP_REGISTER: GDI's jobs come here) */
@@ -1289,5 +1307,6 @@ int PASCAL WinMain(HINSTANCE hinst, HINSTANCE prev, LPSTR cmd, int show)
     if (filter)
         UnhookWindowsHookEx(filter);
     FreeProcInstance(proc);
+    pen_app(FALSE);
     return r;
 }

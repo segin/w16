@@ -127,6 +127,7 @@ BEGIN
     22,              "Paused"
     23,              "Waiting for Alert Response"
     24,              "STALLED"
+    25,              "Waiting for other queue"
     IDS_HEADER,      "%1 on %2 [%3]"
     IDS_PRINTERIS,   "The %1 on %2 (Local) is %3"
     IDS_CURRENT,     "%1 current on local %3 (%2)"

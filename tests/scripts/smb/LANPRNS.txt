@@ -1,0 +1,35 @@
+; The sharing machine of tests/smb/lanprn.sh (LANPRN_MANAGER=1): WfW's own
+; Print Manager shares the printer on LPT1 as SMBLPT and holds its queue, so
+; that the other machine's job waits there and can be paused and deleted
+run PRINTMAN.EXE
+wait 4000
+cmd 9
+wait 2000
+alt s
+type SMBLPT
+key 0D
+wait 3000
+cmd 2
+wait 2000
+dump
+snap C:\S0.BMP
+wait 60000
+snap C:\S1.BMP
+wait 10000
+snap C:\S2.BMP
+wait 10000
+snap C:\S3.BMP
+wait 10000
+snap C:\S4.BMP
+wait 10000
+snap C:\S5.BMP
+wait 10000
+snap C:\S6.BMP
+wait 10000
+snap C:\S7.BMP
+dump
+wait 15000
+snap C:\S8.BMP
+wait 15000
+snap C:\S9.BMP
+wait 60000

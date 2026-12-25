@@ -15,6 +15,8 @@
  *   PRJ.EXE /V <port> ...                      the same, the handle and the
  *            job's block (its first words) logged before and after the wait;
  *            one block more is written after it
+ *   PRJ.EXE /P <printer> <port> ...            the same, for the printer of
+ *            that index (from 0) whatever GDI finds on the port
  *   PRJ.EXE /D <port> <title> <blocks>         the same, DeleteJob at the end
  *   PRJ.EXE /F <printer> <port> <title> <file> SpoolFile
  *   PRJ.EXE /Q <option> <number>|"<text>       GetSpoolJob; option 20: the
@@ -27,8 +29,8 @@
  *   PRJ.EXE /A <path> <port>                   WNetAddConnection
  *   PRJ.EXE /N <n> [<queue>]                   USER's network function 500+n
  *            of a window (25-27, with the type 3; 28, with the queue)
- *   PRJ.EXE /I <file> <section> <key> [<value>]   WritePrivateProfileString
- *            ("-" for the value: the key goes)
+ *   PRJ.EXE /I <file> <section> <key> [<value>]   WritePrivateProfileString;
+ *            the file WIN.INI: WriteProfileString ("-" for the value: the key goes)
  * '_' in a title stands for a blank. Each function's result goes to
  * C:\CMP.LOG as "PRJ <title>: <function> <result>".
  */
@@ -157,6 +159,7 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
 {
     static char w[80], port[80], printer[40], file[80], block[1100];
     unsigned blocks, wait, pages, page, b, r = 1024, num = 0;
+    int to = -1;
     BOOL del = FALSE, msg = FALSE, look = FALSE;
     HANDLE h;
     (void)inst;
@@ -225,7 +228,10 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
         cmd = word(cmd, port, sizeof port, FALSE);
         cmd = word(cmd, printer, sizeof printer, FALSE);
         word(cmd, block, sizeof block, TRUE);
-        WritePrivateProfileString(port, printer, lstrcmp(block, "-") ? block : NULL, file);
+        if (!lstrcmpi(file, "WIN.INI"))
+            WriteProfileString(port, printer, lstrcmp(block, "-") ? block : NULL);
+        else
+            WritePrivateProfileString(port, printer, lstrcmp(block, "-") ? block : NULL, file);
         return 0;
     }
     if (!lstrcmpi(w, "/Q")) {
@@ -259,6 +265,11 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
         msg = TRUE;
         cmd = word(cmd, w, sizeof w, FALSE);
     }
+    if (!lstrcmpi(w, "/P")) {
+        cmd = word(cmd, w, sizeof w, FALSE);
+        to = number(w);
+        cmd = word(cmd, w, sizeof w, FALSE);
+    }
     if (!lstrcmpi(w, "/V")) {
         look = TRUE;
         cmd = word(cmd, w, sizeof w, FALSE);
@@ -275,6 +286,13 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     result("OpenJob", (int)h, TRUE);
     if ((int)h <= 0)
         return 0;
+    if (to >= 0) {                      /* (the block's fourth word: the printer) */
+        WORD FAR *p = (WORD FAR *)GlobalLock((HGLOBAL)(h << 1));
+        if (p) {
+            p[3] = to;
+            GlobalUnlock((HGLOBAL)(h << 1));
+        }
+    }
     for (page = 0; page < pages && r == 1024; page++) {
         result("StartSpoolPage", StartSpoolPage(h), FALSE);
         for (b = 0; b < blocks; b++, num++) {

@@ -345,6 +345,21 @@ static int next_block(QUEUE *q, JOB *j)
 }
 
 /**
+ * @brief Is a queue's port open for another printer's queue? GDI gives every
+ *        job to the first printer on a port, but the job's block can name
+ *        another (seen on 3.1 so). A paused queue that has not begun does
+ *        not have the port.
+ */
+static BOOL port_taken(const QUEUE *q)
+{
+    int i;
+    for (i = 0; i < nqueues; i++)
+        if (&queues[i] != q && queues[i].started && !lstrcmpi(queues[i].port, q->port))
+            return TRUE;
+    return FALSE;
+}
+
+/**
  * @brief Prints a little of a queue's first job.
  * @return TRUE when something went out (more may at once)
  */
@@ -357,6 +372,13 @@ BOOL queue_step(QUEUE *q)
     if (!j || !closed(j)) {
         if (q->state != Q_IDLE) {
             q->state = Q_IDLE;
+            show_queue(q);
+        }
+        return FALSE;
+    }
+    if (!q->started && port_taken(q)) {
+        if (q->state != Q_WAITING) {
+            q->state = Q_WAITING;
             show_queue(q);
         }
         return FALSE;

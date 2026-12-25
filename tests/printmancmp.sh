@@ -79,6 +79,7 @@ for n in $names; do
             PM3) m= ;;
             PM5) m="rectangle 22,409 56,443" ;;
             PM8) m="rectangle 5,70 21,225 rectangle 28,150 44,167 rectangle 372,70 500,170 rectangle 100,250 300,450" ;;
+            PEA) m="rectangle 5,70 21,400 rectangle 28,70 44,400 rectangle 270,70 500,400" ;;  # (three figures of how much)
             PE*) m="rectangle 5,70 21,400 rectangle 28,70 44,400 rectangle 290,70 500,400" ;;  # (and how much is printed)
             PM9) m="$m rectangle 100,250 300,450" ;;
             PN3|PN8|PN9|PNA) m="rectangle 5,70 21,400 rectangle 28,70 44,400 rectangle 372,70 500,400" ;;
