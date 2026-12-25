@@ -6042,7 +6042,7 @@ W32KOBJS   := $(B)/win32s/w32skrnl/entry.o $(B)/win32s/w32skrnl/vxd.o \
               $(B)/win32s/w32skrnl/kernel2.o $(B)/win32s/w32skrnl/gen.o \
               $(B)/win32s/w32skrnl/thunk32.o $(B)/win32s/w32skrnl/ut.o
 w32skrnl: $(DOS)/W32SKRNL.DLL
-$(B)/win32s/w32skrnl/gen.c $(B)/win32s/w32skrnl/gen.lnk: win32s/w32skrnl/kernel32.spec tools/mkthunk32.py $(EXPORTS32)
+$(B)/win32s/w32skrnl/gen.c $(B)/win32s/w32skrnl/gen.lnk &: win32s/w32skrnl/kernel32.spec tools/mkthunk32.py $(EXPORTS32)
 	@mkdir -p $(@D)
 	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< KERNEL32 $(B)/win32s/w32skrnl/gen.c $(B)/win32s/w32skrnl/gen.lnk
 $(B)/win32s/w32skrnl/gen.o: $(B)/win32s/w32skrnl/gen.c win32s/common/thunk32.h
@@ -6079,7 +6079,7 @@ U32OBJS := $(B)/win32s/user32/gen.o $(B)/win32s/user32/user32.o $(B)/win32s/user
            $(B)/win32s/user32/thunk32.o
 user32: $(DOS)/USER32.DLL
 .PHONY: user32
-$(B)/win32s/user32/gen.c $(B)/win32s/user32/gen.lnk: win32s/user32/user32.spec tools/mkthunk32.py $(EXPORTS32)
+$(B)/win32s/user32/gen.c $(B)/win32s/user32/gen.lnk &: win32s/user32/user32.spec tools/mkthunk32.py $(EXPORTS32)
 	@mkdir -p $(@D)
 	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< USER32 $(B)/win32s/user32/gen.c $(B)/win32s/user32/gen.lnk
 $(B)/win32s/user32/gen.o: $(B)/win32s/user32/gen.c win32s/common/thunk32.h
@@ -6098,7 +6098,7 @@ $(DOS)/USER32.DLL: $(U32OBJS) win32s/user32/user32.lnk $(B)/win32s/user32/gen.ln
 G32OBJS := $(B)/win32s/gdi32/gen.o $(B)/win32s/gdi32/gdi32.o $(B)/win32s/gdi32/thunk32.o
 gdi32: $(DOS)/GDI32.DLL
 .PHONY: gdi32
-$(B)/win32s/gdi32/gen.c $(B)/win32s/gdi32/gen.lnk: win32s/gdi32/gdi32.spec tools/mkthunk32.py $(EXPORTS32)
+$(B)/win32s/gdi32/gen.c $(B)/win32s/gdi32/gen.lnk &: win32s/gdi32/gdi32.spec tools/mkthunk32.py $(EXPORTS32)
 	@mkdir -p $(@D)
 	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< GDI32 $(B)/win32s/gdi32/gen.c $(B)/win32s/gdi32/gen.lnk
 $(B)/win32s/gdi32/gen.o: $(B)/win32s/gdi32/gen.c win32s/common/thunk32.h
@@ -6117,7 +6117,7 @@ $(DOS)/GDI32.DLL: $(G32OBJS) win32s/gdi32/gdi32.lnk $(B)/win32s/gdi32/gen.lnk
 SHEOBJS := $(B)/win32s/shell32/gen.o $(B)/win32s/shell32/thunk32.o $(B)/win32s/shell32/dllentry.o
 shell32: $(DOS)/SHELL32.DLL
 .PHONY: shell32
-$(B)/win32s/shell32/gen.c $(B)/win32s/shell32/gen.lnk: win32s/shell32/shell32.spec tools/mkthunk32.py $(EXPORTS32)
+$(B)/win32s/shell32/gen.c $(B)/win32s/shell32/gen.lnk &: win32s/shell32/shell32.spec tools/mkthunk32.py $(EXPORTS32)
 	@mkdir -p $(@D)
 	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< SHELL32 $(B)/win32s/shell32/gen.c $(B)/win32s/shell32/gen.lnk
 $(B)/win32s/shell32/gen.o: $(B)/win32s/shell32/gen.c win32s/common/thunk32.h
@@ -6136,7 +6136,7 @@ $(DOS)/SHELL32.DLL: $(SHEOBJS) win32s/shell32/shell32.lnk $(B)/win32s/shell32/ge
 ADVOBJS := $(B)/win32s/advapi32/gen.o $(B)/win32s/advapi32/thunk32.o $(B)/win32s/advapi32/advapi32.o
 advapi32: $(DOS)/ADVAPI32.DLL
 .PHONY: advapi32
-$(B)/win32s/advapi32/gen.c $(B)/win32s/advapi32/gen.lnk: win32s/advapi32/advapi32.spec tools/mkthunk32.py $(EXPORTS32)
+$(B)/win32s/advapi32/gen.c $(B)/win32s/advapi32/gen.lnk &: win32s/advapi32/advapi32.spec tools/mkthunk32.py $(EXPORTS32)
 	@mkdir -p $(@D)
 	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< ADVAPI32 $(B)/win32s/advapi32/gen.c $(B)/win32s/advapi32/gen.lnk
 $(B)/win32s/advapi32/gen.o: $(B)/win32s/advapi32/gen.c win32s/common/thunk32.h
@@ -6155,7 +6155,7 @@ $(DOS)/ADVAPI32.DLL: $(ADVOBJS) win32s/advapi32/advapi32.lnk $(B)/win32s/advapi3
 LZOBJS := $(B)/win32s/lz32/gen.o $(B)/win32s/lz32/thunk32.o $(B)/win32s/lz32/lz32.o
 lz32: $(DOS)/LZ32.DLL
 .PHONY: lz32
-$(B)/win32s/lz32/gen.c $(B)/win32s/lz32/gen.lnk: win32s/lz32/lz32.spec tools/mkthunk32.py $(EXPORTS32)
+$(B)/win32s/lz32/gen.c $(B)/win32s/lz32/gen.lnk &: win32s/lz32/lz32.spec tools/mkthunk32.py $(EXPORTS32)
 	@mkdir -p $(@D)
 	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< LZ32 $(B)/win32s/lz32/gen.c $(B)/win32s/lz32/gen.lnk
 $(B)/win32s/lz32/gen.o: $(B)/win32s/lz32/gen.c win32s/common/thunk32.h
@@ -6174,7 +6174,7 @@ $(DOS)/LZ32.DLL: $(LZOBJS) win32s/lz32/lz32.lnk $(B)/win32s/lz32/gen.lnk
 VERSOBJS := $(B)/win32s/version/gen.o $(B)/win32s/version/thunk32.o $(B)/win32s/version/version.o
 version: $(DOS)/VERSION.DLL
 .PHONY: version
-$(B)/win32s/version/gen.c $(B)/win32s/version/gen.lnk: win32s/version/version.spec tools/mkthunk32.py $(EXPORTS32)
+$(B)/win32s/version/gen.c $(B)/win32s/version/gen.lnk &: win32s/version/version.spec tools/mkthunk32.py $(EXPORTS32)
 	@mkdir -p $(@D)
 	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< VERSION $(B)/win32s/version/gen.c $(B)/win32s/version/gen.lnk
 $(B)/win32s/version/gen.o: $(B)/win32s/version/gen.c win32s/common/thunk32.h
@@ -6193,7 +6193,7 @@ $(DOS)/VERSION.DLL: $(VERSOBJS) win32s/version/version.lnk $(B)/win32s/version/g
 COMDOBJS := $(B)/win32s/comdlg32/gen.o $(B)/win32s/comdlg32/thunk32.o $(B)/win32s/comdlg32/comdlg32.o
 comdlg32: $(DOS)/COMDLG32.DLL
 .PHONY: comdlg32
-$(B)/win32s/comdlg32/gen.c $(B)/win32s/comdlg32/gen.lnk: win32s/comdlg32/comdlg32.spec tools/mkthunk32.py $(EXPORTS32)
+$(B)/win32s/comdlg32/gen.c $(B)/win32s/comdlg32/gen.lnk &: win32s/comdlg32/comdlg32.spec tools/mkthunk32.py $(EXPORTS32)
 	@mkdir -p $(@D)
 	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< COMDLG32 $(B)/win32s/comdlg32/gen.c $(B)/win32s/comdlg32/gen.lnk
 $(B)/win32s/comdlg32/gen.o: $(B)/win32s/comdlg32/gen.c win32s/common/thunk32.h
@@ -6212,7 +6212,7 @@ $(DOS)/COMDLG32.DLL: $(COMDOBJS) win32s/comdlg32/comdlg32.lnk $(B)/win32s/comdlg
 OCLIOBJS := $(B)/win32s/olecli32/gen.o $(B)/win32s/olecli32/thunk32.o $(B)/win32s/olecli32/olecli32.o
 olecli32: $(DOS)/OLECLI32.DLL
 .PHONY: olecli32
-$(B)/win32s/olecli32/gen.c $(B)/win32s/olecli32/gen.lnk: win32s/olecli32/olecli32.spec tools/mkthunk32.py $(EXPORTS32)
+$(B)/win32s/olecli32/gen.c $(B)/win32s/olecli32/gen.lnk &: win32s/olecli32/olecli32.spec tools/mkthunk32.py $(EXPORTS32)
 	@mkdir -p $(@D)
 	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< OLECLI32 $(B)/win32s/olecli32/gen.c $(B)/win32s/olecli32/gen.lnk
 $(B)/win32s/olecli32/gen.o: $(B)/win32s/olecli32/gen.c win32s/common/thunk32.h
@@ -6233,7 +6233,7 @@ OLE32OBJS := $(B)/win32s/ole32/gen.o $(B)/win32s/ole32/thunk32.o $(B)/win32s/ole
              $(B)/win32s/ole32/gen_fn.o $(B)/win32s/ole32/draw.o
 ole32: $(DOS)/OLE32.DLL
 .PHONY: ole32
-$(B)/win32s/ole32/gen.c $(B)/win32s/ole32/gen.lnk: win32s/ole32/ole32.spec tools/mkthunk32.py $(EXPORTS32)
+$(B)/win32s/ole32/gen.c $(B)/win32s/ole32/gen.lnk &: win32s/ole32/ole32.spec tools/mkthunk32.py $(EXPORTS32)
 	@mkdir -p $(@D)
 	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< OLE32 $(B)/win32s/ole32/gen.c $(B)/win32s/ole32/gen.lnk
 $(B)/win32s/ole32/gen.o: $(B)/win32s/ole32/gen.c win32s/common/thunk32.h
@@ -6244,7 +6244,7 @@ $(B)/win32s/ole32/thunk32.o: win32s/common/thunk32.c win32s/common/thunk32.h
 $(B)/win32s/ole32/%.o: win32s/ole32/%.c win32s/ole32/ole32i.h win32s/common/thunk32.h
 	@mkdir -p $(@D)
 	$(THUNK32CC) -fo=$@ $<
-$(B)/win32s/ole32/gen_if.c $(B)/win32s/ole32/gen_fn.c: win32s/ole32/ifaces.spec win32s/ole32/funcs.spec tools/mkole32.py
+$(B)/win32s/ole32/gen_if.c $(B)/win32s/ole32/gen_fn.c &: win32s/ole32/ifaces.spec win32s/ole32/funcs.spec tools/mkole32.py
 	@mkdir -p $(@D)
 	python3 tools/mkole32.py win32s/ole32/ifaces.spec win32s/ole32/funcs.spec $(B)/win32s/ole32/gen_if.c $(B)/win32s/ole32/gen_fn.c
 $(B)/win32s/ole32/gen_if.o: $(B)/win32s/ole32/gen_if.c win32s/ole32/ole32i.h win32s/common/thunk32.h
@@ -6262,7 +6262,7 @@ OLEAUTOBJS := $(B)/win32s/oleaut32/gen.o $(B)/win32s/oleaut32/thunk32.o $(B)/win
              $(B)/win32s/oleaut32/gen_fn.o
 oleaut32: $(DOS)/OLEAUT32.DLL
 .PHONY: oleaut32
-$(B)/win32s/oleaut32/gen.c $(B)/win32s/oleaut32/gen.lnk: win32s/oleaut32/oleaut32.spec tools/mkthunk32.py $(EXPORTS32)
+$(B)/win32s/oleaut32/gen.c $(B)/win32s/oleaut32/gen.lnk &: win32s/oleaut32/oleaut32.spec tools/mkthunk32.py $(EXPORTS32)
 	@mkdir -p $(@D)
 	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< OLEAUT32 $(B)/win32s/oleaut32/gen.c $(B)/win32s/oleaut32/gen.lnk
 $(B)/win32s/oleaut32/gen.o: $(B)/win32s/oleaut32/gen.c win32s/common/thunk32.h
@@ -6273,7 +6273,7 @@ $(B)/win32s/oleaut32/thunk32.o: win32s/common/thunk32.c win32s/common/thunk32.h
 $(B)/win32s/oleaut32/%.o: win32s/oleaut32/%.c win32s/ole32/ole32i.h win32s/oleaut32/oleauti.h win32s/common/thunk32.h
 	@mkdir -p $(@D)
 	$(THUNK32CC) -fo=$@ $<
-$(B)/win32s/oleaut32/gen_if.c $(B)/win32s/oleaut32/gen_fn.c: win32s/oleaut32/ifaces.spec win32s/oleaut32/funcs.spec tools/mkole32.py
+$(B)/win32s/oleaut32/gen_if.c $(B)/win32s/oleaut32/gen_fn.c &: win32s/oleaut32/ifaces.spec win32s/oleaut32/funcs.spec tools/mkole32.py
 	@mkdir -p $(@D)
 	python3 tools/mkole32.py win32s/oleaut32/ifaces.spec win32s/oleaut32/funcs.spec $(B)/win32s/oleaut32/gen_if.c $(B)/win32s/oleaut32/gen_fn.c aut_ifaces
 $(B)/win32s/oleaut32/gen_if.o: $(B)/win32s/oleaut32/gen_if.c win32s/ole32/ole32i.h win32s/oleaut32/oleauti.h win32s/common/thunk32.h
@@ -6292,7 +6292,7 @@ $(DOS)/OLEAUT32.DLL: $(OLEAUTOBJS) $(DOS)/OLE32.DLL win32s/oleaut32/oleaut32.lnk
 WINSOBJS := $(B)/win32s/winspool/gen.o $(B)/win32s/winspool/winspool.o
 winspool: $(DOS)/WINSPOOL.DRV
 .PHONY: winspool
-$(B)/win32s/winspool/gen.c $(B)/win32s/winspool/gen.lnk: win32s/winspool/winspool.spec tools/mkthunk32.py $(EXPORTS32)
+$(B)/win32s/winspool/gen.c $(B)/win32s/winspool/gen.lnk &: win32s/winspool/winspool.spec tools/mkthunk32.py $(EXPORTS32)
 	@mkdir -p $(@D)
 	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< WINSPOOL $(B)/win32s/winspool/gen.c $(B)/win32s/winspool/gen.lnk
 $(B)/win32s/winspool/gen.o: $(B)/win32s/winspool/gen.c win32s/common/thunk32.h
@@ -6309,7 +6309,7 @@ $(DOS)/WINSPOOL.DRV: $(WINSOBJS) win32s/winspool/winspool.lnk $(B)/win32s/winspo
 NETAOBJS := $(B)/win32s/netapi32/gen.o $(B)/win32s/netapi32/netapi32.o
 netapi32: $(DOS)/NETAPI32.DLL
 .PHONY: netapi32
-$(B)/win32s/netapi32/gen.c $(B)/win32s/netapi32/gen.lnk: win32s/netapi32/netapi32.spec tools/mkthunk32.py $(EXPORTS32)
+$(B)/win32s/netapi32/gen.c $(B)/win32s/netapi32/gen.lnk &: win32s/netapi32/netapi32.spec tools/mkthunk32.py $(EXPORTS32)
 	@mkdir -p $(@D)
 	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< NETAPI32 $(B)/win32s/netapi32/gen.c $(B)/win32s/netapi32/gen.lnk
 $(B)/win32s/netapi32/gen.o: $(B)/win32s/netapi32/gen.c win32s/common/thunk32.h
@@ -6326,7 +6326,7 @@ $(DOS)/NETAPI32.DLL: $(NETAOBJS) win32s/netapi32/netapi32.lnk $(B)/win32s/netapi
 MPROBJS := $(B)/win32s/mpr/gen.o $(B)/win32s/mpr/mpr.o
 mpr: $(DOS)/MPR.DLL
 .PHONY: mpr
-$(B)/win32s/mpr/gen.c $(B)/win32s/mpr/gen.lnk: win32s/mpr/mpr.spec tools/mkthunk32.py $(EXPORTS32)
+$(B)/win32s/mpr/gen.c $(B)/win32s/mpr/gen.lnk &: win32s/mpr/mpr.spec tools/mkthunk32.py $(EXPORTS32)
 	@mkdir -p $(@D)
 	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< MPR $(B)/win32s/mpr/gen.c $(B)/win32s/mpr/gen.lnk
 $(B)/win32s/mpr/gen.o: $(B)/win32s/mpr/gen.c win32s/common/thunk32.h
@@ -6369,7 +6369,7 @@ ODOBJS := $(B)/win32s/oledlg/gen.o $(B)/win32s/oledlg/oledlg.o $(B)/win32s/oledl
           $(B)/win32s/oledlg/links.o $(B)/win32s/oledlg/chsrc.o $(B)/win32s/oledlg/objprop.o
 oledlg: $(DOS)/OLEDLG.DLL
 .PHONY: oledlg
-$(B)/win32s/oledlg/gen.c $(B)/win32s/oledlg/gen.lnk: win32s/oledlg/oledlg.spec tools/mkthunk32.py $(EXPORTS32)
+$(B)/win32s/oledlg/gen.c $(B)/win32s/oledlg/gen.lnk &: win32s/oledlg/oledlg.spec tools/mkthunk32.py $(EXPORTS32)
 	@mkdir -p $(@D)
 	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< OLEDLG $(B)/win32s/oledlg/gen.c $(B)/win32s/oledlg/gen.lnk
 $(B)/win32s/oledlg/gen.o: $(B)/win32s/oledlg/gen.c win32s/common/thunk32.h
@@ -6393,7 +6393,7 @@ CCOBJS := $(B)/win32s/comctl32/gen.o $(B)/win32s/comctl32/thunk32.o $(B)/win32s/
            $(B)/win32s/comctl32/animate.o
 comctl32: $(DOS)/COMCTL32.DLL
 .PHONY: comctl32
-$(B)/win32s/comctl32/gen.c $(B)/win32s/comctl32/gen.lnk: win32s/comctl32/comctl32.spec tools/mkthunk32.py $(EXPORTS32)
+$(B)/win32s/comctl32/gen.c $(B)/win32s/comctl32/gen.lnk &: win32s/comctl32/comctl32.spec tools/mkthunk32.py $(EXPORTS32)
 	@mkdir -p $(@D)
 	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< COMCTL32 $(B)/win32s/comctl32/gen.c $(B)/win32s/comctl32/gen.lnk
 $(B)/win32s/comctl32/gen.o: $(B)/win32s/comctl32/gen.c win32s/common/thunk32.h
@@ -6443,7 +6443,7 @@ $(DOS)/RICHED32.DLL: $(REOBJS) win32s/riched32/riched32.lnk
 OSVROBJS := $(B)/win32s/olesvr32/gen.o $(B)/win32s/olesvr32/thunk32.o $(B)/win32s/olesvr32/olesvr32.o
 olesvr32: $(DOS)/OLESVR32.DLL
 .PHONY: olesvr32
-$(B)/win32s/olesvr32/gen.c $(B)/win32s/olesvr32/gen.lnk: win32s/olesvr32/olesvr32.spec tools/mkthunk32.py $(EXPORTS32)
+$(B)/win32s/olesvr32/gen.c $(B)/win32s/olesvr32/gen.lnk &: win32s/olesvr32/olesvr32.spec tools/mkthunk32.py $(EXPORTS32)
 	@mkdir -p $(@D)
 	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< OLESVR32 $(B)/win32s/olesvr32/gen.c $(B)/win32s/olesvr32/gen.lnk
 $(B)/win32s/olesvr32/gen.o: $(B)/win32s/olesvr32/gen.c win32s/common/thunk32.h
@@ -6462,7 +6462,7 @@ $(DOS)/OLESVR32.DLL: $(OSVROBJS) win32s/olesvr32/olesvr32.lnk $(B)/win32s/olesvr
 WINMOBJS := $(B)/win32s/winmm/gen.o $(B)/win32s/winmm/thunk32.o $(B)/win32s/winmm/winmm.o
 winmm: $(DOS)/WINMM.DLL
 .PHONY: winmm
-$(B)/win32s/winmm/gen.c $(B)/win32s/winmm/gen.lnk: win32s/winmm/winmm.spec tools/mkthunk32.py $(EXPORTS32)
+$(B)/win32s/winmm/gen.c $(B)/win32s/winmm/gen.lnk &: win32s/winmm/winmm.spec tools/mkthunk32.py $(EXPORTS32)
 	@mkdir -p $(@D)
 	WATCOM=$(WATCOM) python3 tools/mkthunk32.py $< WINMM $(B)/win32s/winmm/gen.c $(B)/win32s/winmm/gen.lnk
 $(B)/win32s/winmm/gen.o: $(B)/win32s/winmm/gen.c win32s/common/thunk32.h
