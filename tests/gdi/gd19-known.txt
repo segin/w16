@@ -1,0 +1,147 @@
+# GD19: observations where w16's GDI still differs from Windows 3.1's
+# (tests/gdi/gd19ref.txt), with the reason; tools/gdspec.py cmp leaves them out
+# and names those that no longer differ (ARCHITECTURE.md 11.17).
+chset.025      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.026      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.027      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.028      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.031      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.057      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.058      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.059      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.060      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.063      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.089      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.090      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.091      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.092      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.095      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.153      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.154      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.155      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.156      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.159      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.185      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.186      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.187      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.188      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.191      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.217      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.218      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.219      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.220      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+chset.223      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
+clipp.017      CLIP_EMBEDDED asks for embedded fonts only: Times New Roman on 3.1
+clipp.018      CLIP_EMBEDDED asks for embedded fonts only: Times New Roman on 3.1
+clipp.023      CLIP_EMBEDDED asks for embedded fonts only: Times New Roman on 3.1
+clipp.041      CLIP_EMBEDDED asks for embedded fonts only: Times New Roman on 3.1
+clipp.042      CLIP_EMBEDDED asks for embedded fonts only: Times New Roman on 3.1
+clipp.047      CLIP_EMBEDDED asks for embedded fonts only: Times New Roman on 3.1
+clipp.065      CLIP_EMBEDDED asks for embedded fonts only: Times New Roman on 3.1
+clipp.066      CLIP_EMBEDDED asks for embedded fonts only: Times New Roman on 3.1
+clipp.067      CLIP_EMBEDDED asks for embedded fonts only: Times New Roman on 3.1
+clipp.068      CLIP_EMBEDDED asks for embedded fonts only: Times New Roman on 3.1
+clipp.071      CLIP_EMBEDDED asks for embedded fonts only: Times New Roman on 3.1
+clipp.113      CLIP_EMBEDDED asks for embedded fonts only: Times New Roman on 3.1
+clipp.114      CLIP_EMBEDDED asks for embedded fonts only: Times New Roman on 3.1
+clipp.115      CLIP_EMBEDDED asks for embedded fonts only: Times New Roman on 3.1
+clipp.116      CLIP_EMBEDDED asks for embedded fonts only: Times New Roman on 3.1
+clipp.117      CLIP_EMBEDDED asks for embedded fonts only: Times New Roman on 3.1
+clipp.119      CLIP_EMBEDDED asks for embedded fonts only: Times New Roman on 3.1
+clipp.137      CLIP_EMBEDDED asks for embedded fonts only: Times New Roman on 3.1
+clipp.138      CLIP_EMBEDDED asks for embedded fonts only: Times New Roman on 3.1
+clipp.140      CLIP_EMBEDDED asks for embedded fonts only: Times New Roman on 3.1
+clipp.143      CLIP_EMBEDDED asks for embedded fonts only: Times New Roman on 3.1
+ggoc.582       two points of a 60-pixel glyph 1/64 off
+make.021       what follows a face name without its zero
+otm.022        otmFiller: whatever was in memory on 3.1
+otm.090        otmFiller: whatever was in memory on 3.1
+otm.158        otmFiller: whatever was in memory on 3.1
+otm.226        otmFiller: whatever was in memory on 3.1
+otm.233        Courier New's otmfsType
+otm.294        otmFiller: whatever was in memory on 3.1
+otm.362        otmFiller: whatever was in memory on 3.1
+otm.421        tmMaxCharWidth with lfWidth (11.12)
+otm.430        otmFiller: whatever was in memory on 3.1
+otm.476        otmFiller: whatever was in memory on 3.1
+otm.498        otmFiller: whatever was in memory on 3.1
+otm.566        otmFiller: whatever was in memory on 3.1
+shape.011      an italic's overhang past its cell is cut (11.12)
+shape.033      one dot of an emboldened Symbol
+turn.077       text aslant: some dots at the strokes' edges (11.17)
+turn.079       text aslant: some dots at the strokes' edges (11.17)
+turn.082       text aslant: some dots at the strokes' edges (11.17)
+turn.085       text aslant: some dots at the strokes' edges (11.17)
+turn.094       text aslant: some dots at the strokes' edges (11.17)
+turn.096       text aslant: some dots at the strokes' edges (11.17)
+turn.099       text aslant: some dots at the strokes' edges (11.17)
+turn.102       text aslant: some dots at the strokes' edges (11.17)
+turn.111       text aslant: some dots at the strokes' edges (11.17)
+turn.113       text aslant: some dots at the strokes' edges (11.17)
+turn.116       text aslant: some dots at the strokes' edges (11.17)
+turn.117       text aslant: some dots at the strokes' edges (11.17)
+turn.119       text aslant: some dots at the strokes' edges (11.17)
+turn.145       text aslant: some dots at the strokes' edges (11.17)
+turn.147       text aslant: some dots at the strokes' edges (11.17)
+turn.150       text aslant: some dots at the strokes' edges (11.17)
+turn.153       text aslant: some dots at the strokes' edges (11.17)
+turn.162       text aslant: some dots at the strokes' edges (11.17)
+turn.171       text aslant: some dots at the strokes' edges (11.17)
+turn.198       text aslant: some dots at the strokes' edges (11.17)
+turn.207       text aslant: some dots at the strokes' edges (11.17)
+turn.216       text aslant: some dots at the strokes' edges (11.17)
+turn.234       text aslant: some dots at the strokes' edges (11.17)
+turn.316       3.1's Modern: w16 maps to no vector font
+turn.317       3.1's Modern: w16 maps to no vector font
+turn.319       3.1's Modern: w16 maps to no vector font
+turn.320       3.1's Modern: w16 maps to no vector font
+turn.322       3.1's Modern: w16 maps to no vector font
+turn.324       3.1's Modern: w16 maps to no vector font
+turn.325       3.1's Modern: w16 maps to no vector font
+turn.326       3.1's Modern: w16 maps to no vector font
+turn.328       3.1's Modern: w16 maps to no vector font
+turn.329       3.1's Modern: w16 maps to no vector font
+turn.331       3.1's Modern: w16 maps to no vector font
+turn.333       3.1's Modern: w16 maps to no vector font
+turn.334       3.1's Modern: w16 maps to no vector font
+turn.335       3.1's Modern: w16 maps to no vector font
+turn.337       3.1's Modern: w16 maps to no vector font
+turn.338       3.1's Modern: w16 maps to no vector font
+turn.340       3.1's Modern: w16 maps to no vector font
+turn.342       3.1's Modern: w16 maps to no vector font
+turn.343       3.1's Modern: w16 maps to no vector font
+turn.344       3.1's Modern: w16 maps to no vector font
+turn.346       3.1's Modern: w16 maps to no vector font
+turn.347       3.1's Modern: w16 maps to no vector font
+turn.349       3.1's Modern: w16 maps to no vector font
+turn.351       3.1's Modern: w16 maps to no vector font
+turn.352       3.1's Modern: w16 maps to no vector font
+turn.353       3.1's Modern: w16 maps to no vector font
+turn.355       3.1's Modern: w16 maps to no vector font
+turn.356       3.1's Modern: w16 maps to no vector font
+turn.358       3.1's Modern: w16 maps to no vector font
+turn.360       3.1's Modern: w16 maps to no vector font
+turn.361       3.1's Modern: w16 maps to no vector font
+turn.362       3.1's Modern: w16 maps to no vector font
+turn.364       3.1's Modern: w16 maps to no vector font
+turn.365       3.1's Modern: w16 maps to no vector font
+turn.367       3.1's Modern: w16 maps to no vector font
+turn.369       3.1's Modern: w16 maps to no vector font
+turn.370       3.1's Modern: w16 maps to no vector font
+turn.371       3.1's Modern: w16 maps to no vector font
+turn.373       3.1's Modern: w16 maps to no vector font
+turn.374       3.1's Modern: w16 maps to no vector font
+turn.376       3.1's Modern: w16 maps to no vector font
+turn.378       3.1's Modern: w16 maps to no vector font
+turn.379       3.1's Modern: w16 maps to no vector font
+turn.380       3.1's Modern: w16 maps to no vector font
+turn.382       3.1's Modern: w16 maps to no vector font
+turn.383       3.1's Modern: w16 maps to no vector font
+turn.385       3.1's Modern: w16 maps to no vector font
+turn.387       3.1's Modern: w16 maps to no vector font
+turn.388       3.1's Modern: w16 maps to no vector font
+turn.389       3.1's Modern: w16 maps to no vector font
+turn.391       3.1's Modern: w16 maps to no vector font
+turn.392       3.1's Modern: w16 maps to no vector font
+turn.394       3.1's Modern: w16 maps to no vector font
+turn.396       3.1's Modern: w16 maps to no vector font

@@ -3390,6 +3390,45 @@ $(DOS)/GD17.EXE: $(B)/tests/start.o $(B)/tests/gd17.o tests/apps/app.lnk
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/gd17.map file { $(B)/tests/start.o $(B)/tests/gd17.o }
+# GD18.EXE: GDI's objects, DCs, regions, bitmaps, DIBs, palettes and
+# drawing at their edges (tests/apps/gd18.c; the boot-test case gdispec);
+# GD18A.EXE the same marked as made for 3.1
+gdprobes: $(DOS)/GD18.EXE $(DOS)/GD18A.EXE
+dos: $(DOS)/GD18.EXE $(DOS)/GD18A.EXE
+$(B)/tests/gd18.o: tests/apps/gdspec.h
+$(DOS)/GD18.EXE: $(B)/tests/start.o $(B)/tests/gd18.o $(B)/gdi/i4.o tests/apps/app.lnk tests/apps/fn.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/fn.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/gd18.map file { $(B)/tests/start.o $(B)/tests/gd18.o $(B)/gdi/i4.o }
+$(DOS)/GD18A.EXE: $(DOS)/GD18.EXE tools/nemark.py
+	cp $< $@
+	python3 tools/nemark.py $@ 3.10
+# GD19.EXE: fonts beyond the mapper: names, outline metrics, glyph outlines,
+# turned text (tests/apps/gd19.c; the boot-test case gdispec)
+gdprobes: $(DOS)/GD19.EXE
+dos: $(DOS)/GD19.EXE
+$(B)/tests/gd19.o: tests/apps/gdspec.h
+$(DOS)/GD19.EXE: $(B)/tests/start.o $(B)/tests/gd19.o $(B)/gdi/i4.o tests/apps/app.lnk tests/apps/fn.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/fn.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/gd19.map file { $(B)/tests/start.o $(B)/tests/gd19.o $(B)/gdi/i4.o }
+# GD20.EXE: printing on GDP.DRV, a driver that writes down what GDI asks of
+# it (tests/apps/gd20.c, tests/drv/gdp.c; the boot-test case gdispec)
+gdprobes: $(DOS)/GD20.EXE $(DOS)/GDP.DRV
+dos: $(DOS)/GD20.EXE $(DOS)/GDP.DRV
+$(B)/tests/gd20.o: tests/apps/gdspec.h
+$(DOS)/GD20.EXE: $(B)/tests/start.o $(B)/tests/gd20.o $(B)/gdi/i4.o tests/apps/app.lnk tests/apps/fn.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/fn.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/gd20.map file { $(B)/tests/start.o $(B)/tests/gd20.o $(B)/gdi/i4.o }
+$(B)/drv/tests/gdp.o: tests/drv/gdp.c drivers/ddk.h
+	@mkdir -p $(@D)
+	$(WCC) $(TCFLAGS) -zu -fo=$@ $<
+$(DOS)/GDP.DRV: $(B)/tests/dllstart.o $(B)/drv/tests/gdp.o tests/apps/dll.lnk tests/drv/gdp.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @tests/drv/gdp.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/drv/tests/gdp.map file { $(B)/tests/dllstart.o $(B)/drv/tests/gdp.o }
+	python3 tools/nemark.py $@ 3.10
 # GD12.EXE: integer-scaled fonts drawn for GD1's log (tests/apps/gd12.c;
 # tests/gdiboot.sh -l with it as the shell)
 gdprobes: $(DOS)/GD12.EXE

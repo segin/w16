@@ -1,0 +1,12 @@
+# GD20: observations where w16's GDI still differs from Windows 3.1's
+# (tests/gdi/gd20ref.txt), with the reason; tools/gdspec.py cmp leaves them out
+# and names those that no longer differ (ARCHITECTURE.md 11.17).
+banddoc.007    QueryAbort hands on its error code: gdi/spool.c
+bandesc.032    SaveDC on a DC that prints in bands: 3.1 has saved it once itself
+bandesc.036    SaveDC on a DC that prints in bands: 3.1 has saved it once itself
+bits.012       3.1 copies a printer's DIB bitmap once more within memory
+bits.013       3.1 copies a printer's DIB bitmap once more within memory
+bits.014       Set/GetDIBits for a printer without DeviceBitmapBits: w16 does it itself
+bits.015       Set/GetDIBits for a printer without DeviceBitmapBits: w16 does it itself
+bits.017       Set/GetDIBits for a printer without DeviceBitmapBits: w16 does it itself
+doc.007        QueryAbort hands on its error code: gdi/spool.c

@@ -1,0 +1,600 @@
+keep.001 Plain=0001
+DRV Enable style=8001 device='Plain' output='LPT3:' init=NULL
+DRV Enable style=8000 device='Plain' output='LPT3:' init=NULL
+open.001 Plain=0001
+DRV Enable style=0001 device='Plain' output='LPT1:' init=NULL
+DRV Enable style=0000 device='Plain' output='LPT1:' init=NULL
+open.002 Plain=0001
+DRV Enable style=0001 device='Plain' output='LPT1:' init=NULL
+DRV Enable style=0000 device='Plain' output='LPT1:' init=NULL
+open.003 Plain=0001
+DRV Enable style=0001 device='Plain' output='LPT2:' init=NULL
+DRV Enable style=0000 device='Plain' output='LPT2:' init=NULL
+open.004 Plain=0001
+DRV Enable style=8001 device='Plain' output='LPT1:' init=NULL
+DRV Enable style=8000 device='Plain' output='LPT1:' init=NULL
+open.005 IsGDIObject(a)=0007
+open.006 IsGDIObject(d)=0008
+open.007 a ? DeleteDC(a) : 0=0001
+DRV Disable
+open.008 b ? DeleteDC(b) : 0=0001
+DRV Disable
+open.009 c ? DeleteDC(c) : 0=0001
+DRV Disable
+open.010 d ? DeleteDC(d) : 0=0001
+DRV Disable
+open.011 Share=0001
+DRV Enable style=0001 device='Share' output='LPT1:' init=NULL
+DRV Enable style=0000 device='Share' output='LPT1:' init=NULL
+open.012 Share=0001
+open.013 Share=0001
+DRV Enable style=0001 device='Share' output='LPT2:' init=NULL
+DRV Enable style=0000 device='Share' output='LPT2:' init=NULL
+open.014 Share=0001
+open.015 IsGDIObject(a)=0007
+open.016 IsGDIObject(d)=0008
+open.017 a ? DeleteDC(a) : 0=0001
+open.018 b ? DeleteDC(b) : 0=0001
+open.019 c ? DeleteDC(c) : 0=0001
+DRV Disable
+open.020 d ? DeleteDC(d) : 0=0001
+DRV Disable
+open.021 One=0001
+DRV Enable style=0001 device='One' output='LPT1:' init=NULL
+DRV Enable style=0000 device='One' output='LPT1:' init=NULL
+open.022 One=0000
+open.023 One=0001
+DRV Enable style=0001 device='One' output='LPT2:' init=NULL
+DRV Enable style=0000 device='One' output='LPT2:' init=NULL
+open.024 One=0000
+open.025 IsGDIObject(a)=0007
+open.026 IsGDIObject(d)=0000
+open.027 a ? DeleteDC(a) : 0=0001
+DRV Disable
+open.028 b ? DeleteDC(b) : 0=0000
+open.029 c ? DeleteDC(c) : 0=0001
+DRV Disable
+open.030 d ? DeleteDC(d) : 0=0000
+open.031 Refuse=0000
+DRV Enable style=0001 device='Refuse' output='LPT1:' init=NULL
+open.032 Plain=0000
+open.033 Plain=0001
+DRV Enable style=8001 device='Plain' output='none' init=NULL
+DRV Enable style=8000 device='Plain' output='none' init=NULL
+open.034 DeleteDC(a)=0001
+DRV Disable
+open.035 Plain=0001
+DRV Enable style=0001 device='Plain' output='' init=NULL
+DRV Enable style=0000 device='Plain' output='' init=NULL
+open.036 DeleteDC(a)=0001
+DRV Disable
+open.037 Plain=0001
+DRV Enable style=0001 device='Plain' output=NULL init=NULL
+DRV Enable style=0000 device='Plain' output=NULL init=NULL
+open.038 DeleteDC(a)=0001
+DRV Disable
+open.039 Plain=0001
+DRV Enable style=0001 device='Plain' output='LPT1:' init=NULL
+DRV Enable style=0000 device='Plain' output='LPT1:' init=NULL
+doc.001 IsGDIObject(dc)=0007
+doc.002 QueryAbort(dc, 0)=0001
+doc.003 SetAbortProc(dc, (ABORTPROC)ap) !# 0=0001
+doc.004 aborts=0000
+doc.005 QueryAbort(dc, 5)=0001
+doc.006 aborts=0001
+doc.007 abort_err=0005
+doc.008 abort_dc ## dc=0001
+doc.009 QueryAbort(dc, 0)=0000
+doc.010 QueryAbort(dc, 0)=1234
+doc.011 EndPage(dc)=FFFF
+doc.012 StartDoc(dc, &di)=0007
+DRV Control fn=0009 in=DC out=NULL
+DRV Control fn=000A in='A title' out.size=000A name='A title' output=NULL
+doc.013 EndPage(dc)=FFFF
+doc.014 StartPage(dc)=0001
+doc.015 StartPage(dc)=0001
+doc.016 Rectangle(dc, 10, 10, 50, 500)=0001
+DRV BitBlt x=000B y=000B w=0026 h=01E8 rop=00F0
+DRV Output style=0012 n=0005 x=000A y=000A clip=000A =000A =0032 =01F4
+doc.017 GetClipBox(dc, &rc)=0002
+doc.018 clip box l=0000
+doc.018 clip box t=0000
+doc.018 clip box r=0190
+doc.018 clip box b=0320
+doc.019 EndPage(dc)=0001
+DRV Control fn=0001 in=NULL out=NULL
+doc.020 aborts=0000
+doc.021 GetClipBox(dc, &rc)=0002
+doc.022 clip box l=0000
+doc.022 clip box t=0000
+doc.022 clip box r=0190
+doc.022 clip box b=0320
+doc.023 EndPage(dc)=FFFF
+doc.024 StartPage(dc)=0001
+doc.025 PatBlt(dc, 0, 390, 20, 20, 0x00000042L)=0001
+DRV BitBlt x=0000 y=0186 w=0014 h=0014 rop=0000
+doc.026 EndPage(dc)=0001
+DRV Control fn=0001 in=NULL out=NULL
+doc.027 EndDoc(dc)=0001
+DRV Control fn=000B in=NULL out=NULL
+doc.028 StartDoc(dc, &di)=0007
+DRV Control fn=0009 in=DC out=NULL
+DRV Control fn=000A in='A title' out.size=000A name='A title' output='FILE.OUT'
+doc.029 StartPage(dc)=0001
+doc.030 PatBlt(dc, 1, 2, 3, 4, 0x00000042L)=0001
+DRV BitBlt x=0001 y=0002 w=0003 h=0004 rop=0000
+doc.031 AbortDoc(dc)=0001
+DRV Control fn=0002 in=NULL out=NULL
+doc.032 EndPage(dc)=0001
+DRV Control fn=0001 in=NULL out=NULL
+doc.033 StartDoc(dc, &di)=0007
+DRV Control fn=0009 in=DC out=NULL
+DRV Control fn=000A in='A title' out.size=000A name='A title' output='FILE.OUT'
+doc.034 EndDoc(dc)=0001
+DRV Control fn=000B in=NULL out=NULL
+doc.035 StartDoc(dc, &di)=0007
+DRV Control fn=0009 in=DC out=NULL
+DRV Control fn=000A in=NULL out.size=000A name=NULL output=NULL
+doc.036 EndDoc(dc)=0001
+DRV Control fn=000B in=NULL out=NULL
+doc.037 StartDoc(dc, &di)=0007
+DRV Control fn=0009 in=DC out=NULL
+DRV Control fn=000A in='0123456789012345678901234567890123456789' out.size=0009 name='0123456789012345678901234567890123456789' output=NULL
+doc.038 AbortDoc(dc)=0001
+DRV Control fn=0002 in=NULL out=NULL
+doc.039 Escape(dc, 8, 2, (LPSTR)&q, 0)=0001
+DRV Control fn=0008 in=0003 out=NULL
+doc.040 Escape(dc, 8, 2, (LPSTR)&q, 0)=0000
+DRV Control fn=0008 in=0063 out=NULL
+doc.041 DeleteDC(dc)=0001
+DRV Disable
+doc.042 Plain=0001
+DRV Enable style=0001 device='Plain' output='LPT1:' init=NULL
+DRV Enable style=0000 device='Plain' output='LPT1:' init=NULL
+esc.001 Escape(dc, 9, 0, (LPSTR)ap, 0) !# 0=0001
+esc.002 Escape(dc, 10, 5, 'Title', 0)=0007
+DRV Control fn=0009 in=DC out=NULL
+DRV Control fn=000A in='Title' out=NULL
+esc.003 LineTo(dc, 100, 700)=0001
+DRV Output style=0012 n=0002 x=0000 y=0000 clip=0000 =0000 =0065 =02BD
+esc.004 Escape(dc, 1, 0, 0, 0)=0001
+DRV Control fn=0001 in=NULL out=NULL
+esc.005 aborts=0000
+esc.006 Escape(dc, 3, 0, 0, (LPSTR)&rc)=0001
+DRV Control fn=0003 in=NULL out
+esc.007 band l=0000
+esc.007 band t=0000
+esc.007 band r=0190
+esc.007 band b=0190
+esc.008 GetClipBox(dc, &bx)=0002
+esc.009 clip box l=0000
+esc.009 clip box t=0000
+esc.009 clip box r=0190
+esc.009 clip box b=0320
+esc.010 PatBlt(dc, 10, 10, 20, 600, 0x00000042L)=0001
+DRV BitBlt x=000A y=000A w=0014 h=0258 rop=0000
+esc.011 Escape(dc, 3, 0, 0, (LPSTR)&rc)=0001
+DRV Control fn=0003 in=NULL out
+esc.012 band l=0000
+esc.012 band t=0190
+esc.012 band r=0190
+esc.012 band b=0320
+esc.013 GetClipBox(dc, &bx)=0002
+esc.014 clip box l=0000
+esc.014 clip box t=0000
+esc.014 clip box r=0190
+esc.014 clip box b=0320
+esc.015 PatBlt(dc, 10, 10, 20, 600, 0x00000042L)=0001
+DRV BitBlt x=000A y=000A w=0014 h=0258 rop=0000
+esc.016 Escape(dc, 3, 0, 0, (LPSTR)&rc)=0001
+DRV Control fn=0003 in=NULL out
+esc.017 band l=0000
+esc.017 band t=0000
+esc.017 band r=0000
+esc.017 band b=0000
+esc.018 GetClipBox(dc, &bx)=0002
+esc.019 clip box l=0000
+esc.019 clip box t=0000
+esc.019 clip box r=0190
+esc.019 clip box b=0320
+esc.020 PatBlt(dc, 10, 10, 20, 600, 0x00000042L)=0001
+DRV BitBlt x=000A y=000A w=0014 h=0258 rop=0000
+esc.021 Escape(dc, 11, 0, 0, 0)=0001
+DRV Control fn=000B in=NULL out=NULL
+esc.022 GetClipBox(dc, &bx)=0002
+esc.023 clip box after l=0000
+esc.023 clip box after t=0000
+esc.023 clip box after r=0190
+esc.023 clip box after b=0320
+esc.024 Escape(dc, 10, 5, 'Title', 0)=0007
+DRV Control fn=0009 in=DC out=NULL
+DRV Control fn=000A in='Title' out=NULL
+esc.025 PatBlt(dc, 1, 1, 2, 2, 0x00000042L)=0001
+DRV BitBlt x=0001 y=0001 w=0002 h=0002 rop=0000
+esc.026 Escape(dc, 2, 0, 0, 0)=0001
+DRV Control fn=0002 in=NULL out=NULL
+esc.027 Escape(dc, 7, 2, (LPSTR)&on, 0)=0001
+DRV Control fn=0007 in=0001 out=NULL
+esc.028 Escape(dc, 12, 0, 0, (LPSTR)&p)=0001
+DRV Control fn=000C in=NULL out
+esc.029 p.x=01A4
+esc.030 Escape(dc, 6, 0, 0, 0)=0001
+DRV Control fn=0006 in=NULL out=NULL
+esc.031 Escape(dc, 99, 0, 0, 0)=0001
+DRV Control fn=0063 in=NULL out=NULL
+esc.032 SaveDC(dc)=0001
+esc.033 Escape(dc, 9, 0, 0, 0)=0000
+esc.034 QueryAbort(dc, 0)=0001
+esc.035 aborts=0000
+esc.036 RestoreDC(dc, -1)=0001
+esc.037 QueryAbort(dc, 0)=0001
+esc.038 aborts=0000
+esc.039 m !# 0=0001
+esc.040 0=0000
+esc.041 Escape(m, 3, 0, 0, (LPSTR)&rc)=0000
+esc.042 Escape(m, 9, 0, (LPSTR)ap, 0)=0000
+esc.043 StartPage(m)=0001
+esc.044 EndPage(m)=0000
+esc.045 DeleteDC(m)=0001
+esc.046 DeleteDC(dc)=0001
+DRV Disable
+esc.047 Plain=0001
+DRV Enable style=0001 device='Plain' output='LPT1:' init=NULL
+DRV Enable style=0000 device='Plain' output='LPT1:' init=NULL
+bits.001 bm.bmPlanes=0001
+bits.002 bm.bmBitsPixel=0001
+bits.003 0=0000
+bits.004 o !# 0=0001
+bits.005 PatBlt(m, 0, 0, 16, 16, 0x00FF0062L)=0001
+DRV BitBlt bitmap x=0000 y=0000 w=0010 h=0010 rop=00FF
+bits.006 BitBlt(dc, 5, 6, 16, 16, m, 0, 0, 0x00CC0020L)=0001
+DRV BitBlt x=0005 y=0006 w=0010 h=0010 rop=00CC from bitmap sx=0000 sy=0000 planes=0001
+bits.007 BitBlt(dc, 5, 6, 30, 30, m, -4, 3, 0x00CC0020L)=0001
+DRV BitBlt x=0005 y=0006 w=001E h=001E rop=00CC from bitmap sx=FFFC sy=0003 planes=0001
+bits.008 StretchBlt(dc, 5, 6, 32, 24, m, 0, 0, 16, 16, 0x00CC0020L)=0001
+DRV BitBlt x=0005 y=0006 w=0020 h=0018 rop=00CC from bitmap sx=0000 sy=0000 planes=0001
+bits.009 BitBlt(m, 0, 0, 8, 8, dc, 3, 3, 0x00CC0020L)=0001
+DRV BitBlt bitmap x=0000 y=0000 w=0008 h=0008 rop=00CC from device sx=0003 sy=0003
+bits.010 BitBlt(dc, 0, 0, 8, 8, dc, 3, 3, 0x00CC0020L)=0001
+DRV BitBlt x=0000 y=0000 w=0008 h=0008 rop=00CC from device sx=0003 sy=0003
+bits.011 SetDIBitsToDevice(dc, 1, 2, 8, 8, 0, 0, 0, 8, bits, (BITMAPINFO __far *)&bi, 0)=0008
+DRV BitBlt x=0001 y=0002 w=0008 h=0008 rop=00CC from bitmap sx=0000 sy=0000 planes=0001
+bits.012 StretchDIBits(dc, 1, 2, 8, 8, 0, 0, 8, 8, bits, (BITMAPINFO __far *)&bi, 0, 0x00CC0020L)=0008
+DRV BitBlt bitmap x=0000 y=0000 w=0008 h=0008 rop=00CC from bitmap sx=0000 sy=0000 planes=0001
+DRV BitBlt x=0001 y=0002 w=0008 h=0008 rop=00CC from bitmap sx=0000 sy=0000 planes=0001
+bits.013 StretchDIBits(dc, 1, 2, 24, 16, 0, 0, 8, 8, bits, (BITMAPINFO __far *)&bi, 0, 0x00CC0020L)=0008
+DRV BitBlt bitmap x=0000 y=0000 w=0008 h=0008 rop=00CC from bitmap sx=0000 sy=0000 planes=0001
+DRV BitBlt x=0001 y=0002 w=0018 h=0010 rop=00CC from bitmap sx=0000 sy=0000 planes=0001
+bits.014 SetDIBits(dc, b, 0, 8, bits, (BITMAPINFO __far *)&bi, 0)=0000
+bits.015 GetDIBits(dc, b, 0, 8, bits, (BITMAPINFO __far *)&bi, 0)=0008
+DRV BitBlt bitmap x=0000 y=0000 w=0008 h=0008 rop=00CC from bitmap sx=0000 sy=0000 planes=0001
+bits.016 BitBlt(dc, 5, 6, 16, 16, s, 0, 0, 0x00CC0020L)=0000
+bits.017 BitBlt(m, 5, 6, 16, 16, s, 0, 0, 0x00CC0020L)=0001
+bits.018 SetPixel(dc, 7, 8, RGB(1, 2, 3)) lo=0201
+bits.018 SetPixel(dc, 7, 8, RGB(1, 2, 3)) hi=0003
+bits.019 0=0000
+DRV Pixel x=0007 y=0008 set
+bits.020 GetPixel(dc, 7, 8) lo=0000
+bits.020 GetPixel(dc, 7, 8) hi=0000
+bits.021 0=0000
+DRV Pixel x=0007 y=0008 get
+bits.022 DeleteDC(dc)=0001
+DRV Disable
+bits.023 Plain=0001
+DRV Enable style=0001 device='Plain' output='LPT1:' init=NULL
+DRV Enable style=0000 device='Plain' output='LPT1:' init=NULL
+enum.001 EnumFonts(dc, n[i], f, (LPSTR)1)=0001
+DRV EnumDFonts face=NULL
+enum.002 nenum=0010
+enum.003 EnumFontFamilies(dc, n[i], f, (LPSTR)1)=0001
+DRV EnumDFonts face=NULL
+enum.004 nenum=0010
+enum.005 EnumFonts(dc, n[i], f, (LPSTR)1)=0001
+DRV EnumDFonts face='Gdp Font'
+enum.006 nenum=0002
+enum.007 EnumFontFamilies(dc, n[i], f, (LPSTR)1)=0001
+DRV EnumDFonts face='Gdp Font'
+enum.008 nenum=0002
+enum.009 EnumFonts(dc, n[i], f, (LPSTR)1)=0001
+DRV EnumDFonts face='Helv'
+enum.010 nenum=0006
+enum.011 EnumFontFamilies(dc, n[i], f, (LPSTR)1)=0001
+DRV EnumDFonts face='Helv'
+enum.012 nenum=0006
+enum.013 EnumFonts(dc, n[i], f, (LPSTR)1)=0001
+DRV EnumDFonts face='Arial'
+enum.014 nenum=0004
+enum.015 EnumFontFamilies(dc, n[i], f, (LPSTR)1)=0001
+DRV EnumDFonts face='Arial'
+enum.016 nenum=0004
+enum.017 EnumObjects(dc, i, g, (LPSTR)1)=0001
+DRV EnumObj style=0000
+enum.018 nenum=0002
+enum.019 EnumObjects(dc, i, g, (LPSTR)1)=0001
+DRV EnumObj style=0001
+enum.020 nenum=0002
+enum.021 EnumObjects(dc, i, g, (LPSTR)1)=0001
+DRV EnumObj style=0002
+enum.022 nenum=0002
+enum.023 EnumObjects(dc, i, g, (LPSTR)1)=0001
+DRV EnumObj style=0003
+enum.024 nenum=0002
+enum.025 EnumObjects(dc, 1, g, (LPSTR)0)=0000
+DRV EnumObj style=0001
+enum.026 EnumObjects(hscr, i, g, (LPSTR)3)=0003
+enum.027 nenum=0050
+enum.028 EnumObjects(hscr, i, g, (LPSTR)3)=0003
+enum.029 nenum=00DD
+enum.030 EnumObjects(0, 1, g, (LPSTR)3)=0000
+enum.031 EnumObjects(m, OBJ_PEN, g, (LPSTR)3)=0003
+enum.032 nenum=0050
+enum.033 Times New Roman=CAC3
+enum.034 tm.tmHeight=0014
+enum.035 DeleteDC(dc)=0001
+DRV Disable
+enum.036 Plain=0001
+DRV Enable style=0001 device='Plain' output='LPT1:' init=NULL
+DRV Enable style=0000 device='Plain' output='LPT1:' init=NULL
+DRV Control fn=0008 in=0080 out=NULL
+env.001 n ## dc=0000
+env.002 n !# 0=0000
+env.003 GetROP2(dc)=0003
+env.004 GetCurrentPosition(dc) lo=0009
+env.004 GetCurrentPosition(dc) hi=0008
+env.005 StartPage(dc)=0001
+env.006 ResetDC(dc, &dm) !# 0=0000
+env.007 EndPage(dc)=0001
+DRV Control fn=0001 in=NULL out=NULL
+env.008 ResetDC(hscr, &dm) !# 0=0000
+env.009 ResetDC(0, &dm) !# 0=0000
+env.010 DeleteDC(dc)=0001
+DRV Disable
+env.011 GetEnvironment('LPT1:', &got, sizeof got)=0000
+env.012 SetEnvironment('LPT1:', &dm, sizeof dm)=0044
+env.013 GetEnvironment('LPT1:', NULL, 0)=0060
+env.014 GetEnvironment('LPT1:', &got, 10)=000A
+env.015 hash(&got, 16)=EFF6
+env.016 GetEnvironment('LPT1:', &got, 1000)=0060
+env.017 hash(&got, sizeof got)=F34B
+env.018 GetEnvironment('lpt1:', &got, sizeof got)=0044
+env.019 GetEnvironment('LPT1', &got, sizeof got)=0044
+env.020 GetEnvironment('LPT2:', &got, sizeof got)=0000
+env.021 SetEnvironment('LPT2:', &dm, 20)=0014
+env.022 GetEnvironment('LPT2:', NULL, 0)=0020
+env.023 SetEnvironment('LPT1:', &dm, 0)=FFFF
+env.024 GetEnvironment('LPT1:', NULL, 0)=0000
+env.025 SetEnvironment('LPT1:', NULL, 5)=0005
+env.026 SetEnvironment('LPT2:', NULL, 0)=FFFF
+env.027 GetEnvironment('LPT2:', NULL, 0)=0000
+env.028 Q=0001
+DRV Enable style=0001 device='Q' output='LPT1:' init=NULL
+DRV Enable style=0000 device='Q' output='LPT1:' init=NULL
+DRV Control fn=0008 in=0080 out=NULL
+DRV Enable style=0001 device='Q' output='LPT1' init
+DRV Enable style=0000 device='Q' output='LPT1' init
+DRV Control fn=0080 in=0001 out=NULL
+DRV Disable
+reset.001 n ## dc=0001
+reset.002 n !# 0=0001
+reset.003 GetROP2(dc)=000D
+reset.004 GetCurrentPosition(dc) lo=0000
+reset.004 GetCurrentPosition(dc) hi=0000
+reset.005 StartPage(dc)=0001
+reset.006 ResetDC(dc, &dm) !# 0=0000
+reset.007 EndPage(dc)=0001
+DRV Control fn=0001 in=NULL out=NULL
+reset.008 ResetDC(hscr, &dm) !# 0=0000
+reset.009 ResetDC(0, &dm) !# 0=0000
+reset.010 DeleteDC(dc)=0001
+DRV Disable
+reset.011 Band=0001
+DRV Enable style=0001 device='Band' output='LPT1:' init=NULL
+DRV Enable style=0000 device='Band' output='LPT1:' init=NULL
+banddoc.001 IsGDIObject(dc)=000A
+banddoc.002 QueryAbort(dc, 0)=0001
+banddoc.003 SetAbortProc(dc, (ABORTPROC)ap) !# 0=0001
+banddoc.004 aborts=0000
+banddoc.005 QueryAbort(dc, 5)=0001
+banddoc.006 aborts=0001
+banddoc.007 abort_err=0005
+banddoc.008 abort_dc ## dc=0001
+banddoc.009 QueryAbort(dc, 0)=0000
+banddoc.010 QueryAbort(dc, 0)=1234
+banddoc.011 EndPage(dc)=FFFF
+banddoc.012 StartDoc(dc, &di)=0007
+DRV Control fn=0009 in=DC out=NULL
+DRV Control fn=000A in='A title' out.size=000A name='A title' output=NULL
+banddoc.013 EndPage(dc)=FFFF
+banddoc.014 StartPage(dc)=0001
+banddoc.015 StartPage(dc)=0001
+banddoc.016 Rectangle(dc, 10, 10, 50, 500)=0001
+banddoc.017 GetClipBox(dc, &rc)=0002
+banddoc.018 clip box l=0000
+banddoc.018 clip box t=0000
+banddoc.018 clip box r=0190
+banddoc.018 clip box b=0320
+banddoc.019 EndPage(dc)=0001
+DRV Control fn=0003 in out
+DRV BitBlt x=000B y=000B w=0026 h=0185 rop=00F0
+DRV Output style=0012 n=0005 x=000A y=000A clip=000A =000A =0032 =0190
+DRV Control fn=0003 in out
+DRV BitBlt x=000B y=0190 w=0026 h=0063 rop=00F0
+DRV Output style=0012 n=0005 x=000A y=000A clip=000A =0190 =0032 =01F4
+DRV Control fn=0003 in out
+DRV Control fn=0001 in=NULL out=NULL
+banddoc.020 aborts=0002
+banddoc.021 GetClipBox(dc, &rc)=0002
+banddoc.022 clip box l=0000
+banddoc.022 clip box t=0000
+banddoc.022 clip box r=0190
+banddoc.022 clip box b=0320
+banddoc.023 EndPage(dc)=FFFF
+banddoc.024 StartPage(dc)=0001
+banddoc.025 PatBlt(dc, 0, 390, 20, 20, 0x00000042L)=0001
+banddoc.026 EndPage(dc)=0001
+DRV Control fn=0003 in out
+DRV BitBlt x=0000 y=0186 w=0014 h=000A rop=0000
+DRV Control fn=0003 in out
+DRV BitBlt x=0000 y=0190 w=0014 h=000A rop=0000
+DRV Control fn=0003 in out
+DRV Control fn=0001 in=NULL out=NULL
+banddoc.027 EndDoc(dc)=0001
+DRV Control fn=000B in=NULL out=NULL
+banddoc.028 StartDoc(dc, &di)=0007
+DRV Control fn=0009 in=DC out=NULL
+DRV Control fn=000A in='A title' out.size=000A name='A title' output='FILE.OUT'
+banddoc.029 StartPage(dc)=0001
+banddoc.030 PatBlt(dc, 1, 2, 3, 4, 0x00000042L)=0001
+banddoc.031 AbortDoc(dc)=0001
+DRV Control fn=0002 in=NULL out=NULL
+banddoc.032 EndPage(dc)=FFFF
+banddoc.033 StartDoc(dc, &di)=0007
+DRV Control fn=0009 in=DC out=NULL
+DRV Control fn=000A in='A title' out.size=000A name='A title' output='FILE.OUT'
+banddoc.034 EndDoc(dc)=0001
+DRV Control fn=000B in=NULL out=NULL
+banddoc.035 StartDoc(dc, &di)=0007
+DRV Control fn=0009 in=DC out=NULL
+DRV Control fn=000A in=NULL out.size=000A name=NULL output=NULL
+banddoc.036 EndDoc(dc)=0001
+DRV Control fn=000B in=NULL out=NULL
+banddoc.037 StartDoc(dc, &di)=0007
+DRV Control fn=0009 in=DC out=NULL
+DRV Control fn=000A in='0123456789012345678901234567890123456789' out.size=0009 name='0123456789012345678901234567890123456789' output=NULL
+banddoc.038 AbortDoc(dc)=0001
+DRV Control fn=0002 in=NULL out=NULL
+banddoc.039 Escape(dc, 8, 2, (LPSTR)&q, 0)=0001
+DRV Control fn=0008 in=0003 out=NULL
+banddoc.040 Escape(dc, 8, 2, (LPSTR)&q, 0)=0000
+DRV Control fn=0008 in=0063 out=NULL
+banddoc.041 DeleteDC(dc)=0001
+DRV Disable
+banddoc.042 Band=0001
+DRV Enable style=0001 device='Band' output='LPT1:' init=NULL
+DRV Enable style=0000 device='Band' output='LPT1:' init=NULL
+bandesc.001 Escape(dc, 9, 0, (LPSTR)ap, 0) !# 0=0001
+bandesc.002 Escape(dc, 10, 5, 'Title', 0)=0007
+DRV Control fn=0009 in=DC out=NULL
+DRV Control fn=000A in='Title' out=NULL
+bandesc.003 LineTo(dc, 100, 700)=0001
+bandesc.004 Escape(dc, 1, 0, 0, 0)=0001
+DRV Control fn=0003 in out
+DRV Output style=0012 n=0002 x=0000 y=0000 clip=0000 =0000 =0065 =0190
+DRV Control fn=0003 in out
+DRV Output style=0012 n=0002 x=0000 y=0000 clip=0000 =0190 =0065 =02BD
+DRV Control fn=0003 in out
+DRV Control fn=0001 in=NULL out=NULL
+bandesc.005 aborts=0002
+bandesc.006 Escape(dc, 3, 0, 0, (LPSTR)&rc)=0001
+DRV Control fn=0003 in out
+bandesc.007 band l=0000
+bandesc.007 band t=0000
+bandesc.007 band r=0190
+bandesc.007 band b=0190
+bandesc.008 GetClipBox(dc, &bx)=0002
+bandesc.009 clip box l=0000
+bandesc.009 clip box t=0000
+bandesc.009 clip box r=0190
+bandesc.009 clip box b=0190
+bandesc.010 PatBlt(dc, 10, 10, 20, 600, 0x00000042L)=0001
+DRV BitBlt x=000A y=000A w=0014 h=0186 rop=0000
+bandesc.011 Escape(dc, 3, 0, 0, (LPSTR)&rc)=0001
+DRV Control fn=0003 in out
+bandesc.012 band l=0000
+bandesc.012 band t=0190
+bandesc.012 band r=0190
+bandesc.012 band b=0320
+bandesc.013 GetClipBox(dc, &bx)=0002
+bandesc.014 clip box l=0000
+bandesc.014 clip box t=0190
+bandesc.014 clip box r=0190
+bandesc.014 clip box b=0320
+bandesc.015 PatBlt(dc, 10, 10, 20, 600, 0x00000042L)=0001
+DRV BitBlt x=000A y=0190 w=0014 h=00D2 rop=0000
+bandesc.016 Escape(dc, 3, 0, 0, (LPSTR)&rc)=0001
+DRV Control fn=0003 in out
+bandesc.017 band l=0000
+bandesc.017 band t=0000
+bandesc.017 band r=0000
+bandesc.017 band b=0000
+bandesc.018 GetClipBox(dc, &bx)=0002
+bandesc.019 clip box l=0000
+bandesc.019 clip box t=0000
+bandesc.019 clip box r=0190
+bandesc.019 clip box b=0320
+bandesc.020 PatBlt(dc, 10, 10, 20, 600, 0x00000042L)=0001
+bandesc.021 Escape(dc, 11, 0, 0, 0)=0001
+DRV Control fn=000B in=NULL out=NULL
+bandesc.022 GetClipBox(dc, &bx)=0002
+bandesc.023 clip box after l=0000
+bandesc.023 clip box after t=0000
+bandesc.023 clip box after r=0190
+bandesc.023 clip box after b=0320
+bandesc.024 Escape(dc, 10, 5, 'Title', 0)=0007
+DRV Control fn=0009 in=DC out=NULL
+DRV Control fn=000A in='Title' out=NULL
+bandesc.025 PatBlt(dc, 1, 1, 2, 2, 0x00000042L)=0001
+bandesc.026 Escape(dc, 2, 0, 0, 0)=0001
+DRV Control fn=0002 in=NULL out=NULL
+bandesc.027 Escape(dc, 7, 2, (LPSTR)&on, 0)=0001
+DRV Control fn=0007 in=0001 out=NULL
+bandesc.028 Escape(dc, 12, 0, 0, (LPSTR)&p)=0001
+DRV Control fn=000C in=NULL out
+bandesc.029 p.x=01A4
+bandesc.030 Escape(dc, 6, 0, 0, 0)=0001
+DRV Control fn=0006 in=NULL out=NULL
+bandesc.031 Escape(dc, 99, 0, 0, 0)=0001
+DRV Control fn=0063 in=NULL out=NULL
+bandesc.032 SaveDC(dc)=0002
+bandesc.033 Escape(dc, 9, 0, 0, 0)=0000
+bandesc.034 QueryAbort(dc, 0)=0001
+bandesc.035 aborts=0000
+bandesc.036 RestoreDC(dc, -1)=0002
+bandesc.037 QueryAbort(dc, 0)=0001
+bandesc.038 aborts=0000
+bandesc.039 m !# 0=0001
+bandesc.040 0=0000
+bandesc.041 Escape(m, 3, 0, 0, (LPSTR)&rc)=0000
+bandesc.042 Escape(m, 9, 0, (LPSTR)ap, 0)=0000
+bandesc.043 StartPage(m)=0001
+bandesc.044 EndPage(m)=0000
+bandesc.045 DeleteDC(m)=0001
+bandesc.046 DeleteDC(dc)=0001
+DRV Disable
+bandesc.047 Plain=0001
+DRV Enable style=0001 device='Plain' output='LPT1:' init=NULL
+DRV Enable style=0000 device='Plain' output='LPT1:' init=NULL
+ptext.001 Escape(dc, 10, 5, 'Title', 0)=0007
+DRV Control fn=0009 in=DC out=NULL
+DRV Control fn=000A in='Title' out=NULL
+ptext.002 TextOut(dc, 20, 20, 'text', 4)=0001
+DRV ExtTextOut x=0014 y=0014 n=0004 opt=0000 'text' clip=0000 =0000 =0190 =0320
+ptext.003 TextOut(dc, 20, 396, 'over', 4)=0001
+DRV ExtTextOut x=0014 y=018C n=0004 opt=0000 'over' clip=0000 =0000 =0190 =0320
+ptext.004 Escape(dc, 1, 0, 0, 0)=0001
+DRV Control fn=0001 in=NULL out=NULL
+ptext.005 Escape(dc, 11, 0, 0, 0)=0001
+DRV Control fn=000B in=NULL out=NULL
+ptext.006 DeleteDC(dc)=0001
+DRV Disable
+ptext.007 Band=0001
+DRV Enable style=0001 device='Band' output='LPT1:' init=NULL
+DRV Enable style=0000 device='Band' output='LPT1:' init=NULL
+bandtext.001 Escape(dc, 10, 5, 'Title', 0)=0007
+DRV Control fn=0009 in=DC out=NULL
+DRV Control fn=000A in='Title' out=NULL
+bandtext.002 TextOut(dc, 20, 20, 'text', 4)=0001
+bandtext.003 TextOut(dc, 20, 396, 'over', 4)=0001
+bandtext.004 Escape(dc, 1, 0, 0, 0)=0001
+DRV Control fn=0003 in out
+DRV ExtTextOut x=0014 y=0014 n=0004 opt=0000 'text' clip=0000 =0000 =0190 =0190
+DRV ExtTextOut x=0014 y=018C n=0004 opt=0000 'over' clip=0000 =0000 =0190 =0190
+DRV Control fn=0003 in out
+DRV ExtTextOut x=0014 y=0014 n=0004 opt=0000 'text' clip=0000 =0190 =0190 =0320
+DRV ExtTextOut x=0014 y=018C n=0004 opt=0000 'over' clip=0000 =0190 =0190 =0320
+DRV Control fn=0003 in out
+DRV Control fn=0001 in=NULL out=NULL
+bandtext.005 Escape(dc, 11, 0, 0, 0)=0001
+DRV Control fn=000B in=NULL out=NULL
+bandtext.006 DeleteDC(dc)=0001
+DRV Disable

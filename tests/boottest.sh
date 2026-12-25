@@ -230,6 +230,13 @@
 #              log as 3.1's, tests/gdi/gd14ref.txt) with Microsoft's GDI
 #              and VGA.DRV,
 #              w16's GDI, w16's VGA.DRV and both: no FAIL
+#   gdispec    GD18, GD19 and GD20 (objects, DCs, coordinates, regions,
+#              bitmaps, DIBs, palettes, lines, curves and wide pens; the
+#              mapper, glyph outlines, turned text; printing on a driver
+#              that writes down what GDI asks it, whole pages and in bands)
+#              with w16's GDI: every observation as in 3.1's logs
+#              (tests/gdi/gd18ref.txt, gd18aref.txt, gd19ref.txt,
+#              gd20ref.txt) but those gd18-known.txt and so on explain
 #   gdisubst   GD16 (tests/gd16.sh: WIN.INI [FontSubstitutes] names of
 #              TrueType faces, Arial as Liberation Sans as on w16's tree;
 #              enumeration, CreateFont, GetTextFace, GetTextMetrics) with
@@ -1634,7 +1641,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel mousecom dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk userhotkey gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmhotwin woahot pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir tcpip tcptools ifshlp ramdrive clipsrv clipsrvlan winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
+cases=${*:-kernel mousecom dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk userhotkey gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdispec gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmhotwin woahot pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir tcpip tcptools ifshlp ramdrive clipsrv clipsrvlan winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -2838,6 +2845,41 @@ EOF
         done
         if [ "$r" = ok ]; then echo "ok   gdifont: GD10 (simulations, integer scaling), GD11 (font mapping) and GD14 (enumeration) with w16's GDI and VGA.DRV as with Microsoft's"
         else echo "FAIL gdifont: $r"; fails=$((fails + 1)); fi ;;
+    gdispec)
+        # GD18, GD18A (the same marked as made for 3.1), GD19 and GD20
+        # (tests/apps/gd18.c and so on; ARCHITECTURE.md 11.17) as the shell
+        # of Windows 3.1 with w16's GDI, their parts in a few runs side by
+        # side; tools/gdspec.py compares them with 3.1's own
+        r=ok
+        mkdir -p "$out/gdispec"
+        gdispec_run() {                 # NAME PROBE PART...
+            _n=$1 _p=$2; shift 2
+            mkdir -p "$out/gdispec/$_n"
+            echo "$*" > "$out/gdispec/$_n/GDPART.TXT"
+            REFRUN_FILES="$root/build/dos/GDP.DRV $out/gdispec/$_n/GDPART.TXT" \
+                "$root/tests/gdiheap.sh" -p "$root/build/dos/$_p.EXE" > "$out/gdispec-$_n.log" 2>&1
+        }
+        gdispec_run 18-1 GD18 objects getobject unrealize attr save savewhat map region rectin &
+        gdispec_run 18-2 GD18 shapergn clip bitmap palette draw ic dda flood user origin intern \
+            getdib dib hugebits names &
+        gdispec_run 18-3 GD18 shapes pens stretch stmap neg wide &
+        gdispec_run 18-4 GD18 ellall ellext &
+        gdispec_run 18a-1 GD18A rectin &
+        gdispec_run 19-1 GD19 mapper &
+        gdispec_run 19-2 GD19 names make text otm ggo turned shapes &
+        gdispec_run 20-1 GD20 open doc esc bits enum env reset banddoc bandesc ptext bandtext &
+        wait
+        for k in 18 18a 19 20; do
+            for f in "$out/gdispec-$k"-?.log; do
+                grep -q '^GD[0-9]* done' "$f" || { r="GD$k did not finish ($f)"; break 2; }
+            done
+            cat "$out/gdispec-$k"-?.log > "$out/gdispec-$k.log"
+            python3 "$root/tools/gdspec.py" cmp "$root/tests/gdi/gd${k}ref.txt" "$out/gdispec-$k.log" \
+                "$root/tests/gdi/gd$k-known.txt" > "$out/gdispec-$k.cmp" ||
+                { r="GD$k: $(head -1 "$out/gdispec-$k.cmp") ($out/gdispec-$k.cmp)"; break; }
+        done
+        if [ "$r" = ok ]; then echo "ok   gdispec: GD18, GD19 and GD20 with w16's GDI as with Microsoft's ($(cat "$out"/gdispec-*.cmp | awk '/observations/{n+=$1} END{print n}') observations)"
+        else echo "FAIL gdispec: $r"; fails=$((fails + 1)); fi ;;
     gdisubst)
         # GD16 (tests/apps/gd16.c, tests/gd16.sh): [FontSubstitutes]
         # names of TrueType faces and w16's font aliases (ARCHITECTURE.md
