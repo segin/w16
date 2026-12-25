@@ -295,6 +295,41 @@ to_rm_v:
         mov ebx, [cs:v_ebx]
         ret
 
+; vp_phys_of (ring 0): EBX = a linear address -> EAX = the physical one; CF if
+; nothing is mapped there
+vp_phys_of:
+        push es
+        push esi
+        mov ax, G_FLAT
+        mov es, ax
+        mov esi, ebx
+        shr esi, 22
+        shl esi, 2
+        add esi, [vp_phys]
+        add esi, [vp_add]
+        mov eax, [es:esi]
+        test al, 1
+        jz .no
+        and eax, 0FFFFF000h
+        add eax, [vp_add]
+        mov esi, ebx
+        shr esi, 10
+        and esi, 0FFCh
+        add esi, eax
+        mov eax, [es:esi]
+        test al, 1
+        jz .no
+        and eax, 0FFFFF000h
+        mov esi, ebx
+        and esi, 0FFFh
+        or eax, esi
+        clc
+        jmp .r
+.no:    stc
+.r:     pop esi
+        pop es
+        ret
+
 ; vp_physmap (ring 0): INT 31h 0800h with paging: the memory at BX:CX, SI:DI
 ; bytes, mapped at its own address, from the spare tables. CF if there is
 ; none left or the addresses mean something else already.

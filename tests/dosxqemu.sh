@@ -12,7 +12,8 @@
 #              EMM386 line at all
 # DOSXQ_SECS (default 40; the probe's run ends by itself), DOSXQ_ARGS (the
 # command tail after "WIN /S"), DOSXQ_DOSX=FILE (another w16 DOSX.EXE),
-# DOSXQ_MEM (megabytes, default 16), QEMU_CPU (default host with KVM).
+# DOSXQ_PRE=FILE (a program run before WIN, a TSR), DOSXQ_MEM (megabytes,
+# default 16), QEMU_CPU (default host with KVM).
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -29,12 +30,14 @@ printf 'FILES=30\r\nBUFFERS=20\r\nDEVICE=C:\\WINDOWS\\HIMEM.SYS\r\n' > "$out/CON
 [ "${1:-}" = none ] || printf 'DEVICE=C:\\WINDOWS\\EMM386.EXE %s\r\n' "$*" >> "$out/CONFIG.SYS"
 redir=' > C:\\OUT.TXT'
 [ "$probe" != win ] || redir=
-printf "@ECHO OFF\r\nPATH C:\\\\WINDOWS\r\nCD \\\\WINDOWS\r\nWIN /S ${DOSXQ_ARGS:-}$redir\r\nIF ERRORLEVEL 1 ECHO ERRORLEVEL >> C:\\\\OUT.TXT\r\nECHO WINEXIT >> C:\\\\OUT.TXT\r\nC:\\\\POWEROFF.COM\r\n" > "$out/AUTOEXEC.BAT"
+pre=; prefile=
+[ -z "${DOSXQ_PRE:-}" ] || { prefile=$DOSXQ_PRE; pre="C:\\\\$(basename "$DOSXQ_PRE")\r\n"; }
+printf "@ECHO OFF\r\n${pre}PATH C:\\\\WINDOWS\r\nCD \\\\WINDOWS\r\nWIN /S ${DOSXQ_ARGS:-}$redir\r\nIF ERRORLEVEL 1 ECHO ERRORLEVEL >> C:\\\\OUT.TXT\r\nECHO WINEXIT >> C:\\\\OUT.TXT\r\nC:\\\\POWEROFF.COM\r\n" > "$out/AUTOEXEC.BAT"
 [ -f "$root/build/hdd/MBR.BIN" ] || make -s -C "$root" build/hdd/MBR.BIN >/dev/null
 [ -f "$root/build/dos/POWEROFF.COM" ] || make -s -C "$root" build/dos/POWEROFF.COM >/dev/null
 img=$out/hdd.img
 python3 "$root/tools/mkhdd.py" "$img" --mbr "$root/build/hdd/MBR.BIN" --os tddos \
-    "$out/CONFIG.SYS" "$out/AUTOEXEC.BAT" "$root/build/dos/POWEROFF.COM" "$c=WINDOWS" > "$out/mkhdd.txt" 2>&1
+    "$out/CONFIG.SYS" "$out/AUTOEXEC.BAT" "$root/build/dos/POWEROFF.COM" $prefile "$c=WINDOWS" > "$out/mkhdd.txt" 2>&1
 accel=tcg; [ ! -w /dev/kvm ] || accel=kvm
 cpu=${QEMU_CPU:-}; [ -n "$cpu" ] || { [ $accel = kvm ] && cpu=host || cpu=qemu32; }
 mon=$out/mon.sock

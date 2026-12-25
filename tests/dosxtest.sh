@@ -22,6 +22,7 @@
 #                its path (what it prints and its errorlevel)
 #     -C LINE    one more dosbox.conf line (repeatable: "[dos]" "ems=false")
 #     -p FILE    a program run before WIN (a TSR), from C:\ (repeatable)
+#     -e FILE    a program run after WIN has ended, its output with WIN's
 # DOSXTEST_DOSX=FILE: use FILE as w16's DOSX (e.g. build/dos/DOSXT.EXE).
 # DX9 gets a floppy image as A: (BIOS drive 0) whose sectors hold their
 # own numbers (tests/scripts/mkfloppy.py --pattern), for its INT 13h test.
@@ -33,8 +34,8 @@ set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only: never the user's desktop
 root=$(cd "$(dirname "$0")/.." && pwd)
 ref=$root/.tools/ref/win31/cdrive
-which=both args= cpu=386 secs=60 out=$root/build/dosxtest quiet= inis= direct= conf= pre=
-while getopts m:a:c:t:o:qi:DC:p: opt; do
+which=both args= cpu=386 secs=60 out=$root/build/dosxtest quiet= inis= direct= conf= pre= post=
+while getopts m:a:c:t:o:qi:DC:p:e: opt; do
     case $opt in
     m) which=$OPTARG ;;
     a) args=$OPTARG ;;
@@ -46,6 +47,7 @@ while getopts m:a:c:t:o:qi:DC:p: opt; do
 $OPTARG" ;;
     D) direct=1 ;;
     p) pre="$pre $OPTARG" ;;
+    e) post="$post $OPTARG" ;;
     C) conf="$conf
 $OPTARG" ;;
     *) sed -n '2,/^set -eu/p' "$0" | sed '$d'; exit 2 ;;
@@ -82,6 +84,12 @@ run() {   # run PROBE HOST -> $out/PROBE.HOST.log
         prerun="$prerun
 $(basename "$f")"
     done
+    postrun=
+    for f in $post; do
+        cp "$f" "$work/c/"
+        postrun="$postrun
+C:\\$(basename "$f") >> C:\\OUT.TXT"
+    done
     start="WIN /S $args"
     # (WINDIR as WIN.COM sets it)
     [ -z "$direct" ] || start="SYSTEM\\DOSX.EXE $args"
@@ -117,7 +125,7 @@ mount c "$work/c"
 c:$prerun
 cd \\WINDOWS
 $start > C:\\OUT.TXT
-if errorlevel 1 echo ERRORLEVEL=NONZERO >> C:\\OUT.TXT
+if errorlevel 1 echo ERRORLEVEL=NONZERO >> C:\\OUT.TXT$postrun
 echo WINEXIT >> C:\\OUT.TXT
 exit
 CONF

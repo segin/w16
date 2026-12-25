@@ -37,11 +37,14 @@ s_stdsec        db '[standard]', 0
 s_int28         db 'int28filter', 0
 s_stacks        db 'stacks', 0
 s_stksize       db 'stacksize', 0
+s_netheap       db 'netheapsize', 0
 ; [standard]'s keys and where their numbers go
-ini_std         dw s_int28, int28f, s_stksize, set_size, s_stacks, set_stacks, 0
+ini_std         dw s_int28, int28f, s_stksize, set_size, s_stacks, set_stacks
+                dw s_netheap, net_kb, 0
 
 optab           dw op_reflect, op_int31, op_int21, op_excdef, op_int10, op_int15
                 dw op_int13, op_int2526, op_int33, op_int28
+                dw op_netbios, op_vds
 OP_COUNT        equ ($ - optab) / 2
 
 ; variables
@@ -61,6 +64,33 @@ set_size        dw STKSZ
 hs_end          dw 0            ; the host stacks' sizes (stack_sizes)
 h3_size         dw 0
 rm_deep         dw 0
+; NetBIOS (netbios.inc)
+net_kb          dw 8            ; NetHeapSize=
+nh_seg          dw 0            ; the heap, 0: there is none
+nh_end          dw 0
+; what each command does with its buffer (NC_*). Microsoft's DOSX has the
+; same for all but 71h and 72h, the sends without an acknowledgement: it
+; takes the first for unknown and passes the second's two buffers on
+; untranslated (DX12 01), so that the driver sends DOS memory
+nb_tab:
+                db 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0   ; 00h
+                db 4, 4, 4, 0, 8, 12, 12, 20, 0, 0, 0, 0, 0, 0, 0, 0   ; 10h
+                db 8, 12, 8, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0   ; 20h
+                db 4, 4, 4, 12, 12, 24, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0   ; 30h
+                db 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0   ; 40h
+                db 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0   ; 50h
+                db 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0   ; 60h
+                db 4, 8, 20, 8, 4, 4, 4, 8, 12, 8, 12, 12, 12, 8, 0, 0   ; 70h
+; the Virtual DMA Services' region
+                align 2
+vd_lin          dd 0
+vd_len          dd 0
+vd_phys         dd 0
+vd_run          dd 0
+vd_lin0         dd 0
+vd_len0         dd 0
+vd_fit          dd 0
+vd_off          dw 0
 ; VCPI (vcpi.inc)
 vcpi            db 0
 vp_used         db 0            ; spare page tables taken (0800h)

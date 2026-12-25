@@ -1150,7 +1150,11 @@ vectors_init:
         mov word [pmvec+26h*4], int26_stub
         mov word [pmvec+33h*4], int33_stub
         mov word [pmvec+4Bh*4], int4b_stub
-        mov word [pmvec+21h*4], int21_stub
+        cmp word [nh_seg], 0
+        je .nonb
+        mov word [pmvec+5Ch*4], int5c_stub
+        mov word [pmvec+2Ah*4], int2a_stub
+.nonb:  mov word [pmvec+21h*4], int21_stub
         mov word [pmvec+2Fh*4], int2f_stub
         mov word [pmvec+28h*4], int28_stub
         mov word [pmvec+31h*4], int31_stub
@@ -1370,13 +1374,24 @@ r0_rmx:
         je near .ps2
         sub sp, C_SIZE
         mov si, sp
-        mov bx, [bp+R_SIZE+2]
+        cmp byte [bp+R_SIZE], 3
+        jne .hint
+        ; or a NetBIOS command's completion (nb_entry): the client's post
+        ; routine, if it has one
+        call nb_post
+        jc near .back
+        jmp .hgo
+.hint:  mov bx, [bp+R_SIZE+2]
         shl bx, 2
         mov ax, [pmvec+bx]
         mov [si+C_IP], ax
         mov ax, [pmvec+bx+2]
         mov [si+C_CS], ax
-        mov ax, [h3_top]
+        xor ax, ax
+        mov [si+C_ES], ax
+        mov ax, [bp+R_EBX]
+        mov [si+C_BX], ax
+.hgo:   mov ax, [h3_top]
         push ax
         sub word [h3_top], H3_CHUNK
         sub ax, 6
@@ -1396,8 +1411,6 @@ r0_rmx:
         mov [si+C_FL], cx
         mov ax, [bp+R_EAX]
         mov [si+C_AX], ax
-        mov ax, [bp+R_EBX]
-        mov [si+C_BX], ax
         mov ax, [bp+R_ECX]
         mov [si+C_CX], ax
         mov ax, [bp+R_EDX]
@@ -1410,10 +1423,11 @@ r0_rmx:
         mov [si+C_BP], ax
         xor ax, ax
         mov [si+C_DS], ax
-        mov [si+C_ES], ax
         mov bx, si
         call r0_call3
         pop word [h3_top]
+        cmp byte [bp+R_SIZE], 3 ; (the driver gets its registers back)
+        je .back
         mov ax, [si+C_AX]
         mov [bp+R_EAX], ax
         mov ax, [si+C_BX]

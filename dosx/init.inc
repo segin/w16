@@ -107,6 +107,7 @@ start:  ; DOS: DS = ES = PSP, SS:SP from the header
         mov [h3_top], ax
         push ds
         pop es
+        call nb_init
         call run_kernel
         mov [exit_code], al
         mov dx, [pending_msg]
@@ -566,7 +567,7 @@ int28_default:
 .d:     ret
 
 ; ---------------------------------------------------------------------------
-; ini_read: [standard] Int28Filter=, Stacks=, StackSize=
+; ini_read: [standard] Int28Filter=, Stacks=, StackSize=, NetHeapSize=
 ; and w16's own [w16] LargeMemory= from SYSTEM.INI, looked for in
 ; DOSX's directory and then in the one above it (WINDOWS\SYSTEM\DOSX.EXE,
 ; WINDOWS\SYSTEM.INI), as w16's WIN386 finds it. A value starting with 0
@@ -1247,7 +1248,8 @@ cleanup:
         cmp byte [client_active], 0
         je .nc
         call client_rm_reset
-.nc:    ; (the video mode is left as the client left it: Microsoft's DOSX
+.nc:    call nb_done
+        ; (the video mode is left as the client left it: Microsoft's DOSX
         ; makes no INT 10h call after Windows' display driver set mode 3
         ; (E10, docs/notes/keyloss-handover.md); it is WIN.COM that sets
         ; text mode after WSWAP. w16's DOSX used to set back the mode it

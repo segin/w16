@@ -131,6 +131,8 @@ OP_INT13        equ 6
 OP_INT2526      equ 7
 OP_INT33        equ 8
 OP_INT28        equ 9
+OP_NETBIOS      equ 10  ; arg = the vector, 5Ch or 2Ah
+OP_VDS          equ 11
 
 FL_CF   equ 0001h
 FL_IF   equ 0200h

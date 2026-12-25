@@ -660,7 +660,8 @@
 #              Windows for Workgroups 3.11: SYSTEM.INI and CONTROL.INI, the
 #              messages the test drivers got, the screens
 #   dosxset    DOSX's SYSTEM.INI [standard] settings and stacks (DX11,
-#              tests/dosxtest.sh) as 3.1's; w16's DOSX above EMM386.EXE
+#              tests/dosxtest.sh), NetBIOS and the Virtual DMA Services
+#              (DX12 with NBSTUB) as 3.1's; w16's DOSX above EMM386.EXE
 #              through VCPI in QEMU (tests/dosxqemu.sh)
 #   printcpl   the Printers and Sound applets (MAIN.CPL, SND.CPL;
 #              ARCHITECTURE.md 14.11, 14.12): scenarios pr* and sd* of
@@ -2249,6 +2250,44 @@ EOF
             grep -q '^DX11 end' "$d/$i.ms" || [ "$r" != ok ] || r="run $i ended early under 3.1's DOSX ($d/$i)"
             cmp -s "$d/$i.ms" "$d/$i.w16" || [ "$r" != ok ] || r="run $i differs from 3.1's ($d/$i.ms, $i.w16)"
         done
+        # NetBIOS, its heap and the Virtual DMA Services (DX12), with NBSTUB
+        # in real mode ("s"; "e": run again after WIN: nothing may be pending)
+        # or without; commands whose buffers w16's treats otherwise on purpose
+        # (71h, 72h; what a receive's buffer holds before) and one byte of
+        # Microsoft's leftovers (07) are left out
+        : > "$d/runs12"
+        n=0
+        while IFS='|' read -r t c k; do
+            n=$((n + 1))
+            case $k in *s*) k="-p $root/build/dos/NBSTUB.COM${k#s}" ;; esac
+            case $k in *e) k="${k%e} -e $root/build/dos/NBSTUB.COM" ;; esac
+            echo "$d/n$n -t 60 -a $t -c $c $k DX12" >> "$d/runs12"
+        done <<EOF
+01|386|s
+02|386|s
+03|386|s
+04|386|s
+05|386|s
+06|386|s
+07|386|s
+08|386|se
+03|386|
+04|386|
+02|286|s
+04|286|s
+05|286|s
+07|286|s
+EOF
+        DXROOT=$root xargs -P 5 -L 1 sh -c 'o=$1; shift; "$DXROOT/tests/dosxtest.sh" -q -o "$o" "$@" > /dev/null 2>&1' sh < "$d/runs12" || true
+        for i in $(seq $n); do
+            for h in ms w16; do
+                tr -d '\000' < "$d/n$i/DX12.$h.log" | grep -v '^OBS ~' | sed -E \
+                    -e '/^OBS cmd(15|16|21|23|33|34|78|7A|7B|7C)/s/ in:[^ ]*//' -e '/^OBS cmd7[12]/d' \
+                    -e '/cmd,ret:0035/s/ got:[^ ]*//' > "$d/n$i.$h" 2>/dev/null || :
+            done
+            grep -q '^DX12 end' "$d/n$i.ms" || [ "$r" != ok ] || r="DX12 run $i ended early under 3.1's DOSX ($d/n$i)"
+            cmp -s "$d/n$i.ms" "$d/n$i.w16" || [ "$r" != ok ] || r="DX12 run $i differs from 3.1's ($d/n$i.ms, n$i.w16)"
+        done
         if command -v qemu-system-i386 > /dev/null; then
             DOSXQ_ARGS=5 "$root/tests/dosxqemu.sh" "$d/v5" w16 DX11 NOEMS > "$d/v5.txt" 2>&1 || :
             DOSXQ_ARGS=6 "$root/tests/dosxqemu.sh" "$d/v6" w16 DX11 NOEMS > "$d/v6.txt" 2>&1 || :
@@ -2263,7 +2302,7 @@ EOF
             px=$(magick compare -metric AE "$d/win-ms/screen.png" "$d/win-w16/screen.png" null: 2>&1 || true)
             [ "${px%% *}" = 0 ] || [ "$r" != ok ] || r="Windows above EMM386: $px pixels differ ($d/win-*)"
         fi
-        if [ "$r" = ok ]; then echo "ok   dosxset: [standard] Int28Filter= and Stacks=, nesting as 3.1's DOSX; above an active EMM386 (VCPI) DX11 and Windows, 0 pixels"
+        if [ "$r" = ok ]; then echo "ok   dosxset: [standard] Int28Filter= and Stacks=, nesting, NetBIOS, NetHeapSize= and the DMA services as 3.1's DOSX; above an active EMM386 (VCPI) DX11 and Windows, 0 pixels"
         else echo "FAIL dosxset: $r"; fails=$((fails + 1)); fi ;;
     dosxaudit)
         # DX9 runs: under Windows 3.1's DOSX through the reference cache,

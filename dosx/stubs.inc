@@ -120,23 +120,35 @@ abs_ret:
         pop bp
         retf
 
-; INT 4Bh: Microsoft's DOSX answers the Virtual DMA Services' "get
-; version" (AX=8102h) itself: AX=0100h, BX=0002h, CX=0001h, DX=0008h,
-; CF clear (DX8 vds8102; UNVERIFIED what the other VDS functions do:
-; they go to real mode)
+; INT 4Bh with AH = 81h: the Virtual DMA Services, DOSX's own (op_vds)
 int4b_stub:
-        cmp ax, 8102h
+        cmp ah, 81h
         jne .chain
-        mov ax, 0100h
-        mov bx, 0002h
-        mov cx, 0001h
-        mov dx, 0008h
-        push bp
-        mov bp, sp
-        and byte [bp+6], ~FL_CF
-        pop bp
+        cli
+        push 0
+        push OP_VDS
+        call (G_GATE | 3):0
         iret
 .chain: jmp refstub_tab + 4Bh * 3
+
+; INT 5Ch and INT 2Ah 01h, 04h: NetBIOS (only when there is one: nb_init)
+int5c_stub:
+        cli
+        push 5Ch
+        push OP_NETBIOS
+        call (G_GATE | 3):0
+        iret
+int2a_stub:
+        cmp ah, 1
+        je .n
+        cmp ah, 4
+        je .n
+        jmp refstub_tab + 2Ah * 3
+.n:     cli
+        push 2Ah
+        push OP_NETBIOS
+        call (G_GATE | 3):0
+        iret
 
 int31_stub:
         cli

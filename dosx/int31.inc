@@ -1,7 +1,7 @@
 ; int31.inc - INT 31h, the DPMI functions (ring 0, from int31_stub).
 ;
 ; The functions Microsoft's DOSX has (TK18, DX2, DX5; ARCHITECTURE.md
-; 9.5): 0000h-000Dh, 0100h-0102h (which fail), 0200h-0205h, 0300h-0306h
+; 9.5): 0000h-000Dh, 0100h-0102h (netbios.inc; 0102h fails), 0200h-0205h, 0300h-0306h
 ; (0305h/0306h fail with AX=0), 0400h, 0500h-0503h, 0600h-0604h,
 ; 0700h-0703h (0700h/0701h fail with AX=0), 0800h, 0900h-0902h, 0A00h
 ; (fails with AX=0), 0B00h-0B03h. Any other function ends Windows with
@@ -37,8 +37,8 @@ i31tab: dw 0000h, d_alloc
         dw 000Bh, d_getdesc
         dw 000Ch, d_setdesc
         dw 000Dh, d_specific
-        dw 0100h, d_dosfail
-        dw 0101h, d_ok
+        dw 0100h, d_dosalloc
+        dw 0101h, d_dosfree
         dw 0102h, d_dosfail
         dw 0200h, d_getrm
         dw 0201h, d_setrm
@@ -84,7 +84,7 @@ d_fail0:
         mov word [bp+F_AX], 0
         stc
         ret
-; 0100h/0102h: refused, AX=8, BX=0 (TK18, DX2: with DOS memory free)
+; 0102h: refused, AX=8, BX=0 (DX12 03; 0100h without a NetBIOS too)
 d_dosfail:
         mov word [bp+F_AX], 8
         mov word [bp+F_BX], 0
