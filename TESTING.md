@@ -439,8 +439,10 @@ the scripts of `tests/scripts/smbcli` with Microsoft's VREDIR.386 and w16's agai
 (`tests/smb/smbsrv.py`) and compares what the program saw; the requests each client sent are kept beside it.
 `CLICMP_REF=DIR` keeps Microsoft's results for later runs; boot-test case `vredir`. `tests/smb/clirun.sh` is one run.
 `tests/winsetup.sh OUTDIR check` puts w16's Setup to work on its own tree (15.20); `tests/winsetup.sh OUTDIR SCRIPT FILE...` is one script.
-`tests/wnetcmp.sh OUTDIR 31|wfw|w16[-n|-N] ...` logs USER's network functions on Windows 3.1, WfW 3.11 or w16, without a driver, or with WIN /N (US57); `check` is boot-test case `wnet`.
+`tests/wnetcmp.sh OUTDIR 31|wfw|w16[-n|-N|-r] ...` logs USER's network functions on Windows 3.1, WfW 3.11 or w16, without a driver, with WIN /N, or with a driver that makes connections again itself (-r) (US57); `check` is boot-test case `wnet`.
 `tests/clipsrv.sh OUTDIR cmp [SCRIPT ...]` compares the ClipBook Servers (ARCHITECTURE.md 15.19): CSP.EXE, a DDE client by a script.
+`tests/smb/lanclip.sh OUTDIR ms|w16 [viewer]` has another computer read the pages through NetDDE (boot-test case `clipsrvlan`); `viewer`: with WfW's ClipBook Viewer, to look at.
+`tests/smb/lanprn.sh OUTDIR` has w16's Print Manager print on another machine's printer; `LANPRN_MANAGER=1`: with a Print Manager there, which pauses and deletes the jobs.
 `tests/smb/lanlist.sh OUTDIR [ms|w16 [ms|w16]]` has two guests on a private network and looks at the browser.
 
 Drivers for CONFIG.SYS: `tests/dossys.sh` boots MS-DOS 4.00 under QEMU with one and runs a program; `tests/ramdrive.sh OUTDIR [NAME ...]` (RAMDRIVE.SYS, 12.31) and `tests/ifshlp.sh OUTDIR [PART ...]` (IFSHLP.SYS, 12.30) compare w16's with WfW 3.11's, boot-test cases `ramdrive` and `ifshlp`.
