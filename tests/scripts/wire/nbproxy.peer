@@ -1,0 +1,46 @@
+nbt on
+arp answer 10.9.0.1,10.9.0.3
+# WINS servers 10.9.0.1 and .3, hybrid
+dhcp opts=2c080a0900010a0900032e0108
+ns OUT<20> 10.7.7.7
+ns NEAR<20> 10.9.0.77
+ns GROUP<1c> 10.7.7.7,10.9.0.78,10.7.7.8 group
+ns TAKEN<20> 10.7.7.9
+udp wait 9000 1000
+quiet 20
+note asked for others
+ns ask OUT<20> all
+quiet 2
+ns ask OUT<20> all
+quiet 2
+ns ask NEAR<20> all
+quiet 2
+ns ask NEAR<20> all
+quiet 2
+ns ask GROUP<1c> all
+quiet 2
+ns ask GROUP<1c> all
+quiet 2
+ns ask NOBODY<20> all
+quiet 2
+ns ask NOBODY<20> all
+quiet 6
+ns ask NOBODY<20> all
+quiet 6
+ns ask OUT<20>
+quiet 2
+ns ask NEVER<20>
+quiet 6
+note somebody takes a name
+ns reg TAKEN<20> all
+quiet 3
+ns reg TAKEN<20> all
+quiet 3
+ns reg FREE<20> all
+quiet 3
+ns reg NEAR<20> all group
+quiet 3
+ns release OUT<20> all addr=10.7.7.7
+quiet 3
+ns ask OUT<20> all
+quiet 10

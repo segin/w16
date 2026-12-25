@@ -45,3 +45,4 @@ socket 6 udp
 sendto 6 100 10.9.0.1 9000
 sendto 6 3000 10.9.0.1 9000
 sleep 1000
+sleep 5000

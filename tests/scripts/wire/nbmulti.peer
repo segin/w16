@@ -1,0 +1,22 @@
+nbt on
+udp wait 9000 1000
+quiet 28
+note asked
+ns ask ONE<20> all
+quiet 1
+ns ask ONE<20> all
+quiet 1
+ns ask ONE<20> all
+quiet 1
+ns ask ONE<20> all
+quiet 1
+ns ask ONE<20>
+quiet 1
+ns ask TWO<20> all
+quiet 1
+ns ask TWO<20>
+quiet 1
+ns ask GRP<1e> all
+quiet 1
+ns ask GRP<1e>
+quiet 5

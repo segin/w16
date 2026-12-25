@@ -1,0 +1,6 @@
+# the WINS proxy: answers for others
+socket 9 udp
+sendto 9 1 10.9.0.1 9000
+sleep 100000
+dos NBTSTAT -c
+sleep 1000

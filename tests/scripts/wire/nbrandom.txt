@@ -1,0 +1,15 @@
+# two addresses (10.9.0.2, .4; LANA 2, 3): what is said of a name of both
+socket 9 udp
+sendto 9 1 10.9.0.1 9000
+sleep 3000
+nb 1 30 name=ONE<20>
+nbw 1 8000
+nb 2 30 name=ONE<20> lana=3
+nbw 2 8000
+nb 3 36 name=GRP<1e>
+nbw 3 8000
+nb 4 36 name=GRP<1e> lana=3
+nbw 4 8000
+nb 5 30 name=TWO<20> lana=3
+nbw 5 8000
+sleep 25000

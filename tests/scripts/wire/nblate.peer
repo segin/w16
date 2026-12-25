@@ -1,0 +1,11 @@
+nbt on
+arp answer 10.9.0.1,10.9.0.3
+# WINS servers 10.9.0.1 and .3, hybrid; they answer nothing at first
+dhcp opts=2c080a0900010a0900032e0108
+udp wait 9000 1000
+note the servers are there now
+ns W16REFER<00> ok ttl=600
+ns W16REFER<03> ok ttl=600
+ns W16REFER<1f> ok ttl=600
+ns WORKGROUP<00> ok ttl=600
+quiet 160

@@ -264,7 +264,7 @@ class Peer:
                 x = 'type %x %s' % (t, x.hex())
             text += ' | %s ttl %d %s' % (n, ttl, x)
         self.out('nbns %s%s flags=%04x%s to %s%s%s' % (what, ' answer' if resp else '', fl, text,
-                 'all' if dst != ME else 'us', '' if sp == 137 else ' from port %d' % sp, ' same id' if ident == self.nbid else ''), True)
+                 'all' if dst[3] == 255 else 'us' if dst == ME else '.'.join(map(str, dst)), '' if sp == 137 else ' from port %d' % sp, ' same id' if ident == self.nbid else ''), True)
         self.nbid = ident
         if len(b) != i:
             self.out('  %d bytes more' % (len(b) - i))
@@ -297,7 +297,7 @@ class Peer:
         a, i = nbdec(b, 14)
         c, i = nbdec(b, i)
         self.out('nbdg type %02x flags %02x from %s:%d %s to %s, length %d, %s, %d bytes sum %08x' % (t, f, '.'.join(map(str, ip)), port, a, c, ln,
-                 'all' if dst != ME else 'us', len(b) - i, sum(x * (k + 1) for k, x in enumerate(b[i:]))), True)
+                 'all' if dst[3] == 255 else 'us' if dst == ME else '.'.join(map(str, dst)), len(b) - i, sum(x * (k + 1) for k, x in enumerate(b[i:]))), True)
 
     def session(self, c, data):
         """Bytes of a NetBIOS session, in order: its messages."""

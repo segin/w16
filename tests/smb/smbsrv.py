@@ -17,6 +17,7 @@ Options:
   mpx=N       requests at once (10)
   oplock=0    never grants one
   name=NAME   its computer name (W16HOST)
+  far=1       also FARHOST and FARTWO, which the file LMFAR says (LMHOSTS's kind)
 Shares: DATA (files), RO (the same, to read only), PW (password SECRET),
 LPT (a printer), IPC$.
 
@@ -46,7 +47,7 @@ CMD = {0: 'mkdir', 1: 'rmdir', 2: 'open', 3: 'create', 4: 'close', 5: 'flush', 6
        0x74: 'logoffX', 0x75: 'tconX', 0x80: 'dskattr', 0x81: 'search', 0xC0: 'splopen', 0xC1: 'splwr',
        0xC2: 'splclose', 0xC3: 'splretq', 0xD0: 'sends'}
 ANDX = (0x24, 0x2D, 0x2E, 0x2F, 0x73, 0x74, 0x75)
-opt = {'dialect': '4', 'sec': '2', 'raw': '3', 'maxbuf': '2920', 'mpx': '10', 'oplock': '1', 'name': 'W16HOST'}
+opt = {'dialect': '4', 'sec': '2', 'raw': '3', 'maxbuf': '2920', 'mpx': '10', 'oplock': '1', 'name': 'W16HOST', 'far': '0'}
 lock = threading.RLock()
 log = None
 
@@ -81,6 +82,8 @@ def fill():
     """The files there are at the start"""
     add(root, '_CTL')
     add(root, 'HELLO.TXT', b'Hello from the host.\r\n')
+    if opt['far'] != '0':
+        add(root, 'LMFAR', b'10.0.2.100 FARHOST\r\n10.0.2.100 FARTWO #PRE\r\n')
     add(root, 'STALE.TXT', b'old contents of the file\r\n' * 200)
     add(root, 'RDONLY.TXT', b'to read only\r\n', 0x21)
     add(root, 'HIDDEN.TXT', b'hidden\r\n', 0x22)
@@ -172,7 +175,7 @@ class Conn(threading.Thread):
             if t == 0x81:               # a session asked for
                 names = [bytes((a - 65) << 4 | b - 65 for a, b in zip(d[k:k + 32:2], d[k + 1:k + 33:2])) for k in (1, 35)]
                 called, caller = [x[:15].decode('latin-1').rstrip() + '<%02X>' % x[15] for x in names]
-                ok = called in (opt['name'] + '<20>', '*SMBSERVER<20>')
+                ok = called in (opt['name'] + '<20>', '*SMBSERVER<20>') or opt['far'] != '0' and called in ('FARHOST<20>', 'FARTWO<20>')
                 self.say('call %s from %s%s' % (called, caller, '' if ok else ' refused'))
                 self.s.sendall(P('>BBH', 0x82, 0, 0) if ok else P('>BBHB', 0x83, 0, 1, 0x82))
                 if not ok:

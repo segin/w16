@@ -2,7 +2,9 @@
  * @file files.c
  * @brief VNBT.386: LMHOSTS and HOSTS, read when Windows starts and by NBTSTAT
  * -R and kept (Microsoft's reads them for each question, at times when DOS may
- * be busy), and the questions to DNS (nbt.h).
+ * be busy), and the questions to DNS (nbt.h). LMHOSTS files on servers
+ * (#INCLUDE \\SERVER\...) are read by an event in the System VM, when a name is
+ * first looked for in LMHOSTS: the question waits for them.
  */
 #include "nbt.h"
 
@@ -16,13 +18,21 @@ void __cdecl vmm_save_client(struct vregs *r);
 void __cdecl vmm_restore_client(struct vregs *r);
 vu32 __cdecl vmm_alloc_global_v86(vu32 n, vu32 flags);
 void __cdecl dosmgr_indos(struct vregs *r);
+void __cdecl vmm_get_sys_vm(struct vregs *r);
+void __cdecl vmm_priority_event(struct vregs *r);
+extern vu32 p_files_event;
 
 /** a line's name and address */
 struct entry { struct entry *next; vu32 ip; char name[16]; vu8 any; };  /* any: for all kinds, the last byte does not count */
-static struct entry *entries;
+static struct entry *entries, *fresh;   /* fresh: while files are read */
 static vu32 v86buf, started;
 static struct client_regs saved;
 #define BUFSIZE 512
+/* files on servers: LMHOSTS names some; they may be read now; so many could not */
+static vu32 remote, reaching, missed;
+static vu32 good, wait, tries, pending; /* ticks: what was read holds; until the next try */
+#define HOLDS   TICKS(600000)           /* then they are read again */
+#define AGAIN   TICKS(60000)            /* a server that is not there is not asked for each name */
 
 static char up(char c) { return c >= 'a' && c <= 'z' ? (char)(c - 32) : c; }
 
@@ -34,10 +44,11 @@ static struct client_regs *dos_begin(void)
     struct vregs r;
     vu32 vm;
     zero(&r, sizeof r); vmm_cur_vm(&r); vm = r.ebx;
-    r.eax = 0; r.ecx = 0; vmm_begin_crit(&r);
+    /* (not while servers are asked: others may be needed for that) */
+    if (!reaching) { r.eax = 0; r.ecx = 0; vmm_begin_crit(&r); }
     if (started) {
         zero(&r, sizeof r); dosmgr_indos(&r);
-        if (*(vu16 *)(r.eax + CB_HIGH_LINEAR(vm))) { vmm_end_crit(&r); return 0; }
+        if (*(vu16 *)(r.eax + CB_HIGH_LINEAR(vm))) { if (!reaching) vmm_end_crit(&r); return 0; }
     }
     zero(&r, sizeof r); r.edi = (vu32)&saved; r.ebx = vm; r.ebp = CB_CLIENT(vm);
     vmm_save_client(&r);
@@ -50,7 +61,7 @@ static void dos_end(void)
     zero(&r, sizeof r); vmm_cur_vm(&r); r.ebp = CB_CLIENT(r.ebx);
     vmm_nest_end(&r);
     r.esi = (vu32)&saved; vmm_restore_client(&r);
-    vmm_end_crit(&r);
+    if (!reaching) vmm_end_crit(&r);
 }
 /** @brief INT 21h, DS:DX our buffer. @return AX, -1: an error */
 static int dos(struct client_regs *c, vu32 ax, vu32 bx, vu32 cx)
@@ -74,23 +85,41 @@ static void add(const char *name, vu32 ip, int any)
     struct entry *e = alloc(sizeof *e), **p;
     if (!e) return;
     copy(e->name, name, 16); e->ip = ip; e->any = (vu8)any;
-    for (p = &entries; *p; p = &(*p)->next) ;
+    for (p = &fresh; *p; p = &(*p)->next) ;
     *p = e;
 }
 /** @brief A name known for good; the last line about it counts. */
 static void preset(const char *name, vu32 ip, int group)
 {
-    struct known *k = known_find(name);
-    vu32 f = lock();
+    struct known *k;
+    vu32 i, f = lock();
+    k = known_find(name);
     if (!k && (k = known_new(name, 1)) != 0) { k->preset = 1; k->group = (vu8)group; }
     if (k && !group) k->n = 0;
-    if (k && k->n < (group ? NIPS : 1)) k->ip[k->n++] = ip;
+    for (i = 0; k && i < k->n && k->ip[i] != ip; i++) ;         /* (read again: there already) */
+    if (k && i == k->n && k->n < (group ? NIPS : 1)) k->ip[k->n++] = ip;
     flags_back(f);
 }
 static int read_file(struct client_regs *c, const char *path, int hosts, int depth);
 /* #BEGIN_ALTERNATE: of the files named up to its end one is enough */
 static int among, enough;
 
+/** @brief May this file be read? One on a server: only once there is a network,
+ *         and if LMHOSTS said before where the server is (#PRE); else to open
+ *         it would need what is just being read. */
+static int within_reach(const char *path)
+{
+    struct known *k;
+    char name[16];
+    vu32 i, f;
+    if (path[0] != '\\' || path[1] != '\\') return 1;
+    remote = 1;
+    if (!reaching) return 0;
+    for (i = 0; i < 16; i++) name[i] = ' ';
+    for (i = 0; path[2 + i] && path[2 + i] != '\\'; i++) if (i < 15) name[i] = up(path[2 + i]);
+    f = lock(); k = known_find(name); i = k && k->preset; flags_back(f);
+    return (int)i;
+}
 /** @brief One line. @param hosts HOSTS, not LMHOSTS @param depth 0: a file
  *         named by #INCLUDE is read too, now */
 static void a_line(struct client_regs *c, const char *p, int hosts, int depth)
@@ -107,8 +136,10 @@ static void a_line(struct client_regs *c, const char *p, int hosts, int depth)
             p = skip(p + 8);
             for (i = 0; *p > ' ' && i < sizeof path - 1; ) path[i++] = *p++;
             path[i] = 0;
-            /* (not one on a server: there is no network yet) */
-            if (i && !(path[0] == '\\' && path[1] == '\\') && read_file(c, path, 0, 1) && among) enough = 1;
+            if (i && within_reach(path)) {
+                if (!read_file(c, path, 0, 1)) { if (path[0] == '\\' && path[1] == '\\') missed++; }
+                else if (among) enough = 1;
+            }
         }
         return;
     }
@@ -181,25 +212,17 @@ static int read_file(struct client_regs *c, const char *path, int hosts, int dep
     dos(c, 0x3E00, (vu32)h, 0);
     return 1;
 }
-/** @brief LMHOSTS and HOSTS read (anew). When DOS is busy: another time. */
-void files_read(void)
+/** @brief LMHOSTS and HOSTS read. What was read before holds until all is.
+ *  @return 0: DOS is busy */
+static int read_all(void)
 {
     struct client_regs *c;
-    struct entry *e;
+    struct entry *e, *old;
     char path[140];
     vu32 i, k, f;
     const char *s = "HOSTS";
-    f = lock(); known_purge(1); flags_back(f);
-    if (!lmhosts[0] && !set_dns) { started = 1; return; }
-    if (!v86buf) {
-        v86buf = vmm_alloc_global_v86(BUFSIZE + 16, 0);
-        if (!v86buf) return;
-        v86buf = (v86buf + 15) & ~15u;
-    }
-    if (!(c = dos_begin())) return;
-    f = lock();
-    while ((e = entries) != 0) { entries = e->next; mfree(e); }
-    flags_back(f);
+    if (!(c = dos_begin())) return 0;
+    fresh = 0; missed = 0; remote = 0;
     if (lmhosts[0]) {
         among = enough = 0;
         read_file(c, lmhosts, 0, 0);
@@ -212,7 +235,72 @@ void files_read(void)
         read_file(c, path, 1, 0);
     }
     dos_end();
+    f = lock();
+    old = entries; entries = fresh; fresh = 0;
+    while ((e = old) != 0) { old = e->next; mfree(e); }
+    flags_back(f);
+    return 1;
+}
+/** @brief When Windows starts, and for NBTSTAT -R: what is on this computer
+ *         now, what is on servers with the next name looked for. */
+void files_read(void)
+{
+    vu32 f;
+    if (pending == 2) return;           /* (an event is reading them) */
+    f = lock(); known_purge(1); flags_back(f);
+    if (lmhosts[0] || set_dns) {
+        if (!v86buf) {
+            v86buf = vmm_alloc_global_v86(BUFSIZE + 16, 0);
+            if (!v86buf) return;
+            v86buf = (v86buf + 15) & ~15u;
+        }
+        reaching = 0;
+        read_all();
+        good = wait = 0;
+    }
     started = 1;
+}
+static void to_sys_vm(void)
+{
+    struct vregs r;
+    pending = 1;
+    zero(&r, sizeof r); vmm_get_sys_vm(&r);
+    r.eax = 0; r.ecx = 3;               /* its interrupts on, not in a critical section */
+    r.edx = 0; r.esi = p_files_event;
+    vmm_priority_event(&r);
+}
+int files_want(void)
+{
+    int first = !good;
+    if (!remote || !v86buf || good > 1 || wait) return pending && first;
+    tries = 20;
+    if (!pending) to_sys_vm();
+    return first;                       /* (read again: the old ones do meanwhile) */
+}
+void files_tick(void)
+{
+    if (good > 1) good--;
+    if (wait) wait--;
+    if (!pending && tries && !wait) to_sys_vm();
+}
+/** @brief In the System VM: the files, also those on servers. */
+void __cdecl files_event(struct vregs *r0)
+{
+    vu32 f, ok;
+    (void)r0;
+    pending = 2;
+    reaching = 1;
+    ok = (vu32)read_all();
+    reaching = 0;
+    f = lock();
+    pending = 0;
+    if (!ok) { if (tries && --tries) wait = TICKS(500); }
+    else {
+        tries = 0;
+        if (missed) wait = AGAIN; else good = HOLDS;
+    }
+    if (ok || !tries) files_done();
+    work(f);
 }
 int files_find(const char *name, struct known *k)
 {

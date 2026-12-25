@@ -33,6 +33,8 @@ srv=
 trap 'rm -rf "$tmp"; [ -z "$srv" ] || kill $srv 2>/dev/null' EXIT
 sed 's/$/\r/' "$script" > "$tmp/SMBCLI.TXT"
 printf '10.0.2.100 W16HOST #PRE\r\n10.0.2.100 W16HOST2 #PRE\r\n' > "$tmp/LMHOSTS"
+# (and the script's: #lmhosts LINE)
+sed -n 's/^#lmhosts //p' "$script" | sed 's/$/\r/' >> "$tmp/LMHOSTS"
 port=${CLIRUN_PORT:-$((20000 + $$ % 20000))}
 # (the reference stops during start-up now and then: tried again)
 for try in 1 2 3 4 5 6; do

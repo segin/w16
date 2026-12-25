@@ -1,0 +1,17 @@
+# LMHOSTS names a file on a server, which says where FARHOST is
+#srv far=1
+#lmhosts #INCLUDE \\NOTTOLD\DATA\LMFAR
+#lmhosts #BEGIN_ALTERNATE
+#lmhosts #INCLUDE \\W16HOST\DATA\NOFILE
+#lmhosts #INCLUDE \\W16HOST\DATA\LMFAR
+#lmhosts #END_ALTERNATE
+sleep 3000
+use X: \\FARHOST\DATA
+use Y: \\NOFAR\DATA
+sleep 3000
+use X: \\FARHOST\DATA
+use Y: \\FARTWO\DATA
+list
+dir Y:\HELLO.TXT 0
+unuse X:
+unuse Y:

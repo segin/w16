@@ -27,6 +27,9 @@ services:
 
         ENTRY nbt_ctl, _vnbt_control
         ENTRY nbt_api, _vnbt_api
+        ENTRY files_event_, _files_event        ; in the System VM
+global _p_files_event
+_p_files_event: dd files_event_
         ENTRY nbt_ncb, _vnbt_ncb                ; from VNETBIOS: EBX a command
 global _p_ncb
 _p_ncb: dd nbt_ncb
@@ -45,6 +48,8 @@ _call_post:
         ret
 
         VXDCALL _vmm_cur_vm, 1, 1
+        VXDCALL _vmm_get_sys_vm, 1, 3
+        VXDCALL _vmm_priority_event, 1, 14h
         VXDCALL _vmm_begin_crit, 1, 1Fh
         VXDCALL _vmm_end_crit, 1, 20h
         VXDCALL _vmm_time, 1, 3Fh

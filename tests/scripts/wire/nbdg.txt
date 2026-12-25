@@ -18,6 +18,10 @@ nb 3 20 num=s1 call=THERE<20> n=4000 fill=1
 nbw 3 5000
 nb 3 20 num=s1 call=NOBODY<20> n=50 fill=1
 nbw 3 5000
+nb 3 20 num=s1 call=W16TEST<1d> n=50 fill=1
+nbw 3 5000
+nb 3 20 num=s1 call=W16TEST<1c> n=50 fill=1
+nbw 3 5000
 sleep 3500
 nb 4 21 num=s1 n=500
 nb 5 21 num=s1 n=500
@@ -30,3 +34,4 @@ nbw 5 9000
 nbw 6 9000
 nbw 7 9000
 sleep 1000
+sleep 5000

@@ -355,7 +355,14 @@ int WINAPI DrawText(HDC hdc, LPCSTR s, int n, RECT __far *r, UINT fmt)
         n = lstr_len(s);
     GetTextMetrics(hdc, &tm);
     lh = tm.tmHeight + ((fmt & DT_EXTERNALLEADING) ? tm.tmExternalLeading : 0);
-    tabw = tm.tmAveCharWidth * ((fmt & DT_TABSTOP) ? HIBYTE(fmt) : 8);
+    tabw = tm.tmAveCharWidth;
+    if (tabs) {                         /* (the system font's counts 8, not its 7; US59 on 3.1) */
+        HFONT sys = GetStockObject(SYSTEM_FONT), f = SelectObject(hdc, sys);
+        if (f == sys)
+            tabw = cxSysChar;
+        SelectObject(hdc, f);
+    }
+    tabw *= (fmt & DT_TABSTOP) ? HIBYTE(fmt) : 8;
     if (fmt & DT_TABSTOP)
         /* the high byte is the tab size, not DT_NOCLIP, DT_CALCRECT and
            the rest (3.1 SDK, DT_TABSTOP; UNVERIFIED on 3.1 itself) */

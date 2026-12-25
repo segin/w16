@@ -32,7 +32,8 @@ struct tdi *tdi;
 char scope[256];
 vu32 scopelen;
 vu32 set_bcount = 3, set_btime = 750, set_scount = 3, set_stime = 1500, set_cache = 360000, set_names = 17, set_sess = 255,
-    set_keep = 0xFFFFFFFF, set_dns, set_down = 15000, set_nsport = 137, set_dnsport = 53, set_refreshop = 8;
+    set_keep = 0xFFFFFFFF, set_dns, set_down = 15000, set_nsport = 137, set_dnsport = 53, set_refreshop = 8, set_proxy, set_regcheck,
+    set_random, set_lmtime = 6000, set_refresh = 960000;
 vu32 dns[2];
 char lmhosts[130] = "", windir[130] = "", domains[512] = "";
 vu32 stat_byb, stat_regb, stat_byw, stat_regw, stat_at;
@@ -308,7 +309,13 @@ static void __cdecl moved(void *ctx, vu32 old, vu32 ip, vu32 mask)
 
 /* ---- the timer ---- */
 
-static vu32 timer[8], passed;
+static vu32 timer[8], passed;           /* passed: up to then, ms; 0: it does not run yet */
+static vu32 clock(void) { struct vregs r; zero(&r, sizeof r); vmm_time(&r); return r.eax; }
+vu32 backlog(void)
+{
+    vu32 n = passed ? clock() - passed : 0;
+    return n > 2000 ? 2000 / TICK : n / TICK;
+}
 static void __cdecl ticked(void *t, vu32 arg)
 {
     struct vregs r;
@@ -317,12 +324,12 @@ static void __cdecl ticked(void *t, vu32 arg)
     td_start(t, TICK, ticked, 0);
     /* (it comes late, never early: so many ticks as time has gone by) */
     zero(&r, sizeof r); vmm_time(&r);
-    if (r.eax - passed > 2 * TICK) passed = r.eax - TICK;       /* (Windows was busy: no burst) */
+    if (r.eax - passed > 2000) passed = r.eax - 2000;           /* (Windows was busy for long: no burst) */
     while (r.eax - passed >= TICK) {
         passed += TICK;
         f = lock();
         ticks++;
-        ask_tick();
+        ask_tick(); files_tick();
         for (i = 0; i < ndevs; i++) if (devs[i].used) { name_tick(&devs[i]); sess_tick(&devs[i]); }
         work(f);
     }
@@ -363,7 +370,7 @@ static vu32 api(vu32 fn, vu8 *b, vu32 n, vu8 *w, vu32 wn)
             e[16] = (vu8)(k + 1); e[17] = c->group ? 0x84 : 4; e[18] = 0;
             i = c->group ? 0 : swap32(c->ip[0]);
             copy(e + 19, &i, 4);
-            i = c->preset ? 0xFFFFFFFF : (c->life + TICKS(60000) - 1) / TICKS(60000) * 60;
+            i = c->preset ? 0xFFFFFFFF : (c->life + SPAN(60000) - 1) / SPAN(60000) * 60;
             copy(e + 23, &i, 4);
             k++;
         }
@@ -474,6 +481,9 @@ static void settings(void)
     number("CacheTimeout", &set_cache, 60000); number("NameTableSize", &set_names, 1); number("SessionTableSize", &set_sess, 1);
     number("SessionKeepAlive", &set_keep, 60000); number("EnableDNS", &set_dns, 0); number("WinsDownTimeout", &set_down, 1000);
     number("NameServerPort", &set_nsport, 0); number("DnsServerPort", &set_dnsport, 0); number("RefreshOpCode", &set_refreshop, 8);
+    number("EnableProxy", &set_proxy, 0); number("EnableProxyRegCheck", &set_regcheck, 0); number("RandomAdapter", &set_random, 0);
+    number("LmhostsTimeout", &set_lmtime, 1000); number("InitialRefreshT.O.", &set_refresh, 8000);
+    if (set_proxy > 47) set_proxy = 0;
     if (set_names > 253) set_names = 253;
     if (set_sess > 253) set_sess = 253;
     v = 0;
@@ -564,6 +574,7 @@ static int start(void)
     }
     if (!ndevs) return 0;
     if (there(vdhcp_version)) { b[0] = (vu32)moved; b[1] = 0; dhcp_request(1, 0, b, 8); }
+    passed = clock();
     td_start(timer, TICK, ticked, 0);
     return 1;
 }

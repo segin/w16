@@ -625,7 +625,7 @@ static void tick(struct conn *c)
         cut(c); over(c, NR_ABORTED);
         return;
     }
-    if (set_keep != 0xFFFFFFFF && ++c->idle >= TICKS(set_keep)) send(c, 0x85, 0, 0, 0, 0);
+    if (set_keep != 0xFFFFFFFF && ++c->idle >= SPAN(set_keep)) send(c, 0x85, 0, 0, 0, 0);
 }
 void sess_tick(struct dev *d)
 {

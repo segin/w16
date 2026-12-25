@@ -4286,6 +4286,13 @@ $(DOS)/US58.EXE: $(B)/tests/start.o $(B)/tests/us58.o tests/apps/app.lnk
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/us58.map file { $(B)/tests/start.o $(B)/tests/us58.o }
 dos: $(DOS)/US58.EXE
+
+# US59: disabled labels of several lines (tests/apps/us59.c)
+$(DOS)/US59.EXE: $(B)/tests/start.o $(B)/tests/us59.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/us59.map file { $(B)/tests/start.o $(B)/tests/us59.o }
+dos: $(DOS)/US59.EXE
 # US11: argument sizes of USER's undocumented exports; GetNextQueueWindow
 $(B)/tests/us11.o: tests/apps/us11ref.h tests/apps/tklog.h
 $(DOS)/US11.EXE: $(B)/tests/start.o $(B)/tests/us11.o tests/apps/app.lnk

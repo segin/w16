@@ -55,6 +55,7 @@ vu32 dg_send(struct dev *d, struct ncb *n, int bcast)
     q += name_encode(q, bcast ? all : n->call);
     copy(q, n->buf, n->len);
     if (bcast) { h->type = 0x12; pkt_send(p, d->h138, d->bcast, 138); }
+    else if (n->call[15] == 0x1D) go(d, p, d->bcast, 1);        /* (a master browser is on this network) */
     else {
         if (!(w = alloc(sizeof *w))) { mfree(p); return NR_NORES; }
         w->d = d; w->p = p; w->a.fn = found;

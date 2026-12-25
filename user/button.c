@@ -99,7 +99,7 @@ static void draw_label(HWND h, HDC hdc, RECT *rc, UINT fmt, BOOL gray)
     }
 }
 
-/* a disabled control's text is grayed with GrayString's checkerboard,
+/* a disabled button's text is grayed with GrayString's checkerboard,
    not drawn in COLOR_GRAYTEXT (US4: "Radio 3", the "Gray" button) */
 static void draw_text(HDC hdc, LPSTR text, RECT *rc, UINT fmt, BOOL gray)
 {
@@ -599,13 +599,23 @@ LRESULT WINAPI __loadds StaticWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             HBRUSH bg = ctl_brush(h, hdc, CTLCOLOR_STATIC);
             UINT fmt = type == SS_CENTER ? DT_CENTER | DT_WORDBREAK :
                        type == SS_RIGHT ? DT_RIGHT | DT_WORDBREAK :
-                       type == SS_LEFT ? DT_LEFT | DT_WORDBREAK : DT_LEFT | DT_SINGLELINE;
+                       type == SS_LEFT ? DT_LEFT | DT_WORDBREAK :
+                       type == SS_SIMPLE ? DT_LEFT | DT_SINGLELINE : DT_LEFT;
             if (w->style & SS_NOPREFIX)
                 fmt |= DT_NOPREFIX;
             if (type != SS_SIMPLE)
                 FillRect(hdc, &r, bg);
             SetBkMode(hdc, TRANSPARENT);
-            draw_label(h, hdc, &r, fmt | DT_EXPANDTABS, !IsWindowEnabled(h));
+            /* disabled: in the system's gray, with its lines, not GrayString's
+               pattern as a button's; a simple one looks as ever (US59) */
+            if (type == SS_SIMPLE || IsWindowEnabled(h))
+                draw_label(h, hdc, &r, fmt | DT_EXPANDTABS, FALSE);
+            else if (GetSysColor(COLOR_GRAYTEXT)) {
+                COLORREF ink = SetTextColor(hdc, GetSysColor(COLOR_GRAYTEXT));
+                draw_label(h, hdc, &r, fmt | DT_EXPANDTABS, FALSE);
+                SetTextColor(hdc, ink);
+            } else
+                draw_label(h, hdc, &r, fmt | DT_EXPANDTABS, TRUE);
             break;
         }
         case SS_ICON: {

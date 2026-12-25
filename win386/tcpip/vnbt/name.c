@@ -23,7 +23,7 @@ struct known *knowns;
 static vu32 nextid;
 
 /** a question under way */
-struct query { struct query *next; struct dev *d; char name[16]; vu32 stage, tries, timer, id, where, due; struct asker *askers; };
+struct query { struct query *next; struct dev *d; char name[16]; vu32 stage, tries, timer, id, where, due, proxy, waited, down; struct asker *askers; };
 static struct query *queries;
 /** another adapter's status, or a name's place, for a command */
 struct stask { struct stask *next; struct dev *d; struct ncb *n; struct asker a; vu32 ip, id, tries, timer; vu8 *buf; vu32 len; char name[16]; };
@@ -70,7 +70,8 @@ vu32 name_decode(const vu8 *p, vu32 n, vu32 at, char *name, vu32 *ours)
 }
 static vu16 nbflags(int group)
 {
-    return (vu16)((group ? 0x8000 : 0) | (nodetype == 2 ? 0x2000 : nodetype == 4 ? 0x4000 : nodetype == 8 ? 0x6000 : 0));
+    /* (a proxy says it is a B node, as Microsoft's) */
+    return (vu16)((group ? 0x8000 : 0) | (set_proxy ? 0 : nodetype == 2 ? 0x2000 : nodetype == 4 ? 0x4000 : nodetype == 8 ? 0x6000 : 0));
 }
 /** @brief A packet with one question, and our address if l is given. */
 static void ask_packet(struct dev *d, vu32 flags, vu32 id, const char *name, vu32 type, const struct lname *l, vu32 ttl, vu32 to)
@@ -118,18 +119,21 @@ static vu32 newid(void) { if (!nextid) nextid = chance() & 0x7FFF; nextid = (nex
 /* ---- whom to ask or tell ---- */
 
 /** @brief The stages of a node's kind. @param to what is asked then, the
- *         address @return 0: no more; 1 a WINS server, 2 by broadcast; 3: a
+ *         address @param kind the node's: nodetype, or 2 for others
+ *         @param down ask the second WINS server though the first is down
+ *         @return 0: no more; 1 a WINS server, 2 by broadcast; 3: a
  *         WINS server there is not (now) */
-static vu32 stage(struct dev *d, vu32 s, vu32 *to)
+static vu32 stage_of(struct dev *d, vu32 kind, vu32 s, vu32 *to, vu32 down)
 {
     static const char *plan[4] = { "b", "12", "b12", "12b" };
-    const char *p = plan[nodetype == 2 ? 1 : nodetype == 4 ? 2 : nodetype == 8 ? 3 : 0];
+    const char *p = plan[kind == 2 ? 1 : kind == 4 ? 2 : kind == 8 ? 3 : 0];
     while (s && *p) p++, s--;
     if (!*p) return 0;
     if (*p == 'b') { *to = d->bcast; return 2; }
     *to = d->wins[*p - '1'];
-    return *to && !d->windown ? 1 : 3;
+    return *to && (!d->windown || down && *p == '2') ? 1 : 3;
 }
+static vu32 stage(struct dev *d, vu32 s, vu32 *to) { return stage_of(d, nodetype, s, to, 0); }
 
 /* ---- our names ---- */
 
@@ -157,7 +161,8 @@ static void registered(struct dev *d, struct lname *l)
 {
     struct ncb *n = l->add;
     l->state = L_OURS; l->timer = 0; l->add = 0;
-    l->refresh = l->ttl ? l->ttl / 2 : 0;
+    /* (no WINS server has it: offered again) */
+    l->refresh = l->ttl ? l->ttl / 2 : nodetype != 1 && d->wins[0] && !l->told ? TICKS(set_refresh / 8) : 0;
     while (!l->num) {
         if (!d->nextname || d->nextname > 254) d->nextname = 1;
         if (!name_num(d, d->nextname)) l->num = (vu8)d->nextname;
@@ -188,7 +193,7 @@ static void tell(struct dev *d, struct lname *l)
 }
 static void begin(struct dev *d, struct lname *l)
 {
-    l->state = L_REGISTERING; l->stage = 0; l->tries = 0; l->ttl = 0; l->refreshing = 0; l->silent = 0;
+    l->state = L_REGISTERING; l->stage = 0; l->tries = 0; l->ttl = 0; l->refreshing = 0; l->silent = 0; l->told = 0;
     l->id = (vu16)newid();
     if (d->open) tell(d, l); else registered(d, l);     /* (without an address: told later) */
 }
@@ -251,6 +256,9 @@ static void conflict(struct dev *d, struct lname *l)
         forget(d, l);
     } else { l->state = L_CONFLICT; l->timer = l->refresh = 0; }
 }
+/** @brief How long a WINS server keeps a name, in ticks. @param s seconds; it
+ *         is taken for 5 minutes at least @return 0: for good */
+static vu32 keeps(vu32 s) { return s > 4000000 ? 0 : (s < 300 ? 300 : s) * (1000 / TICK); }
 /** @brief An answer to what we told. */
 static void told(struct dev *d, struct lname *l, vu32 from, vu32 rcode, vu32 ttl)
 {
@@ -258,16 +266,16 @@ static void told(struct dev *d, struct lname *l, vu32 from, vu32 rcode, vu32 ttl
     if (l->refreshing) {
         l->refreshing = 0;
         if (rcode >= 6) conflict(d, l);
-        else { l->timer = 0; if (ttl) l->ttl = ttl; l->refresh = l->ttl / 2; }
+        else { l->timer = 0; if (ttl) l->ttl = keeps(ttl); l->refresh = l->ttl / 2; }
         return;
     }
     if (l->state != L_REGISTERING) return;
     if (rcode >= 6) { conflict(d, l); return; }
     if (rcode) { l->tries = 0; tell(d, l); return; }    /* (it cannot: the next one) */
     if (wins) {
-        if (ttl) { if (ttl < 300) ttl = 300; l->ttl = ttl > 4000000 ? 0 : ttl * (1000 / TICK); }
+        if (ttl) l->ttl = keeps(ttl);
         if (from == d->wins[1]) { d->wins[1] = d->wins[0]; d->wins[0] = from; }
-        stat_regw++;
+        stat_regw++; l->told = 1;
     }
     registered(d, l);
 }
@@ -283,7 +291,7 @@ void name_tick(struct dev *d)
             if (l->refreshing) {
                 vu32 w = d->wins[0];
                 if (l->tries) { l->tries--; ask_packet(d, set_refreshop << 11, l->id, l->name, Q_NAME, l, 300000, w); l->timer = TICKS(set_stime); }
-                else { l->refreshing = 0; l->refresh = TICKS(300000); if (d->wins[1]) { d->wins[0] = d->wins[1]; d->wins[1] = w; } }
+                else { l->refreshing = 0; l->refresh = TICKS(set_refresh / 8); if (d->wins[1]) { d->wins[0] = d->wins[1]; d->wins[1] = w; } }
             } else if (l->state == L_REGISTERING) {
                 vu32 to, k = l->stage ? stage(d, l->stage - 1u, &to) : 0;
                 if (!l->tries && k == 2) stat_regb++;
@@ -341,12 +349,19 @@ static void inquire(struct query *q)
         s = q->stage++;
         q->where = 0;
         if (s < 8) {
-            if (!d->open || !(q->where = stage(d, s, &to))) q->stage = 8;
+            if (!d->open || !(q->where = stage_of(d, q->proxy ? 2 : nodetype, s, &to, q->down))) {
+                if (q->proxy) { answered(q, 0); return; }
+                q->stage = 8;
+            }
             else if (q->where != 3) q->tries = q->where == 2 ? set_bcount : set_scount;
         } else if (s == 8) {            /* LMHOSTS, HOSTS */
             struct known x;
+            if (!q->waited && files_want()) {   /* (some are on servers) */
+                q->waited = 1; q->stage = 8; q->where = 5; q->timer = TICKS(set_lmtime);
+                return;
+            }
             zero(&x, sizeof x);
-            if (files_find(q->name, &x) && (k = known_new(q->name, TICKS(set_cache + 60000))) != 0) {
+            if (files_find(q->name, &x) && (k = known_new(q->name, TICKS(set_cache))) != 0) {
                 copy(k->ip, x.ip, sizeof x.ip); k->n = x.n; k->group = x.group;
                 answered(q, k);
                 return;
@@ -370,27 +385,64 @@ static void inquire(struct query *q)
         if (p->n) pkt_send(p, d->h137, dns_server(q->stage - 10), (vu16)set_dnsport); else mfree(p);
         return;
     }
-    stage(d, q->stage - 1, &to);
+    stage_of(d, q->proxy ? 2 : nodetype, q->stage - 1, &to, q->down);
     ask_packet(d, F_RD | (q->where == 2 ? F_BCAST : 0), q->id, q->name, Q_NAME, 0, 0, to);
 }
+void files_done(void) { struct query *q; for (q = queries; q; q = q->next) if (q->where == 5) q->timer = 1; }
 void ask_name(struct dev *d, const char *name, struct asker *a)
 {
     struct query *q;
     struct lname *l = name_find(d, name);
     struct known *k;
     a->next = 0;
-    if (l && (l->state == L_OURS || l->state == L_LEAVING)) {   /* ours */
+    if (l && name[15] != 0x1C && (l->state == L_OURS || l->state == L_LEAVING)) {       /* ours; a domain is more than us */
         static struct known us;
         copy(us.name, name, 16); us.n = 1; us.ip[0] = l->group ? d->bcast : d->ip; us.group = l->group;
         a->fn(a, &us);
         return;
     }
     if ((k = known_find(name)) != 0) { a->fn(a, k); return; }
-    for (q = queries; q; q = q->next) if (q->d == d && samename(q->name, name)) { a->next = q->askers; q->askers = a; return; }
+    for (q = queries; q; q = q->next) if (q->d == d && !q->proxy && samename(q->name, name)) { a->next = q->askers; q->askers = a; return; }
     if (!(q = alloc(sizeof *q))) { a->fn(a, 0); return; }
     q->d = d; copy(q->name, name, 16); q->askers = a; q->id = newid();
     q->next = queries; queries = q;
     inquire(q);
+}
+/** @brief The WINS proxy (EnableProxy): somebody who knows no WINS server asks
+ *  all for a name that is not ours, or takes it. A name not known yet is only
+ *  asked for at the WINS server; the answer goes to whoever asks again. One on
+ *  this network speaks for itself.
+ *  @param reg it is being taken (EnableProxyRegCheck) @param group by a group */
+static void for_others(struct dev *d, vu32 ip, vu16 port, vu32 id, vu32 flags, const char *name, int reg, int group)
+{
+    struct known *k = known_find(name);
+    struct query *q;
+    vu32 i = 0;
+    vu8 own[6];
+    if (k) {
+        if (!k->n || !k->group && !((k->ip[0] ^ d->ip) & d->mask) || reg && (k->ip[0] == ip || k->group && group)) return;
+        *(vu16 *)own = swap16((vu16)(k->group ? 0x8000 : 0)); *(vu32 *)(own + 2) = k->ip[0];
+        if (reg) answer(d, ip, port, id, F_ANSWER | OP_REGISTER << 11 | F_AA | F_RD | F_RA | 6, name, Q_NAME, 0, own, 6);
+        else answer(d, ip, port, id, F_ANSWER | F_AA | (flags & F_RD), name, Q_NAME, 300000, own, 6);
+        return;
+    }
+    if (!d->wins[0] || d->windown) return;
+    for (q = queries; q; q = q->next, i++) if (q->d == d && samename(q->name, name)) return;
+    if (i >= 32 || !(q = alloc(sizeof *q))) return;     /* (so many at once: they ask again) */
+    q->d = d; copy(q->name, name, 16); q->id = newid(); q->proxy = 1;
+    q->next = queries; queries = q;
+    inquire(q);
+}
+/** @brief The address to give out for a name of ours: this card's, or with
+ *  RandomAdapter any one's that has the name (Microsoft's: also one's that has
+ *  it not). */
+static vu32 our_ip(struct dev *d, const struct lname *l)
+{
+    struct lname *x;
+    vu32 i, n = 0, ip = d->ip;
+    if (!set_random) return ip;
+    for (i = 0; i < ndevs; i++) if (devs[i].open && (x = name_find(&devs[i], l->name)) != 0 && x->state == L_OURS && !((chance() >> 4 & 0xFFFF) % ++n)) ip = devs[i].ip;
+    return ip;
 }
 void ask_tick(void)
 {
@@ -402,7 +454,7 @@ void ask_tick(void)
         for (q = queries; q && !q->due; q = q->next) ;
         if (!q) break;
         q->due = 0;
-        if (!q->tries && q->where == 1 && (q->stage == 2 || !q->d->wins[1])) q->d->windown = TICKS(set_down);
+        if (!q->tries && q->where == 1 && !q->down) { q->d->windown = TICKS(set_down); q->down = 1; }
         inquire(q);
     }
     for (s = stasks; s; s = snext) {
@@ -550,13 +602,13 @@ void name_packet(struct dev *d, vu32 ip, vu16 port, vu8 *p, vu32 n)
         if (q && (ip == dns[0] || ip == dns[1])) {
             struct known *k;
             dns_answer(p, n, &i);
-            if (i && (k = known_new(q->name, TICKS(set_cache + 60000))) != 0) { k->ip[0] = i; k->n = 1; stat_byw++; answered(q, k); }
+            if (i && (k = known_new(q->name, TICKS(set_cache))) != 0) { k->ip[0] = i; k->n = 1; stat_byw++; answered(q, k); }
             else { q->tries = 0; inquire(q); }
         }
         work(f);
         return;
     }
-    if (ip == d->ip && flags & F_BCAST) return;         /* our own */
+    if (flags & F_BCAST) for (i = 0; i < ndevs; i++) if (devs[i].open && ip == devs[i].ip) return;      /* our own */
     if (!(at = name_decode(p, n, 12, name, &ours)) || !ours) return;
     if (!(flags & F_ANSWER)) {
         if (h->qd != swap16(1) || at + 4 > n) return;
@@ -567,9 +619,13 @@ void name_packet(struct dev *d, vu32 ip, vu16 port, vu8 *p, vu32 n)
         if (op == OP_QUERY && type == Q_STATUS) { if (l || name[0] == '*') send_ours(d, ip, port, id, name); }
         else if (op == OP_QUERY && type == Q_NAME) {
             if (l && l->num && l->state != L_CONFLICT) {
-                *(vu16 *)own = swap16(nbflags(l->group)); *(vu32 *)(own + 2) = d->ip;
+                *(vu16 *)own = swap16(nbflags(l->group)); *(vu32 *)(own + 2) = our_ip(d, l);
                 answer(d, ip, port, id, F_ANSWER | F_AA | (flags & F_RD), name, Q_NAME, 300000, own, 6);
-            } else if (!(flags & F_BCAST)) answer(d, ip, port, id, F_ANSWER | F_AA | (flags & F_RD) | 3, name, 0x0A, 0, own, 0);
+            } else if (flags & F_BCAST) { if (set_proxy && !l && name[0] != '*' && ip != d->ip) for_others(d, ip, port, id, flags, name, 0, 0); }
+            else {                      /* (another address of ours has it: nothing) */
+                for (i = 0; i < ndevs && !name_find(&devs[i], name); i++) ;
+                if (i == ndevs || l) answer(d, ip, port, id, F_ANSWER | F_AA | (flags & F_RD) | 3, name, 0x0A, 0, own, 0);
+            }
         } else if ((op == OP_REGISTER || op == OP_REFRESH || op == 9 || op == 15) && ip != d->ip) {
             /* somebody takes a name: not one of ours */
             char x[16];
@@ -579,7 +635,7 @@ void name_packet(struct dev *d, vu32 ip, vu16 port, vu8 *p, vu32 n)
                 *(vu16 *)own = swap16(nbflags(l->group)); *(vu32 *)(own + 2) = d->ip;
                 if (l->state == L_REGISTERING && !l->num) conflict(d, l);
                 else answer(d, ip, port, id, F_ANSWER | OP_REGISTER << 11 | F_AA | F_RD | F_RA | 6, name, Q_NAME, 0, own, 6);
-            }
+            } else if (!l && set_proxy && set_regcheck && op == OP_REGISTER && flags & F_BCAST) for_others(d, ip, port, id, flags, name, 1, (i & 0x8000) != 0);
         } else if (op == OP_RELEASE) {
             struct known *k, **pk;
             char x[16];
@@ -604,7 +660,7 @@ void name_packet(struct dev *d, vu32 ip, vu16 port, vu8 *p, vu32 n)
         struct known *k;
         for (q = queries; q && !(q->id == id && samename(q->name, name)); q = q->next) ;
         if (q && !rcode && type == Q_NAME && len >= 6) {
-            if ((k = known_new(name, TICKS(set_cache + 60000))) != 0) {
+            if ((k = known_new(name, TICKS(set_cache))) != 0) {
                 k->group = p[at] >> 7;
                 k->n = 0;
                 for (i = 0; i + 6 <= len && k->n < (k->group ? NIPS : 1); i += 6) copy(&k->ip[k->n++], p + at + i + 2, 4);
@@ -612,6 +668,7 @@ void name_packet(struct dev *d, vu32 ip, vu16 port, vu8 *p, vu32 n)
                     copy(&ttl, p + at + i + 2, 4);
                     if ((ttl & d->mask) == (d->ip & d->mask) && (k->ip[0] & d->mask) != (d->ip & d->mask)) k->ip[0] = ttl;
                 }
+                if (ip == d->wins[1] && q->down) { d->wins[1] = d->wins[0]; d->wins[0] = ip; d->windown = 0; }     /* (this one is there) */
                 if (q->where == 2) { stat_byb++; copy(stat_names[stat_at & 7], name, 16); stat_at++; } else stat_byw++;
             }
             answered(q, k);

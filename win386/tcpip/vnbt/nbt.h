@@ -61,7 +61,11 @@
 #define NBUF_SIG    0x4655424E
 
 #define TICK        125                 /* ms */
-#define TICKS(ms)   (((ms) + TICK - 1) / TICK)
+/* for a timer: from now on, behind the ticks still to be made up for when
+   ours comes late */
+#define TICKS(ms)   (SPAN(ms) + backlog())
+#define SPAN(ms)    (((ms) + TICK - 1) / TICK)
+vu32 backlog(void);
 #define NODEV       8
 #define NNAMES      255
 #define NIPS        25                  /* of a group */
@@ -131,6 +135,7 @@ struct lname {
     vu32 ttl;                           /* a WINS server's, in ticks */
     vu8 silent;                         /* a WINS server did not answer */
     vu8 refreshing;
+    vu8 told;                           /* a WINS server has it */
     vu32 sessions;
     struct ncb *add, *del;              /* waits for that */
     struct req *listens, *any, *dgs, *bcasts;
@@ -166,12 +171,13 @@ struct known {
 struct asker { struct asker *next; void (*fn)(struct asker *a, struct known *k); void *arg; };
 
 extern struct dev devs[NODEV];
+extern vu32 set_refresh;
 extern vu32 ndevs, nodetype;            /* 1 B, 2 P, 4 M, 8 H */
 extern struct tdi *tdi;
 extern char scope[256];                 /* as on the wire, without the last 0 */
 extern vu32 scopelen;
 extern vu32 set_bcount, set_btime, set_scount, set_stime, set_cache, set_names, set_sess, set_keep, set_dns,
-    set_down, set_nsport, set_dnsport, set_refreshop;
+    set_down, set_nsport, set_dnsport, set_refreshop, set_proxy, set_regcheck, set_random, set_lmtime;
 extern vu32 dns[2];
 extern char lmhosts[130], windir[130], domains[512];
 extern vu32 stat_byb, stat_regb, stat_byw, stat_regw, stat_at;
@@ -240,12 +246,15 @@ void known_purge(int preset);
 extern struct known *knowns;
 void ask_name(struct dev *d, const char *name, struct asker *a);
 void ask_tick(void);
+void files_done(void);                  /* (name.c) those who wait for LMHOSTS go on */
 vu32 status_write(struct dev *d, vu8 *b, vu32 room, vu32 kind, vu32 *n);
 vu32 status_ask(struct dev *d, struct ncb *n, vu32 ip, const char *name);
 int status_cancel(struct ncb *n);
 
 /* files.c */
 void files_read(void);                  /* not at interrupt time */
+int files_want(void);                   /* 1: files on servers are being read: wait for files_done() */
+void files_tick(void);
 int files_find(const char *name, struct known *k);      /* LMHOSTS, HOSTS */
 vu32 dns_ask(vu8 *b, const char *name, vu32 which, vu32 id);     /* a question: which suffix and server; 0: no more */
 vu32 dns_server(vu32 which);

@@ -1,0 +1,4 @@
+# names no WINS server took at the start: offered again
+socket 9 udp
+sendto 9 1 10.9.0.1 9000
+sleep 150000
