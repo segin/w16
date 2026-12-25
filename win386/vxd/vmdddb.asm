@@ -18,7 +18,7 @@ VMD_DDB:
         db 'VMD     '
         dd 34000000h
         dd vmd_ctl
-        dd vmd_api              ; V86 API (UNVERIFIED: no V86 entries in w16's VMM yet)
+        dd vmd_api              ; V86 API
         dd vmd_api              ; PM API
         dd 0, 0, 0
         dd svc_table
@@ -28,6 +28,7 @@ VMD_DDB:
         ENTRY vmd_api, _vmd_api
         ENTRY vmd_hw, _vmd_hw_int
         ENTRY vmd_eoi, _vmd_eoi_proc
+        ENTRY vmd_ev, _vmd_event
         SERVICES _vmd_service, 3
 
         VXDCALL _vpicd_virtualize_irq, 3, 01h
@@ -37,3 +38,13 @@ VMD_DDB:
         VXDCALL _vpicd_get_complete_status, 3, 05h
         VXDCALL _vpicd_physically_unmask, 3, 09h
         VXDCALL _vpicd_convert_int_to_irq, 3, 0Eh
+        VXDCALL _vmm_get_cur_vm, 1, 01h
+        VXDCALL _vmm_call_priority_vm_event, 1, 14h
+        VXDCALL _vmm_simulate_far_call, 1, 48h
+        VXDCALL _vmm_simulate_push, 1, 4Dh
+        VXDCALL _vmm_begin_nest_v86_exec, 1, 82h
+        VXDCALL _vmm_exec_int, 1, 84h
+        VXDCALL _vmm_resume_exec, 1, 85h
+        VXDCALL _vmm_end_nest_exec, 1, 86h
+        VXDCALL _vmm_save_client_state, 1, 8Dh
+        VXDCALL _vmm_restore_client_state, 1, 8Eh

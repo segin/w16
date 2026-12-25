@@ -148,6 +148,8 @@ static void apply_dosapp(void);
 static void write_dosapp(void);
 static BOOL dosapp_done, was_windowed;  /* DOSAPP.INI's settings applied; the box has had its window */
 static void to_front(void);
+static BOOL dos_mouse(UINT msg, WPARAM wp, LPARAM lp);
+static void mouse_gone(void);
 static BOOL may_destroy(void);
 static void end_mode(void);
 static HWND next_window(HWND w);
@@ -1702,6 +1704,7 @@ static void scroll_key(WORD vk)
 static void begin_mode(int m)
 {
     end_mode();
+    mouse_gone();
     emode = m;
     selection = FALSE;
     mk_select = FALSE;
@@ -2463,6 +2466,91 @@ static void to_front(void)
         focus(vm, (DWORD)(WORD)&cblk);
 }
 
+/* ---- the mouse for the DOS program in the window (VMD's function 1: EBX the
+ * VM, CX the buttons, ECX's high word what happened as INT 33h 000Ch has it,
+ * EDI the place, x in the high word), when a DOS mouse driver takes it (VMD's
+ * function 2) and MouseInDosBox= is not 0. The place is in the driver's
+ * virtual screen: 640 across, 8 a row in text modes. Windows keeps the mouse
+ * in Mark and Scroll, for an inactive box and for the click that makes it
+ * active ---- */
+static DWORD ms_last;                   /* the place told last */
+static UINT ms_buttons;                 /* the buttons it was told are down */
+
+static BOOL mouse_wanted(void)
+{
+    VREGS r;
+    if (!mouse_mode || !vmd || !running || ended || !windowed || IsIconic(hwnd) ||
+        emode != EM_NONE || paste_mem || focused != vm)
+        return FALSE;
+    r.eax = 2;
+    r.ebx = vm;
+    r.ecx = r.edx = r.esi = r.edi = 0;
+    r.es = get_ds();
+    vxd_call(vmd, &r);
+    return !(r.flags & 1);
+}
+
+static void mouse_tell(UINT buttons, UINT what, DWORD at)
+{
+    VREGS r;
+    r.eax = 1;
+    r.ebx = vm;
+    r.ecx = (DWORD)what << 16 | buttons;
+    r.edx = r.esi = 0;
+    r.edi = at;
+    r.es = get_ds();
+    vxd_call(vmd, &r);
+    ms_last = at;
+    ms_buttons = buttons;
+}
+
+static BOOL dos_mouse(UINT msg, WPARAM wp, LPARAM lp)
+{
+    int x = (int)(short)LOWORD(lp) + (int)eps.ColOrg, y = (int)(short)HIWORD(lp) + (int)eps.RowOrg;
+    UINT b = (wp & MK_LBUTTON ? 1 : 0) | (wp & MK_RBUTTON ? 2 : 0) | (wp & MK_MBUTTON ? 4 : 0), what;
+    BYTE m = eps.state.mode;
+    DWORD at;
+    if (!mouse_wanted())
+        return FALSE;
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (x > scrw - 1) x = scrw - 1;
+    if (y > scrh - 1) y = scrh - 1;
+    if (m <= 3 || m == 7) {
+        x = x / cell_w() * (m <= 1 ? 16 : 8);
+        y = y / cell_h() * 8;
+    } else {
+        int h = m == 0x0F || m == 0x10 ? 350 : m == 0x11 || m == 0x12 ? 480 : 200;
+        x = MulDiv(x, 640, scrw);
+        y = MulDiv(y, h, scrh);
+    }
+    at = MAKELONG(y, x);
+    what = msg == WM_LBUTTONDOWN ? 0x02 : msg == WM_LBUTTONUP ? 0x04 : msg == WM_RBUTTONDOWN ? 0x08 :
+           msg == WM_RBUTTONUP ? 0x10 : msg == WM_MBUTTONDOWN ? 0x20 : msg == WM_MBUTTONUP ? 0x40 : 0;
+    if (!what && at == ms_last && b == ms_buttons)
+        return TRUE;                    /* (within the same cell) */
+    if (at != ms_last)
+        what |= 0x01;
+    if (b && !ms_buttons)
+        SetCapture(hwnd);
+    else if (!b && ms_buttons)
+        ReleaseCapture();
+    mouse_tell(b, what, at);
+    return TRUE;
+}
+
+/* the box loses the mouse with buttons down: let go for the program */
+static void mouse_gone(void)
+{
+    if (!ms_buttons || !vmd)
+        return;
+    if (GetCapture() == hwnd)
+        ReleaseCapture();
+    if (running && !ended)
+        mouse_tell(0, (ms_buttons & 1 ? 0x04 : 0) | (ms_buttons & 2 ? 0x10 : 0) | (ms_buttons & 4 ? 0x40 : 0), ms_last);
+    ms_buttons = 0;
+}
+
 static BOOL sys_command(WPARAM wp)
 {
     switch (wp) {
@@ -2496,7 +2584,14 @@ LRESULT FAR PASCAL WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             hotkeys_due = PostMessage(h, WM_HOTKEYS, 0, 0);
         return 0;
     }
+    if (msg >= WM_MOUSEMOVE && msg <= WM_MBUTTONDBLCLK && dos_mouse(msg, wp, lp))
+        return 0;
     switch (msg) {
+    case WM_MOUSEACTIVATE:
+        /* (the click that makes the box active is not the program's) */
+        if (mouse_mode && windowed && !ended && LOWORD(lp) == HTCLIENT && GetActiveWindow() != h)
+            return MA_ACTIVATEANDEAT;
+        break;
     case WM_SHELL_HOTKEY:
         if (wp == 1) {
             if (windowed) to_full(lp); else to_window(lp);
@@ -2691,6 +2786,8 @@ LRESULT FAR PASCAL WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         }
         break;
     case WM_ACTIVATE:
+        if (wp == WA_INACTIVE)
+            mouse_gone();
         if (running && !ended) {
             /* (only when another VM has it: 3.1's windowed start gives
                the VM the focus once, tests/pifread.sh edwin) */

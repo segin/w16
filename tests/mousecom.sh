@@ -2,24 +2,36 @@
 # A DOS mouse driver on MS-DOS 4.00 (built from msdos/) in QEMU, a PS/2
 # mouse moved and pressed from outside at each step M33.COM announces on
 # COM1 (tests/dos/m33.asm; ARCHITECTURE.md 12.46):
-#   usage: tests/mousecom.sh OUTDIR ms|w16 [box]
+#   usage: tests/mousecom.sh OUTDIR ms|w16 [box|win]
 # box: under w16 (build/w16, 386 Enhanced mode), M33.COM in a full-screen DOS
 # box, the driver loaded before Windows; OUTDIR/before.ppm and
 # box.ppm are Windows' screen after it, before and after a move of the mouse.
+# win: M33W.COM (tests/dos/m33w.asm) in a windowed box, the pointer moved over
+# it: under w16, or for ms under Windows 3.1; OUTDIR/M33W.LOG, win.png.
 # ms: Windows 3.1's MOUSE.COM (.tools/ref/win31/src/MOUSE.CO_, expanded);
-# w16: build/dos/MOUSE.COM. OUTDIR gets M33.LOG and the driver's words.
+# w16: build/dos/MOUSE.COM (MOUSECOM_MSDRV=1: Microsoft's there too). OUTDIR gets M33.LOG and the driver's words.
 set -eu
 unset DISPLAY WAYLAND_DISPLAY
 root=$(cd "$(dirname "$0")/.." && pwd)
 out=$1 host=$2 box=${3:-}
 rm -rf "$out"; mkdir -p "$out"; out=$(cd "$out" && pwd)
-if [ "$host" = ms ]; then
+if [ "$host" = ms ] || [ -n "${MOUSECOM_MSDRV:-}" ]; then
     python3 -I "$root/tests/szdd.py" "$root/.tools/ref/win31/src/MOUSE.CO_" "$out/MOUSE.COM"
 else cp "$root/build/dos/MOUSE.COM" "$out/MOUSE.COM"; fi
 printf 'FILES=30\r\nBUFFERS=20\r\n' > "$out/CONFIG.SYS"
 printf '@ECHO OFF\r\nC:\\MOUSE.COM > C:\\DRV.TXT\r\nC:\\M33.COM\r\nC:\\MOUSE.COM OFF >> C:\\DRV.TXT\r\nC:\\POWEROFF.COM\r\n' > "$out/AUTOEXEC.BAT"
 img=$out/hdd.img
-if [ -n "$box" ]; then
+if [ "$box" = win ]; then
+    ref=$root/.tools/ref/win31/cdrive/WINDOWS
+    python3 -I "$root/tools/mkpif.py" "$ref/DOSPRMPT.PIF" "$out/M33W.PIF" windowed=1 'program=C:\M33W.COM' title=M33W params= > /dev/null
+    if [ "$host" = ms ]; then dir=WINDOWS; cp -r "$ref" "$out/W"; chmod -R u+w "$out/W"; else dir=W16; cp -r "$root/build/w16" "$out/W"; fi
+    printf 'FILES=30\r\nBUFFERS=20\r\nDEVICE=C:\\HIMEMX.EXE\r\n' > "$out/CONFIG.SYS"
+    printf '@ECHO OFF\r\nC:\\MOUSE.COM > C:\\DRV.TXT\r\nPATH C:\\%s\r\nSET TEMP=C:\\\r\nCD \\%s\r\nWIN /3\r\n' $dir $dir > "$out/AUTOEXEC.BAT"
+    for k in 'windows:run=C:\M33W.PIF' windows:MouseSpeed=0 windows:MouseThreshold1=0 windows:MouseThreshold2=0; do
+        python3 -I "$root/tests/scripts/iniset.py" "$out/W/WIN.INI" "$k"
+    done
+    set -- "${W16_HIMEMX:-$root/.tools/himemx/HIMEMX.EXE}=HIMEMX.EXE" "$out/W=$dir" "$root/build/dos/M33W.COM" "$out/M33W.PIF"
+elif [ -n "$box" ]; then
     printf 'FILES=30\r\nBUFFERS=20\r\nDEVICE=C:\\HIMEMX.EXE\r\n' > "$out/CONFIG.SYS"
     printf '@ECHO OFF\r\nC:\\MOUSE.COM > C:\\DRV.TXT\r\nPATH C:\\W16\r\nSET TEMP=C:\\\r\nCD \\W16\r\nWIN /3\r\n' > "$out/AUTOEXEC.BAT"
     set -- "${W16_HIMEMX:-$root/.tools/himemx/HIMEMX.EXE}=HIMEMX.EXE" "$out/W16=W16"
@@ -72,11 +84,32 @@ steps = [
     lambda: [move(-40, -30) for i in range(5)],
     lambda: [move(-100, -100) for i in range(12)],
 ]
-c.settimeout(90)
+if box == 'win':
+    at = [0, 0]
+    def go(x, y):
+        if at == [0, 0]:
+            for i in range(20): move(-60, -60)
+        while at != [x, y]:
+            d = [max(-40, min(40, x - at[0])), max(-40, min(40, y - at[1]))]
+            move(*d)
+            at[0] += d[0]; at[1] += d[1]
+    def click(b): btn(b, True); btn(b, False)
+    # places in the window: its client area begins at 4, 23
+    steps = [
+        lambda: go(104, 83),
+        lambda: go(204, 123),
+        lambda: click('left'),
+        lambda: [btn('left', True), go(284, 147), btn('left', False), cmd('screendump', filename=out + '/win.ppm')],
+        lambda: click('right'),
+        lambda: [go(286, 147), go(296, 147)],
+        lambda: [go(300, 460), go(304, 90)],
+        lambda: go(204, 123),
+    ]
+c.settimeout(150)
 b = b''
 t0 = time.time()
 try:
-    while time.time() - t0 < 150:
+    while time.time() - t0 < 240:
         d = c.recv(16)
         if not d: break
         b += d
@@ -89,7 +122,11 @@ try:
             if box and n == len(steps) - 1: raise socket.timeout
 except (OSError, socket.timeout):
     pass
-if box:
+if box == 'win':
+    time.sleep(10)
+    cmd('screendump', filename=out + '/end.ppm')
+    p.kill()
+elif box:
     time.sleep(8)
     cmd('screendump', filename=out + '/before.ppm')
     for i in range(5): move(5, 5)       # Windows' own pointer again
@@ -105,6 +142,7 @@ except subprocess.TimeoutExpired:
     print('mousecom: still running')
 PY
 export MTOOLS_SKIP_CHECK=1
-for n in M33.LOG DRV.TXT; do mcopy -n -i "$img@@32256" "::$n" "$out/$n" 2>/dev/null || echo "mousecom: no $n"; done
-rm -rf "$img" "$out/W16"
-[ ! -f "$out/M33.LOG" ] || { tr -d '\r' < "$out/M33.LOG" > "$out/m33.txt"; grep -q '^end' "$out/m33.txt"; }
+log=M33; [ "$box" != win ] || log=M33W
+for n in $log.LOG DRV.TXT; do mcopy -n -i "$img@@32256" "::$n" "$out/$n" 2>/dev/null || echo "mousecom: no $n"; done
+rm -rf "$img" "$out/W16" "$out/W"
+[ ! -f "$out/$log.LOG" ] || { tr -d '\r' < "$out/$log.LOG" > "$out/m33.txt"; grep -q '^end' "$out/m33.txt"; }

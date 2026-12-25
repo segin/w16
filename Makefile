@@ -2089,7 +2089,10 @@ $(DOS)/MOUSE.COM: drivers/dosmouse/mouse.asm
 $(DOS)/M33.COM: tests/dos/m33.asm
 	@mkdir -p $(@D)
 	$(NASM) -f bin -o $@ $<
-dos: $(DOS)/MOUSE.COM $(DOS)/M33.COM
+$(DOS)/M33W.COM: tests/dos/m33w.asm
+	@mkdir -p $(@D)
+	$(NASM) -f bin -o $@ $<
+dos: $(DOS)/MOUSE.COM $(DOS)/M33.COM $(DOS)/M33W.COM
 # RAMDRIVE.SYS: a disk in memory, for CONFIG.SYS
 $(DOS)/RAMDRIVE.SYS: drivers/ramdrive/ramdrive.asm
 	@mkdir -p $(@D)

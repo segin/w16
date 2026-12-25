@@ -67,6 +67,7 @@ pk_tick         db 0
 buttons         db 0                    ; bit 0 left, 1 right, 2 middle
 busy            db 0                    ; the cursor is being worked on
 late            db 0                    ; it moved meanwhile
+windowed        db 0                    ; the box is in a window: no cursor of ours
 in_user         db 0                    ; a program's handler runs
 again           db 0                    ; something happened meanwhile
 drawn           db 0                    ; the cursor is on the screen
@@ -860,6 +861,8 @@ erase:  cmp byte [drawn], 0
 
 ; draw: if it is shown
 draw:   cmp word [hidden], 0
+        jne .r
+        cmp byte [windowed], 0
         jne .r
         cmp byte [disabled], 0
         jne .r
@@ -1678,11 +1681,29 @@ int10:  or ah, ah
 
 ; INT 2Fh: Windows starts (1605h: the instance data into its list) and has
 ; ended (1606h: MOUSE.DRV has turned the mouse off)
-int2f:  cmp ax, 1605h
+int2f:  cmp ax, 1607h
+        jne .o
+        cmp bx, 000Ch                   ; (VMD's)
+        je .vmd
+.o:     cmp ax, 1605h
         je .start
         cmp ax, 1606h
         je .end
         jmp far [cs:old_2f]
+; VMD as Windows starts: CX 0: does the driver see to its instance data itself?
+; CX not 0: yes; CX 1: where is it told what the mouse does in a window: AX 0,
+; DS:SI
+.vmd:   cmp cx, 1
+        je .where
+        ja .chain
+        inc cx
+        iret
+.where: push cs
+        pop ds
+        mov si, vmd_call
+        xor ax, ax
+        iret
+.chain: jmp far [cs:old_2f]
 .start: pushf
         call far [cs:old_2f]
         or cx, cx                       ; (someone does not want Windows)
@@ -1709,6 +1730,125 @@ int2f:  cmp ax, 1605h
         pop ds
         popa
         iret
+
+; vmd_call: VMD calls it in a DOS box. AX 1: the mouse over the box's window:
+; BX, CX the place, DX the buttons, SI what happened (EV_*); ends with RETF.
+; AX 2: the box has gone into a window, or to the background: the screen shows
+; Windows' pointer, not ours; AX 3: it is full screen; both end with IRET
+vmd_call:
+        cmp ax, 1
+        je .event
+        push ds
+        push es
+        pusha
+        push cs
+        pop ds
+        cld
+        cmp ax, 2
+        je .away
+        cmp ax, 3
+        jne .i
+        cmp byte [windowed], 0
+        je .i
+        mov byte [windowed], 0
+        call lock_cur
+        call draw
+        call unlock_cur
+        jmp .i
+.away:  call lock_cur
+        call erase
+        mov byte [windowed], 1
+        call unlock_cur
+.i:     popa
+        pop es
+        pop ds
+        iret
+.event: pushf
+        push ds
+        push es
+        pusha
+        push cs
+        pop ds
+        cld
+        cli
+        cmp byte [disabled], 0
+        jne near .e
+        cmp byte [windowed], 0
+        jne .w
+        call lock_cur
+        call erase
+        mov byte [windowed], 1
+        call unlock_cur
+.w:     ; the mickeys that would have moved it there
+        mov ax, bx
+        sub ax, [posx]
+        imul word [ratx]                ; (DX: the buttons are in the frame)
+        sar ax, 3
+        add [micx], ax
+        add [micx2], ax
+        mov ax, cx
+        sub ax, [posy]
+        imul word [raty]
+        sar ax, 3
+        add [micy], ax
+        add [micy2], ax
+        xchg cx, bx                     ; CX, DX = the place, in the program's
+        mov dx, bx                      ; range (Mouse 8.20: also outside it)
+        call clip
+        mov [posx], cx
+        mov [posy], dx
+        xor ax, ax
+        mov [fracx], ax
+        mov [fracy], ax
+        mov [restx], ax
+        mov [resty], ax
+        mov bp, sp                      ; (PUSHA: DX at +10)
+        mov cl, [bp+10]
+        and cl, 7
+        mov ch, [buttons]
+        mov [buttons], cl
+        xor ch, cl                      ; changed without being told: told now
+        and si, 7Fh
+        or si, EV_MOVE
+        xor bx, bx
+        mov ax, EV_LDN
+.b:     test ch, 1
+        jz .c
+        test cl, 1
+        jz .u
+        or si, ax
+        jmp .c
+.u:     shl ax, 1
+        or si, ax
+        shr ax, 1
+.c:     mov di, presses
+        test si, ax
+        jz .c1
+        call .count
+.c1:    shl ax, 1
+        mov di, releases
+        test si, ax
+        jz .c2
+        call .count
+.c2:    shl ax, 1
+        shr cl, 1
+        shr ch, 1
+        add bx, 2
+        cmp bx, 6
+        jb .b
+        or [events], si
+        call tell
+.e:     popa
+        pop es
+        pop ds
+        popf
+        retf
+.count: inc word [di+bx]
+        mov dx, [posx]
+        mov [di+bx+6], dx
+        mov dx, [posy]
+        mov [di+bx+12], dx
+        ret
 
 ; ---------------------------------------------------------------------------
 ; hw_on, hw_off: the mouse on (set up) and off. In a DOS box the mouse is

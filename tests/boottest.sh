@@ -157,7 +157,8 @@
 #              screen, EXIT under w16's WIN386): text screens, Windows back
 #              as before (0 pixels)
 #   mousecom   MOUSE.COM, w16's DOS mouse driver, against Windows 3.1's, in
-#              plain DOS and in a full-screen DOS box (tests/mousecom.sh)
+#              plain DOS, in a full-screen DOS box and in a window
+#              (tests/mousecom.sh)
 #   qemubox    a windowed MS-DOS Prompt on QEMU's PC under w16's WIN386
 #              (tests/qemuboxcheck.sh: SeaBIOS, the standard VGA, 2 GB),
 #              one part on VGA.DRV, one on SVGA.DRV at 1024x768x8: keys
@@ -8854,8 +8855,17 @@ serial1=nullmodem server:127.0.0.1 port:$port" "$root/tests/inputrun.sh" "$@" -i
         if command -v qemu-system-i386 > /dev/null; then
             "$root/tests/mousecom.sh" "$d/ms" ms > "$d/ms.out" 2>&1 & p1=$!
             "$root/tests/mousecom.sh" "$d/w16" w16 > "$d/w16.out" 2>&1 & p2=$!
+            "$root/tests/mousecom.sh" "$d/winms" ms win > "$d/winms.out" 2>&1 & p3=$!
             "$root/tests/mousecom.sh" "$d/box" w16 box > "$d/box.out" 2>&1 || :
-            wait $p1 $p2 || :
+            "$root/tests/mousecom.sh" "$d/win" w16 win > "$d/win.out" 2>&1 || :
+            wait $p1 $p2 $p3 || :
+            # in a window, under Windows 3.1 with its driver and under w16 (the
+            # mickeys of the graphics mode: Microsoft's rounds every step)
+            for h in winms win; do
+                sed '/^-- step: 0007/,$ { /^mickeys/d }' "$d/$h/m33.txt" > "$d/$h.txt" 2> /dev/null || :
+                grep -q '^end' "$d/$h.txt" || [ "$r" != ok ] || r="$h: the probe did not end ($d/$h)"
+            done
+            cmp -s "$d/winms.txt" "$d/win.txt" || [ "$r" != ok ] || r="differs from Windows 3.1's in a window ($d/winms.txt, win.txt)"
             for h in ms w16 box; do
                 sed -e '/^size:/d' -e '/^active:/d' -e '/^screen with/d' -e 's/^\(alternate Shift.*: ....\) ..../\1/' \
                     "$d/$h/m33.txt" > "$d/$h.txt" 2> /dev/null || :
@@ -8868,7 +8878,7 @@ serial1=nullmodem server:127.0.0.1 port:$port" "$root/tests/inputrun.sh" "$@" -i
             ! grep 'screen without' "$d/w16.txt" | grep -v ': 0000$' | grep -q . || [ "$r" != ok ] || r="the cursor leaves something behind ($d/w16.txt)"
             cmp -s "$d/box/before.ppm" "$d/box/box.ppm" && [ "$r" = ok ] && r="Windows' pointer stands still after the box ($d/box)"
         fi
-        if [ "$r" = ok ]; then echo "ok   mousecom: INT 33h as Mouse 8.20's, in plain DOS and in a full-screen DOS box"
+        if [ "$r" = ok ]; then echo "ok   mousecom: INT 33h as Mouse 8.20's, in plain DOS, in a full-screen DOS box and in a window"
         else echo "FAIL mousecom: $r"; fails=$((fails + 1)); fi ;;
     qemubox)
         # a windowed MS-DOS Prompt on QEMU's PC (tests/qemuboxcheck.sh)
