@@ -67,9 +67,9 @@ def load(name):
             if q.groups() != asked:
                 t = 0.0
             asked = q.groups()
-        # (NBTSTAT's question, PING's and TRACERT's for a name: when the DOS box
+        # (NBTSTAT's question, PING's, TRACERT's and ARP's for a name: when the DOS box
         # had started: 8.0 to 9.5 s in Microsoft's own logs)
-        r.append((x[m.end():] if m else x, 0.0 if ' igmp ' in x or '*<00> type 21' in x or x.endswith('udp to 9000: 1 bytes df=0 ttl=32') or re.search('wire/(ping|tracert)', name) and x.endswith(' to 53') else t))
+        r.append((x[m.end():] if m else x, 0.0 if ' igmp ' in x or '*<00> type 21' in x or x.endswith('udp to 9000: 1 bytes df=0 ttl=32') or re.search('wire/(ping|tracert|arp)', name) and x.endswith(' to 53') else t))
     return r
 
 

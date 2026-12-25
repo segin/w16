@@ -13,12 +13,17 @@ drivers=${DHCPTEST_DRIVERS:-VDHCP VTDI VIP VTCP}; files=(); vxds=()
 for d in $drivers; do files+=("$root/build/win386/$d.386=WINDOWS/SYSTEM/$d.386"); vxds+=("build/win386/$d.386"); done
 make -s -C "$root" "${vxds[@]}" build/dos/WS2.EXE > "$out/make.txt" 2>&1 || { echo "FAIL build ($out/make.txt)"; exit 1; }
 fails=0
+# QEMU's BIOS (SeaBIOS, seen with QEMU 11.2) sets its clock wrong after 21:50,
+# by 21 h 50: a test begun late gets a clock ten hours behind instead
+export behind=0
+[ "$(date +%H)" -lt 21 ] || behind=36000
 run() {         # NAME FILE...
     local n=$1 p; shift
     p=$((20000 + 2 * ($(printf %s "$out$n" | cksum | cut -d' ' -f1) % 15000)))
     rm -rf "${out:?}/$n"; mkdir -p "$out/$n"
     python3 "$root/tests/tcp/peer.py" $p $((p + 1)) "$out/$n/peer.log" "$root/tests/scripts/wire/$n.peer" > "$out/$n/peer.txt" 2>&1 &
     local peer=$!
+    OWNRUN_QEMU="-rtc base=$(date -d "$behind seconds ago" +%Y-%m-%dT%H:%M:%S)" \
     WSRUN_KEEP=WINDOWS/DHCP.BIN WSRUN_SECS=${WSRUN_SECS:-330} \
     WSRUN_NETDEV="-netdev dgram,id=n0,local.type=inet,local.host=127.0.0.1,local.port=$((p + 1)),remote.type=inet,remote.host=127.0.0.1,remote.port=$p" \
         "$root/tests/tcp/wsrun.sh" "$out/$n/ws" "$root/tests/scripts/wire/$n.txt" "${files[@]}" "$@" > "$out/$n.txt" 2>&1
@@ -58,8 +63,8 @@ check "no server: Windows starts without an address" has "$b" 'IP Address.*: 0\.
 check "no server at first: an address later" has "$b" 'IP Address.*: 10\.9\.0\.2$'
 # the lease of the first run, made one of ten days that began an hour ago
 python3 - "$out/dhcp/ws/DHCP.BIN" "$out/lease.bin" <<'EOF'
-import struct, sys, time
-b, now = bytearray(open(sys.argv[1], 'rb').read()), int(time.time()) - 315532800
+import os, struct, sys, time
+b, now = bytearray(open(sys.argv[1], 'rb').read()), int(time.time()) - 315532800 - int(os.environ['behind'])
 struct.pack_into('<5I', b, 20, 864000, now - 3600, now + 400000, now + 700000, now + 860000)
 open(sys.argv[2], 'wb').write(b)
 EOF
@@ -72,7 +77,7 @@ check "asked about first, and again later: $s" has <(echo "$s") '^\| request-all
 # four renewals of 40 s leases went by: the file has the last one's time, not the first's
 check "renewed by itself while Windows runs: in DHCP.BIN" python3 - "$out/dhcp4/ws/DHCP.BIN" "$out/dhcp4/ws/WS2.LOG" <<'EOF'
 import os, struct, sys, time
-got = struct.unpack_from('<I', open(sys.argv[1], 'rb').read(), 24)[0] + 315532800
+got = struct.unpack_from('<I', open(sys.argv[1], 'rb').read(), 24)[0] + 315532800 + int(os.environ['behind'])
 sys.exit(not -5 < os.path.getmtime(sys.argv[2]) - got < 45)
 EOF
 exit $fails
