@@ -319,6 +319,9 @@ BEGIN
     IDS_NOTAPPLICABLE,  "(Not Applicable)"
     IDS_MUNDELETE,      "&Undelete..."
     IDS_MVIEWSHARES,    "View S&hared Directories..."
+    IDS_NETOPENFILES,   "The drive cannot be disconnected: files on it are still open."
+    IDS_NOPATH,         "The path cannot be found.\n\nMake sure that it is typed correctly."
+    IDS_NETNODRIVE,     "The network drive is not available."
 END
 
 /* the status bar's help on the menus (WfW 3.11's look: obs WW6, FN1) */
@@ -759,4 +762,41 @@ BEGIN
     CONTROL "H&idden", 216, "Button", 0x0003, 71, 64, 49, 12
     CONTROL "&Archive", 217, "Button", 0x0003, 9, 76, 52, 12
     CONTROL "&System", 218, "Button", 0x0003, 71, 76, 49, 12
+END
+
+/* Network Connections, where the network driver has no box of its own, and
+   Previous over it (obs FN2, FN4) */
+DLG_CONNECT DIALOG 14, 28, 241, 135
+STYLE 0x94C800C0L
+CAPTION "Network Connections"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "New Connection", -1, "Button", 0x0007, 5, 3, 170, 55
+    CONTROL "&Network Path:", -1, "Static", 0x0000 | 0x00020000L, 10, 16, 55, 10
+    CONTROL "", 223, "Edit", 0x0480 | 0x00830000L, 65, 14, 100, 12
+    CONTROL "D&rive:", -1, "Static", 0x0000 | 0x00020000L, 10, 30, 24, 10
+    CONTROL "", 222, "ComboBox", 0x0203 | 0x00230000L, 65, 28, 40, 80
+    CONTROL "Pass&word:", -1, "Static", 0x0000 | 0x00020000L, 10, 44, 36, 10
+    CONTROL "", 224, "Edit", 0x04A0 | 0x00830000L, 65, 42, 100, 12
+    CONTROL "Current Dri&ve Connections:", -1, "Static", 0x0000 | 0x00020000L, 5, 62, 120, 10
+    CONTROL "", 245, "ListBox", 0x1003 | 0x00A10000L, 5, 73, 160, 60
+    CONTROL "C&lose", 2, "Button", 0x0001 | 0x00030000L, 190, 6, 45, 14
+    CONTROL "&Connect", 1, "Button", 0x0000 | 0x08010000L, 190, 27, 45, 14
+    CONTROL "&Previous...", 226, "Button", 0x0000 | 0x08010000L, 190, 44, 45, 14
+    CONTROL "&Browse...", 227, "Button", 0x0000 | 0x00030000L, 190, 61, 45, 14
+    CONTROL "&Disconnect", 255, "Button", 0x0000 | 0x08030000L, 190, 78, 45, 14
+    CONTROL "&Help", 254, "Button", 0x0000 | 0x00030000L, 190, 95, 45, 14
+END
+
+DLG_PREVIOUS DIALOG 32, 30, 231, 98
+STYLE 0x94C800C0L
+CAPTION "Previous Network Connections"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "Network &Paths:", 100, "Static", 0x000C, 3, 3, 69, 10
+    CONTROL "", 226, "ListBox", 0x0003 | 0x00A10000L, 3, 15, 172, 82
+    CONTROL "&Select", 1, "Button", 0x0001 | 0x00010000L, 181, 6, 44, 14
+    CONTROL "Close", 2, "Button", 0x0000 | 0x00010000L, 181, 24, 44, 14
+    CONTROL "&Delete", 219, "Button", 0x0000 | 0x00010000L, 181, 41, 44, 14
+    CONTROL "&Help", 254, "Button", 0x0000 | 0x00010000L, 181, 58, 44, 14
 END

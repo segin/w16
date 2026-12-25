@@ -221,6 +221,9 @@ int WINAPI ShellAbout(HWND, LPCSTR, LPCSTR, HICON);
 #define IDS_MUNDELETE       90
 #define IDS_CUSTOMIZING     91
 #define IDS_MVIEWSHARES     92
+#define IDS_NETOPENFILES    93
+#define IDS_NOPATH          95
+#define IDS_NETNODRIVE      94          /* in the list of a drive that is away */
 /* the status bar's help on the menus: MH_BASE + a command's ID, MH_POPUPS
    + File...Options' place, Window, Help */
 #define MH_POPUPS           3984
@@ -382,6 +385,8 @@ typedef struct tagDIRWIN {
     int  stleft;                        /* what the status bar's left box
                                            says: ST_* */
     BOOL ready;
+    BOOL counted;                       /* the list was shown: its total stays
+                                           in the status bar (WfW, Tree Only) */
 } DIRWIN, FAR *LPDIRWIN;
 
 /* ---- globals (main.c) ---- */
@@ -485,12 +490,20 @@ LPSTR s_size(LPSTR out, DWORD n);
 #define NET_CONNECTIONS     2           /* one box for both */
 #define NET_SHARE           3           /* Share As, Stop Sharing */
 #define NET_BUTTONS         4           /* buttons for Properties */
+#define NET_BROWSE          5           /* a box to choose a resource */
 void  net_init(void);
 BOOL  net_has(int what);
 void  net_menus(HMENU bar);
 int   net_connection(int drive, LPSTR out, int n);
+BOOL  net_drive(int drive);
 BOOL  net_drives(void);
 BOOL  net_restore(int drive);
+void  net_drives_again(void);
+void  net_error(HWND h, WORD r, UINT title);
+WORD  net_add(LPSTR path, LPSTR password, LPSTR dev);
+WORD  net_cancel(LPSTR dev);
+WORD  net_browse(HWND h, LPSTR path);
+BOOL  net_remembers(void);
 void  net_command(WPARAM id);
 BOOL  net_sharename(LPCSTR path, LPSTR out, int n);
 BOOL  net_shares(void);
@@ -499,6 +512,9 @@ void  net_share(LPDIRWIN d, WPARAM id);
 int   net_notify(LPCSTR path, int op);
 BOOL  net_button(int i, int sel, LPSTR names, LPSTR out, int n);
 void  net_property(HWND box, int i, int sel, LPSTR names);
+
+/* netbox.c */
+void  net_box(void);
 
 #define IDD_VERLIST         263         /* Properties' version items, */
 #define IDD_VERTEXT         264         /* their text, */
@@ -549,10 +565,13 @@ HWND  treewin_create(LPCSTR path, LPCSTR spec, WORD view, WORD sort, WORD attrib
 void  treewin_layout(LPDIRWIN d);
 void  treewin_set_panes(LPDIRWIN d, int panes);
 void  treewin_split(LPDIRWIN d);
+int   treewin_split_of(LPDIRWIN d);
 void  treewin_title(LPDIRWIN d);
 void  treewin_change_dir(LPDIRWIN d, LPCSTR path);
 void  treewin_set_drive(LPDIRWIN d, int drive);
 void  treewin_open_drive(int drive);
+void  drive_keepdir(LPDIRWIN d);
+BOOL  drive_dir(int drive, LPSTR out);
 int   pane_top(void);
 LRESULT treewin_command(LPDIRWIN d, WPARAM id);
 
@@ -563,6 +582,7 @@ extern int g_ndrives, g_dxdrive;
 extern BYTE g_drivelist[26];
 extern BYTE g_drivepic[26];
 int   drive_index(int drive);
+BOOL  drive_away(int drive);
 int   drives_height(void);
 void  drives_paint_label(LPDIRWIN d);
 BOOL  volume_label(int drive, LPSTR out, int n);
@@ -578,6 +598,7 @@ void  tree_shares(LPDIRWIN d);
 void  tree_select_path(LPDIRWIN d, LPCSTR path);
 void  tree_expand(LPDIRWIN d, int item, int how);
 void  tree_collapse(LPDIRWIN d, int item);
+void  tree_toggle(LPDIRWIN d);
 void  tree_path_of(LPTNODE n, LPSTR buf, int drive);
 void  tree_made(LPCSTR path);
 void  treewin_clone_next(LPDIRWIN src);
@@ -592,6 +613,7 @@ void  dir_columns(LPDIRWIN d);
 int   dir_selected(LPDIRWIN d, DWORD FAR *bytes);
 int   dir_selected_one(LPDIRWIN d, DWORD FAR *bytes, LPDENTRY FAR *one);
 void  dir_shares(LPDIRWIN d);
+BOOL  dir_empty(LPDIRWIN d);
 void  dir_details(HDC dc, int x, int ty, WORD view, const DENTRY FAR *e);
 int   find_name(HWND lb, int ch, LPCSTR (*name)(HWND, int));
 LPDENTRY dir_item(LPDIRWIN d, int i);
@@ -640,6 +662,8 @@ extern int __cdecl dos_findfirst(const char FAR *spec, int attr, FINDBUF FAR *d)
 extern int __cdecl dos_findnext(FINDBUF FAR *d);
 extern int __cdecl dos_getcwd(int drive, char FAR *buf);
 extern int __cdecl dos_getdrive(void);
+extern int __cdecl dos_setdrive(int drive);
+extern int __cdecl dos_chdir(const char FAR *path);
 extern int __cdecl dos_drivetype(int drive);
 extern int __cdecl dos_freespace(int drive, DWORD FAR *freeb, DWORD FAR *totalb);
 extern int __cdecl dos_mkdir(const char FAR *path);

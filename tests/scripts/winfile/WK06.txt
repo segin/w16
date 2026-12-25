@@ -1,0 +1,53 @@
+; WK06: Network Connections without a box of the driver's: connect, browse,
+; disconnect, Previous; the calls the driver gets (obs FN2, FN4)
+; mask: 220,44,480,66
+; mask: 12,44,40,66
+; mask: 5,70,400,91
+; wfw:
+; fnet: Dialog=0
+; fnet: Browse=\\SRV\CHOSEN
+; get: FNET.LOG
+; sysini: Network:FileSharing=yes
+; wfini: Settings:dir1=0,0,522,249,-1,-1,1,0,201,1905,174,C:\WFTEST\*.*
+run WINFILE.EXE
+wait 5000
+append C:\FNET.LOG -- connections
+cmd 252
+wait 1500
+type \\SRV\ONE
+wait 500
+snap C:\F1.BMP
+dump
+append C:\FNET.LOG -- connect D
+clickid 1
+wait 1500
+snap C:\F2.BMP
+dump
+clickid F5
+wait 500
+snap C:\F4.BMP
+append C:\FNET.LOG -- browse
+clickid E3
+wait 1000
+snap C:\F5.BMP
+append C:\FNET.LOG -- disconnect
+clickid F5
+wait 500
+clickid FF
+wait 1500
+snap C:\F6.BMP
+dump
+append C:\FNET.LOG -- previous
+clickid E2
+wait 1500
+snap C:\F7.BMP
+dump
+key 1B
+wait 500
+append C:\FNET.LOG -- close
+clickid 2
+wait 2500
+snap C:\F8.BMP
+dump
+close
+wait 1500

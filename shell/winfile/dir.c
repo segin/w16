@@ -194,7 +194,7 @@ void dir_read(LPDIRWIN d)
        list sorts them (compare: directories first) */
     s_cpy(spec, d->path, sizeof spec);
     path_add(spec, d->spec, sizeof spec);
-    if (dos_findfirst(spec, a, &f) == 0) {
+    if (!drive_away(d->drive) && dos_findfirst(spec, a, &f) == 0) {
         do {
             WORD kind;
             if ((f.attr & ATTR_VOLUME) || ((f.attr & ATTR_DIR) && f.name[0] == '.'))
@@ -209,6 +209,12 @@ void dir_read(LPDIRWIN d)
     }
     if (g_wfw)
         dir_shares(d);
+    /* nothing at all to list: a line without an entry says so, and counts
+       as a file (obs FN7, 3.1 and WfW) */
+    if (SendMessage(d->dirlb, LB_GETCOUNT, 0, 0) == 0) {
+        SendMessage(d->dirlb, LB_ADDSTRING, 0, 0);
+        d->nfiles = 1;
+    }
     dir_columns(d);
     {
         int n = (int)SendMessage(d->dirlb, LB_GETCOUNT, 0, 0);
@@ -222,6 +228,13 @@ void dir_read(LPDIRWIN d)
     }
     SendMessage(d->dirlb, WM_SETREDRAW, TRUE, 0);
     InvalidateRect(d->dirlb, NULL, TRUE);
+}
+
+/** @brief Whether the list only says that there is nothing (it does not
+ *  take the focus then: obs FN7). */
+BOOL dir_empty(LPDIRWIN d)
+{
+    return SendMessage(d->dirlb, LB_GETCOUNT, 0, 0) == 1 && !dir_item(d, 0);
 }
 
 /** @brief The number of selected files and their bytes.
@@ -502,8 +515,18 @@ static void draw_item(LPDIRWIN d, DRAWITEMSTRUCT FAR *di)
     int left = r.left - (details ? 1 : 0);
     int x = left + DIR_PICX, ty = r.top + (g_dyitem - g_dytext + 1) / 2;
 
-    if ((int)di->itemID < 0 || !e)
+    if ((int)di->itemID < 0)
         return;
+    if (!e) {
+        LPSTR s = load_str(drive_away(d->drive) ? IDS_NETNODRIVE : IDS_NOFILES);
+        of = SelectObject(dc, g_font);
+        fill_sys(dc, &r, COLOR_WINDOW);
+        SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
+        SetBkMode(dc, TRANSPARENT);
+        TextOut(dc, r.left, r.top, s, s_len(s));
+        SelectObject(dc, of);
+        return;
+    }
     of = SelectObject(dc, g_font);
     box = r;
     if (filled) {

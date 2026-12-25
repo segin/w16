@@ -93,11 +93,7 @@ static BOOL target_of(HWND w, int x, int y, LPSTR out)
         d = dirwin_of(g_wfw ? active_dirwin() : p);
         if (!d || i < 0 || i >= g_ndrives)
             return FALSE;
-        out[0] = (char)('A' + g_drivelist[i]);
-        out[1] = ':';
-        out[2] = '\\';
-        if (dos_getcwd(g_drivelist[i] + 1, out + 3) != 0)
-            out[3] = 0;
+        drive_dir(g_drivelist[i], out);
         return TRUE;
     }
     d = dirwin_of(p ? GetParent(p) : NULL);

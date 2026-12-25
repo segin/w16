@@ -215,7 +215,7 @@ void ini_save(void)
                  wp.rcNormalPosition.left, wp.rcNormalPosition.top,
                  wp.rcNormalPosition.right, wp.rcNormalPosition.bottom,
                  wp.ptMinPosition.x, wp.ptMinPosition.y,
-                 wp.showCmd, d->view, d->sort, d->attribs, d->split, (LPSTR)path);
+                 wp.showCmd, d->view, d->sort, d->attribs, treewin_split_of(d), (LPSTR)path);
         wsprintf(key, "dir%d", k--);
         ini_write_str(key, t);
     }

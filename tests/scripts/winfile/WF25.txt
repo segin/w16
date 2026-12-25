@@ -1,0 +1,51 @@
+; WF25: the drive bar: click, double click, Enter, the directory a drive comes
+; back to, the directory Run starts a program in (obs FN9)
+; ddrive:
+; wfini: Settings:dir1=0,0,522,249,-1,-1,1,0,201,1905,174,C:\WFTEST\*.*
+; put: build/dos/CWD.EXE=CWD.EXE
+; get: CWD.LOG
+run WINFILE.EXE
+wait 5000
+focus
+click 110 78
+wait 1500
+focus
+snap C:\F1.BMP
+click 65 78
+wait 1500
+focus
+snap C:\F2.BMP
+dblclick 110 78
+wait 1500
+focus
+childcmd F060
+wait 700
+focus
+snap C:\F3.BMP
+key 09
+wait 300
+focus
+key 09
+wait 300
+focus
+key 27
+wait 300
+snap C:\F4.BMP
+key 0D
+wait 1500
+focus
+snap C:\F5.BMP
+key 20
+wait 1500
+focus
+snap C:\F6.BMP
+key 28
+wait 1500
+cmd 105
+wait 700
+type C:\CWD.EXE
+key 0D
+wait 2500
+snap C:\F7.BMP
+close
+wait 1500

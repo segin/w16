@@ -1,0 +1,32 @@
+; WF24: an empty root directory: its line, Tab, Enter on the drive bar, an
+; extension's queries, Properties (obs FN7)
+; ddrive:
+; fmx: FMX1
+; wfini: AddOns:One=C:\FMX1.DLL
+; wfini: Settings:dir1=0,0,522,249,-1,-1,1,0,201,1905,174,D:\*.*
+run WINFILE.EXE
+wait 5000
+snap C:\F1.BMP
+dump
+key 09
+wait 700
+snap C:\F2.BMP
+cmd 601
+wait 700
+key 20
+wait 700
+snap C:\F3.BMP
+key 28
+key 0D
+wait 1000
+snap C:\F4.BMP
+cmd 110
+wait 700
+snap C:\F5.BMP
+key 1B
+wait 300
+cmd 402
+wait 500
+snap C:\F6.BMP
+close
+wait 1500

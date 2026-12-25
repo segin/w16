@@ -849,7 +849,23 @@ BOOL CALLBACK _export RunDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             GetDlgItemText(h, IDD_NAME, cmd, sizeof cmd);
             EndDialog(h, 1);
             if (cmd[0]) {
-                if (WinExec(cmd, min ? SW_SHOWMINNOACTIVE : SW_SHOWNORMAL) >= 32 && g_minonrun)
+                /* the program starts in the window's directory (the box says
+                   "Current Directory": obs FN9); ours stays as it was, or
+                   DOS would not let the directory be removed */
+                char was[PATHLEN];
+                int drv = dos_getdrive();
+                UINT r;
+                was[0] = d->path[0];
+                was[1] = ':';
+                was[2] = '\\';
+                was[3] = 0;
+                dos_getcwd(d->drive + 1, was + 3);
+                dos_chdir(d->path);
+                dos_setdrive(d->drive);
+                r = WinExec(cmd, min ? SW_SHOWMINNOACTIVE : SW_SHOWNORMAL);
+                dos_chdir(was);
+                dos_setdrive(drv);
+                if (r >= 32 && g_minonrun)
                     ShowWindow(g_frame, SW_MINIMIZE);
             }
             return TRUE;
@@ -866,7 +882,7 @@ BOOL CALLBACK _export RunDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 /* ---- Properties in WfW's look: a file with its version information, a
    directory, the network's buttons ---- */
 
-#define IDD_NETBUTTON   0x130           /* the first of up to six */
+#define IDD_NETBUTTON   500             /* the first of up to six */
 #define NETBUTTONS      6
 
 static char prop_path[PATHLEN];         /* the one file or directory */
@@ -879,7 +895,7 @@ static void prop_buttons(HWND h)
 {
     int i, dy;
     RECT c, o, l;
-    char t[40];
+    char t[30];
     HWND b, helpw = GetDlgItem(h, IDD_HELP);
     LPSTR names = prop_names ? (LPSTR)GlobalLock(prop_names) : NULL;
     if (!names)
@@ -1220,6 +1236,16 @@ void file_open(LPDIRWIN d)
         ShowWindow(g_frame, SW_MINIMIZE);
 }
 
+/** @brief Whether a selection's text names nothing, or a root directory. */
+static BOOL root_only(HGLOBAL h)
+{
+    char name[PATHLEN];
+    LPCSTR p = (LPCSTR)GlobalLock(h);
+    BOOL r = !p || !next_name(&p, name, sizeof name) || (s_len(name) == 3 && name[1] == ':');
+    GlobalUnlock(h);
+    return r;
+}
+
 void file_command(LPDIRWIN d, WPARAM id)
 {
     /* the pane used last, which keeps its meaning while a dialog has
@@ -1249,6 +1275,9 @@ void file_command(LPDIRWIN d, WPARAM id)
     case IDM_ATTRIBS:
         if (g_wfw)
             properties();
+        else if (s_len(d->path) <= 3 && (!op_from || root_only(op_from)))
+            /* the root has no properties in 3.1's look (obs FN7) */
+            MessageBox(g_frame, load_str(IDS_NOPATH), d->path, MB_OK | MB_ICONSTOP);
         else
             run_dialog("DLG_ATTRIBS", (FARPROC)AttribsDlgProc);
         break;

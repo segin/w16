@@ -38,6 +38,13 @@ int drive_index(int drive)
     return -1;
 }
 
+/** @brief Whether a drive is a network's that is not connected now. */
+BOOL drive_away(int drive)
+{
+    int i = drive_index(drive);
+    return i >= 0 && g_drivepic[i] == BM_DRVNETOFF;
+}
+
 /* MSCDEX (INT 2Fh 150Bh): is drive d (0 = A:) a CD-ROM? */
 static BOOL is_cdrom(int d)
 {
@@ -64,8 +71,17 @@ void drives_scan(void)
     for (d = 0; d < 26; d++) {
         UINT t = GetDriveType(d);
         BYTE pic;
-        if (t == 0 || t == 1)
+        if (t == 0 || t == 1) {
+            /* a connection on a letter DOS has no drive for: shown all the
+               same in WfW's look (obs FN4) */
+            char c[128];
+            int k = net_connection(d, c, sizeof c);
+            if (!k)
+                continue;
+            g_drivelist[g_ndrives] = (BYTE)d;
+            g_drivepic[g_ndrives++] = k == 1 ? BM_DRVNET : BM_DRVNETOFF;
             continue;
+        }
         switch (t) {
         case DRIVE_REMOVABLE:
             pic = BM_DRVFLOPPY;
@@ -90,6 +106,13 @@ void drives_scan(void)
         default:
             pic = BM_DRVHARD;
             break;
+        }
+        /* a drive DOS has as its own, but the network too (obs FN2) */
+        if (pic == BM_DRVHARD) {
+            char c[128];
+            int k = net_connection(d, c, sizeof c);
+            if (k)
+                pic = k == 1 ? BM_DRVNET : BM_DRVNETOFF;
         }
         g_drivelist[g_ndrives] = (BYTE)d;
         g_drivepic[g_ndrives] = pic;
@@ -277,18 +300,14 @@ LRESULT CALLBACK _export DrivesWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         i = hit(w, LOWORD(lp));
         if (i >= 0 && (d = bar_window(w)) != NULL) {
             d->drivefocus = i;
-            if (g_wfw) {
-                /* a double click opens a window and leaves this one its
-                   drive (obs WW4): wait for it */
-                clicked = g_drivelist[i];
-                if (!SetTimer(w, DRIVE_CLICK, GetDoubleClickTime(), NULL))
-                    treewin_set_drive(d, clicked);
-                return 0;
-            }
-            treewin_set_drive(d, g_drivelist[i]);
+            /* a double click opens a window and leaves this one its drive
+               (obs WW4, FN9): wait for it */
+            clicked = g_drivelist[i];
+            if (!SetTimer(w, DRIVE_CLICK, GetDoubleClickTime(), NULL))
+                treewin_set_drive(d, clicked);
         }
         return 0;
-    case WM_LBUTTONDBLCLK:              /* (CS_DBLCLKS in WfW's look only) */
+    case WM_LBUTTONDBLCLK:
         KillTimer(w, DRIVE_CLICK);
         i = hit(w, LOWORD(lp));
         if (i >= 0)
@@ -325,21 +344,26 @@ LRESULT CALLBACK _export DrivesWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             /* tree, list, drive bar, tree... (WF5) */
             HWND next;
             if (GetKeyState(VK_SHIFT) < 0)
-                next = d->panes == PANES_TREE ? d->treelb : d->dirlb;
+                next = d->panes == PANES_TREE || dir_empty(d) ? d->treelb : d->dirlb;
             else
                 next = d->panes == PANES_DIR ? d->dirlb : d->treelb;
             SetFocus(next);
             return 0;
         }
-        /* the arrows move the keyboard place; Enter or Space takes its
-           drive (WF06 S06, S07) */
+        /* the arrows move the keyboard place; Space takes its drive, Enter
+           opens a window on it; in WfW's look Enter opens and closes the
+           tree's directory (obs FN9) */
         i = d->drivefocus;
         if (wp == VK_LEFT && i > 0)
             d->drivefocus = i - 1;
         else if (wp == VK_RIGHT && i + 1 < g_ndrives)
             d->drivefocus = i + 1;
-        else if ((wp == VK_RETURN || wp == VK_SPACE) && i >= 0 && i < g_ndrives)
+        else if (wp == VK_SPACE && i >= 0 && i < g_ndrives)
             treewin_set_drive(d, g_drivelist[i]);
+        else if (wp == VK_RETURN && g_wfw)
+            tree_toggle(d);
+        else if (wp == VK_RETURN && i >= 0 && i < g_ndrives)
+            treewin_open_drive(g_drivelist[i]);
         else
             break;
         InvalidateRect(w, NULL, TRUE);
@@ -351,7 +375,7 @@ LRESULT CALLBACK _export DrivesWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 BOOL drives_register(void)
 {
     WNDCLASS wc;
-    wc.style = g_wfw ? CS_DBLCLKS : 0;
+    wc.style = CS_DBLCLKS;
     wc.lpfnWndProc = DrivesWndProc;
     wc.cbClsExtra = 0;
     wc.cbWndExtra = 0;

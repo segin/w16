@@ -74,6 +74,34 @@ void treewin_layout(LPDIRWIN d)
     InvalidateRect(d->hwnd, NULL, TRUE);
 }
 
+/** @brief The split as WINFILE.INI keeps it, the panes with it: 0 for
+ *  Directory Only, the client's width for Tree Only (obs FN10, 3.1 and
+ *  WfW). */
+int treewin_split_of(LPDIRWIN d)
+{
+    WINDOWPLACEMENT wp;
+    if (d->panes == PANES_DIR)
+        return 0;
+    if (d->panes != PANES_TREE)
+        return d->split;
+    /* (its size when it is not an icon) */
+    wp.length = sizeof wp;
+    GetWindowPlacement(d->hwnd, &wp);
+    return wp.rcNormalPosition.right - wp.rcNormalPosition.left - 2 * GetSystemMetrics(SM_CXFRAME);
+}
+
+/** @brief A new window's panes from its split (treewin_split_of).
+ *  @param cx the window's width */
+static void first_panes(LPDIRWIN d, int cx)
+{
+    if (d->split == 0)
+        d->panes = PANES_DIR;
+    else if (d->split >= cx - 2 * GetSystemMetrics(SM_CXFRAME))
+        d->panes = PANES_TREE;
+    if (d->panes != PANES_BOTH)
+        d->lastpane = d->panes == PANES_DIR ? ID_DIRLIST : ID_TREELIST;
+}
+
 void treewin_set_panes(LPDIRWIN d, int panes)
 {
     RECT r;
@@ -97,6 +125,8 @@ void treewin_set_panes(LPDIRWIN d, int panes)
         status_set(d, ST_NONE);
         return;
     }
+    if (d->panes != PANES_TREE)
+        d->counted = TRUE;
     d->panes = panes;
     treewin_layout(d);
     /* the focus leaves a pane that goes (WF6) */
@@ -109,7 +139,8 @@ void treewin_set_panes(LPDIRWIN d, int panes)
     else if (panes == PANES_DIR)
         status_set(d, GetFocus() == d->dirlb ? ST_SELECTED : ST_NONE);
     else
-        status_set(d, d->stleft == ST_NONE ? ST_DRIVE : d->stleft);   /* WF03 S13, WF6 F02 */
+        status_set(d, d->stleft != ST_NONE ? d->stleft :
+                      GetFocus() == d->dirlb ? ST_SELECTED : ST_DRIVE);     /* WF03 S13, WF6 F02, FN10 */
 }
 
 /* the title a window would have without its number */
@@ -168,11 +199,50 @@ void treewin_title(LPDIRWIN d)
     set_text(d);
 }
 
+/** @brief The directory last shown on each drive: a window that comes back
+ *  to the drive shows it (obs FN9, 3.1 and WfW), not DOS's current one. */
+static char last_dir[26][DOS_PATHMAX];
+
+/** @brief Keeps a window's directory as its drive's. */
+void drive_keepdir(LPDIRWIN d)
+{
+    if (d->drive >= 0 && d->drive < 26 && s_len(d->path) < DOS_PATHMAX)
+        s_cpy(last_dir[d->drive], d->path, DOS_PATHMAX);
+}
+
+/** @brief The directory to show on a drive: the last shown, else DOS's
+ *  current one, else (a network drive that is away) the root.
+ *  @param out PATHLEN characters
+ *  @return FALSE when DOS has no such drive */
+BOOL drive_dir(int drive, LPSTR out)
+{
+    if (drive >= 0 && drive < 26 && last_dir[drive][3] && !drive_away(drive)) {
+        int a = dos_getattr(last_dir[drive]);
+        if (a >= 0 && (a & ATTR_DIR)) {
+            s_cpy(out, last_dir[drive], PATHLEN);
+            return TRUE;
+        }
+    }
+    out[0] = (char)('A' + drive);
+    out[1] = ':';
+    out[2] = '\\';
+    out[3] = 0;
+    /* (a network drive is shown whatever DOS says of it: obs FN1, FN5) */
+    if (dos_getcwd(drive + 1, out + 3) == 0) {
+        if (last_dir[drive][0])
+            out[3] = 0;                 /* the root was shown, or it is gone */
+        return TRUE;
+    }
+    out[3] = 0;
+    return net_drive(drive);
+}
+
 void treewin_change_dir(LPDIRWIN d, LPCSTR path)
 {
     if (!lstrcmpi(path, d->path) && d->ready)
         return;
     s_cpy(d->path, path, sizeof d->path);
+    drive_keepdir(d);
     treewin_title(d);
     dir_read(d);
     status_set(d, ST_DRIVE);
@@ -183,12 +253,9 @@ void treewin_set_drive(LPDIRWIN d, int drive)
     char cwd[PATHLEN];
     if (drive == d->drive)
         return;
-    if (g_wfw && !net_restore(drive))
-        return;
-    cwd[0] = (char)('A' + drive);
-    cwd[1] = ':';
-    cwd[2] = '\\';
-    if (dos_getcwd(drive + 1, cwd + 3) != 0) {
+    if (g_wfw)
+        net_restore(drive);
+    if (!drive_dir(drive, cwd)) {
         /* a drive DOS cannot read (A: without a disk in DOSBox): "Error
            Selecting Drive", "Drive A does not exist." (WF06) */
         char text[64], title[40];
@@ -201,26 +268,24 @@ void treewin_set_drive(LPDIRWIN d, int drive)
     d->drive = drive;
     d->drivefocus = drive_index(drive);
     s_cpy(d->path, cwd, sizeof d->path);
+    drive_keepdir(d);
     InvalidateRect(d->drives, NULL, TRUE);
     tree_read(d);
     treewin_title(d);
     dir_read(d);
-    status_set(d, ST_DRIVE);
+    status_set(d, g_wfw && GetFocus() == d->dirlb ? ST_SELECTED : ST_DRIVE);    /* (obs FN1) */
 }
 
-/** @brief A new window on a drive (WfW's look: a double click on the drive
- *  bar, a drive just connected): its current directory, the active
- *  window's view. */
+/** @brief A new window on a drive (a double click on the drive bar, Enter
+ *  there in 3.1's look, a drive just connected): its directory, the active
+ *  window's view (obs FN9). */
 void treewin_open_drive(int drive)
 {
     LPDIRWIN d = dirwin_of(active_dirwin());
     char cwd[PATHLEN];
-    if (!net_restore(drive))
-        return;
-    cwd[0] = (char)('A' + drive);
-    cwd[1] = ':';
-    cwd[2] = '\\';
-    if (dos_getcwd(drive + 1, cwd + 3) != 0) {
+    if (g_wfw)
+        net_restore(drive);
+    if (!drive_dir(drive, cwd)) {
         char text[64], title[40];
         LoadString(g_hinst, IDS_SELDRIVE, title, sizeof title);
         LoadString(g_hinst, IDS_NOTEXIST, cwd, sizeof cwd);
@@ -229,7 +294,7 @@ void treewin_open_drive(int drive)
         return;
     }
     treewin_create(cwd, "*.*", d ? d->view : VIEW_NAMEONLY, d ? d->sort : SORT_NAME, d ? d->attribs : ATTR_DEFAULT,
-                   -1, NULL, SW_SHOWNORMAL, NULL);
+                   d ? d->split : -1, NULL, SW_SHOWNORMAL, NULL);
     status_update();
 }
 
@@ -289,6 +354,8 @@ LRESULT treewin_command(LPDIRWIN d, WPARAM id)
         }
         break;
     case IDM_REFRESH:
+        if (g_wfw)
+            net_restore(d->drive);      /* (obs FN6) */
         tree_read(d);
         treewin_title(d);
         dir_read(d);
@@ -430,6 +497,7 @@ LRESULT CALLBACK _export TreeWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             s_cpy(d->path, "A:\\", sizeof d->path);
             d->path[0] = (char)('A' + d->drive);
         }
+        drive_keepdir(d);
         d->view = p->view;
         d->sort = p->sort;
         d->attribs = p->attribs;
@@ -444,6 +512,8 @@ LRESULT CALLBACK _export TreeWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         d->panes = PANES_BOTH;
         d->lowerdrives = g_lower;
         d->lastpane = ID_TREELIST;
+        if (p->split >= 0)
+            first_panes(d, cs->cx);
         d->drives = g_wfw ? g_drives :
                     CreateWindow("WFS_Drives", NULL, WS_CHILD | WS_VISIBLE, 0, 0, 0, 0,
                                  w, (HMENU)ID_DRIVES, g_hinst, NULL);
@@ -460,6 +530,12 @@ LRESULT CALLBACK _export TreeWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         else
             tree_read(d);
         dir_read(d);
+        if (d->panes == PANES_DIR) {
+            /* its caret's line is selected (obs FN10) */
+            SendMessage(d->dirlb, LB_SETSEL, TRUE,
+                        MAKELPARAM((int)SendMessage(d->dirlb, LB_GETCARETINDEX, 0, 0), 0));
+            d->stleft = g_wfw ? ST_SELECTED : ST_NONE;
+        }
         d->ready = TRUE;
         return 0;
     }
@@ -566,6 +642,8 @@ LRESULT CALLBACK _export TreeWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         }
         break;
     case WM_MDIACTIVATE:
+        if (d && wp)
+            drive_keepdir(d);
         status_update();
         break;
     case WM_DESTROY:

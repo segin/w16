@@ -372,6 +372,12 @@ static void init_menu(HMENU m, int pos)
         EnableMenuItem(m, IDM_TREEONLY, en);
         EnableMenuItem(m, IDM_DIRONLY, en);
         EnableMenuItem(m, IDM_SPLIT, en);
+        /* no list to sort (obs FN10) */
+        en = MF_BYCOMMAND | (d->panes == PANES_TREE ? MF_GRAYED : MF_ENABLED);
+        EnableMenuItem(m, IDM_BYNAME, en);
+        EnableMenuItem(m, IDM_BYTYPE, en);
+        EnableMenuItem(m, IDM_BYSIZE, en);
+        EnableMenuItem(m, IDM_BYDATE, en);
         check(m, IDM_BOTH, !icon && d->panes == PANES_BOTH);
         check(m, IDM_TREEONLY, !icon && d->panes == PANES_TREE);
         check(m, IDM_DIRONLY, !icon && d->panes == PANES_DIR);
@@ -379,10 +385,14 @@ static void init_menu(HMENU m, int pos)
         check(m, IDM_VDETAILS, (d->view & VIEW_DETAILMASK) == VIEW_EVERYTHING);
         check(m, IDM_VOTHER, (d->view & VIEW_DETAILMASK) != VIEW_NAMEONLY &&
                                (d->view & VIEW_DETAILMASK) != VIEW_EVERYTHING);
-        check(m, IDM_BYNAME, d->sort == SORT_NAME);
-        check(m, IDM_BYTYPE, d->sort == SORT_TYPE);
-        check(m, IDM_BYSIZE, d->sort == SORT_SIZE);
-        check(m, IDM_BYDATE, d->sort == SORT_DATE);
+        {
+            /* (nor a check there) */
+            WORD s = d->panes == PANES_TREE ? 0 : d->sort;
+            check(m, IDM_BYNAME, s == SORT_NAME);
+            check(m, IDM_BYTYPE, s == SORT_TYPE);
+            check(m, IDM_BYSIZE, s == SORT_SIZE);
+            check(m, IDM_BYDATE, s == SORT_DATE);
+        }
     } else if (pos == MENU_OPTIONS) {
         check(m, IDM_STATUSBAR, g_statusbar);
         check(m, IDM_MINONRUN, g_minonrun);
@@ -767,6 +777,11 @@ LRESULT CALLBACK _export FrameWndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         if (g_saveonexit)
             ini_save();
         DestroyWindow(w);
+        return 0;
+    case WM_ENDSESSION:
+        /* Windows ends (obs FN9) */
+        if (wp && g_saveonexit)
+            ini_save();
         return 0;
     case WM_FILESYSCHANGE:
         files_changed();

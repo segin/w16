@@ -1,0 +1,29 @@
+; WK08: a network drive that is away: selected by Ctrl+D, refused (obs FN5)
+; mask: 220,44,480,66
+; mask: 12,44,40,66
+; mask: 5,70,400,91
+; wfw:
+; ddrive:
+; fnet: D:=-\\SRV\DISK
+; fnet: Z:=-\\SRV\ZED
+; fnet: RestoreAnswer=6
+; get: FNET.LOG
+; wfini: Settings:dir1=0,0,522,249,-1,-1,1,0,201,1905,174,C:\WFTEST\*.*
+run WINFILE.EXE
+wait 5000
+snap C:\F1.BMP
+append C:\FNET.LOG -- ctrl d
+ckey c 44
+wait 1500
+snap C:\F2.BMP
+key 0D
+wait 700
+snap C:\F3.BMP
+append C:\FNET.LOG -- connections box
+cmd 252
+wait 1500
+snap C:\F4.BMP
+key 1B
+wait 500
+close
+wait 1500

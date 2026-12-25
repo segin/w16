@@ -624,7 +624,7 @@ static void status_texts(LPDIRWIN d, HWND active, LPSTR left, LPSTR mid, LPSTR r
         DWORD bytes;
         LPDENTRY one;
         int n = dir_selected_one(d, &bytes, &one);
-        if (n == 1 && one) {
+        if (n == 1 && one && !(one->attr & ATTR_DIR)) {
             fmt_date(a, one->date);
             fmt_time(b, one->time);
             wsprintf(left, "%s, %s %s", (LPSTR)s_size(u, bytes), (LPSTR)a, (LPSTR)b);
@@ -633,14 +633,29 @@ static void status_texts(LPDIRWIN d, HWND active, LPSTR left, LPSTR mid, LPSTR r
         }
     } else if (d->stleft == ST_DRIVE) {
         DWORD fr, tot;
-        if (drive_free(d->drive, &fr, &tot) == 0)
+        BOOL ok = drive_free(d->drive, &fr, &tot) == 0;
+        if (!ok && net_drive(d->drive)) {       /* 0 bytes, says WfW's (obs FN1) */
+            fr = tot = 0;
+            ok = TRUE;
+        }
+        if (ok)
             wsprintf(left, load_str(IDS_DRIVEFREESIZE), 'A' + d->drive, (LPSTR)s_size(a, fr), (LPSTR)s_size(b, tot));
     }
-    if (d->panes != PANES_TREE)
+    if (d->panes != PANES_TREE || d->counted)
         wsprintf(mid, load_str(IDS_TOTALSIZE), d->nfiles, (LPSTR)s_size(a, d->bytes));
-    if (net_has(NET_SHARE)) {
-        char name[128];
-        if (net_sharename(d->path, name, sizeof name))
+    /* the window's directory while the first part shows the drive, the one
+       directory selected in the list, else nothing (obs FN8) */
+    if (net_has(NET_SHARE) && d->stleft != ST_NONE) {
+        char name[128], path[PATHLEN];
+        s_cpy(path, d->path, sizeof path);
+        if (d->stleft == ST_SELECTED) {
+            DWORD bytes;
+            LPDENTRY one;
+            if (dir_selected_one(d, &bytes, &one) != 1 || !one || !(one->attr & ATTR_DIR))
+                return;
+            path_add(path, one->name, sizeof path);
+        }
+        if (net_sharename(path, name, sizeof name))
             wsprintf(right, load_str(IDS_SHAREDAS), (LPSTR)name);
         else
             s_cpy(right, load_str(IDS_NOTSHARED), 40);
@@ -694,7 +709,7 @@ void bars_update(void)
         }
     }
     for (i = IDM_BYNAME; i <= IDM_BYDATE; i++)
-        enable(i, !search);
+        enable(i, !search && (!d || d->panes != PANES_TREE));
     enable(IDM_VINCLUDE, !search);
     enable(IDM_DISCONNECT, net_drives());
     enable(IDM_STOPSHARE, net_shares());

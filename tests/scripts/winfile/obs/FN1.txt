@@ -6,6 +6,7 @@
 ; fnet: ConnectDrive=E
 ; fnet: Button=&Open by...
 ; fnet: Connection=31
+; fnet: LogTypes=1
 ; sysini: Network:FileSharing=yes
 ; wfini: Settings:dir1=0,0,522,249,-1,-1,1,0,201,1905,174,C:\WFTEST\*.*
 run WINFILE.EXE
@@ -43,7 +44,7 @@ cmd 110
 wait 1500
 snap C:\F7.BMP
 dump
-clickid 130
+clickid 1F4
 wait 700
 key 1B
 wait 500

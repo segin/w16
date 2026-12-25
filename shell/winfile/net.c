@@ -20,6 +20,9 @@
 #include "winfile.h"
 
 #define WNNC_CONNECTION     6
+#define WNNC_CON_ADD        0x0001
+#define WNNC_CON_CANCEL     0x0002
+#define WNNC_CON_BROWSE     0x0010
 #define WNNC_CON_RESTORE    0x0020
 #define WNNC_DIALOG         8
 #define WNNC_DLG_CONNECT    0x0004
@@ -34,7 +37,9 @@
 #define WNNC_ADM_DEFDRIVE   0x0008      /* WNetSetDefaultDrive (WfW's) */
 #define WNTYPE_DRIVE        1
 #define WNTYPE_FILE         2
-
+#ifndef WN_OPEN_FILES
+#define WN_OPEN_FILES       0x0031
+#endif
 
 typedef WORD (WINAPI *PCAPS)(WORD);
 typedef WORD (WINAPI *PGETCONN)(LPSTR, LPSTR, WORD FAR *);
@@ -48,6 +53,10 @@ typedef WORD (WINAPI *PSHARE)(HWND, WORD, LPSTR);
 typedef WORD (WINAPI *PCOUNT)(WORD);
 typedef WORD (WINAPI *PSHARENAME)(LPSTR, LPSTR, WORD);
 typedef WORD (WINAPI *PLASTCONN)(WORD, WORD FAR *);
+typedef WORD (WINAPI *PBROWSE)(HWND, WORD, LPSTR);
+typedef WORD (WINAPI *PADD)(LPSTR, LPSTR, LPSTR);
+typedef WORD (WINAPI *PCANCEL)(LPSTR, BOOL);
+typedef WORD (WINAPI *PERRTEXT)(WORD, LPSTR, WORD);
 
 static WORD dialogs, admin, conncaps;   /* the capabilities */
 static HINSTANCE driver;
@@ -137,7 +146,12 @@ BOOL net_has(int what)
     case NET_CONNECT:
         return (dialogs & WNNC_DLG_CONNECT) != 0 && (dialogs & WNNC_DLG_DISCONNECT) != 0;
     case NET_CONNECTIONS:
-        return (dialogs & WNNC_DLG_CONNECTION) != 0 && !net_has(NET_CONNECT);
+        /* one box for both: the driver's, or File Manager's own where it
+           can only connect and disconnect (netbox.c; obs FN2) */
+        return ((dialogs & WNNC_DLG_CONNECTION) || (conncaps & (WNNC_CON_ADD | WNNC_CON_CANCEL))) &&
+               !net_has(NET_CONNECT);
+    case NET_BROWSE:
+        return (conncaps & WNNC_CON_BROWSE) != 0;
     case NET_BUTTONS:
         return (dialogs & WNNC_DLG_PROPERTY) != 0;
     case NET_SHARE:
@@ -173,6 +187,56 @@ void net_menus(HMENU bar)
 
 /* ---- network drives ---- */
 
+/** @brief Says what the network answered: USER's text for it (WNetErrorText,
+ *  USER.499; the driver's own for WN_NET_ERROR), nothing for a success, a
+ *  cancelled box and WN_CONTINUE (the driver has said it).
+ *  @param title 0: "Network Error" with a stop sign (obs FN3), else that
+ *  string and an exclamation mark (a drive's, obs FN5) */
+void net_error(HWND h, WORD r, UINT title)
+{
+    PERRTEXT f = (PERRTEXT)user(499);
+    char t[256], c[48];
+    if (r == WN_SUCCESS || r == WN_CANCEL || r == WN_CONTINUE)
+        return;
+    t[0] = 0;
+    if (r == WN_OPEN_FILES)
+        LoadString(g_hinst, IDS_NETOPENFILES, t, sizeof t);
+    else if (f)
+        f(r, t, sizeof t);
+    if (!t[0])
+        LoadString(g_hinst, IDS_NETERROR, t, sizeof t);
+    LoadString(g_hinst, title ? title : IDS_NETERRORT, c, sizeof c);
+    MessageBox(h, t, c, MB_OK | (title ? MB_ICONEXCLAMATION : MB_ICONSTOP));
+}
+
+/** @brief WNetAddConnection, @return its answer */
+WORD net_add(LPSTR path, LPSTR password, LPSTR dev)
+{
+    PADD f = (PADD)user(517);
+    return f ? f(path, password, dev) : WN_NOT_SUPPORTED;
+}
+
+/** @brief WNetCancelConnection, not by force. @return its answer */
+WORD net_cancel(LPSTR dev)
+{
+    PCANCEL f = (PCANCEL)user(518);
+    return f ? f(dev, FALSE) : WN_NOT_SUPPORTED;
+}
+
+/** @brief WNetBrowseDialog for a disk. @param path 128 characters */
+WORD net_browse(HWND h, LPSTR path)
+{
+    PBROWSE f = (PBROWSE)user(515);
+    return f ? f(h, WNTYPE_DRIVE, path) : WN_NOT_SUPPORTED;
+}
+
+/** @brief Whether the driver makes connections again by itself; without it
+ *  WIN.INI [Network] has them. */
+BOOL net_remembers(void)
+{
+    return (conncaps & WNNC_CON_RESTORE) != 0;
+}
+
 /** @brief The resource a drive is connected to.
  *  @return 0: not a network drive, 1: connected, 2: remembered but not
  *  connected now */
@@ -192,7 +256,18 @@ int net_connection(int drive, LPSTR out, int n)
     if (r == WN_CONNECTION_CLOSED)
         return 2;
     out[0] = 0;
+    /* a driver that cannot make connections again: WIN.INI [Network] has
+       the permanent ones (DDK; obs FN4, WK07) */
+    if (!net_remembers() && (conncaps & WNNC_CON_ADD) && GetProfileString("Network", dev, "", out, n) > 0)
+        return 2;
     return 0;
+}
+
+/** @brief Whether a drive is a network's, connected now or not. */
+BOOL net_drive(int drive)
+{
+    int i = drive_index(drive);
+    return i >= 0 && (g_drivepic[i] == BM_DRVNET || g_drivepic[i] == BM_DRVNETOFF);
 }
 
 /** @brief Whether any drive is a network drive (Disconnect's state). */
@@ -205,17 +280,20 @@ BOOL net_drives(void)
     return FALSE;
 }
 
-/** @brief A remembered drive connected again when it is wanted.
+/** @brief A remembered drive connected again when it is wanted (USER does
+ *  it with WNetAddConnection for a driver that cannot). A drive that stays
+ *  away is shown all the same: "The network drive is not available."
+ *  (dir.c; obs FN5).
  *  @return FALSE if it is not there (the user has been told) */
 BOOL net_restore(int drive)
 {
-    char dev[4], t[80];
+    char dev[4], t[128];
     WORD r;
     PRESTORE restore = (PRESTORE)user(523);
     int k = drive_index(drive);
     if (k < 0 || net_connection(drive, t, sizeof t) != 2)
         return TRUE;
-    if (!(conncaps & WNNC_CON_RESTORE) || !restore)
+    if (!restore)
         return FALSE;
     dev[0] = (char)('A' + drive);
     dev[1] = ':';
@@ -226,14 +304,13 @@ BOOL net_restore(int drive)
         InvalidateRect(g_drives, NULL, TRUE);
         return TRUE;
     }
-    if (r != WN_CONTINUE && r != WN_CANCEL)
-        MessageBox(g_frame, load_str(IDS_NETERROR), load_str(IDS_NETERRORT), MB_OK | MB_ICONSTOP);
+    net_error(g_frame, r, IDS_SELDRIVE);
     return FALSE;
 }
 
 /** @brief The drives there are, after connecting or disconnecting: the
  *  bars, and the windows of drives that are gone closed. */
-static void drives_again(void)
+void net_drives_again(void)
 {
     HWND w, next;
     drives_scan();
@@ -254,31 +331,34 @@ static void drives_again(void)
  *  Open New Window on Connect is checked. */
 void net_command(WPARAM id)
 {
+    /* (the driver's box, called whether or not it says that it has one:
+       obs FN2) */
     PDIALOG f = (PDIALOG)user(id == IDM_CONNECT ? 525 : id == IDM_DISCONNECT ? 526 : 527);
     BYTE had[26], had_n = (BYTE)g_ndrives;
     int i, now = -1;
     WORD r, drive;
-    if (!f)
-        return;
     if (id == IDM_VIEWSHARES) {
-        view_shares(g_frame, WNTYPE_DRIVE);
+        if (view_shares)
+            view_shares(g_frame, WNTYPE_DRIVE);
         return;
     }
+    if (id == IDM_CONNECTIONS && !(dialogs & WNNC_DLG_CONNECTION))
+        f = NULL;
     if (set_default && g_bardrive >= 0)
         set_default(g_bardrive);        /* (the boxes start with it: obs WN3) */
     for (i = 0; i < g_ndrives; i++)
         had[i] = g_drivelist[i];
-    r = f(g_frame, WNTYPE_DRIVE);
-    if (r != WN_SUCCESS && r != WN_CANCEL && r != WN_CONTINUE) {
-        /* (for WN_NOT_SUPPORTED the original has a box of its own, Network
-           Connections, by WNetAddConnection: not here) */
-        MessageBox(g_frame, load_str(IDS_NETERROR), load_str(IDS_NETERRORT), MB_OK | MB_ICONSTOP);
+    r = f ? f(g_frame, WNTYPE_DRIVE) : WN_NOT_SUPPORTED;
+    if (r == WN_NOT_SUPPORTED) {
+        net_box();                      /* our own (obs FN2) */
         return;
     }
-    if (r != WN_SUCCESS)
+    if (r != WN_SUCCESS) {
+        net_error(g_frame, r, 0);
         return;
-    drives_again();
-    if (id == IDM_DISCONNECT || !g_newwinnet)
+    }
+    net_drives_again();
+    if (id != IDM_CONNECT || !g_newwinnet)      /* (obs FN5: not after the one box) */
         return;
     if (last_conn && last_conn(WNTYPE_DRIVE, &drive) == WN_SUCCESS && drive_index(drive) >= 0) {
         now = drive;
@@ -298,11 +378,12 @@ void net_command(WPARAM id)
 
 /* ---- sharing ---- */
 
-/** @brief The name a directory is shared by. @return whether it is */
+/** @brief The name a directory is shared by. @return whether it is (asked
+ *  only for one the network shows apart, as the original does) */
 BOOL net_sharename(LPCSTR path, LPSTR out, int n)
 {
     out[0] = 0;
-    return share_name && share_name((LPSTR)path, out, n) == WN_SUCCESS && out[0];
+    return share_name && net_shared(path) && share_name((LPSTR)path, out, n) == WN_SUCCESS && out[0];
 }
 
 /** @brief Whether any directory is shared (Stop Sharing's state). */
@@ -315,11 +396,13 @@ BOOL net_shares(void)
     return share_count(WNTYPE_DRIVE) != 0;
 }
 
-/** @brief Whether a directory is one the network shows apart (shared). */
+/** @brief Whether a directory is one the network shows apart: shared. The
+ *  DDK's WNDT_NETWORK (1) is not (obs FN6: 2 and every larger number gets
+ *  the picture, 1 and a negative one not). */
 BOOL net_shared(LPCSTR path)
 {
     int type = 0;
-    return dir_type && dir_type((LPSTR)path, &type) == WN_SUCCESS && type != 0;
+    return dir_type && dir_type((LPSTR)path, &type) == WN_SUCCESS && type > 1;
 }
 
 /** @brief Disk > Share As, Stop Sharing: the driver's boxes for the
@@ -366,8 +449,7 @@ int net_notify(LPCSTR path, int op)
         return 0;
     if (r == WN_CONTINUE)
         return 1;
-    if (r != WN_CANCEL)
-        MessageBox(g_frame, load_str(IDS_NETERROR), load_str(IDS_NETERRORT), MB_OK | MB_ICONSTOP);
+    net_error(g_frame, r, 0);
     return -1;
 }
 

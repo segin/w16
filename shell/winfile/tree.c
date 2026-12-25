@@ -118,7 +118,7 @@ static int read_children(LPDIRWIN d, int i, LPTNODE n)
 
     tree_path_of(n, spec, d->drive);
     path_add(spec, "*.*", sizeof spec);
-    if (dos_findfirst(spec, a, &f) == 0) {
+    if (!drive_away(d->drive) && dos_findfirst(spec, a, &f) == 0) {
         do {
             LPTNODE c;
             if (!(f.attr & ATTR_DIR) || f.name[0] == '.')
@@ -266,6 +266,8 @@ static void add_root(LPDIRWIN d)
     root->name[1] = ':';
     root->name[2] = '\\';
     root->name[3] = 0;
+    if (g_wfw && !drive_away(d->drive) && net_shared(root->name))
+        root->flags |= TF_SHARED;
     SendMessage(d->treelb, LB_ADDSTRING, 0, (LPARAM)root);
 }
 
@@ -507,6 +509,17 @@ void tree_collapse(LPDIRWIN d, int i)
         SendMessage(d->treelb, LB_SETCURSEL, i, 0);
     SendMessage(d->treelb, WM_SETREDRAW, TRUE, 0);
     InvalidateRect(d->treelb, NULL, TRUE);
+}
+
+/** @brief Enter: the current directory's subdirectories away, or shown. */
+void tree_toggle(LPDIRWIN d)
+{
+    int i = (int)SendMessage(d->treelb, LB_GETCURSEL, 0, 0);
+    LPTNODE n = item(d, i), next = item(d, i + 1);
+    if (n && (n->flags & TF_EXPANDED) && next && next->level > n->level)
+        tree_collapse(d, i);
+    else
+        tree_expand(d, i, 1);
 }
 
 /** @brief Asks the network of each directory in the tree whether to show
@@ -755,17 +768,12 @@ LRESULT CALLBACK _export TreeControlWndProc(HWND w, UINT msg, WPARAM wp, LPARAM 
             return -1;
         if (wp == VK_TAB) {
             HWND next = GetKeyState(VK_SHIFT) < 0 ? d->drives :
-                        (d->panes == PANES_TREE ? d->drives : d->dirlb);
+                        (d->panes == PANES_TREE || dir_empty(d) ? d->drives : d->dirlb);
             SetFocus(next);
             return -2;
         }
         if (wp == VK_RETURN) {
-            i = cur(d);
-            if (item(d, i) && (item(d, i)->flags & TF_EXPANDED) && item(d, i + 1) &&
-                item(d, i + 1)->level > item(d, i)->level)
-                tree_collapse(d, i);
-            else
-                tree_expand(d, i, 1);
+            tree_toggle(d);
             return -2;
         }
         return -1;

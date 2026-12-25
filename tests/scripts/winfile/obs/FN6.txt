@@ -1,0 +1,30 @@
+; FN6: what WNetGetDirectoryType's types mean: 2 and more is shared
+; wfw:
+; fnet: LogTypes=1
+; fnet: C:\WFTEST\ALPHA=2
+; fnet: C:\WFTEST\BETA=3
+; fnet: C:\WFTEST\EMPTY=4
+; fnet: C:\WFTEST\ZULU=8
+; fnet: C:\WINDOWS=16
+; sysini: Network:FileSharing=yes
+; wfini: Settings:dir1=0,0,522,249,-1,-1,1,0,201,1905,174,C:\WFTEST\*.*
+run WINFILE.EXE
+wait 5000
+snap C:\F1.BMP
+key 28
+wait 1000
+snap C:\F2.BMP
+key 28
+wait 1000
+snap C:\F3.BMP
+key 28
+wait 1000
+snap C:\F4.BMP
+key 28
+wait 1000
+snap C:\F5.BMP
+key 28
+wait 1000
+snap C:\F6.BMP
+close
+wait 1500

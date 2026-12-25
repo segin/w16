@@ -1,0 +1,47 @@
+; WK07: Network Connections: Previous, a password, WIN.INI's permanent
+; connection for a driver that remembers none (obs FN4)
+; mask: 220,44,480,66
+; mask: 12,44,40,66
+; mask: 5,70,400,91
+; wfw:
+; ddrive:
+; fnet: Connection=31
+; fnet: Dialog=0
+; fnet: Password=sesam
+; sysini: Network:FileSharing=yes
+; wfini: Settings:dir1=0,0,522,249,-1,-1,1,0,201,1905,174,C:\WFTEST\*.*
+; wfini: Previous:\\OLD\ONE=
+; ini: Network:E:=\\OLD\KEPT
+; get: FNET.LOG
+; get: P1.INI
+; get: P2.INI
+run WINFILE.EXE
+wait 5000
+append C:\FNET.LOG -- connections
+cmd 252
+wait 1500
+clickid E2
+wait 1000
+clickid 1
+wait 700
+type sesam
+wait 300
+snap C:\F5.BMP
+append C:\FNET.LOG -- connect
+clickid 1
+wait 1500
+snap C:\F6.BMP
+copyfile C:\WINDOWS\WIN.INI C:\P1.INI
+copyfile C:\WINDOWS\WINFILE.INI C:\P2.INI
+append C:\FNET.LOG -- close
+clickid 2
+wait 3000
+snap C:\F7.BMP
+dump
+key 0D
+wait 1000
+snap C:\F8.BMP
+key 1B
+wait 500
+close
+wait 1500

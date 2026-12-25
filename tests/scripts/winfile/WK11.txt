@@ -1,0 +1,20 @@
+; WK11: a window that was left as Directory Only (split 0), back to both panes
+; (obs FN10)
+; mask: 220,44,480,66
+; mask: 12,44,40,66
+; mask: 5,70,400,91
+; wfw:
+; wfini: Settings:dir1=0,0,522,249,-1,-1,1,0,201,1905,0,C:\WFTEST\*.*
+run WINFILE.EXE
+wait 5000
+snap C:\F1.BMP
+menu v
+wait 500
+snap C:\F2.BMP
+key 1B
+key 1B
+cmd 413
+wait 500
+snap C:\F3.BMP
+close
+wait 1500

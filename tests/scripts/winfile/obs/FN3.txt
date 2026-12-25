@@ -1,0 +1,28 @@
+; FN3: Network Connections: Connect refused, the driver's own words (without
+; ErrorText: USER's; Connection=15: no Browse, Connection=0: no menu item)
+; wfw:
+; fnet: Dialog=0
+; fnet: AddAnswer=2
+; fnet: ErrorText=The driver says no.
+; fnet: Connection=15
+; sysini: Network:FileSharing=yes
+; wfini: Settings:dir1=0,0,522,249,-1,-1,1,0,201,1905,174,C:\WFTEST\*.*
+run WINFILE.EXE
+wait 5000
+append C:\FNET.LOG -- connections
+cmd 252
+wait 1500
+type \\X\Y
+snap C:\F1.BMP
+append C:\FNET.LOG -- connect
+clickid 1
+wait 1500
+snap C:\F2.BMP
+key 0D
+wait 700
+snap C:\F3.BMP
+key 1B
+wait 700
+snap C:\F4.BMP
+close
+wait 1500

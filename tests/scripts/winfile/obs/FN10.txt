@@ -1,0 +1,10 @@
+; FN10: how WINFILE.INI keeps Tree Only (411) and Directory Only (412); then
+; start with that split
+; wfini: Settings:dir1=0,0,522,249,-1,-1,1,0,201,1905,174,C:\WFTEST\*.*
+run WINFILE.EXE
+wait 5000
+cmd 411
+wait 700
+snap C:\F1.BMP
+close
+wait 1500

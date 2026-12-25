@@ -1,0 +1,41 @@
+; FN2: Network Connections: a driver without boxes of its own (Dialog=0; with
+; ConnectAnswer=1 or Dialog=64 and ConnectionAnswer=1 the same box)
+; wfw:
+; fnet: Dialog=0
+; fnet: Browse=\\SRV\CHOSEN
+; sysini: Network:FileSharing=yes
+; wfini: Settings:dir1=0,0,522,249,-1,-1,1,0,201,1905,174,C:\WFTEST\*.*
+run WINFILE.EXE
+wait 5000
+snap C:\F1.BMP
+dumpmenu
+append C:\FNET.LOG -- connections
+cmd 252
+wait 1500
+snap C:\F2.BMP
+dump
+info
+key 1B
+wait 500
+menu d
+wait 700
+snap C:\F3.BMP
+key 1B
+key 1B
+key 1B
+wait 500
+append C:\FNET.LOG -- connect
+cmd 205
+wait 1500
+snap C:\F4.BMP
+dump
+key 1B
+wait 500
+append C:\FNET.LOG -- disconnect
+cmd 206
+wait 1500
+snap C:\F5.BMP
+key 1B
+wait 500
+close
+wait 1500

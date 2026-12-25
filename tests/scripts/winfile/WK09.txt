@@ -1,0 +1,52 @@
+; WK09: "Shared as" for the window's directory and the one selected, Directory
+; Only, Tree Only (obs FN6, FN8)
+; mask: 220,44,480,66
+; mask: 12,44,40,66
+; mask: 5,70,400,91
+; wfw:
+; get: FNET.LOG
+; fnet: C:\WFTEST\ALPHA=2
+; fnet: C:\WFTEST\BETA=2
+; sysini: Network:FileSharing=yes
+; wfini: Settings:dir1=0,0,522,249,-1,-1,1,0,201,1905,174,C:\WFTEST\*.*
+run WINFILE.EXE
+wait 5000
+key 09
+key 28
+wait 700
+snap C:\F1.BMP
+key 28
+key 28
+key 28
+wait 700
+snap C:\F2.BMP
+key 28
+wait 700
+snap C:\F3.BMP
+key 26
+key 26
+key 26
+key 26
+key 26
+key 26
+key 26
+wait 700
+snap C:\F4.BMP
+key 28
+ckey s 28
+wait 700
+snap C:\F5.BMP
+key 09
+wait 500
+snap C:\F6.BMP
+cmd 412
+wait 700
+snap C:\F7.BMP
+cmd 411
+wait 700
+snap C:\F8.BMP
+key 28
+wait 1000
+snap C:\F9.BMP
+close
+wait 1500
