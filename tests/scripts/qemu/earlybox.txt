@@ -1,0 +1,103 @@
+; tests/qemuboxcheck.sh early: Program Manager's Command Prompt started with
+; Enter and typed into at once, while it starts, then ended with EXIT, eight
+; times over (the user's report, 2026-12-25: the box took no key any more, w16
+; went on: a key that came up in its keyboard buffer while the BIOS was still
+; in the handler of the one before had its interrupt taken back)
+sleep 50
+mouse 300 41
+click
+sleep 1
+key Home
+sleep 1.5
+press Return 60
+type aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+sleep 4
+key Escape
+type exit
+key Return
+sleep 5
+mouse 300 41
+click
+sleep 1
+key Home
+sleep 1.5
+press Return 60
+type aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+sleep 4
+key Escape
+type exit
+key Return
+sleep 5
+mouse 300 41
+click
+sleep 1
+key Home
+sleep 1.5
+press Return 60
+type aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+sleep 4
+key Escape
+type exit
+key Return
+sleep 5
+mouse 300 41
+click
+sleep 1
+key Home
+sleep 1.5
+press Return 60
+type aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+sleep 4
+key Escape
+type exit
+key Return
+sleep 5
+mouse 300 41
+click
+sleep 1
+key Home
+sleep 1.5
+press Return 60
+type aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+sleep 4
+key Escape
+type exit
+key Return
+sleep 5
+mouse 300 41
+click
+sleep 1
+key Home
+sleep 1.5
+press Return 60
+type aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+sleep 4
+key Escape
+type exit
+key Return
+sleep 5
+mouse 300 41
+click
+sleep 1
+key Home
+sleep 1.5
+press Return 60
+type aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+sleep 4
+key Escape
+type exit
+key Return
+sleep 5
+mouse 300 41
+click
+sleep 1
+key Home
+sleep 1.5
+press Return 60
+type aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+sleep 4
+key Escape
+type exit
+key Return
+sleep 5
+shot 01-end

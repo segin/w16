@@ -38,6 +38,7 @@
 #define IDS_NOACCESS        30
 #define IDS_SHARING         31
 #define IDS_NOTPROGRAM      32
+#define IDS_HOTKEY          33  /* WM_SETHOTKEY refused */
 
 /* Settings (3.1's template 4, its control ids: DB1) and Terminate's warning */
 #define IDD_SETTINGS        4

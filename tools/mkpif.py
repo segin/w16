@@ -11,6 +11,7 @@ usage: mkpif.py BASE.PIF OUT.PIF [title=T] [program=P] [dir=D] [params=S]
                 [exclusive=0|1] [idle=0|1] [emslock=0|1] [xmslock=0|1]
                 [hma=0|1] [fg=N] [bg=N] [emslim=K] [emsreq=K] [xmslim=K]
                 [xmsreq=K] [fastpaste=0|1] [allowclose=0|1]
+                [hotkey=SCAN:SHIFT] (hex; SHIFT 3 Shift, 4 Ctrl, 8 Alt)
 
 windowed: the 386 Enhanced section's ("WINDOWS 386 3.0", found through the
 published extension headers from 171h: a 16-byte name, the next header's
@@ -73,6 +74,13 @@ for arg in sys.argv[3:]:
         f = struct.unpack_from('<I', d, data + 0x10)[0]
         f = (f | bit) if (v == '1') != inv else (f & ~bit)
         struct.pack_into('<I', d, data + 0x10, f)
+    elif k == 'hotkey':                 # SCAN:SHIFT, hex; 0: none
+        data = sect386(d)
+        scan, _, mods = v.partition(':')
+        f = struct.unpack_from('<I', d, data + 0x10)[0]
+        f = f | 0x4000 if int(scan, 16) else f & ~0x4000
+        struct.pack_into('<I', d, data + 0x10, f)
+        struct.pack_into('<HHHH8x', d, data + 0x18, int(scan, 16), int(mods or '0', 16), 0x0F, 0)
     else:
         sys.exit(f'unknown field {k}')
 open(sys.argv[2], 'wb').write(d)

@@ -1,0 +1,56 @@
+; DOS boxes' own shortcut keys (386 Enhanced mode, real keys): two full-screen
+; boxes from PIFs, BOXA Ctrl+Alt+A, BOXB Ctrl+Alt+B; the keys in each
+; other's boxes, in Program Manager and in the box itself; Alt+Esc from one
+; full-screen box to the other (05)
+sleep 4
+key alt+f
+sleep 1
+key r
+sleep 2
+type c:\boxa.pif
+key Return
+sleep 12
+type echo this is box a
+key Return
+sleep 2
+key alt+Escape
+sleep 4
+shot 01-pm
+key alt+f
+sleep 1
+key r
+sleep 2
+type c:\boxb.pif
+key Return
+sleep 12
+type echo this is box b
+key Return
+sleep 2
+shot 02-b
+key ctrl+alt+a
+sleep 6
+shot 03-b-to-a
+key ctrl+alt+b
+sleep 6
+shot 04-a-to-b
+key alt+Escape
+sleep 4
+shot 05-windows
+key ctrl+Escape
+sleep 3
+key Escape
+sleep 2
+key ctrl+alt+a
+sleep 6
+shot 06-windows-to-a
+key ctrl+alt+a
+sleep 3
+type echo still a
+key Return
+sleep 2
+shot 07-own-key
+key ctrl+Escape
+sleep 4
+key Escape
+sleep 2
+shot 08-list

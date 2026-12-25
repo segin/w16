@@ -461,10 +461,17 @@ static void clip_end(void)
     clip_open = FALSE;
 }
 
-/* ---- the shortcut keys of Windows' programs (WM_SETHOTKEY's), which
- * SHELL watches for while a DOS box has the keyboard: all taken back
- * (function 15h, AX 0), then each window's (AX 2: the scan code, the shift
- * keys as a PIF has them). Again when windows come and go ---- */
+/* ---- shortcut keys. SHELL watches for them while a DOS box has the
+ * keyboard: the box's own (function 15h, AX 1) and those of Windows'
+ * programs (WM_SETHOTKEY's). Of the latter all are taken back (AX 0), then
+ * each window's given (AX 2), again when windows come and go ---- */
+
+/**
+ * @brief A WM_SETHOTKEY word as SHELL's 16 bytes, which a PIF has too: the
+ *        scan code, the shift keys, which of them count, the extended key.
+ * @param hk the word
+ * @param b where they go
+ */
 static void hotkey_block(WORD hk, WORD *b)
 {
     WORD m = HIBYTE(hk);                /* HOTKEYF_: 1 Shift, 2 Ctrl, 4 Alt */
@@ -474,27 +481,127 @@ static void hotkey_block(WORD hk, WORD *b)
     b[0] = MapVirtualKey(LOBYTE(hk), 0);
     b[1] = (m & 1 ? 3 : 0) | (m & 2 ? 4 : 0) | (m & 4 ? 8 : 0);
     b[2] = 0x0F;
+    b[3] = m & 8 ? 1 : 0;
+}
+
+/**
+ * @brief A PIF's shortcut key as a WM_SETHOTKEY word.
+ * @param b its 16 bytes; Shift, Ctrl and Alt either one's or the left or
+ *          the right one's
+ * @return the word, 0: no such key
+ */
+static WORD hotkey_word(const WORD *b)
+{
+    WORD vk = LOBYTE(MapVirtualKey(b[0], 1));
+    if (!vk)
+        return 0;
+    return vk | (b[1] & 0x0003 ? 0x100 : 0) | (b[1] & 0xC004 ? 0x200 : 0) |
+           (b[1] & 0x3008 ? 0x400 : 0) | (LOBYTE(b[3]) ? 0x800 : 0);
+}
+
+/**
+ * @brief WM_SETHOTKEY: USER has the box's key while Windows has the
+ *        keyboard, SHELL while another box has it.
+ * @param h the box's window
+ * @param hk the key (Program Manager's, of the item that started the box);
+ *           0: the PIF's, which WinMain asks for
+ * @return DefWindowProc's answer
+ */
+static LRESULT set_hotkey(HWND h, WORD hk)
+{
+    WORD *b = (WORD *)cblk.hotkey;
+    BOOL own = !hk;
+    LRESULT r;
+    if (own && cblk.flags[1] & 0x40)
+        hk = hotkey_word(b);
+    r = DefWindowProc(h, WM_SETHOTKEY, hk, 0);
+    if (!hk)
+        return r;
+    if (!r || LOWORD(r) == 0xFFFF) {
+        if (own)
+            cblk.flags[1] &= ~0x40;
+        message(IDS_HOTKEY, MB_OK | MB_ICONEXCLAMATION);
+        return r;
+    }
+    if (!own) {
+        hotkey_block(hk, b);
+        cblk.flags[1] |= 0x40;          /* (SHELL makes the VM with it, if not made yet) */
+        if (running && !ended)
+            shell_call(0x15, 1, vm, 0, (DWORD)(WORD)hwnd, (DWORD)(WORD)b);
+    }
+    return r;
 }
 
 static UINT wm_created, wm_destroyed;   /* RegisterShellHook's messages */
 static BOOL hotkeys_due;
+
+/** @brief Whether a window is a DOS box's. */
+static BOOL is_box(HWND w)
+{
+    char cls[8];
+    return GetClassName(w, cls, sizeof cls) && !lstrcmp(cls, "tty");
+}
+
+/**
+ * @brief The Windows programs' keys to SHELL. One box does it for all (the
+ *        one with the lowest handle): SHELL has one table, and asking the
+ *        windows lets other tasks run.
+ */
 static void windows_hotkeys(void)
 {
     static WORD b[8];
+    HGLOBAL g = 0;
+    struct seen { WORD key; HTASK task; } FAR *seen = NULL;
+    WORD n = 0, room = 0, i;
     HWND w;
-    char cls[8];
+    for (w = GetWindow(GetDesktopWindow(), GW_CHILD); w; w = GetWindow(w, GW_HWNDNEXT))
+        if ((WORD)w < (WORD)hwnd && is_box(w)) {
+            PostMessage(w, WM_HOTKEYS, 0, 0);
+            return;
+        }
+    /* Program Manager gives a new window its key after the same message
+       that brought us here */
+    Yield();
+    Yield();
+    if (!running || ended)
+        return;
     shell_call(0x15, 0, vm, 0, (DWORD)(WORD)hwnd, 0);
     for (w = GetWindow(GetDesktopWindow(), GW_CHILD); w; w = GetWindow(w, GW_HWNDNEXT)) {
         WORD hk;
-        if (GetWindow(w, GW_OWNER) || (GetClassName(w, cls, sizeof cls) && !lstrcmp(cls, "tty")))
-            continue;                   /* (a DOS box's is its PIF's: SHELL has it) */
+        if (is_box(w))
+            continue;                   /* (SHELL has a DOS box's already: set_hotkey) */
         hk = (WORD)SendMessage(w, WM_GETHOTKEY, 0, 0);
-        if (LOBYTE(hk)) {
-            hotkey_block(hk, b);
-            if (b[0])
-                shell_call(0x15, 2, vm, 0, (DWORD)(WORD)hwnd, (DWORD)(WORD)b);
+        if (!LOBYTE(hk))
+            continue;
+        /* a program's several windows with one key: once */
+        for (i = 0; i < n && !(seen[i].key == hk && seen[i].task == GetWindowTask(w)); i++)
+            ;
+        if (i < n)
+            continue;
+        if (n == room) {
+            HGLOBAL m;
+            if (seen)
+                GlobalUnlock(g);
+            room += 32;
+            m = g ? GlobalReAlloc(g, (DWORD)room * sizeof *seen, GMEM_MOVEABLE)
+                  : GlobalAlloc(GMEM_MOVEABLE, (DWORD)room * sizeof *seen);
+            if (!m) {
+                seen = NULL;
+                break;
+            }
+            g = m;
+            seen = (struct seen FAR *)GlobalLock(g);
         }
+        seen[n].key = hk;
+        seen[n++].task = GetWindowTask(w);
+        hotkey_block(hk, b);
+        if (b[0])
+            shell_call(0x15, 2, vm, 0, (DWORD)(WORD)hwnd, (DWORD)(WORD)b);
     }
+    if (seen)
+        GlobalUnlock(g);
+    if (g)
+        GlobalFree(g);
 }
 
 /* ---- the PIF (winoldap/pifread.c: as Windows 3.1's WINOA386 reads it) ---- */
@@ -1342,6 +1449,8 @@ static void switched(LPARAM rec)
         if (IsIconic(chosen) && GetClassWord(chosen, GCW_HMODULE) != GetClassWord(hwnd, GCW_HMODULE))
             ShowWindow(chosen, SW_RESTORE);
         SetActiveWindow(chosen);
+        if (is_box(chosen))
+            PostMessage(chosen, WM_START, 1, 0);
     }
 }
 
@@ -2646,10 +2755,17 @@ LRESULT FAR PASCAL WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         HWND w = next_window(h);
         focus(sysvm, 0);
         handback(lp);
-        if (w && w != h)
+        if (w && w != h) {
             SetActiveWindow(w);
+            /* another box that is full screen takes the screen (3.1:
+               tests/scripts/input/woahot.txt); one in a window ignores it */
+            if (is_box(w))
+                PostMessage(w, WM_START, 1, 0);
+        }
         return 0;
     }
+    case WM_SETHOTKEY:
+        return set_hotkey(h, wp);
     case WM_HOTKEYS:
         hotkeys_due = FALSE;
         if (running && !ended)
@@ -3127,6 +3243,7 @@ int PASCAL WinMain(HINSTANCE hi, HINSTANCE hprev, LPSTR cmd, int show)
     dde_ask();                          /* (3.1: before the control menu) */
     build_menu();
     allowclose = (pif.d386[D386_F0] & 0x01) != 0;
+    SendMessage(hwnd, WM_SETHOTKEY, 0, 0);
     ShowWindow(hwnd, SW_SHOWMINNOACTIVE);
 
     /* SHELL: our event procedure and the flat selector (function 9) */

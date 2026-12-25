@@ -6,7 +6,7 @@
 # died after a key or two, and its text came into the window split and
 # interleaved after full screen).
 #
-#   usage: tests/qemuboxcheck.sh -o OUTDIR [vga|svga|load|enter]
+#   usage: tests/qemuboxcheck.sh -o OUTDIR [vga|svga|load|enter|early]
 # Input: tests/scripts/qemu/boxcheck.txt (tests/qemubox.py). Checks:
 #   keys     VER > C:\FS.TXT typed full screen and VER > C:\WIN.TXT typed
 #            in the window both ran (the files hold MS-DOS's version)
@@ -30,6 +30,9 @@
 # empty: WIN386 ended in a box's first instructions, its keyboard
 # interrupt's handler switched out halfway through DOS's STACKS). Checks:
 #   boxes    COM1's trace has each box's program ended, no VMM panic
+# Part early: tests/scripts/qemu/earlybox.txt, else as enter: keys typed
+# while the box starts, then EXIT, eight times over (2026-12-25: the box
+# took no key any more). Check: boxes, as enter
 # Prints "ok" or "FAIL ..." lines; exit status the failures. KVM when
 # /dev/kvm can be opened (QEMU's qemu32 processor), else TCG.
 set -eu
@@ -61,10 +64,11 @@ case $part in
 vga) ;;
 svga) set -- "$@" -i boot:display.drv=svga.drv -i svga:Width=1024 -i svga:Height=768 -i svga:BitsPerPixel=8 ;;
 load) set -- "$@" -L -t 700 -f "$root/build/dos/TK89.EXE=TK89.EXE"; script=loadbox.txt ;;
-enter)
+enter|early)
     set -- "$@" -t 500 -i boot:display.drv=svga.drv -i svga:Width=1024 -i svga:Height=768 -i svga:BitsPerPixel=24
     [ -r /dev/kvm ] && [ -w /dev/kvm ] && set -- "$@" -c host
-    script=enterbox.txt ;;
+    [ $part = enter ] || set -- "$@" -L       # (the box behind with its keys)
+    script=${part}box.txt ;;
 *) echo "qemuboxcheck: no part $part" >&2; exit 2 ;;
 esac
 o=$out/$part
@@ -87,12 +91,13 @@ def differ(a, b, box=None):
         a, b = a.crop(box), b.crop(box)
     d = ImageChops.difference(a, b).convert('L').point(lambda v: 255 if v else 0)
     return d.histogram()[255]
-if part == 'enter':
+if part in ('enter', 'early'):
+    want = 16 if part == 'enter' else 8
     p = os.path.join(o, 'com1.txt')
     t = open(p, 'rb').read().decode('latin-1') if os.path.exists(p) else ''
     ended, panic = t.count("'s program ended"), t.find('VMM panic')
-    if ended != 16 or panic >= 0:
-        fails.append('boxes: %d of 16 ended%s' % (ended, ', ' + t[panic:].split('\n')[0] if panic >= 0 else ''))
+    if ended != want or panic >= 0:
+        fails.append('boxes: %d of %d ended%s' % (ended, want, ', ' + t[panic:].split('\n')[0] if panic >= 0 else ''))
     for f in fails:
         print('FAIL qemuboxcheck %s: %s (%s)' % (part, f, o))
     if not fails:

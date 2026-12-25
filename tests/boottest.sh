@@ -1097,6 +1097,10 @@
 #              item with a key): w16's PROGMAN on 3.1, and with w16's USER,
 #              every screen as Microsoft's (the group icons, the pointer,
 #              File Manager's status bar left out)
+#   woahot     DOS boxes' own shortcut keys (PIFs' Ctrl+Alt+A and B, 386
+#              Enhanced mode, full screen) pressed in each other's box, in
+#              Windows and in the box itself: w16's WIN386, WINOA386, USER
+#              against 3.1's screens
 #   pmendsess  Windows ended by another program's ExitWindows (SNAP from
 #              load=, Program Manager the shell, its frame moved first):
 #              w16 PROGMAN saves Window= as Microsoft's does
@@ -1627,7 +1631,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel mousecom dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk userhotkey gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmhotwin pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir tcpip tcptools ifshlp ramdrive clipsrv winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
+cases=${*:-kernel mousecom dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk userhotkey gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swapesc pmkeys pmhotkey pmhotlaunch pmhotwin woahot pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir tcpip tcptools ifshlp ramdrive clipsrv winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -6970,6 +6974,38 @@ print(max(sum(1 for x in range(160, 480) if im.getpixel((x, y)) == (0, 0, 170)) 
         done
         if [ "$r" = ok ]; then echo "ok   pmhotlaunch: item shortcut keys start and switch to programs as 3.1's (w16 PROGMAN)"
         else echo "FAIL pmhotlaunch: $r ($out)"; fails=$((fails + 1)); fi ;;
+    woahot)
+        k386=$root/.tools/ref/win31/cdrive/WINDOWS/SYSTEM/KRNL386.EXE
+        scr=$root/tests/scripts/input/woahot.txt
+        for b in A:1E B:30; do
+            python3 -I "$root/tools/mkpif.py" "$root/.tools/ref/win31/cdrive/WINDOWS/DOSPRMPT.PIF" "$out/BOX${b%:*}.PIF" \
+                "title=Box ${b%:*}" "hotkey=${b#*:}:0C" windowed=0 'dir=C:\'
+        done
+        set -- -r -p 386 -c "WIN /3 /B" -f "$k386=WINDOWS/SYSTEM/KRNL386.EXE" -f "$out/BOXA.PIF=BOXA.PIF" -f "$out/BOXB.PIF=BOXB.PIF"
+        refrun woahot-ref woahot env DROPIN_NOREDIR=1 INPUTRUN_KEYDELAY=150 INPUTRUN_STAY=1 \
+            "$root/tests/inputrun.sh" -s -b 200 -t 400 "$scr" "$out/woahot-ref" "$@"
+        DROPIN_NOREDIR=1 INPUTRUN_KEYDELAY=150 INPUTRUN_STAY=1 \
+            "$root/tests/inputrun.sh" -s -b 200 -t 400 "$scr" "$out/woahot-w16" "$@" \
+            -f "$user=WINDOWS/SYSTEM/USER.EXE" -f "$root/build/win386/WIN386.EXE=WINDOWS/SYSTEM/WIN386.EXE" \
+            -f "$root/build/dos/WINOA386.MOD=WINDOWS/SYSTEM/WINOA386.MOD" \
+            -f "$root/build/dos/PROGMAN.EXE=WINDOWS/PROGMAN.EXE" -i w16:DesktopVersion=0 \
+            > "$out/woahot-w16.txt" 2>&1 || true
+        r=ok
+        for s in 02-b 03-b-to-a 04-a-to-b 05-windows 06-windows-to-a 07-own-key; do
+            for k in ref w16; do
+                [ "$(magick identify -format '%wx%h' "$out/woahot-$k/$s.png" 2>/dev/null)" = 720x400 ] ||
+                    { r="$k: $s is no full-screen DOS box"; break 2; }
+            done
+            # (the prompt's banner, w16's own words; a text cursor's blink: 18 pixels)
+            for k in ref w16; do
+                magick "$out/woahot-$k/$s.png" -fill black -draw "rectangle 0,0 719,95" "$out/woahot-$k-m.png"
+            done
+            n=$(magick compare -metric AE "$out/woahot-w16-m.png" "$out/woahot-ref-m.png" "$out/woahot-$s-diff.png" 2>&1 >/dev/null || true)
+            n=${n%%[. ]*}
+            [ "${n:-99999}" -le 40 ] || { r="$s: $n pixels differ"; break; }
+        done
+        if [ "$r" = ok ]; then echo "ok   woahot: DOS boxes' shortcut keys bring them up from each other and from Windows, as on 3.1"
+        else echo "FAIL woahot: $r ($out)"; fails=$((fails + 1)); fi ;;
     pmhotwin)
         r=ok
         k386=$root/.tools/ref/win31/cdrive/WINDOWS/SYSTEM/KRNL386.EXE
@@ -9277,7 +9313,7 @@ caseparts() {
     svgatree) echo "$1@640x480x8 $1@800x600x16 $1@1024x768x24 $1@1280x720x8 $1@1920x1080x16" ;;
     svgacpl) echo "$1@vga $1@lfb $1@lfbstd" ;;
     svgados) echo "$1@std $1@e386" ;;
-    qemubox) echo "$1@vga $1@svga $1@load $1@enter" ;;
+    qemubox) echo "$1@vga $1@svga $1@load $1@enter $1@early" ;;
     ver) echo "$1@s $1@3 $1@x $1@tree286 $1@tree386 $1@mods $1@fonts $1@fontsnew $1@w32s" ;;
     timer) echo "$1@s $1@3 $1@qt $1@dos" ;;
     cpuflags) echo "$1@386 $1@486 $1@486-nofpu $1@pentium $1@ppro_slow $1@pentium_iii $1@box-486 $1@box-486-nofpu $1@qemu-pentium $1@qemu-host" ;;
@@ -9424,7 +9460,7 @@ partsummary() {
         if [ $pbad = 0 ]; then echo "ok   svgatree: w16's tree on SVGA.DRV in $pt modes: SV1's log as under Windows 3.1's GDI and USER"
         else echo "FAIL svgatree: $pfirst ($out)"; fi ;;
     qemubox)
-        if [ $pbad = 0 ]; then echo "ok   qemubox: a windowed MS-DOS Prompt on QEMU's PC (VGA.DRV, SVGA.DRV): keys full screen and windowed, its text after full screen, Windows' screen kept; eight boxes in turn on a loaded host; sixteen Command Prompts started with Enter"
+        if [ $pbad = 0 ]; then echo "ok   qemubox: a windowed MS-DOS Prompt on QEMU's PC (VGA.DRV, SVGA.DRV): keys full screen and windowed, its text after full screen, Windows' screen kept; eight boxes in turn on a loaded host; sixteen Command Prompts started with Enter; keys typed while a box starts"
         else echo "FAIL qemubox: $pfirst ($out)"; fi ;;
     svgados)
         if [ $pbad = 0 ]; then echo "ok   svgados: DOS programs under SVGA.DRV (Standard mode; 386 Enhanced mode full screen and windowed): text screens, Windows back as before"
