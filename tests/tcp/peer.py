@@ -32,6 +32,8 @@ SCRIPT, one step a line (from 10.9.0.1's port P; a connection is named by it):
                             bytes in that order, the K-th left out, each B
                             bytes longer than its place
   icmpraw TYPE CODE N       an ICMP message, N bytes 0
+  way ADDR ROUTER...        ADDR answers echoes, behind these routers; ROUTER/T.C
+                            sends that ICMP message and not 11.0, * nothing
   proto P N                 a datagram of a protocol P, N bytes
   badip N                   an echo request whose IP header sum is wrong
   redirect ADDR GATEWAY     ICMP's: for ADDR go to GATEWAY
@@ -135,7 +137,7 @@ class Peer:
         self.log, self.t = open(log, 'w'), time.time()
         self.logging, self.full, self.own, self.pid = True, False, {ME}, 0
         self.dh, self.asked = {}, ''
-        self.zone = {}
+        self.zone, self.ways = {}, {}
         self.nbt, self.nbnames, self.nbid = False, {}, None
 
     def out(self, s, timed=False):
@@ -365,7 +367,7 @@ class Peer:
                 proto, len(d), (w & 0x1FFF) * 8, ' more' if w & 0x2000 else '', ' df' if w & 0x4000 else '', ttl, b[1],
                 '' if cksum(b[:hl]) == 0 else ' BAD IP SUM', what), True)
         frag = struct.unpack('!H', b[6:8])[0] & 0x3FFF
-        if self.full and proto == 17 and struct.unpack('!H', d[2:4])[0] != 67:
+        if self.full and proto == 17 and struct.unpack('!H', d[2:4])[0] != 67 and not (self.zone and d[2:4] == b'\0\x35'):
             self.seen = True
             return
         if frag and dst == ME:
@@ -376,6 +378,18 @@ class Peer:
             return
         if proto == 17 and struct.unpack('!H', d[2:4])[0] == 67:
             self.dhcp(d[8:], p[6:12], src, dst)
+        elif proto == 1 and d[0] == 8 and dst in self.ways:
+            # behind routers ("way"): each says so when a packet's life ends there
+            way = self.ways[dst]
+            r = way[ttl - 1] if ttl <= len(way) else None
+            if r is None:
+                r = b'\0\0\0\0' + d[4:]
+                self.ip(1, r[:2] + struct.pack('!H', cksum(r)) + r[4:], src=dst)
+            elif r[0] != '*':
+                a = r.split('/')
+                t, c = map(int, a[1].split('.')) if len(a) > 1 else (11, 0)
+                m = bytes([t, c]) + b'\0' * 6 + b[:hl + 8]
+                self.ip(1, m[:2] + struct.pack('!H', cksum(m)) + m[4:], src=bytes(map(int, a[0].split('.'))))
         elif dst != ME:
             return
         elif proto == 17:
@@ -502,6 +516,8 @@ class Peer:
             while m:
                 self.raw(c, m[:1460])
                 m = m[1460:]
+        elif w[0] == 'way':
+            self.ways[bytes(map(int, w[1].split('.')))] = w[2:]
         elif w[0] == 'dns':
             self.zone[w[1].lower()] = w[2:]
         elif w[:2] == ['dhcp', 'wait']:

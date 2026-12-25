@@ -1,8 +1,7 @@
 #!/bin/bash
 # ownnet.sh - TCP/IP on w16 itself: w16's install tree under QEMU with its
 # NE2000, every driver w16's own from the card to Windows Sockets, no file of
-# WfW's; WS2.EXE carries out a script (tests/scripts/ws2 or a file). The DOS
-# tools w16 has not yet (PING, NETSTAT) are Microsoft's, for the test only.
+# WfW's or TCP/IP-32's; WS2.EXE carries out a script (tests/scripts/ws2 or a file).
 #   usage: tests/tcp/ownnet.sh OUTDIR SCRIPT [FILE=DEST...]
 # OWNNET_SYSINI: more settings; OWNNET_SECS (120). Prints WS2.LOG.
 set -eu
@@ -16,8 +15,7 @@ files="$out/PROTOCOL.INI=W16/PROTOCOL.INI"
 for f in NDIS NE2000 VTDI VIP VDHCP VTCP VNBT VNETBIOS WSOCK WSTCP; do files="$files $root/build/win386/$f.386=W16/SYSTEM/$f.386"; done
 files="$files $root/build/dos/WINSOCK.DLL=W16/WINSOCK.DLL $root/build/dos/WSASRV.EXE=W16/SYSTEM/WSASRV.EXE $root/build/dos/IPCONFIG.EXE=W16/IPCONFIG.EXE"
 for f in HOSTS.SAM NETWORKS PROTOCOL SERVICES; do files="$files $root/assets/tcpip/$f=W16/$f"; done
-disk=$(dirname "$(find "$root/.tools/tcpip32/" -name PING.EXE | head -1)")
-for f in PING NETSTAT NBTSTAT ROUTE ARP TRACERT; do [ ! -f "$disk/$f.EXE" ] || { cp "$disk/$f.EXE" "$out/"; files="$files $out/$f.EXE=W16/$f.EXE"; }; done
+for f in PING NETSTAT NBTSTAT ROUTE ARP TRACERT; do files="$files $root/build/dos/$f.EXE=W16/$f.EXE"; done
 s='386Enh:+network=vnetbios.386 386Enh:+netmisc=ndis.386 386Enh:+netcard=ne2000.386 386Enh:+transport=vip.386 386Enh:+transport=vdhcp.386 386Enh:+transport=vtdi.386 386Enh:+transport=vtcp.386 386Enh:+transport=vnbt.386 386Enh:+netmisc=wsock.386 386Enh:+netmisc=wstcp.386'
 s="$s MSTCP:Interfaces=NE2000CARD0 MSTCP:EnableRouting=0 NE2000CARD0:Binding=NE2000CARD NE2000CARD0:IPAddress=0.0.0.0 NE2000CARD0:IPMask=0.0.0.0 NBT:LANABASE=0 NBT:EnableDNS=0 DNS:HostName=w16own Network:ComputerName=W16OWN"
 # shellcheck disable=SC2086

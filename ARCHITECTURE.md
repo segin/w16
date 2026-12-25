@@ -2582,6 +2582,25 @@ As Windows 3.1's VMM has them (a clean-room specification of how its parts work 
 
 **Different on purpose:** of two time-outs at the same moment 3.1 calls one with interrupts on (WfW 3.11 both); w16 none. From a hardware interrupt the `Call_` ones wait for its end. **Not done** of the specification: the processor time a waiting VM is given (LIFO is the order of events only), nested execution in protected mode, WfW 3.11's own version number.
 
+### 12.44 The library of the DOS programs; PING, TRACERT, NETSTAT, ROUTE, ARP, NBTSTAT (`win386/tcpip/tools/`)
+
+`TCPDOS.LIB` is linked into each of TCP/IP's DOS programs, IPCONFIG too: `stack.c` (the drivers' entries, SYSTEM.INI), `tool.c` (messages, numbers behind switches, Ctrl+C: never in the middle of a driver's call, exit code 3), `resolve.c` (names and addresses both ways: this computer, HOSTS, DNS by UDP and TCP, NetBIOS by INT 5Ch, in the order [DNS] says, as WINSOCK.DLL does it; SERVICES), `echo.c` (VIP's V86 API), `tables.c` (VTCP's V86 API: counters, whole tables, entries set). NBTSTAT asks VNBT itself.
+
+Lines, columns and messages that scripts look for are Microsoft TCP/IP-32 3.11b's; what a program says about its own switches is in w16's words. **Different on purpose:**
+
+- PING: `-t` does not end after 65,535; exit code 1 if nobody answered; no line `i = ...`.
+- TRACERT: the number behind `-h` and `-w` is not taken for a computer too; the message about an unknown name names that one and not the first argument; "port unreachable" is not called "protocol unreachable"; too many routers after `-j` are refused.
+- NETSTAT: `-r` prints the table itself and does not start ROUTE; 0.0.0.0 is not looked up; `-p` with nothing behind it is an error.
+- ROUTE: failures give exit code 1 (Microsoft's: 0); CHANGE looks whether the gateway can be reached before it deletes the old route; DELETE and CHANGE heed MASK; a bad netmask is refused (Microsoft's takes 255.255.255.255).
+- ARP: an own address that no card has is refused with `-d` too (Microsoft's deletes the line on all cards); failures give exit code 1.
+- NBTSTAT: numbers are not cut to 16 bits; repeated display waits by the clock, not for a key; a session list without sessions has no line `ntstatus = 0`; long names are cut to 15 characters.
+
+**Tested** by `tests/tcp/tcpcmp.sh` with TCPCMP_DRIVERS="PING TRACERT NETSTAT ROUTE ARP NBTSTAT": wire/ping, wire/tracert (`way` in the peer's script puts routers in between), wire/nettools, ws2/tools and the scripts of VNBT that call NBTSTAT; `wirediff.py` leaves out the times and the programs' help.
+
+### 12.45 The network for others: `tools/qemu-net.sh`, `make snapshot`
+
+Until TCP/IP is in the install tree, `tools/qemu-net.sh FROM.img TO.img` puts drivers, tools and settings (DHCP, an NE2000 at 300h, IRQ 3) into a copy of a disk image; `tools/qemu-me.sh -n` boots such a copy. `make snapshot` (`tools/mksnapshot.sh`) packs the last commit, exported and built apart, as a development snapshot: it says "snapshot DATE" where a release has its version, the disk image has TCP/IP set up, the zip has it in `NETWORK\` with instructions. Under `-display none` QEMU's user network hands over answers from outside once a second only; with a window it does not.
+
 ## 13. SHELL
 
 `SHELL.DLL` (module SHELL) is the shell library of Windows 3.1: the registration database, drag and drop for receivers, `ShellExecute`/`FindExecutable`, icon extraction, the About box, environment substitution, and the shell hook. w16's is `shell/shelldll/` (`make shelldll`: `build/dos/SHELL.DLL`, also `build/w16/SYSTEM/SHELL.DLL`). It is a drop-in replacement: copied over `WINDOWS\SYSTEM\SHELL.DLL` it serves Microsoft's Program Manager, File Manager and applets. Windows 2.x has no SHELL.DLL (§8), so there is no 2.x build.

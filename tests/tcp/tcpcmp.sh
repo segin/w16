@@ -5,18 +5,18 @@
 # (tests/scripts/smbcli, clirun.sh) must come out the same.
 #   usage: tests/tcp/tcpcmp.sh OUTDIR [ws2/NAME|wire/NAME|smb/NAME...]
 # TCPCMP_REF=DIR: Microsoft's results are kept there and used again.
-# TCPCMP_DRIVERS ("NDIS NE2000 VTDI VIP VTCP VDHCP VNBT WSOCK WSTCP WINSOCK IPCONFIG"): which ones are w16's. One line per script;
+# TCPCMP_DRIVERS ("NDIS NE2000 VTDI VIP VTCP VDHCP VNBT WSOCK WSTCP WINSOCK IPCONFIG PING TRACERT NETSTAT ROUTE ARP NBTSTAT"): which ones are w16's. One line per script;
 # exit code = failures. TCPCMP_JOBS (3): scripts at once.
 set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$1"; out=$(cd "$1" && pwd); shift
 ref=${TCPCMP_REF:-$out/ref}; mkdir -p "$ref"
-[ $# != 0 ] || set -- ws2/loop ws2/udp ws2/calls ws2/tables ws2/tools ws2/ipconfig ws2/wait wire/talk wire/serve wire/full wire/slow wire/ip wire/names wire/nbself wire/nbname wire/nbsess wire/nbdg wire/nbwins wire/lmhosts wire/priod wire/priob smb/conn smb/files
+[ $# != 0 ] || set -- ws2/loop ws2/udp ws2/calls ws2/tables ws2/tools ws2/ipconfig ws2/wait wire/talk wire/serve wire/full wire/slow wire/ip wire/names wire/nbself wire/nbname wire/nbsess wire/nbdg wire/nbwins wire/lmhosts wire/ping wire/tracert wire/nettools wire/priod wire/priob smb/conn smb/files
 files=; vxds=
-for d in ${TCPCMP_DRIVERS:-NDIS NE2000 VTDI VIP VTCP VDHCP VNBT WSOCK WSTCP WINSOCK IPCONFIG}; do
+for d in ${TCPCMP_DRIVERS:-NDIS NE2000 VTDI VIP VTCP VDHCP VNBT WSOCK WSTCP WINSOCK IPCONFIG PING TRACERT NETSTAT ROUTE ARP NBTSTAT}; do
     case $d in
     WINSOCK) files="$files $root/build/dos/WINSOCK.DLL=WINDOWS/WINSOCK.DLL $root/build/dos/WSASRV.EXE=WINDOWS/SYSTEM/WSASRV.EXE"; vxds="$vxds winsock" ;;
-    IPCONFIG) files="$files $root/build/dos/$d.EXE=WINDOWS/$d.EXE"; vxds="$vxds build/dos/$d.EXE" ;;
+    IPCONFIG|PING|TRACERT|NETSTAT|ROUTE|ARP|NBTSTAT) files="$files $root/build/dos/$d.EXE=WINDOWS/$d.EXE"; vxds="$vxds build/dos/$d.EXE" ;;
     *) files="$files $root/build/win386/$d.386=WINDOWS/SYSTEM/$d.386"; vxds="$vxds build/win386/$d.386" ;;
     esac
 done
@@ -44,7 +44,7 @@ plain() {
     # (IPCONFIG's heading and the card's name are w16's own)
     sed -E 's/^(Windows|w16) IP Config/IP Config/; s/Novell 2000|NE2000 compatible/CARD/' "$1" |
     sed 's/time[<=][0-9]*ms/time/; s/\( read\)\{3,\}/ read read+/; s/\(Lease [OE].*: \).*/\1/' |
-        case " ${TCPCMP_DRIVERS:-NDIS NE2000 VTDI VIP VTCP VDHCP VNBT WSOCK WSTCP WINSOCK IPCONFIG} " in
+        case " ${TCPCMP_DRIVERS:-NDIS NE2000 VTDI VIP VTCP VDHCP VNBT WSOCK WSTCP WINSOCK IPCONFIG PING TRACERT NETSTAT ROUTE ARP NBTSTAT} " in
         *" VNBT "*) sed '/^Bytes  /d; /^ *255\.255\.255\.255 .* 0\.0\.0\.0  *1$/d; /Node Type/d' ;;
         *" VDHCP "*) sed '/^Bytes  /d; /^ *255\.255\.255\.255 .* 0\.0\.0\.0  *1$/d' ;;
         *) cat ;;

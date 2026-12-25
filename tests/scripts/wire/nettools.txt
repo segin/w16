@@ -1,0 +1,47 @@
+# NETSTAT, ROUTE, ARP: the lines, and what they change
+socket 9 udp
+sendto 9 1 10.9.0.1 9000
+sleep 3000
+dos ROUTE PRINT
+dos ROUTE ADD 10.50.0.0 10.9.0.1
+dos ROUTE ADD 172.20.0.0 10.9.0.1
+dos ROUTE ADD 192.168.5.0 10.9.0.77
+dos ROUTE ADD 192.168.5.9 10.9.0.77
+dos ROUTE ADD 192.168.7.0 MASK 255.255.255.128 10.9.0.77
+dos ROUTE PRINT
+dos ROUTE PRINT 192.168.5.9
+dos ROUTE PRINT * 10.9.0.77
+dos ROUTE CHANGE 192.168.5.9 10.9.0.78
+dos ROUTE CHANGE 192.168.99.9 10.9.0.78
+dos ROUTE ADD 192.168.8.0 10.88.0.1
+dos ROUTE DELETE 192.168.5.0
+dos ROUTE DELETE 192.168.55.0
+dos ROUTE PRINT
+dos NETSTAT -rn
+dos ROUTE -f
+dos ROUTE PRINT
+dos ROUTE
+dos ROUTE WHAT
+dos ROUTE ADD 10.1.0.0
+dos ARP -a
+dos ARP -s 10.9.0.88 00-11-22-aa-bb-cc
+dos ARP -s 10.9.0.89 0-1-2-3-4-5 10.9.0.2
+dos ARP -a
+dos ARP -a 10.9.0.88
+dos ARP -a -N 10.9.0.2
+dos ARP -a 10.9.0.88 -N 10.9.0.2
+dos ARP -d 10.9.0.88
+dos ARP -d 10.9.0.99
+dos ARP -a
+dos ARP
+dos ARP -s 10.9.0.88 00:11:22:aa:bb:cc
+dos ARP -a what
+dos NETSTAT
+dos NETSTAT -a
+dos NETSTAT -an -p udp
+dos NETSTAT -s -p icmp
+dos NETSTAT -s -v -p tcp
+dos NETSTAT -s -v -p ip
+dos NETSTAT -e
+dos NETSTAT -x
+sleep 500

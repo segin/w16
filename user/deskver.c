@@ -58,7 +58,7 @@ static BOOL dv_make(HDC hdc)
 
     text[0] = 0;
     dv_cat(text, !(fl & WF_PMODE) ? "Real" : (fl & WF_ENHANCED) ? "386 Enhanced" : "Standard");
-    dv_cat(text, " Mode w16 v" W16_VERSION " Debug Release " W16_BUILD);
+    dv_cat(text, " Mode w16 " W16_VNAME " Debug Release " W16_BUILD);
 
     m1 = CreateCompatibleDC(hdc);
     m2 = CreateCompatibleDC(hdc);

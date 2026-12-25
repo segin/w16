@@ -1,0 +1,5 @@
+ip on
+dhcp opts=03040a09000106040a0900010f087731362e74657374
+dns 1.0.9.10.in-addr.arpa PTR one.w16.test
+udp wait 9000 1000
+quiet 150

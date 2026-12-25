@@ -1,0 +1,33 @@
+# PING's lines, and what it sends
+socket 9 udp
+sendto 9 1 10.9.0.1 9000
+sleep 3000
+dos PING -n 1 10.9.0.1
+dos PING -n 2 -l 100 10.9.0.1
+dos PING 10.9.0.1 -n 1 -i 5 -v 8 -f
+dos PING -n 1 far.test
+dos PING -n 1 also.test
+dos PING -a -n 1 10.9.0.1
+dos PING 10.9.0.1 -a -n 1
+dos PING -n 1 nobody.test
+dos PING -n 1 short
+dos PING -n 1 localhost
+dos PING -n 1 -w 500 10.9.0.77
+dos PING -n 1 -w 500 10.77.0.1
+dos PING -n 1 -r 3 10.9.0.1
+dos PING -n 1 -s 2 10.9.0.1
+dos PING -n 1 -j 10.9.0.1 10.9.0.1
+dos PING -n 1 -l 3000 10.9.0.1
+dos PING -n 1 -l 3000 -f 10.9.0.1
+dos PING
+dos PING 10.9.0.1 10.9.0.1
+dos PING -n
+dos PING -n 0 10.9.0.1
+dos PING -r 10 10.9.0.1
+dos PING -n 1
+dos PING -r 9 -s 4 10.9.0.1
+dos PING -j 1.2.3.4 -k 1.2.3.4 10.9.0.1
+dos PING -j what 10.9.0.1
+dos PING /? 
+dos PING -n 0x1 0x0a090001
+sleep 500

@@ -2,10 +2,14 @@
 # qemu-me.sh - boot the w16 apps image (build/qemu-apps/w16.img: MS-DOS
 # 4.00, HimemX, WIN /3) in QEMU on the desktop, detached: the command
 # returns at once with QEMU's PID, QEMU keeps running after it.
-#   usage: tools/qemu-me.sh [-u] [-d DISPLAY] [QEMU options...]
+#   usage: tools/qemu-me.sh [-u] [-n] [-d DISPLAY] [QEMU options...]
 #     -u          update the image first (build/qemu-apps/update.sh: the
 #                 install tree's changed files into C:\W16; INI and group
 #                 files left as they are). Refused while QEMU has the image.
+#     -n          with TCP/IP: a copy of the image, w16net.img, with w16's
+#                 network drivers and tools (tools/qemu-net.sh) and an
+#                 NE2000 on QEMU's own network. Made the first time, and
+#                 anew with -u: what was changed in it is lost then.
 #     -d DISPLAY  the X display (default $QEMU_ME_DISPLAY, else :1)
 # Already running on the image: says so and starts nothing (closing it is
 # the user's: never killed here). QEMU's output: build/qemu-apps/qemu.log.
@@ -14,15 +18,19 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 dir=$root/build/qemu-apps
 img=$dir/w16.img
 update=0
+net=0
 disp=${QEMU_ME_DISPLAY:-:1}
 while [ $# -gt 0 ]; do
     case $1 in
     -u) update=1; shift ;;
+    -n) net=1; shift ;;
     -d) disp=$2; shift 2 ;;
     *) break ;;
     esac
 done
 [ -f "$img" ] || { echo "qemu-me: no image at $img" >&2; exit 2; }
+main=$img
+[ $net = 0 ] || img=$dir/w16net.img
 running() { ps -C qemu-system-i386 -o pid=,args= | grep -F "$img" | awk '{print $1}' | head -1; }
 pid=$(running || true)
 if [ -n "$pid" ]; then
@@ -33,6 +41,17 @@ fi
 if [ $update = 1 ]; then
     "$dir/update.sh"
 fi
+if [ $net = 1 ]; then
+    if [ $update = 1 ] || [ ! -f "$img" ]; then
+        if ps -C qemu-system-i386 -o args= | grep -qF "$main"; then
+            echo "qemu-me: QEMU has $main open; close it first" >&2
+            exit 1
+        fi
+        "$root/tools/qemu-net.sh" "$main" "$img"
+    fi
+    set -- -netdev user,id=n0 -device ne2k_isa,netdev=n0,iobase=0x300,irq=3 "$@"
+fi
+export W16_IMG="$img"
 # setsid -f: QEMU in a session of its own, so this returns at once and
 # QEMU outlives the shell that started it
 DISPLAY=$disp setsid -f "$dir/run.sh" "$@" > "$dir/qemu.log" 2>&1 < /dev/null

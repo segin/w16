@@ -98,7 +98,8 @@ def draw():
            font=font('NotoSans-Regular.ttf', 21), fill=LTGRAY)
 
     # Footer.
-    foot = 'Version %s  ·  Clean-room implementation' % version()
+    v = version()                       # ("snapshot DATE": tools/mksnapshot.sh)
+    foot = ('Development %s' if v.startswith('snapshot') else 'Version %s') % v + '  ·  Clean-room implementation'
     f = font('NotoSans-Regular.ttf', 14)
     tw = d.textlength(foot, font=f)
     d.text(((W - tw) // 2, 440), foot, font=f, fill=DKGRAY)

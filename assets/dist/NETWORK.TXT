@@ -1,0 +1,57 @@
+TCP/IP for w16 (development snapshot)
+=====================================
+
+These files are w16's own TCP/IP, not yet part of what is installed. They
+work in 386 Enhanced mode, with an NE2000 or compatible ISA card only.
+
+1. Copy the files here into the w16 directory (C:\W16), and those in
+   SYSTEM into its SYSTEM directory.
+
+2. In SYSTEM.INI, add below [386Enh]:
+
+     network=vnetbios.386
+     netmisc=ndis.386
+     netcard=ne2000.386
+     transport=vip.386
+     transport=vdhcp.386
+     transport=vtdi.386
+     transport=vtcp.386
+     transport=vnbt.386
+     netmisc=wsock.386
+     netmisc=wstcp.386
+
+   and at the end:
+
+     [MSTCP]
+     Interfaces=NE2000CARD0
+     EnableRouting=0
+
+     [NE2000CARD0]
+     Binding=NE2000CARD
+     IPAddress=0.0.0.0
+     IPMask=0.0.0.0
+
+     [NBT]
+     LANABASE=0
+     EnableDNS=0
+
+     [DNS]
+     HostName=w16
+
+     [Network]
+     ComputerName=W16
+
+   IPAddress 0.0.0.0 asks a DHCP server for the address.
+
+3. Make a file PROTOCOL.INI in the w16 directory, with your card's I/O
+   address and interrupt:
+
+     [NE2000]
+     Adapters=NE2000CARD
+
+     [NE2000CARD]
+     IOBASE=0x300
+     INTERRUPT=3
+
+4. Start w16 again. IPCONFIG in a Command Prompt shows the address, and
+   PING tries the network.

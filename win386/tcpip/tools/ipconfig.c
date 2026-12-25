@@ -49,7 +49,7 @@ static void usage(void)
            "that one.\n");
     exit(1);
 }
-static void fail(const char *what) { printf("Error: %s\n", what); exit(1); }
+static void give_up(const char *what) { printf("Error: %s\n", what); exit(1); }
 
 /** @brief The cards, last one first (Microsoft's order). @return 0: TCP/IP
  *         does not answer, or there is none */
@@ -255,10 +255,10 @@ int main(int argc, char **argv)
         if (what >= 0 && what != k) { printf("Error: Command line arguments conflict (/%s and /%s)\n\n", names[k], names[what]); usage(); }
         what = k;
     }
-    if (!in_windows()) fail("This program must be run in a DOS box, in 386 Enhanced mode");
-    if (!driver(DEV_WSOCK)) fail("The sockets driver (WSOCK.386) is not there");
-    if (!windows_dir(dir)) fail("couldn't find the system's directory");
-    if (!find_cards() && what < 1) fail("Failed to retrieve required information from TCP/IP");
+    if (!in_windows()) give_up("This program must be run in a DOS box, in 386 Enhanced mode");
+    if (!driver(DEV_WSOCK)) give_up("The sockets driver (WSOCK.386) is not there");
+    if (!windows_dir(dir)) give_up("couldn't find the system's directory");
+    if (!find_cards() && what < 1) give_up("Failed to retrieve required information from TCP/IP");
     if (what < 1) { show(what == 0); return 0; }
     for (i = 0; i < ncards; i++) {
         struct { DWORD at, n; BYTE hw[8]; } q;

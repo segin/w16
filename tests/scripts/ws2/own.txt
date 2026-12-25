@@ -1,0 +1,14 @@
+# w16's own tools on w16 itself (ownnet.sh; OWNNET_NETDEV="-netdev user,id=n0": out to the world)
+sleep 8000
+dos IPCONFIG
+dos PING -n 2 10.0.2.2
+dos PING -n 2 localhost
+dos PING -n 2 1.1.1.1
+dos PING -n 2 example.com
+dos ARP -a
+dos ROUTE PRINT
+dos NETSTAT -an
+dos NETSTAT -e
+dos NETSTAT -s -p icmp
+dos NBTSTAT -n
+dos TRACERT -d -h 3 -w 1000 10.0.2.2

@@ -13,6 +13,7 @@ TIME = re.compile(r'^\s*(?:\+(\d*\.\d+))?\s+(?=(?:\d+: |udp|icmp|fragment|ip |ar
 
 def load(name):
     """The lines, each as (text without its time, time)."""
+    usage = False
     r, carry = [], 0.0          # (w16's DHCP client asks for more: another size)
     for x in open(name, errors='replace').read().split('\n'):
         # (w16's VNBT gives a name up aloud; Microsoft's says of itself that it
@@ -23,6 +24,19 @@ def load(name):
         # (whether a command ended before it was back)
         x = re.sub(r'^(nb \d+ \w\w .*: )(00|06|ff)$', r'\1taken', x)
         x = re.sub(r'(Lease [OE].*: ).*', r'\1', x)
+        # what a DOS program says of its own switches is w16's own wording
+        if re.match(r'(Usage: |Manipulates|Displays |Asks |Shows )', x):
+            usage = True
+        elif re.match(r'(dos|sleep|end|socket|note)\b', x):
+            usage = False
+        if usage or x.startswith(' ntstatus = 0'):
+            continue
+        x = re.sub(r'time(<10|=\d+)ms', 'time', x)       # (PING's, TRACERT's)
+        x = re.sub(r'( <10|[ \d]{4}) ms  ', ' time  ', x)
+        x = x.replace('Recieved', 'Received').replace('Destination protocol unreachable', 'Destination port unreachable')
+        # (Microsoft's NETSTAT -r starts ROUTE, whose lines come before its own in a file)
+        if re.match(r'(\+0\.0 )?(Route Table)?$', x):
+            continue
         x = re.sub(r'^(Windows|w16) IP Config', 'IP Config', re.sub(r'Novell 2000|NE2000 compatible', 'CARD', x))      # (IPCONFIG's heading, the card's name: ours)
         if ' names: ' in x:
             x = re.sub(r'(<\w\w> )(\w)(\w{3})', lambda k: k.group(1) + '%x' % (int(k.group(2), 16) & 8) + k.group(3), re.sub(r'rest \d+', '', x))

@@ -1,0 +1,22 @@
+# TRACERT's lines, and what it sends
+socket 9 udp
+sendto 9 1 10.9.0.1 9000
+sleep 3000
+dos TRACERT -d -w 500 10.7.7.9
+dos TRACERT far
+dos TRACERT -d -w 500 10.7.8.8
+dos TRACERT 10.7.8.8
+dos TRACERT -d 10.7.8.9
+dos TRACERT -d -h 2 10.7.7.9
+dos TRACERT -d 127.0.0.1
+dos TRACERT -d -w 300 -h 2 10.77.0.1
+dos TRACERT -d -j 10.9.0.1 10.7.7.9
+dos TRACERT
+dos TRACERT -?
+dos TRACERT -d
+dos TRACERT -h
+dos TRACERT -h 300 10.7.7.9
+dos TRACERT -x 10.7.7.9
+dos TRACERT nobody.w16.test
+dos TRACERT -j what 10.7.7.9
+sleep 500

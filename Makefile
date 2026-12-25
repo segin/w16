@@ -1681,12 +1681,24 @@ win386: $(W386)/VNBT.386
 $(W386)/tcpip/tools/%.o: win386/tcpip/tools/%.c win386/tcpip/tools/stack.h
 	@mkdir -p $(@D)
 	$(WCC) -q -zq -bt=dos -ms -3 -s -os -wx -zp1 -i=$(WATCOM)/h -fo=$@ $<
-$(DOS)/IPCONFIG.EXE: $(W386)/tcpip/tools/ipconfig.o $(W386)/tcpip/tools/stack.o
+# their common library, linked into each: the drivers, names, echoes
+$(W386)/tcpip/TCPDOS.LIB: $(patsubst %,$(W386)/tcpip/tools/%.o,stack tool resolve echo tables)
+	rm -f $@
+	wlib -q -n -b $@ $(patsubst %,+%,$^)
+TCPTOOLS := IPCONFIG PING TRACERT NETSTAT ROUTE ARP NBTSTAT
+$(patsubst %,$(DOS)/%.EXE,$(TCPTOOLS)): $(DOS)/%.EXE: $(W386)/tcpip/TCPDOS.LIB
 	@mkdir -p $(@D)
-	$(WLINK) option quiet format dos name $@ option map=$(W386)/ipconfig.map option stack=4096 \
-	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file { $^ }
+	$(WLINK) option quiet format dos name $@ option map=$(W386)/$*.map option stack=6144 \
+	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 library $(W386)/tcpip/TCPDOS.LIB file { $(filter %.o,$^) }
+$(DOS)/IPCONFIG.EXE: $(W386)/tcpip/tools/ipconfig.o
+$(DOS)/PING.EXE: $(W386)/tcpip/tools/ping.o
+$(DOS)/TRACERT.EXE: $(W386)/tcpip/tools/tracert.o
+$(DOS)/NETSTAT.EXE: $(W386)/tcpip/tools/netstat.o
+$(DOS)/ROUTE.EXE: $(W386)/tcpip/tools/route.o
+$(DOS)/ARP.EXE: $(W386)/tcpip/tools/arp.o
+$(DOS)/NBTSTAT.EXE: $(W386)/tcpip/tools/nbtstat.o
 .PHONY: tcptools
-tcptools: $(DOS)/IPCONFIG.EXE
+tcptools: $(patsubst %,$(DOS)/%.EXE,$(TCPTOOLS))
 W386VIP := $(patsubst %,$(W386)/tcpip/vip/%.o,vipd main link ip icmp query) $(W386)/tcpip/heap.o $(W386)/vxd/vxdrt.o
 $(W386)/tcpip/vip/%.o: win386/tcpip/vip/%.c win386/tcpip/vip/ip.h $(W386VXDHDRS)
 	@mkdir -p $(@D)
@@ -3670,7 +3682,11 @@ install-tree:
 # QEMU: TD-DOS, HimemX, w16 in C:\W16 as just installed (tools/mkdist.sh)
 dist: install-tree $(B)/hdd/MBR.BIN
 	tools/mkdist.sh $(B)/dist
-.PHONY: dist
+.PHONY: dist snapshot
+# snapshot: the same from the last commit, built apart, called a development
+# snapshot with its date and no version, and with TCP/IP
+snapshot:
+	tools/mksnapshot.sh $(B)/dist
 $(W16)/README.TXT: assets/README.TXT
 	@mkdir -p $(@D)
 	sed 's/$$/\r/' $< > $@
@@ -3854,12 +3870,13 @@ $(B)/user/u_%.o: user/%.c user/user.h
 # W16_BUILD from the environment (tools/remote-test.sh passes it: a
 # worktree's copy on the build host is no git checkout), else "unknown".
 # Rewritten only when it changes, so a build of the same commit is the
-# same. USER's desktop stamp shows both (user/deskver.c).
+# same. USER's desktop stamp shows both (user/deskver.c). A development
+# snapshot (tools/mksnapshot.sh) has "snapshot DATE" in VERSION: no "v".
 W16_VERSION := $(shell cat VERSION)
 W16_BUILD   ?= $(shell git rev-parse --short=7 HEAD 2>/dev/null || echo unknown)
 $(B)/w16ver.h: VERSION FORCE
 	@mkdir -p $(@D)
-	@printf '#define W16_VERSION "%s"\n#define W16_BUILD "%s"\n' '$(W16_VERSION)' '$(W16_BUILD)' > $@.tmp
+	@printf '#define W16_VERSION "%s"\n#define W16_VNAME "%s"\n#define W16_BUILD "%s"\n' '$(W16_VERSION)' '$(if $(filter snapshot,$(W16_VERSION)),,v)$(W16_VERSION)' '$(W16_BUILD)' > $@.tmp
 	@if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv $@.tmp $@; fi
 .PHONY: FORCE
 FORCE:
