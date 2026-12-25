@@ -69,6 +69,8 @@ while getopts H:d:n:j:tbk:e:c: opt; do
 done
 shift $((OPTIND - 1))
 cases="$*"
+# (-t and -b together: both, not neither)
+[ "$dotest$doboot" != 00 ] || dotest=1 doboot=1
 if [ -n "$changed" ] && [ "$doboot" = 1 ]; then
     picked=$(python3 "$root/tools/cases.py" --why --changed "$changed" 2> "$root/build/.cases-why.$$") ||
         { cat "$root/build/.cases-why.$$" >&2; rm -f "$root/build/.cases-why.$$"; exit 2; }
