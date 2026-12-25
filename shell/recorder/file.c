@@ -69,14 +69,14 @@ BOOL file_load(LPCSTR name, BOOL merge)
         return FALSE;
     }
     OemToAnsi((LPCSTR)of.szPathName, full);
-    if (_lread(f, &head, sizeof head) != sizeof head || head.magic != MAGIC_FILE || head.version != REC_VERSION)
+    if (_lread(f, &head, sizeof head) != sizeof head || head.magic != MARK_FILE || head.version != REC_VERSION)
         error = S_NOTREC;
     else {
         if (!merge) {
             clear_all();
             was = 0;
         }
-        if (_llseek(f, head.dir, 0) != (LONG)head.dir || _lread(f, &magic, 2) != 2 || magic != MAGIC_DIR)
+        if (_llseek(f, head.dir, 0) != (LONG)head.dir || _lread(f, &magic, 2) != 2 || magic != MARK_LIST)
             error = S_BADFILE;
         for (i = 0; !error && i < head.n; i++) {
             if (_llseek(f, head.dir + 2 + (DWORD)i * sizeof d, 0) < 0 || _lread(f, &d, sizeof d) != sizeof d) {
@@ -88,13 +88,13 @@ BOOL file_load(LPCSTR name, BOOL merge)
             d.name[NAMEMAX] = 0;
             lstrcpy(m.name, d.name);
             m.text = NULL;
-            m.code = block(f, d.code, d.cbcode, MAGIC_CODE, &memory);
+            m.code = block(f, d.code, d.cbcode, MARK_EVENTS, &memory);
             if (m.code && !sound(m.code, m.cb)) {
                 GlobalFree(m.code);
                 m.code = NULL;
             }
             if (m.code && m.cbtext) {
-                m.text = block(f, d.text, d.cbtext, MAGIC_TEXT, &memory);
+                m.text = block(f, d.text, d.cbtext, MARK_TEXT, &memory);
                 if (m.text) {
                     LPSTR p = GlobalLock(m.text);
                     p[m.cbtext - 1] = 0;
@@ -160,7 +160,7 @@ BOOL file_save(LPCSTR name)
     OFSTRUCT of;
     FILEHEAD head;
     FILEMACRO d;
-    WORD magic = MAGIC_DIR;
+    WORD magic = MARK_LIST;
     DWORD at = sizeof head;
     HFILE f;
     BOOL ok;
@@ -184,7 +184,7 @@ BOOL file_save(LPCSTR name)
     f = _lcreat(tmp, 0);
     ok = f != HFILE_ERROR;
     if (ok) {
-        head.magic = MAGIC_FILE; head.version = REC_VERSION; head.n = nmacros;
+        head.magic = MARK_FILE; head.version = REC_VERSION; head.n = nmacros;
         for (i = 0; i < nmacros; i++) {
             at += 2 + macros[i].cb;
             if (macros[i].cbtext) at += 2 + macros[i].cbtext;
@@ -192,8 +192,8 @@ BOOL file_save(LPCSTR name)
         head.dir = at;
         ok = put(f, &head, sizeof head);
         for (i = 0; ok && i < nmacros; i++)
-            ok = putblock(f, MAGIC_CODE, macros[i].code, macros[i].cb) &&
-                (!macros[i].cbtext || putblock(f, MAGIC_TEXT, macros[i].text, macros[i].cbtext));
+            ok = putblock(f, MARK_EVENTS, macros[i].code, macros[i].cb) &&
+                (!macros[i].cbtext || putblock(f, MARK_TEXT, macros[i].text, macros[i].cbtext));
         ok = ok && put(f, &magic, 2);
         at = sizeof head;
         for (i = 0; ok && i < nmacros; i++) {

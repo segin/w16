@@ -9,9 +9,9 @@
 #define E_NOMEMORY 2000
 #define E_NOPOINT 2008
 #define E_GONE 2009
-#define E_NESTED 2010
+#define E_PLAYING 2010
 #define E_TOODEEP 2011
-#define E_TOOLONG 2013
+#define E_FULL 2013
 #define E_OFFSCREEN 2016
 #define E_COVERED 2018
 #define E_NOWINDOW 2020
@@ -247,9 +247,9 @@ BEGIN
     E_NOMEMORY, "There is not enough memory.\n\nClose one or more applications, and then try again."
     E_NOPOINT, "The mouse cannot go to the window it was recorded in: it is an icon or hidden."
     E_GONE, "The window the macro plays to is gone."
-    E_NESTED, "This macro is playing already."
+    E_PLAYING, "This macro is playing already."
     E_TOODEEP, "Too many macros started each other. The limit is five."
-    E_TOOLONG, "The macro is as long as it can be."
+    E_FULL, "The macro is as long as it can be."
     E_OFFSCREEN, "The mouse would go beyond the edge of the screen."
     E_COVERED, "Another window covers the place the mouse goes to."
     E_NOWINDOW, "The window the macro was recorded in is not there."

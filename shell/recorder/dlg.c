@@ -255,7 +255,7 @@ BOOL CALLBACK __export PausedProc(HWND h, UINT m, WPARAM w, LPARAM l)
         SetWindowPos(h, NULL, (GetSystemMetrics(SM_CXSCREEN) - r.right + r.left) / 2, (GetSystemMetrics(SM_CYSCREEN) - r.bottom + r.top) / 2,
             0, 0, SWP_NOSIZE | SWP_NOZORDER);
         CheckRadioButton(h, ID_SAVE, ID_CANCELREC, ID_SAVE);
-        if ((WORD)l == E_TOOLONG)
+        if ((WORD)l == E_FULL)
             EnableWindow(GetDlgItem(h, ID_RESUME), FALSE);
         if ((WORD)l >= 2000) {
             LoadString(hinst, (WORD)l, b, sizeof b);

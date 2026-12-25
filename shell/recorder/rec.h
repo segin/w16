@@ -52,10 +52,10 @@ typedef struct { WORD magic, version; DWORD dir; WORD n; } FILEHEAD;
 /** what StopRecord gives */
 typedef struct { HGLOBAL h; WORD cb, flags, cx, cy; } RECORDED;
 #pragma pack()
-#define MAGIC_FILE      0x1776
-#define MAGIC_DIR       0x1969
-#define MAGIC_CODE      0x1789
-#define MAGIC_TEXT      0x1492
+#define MARK_FILE      0x1776
+#define MARK_LIST       0x1969
+#define MARK_EVENTS      0x1789
+#define MARK_TEXT      0x1492
 #define REC_VERSION     6
 #define TICK            55              /* ms in an event's time */
 #define MAXEVENTS       50000u          /* bytes of events in a macro */
@@ -74,9 +74,9 @@ typedef struct { HGLOBAL h; WORD cb, flags, cx, cy; } RECORDED;
 #define E_NOMEMORY      2000
 #define E_NOPOINT       2008            /* the mouse cannot go to that window */
 #define E_GONE          2009
-#define E_NESTED        2010
+#define E_PLAYING        2010
 #define E_TOODEEP       2011
-#define E_TOOLONG       2013
+#define E_FULL       2013
 #define E_OFFSCREEN     2016
 #define E_COVERED       2018
 #define E_NOWINDOW      2020

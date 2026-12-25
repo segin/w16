@@ -198,7 +198,7 @@ static void record(EVENTMSG FAR *e)
     rstarted = TRUE;
     rcount++;
     if (rcount >= MAXEVENTS / NMARK)
-        rec_break(E_TOOLONG);
+        rec_break(E_FULL);
 }
 LRESULT FAR PASCAL __loadds JRHook(int code, WPARAM wp, LPARAM lp)
 {
@@ -439,7 +439,7 @@ int FAR PASCAL __loadds StartPlayback(HGLOBAL h, BYTE id)
     int i;
     for (i = 0; i < nplay; i++)
         if (plays[i].id == id)
-            return E_NESTED;
+            return E_PLAYING;
     if (nplay == DEPTH)
         return E_TOODEEP;
     p = &plays[nplay];
