@@ -231,7 +231,8 @@ u32 W32API CreateFileMappingA(u32 hFile, void *lpAttributes, u32 flProtect,
     m->vxd_id = vxd_id;
     m->refcount = 1u;
     m->protect = prot;
-    m->size_lo = dwMaximumSizeLow;
+    m->size_lo = dwMaximumSizeLow || dwMaximumSizeHigh || hFile == INVALID_HANDLE_VAL
+               ? dwMaximumSizeLow : GetFileSize(hFile, NULL);
     m->size_hi = dwMaximumSizeHigh;
     m->next = mapping_head;
     mapping_head = m;
@@ -303,6 +304,10 @@ void *W32API MapViewOfFileEx(u32 hFileMappingObject, u32 dwDesiredAccess,
         return NULL;
     }
 
+    /* (the device takes 0 for the whole mapping only: from an offset, the
+     * rest of it) */
+    if (!dwNumberOfBytesToMap && dwFileOffsetLow && mh->map->size_lo > dwFileOffsetLow)
+        dwNumberOfBytesToMap = mh->map->size_lo - dwFileOffsetLow;
     st = vxd_map_view(mh->map->vxd_id, dwFileOffsetLow, dwFileOffsetHigh,
                       dwNumberOfBytesToMap, dwDesiredAccess, prot,
                       &view_lin, &mapped_size);

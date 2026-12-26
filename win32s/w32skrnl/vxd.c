@@ -272,7 +272,7 @@ u32 vxd_virtual_query(u32 lin, struct w32_mbi *mbi, u32 len, u32 *out_bytes)
     return r.eax;
 }
 
-/* Function 0Ah: shared-record lock/unlock pair (ECX = task, then 0; 12.20). */
+/* Function 0Ah: the reservation at lin gets the owner task, 0 for nobody (12.20). */
 void vxd_lock_shared(u32 rec, u32 lin, u32 task)
 {
     struct w32s_vxd_regs r;
@@ -370,20 +370,19 @@ u32 vxd_close_mapping(u32 id, u32 *out_cookie)
 u32 vxd_map_view(u32 id, u32 off_lo, u32 off_hi, u32 bytes, u32 access,
                  u32 prot, u32 *out_lin, u32 *out_mapped)
 {
-    u32 blk[6];
-    u32 spec[4];
+    u32 blk[10];
+    u32 spec[3];
     u32 view_lin = 0;
     struct w32s_vxd_regs r;
     spec[0] = off_lo;
     spec[1] = off_hi;
     spec[2] = bytes;
-    spec[3] = 0;
+    k_memset(blk, 0, sizeof blk);
     blk[0] = id;
-    blk[1] = 0;
     blk[2] = W32_TO_LIN(&view_lin);
-    blk[3] = 0;
-    blk[4] = 0;
     blk[5] = W32_TO_LIN(spec);
+    blk[6] = W32_TO_LIN(&spec[2]);
+    blk[9] = prot;
     k_memset(&r, 0, sizeof r);
     r.eax = 0x0011u;
     r.edx = W32_TO_LIN(blk);
@@ -397,15 +396,17 @@ u32 vxd_map_view(u32 id, u32 off_lo, u32 off_hi, u32 bytes, u32 access,
     return r.eax;
 }
 
-/* Function 13h: first half of UnmapViewOfFile (query view size). */
+/* Function 13h: FlushViewOfFile (all of the view; its size comes back, 0
+ * where no view is). */
 u32 vxd_unmap_view_query(u32 lin, u32 *out_size)
 {
-    u32 blk[3];
-    u32 sz = 0;
+    u32 blk[4];
+    u32 sz = 0, at = lin;
     struct w32s_vxd_regs r;
     blk[0] = 0;
-    blk[1] = lin;
+    blk[1] = W32_TO_LIN(&at);
     blk[2] = W32_TO_LIN(&sz);
+    blk[3] = 0;
     k_memset(&r, 0, sizeof r);
     r.eax = 0x0013u;
     r.edx = W32_TO_LIN(blk);
@@ -446,7 +447,11 @@ void vxd_debug_regs(u32 thread, struct w32_context *ctx, u32 set_mode)
     vxd_call(&r);
 }
 
-/* Function 15h: save FPU state into CONTEXT (ECX=0, EDX=1) or notify resume (ECX=3). */
+/* the coprocessor's state (FNSAVE starts it anew: put back) */
+static void fpu_save(void *p);
+#pragma aux fpu_save = "fnsave [eax]" "frstor [eax]" parm [eax] modify exact [];
+
+/* Function 15h, and the FloatSave of a CONTEXT, which is ours to fill: save FPU state into CONTEXT (ECX=0, EDX=1) or notify resume (ECX=3). */
 void vxd_fpu_state(u32 thread, u32 frame_or_ctx, u32 ecx_mode, u32 edx_flag)
 {
     struct w32s_vxd_regs r;
@@ -457,15 +462,20 @@ void vxd_fpu_state(u32 thread, u32 frame_or_ctx, u32 ecx_mode, u32 edx_flag)
     r.edx = edx_flag;
     r.esi = frame_or_ctx;
     vxd_call(&r);
+    if (!ecx_mode && edx_flag == 1u && frame_or_ctx)
+        fpu_save((void *)(frame_or_ctx + 0x1Cu));
 }
 
-/* Function 1Fh: called once at a Win32 process's start (12.20). */
+/* Function 1Fh: called once at a Win32 process's start: how many pages
+ * may be locked (12.20). */
 void vxd_process_start(u32 proc_w32)
 {
     struct w32s_vxd_regs r;
+    u32 pages = 0;
+    (void)proc_w32;
     k_memset(&r, 0, sizeof r);
     r.eax = 0x001Fu;
-    r.ecx = proc_w32;
+    r.ecx = W32_TO_LIN(&pages);
     vxd_call(&r);
 }
 

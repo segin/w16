@@ -40,23 +40,24 @@ W32S_DDB:
         VXDCALL _vmm_save_client_state, 1, 8Dh
         VXDCALL _vmm_restore_client_state, 1, 8Eh
         VXDCALL _vmm_hook_pm_fault, 1, 80h
+        VXDCALL _vmm_get_sys_vm, 1, 3
+        VXDCALLC _vmm_demand_info, 1, 6Fh, 2
         VXDCALL _vmm_get_profile_hex, 1, 0AFh
 
 ; the protected-mode fault hooks' previous handlers (Hook_PM_Fault): a
 ; fault that is not Win32s's goes on to the one before (w32s.c)
 global _w32s_pf_prev, _w32s_pf_entry
-_w32s_pf_prev:  dd 0, 0, 0, 0
+_w32s_pf_prev:  times 11 dd 0
 ; w32s_pf_entry_N: w32s_fault(struct vregs *) with arg = N; carry set
 ; on return: not ours, on to the previous handler
 _w32s_pf_entry:
-        dd pf_0, pf_1, pf_2, pf_3
-pf_0:   push dword 0
+        dd pf_0, pf_1, pf_2, pf_3, pf_4, pf_5, pf_6, pf_7, pf_8, pf_9, pf_10
+%assign i 0
+%rep 11
+pf_%+i: push dword i
         jmp pf_common
-pf_1:   push dword 1
-        jmp pf_common
-pf_2:   push dword 2
-        jmp pf_common
-pf_3:   push dword 3
+%assign i i+1
+%endrep
 pf_common:
         push dword _w32s_fault
         jmp .call

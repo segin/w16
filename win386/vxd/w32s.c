@@ -40,8 +40,11 @@ void __cdecl vmm_hook_pm_fault(struct vregs *r);
 void __cdecl vmm_get_profile_hex(struct vregs *r);
 vu32 __cdecl vmm_heap_alloc(vu32 n, vu32 flags);
 vu32 __cdecl vmm_heap_free(vu32 p, vu32 flags);
-extern vu32 w32s_pf_prev[4];            /* w32sddb.asm */
-extern vu32 w32s_pf_entry[4];
+void __cdecl vmm_get_sys_vm(struct vregs *r);
+vu32 __cdecl vmm_demand_info(vu32 *info, vu32 flags);
+#define NPF 11                          /* the faults hooked */
+extern vu32 w32s_pf_prev[NPF];          /* w32sddb.asm */
+extern vu32 w32s_pf_entry[NPF];
 
 static void vclear(void *p, vu32 n)
 {
@@ -82,6 +85,7 @@ static void tend(void)
 #define PTE_P   0x001u
 #define PTE_W   0x002u
 #define PTE_U   0x004u
+#define PTE_D   0x040u          /* written (the processor's) */
 #define W_RES   0x200u
 #define W_COM   0x400u
 #define W_EXEC  0x800u          /* the protection was an EXECUTE one */
@@ -130,11 +134,14 @@ static vu32 pte_prot(vu32 e)
 }
 
 /* ---- reservations ---- */
-#define NREG 256
+#define NREG 512
 struct region {
     vu32 base, size, prot, sys;
     vu32 view;                          /* a view of a file mapping (its struct fobj):
                                            its pages are the mapping's, kept when it goes */
+    vu32 voff;                          /* where in the mapping the view starts */
+    vu32 owner;                         /* the caller's number for who asked; 0 anybody's */
+    vu32 grow;                          /* a stack: committed as it is touched (100000h) */
     vu32 keep;                          /* a 16-bit program's own (1Dh, not from Win32s):
                                            stays when Win32s starts again */
 };
@@ -149,13 +156,17 @@ static struct region *region_of(vu32 lin)
     return NULL;
 }
 
+/* where a reservation's 64 KB end: its size is in pages, but nothing else
+ * goes into the rest of them (TK105) */
+static vu32 region_end(const struct region *g) { return (g->base + g->size + 0xFFFFu) & ~0xFFFFu; }
+
 /* is [lin, lin + n) free: no reservation, page tables ours or none */
 static int range_free(vu32 lin, vu32 n)
 {
     vu32 i, a;
     if (!n || lin + n < lin || lin < 0x400000u) return 0;
     for (i = 0; i < nreg; i++)
-        if (lin < reg[i].base + reg[i].size && reg[i].base < lin + n) return 0;
+        if (lin < region_end(&reg[i]) && reg[i].base < lin + n) return 0;
     for (a = lin & ~0x3FFFFFu; a < lin + n; a += 0x400000u) {
         vu32 e = L->pdir_get(a >> 22);
         if ((e & PTE_P) && !owned_pde[a >> 22]) return 0;
@@ -168,22 +179,25 @@ static int range_free(vu32 lin, vu32 n)
  * the arena; 0 if none. As on Windows 3.1 (W32M's "fixed": a reservation
  * at Win32 20000000h failed with ERROR_NOT_ENOUGH_MEMORY) an address
  * asked for must lie in the arena, from its base (88000000h there with
- * 16 MB) up to the VMs' high linear windows (C0000000h). The memory of
+ * 16 MB) up to FFFE0000h, where nothing of the VMM's is; without one the
+ * search ends at the VMs' high linear windows (C0000000h). The memory of
  * the system (80000000h in the type) comes from below the arena (3.1
  * gives it pages of the VMM's own arena, below 88000000h), so that the
  * arena holds Win32 reservations only, as 3.1's does */
 #define ARENA_TOP   0xC0000000u
+#define ARENA_END   0xFFFE0000u
 #define SYS_SPAN    0x2000000u          /* the memory of the system: 32 MB below the arena */
 static vu32 reserve(vu32 lin, vu32 n, vu32 prot, vu32 sys)
 {
     vu32 a, i, e, lo, hi;
-    n = (n + 0xFFFFu) & ~0xFFFFu;
+    if (n > 0x7FFF0000u) return 0;
+    n = (n + PAGE - 1) & ~(PAGE - 1);
     if (!n || nreg == NREG) return 0;
     lo = sys ? (arena_pde << 22) - SYS_SPAN : arena_pde << 22;
     hi = sys ? arena_pde << 22 : ARENA_TOP;
     if (lin) {
         lin &= ~0xFFFFu;
-        if (lin < arena_pde << 22 || lin + n > ARENA_TOP || lin + n < lin || !range_free(lin, n)) return 0;
+        if (lin < arena_pde << 22 || lin + n > ARENA_END || lin + n < lin || !range_free(lin, n)) return 0;
         a = lin;
     } else {
         for (a = lo; ; a += 0x10000u) {
@@ -203,6 +217,9 @@ static vu32 reserve(vu32 lin, vu32 n, vu32 prot, vu32 sys)
     reg[e].sys = sys;
     reg[e].view = 0;
     reg[e].keep = 0;
+    reg[e].voff = 0;
+    reg[e].owner = 0;
+    reg[e].grow = 0;
     return a;
 }
 
@@ -252,11 +269,13 @@ static int commit(vu32 lin, vu32 n, vu32 prot)
     return 1;
 }
 
+static void unlock_pages(vu32 lin, vu32 n);
 static void decommit(vu32 lin, vu32 n)
 {
     vu32 a, end;
     if (!range_ok(lin, n)) return;
     end = (lin + n + PAGE - 1) & ~(PAGE - 1);
+    unlock_pages(lin, n);
     for (a = lin & ~(PAGE - 1); a < end; a += PAGE) {
         struct region *g = region_of(a);
         vu32 *p = g ? pte_of(a, 0) : NULL;
@@ -282,28 +301,173 @@ static int release(vu32 base)
     return 1;
 }
 
-/* ---- VirtualAlloc (16-bit: function 1Dh; 32-bit: 06h) ----
- * flAllocationType: MEM_COMMIT 1000h, MEM_RESERVE 2000h, and 80000000h,
- * Win32s's own: the memory of the system (Microsoft's takes those pages
- * from the VMM's arena) */
-static vu32 virtual_alloc(vu32 lin, vu32 n, vu32 type, vu32 prot)
+/* the pages from a on (64 KB of them) of a reservation given back: its end */
+static void release_tail(struct region *g, vu32 a)
+{
+    vu32 e = g->base + g->size, b;
+    decommit(a, e - a);
+    for (b = a; b < e; b += PAGE) {
+        vu32 *p = pte_of(b, 0);
+        if (p) *p = 0;
+    }
+    g->size = a - g->base;
+    L->flush();
+}
+
+#define ST_INVALID_PARAMETER    0xC000000Du
+#define ST_NO_MEMORY            0xC0000017u
+#define ST_CONFLICTING          0xC0000018u
+#define ST_NOT_MAPPED_VIEW      0xC0000019u
+#define ST_UNABLE_TO_FREE       0xC000001Au
+#define ST_INVALID_VIEW_SIZE    0xC000001Fu
+#define ST_NOT_LOCKED           0xC000002Au
+#define ST_NOT_COMMITTED        0xC000002Du
+#define ST_INVALID_HANDLE       0xC0000008u
+#define ST_ACCESS_VIOLATION     0xC0000005u
+#define ST_SECTION_PROTECTION   0xC000004Eu
+#define ST_FREE_VM_NOT_AT_BASE  0xC000009Fu
+#define ST_NOT_ALLOCATED        0xC00000A0u
+#define ST_WORKING_SET_QUOTA    0xC00000A1u
+#define ST_MAPPED_FILE_SIZE_0   0xC000011Eu
+#define ST_INVALID_FILE         0xC000011Fu
+#define ST_OBJECT_NAME_EXISTS   0x40000000u
+#define ST_WAS_LOCKED           0x80000008u
+
+/**
+ * @brief VirtualAlloc (functions 06h and, from 16-bit code, 1Dh).
+ * flAllocationType: MEM_COMMIT 1000h, MEM_RESERVE 2000h, and Win32s's own
+ * 100000h (a stack: 32 KB at a time committed as it is touched) and
+ * 80000000h (the memory of the system, which Microsoft's takes from the
+ * VMM's arena). Every status as TK105 saw it on 3.1.
+ * @param owner whose it is; only the owner commits in it
+ * @param lin the address asked for, 0 for any
+ * @param out the address; written on success, and with the page asked for
+ *        when pages were to be committed where they cannot be
+ * @return an NT status
+ */
+static vu32 virtual_alloc(vu32 owner, vu32 lin, vu32 n, vu32 type, vu32 prot, vu32 *out)
 {
     vu32 sys = (type & 0x80000000u) != 0, a;
-    if (!n) return 0;
-    if (type & 0x2000) {
+    struct region *g;
+    int ok;
+    if (!n) return ST_INVALID_PARAMETER;
+    prot_bits(prot, &ok);
+    if (!ok) return ST_INVALID_PARAMETER;
+    if ((type & 0x2000) || !lin) {
         a = reserve(lin, n + (lin & 0xFFFFu), prot, sys);
-        if (!a) return 0;
-        if ((type & 0x1000) && !commit(lin ? lin : a, n, prot)) { release(a); return 0; }
-        return lin ? lin & ~(PAGE - 1) : a;
+        if (!a) return lin ? ST_CONFLICTING : ST_NO_MEMORY;
+        if ((type & 0x1000) && !commit(lin ? lin : a, n, prot)) { release(a); return ST_NO_MEMORY; }
+        g = region_of(a);
+        g->owner = owner;
+        g->grow = (type & 0x100000u) != 0;
+        *out = lin && (type & 0x1000) ? lin & ~(PAGE - 1) : a;
+        return 0;
     }
-    if (type & 0x1000) {
-        if (!lin) {
-            a = reserve(0, n, prot, sys);
-            if (!a) return 0;
-            if (!commit(a, n, prot)) { release(a); return 0; }
-            return a;
-        }
-        return commit(lin, n, prot) ? lin & ~(PAGE - 1) : 0;
+    *out = lin & ~(PAGE - 1);
+    g = region_of(lin);
+    if (!g || g->owner != owner || g->view || !range_ok(lin, n) ||
+        ((lin + n + PAGE - 1) & ~(PAGE - 1)) > g->base + g->size) return ST_CONFLICTING;
+    return commit(lin, n, prot) ? 0 : ST_NO_MEMORY;
+}
+
+/**
+ * @brief VirtualFree (functions 07h and 1Eh). A reservation goes whole from
+ *        its base, or loses its end: size bytes up to it (TK105).
+ * @param type 4000h MEM_DECOMMIT (size 0: the whole reservation) or 8000h
+ *        MEM_RELEASE
+ * @param ok 1 on success, 0 where nothing is; else left as it was
+ * @return an NT status
+ */
+static vu32 virtual_free(vu32 owner, vu32 lin, vu32 n, vu32 type, vu32 *ok)
+{
+    struct region *g = region_of(lin);
+    vu32 end;
+    if (type != 0x4000 && type != 0x8000) return ST_INVALID_PARAMETER;
+    if (!g) { *ok = 0; return ST_NOT_ALLOCATED; }
+    if (g->view) return ST_UNABLE_TO_FREE;
+    if (g->owner && g->owner != owner) return ST_CONFLICTING;
+    end = g->base + g->size;
+    if (!n) {
+        if (lin != g->base) return ST_FREE_VM_NOT_AT_BASE;
+        n = g->size;
+    }
+    if (!range_ok(lin, n)) return ST_INVALID_PARAMETER;
+    n = ((lin + n + PAGE - 1) & ~(PAGE - 1)) - (lin & ~(PAGE - 1));
+    lin &= ~(PAGE - 1);
+    if (type == 0x4000) {
+        if (lin + n > end) return ST_UNABLE_TO_FREE;    /* (UNVERIFIED which) */
+        decommit(lin, n);
+    } else if (lin + n < end) {
+        return lin == g->base ? ST_INVALID_PARAMETER : ST_FREE_VM_NOT_AT_BASE;
+    } else if (lin == g->base) {
+        release(lin);
+    } else {
+        if (lin & 0xFFFFu) return ST_FREE_VM_NOT_AT_BASE;       /* (UNVERIFIED) */
+        release_tail(g, lin);
+    }
+    *ok = 1;
+    return 0;
+}
+
+/* ---- VirtualLock and VirtualUnlock (functions 18h, 19h, 1Fh) ----
+ * Every committed page is in memory for good here, so a lock is only
+ * counted: against the quota (30 pages, 1Fh), a page once, its owner's. */
+struct lockrec { vu32 page, owner; };
+static struct lockrec *lockt;
+static vu32 nlock, maxlock = 30, lockroom;
+
+static struct lockrec *lock_of(vu32 page)
+{
+    vu32 i;
+    for (i = 0; i < nlock; i++) if (lockt[i].page == page) return &lockt[i];
+    return NULL;
+}
+static void unlock_pages(vu32 lin, vu32 n)
+{
+    vu32 i;
+    lin &= ~(PAGE - 1);
+    for (i = nlock; i-- > 0; )
+        if (lockt[i].page >= lin && lockt[i].page - lin < n) lockt[i] = lockt[--nlock];
+}
+/* room for n locks in the table: 0 without memory */
+static int lock_room(vu32 n)
+{
+    struct lockrec *t;
+    vu32 i;
+    if (n <= lockroom) return 1;
+    if (n > 0x40000u || !(t = (struct lockrec *)vmm_heap_alloc(n * sizeof *t, 0))) return 0;
+    for (i = 0; i < nlock; i++) t[i] = lockt[i];
+    if (lockt) vmm_heap_free((vu32)lockt, 0);
+    lockt = t;
+    lockroom = n;
+    return 1;
+}
+/**
+ * @brief VirtualLock (lock 1) and VirtualUnlock (0) of [lin, lin + n).
+ * @return an NT status; none of the pages changes unless it is 0
+ */
+static vu32 virtual_lock(vu32 owner, vu32 lin, vu32 n, int lock)
+{
+    struct region *g;
+    struct lockrec *k;
+    vu32 a, end;
+    if (!n) return 0;
+    if (!range_ok(lin, n)) return ST_INVALID_PARAMETER;
+    end = (lin + n + PAGE - 1) & ~(PAGE - 1);
+    lin &= ~(PAGE - 1);
+    g = region_of(lin);
+    if (!g || g->view || end > g->base + g->size) return ST_INVALID_PARAMETER;
+    for (a = lin; a < end; a += PAGE) {
+        k = lock_of(a);
+        if (lock && k) return ST_WAS_LOCKED;
+        if (!lock && (!k || k->owner != owner)) return ST_NOT_LOCKED;
+    }
+    if (!lock) { unlock_pages(lin, end - lin); return 0; }
+    if (nlock + ((end - lin) >> 12) > maxlock) return ST_WORKING_SET_QUOTA;
+    if (!lock_room(maxlock)) return ST_NO_MEMORY;
+    for (a = lin; a < end; a += PAGE) {
+        lockt[nlock].page = a;
+        lockt[nlock++].owner = owner;
     }
     return 0;
 }
@@ -521,31 +685,39 @@ static int file_read(const char *path, vu32 off, vu32 n, vu32 to)
     return 1;
 }
 
-/* ---- file mappings (functions 0Dh, 11h, 13h, 12h, 0Fh) ----
- * As Windows 3.1's W32S.386 answers them (VXY: W32M's mapping of the
- * paging file and Win32s's NLS files): 0Dh makes a mapping and gives it a
- * number, 11h maps a view of it, 13h and 12h unmap a view, 0Fh closes it.
- * Every view of a mapping shows the same memory (W32M: a write through one
- * view is read through the other). w16's keeps a mapping's contents in
- * pages of its own (a reservation), filled
- * from the file when the mapping is made (3.1 reads each page from the
- * file when it is first touched, through a duplicate of the program's DOS
- * handle kept until 0Fh: Win32s copies an NLS file's view between 11h and
- * 13h), and a view's page table entries name those pages. Written pages
- * are not written back to the file (UNVERIFIED what 3.1 does with a
- * writable view of a file). A mapping goes when it is closed and has no
- * view left: Win32s closes a mapping it does not want without unmapping
- * its view, and 3.1 then gives the next mapping the next number. */
-#define NFILE 32
+/* ---- file mappings (functions 0Dh to 13h) ----
+ * As Windows 3.1's W32S.386 answers them (TK105, W32M): 0Dh makes a
+ * mapping and gives it the lowest free number, or finds the one of that
+ * name (an atom); 0Eh opens one by name and 10h one by number, each one
+ * reference more; 0Fh takes one away. 11h maps a view, 13h writes a view's
+ * changed pages to the file, 12h unmaps it. A mapping goes with its last
+ * reference and view. Every view of it shows the same memory. w16's keeps
+ * a mapping's contents in pages of its own (a reservation), filled from
+ * the file when the mapping is made (3.1 reads each page when it is first
+ * touched), and a view's page table entries name those pages. Changed
+ * pages are written whole, as on 3.1, where a file grows to the page's
+ * end with them; w16's writes them when a view goes too (3.1's lost a
+ * change made just before that). */
+#define NFILE 256
+#define STORE_OWNER 0xFFFFFFFFu
 struct fobj {
     vu32 used, dos, size;               /* dos: the duplicate handle, 0 for the paging file */
     vu32 store;                         /* its contents (linear) */
-    vu32 nviews, closed, back;          /* back: 0Dh's [2], given back by 0Fh */
+    vu32 nviews, refs, name, prot;
 };
 static struct fobj fobj[NFILE];
 
+static vu32 task_psp_in(void);
+static void task_psp_out(vu32 old);
+
 static void fobj_free(struct fobj *f)
 {
+    if (f->dos) {
+        vu32 psp = task_psp_in();
+        dos(0x3E00, f->dos, 0, 0, NULL);
+        task_psp_out(psp);
+        f->dos = 0;
+    }
     if (f->store) release(f->store);
     f->used = 0;
     f->store = 0;
@@ -553,6 +725,156 @@ static void fobj_free(struct fobj *f)
 static struct fobj *fobj_of(vu32 id)
 {
     return id && id <= NFILE && fobj[id - 1].used ? &fobj[id - 1] : NULL;
+}
+static struct fobj *fobj_named(vu32 name)
+{
+    vu32 i;
+    for (i = 0; name && i < NFILE; i++)
+        if (fobj[i].used && fobj[i].refs && fobj[i].name == name) return &fobj[i];
+    return NULL;
+}
+
+/* the place in the open DOS handle h (a duplicate moves the program's
+ * with it: it is put back); seek_back undoes it */
+static vu32 seek_get(vu32 h)
+{
+    vu32 ax;
+    return dos(0x4201, h, 0, 0, &ax) ? cur_dx << 16 | ax : 0;
+}
+static void seek_back(vu32 h, vu32 pos) { dos(0x4200, h, pos >> 16, pos & 0xFFFF, NULL); }
+
+/* the page at linear address from into the open DOS handle h at off */
+static void page_write(vu32 h, vu32 off, vu32 from)
+{
+    vu32 xb = L->xbuf_lin(), xs = L->xbuf_size(), chunk, k, i, got;
+    if (xs < 0x400 || !dos(0x4200, h, off >> 16, off & 0xFFFF, NULL)) return;
+    chunk = (xs - 0x200) & ~0x1FFu;
+    for (i = 0; i < PAGE; i += k) {
+        k = PAGE - i < chunk ? PAGE - i : chunk;
+        vcopy((void *)(xb + 0x200), (const void *)(from + i), k);
+        /* (an error is not told, as 3.1's) */
+        if (!dos(0x4000, h, k, 0x200, &got) || got < k) return;
+    }
+}
+/* a view's written pages to its file */
+static void view_flush(struct region *g)
+{
+    struct fobj *f = (struct fobj *)g->view;
+    vu32 a, psp = 0, pos = 0, any = 0;
+    if (!f->dos) return;
+    for (a = 0; a < g->size; a += PAGE) {
+        vu32 *p = pte_of(g->base + a, 0);
+        if (!p || !(*p & PTE_D)) continue;
+        if (!any) { any = 1; psp = task_psp_in(); pos = seek_get(f->dos); }
+        *p &= ~PTE_D;
+        L->flush();
+        page_write(f->dos, g->voff + a, f->store + g->voff + a);
+    }
+    if (any) { seek_back(f->dos, pos); task_psp_out(psp); }
+}
+static void view_free(struct region *g)
+{
+    struct fobj *f = (struct fobj *)g->view;
+    view_flush(g);
+    release(g->base);
+    if (f->nviews) f->nviews--;
+    if (!f->refs && !f->nviews) fobj_free(f);
+}
+
+/**
+ * @brief CreateFileMapping (function 0Dh).
+ * @param b the block: [0] -> the number, [2] the name's atom or 0, [3] ->
+ *        the size (64 bits) or 0, [4] the protection, [5] SEC_ flags, [6]
+ *        the program's DOS handle or FFFFFFFFh (the paging file), [7] its
+ *        PSP's selector
+ * @return an NT status; [0]'s number is written when it is not an error
+ */
+static vu32 map_create(const vu32 *b)
+{
+    vu32 i, size = b[3] ? *(const vu32 *)b[3] : 0, dup = 0, ax, psp, pos, h = b[6], n, len, st = 0;
+    struct fobj *f = fobj_named(b[2]);
+    if (f) {
+        f->refs++;
+        *(vu32 *)b[0] = (vu32)(f - fobj) + 1;
+        return ST_OBJECT_NAME_EXISTS;
+    }
+    if (h == 0xFFFFFFFFu && !size) return ST_MAPPED_FILE_SIZE_0;
+    for (i = 0; i < NFILE && fobj[i].used; i++) ;
+    if (i == NFILE) return ST_NO_MEMORY;
+    f = &fobj[i];
+    vclear(f, sizeof *f);
+    if (h != 0xFFFFFFFFu) {
+        psp = task_psp_in();
+        if (!dos(0x4500, h, 0, 0, &dup)) { task_psp_out(psp); return ST_INVALID_FILE; }
+        pos = seek_get(dup);
+        len = dos(0x4202, dup, 0, 0, &ax) ? cur_dx << 16 | ax : 0;
+        if (!size) size = len;
+        n = (size + PAGE - 1) & ~(PAGE - 1);
+        /* a file's pages are the system's (3.1: the first NLS view where
+         * the next reservation would have gone), the paging file's Win32
+         * memory (W32M's views came after the mapping's size) */
+        if (!size) st = ST_MAPPED_FILE_SIZE_0;
+        else if (!(st = virtual_alloc(STORE_OWNER, 0, n, 0x80003000u, 0x04, &f->store)))
+            handle_read(dup, 0, size < len ? size : len, f->store);
+        seek_back(dup, pos);
+        if (st) dos(0x3E00, dup, 0, 0, NULL);
+        task_psp_out(psp);
+    } else
+        st = virtual_alloc(STORE_OWNER, 0, size, 0x3000u, 0x04, &f->store);
+    if (st) return st;
+    f->used = f->refs = 1;
+    f->dos = dup;
+    f->size = size;
+    f->name = b[2];
+    f->prot = b[4];
+    *(vu32 *)b[0] = i + 1;
+    if (trace_on) {
+        tput("W32S: mapping "); thex(i + 1);
+        tput(" handle "); thex(h);
+        tput(" size "); thex(size);
+        tend();
+    }
+    return 0;
+}
+
+/**
+ * @brief MapViewOfFile (function 11h).
+ * @param b the block: [0] the mapping's number, [1] the owner, [2] -> the
+ *        address, asked for (0: any) and given, [5] -> the offset (64
+ *        bits), [6] -> the size, asked for (0: the mapping's) and given,
+ *        [9] the protection
+ * @return an NT status
+ */
+static vu32 map_view(const vu32 *b)
+{
+    struct fobj *f = fobj_of(b[0]);
+    vu32 off, n, top, a, i, bits;
+    struct region *g;
+    int ok;
+    if (!f) return ST_INVALID_HANDLE;
+    bits = prot_bits(b[9], &ok);
+    if (!ok || (b[9] & 0x88)) return ST_INVALID_PARAMETER;
+    if ((f->prot & 0xFF) == 0x02 && (bits & PTE_W)) return ST_SECTION_PROTECTION;       /* (UNVERIFIED) */
+    top = (f->size + PAGE - 1) & ~(PAGE - 1);
+    off = *(const vu32 *)b[5];
+    n = *(const vu32 *)b[6];
+    if (!n) n = f->size;
+    if (((const vu32 *)b[5])[1] || off >= top || n > top - off) return ST_INVALID_VIEW_SIZE;
+    n = (n + (off & (PAGE - 1)) + PAGE - 1) & ~(PAGE - 1);
+    off &= ~(PAGE - 1);
+    a = reserve(*(const vu32 *)b[2], n, b[9], 0);
+    if (!a) return *(const vu32 *)b[2] ? ST_CONFLICTING : ST_NO_MEMORY;
+    g = region_of(a);
+    g->owner = b[1];
+    g->view = (vu32)f;
+    g->voff = off;
+    for (i = 0; i < n; i += PAGE)
+        *pte_of(a + i, 0) = (*pte_of(f->store + off + i, 0) & ~0xFFFu) | W_RES | W_COM | bits;
+    L->flush();
+    f->nviews++;
+    *(vu32 *)b[2] = a;
+    *(vu32 *)b[6] = n;
+    return 0;
 }
 
 /* ---- the client's state ---- */
@@ -613,8 +935,7 @@ static void task_psp_out(vu32 old)
     if (old) dos(0x5000, old, 0, 0, NULL);
 }
 
-/* the debug registers, and the coprocessor's state saved (FNSAVE, which
- * reinitialises it, then FRSTOR: the client keeps its state) */
+/* the debug registers */
 static vu32 get_dr0(void);
 static vu32 get_dr1(void);
 static vu32 get_dr2(void);
@@ -625,10 +946,21 @@ static vu32 get_dr7(void);
 #pragma aux get_dr1 = "mov eax, dr1" value [eax] modify exact [eax];
 #pragma aux get_dr2 = "mov eax, dr2" value [eax] modify exact [eax];
 #pragma aux get_dr3 = "mov eax, dr3" value [eax] modify exact [eax];
-#pragma aux get_dr6 = "mov eax, dr6" value [eax] modify exact [eax];
+/* (bit 12 is none of the processor's: 0) */
+#pragma aux get_dr6 = "mov eax, dr6" "and eax, 0FFFFEFFFh" value [eax] modify exact [eax];
 #pragma aux get_dr7 = "mov eax, dr7" value [eax] modify exact [eax];
-static void fpu_save(void *p);
-#pragma aux fpu_save = "fnsave [eax]" "frstor [eax]" parm [eax] modify exact [];
+static void set_dr0(vu32 v);
+static void set_dr1(vu32 v);
+static void set_dr2(vu32 v);
+static void set_dr3(vu32 v);
+static void set_dr6(vu32 v);
+static void set_dr7(vu32 v);
+#pragma aux set_dr0 = "mov dr0, eax" parm [eax] modify exact [];
+#pragma aux set_dr1 = "mov dr1, eax" parm [eax] modify exact [];
+#pragma aux set_dr2 = "mov dr2, eax" parm [eax] modify exact [];
+#pragma aux set_dr3 = "mov dr3, eax" parm [eax] modify exact [];
+#pragma aux set_dr6 = "mov dr6, eax" parm [eax] modify exact [];
+#pragma aux set_dr7 = "mov dr7, eax" parm [eax] modify exact [];
 
 #define CF_SET(c)   ((c)->eflags |= VF_CF)
 #define CF_CLR(c)   ((c)->eflags &= ~VF_CF)
@@ -665,7 +997,10 @@ static void session_reset(void)
     for (i = 0; i < NFILE; i++) {
         fobj[i].used = 0;
         fobj[i].store = 0;
+        fobj[i].dos = 0;
     }
+    nlock = 0;
+    maxlock = 30;
     for (i = 0; i < nimg; i++) {
         if (img[i].rel) vmm_heap_free((vu32)img[i].rel, 0);
         img[i].rel = NULL;
@@ -678,14 +1013,19 @@ void __cdecl w32s_api(struct vregs *r)
 {
     struct client_regs *c = (struct client_regs *)r->ebp;
     vu32 fn = c->eax & 0xFFFF, *b;
+    struct vregs v;
+    vclear(&v, sizeof v);
+    vmm_get_sys_vm(&v);
+    if (r->ebx != v.ebx || fn > 0x1F) { CF_SET(c); return; }    /* (EAX as it came: TK105) */
     cur = c;
     trace_call("in ", c);
     CF_CLR(c);
     switch (fn) {
-    case 0x00:                          /* the version: 2.00 in AX's high word */
+    case 0x00:                          /* the device 2.00, Win32s 1.30, its build 172 */
         L->ldt_user();                  /* (WIN32S16 reads the LDT next) */
-        c->eax = 0x00C80000u;
-        c->ebx = c->ecx = c->edx = 0;
+        c->eax = 0x00C8011Eu;
+        c->ebx = 172;
+        c->ecx = c->edx = 0;
         c->edi = 1;
         break;
     case 0x16:                          /* WIN32S16's DOS block: its size, then the block */
@@ -712,8 +1052,11 @@ void __cdecl w32s_api(struct vregs *r)
             if (!sel_base_ok(c->edx & 0xFFFF, &base) || !RD(base + (c->edx >> 16), 16)) { BAD(c); break; }
             b = (vu32 *)(base + (c->edx >> 16));
         }
-        c->edx = virtual_alloc(b[0], b[1], b[2], b[3]);
-        c->eax = c->edx ? 0 : 8;        /* (UNVERIFIED: the error code) */
+        {
+            vu32 a = 0;
+            c->eax = virtual_alloc(c->ecx, b[0], b[1], b[2], b[3], &a);
+            c->edx = c->eax ? 0 : a;
+        }
         /* OLE 2's COMPOBJ reserves memory here too, through W32SYS's
          * ordinal 11, for 16-bit programs that have nothing to do with
          * Win32s: theirs must not go when a Win32 program starts Win32s */
@@ -725,15 +1068,10 @@ void __cdecl w32s_api(struct vregs *r)
     case 0x1E: {                        /* VirtualFree from 16-bit code: EDX as 1Dh's, to
                                            address, size, type; EDX 1 or 0 back */
         vu32 base, ok = 0;
-        struct region *g;
         if (!sel_base_ok(c->edx & 0xFFFF, &base) || !RD(base + (c->edx >> 16), 12)) { BAD(c); break; }
         b = (vu32 *)(base + (c->edx >> 16));
-        g = region_of(b[0]);
-        if (g && g->view) ok = 0;
-        else if (b[2] & 0x8000) ok = release(b[0]);
-        else if ((b[2] & 0x4000) && g && range_ok(b[0], b[1])) { decommit(b[0], b[1]); ok = 1; }
+        c->eax = virtual_free(c->ecx, b[0], b[1], b[2], &ok);
         c->edx = ok;
-        c->eax = ok ? 0 : 0xC00000A0u;
         break;
     }
     case 0x01:                          /* W32SKRNL's: EBX its exception buffer (linear),
@@ -746,44 +1084,38 @@ void __cdecl w32s_api(struct vregs *r)
         k_curtdb = c->edi;
         c->eax = 0;
         break;
-    case 0x06:                          /* VirtualAlloc: [1] address [2] size [3] type
-                                           [4] protection, [5] the result */
-        /* EAX an NT status (3.1, W32M: STATUS_INVALID_PARAMETER for size 0,
-         * STATUS_CONFLICTING_ADDRESSES for an address it would not give;
-         * [5] left as it was), which Win32s turns into the error code */
+    case 0x06:                          /* VirtualAlloc: ECX the owner; [0] -> the result,
+                                           [1] address [2] size [3] type [4] protection */
         b = BLK(c);
-        if (!WR(b, 6 * 4)) { BAD(c); break; }
-        if (!b[2]) { c->eax = 0xC000000Du; break; }
-        {
-            vu32 a = virtual_alloc(b[1], b[2], b[3], b[4]);
-            if (a) { b[5] = a; c->eax = 0; }
-            else c->eax = b[1] ? 0xC0000018u : 0xC0000017u;     /* (UNVERIFIED: STATUS_NO_MEMORY) */
-        }
+        if (!RD(b, 5 * 4) || !WR(b[0], 4)) { BAD(c); break; }
+        c->eax = virtual_alloc(c->ecx, b[1], b[2], b[3], b[4], (vu32 *)b[0]);
         break;
-    case 0x08: {                        /* VirtualProtect: [1] address [2] size [3] protection
-                                           [4] where the old one goes (linear), [5] the result */
-        vu32 a, end, *p, old = 0, bits;
+    case 0x08: {                        /* VirtualProtect: [0] -> 1 or 0, [1] address
+                                           [2] size [3] protection [4] -> the first page's
+                                           old one (all linear) */
+        vu32 a, end, *p, bits, st = 0;
+        struct region *g;
         int ok;
         b = BLK(c);
-        if (!WR(b, 6 * 4) || (b[4] && !WR(b[4], 4))) { BAD(c); break; }
+        if (!RD(b, 5 * 4) || !WR(b[0], 4) || (b[4] && !WR(b[4], 4))) { BAD(c); break; }
+        *(vu32 *)b[0] = 0;
         bits = prot_bits(b[3], &ok);
-        if (!range_ok(b[1], b[2])) ok = 0;  /* (a size that wrapped changed nothing, and succeeded) */
+        g = region_of(b[1]);
         end = (b[1] + b[2] + PAGE - 1) & ~(PAGE - 1);
-        for (a = b[1] & ~(PAGE - 1); ok && a < end; a += PAGE) {
-            p = region_of(a) ? pte_of(a, 0) : NULL;
-            if (!p || !(*p & W_COM)) ok = 0;
-        }
-        if (ok) {
+        if (!ok || !b[2] || !range_ok(b[1], b[2])) st = ST_INVALID_PARAMETER;
+        else if (!g || end > g->base + g->size) st = ST_CONFLICTING;
+        for (a = b[1] & ~(PAGE - 1); !st && a < end; a += PAGE)
+            if (!(p = pte_of(a, 0)) || !(*p & W_COM)) st = ST_NOT_COMMITTED;
+        if (!st) {
+            if (b[4]) *(vu32 *)b[4] = pte_prot(*pte_of(b[1], 0));
             for (a = b[1] & ~(PAGE - 1); a < end; a += PAGE) {
                 p = pte_of(a, 0);
-                if (a == (b[1] & ~(PAGE - 1))) old = pte_prot(*p);
                 *p = (*p & ~(PTE_P | PTE_W | PTE_U | W_EXEC)) | bits;
             }
             L->flush();
-            if (b[4]) *(vu32 *)b[4] = old;      /* (linear, as the block) */
+            *(vu32 *)b[0] = 1;
         }
-        b[5] = ok;
-        c->eax = 0;
+        c->eax = st;
         break;
     }
     case 0x09: {                        /* VirtualQuery: [1] address [2] a MEMORY_BASIC_
@@ -832,25 +1164,12 @@ void __cdecl w32s_api(struct vregs *r)
         c->eax = 0;
         break;
     }
-    case 0x07: {                        /* VirtualFree: [1] address [2] size [3] type
-                                           (MEM_DECOMMIT 4000h, MEM_RELEASE 8000h); the
-                                           result at [0] */
-        vu32 ok = 0;
-        struct region *g;
+    case 0x07:                          /* VirtualFree: ECX the owner; [0] -> 1 or 0, [1]
+                                           address [2] size [3] type */
         b = BLK(c);
         if (!RD(b, 4 * 4) || !WR(b[0], 4)) { BAD(c); break; }
-        g = region_of(b[1]);
-        /* (a view of a mapping is not this call's to free: UnmapViewOfFile
-         * (13h, 12h) is. Released here it kept its mapping's count of
-         * views, and the mapping its pages for good: UNVERIFIED what
-         * Windows 3.1 answers) */
-        if (g && g->view) ok = 0;
-        else if (b[3] & 0x8000) ok = release(b[1]);
-        else if ((b[3] & 0x4000) && g && range_ok(b[1], b[2])) { decommit(b[1], b[2]); ok = 1; }
-        *(vu32 *)b[0] = ok;
-        c->eax = ok ? 0 : 0xC00000A0u;  /* STATUS_MEMORY_NOT_ALLOCATED (3.1, W32M's "freebad") */
+        c->eax = virtual_free(c->ecx, b[1], b[2], b[3], (vu32 *)b[0]);
         break;
-    }
     case 0x05: {                        /* an image gone: EDX its linear base, EDI its number */
         struct image *m = image_of(c->edx);
         if (m) {
@@ -861,195 +1180,155 @@ void __cdecl w32s_api(struct vregs *r)
         c->eax = 1;
         break;
     }
-    case 0x0D: {                        /* CreateFileMapping: [0] -> the mapping's number,
-                                           [2] kept for 0Fh, [3] a structure (linear: its
-                                           size, high size) or 0, [4] the protection, [5]
-                                           SEC_ flags, [6] the program's DOS handle or
-                                           FFFFFFFFh (the paging file), [7] its PSP's
-                                           selector */
-        vu32 i, size = 0, dup = 0, ax, psp, h, n;
-        struct fobj *f = NULL;
+    case 0x0D:                          /* CreateFileMapping (map_create) */
         b = BLK(c);
         if (!RD(b, 8 * 4) || !WR(b[0], 4) || (b[3] && !RD(b[3], 4))) { BAD(c); break; }
-        h = b[6];
-        for (i = 0; i < NFILE && fobj[i].used; i++) ;
-        if (i < NFILE) f = &fobj[i];
-        if (f && h == 0xFFFFFFFFu) {
-            size = b[3] ? *(const vu32 *)b[3] : 0;
-        } else if (f) {
-            psp = task_psp_in();
-            if (dos(0x4202, h, 0, 0, &ax)) {
-                size = cur_dx << 16 | ax;
-                dos(0x4200, h, 0, 0, NULL);
-                if (!dos(0x4500, h, 0, 0, &dup)) dup = 0;
-            }
-            if (dup && b[3] && *(const vu32 *)b[3] > size) size = *(const vu32 *)b[3];
-            task_psp_out(psp);
-            if (!dup) size = 0;
-        }
-        n = (size + PAGE - 1) & ~(PAGE - 1);
-        /* the paging file's pages are Win32 memory (3.1: W32M's views
-         * came after the mapping's size in the arena), a file's are the
-         * system's (3.1: the first NLS view where the next reservation
-         * would have gone) */
-        if (f && n && (f->store = virtual_alloc(0, n, dup ? 0x80003000u : 0x3000u, 0x04)) != 0) {
-            f->used = 1;
-            f->dos = dup;
-            f->size = size;
-            f->nviews = f->closed = 0;
-            f->back = b[2];
-            if (dup) {
-                psp = task_psp_in();
-                handle_read(dup, 0, size, f->store);
-                task_psp_out(psp);
-            }
-            *(vu32 *)b[0] = i + 1;
-            c->eax = 0;
-        } else {
-            if (dup) {
-                psp = task_psp_in();
-                dos(0x3E00, dup, 0, 0, NULL);
-                task_psp_out(psp);
-            }
-            *(vu32 *)b[0] = 0;
-            c->eax = 0xC000009Au;       /* (UNVERIFIED: STATUS_INSUFFICIENT_RESOURCES) */
-            f = NULL;
-        }
-        if (trace_on) {
-            tput("W32S: mapping ");
-            thex(f ? i + 1 : 0);
-            tput(" handle ");
-            thex(h);
-            tput(" size ");
-            thex(size);
-            tend();
-        }
+        c->eax = map_create(b);
         break;
-    }
-    case 0x11: {                        /* MapViewOfFile: [0] the mapping's number, [2] ->
-                                           the view (linear), [5] -> offset, high offset,
-                                           size (0: to the end; the size mapped comes
-                                           back), the view (linear); EDI the protection */
+    case 0x0E: {                        /* OpenFileMapping: [0] -> the number, [2] the name */
         struct fobj *f;
-        vu32 *v, off, n, a = 0, i, bits, top;
-        int ok;
         b = BLK(c);
-        if (!RD(b, 6 * 4) || !WR(b[2], 4) || (b[5] && !WR(b[5], 4 * 4))) { BAD(c); break; }
-        f = fobj_of(b[0]);
-        v = (vu32 *)b[5];
-        bits = prot_bits(c->edi, &ok);
-        if (f && v && ok && !v[1] && v[0] < f->size) {
-            top = (f->size + PAGE - 1) & ~(PAGE - 1);
-            off = v[0] & ~(PAGE - 1);
-            n = v[2] ? v[2] + (v[0] - off) : f->size - off;
-            n = (n + PAGE - 1) & ~(PAGE - 1);
-            if (n > top - off) n = top - off;
-            a = reserve(0, n, c->edi, 0);
-            if (a) {
-                region_of(a)->view = (vu32)f;
-                for (i = 0; i < n; i += PAGE) {
-                    vu32 *src = pte_of(f->store + off + i, 0), *dst = pte_of(a + i, 0);
-                    *dst = (*src & ~0xFFFu) | W_RES | W_COM | bits;
-                }
-                L->flush();
-                f->nviews++;
-                v[2] = n;
-                v[3] = a;
-            }
-        }
-        *(vu32 *)b[2] = a;
-        c->eax = a ? 0 : 0xC000009Au;   /* (UNVERIFIED: the status of a failed view) */
-        if (trace_on) {
-            tput("W32S: view ");
-            thex(a);
-            tput(" of ");
-            thex(b[0]);
-            tend();
+        if (!RD(b, 3 * 4) || !WR(b[0], 4)) { BAD(c); break; }
+        c->eax = ST_INVALID_PARAMETER;
+        if ((f = fobj_named(b[2])) != NULL) {
+            f->refs++;
+            *(vu32 *)b[0] = (vu32)(f - fobj) + 1;
+            c->eax = 0;
         }
         break;
     }
-    case 0x13: {                        /* a view to be unmapped (UnmapViewOfFile, before
-                                           12h): [1] the view (linear); [2] -> its size */
+    case 0x10: {                        /* one more reference to mapping [0] */
+        struct fobj *f;
+        b = BLK(c);
+        if (!RD(b, 4)) { BAD(c); break; }
+        f = fobj_of(b[0]);
+        if (f) f->refs++;
+        c->eax = f ? 0 : ST_INVALID_HANDLE;
+        break;
+    }
+    case 0x11:                          /* MapViewOfFile (map_view) */
+        b = BLK(c);
+        if (!RD(b, 10 * 4) || !WR(b[2], 4) || !RD(b[5], 8) || !WR(b[6], 4)) { BAD(c); break; }
+        c->eax = map_view(b);
+        break;
+    case 0x13: {                        /* FlushViewOfFile: [0] the owner, [1] -> an address
+                                           in the view, [2] -> the size (0: all of it); both
+                                           come back as what was looked at */
         struct region *g;
         b = BLK(c);
-        if (!RD(b, 3 * 4)) { BAD(c); break; }
-        g = region_of(b[1]);
-        if (g && g->view && g->base == b[1]) {
-            if (!WR(b[2], 4)) { BAD(c); break; }
-            *(vu32 *)b[2] = g->size;
-        }
+        if (!RD(b, 3 * 4) || !WR(b[1], 4) || !WR(b[2], 4)) { BAD(c); break; }
+        g = region_of(*(vu32 *)b[1]);
+        if (!g || !g->view) { c->eax = ST_NOT_MAPPED_VIEW; break; }
+        if (!*(vu32 *)b[2]) *(vu32 *)b[2] = g->base + g->size - *(vu32 *)b[1];
+        view_flush(g);                  /* (all its changed pages) */
         c->eax = 0;
         break;
     }
-    case 0x12: {                        /* a view gone: [1] its address (linear) */
+    case 0x12: {                        /* UnmapViewOfFile: [0] the owner, [1] the view */
         struct region *g;
-        struct fobj *f;
         b = BLK(c);
         if (!RD(b, 2 * 4)) { BAD(c); break; }
         g = region_of(b[1]);
-        if (g && g->view && g->base == b[1]) {
-            f = (struct fobj *)g->view;
-            release(b[1]);
-            if (f->nviews) f->nviews--;
-            if (f->closed && !f->nviews) fobj_free(f);
-        }
-        c->eax = 0;
+        if (!g || !g->view || g->base != b[1]) c->eax = ST_NOT_MAPPED_VIEW;
+        else if (g->owner && g->owner != b[0]) c->eax = ST_INVALID_HANDLE;
+        else { view_free(g); c->eax = 0; }
         break;
     }
-    case 0x0F: {                        /* a mapping closed: [0] its number; [1] -> 0Dh's
-                                           [2] given back */
+    case 0x0F: {                        /* a reference to mapping [0] gone; [1] -> its name's
+                                           atom with the last one, else 0 */
         struct fobj *f;
         b = BLK(c);
         if (!RD(b, 2 * 4) || (b[1] && !WR(b[1], 4))) { BAD(c); break; }
         f = fobj_of(b[0]);
-        if (f) {
-            if (f->dos) {
-                vu32 psp = task_psp_in();
-                dos(0x3E00, f->dos, 0, 0, NULL);
-                task_psp_out(psp);
-                f->dos = 0;
-            }
-            if (b[1]) *(vu32 *)b[1] = f->back;
-            f->closed = 1;
-            if (!f->nviews) fobj_free(f);
-        }
+        if (!f) { c->eax = ST_INVALID_HANDLE; break; }
+        if (b[1]) *(vu32 *)b[1] = f->refs == 1 ? f->name : 0;
+        if (f->refs) f->refs--;
+        if (!f->refs && !f->nviews) fobj_free(f);
         c->eax = 0;
         break;
     }
+    case 0x18: case 0x19: {             /* VirtualLock, VirtualUnlock: ECX the owner; [0] ->
+                                           1 or 0, [1] address [2] size */
+        b = BLK(c);
+        if (!RD(b, 3 * 4) || !WR(b[0], 4)) { BAD(c); break; }
+        c->eax = virtual_lock(c->ecx, b[1], b[2], fn == 0x18);
+        *(vu32 *)b[0] = !c->eax;
+        break;
+    }
+    case 0x1F: {                        /* the pages that may be locked: ECX -> them; EDX 0
+                                           gets, else sets */
+        vu32 *n = (vu32 *)c->ecx;
+        if (!WR(n, 4)) { BAD(c); break; }
+        c->eax = 0;
+        if (!c->edx) *n = maxlock;
+        else if (*n < nlock) c->eax = ST_INVALID_PARAMETER;
+        else if (!lock_room(*n)) c->eax = ST_NO_MEMORY;
+        else maxlock = *n;
+        break;
+    }
+    case 0x1B: {                        /* the memory there is: ESI -> physical pages, those
+                                           free, linear pages, those free, the arena's bytes,
+                                           those free */
+        static vu32 info[16];
+        vu32 *m = (vu32 *)c->esi, i, base = arena_pde << 22;
+        if (!WR(m, 6 * 4)) { BAD(c); break; }
+        vclear(info, sizeof info);
+        vmm_demand_info(info, 0);
+        m[0] = info[1]; m[1] = info[2]; m[2] = info[0]; m[3] = info[5];
+        m[4] = m[5] = ARENA_END - base;
+        for (i = 0; i < nreg; i++)
+            if (reg[i].base >= base) m[5] -= region_end(&reg[i]) - reg[i].base;
+        break;
+    }
+    case 0x0C:                          /* (nothing: 3.1's) */
+        c->edx = 0;
+        break;
+    case 0x17: case 0x1C:               /* (17h: a debugger's break, not done) */
+        break;
     case 0x14:                          /* a thread's debug registers for a CONTEXT (Win32s
                                            builds an exception's context: ESI the CONTEXT,
                                            Win32; EDX its Dr0 (linear), ECX 0 to get them
                                            (3.1: Dr0-Dr3 0, Dr6 FFFF0FF0h, Dr7 400h, the
                                            processor's), 1 to set them (UNVERIFIED: kept) */
-        if ((c->ecx & 0xFF) == 0 && c->edx) {
+        {
             vu32 *d = (vu32 *)c->edx;
-            if (!WR(d, 6 * 4)) { BAD(c); break; }
-            d[0] = get_dr0(); d[1] = get_dr1(); d[2] = get_dr2(); d[3] = get_dr3();
-            d[4] = get_dr6(); d[5] = get_dr7();
+            if (!(c->ecx ? RD(d, 6 * 4) : WR(d, 6 * 4))) { BAD(c); break; }
+            if (c->ecx) {
+                /* (DR7's general detection and the VMM's own addresses are
+                 * not a program's to ask for) */
+                vu32 i;
+                for (i = 0; i < 4; i++)
+                    if (d[i] >= 0x80000000u && d[i] < arena_pde << 22) break;
+                if (i < 4) break;
+                set_dr7(0x400);
+                set_dr0(d[0]); set_dr1(d[1]); set_dr2(d[2]); set_dr3(d[3]);
+                set_dr6(d[4]); set_dr7((d[5] & 0xFFFFDFFFu) | 0x400);
+            } else {
+                d[0] = get_dr0(); d[1] = get_dr1(); d[2] = get_dr2(); d[3] = get_dr3();
+                d[4] = get_dr6(); d[5] = get_dr7();
+            }
         }
-        c->eax = 0x14;                  /* (3.1: EAX as it came) */
+        break;                          /* (EAX as it came) */
+    case 0x15:                          /* coprocessor errors to Win32s or not (EDX): nothing
+                                           in memory (TK105; the FloatSave of a CONTEXT is
+                                           Win32s's kernel's to fill) */
         break;
-    case 0x15:                          /* the coprocessor's state for a CONTEXT: EDX 1 saves
-                                           it at the CONTEXT's FloatSave (ESI + 1Ch, Win32;
-                                           3.1: control word 037Fh after Windows's FNINIT)
-                                           and keeps it; EDX 0: nothing seen (UNVERIFIED).
-                                           ECX 3 (an exception's context being resumed:
-                                           ESI a frame of registers, not a CONTEXT):
-                                           nothing changes in memory (3.1, 7-Zip's
-                                           installer); a save there overwrote the frame's
-                                           ESP and Win32s resumed at ESP 0 */
-        if ((c->ecx & 0xFF) == 0 && c->edx == 1 && c->esi) {
-            if (!WR(W32LIN(c->esi) + 0x1C, 108)) { BAD(c); break; }    /* FNSAVE's 108 bytes */
-            fpu_save((void *)(W32LIN(c->esi) + 0x1C));
-        }
-        c->eax = 0x15;
+    case 0x0A: {                        /* the reservation at EDX gets the owner ECX */
+        struct region *g = region_of(c->edx);
+        if (g && g->base == c->edx) g->owner = c->ecx;
         break;
-    case 0x0B:                          /* (at a process's end: UNVERIFIED) */
-    case 0x1F:                          /* (once at a process's start: nothing seen changed) */
-        c->eax = 0;
+    }
+    case 0x0B: {                        /* everything of owner ECX goes (a process's end) */
+        vu32 i;
+        if (!c->ecx) break;             /* (0 is nobody's: UNVERIFIED) */
+        for (i = nreg; i-- > 0; )
+            if (i < nreg && reg[i].owner == c->ecx) {
+                if (reg[i].view) view_free(&reg[i]);
+                else release(reg[i].base);
+                i = nreg;               /* (the table changed) */
+            }
         break;
-    case 0x0A:                          /* (no effect seen) */
-        break;
+    }
     case 0x04: {                        /* an image: ESI its record (Win32: [1] the PE
                                            header, [3] the path, [5] the base, all Win32),
                                            EDI the PE header, ECX its number; EDX the
@@ -1103,9 +1382,24 @@ void __cdecl w32s_api(struct vregs *r)
     case 0x02: {                        /* a section: EDX its linear address, ECX its virtual
                                            size, EDI its raw size, ESI its header (Win32) */
         struct image *m = image_of(c->edx);
+        if (!m) {                       /* other memory gets a protection: EBX the page
+                                           bits (2 no access, 4 read, 6 write); EAX the
+                                           pages not done */
+            vu32 a, n = (c->ecx + (c->edx & (PAGE - 1)) + PAGE - 1) >> 12, *p;
+            static const vu32 pb[4] = { 0, 0, PTE_P | PTE_U, PTE_P | PTE_U | PTE_W };
+            for (a = c->edx & ~(PAGE - 1); n && range_ok(a, PAGE); a += PAGE, n--) {
+                p = region_of(a) ? pte_of(a, 0) : NULL;
+                if (!p || !(*p & W_COM)) break;
+                *p = (*p & ~(PTE_P | PTE_W | PTE_U | W_EXEC)) | pb[c->ebx >> 1 & 3];
+            }
+            L->flush();
+            c->eax = n;
+            break;
+        }
+        {
         const vu32 *sh = (const vu32 *)W32LIN(c->esi);
         vu32 raw = c->edi;
-        int why = !m ? 1 : raw && !RD(sh, 6 * 4) ? 4 : !commit(c->edx, c->ecx > raw ? c->ecx : raw, 0x04) ? 2
+        int why = raw && !RD(sh, 6 * 4) ? 4 : !commit(c->edx, c->ecx > raw ? c->ecx : raw, 0x04) ? 2
                   : raw && sh[5] && !file_read(m->path, sh[5], raw, c->edx) ? 3 : 0;
                                         /* PointerToRawData (0: nothing in the file, zeros) */
         if (why) {
@@ -1120,6 +1414,7 @@ void __cdecl w32s_api(struct vregs *r)
         }
         relocate(m, c->edx - m->base, c->ecx > raw ? c->ecx : raw);
         c->eax = 0;
+        }
         break;
     }
     default:
@@ -1142,8 +1437,8 @@ void __cdecl w32s_api(struct vregs *r)
 static vu32 get_cr2(void);
 #pragma aux get_cr2 = "mov eax, cr2" value [eax] modify exact [eax];
 
-/* The faults hooked (w32sddb.asm's stubs 0-3) */
-static const vu32 fault_vec[4] = { 0x0E, 0x0D, 0x00, 0x06 };
+/* The faults hooked (w32sddb.asm's stubs) */
+static const vu32 fault_vec[NPF] = { 0x0E, 0x0D, 0x00, 0x06, 0x01, 0x03, 0x04, 0x05, 0x07, 0x0C, 0x10 };
 
 /* A fault in Win32 code (the flat code selector of function 01h's ECX)
  * that the device does not resolve goes to Win32s's kernel, as Windows
@@ -1166,6 +1461,13 @@ static int to_win32s(struct client_regs *c, vu32 vec)
     vu32 *rec = (vu32 *)k_entry;
     if (!k_entry || !k_entry2 || (c->cs & 0xFFFF) != (k_flatsel & 0xFFFF)) return 0;
     if (!L->user_ok(k_entry, 4 + sizeof *c + 8, 1)) return 0;
+    /* INT 3 and INTO come as general protection faults: the breakpoint and
+     * the overflow they are */
+    if (vec == 0x0D && L->user_ok(W32LIN(c->eip), 1, 0)) {
+        vu8 op = *(const vu8 *)W32LIN(c->eip);
+        if (op == 0xCC) vec = 3;
+        else if (op == 0xCE) vec = 4;
+    }
     rec[0] = vec;
     vcopy(rec + 1, c, sizeof *c);
     rec[1 + sizeof *c / 4] = get_cr2();
@@ -1229,6 +1531,13 @@ static int page_fault(vu32 a, const struct client_regs *c)
     p = pte_of(a, 0);
     up = a + PAGE < g->base + g->size ? pte_of(a + PAGE, 0) : NULL;
     if (!p || (*p & W_COM)) return 0;
+    if (g->grow) {                      /* the 32 KB it is in (TK105) */
+        vu32 b = a & ~0x7FFFu, e = b + 0x8000u;
+        if (e > g->base + g->size) e = g->base + g->size;
+        for (; b < e; b += PAGE)
+            if (!(p = pte_of(b, 0)) || (!(*p & W_COM) && !commit(b, PAGE, g->prot))) break;
+        return (*pte_of(a, 0) & W_COM) != 0;
+    }
     if (up && (*up & W_COM))
         prot = pte_prot(*up) == 0x01 ? 0x04 : pte_prot(*up);    /* a stack's next page */
     else if ((g->prot & 0xFF) != 0x01)
@@ -1249,15 +1558,15 @@ void __cdecl w32s_fault(struct vregs *r)
     struct client_regs *c = (struct client_regs *)r->ebp;
     vu32 n = r->arg;
     r->eflags |= VF_CF;
-    if (n >= 4) return;
+    if (n >= NPF) return;
     if ((n == 0 && page_fault(get_cr2() & ~(PAGE - 1), c)) || to_win32s(c, fault_vec[n]))
         r->eflags &= ~VF_CF;
 }
 
 void __cdecl w32s_service(struct vregs *r)
 {
-    if (r->arg == 0) {                  /* (UNVERIFIED: Microsoft's services) the version */
-        r->eax = 0x0200;
+    if (r->arg == 0) {                  /* the version of Win32s, 1.30 */
+        r->eax = 0x011E;
         r->eflags &= ~VF_CF;
     } else
         r->eflags |= VF_CF;
@@ -1278,11 +1587,10 @@ void __cdecl w32s_control(struct vregs *r)
         tend();
     }
     if (r->eax == INIT_COMPLETE) {
-        /* Hook_PM_Fault: page faults, general protection faults, divide
-         * errors and invalid opcodes (Win32 code's go to Win32s) */
+        /* Hook_PM_Fault: the processor's faults (Win32 code's go to Win32s) */
         struct vregs v;
         int i;
-        for (i = 0; i < 4; i++) {
+        for (i = 0; i < NPF; i++) {
             vclear(&v, sizeof v);
             v.eax = fault_vec[i];
             v.esi = w32s_pf_entry[i];
