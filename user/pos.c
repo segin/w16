@@ -1613,14 +1613,21 @@ HWND next_to_activate(HWND h)
     return 0;
 }
 
-/** @brief The same when h is minimised: an open window before an icon. */
+/** @brief The same when h is minimised: the first open window in the Z order,
+ *         else the first icon there, not the one active before (3.1, boot-test
+ *         case icons: the last open window minimised). */
 static HWND next_open(HWND h)
 {
-    HWND t;
-    for (t = PW(hwndDesktop)->hwndChild; t; t = PW(t)->hwndNext)
-        if (can_activate(t, h) && !(PW(t)->style & WS_MINIMIZE))
+    HWND t, icon = 0;
+    for (t = PW(hwndDesktop)->hwndChild; t; t = PW(t)->hwndNext) {
+        if (!can_activate(t, h))
+            continue;
+        if (!(PW(t)->style & WS_MINIMIZE))
             return t;
-    return next_to_activate(h);
+        if (!icon)
+            icon = t;
+    }
+    return icon;
 }
 
 /* The icon title window lives as long as its window (US30 show on 3.1:
