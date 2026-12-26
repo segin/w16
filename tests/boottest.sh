@@ -6302,11 +6302,14 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
     w32m)
         # W32M on w16's W32S device against 3.1's W32S.386
         # (tests/win32s/w32mrun.sh; skipped without the Win32s reference)
-        "$root/tests/win32s/w32mrun.sh" -o "$out/w32m" > "$out/w32m.txt" 2>&1 || true
+        # and on w16's own Win32s alone (part own: until 2026-12-26 no case
+        # ran w16's GDI32, and a GetObject that always failed went unseen)
+        "$root/tests/win32s/w32mrun.sh" -o "$out/w32m" ref tree own > "$out/w32m.txt" 2>&1 || true
         if grep -q '^skip' "$out/w32m.txt"; then
             echo "ok   w32m: skipped (no Win32s reference install)"
-        elif grep -q '^ok   ref' "$out/w32m.txt" && grep -q '^ok   tree' "$out/w32m.txt"; then
-            echo "ok   w32m: W32M's log on w16's W32S device as on 3.1 with Microsoft's W32S.386"
+        elif grep -q '^ok   ref' "$out/w32m.txt" && grep -q '^ok   tree' "$out/w32m.txt" &&
+             grep -q '^ok   own' "$out/w32m.txt"; then
+            echo "ok   w32m: W32M's log on w16's W32S device, and on w16's own Win32s alone, as on 3.1 with Microsoft's"
         else echo "FAIL w32m: $(grep -m1 FAIL "$out/w32m.txt" || echo 'no result') ($out/w32m.txt)"; fails=$((fails + 1)); fi ;;
     w32sys)
         # W32M with w16's W32SYS.DLL, on 3.1 and on w16's tree

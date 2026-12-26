@@ -67,7 +67,7 @@ PATH=$W/binl64:$PATH WATCOM=$W wcc386 -q -bt=nt -zl -s -3s -ox -ecc -i="$W/h" -i
 nasm -f obj -o "$out/w32m/w32mx.obj" "$root/tests/win32s/w32mx.asm"
 PATH=$W/binl64:$PATH WATCOM=$W wlink option quiet system nt_win runtime windows=3.10 \
     name "$out/w32m/W32M.EXE" file "$out/w32m/w32m.obj","$out/w32m/w32mx.obj" \
-    option start=_w32mmain library kernel32,user32 libpath "$W/lib386/nt"
+    option start=_w32mmain library kernel32,user32,gdi32 libpath "$W/lib386/nt"
 
 # PART dropin.sh-options...: W32M in $out/PART, its log in $out/PART.log
 run() {

@@ -255,7 +255,9 @@ u32 __stdcall CreateBrushIndirect(const u32 *lb)
     return r;
 }
 
-/* the object's Win32 structure from its 16-bit one (the 16-bit size
+#define OBJ_ASK 60u                     /* more than any 16-bit structure */
+
+/* the object's Win32 structure from its 16-bit one (what 16-bit GDI answers
    tells the kind): its Win32 size */
 u32 __stdcall GetObjectA__(u32 h, u32 n, void *out)
 {
@@ -272,32 +274,34 @@ u32 __stdcall GetObjectA__(u32 h, u32 n, void *out)
         u32 br[3];
         struct { s32 t, w, h, wb; u16 planes, bpp; u32 bits; } bm;
         LOGFONT32 lf;
-        u16 count;
+        u32 count;
     } v;
     T16ARGS a;
     u32 p16, got, size;
     GDI16(f, "GETOBJECT");
-    /* the structure's size first (no buffer): with one, a bitmap's count
-       is the count asked (3.1's, w16's object.c) */
-    a.n = 0;
-    t32_w(&a, h);
-    t32_w(&a, 0);
-    t32_d(&a, 0);
-    got = (u32)(s32)(s16)t32_call(f, &a);
-    if (!got || got > sizeof u)
-        return 0;
+    /* 60 bytes asked: a bitmap answers the count asked (US48), a font its
+       fixed part and its name (19 to 50: GD18), the others their size. (A
+       count of 0 with no buffer, for the size, is 0 on 3.1, GD18, and on
+       w16's GDI since 2026-12-25: every GetObject failed here, and
+       Photoshop drew a bitmap of no known size for ever) */
     t32_zero(&u, sizeof u);
     p16 = t32_ptr(&u, sizeof u);
     a.n = 0;
     t32_w(&a, h);
-    t32_w(&a, got);
+    t32_w(&a, OBJ_ASK);
     t32_d(&a, p16);
-    t32_call(f, &a);
+    got = (u32)(s32)(s16)t32_call(f, &a);
     t32_free(p16);
+    if (!got || got > OBJ_ASK)
+        return 0;
+    if (got == OBJ_ASK)
+        got = sizeof(BITMAP16);
+    else if (got > sizeof(LOGPEN16))
+        got = sizeof(LOGFONT16);
     switch (got) {
-    case 2:                             /* a palette: its count */
+    case 2:                             /* a palette: its count, 4 bytes (W32M on 3.1) */
         v.count = u.count;
-        size = 2;
+        size = 4;
         break;
     case sizeof(LOGPEN16):
         v.pen[0] = u.pen.lopnStyle;
@@ -331,6 +335,12 @@ u32 __stdcall GetObjectA__(u32 h, u32 n, void *out)
     }
     if (!out)
         return size;
+    if (n > size && got == sizeof(BITMAP16)) {
+        /* zeros up to the count asked, which comes back (W32M on 3.1) */
+        t32_copy(out, &v, size);
+        t32_zero((u8 *)out + size, n - size);
+        return n;
+    }
     if (n > size)
         n = size;
     t32_copy(out, &v, n);

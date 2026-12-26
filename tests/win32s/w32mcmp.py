@@ -44,7 +44,10 @@ def norm(path):
             # VirtualQuery's 7 dwords after its result: base, allocation
             # base, its protection, size, state, protection, type
             if name.startswith('q.') and len(nums) == 8 and i == 4 and nums[5] == MEM_FREE:
-                res.append('to %08X' % ((nums[1] + v) & 0xFFFFFFFF))
+                end = (nums[1] + v) & 0xFFFFFFFF
+                # (Win32s's own files and blocks lie from B0000000h or a
+                # little above: which of them is first is its own affair)
+                res.append('to Win32s' if 0xB0000000 <= end <= 0xB00A0000 else 'to %08X' % end)
             elif base is not None and 0x80000000 <= v < 0xC0000000 and name not in DATA:
                 d = v - base
                 res.append('R%s%X' % ('+' if d >= 0 else '-', abs(d)))

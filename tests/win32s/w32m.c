@@ -294,6 +294,33 @@ static void map_section(void)
     CloseHandle(m);
 }
 
+/** @brief GetObject of each kind of object: without a buffer, with one of
+ *         its size, larger, smaller (Photoshop hung when every answer was 0:
+ *         ARCHITECTURE.md 12.24). */
+static void obj_one(const char *name, HGDIOBJ h)
+{
+    DWORD v[24];
+    int i;
+    for (i = 0; i < 24; i++) v[i] = 0xCCCCCCCC;
+    line(name, 3, GetObjectA(h, 0, NULL), GetObjectA(h, 24, NULL), GetObjectA(h, 4, v), 0);
+    line("  small", 2, v[0], v[1], 0, 0);
+    line("  whole", 1, GetObjectA(h, sizeof v, v), 0, 0, 0);
+    line("  words", 4, v[0], v[1], v[2], v[3]);
+    if (*name == 'b' && name[1] == 'i') v[6] = 0;     /* bmBits: any address on 3.1 */
+    line("  words", 4, v[4], v[5], v[6], v[7]);
+}
+
+static void gdi_section(void)
+{
+    HGDIOBJ h;
+    h = CreateBitmap(101, 6, 1, 1, NULL); obj_one("bitmap", h); DeleteObject(h);
+    h = CreatePen(PS_SOLID, 3, RGB(1, 2, 3)); obj_one("pen", h); DeleteObject(h);
+    h = CreateSolidBrush(RGB(4, 5, 6)); obj_one("brush", h); DeleteObject(h);
+    h = CreateFontA(-13, 0, 0, 0, 700, 1, 0, 0, 0, 0, 0, 0, 34, "Zapf"); obj_one("font", h); DeleteObject(h);
+    obj_one("palette", GetStockObject(DEFAULT_PALETTE));
+    obj_one("none", NULL);
+}
+
 void __cdecl w32mmain(void)
 {
     logf = CreateFileA("C:\\W32M.LOG", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
@@ -318,6 +345,7 @@ void __cdecl w32mmain(void)
     if (with_exc) exc_section();
     heap_section();
     map_section();
+    gdi_section();
     put("W32M end\r\n");
     CloseHandle(logf);
     /* C:\W32M.END: the log is complete (the test waits for it) */
