@@ -41,6 +41,10 @@ int __cdecl tmain(void)
     a = LocalAlloc(LMEM_MOVEABLE, 0x100);
     c = LocalAlloc(LMEM_MOVEABLE | LMEM_DISCARDABLE, 0x100);
     LocalAlloc(LMEM_FIXED, 0x2000);
+    LocalAlloc(LMEM_FIXED, 0x800);
+    LocalAlloc(LMEM_FIXED, 0x700);
+    LocalAlloc(LMEM_MOVEABLE, 0x7FF);
+    LocalReAlloc(a, 0xC00, LMEM_MOVEABLE);
     _asm pop ds
     (void)a; (void)c;
     for (i = 0; i < cb_count && i < 16; i++) {
@@ -49,6 +53,11 @@ int __cdecl tmain(void)
         for (j = 0; j < 8; j++)
             if (names[j][0] != 'd' || names[j][1] != 'x' || e[11] == 0)    /* (any, but for "full") */
                 reg(names[j], e[j + 1], info, sel, e[9]);
+        if (e[11] == 0) {
+            char b[40];
+            wsprintf(b, " free %x needed %x", e[10], e[9]);
+            put(b);
+        }
         put("\r\n");
     }
     put("TK106 end\r\n");

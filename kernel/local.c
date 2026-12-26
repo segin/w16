@@ -381,8 +381,8 @@ static u16 h_flags(const lheap *hp, u16 h) { return B(hp->seg, h + HE_FLAGS); }
      LN_DISCARD (2) before a discardable block is discarded: hMem its
        handle, wArg its flags byte (0Fh for LMEM_DISCARDABLE); FALSE keeps
        it (LocalCompact(FFFFh) then discards nothing).
-   UNVERIFIED: hMem for LN_OUTOFMEM (w16: 0), and whether the answer to
-   LN_MOVE matters (w16: ignored) ---- */
+   For LN_OUTOFMEM hMem is the largest free block's size (TK106).
+   UNVERIFIED: whether the answer to LN_MOVE matters (w16: ignored) ---- */
 #define LN_OUTOFMEM     0
 #define LN_MOVE         1
 #define LN_DISCARD      2
@@ -612,7 +612,7 @@ static u16 arena_alloc(const lheap *hp, u16 need, int moveable, u16 flags)
             f = fit(hp, need, moveable);
         }
         /* the notify procedure; KERNEL's grows the heap (TK54) */
-        if (f || !notify(hp, LN_OUTOFMEM, 0, need))
+        if (f || !notify(hp, LN_OUTOFMEM, largest_free(hp), need))
             break;
     }
     return f ? take(hp, f, need, moveable) : 0;

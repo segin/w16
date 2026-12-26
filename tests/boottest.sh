@@ -6245,6 +6245,8 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         # fonts/vgasys.txt): with them 3.1 draws US46's frame pixel for
         # pixel as w16's tree does, so every pixel is compared
         refa=-r
+        # (KRNL386 against KRNL386: a heap's free size is not KRNL286's)
+        [ "$c" != lnotify ] || refa="-r -3"
         [ "$p" = tree ] && refa="-r -f $root/build/dos/VGA.DRV=WINDOWS/SYSTEM/VGA.DRV -f $root/build/fonts/VGASYS.FON=WINDOWS/SYSTEM/VGASYS.FON"
         for pr in $prs; do
             [ "$r" = ok ] || break
