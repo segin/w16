@@ -5,17 +5,16 @@
  *   - the icon (IDI_HAND, IDI_QUESTION, IDI_EXCLAMATION, IDI_ASTERISK) at
  *     x 18; the text (DrawText, word-wrapped) at x 68; the taller of the
  *     two at y 16, the other centred on it;
- *   - the client width the larger of the text's right edge + 16 and the
- *     buttons' width + 86; buttons 58 x 28, 16 apart, centred in dialog
- *     units (rounded up), 22 below the icon or text, 10 above the bottom;
+ *   - the width the largest of the text's, the title's + 36 and the
+ *     buttons' (57 each, 18 apart), + 36 and 50 for an icon, less 2 and
+ *     rounded to dialog units; the text wrapped at 5/8 of the screen less
+ *     38 (88 with an icon), or as wide as title or buttons allow;
+ *   - buttons 58 x 28, each one's place rounded to dialog units, 22 below
+ *     the icon or text, 10 above the bottom;
  *   - the dialog centred on the screen (the class aligns its left edge to
- *     8 pixels: CS_BYTEALIGNWINDOW).
- *   - the text wrapped so that the box is at most 5/8 of the screen wide
- *     (US4's fourth box: a 297-pixel line, "be" not fitting after it,
- *     in a box 396 wide; UNVERIFIED as the rule).
- * UNVERIFIED: the layout
- * without an icon, the button order and texts for every MB_ type beyond
- * those seen, and the ±1 pixel of the buttons' centring.
+ *     8 pixels: CS_BYTEALIGNWINDOW); a system-modal one with a thin border
+ *     instead of the dialog frame.
+ * Measured with probe MBH (boot-test case msgbox), VGA's system font.
  */
 #include "user.h"
 
@@ -45,6 +44,16 @@ static BOOL CALLBACK __loadds mb_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     return msg == WM_INITDIALOG;
 }
 
+/**
+ * @brief A length in pixels as the dialog template MessageBox makes gives
+ *        it back: rounded to dialog units.
+ * @param c the system font's average width (dx: 4 units) or height (8)
+ */
+static int in_units(int v, int c, int units)
+{
+    return MulDiv(MulDiv(v, units, c), c, units);
+}
+
 /* the box: text, an optional icon, n buttons labelled names[i] with
    control ids ids[i], def the default one; returns the id chosen */
 static int box(HWND owner, LPCSTR text, LPCSTR caption, LPCSTR iconid, const char *const *names,
@@ -54,9 +63,9 @@ static int box(HWND owner, LPCSTR text, LPCSTR caption, LPCSTR iconid, const cha
     HICON icon = 0;
     HWND dlg, c;
     RECT tr;
-    int tx, cw, ch, top, by, bx, iy = 16, ty = 16, textw, texth;
+    int tx, cw, ch, top, by, bx, iy = 16, ty = 16, textw, texth, capw;
     HDC hdc;
-    DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME;
+    DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU | (sysmodal ? 0 : DS_MODALFRAME);
     if (iconid)
         icon = LoadIcon(0, iconid);
     if (!text)
@@ -66,8 +75,16 @@ static int box(HWND owner, LPCSTR text, LPCSTR caption, LPCSTR iconid, const cha
     /* the text's size */
     hdc = GetDC(0);
     SelectObject(hdc, GetStockObject(SYSTEM_FONT));
-    SetRect(&tr, 0, 0, sysmet[SM_CXSCREEN] * 5 / 8 - 2 * (sysmet[SM_CXDLGFRAME] + sysmet[SM_CXBORDER]) -
-            (icon ? 68 : 18) - 16, 0);
+    {
+        /* at most 5/8 of the screen, wider for the buttons or the title */
+        int bw = n * 57 + (n - 1) * 18, most = (sysmet[SM_CXSCREEN] >> 3) * 5 - 38 - (icon ? 50 : 0);
+        SetRect(&tr, 0, 0, 0, 0);
+        DrawText(hdc, caption, -1, &tr, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+        capw = tr.right + 36 > bw ? tr.right + 36 : bw;
+        if (capw - 38 - (icon ? 50 : 0) > most)
+            most = capw - 38 - (icon ? 50 : 0);
+        SetRect(&tr, 0, 0, most, 0);
+    }
     DrawText(hdc, text, -1, &tr, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX | DT_EXPANDTABS);
     ReleaseDC(0, hdc);
     textw = tr.right;
@@ -80,19 +97,18 @@ static int box(HWND owner, LPCSTR text, LPCSTR caption, LPCSTR iconid, const cha
             ty = 16 + (32 - texth) / 2;
     }
     top = 16 + (icon && texth < 32 ? 32 : texth);
-    cw = tx + textw + 16;
-    {
-        int bw = n * 58 + (n - 1) * 16 + 86;
-        if (bw > cw)
-            cw = bw;
-    }
+    if (capw < textw)
+        capw = textw;
+    capw += 36 + (icon ? 50 : 0);
+    cw = in_units(capw - 2, cxSysChar, 4);
     by = top + 22;
     ch = by + 28 + 10;
     {
-        int ww = cw + 2 * (sysmet[SM_CXDLGFRAME] + sysmet[SM_CXBORDER]);
-        int wh = ch + sysmet[SM_CYCAPTION] + 2 * sysmet[SM_CYDLGFRAME] + sysmet[SM_CYBORDER];
+        int ww = cw + 2 * (sysmodal ? 0 : sysmet[SM_CXDLGFRAME]) + 2 * sysmet[SM_CXBORDER];
+        int wh = ch + sysmet[SM_CYCAPTION] + 2 * (sysmodal ? 0 : sysmet[SM_CYDLGFRAME]) + sysmet[SM_CYBORDER];
         int x = (sysmet[SM_CXSCREEN] - ww) / 2, y = (sysmet[SM_CYSCREEN] - wh + 1) / 2;
-        dlg = create_window(WS_EX_DLGMODALFRAME, MAKEINTRESOURCE(32770), caption, style,
+        /* (a system-modal one has a thin border: 3.1, MBH) */
+        dlg = create_window(sysmodal ? 0 : WS_EX_DLGMODALFRAME, MAKEINTRESOURCE(32770), caption, style,
                             x, y, ww, wh, owner, 0, hInstUser, NULL);
     }
     if (!dlg)
@@ -107,13 +123,13 @@ static int box(HWND owner, LPCSTR text, LPCSTR caption, LPCSTR iconid, const cha
     }
     create_window(0, "Static", text, WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX, tx, ty,
                   textw + 1, texth, dlg, (HMENU)-1, hInstUser, NULL);
-    bx = (cw / 2 - (n * 29 + (n - 1) * 8) + 1) / 2 * 2;
+    bx = ((capw - (int)(n * 57 + (n - 1) * 18)) >> 1) - 1;
     for (i = 0; i < n; i++) {
         UINT id = ids[i];
         c = create_window(0, "Button", names[i],
                           WS_CHILD | WS_VISIBLE | WS_TABSTOP | (i == def ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON) |
                           (i == 0 ? WS_GROUP : 0),
-                          bx + i * 74, by, 58, 28, dlg, (HMENU)id, hInstUser, NULL);
+                          in_units(bx + i * 75, cxSysChar, 4), by, 58, 28, dlg, (HMENU)id, hInstUser, NULL);
         if (i == def && c)
             SetWindowWord(dlg, 18, id);                     /* the default id */
     }
@@ -150,6 +166,20 @@ static int box(HWND owner, LPCSTR text, LPCSTR caption, LPCSTR iconid, const cha
     }
 }
 
+static int hard_box(LPCSTR text, LPCSTR caption, const char *const *names, const BYTE *ids, UINT n,
+                    UINT def);
+
+/**
+ * @brief USER.1, MessageBox. A system-modal box with the stop sign or
+ *        without an icon is SysErrorBox's: the thick frame, the caption
+ *        inside, no icon, the text not wrapped (3.1, probe MBH); the others
+ *        are dialogs.
+ * @param owner the owner window, 0 for none
+ * @param text the text
+ * @param caption the title, NULL for "Error"
+ * @param type MB_ flags
+ * @return the chosen button's ID, 0 when there could be no box
+ */
 int WINAPI MessageBox(HWND owner, LPCSTR text, LPCSTR caption, UINT type)
 {
     static const char *const allnames[] = { "OK", "Cancel", "&Abort", "&Retry", "&Ignore", "&Yes", "&No" };
@@ -169,6 +199,9 @@ int WINAPI MessageBox(HWND owner, LPCSTR text, LPCSTR caption, UINT type)
     def = (type & MB_DEFMASK) >> 8;
     if (def >= n)
         def = 0;
+    if ((type & 0x3000) == MB_SYSTEMMODAL &&
+        (!(type & MB_ICONMASK) || (type & MB_ICONMASK) == MB_ICONHAND))
+        return cur_hq() ? hard_box(text, caption ? caption : "Error", names, sets[set], n, def) : 0;
     switch (type & MB_ICONMASK) {
     case MB_ICONHAND: iconid = IDI_HAND; break;
     case MB_ICONQUESTION: iconid = IDI_QUESTION; break;
@@ -199,7 +232,7 @@ int WINAPI MessageBox(HWND owner, LPCSTR text, LPCSTR caption, UINT type)
                 EnableWindow(l[i], FALSE);
         } else
             k = 0;
-        r = box(owner, text, caption, iconid, names, sets[set], n, def, (type & MB_SYSTEMMODAL) != 0);
+        r = box(owner, text, caption, iconid, names, sets[set], n, def, (type & 0x3000) == MB_SYSTEMMODAL);
         for (i = 0; i < k; i++)
             if (valid_wnd(l[i]))
                 EnableWindow(l[i], TRUE);
@@ -210,7 +243,7 @@ int WINAPI MessageBox(HWND owner, LPCSTR text, LPCSTR caption, UINT type)
         return r;
     }
     return box(owner, text, caption, iconid, names, sets[set], n, def,
-               (type & MB_SYSTEMMODAL) != 0);
+               (type & 0x3000) == MB_SYSTEMMODAL);
 }
 
 /* USER.320, SysErrorBox(text, caption, left, middle, right): up to three
@@ -237,9 +270,10 @@ int WINAPI MessageBox(HWND owner, LPCSTR text, LPCSTR caption, UINT type)
    the focus: the keys go to it whichever window has the focus (Return:
    the default button; a button's mnemonic, with Alt or without), the
    mouse to it alone, and only its own messages are dispatched while it
-   is up (the program behind it may have just faulted). UNVERIFIED: its
-   colours under another colour scheme (fixed here), Escape and Tab,
-   the mouse's clicks on 3.1, other screen sizes. */
+   is up (the program behind it may have just faulted). Its frame has
+   the active caption's colour, its inside is white; Tab makes the next
+   button the default, with Shift too, Escape is Cancel (probe MBH).
+   UNVERIFIED: the mouse's clicks on 3.1, other screen sizes. */
 static int seb_n, seb_result;
 static const char __far *seb_text;
 static const char __far *seb_cap;
@@ -256,11 +290,19 @@ static BOOL CALLBACK __loadds seb_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_MOUSEACTIVATE:
         SetWindowLong(h, 0, MA_NOACTIVATE);
         return TRUE;
+    case WM_ERASEBKGND: {
+        /* (white whatever the window colour is) */
+        RECT c;
+        GetClientRect(h, &c);
+        FillRect((HDC)wp, &c, GetStockObject(WHITE_BRUSH));
+        SetWindowLong(h, 0, 1);
+        return TRUE;
+    }
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(h, &ps);
         RECT c, r;
-        HBRUSH b = CreateSolidBrush(RGB(0, 0, 128));
+        HBRUSH b = CreateSolidBrush(GetSysColor(COLOR_ACTIVECAPTION));
         int i, y, first;
         const char __far *s;
         GetClientRect(h, &c);
@@ -304,8 +346,17 @@ static char seb_key(const char *name)
     return 0;
 }
 
+/**
+ * @brief Shows the box and waits for the choice.
+ * @param names the buttons' texts
+ * @param ids their places: 1 left, 2 middle, 3 right
+ * @param n how many buttons
+ * @param def the default one (Tab makes the next one the default)
+ * @param esc the button Escape chooses, -1 for none
+ * @return the chosen button's place
+ */
 static int seb_run(LPCSTR text, LPCSTR caption, const char *const *names, const BYTE *ids,
-                   UINT n, UINT def)
+                   UINT n, UINT def, int esc)
 {
     HDC hdc;
     RECT tr;
@@ -315,6 +366,7 @@ static int seb_run(LPCSTR text, LPCSTR caption, const char *const *names, const 
     const char __far *otext = seb_text, __far *ocap = seb_cap;
     int on = seb_n, ores = seb_result;
     int pressed = -1;                   /* the button held down */
+    WORD held = 0;                      /* Return or Space held on the default one */
     MSG m;
     if (!text)
         text = "";
@@ -406,8 +458,32 @@ static int seb_run(LPCSTR text, LPCSTR caption, const char *const *names, const 
             }
             continue;
         }
-        if (m.message == WM_KEYDOWN && m.wParam == VK_RETURN) {
+        /* Return and Space press the default button, their release chooses
+           it; Tab makes the next button the default; Escape is Cancel */
+        if (m.message == WM_KEYDOWN && (m.wParam == VK_RETURN || m.wParam == VK_SPACE)) {
+            if (!held && pressed < 0) {
+                held = m.wParam;
+                SendMessage(btn[def], BM_SETSTATE, 1, 0);
+            }
+            continue;
+        }
+        if (m.message == WM_KEYUP && held && m.wParam == held) {
             seb_result = ids[def];
+            continue;
+        }
+        if (m.message == WM_KEYDOWN && m.wParam == VK_TAB) {
+            if (n > 1 && !held && pressed < 0) {
+                send_message(btn[def], WM_KILLFOCUS, 0, 0);
+                SendMessage(btn[def], BM_SETSTYLE, BS_PUSHBUTTON, TRUE);
+                def = (def + 1) % n;
+                SendMessage(btn[def], BM_SETSTYLE, BS_DEFPUSHBUTTON, TRUE);
+                send_message(btn[def], WM_SETFOCUS, 0, 0);
+            }
+            continue;
+        }
+        if (m.message == WM_KEYDOWN && m.wParam == VK_ESCAPE) {
+            if (esc >= 0)
+                seb_result = ids[esc];
             continue;
         }
         if (m.message == WM_CHAR || m.message == WM_SYSCHAR) {
@@ -433,6 +509,30 @@ static int seb_run(LPCSTR text, LPCSTR caption, const char *const *names, const 
     return i;
 }
 
+/**
+ * @brief MessageBox's box drawn as SysErrorBox's: one button in the middle,
+ *        two left and right, three in all places.
+ * @param ids the buttons' IDs (IDOK ...)
+ * @return the chosen button's ID
+ */
+static int hard_box(LPCSTR text, LPCSTR caption, const char *const *names, const BYTE *ids, UINT n,
+                    UINT def)
+{
+    BYTE place[3];
+    int esc = -1, r;
+    UINT i;
+    for (i = 0; i < n; i++) {
+        place[i] = (BYTE)(n == 1 ? 2 : n == 2 ? 1 + 2 * i : 1 + i);
+        if (ids[i] == IDCANCEL)
+            esc = i;
+    }
+    r = seb_run(text, caption, names, place, n, def, esc);
+    for (i = 0; i < n; i++)
+        if (place[i] == r)
+            return ids[i];
+    return ids[def];
+}
+
 int WINAPI U_SYSERRORBOX(LPCSTR text, LPCSTR caption, WORD b1, WORD b2, WORD b3)
 {
     static const char *const seb[] = { "", "OK", "Cancel", "&Yes", "&No", "&Retry", "&Abort",
@@ -441,7 +541,7 @@ int WINAPI U_SYSERRORBOX(LPCSTR text, LPCSTR caption, WORD b1, WORD b2, WORD b3)
     BYTE ids[3];
     WORD b[3];
     UINT n = 0, def = 0, i;
-    int r;
+    int r, esc = -1;
     b[0] = b1, b[1] = b2, b[2] = b3;
     ulog("SysErrorBox: ");
     if (caption)
@@ -456,6 +556,8 @@ int WINAPI U_SYSERRORBOX(LPCSTR text, LPCSTR caption, WORD b1, WORD b2, WORD b3)
             continue;
         if (b[i] & 0x8000)
             def = n;
+        if (k == 2)
+            esc = n;
         names[n] = seb[k];
         ids[n] = (BYTE)(i + 1);
         n++;
@@ -465,6 +567,6 @@ int WINAPI U_SYSERRORBOX(LPCSTR text, LPCSTR caption, WORD b1, WORD b2, WORD b3)
         ids[0] = 2;
         n = 1;
     }
-    r = seb_run(text, caption, names, ids, n, def);
+    r = seb_run(text, caption, names, ids, n, def, esc);
     return r >= 1 && r <= 3 ? r : ids[0];
 }

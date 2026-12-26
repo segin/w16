@@ -125,6 +125,26 @@ static void dotted_rect(HDC hdc, RECT *r)
     DrawFocusRect(hdc, r);
 }
 
+/**
+ * @brief The focus rectangle in SysErrorBox's box: black and white dots
+ *        (3.1, probe MBH), black where the screen's x + y is even.
+ */
+static void hard_dots(HWND h, HDC hdc, const RECT *r)
+{
+    POINT o;
+    int x, y;
+    o.x = o.y = 0;
+    ClientToScreen(h, &o);
+    for (x = r->left; x < r->right; x++) {
+        SetPixel(hdc, x, r->top, (x + o.x + r->top + o.y) & 1 ? RGB(255, 255, 255) : 0L);
+        SetPixel(hdc, x, r->bottom - 1, (x + o.x + r->bottom - 1 + o.y) & 1 ? RGB(255, 255, 255) : 0L);
+    }
+    for (y = r->top; y < r->bottom; y++) {
+        SetPixel(hdc, r->left, y, (r->left + o.x + y + o.y) & 1 ? RGB(255, 255, 255) : 0L);
+        SetPixel(hdc, r->right - 1, y, (r->right - 1 + o.x + y + o.y) & 1 ? RGB(255, 255, 255) : 0L);
+    }
+}
+
 static void paint_push(HWND h, HDC hdc)
 {
     RECT r, t;
@@ -135,6 +155,8 @@ static void paint_push(HWND h, HDC hdc)
     BOOL pushed = (s & ST_PUSHED) != 0;
     int b = def ? 2 : 1, x0, y0, x1, y1, i;
     char text[256];
+    extern HWND hwndErrorBox;           /* msgbox.c: SysErrorBox's */
+    BOOL hard = hwndErrorBox && PW(h)->hwndParent == hwndErrorBox;
     GetClientRect(h, &r);
     {
         /* the corner pixels the border leaves out: the WM_CTLCOLOR brush
@@ -183,7 +205,8 @@ static void paint_push(HWND h, HDC hdc)
     SetBkMode(hdc, TRANSPARENT);
     SetTextColor(hdc, syscolor[COLOR_BTNTEXT]);
     t = r;
-    t.right -= 2;               /* centred left of the shadow (US4) */
+    if (!hard)                  /* (SysErrorBox's: in the middle, MBH) */
+        t.right -= 2;           /* centred left of the shadow (US4) */
     if (pushed)
         OffsetRect(&t, 1, 1);
     draw_label(h, hdc, &t, DT_CENTER | DT_VCENTER | DT_SINGLELINE, !IsWindowEnabled(h));
@@ -199,7 +222,10 @@ static void paint_push(HWND h, HDC hdc)
                 0, 0);
         c.right = c.left + w + 4;
         c.bottom = c.top + hh + 3;          /* US4: 19 high with the system font */
-        dotted_rect(hdc, &c);
+        if (hard)
+            hard_dots(h, hdc, &c);
+        else
+            dotted_rect(hdc, &c);
     }
 }
 
