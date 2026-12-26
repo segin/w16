@@ -33,7 +33,11 @@ case $parts in
     # (a mapped file's length after its change: 3.1 fills its last page up
     # with zeros, w16 keeps the length: 16 bytes, 10h)
     grep -q '^ len=10$' "$out/w16.log" || echo "FAIL w16: the mapped file's length changed ($out/w16.log)"
-    if diff "$out/ref.log" "$out/w16.log" | grep '^[<>]' | grep -v '^[<>]  len=' > "$out/dev.diff"; then false; else true; fi
+    # (a copy-on-write view: refused by Microsoft's device, private on w16's)
+    for l in 'wc shared byte=31' 'wc own byte=32'; do
+        grep -qx "$l" "$out/w16.log" || echo "FAIL w16: no \"$l\" ($out/w16.log)"
+    done
+    if diff "$out/ref.log" "$out/w16.log" | grep '^[<>]' | grep -v '^[<>]  len=\|^[<>] wc ' > "$out/dev.diff"; then false; else true; fi
     if [ ! -s "$out/dev.diff" ]; then
         echo "ok   w32sdev: w16's W32S.386 answers as Microsoft's ($(wc -l < "$out/ref.log") lines)"
     else echo "FAIL w32sdev: $(grep -c '^>' "$out/dev.diff") lines differ ($out/dev.diff)"; fi ;;

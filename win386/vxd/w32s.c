@@ -140,6 +140,7 @@ struct region {
     vu32 view;                          /* a view of a file mapping (its struct fobj):
                                            its pages are the mapping's, kept when it goes */
     vu32 voff;                          /* where in the mapping the view starts */
+    vu32 priv;                          /* a view with pages of its own (copy-on-write) */
     vu32 owner;                         /* the caller's number for who asked; 0 anybody's */
     vu32 grow;                          /* a stack: committed as it is touched (100000h) */
     vu32 keep;                          /* a 16-bit program's own (1Dh, not from Win32s):
@@ -218,6 +219,7 @@ static vu32 reserve(vu32 lin, vu32 n, vu32 prot, vu32 sys)
     reg[e].view = 0;
     reg[e].keep = 0;
     reg[e].voff = 0;
+    reg[e].priv = 0;
     reg[e].owner = 0;
     reg[e].grow = 0;
     return a;
@@ -280,7 +282,7 @@ static void decommit(vu32 lin, vu32 n)
         struct region *g = region_of(a);
         vu32 *p = g ? pte_of(a, 0) : NULL;
         if (!p) continue;
-        if ((*p & W_COM) && !g->view) L->page_free(*p & ~0xFFFu);
+        if ((*p & W_COM) && (!g->view || g->priv)) L->page_free(*p & ~0xFFFu);
         *p = W_RES;
     }
     L->flush();
@@ -762,7 +764,7 @@ static void view_flush(struct region *g)
 {
     struct fobj *f = (struct fobj *)g->view;
     vu32 a, psp = 0, pos = 0, any = 0;
-    if (!f->dos) return;
+    if (!f->dos || g->priv) return;
     for (a = 0; a < g->size; a += PAGE) {
         vu32 *p = pte_of(g->base + a, 0);
         if (!p || !(*p & PTE_D)) continue;
@@ -859,8 +861,8 @@ static vu32 map_view(const vu32 *b)
     int ok;
     if (!f) return ST_INVALID_HANDLE;
     bits = prot_bits(b[9], &ok);
-    if (!ok || (b[9] & 0x88)) return ST_INVALID_PARAMETER;
-    if ((f->prot & 0xFF) == 0x02 && (bits & PTE_W)) return ST_SECTION_PROTECTION;       /* (UNVERIFIED) */
+    if (!ok || (b[9] & 0x80)) return ST_INVALID_PARAMETER;
+    if ((f->prot & 0xFF) == 0x02 && (bits & PTE_W) && b[9] != 0x08) return ST_SECTION_PROTECTION;       /* (UNVERIFIED) */
     top = (f->size + PAGE - 1) & ~(PAGE - 1);
     off = *(const vu32 *)b[5];
     n = *(const vu32 *)b[6];
@@ -874,7 +876,14 @@ static vu32 map_view(const vu32 *b)
     g->owner = b[1];
     g->view = (vu32)f;
     g->voff = off;
-    for (i = 0; i < n; i += PAGE)
+    /* a copy-on-write view (FILE_MAP_COPY): pages of its own, as the
+     * mapping's are now; what is written there goes nowhere. Microsoft's
+     * device refuses it (C000000Dh, TK105); w16's always took it */
+    g->priv = b[9] == 0x08;
+    if (g->priv) {
+        if (!commit(a, n, 0x04)) { release(a); return ST_NO_MEMORY; }
+        vcopy((void *)a, (const void *)(f->store + off), n);
+    } else for (i = 0; i < n; i += PAGE)
         *pte_of(a + i, 0) = (*pte_of(f->store + off + i, 0) & ~0xFFFu) | W_RES | W_COM | bits;
     L->flush();
     f->nviews++;

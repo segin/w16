@@ -392,7 +392,14 @@ static void t_map(void)
     view("v past", m, OWN1, 0, 0x20000UL, 0, 4);
     view("v long", m, OWN1, 0, 0, 0x20000UL, 4);
     view("v ro", m, OWN1, 0, 0, 0x1000, 2);
-    view("v wc", m, OWN1, 0, 0, 0x1000, 8);
+    /* (a private copy: Microsoft's refuses it, w16's has it) */
+    w = view("wc view", m, OWN1, 0, 0, 0x1000, 8);
+    if (w) {
+        *at(v) = 0x31; *at(w) = 0x32;
+        byteat("wc shared", v); byteat("wc own", w);
+        *at(v) = 0;
+        unview("wc un", OWN1, w);
+    }
     view("v bad", 999, OWN1, 0, 0, 0, 4);
     vfree("v vfree", OWN1, v, 0, 0x8000);
     vprot("v vprot", OWN1, v, 0x1000, 2);
