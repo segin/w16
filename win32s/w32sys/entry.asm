@@ -97,35 +97,50 @@ _w32sys_find_vxd:
         retf
 
 ; UINT FAR PASCAL ExecPE(LPCSTR lpName, const void FAR *lpCmdTail, WORD nCmdShow)
-; (ordinal 3). Its frame as Microsoft's W32SYS.DLL's was seen from the
-; task it starts (exec.c): BP, the caller's DS at BP-2, the 1Ch-byte
-; structure whose far pointer goes to WIN32S.EXE right below it (BP-1Eh),
-; ExecPE's arguments above the return address; exec.c does the rest.
-global EXECPE
-EXECPE:
+; (ordinal 3) and ExecPEEx (ordinal 8), which takes one more far pointer
+; after them: a Win32 program's start information for its child. The frame
+; as Microsoft's W32SYS.DLL's was seen from the task it starts (exec.c):
+; BP, the caller's DS at BP-2, the 1Ch-byte structure whose far pointer
+; goes to WIN32S.EXE right below it (BP-1Eh), the arguments above the
+; return address; exec.c does the rest.
+; %1 the name, %2 bytes more on the stack below nCmdShow
+%macro EXECPROC 2
+global %1
+%1:
         push bp
         mov bp, sp
         push ds
         mov ax, DGROUP
         mov ds, ax
         sub sp, 1Ch                     ; the structure, at BP-1Eh
-        push word [bp + 6]              ; nCmdShow
-        push word [bp + 0Ah]            ; lpCmdTail
-        push word [bp + 8]
-        push word [bp + 0Eh]            ; lpName
-        push word [bp + 0Ch]
-        push cs                         ; ExecPE + 23h (the structure's
-        push word EXECPE + 23h          ; code pointer, as Microsoft's)
-        push bp                         ; ExecPE's frame
+%if %2
+        push word [bp + 8]              ; the start information
+        push word [bp + 6]
+%else
+        push word 0
+        push word 0
+%endif
+        push word [bp + 6 + %2]         ; nCmdShow
+        push word [bp + 0Ah + %2]       ; lpCmdTail
+        push word [bp + 8 + %2]
+        push word [bp + 0Eh + %2]       ; lpName
+        push word [bp + 0Ch + %2]
+        push cs                         ; 23h bytes into it (the structure's
+        push word %1 + 23h              ; code pointer, as Microsoft's)
+        push bp                         ; the frame
         push ss                         ; the structure
         lea ax, [bp - 1Eh]
         push ax
         call far _execpe_c
-        add sp, 14h
+        add sp, 18h
         lea sp, [bp - 2]
         pop ds
         pop bp
-        retf 0Ah
+        retf 0Ah + %2
+%endmacro
+
+EXECPROC EXECPE, 0
+EXECPROC EXECPEEX, 4
 
 ; Ordinal 9, which Win32s's WIN32S16.DLL imports and calls as its task
 ; starts (with a flat selector it has just made through DPMI) and later:
@@ -143,17 +158,6 @@ W32SYSORD9:
         mov ax, [bp + 6]
         pop bp
         retf 2
-
-; Ordinal 8, which WIN32S16.DLL imports too (not called while a Win32
-; program ran): seven word arguments (RETF 0Eh); called from a Win16 task
-; (TK97) it returns AX=2 for every argument tried (zeroes, selectors, far
-; pointers to buffers, which it left as they were), SI and DI kept.
-; UNVERIFIED: its name, what it does for Win32s's own tasks, and BX, CX
-; and DX after it (they differ from call to call).
-global W32SYSORD8
-W32SYSORD8:
-        mov ax, 2
-        retf 0Eh
 
 ; The named exports Microsoft's W32SYS.DLL has beside those above (its NE
 ; name tables), observed with it on Windows 3.1 and Win32s 1.30c (probe
@@ -192,23 +196,6 @@ global GETW32SYSVERSION
 GETW32SYSVERSION:
         mov ax, 0100h
         retf
-
-; GetPEExeInfo (ordinal 4): twelve bytes of arguments; 0 back for the
-; cases tried (a buffer and a PE file's path as the last argument, the
-; others 0), the buffers left as they were.
-; UNVERIFIED: its arguments and what it answers otherwise.
-global GETPEEXEINFO
-GETPEEXEINFO:
-        xor ax, ax
-        retf 0Ch
-
-; W32SError (ordinal 10, which Win32s's WIN32S16 imports by name): ten
-; bytes of arguments, 0 back in the cases tried.
-; UNVERIFIED: its arguments and what it does otherwise.
-global W32SERROR
-W32SERROR:
-        xor ax, ax
-        retf 0Ah
 
 ; vxd_state (far): can Win32s run here? AX 0 and DX:BX W32S.386's entry
 ; point; else DX:BX 0 and AX 1 (the device is not loaded), 2 (no paging)
@@ -252,10 +239,12 @@ EXP1:
         push di
         push cs
         call vxd_state
+        or ax, ax                       ; (else nothing is stored: TK104)
+        jnz .no
         les di, [bp + 6]
         mov [es:di], bx
         mov [es:di + 2], dx
-        pop di
+.no:    pop di
         pop dx
         pop cx
         pop bx

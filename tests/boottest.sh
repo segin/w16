@@ -6312,8 +6312,15 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         # W32M with w16's W32SYS.DLL, on 3.1 and on w16's tree
         # (tests/win32s/w32mrun.sh parts sys, treesys)
         "$root/tests/win32s/w32mrun.sh" -o "$out/w32sys" ref sys exe treesys > "$out/w32sys.txt" 2>&1 || true
+        # its exports asked one by one by TK104, in 386 Enhanced mode, in
+        # Standard mode and without W32S.386 (tests/win32s/w32syscall.sh)
+        r=ok
+        "$root/tests/win32s/w32syscall.sh" "$out/w32syscall" > "$out/w32syscall.txt" 2>&1 || r="$(tail -1 "$out/w32syscall.txt")"
+        W32SYSCALL_WIN='WIN /S' "$root/tests/win32s/w32syscall.sh" "$out/w32syscall-s" > "$out/w32syscall-s.txt" 2>&1 || r="$(tail -1 "$out/w32syscall-s.txt")"
+        W32SYSCALL_NODEV=1 "$root/tests/win32s/w32syscall.sh" "$out/w32syscall-n" > "$out/w32syscall-n.txt" 2>&1 || r="$(tail -1 "$out/w32syscall-n.txt")"
         if grep -q '^skip' "$out/w32sys.txt"; then
             echo "ok   w32sys: skipped (no Win32s reference install)"
+        elif [ "$r" != ok ]; then echo "FAIL w32sys: exports: $r"; fails=$((fails + 1))
         elif grep -q '^ok   ref' "$out/w32sys.txt" && grep -q '^ok   sys' "$out/w32sys.txt" &&
              grep -q '^ok   exe' "$out/w32sys.txt" && grep -q '^ok   treesys' "$out/w32sys.txt"; then
             echo "ok   w32sys: W32M's log with w16's W32SYS.DLL and WIN32S.EXE as with Microsoft's (3.1 and w16's tree)"

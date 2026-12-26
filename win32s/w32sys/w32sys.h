@@ -32,7 +32,9 @@
 #define W32E_NOTFOUND       2u
 #define W32E_NOPATH         3u
 #define W32E_BADEXE         11u
+#define W32E_OLDPART        20u     /* a library or device missing or too old */
 #define W32E_WIN32          21u     /* requires 32-bit extensions */
+#define W32E_TOLD           33u     /* above 32: the user has been told */
 
 /* ---- PE/COFF structures (Microsoft PE/COFF specification, tools/mkpe.py) ---- */
 #define PE_MZ_MAGIC         0x5A4Du         /* "MZ" */
@@ -138,20 +140,8 @@ typedef struct PE_RSRC_DATA {
     DWORD reserved;
 } PE_RSRC_DATA;
 
-/*
- * Opaque global block returned by GetPEResourceTable (ordinal 7) and locked
- * for LoadPEResource (ordinal 6) by VER.DLL (shell/ver/ver.c).
- *
- * Layout: W32S_RTABLE_HDR, followed by num_sections W32S_SEC_MAP records
- * (for RVA -> file offset translation), followed by dir_cached bytes of the
- * .rsrc section cached in memory (larger offsets fall back to hFile reads).
- *
- * UNVERIFIED: the internal binary format of the HGLOBAL Microsoft's
- * GetPEResourceTable returns; VER.DLL only locks it, passes it straight to
- * LoadPEResource, unlocks and frees it. Dumping the block on Windows 3.1
- * with Win32s 1.30c would settle whether Microsoft stores raw .rsrc data
- * or a wrapper header there.
- */
+/* What reading a file's resources needs (pe.c rsrc_open): this header, the
+ * sections' places, then the first dir_cached bytes of .rsrc. */
 #define W32S_RTABLE_MAGIC   0x52323357UL    /* "W32R" */
 
 typedef struct W32S_SEC_MAP {
@@ -170,23 +160,6 @@ typedef struct W32S_RTABLE_HDR {
     DWORD num_sections;     /* count of W32S_SEC_MAP entries immediately following */
     DWORD dir_cached;       /* cached bytes of .rsrc after the section map */
 } W32S_RTABLE_HDR;
-
-/*
- * Global block whose selector is placed in LoadModule's lpCmdShow[3]
- * (copied by KERNEL into WIN32S.EXE's PDB at offset 62h; ARCHITECTURE.md
- * 12.20, kernel/task.c, win32s/win32sexe/main.c).
- *
- * Followed immediately by the NUL-terminated resolved PE executable path,
- * the NUL-terminated full Win32 command line, and the Pascal-counted DOS
- * command tail (length byte, text, CR, NUL).
- *
- * UNVERIFIED: the exact layout of the block Microsoft's W32SYS.DLL puts at
- * the selector in PDB:62h and the meaning of the other five private words
- * in PDB:60h and PDB:64h-6Bh. Settled by dropping a logging stand-in
- * WIN32S.EXE into Windows 3.1 + Win32s 1.30c and dumping PDB:5Ch-6Bh and
- * the block at selector PDB:62h.
- */
-
 
 /* LoadModule parameter block (Windows 3.1 SDK Vol. 2, kernel/loader.c) */
 typedef struct W32S_LOADPARMS {
@@ -215,7 +188,7 @@ WORD w_slen(LPCSTR s);
 char w_upper(char c);
 
 /* ---- PE inspection and resource helpers (pe.c) ---- */
-BOOL pe_validate_exe(HFILE hFile);
+BOOL pe_check(HFILE hFile);
 
 /* ---- Win32 -> Win16 VS_VERSIONINFO conversion (verconv.c) ---- */
 HGLOBAL ver_convert_32to16(HGLOBAL hRaw, DWORD len);
@@ -226,5 +199,7 @@ BOOL    W32SYSAPI IsPEFormat(LPSTR lpFileName, HFILE hFile);          /* ord 2 *
 HGLOBAL W32SYSAPI LoadPEResource(HFILE hFile, void FAR *lpTable,
                                  LPCSTR lpName, LPCSTR lpType);        /* ord 6 */
 HGLOBAL W32SYSAPI GetPEResourceTable(HFILE hFile);                     /* ord 7 */
+BOOL    W32SYSAPI GetPEExeInfo(LPCSTR path, LPSTR buf, UINT size, UINT what);    /* ord 4 */
+int     W32SYSAPI W32SError(UINT n, LPCSTR a, LPCSTR b);               /* ord 10 */
 
 #endif /* W16_W32SYS_H */

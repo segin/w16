@@ -40,15 +40,6 @@ static BOOL get_lz_procs(PFN_LZSEEK *pseek, PFN_LZREAD *pread)
     return *pseek != NULL && *pread != NULL;
 }
 
-static LONG pe_tell(HFILE hFile)
-{
-    PFN_LZSEEK lz_seek;
-    PFN_LZREAD lz_read;
-    if (is_lz_handle(hFile) && get_lz_procs(&lz_seek, &lz_read))
-        return lz_seek(hFile, 0L, 1);
-    return _llseek(hFile, 0L, 1);
-}
-
 static BOOL pe_seek(HFILE hFile, DWORD off)
 {
     PFN_LZSEEK lz_seek;
@@ -128,14 +119,6 @@ static BOOL pe_read_headers(HFILE hFile, DWORD *pe_off_out,
         opt_read = coff.opt_size < sizeof *opt_out ? coff.opt_size : (WORD)sizeof *opt_out;
         if (!pe_read(hFile, dos.e_lfanew + (DWORD)sizeof coff, opt_out, opt_read))
             return FALSE;
-        if (opt_out->magic != PE_OPT_MAGIC_PE32)
-            return FALSE;
-    } else {
-        WORD magic = 0;
-        if (!pe_read(hFile, dos.e_lfanew + (DWORD)sizeof coff, &magic, sizeof magic))
-            return FALSE;
-        if (magic != PE_OPT_MAGIC_PE32)
-            return FALSE;
     }
 
     if (pe_off_out)
@@ -145,76 +128,54 @@ static BOOL pe_read_headers(HFILE hFile, DWORD *pe_off_out,
     return TRUE;
 }
 
-/* Internal helper for ExecPE (exec.c): verify the open file is an i386 PE32
- * executable image (not a DLL). */
-BOOL pe_validate_exe(HFILE hFile)
+/**
+ * @brief Is the open file a 32-bit program? As Microsoft's looks (TK104 on
+ * 3.1): the MZ header, C8h bytes at the place 3Ch names, the signature
+ * there; the machine, the subsystem, the optional header's magic and
+ * whether it is a DLL are not looked at. The file is left after the
+ * optional header (or where a read ended).
+ */
+BOOL pe_check(HFILE hFile)
 {
-    PE_COFF_HDR coff;
-    PE_OPT_HDR opt;
-
-    if (!pe_read_headers(hFile, NULL, &coff, &opt))
+    BYTE b[0xC8];
+    DWORD at;
+    if (!pe_read(hFile, 0UL, b, 0x40u) || *(WORD *)b != PE_MZ_MAGIC)
         return FALSE;
-    if (coff.machine != PE_MACHINE_I386)
+    at = *(DWORD *)(b + 0x3C);
+    if (!pe_read(hFile, at, b, sizeof b))
         return FALSE;
-    if (coff.chars & PE_FILE_DLL)
-        return FALSE;
-    return TRUE;
+    pe_seek(hFile, at + 0x18UL + *(WORD *)(b + 0x14));
+    return *(DWORD *)b == PE_NT_MAGIC;
 }
 
-/*
- * IsPEFormat (W32SYS.2): return TRUE (1) if the file is a PE32 image,
- * FALSE (0) otherwise.
- *
- * Observed via VER.DLL (ARCHITECTURE.md 20.2, shell/ver/ver.c): called as
- * IsPEFormat(NULL, hFile) on every non-NE file VER inspects.
- *
- * UNVERIFIED: exact precedence when both a non-NULL lpFileName and a valid
- * hFile are supplied (only lpFileName == NULL with an open hFile was observed
- * through VER.DLL). Settled by calling IsPEFormat directly from a Win16 probe
- * on Windows 3.1 with Microsoft's W32SYS.DLL.
+/**
+ * @brief IsPEFormat (W32SYS.2; VER.DLL, SHELL.DLL).
+ * @param lpFileName a file's name: it is opened, asked and closed, and
+ *        hFile not looked at (TK104 on 3.1; "" too); NULL: hFile's
+ * @param hFile an open file, its position not kept
  */
 BOOL W32SYSAPI IsPEFormat(LPSTR lpFileName, HFILE hFile)
 {
-    BOOL opened = FALSE;
     BOOL ok;
-    LONG saved_pos = -1L;
-
-    if (lpFileName) {
-        if (IsBadReadPtr(lpFileName, 1u))
-            return FALSE;
-        if (lpFileName[0] != '\0' && (hFile == HFILE_ERROR || hFile == 0)) {
-            hFile = _lopen(lpFileName, OF_READ);
-            if (hFile == HFILE_ERROR)
-                return FALSE;
-            opened = TRUE;
-        }
-    }
-    if (hFile < 0)
+    if (!lpFileName)
+        return hFile != HFILE_ERROR && pe_check(hFile);
+    if (IsBadReadPtr(lpFileName, 1u))
         return FALSE;
-
-    if (!opened)
-        saved_pos = pe_tell(hFile);
-
-    ok = pe_read_headers(hFile, NULL, NULL, NULL);
-
-    if (opened)
-        _lclose(hFile);
-    else if (saved_pos >= 0L)
-        pe_seek(hFile, (DWORD)saved_pos);
-
+    hFile = _lopen(lpFileName, OF_READ);
+    if (hFile == HFILE_ERROR)
+        return FALSE;
+    ok = pe_check(hFile);
+    _lclose(hFile);
     return ok;
 }
 
-/*
- * GetPEResourceTable (W32SYS.7): read the PE file's resource directory
- * metadata into a moveable global block for LoadPEResource (W32SYS.6).
- * Returns 0 if the file is not a PE32 image or has no resource table.
- *
- * Observed via VER.DLL (ARCHITECTURE.md 20.2, shell/ver/ver.c): VER locks the
- * returned HGLOBAL, hands the pointer to LoadPEResource, then unlocks and
- * frees the handle without inspecting its contents.
+/**
+ * @brief What reading a file's resources needs: where its .rsrc section and
+ * the others are, and the start of .rsrc itself.
+ * @param cache how much of .rsrc to keep at most (0: none; read as needed)
+ * @return the block (W32S_RTABLE_HDR), 0 when the file has no resources
  */
-HGLOBAL W32SYSAPI GetPEResourceTable(HFILE hFile)
+static HGLOBAL rsrc_open(HFILE hFile, DWORD cache)
 {
     DWORD pe_off, sec_off, rsrc_rva, rsrc_size, rsrc_foff = 0UL, rsrc_fmax = 0UL;
     DWORD sec_bytes, max_cache, dir_cached, total_size;
@@ -271,8 +232,8 @@ HGLOBAL W32SYSAPI GetPEResourceTable(HFILE hFile)
      * seamlessly to hFile reads in LoadPEResource. */
     if ((DWORD)sizeof(W32S_RTABLE_HDR) + sec_bytes < 0xE000UL) {
         max_cache = 0xE000UL - (DWORD)sizeof(W32S_RTABLE_HDR) - sec_bytes;
-        if (max_cache > 0x8000UL)
-            max_cache = 0x8000UL;
+        if (max_cache > cache)
+            max_cache = cache;
         dir_cached = rsrc_fmax < max_cache ? rsrc_fmax : max_cache;
     } else {
         dir_cached = 0UL;
@@ -343,148 +304,60 @@ static BOOL rsrc_read(HFILE hFile, const W32S_RTABLE_HDR FAR *hdr,
     return pe_read(hFile, hdr->rsrc_foff + rsrc_off, dst, len);
 }
 
-/* Case-insensitive comparison of an ASCII key against a PE resource
- * IMAGE_RESOURCE_DIR_STRING_U (WORD char_count + UTF-16-LE WCHARs). */
-static BOOL rsrc_name_eq(HFILE hFile, const W32S_RTABLE_HDR FAR *hdr,
-                         DWORD str_off, LPCSTR key)
+/** @brief The primary language of WIN.INI's sLanguage (the SDK's three
+ *         letters); English for one not known. */
+static WORD own_language(void)
 {
-    WORD slen = 0u;
-    WORD klen, i;
-    DWORD pos;
-
-    if (!rsrc_read(hFile, hdr, str_off, &slen, sizeof slen))
-        return FALSE;
-    klen = w_slen(key);
-    if (slen != klen)
-        return FALSE;
-
-    pos = str_off + 2UL;
-    for (i = 0u; i < slen; i++, pos += 2UL) {
-        WORD wc = 0u;
-        char c;
-        if (!rsrc_read(hFile, hdr, pos, &wc, sizeof wc))
-            return FALSE;
-        if (wc >= 0x0100u)
-            return FALSE;
-        c = (char)wc;
-        if (w_upper(c) != w_upper(key[i]))
-            return FALSE;
-    }
-    return TRUE;
-}
-
-static BOOL rsrc_find_entry(HFILE hFile, const W32S_RTABLE_HDR FAR *hdr,
-                            DWORD dir_off, LPCSTR key, BOOL want_sub,
-                            DWORD *out_off)
-{
-    PE_RSRC_DIR dir;
-    PE_RSRC_ENT ent;
-    DWORD pos;
+    static const struct { char c[3]; BYTE lang; } known[] = {
+        { "da", 0x06 }, { "de", 0x07 }, { "es", 0x0A }, { "fi", 0x0B }, { "fr", 0x0C }, { "is", 0x0F },
+        { "it", 0x10 }, { "nl", 0x13 }, { "no", 0x14 }, { "pt", 0x16 }, { "sv", 0x1D }
+    };
+    char b[8];
     WORD i;
-
-    if (!rsrc_read(hFile, hdr, dir_off, &dir, sizeof dir))
-        return FALSE;
-
-    if (SELECTOROF(key) == 0u) {
-        /* Integer resource ID (MAKEINTRESOURCE): scan ID entries after named ones. */
-        DWORD want_id = (DWORD)OFFSETOF(key);
-        pos = dir_off + (DWORD)sizeof dir + ((DWORD)dir.num_named << 3);
-        for (i = 0u; i < dir.num_id; i++, pos += (DWORD)sizeof ent) {
-            BOOL is_sub;
-            if (!rsrc_read(hFile, hdr, pos, &ent, sizeof ent))
-                return FALSE;
-            if (ent.name_or_id & PE_RSRC_HIGH_BIT)
-                continue;
-            if (ent.name_or_id != want_id)
-                continue;
-            is_sub = (ent.data_or_sub & PE_RSRC_HIGH_BIT) != 0UL;
-            if (is_sub != want_sub)
-                return FALSE;
-            *out_off = ent.data_or_sub & PE_RSRC_OFF_MASK;
-            return TRUE;
-        }
-        return FALSE;
-    }
-
-    if (IsBadReadPtr(key, 1u))
-        return FALSE;
-
-    /* String resource name: scan named entries (UTF-16-LE counted strings). */
-    pos = dir_off + (DWORD)sizeof dir;
-    for (i = 0u; i < dir.num_named; i++, pos += (DWORD)sizeof ent) {
-        BOOL is_sub;
-        if (!rsrc_read(hFile, hdr, pos, &ent, sizeof ent))
-            return FALSE;
-        if (!(ent.name_or_id & PE_RSRC_HIGH_BIT))
-            continue;
-        if (!rsrc_name_eq(hFile, hdr, ent.name_or_id & PE_RSRC_OFF_MASK, key))
-            continue;
-        is_sub = (ent.data_or_sub & PE_RSRC_HIGH_BIT) != 0UL;
-        if (is_sub != want_sub)
-            return FALSE;
-        *out_off = ent.data_or_sub & PE_RSRC_OFF_MASK;
-        return TRUE;
-    }
-    return FALSE;
+    GetProfileString("intl", "sLanguage", "enu", b, sizeof b);
+    AnsiLower(b);
+    for (i = 0u; i < sizeof known / sizeof known[0]; i++)
+        if (b[0] == known[i].c[0] && b[1] == known[i].c[1])
+            return known[i].lang;
+    return 0x09u;
 }
 
-/*
- * Choose one leaf data entry from a PE language directory.
- *
- * UNVERIFIED: Microsoft W32SYS.DLL's exact language selection rule when a PE
- * resource has multiple language entries (e.g., PE32TWO.DLL with 0407h and
- * 0409h, ARCHITECTURE.md 20.2). Settled by comparing VRP.EXE section `size`
- * on PE32TWO.DLL with Microsoft's W32SYS.DLL versus w16's.
- *
- * Preference here: US English (0409h, Windows 3.1 US default) > any English
- * primary language (0009h) > language neutral (0) > first leaf entry.
+/**
+ * @brief The entry of a language directory a 16-bit program gets (TK104 on
+ * 3.1, an English one): the neutral one, else the last with the system's
+ * primary language (0409h and 0809h: 0809h), else US English, else the
+ * last.
+ * @param out_data_off its data entry's place in .rsrc
  */
 static BOOL rsrc_pick_lang(HFILE hFile, const W32S_RTABLE_HDR FAR *hdr,
-                           DWORD lang_dir_off, DWORD *out_data_off)
+                           DWORD lang_dir_off, WORD own, DWORD *out_data_off)
 {
     PE_RSRC_DIR dir;
     PE_RSRC_ENT ent;
-    DWORD total, idx, pos;
-    int best_score = -1;
-    DWORD best_off = 0UL;
+    WORD total, idx;
+    int best = -1;
+    DWORD pos;
 
     if (!rsrc_read(hFile, hdr, lang_dir_off, &dir, sizeof dir))
         return FALSE;
-    total = (DWORD)dir.num_named + (DWORD)dir.num_id;
+    total = (WORD)(dir.num_named + dir.num_id);
     pos = lang_dir_off + (DWORD)sizeof dir;
-
-    for (idx = 0UL; idx < total; idx++, pos += (DWORD)sizeof ent) {
+    for (idx = 0u; idx < total; idx++, pos += (DWORD)sizeof ent) {
         int score;
         WORD lang;
         if (!rsrc_read(hFile, hdr, pos, &ent, sizeof ent))
             return FALSE;
         if (ent.data_or_sub & PE_RSRC_HIGH_BIT)
-            continue;           /* skip unexpected nested subdirectory */
-        if (ent.name_or_id & PE_RSRC_HIGH_BIT) {
-            score = 0;
-        } else {
-            lang = (WORD)(ent.name_or_id & 0xFFFFUL);
-            if (lang == 0x0409u)
-                score = 3;
-            else if ((lang & 0x03FFu) == 0x0009u)
-                score = 2;
-            else if (lang == 0u)
-                score = 1;
-            else
-                score = 0;
-        }
-        if (score > best_score) {
-            best_score = score;
-            best_off = ent.data_or_sub;
-            if (best_score == 3)
-                break;
+            continue;
+        lang = (WORD)ent.name_or_id;
+        score = (ent.name_or_id & PE_RSRC_HIGH_BIT) ? 0 : lang == 0u ? 3 :
+                (lang & 0x03FFu) == own ? 2 : lang == 0x0409u ? 1 : 0;
+        if (score >= best) {
+            best = score;
+            *out_data_off = ent.data_or_sub;
         }
     }
-
-    if (best_score < 0)
-        return FALSE;
-    *out_data_off = best_off;
-    return TRUE;
+    return best >= 0;
 }
 
 static BOOL rva_to_file_off(const W32S_RTABLE_HDR FAR *hdr, DWORD rva,
@@ -508,70 +381,217 @@ static BOOL rva_to_file_off(const W32S_RTABLE_HDR FAR *hdr, DWORD rva,
     return FALSE;
 }
 
-/*
- * LoadPEResource (W32SYS.6): locate resource (lpType, lpName) in the PE file
- * using the locked table from GetPEResourceTable, load its bytes into a
- * moveable global block, and for RT_VERSION (type 16) convert Win32 UTF-16
- * VS_VERSIONINFO into the 16-bit ANSI VS_VERSIONINFO layout VER.DLL expects.
- *
- * Argument order observed in VER.DLL (shell/ver/ver.c, ARCHITECTURE.md 20.2):
- *   LoadPEResource(hFile, lpTable, lpName, lpType)  (name before type).
+/** @brief A name of the resource tree as a counted string of at most 255
+ *         characters. @return its bytes with the count; p NULL: only counted */
+static WORD put_name(HFILE hFile, const W32S_RTABLE_HDR FAR *hdr, DWORD off, BYTE FAR *p)
+{
+    WORD n = 0u, i, c;
+    if (!rsrc_read(hFile, hdr, off, &n, 2u))
+        return 0u;
+    if (n > 255u)
+        n = 255u;
+    if (p) {
+        *p++ = (BYTE)n;
+        for (i = 0u; i < n; i++) {
+            if (!rsrc_read(hFile, hdr, off + 2UL + ((DWORD)i << 1), &c, 2u))
+                c = '?';
+            *p++ = c < 0x100u ? (BYTE)c : (BYTE)'?';
+        }
+    }
+    return (WORD)(n + 1u);
+}
+
+/* The table 16-bit programs get: a 16-bit program file's resource table
+   (the SDK's NE format), with offsets in bytes: the shift count (1), for
+   each type its id (8000h set, or the place of its name), the number of
+   its resources, a zero dword and for each resource 12 bytes: the place in
+   this table of its dword, its size in words, 0010h, its id or name's
+   place, two zero words; a zero word; four bytes; the names, counted; for
+   each resource a dword, its data entry's place in .rsrc. SHELL.DLL
+   counts a file's icons in it (TK104 on 3.1, byte for byte but the four
+   bytes, which are any there). */
+#define TAB_FLAGS   0x0010u
+
+/**
+ * @brief One walk over the resource tree.
+ * @param t the table being made, NULL: only the sizes
+ * @param types,names,chars how many there are and the names' bytes
+ */
+static BOOL tab_walk(HFILE hFile, const W32S_RTABLE_HDR FAR *hdr, BYTE FAR *t,
+                     DWORD *types, DWORD *names, DWORD *chars)
+{
+    PE_RSRC_DIR td, nd;
+    PE_RSRC_ENT te, ne;
+    PE_RSRC_DATA de;
+    DWORD tpos, npos, dpos;
+    WORD i, k, nt, nn, own = own_language();
+    WORD FAR *w = (WORD FAR *)(t + 2);
+    BYTE FAR *str = t;
+    WORD list = 0u;
+    if (t) {
+        str = t + 2u + ((WORD)*types << 3) + (WORD)*names * 12u + 6u;
+        list = (WORD)((OFFSETOF(str) - OFFSETOF(t) + (WORD)*chars + 3u) & ~3u);
+        *(WORD FAR *)t = 1u;
+    } else
+        *types = *names = *chars = 0UL;
+    if (!rsrc_read(hFile, hdr, 0UL, &td, sizeof td))
+        return FALSE;
+    nt = (WORD)(td.num_named + td.num_id);
+    for (i = 0u, tpos = sizeof td; i < nt; i++, tpos += sizeof te) {
+        if (!rsrc_read(hFile, hdr, tpos, &te, sizeof te) || !(te.data_or_sub & PE_RSRC_HIGH_BIT) ||
+            !rsrc_read(hFile, hdr, te.data_or_sub & PE_RSRC_OFF_MASK, &nd, sizeof nd))
+            return FALSE;
+        nn = (WORD)(nd.num_named + nd.num_id);
+        if (t) {
+            if (te.name_or_id & PE_RSRC_HIGH_BIT) {
+                w[0] = (WORD)(OFFSETOF(str) - OFFSETOF(t));
+                str += put_name(hFile, hdr, te.name_or_id & PE_RSRC_OFF_MASK, str);
+            } else
+                w[0] = (WORD)te.name_or_id | 0x8000u;
+            w[1] = nn;
+            w[2] = w[3] = 0u;
+            w += 4;
+        } else {
+            ++*types;
+            if (te.name_or_id & PE_RSRC_HIGH_BIT)
+                *chars += put_name(hFile, hdr, te.name_or_id & PE_RSRC_OFF_MASK, NULL);
+        }
+        npos = (te.data_or_sub & PE_RSRC_OFF_MASK) + sizeof nd;
+        for (k = 0u; k < nn; k++, npos += sizeof ne) {
+            if (!rsrc_read(hFile, hdr, npos, &ne, sizeof ne))
+                return FALSE;
+            if (!t) {
+                ++*names;
+                if (ne.name_or_id & PE_RSRC_HIGH_BIT)
+                    *chars += put_name(hFile, hdr, ne.name_or_id & PE_RSRC_OFF_MASK, NULL);
+                continue;
+            }
+            dpos = 0UL;
+            de.size = 0UL;
+            if ((ne.data_or_sub & PE_RSRC_HIGH_BIT) &&
+                rsrc_pick_lang(hFile, hdr, ne.data_or_sub & PE_RSRC_OFF_MASK, own, &dpos))
+                rsrc_read(hFile, hdr, dpos, &de, sizeof de);
+            *(DWORD FAR *)(t + list) = dpos;
+            w[0] = list;
+            list += 4u;
+            w[1] = (WORD)((de.size + 1UL) >> 1);
+            w[2] = TAB_FLAGS;
+            if (ne.name_or_id & PE_RSRC_HIGH_BIT) {
+                w[3] = (WORD)(OFFSETOF(str) - OFFSETOF(t));
+                str += put_name(hFile, hdr, ne.name_or_id & PE_RSRC_OFF_MASK, str);
+            } else
+                w[3] = (WORD)ne.name_or_id | 0x8000u;
+            w[4] = w[5] = 0u;
+            w += 6;
+        }
+    }
+    return TRUE;
+}
+
+/**
+ * @brief GetPEResourceTable (W32SYS.7): the file's resources as a 16-bit
+ * program's resource table, in a moveable block of the caller's; 0 without.
+ */
+HGLOBAL W32SYSAPI GetPEResourceTable(HFILE hFile)
+{
+    HGLOBAL hc, ht = 0;
+    const W32S_RTABLE_HDR FAR *hdr;
+    DWORD types, names, chars, size;
+    BYTE FAR *t;
+    if (hFile == HFILE_ERROR || !pe_check(hFile) || (hc = rsrc_open(hFile, 0x8000UL)) == 0)
+        return 0;
+    hdr = (const W32S_RTABLE_HDR FAR *)GlobalLock(hc);
+    if (tab_walk(hFile, hdr, NULL, &types, &names, &chars)) {
+        size = 8UL + (types << 3) + (names << 3) + (names << 2) + ((chars + 3UL) & ~3UL) + (names << 2);
+        if (size < 0xFFF0UL && (ht = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, size)) != 0) {
+            BOOL ok;
+            t = (BYTE FAR *)GlobalLock(ht);
+            ok = tab_walk(hFile, hdr, t, &types, &names, &chars);
+            GlobalUnlock(ht);
+            if (!ok) {
+                GlobalFree(ht);
+                ht = 0;
+            }
+        }
+    }
+    GlobalUnlock(hc);
+    GlobalFree(hc);
+    return ht;
+}
+
+/** @brief Is this id of the table (an id or a name's place) the one asked for? */
+static BOOL same_id(const BYTE FAR *t, WORD id, LPCSTR key)
+{
+    const BYTE FAR *n = t + id;
+    WORD i;
+    if (SELECTOROF(key) == 0u)
+        return id == (OFFSETOF(key) | 0x8000u);
+    if ((id & 0x8000u) || w_slen(key) != *n)
+        return FALSE;
+    for (i = 0u; i < *n; i++)
+        if (w_upper(key[i]) != w_upper((char)n[i + 1u]))
+            return FALSE;
+    return TRUE;
+}
+
+/**
+ * @brief LoadPEResource (W32SYS.6): a resource's bytes in a moveable block
+ * of the caller's, 0 without. Menus, dialogs and accelerators are not given
+ * (their 32-bit forms are of no use to a 16-bit program; TK104 on 3.1), nor
+ * the resources of a type with a name; a version resource is made the
+ * 16-bit one (verconv.c; ARCHITECTURE.md 12.24).
+ * @param lpTable GetPEResourceTable's block, locked
  */
 HGLOBAL W32SYSAPI LoadPEResource(HFILE hFile, void FAR *lpTable,
                                  LPCSTR lpName, LPCSTR lpType)
 {
+    const BYTE FAR *t = (const BYTE FAR *)lpTable;
+    const WORD FAR *w;
+    WORD type = OFFSETOF(lpType), k;
+    DWORD at = 0UL, foff;
+    PE_RSRC_DATA de;
+    HGLOBAL hc, h = 0;
     const W32S_RTABLE_HDR FAR *hdr;
-    DWORD name_dir_off, lang_dir_off, data_ent_off, data_foff;
-    PE_RSRC_DATA data_ent;
-    HGLOBAL hRaw, hConv;
-    BYTE FAR *pRaw;
+    BYTE FAR *p;
 
-    if (hFile < 0 || !lpTable || IsBadReadPtr(lpTable, sizeof(W32S_RTABLE_HDR)))
-        return (HGLOBAL)0;
-
-    hdr = (const W32S_RTABLE_HDR FAR *)lpTable;
-    if (hdr->magic != W32S_RTABLE_MAGIC)
-        return (HGLOBAL)0;
-
-    if (!rsrc_find_entry(hFile, hdr, 0UL, lpType, TRUE, &name_dir_off))
-        return (HGLOBAL)0;
-    if (!rsrc_find_entry(hFile, hdr, name_dir_off, lpName, TRUE, &lang_dir_off))
-        return (HGLOBAL)0;
-    if (!rsrc_pick_lang(hFile, hdr, lang_dir_off, &data_ent_off))
-        return (HGLOBAL)0;
-    if (!rsrc_read(hFile, hdr, data_ent_off, &data_ent, sizeof data_ent))
-        return (HGLOBAL)0;
-    if (data_ent.size == 0UL)
-        return (HGLOBAL)0;
-    if (!rva_to_file_off(hdr, data_ent.data_rva, data_ent.size, &data_foff))
-        return (HGLOBAL)0;
-
-    hRaw = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, data_ent.size);
-    if (!hRaw)
-        return (HGLOBAL)0;
-    pRaw = (BYTE FAR *)GlobalLock(hRaw);
-    if (!pRaw) {
-        GlobalFree(hRaw);
-        return (HGLOBAL)0;
+    if (hFile == HFILE_ERROR || !lpTable || IsBadReadPtr(lpTable, 4u) || SELECTOROF(lpType) != 0u)
+        return 0;
+    if (SELECTOROF(lpName) != 0u && IsBadReadPtr(lpName, 1u))
+        return 0;
+    if (type == 4u || type == 5u || type == 9u)
+        return 0;
+    for (w = (const WORD FAR *)(t + 2); w[0] && !at; w += 4u + w[1] * 6u) {
+        if (!same_id(t, w[0], lpType))
+            continue;
+        for (k = 0u; k < w[1]; k++)
+            if (same_id(t, w[4u + k * 6u + 3u], lpName)) {
+                at = *(const DWORD FAR *)(t + w[4u + k * 6u]);
+                break;
+            }
+        break;
     }
-    if (!pe_read_huge(hFile, data_foff, pRaw, data_ent.size)) {
-        GlobalUnlock(hRaw);
-        GlobalFree(hRaw);
-        return (HGLOBAL)0;
+    if (!at || (hc = rsrc_open(hFile, 0UL)) == 0)
+        return 0;
+    hdr = (const W32S_RTABLE_HDR FAR *)GlobalLock(hc);
+    if (rsrc_read(hFile, hdr, at, &de, sizeof de) && de.size != 0UL &&
+        rva_to_file_off(hdr, de.data_rva, de.size, &foff) &&
+        (h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, de.size)) != 0) {
+        p = (BYTE FAR *)GlobalLock(h);
+        if (!pe_read_huge(hFile, foff, p, de.size)) {
+            GlobalUnlock(h);
+            GlobalFree(h);
+            h = 0;
+        } else {
+            GlobalUnlock(h);
+            if (type == PE_RT_VERSION) {
+                HGLOBAL v = ver_convert_32to16(h, de.size);
+                if (!v)
+                    GlobalFree(h);
+                h = v;
+            }
+        }
     }
-
-    /* RT_VERSION (16): the Win32 block made the 16-bit one VER.DLL reads,
-       in place (verconv.c; ARCHITECTURE.md 12.24). Any version resource:
-       Microsoft's W32SYS.DLL converted a 16-bit block in a PE file as if
-       it were a Win32 one (VRP's PE16V.DLL). */
-    if (SELECTOROF(lpType) == 0u && OFFSETOF(lpType) == PE_RT_VERSION) {
-        GlobalUnlock(hRaw);
-        hConv = ver_convert_32to16(hRaw, data_ent.size);
-        if (!hConv)
-            GlobalFree(hRaw);
-        return hConv;
-    }
-
-    GlobalUnlock(hRaw);
-    return hRaw;
+    GlobalUnlock(hc);
+    GlobalFree(hc);
+    return h;
 }

@@ -11,7 +11,7 @@
 #   6 LOADPERESOURCE      (VER.DLL, ARCHITECTURE.md 20.2, shell/ver/ver.c)
 #   7 GETPERESOURCETABLE  (VER.DLL, ARCHITECTURE.md 20.2, shell/ver/ver.c)
 #   4 GETPEEXEINFO, 5 GETW32SYSVERSION, 10 W32SERROR, 11 EXP1,
-#   12 GETWIN32SINFO (resident) (TK97, [TK97] ptr=1: entry.asm)
+#   12 GETWIN32SINFO (resident) (TK97, [TK97] ptr=1, and TK104)
 #   8 EXECPEEX, 9 ITSME   (Win32s's WIN32S16.DLL imports them; TK97 calls
 #                          them: entry.asm)
 # The names are Microsoft's W32SYS.DLL's (its NE name tables).
@@ -42,7 +42,7 @@ export LOADPERESOURCE.6
 export GETPERESOURCETABLE.7
 export GETPEEXEINFO.4
 export GETW32SYSVERSION.5
-export EXECPEEX.8=W32SYSORD8
+export EXECPEEX.8
 export ITSME.9=W32SYSORD9
 export W32SERROR.10
 export EXP1.11
