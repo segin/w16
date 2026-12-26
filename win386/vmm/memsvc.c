@@ -530,6 +530,100 @@ static u32 lin_page_phys(u32 lpg, u32 *type)
     return e == ~0u ? ~0u : e & ~0xFFFu;
 }
 
+/* ---- V86MMGR's page mapping (V86MMGR_Set_Mapping_Info, _Map_Pages,
+ * _Free_Page_Map_Region; the DDK): conventional memory that every VM has
+ * at the same place, whose pages are other memory's while they are mapped:
+ * VNETBIOS shows a real-mode NetBIOS the buffers of any VM there ---- */
+struct mapwin {
+    struct mapwin *next;
+    u32 page, n;                        /* where, how many pages */
+    u32 *slot;                          /* 3 a page: its own page table entry, the first page of
+                                         * the mapping it is in (1 on, 0: free), what is locked */
+};
+static struct mapwin *mapwins;
+
+/** @brief Room to map in, during the devices' initialisation: at least
+ *         least pages in all, most if there is the memory.
+ *  @return 0: there is not even the least */
+int mapwin_reserve(u32 least, u32 most)
+{
+    struct mapwin *w;
+    u32 have = 0, n, lin = 0;
+    if (most < least) most = least;
+    if (most < 2) most = 2;             /* (WfW 3.11 with NetHeapSize=0 still maps two buffers) */
+    for (w = mapwins; w; w = w->next) have += w->n;
+    if (have >= most) return 1;
+    for (n = most - have; n; n--)
+        if (vmm_running() || (lin = vm_global_v86_alloc(n * 4096, 4096, 0)) != 0) break;
+    if (!lin) return have >= least;
+    w = kmalloc(sizeof(*w));
+    if (!w || !(w->slot = kmalloc(n * 3 * sizeof(u32)))) { kfree(w); return have >= least; }
+    memset(w->slot, 0, n * 3 * sizeof(u32));
+    w->page = lin >> 12;
+    w->n = n;
+    w->next = mapwins;
+    mapwins = w;
+    return have + n >= least;
+}
+
+/** @brief One page of a window in every VM (a new VM copies the System
+ *         VM's page table). */
+static void mapwin_set(u32 pg, u32 e)
+{
+    struct vm *v;
+    for (v = vm_list; v; v = v->next) vm_ptab(v)[pg] = e;
+}
+
+/** @brief A mapping undone: h its first page's number. */
+void mapwin_free(u32 h)
+{
+    struct mapwin *w;
+    u32 i, *s;
+    for (w = mapwins; w && (h < w->page || h >= w->page + w->n); w = w->next)
+        ;
+    if (!w) return;
+    for (i = h - w->page; i < w->n; i++) {
+        s = w->slot + i * 3;
+        if (s[1] != h - w->page + 1) break;
+        mapwin_set(w->page + i, s[0]);
+        if (s[2]) pager_lock(s[2], 4096, 0);
+        s[1] = s[2] = 0;
+    }
+    vmm_flush_tlb();
+}
+
+/** @brief n bytes at lin mapped where every VM has them, and locked.
+ *  @param h back: for mapwin_free @return the address there, 0: no room */
+u32 mapwin_map(u32 lin, u32 n, u32 *h)
+{
+    struct mapwin *w;
+    u32 i, k, t, p, *s, np = ((lin & 0xFFF) + n + 0xFFF) >> 12;
+    if (!n || np > V86_PAGES) return 0;
+    for (w = mapwins; w; w = w->next)
+        for (i = 0; i + np <= w->n; i++) {
+            for (k = 0; k < np && !w->slot[(i + k) * 3 + 1]; k++)
+                ;
+            if (k < np) continue;
+            *h = w->page + i;
+            for (k = 0; k < np; k++) {
+                u32 l = (lin & ~0xFFFu) + k * 4096;
+                s = w->slot + (i + k) * 3;
+                p = lin_page_phys(l >> 12, &t);
+                if (p != ~0u && l >= 0x00400000u && l < W386_VMM_LIN) {
+                    if (!pager_lock(l, 4096, 1)) p = ~0u;
+                    else { s[2] = l; p = lin_page_phys(l >> 12, &t); }
+                }
+                s[0] = vm_ptab(vm_list)[w->page + i + k];
+                s[1] = i + 1;
+                if (p == ~0u) { mapwin_free(*h); return 0; }
+                mapwin_set(w->page + i + k, (p & ~0xFFFu) | P_PRES | P_WRITE | P_USER | P_TYPE(t));
+            }
+            vmm_flush_tlb();
+            return ((w->page + i) << 12) + (lin & 0xFFF);
+        }
+    return 0;
+}
+
 /* _ModifyPageBits(VM, VMLinPgNum, nPages, bitAND, bitOR, pType, flags),
  * as Windows 3.1 answered VXH: only P_PRES, P_WRITE and P_USER may be
  * cleared or (but P_PRES) set, the type PG_HOOKED or PG_IGNORE, the pages

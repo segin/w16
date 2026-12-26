@@ -830,7 +830,8 @@ void v86_int(struct cregs *v, int vec)
     exec_v86(v);
 }
 
-/* a far call (iret: a far call to an IRET-ending routine) to v->cs:v->eip */
+/* a far call (iret: 1 to an IRET-ending routine, 2 as an interrupt, with
+ * interrupts off) to v->cs:v->eip */
 void v86_farcall(struct cregs *v, int iret)
 {
     if (!v->ss && !(v->esp & 0xFFFF)) {
@@ -842,6 +843,7 @@ void v86_farcall(struct cregs *v, int iret)
     if (iret) v86_push16(v, (u16)v->eflags);
     v86_push16(v, (u16)info->ldr_cs);
     v86_push16(v, (u16)(info->bp_off + W386_BP_REFRET));
+    if (iret == 2) v->eflags &= ~(EFL_IF | EFL_TF);
     exec_v86(v);
 }
 

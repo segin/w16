@@ -792,14 +792,27 @@ static void sysmsg_now(struct vm *sys, void *arg)
     kfree(m);
 }
 
+/** @brief The same once more round: after the events there are by now
+ *         (the display driver told that it has the screen again). */
+static void sysmsg_after(struct vm *sys, void *arg)
+{
+    vm_event(sys, sysmsg_now, arg);
+}
+
 /** @brief SHELL_Message for the System VM, SHELL_SYSMODAL_Message (now,
- *         EAX the button). The caption: EDI's, "w16" without one. */
+ *         EAX the button). The caption: EDI's, else the VM's title. */
 static int system_message(struct svcregs *r, int modal)
 {
-    const char *text = r->ecx ? (const char *)r->ecx : "", *title = r->edi ? (const char *)r->edi : "w16";
+    /* (no caption: the VM's title, as Windows 3.1's; the System VM has none) */
+    struct vm *of = vm_of(r->ebx);
+    const char *text = r->ecx ? (const char *)r->ecx : "";
+    const char *title = r->edi ? (const char *)r->edi : of && of != &sysvm ? vm_title(of) : "w16";
     struct sysmsg *m;
-    u32 n = 0, i;
-    if (modal) {
+    u32 n = 0, i, late = modal && cur_vm->ended;
+    /* (a VM whose program has ended runs no more, the screen's BIOS calls
+     * neither: shown from the System VM then. VNETBIOS tells so of a box
+     * that ended with NetBIOS commands pending) */
+    if (modal && !late) {
         int ask = (r->eax & 0x0F) >= 3, yes = text_screen(title, text, ask);
         r->eax = !ask ? 1 : yes ? 6 : 7;
         return 1;
@@ -808,13 +821,14 @@ static int system_message(struct svcregs *r, int modal)
     m = kmalloc(sizeof(*m) + n);
     if (!m) { r->eflags |= EFL_CF; return 1; }
     m->flags = r->eax;
-    m->cb = r->esi;
+    m->cb = late ? 0 : r->esi;
     m->ref = r->edx;
     for (i = 0; i < sizeof(m->title) - 1 && title[i]; i++) m->title[i] = title[i];
     m->title[i] = 0;
     memcpy(m->text, text, n + 1);
-    vm_event(&sysvm, sysmsg_now, m);
-    r->eax = (u32)m;
+    /* (late: the screen is the box's until it has gone) */
+    vm_event(&sysvm, late ? sysmsg_after : sysmsg_now, m);
+    r->eax = late ? 1 : (u32)m;
     return 1;
 }
 

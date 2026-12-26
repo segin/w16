@@ -512,6 +512,9 @@ int memsvc_hooked(u32 page);                            /* a V86 page some devic
 u32 vm_first_v86_page(void);                            /* vm.c */
 u32 vm_last_v86_page(void);
 u32 vm_global_v86_alloc(u32 n, u32 align, int inquire);
+int mapwin_reserve(u32 least, u32 most);        /* V86MMGR's page mapping (memsvc.c) */
+u32 mapwin_map(u32 lin, u32 n, u32 *h);
+void mapwin_free(u32 h);
 void vm_global_v86_free(void);         /* vm.c: at exit, the arena back */
 u32 vm_temp_v86_area(u32 n);
 int vm_add_instance(u32 lin, u32 len);
