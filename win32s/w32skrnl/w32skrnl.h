@@ -590,7 +590,7 @@ enum {
     W16OP_WINDIR, W16OP_SYSDIR, W16OP_CURDIR, W16OP_SETDIR, W16OP_YIELD,
     W16OP_DEBUGSTR, W16OP_FATAL, W16OP_REGDLL, W16OP_UNREGDLL, W16OP_FSSEL,
     W16OP_GETPROC16, W16OP_PTR16, W16OP_FREEPTR16, W16OP_CB16, W16OP_SETFS,
-    W16OP_FLAT16, W16OP_DOS, W16OP_CLOCKS,
+    W16OP_FLAT16, W16OP_DOS, W16OP_CLOCKS, W16OP_CBDEAD,
     W16OP_COUNT
 };
 
@@ -616,7 +616,7 @@ struct w32_module {
     u32                 entry;      /* Win32 AddressOfEntryPoint (or 0) */
     u32                 img_num;    /* image number passed to W32S 04h/05h */
     u32                 vxd_handle; /* return value from W32S 04h */
-    u32                 refcount;
+    u32                 mark;       /* (loader.c's sweep) */
     u32                 is_dll;
     u32                 hinst16;    /* 16-bit synthetic module instance, or 0 */
     u32                 owner_pid;  /* 0 = shared/system */
@@ -679,12 +679,12 @@ struct w32_process {
     w32_ufilter_fn      ufilter;
     struct w32_tib      tib;
     /* Dynamic TLS table (doubles when full: zero-one-infinity) */
-    u8                 *tls_used;
     void              **tls_vals;
     u32                 tls_cap;
 };
 
 /* w32_process.flags */
+#define W32P_ENDING     0x0002u     /* its DLLs have been told (file.c) */
 #define W32P_UT_LOADED  0x0001u     /* a Universal Thunk has loaded its 16-bit DLL (ut.c) */
 
 /* ---- Global kernel state (vxd.c / file.c / exc.c) ---- */
@@ -929,7 +929,10 @@ char *W32API GetEnvironmentStrings(void);
 u32   W32API GetEnvironmentVariableA(const char *lpName, char *lpBuffer, u32 nSize);
 u32   W32API SetEnvironmentVariableA(const char *lpName, const char *lpValue);
 
-u32   W32API TlsAlloc(void);
+u32   W32API TlsAlloc(void);              /* entry.asm: tls_alloc with its caller */
+u32   W32API tls_alloc(u32 caller);
+void  tls_module_gone(u32 from, u32 to);
+void  loader_detach_process(u32 pid);
 u32   W32API TlsFree(u32 dwTlsIndex);
 void *W32API TlsGetValue(u32 dwTlsIndex);
 u32   W32API TlsSetValue(u32 dwTlsIndex, void *lpTlsValue);

@@ -520,6 +520,7 @@ u32 W32API SetStdHandle(u32 nStdHandle, u32 hHandle)
 /* ---- Process lifecycle (W32S_RunProcess, ExitProcess) ---- */
 
 static void exit_process_work(void);
+static void __cdecl tell_end(void);
 
 static void destroy_process_obj(struct w32_process *p)
 {
@@ -538,8 +539,6 @@ static void destroy_process_obj(struct w32_process *p)
         sys_free(p->cmdline);
     if (p->env_block)
         sys_free(p->env_block);
-    if (p->tls_used)
-        sys_free(p->tls_used);
     if (p->tls_vals)
         sys_free(p->tls_vals);
     sys_free(p);
@@ -691,6 +690,10 @@ u32 W32API W32S_RunProcess(const struct w32s_proc_params *pp)
         run.next = run_frames;
         run_frames = &run;
         rc = w32s_run_on_stack(p->exe_mod->entry, (u32)(stk + size), fs, &run.esp);
+        /* (the entry returned: the end told on the program's stack, as
+           ExitProcess's) */
+        if (w32s_cur_proc == p && !(p->flags & W32P_ENDING))
+            w32s_run_on_stack((u32)tell_end, (u32)(stk + size), fs, &run.esp);
         for (rp = &run_frames; *rp && *rp != &run; rp = &(*rp)->next)
             ;
         if (*rp)
@@ -709,6 +712,9 @@ u32 W32API W32S_RunProcess(const struct w32s_proc_params *pp)
 static void exit_process_work(void)
 {
     struct w32_process *p = w32s_cur_proc;
+    /* (not after a fault: its task is dead, W32S_TaskDied) */
+    if (p)
+        p->flags |= W32P_ENDING;
     if (p) {
         ut_process_end(p->pid);
         w32s_cur_proc = p->next;
@@ -718,6 +724,16 @@ static void exit_process_work(void)
         W32S_Shutdown();
     else
         vxd_process_end();
+}
+
+/* the process's DLLs told of its end, once, by the process itself */
+static void __cdecl tell_end(void)
+{
+    struct w32_process *p = w32s_cur_proc;
+    if (p && !(p->flags & W32P_ENDING)) {
+        p->flags |= W32P_ENDING;
+        loader_detach_process(p->pid);
+    }
 }
 
 /**
@@ -769,6 +785,7 @@ void W32API ExitProcess(u32 uExitCode)
         OutputDebugStringA(b);
     }
 #endif
+    tell_end();
     exit_process_work();
     if (w32s_boot.win16 && w32s_boot.win16->exit_task)
         w32s_boot.win16->exit_task(uExitCode);
@@ -990,69 +1007,93 @@ u32 W32API SetEnvironmentVariableA(const char *lpName, const char *lpValue)
     return 1u;
 }
 
-/* ---- Thread-Local Storage (growable, zero-one-infinity) ---- */
+/* ---- Thread-Local Storage (growable, zero-one-infinity) ----
+ * The slots' numbers are one set for all processes, the values each one's
+ * own: DLLs written for Win32s take a slot in their first process's
+ * DllMain and use its number in the others too. A slot is its module's,
+ * and goes with it. */
+static u32 *tls_owner;                  /* the address that took each slot, 0: free */
+static u32 tls_n;
 
-static int tls_grow(struct w32_process *p)
+/* room for slot i in p's values */
+static int tls_room(struct w32_process *p, u32 i)
 {
-    u32 ncap = p->tls_cap ? p->tls_cap * 2u : 64u;
-    u8 *nu = (u8 *)sys_zalloc(ncap);
-    void **nv = (void **)sys_zalloc(ncap * sizeof(void *));
-    if (!nu || !nv) {
-        if (nu) sys_free(nu);
-        if (nv) sys_free(nv);
+    u32 ncap = p->tls_cap ? p->tls_cap : 64u;
+    void **nv;
+    if (i < p->tls_cap)
+        return 1;
+    while (ncap <= i)
+        ncap *= 2u;
+    nv = (void **)sys_zalloc(ncap * sizeof(void *));
+    if (!nv)
         return 0;
-    }
-    if (p->tls_used) {
-        k_memcpy(nu, p->tls_used, p->tls_cap);
-        sys_free(p->tls_used);
-    }
     if (p->tls_vals) {
         k_memcpy(nv, p->tls_vals, p->tls_cap * sizeof(void *));
         sys_free(p->tls_vals);
     }
-    p->tls_used = nu;
     p->tls_vals = nv;
     p->tls_cap = ncap;
     p->tib.TlsArray = nv;
     return 1;
 }
 
-u32 W32API TlsAlloc(void)
+/**
+ * @brief TlsAlloc (entry.asm's, which adds its caller).
+ * @param caller an address in the module that asks: the slot is its
+ * @return the slot, its value 0 in every process, or FFFFFFFFh
+ */
+u32 W32API tls_alloc(u32 caller)
 {
-    struct w32_process *p = w32s_cur_proc;
+    struct w32_process *p = w32s_cur_proc, *q;
     u32 i;
-    if (!p) {
+    for (i = 0; i < tls_n && tls_owner[i]; i++)
+        ;
+    if (p && i == tls_n) {
+        u32 n = tls_n ? tls_n * 2u : 64u;
+        u32 *t = (u32 *)sys_zalloc(n * sizeof *t);
+        if (t) {
+            if (tls_owner) {
+                k_memcpy(t, tls_owner, tls_n * sizeof *t);
+                sys_free(tls_owner);
+            }
+            tls_owner = t;
+            tls_n = n;
+        }
+    }
+    if (!p || i == tls_n || !tls_room(p, i)) {
         SetLastError(ERROR_NOT_ENOUGH_MEMORY);
         return TLS_OUT_OF_INDEXES;
     }
-    for (i = 0; i < p->tls_cap; i++)
-        if (!p->tls_used[i])
-            break;
-    if (i == p->tls_cap && !tls_grow(p)) {
-        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
-        return TLS_OUT_OF_INDEXES;
-    }
-    p->tls_used[i] = 1u;
-    p->tls_vals[i] = NULL;
+    tls_owner[i] = caller ? caller : 1u;
+    for (q = proc_head; q; q = q->next)
+        if (i < q->tls_cap)
+            q->tls_vals[i] = NULL;
     return i;
+}
+
+/* a module at [from, to) is gone: its slots free */
+void tls_module_gone(u32 from, u32 to)
+{
+    u32 i;
+    for (i = 0; i < tls_n; i++)
+        if (tls_owner[i] >= from && tls_owner[i] < to)
+            tls_owner[i] = 0;
 }
 
 u32 W32API TlsFree(u32 dwTlsIndex)
 {
-    struct w32_process *p = w32s_cur_proc;
-    if (!p || dwTlsIndex >= p->tls_cap || !p->tls_used[dwTlsIndex]) {
+    if (dwTlsIndex >= tls_n || !tls_owner[dwTlsIndex]) {
         SetLastError(ERROR_INVALID_PARAMETER);
         return 0u;
     }
-    p->tls_used[dwTlsIndex] = 0u;
-    p->tls_vals[dwTlsIndex] = NULL;
+    tls_owner[dwTlsIndex] = 0;
     return 1u;
 }
 
 void *W32API TlsGetValue(u32 dwTlsIndex)
 {
     struct w32_process *p = w32s_cur_proc;
-    if (!p || dwTlsIndex >= p->tls_cap || !p->tls_used[dwTlsIndex]) {
+    if (!p || dwTlsIndex >= p->tls_cap || !tls_owner[dwTlsIndex]) {
         SetLastError(ERROR_SUCCESS);   /* (an index not allocated: 0, no error: 3.1's) */
         return NULL;
     }
@@ -1063,7 +1104,7 @@ void *W32API TlsGetValue(u32 dwTlsIndex)
 u32 W32API TlsSetValue(u32 dwTlsIndex, void *lpTlsValue)
 {
     struct w32_process *p = w32s_cur_proc;
-    if (!p || dwTlsIndex >= p->tls_cap || !p->tls_used[dwTlsIndex])
+    if (!p || dwTlsIndex >= tls_n || !tls_owner[dwTlsIndex] || !tls_room(p, dwTlsIndex))
         return 1u;                      /* (an index not allocated: TRUE, nothing kept: 3.1's) */
     p->tls_vals[dwTlsIndex] = lpTlsValue;
     return 1u;

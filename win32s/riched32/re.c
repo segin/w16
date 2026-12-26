@@ -1182,9 +1182,11 @@ static LRESULT CALLBACK re_proc(HWND h, UINT m, WPARAM w, LPARAM l)
 
 BOOL WINAPI riched32_entry(HINSTANCE inst, DWORD reason, LPVOID reserved)
 {
+    static int users;                   /* the processes that have the DLL */
     (void)reserved;
     if (reason == DLL_PROCESS_ATTACH) {
         WNDCLASSA wc;
+        users++;
         re_inst = inst;
         ZeroMemory(&wc, sizeof wc);
         wc.style = CS_GLOBALCLASS | CS_DBLCLKS | CS_PARENTDC;
@@ -1194,7 +1196,7 @@ BOOL WINAPI riched32_entry(HINSTANCE inst, DWORD reason, LPVOID reserved)
         wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
         wc.lpszClassName = "RICHEDIT";
         RegisterClassA(&wc);
-    } else if (reason == DLL_PROCESS_DETACH)
+    } else if (reason == DLL_PROCESS_DETACH && users && !--users)
         UnregisterClassA("RICHEDIT", inst);
     return TRUE;
 }

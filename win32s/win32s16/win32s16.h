@@ -222,6 +222,7 @@ void    thunk_shutdown(void);
 void    thunk_set_thread_stack(DWORD esp32, WORD teb_fs);
 FARPROC thunk_cb16_alloc(DWORD target32, WORD nwords16, WORD mode, WORD teb_fs);
 BOOL    thunk_cb16_free(FARPROC cb16);
+void    thunk_cb16_dead(DWORD from, DWORD to);
 DWORD   thunk_call32(DWORD target32, DWORD esp32, const DWORD FAR *args,
                      WORD nargs, WORD teb_fs);
 

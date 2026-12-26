@@ -28,9 +28,11 @@ unsigned int crt_winmajor_dll, crt_winminor_dll, crt_winver_dll;
 int crt_mb_cur_max_dll = 1;
 
 int crt_errno, crt_doserrno, crt_fpecode;
-static HANDLE heap;
+/* (each process's own: the DLL's data is one for all of them) */
+#define heap GetProcessHeap()
+static int users;                       /* the processes that have the DLL */
 
-/* ---- the heap: one of its own ---- */
+/* ---- the heap: the process's ---- */
 
 void *crt_malloc(size_t n)
 {
@@ -605,9 +607,6 @@ BOOL __stdcall crtdll_entry(HANDLE inst, DWORD reason, void *res)
     (void)inst, (void)res;
     if (reason == 1) {
         DWORD v = GetVersion();
-        heap = HeapCreate(0, 0x10000, 0);
-        if (!heap)
-            heap = GetProcessHeap();
         crt_osver_dll = (v >> 16) & 0xFFFF;     /* (80ACh on Win32s 1.30: the build and the high bit) */
         crt_winmajor_dll = v & 0xFF;
         crt_winminor_dll = (v >> 8) & 0xFF;
@@ -616,11 +615,13 @@ BOOL __stdcall crtdll_entry(HANDLE inst, DWORD reason, void *res)
         crt_basemajor_dll = (v >> 24) & 0xFF;   /* (W32CRT: 80h and ACh) */
         crt_baseminor_dll = (v >> 16) & 0xFF;
         crt_baseversion_dll = (v >> 16) & 0xFFFF;
-        crt_initctype();
-        crt_initerr();
-        crt_initfd();
-        crt_initstdio();
-        crt_inittime();
+        if (!users++) {                 /* (another's open files stay) */
+            crt_initctype();
+            crt_initerr();
+            crt_initfd();
+            crt_initstdio();
+            crt_inittime();
+        }
         init_args();
         init_env();
         {
@@ -629,7 +630,7 @@ BOOL __stdcall crtdll_entry(HANDLE inst, DWORD reason, void *res)
             h[0] = 0;
             h[1] = 0x7FF00000UL;
         }
-    } else if (reason == 0) {
+    } else if (reason == 0 && users && !--users) {
         _cexit();
     }
     return 1;

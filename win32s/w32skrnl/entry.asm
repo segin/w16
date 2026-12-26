@@ -327,6 +327,14 @@ _w32s_run_on_stack:
         pop ebp
         ret
 
+; u32 __stdcall TlsAlloc(void): tls_alloc (file.c) with the caller's address
+extern _tls_alloc@4
+global _TlsAlloc@0
+_TlsAlloc@0:
+        push dword [esp]
+        call _tls_alloc@4
+        ret
+
 ; void __cdecl w32s_exit_jump(u32 code, u32 frame): back to
 ; w32s_run_on_stack's caller with EAX = code
 _w32s_exit_jump:

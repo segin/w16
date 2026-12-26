@@ -471,6 +471,24 @@ FARPROC thunk_cb16_alloc(DWORD target32, WORD nwords16, WORD mode, WORD teb_fs)
     return (FARPROC)MAKELP(ch->code_sel, i * CB16_STUB_SIZE);
 }
 
+/**
+ * @brief The Win32 code at [from, to) is gone (a DLL freed, a program's
+ *        end): the callbacks into it, or that USER32 keeps for a procedure
+ *        in it, stay but only return 0, their arguments off the stack.
+ */
+void thunk_cb16_dead(DWORD from, DWORD to)
+{
+    CB16_CHUNK FAR *ch;
+    WORD i;
+    for (ch = cb16_head; ch; ch = ch->next)
+        for (i = 0; i < CB16_PER_CHUNK; i++) {
+            CB16_SLOT FAR *s = &ch->slots[i];
+            if (s->in_use && ((s->target32 >= from && s->target32 < to) ||
+                              (s->data32 >= from && s->data32 < to)))
+                s->target32 = 0;
+        }
+}
+
 BOOL thunk_cb16_free(FARPROC cb16)
 {
     WORD sel = SELECTOROF((void FAR *)cb16);
@@ -533,6 +551,9 @@ DWORD __cdecl __far w32s_cb16_dispatch(void FAR *node, WORD FAR *args, WORD FAR 
 
     mode = slot->mode & ~W32S_CB_CDECL;
     *nbytes_out = (slot->mode & W32S_CB_CDECL) ? 0 : (WORD)(slot->nwords16 << 1);
+
+    if (!slot->target32)
+        return 0;                       /* (thunk_cb16_dead) */
 
     /* If we are running on a 16-bit alias of a Win32 stack (nested 32->16->32),
      * derive the current Win32 ESP from this frame's stack address minus a

@@ -13,7 +13,7 @@
  *   4. Resolve PE imports (IAT writes while sections are still writable).
  *   5. Protect sections to their PE characteristics with W32S 08h (observed:
  *      4 then 2 for read-only sections).
- *   6. On unload: DllMain(DLL_PROCESS_DETACH), W32S 05h, then W32S 07h
+ *   6. On unload: DllMain(DLL_PROCESS_DETACH) for each process, W32S 05h, then W32S 07h
  *      MEM_RELEASE.
  *
  * Loaded modules live in a linked list on the internal system heap (no fixed
@@ -279,7 +279,6 @@ void loader_init(u32 krnl_base)
         }
     }
     m->is_dll = 1u;
-    m->refcount = 1u;
     m->path = sys_strdup("W32SKRNL.DLL");
     m->name = path_basename(m->path);
     m->next = mod_head;
@@ -438,6 +437,202 @@ static void file_error_box(const char *name)
     W32S_FreePtr16(c16);
 }
 
+/* ---- What each process uses ----
+ * A module is in memory once for all processes, its data too (Win32s has
+ * no copies), but each process is told of on its own: its DLLs' DllMain
+ * is called for it, a DLL's own imports first, as it starts to use them,
+ * and in the opposite order as it stops or ends. A module goes when no
+ * process uses it. (Before, a DLL was told once, of the first process
+ * only, never of an end, and stayed until the last process ended.) */
+struct w32_modref {
+    struct w32_modref  *next;           /* the latest told first */
+    u32                 pid;
+    struct w32_module  *m;
+    u32                 count;          /* LoadLibrary's, or the program itself: 0 as
+                                           another's import only */
+    int                 told;           /* DllMain has been called */
+};
+static struct w32_modref *modrefs;
+static int loading;                     /* images being loaded: not used by anyone yet */
+
+static struct w32_modref *modref_of(u32 pid, const struct w32_module *m)
+{
+    struct w32_modref *x;
+    for (x = modrefs; x; x = x->next)
+        if (x->pid == pid && x->m == m)
+            return x;
+    return NULL;
+}
+
+/**
+ * @brief The modules a module imports from, one by one.
+ * @param m the module
+ * @param i which, from 0
+ * @param got the module, NULL for one that is not there
+ * @return 0 past the last
+ */
+static int import_of(const struct w32_module *m, u32 i, struct w32_module **got)
+{
+    const struct pe_nt_hdrs *nt = (const struct pe_nt_hdrs *)(m->base + *(const u32 *)(m->base + 0x3Cu));
+    const struct pe_import_desc *d;
+    u32 rva;
+    if (m == krnl_mod || nt->OptionalHeader.NumberOfRvaAndSizes <= PE_DIR_IMPORT)
+        return 0;
+    rva = nt->OptionalHeader.DataDirectory[PE_DIR_IMPORT].VirtualAddress;
+    if (!rva || !nt->OptionalHeader.DataDirectory[PE_DIR_IMPORT].Size)
+        return 0;
+    d = (const struct pe_import_desc *)(m->base + rva) + i;
+    if (!d->Name && !d->FirstThunk)
+        return 0;
+    *got = d->Name ? find_mod_by_name((const char *)(m->base + d->Name)) : NULL;
+    return 1;
+}
+
+/* m and all it imports used by process pid, the imports first in line: 0
+ * without memory */
+static int modref_tree(u32 pid, struct w32_module *m)
+{
+    struct w32_modref *x, **pp;
+    struct w32_module *d;
+    u32 i;
+    if (m == krnl_mod || modref_of(pid, m))
+        return 1;
+    x = (struct w32_modref *)sys_zalloc(sizeof *x);
+    if (!x)
+        return 0;
+    x->pid = pid;
+    x->m = m;
+    x->next = modrefs;
+    modrefs = x;
+    for (i = 0; import_of(m, i, &d); i++)
+        if (d && !modref_tree(pid, d))
+            return 0;
+    /* (after its imports) */
+    for (pp = &modrefs; *pp != x; pp = &(*pp)->next)
+        ;
+    *pp = x->next;
+    x->next = modrefs;
+    modrefs = x;
+    return 1;
+}
+
+static void mark_tree(struct w32_module *m)
+{
+    struct w32_module *d;
+    u32 i;
+    if (m->mark)
+        return;
+    m->mark = 1;
+    for (i = 0; import_of(m, i, &d); i++)
+        if (d)
+            mark_tree(d);
+}
+
+static void unload_module_obj(struct w32_module *m);
+
+/* the modules nobody uses any more go */
+static void purge_modules(void)
+{
+    struct w32_module *m, *nxt;
+    struct w32_modref *x;
+    if (loading)
+        return;
+    for (m = mod_head; m; m = nxt) {
+        nxt = m->next;
+        for (x = modrefs; x && x->m != m; x = x->next)
+            ;
+        if (!x && m != krnl_mod)
+            unload_module_obj(m);
+    }
+}
+
+/* one of pid's modules that it has stopped using is told, and forgotten;
+ * all: whether used or not. 0: there is none */
+static int drop_one(u32 pid, int all)
+{
+    struct w32_modref *x, **pp;
+    struct w32_module *m;
+    for (m = mod_head; m; m = m->next)
+        m->mark = 0;
+    for (x = modrefs; x && !all; x = x->next)
+        if (x->pid == pid && x->count)
+            mark_tree(x->m);
+    for (pp = &modrefs; (x = *pp) != NULL; pp = &x->next)
+        if (x->pid == pid && !x->m->mark)
+            break;
+    if (!x)
+        return 0;
+    *pp = x->next;
+    if (x->told && x->m->is_dll && x->m->entry)
+        w32s_call_dllmain(x->m->entry, x->m->base, DLL_PROCESS_DETACH, 0u);     /* (0 at an end too: W32DL) */
+    sys_free(x);
+    return 1;
+}
+
+/**
+ * @brief The current process starts to use a module: DllMain for each DLL
+ *        that comes to it with it.
+ * @return 1, or 0: a DllMain refused, or no memory (nothing is left used)
+ */
+static int use_module(struct w32_module *m)
+{
+    u32 pid = w32s_cur_proc ? w32s_cur_proc->pid : 0u;
+    struct w32_modref *x, *y;
+    int ok = 1;
+    if (m == krnl_mod)
+        return 1;
+    if (!modref_tree(pid, m)) {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        ok = 0;
+    }
+    x = modref_of(pid, m);
+    if (x)
+        x->count++;
+    while (ok) {
+        /* the first in line not told yet (a DllMain may load more) */
+        for (x = NULL, y = modrefs; y; y = y->next)
+            if (y->pid == pid && !y->told)
+                x = y;
+        if (!x)
+            break;
+        x->told = 1;
+        if (x->m->is_dll && x->m->entry &&
+            !w32s_call_dllmain(x->m->entry, x->m->base, DLL_PROCESS_ATTACH, 0u)) {
+#ifdef W32SKRNL_TRACE
+            OutputDebugStringA("W32SKRNL DllMain failed: ");
+            OutputDebugStringA(x->m->name);
+            OutputDebugStringA("\r\n");
+#endif
+            SetLastError(ERROR_INVALID_FUNCTION);
+            x->told = 0;                /* (it refused: no end to tell it of) */
+            ok = 0;
+        }
+    }
+    if (!ok) {
+        u32 err = GetLastError();
+        x = modref_of(pid, m);
+        if (x && x->count)
+            x->count--;
+        while (drop_one(pid, 0))
+            ;
+        purge_modules();
+        SetLastError(err);
+    }
+    return ok;
+}
+
+/**
+ * @brief A process ends: its DLLs are told, the latest first. Run as the
+ *        process, on its stack.
+ */
+void loader_detach_process(u32 pid)
+{
+    while (drop_one(pid, 1))
+        ;
+}
+
+static u32 load_import(const char *name);
+
 static int resolve_imports(struct w32_module *m, const struct pe_nt_hdrs *nt)
 {
     u32 imp_rva, imp_sz;
@@ -465,7 +660,7 @@ static int resolve_imports(struct w32_module *m, const struct pe_nt_hdrs *nt)
             continue;
         }
         dll_name = (const char *)(m->base + desc->Name);
-        hdep = LoadLibraryA(dll_name);  /* (its File Error box: LoadLibraryA's) */
+        hdep = load_import(dll_name);
         if (!hdep) {
 #ifdef W32SKRNL_TRACE
             OutputDebugStringA("W32SKRNL no DLL ");
@@ -548,15 +743,18 @@ static int resolve_imports(struct w32_module *m, const struct pe_nt_hdrs *nt)
 
 /* ---- Unloading a module ---- */
 
-static void unload_module_obj(struct w32_module *m, int call_detach)
+static void unload_module_obj(struct w32_module *m)
 {
     struct w32_module **pp;
     u32 ok = 0;
 
     if (!m || m == krnl_mod)
         return;
-    if (call_detach && m->is_dll && m->entry)
-        w32s_call_dllmain(m->entry, m->base, DLL_PROCESS_DETACH, 0u);
+    /* (16-bit code may still call its procedures: such a call gives 0) */
+    if (m->base && m->size) {
+        win16_call(W16OP_CBDEAD, 2, m->base, m->base + m->size, 0, 0);
+        tls_module_gone(m->base, m->base + m->size);
+    }
     if (m->hinst16 && w32s_boot.win16 && w32s_boot.win16->unregister_dll16)
         w32s_boot.win16->unregister_dll16(m->hinst16);
     for (pp = &mod_head; *pp; pp = &(*pp)->next) {
@@ -576,7 +774,8 @@ static void unload_module_obj(struct w32_module *m, int call_detach)
 
 /* ---- Loading a PE32 image ---- */
 
-struct w32_module *loader_load_pe(const char *path, int is_exe)
+/* the image and those it imports in memory, used by nobody yet */
+static struct w32_module *load_image(const char *path, int is_exe)
 {
     char full[260];
     u32 dos_h = INVALID_HANDLE_VAL;
@@ -599,7 +798,6 @@ struct w32_module *loader_load_pe(const char *path, int is_exe)
     if (!is_exe) {
         struct w32_module *existing = find_mod_by_name(path);
         if (existing) {
-            existing->refcount++;
             return existing;
         }
         dll_file_missing = 0;
@@ -689,7 +887,6 @@ struct w32_module *loader_load_pe(const char *path, int is_exe)
     m->entry = nt.OptionalHeader.AddressOfEntryPoint
                ? (w32_base + nt.OptionalHeader.AddressOfEntryPoint) : 0u;
     m->img_num = next_img_num++;
-    m->refcount = 1u;
 #ifdef W32SKRNL_TRACE
     {
         char b[12];
@@ -728,7 +925,7 @@ struct w32_module *loader_load_pe(const char *path, int is_exe)
     m->vxd_handle = vxd_register_image(m->rec, m->rec[1], m->img_num,
                                        w32s_cur_proc ? (u32)w32s_cur_proc : 0u);
     if (!m->vxd_handle) {
-        unload_module_obj(m, 0);
+        unload_module_obj(m);
         SetLastError(ERROR_NOT_ENOUGH_MEMORY);
         return NULL;
     }
@@ -774,7 +971,7 @@ struct w32_module *loader_load_pe(const char *path, int is_exe)
                               ((sec[i].Characteristics & 0xC0u) == 0x80u ||
                                !sec[i].PointerToRawData) ? 0 : sec[i].SizeOfRawData,
                               (u32)&sec[i])) {
-            unload_module_obj(m, 0);
+            unload_module_obj(m);
             SetLastError(ERROR_BAD_FORMAT);
             return NULL;
         }
@@ -791,7 +988,7 @@ struct w32_module *loader_load_pe(const char *path, int is_exe)
         ok = resolve_imports(m, loaded_nt);
         loading_exe = prev;
         if (!ok) {
-            unload_module_obj(m, 0);
+            unload_module_obj(m);
             return NULL;
         }
     }
@@ -817,36 +1014,57 @@ struct w32_module *loader_load_pe(const char *path, int is_exe)
     }
 
     /* For a Win32 DLL, notify WIN32S16 to build its synthetic 16-bit NE module
-     * table (TK83 / 12.20) and invoke DllMain(DLL_PROCESS_ATTACH). */
+     * table (TK83 / 12.20). */
     if (!is_exe) {
         if (w32s_boot.win16 && w32s_boot.win16->register_dll16)
             m->hinst16 = w32s_boot.win16->register_dll16(m->name, m->base);
-        if (m->entry) {
-            if (!w32s_call_dllmain(m->entry, m->base, DLL_PROCESS_ATTACH, 0u)) {
-#ifdef W32SKRNL_TRACE
-                OutputDebugStringA("W32SKRNL DllMain failed: ");
-                OutputDebugStringA(m->name);
-                OutputDebugStringA("\r\n");
-#endif
-                unload_module_obj(m, 0);
-                SetLastError(ERROR_INVALID_FUNCTION);
-                return NULL;
-            }
-        }
     }
 
     return m;
 }
 
+/**
+ * @brief Loads a program or a DLL for the current process and tells the
+ *        DLLs that come to it.
+ * @param path the file (a DLL is looked for)
+ * @param is_exe the process's program
+ * @return the module, NULL with the last error set
+ */
+struct w32_module *loader_load_pe(const char *path, int is_exe)
+{
+    struct w32_module *m;
+    loading++;
+    m = load_image(path, is_exe);
+    loading--;
+    if (!m) {
+        u32 err = GetLastError();
+        purge_modules();                /* (imports it had brought) */
+        SetLastError(err);
+        return NULL;
+    }
+    if (is_exe && w32s_cur_proc)
+        w32s_cur_proc->exe_mod = m;     /* (GetModuleHandle(NULL) in a DllMain) */
+    if (!use_module(m)) {
+        if (is_exe && w32s_cur_proc)
+            w32s_cur_proc->exe_mod = NULL;
+        return NULL;
+    }
+    return m;
+}
+
+/* a process is gone: what it used, its program too */
 void loader_cleanup_process(u32 pid)
 {
-    struct w32_module *m = mod_head;
-    while (m) {
-        struct w32_module *nxt = m->next;
-        if (m != krnl_mod && m->owner_pid == pid)
-            unload_module_obj(m, 1);
-        m = nxt;
+    struct w32_modref *x, **pp = &modrefs;
+    while ((x = *pp) != NULL) {
+        if (x->pid == pid) {
+            *pp = x->next;
+            sys_free(x);
+        } else {
+            pp = &x->next;
+        }
     }
+    purge_modules();
 }
 
 /* ---- Exported Win32 module APIs ---- */
@@ -889,6 +1107,26 @@ u32 W32API GetModuleFileNameA(u32 hModule, char *lpFilename, u32 nSize)
     return i;
 }
 
+/* the box for a DLL that was not found, if that is why */
+static void missing_box(const char *name)
+{
+    if (!dll_file_missing)
+        return;
+    dll_file_missing = 0;
+    if (!(w32s_cur_proc && (w32s_cur_proc->error_mode & 0x8000u)))
+        file_error_box(name);
+    SetLastError(ERROR_MOD_NOT_FOUND);
+}
+
+/* an import's DLL in memory: its base, 0 without it (and the box) */
+static u32 load_import(const char *name)
+{
+    struct w32_module *m = load_image(name, 0);
+    if (!m)
+        missing_box(name);
+    return m ? m->base : 0u;
+}
+
 /* LoadLibraryA: a DLL whose file is not found gets KERNEL's "File Error /
    Cannot find NAME" box (Win32s 1.30c: tests/win32s/w32ut.c, [W32UT]
    ll=1; Photoshop 4.0.1's CTL3D32.DLL), unless SetErrorMode has
@@ -898,12 +1136,8 @@ u32 W32API GetModuleFileNameA(u32 hModule, char *lpFilename, u32 nSize)
 u32 W32API LoadLibraryA(const char *lpLibFileName)
 {
     struct w32_module *m = loader_load_pe(lpLibFileName, 0);
-    if (!m && dll_file_missing) {
-        dll_file_missing = 0;
-        if (!(w32s_cur_proc && (w32s_cur_proc->error_mode & 0x8000u)))
-            file_error_box(lpLibFileName);
-        SetLastError(ERROR_MOD_NOT_FOUND);
-    }
+    if (!m)
+        missing_box(lpLibFileName);
     return m ? m->base : 0u;
 }
 
@@ -917,17 +1151,22 @@ u32 W32API LoadLibraryExA(const char *lpLibFileName, u32 hFile, u32 dwFlags)
 u32 W32API FreeLibrary(u32 hLibModule)
 {
     struct w32_module *m = find_mod_by_base(hLibModule);
+    struct w32_modref *x;
     if (!m) {
         SetLastError(ERROR_INVALID_HANDLE);
         return 0u;
     }
     if (m == krnl_mod)
         return 1u;
-    if (m->refcount > 1u) {
-        m->refcount--;
-        return 1u;
+    x = modref_of(w32s_cur_proc ? w32s_cur_proc->pid : 0u, m);
+    if (!x || !x->count)
+        return 1u;                      /* (an import stays with who imports it) */
+    if (!--x->count) {
+        u32 pid = x->pid;
+        while (drop_one(pid, 0))
+            ;
+        purge_modules();
     }
-    unload_module_obj(m, 1);
     return 1u;
 }
 

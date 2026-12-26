@@ -493,6 +493,13 @@ DWORD W32S16API op_dos(DWORD req)
     return (DWORD)cf;
 }
 
+/* the Win32 code at [from, to) is gone: calls to it from 16-bit code give 0 */
+DWORD W32S16API op_cbdead(DWORD from, DWORD to)
+{
+    thunk_cb16_dead(from, to);
+    return 0;
+}
+
 extern int __cdecl __far w32s_timer(DWORD FAR *out);
 /* the timer's clocks, 8 bytes at out (Win32): 1, or 0 without them */
 DWORD W32S16API op_clocks(DWORD out)
@@ -528,7 +535,7 @@ static FARPROC const ops[] = {
     (FARPROC)op_yield, (FARPROC)op_debugstr, (FARPROC)op_fatal, (FARPROC)op_regdll,
     (FARPROC)op_unregdll, (FARPROC)op_fssel, (FARPROC)op_getproc16, (FARPROC)op_ptr16,
     (FARPROC)op_freeptr16, (FARPROC)op_cb16, (FARPROC)op_setfs,
-    (FARPROC)op_flat16, (FARPROC)op_dos, (FARPROC)op_clocks
+    (FARPROC)op_flat16, (FARPROC)op_dos, (FARPROC)op_clocks, (FARPROC)op_cbdead
 };
 
 /* ---- the boot block (W32SKRNL's struct w32s_boot_info) ---- */
