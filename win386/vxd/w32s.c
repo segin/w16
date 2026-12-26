@@ -1060,6 +1060,11 @@ void __cdecl w32s_api(struct vregs *r)
         }
         {
             vu32 a = 0;
+            if (trace_on) {
+                tput("W32S: 1Dh address "); thex(b[0]); tput(" size "); thex(b[1]);
+                tput(" type "); thex(b[2]); tput(" prot "); thex(b[3]);
+                tend();
+            }
             c->eax = virtual_alloc(c->ecx, b[0], b[1], b[2], b[3], &a);
             c->edx = c->eax ? 0 : a;
         }

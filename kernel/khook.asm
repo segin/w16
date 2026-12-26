@@ -367,8 +367,11 @@ NOTIFY_DEFAULT_ENTRY:
         pop bp
         retf 6
 
-; u16 __cdecl lnotify_call(u16 ds, u32 proc, u16 msg, u16 h, u16 arg): call
-; a heap's LocalNotify procedure, Pascal, with DS = the heap's segment
+; u16 __cdecl lnotify_call(u16 ds, u32 proc, u16 msg, u16 h, u16 arg, u16
+; info): call a heap's LocalNotify procedure, Pascal, with DS = the heap's
+; segment, DI = its information block and CX = DX = arg, as 3.1's (TK106):
+; OLE 2's COMPOBJ reads the block through DI (it read through a selector
+; left there, and 7-Zip's installer ended in a page fault)
 global _lnotify_call
 _lnotify_call:
         push bp
@@ -379,6 +382,11 @@ _lnotify_call:
         push word [bp + 12]
         push word [bp + 14]
         push word [bp + 16]
+        mov ax, [bp + 12]
+        mov si, [bp + 14]
+        mov cx, [bp + 16]
+        mov dx, cx
+        mov di, [bp + 18]
         mov ds, [bp + 6]
         call far [ss:bp + 8]
         pop di

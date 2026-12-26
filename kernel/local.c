@@ -368,7 +368,8 @@ static u16 h_flags(const lheap *hp, u16 h) { return B(hp->seg, h + HE_FLAGS); }
 
 /* ---- the heap's LocalNotify procedure (tests/apps/tk54.c, Windows 3.1
    under KRNL286 and KRNL386 alike): KERNEL calls it, Pascal (wMsg, hMem,
-   wArg), with DS = the heap's segment:
+   wArg), with DS = the heap's segment, DI = its information block and CX
+   = wArg (TK106):
      LN_OUTOFMEM (0) when a request does not fit after compacting and
        discarding, wArg = the arena bytes it needs (1000 fixed: 3ECh);
        TRUE: KERNEL tries again (and asks again if it still does not fit),
@@ -387,14 +388,14 @@ static u16 h_flags(const lheap *hp, u16 h) { return B(hp->seg, h + HE_FLAGS); }
 #define LN_DISCARD      2
 
 extern void __far __pascal notify_default_entry(void);   /* khook.asm */
-extern u16 __cdecl lnotify_call(u16 ds, u32 proc, u16 msg, u16 h, u16 arg);
+extern u16 __cdecl lnotify_call(u16 ds, u32 proc, u16 msg, u16 h, u16 arg, u16 info);
 
 static u16 notify(const lheap *hp, u16 msg, u16 h, u16 arg)
 {
     u32 proc = *(u32 FAR *)MK_FP(hp->seg, hp->info + LI_NOTIFY);
     if (!proc)
         return msg != LN_OUTOFMEM;      /* UNVERIFIED: no procedure */
-    return lnotify_call(hp->seg, proc, msg, h, arg);
+    return lnotify_call(hp->seg, proc, msg, h, arg, hp->info);
 }
 
 /* a procedure of the program's (not KERNEL's, which moves nothing for
