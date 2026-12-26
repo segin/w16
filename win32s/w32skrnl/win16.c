@@ -98,7 +98,9 @@ static void __cdecl k_unregdll(u32 h)
    W32S_RunProcess (w32s_exit_jump), which returns to WIN32S16 */
 static void __cdecl k_exit(u32 code)
 {
-    w32s_exit_jump(code);
+    u32 f = w32s_run_frame();
+    if (f)
+        w32s_exit_jump(code, f);
 }
 
 static struct w32s_win16_ops k_ops;

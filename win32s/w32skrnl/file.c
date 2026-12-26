@@ -13,6 +13,24 @@ struct w32_process *w32s_cur_proc_var;
 static struct w32_process *proc_head;
 static u32 next_pid = 1u;
 
+/* the programs running, the newest first: where each one's ExitProcess goes
+   back to (w32s_run_on_stack); each on W32S_RunProcess's own stack */
+struct run_frame {
+    struct run_frame *next;
+    u32 task, esp;
+};
+static struct run_frame *run_frames;
+
+/** @brief The frame of the program the current task runs. @return 0: none */
+u32 w32s_run_frame(void)
+{
+    struct run_frame *f;
+    u32 t = w32s_boot.cur_tdb_ptr ? *(volatile u16 *)W32S_Flat16(w32s_boot.cur_tdb_ptr) : 0;
+    for (f = run_frames; f && t && f->task != t; f = f->next)
+        ;
+    return f ? f->esp : 0;
+}
+
 /**
  * @brief The current process, as an lvalue: on each use KERNEL's current
  *        TDB (THHOOK's CurTDB, whose 16:16 address WIN32S16 gives in the
@@ -536,6 +554,7 @@ u32 W32API W32S_RunProcess(const struct w32s_proc_params *pp)
 {
     struct w32_process *p;
     struct w32_process *prev;
+    struct run_frame run, **rp;
     u32 rc = 0;
 
     if (!w32s_initialized || !pp || pp->size < sizeof *pp || !pp->exe_path) {
@@ -665,7 +684,15 @@ u32 W32API W32S_RunProcess(const struct w32s_proc_params *pp)
         /* (WIN32S16 loads it when 16-bit code calls the program back) */
         if (fs)
             win16_call(W16OP_SETFS, 1, fs, 0, 0, 0);
-        rc = w32s_run_on_stack(p->exe_mod->entry, (u32)(stk + size), fs);
+        run.task = pp->htask16;
+        run.esp = 0;
+        run.next = run_frames;
+        run_frames = &run;
+        rc = w32s_run_on_stack(p->exe_mod->entry, (u32)(stk + size), fs, &run.esp);
+        for (rp = &run_frames; *rp && *rp != &run; rp = &(*rp)->next)
+            ;
+        if (*rp)
+            *rp = run.next;
     }
     /* the entry returned, or ExitProcess came back here: the process is
        gone (ExitProcess's work done once) */
@@ -703,6 +730,13 @@ static void exit_process_work(void)
 u32 W32API W32S_TaskDied(u32 htask16)
 {
     struct w32_process *p, *prev = w32s_cur_proc;
+    struct run_frame **rp;
+    /* (its frame is on a stack the next program gets) */
+    for (rp = &run_frames; *rp; )
+        if ((*rp)->task == (u16)htask16)
+            *rp = (*rp)->next;
+        else
+            rp = &(*rp)->next;
     for (p = proc_head; p && p->htask16 != (u16)htask16; p = p->next)
         ;
     if (!p)

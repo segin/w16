@@ -797,8 +797,9 @@ const char *w32_path(const char *p, char *buf, u32 cap);
 extern u16 w32s_hinst16;
 /* entry.asm: the entry run on a stack of its own; ExitProcess comes back
    to w32s_run_on_stack's caller through w32s_exit_jump */
-u32  __cdecl w32s_run_on_stack(u32 entry, u32 stack_top, u16 fs);
-void __cdecl w32s_exit_jump(u32 code);
+u32  __cdecl w32s_run_on_stack(u32 entry, u32 stack_top, u16 fs, u32 *frame);
+void __cdecl w32s_exit_jump(u32 code, u32 frame);
+u32 w32s_run_frame(void);               /* file.c: the current task's program's */
 u32  W32API W32S_RunProcess(const struct w32s_proc_params *pp);
 u32  W32API W32S_TaskDied(u32 htask16);
 void *W32API W32S_SharedHeap(void);

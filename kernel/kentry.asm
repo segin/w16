@@ -565,6 +565,13 @@ task_tramp:
         xor ax, ax
         retf
 
+; a task whose stack went (task.c switch_to) is switched to here, on its
+; first stack: it ends, exit code FFh as after a fault
+global _task_lost
+_task_lost:
+        mov al, 0FFh
+        jmp task_exit_al
+
 ; AL = exit code. Leaves the task's stack for KERNEL's exit stack and ends
 ; the task there (task_exit_c does not return).
 task_exit_al:

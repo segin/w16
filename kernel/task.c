@@ -689,10 +689,49 @@ u16 task_box_stack(u16 t, u16 *ss, u16 *sp)
     return 1;
 }
 
+extern void __far task_lost(void);      /* kentry.asm */
+#pragma aux task_lost "_*"
+
+/**
+ * @brief A task to switch to whose stack's selector is no longer one (a
+ * Win32 program's stack is its Win32s session's: it ended first). Loading
+ * SS faulted in KERNEL, which ended Windows; now the task ends alone, on
+ * the stack it started with.
+ * @param t the task
+ * @return 0: it has no stack left at all and cannot run
+ */
+static int stack_check(u16 t)
+{
+    u16 ss, sp, i;
+    u16 FAR *f;
+    if (seg_writable(TW(t, TDB_SSSP + 2)))
+        return 1;
+    kdbg("w16: a task's stack is gone: ");
+    log_name(t);
+    kdbg("\r\n");
+    if (!task_box_stack(t, &ss, &sp))
+        return 0;
+    sp -= 22;                           /* what task_switch pops */
+    f = (u16 FAR *)MK_FP(ss, sp);
+    for (i = 0; i < 9; i++)
+        f[i] = 0;
+    f[9] = FP_OFF((void FAR *)task_lost);
+    f[10] = FP_SEG((void FAR *)task_lost);
+    TW(t, TDB_SSSP) = sp;
+    TW(t, TDB_SSSP + 2) = ss;
+    return 1;
+}
+
 static void switch_to(u16 t)
 {
     u16 from = cur_task;
     static u16 have87 = 0xFFFF;
+
+    if (!stack_check(t)) {
+        TW(t, TDB_EVENTS) = 0;
+        in_sched = 0;
+        return;
+    }
 
     heap_check("task switch", 0);
     wd_progress();                      /* [w16] hangwatch (winboot.c) */

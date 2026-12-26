@@ -6358,14 +6358,15 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         r=ok
         for m in e p g; do
             if grep -q '^skip' "$out/w32fault-$m.txt"; then :
-            elif ! grep -q '^ok   ref' "$out/w32fault-$m.txt" || ! grep -q '^ok   tree' "$out/w32fault-$m.txt"; then
+            elif ! grep -q '^ok   ref' "$out/w32fault-$m.txt" || ! grep -q '^ok   tree' "$out/w32fault-$m.txt" ||
+                 ! grep -q '^ok   own' "$out/w32fault-$m.txt"; then
                 r="$m: $(grep -m1 FAIL "$out/w32fault-$m.txt" || echo 'no result') ($out/w32fault-$m.txt)"
                 break
             fi
         done
         if grep -q '^skip' "$out/w32fault-e.txt"; then
             echo "ok   w32fault: skipped ($(sed -n 's/^skip: //p' "$out/w32fault-e.txt"))"
-        elif [ "$r" = ok ]; then echo "ok   w32fault: Win32 programs' faults and ends on w16's tree as on 3.1, Win32s going on"
+        elif [ "$r" = ok ]; then echo "ok   w32fault: Win32 programs' faults and ends on w16's tree as on 3.1, with Microsoft's Win32s and with w16's, Win32s going on"
         else echo "FAIL w32fault: $r"; fails=$((fails + 1)); fi ;;
     installers)
         # third-party installers on the install tree against 3.1

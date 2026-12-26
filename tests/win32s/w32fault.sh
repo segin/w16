@@ -27,6 +27,9 @@
 #   tree   w16's install tree alone (its WIN386 and W32S device) with
 #          Win32s's files taken from the reference install at test time,
 #          as tests/win32s/w32mrun.sh does
+#   own    w16's install tree alone with w16's own Win32s, no file of
+#          Microsoft's (until 2026-12-26 the first of two programs to end
+#          took the Win32s session from the other, and Windows with it)
 # Checked in each part: W32F's log (C:\W32F.LOG: the fault and nothing
 # after it in the faulting program, every program's end), C:\W32F.END, and
 # on w16's tree no crash report that ended Windows (one for a program's
@@ -36,8 +39,8 @@
 # and never committed. Without the reference install the test says so and
 # passes ("skip").
 #
-#   usage: tests/win32s/w32fault.sh [-o OUTDIR] [-m MODE] [-w] [PART ...]  (default: ref tree)
-# W32FAULT_ARGS: more tests/dropin.sh options for the tree part (blanks
+#   usage: tests/win32s/w32fault.sh [-o OUTDIR] [-m MODE] [-w] [PART ...]  (default: ref tree own)
+# W32FAULT_ARGS: more tests/dropin.sh options for the tree and own parts (blanks
 # split them); W32FAULT_SECS: the time limit (default 400).
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only: never the user's desktop
@@ -59,7 +62,7 @@ g) runs="${beside}C:\\W32FG.EXE" ;;
 e) runs='C:\W32FO.EXE C:\W32FW.EXE' beside=x ;;
 *) echo "FAIL w32fault: unknown mode $mode"; exit 2 ;;
 esac
-parts=${*:-ref tree}
+parts=${*:-ref tree own}
 [ -f "$ref/WINDOWS/SYSTEM/W32SYS.DLL" ] ||
     { echo "skip: no Win32s reference install at $ref (W16_WIN32S_REF)"; exit 0; }
 [ -n "$out" ] || out=$(mktemp -d)
@@ -131,6 +134,12 @@ for p in $parts; do
         r=$(check tree W16)
         if [ "$r" = ok ]; then echo "ok   tree: $what on w16's tree"
         else echo "FAIL tree: $r ($out/tree)"; fails=$((fails + 1)); fi ;;
+    own)
+        # shellcheck disable=SC2086
+        run own -T "$root/build/w16" -3 -i '386Enh:+device=C:\W16\SYSTEM\WIN32S\W32S.386' ${W32FAULT_ARGS:-}
+        r=$(check own W16)
+        if [ "$r" = ok ]; then echo "ok   own: $what on w16's own Win32s"
+        else echo "FAIL own: $r ($out/own)"; fails=$((fails + 1)); fi ;;
     *) echo "FAIL w32fault: unknown part $p"; fails=$((fails + 1)) ;;
     esac
 done

@@ -549,7 +549,7 @@ static DWORD w32_of(void FAR *p)
 static DWORD krnl_export(const char *name)
 {
     DWORD b = g_info.krnl_w32_base, nt, dir, n, names, ords, funcs, i;
-    if (!b)
+    if (!b || !w32s_flat_ds)            /* (none, or the session has ended) */
         return 0;
     w32s_flat_read(w32s_flat_ds, b + 0x3C, &nt, 4);
     w32s_flat_read(w32s_flat_ds, b + nt + 0x78, &dir, 4);
@@ -667,7 +667,7 @@ void __cdecl __far __loadds w32s16_task(WORD hinst, WORD pdb, LPSTR cmd, WORD sh
     DWORD FAR *result = NULL;
     WORD i = 0, n = 0, k;
     DWORD init, run, code = 1, a;
-    BOOL started = FALSE;
+    volatile BOOL started = FALSE;      /* (in memory: used after the program) */
     /* the task's message queue, as any Windows program's start makes it
        (without it GetMessage found no queue and returned at once) */
     InitApp((HINSTANCE)hinst);
@@ -766,9 +766,16 @@ void __cdecl __far __loadds w32s16_task(WORD hinst, WORD pdb, LPSTR cmd, WORD sh
     if (result)
         *result = 0;                    /* started */
     a = w32_of(&pp);
-    live_start(pp.htask16);
+    /* (this task, not pp's: pp is one for all, the next program's start
+       writes its own there. With two running, the end of the one started
+       first took the mark off the other: it was ended a second time at
+       its exit, and the session went from under the other, whose stack
+       is the session's: KERNEL faulted switching to it) */
+    live_start(GetCurrentTask());
     code = thunk_call32(run, 0, &a, 1, 0);
-    live_end(pp.htask16);
+    /* (asked again: ExitProcess jumps back to here, and what a register
+       held before the call is gone) */
+    live_end(GetCurrentTask());
 out:
     thunk_task_end(GetCurrentTask());
     /* (only a start counted is ended: an end without one took the count

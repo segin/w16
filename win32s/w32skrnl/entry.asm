@@ -23,7 +23,6 @@ segment _DATA public align=16 class=DATA use32 flat
 group DGROUP _DATA
 
 segment _DATA
-run_esp dd 0
 
 segment _TEXT
 
@@ -296,10 +295,12 @@ _w32s_call_exe_entry:
         pop ebp
         ret
 
-; u32 __cdecl w32s_run_on_stack(u32 entry, u32 stack_top, u16 fs)
+; u32 __cdecl w32s_run_on_stack(u32 entry, u32 stack_top, u16 fs, u32 *frame)
 ; The program's entry on its own stack, FS its TIB's selector (0: kept).
 ; Its return value comes back; so does ExitProcess's code, through
-; w32s_exit_jump, which goes back to the frame saved here.
+; w32s_exit_jump, which is given what is put at *frame here. (Kept on the
+; program's stack too, for the entry's own return: with one variable for
+; all, two programs left through each other's frame.)
 _w32s_run_on_stack:
         push ebp
         mov ebp, esp
@@ -307,33 +308,31 @@ _w32s_run_on_stack:
         push esi
         push edi
         push fs
-        push dword [run_esp]            ; (a nested run's frame kept)
-        mov [run_esp], esp
+        mov eax, [ebp + 20]
+        mov [eax], esp
         mov eax, [ebp + 8]
         mov edx, [ebp + 12]
         mov ecx, [ebp + 16]
         and ecx, 0FFFFh
         jz .nofs
         mov fs, cx
-.nofs:  mov esp, edx
+.nofs:  mov [edx - 4], esp
+        lea esp, [edx - 4]
         call eax
-.back:  mov esp, [run_esp]
-        pop dword [run_esp]
-        pop fs
+        mov esp, [esp]
+.back:  pop fs
         pop edi
         pop esi
         pop ebx
         pop ebp
         ret
 
-; void __cdecl w32s_exit_jump(u32 code): back to w32s_run_on_stack's
-; caller with EAX = code (nothing if no program runs)
+; void __cdecl w32s_exit_jump(u32 code, u32 frame): back to
+; w32s_run_on_stack's caller with EAX = code
 _w32s_exit_jump:
         mov eax, [esp + 4]
-        cmp dword [run_esp], 0
-        je .none
+        mov esp, [esp + 8]
         jmp _w32s_run_on_stack.back
-.none:  ret
 
 ; s32 __cdecl w32s_interlocked_inc(volatile s32 *p)
 _w32s_interlocked_inc:

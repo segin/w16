@@ -154,7 +154,9 @@ WORD __cdecl __far w32s_stk16_enter(DWORD win32_esp, WORD FAR *out_sp)
     /* Reuse the active alias if it provides at least 8 KB of downward 16-bit
      * stack headroom below `lin` and covers the 36-byte register frame above it. */
     for (n = stk16_top; n; n = n->next) {
-        if (lin >= n->base + 0x2000UL && lin <= n->base + 0xFFD0UL) {
+        /* (the task's own only: another's, over a stack next to this one,
+           went with that task, and this one had no stack any more) */
+        if (n->owner == GetCurrentTask() && lin >= n->base + 0x2000UL && lin <= n->base + 0xFFD0UL) {
             n->ref++;
             *out_sp = (WORD)(lin - n->base);
             return n->sel;
