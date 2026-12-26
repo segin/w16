@@ -318,6 +318,23 @@ void pk_dac(int start, int n)
     }
 }
 
+/**
+ * @brief Does what is written to a 16-colour mode's memory arrive?
+ *
+ * Not on QEMU's standard VGA in a mode of its VESA BIOS: its memory stays
+ * 0, the screen black. Its BIOS has 800 x 600 as mode 6Ah too (VESA's
+ * number for it before the extension), which is a plain VGA's and works.
+ */
+static int planes_work(void)
+{
+    volatile BYTE __far *p = (volatile BYTE __far *)MK_FP(vga_sel, 0);
+    BYTE got;
+    *p = 0x5A;                          /* (all planes, as the BIOS leaves it) */
+    got = *p;
+    *p = 0;
+    return got == 0x5A;
+}
+
 /* the chosen mode on the hardware (Enable; a switch back in 386 Enhanced
    mode) */
 void svga_hw_enable(void)
@@ -331,6 +348,8 @@ void svga_hw_enable(void)
     int10r(0x4F02, vbe_mode | (pk_lfb ? 0x4000 : 0), 0, 0);
     pk_bank_reset();
     if (!pk_mode) {
+        if (scr_w == 800 && scr_h == 600 && !planes_work())
+            int10(0x006A, 0, 0, 0);
         set_palette();
         return;
     }
