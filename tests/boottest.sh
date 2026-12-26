@@ -6361,7 +6361,7 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         "$root/tests/win32s/w32sdev.sh" "$out/w32sdev" > "$out/w32sdev.txt" 2>&1 || true
         if grep -q '^skip' "$out/w32sdev.txt"; then
             echo "ok   w32sdev: skipped (no Win32s reference install)"
-        elif grep -q '^ok' "$out/w32sdev.txt"; then grep '^ok' "$out/w32sdev.txt"
+        elif grep -q '^ok' "$out/w32sdev.txt" && ! grep -q '^FAIL' "$out/w32sdev.txt"; then grep '^ok' "$out/w32sdev.txt"
         else echo "FAIL w32sdev: $(grep -m1 FAIL "$out/w32sdev.txt" || echo 'no result') ($out/w32sdev)"; fails=$((fails + 1)); fi ;;
     w32dll)
         # DLLs shared by two Win32 programs (tests/win32s/w32dl.sh; skipped

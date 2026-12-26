@@ -695,8 +695,8 @@ static int file_read(const char *path, vu32 off, vu32 n, vu32 to)
  * a mapping's contents in pages of its own (a reservation), filled from
  * the file when the mapping is made (3.1 reads each page when it is first
  * touched), and a view's page table entries name those pages. Changed
- * pages are written whole, as on 3.1, where a file grows to the page's
- * end with them; w16's writes them when a view goes too (3.1's lost a
+ * pages are written up to the mapping's size (3.1 writes them whole: a
+ * file grows to the page's end), and when a view goes too (3.1's lost a
  * change made just before that). */
 #define NFILE 256
 #define STORE_OWNER 0xFFFFFFFFu
@@ -743,14 +743,15 @@ static vu32 seek_get(vu32 h)
 }
 static void seek_back(vu32 h, vu32 pos) { dos(0x4200, h, pos >> 16, pos & 0xFFFF, NULL); }
 
-/* the page at linear address from into the open DOS handle h at off */
-static void page_write(vu32 h, vu32 off, vu32 from)
+/* n bytes (a page at most) at linear address from into the open DOS
+ * handle h at off */
+static void page_write(vu32 h, vu32 off, vu32 from, vu32 n)
 {
     vu32 xb = L->xbuf_lin(), xs = L->xbuf_size(), chunk, k, i, got;
     if (xs < 0x400 || !dos(0x4200, h, off >> 16, off & 0xFFFF, NULL)) return;
     chunk = (xs - 0x200) & ~0x1FFu;
-    for (i = 0; i < PAGE; i += k) {
-        k = PAGE - i < chunk ? PAGE - i : chunk;
+    for (i = 0; i < n; i += k) {
+        k = n - i < chunk ? n - i : chunk;
         vcopy((void *)(xb + 0x200), (const void *)(from + i), k);
         /* (an error is not told, as 3.1's) */
         if (!dos(0x4000, h, k, 0x200, &got) || got < k) return;
@@ -768,7 +769,12 @@ static void view_flush(struct region *g)
         if (!any) { any = 1; psp = task_psp_in(); pos = seek_get(f->dos); }
         *p &= ~PTE_D;
         L->flush();
-        page_write(f->dos, g->voff + a, f->store + g->voff + a);
+        /* (no further than the mapping's own size: 3.1 writes the whole
+         * page, and a file of 16 bytes grew to 4096 with zeros) */
+        if (g->voff + a < f->size) {
+            vu32 left = f->size - (g->voff + a);
+            page_write(f->dos, g->voff + a, f->store + g->voff + a, left < PAGE ? left : PAGE);
+        }
     }
     if (any) { seek_back(f->dos, pos); task_psp_out(psp); }
 }
