@@ -639,7 +639,9 @@ static BOOL get_message(MSG __far *m, HWND hf, UINT lo, UINT hi, UINT flags, BOO
         if (posted_message(hq, hf, lo, hi, remove, m))
             break;
         q = q_of(hq);
-        if (q->quit && in_filter(WM_QUIT, lo, hi)) {
+        /* WM_QUIT whatever the filter, once nothing posted is left (3.1,
+           US61: PeekMessage for WM_USER of one window gave it) */
+        if (q->quit && !q->count) {
             m->hwnd = 0;
             m->message = WM_QUIT;
             m->wParam = q->quitcode;
@@ -694,9 +696,9 @@ static BOOL get_message(MSG __far *m, HWND hf, UINT lo, UINT hi, UINT flags, BOO
     q->msgtime = m->time;
     q->msgpos = MAKELONG(m->pt.x, m->pt.y);
     /* WH_GETMESSAGE (3.1 SDK, GetMsgProc: lParam the MSG, which the hook
-       may change); UNVERIFIED whether 3.1 calls it for PM_NOREMOVE too */
+       may change), for PM_NOREMOVE too, wParam the flags (3.1, US61) */
     if (hook_set(WH_GETMESSAGE))
-        call_hook(WH_GETMESSAGE, HC_ACTION, 0, (LPARAM)m);
+        call_hook(WH_GETMESSAGE, HC_ACTION, flags, (LPARAM)m);
     return TRUE;
 }
 

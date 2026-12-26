@@ -3870,7 +3870,7 @@ $(GRPS:%=$(W16)/%.GRP): $(W16)/%: assets/progman/%
 GRP_ICONS := $(DOS)/PROGMAN.EXE $(DOS)/CONTROL.EXE $(DOS)/NOTEPAD.EXE $(DOS)/CARDFILE.EXE $(DOS)/CALC.EXE $(DOS)/CLOCK.EXE \
              $(DOS)/WRITE.EXE $(DOS)/WINFILE.EXE $(DOS)/REGEDIT.EXE $(DOS)/PIFEDIT.EXE $(DOS)/VMTASK.EXE \
              $(DOS)/CLIPBRD.EXE $(DOS)/KLONDIKE.EXE $(DOS)/REVERSI.EXE $(DOS)/CHARMAP.EXE \
-             $(DOS)/PRINTMAN.EXE $(DOS)/PBRUSH.EXE $(DOS)/SOUNDREC.EXE $(DOS)/CALENDAR.EXE
+             $(DOS)/PRINTMAN.EXE $(DOS)/PBRUSH.EXE $(DOS)/SOUNDREC.EXE $(DOS)/CALENDAR.EXE $(DOS)/RECORDER.EXE
 groups: $(GRP_ICONS)
 	for g in $(GRPS); do python3 tools/mkgrp.py -d $(DOS) assets/progman/$$g.txt assets/progman/$$g.GRP || exit 1; done
 grpcheck: $(GRP_ICONS)
@@ -4190,6 +4190,16 @@ $(DOS)/US54.EXE: $(B)/tests/start.o $(B)/tests/us54.o tests/apps/app.lnk
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/us54.map file { $(B)/tests/start.o $(B)/tests/us54.o }
 dos: $(DOS)/US54.EXE
+# US61: windows and messages, the specification's claims (tests/apps/us61.c)
+$(B)/tests/us61.o: tests/apps/us61ref.h tests/apps/tklog.h
+$(DOS)/US61.EXE: $(B)/tests/start.o $(B)/tests/us61.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/us61.map file { $(B)/tests/start.o $(B)/tests/us61.o }
+$(DOS)/US61N.EXE: $(DOS)/US61.EXE tools/nemark.py
+	cp $< $@
+	python3 tools/nemark.py $@ 3.10
+dos: $(DOS)/US61.EXE $(DOS)/US61N.EXE
 # US27: USER's functions given a bad pointer, USER's "__GP" (tests/apps/us27.c,
 # us27s.asm: the TOOLHELP fault callback; us27.rc)
 $(B)/tests/us27.o: tests/apps/us27ref.h tests/apps/tklog.h

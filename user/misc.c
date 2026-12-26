@@ -609,24 +609,111 @@ void screensave_run(void)
 }
 
 static BOOL spi(UINT what, UINT ui, void __far *pv, UINT ini);
+/* mdi.c: the icon titles' font, all of them placed anew */
+void icon_logfont(LOGFONT __far *lf);
+void icon_setfont(const LOGFONT __far *lf);
+void retitle_icons(void);
 
 /* SPIF_SENDWININICHANGE after a change: WM_WININICHANGE to every top-level
-   window, lParam "Windows" (3.1, US43: SPI_SETFASTTASKSWITCH with flags 3;
-   UNVERIFIED for the other actions, here alike) */
+   window, lParam the section, "Windows" (3.1, US43: SPI_SETFASTTASKSWITCH
+   with flags 3) or "Desktop" */
 BOOL WINAPI SystemParametersInfo(UINT what, UINT ui, void __far *pv, UINT ini)
 {
-    static const char sect[] = "Windows";
+    static const char windows[] = "Windows", desktop[] = "Desktop";
+    LPCSTR sect = 0;
     BOOL r = spi(what, ui, pv, ini);
     if (r && (ini & SPIF_SENDWININICHANGE)) {
         switch (what) {
         case SPI_SETBEEP: case SPI_SETMOUSE: case SPI_SETBORDER: case SPI_SETKEYBOARDSPEED:
         case SPI_SETSCREENSAVETIMEOUT: case SPI_SETSCREENSAVEACTIVE: case SPI_SETKEYBOARDDELAY:
-        case SPI_SETFASTTASKSWITCH:
-            SendMessage(HWND_BROADCAST, WM_WININICHANGE, 0, (LPARAM)(LPCSTR)sect);
+        case SPI_SETFASTTASKSWITCH: case SPI_SETMENUDROPALIGNMENT: case SPI_SETDOUBLECLKWIDTH:
+        case SPI_SETDOUBLECLKHEIGHT: case SPI_SETDOUBLECLICKTIME: case SPI_SETMOUSEBUTTONSWAP:
+            sect = windows;
+            break;
+        case SPI_ICONHORIZONTALSPACING: case SPI_ICONVERTICALSPACING:
+            if (pv)                     /* (asked, not set) */
+                break;
+            /* fall through */
+        case SPI_SETGRIDGRANULARITY: case SPI_SETDESKWALLPAPER: case SPI_SETDESKPATTERN:
+        case SPI_SETICONTITLEWRAP: case SPI_SETICONTITLELOGFONT:
+            sect = desktop;
             break;
         }
+        if (sect)
+            SendMessage(HWND_BROADCAST, WM_WININICHANGE, 0, (LPARAM)sect);
     }
     return r;
+}
+
+/** @brief A number into WIN.INI [Desktop]. */
+static void write_desk(LPCSTR key, int v)
+{
+    char b[8];
+    wsprintf(b, "%d", v);
+    WriteProfileString("Desktop", key, b);
+}
+
+static int grid = -1;                   /* the sizing grid, in 8 pixels; -1: not read yet */
+int icon_wrap = -1;                     /* icon titles in several lines (mdi.c); -1: not read yet */
+
+/** @brief Are icon titles wrapped? */
+BOOL icon_title_wrap(void)
+{
+    if (icon_wrap < 0)
+        icon_wrap = GetProfileInt("Desktop", "IconTitleWrap", 1) != 0;
+    return icon_wrap;
+}
+
+/** @brief A window with a sizing frame grown on every side.
+ *  @param by the pixels a side; below 0: shrunk */
+static void grow_window(HWND h, int by)
+{
+    PWND w = PW(h), p = PW(w->hwndParent);
+    int x = w->rcWindow.left - by, y = w->rcWindow.top - by;
+    if (!(w->style & WS_THICKFRAME) || (w->style & WS_MINIMIZE))
+        return;
+    if (w->style & WS_CHILD) {
+        x -= p->rcClient.left;
+        y -= p->rcClient.top;
+    }
+    SetWindowPos(h, 0, x, y, w->rcWindow.right - w->rcWindow.left + 2 * by,
+                 w->rcWindow.bottom - w->rcWindow.top + 2 * by,
+                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+}
+
+/** @brief SPI_SETBORDER: the sizing frames anew; the windows grow or
+ *         shrink with them, so that what is inside keeps its place (3.1,
+ *         boot-test case cplclickus, Desktop) */
+static void set_border(int n)
+{
+    extern BOOL bars_stay;              /* mdi.c */
+    int by = -sysmet[SM_CXFRAME];
+    HWND h, next, c, cnext;
+    border_width(n);
+    by += sysmet[SM_CXFRAME];
+    if (!by)
+        return;
+    /* (an MDI child at its client's edge is 2 pixels past it then: 3.1
+       shows no scroll bars for that) */
+    bars_stay = TRUE;
+    for (h = PW(hwndDesktop)->hwndChild; h && valid_wnd(h); h = next) {
+        next = PW(h)->hwndNext;
+        grow_window(h, by);
+        for (c = valid_wnd(h) ? PW(h)->hwndChild : 0; c && valid_wnd(c); c = cnext) {
+            cnext = PW(c)->hwndNext;
+            /* an MDI client's children are the sizing ones */
+            grow_window(c, by);
+            if (valid_wnd(c)) {
+                HWND g, gnext;
+                for (g = PW(c)->hwndChild; g && valid_wnd(g); g = gnext) {
+                    gnext = PW(g)->hwndNext;
+                    grow_window(g, by);
+                }
+            }
+        }
+    }
+    bars_stay = FALSE;
+    redraw_screen();
 }
 
 static BOOL spi(UINT what, UINT ui, void __far *pv, UINT ini)
@@ -634,6 +721,27 @@ static BOOL spi(UINT what, UINT ui, void __far *pv, UINT ini)
     WORD __far *w;
     LOGFONT none;
     BOOL nopv = !pv;
+    /* these take more than a pointer: -1, WIN.INI's (Control Panel's) */
+    if (what == SPI_SETDESKPATTERN) {
+        if (ui == (UINT)-1 ? pv != 0 : GP_BAD(pv))      /* (3.1, US61) */
+            return FALSE;
+        if (!desk_pattern(ui == (UINT)-1 ? 0 : pv ? (LPCSTR)pv : ""))
+            return FALSE;
+        if (ui != (UINT)-1 && (ini & SPIF_UPDATEINIFILE))
+            WriteProfileString("Desktop", "Pattern", pv ? (LPCSTR)pv : "(None)");
+        redraw_screen();
+        return TRUE;
+    }
+    if (what == SPI_SETDESKWALLPAPER) {
+        BOOL ok;
+        if (pv != (void __far *)-1L && GP_BAD(pv))
+            return FALSE;
+        ok = desk_wallpaper(pv == (void __far *)-1L ? 0 : pv ? (LPCSTR)pv : "");
+        if (ok && pv != (void __far *)-1L && (ini & SPIF_UPDATEINIFILE))
+            WriteProfileString("Desktop", "Wallpaper", pv && *(LPCSTR)pv ? (LPCSTR)pv : "(None)");
+        redraw_screen();
+        return ok;
+    }
     if (GP_BAD(pv))                     /* a bad pvParam: FALSE (3.1, US27) */
         return FALSE;
     /* a NULL one: TRUE, nothing written (3.1, US27's N cases; the probe's
@@ -644,10 +752,10 @@ static BOOL spi(UINT what, UINT ui, void __far *pv, UINT ini)
     w = (WORD __far *)pv;
     switch (what) {
     case SPI_GETBEEP: *w = beep_flag(); return TRUE;
-    case SPI_SETBEEP:                   /* (UNVERIFIED: 3.1's writes "yes"/"no") */
+    case SPI_SETBEEP:                   /* (as 3.1 writes it, US61) */
         beep_on = ui != 0;
         if (ini & SPIF_UPDATEINIFILE)
-            WriteProfileString("windows", "Beep", beep_on ? "yes" : "no");
+            WriteProfileString("windows", "Beep", beep_on ? "Yes" : "No");
         return TRUE;
     case SPI_GETMOUSE:      /* WIN.INI's or the last SPI_SETMOUSE (US2: 2, 0, 1) */
         mouse_accel((int __far *)w, NULL);
@@ -667,6 +775,11 @@ static BOOL spi(UINT what, UINT ui, void __far *pv, UINT ini)
         }
         return TRUE;
     case SPI_GETBORDER: *w = sysmet[SM_CXFRAME] - 1; return TRUE;
+    case SPI_SETBORDER:                 /* 1 to 50 (3.1, US61) */
+        set_border(ui);
+        if (ini & SPIF_UPDATEINIFILE)
+            write_int("BorderWidth", ui);
+        return TRUE;
     case SPI_GETKEYBOARDSPEED: kb_load(); *w = kb_speed; return TRUE;
     case SPI_SETKEYBOARDSPEED:          /* 0..31 (3.1 SDK) */
         kb_load();
@@ -696,32 +809,89 @@ static BOOL spi(UINT what, UINT ui, void __far *pv, UINT ini)
         if (ini & SPIF_UPDATEINIFILE)
             write_int("ScreenSaveActive", ss_active);
         return TRUE;
-    case SPI_GETGRIDGRANULARITY: *w = GetProfileInt("desktop", "GridGranularity", 0); return TRUE;
+    case SPI_GETGRIDGRANULARITY:
+        if (grid < 0)
+            grid = GetProfileInt("Desktop", "GridGranularity", 0);
+        *w = grid;
+        return TRUE;
+    case SPI_SETGRIDGRANULARITY:
+        grid = ui;
+        if (ini & SPIF_UPDATEINIFILE)
+            write_desk("GridGranularity", ui);
+        return TRUE;
     case SPI_GETKEYBOARDDELAY: kb_load(); *w = kb_delay; return TRUE;
-    case SPI_ICONHORIZONTALSPACING: *w = sysmet[SM_CXICONSPACING]; return TRUE;
-    case SPI_ICONVERTICALSPACING: *w = sysmet[SM_CYICONSPACING]; return TRUE;
-    case SPI_GETICONTITLEWRAP: *w = GetProfileInt("desktop", "IconTitleWrap", 1); return TRUE;
-    case SPI_GETMENUDROPALIGNMENT: *w = 0; return TRUE;
+    /* a pointer: asked; none, uiParam set, never less than an icon (3.1,
+       US61) */
+    case SPI_ICONHORIZONTALSPACING:
+    case SPI_ICONVERTICALSPACING: {
+        BOOL across = what == SPI_ICONHORIZONTALSPACING;
+        int *m = &sysmet[across ? SM_CXICONSPACING : SM_CYICONSPACING];
+        if (!nopv) {
+            *w = *m;
+            return TRUE;
+        }
+        if (ui) {
+            *m = (int)ui < sysmet[SM_CXICON] ? sysmet[SM_CXICON] : (int)ui;
+            if (ini & SPIF_UPDATEINIFILE)
+                write_desk(across ? "IconSpacing" : "IconVerticalSpacing", ui);
+        }
+        return TRUE;
+    }
+    case SPI_GETICONTITLEWRAP: *w = icon_title_wrap(); return TRUE;
+    case SPI_SETICONTITLEWRAP:
+        if (icon_title_wrap() != (ui != 0)) {
+            icon_wrap = ui != 0;
+            retitle_icons();
+            if (ini & SPIF_UPDATEINIFILE)
+                write_desk("IconTitleWrap", icon_wrap);
+        }
+        return TRUE;
+    case SPI_GETMENUDROPALIGNMENT: *w = sysmet[SM_MENUDROPALIGNMENT]; return TRUE;
+    case SPI_SETMENUDROPALIGNMENT:
+        sysmet[SM_MENUDROPALIGNMENT] = ui != 0;
+        if (ini & SPIF_UPDATEINIFILE)
+            write_int("MenuDropAlignment", ui);         /* (as given: 3.1, US61) */
+        return TRUE;
+    case SPI_SETDOUBLECLKWIDTH:
+    case SPI_SETDOUBLECLKHEIGHT:
+        sysmet[what == SPI_SETDOUBLECLKWIDTH ? SM_CXDOUBLECLK : SM_CYDOUBLECLK] = ui;
+        if (ini & SPIF_UPDATEINIFILE)
+            write_int(what == SPI_SETDOUBLECLKWIDTH ? "DoubleClickWidth" : "DoubleClickHeight", ui);
+        return TRUE;
+    case SPI_SETDOUBLECLICKTIME:
+        SetDoubleClickTime(ui);
+        if (ini & SPIF_UPDATEINIFILE)
+            write_int("DoubleClickSpeed", ui);
+        return TRUE;
+    case SPI_SETMOUSEBUTTONSWAP:
+        SwapMouseButton(ui != 0);
+        if (ini & SPIF_UPDATEINIFILE)
+            write_int("SwapMouseButtons", ui == 1);
+        return TRUE;
     /* WIN.INI [windows] CoolSwitch, default 1; the set one kept, written
        with SPIF_UPDATEINIFILE (3.1, US43: "CoolSwitch=0") */
     case SPI_GETFASTTASKSWITCH: *w = fast_switch(); return TRUE;
     case SPI_SETFASTTASKSWITCH:
-        set_fast_switch(ui != 0);
+        set_fast_switch(ui == 1);       /* (1 alone: 3.1, US61) */
         if (ini & SPIF_UPDATEINIFILE)
-            write_int("CoolSwitch", ui != 0);
+            write_int("CoolSwitch", ui == 1);
         return TRUE;
-    case SPI_GETICONTITLELOGFONT: {
-        /* US2 found nothing written with uiParam 0 (UNVERIFIED content) */
-        if (ui < sizeof(LOGFONT))
-            return TRUE;
-        {
-            LOGFONT __far *lf = (LOGFONT __far *)pv;
-            int i;
-            for (i = 0; i < (int)sizeof(LOGFONT); i++)
-                ((BYTE __far *)lf)[i] = 0;
-            lf->lfHeight = -8;
-            lf->lfWeight = FW_NORMAL;
-            lstr_cpyn(lf->lfFaceName, "MS Sans Serif", LF_FACESIZE);
+    case SPI_GETICONTITLELOGFONT: {     /* so many bytes of it (3.1, US61) */
+        LOGFONT lf;
+        icon_logfont(&lf);
+        fmemcpy(pv, &lf, nopv ? 0 : ui > sizeof lf ? sizeof lf : ui);
+        return TRUE;
+    }
+    case SPI_SETICONTITLELOGFONT: {     /* NULL: the usual one */
+        LOGFONT __far *lf = (LOGFONT __far *)pv;
+        if (nopv ? ui != 0 : ui != sizeof(LOGFONT))
+            return FALSE;
+        icon_setfont(nopv ? 0 : lf);
+        retitle_icons();
+        if (!nopv && (ini & SPIF_UPDATEINIFILE)) {
+            WriteProfileString("Desktop", "IconTitleFaceName", lf->lfFaceName);
+            write_desk("IconTitleSize", lf->lfHeight);
+            write_desk("IconTitleStyle", lf->lfWeight >= FW_BOLD);
         }
         return TRUE;
     }
@@ -798,7 +968,7 @@ int WINAPI WinHelp(HWND h, LPCSTR file, UINT cmd, DWORD data)
 /* SetSysModalWindow/GetSysModalWindow (3.1 SDK): the window recorded.
    UNVERIFIED: 3.1 also keeps input and activation to it (Pietrek ch. 7:
    hQSysModal comes first when USER wakes a queue for input); w16 only
-   records it and activates it; mouse input to other top-level windows
+   records it (it is not activated: 3.1, US61); mouse input to other top-level windows
    is dropped (a press beeps) while it lasts (input.c). */
 static HWND hwndSysModal;
 
@@ -806,8 +976,6 @@ HWND WINAPI SetSysModalWindow(HWND h)
 {
     HWND old = hwndSysModal;
     hwndSysModal = valid_wnd(h) ? h : 0;
-    if (hwndSysModal)
-        SetActiveWindow(top_level(hwndSysModal));
     return old;
 }
 
@@ -841,8 +1009,8 @@ HWND WINAPI GetSysModalWindow(void)
 /* FlashWindow: the caption (or a minimised window's title) drawn the other
    way, active or inactive, without changing which window is active; FALSE
    puts back how it is. Returns whether it was drawn active before (SDK).
-   Write imports it. UNVERIFIED: 3.1 may send WM_NCACTIVATE instead of
-   drawing directly */
+   Write imports it. An open window is told with WM_NCACTIVATE, whose
+   default draws it (3.1, US61) */
 void redraw_icon_title(HWND h);
 BOOL WINAPI FlashWindow(HWND h, BOOL invert)
 {
@@ -852,15 +1020,15 @@ BOOL WINAPI FlashWindow(HWND h, BOOL invert)
         return FALSE;
     was = (w->flags & WF_ACTIVEFRAME) != 0;
     now = invert ? !was : (h == hwndActive);
-    if (now)
-        w->flags |= WF_ACTIVEFRAME;
-    else
-        w->flags &= ~WF_ACTIVEFRAME;
-    if (now != was && is_visible(w)) {
-        if (w->style & WS_MINIMIZE)
-            redraw_icon_title(h);
+    if (now != was && !(w->style & WS_MINIMIZE))
+        send_message(h, WM_NCACTIVATE, now, 0);
+    else {
+        if (now)
+            w->flags |= WF_ACTIVEFRAME;
         else
-            nc_paint(h, 0, now);
+            w->flags &= ~WF_ACTIVEFRAME;
+        if (now != was && is_visible(w))
+            redraw_icon_title(h);
     }
     return was;
 }

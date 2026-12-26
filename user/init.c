@@ -131,16 +131,32 @@ void make_sysbrushes(void)
     }
 }
 
+/**
+ * @brief The frames' width and what follows from it.
+ * @param n WIN.INI's or SPI_SETBORDER's number
+ * @return the number used, 1 to 50 (3.1, US61)
+ */
+int border_width(int n)
+{
+    int was = sysmet[SM_CXFRAME];
+    if (n < 1)
+        n = 1;
+    if (n > 50)
+        n = 50;
+    sysmet[SM_CXFRAME] = sysmet[SM_CYFRAME] = n + 1;
+    /* the least size of a window has both frames in it */
+    sysmet[SM_CXMINTRACK] += 2 * (n + 1 - was);
+    sysmet[SM_CYMINTRACK] += 2 * (n + 1 - was);
+    sysmet[SM_CXMIN] = sysmet[SM_CXMINTRACK];
+    sysmet[SM_CYMIN] = sysmet[SM_CYMINTRACK];
+    return n;
+}
+
 static void init_metrics(void)
 {
     int bw = GetProfileInt("windows", "BorderWidth", 3);
     TEXTMETRIC tm;
     HFONT old;
-    if (bw < 1)
-        bw = 1;
-    if (bw > 49)
-        bw = 49;                /* UNVERIFIED: Control Panel's range is 1-49 */
-    sysmet[SM_CXFRAME] = sysmet[SM_CYFRAME] = bw + 1;
     sysmet[SM_CXSCREEN] = sysmet[SM_CXFULLSCREEN] = GetDeviceCaps(hdcScreen, HORZRES);
     sysmet[SM_CYSCREEN] = GetDeviceCaps(hdcScreen, VERTRES);
     old = SelectObject(hdcScreen, GetStockObject(SYSTEM_FONT));
@@ -161,6 +177,13 @@ static void init_metrics(void)
     sysmet[SM_MOUSEPRESENT] = 1;
     sysmet[SM_SWAPBUTTON] = GetProfileInt("windows", "SwapMouseButtons", 0) != 0;
     sysmet[SM_CXICONSPACING] = GetProfileInt("desktop", "IconSpacing", 75);
+    if (sysmet[SM_CXICONSPACING] < sysmet[SM_CXICON])
+        sysmet[SM_CXICONSPACING] = sysmet[SM_CXICON];
+    sysmet[SM_CYICONSPACING] = GetProfileInt("desktop", "IconVerticalSpacing", sysmet[SM_CYICONSPACING]);
+    if (sysmet[SM_CYICONSPACING] < sysmet[SM_CYICON])
+        sysmet[SM_CYICONSPACING] = sysmet[SM_CYICON];
+    sysmet[SM_MENUDROPALIGNMENT] = GetProfileInt("windows", "MenuDropAlignment", 0) != 0;
+    border_width(bw);
     sysmet[SM_CXDOUBLECLK] = GetProfileInt("windows", "DoubleClickWidth", 4);
     sysmet[SM_CYDOUBLECLK] = GetProfileInt("windows", "DoubleClickHeight", 4);
 }
@@ -253,6 +276,7 @@ int __far __cdecl user_init(HINSTANCE hinst)
                                 0, 0, hInstUser, NULL);
     switch_init();
     input_enable();
+    desk_init();                        /* pattern and wallpaper (desk.c) */
     redraw_screen();
     return 1;
 }

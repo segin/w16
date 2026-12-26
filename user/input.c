@@ -621,7 +621,7 @@ void set_focus(HWND h)
     hwndFocus = h;
     if (old && valid_wnd(old))
         send_message(old, WM_KILLFOCUS, h, 0);
-    if (hwndFocus != h)     /* the old window moved it on (UNVERIFIED) */
+    if (hwndFocus != h)     /* the old window moved it on (3.1, US61) */
         return;
     if (h && valid_wnd(h))
         send_message(h, WM_SETFOCUS, old, 0);
@@ -672,6 +672,10 @@ HWND WINAPI SetFocus(HWND h)
             hwndFocusPending = h;
             activate_window(top, FALSE);
             hwndFocusPending = pend;
+            /* the window that lost the focus gave it to another one
+               meanwhile: that keeps it (3.1, US61) */
+            if (hwndActive != top)
+                return hwndFocus;
             /* the answer is the focus the activation left (US39 en on
                3.1: SetFocus of an inactive window, or of its child, with
                the focus in another window answered the activated window
@@ -715,7 +719,7 @@ static void activate_app(HQUEUE hq, BOOL on, HTASK other)
 
 /* SetWindowPos's activation: the Z order is its (pos.c) */
 BOOL activate_in_pos;
-HWND hwndActivePrev;            /* the window the switching keys left (pos.c) */
+HWND hwndActivePrev;            /* the window active before this one (pos.c) */
 
 void activate_window(HWND h, BOOL mouse)
 {
@@ -749,8 +753,8 @@ void activate_window(HWND h, BOOL mouse)
         if (!(w = valid_wnd(h)) && h)
             return;
     }
-    /* (kept for a window activated by Alt+Tab or Alt+Esc only: pos.c) */
-    hwndActivePrev = switch_activating && old && valid_wnd(old) ? old : 0;
+    /* (who comes back when this one goes: pos.c) */
+    hwndActivePrev = old && valid_wnd(old) ? old : 0;
     hwndActive = h;
     if (!h) {
         if (oldhq)
@@ -769,7 +773,7 @@ void activate_window(HWND h, BOOL mouse)
        WM_WINDOWPOSCHANGING and -CHANGED after the old one's WM_ACTIVATE);
        SetWindowPos's own activation has done it */
     if (!in_pos)
-        set_window_pos(h, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        set_window_pos(h, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);       /* (0003h: 3.1, US61) */
     if (oldhq != newhq) {
         HTASK ot = oldhq ? q_of(oldhq)->task : 0, nt = newhq ? q_of(newhq)->task : 0;
         if (oldhq)

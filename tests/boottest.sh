@@ -912,7 +912,11 @@
 #              specifications claim (queue, timers, caret, clipboard,
 #              drivers, hooks, words, DefWindowProc, controls, menus):
 #              US54 as the shell (tests/apps/us54.c), its log with w16's
-#              USER the same as on 3.1
+#              USER the same as on 3.1; US61 and US61N (us61.c), windows
+#              and messages, marked for Windows 3.0 and for 3.1
+#   wallpaper  WIN.INI's desktop pattern, wallpaper tiled and centred, with
+#              an origin, a missing file: with w16's USER the screens of
+#              3.1, Program Manager open and as an icon
 #   lbdir      LB_DIR's names and a sorted list box's order: US42 as the
 #              shell (tests/apps/us42.c), its log with w16's USER the same
 #              as on 3.1 (Adobe Type Manager 3.0's installer writes the
@@ -1646,7 +1650,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel mousecom dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk userhotkey gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdispec gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap recorder drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swaphot swapesc pmkeys pmhotkey pmhotlaunch pmhotwin woahot pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir tcpip tcptools ifshlp ramdrive clipsrv clipsrvlan winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec}
+cases=${*:-kernel mousecom dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sys w32sbig w32s7zip rsrchandler strstack lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk userhotkey gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdispec gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap recorder drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swaphot swapesc pmkeys pmhotkey pmhotlaunch pmhotwin woahot pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir tcpip tcptools ifshlp ramdrive clipsrv clipsrvlan winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus installers uspec wallpaper}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -6136,7 +6140,7 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         # when it is restored: SW_PARENTCLOSING, SW_PARENTOPENING)
         ownpopup) prs=US52 p=${part:-user} ;;
         # (USER's answers for what the specifications claim)
-        uspec) prs=US54 p=${part:-user} ;;
+        uspec) prs="US54 US61 US61N" p=${part:-user} ;;
         # (US46's case not alike yet: ARCHITECTURE.md 10.4, US46)
         mdidestroy) prs=US46 p=${part:-user} pbt=400 US47SKIP=icon ;;
         # (a child updated while its parent waits to be painted)
@@ -6178,6 +6182,15 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
                 mv "$out/$_pn.log" "$out/$_pn.raw"
                 grep -v '^~' "$out/$_pn.raw" > "$out/$_pn.log" || :
             fi
+            # (US61: two things not alike, left out of both logs: minimising
+            # a window, 3.1 paints its frame once more and does not tell of
+            # the last move; one window twice in a DeferWindowPos, 3.1 asks
+            # about both moves before it tells of the first)
+            case $pr in US61*)
+                mv "$out/$_pn.log" "$out/$_pn.raw"
+                awk '/^-- /{s=$0} !(s == "-- minimize a" && /NCPAINT|POSCHANGED 1813/) && !(s == "-- defer twice" && /^MSG/)' \
+                    "$out/$_pn.raw" > "$out/$_pn.log" || : ;;
+            esac
             # (US46's pictures of its frame, GD17's of its windows, as PNG)
             for _b in "$out/$_pn/c/$pr"-*.BMP; do
                 [ -f "$_b" ] || continue
@@ -6209,7 +6222,7 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
             pbrun "$n-ref" $refa
             pbrun "$n-w16" "$@"
             for l in ref w16; do
-                grep -q "^$pr end" "$out/$n-$l.log" || { r="$p: $pr did not end ($l: $out/$n-$l.log)"; break; }
+                grep -q "^${pr%N} end" "$out/$n-$l.log" || { r="$p: $pr did not end ($l: $out/$n-$l.log)"; break; }
             done
             if [ "$r" = ok ] && ! diff "$out/$n-ref.log" "$out/$n-w16.log" > "$out/$n.diff"; then
                 r="$p: $pr $(grep -m1 '^[<>]' "$out/$n.diff" || :) ($out/$n.diff)"
@@ -8439,6 +8452,29 @@ open(sys.argv[1], "w", newline="\r\n").write("".join("Line %03d: the quick brown
         fi
         if [ "$r" = ok ]; then echo "ok   deskver: \"$dvtext\" as drawn by tools/deskstamp.py (5 screens); DesktopVersion=0 as 3.1"
         else echo "FAIL deskver: $r"; fails=$((fails + 1)); fi ;;
+    wallpaper)
+        r=ok i=0
+        for v in "Pattern=170 85 170 85 170 85 170 85" "Wallpaper=LEAVES.BMP;TileWallPaper=1" \
+            "Wallpaper=ARCHES.BMP;TileWallPaper=0;Pattern=136 68 34 17 136 68 34 17" \
+            "Wallpaper=MARBLE.BMP;TileWallPaper=1;WallpaperOriginX=10;WallpaperOriginY=20" \
+            "Wallpaper=CHITZ.BMP;TileWallPaper=0;WallpaperOriginX=30;WallpaperOriginY=300" \
+            "Wallpaper=NOFILE.BMP"; do
+            i=$((i + 1))
+            set --
+            _ifs=$IFS; IFS=';'
+            for k in $v; do set -- "$@" -i "WIN.INI:Desktop:$k"; done
+            IFS=$_ifs
+            _ws=$root/tests/scripts/input/wallpaper.txt
+            INPUTRUN_STAY=1 "$root/tests/inputrun.sh" -b 25 -t 90 "$_ws" "$out/wallpaper$i-ref" -r "$@" > "$out/wallpaper$i-ref.txt" 2>&1 || true
+            INPUTRUN_STAY=1 "$root/tests/inputrun.sh" -b 25 -t 90 "$_ws" "$out/wallpaper$i-w16" -r -f "$user=WINDOWS/SYSTEM/USER.EXE" "$@" \
+                > "$out/wallpaper$i-w16.txt" 2>&1 || true
+            for k in open icon; do
+                n=$(magick compare -metric AE "$out/wallpaper$i-w16/$k.png" "$out/wallpaper$i-ref/$k.png" null: 2>&1 || true)
+                [ "${n%% *}" = 0 ] || { r="$v: $k: $n ($out/wallpaper$i-w16/$k.png)"; break 2; }
+            done
+        done
+        if [ "$r" = ok ]; then echo "ok   wallpaper: $i settings, Program Manager open and as an icon, 0 pixels"
+        else echo "FAIL wallpaper: $r"; fails=$((fails + 1)); fi ;;
     mouse)
         # each script with Microsoft's MOUSE.DRV and with w16's; nothing
         # else differs: no part of any screen is left out but Notepad's

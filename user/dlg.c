@@ -873,10 +873,8 @@ UINT WINAPI GetDlgItemInt(HWND h, int id, BOOL __far *ok, BOOL sign)
         p++;
         any = TRUE;
     }
-    while (*p == ' ')
-        p++;
     /* (3.1, US54: -32768 is out of range too; "12x" gives 12 with *ok
-       FALSE; "+5" is no number) */
+       FALSE, and so does "5 ", with a space after it; "+5" is no number) */
     good = any && !big && (sign ? v <= 32767L : v <= 65535L);
     if (ok)
         *ok = good && !*p;

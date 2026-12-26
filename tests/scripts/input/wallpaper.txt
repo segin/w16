@@ -1,0 +1,9 @@
+; boot-test case wallpaper (tests/inputrun.sh): the desktop round Program
+; Manager, then the whole of it, Program Manager an icon
+sleep 1
+shot open
+key alt+space
+sleep 1
+key n
+sleep 2
+shot icon

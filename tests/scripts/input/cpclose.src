@@ -113,7 +113,7 @@ match 10-desk-cancel 30 2
 shot 10-desk-cancel
 ; Desktop, the list dropped and (None) picked again, OK (the last: its OK
 ; writes CursorBlinkRate, which the case sets to 65535 so that nothing
-; blinks; not a pattern: w16's USER does not draw desktop patterns yet)
+; blinks; patterns have the case wallpaper)
 goto 264 64
 dclick 1
 settle 30 2

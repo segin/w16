@@ -163,6 +163,8 @@ static HWND alloc_wnd(WORD size)
 static void free_wnd(HWND h)
 {
     STUB __near *st = (STUB __near *)(WORD)h;
+    if (h == hwndActivePrev)    /* (its handle can come back as another window) */
+        hwndActivePrev = 0;
     if (ext_user_heap)
         uh_free(&uhWnd[st->sig & 0xFF], st->off);
     LocalFree((HLOCAL)h);
@@ -347,9 +349,8 @@ void minmax(PWND w, MINMAXINFO __far *mm)
     mm->ptMaxTrackSize.y = mm->ptMaxSize.y;
 }
 
-/* CW_USEDEFAULT positions: UNVERIFIED cascade (Windows 3.1 staggers new
-   overlapped windows by the caption height; the exact sequence is to be
-   observed) */
+/* CW_USEDEFAULT positions: eight places, each a caption and its lines
+   right of and below the last, then the first again (3.1, US61) */
 static int cascade;
 
 /**
@@ -458,18 +459,25 @@ HWND create_window(DWORD exstyle, LPCSTR clsname, LPCSTR title, DWORD style,
                    icons, and with CS_BYTEALIGNCLIENT a client area a
                    whole number of 8 pixels wide (started first on 3.1 on
                    640x480: Terminal 636x408 at 0,0; Notepad, whose class
-                   has CS_BYTEALIGNCLIENT, 632x408, then moved to x 4.
-                   UNVERIFIED for later, cascaded ones, and whether the
-                   client width is aligned in other cases too) */
+                   has CS_BYTEALIGNCLIENT, 632x408, then moved to x 4;
+                   later ones end at the same right and bottom: US61) */
                 int fx = (style & WS_THICKFRAME) ? sysmet[SM_CXFRAME] : sysmet[SM_CXBORDER];
                 cx = sysmet[SM_CXSCREEN] - x - sysmet[SM_CXFRAME];
                 cy = sysmet[SM_CYSCREEN] - y - sysmet[SM_CYICONSPACING];
                 if (c->style & CS_BYTEALIGNCLIENT)
                     cx -= (cx - 2 * fx) % 8;
+            } else {
+                /* a given size: moved back onto the screen (3.1, US61) */
+                if (x + cx > sysmet[SM_CXSCREEN])
+                    x = sysmet[SM_CXSCREEN] > cx ? sysmet[SM_CXSCREEN] - cx : 0;
+                if (y + cy > sysmet[SM_CYSCREEN])
+                    y = sysmet[SM_CYSCREEN] > cy ? sysmet[SM_CYSCREEN] - cy : 0;
             }
         } else if (cx == CW_USEDEFAULT) {
-            cx = sysmet[SM_CXSCREEN] * 3 / 4;
-            cy = sysmet[SM_CYSCREEN] * 3 / 4;
+            /* to where a window with a default place ends (3.1, US61: made
+               at 30,30 it came to 636,408 on VGA) */
+            cx = sysmet[SM_CXSCREEN] - x - sysmet[SM_CXFRAME];
+            cy = sysmet[SM_CYSCREEN] - y - sysmet[SM_CYICONSPACING];
         }
     } else {
         if (x == CW_USEDEFAULT)
@@ -815,8 +823,6 @@ void destroy_abandoned(HWND h)
         hwndFocus = 0;
     if (h == hwndActive)
         hwndActive = 0;
-    if (h == hwndActivePrev)    /* (its handle can come back as another window) */
-        hwndActivePrev = 0;
     {
         /* as destroy_window's end, without messages: a dialog's edit
            segment and font, the saved screen under it (they stayed:
@@ -1372,7 +1378,7 @@ static BOOL enum_list(HWND __far *l, WORD n, WNDENUMPROC f, LPARAM lp)
         return FALSE;
     }
     for (i = 0; i < n; i++)
-        if (valid_wnd(l[i]) && !((BOOL (__far __pascal *)(HWND, LPARAM))f)(l[i], lp)) {
+        if (valid_wnd(l[i]) && !call_enumproc(f, l[i], lp)) {
             r = FALSE;
             break;
         }
@@ -1667,6 +1673,12 @@ BOOL WINAPI SetProp(HWND h, LPCSTR name, HANDLE data)
             return FALSE;
         }
         w->props = b;
+        /* (a block can be larger than asked for, and what was there before
+           it grew is not cleared: EnumProps took it for a property and
+           faulted, US61) */
+        p = PROPS(w);
+        for (n = nprops(w); n-- > i; )
+            p[n].atom = 0;
     }
     p = PROPS(w);
     p[i].atom = a;
@@ -1732,8 +1744,10 @@ void free_props(PWND w)
 int WINAPI EnumProps(HWND h, PROPENUMPROC f)
 {
     PWND w = valid_wnd(h);
-    int r = -1;
+    int r = -1;                         /* none; 0 all seen, 1 stopped by the procedure (3.1, US61) */
     UINT i;
+    BOOL on;
+    LPCSTR pn;
     char name[256];                     /* (as prop_atom's) */
     if (!w)
         return 0;                       /* observed (US50): NULL gives 0 */
@@ -1746,10 +1760,15 @@ int WINAPI EnumProps(HWND h, PROPENUMPROC f)
             continue;
         if (pp.atom >= 0xC000u) {
             ga_name(pp.atom, name, sizeof name);
-            r = ((int (__far __pascal *)(HWND, LPCSTR, HANDLE))f)(h, name, pp.data);
+            pn = name;
         } else
-            r = ((int (__far __pascal *)(HWND, LPCSTR, HANDLE))f)(h, MAKEINTATOM(pp.atom), pp.data);
-        if (!r)
+            pn = MAKEINTATOM(pp.atom);
+        /* (h, the name, the data, with the caller's data segment in AX, DS
+           and ES: a procedure without MakeProcInstance works on 3.1,
+           US61; the hooks' call pushes the same four words) */
+        on = (int)call_hookproc((HOOKPROC)f, (int)h, SELECTOROF(pn), MAKELONG(pp.data, OFFSETOF(pn)));
+        r = !on;
+        if (!on)
             break;
     }
     return r;

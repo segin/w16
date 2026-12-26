@@ -130,6 +130,29 @@ _call_hookproc:
         pop bp
         retf
 
+; int __cdecl call_enumproc(WNDENUMPROC f, HWND, LPARAM): a listing's
+; procedure (EnumWindows, EnumChildWindows, EnumTaskWindows), called with
+; the caller's data segment as a hook procedure is
+global _call_enumproc
+_call_enumproc:
+        push bp
+        mov bp, sp
+        push si
+        push di
+        push ds
+        push word [bp+10]       ; hwnd
+        push word [bp+14]       ; lParam high
+        push word [bp+12]       ; lParam low
+        mov ax, ss
+        mov ds, ax
+        mov es, ax
+        call far [bp+6]
+        pop ds
+        pop di
+        pop si
+        pop bp
+        retf
+
 global _keybd_event_entry, KEYBD_EVENT
 _keybd_event_entry:
 KEYBD_EVENT:

@@ -19,6 +19,8 @@ void pointer_changed(const RECT *r);
 void follow_icon_title(HWND h);
 static void icon_title_above(HWND h);
 HWND next_to_activate(HWND h);
+static HWND next_open(HWND h);
+static BOOL can_activate(HWND t, HWND h);
 void invalidate_screen(const RECT *rc);
 void invalidate_screen_except(const RECT *rc, const RECT *except);
 void invalidate_window_screen_rgn(HWND h, HRGN rgn);
@@ -490,8 +492,13 @@ static BOOL gone(HRGN r)
     return FALSE;
 }
 
+/* ShowWindow minimises or opens an icon: what the messages say of it (3.1,
+   US61: 0170h, then 0130h; 0120h both times) */
+static BOOL icon_change;
+
 BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags)
 {
+    BOOL icon = icon_change;
     PWND w = valid_wnd(h), parent;
     WINDOWPOS wp;
     RECT oldwin, oldcli;
@@ -506,6 +513,7 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
     BOOL hold = dwp_hold_next;              /* (EndDeferWindowPos's) */
     HWND oldnext = 0;
     max_client_rule = FALSE;
+    icon_change = FALSE;
     dwp_hold_next = FALSE;
     if (!w || h == hwndDesktop)
         return FALSE;
@@ -571,7 +579,13 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
         if ((flags & (SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_SHOWWINDOW | SWP_HIDEWINDOW |
                       SWP_FRAMECHANGED)) !=
             (SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER) || !(flags & SWP_NOACTIVATE))
+        {
+            if (icon)
+                wp.flags = flags & ~SWP_NOZORDER | (w->style & WS_MINIMIZE ? SWP_SHOWWINDOW : 0);
             send_message(h, WM_WINDOWPOSCHANGING, 0, (LPARAM)(WINDOWPOS __far *)&wp);
+            if (icon)
+                wp.flags = wp.flags & ~SWP_SHOWWINDOW | flags & (SWP_NOZORDER | SWP_SHOWWINDOW);
+        }
         if (!(w = valid_wnd(h)))
             return FALSE;
         if (k > 0 && wp.hwndInsertAfter == grp[k - 1])
@@ -772,23 +786,10 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
         DeleteObject(oldvis);
         oldvis = 0;
     }
-    if ((flags & SWP_SHOWWINDOW) && (w->flags & WF_SENDSIZE)) {
-        /* the WM_SIZE and WM_MOVE CreateWindow held back */
-        PWND pw = (w->style & WS_CHILD) ? PW(w->hwndParent) : (PWND)0;
-        w->flags &= ~WF_SENDSIZE;
-        send_message(h, WM_SIZE, (w->style & WS_MINIMIZE) ? SIZE_MINIMIZED :
-                     (w->style & WS_MAXIMIZE) ? SIZE_MAXIMIZED : SIZE_RESTORED,
-                     MAKELONG(w->rcClient.right - w->rcClient.left,
-                              w->rcClient.bottom - w->rcClient.top));
-        if (!(w = valid_wnd(h)))
-            return FALSE;
-        send_message(h, WM_MOVE, 0, MAKELONG(w->rcClient.left - (pw ? pw->rcClient.left : 0),
-                                             w->rcClient.top - (pw ? pw->rcClient.top : 0)));
-        if (!(w = valid_wnd(h)))
-            return FALSE;
-    }
     if ((flags & SWP_SHOWWINDOW) && !(flags & SWP_NOACTIVATE) && !(w->style & WS_CHILD)) {
+        activate_in_pos = !(flags & SWP_NOZORDER);
         activate_window(h, FALSE);
+        activate_in_pos = FALSE;
         if (!(w = valid_wnd(h)))
             return TRUE;
     }
@@ -822,6 +823,8 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
        top, 0020h, then 002Ch) */
     if (!(flags & SWP_NOZORDER) && !zmoved)
         wp.flags |= SWP_NOZORDER;
+    if (icon)
+        wp.flags &= ~SWP_NOZORDER;
     /* (in EndDeferWindowPos after every window's WM_WINDOWPOSCHANGING:
        US46 on 3.1, the MDI child brought up in a destroyed one's place
        and the destroyed one sent down, both WM_WINDOWPOSCHANGING, then
@@ -877,6 +880,22 @@ BOOL set_window_pos(HWND h, HWND after, int x, int y, int cx, int cy, UINT flags
             dwp_held[dwp_nheld++] = wp;
         else
             send_changed_msg(h, &wp);
+    }
+    if ((flags & SWP_SHOWWINDOW) && (w = valid_wnd(h)) != 0 && (w->flags & WF_SENDSIZE)) {
+        /* the WM_SIZE and WM_MOVE CreateWindow held back, after
+           WM_WINDOWPOSCHANGED (3.1, US61) */
+        PWND pw = (w->style & WS_CHILD) ? PW(w->hwndParent) : (PWND)0;
+        w->flags &= ~WF_SENDSIZE;
+        send_message(h, WM_SIZE, (w->style & WS_MINIMIZE) ? SIZE_MINIMIZED :
+                     (w->style & WS_MAXIMIZE) ? SIZE_MAXIMIZED : SIZE_RESTORED,
+                     MAKELONG(w->rcClient.right - w->rcClient.left,
+                              w->rcClient.bottom - w->rcClient.top));
+        if (!(w = valid_wnd(h)))
+            return TRUE;
+        send_message(h, WM_MOVE, 0, MAKELONG(w->rcClient.left - (pw ? pw->rcClient.left : 0),
+                                             w->rcClient.top - (pw ? pw->rcClient.top : 0)));
+        if (!(w = valid_wnd(h)))
+            return TRUE;
     }
     for (i = k + 1; i < ng; i++)
         group_changed(grp, gprev, i);
@@ -1100,7 +1119,9 @@ BOOL show_msgs(HWND h, BOOL show)
     send_message(h, WM_SHOWWINDOW, show, 0);
     if (!valid_wnd(h))
         return FALSE;
-    send_message(h, 0x0009, show, 0);
+    /* (only to windows of programs marked older than 3.1: US61N on 3.1) */
+    if (K_GETEXPWINVER(K_GETEXEPTR(PW(h)->hInstance)) < 0x030A)
+        send_message(h, 0x0009, show, 0);
     return valid_wnd(h) != 0;
 }
 
@@ -1153,7 +1174,8 @@ static BOOL show_window(HWND h, int cmd)
             return FALSE;
         if (!show_msgs(h, FALSE))
             return wasvis;
-        set_window_pos(h, 0, 0, 0, 0, 0, f | SWP_HIDEWINDOW | SWP_NOACTIVATE);
+        /* (0083h for the active window, 0097h for another: 3.1, US61) */
+        set_window_pos(h, 0, 0, 0, 0, 0, h == hwndActive ? SWP_NOMOVE | SWP_NOSIZE | SWP_HIDEWINDOW : f | SWP_HIDEWINDOW | SWP_NOACTIVATE);
         /* a child with the focus gives it to its parent, after the move;
            one whose child has it does not (US46 on 3.1) */
         if ((w = valid_wnd(h)) != 0 && (w->style & WS_CHILD) && h == hwndFocus)
@@ -1171,15 +1193,16 @@ static BOOL show_window(HWND h, int cmd)
            SetWindowPos before WinExec: w16 activated the next window
            there, with the owner disabled an icon (Notepad's in the
            boot-test icons), and keys typed before the program's window
-           came up (a loaded machine) went to that icon. UNVERIFIED:
-           3.1's next window (the probe's ShowWindow chose the icon over
-           another program's open window; next_to_activate prefers open
-           windows) */
+           came up (a loaded machine) went to that icon. With no other
+           window at all it stays active, without the focus (US61) */
         if (h == hwndActive && (w = valid_wnd(h)) != 0) {
             HWND t = w->hwndOwner;
             if (!t || !valid_wnd(t) || !(PW(t)->style & WS_VISIBLE) || (PW(t)->style & WS_DISABLED))
                 t = next_to_activate(h);
-            activate_window(t, FALSE);
+            if (t)
+                activate_window(t, FALSE);
+            else if (hwndFocus && (hwndFocus == h || IsChild(h, hwndFocus)))
+                set_focus(0);
         }
         return wasvis;
     case SW_SHOWMINIMIZED:
@@ -1213,7 +1236,15 @@ static BOOL show_window(HWND h, int cmd)
                 show_msgs(h, TRUE);
             if (!(w = valid_wnd(h)))        /* (USER audit, sweep) */
                 return wasvis;
+            /* the active window's focus goes first (3.1, US61) */
+            if (cmd == SW_MINIMIZE && h == hwndActive && !(w->style & WS_CHILD) &&
+                hwndFocus && (hwndFocus == h || IsChild(h, hwndFocus))) {
+                set_focus(0);
+                if (!(w = valid_wnd(h)))
+                    return wasvis;
+            }
             sized = w->rcWindow;
+            icon_change = !(w->style & WS_CHILD);
             set_window_pos(h, 0, pt.x, pt.y, sysmet[SM_CXICON] + 4, sysmet[SM_CYICON] + 4,
                            SWP_NOZORDER | SWP_SHOWWINDOW | SWP_FRAMECHANGED | SWP_NOCOPYBITS |
                            (cmd == SW_MINIMIZE || cmd == SW_SHOWMINNOACTIVE ? SWP_NOACTIVATE : 0));
@@ -1262,22 +1293,12 @@ static BOOL show_window(HWND h, int cmd)
             if (cmd == SW_MINIMIZE && h == hwndActive && (w = valid_wnd(h)) != 0 &&
                 !(w->style & WS_CHILD)) {
                 HWND t;
-                /* the focus goes first (US30 cbt on 3.1: SETFOCUS 0, then
-                   the next window's ACTIVATE and SETFOCUS) */
-                if (hwndFocus && (hwndFocus == h || IsChild(h, hwndFocus)))
-                    set_focus(0);
                 set_window_pos(h, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-                /* a window the switching keys activated: the one they left,
-                   while it is there to take it, else the next one (3.1,
-                   US43: D, activated by Alt+Esc from C's popup Cp,
-                   minimised: Cp, at the bottom, was activated over E right
-                   under D. UNVERIFIED as a rule for other activations: a
-                   program started from Program Manager's Run and minimised
-                   gives Program Manager the activation, boot-test icons) */
+                /* the window active before, if it is open and can take it,
+                   else the next open one, else an icon (3.1: US43, US61) */
                 t = hwndActivePrev;
-                if (!t || t == h || !valid_wnd(t) || !is_visible(PW(t)) ||
-                    (PW(t)->style & (WS_DISABLED | WS_MINIMIZE | WS_CHILD)))
-                    t = next_to_activate(h);
+                if (!can_activate(t, h) || (PW(t)->style & WS_MINIMIZE))
+                    t = next_open(h);
                 if (t)
                     activate_window(t, FALSE);
             }
@@ -1366,7 +1387,7 @@ static BOOL show_window(HWND h, int cmd)
                                (wasmin ? SWP_NOCOPYBITS : 0));
             else
                 set_window_pos(h, 0, mm.ptMaxPosition.x, mm.ptMaxPosition.y,
-                               mm.ptMaxSize.x, mm.ptMaxSize.y, SWP_NOZORDER | SWP_FRAMECHANGED | (wasmin ? SWP_NOCOPYBITS : 0) |
+                               mm.ptMaxSize.x, mm.ptMaxSize.y, (max_hidden || (w->style & WS_CHILD) ? SWP_NOZORDER : 0) | SWP_FRAMECHANGED | (wasmin ? SWP_NOCOPYBITS : 0) |
                                (max_hidden ? SWP_NOACTIVATE : SWP_SHOWWINDOW));
             /* WM_SIZE comes from DefWindowProc's WM_WINDOWPOSCHANGED, once
                (US18: one WM_SIZE per maximise or restore on 3.1; w16 sent
@@ -1435,11 +1456,11 @@ static BOOL show_window(HWND h, int cmd)
                3.1: WM_WINDOWPOSCHANGING, WM_GETMINMAXINFO, WM_NCCALCSIZE,
                WM_CHILDACTIVATE, WM_WINDOWPOSCHANGED, WM_MOVE, WM_SIZE;
                w16 sent a second WM_CHILDACTIVATE after them) */
-            set_window_pos(h, (w->style & WS_CHILD) && !restore_noact ? HWND_TOP : 0,
+            icon_change = wasicon && !(w->style & WS_CHILD) && !restore_noact;
+            set_window_pos(h, !restore_noact ? HWND_TOP : 0,
                            r.left, r.top, r.right - r.left, r.bottom - r.top,
                            SWP_SHOWWINDOW | SWP_FRAMECHANGED | (wasicon ? SWP_NOCOPYBITS : 0) |
-                           ((w->style & WS_CHILD) && !restore_noact ? 0 : SWP_NOZORDER) |
-                           (restore_noact ? SWP_NOACTIVATE : 0));
+                           (restore_noact ? SWP_NOZORDER | SWP_NOACTIVATE : 0));
             if ((w = valid_wnd(h)) != 0 && same_size(&sized, &w->rcWindow))
                 send_message(h, WM_SIZE, SIZE_RESTORED,
                              MAKELONG(w->rcClient.right - w->rcClient.left,
@@ -1565,25 +1586,41 @@ BOOL WINAPI SetWindowPlacement(HWND h, const WINDOWPLACEMENT __far *p)
     return TRUE;
 }
 
-/* the window to activate when h stops being the active one: the first
-   visible, enabled top-level window in Z order other than h, not an icon
-   title (#32772, a popup owned by a minimised window), one that is not
-   minimised first. UNVERIFIED: 3.1's order of preference */
+/** @brief Can t be made active when h goes? (An icon title, #32772, a popup
+ *         owned by a minimised window, not.) */
+static BOOL can_activate(HWND t, HWND h)
+{
+    PWND tw = t && t != h ? valid_wnd(t) : 0;
+    if (!tw || !(tw->style & WS_VISIBLE) || (tw->style & (WS_DISABLED | WS_CHILD)) || tw->hwndParent != hwndDesktop)
+        return FALSE;
+    return !(tw->hwndOwner && valid_wnd(tw->hwndOwner) && (PW(tw->hwndOwner)->style & WS_MINIMIZE));
+}
+
+/**
+ * @brief The window to activate when h is hidden or destroyed: the one
+ *        active before it, else the first in the Z order; icons as the
+ *        others (3.1, US61: c hidden, a minimised before it was active, b
+ *        open: the icon a).
+ */
 HWND next_to_activate(HWND h)
 {
-    HWND t, icon = 0;
-    for (t = PW(hwndDesktop)->hwndChild; t; t = PW(t)->hwndNext) {
-        PWND tw = PW(t);
-        if (t == h || !(tw->style & WS_VISIBLE) || (tw->style & (WS_DISABLED | WS_CHILD)))
-            continue;
-        if (tw->hwndOwner && valid_wnd(tw->hwndOwner) && (PW(tw->hwndOwner)->style & WS_MINIMIZE))
-            continue;
-        if (!(tw->style & WS_MINIMIZE))
+    HWND t;
+    if (can_activate(hwndActivePrev, h))
+        return hwndActivePrev;
+    for (t = PW(hwndDesktop)->hwndChild; t; t = PW(t)->hwndNext)
+        if (can_activate(t, h))
             return t;
-        if (!icon)
-            icon = t;
-    }
-    return icon;
+    return 0;
+}
+
+/** @brief The same when h is minimised: an open window before an icon. */
+static HWND next_open(HWND h)
+{
+    HWND t;
+    for (t = PW(hwndDesktop)->hwndChild; t; t = PW(t)->hwndNext)
+        if (can_activate(t, h) && !(PW(t)->style & WS_MINIMIZE))
+            return t;
+    return next_to_activate(h);
 }
 
 /* The icon title window lives as long as its window (US30 show on 3.1:
@@ -1682,6 +1719,16 @@ void free_place_ex(HWND h, BOOL quiet)
 
 /* a minimised window activated, deactivated or renamed: its title
    repainted whole */
+/** @brief A minimised window's title sized and placed anew, and drawn. */
+void replace_icon_title(HWND h)
+{
+    PLACE *p = place_of(h, FALSE);
+    if (p && p->title && valid_wnd(p->title)) {
+        move_icon_title(p->title, h);
+        redraw_icon_title(h);
+    }
+}
+
 void redraw_icon_title(HWND h)
 {
     extern BOOL icon_title_known;
@@ -1769,11 +1816,11 @@ void WINAPI ShowOwnedPopups(HWND h, BOOL show)
 /* ---- BeginDeferWindowPos, DeferWindowPos, EndDeferWindowPos (3.1 SDK):
    the positions are kept in a global block (the handle) and EndDefer-
    WindowPos makes them with SetWindowPos, one window after another in
-   the order given. UNVERIFIED: 3.1 moves them all at once (one repaint),
-   what the block is (here a moveable global block: count, room, the
-   entries) and whether a second DeferWindowPos for the same window
-   replaces the first (here it does, as later Windows documents). A bad
-   handle: 0 / FALSE. ---- */
+   the order given. 3.1 asks all windows (WM_WINDOWPOSCHANGING) before it
+   moves any, and moves one given twice twice (US61); here each is asked
+   and moved in turn, and a second DeferWindowPos for a window replaces the
+   first: the same end. UNVERIFIED: what the block is (here a moveable
+   global block: count, room, the entries). A bad handle: 0 / FALSE. ---- */
 typedef struct DWPENT { HWND h, after; int x, y, cx, cy; UINT flags; } DWPENT;
 typedef struct DWPHDR { WORD magic, count, room; } DWPHDR;
 #define DWP_MAGIC 0x5744                /* "DW" */

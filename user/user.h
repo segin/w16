@@ -85,6 +85,13 @@ extern void  __far __pascal D_CHECKCURSOR(void);                     /* 104 */
 
 /* ---- uentry.asm ---- */
 extern LONG __far __cdecl call_wndproc(WNDPROC f, WORD ax, HWND, UINT, WPARAM, LPARAM);
+/* desk.c */
+BOOL desk_pattern(LPCSTR s);
+BOOL desk_wallpaper(LPCSTR s);
+void desk_init(void);
+void desk_paint(HDC dc, const RECT __far *r);
+int border_width(int n);                /* init.c: the frame's metrics; n clamped */
+extern int  __far __cdecl call_enumproc(WNDENUMPROC f, HWND, LPARAM);
 extern LONG __far __cdecl call_hookproc(HOOKPROC f, int code, WPARAM, LPARAM);
 extern void __far __cdecl keybd_event_entry(void);   /* KEYBOARD's event procedure */
 extern void __far __cdecl mouse_event_entry(void);   /* MOUSE's event procedure */
@@ -379,6 +386,7 @@ void switch_window(HWND cur, BOOL tobottom);
 int  fast_switch(void);         /* CoolSwitch */
 void set_fast_switch(BOOL on);
 void redraw_icon_title(HWND h);         /* pos.c */
+void replace_icon_title(HWND h);
 LONG nc_hittest(PWND w, POINT pt);
 void nc_calcsize(PWND w, RECT *rc);
 

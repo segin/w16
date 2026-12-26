@@ -701,7 +701,7 @@ click 1
 sleep 0.6
 key BackSpace
 sleep 0.4
-type 5
+typex 5
 sleep 0.4
 matchnow 07-grid 20 1
 ; blink bar: right arrow

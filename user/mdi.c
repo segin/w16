@@ -1067,6 +1067,8 @@ BOOL WINAPI TranslateMDISysAccel(HWND client, MSG __far *m)
     return FALSE;
 }
 
+BOOL bars_stay;                         /* SPI_SETBORDER: no bars come or go (misc.c) */
+
 /* The MDI client's scroll bars (made with WS_HSCROLL/WS_VSCROLL, kept in
    MDI_SCROLL): shown while children reach past its edges; the range runs
    over the children's extent and the client area, the position 0 being
@@ -1079,6 +1081,8 @@ void WINAPI CalcChildScroll(HWND h, WORD sb)
     RECT u, c;
     HWND s;
     int bar;
+    if (bars_stay)
+        return;
     if (!w || !want)
         return;
     GetClientRect(h, &c);
@@ -1337,20 +1341,71 @@ UINT WINAPI ArrangeIconicWindows(HWND parent)
 /* ---- icon titles (#32772): the caption under a minimised window ---- */
 static HFONT hfontIconTitle;
 
+static LOGFONT set_font;                /* SPI_SETICONTITLELOGFONT's */
+static BOOL font_set;
+BOOL icon_title_wrap(void);             /* misc.c */
+
+/**
+ * @brief The icon titles' font: the one set, else WIN.INI's.
+ * @param lf gets it
+ */
+void icon_logfont(LOGFONT __far *lf)
+{
+    char face[LF_FACESIZE];
+    int size;
+    if (font_set) {
+        *lf = set_font;
+        return;
+    }
+    size = GetProfileInt("desktop", "IconTitleSize", 8);
+    fmemset(lf, 0, sizeof *lf);
+    GetProfileString("desktop", "IconTitleFaceName", "MS Sans Serif", face, sizeof face);
+    lstr_cpyn(lf->lfFaceName, face, LF_FACESIZE);
+    /* (a size below 0: a height as SPI_SETICONTITLELOGFONT writes it) */
+    lf->lfHeight = size < 0 ? size : -(size * GetDeviceCaps(hdcScreen, LOGPIXELSY) / 72);
+    lf->lfWeight = GetProfileInt("desktop", "IconTitleStyle", 0) ? FW_BOLD : FW_NORMAL;
+}
+
+/** @brief Another font. @param lf NULL: the usual one */
+void icon_setfont(const LOGFONT __far *lf)
+{
+    font_set = lf != 0;
+    if (lf)
+        set_font = *lf;
+    if (hfontIconTitle)
+        delete_private(hfontIconTitle);
+    hfontIconTitle = 0;
+}
+
 static HFONT icon_font(void)
 {
     if (!hfontIconTitle) {
         LOGFONT lf;
-        char face[LF_FACESIZE];
-        int size = GetProfileInt("desktop", "IconTitleSize", 8);
-        fmemset(&lf, 0, sizeof lf);
-        GetProfileString("desktop", "IconTitleFaceName", "MS Sans Serif", face, sizeof face);
-        lstr_cpyn(lf.lfFaceName, face, LF_FACESIZE);
-        lf.lfHeight = -(size * GetDeviceCaps(hdcScreen, LOGPIXELSY) / 72);
-        lf.lfWeight = FW_NORMAL;
+        icon_logfont(&lf);
         hfontIconTitle = CreateFontIndirect(&lf);
+        if (hfontIconTitle)
+            G_MAKEOBJECTPRIVATE(hfontIconTitle, TRUE);
     }
     return hfontIconTitle;
+}
+
+/** @brief How titles are drawn: in several lines or in one. */
+static UINT title_format(void)
+{
+    return DT_CENTER | DT_NOPREFIX | (icon_title_wrap() ? DT_WORDBREAK : DT_SINGLELINE);
+}
+
+/** @brief Every icon's title sized and placed anew: another font or format. */
+void retitle_icons(void)
+{
+    HWND h, c;
+    for (h = PW(hwndDesktop)->hwndChild; h; h = PW(h)->hwndNext) {
+        if ((PW(h)->style & (WS_MINIMIZE | WS_VISIBLE)) == (WS_MINIMIZE | WS_VISIBLE))
+            replace_icon_title(h);
+        for (c = PW(h)->hwndChild; c; c = PW(c)->hwndNext)
+            if ((PW(c)->style & (WS_MINIMIZE | WS_VISIBLE)) == (WS_MINIMIZE | WS_VISIBLE))
+                replace_icon_title(c);
+    }
 }
 
 /* An icon title is a window of class #32772 in the minimised window's
@@ -1368,7 +1423,7 @@ static void title_place(HWND t, PWND w)
     def_gettext(w, sizeof text, text);  /* its own text, not WM_GETTEXT: see below */
     old = SelectObject(hdc, icon_font());
     SetRect(&r, 0, 0, sysmet[SM_CXICONSPACING] - 2, 0);
-    DrawText(hdc, text, -1, &r, DT_CALCRECT | DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
+    DrawText(hdc, text, -1, &r, DT_CALCRECT | title_format());
     SelectObject(hdc, old);
     {
         /* the text's width plus 4, centred under the icon (Windows 3.1:
@@ -1465,7 +1520,7 @@ static void title_draw(HWND h, HDC hdc)
        narrower, lands half a pixel right (3.1, pixel-compared) */
     r.left += 1;
     r.right -= 2;
-    DrawText(hdc, text, -1, &r, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
+    DrawText(hdc, text, -1, &r, title_format());
     SelectObject(hdc, old);
 }
 

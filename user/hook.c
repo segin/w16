@@ -78,7 +78,10 @@ static WORD add_hook(int type, HOOKPROC proc, HINSTANCE hinst, HTASK task, BOOL 
 
 HHOOK WINAPI SetWindowsHookEx(int type, HOOKPROC proc, HINSTANCE hinst, HTASK task)
 {
-    WORD h = add_hook(type, proc, hinst, task, FALSE);
+    WORD h;
+    if (!hinst || !K_GETEXEPTR(hinst))  /* (no module: no hook. 3.1, US61) */
+        return 0;
+    h = add_hook(type, proc, hinst, task, FALSE);
     return h ? (HHOOK)MAKELONG(h, 0x4B48) : 0;          /* "HK" */
 }
 

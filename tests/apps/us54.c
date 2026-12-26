@@ -601,7 +601,7 @@ static void t_controls(void)
     char buf[8];
     BOOL ok;
     static const char *const ints[] = {"+32768", "-32768", "32767", "65535", "65536", " 12", "12x", "",
-                                       "-0", "+5"};
+                                       "-0", "+5", "5 ", " 5 6", "7\t" };
     int i;
     char n[32];
 
@@ -660,7 +660,7 @@ static void t_controls(void)
     c = ctl("Edit", 0, 106);
     obs("ed.dlgcode", (WORD)SendMessage(c, WM_GETDLGCODE, 0, 0));
     d("ed.sel", SendMessage(c, EM_GETSEL, 0, 0));
-    for (i = 0; i < 10; i++) {
+    for (i = 0; i < sizeof ints / sizeof ints[0]; i++) {
         lstrcpy(buf, ints[i]);
         SetWindowText(c, buf);
         ok = 77;

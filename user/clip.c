@@ -80,12 +80,9 @@ static void free_data(UINT fmt, HANDLE h)
     case CF_OWNERDISPLAY:
         break;
     default:
-        if (fmt >= CF_PRIVATEFIRST && fmt <= CF_PRIVATELAST)
-            break;              /* the owner frees these (WM_DESTROYCLIPBOARD) */
-        if (fmt >= CF_GDIOBJFIRST && fmt <= CF_GDIOBJLAST)
-            DeleteObject(h);
-        else
-            GlobalFree(h);
+        /* (the private and the GDI object ranges too: 3.1 frees them as
+           memory whatever the SDK says, US61) */
+        GlobalFree(h);
         break;
     }
 }
@@ -179,10 +176,8 @@ HANDLE WINAPI SetClipboardData(UINT fmt, HANDLE h)
     /* every global handle becomes USER's (GD9 on 3.1: CF_TEXT given in a
        block of the program's own, and in a shared one, is USER's after;
        w16 did it for METAFILEPICT only, and a program's text went with
-       it: USER audit, H10). Not the GDI objects' formats, nor the
-       private ranges (UNVERIFIED those) */
+       it: USER audit, H10). Not the GDI objects' formats */
     if (h && fmt != CF_BITMAP && fmt != CF_PALETTE && fmt != CF_DSPBITMAP &&
-        !(fmt >= CF_PRIVATEFIRST && fmt <= CF_GDIOBJLAST) &&
         fmt != CF_METAFILEPICT && fmt != CF_DSPMETAFILEPICT)
         K_FARSETOWNER(h, hModUser);
     if (h && (fmt == CF_METAFILEPICT || fmt == CF_DSPMETAFILEPICT)) {
@@ -323,9 +318,9 @@ HWND WINAPI SetClipboardViewer(HWND h)
 {
     HWND old = hwndClipViewer;
     hwndClipViewer = h;
-    /* UNVERIFIED: the new viewer is told at once */
+    /* the new viewer is told at once (3.1, US61) */
     if (h && valid_wnd(h))
-        send_message(h, WM_DRAWCLIPBOARD, 0, 0);
+        send_message(h, WM_DRAWCLIPBOARD, hwndClipOwner, 0);
     return old;
 }
 
@@ -337,8 +332,12 @@ HWND WINAPI GetClipboardViewer(void)
 BOOL WINAPI ChangeClipboardChain(HWND remove, HWND next)
 {
     HWND first = hwndClipViewer;
-    if (remove == hwndClipViewer)
+    if (!first)
+        return FALSE;
+    if (remove == first) {              /* (3.1, US61: TRUE, nobody told) */
         hwndClipViewer = next;
+        return TRUE;
+    }
     if (first && first != remove && valid_wnd(first))
         return (BOOL)send_message(first, WM_CHANGECBCHAIN, remove, MAKELONG(next, 0));
     return FALSE;                       /* observed (US50): no viewer told, FALSE */
@@ -367,6 +366,15 @@ void clip_window_destroyed(HWND h)
                 clip_fmts[i] = clip_fmts[--clip_n];
             else
                 i++;
+        /* nor a text format made from one of those (3.1, US61: no format
+           left) */
+        if (!(find_fmt(CF_TEXT) && find_fmt(CF_TEXT)->h != CLIP_SYNTH) &&
+            !(find_fmt(CF_OEMTEXT) && find_fmt(CF_OEMTEXT)->h != CLIP_SYNTH))
+            for (i = 0; i < clip_n; )
+                if (clip_fmts[i].h == CLIP_SYNTH)
+                    clip_fmts[i] = clip_fmts[--clip_n];
+                else
+                    i++;
         hwndClipOwner = 0;
     }
     if (clip_is_open && h == hwndClipOpen) {
