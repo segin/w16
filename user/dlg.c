@@ -139,7 +139,7 @@ static void set_dlg_focus(HWND dlg, HWND c)
     SetFocus(c);
     GetClassName(c, cls, sizeof cls);
     if (!lstrcmpi(cls, "Edit"))
-        SendMessage(c, EM_SETSEL, 0, MAKELONG(0, 0x7FFF));
+        SendMessage(c, EM_SETSEL, 0, MAKELONG(0, 0xFFFE));
     (void)dlg;
 }
 

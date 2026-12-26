@@ -776,6 +776,10 @@ LRESULT WINAPI __loadds MDIClientWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_MDIACTIVATE:
         child_activate(h, (HWND)wp);
         return 0;
+    case WM_NCACTIVATE:                 /* (DefFrameProc's: on to the active child) */
+        if (active_child(h))
+            send_message(active_child(h), WM_NCACTIVATE, wp, lp);
+        return 1;
     case WM_MDIGETACTIVE: {
         /* (a maximised child still hidden, none active: 0 and TRUE, TK75
            on 3.1) */
@@ -941,9 +945,9 @@ LRESULT WINAPI DefFrameProc(HWND h, HWND client, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         case WM_NCACTIVATE: {
-            HWND a = active_child(client);
-            if (a)
-                send_message(a, WM_NCACTIVATE, wp, lp);
+            /* through the client (3.1, W32MG) */
+            if (valid_wnd(client))
+                send_message(client, WM_NCACTIVATE, wp, lp);
             break;
         }
         case WM_MENUCHAR:

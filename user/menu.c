@@ -1840,6 +1840,27 @@ static void select_bar(MLOOP *l, int i, BOOL open)
     }
 }
 
+static int next_item(LPMENU m, int i, int dir);
+
+/**
+ * @brief The popup of the bar's selected item opens with its first item
+ *        selected, for Down, Up and Return on the bar: no WM_MENUSELECT
+ *        again for the bar's item (3.1, W32MG). UNVERIFIED for Up and
+ *        Return.
+ */
+static void open_barsel(MLOOP *l)
+{
+    LPMENU m = valid_menu(l->bar);
+    int i = l->barsel;
+    RECT r;
+    if (!m || i < 0 || (UINT)i >= m->count || !(item_at(m, i)->flags & MF_POPUP))
+        return;
+    bar_rect(l, i, &r);
+    open_popup(l, (HMENU)item_at(m, i)->id, r.left, r.bottom);
+    if (l->popup)
+        select_popup_item(l, next_item(valid_menu(l->popup), -1, 1));
+}
+
 static int mnemonic(LPMENU m, char c)
 {
     UINT i;
@@ -1916,6 +1937,18 @@ static void to_sysmenu(MLOOP *l, BOOL open)
         set_sysinv(l, TRUE);
 }
 
+/* the owner told what is selected again once a popup has closed: the item
+   it belonged to (3.1, W32MG: Escape; UNVERIFIED for Left) */
+static void tell_selected(MLOOP *l)
+{
+    HMENU h = l->popup ? l->popup : l->bar;
+    int i = l->popup ? l->sel : l->barsel;
+    LPMENU m = valid_menu(h);
+    if (l->quiet || !m || i < 0 || (UINT)i >= m->count)
+        return;
+    send_message(l->owner, WM_MENUSELECT, (UINT)item_at(m, i)->id, MAKELONG(item_at(m, i)->flags, h));
+}
+
 static void menu_key(MLOOP *l, UINT vk)
 {
     LPMENU bar = valid_menu(l->bar), pop = valid_menu(l->popup);
@@ -1923,8 +1956,10 @@ static void menu_key(MLOOP *l, UINT vk)
     case VK_ESCAPE:
         if (l->nup) {
             close_level(l);             /* a submenu: back one level */
+            tell_selected(l);
         } else if (l->popup && !l->sysmenu && bar) {
             close_popup(l);
+            tell_selected(l);
         } else
             l->done = TRUE;
         break;
@@ -1938,6 +1973,7 @@ static void menu_key(MLOOP *l, UINT vk)
         }
         if (vk == VK_LEFT && l->nup) {
             close_level(l);
+            tell_selected(l);
             break;
         }
         if (bar && !l->sysmenu) {
@@ -1980,7 +2016,7 @@ static void menu_key(MLOOP *l, UINT vk)
             select_bar(l, 0, TRUE);             /* the system menu, selected, opened */
             select_popup_item(l, 0);
         } else if (!pop && bar && l->barsel >= 0 && !l->sysmenu)
-            select_bar(l, l->barsel, TRUE);
+            open_barsel(l);
         else if (pop)
             select_popup_item(l, next_item(pop, l->sel < 0 ? (vk == VK_DOWN ? -1 : 0) : l->sel,
                                            vk == VK_UP ? -1 : 1));
@@ -1997,7 +2033,7 @@ static void menu_key(MLOOP *l, UINT vk)
         }
         else if (bar && l->barsel >= 0 && (UINT)l->barsel < bar->count && !l->sysmenu) {
             if (item_at(bar, l->barsel)->flags & MF_POPUP)
-                select_bar(l, l->barsel, TRUE);
+                open_barsel(l);
             else
                 choose(l, l->bar, l->barsel);   /* a command on the bar itself */
         }

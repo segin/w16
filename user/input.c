@@ -746,7 +746,7 @@ void activate_window(HWND h, BOOL mouse)
        so deactivated 0000h with 0020h) */
     if (old && valid_wnd(old)) {
         oldhq = PW(old)->hq;
-        send_message(old, WM_NCACTIVATE, FALSE, 0);
+        send_message(old, WM_NCACTIVATE, FALSE, MAKELONG(h, 0));   /* (who comes: 3.1, W32MG) */
         if (valid_wnd(old))
             send_message(old, WM_ACTIVATE, WA_INACTIVE,
                          MAKELONG(h, (PW(old)->style & WS_MINIMIZE) ? 0x20 : 0));

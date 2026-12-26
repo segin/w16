@@ -25,9 +25,9 @@
  *     own in Win32 (EM_ B0h, BM_ F0h, CB_ 140h, STM_ 170h, LB_ 180h), with
  *     some parameters changed (EM_GETSEL, EM_SETSEL, EM_LINESCROLL,
  *     CB_GETEDITSEL, int arrays, RECTs, strings).
- * A message 16-bit code sends a Win32 window keeps the controls' 16-bit
- * numbers (a subclassed control's procedure gets them as they are and
- * hands them on to CallWindowProc, which leaves them as they are).
+ * A control message that 16-bit code sends to a control of 3.1's own with a
+ * Win32 procedure on it comes in Win32's number and form too (W32MG); to
+ * any other Win32 window it goes as it is (WM_USER is the program's own).
  */
 #include "thunk32.h"
 #include "user32i.h"
@@ -171,6 +171,10 @@ u32 proc_to32(u32 p)
 /* a Win32 control message's 16-bit number (0: not one) */
 static u32 ctl_msg16(u32 m)
 {
+    if (m >= 0xE0u && m <= 0xE4u)       /* SBM_ */
+        return 0x400u + (m - 0xE0u);
+    if (m == 0xE6u)                     /* SBM_SETRANGEREDRAW */
+        return 0x402u;
     if (m >= 0xB0u && m <= 0xD8u)       /* EM_ */
         return 0x400u + (m - 0xB0u);
     if (m >= 0xF0u && m <= 0xF7u)       /* BM_ */
@@ -207,6 +211,35 @@ static int bm_target(u32 hwnd)
             return 0;
     }
     return 1;
+}
+
+/**
+ * @brief The Win32 number of a control message that 16-bit code sends to
+ *        one of 3.1's own control classes (Win32s gives a Win32 procedure
+ *        put on such a control Win32's numbers: W32MG).
+ * @param hwnd the control
+ * @param m the message, WM_USER and up
+ * @return the number, 0 when the window or the message is not one of them
+ */
+static u32 ctl_msg32(u32 hwnd, u32 m)
+{
+    static const struct { const char *cls; u8 lo, hi; u16 to; } t[] = {
+        { "edit", 0, 0x22, 0xB0 }, { "listbox", 1, 0x23, 0x180 }, { "combolbox", 1, 0x23, 0x180 },
+        { "combobox", 0, 0x18, 0x140 }, { "button", 0, 6, 0xF0 }, { "static", 0, 1, 0x170 },
+        { "scrollbar", 0, 4, 0xE0 }
+    };
+    char c[16];
+    u32 i, k, d = m - 0x400u;
+    if (m < 0x400u || d > 0x23u || !GetClassNameA(hwnd, c, sizeof c))
+        return 0;
+    for (i = 0; i < sizeof t / sizeof t[0]; i++) {
+        for (k = 0; t[i].cls[k]; k++)
+            if ((c[k] | 0x20) != t[i].cls[k])
+                break;
+        if (!t[i].cls[k] && !c[k])
+            return d >= t[i].lo && d <= t[i].hi ? t[i].to + d - t[i].lo : 0;
+    }
+    return 0;
 }
 
 /* list and combo box strings, but in owner-drawn boxes without strings
@@ -254,12 +287,74 @@ u32 __stdcall W32sProcTo16(u32 p)
     return proc_to16(p);
 }
 
+/* ---- an edit control's word-break procedure (EM_SETWORDBREAKPROC) ---- */
+
+typedef int (__stdcall *BREAK32)(char *, int, int, int);
+
+/* 3.1's (LPSTR text, int at, int count, int code) for the Win32 one */
+static u32 __stdcall break_in(u32 proc, u32 seg, u32 off, u32 at, u32 n, u32 code)
+{
+    return (u32)((BREAK32)proc)((char *)t32_flat(MKL(off, seg)), (s16)at, (s16)n, (s16)code);
+}
+
+static PROCMAP breaks[16];              /* (more are not made: the control keeps its own) */
+static u32 nbreaks;
+
+static u32 break_to16(u32 p)
+{
+    u32 i;
+    if (!p || !proc_is32(p))
+        return p;
+    for (i = 0; i < nbreaks; i++)
+        if (breaks[i].proc32 == p)
+            return breaks[i].stub16;
+    if (nbreaks == sizeof breaks / sizeof breaks[0])
+        return 0;
+    breaks[nbreaks].stub16 = t32_cbx((u32)break_in, 5, T32_CB_WORDS_DATA, p);
+    if (!breaks[nbreaks].stub16)
+        return 0;
+    breaks[nbreaks].proc32 = p;
+    return breaks[nbreaks++].stub16;
+}
+
+static u32 break_to32(u32 p)
+{
+    u32 i;
+    for (i = 0; i < nbreaks; i++)
+        if (breaks[i].stub16 == p)
+            return breaks[i].proc32;
+    return p;
+}
+
 /* ---- the conversions ---- */
+
+u32 __stdcall GetSubMenu(u32 hmenu, u32 pos);
+u32 __stdcall GetMenuItemCount(u32 hmenu);
+static int is_mdiclient(u32 hwnd);
+
+/* a size or place that may be CW_USEDEFAULT, and an ID or index that may
+   be -1 ("none") */
+#define DEF32(v)    ((v) == (s16)0x8000 ? (s32)0x80000000 : (s32)(v))
+#define DEF16(v)    ((v) == (s32)0x80000000 ? (s16)0x8000 : (s16)(v))
+#define ID32(v)     ((v) == 0xFFFFu ? 0xFFFFFFFFu : (u32)(v))
+
+typedef struct { u32 dwData, cbData, lpData; } COPYDATA;     /* (alike in 16 bits) */
+
+/* WM_MENUSELECT's item: a popup is its handle in 16 bits, its place in
+   its menu in Win32 */
+static u32 popup_place(u32 menu, u32 popup)
+{
+    u32 i, n = (u32)GetMenuItemCount(menu);
+    for (i = 0; n != 0xFFFFFFFFu && i < n; i++)
+        if (LOW(GetSubMenu(menu, i)) == popup)
+            return i;
+    return popup;
+}
 
 /* what a conversion leaves to undo */
 enum { K_NONE, K_FREE, K_CREATE, K_MINMAX, K_WINPOS, K_NCCALC, K_NCRECT, K_MEASURE,
        K_DRAW, K_DELETE, K_COMPARE, K_RECT, K_GETSEL, K_MDIACTIVE, K_INTS, K_INTSOUT,
-       K_LBTEXT, K_MDICREATE };
+       K_LBTEXT, K_MDICREATE, K_GETBREAK, K_SBRANGE };
 
 typedef struct {
     u32 kind;
@@ -347,12 +442,30 @@ void m32to16(CONV *c, u32 hwnd, u32 *msg, u32 *wp, u32 *lp, int posted)
         *wp = LOW(w);
         *lp = MKL(l, HIGH(w));
         return;
+    case 0x11F:                         /* WM_MENUSELECT */
+        *wp = LOW(w);
+        if ((HIGH(w) & 0x10u) && HIGH(w) != 0xFFFFu && l) {     /* MF_POPUP */
+            u32 h = GetSubMenu(l, LOW(w));
+            if (h)
+                *wp = LOW(h);
+        }
+        *lp = MKL(HIGH(w), l);
+        return;
     case 0x114:                         /* WM_HSCROLL */
     case 0x115:                         /* WM_VSCROLL */
-    case 0x11F:                         /* WM_MENUSELECT */
     case 0x120:                         /* WM_MENUCHAR */
         *wp = LOW(w);
         *lp = MKL(HIGH(w), l);
+        return;
+    case 0x222:                         /* WM_MDIACTIVATE: the client is told whom, a child
+                                           who stops (wParam) and starts (lParam) */
+        if (is_mdiclient(hwnd)) {
+            *wp = LOW(w);
+            *lp = 0;
+        } else {
+            *wp = LOW(l) == LOW(hwnd);
+            *lp = MKL(l, w);
+        }
         return;
     case 0x210:                         /* WM_PARENTNOTIFY */
         *wp = LOW(w);
@@ -390,7 +503,7 @@ void m32to16(CONV *c, u32 hwnd, u32 *msg, u32 *wp, u32 *lp, int posted)
             d->hInstance = (u16)inst_to16(s->hInstance);
             d->hMenu = (u16)s->hMenu;
             d->hwndParent = (u16)s->hwndParent;
-            d->cy = (s16)s->cy; d->cx = (s16)s->cx; d->y = (s16)s->y; d->x = (s16)s->x;
+            d->cy = DEF16(s->cy); d->cx = DEF16(s->cx); d->y = DEF16(s->y); d->x = DEF16(s->x);
             d->style = s->style;
             d->lpszName = t32_str((const char *)s->lpszName);
             d->lpszClass = t32_str((const char *)s->lpszClass);
@@ -428,6 +541,7 @@ void m32to16(CONV *c, u32 hwnd, u32 *msg, u32 *wp, u32 *lp, int posted)
         }
         return;
     case 0x0D:                          /* WM_GETTEXT */
+    case 0x30C:                         /* WM_ASKCBFORMATNAME */
         if (l >> 16) {
             *lp = c->p16 = t32_ptr((const void *)l, w);
             c->kind = K_FREE;
@@ -521,6 +635,17 @@ void m32to16(CONV *c, u32 hwnd, u32 *msg, u32 *wp, u32 *lp, int posted)
             c->kind = K_FREE;
         }
         return;
+    case 0x4A:                          /* WM_COPYDATA */
+        if (l) {
+            const COPYDATA *s = (const COPYDATA *)l;
+            COPYDATA *d = (COPYDATA *)c->u.raw;
+            *d = *s;
+            if (s->lpData)
+                d->lpData = c->p16b = t32_ptr((const void *)s->lpData, s->cbData);
+            *lp = c->p16 = t32_ptr(d, sizeof *d);
+            c->kind = K_FREE;
+        }
+        return;
     case 0x87:                          /* WM_GETDLGCODE: lParam a MSG */
         if (l) {
             t32_msg_in((MSG16 *)c->u.raw, l);
@@ -541,6 +666,22 @@ void m32to16(CONV *c, u32 hwnd, u32 *msg, u32 *wp, u32 *lp, int posted)
         return;
     *msg = m16;
     switch (m) {
+    case 0xE2:                          /* SBM_SETRANGE */
+    case 0xE6:                          /* SBM_SETRANGEREDRAW */
+        *wp = m == 0xE6u;
+        *lp = MKL(w, l);
+        return;
+    case 0xE3:                          /* SBM_GETRANGE: wParam, lParam int *s */
+        *wp = 0;
+        *lp = 0;
+        c->kind = K_SBRANGE;
+        return;
+    case 0xD0:                          /* EM_SETWORDBREAKPROC */
+        *lp = break_to16(l);
+        return;
+    case 0xD1:                          /* EM_GETWORDBREAKPROC */
+        c->kind = K_GETBREAK;
+        return;
     case 0xB0:                          /* EM_GETSEL: wParam, lParam DWORD *s */
         *wp = 0;
         *lp = 0;
@@ -696,6 +837,15 @@ u32 m32to16_done(CONV *c, u32 msg32, u32 r)
             *(u32 *)c->lp0 = HIGH(r);
         r = LOW(r);
         break;
+    case K_GETBREAK:
+        r = break_to32(r);
+        break;
+    case K_SBRANGE:
+        if (c->wp0)
+            *(s32 *)c->wp0 = (s16)LOW(r);
+        if (c->lp0)
+            *(s32 *)c->lp0 = (s16)HIGH(r);
+        break;
     case K_INTSOUT: {
         u32 i, n = (s32)r > 0 ? r : 0;
         if (n > c->n)
@@ -710,7 +860,7 @@ u32 m32to16_done(CONV *c, u32 msg32, u32 r)
     t32_mfree(c->mem);
     /* the controls' results: a 16-bit -1 (LB_ERR, CB_ERR) is -1 (item
        data, LB_GETITEMDATA and CB_GETITEMDATA, as it is) */
-    if (ctl_msg16(msg32) && c->kind != K_GETSEL && msg32 != 0x199u && msg32 != 0x150u &&
+    if (ctl_msg16(msg32) && c->kind != K_GETSEL && c->kind != K_GETBREAK && c->kind != K_SBRANGE && msg32 != 0x199u && msg32 != 0x150u &&
         HIGH(r) == 0 && LOW(r) >= 0xFFFEu)
         r = (u32)(s32)(s16)LOW(r);
     return r;
@@ -725,10 +875,10 @@ static void mdics32_from16(MDICREATESTRUCT32 *e, const MDICREATESTRUCT16 *m)
     e->szClass = m->szClass >> 16 ? t32_flat(m->szClass) : m->szClass;
     e->szTitle = m->szTitle >> 16 ? t32_flat(m->szTitle) : m->szTitle;
     e->hOwner = inst_to32(m->hOwner);
-    e->x = m->x == (s16)0x8000 ? (s32)0x80000000 : m->x;
-    e->y = m->y == (s16)0x8000 ? (s32)0x80000000 : m->y;
-    e->cx = m->cx == (s16)0x8000 ? (s32)0x80000000 : m->cx;
-    e->cy = m->cy == (s16)0x8000 ? (s32)0x80000000 : m->cy;
+    e->x = DEF32(m->x);
+    e->y = DEF32(m->y);
+    e->cx = DEF32(m->cx);
+    e->cy = DEF32(m->cy);
     e->style = m->style;
     e->lParam = m->lParam;
 }
@@ -761,6 +911,85 @@ static int is_mdiclient(u32 hwnd)
     return 1;
 }
 
+/**
+ * @brief The parameters of a control's message that 16-bit code sends to a
+ *        Win32 procedure on a control of 3.1's own.
+ * @param m the message's Win32 number
+ * @return the number to give, 0: as it came (a word-break procedure)
+ */
+static u32 ctl16to32(CONV *c, u32 hwnd, u32 m, u32 *wp, u32 *lp)
+{
+    u32 w = *wp, l = *lp, i;
+    switch (m) {
+    case 0xB1:                          /* EM_SETSEL: start and end in lParam */
+        if (l == 0xFFFFFFFFu) {
+            *wp = 0xFFFFFFFFu;
+            *lp = 0;
+        } else {
+            *wp = (u32)(s32)(s16)LOW(l);
+            *lp = (u32)(s32)(s16)HIGH(l);
+        }
+        break;
+    case 0xB6:                          /* EM_LINESCROLL */
+        *wp = (u32)(s32)(s16)HIGH(l);
+        *lp = (u32)(s32)(s16)LOW(l);
+        break;
+    case 0xE2:                          /* SBM_SETRANGE */
+        *wp = (u32)(s32)(s16)LOW(l);
+        *lp = (u32)(s32)(s16)HIGH(l);
+        return w ? 0xE6u : m;
+    case 0xE3:                          /* SBM_GETRANGE */
+        *wp = (u32)&c->u.r32.left;
+        *lp = (u32)&c->u.r32.top;
+        c->u.r32.left = c->u.r32.top = 0;
+        c->kind = K_SBRANGE;
+        break;
+    case 0xD0: case 0xD1:               /* EM_SET-, GETWORDBREAKPROC */
+        return 0;
+    case 0xB2: case 0xB3: case 0xB4: case 0x198: case 0x152:    /* a RECT */
+        if (l) {
+            r32_from16(&c->u.r32, (const RECT16 *)t32_flat(l));
+            *lp = (u32)&c->u.r32;
+            c->kind = K_NCRECT;
+        }
+        break;
+    case 0xC2: case 0xC4: case 0x196: case 0x18D: case 0x145:   /* a string or a buffer */
+        if (l >> 16)
+            *lp = t32_flat(l);
+        break;
+    case 0x180: case 0x181: case 0x189: case 0x18C: case 0x18F: case 0x1A2:
+        if ((l >> 16) && box_has_strings(hwnd, 0))
+            *lp = t32_flat(l);
+        else if ((l >> 16) && m == 0x189u)
+            *lp = t32_flat(l);          /* (the item's data goes there) */
+        break;
+    case 0x143: case 0x148: case 0x14A: case 0x14C: case 0x14D: case 0x158:
+        if ((l >> 16) && (m == 0x148u || box_has_strings(hwnd, 1)))
+            *lp = t32_flat(l);
+        break;
+    case 0xCB: case 0x192:              /* EM_, LB_SETTABSTOPS */
+        if ((l >> 16) && w) {
+            s32 *v = (s32 *)t32_alloc(w * 4);
+            const s16 *s = (const s16 *)t32_flat(l);
+            for (i = 0; v && i < w; i++)
+                v[i] = s[i];
+            c->mem = v;
+            *lp = (u32)v;
+        }
+        break;
+    case 0x191:                         /* LB_GETSELITEMS */
+        if ((l >> 16) && w) {
+            c->mem = t32_alloc(w * 4);
+            c->n = c->mem ? w : 0;
+            *wp = c->n;
+            *lp = (u32)c->mem;
+            c->kind = K_INTSOUT;
+        }
+        break;
+    }
+    return m;
+}
+
 /*
  * 16 bits -> Win32: the message 16-bit code sends a Win32 procedure.
  */
@@ -785,12 +1014,25 @@ void m16to32(CONV *c, u32 hwnd, u32 *msg, u32 *wp, u32 *lp, int posted)
         *wp = MKL(w, HIGH(l));
         *lp = LOW(l);
         return;
+    case 0x11F:                         /* WM_MENUSELECT */
+        if ((l & 0x10u) && LOW(l) != 0xFFFFu && HIGH(l))        /* MF_POPUP */
+            w = popup_place(HIGH(l), LOW(w));
+        *wp = MKL(w, LOW(l));
+        *lp = HIGH(l);
+        return;
     case 0x114:                         /* WM_HSCROLL */
     case 0x115:                         /* WM_VSCROLL */
-    case 0x11F:                         /* WM_MENUSELECT */
     case 0x120:                         /* WM_MENUCHAR */
         *wp = MKL(w, LOW(l));
         *lp = HIGH(l);
+        return;
+    case 0x222:                         /* WM_MDIACTIVATE */
+        if (is_mdiclient(hwnd)) {
+            *lp = 0;
+        } else {
+            *wp = HIGH(l);
+            *lp = LOW(l);
+        }
         return;
     case 0x210:                         /* WM_PARENTNOTIFY */
         if (w == 1 || w == 2) {
@@ -814,7 +1056,27 @@ void m16to32(CONV *c, u32 hwnd, u32 *msg, u32 *wp, u32 *lp, int posted)
     }
     if (posted)
         return;
+    if (m >= 0x400u) {
+        u32 n = ctl_msg32(hwnd, m);
+        if (n && (n = ctl16to32(c, hwnd, n, wp, lp)) != 0)
+            *msg = n;
+        return;
+    }
     switch (m) {
+    case 0x229:                         /* WM_MDIGETACTIVE: lParam a BOOL * in Win32 */
+        c->n = 0;
+        *lp = (u32)&c->n;
+        c->kind = K_MDIACTIVE;
+        return;
+    case 0x4A:                          /* WM_COPYDATA */
+        if (l >> 16) {
+            COPYDATA *d = (COPYDATA *)c->u.raw;
+            *d = *(const COPYDATA *)t32_flat(l);
+            if (d->lpData >> 16)
+                d->lpData = t32_flat(d->lpData);
+            *lp = (u32)d;
+        }
+        return;
     case 0x01:                          /* WM_CREATE */
     case 0x81:                          /* WM_NCCREATE */
         if (l) {
@@ -824,7 +1086,7 @@ void m16to32(CONV *c, u32 hwnd, u32 *msg, u32 *wp, u32 *lp, int posted)
             d->hInstance = inst_to32(s->hInstance);
             d->hMenu = s->hMenu;
             d->hwndParent = s->hwndParent;
-            d->cy = s->cy; d->cx = s->cx; d->y = s->y; d->x = s->x;
+            d->cy = DEF32(s->cy); d->cx = DEF32(s->cx); d->y = DEF32(s->y); d->x = DEF32(s->x);
             d->style = s->style;
             d->lpszName = s->lpszName >> 16 ? t32_flat(s->lpszName) : s->lpszName;
             d->lpszClass = s->lpszClass >> 16 ? t32_flat(s->lpszClass) : s->lpszClass;
@@ -898,7 +1160,7 @@ void m16to32(CONV *c, u32 hwnd, u32 *msg, u32 *wp, u32 *lp, int posted)
         if (l) {
             const MEASUREITEM16 *s = (const MEASUREITEM16 *)t32_flat(l);
             MEASUREITEM32 *d = &c->u.mi32;
-            d->CtlType = s->CtlType; d->CtlID = s->CtlID; d->itemID = s->itemID;
+            d->CtlType = s->CtlType; d->CtlID = ID32(s->CtlID); d->itemID = ID32(s->itemID);
             d->itemWidth = s->itemWidth; d->itemHeight = s->itemHeight;
             d->itemData = s->itemData;
             *lp = (u32)d;
@@ -909,7 +1171,7 @@ void m16to32(CONV *c, u32 hwnd, u32 *msg, u32 *wp, u32 *lp, int posted)
         if (l) {
             const DRAWITEM16 *s = (const DRAWITEM16 *)t32_flat(l);
             DRAWITEM32 *d = &c->u.di32;
-            d->CtlType = s->CtlType; d->CtlID = s->CtlID; d->itemID = (u32)(s32)(s16)s->itemID;
+            d->CtlType = s->CtlType; d->CtlID = ID32(s->CtlID); d->itemID = ID32(s->itemID);
             d->itemAction = s->itemAction; d->itemState = s->itemState;
             d->hwndItem = s->hwndItem; d->hDC = s->hDC;
             r32_from16(&d->rcItem, &s->rcItem);
@@ -921,7 +1183,7 @@ void m16to32(CONV *c, u32 hwnd, u32 *msg, u32 *wp, u32 *lp, int posted)
         if (l) {
             const DELETEITEM16 *s = (const DELETEITEM16 *)t32_flat(l);
             DELETEITEM32 *d = &c->u.de32;
-            d->CtlType = s->CtlType; d->CtlID = s->CtlID; d->itemID = s->itemID;
+            d->CtlType = s->CtlType; d->CtlID = ID32(s->CtlID); d->itemID = ID32(s->itemID);
             d->hwndItem = s->hwndItem; d->itemData = s->itemData;
             *lp = (u32)d;
         }
@@ -930,9 +1192,9 @@ void m16to32(CONV *c, u32 hwnd, u32 *msg, u32 *wp, u32 *lp, int posted)
         if (l) {
             const COMPAREITEM16 *s = (const COMPAREITEM16 *)t32_flat(l);
             COMPAREITEM32 *d = &c->u.ci32;
-            d->CtlType = s->CtlType; d->CtlID = s->CtlID; d->hwndItem = s->hwndItem;
-            d->itemID1 = s->itemID1; d->itemData1 = s->itemData1;
-            d->itemID2 = s->itemID2; d->itemData2 = s->itemData2;
+            d->CtlType = s->CtlType; d->CtlID = ID32(s->CtlID); d->hwndItem = s->hwndItem;
+            d->itemID1 = ID32(s->itemID1); d->itemData1 = s->itemData1;
+            d->itemID2 = ID32(s->itemID2); d->itemData2 = s->itemData2;
             d->dwLocaleId = 0;
             *lp = (u32)d;
         }
@@ -981,7 +1243,21 @@ u32 m16to32_done(CONV *c, u32 r)
         d->itemHeight = (u16)c->u.mi32.itemHeight;
         break;
     }
+    case K_MDIACTIVE:
+        r = MKL(r, c->n != 0);
+        break;
+    case K_SBRANGE:
+        r = MKL(c->u.r32.left, c->u.r32.top);
+        break;
+    case K_INTSOUT: {
+        s16 *d = (s16 *)t32_flat(c->lp0);
+        u32 i;
+        for (i = 0; i < c->n && (s32)i < (s32)r; i++)
+            d[i] = (s16)((s32 *)c->mem)[i];
+        break;
     }
+    }
+    t32_mfree(c->mem);
     return r;
 }
 
