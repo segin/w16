@@ -109,6 +109,7 @@ _k386_sane      db 1
 
 segment BOOT_TEXT
 extern _k386_cad                ; u16 __cdecl __far k386_cad(void)
+extern _k386_cad_stack          ; u32 __cdecl __far k386_cad_stack(void)
 global reboot_proc
 reboot_proc:
         ; (the whole 32-bit registers, and FS and GS: the C below is
@@ -132,9 +133,14 @@ reboot_proc:
         pop ds
         popad
         iret
-.end:   sti                             ; end the running task (Enter)
+.end:   call far _k386_cad_stack        ; end the running task (Enter), on its
+        or dx, dx                       ; own stack
+        jz .sti
+        mov ss, dx
+        movzx esp, ax
+.sti:   sti
         mov ax, 4C00h
         int 21h                         ; does not come back
-        jmp .end
+        jmp .sti
 
 %endif

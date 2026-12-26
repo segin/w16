@@ -45,3 +45,5 @@ REBOOT_DDB:
         VXDCALL _vmm_get_sys_vm, 1, 03h
         VXDCALL _vmm_get_cur_vm, 1, 01h
         VXDCALL _vmm_get_exec_focus, 1, 30h
+        VXDCALLC _vmm_map_phys, 1, 6Ch, 3
+        VXDCALLC _vmm_alloc_global_v86, 1, 0A8h, 2

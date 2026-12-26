@@ -454,6 +454,8 @@ struct dpmi_outer {
 };
 
 static void hstk_make(void);
+static struct cregs bint_from;          /* the 32-bit code dpmi_build_int interrupted */
+static int bint_have;
 static u32 rm_seg(u32 k);
 static u32 rm_off(u32 k);
 static void *dp_alloc(u32 bytes);
@@ -2001,6 +2003,13 @@ void dpmi_pmbp(struct cregs *r, u32 index)
         vxdapi_call(r, index, ip, cs);
         return;
     }
+    if (index == PMBP_BINTRET) {        /* (dpmi_build_int) */
+        if (!bint_have) { stack_bad = 1; frame_ok(r, &o, 0); return; }
+        bint_have = 0;
+        *r = bint_from;
+        frame_ok(r, &o, 1);
+        return;
+    }
     if (index == PMBP_IRQRET) {
         exec_return(r);
         return;
@@ -2342,12 +2351,40 @@ void dpmi_pm_farcall(u32 sel, u32 off, const u16 *args, int n, struct cregs *r)
  * runs goes to the client's protected-mode handler if it installed one
  * (DPMI 0.9). */
 /* an interrupt frame on the client's stack and CS:IP at sel:off */
+/**
+ * @brief The VM's program interrupted at *r: it goes on at sel:off, whose
+ *        IRET takes it back (Build_Int_Stack_Frame).
+ *
+ * A Win32 program under a 16-bit client (Win32s) runs on a flat stack and
+ * at addresses that a 16-bit frame does not hold: KERNEL's Ctrl+Alt+Del
+ * procedure then ran with BP into nowhere, and faulted (Photoshop hung,
+ * Ctrl+Alt+Del, Esc). So there the routine gets the host's stack, and its
+ * IRET comes to a breakpoint that puts all the registers back. A routine
+ * that does not return (it ends the program) leaves that stack for
+ * another: dpmi_note_pm sees it.
+ */
 void dpmi_build_int(struct cregs *r, u32 sel, u32 off)
 {
     struct cregs o = *r;
     /* (not where the client's stack or the selector cannot take it) */
     if (!pm_code_sel_ok(sel)) return;
     stack_bad = 0;
+    if (!cur_vm->client32 && (stack_big(r) || r->eip > 0xFFFF)) {
+        hstk_make();
+        r->esp = hstk_base(NULL);
+        r->ss = hstk_sel;
+        pm_push(r, r->eflags & ~EFL_IOPL);
+        pm_push(r, SEL_PMBP);
+        pm_push(r, PMBP_BINTRET);
+        if (stack_bad) { *r = o; return; }
+        bint_from = o;
+        bint_have = 1;
+        r->eflags &= ~EFL_TF;
+        r->cs = sel;
+        r->eip = off;
+        dpmi_note_pm(r);
+        return;
+    }
     pm_push(r, r->eflags & ~EFL_IOPL);
     pm_push(r, r->cs);
     pm_push(r, r->eip);

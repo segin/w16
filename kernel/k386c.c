@@ -148,6 +148,22 @@ u16 __cdecl __far k386_cad(void)
     return r.ax != 0;
 }
 
+u16 task_box_stack(u16 t, u16 *ss, u16 *sp);    /* task.c */
+
+/**
+ * @brief The stack to end the running task on (Enter on that screen): its
+ * own. The one it was interrupted on may be a Win32 program's flat one, and
+ * the procedure's then the DPMI host's.
+ * @return SS:SP, 0 when it has none
+ */
+u32 __cdecl __far k386_cad_stack(void)
+{
+    u16 ss, sp;
+    if (!cur_task || !task_box_stack(cur_task, &ss, &sp))
+        return 0;
+    return ((u32)ss << 16) | sp;
+}
+
 /* The first task's InitTask (task.c): in Enhanced mode, KERNEL's
    Ctrl+Alt+Del procedure to the Reboot device (0201h) */
 void k386_first_task(void)

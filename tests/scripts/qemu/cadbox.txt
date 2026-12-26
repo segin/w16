@@ -1,0 +1,24 @@
+; tests/qemuboxcheck.sh cad4, cad8, cad24: Ctrl+Alt+Del with nothing hung
+; on SVGA.DRV, on QEMU's PC, twice. The screen's key brings Windows back
+; (Alt's release then goes to it and chooses the menu bar: Escape leaves
+; that), and it still takes keys afterwards
+sleep 50
+shot 00-desktop
+key ctrl+alt+Delete
+sleep 4
+shot 01-screen
+key Escape
+sleep 3
+key Escape
+sleep 2
+shot 02-back
+key ctrl+alt+Delete
+sleep 4
+key Escape
+sleep 3
+key Escape
+sleep 2
+shot 03-again
+key alt+f
+sleep 2
+shot 04-menu

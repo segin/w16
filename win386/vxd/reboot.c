@@ -9,7 +9,9 @@
  * computer. w16 shows the same screen ("w16" for "Windows" in its text,
  * ARCHITECTURE.md 3): it saves the VGA's registers, planes and DAC, sets
  * text mode through the System VM's BIOS (Exec_Int), waits for a key on
- * the keyboard controller, then sets the old mode again and restores.
+ * the keyboard controller, then sets the old mode again and restores. A
+ * Super VGA mode (SVGA.DRV's) is one of the VESA BIOS's: it is asked which,
+ * and sets it again.
  * KERNEL's handler (set with 0201h) and its sanity byte tell a hung
  * application from none: the byte zeroed, KERNEL's procedure run in the
  * VM, and the byte set again (screen A) or a 0203h call from it for the
@@ -44,6 +46,8 @@ void __cdecl vmm_restore_client_state(struct vregs *r);
 void __cdecl vmm_get_sys_vm(struct vregs *r);
 void __cdecl vmm_get_cur_vm(struct vregs *r);
 void __cdecl vmm_get_exec_focus(struct vregs *r);
+vu32 __cdecl vmm_map_phys(vu32 phys, vu32 n, vu32 flags);
+vu32 __cdecl vmm_alloc_global_v86(vu32 n, vu32 flags);
 
 /* the VMM's half (w16vxd.h): a DOS VM's title, closing it */
 static int message(const char *title, const char *text, int ask);
@@ -87,7 +91,12 @@ static vu8 *vga_mem(void)
     return (vu8 *)(CB_HIGH_LINEAR(sys_vm) + 0xA0000);
 }
 
-static void vga_save(void)
+/**
+ * @brief The VGA's registers, DAC and planes kept.
+ * @param packed a Super VGA mode whose memory is not in planes: that is
+ *        vbe_memory's
+ */
+static void vga_save(int packed)
 {
     vu32 i, p;
     seq_i = inb(0x3C4);
@@ -106,6 +115,7 @@ static void vga_save(void)
     inb(crt + 6);
     outb(0x3C7, 0);
     for (i = 0; i < 768; i++) dac[i] = inb(0x3C9);
+    if (packed) return;
     /* the planes as they are: odd/even and chain 4 off, A0000h 64 KB
      * (a text mode maps B8000h 32 KB with odd/even, mode 13h chains the
      * planes: read as they were, the font and text were lost) */
@@ -118,9 +128,16 @@ static void vga_save(void)
     }
 }
 
-static void vga_restore(void)
+/**
+ * @brief The VGA as vga_save found it, its BIOS mode set again before.
+ * @param packed as for vga_save @param vbe a VESA BIOS's mode: its set has
+ *        done the clock and the CRTC, which such a card has more registers
+ *        for than are kept here
+ */
+static void vga_restore(int packed, int vbe)
 {
     vu32 i, p;
+    if (packed) goto regs;
     /* the planes, with plain writes */
     outb(0x3C4, 4); outb(0x3C5, 0x06);      /* not chain 4, not odd/even */
     outb(0x3CE, 5); outb(0x3CF, 0);         /* write mode 0 */
@@ -132,13 +149,16 @@ static void vga_restore(void)
         outb(0x3C4, 2); outb(0x3C5, 1u << p);
         copy((void *)vga_mem(), planes[p], 65536);
     }
+regs:
     /* the registers as they were */
-    outb(0x3C2, misc);
+    if (!vbe) outb(0x3C2, misc);
     outb(0x3C4, 0); outb(0x3C5, 1);         /* synchronous reset */
     for (i = 1; i < 5; i++) { outb(0x3C4, i); outb(0x3C5, seq[i]); }
     outb(0x3C4, 0); outb(0x3C5, seq[0] | 3);
-    outb(crt, 0x11); outb(crt + 1, crtc[0x11] & 0x7F);  /* unprotect 0-7 */
-    for (i = 0; i < 25; i++) { outb(crt, i); outb(crt + 1, crtc[i]); }
+    if (!vbe) {
+        outb(crt, 0x11); outb(crt + 1, crtc[0x11] & 0x7F);      /* unprotect 0-7 */
+        for (i = 0; i < 25; i++) { outb(crt, i); outb(crt + 1, crtc[i]); }
+    }
     for (i = 0; i < 9; i++) { outb(0x3CE, i); outb(0x3CF, gc[i]); }
     inb(crt + 6);
     for (i = 0; i < 21; i++) { outb(0x3C0, i); outb(0x3C0, attr[i]); }
@@ -155,17 +175,117 @@ static void vga_restore(void)
     outb(0x3C4, seq_i);
 }
 
-/* INT 10h in the System VM with AX, BX, DX */
+#define EFL_VM 0x20000
+/* INT 10h in the VM that runs, with AX, BX, DX */
 static void bios_video(vu32 ax, vu32 bx, vu32 dx)
 {
     struct vregs r;
     struct client_regs *c = (struct client_regs *)client;
     zero(&r, sizeof(r));
     c->eax = ax; c->ebx = bx; c->edx = dx;
-    c->eflags = 0x0202;
+    c->eflags = (c->eflags & EFL_VM) | 0x0202;      /* (the block's V86 mode: ES is a segment) */
     r.eax = 0x10;
     r.ebp = client;
     vmm_exec_int(&r);
+}
+
+/* ---- a Super VGA mode (VESA BIOS Extension 1.2 and 2.0: functions 01h
+ * to 05h) ---- */
+
+/** @brief The mode the display is in, when the VESA BIOS has set it. */
+static struct {
+    vu32 mode;                          /* its number, bit 14 the linear frame buffer; 0 none */
+    int packed;                         /* its memory is not in planes */
+    vu8 *lin;                           /* the frame buffer; 0: through the window at A0000h */
+    vu32 win, step;                     /* the window that is read and written, what 64 KB further is */
+    vu8 *at;
+    vu32 bank[2];                       /* where the driver left the windows */
+} vbe;
+static vu8 *vbe_buf;                    /* 256 bytes that the BIOS can write to (Device_Init) */
+
+/** @brief INT 10h function 4Fxxh; its registers in *q and back. @return it
+ *         was done */
+static int vbe_call(struct client_regs *q)
+{
+    struct vregs r;
+    struct client_regs *c = (struct client_regs *)client;
+    zero(&r, sizeof(r));
+    c->eax = q->eax; c->ebx = q->ebx; c->ecx = q->ecx; c->edx = q->edx;
+    c->edi = q->edi; c->es = q->es;
+    c->eflags = (c->eflags & EFL_VM) | 0x0202;      /* (the block's V86 mode: ES is a segment) */
+    r.eax = 0x10;
+    r.ebp = client;
+    vmm_exec_int(&r);
+    q->ebx = c->ebx; q->edx = c->edx;
+    return (c->eax & 0xFFFF) == 0x004F;
+}
+
+/** @brief Window w: where it is, or (set) where it is to be. */
+static vu32 vbe_window(vu32 w, int set, vu32 to)
+{
+    struct client_regs q;
+    zero(&q, sizeof(q));
+    q.eax = 0x4F05; q.ebx = (set ? 0 : 0x0100) | w; q.edx = to;
+    return vbe_call(&q) ? q.edx & 0xFFFF : 0;
+}
+
+/** @brief Which mode is it, and how is its memory reached? vbe filled. */
+static void vbe_ask(void)
+{
+    struct client_regs q;
+    vu32 phys, gran, i, a;
+    vbe.mode = 0; vbe.packed = 0; vbe.lin = 0; vbe.at = 0;
+    if (!vbe_buf) return;
+    zero(&q, sizeof(q));
+    q.eax = 0x4F03;
+    if (!vbe_call(&q) || (q.ebx & 0x3FFF) < 0x100) return;
+    vbe.mode = q.ebx & 0x7FFF;
+    zero(vbe_buf, 256);
+    zero(&q, sizeof(q));
+    q.eax = 0x4F01; q.ecx = vbe.mode & 0x3FFF;
+    q.es = (vu16)((vu32)vbe_buf >> 4); q.edi = (vu32)vbe_buf & 15;
+    if (!vbe_call(&q)) return;          /* (the mode at least comes back) */
+    vbe.packed = vbe_buf[0x1B] != 3;    /* the memory model: 3 planes */
+    if (!vbe.packed) return;
+    phys = *(vu32 *)(vbe_buf + 0x28);
+    if (vbe.mode & 0x4000 && phys) {
+        a = vmm_map_phys(phys, sizeof planes, 0);
+        if (a != 0xFFFFFFFFu) vbe.lin = (vu8 *)a;
+        return;
+    }
+    gran = *(vu16 *)(vbe_buf + 4);
+    for (i = 0; i < 2; i++)             /* there, read and written; 64 KB */
+        if ((vbe_buf[2 + i] & 7) == 7 && gran && gran <= 64 && *(vu16 *)(vbe_buf + 6) >= 64) {
+            vbe.win = i;
+            vbe.step = 64 / gran;
+            vbe.at = (vu8 *)(CB_HIGH_LINEAR(sys_vm) + ((vu32)*(vu16 *)(vbe_buf + 8 + 2 * i) << 4));
+            break;
+        }
+}
+
+/** @brief The part of a packed mode's memory that a text mode writes over
+ *         (its first 256 KB, the four planes): kept, or put back. */
+static void vbe_memory(int back)
+{
+    vu32 i;
+    if (!vbe.packed) return;
+    if (!back) for (i = 0; i < 2; i++) vbe.bank[i] = vbe.at ? vbe_window(i, 0, 0) : 0;
+    for (i = 0; i < 4; i++) {
+        vu8 *p = vbe.lin ? vbe.lin + i * 65536 : vbe.at;
+        if (!p) return;
+        if (!vbe.lin) vbe_window(vbe.win, 1, i * vbe.step);
+        if (back) copy(p, planes[i], 65536); else copy(planes[i], p, 65536);
+    }
+    if (back && vbe.at) for (i = 0; i < 2; i++) vbe_window(i, 1, vbe.bank[i]);
+}
+
+/** @brief The mode set again, its memory not cleared. */
+static void vbe_set(void)
+{
+    struct client_regs q;
+    zero(&q, sizeof(q));
+    q.eax = 0x4F02; q.ebx = vbe.mode | 0x8000;
+    vbe_call(&q);
 }
 
 /* ---- the screens (Windows 3.1's layout: row, column, text; measured
@@ -431,7 +551,9 @@ static vu32 screen(int kind, const char *name)
      * next line at the top (win386doscad's dosbox386cad.txt, once the DOS
      * VM was the current one at Ctrl+Alt+Del) */
     for (i = 0; i < sizeof(vbios); i++) vbios[i] = *(vu8 *)(0x449 + i);
-    vga_save();
+    vbe_ask();
+    vga_save(vbe.packed);
+    vbe_memory(0);
     bios_video(0x0003, 0, 0);
     show_screen(kind, name);
     /* the cursor: after the prompt (A, C), on its "OK" (B) */
@@ -444,8 +566,9 @@ static vu32 screen(int kind, const char *name)
         for (;;)
             ;
     }
-    bios_video(mode, 0, 0);
-    vga_restore();
+    if (vbe.mode) vbe_set(); else bios_video(mode, 0, 0);
+    vbe_memory(1);
+    vga_restore(vbe.packed, vbe.mode != 0);
     for (i = 0; i < sizeof(vbios); i++) *(vu8 *)(0x449 + i) = vbios[i];
     /* the VM saw Ctrl and Alt go down (VKD passed them on before Del, the
      * hot key): their releases read here go to it now (VKD_Force_Keys),
@@ -629,6 +752,7 @@ void __cdecl reboot_control(struct vregs *r)
         /* Ctrl+Alt+Del: Del (53h, normal or extended), Ctrl and Alt down
          * (w16 VKD's shift bits: Ctrl 2, Alt 4), on the press (1) and
          * the release (2: Del's state for the screens) */
+        vbe_buf = (vu8 *)vmm_alloc_global_v86(256, 0);
         zero(&s, sizeof(s));
         s.eax = 0xFF53;
         s.ebx = (6u << 16) | 6;

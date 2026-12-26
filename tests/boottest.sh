@@ -171,6 +171,8 @@
 #              part enter: Program Manager's Command Prompt started with
 #              Enter (mouse idle) and ended sixteen times on SVGA.DRV at
 #              1024x768x24 with -cpu host: each ends, no VMM panic
+#              parts cad4, cad8, cad24: Ctrl+Alt+Del's screen and back on
+#              SVGA.DRV with 16, 256 and 16 million colours, 0 pixels
 #   vserver    WfW 3.11's file server and w16's VSERVER.386 in the same
 #              reference WfW under QEMU (tests/smb/smbcmp.sh): the same SMB
 #              requests, the same replies, and SERVER's API's answers
@@ -9502,7 +9504,7 @@ caseparts() {
     svgatree) echo "$1@640x480x8 $1@800x600x16 $1@1024x768x24 $1@1280x720x8 $1@1920x1080x16" ;;
     svgacpl) echo "$1@vga $1@lfb $1@lfbstd" ;;
     svgados) echo "$1@std $1@e386" ;;
-    qemubox) echo "$1@vga $1@svga $1@load $1@enter $1@early" ;;
+    qemubox) echo "$1@vga $1@svga $1@load $1@enter $1@early $1@cad4 $1@cad8 $1@cad24" ;;
     ver) echo "$1@s $1@3 $1@x $1@tree286 $1@tree386 $1@mods $1@fonts $1@fontsnew $1@w32s" ;;
     timer) echo "$1@s $1@3 $1@qt $1@dos" ;;
     cpuflags) echo "$1@386 $1@486 $1@486-nofpu $1@pentium $1@ppro_slow $1@pentium_iii $1@box-486 $1@box-486-nofpu $1@qemu-pentium $1@qemu-host" ;;

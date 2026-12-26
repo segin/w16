@@ -6,7 +6,7 @@
 # died after a key or two, and its text came into the window split and
 # interleaved after full screen).
 #
-#   usage: tests/qemuboxcheck.sh -o OUTDIR [vga|svga|load|enter|early]
+#   usage: tests/qemuboxcheck.sh -o OUTDIR [vga|svga|load|enter|early|cad4|cad8|cad24]
 # Input: tests/scripts/qemu/boxcheck.txt (tests/qemubox.py). Checks:
 #   keys     VER > C:\FS.TXT typed full screen and VER > C:\WIN.TXT typed
 #            in the window both ran (the files hold MS-DOS's version)
@@ -33,6 +33,12 @@
 # Part early: tests/scripts/qemu/earlybox.txt, else as enter: keys typed
 # while the box starts, then EXIT, eight times over (2026-12-25: the box
 # took no key any more). Check: boxes, as enter
+# Parts cad4, cad8, cad24: tests/scripts/qemu/cadbox.txt on SVGA.DRV at 800
+# x 600 x 4, 1024 x 768 x 8 and x 24: Ctrl+Alt+Del's text screen and back,
+# twice (2026-12-26: Windows' mode did not come back from it). Checks:
+#   screen   the text screen is one (720 x 400)
+#   back     the desktop is what it was, each time
+#   menu     Alt+F opens Program Manager's menu
 # Prints "ok" or "FAIL ..." lines; exit status the failures. KVM when
 # /dev/kvm can be opened (QEMU's qemu32 processor), else TCG.
 set -eu
@@ -69,6 +75,10 @@ enter|early)
     [ -r /dev/kvm ] && [ -w /dev/kvm ] && set -- "$@" -c host
     [ $part = enter ] || set -- "$@" -L       # (the box behind with its keys)
     script=${part}box.txt ;;
+cad4|cad8|cad24)
+    w=1024 h=768; [ $part = cad4 ] && w=800 h=600
+    set -- "$@" -i boot:display.drv=svga.drv -i svga:Width=$w -i svga:Height=$h -i svga:BitsPerPixel=${part#cad}
+    script=cadbox.txt ;;
 *) echo "qemuboxcheck: no part $part" >&2; exit 2 ;;
 esac
 o=$out/$part
@@ -98,6 +108,30 @@ if part in ('enter', 'early'):
     ended, panic = t.count("'s program ended"), t.find('VMM panic')
     if ended != want or panic >= 0:
         fails.append('boxes: %d of %d ended%s' % (ended, want, ', ' + t[panic:].split('\n')[0] if panic >= 0 else ''))
+    for f in fails:
+        print('FAIL qemuboxcheck %s: %s (%s)' % (part, f, o))
+    if not fails:
+        print('ok qemuboxcheck %s' % part)
+    sys.exit(len(fails))
+if part.startswith('cad'):
+    size = (800, 600) if part == 'cad4' else (1024, 768)
+    s = [shot(n) for n in ('00-desktop', '01-screen', '02-back', '03-again', '04-menu')] if Image else []
+    if Image and None in s:
+        fails.append('no shots')
+    elif Image:
+        if s[0].size != size:
+            fails.append('the desktop is %dx%d' % s[0].size)
+        if len(s[0].getcolors(1 << 20) or [0, 0]) < 2:
+            fails.append('the desktop is one colour')
+        if s[1].size != (720, 400):
+            fails.append('screen: %dx%d' % s[1].size)
+        for n, b in (('back', s[2]), ('back again', s[3])):
+            if b.size != s[0].size:
+                fails.append('%s: the screen is %dx%d' % ((n,) + b.size))
+            elif differ(s[0], b):
+                fails.append('%s: %d pixels differ' % (n, differ(s[0], b)))
+        if s[4].size == s[3].size and differ(s[3], s[4]) < 1000:
+            fails.append('menu: none')
     for f in fails:
         print('FAIL qemuboxcheck %s: %s (%s)' % (part, f, o))
     if not fails:

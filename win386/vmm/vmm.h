@@ -572,6 +572,7 @@ void dpmi_note_pm(struct cregs *r);                /* every trap from PM */     
 #define PMBP_CB_END     448
 #define PMBP_RAW        448     /* 0306h: the protected-to-real entry */
 #define PMBP_SAVE       449     /* 0305h: save/restore state (nothing to save) */
+#define PMBP_BINTRET    450     /* back from Build_Int_Stack_Frame's routine to 32-bit code */
 #define PMBP_COUNT      456
 
 #endif
