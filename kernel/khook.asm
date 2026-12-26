@@ -108,10 +108,13 @@ DOSIGNAL:
 
 ; NetBIOSCall (KERNEL.103): INT 5Ch with the caller's ES:BX (an NCB).
 ; Observed (tests/apps/tk50.c, KRNL286 in DOSBox, which has no NetBIOS):
-; every register kept, the NCB untouched. w16 does no more. UNVERIFIED:
-; with a NetBIOS present (DPMI hosts translate INT 5Ch NCBs; Schulman).
+; every register kept, the NCB untouched. With one, in 386 Enhanced mode,
+; Windows for Workgroups 3.11's carries the command out (WS2.EXE's NetBIOS
+; lines, tests/scripts/wire): VNETBIOS has the interrupt. Before, w16's
+; only returned, and the caller's command never ended.
 global NETBIOSCALL
 NETBIOSCALL:
+        int 5Ch
         retf
 
 ; EMSCopy (KERNEL.160): Schulman: a holdover from 2.x EMS support that

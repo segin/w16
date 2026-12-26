@@ -1,0 +1,5 @@
+# VXL.386: the virtual NetBIOS device's probe VxD (tests/vxd/vxl.c)
+format windows vxd
+option quiet
+option nodefaultlibs
+export VXL_DDB.1
