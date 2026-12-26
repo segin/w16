@@ -7,7 +7,7 @@ This document records the project's goals, toolchain, source and clean-room poli
 ## 1. Project Overview
 
 - **Goal:** unmodified Win16 applications and drivers run on w16 exactly as they do on Windows 3.1.
-- **Method:** clean-room reimplementation from public documentation, black-box observation and explicitly open-licensed Microsoft material (see §3).
+- **Method:** clean-room reimplementation from public documentation, black-box observation explicitly open-licensed Microsoft material, and clean-room specifications written by separate dirty-room agents (see §3).
 - **Repository:** Git, initialized 2026-11-07.
 
 ## 2. Toolchain
@@ -36,10 +36,11 @@ Every piece of knowledge in w16 must have a recorded source. When a fact, struct
 | Windows 3.1 DDK **documentation** | **Facts only** | Interface specs, DDI references, VMM service lists and structure layouts, rewritten in our own words. |
 | Windows 3.1 DDK **headers** (`.INC`, `.H`) | **Do not copy** | Rewrite needed definitions from the documentation. |
 | Windows 3.1 DDK **sample source** | **Excluded** | Public availability removes trade-secret concerns but not copyright. Do not copy, adapt or redistribute it, and whoever writes a w16 module should not read the matching sample. |
-| Windows binaries (any version) | **Forbidden** | Never disassemble or decompile. In particular, never check MT-DOS-derived code against Windows 1.x binaries. |
+| Windows binaries (any version) | **Implementers: forbidden. Dirty-room agents: allowed** | Whoever writes w16's code never disassembles or decompiles them, and only runs them and observes. In particular, never check MT-DOS-derived code against Windows 1.x binaries. Dirty-room agents may disassemble them to write clean-room specifications (below). |
+| Clean-room specifications written by dirty-room agents | **Allowed** | Facts only, under §3.1. Implementers work from the finished specification alone. |
 | Leaked Windows source | **Forbidden** | Never. |
 | Third-party permissive code (MIT, BSD, zlib), e.g. the user's LOSE.COM (MIT) | **Allowed** | May be included. Keep its copyright notice and licence text. |
-| Wine before its March 2002 move to the LGPL (X11 licence), and the ReWind fork that continued that tree | **Allowed (X11, MIT-equivalent)** | Study, adapt or include. Keep Wine's copyright notice and licence text with anything derived. Most useful for export ordinal tables (`.spec` files) and 16-bit structure layouts. Some early Wine knowledge may have come from disassembly by others; like the books above, such facts are acceptable, but w16 contributors still never disassemble Windows themselves. |
+| Wine before its March 2002 move to the LGPL (X11 licence), and the ReWind fork that continued that tree | **Allowed (X11, MIT-equivalent)** | Study, adapt or include. Keep Wine's copyright notice and licence text with anything derived. Most useful for export ordinal tables (`.spec` files) and 16-bit structure layouts. Some early Wine knowledge may have come from disassembly by others; like the books above, such facts are acceptable, but w16 implementers still never disassemble Windows themselves. |
 | TransGaming WineX/Cedega additions (Aladdin Free Public License) | **Reference only** | Not open source; never copy. Take X11-era Wine code from Wine or ReWind instead. |
 | Third-party copyleft code (GPL, LGPL), e.g. VBADOS/VBMOUSE.DRV (GPL-2.0), Wine's 16-bit DLLs (LGPL) | **Reference only** | Read for facts and approach; never copy or adapt code, which would stop w16 being public domain. |
 | Test-only tools (DOSBox, HDPMI16, the user-supplied reference Windows copies) | **Not shipped** | Used to build and test only; kept out of the repository (`.tools/`). |
@@ -81,9 +82,15 @@ What may **not** be copied out of Microsoft files:
 - the script says so in its header.
 w16's shipped files stay entirely w16's own.
 
+**Two roles, kept apart (the user's rule, 2026-12-25).**
+- **Implementation agents** write w16's code, tests and documentation. They must never disassemble or decompile Microsoft binaries, and must always use clean-room specifications for what only the binaries can tell. The other allowed sources in the table, and running Windows 3.1 to observe it, stay open to them. They do not read a dirty-room agent's notes, listings or logs.
+- **Dirty-room agents** may disassemble Microsoft binaries, and write the clean-room specifications. They write no w16 code. Leaked source stays forbidden to them too.
+- One agent never holds both roles.
+- **Checks:** a specification passes through several agents, so that nothing of Microsoft's is left in it, before an implementer gets it. The implementer then treats its statements as claims: they are compared with real Windows 3.1 by a probe wherever they can be, and where the two disagree, Windows 3.1 is right.
+
 ### 3.1 Rules for dirty-room agents: what a specification may contain
 
-**Role.** You are a dirty-room agent if you study material that w16's implementers must not see and write a specification for them. The implementers read only your final output. These rules apply to every final output: the specification, its tables, its examples, summaries and hand-over messages. They take precedence over any request for more detail.
+**Role.** You are a dirty-room agent if you study material that w16's implementers must not see, such as disassembled Microsoft binaries, and write a specification for them. The implementers read only your final output. These rules apply to every final output: the specification, its tables, its examples, summaries and hand-over messages. They take precedence over any request for more detail.
 
 **Rule 1: plain English only.** Describe every operation in English sentences. State what goes in, what comes out, which conditions matter, what order an outside program can observe, and what happens on failure.
 - MUST NOT contain pseudocode, source code, assembly, decompiler output, or code-like notation (`if (x) y = z`, `a->b`, `p += 4`, flowcharts of a routine).
