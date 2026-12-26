@@ -241,7 +241,7 @@ static u32 crit_init_done;               /* every device's Sys_Critical_Init don
 
 /* send msg to every device, in init order (rev: the reverse); a device
  * that fails an init message (carry) is dropped */
-#define NBUILTIN 5
+#define NBUILTIN 6
 static u32 step_init;                   /* [w16] vmmtrace=4: step outside devices' Device_Init */
 u32 vxd_step_on;                        /* (vmmasm.asm: TF set for the control call) */
 static u32 step_lo, step_hi, step_n;
@@ -357,6 +357,31 @@ static struct ddb pageswap_ddb = {
     0, 0x030A, 0x0007, 2, 10, 0, { 'P', 'a', 'g', 'e', 'S', 'w', 'a', 'p' },
     0x1C000000, 0, 0, 0, 0, 0, 0, 0, 7
 };
+/* DOSMGR for other devices' links: Windows 3.1's "DOSMGR", 0015h, init
+ * order 58000000h; its work is vm.c's. Here: Get_Version and
+ * DOSMGR_Get_DOS_Crit_Status (VNETBIOS asks it); the others fail as those
+ * of a device that is not there do */
+static struct ddb dosmgr_ddb = {
+    0, 0x030A, 0x0015, 3, 10, 0, { 'D', 'O', 'S', 'M', 'G', 'R', ' ', ' ' },
+    0x58000000, 0, 0, 0, 0, 0, 0, 0, 12
+};
+/** @brief DOSMGR's services. */
+static void dosmgr_service(u32 svc, struct svcregs *s)
+{
+    switch (svc) {
+    case 0x00:
+        s->eax = 0x030A;
+        return;
+    case 0x08:                          /* DOSMGR_Get_DOS_Crit_Status: ZF clear while DOS is busy */
+        if (cur_vm->crit || cur_vm->indos || cur_vm->ndos) s->eflags &= ~EFL_ZF;
+        else s->eflags |= EFL_ZF;
+        return;
+    }
+    trace("VMM: DOSMGR service %x is not implemented (called by %s at %x)\n", svc,
+          vxd_owner(*(u32 *)(s + 1)), *(u32 *)(s + 1));
+    s->eax = 0;
+    s->eflags |= EFL_CF;
+}
 static struct ddb vtd_ddb = {
     0, 0x030A, 0x0005, 3, 10, 0, { 'V', 'T', 'D', ' ', ' ', ' ', ' ', ' ' },
     0x14000000, 0, 0, 0, 0, 0, 0, 0, 8
@@ -996,6 +1021,8 @@ void vxd_init(void)
     devs[ndevs++] = &shell_ddb;
     pageswap_ddb.svc_table = (u32)make_slots(0x07, pageswap_ddb.svc_count);
     devs[ndevs++] = &pageswap_ddb;
+    dosmgr_ddb.svc_table = (u32)make_slots(0x15, dosmgr_ddb.svc_count);
+    devs[ndevs++] = &dosmgr_ddb;
     for (i = 0; i < info->vxd_count; i++) {
         struct ddb *d = (struct ddb *)list[i];
         devs[ndevs++] = d;
@@ -1372,11 +1399,29 @@ static int list_service(u32 svc, struct svcregs *s)
  * outer block's protected mode (an outside audit, H9) */
 struct nestf {
     struct nestf *prev;
-    int pm, nargs, call;
+    int pm, nargs, call;                /* call: 2 for an interrupt (Build_Int_Stack_Frame) */
     int npop;                           /* words a V86 call left for Simulate_Pop */
     u32 sel, off;
     u16 args[16];
+    /* a V86 block of a VM that was in protected mode: the client's own
+     * segments, stack and CS:IP, for End_Nest_Exec */
+    int was_pm;
+    u16 cs, ss, ds, es, fs, gs;
+    u32 eip, esp;
 };
+
+/** @brief Build_Int_Stack_Frame inside a nested block (VNETBIOS calls
+ *         NetBIOS and POST routines so): Resume_Exec runs the routine, to
+ *         its IRET. @return 0: no block (the VM's own frame, then) */
+static int nest_build_int(u32 sel, u32 off)
+{
+    struct nestf *f = cur_vm->nestblk;
+    if (!f) return 0;
+    f->sel = sel;
+    f->off = off;
+    f->call = 2;
+    return 1;
+}
 
 /* a VM is destroyed: blocks it left open */
 void vxd_nest_drop(struct vm *v)
@@ -1402,9 +1447,26 @@ static int nest_service(u32 svc, struct svcregs *s)
         /* protected mode when the VM runs a protected-mode program,
          * whatever mode it was interrupted in (the DDK) */
         f->pm = svc == 0x83 ? cur_vm->pm : 0;
-        f->nargs = f->call = f->npop = 0;
+        f->nargs = f->call = f->npop = f->was_pm = 0;
         f->prev = cur_vm->nestblk;
         cur_vm->nestblk = f;
+        if (svc == 0x82 && cur_vm->pm && !(c->eflags & EFL_VM)) {
+            /* the VM is in V86 mode in the block (the DDK), its client
+             * registers with it: a device that sets ES:BX for a real-mode
+             * call means a segment. Before, only Exec_Int knew better, and
+             * a far call in the block was made in protected mode */
+            int ds = sel_to_seg(c->ds), es = sel_to_seg(c->es);
+            f->was_pm = 1;
+            f->cs = c->cs; f->ss = c->ss; f->ds = c->ds; f->es = c->es; f->fs = c->fs; f->gs = c->gs;
+            f->eip = c->eip; f->esp = c->esp;
+            c->ds = (u16)(ds < 0 ? xbuf_seg() : ds);
+            c->es = (u16)(es < 0 ? xbuf_seg() : es);
+            c->fs = c->gs = 0;
+            c->ss = cur_vm->refstk_seg; c->esp = cur_vm->refsp;
+            c->cs = (u16)info->ldr_cs; c->eip = info->bp_off + W386_BP_REFRET;
+            c->eflags |= EFL_VM;
+            vxd_exec_mode();
+        }
         return 1;
     case 0x84: {                        /* Exec_Int: EAX the vector */
         /* a VM in protected mode: its DS and ES are selectors, which V86
@@ -1577,19 +1639,26 @@ static int nest_service(u32 svc, struct svcregs *s)
         if (!f) return 1;
         if (f->call && (f->pm || !(c->eflags & EFL_VM)) && cur_vm->pm) {
             struct cregs in, out;
-            int v86 = (c->eflags & EFL_VM) != 0, nargs = f->nargs;
+            int v86 = (c->eflags & EFL_VM) != 0, nargs = f->nargs, intr = f->call == 2;
             u32 sel = f->sel, off = f->off;
-            u16 args[sizeof(f->args) / sizeof(f->args[0])];
+            u16 args[sizeof(f->args) / sizeof(f->args[0]) + 1];
             /* the call taken from the block before it runs (interrupts
              * are on in it) */
-            memcpy(args, f->args, sizeof(args));
+            memcpy(args, f->args, sizeof(f->args));
             f->call = 0;
             f->nargs = 0;
             memset(&in, 0, sizeof(in));
             in.eax = c->eax; in.ebx = c->ebx; in.ecx = c->ecx; in.edx = c->edx;
             in.esi = c->esi; in.edi = c->edi; in.ebp = c->ebp;
             in.ds = v86 ? cur_vm->last_ds : c->ds;
-            in.es = v86 ? cur_vm->last_ds : c->es;
+            /* (a selector that a device put there for the call is meant:
+             * a POST routine's ES:BX) */
+            in.es = v86 && !(intr && sel_present(c->es)) ? cur_vm->last_ds : c->es;
+            if (intr) {
+                /* an interrupt: the flags under the return address, IF off */
+                args[nargs++] = (u16)(c->eflags & ~EFL_IOPL | EFL_IF);
+                in.eflags = 2;
+            }
             hb_nest++;
             dpmi_pm_farcall_regs(&in, sel, off, args, nargs, &out);
             c->eax = out.eax; c->ebx = out.ebx; c->ecx = out.ecx; c->edx = out.edx;
@@ -1602,9 +1671,9 @@ static int nest_service(u32 svc, struct svcregs *s)
                so in its Device_Init (three words, popped after), and
                took the call not made for an IFSHLP of another version */
             struct cregs in;
-            int v86 = (c->eflags & EFL_VM) != 0, n = f->nargs;
+            int v86 = (c->eflags & EFL_VM) != 0, n = f->nargs, intr = f->call == 2;
             u16 args[sizeof(f->args) / sizeof(f->args[0])];
-            memcpy(args, f->args, sizeof(args));
+            memcpy(args, f->args, sizeof(f->args));
             f->call = 0;
             f->nargs = 0;
             memset(&in, 0, sizeof(in));
@@ -1618,8 +1687,11 @@ static int nest_service(u32 svc, struct svcregs *s)
             in.eip = f->off & 0xFFFF;
             in.eflags = c->eflags;
             hb_nest++;
-            v86_farcall_args(&in, args, n, f->args);
-            f->npop = n;
+            if (intr) v86_farcall(&in, 2);
+            else {
+                v86_farcall_args(&in, args, n, f->args);
+                f->npop = n;
+            }
             c->eax = in.eax; c->ebx = in.ebx; c->ecx = in.ecx; c->edx = in.edx;
             c->esi = in.esi; c->edi = in.edi; c->ebp = in.ebp;
             if (v86) { c->ds = (u16)in.ds; c->es = (u16)in.es; }
@@ -1654,6 +1726,12 @@ static int nest_service(u32 svc, struct svcregs *s)
         return 1;
     case 0x86:                          /* End_Nest_Exec */
         if (f) {
+            if (f->was_pm) {
+                c->cs = f->cs; c->ss = f->ss; c->ds = f->ds; c->es = f->es; c->fs = f->fs; c->gs = f->gs;
+                c->eip = f->eip; c->esp = f->esp;
+                c->eflags &= ~EFL_VM;
+                vxd_exec_mode();
+            }
             cur_vm->nestblk = f->prev;
             kfree(f);
         }
@@ -1761,6 +1839,11 @@ void vxd_cwvr_arm(struct cregs *r, u32 sp_before)
     u16 fl = (u16)r->eflags;
     cur_vm->ncwvr_new = 0;
     if ((u16)(sp_before - r->esp) >= 6 && (u16)(sp_before - r->esp) <= 12) {
+        /* the caller's flags, as in the interrupt's own frame: the handler's
+         * IRET takes them from the VMM's. Before, they were the handler's,
+         * with interrupts off, and the VM went on so: a DOS box whose INT
+         * 5Ch VNETBIOS had handed through stood still for good (NBD.EXE) */
+        fl = *(u16 *)v86_lin(r->ss, (u16)(r->esp + 4));
         for (i = 0; i < n && cur_vm->ncwvr < 16; i++) {
             cur_vm->cwvr_proc[cur_vm->ncwvr] = cur_vm->cwvr_new_proc[i];
             cur_vm->cwvr_ref[cur_vm->ncwvr++] = cur_vm->cwvr_new_ref[i];
@@ -2782,6 +2865,7 @@ void __cdecl svc_dispatch(struct svcregs *s)
         return;
     }
     case 0x004C:                        /* Build_Int_Stack_Frame: CX:EDX the routine */
+        if (nest_build_int(s->ecx & 0xFFFF, s->edx)) return;
         if (!vmm_build_int(s->ecx & 0xFFFF, s->edx)) s->eflags |= EFL_CF;
         trace("VMM: Build_Int_Stack_Frame %x:%x%s\n", s->ecx & 0xFFFF, s->edx, (s->eflags & EFL_CF) ? " (not in PM)" : "");
         return;
@@ -2803,6 +2887,7 @@ void __cdecl svc_dispatch(struct svcregs *s)
     if ((dev == FAULT_DEV_V86 || dev == FAULT_DEV_VMM) && svc < NFAULTS) { fault_reached_default = 1; return; }
     if (dev == 5) { vtd_service(svc, s); return; }
     if (dev == 0x06) { v86mm_service(svc, s); return; }
+    if (dev == 0x15) { dosmgr_service(svc, s); return; }
     if (dev == 0x17) {
         if (!shell_service(svc, s)) {
             trace("VMM: SHELL service %x is not implemented (called by %s at %x)\n", svc,

@@ -941,7 +941,20 @@ int v86mm_service(u32 svc, struct svcregs *s)
         }
         s->ecx = 1;
         return 1;
-    case 0x04:                          /* Set_Mapping_Info: noted, nothing to reserve */
+    case 0x04:                          /* Set_Mapping_Info: AL, AH pages to copy in, BL, BH to map in */
+        /* (the least and the most; the buffer to copy in is the VMM's
+         * own, nothing to reserve) */
+        if (!mapwin_reserve(s->ebx & 0xFF, (s->ebx >> 8) & 0xFF)) s->eflags |= EFL_CF;
+        return 1;
+    case 0x0D: {                        /* Map_Pages: ESI, ECX bytes -> ESI the handle, EDI where */
+        u32 h, a = mapwin_map(s->esi, s->ecx, &h);
+        if (!a) { s->eflags |= EFL_CF; return 1; }
+        s->esi = h;
+        s->edi = a;
+        return 1;
+    }
+    case 0x0E:                          /* Free_Page_Map_Region: ESI the handle */
+        mapwin_free(s->esi);
         return 1;
     case 0x05:                          /* Get_Mapping_Info: 3.1's (CH 3, CL 0) */
         s->ecx = 0x0300;
@@ -970,7 +983,7 @@ int v86mm_service(u32 svc, struct svcregs *s)
         return 1;
     }
     /* Xlat_API (the script's encoding is V86MMGR.INC's, not documented),
-     * the buffer and mapper services: carry, traced. UNVERIFIED */
+     * the buffer services: carry, traced. UNVERIFIED */
     trace("VMM: V86MMGR service %x is not implemented (called from %x)\n", svc, *(u32 *)(s + 1));
     s->eflags |= EFL_CF;
     return 1;
