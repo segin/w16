@@ -20,6 +20,7 @@ segment _NULL
 
 extern LOCALINIT                        ; KERNEL.4
 extern __AHINCR                         ; KERNEL.114 (constant)
+extern GETWINFLAGS                      ; KERNEL.132
 extern _w32sys_init                     ; int  __cdecl __far w32sys_init(WORD hinst)
 extern _w32sys_shutdown                 ; void __cdecl __far w32sys_shutdown(void)
 extern _execpe_c                        ; exec.c: UINT __cdecl __far execpe_c(...)
@@ -162,17 +163,25 @@ W32SYSORD8:
 ; int FAR PASCAL GetWin32sInfo(LPWIN32SINFO) (ordinal 12, resident; the
 ; Win32s Programmer's Reference's: bMajor, bMinor, wBuildNumber, fDebug):
 ; 1, 30, 172 (1.30c, as W32SKRNL's GetVersion), 0; 0 back (no error).
+; Where Win32s cannot run: EXP1's 1, 2 or 3, nothing filled in.
 global GETWIN32SINFO
 GETWIN32SINFO:
         push bp
         mov bp, sp
         push es
         push bx
+        push cx
+        push dx
+        push cs
+        call vxd_state
+        or ax, ax
+        jnz .no
         les bx, [bp + 6]
         mov word [es:bx], 1E01h         ; bMajor 1, bMinor 30
         mov word [es:bx + 2], 172       ; wBuildNumber
         mov word [es:bx + 4], 0         ; fDebug
-        xor ax, ax
+.no:    pop dx
+        pop cx
         pop bx
         pop es
         pop bp
@@ -201,10 +210,55 @@ W32SERROR:
         xor ax, ax
         retf 0Ah
 
-; EXP1 (ordinal 11): a far pointer; 0 back. Win32s 1.30c wrote a dword
-; to the pointer's first four bytes (003B037Eh in the probe's run; DX:CX
-; too), which w16 does not: UNVERIFIED what it is.
+; vxd_state (far): can Win32s run here? AX 0 and DX:BX W32S.386's entry
+; point; else DX:BX 0 and AX 1 (the device is not loaded), 2 (no paging)
+; or 3 (Standard mode). CX changes.
+vxd_state:
+        call far GETWINFLAGS
+        mov cx, 3
+        test ax, 0020h                  ; WF_ENHANCED
+        jz .no
+        dec cx
+        test ax, 0800h                  ; WF_PAGING
+        jz .no
+        push cs
+        call _w32sys_find_vxd
+        mov bx, ax
+        mov cx, 1
+        or ax, dx
+        jz .no
+        xor ax, ax
+        retf
+.no:    mov ax, cx
+        xor bx, bx
+        xor dx, dx
+        retf
+
+; EXP1 (ordinal 11): a far pointer to where W32S.386's entry point goes
+; (INT 2Fh 1684h's; Win32s 1.30c wrote 003B037Eh in the probe's run);
+; vxd_state's AX back. Microsoft's COMPOBJ.DLL (OLE 2) asks for it in 16-bit
+; programs too, once GetWin32sInfo has said that Win32s is there, and
+; calls the device's 1Dh through it for the memory its heaps start with.
+; Until 2026-12-25 w16 wrote nothing: COMPOBJ called 0000:0000, a General
+; Protection Fault for each heap (Photoshop 4.0.1, StarOffice 3.1).
 global EXP1
 EXP1:
-        xor ax, ax
+        push bp
+        mov bp, sp
+        push es
+        push bx
+        push cx
+        push dx
+        push di
+        push cs
+        call vxd_state
+        les di, [bp + 6]
+        mov [es:di], bx
+        mov [es:di + 2], dx
+        pop di
+        pop dx
+        pop cx
+        pop bx
+        pop es
+        pop bp
         retf 4

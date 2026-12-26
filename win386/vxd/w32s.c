@@ -135,6 +135,8 @@ struct region {
     vu32 base, size, prot, sys;
     vu32 view;                          /* a view of a file mapping (its struct fobj):
                                            its pages are the mapping's, kept when it goes */
+    vu32 keep;                          /* a 16-bit program's own (1Dh, not from Win32s):
+                                           stays when Win32s starts again */
 };
 static struct region reg[NREG];
 static vu32 nreg;
@@ -200,6 +202,7 @@ static vu32 reserve(vu32 lin, vu32 n, vu32 prot, vu32 sys)
     reg[e].prot = prot;
     reg[e].sys = sys;
     reg[e].view = 0;
+    reg[e].keep = 0;
     return a;
 }
 
@@ -650,13 +653,15 @@ static void fpu_save(void *p);
  * is not installed": WinExec gave 21). Views go first: their pages are
  * their mappings'. The DOS handles of the mappings were the ended
  * program's (its PSP gone with it). */
+static vu32 s_cs;                       /* the code Win32s started from (1Ah's caller) */
+
 static void session_reset(void)
 {
     vu32 i;
     for (i = nreg; i-- > 0; )
         if (reg[i].view) release(reg[i].base);
-    while (nreg)
-        release(reg[nreg - 1].base);
+    for (i = nreg; i-- > 0; )
+        if (!reg[i].keep) release(reg[i].base);
     for (i = 0; i < NFILE; i++) {
         fobj[i].used = 0;
         fobj[i].store = 0;
@@ -692,8 +697,10 @@ void __cdecl w32s_api(struct vregs *r)
            asks again later with other values (GetSystemInfo: 20F0h), and
            then nothing may be reset (every mapping went: the next access
            faulted, and GetSystemInfo hung; W32ALL on QEMU) */
-        if (c->ebx == dos_block)
+        if (c->ebx == dos_block) {
             session_reset();
+            s_cs = c->cs & 0xFFFF;
+        }
         c->ecx = arena_pde << 22;
         c->edx = 0xFFFDFFFFu;
         break;
@@ -707,7 +714,28 @@ void __cdecl w32s_api(struct vregs *r)
         }
         c->edx = virtual_alloc(b[0], b[1], b[2], b[3]);
         c->eax = c->edx ? 0 : 8;        /* (UNVERIFIED: the error code) */
+        /* OLE 2's COMPOBJ reserves memory here too, through W32SYS's
+         * ordinal 11, for 16-bit programs that have nothing to do with
+         * Win32s: theirs must not go when a Win32 program starts Win32s */
+        if (c->edx && !b[0] && (c->cs & 0xFFFF) != s_cs) {
+            struct region *g = region_of(c->edx);
+            if (g) g->keep = 1;
+        }
         break;
+    case 0x1E: {                        /* VirtualFree from 16-bit code: EDX as 1Dh's, to
+                                           address, size, type; EDX 1 or 0 back */
+        vu32 base, ok = 0;
+        struct region *g;
+        if (!sel_base_ok(c->edx & 0xFFFF, &base) || !RD(base + (c->edx >> 16), 12)) { BAD(c); break; }
+        b = (vu32 *)(base + (c->edx >> 16));
+        g = region_of(b[0]);
+        if (g && g->view) ok = 0;
+        else if (b[2] & 0x8000) ok = release(b[0]);
+        else if ((b[2] & 0x4000) && g && range_ok(b[0], b[1])) { decommit(b[0], b[1]); ok = 1; }
+        c->edx = ok;
+        c->eax = ok ? 0 : 0xC00000A0u;
+        break;
+    }
     case 0x01:                          /* W32SKRNL's: EBX its exception buffer (linear),
                                            EDX its exception entry (Win32), ECX the flat
                                            DS:CS (to_win32s); all 0: it is gone */
