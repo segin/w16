@@ -321,6 +321,7 @@ void video_pm(struct cregs *r);
 void disk_pm(struct cregs *r, int vec);
 
 /* vxdapi.c */
+u32 vtd_clocks(u32 *hi);
 void vxdapi_get(struct cregs *r, u32 *sel, u32 *off);
 void vxdapi_call(struct cregs *r, u32 index, u32 retip, u32 retcs);
 void vxdapi_again(struct cregs *r);         /* the call made again: a device waits */

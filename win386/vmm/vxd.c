@@ -431,6 +431,19 @@ static u32 svc_slot(u32 dev, u32 svc)
     return *(u32 *)(d->svc_table + svc * 4);
 }
 
+static u32 phys_elapsed(void);
+/**
+ * @brief The timer's 1.19 MHz clocks since Windows started.
+ * @param hi the count's high dword
+ * @return its low dword
+ */
+u32 vtd_clocks(u32 *hi)
+{
+    u32 e = phys_elapsed(), lo = tot_lo + e;
+    *hi = tot_hi + (lo < e);
+    return lo;
+}
+
 /* Release_Time_Slice called through the VMM's service table, so that a
  * device that hooked it (Hook_Device_Service) sees the call */
 void vxd_release_time_slice(void)
@@ -851,12 +864,9 @@ static void vtd_service(u32 svc, struct svcregs *s)
     case 0x0005:                        /* VTD_Disable_Trapping, VTD_Enable_Trapping: */
     case 0x0006:                        /* UNVERIFIED what they change; nothing here */
         return;
-    case 0x0007: {                      /* VTD_Get_Real_Time: EDX:EAX in the timer's */
-        u32 e = phys_elapsed();         /* 1.19 MHz clocks (the DDK: 0.8 us) since the start */
-        s->eax = tot_lo + e;
-        s->edx = tot_hi + (s->eax < e);
+    case 0x0007:                        /* VTD_Get_Real_Time: EDX:EAX in the timer's */
+        s->eax = vtd_clocks(&s->edx);   /* 1.19 MHz clocks (the DDK: 0.8 us) since the start */
         return;
-    }
     case 0x0002:                        /* VTD_Get_Interrupt_Period */
         s->eax = phys_ms;
         return;

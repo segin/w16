@@ -294,8 +294,14 @@ struct w32_tib {
     u32                     FiberData;      /* FS:[0x10] */
     void                   *ArbitrarySlot;  /* FS:[0x14] */
     struct w32_tib         *Self;           /* FS:[0x18] */
-    u32                     Reserved[4];    /* FS:[0x1C..0x28] */
+    u32                     Reserved1;      /* FS:[0x1C] */
+    u32                     ProcessId;      /* FS:[0x20] */
+    u32                     ThreadId;       /* FS:[0x24] */
+    u32                     Reserved2;      /* FS:[0x28] */
     void                  **TlsArray;       /* FS:[0x2C] */
+    u32                     Reserved3;      /* FS:[0x30] */
+    u32                     LastErrorValue; /* FS:[0x34] */
+    u32                     Reserved4[72];  /* up to 158h bytes, as Win32s's */
 };
 
 struct w32_system_info {
@@ -584,7 +590,7 @@ enum {
     W16OP_WINDIR, W16OP_SYSDIR, W16OP_CURDIR, W16OP_SETDIR, W16OP_YIELD,
     W16OP_DEBUGSTR, W16OP_FATAL, W16OP_REGDLL, W16OP_UNREGDLL, W16OP_FSSEL,
     W16OP_GETPROC16, W16OP_PTR16, W16OP_FREEPTR16, W16OP_CB16, W16OP_SETFS,
-    W16OP_FLAT16, W16OP_DOS,
+    W16OP_FLAT16, W16OP_DOS, W16OP_CLOCKS,
     W16OP_COUNT
 };
 
@@ -666,7 +672,6 @@ struct w32_process {
     char               *cmdline;
     char               *env_block;
     u32                 env_size;
-    u32                 last_error;
     u32                 error_mode;
     u32                 std_in;
     u32                 std_out;

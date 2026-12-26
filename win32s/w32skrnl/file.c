@@ -600,6 +600,8 @@ u32 W32API W32S_RunProcess(const struct w32s_proc_params *pp)
     p->tib.StackBase = pp->stack_base;
     p->tib.StackLimit = pp->stack_limit;
     p->tib.Self = &p->tib;
+    p->tib.ProcessId = p->pid;
+    p->tib.ThreadId = p->tid;
 
     p->std_in  = handle_alloc(HND_STD, p->pid, 0u, GENERIC_READ,  NULL);
     p->std_out = handle_alloc(HND_STD, p->pid, 1u, GENERIC_WRITE, NULL);
@@ -669,8 +671,8 @@ u32 W32API W32S_RunProcess(const struct w32s_proc_params *pp)
         u32 size = nt->OptionalHeader.SizeOfStackReserve;
         u8 *stk;
         u16 fs;
-        if (size < 0x10000u)
-            size = 0x10000u;
+        if (size < 0x20000u)
+            size = 0x20000u;            /* (at least 128 KB: Win32s 1.30c's) */
         size = (size + 0xFFFFu) & ~0xFFFFu;
         stk = (u8 *)VirtualAlloc(0, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
         if (!stk) {

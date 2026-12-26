@@ -635,9 +635,8 @@ static void run_w(void)
     w32call("w.va16.sel", 0x1D, 0, 0x0000FFF4UL, 0);
     /* an image (04h): its record (Win32 address) in nothing */
     w32call("w.img", 0x04, 0, 0, 0xBFFF0000UL + 0x10000UL);
-    /* a CONTEXT's debug registers (14h) and FNSAVE (15h) into the VMM */
+    /* a CONTEXT's debug registers (14h) into the VMM (15h writes nothing) */
     w32call("w.dr", 0x14, 0, 0x80000000UL, 0);
-    w32call("w.fpu", 0x15, 0, 1, 0x80000000UL + 0x10000UL - 0x1C);
     out("w survived\r\n");
 }
 

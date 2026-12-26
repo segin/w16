@@ -121,7 +121,10 @@ u32 ntstatus_to_win32(u32 status)
     case STATUS_INSUFFICIENT_RESOURCES: return ERROR_NOT_ENOUGH_MEMORY; /* UNVERIFIED */
     case STATUS_MEMORY_NOT_ALLOCATED:   return ERROR_INVALID_BLOCK;     /* observed: 9 */
     case STATUS_ACCESS_VIOLATION:       return ERROR_NOACCESS;          /* UNVERIFIED */
-    default:                            return ERROR_INVALID_PARAMETER; /* UNVERIFIED */
+    case 0xC000001Fu:                   /* a view's size */
+    case 0xC000004Eu:                   /* more access than the mapping has */
+                                        return ERROR_ACCESS_DENIED;
+    default:                            return ERROR_INVALID_FUNCTION;  /* every other: 1 */
     }
 }
 
@@ -135,13 +138,13 @@ u32 dos_err_to_win32(u32 dos_err)
 
 u32 W32API GetLastError(void)
 {
-    return w32s_cur_proc ? w32s_cur_proc->last_error : boot_last_error;
+    return w32s_cur_proc ? w32s_cur_proc->tib.LastErrorValue : boot_last_error;
 }
 
 void W32API SetLastError(u32 err)
 {
     if (w32s_cur_proc)
-        w32s_cur_proc->last_error = err;
+        w32s_cur_proc->tib.LastErrorValue = err;
     else
         boot_last_error = err;
 }

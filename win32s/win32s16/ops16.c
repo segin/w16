@@ -493,6 +493,17 @@ DWORD W32S16API op_dos(DWORD req)
     return (DWORD)cf;
 }
 
+extern int __cdecl __far w32s_timer(DWORD FAR *out);
+/* the timer's clocks, 8 bytes at out (Win32): 1, or 0 without them */
+DWORD W32S16API op_clocks(DWORD out)
+{
+    DWORD t[2];
+    if (!w32s_timer(t))
+        return 0;
+    w32s_flat_write(w32s_flat_ds, out, (const void FAR *)t, sizeof t);
+    return 1;
+}
+
 /* a 16:16 pointer's Win32 address (0: none) */
 DWORD W32S16API op_flat16(DWORD p16)
 {
@@ -517,7 +528,7 @@ static FARPROC const ops[] = {
     (FARPROC)op_yield, (FARPROC)op_debugstr, (FARPROC)op_fatal, (FARPROC)op_regdll,
     (FARPROC)op_unregdll, (FARPROC)op_fssel, (FARPROC)op_getproc16, (FARPROC)op_ptr16,
     (FARPROC)op_freeptr16, (FARPROC)op_cb16, (FARPROC)op_setfs,
-    (FARPROC)op_flat16, (FARPROC)op_dos
+    (FARPROC)op_flat16, (FARPROC)op_dos, (FARPROC)op_clocks
 };
 
 /* ---- the boot block (W32SKRNL's struct w32s_boot_info) ---- */

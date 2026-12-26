@@ -2357,7 +2357,7 @@ u32 W32API QueryPerformanceFrequency(u32 *li)
 {
     if (!li)
         return 0;
-    li[0] = 1000;                       /* (UNVERIFIED Win32s's) */
+    li[0] = 1193000;                    /* (Win32s 1.30c's) */
     li[1] = 0;
     return 1;
 }
@@ -2366,8 +2366,12 @@ u32 W32API QueryPerformanceCounter(u32 *li)
 {
     if (!li)
         return 0;
-    li[0] = GetTickCount();
-    li[1] = 0;
+    if (!win16_call(W16OP_CLOCKS, 1, (u32)li, 0, 0, 0)) {
+        /* (no timer device: the milliseconds) */
+        u32 t = GetTickCount();
+        li[0] = t * 1193u;
+        li[1] = ((t >> 16) * 1193u + ((t & 0xFFFFu) * 1193u >> 16)) >> 16;
+    }
     return 1;
 }
 

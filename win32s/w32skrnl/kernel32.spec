@@ -182,7 +182,7 @@ stub CreateDirectoryW
 stub CreateEventA
 stub CreateEventW
 stub CreateFileMappingW
-stub CreateFileW
+fail -1 78 CreateFileW
 stub CreateIoCompletionPort
 stub CreateMailslotA
 stub CreateMailslotW
@@ -276,7 +276,8 @@ stub GetDiskFreeSpaceW
 stub GetDriveTypeW
 stub GetEnvironmentStringsW
 stub GetEnvironmentVariableW
-stub GetFileAttributesW
+fail -1 78 GetFileAttributesW
+stub SetSystemPowerState
 stub GetFullPathNameW
 stub GetHandleInformation
 stub GetLargestConsoleWindowSize

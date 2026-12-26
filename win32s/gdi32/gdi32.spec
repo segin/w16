@@ -275,7 +275,7 @@ stub GetEnhMetaFileHeader
 stub GetEnhMetaFilePaletteEntries
 stub GetEnhMetaFileW
 stub GetFontLanguageInfo
-stub GetGlyphOutlineW
+fail -1 78 GetGlyphOutlineW
 stub GetICMProfileA
 stub GetICMProfileW
 stub GetKerningPairsW

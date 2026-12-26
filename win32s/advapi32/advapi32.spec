@@ -218,3 +218,6 @@ stub StartServiceCtrlDispatcherA
 stub StartServiceCtrlDispatcherW
 stub StartServiceW
 stub UnlockServiceDatabase
+stub CreateProcessAsUserA
+stub CreateProcessAsUserW
+stub SetThreadToken

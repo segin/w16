@@ -48,7 +48,7 @@ static void api_default(struct cregs *r)
     r->eflags |= EFL_CF;
 }
 
-/* VTD: 0101h the milliseconds since Windows started, 0102h the current
+/* VTD: 0100h the timer's clocks, 0101h the milliseconds since Windows started, 0102h the current
  * VM's own (Schulman ch. 10: what TOOLHELP's TimerCount asks in 386
  * Enhanced mode, EAX the result; here Get_System_Time and
  * Get_VM_Exec_Time's values). Before, they failed with carry and a trace
@@ -60,6 +60,11 @@ static void api_vtd(struct cregs *r)
 {
     u32 t = vmm_system_time();
     switch (AX(r)) {
+    case 0x0100:                        /* the timer's clocks, 1.19 MHz: EDX:EAX (the DDK;
+                                           Win32s's QueryPerformanceCounter) */
+        r->eax = vtd_clocks(&r->edx);
+        r->eflags &= ~EFL_CF;
+        return;
     case 0x0101:
         r->eax = t;
         r->eflags &= ~EFL_CF;

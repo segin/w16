@@ -85,15 +85,11 @@ static struct w32_module *find_mod_by_name(const char *name)
     for (m = mod_head; m; m = m->next)
         if (mod_name_matches(m, name))
             return m;
-    /*
-     * UNVERIFIED: in Win32s 1.30c, KERNEL32.DLL is a thin stub or alias
-     * whose exports resolve to W32SKRNL.DLL. If no separate KERNEL32.DLL
-     * image is loaded, map "KERNEL32" / "KERNEL32.DLL" directly to W32SKRNL.
-     * Observing KERNEL32.DLL's load (or absence of 04h for it) under VXY on
-     * Windows 3.1 would settle whether Win32s loads a separate PE stub.
-     */
+    /* KERNEL32 is in here, and NTDLL's name leads to it too (Win32s keeps
+     * both in one DLL). */
     if (krnl_mod &&
-        (k_stricmp(name, "KERNEL32") == 0 || k_stricmp(name, "KERNEL32.DLL") == 0))
+        (k_stricmp(name, "KERNEL32") == 0 || k_stricmp(name, "KERNEL32.DLL") == 0 ||
+         k_stricmp(name, "NTDLL") == 0 || k_stricmp(name, "NTDLL.DLL") == 0))
         return krnl_mod;
     return NULL;
 }
@@ -155,18 +151,40 @@ static int file_exists_open(const char *path, u32 *out_dos_h)
 /* the program being loaded (its path), while its imports are resolved */
 static const char *loading_exe;
 
-/* Locate a DLL file along the Win32/Win32s search path:
- * EXE directory, current directory, <sysdir>\WIN32S, <sysdir>, <windir>. */
+/* DIR\NAME opened, for open_dll_search */
+static int open_in(const char *dir, const char *name, const char *ext, char *found, u32 cap, u32 *out_dos_h)
+{
+    return join_path(found, cap, dir, name, ext) && file_exists_open(found, out_dos_h);
+}
+
+/**
+ * @brief Finds and opens a DLL's file as Win32s 1.30c looks for it:
+ *        SYSTEM\WIN32S first, then the program's directory, the current
+ *        one, SYSTEM, the Windows directory and those of the PATH.
+ * @param name the DLL's name, .DLL added without a dot; with a directory
+ *        only that file
+ * @param found the file's path
+ * @param cap its room
+ * @param out_dos_h the open DOS handle
+ * @return 1, or 0 without the file
+ */
 static int open_dll_search(const char *name, char *found, u32 cap, u32 *out_dos_h)
 {
     const char *ext = name_has_dot(name) ? NULL : ".DLL";
-    char dir[260];
-    char w32dir[260];
+    char dir[260], sys[260], w32dir[260];
+    const char *e;
 
     if (path_has_dir(name))
-        return join_path(found, cap, NULL, name, ext) && file_exists_open(found, out_dos_h);
+        return open_in(NULL, name, ext, found, cap, out_dos_h);
 
-    /* 1. Current EXE's directory */
+    sys[0] = 0;
+    if (!w32s_boot.win16 || !w32s_boot.win16->get_sys_dir ||
+        !w32s_boot.win16->get_sys_dir(sys, sizeof sys))
+        sys[0] = 0;
+    if (sys[0] && join_path(w32dir, sizeof w32dir, sys, "WIN32S", NULL) &&
+        open_in(w32dir, name, ext, found, cap, out_dos_h))
+        return 1;
+
     if (loading_exe ||
         (w32s_cur_proc && w32s_cur_proc->exe_mod && w32s_cur_proc->exe_mod->path)) {
         const char *ep = loading_exe ? loading_exe : w32s_cur_proc->exe_mod->path;
@@ -179,33 +197,32 @@ static int open_dll_search(const char *name, char *found, u32 cap, u32 *out_dos_
         if (cut == 2u && dir[1] == ':')
             cut = 3u;
         dir[cut] = 0;
-        if (dir[0] && join_path(found, cap, dir, name, ext) &&
-            file_exists_open(found, out_dos_h))
+        if (dir[0] && open_in(dir, name, ext, found, cap, out_dos_h))
             return 1;
     }
-
-    /* 2. Current directory */
-    if (join_path(found, cap, NULL, name, ext) && file_exists_open(found, out_dos_h))
+    if (open_in(NULL, name, ext, found, cap, out_dos_h))
+        return 1;
+    if (sys[0] && open_in(sys, name, ext, found, cap, out_dos_h))
+        return 1;
+    if (w32s_boot.win16 && w32s_boot.win16->get_win_dir &&
+        w32s_boot.win16->get_win_dir(dir, sizeof dir) > 0 &&
+        open_in(dir, name, ext, found, cap, out_dos_h))
         return 1;
 
-    /* 3 & 4. <sysdir>\WIN32S and <sysdir> */
-    if (w32s_boot.win16 && w32s_boot.win16->get_sys_dir &&
-        w32s_boot.win16->get_sys_dir(dir, sizeof dir) > 0) {
-        if (join_path(w32dir, sizeof w32dir, dir, "WIN32S", NULL) &&
-            join_path(found, cap, w32dir, name, ext) &&
-            file_exists_open(found, out_dos_h))
-            return 1;
-        if (join_path(found, cap, dir, name, ext) &&
-            file_exists_open(found, out_dos_h))
-            return 1;
-    }
-
-    /* 5. <windir> */
-    if (w32s_boot.win16 && w32s_boot.win16->get_win_dir &&
-        w32s_boot.win16->get_win_dir(dir, sizeof dir) > 0) {
-        if (join_path(found, cap, dir, name, ext) &&
-            file_exists_open(found, out_dos_h))
-            return 1;
+    /* the PATH, in the process's environment */
+    for (e = w32s_cur_proc ? w32s_cur_proc->env_block : NULL; e && *e; e += k_strlen(e) + 1u) {
+        u32 n;
+        if (k_strnicmp(e, "PATH=", 5u) != 0)
+            continue;
+        for (e += 5; *e; e += *e == ';') {
+            for (n = 0; *e && *e != ';'; e++)
+                if (n + 1u < sizeof dir)
+                    dir[n++] = *e;
+            dir[n] = 0;
+            if (n && open_in(dir, name, ext, found, cap, out_dos_h))
+                return 1;
+        }
+        break;
     }
     return 0;
 }

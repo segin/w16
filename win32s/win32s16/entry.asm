@@ -211,6 +211,44 @@ _w32s_find_vxd:
         retf
 
 ; ---------------------------------------------------------------------------
+; int w32s_timer(DWORD FAR *out): the timer device's 1.19 MHz clocks since
+; Windows started (VTD's API, INT 2Fh 1684h BX=5, function 0100h) in out[0]
+; and out[1] (high). 1, or 0 without it
+global _w32s_timer
+_w32s_timer:
+        push bp
+        mov bp, sp
+        sub sp, 4
+        push es
+        push di
+        push bx
+        xor di, di
+        mov es, di
+        mov ax, 1684h
+        mov bx, 5
+        int 2Fh
+        mov [bp - 4], di
+        mov [bp - 2], es
+        mov ax, es
+        or ax, di
+        jz .ret
+        mov ax, 0100h
+        call far [bp - 4]
+        mov cx, 0
+        jc .no
+        les bx, [bp + 6]
+        mov [es:bx], eax
+        mov [es:bx + 4], edx
+        inc cx
+.no:    mov ax, cx
+.ret:   pop bx
+        pop di
+        pop es
+        mov sp, bp
+        pop bp
+        retf
+
+; ---------------------------------------------------------------------------
 ; int w32s_call_vxd(W32S_REGS FAR *r): call the W32S.386 PM API with all
 ; 32-bit general registers from *r and store the returned registers and
 ; EFLAGS back into *r. Returns 1 if carry clear, 0 if carry set or no VxD.
