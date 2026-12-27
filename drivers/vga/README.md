@@ -39,7 +39,8 @@ See "Stages" below.
 - `rop.c` - the 256 ternary and 16 binary raster operations on bytes.
 - `color.c` - the 16 colours, ColorInfo (nearest colour), RealizeObject
   (pens, brushes), solid-colour dithering.
-- `blt.c` - BitBlt (every ROP3, mono <-> colour), FastBorder, scan-line
+- `blt.c` - BitBlt (every ROP3, mono <-> colour; a hollow brush in one with
+  a pattern: nothing, GD18 "hollow"), FastBorder, scan-line
   fills.
 - `output.c` - Output (polylines with styles, scan lines), Pixel, ScanLR.
 - `text.c` - ExtTextOut, StrBlt, GetCharWidth for raster fonts.
@@ -393,3 +394,35 @@ desktop where a DOS window had been was never repainted (boot-test case
   sections around the hardware (Microsoft's driver makes dozens; w16's
   makes none: the VDD's switches come from SHELL calls, never while the
   driver draws); 4005h is not acted on (nothing kept).
+
+## The screen in memory (`shadow.c`)
+
+A VGA's memory is slow, in a virtual machine very slow: every byte written,
+every byte read and every port leaves the machine (QEMU with KVM: 2 to 9
+microseconds each). So the driver draws the screen as a bitmap in memory,
+with the code it has for GDI's bitmaps, notes for each line which bytes an
+operation touched, and at its end sends those groups of four bytes that
+differ from a second copy, which holds what the screen shows. Planes that
+are the same there go out together, plain fills are the VGA's own, and the
+screen is never read. The cursor is made over the second copy.
+SaveScreenBitmap keeps its part in memory too (up to 64 KB; larger ones
+are painted again).
+
+It takes two copies of four planes (384 KB at 640 x 480, 512 KB at
+800 x 600), on a 386 or later, in 386 Enhanced mode or with more than 3 MB
+free. SYSTEM.INI `[w16] ShadowScreen=0`, or less memory: the drawing code
+works on the screen itself, as it did before. A program that writes to the
+VGA's memory itself is seen, but what it wrote is not read back.
+
+Microseconds for an operation in QEMU (KVM), 640 x 480, `tests/dspeed.sh`:
+
+| | on the screen | in memory | Windows 3.1's driver |
+|---|---|---|---|
+| fill 400 x 300 | 36600 | 4463 | 16636 |
+| invert 400 x 300 | 989000 | 18965 | 54900 |
+| scroll 400 x 300 | 274500 | 1537 | 121000 |
+| bitmap 200 x 150 | 34312 | 1352 | 39214 |
+| icon | 18300 | 737 | 30500 |
+| text, a line | 7842 | 466 | 1809 |
+| slanted line | 18931 | 569 | 10358 |
+| a window painted | 110000 | 13725 | 86285 |

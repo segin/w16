@@ -137,6 +137,48 @@ static void masks(int sh)
     mvalid |= (BYTE)(1 << sh);
 }
 
+/* the screen in memory (shadow.c): the four-byte groups the cursor touches,
+   made of what is under it, go out; nothing is read from the screen, and
+   taking it off sends what is under it. For the cursor alone: a trail would
+   have to be made of up to seven images each time, too long for an
+   interrupt (one mouse move then came into the last one's); it is drawn on
+   the screen itself, as without shadow.c, which leaves the screen alone
+   where images are (cursor_exclude). */
+static BYTE comp[4][32][8];
+static BYTE from_shadow;                /* the image there now is this kind */
+
+static void comp_send(int draw, short x, short y)
+{
+    int p, r, c, sh = x & 7, rows = ch < 32 ? ch : 32;
+    int col = (x >> 3) & ~3;            /* (rounded down, also left of the screen) */
+    int k = (x >> 3) - col;
+    if (draw && !(mvalid & (1 << sh)))
+        masks(sh);
+    for (p = 0; p < 4; p++)
+        for (r = 0; r < rows; r++) {
+            BYTE *d = comp[p][r];
+            const BYTE __far *l;
+            if (y + r < 0 || y + r >= SCR_H)
+                continue;
+            l = shadow_shown(y + r, p) + col;
+            if (col >= 0 && col + 8 <= SCR_WB) {
+                ((WORD *)d)[0] = ((const WORD __far *)l)[0];
+                ((WORD *)d)[1] = ((const WORD __far *)l)[1];
+                ((WORD *)d)[2] = ((const WORD __far *)l)[2];
+                ((WORD *)d)[3] = ((const WORD __far *)l)[3];
+            } else
+                for (c = 0; c < 8; c++)
+                    d[c] = col + c >= 0 && col + c < SCR_WB ? l[c] : 0;
+            if (draw) {
+                const BYTE *a = mab[sh][r], *xo = mxb[sh][r];
+                d += k;
+                for (c = 0; c < 5; c++, d++)
+                    *d = (BYTE)((*d & *a++) ^ *xo++);
+            }
+        }
+    shadow_cursor(comp, col, y, rows);
+}
+
 /* an image of the shape at x, y (top left), on top of what is there, the
    bytes under it kept in save[nd]. Plane by plane: the map mask and read
    map are set four times an image, not four times a row (port writes are
@@ -158,6 +200,15 @@ static void draw_at(short x, short y)
         return;
     }
 #endif
+    if (!nd)
+        from_shadow = (BYTE)(shadow && !trail_active());
+    if (from_shadow) {
+        ix[nd] = x;
+        iy[nd] = y;
+        nd++;
+        comp_send(1, x, y);
+        return;
+    }
     sv = save[nd];
     bx = x >= 0 ? x >> 3 : -((-x + 7) >> 3);
     sh = x - bx * 8;
@@ -203,6 +254,13 @@ static void erase(void)
         return;
     }
 #endif
+    if (from_shadow) {
+        while (nd) {
+            nd--;
+            comp_send(0, ix[nd], iy[nd]);
+        }
+        return;
+    }
     scr_reset();
     while (nd) {
         BYTE (*sv)[32][5];
@@ -515,6 +573,7 @@ static RECT saverc;
 void save_discard(void)
 {
     saved = 0;
+    shadow_discard();
 #ifdef SVGA
     pk_save_discard();
 #endif
@@ -541,6 +600,8 @@ WORD EXPORT SaveScreenBitmap(LPRECT rc, WORD cmd)
     if (pk_mode)
         return pk_SaveScreenBitmap(rc, cmd);
 #endif
+    if (shadow)
+        return shadow_save(rc, cmd);
     if (cmd == 2) {
         saved = 0;
         return 1;

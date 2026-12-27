@@ -388,7 +388,7 @@ static DWORD text_out(LPVOID lpDev, short x, short y, LPRECT clip, LPCSTR s, sho
     }
     if (!has_op && !has_text)
         return n == 0 ? 1 : 0;
-    if (D.screen) {
+    if (D.shown) {
         RECT u = has_op ? op_rc : box;
         if (has_op && has_text) {
             if (box.left < u.left)
@@ -405,6 +405,8 @@ static DWORD text_out(LPVOID lpDev, short x, short y, LPRECT clip, LPCSTR s, sho
     if (has_op)
         fill_solid(&D, op_rc.left, op_rc.top, op_rc.right, op_rc.bottom, 0xF0, bg, bg != 0);
     if (has_text) {
+        if (NOTED(D))
+            shadow_mark(box.left, box.top, box.right, box.bottom);
 #ifdef SVGA
         /* (every pixel of the box is one of a row below) */
         pk_topq = (BYTE)(PKC(D) && dm->bkMode == OPAQUE);
@@ -441,7 +443,7 @@ static DWORD text_out(LPVOID lpDev, short x, short y, LPRECT clip, LPCSTR s, sho
         if (D.screen)
             scr_reset();
     }
-    if (D.screen)
+    if (D.shown)
         scr_end();
     return n == 0 ? 1 : 0;              /* VGREC: 3.1's driver returns 0 when it draws */
 }

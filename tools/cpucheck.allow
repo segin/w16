@@ -18,3 +18,6 @@ DOSX.EXE  *  O32  cpu 386 blocks behind [is386]
 # (When DOSX's code before it moves, take the range from NASM's -l listing:
 # vcpi_find to the start of ring0.inc)
 DOSX.EXE  file:1133-1584  *  vcpi.inc: behind [is386], [vcpi]
+# drivers/vga/entry.asm, copy4 and ones4: called by shadow.c and cursor.c
+# only with the screen in memory, which shadow_start makes on a 386 alone
+VGA.DRV  sym:_copy4,_ones4  66F3A5,66B8FFFFFFFF,66F3AB  shadow set: a 386

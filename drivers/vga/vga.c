@@ -149,6 +149,10 @@ WORD EXPORT Enable(LPVOID lpDevice, WORD style, LPCSTR type, LPCSTR file, LPVOID
     pk_band_alloc();                    /* (not at a switch back: no allocation there) */
 #endif
     background = 0;
+#ifdef SVGA
+    if (!pk_mode)
+#endif
+        shadow_start();
     cursor_init();
     if (winflags & WF_ENHANCED)
         hook2f();
@@ -456,6 +460,7 @@ void __cdecl __far scr_switch(WORD ax)
         svga_hw_enable();
 #endif
         scr_reset();
+        shadow_again();
         cursor_init();
         if (repaint_off)
             repaint_due = 1;

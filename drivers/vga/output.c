@@ -26,6 +26,8 @@ static void put_pixel(int x, int y, BYTE rop, PIXV idx)
         return;
     }
 #endif
+    if (NOTED(D))
+        shadow_mark(x, y, x + 1, y + 1);
     m = (BYTE)(0x80 >> (x & 7));
     if (D.screen && (rop == 0xF0 || rop == 0x00 || rop == 0xFF)) {
         int c = rop == 0x00 ? 0 : rop == 0xFF ? 15 : (int)idx;
@@ -127,6 +129,8 @@ static void line(int x0, int y0, int x1, int y1, BYTE rop, PIXV fg, BYTE bgrop, 
                 return;
             }
 #endif
+            if (NOTED(D))
+                shadow_mark(hx0, y0, hx1, y0 + 1);
             if (D.screen && (rop == 0xF0 || rop == 0x00 || rop == 0xFF)) {
                 scr_fill_solid(hx0, y0, hx1, y0 + 1, rop == 0x00 ? 0 : rop == 0xFF ? 15 : (int)fg);
             } else {
@@ -162,6 +166,8 @@ static void line(int x0, int y0, int x1, int y1, BYTE rop, PIXV fg, BYTE bgrop, 
                 return;
             }
 #endif
+            if (NOTED(D))
+                shadow_mark(x0, vy0, x0 + 1, vy1);
             if (D.screen && (rop == 0xF0 || rop == 0x00 || rop == 0xFF)) {
                 int c = rop == 0x00 ? 0 : rop == 0xFF ? 15 : (int)fg, yy;
                 volatile BYTE __far *vl = (volatile BYTE __far *)MK_FP(vga_sel, (WORD)vy0 * SCR_WB + bx);
@@ -305,12 +311,12 @@ WORD EXPORT Output(LPVOID lpDev, WORD ostyle, WORD count, LPPOINT pts, LPPPEN pe
         bgrop = rop;
         if (dm->bkMode == OPAQUE && pen->style >= LS_DASHED && pen->style <= LS_DASHDOTDOT)
             bg = D.planes == 1 ? PC_MONO(dm->bkColor) * 15 : PC_INDEX(dm->bkColor);
-        if (D.screen)
+        if (D.shown)
             scr_begin(clipr.left, clipr.top, clipr.right, clipr.bottom);
         style_start(pen->style);
         for (i = 0; i + 1 < (int)count; i++)
             line(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, rop, fg, bgrop, bg);
-        if (D.screen)
+        if (D.shown)
             scr_end();
         return 1;
     }
@@ -358,7 +364,7 @@ WORD EXPORT Output(LPVOID lpDev, WORD ostyle, WORD count, LPPOINT pts, LPPPEN pe
             }
             rop = r;
         }
-        if (D.screen)
+        if (D.shown)
             scr_begin(clipr.left, y, clipr.right, y + 1);
         for (i = 1; i < (int)count; i++) {
             x0 = pts[i].x;
@@ -374,7 +380,7 @@ WORD EXPORT Output(LPVOID lpDev, WORD ostyle, WORD count, LPPOINT pts, LPPPEN pe
                 x1 = clipr.right;
             row_op(&D, y, x0, x1, rop, pat, transp ? mask[y & 7] : -1);
         }
-        if (D.screen)
+        if (D.shown)
             scr_end();
         return 1;
     }
@@ -399,12 +405,12 @@ DWORD EXPORT Pixel(LPVOID lpDev, short x, short y, DWORD pc, LPDRAWMODE dm)
     if (PKC(D))
         return pk_Pixel(&D, x, y, pc, dm);
 #endif
-    if (D.screen)
+    if (D.shown)
         scr_begin(x, y, x + 1, y + 1);
     if (dm) {
         PIXV c = D.planes == 1 ? PC_MONO(pc) * 15 : PC_INDEX(pc);
         put_pixel(x, y, rop2_to_rop3(dm->Rop2), c);
-        if (D.screen)
+        if (D.shown)
             scr_end();
         return 1;
     }
@@ -415,7 +421,7 @@ DWORD EXPORT Pixel(LPVOID lpDev, short x, short y, DWORD pc, LPDRAWMODE dm)
         if (surf_line(&D, y, p)[x >> 3] & m)
             idx |= 1 << p;
     }
-    if (D.screen)
+    if (D.shown)
         scr_end();
 #ifdef SVGA
     /* (a packed mode's monochrome colour: its value in bit 24, pkobj.c) */
@@ -458,14 +464,14 @@ WORD EXPORT ScanLR(LPVOID lpDev, short x, short y, DWORD pc, WORD sstyle)
 #endif
     want = D.planes == 1 ? (PC_MONO(pc) ? 1 : 0) : (int)PC_INDEX(pc);
     step = sstyle & 2 ? -1 : 1;
-    if (D.screen)
+    if (D.shown)
         scr_begin(0, y, SCR_W, y + 1);
     for (; x >= 0 && x < D.width; x += step) {
         c = pixel_of(x, y);
         if ((c == want) == ((sstyle & 1) != 0))
             break;
     }
-    if (D.screen)
+    if (D.shown)
         scr_end();
     return x >= 0 && x < D.width ? (WORD)x : (WORD)-1;
 }

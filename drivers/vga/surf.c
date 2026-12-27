@@ -36,7 +36,7 @@ int surf_get(SURF *s, LPVOID dev)
         if (!enabled)
             return 0;
         s->planes = 4;
-        s->screen = 1;
+        s->screen = s->shown = 1;
         s->width = SCR_W;
         s->height = SCR_H;
         s->wbytes = SCR_WB;
@@ -45,9 +45,11 @@ int surf_get(SURF *s, LPVOID dev)
         s->scanseg = 0;
         s->segincr = 0;
         s->fill = 0;
+        if (shadow)
+            shadow_surf(s);
         return 1;
     }
-    s->screen = 0;
+    s->screen = s->shown = 0;
     s->planes = b->bmPlanes == 1 && b->bmBitsPixel == 1 ? 1 : 4;
     s->width = b->bmWidth;
     s->height = b->bmHeight;
@@ -110,6 +112,8 @@ void scr_reset(void)
    off the rectangle [x0, x1) x [y0, y1) while it runs */
 void scr_begin(int x0, int y0, int x1, int y1)
 {
+    if (shadow)                         /* (nothing of it touches the screen) */
+        return;
     busy = 1;
     cursor_exclude(x0, y0, x1, y1);
     scr_reset();
@@ -117,6 +121,10 @@ void scr_begin(int x0, int y0, int x1, int y1)
 
 void scr_end(void)
 {
+    if (shadow) {
+        shadow_flush();
+        return;
+    }
     cursor_unexclude();
 }
 

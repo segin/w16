@@ -272,6 +272,8 @@ static void put_indices(SURF *D, int y, int x, int n, const IVAL *src)
         return;
     }
 #endif
+    if (NOTED(*D))
+        shadow_mark(x, y, x + n, y + 1);
     if (D->planes == 1) {
         int px = 0, bi = 0, bit, lbit = x & 7;
         if (lbit) {
@@ -855,7 +857,7 @@ WORD EXPORT DIBScreenBlt(LPVOID lpDev, short X, short Y, WORD scan, WORD scans, 
                 return 1;
             {
                 int began = 0;
-                if (D.screen) {
+                if (D.shown) {
                     long sy0 = rt - scan, sy1 = rb;
                     if (sy0 < 0) sy0 = 0;
                     if (sy1 > D.height) sy1 = D.height;
@@ -890,7 +892,7 @@ WORD EXPORT DIBScreenBlt(LPVOID lpDev, short X, short Y, WORD scan, WORD scans, 
         r.bottom = (short)rb;
     }
     build_map(bi);
-    if (D.screen)
+    if (D.shown)
         scr_begin(r.left, r.top, r.right, r.bottom);
     x0 = r.left;
     x1 = r.right;
@@ -948,7 +950,7 @@ WORD EXPORT DIBScreenBlt(LPVOID lpDev, short X, short Y, WORD scan, WORD scans, 
             }
         }
     }
-    if (D.screen)
+    if (D.shown)
         scr_end();
     return r.bottom - r.top;
 }

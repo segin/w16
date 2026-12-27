@@ -298,6 +298,12 @@ static void blt(SURF *D, int dx, int dy, SURF *S, int sx, int sy, int w, int h,
         fgi = PC_MONO(dm->TextColor) * 15;
         bgi = PC_MONO(dm->bkColor) * 15;
     }
+    if (NOTED(*D)) {
+        if (!S && solid_pat_idx(rop, pat, &c))
+            shadow_mark_plain(dx, dy, dx + w, dy + h, c);
+        else
+            shadow_mark(dx, dy, dx + w, dy + h);
+    }
     /* fast path 1: solid fill on the VGA screen (Write Mode 0 Set/Reset) */
     if (D->screen && !S && solid_pat_idx(rop, pat, &c)) {
         scr_fill_solid(dx, dy, dx + w, dy + h, c);
@@ -473,6 +479,10 @@ WORD EXPORT BitBlt(LPVOID lpDst, short dx, short dy, LPVOID lpSrc, short sx, sho
         return 0;
     if (w <= 0 || h <= 0)
         return 1;
+    /* a hollow brush: nothing, in every operation with a pattern (3.1, GD18
+       "hollow"; SimCity fills over its splash screen with one) */
+    if (uses_pat(rop) && brush && (brush->flags & PBF_HOLLOW))
+        return 1;
     /* cut to the destination surface (and the source's), moving the
        source with the destination */
     {
@@ -517,10 +527,10 @@ WORD EXPORT BitBlt(LPVOID lpDst, short dx, short dy, LPVOID lpSrc, short sx, sho
         sx = (short)sl;
         sy = (short)st;
     }
-    scr = D.screen || (hasS && S.screen);
+    scr = D.shown || (hasS && S.shown);
     if (scr) {
         RECT u = r;
-        if (hasS && S.screen) {
+        if (hasS && S.shown) {
             if (sx < u.left)
                 u.left = sx;
             if (sy < u.top)
@@ -574,7 +584,7 @@ WORD EXPORT FastBorder(LPRECT rc, short hw, short vh, DWORD rop3, LPVOID lpDev,
     parts[2].top = rc->top + vh; parts[2].bottom = rc->bottom - vh;
     parts[3].left = rc->right - hw; parts[3].right = rc->right;
     parts[3].top = rc->top + vh; parts[3].bottom = rc->bottom - vh;
-    if (D.screen)
+    if (D.shown)
         scr_begin(all.left, all.top, all.right, all.bottom);
 #ifdef SVGA
     pk_brush = brush;
@@ -590,7 +600,7 @@ WORD EXPORT FastBorder(LPRECT rc, short hw, short vh, DWORD rop3, LPVOID lpDev,
             blt(&D, r.left, r.top, NULL, 0, 0, r.right - r.left, r.bottom - r.top, rop,
                 uses_pat(rop) ? pat : NULL, dm);
     }
-    if (D.screen)
+    if (D.shown)
         scr_end();
     return 0xFFFF;
 }
@@ -630,6 +640,8 @@ void row_op(SURF *D, int y, int x0, int x1, BYTE rop, BYTE pat[4][8], int smask)
             }
         }
     }
+    if (NOTED(*D))
+        shadow_mark(x0, y, x1, y + 1);
     b0 = x0 >> 3;
     nb = ((x1 - 1) >> 3) - b0 + 1;
     lmask = (BYTE)(0xFF >> (x0 & 7));

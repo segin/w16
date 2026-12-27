@@ -2154,6 +2154,60 @@ static void sec_origin(void)
     DeleteDC(s);
 }
 
+/**
+ * @brief A hollow brush (NULL_BRUSH) in PatBlt and BitBlt: every raster
+ *        operation here on the screen, a colour and a monochrome bitmap;
+ *        for a black and a white destination, and a black and a white
+ *        source, what the pixel is afterwards (a hex digit each: 0 black,
+ *        F white, 7 anything else). SimCity's splash screen is under fills
+ *        with it: the display driver has to leave the bits alone.
+ */
+static void sec_hollow(void)
+{
+    static const DWORD rops[] = {
+        PATCOPY, PATINVERT, 0x00A000C9L, 0x00FA0089L, 0x00500325L, 0x000F0001L, 0x00A50065L, 0x005F00E9L,
+        BLACKNESS, WHITENESS, DSTINVERT, 0x00AA0029L,
+        PATPAINT, MERGECOPY, 0x00B8074AL, 0x00E20746L, 0x00CA0749L, SRCCOPY, SRCINVERT, SRCAND };
+    int d, i, x, y;
+    sec("hollow");
+    for (d = 0; d < 3; d++) {
+        HDC dc = d ? CreateCompatibleDC(hscr) : GetDC(NULL), src = CreateCompatibleDC(hscr);
+        HBITMAP bm = d == 1 ? CreateCompatibleBitmap(hscr, 32, 32) : CreateBitmap(32, 32, 1, 1, NULL);
+        HBITMAP sb = CreateCompatibleBitmap(hscr, 32, 32), was = 0, swas = SelectObject(src, sb);
+        HBRUSH bwas;
+        if (d)
+            was = SelectObject(dc, bm);
+        PatBlt(src, 0, 0, 32, 16, BLACKNESS);
+        PatBlt(src, 0, 16, 32, 16, WHITENESS);
+        bwas = SelectObject(dc, GetStockObject(NULL_BRUSH));
+        for (i = 0; i < sizeof rops / sizeof rops[0]; i++) {
+            BOOL r, needs = ((rops[i] >> 18) & 0x33) != ((rops[i] >> 16) & 0x33);
+            WORD v = 0;
+            PatBlt(dc, 0, 0, 16, 32, BLACKNESS);
+            PatBlt(dc, 16, 0, 16, 32, WHITENESS);
+            r = needs ? BitBlt(dc, 0, 0, 32, 32, src, 0, 0, rops[i]) : PatBlt(dc, 0, 0, 32, 32, rops[i]);
+            for (y = 0; y < 2; y++)
+                for (x = 0; x < 2; x++) {
+                    COLORREF c = GetPixel(dc, 5 + 16 * x, 5 + 16 * y);
+                    v = v << 4 | (c == 0 ? 0 : c == 0xFFFFFFL ? 15 : 7);
+                }
+            O(HIWORD(rops[i]));
+            O(r);
+            O(v);
+        }
+        SelectObject(dc, bwas);
+        SelectObject(src, swas);
+        if (d) {
+            SelectObject(dc, was);
+            DeleteDC(dc);
+        } else
+            ReleaseDC(NULL, dc);
+        DeleteDC(src);
+        DeleteObject(sb);
+        DeleteObject(bm);
+    }
+}
+
 static const PART all[] = {
     { "objects", sec_objects },
     { "getobject", sec_getobject },
@@ -2187,6 +2241,7 @@ static const PART all[] = {
     { "dib", sec_dib },
     { "hugebits", sec_hugebits },
     { "names", sec_names },
+    { "hollow", sec_hollow },
     { NULL, NULL }
 };
 

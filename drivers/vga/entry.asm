@@ -209,6 +209,48 @@ _memsetf:
         pop bp
         retf
 
+; void __cdecl far copy4(void far *d, const void far *s, WORD n): n groups of
+; four bytes, each written in one access (shadow.c: a 386 or later only; the
+; 66h prefixes by hand, for the rest of the driver is 80286 code)
+global _copy4, _ones4
+_copy4:
+        push bp
+        mov bp, sp
+        push si
+        push di
+        push ds
+        push es
+        les di, [bp + 6]
+        lds si, [bp + 10]
+        mov cx, [bp + 14]
+        cld
+        db 66h
+        rep movsw
+        pop es
+        pop ds
+        pop di
+        pop si
+        pop bp
+        retf
+; void __cdecl far ones4(void far *d, WORD n): the same, all ones
+_ones4:
+        push bp
+        mov bp, sp
+        push di
+        push es
+        les di, [bp + 6]
+        mov cx, [bp + 10]
+        db 66h
+        mov ax, -1                      ; mov eax, FFFFFFFFh (with the word below)
+        dw -1
+        cld
+        db 66h
+        rep stosw
+        pop es
+        pop di
+        pop bp
+        retf
+
 ; BYTE __cdecl far xchg_busy(void): busy set to 1, its old value returned
 ; (one instruction: the mouse and timer interrupts test it the same way)
 extern _busy

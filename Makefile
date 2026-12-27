@@ -1266,6 +1266,14 @@ $(DOS)/WS1.EXE: $(B)/shell/start.o $(B)/tests/ws1.o tests/apps/app.lnk
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/ws1.map file { $(B)/shell/start.o $(B)/tests/ws1.o }
+# DSPEED.EXE: how long display drivers take (tests/apps/dspeed.c, tests/dspeed.sh)
+$(B)/tests/dspeed.o: tests/apps/dspeed.c
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -fo=$@ $<
+$(DOS)/DSPEED.EXE: $(B)/shell/start.o $(B)/tests/dspeed.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/dspeed.map file { $(B)/shell/start.o $(B)/tests/dspeed.o }
 # SMBCLI.EXE: a client's calls by a script, for the redirector's tests
 # (tests/apps/smbcli.c, tests/smb/clirun.sh)
 $(B)/tests/smbcli.o: tests/apps/smbcli.c
@@ -5369,7 +5377,7 @@ dos: $(DOS)/VBELFB.COM
 VCFLAGS := -q -bt=windows -ml -zu -zp1 -2 -s -zl -ox -wx -we -Idrivers/vga -Idrivers
 VOBJS   := $(B)/vga/entry.o $(B)/vga/vga.o $(B)/vga/surf.o $(B)/vga/rop.o $(B)/vga/color.o \
            $(B)/vga/blt.o $(B)/vga/output.o $(B)/vga/text.o $(B)/vga/dib.o $(B)/vga/cursor.o \
-           $(B)/gdi/i4.o
+           $(B)/vga/shadow.o $(B)/gdi/i4.o
 $(B)/vga/entry.o: drivers/vga/entry.asm
 	@mkdir -p $(@D)
 	$(NASM) $(NFLAGS) -o $@ $<
@@ -5458,7 +5466,7 @@ $(W16SYS)/PSCRIPT.DRV: $(DOS)/PSCRIPT.DRV
 # the packed-pixel modes; VGA.DRV's resources. In the install tree, not
 # named by its SYSTEM.INI (the Display applet chooses it).
 SVCFLAGS := $(VCFLAGS) -dSVGA -Idrivers/svga
-SVOBJS  := $(B)/vga/entry.o $(patsubst %,$(B)/svga/v%.o,vga surf rop color blt output text dib cursor) \
+SVOBJS  := $(B)/vga/entry.o $(patsubst %,$(B)/svga/v%.o,vga surf rop color blt output text dib cursor shadow) \
            $(patsubst %,$(B)/svga/%.o,vbe pkscr pkblt pkobj pkdib pkcur svgaasm) $(B)/gdi/i4.o
 SVHDRS  := drivers/vga/vga.h drivers/svga/svga.h
 $(B)/svga/v%.o: drivers/vga/%.c $(SVHDRS)

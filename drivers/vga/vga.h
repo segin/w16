@@ -95,6 +95,7 @@ typedef PDEV __far *LPPDEV;
 typedef struct {
     BYTE planes;                        /* 1 or 4 */
     BYTE screen;                        /* the VGA's memory */
+    BYTE shown;                         /* the screen: its memory, or the bitmap drawn in its place (shadow.c) */
     short width, height;
     WORD wbytes;                        /* bytes in one plane's scan line */
     WORD sel, off;                      /* the bits */
@@ -140,6 +141,22 @@ void scr_reset(void);                   /* the VGA's registers as drawing expect
 void scr_begin(int x0, int y0, int x1, int y1);
 void scr_end(void);
 int clip_rect(RECT *r, LPRECT clip, SURF *s);
+
+/* shadow.c */
+#define SHADOW_LINES 600
+extern BYTE shadow;                     /* the screen is drawn in memory */
+void shadow_start(void);
+void shadow_surf(SURF *s);
+void shadow_mark(int x0, int y0, int x1, int y1);
+void shadow_mark_plain(int x0, int y0, int x1, int y1, int c);
+void shadow_flush(void);
+void shadow_again(void);
+BYTE __far *shadow_shown(int y, int plane);
+void shadow_cursor(BYTE c[4][32][8], int col, int y, int rows);
+WORD shadow_save(LPRECT rc, WORD cmd);
+void shadow_discard(void);
+/* drawing on D goes to memory and has to be noted */
+#define NOTED(D) ((D).shown && !(D).screen)
 
 /* rop.c */
 BYTE rop3_apply(BYTE rop, BYTE p, BYTE s, BYTE d);

@@ -190,7 +190,7 @@ int pk_surf_get(SURF *s, LPVOID dev)
         if (!enabled)
             return 0;
         s->planes = 0;
-        s->screen = 1;
+        s->screen = s->shown = 1;
         s->width = scr_w;
         s->height = scr_h;
         s->wbytes = pk_pitch;
@@ -203,7 +203,7 @@ int pk_surf_get(SURF *s, LPVOID dev)
         s->Bpp = pk_Bpp;
         return 1;
     }
-    s->screen = 0;
+    s->screen = s->shown = 0;
     if (b->bmPlanes == 1 && b->bmBitsPixel == 1) {
         s->planes = 1;
         s->bpp = 1;
