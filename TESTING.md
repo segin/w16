@@ -387,7 +387,7 @@ with 3.1's in both modes, on DOSBox-X cputypes (`486`, `486-nofpu`,
 and on QEMU models (`qemu-pentium`, `qemu-host`: skipped without KVM);
 boot-test case `cpuflags`, a part per machine. `tests/qemubox.py -o DIR [-T build/w16 | -I IMAGE] [-m MB] [-c CPU] [-a kvm|tcg]
 [-x XMS] [-i SEC:KEY=VALUE] [-f SRC=DEST] [-g NAME] [-L] SCRIPT` boots the same
-image (FILES=40, BUFFERS=20, the XMS driver given, e.g. HimemX) and drives
+image (FILES=40, BUFFERS=20, the XMS driver given, else w16's HIMEM.SYS) and drives
 the session with an input script (sleep, key, type, shot: QMP's send-key
 and screendump, PNGs in DIR; COM1 in DIR/com1.txt; mouse X Y, click,
 dclick, wiggle N through QMP's input events; regs NAME, the processor's

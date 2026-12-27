@@ -9,14 +9,10 @@ release: parts of it are new and little tested.
 
   C:\COMMAND.COM, IO.SYS, MSDOS.SYS  MS-DOS 4.00, built from Microsoft's
                                      MIT-licensed source (MSDOS.TXT)
-  C:\HIMEMX.EXE                      HimemX 3.38, the XMS driver, by
-                                     Till Gerken, Tom Ehlert, Michael
-                                     Devore and Japheth (HIMEMX.TXT: its
-                                     licence and where its source is)
   C:\W16                             w16 (public domain, CC0 1.0;
                                      LICENSE.TXT); FILES.TXT there lists
                                      every file
-  C:\CONFIG.SYS, C:\AUTOEXEC.BAT     load HimemX, w16's IFSHLP.SYS and
+  C:\CONFIG.SYS, C:\AUTOEXEC.BAT     load w16's HIMEM.SYS, IFSHLP.SYS and
                                      RAMDRIVE.SYS (D:, 2 MB) and start WIN
 
 Run it with QEMU and KVM:

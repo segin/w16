@@ -1,7 +1,7 @@
 #!/bin/sh
 # qemuboxcheck.sh - a DOS box in 386 Enhanced mode on QEMU's PC (its
 # SeaBIOS and standard VGA, the Bochs VBE adapter), w16's tree, 2 GB and
-# HimemX when it is there (the user's report, 2026-12-06: on QEMU a
+# its HIMEM.SYS (the user's report, 2026-12-06: on QEMU a
 # windowed MS-DOS Prompt turned SVGA.DRV's screen black, its keyboard
 # died after a key or two, and its text came into the window split and
 # interleaved after full screen).
@@ -58,14 +58,11 @@ command -v qemu-system-i386 >/dev/null || { echo "skip qemuboxcheck: qemu-system
 # (one make at a time: the boot test runs the parts side by side, and two
 # makes of TK89.EXE at once left an invalid object file)
 mkdir -p "$root/build"
-for f in build/hdd/MBR.BIN build/dos/POWEROFF.COM build/dos/TK89.EXE; do
+for f in build/hdd/MBR.BIN build/dos/POWEROFF.COM build/dos/TK89.EXE build/dos/HIMEM.SYS; do
     [ -f "$root/$f" ] || flock "$root/build/.qemuboxcheck.lock" make -C "$root" "$f" >/dev/null
 done
 script=boxcheck.txt
 set -- -T "$root/build/w16" -m 2048 -q=-device -q=sb16 -g FS.TXT -g WIN.TXT -t 400
-for x in "$root/.tools/himemx/HIMEMX.EXE"; do
-    [ -f "$x" ] && { set -- "$@" -x "$x"; break; }
-done
 case $part in
 vga) ;;
 svga) set -- "$@" -i boot:display.drv=svga.drv -i svga:Width=1024 -i svga:Height=768 -i svga:BitsPerPixel=8 ;;

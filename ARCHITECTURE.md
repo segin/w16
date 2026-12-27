@@ -2830,6 +2830,17 @@ Device 0480h of Windows for Workgroups 3.11, w16's own; built with `make win386`
 - **The end**: procedures given to service 2, the last first, when the System VM's protected-mode application ends (End_PM_App).
 - **Service 5**: LAN Manager's answer to a challenge, with DES (FIPS 46-3) of our own; only the 24 bytes of the answer are written (Microsoft's uses over 200 of the buffer).
 - **Tested**: `tests/smb/nsupcmp.sh` with VXZ.386 (`tests/vxd/vxz.c`), 11 sets of settings, and SMBCLI.EXE's `nsup`: the same as Microsoft's, with the network at work on it. **Not tested**: more than one report for a device, more than four procedures.
+### 12.51 HIMEM.SYS: extended memory for DOS (`drivers/himem/himem.asm`)
+
+w16's own XMS 3.0 driver, from the Extended Memory Specification 3.0 (Lotus, Intel, Microsoft, AST, 1991) and what Windows 3.1's driver (3.07, which calls itself XMS 3.0) answers to `tests/dos/xmprobe.c` (`tests/himem.sh`, boot-test case `himem`: MS-DOS 4.00 in QEMU with 2 to 64 MB, its switches, EMM386; QEMU's own processor, since under KVM A20 cannot be switched off). w16's disk images load it; Setup puts it first in a CONFIG.SYS without an XMS driver.
+
+- **Memory**: INT 15h E820h's map (a 386), else E801h, else 88h; each piece above 1 MB is a free block, up to 4 GB; 64 KB at 1 MB are the high memory area. INT 15h 88h then says 0 (or `/INT15`'s KB, and there is no high memory area, as with 3.1's), E801h and E820h fail.
+- **Handle table** (INT 2Fh 4309h, which 3.1's driver does not have): entries of 10 bytes: state (1 free, 2 used, 4 not in use), locks, base and size in KB; 2n + 1 entries for n handles, so that free blocks between never take a handle from a program. Free blocks side by side are joined.
+- **A20**: port 92h if the BIOS says so (INT 15h 2403h), the keyboard controller, the BIOS, port 92h, the first that is seen to work both ways; if none does and A20 is on, it stays on. Counted: turning it off while others want it on succeeds and leaves it on; off with nobody wanting it is 82h (both as 3.1's driver, not the specification's 94h).
+- **Moving**: on a 386 in real mode through protected mode, 2 KB at a time, interrupts let in between and A20 looked at again after them; on an 80286, and in virtual 8086 mode, by INT 15h 87h. There A20 is left alone: EMM386 puts a jump of its own over the entry's five bytes and keeps A20 by its page tables. Overlapping moves are right in both directions (3.1's driver spoils one up onto itself, the specification does not promise it). A length of 0 always succeeds; a place past the block's end is A4h or A6h, more than there is from there on A7h.
+- **Different from 3.1's on purpose**: a block grows by moving when it must (3.1's fails with A2h and spoils registers); 88h gives the last byte's address, 8Eh the free handles, as the specification has them.
+- UNVERIFIED: an 80286 (its instructions are checked, `tools/cpucheck.py`), PS/2s, real hardware; upper memory blocks are not offered (80h).
+
 ## 13. SHELL
 
 `SHELL.DLL` (module SHELL) is the shell library of Windows 3.1: the registration database, drag and drop for receivers, `ShellExecute`/`FindExecutable`, icon extraction, the About box, environment substitution, and the shell hook. w16's is `shell/shelldll/` (`make shelldll`: `build/dos/SHELL.DLL`, also `build/w16/SYSTEM/SHELL.DLL`). It is a drop-in replacement: copied over `WINDOWS\SYSTEM\SHELL.DLL` it serves Microsoft's Program Manager, File Manager and applets. Windows 2.x has no SHELL.DLL (§8), so there is no 2.x build.

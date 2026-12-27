@@ -25,16 +25,16 @@ if [ "$box" = win ]; then
     ref=$root/.tools/ref/win31/cdrive/WINDOWS
     python3 -I "$root/tools/mkpif.py" "$ref/DOSPRMPT.PIF" "$out/M33W.PIF" windowed=1 'program=C:\M33W.COM' title=M33W params= > /dev/null
     if [ "$host" = ms ]; then dir=WINDOWS; cp -r "$ref" "$out/W"; chmod -R u+w "$out/W"; else dir=W16; cp -r "$root/build/w16" "$out/W"; fi
-    printf 'FILES=30\r\nBUFFERS=20\r\nDEVICE=C:\\HIMEMX.EXE\r\n' > "$out/CONFIG.SYS"
+    printf 'FILES=30\r\nBUFFERS=20\r\nDEVICE=C:\\HIMEM.SYS\r\n' > "$out/CONFIG.SYS"
     printf '@ECHO OFF\r\nC:\\MOUSE.COM > C:\\DRV.TXT\r\nPATH C:\\%s\r\nSET TEMP=C:\\\r\nCD \\%s\r\nWIN /3\r\n' $dir $dir > "$out/AUTOEXEC.BAT"
     for k in 'windows:run=C:\M33W.PIF' windows:MouseSpeed=0 windows:MouseThreshold1=0 windows:MouseThreshold2=0; do
         python3 -I "$root/tests/scripts/iniset.py" "$out/W/WIN.INI" "$k"
     done
-    set -- "${W16_HIMEMX:-$root/.tools/himemx/HIMEMX.EXE}=HIMEMX.EXE" "$out/W=$dir" "$root/build/dos/M33W.COM" "$out/M33W.PIF"
+    set -- "$root/build/dos/HIMEM.SYS" "$out/W=$dir" "$root/build/dos/M33W.COM" "$out/M33W.PIF"
 elif [ -n "$box" ]; then
-    printf 'FILES=30\r\nBUFFERS=20\r\nDEVICE=C:\\HIMEMX.EXE\r\n' > "$out/CONFIG.SYS"
+    printf 'FILES=30\r\nBUFFERS=20\r\nDEVICE=C:\\HIMEM.SYS\r\n' > "$out/CONFIG.SYS"
     printf '@ECHO OFF\r\nC:\\MOUSE.COM > C:\\DRV.TXT\r\nPATH C:\\W16\r\nSET TEMP=C:\\\r\nCD \\W16\r\nWIN /3\r\n' > "$out/AUTOEXEC.BAT"
-    set -- "${W16_HIMEMX:-$root/.tools/himemx/HIMEMX.EXE}=HIMEMX.EXE" "$out/W16=W16"
+    set -- "$root/build/dos/HIMEM.SYS" "$out/W16=W16"
     cp -r "$root/build/w16" "$out/W16"
     python3 -I "$root/tests/scripts/iniset.py" "$out/W16/WIN.INI" "windows:run=C:\M33.COM"
 else set --; fi

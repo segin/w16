@@ -18,8 +18,7 @@ usage: qemubox.py -o OUTDIR [options] SCRIPT
              sector 63) as it is; -T, -x, -i, -f leave it alone
   -m MB      memory (default 64)      -c CPU   -cpu model (default qemu32)
   -a ACCEL   kvm or tcg (default kvm when /dev/kvm opens)
-  -x XMS     the XMS driver (default HIMEMX on FreeDOS, else the
-             reference install's HIMEM.SYS)
+  -x XMS     the XMS driver (default w16's HIMEM.SYS)
   -w ARGS    WIN's arguments (default /3)
   -i [FILE:]SEC:KEY=VALUE  a setting in SYSTEM.INI, or in FILE of the
              Windows directory (WIN.INI:...) (repeatable)
@@ -180,13 +179,7 @@ def mkimage(a, work):
             ini = os.path.join(work, wdir, 'SYSTEM.INI')
         subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests/scripts/iniset.py'),
                         ini, spec], check=True)
-    # (FreeDOS: HIMEMX; Microsoft's HIMEM.SYS 3.07 crashes under its
-    # kernel 2046 whatever its A20 options, before COMMAND.COM runs)
-    himemx = os.path.join(ROOT, '.tools/himemx/HIMEMX.EXE')
-    if (os.environ.get('W16_DOS') or 'tddos') == 'freedos' and os.path.exists(himemx):
-        xms = a.xms or himemx
-    else:
-        xms = a.xms or os.path.join(REF, 'WINDOWS/HIMEM.SYS')
+    xms = a.xms or os.path.join(ROOT, 'build/dos/HIMEM.SYS')
     xname = os.path.basename(xms).upper()
     with open(os.path.join(work, 'CONFIG.SYS'), 'wb') as f:
         f.write(('FILES=40\r\nBUFFERS=20\r\nDEVICE=C:\\%s\r\n' % xname).encode())

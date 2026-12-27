@@ -1,6 +1,6 @@
 #!/bin/sh
 # qemu-me.sh - boot the w16 apps image (build/qemu-apps/w16.img: MS-DOS
-# 4.00, HimemX, WIN /3) in QEMU on the desktop, detached: the command
+# 4.00, w16's HIMEM.SYS, WIN /3) in QEMU on the desktop, detached: the command
 # returns at once with QEMU's PID, QEMU keeps running after it.
 #   usage: tools/qemu-me.sh [-u] [-n] [-f] [-c CARD] [-d DISPLAY] [QEMU options...]
 #     -u          update the image first (build/qemu-apps/update.sh: the

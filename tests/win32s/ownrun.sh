@@ -99,10 +99,8 @@ for kv in ${OWNRUN_SYSINI:-}; do ini SYSTEM.INI "$kv"; done
 name=$(basename "$prog" | tr a-z A-Z)
 ini WIN.INI "windows:run=C:\\$name$args"
 for kv in ${OWNRUN_WININI:-}; do ini WIN.INI "$kv"; done
-# an XMS driver for WIN /3: HimemX (W16_XMS, .tools/himemx), else the
-# reference install's HIMEM.SYS, run only (as tests/qemu.sh does)
-xms=${W16_XMS:-$root/.tools/himemx/HIMEMX.EXE}
-[ -f "$xms" ] || xms=$root/.tools/ref/win31/cdrive/WINDOWS/HIMEM.SYS
+# the XMS driver for WIN /3: w16's HIMEM.SYS, or $W16_XMS
+xms=${W16_XMS:-$root/build/dos/HIMEM.SYS}
 xname=$(basename "$xms" | tr a-z A-Z)
 printf 'FILES=30\r\nBUFFERS=20\r\nDEVICE=C:\\%s\r\n' "$xname" > "$base/CONFIG.SYS"
 # OWNRUN_CONFIG="LINE|LINE...": more CONFIG.SYS lines (e.g. STACKS=0,0)

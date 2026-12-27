@@ -104,6 +104,12 @@ static void rules(void)
     no_xms = TRUE;
     for (p = text[0]; *p; p = next(p))
         if (begins(p, "DEVICE")) for (k = 0; k < sizeof xms / sizeof xms[0]; k++) if (has(p, xms[k])) no_xms = FALSE;
+    join(ifs, win_dir, "HIMEM.SYS");
+    if (no_xms && exists(ifs)) {        /* w16's own, before the drivers that need it */
+        wsprintf(s, "DEVICE=%s\r\n", (LPSTR)ifs);
+        put(0, text[0], 0, s);
+        no_xms = FALSE;
+    }
     at_least("FILES", 30);
     if (!line_with(text[1], "SMARTDRV", 0)) at_least("BUFFERS", 20);
     if (!line_with(text[0], "STACKS", 0) && v >= 0x0314) put(0, text[0] + lstrlen(text[0]), 0, "STACKS=9,256\r\n");
@@ -226,7 +232,7 @@ void dos_files(HWND h, BOOL ask)
             }
             if (what == IDC_CHANGE) { join(t, win_dir, "TEMP"); make_dir(t); }
         }
-        if (no_xms) say(h, MB_ICONINFORMATION, "%s loads no XMS driver, such as HIMEMX.EXE. w16 needs one: add DEVICE= with its name.", (LPSTR)files[0]);
+        if (no_xms) say(h, MB_ICONINFORMATION, "%s loads no XMS driver, such as HIMEM.SYS. w16 needs one: add DEVICE= with its name.", (LPSTR)files[0]);
     }
     for (k = 0; k < 2; k++) if (gtext[k]) { GlobalUnlock(gtext[k]); GlobalFree(gtext[k]); gtext[k] = 0; }
 }

@@ -7,6 +7,7 @@
 # sends to the serial port). LINE: CONFIG.SYS
 # lines. FILE (or FILE=DEST): more files for C:\ (the driver).
 # W16_DOS=freedos: FreeDOS instead (a line VERSION=5.0 is what it says it is).
+# DOSSYS_ACCEL=tcg: QEMU's own processor (KVM never switches A20 off).
 # DOSSYS_ARGS: PROGRAM's arguments. DOSSYS_SECS: the most it takes (90). DOSSYS_MEM: megabytes (16).
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only: never the user's desktop
@@ -21,6 +22,7 @@ python3 "$root/tools/mkhdd.py" "$img" --mbr "$root/build/hdd/MBR.BIN" --os "${W1
     "$work/CONFIG.SYS" "$work/AUTOEXEC.BAT" "$root/build/dos/POWEROFF.COM" "$prog" "$@" > "$work/mk.txt" 2>&1 ||
     { cat "$work/mk.txt"; exit 2; }
 if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then accel=kvm; else accel=tcg; fi
+accel=${DOSSYS_ACCEL:-$accel}
 timeout -k 5 "${DOSSYS_SECS:-90}" qemu-system-i386 -accel $accel -cpu qemu32 -m "${DOSSYS_MEM:-16}" \
     -machine pc -vga std -display none -no-reboot -monitor none -serial file:"$work/com1" -parallel none -nic none \
     -drive file="$img",format=raw,if=ide,index=0 > "$work/qemu.out" 2>&1 || true

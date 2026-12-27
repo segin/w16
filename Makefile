@@ -2202,6 +2202,22 @@ $(DOS)/RAMDRIVE.SYS: drivers/ramdrive/ramdrive.asm
 	@mkdir -p $(@D)
 	$(NASM) -f bin -o $@ $<
 dos: $(DOS)/RAMDRIVE.SYS
+# HIMEM.SYS: extended memory, for CONFIG.SYS; XMPROBE.EXE: an XMS driver
+# asked for everything it does (tests/dos/xmprobe.c; tests/himem.sh)
+$(DOS)/HIMEM.SYS: drivers/himem/himem.asm
+	@mkdir -p $(@D)
+	$(NASM) -f bin -o $@ $<
+$(B)/tests/xmprobe.o: tests/dos/xmprobe.c
+	@mkdir -p $(@D)
+	$(WCC) -q -zq -bt=dos -ms -s -os -i=$(WATCOM)/h -fo=$@ $<
+$(B)/tests/xmasm.o: tests/dos/xmasm.asm
+	@mkdir -p $(@D)
+	$(NASM) -f obj -o $@ $<
+$(DOS)/XMPROBE.EXE: $(B)/tests/xmprobe.o $(B)/tests/xmasm.o
+	@mkdir -p $(@D)
+	$(WLINK) option quiet format dos name $@ option stack=4096 \
+	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file { $(B)/tests/xmprobe.o $(B)/tests/xmasm.o }
+dos: $(DOS)/HIMEM.SYS $(DOS)/XMPROBE.EXE
 # IFSHLP.SYS: the real-mode helper of Windows for Workgroups' redirector
 $(DOS)/IFSHLP.SYS: drivers/ifshlp/ifshlp.asm
 	@mkdir -p $(@D)
@@ -3790,6 +3806,12 @@ install-tree: $(W16)/MOUSE.COM
 $(W16)/MOUSE.COM: $(DOS)/MOUSE.COM
 	@mkdir -p $(@D)
 	cp $< $@
+# HIMEM.SYS, in the Windows directory as on 3.1
+W16TREE += $(W16)/HIMEM.SYS
+install-tree: $(W16)/HIMEM.SYS
+$(W16)/HIMEM.SYS: $(DOS)/HIMEM.SYS
+	@mkdir -p $(@D)
+	cp $< $@
 # RAMDRIVE.SYS, in the Windows directory as on 3.1
 W16TREE += $(W16)/RAMDRIVE.SYS
 install-tree: $(W16)/RAMDRIVE.SYS
@@ -3857,7 +3879,7 @@ install-tree:
 	@python3 tools/mktree.py assets/files.def $(W16) $(W16)/FILES.TXT
 # ---- dist: what is given to others, in build/dist, named by version
 # and commit: the install tree zipped, and a bootable 256 MB hard disk for
-# QEMU: TD-DOS, HimemX, w16 in C:\W16 as just installed (tools/mkdist.sh)
+# QEMU: TD-DOS, w16 with its HIMEM.SYS in C:\W16 as just installed (tools/mkdist.sh)
 dist: install-tree $(B)/hdd/MBR.BIN
 	tools/mkdist.sh $(B)/dist
 .PHONY: dist snapshot

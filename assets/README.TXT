@@ -446,7 +446,13 @@ takes blocks of at most 64 MB, and [w16] LargeMemory=0 in SYSTEM.INI
 does the same. Each block a program allocates is still at most 16 MB,
 as in Windows 3.1. On an 80286 w16 can use 16 MB at most.
 
-HIMEM.SYS (or another XMS driver) must be loaded. 386 Enhanced mode
+HIMEM.SYS (w16's own, in this directory, or another XMS driver) must be
+loaded in CONFIG.SYS: DEVICE=C:\W16\HIMEM.SYS, before other drivers. Its
+switches: /HMAMIN=n (KB a program must ask for to get the high memory
+area), /NUMHANDLES=n (1-128 blocks, 32), /INT15=n (KB left to programs
+that use INT 15h), /MACHINE:AT, PS2 or BIOS (how address line A20 is
+switched, when it cannot find out), /A20CONTROL:OFF (A20 left on when it
+is on already), /VERBOSE. 386 Enhanced mode
 (WIN /3, or WIN on a 386 with enough memory) uses w16's WIN386.EXE; the
 devices it loads are named in SYSTEM.INI's [386Enh] section, and its
 DOS programs run through SYSTEM\WINOA386.MOD. A window of a DOS program

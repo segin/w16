@@ -183,6 +183,7 @@ shell/clipsrv/           clipsrv clipsrvlan
 shell/clipbrd/clpdata.c  clipbrd clipsrv
 shell/winsetup/          winsetup
 assets/setup/            winsetup
+drivers/himem/           himem win386xms qemubox
 drivers/ramdrive/        ramdrive
 tests/dossys.sh          ifshlp ramdrive
 win386/vxd/blockdev*     blockdev int13
