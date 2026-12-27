@@ -302,23 +302,29 @@ static void config(void)
         sb_dma16 = (r & 0x20) ? 5 : (r & 0x40) ? 6 : (r & 0x80) ? 7 : sb_dma16;
 }
 
-/* the DMA buffer: twice DMABUF of conventional memory, the half of it
-   that does not cross a 64 KB boundary (a 16-bit channel's 128 KB ones
-   are 64 KB ones too) */
+/** @brief The DMA buffer: DMABUF bytes of conventional memory that do not
+    cross a 64 KB boundary (a 16-bit channel's 128 KB ones are 64 KB ones
+    too). A block that crosses one is kept until the next is allocated,
+    so that the next lies elsewhere.
+    @return 1, or 0 without the memory */
 static int dmaalloc(void)
 {
-    DWORD a, b;
-    dosmem = GlobalDOSAlloc(2L * DMABUF);
-    if (!dosmem)
-        return 0;
-    a = (DWORD)HIWORD(dosmem) << 4;
-    b = (a + 0xFFFFL) & 0xFFFF0000L;    /* the next boundary */
-    if (b > a && b < a + DMABUF)
-        dmaphys = b;
-    else
-        dmaphys = a;
-    dmabuf = (LPSTR)MAKELP(LOWORD(dosmem), (WORD)(dmaphys - a));
-    return 1;
+    DWORD m, bad[4], a;
+    int i, n = 0;
+    dosmem = 0;
+    while (n < 4 && (m = GlobalDOSAlloc(DMABUF)) != 0) {
+        a = (DWORD)HIWORD(m) << 4;
+        if ((WORD)a <= 0xFFFFu - (DMABUF - 1)) {
+            dosmem = m;
+            dmaphys = a;
+            dmabuf = (LPSTR)MAKELP(LOWORD(m), 0);
+            break;
+        }
+        bad[n++] = m;
+    }
+    for (i = 0; i < n; i++)
+        GlobalDOSFree(LOWORD(bad[i]));
+    return dosmem != 0;
 }
 
 /* 386 Enhanced mode: the card is one VM's at a time, VSBD.386's to give

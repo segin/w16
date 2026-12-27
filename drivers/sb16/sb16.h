@@ -237,7 +237,8 @@ void copycaps(LPVOID dst, const void *src, WORD size, DWORD want);
 
 /* the DMA buffer: conventional memory (GlobalDOSAlloc), physically
    contiguous in Standard mode, not crossing a 64 KB boundary */
-#define DMABUF  8192
+#define DMABUF  22528                   /* 1/8 s of 44100 Hz, 16 bits, stereo */
+#define NPART   4                       /* the parts it is played in (wave.c) */
 extern LPSTR dmabuf;
 extern DWORD dmaphys;
 

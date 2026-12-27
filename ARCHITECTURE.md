@@ -302,7 +302,7 @@ w16's drivers live under `drivers/`, one directory each with a README (what it i
 
 **w16's INI files (`assets/SYSTEM.INI` and the rest): no section-like text in comments** (2026-12-16). Installers edit SYSTEM.INI with INI code of their own that looks for a section by its text: Adobe Photoshop 4.0.1's Setup, which installs Win32s 1.30c, took a comment in `[drivers]` that said "with [386Enh] device=vsbd.386" for the section, removed the real `[386Enh]` W32S line and wrote its own (`w32S.386`) under the comment, in `[drivers]`; WIN386 then loaded no W32S device and every Win32 program said Win32s was not installed (a user's QEMU image, `build/qemu-apps`). w16's comments name sections without brackets now. The same Setup also put Microsoft's Win32s files back over w16's (an installer's own Win32s copy is expected to do that).
 
-**`drivers/sb16/`: w16's `SB16.DRV`**, a Sound Blaster 16 driver (C and NASM; `make` builds `build/dos/SB16.DRV`, installed as `SYSTEM\SB16.DRV` but not named in the default SYSTEM.INI: `assets/README.TXT` says how to enable it): an installable driver with DriverProc, wodMessage, widMessage, modMessage, midMessage and auxMessage for MMSYSTEM: wave output and input (8/16 bits, mono/stereo, 5000-44100 Hz, auto-initialised DMA in two halves), MIDI out and in through the MPU-401 in UART mode, five aux devices on the mixer. Its behaviour toward MMSYSTEM follows Windows 3.1's own SNDBLST2.DRV as observed with the logging drivers (answers, error codes, callback order and timing class). Standard mode only. §24.
+**`drivers/sb16/`: w16's `SB16.DRV`**, a Sound Blaster 16 driver (C and NASM; `make` builds `build/dos/SB16.DRV`, installed as `SYSTEM\SB16.DRV` but not named in the default SYSTEM.INI: `assets/README.TXT` says how to enable it): an installable driver with DriverProc, wodMessage, widMessage, modMessage, midMessage and auxMessage for MMSYSTEM: wave output and input (8/16 bits, mono/stereo, 5000-44100 Hz, auto-initialised DMA in four parts), MIDI out and in through the MPU-401 in UART mode, five aux devices on the mixer. Its behaviour toward MMSYSTEM follows Windows 3.1's own SNDBLST2.DRV as observed with the logging drivers (answers, error codes, callback order and timing class). Standard mode only. §24.
 
 ### 6.8 Design Note: UI Fidelity
 
@@ -6114,19 +6114,20 @@ segment (`tools/irqcheck.py --fixed`, in `make test`).
   mode (3Fh) gives the MIDI devices. In 386 Enhanced mode the card is
   taken from VSBD.386 for this and given back (24.6); without VSBD there
   no device is offered.
-- **Wave**: one 8 KB DMA buffer of conventional memory (GlobalDOSAlloc;
+- **Wave**: one 22 KB DMA buffer of conventional memory (GlobalDOSAlloc;
   physical = linear in Standard mode; within one 64 KB page), auto-
-  initialised, two halves of about 1/16 s; DSP 4.xx's B6h/C6h (output)
+  initialised, about 1/8 s at every format in four parts (24.7 has why);
+  DSP 4.xx's B6h/C6h (output)
   and BEh/CEh (input) with the rate by 41h/42h and the mode byte
   (signed 16-bit, stereo). The interrupt handler acknowledges the DSP
   (mixer 82h, base+0Eh/0Fh), sends the end of interrupt, and with
   interrupts on and never reentered, on MMSYSTEM's interrupt stack
-  (StackEnter), fills the half just played from the queue (the headers'
+  (StackEnter), fills the parts just played from the queue (the headers'
   data may be huge), returns the headers the card has played past, and
-  stops the card (DSP reset) after a half of silence with nothing left.
+  stops the card (DSP reset) after a buffer of silence with nothing left.
   Loops go back to the loop's first header; BREAKLOOP ends the loop at
   the end of the pass. Pause/continue: D0h/D5h, D4h/D6h. Positions add
-  the DMA controller's count within the half under way, in bytes,
+  the DMA controller's count within the parts under way, in bytes,
   samples or milliseconds (TIME_MS kept: SNDBLST2 answers samples).
   Everything else as 24.2: the answers, the error codes, the callback
   order and where each is made, the instance (a near offset), a close
@@ -6322,6 +6323,31 @@ trapped reading (VDMAD gives both bytes of one, SB16.DRV reads once in
 Enhanced mode: before, the movie took 2-4 s). Plain DOSBox: the
 Enhanced-mode sound tests (sbaudio.sh) run in DOSBox-X (the sound
 capture needs it); `quicktime@enh` plays the sound in plain DOSBox.
+
+### 24.7 A card that plays in lumps: the buffer's length
+
+The report (2026-12-27): WinPlay3 on QEMU (`-device sb16`, PipeWire)
+plays 44100 Hz stereo, 16 or 8 bits, distorted. Measured with files of
+noise (every 5 ms of the recording can be found in the file it came from)
+played by SBP.EXE on QEMU: into QEMU's `wav` back end no sample was
+missing or doubled, WinPlay3's MP3 included; through PipeWire into a null
+sink (QEMU's `pipewire` and `pa` back ends alike) 44100 Hz, 16 bits,
+stereo had about 150 jumps in 5 s, back and forth by 46.4 ms: 8192 bytes,
+the driver's whole DMA buffer. QEMU's card takes as much at once as its
+sound server asks for, and the buffer's halves were capped at 4096 bytes
+(23 ms at that format, 46 at 44100 Hz, 8 bits, stereo): the card had
+passed the half still to be filled and played the old one again. (At 8
+bits it did not happen on the test host, with twice the time in hand:
+the report's 8-bit distortion is UNVERIFIED, the same cause assumed.) DOSBox-X
+takes a millisecond at a time, so the sound tests of 24.4 never saw it.
+
+Since then the buffer holds about 1/8 s at every format (22 KB instead of
+8 KB of conventional memory), in four parts, so that three are filled
+ahead of the card; which parts have played is read from the DMA
+controller (interrupts merge when the card passes two parts at once: the
+count of them then ran behind for good); and a header written after the
+queue ran out goes into the silence filled in ahead, so that the longer
+buffer makes no longer gaps.
 
 ## 25. CARDS.DLL
 

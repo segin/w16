@@ -3,16 +3,21 @@
  * widMessage; drivers/sb16/README.md, ARCHITECTURE.md 24).
  *
  * The card plays and records from one DMA buffer in conventional memory,
- * auto-initialised, in two halves: the DSP interrupts after each half,
- * and the half just finished is filled from the queued headers (output)
- * or emptied into them (input) while the other plays. A half holds about
- * 1/16 s (256 to 4096 bytes). Output keeps two counts of the stream of
+ * auto-initialised, in NPART parts: the DSP interrupts after each part,
+ * and the parts finished are filled from the queued headers (output) or
+ * emptied into them (input) while the others play. The whole buffer holds
+ * about 1/8 s (a part 1/32 s, 128 to 5632 bytes) at every format: a card
+ * may take its data in lumps (QEMU's takes what its sound server asks
+ * for at once, 20 to 50 ms) and an interrupt may come late, so what is
+ * filled ahead has to last that long. Which parts are finished is read
+ * from the DMA controller, not counted: two interrupts can come as one.
+ * Output keeps two counts of the stream of
  * bytes the card plays (silence after the last header included): wpos,
  * filled so far, and dpos, played so far; each header's "reserved" field
  * gets the stream position after its last byte when it has been copied
  * for the last time (a loop's headers when the loop ends), and the header
  * is done when dpos has passed it. When nothing is left the card is
- * stopped after a half of silence.
+ * stopped after a buffer of silence.
  *
  * Sources: Multimedia Programmer's Guide ch. 5 (the wave functions, the
  * headers and their flags, loops, positions, WOM_* and WIM_* messages);
@@ -44,9 +49,11 @@ struct wdev {
     DWORD curoff;                       /* and where in it */
     LPWHDR loopb;                       /* the loop's first header */
     DWORD loopsleft, passbytes;
-    WORD half;                          /* bytes in a half of the buffer */
-    BYTE khalf;                         /* the half the next interrupt ends */
-    WORD hdata[2];                      /* output: the bytes of data in each */
+    WORD part;                          /* bytes in a part of the buffer */
+    BYTE kpart;                         /* the part the next interrupt ends */
+    BYTE starts;                        /* counts the card's starts */
+    BYTE filling;                       /* output: fill is at work */
+    WORD pdata[NPART];                  /* output: the bytes of data in each */
     DWORD wpos, dpos;                   /* output: stream filled, played */
     DWORD pos;                          /* data played / recorded */
 };
@@ -109,21 +116,22 @@ static void setfmt(struct wdev *w, PCMFMT FAR *f)
     w->avg = w->rate * w->align;
 }
 
-static WORD halfsize(struct wdev *w)
+/** @brief The bytes in a part of the buffer: 1/32 s, whole samples. */
+static WORD partsize(struct wdev *w)
 {
-    DWORD n = (w->avg >> 4) & ~3L;
-    if (n < 256)
-        n = 256;
-    if (n > DMABUF / 2)
-        n = DMABUF / 2;
+    DWORD n = (w->avg >> 5) & ~3L;
+    if (n < 128)
+        n = 128;
+    if (n > DMABUF / NPART)
+        n = DMABUF / NPART;
     return (WORD)n;
 }
 
-/* the card started on the buffer (both halves ready for output) */
+/* the card started on the buffer (every part ready for output) */
 static void hwstart(struct wdev *w, int rec)
 {
     WORD len;
-    dma_start(ch(w), dmaphys, w->half << 1, rec);
+    dma_start(ch(w), dmaphys, w->part * NPART, rec);
     dsp_write(rec ? 0x42 : 0x41);
     dsp_write((BYTE)(w->rate >> 8));
     dsp_write((BYTE)w->rate);
@@ -132,10 +140,11 @@ static void hwstart(struct wdev *w, int rec)
     else
         dsp_write(rec ? 0xCE : 0xC6);
     dsp_write((BYTE)((w->sixteen ? 0x10 : 0) | (w->stereo ? 0x20 : 0)));
-    len = (w->sixteen ? w->half >> 1 : w->half) - 1;
+    len = (w->sixteen ? w->part >> 1 : w->part) - 1;
     dsp_write((BYTE)len);
     dsp_write((BYTE)(len >> 8));
     w->running = 1;
+    w->starts++;
 }
 
 static void hwstop(struct wdev *w)
@@ -146,21 +155,30 @@ static void hwstop(struct wdev *w)
     w->running = 0;
 }
 
-/* the bytes of the half under way that the card has done */
+/* a position this close to a part's end counts as past it: a card may
+   interrupt a moment before the controller's count has moved on */
+#define NEAREND 32
+
+/** @brief The bytes the card has done since the start of part kpart. */
 static WORD progress(struct wdev *w)
 {
-    WORD total = w->half << 1;
+    WORD total = w->part * NPART;
     WORD left = dma_left(ch(w));
-    WORD into;
-    if (left >= total)
+    WORD at, from = w->kpart * w->part;
+    if (left > total)
         return 0;
-    into = total - left;
-    if (w->khalf == 0)
-        return into > w->half ? w->half : into;
-    if (into < w->half)
-        return w->half;
-    into -= w->half;
-    return into > w->half ? w->half : into;
+    at = total - left;
+    if (at >= total)
+        at = 0;
+    at = at >= from ? at - from : at + total - from;
+    return at > total - NEAREND ? 0 : at;  /* (kpart moved on early) */
+}
+
+/** @brief At an interrupt: how many parts from kpart on are finished
+    (0: an earlier interrupt's look at the controller found them). */
+static WORD finished(struct wdev *w)
+{
+    return (progress(w) + NEAREND) / w->part;
 }
 
 /* ---- output ---- */
@@ -188,11 +206,13 @@ static void advance(DWORD at)
     wo.cur = h->lpNext;
 }
 
-/* half K from the queue, silence after the last header */
-static void fill(int k)
+/** @brief Part K from its byte N on from the queue, silence after the last
+    header.
+    @param base the stream position of the part's start */
+static void fillpart(WORD k, WORD n, DWORD base)
 {
-    LPSTR d = dmabuf + (k ? wo.half : 0);
-    WORD n = 0, room = wo.half, c;
+    LPSTR d = dmabuf + k * wo.part;
+    WORD room = wo.part - n, c;
     LPWHDR h;
     DWORD left;
     while (wo.cur) {
@@ -217,15 +237,45 @@ static void fill(int k)
             wo.passbytes += c;
         }
         if (wo.curoff >= h->dwBufferLength)
-            advance(wo.wpos + n);
+            advance(base + n);
     }
     if (room) {
         BYTE s = wo.sixteen ? 0 : 0x80;
-        for (c = n; c < wo.half; c++)
+        for (c = n; c < wo.part; c++)
             d[c] = s;
     }
-    wo.hdata[k] = n;
-    wo.wpos += wo.half;
+    wo.pdata[k] = n;
+}
+
+/** @brief The next part of the stream, K, filled. */
+static void fill(WORD k)
+{
+    wo.filling = 1;
+    fillpart(k, 0, wo.wpos);
+    wo.wpos += wo.part;
+    wo.filling = 0;
+}
+
+/** @brief A header written after the last one was copied: into the silence
+    already filled in ahead of the card, from the next part on or where
+    the data ends, whichever is later (interrupts off). */
+static void topup(void)
+{
+    WORD m = (WORD)((wo.wpos - wo.dpos) / wo.part);    /* parts filled */
+    WORD i, k, n = 0, s = progress(&wo) / wo.part + 1;
+    for (i = s; i < m; i++) {
+        k = (wo.kpart + i) % NPART;
+        if (wo.pdata[k]) {              /* data here: after it */
+            s = i;
+            n = wo.pdata[k];
+        }
+    }
+    if (n >= wo.part) {
+        s++;
+        n = 0;
+    }
+    for (i = s; i < m; i++, n = 0)
+        fillpart((wo.kpart + i) % NPART, n, wo.dpos + (DWORD)i * wo.part);
 }
 
 /* the headers played to the end, in order: done */
@@ -252,30 +302,42 @@ static void retire(void)
 
 static void wo_start(void)
 {
-    wo.half = halfsize(&wo);
-    wo.khalf = 0;
+    WORD k;
+    wo.part = partsize(&wo);
+    wo.kpart = 0;
     wo.wpos = wo.dpos = 0;
     wo.cur = wo.head;
     wo.curoff = 0;
-    fill(0);
-    fill(1);
+    for (k = 0; k < NPART; k++)
+        fill(k);
     hwstart(&wo, 0);
 }
 
-/* an output interrupt: the half done counted, the headers done returned,
-   the half filled again; stopped after silence with nothing queued */
+/** @brief An output interrupt: the parts done counted, the headers done
+    returned, the parts filled again; stopped after a buffer of silence
+    with nothing queued. */
 static void wo_irq(void)
 {
-    int k = wo.khalf;
-    wo.khalf ^= 1;
-    wo.dpos += wo.half;
-    wo.pos += wo.hdata[k];
-    retire();
-    if (!wo.running)
-        return;                         /* (a callback reset it) */
-    fill(k);
-    if (!wo.head && !wo.hdata[0] && !wo.hdata[1])
+    WORD n = finished(&wo), k, f;
+    BYTE starts = wo.starts;
+    while (n--) {
+        f = sb_cli();
+        k = wo.kpart;
+        wo.kpart = (BYTE)((k + 1) % NPART);
+        wo.dpos += wo.part;
+        wo.pos += wo.pdata[k];
+        sb_sti(f);
+        retire();
+        if (!wo.running || wo.starts != starts)
+            return;                     /* (a callback reset it) */
+        fill(k);
+    }
+    f = sb_cli();                       /* (no header written in between) */
+    for (k = 0; k < NPART && !wo.pdata[k]; k++)
+        ;
+    if (!wo.head && k == NPART)
         hwstop(&wo);
+    sb_sti(f);
 }
 
 static DWORD wo_write(LPWHDR h)
@@ -290,8 +352,12 @@ static DWORD wo_write(LPWHDR h)
     else
         wo.head = h;
     wo.tail = h;
-    if (!wo.cur && wo.running)
+    if (!wo.cur && wo.running) {
         wo.cur = h;
+        wo.curoff = 0;
+        if (!wo.filling)
+            topup();
+    }
     if (!wo.running && !wo.paused)
         wo_start();
     sb_sti(f);
@@ -387,15 +453,25 @@ static DWORD getpos(struct wdev *w, MMT FAR *t, DWORD size, int out)
     f = sb_cli();
     p = w->pos;
     if (w->running && (out || wi.head)) {
-        /* the half under way: what of it is data (output), or what a
-           queued header will take of it (input: without one the bytes
-           are not kept, and not counted, as SNDBLST2's) */
-        WORD g = progress(w);
-        if (out && g > wo.hdata[wo.khalf])
-            g = wo.hdata[wo.khalf];
-        if (!out && g > wi.head->dwBufferLength - wi.head->dwBytesRecorded)
-            g = (WORD)(wi.head->dwBufferLength - wi.head->dwBytesRecorded);
-        p += g;
+        /* the parts under way: what of them is data (output), or what
+           the queued headers will take of them (input: without one the
+           bytes are not kept, and not counted, as SNDBLST2's) */
+        WORD g = progress(w), k, c;
+        LPWHDR h;
+        if (out) {
+            for (k = w->kpart; g; k = (k + 1) % NPART) {
+                c = g > w->part ? w->part : g;
+                g -= c;
+                p += c > wo.pdata[k] ? wo.pdata[k] : c;
+            }
+        } else {
+            for (h = wi.head; h && g; h = h->lpNext) {
+                DWORD room = h->dwBufferLength - h->dwBytesRecorded;
+                c = room > g ? g : (WORD)room;
+                g -= c;
+                p += c;
+            }
+        }
     }
     sb_sti(f);
     switch (t->wType) {
@@ -435,7 +511,8 @@ static DWORD wopen(struct wdev *w, WORD dev, DWORD FAR *user, WOPENDESC FAR *d, 
     w->head = w->tail = w->cur = w->loopb = 0;
     w->running = w->paused = 0;
     w->pos = 0;
-    w->half = halfsize(w);
+    w->part = partsize(w);
+    w->filling = 0;
     w->open = 1;
     if (user)
         *user = (WORD)w;               /* its offset, as SNDBLST2 gives */
@@ -542,17 +619,24 @@ static void store(LPSTR s, WORD n)
     }
 }
 
+/** @brief An input interrupt: the parts recorded into the headers. */
 static void wi_irq(void)
 {
-    int k = wi.khalf;
-    wi.khalf ^= 1;
-    store(dmabuf + (k ? wi.half : 0), wi.half);
+    WORD n = finished(&wi), k;
+    BYTE starts = wi.starts;
+    while (n--) {
+        k = wi.kpart;
+        wi.kpart = (BYTE)((k + 1) % NPART);
+        store(dmabuf + k * wi.part, wi.part);
+        if (!wi.running || wi.starts != starts)
+            return;                     /* (a callback stopped it) */
+    }
 }
 
-/* recording stopped: the part of the half under way kept */
+/** @brief Recording stopped: what the parts under way hold kept. */
 static void wi_halt(void)
 {
-    WORD f = sb_cli(), g;
+    WORD f = sb_cli(), g, from, c;
     if (!wi.running) {
         sb_sti(f);
         return;
@@ -560,8 +644,14 @@ static void wi_halt(void)
     g = progress(&wi);
     hwstop(&wi);
     sb_sti(f);
-    if (g)
-        store(dmabuf + (wi.khalf ? wi.half : 0), g);
+    from = wi.kpart * wi.part;
+    c = wi.part * NPART - from;         /* to the buffer's end */
+    if (c > g)
+        c = g;
+    if (c)
+        store(dmabuf + from, c);
+    if (g > c)
+        store(dmabuf, g - c);
 }
 
 /* the first header returned when it holds something (the SDK's
@@ -638,8 +728,8 @@ DWORD ENTRY WIDMESSAGE(WORD dev, WORD msg, DWORD user, DWORD p1, DWORD p2)
     case WIDM_START:
         f = sb_cli();
         if (!wi.running) {
-            wi.half = halfsize(&wi);
-            wi.khalf = 0;
+            wi.part = partsize(&wi);
+            wi.kpart = 0;
             hwstart(&wi, 1);
         }
         sb_sti(f);

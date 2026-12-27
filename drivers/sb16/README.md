@@ -86,17 +86,27 @@ mode (3Fh); no acknowledgement, no MIDI devices.
 
 ## How it plays
 
-One DMA buffer of 8 KB in conventional memory (GlobalDOSAlloc, the half of
-a 16 KB block that does not cross a 64 KB boundary), auto-initialised, in
-two halves of about 1/16 s (256-4096 bytes); the DSP interrupts after
-each half (DSP 4.xx: B6h/C6h output, BEh/CEh input, 41h/42h the rate),
-and the half just played is filled from the queued headers (silence
-after the last one) while the other plays. A header is done when the
+One DMA buffer of 22 KB in conventional memory (GlobalDOSAlloc, a block
+that does not cross a 64 KB boundary), auto-initialised, of about 1/8 s at
+every format, in four parts (128-5632 bytes); the DSP interrupts after
+each part (DSP 4.xx: B6h/C6h output, BEh/CEh input, 41h/42h the rate),
+and the parts just played are filled from the queued headers (silence
+after the last one) while the others play. Which parts have played is
+read from the DMA controller, not counted: two interrupts may come as
+one. A header written when the queue had run out goes into the silence
+already filled in ahead of the card. A header is done when the
 card has played past its last byte; loops (WHDR_BEGINLOOP/ENDLOOP,
 dwLoops plays) go back to the loop's first header when its last is
-copied; the card is stopped (DSP reset) after a half of silence with
+copied; the card is stopped (DSP reset) after a buffer of silence with
 nothing queued. Pause and restart are the DSP's D0h/D5h and D4h/D6h; the
-position adds the DMA controller's count within the half under way.
+position adds the DMA controller's count within the parts under way.
+
+Why 1/8 s: a card may take its data in lumps. QEMU's takes at once what
+its sound server asks for (PipeWire, PulseAudio: 20 to 50 ms), and the
+driver must have that much filled ahead. Until 2026-12-27 the buffer was
+two halves of at most 4096 bytes, 23 ms at 44100 Hz, 16 bits, stereo: on
+such a QEMU the card played the old contents of the buffer again (150
+jumps of the buffer's length, 46 ms, in 5 s of sound).
 
 The interrupt handler (sb16a.asm) reads the mixer's register 82h,
 acknowledges the 8-bit (base+0Eh) or 16-bit (base+0Fh) interrupt, takes
