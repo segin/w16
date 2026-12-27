@@ -48,6 +48,9 @@ static vu32 logon(const char *s)
         for (l = 0; l < NLANA; l++)
             if (lana_mask >> l & 1)
                 nb_add_name(l, NAME_USER, 0);
+    nb_drop_name(NIPX, NAME_USER);
+    if (n && nw_ready)
+        nb_add_name(NIPX, NAME_USER, 0);
     return 0;
 }
 

@@ -1,0 +1,8 @@
+# IPX alone: what comes (tests/smb/lanipx.sh)
+mmake \MAILSLOT\MESSNGR 700
+sleep 7530
+sleep 7530
+sleep 7530
+sleep 5000
+mread 100
+stay

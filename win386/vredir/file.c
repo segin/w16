@@ -191,16 +191,69 @@ vu32 write_raw(struct ioreq *p, struct file *f, vu32 pos, const vu8 *d, vu32 n, 
     return e;
 }
 
+/** @brief READ or WRITE MULTIPLEXED over IPX: up to MPXSIZE bytes in several
+ * packets, answered or asked for once.
+ * @return DOS's error (FAh to FCh: another way should be taken); *got how many */
+#define MPXSIZE 0x1000
+static vu32 mpx(struct ioreq *p, struct file *f, vu32 cmd, vu32 pos, vu8 *d, vu32 n, vu32 *got)
+{
+    struct req *q;
+    vu32 e;
+    vu8 *buf = (vu8 *)_HeapAllocate(n, 0);
+    *got = 0;
+    if (!buf)
+        return E_NOMEM;
+    if (cmd == 0x1E)
+        copy(buf, d, n);
+    q = begin_file(p, f, cmd, &e);
+    if (q) {
+        q->raw = buf;
+        q->rawmax = n;
+        q->rawat = pos;
+        q->want = f->fid;
+        if (cmd == 0x1B) {
+            rq_w(q, f->fid);
+            rq_d(q, pos);
+            rq_w(q, n);
+            rq_w(q, n);
+            rq_d(q, 0);
+            rq_w(q, 0);
+        }                               /* (a write is put together by nw.c, packet by packet) */
+        e = rq_call(q);
+        if (!e)
+            *got = cmd == 0x1E ? n : q->rawgot;
+        rq_free(q);
+        if (cmd == 0x1B)
+            copy(d, buf, *got);
+    }
+    _HeapFree((vu32)buf, 0);
+    return e;
+}
+
 /** @brief Reads n bytes at pos from the server. @return DOS's error */
 vu32 net_read(struct ioreq *p, struct file *f, vu32 pos, vu8 *d, vu32 n, vu32 *got)
 {
     struct vc *vc = f->res->vc;
     struct req *q;
     struct reply r;
-    vu32 e = 0, k, m;
+    vu32 e = 0, k, m, room = vc->ipx ? nw_size(vc) - 48 : MSGSIZE - 48;
     *got = 0;
     while (n) {
-        if (n > MSGSIZE - 48 && set.raw_read && (vc->caps & CAP_RRAW)) {
+        if (n > room && vc->ipx && !vc->nompx) {
+            m = n > MPXSIZE ? MPXSIZE : n;
+            e = mpx(p, f, 0x1B, pos, d, m, &k);
+            if (e >= 0xFA && e <= 0xFC) {
+                vc->nompx = 1;
+                continue;
+            }
+            if (e)
+                return e;
+            pos += k; d += k; n -= k; *got += k;
+            if (!k || (k < m && pos >= f->size))
+                break;
+            continue;
+        }
+        if (n > room && set.raw_read && (vc->caps & CAP_RRAW)) {
             m = n > RAWSIZE ? RAWSIZE : n;
             e = read_raw(p, f, pos, d, m, &k);
             if (e)
@@ -208,10 +261,10 @@ vu32 net_read(struct ioreq *p, struct file *f, vu32 pos, vu8 *d, vu32 n, vu32 *g
             pos += k; d += k; n -= k; *got += k;
             if (k == m)
                 continue;
-            if (!n)
+            if (!n || (k && pos >= f->size))
                 break;
         }
-        m = n > MSGSIZE - 48 ? MSGSIZE - 48 : n;
+        m = n > room ? room : n;
         q = begin_file(p, f, 0x0A, &e);
         if (!q)
             return e;
@@ -245,6 +298,10 @@ static int __cdecl vr_read(struct ioreq *p)
     vu32 got = 0, e;
     if ((f->mode & 7) == 1)
         return done(p, E_ACCESS);
+    if (lock_hit(f, p->pid, p->pos, p->len)) {
+        p->len = 0;
+        return done(p, E_LOCKED);
+    }
     file_lock(f);
     e = cache_read(p, f, p->pos, p->data, p->len, &got);
     if (got)
@@ -267,6 +324,19 @@ vu32 net_write(struct ioreq *p, struct file *f, vu32 pos, const vu8 *d, vu32 n, 
     vu32 e = 0, k, m, most;
     *put = 0;
     do {
+        if (n > vc->maxbuf - 48 && vc->ipx && !vc->nompx && !f->print) {
+            m = n > MPXSIZE ? MPXSIZE : n;
+            e = mpx(p, f, 0x1E, pos, (vu8 *)d, m, &k);
+            if (e < 0xFA || e > 0xFC) {
+                if (e == 39)
+                    return 0;
+                if (e)
+                    return e;
+                pos += k; d += k; n -= k; *put += k;
+                continue;
+            }
+            vc->nompx = 1;
+        }
         if (n > vc->maxbuf && set.raw_write && (vc->caps & CAP_WRAW) && !f->print) {
             m = n > RAWSIZE ? RAWSIZE : n;
             e = write_raw(p, f, pos, d, m, &k);
@@ -305,7 +375,7 @@ vu32 net_write(struct ioreq *p, struct file *f, vu32 pos, const vu8 *d, vu32 n, 
         if (e)
             return e;
         pos += k; d += k; n -= k; *put += k;
-    } while (n && k == m);
+    } while (n && k == m);              /* (k and m are the same after the other ways) */
     return 0;
 }
 
@@ -315,6 +385,10 @@ static int __cdecl vr_write(struct ioreq *p)
     vu32 put = 0, e;
     if (!(f->mode & 7))
         return done(p, E_ACCESS);
+    if (lock_hit(f, p->pid, p->pos, p->len)) {
+        p->len = 0;
+        return done(p, E_LOCKED);
+    }
     f->wrote = 1;
     file_lock(f);
     e = cache_write(p, f, p->pos, p->data, p->len, &put);
@@ -387,27 +461,22 @@ static void file_free(struct file *f)
     for (pp = &files; *pp && *pp != f; pp = &(*pp)->next) ;
     if (*pp)
         *pp = f->next;
-    while (f->pins)                     /* (cache.c's event) */
+    while (f->pins || f->behind)        /* (cache.c's event) */
         ifs_block(f);
-    f->res->files--;
+    if (!f->parked)
+        f->res->files--;
     f->res->pins--;
     cache_free(f);
+    lock_free(f);
     mfree(f);
 }
 
-/** @brief Flags 2: the last handle of a file is closed. */
-int __cdecl vr_close(struct ioreq *p)
+/** @brief Closes f at the server and forgets it. @return DOS's error, also
+ * one of a write */
+static vu32 shut(struct ioreq *p, struct file *f)
 {
-    struct file *f = (struct file *)p->fh;
     struct req *q;
     vu32 e, late;
-    if (p->flags != 2)
-        return f->wrote ? vr_commit(p) : done(p, 0);
-    if (f->shut || (file_ok(f) && !f->wrote)) { /* (deleted or renamed meanwhile) */
-        file_free(f);
-        p->fh = 0;
-        return done(p, 0);
-    }
     file_lock(f);
     late = cache_flush(p, f);
     file_unlock(f);
@@ -420,46 +489,102 @@ int __cdecl vr_close(struct ioreq *p)
         rq_free(q);
     }
     file_free(f);
-    p->fh = 0;
-    return done(p, late ? late : e);
+    return late ? late : e;
 }
 
-static int __cdecl vr_lock(struct ioreq *p)
+/* ---- files closed here, not yet at the server ---- */
+
+#define NPARK 10
+static vu32 ending = 0;                 /* being closed now */
+
+/** @brief The end of a parked file (f->parked is PARK_ENDS). */
+void file_end(struct ioreq *p, struct file *f)
+{
+    ending++;
+    shut(p, f);
+    ending--;
+    ifs_wakeup(&ending);
+}
+
+/** @brief Closes the parked files of a connection.
+ * @param path only the one of that name; 0: all */
+void file_unpark(struct ioreq *p, struct res *res, const char *path)
+{
+    struct file *f;
+    vu32 fl;
+again:
+    for (f = files; f; f = f->next)
+        if (f->parked == PARK_YES && f->res == res && (!path || same(f->path, path))) {
+            f->parked = PARK_ENDS;
+            file_end(p, f);
+            goto again;
+        }
+    fl = cli_();
+    while (ending)
+        ifs_block(&ending);
+    sti_(fl);
+}
+
+/** @brief A file's last handle is closed: may it stay open at the server?
+ * Only what was read, with an oplock (others who want it are waited for).
+ * @return 1: it does */
+static int park(struct ioreq *p, struct file *f)
+{
+    struct file *o, *old = 0;
+    vu32 n = 0;
+    if (!f->oplock || f->breaking || f->wrote || f->timeset || f->late || f->locks || !f->nread || f->busy
+            || f->ndirty || f->behind || f->shut || file_ok(f))
+        return 0;
+    f->parked = PARK_YES;
+    f->idle = ticks();
+    f->res->files--;
+    for (o = files; o; o = o->next)
+        if (o->parked == PARK_YES) {
+            n++;
+            if (!old || (int)(o->idle - old->idle) < 0)
+                old = o;
+        }
+    if (n > NPARK) {
+        old->parked = PARK_ENDS;
+        file_end(p, old);
+    }
+    return 1;
+}
+
+/** @brief The parked file that serves an open of p's, 0 none. */
+static struct file *unpark(struct ioreq *p, struct res *res)
+{
+    struct file *f;
+    if (p->options != 1)
+        return 0;
+    for (f = files; f; f = f->next)
+        if (f->parked == PARK_YES && f->res == res && f->mode == p->flags && f->user == p->user && !f->breaking
+                && same(f->path, p->path) && !file_ok(f)) {
+            f->parked = PARK_NO;
+            f->pid = p->pid;
+            res->files++;
+            return f;
+        }
+    return 0;
+}
+
+/** @brief Flags 2: the last handle of a file is closed; 1: one process' last. */
+int __cdecl vr_close(struct ioreq *p)
 {
     struct file *f = (struct file *)p->fh;
-    struct req *q;
-    int un = p->flags & 1, x = f->res->vc->caps & CAP_LM12;
-    vu32 e;
-    file_lock(f);                       /* (others may read it from now on, or no longer) */
-    if (f->ndirty && (e = cache_flush(p, f)) != 0)
-        f->late = (vu16)e;
-    f->nread = 0;
-    file_unlock(f);
-    q = begin_file(p, f, x ? 0x24 : un ? 0x0D : 0x0C, &e);
-    if (!q)
-        return done(p, e);
-    if (x) {
-        rq_w(q, 0xFF);
-        rq_w(q, 0);
-        rq_w(q, f->fid);
-        rq_w(q, 0);
-        rq_d(q, 0);
-        rq_w(q, un);
-        rq_w(q, !un);
-        rq_bytes(q);
-        rq_w(q, p->pid);
-        rq_d(q, p->pos);
-        rq_d(q, p->aux2);
-    } else {
-        rq_w(q, f->fid);
-        rq_d(q, p->aux2);
-        rq_d(q, p->pos);
+    if (p->flags != 2) {
+        if (p->flags && f->locks)
+            lock_release(p, f);
+        return f->wrote ? vr_commit(p) : done(p, 0);
     }
-    e = rq_call(q);
-    rq_free(q);
-    if (un && e == 158)                 /* there is no such lock */
-        e = E_LOCKED;
-    return done(p, e);
+    p->fh = 0;
+    if (f->shut || (file_ok(f) && !f->wrote)) { /* (deleted or renamed meanwhile) */
+        file_free(f);
+        return done(p, 0);
+    }
+    if (park(p, f))
+        return done(p, 0);
+    return done(p, shut(p, f));
 }
 
 /** @brief Flags 0: the file's date and time; 1: they are set (told to the
@@ -564,8 +689,9 @@ static vu32 open_x(struct ioreq *p, struct file *f, const char *name, vu32 act, 
             return e;
         rq_w(q, 0xFF);
         rq_w(q, 0);
-        /* (size, time and attributes in the answer; an oplock for a file) */
-        rq_w(q, set.cache && f->res->type == RT_DISK ? 3 : 1);
+        /* (size, time and attributes in the answer; an oplock for a file,
+         * one that may outlast its closing) */
+        rq_w(q, set.cache && f->res->type == RT_DISK && !f->res->vc->ipx ? 7 : 1);
         rq_w(q, f->mode);
         rq_w(q, 0x16);
         rq_w(q, p->len & 0x27);
@@ -610,6 +736,9 @@ static int __cdecl vr_open(struct ioreq *p)
         dbg("VR open\r\n");
     if (p->len & 8)
         return done(p, E_ACCESS);       /* a volume label */
+    if (res->type == RT_DISK && (f = unpark(p, res)) != 0)
+        goto opened;
+    file_unpark(p, res, p->path);
     f = alloc(sizeof *f + n);
     if (!f)
         return done(p, E_NOMEM);
@@ -657,6 +786,7 @@ static int __cdecl vr_open(struct ioreq *p)
         f->keep_write = 1;
     else if (res->type == RT_DISK && set.cache)
         cache_open(f, oplock);
+opened:
     t[0] = vr_read;
     t[1] = vr_write;
     if (res->type == RT_IPC) {
@@ -686,6 +816,7 @@ static vu32 let_go(struct ioreq *p)
     struct file *f;
     struct req *q;
     vu32 e;
+    file_unpark(p, (struct res *)p->rh, 0);
 again:
     for (f = files; f; f = f->next) {
         if (f->res != (struct res *)p->rh || f->shut || !same(f->path, p->path))
@@ -694,7 +825,7 @@ again:
             return E_SHARE;
         f->pins++;                      /* (it may be closed meanwhile) */
         file_lock(f);
-        if (f->ndirty && (e = cache_flush(p, f)) != 0)
+        if ((f->ndirty || f->behind) && (e = cache_flush(p, f)) != 0)
             f->late = (vu16)e;
         file_unlock(f);
         q = begin_file(p, f, 0x04, &e);
@@ -736,6 +867,8 @@ static int __cdecl vr_rename(struct ioreq *p)
 static int __cdecl vr_dir(struct ioreq *p)
 {
     vu32 op = p->flags;
+    if (op == 1)
+        file_unpark(p, (struct res *)p->rh, 0);
     if (op >= 2 && (!p->path[0] || (p->path[0] == '\\' && !p->path[1])))
         return done(p, 0);
     return done(p, simple(p, op == 0 ? 0x00 : op == 1 ? 0x01 : 0x10, 0, 0, p->path, 0, 0));
@@ -752,6 +885,7 @@ static int __cdecl vr_attrib(struct ioreq *p)
     if (p->flags) {
         copy(w, z, sizeof w);
         w[0] = (vu16)p->len;
+        file_unpark(p, (struct res *)p->rh, p->path);
         return done(p, simple(p, 0x09, w, 8, p->path, "", 0));
     }
     cache_flush_all(p, (struct res *)p->rh);
@@ -977,6 +1111,7 @@ static int __cdecl vr_disconnect(struct ioreq *p)
 {
     struct res *res = (struct res *)p->rh;
     searches_end(res);
+    file_unpark(p, res, 0);
     res->ifs = 0;                       /* (IFSMGR frees its own block now) */
     if ((res->flags & RF_UNC) && set.keep)
         res->expire = ticks() + (res->type == RT_IPC ? 2000 : set.keep * 1000);

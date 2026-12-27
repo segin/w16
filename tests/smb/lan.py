@@ -27,8 +27,12 @@ OUTDIR gets net.txt (every frame of interest decoded, netsniff.py), and for
 each guest NAME/ (ownrun.sh's: screen.ppm, com1.txt, and the files its
 programs left on C: that are named in LAN_FETCH="FILE ...").
 LAN_RAW=1: the frames themselves too, in hexadecimal.
+LAN_CROWD=SECS:N: N servers that are not there (HOST000...) announce
+themselves over IPX at that time and again a minute later, for long lists.
+LAN_LOSS=N: the first guest is on a network of its own, joined to the
+others' by a bridge (here) that loses one frame in N, the same ones each time.
 The group's port is LAN_PORT, else one made from this process's number."""
-import os, subprocess, sys, threading, time
+import os, random, struct, subprocess, sys, threading, time
 
 here = os.path.dirname(os.path.abspath(__file__))
 root = os.path.dirname(os.path.dirname(here))
@@ -129,6 +133,38 @@ class Guest:
             subprocess.run(['rm', '-rf', os.path.join(self.dir, 'tree')])
 
 
+def crowd(net, n):
+    """N servers' announcements over IPX (socket 0553h), as VREDIR.386 sends them"""
+    for i in range(n):
+        mac = bytes([2, 0, 0, 0, i >> 8, i & 255])
+        name, text = b'HOST%03d' % i, b'a server that is not there, number %03d\0' % i
+        data = b'\x01\x01\x60\xea\0\0' + name.ljust(16, b'\0') + b'\x01\x33\x03\x20\0\0\x0b\x03\x55\xaa' + text
+        slot = b'\\MAILSLOT\\BROWSE\0'
+        h = struct.pack
+        m = b'\xffSMB\x25'.ljust(32, b'\0') + b'\x11' + h('<HH', 0, len(data)) + bytes(16) + h('<HH', 0, len(data)) \
+            + h('<HHHHH', 86, 3, 1, 1, 2) + h('<H', 17 + len(data)) + slot + data
+        b = bytes(32) + b'\xfc\x02\0\0' + b'WORKGROUP'.ljust(15) + b'\0' + name.ljust(15) + b'\0' + m
+        ipx = b'\xff\xff' + h('>H', 30 + len(b)) + b'\0\x14' + bytes(4) + b'\xff' * 6 + b'\x05\x53' + bytes(4) + mac + b'\x05\x53' + b
+        net.send(b'\xff' * 6 + mac + h('>H', len(ipx)) + ipx)
+        time.sleep(0.02)
+
+
+def bridge(guests, a, b, loss, stop):
+    """Frames of the first guest go from group a to b, the others' back, but one in loss"""
+    rnd = random.Random(16)
+    first = bytes([0x52, 0x54, 0, 0x16, 0, guests[0].n + 1])
+
+    def way(src, dst, mine):
+        while not stop.is_set():
+            f = src.recv(0.5)
+            # (what the bridge itself has sent comes back, too: told by its sender)
+            if f and (f[6:12] == first) == mine and rnd.randrange(loss):
+                dst.send(f)
+    ab = netsniff.Net(*a), netsniff.Net(*b)
+    for x in ((ab[0], ab[1], True), (ab[1], ab[0], False)):
+        threading.Thread(target=way, args=x, daemon=True).start()
+
+
 def main():
     out, secs = os.path.abspath(sys.argv[1]), int(sys.argv[2])
     subprocess.run(['rm', '-rf', out])
@@ -136,6 +172,10 @@ def main():
     port = ('239.16.%d.1' % (os.getpid() % 250 + 1), int(os.environ.get('LAN_PORT', 21000 + os.getpid() % 20000)))
     guests = [Guest(g, i, out, secs, port) for i, g in enumerate(sys.argv[3:])]
     make('build/dos/LANCLI.EXE', 'build/dos/SMBSHARE.EXE', 'build/dos/CLOCK.EXE', 'build/dos/SNAP.EXE', 'build/dos/VXN.386', 'build/win386/VSERVER.386', 'build/hdd/MBR.BIN')
+    lossy = threading.Event()
+    if os.environ.get('LAN_LOSS'):
+        guests[0].port = (port[0], port[1] + 1)
+        bridge(guests, guests[0].port, port, int(os.environ['LAN_LOSS']), lossy)
     # (one before the others: ownrun.sh asks make for its files)
     names = {'5254001600%02x' % (g.n + 1): g for g in guests}
     net = netsniff.Net(*port)
@@ -162,6 +202,10 @@ def main():
     for g in guests:
         if g.get('stop'):
             threading.Timer(int(g.get('stop')), lambda g=g: open(os.path.join(g.dir, 'stop'), 'w')).start()
+    if os.environ.get('LAN_CROWD'):
+        at, n = map(int, os.environ['LAN_CROWD'].split(':'))
+        for t in (at, at + 60):
+            threading.Timer(t, crowd, (netsniff.Net(*port), n)).start()
     for t in threads:
         t.start()
         time.sleep(1.5)

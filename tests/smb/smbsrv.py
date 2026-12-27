@@ -27,6 +27,7 @@ A directory made below \\_CTL does something instead, as another client would:
   STALE.TXT   that file (in the root) is changed; a client with an oplock on
               it is told first, and waited for (5 seconds)
   LOCK.TXT    its bytes 0 to 9 are locked by another client; UNLOCK.TXT ends that
+  FULL        the disk is full: writes store nothing; ROOM ends that
   DELAY       the next request is answered after 3 seconds
   GARBAGE     the next reply is 40 random-looking bytes, BADLEN: its lengths
               and offsets point outside it, SHORT: it is cut short
@@ -397,6 +398,8 @@ class Conn(threading.Thread):
         elif name == 'STALE.TXT':
             n = root.kids['STALE.TXT']
             self.pend.append(lambda: threading.Thread(target=self.change, args=(n,), daemon=True).start())
+        elif name in ('FULL', 'ROOM'):
+            opt['full'] = '1' if name == 'FULL' else ''
         elif name == 'DROP':
             raise EOFError
         elif name in ('DROPNEXT', 'DELAY', 'GARBAGE', 'BADLEN', 'SHORT'):
@@ -699,6 +702,8 @@ class Conn(threading.Thread):
     def do_write(self, w, b):
         h = self.h(w)
         f, n, off, _ = U('<HHIH', w)
+        if n and opt.get('full'):
+            return P('<H', 0), b''
         if n == 0:
             if h.mode & 7 == 0:
                 bad(1, 5)
@@ -772,21 +777,24 @@ class Conn(threading.Thread):
     def do_writeraw(self, w, b):
         h = self.h(w)
         f, n, _, off, tmo, mode, _, dl, do = U('<HHHIIHIHH', w)
-        self.put(h, off, self.head[do:do + dl])
+        full = opt.get('full')
+        if not full:
+            self.put(h, off, self.head[do:do + dl])
         keep = self.head, self.tid, self.uid, self.mid, self.pid, self.flags
 
         def rest(d):
             with lock:
                 err = (0, 0)
                 try:
-                    self.put(h, off + dl, d)
+                    if not full:
+                        self.put(h, off + dl, d)
                 except Err as e:
                     err = e.args
             self.say('raw data: %d bytes, sum %04x' % (len(d), sum(d) & 0xFFFF))
             if mode & 1:
                 self.head, self.tid, self.uid, self.mid, self.pid, self.flags = keep
                 self.first = 0x20
-                self.out(self.build(err, [(0x20, P('<H', dl + len(d)), b'')]))
+                self.out(self.build(err, [(0x20, P('<H', 0 if full else dl + len(d)), b'')]))
         if not int(opt['raw']) & 2:
             bad(2, 250)
         self.raw_to = rest

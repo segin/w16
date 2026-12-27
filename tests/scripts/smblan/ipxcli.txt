@@ -1,0 +1,29 @@
+# IPX alone: mailslots, messages, lists of servers (tests/smb/lanipx.sh)
+mmake \MAILSLOT\W16T 200
+sleep 4000
+mwrite \\SRVA\MAILSLOT\MESSNGR hello 2
+mwrite \\*\MAILSLOT\W16T toall 2
+mwrite \\CLIB\MAILSLOT\W16T tome 2
+sleep 400
+mread 100
+mread 100
+mread 100
+mread 100
+mread 100
+mread 100
+mread 100
+mread 100
+mread 100
+msg SRVA 10
+msg SRVA 78
+msg SRVA 150
+msg SRVA 600
+msg NOSUCH 10
+msg CLIB 10
+msg WORKGROUP* 10
+sleep 7530
+sleep 5000
+net 5f81 0 100
+nsv - 1 2000
+nv2 - 1 2000 ffffffff
+nv2 - 0 100 ffffffff

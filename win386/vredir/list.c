@@ -32,28 +32,34 @@ static vu32 find(const char *group)
     vu32 l, try, t, got = 0, i;
     struct known *k, *o;
     zero(d, sizeof d);
-    for (try = 0; try < 6 && !got; try++) {
+    for (try = 0; try < (browsers[NIPX].master[0] && !lana_mask ? 1 : 6) && !got; try++) {
         if (!++token)
             token = 1;
         d[0] = 9;
         d[1] = 4;
         w32(d + 2, token);
         nb_name16(to, group, 0x1D);
-        for (l = 0; l < NLANA; l++) {
+        for (l = 0; l < NNET; l++) {
             browsers[l].answered = 0;
             browsers[l].token = token;
             mail_send(l, to, "\\MAILSLOT\\BROWSE", d, 7);
         }
         t = ticks();
         while (ticks() - t < 500 && started) {
-            for (l = 0, got = 0; l < NLANA; l++)
+            for (l = 0, got = 0; l < NNET; l++)
                 got += browsers[l].answered;
             if (got)
                 break;
             ifs_block(browsers);        /* (woken twice a second, too) */
         }
     }
-    for (l = 0; l < NLANA; l++) {
+    if (!browsers[NIPX].answered && browsers[NIPX].master[0]) {  /* (over IPX the master is asked itself) */
+        browsers[NIPX].answered = 1;
+        browsers[NIPX].nbackup = 1;
+        copys(browsers[NIPX].backup[0], browsers[NIPX].master, 17);
+        got++;
+    }
+    for (l = 0; l < NNET; l++) {
         browsers[l].token = 0;
         if (!browsers[l].answered || !browsers[l].nbackup)
             continue;
@@ -77,7 +83,7 @@ static vu32 find(const char *group)
         zero(d, sizeof d);
         d[0] = 8;
         nb_name16(to, group, 0x1E);
-        for (l = 0; l < NLANA; l++)
+        for (l = 0; l < NNET; l++)
             mail_send(l, to, "\\MAILSLOT\\BROWSE", d, 15);
     }
     return got;

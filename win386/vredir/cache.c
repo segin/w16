@@ -8,12 +8,19 @@
  * open file has one page that was read, and one of small writes that follow
  * one another, which goes to the server when it is full, when something
  * else is done with the file, when another computer opens it (the server
- * breaks the oplock) and after a second or two in any case. An error met then
- * is told by the next write, commit or close.
+ * breaks the oplock) and after a second or two in any case. A full page goes
+ * while the program fills the next; whatever else is done with the file waits
+ * until all has arrived. An error met then is told by the next write, commit
+ * or close.
+ *
+ * A file that was only read stays open at the server for some seconds after
+ * its program closed it, when the oplock allows that (a batch oplock): the
+ * program, or another, often opens it again at once (file.c).
  */
 #include "vr.h"
 
 #define PAGE 0x1000
+#define PARKED_FOR 10000                /* ms a closed file stays open at the server */
 
 static void __cdecl work(struct event *e, struct ioreq *p);
 static struct event work_event = { 0, 0, 0, work, 0, EV_IOREQ };
@@ -24,7 +31,7 @@ static vu32 working = 0;
 static struct { struct vc *vc; vu32 gen, when; vu16 fid; } early[8] = { 0 };
 static vu32 nearly = 0;
 
-static void start_work(void)
+void start_work(void)
 {
     if (working)
         return;
@@ -71,19 +78,70 @@ void cache_open(struct file *f, int oplock)
         }
 }
 
-/** @brief Sends what was written and is still here. @return DOS's error,
- * also one of an earlier time, once */
+/** @brief A write nobody waited for has been answered. */
+static void written(struct req *q)
+{
+    struct file *f = q->f;
+    struct reply r;
+    vu32 e = q->err;
+    if (!e && !(e = rq_reply(q, 1, &r)) && r16(r.w) < q->want)
+        e = 39;                         /* the disk is full */
+    if (e && !f->late)
+        f->late = (vu16)e;
+    f->behind--;
+    ifs_wakeup(f);
+}
+
+/** @brief Sends the page that was written, without waiting for the answers. */
+static void push(struct ioreq *p, struct file *f)
+{
+    vu32 n = f->ndirty, at = 0, m, e, most = f->res->vc->maxbuf - 48;
+    struct req *q;
+    f->ndirty = 0;
+    for (; at < n; at += m, f->dirty += m) {
+        m = n - at > most ? most : n - at;
+        q = begin_file(p, f, 0x0B, &e);
+        if (!q) {
+            if (!f->late)
+                f->late = (vu16)e;
+            f->dirty += n - at;
+            return;
+        }
+        rq_w(q, f->fid);
+        rq_w(q, m);
+        rq_d(q, f->dirty);
+        rq_w(q, n - at);
+        rq_bytes(q);
+        q->tx[q->txlen++] = 1;
+        rq_w(q, m);
+        rq_put(q, f->wbuf + at, m);
+        q->f = f;
+        q->want = m;
+        q->fin = written;
+        q->forget = 1;
+        f->behind++;
+        rq_send(q);
+    }
+}
+
+/** @brief Sends what was written and is still here, and waits until all of it
+ * has arrived. @return DOS's error, also one of an earlier time, once */
 vu32 cache_flush(struct ioreq *p, struct file *f)
 {
-    vu32 put = 0, e, n = f->ndirty;
+    vu32 put = 0, e, n = f->ndirty, fl;
     if (n) {
         f->ndirty = 0;
-        e = net_write(p, f, f->dirty, f->wbuf, n, &put);
+        f->dirty += n;
+        e = net_write(p, f, f->dirty - n, f->wbuf, n, &put);
         if (!e && put < n)
             e = 39;                     /* the disk is full */
         if (e && !f->late)
             f->late = (vu16)e;
     }
+    fl = cli_();
+    while (f->behind)
+        ifs_block(f);
+    sti_(fl);
     e = f->late;
     f->late = 0;
     return e;
@@ -94,7 +152,7 @@ vu32 cache_read(struct ioreq *p, struct file *f, vu32 pos, vu8 *d, vu32 n, vu32 
     vu32 e, k;
     *got = 0;
     e = file_ok(f);
-    if (!e && f->ndirty && (e = cache_flush(p, f)) != 0) {
+    if (!e && (f->ndirty || f->behind) && (e = cache_flush(p, f)) != 0) {
         f->late = (vu16)e;              /* (for the one who writes) */
         e = 0;
     }
@@ -102,6 +160,8 @@ vu32 cache_read(struct ioreq *p, struct file *f, vu32 pos, vu8 *d, vu32 n, vu32 
         return e;
     if (!f->keep_read || n >= PAGE)
         return net_read(p, f, pos, d, n, got);
+    if (pos >= f->size)                 /* (the end is where it was) */
+        return 0;
     if (!f->rbuf && !(f->rbuf = (vu8 *)_HeapAllocate(PAGE, 0)))
         return net_read(p, f, pos, d, n, got);
     while (n) {
@@ -138,6 +198,7 @@ vu32 cache_read(struct ioreq *p, struct file *f, vu32 pos, vu8 *d, vu32 n, vu32 
 vu32 cache_write(struct ioreq *p, struct file *f, vu32 pos, const vu8 *d, vu32 n, vu32 *put)
 {
     vu32 e = file_ok(f);
+    int behind = !f->print && !f->res->vc->ipx; /* (over IPX a page is one request with several packets) */
     *put = 0;
     if (e)
         return e;
@@ -147,9 +208,12 @@ vu32 cache_write(struct ioreq *p, struct file *f, vu32 pos, const vu8 *d, vu32 n
         f->late = 0;
         return e;
     }
-    if (f->ndirty && (!f->keep_write || !n || pos != f->dirty + f->ndirty || f->ndirty + n > PAGE)
-            && (e = cache_flush(p, f)) != 0)
-        return e;
+    if ((f->ndirty || f->behind) && (!f->keep_write || !n || n >= PAGE || pos != f->dirty + f->ndirty
+            || (!behind && f->ndirty + n > PAGE))) {
+        if ((e = cache_flush(p, f)) != 0)
+            return e;
+    } else if (f->ndirty + n > PAGE)    /* (what is there is not a page: the next starts here) */
+        push(p, f);
     if (!f->keep_write || !n || n >= PAGE || (!f->wbuf && !(f->wbuf = (vu8 *)_HeapAllocate(PAGE, 0))))
         return net_write(p, f, pos, d, n, put);
     if (!f->ndirty) {
@@ -159,7 +223,11 @@ vu32 cache_write(struct ioreq *p, struct file *f, vu32 pos, const vu8 *d, vu32 n
     copy(f->wbuf + f->ndirty, d, n);
     f->ndirty += n;
     *put = n;
-    return f->ndirty == PAGE ? cache_flush(p, f) : 0;
+    if (f->ndirty == PAGE && !behind)
+        return cache_flush(p, f);
+    if (f->ndirty == PAGE)
+        push(p, f);
+    return 0;
 }
 
 /** @brief Everything written on a connection is to be seen by the server. */
@@ -168,7 +236,7 @@ void cache_flush_all(struct ioreq *p, struct res *res)
     struct file *f;
 again:
     for (f = files; f; f = f->next)
-        if (f->res == res && f->ndirty && !f->shut) {
+        if (f->res == res && (f->ndirty || f->behind) && !f->shut) {
             vu32 e;
             file_lock(f);
             e = cache_flush(p, f);
@@ -204,12 +272,21 @@ void file_break(struct vc *vc, vu8 *m, vu32 n)
     }
 }
 
+/** @brief Is there something to do for f? Written long ago; closed long ago,
+ * or its session is over. */
+static int due(struct file *f, vu32 t)
+{
+    if (f->parked)
+        return f->parked == PARK_YES && (f->breaking || t - f->idle > PARKED_FOR || file_ok(f));
+    return f->breaking || (f->ndirty && t - f->since > 1500 && !f->busy);
+}
+
 /** @brief Twice a second: is anything waiting to be written for long? */
 void cache_tick(vu32 t)
 {
     struct file *f;
     for (f = files; f; f = f->next)
-        if (f->ndirty && t - f->since > 1500 && !f->busy) {
+        if (due(f, t)) {
             start_work();
             return;
         }
@@ -220,39 +297,37 @@ void cache_tick(vu32 t)
 static void __cdecl work(struct event *e, struct ioreq *p)
 {
     struct file *f;
-    struct req *q;
+    struct vc *vc;
     static struct ioreq own = { 0 };    /* (one such event at a time) */
     vu32 err;
     (void)e;
 again:
     for (f = files; f; f = f->next) {
-        if (!f->breaking && !(f->ndirty && ticks() - f->since > 1500 && !f->busy))
+        if (!due(f, ticks()))
             continue;
         own.user = f->user;
         own.pid = f->pid;
-        f->res->vc->urgent += 2;        /* (whoever waits for the server may wait for this) */
+        vc = f->res->vc;
+        vc->refs++;
+        vc->urgent += 2;                /* (whoever waits for the server may wait for this) */
+        if (f->parked) {
+            f->parked = PARK_ENDS;
+            file_end(&own, f);
+            vc->urgent -= 2;
+            vc->refs--;
+            goto again;
+        }
         file_lock(f);
-        if (f->ndirty && (err = cache_flush(&own, f)) != 0)
+        if ((f->ndirty || f->behind) && (err = cache_flush(&own, f)) != 0)
             f->late = (vu16)err;
-        f->res->vc->urgent -= 2;
+        vc->urgent -= 2;
+        vc->refs--;
         if (f->breaking) {
             f->breaking = 0;
             f->oplock = 0;
             f->nread = 0;
             rights(f);
-            if (!file_ok(f) && (q = rq_new(f->res->vc, 0x24, f->pid)) != 0) {
-                q->res = f->res;
-                f->res->pins++;
-                q->noreply = q->forget = 1;
-                rq_w(q, 0xFF);
-                rq_w(q, 0);
-                rq_w(q, f->fid);
-                rq_w(q, 2);             /* the oplock is given back */
-                rq_d(q, 0);
-                rq_w(q, 0);
-                rq_w(q, 0);
-                rq_send(q);
-            }
+            lock_give(f, 1);            /* (with the locks others must heed from now on) */
         }
         file_unlock(f);
         goto again;

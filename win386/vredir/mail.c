@@ -37,10 +37,10 @@ static struct beacon {
     vu32 due, pulse;                    /* when the next (ticks), how many went */
     vu8 on, count, master, pending;     /* count: of changes; pending: the master's names being added */
     vu8 failed, r1, r2, r3;
-} beacons[NLANA] = { 1 };
+} beacons[NNET] = { 1 };
 
 /** @brief What is known of the browsers of a LANA. */
-struct browsers browsers[NLANA] = { 1 };
+struct browsers browsers[NNET] = { 1 };
 
 static vu32 windows_version = 0x3301, browser_version = 0x30B;
 static vu32 (__cdecl *state_proc)(vu32 lana, vu32 what, vu32 ret) = 0;
@@ -87,6 +87,11 @@ void mail_send(vu32 lana, const char *to, const char *slot, const vu8 *d, vu32 n
     w16(p + 67, k + n);
     copy(p + 69, slot, k);
     copy(p + 69 + k, d, n);
+    if (lana == NIPX) {
+        nw_mail(to, p, 69 + k + n);
+        mfree(g);
+        return;
+    }
     g->x.fn = gone;
     g->x.n.cmd = 0xA0;
     g->x.n.num = nb_num(lana, 0);
@@ -100,6 +105,7 @@ void mail_send(vu32 lana, const char *to, const char *slot, const vu8 *d, vu32 n
 /* ---- the announcements ---- */
 
 /** @brief One announcement. @param op 1 a computer, 15 a master, 12 its workgroup */
+static void browse(vu32 l, vu8 *d, vu32 n, vu8 *names);
 static void announce(vu32 l, struct beacon *b, vu32 every, vu32 op)
 {
     static vu8 d[32 + 49] = { 1 };
@@ -125,6 +131,30 @@ static void announce(vu32 l, struct beacon *b, vu32 every, vu32 op)
     w32(d + 24, kinds);
     copys((char *)d + 32, text, 49);
     mail_send(l, to, "\\MAILSLOT\\BROWSE", d, 33 + len(text));
+    if (l == NIPX && op == 15) {        /* (NetBIOS brings it to us, too) */
+        vu8 names[32];
+        nb_name(NAME_COMPUTER, (char *)names);
+        copy(names + 16, to, 16);
+        browse(l, d, 33 + len(text), names);
+    }
+}
+
+/** @brief The announcement LAN Manager 1.0 knew, to the computers of the
+ * workgroup ([network] LMAnnounce). The time is in milliseconds, its low word. */
+static void announce_old(vu32 l, struct beacon *b, vu32 every)
+{
+    vu8 d[11 + 17 + 49];
+    char to[16];
+    vu32 n = len(set.computer) + 1;
+    w16(d, 1);
+    w32(d + 2, b->kinds);
+    d[6] = (vu8)windows_version;
+    d[7] = (vu8)(windows_version >> 8);
+    w16(d + 8, every);
+    copy(d + 10, set.computer, n);
+    copys((char *)d + 10 + n, set.comment, 49);
+    nb_name(NAME_GROUP, to);
+    mail_send(l, to, "\\MAILSLOT\\LANMAN", d, 10 + n + len(set.comment) + 1);
 }
 
 /** @brief A number from 0 to n - 1. */
@@ -140,15 +170,22 @@ static vu32 chance(vu32 n)
  * its workgroup in turn, each as often. */
 void mail_tick(vu32 t)
 {
-    vu32 l, k, items;
+    vu32 l, k, items, now_;
     ifs_wakeup(browsers);               /* (list.c waits there) */
-    for (l = 0; l < NLANA; l++) {
+    for (l = 0; l < NNET; l++) {
         struct beacon *b = &beacons[l];
         if (!b->on || !b->kinds || (int)(t - b->due) < 0 || !nb_num(l, 0))
             continue;
         k = b->pulse < 6 ? 60000 : 300000;
-        items = b->master ? 2 : 1;
-        announce(l, b, k * items, !b->master ? 1 : b->pulse & 1 ? 12 : 15);
+        /* (over IPX only the computer is announced) */
+        items = l == NIPX ? 1 : 1 + b->master + (set.lm_announce != 0);
+        now_ = b->pulse % items;
+        if (!now_)
+            announce(l, b, k * items, b->master ? 15 : 1);
+        else if (now_ == 1 && b->master)
+            announce(l, b, k * items, 12);
+        else
+            announce_old(l, b, k * items);
         k /= items;
         if (b->master && b->pulse < 2)
             k /= 2;
@@ -162,10 +199,12 @@ void mail_tick(vu32 t)
 void mail_stop(void)
 {
     vu32 l;
-    for (l = 0; l < NLANA; l++)
+    for (l = 0; l < NNET; l++)
         if (beacons[l].on && beacons[l].kinds) {
             beacons[l].kinds = 0;
             announce(l, &beacons[l], 0, 1);
+            if (set.lm_announce && l != NIPX)
+                announce_old(l, &beacons[l], 0);
             beacons[l].on = 0;
         }
     state_proc = 0;
@@ -215,7 +254,7 @@ static void browse(vu32 l, vu8 *d, vu32 n, vu8 *names)
 }
 
 /** @brief A datagram has come to one of our names. */
-static void datagram(vu32 l, vu32 which, vu8 *p, vu32 n, const char *from)
+void mail_datagram(vu32 l, vu32 which, vu8 *p, vu32 n, const char *from)
 {
     vu32 at, cnt, i;
     char *slot = (char *)p + 69;
@@ -249,7 +288,7 @@ static void came(struct xncb *x)
         return;
     }
     if (!x->n.ret)
-        datagram(l, g->which, g->d, x->n.len, x->n.call);
+        mail_datagram(l, g->which, g->d, x->n.len, x->n.call);
     if (nb_num(l, g->which) && started)
         post(l, g);
     else
@@ -309,7 +348,7 @@ int __cdecl vr_mailslot(struct ioreq *p)
     nb_name16(to, name, 0);
     if (same(name, set.computer) || same(name, set.workgroup))
         ifs_write_mailslot(slot + 10, p->data, n, n);
-    for (l = 0; l < NLANA; l++)
+    for (l = 0; l < NNET; l++)
         if (nb_num(l, 0)) {
             mail_send(l, to, slot, p->data, n);
             sent = 1;
@@ -337,7 +376,7 @@ vu32 __cdecl vr_service2(vu32 clear, vu32 on, vu32 lana)
     struct beacon *b;
     vu32 k, t = ticks();
     lana &= 0xFF;
-    if (lana >= NLANA)
+    if (lana >= NNET)
         return E_PARAM;
     b = &beacons[lana];
     k = b->kinds & ~clear | on;
@@ -357,7 +396,7 @@ vu32 __cdecl vr_service2(vu32 clear, vu32 on, vu32 lana)
 vu32 __cdecl vr_service3(vu32 lana)
 {
     lana &= 0xFF;
-    if (lana < NLANA && !++beacons[lana].count)
+    if (lana < NNET && !++beacons[lana].count)
         beacons[lana].count = 1;
     return 0;
 }
@@ -366,7 +405,7 @@ vu32 __cdecl vr_service3(vu32 lana)
 vu32 __cdecl vr_service4(vu32 lana, vu32 ms)
 {
     lana &= 0xFF;
-    if (lana < NLANA) {
+    if (lana < NNET) {
         beacons[lana].on = 1;
         beacons[lana].pulse = 0;
         beacons[lana].due = ticks() + ms;
@@ -390,8 +429,8 @@ vu32 __cdecl vr_service5(vu32 state, vu32 packet, vu32 list)
     state_proc = (vu32 (__cdecl *)(vu32, vu32, vu32))state;
     packet_proc = (vu32 (__cdecl *)(vu8 *, vu32, vu32, vu8 *))packet;
     list_procs = list;
-    for (l = 0; l < NLANA; l++)
-        if (lana_mask >> l & 1)
+    for (l = 0; l < NNET; l++)
+        if (nb_num(l, NAME_COMPUTER) || (l < NLANA && lana_mask >> l & 1))
             nb_add_name(l, NAME_ELECT, election_name);
     return old;
 }
@@ -424,7 +463,7 @@ vu32 __cdecl vr_service6(vu32 lana, vu32 cmd)
 {
     struct beacon *b;
     lana &= 0xFF;
-    if (lana >= NLANA)
+    if (lana >= NNET)
         return cmd ? 1 : 0;
     b = &beacons[lana];
     switch (cmd) {

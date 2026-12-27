@@ -1,0 +1,28 @@
+sleep 1500: 
+use X: \\W16HOST\DATA: ok
+creat 1 X:\F.TXT 0: ok
+write 1 100 1: ok 100
+close 1: ok
+md X:\_CTL\FULL: ok
+open 1 X:\F.TXT 2: ok
+write 1 10 1: ok 10
+close 1: error 39/1/4 (ax 6)
+open 1 X:\F.TXT 12: ok
+write 1 10 1: ok 10
+commit 1: error 39/1/4 (ax 6)
+close 1: ok
+creat 1 X:\G.TXT 0: ok
+write 1 800 1: ok 800
+write 1 800 2: ok 800
+sleep 200: 
+write 1 800 3: error 39/1/4 (ax 5)
+write 1 800 4: ok 800
+write 1 800 5: ok 800
+close 1: error 39/1/4 (ax 6)
+creat 1 X:\H.TXT 0: ok
+write 1 2000 1: ok 0
+close 1: ok
+md X:\_CTL\ROOM: ok
+sum X:\F.TXT 100:  100 bytes, sum 7bddeef7
+sum X:\G.TXT 100:  0 bytes, sum 00000000
+unuse X:: ok

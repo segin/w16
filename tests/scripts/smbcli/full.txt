@@ -1,0 +1,29 @@
+# the server's disk is full
+sleep 1500
+use X: \\W16HOST\DATA
+creat 1 X:\F.TXT 0
+write 1 100 1
+close 1
+md X:\_CTL\FULL
+open 1 X:\F.TXT 2
+write 1 10 1
+close 1
+open 1 X:\F.TXT 12
+write 1 10 1
+commit 1
+close 1
+creat 1 X:\G.TXT 0
+write 1 800 1
+write 1 800 2
+sleep 200
+write 1 800 3
+write 1 800 4
+write 1 800 5
+close 1
+creat 1 X:\H.TXT 0
+write 1 2000 1
+close 1
+md X:\_CTL\ROOM
+sum X:\F.TXT 100
+sum X:\G.TXT 100
+unuse X:

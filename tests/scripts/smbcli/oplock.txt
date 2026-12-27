@@ -1,0 +1,142 @@
+# a file nobody else has: locks, closing, writing behind; then somebody wants it
+sleep 1500
+use X: \\W16HOST\DATA
+# locks before and after another takes an interest (his change waits for ours)
+open 1 X:\STALE.TXT 2
+lock 1 0 10
+lock 1 20 10
+lock 1 18 10
+lock 1 8 1
+lock 1 40000000 1
+read 1 20
+write 1 10 9
+unlock 1 20 10
+unlock 1 20 10
+unlock 1 0 8
+lock 1 24 4
+md X:\_CTL\STALE.TXT
+sleep 800
+open 2 X:\STALE.TXT 2
+read 2 8
+seek 2 0 10
+read 2 8
+seek 2 0 24
+read 2 4
+lock 2 0 1
+lock 2 28 4
+unlock 1 0 10
+sleep 400
+seek 2 0 0
+read 2 10
+lock 2 0 1
+unlock 2 0 1
+sleep 400
+close 1
+seek 2 0 24
+read 2 4
+lock 2 40000000 1
+close 2
+# the same, open for itself alone
+open 1 X:\STALE.TXT 12
+lock 1 0 10
+lock 1 5 1
+seek 1 0 0
+read 1 10
+unlock 1 0 10
+unlock 1 0 10
+close 1
+# opened again after closing: nothing changed, changed by another, another mode, renamed, deleted
+open 1 X:\HELLO.TXT 0
+read 1 40
+close 1
+open 1 X:\HELLO.TXT 0
+read 1 5
+seek 1 2 0
+close 1
+open 1 X:\STALE.TXT 0
+read 1 10
+close 1
+open 1 X:\STALE.TXT 0
+read 1 10
+close 1
+md X:\_CTL\STALE.TXT
+sleep 800
+open 1 X:\STALE.TXT 0
+read 1 10
+seek 1 2 0
+close 1
+open 1 X:\STALE.TXT 2
+read 1 4
+close 1
+open 1 X:\STALE.TXT 2
+write 1 4 7
+close 1
+open 1 X:\STALE.TXT 0
+read 1 8
+close 1
+chattr X:\STALE.TXT 1
+open 1 X:\STALE.TXT 2
+open 1 X:\STALE.TXT 0
+read 1 4
+close 1
+chattr X:\STALE.TXT 0
+ren X:\STALE.TXT X:\OTHER.TXT
+open 1 X:\STALE.TXT 0
+open 1 X:\OTHER.TXT 0
+read 1 8
+close 1
+del X:\OTHER.TXT
+open 1 X:\OTHER.TXT 0
+open 1 X:\HELLO.TXT 0
+read 1 5
+close 1
+open 2 X:\HELLO.TXT 12
+close 2
+md X:\D
+creat 1 X:\D\A.TXT 0
+write 1 8 1
+close 1
+open 1 X:\D\A.TXT 0
+read 1 8
+close 1
+del X:\D\A.TXT
+rd X:\D
+# pages of small writes, read back by the same handle and another
+fill X:\P.TXT 5123 65 3
+sum X:\P.TXT 100
+creat 1 X:\Q.TXT 0
+write 1 f00 1
+write 1 f00 2
+write 1 f00 3
+seek 1 0 ff0
+write 1 20 4
+seek 1 0 f80
+read 1 100
+write 1 f00 5
+write 1 10 6
+close 1
+sum X:\Q.TXT 333
+# more files than are kept
+sum X:\MANY\FILE050.DAT 40
+sum X:\MANY\FILE051.DAT 40
+sum X:\MANY\FILE052.DAT 40
+sum X:\MANY\FILE053.DAT 40
+sum X:\MANY\FILE054.DAT 40
+sum X:\MANY\FILE055.DAT 40
+sum X:\MANY\FILE056.DAT 40
+sum X:\MANY\FILE057.DAT 40
+sum X:\MANY\FILE058.DAT 40
+sum X:\MANY\FILE059.DAT 40
+sum X:\MANY\FILE060.DAT 40
+sum X:\MANY\FILE061.DAT 40
+sum X:\MANY\FILE050.DAT 40
+# the session goes with a file kept
+open 1 X:\HELLO.TXT 0
+read 1 5
+close 1
+md X:\_CTL\DROPNEXT
+attr X:\BIG.BIN
+open 1 X:\HELLO.TXT 0
+read 1 5
+close 1
+unuse X:

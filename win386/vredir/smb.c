@@ -61,7 +61,9 @@ struct req *rq_new(struct vc *vc, vu32 cmd, vu32 pid)
     q->sent = q->replied = q->noreply = q->forget = 0;
     q->err = q->rxlen = q->limit = 0;
     q->raw = 0;
-    q->rawmax = q->rawgot = 0;
+    q->fin = 0;
+    q->f = 0;
+    q->rawmax = q->rawgot = q->rawat = 0;
     vc->nreq++;
     vc->refs++;
     do
@@ -151,19 +153,25 @@ void rq_again(struct req *q, vu32 cmd)
     q->bat = 0;
 }
 
+void rq_ready(struct req *q)
+{
+    finish(q);
+    w16(q->tx + 24, q->res ? q->res->tid : 0);
+    if (q->vc->uid[q->user] != 0xFFFF)
+        w16(q->tx + 28, q->vc->uid[q->user]);
+}
+
 void rq_send(struct req *q)
 {
     struct vc *vc = q->vc;
-    finish(q);
-    w16(q->tx + 24, q->res ? q->res->tid : 0);
-    if (vc->uid[q->user] != 0xFFFF)
-        w16(q->tx + 28, vc->uid[q->user]);
+    rq_ready(q);
     q->limit = 0;
     if (!q->noreply && !q->patient)
         q->limit = ticks() + set.timeout * 1000;
     if (vc->gen != q->gen) {
         q->sent = q->replied = 1;
         q->err = E_DEVGONE;
+        rq_over(q);
         return;
     }
     nb_send(q, q->tx, q->txlen);
@@ -195,6 +203,23 @@ static vu32 smb_error(struct req *q)
         if (srv[i][0] == code)
             return srv[i][1];
     return E_BADREPLY;
+}
+
+/** @brief q's message has gone or its answer has come (or never will): who
+ * waits is told; one nobody waits for ends when both have happened. */
+void rq_over(struct req *q)
+{
+    if (!q->forget) {
+        ifs_wakeup(q);
+        return;
+    }
+    if (!q->sent || !q->replied)
+        return;
+    if (!q->err && q->rxlen)
+        q->err = smb_error(q);
+    if (q->fin)
+        q->fin(q);
+    rq_free(q);
 }
 
 vu32 rq_wait(struct req *q)
@@ -254,7 +279,7 @@ void vc_requests_end(struct vc *vc, vu32 err)
             q->replied = 1;
             if (!q->err)
                 q->err = err;
-            ifs_wakeup(q);
+            rq_over(q);
         }
 }
 
@@ -293,7 +318,7 @@ void vc_message(struct vc *vc, vu8 *m, vu32 n, int more)
     }
     for (q = reqs; q; q = q->next)
         if (q->used && q->vc == vc && !q->replied && q->mid == r16(m + 30)
-                && (q->cmd == m[4] || (q->cmd == 0x1D && m[4] == 0x20)))
+                && (q->cmd == m[4] || (q->cmd == 0x1D && m[4] == 0x20) || (q->tr && m[4] == q->cmd + 1)))
             break;
     if (!q)
         return;
@@ -302,7 +327,7 @@ void vc_message(struct vc *vc, vu8 *m, vu32 n, int more)
     if (q->tr && !tr_part(q, m, n))
         return;
     q->replied = 1;
-    ifs_wakeup(q);
+    rq_over(q);
 }
 
 /* ---- sessions ---- */
@@ -406,6 +431,13 @@ static vu32 negotiate(struct vc *vc)
             vc->maxmpx = MAXREQ / 2;
         if (vc->maxbuf > TXSIZE)
             vc->maxbuf = TXSIZE;
+        vc->nompx = 0;
+        if (vc->ipx) {                  /* (one thing at a time, in packets) */
+            vc->maxmpx = 1;
+            vc->caps &= ~(CAP_RRAW | CAP_WRAW);
+            if (vc->maxbuf > nw_size(vc))
+                vc->maxbuf = nw_size(vc);
+        }
         if (!e)
             vc->dialect = (vu8)k;
     }
@@ -443,7 +475,7 @@ static void put_setup(struct req *q, struct vc *vc, vu32 user, vu8 *buf)
         n = password(vc, pw, buf, 1);
     rq_w(q, 0xFF);
     rq_w(q, 0);
-    rq_w(q, MSGSIZE);
+    rq_w(q, vc->ipx ? nw_size(vc) : MSGSIZE);
     rq_w(q, vc->srvmpx);
     rq_w(q, 0);
     rq_d(q, vc->sesskey);
@@ -534,7 +566,8 @@ static vu32 logon_and_tree(struct vc *vc, struct res *res, vu32 user, vu32 pid)
             if (n >= 0x100 && n < vc->maxbuf)
                 vc->maxbuf = n;
             res->tid = (vu16)r16(r.w + 2);
-        }        if (!e) {
+        }
+        if (!e) {
             res->flags |= RF_CONN;
             res->gen = vc->gen;
         }
@@ -664,6 +697,15 @@ void smb_tick(void)
     struct req *q;
     vu32 t = ticks();
     mail_tick(t);
+    for (vc = vcs; vc; vc = vc->next)   /* (over IPX a server forgets who says nothing for ten minutes) */
+        if (vc->ipx && vc->state == VC_UP && vc->dialect != DIA_NONE && !vc->busy && !vc->nreq
+                && t - vc->used > 240000 && (vc->caps & CAP_LM) && (q = rq_new(vc, 0x2B, 0)) != 0) {
+            rq_w(q, 1);
+            rq_bytes(q);
+            rq_d(q, 0);
+            q->forget = 1;
+            rq_send(q);
+        }
     cache_tick(t);
     for (q = reqs; q; q = q->next)
         if (q->used && !q->replied && q->limit && (int)(t - q->limit) >= 0) {
@@ -678,8 +720,9 @@ void smb_tick(void)
     for (pp = &vcs; (vc = *pp) != 0; ) {
         if (!vc->refs && !vc->nreq && !vc->busy && vc->state != VC_CALLING) {
             nb_drop(vc, E_DEVGONE);
-            if (!vc->calls && !vc->rxbusy && !vc->hangbusy) {
+            if (!vc->calls && !vc->rxbusy && !vc->hangbusy && !nw_busy(vc)) {
                 *pp = vc->next;
+                mfree(vc->nw);
                 mfree(vc->rx);
                 mfree(vc);
                 continue;

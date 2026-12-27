@@ -7,10 +7,12 @@
  * vrd.asm     the DDB, entry points, dynamic links
  * main.c      start-up and end, settings, small things
  * nb.c        NetBIOS: names, sessions, NCBs
+ * nw.c        the same straight over IPX
  * smb.c       requests and replies, sessions with servers, tree connections
  * trans.c     transactions, named pipes
  * file.c      IFSMGR's requests: connections, files, directories
  * cache.c     files' data kept here, oplocks
+ * lock.c      locks in files
  * net.c       the network functions of INT 21h and 2Fh, remote administration
  * mail.c      mailslots, the browser's part, messages, the services
  * message.c   messages from one user to another
@@ -28,6 +30,8 @@
 #pragma data_seg("_TEXT", "CODE")
 
 #define NLANA       8
+#define NIPX        16                  /* the "LANA" of what goes straight over IPX (nw.c) */
+#define NNET        17
 #define MSGSIZE     0x0B68              /* the largest message a server may send us */
 #define RXSIZE      0x0C00
 #define TXSIZE      0x1200              /* the largest we send */
@@ -122,6 +126,10 @@ struct vc {
     vu8 *rx;
     vu16 mid, srvmpx;                   /* the last request's number; what the server said it takes */
     struct req *rawq;                   /* waits for bare data */
+    struct link *nw;                    /* nw.c's */
+    struct xncb *held;                  /* a CALL that got through while IPX may be faster (nb.c) */
+    vu8 ipx;                            /* the session goes straight over IPX */
+    vu8 nompx;                          /* the server has no multiplexed reads or writes */
 };
 #define VC_NONE     0
 #define VC_CALLING  1
@@ -183,8 +191,16 @@ struct file {
     vu8 *rbuf, *wbuf;
     vu32 rpos, nread;                   /* what was read: a page at rpos */
     vu32 dirty, ndirty, since;          /* what was written: from dirty on, since when */
+    vu32 behind;                        /* writes under way nobody waits for */
+    struct lock *locks;                 /* (lock.c) */
+    vu8 parked;                         /* closed by the program, still open at the server: PARK_* */
+    vu32 idle;                          /* since when (ticks) */
     char path[1];
 };
+
+#define PARK_NO     0
+#define PARK_YES    1
+#define PARK_ENDS   2                   /* being closed */
 
 /** @brief A request to a server and its reply. */
 struct req {
@@ -196,7 +212,10 @@ struct req {
     vu8 sent, replied;                  /* its message has gone; an answer or an error is here */
     vu8 patient;                        /* the answer may take as long as it likes */
     struct answer *tr;                  /* a transaction's (trans.c) */
-    vu8 noreply, forget;                /* no answer is waited for; it frees itself */
+    vu8 noreply, forget;                /* there is no answer; nobody waits: it frees itself at its end */
+    void (*fin)(struct req *q);         /* with forget: called at the end */
+    struct file *f;                     /* (cache.c's writes) */
+    vu32 want;
     vu16 mid;
     vu32 err;                           /* DOS's error, 0 fine */
     vu32 limit;                         /* ticks when it is given up, 0 never */
@@ -205,7 +224,8 @@ struct req {
     vu32 txlen, rxlen;                  /* rxlen 0: no reply came */
     vu32 wat, bat;                      /* while it is put together: where its words and its bytes start */
     vu8 *raw;                           /* a raw reply goes here */
-    vu32 rawmax, rawgot;
+    vu32 rawmax, rawgot, rawat;         /* rawat: its place in the file (multiplexed) */
+    struct req *wait;                   /* (nw.c) */
 };
 
 /** @brief A reply's fields, checked. */
@@ -224,6 +244,7 @@ struct settings {
     vu32 keep;                          /* seconds an unused connection by a UNC name stays */
     int raw_read, raw_write;
     int cache;                          /* files' data may be kept here */
+    int lm_announce;                    /* LAN Manager 1.0's announcements, too */
     vu32 debug;
 };
 extern struct settings set;
@@ -264,9 +285,12 @@ vu32 __cdecl ifs_write_mailslot(const char *name, void *data, vu32 n, vu32 max);
 vu32 __cdecl ifs_deregister(vu32 id, vu32 what);
 void __cdecl server_version(struct vregs *r);
 void __cdecl server_register(struct vregs *r);
-extern vu32 p_nb_post, p_nb_event, vr_hook26_prev;
+void __cdecl nwlink_version(struct vregs *r);
+void __cdecl nwlink_call(struct vregs *r);
+extern vu32 p_nb_post, p_nb_event, p_nw_esr, vr_hook26_prev;
 void __cdecl vr_hook26(void);
 void __cdecl vr_dos_name(const char *name, vu32 number);
+vu32 __cdecl vr_dos_redirector(void);   /* 1: one is loaded in real mode */
 
 /** @brief IFSMGR's event: fn(event, request block) is called later, with a
  * request block (to be freed) when flags has EV_IOREQ: it may wait then. */
@@ -331,6 +355,26 @@ void nb_drop(struct vc *vc, vu32 err);  /* the session ends, its requests with e
 void nb_settle(struct vc *vc);          /* waits until nothing of an ended session is left */
 vu32 nrc_error(vu32 nrc);
 
+void __cdecl nb_post(struct vregs *r);
+
+/* nw.c */
+extern int nw_ready;                    /* there is IPX */
+int nw_start(void);
+void nw_stop(void);
+void nw_find(struct vc *vc);
+void nw_found(struct vc *vc);
+vu32 nw_size(struct vc *vc);            /* its largest message */
+void nw_send(struct req *q);
+void nw_drop(struct vc *vc);
+int nw_busy(struct vc *vc);
+int nw_asking(struct vc *vc);           /* the server has just been asked for over IPX */
+void nb_held(struct vc *vc);
+void nw_mail(const char *to, const vu8 *m, vu32 n);
+int nw_user_find(const char *name, void *key);
+int nw_user_state(void);                /* 0 being looked for, 1 there, -1 not */
+vu32 nw_user_ask(vu8 *b, vu32 n, vu32 room);
+void nw_user_end(void);
+
 /* smb.c */
 extern struct vc *vcs;
 extern struct res *ress;
@@ -354,6 +398,7 @@ void rq_put(struct req *q, const void *p, vu32 n);
 void rq_str(struct req *q, const char *s);
 void rq_buf4(struct req *q, const char *s);     /* 04h, a name */
 void rq_send(struct req *q);            /* sends it; no waiting */
+void rq_ready(struct req *q);           /* its counts and numbers filled in */
 vu32 rq_wait(struct req *q);
 vu32 rq_call(struct req *q);            /* sends it and waits: 0 or DOS's error */
 vu32 rq_reply(struct req *q, vu32 words, struct reply *r);      /* at least that many words: 0 or an error */
@@ -362,6 +407,7 @@ void vc_shared(struct vc *vc);
 void vc_new_user(void);                 /* sessions are to log on again */
 
 void rq_again(struct req *q, vu32 cmd); /* another message of the same request */
+void rq_over(struct req *q);            /* its message has gone, or its answer is here */
 
 /* trans.c */
 /** @brief A transaction: what goes out; where the answer goes. */
@@ -378,6 +424,7 @@ struct trans {
 };
 vu32 transact(struct res *res, struct ioreq *p, struct trans *t);
 int tr_part(struct req *q, vu8 *m, vu32 n);
+void tr_more(struct req *q);            /* made a request for the rest of the answer */
 
 /* cache.c */
 void file_lock(struct file *f);
@@ -388,12 +435,22 @@ void cache_flush_all(struct ioreq *p, struct res *res);
 vu32 cache_read(struct ioreq *p, struct file *f, vu32 pos, vu8 *d, vu32 n, vu32 *got);
 vu32 cache_write(struct ioreq *p, struct file *f, vu32 pos, const vu8 *d, vu32 n, vu32 *put);
 void cache_free(struct file *f);
+void start_work(void);
 void cache_lost(struct vc *vc);
 void cache_tick(vu32 t);
 void file_break(struct vc *vc, vu8 *m, vu32 n);
 
+/* lock.c */
+int __cdecl vr_lock(struct ioreq *p);
+int lock_hit(struct file *f, vu32 pid, vu32 at, vu32 n);        /* locked by another process? */
+void lock_release(struct ioreq *p, struct file *f);     /* a process closes f: its locks */
+void lock_give(struct file *f, int back);       /* the server is told of those only we know */
+void lock_free(struct file *f);
+
 /* file.c */
 extern struct file *files;
+void file_unpark(struct ioreq *p, struct res *res, const char *path);   /* closed at the server, too; path 0: all */
+void file_end(struct ioreq *p, struct file *f);
 vu32 net_read(struct ioreq *p, struct file *f, vu32 pos, vu8 *d, vu32 n, vu32 *got);
 vu32 net_write(struct ioreq *p, struct file *f, vu32 pos, const vu8 *d, vu32 n, vu32 *put);
 typedef int (__cdecl *ifsproc)(struct ioreq *);
@@ -420,17 +477,20 @@ struct browsers {
     char backup[NBACKUP][17];
     vu32 nbackup, token;
 };
-extern struct browsers browsers[NLANA];
+extern struct browsers browsers[NNET];
 void mail_start(void);
 void mail_stop(void);
 void mail_tick(vu32 t);
 void mail_listen(vu32 lana, vu32 which);
+void mail_datagram(vu32 l, vu32 which, vu8 *p, vu32 n, const char *from);
 void mail_send(vu32 lana, const char *to, const char *slot, const vu8 *d, vu32 n);
 int __cdecl vr_mailslot(struct ioreq *p);
 
 /* message.c */
 void message_listen(vu32 lana, vu32 which);
 vu32 message_send(const char *to, const vu8 *d, vu32 n);
+int message_ours(const char *name);
+vu32 message_packet(vu8 *d, vu32 n, const vu8 *from);
 
 /* list.c */
 void list_start(void);

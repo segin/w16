@@ -178,6 +178,7 @@ static void settings(void)
     set.keep = number(setting("KeepConn", "600"));
     set.raw_read = up(*setting("RawRead", "yes")) != 'N';
     set.cache = up(*setting("CacheFiles", "yes")) != 'N';
+    set.lm_announce = up(*setting("LMAnnounce", "no")) == 'Y';
     set.raw_write = up(*setting("RawWrite", "yes")) != 'N';
 }
 
@@ -203,6 +204,7 @@ static void __cdecl shutdown(void)
     started = 0;
     ifs_deregister(provider, 4);
     nb_stop();
+    nw_stop();
 }
 
 /** @brief Init_Complete: the transports have registered. */
@@ -213,6 +215,12 @@ static void start(void)
     net_start();
     mail_start();
     list_start();
+    if (vr_dos_redirector()) {          /* (network drives are its affair) */
+        dbg("VR a redirector is there\r\n");
+        return;
+    }
+    if (set.computer[0])
+        nw_start();
     if (!set.computer[0] || !nb_start())
         return;
     vnetsup_status(0x310, 0x86, (vu32)me);

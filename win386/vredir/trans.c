@@ -16,6 +16,7 @@ struct answer {
     vu32 maxp, maxd;                    /* their sizes */
     vu32 np, nd;                        /* the highest byte that came */
     vu32 gotp, gotd;                    /* how many came */
+    vu32 sentp, sentd;                  /* how many the request had */
 };
 
 /**
@@ -55,6 +56,23 @@ int tr_part(struct req *q, vu8 *m, vu32 n)
 bad:
     q->err = E_BADREPLY;
     return 1;
+}
+
+/** @brief Over IPX a server sends one part of an answer for each request:
+ * q becomes one for the next, without anything new in it. */
+void tr_more(struct req *q)
+{
+    struct answer *a = q->tr;
+    rq_again(q, q->cmd + 1);
+    rq_w(q, a->sentp);
+    rq_w(q, a->sentd);
+    rq_d(q, 0);
+    rq_w(q, a->gotp);
+    rq_d(q, 0);
+    rq_w(q, a->gotd);
+    if (q->cmd == 0x32)
+        rq_w(q, 0xFFFF);
+    rq_ready(q);
 }
 
 /** @brief Parameters and data from *pat and *dat on, as many as fit, put
@@ -108,6 +126,8 @@ vu32 transact(struct res *res, struct ioreq *p, struct trans *t)
     a->d = a->p + t->maxp;
     a->maxp = t->maxp;
     a->maxd = t->maxd;
+    a->sentp = t->np;
+    a->sentd = t->nd;
     for (try = 0; try < 2; try++) {
         q = rq_begin(res, p, t->cmd, &e);
         if (!q)
@@ -159,7 +179,7 @@ vu32 transact(struct res *res, struct ioreq *p, struct trans *t)
                 q->sent = q->replied = 1;
                 break;
             }
-            if (pat < t->np || dat < t->nd)     /* (only the last is answered) */
+            if ((pat < t->np || dat < t->nd) && !q->vc->ipx)    /* (only the last is answered) */
                 q->replied = 1;
             rq_send(q);
         }
@@ -193,7 +213,9 @@ static int __cdecl pipe_read(struct ioreq *p)
     q = begin_file(p, f, 0x2E, &e);
     if (!q)
         return done(p, e);
-    k = n > MSGSIZE - 60 ? MSGSIZE - 60 : n;
+    k = (f->res->vc->ipx ? nw_size(f->res->vc) : MSGSIZE) - 60;
+    if (k > n)
+        k = n;
     rq_w(q, 0xFF);
     rq_w(q, 0);
     rq_w(q, f->fid);

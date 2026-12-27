@@ -44,7 +44,9 @@ vr_version:
 ; interrupt time too), a global event
         ENTRY nb_post_, _nb_post
         ENTRY nb_event_, _nb_event
-global _p_nb_post, _p_nb_event
+        ENTRY nw_esr_, _nw_esr          ; (a packet's: EAX its event control block)
+global _p_nb_post, _p_nb_event, _p_nw_esr
+_p_nw_esr:      dd nw_esr_
 _p_nb_post:     dd nb_post_
 _p_nb_event:    dd nb_event_
 
@@ -100,6 +102,29 @@ _vr_dos_name:
         pop ebx
         ret
 saved_esp: dd 0
+
+; vr_dos_redirector(): is LAN Manager's redirector loaded in DOS already (INT
+; 21h AX=5F30h, its version, succeeds)? Only while Windows starts
+global _vr_dos_redirector
+_vr_dos_redirector:
+        push ebx
+        push esi
+        push edi
+        push ebp
+        mov eax, 5F30h
+        stc
+        mov [saved_esp], esp
+        push dword 21h
+        int 20h
+        dd 1008Fh
+        mov esp, [saved_esp]
+        setnc al
+        movzx eax, al
+        pop ebp
+        pop edi
+        pop esi
+        pop ebx
+        ret
 
 ; REGCALL name, device, service: as vxdrt.inc's VXDCALL, a dynamic link with
 ; the block's registers, but the caller's interrupt flag stays as it was
@@ -172,5 +197,7 @@ global %1
         VXDCALLC _ifs_make_mailslot, 484h, 19h, 2
         VXDCALLC _ifs_write_mailslot, 484h, 1Bh, 4
         VXDCALLC _ifs_deregister, 484h, 30h, 2
+        REGCALL _nwlink_version, 487h, 0
+        REGCALL _nwlink_call, 487h, 1
         REGCALL _server_version, 32h, 0
         REGCALL _server_register, 32h, 1

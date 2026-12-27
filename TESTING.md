@@ -438,6 +438,8 @@ The redirector (`win386/vredir/`, 12.29) likewise: `tests/smb/clicmp.sh OUTDIR [
 the scripts of `tests/scripts/smbcli` with Microsoft's VREDIR.386 and w16's against a test server on the host
 (`tests/smb/smbsrv.py`) and compares what the program saw; the requests each client sent are kept beside it.
 `CLICMP_REF=DIR` keeps Microsoft's results for later runs; boot-test case `vredir`. `tests/smb/clirun.sh` is one run.
+`tests/smb/lanipx.sh OUTDIR [PAIR ...]` has two guests with IPX alone send each other messages and list 71 servers,
+w16's redirector on one side or both; boot-test case `vredirlan`.
 `tests/winsetup.sh OUTDIR check` puts w16's Setup to work on its own tree (15.20); `tests/winsetup.sh OUTDIR SCRIPT FILE...` is one script.
 `tests/wnetcmp.sh OUTDIR 31|wfw|w16[-n|-N|-r] ...` logs USER's network functions on Windows 3.1, WfW 3.11 or w16, without a driver, with WIN /N, or with a driver that makes connections again itself (-r) (US57); `check` is boot-test case `wnet`.
 `tests/clipsrv.sh OUTDIR cmp [SCRIPT ...]` compares the ClipBook Servers (ARCHITECTURE.md 15.19): CSP.EXE, a DDE client by a script.

@@ -22,7 +22,7 @@ static struct lana {
     vu8 r[3];
     struct xncb x[NAMES];               /* being added */
     void (*fn[NAMES])(vu32 lana, vu32 which, vu32 ret);
-} lanas[NLANA] = { 1 };
+} lanas[NNET] = { 1 };
 
 /** @brief An NCB has ended (its POST: EBX the NCB). */
 void __cdecl nb_post(struct vregs *r)
@@ -128,7 +128,7 @@ void nb_name(vu32 which, char *d)
         nb_name16(d, which == NAME_COMPUTER || which == NAME_MESSAGE ? set.computer : set.workgroup, kinds[which]);
 }
 
-vu8 nb_num(vu32 l, vu32 which) { return l < NLANA ? lanas[l].num[which] : 0; }
+vu8 nb_num(vu32 l, vu32 which) { return l < NNET ? lanas[l].num[which] : 0; }
 
 static void name_done(struct xncb *x)
 {
@@ -150,6 +150,12 @@ static void name_done(struct xncb *x)
 void nb_add_name(vu32 l, vu32 which, void (*fn)(vu32 lana, vu32 which, vu32 ret))
 {
     struct xncb *x = &lanas[l].x[which];
+    if (l == NIPX) {                    /* (IPX has no names: they are only looked at) */
+        lanas[l].num[which] = 1;
+        if (fn)
+            fn(l, which, 0);
+        return;
+    }
     zero(x, sizeof *x);
     lanas[l].fn[which] = fn;
     x->n.cmd = which == NAME_COMPUTER || which == NAME_MASTER || which >= NAME_MESSAGE ? 0xB0 : 0xB6;
@@ -173,6 +179,8 @@ static void name_gone(struct xncb *x)
 void nb_drop_name(vu32 l, vu32 which)
 {
     struct xncb *x;
+    if (l == NIPX)
+        lanas[l].num[which] = 0;
     if (!nb_num(l, which) || !(x = alloc(sizeof *x)))
         return;
     lanas[l].num[which] = 0;
@@ -199,8 +207,10 @@ int nb_start(void)
             nb_add_name(i, NAME_GROUP, 0);
             nb_add_name(i, NAME_MESSAGE, 0);
         }
+    if (nw_ready)
+        lanas[NIPX].num[NAME_COMPUTER] = lanas[NIPX].num[NAME_GROUP] = lanas[NIPX].num[NAME_MESSAGE] = 1;
     dbg("VR lanas "); dbgx(lana_mask); dbg("\r\n");
-    return lana_mask != 0;
+    return lana_mask != 0 || nw_ready;
 }
 
 /** @brief The transports for INT 21h AX=5F81h: LANA, error, 80h, our
@@ -208,6 +218,13 @@ int nb_start(void)
 vu32 nb_list(vu8 *rec)
 {
     vu32 i, n = 0;
+    if (nw_ready) {
+        zero(rec, 6);
+        w16(rec, NIPX);
+        rec[4] = 0x82;
+        rec += 6;
+        n++;
+    }
     for (i = 0; i < NLANA; i++)
         if (lana_mask >> i & 1) {
             w16(rec, i);
@@ -287,10 +304,14 @@ void nb_drop(struct vc *vc, vu32 err)
     vc->gen++;
     vc->dialect = DIA_NONE;
     vc->uid[0] = vc->uid[1] = 0xFFFF;
-    vc->hangbusy = 1;
-    vc->hang.fn = hung_up;
-    vc->hang.ctx = vc;
-    hangup(&vc->hang, vc->lana, vc->lsn);
+    if (vc->ipx)
+        nw_drop(vc);
+    else {
+        vc->hangbusy = 1;
+        vc->hang.fn = hung_up;
+        vc->hang.ctx = vc;
+        hangup(&vc->hang, vc->lana, vc->lsn);
+    }
     cache_lost(vc);
     vc_requests_end(vc, err);
 }
@@ -303,7 +324,42 @@ void nb_settle(struct vc *vc)
     sti_(f);
 }
 
-/** @brief A CALL has ended: the first that got through is the session. */
+static void hang_extra(struct xncb *x)
+{
+    x->fn = forget_ncb;
+    hangup(x, x->n.lana, x->n.lsn);
+}
+
+/** @brief The session a CALL has made is vc's. */
+static void take(struct vc *vc, struct xncb *x)
+{
+    vc->state = VC_UP;
+    vc->lana = x->n.lana;
+    vc->lsn = x->n.lsn;
+    vc->dialect = DIA_NONE;
+    vc->ipx = 0;
+    receive(vc);
+    mfree(x);
+}
+
+/** @brief The time to answer straight over IPX is up, or it was used: what a
+ * CALL has made meanwhile is taken, or hung up. */
+void nb_held(struct vc *vc)
+{
+    struct xncb *x = vc->held;
+    if (!x)
+        return;
+    vc->held = 0;
+    if (vc->state == VC_CALLING)
+        take(vc, x);
+    else
+        hang_extra(x);
+    ifs_wakeup(vc);
+}
+
+/** @brief A CALL has ended: the first that got through is the session; but
+ * the way straight over IPX is preferred, when the server answers there within
+ * a moment. */
 static void called(struct xncb *x)
 {
     struct vc *vc = (struct vc *)x->ctx;
@@ -311,18 +367,15 @@ static void called(struct xncb *x)
     vc->calls--;
     dbg("VR called "); dbgx(x->n.lana); dbgx(x->n.ret); dbg("\r\n");
     if (!x->n.ret) {
-        if (vc->state == VC_CALLING) {
-            vc->state = VC_UP;
-            vc->lana = x->n.lana;
-            vc->lsn = x->n.lsn;
-            vc->dialect = DIA_NONE;
-            receive(vc);
-        } else {
-            x->fn = forget_ncb;
-            hangup(x, x->n.lana, x->n.lsn);
-            ifs_wakeup(vc);
-            return;
-        }
+        if (vc->state == VC_CALLING && !vc->held && nw_asking(vc))
+            vc->held = x;
+        else if (vc->state == VC_CALLING && !vc->held) {
+            nw_found(vc);
+            take(vc, x);
+        } else
+            hang_extra(x);
+        ifs_wakeup(vc);
+        return;
     } else {
         e = nrc_error(x->n.ret);
         if (!vc->callerr || vc->callerr == E_NOSERVER)
@@ -345,6 +398,7 @@ vu32 nb_call(struct vc *vc)
         return E_NOMEM;
     vc->state = VC_CALLING;
     vc->callerr = 0;
+    nw_find(vc);
     for (i = 0; i < NLANA; i++) {
         struct xncb *x;
         if (!lanas[i].num[0] || !(x = alloc(sizeof *x)))
@@ -360,7 +414,7 @@ vu32 nb_call(struct vc *vc)
         submit(x);
     }
     f = cli_();
-    while (vc->state == VC_CALLING && vc->calls)
+    while (vc->state == VC_CALLING && (vc->calls || vc->held))
         ifs_block(vc);
     sti_(f);
     if (vc->state == VC_UP)
@@ -373,7 +427,6 @@ vu32 nb_call(struct vc *vc)
 static void sent(struct xncb *x)
 {
     struct req *q = (struct req *)x->ctx;
-    q->sent = 1;
     if (x->n.ret) {
         if (q->vc->gen == q->gen)
             nb_drop(q->vc, nrc_error(x->n.ret));
@@ -381,13 +434,10 @@ static void sent(struct xncb *x)
         if (!q->err)
             q->err = nrc_error(x->n.ret);
     }
-    if (q->forget) {
-        rq_free(q);
-        return;
-    }
     if (q->noreply)
         q->replied = 1;
-    ifs_wakeup(q);
+    q->sent = 1;
+    rq_over(q);
 }
 
 /** @brief Sends n bytes at buf on q's session. */
@@ -402,8 +452,11 @@ void nb_send(struct req *q, vu8 *buf, vu32 n)
     if (vc->state != VC_UP) {
         q->sent = q->replied = 1;
         q->err = E_DEVGONE;
-        if (q->forget)
-            rq_free(q);
+        rq_over(q);
+        return;
+    }
+    if (vc->ipx) {
+        nw_send(q);
         return;
     }
     q->n.n.cmd = 0x94;

@@ -23,7 +23,7 @@ struct taker {
     vu32 n;                             /* the text so far */
     char from[17], to[17];
     vu8 b[MSGBUF];
-    vu8 text[TEXTMAX + 1];
+    vu8 text[TEXTMAX + 2];
 };
 #define TK_LISTEN 0
 #define TK_RECEIVE 1
@@ -34,7 +34,7 @@ struct taker {
 struct sender {
     struct xncb x[NLANA];
     vu32 left, lsn, lana, up, err;      /* left: calls that have not ended */
-    vu32 done;
+    vu32 done, ipx;                     /* ipx: it goes by nw.c */
     vu8 b[MSGBUF];
 };
 
@@ -96,7 +96,10 @@ void message_listen(vu32 l, vu32 which)
 static void deliver(struct taker *t)
 {
     vu32 a = len(t->from) + 1, b = len(t->to) + 1;
-    vu8 *d = alloc(a + b + t->n + 1);
+    vu8 *d;
+    if (t->n && !t->text[t->n - 1])     /* (the sender's NUL) */
+        t->n--;
+    d = alloc(a + b + t->n + 1);
     if (!d)
         return;
     copy(d, t->from, a);
@@ -126,7 +129,7 @@ static int text(struct taker *t, vu8 *p, vu8 *end)
     if (!p || p + 3 > end || *p != 1)
         return 0;
     n = r16(p + 1);
-    if (p + 3 + n > end || t->n + n > TEXTMAX)
+    if (p + 3 + n > end || t->n + n > TEXTMAX + 1)
         return 0;
     copy(t->text + t->n, p + 3, n);
     t->n += n;
@@ -219,6 +222,89 @@ static void taker_step(struct xncb *x)
     taker_go(t, TK_LISTEN);
 }
 
+/* ---- over IPX (nw.c) ---- */
+
+/** @brief Messages under way that come over IPX: who sends them, and the
+ * last answer, in case it got lost. */
+static struct comer {
+    vu8 used, addr[12];
+    vu16 cid, seq;
+    vu32 when, len;
+    struct taker *t;
+} comers[4] = { 0 };
+#define COMER_FOR 40000
+
+/** @brief Is a name (16 bytes) one messages to us are sent to? */
+int message_ours(const char *name)
+{
+    char own[16];
+    vu32 w, i;
+    for (w = NAME_MESSAGE; w <= NAME_USER; w++) {
+        if (!nb_num(NIPX, w))
+            continue;
+        nb_name(w, own);
+        for (i = 0; i < 16 && own[i] == name[i]; i++) ;
+        if (i == 16)
+            return 1;
+    }
+    return 0;
+}
+
+static void comer_end(struct comer *c)
+{
+    mfree(c->t);
+    c->t = 0;
+    c->used = 0;
+}
+
+/** @brief A packet of a message. @param d n bytes, the answer goes there
+ * @param from its sender's address (12) @return the answer's length, 0 none */
+vu32 message_packet(vu8 *d, vu32 n, const vu8 *from)
+{
+    struct comer *c, *o = 0;
+    vu32 i, k, cid = r16(d + 18), seq = r16(d + 20), t = ticks();
+    for (i = 0; i < 4; i++) {
+        c = &comers[i];
+        if (c->used && t - c->when > COMER_FOR)
+            comer_end(c);
+        if (!c->used) {
+            o = c;
+            continue;
+        }
+        for (k = 0; k < 12 && c->addr[k] == from[k]; k++) ;
+        if (k == 12 && c->cid == cid)
+            break;
+    }
+    if (i == 4) {
+        if (d[32] == 0xF5 || seq != 1 || !o || (d[4] != 0xD0 && d[4] != 0xD5) || !(o->t = alloc(sizeof *o->t)))
+            return 0;
+        c = o;
+        c->used = 1;
+        copy(c->addr, from, 12);
+        c->cid = (vu16)cid;
+        c->seq = 0;
+    }
+    c->when = t;
+    if (d[32] == 0xF5) {                /* that was all */
+        comer_end(c);
+        return 0;
+    }
+    if (seq == c->seq + 1) {
+        if (n > MSGBUF)
+            n = MSGBUF;
+        copy(c->t->b, d, n);
+        if (!request(c->t, n)) {
+            comer_end(c);
+            return 0;
+        }
+        c->seq = (vu16)seq;
+        c->len = 35 + 2 * c->t->b[32];
+    } else if (seq != c->seq)
+        return 0;
+    copy(d, c->t->b, c->len);
+    return c->len;
+}
+
 /* ---- sending ---- */
 
 static void sender_done(struct xncb *x)
@@ -274,7 +360,7 @@ static vu32 op(struct sender *s, vu32 cmd, vu32 n)
  * @return DOS's error */
 static vu32 ask(struct sender *s, vu32 cmd, int w, const vu8 *d, vu32 n)
 {
-    vu32 k = 33;
+    vu32 k = 33, got;
     zero(s->b, 35);
     w32(s->b, 0x424D53FF);
     s->b[4] = (vu8)cmd;
@@ -285,9 +371,16 @@ static vu32 ask(struct sender *s, vu32 cmd, int w, const vu8 *d, vu32 n)
     }
     w16(s->b + k, n);
     copy(s->b + k + 2, d, n);
-    if (op(s, 0x94, k + 2 + n) || op(s, 0x95, MSGBUF))
-        return E_NETERR;
-    if (s->x[s->lana].n.len < 35 || r32(s->b) != 0x424D53FF || s->b[4] != cmd)
+    if (s->ipx) {
+        got = nw_user_ask(s->b, k + 2 + n, MSGBUF);
+        if (!got)
+            return E_NETERR;
+    } else {
+        if (op(s, 0x94, k + 2 + n) || op(s, 0x95, MSGBUF))
+            return E_NETERR;
+        got = s->x[s->lana].n.len;
+    }
+    if (got < 35 || r32(s->b) != 0x424D53FF || s->b[4] != cmd)
         return E_BADREPLY;
     return s->b[5] ? E_NETERR : 0;
 }
@@ -300,9 +393,10 @@ static vu32 ask(struct sender *s, vu32 cmd, int w, const vu8 *d, vu32 n)
  */
 vu32 message_send(const char *to, const vu8 *d, vu32 n)
 {
-    char name[17], from[21], pw[17];
+    char name[17], from[21], pw[17], who[16];
     vu8 *b;
     struct sender *s;
+    int nw;
     vu32 i, k, e;
     if (n > TEXTMAX)
         return E_PARAM;
@@ -310,14 +404,14 @@ vu32 message_send(const char *to, const vu8 *d, vu32 n)
     i = len(name);
     if (!i || len(to) > 16 || (i == 1 && *name == '*'))
         return E_PARAM;
-    if (n && !d[n - 1])                 /* (its NUL is ours to add) */
+    if (n && !d[n - 1])
         n--;
     from[0] = 0;
     if (!net_user(0, from, pw))
         copys(from, set.computer, 17);
     zero(pw, sizeof pw);
     from[16] = 0;
-    b = alloc(40 + n + 8);
+    b = alloc(40 + 2 * (n + 8));
     if (!b)
         return E_NOMEM;
     if (name[i - 1] == '*') {           /* to all of them */
@@ -334,7 +428,7 @@ vu32 message_send(const char *to, const vu8 *d, vu32 n)
         copy(b + k, d, n);
         b[k + n] = 0;
         nb_name16(dest, name, 0);
-        for (i = 0; i < NLANA; i++)
+        for (i = 0; i < NNET; i++)
             mail_send(i, dest, "\\MAILSLOT\\MESSNGR", b, k + n + 1);
         mfree(b);
         return 0;
@@ -348,6 +442,8 @@ vu32 message_send(const char *to, const vu8 *d, vu32 n)
         mfree(b);
         return E_NOMEM;
     }
+    nb_name16(who, name, 3);
+    nw = nw_user_find(who, s);          /* (the first way that gets through is taken) */
     s->left = 1;
     for (i = 0; i < NLANA; i++)
         if (nb_num(i, 0)) {
@@ -363,9 +459,19 @@ vu32 message_send(const char *to, const vu8 *d, vu32 n)
             submit(x);
         }
     s->left--;
-    while (s->left)                     /* (all of them: the memory is theirs) */
+    while (!s->up && (s->left || (nw && !nw_user_state()))) {
+        if (nw && nw_user_state() > 0)
+            break;
         ifs_block(s);
+    }
+    if (!s->up && nw && nw_user_state() > 0)
+        s->up = s->ipx = 1;             /* (a call that gets through now is hung up) */
+    if (nw && !s->ipx)
+        nw_user_end();
     if (s->up) {
+        vu8 *text = b + 40 + n + 8;     /* (with a NUL, as Microsoft's sends it) */
+        copy(text, d, n++);
+        d = text;
         b[0] = 4;
         copy(b + 1, from, k = len(from) + 1);
         b[++k] = 4;
@@ -391,9 +497,14 @@ vu32 message_send(const char *to, const vu8 *d, vu32 n)
                     e = ask(s, 0xD6, id, b, 0);
             }
         }
-        op(s, 0x92, 0);
+        if (s->ipx)
+            nw_user_end();
+        else
+            op(s, 0x92, 0);
     } else
         e = s->err ? s->err : E_NOSERVER;
+    while (s->left)                     /* (all of them: the memory is theirs) */
+        ifs_block(s);
     mfree(s);
     mfree(b);
     return e;
