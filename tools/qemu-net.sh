@@ -3,6 +3,7 @@
 # from the network card to Windows Sockets, the tools, and their settings (DHCP).
 #   usage: tools/qemu-net.sh FROM.img TO.img [CARD] (C:\W16 in the first partition;
 #                                                 CARD ne2000, the default, or rtl8139)
+#          tools/qemu-net.sh -k IMAGE.img         (such an image's files brought up to date, its settings kept)
 #          tools/qemu-net.sh -d DIR              (the files alone, laid out as in C:\W16)
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -25,11 +26,11 @@ files() {
     for f in NETWORKS PROTOCOL SERVICES; do put "$root/assets/tcpip/$f" "$dest/$f"; done
 }
 [ "$1" != -d ] || { files; exit 0; }
-cp --reflink=auto "$1" "$2.new"
-at="$2.new@@32256"
+if [ "$1" = -k ]; then at="$2@@32256"; else cp --reflink=auto "$1" "$2.new"; at="$2.new@@32256"; fi
 export MTOOLS_SKIP_CHECK=1 MTOOLS_NO_VFAT=1
 put() { mcopy -o -D o -i "$at" "$1" "::$2" < /dev/null; }
 files
+[ "$1" != -k ] || { echo "qemu-net: $2 brought up to date"; exit 0; }
 mcopy -n -i "$at" ::W16/SYSTEM.INI "$tmp/SYSTEM.INI" < /dev/null
 python3 - "$tmp" "${3:-ne2000}" <<'P'
 import re, sys
