@@ -4535,6 +4535,15 @@ $(DOS)/US60B.EXE: $(DOS)/US60.EXE tools/nerename.py
 	cp $< $@
 	python3 tools/nerename.py $@ --module US6B
 dos: $(DOS)/US60.EXE $(DOS)/US60B.EXE
+# US62: when a TrackPopupMenu menu goes away for the mouse (tests/apps/us62.c)
+$(B)/tests/us62.o: tests/apps/us62.c
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -fo=$@ $<
+$(DOS)/US62.EXE: $(B)/shell/start.o $(B)/tests/us62.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/us62.map file { $(B)/shell/start.o $(B)/tests/us62.o }
+dos: $(DOS)/US62.EXE
 # SWHK: windows with shortcut keys beside DOS programs (tests/swap.sh, hotwin)
 $(DOS)/SWHK.EXE: $(B)/tests/start.o $(B)/tests/swhk.o tests/apps/app.lnk tests/apps/swhk.lnk
 	@mkdir -p $(@D)

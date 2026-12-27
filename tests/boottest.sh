@@ -241,6 +241,8 @@
 #              log as 3.1's, tests/gdi/gd14ref.txt) with Microsoft's GDI
 #              and VGA.DRV,
 #              w16's GDI, w16's VGA.DRV and both: no FAIL
+#   trackpop   TrackPopupMenu and the mouse (US62), and the case of edit
+#              controls' text, against 3.1's USER
 #   gdispec    GD18, GD19 and GD20 (objects, DCs, coordinates, regions,
 #              bitmaps, DIBs, palettes, lines, curves and wide pens; the
 #              mapper, glyph outlines, turned text; printing on a driver
@@ -1679,7 +1681,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel mousecom dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sdev w32dll w32msg w32sys w32sbig w32s7zip rsrchandler strstack lnotify lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk userhotkey gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdispec gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap recorder drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swaphot swapesc pmkeys pmhotkey pmhotlaunch pmhotwin woahot pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir vredirlan vnetsup vnetbios tcpip tcptools ifshlp ramdrive clipsrv clipsrvlan winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus msgbox installers uspec wallpaper}
+cases=${*:-kernel mousecom dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sdev w32dll w32msg w32sys w32sbig w32s7zip rsrchandler strstack lnotify lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk userhotkey gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdispec gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn trackpop submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap recorder drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swaphot swapesc pmkeys pmhotkey pmhotlaunch pmhotwin woahot pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir vredirlan vnetsup vnetbios tcpip tcptools ifshlp ramdrive clipsrv clipsrvlan winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus msgbox installers uspec wallpaper}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -2899,10 +2901,14 @@ EOF
         }
         gdispec_run 18-1 GD18 objects getobject unrealize attr save savewhat map region rectin &
         gdispec_run 18-2 GD18 shapergn clip bitmap palette draw ic dda flood user origin intern \
-            getdib dib hugebits names &
+            getdib dib hugebits names hollow &
         gdispec_run 18-3 GD18 shapes pens stretch stmap neg wide &
         gdispec_run 18-4 GD18 ellall ellext &
         gdispec_run 18a-1 GD18A rectin &
+        # the hollow brush once more with w16's VGA.DRV, whose BitBlt it is
+        ( mkdir -p "$out/gdispec/vga"; echo hollow > "$out/gdispec/vga/GDPART.TXT"
+          REFRUN_FILES="$root/build/dos/GDP.DRV $out/gdispec/vga/GDPART.TXT" "$root/tests/gdiheap.sh" \
+              -v "$root/build/dos/VGA.DRV" -p "$root/build/dos/GD18.EXE" > "$out/gdispec-vga.log" 2>&1 ) &
         gdispec_run 19-1 GD19 mapper &
         gdispec_run 19-2 GD19 names make text otm ggo turned shapes &
         gdispec_run 20-1 GD20 open doc esc bits enum env reset banddoc bandesc ptext bandtext &
@@ -2916,6 +2922,9 @@ EOF
                 "$root/tests/gdi/gd$k-known.txt" > "$out/gdispec-$k.cmp" ||
                 { r="GD$k: $(head -1 "$out/gdispec-$k.cmp") ($out/gdispec-$k.cmp)"; break; }
         done
+        [ "$r" != ok ] || { grep '^OBS hollow' "$out/gdispec-vga.log" | tr -d '\r' | sed 's/^OBS //' > "$out/gdispec-vga.txt"
+            grep '^hollow' "$root/tests/gdi/gd18ref.txt" | cmp -s - "$out/gdispec-vga.txt" ||
+                r="a hollow brush on w16's VGA.DRV ($out/gdispec-vga.txt)"; }
         if [ "$r" = ok ]; then echo "ok   gdispec: GD18, GD19 and GD20 with w16's GDI as with Microsoft's ($(cat "$out"/gdispec-*.cmp | awk '/observations/{n+=$1} END{print n}') observations)"
         else echo "FAIL gdispec: $r"; fails=$((fails + 1)); fi ;;
     gdisubst)
@@ -8179,6 +8188,35 @@ open(sys.argv[1], "w", newline="\r\n").write("".join("Line %03d: the quick brown
         if [ -n "$part" ]; then partdone "$r"
         elif [ "$r" = ok ]; then echo "ok   edithandle: US20 as 3.1; Notepad opens, edits and saves a 31500-byte file as on 3.1 (0 pixels, same bytes)"
         else echo "FAIL edithandle: $r"; fails=$((fails + 1)); fi ;;
+    trackpop)
+        # popup menus of TrackPopupMenu and the mouse (US62, real input:
+        # tests/scripts/input/trackpop.txt): when they go away, what a
+        # message filter hook sees, the picture after each step; and the
+        # case of an edit control's text. w16's USER in Windows 3.1
+        # against all of Microsoft's: log and pictures the same, but for
+        # the menu bar's end pixels in a window without a border
+        r=ok
+        for k in ref w16; do
+            set -- -r -c 'WIN /S' -i 'boot:shell=C:\US62.EXE' -i WIN.INI:windows:MouseSpeed=0 \
+                -f "$root/build/dos/US62.EXE=US62.EXE"
+            [ $k = ref ] || set -- "$@" -f "$root/build/dos/USER.EXE=WINDOWS/SYSTEM/USER.EXE"
+            "$root/tests/inputrun.sh" -b 12 -t 170 "$root/tests/scripts/input/trackpop.txt" "$out/trackpop-$k" "$@" \
+                > "$out/trackpop-$k.txt" 2>&1 &
+        done
+        wait
+        for k in ref w16; do
+            tr -d '\r' < "$out/trackpop-$k/work/c/US62.LOG" > "$out/trackpop-$k.log" 2>/dev/null
+            [ -f "$out/trackpop-$k/39.png" ] || { r="$k did not finish"; break; }
+        done
+        [ "$r" != ok ] || cmp -s "$out/trackpop-ref.log" "$out/trackpop-w16.log" || r="the logs differ ($out/trackpop-{ref,w16}.log)"
+        if [ "$r" = ok ]; then
+            for f in "$out"/trackpop-ref/*.png; do
+                n=$(magick "$f" "$out/trackpop-w16/$(basename "$f")" -crop 636x480+2+0 +repage -metric AE -compare -format '%[distortion]' info: 2>/dev/null)
+                [ "$n" = 0 ] || { r="$(basename "$f") differs"; break; }
+            done
+        fi
+        if [ "$r" = ok ]; then echo "ok   trackpop: popup menus end for the mouse as on 3.1 ($(wc -l < "$out/trackpop-ref.log") lines, 39 pictures)"
+        else echo "FAIL trackpop: $r"; fails=$((fails + 1)); fi ;;
     holdbtn)
         # the caption's minimize and maximize buttons and a scroll bar's
         # arrows and shaft held down with real input (user/defwnd.c

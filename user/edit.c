@@ -1393,6 +1393,25 @@ static void undo_record(PED e, WORD s0, WORD s1, WORD n, int kind)
 }
 
 /* ---- changing the text ---- */
+
+/**
+ * @brief The case ES_UPPERCASE or ES_LOWERCASE wants (both: lower case)
+ *        given to n characters of the text from p on. 3.1 does it to every
+ *        text that comes in: the window's own at its creation, WM_SETTEXT,
+ *        EM_REPLACESEL and pasting, not only what is typed (SimCity's name
+ *        for a new city).
+ */
+static void set_case(HWND h, PED e, WORD p, WORD n)
+{
+    DWORD st = estyle(h);
+    if (!n || !(st & (ES_UPPERCASE | ES_LOWERCASE)))
+        return;
+    if (st & ES_LOWERCASE)
+        AnsiLowerBuff((LPSTR)(text(e) + p), n);
+    else
+        AnsiUpperBuff((LPSTR)(text(e) + p), n);
+}
+
 static void set_text(HWND h, PED e, LPCSTR s)
 {
     WORD n = s ? lstr_len(s) : 0;
@@ -1402,6 +1421,7 @@ static void set_text(HWND h, PED e, LPCSTR s)
         return;
     if (n)
         fmemcpy((char __far *)text(e), s, n);
+    set_case(h, e, 0, n);
     text(e)[n] = 0;
     E(e)->len = n;
     E(e)->sel0 = E(e)->sel1 = 0;
@@ -1427,6 +1447,7 @@ static BOOL change(HWND h, PED e, WORD s0, WORD s1, LPCSTR s, WORD n, int kind)
     fmemcpy((char __far *)(text(e) + s0 + n), (char __far *)(text(e) + s1), E(e)->len - s1 + 1);
     if (n)
         fmemcpy((char __far *)(text(e) + s0), s, n);
+    set_case(h, e, s0, n);
     E(e)->len = E(e)->len - (s1 - s0) + n;
     E(e)->modified = 1;
     relayout_change(h, e, s0, s1 - s0, n);
@@ -2183,10 +2204,6 @@ LRESULT WINAPI __loadds EditWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             char c[2];
             c[0] = (char)wp;
             c[1] = 0;
-            if (estyle(h) & ES_UPPERCASE)
-                AnsiUpper(c);
-            else if (estyle(h) & ES_LOWERCASE)
-                AnsiLower(c);
             replace_sel(h, e, c, K_TYPE);
         }
         return 0;

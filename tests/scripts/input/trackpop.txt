@@ -1,0 +1,309 @@
+; US62 (tests/apps/us62.c): a popup menu opened in each column with the button
+; held, let go, clicked beside, clicked further away, then ended
+click 1
+sleep 1
+key Escape
+sleep 1
+home
+sleep 0.4
+move 40 0
+move 0 30
+move 0 30
+sleep 0.4
+down 1
+sleep 0.8
+shot 01
+up 1
+sleep 0.8
+shot 02
+click 1
+sleep 0.8
+shot 03
+move 0 40
+move 0 20
+sleep 0.4
+click 1
+sleep 0.8
+shot 04
+key Escape
+sleep 0.4
+key Escape
+sleep 0.4
+home
+sleep 0.4
+move 40 0
+move 40 0
+move 40 0
+move 20 0
+move 0 30
+move 0 30
+sleep 0.4
+down 1
+sleep 0.8
+shot 05
+up 1
+sleep 0.8
+shot 06
+click 1
+sleep 0.8
+shot 07
+move 0 40
+move 0 20
+sleep 0.4
+click 1
+sleep 0.8
+shot 08
+key Escape
+sleep 0.4
+key Escape
+sleep 0.4
+home
+sleep 0.4
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 0 30
+move 0 30
+sleep 0.4
+down 1
+sleep 0.8
+shot 09
+up 1
+sleep 0.8
+shot 10
+click 1
+sleep 0.8
+shot 11
+move 0 40
+move 0 20
+sleep 0.4
+click 1
+sleep 0.8
+shot 12
+key Escape
+sleep 0.4
+key Escape
+sleep 0.4
+home
+sleep 0.4
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 20 0
+move 0 30
+move 0 30
+sleep 0.4
+down 1
+sleep 0.8
+shot 13
+up 1
+sleep 0.8
+shot 14
+click 1
+sleep 0.8
+shot 15
+move 0 40
+move 0 20
+sleep 0.4
+click 1
+sleep 0.8
+shot 16
+key Escape
+sleep 0.4
+key Escape
+sleep 0.4
+home
+sleep 0.4
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 0 30
+move 0 30
+sleep 0.4
+down 1
+sleep 0.8
+shot 17
+up 1
+sleep 0.8
+shot 18
+click 1
+sleep 0.8
+shot 19
+move 0 40
+move 0 20
+sleep 0.4
+click 1
+sleep 0.8
+shot 20
+key Escape
+sleep 0.4
+key Escape
+sleep 0.4
+home
+sleep 0.4
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 20 0
+move 0 30
+move 0 30
+sleep 0.4
+down 1
+sleep 0.8
+shot 21
+up 1
+sleep 0.8
+shot 22
+click 1
+sleep 0.8
+shot 23
+move 0 40
+move 0 20
+sleep 0.4
+click 1
+sleep 0.8
+shot 24
+key Escape
+sleep 0.4
+key Escape
+sleep 0.4
+home
+sleep 0.4
+move 40 0
+move 0 30
+move 0 30
+sleep 0.4
+down 3
+sleep 0.8
+shot 25
+up 3
+sleep 0.8
+shot 26
+click 1
+sleep 0.8
+shot 27
+move 0 40
+move 0 20
+sleep 0.4
+click 1
+sleep 0.8
+shot 28
+key Escape
+sleep 0.4
+key Escape
+sleep 0.4
+home
+sleep 0.4
+move 40 0
+move 40 0
+move 40 0
+move 20 0
+move 0 30
+move 0 30
+sleep 0.4
+down 3
+sleep 0.8
+shot 29
+up 3
+sleep 0.8
+shot 30
+click 1
+sleep 0.8
+shot 31
+move 0 40
+move 0 20
+sleep 0.4
+click 1
+sleep 0.8
+shot 32
+key Escape
+sleep 0.4
+key Escape
+sleep 0.4
+home
+sleep 0.4
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 40 0
+move 0 30
+move 0 30
+sleep 0.4
+down 3
+sleep 0.8
+shot 33
+up 3
+sleep 0.8
+shot 34
+click 1
+sleep 0.8
+shot 35
+move 0 40
+move 0 20
+sleep 0.4
+click 1
+sleep 0.8
+shot 36
+key Escape
+sleep 0.4
+key Escape
+sleep 0.4
+; the menu bar's: opened, an item chosen; opened, a click in the window
+home
+sleep 0.4
+move 20 8
+sleep 0.4
+click 1
+sleep 0.8
+shot 37
+move 0 20
+sleep 0.4
+click 1
+sleep 0.8
+shot 38
+move 0 -20
+sleep 0.4
+click 1
+sleep 0.8
+move 40 40
+move 40 40
+move 40 40
+move 0 40
+move 0 40
+sleep 0.4
+click 1
+sleep 0.8
+shot 39

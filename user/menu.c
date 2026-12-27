@@ -1584,6 +1584,9 @@ typedef struct MLOOP {
     BOOL   mouse;               /* the selection made with the mouse:
                                    WM_MENUSELECT's MF_MOUSESELECT (8000h;
                                    US51 on 3.1, every mouse selection) */
+    BOOL   track;               /* TrackPopupMenu's: a release outside it
+                                   ends it too, but within keep (US62) */
+    RECT   keep;                /* its rectangle (screen; empty: none) */
 } MLOOP;
 
 #ifndef MF_MOUSESELECT
@@ -2178,14 +2181,40 @@ static void drag_to(MLOOP *l, POINT pt)
 extern int menu_mode;
 extern WORD lastkey;                    /* input.c: Alt alone opens the menu */
 
+/**
+ * @brief A mouse message as the menu loop, its message filter hook and the
+ *        owner get it on 3.1 (US62): the owner's, a client area message
+ *        whatever is under the pointer, its place in screen coordinates; a
+ *        press without its own button in wParam, but not with
+ *        TPM_RIGHTBUTTON. SimCity's hook takes a press for one in the
+ *        popup by that place, and forgot the item chosen otherwise.
+ * @param l the menu loop
+ * @param m the message, changed in place
+ */
+static void menu_mouse(MLOOP *l, MSG *m)
+{
+    if (m->message >= WM_NCMOUSEMOVE && m->message <= WM_NCMBUTTONDBLCLK) {
+        m->message += WM_MOUSEMOVE - WM_NCMOUSEMOVE;
+        m->wParam = (GetKeyState(VK_LBUTTON) < 0 ? MK_LBUTTON : 0) | (GetKeyState(VK_RBUTTON) < 0 ? MK_RBUTTON : 0) |
+                    (GetKeyState(VK_MBUTTON) < 0 ? MK_MBUTTON : 0) | (GetKeyState(VK_SHIFT) < 0 ? MK_SHIFT : 0) |
+                    (GetKeyState(VK_CONTROL) < 0 ? MK_CONTROL : 0);
+    } else if (m->message < WM_MOUSEFIRST || m->message > WM_MOUSELAST)
+        return;
+    if (!l->rbutton && (m->message == WM_LBUTTONDOWN || m->message == WM_LBUTTONDBLCLK))
+        m->wParam &= ~MK_LBUTTON;
+    m->hwnd = l->owner;
+    m->lParam = MAKELONG(m->pt.x, m->pt.y);
+}
+
 static void run_menu(MLOOP *l)
 {
-    MSG msg;
+    MSG msg, pass;
     HWND oldcap = GetCapture();
     /* the arrow while a menu is up, whatever the window under it chose
        (3.1: the arrow over Notepad's Help menu, opened from the keyboard
        with the pointer over the edit control; the menu class has no
        cursor, US2) */
+    pass.message = 0;
     menu_mode++;
     SetCursor(load_icon_cursor(0, IDC_ARROW, TRUE));
     /* the caret goes on blinking (3.1: Notepad's caret seen both on and
@@ -2195,6 +2224,8 @@ static void run_menu(MLOOP *l)
             PostQuitMessage(msg.wParam);
             break;
         }
+        pass = msg;
+        menu_mouse(l, &msg);
         /* WH_MSGFILTER (US30 filter on 3.1: MSGF_MENU in TrackPopupMenu's
            loop); nonzero: the hook has dealt with it */
         if (CallMsgFilter(&msg, MSGF_MENU))
@@ -2326,8 +2357,23 @@ static void run_menu(MLOOP *l)
                 if (i < n)
                     continue;
             }
-            if (msg.message == WM_LBUTTONDOWN || msg.message == WM_NCLBUTTONDOWN)
+            /* TrackPopupMenu's (3.1, US62): the button let go outside the
+               menu ends it, but not inside the caller's rectangle; a press
+               ends it anywhere and then goes to the window it is for, with
+               TPM_RIGHTBUTTON not. SimCity counts on both: its power plant
+               tool opens the menu again if it ended with the button up */
+            if (msg.message == WM_LBUTTONDOWN || msg.message == WM_NCLBUTTONDOWN) {
                 l->done = TRUE;
+                if (l->track && !l->rbutton)
+                    continue;
+            } else if (l->track && PtInRect(&l->keep, msg.pt)) {
+                if (l->sel < 0)
+                    select_popup_item(l, 0);
+            } else if (l->track &&
+                       pass.message != (l->rbutton ? WM_LBUTTONUP : WM_RBUTTONUP) &&
+                       pass.message != (l->rbutton ? WM_NCLBUTTONUP : WM_NCRBUTTONUP))
+                l->done = TRUE;                     /* (the other button's: nothing) */
+            pass.message = 0;
             continue;
         }
         case WM_MOUSEMOVE:
@@ -2351,6 +2397,10 @@ static void run_menu(MLOOP *l)
     if (oldcap)
         SetCapture(oldcap);
     menu_mode--;
+    if (l->done && l->track && !l->result && valid_wnd(pass.hwnd) &&
+        ((pass.message >= WM_LBUTTONDOWN && pass.message <= WM_LBUTTONDBLCLK && pass.message != WM_LBUTTONUP) ||
+         pass.message == WM_NCLBUTTONDOWN || pass.message == WM_NCLBUTTONDBLCLK))
+        PostMessage(pass.hwnd, pass.message, pass.wParam, pass.lParam);
     if (l->result && !l->quiet && valid_wnd(l->owner))
         PostMessage(l->owner, l->resultsys ? WM_SYSCOMMAND : WM_COMMAND, l->result, 0);
 }
@@ -2434,7 +2484,7 @@ BOOL WINAPI TrackPopupMenu(HMENU hm, UINT flags, int x, int y, int r, HWND h, co
 {
     MLOOP l;
     LPMENU m = valid_menu(hm);
-    (void)r, (void)rc;
+    (void)r;
     mlog("TrackPopupMenu %04X f=%04X %d,%d %04X\r\n", hm, flags, x, y, h);
     if (!m || !valid_wnd(h))
         return FALSE;
@@ -2442,6 +2492,9 @@ BOOL WINAPI TrackPopupMenu(HMENU hm, UINT flags, int x, int y, int r, HWND h, co
     l.owner = h;
     l.barsel = -1;
     l.rbutton = (flags & TPM_RIGHTBUTTON) != 0;
+    l.track = TRUE;
+    if (!rc || GP_BAD(rc) || gp_copy(&l.keep, rc, sizeof l.keep) != sizeof l.keep)
+        SetRectEmpty(&l.keep);
     l.mouse = GetKeyState(VK_LBUTTON) < 0 || GetKeyState(VK_RBUTTON) < 0;
     od_owner = h;
     layout_popup(m);
