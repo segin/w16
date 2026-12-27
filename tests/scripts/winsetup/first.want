@@ -20,7 +20,7 @@ Company:	A Company
 
 Is it right? @68,16 202x96
   6 Button &Yes @76,134 58x28
-  7 Button &No @150,134 58x28
+  7 Button &No @152,134 58x28
 press 6: 
 sleep 1000: 
 active: #32770 "Changes to CONFIG.SYS and AUTOEXEC.BAT"
