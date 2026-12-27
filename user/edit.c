@@ -1434,6 +1434,17 @@ static void set_text(HWND h, PED e, LPCSTR s)
     relayout(h, e);
 }
 
+/** @brief A single-line control's text has been set: EN_UPDATE and EN_CHANGE,
+ *         as 3.1 sends them also when it is created with one (US62). */
+static void text_set(HWND h, PED e)
+{
+    if (GetWindowWord(h, GWW_ID) == 1001 && is_combo(GetParent(h)))
+        return;                         /* (a combo box's: nothing) */
+    notify(h, e, EN_UPDATE);
+    if (valid_wnd(h) && ed_of(h) == e)
+        notify(h, e, EN_CHANGE);
+}
+
 /* s0-s1 made the n characters at s (a far pointer outside the text's
    heap), the caret after them, EN_UPDATE and EN_CHANGE sent; FALSE when
    the control went away meanwhile or there was no room */
@@ -1995,7 +2006,8 @@ LRESULT WINAPI __loadds EditWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         if (E(e)->multi) {
             set_fmt(h, e, NULL);
             relayout(h, e);
-        }
+        } else if (E(e)->len)
+            text_set(h, e);             /* (its own text, US62) */
         return 0;
     case WM_NCDESTROY:
         uh_free(&uhObj, E(e)->tabs);
@@ -2064,7 +2076,7 @@ LRESULT WINAPI __loadds EditWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         refresh(h, e);
         /* a multi-line control notifies nothing (US35) */
         if (!E(e)->multi)
-            notify(h, e, EN_CHANGE);
+            text_set(h, e);
         return 1;
     case WM_GETTEXT:
         /* the count a WORD (US36 on 3.1: 65535 copies all of 60000;

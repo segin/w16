@@ -71,7 +71,13 @@ static UINT kind(HWND h)
 BOOL is_combo(HWND h)
 {
     PWND w = valid_wnd(h);
-    return w && w->lpfnWndProc == (WNDPROC)ComboBoxWndProc;
+    char cls[16];
+    if (!w)
+        return FALSE;
+    if (w->lpfnWndProc == (WNDPROC)ComboBoxWndProc)
+        return TRUE;
+    GetClassName(h, cls, sizeof cls);   /* (a program's own procedure in front) */
+    return !lstr_cmpi(cls, "ComboBox");
 }
 
 static void notify(HWND h, WORD code)
@@ -211,11 +217,7 @@ static void focus_gone(HWND h, PCB c)
    TRUE when the box took it */
 BOOL combo_key(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
-    char cls[16];
-    if (!h || !valid_wnd(h))
-        return FALSE;
-    GetClassName(h, cls, sizeof cls);
-    if (lstr_cmpi(cls, "ComboBox"))
+    if (!is_combo(h))
         return FALSE;
     if (msg == WM_SYSKEYDOWN ? (wp != VK_UP && wp != VK_DOWN)
                              : (wp != VK_UP && wp != VK_DOWN && wp != VK_PRIOR && wp != VK_NEXT &&
@@ -579,9 +581,9 @@ LRESULT WINAPI __loadds ComboBoxWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             notify(h, CBN_SELCHANGE);
         } else if (LOWORD((DWORD)lp) == (WORD)c->list && HIWORD(lp) == LBN_DBLCLK)
             notify(h, CBN_DBLCLK);
-        else if (c->edit && LOWORD((DWORD)lp) == (WORD)c->edit && HIWORD(lp) == EN_CHANGE) {
-            if (!c->quiet)
-                notify(h, CBN_EDITCHANGE);
+        else if (c->edit && LOWORD((DWORD)lp) == (WORD)c->edit && (HIWORD(lp) == EN_CHANGE || HIWORD(lp) == EN_UPDATE)) {
+            if (!c->quiet)              /* (US62) */
+                notify(h, HIWORD(lp) == EN_UPDATE ? CBN_EDITUPDATE : CBN_EDITCHANGE);
         } else if (c->edit && LOWORD((DWORD)lp) == (WORD)c->edit && HIWORD(lp) == EN_SETFOCUS) {
             if (!c->focus) {
                 c->focus = 1;

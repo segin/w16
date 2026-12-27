@@ -55,11 +55,12 @@ LRESULT CALLBACK __export filter(int code, WPARAM w, LPARAM l)
 /** @brief The case an edit control with ES_UPPERCASE or ES_LOWERCASE gives its text. */
 static void edits(HINSTANCE hi)
 {
-    static const DWORD st[] = { ES_UPPERCASE, ES_LOWERCASE | ES_MULTILINE, ES_UPPERCASE | ES_LOWERCASE };
+    static const DWORD st[] = { ES_UPPERCASE, ES_LOWERCASE | ES_MULTILINE, ES_UPPERCASE | ES_LOWERCASE,
+        WS_VISIBLE, WS_VISIBLE | ES_MULTILINE, 0, WS_VISIBLE, WS_VISIBLE | WS_DISABLED | ES_READONLY };
     char t[60], o[80];
     int i, k;
-    for (i = 0; i < 3; i++) {
-        HWND e = CreateWindow("EDIT", "CreAte \xe4\xc4", WS_CHILD | st[i], 0, 0, 200, 30, wnd, 0, hi, 0);
+    for (i = 0; i < 8; i++) {
+        HWND e = CreateWindow("EDIT", i == 5 ? "" : i == 6 ? NULL : "CreAte \xe4\xc4", WS_CHILD | st[i], 0, 0, 200, 30, wnd, 0, hi, 0);
         for (k = 0; k < 4; k++) {
             if (k == 1)
                 SetWindowText(e, "SetTexT \xe4\xc4");
@@ -71,7 +72,38 @@ static void edits(HINSTANCE hi)
             wsprintf(o, "edit %d %d: %s\r\n", i, k, (LPSTR)t);
             _lwrite(lg, o, lstrlen(o));
         }
+        SetWindowText(e, "");
+        _lwrite(lg, "empty\r\n", 7);
+        SetWindowText(e, "");
         DestroyWindow(e);
+    }
+}
+
+/** @brief What combo boxes with an edit control tell their parent. */
+static void combos(HINSTANCE hi)
+{
+    static const DWORD st[] = { CBS_SIMPLE, CBS_DROPDOWN };
+    char o[40];
+    int i, k;
+    for (i = 0; i < 2; i++) {
+        HWND c = CreateWindow("COMBOBOX", "First", WS_CHILD | st[i], 0, 0, 200, 90, wnd, 0, hi, 0);
+        HWND e = GetWindow(c, GW_CHILD);
+        char cls[20];
+        while (e && (GetClassName(e, cls, sizeof cls), lstrcmpi(cls, "EDIT")))
+            e = GetNextWindow(e, GW_HWNDNEXT);
+        SendMessage(c, CB_ADDSTRING, 0, (LPARAM)(LPSTR)"Item");
+        for (k = 0; k < 5; k++) {
+            wsprintf(o, "combo %d %d\r\n", i, k);
+            _lwrite(lg, o, lstrlen(o));
+            switch (k) {
+            case 0: SetWindowText(c, "Set"); break;
+            case 1: SendMessage(e, WM_CHAR, 'q', 1L); break;
+            case 2: SendMessage(c, CB_SETCURSEL, 0, 0L); break;
+            case 3: SetWindowText(e, "Edit"); break;
+            case 4: SendMessage(e, EM_REPLACESEL, 0, (LPARAM)(LPSTR)"R"); break;
+            }
+        }
+        DestroyWindow(c);
     }
 }
 
@@ -102,7 +134,7 @@ static void track(int c, int x, int y, BOOL right)
 
 LRESULT FAR PASCAL __export wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
-    char t[40];
+    char t[80], e[30];
     int c = (int)LOWORD(l) / 100;
     switch (m) {
     case WM_LBUTTONDOWN:
@@ -121,6 +153,12 @@ LRESULT FAR PASCAL __export wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
         }
         return 0;
     case WM_COMMAND:
+        if (LOWORD(l)) {                /* an edit control's notification */
+            GetWindowText((HWND)LOWORD(l), e, sizeof e);
+            wsprintf(t, "  notify %04X [%s]\r\n", HIWORD(l), (LPSTR)e);
+            _lwrite(lg, t, lstrlen(t));
+            return 0;
+        }
         wsprintf(t, "  chosen %d", w);
         say(t);
         return 0;
@@ -159,6 +197,7 @@ int PASCAL WinMain(HINSTANCE hi, HINSTANCE hp, LPSTR cmd, int show)
     hook = MakeProcInstance((FARPROC)filter, hi);
     hhk = SetWindowsHookEx(WH_MSGFILTER, (HOOKPROC)hook, hi, GetCurrentTask());
     edits(hi);
+    combos(hi);
     while (GetMessage(&m, NULL, 0, 0)) {
         TranslateMessage(&m);
         DispatchMessage(&m);
