@@ -319,20 +319,33 @@ void pk_dac(int start, int n)
 }
 
 /**
- * @brief Does what is written to a 16-colour mode's memory arrive?
+ * @brief Does a 16-colour mode's memory have its four planes?
  *
- * Not on QEMU's standard VGA in a mode of its VESA BIOS: its memory stays
- * 0, the screen black. Its BIOS has 800 x 600 as mode 6Ah too (VESA's
- * number for it before the extension), which is a plain VGA's and works.
+ * Not on QEMU's standard VGA in a mode of its VESA BIOS, which leaves the
+ * VGA's registers as they were: after a text mode the memory stays 0, the
+ * screen black; after a packed mode a byte is there, but the same one in
+ * every plane (the picture four times side by side, squeezed). Its BIOS has
+ * 800 x 600 as mode 6Ah too (VESA's number for it before the extension),
+ * which is a plain VGA's and works.
  */
 static int planes_work(void)
 {
     volatile BYTE __far *p = (volatile BYTE __far *)MK_FP(vga_sel, 0);
-    BYTE got;
-    *p = 0x5A;                          /* (all planes, as the BIOS leaves it) */
-    got = *p;
+    BYTE first, second;
+    outb(0x3C4, 2);                     /* 0 in all planes, 5Ah in the first */
+    outb(0x3C5, 0x0F);
     *p = 0;
-    return got == 0x5A;
+    outb(0x3C5, 0x01);
+    *p = 0x5A;
+    outb(0x3CE, 4);                     /* the first one's byte, the second's */
+    outb(0x3CF, 0);
+    first = *p;
+    outb(0x3CF, 1);
+    second = *p;
+    outb(0x3CF, 0);
+    outb(0x3C5, 0x0F);
+    *p = 0;
+    return first == 0x5A && second == 0;
 }
 
 /* the chosen mode on the hardware (Enable; a switch back in 386 Enhanced
