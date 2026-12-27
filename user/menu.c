@@ -2366,13 +2366,16 @@ static void run_menu(MLOOP *l)
                 l->done = TRUE;
                 if (l->track && !l->rbutton)
                     continue;
-            } else if (l->track && PtInRect(&l->keep, msg.pt)) {
-                if (l->sel < 0)
-                    select_popup_item(l, 0);
-            } else if (l->track &&
-                       pass.message != (l->rbutton ? WM_LBUTTONUP : WM_RBUTTONUP) &&
-                       pass.message != (l->rbutton ? WM_NCLBUTTONUP : WM_NCRBUTTONUP))
-                l->done = TRUE;                     /* (the other button's: nothing) */
+            } else if (l->track) {
+                /* in the rectangle: it stays, its first item selected; the
+                   other button's: nothing */
+                if (PtInRect(&l->keep, msg.pt)) {
+                    if (l->sel < 0)
+                        select_popup_item(l, 0);
+                } else if (pass.message != (l->rbutton ? WM_LBUTTONUP : WM_RBUTTONUP) &&
+                           pass.message != (l->rbutton ? WM_NCLBUTTONUP : WM_NCRBUTTONUP))
+                    l->done = TRUE;
+            }
             pass.message = 0;
             continue;
         }
@@ -2503,11 +2506,11 @@ BOOL WINAPI TrackPopupMenu(HMENU hm, UINT flags, int x, int y, int r, HWND h, co
     else if (flags & TPM_RIGHTALIGN)
         x -= m->cx;
     open_popup(&l, hm, x, y);
-    /* with no mouse button down, the first item selected, as from the
-       keyboard (US38 on 3.1: TrackPopupMenu called from a timer's
-       message, the pointer away from the popup; UNVERIFIED with a
-       button down, a first item grayed or a separator) */
-    if (l.hwndPopup && GetAsyncKeyState(VK_LBUTTON) >= 0 && GetAsyncKeyState(VK_RBUTTON) >= 0)
+    /* with its button not down (the other one may be: US62), the first
+       item selected, as from the keyboard (US38 on 3.1: TrackPopupMenu
+       called from a timer's message, the pointer away from the popup;
+       UNVERIFIED with a first item grayed or a separator) */
+    if (l.hwndPopup && GetAsyncKeyState(l.rbutton ? VK_RBUTTON : VK_LBUTTON) >= 0)
         select_popup_item(&l, 0);
     run_menu(&l);
     return TRUE;
