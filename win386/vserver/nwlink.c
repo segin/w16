@@ -145,9 +145,9 @@ static struct out *spare(void)
 
 static const vu8 everyone[12] = { 0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 5, 0x51 };
 
-/** @brief A name packet: what it says (F1h claimed, F4h here), to whom, both
- * names. */
-static void name_packet(vu32 from, vu32 op, const vu8 *to, const vu8 *imm, vu32 type, const vu8 *a, const vu8 *b)
+/** @brief A name packet: what it says (F1h claimed, F3h who is it, F4h here),
+ * the question's number, which its answer repeats, to whom, both names. */
+static void name_packet(vu32 from, vu32 op, vu32 id, const vu8 *to, const vu8 *imm, vu32 type, const vu8 *a, const vu8 *b)
 {
     struct out *o = spare();
     if (!o)
@@ -155,8 +155,7 @@ static void name_packet(vu32 from, vu32 op, const vu8 *to, const vu8 *imm, vu32 
     zero(o->d, 68);
     o->d[32] = (vu8)op;
     o->d[33] = 1;
-    if (op == 0xF4)
-        o->d[34] = 1;
+    o->d[34] = (vu8)id;
     copy(o->d + 36, a, 16);
     copy(o->d + 52, b, 16);
     put(&o->e, &o->h, from, to, imm, type, o->d, 68);
@@ -175,7 +174,8 @@ void nw_say(const char *name, vu32 kind, const vu8 *data, vu32 n)
     to[11] = 0x53;
     zero(o->d, 68);
     o->d[32] = 0xFC;
-    o->d[33] = (vu8)(kind == 0 ? 0 : 1);
+    o->d[33] = (vu8)(kind == 0x1E ? 2 : 1);     /* (as Microsoft's: to the master, to all who may be) */
+    o->d[34] = 0x81;
     for (i = 0; i < 15; i++)
         o->d[36 + i] = *name ? *name++ : ' ';
     copy(o->d + 52, computer, 15);
@@ -244,15 +244,6 @@ void nw_ask_send(vu8 *buf, vu32 n, vu32 room)
     Q.stage = 2;
     wake();
 }
-/** @brief The next part of a reply is awaited. */
-void nw_ask_more(void)
-{
-    *Q.done = 0;
-    Q.tries = 9;
-    Q.again = ticks() + 5000;
-    Q.stage = 2;
-}
-
 /** @brief The question is over: what still comes is dropped. */
 void nw_ask_end(void)
 {
@@ -270,7 +261,7 @@ static void q_work(void)
     }
     Q.again = ticks() + (Q.stage == 1 ? 500 : 1000);
     if (Q.stage == 1)
-        name_packet(SOCK_SMB, 0xF3, everyone, everyone + 4, 20, Q.name, (vu8 *)computer);
+        name_packet(SOCK_SMB, 0xF3, 0, everyone, everyone + 4, 20, Q.name, (vu8 *)computer);
     else
         put(&Q.e, &Q.h, SOCK_SMB, Q.addr, Q.imm, 4, Q.buf, Q.n);
 }
@@ -446,7 +437,7 @@ static void question(const struct in *p)
     if (p->e.done || n < 98 || same_bytes(p->h.from, own, 10))
         return;
     if ((p->d[32] == 0xF3 || p->d[32] == 0xF1) && is_us(p->d + 36))
-        name_packet(SOCK_NAME, 0xF4, p->h.from, p->e.imm, 4, p->d + 36, p->d + 52);
+        name_packet(SOCK_NAME, 0xF4, p->d[34], p->h.from, p->e.imm, 4, p->d + 36, p->d + 52);
 }
 
 /** @brief The loop's part: what has come, in its order; what has gone. */
@@ -457,7 +448,7 @@ void nw_work(void)
     if (!ready)
         return;
     if (claims < 5 && (int)(ticks() - claim_at) >= 0) {
-        name_packet(SOCK_SMB, 0xF1, everyone, everyone + 4, 20, (vu8 *)computer, (vu8 *)computer);
+        name_packet(SOCK_SMB, 0xF1, 0, everyone, everyone + 4, 20, (vu8 *)computer, (vu8 *)computer);
         claim_at = ticks() + 500;
         if (++claims == 5)
             browser_up(NIPX);

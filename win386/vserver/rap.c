@@ -469,7 +469,8 @@ static vu32 dispatch(struct sess *s, struct xact *x)
     return 50;
 }
 
-/** @brief The next part of the reply. @return 0 when all has gone */
+/** @brief The next part of the reply; over IPX the client asks for each
+ * (trans_request). @return 0 when all has gone */
 static int part(struct sess *s)
 {
     struct xact *x = s->x;
@@ -511,7 +512,7 @@ static int part(struct sess *s)
         copy(p + o + np, x->rd + x->sentd, nd);
     x->sentp += np;
     x->sentd += nd;
-    s->more = part;
+    s->more = s->ipx ? 0 : part;
     send_reply(s, o + np + nd);
     return 1;
 }
@@ -555,6 +556,16 @@ void trans_request(struct sess *s)
         nd = r16(w + 10), od = r16(w + 12), dd = r16(w + 14);
     }
     x = s->x;
+    if (more && s->ipx && x && x->maxp) {       /* the next part of the reply: what has come so far */
+        if (dp > x->nrp || dd > x->nrd || (dp == x->nrp && dd == x->nrd)) {
+            bare(s, 0);
+            return;
+        }
+        x->sentp = dp;
+        x->sentd = dd;
+        part(s);
+        return;
+    }
     if (!x || op + np > s->rxlen || (nd && od + nd > s->rxlen) || dp + np > x->np || dd + nd > x->nd) {
         trans_free(s);
         bare(s, E_ERROR);
@@ -565,9 +576,9 @@ void trans_request(struct sess *s)
     x->gotp += np;
     x->gotd += nd;
     if (x->gotp < x->np || x->gotd < x->nd) {
-        if (!more)
+        if (!more || s->ipx)
             bare(s, 0);                 /* the rest, please */
-        return;                         /* (a later part is not answered) */
+        return;                         /* (a later part is not answered on a session) */
     }
     e = dispatch(s, x);
     if (e) {

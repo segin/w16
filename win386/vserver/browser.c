@@ -100,6 +100,7 @@ static struct {
     char who[17];
     vu8 lsn, ok;
     vu16 tid;
+    vu32 np, gotp;                      /* the request's parameters, the answer's that came */
     vu32 rlen, dlen, total;             /* the answer's data: come, to come; the list's entries */
     vu32 n_, conv;
 } ask = { 0 };
@@ -419,6 +420,8 @@ static void ask_send(void)
         copys((char *)q + 8, workgroup, 16);
         q += 8 + len(workgroup) + 1;
         np = q - p - at;
+        ask.np = np;
+        ask.gotp = 0;
         w16(p + 33, np);
         w16(p + 37, 8);
         w16(p + 39, ask.what == 3 ? 0 : ADATA);
@@ -448,8 +451,19 @@ static void ask_send(void)
 static void ask_receive(void)
 {
     zero(&ask.n, sizeof ask.n);
-    if (ask.lana == NIPX) {
-        nw_ask_more();
+    if (ask.lana == NIPX) {             /* (each part is asked for, with how much has come) */
+        vu8 *p = abuf;
+        zero(p, 52);
+        copy(p, "\xFFSMB\x26", 5);
+        w16(p + 24, ask.tid);
+        w16(p + 26, 0x5342);
+        w16(p + 30, asked + 1);
+        p[32] = 8;
+        w16(p + 33, ask.np);
+        w16(p + 41, ask.gotp);
+        w16(p + 47, ask.rlen);
+        nw_ask_send(p, 51, ABUF);
+        ask.step = ASK_REPLY;
         return;
     }
     ask.n.cmd = 0x95;
@@ -547,6 +561,7 @@ static int ask_part(void)
             return -1;
     }
     ask.dlen = r16(p + 35);
+    ask.gotp += np;
     copy(adata + dd, p + od, nd);
     ask.rlen += nd;
     return ask.rlen >= ask.dlen;

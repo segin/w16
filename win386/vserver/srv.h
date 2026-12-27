@@ -262,7 +262,6 @@ void nw_gone(struct sess *s);
 void nw_say(const char *name, vu32 kind, const vu8 *data, vu32 n);
 void nw_ask(const char *name, struct ncb *n, vu32 *done);   /* another server's address, */
 void nw_ask_send(vu8 *buf, vu32 n, vu32 room);      /* a request to it, its reply */
-void nw_ask_more(void);
 void nw_ask_end(void);
 void nw_end(void);
 
