@@ -2819,6 +2819,16 @@ Cards with Realtek's RTL8139, 10 and 100 Mbit/s, under Realtek's and other names
 
 **VMStat_PM_Exec** (found by this test, with both cards): the VMM set the bit in CB_VM_Status from the state of the last task switch, now and then of the other mode. WSOCK.386 took a caller's selectors for segments then and said WSAENOTSOCK. It follows the client registers now (`vxd_exec_mode`).
 
+
+### 12.50 VNETSUP.386: what the network drivers share (`win386/vxd/vnetsup.c`)
+
+Device 0480h of Windows for Workgroups 3.11, w16's own; built with `make win386` (`build/win386/VNETSUP.386`), not part of the install tree yet: it needs WfW's IFSMGR. In the reference WfW it takes Microsoft's place.
+- **Settings.** SYSTEM.INI [Network] read once, at Sys_Critical_Init, into a block of 60h bytes (service 1; layout: `struct settings`), in the order of the table `keys`. What is wrong (a name missing, too short or long, a number out of its limits, a list that is none) ends the reading: carry with service 1, what comes later stays 0, the first string empty, and the driver's own report names the key. A yes or no that is neither, and a comma at a list's end, are not wrong. LANROOT has no backslash at its end. At Init_Complete the keys A: to Z:, a list of 13-byte records.
+- **Reports** (service 3: a version, a build, a record with the error, the device, its length, a name) are what WFWNET.DRV asks for at the start.
+- **The API** (V86 and protected mode, INT 2Fh AX=1684h, BX=0480h): AX the function, ES:BX a block. 0: the report of the device whose number is at +0Ch; AX 2 without one. 1 and 2: the words for the network's errors (32h to 4Ah, 1806h) and the drivers' names (0480h, 0481h, 0482h, 32h) come from WFWNET.DRV: each call answers with the code whose words the next call is to bring, 0 after the last; the first brings an empty string. They go to IFSMGR's service 28h. Others: AX 1 and carry.
+- **The end**: procedures given to service 2, the last first, when the System VM's protected-mode application ends (End_PM_App).
+- **Service 5**: LAN Manager's answer to a challenge, with DES (FIPS 46-3) of our own; only the 24 bytes of the answer are written (Microsoft's uses over 200 of the buffer).
+- **Tested**: `tests/smb/nsupcmp.sh` with VXZ.386 (`tests/vxd/vxz.c`), 11 sets of settings, and SMBCLI.EXE's `nsup`: the same as Microsoft's, with the network at work on it. **Not tested**: more than one report for a device, more than four procedures.
 ## 13. SHELL
 
 `SHELL.DLL` (module SHELL) is the shell library of Windows 3.1: the registration database, drag and drop for receivers, `ShellExecute`/`FindExecutable`, icon extraction, the About box, environment substitution, and the shell hook. w16's is `shell/shelldll/` (`make shelldll`: `build/dos/SHELL.DLL`, also `build/w16/SYSTEM/SHELL.DLL`). It is a drop-in replacement: copied over `WINDOWS\SYSTEM\SHELL.DLL` it serves Microsoft's Program Manager, File Manager and applets. Windows 2.x has no SHELL.DLL (§8), so there is no 2.x build.

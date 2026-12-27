@@ -30,6 +30,7 @@
  *   msg NAME LENGTH           NETAPI.DLL's NetMessageBufferSend: a text of that length
  *   ncb CMD LANA NAME KIND    INT 5Ch: the result, the length, an adapter status' names (33h)
  *   logon NAME PW             INT 2Fh AX=1181h, as WFWNET.DRV's logon does
+ *   nsup FN DEVICE [TEXT]     VNETSUP's API: 0 what a device reported, 1 and 2 the words for errors
  *   doscds X, dossft          what the redirector put in MS-DOS's own tables: the drive's current directory
  *                             structure from 43h on, the open files marked as the network's (MS-DOS 4 and up)
  *   sleep MS, say TEXT, time, stay
@@ -64,6 +65,15 @@ static void int21(void);
 static void real_int(unsigned n, void *regs);
 #pragma aux real_int = "push es" "push ds" "pop es" "xor cx, cx" "mov ax, 0300h" "int 31h" "pop es" \
     parm [bx] [di] modify [ax cx dx];
+
+/** @brief A virtual device's protected-mode entry. */
+static DWORD vxd_entry(unsigned id);
+#pragma aux vxd_entry = "push di" "push es" "xor di, di" "mov es, di" "mov ax, 1684h" "int 2Fh" "mov ax, di" "mov dx, es" \
+    "pop es" "pop di" parm [bx] value [dx ax] modify [bx];
+/** @brief VNETSUP's function fn with a block. @return AX */
+static unsigned vxd_call(DWORD entry, unsigned fn, void *block);
+#pragma aux vxd_call = "push es" "push bp" "push dx" "push ax" "mov bp, sp" "push ds" "pop es" "mov ax, cx" \
+    "call dword ptr [bp]" "add sp, 4" "pop bp" "pop es" parm [dx ax] [cx] [bx] value [ax] modify [bx cx dx si di];
 
 static struct { long di, si, bp, z, bx, dx, cx, ax; WORD fl, es, ds, fs, gs, ip, cs, sp, ss; } m;
 
@@ -543,6 +553,19 @@ static void step(void)
             } else outf("%02lx", d[0x100 + n], 0, 0);
         }
         GlobalDosFree(LOWORD(g));
+    } else if (IS("nsup")) {
+        static DWORD api;
+        static BYTE b[300];
+        for (i = 0; i < sizeof b; i++) b[i] = 0;
+        if (num(1) == 0) *(DWORD *)(b + 12) = num(2);
+        else lstrcpy((LPSTR)b, word_[3]);
+        r_ax = 0x1684; r_bx = 0x480;
+        api = vxd_entry(0x480);
+        if (!api) { out("no API"); return; }
+        n = vxd_call(api, (WORD)num(1), b);
+        outf("ax %04lx:", n, 0, 0);
+        for (i = sizeof b; i && !b[i - 1]; i--) ;
+        if (num(1) == 0) for (n = 0; n < i; n++) outf("%02lx", b[n], 0, 0);
     } else if (IS("nse") || IS("nsv") || IS("nv2") || IS("nsi") || IS("nwi") || IS("tod") || IS("npq")) {
         static HINSTANCE lib;
         LPCSTR fn = IS("nse") ? "NETSHAREENUM" : IS("nsv") ? "NETSERVERENUM" : IS("nv2") ? "NETSERVERENUM2"

@@ -1,0 +1,5 @@
+# VXZ.386: the network settings' probe VxD (tests/vxd/vxz.c), an LE VxD with no device ID
+format windows vxd
+option quiet
+option nodefaultlibs
+export VXZ_DDB.1

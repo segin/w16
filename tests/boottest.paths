@@ -169,6 +169,7 @@ win386/                 =build/win386/WIN386.EXE win386* k386* dosx* vsd vdmad v
 msdos/                  cpuflags qemubox win386hdd
 win386/vserver/          vserver vserverlan vredirlan
 win386/vredir/           vredir vredirlan
+win386/vxd/vnetsup*      vnetsup
 win386/tcpip/            tcpip
 win386/ndis/             tcpip
 shell/winsock/           tcpip

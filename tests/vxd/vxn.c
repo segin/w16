@@ -25,7 +25,7 @@
  * VNETSUP, 4 IFSMGR, 8 VREDIR, 10h NWLINK, 20h VNETBIOS, 40h SERVER, 80h
  * SERVER's API procedures, 100h Simulate_Far_Call, Simulate_Push and
  * Simulate_Far_Jmp. VXNApi (32h): the device whose protected-mode API is
- * logged. VXNFrom, VXNTo: of VNETSUP and IFSMGR only
+ * logged (another than SERVER's: with no SERVER there, too). VXNFrom, VXNTo: of VNETSUP and IFSMGR only
  * services VXNFrom to VXNTo.
  *
  * VXNFor=481: the redirector (VREDIR) takes SERVER's place: the services it
@@ -455,7 +455,7 @@ static void start(void)
         if (d->device_id == SERVER_ID) srv = d;
     }
     who = profile("VXNFor", SERVER_ID);
-    if (!srv && who == SERVER_ID) { puts_("VXN no SERVER\r\n"); return; }
+    if (!srv && who == SERVER_ID && profile("VXNApi", SERVER_ID) == SERVER_ID) { puts_("VXN no SERVER\r\n"); return; }
     if (srv) {
         srv_lo = srv->control - SERVER_CTL;
         srv_hi = srv_lo + SERVER_LEN;

@@ -1652,6 +1652,12 @@ W386VNETBIOS := $(W386)/vxd/vnetbiosd.o $(W386)/vxd/vnetbios.o $(W386)/vxd/vxdrt
 $(W386)/VNETBIOS.386: $(W386VNETBIOS) win386/vxd/vnetbios.lnk
 	$(WLINK) @win386/vxd/vnetbios.lnk name $@ option map=$(W386)/vnetbios.map file { $(W386VNETBIOS) }
 	python3 tools/leautodata.py $@
+# VNETSUP.386: what WfW's network drivers share, w16's own (ARCHITECTURE.md 12.50)
+W386VNETSUP := $(W386)/vxd/vnetsupd.o $(W386)/vxd/vnetsup.o $(W386)/vxd/vxdrt.o
+$(W386)/VNETSUP.386: $(W386VNETSUP) win386/vxd/vnetsup.lnk
+	$(WLINK) @win386/vxd/vnetsup.lnk name $@ option map=$(W386)/vnetsup.map file { $(W386VNETSUP) }
+	python3 tools/leautodata.py $@
+win386: $(W386)/VNETSUP.386
 # VCD: w16's virtual COM port device (ARCHITECTURE.md 12.34)
 W386VCD := $(W386)/vxd/vcdddb.o $(W386)/vxd/vcd.o $(W386)/vxd/vxdrt.o
 $(W386)/VCD.386: $(W386VCD) win386/vxd/vcd.lnk
@@ -1838,7 +1844,7 @@ $(W386)/WIN386.EXE: $(W386)/WIN386L.EXE $(W386)/VMM.386 $(W386)/VPICD.386 $(W386
 	python3 tools/mkw3.py $@ $(W386)/WIN386L.EXE WIN386=$(W386)/VMM.386 $(W386MODS)
 
 # VX1-VX2.COM: the WIN386 probes (tests/vxobs.sh; ARCHITECTURE.md 12)
-VXPROBES := $(DOS)/VX1.COM $(DOS)/VX2.COM $(DOS)/VX3.EXE $(DOS)/VX4.COM $(DOS)/VX5.EXE $(DOS)/VX6.COM $(DOS)/VX7.COM $(DOS)/VX8.EXE $(DOS)/VX11.EXE $(DOS)/VX12.COM $(DOS)/VX13.EXE $(DOS)/VX16.EXE $(DOS)/VX17.EXE $(DOS)/VX18.EXE $(DOS)/VX14.COM $(DOS)/VX15.COM $(DOS)/VX19.COM $(DOS)/VX21.COM $(DOS)/MEMLOAD.EXE $(DOS)/MCBCHK.EXE $(DOS)/DOSST.EXE $(DOS)/DPMIPRB.COM $(DOS)/CWDPRB.COM $(DOS)/HRD.COM $(DOS)/VXT.386 $(DOS)/VXI.386 $(DOS)/VXP.386 $(DOS)/VXK.386 $(DOS)/VXF.386 $(DOS)/VXQ.386 $(DOS)/VXS.386 $(DOS)/VXC.386 $(DOS)/VXV.386 $(DOS)/SPK.COM $(DOS)/VXM.386 $(DOS)/VXMR.386 $(DOS)/VXW.386 $(DOS)/VXY.386 $(DOS)/VXE.386 $(DOS)/VXR.386 $(DOS)/VXB.386 $(DOS)/SBD.COM $(DOS)/VXH.386 $(DOS)/VXN.386 $(DOS)/VXL.386 $(DOS)/NBP.EXE $(DOS)/NBD.EXE $(DOS)/VXU.386 $(DOS)/VXG.386 $(DOS)/VXJ.386 $(DOS)/PGT.COM
+VXPROBES := $(DOS)/VX1.COM $(DOS)/VX2.COM $(DOS)/VX3.EXE $(DOS)/VX4.COM $(DOS)/VX5.EXE $(DOS)/VX6.COM $(DOS)/VX7.COM $(DOS)/VX8.EXE $(DOS)/VX11.EXE $(DOS)/VX12.COM $(DOS)/VX13.EXE $(DOS)/VX16.EXE $(DOS)/VX17.EXE $(DOS)/VX18.EXE $(DOS)/VX14.COM $(DOS)/VX15.COM $(DOS)/VX19.COM $(DOS)/VX21.COM $(DOS)/MEMLOAD.EXE $(DOS)/MCBCHK.EXE $(DOS)/DOSST.EXE $(DOS)/DPMIPRB.COM $(DOS)/CWDPRB.COM $(DOS)/HRD.COM $(DOS)/VXT.386 $(DOS)/VXI.386 $(DOS)/VXP.386 $(DOS)/VXK.386 $(DOS)/VXF.386 $(DOS)/VXQ.386 $(DOS)/VXS.386 $(DOS)/VXC.386 $(DOS)/VXV.386 $(DOS)/SPK.COM $(DOS)/VXM.386 $(DOS)/VXMR.386 $(DOS)/VXW.386 $(DOS)/VXY.386 $(DOS)/VXE.386 $(DOS)/VXR.386 $(DOS)/VXB.386 $(DOS)/SBD.COM $(DOS)/VXH.386 $(DOS)/VXN.386 $(DOS)/VXZ.386 $(DOS)/VXL.386 $(DOS)/NBP.EXE $(DOS)/NBD.EXE $(DOS)/VXU.386 $(DOS)/VXG.386 $(DOS)/VXJ.386 $(DOS)/PGT.COM
 vxprobes: $(VXPROBES)
 dos: $(VXPROBES)
 $(B)/tests/vx3.o: tests/apps/vx3ref.h tests/apps/tklog.h
@@ -1998,6 +2004,17 @@ $(B)/tests/vxyddb.o: tests/vxd/vxyddb.asm $(W386VXDHDRS)
 $(DOS)/VXY.386: $(B)/tests/vxyddb.o $(B)/tests/vxy.o $(W386)/vxd/vxdrt.o tests/vxd/vxy.lnk
 	@mkdir -p $(@D)
 	$(WLINK) @tests/vxd/vxy.lnk name $@ file { $(B)/tests/vxyddb.o $(B)/tests/vxy.o $(W386)/vxd/vxdrt.o }
+	python3 tools/leautodata.py $@
+# VXZ.386: the network settings' probe VxD (tests/vxd/vxz.c, tests/smb/nsupcmp.sh)
+$(B)/tests/vxz.o: tests/vxd/vxz.c $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -i=$(WATCOM)/h -i=$(W386INC) -fo=$@ $<
+$(B)/tests/vxzddb.o: tests/vxd/vxzddb.asm $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	$(NASM) -f obj -I$(W386INC)/ -o $@ $<
+$(DOS)/VXZ.386: $(B)/tests/vxzddb.o $(B)/tests/vxz.o $(W386)/vxd/vxdrt.o tests/vxd/vxz.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/vxd/vxz.lnk name $@ file { $(B)/tests/vxzddb.o $(B)/tests/vxz.o $(W386)/vxd/vxdrt.o }
 	python3 tools/leautodata.py $@
 # VXN.386: the file server's probe VxD (tests/vxd/vxn.c, tests/smb/admrun.sh)
 $(B)/tests/vxn.o: tests/vxd/vxn.c $(W386VXDHDRS)

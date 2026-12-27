@@ -1,0 +1,13 @@
+# what the network drivers reported at the start (tests/smb/nsupcmp.sh)
+sleep 1500
+nsup 0 480
+nsup 0 481
+nsup 0 32
+nsup 0 14
+nsup 0 484
+nsup 0 485
+nsup 0 487
+nsup 3 0
+use X: \\W16HOST\DATA
+sum X:\HELLO.TXT 10
+unuse X:
