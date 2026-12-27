@@ -426,3 +426,12 @@ Microseconds for an operation in QEMU (KVM), 640 x 480, `tests/dspeed.sh`:
 | text, a line | 7842 | 466 | 1809 |
 | slanted line | 18931 | 569 | 10358 |
 | a window painted | 110000 | 13725 | 86285 |
+
+Mouse trails are drawn on the screen itself, as without the copies. Made in
+memory like the single pointer, all the images each time, they took so long
+at interrupt time that Windows 3.1's DOSX.EXE now and then ran into garbage
+(Standard mode, trails of 7, under load: 10 of 200 starts failed; with w16's
+DOSX.EXE none of 200). Stopped there, the processor was in real mode in
+DOSX's data, just after the first interrupt that came within another one,
+on the second of its twelve interrupt stacks, none of them overrun: a gap
+in that extender, which a longer interrupt meets more often.
