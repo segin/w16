@@ -1,8 +1,9 @@
-/*
- * driver.c - installable drivers: OpenDriver, CloseDriver,
- * SendDriverMessage, DefDriverProc, GetDriverModuleHandle, GetDriverInfo,
- * GetNextDriver, the boot drivers of SYSTEM.INI [boot] drivers=, and the
- * messages drivers get when a task or Windows ends (ARCHITECTURE.md 10.7).
+/**
+ * @file driver.c
+ * @brief Installable drivers: OpenDriver, CloseDriver, SendDriverMessage,
+ *        DefDriverProc, GetDriverModuleHandle, GetDriverInfo, GetNextDriver,
+ *        the boot drivers of SYSTEM.INI [boot] drivers=, and the messages
+ *        drivers get when a task or Windows ends (ARCHITECTURE.md 10.7).
  *
  * Sources: Windows 3.1 SDK, Programmer's Reference Vol. 1 ch. 25, Vol. 2
  * (the functions, DriverProc), Vol. 3 (DRIVERINFOSTRUCT); the rest is
@@ -62,10 +63,16 @@
  */
 #include "user.h"
 
-#define NDRV    64
+/** How many drivers can be open. */
+#define NDRV        64
+/** The message before a module's DRV_LOAD (UNVERIFIED what it means). */
+#define DRV_FIRST   0
+/** The longest file name and options of a driver, with their NULs. */
+#define FILE_SIZE   128
 
 typedef LRESULT (__far __pascal *DRVPROC)(DWORD, HDRVR, UINT, LPARAM, LPARAM);
 
+/** An open driver. */
 typedef struct DRV {
     WORD used;                  /* the handle is taken */
     WORD listed;                /* in the list (the open has finished) */
@@ -73,279 +80,341 @@ typedef struct DRV {
     HMODULE hmod;
     DRVPROC proc;
     DWORD id;                   /* DRV_OPEN's answer */
-    char alias[128];
+    char alias[FILE_SIZE];
 } DRV;
 
 static DRV __far *drv;          /* NDRV entries, handle h at drv[h - 1] */
 static WORD drvhead;            /* the first handle in the list */
 
+/* ---- the table and the list ---- */
+
+/** @brief Makes the table, once. @return FALSE without memory */
 static BOOL drv_init(void)
 {
-    if (!drv) {
-        HGLOBAL g = GlobalAlloc(GMEM_FIXED | GMEM_SHARE | GMEM_ZEROINIT,
-                                (DWORD)NDRV * sizeof(DRV));
-        if (!g)
-            return FALSE;
-        drv = (DRV __far *)GlobalLock(g);
-    }
+    HGLOBAL g;
+    if (drv)
+        return TRUE;
+    g = GlobalAlloc(GMEM_FIXED | GMEM_SHARE | GMEM_ZEROINIT, (DWORD)NDRV * sizeof(DRV));
+    if (!g)
+        return FALSE;
+    drv = (DRV __far *)GlobalLock(g);
     return TRUE;
 }
 
+/** @brief A handle's entry; good for ever, the table is fixed. */
+static DRV __far *entry(WORD h)
+{
+    return &drv[h - 1];
+}
+
+/** @brief The entry of a handle that is taken; NULL for any other. */
 static DRV __far *drv_of(HDRVR h)
 {
     WORD i = (WORD)h;
-    if (!drv || !i || i > NDRV || !drv[i - 1].used)
-        return 0;
-    return &drv[i - 1];
+    return drv && i && i <= NDRV && entry(i)->used ? entry(i) : NULL;
 }
 
+/** @brief The entry of a driver that is open; NULL for any other handle. */
 static DRV __far *listed(HDRVR h)
 {
     DRV __far *d = drv_of(h);
-    return d && d->listed ? d : 0;
+    return d && d->listed ? d : NULL;
 }
 
-static LRESULT call(WORD h, DWORD id, UINT msg, LPARAM l1, LPARAM l2)
-{
-    DRVPROC p = drv[h - 1].proc;
-    return p(id, (HDRVR)h, msg, l1, l2);
-}
-
-/* is h the first instance of its module in the list? */
+/** @brief Whether h is the first instance of its module in the list. */
 static BOOL first_instance(WORD h)
 {
-    WORD k;
-    for (k = drvhead; k; k = drv[k - 1].next)
-        if (drv[k - 1].hmod == drv[h - 1].hmod)
-            return k == h;
-    return FALSE;
+    WORD k = drvhead;
+    while (k && entry(k)->hmod != entry(h)->hmod)
+        k = entry(k)->next;
+    return k == h;
 }
 
+/** @brief Whether a module has an instance, open or being opened. @param
+ *         except a handle that does not count */
 static BOOL module_open(HMODULE m, WORD except)
 {
     WORD k;
     for (k = 1; k <= NDRV; k++)
-        if (k != except && drv[k - 1].used && drv[k - 1].hmod == m)
+        if (k != except && entry(k)->used && entry(k)->hmod == m)
             return TRUE;
     return FALSE;
 }
 
+/** @brief The link that holds h; the list's end for one that is not in it. */
+static WORD *link_to(WORD h)
+{
+    WORD *link = &drvhead;
+    while (*link && *link != h)
+        link = &entry(*link)->next;
+    return link;
+}
+
+/** @brief Takes a driver out of the list. */
 static void unlist(WORD h)
 {
-    WORD *pk = &drvhead;
-    while (*pk && *pk != h)
-        pk = &drv[*pk - 1].next;
-    if (*pk)
-        *pk = drv[h - 1].next;
-    drv[h - 1].next = 0;
-    drv[h - 1].listed = 0;
+    WORD *link = link_to(h);
+    if (*link)
+        *link = entry(h)->next;
+    entry(h)->next = 0;
+    entry(h)->listed = 0;
 }
 
+/** @brief Puts a driver at the list's end. */
 static void append(WORD h)
 {
-    WORD *pk = &drvhead;
-    while (*pk)
-        pk = &drv[*pk - 1].next;
-    *pk = h;
-    drv[h - 1].next = 0;
-    drv[h - 1].listed = 1;
+    *link_to(0) = h;
+    entry(h)->next = 0;
+    entry(h)->listed = 1;
 }
 
-/* the first word of s (the file) into file; s's rest (after blanks) is
-   returned */
+/** @brief Calls a driver. @param id the identifier it gets */
+static LRESULT call(WORD h, DWORD id, UINT msg, LPARAM l1, LPARAM l2)
+{
+    return entry(h)->proc(id, (HDRVR)h, msg, l1, l2);
+}
+
+/* ---- opening and closing ---- */
+
+/** @brief Whether a character stands between words. */
+static BOOL is_blank(char c)
+{
+    return c == ' ' || c == '\t';
+}
+
+/**
+ * @brief Splits the first word, a file, off a string.
+ * @param s    the string: words apart by blanks and commas
+ * @param file receives the word
+ * @param n    file's size
+ * @return the rest, after blanks
+ */
 static LPSTR split(LPSTR s, LPSTR file, WORD n)
 {
     WORD i = 0;
-    while (*s == ' ' || *s == '\t')
+    while (is_blank(*s))
         s++;
-    while (*s && *s != ' ' && *s != '\t' && *s != ',') {
+    for (; *s && !is_blank(*s) && *s != ','; s++)
         if (i + 1 < n)
             file[i++] = *s;
-        s++;
-    }
     file[i] = 0;
-    while (*s == ' ' || *s == '\t' || *s == ',')
+    while (is_blank(*s) || *s == ',')
         s++;
     return s;
 }
 
-/* open name; boot: a boot driver (no DRV_OPEN) */
+/** @brief Takes the lowest free handle. @return it, 0 if there is none */
+static WORD take_handle(void)
+{
+    WORD h;
+    for (h = 1; h <= NDRV; h++)
+        if (!entry(h)->used) {
+            fmemset(entry(h), 0, sizeof(DRV));
+            entry(h)->used = 1;
+            return h;
+        }
+    return 0;
+}
+
+/** @brief Gives a handle back, and its instance of the module. */
+static void drop_handle(WORD h)
+{
+    HMODULE m = entry(h)->hmod;
+    entry(h)->used = 0;
+    if (m)
+        FreeLibrary(m);
+}
+
+/**
+ * @brief Loads a driver's file.
+ *
+ * No "Cannot find" box for a missing file (3.1: OpenDriver of a name with no
+ * file, MMSYSTEM's "joystick" at boot, DRP's "nothere", gave 0 and nothing on
+ * the screen).
+ * @return FALSE if it is missing, or no driver
+ */
+static BOOL load_file(DRV __far *d, LPCSTR file)
+{
+    UINT mode = SetErrorMode(SEM_NOOPENFILEERRORBOX);
+    HMODULE m = LoadLibrary(file);
+    SetErrorMode(mode);
+    if ((UINT)m < 32)
+        return FALSE;
+    d->hmod = m;
+    d->proc = (DRVPROC)GetProcAddress(m, "DRIVERPROC");
+    return d->proc != 0;
+}
+
+/** @brief Ends a module as its last instance goes: DRV_DISABLE with the
+ *         identifier, DRV_FREE. */
+static void free_driver(WORD h)
+{
+    call(h, entry(h)->id, DRV_DISABLE, 0, 0);
+    call(h, 0, DRV_FREE, 0, 0);
+}
+
+/**
+ * @brief Tells a driver that it is opened.
+ * @param opts its options
+ * @param l    OpenDriver's lParam
+ * @param boot TRUE for a boot driver: no DRV_OPEN
+ * @return FALSE if it does not want to be
+ */
+static BOOL start_driver(WORD h, LPSTR opts, LPARAM l, BOOL boot)
+{
+    BOOL first = !module_open(entry(h)->hmod, h);
+    if (first) {
+        call(h, 0, DRV_FIRST, 0, 0);
+        if (!call(h, 0, DRV_LOAD, 0, 0))
+            return FALSE;
+        call(h, 0, DRV_ENABLE, 0, 0);
+    }
+    if (boot)
+        return TRUE;
+    entry(h)->id = call(h, h, DRV_OPEN, (LPARAM)opts, l);
+    if (entry(h)->id)
+        return TRUE;
+    if (first)
+        free_driver(h);
+    return FALSE;
+}
+
+/**
+ * @brief Opens a driver.
+ * @param name its name in SYSTEM.INI, or its file
+ * @param sec  the section, NULL for [drivers]
+ * @param l    OpenDriver's lParam
+ * @param boot TRUE for a boot driver
+ * @return its handle, 0 on failure
+ */
 static HDRVR open_driver(LPCSTR name, LPCSTR sec, LPARAM l, BOOL boot)
 {
     static char ent[160];       /* (not reentered before it is used up) */
-    char file[128];
-    char opts[128];
-    WORD h, i;
-    DRV __far *d;
-    HMODULE m;
-    BOOL first;
-    LRESULT r;
-
+    char file[FILE_SIZE], opts[FILE_SIZE];
+    WORD h;
     if (!drv_init() || !name || !*name)
         return 0;
-    if (!GetPrivateProfileString(sec ? sec : "drivers", name, "", ent, sizeof ent,
-                                 "SYSTEM.INI")) {
+    if (!GetPrivateProfileString(sec ? sec : "drivers", name, "", ent, sizeof ent, "SYSTEM.INI")) {
         if (sec)
             return 0;
         lstr_cpyn(ent, name, sizeof ent);
     }
     lstr_cpyn(opts, split(ent, file, sizeof file), sizeof opts);
-    for (h = 1; h <= NDRV && drv[h - 1].used; h++)
-        ;
-    if (h > NDRV)
+    h = take_handle();
+    if (!h)
         return 0;
-    d = &drv[h - 1];
-    d->used = 1;
-    d->listed = 0;
-    d->id = 0;
-    d->proc = 0;
-    {
-        /* no "Cannot find" box for a missing file (3.1: OpenDriver of a
-           name with no file, MMSYSTEM's "joystick" at boot, DRP's
-           "nothere", gave 0 and nothing on the screen) */
-        UINT em = SetErrorMode(SEM_NOOPENFILEERRORBOX);
-        m = LoadLibrary(file);
-        SetErrorMode(em);
-    }
-    if ((UINT)m < 32) {
-        d->used = 0;
+    lstr_cpyn(entry(h)->alias, name, FILE_SIZE);
+    if (!load_file(entry(h), file) || !start_driver(h, opts, l, boot)) {
+        drop_handle(h);
         return 0;
-    }
-    d = &drv[h - 1];
-    d->hmod = m;
-    d->proc = (DRVPROC)GetProcAddress(m, "DRIVERPROC");
-    if (!d->proc) {
-        d->used = 0;
-        FreeLibrary(m);
-        return 0;
-    }
-    for (i = 0; i + 1 < sizeof d->alias && name[i]; i++)
-        d->alias[i] = name[i];
-    d->alias[i] = 0;
-    first = !module_open(m, h);
-    if (first) {
-        call(h, 0, 0, 0, 0);
-        if (!call(h, 0, DRV_LOAD, 0, 0)) {
-            drv[h - 1].used = 0;
-            FreeLibrary(m);
-            return 0;
-        }
-        call(h, 0, DRV_ENABLE, 0, 0);
-    }
-    if (!boot) {
-        r = call(h, h, DRV_OPEN, (LPARAM)(LPSTR)opts, l);
-        if (!r) {
-            if (first) {
-                call(h, 0, DRV_DISABLE, 0, 0);
-                call(h, 0, DRV_FREE, 0, 0);
-            }
-            drv[h - 1].used = 0;
-            FreeLibrary(m);
-            return 0;
-        }
-        drv[h - 1].id = r;
     }
     append(h);
     return (HDRVR)h;
 }
 
+/** @brief USER.252. @return the handle, 0 on failure */
 HDRVR WINAPI OpenDriver(LPCSTR name, LPCSTR sec, LPARAM l)
 {
     return open_driver(name, sec, l, FALSE);
 }
 
-/* the module's last instance: DRV_DISABLE (with the identifier), DRV_FREE */
-static void free_driver(WORD h)
-{
-    call(h, drv[h - 1].id, DRV_DISABLE, 0, 0);
-    call(h, 0, DRV_FREE, 0, 0);
-}
-
+/** @brief USER.253. @return DRV_CLOSE's answer: 0, and the driver stays open;
+ *         0 for a bad handle */
 LRESULT WINAPI CloseDriver(HDRVR hd, LPARAM l1, LPARAM l2)
 {
     DRV __far *d = listed(hd);
     WORD h = (WORD)hd;
-    HMODULE m;
-    LRESULT r;
-    if (!d)
-        return 0;
-    r = call(h, d->id, DRV_CLOSE, l1, l2);
+    LRESULT r = d ? call(h, d->id, DRV_CLOSE, l1, l2) : 0;
     if (!r)
         return 0;
-    d = &drv[h - 1];
     d->id = 0;
-    m = d->hmod;
-    if (!module_open(m, h))
+    if (!module_open(d->hmod, h))
         free_driver(h);
     unlist(h);
-    drv[h - 1].used = 0;
-    FreeLibrary(m);
+    drop_handle(h);
     return r;
 }
 
+/* ---- the other functions ---- */
+
+/** @brief USER.251. @return the driver's answer; 0 for a bad handle */
 LRESULT WINAPI SendDriverMessage(HDRVR hd, UINT msg, LPARAM l1, LPARAM l2)
 {
     DRV __far *d = listed(hd);
-    if (!d)
-        return 0;
-    return call((WORD)hd, d->id, msg, l1, l2);
+    return d ? call((WORD)hd, d->id, msg, l1, l2) : 0;
 }
 
+/**
+ * @brief USER.255. @return 1 for the messages every driver takes, 0 for others and
+ *        for a handle that is not taken
+ */
 LRESULT WINAPI DefDriverProc(DWORD id, HDRVR hd, UINT msg, LPARAM l1, LPARAM l2)
 {
     (void)id, (void)l1, (void)l2;
     if (!drv_of(hd))
         return 0;
     switch (msg) {
-    case DRV_LOAD: case DRV_ENABLE: case DRV_DISABLE: case DRV_FREE:
+    case DRV_LOAD:
+    case DRV_ENABLE:
+    case DRV_DISABLE:
+    case DRV_FREE:
     case DRV_INSTALL:
         return 1;
     }
     return 0;
 }
 
+/** @brief USER.254. @return 0 for a bad handle */
 HINSTANCE WINAPI GetDriverModuleHandle(HDRVR hd)
 {
     DRV __far *d = listed(hd);
     return d ? d->hmod : 0;
 }
 
+/**
+ * @brief USER.256. @param dis receives it; its length is set by the caller
+ * @return FALSE for a bad handle or length
+ */
 BOOL WINAPI GetDriverInfo(HDRVR hd, DRIVERINFOSTRUCT __far *dis)
 {
     DRV __far *d = listed(hd);
-    WORD i;
     if (!d || GP_BAD(dis) || dis->length != sizeof(DRIVERINFOSTRUCT))
         return FALSE;
     dis->hDriver = hd;
     dis->hModule = d->hmod;
-    for (i = 0; i < sizeof dis->szAliasName && d->alias[i]; i++)
-        dis->szAliasName[i] = d->alias[i];
-    if (i < sizeof dis->szAliasName)
-        dis->szAliasName[i] = 0;
+    lstr_cpyn(dis->szAliasName, d->alias, sizeof dis->szAliasName);
     return TRUE;
 }
 
+/**
+ * @brief USER.257.
+ * @param hd    a driver, 0 for the list's start (its end with GND_REVERSE)
+ * @param flags GND_ flags
+ * @return the next one, 0 for none
+ */
 HDRVR WINAPI GetNextDriver(HDRVR hd, DWORD flags)
 {
-    WORD h = (WORD)hd, k, prev;
-    BOOL firsts = (flags & GND_FIRSTINSTANCEONLY) != 0;
+    BOOL firsts = (flags & GND_FIRSTINSTANCEONLY) != 0, back = (flags & GND_REVERSE) != 0;
+    WORD h = (WORD)hd, k, last = 0;
     if (!drv || (h && !listed(hd)))
         return 0;
-    if (!(flags & GND_REVERSE)) {
-        for (k = h ? drv[h - 1].next : drvhead; k; k = drv[k - 1].next)
-            if (!firsts || first_instance(k))
-                return (HDRVR)k;
-        return 0;
+    /* backwards: the last match before h */
+    for (k = h && !back ? entry(h)->next : drvhead; k && !(back && k == h); k = entry(k)->next) {
+        if (firsts && !first_instance(k))
+            continue;
+        if (!back)
+            return (HDRVR)k;
+        last = k;
     }
-    /* backwards: the last match before h (before the end with 0) */
-    prev = 0;
-    for (k = drvhead; k && k != h; k = drv[k - 1].next)
-        if (!firsts || first_instance(k))
-            prev = k;
-    return (HDRVR)prev;
+    return (HDRVR)last;
 }
 
-/* [boot] drivers= of SYSTEM.INI, at the first InitApp once Windows is up */
+/* ---- the drivers and Windows ---- */
+
+/**
+ * @brief Opens the drivers of SYSTEM.INI's [boot] drivers=, at the first InitApp
+ *        once Windows is up.
+ */
 void open_boot_drivers(void)
 {
     static BOOL done;
@@ -364,68 +433,65 @@ void open_boot_drivers(void)
     }
 }
 
-/* each module's first instance, in the list's order */
-/* the drivers listed now, in order: a driver closing itself (or
-   another) from its DriverProc ended a walk of the live list early (USER
-   audit, sweep) */
+/**
+ * @brief The open drivers now, in the list's order.
+ *
+ * A copy: a driver closing itself (or another) from its DriverProc
+ * ended a walk of the live list early (USER audit, sweep).
+ * @param l receives up to NDRV handles
+ * @return how many
+ */
 static WORD list_now(WORD *l)
 {
     WORD k, n = 0;
-    for (k = drvhead; k && n < NDRV; k = drv[k - 1].next)
-        l[n++] = k;
+    if (drv)
+        for (k = drvhead; k && n < NDRV; k = entry(k)->next)
+            l[n++] = k;
     return n;
 }
 
-static void to_firsts(UINT msg, LPARAM l1)
+/** @brief Whether a driver of list_now's is still one to send to. */
+static BOOL still_first(WORD h)
 {
-    WORD l[NDRV], i, n;
-    if (!drv)
-        return;
-    n = list_now(l);
-    for (i = 0; i < n; i++)
-        if (drv[l[i] - 1].used && first_instance(l[i]))
-            call(l[i], drv[l[i] - 1].id, msg, l1, 0);
+    return entry(h)->used && first_instance(h);
 }
 
-/* msg to each module's first instance with its identifier, in the
-   list's order or (back) backwards */
-static void to_firsts_id(UINT msg, BOOL back)
+/**
+ * @brief Sends a message to each module's first instance, with its identifier.
+ * @param l1   its lParam1
+ * @param back TRUE to go through the list backwards
+ */
+static void to_firsts(UINT msg, LPARAM l1, BOOL back)
 {
-    WORD l[NDRV], i, n, k;
-    if (!drv)
-        return;
-    n = list_now(l);
+    WORD l[NDRV], n = list_now(l), i, h;
     for (i = 0; i < n; i++) {
-        k = l[back ? n - 1 - i : i];
-        if (drv[k - 1].used && first_instance(k))
-            call(k, drv[k - 1].id, msg, 0, 0);
+        h = l[back ? n - 1 - i : i];
+        if (still_first(h))
+            call(h, entry(h)->id, msg, l1, 0);
     }
 }
 
-/* a task ends (USER's signal procedure, in its context; killed: after a
-   fault, DRVEA_ABNORMALEXIT, UNVERIFIED) */
+/** @brief A task ends: USER's signal procedure, in its context. @param killed
+ *         TRUE after a fault (DRVEA_ABNORMALEXIT, UNVERIFIED) */
 void drivers_task_exit(BOOL killed)
 {
-    to_firsts(DRV_EXITAPPLICATION, killed ? DRVEA_ABNORMALEXIT : DRVEA_NORMALEXIT);
+    to_firsts(DRV_EXITAPPLICATION, killed ? DRVEA_ABNORMALEXIT : DRVEA_NORMALEXIT, FALSE);
 }
 
-/* around a DOS program in Standard mode: DRV_DISABLE (enable FALSE),
-   the list backwards, or DRV_ENABLE, the list forwards, to each module's
-   first instance, with its identifier */
+/** @brief Around a DOS program in Standard mode: DRV_DISABLE, the list
+ *         backwards, or DRV_ENABLE, forwards. @param enable TRUE after it */
 void drivers_oem(BOOL enable)
 {
-    to_firsts_id(enable ? DRV_ENABLE : DRV_DISABLE, !enable);
+    to_firsts(enable ? DRV_ENABLE : DRV_DISABLE, 0, !enable);
 }
 
-/* Windows ends (ExitWindows) */
+/** @brief Windows ends (ExitWindows). */
 void drivers_exit_session(void)
 {
     WORD l[NDRV], i, n;
-    to_firsts(DRV_EXITSESSION, 0);
-    if (!drv)
-        return;
+    to_firsts(DRV_EXITSESSION, 0, FALSE);
     n = list_now(l);
     for (i = 0; i < n; i++)
-        if (drv[l[i] - 1].used && first_instance(l[i]))
+        if (still_first(l[i]))
             free_driver(l[i]);
 }

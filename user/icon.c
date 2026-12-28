@@ -1,5 +1,6 @@
-/*
- * icon.c - icons, cursors and bitmaps from resources.
+/**
+ * @file icon.c
+ * @brief Icons, cursors and bitmaps from resources.
  *
  * An HICON or HCURSOR is a global block holding a 12-byte header (hot spot
  * x, y, width, height, bytes per row, planes, bits per pixel), the AND mask
@@ -15,11 +16,13 @@
 
 extern HMODULE hModDisplay;
 
+/** An icon's or cursor's header; its AND mask and image follow. */
 typedef struct ICONHDR {
     int  hotx, hoty, cx, cy, wbytes;
     BYTE planes, bpp;
 } ICONHDR;
 
+/** A loaded icon or cursor. */
 typedef struct CACHE {
     WORD next;
     HMODULE mod;
@@ -30,6 +33,93 @@ typedef struct CACHE {
 typedef CACHE __near *PCACHE;
 static WORD cache;
 
+/** The most an icon's side is, and what the system's are chosen for. */
+#define SIDE_MAX    1024
+#define ICON_SIDE   32
+/** An icon or cursor directory: its header's size, an entry's. */
+#define DIR_HEAD    6
+#define DIR_ENTRY   14
+/** The numbers of the display's own cursors and icons. */
+#define SYS_FIRST   32512
+#define SYS_LAST    32645
+/** The first atom of a string. */
+#define STRING_ATOM 0xC000u
+/** GetIconID's type for a cursor. */
+#define TYPE_CURSOR 1
+
+/* ---- blocks ---- */
+
+/** @brief The bytes of a row of a device bitmap's plane. */
+static WORD row_bytes(int cx, int bpp)
+{
+    return ((cx * bpp + 15) / 16) * 2;
+}
+
+/** @brief The size of an icon's AND mask. */
+static DWORD mask_size(const ICONHDR __far *h)
+{
+    return (DWORD)h->wbytes * h->cy;
+}
+
+/** @brief The size of an icon's image. */
+static DWORD image_size(const ICONHDR __far *h)
+{
+    return (DWORD)row_bytes(h->cx, h->bpp) * h->cy * h->planes;
+}
+
+/** @brief An icon's AND mask. */
+static BYTE __far *mask_of(ICONHDR __far *h)
+{
+    return (BYTE __far *)(h + 1);
+}
+
+/** @brief An icon's image. */
+static BYTE __far *image_of(ICONHDR __far *h)
+{
+    return mask_of(h) + mask_size(h);
+}
+
+/** @brief Makes an icon's block, its bits not filled. @param head its header
+ *         (wbytes is set here) @return it, 0 without memory */
+static HGLOBAL new_block(ICONHDR *head)
+{
+    ICONHDR __far *h;
+    HGLOBAL g;
+    head->wbytes = row_bytes(head->cx, 1);
+    g = GlobalAlloc(GMEM_MOVEABLE | GMEM_SHARE, sizeof(ICONHDR) + mask_size(head) + image_size(head));
+    if (!g)
+        return 0;
+    h = (ICONHDR __far *)GlobalLock(g);
+    if (!h) {
+        GlobalFree(g);
+        return 0;
+    }
+    *h = *head;
+    GlobalUnlock(g);
+    return g;
+}
+
+/**
+ * @brief Moves a block's contents into another, which gets its size.
+ * @param to   the block to fill; it may be discarded
+ * @param from the block to empty; freed
+ * @return FALSE without memory, both as they were
+ */
+static BOOL move_block(HGLOBAL to, HGLOBAL from)
+{
+    DWORD n = GlobalSize(from);
+    if (!GlobalReAlloc(to, n, GMEM_MOVEABLE))
+        return FALSE;
+    fmemcpy(GlobalLock(to), GlobalLock(from), (WORD)n);
+    GlobalUnlock(to);
+    GlobalUnlock(from);
+    GlobalFree(from);
+    return TRUE;
+}
+
+/* ---- from a DIB ---- */
+
+/** @brief How many colours a DIB's table has. */
 static int dib_colors(const BITMAPINFOHEADER __far *bi)
 {
     if (bi->biClrUsed)
@@ -37,169 +127,160 @@ static int dib_colors(const BITMAPINFOHEADER __far *bi)
     return bi->biBitCount <= 8 ? 1 << bi->biBitCount : 0;
 }
 
-/* make an icon/cursor block from an RT_ICON/RT_CURSOR resource (DIB) */
+/**
+ * @brief Gets a DIB's bits in a bitmap's format.
+ * @param bm   a bitmap of that format, deleted here; 0: nothing is done
+ * @param cy   the DIB's height
+ * @param bits its bits
+ * @param bi   its header and colours
+ * @param out  receives them
+ * @param size how many bytes
+ */
+static void convert(HBITMAP bm, int cy, const BYTE __far *bits, const BITMAPINFO __far *bi,
+                    BYTE __far *out, DWORD size)
+{
+    if (!bm)
+        return;
+    SetDIBits(hdcScreen, bm, 0, cy, bits, (BITMAPINFO __far *)bi, DIB_RGB_COLORS);
+    GetBitmapBits(bm, size, out);
+    DeleteObject(bm);
+}
+
+/**
+ * @brief Makes a block from an RT_ICON or RT_CURSOR resource (a DIB).
+ *
+ * An icon's "hot spot" is its centre (3.1: Program Manager's .GRP files keep
+ * 16,16 in the icon headers DumpIcon gives).
+ * @param res    the resource
+ * @param cursor TRUE for a cursor: monochrome, its hot spot before the DIB
+ * @return the block; 0 without memory, or for a resource that is none (none,
+ *         rather than a block's size wrapped or a lock of nothing written
+ *         through; USER audit, H27). UNVERIFIED: 2.x-format resources
+ */
 static HGLOBAL make_block(const BYTE __far *res, BOOL cursor)
 {
-    const BITMAPINFOHEADER __far *bi;
-    int hotx = 0, hoty = 0, cx, cy, wb, nc, planes, bpp;
-    const BYTE __far *xorbits, *andbits;
-    HGLOBAL g;
-    BYTE __far *p;
-    DWORD xorsize, andsize;
-    HBITMAP bm;
     static struct { BITMAPINFOHEADER h; RGBQUAD c[2]; } mono = {
         { sizeof(BITMAPINFOHEADER), 0, 0, 1, 1, 0, 0, 0, 0, 2, 0 },
         { { 0, 0, 0, 0 }, { 255, 255, 255, 0 } }
     };
+    const BITMAPINFOHEADER __far *bi;
+    BITMAPINFO __far *xb;
+    const BYTE __far *bits;
+    ICONHDR head, __far *h;
+    HGLOBAL g, gb;
+    WORD hsize;
+    int nc;
     if (cursor) {
-        hotx = ((const WORD __far *)res)[0];
-        hoty = ((const WORD __far *)res)[1];
+        head.hotx = ((const WORD __far *)res)[0];
+        head.hoty = ((const WORD __far *)res)[1];
         res += 4;
     }
     bi = (const BITMAPINFOHEADER __far *)res;
     if (bi->biSize != sizeof(BITMAPINFOHEADER))
-        return 0;                       /* UNVERIFIED: 2.x-format resources */
-    cx = (int)bi->biWidth;
-    cy = (int)bi->biHeight / 2;
-    /* an icon's "hot spot" is its centre (3.1: Program Manager's .GRP
-       files keep 16,16 in the icon headers DumpIcon gives) */
-    if (!cursor) {
-        hotx = cx / 2;
-        hoty = cy / 2;
-    }
+        return 0;
+    head.cx = (int)bi->biWidth;
+    head.cy = (int)bi->biHeight / 2;
     nc = dib_colors(bi);
-    /* (a resource that is no icon: none, rather than a block's size
-       wrapped or a lock of nothing written through; USER audit, H27) */
-    if (cx <= 0 || cy <= 0 || cx > 1024 || cy > 1024 || nc < 0 || nc > 256)
+    if (head.cx <= 0 || head.cy <= 0 || head.cx > SIDE_MAX || head.cy > SIDE_MAX || nc < 0 || nc > 256)
         return 0;
-    xorbits = res + bi->biSize + nc * sizeof(RGBQUAD);
-    {
-        DWORD xrow = ((cx * bi->biBitCount + 31) / 32) * 4;
-        andbits = xorbits + xrow * cy;
+    if (!cursor) {
+        head.hotx = head.cx / 2;
+        head.hoty = head.cy / 2;
     }
-    wb = ((cx + 15) / 16) * 2;
-    if (cursor || bi->biBitCount == 1) {
-        planes = bpp = 1;
-        if (!cursor) {
-            planes = GetDeviceCaps(hdcScreen, PLANES);
-            bpp = GetDeviceCaps(hdcScreen, BITSPIXEL);
-        }
-    } else {
-        planes = GetDeviceCaps(hdcScreen, PLANES);
-        bpp = GetDeviceCaps(hdcScreen, BITSPIXEL);
-    }
-    andsize = (DWORD)wb * cy;
-    xorsize = (DWORD)(((cx * bpp + 15) / 16) * 2) * cy * planes;
-    g = GlobalAlloc(GMEM_MOVEABLE | GMEM_SHARE, sizeof(ICONHDR) + andsize + xorsize);
-    if (!g)
+    head.planes = cursor ? 1 : (BYTE)GetDeviceCaps(hdcScreen, PLANES);
+    head.bpp = cursor ? 1 : (BYTE)GetDeviceCaps(hdcScreen, BITSPIXEL);
+    /* the DIB's header with the image's height alone, not the mask's too */
+    hsize = (WORD)bi->biSize + nc * sizeof(RGBQUAD);
+    gb = GlobalAlloc(GMEM_MOVEABLE, hsize);
+    if (!gb)
         return 0;
-    p = (BYTE __far *)GlobalLock(g);
-    if (!p) {
-        GlobalFree(g);
+    g = new_block(&head);
+    if (!g) {
+        GlobalFree(gb);
         return 0;
     }
-    {
-        ICONHDR __far *h = (ICONHDR __far *)p;
-        h->hotx = hotx;
-        h->hoty = hoty;
-        h->cx = cx;
-        h->cy = cy;
-        h->wbytes = wb;
-        h->planes = (BYTE)planes;
-        h->bpp = (BYTE)bpp;
-    }
-    /* the AND mask: a mono bitmap from the DIB's mask */
-    mono.h.biWidth = cx;
-    mono.h.biHeight = cy;
-    bm = CreateBitmap(cx, cy, 1, 1, NULL);
-    if (bm) {
-        SetDIBits(hdcScreen, bm, 0, cy, andbits, (BITMAPINFO __far *)&mono, DIB_RGB_COLORS);
-        GetBitmapBits(bm, andsize, p + sizeof(ICONHDR));
-        DeleteObject(bm);
-    }
-    /* the XOR image, in the device's format */
-    {
-        BITMAPINFOHEADER __far *xb;
-        HGLOBAL hx = GlobalAlloc(GMEM_MOVEABLE, bi->biSize + nc * sizeof(RGBQUAD));
-        xb = hx ? (BITMAPINFOHEADER __far *)GlobalLock(hx) : 0;
-        if (!xb) {
-            if (hx)
-                GlobalFree(hx);
-            GlobalUnlock(g);
-            GlobalFree(g);
-            return 0;
-        }
-        fmemcpy(xb, bi, (WORD)(bi->biSize + nc * sizeof(RGBQUAD)));
-        xb->biHeight = cy;
-        if (planes == 1 && bpp == 1)
-            bm = CreateBitmap(cx, cy, 1, 1, NULL);
-        else
-            bm = CreateCompatibleBitmap(hdcScreen, cx, cy);
-        if (bm) {
-            SetDIBits(hdcScreen, bm, 0, cy, xorbits, (BITMAPINFO __far *)xb, DIB_RGB_COLORS);
-            GetBitmapBits(bm, xorsize, p + sizeof(ICONHDR) + andsize);
-            DeleteObject(bm);
-        }
-        GlobalUnlock(hx);
-        GlobalFree(hx);
-    }
+    xb = (BITMAPINFO __far *)GlobalLock(gb);
+    fmemcpy(xb, bi, hsize);
+    xb->bmiHeader.biHeight = head.cy;
+    h = (ICONHDR __far *)GlobalLock(g);
+    bits = res + hsize;
+    convert(head.planes == 1 && head.bpp == 1 ? CreateBitmap(head.cx, head.cy, 1, 1, NULL)
+                                              : CreateCompatibleBitmap(hdcScreen, head.cx, head.cy),
+            head.cy, bits, xb, image_of(h), image_size(h));
+    /* the mask follows the image, its rows whole DWORDs */
+    bits += (DWORD)((head.cx * bi->biBitCount + 31) / 32) * 4 * head.cy;
+    mono.h.biWidth = head.cx;
+    mono.h.biHeight = head.cy;
+    convert(CreateBitmap(head.cx, head.cy, 1, 1, NULL), head.cy, bits, (BITMAPINFO __far *)&mono,
+            mask_of(h), mask_size(h));
     GlobalUnlock(g);
+    GlobalUnlock(gb);
+    GlobalFree(gb);
     return g;
 }
 
-/* pick the image of an icon/cursor directory that suits the display:
-   32x32, the most bits per pixel the display has, and among those the
-   most colours it has (an icon entry's bColorCount, 3.1 SDK vol. 4, 1.2.1;
-   a cursor's is 0). Observed on 3.1: DRIVERS.CPL's and SND.CPL's icons
-   have two 4-bit images, of 8 and of 16 colours, and VGA shows the
-   16-colour one (w16 took the first, the 8-colour one, in other colours).
-   UNVERIFIED: Windows' choice in other cases */
+/**
+ * @brief Picks the image of an icon or cursor directory that suits the
+ *        display: 32x32, the most bits per pixel the display has, and among
+ *        those the most colours it has (an icon entry's bColorCount, 3.1 SDK
+ *        vol. 4, 1.2.1; a cursor's is 0).
+ *
+ * Observed on 3.1: DRIVERS.CPL's and SND.CPL's icons have two 4-bit images, of
+ * 8 and of 16 colours, and VGA shows the 16-colour one (w16 took the first, the
+ * 8-colour one, in other colours). UNVERIFIED: Windows' choice in other cases.
+ * @param dir    the directory
+ * @param cursor TRUE for a cursor's
+ * @return the image's id, 0 for an empty directory
+ */
 static WORD pick(const BYTE __far *dir, BOOL cursor)
 {
-    WORD n = ((const WORD __far *)dir)[2], i, best = 0;
-    int bestbits = -1, bestcol = -1;
     int maxbits = GetDeviceCaps(hdcScreen, PLANES) * GetDeviceCaps(hdcScreen, BITSPIXEL);
-    int maxcol = GetDeviceCaps(hdcScreen, NUMCOLORS);
-    for (i = 0; i < n; i++) {
-        const BYTE __far *e = dir + 6 + 14 * i;
-        int w, bits, col = 0;
-        if (cursor) {
-            w = ((const WORD __far *)e)[0];
-            bits = ((const WORD __far *)e)[3];
-        } else {
-            w = e[0];
-            bits = ((const WORD __far *)e)[3];
-            col = e[2];
-        }
-        if (w != 32 && n > 1)
-            continue;
-        if (bits > maxbits)
+    int maxcol = GetDeviceCaps(hdcScreen, NUMCOLORS), bestbits = -1, bestcol = -1, side, bits, col;
+    WORD n = ((const WORD __far *)dir)[2], i, best = 0;
+    const BYTE __far *e = dir + DIR_HEAD;
+    const WORD __far *v;
+    for (i = 0; i < n; i++, e += DIR_ENTRY) {
+        v = (const WORD __far *)e;
+        side = cursor ? v[0] : e[0];
+        col = cursor ? 0 : e[2];
+        bits = v[3];
+        if ((side != ICON_SIDE && n > 1) || bits > maxbits)
             continue;
         if (col > maxcol && maxcol > 0)
             col = -1;           /* more colours than shown: a last choice */
         if (bits > bestbits || (bits == bestbits && col > bestcol)) {
             bestbits = bits;
             bestcol = col;
-            best = ((const WORD __far *)e)[6];
+            best = v[6];
         }
     }
-    if (!best && n)
-        best = ((const WORD __far *)(dir + 6))[6];
-    return best;
+    return best || !n ? best : ((const WORD __far *)(dir + DIR_HEAD))[6];
 }
 
-/* RT_ICON/RT_CURSOR data as LoadResource gives it: the DIB of the file,
-   or already a device-format block when the module's resource handler is
-   USER's (LoadDIBIconHandler/LoadDIBCursorHandler below, which w16's
-   KERNEL installs for every module loaded after USER, as 3.1's does: 9.4) */
+/* ---- the resource handlers ---- */
+
+/**
+ * @brief Whether a resource's data is a DIB.
+ *
+ * RT_ICON and RT_CURSOR data as LoadResource gives it: the DIB of the file, or
+ * already a device-format block when the module's resource handler is USER's
+ * (LoadDIBIconHandler and LoadDIBCursorHandler below, which w16's KERNEL installs
+ * for every module loaded after USER, as 3.1's does: 9.4).
+ */
 static BOOL is_dib(const BYTE __far *p, BOOL cursor)
 {
     return *(const DWORD __far *)(p + (cursor ? 4 : 0)) == sizeof(BITMAPINFOHEADER);
 }
 
+/**
+ * @brief Makes a block of a loaded resource. @param p its data, or NULL @param size
+ *        its size in the file @return the block, 0 on failure
+ */
 static HGLOBAL block_from_resource(const BYTE __far *p, WORD size, BOOL cursor)
 {
+    const ICONHDR __far *h;
     HGLOBAL g;
+    DWORD need;
     WORD n;
     if (!p)
         return 0;
@@ -210,13 +291,10 @@ static HGLOBAL block_from_resource(const BYTE __far *p, WORD size, BOOL cursor)
        DIB handler made (below) is in the device's format, which may be
        bigger (256 colours: a 32 x 32 icon of 16 colours takes 744 bytes in
        the file and 1166 as the device's): the whole of it, then */
-    {
-        const ICONHDR __far *h = (const ICONHDR __far *)p;
-        DWORD need = sizeof(ICONHDR) + (DWORD)h->wbytes * h->cy +
-                     (DWORD)(((h->cx * h->bpp + 15) / 16) * 2) * h->cy * h->planes;
-        if (size && need > size && need <= n)
-            size = (WORD)need;
-    }
+    h = (const ICONHDR __far *)p;
+    need = sizeof(ICONHDR) + mask_size(h) + image_size(h);
+    if (size && need > size && need <= n)
+        size = (WORD)need;
     if (size && size < n)
         n = size;
     g = GlobalAlloc(GMEM_MOVEABLE | GMEM_SHARE, n);
@@ -227,213 +305,224 @@ static HGLOBAL block_from_resource(const BYTE __far *p, WORD size, BOOL cursor)
     return g;
 }
 
-/* The resource handlers (USER.356, 357; KERNEL calls them as
-   handler(hMem, hModule, hResInfo), SetResourceHandler's interface, 3.1
-   SDK): read the resource's DIB from the file and return a discardable
-   block in device format (TK26: 3.1's icon blocks are discardable, 0100h).
-   hMem is the discarded block to reuse, or 0. */
-static HGLOBAL dib_handler(HGLOBAL hmem, HMODULE mod, HRSRC res, BOOL cursor)
+/** @brief Makes a block of a DIB in a block. @param g the
+ *         block with the DIB; it stays @return the new one, 0 if g holds none */
+static HGLOBAL block_of(HGLOBAL g, BOOL cursor)
+{
+    const BYTE __far *p = (const BYTE __far *)GlobalLock(g);
+    HGLOBAL blk;
+    if (!p)
+        return 0;
+    blk = is_dib(p, cursor) ? make_block(p, cursor) : 0;
+    GlobalUnlock(g);
+    return blk;
+}
+
+/** @brief Reads a resource from its file. @return a block with it, 0 on
+ *         failure */
+static HGLOBAL read_resource(HMODULE mod, HRSRC res)
 {
     DWORD size = SizeofResource(mod, res);
-    HGLOBAL raw, blk;
-    HFILE f;
-    BYTE __far *p, __far *q;
-    DWORD n;
-    /* a block that holds data (not discarded) is the resource itself, as
-       KERNEL's default handler, which 3.1's handler calls first, gives it
-       back (TK81): Win32s's icon handler fills an AllocResource block with
-       a Win32 program's icon and calls this one with it. w16 read the
-       file's bytes instead, WIN32S.EXE's own, and the icon was lost */
-    if (hmem && !(GlobalFlags(hmem) & GMEM_DISCARDED)) {
-        p = (BYTE __far *)GlobalLock(hmem);
-        blk = p && is_dib(p, cursor) ? make_block(p, cursor) : 0;
-        {
-            char b[80];
-            wsprintf(b, "DIB %s handler: a block that holds data, %s\r\n",
-                     (LPCSTR)(cursor ? "cursor" : "icon"), (LPCSTR)(blk ? "a DIB" : "not a DIB"));
-            ulog(b);
-        }
-        if (p)
-            GlobalUnlock(hmem);
-        if (!blk)
-            return hmem;
-        n = GlobalSize(blk);
-        if (!GlobalReAlloc(hmem, n, GMEM_MOVEABLE)) {
-            GlobalFree(blk);
-            return 0;
-        }
-        fmemcpy(GlobalLock(hmem), GlobalLock(blk), (WORD)n);
-        GlobalUnlock(hmem);
-        GlobalUnlock(blk);
-        GlobalFree(blk);
-        return hmem;
+    HGLOBAL g = size ? GlobalAlloc(GMEM_MOVEABLE, size) : 0;
+    HFILE f = g ? AccessResource(mod, res) : HFILE_ERROR;
+    BOOL ok = FALSE;
+    if (f != HFILE_ERROR) {
+        ok = _lread(f, GlobalLock(g), (UINT)size) == (UINT)size;
+        GlobalUnlock(g);
+        _lclose(f);
     }
-    if (!size)
-        return 0;
-    raw = GlobalAlloc(GMEM_MOVEABLE, size);
+    if (g && !ok) {
+        GlobalFree(g);
+        g = 0;
+    }
+    return g;
+}
+
+/**
+ * @brief The resource handlers' work (USER.356, 357): reads the resource's DIB
+ *        from the file and returns a discardable block in device format (TK26:
+ *        3.1's icon blocks are discardable, 0100h).
+ *
+ * KERNEL calls them as handler(hMem, hModule, hResInfo), SetResourceHandler's
+ * interface (3.1 SDK). A block that holds data (not discarded) is the resource
+ * itself, as KERNEL's default handler, which 3.1's handler calls first, gives
+ * it back (TK81): Win32s's icon handler fills an AllocResource block with a
+ * Win32 program's icon and calls this one with it. w16 read the file's bytes
+ * instead, WIN32S.EXE's own, and the icon was lost.
+ * @param hmem   the discarded block to reuse, one with data, or 0
+ * @param cursor TRUE for a cursor
+ * @return the block, 0 on failure
+ */
+static HGLOBAL dib_handler(HGLOBAL hmem, HMODULE mod, HRSRC res, BOOL cursor)
+{
+    BOOL full = hmem && !(GlobalFlags(hmem) & GMEM_DISCARDED);
+    HGLOBAL raw = full ? hmem : read_resource(mod, res), blk;
+    char b[80];
     if (!raw)
         return 0;
-    p = (BYTE __far *)GlobalLock(raw);
-    f = AccessResource(mod, res);
-    if (f == HFILE_ERROR || _lread(f, p, (UINT)size) != (UINT)size) {
-        if (f != HFILE_ERROR)
-            _lclose(f);
-        GlobalUnlock(raw);
-        GlobalFree(raw);
+    blk = block_of(raw, cursor);
+    if (full) {
+        wsprintf(b, "DIB %s handler: a block that holds data, %s\r\n",
+                 (LPCSTR)(cursor ? "cursor" : "icon"), (LPCSTR)(blk ? "a DIB" : "not a DIB"));
+        ulog(b);
+        if (!blk || move_block(hmem, blk))
+            return hmem;
+        GlobalFree(blk);
         return 0;
     }
-    _lclose(f);
-    blk = is_dib(p, cursor) ? make_block(p, cursor) : 0;
-    GlobalUnlock(raw);
     GlobalFree(raw);
     if (!blk)
         return 0;
-    n = GlobalSize(blk);
-    if (hmem && GlobalReAlloc(hmem, n, GMEM_MOVEABLE)) {
-        q = (BYTE __far *)GlobalLock(hmem);
-        fmemcpy(q, GlobalLock(blk), (WORD)n);
-        GlobalUnlock(hmem);
-        GlobalUnlock(blk);
-        GlobalFree(blk);
+    if (hmem && move_block(hmem, blk))
         return hmem;
-    }
     GlobalReAlloc(blk, 0, GMEM_MODIFY | GMEM_DISCARDABLE);
     return blk;
 }
 
-/* USER.459, DumpIcon(lpInfo, lpLen, lplpAND, lplpXOR) (Schulman ch. 6;
-   the third parameter is the AND mask's, as Program Manager's .GRP files
-   show, not the XOR image's as written there): the parts of an icon/cursor
-   block (CURSORICONINFO, which is the
-   ICONHDR above): the header's length, where the XOR image and the AND
-   mask are; the result's low word the AND mask's bytes, its high word
-   the XOR image's (all planes). Program Manager writes its .GRP icons
-   with it (cbANDPlane, cbXORPlane) - a stub answering 0 left its pointers
-   unset, and it faulted on w16's USER when an item was dropped on it.
-   Observed on Windows 3.1 on SVGA.DRV (SV1's icon section, and 3.1's
-   group files at 8, 16 and 24 bits per pixel): the low word stays 128
-   for a 32 x 32 icon at any depth (w16 gave the bytes of one plane of
-   the XOR image, the same only at VGA's 1 bit per plane, so 3.1's
-   Program Manager on w16's USER wrote 3072-byte AND masks at 24 bits). */
+/**
+ * @brief USER.459, DumpIcon (Schulman ch. 6): the parts of an icon's or
+ *        cursor's block (CURSORICONINFO, which is ICONHDR).
+ *
+ * The third parameter is the AND mask's, as Program Manager's .GRP files show,
+ * not the XOR image's as written there. Program Manager writes its .GRP icons
+ * with it (cbANDPlane, cbXORPlane) - a stub answering 0 left its pointers
+ * unset, and it faulted on w16's USER when an item was dropped on it. Observed
+ * on Windows 3.1 on SVGA.DRV (SV1's icon section, and 3.1's group files at 8,
+ * 16 and 24 bits per pixel): the low word stays 128 for a 32 x 32 icon at any
+ * depth (w16 gave the bytes of one plane of the XOR image, the same only at
+ * VGA's 1 bit per plane, so 3.1's Program Manager on w16's USER wrote 3072-byte
+ * AND masks at 24 bits).
+ * @param info the block, locked
+ * @param len  receives the header's length, or NULL
+ * @param andp receives where the AND mask is, or NULL
+ * @param xorp receives where the XOR image is, or NULL
+ * @return the AND mask's bytes; in the high word the XOR image's (all planes)
+ */
 DWORD WINAPI U_DUMPICON(BYTE __far *info, WORD __far *len, BYTE __far * __far *andp,
                         BYTE __far * __far *xorp)
 {
-    const ICONHDR __far *h = (const ICONHDR __far *)info;
-    DWORD plane, andsize;
+    ICONHDR __far *h = (ICONHDR __far *)info;
     if (!info)
         return 0;
-    andsize = (DWORD)h->wbytes * h->cy;
-    plane = (DWORD)(((h->cx * h->bpp + 15) / 16) * 2) * h->cy;   /* one plane */
     if (len)
         *len = sizeof(ICONHDR);
     if (andp)
-        *andp = info + sizeof(ICONHDR);
+        *andp = mask_of(h);
     if (xorp)
-        *xorp = info + sizeof(ICONHDR) + andsize;
-    return MAKELONG((WORD)andsize, (WORD)(plane * h->planes));
+        *xorp = image_of(h);
+    return MAKELONG((WORD)mask_size(h), (WORD)image_size(h));
 }
 
-/* USER.455, GetIconID(hRes, type): the id of the image LoadIcon would
-   take from an icon (type 3) or cursor (1) group directory block (the
-   RT_GROUP_ICON/CURSOR resource as read; Schulman ch. 6). SHELL's
-   ExtractIcon asks it (ARCHITECTURE.md 13). The choice is pick()'s. */
+/**
+ * @brief USER.455, GetIconID (Schulman ch. 6): the id of the image LoadIcon would
+ *        take. SHELL's ExtractIcon asks it (ARCHITECTURE.md 13).
+ * @param h    a group directory: the RT_GROUP_ICON or RT_GROUP_CURSOR resource as
+ *             read
+ * @param type 3 for an icon's, 1 for a cursor's
+ */
 WORD WINAPI U_GETICONID(HGLOBAL h, DWORD type)
 {
     const BYTE __far *dir = h ? (const BYTE __far *)GlobalLock(h) : 0;
     WORD id;
     if (!dir)
         return 0;
-    id = pick(dir, type == 1);
+    id = pick(dir, type == TYPE_CURSOR);
     GlobalUnlock(h);
     return id;
 }
 
-/* USER.456, LoadIconHandler(hRes, bNew): the RT_ICON image in hRes (a
-   DIB when bNew, as SHELL reads it from the file) made a device icon in
-   that same block, reallocated (Schulman ch. 6); the block is the
-   HICON. UNVERIFIED: bNew FALSE (2.x-format icons): left as they are. */
+/**
+ * @brief USER.456, LoadIconHandler (Schulman ch. 6): the RT_ICON image in a
+ *        block made a device icon in that same block, reallocated.
+ * @param h    the block: a DIB, as SHELL reads it from the file
+ * @param bnew FALSE for a 2.x-format icon: left as it is (UNVERIFIED)
+ * @return the block, which is the HICON; 0 on failure
+ */
 HICON WINAPI U_LOADICONHANDLER(HGLOBAL h, BOOL bnew)
 {
-    BYTE __far *p;
     HGLOBAL blk;
-    DWORD n;
     if (!h || !bnew)
         return (HICON)h;
-    p = (BYTE __far *)GlobalLock(h);
-    if (!p)
-        return 0;
-    blk = is_dib(p, FALSE) ? make_block(p, FALSE) : 0;
-    GlobalUnlock(h);
+    blk = block_of(h, FALSE);
     if (!blk)
         return 0;
-    n = GlobalSize(blk);
-    if (!GlobalReAlloc(h, n, GMEM_MOVEABLE)) {
-        GlobalFree(blk);
-        return 0;
-    }
-    fmemcpy(GlobalLock(h), GlobalLock(blk), (WORD)n);
-    GlobalUnlock(h);
-    GlobalUnlock(blk);
+    if (move_block(h, blk))
+        return (HICON)h;
     GlobalFree(blk);
-    return (HICON)h;
+    return 0;
 }
 
+/** @brief USER.357, LoadDIBIconHandler. */
 HGLOBAL WINAPI U_LOADDIBICONHANDLER(HGLOBAL hmem, HMODULE mod, HRSRC res)
 {
     return dib_handler(hmem, mod, res, FALSE);
 }
 
+/** @brief USER.356, LoadDIBCursorHandler. */
 HGLOBAL WINAPI U_LOADDIBCURSORHANDLER(HGLOBAL hmem, HMODULE mod, HRSRC res)
 {
     return dib_handler(hmem, mod, res, TRUE);
 }
 
+/* ---- loading ---- */
+
+/** @brief Loads an icon or cursor: the image of its directory that suits the
+ *         display. @return a block of its own, 0 on failure */
+static HGLOBAL load_image(HMODULE mod, LPCSTR name, BOOL cursor)
+{
+    HRSRC r = FindResource(mod, name, cursor ? RT_GROUP_CURSOR : RT_GROUP_ICON);
+    HGLOBAL g = r ? LoadResource(mod, r) : 0, h;
+    const BYTE __far *p;
+    WORD id;
+    if (!g)
+        return 0;
+    p = (const BYTE __far *)LockResource(g);
+    id = p ? pick(p, cursor) : 0;
+    if (p)
+        GlobalUnlock(g);
+    FreeResource(g);
+    r = id ? FindResource(mod, MAKEINTRESOURCE(id), cursor ? RT_CURSOR : RT_ICON) : 0;
+    if (!r)
+        return 0;
+    g = LoadResource(mod, r);
+    p = (const BYTE __far *)LockResource(g);
+    h = block_from_resource(p, (WORD)SizeofResource(mod, r), cursor);
+    if (p)
+        GlobalUnlock(g);
+    FreeResource(g);
+    return h;
+}
+
+/**
+ * @brief Loads an icon or cursor, once for each module and name.
+ * @param hinst  the program; 0 for the system's: the display's own, or USER's
+ * @param name   its name or number
+ * @param cursor TRUE for a cursor
+ * @return it, 0 on failure
+ */
 HICON load_icon_cursor(HINSTANCE hinst, LPCSTR name, BOOL cursor)
 {
+    WORD id = LOWORD((DWORD)name), key;
     HMODULE mod;
-    HRSRC r;
-    HGLOBAL gd, gi, h;
-    const BYTE __far *dir;
-    WORD id, key;
+    HGLOBAL h;
     PCACHE c;
-    if (!hinst) {
-        WORD n = LOWORD((DWORD)name);
-        /* the display's system cursors and icons; USER's own others */
-        mod = (ISATOM(name) && n >= 32512 && n < 32646) ? hModDisplay : hModUser;
-    } else
+    if (hinst)
         mod = K_GETEXEPTR(hinst);
+    else
+        mod = ISATOM(name) && id >= SYS_FIRST && id <= SYS_LAST ? hModDisplay : hModUser;
     /* (a string name's atom is added once, for a new entry: an AddAtom
        on every call raised its count for good) */
-    key = ISATOM(name) ? LOWORD((DWORD)name) : FindAtom(name);
+    key = ISATOM(name) ? id : FindAtom(name);
     for (c = (PCACHE)cache; key && c; c = (PCACHE)c->next)
         if (c->mod == mod && c->id == key && c->cursor == (WORD)cursor)
             return (HICON)c->h;
-    r = FindResource(mod ? mod : hinst, name, cursor ? RT_GROUP_CURSOR : RT_GROUP_ICON);
-    if (!r)
-        return 0;
-    gd = LoadResource(mod, r);
-    dir = (const BYTE __far *)LockResource(gd);
-    if (!dir)
-        return 0;
-    id = pick(dir, cursor);
-    GlobalUnlock(gd);
-    FreeResource(gd);
-    r = FindResource(mod, MAKEINTRESOURCE(id), cursor ? RT_CURSOR : RT_ICON);
-    if (!r)
-        return 0;
-    gi = LoadResource(mod, r);
-    h = block_from_resource((const BYTE __far *)LockResource(gi), (WORD)SizeofResource(mod, r),
-                            cursor);
-    GlobalUnlock(gi);
-    FreeResource(gi);
+    h = load_image(mod ? mod : (HMODULE)hinst, name, cursor);
     if (!h)
         return 0;
-    if (!ISATOM(name))
-        key = AddAtom(name);
     c = (PCACHE)LocalAlloc(LPTR, sizeof(CACHE));
     if (c) {
         c->mod = mod;
-        c->id = key;
+        c->id = ISATOM(name) ? id : AddAtom(name);
         c->cursor = cursor;
         c->h = h;
         c->next = cache;
@@ -442,14 +531,17 @@ HICON load_icon_cursor(HINSTANCE hinst, LPCSTR name, BOOL cursor)
     return (HICON)h;
 }
 
-/* A module goes (its last instance ended, or the library was freed):
-   its icons and cursors go from the cache, as Windows 3.1 frees a
-   module's resources with it. w16 kept them for good: a cache entry and
-   its block for each program run (tests/vmtasksoak.sh: a USER heap item
-   and a global block for every run of Notepad, Calculator, Cardfile or
-   Write), and the next module given the same handle was answered with
-   the old one's icon. A block that is still the cursor or a class's icon
-   or cursor stays (only its entry goes). */
+/**
+ * @brief A module goes (its last instance ended, or the library was freed): its
+ *        icons and cursors go from the cache, as Windows 3.1 frees a module's
+ *        resources with it.
+ *
+ * w16 kept them for good: a cache entry and its block for each program run
+ * (tests/vmtasksoak.sh: a USER heap item and a global block for every run of
+ * Notepad, Calculator, Cardfile or Write), and the next module given the same
+ * handle was answered with the old one's icon. A block that is still the cursor
+ * or a class's icon or cursor stays (only its entry goes).
+ */
 void icons_module_gone(HMODULE m)
 {
     WORD __far *link = &cache;
@@ -465,79 +557,84 @@ void icons_module_gone(HMODULE m)
         *link = c->next;
         if (c->h && (HCURSOR)c->h != GetCursor() && !class_uses((HANDLE)c->h))
             GlobalFree(c->h);
-        if (c->id >= 0xC000u)
+        if (c->id >= STRING_ATOM)
             DeleteAtom(c->id);
         LocalFree((HLOCAL)c);
     }
 }
 
-/* a bad name: 0 (3.1, US27; LoadBitmap too) */
+/** @brief USER.174. @return 0 for a bad name (3.1, US27) */
 HICON WINAPI LoadIcon(HINSTANCE hinst, LPCSTR name)
 {
-    if (GP_BAD(name))
-        return 0;
-    return load_icon_cursor(hinst, name, FALSE);
+    return GP_BAD(name) ? 0 : load_icon_cursor(hinst, name, FALSE);
 }
 
+/** @brief USER.173. @return 0 for a bad name (3.1, US27) */
 HCURSOR WINAPI LoadCursor(HINSTANCE hinst, LPCSTR name)
 {
-    if (GP_BAD(name))
-        return 0;
-    return (HCURSOR)load_icon_cursor(hinst, name, TRUE);
+    return GP_BAD(name) ? 0 : (HCURSOR)load_icon_cursor(hinst, name, TRUE);
 }
 
-static HGLOBAL create_icon(int hotx, int hoty, int cx, int cy, BYTE planes, BYTE bpp,
-                           const void __far *andb, const void __far *xorb)
+/* ---- making and copying ---- */
+
+/**
+ * @brief Makes an icon or cursor of given bits.
+ * @param head its header, but wbytes
+ * @param andb the AND mask
+ * @param xorb the image
+ * @return it; 0 for bad bits (3.1, US27), no size (3.1, US50), or without
+ *         memory
+ */
+static HGLOBAL create_icon(ICONHDR *head, const void __far *andb, const void __far *xorb)
 {
-    WORD wb = ((cx + 15) / 16) * 2;
-    DWORD andsize = (DWORD)wb * cy;
-    DWORD xorsize = (DWORD)(((cx * bpp + 15) / 16) * 2) * cy * planes;
-    HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE | GMEM_SHARE, sizeof(ICONHDR) + andsize + xorsize);
-    BYTE __far *p;
     ICONHDR __far *h;
+    HGLOBAL g;
+    if (GP_BAD(andb) || GP_BAD(xorb) || head->cx <= 0 || head->cy <= 0)
+        return 0;
+    g = new_block(head);
     if (!g)
         return 0;
-    p = (BYTE __far *)GlobalLock(g);
-    h = (ICONHDR __far *)p;
-    h->hotx = hotx;
-    h->hoty = hoty;
-    h->cx = cx;
-    h->cy = cy;
-    h->wbytes = wb;
-    h->planes = planes;
-    h->bpp = bpp;
-    fmemcpy(p + sizeof(ICONHDR), andb, (WORD)andsize);
-    fmemcpy(p + sizeof(ICONHDR) + andsize, xorb, (WORD)xorsize);
+    h = (ICONHDR __far *)GlobalLock(g);
+    fmemcpy(mask_of(h), andb, (WORD)mask_size(h));
+    fmemcpy(image_of(h), xorb, (WORD)image_size(h));
     GlobalUnlock(g);
     return g;
 }
 
+/** @brief USER.407. */
 HICON WINAPI CreateIcon(HINSTANCE hinst, int cx, int cy, BYTE planes, BYTE bpp,
                         const void __far *andb, const void __far *xorb)
 {
+    ICONHDR head;
     char b[80];
     (void)hinst;
     /* [w16] userlog=1: the icons a program makes (Win32s's image lists) */
     wsprintf(b, "CreateIcon %dx%d planes %d bpp %d\r\n", cx, cy, planes, bpp);
     ulog(b);
-    if (GP_BAD(andb) || GP_BAD(xorb))   /* bad bits: 0 (3.1, US27) */
-        return 0;
-    if (cx <= 0 || cy <= 0)             /* no size: 0 (3.1, US50) */
-        return 0;
-    return (HICON)create_icon(cx / 2, cy / 2, cx, cy, planes, bpp, andb, xorb);
+    head.hotx = cx / 2;
+    head.hoty = cy / 2;
+    head.cx = cx;
+    head.cy = cy;
+    head.planes = planes;
+    head.bpp = bpp;
+    return (HICON)create_icon(&head, andb, xorb);
 }
 
+/** @brief USER.406. @param hx, hy the hot spot */
 HCURSOR WINAPI CreateCursor(HINSTANCE hinst, int hx, int hy, int cx, int cy,
                             const void __far *andb, const void __far *xorb)
 {
+    ICONHDR head;
     (void)hinst;
-    if (GP_BAD(andb) || GP_BAD(xorb))
-        return 0;
-    if (cx <= 0 || cy <= 0)             /* no size: 0 (3.1, US50) */
-        return 0;
-    return (HCURSOR)create_icon(hx, hy, cx, cy, 1, 1, andb, xorb);
+    head.hotx = hx;
+    head.hoty = hy;
+    head.cx = cx;
+    head.cy = cy;
+    head.planes = head.bpp = 1;
+    return (HCURSOR)create_icon(&head, andb, xorb);
 }
 
+/** @brief Whether an icon or cursor came from LoadIcon or LoadCursor. */
 static BOOL is_cached(HGLOBAL h)
 {
     PCACHE c;
@@ -547,6 +644,7 @@ static BOOL is_cached(HGLOBAL h)
     return FALSE;
 }
 
+/** @brief USER.457. @return FALSE for 0 (US50) */
 BOOL WINAPI DestroyIcon(HICON h)
 {
     if (!h)
@@ -556,11 +654,16 @@ BOOL WINAPI DestroyIcon(HICON h)
     return TRUE;
 }
 
+/** @brief USER.458. */
 BOOL WINAPI DestroyCursor(HCURSOR h)
 {
     return DestroyIcon((HICON)h);
 }
 
+/**
+ * @brief USER.368. @return 0 for no icon, or one that cannot be read, not a block of
+ *        nothing (USER audit, H27)
+ */
 HICON WINAPI CopyIcon(HINSTANCE hinst, HICON h)
 {
     DWORD n = h ? GlobalSize((HGLOBAL)h) : 0;
@@ -588,40 +691,45 @@ HICON WINAPI CopyIcon(HINSTANCE hinst, HICON h)
     return (HICON)g;
 }
 
+/** @brief USER.369. */
 HCURSOR WINAPI CopyCursor(HINSTANCE hinst, HCURSOR h)
 {
     return (HCURSOR)CopyIcon(hinst, (HICON)h);
 }
 
+/* ---- drawing ---- */
+
+/**
+ * @brief Draws an icon at x, y.
+ *
+ * The masks go through black and white whatever the DC's colours (w16's Program
+ * Manager draws its icons with a highlight background colour left in the DC:
+ * Windows 3.1's icons stay right).
+ */
 void draw_icon(HDC hdc, int x, int y, HICON hi)
 {
-    BYTE __far *p = (BYTE __far *)GlobalLock((HGLOBAL)hi);
-    ICONHDR __far *h = (ICONHDR __far *)p;
-    HBITMAP band, bxor, old;
-    DWORD andsize;
-    if (!p)
+    ICONHDR __far *h = (ICONHDR __far *)GlobalLock((HGLOBAL)hi);
+    HBITMAP mask, image, old;
+    COLORREF tc, bc;
+    if (!h)
         return;
-    andsize = (DWORD)h->wbytes * h->cy;
-    band = CreateBitmap(h->cx, h->cy, 1, 1, p + sizeof(ICONHDR));
-    bxor = CreateBitmap(h->cx, h->cy, h->planes, h->bpp, p + sizeof(ICONHDR) + andsize);
-    /* the masks go through black and white whatever the DC's colours
-       (w16's Program Manager draws its icons with a highlight background
-       colour left in the DC: Windows 3.1's icons stay right) */
-    {
-        COLORREF tc = SetTextColor(hdc, RGB(0, 0, 0)), bc = SetBkColor(hdc, RGB(255, 255, 255));
-        old = SelectObject(hdcMem, band);
-        BitBlt(hdc, x, y, h->cx, h->cy, hdcMem, 0, 0, SRCAND);
-        SelectObject(hdcMem, bxor);
-        BitBlt(hdc, x, y, h->cx, h->cy, hdcMem, 0, 0, SRCINVERT);
-        SelectObject(hdcMem, old);
-        SetTextColor(hdc, tc);
-        SetBkColor(hdc, bc);
-    }
-    DeleteObject(band);
-    DeleteObject(bxor);
+    mask = CreateBitmap(h->cx, h->cy, 1, 1, mask_of(h));
+    image = CreateBitmap(h->cx, h->cy, h->planes, h->bpp, image_of(h));
+    tc = SetTextColor(hdc, RGB(0, 0, 0));
+    bc = SetBkColor(hdc, RGB(255, 255, 255));
+    old = SelectObject(hdcMem, mask);
+    BitBlt(hdc, x, y, h->cx, h->cy, hdcMem, 0, 0, SRCAND);
+    SelectObject(hdcMem, image);
+    BitBlt(hdc, x, y, h->cx, h->cy, hdcMem, 0, 0, SRCINVERT);
+    SelectObject(hdcMem, old);
+    SetTextColor(hdc, tc);
+    SetBkColor(hdc, bc);
+    DeleteObject(mask);
+    DeleteObject(image);
     GlobalUnlock((HGLOBAL)hi);
 }
 
+/** @brief USER.84. */
 BOOL WINAPI DrawIcon(HDC hdc, int x, int y, HICON h)
 {
     if (!h)
@@ -630,63 +738,77 @@ BOOL WINAPI DrawIcon(HDC hdc, int x, int y, HICON h)
     return TRUE;
 }
 
-/* a colour of a 1-bit DIB's table that keeps it monochrome */
+/** @brief Whether a colour of a 1-bit DIB's table keeps it monochrome. */
 static int bw(BYTE r, BYTE g, BYTE b)
 {
     return (r == 0 && g == 0 && b == 0) || (r == 255 && g == 255 && b == 255);
 }
 
-/* LoadBitmap: a DIB resource made into a device bitmap; hinst NULL means
-   the display driver's OBM_* bitmaps. Observed on 3.1 (US40): a 1-bit
-   DIB is a monochrome bitmap when its colour table holds only black and
-   white (in either order), else a bitmap of the screen's format in its
-   own colours (Win32s's Freecell: CARDS.DLL's hearts and diamonds are
-   1-bit red and white; w16 drew their pips black) */
+/** What LoadBitmap needs to know of a DIB. */
+typedef struct {
+    int  cx, cy;
+    BOOL mono;                  /* one bit a pixel, black and white */
+    const BYTE __far *bits;
+} DIB;
+
+/** @brief Reads a DIB's header, of either kind. */
+static void read_dib(const BITMAPINFOHEADER __far *bi, DIB *d)
+{
+    const BITMAPCOREHEADER __far *bc = (const BITMAPCOREHEADER __far *)bi;
+    const BYTE __far *colors = (const BYTE __far *)bi + bi->biSize;     /* (both start with it) */
+    const RGBTRIPLE __far *t = (const RGBTRIPLE __far *)colors;
+    const RGBQUAD __far *q = (const RGBQUAD __far *)colors;
+    int n;
+    if (bi->biSize == sizeof(BITMAPCOREHEADER)) {
+        d->cx = bc->bcWidth;
+        d->cy = bc->bcHeight;
+        n = bc->bcBitCount <= 8 ? 1 << bc->bcBitCount : 0;
+        d->bits = colors + n * sizeof(RGBTRIPLE);
+        d->mono = bc->bcBitCount == 1 && bc->bcPlanes == 1 &&
+                  bw(t[0].rgbtRed, t[0].rgbtGreen, t[0].rgbtBlue) &&
+                  bw(t[1].rgbtRed, t[1].rgbtGreen, t[1].rgbtBlue);
+        return;
+    }
+    d->cx = (int)bi->biWidth;
+    d->cy = (int)bi->biHeight;
+    n = dib_colors(bi);
+    d->bits = colors + n * sizeof(RGBQUAD);
+    d->mono = bi->biBitCount == 1 && bi->biPlanes == 1 &&
+              bw(q[0].rgbRed, q[0].rgbGreen, q[0].rgbBlue) &&
+              (n < 2 || bw(q[1].rgbRed, q[1].rgbGreen, q[1].rgbBlue));
+}
+
+/**
+ * @brief USER.175: a DIB resource made into a device bitmap.
+ *
+ * Observed on 3.1 (US40): a 1-bit DIB is a monochrome bitmap when its colour
+ * table holds only black and white (in either order), else a bitmap of the
+ * screen's format in its own colours (Win32s's Freecell: CARDS.DLL's hearts and
+ * diamonds are 1-bit red and white; w16 drew their pips black).
+ * @param hinst the program; 0 for the display driver's OBM_ bitmaps
+ * @param name  its name or number
+ * @return it; 0 on failure, also for a bad name (3.1, US27)
+ */
 HBITMAP WINAPI LoadBitmap(HINSTANCE hinst, LPCSTR name)
 {
     HMODULE mod = hinst ? K_GETEXEPTR(hinst) : hModDisplay;
     HRSRC r = GP_BAD(name) ? 0 : FindResource(mod, name, RT_BITMAP);
-    HGLOBAL g;
-    const BITMAPINFOHEADER __far *bi;
+    BITMAPINFOHEADER __far *bi;
     HBITMAP bm = 0;
-    int cx, cy, nc, mono;
-    const BYTE __far *bits;
+    HGLOBAL g;
+    DIB d;
     if (!r)
         return 0;
     g = LoadResource(mod, r);
-    bi = (const BITMAPINFOHEADER __far *)LockResource(g);
-    if (!bi) {
-        FreeResource(g);
-        return 0;
+    bi = (BITMAPINFOHEADER __far *)LockResource(g);
+    if (bi) {
+        read_dib(bi, &d);
+        bm = d.mono ? CreateBitmap(d.cx, d.cy, 1, 1, NULL)
+                    : CreateCompatibleBitmap(hdcScreen, d.cx, d.cy);
+        if (bm)
+            SetDIBits(hdcScreen, bm, 0, d.cy, d.bits, (BITMAPINFO __far *)bi, DIB_RGB_COLORS);
+        GlobalUnlock(g);
     }
-    if (bi->biSize == sizeof(BITMAPCOREHEADER)) {
-        const BITMAPCOREHEADER __far *bc = (const BITMAPCOREHEADER __far *)bi;
-        cx = bc->bcWidth;
-        cy = bc->bcHeight;
-        mono = bc->bcBitCount == 1 && bc->bcPlanes == 1;
-        nc = bc->bcBitCount <= 8 ? 1 << bc->bcBitCount : 0;
-        bits = (const BYTE __far *)bi + bc->bcSize + nc * sizeof(RGBTRIPLE);
-        if (mono) {
-            const RGBTRIPLE __far *t = (const RGBTRIPLE __far *)((const BYTE __far *)bi + bc->bcSize);
-            mono = bw(t[0].rgbtRed, t[0].rgbtGreen, t[0].rgbtBlue) &&
-                   bw(t[1].rgbtRed, t[1].rgbtGreen, t[1].rgbtBlue);
-        }
-    } else {
-        cx = (int)bi->biWidth;
-        cy = (int)bi->biHeight;
-        mono = bi->biBitCount == 1 && bi->biPlanes == 1;
-        nc = dib_colors(bi);
-        bits = (const BYTE __far *)bi + bi->biSize + nc * sizeof(RGBQUAD);
-        if (mono) {
-            const RGBQUAD __far *q = (const RGBQUAD __far *)((const BYTE __far *)bi + bi->biSize);
-            mono = bw(q[0].rgbRed, q[0].rgbGreen, q[0].rgbBlue) &&
-                   (nc < 2 || bw(q[1].rgbRed, q[1].rgbGreen, q[1].rgbBlue));
-        }
-    }
-    bm = mono ? CreateBitmap(cx, cy, 1, 1, NULL) : CreateCompatibleBitmap(hdcScreen, cx, cy);
-    if (bm)
-        SetDIBits(hdcScreen, bm, 0, cy, bits, (BITMAPINFO __far *)bi, DIB_RGB_COLORS);
-    GlobalUnlock(g);
     FreeResource(g);
     return bm;
 }
