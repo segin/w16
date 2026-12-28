@@ -97,6 +97,7 @@ static void deliver(struct taker *t)
 {
     vu32 a = len(t->from) + 1, b = len(t->to) + 1;
     vu8 *d;
+    char from[16];
     if (t->n && !t->text[t->n - 1])     /* (the sender's NUL) */
         t->n--;
     d = alloc(a + b + t->n + 1);
@@ -105,7 +106,8 @@ static void deliver(struct taker *t)
     copy(d, t->from, a);
     copy(d + a, t->to, b);
     copy(d + a + b, t->text, t->n);
-    ifs_write_mailslot("MESSNGR", d, a + b + t->n + 1, 0);
+    nb_name16(from, t->from, 3);
+    ifs_write_mailslot("MESSNGR", d, a + b + t->n + 1, t->lana, from, 0);
     mfree(d);
 }
 
@@ -281,6 +283,7 @@ vu32 message_packet(vu8 *d, vu32 n, const vu8 *from)
         c = o;
         c->used = 1;
         copy(c->addr, from, 12);
+        c->t->lana = NIPX;
         c->cid = (vu16)cid;
         c->seq = 0;
     }

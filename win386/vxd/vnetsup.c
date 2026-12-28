@@ -320,7 +320,7 @@ static vu32 read_key(const struct key *k)
         root_cut = 0;
         if (n < k->min)
             return S_SHORT;
-        if (n > k->max || (k->kind == K_TEXT && n == k->max)) {
+        if (n > k->max) {
             if (k->kind != K_TEXT)
                 return S_LONG;
             n = k->max - 1;

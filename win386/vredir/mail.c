@@ -274,7 +274,7 @@ void mail_datagram(vu32 l, vu32 which, vu8 *p, vu32 n, const char *from)
     if (same(slot + 10, "BROWSE"))
         browse(l, p + at, cnt, names);
     else
-        ifs_write_mailslot(slot + 10, p + at, cnt, cnt);
+        ifs_write_mailslot(slot + 10, p + at, cnt, l, names, 0);
 }
 
 static void post(vu32 l, struct ingram *g);
@@ -328,7 +328,7 @@ void mail_listen(vu32 l, vu32 which)
  * every LANA, as with Microsoft's). */
 int __cdecl vr_mailslot(struct ioreq *p)
 {
-    char name[17], slot[70], to[16], *s = p->path;
+    char name[17], slot[70], to[16], from[16], *s = p->path;
     vu32 l, n, k, sent = 0;
     if (p->flags != 2)                  /* (0, 1: one of this computer's made, removed) */
         return done(p, 0);
@@ -346,8 +346,10 @@ int __cdecl vr_mailslot(struct ioreq *p)
     if (name[0] == '*' && !name[1])
         copys(name, set.workgroup, 17);
     nb_name16(to, name, 0);
-    if (same(name, set.computer) || same(name, set.workgroup))
-        ifs_write_mailslot(slot + 10, p->data, n, n);
+    if (same(name, set.computer) || same(name, set.workgroup)) {
+        nb_name(NAME_COMPUTER, from);
+        ifs_write_mailslot(slot + 10, p->data, n, 0, from, 0);
+    }
     for (l = 0; l < NNET; l++)
         if (nb_num(l, 0)) {
             mail_send(l, to, slot, p->data, n);

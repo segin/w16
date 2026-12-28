@@ -16,6 +16,9 @@ settings() {
         'Priority=9000 AutoDisconnect=0 DropTime=5 DirectHost=no MaintainServerList=yes LMAnnounce=yes' \
         'AuditEnabled=true AuditEvents=1f AuditLogSize=999 SlowLanas=2 PrefTrans=1,0,2 M:=\\SRV\DATA' \
         'D:=\\OTHER\SHARE' ;;
+    c48) echo Comment=123456789012345678901234567890123456789012345678 ;;
+    c49) echo Comment=1234567890123456789012345678901234567890123456789 ;;
+    c50) echo Comment=12345678901234567890123456789012345678901234567890 ;;
     words) echo 'DirectHost=on MaintainServerList=auto LMAnnounce=1 AuditEnabled=off AuditEvents= NumDgramBuf=' ;;
     low) echo SessTimeout=9 ;;
     high) echo AuditLogSize=1000 ;;
@@ -55,7 +58,9 @@ if [ "${1:-}" = -one ]; then            # OUTDIR REFDIR CASE
 fi
 mkdir -p "$1"; out=$(cd "$1" && pwd); shift
 ref=${NSUPCMP_REF:-$out/ref}; mkdir -p "$ref"; ref=$(cd "$ref" && pwd)
-[ $# != 0 ] || set -- plain all words low high bool flag list comma lana long
-make -s -C "$root" build/dos/VXZ.386 build/dos/SMBCLI.EXE build/win386/VNETSUP.386 > /dev/null
-printf '%s\n' "$@" | xargs -P "${NSUPCMP_JOBS:-4}" -I '{}' "$0" -one "$out" "$ref" '{}' | tee "$out/result.txt"
+[ $# != 0 ] || set -- plain all c48 c49 c50 words low high bool flag list comma lana long
+"$root/tests/mk.sh" build/dos/VXZ.386 build/dos/SMBCLI.EXE build/win386/VNETSUP.386 > /dev/null
+# (a machine each, idle most of the time)
+jobs() { n=$(($(nproc) / 3)); [ "$n" -ge 4 ] || n=4; [ "$n" -le 12 ] || n=12; echo "$n"; }
+printf '%s\n' "$@" | xargs -P "${NSUPCMP_JOBS:-$(jobs)}" -I '{}' "$0" -one "$out" "$ref" '{}' | tee "$out/result.txt"
 exit "$(grep -c '^FAIL' "$out/result.txt")"

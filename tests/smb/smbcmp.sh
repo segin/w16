@@ -18,7 +18,7 @@ out=$(cd "$out" && pwd)
 # (files last: Microsoft's server takes no new session after it)
 [ $# -gt 0 ] || set -- negotiate echo tree rap dirs search andx shares raw wmpx spool locks times escape events files
 export SMBRUN_SYSINI="network:AuditEnabled=1 network:AuditEvents=3FF network:AuditLogSize=64 ${SMBRUN_SYSINI:-}"
-make -C "$root" build/win386/VSERVER.386 build/dos/SMBSHARE.EXE > /dev/null
+"$root/tests/mk.sh" build/win386/VSERVER.386 build/dos/SMBSHARE.EXE > /dev/null
 if [ -n "${SMBCMP_REF:-}" ]; then
     [ "$SMBCMP_REF" = "$out/ms" ] || { rm -rf "$out/ms"; cp -r "$SMBCMP_REF" "$out/ms"; }
 else

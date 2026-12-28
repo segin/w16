@@ -11,7 +11,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$1"; out=$(cd "$1" && pwd); shift
 ref=${VTDICMP_REF:-$out/ref}; mkdir -p "$ref"
 [ $# != 0 ] || set -- conn files
-make -s -C "$root" build/dos/VXU.386 build/win386/VTDI.386 build/dos/SMBCLI.EXE > /dev/null
+"$root/tests/mk.sh" build/dos/VXU.386 build/win386/VTDI.386 build/dos/SMBCLI.EXE > /dev/null
 run() {         # NAME SCRIPT FILES
     CLIRUN_PORT=$((21000 + $(printf %s "$out$1$2" | cksum | cut -d' ' -f1) % 30000)) \
     CLIRUN_SYSINI="386Enh:+device=vxu.386" CLIRUN_SECS=${CLIRUN_SECS:-120} \

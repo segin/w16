@@ -94,6 +94,12 @@ struct ioreq {
 };
 #pragma pack()
 
+/** @brief Which of the two users that can be logged on a request is from: 0
+ * the one programs are (IFSMGR numbers it 1), 1 the other (IFSMGR's 0); more
+ * is nobody. */
+#define user_slot(n) ((vu32)(n) ^ 1)
+#define user_of(p) ((p) ? user_slot((p)->user) : 0)
+
 /** @brief An NCB with what follows its end. */
 struct xncb {
     struct ncb n;                       /* first: the POST gets its address */
@@ -104,6 +110,16 @@ struct xncb {
 };
 
 struct req;
+struct ioreq;
+/** @brief IFSMGR's event: fn(event, request block) is called later, with a
+ * request block (to be freed) when flags has EV_IOREQ: it may wait then. */
+struct event {
+    vu32 r0, r4, r8;
+    void (__cdecl *fn)(struct event *e, struct ioreq *p);
+    void *ctx;
+    vu32 flags;
+};
+
 /** @brief A session with a server (a virtual circuit). */
 struct vc {
     struct vc *next;
@@ -127,6 +143,9 @@ struct vc {
     vu16 mid, srvmpx;                   /* the last request's number; what the server said it takes */
     struct req *rawq;                   /* waits for bare data */
     struct link *nw;                    /* nw.c's */
+    vu32 calling;                       /* LANAs it is called on, a bit each */
+    struct event grace;                 /* when a preferred way has had its time */
+    vu8 gracing;                        /* that event is to come: vc must stay */
     struct xncb *held;                  /* a CALL that got through while IPX may be faster (nb.c) */
     vu8 ipx;                            /* the session goes straight over IPX */
     vu8 nompx;                          /* the server has no multiplexed reads or writes */
@@ -247,6 +266,8 @@ struct settings {
     int lm_announce;                    /* LAN Manager 1.0's announcements, too */
     vu32 debug;
 };
+/** @brief A LANA's place in [network] PrefTrans, 0 the first; those not there come after. */
+extern vu8 rank[NNET];
 extern struct settings set;
 extern vu32 sys_vm, provider, started;
 
@@ -280,8 +301,11 @@ struct event;
 vu32 __cdecl ifs_sched_event(struct event *e, vu32 ms);
 vu32 __cdecl ifs_queue_event(struct event *e);
 vu32 __cdecl ifs_free_ioreq(struct ioreq *p);
-vu32 __cdecl ifs_make_mailslot(const char *name, void *fn);
-vu32 __cdecl ifs_write_mailslot(const char *name, void *data, vu32 n, vu32 max);
+vu32 __cdecl ifs_make_mailslot(void *fn, const char *name, vu32 *handle);
+/** @brief A message for a mailslot here. @param lana where it came in (a byte)
+ * @param from its sender's NetBIOS name @param addr the sender's address when
+ * it came straight over IPX (left 0 here), else 0 @return DOS's error */
+vu32 __cdecl ifs_write_mailslot(const char *name, void *data, vu32 n, vu32 lana, const void *from, vu32 addr);
 vu32 __cdecl ifs_deregister(vu32 id, vu32 what);
 void __cdecl server_version(struct vregs *r);
 void __cdecl server_register(struct vregs *r);
@@ -292,14 +316,6 @@ void __cdecl vr_hook26(void);
 void __cdecl vr_dos_name(const char *name, vu32 number);
 vu32 __cdecl vr_dos_redirector(void);   /* 1: one is loaded in real mode */
 
-/** @brief IFSMGR's event: fn(event, request block) is called later, with a
- * request block (to be freed) when flags has EV_IOREQ: it may wait then. */
-struct event {
-    vu32 r0, r4, r8;
-    void (__cdecl *fn)(struct event *e, struct ioreq *p);
-    void *ctx;
-    vu32 flags;
-};
 #define EV_IOREQ 0x10
 
 /* interrupts off, and back as they were */
@@ -367,6 +383,7 @@ vu32 nw_size(struct vc *vc);            /* its largest message */
 void nw_send(struct req *q);
 void nw_drop(struct vc *vc);
 int nw_busy(struct vc *vc);
+#define GRACE 150                       /* ms a preferred way has to answer */
 int nw_asking(struct vc *vc);           /* the server has just been asked for over IPX */
 void nb_held(struct vc *vc);
 void nw_mail(const char *to, const vu8 *m, vu32 n);
@@ -404,7 +421,7 @@ vu32 rq_call(struct req *q);            /* sends it and waits: 0 or DOS's error 
 vu32 rq_reply(struct req *q, vu32 words, struct reply *r);      /* at least that many words: 0 or an error */
 void vc_alone(struct vc *vc);           /* waits until no other request is under way and keeps them out */
 void vc_shared(struct vc *vc);
-void vc_new_user(void);                 /* sessions are to log on again */
+void vc_new_user(vu32 user);            /* sessions are to log on again */
 
 void rq_again(struct req *q, vu32 cmd); /* another message of the same request */
 void rq_over(struct req *q);            /* its message has gone, or its answer is here */
@@ -494,6 +511,7 @@ vu32 message_packet(vu8 *d, vu32 n, const vu8 *from);
 
 /* list.c */
 void list_start(void);
+vu32 list_of(struct ioreq *p, vu8 *b);  /* 5F88h */
 vu32 server_list(struct ioreq *p, vu32 level, vu8 *out, vu32 size, vu32 base, vu32 kinds, const char *group,
                  vu32 *n, vu32 *total);
 

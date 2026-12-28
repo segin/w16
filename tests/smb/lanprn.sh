@@ -11,7 +11,7 @@
 # that on to. LANPRN_SCRIPT=FILE: another script for the client.
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
-make -s -C "$root" build/dos/PRJ.EXE build/dos/PRINTMAN.EXE build/dos/PSCRIPT.DRV build/dos/SMBSHARE.EXE build/dos/SNAP.EXE
+"$root/tests/mk.sh" build/dos/PRJ.EXE build/dos/PRINTMAN.EXE build/dos/PSCRIPT.DRV build/dos/SMBSHARE.EXE build/dos/SNAP.EXE
 t=${LANPRN_LOGON:-70}
 export OWNRUN_WININI="devices:W16PS=pscript,LPT1: PrinterPorts:W16PS=pscript,LPT1:,15,45"
 srv="prog=$root/build/dos/SMBSHARE.EXE"

@@ -1,0 +1,27 @@
+# services told to the redirector (INT 2Fh AX=1182h) and listed (INT 21h AX=5F41h)
+sleep 2000
+net 5f41 0 0100
+svc 1 FIRST 3
+svc 2 FIRST 3
+svc 0 FIRST 3
+net 5f41 0 0100
+net 5f41 1 0100
+net 5f41 2 0108
+net 5f41 0 0010
+net 5f41 0 0020
+net 5f41 1 0017
+svc 0 SECOND 1
+net 5f41 1 0100
+net 5f41 1 0030
+svc 1 FIRST 7
+net 5f41 1 0100
+svc 1 first 3
+svc 1 FIRST 0
+net 5f41 1 0100
+svc 1 FIRST 3
+svc 0 THIRD 2
+net 5f41 1 0100
+svc 0 SECOND 3
+net 5f41 1 0100
+net 5f42 0 0100 SECOND
+net 5f42 2 0100 WORKSTATION

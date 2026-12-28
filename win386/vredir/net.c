@@ -6,9 +6,11 @@
  */
 #include "vr.h"
 
-static char user_name[21] = { 1 }, user_password[17] = { 1 };
+static char user_name[2][21] = { 1 }, user_password[2][17] = { 1 };  /* two may be logged on */
 char user_domain[17] = { 1 };           /* INT 2Fh AX=118Eh's */
 static char user_other[17] = { 1 };     /* 118Ch's */
+
+static vu8 others[2][88] = { 1 };       /* other services (services()) */
 
 void net_start(void)
 {
@@ -16,35 +18,44 @@ void net_start(void)
     zero(user_password, sizeof user_password);
     zero(user_domain, sizeof user_domain);
     zero(user_other, sizeof user_other);
+    zero(others, sizeof others);
 }
 
 /** @brief Who is logged on. @param user 0 or 1 @param name (21)
  * @param password (17) @return 0: nobody */
 int net_user(vu32 user, char *name, char *password)
 {
-    if (user || !user_name[0])
+    if (user > 1 || !user_name[user][0])
         return 0;
-    copys(name, user_name, 21);
-    copys(password, user_password, 17);
+    copys(name, user_name[user], 21);
+    copys(password, user_password[user], 17);
     return 1;
 }
 
 /** @brief INT 2Fh AX=1181h: a user logs on; his name and password at DS:DX.
  * Servers are told when they are asked something next. */
-static vu32 logon(const char *s)
+static vu32 logon(const char *s, vu32 user)
 {
     vu32 n, l;
-    if (!s)
+    if (!s || user > 1)
         return E_PARAM;
     n = len(s);
+    if (user) {                         /* (the second gets no messages) */
+        copys(user_name[1], s, sizeof user_name[1]);
+        zero(user_password[1], sizeof user_password[1]);
+        if (n)
+            copys(user_password[1], s + n + 1, sizeof user_password[1]);
+        vc_new_user(1);
+        return 0;
+    }
     for (l = 0; l < NLANA; l++)
         nb_drop_name(l, NAME_USER);
-    zero(user_password, sizeof user_password);
-    copys(user_name, s, sizeof user_name);
+    zero(user_password[0], sizeof user_password[0]);
+    copys(user_name[0], s, sizeof user_name[0]);
     if (n)
-        copys(user_password, s + n + 1, sizeof user_password);
-    vc_new_user();
-    if (n && !same(user_name, set.computer))    /* (his messages; the computer has its own) */
+        copys(user_password[0], s + n + 1, sizeof user_password[0]);
+    vc_new_user(0);
+    if (n && !same(user_name[0], set.computer))    /* (his messages; the computer has its own) */
         for (l = 0; l < NLANA; l++)
             if (lana_mask >> l & 1)
                 nb_add_name(l, NAME_USER, 0);
@@ -254,12 +265,48 @@ static vu32 transports(struct ioreq *p, struct client_regs *c)
     return 0;
 }
 
-/** @brief 5F41h, 5F42h: NetServiceEnum, NetServiceGetInfo: the one service
- * there is. */
+/** @brief The same name, capitals told apart. */
+static int is(const char *a, const char *b)
+{
+    while (*a && *a == *b)
+        a++, b++;
+    return *a == *b;
+}
+
+/** @brief The services programs know of: our own, and two more that INT 2Fh
+ * AX=1182h brings (DS:BX a record as NetServiceGetInfo's level 2; one whose
+ * status, in the byte at +10h, has none of its two lowest bits is no service). */
+static vu32 service_set(struct client_regs *c)
+{
+    vu8 *b = client(c, 0x3C10);
+    int i, free = -1;
+    if ((c->edx & 0xFF) > 1)
+        return 0x88F;
+    if (!b)
+        return E_PARAM;
+    for (i = 1; i >= 0; i--) {
+        if (!(others[i][16] & 3))
+            free = i;
+        else if ((c->edx & 0xFF) && is((char *)others[i], (char *)b)) {
+            copy(others[i], b, 88);
+            return 0;
+        }
+    }
+    if (c->edx & 0xFF)
+        return 0x888;                   /* there is none of that name */
+    if (free < 0)
+        return 0x885;
+    copy(others[free], b, 88);
+    others[free][15] = 0;
+    return 0;
+}
+
+/** @brief 5F41h, 5F42h: NetServiceEnum, NetServiceGetInfo. */
 static vu32 services(struct client_regs *c, int one)
 {
-    vu32 level = c->ebx & 0xFFFF, size = c->ecx & 0xFFFF, n;
+    vu32 level = c->ebx & 0xFFFF, size = c->ecx & 0xFFFF, n, all = 1, i, n_out;
     vu8 *b = client(c, 0x3800);
+    vu8 own[88];
     if (one)
         return 0x888;                   /* (as Microsoft's answers for its own, too) */
     if (level > 2)
@@ -267,18 +314,20 @@ static vu32 services(struct client_regs *c, int one)
     n = level == 0 ? 16 : level == 1 ? 24 : 88;
     if (!b)
         return E_PARAM;
-    set_w(&c->edx, 1);
-    if (size < n) {
-        set_w(&c->ecx, 0);
-        return 0xEA;
-    }
-    zero(b, n);
-    copys((char *)b, "WORKSTATION", 16);
-    if (level)
-        w16(b + 16, 3);
-    if (level == 2)
-        copys((char *)b + 24, "New Redirector", 64);
-    set_w(&c->ecx, 1);
+    zero(own, sizeof own);
+    copys((char *)own, "WORKSTATION", 16);
+    w16(own + 16, 3);
+    copys((char *)own + 24, "New Redirector", 64);
+    for (i = 0; i < 2; i++)
+        all += (others[i][16] & 3) != 0;
+    set_w(&c->ecx, all);                /* how many there are; DX: how many came (no error) */
+    n_out = 0;
+    if (size >= n)
+        copy(b, own, n), n_out = 1;
+    for (i = 0; i < 2 && n_out; i++)
+        if ((others[i][16] & 3) && (n_out + 1) * n <= size)
+            copy(b + n * n_out++, others[i], n);
+    set_w(&c->edx, n_out);
     return 0;
 }
 
@@ -381,8 +430,10 @@ int __cdecl vr_netfunction(struct ioreq *p, struct client_regs *c, vu32 id)
         break;
     }
     case 0x5F81: e = transports(p, c); break;
+    case 0x5F88: e = list_of(p, p->data); break;
+    case 0x1182: e = service_set(c); break;
     case 0x1181:
-        e = logon((const char *)p->data);
+        e = logon((const char *)p->data, user_of(p));
         p->error = (vu16)e;
         return e ? 0 : 2;
     case 0x118C: case 0x118E: {
@@ -395,7 +446,7 @@ int __cdecl vr_netfunction(struct ioreq *p, struct client_regs *c, vu32 id)
     case 0x1180: case 0x118B: case 0x118D: {    /* who is logged on; where */
         char *b = (char *)client(c, 0x3800);
         if (b && (c->ecx & 0xFFFF))
-            copys(b, ax == 0x1180 ? user_name : ax == 0x118B ? user_other : user_domain, c->ecx & 0xFFFF);
+            copys(b, ax == 0x1180 ? user_name[0] : ax == 0x118B ? user_other : user_domain, c->ecx & 0xFFFF);
         if (ax == 0x1180)
             set_w(&c->ecx, 0);
         e = 0;

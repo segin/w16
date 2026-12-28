@@ -16,7 +16,7 @@ set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=$1 who=$2 view=${3:-}
 s=$root/tests/scripts/clipsrv/lan
-make -s -C "$root" build/dos/CSP.EXE build/dos/CLIPSRV.EXE >/dev/null
+"$root/tests/mk.sh" build/dos/CSP.EXE build/dos/CLIPSRV.EXE >/dev/null
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 for n in server client; do
     sed 's/$/\r/' "$s/$n.txt" > "$tmp/$n.txt"

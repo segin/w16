@@ -13,7 +13,7 @@ out=$1 who=$2
 shift 2
 more=
 for i in "$@"; do more="$more,$i"; done
-make -s -C "$root" build/dos/LANCLI.EXE build/dos/SMBSHARE.EXE
+"$root/tests/mk.sh" build/dos/LANCLI.EXE build/dos/SMBSHARE.EXE
 srv=SRVR
 [ "$who" = ms ] || srv=SRVR,w16
 cli=prog=$root/build/dos/LANCLI.EXE

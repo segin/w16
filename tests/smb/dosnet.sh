@@ -13,7 +13,7 @@ set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$1"; out=$(cd "$1" && pwd)
 ref=${DOSNET_REF:-$out/ref}; mkdir -p "$ref"
-make -s -C "$root" build/dos/IFSHLP.SYS build/dos/SMBSHARE.EXE > /dev/null
+"$root/tests/mk.sh" build/dos/IFSHLP.SYS build/dos/SMBSHARE.EXE > /dev/null
 bat=${DOSNET_BAT:-$root/tests/scripts/dosnet/net.bat}   # (another, to find out more)
 log=
 [ -z "${DOSNET_LOG:-}" ] || { log=,file=$root/build/dos/IFSLOG.SYS,file=$root/build/dos/IFSPROBE.EXE; ref=$out/logref; rm -rf "$ref"; mkdir -p "$ref"; export OWNRUN_IFSLOG=${DOSNET_LOG#0}; }

@@ -10,7 +10,7 @@
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=$1 cli=${2:-w16} srv=${3:-ms}
-make -s -C "$root" build/dos/SMBCLI.EXE build/win386/VREDIR.386
+"$root/tests/mk.sh" build/dos/SMBCLI.EXE build/win386/VREDIR.386
 ours=file=$root/build/win386/VREDIR.386=WINDOWS/SYSTEM/VREDIR.386
 a=SRVA b=CLIB,start=65,ini=network:EnableSharing=no,prog=$root/build/dos/SMBCLI.EXE
 [ "$srv" = ms ] || a=$a,w16,$ours

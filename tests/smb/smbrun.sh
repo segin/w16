@@ -22,11 +22,11 @@ name=W16REFER
 files=${SMBRUN_FILES:-} probeini=
 [ -z "${SMBRUN_VSERVER:-}" ] || files="$files $SMBRUN_VSERVER=WINDOWS/SYSTEM/VSERVER.386"
 if [ -n "${SMBRUN_PROBE:-}" ]; then
-    make -C "$root" build/dos/VXN.386 >/dev/null
+    "$root/tests/mk.sh" build/dos/VXN.386 >/dev/null
     files="$files $root/build/dos/VXN.386=WINDOWS/SYSTEM/VXN.386"
     probeini='386Enh:+device=vxn.386'
 fi
-[ -n "${SMBRUN_PROG:-}" ] || make -C "$root" build/dos/SMBSHARE.EXE >/dev/null
+[ -n "${SMBRUN_PROG:-}" ] || "$root/tests/mk.sh" build/dos/SMBSHARE.EXE >/dev/null
 # (the reference stops during start-up now and then: tried again)
 for try in 1 2 3; do
     rm -f "$out/done"

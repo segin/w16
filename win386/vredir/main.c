@@ -7,6 +7,7 @@
 
 struct settings set = { 1 };
 vu32 sys_vm = 0, provider = 0, started = 0;
+vu8 rank[NNET] = { 1 };
 
 /* ---- small things ---- */
 
@@ -179,6 +180,15 @@ static void settings(void)
     set.raw_read = up(*setting("RawRead", "yes")) != 'N';
     set.cache = up(*setting("CacheFiles", "yes")) != 'N';
     set.lm_announce = up(*setting("LMAnnounce", "no")) == 'Y';
+    {
+        const char *s = setting("PrefTrans", "");
+        for (n = 0; n < NNET; n++)
+            rank[n] = 0xFF;
+        for (n = 1; *s; s++)
+            if (*s >= '0' && *s <= '7' && rank[*s - '0'] == 0xFF)
+                rank[*s - '0'] = (vu8)n++;
+        rank[NIPX] = 0;                 /* (IPX, where a server answers there, before all) */
+    }
     set.raw_write = up(*setting("RawWrite", "yes")) != 'N';
 }
 

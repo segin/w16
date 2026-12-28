@@ -35,12 +35,12 @@ own32="W32SKRNL.DLL USER32.DLL GDI32.DLL SHELL32.DLL ADVAPI32.DLL COMDLG32.DLL L
 for f in W32SYS.DLL WIN32S16.DLL WIN32S.EXE $own32; do
     # (always asked of make: these are not in make all, and a run
     # directory kept from an earlier run would otherwise use old copies)
-    make -C "$root" "build/dos/$f" >/dev/null
+    "$root/tests/mk.sh" "build/dos/$f" >/dev/null
 done
 for f in build/hdd/MBR.BIN build/dos/POWEROFF.COM; do
-    [ -f "$root/$f" ] || make -C "$root" "$f" >/dev/null
+    [ -f "$root/$f" ] || "$root/tests/mk.sh" "$f" >/dev/null
 done
-[ -f "$root/build/w16/SYSTEM/USER.EXE" ] || make -C "$root" install-tree >/dev/null
+[ -f "$root/build/w16/SYSTEM/USER.EXE" ] || "$root/tests/mk.sh" install-tree >/dev/null
 base=$out/tree
 rm -rf "$base"
 mkdir -p "$base"

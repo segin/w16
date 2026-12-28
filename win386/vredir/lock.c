@@ -155,7 +155,7 @@ void lock_give(struct file *f, int back)
             return;
         q->res = f->res;
         f->res->pins++;
-        q->user = f->user == 2;
+        q->user = user_slot(f->user) & 1;
         q->forget = 1;
         rq_w(q, 0xFF);
         rq_w(q, 0);

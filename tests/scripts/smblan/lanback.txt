@@ -1,0 +1,7 @@
+# a backup browser's lists (tests/smb/lanback.sh)
+sleep ea60
+sleep 4e20
+nv2 \\SRVB 1 400 ffffffff
+nv2 \\SRVB 0 400 ffffffff
+nv2 \\SRVB 1 400 80000000
+nv2 \\SRVA 1 400 ffffffff

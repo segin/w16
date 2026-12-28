@@ -380,12 +380,12 @@ void vc_shared(struct vc *vc)
     ifs_wakeup(vc);
 }
 
-void vc_new_user(void)
+void vc_new_user(vu32 user)
 {
     struct vc *vc;
     for (vc = vcs; vc; vc = vc->next)
         if (vc->caps & CAP_LM)
-            vc->uid[0] = 0xFFFF;
+            vc->uid[user] = 0xFFFF;
 }
 
 static vu32 negotiate(struct vc *vc)
@@ -616,7 +616,11 @@ struct req *rq_begin(struct res *res, struct ioreq *p, vu32 cmd, vu32 *err)
 {
     struct vc *vc = res->vc;
     struct req *q;
-    vu32 user = p && p->user == 2 ? 1 : 0;
+    vu32 user = user_of(p);
+    if (user > 1) {
+        *err = E_ACCESS;
+        return 0;
+    }
     for (;;) {
         *err = res_connect(res, user);
         if (*err)
@@ -720,7 +724,7 @@ void smb_tick(void)
     for (pp = &vcs; (vc = *pp) != 0; ) {
         if (!vc->refs && !vc->nreq && !vc->busy && vc->state != VC_CALLING) {
             nb_drop(vc, E_DEVGONE);
-            if (!vc->calls && !vc->rxbusy && !vc->hangbusy && !nw_busy(vc)) {
+            if (!vc->calls && !vc->gracing && !vc->rxbusy && !vc->hangbusy && !nw_busy(vc)) {
                 *pp = vc->next;
                 mfree(vc->nw);
                 mfree(vc->rx);

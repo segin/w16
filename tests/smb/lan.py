@@ -31,6 +31,7 @@ LAN_CROWD=SECS:N: N servers that are not there (HOST000...) announce
 themselves over IPX at that time and again a minute later, for long lists.
 LAN_LOSS=N: the first guest is on a network of its own, joined to the
 others' by a bridge (here) that loses one frame in N, the same ones each time.
+LAN_UNTIL=NAME: when that guest has ended Windows, the others are stopped.
 The group's port is LAN_PORT, else one made from this process's number."""
 import os, random, struct, subprocess, sys, threading, time
 
@@ -41,7 +42,7 @@ import netsniff                                             # noqa: E402
 
 
 def make(*targets):
-    subprocess.run(['make', '-s', '-C', root] + list(targets), stdout=subprocess.DEVNULL, check=True)
+    subprocess.run([os.path.join(root, 'tests/mk.sh')] + list(targets), stdout=subprocess.DEVNULL, check=True)
 
 
 class Guest:
@@ -209,6 +210,12 @@ def main():
     for t in threads:
         t.start()
         time.sleep(1.5)
+    for g, t in zip(guests, threads):
+        if g.name == os.environ.get('LAN_UNTIL', '').upper():
+            t.join()
+            for o in guests:
+                if o is not g:
+                    open(os.path.join(o.dir, 'stop'), 'w').close()
     for t in threads:
         t.join()
     stop.set()

@@ -114,7 +114,7 @@ static vu32 read_raw(struct ioreq *p, struct file *f, vu32 pos, vu8 *d, vu32 n, 
     if (!e && (q = rq_new(vc, 0x1A, p->pid)) != 0) {
         q->res = f->res;
         f->res->pins++;
-        q->user = p->user == 2;
+        q->user = user_of(p) & 1;
         rq_w(q, f->fid);
         rq_d(q, pos);
         rq_w(q, n);
@@ -158,7 +158,7 @@ vu32 write_raw(struct ioreq *p, struct file *f, vu32 pos, const vu8 *d, vu32 n, 
     if (!e) {
         q->res = f->res;
         f->res->pins++;
-        q->user = p->user == 2;
+        q->user = user_of(p) & 1;
         rq_w(q, f->fid);
         rq_w(q, n);
         rq_w(q, 0);
@@ -747,7 +747,7 @@ static int __cdecl vr_open(struct ioreq *p)
     f->user = p->user;
     f->pid = p->pid;
     copy(f->path, p->path, n + 1);
-    e = res_connect(res, p->user == 2);
+    e = res_connect(res, user_of(p) & 1);
     if (e) {
         mfree(f);
         return done(p, e);
@@ -1169,6 +1169,8 @@ int __cdecl vr_mount(struct ioreq *p)
     int unc = p->options != 2, made = 0;
     if (!started)
         return done(p, E_NOSERVER);
+    if (user_of(p) > 1)
+        return done(p, E_ACCESS);
     if (s[0] != '\\' || s[1] != '\\')
         return done(p, E_NOSERVER);
     s += 2;
@@ -1217,7 +1219,7 @@ int __cdecl vr_mount(struct ioreq *p)
         }
     }
     res->pins++;
-    e = res_connect(res, p->user == 2);
+    e = res_connect(res, user_of(p) & 1);
     res->pins--;
     if (e) {
         if (made)

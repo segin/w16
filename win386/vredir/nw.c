@@ -230,7 +230,6 @@ void nw_find(struct vc *vc)
     ask_name(l);
 }
 
-#define GRACE 150                       /* ms a server has to be preferred */
 int nw_asking(struct vc *vc)
 {
     return vc->nw && vc->nw->calling && ticks() - vc->nw->since < GRACE;

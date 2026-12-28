@@ -11,11 +11,11 @@ set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=$1; shift
 [ $# != 0 ] || set -- w16-ms ms-w16 w16-w16
-make -s -C "$root" build/dos/SMBCLI.EXE build/win386/VREDIR.386 build/win386/VSERVER.386
+"$root/tests/mk.sh" build/dos/SMBCLI.EXE build/win386/VREDIR.386 build/win386/VSERVER.386
 mkdir -p "$out"; out=$(cd "$out" && pwd)
 ours=file=$root/build/win386/VREDIR.386=WINDOWS/SYSTEM/VREDIR.386,ini=network:RedirDebug=1
-bad=0
-for pair in "$@"; do
+one() {                                 # a pair; its line goes to PAIR.txt
+    pair=$1
     d=$out/$pair t=$out/$pair.in
     mkdir -p "$t/c" "$t/s"
     sed 's/$/\r/' "$root/tests/scripts/smblan/ipxcli.txt" > "$t/c/SMBCLI.TXT"
@@ -27,7 +27,7 @@ for pair in "$@"; do
     # (the reference stops during start-up now and then, and a guest that comes
     # up late is not there when it is asked: once more then)
     for try in 1 2 3; do
-        LAN_CROWD=135:70 LAN_FETCH=SMBCLI.LOG "$root/tests/smb/lan.py" "$d" "${LANIPX_SECS:-290}" "$a" "$b" > "$t/log" 2>&1 || :
+        LAN_UNTIL=CLIB LAN_CROWD=135:70 LAN_FETCH=SMBCLI.LOG "$root/tests/smb/lan.py" "$d" "${LANIPX_SECS:-290}" "$a" "$b" > "$t/log" 2>&1 || :
         grep -q 'did not start' "$t/log" || break
     done
     c=$t/c.txt s=$t/s.txt why=
@@ -49,6 +49,9 @@ for pair in "$@"; do
     grep -q ' IPX type 04 0550 -> 0552: SMB 72' "$d/net.txt" || why="$why; no session over IPX"
     grep -q ' IPX type 04 0554 -> 0554: SMB d6' "$d/net.txt" || why="$why; no message over IPX"
     if [ -z "$why" ]; then echo "ok   lanipx $pair: messages, mailslots, 71 servers listed"
-    else echo "FAIL lanipx $pair${why} ($d)"; bad=$((bad + 1)); fi
-done
-exit $bad
+    else echo "FAIL lanipx $pair${why} ($d)"; fi
+}
+for pair in "$@"; do one "$pair" > "$out/$pair.txt" & done
+wait
+for pair in "$@"; do cat "$out/$pair.txt"; done
+exit "$(for pair in "$@"; do cat "$out/$pair.txt"; done | grep -vc '^ok')"

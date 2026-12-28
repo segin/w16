@@ -194,8 +194,8 @@ global %1
         VXDCALLC _ifs_sched_event, 484h, 15h, 2
         VXDCALLC _ifs_queue_event, 484h, 16h, 1
         VXDCALLC _ifs_free_ioreq, 484h, 18h, 1
-        VXDCALLC _ifs_make_mailslot, 484h, 19h, 2
-        VXDCALLC _ifs_write_mailslot, 484h, 1Bh, 4
+        VXDCALLC _ifs_make_mailslot, 484h, 19h, 3
+        VXDCALLC _ifs_write_mailslot, 484h, 1Bh, 6
         VXDCALLC _ifs_deregister, 484h, 30h, 2
         REGCALL _nwlink_version, 487h, 0
         REGCALL _nwlink_call, 487h, 1

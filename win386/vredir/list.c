@@ -227,4 +227,49 @@ vu32 server_list(struct ioreq *p, vu32 level, vu8 *out, vu32 size, vu32 base, vu
     return cut ? 234 : 0;
 }
 
+/**
+ * @brief 5F88h: one server's list, for SERVER, which is a backup browser and
+ * asks its master (through IFSMGR's service 0Ah). Its block: +00 the
+ * workgroup, +04 kinds, +08 and +0Ch where the number given and the number
+ * there go, +10h the room (word), +12h where to, +16h the level, +18h the
+ * server; all addresses are ring 0's. A program's block is another kind of
+ * thing (its addresses are far): such a call is refused, where Microsoft's
+ * ends Windows.
+ * @return the server's status, or DOS's error
+ */
+vu32 list_of(struct ioreq *p, vu8 *b)
+{
+    vu32 size, conv, n = 0, all = 0, e, i, rec, level;
+    char server[17];
+    const char *s;
+    vu8 *d;
+#define RING0(a) ((a) >= 0x80000000)
+    if (!RING0((vu32)b) || !RING0(r32(b + 0x12)) || !RING0(r32(b + 0x18)) || (r32(b) && !RING0(r32(b)))
+            || (r32(b + 8) && !RING0(r32(b + 8))) || (r32(b + 0x0C) && !RING0(r32(b + 0x0C))))
+        return E_FUNC;
+    s = (const char *)r32(b + 0x18);
+    while (*s == '\\')
+        s++;
+    copys(server, s, sizeof server);
+    d = (vu8 *)r32(b + 0x12);
+    size = r16(b + 0x10);
+    level = r16(b + 0x16);
+    e = ask(p, server, level, r32(b + 4), (const char *)r32(b), d, &size, &conv, &n, &all);
+    if (e && e != 234 && e != 0x84B)
+        return e;
+    rec = level ? 26 : 16;
+    if (n > size / rec)
+        n = size / rec;
+    for (i = 0; level && i < n; i++) {  /* the comments' addresses */
+        vu32 off = (r32(d + i * rec + 22) & 0xFFFF) - conv & 0xFFFF;
+        w32(d + i * rec + 22, off < size ? (vu32)d + off : 0);
+    }
+    if (r32(b + 8))
+        w16((vu8 *)r32(b + 8), n);
+    if (r32(b + 0x0C))
+        w16((vu8 *)r32(b + 0x0C), all);
+    p->len = size;
+    return e;
+}
+
 void list_start(void) { zero(known, sizeof known); }

@@ -18,11 +18,11 @@ out=$1 script=$2
 case $script in */*) ;; *) script=$root/tests/scripts/smbcli/$script.txt ;; esac
 rm -rf "$out"; mkdir -p "$out"
 out=$(cd "$out" && pwd)
-make -s -C "$root" build/dos/SMBCLI.EXE >/dev/null
+"$root/tests/mk.sh" build/dos/SMBCLI.EXE >/dev/null
 sysini=${CLIRUN_SYSINI:-} files=${CLIRUN_FILES:-}
 [ -z "${CLIRUN_VREDIR:-}" ] || files="$files $CLIRUN_VREDIR=WINDOWS/SYSTEM/VREDIR.386"
 if [ -n "${CLIRUN_PROBE:-}" ]; then
-    make -s -C "$root" build/dos/VXN.386 >/dev/null
+    "$root/tests/mk.sh" build/dos/VXN.386 >/dev/null
     files="$files $root/build/dos/VXN.386=WINDOWS/SYSTEM/VXN.386"
     sysini="$sysini 386Enh:+device=vxn.386 386Enh:VXNFor=481"
 fi

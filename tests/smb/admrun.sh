@@ -27,7 +27,7 @@ case $name in
           scen=${scen:-print} files="$root/build/dos/PSCRIPT.DRV=WINDOWS/SYSTEM/PSCRIPT.DRV"
           export OWNRUN_WININI="windows:device=W16PS,pscript,LPT1: devices:W16PS=pscript,LPT1: PrinterPorts:W16PS=pscript,LPT1:,15,45" ;;
 esac
-make -s -C "$root" build/dos/SNAP.EXE build/dos/VXN.386 ${files:+build/dos/PSCRIPT.DRV} > /dev/null
+"$root/tests/mk.sh" build/dos/SNAP.EXE build/dos/VXN.386 ${files:+build/dos/PSCRIPT.DRV} > /dev/null
 s=$(mktemp -d); trap 'rm -rf "$s"' EXIT
 cp "$root/tests/scripts/smb/$name.txt" "$s/SNAP.TXT"
 export MTOOLS_SKIP_CHECK=1

@@ -30,6 +30,7 @@
  *   msg NAME LENGTH           NETAPI.DLL's NetMessageBufferSend: a text of that length
  *   ncb CMD LANA NAME KIND    INT 5Ch: the result, the length, an adapter status' names (33h)
  *   logon NAME PW             INT 2Fh AX=1181h, as WFWNET.DRV's logon does
+ *   svc DL NAME STATUS        INT 2Fh AX=1182h: a service told of (DL 0) or changed (1), its status a byte
  *   nsup FN DEVICE [TEXT]     VNETSUP's API: 0 what a device reported, 1 and 2 the words for errors
  *   doscds X, dossft          what the redirector put in MS-DOS's own tables: the drive's current directory
  *                             structure from 43h on, the open files marked as the network's (MS-DOS 4 and up)
@@ -522,6 +523,21 @@ static void step(void)
         lstrcpy(d + lstrlen(d) + 1, word_[2]);
         for (i = 0; i < sizeof m; i++) ((char *)&m)[i] = 0;
         m.ax = 0x1181;
+        m.ds = m.es = HIWORD(g);
+        m.fl = 0x200;
+        real_int(0x2F, &m);
+        outf(m.fl & 1 ? "error %lx" : "ok %lx", (WORD)m.ax, 0, 0);
+        GlobalDosFree(LOWORD(g));
+    } else if (IS("svc")) {
+        DWORD g = GlobalDosAlloc(0x100);
+        BYTE FAR *d = (BYTE FAR *)MAKELP(LOWORD(g), 0);
+        for (i = 0; i < 0x100; i++) d[i] = 0;
+        lstrcpy((LPSTR)d, word_[2]);
+        d[16] = (BYTE)num(3);
+        lstrcpy((LPSTR)d + 24, "a service");
+        for (i = 0; i < sizeof m; i++) ((char *)&m)[i] = 0;
+        m.ax = 0x1182; m.dx = num(1);
+        m.si = 0x80;
         m.ds = m.es = HIWORD(g);
         m.fl = 0x200;
         real_int(0x2F, &m);

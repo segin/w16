@@ -213,11 +213,25 @@ int nb_start(void)
     return lana_mask != 0 || nw_ready;
 }
 
-/** @brief The transports for INT 21h AX=5F81h: LANA, error, 80h, our
- * name's number there. @return how many */
+/** @brief The LANAs as [network] PrefTrans has them, then the others.
+ * @param lana NLANA of them */
+static void in_order(vu8 *lana)
+{
+    vu32 i, k;
+    for (i = 0; i < NLANA; i++) {
+        for (k = i; k && rank[lana[k - 1]] > rank[i]; k--)
+            lana[k] = lana[k - 1];
+        lana[k] = (vu8)i;
+    }
+}
+
+/** @brief The transports for INT 21h AX=5F81h, the preferred first: LANA,
+ * error, 80h, our name's number there. @return how many */
 vu32 nb_list(vu8 *rec)
 {
-    vu32 i, n = 0;
+    vu32 i, k, n = 0;
+    vu8 order[NLANA];
+    in_order(order);
     if (nw_ready) {
         zero(rec, 6);
         w16(rec, NIPX);
@@ -225,7 +239,8 @@ vu32 nb_list(vu8 *rec)
         rec += 6;
         n++;
     }
-    for (i = 0; i < NLANA; i++)
+    for (k = 0; k < NLANA; k++) {
+        i = order[k];
         if (lana_mask >> i & 1) {
             w16(rec, i);
             w16(rec + 2, 0);
@@ -234,6 +249,7 @@ vu32 nb_list(vu8 *rec)
             rec += 6;
             n++;
         }
+    }
     return n;
 }
 
@@ -357,6 +373,27 @@ void nb_held(struct vc *vc)
     ifs_wakeup(vc);
 }
 
+/** @brief Is a LANA still being called on that [network] PrefTrans prefers to this one? */
+static int better(struct vc *vc, vu32 lana)
+{
+    vu32 i;
+    for (i = 0; i < NLANA; i++)
+        if ((vc->calling >> i & 1) && rank[i] < rank[lana])
+            return 1;
+    return 0;
+}
+
+/** @brief The time for a preferred way is up. */
+static void __cdecl grace_over(struct event *e, struct ioreq *p)
+{
+    struct vc *vc = (struct vc *)e->ctx;
+    (void)p;
+    vc->gracing = 0;
+    if (vc->held && vc->state == VC_CALLING)
+        nw_found(vc);
+    nb_held(vc);
+}
+
 /** @brief A CALL has ended: the first that got through is the session; but
  * the way straight over IPX is preferred, when the server answers there within
  * a moment. */
@@ -365,11 +402,21 @@ static void called(struct xncb *x)
     struct vc *vc = (struct vc *)x->ctx;
     vu32 e;
     vc->calls--;
+    vc->calling &= ~(1 << x->n.lana);
     dbg("VR called "); dbgx(x->n.lana); dbgx(x->n.ret); dbg("\r\n");
     if (!x->n.ret) {
-        if (vc->state == VC_CALLING && !vc->held && nw_asking(vc))
+        if (vc->state == VC_CALLING && !vc->held && (nw_asking(vc) || better(vc, x->n.lana))) {
             vc->held = x;
-        else if (vc->state == VC_CALLING && !vc->held) {
+            if (!vc->gracing) {         /* (one still under way from a call before comes sooner) */
+                vc->gracing = 1;
+                ifs_sched_event(&vc->grace, GRACE);
+            }
+        } else if (vc->state == VC_CALLING && vc->held && rank[x->n.lana] < rank[vc->held->n.lana]) {
+            hang_extra(vc->held);       /* (a preferred one after all) */
+            vc->held = x;
+            if (!nw_asking(vc) && !better(vc, x->n.lana))
+                nb_held(vc);
+        } else if (vc->state == VC_CALLING && !vc->held) {
             nw_found(vc);
             take(vc, x);
         } else
@@ -388,7 +435,9 @@ static void called(struct xncb *x)
 /** @brief Calls vc's server on all LANAs. The caller has vc->busy. */
 vu32 nb_call(struct vc *vc)
 {
-    vu32 i, f;
+    vu32 i, k, f;
+    vu8 order[NLANA];
+    in_order(order);
     f = cli_();
     while (pending)
         ifs_block(&pending);
@@ -398,9 +447,13 @@ vu32 nb_call(struct vc *vc)
         return E_NOMEM;
     vc->state = VC_CALLING;
     vc->callerr = 0;
+    vc->calling = 0;
+    vc->grace.fn = grace_over;
+    vc->grace.ctx = vc;
     nw_find(vc);
-    for (i = 0; i < NLANA; i++) {
+    for (k = 0; k < NLANA; k++) {
         struct xncb *x;
+        i = order[k];
         if (!lanas[i].num[0] || !(x = alloc(sizeof *x)))
             continue;
         x->fn = called;
@@ -411,6 +464,7 @@ vu32 nb_call(struct vc *vc)
         nb_name16(x->n.call, vc->server, 0x20);
         nb_name(NAME_COMPUTER, x->n.name);
         vc->calls++;
+        vc->calling |= 1 << i;
         submit(x);
     }
     f = cli_();

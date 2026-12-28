@@ -6,7 +6,7 @@
 # (NAME.ms.srv, NAME.w16.srv): they need not be the same.
 #   usage: tests/smb/clicmp.sh OUTDIR [SCRIPT...]
 # CLICMP_REF=DIR: Microsoft's results are kept there and used again.
-# CLICMP_JOBS: scripts at once (4). NAME.w16 beside a script: what w16's
+# CLICMP_JOBS: scripts at once (a third of the host's threads, 4 to 12). NAME.w16 beside a script: what w16's
 # must answer where it differs on purpose; Microsoft's is not asked then.
 # Prints one line per script; exit code = failures.
 set -eu
@@ -52,6 +52,8 @@ fi
 ref=${CLICMP_REF:-$out/ref}
 mkdir -p "$ref"
 ref=$(cd "$ref" && pwd)
-make -s -C "$root" build/win386/VREDIR.386 build/dos/SMBCLI.EXE > /dev/null
-printf '%s\n' "$@" | xargs -P "${CLICMP_JOBS:-4}" -I '{}' "$0" -one "$out" '{}' "$ref" | tee "$out/result.txt"
+"$root/tests/mk.sh" build/win386/VREDIR.386 build/dos/SMBCLI.EXE > /dev/null
+# (a machine each, idle most of the time)
+jobs() { n=$(($(nproc) / 3)); [ "$n" -ge 4 ] || n=4; [ "$n" -le 12 ] || n=12; echo "$n"; }
+printf '%s\n' "$@" | xargs -P "${CLICMP_JOBS:-$(jobs)}" -I '{}' "$0" -one "$out" '{}' "$ref" | tee "$out/result.txt"
 exit "$(grep -c '^FAIL' "$out/result.txt")"
