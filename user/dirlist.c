@@ -1,7 +1,7 @@
-/*
- * dirlist.c - file lists in list and combo boxes: LB_DIR (CB_DIR),
- * DlgDirList, DlgDirListComboBox, DlgDirSelect(Ex) and
- * DlgDirSelectComboBox(Ex).
+/**
+ * @file dirlist.c
+ * @brief File lists in list and combo boxes: LB_DIR (CB_DIR), DlgDirList,
+ *        DlgDirListComboBox, DlgDirSelect(Ex) and DlgDirSelectComboBox(Ex).
  *
  * After the Windows 3.1 SDK: LB_DIR adds the files matching a file
  * specification with the given attributes (DDL_*; read-write files unless
@@ -20,6 +20,15 @@
  */
 #include "user.h"
 
+/** The longest path taken, with its NUL (DlgDirSelect's buffer too). */
+#define PATH_SIZE 128
+/** The longest item: [name.ext] or [-x-]. */
+#define ITEM_SIZE 20
+/** DDL_'s bits that are DOS attributes of files, and DOS's of a directory. */
+#define DDL_FILES (DDL_READONLY | DDL_HIDDEN | DDL_SYSTEM | DDL_ARCHIVE)
+#define A_SUBDIR  0x10
+
+/** What DOS finds (INT 21h, 4Eh and 4Fh). */
 #pragma pack(1)
 typedef struct {
     BYTE  reserved[21];
@@ -58,17 +67,33 @@ static WORD dos_findfirst(const char __far *spec, WORD attr);
 static WORD dos_findnext(void);
 #pragma aux dos_findnext = "mov ah, 4Fh" "int 21h" "sbb ax, ax" value [ax];
 
-static BOOL drive_exists(BYTE d);
+/* ---- drives and paths ---- */
 
-static BOOL has(const char *s, char c)
+/** @brief Whether a path has a wildcard. */
+static BOOL has_wildcard(const char *s)
 {
     for (; *s; s++)
-        if (*s == c)
+        if (*s == '*' || *s == '?')
             return TRUE;
     return FALSE;
 }
 
-/* "X:" at the start of path: make X current (FALSE if there is none) */
+/**
+ * @brief Whether a drive is there: DOS makes it current. @param d it, 0 for A:
+ */
+static BOOL drive_exists(BYTE d)
+{
+    BYTE cur = dos_getdrive(), now;
+    dos_setdrive(d);
+    now = dos_getdrive();
+    dos_setdrive(cur);
+    return now == d;
+}
+
+/**
+ * @brief Makes the drive a path starts with current. @return FALSE if it is not
+ *        there; TRUE for a path without one
+ */
 static BOOL to_drive(const char *path)
 {
     char d;
@@ -83,6 +108,7 @@ static BOOL to_drive(const char *path)
     return TRUE;
 }
 
+/** @brief Makes a string's ASCII letters small. */
 static void lower(char *s)
 {
     for (; *s; s++)
@@ -90,92 +116,98 @@ static void lower(char *s)
             *s += 'a' - 'A';
 }
 
-/* a drive is there if DOS makes it current */
-static BOOL drive_exists(BYTE d)
+/* ---- filling a list ---- */
+
+/** @brief Whether a file found is one asked for. @param a its attributes
+ *         @param attr LB_DIR's: read-write files always, unless DDL_EXCLUSIVE;
+ *         hidden and system ones only if asked for */
+static BOOL wanted(const FINDBUF *f, UINT attr)
 {
-    BYTE cur = dos_getdrive(), now;
-    dos_setdrive(d);
-    now = dos_getdrive();
-    dos_setdrive(cur);
-    return now == d;
+    BYTE a = f->attr;
+    if (a & A_SUBDIR)
+        return (attr & DDL_DIRECTORY) && lstrcmp(f->name, ".");
+    if (attr & DDL_EXCLUSIVE)
+        return (a & attr & DDL_FILES) != 0;
+    return !(a & (DDL_HIDDEN | DDL_SYSTEM)) || (a & attr & (DDL_HIDDEN | DDL_SYSTEM));
 }
 
-/* LB_DIR: returns the index of the last item added, LB_ERR if none or
-   on an error */
+/** @brief Adds a string to the list. @return its index, an LB_ error below 0 */
+static LRESULT add(HWND lb, const char *s)
+{
+    return send_message(lb, LB_ADDSTRING, 0, (LPARAM)(LPCSTR)s);
+}
+
+/**
+ * @brief LB_DIR.
+ * @param lb   the list box
+ * @param attr DDL_ flags
+ * @param spec the file specification; NULL or empty for all files
+ * @return the index of the last item added; an LB_ error, LB_ERR also if none
+ *         was
+ */
 LRESULT lb_dir(HWND lb, UINT attr, LPCSTR spec)
 {
-    FINDBUF fb;
-    void __far *olddta;
-    char item[20];
+    WORD dosattr = (attr & DDL_FILES) | ((attr & DDL_DIRECTORY) ? A_SUBDIR : 0);
+    BOOL files = (attr & ~DDL_EXCLUSIVE) != DDL_DRIVES, more;
     LRESULT last = LB_ERR, r;
-    WORD dosattr = (attr & (DDL_READONLY | DDL_HIDDEN | DDL_SYSTEM | DDL_ARCHIVE)) |
-                   ((attr & DDL_DIRECTORY) ? 0x10 : 0);
+    char item[ITEM_SIZE];
+    void __far *olddta;
+    FINDBUF fb;
+    BYTE d;
     if (!spec || !*spec)
         spec = "*.*";
     olddta = dos_getdta();
     dos_setdta((void __far *)&fb);
-    if (attr != DDL_DRIVES && attr != (DDL_DRIVES | DDL_EXCLUSIVE) &&
-        !dos_findfirst(spec, dosattr)) {
-        do {
-            BYTE a = fb.attr;
-            BOOL dir = (a & 0x10) != 0;
-            BOOL take;
-            if (dir) {
-                take = (attr & DDL_DIRECTORY) && lstrcmp(fb.name, ".");
-            } else if (attr & DDL_EXCLUSIVE) {
-                take = (a & attr & (DDL_READONLY | DDL_HIDDEN | DDL_SYSTEM | DDL_ARCHIVE)) != 0;
-            } else {
-                /* read-write files always; hidden and system ones only if
-                   asked for */
-                take = !(a & (DDL_HIDDEN | DDL_SYSTEM)) ||
-                       (a & attr & (DDL_HIDDEN | DDL_SYSTEM));
-            }
-            if (!take)
-                continue;
-            if (dir) {
-                item[0] = '[';
-                lstrcpy(item + 1, fb.name);
-                lstrcat(item, "]");
-            } else
-                lstrcpy(item, fb.name);
-            AnsiLower(item);            /* observed (US42): in lower case */
-            r = send_message(lb, LB_ADDSTRING, 0, (LPARAM)(LPSTR)item);
-            if (r < 0) {
-                last = r;
-                break;
-            }
-            last = r;
-        } while (!dos_findnext());
+    for (more = files && !dos_findfirst(spec, dosattr); more; more = !dos_findnext()) {
+        if (!wanted(&fb, attr))
+            continue;
+        wsprintf(item, fb.attr & A_SUBDIR ? "[%s]" : "%s", (LPCSTR)fb.name);
+        AnsiLower(item);                /* observed (US42): in lower case */
+        last = add(lb, item);
+        if (last < 0)
+            break;
     }
     dos_setdta(olddta);
-    if (attr & DDL_DRIVES) {
-        BYTE d;
-        for (d = 0; d < 26; d++)
-            if (drive_exists(d)) {
-                item[0] = '[', item[1] = '-', item[2] = (char)('a' + d);
-                item[3] = '-', item[4] = ']', item[5] = 0;
-                r = send_message(lb, LB_ADDSTRING, 0, (LPARAM)(LPSTR)item);
-                if (r < 0)
-                    break;
-                last = r;
-            }
-    }
+    for (d = 0; (attr & DDL_DRIVES) && d < 26; d++)
+        if (drive_exists(d)) {
+            wsprintf(item, "[-%c-]", 'a' + d);
+            r = add(lb, item);
+            if (r < 0)
+                break;
+            last = r;
+        }
     return last;
 }
 
-/* the path part of spec: change to it; spec keeps the file part. FALSE if
-   the path is not there */
+/** @brief Makes a directory current. @param dir the path, "" for where we are
+ *         @return FALSE if it is not there */
+static BOOL to_dir(const char *dir)
+{
+    return !*dir || !dos_chdir(dir);
+}
+
+/** @brief The part of a path after its drive. */
+static char *after_drive(char *path)
+{
+    return path[0] && path[1] == ':' ? path + 2 : path;
+}
+
+/**
+ * @brief Changes to the path part of a file specification.
+ * @param spec it; keeps the file part, "*.*" for a directory named without one
+ * @return FALSE if the path is not there
+ */
 static BOOL go_to(LPSTR spec)
 {
-    char path[128], *p, *cut = NULL;
-    int n = lstrlen(spec);
-    if (n >= (int)sizeof path)
+    char path[PATH_SIZE], *dir, *p, *cut = NULL;
+    BYTE cur;
+    if (lstrlen(spec) >= (int)sizeof path)
         return FALSE;
     lstrcpy(path, spec);
-    /* a directory named without a file part: all its files */
-    if (n && !has(path, '*') && !has(path, '?')) {
-        BYTE cur = dos_getdrive();
-        if (to_drive(path) && (path[1] == ':' && !path[2] ? 0 : dos_chdir(path)) == 0) {
+    dir = after_drive(path);
+    if (*path && !has_wildcard(path)) {
+        cur = dos_getdrive();
+        if (to_drive(path) && to_dir(dir)) {
             lstrcpy(spec, "*.*");
             return TRUE;
         }
@@ -191,112 +223,119 @@ static BOOL go_to(LPSTR spec)
     lstrcpy(spec, cut + 1);
     if (*cut == ':')
         return TRUE;
-    if (cut == path + 2 && path[1] == ':')      /* X:\file */
-        cut++;
-    else if (cut == path)                       /* \file */
+    if (cut == dir)                     /* \file, X:\file: the root */
         cut++;
     *cut = 0;
-    {
-        char *dir = path[1] == ':' ? path + 2 : path;
-        if (*dir && dos_chdir(dir) != 0)
-            return FALSE;
-    }
-    return TRUE;
+    return to_dir(dir);
 }
 
-static void show_path(HWND dlg, int idStatic)
+/** @brief Shows the current directory, in lower case, in an item. */
+static void show_path(HWND dlg, int id)
 {
     char cwd[80];
-    BYTE d = dos_getdrive();
-    cwd[0] = (char)('A' + d);
-    cwd[1] = ':';
-    cwd[2] = '\\';
+    wsprintf(cwd, "%c:\\", 'A' + dos_getdrive());
     if (dos_getcwd(0, cwd + 3) != 0)
         cwd[3] = 0;
     lower(cwd);
-    SetDlgItemText(dlg, idStatic, cwd);
+    SetDlgItemText(dlg, id, cwd);
 }
 
+/**
+ * @brief DlgDirList's and DlgDirListComboBox's work.
+ * @param spec     the path; keeps its file part. NULL for all files here
+ * @param idList   the list or combo box, 0 for none
+ * @param idStatic the item for the current directory, 0 for none
+ * @param attr     DDL_ flags
+ * @param combo    TRUE for a combo box
+ * @return FALSE if the path is not there, or for no dialog (US50) or list
+ */
 static int dir_list(HWND dlg, LPSTR spec, int idList, int idStatic, UINT attr, BOOL combo)
 {
-    char buf[128];
-    LPSTR s = spec ? spec : buf;
+    char all[4];
+    HWND lb;
     if (!IsWindow(dlg))
-        return FALSE;           /* observed (US50): no dialog, FALSE */
+        return FALSE;
     if (!spec)
-        lstrcpy(buf, "*.*");
-    if (!go_to(s))
+        spec = lstrcpy(all, "*.*");
+    if (!go_to(spec))
         return FALSE;
     if (idList) {
-        HWND lb = GetDlgItem(dlg, idList);
+        lb = GetDlgItem(dlg, idList);
         if (!lb)
             return FALSE;
         send_message(lb, combo ? CB_RESETCONTENT : LB_RESETCONTENT, 0, 0);
-        send_message(lb, combo ? CB_DIR : LB_DIR, attr & ~DDL_POSTMSGS, (LPARAM)s);
+        send_message(lb, combo ? CB_DIR : LB_DIR, attr & ~DDL_POSTMSGS, (LPARAM)spec);
     }
     if (idStatic)
         show_path(dlg, idStatic);
     return TRUE;
 }
 
+/** @brief USER.100 (dir_list says how). */
 int WINAPI DlgDirList(HWND dlg, LPSTR spec, int idList, int idStatic, UINT attr)
 {
     return dir_list(dlg, spec, idList, idStatic, attr, FALSE);
 }
 
+/** @brief USER.195. */
 int WINAPI DlgDirListComboBox(HWND dlg, LPSTR spec, int idList, int idStatic, UINT attr)
 {
     return dir_list(dlg, spec, idList, idStatic, attr, TRUE);
 }
 
-/* the selected item into buf: TRUE for a directory or drive (given as
-   "name\" or "x:"), FALSE for a file */
+/**
+ * @brief The DlgDirSelect functions' work: the selected item.
+ * @param buf    receives it: a directory as "name\", a drive as "x:"
+ * @param n      buf's size
+ * @param idList the list or combo box
+ * @param combo  TRUE for a combo box
+ * @return TRUE for a directory or drive, FALSE for a file or none
+ */
 static BOOL dir_select(HWND dlg, LPSTR buf, int n, int idList, BOOL combo)
 {
-    char item[20];
     HWND lb = GetDlgItem(dlg, idList);
+    char item[ITEM_SIZE];
     LRESULT i;
     int len;
     if (!lb || n <= 0 || GP_BADP(buf))
         return FALSE;
     i = send_message(lb, combo ? CB_GETCURSEL : LB_GETCURSEL, 0, 0);
-    if (i < 0)
-        return FALSE;
-    if (send_message(lb, combo ? CB_GETLBTEXTLEN : LB_GETTEXTLEN, (WPARAM)i, 0) >= (LRESULT)sizeof item)
+    if (i < 0 || send_message(lb, combo ? CB_GETLBTEXTLEN : LB_GETTEXTLEN, (WPARAM)i, 0) >=
+                 (LRESULT)sizeof item)
         return FALSE;
     send_message(lb, combo ? CB_GETLBTEXT : LB_GETTEXT, (WPARAM)i, (LPARAM)(LPSTR)item);
     len = lstrlen(item);
-    if (len >= 5 && item[0] == '[' && item[1] == '-' && item[len - 1] == ']') {
-        item[0] = item[2];
-        item[1] = ':';
-        item[2] = 0;
+    if (len < 2 || item[0] != '[' || item[len - 1] != ']') {
         lstrcpyn(buf, item, n);
-        return TRUE;
+        return FALSE;
     }
-    if (len >= 2 && item[0] == '[' && item[len - 1] == ']') {
+    if (len >= 5 && item[1] == '-')
+        lstrcpy(item + 3, ":");         /* [-x-] */
+    else
         item[len - 1] = '\\';
-        lstrcpyn(buf, item + 1, n);
-        return TRUE;
-    }
-    lstrcpyn(buf, item, n);
-    return FALSE;
+    lstrcpyn(buf, item + (len >= 5 && item[1] == '-' ? 2 : 1), n);
+    return TRUE;
 }
 
+/** @brief USER.99 (dir_select says how). */
 BOOL WINAPI DlgDirSelect(HWND dlg, LPSTR buf, int idList)
 {
-    return dir_select(dlg, buf, 128, idList, FALSE);
+    return dir_select(dlg, buf, PATH_SIZE, idList, FALSE);
 }
 
+/** @brief USER.422. */
 BOOL WINAPI DlgDirSelectEx(HWND dlg, LPSTR buf, int n, int idList)
 {
     return dir_select(dlg, buf, n, idList, FALSE);
 }
 
+/** @brief USER.194. */
 BOOL WINAPI DlgDirSelectComboBox(HWND dlg, LPSTR buf, int idList)
 {
-    return dir_select(dlg, buf, 128, idList, TRUE);
+    return dir_select(dlg, buf, PATH_SIZE, idList, TRUE);
 }
 
+/** @brief USER.423. */
 BOOL WINAPI DlgDirSelectComboBoxEx(HWND dlg, LPSTR buf, int n, int idList)
 {
     return dir_select(dlg, buf, n, idList, TRUE);

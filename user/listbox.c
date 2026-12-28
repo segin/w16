@@ -1,5 +1,6 @@
-/*
- * listbox.c - the LISTBOX class (and COMBOLBOX, a combo box's list).
+/**
+ * @file listbox.c
+ * @brief The LISTBOX class (and COMBOLBOX, a combo box's list).
  *
  * The state is a block in USER's local heap, its handle in the window's
  * first extra word (Windows 3.1's class has 2 extra bytes: US2); the items
@@ -37,8 +38,32 @@
  */
 #include "user.h"
 
-void draw_scrollbar(HDC hdc, RECT *rc, BOOL vert, void *s);
+/** To the owner before a press is dealt with: the item and the point (Schulman
+ *  ch. 7). */
+#define WM_LBTRACKPOINT 0x0131
+/** To the owner when a press turns into a drag, and the extended style that
+ *  asks for it (Schulman: WES_NOTIFYDRAG; Wine: WS_EX_DRAGDETECT). */
+#define WM_BEGINDRAG    0x022C
+#define WES_NOTIFYDRAG  2
+/** The most bytes the items' block may have: its size is a WORD. */
+#define ITEMS_MAX       0xFF00UL
+/** The first items' block, in items; it doubles. */
+#define FIRST_ALLOC     16
+/** A column's width without LB_SETCOLUMNWIDTH, in average characters. */
+#define DEF_COLUMN      15
+/** The space left of an item's text. */
+#define TEXT_LEFT       2
+/** Owner-drawn, of either kind. */
+#define LBS_OWNERDRAW   (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE)
+/** The key state's bit for a key that is down. */
+#define KEY_DOWN        0x8000
 
+void sb_show_disabled(HWND hwnd, int bar);      /* scroll.c */
+void sb_range_quiet(HWND hwnd, int bar, int min, int max, int pos);
+LRESULT lb_dir(HWND lb, UINT attr, LPCSTR spec);        /* dirlist.c */
+BOOL WINAPI U_DRAGDETECT(HWND h, POINT __far *lp);      /* drag.c */
+
+/** An item. */
 typedef struct LBITEM {
     WORD  text;                 /* local string (0 for no-string owner-draw) */
     DWORD data;
@@ -46,8 +71,10 @@ typedef struct LBITEM {
     WORD  ht;                   /* LBS_OWNERDRAWVARIABLE: its height */
 } LBITEM;
 typedef LBITEM __far *PLBITEM;
+/** An item's text; good until the next allocation in the object heap. */
 #define STR(t)  ((LPCSTR)UH_PTR(&uhObj, (t)))
 
+/** A list box's state. */
 typedef struct LB {
     WORD   items;               /* local block of LBITEMs */
     int    count, alloc;
@@ -73,34 +100,72 @@ typedef struct LB {
 } LB;
 typedef LB __near *PLB;
 
+/** @brief A list box's state, or NULL. */
 static PLB lb_of(HWND h)
 {
     return (PLB)GetWindowWord(h, 0);
 }
 
-static BOOL lb_shown(HWND h);
-
+/** @brief Item i; good until the next allocation in the object heap. */
 static PLBITEM item(PLB lb, int i)
 {
     return (PLBITEM)UH_PTR(&uhObj, lb->items + i * sizeof(LBITEM));
 }
 
+/** @brief Whether there is an item i. */
+static BOOL has_item(PLB lb, int i)
+{
+    return i >= 0 && i < lb->count;
+}
+
+/** @brief Whether a list box is still there, after a message that may have
+ *         destroyed it. */
+static BOOL alive(HWND h, PLB lb)
+{
+    return valid_wnd(h) && lb_of(h) == lb;
+}
+
+/** @brief Whether a key is down. */
+static BOOL key(int vk)
+{
+    return (GetKeyState(vk) & KEY_DOWN) != 0;
+}
+
+/** @brief A list box's style. */
 static DWORD lbstyle(HWND h)
 {
     return GetWindowLong(h, GWL_STYLE);
 }
 
+/** @brief Whether more than one item can be selected. */
 static BOOL multi(HWND h)
 {
     return (lbstyle(h) & (LBS_MULTIPLESEL | LBS_EXTENDEDSEL)) != 0;
 }
 
+/** @brief Whether the items have texts. */
 static BOOL hasstrings(HWND h)
 {
     DWORD s = lbstyle(h);
-    return !(s & (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE)) || (s & LBS_HASSTRINGS);
+    return !(s & LBS_OWNERDRAW) || (s & LBS_HASSTRINGS);
 }
 
+/** @brief Whether a box is owner-drawn. */
+static BOOL ownerdraw(HWND h)
+{
+    return (lbstyle(h) & LBS_OWNERDRAW) != 0;
+}
+
+/** @brief Whether a box draws now: visible, and its redraw not turned off. */
+static BOOL lb_shown(HWND h)
+{
+    PLB lb = lb_of(h);
+    return IsWindowVisible(h) && !(lb && lb->nredraw);
+}
+
+/* ---- where items are ---- */
+
+/** @brief The client area's height. */
 static int client_h(HWND h)
 {
     RECT r;
@@ -108,21 +173,25 @@ static int client_h(HWND h)
     return r.bottom;
 }
 
-/* LBS_OWNERDRAWVARIABLE (not with LBS_MULTICOLUMN): each item its own
-   height */
+/**
+ * @brief Whether each item has a height of its own: LBS_OWNERDRAWVARIABLE (not
+ *        with LBS_MULTICOLUMN).
+ */
 static BOOL varh(HWND h)
 {
     return (lbstyle(h) & (LBS_OWNERDRAWVARIABLE | LBS_MULTICOLUMN)) == LBS_OWNERDRAWVARIABLE;
 }
 
+/** @brief Item i's height. */
 static int item_h(HWND h, PLB lb, int i)
 {
-    if (varh(h) && i >= 0 && i < lb->count)
+    if (varh(h) && has_item(lb, i))
         return item(lb, i)->ht;
     return lb->itemh;
 }
 
-/* the whole items shown from the top one */
+/** @brief How many whole items show from the top one on; in columns, how many
+ *         one has. */
 static int visible_rows(HWND h, PLB lb)
 {
     int ch = client_h(h), y = 0, n = 0;
@@ -133,23 +202,29 @@ static int visible_rows(HWND h, PLB lb)
     return n;
 }
 
-/* the last top item: the one that shows the last item whole */
+/** @brief visible_rows, but at least 1. */
+static int rows_of(HWND h, PLB lb)
+{
+    int n = visible_rows(h, lb);
+    return max(n, 1);
+}
+
+/** @brief The last top item: the one that shows the last item whole. */
 static int max_top(HWND h, PLB lb)
 {
     int t, y = 0, ch;
     if (!varh(h)) {
-        t = lb->count - (lb->itemh ? client_h(h) / lb->itemh : 1);
-        return t > 0 ? t : 0;
+        t = lb->count - visible_rows(h, lb);
+        return max(t, 0);
     }
     ch = client_h(h);
     for (t = lb->count; t > 0 && y + item(lb, t - 1)->ht <= ch; t--)
         y += item(lb, t - 1)->ht;
-    if (t >= lb->count)
-        t = lb->count - 1;
-    return t > 0 ? t : 0;
+    t = min(t, lb->count - 1);
+    return max(t, 0);
 }
 
-/* v * u / d rounded to the nearest, as MulDiv */
+/** @brief v * u / d rounded to the nearest, as MulDiv; 0 for d 0. */
 static int mul_div(int v, int u, int d)
 {
     long p = (long)v * u;
@@ -158,149 +233,200 @@ static int mul_div(int v, int u, int d)
     return (int)(p >= 0 ? (p + d / 2) / d : -((-p + d / 2) / d));
 }
 
-/* LBS_MULTICOLUMN (File Manager's file list): items run down a column,
-   then on in the next one to the right, each column colw wide
-   (LB_SETCOLUMNWIDTH); lb->top is the first item of the leftmost column
-   shown, and a horizontal scroll bar moves by columns (3.1 SDK).
-   UNVERIFIED: the default column width (here 15 average characters) */
+/**
+ * @brief Whether a box has columns: LBS_MULTICOLUMN (File Manager's file list).
+ *
+ * Items run down a column, then on in the next one to the right, each column
+ * colw wide (LB_SETCOLUMNWIDTH); lb->top is the first item of the leftmost
+ * column shown, and a horizontal scroll bar moves by columns (3.1 SDK).
+ * UNVERIFIED: the default column width (here 15 average characters).
+ */
 static BOOL multicol(HWND h)
 {
     return (lbstyle(h) & LBS_MULTICOLUMN) != 0;
 }
 
+/** @brief A column's width. */
 static int col_width(PLB lb)
 {
-    return lb->colw > 0 ? lb->colw : 15 * cxSysChar;
+    return lb->colw > 0 ? lb->colw : DEF_COLUMN * cxSysChar;
 }
 
+/** @brief How many whole columns show, at least 1. */
 static int visible_cols(HWND h, PLB lb)
 {
     RECT r;
     int n;
     GetClientRect(h, &r);
-    n = (r.right - r.left) / col_width(lb);
-    return n > 0 ? n : 1;
+    n = r.right / col_width(lb);
+    return max(n, 1);
 }
 
-/* the item's rectangle in the client area (it may lie outside it) */
+/** @brief The last column that can be the leftmost. */
+static int max_col(HWND h, PLB lb)
+{
+    int rows = rows_of(h, lb), n = (lb->count + rows - 1) / rows - visible_cols(h, lb);
+    return max(n, 0);
+}
+
+/** @brief How many items after the top one can show: in columns, a column more
+ *         than fit. */
+static int reach(HWND h, PLB lb)
+{
+    return multicol(h) ? rows_of(h, lb) * (visible_cols(h, lb) + 1) : lb->count;
+}
+
+/** @brief Item i's rectangle in the client area (it may lie outside it). */
 static void item_rect(HWND h, PLB lb, int i, RECT *r)
 {
-    RECT c;
-    GetClientRect(h, &c);
+    int k = i - lb->top, rows, col, cw, y = 0;
+    GetClientRect(h, r);
     if (multicol(h)) {
-        int rows = visible_rows(h, lb), k = i - lb->top;
-        int col, row;
-        if (rows < 1)
-            rows = 1;
+        rows = rows_of(h, lb);
+        cw = col_width(lb);
         col = k >= 0 ? k / rows : -((-k + rows - 1) / rows);
-        row = k - col * rows;
-        r->left = col * col_width(lb);
-        r->right = r->left + col_width(lb);
-        r->top = row * lb->itemh;
-        r->bottom = r->top + lb->itemh;
+        y = (k - col * rows) * lb->itemh;
+        SetRect(r, col * cw, y, (col + 1) * cw, y + lb->itemh);
         return;
     }
-    r->left = 0;
-    r->right = c.right;
     if (varh(h)) {
-        int k, y = 0;
-        if (i >= lb->top)
-            for (k = lb->top; k < i; k++)
-                y += item_h(h, lb, k);
-        else
-            for (k = i; k < lb->top; k++)
-                y -= item_h(h, lb, k);
-        r->top = y;
-        r->bottom = y + item_h(h, lb, i);
-        return;
-    }
-    r->top = (i - lb->top) * lb->itemh;
-    r->bottom = r->top + lb->itemh;
+        for (k = lb->top; k < i; k++)
+            y += item_h(h, lb, k);
+        for (k = i; k < lb->top; k++)
+            y -= item_h(h, lb, k);
+    } else
+        y = k * lb->itemh;
+    r->top = y;
+    r->bottom = y + item_h(h, lb, i);
 }
 
-void sb_show_disabled(HWND hwnd, int bar);
-void sb_range_quiet(HWND hwnd, int bar, int min, int max, int pos);
+/* ---- the owner ---- */
 
+/** @brief Tells the owner. @param code an LBN_ code */
 static void notify(HWND h, PLB lb, WORD code)
 {
     if ((lbstyle(h) & LBS_NOTIFY) || GetParent(h) != lb->owner)
         send_message(lb->owner, WM_COMMAND, GetWindowWord(h, GWW_ID), MAKELONG(h, code));
 }
 
+/**
+ * @brief Tells the owner of an owner-drawn box that item i goes: WM_DELETEITEM
+ *        (3.1 SDK: at LB_DELETESTRING, LB_RESETCONTENT and its destruction;
+ *        none was sent, and owners that free their items' data there leaked it:
+ *        USER audit, H21).
+ * @return FALSE if the list box went meanwhile
+ */
+static BOOL notify_delete(HWND h, PLB lb, int i)
+{
+    DELETEITEMSTRUCT d;
+    if (!ownerdraw(h) || !has_item(lb, i))
+        return TRUE;
+    d.CtlType = ODT_LISTBOX;
+    d.CtlID = GetWindowWord(h, GWW_ID);
+    d.itemID = i;
+    d.hwndItem = h;
+    d.itemData = item(lb, i)->data;
+    send_message(lb->owner, WM_DELETEITEM, d.CtlID, (LPARAM)(DELETEITEMSTRUCT __far *)&d);
+    return alive(h, lb);
+}
+
+/** @brief Asks the owner for an item's height. @param i the item @param data
+ *         its data @param ht the height offered */
+static int ask_height(HWND h, PLB lb, int i, DWORD data, int ht)
+{
+    MEASUREITEMSTRUCT mi;
+    mi.CtlType = ODT_LISTBOX;
+    mi.CtlID = GetWindowWord(h, GWW_ID);
+    mi.itemID = i;
+    mi.itemWidth = 0;
+    mi.itemHeight = ht;
+    mi.itemData = data;
+    send_message(lb->owner, WM_MEASUREITEM, mi.CtlID, (LPARAM)(MEASUREITEMSTRUCT __far *)&mi);
+    return mi.itemHeight;
+}
+
+/** @brief Has the owner compare an item's data with item i's. @return below 0
+ *         if data comes before it, 0 if they are the same */
+static int ask_compare(HWND h, PLB lb, DWORD data, int i)
+{
+    COMPAREITEMSTRUCT ci;
+    ci.CtlType = ODT_LISTBOX;
+    ci.CtlID = GetWindowWord(h, GWW_ID);
+    ci.hwndItem = h;
+    ci.itemID1 = (UINT)-1;
+    ci.itemData1 = data;
+    ci.itemID2 = i;
+    ci.itemData2 = item(lb, i)->data;
+    return (int)send_message(lb->owner, WM_COMPAREITEM, ci.CtlID,
+                             (LPARAM)(COMPAREITEMSTRUCT __far *)&ci);
+}
+
+/* ---- the scroll bars ---- */
+
+/**
+ * @brief Shows one of the box's bars, or hides it: 0-100 whatever the count,
+ *        hidden too (US32).
+ *
+ * Hidden, its position is kept (US33: emptied at 40, 0-100 at 40; the
+ * horizontal one's position is the column as a share of the last: column 1 of
+ * 0-2 at 50, of 0-3 at 33).
+ * @param bar SB_VERT or SB_HORZ
+ * @param pos what is shown first
+ * @param max the last that can be; 0: nothing to scroll
+ */
+static void set_bar(HWND h, int bar, int pos, int max)
+{
+    int was;
+    if (max) {
+        SetScrollRange(h, bar, 0, 100, FALSE);
+        SetScrollPos(h, bar, mul_div(min(pos, max), 100, max), TRUE);
+    } else if (lbstyle(h) & LBS_DISABLENOSCROLL)
+        sb_show_disabled(h, bar);
+    else {
+        was = GetScrollPos(h, bar);
+        SetScrollRange(h, bar, 0, 0, FALSE);            /* hides it */
+        if (valid_wnd(h))
+            sb_range_quiet(h, bar, 0, 100, was);
+    }
+}
+
+/**
+ * @brief Brings the bars up to date.
+ *
+ * Not while its redraw is off (US33 rd on 3.1: 37 items added, the bar not
+ * shown; WM_SETREDRAW TRUE shows it). The bars it was made with come and go as
+ * needed (an empty range hides one, and takes its style away: File Manager's
+ * file list, empty when made, then never showed its horizontal bar).
+ */
 static void update_scroll(HWND h, PLB lb)
 {
-    /* not while its redraw is off (US33 rd on 3.1: 37 items added, the
-       bar not shown; WM_SETREDRAW TRUE shows it) */
+    RECT c;
+    int max;
     if (lb->nredraw)
         return;
     if (multicol(h)) {
-        int rows = visible_rows(h, lb), cols, max;
-        if (!(lb->bars & WS_HSCROLL))
-            return;
-        if (rows < 1)
-            rows = 1;
-        cols = (lb->count + rows - 1) / rows;
-        max = cols - visible_cols(h, lb);
-        if (max < 0)
-            max = 0;
-        if (!max && (lbstyle(h) & LBS_DISABLENOSCROLL)) {
-            sb_show_disabled(h, SB_HORZ);
-            return;
-        }
-        /* 0-100 as the vertical bar, the column as a share of the last
-           (US33: column 1 of 0-2 at 50, of 0-3 at 33; hidden, the
-           position kept) */
-        if (!max) {
-            int pos = GetScrollPos(h, SB_HORZ);
-            SetScrollRange(h, SB_HORZ, 0, 0, FALSE);        /* hides it */
-            if (valid_wnd(h))
-                sb_range_quiet(h, SB_HORZ, 0, 100, pos);
-            return;
-        }
-        SetScrollRange(h, SB_HORZ, 0, 100, FALSE);
-        SetScrollPos(h, SB_HORZ, mul_div(lb->top / rows < max ? lb->top / rows : max, 100, max), TRUE);
+        if (lb->bars & WS_HSCROLL)
+            set_bar(h, SB_HORZ, lb->top / rows_of(h, lb), max_col(h, lb));
         return;
     }
     /* a single-column box's horizontal bar: LB_SETHORIZONTALEXTENT's
        width less the box's (UNVERIFIED: no horizontal scrolling yet) */
     if (lb->bars & WS_HSCROLL) {
-        RECT c;
-        int max;
         GetClientRect(h, &c);
         max = lb->hext - c.right;
         if (max <= 0 && (lbstyle(h) & LBS_DISABLENOSCROLL))
             sb_show_disabled(h, SB_HORZ);
         else
-            SetScrollRange(h, SB_HORZ, 0, max > 0 ? max : 0, TRUE);
+            SetScrollRange(h, SB_HORZ, 0, max(max, 0), TRUE);
     }
-    /* the bars it was made with come and go as needed (an empty range
-       hides one, and takes its style away: File Manager's file list, empty
-       when made, then never showed its horizontal bar) */
     if (!(lb->bars & WS_VSCROLL))
         return;
-    /* 0-100 whatever the count, hidden too (US32) */
-    {
-        int max = max_top(h, lb);
-        /* none when no whole item shows (US34 on 3.1: a combo box's list
-           2 high, five items, has no bar; 8 high, items of 6, has one) */
-        if (!varh(h) && lb->itemh > 0 && client_h(h) < lb->itemh)
-            max = 0;
-        if (!max && (lbstyle(h) & LBS_DISABLENOSCROLL)) {
-            sb_show_disabled(h, SB_VERT);
-            return;
-        }
-        if (!max) {
-            /* hidden, its position kept (US33: emptied at 40, 0-100 at
-               40) */
-            int pos = GetScrollPos(h, SB_VERT);
-            SetScrollRange(h, SB_VERT, 0, 0, FALSE);        /* hides it */
-            if (valid_wnd(h))
-                sb_range_quiet(h, SB_VERT, 0, 100, pos);
-            return;
-        }
-        SetScrollRange(h, SB_VERT, 0, 100, FALSE);
-        SetScrollPos(h, SB_VERT, mul_div(lb->top < max ? lb->top : max, 100, max), TRUE);
-    }
+    max = max_top(h, lb);
+    /* none when no whole item shows (US34 on 3.1: a combo box's list
+       2 high, five items, has no bar; 8 high, items of 6, has one) */
+    if (!varh(h) && lb->itemh > 0 && client_h(h) < lb->itemh)
+        max = 0;
+    set_bar(h, SB_VERT, lb->top, max);
 }
 
 /* ---- drawing (probe US33 on 3.1, owner-drawn list boxes: every
@@ -319,123 +445,117 @@ static void update_scroll(HWND h, PLB lb)
    item shown again for any change, with ODA_DRAWENTIRE: an owner whose
    focus rectangle is an XOR (QuickTime's, US32's) showed other pixels. */
 
-static BOOL ownerdraw(HWND h)
-{
-    return (lbstyle(h) & (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE)) != 0;
-}
-
-/* WM_DELETEITEM to the owner of an owner-drawn list box, before item i
-   goes (3.1 SDK: at LB_DELETESTRING, LB_RESETCONTENT and its destruction;
-   none was sent, and owners that free their items' data there leaked
-   it: USER audit, H21). FALSE: the list box went meanwhile */
-static BOOL notify_delete(HWND h, int i)
-{
-    PLB lb = lb_of(h);
-    DELETEITEMSTRUCT d;
-    if (!lb)
-        return FALSE;
-    if (!ownerdraw(h) || i < 0 || i >= lb->count)
-        return TRUE;
-    d.CtlType = ODT_LISTBOX;
-    d.CtlID = GetWindowWord(h, GWW_ID);
-    d.itemID = i;
-    d.hwndItem = h;
-    d.itemData = item(lb, i)->data;
-    send_message(lb->owner, WM_DELETEITEM, d.CtlID, (LPARAM)(DELETEITEMSTRUCT __far *)&d);
-    return lb_of(h) != 0;
-}
-
-/* item i shows (a selection change is drawn only then): its rectangle
-   meets the client area; in columns, the items from the top one through
-   one column more than fit (US33: 3.1 draws the ODA_SELECT of an item in
-   the column past the right edge, then scrolls it in) */
+/** @brief Whether item i shows (a selection change is drawn only then): its
+ *         rectangle meets the client area; in columns, the items from the top
+ *         one through one column more than fit (US33: 3.1 draws the ODA_SELECT
+ *         of an item in the column past the right edge, then scrolls it in). */
 static BOOL shows(HWND h, PLB lb, int i)
 {
-    RECT r, c, x;
-    if (i < 0 || i >= lb->count)
+    RECT r, c;
+    if (!has_item(lb, i))
         return FALSE;
-    if (multicol(h)) {
-        int rows = visible_rows(h, lb);
-        if (rows < 1)
-            rows = 1;
-        return i >= lb->top && i < lb->top + rows * (visible_cols(h, lb) + 1);
-    }
+    if (multicol(h))
+        return i >= lb->top && i < lb->top + reach(h, lb);
     GetClientRect(h, &c);
     item_rect(h, lb, i, &r);
-    return IntersectRect(&x, &r, &c);
+    return IntersectRect(&r, &r, &c);
 }
 
-/* the item's own drawing (not owner-drawn): filled and its text */
+/** @brief Draws an item that is not owner-drawn: filled, and its text. */
 static void plain_item(HWND h, PLB lb, HDC hdc, int i, RECT *r)
 {
     PLBITEM it = item(lb, i);
-    FillRect(hdc, r, sysbrush[it->sel ? COLOR_HIGHLIGHT : COLOR_WINDOW]);
+    BOOL sel = it->sel != 0;
+    const int __far *tabs;
+    LPCSTR s;
+    FillRect(hdc, r, sysbrush[sel ? COLOR_HIGHLIGHT : COLOR_WINDOW]);
     SetBkMode(hdc, TRANSPARENT);
-    SetTextColor(hdc, syscolor[it->sel ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT]);
-    if (it->text) {
-        LPCSTR s = STR(it->text);
-        /* LBS_USETABSTOPS: the stops counted from the item's left edge, the
-           text 2 pixels in (US33 tab: a stop of 20 units in the system
-           font, 40 pixels, puts the next word at 40) */
-        if (lbstyle(h) & LBS_USETABSTOPS)
-            TabbedTextOut(hdc, r->left + 2, r->top, s, lstr_len(s), lb->ntabs,
-                          lb->tabs ? (int __far *)UH_PTR(&uhObj, lb->tabs) : NULL, r->left);
-        else
-            TextOut(hdc, r->left + 2, r->top, s, lstr_len(s));
-    }
+    SetTextColor(hdc, syscolor[sel ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT]);
+    if (!it->text)
+        return;
+    s = STR(it->text);
+    /* LBS_USETABSTOPS: the stops counted from the item's left edge, the
+       text 2 pixels in (US33 tab: a stop of 20 units in the system
+       font, 40 pixels, puts the next word at 40) */
+    if (lbstyle(h) & LBS_USETABSTOPS) {
+        tabs = lb->tabs ? (const int __far *)UH_PTR(&uhObj, lb->tabs) : NULL;
+        TabbedTextOut(hdc, r->left + TEXT_LEFT, r->top, s, lstr_len(s), lb->ntabs,
+                      (int __far *)tabs, r->left);
+    } else
+        TextOut(hdc, r->left + TEXT_LEFT, r->top, s, lstr_len(s));
 }
 
-/* one WM_DRAWITEM (or its equivalent), on hdc; i -1: the empty list's
-   focus rectangle on the first line */
+/** @brief Has the owner draw an item. @param r where @param action, state
+ *         WM_DRAWITEM's */
+static void owner_item(HWND h, PLB lb, HDC hdc, int i, const RECT *r, UINT action, UINT state)
+{
+    DRAWITEMSTRUCT di;
+    di.CtlType = ODT_LISTBOX;
+    di.CtlID = GetWindowWord(h, GWW_ID);
+    di.itemID = i;
+    di.itemAction = action;
+    di.itemState = state;
+    di.hwndItem = h;
+    di.hDC = hdc;
+    di.rcItem = *r;
+    di.itemData = i >= 0 ? item(lb, i)->data : 0;
+    send_message(lb->owner, WM_DRAWITEM, di.CtlID, (LPARAM)(DRAWITEMSTRUCT __far *)&di);
+}
+
+/**
+ * @brief Draws the focus rectangle, or takes it away: it inverts.
+ *
+ * Black and white: the dots invert the item and the rest is left (3.1: the Task
+ * List's selected item, white on blue, has a dotted yellow and blue rectangle:
+ * boot-test case taskman; on an unselected item too, US32).
+ */
+static void plain_focus(HDC hdc, const RECT *r)
+{
+    COLORREF tc = SetTextColor(hdc, RGB(0, 0, 0)), bc = SetBkColor(hdc, RGB(255, 255, 255));
+    DrawFocusRect(hdc, r);
+    SetTextColor(hdc, tc);
+    SetBkColor(hdc, bc);
+}
+
+/**
+ * @brief One WM_DRAWITEM, or its equivalent.
+ * @param i      the item; one that isn't there: the empty list's focus
+ *               rectangle, on the first line
+ * @param action ODA_
+ * @param state  ODS_ flags
+ */
 static void draw_one(HWND h, PLB lb, HDC hdc, int i, UINT action, UINT state)
 {
     RECT r;
-    if (i < 0 || i >= lb->count) {
+    if (has_item(lb, i))
+        item_rect(h, lb, i, &r);
+    else {
         GetClientRect(h, &r);
         r.top = 0;
-        /* (variable heights: none, US33) */
-        r.bottom = varh(h) ? 0 : item_h(h, lb, 0);
+        r.bottom = varh(h) ? 0 : lb->itemh;     /* (variable heights: none, US33) */
         if (multicol(h))
             r.right = col_width(lb);
         i = -1;
-    } else
-        item_rect(h, lb, i, &r);
-    if (ownerdraw(h)) {
-        DRAWITEMSTRUCT di;
-        di.CtlType = ODT_LISTBOX;
-        di.CtlID = GetWindowWord(h, GWW_ID);
-        di.itemID = i;
-        di.itemAction = action;
-        di.itemState = state;
-        di.hwndItem = h;
-        di.hDC = hdc;
-        di.rcItem = r;
-        di.itemData = i >= 0 ? item(lb, i)->data : 0;
-        send_message(lb->owner, WM_DRAWITEM, di.CtlID, (LPARAM)(DRAWITEMSTRUCT __far *)&di);
-        return;
     }
-    if (action == ODA_FOCUS) {
-        /* black and white: the dots invert the item and the rest is left
-           (3.1: the Task List's selected item, white on blue, has a dotted
-           yellow and blue rectangle: boot-test case taskman; on an
-           unselected item too, US32) */
-        COLORREF tc = SetTextColor(hdc, RGB(0, 0, 0)), bc = SetBkColor(hdc, RGB(255, 255, 255));
-        DrawFocusRect(hdc, &r);
-        SetTextColor(hdc, tc);
-        SetBkColor(hdc, bc);
-        return;
-    }
-    if (i >= 0)
+    if (ownerdraw(h))
+        owner_item(h, lb, hdc, i, &r, action, state);
+    else if (action == ODA_FOCUS)
+        plain_focus(hdc, &r);
+    else if (i >= 0)
         plain_item(h, lb, hdc, i, &r);
 }
 
+/** @brief Item i's ODS_SELECTED, or 0. */
 static UINT item_state(PLB lb, int i)
 {
-    return i >= 0 && i < lb->count && item(lb, i)->sel ? ODS_SELECTED : 0;
+    return has_item(lb, i) && item(lb, i)->sel ? ODS_SELECTED : 0;
 }
 
-/* a DC for drawing outside WM_PAINT: the list box's own client area, its
-   font, and the owner told (WM_CTLCOLOR) as for a paint */
+/**
+ * @brief A DC for drawing outside WM_PAINT: the list box's own client area, its
+ *        font, and the owner told (WM_CTLCOLOR) as for a paint.
+ * @param old receives the font it had, for end_dc
+ */
 static HDC draw_dc(HWND h, PLB lb, HFONT *old)
 {
     HDC hdc = ctl_dc(h);
@@ -445,6 +565,7 @@ static HDC draw_dc(HWND h, PLB lb, HFONT *old)
     return hdc;
 }
 
+/** @brief Gives draw_dc's DC back. */
 static void end_dc(HWND h, HDC hdc, HFONT old)
 {
     if (old)
@@ -452,10 +573,13 @@ static void end_dc(HWND h, HDC hdc, HFONT old)
     ReleaseDC(h, hdc);
 }
 
-/* the caret item lies in what is waiting to be painted: its paint will
-   show the caret (US33 on 3.1: LB_SETSEL of a multiple-selection box
-   moves the caret to the item it invalidates, and only that item's
-   WM_PAINT draws the caret there) */
+/**
+ * @brief Whether the caret's item lies in what is waiting to be painted: its paint
+ *        will show the caret.
+ *
+ * US33 on 3.1: LB_SETSEL of a multiple-selection box moves the caret to the item
+ * it invalidates, and only that item's WM_PAINT draws the caret there.
+ */
 static BOOL caret_pending(HWND h, PLB lb)
 {
     RECT r;
@@ -473,42 +597,49 @@ static BOOL caret_pending(HWND h, PLB lb)
     return in;
 }
 
+/** @brief Draws the caret on its item, or takes it away. */
 static void caret_draw(HWND h, PLB lb, BOOL on)
 {
     HFONT old;
     HDC hdc;
-    UINT st;
+    UINT state;
     if (caret_pending(h, lb))
         return;
     hdc = draw_dc(h, lb, &old);
-    st = lb->count ? item_state(lb, lb->caret) : ODS_SELECTED;
-    draw_one(h, lb, hdc, lb->count ? lb->caret : -1, ODA_FOCUS, st | (on ? ODS_FOCUS : 0));
+    state = lb->count ? item_state(lb, lb->caret) : ODS_SELECTED;
+    draw_one(h, lb, hdc, lb->caret, ODA_FOCUS, state | (on ? ODS_FOCUS : 0));
     end_dc(h, hdc, old);
 }
 
-/* the caret shown: only with the focus and while the box is visible (a
-   box given the focus while hidden, as a dialog's first one is, shows no
-   caret until it next gets the focus: US32, US33) */
+/**
+ * @brief Shows the caret: only with the focus and while the box is visible (a box
+ *        given the focus while hidden, as a dialog's first one is, shows no
+ *        caret until it next gets the focus: US32, US33).
+ */
 static void caret_on(HWND h, PLB lb)
 {
-    if (!valid_wnd(h) || lb_of(h) != lb || !lb->focus || lb->caretOn || !lb_shown(h))
+    if (!alive(h, lb) || !lb->focus || lb->caretOn || !lb_shown(h))
         return;
     lb->caretOn = 1;
     caret_draw(h, lb, TRUE);
 }
 
+/**
+ * @brief Takes the caret away. Not drawn while hidden: a dialog destroyed with its
+ *        list box focused draws nothing (US32).
+ */
 static void caret_off(HWND h, PLB lb)
 {
-    if (!valid_wnd(h) || lb_of(h) != lb || !lb->caretOn)
+    if (!alive(h, lb) || !lb->caretOn)
         return;
     lb->caretOn = 0;
-    /* (not while hidden: a dialog destroyed with its list box focused
-       draws nothing, US32) */
     if (lb_shown(h))
         caret_draw(h, lb, FALSE);
 }
 
-/* the caret to item i: away from the old one, shown on the new one */
+/**
+ * @brief Moves the caret to item i: away from the old one, shown on the new one.
+ */
 static void caret_move(HWND h, PLB lb, int i)
 {
     caret_off(h, lb);
@@ -516,7 +647,7 @@ static void caret_move(HWND h, PLB lb, int i)
     caret_on(h, lb);
 }
 
-/* item i's selection drawn as it now is (ODA_SELECT), if it shows */
+/** @brief Draws item i's selection as it now is (ODA_SELECT), if it shows. */
 static void sel_draw(HWND h, PLB lb, int i)
 {
     HFONT old;
@@ -529,19 +660,54 @@ static void sel_draw(HWND h, PLB lb, int i)
     end_dc(h, hdc, old);
 }
 
-/* item i's selection set; drawn if it changed (always: draw_always) */
-static void set_sel(HWND h, PLB lb, int i, BOOL on, BOOL draw_always)
+/** @brief Selects item i, or not; draws it if that changes. @param always TRUE
+ *         to draw it anyway */
+static void set_sel(HWND h, PLB lb, int i, BOOL on, BOOL always)
 {
     PLBITEM it;
-    if (i < 0 || i >= lb->count)
+    if (!has_item(lb, i))
         return;
     it = item(lb, i);
-    if ((it->sel != 0) == (on != 0) && !draw_always)
+    if ((it->sel != 0) == (on != 0) && !always)
         return;
     it->sel = on != 0;
     sel_draw(h, lb, i);
 }
 
+/** @brief Whether item k is one of those from a to b, whichever comes first. */
+static BOOL between(int k, int a, int b)
+{
+    return (k >= a && k <= b) || (k <= a && k >= b);
+}
+
+/** @brief Selects the items from the anchor to i, and no others. */
+static void sel_range(HWND h, PLB lb, int i)
+{
+    int a = lb->anchor, k;
+    for (k = 0; k < lb->count; k++)
+        set_sel(h, lb, k, between(k, a, i), FALSE);
+}
+
+/** @brief Unselects every item but one. @param i it, -1 for all */
+static void sel_none(HWND h, PLB lb, int i)
+{
+    int k;
+    for (k = 0; k < lb->count; k++)
+        if (k != i)
+            set_sel(h, lb, k, FALSE, FALSE);
+}
+
+/** @brief Moves a single-selection box's selection to item i. @param i -1 for
+ *         none */
+static void sel_move(HWND h, PLB lb, int i)
+{
+    if (lb->cur != i)
+        set_sel(h, lb, lb->cur, FALSE, FALSE);
+    set_sel(h, lb, i, TRUE, FALSE);
+    lb->cur = i;
+}
+
+/** @brief Has item i painted. */
 static void invalidate_item(HWND h, PLB lb, int i, BOOL erase)
 {
     RECT r;
@@ -551,57 +717,58 @@ static void invalidate_item(HWND h, PLB lb, int i, BOOL erase)
     InvalidateRect(h, &r, erase);
 }
 
+/**
+ * @brief Fills the background where no item is.
+ *
+ * The items' own area is theirs to draw, erased only by WM_ERASEBKGND (US33 on
+ * 3.1, a caret item painted again without erasing keeps its pixels where the
+ * owner draws nothing).
+ * @param c the client area
+ */
+static void paint_rest(HWND h, PLB lb, HDC hdc, const RECT *c)
+{
+    HRGN bg = CreateRectRgnIndirect(c);
+    int i, last = min(lb->count, lb->top + reach(h, lb));
+    RECT r;
+    if (!bg)
+        return;
+    for (i = lb->top; i < last; i++) {
+        item_rect(h, lb, i, &r);
+        if (!multicol(h) && r.top >= c->bottom)
+            break;
+        SetRectRgn(hrgnTmp2, r.left, r.top, r.right, r.bottom);
+        CombineRgn(bg, bg, hrgnTmp2, RGN_DIFF);
+    }
+    FillRgn(hdc, bg, sysbrush[COLOR_WINDOW]);
+    DeleteObject(bg);
+}
+
+/** @brief WM_PAINT ("drawing" above). @param upd what is to be painted */
 static void paint(HWND h, PLB lb, HDC hdc, RECT *upd)
 {
-    RECT r, x;
-    int i, last, bm;
-    COLORREF tc, bc;
     HFONT old = lb->font ? SelectObject(hdc, lb->font) : 0;
-    GetClientRect(h, &r);
+    int i, last, mode;
+    COLORREF tc, bc;
+    RECT c, r, part;
+    GetClientRect(h, &c);
     send_message(lb->owner, WM_CTLCOLOR, (WPARAM)hdc, MAKELONG(h, CTLCOLOR_LISTBOX));
-    /* the background where no item is (the items' own area is theirs to
-       draw, erased only by WM_ERASEBKGND: US33 on 3.1, a caret item
-       painted again without erasing keeps its pixels where the owner
-       draws nothing) */
-    {
-        HRGN bg = CreateRectRgnIndirect(&r);
-        int k, n = visible_rows(h, lb) + 1;
-        if (multicol(h))
-            n = (n > 1 ? n - 1 : 1) * (visible_cols(h, lb) + 1);
-        else if (varh(h))
-            n = lb->count;
-        for (k = lb->top; bg && k < lb->count && k < lb->top + n; k++) {
-            RECT ir;
-            item_rect(h, lb, k, &ir);
-            if (!multicol(h) && ir.top >= r.bottom)
-                break;
-            SetRectRgn(hrgnTmp2, ir.left, ir.top, ir.right, ir.bottom);
-            CombineRgn(bg, bg, hrgnTmp2, RGN_DIFF);
-        }
-        if (bg) {
-            FillRgn(hdc, bg, sysbrush[COLOR_WINDOW]);
-            DeleteObject(bg);
-        }
-    }
+    paint_rest(h, lb, hdc, &c);
     tc = GetTextColor(hdc);
     bc = GetBkColor(hdc);
-    bm = GetBkMode(hdc);
+    mode = GetBkMode(hdc);
     if (lb->caretOn)
-        draw_one(h, lb, hdc, lb->count ? lb->caret : -1, ODA_FOCUS, item_state(lb, lb->caret));
+        draw_one(h, lb, hdc, lb->caret, ODA_FOCUS, item_state(lb, lb->caret));
     /* the items whose rectangles meet the update region */
-    if (multicol(h)) {
-        int rows = visible_rows(h, lb);
-        last = lb->top + (rows > 0 ? rows : 1) * (visible_cols(h, lb) + 1);
-    } else
-        last = lb->count;
-    for (i = lb->top; i < lb->count && i < last; i++) {
-        RECT ir;
-        item_rect(h, lb, i, &ir);
-        if (!multicol(h) && ir.top >= r.bottom)
+    if (!alive(h, lb))
+        return;
+    IntersectRect(&part, upd, &c);
+    for (i = lb->top, last = lb->top + reach(h, lb); i < last && i < lb->count; i++) {
+        item_rect(h, lb, i, &r);
+        if (!multicol(h) && r.top >= c.bottom)
             break;
-        if (IntersectRect(&x, &ir, upd) && IntersectRect(&x, &ir, &r))
+        if (IntersectRect(&r, &r, &part))
             draw_one(h, lb, hdc, i, ODA_DRAWENTIRE, item_state(lb, i));
-        if (!valid_wnd(h) || lb_of(h) != lb)
+        if (!alive(h, lb))
             return;
     }
     if (lb->caretOn) {
@@ -610,14 +777,14 @@ static void paint(HWND h, PLB lb, HDC hdc, RECT *upd)
            whatever the owner left; its XOR then undoes the next one) */
         SetTextColor(hdc, tc);
         SetBkColor(hdc, bc);
-        SetBkMode(hdc, bm);
-        draw_one(h, lb, hdc, lb->count ? lb->caret : -1, ODA_FOCUS,
-                 item_state(lb, lb->caret) | ODS_FOCUS);
+        SetBkMode(hdc, mode);
+        draw_one(h, lb, hdc, lb->caret, ODA_FOCUS, item_state(lb, lb->caret) | ODS_FOCUS);
     }
     if (old)
         SelectObject(hdc, old);
 }
 
+/** @brief Has the box painted, unless its redraw is off. */
 static void redraw(HWND h)
 {
     PLB lb = lb_of(h);
@@ -626,120 +793,121 @@ static void redraw(HWND h)
     InvalidateRect(h, NULL, FALSE);
 }
 
-/* drawn now: visible, and its redraw not turned off */
-static BOOL lb_shown(HWND h)
-{
-    PLB lb = lb_of(h);
-    return IsWindowVisible(h) && !(lb && lb->nredraw);
-}
-
-/* the client area's pixels moved by dx, dy, what comes in invalidated
-   (and what was waiting to be painted moved with them), as ScrollWindow;
-   the whole client area when the box is not wholly visible */
+/** @brief Moves the client area's pixels, as ScrollWindow: what comes in is
+ *         invalidated, and what was waiting to be painted moves with them. The
+ *         whole client area is, when the box is not wholly visible. */
 static void scroll_bits(HWND h, int dx, int dy)
 {
-    RECT c, b;
     HDC hdc = ctl_dc(h);
-    HRGN upd = CreateRectRgn(0, 0, 0, 0), old = CreateRectRgn(0, 0, 0, 0);
+    HRGN upd, old;
+    BOOL whole;
+    RECT c, b;
+    int had;
     GetClientRect(h, &c);
-    if (GetClipBox(hdc, &b) != SIMPLEREGION || !EqualRect(&b, &c) || !upd || !old ||
-        (dx < 0 ? -dx : dx) >= c.right || (dy < 0 ? -dy : dy) >= c.bottom) {
+    whole = GetClipBox(hdc, &b) == SIMPLEREGION && EqualRect(&b, &c);
+    if (!whole || iabs(dx) >= c.right || iabs(dy) >= c.bottom) {
         ReleaseDC(h, hdc);
         InvalidateRect(h, NULL, TRUE);
-    } else {
-        int had = GetUpdateRgn(h, old, FALSE);
-        ScrollDC(hdc, dx, dy, &c, &c, upd, NULL);
-        ReleaseDC(h, hdc);
-        if (had != NULLREGION && had != ERROR) {
-            OffsetRgn(old, dx, dy);
-            CombineRgn(upd, upd, old, RGN_OR);
-        }
-        InvalidateRgn(h, upd, TRUE);
+        return;
     }
-    if (upd)
-        DeleteObject(upd);
-    if (old)
-        DeleteObject(old);
+    upd = CreateRectRgn(0, 0, 0, 0);
+    old = CreateRectRgn(0, 0, 0, 0);
+    had = GetUpdateRgn(h, old, FALSE);
+    ScrollDC(hdc, dx, dy, &c, &c, upd, NULL);
+    ReleaseDC(h, hdc);
+    if (had != NULLREGION && had != ERROR) {
+        OffsetRgn(old, dx, dy);
+        CombineRgn(upd, upd, old, RGN_OR);
+    }
+    InvalidateRgn(h, upd, TRUE);
+    DeleteObject(upd);
+    DeleteObject(old);
 }
 
-/* the top item made t (the caret already taken away by the caller): the
-   pixels scrolled and what comes in painted at once (US33: one item of
-   variable height at a time is scrolled, more are painted whole) */
+/**
+ * @brief Makes item t the top one: the pixels scrolled and what comes in
+ *        painted at once.
+ *
+ * One item of variable height at a time is scrolled, more are painted whole
+ * (US33). The caller has taken the caret away.
+ */
 static void scroll_to(HWND h, PLB lb, int t)
 {
-    int old = lb->top, d = 0, k;
+    int old = lb->top, dx = 0, dy = 0;
+    BOOL whole = FALSE;
     if (t == old)
         return;
-    if (multicol(h)) {
-        int rows = visible_rows(h, lb);
-        if (rows < 1)
-            rows = 1;
-        lb->top = t;
-        update_scroll(h, lb);
-        if (lb_shown(h))
-            scroll_bits(h, (old - t) / rows * col_width(lb), 0);
-    } else {
-        if (varh(h)) {
-            if (t == old + 1 || t == old - 1)
-                for (k = t < old ? t : old; k < (t < old ? old : t); k++)
-                    d += item_h(h, lb, k);
-            else
-                d = 0x7FFF;
-            if (t > old)
-                d = -d;
-        } else
-            d = (old - t) * lb->itemh;
-        lb->top = t;
-        update_scroll(h, lb);
-        if (lb_shown(h)) {
-            if (d == 0x7FFF || d == -0x7FFF)
-                InvalidateRect(h, NULL, TRUE);
-            else
-                scroll_bits(h, 0, d);
-        }
+    if (multicol(h))
+        dx = (old - t) / rows_of(h, lb) * col_width(lb);
+    else if (!varh(h))
+        dy = (old - t) * lb->itemh;
+    else if (t == old + 1)
+        dy = -item_h(h, lb, old);
+    else if (t == old - 1)
+        dy = item_h(h, lb, t);
+    else
+        whole = TRUE;
+    lb->top = t;
+    update_scroll(h, lb);
+    if (lb_shown(h)) {
+        if (whole)
+            InvalidateRect(h, NULL, TRUE);
+        else
+            scroll_bits(h, dx, dy);
     }
-    if (valid_wnd(h) && lb_of(h) == lb)
+    if (alive(h, lb))
         UpdateWindow(h);
 }
 
-static int add_item(HWND h, PLB lb, int at, LPCSTR s, DWORD data)
+/* ---- adding and removing ---- */
+
+/** @brief Makes room for one more item. @return FALSE if there is none: as many
+ *         as fit, then LB_ERRSPACE (the block's size is a WORD: doubled past
+ *         6,500 items it wrapped and the block shrank; USER audit, C7) */
+static BOOL make_room(PLB lb)
 {
+    DWORD n = lb->alloc ? (DWORD)lb->alloc * 2 : FIRST_ALLOC;
+    WORD blk;
+    if (lb->count < lb->alloc)
+        return TRUE;
+    n = min(n, ITEMS_MAX / sizeof(LBITEM));
+    if (n <= (DWORD)lb->count)
+        return FALSE;
+    blk = uh_realloc(&uhObj, lb->items, (WORD)(n * sizeof(LBITEM)));
+    if (!blk)
+        return FALSE;
+    lb->items = blk;
+    lb->alloc = (int)n;
+    return TRUE;
+}
+
+/**
+ * @brief Adds an item.
+ * @param at where; the end for a place that isn't there
+ * @param s  its text, or its data in a box without strings
+ * @return its place; LB_ERRSPACE if there is no room, for the string either (it
+ *         was added with no text, and LB_GETTEXT then copied from the heap's
+ *         header: USER audit, sweep)
+ */
+static int add_item(HWND h, PLB lb, int at, LPCSTR s)
+{
+    BOOL strings = hasstrings(h);
+    WORD text = 0;
     PLBITEM it;
-    WORD text;
-    if (lb->count >= lb->alloc) {
-        /* (the block's size is a WORD: doubled past 6,500 items it wrapped
-           and the block shrank; as many as fit, then LB_ERRSPACE; USER
-           audit, C7) */
-        DWORD n = lb->alloc ? (DWORD)lb->alloc * 2 : 16;
-        WORD blk;
-        if (n * sizeof(LBITEM) > 0xFF00UL)
-            n = 0xFF00UL / sizeof(LBITEM);
-        if (n <= (DWORD)lb->count)
-            return LB_ERRSPACE;
-        blk = uh_realloc(&uhObj, lb->items, (WORD)(n * sizeof(LBITEM)));
-        if (!blk)
-            return LB_ERRSPACE;
-        lb->items = blk;
-        lb->alloc = (int)n;
-    }
-    text = hasstrings(h) ? uh_strdup_in(&uhObj, s) : 0;    /* before item(): it allocates */
-    /* no room for the string: no item (it was added with no text, and
-       LB_GETTEXT then copied from the heap's header: USER audit, sweep) */
-    if (hasstrings(h) && !text)
+    int ht;
+    if (!make_room(lb))
+        return LB_ERRSPACE;
+    if (strings && (text = uh_strdup_in(&uhObj, s)) == 0)       /* before item(): it allocates */
         return LB_ERRSPACE;
     if (at < 0 || at > lb->count)
         at = lb->count;
-    if (at < lb->count)
-        fmemcpy((void __far *)item(lb, at + 1), (void __far *)item(lb, at),
-                (lb->count - at) * sizeof(LBITEM));
-    lb->count++;
     it = item(lb, at);
+    fmemcpy(it + 1, it, (lb->count - at) * sizeof(LBITEM));
+    lb->count++;
     it->sel = 0;
-    it->data = data;
+    it->data = strings ? 0 : (DWORD)s;
     it->text = text;
     it->ht = lb->itemh;
-    if (!hasstrings(h))
-        it->data = (DWORD)s;
     /* a single-selection box keeps the selection's index, the item now
        there selected (US33 on 3.1: an item inserted at the selection's
        place shows selected); a multiple-selection box's flags go with
@@ -753,25 +921,22 @@ static int add_item(HWND h, PLB lb, int at, LPCSTR s, DWORD data)
         /* each item measured as it comes, the font's height offered (US32:
            3.1 asks with 16, the system font's, in a dialog of MS Sans
            Serif too) */
-        MEASUREITEMSTRUCT mi;
-        mi.CtlType = ODT_LISTBOX;
-        mi.CtlID = GetWindowWord(h, GWW_ID);
-        mi.itemID = at;
-        mi.itemWidth = 0;
-        mi.itemHeight = lb->itemh;
-        mi.itemData = (DWORD)s;
-        send_message(lb->owner, WM_MEASUREITEM, mi.CtlID, (LPARAM)(MEASUREITEMSTRUCT __far *)&mi);
-        if (valid_wnd(h) && lb_of(h) == lb && at < lb->count)
-            item(lb, at)->ht = mi.itemHeight;
+        ht = ask_height(h, lb, at, (DWORD)s, lb->itemh);
+        if (alive(h, lb) && at < lb->count)
+            item(lb, at)->ht = ht;
     }
     return at;
 }
 
-/* The order of a sorted list box: lstrcmpi's, except that an item that
-   starts with '[' (LB_DIR's directories and drives) comes after every
-   other. Observed on 3.1 (US42): "_x", "1a", "mixed.txt", "zzz", "[-b-]",
-   "[..]", "[aaa]", "[subdir.x]", although lstrcmpi puts "[a]" before "z"
-   (w16 sorted the bracketed names first). */
+/**
+ * @brief The order of a sorted list box: lstrcmpi's, except that an item that
+ *        starts with '[' (LB_DIR's directories and drives) comes after every
+ *        other.
+ *
+ * Observed on 3.1 (US42): "_x", "1a", "mixed.txt", "zzz", "[-b-]", "[..]",
+ * "[aaa]", "[subdir.x]", although lstrcmpi puts "[a]" before "z" (w16 sorted the
+ * bracketed names first).
+ */
 static int sort_cmp(LPCSTR a, LPCSTR b)
 {
     BOOL ba = *a == '[', bb = *b == '[';
@@ -780,394 +945,350 @@ static int sort_cmp(LPCSTR a, LPCSTR b)
     return lstrcmpi(a, b);
 }
 
+/** @brief Where an item goes in a sorted box: after those equal to it. @param s
+ *         its text, or its data in a box without strings */
 static int sorted_pos(HWND h, PLB lb, LPCSTR s)
 {
-    int lo = 0, hi = lb->count;
-    if (!hasstrings(h)) {
-        UINT id = GetWindowWord(h, GWW_ID);
-        while (lo < hi) {
-            int mid = lo + (hi - lo) / 2;
-            COMPAREITEMSTRUCT ci;
-            ci.CtlType = ODT_LISTBOX;
-            ci.CtlID = id;
-            ci.hwndItem = h;
-            ci.itemID1 = (UINT)-1;
-            ci.itemData1 = (DWORD)s;
-            ci.itemID2 = mid;
-            ci.itemData2 = item(lb, mid)->data;
-            if ((int)send_message(lb->owner, WM_COMPAREITEM, ci.CtlID,
-                                  (LPARAM)(COMPAREITEMSTRUCT __far *)&ci) < 0)
-                hi = mid;
-            else
-                lo = mid + 1;
-            if (hi > lb->count)
-                hi = lb->count;
-            if (lo > hi)
-                lo = hi;
-        }
-        return lo;
-    }
+    BOOL strings = hasstrings(h);
+    int lo = 0, hi = lb->count, mid, order;
     while (lo < hi) {
-        int mid = lo + (hi - lo) / 2;
-        if (sort_cmp(s, STR(item(lb, mid)->text)) < 0)
+        mid = lo + (hi - lo) / 2;
+        order = strings ? sort_cmp(s, STR(item(lb, mid)->text)) : ask_compare(h, lb, (DWORD)s, mid);
+        if (order < 0)
             hi = mid;
         else
             lo = mid + 1;
+        hi = min(hi, lb->count);        /* (the owner may have taken items out) */
+        lo = min(lo, hi);
     }
     return lo;
 }
 
+/** @brief Takes item i out. */
 static void del_item(PLB lb, int i)
 {
-    uh_free(&uhObj, item(lb, i)->text);
-    if (i + 1 < lb->count)
-        fmemcpy((void __far *)item(lb, i), (void __far *)item(lb, i + 1),
-                (lb->count - i - 1) * sizeof(LBITEM));
+    PLBITEM it = item(lb, i);
+    uh_free(&uhObj, it->text);
     lb->count--;
+    fmemcpy(it, it + 1, (lb->count - i) * sizeof(LBITEM));
     if (lb->cur == i)
         lb->cur = -1;
     else if (lb->cur > i)
         lb->cur--;
 }
 
-/* the top item that brings item i into view (the top as it is if it
-   shows) */
+/** @brief Takes all items out, from the last. @return FALSE if the box went
+ *         meanwhile */
+static BOOL del_all(HWND h, PLB lb)
+{
+    while (lb->count) {
+        if (!notify_delete(h, lb, lb->count - 1))
+            return FALSE;
+        if (lb->count)
+            del_item(lb, lb->count - 1);
+    }
+    return TRUE;
+}
+
+/* ---- bringing into view, selecting ---- */
+
+/**
+ * @brief The top item that brings item i into view: the one now, if it shows.
+ *
+ * Not while the box has no height yet (File Manager's file list, filled while 0
+ * high: its top went to the selected item, and ".." at the head of the list was
+ * never shown).
+ */
 static int top_for(HWND h, PLB lb, int i)
 {
-    int rows = visible_rows(h, lb), t = lb->top;
-    /* not while it has no height yet (File Manager's file list, filled
-       while 0 high: its top went to the selected item, and ".." at the
-       head of the list was never shown) */
+    int rows = visible_rows(h, lb), t = lb->top, cols, ch;
+    RECT r;
     if (i < 0 || (varh(h) ? client_h(h) <= 0 : rows < 1))
         return t;
     if (multicol(h)) {
-        int cols = visible_cols(h, lb);
+        cols = visible_cols(h, lb);
         if (i < t)
             t = i / rows * rows;
         else if (i >= t + rows * cols)
             t = (i / rows - cols + 1) * rows;
-        return t < 0 ? 0 : t;
-    }
-    if (varh(h)) {
-        RECT r;
-        int ch = client_h(h);
-        if (i < t)
-            return i;
-        item_rect(h, lb, i, &r);
-        while (t < i && r.bottom > ch) {
-            r.bottom -= item_h(h, lb, t);
-            t++;
-        }
-        return t;
-    }
-    if (i < t)
+    } else if (i < t)
         t = i;
-    else if (i >= t + rows)
+    else if (varh(h)) {
+        ch = client_h(h);
+        item_rect(h, lb, i, &r);
+        for (; t < i && r.bottom > ch; t++)
+            r.bottom -= item_h(h, lb, t);
+    } else if (i >= t + rows)
         t = i - rows + 1;
-    return t < 0 ? 0 : t;
+    return max(t, 0);
 }
 
-/* item i into view (the caret already away) */
+/** @brief Scrolls item i into view (the caret already away). */
 static void bring(HWND h, PLB lb, int i)
 {
     scroll_to(h, lb, top_for(h, lb, i));
 }
 
-/* the box hidden or not yet painted: no drawing, as 3.1 draws nothing
-   on a hidden window; the state alone, then a paint */
+/** @brief Whether nothing is drawn, as 3.1 draws nothing on a hidden window:
+ *         the state alone changes, then comes a paint. */
 static BOOL quiet(HWND h)
 {
     return !lb_shown(h);
 }
 
-/* LB_SETCURSEL, a single-selection box (US33 on 3.1): the caret away, the
-   item scrolled into view, the old selection and the new drawn, the caret
-   on the item */
+/** @brief Ends a change of a quiet box: item i into view when it shows. */
+static void quiet_view(HWND h, PLB lb, int i)
+{
+    lb->top = top_for(h, lb, i);
+    update_scroll(h, lb);
+    redraw(h);
+}
+
+/** @brief Selects item i alone, without drawing. */
+static void quiet_only(PLB lb, int i)
+{
+    int k;
+    for (k = 0; k < lb->count; k++)
+        item(lb, k)->sel = k == i;
+}
+
+/**
+ * @brief Moves a single-selection box's selection and caret to item i.
+ *
+ * LB_SETCURSEL (US33 on 3.1): the caret away, the item scrolled into view, the
+ * old selection and the new drawn, the caret on the item.
+ * @param i -1 for no selection, the caret where it was
+ */
 static void set_cur(HWND h, PLB lb, int i)
 {
-    int old = lb->cur;
     if (quiet(h)) {
-        if (old >= 0 && old < lb->count)
-            item(lb, old)->sel = 0;
+        if (has_item(lb, lb->cur))
+            item(lb, lb->cur)->sel = 0;
         lb->cur = i;
         if (i >= 0) {
             item(lb, i)->sel = 1;
             lb->caret = i;
-            lb->top = top_for(h, lb, i);
         }
-        update_scroll(h, lb);
-        redraw(h);
+        quiet_view(h, lb, i);
         return;
     }
     caret_off(h, lb);
     if (i >= 0)
         bring(h, lb, i);
-    if (old >= 0 && old != i)
-        set_sel(h, lb, old, FALSE, FALSE);
-    lb->cur = i;
-    if (i >= 0) {
-        set_sel(h, lb, i, TRUE, FALSE);
+    sel_move(h, lb, i);
+    if (i >= 0)
         lb->caret = i;
-    }
     caret_on(h, lb);
 }
 
-/* the selection to item i the keyboard's way (US33): the caret moved
-   there, then away while the selection changes (single: the old one off,
-   the new one on; extended: every other item off, the new one drawn
-   whether it changed or not, or with Shift the items from the anchor),
-   the item scrolled into view, the caret back */
+/**
+ * @brief Selects item i the keyboard's way (US33).
+ *
+ * The caret moved there, then away while the selection changes (single: the old
+ * one off, the new one on; extended: every other item off, the new one drawn
+ * whether it changed or not, or with Shift the items from the anchor), the item
+ * scrolled into view, the caret back. A multiple-selection box's stays.
+ * @param shift whether Shift is down
+ */
 static void key_select(HWND h, PLB lb, int i, BOOL shift)
 {
     DWORD st = lbstyle(h);
-    int k;
     if (quiet(h)) {
         lb->caret = i;
         if (!(st & LBS_MULTIPLESEL)) {
-            for (k = 0; k < lb->count; k++)
-                item(lb, k)->sel = (k == i);
-            lb->cur = i;
-            lb->anchor = i;
+            quiet_only(lb, i);
+            lb->cur = lb->anchor = i;
         }
-        lb->top = top_for(h, lb, i);
-        update_scroll(h, lb);
-        redraw(h);
+        quiet_view(h, lb, i);
         return;
     }
     caret_move(h, lb, i);
     caret_off(h, lb);
     if (st & LBS_MULTIPLESEL)
         ;
-    else if (st & LBS_EXTENDEDSEL) {
-        int a = lb->anchor;
-        if (shift) {
-            for (k = 0; k < lb->count; k++)
-                set_sel(h, lb, k, (k >= a && k <= i) || (k <= a && k >= i), FALSE);
-        } else {
-            for (k = 0; k < lb->count; k++)
-                if (k != i)
-                    set_sel(h, lb, k, FALSE, FALSE);
+    else if (!(st & LBS_EXTENDEDSEL))
+        sel_move(h, lb, i);
+    else {
+        if (shift)
+            sel_range(h, lb, i);
+        else {
+            sel_none(h, lb, i);
             set_sel(h, lb, i, TRUE, TRUE);
             lb->anchor = i;
         }
-        lb->cur = i;
-    } else {
-        if (lb->cur >= 0 && lb->cur != i)
-            set_sel(h, lb, lb->cur, FALSE, FALSE);
-        set_sel(h, lb, i, TRUE, FALSE);
         lb->cur = i;
     }
     bring(h, lb, i);
     caret_on(h, lb);
 }
 
+/**
+ * @brief Finds an item.
+ *
+ * Owner-drawn without LBS_HASSTRINGS: lParam is item data, equal to an item's
+ * (or, sorted, WM_COMPAREITEM says 0) - 3.1 SDK. w16 found nothing, so File
+ * Manager's tree (LB_SELECTSTRING by its item data) had no selection, and it
+ * showed "\*.*", the root, unanswering.
+ * @param start the item before the first looked at; the search goes round. One
+ *              below -1 or past the end: from the first ((start + i) % n was
+ *              negative and read before the items: USER audit, H21)
+ * @param s     the text, or the data
+ * @param exact TRUE for the whole text, FALSE for how it starts
+ * @return its place, LB_ERR for none
+ */
 static int find(HWND h, PLB lb, int start, LPCSTR s, BOOL exact)
 {
-    int i, n = lb->count, len;
-    /* (a start below -1 or past the end: the whole list, from its first
-       item; (start + i) % n was negative and read before the items:
-       USER audit, H21) */
-    if (start < -1 || start >= n)
-        start = -1;
-    /* owner-drawn without LBS_HASSTRINGS: lParam is item data, equal to
-       an item's (or, sorted, WM_COMPAREITEM says 0) - 3.1 SDK. w16 found
-       nothing, so File Manager's tree (LB_SELECTSTRING by its item data)
-       had no selection, and it showed "\*.*", the root, unanswering */
-    if (!hasstrings(h)) {
-        for (i = 1; i <= n; i++) {
-            int k = (int)(((long)start + i) % n);
-            if (lbstyle(h) & LBS_SORT) {
-                COMPAREITEMSTRUCT ci;
-                ci.CtlType = ODT_LISTBOX;
-                ci.CtlID = GetWindowWord(h, GWW_ID);
-                ci.hwndItem = h;
-                ci.itemID1 = (UINT)-1;
-                ci.itemData1 = (DWORD)s;
-                ci.itemID2 = k;
-                ci.itemData2 = item(lb, k)->data;
-                if (!(int)send_message(lb->owner, WM_COMPAREITEM, ci.CtlID,
-                                       (LPARAM)(COMPAREITEMSTRUCT __far *)&ci))
-                    return k;
-            } else if (item(lb, k)->data == (DWORD)s)
-                return k;
-        }
-        return LB_ERR;
-    }
-    len = lstr_len(s);
-    for (i = 1; i <= n; i++) {
-        int k = (int)(((long)start + i) % n);
-        LPCSTR t;
-        char buf[256];
-        if (!item(lb, k)->text)
-            continue;
-        t = STR(item(lb, k)->text);
-        if (exact) {
-            if (!lstrcmpi(t, s))
-                return k;
-        } else if (len < sizeof buf) {
-            lstr_cpyn(buf, t, len + 1);
-            if (!lstrcmpi(buf, s))
-                return k;
-        } else {
-            /* a prefix longer than the buffer: copied into a block of its
-               own (into buf it ran over the stack: USER audit, sweep) */
-            HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, (DWORD)len + 1);
-            LPSTR p = g ? (LPSTR)GlobalLock(g) : 0;
-            BOOL same = FALSE;
-            if (p) {
-                lstr_cpyn(p, t, len + 1);
-                same = !lstrcmpi(p, s);
-                GlobalUnlock(g);
-            }
-            if (g)
-                GlobalFree(g);
-            if (same)
-                return k;
-        }
+    BOOL strings = hasstrings(h), sorted = (lbstyle(h) & LBS_SORT) != 0, same;
+    int n = lb->count, k = start < -1 || start >= n ? -1 : start, i;
+    LPCSTR t;
+    for (i = 0; i < n; i++) {
+        if (++k >= n)
+            k = 0;
+        if (strings) {
+            t = item(lb, k)->text ? STR(item(lb, k)->text) : NULL;
+            same = t && (exact ? !lstrcmpi(t, s) : lstr_startsi(t, s));
+        } else if (sorted)
+            same = !ask_compare(h, lb, (DWORD)s, k);
+        else
+            same = item(lb, k)->data == (DWORD)s;
+        if (same)
+            return k;
     }
     return LB_ERR;
 }
 
+/** @brief The item at a point of the client area, -1 for none. */
 static int hit(HWND h, PLB lb, int x, int y)
 {
-    int i;
+    int i = lb->top, rows, row = y / max(lb->itemh, 1), end = 0;
     if (multicol(h)) {
-        int rows = visible_rows(h, lb), row = y / (lb->itemh ? lb->itemh : 1);
-        if (rows < 1)
-            rows = 1;
+        rows = rows_of(h, lb);
         if (row >= rows || x < 0 || y < 0)
             return -1;
-        i = lb->top + x / col_width(lb) * rows + row;
+        i += x / col_width(lb) * rows + row;
     } else if (varh(h)) {
-        int y0 = 0;
         if (y < 0)
             return -1;
-        for (i = lb->top; i < lb->count; i++) {
-            y0 += item(lb, i)->ht;
-            if (y < y0)
+        for (; i < lb->count; i++) {
+            end += item(lb, i)->ht;
+            if (y < end)
                 break;
         }
     } else
-        i = lb->top + y / (lb->itemh ? lb->itemh : 1);
+        i += row;
     return i < lb->count ? i : -1;
 }
 
-/* items from i on changed (added, inserted, deleted): the list painted
-   again when they show or lie above (US33: an item added past the last
-   one shown draws nothing; in columns the whole box is painted) */
+/**
+ * @brief Items from i on changed (added, inserted, deleted): the list is painted
+ *        again when they show or lie above (US33: an item added past the last one
+ *        shown draws nothing; in columns the whole box is painted).
+ */
 static void changed_from(HWND h, PLB lb, int i)
 {
-    if (lb->nredraw)                    /* (US33 rd: nothing invalidated) */
+    if (lb->nredraw)            /* (US33 rd: nothing invalidated) */
         return;
     if (multicol(h) || i <= lb->top + visible_rows(h, lb))
         InvalidateRect(h, NULL, TRUE);
 }
 
-/* a click on item i (US33 on 3.1): the caret away, the selection
-   changed (single: the old item off, this one on; multiple: this one
-   turned over; extended: every other item off and this one on, or with
-   Ctrl this one turned over and the caret moved after, or with Shift
-   first every item off, then the items from the anchor on, the anchor
-   keeping its own state), the caret back on the item. The item the
-   bottom edge cuts is not scrolled into view (US32) */
+/**
+ * @brief Selects item i the mouse's way (US33 on 3.1).
+ *
+ * The caret away, the selection changed (single: the old item off, this one on;
+ * multiple: this one turned over; extended: every other item off and this one
+ * on, or with Ctrl this one turned over and the caret moved after, or with Shift
+ * first every item off, then the items from the anchor on, the anchor keeping
+ * its own state), the caret back on the item. The item the bottom edge cuts is
+ * not scrolled into view (US32).
+ */
 static void click_select(HWND h, PLB lb, int i)
 {
-    DWORD st = lbstyle(h);
+    BOOL multiple = (lbstyle(h) & LBS_MULTIPLESEL) != 0;
+    BOOL extended = !multiple && (lbstyle(h) & LBS_EXTENDEDSEL);
+    BOOL ctrl = extended && key(VK_CONTROL), shift = extended && key(VK_SHIFT);
     int k;
-    BOOL ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0, shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
     /* single selection: a click on the item selected draws nothing (US32
        on 3.1: the selected item the bottom edge cuts, clicked) */
-    if (!(st & (LBS_MULTIPLESEL | LBS_EXTENDEDSEL)) && i == lb->cur && i == lb->caret)
+    if (!multiple && !extended && i == lb->cur && i == lb->caret)
         return;
     if (quiet(h)) {
-        if (st & LBS_MULTIPLESEL)
+        if (multiple || ctrl)
             item(lb, i)->sel ^= 1;
-        else if (!(st & LBS_EXTENDEDSEL) || !ctrl)
-            for (k = 0; k < lb->count; k++)
-                item(lb, k)->sel = (k == i);
         else
-            item(lb, i)->sel ^= 1;
+            quiet_only(lb, i);
         lb->caret = lb->cur = lb->anchor = i;
         redraw(h);
         return;
     }
-    if (st & LBS_MULTIPLESEL) {
-        caret_off(h, lb);
-        set_sel(h, lb, i, !item(lb, i)->sel, TRUE);
-        lb->caret = lb->anchor = i;
-        caret_on(h, lb);
-        return;
-    }
-    if (st & LBS_EXTENDEDSEL) {
-        if (ctrl) {
-            caret_off(h, lb);
-            set_sel(h, lb, i, !item(lb, i)->sel, TRUE);
-            caret_on(h, lb);
-            caret_move(h, lb, i);
-            lb->cur = lb->anchor = i;
-            return;
-        }
-        if (shift) {
-            int a = lb->anchor;
-            caret_off(h, lb);
-            for (k = 0; k < lb->count; k++)
-                set_sel(h, lb, k, FALSE, FALSE);
-            caret_on(h, lb);
-            caret_off(h, lb);
-            for (k = 0; k < lb->count; k++)
-                if (k != a && ((k >= a && k <= i) || (k <= a && k >= i)))
-                    set_sel(h, lb, k, TRUE, FALSE);
-            caret_on(h, lb);
-            caret_move(h, lb, i);
-            lb->cur = i;
-            return;
-        }
-        caret_off(h, lb);
-        for (k = 0; k < lb->count; k++)
-            if (k != i)
-                set_sel(h, lb, k, FALSE, FALSE);
-        set_sel(h, lb, i, TRUE, FALSE);
-        lb->caret = lb->cur = lb->anchor = i;
-        caret_on(h, lb);
-        return;
-    }
     caret_off(h, lb);
-    if (lb->cur >= 0 && lb->cur != i)
-        set_sel(h, lb, lb->cur, FALSE, FALSE);
-    set_sel(h, lb, i, TRUE, FALSE);
-    lb->caret = lb->cur = i;
+    if (ctrl || shift) {
+        if (ctrl)
+            set_sel(h, lb, i, !item(lb, i)->sel, TRUE);
+        else {
+            sel_none(h, lb, -1);
+            caret_on(h, lb);
+            caret_off(h, lb);
+            for (k = 0; k < lb->count; k++)
+                if (k != (int)lb->anchor && between(k, lb->anchor, i))
+                    set_sel(h, lb, k, TRUE, FALSE);
+        }
+        caret_on(h, lb);
+        caret_move(h, lb, i);
+        lb->cur = i;
+        if (ctrl)
+            lb->anchor = i;
+        return;
+    }
+    if (multiple) {
+        set_sel(h, lb, i, !item(lb, i)->sel, TRUE);
+        lb->anchor = i;
+    } else if (extended) {
+        sel_none(h, lb, i);
+        set_sel(h, lb, i, TRUE, FALSE);
+        lb->cur = lb->anchor = i;
+    } else
+        sel_move(h, lb, i);
+    lb->caret = i;
     caret_on(h, lb);
 }
 
-/* without LBS_NOINTEGRALHEIGHT (or LBS_OWNERDRAWVARIABLE) the window,
-   H high, becomes floor(H / item height) items + 2 high, whatever its
-   frame (US32; US4: a simple combo box's list 50 pixels high, three
-   items and its border, where 57 were asked for). From the window's height
-   now: a dialog's list box made with the system font's items and given
-   the dialog's font after is sized again from the first rounding (3.1:
-   QuickTime's Control Panel's Files list, 120 asked, 114 with items of
-   16, then 106 with items of 13; w16 kept the height asked, 9 items of
-   13 where 3.1 has 8, and the list ran over the static below it) */
+/* ---- the box's height ---- */
+
+/**
+ * @brief Makes the window whole items high.
+ *
+ * Without LBS_NOINTEGRALHEIGHT (or LBS_OWNERDRAWVARIABLE) the window, H high,
+ * becomes floor(H / item height) items + 2 high, whatever its frame (US32; US4:
+ * a simple combo box's list 50 pixels high, three items and its border, where 57
+ * were asked for). From the window's height now: a dialog's list box made with
+ * the system font's items and given the dialog's font after is sized again from
+ * the first rounding (3.1: QuickTime's Control Panel's Files list, 120 asked,
+ * 114 with items of 16, then 106 with items of 13; w16 kept the height asked, 9
+ * items of 13 where 3.1 has 8, and the list ran over the static below it).
+ */
 static void integral(HWND h, PLB lb)
 {
     PWND w = valid_wnd(h);
-    int H, want;
-    if (!w || (lbstyle(h) & LBS_NOINTEGRALHEIGHT) || lb->itemh <= 0 ||
-        (lbstyle(h) & LBS_OWNERDRAWVARIABLE))
+    int cy, whole;
+    if (!w || (lbstyle(h) & (LBS_NOINTEGRALHEIGHT | LBS_OWNERDRAWVARIABLE)) || lb->itemh <= 0)
         return;
-    H = w->rcWindow.bottom - w->rcWindow.top;
-    want = H / lb->itemh * lb->itemh + 2 * sysmet[SM_CYBORDER];
-    if (want != H) {
-        lb->sizing = 1;
-        set_window_pos(h, 0, 0, 0, w->rcWindow.right - w->rcWindow.left, want,
-                       SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-        if (valid_wnd(h) && lb_of(h) == lb)
-            lb->sizing = 0;
-    }
+    cy = w->rcWindow.bottom - w->rcWindow.top;
+    whole = cy / lb->itemh * lb->itemh + 2 * sysmet[SM_CYBORDER];
+    if (whole == cy)
+        return;
+    lb->sizing = 1;
+    set_window_pos(h, 0, 0, 0, w->rcWindow.right - w->rcWindow.left, whole,
+                   SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    if (alive(h, lb))
+        lb->sizing = 0;
 }
 
-/* the dialog manager, after giving a list box the dialog's font: its
-   height again from the window's (dlg.c); late: a modeless dialog's */
+/**
+ * @brief The dialog manager has given a list box the dialog's font: its height
+ *        again from the window's (dlg.c). @param late TRUE for a modeless
+ *        dialog's
+ */
 void listbox_refit(HWND h, BOOL late)
 {
     PLB lb = lb_of(h);
@@ -1186,6 +1307,7 @@ void listbox_refit(HWND h, BOOL late)
         lb->latesize = 1;
 }
 
+/** @brief The WM_SIZE after the first paint (listbox_refit). */
 static void late_size(HWND h, PLB lb)
 {
     lb->latesize = 0;
@@ -1196,116 +1318,718 @@ static void late_size(HWND h, PLB lb)
     caret_on(h, lb);
     caret_off(h, lb);
     caret_on(h, lb);
-    if (valid_wnd(h) && lb_of(h) == lb)
+    if (alive(h, lb))
         invalidate_item(h, lb, lb->caret, FALSE);
 }
 
+/* ---- made and destroyed ---- */
+
+/** @brief WM_CREATE. @return 0, -1 without memory */
+static LRESULT create(HWND h, const CREATESTRUCT __far *cs)
+{
+    PLB lb = (PLB)LocalAlloc(LPTR, sizeof(LB));
+    DWORD st = lbstyle(h);
+    if (!lb)
+        return -1;
+    SetWindowWord(h, 0, (WORD)lb);
+    PW(h)->flags |= WF_LISTBOX;
+    lb->cur = -1;
+    lb->itemh = cySysChar;
+    lb->bars = st & (WS_VSCROLL | WS_HSCROLL);
+    /* a combo box's popup list: the box, from the start (its
+       WM_MEASUREITEM goes to the box's owner as the box's: US34) */
+    lb->owner = is_combo(cs->hwndParent) ? cs->hwndParent : GetParent(h);
+    if (st & LBS_OWNERDRAWFIXED)
+        lb->itemh = ask_height(h, lb, 0, 0, lb->itemh);
+    /* (a list box made hidden is not rounded to whole items of the
+       system font: 3.1, W32OD's Insert Object, a hidden list 93 high
+       of items of 13 kept 93 where w16 made it 82, then 80) */
+    if (st & WS_VISIBLE)
+        integral(h, lb);
+    update_scroll(h, lb);
+    return 0;
+}
+
+/** @brief WM_DESTROY. */
+static void destroy(HWND h, PLB lb)
+{
+    if (!del_all(h, lb))
+        return;
+    uh_free(&uhObj, lb->tabs);
+    uh_free(&uhObj, lb->items);
+    LocalFree((HLOCAL)lb);
+    SetWindowWord(h, 0, 0);
+}
+
+/** @brief WM_PAINT. */
+static void box_paint(HWND h, PLB lb)
+{
+    PAINTSTRUCT ps;
+    RECT c;
+    BeginPaint(h, &ps);
+    lb->painted = 1;
+    paint(h, lb, ps.hdc, &ps.rcPaint);
+    EndPaint(h, &ps);
+    if (alive(h, lb) && lb->latesize == 1) {
+        GetClientRect(h, &c);
+        lb->latesize = 2;
+        PostMessage(h, WM_SIZE, SIZE_RESTORED, MAKELONG(c.right, c.bottom));
+    }
+}
+
+/** @brief WM_SETFONT: the item height changes, not the window's (US32: 3.1
+ *         leaves it, until it is next sized). */
+static void set_font(HWND h, PLB lb, HFONT f, BOOL now)
+{
+    TEXTMETRIC tm;
+    HFONT old;
+    HDC hdc;
+    lb->font = f;
+    if (!ownerdraw(h)) {
+        hdc = ctl_dc(h);
+        old = SelectObject(hdc, f ? f : GetStockObject(SYSTEM_FONT));
+        GetTextMetrics(hdc, &tm);
+        SelectObject(hdc, old);
+        ReleaseDC(h, hdc);
+        lb->itemh = tm.tmHeight;
+        update_scroll(h, lb);
+    }
+    if (now)
+        redraw(h);
+}
+
+/** @brief WM_SIZE. */
+static void size(HWND h, PLB lb)
+{
+    if (lb->latesize == 2) {
+        late_size(h, lb);
+        return;
+    }
+    /* columns start on a whole column again (a top worked out while
+       the box was one row high is any item) */
+    if (multicol(h))
+        lb->top -= lb->top % rows_of(h, lb);
+    /* sized: whole items again, from the new height (a scroll bar
+       come or gone leaves the window's height, and so the items) */
+    if (!lb->sizing)
+        integral(h, lb);
+    update_scroll(h, lb);
+}
+
+/** @brief WM_SETREDRAW: its own, WS_VISIBLE kept (US33 rd on 3.1); off, nothing
+ *         drawn, invalidated or scrolled; on again, the scroll bar brought up
+ *         to date and the whole box invalidated. UNVERIFIED: the pixels before
+ *         the next paint (3.1 has drawn something of the frame by then; US33 rd
+ *         logs them as ~rd.lb.on.pixels, not compared). */
+static void set_redraw(HWND h, PLB lb, BOOL on)
+{
+    if (on && lb->nredraw) {
+        lb->nredraw = 0;
+        update_scroll(h, lb);
+        if (alive(h, lb))
+            InvalidateRect(h, NULL, TRUE);
+    } else if (!on)
+        lb->nredraw = 1;
+}
+
+/* ---- the mouse ---- */
+
+/**
+ * @brief WM_LBUTTONDOWN and WM_LBUTTONDBLCLK.
+ *
+ * WM_LBTRACKPOINT: the item and the point to the owner first; a non-zero answer
+ * means it does the rest (3.1: File Manager reads Shift and Ctrl here, selects,
+ * and starts its drag itself, with the capture on its directory window).
+ * UNVERIFIED: sent, not posted, and the answer's use (Wine's list box does so).
+ *
+ * The box takes the mouse while the button is down, before it tells its owner of
+ * the change, the selection following the pointer (3.1: File Manager's
+ * LBN_SELCHANGE starts its drag only while its file list has the capture).
+ *
+ * WES_NOTIFYDRAG: a press that turns into a drag sends the owner WM_BEGINDRAG, 0
+ * and 0 (File Manager does not use it). UNVERIFIED: the parameters.
+ * @param down TRUE for WM_LBUTTONDOWN
+ * @param lp   the message's
+ */
+static void press(HWND h, PLB lb, BOOL down, LPARAM lp)
+{
+    int i = hit(h, lb, (int)LOWORD(lp), (int)HIWORD(lp));
+    BOOL child = GetParent(h) == lb->owner;     /* (not a combo box's) */
+    POINT pt;
+    if (child && GetFocus() != h)
+        SetFocus(h);
+    if (down && child && send_message(lb->owner, WM_LBTRACKPOINT, (WPARAM)i, lp))
+        return;
+    if (!alive(h, lb))
+        return;
+    if (down && child)
+        SetCapture(h);
+    if (!has_item(lb, i))
+        return;
+    click_select(h, lb, i);
+    if (!alive(h, lb))
+        return;
+    notify(h, lb, LBN_SELCHANGE);
+    if (!alive(h, lb))
+        return;                 /* the owner destroyed it (USER audit, sweep) */
+    if (!down) {
+        notify(h, lb, LBN_DBLCLK);
+        return;
+    }
+    if (!(GetWindowLong(h, GWL_EXSTYLE) & WES_NOTIFYDRAG))
+        return;
+    pt.x = (int)LOWORD(lp);
+    pt.y = (int)HIWORD(lp);
+    ClientToScreen(h, &pt);
+    if (U_DRAGDETECT(h, &pt) && alive(h, lb))
+        send_message(lb->owner, WM_BEGINDRAG, 0, 0);
+}
+
+/** @brief WM_MOUSEMOVE with the button held: the selection follows. UNVERIFIED:
+ *         out of the client area 3.1 scrolls. */
+static void drag(HWND h, PLB lb, LPARAM lp)
+{
+    BOOL extended = (lbstyle(h) & LBS_EXTENDEDSEL) != 0;
+    RECT c;
+    POINT p;
+    int i;
+    GetClientRect(h, &c);
+    p.x = (int)LOWORD(lp);
+    p.y = (int)HIWORD(lp);
+    if (!PtInRect(&c, p) || (multi(h) && !extended))
+        return;
+    i = hit(h, lb, p.x, p.y);
+    if (i < 0 || i == lb->caret)
+        return;
+    caret_off(h, lb);
+    if (extended) {
+        sel_range(h, lb, i);
+        lb->cur = i;
+    } else
+        sel_move(h, lb, i);
+    lb->caret = i;
+    caret_on(h, lb);
+    notify(h, lb, LBN_SELCHANGE);
+}
+
+/* ---- the keyboard ---- */
+
+/** @brief Selects an item for a key, and tells the owner. */
+static void go_to(HWND h, PLB lb, int i)
+{
+    set_cur(h, lb, i);
+    if (alive(h, lb))
+        notify(h, lb, LBN_SELCHANGE);
+}
+
+/** @brief Space in a box of several selections: the caret's item alone selected
+ *         (extended), as by the keys; else its selection turned over and brought
+ *         into view (US33: the caret moved to itself, then away while the
+ *         selection changes and the list scrolls). */
+static void key_space(HWND h, PLB lb)
+{
+    int i = lb->caret;
+    if (!multi(h) || !has_item(lb, i))
+        return;
+    if (lbstyle(h) & LBS_EXTENDEDSEL)
+        key_select(h, lb, i, key(VK_SHIFT));
+    else if (quiet(h)) {
+        item(lb, i)->sel ^= 1;
+        quiet_view(h, lb, i);
+    } else {
+        caret_move(h, lb, i);
+        caret_off(h, lb);
+        set_sel(h, lb, i, !item(lb, i)->sel, FALSE);
+        bring(h, lb, i);
+        caret_on(h, lb);
+    }
+    if (alive(h, lb))
+        notify(h, lb, LBN_SELCHANGE);
+}
+
+/**
+ * @brief The item a key goes to, maybe one past an end.
+ *
+ * Nothing selected yet: Down or Up selects the caret's item, the first (3.1:
+ * COMMDLG's file list, Down twice from no selection went to the second file; w16
+ * went to the third). Page Down with variable heights: the caret stays (US33 on
+ * 3.1: it does nothing in such a box, single selection; extended, the caret item
+ * is selected again).
+ * @param to receives it
+ * @return FALSE if the key is none that moves
+ */
+static BOOL key_target(HWND h, PLB lb, WPARAM vk, int *to)
+{
+    int rows = rows_of(h, lb), i = lb->caret, y = 0, ch, page, step;
+    page = (multicol(h) ? rows * visible_cols(h, lb) : rows) - 1;
+    step = multi(h) || lb->cur >= 0 ? 1 : 0;
+    switch (vk) {
+    case VK_UP:    i -= step; break;
+    case VK_DOWN:  i += step; break;
+    case VK_LEFT:  i -= multicol(h) ? rows : 1; break;
+    case VK_RIGHT: i += multicol(h) ? rows : 1; break;
+    case VK_HOME:  i = 0; break;
+    case VK_END:   i = lb->count - 1; break;
+    case VK_PRIOR:
+        if (!varh(h))
+            i -= page;
+        else
+            /* back while the items from there to the caret fit */
+            for (ch = client_h(h); i > 0 && y + item_h(h, lb, i - 1) <= ch; i--)
+                y += item_h(h, lb, i - 1);
+        break;
+    case VK_NEXT:
+        if (!varh(h))
+            i += page;
+        break;
+    default:
+        return FALSE;
+    }
+    *to = i;
+    return TRUE;
+}
+
+/**
+ * @brief WM_KEYDOWN.
+ *
+ * LBS_WANTKEYBOARDINPUT: the owner first (WM_VKEYTOITEM: -2 done, -1 the list
+ * box's own handling, else the item to go to).
+ */
+static void key_down(HWND h, PLB lb, WPARAM vk)
+{
+    int i;
+    if (lbstyle(h) & LBS_WANTKEYBOARDINPUT) {
+        i = (int)send_message(lb->owner, WM_VKEYTOITEM, vk, MAKELONG(h, lb->caret));
+        if (!alive(h, lb) || i == -2)
+            return;
+        if (i >= 0) {
+            if (i < lb->count)
+                go_to(h, lb, i);
+            return;
+        }
+    }
+    if (vk == VK_SPACE) {
+        key_space(h, lb);
+        return;
+    }
+    if (!lb->count || !key_target(h, lb, vk, &i))
+        return;
+    i = max(i, 0);
+    i = min(i, lb->count - 1);
+    /* single selection: nothing when the item is the one selected
+       (US33: Page Down in a box of variable heights draws nothing) */
+    if (!multi(h) && i == lb->cur && i == lb->caret)
+        return;
+    key_select(h, lb, i, key(VK_SHIFT));
+    if (alive(h, lb))
+        notify(h, lb, LBN_SELCHANGE);
+}
+
+/** @brief WM_CHAR: the next item that starts with it. Owner-drawn without
+ *         strings and LBS_WANTKEYBOARDINPUT: the owner says (WM_CHARTOITEM; File
+ *         Manager's Ctrl+letter drives). */
+static void type_char(HWND h, PLB lb, WPARAM ch)
+{
+    char s[2];
+    int i;
+    if ((lbstyle(h) & LBS_WANTKEYBOARDINPUT) && !hasstrings(h)) {
+        i = (int)send_message(lb->owner, WM_CHARTOITEM, ch, MAKELONG(h, lb->caret));
+        if (!alive(h, lb))
+            return;
+    } else {
+        s[0] = (char)ch;
+        s[1] = 0;
+        i = find(h, lb, lb->caret, s, FALSE);
+    }
+    if (has_item(lb, i))
+        go_to(h, lb, i);
+}
+
+/* ---- scrolling ---- */
+
+/**
+ * @brief Where a scroll code goes.
+ * @param code the code
+ * @param pos  the thumb's position: of 0-100, n goes to n * (last + 1) / 100
+ *             rounded (US32)
+ * @param cur  what is first now
+ * @param page how much a page is
+ * @param last the last that can be first
+ */
+static int scroll_target(WPARAM code, int pos, int cur, int page, int last)
+{
+    switch (code) {
+    case SB_LINEUP:   cur--; break;
+    case SB_LINEDOWN: cur++; break;
+    case SB_PAGEUP:   cur -= page; break;
+    case SB_PAGEDOWN: cur += page; break;
+    case SB_TOP:      cur = 0; break;
+    case SB_BOTTOM:   cur = last; break;
+    case SB_THUMBTRACK:
+    case SB_THUMBPOSITION:
+        cur = mul_div(pos, last + 1, 100);
+        break;
+    }
+    cur = min(cur, last);
+    return max(cur, 0);
+}
+
+/** @brief Makes item t the top one, the caret away and back whatever the code,
+ *         SB_ENDSCROLL and a thumb that did not move too (US33 on 3.1). */
+static void scroll_box(HWND h, PLB lb, int t)
+{
+    caret_off(h, lb);
+    scroll_to(h, lb, t);
+    caret_on(h, lb);
+}
+
+/** @brief LB_SETTOPINDEX: no further than the last top (US32); in columns the
+ *         column holding it (US33: 5 in columns of 4 is 4). */
+static void set_top(HWND h, PLB lb, int t)
+{
+    if (multicol(h))
+        t -= t % rows_of(h, lb);
+    else
+        t = min(t, max_top(h, lb));
+    t = max(t, 0);
+    if (t == lb->top)
+        return;
+    if (quiet(h)) {
+        lb->top = t;
+        update_scroll(h, lb);
+        redraw(h);
+    } else
+        scroll_box(h, lb, t);
+}
+
+/* ---- the items ---- */
+
+/** @brief LB_ADDSTRING and LB_INSERTSTRING. @param at where @return its place,
+ *         LB_ERRSPACE without room */
+static int insert(HWND h, PLB lb, int at, LPCSTR s)
+{
+    at = add_item(h, lb, at, s);
+    if (alive(h, lb)) {
+        update_scroll(h, lb);
+        changed_from(h, lb, at);
+    }
+    return at;
+}
+
+/** @brief LB_DELETESTRING. @return how many are left, LB_ERR for no such
+ *         item */
+static LRESULT delete_item(HWND h, PLB lb, int i)
+{
+    int last;
+    if (!has_item(lb, i) || !notify_delete(h, lb, i) || !has_item(lb, i))
+        return LB_ERR;
+    del_item(lb, i);
+    /* (the top item and the anchor inside the list: a top past its end
+       painted it blank; USER audit, H21) */
+    last = max(lb->count - 1, 0);
+    if (lb->count)
+        lb->caret = min(lb->caret, last);
+    lb->top = min(lb->top, last);
+    lb->anchor = min((int)lb->anchor, last);
+    update_scroll(h, lb);
+    changed_from(h, lb, i);
+    /* the caret brought into view, the list painted at once (US33 on
+       3.1: an item deleted with the caret above the top item) */
+    if (!quiet(h) && lb->count && top_for(h, lb, lb->caret) != lb->top)
+        scroll_box(h, lb, top_for(h, lb, lb->caret));
+    return lb->count;
+}
+
+/** @brief LB_RESETCONTENT: invalidated even with its redraw off (US33 rd on
+ *         3.1), the scroll bar left as it was then. */
+static void reset(HWND h, PLB lb)
+{
+    if (!del_all(h, lb))
+        return;
+    lb->top = 0;
+    lb->cur = -1;
+    lb->caret = 0;
+    update_scroll(h, lb);
+    InvalidateRect(h, NULL, FALSE);
+}
+
+/** @brief LB_GETTEXT. @param buf receives it, or in a box without strings the
+ *         item's data @return its length, LB_ERR for no such item */
+static LRESULT get_text(HWND h, PLB lb, int i, LPSTR buf)
+{
+    if (!has_item(lb, i) || GP_BADP(buf))
+        return LB_ERR;
+    if (!hasstrings(h)) {
+        *(DWORD __far *)buf = item(lb, i)->data;
+        return sizeof(DWORD);
+    }
+    buf[0] = 0;
+    if (item(lb, i)->text)
+        lstr_cpyn(buf, STR(item(lb, i)->text), 0x7FFF);
+    return lstr_len(buf);
+}
+
+/** @brief LB_GETTEXTLEN. */
+static LRESULT text_len(HWND h, PLB lb, int i)
+{
+    if (!has_item(lb, i))
+        return LB_ERR;
+    if (!hasstrings(h))
+        return sizeof(DWORD);
+    return item(lb, i)->text ? lstr_len(STR(item(lb, i)->text)) : 0;
+}
+
+/**
+ * @brief LB_SETSEL.
+ *
+ * The caret away; the items that change invalidated, not drawn; selecting an
+ * item moves the caret (the focus rectangle) to it (3.1: File Manager selects
+ * the file it was pressed on with LB_SETSEL alone, and the rectangle is round
+ * it); the caret back (US33: drawn by the item's paint when that is to come).
+ * @param i  the item, -1 for all
+ * @param on TRUE to select
+ * @return LB_ERR for no such item, or from a single-selection box (3.1, US54)
+ */
+static LRESULT select_items(HWND h, PLB lb, int i, BOOL on)
+{
+    int k = i == -1 ? 0 : i, last = i == -1 ? lb->count - 1 : i;
+    if (!multi(h) || (i != -1 && !has_item(lb, i)))
+        return LB_ERR;
+    caret_off(h, lb);
+    for (; k <= last && k < lb->count; k++) {
+        if ((item(lb, k)->sel != 0) == on)
+            continue;
+        item(lb, k)->sel = on;
+        if (shows(h, lb, k))
+            invalidate_item(h, lb, k, TRUE);
+    }
+    if (i != -1 && on)
+        lb->caret = i;
+    caret_on(h, lb);
+    return 0;
+}
+
+/** @brief LB_GETSELCOUNT and LB_GETSELITEMS. @param out receives the items, or
+ *         NULL @param most how many at most @return how many; LB_ERR from a
+ *         single-selection box (3.1 SDK; US54) */
+static LRESULT sel_items(HWND h, PLB lb, int __far *out, int most)
+{
+    int i, n = 0;
+    if (!multi(h))
+        return LB_ERR;
+    for (i = 0; i < lb->count && n < most; i++)
+        if (item(lb, i)->sel) {
+            if (out)
+                out[n] = i;
+            n++;
+        }
+    return n;
+}
+
+/** @brief LB_SETITEMHEIGHT. @return LB_ERR for no such item */
+static LRESULT set_height(HWND h, PLB lb, int i, int ht)
+{
+    if (!varh(h))
+        lb->itemh = ht;
+    else if (has_item(lb, i))
+        item(lb, i)->ht = ht;
+    else
+        return LB_ERR;
+    update_scroll(h, lb);
+    redraw(h);
+    return 0;
+}
+
+/** @brief LB_SETCARETINDEX. */
+static void set_caret_item(HWND h, PLB lb, int i)
+{
+    if (quiet(h)) {
+        lb->caret = i;
+        quiet_view(h, lb, i);
+        return;
+    }
+    caret_off(h, lb);
+    lb->caret = i;
+    bring(h, lb, i);
+    caret_on(h, lb);
+}
+
+/**
+ * @brief LB_SETTABSTOPS: LBS_USETABSTOPS only (US33: 0 without).
+ *
+ * None: the default, TabbedTextOut's 8 average characters, the same as the SDK's
+ * 32 dialog units; one: a stop every that many. The stops are dialog units of
+ * the box's font as it is now, rounded (US33 tab: 13 units of MS Sans Serif,
+ * base 7, 23 pixels; of ANSI_VAR_FONT, base 6, 20; a font given after leaves
+ * them).
+ * @param n     how many
+ * @param stops they
+ * @return FALSE if they were not set
+ */
+static BOOL set_tabs(HWND h, PLB lb, int n, const int __far *stops)
+{
+    int __far *t;
+    int i, bx, by;
+    if (!(lbstyle(h) & LBS_USETABSTOPS))
+        return FALSE;
+    uh_free(&uhObj, lb->tabs);
+    lb->tabs = 0;
+    lb->ntabs = 0;
+    if (n > 0 && stops) {
+        if (n <= 0x7FF0 / sizeof(int))
+            lb->tabs = uh_alloc(&uhObj, LMEM_FIXED, n * sizeof(int));
+        if (!lb->tabs)
+            return FALSE;
+        font_base(lb->font, &bx, &by);
+        t = (int __far *)UH_PTR(&uhObj, lb->tabs);
+        for (i = 0; i < n; i++)
+            t[i] = mul_div(stops[i], bx, 4);
+        lb->ntabs = n;
+    }
+    redraw(h);
+    return TRUE;
+}
+
+/** @brief The LB_ messages, and what is none of the box's. @return the message's
+ *         result */
+static LRESULT lb_message(HWND h, PLB lb, UINT msg, WPARAM wp, LPARAM lp)
+{
+    int i = (int)wp;
+    RECT r;
+    switch (msg) {
+    case LB_ADDSTRING:
+        return insert(h, lb, (lbstyle(h) & LBS_SORT) ? sorted_pos(h, lb, (LPCSTR)lp) : lb->count,
+                      (LPCSTR)lp);
+    case LB_INSERTSTRING:
+        return insert(h, lb, i, (LPCSTR)lp);
+    case LB_DELETESTRING:
+        return delete_item(h, lb, i);
+    case LB_RESETCONTENT:
+        reset(h, lb);
+        return 0;
+    case LB_DIR:
+        /* a spec that cannot be read: 0, nothing added (US42 bad.*, 3.1;
+           CB_DIR too, which comes here: 7-Zip's File Manager, Win32,
+           sends a combo box WM_USER+5 with a Win32 pointer) */
+        if (lp && (GP_BAD(lp) || HIWORD(gp_strlen((LPCSTR)lp, 0x100))))
+            return 0;
+        return lb_dir(h, wp, (LPCSTR)lp);
+    case LB_GETCOUNT:
+        return lb->count;
+    case LB_GETTEXT:
+        return get_text(h, lb, i, (LPSTR)lp);
+    case LB_GETTEXTLEN:
+        return text_len(h, lb, i);
+    case LB_GETITEMDATA:
+        return has_item(lb, i) ? item(lb, i)->data : LB_ERR;
+    case LB_SETITEMDATA:
+        if (!has_item(lb, i))
+            return LB_ERR;
+        item(lb, i)->data = lp;
+        return 0;
+    case LB_SETCURSEL:
+        /* (a multiple-selection box: LB_ERR, nothing selected; 3.1, US54) */
+        if (i >= lb->count || multi(h))
+            return LB_ERR;
+        set_cur(h, lb, i);
+        return i < 0 ? LB_ERR : i;
+    case LB_GETCURSEL:
+        return multi(h) ? lb->caret : lb->cur;
+    case LB_SETSEL:
+        return select_items(h, lb, (int)LOWORD(lp), wp != 0);
+    case LB_GETSEL:
+        /* (LB_ERR as a long: w16 gave FFFFh, a selected item, for one
+           past the end) */
+        return has_item(lb, i) ? (LRESULT)item(lb, i)->sel : LB_ERR;
+    case LB_GETSELCOUNT:
+        return sel_items(h, lb, NULL, 0x7FFF);
+    case LB_GETSELITEMS:
+        return sel_items(h, lb, (int __far *)lp, i);
+    case LB_FINDSTRING:
+    case LB_FINDSTRINGEXACT:
+        return find(h, lb, i, (LPCSTR)lp, msg == LB_FINDSTRINGEXACT);
+    case LB_SELECTSTRING:
+        i = find(h, lb, i, (LPCSTR)lp, FALSE);
+        if (i >= 0)
+            set_cur(h, lb, i);
+        return i;
+    case LB_SETTOPINDEX:
+        set_top(h, lb, i);
+        return 0;
+    case LB_GETTOPINDEX:
+        return lb->top;
+    case LB_SETCARETINDEX:
+        set_caret_item(h, lb, i);
+        return 0;
+    case LB_GETCARETINDEX:
+        return lb->caret;
+    case LB_GETITEMRECT:
+        item_rect(h, lb, i, &r);
+        *(RECT __far *)lp = r;
+        return 0;
+    case LB_SETITEMHEIGHT:
+        return set_height(h, lb, i, LOWORD(lp));
+    case LB_GETITEMHEIGHT:
+        /* LBS_OWNERDRAWVARIABLE: that item's (US32) */
+        return varh(h) && !has_item(lb, i) ? LB_ERR : item_h(h, lb, i);
+    case LB_SETCOLUMNWIDTH:
+        /* File Manager's: 0 returned on 3.1 (US-trace) */
+        lb->colw = i;
+        update_scroll(h, lb);
+        redraw(h);
+        return 0;
+    case LB_SETHORIZONTALEXTENT:
+        lb->hext = i;
+        update_scroll(h, lb);
+        return 0;
+    case LB_GETHORIZONTALEXTENT:
+        return lb->hext;
+    case LB_SETTABSTOPS:
+        return set_tabs(h, lb, i, (const int __far *)lp);
+    }
+    return DefWindowProc(h, msg, wp, lp);
+}
+
+/** @brief The LISTBOX class's window procedure. */
 LRESULT WINAPI __loadds ListBoxWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
+    PWND w = valid_wnd(h);
     PLB lb;
-    if (!valid_wnd(h))
+    RECT c;
+    int i;
+    if (!w)
         return 0;
-    lb = lb_of(h);
-    if (msg == WM_NCCREATE) {
+    if (msg == WM_NCCREATE)
         /* a pixel more each side than asked for (US4: a list box at
            33,188 70x80 had its frame at 32,187 72x82; US32: in any window,
            with a border, WS_DLGFRAME or none) */
-        PWND w = valid_wnd(h);
         InflateRect(&w->rcWindow, sysmet[SM_CXBORDER], sysmet[SM_CYBORDER]);
-        return DefWindowProc(h, msg, wp, lp);
-    }
-    if (msg == WM_CREATE) {
-        lb = (PLB)LocalAlloc(LPTR, sizeof(LB));
-        if (!lb)
-            return -1;
-        SetWindowWord(h, 0, (WORD)lb);
-        PW(h)->flags |= WF_LISTBOX;
-        lb->cur = -1;
-        lb->itemh = cySysChar;
-        lb->bars = lbstyle(h) & (WS_VSCROLL | WS_HSCROLL);
-        lb->owner = GetParent(h);
-        /* a combo box's popup list: the box, from the start (its
-           WM_MEASUREITEM goes to the box's owner as the box's: US34) */
-        if (is_combo(((CREATESTRUCT __far *)lp)->hwndParent))
-            lb->owner = ((CREATESTRUCT __far *)lp)->hwndParent;
-        if (lbstyle(h) & LBS_OWNERDRAWFIXED) {
-            MEASUREITEMSTRUCT mi;
-            mi.CtlType = ODT_LISTBOX;
-            mi.CtlID = GetWindowWord(h, GWW_ID);
-            mi.itemID = 0;
-            mi.itemWidth = 0;
-            mi.itemHeight = lb->itemh;
-            mi.itemData = 0;
-            send_message(lb->owner, WM_MEASUREITEM, mi.CtlID, (LPARAM)(MEASUREITEMSTRUCT __far *)&mi);
-            lb->itemh = mi.itemHeight;
-        }
-        /* (a list box made hidden is not rounded to whole items of the
-           system font: 3.1, W32OD's Insert Object, a hidden list 93 high
-           of items of 13 kept 93 where w16 made it 82, then 80) */
-        if (lbstyle(h) & WS_VISIBLE)
-            integral(h, lb);
-        update_scroll(h, lb);
-        return 0;
-    }
+    if (msg == WM_CREATE)
+        return create(h, (const CREATESTRUCT __far *)lp);
+    lb = lb_of(h);
     if (!lb)
         return DefWindowProc(h, msg, wp, lp);
     switch (msg) {
     case WM_DESTROY:
-        while ((lb = lb_of(h)) != 0 && lb->count) {
-            if (!notify_delete(h, lb->count - 1))
-                return 0;
-            lb = lb_of(h);
-            del_item(lb, lb->count - 1);
-        }
-        if (!lb)
-            return 0;
-        uh_free(&uhObj, lb->tabs);
-        uh_free(&uhObj, lb->items);
-        LocalFree((HLOCAL)lb);
-        SetWindowWord(h, 0, 0);
+        destroy(h, lb);
         return 0;
-    case WM_PAINT: {
-        PAINTSTRUCT ps;
-        BeginPaint(h, &ps);
-        lb->painted = 1;
-        paint(h, lb, ps.hdc, &ps.rcPaint);
-        EndPaint(h, &ps);
-        if (valid_wnd(h) && lb_of(h) == lb && lb->latesize == 1) {
-            RECT c;
-            GetClientRect(h, &c);
-            lb->latesize = 2;
-            PostMessage(h, WM_SIZE, SIZE_RESTORED, MAKELONG(c.right, c.bottom));
-        }
+    case WM_PAINT:
+        box_paint(h, lb);
         return 0;
-    }
-    case WM_ERASEBKGND: {
+    case WM_ERASEBKGND:
         /* the whole client area (US33: an erased paint loses the caret's
            pixels, a paint without erasing keeps them) */
-        RECT c;
         GetClientRect(h, &c);
         FillRect((HDC)wp, &c, sysbrush[COLOR_WINDOW]);
         return 1;
-    }
-    case WM_SETFONT: {
-        HDC hdc = ctl_dc(h);
-        TEXTMETRIC tm;
-        HFONT old = SelectObject(hdc, wp ? (HFONT)wp : GetStockObject(SYSTEM_FONT));
-        GetTextMetrics(hdc, &tm);
-        SelectObject(hdc, old);
-        ReleaseDC(h, hdc);
-        lb->font = (HFONT)wp;
-        /* the item height, not the window's (US32: 3.1 leaves it, until
-           it is next sized) */
-        if (!(lbstyle(h) & (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE))) {
-            lb->itemh = tm.tmHeight;
-            update_scroll(h, lb);
-        }
-        if (LOWORD(lp))
-            redraw(h);
+    case WM_SETFONT:
+        set_font(h, lb, (HFONT)wp, LOWORD(lp) != 0);
         return 0;
-    }
     case WM_GETFONT:
         return (LONG)(WORD)lb->font;
+    case WM_SETREDRAW:
+        set_redraw(h, lb, wp != 0);
+        return 0;
     case WM_SETFOCUS:
         /* no caret before the box's first paint (US32, US33: 3.1 gives a
            dialog's first list box the focus while the dialog is hidden;
@@ -1313,572 +2037,62 @@ LRESULT WINAPI __loadds ListBoxWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         lb->focus = 1;
         if (lb->painted)
             caret_on(h, lb);
-        if (valid_wnd(h) && lb_of(h) == lb)
+        if (alive(h, lb))
             notify(h, lb, LBN_SETFOCUS);
         return 0;
     case WM_KILLFOCUS:
         caret_off(h, lb);
-        if (!valid_wnd(h) || lb_of(h) != lb)
+        if (!alive(h, lb))
             return 0;
         lb->focus = 0;
         notify(h, lb, LBN_KILLFOCUS);
         return 0;
     case WM_SIZE:
-        if (lb->latesize == 2) {
-            late_size(h, lb);
-            return 0;
-        }
-        /* columns start on a whole column again (a top worked out while
-           the box was one row high is any item) */
-        if (multicol(h) && visible_rows(h, lb) > 0)
-            lb->top = lb->top / visible_rows(h, lb) * visible_rows(h, lb);
-        /* sized: whole items again, from the new height (a scroll bar
-           come or gone leaves the window's height, and so the items) */
-        if (!lb->sizing)
-            integral(h, lb);
-        update_scroll(h, lb);
+        size(h, lb);
         return 0;
     case WM_GETDLGCODE:
         return DLGC_WANTARROWS | DLGC_WANTCHARS;
     case WM_LBUTTONDOWN:
-    case WM_LBUTTONDBLCLK: {
-        int i = hit(h, lb, (int)LOWORD(lp), (int)HIWORD(lp));
-        if (GetFocus() != h && GetParent(h) == lb->owner)
-            SetFocus(h);
-        /* WM_LBTRACKPOINT (131h, Schulman ch. 7): the item and the point
-           to the owner first; a non-zero answer means it does the rest
-           (3.1: File Manager reads Shift and Ctrl here, selects, and
-           starts its drag itself, with the capture on its directory
-           window). UNVERIFIED: sent, not posted, and the answer's use
-           (Wine's list box does so) */
-        if (msg == WM_LBUTTONDOWN && GetParent(h) == lb->owner &&
-            send_message(lb->owner, 0x0131, (WPARAM)i, lp))
-            return 0;
-        if (!valid_wnd(h))
-            return 0;
-        /* the box takes the mouse while the button is down, before it
-           tells its owner of the change, the selection following the
-           pointer (3.1: File Manager's LBN_SELCHANGE starts its drag
-           only while its file list has the capture) */
-        if (msg == WM_LBUTTONDOWN && GetParent(h) == lb->owner && valid_wnd(h))
-            SetCapture(h);
-        if (i < 0)
-            return 0;
-        click_select(h, lb, i);
-        if (!valid_wnd(h) || lb_of(h) != lb)
-            return 0;
-        notify(h, lb, LBN_SELCHANGE);
-        if (!valid_wnd(h) || lb_of(h) != lb)
-            return 0;           /* the owner destroyed it (USER audit, sweep) */
-        if (msg == WM_LBUTTONDBLCLK)
-            notify(h, lb, LBN_DBLCLK);
-        /* extended style 2 (Schulman: WES_NOTIFYDRAG; Wine calls it
-           WS_EX_DRAGDETECT): a press that turns into a drag sends the
-           owner WM_BEGINDRAG (22Ch), 0 and 0 (File Manager does not use it).
-           UNVERIFIED: the parameters */
-        if (msg == WM_LBUTTONDOWN && (GetWindowLong(h, GWL_EXSTYLE) & 2) && valid_wnd(h)) {
-            extern BOOL WINAPI U_DRAGDETECT(HWND h, POINT __far *lp);
-            POINT pt;
-            pt.x = (int)LOWORD(lp);
-            pt.y = (int)HIWORD(lp);
-            ClientToScreen(h, &pt);
-            if (U_DRAGDETECT(h, &pt) && valid_wnd(h))
-                send_message(lb->owner, 0x022C, 0, 0);
-        }
+    case WM_LBUTTONDBLCLK:
+        press(h, lb, msg == WM_LBUTTONDOWN, lp);
         return 0;
-    }
     case WM_MOUSEMOVE:
-        if (GetCapture() == h && (wp & MK_LBUTTON)) {
-            RECT c;
-            POINT p;
-            int i;
-            GetClientRect(h, &c);
-            p.x = (int)LOWORD(lp);
-            p.y = (int)HIWORD(lp);
-            if (!PtInRect(&c, p))
-                return 0;       /* UNVERIFIED: 3.1 scrolls here */
-            i = hit(h, lb, p.x, p.y);
-            if (i < 0 || i == lb->caret)
-                return 0;
-            if (lbstyle(h) & LBS_EXTENDEDSEL) {
-                int k, a = lb->anchor;
-                caret_off(h, lb);
-                for (k = 0; k < lb->count; k++)
-                    set_sel(h, lb, k, (k >= a && k <= i) || (k <= a && k >= i), FALSE);
-                lb->caret = lb->cur = i;
-                caret_on(h, lb);
-            } else if (multi(h))
-                return 0;
-            else {
-                caret_off(h, lb);
-                if (lb->cur >= 0 && lb->cur != i)
-                    set_sel(h, lb, lb->cur, FALSE, FALSE);
-                set_sel(h, lb, i, TRUE, FALSE);
-                lb->cur = lb->caret = i;
-                caret_on(h, lb);
-            }
-            notify(h, lb, LBN_SELCHANGE);
-        }
+        if (GetCapture() == h && (wp & MK_LBUTTON))
+            drag(h, lb, lp);
         return 0;
     case WM_LBUTTONUP:
         if (GetCapture() == h)
             ReleaseCapture();
         /* extended selection: the caret away and back (US33) */
-        if ((lbstyle(h) & LBS_EXTENDEDSEL) && valid_wnd(h) && lb_of(h) == lb) {
+        if (lbstyle(h) & LBS_EXTENDEDSEL) {
             caret_off(h, lb);
             caret_on(h, lb);
         }
         return 0;
-    case WM_KEYDOWN: {
-        int i = lb->caret, rows = visible_rows(h, lb);
-        /* LBS_WANTKEYBOARDINPUT: the owner first (WM_VKEYTOITEM: -2
-           done, -1 the list box's own handling, else the item to go to) */
-        if (lbstyle(h) & LBS_WANTKEYBOARDINPUT) {
-            int r = (int)send_message(lb->owner, WM_VKEYTOITEM, wp, MAKELONG(h, lb->caret));
-            if (!valid_wnd(h) || r == -2)
-                return 0;
-            if (r >= 0) {
-                if (r < lb->count) {
-                    set_cur(h, lb, r);
-                    notify(h, lb, LBN_SELCHANGE);
-                }
-                return 0;
-            }
-        }
-        if (rows < 1)
-            rows = 1;
-        switch (wp) {
-        /* nothing selected yet: Down or Up selects the caret's item, the
-           first (3.1: COMMDLG's file list, Down twice from no selection
-           went to the second file; w16 went to the third) */
-        case VK_UP: if (multi(h) || lb->cur >= 0) i--; else if (i < 0) i = 0; break;
-        case VK_DOWN: if (multi(h) || lb->cur >= 0) i++; else if (i < 0) i = 0; break;
-        case VK_LEFT: if (multicol(h)) i -= rows; else i--; break;
-        case VK_RIGHT: if (multicol(h)) i += rows; else i++; break;
-        case VK_PRIOR:
-            if (varh(h)) {
-                /* back while the items from there to the caret fit */
-                int y = 0, ch = client_h(h);
-                while (i > 0 && y + item_h(h, lb, i - 1) <= ch)
-                    y += item_h(h, lb, --i);
-            } else
-                i -= (multicol(h) ? rows * visible_cols(h, lb) : rows) - 1;
-            break;
-        case VK_NEXT:
-            /* variable heights: the caret stays (US33 on 3.1: Page Down
-               does nothing in such a box, single selection; extended,
-               the caret item is selected again) */
-            if (!varh(h))
-                i += (multicol(h) ? rows * visible_cols(h, lb) : rows) - 1;
-            break;
-        case VK_HOME: i = 0; break;
-        case VK_END: i = lb->count - 1; break;
-        case VK_SPACE:
-            /* the caret item's selection turned over and brought into
-               view (US33: the caret moved to itself, then away while
-               the selection changes and the list scrolls) */
-            /* extended: the caret item alone selected, as by the keys */
-            if ((lbstyle(h) & LBS_EXTENDEDSEL) && i >= 0 && i < lb->count) {
-                key_select(h, lb, i, (GetKeyState(VK_SHIFT) & 0x8000) != 0);
-                if (valid_wnd(h) && lb_of(h) == lb)
-                    notify(h, lb, LBN_SELCHANGE);
-            } else if (multi(h) && i >= 0 && i < lb->count) {
-                if (quiet(h)) {
-                    item(lb, i)->sel ^= 1;
-                    lb->top = top_for(h, lb, i);
-                    update_scroll(h, lb);
-                    redraw(h);
-                } else {
-                    caret_move(h, lb, i);
-                    caret_off(h, lb);
-                    set_sel(h, lb, i, !item(lb, i)->sel, FALSE);
-                    bring(h, lb, i);
-                    caret_on(h, lb);
-                }
-                if (valid_wnd(h) && lb_of(h) == lb)
-                    notify(h, lb, LBN_SELCHANGE);
-            }
-            return 0;
-        default:
-            return 0;
-        }
-        if (i < 0)
-            i = 0;
-        if (i >= lb->count)
-            i = lb->count - 1;
-        if (i < 0)
-            return 0;
-        /* single selection: nothing when the item is the one selected
-           (US33: Page Down in a box of variable heights draws nothing) */
-        if (!multi(h) && i == lb->cur && i == lb->caret)
-            return 0;
-        key_select(h, lb, i, (GetKeyState(VK_SHIFT) & 0x8000) != 0);
-        if (valid_wnd(h) && lb_of(h) == lb)
-            notify(h, lb, LBN_SELCHANGE);
+    case WM_KEYDOWN:
+        key_down(h, lb, wp);
         return 0;
-    }
-    case WM_CHAR: {
-        char s[2];
-        int i;
-        /* owner-drawn without strings and LBS_WANTKEYBOARDINPUT: the
-           owner says (WM_CHARTOITEM; File Manager's Ctrl+letter drives) */
-        if ((lbstyle(h) & LBS_WANTKEYBOARDINPUT) && !hasstrings(h)) {
-            int r = (int)send_message(lb->owner, WM_CHARTOITEM, wp, MAKELONG(h, lb->caret));
-            if (valid_wnd(h) && r >= 0 && r < lb->count) {
-                set_cur(h, lb, r);
-                notify(h, lb, LBN_SELCHANGE);
-            }
-            return 0;
-        }
-        s[0] = (char)wp;
-        s[1] = 0;
-        i = find(h, lb, lb->caret, s, FALSE);
-        if (i >= 0) {
-            set_cur(h, lb, i);
-            notify(h, lb, LBN_SELCHANGE);
-        }
+    case WM_CHAR:
+        type_char(h, lb, wp);
         return 0;
-    }
     case WM_HSCROLL:
         if (multicol(h)) {
-            int rows = visible_rows(h, lb), c, cols, t;
-            if (rows < 1)
-                rows = 1;
-            c = lb->top / rows;
-            cols = visible_cols(h, lb);
-            switch (wp) {
-            case SB_LINEUP: c--; break;
-            case SB_LINEDOWN: c++; break;
-            case SB_PAGEUP: c -= cols; break;
-            case SB_PAGEDOWN: c += cols; break;
-            case SB_THUMBTRACK:
-            case SB_THUMBPOSITION:
-                /* (0-100: as the vertical bar's thumb) */
-                t = (lb->count + rows - 1) / rows - cols;
-                c = mul_div((int)LOWORD(lp), (t > 0 ? t : 0) + 1, 100);
-                break;
-            case SB_TOP: c = 0; break;
-            case SB_BOTTOM: c = lb->count; break;
-            }
-            t = (lb->count + rows - 1) / rows - cols;
-            if (c > t)
-                c = t;
-            if (c < 0)
-                c = 0;
-            /* the caret away and back whatever the code (US33) */
-            caret_off(h, lb);
-            scroll_to(h, lb, c * rows);
-            caret_on(h, lb);
+            i = rows_of(h, lb);
+            scroll_box(h, lb, i * scroll_target(wp, (int)LOWORD(lp), lb->top / i,
+                                                visible_cols(h, lb), max_col(h, lb)));
         }
         return 0;
-    case WM_VSCROLL: {
-        /* a page is the whole items shown less one; the thumb's 0-100 is
-           n * (max + 1) / 100 rounded (US32) */
-        int rows = visible_rows(h, lb), t = lb->top, max = max_top(h, lb);
-        if (--rows < 1)
-            rows = 1;
-        switch (wp) {
-        case SB_LINEUP: t--; break;
-        case SB_LINEDOWN: t++; break;
-        case SB_PAGEUP: t -= rows; break;
-        case SB_PAGEDOWN: t += rows; break;
-        case SB_THUMBTRACK:
-        case SB_THUMBPOSITION: t = mul_div((int)LOWORD(lp), max + 1, 100); break;
-        case SB_TOP: t = 0; break;
-        case SB_BOTTOM: t = lb->count; break;
-        }
-        if (t > max)
-            t = max;
-        if (t < 0)
-            t = 0;
-        /* the caret away and back for every code, SB_ENDSCROLL and a
-           thumb that did not move too (US33 on 3.1) */
-        caret_off(h, lb);
-        scroll_to(h, lb, t);
-        caret_on(h, lb);
+    case WM_VSCROLL:
+        /* a page is the whole items shown less one (US32) */
+        i = visible_rows(h, lb) - 1;
+        scroll_box(h, lb, scroll_target(wp, (int)LOWORD(lp), lb->top, max(i, 1), max_top(h, lb)));
         return 0;
     }
-    /* ---- LB_ messages ---- */
-    case LB_ADDSTRING: {
-        int at = (lbstyle(h) & LBS_SORT) ? sorted_pos(h, lb, (LPCSTR)lp) : lb->count;
-        at = add_item(h, lb, at, (LPCSTR)lp, 0);
-        if (!valid_wnd(h) || lb_of(h) != lb)
-            return at;
-        update_scroll(h, lb);
-        changed_from(h, lb, at);
-        return at;
-    }
-    case LB_INSERTSTRING: {
-        int at = add_item(h, lb, (int)wp, (LPCSTR)lp, 0);
-        if (!valid_wnd(h) || lb_of(h) != lb)
-            return at;
-        update_scroll(h, lb);
-        changed_from(h, lb, at);
-        return at;
-    }
-    case LB_DELETESTRING:
-        if ((int)wp < 0 || (int)wp >= lb->count)
-            return LB_ERR;
-        if (!notify_delete(h, (int)wp) || (lb = lb_of(h)) == 0 || (int)wp >= lb->count)
-            return LB_ERR;
-        del_item(lb, wp);
-        if (lb->caret >= lb->count && lb->count)
-            lb->caret = lb->count - 1;
-        /* (the top item and the anchor inside the list: a top past its end
-           painted it blank; USER audit, H21) */
-        if (lb->top >= lb->count)
-            lb->top = lb->count ? lb->count - 1 : 0;
-        if ((int)lb->anchor >= lb->count)
-            lb->anchor = lb->count ? lb->count - 1 : 0;
-        update_scroll(h, lb);
-        changed_from(h, lb, (int)wp);
-        /* the caret brought into view, the list painted at once (US33 on
-           3.1: an item deleted with the caret above the top item) */
-        if (!quiet(h) && lb->count && top_for(h, lb, lb->caret) != lb->top) {
-            caret_off(h, lb);
-            bring(h, lb, lb->caret);
-            caret_on(h, lb);
-        }
-        return lb->count;
-    case LB_RESETCONTENT:
-        while ((lb = lb_of(h)) != 0 && lb->count) {
-            if (!notify_delete(h, lb->count - 1))
-                return 0;
-            lb = lb_of(h);
-            del_item(lb, lb->count - 1);
-        }
-        if (!lb)
-            return 0;
-        lb->top = 0;
-        lb->cur = -1;
-        lb->caret = 0;
-        update_scroll(h, lb);
-        /* invalidated even with its redraw off (US33 rd on 3.1), the
-           scroll bar left as it was then */
-        InvalidateRect(h, NULL, FALSE);
-        return 0;
-    case WM_SETREDRAW:
-        /* its own: WS_VISIBLE kept (US33 rd on 3.1); off, nothing drawn,
-           invalidated or scrolled; on again, the scroll bar brought up
-           to date and the whole box invalidated */
-        if (!wp)
-            lb->nredraw = 1;
-        else if (lb->nredraw) {
-            lb->nredraw = 0;
-            update_scroll(h, lb);
-            /* UNVERIFIED: the pixels before the next paint (3.1 has
-               drawn something of the frame by then; US33 rd logs them
-               as ~rd.lb.on.pixels, not compared) */
-            if (valid_wnd(h) && lb_of(h) == lb)
-                InvalidateRect(h, NULL, TRUE);
-        }
-        return 0;
-    case LB_GETCOUNT:
-        return lb->count;
-    case LB_GETTEXT:
-        if ((int)wp < 0 || (int)wp >= lb->count || GP_BADP(lp))
-            return LB_ERR;
-        if (!hasstrings(h)) {
-            *(DWORD __far *)lp = item(lb, wp)->data;
-            return 4;
-        }
-        if (!item(lb, wp)->text) {
-            *(LPSTR)lp = 0;
-            return 0;
-        }
-        lstr_cpyn((LPSTR)lp, STR(item(lb, wp)->text), 0x7FFF);
-        return lstr_len((LPCSTR)lp);
-    case LB_GETTEXTLEN:
-        if ((int)wp < 0 || (int)wp >= lb->count)
-            return LB_ERR;
-        if (!hasstrings(h))
-            return 4;
-        return item(lb, wp)->text ? lstr_len(STR(item(lb, wp)->text)) : 0;
-    case LB_SETCURSEL:
-        /* (a multiple-selection box: LB_ERR, nothing selected; 3.1, US54) */
-        if ((int)wp >= lb->count || multi(h))
-            return LB_ERR;
-        set_cur(h, lb, (int)wp);
-        return (int)wp < 0 ? LB_ERR : wp;
-    case LB_GETCURSEL:
-        return multi(h) ? lb->caret : lb->cur;
-    case LB_SETSEL: {
-        /* the caret away; the items that change invalidated, not drawn;
-           selecting an item moves the caret (the focus rectangle) to it
-           (3.1: File Manager selects the file it was pressed on with
-           LB_SETSEL alone, and the rectangle is round it); the caret back
-           (US33: drawn by the item's paint when that is to come) */
-        int i, n = (int)LOWORD(lp);
-        /* (a single-selection box: LB_ERR; 3.1, US54) */
-        if (!multi(h) || (n != -1 && (n < -1 || n >= lb->count)))
-            return LB_ERR;
-        caret_off(h, lb);
-        for (i = n == -1 ? 0 : n; i < lb->count && (n == -1 || i == n); i++)
-            if ((item(lb, i)->sel != 0) != (wp != 0)) {
-                item(lb, i)->sel = wp != 0;
-                if (shows(h, lb, i))
-                    invalidate_item(h, lb, i, TRUE);
-            }
-        if (n != -1 && wp)
-            lb->caret = n;
-        caret_on(h, lb);
-        return 0;
-    }
-    case LB_GETSEL:
-        /* (LB_ERR as a long: w16 gave FFFFh, a selected item, for one
-           past the end) */
-        return (int)wp >= 0 && (int)wp < lb->count ? (LRESULT)item(lb, wp)->sel : LB_ERR;
-    case LB_GETSELCOUNT: {
-        int i, n = 0;
-        if (!multi(h))
-            return LB_ERR;              /* (3.1, US54) */
-        for (i = 0; i < lb->count; i++)
-            n += item(lb, i)->sel != 0;
-        return n;
-    }
-    case LB_GETSELITEMS: {
-        int i, n = 0;
-        if (!multi(h))
-            return LB_ERR;              /* (3.1 SDK: multiple-selection boxes) */
-        for (i = 0; i < lb->count && n < (int)wp; i++)
-            if (item(lb, i)->sel)
-                ((int __far *)lp)[n++] = i;
-        return n;
-    }
-    case LB_FINDSTRING:
-        return find(h, lb, (int)wp, (LPCSTR)lp, FALSE);
-    case LB_FINDSTRINGEXACT:
-        return find(h, lb, (int)wp, (LPCSTR)lp, TRUE);
-    case LB_SELECTSTRING: {
-        int i = find(h, lb, (int)wp, (LPCSTR)lp, FALSE);
-        if (i >= 0)
-            set_cur(h, lb, i);
-        return i;
-    }
-    case LB_SETTOPINDEX: {
-        /* no further than the last top (US32); multi-column: the column
-           holding it (US33: 5 in columns of 4 is 4) */
-        int t = (int)wp;
-        if (!multicol(h) && t > max_top(h, lb))
-            t = max_top(h, lb);
-        if (multicol(h) && visible_rows(h, lb) > 0)
-            t = t / visible_rows(h, lb) * visible_rows(h, lb);
-        if (t < 0)
-            t = 0;
-        if (t == lb->top)
-            return 0;
-        if (quiet(h)) {
-            lb->top = t;
-            update_scroll(h, lb);
-            redraw(h);
-            return 0;
-        }
-        caret_off(h, lb);
-        scroll_to(h, lb, t);
-        caret_on(h, lb);
-        return 0;
-    }
-    case LB_GETTOPINDEX:
-        return lb->top;
-    case LB_GETITEMDATA:
-        return (int)wp >= 0 && (int)wp < lb->count ? item(lb, wp)->data : LB_ERR;
-    case LB_SETITEMDATA:
-        if ((int)wp < 0 || (int)wp >= lb->count)
-            return LB_ERR;
-        item(lb, wp)->data = lp;
-        return 0;
-    case LB_GETITEMRECT: {
-        RECT __far *r = (RECT __far *)lp;
-        RECT c;
-        item_rect(h, lb, (int)wp, &c);
-        *r = c;
-        return 0;
-    }
-    case LB_SETITEMHEIGHT:
-        if (varh(h)) {
-            if ((int)wp < 0 || (int)wp >= lb->count)
-                return LB_ERR;
-            item(lb, wp)->ht = LOWORD(lp);
-        } else
-            lb->itemh = LOWORD(lp);
-        update_scroll(h, lb);
-        redraw(h);
-        return 0;
-    case LB_GETITEMHEIGHT:
-        /* LBS_OWNERDRAWVARIABLE: that item's (US32) */
-        if (varh(h))
-            return (int)wp >= 0 && (int)wp < lb->count ? item(lb, wp)->ht : LB_ERR;
-        return lb->itemh;
-    case LB_SETCARETINDEX:
-        if (quiet(h)) {
-            lb->caret = (int)wp;
-            lb->top = top_for(h, lb, (int)wp);
-            update_scroll(h, lb);
-            redraw(h);
-            return 0;
-        }
-        caret_off(h, lb);
-        lb->caret = (int)wp;
-        bring(h, lb, (int)wp);
-        caret_on(h, lb);
-        return 0;
-    case LB_GETCARETINDEX:
-        return lb->caret;
-    case LB_SETCOLUMNWIDTH:
-        /* File Manager's: 0 returned on 3.1 (US-trace) */
-        lb->colw = (int)wp;
-        update_scroll(h, lb);
-        redraw(h);
-        return 0;
-    case LB_SETHORIZONTALEXTENT:
-        lb->hext = (int)wp;
-        update_scroll(h, lb);
-        return 0;
-    case LB_SETTABSTOPS: {
-        /* LBS_USETABSTOPS only (US33: 0 without); none: the default,
-           TabbedTextOut's 8 average characters, the same as the SDK's 32
-           dialog units; one: a stop every that many; the stops are dialog
-           units of the box's font as it is now, rounded (US33 tab: 13 units
-           of MS Sans Serif, base 7, 23 pixels; of ANSI_VAR_FONT, base 6,
-           20; a font given after leaves them) */
-        int n = (int)wp, i, bx, by;
-        int __far *t;
-        if (!(lbstyle(h) & LBS_USETABSTOPS))
-            return FALSE;
-        uh_free(&uhObj, lb->tabs);
-        lb->tabs = 0;
-        lb->ntabs = 0;
-        if (n > 0 && lp) {
-            if (n > 0x7FF0 / sizeof(int))
-                return FALSE;
-            lb->tabs = uh_alloc(&uhObj, LMEM_FIXED | LMEM_ZEROINIT, n * sizeof(int));
-            if (!lb->tabs)
-                return FALSE;
-            font_base(lb->font, &bx, &by);
-            t = (int __far *)UH_PTR(&uhObj, lb->tabs);
-            for (i = 0; i < n; i++)
-                t[i] = mul_div(((int __far *)lp)[i], bx, 4);
-            lb->ntabs = n;
-        }
-        redraw(h);
-        return TRUE;
-    }
-    case LB_DIR: {
-        extern LRESULT lb_dir(HWND lb, UINT attr, LPCSTR spec);   /* dirlist.c */
-        /* a spec that cannot be read: 0, nothing added (US42 bad.*, 3.1;
-           CB_DIR too, which comes here: 7-Zip's File Manager, Win32,
-           sends a combo box WM_USER+5 with a Win32 pointer) */
-        if (lp && (GP_BAD(lp) || HIWORD(gp_strlen((LPCSTR)lp, 0x100))))
-            return 0;
-        return lb_dir(h, (UINT)wp, (LPCSTR)lp);
-    }
-    case LB_GETHORIZONTALEXTENT:
-        return lb->hext;
-    }
-    return DefWindowProc(h, msg, wp, lp);
+    return lb_message(h, lb, msg, wp, lp);
 }
 
-/* the combo box's drop-down list (class ComboLBox) */
+/** @brief The window procedure of a combo box's drop-down list (class
+ *         ComboLBox). */
 LRESULT WINAPI __loadds ComboLBoxWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
     if (msg == WM_MOUSEACTIVATE)
@@ -1886,7 +2100,7 @@ LRESULT WINAPI __loadds ComboLBoxWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     return ListBoxWndProc(h, msg, wp, lp);
 }
 
-/* the combo box sets the list's owner (where notifications go) */
+/** @brief Sets a list's owner, where notifications go (combo.c). */
 void listbox_set_owner(HWND h, HWND owner)
 {
     PLB lb = lb_of(h);

@@ -449,6 +449,7 @@ extern WORD booted;                     /* FinalUserInit has run */
 WORD lstr_len(LPCSTR s);
 void lstr_cpyn(LPSTR d, LPCSTR s, WORD n);
 int  lstr_cmpi(LPCSTR a, LPCSTR b);
+BOOL lstr_startsi(LPCSTR s, LPCSTR with);       /* as lstrcmpi compares */
 WORD local_strdup(LPCSTR s);    /* a local (USER heap) copy, 0 for NULL */
 void diag(LPCSTR s);            /* DiagOutput, for BOOTLOG.TXT */
 void open_boot_drivers(void);           /* driver.c */
