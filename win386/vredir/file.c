@@ -253,7 +253,9 @@ vu32 net_read(struct ioreq *p, struct file *f, vu32 pos, vu8 *d, vu32 n, vu32 *g
                 break;
             continue;
         }
-        if (n > room && set.raw_read && (vc->caps & CAP_RRAW)) {
+        /* (raw only where there is something to read: the empty answer at a
+           file's end can get lost, ARCHITECTURE.md 12.29) */
+        if (n > room && pos < f->size && set.raw_read && (vc->caps & CAP_RRAW)) {
             m = n > RAWSIZE ? RAWSIZE : n;
             e = read_raw(p, f, pos, d, m, &k);
             if (e)

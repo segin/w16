@@ -27,6 +27,9 @@ vxx() { tr -d '\r' < "$1" | grep -a '^VXX' | grep -v '^VXX 21' | sed -E 's/ same
 if [ "${1:-}" = -one ]; then            # OUTDIR REFDIR CASE
     out=$2 ref=$3 n=${4#*:} red=w16
     case $4 in ms:*) red=ms ;; ref:*) red=ref ;; esac
+    # (a DOS session beside Windows: not with KVM, which loses data the BIOS
+    # reads from the disk to a page that is not there: ARCHITECTURE.md 12.52)
+    case $n in dosvm | dosend) export QEMU_ACCEL=tcg CLIRUN_SECS="${CLIRUN_SECS:-240}" ;; esac
     port=$((21000 + $(printf %s "$out$4" | cksum | cut -d' ' -f1) % 30000))
     run() {                             # NAME FILES: a run
         script=$n files=$2 ini=
