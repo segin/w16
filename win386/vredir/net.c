@@ -247,6 +247,259 @@ static vu32 raw_transact(struct ioreq *p, struct client_regs *c)
     return e;
 }
 
+/* ---- 5F3Fh: a remote function by descriptors (the Remote Administration
+   Protocol: a string of letters says what each parameter, and each field of
+   a structure, is) ---- */
+
+#define RAP_PARMS 0x168                 /* the most the parameters may take */
+
+/** @brief The next letter of a descriptor. @param d moved past it
+ * @param n receives the number after it, 1 without one @return 0 at the end */
+static int rap_letter(const char **d, vu32 *n)
+{
+    int ch = **d;
+    if (!ch)
+        return 0;
+    ++*d;
+    for (*n = 0; **d >= '0' && **d <= '9'; ++*d)
+        *n = *n * 10 + (**d - '0') & 0xFFFF;
+    if (!*n)
+        *n = 1;
+    return ch;
+}
+
+/** @brief How long a field is in a structure, 0 for a letter not known. */
+static vu32 rap_field(int ch, vu32 n)
+{
+    return ch == 'B' ? n : ch == 'W' ? 2 * n : ch == 'D' ? 4 * n : ch == 'N' ? 2 :
+           ch == 'z' || ch == 'l' || ch == 'b' || ch == 'O' ? 4 : 0;
+}
+
+/**
+ * @brief One structure of an answer: the texts' offsets in it made far
+ *        addresses.
+ * @param b    the buffer
+ * @param have the bytes in it
+ * @param at   where the structure starts, moved past it
+ * @param d    its descriptor
+ * @param conv what the server's offsets are too large by
+ * @param base the buffer's far address
+ * @param naux receives N's value, how many auxiliary structures follow
+ * @return FALSE when the structure is not all there
+ */
+static int rap_fix(vu8 *b, vu32 have, vu32 *at, const char *d, vu32 conv, vu32 base, vu32 *naux)
+{
+    vu32 n, sz, v;
+    int ch;
+    while ((ch = rap_letter(&d, &n)) != 0) {
+        sz = rap_field(ch, n);
+        if (!sz || *at + sz > have)
+            return 0;
+        if (ch == 'N')
+            *naux = r16(b + *at);
+        else if (ch == 'z' || ch == 'l' || ch == 'b') {
+            v = r32(b + *at);
+            if (v) {
+                v = (v & 0xFFFF) - conv & 0xFFFF;
+                w32(b + *at, v < have ? base & 0xFFFF0000 | base + v & 0xFFFF : 0);
+            }
+        }
+        *at += sz;
+    }
+    return 1;
+}
+
+/**
+ * @brief A structure to send: as it is, its texts after all of them.
+ * @param c    the program's registers
+ * @param out  where to, NULL to count only
+ * @param n    the structure's bytes
+ * @param d    its descriptor
+ * @param room what out has
+ * @return the bytes with the texts, 0 when an address is bad or it does not fit
+ */
+static vu32 rap_pack(struct client_regs *c, vu8 *out, const vu8 *in, vu32 n, const char *d, vu32 room)
+{
+    vu32 at = 0, end = n, k, sz, l;
+    const char *t;
+    int ch;
+    if (n > room)
+        return 0;
+    if (out)
+        copy(out, in, n);
+    while ((ch = rap_letter(&d, &k)) != 0 && (sz = rap_field(ch, k)) != 0 && at + sz <= n) {
+        if (ch == 'z' && r32(in + at)) {
+            if (!(t = (const char *)far_lin(c, r32(in + at))))
+                return 0;
+            l = len(t) + 1;
+            if (end + l > room)
+                return 0;
+            if (out) {
+                copy(out + end, t, l);
+                w32(out + at, end);
+            }
+            end += l;
+        }
+        at += sz;
+    }
+    return end;
+}
+
+/**
+ * @brief 5F3Fh: remote function CX. DS:BX the server's name's address; below
+ *        it the parameters, as a Pascal call pushes them; ES:SI what they
+ *        are, ES:DI what the data is, ES:DX what its auxiliary structures.
+ * @return DOS's or the function's error
+ */
+static vu32 remote_function(struct ioreq *p, struct client_regs *c)
+{
+    static const char pipe[] = "\\PIPE\\LANMAN";
+    vu8 *args = client(c, 0x3C10), *at, *out, *a, *send = 0, ans[64];
+    const char *pd = (const char *)client(c, 0x3804), *dd = (const char *)client(c, 0x3800);
+    const char *ad = (const char *)client(c, 0x3814), *d, *s, *z;
+    char server[17];
+    vu32 n, i, e, np, conv, status, v, base = 0, ndata = 0, room = 0, back = 4, count = 1, unknown = 0, aux = 0, sent;
+    struct trans t;
+    struct res *res;
+    int ch;
+    if (!args || !pd || !dd)
+        return E_PARAM;
+    s = (const char *)far_lin(c, r32(args));
+    if (!s || s[0] != '\\' || s[1] != '\\')
+        return E_NOSERVER;
+    for (n = 0, s += 2; s[n] && s[n] != '\\'; n++) {
+        if (n == 15)
+            return E_NOSERVER;
+        server[n] = up(s[n]);
+    }
+    server[n] = 0;
+    if (!n)
+        return E_NOSERVER;
+    if (len(pd) + len(dd) + 4 > RAP_PARMS)
+        return 0x85C;
+    out = (vu8 *)_HeapAllocate(RAP_PARMS, 0);
+    if (!out)
+        return E_NOMEM;
+    zero(&t, sizeof t);
+    w16(out, c->ecx);
+    np = 2;
+    copy(out + np, pd, len(pd) + 1), np += len(pd) + 1;
+    copy(out + np, dd, len(dd) + 1), np += len(dd) + 1;
+    e = 0;
+    for (d = pd, at = args; !e && (ch = rap_letter(&d, &n)) != 0; ) {
+        switch (ch) {
+        case 'W': case 'P': case 'L': case 'T':
+            at -= 2;
+            v = r16(at);
+            if (ch == 'T') {            /* (the data's length: not sent as a parameter) */
+                ndata = v;
+                break;
+            }
+            if (np + 2 > RAP_PARMS) { e = 0x85C; break; }
+            w16(out + np, v), np += 2;
+            if (ch == 'L') room = v;
+            break;
+        case 'D':
+            at -= 4;
+            if (np + 4 > RAP_PARMS) { e = 0x85C; break; }
+            w32(out + np, r32(at)), np += 4;
+            break;
+        case 'z':
+            at -= 4;
+            z = (const char *)far_lin(c, r32(at));
+            i = z ? len(z) + 1 : 1;
+            if (np + i > RAP_PARMS) { e = 0x85C; break; }
+            copy(out + np, z ? z : "", i), np += i;
+            break;
+        case 'b':                       /* n bytes sent as they are */
+            at -= 4;
+            a = far_lin(c, r32(at));
+            if (!a) { e = E_PARAM; break; }
+            if (np + n > RAP_PARMS) { e = 0x85C; break; }
+            copy(out + np, a, n), np += n;
+            break;
+        case 'r': at -= 4; base = r32(at); break;
+        case 's': at -= 4; send = far_lin(c, r32(at)); break;
+        case 'e': at -= 4; back += 2; count = 0; break;
+        case 'h': at -= 4; back += 2; break;
+        case 'i': at -= 4; back += 4; break;
+        case 'g': at -= 4; back += n; break;
+        case 'O': at -= 4; break;
+        default: unknown = 1; break;    /* (sent all the same, as Microsoft's) */
+        }
+    }
+    for (d = dd; (ch = rap_letter(&d, &n)) != 0; )
+        aux |= ch == 'N';
+    if (!e && aux) {
+        i = ad ? len(ad) + 1 : 1;
+        if (np + i > RAP_PARMS) e = 0x85C;
+        else copy(out + np, ad ? ad : "", i), np += i;
+    }
+    if (!e && back > sizeof ans)
+        e = 0x85C;
+    a = 0;
+    if (!e && send && ndata) {
+        sent = rap_pack(c, 0, send, ndata, dd, 0xFFFF);
+        if (!sent)
+            e = E_PARAM;
+        else if (!(a = (vu8 *)_HeapAllocate(sent, 0)))
+            e = E_NOMEM;
+        else {
+            t.nd = rap_pack(c, a, send, ndata, dd, sent);
+            t.data = a;
+        }
+    }
+    if (!e) {
+        t.cmd = 0x25;
+        t.name = pipe;
+        t.par = out;
+        t.np = np;
+        t.rp = ans;
+        t.maxp = back;
+        t.rd = base ? far_lin(c, base) : 0;
+        t.maxd = t.rd ? room : 0;
+        t.timeout = 5000;
+        res = ipc_get(server, 0, &e);
+        if (!res)
+            e = e == E_NOSHARE ? 0x85D : e;
+        else {
+            e = transact(res, p, &t);
+            res->pins--;
+        }
+    }
+    _HeapFree((vu32)out, 0);
+    if (a)
+        _HeapFree((vu32)a, 0);
+    if (e)
+        return e;
+    if (t.maxp < 4)
+        return E_PARAM;
+    status = r16(ans);
+    conv = r16(ans + 2);
+    /* the answers, in the parameters' order */
+    for (d = pd, at = args, i = 4; (ch = rap_letter(&d, &n)) != 0; ) {
+        v = ch == 'e' || ch == 'h' ? 2 : ch == 'i' ? 4 : ch == 'g' ? n : 0;
+        at -= ch == 'W' || ch == 'P' || ch == 'L' || ch == 'T' ? 2 : v || ch == 'D' || ch == 'z' || ch == 'b' ||
+              ch == 'r' || ch == 's' || ch == 'O' ? 4 : 0;
+        if (!v || i + v > t.maxp)
+            continue;                   /* (no more came: a refusal has only the status) */
+        if ((a = far_lin(c, r32(at))) != 0)
+            copy(a, ans + i, v);
+        if (ch == 'e')
+            count = r16(ans + i);
+        i += v;
+    }
+    if (t.rd && t.maxd && (!status || status == 0xEA))
+        for (i = 0; count; count--) {
+            n = 0;
+            if (!rap_fix(t.rd, t.maxd, &i, dd, conv, base, &n))
+                break;
+            while (n && ad && *ad && rap_fix(t.rd, t.maxd, &i, ad, conv, base, &v))
+                n--;
+        }
+    return unknown ? 0x85C : status;
+}
+
 /** @brief 5F81h: the transports, 6 bytes each. */
 static vu32 transports(struct ioreq *p, struct client_regs *c)
 {
@@ -430,6 +683,7 @@ int __cdecl vr_netfunction(struct ioreq *p, struct client_regs *c, vu32 id)
         e = 0;
         break;
     case 0x5F3D: case 0x5F54: e = raw_transact(p, c); break;
+    case 0x5F3F: e = remote_function(p, c); break;
     case 0x5F40: {                      /* NetMessageBufferSend: DS:DX +0 to whom, +4 the text, +8 its length */
         vu8 *d = p->data, *to = d ? far_lin(c, r32(d)) : 0, *text = d ? far_lin(c, r32(d + 4)) : 0;
         e = to && text ? message_send((char *)to, text, r16(d + 8)) : E_PARAM;

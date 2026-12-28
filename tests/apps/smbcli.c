@@ -30,6 +30,7 @@
  *   msg NAME LENGTH           NETAPI.DLL's NetMessageBufferSend: a text of that length
  *   ncb CMD LANA NAME KIND    INT 5Ch: the result, the length, an adapter status' names (33h)
  *   logon NAME PW             INT 2Fh AX=1181h, as WFWNET.DRV's logon does
+ *   rapc SERVER FN PDESC DDESC AUX ARGS   INT 21h AX=5F3Fh: a remote function by descriptors
  *   ctl NAME DX SIZE KIND     INT 21h AX=5F42h: NetServiceControl
  *   regs AX NAME              a function with a level, a size, a name and a buffer in every register order
  *   svc DL NAME STATUS        INT 2Fh AX=1182h: a service told of (DL 0) or changed (1), its status a byte
@@ -45,7 +46,7 @@ static unsigned r_ax, r_bx, r_cx, r_dx, r_si, r_di, r_ds, r_es, r_fl;
 #define FP_SEG(p) HIWORD((DWORD)(p))
 extern UINT WINAPI WNetGetError(UINT FAR *);
 static HFILE lf;
-static char line[512], word_[8][160], *big;
+static char line[512], word_[12][160], *big;
 static char FAR *buf;
 static unsigned bufseg;
 static char script[20000];
@@ -635,6 +636,56 @@ static void step(void)
         for (i = 0x1000; i > 0x400 && d[i - 1] == 0xEE; i--) ;
         for (n = 0x400; n < i && n < 0x480; n++) outf("%02lx", d[n], 0, 0);
         GlobalDosFree(LOWORD(g));
+    } else if (IS("rapc")) {
+        /* INT 21h AX=5F3Fh: remote function CX of \\SERVER, the parameters as
+           a Pascal call pushes them: DS:BX the server's address, the others
+           below it; ES:SI, ES:DI, ES:DX what they, the data and the auxiliary
+           data are. ARGS, by the descriptor's letters: W a number, z a name,
+           r the buffer, L its size, e, h, i, g a word each for answers */
+        DWORD g = GlobalDosAlloc(0x1100);
+        BYTE FAR *d = (BYTE FAR *)MAKELP(LOWORD(g), 0);
+        WORD seg = HIWORD(g), at = 0x100, cb = 0x100, nstr = 0x180, w = 0x1C0;
+        LPSTR ds = (LPSTR)word_[3];
+        int k = 6;
+        for (i = 0; i < 0x1100; i++) d[i] = i < 0x200 ? 0 : 0xEE;
+        lstrcpy((LPSTR)d, word_[1]);
+        lstrcpy((LPSTR)d + 0x40, word_[3]);
+        lstrcpy((LPSTR)d + 0x60, word_[4][0] == '-' ? (LPSTR)"" : (LPSTR)word_[4]);
+        lstrcpy((LPSTR)d + 0xA0, word_[5][0] == '-' ? (LPSTR)"" : (LPSTR)word_[5]);
+        *(DWORD FAR *)(d + at) = word_[1][0] == '-' ? 0 : MAKELONG(0, seg);
+        for (i = 0; ds[i]; i++)
+            switch (ds[i]) {
+            case 'W': at -= 2; *(WORD FAR *)(d + at) = (WORD)num(k++); break;
+            case 'D': at -= 4; *(DWORD FAR *)(d + at) = num(k++); break;
+            case 'z': lstrcpy((LPSTR)d + nstr, word_[k++]); at -= 4; *(DWORD FAR *)(d + at) = MAKELONG(nstr, seg);
+                nstr += 0x18; break;
+            case 'r': at -= 4; *(DWORD FAR *)(d + at) = MAKELONG(0x400, seg); break;
+            case 's': at -= 4; *(DWORD FAR *)(d + at) = MAKELONG(0x400, seg);
+                for (n = 0; n < 0x40; n++) d[0x400 + n] = 0;    /* (a share_info_1: B13BWz) */
+                lstrcpy((LPSTR)d + 0x400, word_[k++]);
+                d[0x40E] = 1;
+                *(DWORD FAR *)(d + 0x410) = MAKELONG(0x420, seg);
+                lstrcpy((LPSTR)d + 0x420, "a remark");
+                break;
+            case 'L': case 'T': at -= 2; *(WORD FAR *)(d + at) = cb = (WORD)num(k++); break;
+            case 'e': case 'h': case 'i': case 'g': at -= 4; *(DWORD FAR *)(d + at) = MAKELONG(w, seg); w += 4; break;
+            }
+        for (i = 0; i < sizeof m; i++) ((char *)&m)[i] = 0;
+        m.ax = 0x5F3F; m.bx = 0x100; m.cx = num(2); m.si = 0x40; m.di = 0x60; m.dx = 0xA0;
+        m.es = m.ds = seg;
+        m.fl = 0x200;
+        real_int(0x21, &m);
+        outf(m.fl & 1 ? "error %lx" : "ok %lx", (WORD)m.ax, 0, 0);
+        outf(" bx %lx cx %lx dx %lx words", (WORD)m.bx, (WORD)m.cx, (WORD)m.dx);
+        for (i = 0x1C0; i < w; i += 4) outf(" %lx/%lx", *(WORD FAR *)(d + i), *(WORD FAR *)(d + i + 2), 0);
+        out(": ");
+        for (i = 0x1000; i > 0x400 && d[i - 1] == 0xEE; i--) ;
+        for (n = 0x400; n < i && n < 0x500; n++)
+            if (n + 3 < i && *(WORD FAR *)(d + n + 2) == seg) {
+                outf("<%lx>", *(WORD FAR *)(d + n), 0, 0);
+                n += 3;
+            } else outf("%02lx", d[n], 0, 0);
+        GlobalDosFree(LOWORD(g));
     } else if (IS("nsup")) {
         static DWORD api;
         static BYTE b[300];
@@ -736,8 +787,8 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
         if (*p) p++;
         *q = 0;
         if (!line[0] || line[0] == '#') continue;
-        for (i = 0; i < 8; i++) word_[i][0] = 0;
-        for (nw = 0, q = line; nw < 8; nw++) {
+        for (i = 0; i < 12; i++) word_[i][0] = 0;
+        for (nw = 0, q = line; nw < 12; nw++) {
             char *w = word_[nw];
             while (*q == ' ') q++;
             if (!*q) break;

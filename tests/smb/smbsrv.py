@@ -914,7 +914,8 @@ class Conn(threading.Thread):
         api = U('<H', par)[0]
         f = par[2:].split(b'\0', 2)
         args = f[2]
-        self.say('rap %d %s %s %s' % (api, f[0].decode(), f[1].decode(), args.hex()))
+        self.say('rap %d %s %s %s%s' % (api, f[0].decode(), f[1].decode(), args.hex(),
+                                        ' data ' + dat.hex() if dat else ''))
         conv = 0x100
         heap = b''
 
@@ -942,6 +943,13 @@ class Conn(threading.Thread):
             return (P('<HHHH', 0, conv, len(sv), len(sv)) if api == 104 else P('<HHH', 0, conv, len(d))), d
         if api == 91:                   # NetRemoteTOD
             return P('<HH', 0, 0), P('<IIBBBBhHBBHB', T0, 0, 0, 0, 0, 0, 0, 310, 16, 6, 1994, 4)
+        if api == 3:                    # NetShareAdd: taken, nothing done
+            return P('<HH', 0, 0), b''
+        if api == 1000:                 # none of LAN Manager's: an answer of each kind (WgihrL)
+            return P('<HHBIH', 0, conv, 0x41, 0x11223344, 0x5566), b'answer\0'
+        if api == 1001:                 # auxiliary structures: two of W after each of the one B13N
+            d = b'FIRST'.ljust(13, b'\0') + P('<H', 2) + P('<HH', 0x1111, 0x2222)
+            return P('<HHH', 0, conv, len(d)), d
         return P('<HH', 50, 0), b''
 
 
