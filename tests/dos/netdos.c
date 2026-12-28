@@ -11,6 +11,7 @@
  *   NETDOS list PATTERN     found by file control blocks, one changed on the way
  *   NETDOS leave FILE       ends with FILE and another handle of it open
  *   NETDOS chmod FILE A     its attributes
+ *   NETDOS hold FILE        writes to FILE, makes C:\DONE, and never ends
  */
 #include <dos.h>
 #include <io.h>
@@ -111,6 +112,12 @@ int main(int argc, char **argv)
         f = _dos_getfileattr(argv[2], &n);
         printf(" %d %u\n", f, n);
         return 0;
+    }
+    if (!strcmp(argv[1], "hold")) {
+        if (_dos_creat(argv[2], 0, &f)) return 1;
+        _dos_write(f, "held", 4, &n);
+        if (!_dos_creat("C:\\DONE", 0, &g)) _dos_close(g);
+        for (;;) int86(0x28, (union REGS *)a, (union REGS *)a);
     }
     if (!strcmp(argv[1], "leave")) {
         if (_dos_creat(argv[2], 0, &f)) return 1;

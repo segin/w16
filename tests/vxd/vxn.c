@@ -95,6 +95,7 @@ static const struct { vu32 id, regs, bytes; } ptrs[] = {
     { 0x0484001B, R_STK, 0x20 },
     { 0x0484001D, R_STK, 0x20 },        /* a name */
     { 0x0484000B, R_STK, 0xA0 },
+    { 0x0484002E, R_STK, 0x40 },        /* a connection of [network]'s, while Windows starts */
     { 0x04840026, R_STK, 0xA0 },
     { 0x04870001, R_ESI | R_EDI, 0x40 } /* an IPX control block */
 };
@@ -321,7 +322,9 @@ void __cdecl vxn_called(struct vregs *r)
         call[k].block = call[k].desc = 0;
         if (svc[i].id >> 28 || svc[i].regs & R_STK) {   /* (a block of the file system's) */
             call[k].block = ret[1];
-            mem(no, "in", "block", ret[1], svc[i].bytes);
+            /* (a request to a file system: one of IFSMGR's own blocks is among its data) */
+            if (svc[i].id >> 24 == 0xF0) mem_(no, "in", "block", ret[1], svc[i].bytes);
+            else mem(no, "in", "block", ret[1], svc[i].bytes);
             call[k].bsum = sum(ret[1], svc[i].bytes);
             if (svc[i].id >> 28 == 0xF && (svc[i].id >> 24) == 0xF0 || svc[i].id == 0x04840026) name(no, "in", ret[1]);
             if (svc[i].id == 0xF0000107) mem(no, "in", "data", *(vu32 *)(ret[1] + 0x14), 0x40);

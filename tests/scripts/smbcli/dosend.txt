@@ -1,0 +1,8 @@
+# Windows ends while a DOS program has a file open on a network drive (its PIF allows that)
+#keys 45:ret 52:ret 59:ret 66:ret
+sleep 1500
+use X: \\W16HOST\DATA
+run C:\SMBCLI.PIF
+sleep 800
+open 1 X:\HELD.TXT 12
+attr X:\HELLO.TXT

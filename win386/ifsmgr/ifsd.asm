@@ -133,10 +133,21 @@ s_zero: xor eax, eax
 s_minus1:
         or eax, -1
         ret
-; what a server asks for its clients: always DOS's (INT 21h AX=5D00h, which
+; what a server asks for its clients, ESI the block INT 21h AX=5D00h takes and
+; three flat addresses, EBX its VM. Carry: DOS's affair (INT 21h AX=5D00h, which
 ; the caller then does; files that are not DOS's come back by INT 2Fh)
+extern _net_server_call
 s_servercall:
-        stc
+        cmp word [esi], 5F88h
+        jne s_carry
+        pushad
+        cld
+        push ebx
+        push esi
+        call _net_server_call
+        add esp, 8
+        popad
+        clc
         ret
 ; EAX seconds since 1970, EDX milliseconds
 s_time: push ebx

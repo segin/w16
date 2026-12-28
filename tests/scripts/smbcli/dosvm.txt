@@ -12,3 +12,5 @@ attr X:\DOS
 unuse LPT1:
 cd X:\
 unuse X:
+# (until the session's window is closed: Windows asks about it otherwise)
+sleep 3000

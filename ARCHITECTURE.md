@@ -2371,7 +2371,7 @@ What WfW 3.11 does, on a private network of QEMU guests (`tests/smb/lan.py`, eve
 
 ### 12.28 VSERVER.386: w16's file server for Windows for Workgroups (`win386/vserver/`)
 
-SERVER (0032h) as WfW 3.11 loads it (SYSTEM.INI [386Enh] network=...,vserver.386), in place of Microsoft's; built with `make win386` (`build/win386/VSERVER.386`), not part of the install tree: it needs WfW's IFSMGR, VNETSUP, VREDIR and transports, which w16 does not have, and is developed and tested inside the reference WfW 3.11.
+SERVER (0032h) as WfW 3.11 loads it (SYSTEM.INI [386Enh] network=...,vserver.386), in place of Microsoft's; built with `make win386` (`build/win386/VSERVER.386`), not part of the install tree: it needs an IFSMGR (WfW's or w16's, 12.52), VNETSUP, VREDIR and WfW's transports, and is developed and tested inside the reference WfW 3.11.
 - **Its virtual machine.** The first call of the protected-mode API creates a VM ("Windows File Server") whose program is the DOS part of VSERVER.386 itself (`stub.asm`, the LE file's stub): it asks DOS for 200 file handles, has critical errors fail and calls the V86 API with its memory as the transfer buffer. The server works inside that call until Windows ends: one loop (`main.c`) answers all sessions one request after the other, so that DOS calls can be made. The NetBIOS transport's completions only mark their session and wake the loop's semaphore through a global event. (Microsoft's runs fibers there.)
 - **DOS.** Files are DOS's, opened for the client: INT 21h AX=5D00h with the session as machine number and the client's process number, by which SHARE (WfW's VSHARE) keeps clients apart. DOS before 5.0 needs a byte put back first: DOSMGR has a breakpoint (63h) on the instruction that stores the machine number, and a server call ended the VM there (`dos_patch`).
 - **Sessions.** Three listen on every LANA; 28 in all, 128 tree connections, 128 files. One operation of the transport's per session: listen, receive, send. A request that waits for a lock is tried again five times a second.
@@ -2389,7 +2389,7 @@ SERVER (0032h) as WfW 3.11 loads it (SYSTEM.INI [386Enh] network=...,vserver.386
 
 ### 12.29 VREDIR.386: w16's redirector for Windows for Workgroups (`win386/vredir/`)
 
-VRedir (0481h), the client of SMB servers, as WfW 3.11 loads it (SYSTEM.INI [386Enh] network=...,vredir.386), in place of Microsoft's; built with `make win386` (`build/win386/VREDIR.386`), not part of the install tree: like VSERVER.386 (12.28) it needs WfW's IFSMGR, VNETSUP and transports and is developed and tested inside the reference WfW 3.11.
+VRedir (0481h), the client of SMB servers, as WfW 3.11 loads it (SYSTEM.INI [386Enh] network=...,vredir.386), in place of Microsoft's; built with `make win386` (`build/win386/VREDIR.386`), not part of the install tree: like VSERVER.386 (12.28) it needs an IFSMGR (12.52), VNETSUP and WfW's transports and is developed and tested inside the reference WfW 3.11.
 
 **What crosses its interfaces** (recorded at run time: VXN.386 with `[386Enh] VXNFor=481` hooks the services Microsoft's VREDIR calls and the procedures it registers; `tests/smb/clirun.sh` with `CLIRUN_PROBE=1`; `vxnread.py`). IFSMGR's services take their arguments on the stack:
 
@@ -2825,7 +2825,7 @@ Cards with Realtek's RTL8139, 10 and 100 Mbit/s, under Realtek's and other names
 
 ### 12.50 VNETSUP.386: what the network drivers share (`win386/vxd/vnetsup.c`)
 
-Device 0480h of Windows for Workgroups 3.11, w16's own; built with `make win386` (`build/win386/VNETSUP.386`), not part of the install tree yet: it needs WfW's IFSMGR. In the reference WfW it takes Microsoft's place.
+Device 0480h of Windows for Workgroups 3.11, w16's own; built with `make win386` (`build/win386/VNETSUP.386`), not part of the install tree yet: it needs an IFSMGR (WfW's or w16's, 12.52). In the reference WfW it takes Microsoft's place.
 - **Settings.** SYSTEM.INI [Network] read once, at Sys_Critical_Init, into a block of 60h bytes (service 1; layout: `struct settings`), in the order of the table `keys`. What is wrong (a name missing, too short or long, a number out of its limits, a list that is none) ends the reading: carry with service 1, what comes later stays 0, the first string empty, and the driver's own report names the key. A yes or no that is neither, and a comma at a list's end, are not wrong. LANROOT has no backslash at its end. At Init_Complete the keys A: to Z:, a list of 13-byte records.
 - **Reports** (service 3: a version, a build, a record with the error, the device, its length, a name) are what WFWNET.DRV asks for at the start.
 - **The API** (V86 and protected mode, INT 2Fh AX=1684h, BX=0480h): AX the function, ES:BX a block. 0: the report of the device whose number is at +0Ch; AX 2 without one. 1 and 2: the words for the network's errors (32h to 4Ah, 1806h) and the drivers' names (0480h, 0481h, 0482h, 32h) come from WFWNET.DRV: each call answers with the code whose words the next call is to bring, 0 after the last; the first brings an empty string. They go to IFSMGR's service 28h. Others: AX 1 and carry.
@@ -2842,6 +2842,61 @@ w16's own XMS 3.0 driver, from the Extended Memory Specification 3.0 (Lotus, Int
 - **Moving**: on a 386 in real mode through protected mode, 2 KB at a time, interrupts let in between and A20 looked at again after them; on an 80286, and in virtual 8086 mode, by INT 15h 87h. There A20 is left alone: EMM386 puts a jump of its own over the entry's five bytes and keeps A20 by its page tables. Overlapping moves are right in both directions (3.1's driver spoils one up onto itself, the specification does not promise it). A length of 0 always succeeds; a place past the block's end is A4h or A6h, more than there is from there on A7h.
 - **Different from 3.1's on purpose**: a block grows by moving when it must (3.1's fails with A2h and spoils registers); 88h gives the last byte's address, 8Eh the free handles, as the specification has them.
 - UNVERIFIED: an 80286 (its instructions are checked, `tools/cpucheck.py`), PS/2s, real hardware; upper memory blocks are not offered (80h).
+
+### 12.52 IFSMGR.386: the installable file system manager (`win386/ifsmgr/`)
+
+IFSMgr (0484h) of Windows for Workgroups 3.11, w16's own; built with `make win386` (`build/win386/IFSMGR.386`), not part of the install tree yet. It takes Microsoft's place in the reference WfW, under w16's network drivers (12.28, 12.29, 12.50) and under Microsoft's VREDIR, VSERVER, VNETSUP, VCACHE, VSHARE and TCP/IP-32 alike. The DDB is Microsoft's: 3.00, init order A0011000h, 61 services, an API for V86 mode only. Requests, volumes' and files' procedures are as 12.29 records them.
+
+**The services** (C calling convention but for those marked R), as `tests/vxd/vxx.c` found them:
+
+| | |
+|---|---|
+| 0 R | version 16h |
+| 1, 2, 3 | a local file system, a network, a mailslot provider registers: procedure, 16h (any other version: -1): back its number: locals 1 on (0 the one that asks to be the first), networks 0Ah to 11h, mailslots 0 to 3; -1 when there are too many |
+| 4, 5 R; 33h to 36h R | carry, EAX 1; carry |
+| 6 R, 7 R | EAX seconds since 1970, EDX milliseconds, ECX 1000; EAX DOS's date and time |
+| 8, 9 | a request made a volume (block, options, type); a request's volume not used any more (UNVERIFIED) |
+| 0Ah R | a server's DOS call: AX=5F88h (12.29) is done here, its addresses are ring 0's; all others carry: DOS is asked then, and what is not DOS's comes back by INT 2Fh |
+| 0Bh | a request is done (see below) |
+| 0Ch | a procedure that may give memory back (its arguments and result: UNVERIFIED) |
+| 0Dh, 0Eh, 11h R | memory, at interrupt time too; given back; seen to that there is some for interrupts |
+| 12h, 13h, 14h R | wait for an address, wake its waiters, let the VM's events run |
+| 15h, 16h, 17h | an event (+4 its handle, +0Ch procedure, +10h the caller's, +14h flags) in so many ms, soon, not at all. In flags 2 says that it is queued (else a time-out), 10h that the procedure wants a request block. All run in the System VM |
+| 18h | a request block given back; EAX its error |
+| 19h, 1Bh | a mailslot made: B7h when a name is there already, letter for letter ("VXXSLOT" and "vxxslot" are two); a message: 2 no such, 79h no room, else what the procedure says. Names are without `\MAILSLOT\` |
+| 1Dh, 1Eh R | a text in capitals; EBX the table: 1 for a character no file name has, `/` is `\`, the upper half DOS's (INT 21h AX=6504h) |
+| 26h | a network function; whoever is asked last answers error 1 |
+| 27h, 30h | all of a provider's volumes end |
+| 28h, 29h | a text for an error (list 0) or driver (1), the last given counts, 57h for other lists; its address |
+| 2Eh | a drive of SYSTEM.INI's [network] (`M:=\\SERVER\SHARE`), while Windows starts: a record as NetUseAdd's level 1 with flat addresses, the provider, 1. It mounts with options 2Ah and user 0; the redirector connects later |
+| 3Ah R | AL a drive: EDX its record (always something), CL 80h and EAX 11h for a hard disk, carry past Z: |
+| 0Fh, 10h, 1Ah, 20h to 25h, 31h; 1Ch, 1Fh, 32h, 38h, 39h, 3Bh, 3Ch; 37h | EAX 0; nothing; EAX -1 |
+
+2Ah and 2Bh (handlers for INT 21h) take nothing here. 2Ch, 2Dh and 2Fh are written from a description, not seen used: UNVERIFIED.
+
+**A request that goes on by itself.** A provider's procedure may return FFFFh, with that as the error; it calls service 0Bh when it is done and the error is there. Microsoft's VREDIR does so for named pipes.
+
+**What a redirector counts on**, found with Microsoft's: a volume is asked what it is (the ninth procedure) before it is disconnected, or VREDIR refuses to (error 5); mailslot providers are told of each mailslot made and removed with the number there are then (+18h), or VREDIR never listens to the network; a volume without a drive is disconnected right after its last use.
+
+**How it works.**
+- `dos.c` hooks INT 21h in the V86 chain; calls of Windows programs come there too, as DOSMGR hands them down. Handles, names, searches, room on a drive, connections, pipes and mailslots that are the network's go straight to a provider: DOS is not entered, so others can use it while a server is waited for (two computers that serve each other would block each other otherwise). Everything else is DOS's.
+- The network's files have entries in DOS's own table: flags 8040h and the drive's number (3Eh a name with a server's, 3Fh a printer), the words 1 and 1 at +7, the number at +1Dh, our file at +19h, IFSHLP.SYS's address at +37h. So DOS duplicates and inherits them, and closes them when a program ends (INT 2Fh AX=1106h, `redir.c`, which also serves programs being loaded, file control blocks and INT 21h AX=5D00h). Network drives are marked in every VM's copy of DOS's drive table: `X:\DIR` with the root at 2, flags C000h, IFSHLP.SYS's address at +52h.
+- `name.c` makes names whole, as DOS does: capitals, 8.3 cut off, `.` and `..`; `X:\DIR\NUL` is DOS's device.
+- Errors are DOS's extended ones with class, action and place; AX has only those the function may return, as DOS does it. When the session with a server is lost (errors 51, 54, 55, 57, 59, 64) the program's INT 24h is called: "Network error on drive X.", ? for a name without one; Retry does the call again.
+- `print.c`: INT 17h for a network printer is gathered into a job, which ends with the program, the connection or after `[IfsMgr] PRINTBUFTIME` seconds (45).
+- INT 21h AH=5Fh: 2, 3, 4, 5; 32h to 38h, 3Bh, 3Ch named pipes; 46h to 49h NetUseEnum, Add, Del, GetInfo (GetInfo: DS:DX +0 which, +4 the level, +6 the buffer, +0Ah its size); 4Dh to 52h mailslots; 55h ends all connections (BX 0 and 1 not with files open: 2401); 7 and 8 are DOS's; the rest service 26h.
+- When a VM ends with files open, they are closed by an event in the System VM.
+- `[IfsMgr] Debug=1` writes errors to COM1, 2 every request with its time.
+
+**Different on purpose.**
+- A disk of the machine is not covered by a network drive (error 85). Microsoft's lets INT 21h AX=5F03h put one over C:, and Windows stops.
+- A name on a server looked for while another connection is made finds LMHOSTS (12.33's `#INCLUDE`), which takes longer; with Microsoft's DOS is busy then.
+- A drive of [network]'s is connected when it is first used; in the reference, Microsoft's answered 53 there.
+- The size of a file being written is kept in DOS's entry, though programs do not see it (Microsoft's stays 0).
+
+**Not done.** 32-bit file access: local file systems (VFAT.386) may register, but nothing is asked of them, so disks stay DOS's. It needs what DOS and VFAT do about one disk at the same time (programs being loaded, file control blocks, DOS's buffers) to be recorded first: a mistake there destroys files. DOS before 4.00: no network drives (its tables' layouts are not known here). [network]'s drives with w16's VREDIR, which does not ask for them.
+
+**Tested**: `tests/smb/ifscmp.sh` (boot-test case `ifsmgr`): the redirector's scripts and `ifs*`, `dosvm`, `dosend` (a DOS session's programs, one ended with a file open) of `tests/scripts/smbcli`, with Microsoft's VREDIR on w16's IFSMGR and with w16's, all as on Microsoft's; `OWNRUN_DROPIN=FILES` (`tests/win32s/ownrun.sh`) puts it into every guest of another test: `smbcmp.sh`, `lanclient.sh`, `lanipx.sh`, `lanback.sh`, `nsupcmp.sh`. The critical error's box by eye. **Not tested**: MS-DOS 5 and later and FreeDOS (DOS's fields are where the documentation has them), real networks, two redirectors at once, a printer's setup string at a real printer.
 
 ## 13. SHELL
 

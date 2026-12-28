@@ -218,6 +218,9 @@
 #              3.1's display driver, 0 pixels
 #   vnetsup    w16's VNETSUP.386 in the reference WfW: settings right and
 #              wrong, reports, password answers (tests/smb/nsupcmp.sh)
+#   ifsmgr     w16's IFSMGR.386 in the reference WfW under Microsoft's
+#              redirector and w16's: files, connections, mailslots, pipes, DOS's
+#              tables, a DOS session, the services (tests/smb/ifscmp.sh)
 #   vredirlan  w16's redirector on a private network with IPX alone
 #              (tests/smb/lanipx.sh): messages, mailslots, a long list of
 #              servers, with Microsoft's and w16's at the other end
@@ -1685,7 +1688,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel mousecom dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sdev w32dll w32msg w32sys w32sbig w32s7zip rsrchandler strstack lnotify lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk userhotkey gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdispec gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn trackpop submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap recorder drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swaphot swapesc pmkeys pmhotkey pmhotlaunch pmhotwin woahot pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir vredirlan vnetsup vnetbios tcpip tcptools ifshlp himem ramdrive clipsrv clipsrvlan winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus msgbox installers uspec wallpaper}
+cases=${*:-kernel mousecom dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sdev w32dll w32msg w32sys w32sbig w32s7zip rsrchandler strstack lnotify lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk userhotkey gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdispec gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn trackpop submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap recorder drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swaphot swapesc pmkeys pmhotkey pmhotlaunch pmhotwin woahot pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir vredirlan vnetsup ifsmgr vnetbios tcpip tcptools ifshlp himem ramdrive clipsrv clipsrvlan winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable dlgfocus msgbox installers uspec wallpaper}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -5888,6 +5891,17 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
             if NSUPCMP_REF=$root/build/refcache/nsup/$key "$root/tests/smb/nsupcmp.sh" "$out/vnetsup" > "$out/vnetsup.txt" 2>&1; then
                 echo "ok   vnetsup: w16's VNETSUP does as WfW 3.11's with $(grep -c '^ok' "$out/vnetsup.txt") sets of settings"
             else echo "FAIL vnetsup: $(grep -m1 '^FAIL' "$out/vnetsup.txt" || echo 'no result') ($out/vnetsup.txt)"; fails=$((fails + 1)); fi
+        fi ;;
+    ifsmgr)
+        # (Microsoft's results are kept, as vredir's)
+        if ! command -v qemu-system-i386 > /dev/null; then
+            echo "skip ifsmgr: no QEMU"
+        else
+            key=$(cat "$root"/tests/smb/cli*.sh "$root"/tests/smb/ifscmp.sh "$root"/tests/smb/smbsrv.py "$root/tests/apps/smbcli.c" \
+                "$root/tests/dos/netdos.c" "$root"/tests/scripts/smbcli/*.bat "$root"/tests/vxd/vxx* | sha256sum | cut -c1-16)
+            if IFSCMP_REF=$root/build/refcache/ifsmgr/$key "$root/tests/smb/ifscmp.sh" "$out/ifsmgr" > "$out/ifsmgr.txt" 2>&1; then
+                echo "ok   ifsmgr: WfW 3.11's redirector and w16's do on w16's file system manager as on Microsoft's ($(awk '/^ok/ { n += $3 } END { print n }' "$out/ifsmgr.txt") lines of $(grep -c '^ok' "$out/ifsmgr.txt") runs)"
+            else echo "FAIL ifsmgr: $(grep -m1 '^FAIL' "$out/ifsmgr.txt" || echo 'no result') ($out/ifsmgr.txt)"; fails=$((fails + 1)); fi
         fi ;;
     vredirlan)
         if ! command -v qemu-system-i386 > /dev/null; then

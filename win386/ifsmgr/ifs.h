@@ -278,7 +278,7 @@ vu32 len(const char *s);
 int same(const char *a, const char *b);
 char up(char c);
 vu32 cur_vm(void);
-#define R16(p) (*(vu16 *)(p))
+#define R16(p) (*(vu16 *)(p))           /* (for reading a const block, too) */
 #define R32(p) (*(vu32 *)(p))
 vu8 *low(vu32 vm, vu32 addr);           /* a real-mode address of a VM's */
 vu32 __cdecl drive_info(vu32 drive, vu32 *out);

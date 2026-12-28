@@ -36,3 +36,9 @@ pm 3d03 0 0 - X:\HELLO.TXT
 pm 3d50 0 0 - X:\HELLO.TXT
 pm 3dc0 0 0 - X:\HELLO.TXT
 close 1
+count X:\NUL 0
+count X:\NODIR\NUL 0
+attr X:\SUB\NUL
+del X:\SUB\NUL
+md X:\NUL
+cd X:\NUL

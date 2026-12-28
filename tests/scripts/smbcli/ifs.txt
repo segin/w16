@@ -23,9 +23,6 @@ int 21 5f46 1 100 0
 int 21 5f46 0 10 0
 int 21 5f47 0 100 0
 int 21 5f48 0 0 0
-int 21 5f49 0 100 0 X:
-int 21 5f49 1 100 0 X:
-int 21 5f49 1 100 0 Q:
 cd X:\SUB
 doscds X
 pwd X

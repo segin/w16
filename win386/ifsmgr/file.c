@@ -693,13 +693,16 @@ static int change_dir(struct call *k)
     return good(k);
 }
 
-/** @brief X:\DIR\NUL: a device of DOS's, which looks for it on the drive then;
- * it is asked for the device alone. */
+/** @brief X:\DIR\NUL: a device of DOS's, which would look for it on the
+ * drive; it is asked for the device alone. (So any X:\DIR\NUL is there when it is
+ * looked for, with Microsoft's, too.) */
 static int device(struct call *k, vu32 ah)
 {
     struct client_regs c = *k->c;
-    if (ah != 0x3C && ah != 0x3D && ah != 0x5B && ah != 0x6C)
-        return fail(k, ah == 0x39 || ah == 0x3A || ah == 0x3B ? E_NOPATH : E_NOFILE);
+    if (ah == 0x43)
+        return fail(k, E_NOFILE);
+    if (ah != 0x3C && ah != 0x3D && ah != 0x4E && ah != 0x5B && ah != 0x6C)
+        return fail(k, E_ACCESS);
     if (!k->a.last)
         return 0;
     if (ah == 0x6C)
