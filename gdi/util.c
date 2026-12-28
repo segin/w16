@@ -178,3 +178,22 @@ int mul_div(int a, int b, int c)
         return (int)((p - c / 2) / c);
     return (int)((p + c / 2) / c);
 }
+
+/**
+ * @brief Cuts a rectangle to another.
+ * @param c it
+ * @param d the other
+ * @return FALSE: nothing is left
+ */
+BOOL rect_cut(RECT *c, const RECT *d)
+{
+    if (c->left < d->left)
+        c->left = d->left;
+    if (c->top < d->top)
+        c->top = d->top;
+    if (c->right > d->right)
+        c->right = d->right;
+    if (c->bottom > d->bottom)
+        c->bottom = d->bottom;
+    return c->left < c->right && c->top < c->bottom;
+}

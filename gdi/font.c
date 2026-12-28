@@ -1,6 +1,7 @@
-/*
- * font.c - raster fonts: the font table, AddFontResource, the font mapper
- * and realizing a DC's font.
+/**
+ * @file font.c
+ * @brief Raster fonts: the font table, AddFontResource, the font mapper and
+ *        realizing a DC's font.
  *
  * Fonts are RT_FONT resources (.FNT, DDK "Font File Format") of .FON
  * modules, listed by the module's FONTDIR resource. GDI's initialisation
@@ -28,53 +29,206 @@
  */
 #include "gdi.h"
 
+#define RT_FONTDIR 7
+#define RT_FONT 8
+#define MM_TEXT 1
+#define TC_RA_ABLE 0x2000               /* dpText: draws raster fonts (bold: TXF_BOLD's bit) */
+#define FREE_NEVER 0xFF                 /* FONTENT.adds at its most */
+#define SEM_NOOPENFILEERRORBOX 0x8000
+
+/* LOGFONT's values */
+#define ANSI_CHARSET 0
+#define DEFAULT_CHARSET 1
+#define SYMBOL_CHARSET 2
+#define FIXED_PITCH 1
+#define VARIABLE_PITCH 2
+#define PITCH_MASK 3
+#define FF_ROMAN 0x10
+#define FF_MODERN 0x30
+#define FF_SCRIPT 0x40
+#define FF_MASK 0xF0
+#define OUT_STROKE_PRECIS 3
+#define OUT_TT_PRECIS 4
+#define OUT_TT_ONLY_PRECIS 7
+#define PROOF_QUALITY 2
+#define FW_NORMAL 400
+#define FW_BOLD 700
+
+/* dfType, dfPitchAndFamily (TEXTMETRIC's too) */
+#define PF_VECTOR 1
+#define PF_BITS_IS_ADDRESS 4
+#define TMPF_VARIABLE 1                 /* (named TMPF_FIXED_PITCH: set for a variable one) */
+#define TMPF_VECTOR 2
+#define TMPF_TRUETYPE 4
+
+/* the start of a .FNT file, before its FONTINFO */
+typedef struct {
+    WORD dfVersion;
+    DWORD dfSize;
+    char dfCopyright[60];
+} FNTHEAD;
+
+/* a character's bitmap: 2.x and 3.x */
+typedef struct { WORD width, off; } GLYPH2;
+typedef struct { WORD width; DWORD off; } GLYPH3;
+
+/* a .FNT file: the header's two versions, each with its characters after it */
+typedef struct { FNTHEAD head; FONTINFOP fi; GLYPH2 glyph[1]; } FNT2;
+typedef struct {
+    FNTHEAD head;
+    FONTINFOP fi;
+    DWORD dfFlags;
+    BYTE rest[26];
+    GLYPH3 glyph[1];
+} FNT3;
+typedef FNT2 __far *LPFNT2;
+typedef FNT3 __far *LPFNT3;
+#define FNT2_HEAD 0x76                  /* bytes before the characters */
+#define FNT3_HEAD 0x94
+#define DFF_FIXED 1
+#define DFF_PROPORTIONAL 2
+/** The .FNT file a FONTINFO is in. */
+#define FNT_OF(fi) ((LPFNT3)((BYTE __far *)(fi) - sizeof(FNTHEAD)))
+typedef char fnt_size_check[sizeof(FNT2) == FNT2_HEAD + 4 && sizeof(FNT3) == FNT3_HEAD + 6 ? 1 : -1];
+
+/* a FONTDIR resource's entry: the font's resource number, its header up to
+   dfReserved, then the device's name and the face, each with a zero */
+typedef struct { WORD ordinal; FNTHEAD head; FONTINFOP fi; } DIRENT;
+typedef DIRENT __far *LPDIRENT;
+#define DIR_HEADER 0x71                 /* the header's bytes there */
+#define DIR_FI (DIR_HEADER - sizeof(FNTHEAD))   /* ... of its FONTINFO */
+
 /* the font table: FONTENTs in GDI's heaps (heap.c), linked by XP */
 XP fonts;
 
-#define RT_FONTDIR 7
-#define RT_FONT 8
+/** An entry's font. */
+#define FONT(x) ((LPFONT)xptr(x))
+/** All fonts of the table, one after the other. */
+#define EACH_FONT(x) for (x = fonts; x; x = FONT(x)->next)
 
-/* the module's FONTDIR resource. Its name varies (VGASYS.FON: the
-   integer 40h), so look it up in the resource table of the module
-   database, KERNEL's in-memory copy of the NE header (Pietrek ch. 3; the
-   NE format) */
+/* ---- small things ---- */
+
+/** @brief Copies a face name, cut to what a LOGFONT holds. */
+static void face_copy(char __far *to, LPCSTR from)
+{
+    int i;
+    for (i = 0; i < LF_FACESIZE - 1 && from[i]; i++)
+        to[i] = from[i];
+    to[i] = 0;
+}
+
+/** @brief Frees a locked global block, if there is one. */
+static void block_free(HGLOBAL h)
+{
+    if (h) {
+        GlobalUnlock(h);
+        GlobalFree(h);
+    }
+}
+
+/** @brief A 12-point character height in the device's dots, negative as in a LOGFONT. */
+static int twelve_points(LPDC dc)
+{
+    return -mul_div(12, dc->dev->info.dpLogPixelsY, 72);
+}
+
+/* ---- the font table: a module's fonts ---- */
+
+/**
+ * @brief The name of a module's first FONTDIR resource, looked up in the
+ *        resource table of the module database, KERNEL's in-memory copy of
+ *        the NE header (Pietrek ch. 3; the NE format): it varies
+ *        (VGASYS.FON: the integer 40h).
+ * @param ne   the module database
+ * @param name receives a name that is not a number, 64 characters
+ * @return it, or NULL: the module has none
+ */
+static LPCSTR fontdir_name(const BYTE __far *ne, char *name)
+{
+    const BYTE __far *rt = ne + *(const WORD __far *)(ne + 0x24), __far *p;
+    if (ne[0] != 'N' || ne[1] != 'E' || *(const WORD __far *)(ne + 0x24) == *(const WORD __far *)(ne + 0x26))
+        return 0;
+    /* (a type: its number, its resources, a DWORD, then 12 bytes for each) */
+    for (p = rt + 2; *(const WORD __far *)p; p += 8 + 12 * *(const WORD __far *)(p + 2)) {
+        WORD id;
+        int n;
+        if (*(const WORD __far *)p != (0x8000 | RT_FONTDIR) || !*(const WORD __far *)(p + 2))
+            continue;
+        id = *(const WORD __far *)(p + 8 + 6);
+        if (id & 0x8000)
+            return MAKEINTRESOURCE(id & 0x7FFF);
+        n = min(rt[id], 63);
+        mem_copy(name, rt + id + 1, n);
+        name[n] = 0;
+        return name;
+    }
+    return 0;
+}
+
+/** @brief A module's FONTDIR resource, 0 for none. */
 static HRSRC find_fontdir(HINSTANCE h)
 {
     HMODULE hm = GetModuleHandle((LPCSTR)MAKELP(0, h));
     BYTE __far *ne = hm ? GlobalLock(hm) : 0;
-    BYTE __far *rt, *p;
+    char buf[64];
+    LPCSTR name;
     HRSRC r = 0;
-    if (ne && ne[0] == 'N' && ne[1] == 'E' && *(WORD __far *)(ne + 0x24) != *(WORD __far *)(ne + 0x26)) {
-        rt = ne + *(WORD __far *)(ne + 0x24);
-        p = rt + 2;
-        while (*(WORD __far *)p) {
-            WORD type = *(WORD __far *)p, cnt = *(WORD __far *)(p + 2);
-            if (type == (0x8000 | RT_FONTDIR) && cnt) {
-                WORD id = *(WORD __far *)(p + 8 + 6);
-                if (id & 0x8000)
-                    r = FindResource(h, MAKEINTRESOURCE(id & 0x7FFF), MAKEINTRESOURCE(RT_FONTDIR));
-                else {
-                    char name[64];
-                    BYTE __far *q = rt + id;
-                    int k, n = q[0] < 63 ? q[0] : 63;
-                    for (k = 0; k < n; k++)
-                        name[k] = q[1 + k];
-                    name[n] = 0;
-                    r = FindResource(h, name, MAKEINTRESOURCE(RT_FONTDIR));
-                }
-                break;
-            }
-            p += 8 + 12 * cnt;
-        }
-    }
-    if (ne)
+    if (ne) {
+        name = fontdir_name(ne, buf);
+        if (name)
+            r = FindResource(h, name, MAKEINTRESOURCE(RT_FONTDIR));
         GlobalUnlock(hm);
-    if (!r)
-        r = FindResource(h, "FONTDIR", MAKEINTRESOURCE(RT_FONTDIR));
-    return r;
+    }
+    return r ? r : FindResource(h, "FONTDIR", MAKEINTRESOURCE(RT_FONTDIR));
 }
 
-/* a path's file name (after its last '\\', '/' or ':') */
+/**
+ * @brief Opens a module's FONTDIR.
+ * @param h the module
+ * @param g receives the resource, for fontdir_close
+ * @param n receives its entries
+ * @return the first entry, or NULL: it has none
+ */
+static LPDIRENT fontdir_open(HINSTANCE h, HGLOBAL *g, WORD *n)
+{
+    HRSRC r = find_fontdir(h);
+    WORD __far *p;
+    *g = r ? LoadResource(h, r) : 0;
+    if (!*g)
+        return 0;
+    p = LockResource(*g);
+    if (!p) {
+        FreeResource(*g);
+        return 0;
+    }
+    *n = *p;
+    return (LPDIRENT)(p + 1);
+}
+
+/** @brief Ends the use of a FONTDIR. */
+static void fontdir_close(HGLOBAL g)
+{
+    GlobalUnlock(g);
+    FreeResource(g);
+}
+
+/** @brief The string after a string. */
+static LPCSTR after(LPCSTR s)
+{
+    while (*s++)
+        ;
+    return s;
+}
+
+/** @brief A FONTDIR entry's face name; the next entry comes after it. */
+static LPCSTR dir_face(LPDIRENT e)
+{
+    return after((LPCSTR)e + sizeof(WORD) + DIR_HEADER);
+}
+
+/**
+ * @brief A path's file name (after its last '\\', '/' or ':')
+ */
 static LPCSTR base_name(LPCSTR file)
 {
     LPCSTR b = file;
@@ -84,89 +238,78 @@ static LPCSTR base_name(LPCSTR file)
     return b;
 }
 
-/* read the FONTDIR of a module: one entry per font */
+/**
+ * @brief Puts one font into the table, at its end: the mapper takes the first
+ *        of equal candidates, in the order the fonts were added (GD11's test
+ *        fonts on 3.1, ARCHITECTURE.md 11.10).
+ * @param h    its module
+ * @param e    its FONTDIR entry
+ * @param file the module's file name (base_name's), or NULL
+ * @return FALSE: no memory
+ */
+static BOOL font_add(HINSTANCE h, LPDIRENT e, LPCSTR file)
+{
+    LPFONTINFO fi = &e->fi;
+    XP xf = xalloc(sizeof(FONTENT)), __far *pp;
+    LPFONT f;
+    int k;
+    if (!xf)
+        return FALSE;
+    f = xptr(xf);
+    f->hMod = h;
+    f->adds = 1;
+    f->resId = e->ordinal;
+    f->type = fi->dfType;
+    f->points = fi->dfPoints;
+    f->il = fi->dfInternalLeading;
+    f->italic = fi->dfItalic;
+    f->underline = fi->dfUnderline;
+    f->strikeout = fi->dfStrikeOut;
+    f->weight = fi->dfWeight;
+    f->charset = fi->dfCharSet;
+    f->height = fi->dfPixHeight;
+    f->pitch = fi->dfPitchAndFamily;
+    f->avgWidth = fi->dfAvgWidth;
+    f->first = fi->dfFirstChar;
+    f->last = fi->dfLastChar;
+    f->dflt = fi->dfDefaultChar;
+    f->brk = fi->dfBreakChar;
+    face_copy(f->face, dir_face(e));
+    for (k = 0; file && k < sizeof f->file - 1 && file[k]; k++)
+        f->file[k] = file[k];
+    f->sx = f->sy = 1;
+    tt_dirent(xf, h);                   /* a .FOT: TrueType (ttfont.c) */
+    for (pp = &fonts; *pp; pp = &FONT(*pp)->next)
+        ;
+    *pp = xf;
+    f = xptr(xf);
+    gdi_log("font: ");
+    gdi_log(f->face);
+    gdi_loghex(" height", f->height);
+    return TRUE;
+}
+
+/**
+ * @brief Puts a module's fonts into the table.
+ * @param h    the module
+ * @param file its file name (base_name's), or NULL
+ * @return how many
+ */
 static int font_add_module(HINSTANCE h, LPCSTR file)
 {
-    HRSRC r = find_fontdir(h);
     HGLOBAL g;
-    BYTE __far *p;
-    WORD n, i;
+    WORD n;
+    LPDIRENT e = fontdir_open(h, &g, &n);
     int added = 0;
-    if (!r)
+    if (!e)
         return 0;
-    g = LoadResource(h, r);
-    p = g ? LockResource(g) : 0;
-    if (!p) {
-        if (g)
-            FreeResource(g);
-        return 0;
-    }
-    n = *(WORD __far *)p;
-    p += 2;
-    for (i = 0; i < n; i++) {
-        XP xf = xalloc(sizeof(FONTENT));
-        LPFONT f = xptr(xf);
-        BYTE __far *e = p + 2;
-        const char __far *dev, *face;
-        int k;
-        if (!xf)
-            break;
-        f->hMod = h;
-        f->adds = 1;
-        f->resId = *(WORD __far *)p;
-        f->points = *(short __far *)(e + 68);
-        f->height = *(short __far *)(e + 88);
-        f->avgWidth = *(short __far *)(e + 91);
-        f->weight = *(short __far *)(e + 83);
-        f->italic = e[80];
-        f->underline = e[81];
-        f->strikeout = e[82];
-        f->charset = e[85];
-        f->pitch = e[90];
-        f->type = *(short __far *)(e + 66);
-        f->il = *(short __far *)(e + 76);
-        f->first = e[95];
-        f->last = e[96];
-        f->dflt = e[97];
-        f->brk = e[98];
-        dev = (const char __far *)e + 0x71;
-        face = dev;
-        while (*face)
-            face++;
-        face++;
-        for (k = 0; k < LF_FACESIZE - 1 && face[k]; k++)
-            f->face[k] = face[k];
-        for (k = 0; file && k < 12 && file[k]; k++)
-            f->file[k] = file[k];           /* (file: base_name's) */
-        f->sx = f->sy = 1;
-        /* a .FOT: TrueType (ttfont.c) */
-        tt_dirent(xf, h);
-        f = xptr(xf);
-        /* at the table's end: the mapper takes the first of equal
-           candidates, in the order the fonts were added (GD11's test
-           fonts on 3.1, ARCHITECTURE.md 11.10) */
-        {
-            XP __far *pp = &fonts;
-            while (*pp)
-                pp = &((LPFONT)xptr(*pp))->next;
-            f = xptr(xf);
-            *pp = xf;
-        }
-        added++;
-        f = xptr(xf);
-        gdi_log("font: ");
-        gdi_log(f->face);
-        gdi_loghex(" height", f->height);
-        p = (BYTE __far *)face;
-        while (*p)
-            p++;
-        p++;
-    }
-    GlobalUnlock(g);
-    FreeResource(g);
+    for (; n && font_add(h, e, file); n--, added++)
+        e = (LPDIRENT)after(dir_face(e));
+    fontdir_close(g);
     return added;
 }
 
+/** @brief Loads one of the boot's font files. */
 static void font_load_boot(LPCSTR file)
 {
     HINSTANCE h = LoadLibrary(file);
@@ -179,6 +322,7 @@ static void font_load_boot(LPCSTR file)
    Fixedsys, also where Courier's size is nearer) */
 static char fixed_face[LF_FACESIZE];
 
+/** @brief Reads the font settings and loads the boot's fonts, as GDI starts. */
 void font_init(void)
 {
     char buf[80];
@@ -195,61 +339,62 @@ void font_init(void)
     font_load_boot("FONTS.FON");
     GetPrivateProfileString("boot", "fixedfon.fon", "", buf, sizeof buf, "SYSTEM.INI");
     if (buf[0]) {
-        for (x = fonts; x && ((LPFONT)xptr(x))->next; x = ((LPFONT)xptr(x))->next)
+        for (x = fonts; x && FONT(x)->next; x = FONT(x)->next)
             ;
         font_load_boot(buf);
-        x = x ? ((LPFONT)xptr(x))->next : fonts;
-        if (x) {
-            LPFONT f = xptr(x);
-            int i;
-            for (i = 0; i < LF_FACESIZE - 1 && f->face[i]; i++)
-                fixed_face[i] = f->face[i];
-        }
+        x = x ? FONT(x)->next : fonts;
+        if (x)
+            face_copy(fixed_face, FONT(x)->face);
     }
     font_load_boot("OEMFONTS.FON");
 }
 
-/* the entries of a file (by name) or a module (file's selector 0) in the
-   table; with add, each counts one more AddFontResource */
-static int font_count(LPCSTR file, int add)
+/**
+ * @brief Is a font of a file or a module?
+ * @param f    the font
+ * @param file the file's path, or a module handle (selector 0)
+ */
+static BOOL font_of(LPFONT f, LPCSTR file)
 {
-    LPCSTR name = SELECTOROF(file) ? base_name(file) : 0;
-    XP x;
-    int n = 0;
-    for (x = fonts; x; x = ((LPFONT)xptr(x))->next) {
-        LPFONT f = xptr(x);
-        /* (an empty name is no file's: a module added by its handle has
-           none) */
-        if (name ? f->file[0] && !str_icmp(f->file, name) : f->hMod == (HINSTANCE)OFFSETOF(file)) {
-            n++;
-            if (add && f->adds < 0xFF)
-                f->adds++;
-        }
-    }
-    return n;
+    if (!SELECTOROF(file))
+        return f->hMod == (HINSTANCE)OFFSETOF(file);
+    /* (an empty name is no file's: a module added by its handle has none) */
+    return f->file[0] && !str_icmp(f->file, base_name(file));
 }
 
+/**
+ * @brief AddFontResource.
+ *
+ * GD5 on 3.1: a file added again is not loaded again; it stays until
+ * removed as many times. GD11: a file that is not there gives 0, without
+ * KERNEL's "Cannot find" box.
+ *
+ * @param file the file, or a module handle (selector 0)
+ * @return the fonts in it
+ */
 int GDIAPI AddFontResource(LPCSTR file)                            /* GDI.119 */
 {
     HINSTANCE h;
-    int n;
+    XP x;
+    WORD mode;
+    int n = 0;
     if (!file)
         return 0;
-    /* GD5 on 3.1: a file added again is not loaded again; it stays until
-       removed as many times */
-    n = font_count(file, 1);
+    EACH_FONT(x) {
+        LPFONT f = FONT(x);
+        if (font_of(f, file)) {
+            n++;
+            if (f->adds < FREE_NEVER)
+                f->adds++;
+        }
+    }
     if (n)
         return n;
-    if (!SELECTOROF(file)) {            /* a module handle */
+    if (!SELECTOROF(file))
         return font_add_module((HINSTANCE)OFFSETOF(file), 0);
-    }
-    /* GD11 on 3.1: a file that is not there gives 0, without KERNEL's
-       "Cannot find" box */
-    {
-        WORD em = SetErrorMode(0x8000);     /* SEM_NOOPENFILEERRORBOX */
-        h = LoadLibrary(file);
-        SetErrorMode(em);
-    }
+    mode = SetErrorMode(SEM_NOOPENFILEERRORBOX);
+    h = LoadLibrary(file);
+    SetErrorMode(mode);
     if (h < 32)
         return 0;
     n = font_add_module(h, base_name(file));
@@ -257,6 +402,8 @@ int GDIAPI AddFontResource(LPCSTR file)                            /* GDI.119 */
         FreeLibrary(h);                 /* no fonts in it */
     return n;
 }
+
+/* ---- the font table: fonts that go ---- */
 
 /* fonts RemoveFontResource took out of the table while a DC still had
    them realized: they go when no DC uses them (SDK: the resource stays
@@ -271,6 +418,7 @@ static XP fonts_gone;
 static XP scaled;
 #define SCALED_KEEP 4
 
+/** @brief Has any DC a font realized? */
 static int dc_has(XP x)
 {
     HDC l;
@@ -281,20 +429,24 @@ static int dc_has(XP x)
     return 0;
 }
 
-/* a real font is in use while a DC has it or a scaled copy of it */
+/**
+ * @brief A real font is in use while a DC has it or a scaled copy of it.
+ */
 static int font_in_use(XP x)
 {
     XP s;
     if (dc_has(x))
         return 1;
-    for (s = scaled; s; s = ((LPFONT)xptr(s))->next)
-        if (((LPFONT)xptr(s))->base == x && dc_has(s))
+    for (s = scaled; s; s = FONT(s)->next)
+        if (FONT(s)->base == x && dc_has(s))
             return 1;
     return 0;
 }
 
-/* scaled copies no DC has go, but for the keep most recently used (of
-   base font xb only, when xb is set: it is going) */
+/**
+ * @brief Scaled copies no DC has go, but for the keep most recently used (of
+ * base font xb only, when xb is set: it is going)
+ */
 static void scaled_drop(int keep, XP xb)
 {
     XP __far *pp = &scaled;
@@ -304,10 +456,7 @@ static void scaled_drop(int keep, XP xb)
         LPFONT s = xptr(xs);
         if ((!xb || s->base == xb) && !dc_has(xs) && ++unused > keep) {
             *pp = s->next;
-            if (s->hMem) {
-                GlobalUnlock(s->hMem);
-                GlobalFree(s->hMem);
-            }
+            block_free(s->hMem);
             xfree(xs);
             pp = &scaled;               /* (xfree may have moved the heap) */
             unused = 0;
@@ -317,13 +466,16 @@ static void scaled_drop(int keep, XP xb)
     }
 }
 
+/** @brief Frees the scaled copies there are too many of. */
 static void scaled_reap(void)
 {
     scaled_drop(SCALED_KEEP, 0);
 }
 
-/* the font's resources, its entry, and its module when it was the
-   removed module's last font */
+/**
+ * @brief The font's resources, its entry, and its module when it was the
+ * removed module's last font.
+ */
 static void font_free(XP xf)
 {
     LPFONT f, g;
@@ -340,10 +492,7 @@ static void font_free(XP xf)
         GlobalUnlock(f->hRes);
         FreeResource(f->hRes);
     }
-    if (f->hMem) {
-        GlobalUnlock(f->hMem);
-        GlobalFree(f->hMem);
-    }
+    block_free(f->hMem);
     xfree(xf);
     if (!unload)
         return;
@@ -359,6 +508,9 @@ static void font_free(XP xf)
    is at may be removed: RemoveFontResource): reaped when it ends */
 static int enum_depth, reap_later;
 
+/**
+ * @brief Frees the removed fonts and the scaled copies no DC uses any more.
+ */
 void font_reap(void)
 {
     XP __far *pp = &fonts_gone;
@@ -381,38 +533,32 @@ void font_reap(void)
     }
 }
 
+/**
+ * @brief RemoveFontResource: undoes one AddFontResource; the last one takes
+ *        the fonts out of the table. Each goes then, or with the last DC
+ *        that has it realized (font_reap).
+ * @param file the file, or a module handle (selector 0)
+ * @return FALSE: it has no fonts in the table
+ */
 BOOL GDIAPI RemoveFontResource(LPCSTR file)                        /* GDI.136 */
 {
     XP __far *pp = &fonts;
-    XP gone = 0;
-    LPCSTR name = file && SELECTOROF(file) ? base_name(file) : 0;
-    int found = 0;
-    /* the file's entries out of the table, onto a list of their own,
-       when this undoes the last AddFontResource */
+    BOOL found = FALSE;
     while (*pp) {
         XP xf = *pp;
-        LPFONT f = xptr(xf);
-        if (name ? f->file[0] && !str_icmp(f->file, name) : f->hMod == (HINSTANCE)OFFSETOF(file)) {
-            if (f->adds > 1) {
-                f->adds--;
-                found = 1;
-                pp = &f->next;
-                continue;
-            }
-            *pp = f->next;
-            f->next = gone;
-            f->unload = name != 0;
-            gone = xf;
-            found = 1;
+        LPFONT f = FONT(xf);
+        if (!font_of(f, file)) {
+            pp = &f->next;
             continue;
         }
-        pp = &f->next;
-    }
-    /* each goes now, or with the last DC that has it realized */
-    while (gone) {
-        XP xf = gone;
-        LPFONT f = xptr(xf);
-        gone = f->next;
+        found = TRUE;
+        if (f->adds > 1) {
+            f->adds--;
+            pp = &f->next;
+            continue;
+        }
+        *pp = f->next;
+        f->unload = SELECTOROF(file) != 0;
         f->next = fonts_gone;
         fonts_gone = xf;
     }
@@ -420,38 +566,44 @@ BOOL GDIAPI RemoveFontResource(LPCSTR file)                        /* GDI.136 */
     return found;
 }
 
-/* ---- mapping ---- */
+/* ---- faces and their other names ---- */
 
 static int enum_listed(LPFONT f, int pass);
 
-/* the face WIN.INI [FontSubstitutes] gives for the face asked, or that
-   face: only a face no installed font has is substituted (GD16 on 3.1:
-   with Arial installed, Arial=Liberation Sans changes nothing; "Helv"
-   is MS Sans Serif) */
+/** @brief Is it one of 3.1's fonts for the lists, raster and vector or TrueType? */
+static BOOL enum_any(LPFONT f)
+{
+    return enum_listed(f, 0) || enum_listed(f, 1);
+}
+
+/**
+ * @brief The face to look for when one is asked: WIN.INI
+ *        [FontSubstitutes]' for it, or itself. Only a face no installed font
+ *        has is substituted (GD16 on 3.1: with Arial installed,
+ *        Arial=Liberation Sans changes nothing; "Helv" is MS Sans Serif).
+ * @param face the face asked
+ * @param out  receives the face, LF_FACESIZE characters
+ */
 static void substitute(LPCSTR face, char *out)
 {
     char name[LF_FACESIZE];
-    int i;
     XP x;
-    for (i = 0; i < LF_FACESIZE - 1 && face[i]; i++)
-        name[i] = face[i];
-    name[i] = 0;
-    for (i = 0; i < LF_FACESIZE; i++)
-        out[i] = name[i];
+    face_copy(name, face);
+    face_copy(out, name);
     if (!name[0])
         return;
-    for (x = fonts; x; x = ((LPFONT)xptr(x))->next) {
-        LPFONT f = xptr(x);
-        if (!str_icmp(f->face, name) && (enum_listed(f, 0) || enum_listed(f, 1)))
+    EACH_FONT(x)
+        if (!str_icmp(FONT(x)->face, name) && enum_any(FONT(x)))
             return;
-    }
     GetProfileString("FontSubstitutes", name, name, out, LF_FACESIZE);
-    if (!str_icmp(out, name) && (!str_icmp(name, "Arial MT") || !str_icmp(name, "ArialPS")))
-        GetProfileString("FontSubstitutes", "Arial", "Arial", out, LF_FACESIZE);
+    if (str_icmp(out, name))
+        return;
     /* names 3.1 knows without a line for them in WIN.INI (GD19, "names"):
        "Arial MT" and "ArialPS" are Arial, Windows 2's "TmsRmn" and "Tms Rmn"
        MS Serif, answered by the name asked */
-    if (!str_icmp(out, name) && (!str_icmp(name, "TmsRmn") || !str_icmp(name, "Tms Rmn")))
+    if (!str_icmp(name, "Arial MT") || !str_icmp(name, "ArialPS"))
+        GetProfileString("FontSubstitutes", "Arial", "Arial", out, LF_FACESIZE);
+    else if (!str_icmp(name, "TmsRmn") || !str_icmp(name, "Tms Rmn"))
         lstrcpy(out, "MS Serif");
 }
 
@@ -470,61 +622,73 @@ char font_aliases[64];
 /* the alias's name as FontAliases spells it (after font_alias) */
 static char alias_spelled[LF_FACESIZE];
 
+/**
+ * @brief A name in a comma-separated list, without regard to case.
+ * @param list the list
+ * @param name the name
+ * @return where it is, or NULL
+ */
+static const char *list_find(const char *list, LPCSTR name)
+{
+    while (*list) {
+        int i;
+        for (i = 0; list[i] && list[i] != ',' && name[i] && (list[i] | 0x20) == (name[i] | 0x20); i++)
+            ;
+        if (!name[i] && (!list[i] || list[i] == ','))
+            return list;
+        while (*list && *list++ != ',')
+            ;
+    }
+    return 0;
+}
+
+/**
+ * @brief Is a name an alias of a TrueType face (font_aliases)? Then
+ *        alias_spelled has it as the list spells it.
+ * @param name   the name
+ * @param target receives the TrueType face, or NULL
+ * @return nonzero when it is
+ */
 int font_alias(LPCSTR name, char *target)
 {
     char subst[LF_FACESIZE];
-    const char *p = font_aliases, *q = 0;
+    const char *p = list_find(font_aliases, name);
     int i;
     XP x;
-    while (*p && !q) {
-        for (i = 0; p[i] && p[i] != ',' && name[i] &&
-             (p[i] | 0x20) == (name[i] | 0x20); i++)
-            ;
-        if (!name[i] && (!p[i] || p[i] == ','))
-            q = p;
-        while (*p && *p != ',')
-            p++;
-        if (*p)
-            p++;
-    }
-    if (!q)
+    if (!p)
         return 0;
     substitute(name, subst);            /* (an installed face: itself) */
     if (!str_icmp(subst, name))
         return 0;
-    for (x = fonts; x; x = ((LPFONT)xptr(x))->next) {
-        LPFONT f = xptr(x);
-        if (!str_icmp(f->face, subst) && enum_listed(f, 1))
+    EACH_FONT(x)
+        if (!str_icmp(FONT(x)->face, subst) && enum_listed(FONT(x), 1))
             break;
-    }
     if (!x)
         return 0;                       /* no TrueType face of it */
-    for (i = 0; i < LF_FACESIZE - 1 && q[i] && q[i] != ','; i++)
-        alias_spelled[i] = q[i];
+    for (i = 0; i < LF_FACESIZE - 1 && p[i] && p[i] != ','; i++)
+        alias_spelled[i] = p[i];
     alias_spelled[i] = 0;
     if (target)
-        for (i = 0; i < LF_FACESIZE; i++)
-            target[i] = subst[i];
+        face_copy(target, subst);
     return 1;
 }
 
-/* GetTextFace's name for the DC's realized font (GD16 on 3.1): the
-   face asked when WIN.INI [FontSubstitutes] gave the font's face and
-   the font is raster or vector ("Helv": "Helv"), the font's own face
-   when it is TrueType ("Arial" substituted by Liberation Sans:
-   "Liberation Sans"), but a w16 font alias's name (font_alias) */
+/**
+ * @brief GetTextFace's name for the DC's realized font (GD16 on 3.1): the
+ * face asked when WIN.INI [FontSubstitutes] gave the font's face and
+ * the font is raster or vector ("Helv": "Helv"), the font's own face
+ * when it is TrueType ("Arial" substituted by Liberation Sans:
+ * "Liberation Sans"), but a w16 font alias's name (font_alias)
+ */
 LPCSTR font_text_face(LPDC dc)
 {
     static char asked[LF_FACESIZE];
     char subst[LF_FACESIZE];
     LPFONTOBJ fo = obj_sel(dc->hFont, FONT_MAGIC);
     LPFONT f = dc_font(dc);
-    int i;
     if (!fo || !f)
         return f ? f->face : "";
-    for (i = 0; i < LF_FACESIZE - 1 && fo->lf.lfFaceName[i]; i++)
-        asked[i] = fo->lf.lfFaceName[i];
-    asked[i] = 0;
+    face_copy(asked, fo->lf.lfFaceName);
     if (!asked[0] || !str_icmp(asked, f->face))
         return f->face;
     substitute(asked, subst);
@@ -535,7 +699,9 @@ LPCSTR font_text_face(LPDC dc)
     return font_alias(asked, 0) ? alias_spelled : f->face;
 }
 
-/* The mapper's rules for raster fonts, as GD11 found them on 3.1
+/* ---- the mapper: a font's penalty ----
+
+   The rules for raster fonts, as GD11 found them on 3.1
    (ARCHITECTURE.md 11.10; black-box, 3.1's own fonts and test fonts of
    our own): every font of the table is one candidate, at the integer
    scale its own size gives; the lowest penalty wins, the first in the
@@ -559,225 +725,295 @@ LPCSTR font_text_face(LPDC dc)
    The scaling terms are a fit (every request on 3.1's fonts, all but 1
    of 12525 on test fonts: ARCHITECTURE.md 11.10). UNVERIFIED (not probed
    yet): the weight (3 a hundred) and italic (4) penalties. */
-static int xfor(int w, int aw)
+
+/* a request, ready for the penalties */
+typedef struct {
+    LOGFONT lf;
+    char face[LF_FACESIZE];             /* the face to look for, "" for any */
+    int h;                              /* the height, never 0 */
+    BOOL known;                         /* some font has the face asked */
+} REQUEST;
+
+/* how a font would be taken */
+typedef struct {
+    int sx, sy;                         /* the factors across and down */
+    BOOL exact;                         /* a raster font of exactly the size asked, in a
+                                           character set the request takes */
+    BOOL small;                         /* a TrueType font below 10 pixels per em */
+} MATCH;
+
+#define NO_CANDIDATE 0x7FFFFFFFL
+#define FACE_RASTER 10000               /* another face than the one asked */
+#define FACE_TRUETYPE 9924
+
+/** @brief A number without its sign. */
+static long distance(long d)
 {
-    int x, bx = 1;
-    long bp = -1;
-    for (x = 1; x <= 5; x++) {
-        long d = (long)aw * x - w, p;
-        if (d < 0)
-            d = -d;
-        p = 2 * d + (x > 1);
-        if (bp < 0 || p <= bp) {
-            bp = p;
-            bx = x;
-        }
-    }
-    return bx;
+    return d < 0 ? -d : d;
 }
 
-/* penalty's notes for font_map: the font is a raster font of exactly
-   the size asked, in a character set the request takes; a TrueType font
-   below 10 pixels per em */
-static BYTE exact, tt_small;
-static BYTE known_face;                 /* (map_request:) some font has the face asked */
+/**
+ * @brief The factor across for a width asked.
+ * @param w  the width
+ * @param aw the font's average width
+ * @return 1 to 5
+ */
+static int xfor(int w, int aw)
+{
+    int x, best = 1;
+    long bp = NO_CANDIDATE;
+    for (x = 1; x <= 5; x++) {
+        long p = 2 * distance((long)aw * x - w) + (x > 1);
+        if (p <= bp) {
+            bp = p;
+            best = x;
+        }
+    }
+    return best;
+}
+
+/** @brief The penalty for the weight and italic. */
+static long pen_style(const REQUEST *q, LPFONT f)
+{
+    int weight = q->lf.lfWeight ? q->lf.lfWeight : FW_NORMAL;
+    return 3 * distance((long)weight - f->weight) / 100 + (!q->lf.lfItalic != !f->italic ? 4 : 0);
+}
 
 /**
- * @brief How far a font is from a request.
- * @param f    the font
- * @param lf   the request
- * @param face the face to look for, "" for any
- * @param h    the height, never 0
- * @param px   receives the factor across
- * @param py   receives the factor down
- * @return the penalty, 7FFFFFFFh for no candidate
+ * @brief The penalty for the character set, family, precision, pitch and
+ *        face.
+ *
+ * GD11 on 3.1, TrueType: a face asked of a TrueType font is taken in any
+ * character set ("Symbol" asked in ANSI or OEM is Symbol: map_request), and a
+ * TrueType font of another face costs less than a raster font of the face but
+ * another family scaled far ("System" asked as FF_ROMAN, -44, is Times New
+ * Roman: System's would cost 9000 + 926) yet more than one scaled less
+ * ("Small Fonts" -44 FF_ROMAN is its 8-pixel font x 5, 9000 + 846; "Courier"
+ * -44 FF_ROMAN its 20 x 2, 9000 + 741), and one of the face asked 200 wide
+ * ("Courier" 16 x 200 is Courier's 16-pixel font, 9925 here, a tie the
+ * earlier entry wins; "System" x 200 is Arial: System's would cost 10425):
+ * 9924, with TrueType's 1 below 9925 in all. One request is left ("Small
+ * Fonts" 39 FF_ROMAN: 3.1 keeps Small Fonts at 9996): the scaling terms are a
+ * fit (ARCHITECTURE.md 11.10).
+ *
+ * @param q     the request
+ * @param f     the font
+ * @param other the font is not of the face asked
  */
-static long penalty(LPFONT f, const LOGFONT __far *lf, const char *face, int h, int *px, int *py)
+static long pen_kind(const REQUEST *q, LPFONT f, BOOL other)
 {
-    long p = 0, d;
-    int ref, want, k, x, w = lf->lfWidth < 0 ? -lf->lfWidth : lf->lfWidth;
-    BOOL other = face[0] && str_icmp(face, f->face);
-    *px = *py = 1;
-    exact = tt_small = 0;
-    if (f->tt && !tt_usable(f))
-        return 0x7FFFFFFFL;             /* TrueType off, or its .TTF not found */
-    if (!f->tt && (f->type & 4 || !f->height))
-        return 0x7FFFFFFFL;
-    /* GD11 on 3.1, TrueType: a face asked of a TrueType font is taken
-       in any character set ("Symbol" asked in ANSI or OEM is Symbol),
-       and a TrueType font of another face costs less than a raster font
-       of the face but another family scaled far ("System" asked as
-       FF_ROMAN, -44, is Times New Roman: System's would cost 9000 + 926)
-       yet more than one scaled less ("Small Fonts" -44 FF_ROMAN is its
-       8-pixel font x 5, 9000 + 846; "Courier" -44 FF_ROMAN its 20 x 2,
-       9000 + 741), and one of the face asked 200 wide ("Courier" 16 x
-       200 is Courier's 16-pixel font, 9925 here, a tie the earlier entry
-       wins; "System" x 200 is Arial: System's would cost 10425): 9924,
-       with TrueType's 1 below 9925 in all. One request is left
-       ("Small Fonts" 39 FF_ROMAN: 3.1 keeps Small Fonts at 9996): the
-       scaling terms are a fit (ARCHITECTURE.md 11.10) */
-    /* (the character sets: map_request) */
-    if (lf->lfCharSet != f->charset && lf->lfCharSet != 1)
+    const LOGFONT *lf = &q->lf;
+    int family = lf->lfPitchAndFamily & FF_MASK, own = f->pitch & FF_MASK;
+    int pitch = lf->lfPitchAndFamily & PITCH_MASK;
+    BOOL variable = f->pitch & TMPF_VARIABLE, vector = (f->type & PF_VECTOR) && !f->tt;
+    long p = 0;
+    if (lf->lfCharSet != f->charset && lf->lfCharSet != DEFAULT_CHARSET)
         p += 65000L;
     /* a family asked that is not the font's 9000, 8000 for a font of none
        (GD21, "vwin": "" FF_DECORATIVE is Wingdings); without a face 100 more
        between Roman, Swiss and Modern on one side and Script and Decorative
        on the other ("" OEM_CHARSET is Roman for FF_SWISS, Script for
        FF_DECORATIVE) */
-    k = lf->lfPitchAndFamily >> 4;
-    x = f->pitch >> 4;
-    if (k && k != x) {
-        p += x ? 9000 : 8000;
-        if (x && !face[0] && (k >= 4) != (x >= 4))
+    if (family && family != own) {
+        p += own ? 9000 : 8000;
+        if (own && !q->face[0] && (family >= FF_SCRIPT) != (own >= FF_SCRIPT))
             p += 100;
     }
     /* OUT_STROKE_PRECIS: a vector font where there is a choice; the other
        precisions but the default never one (GD21, "vmap", "vwin") */
-    if (lf->lfOutPrecision == 3 ? !(f->type & 1) || f->tt : lf->lfOutPrecision && (f->type & 1) && !f->tt)
+    if (lf->lfOutPrecision == OUT_STROKE_PRECIS ? !vector : lf->lfOutPrecision && vector)
         p += 19000;
+    /* OUT_TT_PRECIS: TrueType where there is a choice */
+    if (lf->lfOutPrecision == OUT_TT_PRECIS && !f->tt)
+        p += 8;
     /* the pitch counts for nothing in a TrueType font of the face asked
        (GD19, "fam": Arial with FIXED_PITCH is Arial) */
-    if (!f->tt || !face[0] || other) {
-        if ((lf->lfPitchAndFamily & 3) == 1 && (f->pitch & 1))
-            p += 15000;                  /* fixed asked, variable font */
-        if ((lf->lfPitchAndFamily & 3) == 2 && !(f->pitch & 1))
-            p += 350;                    /* variable asked, fixed font */
+    if (!f->tt || !q->face[0] || other) {
+        if (pitch == FIXED_PITCH && variable)
+            p += 15000;
+        if (pitch == VARIABLE_PITCH && !variable)
+            p += 350;
     }
     if (other)
-        p += f->tt ? 9924 : 10000;
+        p += f->tt ? FACE_TRUETYPE : FACE_RASTER;
     /* GD11 on 3.1, no face, default pitch: a fixed-pitch raster font of
        exactly the size asked loses to TrueType ("" -20 is Arial, not
        Courier's 20-pixel font; "" -12 Arial, not Fixedsys) but not to a
        variable one ("" -16 is MS Sans Serif). UNVERIFIED: how much */
     /* (but not when its family is asked: GD19, "" -20 FF_MODERN is Courier) */
-    if (!(lf->lfPitchAndFamily & 3) && !(f->pitch & 1) && !f->tt &&
-        (lf->lfPitchAndFamily & 0xF0) != (f->pitch & 0xF0))
+    if (!pitch && !variable && !f->tt && family != own)
         p += 2;
-    if (f->tt) {
-        /* TrueType: any size, exactly, at 1 more than a raster font of
-           exactly the size asked (GD11 on 3.1, no face: "" -16 is MS
-           Sans Serif's 20-pixel font, -20, which no raster font is
-           unscaled, Arial; a raster font scaled or a pixel off costs
-           far more) */
-        p += 1;
-        /* small sizes (the size estimated from the FONTDIR: a cell height
-           times the em over ascent + descent). Below 10 pixels per em
-           with a face asked: font_map's second pass. No face: 2 or less
-           costs more than a raster font a pixel bigger (GD11: "" -2
-           FF_SWISS is Small Fonts' 3-pixel font; "" 4 and "" -6 Arial) */
-        {
-            long ppem = h < 0 ? -(long)h : f->height ? (long)h * f->points / f->height : h;
-            tt_small = ppem < 10;
-            if (!face[0] && ppem <= 2)
-                p += 800;
-        }
-        d = (lf->lfWeight ? lf->lfWeight : 400) - f->weight;
-        p += 3L * (d < 0 ? -d : d) / 100;
-        /* a bold face for less than its weight is worse than the regular one
-           made bolder (GD19, "wght": Arial 600 is Arial, emboldened, "" -16
-           600 MS Sans Serif, but "" -16 600 italic Arial Italic) */
-        if (d < 0 && f->weight > 400)
-            p += 10;
-        if (!!lf->lfItalic != !!f->italic)
-            p += 4;
-        return p;
-    }
-    tt_small = 0;
-    if (lf->lfOutPrecision == 4)        /* OUT_TT_PRECIS: TrueType where there is a choice */
-        p += 8;
-    if (h > 0) {
-        want = h;
-        ref = f->height;
-    } else {
-        want = -h;
-        ref = f->height - f->il;
-    }
-    if (ref < 1)
-        ref = 1;
-    if (f->type & 1) {
-        /* a vector font: any size exactly, yet the nearer its own the better
-           (GD21, "vwin": "" OEM_CHARSET is Roman's 32 dots up to 35, then
-           Script's 37; "Terminal" is Script, not Terminal x 8, from 150) */
-        d = want > ref ? want - ref : ref - want;
-        p += (d <= 100 ? 3 * d : 300 + (d - 100) / 4) + (want < ref ? 3 : 0);
-                                        /* (less than a fixed font's 350 at 150 dots: ""
-                                           FF_MODERN with VARIABLE_PITCH is Modern) */
-        /* a face no font has, with a cell height: rather TrueType's fixed
-           font than Modern ("No Such Face", FF_MODERN) */
-        if (other && !known_face && h > 0)
-            p += 350;
-        d = (lf->lfWeight ? lf->lfWeight : 400) - f->weight;
-        p += 3L * (d < 0 ? -d : d) / 100;
-        if (!!lf->lfItalic != !!f->italic)
-            p += 4;
-        return p;
-    }
-    k = (int)((4L * want + ref) / (4L * ref));
-    if (k < 1)
-        k = 1;
-    if (k > 8)
-        k = 8;
-    if (lf->lfQuality == 2)             /* PROOF_QUALITY: never scaled (GD19, "qual") */
-        k = 1;
-    if (want > ref && k > ref - 3)
-        return 0x7FFFFFFFL;              /* no candidate */
-    d = (long)ref * k - want;
-    exact = k == 1 && !d && !w &&
-            (lf->lfCharSet == f->charset || lf->lfCharSet == 1);
-    /* a raster font of another face, but of exactly the size asked, before
-       a TrueType one (GD19, "fam": "MS Serif" -20 with
-       FIXED_PITCH is Courier's 20-pixel font) */
-    if (exact && other && known_face)
-        p -= 10000 - 9924;
-    if (d < 0)
-        p += 150L * -d + (k == 1);
-    else if (d > 0)
-        p += 600 + 150L * d;
-    if (w)
-        x = lf->lfQuality == 2 ? 1 : xfor(w, f->avgWidth);
-    else
-        x = k < 5 ? k : 5;
-    if (w) {
-        d = (long)f->avgWidth * x - w;
-        p += 50L * (d < 0 ? -d : d);
-    }
-    if (x > 1)
-        p += 60 + 15 * x;
-    if (k > 1)
-        p += k <= 5 ? 11 + 20 * k : k == 6 ? 600 : k == 7 ? 1100 : 1600;
-    if (x != k)
-        p += (x > k ? 410L * x / k : 410L * k / x) - 10;
-    d = (lf->lfWeight ? lf->lfWeight : 400) - f->weight;
-    p += 3L * (d < 0 ? -d : d) / 100;
-    if (!!lf->lfItalic != !!f->italic)
-        p += 4;
-    *px = x;
-    *py = k;
     return p;
 }
 
 /**
+ * @brief A TrueType font's penalty for the size and style: any size,
+ *        exactly, at 1 more than a raster font of exactly the size asked
+ *        (GD11 on 3.1, no face: "" -16 is MS Sans Serif's 20-pixel font, -20,
+ *        which no raster font is unscaled, Arial; a raster font scaled or a
+ *        pixel off costs far more).
+ *
+ * Small sizes (the size estimated from the FONTDIR: a cell height times the
+ * em over ascent + descent). Below 10 pixels per em with a face asked:
+ * font_map's second pass. No face: 2 or less costs more than a raster font a
+ * pixel bigger (GD11: "" -2 FF_SWISS is Small Fonts' 3-pixel font; "" 4 and
+ * "" -6 Arial).
+ */
+static long pen_truetype(const REQUEST *q, LPFONT f, MATCH *m)
+{
+    long p = 1 + pen_style(q, f), ppem = q->h;
+    if (ppem < 0)
+        ppem = -ppem;
+    else if (f->height)
+        ppem = ppem * f->points / f->height;
+    m->small = ppem < 10;
+    if (!q->face[0] && ppem <= 2)
+        p += 800;
+    /* a bold face for less than its weight is worse than the regular one
+       made bolder (GD19, "wght": Arial 600 is Arial, emboldened, "" -16
+       600 MS Sans Serif, but "" -16 600 italic Arial Italic) */
+    if ((q->lf.lfWeight ? q->lf.lfWeight : FW_NORMAL) < f->weight && f->weight > FW_NORMAL)
+        p += 10;
+    return p;
+}
+
+/**
+ * @brief A vector font's penalty for the size: any size exactly, yet the
+ *        nearer its own the better (GD21, "vwin": "" OEM_CHARSET is Roman's
+ *        32 dots up to 35, then Script's 37; "Terminal" is Script, not
+ *        Terminal x 8, from 150). Less than a fixed font's 350 at 150 dots:
+ *        "" FF_MODERN with VARIABLE_PITCH is Modern.
+ * @param q     the request
+ * @param want  the height asked
+ * @param ref   the font's
+ * @param other the font is not of the face asked
+ */
+static long pen_vector(const REQUEST *q, int want, int ref, BOOL other)
+{
+    int d = want > ref ? want - ref : ref - want;
+    long p = d <= 100 ? 3 * d : 300 + (d - 100) / 4;
+    if (want < ref)
+        p += 3;
+    /* a face no font has, with a cell height: rather TrueType's fixed
+       font than Modern ("No Such Face", FF_MODERN) */
+    if (other && !q->known && q->h > 0)
+        p += 350;
+    return p;
+}
+
+/**
+ * @brief A raster font's penalty for the size, and its scale.
+ * @param q     the request
+ * @param f     the font
+ * @param want  the height asked
+ * @param ref   the font's
+ * @param other the font is not of the face asked
+ * @param m     receives the scale, and exact
+ */
+static long pen_raster(const REQUEST *q, LPFONT f, int want, int ref, BOOL other, MATCH *m)
+{
+    const LOGFONT *lf = &q->lf;
+    int w = (int)distance(lf->lfWidth), x, y = (int)((4L * want + ref) / (4L * ref));
+    long p = 0, d;
+    BOOL proof = lf->lfQuality == PROOF_QUALITY;        /* never scaled (GD19, "qual") */
+    y = proof ? 1 : min(max(y, 1), 8);
+    if (want > ref && y > ref - 3)
+        return NO_CANDIDATE;
+    x = proof && w ? 1 : w ? xfor(w, f->avgWidth) : min(y, 5);
+    d = (long)ref * y - want;
+    m->sx = x;
+    m->sy = y;
+    m->exact = y == 1 && !d && !w &&
+               (lf->lfCharSet == f->charset || lf->lfCharSet == DEFAULT_CHARSET);
+    /* a raster font of another face, but of exactly the size asked, before
+       a TrueType one (GD19, "fam": "MS Serif" -20 with
+       FIXED_PITCH is Courier's 20-pixel font) */
+    if (m->exact && other && q->known)
+        p -= FACE_RASTER - FACE_TRUETYPE;
+    if (d < 0)
+        p += -150 * d + (y == 1);
+    else if (d > 0)
+        p += 600 + 150 * d;
+    if (w)
+        p += 50 * distance((long)f->avgWidth * x - w);
+    if (x > 1)
+        p += 60 + 15 * x;
+    if (y > 1)
+        p += y <= 5 ? 11 + 20 * y : y == 6 ? 600 : y == 7 ? 1100 : 1600;
+    if (x != y)
+        p += (x > y ? 410L * x / y : 410L * y / x) - 10;
+    return p;
+}
+
+/**
+ * @brief How far a font is from a request.
+ * @param q the request
+ * @param f the font
+ * @param m receives how it would be taken
+ * @return the penalty, or NO_CANDIDATE
+ */
+static long penalty(const REQUEST *q, LPFONT f, MATCH *m)
+{
+    long p, size;
+    int ref, want;
+    BOOL other = q->face[0] && str_icmp(q->face, f->face);
+    m->sx = m->sy = 1;
+    m->exact = m->small = FALSE;
+    if (f->tt ? !tt_usable(f) : (f->type & PF_BITS_IS_ADDRESS) || !f->height)
+        return NO_CANDIDATE;            /* TrueType off, or its .TTF not found */
+    p = pen_kind(q, f, other);
+    if (f->tt)
+        return p + pen_truetype(q, f, m);
+    if (q->h > 0) {
+        want = q->h;
+        ref = f->height;
+    } else {
+        want = -q->h;
+        ref = f->height - f->il;
+    }
+    ref = max(ref, 1);
+    size = f->type & PF_VECTOR ? pen_vector(q, want, ref, other)
+                               : pen_raster(q, f, want, ref, other, m);
+    return size == NO_CANDIDATE ? size : p + size + pen_style(q, f);
+}
+
+/* ---- the mapper: the choice ---- */
+
+/* what face_has finds */
+#define HAS_RASTER 1                    /* a raster (or vector) font of the face */
+#define HAS_TRUETYPE 2
+#define HAS_CHARSET 4                   /* one in the character set */
+#define OTHER_CHARSET 8                 /* one of another face in it */
+#define HAS_SYMBOL 16                   /* one in SYMBOL_CHARSET */
+#define HAS_VECTOR 32
+
+/**
  * @brief What the font table has of a face.
  * @param face the face
- * @param cs   a character set, 1 for any
- * @return 1 a raster font, 2 a TrueType one, 4 one in the character set cs,
- *         8 a font of another face in that character set, 16 one that is in
- *         SYMBOL_CHARSET, 32 a vector font, added
+ * @param cs   a character set, DEFAULT_CHARSET for any
+ * @return HAS_* and OTHER_CHARSET, added
  */
 static int face_has(const char *face, int cs)
 {
     int r = 0;
     XP x;
-    for (x = fonts; x; x = ((LPFONT)xptr(x))->next) {
-        LPFONT f = xptr(x);
-        BOOL here;
-        if (!enum_listed(f, 0) && !enum_listed(f, 1))
+    EACH_FONT(x) {
+        LPFONT f = FONT(x);
+        BOOL here = cs == DEFAULT_CHARSET || cs == f->charset;
+        if (!enum_any(f))
             continue;
-        here = cs == 1 || cs == f->charset;
-        if (str_icmp(face, f->face))
-            r |= here ? 8 : 0;
-        else
-            r |= (f->tt ? 2 : 1) | (font_vector(f) ? 32 : 0) | (here ? 4 : 0) | (f->charset == 2 ? 16 : 0);
+        if (str_icmp(face, f->face)) {
+            if (here)
+                r |= OTHER_CHARSET;
+            continue;
+        }
+        r |= f->tt ? HAS_TRUETYPE : HAS_RASTER;
+        if (font_vector(f))
+            r |= HAS_VECTOR;
+        if (here)
+            r |= HAS_CHARSET;
+        if (f->charset == SYMBOL_CHARSET)
+            r |= HAS_SYMBOL;
     }
     return r;
 }
@@ -795,188 +1031,244 @@ static int face_has(const char *face, int cs)
  *   the default character set, no family and no fixed pitch it is Times New
  *   Roman; with a family or a fixed pitch the TrueType font of it that the
  *   penalties find; else it counts for nothing.
- * - OUT_TT_ONLY_PRECIS (7) with a height: a face without a TrueType font is
+ * - OUT_TT_ONLY_PRECIS with a height: a face without a TrueType font is
  *   one no font has.
  *
- * @param lf   the request, changed
- * @param face the face to look for (substituted), changed
+ * @param q the request: its LOGFONT and the face to look for (substituted)
+ *          changed, known set
  */
-static void map_request(LOGFONT *lf, char *face)
+static void map_request(REQUEST *q)
 {
-    BOOL only = lf->lfOutPrecision == 7 && lf->lfHeight;
+    LOGFONT *lf = &q->lf;
+    char *face = q->face;
+    BOOL only = lf->lfOutPrecision == OUT_TT_ONLY_PRECIS && lf->lfHeight;
     int has;
-    known_face = 1;
-    if (!only)
-        lf->lfOutPrecision = lf->lfOutPrecision == 7 ? 0 : lf->lfOutPrecision;
+    q->known = TRUE;
+    if (!only && lf->lfOutPrecision == OUT_TT_ONLY_PRECIS)
+        lf->lfOutPrecision = 0;
     if (!face[0] && !only)
         return;
     has = face_has(face, lf->lfCharSet);
     /* a PostScript printer's name for its symbol font (GD19, "names") */
-    if (!(has & 3) && (!str_icmp(face, "Zapf Dingbats") || !str_icmp(face, "ZapfDingbats"))) {
+    if (!(has & (HAS_RASTER | HAS_TRUETYPE)) &&
+        (!str_icmp(face, "Zapf Dingbats") || !str_icmp(face, "ZapfDingbats"))) {
         face[0] = 0;
-        lf->lfCharSet = 2;
+        lf->lfCharSet = SYMBOL_CHARSET;
         return;
     }
-    if ((has & 16) && ((has & 1) || !str_icmp(face, "Symbol")))
-        lf->lfCharSet = 2;
-    else if ((has & 3) && !(has & 4) && (has & 8)) {
+    if ((has & HAS_SYMBOL) && ((has & HAS_RASTER) || !str_icmp(face, "Symbol")))
+        lf->lfCharSet = SYMBOL_CHARSET;
+    else if ((has & (HAS_RASTER | HAS_TRUETYPE)) && !(has & HAS_CHARSET) && (has & OTHER_CHARSET)) {
         face[0] = 0;
         if (!only)
             return;
     }
-    if (only ? has & 2 : has & 3)
+    if (has & (only ? HAS_TRUETYPE : HAS_RASTER | HAS_TRUETYPE))
         return;
-    known_face = 0;
-    if (lf->lfHeight && (lf->lfWeight == 400 || lf->lfWeight == 700) && lf->lfCharSet <= 1) {
-        if (!(lf->lfPitchAndFamily & 0xF0) && (lf->lfPitchAndFamily & 3) != 1) {
-            char def[LF_FACESIZE];
-            substitute("Times New Roman", def);
-            if (face_has(def, 1) & 2)
-                lstrcpy(face, def);
-        }
-    } else
+    q->known = FALSE;
+    if (!lf->lfHeight || (lf->lfWeight != FW_NORMAL && lf->lfWeight != FW_BOLD) ||
+        lf->lfCharSet > DEFAULT_CHARSET)
         face[0] = 0;
+    else if (!(lf->lfPitchAndFamily & FF_MASK) && (lf->lfPitchAndFamily & PITCH_MASK) != FIXED_PITCH) {
+        char def[LF_FACESIZE];
+        substitute("Times New Roman", def);
+        if (face_has(def, DEFAULT_CHARSET) & HAS_TRUETYPE)
+            lstrcpy(face, def);
+    }
 }
 
-/* the best font for lf (device units), with its factors */
-static XP font_map(const LOGFONT __far *plf, int h0, int *psx, int *psy)
+/**
+ * @brief The best font for a request.
+ *
+ * GD13 and GD11 on 3.1: a TrueType font chosen below 10 pixels per em for a
+ * face asked gives way to a raster font of exactly the size in a character
+ * set the request takes, whatever its face, the last such in the table
+ * ("Arial" -7 is Small Fonts' 8-pixel font, -8 MS Serif's 10-pixel one, which
+ * SMALLE.FON lists after Small Fonts' 10-pixel one; -6, which no raster font
+ * is, and -10 are Arial; "Symbol" -9 is Symbol, no raster font of its
+ * character set being 9).
+ *
+ * @param lf the request, in device units
+ * @param h0 the height for one of 0
+ * @param sx receives the factor across
+ * @param sy ... and down
+ * @return the font, or 0
+ */
+static XP font_map(const LOGFONT *lf, int h0, int *sx, int *sy)
 {
-    LOGFONT req, *lf = &req;
-    char face[LF_FACESIZE];
-    XP x, best = 0;
-    long bp = 0x7FFFFFFFL;
-    int h = plf->lfHeight ? plf->lfHeight : h0, sx, sy;
-    XP bexact = 0;
-    int best_small = 0;
-    req = *plf;
-    substitute(lf->lfFaceName, face);
-    if ((lf->lfPitchAndFamily & 3) == 1 && fixed_face[0] && !str_icmp(face, "System")) {
-        int i;
-        for (i = 0; i < LF_FACESIZE; i++)
-            face[i] = fixed_face[i];
-    }
-    map_request(lf, face);
-    *psx = *psy = 1;
-    for (x = fonts; x; x = ((LPFONT)xptr(x))->next) {
+    REQUEST q;
+    MATCH m;
+    XP x, best = 0, last_exact = 0;
+    long bp = NO_CANDIDATE;
+    BOOL small = FALSE;
+    q.lf = *lf;
+    q.h = lf->lfHeight ? lf->lfHeight : h0;
+    substitute(lf->lfFaceName, q.face);
+    if ((lf->lfPitchAndFamily & PITCH_MASK) == FIXED_PITCH && fixed_face[0] &&
+        !str_icmp(q.face, "System"))
+        face_copy(q.face, fixed_face);
+    map_request(&q);
+    *sx = *sy = 1;
+    EACH_FONT(x) {
         long p;
-        if (lf->lfOutPrecision == 7 && !((LPFONT)xptr(x))->tt)
-            continue;                   /* OUT_TT_ONLY_PRECIS */
-        p = penalty(xptr(x), lf, face, h, &sx, &sy);
+        if (q.lf.lfOutPrecision == OUT_TT_ONLY_PRECIS && !FONT(x)->tt)
+            continue;
+        p = penalty(&q, FONT(x), &m);
         if (p < bp) {
             bp = p;
             best = x;
-            best_small = tt_small;
-            *psx = sx;
-            *psy = sy;
+            small = m.small;
+            *sx = m.sx;
+            *sy = m.sy;
         }
-        if (exact)                      /* the last in the table */
-            bexact = x;
+        if (m.exact)
+            last_exact = x;
     }
-    /* GD13 and GD11 on 3.1: a TrueType font chosen below 10 pixels per
-       em for a face asked gives way to a raster font of exactly the size
-       in a character set the request takes, whatever its face, the
-       last such in the table ("Arial" -7 is Small Fonts' 8-pixel font,
-       -8 MS Serif's 10-pixel one, which SMALLE.FON lists after Small
-       Fonts' 10-pixel one; -6,
-       which no raster font is, and -10 are Arial; "Symbol" -9 is Symbol,
-       no raster font of its character set being 9) */
-    if (best_small && face[0] && bexact && !(face_has(face, 1) & 32)) {
-        best = bexact;
-        *psx = *psy = 1;
+    if (small && q.face[0] && last_exact && !(face_has(q.face, DEFAULT_CHARSET) & HAS_VECTOR)) {
+        *sx = *sy = 1;
+        return last_exact;
     }
     return best;
 }
 
-/* The font as the driver gets it: a .FNT image at offset 0 of its own
-   segment, FONTINFO at 42h, dfBitsPointer = selector:dfBitsOffset.
-   VGA.DRV sets RC_BIGFONT, so GDI hands it Windows 3.x fonts only (DDK,
-   GDIINFO): a 2.x raster font is converted. Observed (GD1, the System
-   font): dfFlags 2 (DFF_PROPORTIONAL), the 3.x header fields zero, the
-   character table of 3.x entries (width, 32-bit offset) at 94h, the bits
-   right after it (dfBitsOffset 5DAh for 225 + 1 characters) and the face
-   name moved by as much (dfFace 171Ah). */
+/* ---- the font as the driver gets it ----
+
+   A .FNT image at offset 0 of its own segment, FONTINFO at 42h,
+   dfBitsPointer = selector:dfBitsOffset. VGA.DRV sets RC_BIGFONT, so GDI
+   hands it Windows 3.x fonts only (DDK, GDIINFO): a 2.x raster font is
+   converted. Observed (GD1, the System font): dfFlags 2
+   (DFF_PROPORTIONAL), the 3.x header fields zero, the character table of
+   3.x entries (width, 32-bit offset) at 94h, the bits right after it
+   (dfBitsOffset 5DAh for 225 + 1 characters) and the face name moved by as
+   much (dfFace 171Ah). */
+
 static LPFONTINFO font_scale(LPFONT s, LPFONTINFO bf);
 
-static LPFONTINFO font_info(XP xf)
+/** @brief A font's character table's entries: one more than it has characters. */
+static WORD glyph_count(LPFONTINFO fi)
 {
-    LPFONT f = xptr(xf);
-    HRSRC r;
-    BYTE __far *p, __far *base;
+    return fi->dfLastChar - fi->dfFirstChar + 2;
+}
+
+/**
+ * @brief Allocates a font's own image.
+ * @param f    the font: hMem becomes the block, 0 without memory
+ * @param size its bytes
+ * @return the image, locked and zeroed, or NULL
+ */
+static LPFNT3 image_alloc(LPFONT f, DWORD size)
+{
+    LPFNT3 q;
+    f->hMem = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT | GMEM_SHARE, size);
+    if (!f->hMem)
+        return 0;
+    q = GlobalLock(f->hMem);
+    if (!q) {
+        GlobalFree(f->hMem);
+        f->hMem = 0;
+    }
+    return q;
+}
+
+/** @brief Points a font at its bits, which are in its own segment. */
+static void bits_here(LPFONTINFO fi)
+{
+    LPFNT3 q = FNT_OF(fi);
+    fi->dfBitsPointer = MAKELP(SELECTOROF(q), OFFSETOF(q) + (WORD)fi->dfBitsOffset);
+}
+
+/**
+ * @brief A 2.x raster font made a 3.x one, in hMem.
+ * @param f   the font
+ * @param p   its resource
+ * @param res the resource's bytes
+ * @return the new image's FONTINFO; NULL: no memory, or a malformed file
+ *         (characters, bits or the new size out of range): no font
+ */
+static LPFONTINFO font_convert(LPFONT f, LPFNT2 p, DWORD res)
+{
+    LPFONTINFO fi = &p->fi;
+    WORD n = glyph_count(fi), i;
+    DWORD oldBits = fi->dfBitsOffset, size = min(p->head.dfSize, res), newSize;
+    DWORD newBits = FNT3_HEAD + (DWORD)n * sizeof(GLYPH3);
+    long delta = (long)newBits - (long)oldBits;
+    LPFNT3 q;
+    if (!p->head.dfSize)
+        size = res;
+    newSize = size + delta;
+    if (fi->dfLastChar < fi->dfFirstChar || oldBits > size ||
+        oldBits < FNT2_HEAD + (DWORD)n * sizeof(GLYPH2) || newSize > 0xFFF0L)
+        return 0;
+    q = image_alloc(f, newSize);
+    if (!q)
+        return 0;
+    mem_copy(q, p, FNT2_HEAD);
+    q->head.dfVersion = 0x300;
+    q->head.dfSize = newSize;
+    q->dfFlags = fi->dfPitchAndFamily & TMPF_VARIABLE ? DFF_PROPORTIONAL : DFF_FIXED;
+    for (i = 0; i < n; i++) {
+        q->glyph[i].width = p->glyph[i].width;
+        q->glyph[i].off = p->glyph[i].off + delta;
+    }
+    mem_copy((BYTE __far *)q + (WORD)newBits, (BYTE __far *)p + (WORD)oldBits, (WORD)(size - oldBits));
+    q->fi.dfBitsOffset = newBits;
+    if (q->fi.dfFace >= oldBits)
+        q->fi.dfFace += delta;
+    if (q->fi.dfDevice >= oldBits)
+        q->fi.dfDevice += delta;
+    return &q->fi;
+}
+
+/**
+ * @brief Loads a font of a module.
+ * @param f the font: hRes, or hMem for a converted one, holds it
+ * @return its FONTINFO, or NULL
+ */
+static LPFONTINFO font_load(LPFONT f)
+{
+    HRSRC r = FindResource(f->hMod, MAKEINTRESOURCE(f->resId), MAKEINTRESOURCE(RT_FONT));
+    LPFNT2 p;
     LPFONTINFO fi;
-    if (f->fi)
-        return f->fi;
-    if (f->base && f->tt) {             /* a TrueType size */
-        LPFONTINFO fi = tt_info(xf);
-        f = xptr(xf);
-        f->fi = fi;
-        return fi;
-    }
-    if (f->base) {                      /* a scaled copy */
-        LPFONTINFO bf = font_info(f->base);
-        f = xptr(xf);
-        f->fi = !bf ? 0 : font_vector(f) ? vec_info(xf, bf) : font_scale(f, bf);
-        return f->fi;
-    }
-    r = FindResource(f->hMod, MAKEINTRESOURCE(f->resId), MAKEINTRESOURCE(RT_FONT));
     if (!r)
         return 0;
     f->hRes = LoadResource(f->hMod, r);
     p = f->hRes ? LockResource(f->hRes) : 0;
     if (!p)
         return 0;
-    base = p;
-    fi = (LPFONTINFO)(p + 0x42);
-    if (*(WORD __far *)p < 0x300 && !(fi->dfType & 1)) {
-        WORD n = fi->dfLastChar - fi->dfFirstChar + 2, i;
-        DWORD oldBits = fi->dfBitsOffset, size = SizeofResource(f->hMod, r);
-        DWORD newBits = 0x94 + (DWORD)n * 6, newSize;
-        long delta = (long)newBits - (long)oldBits;
-        WORD __far *ot = (WORD __far *)(p + 0x76);
-        BYTE __far *q;
-        LPFONTINFO nf;
-        if (*(DWORD __far *)(p + 2) && *(DWORD __far *)(p + 2) < size)
-            size = *(DWORD __far *)(p + 2);
-        newSize = size + delta;
-        /* a malformed file (characters, bits or the new size out of
-           range) is not converted: no font */
-        if (fi->dfLastChar < fi->dfFirstChar || oldBits > size || oldBits < 0x76 + 4L * n ||
-            newSize > 0xFFF0L)
-            q = 0;
-        else {
-            f->hMem = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT | GMEM_SHARE, newSize);
-            q = f->hMem ? GlobalLock(f->hMem) : 0;
-        }
-        if (!q) {
-            if (f->hMem)
-                GlobalFree(f->hMem);
-            f->hMem = 0;
-            GlobalUnlock(f->hRes);
-            FreeResource(f->hRes);
-            f->hRes = 0;
-            return 0;
-        }
-        mem_copy(q, p, 0x76);
-        *(WORD __far *)q = 0x300;
-        *(DWORD __far *)(q + 2) = newSize;
-        nf = (LPFONTINFO)(q + 0x42);
-        *(DWORD __far *)(q + 0x76) = (fi->dfPitchAndFamily & 1) ? 2 : 1;
-        for (i = 0; i < n; i++) {
-            *(WORD __far *)(q + 0x94 + i * 6) = ot[i * 2];
-            *(DWORD __far *)(q + 0x94 + i * 6 + 2) = ot[i * 2 + 1] + delta;
-        }
-        mem_copy(q + (WORD)newBits, p + (WORD)oldBits, (WORD)(size - oldBits));
-        nf->dfBitsOffset = newBits;
-        if (nf->dfFace >= oldBits)
-            nf->dfFace += delta;
-        if (nf->dfDevice >= oldBits)
-            nf->dfDevice += delta;
+    fi = &p->fi;
+    if (p->head.dfVersion < 0x300 && !(fi->dfType & PF_VECTOR)) {
+        fi = font_convert(f, p, SizeofResource(f->hMod, r));
         GlobalUnlock(f->hRes);
         FreeResource(f->hRes);
         f->hRes = 0;
-        base = q;
-        fi = nf;
     }
-    fi->dfBitsPointer = MAKELP(SELECTOROF(base), OFFSETOF(base) + (WORD)fi->dfBitsOffset);
+    if (fi)
+        bits_here(fi);
+    return fi;
+}
+
+/**
+ * @brief A font's FONTINFO, loaded or made the first time.
+ * @param xf the font
+ * @return it, or NULL
+ */
+static LPFONTINFO font_info(XP xf)
+{
+    LPFONT f = FONT(xf);
+    LPFONTINFO fi;
+    if (f->fi)
+        return f->fi;
+    if (!f->base)
+        fi = font_load(f);
+    else if (f->tt)                     /* a TrueType size */
+        fi = tt_info(xf);
+    else {                              /* a scaled copy, or a vector font's size */
+        fi = font_info(f->base);
+        f = FONT(xf);
+        if (fi)
+            fi = font_vector(f) ? vec_info(xf, fi) : font_scale(f, fi);
+    }
+    f = FONT(xf);
     f->fi = fi;
     return fi;
 }
@@ -987,53 +1279,47 @@ LPFONTINFO font_base_info(LPFONT f)
     return f->base ? font_info(f->base) : f->fi;
 }
 
-/* a byte of a block over 64K (selectors __AHINCR apart) */
+/** @brief A byte of a block over 64K. @param base an address in it @param off from there on */
 BYTE __far *font_huge(BYTE __far *base, DWORD off)
 {
-    off += OFFSETOF(base);
-    return (BYTE __far *)MAKELP(SELECTOROF(base) + (WORD)(off >> 16) * gdi_ahincr, (WORD)off);
+    return huge_ptr(base, OFFSETOF(base) + off);
 }
 
-/* The scaled copy of a font as 3.1's GDI hands it to the driver (GD12,
-   GD1's log, ARCHITECTURE.md 11.10): a 3.x font of its own; dfPoints,
-   dfVertRes, dfAscent, the leadings and dfPixHeight times y, dfHorizRes,
-   dfPixWidth, the widths and dfWidthBytes times x, dfDevice 0; the
-   character table at 94h, the face name right after it, the bits after
-   the name (at an even offset); each character's bitmap as many columns
-   as the unscaled one's times x (8 pixels each, top first), every pixel
-   an x by y block. Unscaled fields (dfFlags and on) are the font's. */
+/**
+ * @brief The scaled copy of a font as 3.1's GDI hands it to the driver
+ *        (GD12, GD1's log, ARCHITECTURE.md 11.10): a 3.x font of its own.
+ *
+ * dfPoints, dfVertRes, dfAscent, the leadings and dfPixHeight times y,
+ * dfHorizRes, dfPixWidth, the widths and dfWidthBytes times x, dfDevice 0;
+ * the character table at 94h, the face name right after it, the bits after
+ * the name (at an even offset); each character's bitmap as many columns as
+ * the unscaled one's times x (8 pixels each, top first), every pixel an x by
+ * y block. Unscaled fields (dfFlags and on) are the font's.
+ *
+ * Only the header and the table are made now; the bits (the block grown to
+ * its whole size) when the font is drawn (font_bits): measuring a font 1000
+ * pixels high (Clock does) needs no block of 800K.
+ *
+ * @param s  the copy, its factors set
+ * @param bf the font
+ * @return the copy's FONTINFO, or NULL: no memory
+ */
 static LPFONTINFO font_scale(LPFONT s, LPFONTINFO bf)
 {
-    BYTE __far *src = (BYTE __far *)bf - 0x42, __far *q;
-    WORD n = bf->dfLastChar - bf->dfFirstChar + 2, i, sx = s->sx, sy = s->sy;
-    WORD bh = bf->dfPixHeight, h = bh * sy, flen;
-    DWORD off, size, bits;
+    LPFNT3 src = FNT_OF(bf), q;
+    WORD n = glyph_count(bf), i, sx = s->sx, sy = s->sy, h = bf->dfPixHeight * sy, flen = 0;
+    DWORD off, bits, face = FNT3_HEAD + (DWORD)n * sizeof(GLYPH3);
     LPFONTINFO fi;
     /* the face name, after the bits: past 64K in a font that big (as
        many characters as a LOGFONT's) */
-    for (flen = 0; flen < LF_FACESIZE - 1 && *font_huge(src, bf->dfFace + flen); flen++)
-        ;
-    bits = (0x94 + (DWORD)n * 6 + flen + 2) & ~1UL;
-    size = bits;
-    for (i = 0; i < n; i++) {
-        WORD w = *(WORD __far *)(src + 0x94 + i * 6);
-        size += (DWORD)((w + 7) >> 3) * sx * h;
-    }
-    /* the header and the table now; the bits (the block grown to its
-       whole size) only when the font is drawn (font_bits): measuring a
-       font 1000 pixels high (Clock does) needs no block of 800K */
-    s->hMem = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT | GMEM_SHARE, bits);
-    q = s->hMem ? GlobalLock(s->hMem) : 0;
-    if (!q) {
-        if (s->hMem)
-            GlobalFree(s->hMem);
-        s->hMem = 0;
+    while (flen < LF_FACESIZE - 1 && *font_huge((BYTE __far *)src, bf->dfFace + flen))
+        flen++;
+    bits = (face + flen + 2) & ~1UL;
+    q = image_alloc(s, bits);
+    if (!q)
         return 0;
-    }
-    mem_copy(q, src, 0x94);
-    *(WORD __far *)q = 0x300;
-    *(DWORD __far *)(q + 2) = size;
-    fi = (LPFONTINFO)(q + 0x42);
+    mem_copy(q, src, FNT3_HEAD);
+    fi = &q->fi;
     fi->dfPoints *= sy;
     fi->dfVertRes *= sy;
     fi->dfHorizRes *= sx;
@@ -1046,41 +1332,106 @@ static LPFONTINFO font_scale(LPFONT s, LPFONTINFO bf)
     fi->dfMaxWidth *= sx;
     fi->dfWidthBytes *= sx;
     fi->dfDevice = 0;
-    fi->dfFace = 0x94 + (DWORD)n * 6;
+    fi->dfFace = face;
     for (i = 0; i < flen; i++)
-        q[(WORD)fi->dfFace + i] = *font_huge(src, bf->dfFace + i);
+        ((BYTE __far *)q)[(WORD)face + i] = *font_huge((BYTE __far *)src, bf->dfFace + i);
     fi->dfBitsOffset = bits;
     off = bits;
     for (i = 0; i < n; i++) {
-        WORD w = *(WORD __far *)(src + 0x94 + i * 6);
-        *(WORD __far *)(q + 0x94 + i * 6) = w * sx;
-        *(DWORD __far *)(q + 0x94 + i * 6 + 2) = off;
+        WORD w = src->glyph[i].width;
+        q->glyph[i].width = w * sx;
+        q->glyph[i].off = off;
         off += (DWORD)((w + 7) >> 3) * sx * h;
     }
-    fi->dfBitsPointer = MAKELP(SELECTOROF(q), OFFSETOF(q) + (WORD)bits);
+    q->head.dfVersion = 0x300;
+    q->head.dfSize = off;               /* (with the bits) */
+    bits_here(fi);
     s->bits = 0;
     return fi;
 }
 
-/* the bits of a font before it is drawn: a scaled copy's are made the
-   first time (its block grows, so its FONTINFO may move: callers take
-   f->fi again); FALSE: no room for them (the table's offsets are past
-   the block's end: the text cannot be drawn) */
+#define ROWMAX 64                       /* a scaled glyph's columns: 512 pixels */
+
+/**
+ * @brief One row of a glyph, each pixel sx times.
+ * @param row   receives it, a byte a column
+ * @param ncols its columns, at most ROWMAX
+ * @param src   the glyph's font
+ * @param at    the row's first byte there
+ * @param bh    from one column's byte to the next's
+ * @param w     the glyph's pixels
+ * @param sx    the factor
+ */
+static void row_scale(BYTE *row, WORD ncols, BYTE __far *src, DWORD at, WORD bh, WORD w, WORD sx)
+{
+    WORD x, k, to, end;
+    mem_set(row, 0, ncols);
+    for (x = 0; x < w; x += 8, at += bh) {
+        BYTE b = *font_huge(src, at);
+        for (k = 0; b; k++, b <<= 1) {
+            if (!(b & 0x80) || x + k >= w)
+                continue;
+            to = (x + k) * sx;
+            end = min(to + sx, ncols * 8);
+            for (; to < end; to++)
+                row[to >> 3] |= (BYTE)(0x80 >> (to & 7));
+        }
+    }
+}
+
+/**
+ * @brief One glyph of a scaled copy.
+ * @param q   the copy's image, zeroed bits
+ * @param to  the glyph there
+ * @param src the font's image
+ * @param g   the glyph there
+ * @param bh  the font's height
+ * @param sx  the factors
+ * @param sy  ...
+ */
+static void glyph_scale(BYTE __far *q, DWORD to, BYTE __far *src, const GLYPH3 __far *g, WORD bh,
+                        WORD sx, WORD sy)
+{
+    BYTE row[ROWMAX];
+    WORD ncols = min(((g->width + 7) >> 3) * sx, ROWMAX), h = bh * sy, r, c, dy;
+    for (r = 0; r < bh; r++, to += sy) {
+        DWORD at = to;
+        row_scale(row, ncols, src, g->off + r, bh, g->width, sx);
+        for (c = 0; c < ncols; c++, at += h) {
+            if (!row[c])
+                continue;
+            if (LOWORD(at) <= 0xFFFF - sy)      /* (sy rows in one segment) */
+                mem_set(huge_ptr(q, at), row[c], sy);
+            else
+                for (dy = 0; dy < sy; dy++)
+                    *(BYTE __far *)huge_ptr(q, at + dy) = row[c];
+        }
+    }
+}
+
+/**
+ * @brief The bits of a font before it is drawn: a scaled copy's are made the
+ *        first time (its block grows, so its FONTINFO may move: callers take
+ *        f->fi again).
+ * @param s the font
+ * @return FALSE: no room for them (the table's offsets are past the block's
+ *         end: the text cannot be drawn)
+ */
 BOOL font_bits(LPFONT s)
 {
-    LPFONTINFO bf, fi;
-    BYTE __far *src, __far *q;
-    WORD n, i, sx, sy, bh, h, r, c, dy, j;
+    LPFONTINFO bf;
+    LPFNT3 src, q;
+    WORD n, i;
     DWORD size;
-    BYTE row[64];
     HGLOBAL hn;
     if (!s || !s->base || s->bits || !s->fi || s->tt || font_vector(s))
         return TRUE;
     bf = font_info(s->base);
     if (!bf)
         return TRUE;
-    src = (BYTE __far *)bf - 0x42;
-    size = *(DWORD __far *)((BYTE __far *)s->fi - 0x42 + 2);
+    n = glyph_count(bf);
+    src = FNT_OF(bf);
+    size = FNT_OF(s->fi)->head.dfSize;
     GlobalUnlock(s->hMem);
     hn = GlobalReAlloc(s->hMem, size, GMEM_MOVEABLE | GMEM_ZEROINIT);
     if (hn)
@@ -1088,56 +1439,27 @@ BOOL font_bits(LPFONT s)
     q = GlobalLock(s->hMem);
     if (!q)
         return FALSE;                   /* (defensive: a moveable block's lock) */
-    fi = (LPFONTINFO)(q + 0x42);
-    s->fi = fi;
-    fi->dfBitsPointer = MAKELP(SELECTOROF(q), OFFSETOF(q) + (WORD)fi->dfBitsOffset);
+    s->fi = &q->fi;
+    bits_here(s->fi);
     if (!hn)
         return FALSE;                   /* no room (tried again next time) */
     s->bits = 1;
-    n = bf->dfLastChar - bf->dfFirstChar + 2;
-    sx = s->sx;
-    sy = s->sy;
-    bh = bf->dfPixHeight;
-    h = bh * sy;
-    for (i = 0; i < n; i++) {
-        BYTE __far *e = src + 0x94 + i * 6;
-        WORD w = *(WORD __far *)e, ncols = ((w + 7) >> 3) * sx;
-        DWORD goff = *(DWORD __far *)(e + 2);
-        DWORD off = *(DWORD __far *)(q + 0x94 + i * 6 + 2);
-        if (ncols > sizeof row)
-            ncols = sizeof row;         /* (a glyph over 512 pixels wide) */
-        for (r = 0; r < bh; r++) {
-            BYTE b = 0;
-            /* the source row's pixels, each x times */
-            for (c = 0; c < ncols; c++)
-                row[c] = 0;
-            for (j = 0; j < w; j++) {
-                if (!(j & 7)) {
-                    b = *font_huge(src, goff + (DWORD)(j >> 3) * bh + r);
-                    if (!b) {
-                        j += 7;         /* (the loop's j++ makes it 8) */
-                        continue;
-                    }
-                }
-                if (b & (0x80 >> (j & 7))) {
-                    WORD p = j * sx, e2 = p + sx;
-                    for (; p < e2 && (p >> 3) < ncols; p++)
-                        row[p >> 3] |= (BYTE)(0x80 >> (p & 7));
-                }
-            }
-            for (c = 0; c < ncols; c++) {
-                if (!row[c])
-                    continue;
-                for (dy = 0; dy < sy; dy++)
-                    *font_huge(q, off + (DWORD)c * h + r * sy + dy) = row[c];
-            }
-        }
-    }
+    for (i = 0; i < n; i++)
+        glyph_scale((BYTE __far *)q, q->glyph[i].off, (BYTE __far *)src, &src->glyph[i],
+                    bf->dfPixHeight, s->sx, s->sy);
     return TRUE;
 }
 
-/* the entry of base font xb scaled sx by sy: one a DC has already, or a
-   new one */
+/**
+ * @brief The entry of a font at a scale or size: one there is already, now
+ *        the most recently used, or a new one.
+ * @param xb    the font
+ * @param sx    the factor across (TrueType: 2 slanted)
+ * @param sy    ... and down (TrueType: 2 turned)
+ * @param ppem  a TrueType or vector font's size, else 0
+ * @param xppem ... across
+ * @return the entry, or 0: no memory
+ */
 static XP font_scaled(XP xb, int sx, int sy, WORD ppem, WORD xppem)
 {
     XP xs;
@@ -1172,6 +1494,7 @@ static XP font_scaled(XP xb, int sx, int sy, WORD ppem, WORD xppem)
     return xs;
 }
 
+/** @brief A DC's realized font, NULL for none. */
 LPFONT dc_font(LPDC dc)
 {
     return dc->xFont ? (LPFONT)xptr(dc->xFont) : (LPFONT)0;
@@ -1192,46 +1515,60 @@ LPFONT dc_font(LPDC dc)
    recent few kept), one for each PDEVICE and LOGFONT. */
 typedef struct { LPVOID pdev; LOGFONT lf; TEXTXFORM tx; } DEVKEY;
 
+/** @brief What a device font was realized for. */
 static DEVKEY __far *dev_key(LPFONT f)
 {
     return (DEVKEY __far *)((BYTE __far *)f->fi + f->devsize);
 }
 
-static XP dev_font(LPDC dc, const LOGFONT __far *lf)
+/** @brief Are two blocks of n bytes the same? */
+static BOOL same_bytes(const void __far *a, const void __far *b, WORD n)
+{
+    const BYTE __far *p = a, __far *q = b;
+    while (n && *p == *q)
+        n--, p++, q++;
+    return !n;
+}
+
+/** @brief The device font there is already for a LOGFONT. @return its entry, or 0 */
+static XP dev_find(LPDC dc, const LOGFONT *lf)
+{
+    XP x;
+    for (x = scaled; x; x = FONT(x)->next) {
+        LPFONT f = FONT(x);
+        DEVKEY __far *k;
+        if (!f->dev)
+            continue;
+        k = dev_key(f);
+        if (k->pdev == dc->lpPDevice && same_bytes(&k->lf, lf, sizeof(LOGFONT)))
+            return x;
+    }
+    return 0;
+}
+
+/**
+ * @brief Has the driver realize a font of its own.
+ * @param dc   the DC
+ * @param lf   the font asked
+ * @param size receives the physical font's bytes
+ * @return a locked block with the physical font and its DEVKEY, or 0
+ */
+static HGLOBAL dev_realize(LPDC dc, const LOGFONT *lf, WORD *size)
 {
     DRVREALIZE rz = (DRVREALIZE)dc->dev->fn[DRV_REALIZEOBJECT];
     TEXTXFORM tx;
-    DWORD size;
     HGLOBAL h;
     BYTE __far *p;
-    LPFONTINFO fi;
     DEVKEY __far *k;
-    LPFONT f;
-    XP x;
-    WORD i;
-    for (x = scaled; x; x = f->next) {
-        f = xptr(x);
-        if (f->dev) {
-            const BYTE __far *a, __far *b;
-            k = dev_key(f);
-            if (k->pdev != dc->lpPDevice)
-                continue;
-            a = (const BYTE __far *)&k->lf;
-            b = (const BYTE __far *)lf;
-            for (i = 0; i < sizeof(LOGFONT) && a[i] == b[i]; i++)
-                ;
-            if (i == sizeof(LOGFONT))
-                return x;
-        }
-    }
+    WORD n;
     if (!rz)
         return 0;
     mem_set(&tx, 0, sizeof tx);
     /* (the size in AX: Adobe Type Manager's leaves DX as it was) */
-    size = LOWORD(rz(dc->lpPDevice, OBJ_FONT, (LPVOID)lf, 0, (TEXTXFORM __far *)&tx));
-    if (!size || size < sizeof(FONTINFO) || size > 0xF000L)
+    *size = n = LOWORD(rz(dc->lpPDevice, OBJ_FONT, (LPVOID)lf, 0, (TEXTXFORM __far *)&tx));
+    if (n < sizeof(FONTINFO) || n > 0xF000)
         return 0;
-    h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT | GMEM_SHARE, size + sizeof(DEVKEY));
+    h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT | GMEM_SHARE, (DWORD)n + sizeof(DEVKEY));
     p = h ? GlobalLock(h) : 0;
     if (!p) {
         if (h)
@@ -1241,22 +1578,47 @@ static XP dev_font(LPDC dc, const LOGFONT __far *lf)
     mem_set(&tx, 0, sizeof tx);
     /* (its result not looked at, as for pens and brushes: dc.c) */
     rz(dc->lpPDevice, OBJ_FONT, (LPVOID)lf, p, (TEXTXFORM __far *)&tx);
-    if (!(x = xalloc(sizeof(FONTENT)))) {
-        GlobalUnlock(h);
-        GlobalFree(h);
+    k = (DEVKEY __far *)(p + n);
+    k->pdev = dc->lpPDevice;
+    k->lf = *lf;
+    k->tx = tx;
+    return h;
+}
+
+/**
+ * @brief The device's font for a LOGFONT.
+ *
+ * Only a font of the face asked (or of any face, none asked): a driver that
+ * realizes every LOGFONT (a printer's) does not take the place of the
+ * TrueType and raster faces (UNVERIFIED: 3.1's mapper weighs device fonts
+ * against GDI's; Adobe Type Manager's faces are the ones asked). A device
+ * that cannot draw GDI's fonts (dpText without TC_RA_ABLE) has its own for
+ * any face (PRT with TTY.DRV on 3.1's GDI).
+ *
+ * @param dc the DC
+ * @param lf the font asked, in device units
+ * @return its entry, or 0
+ */
+static XP dev_font(LPDC dc, const LOGFONT *lf)
+{
+    HGLOBAL h;
+    BYTE __far *p;
+    LPFONTINFO fi;
+    LPFONT f;
+    WORD size, i;
+    XP x = dev_find(dc, lf);
+    if (x || !(h = dev_realize(dc, lf, &size)))
+        return x;
+    x = xalloc(sizeof(FONTENT));
+    if (!x) {
+        block_free(h);
         return 0;
     }
-    f = xptr(x);
+    p = GlobalLock(h);
+    GlobalUnlock(h);                    /* (it stays locked: dev_realize) */
+    f = FONT(x);
     mem_set(f, 0, sizeof(FONTENT));
     fi = (LPFONTINFO)p;
-    f->hMem = h;
-    f->fi = fi;
-    f->dev = 1;
-    f->devsize = (WORD)size;
-    k = dev_key(f);
-    k->pdev = dc->lpPDevice;
-    mem_copy(&k->lf, lf, sizeof(LOGFONT));
-    k->tx = tx;
     /* (dfFace: the name's offset in the physical font) */
     if (fi->dfFace && fi->dfFace < size)
         for (i = 0; i < LF_FACESIZE - 1 && fi->dfFace + i < size && p[(WORD)fi->dfFace + i]; i++)
@@ -1266,19 +1628,15 @@ static XP dev_font(LPDC dc, const LOGFONT __far *lf)
     gdi_log(" -> ");
     gdi_log(f->face);
     gdi_log("\r\n");
-    /* only a font of the face asked (or of any face, none asked): a
-       driver that realizes every LOGFONT (a printer's) does not take the
-       place of the TrueType and raster faces (UNVERIFIED: 3.1's mapper
-       weighs device fonts against GDI's; Adobe Type Manager's faces are
-       the ones asked). A device that cannot draw GDI's fonts (dpText
-       without TC_RA_ABLE) has its own for any face (PRT with TTY.DRV on
-       3.1's GDI) */
-    if ((dc->dev->info.dpText & 0x2000) && lf->lfFaceName[0] && str_icmp(f->face, lf->lfFaceName)) {
+    if ((dc->dev->info.dpText & TC_RA_ABLE) && lf->lfFaceName[0] && str_icmp(f->face, lf->lfFaceName)) {
         xfree(x);
-        GlobalUnlock(h);
-        GlobalFree(h);
+        block_free(h);
         return 0;
     }
+    f->hMem = h;
+    f->fi = fi;
+    f->dev = 1;
+    f->devsize = size;
     f->height = fi->dfPixHeight;
     f->avgWidth = fi->dfAvgWidth;
     f->weight = fi->dfWeight;
@@ -1329,129 +1687,178 @@ static BOOL dev_first_font(LPDC dc, LOGFONT __far *lf)
     return TRUE;
 }
 
+/* ---- realizing a DC's font ---- */
+
+/**
+ * @brief Is a font one of the stock fonts? It keeps its size in device units
+ *        (GD8 on 3.1: the default System font at 2:1 is System 16, not 16 x
+ *        2; GD5: MM_LOMETRIC too; UNVERIFIED for those other than
+ *        SYSTEM_FONT), and its LOGFONT's width is not asked for (FN1 on 3.1:
+ *        ANSI_VAR_FONT, Helv 12 x 9, is MS Sans Serif's 13-pixel font,
+ *        average width 5, not one scaled to 9).
+ */
+static BOOL stock_font(HFONT h)
+{
+    int i;
+    for (i = 10; i < 20; i++)
+        if (stock[i] == h)
+            return TRUE;
+    return FALSE;
+}
+
+/**
+ * @brief The device's font for a request.
+ * @param dc   the DC
+ * @param lf   the request; may be changed
+ * @param dflt it is for the device's default font: a driver with no font
+ *             for no face (Microsoft's PostScript driver) gives its first
+ *             device font as it enumerates it (UNVERIFIED what 3.1's mapper
+ *             weighs)
+ * @return its entry, or 0 (always on VGA: RealizeObject gives 0)
+ */
+static XP realize_device(LPDC dc, LOGFONT *lf, BOOL dflt)
+{
+    XP x = dev_font(dc, lf);
+    if (!x && dflt && dev_first_font(dc, lf))
+        x = dev_font(dc, lf);
+    return x;
+}
+
+/**
+ * @brief A TrueType font's size for a request, at the ppem the height asks.
+ * @param dc   the DC
+ * @param x    the font
+ * @param lf   the request, in device units
+ * @param turn the text is not level
+ * @return its entry, or 0
+ */
+static XP realize_truetype(LPDC dc, XP x, const LOGFONT *lf, BOOL turn)
+{
+    int dpx = dc->dev->info.dpLogPixelsX, dpy = dc->dev->info.dpLogPixelsY;
+    WORD across;
+    int ppem = tt_ppem(x, lf->lfHeight ? lf->lfHeight : twelve_points(dc), lf->lfWidth, &across);
+    /* italic a font lacks: the outline slanted (GD11 on 3.1: tmItalic
+       FFh and no overhang, unlike a raster font's) */
+    BOOL slant = lf->lfItalic && !FONT(x)->italic;
+    /* dots that are not square (a 9-pin printer's 120 by 216 an inch):
+       without a width asked, as wide as the height means there (PRT on
+       3.1's GDI) */
+    if (!lf->lfWidth && dpx != dpy)
+        across = mul_div(ppem, dpx, dpy);
+    return font_scaled(x, slant ? 2 : 1, turn ? 2 : 1, max(ppem, 1), across);
+}
+
+/**
+ * @brief A vector font's size for a request, in logical units (vector.c).
+ * @param dc the DC
+ * @param x  the font
+ * @param h  the height asked, logical
+ * @param w  the width
+ * @return its entry, or 0
+ */
+static XP realize_vector(LPDC dc, XP x, int h, int w)
+{
+    WORD across;
+    if (!font_info(x))
+        return 0;
+    h = vec_size(xptr(x), h ? h : twelve_points(dc), w, dc, &across);
+    return font_scaled(x, 1, 1, h, across);
+}
+
+/**
+ * @brief GDI's own font for a request.
+ * @param dc the DC
+ * @param lf the request, in device units (lfHeight 0: a 12-point character
+ *           height, GD11 on 3.1: 16 pixels on VGA, MS Sans Serif's 20-pixel
+ *           font)
+ * @param fo the font object
+ * @param lw the width asked in logical units
+ * @return its entry, or 0
+ */
+static XP realize_gdi(LPDC dc, const LOGFONT *lf, LPFONTOBJ fo, int lw)
+{
+    int sx, sy;
+    XP x = font_map(lf, twelve_points(dc), &sx, &sy);
+    if (!x)
+        return 0;
+    if (FONT(x)->tt)
+        return realize_truetype(dc, x, lf, fo->lf.lfEscapement % 3600 != 0);
+    if (font_vector(xptr(x)))
+        return realize_vector(dc, x, fo->lf.lfHeight, lw);
+    return sx > 1 || sy > 1 ? font_scaled(x, sx, sy, 0, 0) : x;
+}
+
+/**
+ * @brief Realizes a DC's font, unless it is already.
+ *
+ * The height and width are taken in device units (GD5 on 3.1: in MM_LOMETRIC
+ * and anisotropic modes the font is chosen by its size on the device; a
+ * negative height stays a character height).
+ *
+ * @param dc the DC
+ * @return the font, or NULL
+ */
 LPFONT font_realize(LPDC dc)
 {
     LPFONTOBJ fo = obj_sel(dc->hFont, FONT_MAGIC);
     XP x;
     LPFONT f;
     LOGFONT lf;
-    int i, dh, dw, dwdev, lw, sx, sy;
-    BOOL dflt;
+    int dh, dw, lw;
+    BOOL own, printer = (dc->flags & DCF_PRINTER) != 0, dflt;
     if (!fo)
         return 0;
-    /* the height and width in device units (GD5 on 3.1: in MM_LOMETRIC
-       and anisotropic modes the font is chosen by its size on the
-       device; a negative height stays a character height) */
+    own = stock_font(dc->hFont);
     dh = fo->lf.lfHeight;
-    dw = fo->lf.lfWidth;
-    /* a stock font keeps its size in device units (GD8 on 3.1: the
-       default System font at 2:1 is System 16, not 16 x 2; GD5: MM_LOMETRIC
-       too). UNVERIFIED for the stock fonts other than SYSTEM_FONT */
-    for (i = 10; i < 20 && stock[i] != dc->hFont; i++)
-        ;
-    /* ... and its LOGFONT's width is not asked for (FN1 on 3.1:
-       ANSI_VAR_FONT, Helv 12 x 9, is MS Sans Serif's 13-pixel font,
-       average width 5, not one scaled to 9) */
-    /* (a printer's device font is asked with it: PR1 on 3.1, ANSI_FIXED_FONT
-       on the PostScript driver is its Courier 12 by 9) */
-    dwdev = dw;
-    if (i < 20)
-        dw = 0;
-    lw = dw;
-    if (dc->mapMode != 1 && i == 20) {
-        int v = dc_scale_y(dc, dh);
-        v = v < 0 ? -v : v;
+    dw = lw = own ? 0 : fo->lf.lfWidth;
+    if (dc->mapMode != MM_TEXT && !own) {
+        int v = (int)distance(dc_scale_y(dc, dh));
         dh = dh < 0 ? -v : v;
-        v = dc_scale_x(dc, dw);
-        dw = v < 0 ? -v : v;
+        dw = (int)distance(dc_scale_x(dc, dw));
     }
     if (dc->xFont && dc->hFontOf == dc->hFont && dc->lpPDevOfFont == dc->lpPDevice &&
         dc->fontHt == dh && dc->fontWd == dw)
         return xptr(dc->xFont);
-    /* the object's block ends after the face name */
+    /* (the object's block ends after the face name) */
     mem_set(&lf, 0, sizeof lf);
     mem_copy(&lf, &fo->lf, LF_FIXEDPART);
+    face_copy(lf.lfFaceName, fo->lf.lfFaceName);
     lf.lfHeight = dh;
-    lf.lfWidth = dw;
-    for (i = 0; i < LF_FACESIZE - 1 && fo->lf.lfFaceName[i]; i++)
-        lf.lfFaceName[i] = fo->lf.lfFaceName[i];
+    /* (a printer's device font is asked with a stock font's width: PR1 on
+       3.1, ANSI_FIXED_FONT on the PostScript driver is its Courier 12 by 9) */
+    lf.lfWidth = printer ? fo->lf.lfWidth : dw;
     /* a printer's System and device default fonts are its own default
        font (PR1 on 3.1: the PostScript driver's Courier at 10 points,
        for SYSTEM_FONT and DEVICE_DEFAULT_FONT both): asked of the driver
        with no face and no size */
-    dflt = (dc->flags & DCF_PRINTER) && (dc->hFont == stock[13] || dc->hFont == stock[14]);
+    dflt = printer && (dc->hFont == stock[13] || dc->hFont == stock[14]);
     if (dflt) {
         lf.lfHeight = lf.lfWidth = 0;
         lf.lfFaceName[0] = 0;
-    } else if (dc->flags & DCF_PRINTER)
-        lf.lfWidth = dwdev;
-    /* the driver first: a device font (none on VGA: RealizeObject gives
-       0) */
-    sx = sy = 1;
-    x = dev_font(dc, &lf);
-    /* a driver with no font for no face (Microsoft's PostScript driver):
-       its first device font as it enumerates it (UNVERIFIED what 3.1's
-       mapper weighs) */
-    if (!x && dflt && dev_first_font(dc, &lf))
-        x = dev_font(dc, &lf);
-    lf.lfWidth = dw;
-    /* a printer without a font of its own (Epson's: PRT with ESCP.DRV on
-       3.1's GDI): a fixed one, Courier New at 12 points, ten an inch */
-    if (!x && dflt) {
-        lf.lfPitchAndFamily = 0x31;     /* FIXED_PITCH | FF_MODERN */
-        lstrcpy(lf.lfFaceName, "Courier New");
     }
-    /* lfHeight 0: a 12-point character height (GD11 on 3.1: 16 pixels
-       on VGA, MS Sans Serif's 20-pixel font) */
-    if (!x)
-        x = font_map(&lf, -mul_div(12, dc->dev->info.dpLogPixelsY, 72), &sx, &sy);
+    x = realize_device(dc, &lf, dflt);
+    if (!x) {
+        lf.lfWidth = dw;
+        /* a printer without a font of its own (Epson's: PRT with ESCP.DRV on
+           3.1's GDI): a fixed one, Courier New at 12 points, ten an inch */
+        if (dflt) {
+            lf.lfPitchAndFamily = FIXED_PITCH | FF_MODERN;
+            lstrcpy(lf.lfFaceName, "Courier New");
+        }
+        x = realize_gdi(dc, &lf, fo, lw);
+    }
     if (!x)
         return 0;
-    if (((LPFONT)xptr(x))->dev) {
-        /* (as the driver made it) */
-    } else if (((LPFONT)xptr(x))->tt) {
-        /* TrueType: a size of its own, at the ppem the height asks */
-        WORD xppem;
-        int ppem = tt_ppem(x, lf.lfHeight ? lf.lfHeight : -mul_div(12, dc->dev->info.dpLogPixelsY, 72),
-                           lf.lfWidth, &xppem);
-        /* italic a font lacks: the outline slanted (GD11 on 3.1: tmItalic
-           FFh and no overhang, unlike a raster font's) */
-        int sim = lf.lfItalic && !((LPFONT)xptr(x))->italic;
-        /* dots that are not square (a 9-pin printer's 120 by 216 an inch):
-           without a width asked, as wide as the height means there (PRT on
-           3.1's GDI) */
-        if (!lf.lfWidth && dc->dev->info.dpLogPixelsX != dc->dev->info.dpLogPixelsY)
-            xppem = mul_div(ppem, dc->dev->info.dpLogPixelsX, dc->dev->info.dpLogPixelsY);
-        x = font_scaled(x, sim ? 2 : 1, fo->lf.lfEscapement % 3600 ? 2 : 1, (WORD)(ppem < 1 ? 1 : ppem), xppem);
-        if (!x)
-            return 0;
-    } else if (font_vector(xptr(x))) {
-        /* a vector font: a size of its own too, of cell height and width,
-           in logical units (vector.c) */
-        WORD aw;
-        int h;
-        if (!font_info(x))
-            return 0;
-        h = vec_size(xptr(x), fo->lf.lfHeight ? fo->lf.lfHeight : -mul_div(12, dc->dev->info.dpLogPixelsY, 72),
-                     lw, dc, &aw);
-        if (!(x = font_scaled(x, 1, 1, (WORD)h, aw)))
-            return 0;
-    } else if (sx > 1 || sy > 1) {
-        x = font_scaled(x, sx, sy, 0, 0);
-        if (!x)
-            return 0;
-    }
-    f = xptr(x);
+    f = FONT(x);
     gdi_log("font_realize: ");
     gdi_log(lf.lfFaceName);
     gdi_loghex(" -> height", f->height);
-    gdi_loghex(" x", sx);
-    gdi_loghex(" y", sy);
+    gdi_loghex(" x", f->sx);
+    gdi_loghex(" y", f->sy);
     gdi_log(f->face);
     gdi_log("\r\n");
     if (!font_info(x)) {
-        f = xptr(x);
-        if (f->base)
+        if (FONT(x)->base)
             scaled_reap();
         return 0;
     }
@@ -1460,15 +1867,32 @@ LPFONT font_realize(LPDC dc)
     dc->lpPDevOfFont = dc->lpPDevice;
     dc->fontHt = dh;
     dc->fontWd = dw;
-    /* perhaps the last DC of a removed font or of a scaled copy */
-    font_reap();
+    font_reap();                        /* perhaps the last DC of a removed font or a scaled copy */
     return xptr(x);
 }
 
-/* the TEXTXFORM the driver gets for the DC's realized font f */
+/**
+ * @brief The TEXTXFORM the driver gets for a DC's realized font.
+ *
+ * Bold by the driver (dpText TC_EA_DOUBLE: doubling the weight): 3.1's
+ * dialogs show MS Sans Serif 8 bold, which SSERIFE.FON lacks. GD11 on 3.1:
+ * from a weight 200 above the font's (600 for a 400 font, 900 for System's
+ * 700), the weight then the font's + 300 (700, 1000), scaled or not.
+ * UNVERIFIED: the TEXTXFORM's weight (tmWeight shows it).
+ *
+ * GD10 (GD1's log) on 3.1: italic, underline and strike-out the font lacks
+ * are asked with 400h, 800h and 1000h in txfAccelerator (VGA's dpText has
+ * none of them, so GDI draws them itself: text.c); txfItalic is 1,
+ * txfUnderline and txfStrikeOut FFh, and the italic overhang, (dfPixHeight -
+ * 1) / 2, is added to the emboldening's.
+ *
+ * @param dc the DC
+ * @param f  its font
+ * @param tx receives it
+ */
 void font_xform(LPDC dc, LPFONT f, TEXTXFORM __far *tx)
 {
-    LPFONTOBJ fo = obj_sel(dc->hFont, FONT_MAGIC);
+    LPFONTOBJ fo;
     LPFONTINFO fi = f->fi;
     if (f->dev) {                       /* a device font's, the driver's */
         *tx = dev_key(f)->tx;
@@ -1478,87 +1902,74 @@ void font_xform(LPDC dc, LPFONT f, TEXTXFORM __far *tx)
     tx->txfHeight = fi->dfPixHeight;
     tx->txfWidth = fi->dfAvgWidth;
     tx->txfWeight = fi->dfWeight;
-    /* bold by the driver (dpText TC_EA_DOUBLE: doubling the weight):
-       3.1's dialogs show MS Sans Serif 8 bold, which SSERIFE.FON lacks.
-       GD11 on 3.1: from a weight 200 above the font's (600 for a 400
-       font, 900 for System's 700), the weight then the font's + 300
-       (700, 1000), scaled or not. UNVERIFIED: the TEXTXFORM's weight
-       (tmWeight shows it) */
+    fo = obj_sel(dc->hFont, FONT_MAGIC);
+    if (!fo)
+        return;
     if (font_vector(f)) {               /* (drawn twice by GDI: vector.c) */
-        if (fo && fo->lf.lfWeight > 550) {
-            tx->txfWeight = 700;
-            tx->txfAccelerator |= 0x0200;
+        if (fo->lf.lfWeight > 550) {
+            tx->txfWeight = FW_BOLD;
+            tx->txfAccelerator |= TXF_BOLD;
             tx->txfOverhang = vec_bold(f);
         }
-    } else if (fo && fo->lf.lfWeight >= fi->dfWeight + 200 &&
-        (dc->dev->info.dpText & 0x0200)) {
+    } else if (fo->lf.lfWeight >= fi->dfWeight + 200 && (dc->dev->info.dpText & TXF_BOLD)) {
         tx->txfWeight = fi->dfWeight + 300;
-        tx->txfAccelerator |= 0x0200;
+        tx->txfAccelerator |= TXF_BOLD;
         tx->txfOverhang = 1;
     }
-    /* GD10 (GD1's log) on 3.1: italic, underline and strike-out the font
-       lacks are asked with 400h, 800h and 1000h in txfAccelerator (VGA's
-       dpText has none of them, so GDI draws them itself: text.c);
-       txfItalic is 1, txfUnderline and txfStrikeOut FFh, and the italic
-       overhang, (dfPixHeight - 1) / 2, is added to the emboldening's */
-    if (fo && fo->lf.lfItalic && !fi->dfItalic) {
+    if (fo->lf.lfItalic && !fi->dfItalic) {
         tx->txfItalic = 1;
-        tx->txfAccelerator |= 0x0400;
+        tx->txfAccelerator |= TXF_ITALIC;
         tx->txfOverhang += font_italic_overhang(fi, tx);
     }
-    if (fo && fo->lf.lfUnderline && !fi->dfUnderline) {
+    if (fo->lf.lfUnderline && !fi->dfUnderline) {
         tx->txfUnderline = (char)0xFF;
-        tx->txfAccelerator |= 0x0800;
+        tx->txfAccelerator |= TXF_UNDERLINE;
     }
-    if (fo && fo->lf.lfStrikeOut && !fi->dfStrikeOut) {
+    if (fo->lf.lfStrikeOut && !fi->dfStrikeOut) {
         tx->txfStrikeOut = (char)0xFF;
-        tx->txfAccelerator |= 0x1000;
+        tx->txfAccelerator |= TXF_STRIKEOUT;
     }
 }
 
-/* the italic overhang GDI adds to extents and character widths (0: not
-   simulated) */
+/**
+ * @brief The italic overhang GDI adds to extents and character widths.
+ * @param fi the font
+ * @param tx its TEXTXFORM
+ * @return it, 0 when italic is not simulated
+ */
 int font_italic_overhang(LPFONTINFO fi, const TEXTXFORM __far *tx)
 {
-    return !(tx->txfAccelerator & 0x0400) ? 0 : (fi->dfPixHeight - !(fi->dfType & 1)) / 2;
+    if (!(tx->txfAccelerator & TXF_ITALIC))
+        return 0;
+    return (fi->dfPixHeight - !(fi->dfType & PF_VECTOR)) / 2;
 }
 
 /* ---- enumeration: EnumFonts, EnumFontFamilies ---- */
 
-/* A font's .FNT header (dfVersion to dfReserved, 71h bytes) as its
-   module's FONTDIR has it: what enumeration reports of a raster or
-   vector font, without loading the font itself. 0: not found. */
-static int fontdir_header(LPFONT f, BYTE __far *hdr)
+/**
+ * @brief A font's FONTINFO (to dfReserved) as its module's FONTDIR has it:
+ *        what enumeration reports of a raster or vector font, without
+ *        loading the font itself.
+ * @param f  the font
+ * @param fi receives it, DIR_FI bytes
+ * @return FALSE: not found
+ */
+static BOOL fontdir_header(LPFONT f, FONTINFOP *fi)
 {
-    HINSTANCE h = f->hMod;
-    WORD id = f->resId, n, i;
-    HRSRC r = find_fontdir(h);
+    WORD id = f->resId, n;
     HGLOBAL g;
-    BYTE __far *p;
-    int found = 0;
-    if (!r || !(g = LoadResource(h, r)))
-        return 0;
-    p = LockResource(g);
-    if (p) {
-        n = *(WORD __far *)p;
-        p += 2;
-        for (i = 0; i < n; i++) {
-            if (*(WORD __far *)p == id) {
-                mem_copy(hdr, p + 2, 0x71);
-                found = 1;
-                break;
-            }
-            p += 2 + 0x71;
-            while (*p)                  /* the device name, then the face */
-                p++;
-            p++;
-            while (*p)
-                p++;
-            p++;
-        }
-        GlobalUnlock(g);
+    LPDIRENT e = fontdir_open(f->hMod, &g, &n);
+    BOOL found = FALSE;
+    if (!e)
+        return FALSE;
+    for (; n && !found; n--) {
+        found = e->ordinal == id;
+        if (found)
+            mem_copy(fi, &e->fi, DIR_FI);
+        else
+            e = (LPDIRENT)after(dir_face(e));
     }
-    FreeResource(g);
+    fontdir_close(g);
     return found;
 }
 
@@ -1575,25 +1986,31 @@ typedef struct {
 } ENUMTM;
 typedef int (__far __pascal *ENUMFONTPROC)(ENUMLF __far *, ENUMTM __far *, int, DWORD);
 
+#define VECTOR_FONTTYPE 0
 #define RASTER_FONTTYPE 1
 #define TRUETYPE_FONTTYPE 4
 
-/* the entries enumeration lists: raster and vector fonts (pass 0), then
-   TrueType ones (pass 1) */
+/**
+ * @brief Does enumeration list a font?
+ * @param f    the font
+ * @param pass 0 for the raster and vector fonts, 1 for the TrueType ones
+ */
 static int enum_listed(LPFONT f, int pass)
 {
     if (pass)
         return f->tt && tt_usable(f);
-    return !f->tt && f->height && !(f->type & 4);
+    return !f->tt && f->height && !(f->type & PF_BITS_IS_ADDRESS);
 }
 
-/* whether entry x is the one a family list (no face asked) shows of its
-   face: a face TrueType has is shown as its first TrueType entry, after
-   the raster and vector faces, each shown as its first entry, in the
-   order the fonts were added (FN1 on 3.1: Symbol, a raster and a
-   TrueType face, comes last, as its TrueType entry; System, Fixedsys,
-   Terminal, then WIN.INI [fonts]' raster and vector faces, then the
-   TrueType ones) */
+/**
+ * @brief Whether entry x is the one a family list (no face asked) shows of its
+ * face: a face TrueType has is shown as its first TrueType entry, after
+ * the raster and vector faces, each shown as its first entry, in the
+ * order the fonts were added (FN1 on 3.1: Symbol, a raster and a
+ * TrueType face, comes last, as its TrueType entry; System, Fixedsys,
+ * Terminal, then WIN.INI [fonts]' raster and vector faces, then the
+ * TrueType ones)
+ */
 static int enum_first(XP x, int pass)
 {
     LPFONT f = xptr(x), g;
@@ -1633,205 +2050,263 @@ static int enum_first(XP x, int pass)
      display. TrueType fonts at 24 points of the device (32 pixels per
      em at 96 dpi). A printer's DC has its own before these. */
 
-/* the entry after x, whose place in the table was pos: when a callback
-   ran (called), x may have been removed (then the entry now at its
-   place: x's next is on fonts_gone) */
+/**
+ * @brief The entry after x, whose place in the table was pos: when a callback
+ * ran (called), x may have been removed (then the entry now at its
+ * place: x's next is on fonts_gone)
+ */
 static XP enum_next(XP x, WORD *pos, int called)
 {
     XP y;
     WORD i = 0;
     if (called) {
-        for (y = fonts; y && y != x; y = ((LPFONT)xptr(y))->next)
+        for (y = fonts; y && y != x; y = FONT(y)->next)
             i++;
         if (!y) {
-            for (y = fonts, i = 0; y && i < *pos; y = ((LPFONT)xptr(y))->next)
+            for (y = fonts, i = 0; y && i < *pos; y = FONT(y)->next)
                 i++;
             return y;                   /* (*pos stays the place) */
         }
         *pos = i;
     }
     (*pos)++;
-    return ((LPFONT)xptr(x))->next;
+    return FONT(x)->next;
 }
 
-/* one entry for enum_fonts1: font x (TrueType when pass is 1) named
-   name; 1 when the callback was called (its value in *r), 0 when the
-   entry is not listed */
-static int enum_entry(HDC hdc, XP x, int pass, LPCSTR name, FARPROC proc, DWORD data, int *r)
+/** @brief A TEXTMETRIC from a font's header, in its own dots. */
+static void tm_of(const FONTINFOP *fi, TEXTMETRIC *tm)
 {
-    LPDC dc = dc_get(hdc);
+    tm->tmHeight = fi->dfPixHeight;
+    tm->tmAscent = fi->dfAscent;
+    tm->tmDescent = fi->dfPixHeight - fi->dfAscent;
+    tm->tmInternalLeading = fi->dfInternalLeading;
+    tm->tmExternalLeading = fi->dfExternalLeading;
+    tm->tmAveCharWidth = fi->dfAvgWidth;
+    tm->tmMaxCharWidth = fi->dfMaxWidth;
+    tm->tmWeight = fi->dfWeight;
+    tm->tmItalic = fi->dfItalic;
+    tm->tmUnderlined = fi->dfUnderline;
+    tm->tmStruckOut = fi->dfStrikeOut;
+    tm->tmFirstChar = fi->dfFirstChar;
+    tm->tmLastChar = fi->dfLastChar;
+    tm->tmDefaultChar = fi->dfDefaultChar + fi->dfFirstChar;
+    tm->tmBreakChar = fi->dfBreakChar + fi->dfFirstChar;
+    tm->tmPitchAndFamily = fi->dfPitchAndFamily;
+    tm->tmCharSet = fi->dfCharSet;
+    /* (as GetTextMetrics: X dfVertRes, Y dfHorizRes) */
+    tm->tmDigitizedAspectX = fi->dfVertRes;
+    tm->tmDigitizedAspectY = fi->dfHorizRes;
+}
+
+/** @brief A LOGFONT as enumeration gives it, but for the face. */
+static void lf_of(const TEXTMETRIC *tm, int type, LOGFONT *lf)
+{
+    lf->lfHeight = tm->tmHeight;
+    lf->lfWidth = tm->tmAveCharWidth;
+    lf->lfWeight = tm->tmWeight;
+    lf->lfItalic = tm->tmItalic;
+    lf->lfUnderline = tm->tmUnderlined;
+    lf->lfStrikeOut = tm->tmStruckOut;
+    lf->lfCharSet = tm->tmCharSet;
+    lf->lfOutPrecision = type == RASTER_FONTTYPE ? 1 : 3;
+    lf->lfClipPrecision = 2;
+    lf->lfQuality = 1;
+    lf->lfPitchAndFamily = (tm->tmPitchAndFamily & FF_MASK) |
+                           (tm->tmPitchAndFamily & TMPF_VARIABLE ? VARIABLE_PITCH : FIXED_PITCH);
+}
+
+/* an enumeration */
+typedef struct {
+    HDC hdc;
+    FARPROC proc;                       /* the program's callback, */
+    DWORD data;                         /* ... its data */
+    int r;                              /* ... and its last answer: 0 ends all */
+} ENUMERATION;
+
+/**
+ * @brief Gives one font to the callback.
+ * @param en   the enumeration; its answer goes into r
+ * @param x    the font
+ * @param pass 1 for a TrueType one
+ * @param name the face name to give
+ * @return FALSE: the callback was not called
+ */
+static BOOL enum_entry(ENUMERATION *en, XP x, int pass, LPCSTR name)
+{
+    LPDC dc = dc_get(en->hdc);
     ENUMLF elf;
     ENUMTM etm;
-    BYTE hdr[0x71];
-    WORD ax, ay;
-    int i, type;
-    *r = 0;
-    if (!dc || !proc)
-        return 0;
-    ax = dc->dev->info.dpLogPixelsX;
-    ay = dc->dev->info.dpLogPixelsY;
+    FONTINFOP fi;
+    WORD dpy;
+    int type;
+    if (!dc)
+        return FALSE;
     mem_set(&elf, 0, sizeof elf);
     mem_set(&etm, 0, sizeof etm);
     if (pass) {
-        if (!tt_enum(x, (WORD)mul_div(24, ay, 72), &etm.tm, etm.ntm, elf.full, elf.style))
-            return 0;
-        etm.tm.tmDigitizedAspectX = ax;
-        etm.tm.tmDigitizedAspectY = ay;
-        /* the face's pitch and family: TrueType's bits (vector,
-           TrueType) whatever the .FOT says */
-        etm.tm.tmPitchAndFamily |= 6;
+        dpy = dc->dev->info.dpLogPixelsY;
+        if (!tt_enum(x, (WORD)mul_div(24, dpy, 72), &etm.tm, etm.ntm, elf.full, elf.style))
+            return FALSE;
+        etm.tm.tmDigitizedAspectX = dc->dev->info.dpLogPixelsX;
+        etm.tm.tmDigitizedAspectY = dpy;
+        /* the face's pitch and family: TrueType's bits whatever the .FOT says */
+        etm.tm.tmPitchAndFamily |= TMPF_VECTOR | TMPF_TRUETYPE;
         type = TRUETYPE_FONTTYPE;
     } else {
-        if (!fontdir_header(xptr(x), hdr))
-            return 0;
-        etm.tm.tmHeight = *(short *)(hdr + 88);
-        etm.tm.tmAscent = *(short *)(hdr + 74);
-        etm.tm.tmDescent = etm.tm.tmHeight - etm.tm.tmAscent;
-        etm.tm.tmInternalLeading = *(short *)(hdr + 76);
-        etm.tm.tmExternalLeading = *(short *)(hdr + 78);
-        etm.tm.tmAveCharWidth = *(short *)(hdr + 91);
-        etm.tm.tmMaxCharWidth = *(short *)(hdr + 93);
-        etm.tm.tmWeight = *(short *)(hdr + 83);
-        etm.tm.tmItalic = hdr[80];
-        etm.tm.tmUnderlined = hdr[81];
-        etm.tm.tmStruckOut = hdr[82];
-        etm.tm.tmFirstChar = hdr[95];
-        etm.tm.tmLastChar = hdr[96];
-        etm.tm.tmDefaultChar = hdr[97] + hdr[95];
-        etm.tm.tmBreakChar = hdr[98] + hdr[95];
-        etm.tm.tmPitchAndFamily = hdr[90];
-        etm.tm.tmCharSet = hdr[85];
-        /* (as GetTextMetrics: X dfVertRes, Y dfHorizRes) */
-        etm.tm.tmDigitizedAspectX = *(short *)(hdr + 70);
-        etm.tm.tmDigitizedAspectY = *(short *)(hdr + 72);
+        if (!fontdir_header(xptr(x), &fi))
+            return FALSE;
+        tm_of(&fi, &etm.tm);
         type = RASTER_FONTTYPE;
-        if (*(short *)(hdr + 66) & 1) {
-            /* FN1 on 3.1: a vector font's has TMPF_VECTOR (ROMAN.FON's
-               11h is 13h) */
-            etm.tm.tmPitchAndFamily |= 2;
-            type = 0;
+        if (fi.dfType & PF_VECTOR) {    /* FN1 on 3.1: ROMAN.FON's 11h is 13h */
+            etm.tm.tmPitchAndFamily |= TMPF_VECTOR;
+            type = VECTOR_FONTTYPE;
         }
     }
-    dc = dc_get(hdc);
+    dc = dc_get(en->hdc);
     if (!dc)
-        return 0;
+        return FALSE;
     tm_logical(dc, &etm.tm);
-    elf.lf.lfHeight = etm.tm.tmHeight;
-    elf.lf.lfWidth = etm.tm.tmAveCharWidth;
-    elf.lf.lfWeight = etm.tm.tmWeight;
-    elf.lf.lfItalic = etm.tm.tmItalic;
-    elf.lf.lfUnderline = etm.tm.tmUnderlined;
-    elf.lf.lfStrikeOut = etm.tm.tmStruckOut;
-    elf.lf.lfCharSet = etm.tm.tmCharSet;
-    elf.lf.lfOutPrecision = type == RASTER_FONTTYPE ? 1 : 3;
-    elf.lf.lfClipPrecision = 2;
-    elf.lf.lfQuality = 1;
-    /* TEXTMETRIC's pitch bit is set for a variable pitch */
-    elf.lf.lfPitchAndFamily = (etm.tm.tmPitchAndFamily & 0xF0) |
-                              ((etm.tm.tmPitchAndFamily & 1) ? 2 : 1);
-    for (i = 0; i < LF_FACESIZE - 1 && name[i]; i++)
-        elf.lf.lfFaceName[i] = name[i];
-    *r = ((ENUMFONTPROC)proc)(&elf, &etm, type, data);
-    return 1;
+    lf_of(&etm.tm, type, &elf.lf);
+    face_copy(elf.lf.lfFaceName, name);
+    en->r = ((ENUMFONTPROC)en->proc)(&elf, &etm, type, en->data);
+    return TRUE;
 }
 
-static int enum_fonts1(HDC hdc, LPCSTR face, FARPROC proc, DWORD data)
+/**
+ * @brief No face asked: each face's font enum_first says.
+ * @param en   the enumeration
+ * @param pass 0 the raster and vector fonts, 1 the TrueType ones
+ */
+static void enum_faces(ENUMERATION *en, int pass)
+{
+    char own[LF_FACESIZE];
+    XP x;
+    WORD pos = 0;
+    BOOL called;
+    for (x = fonts; x && en->r; x = enum_next(x, &pos, called)) {
+        called = FALSE;
+        if (!enum_listed(xptr(x), pass) || !enum_first(x, pass))
+            continue;
+        /* (the font's face copied: the table may move before the
+           callback; after it x may be gone: enum_next) */
+        face_copy(own, FONT(x)->face);
+        called = enum_entry(en, x, pass, own);
+    }
+}
+
+/**
+ * @brief A face asked: all its fonts, or those of the face WIN.INI gives for
+ *        it, listed by the name asked. GD16 on 3.1: a substitute's name lists
+ *        a raster or vector face's fonts only ("Arial" substituted by a
+ *        TrueType face lists nothing); w16's font aliases (font_alias) a
+ *        TrueType face's too.
+ * @param en    the enumeration
+ * @param pass  0 the raster and vector fonts, 1 the TrueType ones
+ * @param asked the face asked
+ */
+static void enum_face(ENUMERATION *en, int pass, LPCSTR asked)
+{
+    char subst[LF_FACESIZE], alias[LF_FACESIZE], own[LF_FACESIZE];
+    XP x;
+    WORD pos = 0;
+    BOOL called;
+    substitute(asked, subst);
+    alias[0] = 0;
+    if (pass && font_alias(asked, 0))
+        face_copy(alias, alias_spelled);        /* as FontAliases spells it */
+    for (x = fonts; x && en->r; x = enum_next(x, &pos, called)) {
+        LPFONT f = FONT(x);
+        called = FALSE;
+        if (!enum_listed(f, pass))
+            continue;
+        if (!str_icmp(asked, f->face)) {
+            face_copy(own, f->face);
+            called = enum_entry(en, x, pass, own);
+        } else if ((!pass || alias[0]) && subst[0] && !str_icmp(subst, f->face))
+            called = enum_entry(en, x, pass, pass ? (LPCSTR)alias : asked);
+    }
+}
+
+/**
+ * @brief w16's font aliases, no face asked: each after the fonts, as its
+ *        TrueType face's first style, named the alias.
+ */
+static void enum_aliases(ENUMERATION *en)
+{
+    char name[LF_FACESIZE], subst[LF_FACESIZE];
+    const char *p = font_aliases;
+    int i;
+    XP x;
+    while (*p && en->r) {
+        for (i = 0; i < LF_FACESIZE - 1 && *p && *p != ','; i++)
+            name[i] = *p++;
+        name[i] = 0;
+        while (*p && *p++ != ',')
+            ;
+        if (!font_alias(name, subst))
+            continue;
+        EACH_FONT(x)
+            if (enum_listed(FONT(x), 1) && !str_icmp(subst, FONT(x)->face) && enum_first(x, 1))
+                break;
+        if (x)
+            enum_entry(en, x, 1, name);
+    }
+}
+
+/**
+ * @brief The enumeration, while nothing is freed.
+ * @param hdc  the DC
+ * @param face the face asked, or NULL
+ * @param proc the callback
+ * @param data its data
+ * @return see above
+ */
+static int enum_all(HDC hdc, LPCSTR face, FARPROC proc, DWORD data)
 {
     LPDC dc = dc_get(hdc);
-    char asked[LF_FACESIZE], subst[LF_FACESIZE], name[LF_FACESIZE], own[LF_FACESIZE];
-    LPCSTR p;
-    XP x;
-    WORD pos;
-    int pass, r = 1, i, k, alias = 0, called = 0;
+    char asked[LF_FACESIZE];
+    ENUMERATION en;
+    int pass;
     if (!dc || !proc)
         return 0;
     if (face) {
-        for (i = 0; i < LF_FACESIZE - 1 && face[i]; i++)
-            asked[i] = face[i];
-        asked[i] = 0;
+        face_copy(asked, face);
         if (!asked[0])
             return 1;
-        substitute(asked, subst);
-        if ((alias = font_alias(asked, 0)) != 0)
-            for (i = 0; i < LF_FACESIZE; i++)
-                name[i] = alias_spelled[i];     /* as FontAliases spells it */
     }
     /* a printer's own fonts first, as its driver lists them (GD20, "enum":
        their type is DEVICE_FONTTYPE, the driver's to say) */
     if (dc->flags & DCF_PRINTER) {
-        DRVENUMDFONTS en = (DRVENUMDFONTS)dc->dev->fn[DRV_ENUMDFONTS];
-        if (en && !(r = (int)en(dc->lpPDevice, face, proc, (LPVOID)data)))
-            return 0;
-        r = 1;
-    }
-    for (pass = 0; pass < 2; pass++) {
-        for (x = fonts, pos = 0; x; x = enum_next(x, &pos, called)) {
-            LPFONT f = xptr(x);
-            int named = 0;
-            called = 0;
-            if (!enum_listed(f, pass))
-                continue;
-            if (face) {
-                if (!str_icmp(asked, f->face))
-                    ;
-                /* GD16 on 3.1: a substitute's name lists a raster or
-                   vector face's fonts only ("Arial" substituted by a
-                   TrueType face lists nothing); w16's font aliases
-                   (font_alias) a TrueType face's too */
-                else if (subst[0] && !str_icmp(subst, f->face) && (!pass || alias))
-                    named = 1;          /* listed by the name asked */
-                else
-                    continue;
-            } else if (!enum_first(x, pass))
-                continue;
-            /* (the font's face copied: the table may move before the
-               callback; after it x may be gone: enum_next) */
-            for (i = 0; i < LF_FACESIZE - 1 && f->face[i]; i++)
-                own[i] = f->face[i];
-            own[i] = 0;
-            called = enum_entry(hdc, x, pass, !named ? (LPCSTR)own : pass ? (LPCSTR)name : (LPCSTR)asked,
-                                proc, data, &k);
-            if (!called)
-                continue;
-            if (!(r = k))
-                return 0;
-        }
-    }
-    /* w16's font aliases, no face asked: each after the fonts, as its
-       TrueType face's first style, named the alias */
-    for (p = face ? "" : font_aliases; *p; ) {
-        for (i = 0; i < LF_FACESIZE - 1 && *p && *p != ','; i++, p++)
-            name[i] = *p;
-        name[i] = 0;
-        while (*p && *p != ',')
-            p++;
-        if (*p)
-            p++;
-        if (!font_alias(name, subst))
-            continue;
-        for (x = fonts; x; x = ((LPFONT)xptr(x))->next) {
-            LPFONT f = xptr(x);
-            if (enum_listed(f, 1) && !str_icmp(subst, f->face) && enum_first(x, 1))
-                break;
-        }
-        if (!x || !enum_entry(hdc, x, 1, name, proc, data, &k))
-            continue;
-        if (!(r = k))
+        DRVENUMDFONTS list = (DRVENUMDFONTS)dc->dev->fn[DRV_ENUMDFONTS];
+        if (list && !(int)list(dc->lpPDevice, face, proc, (LPVOID)data))
             return 0;
     }
-    return r;
+    en.hdc = hdc;
+    en.proc = proc;
+    en.data = data;
+    en.r = 1;
+    for (pass = 0; pass < 2; pass++)
+        if (face)
+            enum_face(&en, pass, asked);
+        else
+            enum_faces(&en, pass);
+    if (!face)
+        enum_aliases(&en);
+    return en.r;
 }
 
+/** @brief EnumFonts and EnumFontFamilies: enum_all, and what waited for its end. */
 static int enum_fonts(HDC hdc, LPCSTR face, FARPROC proc, DWORD data)
 {
     int r;
     enum_depth++;
-    r = enum_fonts1(hdc, face, proc, data);
+    r = enum_all(hdc, face, proc, data);
     if (!--enum_depth && reap_later)
         font_reap();
     return r;
 }
 
+/** @brief EnumFonts. @return the last callback's answer (enum_all) */
 int GDIAPI EnumFonts(HDC hdc, LPCSTR face, FARPROC proc, DWORD data)      /* GDI.70 */
 {
     return enum_fonts(hdc, face, proc, data);
@@ -1843,6 +2318,7 @@ int GDIAPI EnumFonts(HDC hdc, LPCSTR face, FARPROC proc, DWORD data)      /* GDI
    there and ATM gave up. enum_family only tells them apart. */
 static WORD enum_family;
 
+/** @brief EnumFontFamilies. @return the last callback's answer (enum_all) */
 int GDIAPI EnumFontFamilies(HDC hdc, LPCSTR face, FARPROC proc, DWORD data)  /* GDI.330 */
 {
     int r;

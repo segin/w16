@@ -834,20 +834,6 @@ HBITMAP GDIAPI CreateDIBitmap(HDC hdc, const void __far *bmih, DWORD init,
 
 /* ---- SetDIBitsToDevice ---- */
 
-/** @brief Cuts a rectangle to another. @param c it @param d the other @return FALSE: nothing left */
-static BOOL rect_cut(RECT *c, const RECT *d)
-{
-    if (c->left < d->left)
-        c->left = d->left;
-    if (c->top < d->top)
-        c->top = d->top;
-    if (c->right > d->right)
-        c->right = d->right;
-    if (c->bottom > d->bottom)
-        c->bottom = d->bottom;
-    return c->left < c->right && c->top < c->bottom;
-}
-
 /**
  * @brief BitBlt to a DC's device coordinates, whatever its mapping.
  * @param hdc  the DC

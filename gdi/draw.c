@@ -1,5 +1,6 @@
-/*
- * draw.c - lines and shapes.
+/**
+ * @file draw.c
+ * @brief Lines and shapes.
  *
  * VGA.DRV draws polylines (also styled ones: dpLines LC_POLYLINE |
  * LC_STYLED) and scan lines (dpPolygonals PC_SCANLINE) only, so GDI breaks
@@ -30,51 +31,100 @@
 #include "gdi.h"
 
 #define R2_COPYPEN 13
+#define BS_HOLLOW 1
+#define PS_NULL 5
+#define PS_INSIDEFRAME 6
+#define WINDING 2                       /* polygon fill modes; 1 is ALTERNATE */
+#define FULL 0x7FFF                     /* round_begin: corners as big as there is room for */
+#define MAXCROSS 128                    /* a row's crossings of polygons' edges */
 
 /* ---- output helpers (screen coordinates) ---- */
 
-static int wide_polyline(LPDC dc, POINT __far *p, int n, int w);
+static void wide_polyline(LPDC dc, POINT __far *p, int n, int w);
 static int pen_width(LPDC dc);
 
-static int out_polyline(LPDC dc, POINT __far *p, int n)
+/**
+ * @brief The driver's polyline, once for each rectangle of the composite
+ *        region.
+ * @param dc  the DC
+ * @param p   the points, on the surface
+ * @param n   how many
+ * @param pen the realized pen
+ * @param dm  the DRAWMODE
+ * @param box what is drawn at most: the clip rectangle is cut to it
+ */
+void polyline_out(LPDC dc, POINT __far *p, int n, LPVOID pen, DRAWMODE __far *dm, const RECT *box)
 {
     DRVOUTPUT fn = (DRVOUTPUT)dc->dev->fn[DRV_OUTPUT];
-    LPVOID pen = dc_ppen(dc);
     LPRGN rao = dc_rao(dc);
-    RECT box;
     WORD k;
-    int i;
-    if (n < 2 || !pen)
-        return 0;
-    if (pen_width(dc) > 1)
-        return wide_polyline(dc, p, n, pen_width(dc));
-    box.left = box.right = p[0].x;
-    box.top = box.bottom = p[0].y;
-    for (i = 1; i < n; i++) {
-        if (p[i].x < box.left) box.left = p[i].x;
-        if (p[i].x > box.right) box.right = p[i].x;
-        if (p[i].y < box.top) box.top = p[i].y;
-        if (p[i].y > box.bottom) box.bottom = p[i].y;
+    for (k = 0; k < rao->n; k++) {
+        RECT c = rao->r[k];
+        if (!rect_cut(&c, box))
+            continue;
+        fn(dc->lpPDevice, OS_POLYLINE, n, p, pen, 0, dm, &c);
+        rao = rgn_ptr(dc->hRao);
     }
+}
+
+/**
+ * @brief The box around points, their coordinates counted in.
+ * @param p  the points
+ * @param n  how many, at least 1
+ * @param rc receives it
+ */
+static void points_box(const POINT __far *p, int n, RECT *rc)
+{
+    rc->left = rc->right = p->x;
+    rc->top = rc->bottom = p->y;
+    while (--n > 0) {
+        p++;
+        if (p->x < rc->left)
+            rc->left = p->x;
+        else if (p->x > rc->right)
+            rc->right = p->x;
+        if (p->y < rc->top)
+            rc->top = p->y;
+        else if (p->y > rc->bottom)
+            rc->bottom = p->y;
+    }
+}
+
+/**
+ * @brief A polyline with the DC's pen.
+ * @param dc the DC
+ * @param p  the points, on the surface
+ * @param n  how many; under 2 nothing is drawn
+ */
+static void out_polyline(LPDC dc, POINT __far *p, int n)
+{
+    LPVOID pen = dc_ppen(dc);
+    RECT box;
+    int w;
+    if (n < 2 || !pen)
+        return;
+    w = pen_width(dc);
+    if (w > 1) {
+        wide_polyline(dc, p, n, w);
+        return;
+    }
+    points_box(p, n, &box);
     if (box.right < 0x7FFF)             /* (a coordinate at the int range's end) */
         box.right++;
     if (box.bottom < 0x7FFF)
         box.bottom++;
-    for (k = 0; k < rao->n; k++) {
-        RECT c = rao->r[k];
-        if (c.left < box.left) c.left = box.left;
-        if (c.top < box.top) c.top = box.top;
-        if (c.right > box.right) c.right = box.right;
-        if (c.bottom > box.bottom) c.bottom = box.bottom;
-        if (c.left >= c.right || c.top >= c.bottom)
-            continue;
-        fn(dc->lpPDevice, OS_POLYLINE, n, p, pen, 0, &dc->dm, &c);
-        rao = rgn_ptr(dc->hRao);
-    }
+    polyline_out(dc, p, n, pen, &dc->dm, &box);
     dc_update_bounds(dc, box.left, box.top, box.right, box.bottom);
-    return 1;
 }
 
+/* ---- spans ---- */
+
+/**
+ * @brief Begins spans.
+ * @param s      receives them
+ * @param dc     the DC, through dc_out
+ * @param usePen drawn with the DC's pen, else its brush
+ */
 void spans_begin(SPANS *s, LPDC dc, int usePen)
 {
     s->dc = dc;
@@ -110,6 +160,10 @@ BOOL spans_color(SPANS *s, COLORREF c)
     return TRUE;
 }
 
+/**
+ * @brief Gives the row's spans to the driver, the first time after
+ *        OS_BEGINNSCAN.
+ */
 static void spans_flush_row(SPANS *s)
 {
     LPDC dc = s->dc;
@@ -127,7 +181,13 @@ static void spans_flush_row(SPANS *s)
     s->npts = 0;
 }
 
-/* one row's spans, clipped to the composite region */
+/**
+ * @brief One row's spans, clipped to the composite region.
+ * @param s  begun
+ * @param y  the row
+ * @param xs their ends, [xs[2i], xs[2i + 1])
+ * @param n  the numbers in xs; an odd last one is left out
+ */
 void spans_row(SPANS *s, int y, int *xs, int n)
 {
     LPDC dc = s->dc;
@@ -151,7 +211,7 @@ void spans_row(SPANS *s, int y, int *xs, int n)
                rectangle: outside it, clipping inverts it (a > b) */
             if (a >= b && !(a == b && xs[i] == xs[i + 1] && n == 2 && rao->n == 1))
                 continue;
-            if (s->npts >= 1 + 2 * 64 - 1)
+            if (s->npts >= sizeof s->pts / sizeof s->pts[0] - 1)
                 break;
             if (!s->npts) {
                 s->pts[0].x = 0;
@@ -167,6 +227,7 @@ void spans_row(SPANS *s, int y, int *xs, int n)
     spans_flush_row(s);
 }
 
+/** @brief Ends spans, and frees spans_color's pen. */
 void spans_end(SPANS *s)
 {
     LPDC dc = s->dc;
@@ -177,23 +238,29 @@ void spans_end(SPANS *s)
     s->xpen = 0;
 }
 
-static int brush_hollow(LPDC dc)
+/* ---- the DC's pen and brush ---- */
+
+/** @brief Does the DC's brush paint nothing? */
+static BOOL brush_hollow(LPDC dc)
 {
     LPBRUSHOBJ b = obj_sel(dc->hBrush, BRUSH_MAGIC);
-    return !b || b->lb.lbStyle == 1;
+    return !b || b->lb.lbStyle == BS_HOLLOW;
 }
 
+/** @brief The DC's pen. */
 static LPPENOBJ pen_of(LPDC dc)
 {
     return obj_sel(dc->hPen, PEN_MAGIC);
 }
 
-static int pen_null(LPDC dc)
+/** @brief Does the DC's pen draw nothing? */
+static BOOL pen_null(LPDC dc)
 {
     LPPENOBJ p = pen_of(dc);
-    return !p || p->lp.lopnStyle == 5;
+    return !p || p->lp.lopnStyle == PS_NULL;
 }
 
+/** @brief The width of the DC's pen on the device, at least 1. */
 static int pen_width(LPDC dc)
 {
     LPPENOBJ p = pen_of(dc);
@@ -206,6 +273,7 @@ static int pen_width(LPDC dc)
     return w <= 1 ? 1 : w;
 }
 
+/** @brief The square root, rounded down. */
 static long isqrt(long v)
 {
     long r = 0, b = 1L << 30;
@@ -224,14 +292,20 @@ static long isqrt(long v)
     return r;
 }
 
+/* ---- numbers and points ---- */
+
+/** @brief A number cut to an int's range. */
 static int sat16(long v)
 {
     return v < -32768L ? -32768 : v > 32767L ? 32767 : (int)v;
 }
 
-/* a buffer of n points in GDI's heaps; 0 when n is negative or more than
-   one block holds (the size was counted in a word and wrapped) */
-#define PTS_MAX 0x3FC0
+#define PTS_MAX 0x3FC0                  /* the points one block holds */
+
+/**
+ * @brief A buffer of n points in GDI's heaps; 0 when n is negative or more than
+ * PTS_MAX (the size was counted in a word and wrapped)
+ */
 static XP pts_alloc(long n)
 {
     if (n < 0 || n > PTS_MAX)
@@ -252,6 +326,7 @@ typedef struct {
     POINT first;
 } OUTLINE;
 
+/** @brief Begins an outline. @return FALSE: no memory */
 static int ol_begin(OUTLINE *o, LPDC dc)
 {
     o->dc = dc;
@@ -263,57 +338,82 @@ static int ol_begin(OUTLINE *o, LPDC dc)
     return o->h != 0;
 }
 
+/** @brief The sign of a number. */
+static int sign(long v)
+{
+    return v > 0 ? 1 : v < 0 ? -1 : 0;
+}
+
+/**
+ * @brief Makes room for one more point; without memory for it what there is
+ *        is drawn, and the outline goes on from its last point.
+ */
+static void ol_room(OUTLINE *o)
+{
+    XP h = 0;
+    POINT __far *p;
+    if (o->n < o->cap)
+        return;
+    if (o->cap < PTS_MAX) {
+        WORD cap = o->cap > PTS_MAX / 2 ? PTS_MAX : o->cap * 2;
+        h = xrealloc(o->h, cap * sizeof(POINT));
+        if (h) {
+            o->h = h;
+            o->cap = cap;
+            return;
+        }
+    }
+    out_polyline(o->dc, xptr(o->h), o->n);
+    o->pieces = 1;
+    p = xptr(o->h);
+    p[0] = p[o->n - 1];
+    o->n = 1;
+}
+
+/**
+ * @brief Adds a point; the last one again is left out.
+ * @param o the outline
+ * @param x the point
+ * @param y ...
+ */
 static void ol_add(OUTLINE *o, int x, int y)
 {
-    POINT __far *p = xptr(o->h);
+    POINT __far *p;
     int dx = 0, dy = 0;
     if (o->n) {
-        long sx = (long)x - p[o->n - 1].x, sy = (long)y - p[o->n - 1].y;
+        long sx, sy;
+        p = (POINT __far *)xptr(o->h) + (o->n - 1);
+        sx = (long)x - p->x;
+        sy = (long)y - p->y;
         if (!sx && !sy)
             return;
         /* a direction that can be continued: along an axis, or a dot aslant */
         if (!sx || !sy || ((sx == 1 || sx == -1) && (sy == 1 || sy == -1))) {
-            dx = sx > 0 ? 1 : sx ? -1 : 0;
-            dy = sy > 0 ? 1 : sy ? -1 : 0;
-        }
-        if (o->n > 1 && (dx || dy) && dx == o->dx && dy == o->dy) {
-            p[o->n - 1].x = x;
-            p[o->n - 1].y = y;
-            return;
+            dx = sign(sx);
+            dy = sign(sy);
+            if (o->n > 1 && dx == o->dx && dy == o->dy) {
+                p->x = x;
+                p->y = y;
+                return;
+            }
         }
     }
     o->dx = dx;
     o->dy = dy;
-    if (o->n == o->cap) {
-        XP h = 0;
-        if (o->cap < PTS_MAX) {
-            WORD cap = o->cap > PTS_MAX / 2 ? PTS_MAX : o->cap * 2;
-            h = xrealloc(o->h, cap * sizeof(POINT));
-            if (h) {
-                o->h = h;
-                o->cap = cap;
-            }
-        }
-        p = xptr(o->h);
-        if (!h) {
-            out_polyline(o->dc, p, o->n);
-            o->pieces = 1;
-            p = xptr(o->h);
-            p[0] = p[o->n - 1];
-            o->n = 1;
-        }
-    }
+    ol_room(o);
     if (!o->started) {
         o->started = 1;
         o->first.x = x;
         o->first.y = y;
     }
-    p[o->n].x = x;
-    p[o->n].y = y;
-    o->n++;
+    p = (POINT __far *)xptr(o->h) + o->n++;
+    p->x = x;
+    p->y = y;
 }
 
-/* draws the outline, first closed (back to its first point) when asked */
+/**
+ * @brief Draws the outline, first closed (back to its first point) when asked.
+ */
 static void ol_end(OUTLINE *o, int close)
 {
     if (close && o->started) {
@@ -324,18 +424,23 @@ static void ol_end(OUTLINE *o, int close)
     xfree(o->h);
 }
 
-/* points from logical to screen coordinates, in a local buffer */
-static XP to_screen(LPDC dc, const POINT __far *p, int n, int close)
+/**
+ * @brief Points from logical to screen coordinates, in a buffer.
+ * @param dc    the DC
+ * @param p     the points
+ * @param n     how many
+ * @param close the first one again after the last
+ * @return the buffer, for the caller to free; 0: no memory, or too many
+ */
+static XP to_screen(LPDC dc, const POINT __far *p, int n, BOOL close)
 {
     XP h = pts_alloc((long)n + 1);
     POINT __far *q;
-    int i;
     if (!h)
         return 0;
-    q = (POINT __far *)xptr(h);
-    for (i = 0; i < n; i++)
-        q[i] = p[i];
-    dc_lp_to_sp(dc, (int __far *)(POINT __far *)q, n);
+    q = xptr(h);
+    mem_copy(q, p, n * sizeof(POINT));
+    dc_lp_to_sp(dc, (int __far *)q, n);
     if (close)
         q[n] = q[0];
     return h;
@@ -362,7 +467,7 @@ static int edge_x(POINT a, POINT b, int y)
     unsigned long adx = (unsigned long)(dx < 0 ? -dx : dx);
     unsigned long den = (unsigned long)((long)b.y - a.y);
     unsigned long m = (unsigned long)((long)y - a.y) * adx, rem;    /* (32 bits: ends 65535 apart) */
-    if (y == a.y)
+    if (y == a.y || !dx)
         return a.x;
     q = (long)(m / den);
     rem = m % den;
@@ -371,93 +476,140 @@ static int edge_x(POINT a, POINT b, int y)
     else if (dx < 0 ? 2 * rem > den : 2 * rem >= den)
         q++;
     q = dx < 0 ? a.x - q : a.x + q;
-    return q < -32768L ? -32768 : q > 32767L ? 32767 : (int)q;
+    return sat16(q);
 }
 
-/* fill a polygon (screen coordinates), rows top..bottom-1 */
-/* polygons together (PolyPolygon: one fill of all their edges), each of
-   cnt[k] points; closed: with the edge from the last point to the first */
-static void fill_polys(SPANS *s, POINT __far *p, const int __far *cnt, int npoly, int winding,
-                       int closed)
+/* where a row crosses polygons' edges, from left to right */
+typedef struct {
+    int n;
+    int x[MAXCROSS];
+    int dir[MAXCROSS];                  /* 1: the edge goes down, -1: up */
+} CROSSINGS;
+
+/**
+ * @brief Finds a row's crossings.
+ * @param c      receives them
+ * @param p      the polygons' points, on the surface
+ * @param counts each polygon's
+ * @param npoly  the polygons
+ * @param closed with the edge from the last point to the first
+ * @param y      the row
+ */
+static void row_crossings(CROSSINGS *c, const POINT __far *p, const int __far *counts, int npoly,
+                          BOOL closed, int y)
 {
-    int ymin = p[0].y, ymax = p[0].y, y, i, j, k, base, n, total = 0;
-    int xs[2 * 64], dirs[2 * 64];
-    for (k = 0; k < npoly; k++)
-        total += cnt[k];
-    for (i = 1; i < total; i++) {
-        if (p[i].y < ymin) ymin = p[i].y;
-        if (p[i].y > ymax) ymax = p[i].y;
-    }
-    {
-        /* only the rows of the composite region's box: spans_row draws
-           nothing on the others (every caller came through dc_out) */
-        LPRGN rao = rgn_ptr(s->dc->hRao);
-        if (rao) {
-            if (ymin < rao->box.top)
-                ymin = rao->box.top;
-            if (ymax > rao->box.bottom)
-                ymax = rao->box.bottom;
-        }
-    }
-    for (y = ymin; y < ymax; y++) {
-        int m = 0, out[2 * 64], no = 0;
-        for (k = 0, base = 0; k < npoly; base += cnt[k], k++)
-        for (n = cnt[k], i = 0; i < (closed ? n : n - 1) && m < 2 * 64; i++) {
-            POINT a = p[base + i], b = p[base + (i + 1) % n];
-            int d = 1;
-            if (a.y == b.y)
+    c->n = 0;
+    for (; npoly > 0; npoly--) {
+        const POINT __far *first = p, __far *q;
+        int i = *counts++;
+        for (; i > 0 && c->n < MAXCROSS; i--, p = q) {
+            int x, j;
+            BOOL down = p->y <= y;
+            q = p + 1;
+            if (i == 1) {               /* the last point */
+                if (!closed)
+                    break;
+                q = first;
+            }
+            if (down == (q->y <= y)) {  /* both ends on one side of it */
+                q = p + 1;
                 continue;
-            if (a.y > b.y) {
-                POINT t = a;
-                a = b;
-                b = t;
-                d = -1;
             }
-            if (y < a.y || y >= b.y)
-                continue;
-            xs[m] = edge_x(a, b, y);
-            dirs[m] = d;
-            m++;
+            x = down ? edge_x(*p, *q, y) : edge_x(*q, *p, y);
+            for (j = c->n++; j > 0 && c->x[j - 1] > x; j--) {
+                c->x[j] = c->x[j - 1];
+                c->dir[j] = c->dir[j - 1];
+            }
+            c->x[j] = x;
+            c->dir[j] = down ? 1 : -1;
+            q = p + 1;
         }
-        /* sort by x */
-        for (i = 1; i < m; i++)
-            for (j = i; j > 0 && xs[j - 1] > xs[j]; j--) {
-                int t = xs[j]; xs[j] = xs[j - 1]; xs[j - 1] = t;
-                t = dirs[j]; dirs[j] = dirs[j - 1]; dirs[j - 1] = t;
-            }
-        if (!winding) {
-            for (i = 0; i + 1 < m; i += 2) {
-                out[no++] = xs[i];
-                out[no++] = xs[i + 1];
-            }
-        } else {
-            int w = 0;
-            for (i = 0; i < m; i++) {
-                int was = w;
-                w += dirs[i];
-                if (!was && w)
-                    out[no++] = xs[i];
-                else if (was && !w)
-                    out[no++] = xs[i];
-            }
-        }
-        spans_row(s, y, out, no);
+        p += i;
     }
 }
 
+/**
+ * @brief The spans of a row that are inside.
+ * @param c       its crossings
+ * @param winding inside is where the edges' directions do not cancel out;
+ *                else between every other pair
+ * @param xs      receives the spans' ends, up to MAXCROSS
+ * @return how many; an odd last one is of a polygon not closed
+ */
+static int row_inside(const CROSSINGS *c, BOOL winding, int *xs)
+{
+    int i, w = 0, n = 0;
+    if (!winding) {
+        n = c->n & ~1;
+        for (i = 0; i < n; i++)
+            xs[i] = c->x[i];
+        return n;
+    }
+    for (i = 0; i < c->n; i++) {
+        int was = w;
+        w += c->dir[i];
+        if (!was != !w)
+            xs[n++] = c->x[i];
+    }
+    return n;
+}
+
+/** @brief The rows to draw: only those of the composite region's box. */
+static void visible_rows(LPDC dc, int *t, int *b)
+{
+    LPRGN rao = rgn_ptr(dc->hRao);      /* (current: every caller came through dc_out) */
+    if (rao) {
+        if (*t < rao->box.top)
+            *t = rao->box.top;
+        if (*b > rao->box.bottom)
+            *b = rao->box.bottom;
+    }
+}
+
+/**
+ * @brief Fills polygons together (PolyPolygon: one fill of all their edges),
+ *        rows top to bottom - 1.
+ * @param s       the spans, begun
+ * @param p       the points, on the surface
+ * @param cnt     each polygon's
+ * @param npoly   the polygons
+ * @param winding the fill mode is WINDING
+ * @param closed  with the edge from the last point to the first
+ */
+static void fill_polys(SPANS *s, POINT __far *p, const int __far *cnt, int npoly, BOOL winding,
+                       BOOL closed)
+{
+    CROSSINGS c;
+    RECT box;
+    int y, i, total = 0, xs[MAXCROSS];
+    for (i = 0; i < npoly; i++)
+        total += cnt[i];
+    points_box(p, total, &box);
+    visible_rows(s->dc, &box.top, &box.bottom);
+    for (y = box.top; y < box.bottom; y++) {
+        row_crossings(&c, p, cnt, npoly, closed, y);
+        if (c.n)
+            spans_row(s, y, xs, row_inside(&c, winding, xs));
+    }
+}
+
+/** @brief Fills one closed polygon. @param s begun @param p its points @param n how many
+ *         @param winding the fill mode is WINDING */
 void fill_polygon(SPANS *s, POINT __far *p, int n, int winding)
 {
-    fill_polys(s, p, (const int __far *)&n, 1, winding, 1);
+    fill_polys(s, p, (const int __far *)&n, 1, winding, TRUE);
 }
 
 /* ---- ellipses and round rectangles ---- */
 
-/* An ellipse too big for quad_walk's 32 bits, by its equation (UNVERIFIED:
-   3.1's dots at that size). The pixels of an ellipse in the box l, t, r, b
-   (right and bottom exclusive), row y: [*x0, *x1] inclusive: pixel (x, y) is
-   in when ((x - cx) / a)^2 + ((y - cy) / b)^2 <= 1.02 with cx, cy the box's
-   centre pixel position ((l + r - 1) / 2) and a, b half its width and
-   height. */
+/**
+ * @brief An ellipse too big for quad_walk's 32 bits, by its equation (UNVERIFIED:
+ * 3.1's dots at that size). The pixels of an ellipse in the box l, t, r, b
+ * (right and bottom exclusive), row y: [*x0, *x1] inclusive: pixel (x, y) is
+ * in when ((x - cx) / a)^2 + ((y - cy) / b)^2 <= 1.02 with cx, cy the box's
+ * centre pixel position ((l + r - 1) / 2) and a, b half its width and
+ * height.
+ */
 static void ellipse_row(int l, int t, int r, int b, int y, int *x0, int *x1)
 {
     long A = (long)r - l, B = (long)b - t;  /* 2a, 2b */
@@ -645,6 +797,7 @@ static int quad_in(const QUAD *q, int d)
     return min(x, o);
 }
 
+/** @brief Frees a quadrant's table. */
 static void quad_end(QUAD *q)
 {
     if (q->h)
@@ -689,6 +842,7 @@ static void round_begin(ROUND *o, const RECT *rc, long a, long b)
     quad_begin(&o->q, (int)a, (int)b);
 }
 
+/** @brief Frees a round box's table. */
 static void round_end(ROUND *o)
 {
     quad_end(&o->q);
@@ -728,18 +882,6 @@ static BOOL round_whole(const ROUND *o, int y, int *xs)
     xs[0] = o->xl - k;
     xs[1] = o->xr + k + 1;
     return TRUE;
-}
-
-/** @brief The rows to draw: only those of the composite region's box. */
-static void visible_rows(LPDC dc, int *t, int *b)
-{
-    LPRGN rao = rgn_ptr(dc->hRao);
-    if (rao) {
-        if (*t < rao->box.top)
-            *t = rao->box.top;
-        if (*b > rao->box.bottom)
-            *b = rao->box.bottom;
-    }
 }
 
 /** @brief The inside with the brush. */
@@ -785,6 +927,7 @@ static void round_walk(const ROUND *o, DOTFN fn, void *ctx)
     }
 }
 
+/** @brief round_walk's dots into an OUTLINE. */
 static void dot_add(void *ctx, int x, int y, int quadrant)
 {
     (void)quadrant;
@@ -792,64 +935,74 @@ static void dot_add(void *ctx, int x, int y, int quadrant)
 }
 
 /**
- * @brief The outline with the pen: one dot wide a polyline of its dots; a
- *        wide pen fills what lies between the shape grown and the shape
- *        shrunk by half the pen, a PS_INSIDEFRAME one what lies between the
- *        shape and the shape shrunk by all of it (GD18, "pen", "wide": exact
- *        for the ellipses and the round rectangles there).
+ * @brief A wide outline: what lies between two shapes.
+ * @param dc  the DC
+ * @param o   the shape
+ * @param w   the pen's width
+ * @param frame for a PS_INSIDEFRAME pen: between the shape and the shape
+ *              shrunk by all of the pen; else between the shape grown and
+ *              the shape shrunk by half of it
+ */
+static void round_band(LPDC dc, const ROUND *o, int w, BOOL frame)
+{
+    SPANS s;
+    ROUND out, in;
+    RECT rc;
+    int more = frame ? 0 : w / 2;       /* the outer shape's growth up and left, */
+    int less = frame ? 0 : (w + 1) / 2; /* ... down and right */
+    int lo = frame ? w : more, hi = frame ? w : less;   /* the inner one's */
+    int y, t, b;
+    BOOL (*span)(const ROUND *, int, int *) = frame ? round_whole : round_span;
+    BOOL whole = o->xr - o->xl < 2 && o->yb - o->yt < 2;        /* an ellipse stays one */
+    BOOL inside;
+    rc.left = sat16((long)o->l - more);
+    rc.top = sat16((long)o->t - more);
+    rc.right = sat16((long)o->r + less);
+    rc.bottom = sat16((long)o->b + less);
+    round_begin(&out, &rc, whole ? FULL : (long)o->q.a + more, whole ? FULL : (long)o->q.b + more);
+    rc.left = sat16((long)o->l + hi);
+    rc.top = sat16((long)o->t + hi);
+    rc.right = sat16((long)o->r - lo);
+    rc.bottom = sat16((long)o->b - lo);
+    inside = rc.left < rc.right && rc.top < rc.bottom;
+    if (inside)
+        round_begin(&in, &rc, whole ? FULL : (long)o->q.a - hi, whole ? FULL : (long)o->q.b - hi);
+    t = out.t;
+    b = out.b;
+    visible_rows(dc, &t, &b);
+    spans_begin(&s, dc, 1);
+    for (y = t; y < b; y++) {
+        int xs[4], n = 2, k[2];
+        if (!span(&out, y, xs))
+            continue;
+        if (inside && span(&in, y, k)) {
+            xs[3] = xs[1];
+            xs[1] = k[0];
+            xs[2] = k[1];
+            n = 4;
+        }
+        spans_row(&s, y, xs, n);
+    }
+    spans_end(&s);
+    if (inside)
+        round_end(&in);
+    round_end(&out);
+}
+
+/**
+ * @brief The outline with the pen: one dot wide a polyline of its dots, else
+ *        round_band (GD18, "pen", "wide": exact for the ellipses and the
+ *        round rectangles there).
  */
 static void round_outline(LPDC dc, const ROUND *o)
 {
-    int w = pen_width(dc), frame = pen_of(dc)->lp.lopnStyle == 6;
-    if (w <= 1) {
-        OUTLINE ol;
-        if (!ol_begin(&ol, dc))
-            return;
+    int w = pen_width(dc);
+    OUTLINE ol;
+    if (w > 1)
+        round_band(dc, o, w, pen_of(dc)->lp.lopnStyle == PS_INSIDEFRAME);
+    else if (ol_begin(&ol, dc)) {
         round_walk(o, dot_add, &ol);
         ol_end(&ol, 1);
-    } else {
-        SPANS s;
-        ROUND out, in;
-        RECT rc;
-        int lo = frame ? 0 : w / 2, hi = (w + 1) / 2, y, t, b, inside;
-        BOOL (*span)(const ROUND *, int, int *) = frame ? round_whole : round_span;
-        int whole = o->xr - o->xl < 2 && o->yb - o->yt < 2;     /* an ellipse stays one */
-        rc.left = sat16((long)o->l - lo);
-        rc.top = sat16((long)o->t - lo);
-        rc.right = sat16((long)o->r + (frame ? 0 : hi));
-        rc.bottom = sat16((long)o->b + (frame ? 0 : hi));
-        if (frame)
-            lo = hi = w;
-        round_begin(&out, &rc, whole ? 0x7FFF : (long)o->q.a + (frame ? 0 : lo),
-                    whole ? 0x7FFF : (long)o->q.b + (frame ? 0 : lo));
-        rc.left = sat16((long)o->l + hi);
-        rc.top = sat16((long)o->t + hi);
-        rc.right = sat16((long)o->r - lo);
-        rc.bottom = sat16((long)o->b - lo);
-        inside = rc.left < rc.right && rc.top < rc.bottom;
-        if (inside)
-            round_begin(&in, &rc, whole ? 0x7FFF : (long)o->q.a - hi,
-                        whole ? 0x7FFF : (long)o->q.b - hi);
-        t = out.t;
-        b = out.b;
-        visible_rows(dc, &t, &b);
-        spans_begin(&s, dc, 1);
-        for (y = t; y < b; y++) {
-            int xs[4], n = 2, k[2];
-            if (!span(&out, y, xs))
-                continue;
-            if (inside && span(&in, y, k)) {
-                xs[3] = xs[1];
-                xs[1] = k[0];
-                xs[2] = k[1];
-                n = 4;
-            }
-            spans_row(&s, y, xs, n);
-        }
-        spans_end(&s);
-        if (inside)
-            round_end(&in);
-        round_end(&out);
     }
 }
 
@@ -991,73 +1144,102 @@ static void wp_dots(const WPEN *wp, POINT c, int y, long *a, long *b)
         *b = x1;
 }
 
+/** @brief The larger of two numbers without their signs. */
+static int reach(int x, int y)
+{
+    return max(x < 0 ? -x : x, y < 0 ? -y : y);
+}
+
+/** @brief An odd round pen's corner: a dot less below a flat line, right of a steep one. */
+static void wp_odd(const WPEN *wp, long dx, long dy, POINT *c)
+{
+    if (dx < 0)
+        dx = -dx;
+    if (dx > dy && c->y > 0)
+        c->y--;
+    if (dy > dx && c->x > 0)
+        c->x--;
+    c->x = min(c->x, wp->hi);
+    c->y = min(c->y, wp->hi);
+}
+
 /**
  * @brief The corners of the pen that stand out furthest to the sides of a
- *        line going down (or level) by dx, dy.
+ *        line going down (or level).
+ * @param wp the pen
+ * @param dx the line's direction
+ * @param dy ... (not negative)
+ * @param a  receives one corner, from the pen's middle
+ * @param b  the other
  */
 static void wp_corners(const WPEN *wp, long dx, long dy, POINT *a, POINT *b)
 {
+    long best = 0;
+    int y;
     if (!wp->h) {
         a->x = wp->hi;
         a->y = dx > 0 ? -wp->lo : wp->hi;
         b->x = -wp->lo;
         b->y = dx > 0 ? wp->hi : -wp->lo;
-    } else {
-        long best = 0;
-        int y, i;
-        while (dx > 16383L || dx < -16383L || dy > 16383L) {
-            dx /= 2;
-            dy /= 2;
+        return;
+    }
+    while (dx > 16383L || dx < -16383L || dy > 16383L) {
+        dx /= 2;
+        dy /= 2;
+    }
+    a->x = a->y = 0;
+    for (y = -wp->r; y <= wp->r; y++) {
+        int x = wp_half(wp->r, y < 0 ? -y : y);
+        long v = x * dy - y * dx;
+        /* (of a side along the line the corner nearest its middle) */
+        if (y == -wp->r || v > best || (v == best && reach(x, y) < reach(a->x, a->y))) {
+            best = v;
+            a->x = x;
+            a->y = y;
         }
-        a->x = a->y = 0;
-        for (y = -wp->r; y <= wp->r; y++) {
-            int x = wp_half(wp->r, y < 0 ? -y : y);
-            long v = x * dy - y * dx;
-            /* (of a side along the line the corner nearest its middle) */
-            if (y == -wp->r || v > best ||
-                (v == best && max(x, y < 0 ? -y : y) < max(a->x, a->y < 0 ? -a->y : a->y))) {
-                best = v;
-                a->x = x;
-                a->y = y;
-            }
-        }
-        b->x = -a->x;
-        b->y = -a->y;
-        /* an odd pen's: a dot less below a flat line, right of a steep one */
-        if (wp->w & 1)
-            for (i = 0; i < 2; i++) {
-                POINT *c = i ? b : a;
-                long adx = dx < 0 ? -dx : dx;
-                if (adx > dy && c->y > 0)
-                    c->y--;
-                if (dy > adx && c->x > 0)
-                    c->x--;
-                if (c->x > wp->hi)
-                    c->x = wp->hi;
-                if (c->y > wp->hi)
-                    c->y = wp->hi;
-            }
+    }
+    b->x = -a->x;
+    b->y = -a->y;
+    if (wp->w & 1) {
+        wp_odd(wp, dx, dy, a);
+        wp_odd(wp, dx, dy, b);
     }
 }
 
-/** @brief One line with the pen. */
+/**
+ * @brief The band between the pen's places at a line's two ends.
+ * @param wp the pen
+ * @param p  the upper end
+ * @param q  the lower end
+ * @param v  receives its four corners
+ */
+static void wp_band(const WPEN *wp, POINT p, POINT q, POINT *v)
+{
+    POINT a, b;
+    wp_corners(wp, (long)q.x - p.x, (long)q.y - p.y, &a, &b);
+    v[0].x = sat16((long)p.x + a.x);
+    v[0].y = sat16((long)p.y + a.y);
+    v[1].x = sat16((long)q.x + a.x);
+    v[1].y = sat16((long)q.y + a.y);
+    v[2].x = sat16((long)q.x + b.x);
+    v[2].y = sat16((long)q.y + b.y);
+    v[3].x = sat16((long)p.x + b.x);
+    v[3].y = sat16((long)p.y + b.y);
+}
+
+/** @brief One line with the pen. @param s begun, with the pen @param p an end @param q the other */
 static void wp_line(SPANS *s, const WPEN *wp, POINT p, POINT q)
 {
-    POINT a, b, v[4];
-    int y, t, e, i, band;
+    POINT v[4];
+    int y, t, e, i;
+    BOOL band = p.x != q.x || p.y != q.y;
     if (p.y > q.y) {
         POINT c = p;
         p = q;
         q = c;
     }
-    band = p.x != q.x || p.y != q.y;
-    if (band) {
-        wp_corners(wp, (long)q.x - p.x, (long)q.y - p.y, &a, &b);
-        v[0].x = sat16((long)p.x + a.x); v[0].y = sat16((long)p.y + a.y);
-        v[1].x = sat16((long)q.x + a.x); v[1].y = sat16((long)q.y + a.y);
-        v[2].x = sat16((long)q.x + b.x); v[2].y = sat16((long)q.y + b.y);
-        v[3].x = sat16((long)p.x + b.x); v[3].y = sat16((long)p.y + b.y);
-    }
+    if (band)
+        wp_band(wp, p, q, v);
     t = sat16((long)p.y - wp->lo);
     e = sat16((long)q.y + wp->hi);
     visible_rows(s->dc, &t, &e);
@@ -1066,16 +1248,12 @@ static void wp_line(SPANS *s, const WPEN *wp, POINT p, POINT q)
         wp_dots(wp, p, y, &x0, &x1);
         wp_dots(wp, q, y, &x0, &x1);
         for (i = 0; band && i < 4; i++) {
-            POINT c = v[i], d = v[(i + 1) & 3];
+            const POINT *c = &v[i], *d = &v[(i + 1) & 3];
+            BOOL down = c->y <= y;
             int x;
-            if (c.y > d.y) {
-                POINT h = c;
-                c = d;
-                d = h;
-            }
-            if (y < c.y || y >= d.y)
+            if (down == (d->y <= y))
                 continue;
-            x = edge_x(c, d, y);
+            x = down ? edge_x(*c, *d, y) : edge_x(*d, *c, y);
             if (x < x0)
                 x0 = x;
             if (x > x1)
@@ -1090,23 +1268,31 @@ static void wp_line(SPANS *s, const WPEN *wp, POINT p, POINT q)
     }
 }
 
-static int wide_polyline(LPDC dc, POINT __far *p, int n, int w)
+/** @brief A polyline with a pen of w dots, w over 1: line after line. */
+static void wide_polyline(LPDC dc, POINT __far *p, int n, int w)
 {
     SPANS s;
     WPEN wp;
-    int i;
     wp_begin(&wp, w);
     spans_begin(&s, dc, 1);
-    for (i = 0; i + 1 < n; i++)
-        wp_line(&s, &wp, p[i], p[i + 1]);
+    for (; n > 1; n--, p++)
+        wp_line(&s, &wp, p[0], p[1]);
     spans_end(&s);
     if (wp.h)
         xfree(wp.h);
-    return 1;
 }
 
-/* ---- API ---- */
+/* ---- lines and polygons ---- */
 
+/**
+ * @brief A logical rectangle on the DC's surface, its corners put in order.
+ * @param dc the DC
+ * @param l  the rectangle
+ * @param t  ...
+ * @param r  ...
+ * @param b  ...
+ * @param o  receives it
+ */
 static void dev_box(LPDC dc, int l, int t, int r, int b, RECT *o)
 {
     int p[4];
@@ -1121,6 +1307,9 @@ static void dev_box(LPDC dc, int l, int t, int r, int b, RECT *o)
     o->bottom = max(p[1], p[3]);
 }
 
+/**
+ * @brief LineTo: from the current position, which moves. @return FALSE for a bad DC
+ */
 BOOL GDIAPI LineTo(HDC hdc, int x, int y)                         /* GDI.19 */
 {
     LPDC dc = dc_draw(hdc);
@@ -1139,6 +1328,9 @@ BOOL GDIAPI LineTo(HDC hdc, int x, int y)                         /* GDI.19 */
     return TRUE;
 }
 
+/**
+ * @brief Polyline. @return FALSE for a bad DC, under 2 points or no memory
+ */
 BOOL GDIAPI Polyline(HDC hdc, const POINT __far *pts, int n)      /* GDI.37 */
 {
     LPDC dc = dc_draw(hdc);
@@ -1163,44 +1355,90 @@ BOOL GDIAPI Polyline(HDC hdc, const POINT __far *pts, int n)      /* GDI.37 */
     return TRUE;
 }
 
-/* the frame of a box with a wide pen: four filled bands */
-static void wide_frame(LPDC dc, RECT *r, int w)
+/** @brief The frame of a box with a wide pen: four filled bands. @param r the box @param w the pen */
+static void wide_frame(LPDC dc, const RECT *r, int w)
 {
     SPANS s;
-    int y, in = w / 2, out_ = (w - 1) / 2;
-    int L = r->left - in, T = r->top - in, R = r->right - 1 + out_ + 1, B = r->bottom - 1 + out_ + 1;
+    int y, l = r->left - w / 2, t = r->top - w / 2;
+    int right = r->right + (w - 1) / 2, bottom = r->bottom + (w - 1) / 2;
     spans_begin(&s, dc, 1);
-    for (y = T; y < B; y++) {
-        int xs[4];
-        if (y < T + w || y >= B - w || R - L <= 2 * w) {    /* (the sides meet: one span) */
-            xs[0] = L;
-            xs[1] = R;
-            spans_row(&s, y, xs, 2);
-        } else {
-            xs[0] = L;
-            xs[1] = L + w;
-            xs[2] = R - w;
-            xs[3] = R;
-            spans_row(&s, y, xs, 4);
+    for (y = t; y < bottom; y++) {
+        int xs[4], n = 2;
+        xs[0] = l;
+        xs[1] = right;
+        /* (one span where the sides meet) */
+        if (y >= t + w && y < bottom - w && right - l > 2 * w) {
+            xs[1] = l + w;
+            xs[2] = right - w;
+            xs[3] = right;
+            n = 4;
         }
+        spans_row(&s, y, xs, n);
     }
     spans_end(&s);
 }
 
+/**
+ * @brief Fills a box with the DC's brush: a BitBlt, or with a ROP2 other
+ *        than R2_COPYPEN scan lines.
+ */
+static void box_fill(LPDC dc, const RECT *in)
+{
+    DRVBITBLT fn = (DRVBITBLT)dc->dev->fn[DRV_BITBLT];
+    LPVOID brush;
+    LPRGN rao;
+    SPANS s;
+    WORD k;
+    int y, xs[2];
+    if (dc->dm.Rop2 != R2_COPYPEN) {
+        xs[0] = in->left;
+        xs[1] = in->right;
+        spans_begin(&s, dc, 0);
+        for (y = in->top; y < in->bottom; y++)
+            spans_row(&s, y, xs, 2);
+        spans_end(&s);
+        return;
+    }
+    dc_rao(dc);
+    brush = dc_pbrush(dc);
+    rao = rgn_ptr(dc->hRao);
+    for (k = 0; k < rao->n; k++) {
+        RECT c = rao->r[k];
+        if (!rect_cut(&c, in))
+            continue;
+        fn(dc->lpPDevice, c.left, c.top, 0, 0, 0, c.right - c.left, c.bottom - c.top, PATCOPY,
+           brush, &dc->dm);
+        rao = rgn_ptr(dc->hRao);
+    }
+    dc_update_bounds(dc, in->left, in->top, in->right, in->bottom);
+}
+
+/** @brief The border of a box with a pen one dot wide: a closed polyline. */
+static void box_outline(LPDC dc, const RECT *rc)
+{
+    POINT p[5];
+    p[0].x = p[3].x = rc->left;
+    p[1].x = p[2].x = rc->right - 1;
+    p[0].y = p[1].y = rc->top;
+    p[2].y = p[3].y = rc->bottom - 1;
+    p[4] = p[0];
+    out_polyline(dc, p, 5);
+}
+
+/** @brief Rectangle. @return FALSE for a bad DC (GD5 on 3.1: an empty one is drawn as nothing) */
 BOOL GDIAPI Rectangle(HDC hdc, int l, int t, int r, int b)        /* GDI.27 */
 {
     LPDC dc = dc_draw(hdc);
     RECT rc;
-    int nopen, w;
+    int w;                              /* the pen's width, 0 for the null pen */
     MF_DRAW(mf_rec4(mf, MR_RECTANGLE, b, r, t, l))
     if (!dc)
         return FALSE;
     dev_box(dc, l, t, r, b, &rc);
     if (rc.left == rc.right || rc.top == rc.bottom)
-        return TRUE;                    /* GD5 on 3.1: nothing drawn */
-    nopen = pen_null(dc);
-    w = nopen ? 0 : pen_width(dc);
-    if (!nopen && pen_of(dc)->lp.lopnStyle == 6 && w > 1) {   /* PS_INSIDEFRAME */
+        return TRUE;
+    w = pen_null(dc) ? 0 : pen_width(dc);
+    if (w > 1 && pen_of(dc)->lp.lopnStyle == PS_INSIDEFRAME) {
         rc.left += w / 2;
         rc.top += w / 2;
         rc.right -= (w - 1) / 2;
@@ -1208,96 +1446,71 @@ BOOL GDIAPI Rectangle(HDC hdc, int l, int t, int r, int b)        /* GDI.27 */
     }
     if (!brush_hollow(dc)) {
         RECT in = rc;
-        if (!nopen) {
+        if (w) {
             in.left++;
             in.top++;
         }
         in.right--;
         in.bottom--;
-        if (in.left < in.right && in.top < in.bottom) {
-            if (dc->dm.Rop2 == R2_COPYPEN) {
-                LPRGN rao = dc_rao(dc);
-                WORD k;
-                DRVBITBLT fn = (DRVBITBLT)dc->dev->fn[DRV_BITBLT];
-                LPVOID br = dc_pbrush(dc);
-                for (k = 0; k < rao->n; k++) {
-                    RECT c = rao->r[k];
-                    if (c.left < in.left) c.left = in.left;
-                    if (c.top < in.top) c.top = in.top;
-                    if (c.right > in.right) c.right = in.right;
-                    if (c.bottom > in.bottom) c.bottom = in.bottom;
-                    if (c.left < c.right && c.top < c.bottom)
-                        fn(dc->lpPDevice, c.left, c.top, 0, 0, 0, c.right - c.left,
-                           c.bottom - c.top, 0x00F00021L, br, &dc->dm);
-                    rao = rgn_ptr(dc->hRao);
-                }
-                dc_update_bounds(dc, in.left, in.top, in.right, in.bottom);
-            } else {
-                SPANS s;
-                int y;
-                spans_begin(&s, dc, 0);
-                for (y = in.top; y < in.bottom; y++) {
-                    int xs[2];
-                    xs[0] = in.left;
-                    xs[1] = in.right;
-                    spans_row(&s, y, xs, 2);
-                }
-                spans_end(&s);
-            }
-        }
+        if (in.left < in.right && in.top < in.bottom)
+            box_fill(dc, &in);
     }
-    if (!nopen) {
-        if (w > 1)
-            wide_frame(dc, &rc, w);
-        else {
-            POINT p[5];
-            p[0].x = rc.left;      p[0].y = rc.top;
-            p[1].x = rc.right - 1; p[1].y = rc.top;
-            p[2].x = rc.right - 1; p[2].y = rc.bottom - 1;
-            p[3].x = rc.left;      p[3].y = rc.bottom - 1;
-            p[4] = p[0];
-            out_polyline(dc, p, 5);
-        }
-    }
+    if (w > 1)
+        wide_frame(dc, &rc, w);
+    else if (w)
+        box_outline(dc, &rc);
     return TRUE;
 }
 
-static BOOL polygon(HDC hdc, const POINT __far *pts, int n, int close_outline)
+/**
+ * @brief The inside of polygons with the DC's brush.
+ * @param hdc    the DC
+ * @param h      the points, on the surface
+ * @param counts each polygon's
+ * @param n      the polygons
+ * @param closed each with the edge back to its first point
+ */
+static void polys_fill(HDC hdc, XP h, const int __far *counts, int n, BOOL closed)
+{
+    LPDC dc = dc_get(hdc);
+    SPANS s;
+    if (brush_hollow(dc))
+        return;
+    spans_begin(&s, dc, 0);
+    fill_polys(&s, xptr(h), counts, n, dc->polyFill == WINDING, closed);
+    spans_end(&s);
+}
+
+/** @brief Polygon. @return FALSE for a bad DC or too many points (GD18, "draw": under 2 points
+ *         nothing is drawn, TRUE) */
+BOOL GDIAPI Polygon(HDC hdc, const POINT __far *pts, int n)       /* GDI.36 */
 {
     LPDC dc = dc_draw(hdc);
     XP h;
-    POINT __far *q;
+    MF_DRAW(mf_poly(mf, MR_POLYGON, pts, n))
     if (!dc || n < 0)
         return FALSE;
     if (n < 2)
-        return TRUE;                    /* GD18 ("draw"): nothing drawn, TRUE */
-    h = to_screen(dc, pts, n, 1);
+        return TRUE;
+    h = to_screen(dc, pts, n, TRUE);
     if (!h)
         return FALSE;
+    if (n > 2)
+        polys_fill(hdc, h, (const int __far *)&n, 1, TRUE);
     dc = dc_get(hdc);
-    q = (POINT __far *)xptr(h);
-    if (!brush_hollow(dc) && n > 2) {
-        SPANS s;
-        spans_begin(&s, dc, 0);
-        fill_polygon(&s, q, n, dc->polyFill == 2);
-        spans_end(&s);
-    }
-    if (!pen_null(dc) && close_outline)
-        out_polyline(dc, (POINT __far *)q, n + 1);
+    if (!pen_null(dc))
+        out_polyline(dc, xptr(h), n + 1);
     xfree(h);
     return TRUE;
 }
 
-BOOL GDIAPI Polygon(HDC hdc, const POINT __far *pts, int n)       /* GDI.36 */
-{
-    MF_DRAW(mf_poly(mf, MR_POLYGON, pts, n))
-    return polygon(hdc, pts, n, 1);
-}
-
-/* GD5 on 3.1: the polygons are filled together (one fill of all their
-   edges, so a polygon inside another is a hole with ALTERNATE), and, as
-   the SDK says, not closed: neither the outlines nor the fill have an
-   edge back to a polygon's first point */
+/**
+ * @brief PolyPolygon. GD5 on 3.1: the polygons are filled together (one fill
+ *        of all their edges, so a polygon inside another is a hole with
+ *        ALTERNATE), and, as the SDK says, not closed: neither the outlines
+ *        nor the fill have an edge back to a polygon's first point.
+ * @return FALSE for a bad DC, a negative count, under 2 or too many points
+ */
 BOOL GDIAPI PolyPolygon(HDC hdc, const POINT __far *pts, const int __far *counts, int n) /* GDI.450 */
 {
     LPDC dc = dc_draw(hdc);
@@ -1312,25 +1525,19 @@ BOOL GDIAPI PolyPolygon(HDC hdc, const POINT __far *pts, const int __far *counts
             return FALSE;
         total += counts[i];
     }
-    if (total < 2 || total >= PTS_MAX)
+    if (total < 2 || total >= PTS_MAX || !(h = to_screen(dc, pts, (int)total, FALSE)))
         return FALSE;
-    h = to_screen(dc, pts, (int)total, 0);
-    if (!h)
-        return FALSE;
+    if (total > 2)
+        polys_fill(hdc, h, counts, n, FALSE);
     dc = dc_get(hdc);
-    if (!brush_hollow(dc) && total > 2) {
-        SPANS s;
-        spans_begin(&s, dc, 0);
-        fill_polys(&s, (POINT __far *)xptr(h), counts, n, dc->polyFill == 2, 0);
-        spans_end(&s);
-    }
     if (!pen_null(dc))
         for (i = 0, base = 0; i < n; base += counts[i], i++)
-            if (counts[i] >= 2)
-                out_polyline(dc, (POINT __far *)xptr(h) + base, counts[i]);
+            out_polyline(dc, (POINT __far *)xptr(h) + base, counts[i]);
     xfree(h);
     return TRUE;
 }
+
+/* ---- ellipses, round rectangles ---- */
 
 /* GD5 on 3.1: an 8000 x 8000 ellipse is drawn, 10000 x 10000 fails, 10000 x
    64 is drawn; an 18064 x 18064 arc fails, a round rectangle of that size
@@ -1350,6 +1557,9 @@ static BOOL curve_box(LPDC dc, int l, int t, int r, int b, RECT *rc)
     return (long)rc->right - rc->left > 1 && (long)rc->bottom - rc->top > 1;
 }
 
+/**
+ * @brief Ellipse. @return FALSE for a bad DC, or a box curve_box refuses or too big
+ */
 BOOL GDIAPI Ellipse(HDC hdc, int l, int t, int r, int b)          /* GDI.24 */
 {
     LPDC dc = dc_draw(hdc);
@@ -1359,7 +1569,7 @@ BOOL GDIAPI Ellipse(HDC hdc, int l, int t, int r, int b)          /* GDI.24 */
         return FALSE;
     if (CURVE_TOO_BIG(rc))
         return FALSE;
-    round_draw(hdc, &rc, 0x7FFF, 0x7FFF);
+    round_draw(hdc, &rc, FULL, FULL);
     return TRUE;
 }
 
@@ -1396,6 +1606,9 @@ typedef struct {
     long i, at;                         /* the dots so far; the one found, or -1 */
 } RADIAL;
 
+/**
+ * @brief round_walk's dots for radial_at: the first at or after the radial.
+ */
 static void dot_radial(void *ctx, int x, int y, int k)
 {
     RADIAL *a = ctx;
@@ -1436,11 +1649,18 @@ static long radial_at(const ROUND *o, long x, long y, long *total)
     return a.at < 0 ? 0 : a.at;
 }
 
+#define ARC 0
+#define PIE 1
+#define CHORD 2
+
 typedef struct {
     OUTLINE ol;
-    long i, from, to;
+    long i, from, to;                   /* the dots so far; the first and the last wanted */
 } ARCDOTS;
 
+/**
+ * @brief round_walk's dots from the first wanted to the last into the outline.
+ */
 static void dot_arc(void *ctx, int x, int y, int k)
 {
     ARCDOTS *a = ctx;
@@ -1452,7 +1672,17 @@ static void dot_arc(void *ctx, int x, int y, int k)
 
 /**
  * @brief Arc, Pie and Chord.
- * @param kind 0 an arc, 1 a pie (closed through the middle), 2 a chord
+ * @param hdc  the DC
+ * @param l    the ellipse's box
+ * @param t    ...
+ * @param r    ...
+ * @param b    ...
+ * @param x3   a point on the start radial
+ * @param y3   ...
+ * @param x4   a point on the end radial
+ * @param y4   ...
+ * @param kind ARC, PIE (closed through the middle) or CHORD
+ * @return FALSE for a bad DC or box
  */
 static BOOL arcs(HDC hdc, int l, int t, int r, int b, int x3, int y3, int x4, int y4, int kind)
 {
@@ -1471,7 +1701,7 @@ static BOOL arcs(HDC hdc, int l, int t, int r, int b, int x3, int y3, int x4, in
     dc_lp_to_sp(dc, p, 2);
     if (!ol_begin(&a.ol, dc))
         return FALSE;
-    round_begin(&o, &rc, 0x7FFF, 0x7FFF);
+    round_begin(&o, &rc, FULL, FULL);
     dc = dc_get(hdc);
     a.from = radial_at(&o, p[0], p[1], &n);
     a.to = radial_at(&o, p[2], p[3], &n);
@@ -1481,63 +1711,122 @@ static BOOL arcs(HDC hdc, int l, int t, int r, int b, int x3, int y3, int x4, in
     round_walk(&o, dot_arc, &a);
     if (a.to >= n)
         round_walk(&o, dot_arc, &a);
-    if (kind == 1)
+    if (kind == PIE)
         ol_add(&a.ol, o.xl, o.yt);
     round_end(&o);
-    if (kind && !a.ol.pieces && a.ol.n > 2 && !brush_hollow(dc)) {
+    if (kind != ARC && !a.ol.pieces && a.ol.n > 2 && !brush_hollow(dc)) {
         SPANS s;
         spans_begin(&s, dc, 0);
         fill_polygon(&s, (POINT __far *)xptr(a.ol.h), a.ol.n, 0);
         spans_end(&s);
     }
     if (!pen_null(dc))
-        ol_end(&a.ol, kind != 0);
+        ol_end(&a.ol, kind != ARC);
     else
         xfree(a.ol.h);
     return TRUE;
 }
 
-/* Arc, Pie, Chord on a metafile DC: the eight words reversed */
+/**
+ * @brief Arc, Pie, Chord on a metafile DC: the eight words reversed.
+ */
 static BOOL mf_arc(HDC hdc, WORD fn, int l, int t, int r, int b, int x3, int y3, int x4, int y4)
 {
     WORD w[8];
-    w[0] = y4; w[1] = x4; w[2] = y3; w[3] = x3; w[4] = b; w[5] = r; w[6] = t; w[7] = l;
+    w[0] = y4;
+    w[1] = x4;
+    w[2] = y3;
+    w[3] = x3;
+    w[4] = b;
+    w[5] = r;
+    w[6] = t;
+    w[7] = l;
     return mf_recw(hdc, fn, 8, w);
+}
+
+/** @brief Arc. @return FALSE for a bad DC or box */
+BOOL GDIAPI Arc(HDC hdc, int l, int t, int r, int b, int x3, int y3, int x4, int y4) /* GDI.23 */
+{
+    MF_DRAW(mf_arc(mf, MR_ARC, l, t, r, b, x3, y3, x4, y4))
+    return arcs(hdc, l, t, r, b, x3, y3, x4, y4, ARC);
+}
+
+/** @brief Pie. @return FALSE for a bad DC or box */
+BOOL GDIAPI Pie(HDC hdc, int l, int t, int r, int b, int x3, int y3, int x4, int y4) /* GDI.26 */
+{
+    MF_DRAW(mf_arc(mf, MR_PIE, l, t, r, b, x3, y3, x4, y4))
+    return arcs(hdc, l, t, r, b, x3, y3, x4, y4, PIE);
+}
+
+/** @brief Chord. @return FALSE for a bad DC or box */
+BOOL GDIAPI Chord(HDC hdc, int l, int t, int r, int b, int x3, int y3, int x4, int y4) /* GDI.348 */
+{
+    MF_DRAW(mf_arc(mf, MR_CHORD, l, t, r, b, x3, y3, x4, y4))
+    return arcs(hdc, l, t, r, b, x3, y3, x4, y4, CHORD);
 }
 
 /* ---- flood fill ---- */
 
+#define FLOODFILLBORDER 0
+#define FF_LEFT 2                       /* ScanLR's style: leftwards */
+#define FF_STACK 256                    /* the stack's first size, in points */
+
 typedef struct {
     LPVOID dev;
     DRVSCANLR scan;
-    DWORD pc;
+    DWORD pc;                           /* the colour, the device's */
     WORD out;                           /* ScanLR's style for a pixel not filled */
     LPRGN rgn;                          /* the composite region, which bounds the area */
     RECT box;                           /* ... and its box */
     WORD rowb;                          /* bytes a row of the marks */
+    WORD perseg;                        /* rows a segment of them */
     HGLOBAL hmark, hstack;
     BYTE __far *mark;                   /* a bit a pixel of the box: filled */
     POINT __far *stack;
     WORD nstack, capstack;
 } FILL;
 
-static BYTE __far *ff_at(FILL *f, int x, int y)
+/** @brief A row of the marks. @return its first byte; a row is in one segment */
+static BYTE __far *ff_row(const FILL *f, int y)
 {
-    DWORD off = (DWORD)(y - f->box.top) * f->rowb + ((WORD)(x - f->box.left) >> 3);
-    return MAKELP(SELECTOROF(f->mark) + (WORD)(off >> 16) * gdi_ahincr, (WORD)off);
+    WORD row = y - f->box.top;
+    return (BYTE __far *)MAKELP(SELECTOROF(f->mark) + row / f->perseg * gdi_ahincr,
+                                row % f->perseg * f->rowb);
 }
 
-static int ff_marked(FILL *f, int x, int y)
+/** @brief Is a pixel of the box marked? */
+static BOOL ff_marked(const FILL *f, int x, int y)
 {
-    return *ff_at(f, x, y) & (0x80 >> ((x - f->box.left) & 7));
+    WORD at = x - f->box.left;
+    return (ff_row(f, y)[at >> 3] & (0x80 >> (at & 7))) != 0;
 }
 
+/** @brief Marks the pixels [l, r) of a row. */
+static void ff_mark(const FILL *f, int l, int r, int y)
+{
+    WORD a = l - f->box.left, b = r - f->box.left - 1;  /* the first and the last */
+    BYTE __far *p = ff_row(f, y) + (a >> 3);
+    BYTE first = 0xFF >> (a & 7), last = (BYTE)(0xFF00 >> ((b & 7) + 1));
+    WORD n = (b >> 3) - (a >> 3);
+    if (l >= r)
+        return;
+    if (!n) {
+        *p |= first & last;
+        return;
+    }
+    *p++ |= first;
+    if (n > 1)
+        mem_set(p, 0xFF, n - 1);
+    p[n - 1] |= last;
+}
+
+/** @brief Notes a pixel to go on from. (Without memory the fill stops short.) */
 static void ff_push(FILL *f, int x, int y)
 {
     if (f->nstack == f->capstack) {
         HGLOBAL g;
         if (f->capstack >= 0x4000)
-            return;                     /* (the fill stops short) */
+            return;
         GlobalUnlock(f->hstack);
         g = GlobalReAlloc(f->hstack, (DWORD)f->capstack * 2 * sizeof(POINT), GMEM_MOVEABLE);
         if (g) {
@@ -1553,9 +1842,16 @@ static void ff_push(FILL *f, int x, int y)
     f->nstack++;
 }
 
-/* the first x from x (rightwards, or leftwards with 2 in style) that
-   ScanLR finds with style (1: a pixel of the colour, 0: not), -1 none */
-static int ff_scan(FILL *f, int x, int y, WORD style)
+/**
+ * @brief The driver's ScanLR.
+ * @param f     the fill
+ * @param x     where to begin
+ * @param y     the row
+ * @param style 1: a pixel of the colour, 0: one not of it; FF_LEFT added
+ *              to look leftwards
+ * @return the first x from x on that has it, -1 for none
+ */
+static int ff_scan(const FILL *f, int x, int y, WORD style)
 {
     return (int)f->scan(f->dev, x, y, f->pc, style);
 }
@@ -1563,91 +1859,180 @@ static int ff_scan(FILL *f, int x, int y, WORD style)
 /**
  * @brief The region's rectangle in row y that x is in, or the next one to
  *        the right.
- * @return its left and right ends in *l and *r (from x on: *l at least x);
- *         FALSE when there is none
+ * @param f the fill
+ * @param x the pixel
+ * @param y its row
+ * @param l receives the rectangle's left
+ * @param r its right
+ * @return FALSE when there is none
  */
-static int ff_clip(FILL *f, int x, int y, int *l, int *r)
+static BOOL ff_clip(const FILL *f, int x, int y, int *l, int *r)
 {
+    const RECT __far *c = f->rgn->r;
     WORD i;
-    int any = 0;
-    for (i = 0; i < f->rgn->n; i++) {
-        RECT __far *c = &f->rgn->r[i];
+    BOOL any = FALSE;
+    for (i = f->rgn->n; i; i--, c++) {
         if (y < c->top || y >= c->bottom || x >= c->right || (any && c->left >= *l))
             continue;
         *l = c->left;
         *r = c->right;
-        any = 1;
+        any = TRUE;
     }
     return any;
 }
 
-/* the area around (x, y) (device coordinates, in the region): its spans
-   marked, each run of the area on the rows above and below pushed */
+/**
+ * @brief Pushes each run of the area in a row next to a span.
+ * @param f the fill
+ * @param l the span
+ * @param r ...
+ * @param y the row beside it
+ */
+static void ff_beside(FILL *f, int l, int r, int y)
+{
+    int k = l, cl, cr;
+    if (y < f->box.top || y >= f->box.bottom)
+        return;
+    while (k < r && ff_clip(f, k, y, &cl, &cr)) {
+        int e;
+        if (k < cl) {                   /* (outside the region up to there) */
+            k = cl;
+            continue;
+        }
+        e = ff_scan(f, k, y, f->out);
+        if (e == k) {                   /* not in the area: the next that is */
+            k = ff_scan(f, k, y, f->out ^ 1);
+            if (k < 0)
+                break;
+            continue;
+        }
+        if (!ff_marked(f, k, y))
+            ff_push(f, k, y);
+        k = e < 0 || e > cr ? cr : e;
+    }
+}
+
+/**
+ * @brief Finds the area around a pixel: its spans marked, each run of the
+ *        area on the rows above and below pushed.
+ * @param f the fill
+ * @param x the pixel, on the surface, in the region
+ * @param y ...
+ */
 static void ff_search(FILL *f, int x, int y)
 {
     ff_push(f, x, y);
     while (f->nstack) {
-        int l, r, k, ny, d, cl, cr;
+        int l, r, k, cl, cr;
         f->nstack--;
         x = f->stack[f->nstack].x;
         y = f->stack[f->nstack].y;
         if (ff_marked(f, x, y) || !ff_clip(f, x, y, &cl, &cr))
             continue;
-        k = ff_scan(f, x, y, f->out | 2);
+        k = ff_scan(f, x, y, f->out | FF_LEFT);
         l = k < cl ? cl : k + 1;
         k = ff_scan(f, x, y, f->out);
         r = k < 0 || k > cr ? cr : k;
-        for (k = l; k < r; k++)
-            *ff_at(f, k, y) |= 0x80 >> ((k - f->box.left) & 7);
-        for (d = -1; d <= 1; d += 2) {
-            ny = y + d;
-            if (ny < f->box.top || ny >= f->box.bottom)
-                continue;
-            for (k = l; k < r && ff_clip(f, k, ny, &cl, &cr); ) {
-                int e;
-                if (k < cl) {           /* (outside the region up to there) */
-                    k = cl;
-                    continue;
-                }
-                e = ff_scan(f, k, ny, f->out);
-                if (e == k) {           /* not in the area: the next that is */
-                    e = ff_scan(f, k, ny, f->out ^ 1);
-                    if (e < 0)
-                        break;
-                    k = e;
-                    continue;
-                }
-                if (!ff_marked(f, k, ny))
-                    ff_push(f, k, ny);
-                if (e < 0 || e > cr)
-                    e = cr;
-                k = e;
-            }
-        }
+        ff_mark(f, l, r, y);
+        ff_beside(f, l, r, y - 1);
+        ff_beside(f, l, r, y + 1);
     }
 }
 
-/* FloodFill and ExtFloodFill (GD9): on a metafile DC both are
-   META_EXTFLOODFILL (FloodFill with FLOODFILLBORDER, 0) and answer 0.
-   On a real DC (as the DDK describes it, GDI scans with the driver's
-   ScanLR): the pixels 4-connected to (x, y) up to the colour
-   (FLOODFILLBORDER) or of the colour (FLOODFILLSURFACE, 1), filled with
-   the brush; FALSE when (x, y) is outside the clip region or not in such
-   an area. The whole area is found before any of it is painted (the
-   brush's own pixels never stop or extend it). The clip region bounds the
-   search too (GD18, "flood": two clip rectangles are not joined outside
-   it). */
+/** @brief Allocates the marks, all clear, and the stack. @return FALSE: no memory */
+static BOOL ff_alloc(FILL *f)
+{
+    WORD rows = f->box.bottom - f->box.top, full;
+    f->rowb = (WORD)(((long)f->box.right - f->box.left + 7) >> 3);
+    f->perseg = f->rowb < 2 ? 0x8000 : (WORD)(65536L / f->rowb);
+    full = (rows - 1) / f->perseg;
+    f->hmark = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT,
+                           full * 65536L + (DWORD)(rows - full * f->perseg) * f->rowb);
+    f->hstack = GlobalAlloc(GMEM_MOVEABLE, FF_STACK * sizeof(POINT));
+    if (!f->hmark || !f->hstack) {
+        if (f->hmark)
+            GlobalFree(f->hmark);
+        if (f->hstack)
+            GlobalFree(f->hstack);
+        return FALSE;
+    }
+    f->mark = GlobalLock(f->hmark);
+    f->stack = GlobalLock(f->hstack);
+    f->nstack = 0;
+    f->capstack = FF_STACK;
+    return TRUE;
+}
+
+/**
+ * @brief Paints a row's marked runs as scan lines.
+ * @param f the fill
+ * @param s the spans, begun
+ * @param y the row
+ * @return FALSE: it has none
+ */
+static BOOL ff_paint_row(const FILL *f, SPANS *s, int y)
+{
+    const BYTE __far *p = ff_row(f, y);
+    int xs[2 * 64], n = 0, x = f->box.left, k;
+    BOOL in = FALSE, any = FALSE;
+    WORD i;
+    for (i = f->rowb; i; i--, p++, x += 8) {
+        if (*p == (in ? 0xFF : 0))      /* nothing changes in these eight */
+            continue;
+        for (k = 0; k < 8; k++)
+            if (!(*p & (0x80 >> k)) == in) {
+                xs[n++] = x + k;
+                in = !in;
+                if (!in && n == sizeof xs / sizeof xs[0]) {
+                    spans_row(s, y, xs, n);
+                    n = 0;
+                    any = TRUE;
+                }
+            }
+    }
+    if (in)                             /* up to the box's end */
+        xs[n++] = f->box.right;
+    if (n) {
+        spans_row(s, y, xs, n);
+        any = TRUE;
+    }
+    return any;
+}
+
+/**
+ * @brief FloodFill and ExtFloodFill (GD9).
+ *
+ * On a metafile DC both are META_EXTFLOODFILL (FloodFill with
+ * FLOODFILLBORDER) and answer 0. On a real DC (as the DDK describes it, GDI
+ * scans with the driver's ScanLR): the pixels 4-connected to (x, y) up to
+ * the colour (FLOODFILLBORDER) or of the colour (FLOODFILLSURFACE, 1),
+ * filled with the brush. The whole area is found before any of it is painted
+ * (the brush's own pixels never stop or extend it). The clip region bounds
+ * the search too (GD18, "flood": two clip rectangles are not joined outside
+ * it).
+ *
+ * @param hdc  the DC
+ * @param x    the pixel to begin with
+ * @param y    ...
+ * @param c    the colour
+ * @param type FLOODFILLBORDER, else as FLOODFILLSURFACE (GD18: 2 too)
+ * @return FALSE when (x, y) is outside the clip region or not in such an area
+ */
 BOOL GDIAPI ExtFloodFill(HDC hdc, int x, int y, COLORREF c, WORD type) /* GDI.372 */
 {
     LPDC dc;
-    LPRGN rao;
     FILL f;
     SPANS s;
-    int p[2], row, k;
+    POINT p;
+    int row;
     BOOL any = FALSE;
     if (mf_dc(hdc)) {
         WORD w[5];
-        w[0] = type; w[1] = LOWORD(c); w[2] = HIWORD(c); w[3] = y; w[4] = x;
+        w[0] = type;
+        w[1] = LOWORD(c);
+        w[2] = HIWORD(c);
+        w[3] = y;
+        w[4] = x;
         mf_recw(hdc, MR_EXTFLOODFILL, 5, w);
         return FALSE;
     }
@@ -1657,91 +2042,40 @@ BOOL GDIAPI ExtFloodFill(HDC hdc, int x, int y, COLORREF c, WORD type) /* GDI.37
     f.scan = (DRVSCANLR)dc->dev->fn[DRV_SCANLR];
     if (!f.scan)
         return FALSE;
-    p[0] = x;
-    p[1] = y;
-    dc_lp_to_sp(dc, p, 1);
-    x = p[0];
-    y = p[1];
-    if (!PtInRegion(dc->hRao, x, y))
+    p.x = x;
+    p.y = y;
+    dc_lp_to_sp(dc, (int __far *)&p, 1);
+    if (!PtInRegion(dc->hRao, p.x, p.y))
         return FALSE;
     dc = dc_get(hdc);
     f.dev = dc->lpPDevice;
     ((DRVCOLORINFO)dc->dev->fn[DRV_COLORINFO])(dc->lpPDevice, dev_rgb(dc, c), &f.pc);
-    f.out = type ? 0 : 1;               /* (GD18: 2 as FLOODFILLSURFACE too) */
-    if (ff_scan(&f, x, y, f.out) == x)
+    f.out = type == FLOODFILLBORDER;
+    if (ff_scan(&f, p.x, p.y, f.out) == p.x)
         return FALSE;                   /* (x, y) is not in such an area */
     if (brush_hollow(dc))
         return TRUE;                    /* (GD18) */
-    rao = rgn_ptr(dc->hRao);
-    f.box = rao->box;
-    f.rgn = rao;
-    f.rowb = (WORD)(((long)f.box.right - f.box.left + 7) >> 3);
-    f.hmark = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT,
-                          (DWORD)f.rowb * ((long)f.box.bottom - f.box.top));
-    f.hstack = GlobalAlloc(GMEM_MOVEABLE, 256 * sizeof(POINT));
-    if (!f.hmark || !f.hstack) {
-        if (f.hmark)
-            GlobalFree(f.hmark);
-        if (f.hstack)
-            GlobalFree(f.hstack);
+    f.rgn = rgn_ptr(dc->hRao);
+    f.box = f.rgn->box;
+    if (!ff_alloc(&f))
         return FALSE;
-    }
-    f.mark = GlobalLock(f.hmark);
-    f.stack = GlobalLock(f.hstack);
-    f.nstack = 0;
-    f.capstack = 256;
-    ff_search(&f, x, y);
+    ff_search(&f, p.x, p.y);
     GlobalUnlock(f.hstack);
     GlobalFree(f.hstack);
-    /* the marked runs, row by row, as scan lines with the brush */
-    dc = dc_get(hdc);
-    spans_begin(&s, dc, 0);
-    for (row = f.box.top; row < f.box.bottom; row++) {
-        int xs[2 * 64], n = 0, in = 0;
-        for (k = f.box.left; k <= f.box.right; k++) {
-            int m = k < f.box.right && ff_marked(&f, k, row);
-            if (m != in) {
-                xs[n++] = k;
-                in = m;
-                if (!in && n == 2 * 64) {
-                    spans_row(&s, row, xs, n);
-                    n = 0;
-                    any = TRUE;
-                }
-            }
-        }
-        if (n) {
-            spans_row(&s, row, xs, n);
+    spans_begin(&s, dc_get(hdc), 0);
+    for (row = f.box.top; row < f.box.bottom; row++)
+        if (ff_paint_row(&f, &s, row))
             any = TRUE;
-        }
-    }
     spans_end(&s);
     GlobalUnlock(f.hmark);
     GlobalFree(f.hmark);
     return any;
 }
 
+/** @brief FloodFill: ExtFloodFill up to the colour. */
 BOOL GDIAPI FloodFill(HDC hdc, int x, int y, COLORREF c)          /* GDI.25 */
 {
-    return ExtFloodFill(hdc, x, y, c, 0);
-}
-
-BOOL GDIAPI Arc(HDC hdc, int l, int t, int r, int b, int x3, int y3, int x4, int y4) /* GDI.23 */
-{
-    MF_DRAW(mf_arc(mf, MR_ARC, l, t, r, b, x3, y3, x4, y4))
-    return arcs(hdc, l, t, r, b, x3, y3, x4, y4, 0);
-}
-
-BOOL GDIAPI Pie(HDC hdc, int l, int t, int r, int b, int x3, int y3, int x4, int y4) /* GDI.26 */
-{
-    MF_DRAW(mf_arc(mf, MR_PIE, l, t, r, b, x3, y3, x4, y4))
-    return arcs(hdc, l, t, r, b, x3, y3, x4, y4, 1);
-}
-
-BOOL GDIAPI Chord(HDC hdc, int l, int t, int r, int b, int x3, int y3, int x4, int y4) /* GDI.348 */
-{
-    MF_DRAW(mf_arc(mf, MR_CHORD, l, t, r, b, x3, y3, x4, y4))
-    return arcs(hdc, l, t, r, b, x3, y3, x4, y4, 2);
+    return ExtFloodFill(hdc, x, y, c, FLOODFILLBORDER);
 }
 
 /* ---- regions from shapes ---- */
@@ -1759,6 +2093,7 @@ typedef struct {
     int full;
 } RBUILD;
 
+/** @brief Begins a region. @return FALSE: no memory */
 static int rb_begin(RBUILD *b)
 {
     b->n = b->prevn = b->prev = 0;
@@ -1768,64 +2103,72 @@ static int rb_begin(RBUILD *b)
     return b->x != 0;
 }
 
-/* row y's spans [xs[2i], xs[2i + 1]): sorted by left, none empty */
-static void rb_row(RBUILD *b, int y, const int *xs, int n)
+/** @brief Makes room for more rectangles. @param more how many @return FALSE: full from now on */
+static BOOL rb_room(RBUILD *b, WORD more)
 {
-    LPRGN r;
-    WORD start, cnt, k;
-    int i;
-    if (b->full)
-        return;
-    if (b->n + n / 2 > b->cap) {
-        WORD cap = b->cap * 2;
-        XP x;
-        if (cap < b->n + n / 2)
-            cap = b->n + n / 2;
-        if (cap > RB_MAX)
-            cap = RB_MAX;
-        if (b->n + n / 2 > cap || !(x = xrealloc(b->x, RGNDATA_SIZE(cap)))) {
-            b->full = 1;
-            return;
-        }
-        b->x = x;
-        b->cap = cap;
+    WORD need = b->n + more, cap;
+    XP x;
+    if (need <= b->cap)
+        return TRUE;
+    cap = min(max(b->cap * 2, need), RB_MAX);
+    if (need > cap || !(x = xrealloc(b->x, RGNDATA_SIZE(cap)))) {
+        b->full = 1;
+        return FALSE;
     }
-    r = xptr(b->x);
-    start = b->n;
-    for (i = 0; i + 1 < n; i += 2) {
-        if (b->n > start && xs[i] <= r->r[b->n - 1].right) {
-            if (xs[i + 1] > r->r[b->n - 1].right)
-                r->r[b->n - 1].right = xs[i + 1];
-            continue;
-        }
-        r->r[b->n].left = xs[i];
-        r->r[b->n].top = y;
-        r->r[b->n].right = xs[i + 1];
-        r->r[b->n].bottom = y + 1;
-        b->n++;
-    }
-    cnt = b->n - start;
-    if (!cnt) {
-        b->prevn = 0;
-        return;
-    }
-    if (b->prevn == cnt && r->r[b->prev].bottom == y) {
-        for (k = 0; k < cnt; k++)
-            if (r->r[b->prev + k].left != r->r[start + k].left ||
-                r->r[b->prev + k].right != r->r[start + k].right)
-                break;
-        if (k == cnt) {
-            for (k = 0; k < cnt; k++)
-                r->r[b->prev + k].bottom = y + 1;
-            b->n = start;
-            return;
-        }
-    }
-    b->prev = start;
-    b->prevn = cnt;
+    b->x = x;
+    b->cap = cap;
+    return TRUE;
 }
 
-/* the rectangles become region h's (its box as rgn.c makes it) */
+/**
+ * @brief Adds a row.
+ * @param b  the region
+ * @param y  the row, below the last one
+ * @param xs its spans [xs[2i], xs[2i + 1]), sorted by left; empty ones are
+ *           left out
+ * @param n  the numbers in xs
+ */
+static void rb_row(RBUILD *b, int y, const int *xs, int n)
+{
+    RECT __far *r, __far *last, __far *prev;
+    WORD cnt = 0, k;
+    int i;
+    if (b->full || !rb_room(b, n / 2))
+        return;
+    r = ((LPRGN)xptr(b->x))->r;
+    prev = r + b->prev;
+    last = r += b->n;                   /* the new band's rectangles from r on */
+    for (i = 0; i + 1 < n; i += 2) {
+        if (xs[i] >= xs[i + 1])
+            continue;
+        if (cnt && xs[i] <= last->right) {      /* touches the span before */
+            if (xs[i + 1] > last->right)
+                last->right = xs[i + 1];
+            continue;
+        }
+        last = r + cnt++;
+        last->left = xs[i];
+        last->top = y;
+        last->right = xs[i + 1];
+        last->bottom = y + 1;
+    }
+    if (cnt && b->prevn == cnt && prev->bottom == y) {
+        for (k = 0; k < cnt && prev[k].left == r[k].left && prev[k].right == r[k].right; k++)
+            ;
+        if (k == cnt) {                 /* as the band above: that one is taller */
+            for (k = 0; k < cnt; k++)
+                prev[k].bottom = y + 1;
+            return;
+        }
+    }
+    b->prev = b->n;
+    b->prevn = cnt;
+    b->n += cnt;
+}
+
+/**
+ * @brief The rectangles become region h's (its box as rgn.c makes it)
+ */
 static void rb_end(RBUILD *b, HRGN h)
 {
     LPRGN r = xptr(b->x);
@@ -1875,16 +2218,19 @@ static HRGN rgn_round(int l, int t, int r, int b, long ra, long rb_)
     return h;
 }
 
+/** @brief CreateEllipticRgn. @return the region; 0 for a side of 0 or 1 (US50, GD18) */
 HRGN GDIAPI CreateEllipticRgn(int l, int t, int r, int b)        /* GDI.54 */
 {
-    if ((l < r ? (long)r - l : (long)l - r) < 2 || (t < b ? (long)b - t : (long)t - b) < 2)
-        return 0;               /* observed (US50, GD18): NULL for a side of 0 or 1 */
-    return rgn_round(min(l, r), min(t, b), max(l, r), max(t, b), 0x7FFF, 0x7FFF);
+    if ((long)max(l, r) - min(l, r) < 2 || (long)max(t, b) - min(t, b) < 2)
+        return 0;
+    return rgn_round(min(l, r), min(t, b), max(l, r), max(t, b), FULL, FULL);
 }
 
-/* a rectangle with corners of an ellipse ew x eh, as RoundRect fills it; an
-   empty one is an empty region, not NULL (observed, US50: (0, 0, 0, 0, 0,
-   0) gives a region) */
+/**
+ * @brief A rectangle with corners of an ellipse ew x eh, as RoundRect fills it; an
+ * empty one is an empty region, not NULL (observed, US50: (0, 0, 0, 0, 0,
+ * 0) gives a region)
+ */
 HRGN GDIAPI CreateRoundRectRgn(int l, int t, int r, int b, int ew, int eh) /* GDI.444 */
 {
     long w = ew < 0 ? -(long)ew : ew, h = eh < 0 ? -(long)eh : eh;
@@ -1895,6 +2241,7 @@ HRGN GDIAPI CreateRoundRectRgn(int l, int t, int r, int b, int ew, int eh) /* GD
     return rgn_round(min(l, r), min(t, b), max(l, r), max(t, b), w / 2, h / 2);
 }
 
+/** @brief CreateEllipticRgnIndirect. @return the region, or 0 */
 HRGN GDIAPI CreateEllipticRgnIndirect(const RECT __far *rc)       /* GDI.55 */
 {
     return rc ? CreateEllipticRgn(rc->left, rc->top, rc->right, rc->bottom) : 0;
@@ -1911,77 +2258,40 @@ HRGN GDIAPI CreateEllipticRgnIndirect(const RECT __far *rc)       /* GDI.55 */
 static HRGN rgn_polys(const POINT __far *pts, const int __far *counts, int npoly, int mode)
 {
     HRGN h;
-    POINT __far *p;
-    XP hp;
     RBUILD rb;
-    long n = 0;
-    int i, k, base, y, ymin, ymax;
+    CROSSINGS c;
+    RECT box;
+    long total = 0;
+    int k, y, n, xs[MAXCROSS + 1];
     for (k = 0; k < npoly; k++) {
         if (counts[k] < 0)
             return 0;
-        n += counts[k];
+        total += counts[k];
     }
-    h = rgn_new(0, 0, 0, 0);
-    if (!h || n < 3)
-        return h;
-    hp = pts_alloc(n);
-    if (!hp) {                          /* GD5 on 3.1: 16383 points fail */
-        rgn_free(h);
+    if (total > PTS_MAX)                /* GD5 on 3.1: 16383 points fail */
         return 0;
-    }
-    p = (POINT __far *)xptr(hp);
-    for (i = 0; i < (int)n; i++)
-        p[i] = pts[i];
-    ymin = ymax = p[0].y;
-    for (i = 1; i < (int)n; i++) {
-        if (p[i].y < ymin) ymin = p[i].y;
-        if (p[i].y > ymax) ymax = p[i].y;
-    }
-    if (!rb_begin(&rb)) {
-        xfree(hp);
+    h = rgn_new(0, 0, 0, 0);
+    if (!h || total < 3 || !rb_begin(&rb))
         return h;
-    }
-    for (y = ymin; y < ymax; y++) {
-        int xs[128], d[128], out[128], m = 0, j, w = 0, no = 0;
-        p = (POINT __far *)xptr(hp);
-        for (k = 0, base = 0; k < npoly; base += counts[k], k++)
-        for (i = 0; i < counts[k] && m < 128; i++) {
-            POINT a = p[base + i], b = p[base + (i + 1) % counts[k]];
-            int dir = 1;
-            if (a.y == b.y)
-                continue;
-            if (a.y > b.y) { POINT t = a; a = b; b = t; dir = -1; }
-            if (y < a.y || y >= b.y)
-                continue;
-            xs[m] = edge_x(a, b, y);
-            d[m++] = dir;
-        }
-        for (i = 1; i < m; i++)
-            for (j = i; j > 0 && xs[j - 1] > xs[j]; j--) {
-                int t = xs[j]; xs[j] = xs[j - 1]; xs[j - 1] = t;
-                t = d[j]; d[j] = d[j - 1]; d[j - 1] = t;
-            }
-        for (i = 0; i + 1 < m; i++) {
-            int in;
-            w += d[i];
-            in = mode & 1 ? (i & 1) == 0 : w != 0;
-            if (in && xs[i] < xs[i + 1]) {
-                out[no++] = xs[i];
-                out[no++] = xs[i + 1];
-            }
-        }
-        rb_row(&rb, y, out, no);
+    points_box(pts, (int)total, &box);
+    for (y = box.top; y < box.bottom; y++) {
+        row_crossings(&c, pts, counts, npoly, TRUE, y);
+        n = row_inside(&c, !(mode & 1), xs);
+        if (n & 1)                      /* (more crossings than MAXCROSS) */
+            xs[n++] = c.x[c.n - 1];
+        rb_row(&rb, y, xs, n);
     }
     rb_end(&rb, h);
-    xfree(hp);
     return h;
 }
 
+/** @brief CreatePolygonRgn. @return the region, or 0 (rgn_polys) */
 HRGN GDIAPI CreatePolygonRgn(const POINT __far *pts, int n, int mode) /* GDI.63 */
 {
     return rgn_polys(pts, (const int __far *)&n, 1, mode);
 }
 
+/** @brief CreatePolyPolygonRgn. @return the region, or 0 (rgn_polys) */
 HRGN GDIAPI CreatePolyPolygonRgn(const POINT __far *pts, const int __far *counts, int n,
                                  int mode)                            /* GDI.451 */
 {
@@ -1996,36 +2306,33 @@ HRGN GDIAPI CreatePolyPolygonRgn(const POINT __far *pts, const int __far *counts
  * line going up, where it goes on.
  *
  * @param x1 the start
- * @param y1
+ * @param y1 ...
  * @param x2 the end
- * @param y2
+ * @param y2 ...
  * @param fn receives x, y and data
  * @param data the program's
  */
 void GDIAPI LineDDA(int x1, int y1, int x2, int y2, FARPROC fn, DWORD data) /* GDI.100 */
 {
-    long dx = (long)x2 - x1, dy = (long)y2 - y1;
-    long ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, n = max(ax, ay), i, e;
-    int x = x1, y = y1;
+    typedef void (__far __pascal *DOTPROC)(int, int, DWORD);
+    long dx = (long)x2 - x1, dy = (long)y2 - y1, i, e;
+    int sx = dx < 0 ? -1 : 1, sy = dy < 0 ? -1 : 1;
+    long ax = dx * sx, ay = dy * sy, n = max(ax, ay), side = min(ax, ay);
+    BOOL flat = ax >= ay;
     if (!fn)
         return;
-    /* e: twice the other coordinate's distance run, less what was stepped */
+    /* e: twice the shorter side's distance run, less what was stepped */
     e = dy >= 0 ? n - 1 : n;
     for (i = 0; i < n; i++) {
-        ((void (__far __pascal *)(int, int, DWORD))fn)(x, y, data);
-        e += 2 * (ax >= ay ? ay : ax);
-        if (ax >= ay) {
-            x += dx < 0 ? -1 : 1;
-            if (e >= 2 * n) {
-                e -= 2 * n;
-                y += dy < 0 ? -1 : 1;
-            }
-        } else {
-            y += dy < 0 ? -1 : 1;
-            if (e >= 2 * n) {
-                e -= 2 * n;
-                x += dx < 0 ? -1 : 1;
-            }
-        }
+        BOOL both;
+        ((DOTPROC)fn)(x1, y1, data);
+        e += 2 * side;
+        both = e >= 2 * n;
+        if (both)
+            e -= 2 * n;
+        if (flat || both)
+            x1 += sx;
+        if (!flat || both)
+            y1 += sy;
     }
 }

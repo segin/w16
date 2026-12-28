@@ -173,6 +173,12 @@ typedef struct {
     short txfAccelerator, txfOverhang;
 } TEXTXFORM;
 
+/* txfAccelerator: what is simulated (the dpText bits' values) */
+#define TXF_BOLD 0x0200
+#define TXF_ITALIC 0x0400
+#define TXF_UNDERLINE 0x0800
+#define TXF_STRIKEOUT 0x1000
+
 /* FONTINFO (DDK) = a .FNT file from dfType on */
 typedef struct {
     short dfType, dfPoints, dfVertRes, dfHorizRes, dfAscent;
@@ -693,6 +699,7 @@ typedef struct {
     DRAWMODE dm;
     const RECT *clip;                   /* nothing outside it, or NULL */
 } SPANS;
+void polyline_out(LPDC dc, POINT __far *p, int n, LPVOID pen, DRAWMODE __far *dm, const RECT *box);
 void spans_begin(SPANS *s, LPDC dc, int usePen);
 BOOL spans_color(SPANS *s, COLORREF c);
 void spans_row(SPANS *s, int y, int *xs, int n);
@@ -942,6 +949,7 @@ int str_icmp(const char __far *a, const char __far *b);
 int str_nicmp(const char __far *a, const char __far *b, int n);
 BOOL dc_abort_ok(HDC hdc);              /* the DC's abort procedure's answer (print.c) */
 int mul_div(int a, int b, int c);
+BOOL rect_cut(RECT *c, const RECT *d);  /* c cut to d; FALSE: nothing left */
 extern HINSTANCE gdi_inst;
 
 #define max(a, b) ((a) > (b) ? (a) : (b))
