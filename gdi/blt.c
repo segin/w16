@@ -16,9 +16,6 @@
 
 /** Does a raster operation use the source? */
 #define NEEDS_SRC(rop) ((((rop) >> 2) ^ (rop)) & 0x330000L)
-#define RC_BITBLT 0x0001                /* GDIINFO's dpRaster */
-#define R2_COPYPEN 13
-#define BLACKONWHITE 1                  /* stretch modes */
 #define WHITEONBLACK 2
 #define NO_COLOR ((COLORREF)-1L)
 

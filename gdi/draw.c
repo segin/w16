@@ -30,10 +30,6 @@
  */
 #include "gdi.h"
 
-#define R2_COPYPEN 13
-#define BS_HOLLOW 1
-#define PS_NULL 5
-#define PS_INSIDEFRAME 6
 #define WINDING 2                       /* polygon fill modes; 1 is ALTERNATE */
 #define FULL 0x7FFF                     /* round_begin: corners as big as there is room for */
 #define MAXCROSS 128                    /* a row's crossings of polygons' edges */

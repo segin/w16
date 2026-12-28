@@ -39,34 +39,19 @@ typedef WORD (__far __pascal *DCHOOK)(HDC, WORD, DWORD, DWORD);
 #define DCB_SCREEN      0x8000
 
 /** Mapping modes; from MM_ISOTROPIC on a program sets the extents. */
-#define MM_TEXT         1
 #define MM_LOMETRIC     2
 #define MM_TWIPS        6
 #define MM_ISOTROPIC    7
 #define MM_ANISOTROPIC  8
 /** A new DC's other modes. */
-#define R2_COPYPEN      13
-#define OPAQUE          2
 #define ABSOLUTE        1
 #define ALTERNATE       1
-#define BLACKONWHITE    1
-/** The stock objects a new DC has. */
-#define WHITE_BRUSH     0
-#define BLACK_PEN       7
-#define SYSTEM_FONT     13
-#define DEFAULT_PALETTE 15
-/** Brush styles; a pen's last one. */
-#define BS_SOLID        0
-#define BS_HOLLOW       1
-#define BS_HATCHED      2
-#define BS_PATTERN      3
-#define BS_DIBPATTERN   5
+/** The last pen style. */
 #define PS_LAST         6
 /** GetDeviceCaps: TECHNOLOGY, a metafile's; the last index. */
 #define TECHNOLOGY      2
 #define DT_METAFILE     5
 #define CAPS_LAST       0x6C
-#define RC_BANDING      0x0002
 /** What SetBkColor and others answer for a bad DC. */
 #define BAD_COLOR       0x80000000L
 

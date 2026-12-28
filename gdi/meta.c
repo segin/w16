@@ -39,18 +39,8 @@
 #define DEAD_SLOT 0xFFFF                /* an object deleted while selected */
 #define SLOTS 16                        /* the object table's first size */
 
-#define BS_SOLID 0                      /* brush styles */
-#define BS_PATTERN 3
-#define BS_DIBPATTERN 5
 #define OF_EXIST 0x4000                 /* OpenFile: only look for it */
 #define FILE_PIECE 0x8000               /* read or written at once: no piece crosses 64K */
-
-/* stock objects by GetStockObject's numbers */
-#define WHITE_BRUSH 0
-#define BLACK_PEN 7
-#define SYSTEM_FONT 13
-#define DEVICE_DEFAULT_FONT 14
-#define DEFAULT_PALETTE 15
 
 void WINAPI FarSetOwner(HANDLE, HANDLE);
 int WINAPI _lcreat(LPCSTR, int);
@@ -96,7 +86,6 @@ typedef MFDC __far *LPMFDC;
 #pragma pack(pop)
 
 /* the functions the records play */
-HPALETTE GDIAPI GDISelectPalette(HDC, HPALETTE, BOOL);
 DWORD GDIAPI GDIRealizePalette(HDC);
 BOOL GDIAPI FloodFill(HDC, int, int, COLORREF);
 BOOL GDIAPI ExtFloodFill(HDC, int, int, COLORREF, WORD);
@@ -162,7 +151,6 @@ HFONT GDIAPI CreateFontIndirect(const LOGFONT __far *);
 HBRUSH GDIAPI CreatePatternBrush(HBITMAP);
 int GDIAPI GetDIBits(HDC, HBITMAP, WORD, WORD, void __far *, void __far *, WORD);
 int GDIAPI SetDIBits(HDC, HBITMAP, WORD, WORD, const void __far *, void __far *, WORD);
-WORD GDIAPI GetPaletteEntries(HPALETTE, WORD, WORD, PALETTEENTRY __far *);
 
 static void palref_add(HPALETTE pal, HDC dc);
 static void palref_remove(HPALETTE pal, HDC dc);

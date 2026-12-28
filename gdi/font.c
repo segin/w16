@@ -31,7 +31,6 @@
 
 #define RT_FONTDIR 7
 #define RT_FONT 8
-#define MM_TEXT 1
 #define TC_RA_ABLE 0x2000               /* dpText: draws raster fonts (bold: TXF_BOLD's bit) */
 #define FREE_NEVER 0xFF                 /* FONTENT.adds at its most */
 #define SEM_NOOPENFILEERRORBOX 0x8000
@@ -1700,7 +1699,7 @@ static BOOL dev_first_font(LPDC dc, LOGFONT __far *lf)
 static BOOL stock_font(HFONT h)
 {
     int i;
-    for (i = 10; i < 20; i++)
+    for (i = OEM_FIXED_FONT; i < NSTOCK; i++)
         if (stock[i] == h)
             return TRUE;
     return FALSE;
@@ -1831,7 +1830,7 @@ LPFONT font_realize(LPDC dc)
        font (PR1 on 3.1: the PostScript driver's Courier at 10 points,
        for SYSTEM_FONT and DEVICE_DEFAULT_FONT both): asked of the driver
        with no face and no size */
-    dflt = printer && (dc->hFont == stock[13] || dc->hFont == stock[14]);
+    dflt = printer && (dc->hFont == stock[SYSTEM_FONT] || dc->hFont == stock[DEVICE_DEFAULT_FONT]);
     if (dflt) {
         lf.lfHeight = lf.lfWidth = 0;
         lf.lfFaceName[0] = 0;

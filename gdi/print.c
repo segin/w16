@@ -25,6 +25,8 @@
 
 #define SP_ERROR (-1)
 
+typedef BOOL (__far __pascal *ABORTPROC)(HDC, int);
+
 BOOL GDIAPI PlayMetaFile(HDC, HANDLE);
 BOOL GDIAPI DeleteMetaFile(HANDLE);
 HDC GDIAPI CreateMetaFile(LPCSTR);
@@ -58,7 +60,7 @@ BOOL dc_abort(HDC hdc, int err)
     FARPROC f = dc ? dc->lpfnPrint : 0;
     if (!f)
         return TRUE;
-    return ((BOOL (__far __pascal *)(HDC, int))f)(hdc, err);
+    return ((ABORTPROC)f)(hdc, err);
 }
 
 /** @brief The same with no error to tell (the spooler, as data goes out). */
@@ -140,32 +142,39 @@ static BOOL band_none(const RECT __far *r)
 }
 
 /**
- * @brief Prints the page drawn so far: its metafile into each band.
- * @param hdc a banding DC with a metafile
- * @return NEWFRAME's answer, or an SP_ error
+ * @brief Asks the driver for the next band.
+ * @param hdc the DC
+ * @param at  NEXTBAND's input, or NULL
+ * @param rc  receives the band
+ * @return the driver's answer
  */
-static int band_page(HDC hdc)
+static int band_ask(HDC hdc, LPVOID at, LPVOID rc)
 {
-    LPDC dc = dc_get(hdc);
-    HANDLE mf = dc->hMetaFile;
-    XP now = dc_snapshot(hdc), page;
-    int r = 1;
-    dc = dc_get(hdc);
-    page = dc->xPage;
-    dc->hMetaFile = 0;                  /* (what is played goes to the driver) */
-    mf = CloseMetaFile(mf);
+    POINT none;
+    none.x = none.y = 0;
+    return control(hdc, NEXTBAND, at ? at : (LPVOID)&none, rc);
+}
+
+/**
+ * @brief Plays a page's metafile into each band.
+ * @param hdc  a banding DC, its drawing no longer recorded
+ * @param mf   the metafile, 0 for none
+ * @param page the DC's state at the page's start, 0 to leave it as it is
+ * @return the last NEXTBAND's answer, or SP_ERROR when the abort procedure
+ *         ended the job
+ */
+static int band_play(HDC hdc, HANDLE mf, XP page)
+{
     for (;;) {
         RECT rc;
-        POINT at;
+        int r;
         mem_set(&rc, 0, sizeof rc);
-        at.x = at.y = 0;
-        r = control(hdc, NEXTBAND, (LPVOID)&at, (LPVOID)&rc);
+        r = band_ask(hdc, 0, (LPVOID)&rc);
         if (r <= 0 || band_none(&rc))
-            break;
+            return r;
         if (!dc_abort(hdc, 0)) {
             control(hdc, ABORTDOC, 0, 0);
-            r = SP_ERROR;
-            break;
+            return SP_ERROR;
         }
         if (page)
             dc_apply(hdc, page);
@@ -173,6 +182,22 @@ static int band_page(HDC hdc)
         if (mf)
             PlayMetaFile(hdc, mf);
     }
+}
+
+/**
+ * @brief Prints the page drawn so far: its metafile into each band.
+ * @param hdc a banding DC with a metafile
+ * @return NEWFRAME's answer, or an SP_ error
+ */
+static int band_page(HDC hdc)
+{
+    XP now = dc_snapshot(hdc);
+    LPDC dc = dc_get(hdc);
+    HANDLE mf = dc->hMetaFile;
+    int r;
+    dc->hMetaFile = 0;                  /* (what is played goes to the driver) */
+    mf = CloseMetaFile(mf);
+    r = band_play(hdc, mf, dc_get(hdc)->xPage);
     if (now) {
         dc_apply(hdc, now);
         dc_snapshot_free(now);
@@ -183,6 +208,29 @@ static int band_page(HDC hdc)
     if (r > 0)
         r = control(hdc, NEWFRAME, 0, 0);
     band_begin(hdc);
+    return r;
+}
+
+/**
+ * @brief NEXTBAND from a program that takes the bands itself: it draws
+ *        straight to the driver, in the band only.
+ * @param hdc a banding DC
+ * @param in  NEXTBAND's input, or NULL
+ * @param out receives the band
+ * @return the driver's answer
+ */
+static int band_next(HDC hdc, LPCSTR in, void __far *out)
+{
+    int r;
+    band_drop(hdc);
+    r = band_ask(hdc, (LPVOID)in, out);
+    if (r > 0 && out && !band_none(out)) {
+        RECT b = *(RECT __far *)out;
+        band_visible(hdc, &b);
+    } else {
+        band_visible(hdc, 0);
+        band_begin(hdc);
+    }
     return r;
 }
 
@@ -206,7 +254,6 @@ static int band_page(HDC hdc)
 int GDIAPI Escape(HDC hdc, int fn, int n, LPCSTR in, void __far *out) /* GDI.38 */
 {
     LPDC dc = dc_get(hdc);
-    int r;
     if (mf_dc(hdc))                     /* GD9: any escape, recorded, 1 */
         return mf_escape(hdc, fn, n, in);
     if (!dc || (dc->flags & DCF_MEMORY))
@@ -224,24 +271,11 @@ int GDIAPI Escape(HDC hdc, int fn, int n, LPCSTR in, void __far *out) /* GDI.38 
         if (dc->hMetaFile)
             return band_page(hdc);
         break;
-    case NEXTBAND: {
-        POINT at;
-        RECT __far *rc = out;
+    case NEXTBAND:
         dc->flags |= DCF_MANBAND;
-        if (!(dc->flags & DCF_BANDING))
-            break;
-        band_drop(hdc);
-        at.x = at.y = 0;
-        r = control(hdc, fn, in ? (LPVOID)in : (LPVOID)&at, out);
-        if (r > 0 && rc && !band_none(rc)) {
-            RECT b = *rc;
-            band_visible(hdc, &b);
-        } else {
-            band_visible(hdc, 0);
-            band_begin(hdc);
-        }
-        return r;
-    }
+        if (dc->flags & DCF_BANDING)
+            return band_next(hdc, in, out);
+        break;
     case ENDDOC:
     case ABORTDOC:
         if (dc->flags & DCF_BANDING) {
@@ -301,6 +335,7 @@ int GDIAPI StartDoc(HDC hdc, const W16DOCINFO __far *di)           /* GDI.377 */
                    dc->dev->info.dpVersion > 0x300 ? (LPVOID)di : (LPVOID)0);
 }
 
+/** @brief EndDoc. @return the driver's answer, SP_ERROR for no DC */
 int GDIAPI EndDoc(HDC hdc)                                         /* GDI.378 */
 {
     return any_dc(hdc) ? Escape(hdc, ENDDOC, 0, 0, 0) : SP_ERROR;
@@ -336,14 +371,34 @@ int GDIAPI EndPage(HDC hdc)                                        /* GDI.380 */
     return f & DCF_MANBAND ? 1 : Escape(hdc, NEWFRAME, 0, 0, 0);
 }
 
+/**
+ * @brief SetAbortProc. @param f the procedure, or NULL @return 1, 0 for none, SP_ERROR for no DC
+ */
 int GDIAPI SetAbortProc(HDC hdc, FARPROC f)                        /* GDI.381 */
 {
     return any_dc(hdc) ? Escape(hdc, SETABORTPROC, 0, (LPCSTR)f, 0) : SP_ERROR;
 }
 
+/** @brief AbortDoc. @return the driver's answer, SP_ERROR for no DC */
 int GDIAPI AbortDoc(HDC hdc)                                       /* GDI.382 */
 {
     return any_dc(hdc) ? Escape(hdc, ABORTDOC, 0, 0, 0) : SP_ERROR;
+}
+
+/**
+ * @brief A port's name without its colon (GD20).
+ * @param to   receives it
+ * @param from the name
+ * @param size to's size
+ */
+static void port_copy(char *to, LPCSTR from, int size)
+{
+    int i;
+    for (i = 0; from[i] && i < size - 1; i++)
+        to[i] = from[i];
+    if (i && to[i - 1] == ':')
+        i--;
+    to[i] = 0;
 }
 
 /**
@@ -370,16 +425,8 @@ HDC GDIAPI ResetDC(HDC hdc, const void __far *dm)                  /* GDI.376 */
     if (control(hdc, QUERYESCSUPPORT, (LPVOID)&esc, 0) <= 0)
         return 0;
     old = dc->dev;
-    /* (the port without its colon: GD20) */
-    if (old->xOutput) {
-        LPCSTR o = xptr(old->xOutput);
-        int i;
-        for (i = 0; o[i] && i < (int)sizeof port - 1; i++)
-            port[i] = o[i];
-        if (i && port[i - 1] == ':')
-            i--;
-        port[i] = 0;
-    }
+    if (old->xOutput)
+        port_copy(port, xptr(old->xOutput), sizeof port);
     d = dev_open_printer(old->name, old->xDevice ? (LPCSTR)xptr(old->xDevice) : 0,
                          old->xOutput ? (LPCSTR)port : 0, (LPVOID)dm,
                          (dc->flags & DCF_IC) != 0, TRUE);
@@ -401,6 +448,8 @@ typedef struct {
     char port[1];                       /* its name without a colon */
 } ENVIRON;
 static XP environs;
+/** An environment. */
+#define ENV(x) ((ENVIRON __far *)xptr(x))
 
 /** @brief A port's name up to its colon, compared without regard to case. */
 static BOOL port_is(const char __far *a, LPCSTR b)
@@ -416,8 +465,8 @@ static XP env_find(LPCSTR port, XP *prev)
 {
     XP x;
     *prev = 0;
-    for (x = environs; x; *prev = x, x = ((ENVIRON __far *)xptr(x))->next)
-        if (port_is(((ENVIRON __far *)xptr(x))->port, port))
+    for (x = environs; x; *prev = x, x = ENV(x)->next)
+        if (port_is(ENV(x)->port, port))
             return x;
     return 0;
 }
@@ -437,7 +486,7 @@ int GDIAPI GetEnvironment(LPCSTR port, void __far *env, WORD max)  /* GDI.133 */
     WORD n;
     if (!x)
         return 0;
-    h = ((ENVIRON __far *)xptr(x))->h;
+    h = ENV(x)->h;
     n = (WORD)GlobalSize(h);
     if (!env)
         return n;
@@ -446,6 +495,21 @@ int GDIAPI GetEnvironment(LPCSTR port, void __far *env, WORD max)  /* GDI.133 */
     mem_copy(env, GlobalLock(h), n);
     GlobalUnlock(h);
     return n;
+}
+
+/** @brief Removes a port's environment, if there is one. */
+static void env_remove(LPCSTR port)
+{
+    XP prev, x = env_find(port, &prev), next;
+    if (!x)
+        return;
+    next = ENV(x)->next;
+    if (prev)
+        ENV(prev)->next = next;
+    else
+        environs = next;
+    GlobalFree(ENV(x)->h);
+    xfree(x);
 }
 
 /**
@@ -458,22 +522,13 @@ int GDIAPI GetEnvironment(LPCSTR port, void __far *env, WORD max)  /* GDI.133 */
  */
 int GDIAPI SetEnvironment(LPCSTR port, const void __far *env, WORD n) /* GDI.132 */
 {
-    XP prev, x;
+    XP x;
     ENVIRON __far *e;
     HGLOBAL h;
     int k;
     if (!port)
         return 0;
-    x = env_find(port, &prev);
-    if (x) {
-        e = xptr(x);
-        GlobalFree(e->h);
-        if (prev)
-            ((ENVIRON __far *)xptr(prev))->next = e->next;
-        else
-            environs = e->next;
-        xfree(x);
-    }
+    env_remove(port);
     if (!n)
         return -1;
     if (!env)

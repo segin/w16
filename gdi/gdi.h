@@ -554,6 +554,48 @@ typedef struct {
    word is the block's address (KERNEL local heap; Pietrek ch. 2) */
 #define DEREF(h) ((void NEAR *)*(WORD NEAR *)(h))
 
+/* the stock objects' numbers */
+#define WHITE_BRUSH 0
+#define LTGRAY_BRUSH 1
+#define GRAY_BRUSH 2
+#define DKGRAY_BRUSH 3
+#define BLACK_BRUSH 4
+#define NULL_BRUSH 5
+#define WHITE_PEN 6
+#define BLACK_PEN 7
+#define NULL_PEN 8
+#define OEM_FIXED_FONT 10
+#define ANSI_FIXED_FONT 11
+#define ANSI_VAR_FONT 12
+#define SYSTEM_FONT 13
+#define DEVICE_DEFAULT_FONT 14
+#define DEFAULT_PALETTE 15
+#define SYSTEM_FIXED_FONT 16
+#define NSTOCK 20
+
+/* brush and pen styles */
+#define BS_SOLID 0
+#define BS_HOLLOW 1
+#define BS_HATCHED 2
+#define BS_PATTERN 3
+#define BS_DIBPATTERN 5
+#define PS_SOLID 0
+#define PS_NULL 5
+#define PS_INSIDEFRAME 6
+
+/* a DC's modes */
+#define MM_TEXT 1
+#define OPAQUE 2
+#define R2_COPYPEN 13
+#define BLACKONWHITE 1
+
+/* GDIINFO's dpRaster */
+#define RC_BITBLT 0x0001
+#define RC_BANDING 0x0002
+#define RC_PALETTE 0x0100
+#define RC_DIBTODEV 0x0200
+#define RC_STRETCHDIB 0x2000
+
 /* object.c */
 HANDLE obj_alloc(WORD magic, WORD size);
 void __far *obj_get(HANDLE h, WORD magic);  /* the whole object, or 0 */
@@ -561,11 +603,13 @@ WORD obj_magic(HANDLE h);               /* the signature with its flags, 0: none
 void obj_set_magic(HANDLE h, WORD m);
 int obj_type(HANDLE h);
 void obj_free(HANDLE h);
+WORD GDIAPI GetPaletteEntries(HPALETTE, WORD, WORD, PALETTEENTRY __far *);   /* pal.c */
+WORD GDIAPI GetNearestPaletteIndex(HPALETTE, COLORREF);
+HPALETTE GDIAPI GDISelectPalette(HDC, HPALETTE, BOOL);
 void __far *obj_sel(HANDLE h, WORD magic);  /* obj_get, also one deleted while a DC has it */
 void obj_reap(HANDLE h);                /* ... which goes when no DC has it any more */
-extern HANDLE stock[20];
+extern HANDLE stock[NSTOCK];
 extern DWORD obj_seq;
-#define STOCK_COUNT 18
 LPDC dc_get(HDC h);
 
 /* dc.c */
@@ -670,19 +714,11 @@ void pal_free(HPALETTE h);
 #define PC_NOCOLLAPSE 0x04
 void pal_open(struct DEVICE NEAR *d);
 int pal_on(LPDC dc);
-DWORD pal_realize(LPDC dc, int bk);
 WORD pal_index(LPDC dc, WORD i);
 COLORREF pal_color(LPDC dc, COLORREF c);
 COLORREF pal_rgb(COLORREF c);
 WORD pal_match(BYTE r, BYTE g, BYTE b);
-void pal_animate(HPALETTE h, WORD start, WORD n);
-void pal_gone(HPALETTE h);
 void pal_unrealize(HPALETTE h);
-WORD pal_sysentries(WORD start, WORD n, PALETTEENTRY __far *pe);
-int pal_iscurrent(LPDC dc);
-WORD pal_getuse(void);
-WORD pal_setuse(WORD u);
-int pal_update(LPDC dc);
 void dc_palette_changed(HPALETTE h);
 void stock_init(void);
 extern HBITMAP stock_bitmap;

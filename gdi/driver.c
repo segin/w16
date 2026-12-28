@@ -29,7 +29,6 @@
 /** A COLORREF's high byte: PALETTEINDEX. */
 #define CREF_INDEX      1
 
-WORD GDIAPI GetPaletteEntries(HPALETTE, WORD, WORD, PALETTEENTRY __far *);      /* misc.c */
 
 /** The display's, once it is open; all of them. */
 NPDEVICE display;

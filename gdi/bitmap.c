@@ -20,18 +20,12 @@
 
 #define PBM_HDR 0x20                    /* the PBITMAP before the bits */
 #define CBM_INIT 4                      /* CreateDIBitmap: set the bits */
-#define MM_TEXT 1
-#define RC_BITBLT 0x0001                /* GDIINFO's dpRaster */
-#define RC_DIBTODEV 0x0200
-#define RC_STRETCHDIB 0x2000
 #define GMEM_BITS (GMEM_MOVEABLE | GMEM_ZEROINIT | GMEM_SHARE)
 
 typedef WORD (__far __pascal *DRVSTRETCHDIB)(LPVOID, WORD, short, short, short, short, short, short,
                                              short, short, const void __far *, LPVOID, LPVOID,
                                              DWORD, LPVOID, DRAWMODE __far *, LPRECT);
 
-WORD GDIAPI GetPaletteEntries(HPALETTE, WORD, WORD, PALETTEENTRY __far *);
-WORD GDIAPI GetNearestPaletteIndex(HPALETTE, COLORREF);
 
 /* ---- a bitmap's bits ---- */
 

@@ -308,7 +308,7 @@ static void sec_palette(void)
 {
     struct { WORD v, n; PALETTEENTRY e[256]; } lp;
     PALETTEENTRY sys[256];
-    HPALETTE pal, pal2, old;
+    HPALETTE pal, pal2, pal3, pal4, old;
     char n[24];
     WORD hs;
     int i;
@@ -412,11 +412,74 @@ static void sec_palette(void)
         SelectPalette(mem, o2, TRUE);
         DeleteDC(mem);
     }
+    /* a realized palette made larger, and realized again with colours in
+       its new entries */
+    lp.n = 4;
+    pal3 = CreatePalette((LOGPALETTE FAR *)&lp);
+    SelectPalette(wdc, pal3, FALSE);
+    obs("pal.small", RealizePalette(wdc));
+    obs("pal.resize", ResizePalette(pal3, 200));
+    for (i = 4; i < 200; i++) {
+        lp.e[i].peRed = (BYTE)i;
+        lp.e[i].peGreen = (BYTE)(i * 7);
+        lp.e[i].peBlue = (BYTE)(i * 13);
+        lp.e[i].peFlags = 0;
+    }
+    obs("pal.resize.set", SetPaletteEntries(pal3, 4, 196, &lp.e[4]));
+    obs("pal.resize.realize", RealizePalette(wdc));
+    GetSystemPaletteEntries(wdc, 0, 256, sys);
+    hs = 0;
+    for (i = 0; i < 256; i++)
+        hs = mix(hs, *(DWORD *)&sys[i]);
+    obs("pal.resize.sys", hs);
+    for (i = 0; i < 200; i++)
+        SetPixel(wdc, i, 20, PALETTEINDEX(i));
+    obs("pal.resize.pixidx", hash(wdc, 0, 20, 200, 1));
+    /* another, with more colours than there are entries */
+    lp.n = 240;
+    for (i = 0; i < 240; i++) {
+        lp.e[i].peRed = (BYTE)(i * 11);
+        lp.e[i].peGreen = (BYTE)(i * 3 + 1);
+        lp.e[i].peBlue = (BYTE)(255 - i);
+        lp.e[i].peFlags = 0;
+    }
+    pal4 = CreatePalette((LOGPALETTE FAR *)&lp);
+    SelectPalette(wdc, pal4, FALSE);
+    obs("pal.full", RealizePalette(wdc));
+    GetSystemPaletteEntries(wdc, 0, 256, sys);
+    hs = 0;
+    for (i = 0; i < 256; i++) {
+        hs = mix(hs, *(DWORD *)&sys[i]);
+        out("COLOR ");                    /* (not compared: to see where they part) */
+        outhex((WORD)i);
+        out(" ");
+        outhex(HIWORD(*(DWORD *)&sys[i]));
+        outhex(LOWORD(*(DWORD *)&sys[i]));
+        out("\r\n");
+    }
+    obs("pal.full.sys", hs);
+    /* the one before in the foreground again */
+    SelectPalette(wdc, pal3, FALSE);
+    obs("pal.again", RealizePalette(wdc));
+    GetSystemPaletteEntries(wdc, 0, 256, sys);
+    hs = 0;
+    for (i = 0; i < 256; i++) {
+        hs = mix(hs, *(DWORD *)&sys[i]);
+        out("COLOR ");
+        outhex((WORD)i);
+        out(" ");
+        outhex(HIWORD(*(DWORD *)&sys[i]));
+        outhex(LOWORD(*(DWORD *)&sys[i]));
+        out("\r\n");
+    }
+    obs("pal.again.sys", hs);
     /* back to the default palette */
     SelectPalette(wdc, old, FALSE);
     obs("pal.realize.def", RealizePalette(wdc));
     DeleteObject(pal);
     DeleteObject(pal2);
+    DeleteObject(pal3);
+    DeleteObject(pal4);
 }
 
 /* an icon block (USER's HICON: a 12-byte header, the AND mask, the XOR

@@ -21,9 +21,6 @@
 #define TA_CENTER 6                     /* the bits across: 0 and 4 are TA_LEFT (GD19, "text") */
 #define TA_BOTTOM 8
 #define TA_BASELINE 24                  /* the bits down */
-#define MM_TEXT 1
-#define OPAQUE 2                        /* bkMode */
-#define R2_COPYPEN 13
 #define ASPECT_FILTERING 1              /* SetMapperFlags */
 #define ETO_OPAQUE 2
 #define ETO_CLIPPED 4
