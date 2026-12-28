@@ -17,10 +17,14 @@
  */
 #include "user.h"
 
+/** A key's high byte: HOTKEYF_. */
 #define HKF_SHIFT   0x0100
 #define HKF_CTRL    0x0200
 #define HKF_ALT     0x0400
 
+extern HWND hwndErrorBox;       /* msgbox.c: SysErrorBox's */
+
+/** A window and its key. */
 typedef struct HOTKEY {
     HWND hwnd;
     WORD key;
@@ -29,7 +33,18 @@ typedef struct HOTKEY {
 static WORD table;              /* the block, 0 while there are none */
 static WORD nkeys;
 
+/** The table; good until the next allocation in the object heap. */
 #define HOTKEYS ((HOTKEY __far *)UH_PTR(&uhObj, table))
+
+/** @brief The window's entry in the table, nkeys for none. */
+static WORD entry_of(HWND h)
+{
+    const HOTKEY __far *e = HOTKEYS;
+    WORD i;
+    for (i = 0; i < nkeys && e[i].hwnd != h; i++)
+        ;
+    return i;
+}
 
 /**
  * @brief The window a key belongs to: the first visible one that has it.
@@ -41,14 +56,23 @@ static WORD nkeys;
  */
 static HWND hotkey_window(WORD key)
 {
+    const HOTKEY __far *e = HOTKEYS;
+    PWND w;
     WORD i;
-    for (i = 0; i < nkeys; i++) {
-        HOTKEY e = HOTKEYS[i];
-        PWND w;
-        if (e.key == key && (w = valid_wnd(e.hwnd)) != 0 && (w->style & WS_VISIBLE))
-            return e.hwnd;
-    }
+    for (i = 0; i < nkeys; i++, e++)
+        if (e->key == key && (w = valid_wnd(e->hwnd)) != 0 && (w->style & WS_VISIBLE))
+            return e->hwnd;
     return 0;
+}
+
+/** @brief Takes entry i out: the last one takes its place. */
+static void drop_entry(WORD i)
+{
+    HOTKEYS[i] = HOTKEYS[--nkeys];
+    if (!nkeys) {
+        uh_free(&uhObj, table);
+        table = 0;
+    }
 }
 
 /**
@@ -69,16 +93,10 @@ WORD hotkey_set(HWND h, WORD key)
         return 0xFFFF;
     if (!w || (w->style & WS_CHILD))
         return 0;
-    for (i = 0; i < nkeys && HOTKEYS[i].hwnd != h; i++)
-        ;
+    i = entry_of(h);
     if (!key) {
-        if (i < nkeys) {
-            HOTKEYS[i] = HOTKEYS[nkeys - 1];
-            if (!--nkeys) {
-                uh_free(&uhObj, table);
-                table = 0;
-            }
-        }
+        if (i < nkeys)
+            drop_entry(i);
         return 1;
     }
     other = hotkey_window(key);
@@ -100,11 +118,8 @@ WORD hotkey_set(HWND h, WORD key)
  */
 WORD hotkey_get(HWND h)
 {
-    WORD i;
-    for (i = 0; i < nkeys; i++)
-        if (HOTKEYS[i].hwnd == h)
-            return HOTKEYS[i].key;
-    return 0;
+    WORD i = entry_of(h);
+    return i < nkeys ? HOTKEYS[i].key : 0;
 }
 
 /**
@@ -118,7 +133,6 @@ WORD hotkey_get(HWND h)
  */
 HWND hotkey_pressed(BYTE vk, const BYTE __far *ks)
 {
-    extern HWND hwndErrorBox;           /* msgbox.c */
     WORD key = vk;
     if (!nkeys || vk == VK_SNAPSHOT || GetSysModalWindow() ||
         (hwndErrorBox && valid_wnd(hwndErrorBox)))
