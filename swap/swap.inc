@@ -48,6 +48,19 @@ SW_TAKE     equ 7           ; make that record the current one
 
 PATHMAX     equ 128
 
+; ---- the MS-DOS 5 task switcher's notifications (INT 2Fh AX=4B01h's
+; clients; AX), told with the session's number in BX ----
+NT_QUERY    equ 1           ; may the session be suspended?
+NT_SUSPEND  equ 2           ; it is about to be (interrupts disabled)
+NT_ACTIVATE equ 3           ; it is about to run (interrupts disabled)
+NT_ACTIVE   equ 4           ; it runs
+NT_CREATE   equ 5           ; a new session
+NT_DESTROY  equ 6           ; it has ended
+
+; ---- the interrupt controllers' mask registers ----
+PIC1_MASK   equ 21h
+PIC2_MASK   equ 0A1h
+
 ; ---- instance data (MS-DOS 5 task switcher, INT 2Fh AX=4B05h): items
 ; that each session keeps its own copy of. Windows 3.1's WSWAP asks at its
 ; start, its DSWAP at the start of each DOS session, and a DOS session's
@@ -67,6 +80,12 @@ inst0:      times INSTBUF db 0
 instx:      times INSTBUF db 0
 %endmacro
 %macro INST_CODE 0
+
+; @brief Finds the items: INT 2Fh AX=4B05h's chain of startup info
+; structures, each with a list of address and length (none: 0000:0000).
+; More than INSTBUF bytes together: none is kept.
+; @param DS = CS
+; @return n_inst, inst_ptr, inst_len; all but ES changed
 inst_scan:
         push es
         xor bx, bx
@@ -121,6 +140,10 @@ inst_scan:
 .szbig: mov word [n_inst], 0
 .szok:  pop es
         ret
+
+; @brief Copies the items' contents to a buffer.
+; @param DS:SI the buffer (inst0, instx); DS = CS
+; @return all but DS, ES changed
 inst_save:
         push es
         xor bx, bx
@@ -143,6 +166,10 @@ inst_save:
         jmp .l
 .d:     pop es
         ret
+
+; @brief Copies them back, each with interrupts disabled.
+; @param DS:SI the buffer; DS = CS
+; @return all but DS, ES changed; interrupts enabled
 inst_load:
         push es
         xor bx, bx
@@ -187,4 +214,314 @@ inst_load:
         mov ax, 0FFFFh
         mov dx, ax
 %%done:
+%endmacro
+
+; ---- what both have in T. They declare for it: r_name (in R), blk,
+; chain, n_sess, n_cx, sw_version, hook_tab, exec_path, exec_tail, exec_pb,
+; fcb1, fcb2, save_ss, save_sp, arena_end, arena_type ----
+%macro SWITCHER_CODE 0
+; @brief The switcher's entry point, for clients to call.
+; @param AX the function: 0 the version; the rest is not supported
+; @return 0: ES:BX -> sw_version, CF clear; else CF set
+sw_entry:
+        test ax, ax
+        jnz .ns
+        push cs
+        pop es
+        mov bx, sw_version
+        clc
+        retf
+.ns:    stc
+        retf
+
+; @brief Calls WIN.COM's switcher interface, INT 2Fh AX=4A05h.
+; @param SI SW_*, BX, CX as it needs
+; @return AX, for SW_BLOCK DX:AX, SI, DI, ES as the function says
+sw_call:
+        mov ax, 4A05h
+        int 2Fh
+        ret
+
+; @brief The switcher block.
+; @return ES:DI -> it; the rest unchanged
+get_blk:
+        les di, [cs:blk]
+        ret
+
+; @brief Tells every MS-DOS 5 task switcher client something. Windows
+; 3.1's: NT_CREATE, NT_ACTIVATE and NT_ACTIVE when a session starts, the
+; last two when it comes back, NT_QUERY and NT_SUSPEND at a switch (SW1).
+; The chain is asked for afresh each time (INT 2Fh AX=4B01h).
+; @param AX NT_*; [n_sess] the session, [n_cx] what clients get in CX
+; @return AX not 0 if a client refused; DS = CS
+notify: push bx
+        push cx
+        push dx
+        push si
+        push di
+        push es
+        push bp
+        push ax
+        mov ax, 4B01h
+        mov cx, cs
+        mov dx, sw_entry
+        xor bx, bx
+        mov es, bx
+        int 2Fh
+        mov [cs:chain], bx
+        mov [cs:chain + 2], es
+        pop ax
+        xor si, si
+.l:     les bx, [cs:chain]
+        mov dx, es
+        or dx, bx
+        jz .done
+        mov dx, [es:bx]
+        mov [cs:chain], dx
+        mov dx, [es:bx + 2]
+        mov [cs:chain + 2], dx
+        push ax
+        push si
+        push word [es:bx + 6]
+        push word [es:bx + 4]
+        mov bp, sp
+        push cs
+        pop es
+        mov di, sw_entry
+        mov bx, [cs:n_sess]
+        mov cx, [cs:n_cx]
+        cmp ax, NT_SUSPEND
+        je .cli
+        cmp ax, NT_ACTIVATE
+        jne .call
+.cli:   cli
+.call:  call far [bp]
+        sti
+        cld                             ; (a client may leave DF set)
+        add sp, 4
+        mov dx, ax
+        pop si
+        pop ax
+        or si, dx
+        jmp .l
+.done:  mov ax, si
+        pop bp
+        pop es
+        pop di
+        pop si
+        pop dx
+        pop cx
+        pop bx
+        push cs
+        pop ds
+        ret
+
+; @brief Writes a byte as two hexadecimal digits.
+; @param AL the byte, ES:DI where
+; @return DI after them; AX changed
+hex2:   push ax
+        shr al, 4
+        call .d
+        pop ax
+        and al, 0Fh
+.d:     add al, '0'
+        cmp al, '9'
+        jbe .s
+        add al, 'A' - '9' - 1
+.s:     stosb
+        ret
+
+; @brief Begins a file's name in r_name with a directory.
+; @param ES:SI the directory, with its "\"; DS = CS
+; @return ES:DI -> where the name goes on, ES = CS; AX, SI changed
+dir_name:
+        push ds
+        push es
+        pop ds
+        push cs
+        pop es
+        mov di, r_name
+.c:     lodsb
+        test al, al
+        jz .e
+        stosb
+        jmp .c
+.e:     pop ds
+        ret
+
+; @brief Makes a session's swap file's name in r_name: the swap directory
+; (block D7h), "~WOA", the session's number in hexadecimal, ".TMP".
+; @param AX the session; DS = CS
+; @return ES = CS; AX, BX, SI, DI changed
+put_name:
+        mov bx, ax
+        call get_blk
+        lea si, [di + B_SWAP1]
+        call dir_name
+        mov si, s_swap
+        movsw
+        movsw
+        mov al, bh
+        call hex2
+        mov al, bl
+        call hex2
+        mov si, s_tmp
+        movsw
+        movsw
+        movsb
+        ret
+s_swap: db '~WOA'
+s_tmp:  db '.TMP', 0
+
+; @brief Hooks the interrupts of hook_tab: for each its number, our handler
+; and where the one before is kept; a 0 ends it.
+; @param DS = CS, DF clear
+; @return ES = CS; AX, BX, DX, SI, DI changed
+hooks_on:
+        mov si, hook_tab
+.l:     lodsb
+        test al, al
+        jz .r
+        push ax
+        mov ah, 35h
+        int 21h
+        mov di, [si + 2]
+        mov [di], bx
+        mov [di + 2], es
+        pop ax
+        mov dx, [si]
+        mov ah, 25h
+        int 21h
+        add si, 4
+        jmp .l
+.r:     push cs
+        pop es
+        ret
+
+; @brief Runs a program as a child, on our stack, and waits for its end.
+; @param exec_path, exec_tail, fcb1, fcb2 (get_program)
+; @return CF set if it could not be started; DS = ES = CS, DF clear; the
+; rest changed
+run_program:
+        mov ax, [2Ch]                   ; (our environment)
+        mov [exec_pb], ax
+        mov [exec_pb + 4], cs
+        mov [exec_pb + 8], cs
+        mov [exec_pb + 12], cs
+        push cs
+        pop es
+        mov dx, exec_path
+        mov bx, exec_pb
+        mov [save_ss], ss
+        mov [save_sp], sp
+        mov ax, 4B00h
+        int 21h
+        cli
+        mov ss, [cs:save_ss]
+        mov sp, [cs:save_sp]
+        sti
+        push cs
+        pop ds
+        push cs
+        pop es
+        cld
+        ret
+%endmacro
+
+; ---- what both do once, at the start: after t_end, so that it is given
+; back before the program runs ----
+%macro START_CODE 0
+; @brief Finds the memory arena's end: our block's, or further when there
+; are MCBs after it below the top of memory (INT 12h; UMBs lie beyond).
+; @return arena_end, arena_type (its last MCB's); AX, BX, CX, DL, ES changed
+arena_find:
+        int 12h
+        mov cl, 6
+        shl ax, cl
+        mov bx, ax                      ; top of conventional memory
+        mov ax, cs
+        dec ax
+.w:     mov es, ax
+        mov dl, [es:0]
+        mov cx, ax
+        add cx, [es:3]
+        inc cx                          ; the end of this block
+        cmp dl, 'Z'
+        je .last
+        cmp cx, bx
+        jae .last
+        mov ax, cx
+        jmp .w
+.last:  mov [arena_end], cx
+        mov [arena_type], dl
+        ret
+
+; @brief Copies the program's path and tail out of the block (WINOLDAP
+; writes other programs' there later) and makes its FCBs.
+; @param DS = CS, DF clear
+; @return exec_path, exec_tail, fcb1, fcb2; ES = CS; AX, CX, SI, DI changed
+get_program:
+        push ds
+        lds si, [blk]
+        push si
+        add si, B_PROGRAM
+        push cs
+        pop es
+        mov di, exec_path
+        mov cx, PATHMAX - 1
+        rep movsb
+        pop si
+        add si, B_TAIL
+        mov di, exec_tail
+        mov cx, PATHMAX
+        rep movsb
+        pop ds
+        mov byte [exec_tail + PATHMAX - 1], 0Dh
+        mov si, exec_tail + 1
+        mov di, fcb1
+        mov ax, 2901h
+        int 21h
+        mov di, fcb2
+        mov ax, 2901h
+        int 21h
+        ret
+%endmacro
+
+; @brief Keeps the interrupt vector table in a buffer of 1024 bytes (%1).
+; Interrupts disabled, DS = CS, DF clear; CX, SI, DI changed.
+%macro IVT_KEEP 1
+        push ds
+        push es
+        push cs
+        pop es
+        xor si, si
+        mov ds, si
+        mov di, %1
+        mov cx, 512
+        rep movsw
+        pop es
+        pop ds
+%endmacro
+; @brief Puts it back.
+%macro IVT_PUT 1
+        push es
+        xor di, di
+        mov es, di
+        mov si, %1
+        mov cx, 512
+        rep movsw
+        pop es
+%endmacro
+; @brief Keeps the PICs' masks in a word (%1), puts them back. AX changed.
+%macro PIC_KEEP 1
+        in al, PIC2_MASK
+        mov ah, al
+        in al, PIC1_MASK
+        mov [%1], ax
+%endmacro
+%macro PIC_PUT 1
+        mov ax, [%1]
+        out PIC1_MASK, al
+        mov al, ah
+        out PIC2_MASK, al
 %endmacro
