@@ -1,36 +1,6 @@
 # GD19: observations where w16's GDI still differs from Windows 3.1's
 # (tests/gdi/gd19ref.txt), with the reason; tools/gdspec.py cmp leaves them out
 # and names those that no longer differ (ARCHITECTURE.md 11.17).
-chset.025      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.026      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.027      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.028      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.031      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.057      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.058      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.059      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.060      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.063      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.089      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.090      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.091      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.092      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.095      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.153      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.154      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.155      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.156      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.159      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.185      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.186      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.187      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.188      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.191      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.217      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.218      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.219      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.220      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
-chset.223      OEM_CHARSET, not Terminal's size: 3.1's Roman; w16 maps to no vector font (11.10)
 clipp.017      CLIP_EMBEDDED asks for embedded fonts only: Times New Roman on 3.1
 clipp.018      CLIP_EMBEDDED asks for embedded fonts only: Times New Roman on 3.1
 clipp.023      CLIP_EMBEDDED asks for embedded fonts only: Times New Roman on 3.1

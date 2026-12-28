@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""fontc - w16's raster font compiler (ARCHITECTURE.md 6.9).
+"""fontc - w16's font compiler (ARCHITECTURE.md 6.9).
 
-Compiles text glyph sources (fonts/*.txt, drawn by hand as '#'/'.' grids)
-into Windows .FNT raster fonts and packages them as .FON files: resource-
+Compiles text glyph sources (fonts/*.txt, drawn by hand as '#'/'.' grids,
+or a vector font's strokes) into Windows .FNT fonts and packages them as .FON files: resource-
 only NE DLLs with a font directory (RT_FONTDIR), the fonts (RT_FONT) and a
 version resource (RT_VERSION).
 
@@ -49,8 +49,13 @@ Source format (one font per file):
                                        centred, moved by @dx[,dy]
     char 0x80 = 0x7F                   a copy
     char 0xEC = dotless + grave        the base may be a piece too
+    vector 0x41 20: 2,25 9,4 16,25 / 5,18 13,18
+                                       a vector font's glyph (type 1, version
+                                       1): its width, then its strokes, each
+                                       the points the pen goes through, from
+                                       the cell's top left corner
 
-Header keys: face, version (2 or 3), copyright, type, points, vertres,
+Header keys: face, version (2 or 3; 1 for a vector font), copyright, type, points, vertres,
 horizres, height (dfPixHeight), ascent, internal-leading, external-leading,
 italic, underline, strikeout, weight, charset, pitch-family, avgwidth,
 maxwidth (checked), first, last, default and break (absolute codes; the
@@ -95,6 +100,27 @@ class Glyph:
     @property
     def width(self):
         return len(self.rows[0]) if self.rows else 0
+
+
+class Strokes:
+    """A vector font's glyph: its width and its polylines."""
+
+    def __init__(self, width, lines):
+        self.width = width
+        self.lines = lines
+
+    def bytes(self):
+        """the pen's movements, signed bytes across and down from where it
+        is; 80h before one: with the pen up"""
+        out, x, y = b'', 0, 0
+        for line in self.lines:
+            for k, (px, py) in enumerate(line):
+                dx, dy = px - x, py - y
+                if not (-127 <= dx <= 127 and -127 <= dy <= 127):
+                    raise FontError('a stroke longer than 127 units (format limit)')
+                out += (b'\x80' if not k else b'') + struct.pack('bb', dx, dy)
+                x, y = px, py
+        return out
 
 
 class Font:
@@ -179,6 +205,21 @@ class Font:
                     if key in self.pieces:
                         self.err(ln, 'piece %s defined twice' % key)
                     self.pieces[key] = g
+            elif word == 'vector':
+                m = re.fullmatch(r"(\S+)\s+(\d+):\s*(.*)", rest)
+                if not m:
+                    self.err(ln, 'vector CODE WIDTH: X,Y X,Y ... / X,Y ...')
+                code = num(m.group(1))
+                if code in self.glyphs:
+                    self.err(ln, 'character 0x%02X defined twice' % code)
+                try:
+                    strokes = [[tuple(int(v) for v in p.split(',')) for p in part.split()]
+                               for part in m.group(3).split('/') if part.strip()]
+                except ValueError:
+                    self.err(ln, 'bad point')
+                if any(len(p) != 2 for part in strokes for p in part):
+                    self.err(ln, 'bad point')
+                self.glyphs[code] = Strokes(int(m.group(2)), strokes)
             elif word == 'widths':
                 m = re.fullmatch(r"(\S+):\s*(.*)", rest)
                 if not m:
@@ -275,6 +316,8 @@ class Font:
         """the .FNT file (bytes)"""
         h = self.hdr
         ver = h['version']
+        if h['type'] & 1:
+            return self.fnt_vector()
         if ver not in (2, 3):
             raise FontError('%s: version must be 2 or 3' % self.path)
         hsize = HDR2 if ver == 2 else HDR3
@@ -334,6 +377,37 @@ class Font:
             # been tried on Windows 3.1; the VGA set is version 2.0.
             hdr += struct.pack('<IHHHI16s', 1 if self.fixed() else 2, 0, 0, 0, 0, b'')
             assert len(hdr) == HDR3
+        return hdr + table + bits + tail
+
+
+    def fnt_vector(self):
+        """a vector .FNT, version 1.0: a header of 117 bytes (no
+        dfReserved), each character's offset from dfBitsOffset and width,
+        the strokes, the names"""
+        h = self.hdr
+        if h['version'] != 1 or not all(isinstance(g, Strokes) for g in self.glyphs.values()):
+            raise FontError('%s: a vector font is version 1 and has only strokes' % self.path)
+        table = bits = b''
+        for c in range(h['first'], h['last'] + 1):
+            table += struct.pack('<HH', len(bits), self.glyphs[c].width)
+            bits += self.glyphs[c].bytes()
+        table += struct.pack('<HH', len(bits), h['sentinel-width'])
+        bits_off = HDR2 - 1 + len(table)
+        face_off = bits_off + len(bits)
+        tail = h['face'].encode('latin-1') + b'\0'
+        size = face_off + len(tail)
+        if size > 0xFFFF:
+            raise FontError('%s: larger than 64 KB (format limit)' % self.path)
+        hdr = struct.pack('<HI60sHHHHHHHBBBHBHHBHHBBBBHIIII',
+                          0x100, size, h['copyright'].encode('latin-1'), h['type'],
+                          h['points'], h['vertres'], h['horizres'], h['ascent'],
+                          h['internal-leading'], h['external-leading'], h['italic'],
+                          h['underline'], h['strikeout'], h['weight'], h['charset'],
+                          0, h['height'], h['pitch-family'], h['avgwidth'],
+                          h['maxwidth'], h['first'], h['last'],
+                          h['default'] - h['first'], h['break'] - h['first'],
+                          0, 0, face_off, 0, bits_off)
+        assert len(hdr) == HDR2 - 1
         return hdr + table + bits + tail
 
 
@@ -470,7 +544,7 @@ def fon(fonts, module, desc, info, minshift=4, pad=None):
 
 
 def main():
-    ap = argparse.ArgumentParser(description='w16 raster font compiler')
+    ap = argparse.ArgumentParser(description='w16 font compiler')
     sub = ap.add_subparsers(dest='cmd', required=True)
     a = sub.add_parser('fnt')
     a.add_argument('src')

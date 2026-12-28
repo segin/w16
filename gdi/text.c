@@ -51,6 +51,8 @@ static DWORD drv_extent_w(LPDC dc, LPCSTR s, int n, short __far *widths)
     DWORD r;
     if (!f)
         return 0;
+    if (font_vector(f))
+        return vec_extent(dc, s, n);
     font_xform(dc, f, &tx);
     r = ((DRVEXTTEXTOUT)dc->dev->fn[DRV_EXTTEXTOUT])(dc->lpPDevice, 0, 0, 0, s, -n,
                                                      f->fi, &dc->dm, &tx, widths, 0, 0);
@@ -68,7 +70,7 @@ static int italic_overhang(LPDC dc)
 {
     LPFONT f = dc_font(dc);
     TEXTXFORM tx;
-    if (!f)
+    if (!f || font_vector(f))           /* (vec_extent's has it) */
         return 0;
     font_xform(dc, f, &tx);
     return font_italic_overhang(f->fi, &tx);
@@ -87,7 +89,7 @@ DWORD GDIAPI GetTextExtent(HDC hdc, LPCSTR s, int n)               /* GDI.91 */
     /* GD10 on 3.1: a simulated italic's extent has its overhang */
     w = LOWORD(e) + italic_overhang(dc);
     h = HIWORD(e);
-    if (dc->mapMode != 1) {
+    if (dc->mapMode != 1 && !font_vector(dc_font(dc))) {
         w = mul_div(w, dc->wndExt.x, dc->vpExt.x);
         h = mul_div(h, dc->wndExt.y, dc->vpExt.y);
         if (w < 0) w = -w;
@@ -220,7 +222,7 @@ static void text_lines(HDC hdc, int x, int y, int lw, int io, const TEXTXFORM *t
 }
 
 /** @brief The sine of an angle in tenths of a degree, as a 16.16 number. */
-static long sine(int a)
+long text_sine(int a)
 {
     static const DWORD deg[92] = {
         0, 1144, 2287, 3430, 4572, 5712, 6850, 7987, 9121, 10252,
@@ -275,7 +277,7 @@ static void text_turned(HDC hdc, int x, int y, LPCSTR s, int n, short __far *dx,
     LPDC dc = dc_get(hdc);
     LPFONTINFO fi = dc_font(dc)->fi;
     int esc = ((LPFONTOBJ)obj_sel(dc->hFont, FONT_MAGIC))->lf.lfEscapement;
-    long sn = sine(esc), cs = sine(esc + 900);
+    long sn = text_sine(esc), cs = text_sine(esc + 900);
     int w, ox = 0, oy = fi->dfAscent, i, asc = fi->dfAscent, desc = fi->dfPixHeight - fi->dfAscent;
     XP xpos = xalloc((n + 1) * sizeof(int));
     int __far *pos;
@@ -359,6 +361,7 @@ BOOL GDIAPI ExtTextOut(HDC hdc, int x, int y, WORD opt, const RECT __far *rc,
     XP xdx = 0;
     TEXTXFORM tx;
     int tw, lw, io, turn, rx, ry, rn;
+    BOOL vec;
     MF_DRAW(mf_exttext(mf, x, y, opt, rc, s, n, dx))
     if (!dc)
         return FALSE;
@@ -368,7 +371,7 @@ BOOL GDIAPI ExtTextOut(HDC hdc, int x, int y, WORD opt, const RECT __far *rc,
     if (n > 0 && s) {
         /* TrueType: the glyphs not drawn yet; else a scaled copy's bits,
            the first time (FALSE: no memory for them) */
-        if (dc_font(dc)->tt && dc_font(dc)->sy == 2)
+        if (font_vector(dc_font(dc)) || (dc_font(dc)->tt && dc_font(dc)->sy == 2))
             ;                           /* (turned: each glyph as it is drawn) */
         else if (!(dc_font(dc)->tt ? tt_glyphs(dc->xFont, s, n) : font_bits(dc_font(dc))))
             return FALSE;
@@ -403,7 +406,8 @@ BOOL GDIAPI ExtTextOut(HDC hdc, int x, int y, WORD opt, const RECT __far *rc,
     dc_lp_to_sp(dc, p, 1);
     x = p[0];
     y = p[1];
-    turn = n > 0 && dc_font(dc)->tt && dc_font(dc)->sy == 2;
+    vec = font_vector(dc_font(dc));
+    turn = vec || (n > 0 && (dc_font(dc)->tt && dc_font(dc)->sy == 2));
     rx = x;
     ry = y;
     rn = n;
@@ -435,7 +439,7 @@ BOOL GDIAPI ExtTextOut(HDC hdc, int x, int y, WORD opt, const RECT __far *rc,
     } else
         opt &= ~(ETO_OPAQUE | ETO_CLIPPED);
     rao = dc_rao(dc);
-    nrects = turn && !(opt & ETO_OPAQUE) ? 0 : rao->n;
+    nrects = vec || (turn && !(opt & ETO_OPAQUE)) ? 0 : rao->n;
     for (k = 0; k < nrects; k++) {
         rao = rgn_ptr(dc->hRao);
         clip = nrects == 1 ? rao->box : rao->r[k];
@@ -465,7 +469,9 @@ BOOL GDIAPI ExtTextOut(HDC hdc, int x, int y, WORD opt, const RECT __far *rc,
             }
         }
     }
-    if (turn)
+    if (turn && vec)
+        vec_text(hdc, rx, ry, opt, &orc, s, rn, rn ? dx : 0, &tx);
+    else if (turn)
         text_turned(hdc, rx, ry, s, rn, xdx ? (short __far *)xptr(xdx) : ddx, &tx);
     if (n && (tx.txfAccelerator & 0x1800))
         text_lines(hdc, x, y, lw, io, &tx, (opt & ETO_CLIPPED) ? &orc : (RECT *)0);
@@ -526,7 +532,7 @@ BOOL GDIAPI GetTextMetrics(HDC hdc, TEXTMETRIC __far *tm)          /* GDI.93 */
     font_xform(dc, dc_font(dc), &tx);
     tm->tmHeight = fi->dfPixHeight;
     tm->tmAscent = fi->dfAscent;
-    tm->tmDescent = fi->dfPixHeight - fi->dfAscent;
+    tm->tmDescent = font_vector(dc_font(dc)) ? vec_descent(dc_font(dc)) : fi->dfPixHeight - fi->dfAscent;
     tm->tmInternalLeading = fi->dfInternalLeading;
     tm->tmExternalLeading = fi->dfExternalLeading;
     tm->tmAveCharWidth = fi->dfAvgWidth;
@@ -547,16 +553,18 @@ BOOL GDIAPI GetTextMetrics(HDC hdc, TEXTMETRIC __far *tm)          /* GDI.93 */
        emboldening makes the widths one more, italic does not */
     tm->tmOverhang = tx.txfOverhang;
     if (tx.txfAccelerator & 0x0200) {
+        int add = font_vector(dc_font(dc)) ? vec_bold(dc_font(dc)) : 1;
         tm->tmWeight = tx.txfWeight;
-        tm->tmAveCharWidth++;
-        tm->tmMaxCharWidth++;
+        tm->tmAveCharWidth += add;
+        tm->tmMaxCharWidth += add;
     }
     /* GD11 on 3.1: X is dfVertRes and Y dfHorizRes (ROMAN.FON's 2 and 3
        give 2 and 3; a font scaled 2 across, dfHorizRes 192, gives 96 and
        192) */
     tm->tmDigitizedAspectX = fi->dfVertRes;
     tm->tmDigitizedAspectY = fi->dfHorizRes;
-    tm_logical(dc, tm);
+    if (!font_vector(dc_font(dc)))      /* (a vector font's are) */
+        tm_logical(dc, tm);
     return TRUE;
 }
 
@@ -604,9 +612,11 @@ BOOL GDIAPI GetCharWidth(HDC hdc, WORD first, WORD last, short __far *buf) /* GD
     dc = dc_get(hdc);
     font_xform(dc, dc_font(dc), &tx);
     fn = (DRVGETCHARWIDTH)dc->dev->fn[DRV_GETCHARWIDTH];
-    if (!fn || !fn(dc->lpPDevice, buf, first, last, dc_font(dc)->fi, &dc->dm, &tx))
+    if (font_vector(dc_font(dc)))
+        vec_widths(dc, first, last, buf);
+    else if (!fn || !fn(dc->lpPDevice, buf, first, last, dc_font(dc)->fi, &dc->dm, &tx))
         return FALSE;
-    {
+    if (!font_vector(dc_font(dc))) {
         /* GD10 on 3.1: a simulated italic's widths have its overhang */
         int io = font_italic_overhang(dc_font(dc)->fi, &tx);
         DWORD i, n = (DWORD)last - first + 1;      /* (0 to FFFFh: no wrap) */
@@ -614,7 +624,7 @@ BOOL GDIAPI GetCharWidth(HDC hdc, WORD first, WORD last, short __far *buf) /* GD
             for (i = 0; i < n; i++)
                 buf[i] += io;
     }
-    if (dc->mapMode != 1) {             /* logical units (GD5 on 3.1) */
+    if (dc->mapMode != 1 && !font_vector(dc_font(dc))) {    /* logical units (GD5 on 3.1) */
         DWORD i, n = (DWORD)last - first + 1;
         dc = dc_get(hdc);
         for (i = 0; i < n; i++)

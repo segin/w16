@@ -2387,6 +2387,21 @@ $(FNT)/$(1).FON: $(foreach s,$(5),$(word 2,$(subst =, ,$(s)))) tools/fontc.py
 	    --info "FileDescription=$(3)" --info InternalName=$(1) \
 	    --info OriginalFilename=$(1).FON $(4) $(5)
 endef
+# the vector fonts, drawn by tools/vecgen.py from fonts/skeleton.txt: files of
+# the sizes of Windows 3.1's, which Control Panel shows
+VFONS   := $(FNT)/ROMAN.FON $(FNT)/SCRIPT.FON $(FNT)/MODERN.FON
+FONS    += $(VFONS)
+fonts: $(VFONS)
+define vfon-rule
+$(FNT)/$(1).FON: fonts/$(3).txt tools/fontc.py
+	@mkdir -p $$(@D)
+	$$(FONTC) fon $$@ --module $(1) --desc "FONTRES CONTINUOUSSCALING : $(2) (Plotter)" $$(FONTINFO) \
+	    --info "FileDescription=$(2) font (vector)" --info InternalName=$(1) \
+	    --info OriginalFilename=$(1).FON --file-size $(4) 1=fonts/$(3).txt
+endef
+$(eval $(call vfon-rule,ROMAN,Roman,roman,13312))
+$(eval $(call vfon-rule,SCRIPT,Script,script,12288))
+$(eval $(call vfon-rule,MODERN,Modern,modern,8704))
 $(eval $(call fon-rule,COURE,Courier 10$(comma)12$(comma)15 (VGA res),Courier font (VGA res),--file-size 23408,\
     90=fonts/coure10.txt 91=fonts/coure12.txt 92=fonts/coure15.txt))
 $(eval $(call fon-rule,SERIFE,MS Serif 8$(comma)10$(comma)12$(comma)14$(comma)18$(comma)24 (VGA res),MS Serif font (VGA res),--file-size 57936,\
@@ -3319,7 +3334,7 @@ GOBJS   := $(B)/gdi/entry.o $(B)/gdi/atm.o $(B)/gdi/i4.o $(B)/gdi/stubs.o $(B)/g
            $(B)/gdi/object.o $(B)/gdi/driver.o $(B)/gdi/dc.o $(B)/gdi/print.o $(B)/gdi/font.o $(B)/gdi/text.o \
            $(B)/gdi/rgn.o $(B)/gdi/bitmap.o $(B)/gdi/spool.o $(B)/gdi/brute.o $(B)/gdi/blt.o $(B)/gdi/misc.o \
            $(B)/gdi/pal.o $(B)/gdi/draw.o $(B)/gdi/meta.o $(B)/gdi/ttfont.o $(B)/gdi/ttfx.o $(B)/gdi/ttfhint.o \
-           $(B)/gdi/ttfbc.o
+           $(B)/gdi/ttfbc.o $(B)/gdi/vector.o
 gdi: $(DOS)/GDI.EXE
 $(B)/gdi/ttfx.o: gdi/ttf/ttfx.c gdi/ttf/ttfx.h
 	@mkdir -p $(@D)
@@ -3497,6 +3512,15 @@ $(DOS)/GD19.EXE: $(B)/tests/start.o $(B)/tests/gd19.o $(B)/gdi/i4.o tests/apps/a
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/fn.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/gd19.map file { $(B)/tests/start.o $(B)/tests/gd19.o $(B)/gdi/i4.o }
+# GD21.EXE: vector fonts: sizes, the mapper, glyphs, styles, angles, the text
+# calls (tests/apps/gd21.c; the boot-test case gdivector)
+gdprobes: $(DOS)/GD21.EXE
+dos: $(DOS)/GD21.EXE
+$(B)/tests/gd21.o: tests/apps/gdspec.h
+$(DOS)/GD21.EXE: $(B)/tests/start.o $(B)/tests/gd21.o $(B)/gdi/i4.o tests/apps/app.lnk tests/apps/fn.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/fn.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/gd21.map file { $(B)/tests/start.o $(B)/tests/gd21.o $(B)/gdi/i4.o }
 # GD20.EXE: printing on GDP.DRV, a driver that writes down what GDI asks of
 # it (tests/apps/gd20.c, tests/drv/gdp.c; the boot-test case gdispec)
 gdprobes: $(DOS)/GD20.EXE $(DOS)/GDP.DRV

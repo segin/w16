@@ -1,0 +1,44 @@
+# GD21: observations where w16's GDI still differs from Windows 3.1's
+# (tests/gdi/gd21ref.txt), with the reason; tools/gdspec.py cmp leaves them out
+# and names those that no longer differ (ARCHITECTURE.md 11.18).
+vmap2.004      a TrueType face asked with another family or pitch, or an unknown one, at small sizes
+vmap2.006      a TrueType face asked with another family or pitch, or an unknown one, at small sizes
+vmap2.011      a TrueType face asked with another family or pitch, or an unknown one, at small sizes
+vmap2.013      a TrueType face asked with another family or pitch, or an unknown one, at small sizes
+vmap2.032      a TrueType face asked with another family or pitch, or an unknown one, at small sizes
+vmap2.034      a TrueType face asked with another family or pitch, or an unknown one, at small sizes
+vmap2.039      a TrueType face asked with another family or pitch, or an unknown one, at small sizes
+vmap2.041      a TrueType face asked with another family or pitch, or an unknown one, at small sizes
+vmap2.309      a TrueType face asked with another family or pitch, or an unknown one, at small sizes
+vmap2.316      a TrueType face asked with another family or pitch, or an unknown one, at small sizes
+vmap2.371      a TrueType face asked with another family or pitch, or an unknown one, at small sizes
+vturn.057      aslant: the underline, strike-out or italic bold a dot off; e600 o0, e2250 o0: characters a dot off
+vturn.060      aslant: the underline, strike-out or italic bold a dot off; e600 o0, e2250 o0: characters a dot off
+vturn.072      aslant: the underline, strike-out or italic bold a dot off; e600 o0, e2250 o0: characters a dot off
+vturn.075      aslant: the underline, strike-out or italic bold a dot off; e600 o0, e2250 o0: characters a dot off
+vturn.090      aslant: the underline, strike-out or italic bold a dot off; e600 o0, e2250 o0: characters a dot off
+vturn.094      aslant: the underline, strike-out or italic bold a dot off; e600 o0, e2250 o0: characters a dot off
+vturn.102      aslant: the underline, strike-out or italic bold a dot off; e600 o0, e2250 o0: characters a dot off
+vturn.105      aslant: the underline, strike-out or italic bold a dot off; e600 o0, e2250 o0: characters a dot off
+vturn.135      aslant: the underline, strike-out or italic bold a dot off; e600 o0, e2250 o0: characters a dot off
+vturn.165      aslant: the underline, strike-out or italic bold a dot off; e600 o0, e2250 o0: characters a dot off
+vturn.192      aslant: the underline, strike-out or italic bold a dot off; e600 o0, e2250 o0: characters a dot off
+vturn.195      aslant: the underline, strike-out or italic bold a dot off; e600 o0, e2250 o0: characters a dot off
+vturn.313      aslant: the underline, strike-out or italic bold a dot off; e600 o0, e2250 o0: characters a dot off
+vturn.466      aslant: the underline, strike-out or italic bold a dot off; e600 o0, e2250 o0: characters a dot off
+vturn.502      aslant: the underline, strike-out or italic bold a dot off; e600 o0, e2250 o0: characters a dot off
+vturn.567      aslant: the underline, strike-out or italic bold a dot off; e600 o0, e2250 o0: characters a dot off
+vext.093       an extent at an angle one dot off (3.1's sines)
+vext.096       an extent at an angle one dot off (3.1's sines)
+vext.106       an extent at an angle one dot off (3.1's sines)
+vext.129       an extent at an angle one dot off (3.1's sines)
+vext.165       an extent at an angle one dot off (3.1's sines)
+vext.168       an extent at an angle one dot off (3.1's sines)
+vext.171       an extent at an angle one dot off (3.1's sines)
+vext.174       an extent at an angle one dot off (3.1's sines)
+vext.181       an extent at an angle one dot off (3.1's sines)
+vext.183       an extent at an angle one dot off (3.1's sines)
+vext.186       an extent at an angle one dot off (3.1's sines)
+vext.189       an extent at an angle one dot off (3.1's sines)
+vext.192       an extent at an angle one dot off (3.1's sines)
+vtext.106      an extent at an angle one dot off (3.1's sines)

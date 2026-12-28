@@ -22,9 +22,9 @@
  * that has to be scaled is realized as a scaled copy of its own
  * (font_scale), which is what the driver gets (ARCHITECTURE.md 11.10).
  * TrueType fonts (.FOT) are ttfont.c's: candidates at exactly the size
- * asked, realized as sizes of their own (ARCHITECTURE.md 11.12); vector
- * fonts are not mapped to yet. w16 ships no fonts:
- * whatever .FON files the installation has are used.
+ * asked, realized as sizes of their own (ARCHITECTURE.md 11.12). Vector
+ * fonts are sizes of their own too, which GDI draws itself (vector.c,
+ * ARCHITECTURE.md 11.18).
  */
 #include "gdi.h"
 
@@ -603,8 +603,6 @@ static long penalty(LPFONT f, const LOGFONT __far *lf, const char *face, int h, 
         return 0x7FFFFFFFL;             /* TrueType off, or its .TTF not found */
     if (!f->tt && (f->type & 4 || !f->height))
         return 0x7FFFFFFFL;
-    if (!f->tt && (f->type & 1))         /* vector fonts: not drawn yet */
-        p += 20000;
     /* GD11 on 3.1, TrueType: a face asked of a TrueType font is taken
        in any character set ("Symbol" asked in ANSI or OEM is Symbol),
        and a TrueType font of another face costs less than a raster font
@@ -621,8 +619,22 @@ static long penalty(LPFONT f, const LOGFONT __far *lf, const char *face, int h, 
     /* (the character sets: map_request) */
     if (lf->lfCharSet != f->charset && lf->lfCharSet != 1)
         p += 65000L;
-    if ((lf->lfPitchAndFamily & 0xF0) && (lf->lfPitchAndFamily & 0xF0) != (f->pitch & 0xF0))
-        p += 9000;
+    /* a family asked that is not the font's 9000, 8000 for a font of none
+       (GD21, "vwin": "" FF_DECORATIVE is Wingdings); without a face 100 more
+       between Roman, Swiss and Modern on one side and Script and Decorative
+       on the other ("" OEM_CHARSET is Roman for FF_SWISS, Script for
+       FF_DECORATIVE) */
+    k = lf->lfPitchAndFamily >> 4;
+    x = f->pitch >> 4;
+    if (k && k != x) {
+        p += x ? 9000 : 8000;
+        if (x && !face[0] && (k >= 4) != (x >= 4))
+            p += 100;
+    }
+    /* OUT_STROKE_PRECIS: a vector font where there is a choice; the other
+       precisions but the default never one (GD21, "vmap", "vwin") */
+    if (lf->lfOutPrecision == 3 ? !(f->type & 1) || f->tt : lf->lfOutPrecision && (f->type & 1) && !f->tt)
+        p += 19000;
     /* the pitch counts for nothing in a TrueType font of the face asked
        (GD19, "fam": Arial with FIXED_PITCH is Arial) */
     if (!f->tt || !face[0] || other) {
@@ -657,7 +669,7 @@ static long penalty(LPFONT f, const LOGFONT __far *lf, const char *face, int h, 
             long ppem = h < 0 ? -(long)h : f->height ? (long)h * f->points / f->height : h;
             tt_small = ppem < 10;
             if (!face[0] && ppem <= 2)
-                p += 1000;
+                p += 800;
         }
         d = (lf->lfWeight ? lf->lfWeight : 400) - f->weight;
         p += 3L * (d < 0 ? -d : d) / 100;
@@ -682,20 +694,35 @@ static long penalty(LPFONT f, const LOGFONT __far *lf, const char *face, int h, 
     }
     if (ref < 1)
         ref = 1;
-    k = 1;
-    if (!(f->type & 1)) {
-        k = (int)((4L * want + ref) / (4L * ref));
-        if (k < 1)
-            k = 1;
-        if (k > 8)
-            k = 8;
-        if (lf->lfQuality == 2)         /* PROOF_QUALITY: never scaled (GD19, "qual") */
-            k = 1;
-        if (want > ref && k > ref - 3)
-            return 0x7FFFFFFFL;          /* no candidate */
+    if (f->type & 1) {
+        /* a vector font: any size exactly, yet the nearer its own the better
+           (GD21, "vwin": "" OEM_CHARSET is Roman's 32 dots up to 35, then
+           Script's 37; "Terminal" is Script, not Terminal x 8, from 150) */
+        d = want > ref ? want - ref : ref - want;
+        p += (d <= 100 ? 3 * d : 300 + (d - 100) / 4) + (want < ref ? 3 : 0);
+                                        /* (less than a fixed font's 350 at 150 dots: ""
+                                           FF_MODERN with VARIABLE_PITCH is Modern) */
+        /* a face no font has, with a cell height: rather TrueType's fixed
+           font than Modern ("No Such Face", FF_MODERN) */
+        if (other && !known_face && h > 0)
+            p += 350;
+        d = (lf->lfWeight ? lf->lfWeight : 400) - f->weight;
+        p += 3L * (d < 0 ? -d : d) / 100;
+        if (!!lf->lfItalic != !!f->italic)
+            p += 4;
+        return p;
     }
+    k = (int)((4L * want + ref) / (4L * ref));
+    if (k < 1)
+        k = 1;
+    if (k > 8)
+        k = 8;
+    if (lf->lfQuality == 2)             /* PROOF_QUALITY: never scaled (GD19, "qual") */
+        k = 1;
+    if (want > ref && k > ref - 3)
+        return 0x7FFFFFFFL;              /* no candidate */
     d = (long)ref * k - want;
-    exact = k == 1 && !d && !w && !(f->type & 1) &&
+    exact = k == 1 && !d && !w &&
             (lf->lfCharSet == f->charset || lf->lfCharSet == 1);
     /* a raster font of another face, but of exactly the size asked, before
        a TrueType one (GD19, "fam": "MS Serif" -20 with
@@ -707,7 +734,7 @@ static long penalty(LPFONT f, const LOGFONT __far *lf, const char *face, int h, 
     else if (d > 0)
         p += 600 + 150L * d;
     if (w)
-        x = (f->type & 1) || lf->lfQuality == 2 ? 1 : xfor(w, f->avgWidth);
+        x = lf->lfQuality == 2 ? 1 : xfor(w, f->avgWidth);
     else
         x = k < 5 ? k : 5;
     if (w) {
@@ -735,7 +762,7 @@ static long penalty(LPFONT f, const LOGFONT __far *lf, const char *face, int h, 
  * @param cs   a character set, 1 for any
  * @return 1 a raster font, 2 a TrueType one, 4 one in the character set cs,
  *         8 a font of another face in that character set, 16 one that is in
- *         SYMBOL_CHARSET, added
+ *         SYMBOL_CHARSET, 32 a vector font, added
  */
 static int face_has(const char *face, int cs)
 {
@@ -750,7 +777,7 @@ static int face_has(const char *face, int cs)
         if (str_icmp(face, f->face))
             r |= here ? 8 : 0;
         else
-            r |= (f->tt ? 2 : 1) | (here ? 4 : 0) | (f->charset == 2 ? 16 : 0);
+            r |= (f->tt ? 2 : 1) | (font_vector(f) ? 32 : 0) | (here ? 4 : 0) | (f->charset == 2 ? 16 : 0);
     }
     return r;
 }
@@ -853,7 +880,7 @@ static XP font_map(const LOGFONT __far *plf, int h0, int *psx, int *psy)
        Fonts' 10-pixel one; -6,
        which no raster font is, and -10 are Arial; "Symbol" -9 is Symbol,
        no raster font of its character set being 9) */
-    if (best_small && face[0] && bexact) {
+    if (best_small && face[0] && bexact && !(face_has(face, 1) & 32)) {
         best = bexact;
         *psx = *psy = 1;
     }
@@ -887,7 +914,7 @@ static LPFONTINFO font_info(XP xf)
     if (f->base) {                      /* a scaled copy */
         LPFONTINFO bf = font_info(f->base);
         f = xptr(xf);
-        f->fi = bf ? font_scale(f, bf) : 0;
+        f->fi = !bf ? 0 : font_vector(f) ? vec_info(xf, bf) : font_scale(f, bf);
         return f->fi;
     }
     r = FindResource(f->hMod, MAKEINTRESOURCE(f->resId), MAKEINTRESOURCE(RT_FONT));
@@ -952,6 +979,12 @@ static LPFONTINFO font_info(XP xf)
     fi->dfBitsPointer = MAKELP(SELECTOROF(base), OFFSETOF(base) + (WORD)fi->dfBitsOffset);
     f->fi = fi;
     return fi;
+}
+
+/** @brief The FONTINFO of the real font a scaled copy or a size is of. */
+LPFONTINFO font_base_info(LPFONT f)
+{
+    return f->base ? font_info(f->base) : f->fi;
 }
 
 extern WORD __cdecl gdi_ahincr;         /* entry.asm: KERNEL's __AHINCR */
@@ -1043,7 +1076,7 @@ BOOL font_bits(LPFONT s)
     DWORD size;
     BYTE row[64];
     HGLOBAL hn;
-    if (!s || !s->base || s->bits || !s->fi || s->tt)
+    if (!s || !s->base || s->bits || !s->fi || s->tt || font_vector(s))
         return TRUE;
     bf = font_info(s->base);
     if (!bf)
@@ -1304,7 +1337,7 @@ LPFONT font_realize(LPDC dc)
     XP x;
     LPFONT f;
     LOGFONT lf;
-    int i, dh, dw, dwdev, sx, sy;
+    int i, dh, dw, dwdev, lw, sx, sy;
     BOOL dflt;
     if (!fo)
         return 0;
@@ -1326,6 +1359,7 @@ LPFONT font_realize(LPDC dc)
     dwdev = dw;
     if (i < 20)
         dw = 0;
+    lw = dw;
     if (dc->mapMode != 1 && i == 20) {
         int v = dc_scale_y(dc, dh);
         v = v < 0 ? -v : v;
@@ -1393,6 +1427,17 @@ LPFONT font_realize(LPDC dc)
         x = font_scaled(x, sim ? 2 : 1, fo->lf.lfEscapement % 3600 ? 2 : 1, (WORD)(ppem < 1 ? 1 : ppem), xppem);
         if (!x)
             return 0;
+    } else if (font_vector(xptr(x))) {
+        /* a vector font: a size of its own too, of cell height and width,
+           in logical units (vector.c) */
+        WORD aw;
+        int h;
+        if (!font_info(x))
+            return 0;
+        h = vec_size(xptr(x), fo->lf.lfHeight ? fo->lf.lfHeight : -mul_div(12, dc->dev->info.dpLogPixelsY, 72),
+                     lw, dc, &aw);
+        if (!(x = font_scaled(x, 1, 1, (WORD)h, aw)))
+            return 0;
     } else if (sx > 1 || sy > 1) {
         x = font_scaled(x, sx, sy, 0, 0);
         if (!x)
@@ -1441,7 +1486,13 @@ void font_xform(LPDC dc, LPFONT f, TEXTXFORM __far *tx)
        font, 900 for System's 700), the weight then the font's + 300
        (700, 1000), scaled or not. UNVERIFIED: the TEXTXFORM's weight
        (tmWeight shows it) */
-    if (fo && fo->lf.lfWeight >= fi->dfWeight + 200 &&
+    if (font_vector(f)) {               /* (drawn twice by GDI: vector.c) */
+        if (fo && fo->lf.lfWeight > 550) {
+            tx->txfWeight = 700;
+            tx->txfAccelerator |= 0x0200;
+            tx->txfOverhang = vec_bold(f);
+        }
+    } else if (fo && fo->lf.lfWeight >= fi->dfWeight + 200 &&
         (dc->dev->info.dpText & 0x0200)) {
         tx->txfWeight = fi->dfWeight + 300;
         tx->txfAccelerator |= 0x0200;
@@ -1455,7 +1506,7 @@ void font_xform(LPDC dc, LPFONT f, TEXTXFORM __far *tx)
     if (fo && fo->lf.lfItalic && !fi->dfItalic) {
         tx->txfItalic = 1;
         tx->txfAccelerator |= 0x0400;
-        tx->txfOverhang += (fi->dfPixHeight - 1) / 2;
+        tx->txfOverhang += font_italic_overhang(fi, tx);
     }
     if (fo && fo->lf.lfUnderline && !fi->dfUnderline) {
         tx->txfUnderline = (char)0xFF;
@@ -1471,7 +1522,7 @@ void font_xform(LPDC dc, LPFONT f, TEXTXFORM __far *tx)
    simulated) */
 int font_italic_overhang(LPFONTINFO fi, const TEXTXFORM __far *tx)
 {
-    return (tx->txfAccelerator & 0x0400) ? (fi->dfPixHeight - 1) / 2 : 0;
+    return !(tx->txfAccelerator & 0x0400) ? 0 : (fi->dfPixHeight - !(fi->dfType & 1)) / 2;
 }
 
 /* ---- enumeration: EnumFonts, EnumFontFamilies ---- */

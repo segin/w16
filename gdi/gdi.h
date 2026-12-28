@@ -663,6 +663,7 @@ typedef struct {
     int npts;
     XP xpen;
     DRAWMODE dm;
+    const RECT *clip;                   /* nothing outside it, or NULL */
 } SPANS;
 void spans_begin(SPANS *s, LPDC dc, int usePen);
 BOOL spans_color(SPANS *s, COLORREF c);
@@ -721,6 +722,20 @@ extern char font_aliases[64];           /* SYSTEM.INI [w16] FontAliases */
 int font_alias(LPCSTR name, char *target);  /* an alias of a TrueType face (font.c) */
 LPCSTR font_text_face(LPDC dc);         /* GetTextFace's name (after font_realize) */
 BYTE __far *font_huge(BYTE __far *base, DWORD off);    /* a byte of a block over 64K */
+
+LPFONTINFO font_base_info(LPFONT f);    /* a scaled copy's real font (else the font's own) */
+
+/* vector.c: vector fonts */
+BOOL font_vector(LPFONT f);
+int vec_size(LPFONT f, int h, int w, LPDC dc, WORD __far *width);
+LPFONTINFO vec_info(XP xs, LPFONTINFO bf);
+int vec_descent(LPFONT f);
+int vec_bold(LPFONT f);
+DWORD vec_extent(LPDC dc, LPCSTR s, int n);
+void vec_widths(LPDC dc, WORD first, WORD last, short __far *buf);
+void vec_text(HDC hdc, int x, int y, WORD opt, const RECT *rc, LPCSTR s, int n, const short __far *dx,
+              const TEXTXFORM *tx);
+long text_sine(int a);                  /* text.c: of tenths of a degree, 16.16 */
 
 /* ttfont.c: TrueType fonts (.FOT pointing at a .TTF; gdi/ttf/ttfx.c) */
 void tt_turned(SPANS *s, XP xs, int x, int y, LPCSTR str, int n, const int __far *pos, long cs,
