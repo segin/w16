@@ -298,6 +298,7 @@ void memfree(void *p);
 struct call *call_new(void);
 void call_free(struct call *k);
 vu32 __cdecl svc_block(void *key);
+char *__cdecl svc_upper(char *s);
 vu32 __cdecl svc_wakeup(void *key);
 vu32 __cdecl svc_sched(struct event *e, vu32 ms);
 vu32 __cdecl svc_queue(struct event *e);
