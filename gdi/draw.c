@@ -1507,8 +1507,6 @@ static BOOL mf_arc(HDC hdc, WORD fn, int l, int t, int r, int b, int x3, int y3,
 
 /* ---- flood fill ---- */
 
-extern WORD __cdecl gdi_ahincr;         /* entry.asm: KERNEL's __AHINCR */
-
 typedef struct {
     LPVOID dev;
     DRVSCANLR scan;

@@ -1,9 +1,10 @@
-/*
- * meta.c - metafiles: the metafile DC (CreateMetaFile, CloseMetaFile and
- * the recording every GDI call on it does), the metafile handle
- * (GetMetaFile, CopyMetaFile, GetMetaFileBits, SetMetaFileBits(Better),
- * DeleteMetaFile, IsValidMetaFile), and playback (PlayMetaFile,
- * PlayMetaFileRecord, EnumMetaFile).
+/**
+ * @file meta.c
+ * @brief Metafiles: the metafile DC (CreateMetaFile, CloseMetaFile and the
+ *        recording every GDI call on it does), the metafile handle
+ *        (GetMetaFile, CopyMetaFile, GetMetaFileBits,
+ *        SetMetaFileBits(Better), DeleteMetaFile, IsValidMetaFile), and
+ *        playback (PlayMetaFile, PlayMetaFileRecord, EnumMetaFile).
  *
  * Sources: the Windows 3.1 SDK, Programmer's Reference vol. 1 2.15 (what
  * a metafile is, which calls can be recorded, the handle table), vol. 2
@@ -21,89 +22,35 @@
  * handle CloseMetaFile returns is GDI's, GMEM_MOVEABLE, no other flag):
  * the METAHEADER (mtType 1, 9 words, version 300h) and the records; a
  * disk metafile is written to its file as it is closed.
+ *
+ * The record numbers (MR_*, the SDK's META_*) are in gdi.h.
  */
 #include "gdi.h"
-
-#define META_EOF 0x0000
-#define META_SETBKCOLOR 0x0201
-#define META_SETBKMODE 0x0102
-#define META_SETMAPMODE 0x0103
-#define META_SETROP2 0x0104
-#define META_SETRELABS 0x0105
-#define META_SETPOLYFILLMODE 0x0106
-#define META_SETSTRETCHBLTMODE 0x0107
-#define META_SETTEXTCHAREXTRA 0x0108
-#define META_SETTEXTCOLOR 0x0209
-#define META_SETTEXTJUSTIFICATION 0x020A
-#define META_SETWINDOWORG 0x020B
-#define META_SETWINDOWEXT 0x020C
-#define META_SETVIEWPORTORG 0x020D
-#define META_SETVIEWPORTEXT 0x020E
-#define META_OFFSETWINDOWORG 0x020F
-#define META_SCALEWINDOWEXT 0x0410
-#define META_OFFSETVIEWPORTORG 0x0211
-#define META_SCALEVIEWPORTEXT 0x0412
-#define META_LINETO 0x0213
-#define META_MOVETO 0x0214
-#define META_EXCLUDECLIPRECT 0x0415
-#define META_INTERSECTCLIPRECT 0x0416
-#define META_ARC 0x0817
-#define META_ELLIPSE 0x0418
-#define META_FLOODFILL 0x0419
-#define META_PIE 0x081A
-#define META_RECTANGLE 0x041B
-#define META_ROUNDRECT 0x061C
-#define META_PATBLT 0x061D
-#define META_SAVEDC 0x001E
-#define META_SETPIXEL 0x041F
-#define META_OFFSETCLIPRGN 0x0220
-#define META_TEXTOUT 0x0521
-#define META_BITBLT 0x0922
-#define META_STRETCHBLT 0x0B23
-#define META_POLYGON 0x0324
-#define META_POLYLINE 0x0325
-#define META_ESCAPE 0x0626
-#define META_RESTOREDC 0x0127
-#define META_FILLREGION 0x0228
-#define META_FRAMEREGION 0x0429
-#define META_INVERTREGION 0x012A
-#define META_PAINTREGION 0x012B
-#define META_SELECTCLIPREGION 0x012C
-#define META_SELECTOBJECT 0x012D
-#define META_SETTEXTALIGN 0x012E
-#define META_DRAWTEXT 0x062F
-#define META_CHORD 0x0830
-#define META_SETMAPPERFLAGS 0x0231
-#define META_EXTTEXTOUT 0x0A32
-#define META_SETDIBTODEV 0x0D33
-#define META_SELECTPALETTE 0x0234
-#define META_REALIZEPALETTE 0x0035
-#define META_ANIMATEPALETTE 0x0436
-#define META_SETPALENTRIES 0x0037
-#define META_POLYPOLYGON 0x0538
-#define META_RESIZEPALETTE 0x0139
-#define META_DIBBITBLT 0x0940
-#define META_DIBSTRETCHBLT 0x0B41
-#define META_DIBCREATEPATTERNBRUSH 0x0142
-#define META_STRETCHDIB 0x0F43
-#define META_EXTFLOODFILL 0x0548
-#define META_DELETEOBJECT 0x01F0
-#define META_CREATEPALETTE 0x00F7
-#define META_CREATEBRUSH 0x00F8
-#define META_CREATEPATTERNBRUSH 0x01F9
-#define META_CREATEPENINDIRECT 0x02FA
-#define META_CREATEFONTINDIRECT 0x02FB
-#define META_CREATEBRUSHINDIRECT 0x02FC
-#define META_CREATEBITMAPINDIRECT 0x02FD
-#define META_CREATEBITMAP 0x06FE
-#define META_CREATEREGION 0x06FF
 
 #define MH_WORDS 9                      /* METAHEADER, in words */
 /* GD9: a metafile's block is 18 bytes (a METAHEADER's size) longer than
    its words (GlobalSize, with KRNL386's 32-byte steps, matched 3.1's for
    every metafile the probe made only so) */
 #define MH_SLACK 18
+#define MT_MEMORY 1                     /* mtType */
+#define MT_DISK 2
+#define REC_HDR 3                       /* a record's size and number, in words */
+#define REC_MAX (0xFFF0L / 2)           /* a record's words, at most (UNVERIFIED on 3.1) */
 #define DEAD_SLOT 0xFFFF                /* an object deleted while selected */
+#define SLOTS 16                        /* the object table's first size */
+
+#define BS_SOLID 0                      /* brush styles */
+#define BS_PATTERN 3
+#define BS_DIBPATTERN 5
+#define OF_EXIST 0x4000                 /* OpenFile: only look for it */
+#define FILE_PIECE 0x8000               /* read or written at once: no piece crosses 64K */
+
+/* stock objects by GetStockObject's numbers */
+#define WHITE_BRUSH 0
+#define BLACK_PEN 7
+#define SYSTEM_FONT 13
+#define DEVICE_DEFAULT_FONT 14
+#define DEFAULT_PALETTE 15
 
 void WINAPI FarSetOwner(HANDLE, HANDLE);
 int WINAPI _lcreat(LPCSTR, int);
@@ -132,6 +79,7 @@ typedef struct {
     OBJHDR hdr;
     HGLOBAL hMem;                       /* the METAHEADER and the records */
     DWORD used;                         /* bytes of hMem in use */
+    DWORD room;                         /* bytes it has */
     HDC hNextMf;                        /* the next open metafile DC */
     HPEN hPen;                          /* what SelectObject answers (GD9: the */
     HBRUSH hBrush;                      /* stock defaults at first) */
@@ -147,6 +95,7 @@ typedef struct {
 typedef MFDC __far *LPMFDC;
 #pragma pack(pop)
 
+/* the functions the records play */
 HPALETTE GDIAPI GDISelectPalette(HDC, HPALETTE, BOOL);
 DWORD GDIAPI GDIRealizePalette(HDC);
 BOOL GDIAPI FloodFill(HDC, int, int, COLORREF);
@@ -159,7 +108,6 @@ HBITMAP GDIAPI CreateDIBitmap(HDC, const void __far *, DWORD, const void __far *
                               void __far *, WORD);
 HBRUSH GDIAPI CreateDIBPatternBrush(HGLOBAL, WORD);
 HPALETTE GDIAPI CreatePalette(const void __far *);
-HRGN GDIAPI CreateRectRgn(int, int, int, int);
 void GDIAPI AnimatePalette(HPALETTE, WORD, WORD, const PALETTEENTRY __far *);
 WORD GDIAPI SetPaletteEntries(HPALETTE, WORD, WORD, const PALETTEENTRY __far *);
 BOOL GDIAPI ResizePalette(HPALETTE, WORD);
@@ -214,24 +162,37 @@ HFONT GDIAPI CreateFontIndirect(const LOGFONT __far *);
 HBRUSH GDIAPI CreatePatternBrush(HBITMAP);
 int GDIAPI GetDIBits(HDC, HBITMAP, WORD, WORD, void __far *, void __far *, WORD);
 int GDIAPI SetDIBits(HDC, HBITMAP, WORD, WORD, const void __far *, void __far *, WORD);
+WORD GDIAPI GetPaletteEntries(HPALETTE, WORD, WORD, PALETTEENTRY __far *);
 
-static HDC mf_list;                     /* the open metafile DCs */
 static void palref_add(HPALETTE pal, HDC dc);
 static void palref_remove(HPALETTE pal, HDC dc);
-static HMODULE gdi_module;
 
+/* ---- the metafile DCs ---- */
+
+static HDC mf_list;                     /* the open ones */
+
+/** @brief Makes GDI a global block's owner. */
 static void gdi_owns(HGLOBAL h)
 {
-    if (!gdi_module)
-        gdi_module = GetModuleHandle("GDI");
-    FarSetOwner(h, gdi_module);
+    static HMODULE gdi;
+    if (!gdi)
+        gdi = GetModuleHandle("GDI");
+    FarSetOwner(h, gdi);
 }
 
-/* (every metafile DC is on mf_list: while none is open no call pays for
-   the check) */
+/** @brief A handle's object signature, without the private bit. */
+static WORD magic_of(HANDLE h)
+{
+    return obj_magic(h) & MAGIC_MASK;
+}
+
+/**
+ * @brief Is a handle a metafile DC? (Every one is on mf_list: while none is
+ *        open no call pays for the check.)
+ */
 int mf_dc(HDC h)
 {
-    return mf_list && h && (obj_magic(h) & MAGIC_MASK) == METAFILEDC_MAGIC;
+    return mf_list && h && magic_of(h) == METAFILEDC_MAGIC;
 }
 
 /**
@@ -251,114 +212,106 @@ HDC mf_target(HDC h)
     return dc && (dc->flags & DCF_BANDING) ? dc->hMetaFile : 0;
 }
 
+/** @brief A metafile DC's object. @return it, or NULL for another handle */
 static LPMFDC mf_get(HDC h)
 {
     return (LPMFDC)obj_get(h, METAFILEDC_MAGIC);
-}
-
-/* ---- memory over 64K: a global block's bytes at an offset (the block
-   locked at offset 0; KERNEL's __AHINCR between its selectors) ---- */
-
-extern WORD __cdecl gdi_ahincr;         /* entry.asm */
-
-static void __far *hp(void __far *base, DWORD off)
-{
-    return MAKELP(SELECTOROF(base) + (WORD)(off >> 16) * gdi_ahincr, (WORD)off);
-}
-
-/* the DWORD at an even offset (at 0FFFEh its two words are in two
-   selectors) */
-static DWORD hp_dword(void __far *base, DWORD off)
-{
-    return MAKELONG(*(WORD __far *)hp(base, off), *(WORD __far *)hp(base, off + 2));
-}
-
-/* n bytes from s to d, either of which may cross 64K boundaries (each
-   given as a block's base and an offset) */
-static void huge_copy(void __far *db, DWORD doff, void __far *sb, DWORD soff, DWORD n)
-{
-    while (n) {
-        WORD dl = (WORD)(0x10000L - (WORD)doff), sl = (WORD)(0x10000L - (WORD)soff), k;
-        DWORD m = n;
-        if ((WORD)doff && m > dl)
-            m = dl;
-        if ((WORD)soff && m > sl)
-            m = sl;
-        if (m > 0x8000L)
-            m = 0x8000L;
-        k = (WORD)m;
-        mem_copy(hp(db, doff), hp(sb, soff), k);
-        doff += k;
-        soff += k;
-        n -= k;
-    }
 }
 
 /* ---- the records ---- */
 
 /* a record is put together here (it may cross 64K in the metafile) */
 static HGLOBAL scratch;
-static HDC scratch_dc;
+static DWORD scratch_room;              /* its bytes */
+static WORD __far *scratch_rec;         /* locked, from mf_begin to mf_end */
 
-/* room for a record of n parameter words; its parameters to be written
-   at the pointer returned (the block locked until mf_end), 0 if no room */
+/**
+ * @brief Makes sure a metafile's block has room.
+ * @param h    the metafile DC
+ * @param need the bytes it must have
+ * @return FALSE: no memory; the metafile has failed
+ */
+static BOOL mf_room(HDC h, DWORD need)
+{
+    LPMFDC m = mf_get(h);
+    HGLOBAL old = m->hMem, g;
+    if (need <= m->room)
+        return TRUE;
+    /* (by a quarter, so that a long one is not moved for every few records) */
+    g = GlobalReAlloc(old, need + need / 4 + 512, GMEM_MOVEABLE);
+    if (!g)
+        g = GlobalReAlloc(old, need, GMEM_MOVEABLE);
+    m = mf_get(h);
+    if (!g) {
+        m->failed = 1;
+        return FALSE;
+    }
+    m->hMem = g;
+    m->room = GlobalSize(g);
+    return TRUE;
+}
+
+/** @brief Makes sure the scratch block has room. @param need bytes @return FALSE: no memory */
+static BOOL scratch_make(DWORD need)
+{
+    HGLOBAL g;
+    if (need <= scratch_room)
+        return TRUE;
+    g = scratch ? GlobalReAlloc(scratch, need, GMEM_MOVEABLE) : GlobalAlloc(GMEM_MOVEABLE, need);
+    if (!g)
+        return FALSE;
+    scratch = g;
+    scratch_room = GlobalSize(g);
+    gdi_owns(g);
+    return TRUE;
+}
+
+/**
+ * @brief Begins a record.
+ * @param h  the metafile DC
+ * @param fn the record's number
+ * @param n  its parameter words
+ * @return where they are to be written, good until mf_end; NULL: no room
+ */
 static WORD __far *mf_begin(HDC h, WORD fn, DWORD n)
 {
     LPMFDC m = mf_get(h);
-    DWORD need, sz;
     WORD __far *p;
-    HGLOBAL g;
-    if (!m || m->failed || n > 0xFFF0L / 2 - 3)
-        return 0;                       /* UNVERIFIED: a record over 64K */
-    need = m->used + (n + 3) * 2;
-    sz = GlobalSize(m->hMem);
-    if (need > sz) {
-        g = GlobalReAlloc(m->hMem, need + 512, GMEM_MOVEABLE);
-        m = mf_get(h);
-        if (!g) {
-            m->failed = 1;
-            return 0;
-        }
-        m->hMem = g;
+    n += REC_HDR;
+    if (!m || m->failed || n > REC_MAX || !mf_room(h, m->used + n * 2))
+        return 0;
+    if (!scratch_make(n * 2)) {
+        mf_get(h)->failed = 1;          /* as without room for its own block */
+        return 0;
     }
-    if (!scratch || GlobalSize(scratch) < (n + 3) * 2) {
-        HGLOBAL t = scratch ? GlobalReAlloc(scratch, (n + 3) * 2, GMEM_MOVEABLE)
-                            : GlobalAlloc(GMEM_MOVEABLE, (n + 3) * 2);
-        if (!t) {                       /* no room: the metafile fails, */
-            m = mf_get(h);              /* as for its own block */
-            m->failed = 1;
-            return 0;
-        }
-        scratch = t;
-        gdi_owns(scratch);
-    }
-    p = GlobalLock(scratch);
-    *(DWORD __far *)p = n + 3;
+    p = scratch_rec = GlobalLock(scratch);
+    *(DWORD __far *)p = n;
     p[2] = fn;
-    scratch_dc = h;
-    return p + 3;
+    return p + REC_HDR;
 }
 
-/* the record put together goes into the metafile */
+/** @brief Ends the record mf_begin began: it goes into the metafile. */
 static void mf_end(HDC h)
 {
     LPMFDC m = mf_get(h);
-    WORD __far *p = GlobalLock(scratch);
-    DWORD n = *(DWORD __far *)p * 2;
+    DWORD n = *(DWORD __far *)scratch_rec;
+    huge_copy(GlobalLock(m->hMem), m->used, scratch_rec, 0, n * 2);
+    GlobalUnlock(m->hMem);
     GlobalUnlock(scratch);
-    if (m && scratch_dc == h) {
-        huge_copy(GlobalLock(m->hMem), m->used, p, 0, n);
-        GlobalUnlock(m->hMem);
-        m->used += n;
-        if (n / 2 > m->maxRec)
-            m->maxRec = n / 2;
-    }
-    GlobalUnlock(scratch);
-    scratch_dc = 0;
+    m->used += n * 2;
+    if (n > m->maxRec)
+        m->maxRec = n;
 }
 
-/* a record of n words given in the record's order */
-static BOOL mf_words(HDC h, WORD fn, WORD n, const WORD __far *w)
+/**
+ * @brief Writes a record of a few words.
+ * @param h  the metafile DC
+ * @param fn the record's number
+ * @param n  its parameter words
+ * @param w  they, in the record's order
+ * @return FALSE: no room
+ */
+BOOL mf_recw(HDC h, WORD fn, WORD n, const WORD __far *w)
 {
     WORD __far *p = mf_begin(h, fn, n);
     if (!p)
@@ -368,585 +321,652 @@ static BOOL mf_words(HDC h, WORD fn, WORD n, const WORD __far *w)
     return TRUE;
 }
 
+/** @brief A record without parameters. @return FALSE: no room */
 BOOL mf_rec0(HDC h, WORD fn)
 {
-    return mf_words(h, fn, 0, 0);
+    return mf_recw(h, fn, 0, 0);
 }
 
+/** @brief A record of one word. @return FALSE: no room */
 BOOL mf_rec1(HDC h, WORD fn, WORD a)
 {
-    return mf_words(h, fn, 1, &a);
+    return mf_recw(h, fn, 1, &a);
 }
 
+/** @brief A record of two words. @return FALSE: no room */
 BOOL mf_rec2(HDC h, WORD fn, WORD a, WORD b)
 {
     WORD w[2];
-    w[0] = a; w[1] = b;
-    return mf_words(h, fn, 2, w);
+    w[0] = a;
+    w[1] = b;
+    return mf_recw(h, fn, 2, w);
 }
 
+/** @brief A record of four words. @return FALSE: no room */
 BOOL mf_rec4(HDC h, WORD fn, WORD a, WORD b, WORD c, WORD d)
 {
     WORD w[4];
-    w[0] = a; w[1] = b; w[2] = c; w[3] = d;
-    return mf_words(h, fn, 4, w);
+    w[0] = a;
+    w[1] = b;
+    w[2] = c;
+    w[3] = d;
+    return mf_recw(h, fn, 4, w);
 }
 
+/** @brief A record of six words. @return FALSE: no room */
 BOOL mf_rec6(HDC h, WORD fn, WORD a, WORD b, WORD c, WORD d, WORD e, WORD f)
 {
     WORD w[6];
-    w[0] = a; w[1] = b; w[2] = c; w[3] = d; w[4] = e; w[5] = f;
-    return mf_words(h, fn, 6, w);
-}
-
-/* any number of words, in the record's order */
-BOOL mf_recw(HDC h, WORD fn, WORD n, const WORD __far *w)
-{
-    return mf_words(h, fn, n, w);
+    w[0] = a;
+    w[1] = b;
+    w[2] = c;
+    w[3] = d;
+    w[4] = e;
+    w[5] = f;
+    return mf_recw(h, fn, 6, w);
 }
 
 /* ---- the object table ---- */
 
-static HANDLE __far *slots_lock(LPMFDC m)
-{
-    return m->hSlots ? (HANDLE __far *)GlobalLock(m->hSlots) : 0;
-}
-
+/**
+ * @brief The slot that holds a handle.
+ * @param h   the metafile DC
+ * @param obj the handle; 0 for the lowest free slot
+ * @return its number, or -1
+ */
 static int slot_of(HDC h, HANDLE obj)
 {
     LPMFDC m = mf_get(h);
-    HANDLE __far *s = slots_lock(m);
-    WORD i;
-    int r = -1;
-    if (!s)
+    const HANDLE __far *s;
+    int i, n = m->nSlots;
+    if (!m->hSlots)
         return -1;
-    for (i = 0; i < m->nSlots; i++)
-        if (s[i] == obj) {
-            r = i;
-            break;
-        }
-    GlobalUnlock(m->hSlots);
-    return r;
-}
-
-/* the lowest free slot, now holding obj; -1: no memory */
-static int slot_new(HDC h, HANDLE obj)
-{
-    LPMFDC m = mf_get(h);
-    HANDLE __far *s;
-    WORD i;
-    if (!m->hSlots) {
-        HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 16 * sizeof(HANDLE));
-        m = mf_get(h);
-        if (!g)
-            return -1;
-        m->hSlots = g;
-        m->nSlots = 16;
-    }
-    s = slots_lock(m);
-    for (i = 0; i < m->nSlots && s[i]; i++)
+    s = GlobalLock(m->hSlots);
+    for (i = 0; i < n && s[i] != obj; i++)
         ;
     GlobalUnlock(m->hSlots);
-    if (i == m->nSlots) {
-        HGLOBAL g = GlobalReAlloc(m->hSlots, (DWORD)(m->nSlots * 2) * sizeof(HANDLE),
-                                  GMEM_MOVEABLE | GMEM_ZEROINIT);
-        m = mf_get(h);
-        if (!g)
-            return -1;
-        m->hSlots = g;
-        m->nSlots *= 2;
-    }
-    s = slots_lock(m);
-    s[i] = obj;
+    return i < n ? i : -1;
+}
+
+/** @brief Writes a slot. @param h the metafile DC @param i the slot @param v 0: free */
+static void slot_set(HDC h, int i, HANDLE v)
+{
+    LPMFDC m = mf_get(h);
+    ((HANDLE __far *)GlobalLock(m->hSlots))[i] = v;
     GlobalUnlock(m->hSlots);
+}
+
+/** @brief Makes the object table, or makes it twice as large. @return FALSE: no memory */
+static BOOL slots_grow(HDC h)
+{
+    LPMFDC m = mf_get(h);
+    WORD n = m->nSlots ? m->nSlots * 2 : SLOTS;
+    DWORD size = (DWORD)n * sizeof(HANDLE);
+    HGLOBAL g = m->hSlots ? GlobalReAlloc(m->hSlots, size, GMEM_MOVEABLE | GMEM_ZEROINIT)
+                          : GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, size);
+    if (!g)
+        return FALSE;
+    m = mf_get(h);
+    m->hSlots = g;
+    m->nSlots = n;
+    return TRUE;
+}
+
+/**
+ * @brief Gives an object the lowest free slot.
+ * @param h   the metafile DC
+ * @param obj the object
+ * @return the slot, or -1: no memory
+ */
+static int slot_new(HDC h, HANDLE obj)
+{
+    LPMFDC m;
+    int i = slot_of(h, 0);
+    if (i < 0) {
+        i = mf_get(h)->nSlots;
+        if (!slots_grow(h))
+            return -1;
+    }
+    slot_set(h, i, obj);
+    m = mf_get(h);
     if (i + 1 > m->maxObj)
         m->maxObj = i + 1;
     return i;
 }
 
-static void slot_set(HDC h, int i, HANDLE v)
-{
-    LPMFDC m = mf_get(h);
-    HANDLE __far *s = slots_lock(m);
-    if (s) {
-        s[i] = v;
-        GlobalUnlock(m->hSlots);
-    }
-}
+/* ---- DIBs in records ---- */
 
-/* ---- DIBs of bitmaps (BitBlt, StretchBlt and pattern brush records) ---- */
-
-#pragma pack(push, 1)
-typedef struct {
-    DWORD biSize;
-    long biWidth, biHeight;
-    WORD biPlanes, biBitCount;
-    DWORD biCompression, biSizeImage;
-    long biXPelsPerMeter, biYPelsPerMeter;
-    DWORD biClrUsed, biClrImportant;
-} BMIH;
-#pragma pack(pop)
-typedef BMIH __far *LPBMIH;
-
-
-/* the size in bytes of a packed DIB's header and colour table */
+/**
+ * @brief The bytes of a packed DIB's header and colour table.
+ * @param bmi   the header
+ * @param usage DIB_*
+ */
 static WORD dib_head(const void __far *bmi, WORD usage)
 {
-    const BMIH __far *bi = bmi;
+    LPBMIH bi = (LPBMIH)bmi;
     DWORD n;
-    if (bi->biSize == 12) {             /* BITMAPCOREHEADER */
-        WORD bpp = ((const WORD __far *)bmi)[5];
-        n = bpp <= 8 ? 1 << bpp : 0;
-        return (WORD)(12 + n * (usage == 1 ? 2 : 3));
-    }
-    n = bi->biClrUsed;
-    if (!n && bi->biBitCount <= 8)
-        n = 1 << bi->biBitCount;
-    return (WORD)(bi->biSize + n * (usage == 1 ? 2 : 4));
+    DIBFORMAT f;
+    dib_format(bmi, &f);
+    n = dib_ncolors(f.bpp);
+    if (!f.core && bi->biClrUsed)
+        n = bi->biClrUsed;
+    return (WORD)(bi->biSize + n * (usage == DIB_PAL_COLORS ? 2 : f.core ? 3 : 4));
 }
 
-/* the bytes of n scan lines of a DIB */
+/** @brief The bytes of a DIB's scan lines. @param bmi its header @param n the lines */
 static DWORD dib_lines(const void __far *bmi, DWORD n)
 {
-    const BMIH __far *bi = bmi;
-    DWORD w, bpp;
-    if (bi->biSize == 12) {
-        w = ((const WORD __far *)bmi)[2];
-        bpp = ((const WORD __far *)bmi)[5];
-    } else {
-        if (bi->biCompression && bi->biSizeImage)
-            return bi->biSizeImage;
-        w = bi->biWidth;
-        bpp = bi->biBitCount * bi->biPlanes;
-    }
-    return ((w * bpp + 31) >> 5 << 2) * n;
+    LPBMIH bi = (LPBMIH)bmi;
+    DIBFORMAT f;
+    dib_format(bmi, &f);
+    if (f.core)
+        return dib_line((WORD)f.width, f.bpp) * n;
+    if (bi->biCompression && bi->biSizeImage)
+        return bi->biSizeImage;
+    return dib_line(f.width, f.bpp * f.planes) * n;
 }
 
+/** @brief A DIB's height, positive. @param bmi its header */
 static DWORD dib_height(const void __far *bmi)
 {
-    const BMIH __far *bi = bmi;
-    long y = bi->biSize == 12 ? ((const short __far *)bmi)[3] : bi->biHeight;
-    return y < 0 ? -y : y;
+    DIBFORMAT f;
+    dib_format(bmi, &f);
+    return f.height < 0 ? -f.height : f.height;
 }
 
-/* GD9: a bitmap is recorded as a DIB of the whole bitmap, 1 bit a pixel
-   (black and white) for a monochrome one, else the device's 4 bits, its
-   size in biSizeImage, the other fields 0. hbm's DIB goes at p (0: only
-   its size is returned) */
+/**
+ * @brief A bitmap as a record holds it (GD9): a DIB of the whole bitmap, 1
+ *        bit a pixel (black and white) for a monochrome one, else the
+ *        device's 4 bits, its size in biSizeImage, the other fields 0.
+ * @param hbm the bitmap
+ * @param p   receives the DIB, or NULL to ask for its size only
+ * @return its bytes, 0 for no bitmap
+ */
 static DWORD bm_dib(HBITMAP hbm, WORD __far *p)
 {
     LPPBITMAP pb = bm_pbitmap(hbm);
-    BMIH __far *bi;
-    WORD bpp, nc;
-    DWORD line, size;
+    LPBMIH bi = (LPBMIH)p;
+    BITMAPINFOHEADER head;
+    WORD bpp, bits;
     HDC t;
     if (!pb)
         return 0;
     bpp = pb->bmPlanes * pb->bmBitsPixel;
     if (bpp != 1 && bpp != 4 && bpp != 8 && bpp != 24)
         bpp = 4;
-    nc = bpp <= 8 ? 1 << bpp : 0;
-    line = ((DWORD)pb->bmWidth * bpp + 31) >> 5 << 2;
-    size = sizeof(BMIH) + nc * 4 + line * pb->bmHeight;
-    if (!p)
-        return size;
-    bi = (BMIH __far *)p;
-    mem_set(bi, 0, sizeof(BMIH));
-    bi->biSize = sizeof(BMIH);
-    bi->biWidth = pb->bmWidth;
-    bi->biHeight = pb->bmHeight;
-    bi->biPlanes = 1;
-    bi->biBitCount = bpp;
-    t = CreateCompatibleDC(0);
-    if (t) {
-        bi = (BMIH __far *)p;
-        GetDIBits(t, hbm, 0, bi->biHeight, (BYTE __far *)p + sizeof(BMIH) + nc * 4, p, 0);
-        DeleteDC(t);
+    mem_set(&head, 0, sizeof head);
+    head.biSize = sizeof head;
+    head.biWidth = pb->bmWidth;
+    head.biHeight = pb->bmHeight;
+    head.biPlanes = 1;
+    head.biBitCount = bpp;
+    bits = sizeof head + dib_ncolors(bpp) * 4;
+    head.biSizeImage = dib_line(head.biWidth, bpp) * head.biHeight;
+    if (p) {
+        *bi = head;
+        bi->biSizeImage = 0;
+        t = CreateCompatibleDC(0);
+        if (t) {
+            GetDIBits(t, hbm, 0, pb->bmHeight, (BYTE __far *)p + bits, p, DIB_RGB_COLORS);
+            DeleteDC(t);
+        }
+        *bi = head;                     /* (whatever the driver left there) */
     }
-    bi = (BMIH __far *)p;
-    bi->biSize = sizeof(BMIH);
-    bi->biPlanes = 1;
-    bi->biBitCount = bpp;
-    bi->biCompression = 0;
-    bi->biSizeImage = line * bi->biHeight;
-    bi->biXPelsPerMeter = bi->biYPelsPerMeter = 0;
-    bi->biClrUsed = bi->biClrImportant = 0;
-    return size;
+    return bits + head.biSizeImage;
 }
 
 /* ---- creating an object in the metafile ---- */
 
-static int rgn_words(HRGN r, WORD __far *p);
-
-/* the object's slot, made with its creation record if it has none; -1:
-   it cannot be recorded */
-static int mf_object(HDC h, HANDLE obj)
+/**
+ * @brief A brush's creation record. GD9: a pattern brush's bitmap goes as a
+ *        DIB, a DIB pattern brush's packed DIB with its whole block
+ *        (GlobalSize).
+ * @return FALSE: it cannot be recorded
+ */
+static BOOL make_brush(HDC h, HBRUSH obj)
 {
-    int i = slot_of(h, obj);
-    WORD m = obj_magic(obj) & MAGIC_MASK;
+    LOGBRUSH lb = ((LPBRUSHOBJ)obj_get(obj, BRUSH_MAGIC))->lb;
     WORD __far *p;
-    if (i >= 0)
-        return i;
-    switch (m) {
-    case PEN_MAGIC: {
-        LOGPEN lp = ((LPPENOBJ)obj_get(obj, PEN_MAGIC))->lp;
-        if (!mf_words(h, META_CREATEPENINDIRECT, 5, (WORD __far *)&lp))
-            return -1;
-        break;
+    DWORD n;
+    if (lb.lbStyle != BS_PATTERN && lb.lbStyle != BS_DIBPATTERN)
+        return mf_recw(h, MR_CREATEBRUSHINDIRECT, sizeof lb / 2, (WORD __far *)&lb);
+    n = lb.lbStyle == BS_PATTERN ? bm_dib(lb.lbHatch, 0) : GlobalSize(lb.lbHatch);
+    if (!n || !(p = mf_begin(h, MR_DIBCREATEPATTERNBRUSH, 2 + (n + 1) / 2)))
+        return FALSE;
+    p[0] = lb.lbStyle;
+    if (lb.lbStyle == BS_PATTERN) {
+        p[1] = DIB_RGB_COLORS;
+        bm_dib(lb.lbHatch, p + 2);
+    } else {
+        p[1] = (WORD)lb.lbColor;
+        mem_copy(p + 2, GlobalLock(lb.lbHatch), (WORD)n);
+        GlobalUnlock(lb.lbHatch);
     }
-    case BRUSH_MAGIC: {
-        LPBRUSHOBJ b = obj_get(obj, BRUSH_MAGIC);
-        LOGBRUSH lb = b->lb;
-        if (lb.lbStyle == 3) {          /* BS_PATTERN: the bitmap as a DIB */
-            DWORD n = bm_dib(lb.lbHatch, 0);
-            if (!n || !(p = mf_begin(h, META_DIBCREATEPATTERNBRUSH, 2 + (n + 1) / 2)))
-                return -1;
-            p[0] = 3;
-            p[1] = 0;
-            bm_dib(lb.lbHatch, p + 2);
-            mf_end(h);
-        } else if (lb.lbStyle == 5) {   /* BS_DIBPATTERN: the packed DIB's block (GD9: its GlobalSize) */
-            HGLOBAL d = lb.lbHatch;
-            DWORD n = GlobalSize(d);
-            if (!n || !(p = mf_begin(h, META_DIBCREATEPATTERNBRUSH, 2 + (n + 1) / 2)))
-                return -1;
-            p[0] = 5;
-            p[1] = (WORD)lb.lbColor;
-            mem_copy(p + 2, GlobalLock(d), (WORD)n);
-            GlobalUnlock(d);
-            mf_end(h);
-        } else if (!mf_words(h, META_CREATEBRUSHINDIRECT, 4, (WORD __far *)&lb))
-            return -1;
-        break;
-    }
-    case FONT_MAGIC: {
-        /* GD9: the LOGFONT and its face name with the terminating zero
-           and at least one byte more, to a word ("Helv" 6 bytes, "System"
-           8, "Courier" 10), as the font object holds them */
-        LPFONTOBJ f = obj_get(obj, FONT_MAGIC);
-        WORD n = 0;
-        while (n < LF_FACESIZE - 1 && f->lf.lfFaceName[n])
-            n++;
-        n = (n + 3) & ~1;
-        if (n > LF_FACESIZE)
-            n = LF_FACESIZE;
-        if (!(p = mf_begin(h, META_CREATEFONTINDIRECT, (LF_FIXEDPART + n) / 2)))
-            return -1;
-        f = obj_get(obj, FONT_MAGIC);
-        mem_copy(p, &f->lf, LF_FIXEDPART + n);
-        mf_end(h);
-        break;
-    }
-    case PAL_MAGIC: {
-        WORD GDIAPI GetPaletteEntries(HPALETTE, WORD, WORD, PALETTEENTRY __far *);
-        WORD n = GetPaletteEntries(obj, 0, 0, 0);
-        if (!(p = mf_begin(h, META_CREATEPALETTE, 2 + 2 * n)))
-            return -1;
-        p[0] = 0x300;
-        p[1] = n;
-        GetPaletteEntries(obj, 0, n, (PALETTEENTRY __far *)(p + 2));
-        mf_end(h);
-        break;
-    }
-    case RGN_MAGIC: {
-        int n = rgn_words(obj, 0);
-        if (!(p = mf_begin(h, META_CREATEREGION, n)))
-            return -1;
-        rgn_words(obj, p);
-        mf_end(h);
-        break;
-    }
-    default:
-        return -1;
-    }
-    return slot_new(h, obj);
+    mf_end(h);
+    return TRUE;
 }
 
-/* a region as a metafile holds it (GD9, as 3.1's region object): 0,
-   6 (the object type), the region's sequence count (a DWORD), the size
-   in bytes (the words that follow the size, plus 2... as 3.1 counts it:
-   all the words, plus 2), the number of scans, the most x values in one
-   scan, the bounding box, then each scan: the number of x values, top,
-   bottom, the x values (left, right pairs), the number again. Returns
-   the words. */
-static int rgn_words(HRGN r, WORD __far *p)
+/**
+ * @brief A font's creation record (GD9): the LOGFONT and its face name with
+ *        the terminating zero and at least one byte more, to a word ("Helv"
+ *        6 bytes, "System" 8, "Courier" 10), as the font object holds them.
+ * @return FALSE: it cannot be recorded
+ */
+static BOOL make_font(HDC h, HFONT obj)
 {
-    LPRGN d = rgn_ptr(r);
-    LPOBJHDR o = obj_get(r, RGN_MAGIC);
-    WORD i, n = 0, scans = 0, maxs = 0, k;
-    WORD w = 11;
-    if (!d)
-        return w;
-    /* bands: rectangles with the same top */
-    for (i = 0; i < d->n; i = k) {
-        for (k = i; k < d->n && d->r[k].top == d->r[i].top; k++)
-            ;
-        scans++;
-        if ((k - i) * 2 > maxs)
-            maxs = (k - i) * 2;
-        w += 3 + (k - i) * 2 + 1;
-    }
+    LPFONTOBJ f = obj_get(obj, FONT_MAGIC);
+    WORD n = 0;
+    while (n < LF_FACESIZE - 1 && f->lf.lfFaceName[n])
+        n++;
+    n = (n + 3) & ~1;
+    if (n > LF_FACESIZE)
+        n = LF_FACESIZE;
+    return mf_recw(h, MR_CREATEFONTINDIRECT, (LF_FIXEDPART + n) / 2, (WORD __far *)&f->lf);
+}
+
+/** @brief A palette's creation record, a LOGPALETTE. @return FALSE: it cannot be recorded */
+static BOOL make_palette(HDC h, HPALETTE obj)
+{
+    WORD n = GetPaletteEntries(obj, 0, 0, 0);
+    WORD __far *p = mf_begin(h, MR_CREATEPALETTE, 2 + 2 * n);
     if (!p)
-        return w;
+        return FALSE;
+    p[0] = 0x300;
+    p[1] = n;
+    GetPaletteEntries(obj, 0, n, (PALETTEENTRY __far *)(p + 2));
+    mf_end(h);
+    return TRUE;
+}
+
+/** @brief Where a region's band ends. @param d the region @param i its first rectangle */
+static WORD band_end(const RGNDATA __far *d, WORD i)
+{
+    WORD k = i;
+    while (k < d->n && d->r[k].top == d->r[i].top)
+        k++;
+    return k;
+}
+
+#define RGN_HEAD 11                     /* a recorded region's words before its scans */
+
+/**
+ * @brief A region's creation record (GD9), as 3.1's region object: 0, 6
+ *        (the object type), the region's sequence count (a DWORD), the size
+ *        in bytes (all the words, plus 2), the number of scans, the most x
+ *        values in one scan, the bounding box, then each scan: the number
+ *        of x values, top, bottom, the x values (left, right pairs), the
+ *        number again.
+ * @return FALSE: it cannot be recorded
+ */
+static BOOL make_region(HDC h, HRGN obj)
+{
+    LPRGN d = rgn_ptr(obj);
+    WORD i, k, words = RGN_HEAD, scans = 0, most = 0;
+    WORD __far *p;
+    if (!d)
+        return FALSE;
+    for (i = 0; i < d->n; i = k) {
+        k = band_end(d, i);
+        scans++;
+        most = max(most, (k - i) * 2);
+        words += 4 + (k - i) * 2;
+    }
+    p = mf_begin(h, MR_CREATEREGION, words);
+    if (!p)
+        return FALSE;
+    d = rgn_ptr(obj);
     p[0] = 0;
     p[1] = 6;
-    *(DWORD __far *)(p + 2) = o ? o->dwCount : 0;
-    p[4] = w * 2 + 2;
+    *(DWORD __far *)(p + 2) = ((LPOBJHDR)obj_get(obj, RGN_MAGIC))->dwCount;
+    p[4] = words * 2 + 2;
     p[5] = scans;
-    p[6] = maxs;
-    if (d->n) {
-        p[7] = d->box.left;
-        p[8] = d->box.top;
-        p[9] = d->box.right;
-        p[10] = d->box.bottom;
-    } else
-        p[7] = p[8] = p[9] = p[10] = 0;
-    n = 11;
-    for (i = 0; i < d->n; i = k) {
-        WORD j;
-        for (k = i; k < d->n && d->r[k].top == d->r[i].top; k++)
-            ;
-        p[n++] = (k - i) * 2;
-        p[n++] = d->r[i].top;
-        p[n++] = d->r[i].bottom;
-        for (j = i; j < k; j++) {
-            p[n++] = d->r[j].left;
-            p[n++] = d->r[j].right;
+    p[6] = most;
+    if (d->n)
+        mem_copy(p + 7, &d->box, sizeof(RECT));
+    else
+        mem_set(p + 7, 0, sizeof(RECT));
+    p += RGN_HEAD;
+    for (i = 0; i < d->n; ) {
+        WORD xs;
+        k = band_end(d, i);
+        xs = (k - i) * 2;
+        *p++ = xs;
+        *p++ = d->r[i].top;
+        *p++ = d->r[i].bottom;
+        for (; i < k; i++) {
+            *p++ = d->r[i].left;
+            *p++ = d->r[i].right;
         }
-        p[n++] = (k - i) * 2;
+        *p++ = xs;
     }
-    return w;
+    mf_end(h);
+    return TRUE;
 }
 
-/* ---- the recording calls GDI's other files make ---- */
+/**
+ * @brief An object's slot, made with its creation record if it has none:
+ *        also for an object a region call uses (FillRgn, ...).
+ * @param h   the metafile DC
+ * @param obj the object
+ * @return the slot, or -1: it cannot be recorded
+ */
+int mf_slot(HDC h, HANDLE obj)
+{
+    int i = slot_of(h, obj);
+    BOOL ok = FALSE;
+    if (i >= 0)
+        return i;
+    switch (magic_of(obj)) {
+    case PEN_MAGIC: {
+        LOGPEN lp = ((LPPENOBJ)obj_get(obj, PEN_MAGIC))->lp;
+        ok = mf_recw(h, MR_CREATEPENINDIRECT, sizeof lp / 2, (WORD __far *)&lp);
+        break;
+    }
+    case BRUSH_MAGIC: ok = make_brush(h, obj); break;
+    case FONT_MAGIC: ok = make_font(h, obj); break;
+    case PAL_MAGIC: ok = make_palette(h, obj); break;
+    case RGN_MAGIC: ok = make_region(h, obj); break;
+    }
+    return ok ? slot_new(h, obj) : -1;
+}
 
-/* SelectObject on a metafile DC (GD9): the object's creation record the
-   first time, then META_SELECTOBJECT with its slot; the answer is the
-   previous object of its kind (a stock object at first); a region is
-   selected as the clip region by the same record, answering 1; a
-   bitmap cannot be selected (0) but takes a slot all the same */
+/* ---- the recording calls GDI's other files make: objects ---- */
+
+/**
+ * @brief SelectObject on a metafile DC (GD9): the object's creation record
+ *        the first time, then META_SELECTOBJECT with its slot.
+ * @param h   the metafile DC
+ * @param obj the object
+ * @return the previous object of its kind (a stock object at first); 1 for
+ *         a region, selected as the clip region by the same record; 0 for a
+ *         bitmap, which cannot be selected but takes a slot all the same
+ */
 HGDIOBJ mf_select(HDC h, HGDIOBJ obj)
 {
-    WORD m = obj_magic(obj) & MAGIC_MASK;
-    LPMFDC d;
+    WORD kind = magic_of(obj);
+    LPMFDC m;
     HANDLE old;
     int i;
-    if (m == BITMAP_MAGIC) {
+    if (kind == BITMAP_MAGIC) {
         i = slot_new(h, obj);
         if (i >= 0)
             slot_set(h, i, 0);
         return 0;
     }
-    if (m != PEN_MAGIC && m != BRUSH_MAGIC && m != FONT_MAGIC && m != RGN_MAGIC)
+    if (kind != PEN_MAGIC && kind != BRUSH_MAGIC && kind != FONT_MAGIC && kind != RGN_MAGIC)
         return 0;
-    i = mf_object(h, obj);
-    if (i < 0 || !mf_rec1(h, META_SELECTOBJECT, i))
+    i = mf_slot(h, obj);
+    if (i < 0 || !mf_rec1(h, MR_SELECTOBJECT, i))
         return 0;
-    d = mf_get(h);
-    switch (m) {
-    case PEN_MAGIC: old = d->hPen; d->hPen = obj; return old;
-    case BRUSH_MAGIC: old = d->hBrush; d->hBrush = obj; return old;
-    case FONT_MAGIC: old = d->hFont; d->hFont = obj; return old;
+    m = mf_get(h);
+    switch (kind) {
+    case PEN_MAGIC:
+        old = m->hPen;
+        m->hPen = obj;
+        return old;
+    case BRUSH_MAGIC:
+        old = m->hBrush;
+        m->hBrush = obj;
+        return old;
+    case FONT_MAGIC:
+        old = m->hFont;
+        m->hFont = obj;
+        return old;
     }
     return 1;
 }
 
+/**
+ * @brief SelectPalette on a metafile DC.
+ * @param h   the metafile DC
+ * @param pal the palette
+ * @return 1 (GD9: not the previous palette), 0: it cannot be recorded
+ */
 HPALETTE mf_select_palette(HDC h, HPALETTE pal)
 {
-    LPMFDC d;
+    LPMFDC m;
     HPALETTE old;
-    int i = mf_object(h, pal);
-    if (i < 0 || !mf_rec1(h, META_SELECTPALETTE, i))
+    int i = mf_slot(h, pal);
+    if (i < 0 || !mf_rec1(h, MR_SELECTPALETTE, i))
         return 0;
-    d = mf_get(h);
-    old = d->hPal;
-    d->hPal = pal;
-    palref_remove(old, h);              /* (the list: see below) */
+    m = mf_get(h);
+    old = m->hPal;
+    m->hPal = pal;
+    palref_remove(old, h);
     palref_add(pal, h);
-    return 1;                           /* GD9: not the previous palette */
+    return 1;
 }
 
-/* an object used by a region call (FillRgn, ...): its slot */
-int mf_slot(HDC h, HANDLE obj)
-{
-    return mf_object(h, obj);
-}
-
-/* DeleteObject: in every open metafile that has the object, a
-   META_DELETEOBJECT record and its slot free again; GD9: an object
-   selected in the metafile DC goes without a record and keeps its slot */
+/**
+ * @brief DeleteObject: in every open metafile that has the object, a
+ *        META_DELETEOBJECT record and its slot free again. GD9: an object
+ *        selected in the metafile DC goes without a record and keeps its
+ *        slot.
+ * @param obj the object
+ */
 void mf_deleted(HANDLE obj)
 {
-    HDC h;
-    for (h = mf_list; h; ) {
-        LPMFDC d = mf_get(h);
-        HDC next;
+    HDC h, next;
+    for (h = mf_list; h; h = next) {
+        LPMFDC m = mf_get(h);
         int i;
-        if (!d)
+        if (!m)
             break;
-        next = d->hNextMf;
+        next = m->hNextMf;
         i = slot_of(h, obj);
-        if (i >= 0) {
-            d = mf_get(h);
-            if (d->hPen == obj || d->hBrush == obj || d->hFont == obj || d->hPal == obj)
-                slot_set(h, i, DEAD_SLOT);
-            else {
-                mf_rec1(h, META_DELETEOBJECT, i);
-                slot_set(h, i, 0);
-            }
+        if (i < 0)
+            continue;
+        if (m->hPen == obj || m->hBrush == obj || m->hFont == obj || m->hPal == obj)
+            slot_set(h, i, DEAD_SLOT);
+        else {
+            mf_rec1(h, MR_DELETEOBJECT, i);
+            slot_set(h, i, 0);
         }
-        h = next;
     }
 }
 
-/* ---- a palette's metafile list (Schulman ch. 8: the object header's
-   wMetaList). What GD9 saw on 3.1: each SelectPalette into a metafile DC
-   adds the DC to the palette's list, and selecting another palette there
-   takes one entry of the DC off the previous palette's list; closing the
-   metafile takes nothing off. AnimatePalette and ResizePalette write
-   their record once for every entry, into the DC the entry names: an
-   entry left by a closed metafile names whatever metafile DC has that
-   handle now (in GD9, the next metafile, which got the same handle: one
-   change came out as many records as the palette had had selections).
-   w16 keeps the list here (pairs of palette and DC; wMetaList is
-   ExtendedGdiHeap's) and writes into an entry's DC when it is an open
-   metafile DC. ---- */
+/* ---- a palette's metafile list ----
+
+   (Schulman ch. 8: the object header's wMetaList.) What GD9 saw on 3.1:
+   each SelectPalette into a metafile DC adds the DC to the palette's list,
+   and selecting another palette there takes one entry of the DC off the
+   previous palette's list; closing the metafile takes nothing off.
+   AnimatePalette and ResizePalette write their record once for every
+   entry, into the DC the entry names: an entry left by a closed metafile
+   names whatever metafile DC has that handle now (in GD9, the next
+   metafile, which got the same handle: one change came out as many records
+   as the palette had had selections). w16 keeps the list here (pairs of
+   palette and DC; wMetaList is ExtendedGdiHeap's) and writes into an
+   entry's DC when it is an open metafile DC. */
 
 typedef struct { HPALETTE pal; HDC dc; } PALREF;
+#define PALREF_STEP 16                  /* entries added at once */
 static HGLOBAL palrefs;                 /* PALREF[] */
-static WORD npalrefs;
+static WORD npalrefs, palrefs_room;
 
+/** @brief Adds an entry to the list. @param pal the palette @param dc the metafile DC */
 static void palref_add(HPALETTE pal, HDC dc)
 {
     PALREF __far *r;
-    if (!palrefs || GlobalSize(palrefs) < (DWORD)(npalrefs + 1) * sizeof(PALREF)) {
-        DWORD sz = (DWORD)(npalrefs + 16) * sizeof(PALREF);
-        HGLOBAL g = palrefs ? GlobalReAlloc(palrefs, sz, GMEM_MOVEABLE)
-                            : GlobalAlloc(GMEM_MOVEABLE, sz);
+    if (npalrefs == palrefs_room) {
+        DWORD size = (DWORD)(npalrefs + PALREF_STEP) * sizeof(PALREF);
+        HGLOBAL g = palrefs ? GlobalReAlloc(palrefs, size, GMEM_MOVEABLE)
+                            : GlobalAlloc(GMEM_MOVEABLE, size);
         if (!g)
             return;
         if (!palrefs)
             gdi_owns(g);
         palrefs = g;
+        palrefs_room += PALREF_STEP;
     }
-    r = GlobalLock(palrefs);
-    r[npalrefs].pal = pal;
-    r[npalrefs].dc = dc;
-    npalrefs++;
+    r = (PALREF __far *)GlobalLock(palrefs) + npalrefs++;
+    r->pal = pal;
+    r->dc = dc;
     GlobalUnlock(palrefs);
 }
 
-/* one entry (pal, dc) off the list; dc 0: every entry of pal (deleted) */
+/**
+ * @brief Takes entries off the list.
+ * @param pal the palette
+ * @param dc  the metafile DC: one entry of the two goes; 0: every entry of
+ *            the palette (it is deleted)
+ */
 static void palref_remove(HPALETTE pal, HDC dc)
 {
-    PALREF __far *r;
-    WORD i, k;
-    if (!palrefs)
+    PALREF __far *r, __far *to;
+    BOOL more = TRUE;
+    WORD n = npalrefs;
+    if (!n)
         return;
-    r = GlobalLock(palrefs);
-    for (i = 0, k = 0; i < npalrefs; i++) {
-        if (r[i].pal == pal && (!dc || r[i].dc == dc)) {
-            if (dc)
-                dc = 0xFFFF;            /* (one only: the rest are kept) */
+    r = to = GlobalLock(palrefs);
+    for (; n; n--, r++) {
+        if (more && r->pal == pal && (!dc || r->dc == dc)) {
+            npalrefs--;
+            more = !dc;
             continue;
         }
-        r[k++] = r[i];
+        *to++ = *r;
     }
-    npalrefs = k;
     GlobalUnlock(palrefs);
 }
 
+/** @brief A palette is deleted: its list goes. */
 void mf_palette_gone(HPALETTE pal)
 {
     palref_remove(pal, 0);
 }
 
-/* AnimatePalette, ResizePalette: the record (its words given) for every
-   entry of the palette's list whose DC is an open metafile DC */
+/**
+ * @brief AnimatePalette, ResizePalette: the record for every entry of the
+ *        palette's list whose DC is an open metafile DC.
+ * @param pal the palette
+ * @param fn  the record's number
+ * @param n   its parameter words
+ * @param w   they
+ */
 void mf_palette_changed(HPALETTE pal, WORD fn, WORD n, const WORD __far *w)
 {
     WORD i;
     for (i = 0; i < npalrefs; i++) {
-        PALREF __far *r = GlobalLock(palrefs);
-        HPALETTE p = r[i].pal;
-        HDC dc = r[i].dc;
+        PALREF r = ((PALREF __far *)GlobalLock(palrefs))[i];
         GlobalUnlock(palrefs);
-        if (p == pal && mf_dc(dc))
-            mf_words(dc, fn, n, w);
+        if (r.pal == pal && mf_dc(r.dc))
+            mf_recw(r.dc, fn, n, w);
     }
 }
 
-/* ---- the recording functions with more than a few words ---- */
+/* ---- the recording calls GDI's other files make: records with data ---- */
 
+/**
+ * @brief Copies bytes into a record, to a word: a last odd one is followed
+ *        by a zero.
+ * @param p where in the record
+ * @param s the bytes, or NULL: left as they come
+ * @param n how many
+ * @return the words they take
+ */
+static WORD put_bytes(WORD __far *p, const void __far *s, WORD n)
+{
+    WORD k = (n >> 1) + (n & 1);
+    if (k) {
+        p[k - 1] = 0;
+        if (s)
+            mem_copy(p, s, n);
+    }
+    return k;
+}
+
+/**
+ * @brief TextOut: the count, the string (to a word), y, x.
+ * @param h the metafile DC
+ * @param x the place
+ * @param y ...
+ * @param s the string
+ * @param n its characters
+ * @return FALSE: no room
+ */
 BOOL mf_text(HDC h, int x, int y, LPCSTR s, int n)
 {
-    WORD k = n > 0 ? (n + 1) / 2 : 0;
-    WORD __far *p = mf_begin(h, META_TEXTOUT, 3 + k);
+    WORD len = max(n, 0);
+    WORD __far *p = mf_begin(h, MR_TEXTOUT, 3 + ((DWORD)len + 1) / 2);
     if (!p)
         return FALSE;
-    p[0] = n;
-    if (k) {
-        p[k] = 0;
-        mem_copy(p + 1, s, n);
-    }
-    p[1 + k] = y;
-    p[2 + k] = x;
+    *p++ = n;
+    p += put_bytes(p, s, len);
+    p[0] = y;
+    p[1] = x;
     mf_end(h);
     return TRUE;
 }
 
-/* GD9: y, x, the count, the options, the rectangle only when there are
-   options, the string (to a word), the widths when given */
+/**
+ * @brief ExtTextOut (GD9): y, x, the count, the options, the rectangle only
+ *        when there are options, the string (to a word), the widths when
+ *        given.
+ * @param h   the metafile DC
+ * @param x   the place
+ * @param y   ...
+ * @param opt the options
+ * @param rc  the rectangle, or NULL
+ * @param s   the string
+ * @param n   its characters
+ * @param dx  their widths, or NULL
+ * @return FALSE: no room
+ */
 BOOL mf_exttext(HDC h, int x, int y, WORD opt, const RECT __far *rc, LPCSTR s, int n,
                 const short __far *dx)
 {
-    WORD k = n > 0 ? (WORD)(((DWORD)n + 1) / 2) : 0, at;
-    DWORD words;
-    WORD __far *p;
-    if (n < 0)
-        n = 0;
-    words = 4 + (opt ? 4 : 0) + (DWORD)k + (dx ? (DWORD)n : 0);
-    p = mf_begin(h, META_EXTTEXTOUT, words);
+    WORD len = max(n, 0);
+    WORD __far *p = mf_begin(h, MR_EXTTEXTOUT, 4 + (opt ? 4 : 0) + ((DWORD)len + 1) / 2 +
+                                                   (dx ? len : 0));
     if (!p)
         return FALSE;
     p[0] = y;
     p[1] = x;
-    p[2] = n;
+    p[2] = len;
     p[3] = opt;
-    at = 4;
+    p += 4;
     if (opt) {
         if (rc)
-            mem_copy(p + 4, rc, 8);
+            mem_copy(p, rc, sizeof(RECT));
         else
-            mem_set(p + 4, 0, 8);       /* (3.1 reads a rectangle at NULL) */
-        at = 8;
+            mem_set(p, 0, sizeof(RECT));        /* (3.1 reads a rectangle at NULL) */
+        p += 4;
     }
-    if (k) {
-        p[at + k - 1] = 0;
-        mem_copy(p + at, s, n);
-        at += k;
-    }
+    p += put_bytes(p, s, len);
     if (dx)
-        mem_copy(p + at, dx, n * 2);
+        mem_copy(p, dx, len * 2);
     mf_end(h);
     return TRUE;
 }
 
-/* Polygon, Polyline: the count and the points */
+/**
+ * @brief Polygon, Polyline: the count and the points.
+ * @param h   the metafile DC
+ * @param fn  MR_POLYGON or MR_POLYLINE
+ * @param pts the points
+ * @param n   how many
+ * @return FALSE: no room, or a negative count
+ */
 BOOL mf_poly(HDC h, WORD fn, const POINT __far *pts, int n)
 {
     WORD __far *p;
-    if (n < 0)
-        return FALSE;
-    p = mf_begin(h, fn, 1 + 2 * (DWORD)n);
-    if (!p)
+    if (n < 0 || !(p = mf_begin(h, fn, 1 + 2 * (DWORD)n)))
         return FALSE;
     p[0] = n;
-    mem_copy(p + 1, pts, n * 4);
+    mem_copy(p + 1, pts, n * sizeof(POINT));
     mf_end(h);
     return TRUE;
 }
 
+/**
+ * @brief PolyPolygon: the polygons, each one's count, the points.
+ * @param h      the metafile DC
+ * @param pts    all points
+ * @param counts each polygon's
+ * @param n      the polygons
+ * @return FALSE: no room, or a negative count
+ */
 BOOL mf_polypoly(HDC h, const POINT __far *pts, const int __far *counts, int n)
 {
     WORD __far *p;
@@ -959,367 +979,269 @@ BOOL mf_polypoly(HDC h, const POINT __far *pts, const int __far *counts, int n)
             return FALSE;
         total += counts[i];
     }
-    p = mf_begin(h, META_POLYPOLYGON, 1 + (DWORD)n + 2 * total);
+    p = mf_begin(h, MR_POLYPOLYGON, 1 + (DWORD)n + 2 * total);
     if (!p)
         return FALSE;
     p[0] = n;
     mem_copy(p + 1, counts, n * 2);
-    mem_copy(p + 1 + n, pts, (WORD)total * 4);
+    mem_copy(p + 1 + n, pts, (WORD)total * sizeof(POINT));
     mf_end(h);
     return TRUE;
 }
 
-/* GD9: the escape's number, the count, the data to a word */
+/**
+ * @brief Escape (GD9): the escape's number, the count, the data to a word.
+ * @param h  the metafile DC
+ * @param fn the escape
+ * @param n  the data's bytes
+ * @param in the data, or NULL
+ * @return 1, or 0: no room
+ */
 int mf_escape(HDC h, int fn, int n, LPCSTR in)
 {
-    WORD k = n > 0 ? (n + 1) / 2 : 0;
-    WORD __far *p = mf_begin(h, META_ESCAPE, 2 + k);
+    WORD len = max(n, 0);
+    WORD __far *p = mf_begin(h, MR_ESCAPE, 2 + ((DWORD)len + 1) / 2);
     if (!p)
         return 0;
     p[0] = fn;
     p[1] = n;
-    if (k) {
-        p[1 + k] = 0;
-        if (in)
-            mem_copy(p + 2, in, n);
-    }
+    put_bytes(p + 2, in, len);
     mf_end(h);
     return 1;
 }
 
-/* BitBlt and StretchBlt (GD9): META_DIBBITBLT / META_DIBSTRETCHBLT with
-   the raster operation (low word first), the source's then the
-   destination's rectangle as reversed parameters, then the whole source
-   bitmap as a DIB; with no source (a pattern operation) BitBlt records
-   the source DC's 0 in its place and no bitmap, and StretchBlt records
-   nothing (and fails). A source that is not a memory DC: nothing, 0. */
+/**
+ * @brief Writes a rectangle as records have it: the parameters reversed.
+ * @param p where in the record
+ * @return after it
+ */
+static WORD __far *put_rect(WORD __far *p, int x, int y, int w, int h)
+{
+    p[0] = h;
+    p[1] = w;
+    p[2] = y;
+    p[3] = x;
+    return p + 4;
+}
+
+/**
+ * @brief BitBlt and StretchBlt (GD9): META_DIBBITBLT / META_DIBSTRETCHBLT
+ *        with the raster operation (low word first), the source's then the
+ *        destination's rectangle as reversed parameters, then the whole
+ *        source bitmap as a DIB.
+ *
+ * With no source (a pattern operation) BitBlt records the source DC's 0 in
+ * its place and no bitmap, and StretchBlt records nothing (and fails).
+ *
+ * @param h       the metafile DC
+ * @param x       the destination
+ * @param y       ...
+ * @param w       ...
+ * @param hh      its height
+ * @param hsrc    the source; one that is not a memory DC: nothing, 0
+ * @param xs      its rectangle
+ * @param ys      ...
+ * @param ws      ... (StretchBlt's)
+ * @param hs      ...
+ * @param rop     the raster operation
+ * @param stretch nonzero for StretchBlt
+ * @return FALSE when nothing was recorded
+ */
 BOOL mf_blt(HDC h, int x, int y, int w, int hh, HDC hsrc, int xs, int ys, int ws, int hs,
             DWORD rop, int stretch)
 {
+    BOOL source = (((rop >> 2) ^ rop) & 0x330000L) != 0;
     WORD __far *p;
-    WORD hw;
-    LPDC sdc;
-    DWORD n;
-    int needsrc = ((rop >> 2) ^ rop) & 0x330000L ? 1 : 0;
-    if (!needsrc) {
-        if (stretch)
+    DWORD words = 1;                    /* (the 0 for no source) */
+    HBITMAP hbm = 0;
+    if (source) {
+        LPDC sdc = dc_get(hsrc);
+        if (!sdc || !(sdc->flags & DCF_MEMORY) || !sdc->hBitmap)
             return FALSE;
-        p = mf_begin(h, META_DIBBITBLT, 9);
-        if (!p)
+        hbm = sdc->hBitmap;
+        words = (bm_dib(hbm, 0) + 1) / 2;
+        if (!words)
             return FALSE;
-        p[0] = LOWORD(rop); p[1] = HIWORD(rop);
-        p[2] = ys; p[3] = xs; p[4] = 0;
-        p[5] = hh; p[6] = w; p[7] = y; p[8] = x;
-        mf_end(h);
-        return TRUE;
-    }
-    sdc = dc_get(hsrc);
-    if (!sdc || !(sdc->flags & DCF_MEMORY) || !sdc->hBitmap)
+    } else if (stretch)
         return FALSE;
-    n = bm_dib(sdc->hBitmap, 0);
-    hw = stretch ? 10 : 8;
-    if (!n || !(p = mf_begin(h, stretch ? META_DIBSTRETCHBLT : META_DIBBITBLT, hw + (n + 1) / 2)))
+    p = mf_begin(h, stretch ? MR_DIBSTRETCHBLT : MR_DIBBITBLT, (stretch ? 10 : 8) + words);
+    if (!p)
         return FALSE;
-    p[0] = LOWORD(rop); p[1] = HIWORD(rop);
+    *(DWORD __far *)p = rop;
+    p += 2;
     if (stretch) {
-        p[2] = hs; p[3] = ws; p[4] = ys; p[5] = xs;
-        p[6] = hh; p[7] = w; p[8] = y; p[9] = x;
-    } else {
-        p[2] = ys; p[3] = xs;
-        p[4] = hh; p[5] = w; p[6] = y; p[7] = x;
+        *p++ = hs;
+        *p++ = ws;
     }
-    sdc = dc_get(hsrc);
-    bm_dib(sdc->hBitmap, p + hw);
+    *p++ = ys;
+    *p++ = xs;
+    if (!source)
+        *p++ = 0;
+    p = put_rect(p, x, y, w, hh);
+    if (source)
+        bm_dib(hbm, p);
     mf_end(h);
     return TRUE;
 }
 
-/* a DIB's bits (a huge pointer: they may cross 64K, KERNEL's __AHINCR
-   between selectors) to the record mf_begin gave, at byte `at` of its
-   parameters (the record itself is under 64K, its block at offset 0) */
-static void dib_bits_copy(WORD __far *p, WORD at, const void __far *bits, DWORD nb)
+/**
+ * @brief Writes a DIB into a record (itself under 64K, its block at offset 0).
+ * @param p    where in the record
+ * @param bmi  the BITMAPINFO
+ * @param head its bytes
+ * @param bits the bits (a huge pointer: they may cross 64K)
+ * @param n    their bytes
+ */
+static void put_dib(WORD __far *p, const void __far *bmi, WORD head, const void __far *bits, DWORD n)
 {
-    huge_copy(MAKELP(SELECTOROF(p), 0), OFFSETOF(p) + at,
-              MAKELP(SELECTOROF(bits), 0), OFFSETOF(bits), nb);
+    mem_copy(p, bmi, head);
+    huge_copy(MAKELP(SELECTOROF(p), 0), (DWORD)OFFSETOF(p) + head, MAKELP(SELECTOROF(bits), 0),
+              OFFSETOF(bits), n);
 }
 
-/* SetDIBitsToDevice (GD9): usage, the scans, the first scan, the source's
-   y, x, height and width, the destination's y and x, then the
-   BITMAPINFO and the scans given */
+/**
+ * @brief SetDIBitsToDevice (GD9): usage, the scans, the first scan, the
+ *        source's y, x, height and width, the destination's y and x, then
+ *        the BITMAPINFO and the scans given.
+ * @param h     the metafile DC
+ * @param x     the destination
+ * @param y     ...
+ * @param cx    the source's size
+ * @param cy    ...
+ * @param xs    its corner
+ * @param ys    ...
+ * @param start the first scan line given
+ * @param n     the lines given
+ * @param bits  their bits
+ * @param bmi   the BITMAPINFO
+ * @param usage DIB_*
+ * @return FALSE when nothing was recorded
+ */
 BOOL mf_dibtodev(HDC h, int x, int y, int cx, int cy, int xs, int ys, WORD start, WORD n,
                  const void __far *bits, const void __far *bmi, WORD usage)
 {
-    WORD hd;
-    DWORD nb;
-    WORD __far *p;
-    if (!bmi || !bits)
-        return FALSE;
-    hd = dib_head(bmi, usage);
-    nb = dib_lines(bmi, n);
-    p = mf_begin(h, META_SETDIBTODEV, 9 + (hd + nb + 1) / 2);
-    if (!p)
-        return FALSE;
-    p[0] = usage; p[1] = n; p[2] = start; p[3] = ys; p[4] = xs;
-    p[5] = cy; p[6] = cx; p[7] = y; p[8] = x;
-    mem_copy(p + 9, bmi, hd);
-    dib_bits_copy(p, 9 * 2 + hd, bits, nb);
-    mf_end(h);
-    return TRUE;
-}
-
-/* StretchDIBits (GD9): the raster operation, usage, the source's height,
-   width, y, x, the destination's height, width, y, x, the BITMAPINFO and
-   the whole DIB's bits */
-BOOL mf_stretchdib(HDC h, int xd, int yd, int wd, int hd, int xs, int ys, int ws, int hs,
-                   const void __far *bits, const void __far *bmi, WORD usage, DWORD rop)
-{
     WORD head;
-    DWORD nb;
+    DWORD size;
     WORD __far *p;
     if (!bmi || !bits)
         return FALSE;
     head = dib_head(bmi, usage);
-    nb = dib_lines(bmi, dib_height(bmi));
-    p = mf_begin(h, META_STRETCHDIB, 11 + (head + nb + 1) / 2);
+    size = dib_lines(bmi, n);
+    p = mf_begin(h, MR_SETDIBTODEV, 9 + (head + size + 1) / 2);
     if (!p)
         return FALSE;
-    p[0] = LOWORD(rop); p[1] = HIWORD(rop); p[2] = usage;
-    p[3] = hs; p[4] = ws; p[5] = ys; p[6] = xs;
-    p[7] = hd; p[8] = wd; p[9] = yd; p[10] = xd;
-    mem_copy(p + 11, bmi, head);
-    dib_bits_copy(p, 11 * 2 + head, bits, nb);
+    p[0] = usage;
+    p[1] = n;
+    p[2] = start;
+    p[3] = ys;
+    p[4] = xs;
+    put_dib(put_rect(p + 5, x, y, cx, cy), bmi, head, bits, size);
     mf_end(h);
     return TRUE;
 }
 
-/* ---- CreateMetaFile, CloseMetaFile ---- */
-
-HDC GDIAPI CreateMetaFile(LPCSTR file)                             /* GDI.125 */
+/**
+ * @brief StretchDIBits (GD9): the raster operation, usage, the source's
+ *        height, width, y, x, the destination's height, width, y, x, the
+ *        BITMAPINFO and the whole DIB's bits.
+ * @param h     the metafile DC
+ * @param xd    the destination
+ * @param yd    ...
+ * @param wd    ...
+ * @param hd    ...
+ * @param xs    the source
+ * @param ys    ...
+ * @param ws    ...
+ * @param hs    ...
+ * @param bits  the DIB's bits
+ * @param bmi   its BITMAPINFO
+ * @param usage DIB_*
+ * @param rop   the raster operation
+ * @return FALSE when nothing was recorded
+ */
+BOOL mf_stretchdib(HDC h, int xd, int yd, int wd, int hd, int xs, int ys, int ws, int hs,
+                   const void __far *bits, const void __far *bmi, WORD usage, DWORD rop)
 {
-    HDC h;
-    LPMFDC m;
-    HGLOBAL g, name = 0;
-    if (file) {
-        /* the file is made now: a name it cannot have fails here */
-        int fh = _lcreat(file, 0);
-        WORD n = lstrlen(file) + 1;
-        if (fh == -1)
-            return 0;
-        _lclose(fh);
-        name = GlobalAlloc(GMEM_MOVEABLE, n);
-        if (!name)
-            return 0;
-        mem_copy(GlobalLock(name), file, n);
-        GlobalUnlock(name);
-        gdi_owns(name);
-    }
-    g = GlobalAlloc(GMEM_MOVEABLE, 512);
-    if (!g) {
-        if (name)
-            GlobalFree(name);
-        return 0;
-    }
-    gdi_owns(g);
-    h = obj_alloc(METAFILEDC_MAGIC, sizeof(MFDC));
-    if (!h) {
+    WORD head;
+    DWORD size;
+    WORD __far *p;
+    if (!bmi || !bits)
+        return FALSE;
+    head = dib_head(bmi, usage);
+    size = dib_lines(bmi, dib_height(bmi));
+    p = mf_begin(h, MR_STRETCHDIB, 11 + (head + size + 1) / 2);
+    if (!p)
+        return FALSE;
+    *(DWORD __far *)p = rop;
+    p[2] = usage;
+    p = put_rect(p + 3, xs, ys, ws, hs);
+    put_dib(put_rect(p, xd, yd, wd, hd), bmi, head, bits, size);
+    mf_end(h);
+    return TRUE;
+}
+
+/* ---- files ---- */
+
+/** @brief Frees a global block, if there is one. */
+static void drop(HGLOBAL g)
+{
+    if (g)
         GlobalFree(g);
-        if (name)
-            GlobalFree(name);
-        return 0;
-    }
-    m = mf_get(h);
-    m->hMem = g;
-    m->used = MH_WORDS * 2;
-    m->maxRec = 3;                      /* the end record */
-    m->hPen = stock[7];                 /* BLACK_PEN */
-    m->hBrush = stock[0];               /* WHITE_BRUSH */
-    m->hFont = stock[14];               /* GD9: DEVICE_DEFAULT_FONT */
-    m->hPal = stock[15];                /* DEFAULT_PALETTE */
-    m->hName = name;
-    m->hNextMf = mf_list;
-    mf_list = h;
-    return h;
 }
 
-static void mf_unlink(HDC h)
-{
-    HDC cur = mf_list, prev = 0;
-    while (cur) {
-        LPMFDC d = mf_get(cur);
-        if (!d)
-            break;
-        if (cur == h) {
-            if (prev)
-                mf_get(prev)->hNextMf = d->hNextMf;
-            else
-                mf_list = d->hNextMf;
-            return;
-        }
-        prev = cur;
-        cur = d->hNextMf;
-    }
-}
-
-static BOOL write_file(LPCSTR name, const void __far *p, DWORD n);
-static HGLOBAL disk_handle(const METAHEADER __far *mh, LPCSTR name, DWORD size);
-
-HANDLE GDIAPI CloseMetaFile(HDC h)                                 /* GDI.126 */
-{
-    LPMFDC m = mf_get(h);
-    HGLOBAL g, r;
-    LPMH mh;
-    BOOL ok;
-    if (!m)
-        return 0;
-    ok = mf_rec0(h, META_EOF);
-    m = mf_get(h);
-    mf_unlink(h);
-    g = m->hMem;
-    if (!ok || m->failed) {
-        GlobalFree(g);
-        r = 0;
-    } else {
-        mh = (LPMH)GlobalLock(g);
-        mh->mtType = 1;
-        mh->mtHeaderSize = MH_WORDS;
-        mh->mtVersion = 0x300;
-        mh->mtSize = m->used / 2;
-        mh->mtNoObjects = m->maxObj;
-        mh->mtMaxRecord = m->maxRec;
-        mh->mtNoParameters = 0;
-        GlobalUnlock(g);
-        r = GlobalReAlloc(g, m->used + MH_SLACK, GMEM_MOVEABLE);
-        if (!r)
-            r = g;
-        m = mf_get(h);
-        if (m->hName) {
-            /* a disk metafile: the file, and a handle naming it */
-            LPCSTR name = GlobalLock(m->hName);
-            /* GD9: the file's header says mtType 1, the handle's 2 */
-            mh = (LPMH)GlobalLock(r);
-            ok = write_file(name, mh, m->used);
-            g = ok ? disk_handle(mh, name, 0) : 0;
-            GlobalUnlock(r);
-            GlobalFree(r);
-            m = mf_get(h);
-            GlobalUnlock(m->hName);
-            r = g;
-        }
-    }
-    m = mf_get(h);
-    if (m->hName)
-        GlobalFree(m->hName);
-    if (m->hSlots)
-        GlobalFree(m->hSlots);
-    obj_free(h);
-    return r;
-}
-
-/* ---- the metafile's handle ---- */
-
+/**
+ * @brief Writes a file.
+ * @param name its name
+ * @param p    what goes in, from a block's start (at offset 0)
+ * @param n    the bytes
+ * @return FALSE when it could not be written
+ */
 static BOOL write_file(LPCSTR name, const void __far *p, DWORD n)
 {
     int fh = _lcreat(name, 0);
     DWORD at = 0;
-    BOOL ok;
     if (fh == -1)
         return FALSE;
-    ok = TRUE;
-    /* in pieces of 32K from the block's start (p at offset 0): none
-       crosses 64K */
-    while (n && ok) {
-        WORD k = n > 0x8000L ? 0x8000 : (WORD)n;
-        ok = _lwrite(fh, hp((void __far *)p, at), k) == k;
+    while (at < n) {
+        WORD k = (WORD)min(n - at, (DWORD)FILE_PIECE);
+        if (_lwrite(fh, huge_ptr((void __far *)p, at), k) != k)
+            break;
         at += k;
-        n -= k;
     }
     _lclose(fh);
-    return ok;
+    return at >= n;
 }
 
-/* a disk metafile's handle (GD9: GDI's block of C0h bytes as KRNL386
-   gives it): the header with mtType 2, a word, the file's size (a DWORD,
-   as GetMetaFile leaves it), then the file's OFSTRUCT from KERNEL's
-   OpenFile (its path at offset 20h) */
-#define DH_OF 24
-#define DH_SIZE 0xC0
-#define DH_NAME(p) ((LPCSTR)(p) + DH_OF + 8)
-
-static HGLOBAL disk_handle(const METAHEADER __far *mh, LPCSTR name, DWORD size)
+/**
+ * @brief Reads a disk metafile.
+ * @param name its name
+ * @param size receives its bytes
+ * @return a new block with its contents; 0: not there, or shorter than a
+ *         header
+ */
+static HGLOBAL read_file(LPCSTR name, DWORD *size)
 {
-    HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, DH_SIZE);
-    BYTE __far *p;
-    int fh;
-    if (!g)
-        return 0;
-    gdi_owns(g);
-    p = GlobalLock(g);
-    mem_copy(p, mh, sizeof(METAHEADER));
-    ((LPMH)p)->mtType = 2;
-    *(DWORD __far *)(p + 20) = size;
-    fh = OpenFile(name, p + DH_OF, 0x4000);     /* OF_EXIST */
-    if (fh == -1)
-        lstrcpy((LPSTR)DH_NAME(p), name);
-    GlobalUnlock(g);
-    return g;
-}
-
-/* Schulman: the header's first fields are checked */
-static BOOL header_ok(const METAHEADER __far *mh)
-{
-    return (mh->mtType == 1 || mh->mtType == 2) && mh->mtHeaderSize == MH_WORDS &&
-           (mh->mtVersion == 0x300 || mh->mtVersion == 0x100);
-}
-
-BOOL GDIAPI IsValidMetaFile(HANDLE h)                              /* GDI.410 */
-{
-    LPMH mh;
-    BOOL ok;
-    if (!h || GlobalSize(h) < sizeof(METAHEADER))
-        return FALSE;
-    mh = (LPMH)GlobalLock(h);
-    if (!mh)
-        return FALSE;
-    ok = header_ok(mh);
-    GlobalUnlock(h);
-    return ok;
-}
-
-BOOL GDIAPI DeleteMetaFile(HANDLE h)                               /* GDI.127 */
-{
-    if (!IsValidMetaFile(h))
-        return FALSE;                   /* GD5: 3.1's answer for 0 */
-    return GlobalFree(h) == 0;
-}
-
-/* a disk metafile's contents, read into a new block (0: none) */
-static DWORD read_size;                 /* read_file's bytes */
-
-static HGLOBAL read_file(LPCSTR name)
-{
-    char of[136];
+    char of[136];                       /* an OFSTRUCT */
     int fh = OpenFile(name, of, 0);
-    long n;
-    HGLOBAL g;
+    DWORD n, at = 0;
+    HGLOBAL g = 0;
     BYTE __far *p;
-    DWORD at = 0;
     if (fh == -1)
         return 0;
-    n = _llseek(fh, 0, 2);
-    read_size = n;
+    *size = n = _llseek(fh, 0, 2);
     _llseek(fh, 0, 0);
-    g = n >= (long)sizeof(METAHEADER) ? GlobalAlloc(GMEM_MOVEABLE, n) : 0;
+    if ((long)n >= (long)sizeof(METAHEADER))
+        g = GlobalAlloc(GMEM_MOVEABLE, n);
     if (g) {
         p = GlobalLock(g);
-        while (n > 0) {
-            WORD k = n > 0x8000L ? 0x8000 : (WORD)n;
-            if (_lread(fh, hp(p, at), k) != k)
+        while (at < n) {
+            WORD k = (WORD)min(n - at, (DWORD)FILE_PIECE);
+            if (_lread(fh, huge_ptr(p, at), k) != k)
                 break;
             at += k;
-            n -= k;
         }
         GlobalUnlock(g);
-        if (n) {
+        if (at < n) {
             GlobalFree(g);
             g = 0;
         }
@@ -1328,112 +1250,376 @@ static HGLOBAL read_file(LPCSTR name)
     return g;
 }
 
-HANDLE GDIAPI GetMetaFile(LPCSTR name)                             /* GDI.124 */
+/* a disk metafile's handle (GD9: GDI's block of C0h bytes as KRNL386
+   gives it): the header with mtType 2, a word, the file's size (a DWORD,
+   as GetMetaFile leaves it), then the file's OFSTRUCT from KERNEL's
+   OpenFile (its path at offset 20h) */
+#define DH_FILESIZE 20
+#define DH_OF 24
+#define DH_SIZE 0xC0
+#define DH_NAME(p) ((LPSTR)(p) + DH_OF + 8)
+
+/**
+ * @brief Makes a disk metafile's handle.
+ * @param mh   the metafile's header
+ * @param name its file
+ * @param size the file's size to note
+ * @return the handle, or 0: no memory
+ */
+static HGLOBAL disk_handle(const METAHEADER __far *mh, LPCSTR name, DWORD size)
 {
-    HGLOBAL g = read_file(name), r;
-    LPMH mh;
+    HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, DH_SIZE);
+    BYTE __far *p;
     if (!g)
         return 0;
-    mh = GlobalLock(g);
-    /* GD9: the header is not checked (a placeable file gives a handle
-       IsValidMetaFile refuses) */
-    r = read_size >= sizeof(METAHEADER) ? disk_handle(mh, name, read_size) : 0;
+    gdi_owns(g);
+    p = GlobalLock(g);
+    *(LPMH)p = *mh;
+    ((LPMH)p)->mtType = MT_DISK;
+    *(DWORD __far *)(p + DH_FILESIZE) = size;
+    if (OpenFile(name, p + DH_OF, OF_EXIST) == -1)
+        lstrcpy(DH_NAME(p), name);
+    GlobalUnlock(g);
+    return g;
+}
+
+/* ---- CreateMetaFile, CloseMetaFile ---- */
+
+/**
+ * @brief Notes a disk metafile's name, and makes the file: a name it cannot
+ *        have fails here.
+ * @param file the name
+ * @return a block of GDI's with it, or 0
+ */
+static HGLOBAL name_block(LPCSTR file)
+{
+    int fh = _lcreat(file, 0);
+    WORD n = lstrlen(file) + 1;
+    HGLOBAL g;
+    if (fh == -1)
+        return 0;
+    _lclose(fh);
+    g = GlobalAlloc(GMEM_MOVEABLE, n);
+    if (g) {
+        mem_copy(GlobalLock(g), file, n);
+        GlobalUnlock(g);
+        gdi_owns(g);
+    }
+    return g;
+}
+
+/**
+ * @brief CreateMetaFile.
+ * @param file the file of a disk metafile, or NULL
+ * @return a metafile DC, or 0
+ */
+HDC GDIAPI CreateMetaFile(LPCSTR file)                             /* GDI.125 */
+{
+    HDC h;
+    LPMFDC m;
+    HGLOBAL g, name = 0;
+    if (file && !(name = name_block(file)))
+        return 0;
+    g = GlobalAlloc(GMEM_MOVEABLE, 512);
+    h = g ? obj_alloc(METAFILEDC_MAGIC, sizeof(MFDC)) : 0;
+    if (!h) {
+        drop(g);
+        drop(name);
+        return 0;
+    }
+    gdi_owns(g);
+    m = mf_get(h);
+    m->hMem = g;
+    m->used = MH_WORDS * 2;
+    m->room = GlobalSize(g);
+    m->maxRec = REC_HDR;                /* the end record */
+    m->hPen = stock[BLACK_PEN];
+    m->hBrush = stock[WHITE_BRUSH];
+    m->hFont = stock[DEVICE_DEFAULT_FONT];      /* (GD9) */
+    m->hPal = stock[DEFAULT_PALETTE];
+    m->hName = name;
+    m->hNextMf = mf_list;
+    mf_list = h;
+    return h;
+}
+
+/** @brief Takes a metafile DC off the list of open ones. */
+static void mf_unlink(HDC h)
+{
+    HDC cur = mf_list, prev = 0, next = mf_get(h)->hNextMf;
+    while (cur && cur != h) {
+        LPMFDC m = mf_get(cur);
+        prev = cur;
+        cur = m ? m->hNextMf : 0;
+    }
+    if (!cur)
+        return;
+    if (prev)
+        mf_get(prev)->hNextMf = next;
+    else
+        mf_list = next;
+}
+
+/**
+ * @brief Finishes a metafile's block: the header, and its size (MH_SLACK).
+ * @param h the metafile DC, its records complete
+ * @return the block
+ */
+static HGLOBAL mf_finish(HDC h)
+{
+    LPMFDC m = mf_get(h);
+    HGLOBAL g = m->hMem, r;
+    LPMH mh = GlobalLock(g);
+    mh->mtType = MT_MEMORY;
+    mh->mtHeaderSize = MH_WORDS;
+    mh->mtVersion = 0x300;
+    mh->mtSize = m->used / 2;
+    mh->mtNoObjects = m->maxObj;
+    mh->mtMaxRecord = m->maxRec;
+    mh->mtNoParameters = 0;
+    GlobalUnlock(g);
+    r = GlobalReAlloc(g, m->used + MH_SLACK, GMEM_MOVEABLE);
+    return r ? r : g;
+}
+
+/**
+ * @brief Writes a finished metafile to its file (GD9: the file's header says
+ *        mtType 1, the handle's 2).
+ * @param g    the metafile's block; it is freed
+ * @param name the block with the file's name
+ * @param used the metafile's bytes
+ * @return a handle naming the file, or 0
+ */
+static HGLOBAL mf_to_disk(HGLOBAL g, HGLOBAL name, DWORD used)
+{
+    LPMH mh = GlobalLock(g);
+    LPCSTR file = GlobalLock(name);
+    HGLOBAL r = write_file(file, mh, used) ? disk_handle(mh, file, 0) : 0;
+    GlobalUnlock(name);
     GlobalUnlock(g);
     GlobalFree(g);
     return r;
 }
 
-/* the metafile's records in memory: the handle itself (memory), or a new
-   block with the file's contents (disk; *tmp set) */
-static HGLOBAL mf_bits(HANDLE h, int *tmp)
+/** @brief CloseMetaFile. @param h the metafile DC @return the metafile, or 0 */
+HANDLE GDIAPI CloseMetaFile(HDC h)                                 /* GDI.126 */
 {
-    LPMH mh;
-    HGLOBAL g = 0;
-    *tmp = 0;
-    if (!IsValidMetaFile(h))
+    LPMFDC m = mf_get(h);
+    HGLOBAL r = 0;
+    if (!m)
         return 0;
-    mh = GlobalLock(h);
-    if (mh->mtType == 2) {
-        g = read_file(DH_NAME(mh));
-        *tmp = 1;
+    if (mf_rec0(h, MR_EOF)) {
+        r = mf_finish(h);
+        m = mf_get(h);
+        if (m->hName)
+            r = mf_to_disk(r, m->hName, m->used);
     } else
-        g = h;
-    GlobalUnlock(h);
-    return g;
-}
-
-/* the words of a metafile up to and with its first end record */
-static DWORD words_to_eof(LPMH mh, DWORD size)
-{
-    DWORD at = mh->mtHeaderSize;
-    while (at + 3 <= size) {
-        DWORD rs = hp_dword(mh, at * 2);
-        WORD fn = *(WORD __far *)hp(mh, at * 2 + 4);
-        if (!fn || rs < 3)
-            return at + 3;
-        at += rs;
-    }
-    return size;
-}
-
-/* GD9, what 3.1's copies hold: memory to memory, and a file to a file,
-   the same words; a file to memory 3 words more (mtSize too; 3.1 leaves
-   whatever was in memory there, w16 zeros); memory to a file the words up
-   to the end record, the header (and the handle) saying 3 words more than
-   the source */
-HANDLE GDIAPI CopyMetaFile(HANDLE h, LPCSTR name)                  /* GDI.151 */
-{
-    int tmp;
-    HGLOBAL src = mf_bits(h, &tmp), r = 0;
-    DWORD n, words;
-    LPMH mh;
-    if (!src)
-        return 0;
-    mh = GlobalLock(src);
-    words = mh->mtSize;
-    if (words > GlobalSize(src) / 2)    /* (not words * 2: it wraps) */
-        words = GlobalSize(src) / 2;
-    if (name) {
-        WORD t = mh->mtType;
-        DWORD sz = mh->mtSize;
-        n = tmp ? words * 2 : words_to_eof(mh, words) * 2;
-        mh->mtType = 1;
-        if (!tmp)
-            mh->mtSize = sz + 3;
-        if (write_file(name, mh, n))
-            r = disk_handle(mh, name, 0);
-        mh->mtType = t;
-        mh->mtSize = sz;
-    } else {
-        n = words * 2 + (tmp ? 6 : 0);
-        r = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, n + MH_SLACK);
-        if (r) {
-            BYTE __far *d = GlobalLock(r);
-            gdi_owns(r);
-            huge_copy(d, 0, mh, 0, words * 2);
-            ((LPMH)d)->mtType = 1;
-            ((LPMH)d)->mtSize = n / 2;
-            GlobalUnlock(r);
-        }
-    }
-    GlobalUnlock(src);
-    if (tmp)
-        GlobalFree(src);
+        GlobalFree(m->hMem);
+    mf_unlink(h);
+    m = mf_get(h);
+    drop(m->hName);
+    drop(m->hSlots);
+    obj_free(h);
     return r;
 }
 
+/* ---- the metafile's handle ---- */
+
+/**
+ * @brief IsValidMetaFile: Schulman: the header's first fields are checked.
+ * @param h any handle
+ * @return TRUE for a memory or disk metafile
+ */
+BOOL GDIAPI IsValidMetaFile(HANDLE h)                              /* GDI.410 */
+{
+    LPMH mh;
+    BOOL ok;
+    if (!h || GlobalSize(h) < sizeof(METAHEADER))
+        return FALSE;
+    mh = GlobalLock(h);
+    if (!mh)
+        return FALSE;
+    ok = (mh->mtType == MT_MEMORY || mh->mtType == MT_DISK) && mh->mtHeaderSize == MH_WORDS &&
+         (mh->mtVersion == 0x300 || mh->mtVersion == 0x100);
+    GlobalUnlock(h);
+    return ok;
+}
+
+/** @brief DeleteMetaFile. @return FALSE for no metafile (GD5: 3.1's answer for 0) */
+BOOL GDIAPI DeleteMetaFile(HANDLE h)                               /* GDI.127 */
+{
+    return IsValidMetaFile(h) && GlobalFree(h) == 0;
+}
+
+/**
+ * @brief GetMetaFile. GD9: the header is not checked (a placeable file gives
+ *        a handle IsValidMetaFile refuses).
+ * @param name a disk metafile's file
+ * @return a handle for it, or 0
+ */
+HANDLE GDIAPI GetMetaFile(LPCSTR name)                             /* GDI.124 */
+{
+    DWORD size;
+    HGLOBAL g = read_file(name, &size), r;
+    if (!g)
+        return 0;
+    r = disk_handle(GlobalLock(g), name, size);
+    GlobalUnlock(g);
+    GlobalFree(g);
+    return r;
+}
+
+/* a metafile's records in memory */
+typedef struct {
+    HGLOBAL h;                          /* the block: the metafile itself, or */
+    BOOL disk;                          /* a new one with its file's contents */
+    LPMH mh;                            /* locked */
+    DWORD words;                        /* mtSize, at most what the block has */
+} MFBITS;
+
+/**
+ * @brief Opens a metafile's records.
+ * @param h the metafile
+ * @param b receives them; bits_close ends their use
+ * @return FALSE for no metafile, or a disk one whose file cannot be read
+ */
+static BOOL bits_open(HANDLE h, MFBITS *b)
+{
+    LPMH mh;
+    DWORD size;
+    if (!IsValidMetaFile(h))
+        return FALSE;
+    mh = GlobalLock(h);
+    b->disk = mh->mtType == MT_DISK;
+    b->h = b->disk ? read_file(DH_NAME(mh), &size) : h;
+    GlobalUnlock(h);
+    if (!b->h)
+        return FALSE;
+    b->mh = GlobalLock(b->h);
+    size = GlobalSize(b->h) / 2;        /* (not mtSize * 2: it wraps) */
+    b->words = min(b->mh->mtSize, size);
+    return TRUE;
+}
+
+/** @brief Ends the use of a metafile's records. */
+static void bits_close(MFBITS *b)
+{
+    GlobalUnlock(b->h);
+    if (b->disk)
+        GlobalFree(b->h);
+}
+
+/**
+ * @brief A record's size and number.
+ * @param mh the metafile
+ * @param at the record's place, in words
+ * @param fn receives the number
+ * @return the size in words
+ */
+static DWORD rec_at(LPMH mh, DWORD at, WORD *fn)
+{
+    /* (word by word: the record may lie across 64K) */
+    WORD lo = *(WORD __far *)huge_ptr(mh, at * 2), hi = *(WORD __far *)huge_ptr(mh, at * 2 + 2);
+    *fn = *(WORD __far *)huge_ptr(mh, at * 2 + 4);
+    return MAKELONG(lo, hi);
+}
+
+/** @brief The words of a metafile up to and with its first end record. */
+static DWORD words_to_eof(const MFBITS *b)
+{
+    DWORD at = b->mh->mtHeaderSize;
+    while (at + REC_HDR <= b->words) {
+        WORD fn;
+        DWORD size = rec_at(b->mh, at, &fn);
+        if (!fn || size < REC_HDR)
+            return at + REC_HDR;
+        at += size;
+    }
+    return b->words;
+}
+
+/**
+ * @brief CopyMetaFile to a file. GD9, what 3.1's copies hold: a file to a
+ *        file, the same words; memory to a file, the words up to the end
+ *        record, the header (and the handle) saying 3 words more than the
+ *        source.
+ * @param b    the source
+ * @param name the file
+ * @return a handle naming it, or 0
+ */
+static HGLOBAL copy_to_file(MFBITS *b, LPCSTR name)
+{
+    LPMH mh = b->mh;
+    WORD type = mh->mtType;
+    DWORD size = mh->mtSize, words = b->disk ? b->words : words_to_eof(b);
+    HGLOBAL r = 0;
+    mh->mtType = MT_MEMORY;             /* (the source is put right again) */
+    if (!b->disk)
+        mh->mtSize = size + REC_HDR;
+    if (write_file(name, mh, words * 2))
+        r = disk_handle(mh, name, 0);
+    mh->mtType = type;
+    mh->mtSize = size;
+    return r;
+}
+
+/**
+ * @brief CopyMetaFile to memory (GD9): memory to memory, the same words; a
+ *        file to memory 3 words more (mtSize too; 3.1 leaves whatever was in
+ *        memory there, w16 zeros).
+ * @param b the source
+ * @return the copy, or 0
+ */
+static HGLOBAL copy_to_memory(MFBITS *b)
+{
+    DWORD words = b->words + (b->disk ? REC_HDR : 0);
+    HGLOBAL r = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, words * 2 + MH_SLACK);
+    LPMH d;
+    if (!r)
+        return 0;
+    gdi_owns(r);
+    d = GlobalLock(r);
+    huge_copy(d, 0, b->mh, 0, b->words * 2);
+    d->mtType = MT_MEMORY;
+    d->mtSize = words;
+    GlobalUnlock(r);
+    return r;
+}
+
+/**
+ * @brief CopyMetaFile.
+ * @param h    the metafile
+ * @param name the file of a disk copy, or NULL for one in memory
+ * @return the copy, or 0
+ */
+HANDLE GDIAPI CopyMetaFile(HANDLE h, LPCSTR name)                  /* GDI.151 */
+{
+    MFBITS b;
+    HGLOBAL r;
+    if (!bits_open(h, &b))
+        return 0;
+    r = name ? copy_to_file(&b, name) : copy_to_memory(&b);
+    bits_close(&b);
+    return r;
+}
+
+/** @brief GetMetaFileBits: the same handle. @return it, or 0 for no metafile */
 HGLOBAL GDIAPI GetMetaFileBits(HANDLE h)                           /* GDI.159 */
 {
     return IsValidMetaFile(h) ? h : 0;
 }
 
+/** @brief SetMetaFileBits: the same handle. @return it, or 0 for no metafile */
 HANDLE GDIAPI SetMetaFileBits(HGLOBAL h)                           /* GDI.160 */
 {
     return IsValidMetaFile(h) ? h : 0;
 }
 
-/* the block becomes GDI's (SDK: so that OLE's metafiles outlive the
-   program) */
+/**
+ * @brief SetMetaFileBitsBetter: the block becomes GDI's (SDK: so that OLE's
+ *        metafiles outlive the program).
+ * @return the same handle, or 0 for no metafile
+ */
 HANDLE GDIAPI SetMetaFileBitsBetter(HGLOBAL h)                     /* GDI.196 */
 {
     if (!IsValidMetaFile(h))
@@ -1442,528 +1628,634 @@ HANDLE GDIAPI SetMetaFileBitsBetter(HGLOBAL h)                     /* GDI.196 */
     return h;
 }
 
-/* ---- playback ---- */
+/* ---- playback: does a record hold what playing it reads? ---- */
+
+/**
+ * @brief Does a packed DIB's header and colour table fit in its record
+ *        (counted without wrapping)?
+ * @param bmi   the DIB
+ * @param words the record's words from there on
+ * @param usage DIB_*
+ */
+static BOOL dib_fits(const void __far *bmi, WORD words, WORD usage)
+{
+    LPBMIH bi = (LPBMIH)bmi;
+    DWORD bytes = (DWORD)words * 2, n;
+    if (bytes < 4)
+        return FALSE;
+    if (bi->biSize == sizeof(BITMAPCOREHEADER))
+        return bytes >= sizeof(BITMAPCOREHEADER) && dib_head(bmi, usage) <= bytes;
+    if (bytes < sizeof(BITMAPINFOHEADER) || bi->biSize > bytes)
+        return FALSE;
+    n = bi->biClrUsed ? bi->biClrUsed : dib_ncolors(bi->biBitCount);
+    return n <= bytes && bi->biSize + n * (usage == DIB_PAL_COLORS ? 2 : 4) <= bytes;
+}
+
+/** @brief Do a PolyPolygon record's counts and points fit? @param p its words @param words they */
+static BOOL polypoly_fits(const WORD __far *p, WORD words)
+{
+    DWORD need = 1 + (DWORD)p[0];
+    WORD i;
+    if (need > words)
+        return FALSE;
+    for (i = 1; i <= p[0]; i++)
+        need += 2 * (DWORD)p[i];
+    return need <= words;
+}
+
+/** The words of n bytes. */
+#define WORDS_OF(n) (((DWORD)(n) + 1) / 2)
+
+/**
+ * @brief Does a record hold what playing it reads: its function's fixed
+ *        words, and the counts and DIB headers it carries? (A damaged
+ *        metafile's or a program's own record that does not is passed over,
+ *        as an unknown one.)
+ * @param fn    the record's number
+ * @param p     its parameters
+ * @param words how many there are
+ */
+static BOOL rec_fits(WORD fn, const WORD __far *p, WORD words)
+{
+    switch (fn) {
+    case MR_CREATEFONTINDIRECT:         /* (as much of either as there is) */
+    case MR_CREATEREGION:
+        return TRUE;
+    case MR_CREATEPENINDIRECT:
+        return words >= 5;
+    case MR_CREATEBRUSHINDIRECT:
+        return words >= 4;
+    case MR_SELECTPALETTE:
+        return words >= 1;
+    case MR_TEXTOUT:
+        return words >= 1 && 3 + WORDS_OF(p[0]) <= words;
+    case MR_EXTTEXTOUT:
+        return words >= 4 && (p[3] ? 8 : 4) + WORDS_OF(p[2]) <= words;
+    case MR_POLYGON:
+    case MR_POLYLINE:
+        return words >= 1 && 1 + 2 * (DWORD)p[0] <= words;
+    case MR_POLYPOLYGON:
+        return words >= 1 && polypoly_fits(p, words);
+    case MR_ESCAPE:
+        return words >= 2 && 2 + WORDS_OF(p[1]) <= words;
+    case MR_CREATEPALETTE:
+    case MR_ANIMATEPALETTE:
+    case MR_SETPALENTRIES:
+        return words >= 2 && 2 + 2 * (DWORD)p[1] <= words;
+    case MR_DIBCREATEPATTERNBRUSH:
+        return words >= 2 && (p[0] != BS_PATTERN || dib_fits(p + 2, words - 2, DIB_RGB_COLORS));
+    case MR_DIBBITBLT:
+        return words >= 9 && (words == 9 || dib_fits(p + 8, words - 8, DIB_RGB_COLORS));
+    case MR_DIBSTRETCHBLT:
+        return words >= 10 && (words == 10 || dib_fits(p + 10, words - 10, DIB_RGB_COLORS));
+    case MR_SETDIBTODEV:
+        return words >= 9 && dib_fits(p + 9, words - 9, p[0]);
+    case MR_STRETCHDIB:
+        return words >= 11 && dib_fits(p + 11, words - 11, p[2]);
+    }
+    return words >= fn >> 8;            /* (the number says how many it has) */
+}
+
+/* ---- playback: the records ----
+
+   Each play_* function plays the records of one kind and returns FALSE for
+   a number that is not of its kind. p is the record's parameters, words
+   how many; ht the handle table, n its slots. */
 
 typedef int (__far __pascal *MFENUMPROC)(HDC, HANDLE __far *, LPMR, int, DWORD);
 
-/* the slot a created object goes into: the lowest free one (-1: none) */
-static int ht_free(HANDLE __far *ht, WORD n)
+/** Two of a record's words as a DWORD. */
+#define PDWORD(p) (*(const DWORD __far *)(p))
+
+/** @brief Plays the records that set the DC's attributes. */
+static BOOL play_attribute(HDC h, WORD fn, const WORD __far *p)
 {
-    WORD i;
-    for (i = 0; i < n; i++)
-        if (!ht[i])
-            return i;
-    return -1;
-}
-
-static void ht_put(HANDLE __far *ht, WORD n, HANDLE obj)
-{
-    int i = ht_free(ht, n);
-    if (i >= 0)
-        ht[i] = obj;
-    else if (obj)
-        DeleteObject(obj);
-}
-
-
-
-/* the selected object of h of the kind of obj (0: none, or not a DC) */
-static HANDLE selected_kind(HDC h, HANDLE obj)
-{
-    LPDC dc = dc_get(h);
-    WORD m = obj_magic(obj) & MAGIC_MASK;
-    if (!dc)
-        return 0;
-    switch (m) {
-    case PEN_MAGIC: return dc->hPen;
-    case BRUSH_MAGIC: return dc->hBrush;
-    case FONT_MAGIC: return dc->hFont;
-    case PAL_MAGIC: return dc->hPal;
+    switch (fn) {
+    case MR_SETBKCOLOR: SetBkColor(h, PDWORD(p)); break;
+    case MR_SETBKMODE: SetBkMode(h, p[0]); break;
+    case MR_SETMAPMODE: SetMapMode(h, p[0]); break;
+    case MR_SETROP2: SetROP2(h, p[0]); break;
+    case MR_SETRELABS: SetRelAbs(h, p[0]); break;
+    case MR_SETPOLYFILLMODE: SetPolyFillMode(h, p[0]); break;
+    case MR_SETSTRETCHBLTMODE: SetStretchBltMode(h, p[0]); break;
+    case MR_SETTEXTCHAREXTRA: SetTextCharacterExtra(h, p[0]); break;
+    case MR_SETTEXTCOLOR: SetTextColor(h, PDWORD(p)); break;
+    case MR_SETTEXTJUSTIFICATION: SetTextJustification(h, p[1], p[0]); break;
+    case MR_SETTEXTALIGN: SetTextAlign(h, p[0]); break;
+    case MR_SETMAPPERFLAGS: SetMapperFlags(h, PDWORD(p)); break;
+    case MR_SETWINDOWORG: SetWindowOrg(h, p[1], p[0]); break;
+    case MR_SETWINDOWEXT: SetWindowExt(h, p[1], p[0]); break;
+    case MR_SETVIEWPORTORG: SetViewportOrg(h, p[1], p[0]); break;
+    case MR_SETVIEWPORTEXT: SetViewportExt(h, p[1], p[0]); break;
+    case MR_OFFSETWINDOWORG: OffsetWindowOrg(h, p[1], p[0]); break;
+    case MR_SCALEWINDOWEXT: ScaleWindowExt(h, p[3], p[2], p[1], p[0]); break;
+    case MR_OFFSETVIEWPORTORG: OffsetViewportOrg(h, p[1], p[0]); break;
+    case MR_SCALEVIEWPORTEXT: ScaleViewportExt(h, p[3], p[2], p[1], p[0]); break;
+    case MR_EXCLUDECLIPRECT: ExcludeClipRect(h, p[3], p[2], p[1], p[0]); break;
+    case MR_INTERSECTCLIPRECT: IntersectClipRect(h, p[3], p[2], p[1], p[0]); break;
+    case MR_OFFSETCLIPRGN: OffsetClipRgn(h, p[1], p[0]); break;
+    case MR_SAVEDC:                     /* GD9: as the DC has them; a level */
+        SaveDC(h);                      /* saved stays when the play ends */
+        break;
+    case MR_RESTOREDC:                  /* GD9: also below the metafile's own */
+        RestoreDC(h, (short)p[0]);
+        break;
+    default: return FALSE;
     }
-    return 0;
+    return TRUE;
 }
 
-/* a DIB record's bitmap: a monochrome bitmap for a 1-bit DIB (so that the
-   DC's colours apply as for a monochrome source, GD9's playback), else
-   one of the device's format */
-static HDC dib_source(HDC h, const void __far *bmi, const void __far *bits, HBITMAP *hbm,
-                      HBITMAP *old)
+/** @brief Plays an ExtTextOut record; the widths are given when they are there. */
+static void play_exttext(HDC h, const WORD __far *p, WORD words)
 {
-    const BMIH __far *bi = bmi;
-    HDC s;
-    int w = bi->biSize == 12 ? ((const short __far *)bmi)[2] : (int)bi->biWidth;
-    int y = (int)dib_height(bmi);
-    WORD bpp = bi->biSize == 12 ? ((const WORD __far *)bmi)[5] : bi->biBitCount;
-    (void)h;
-    *hbm = 0;
-    s = CreateCompatibleDC(0);
+    WORD n = p[2], opt = p[3], at = opt ? 8 : 4, k = (WORD)WORDS_OF(n);
+    const short __far *dx = 0;
+    if (n && words >= (DWORD)at + k + n)
+        dx = (const short __far *)(p + at + k);
+    ExtTextOut(h, p[1], p[0], opt, opt ? (const RECT __far *)(p + 4) : 0, (LPCSTR)(p + at), n, dx);
+}
+
+/** @brief Plays the records that draw figures and text. */
+static BOOL play_figure(HDC h, WORD fn, const WORD __far *p, WORD words)
+{
+    switch (fn) {
+    case MR_LINETO: LineTo(h, p[1], p[0]); break;
+    case MR_MOVETO: MoveTo(h, p[1], p[0]); break;
+    case MR_ARC: Arc(h, p[7], p[6], p[5], p[4], p[3], p[2], p[1], p[0]); break;
+    case MR_PIE: Pie(h, p[7], p[6], p[5], p[4], p[3], p[2], p[1], p[0]); break;
+    case MR_CHORD: Chord(h, p[7], p[6], p[5], p[4], p[3], p[2], p[1], p[0]); break;
+    case MR_ELLIPSE: Ellipse(h, p[3], p[2], p[1], p[0]); break;
+    case MR_RECTANGLE: Rectangle(h, p[3], p[2], p[1], p[0]); break;
+    case MR_ROUNDRECT: RoundRect(h, p[5], p[4], p[3], p[2], p[1], p[0]); break;
+    case MR_FLOODFILL: FloodFill(h, p[3], p[2], PDWORD(p)); break;
+    case MR_EXTFLOODFILL: ExtFloodFill(h, p[4], p[3], PDWORD(p + 1), p[0]); break;
+    case MR_PATBLT: PatBlt(h, p[5], p[4], p[3], p[2], PDWORD(p)); break;
+    case MR_SETPIXEL: SetPixel(h, p[3], p[2], PDWORD(p)); break;
+    case MR_POLYGON: Polygon(h, (const POINT __far *)(p + 1), p[0]); break;
+    case MR_POLYLINE: Polyline(h, (const POINT __far *)(p + 1), p[0]); break;
+    case MR_POLYPOLYGON:
+        PolyPolygon(h, (const POINT __far *)(p + 1 + p[0]), (const int __far *)(p + 1), p[0]);
+        break;
+    case MR_TEXTOUT: {
+        const WORD __far *at = p + 1 + (WORD)WORDS_OF(p[0]);
+        TextOut(h, at[1], at[0], (LPCSTR)(p + 1), p[0]);
+        break;
+    }
+    case MR_EXTTEXTOUT: play_exttext(h, p, words); break;
+    case MR_ESCAPE: Escape(h, p[0], p[1], (LPCSTR)(p + 2), 0); break;
+    default: return FALSE;
+    }
+    return TRUE;
+}
+
+/**
+ * @brief Makes a DIB record's bitmap again: a monochrome bitmap for a 1-bit
+ *        DIB (so that the DC's colours apply as for a monochrome source,
+ *        GD9's playback), else one of the device's format.
+ * @param dib the packed DIB
+ * @param old receives what the DC had selected
+ * @return a memory DC with the bitmap selected (dib_source_free), or 0
+ */
+static HDC dib_source(const void __far *dib, HBITMAP *old)
+{
+    HDC s = CreateCompatibleDC(0);
+    HBITMAP hbm;
+    DIBFORMAT f;
+    int w, y;
     if (!s)
         return 0;
-    *hbm = bpp == 1 ? CreateBitmap(w, y, 1, 1, 0) : bm_screen(w, y);
-    if (*hbm)
-        SetDIBits(s, *hbm, 0, y, bits, (void __far *)bmi, 0);
-    if (!*hbm) {
+    dib_format(dib, &f);
+    w = (int)f.width;
+    y = (int)dib_height(dib);
+    hbm = f.bpp == 1 ? CreateBitmap(w, y, 1, 1, 0) : bm_screen(w, y);
+    if (!hbm) {
         DeleteDC(s);
         return 0;
     }
-    *old = SelectObject(s, *hbm);
+    SetDIBits(s, hbm, 0, y, (const BYTE __far *)dib + dib_head(dib, DIB_RGB_COLORS),
+              (void __far *)dib, DIB_RGB_COLORS);
+    *old = SelectObject(s, hbm);
     return s;
 }
 
-static void dib_source_free(HDC s, HBITMAP hbm, HBITMAP old)
+/** @brief Frees dib_source's DC and bitmap. @param s the DC @param old what it had selected */
+static void dib_source_free(HDC s, HBITMAP old)
 {
-    SelectObject(s, old);
-    DeleteObject(hbm);
+    DeleteObject(SelectObject(s, old));
     DeleteDC(s);
 }
 
+/** @brief Plays the records that draw DIBs. */
+static BOOL play_dib(HDC h, WORD fn, const WORD __far *p, WORD words)
+{
+    HBITMAP old;
+    HDC s;
+    switch (fn) {
+    case MR_DIBBITBLT:
+        if (words == 9)                 /* no source */
+            PatBlt(h, p[8], p[7], p[6], p[5], PDWORD(p));
+        else if ((s = dib_source(p + 8, &old)) != 0) {
+            BitBlt(h, p[7], p[6], p[5], p[4], s, p[3], p[2], PDWORD(p));
+            dib_source_free(s, old);
+        }
+        break;
+    case MR_DIBSTRETCHBLT:
+        if (words > 10 && (s = dib_source(p + 10, &old)) != 0) {
+            StretchBlt(h, p[9], p[8], p[7], p[6], s, p[5], p[4], p[3], p[2], PDWORD(p));
+            dib_source_free(s, old);
+        }
+        break;
+    case MR_SETDIBTODEV: {
+        BYTE __far *bmi = (BYTE __far *)(p + 9);
+        SetDIBitsToDevice(h, p[8], p[7], p[6], p[5], p[4], p[3], p[2], p[1],
+                          bmi + dib_head(bmi, p[0]), bmi, p[0]);
+        break;
+    }
+    case MR_STRETCHDIB: {
+        BYTE __far *bmi = (BYTE __far *)(p + 11);
+        StretchDIBits(h, p[10], p[9], p[8], p[7], p[6], p[5], p[4], p[3],
+                      bmi + dib_head(bmi, p[2]), bmi, p[2], PDWORD(p));
+        break;
+    }
+    default: return FALSE;
+    }
+    return TRUE;
+}
+
+/** @brief The object in a slot of the handle table, 0 for none. */
+static HANDLE ht_get(const HANDLE __far *ht, WORD n, WORD i)
+{
+    return i < n ? ht[i] : 0;
+}
+
+/** @brief Puts a new object into the lowest free slot; without one it goes. */
+static void ht_put(HANDLE __far *ht, WORD n, HANDLE obj)
+{
+    WORD i;
+    for (i = 0; i < n; i++)
+        if (!ht[i]) {
+            ht[i] = obj;
+            return;
+        }
+    if (obj)
+        DeleteObject(obj);
+}
+
+/**
+ * @brief Deletes an object the metafile made (GD9: it goes even when it is
+ *        selected; the DC gets the stock one).
+ * @param h   the DC
+ * @param obj the object
+ */
+static void play_delete(HDC h, HANDLE obj)
+{
+    LPDC dc = dc_get(h);
+    if (dc)
+        switch (magic_of(obj)) {
+        case PEN_MAGIC:
+            if (dc->hPen == obj)
+                SelectObject(h, stock[BLACK_PEN]);
+            break;
+        case BRUSH_MAGIC:
+            if (dc->hBrush == obj)
+                SelectObject(h, stock[WHITE_BRUSH]);
+            break;
+        case FONT_MAGIC:
+            if (dc->hFont == obj)
+                SelectObject(h, stock[SYSTEM_FONT]);
+            break;
+        case PAL_MAGIC:
+            if (dc->hPal == obj)
+                GDISelectPalette(h, stock[DEFAULT_PALETTE], 0);
+            break;
+        }
+    DeleteObject(obj);
+}
+
+/** @brief Plays the records that use the objects made. */
+static BOOL play_object(HDC h, HANDLE __far *ht, WORD n, WORD fn, const WORD __far *p)
+{
+    HANDLE a, b;
+    switch (fn) {
+    case MR_SELECTOBJECT:
+    case MR_SELECTCLIPREGION:
+    case MR_SELECTPALETTE:
+    case MR_FILLREGION:
+    case MR_FRAMEREGION:
+    case MR_INVERTREGION:
+    case MR_PAINTREGION:
+    case MR_DELETEOBJECT:
+        break;
+    default:
+        return FALSE;
+    }
+    a = ht_get(ht, n, p[0]);
+    if (!a)
+        return TRUE;
+    switch (fn) {
+    case MR_SELECTOBJECT:
+    case MR_SELECTCLIPREGION: SelectObject(h, a); break;
+    case MR_SELECTPALETTE: GDISelectPalette(h, a, 0); break;
+    case MR_FILLREGION:
+        if ((b = ht_get(ht, n, p[1])) != 0)
+            FillRgn(h, a, b);
+        break;
+    case MR_FRAMEREGION:
+        if ((b = ht_get(ht, n, p[1])) != 0)
+            FrameRgn(h, a, b, p[3], p[2]);
+        break;
+    case MR_INVERTREGION: InvertRgn(h, a); break;
+    case MR_PAINTREGION: PaintRgn(h, a); break;
+    case MR_DELETEOBJECT:
+        play_delete(h, a);
+        ht[p[0]] = 0;
+        break;
+    }
+    return TRUE;
+}
+
+/**
+ * @brief Makes a recorded region again: each scan's rectangles joined.
+ * @param p     the record's parameters (make_region)
+ * @param words how many
+ * @return the region, or 0
+ */
 static HRGN region_of(const WORD __far *p, WORD words)
 {
-    /* the bands back into a region: each scan's rectangles OR'ed in */
     HRGN r = CreateRectRgn(0, 0, 0, 0), t;
-    WORD scans, s, at = 11;
-    if (!r || words < 11)
+    WORD scans, at = RGN_HEAD;
+    if (!r || words < RGN_HEAD)
         return r;
-    scans = p[5];
     t = CreateRectRgn(0, 0, 0, 0);
-    for (s = 0; s < scans && at + 3 <= words; s++) {
-        WORD cnt = p[at], top = p[at + 1], bottom = p[at + 2], j;
-        if ((DWORD)at + 3 + cnt + 1 > words)
+    for (scans = p[5]; scans && at + 3 <= words; scans--) {
+        const WORD __far *s = p + at;   /* the count, top, bottom, the x values */
+        WORD xs = s[0], j;
+        if ((DWORD)at + 4 + xs > words)
             break;
-        for (j = 0; j + 1 < cnt; j += 2) {
-            rgn_set_rect(t, p[at + 3 + j], top, p[at + 4 + j], bottom);
+        for (j = 0; j + 1 < xs; j += 2) {
+            rgn_set_rect(t, s[3 + j], s[1], s[4 + j], s[2]);
             rgn_combine(r, r, t, RGN_OR);
         }
-        at += 3 + cnt + 1;
+        at += 4 + xs;
     }
     DeleteObject(t);
     return r;
 }
 
-/* the fewest parameter words playing a record reads */
-static const struct { WORD fn; BYTE min; } rec_min[] = {
-    { META_SETBKCOLOR, 2 }, { META_SETBKMODE, 1 }, { META_SETMAPMODE, 1 },
-    { META_SETROP2, 1 }, { META_SETRELABS, 1 }, { META_SETPOLYFILLMODE, 1 },
-    { META_SETSTRETCHBLTMODE, 1 }, { META_SETTEXTCHAREXTRA, 1 },
-    { META_SETTEXTCOLOR, 2 }, { META_SETTEXTJUSTIFICATION, 2 },
-    { META_SETWINDOWORG, 2 }, { META_SETWINDOWEXT, 2 }, { META_SETVIEWPORTORG, 2 },
-    { META_SETVIEWPORTEXT, 2 }, { META_OFFSETWINDOWORG, 2 }, { META_SCALEWINDOWEXT, 4 },
-    { META_OFFSETVIEWPORTORG, 2 }, { META_SCALEVIEWPORTEXT, 4 }, { META_LINETO, 2 },
-    { META_MOVETO, 2 }, { META_EXCLUDECLIPRECT, 4 }, { META_INTERSECTCLIPRECT, 4 },
-    { META_ARC, 8 }, { META_ELLIPSE, 4 }, { META_FLOODFILL, 4 }, { META_EXTFLOODFILL, 5 },
-    { META_PIE, 8 }, { META_CHORD, 8 }, { META_RECTANGLE, 4 }, { META_ROUNDRECT, 6 },
-    { META_PATBLT, 6 }, { META_RESTOREDC, 1 }, { META_SETPIXEL, 4 },
-    { META_OFFSETCLIPRGN, 2 }, { META_TEXTOUT, 1 }, { META_EXTTEXTOUT, 4 },
-    { META_POLYGON, 1 }, { META_POLYLINE, 1 }, { META_POLYPOLYGON, 1 }, { META_ESCAPE, 2 },
-    { META_SETTEXTALIGN, 1 }, { META_SETMAPPERFLAGS, 2 }, { META_SELECTOBJECT, 1 },
-    { META_SELECTCLIPREGION, 1 }, { META_SELECTPALETTE, 1 }, { META_FILLREGION, 2 },
-    { META_FRAMEREGION, 4 }, { META_INVERTREGION, 1 }, { META_PAINTREGION, 1 },
-    { META_DELETEOBJECT, 1 }, { META_CREATEPENINDIRECT, 5 }, { META_CREATEBRUSHINDIRECT, 4 },
-    { META_CREATEPALETTE, 2 }, { META_DIBCREATEPATTERNBRUSH, 2 }, { META_DIBBITBLT, 9 },
-    { META_DIBSTRETCHBLT, 10 }, { META_SETDIBTODEV, 9 }, { META_STRETCHDIB, 11 },
-    { META_ANIMATEPALETTE, 2 }, { META_SETPALENTRIES, 2 }, { META_RESIZEPALETTE, 1 }
-};
-
-/* does a packed DIB's header and colour table fit in its record's
-   `words` from bmi (counted without wrapping) */
-static BOOL dib_fits(const void __far *bmi, WORD words, WORD usage)
+/** @brief Makes a pattern brush record's brush. @return it, or 0 */
+static HBRUSH pattern_of(const WORD __far *p, WORD words)
 {
-    const BMIH __far *bi = bmi;
-    DWORD bytes = (DWORD)words * 2, sz, n;
-    if (bytes < 4)
-        return FALSE;
-    sz = bi->biSize;
-    if (sz == 12)
-        return bytes >= 12 && dib_head(bmi, usage) <= bytes;
-    if (bytes < sizeof(BMIH) || sz > bytes)
-        return FALSE;
-    n = bi->biClrUsed;
-    if (!n && bi->biBitCount <= 8)
-        n = 1 << bi->biBitCount;
-    return n <= bytes && sz + n * (usage == 1 ? 2 : 4) <= bytes;
+    HBRUSH b = 0;
+    WORD size = (words - 2) * 2;
+    if (p[0] == BS_PATTERN) {           /* a bitmap's pattern: the bitmap made again */
+        HBITMAP old, hbm;
+        HDC s = dib_source(p + 2, &old);
+        if (s) {
+            hbm = SelectObject(s, old);
+            b = CreatePatternBrush(hbm);
+            DeleteObject(hbm);
+            DeleteDC(s);
+        }
+    } else if (size) {
+        HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, size);
+        if (g) {
+            mem_copy(GlobalLock(g), p + 2, size);
+            GlobalUnlock(g);
+            b = CreateDIBPatternBrush(g, p[1]);
+            GlobalFree(g);
+        }
+    }
+    return b;
 }
 
-/* does a record hold what playing it reads: its function's fixed words,
-   and the counts and DIB headers it carries (a damaged metafile's or a
-   program's own record that does not is passed over, as an unknown one) */
-static BOOL rec_fits(WORD fn, const WORD __far *p, WORD words)
+/** @brief Plays the records that make objects: each goes into the lowest free slot. */
+static BOOL play_create(HANDLE __far *ht, WORD n, WORD fn, const WORD __far *p, WORD words)
 {
-    WORD i;
-    DWORD need;
-    for (i = 0; i < sizeof rec_min / sizeof rec_min[0]; i++)
-        if (rec_min[i].fn == fn) {
-            if (words < rec_min[i].min)
-                return FALSE;
-            break;
-        }
+    HANDLE obj;
     switch (fn) {
-    case META_TEXTOUT:
-        return 3 + ((DWORD)p[0] + 1) / 2 <= words;
-    case META_EXTTEXTOUT:
-        return (p[3] ? 8 : 4) + ((DWORD)p[2] + 1) / 2 <= words;
-    case META_POLYGON:
-    case META_POLYLINE:
-        return 1 + 2 * (DWORD)p[0] <= words;
-    case META_POLYPOLYGON:
-        need = 1 + (DWORD)p[0];
-        if (need > words)
-            return FALSE;
-        for (i = 0; i < p[0]; i++)
-            need += 2 * (DWORD)p[1 + i];
-        return need <= words;
-    case META_ESCAPE:
-        return 2 + ((DWORD)p[1] + 1) / 2 <= words;
-    case META_CREATEPALETTE:
-    case META_ANIMATEPALETTE:
-    case META_SETPALENTRIES:
-        return 2 + 2 * (DWORD)p[1] <= words;
-    case META_DIBCREATEPATTERNBRUSH:
-        return p[0] != 3 || dib_fits(p + 2, words - 2, 0);
-    case META_DIBBITBLT:
-        return words == 9 || dib_fits(p + 8, words - 8, 0);
-    case META_DIBSTRETCHBLT:
-        return words == 10 || dib_fits(p + 10, words - 10, 0);
-    case META_SETDIBTODEV:
-        return dib_fits(p + 9, words - 9, p[0]);
-    case META_STRETCHDIB:
-        return dib_fits(p + 11, words - 11, p[2]);
+    case MR_CREATEPENINDIRECT: obj = CreatePenIndirect((const LOGPEN __far *)p); break;
+    case MR_CREATEBRUSHINDIRECT: {
+        LOGBRUSH lb = *(const LOGBRUSH __far *)p;
+        if (lb.lbStyle == BS_PATTERN || lb.lbStyle == BS_DIBPATTERN)
+            lb.lbStyle = BS_SOLID;      /* (no bitmap here) */
+        obj = CreateBrushIndirect(&lb);
+        break;
+    }
+    case MR_CREATEFONTINDIRECT: {
+        LOGFONT lf;
+        mem_set(&lf, 0, sizeof lf);
+        mem_copy(&lf, p, min(words, sizeof lf / 2) * 2);
+        lf.lfFaceName[LF_FACESIZE - 1] = 0;
+        obj = CreateFontIndirect(&lf);
+        break;
+    }
+    case MR_CREATEPALETTE: obj = CreatePalette(p); break;
+    case MR_CREATEREGION: obj = region_of(p, words); break;
+    case MR_DIBCREATEPATTERNBRUSH: obj = pattern_of(p, words); break;
+    default: return FALSE;
+    }
+    ht_put(ht, n, obj);
+    return TRUE;
+}
+
+/** @brief Plays the records that change the DC's palette. */
+static BOOL play_palette(HDC h, WORD fn, const WORD __far *p)
+{
+    const PALETTEENTRY __far *pe = (const PALETTEENTRY __far *)(p + 2);
+    LPDC dc;
+    HPALETTE pal;
+    if (fn == MR_REALIZEPALETTE) {
+        GDIRealizePalette(h);
+        return TRUE;
+    }
+    if (fn != MR_ANIMATEPALETTE && fn != MR_SETPALENTRIES && fn != MR_RESIZEPALETTE)
+        return FALSE;
+    dc = dc_get(h);
+    pal = dc ? dc->hPal : 0;
+    if (!pal)
+        return TRUE;
+    switch (fn) {
+    case MR_ANIMATEPALETTE: AnimatePalette(pal, p[0], p[1], pe); break;
+    case MR_SETPALENTRIES: SetPaletteEntries(pal, p[0], p[1], pe); break;
+    case MR_RESIZEPALETTE: ResizePalette(pal, p[0]); break;
     }
     return TRUE;
 }
 
-/* one record (also for PlayMetaFile and EnumMetaFile) */
+/**
+ * @brief PlayMetaFileRecord: one record (also for PlayMetaFile). One that is
+ *        not known, or too short for what it says, is passed over.
+ * @param h  the DC
+ * @param ht the handle table
+ * @param mr the record
+ * @param n  the table's slots
+ */
 void GDIAPI PlayMetaFileRecord(HDC h, HANDLE __far *ht, METARECORD __far *mr, WORD n) /* GDI.176 */
 {
     const WORD __far *p;
-    WORD words;
+    DWORD size;
+    WORD words, fn;
     if (!mr)
         return;
     p = mr->rdParm;
-    words = mr->rdSize > 3 ? (mr->rdSize > 0xFFFFL ? 0xFFFF : (WORD)(mr->rdSize - 3)) : 0;
-    if (!rec_fits(mr->rdFunction, p, words))
+    fn = mr->rdFunction;
+    size = mr->rdSize;
+    words = size > 0xFFFFL ? 0xFFFF : size > REC_HDR ? (WORD)size - REC_HDR : 0;
+    if (!rec_fits(fn, p, words))
         return;
-    switch (mr->rdFunction) {
-    case META_SETBKCOLOR: SetBkColor(h, MAKELONG(p[0], p[1])); break;
-    case META_SETBKMODE: SetBkMode(h, p[0]); break;
-    case META_SETMAPMODE: SetMapMode(h, p[0]); break;
-    case META_SETROP2: SetROP2(h, p[0]); break;
-    case META_SETRELABS: SetRelAbs(h, p[0]); break;
-    case META_SETPOLYFILLMODE: SetPolyFillMode(h, p[0]); break;
-    case META_SETSTRETCHBLTMODE: SetStretchBltMode(h, p[0]); break;
-    case META_SETTEXTCHAREXTRA: SetTextCharacterExtra(h, p[0]); break;
-    case META_SETTEXTCOLOR: SetTextColor(h, MAKELONG(p[0], p[1])); break;
-    case META_SETTEXTJUSTIFICATION: SetTextJustification(h, p[1], p[0]); break;
-    case META_SETWINDOWORG: SetWindowOrg(h, p[1], p[0]); break;
-    case META_SETWINDOWEXT: SetWindowExt(h, p[1], p[0]); break;
-    case META_SETVIEWPORTORG: SetViewportOrg(h, p[1], p[0]); break;
-    case META_SETVIEWPORTEXT: SetViewportExt(h, p[1], p[0]); break;
-    case META_OFFSETWINDOWORG: OffsetWindowOrg(h, p[1], p[0]); break;
-    case META_SCALEWINDOWEXT: ScaleWindowExt(h, p[3], p[2], p[1], p[0]); break;
-    case META_OFFSETVIEWPORTORG: OffsetViewportOrg(h, p[1], p[0]); break;
-    case META_SCALEVIEWPORTEXT: ScaleViewportExt(h, p[3], p[2], p[1], p[0]); break;
-    case META_LINETO: LineTo(h, p[1], p[0]); break;
-    case META_MOVETO: MoveTo(h, p[1], p[0]); break;
-    case META_EXCLUDECLIPRECT: ExcludeClipRect(h, p[3], p[2], p[1], p[0]); break;
-    case META_INTERSECTCLIPRECT: IntersectClipRect(h, p[3], p[2], p[1], p[0]); break;
-    case META_ARC: Arc(h, p[7], p[6], p[5], p[4], p[3], p[2], p[1], p[0]); break;
-    case META_ELLIPSE: Ellipse(h, p[3], p[2], p[1], p[0]); break;
-    case META_FLOODFILL: FloodFill(h, p[3], p[2], MAKELONG(p[0], p[1])); break;
-    case META_EXTFLOODFILL: ExtFloodFill(h, p[4], p[3], MAKELONG(p[1], p[2]), p[0]); break;
-    case META_PIE: Pie(h, p[7], p[6], p[5], p[4], p[3], p[2], p[1], p[0]); break;
-    case META_CHORD: Chord(h, p[7], p[6], p[5], p[4], p[3], p[2], p[1], p[0]); break;
-    case META_RECTANGLE: Rectangle(h, p[3], p[2], p[1], p[0]); break;
-    case META_ROUNDRECT: RoundRect(h, p[5], p[4], p[3], p[2], p[1], p[0]); break;
-    case META_PATBLT: PatBlt(h, p[5], p[4], p[3], p[2], MAKELONG(p[0], p[1])); break;
-    case META_SAVEDC:                   /* GD9: as the DC has them; a level */
-        SaveDC(h);                      /* saved stays when the play ends */
-        break;
-    case META_RESTOREDC:                /* GD9: also below the metafile's own */
-        RestoreDC(h, (short)p[0]);
-        break;
-    case META_SETPIXEL: SetPixel(h, p[3], p[2], MAKELONG(p[0], p[1])); break;
-    case META_OFFSETCLIPRGN: OffsetClipRgn(h, p[1], p[0]); break;
-    case META_TEXTOUT: {
-        WORD k = (WORD)(((DWORD)p[0] + 1) / 2);
-        if (words >= 3 + (DWORD)k)
-            TextOut(h, p[2 + k], p[1 + k], (LPCSTR)(p + 1), p[0]);
-        break;
-    }
-    case META_EXTTEXTOUT: {
-        WORD cnt = p[2], opt = p[3], at = opt ? 8 : 4, k = (WORD)(((DWORD)cnt + 1) / 2);
-        const short __far *dx = words >= (DWORD)at + k + cnt && cnt ? (const short __far *)(p + at + k) : 0;
-        ExtTextOut(h, p[1], p[0], opt, opt ? (const RECT __far *)(p + 4) : 0,
-                   (LPCSTR)(p + at), cnt, dx);
-        break;
-    }
-    case META_POLYGON: Polygon(h, (const POINT __far *)(p + 1), p[0]); break;
-    case META_POLYLINE: Polyline(h, (const POINT __far *)(p + 1), p[0]); break;
-    case META_POLYPOLYGON:
-        PolyPolygon(h, (const POINT __far *)(p + 1 + p[0]), (const int __far *)(p + 1), p[0]);
-        break;
-    case META_ESCAPE: Escape(h, p[0], p[1], (LPCSTR)(p + 2), 0); break;
-    case META_SETTEXTALIGN: SetTextAlign(h, p[0]); break;
-    case META_SETMAPPERFLAGS: SetMapperFlags(h, MAKELONG(p[0], p[1])); break;
-    case META_SELECTOBJECT:
-    case META_SELECTCLIPREGION:
-        if (p[0] < n && ht[p[0]])
-            SelectObject(h, ht[p[0]]);
-        break;
-    case META_SELECTPALETTE:
-        if (p[0] < n && ht[p[0]])
-            GDISelectPalette(h, ht[p[0]], 0);
-        break;
-    case META_REALIZEPALETTE: GDIRealizePalette(h); break;
-    case META_FILLREGION:
-        if (p[0] < n && p[1] < n && ht[p[0]] && ht[p[1]])
-            FillRgn(h, ht[p[0]], ht[p[1]]);
-        break;
-    case META_FRAMEREGION:
-        if (p[0] < n && p[1] < n && ht[p[0]] && ht[p[1]])
-            FrameRgn(h, ht[p[0]], ht[p[1]], p[3], p[2]);
-        break;
-    case META_INVERTREGION:
-        if (p[0] < n && ht[p[0]])
-            InvertRgn(h, ht[p[0]]);
-        break;
-    case META_PAINTREGION:
-        if (p[0] < n && ht[p[0]])
-            PaintRgn(h, ht[p[0]]);
-        break;
-    case META_DELETEOBJECT:
-        if (p[0] < n && ht[p[0]]) {
-            /* GD9: the object goes even when it is selected */
-            HANDLE obj = ht[p[0]];
-            if (selected_kind(h, obj) == obj) {
-                switch (obj_magic(obj) & MAGIC_MASK) {
-                case PEN_MAGIC: SelectObject(h, stock[7]); break;
-                case BRUSH_MAGIC: SelectObject(h, stock[0]); break;
-                case FONT_MAGIC: SelectObject(h, stock[13]); break;
-                case PAL_MAGIC: GDISelectPalette(h, stock[15], 0); break;
-                }
-            }
-            DeleteObject(obj);
-            ht[p[0]] = 0;
-        }
-        break;
-    case META_CREATEPENINDIRECT:
-        ht_put(ht, n, CreatePenIndirect((const LOGPEN __far *)p));
-        break;
-    case META_CREATEBRUSHINDIRECT: {
-        LOGBRUSH lb = *(const LOGBRUSH __far *)p;
-        if (lb.lbStyle == 3 || lb.lbStyle == 5)  /* (no bitmap here) */
-            lb.lbStyle = 0;
-        ht_put(ht, n, CreateBrushIndirect(&lb));
-        break;
-    }
-    case META_CREATEFONTINDIRECT: {
-        LOGFONT lf;
-        WORD k = words * 2 < sizeof lf ? words * 2 : sizeof lf;
-        mem_set(&lf, 0, sizeof lf);
-        mem_copy(&lf, p, k);
-        lf.lfFaceName[LF_FACESIZE - 1] = 0;
-        ht_put(ht, n, CreateFontIndirect(&lf));
-        break;
-    }
-    case META_CREATEPALETTE:
-        ht_put(ht, n, CreatePalette(p));
-        break;
-    case META_CREATEREGION:
-        ht_put(ht, n, region_of(p, words));
-        break;
-    case META_DIBCREATEPATTERNBRUSH: {
-        HANDLE b = 0;
-        if (p[0] == 3) {
-            /* a bitmap's pattern: the bitmap made again */
-            HBITMAP hbm, old;
-            const void __far *bmi = p + 2;
-            HDC s = dib_source(h, bmi, (const BYTE __far *)bmi + dib_head(bmi, 0), &hbm, &old);
-            if (s) {
-                SelectObject(s, old);
-                b = CreatePatternBrush(hbm);
-                DeleteObject(hbm);
-                DeleteDC(s);
-            }
-        } else {
-            DWORD sz = words > 2 ? (DWORD)(words - 2) * 2 : 0;
-            HGLOBAL g = sz ? GlobalAlloc(GMEM_MOVEABLE, sz) : 0;
-            if (g) {
-                mem_copy(GlobalLock(g), p + 2, (WORD)sz);
-                GlobalUnlock(g);
-                b = CreateDIBPatternBrush(g, p[1]);
-                GlobalFree(g);
-            }
-        }
-        ht_put(ht, n, b);
-        break;
-    }
-    case META_DIBBITBLT:
-    case META_DIBSTRETCHBLT: {
-        int st = mr->rdFunction == META_DIBSTRETCHBLT, hw = st ? 10 : 8;
-        DWORD rop = MAKELONG(p[0], p[1]);
-        if (!st && words == 9) {        /* no source */
-            PatBlt(h, p[8], p[7], p[6], p[5], rop);
-        } else if (words > hw) {
-            HBITMAP hbm, old;
-            const void __far *bmi = p + hw;
-            HDC s = dib_source(h, bmi, (const BYTE __far *)bmi + dib_head(bmi, 0), &hbm, &old);
-            if (s) {
-                if (st)
-                    StretchBlt(h, p[9], p[8], p[7], p[6], s, p[5], p[4], p[3], p[2], rop);
-                else
-                    BitBlt(h, p[7], p[6], p[5], p[4], s, p[3], p[2], rop);
-                dib_source_free(s, hbm, old);
-            }
-        }
-        break;
-    }
-    case META_SETDIBTODEV: {
-        const void __far *bmi = p + 9;
-        SetDIBitsToDevice(h, p[8], p[7], p[6], p[5], p[4], p[3], p[2], p[1],
-                          (BYTE __far *)bmi + dib_head(bmi, p[0]), (void __far *)bmi, p[0]);
-        break;
-    }
-    case META_STRETCHDIB: {
-        const void __far *bmi = p + 11;
-        StretchDIBits(h, p[10], p[9], p[8], p[7], p[6], p[5], p[4], p[3],
-                      (const BYTE __far *)bmi + dib_head(bmi, p[2]), (void __far *)bmi, p[2],
-                      MAKELONG(p[0], p[1]));
-        break;
-    }
-    case META_ANIMATEPALETTE: {
-        HPALETTE pal = selected_kind(h, stock[15]);
-        if (pal)
-            AnimatePalette(pal, p[0], p[1], (const PALETTEENTRY __far *)(p + 2));
-        break;
-    }
-    case META_SETPALENTRIES: {
-        HPALETTE pal = selected_kind(h, stock[15]);
-        if (pal)
-            SetPaletteEntries(pal, p[0], p[1], (const PALETTEENTRY __far *)(p + 2));
-        break;
-    }
-    case META_RESIZEPALETTE: {
-        HPALETTE pal = selected_kind(h, stock[15]);
-        if (pal)
-            ResizePalette(pal, p[0]);
-        break;
-    }
-    default:                            /* not known: passed over */
-        break;
-    }
+    if (!play_figure(h, fn, p, words) && !play_object(h, ht, n, fn, p) &&
+        !play_attribute(h, fn, p) && !play_create(ht, n, fn, p, words) &&
+        !play_dib(h, fn, p, words))
+        play_palette(h, fn, p);
 }
 
-/* the records of a metafile, one by one; proc 0: played. GD9: the
-   objects made are deleted at the end, and the DC's pen, brush, font and
-   palette as they were before are selected again; a record is given to
-   the callback as a copy (not in the metafile's own memory) */
-static BOOL play(HDC h, HANDLE hmf, MFENUMPROC proc, DWORD lp)
+/* ---- playback: the whole metafile ---- */
+
+/* what a DC gets back after a play */
+typedef struct {
+    HPEN pen;
+    HBRUSH brush;
+    HFONT font;
+    HPALETTE pal;
+    HRGN clip;                          /* a copy of its clip region, 0: none */
+} PLAYDC;
+
+/** @brief Notes a DC's objects before a play. @param h the DC @param s receives them */
+static void play_save(HDC h, PLAYDC *s)
 {
-    int tmp;
-    HGLOBAL bits = mf_bits(hmf, &tmp), hht, hrec = 0;
-    LPMH mh;
-    HANDLE __far *ht;
-    WORD n, i;
-    DWORD at, size;
+    LPDC dc = dc_get(h);
+    mem_set(s, 0, sizeof *s);
+    if (!dc)
+        return;
+    if (dc->hClipRgn) {
+        s->clip = rgn_new(0, 0, 0, 0);
+        dc = dc_get(h);
+        if (s->clip)
+            rgn_copy(s->clip, dc->hClipRgn);
+        dc = dc_get(h);
+    }
+    s->pen = dc->hPen;
+    s->brush = dc->hBrush;
+    s->font = dc->hFont;
+    s->pal = dc->hPal;
+}
+
+/**
+ * @brief Gives a DC its own objects again (GD9), and the clip region as it
+ *        was; the other attributes keep what the metafile set.
+ * @param h the DC
+ * @param s play_save's
+ */
+static void play_restore(HDC h, const PLAYDC *s)
+{
+    LPDC dc = dc_get(h);
+    if (!dc) {
+        if (s->clip)
+            rgn_free(s->clip);
+        return;
+    }
+    if (dc->hPen != s->pen && obj_magic(s->pen))
+        SelectObject(h, s->pen);
+    if (dc->hBrush != s->brush && obj_magic(s->brush))
+        SelectObject(h, s->brush);
+    if (dc->hFont != s->font && obj_magic(s->font))
+        SelectObject(h, s->font);
+    dc = dc_get(h);
+    if (dc->hPal != s->pal && obj_magic(s->pal))
+        GDISelectPalette(h, s->pal, 0);
+    dc = dc_get(h);
+    if (dc->hClipRgn)
+        rgn_free(dc->hClipRgn);
+    dc->hClipRgn = s->clip;
+    dc_rao_invalidate(dc);
+}
+
+/**
+ * @brief Plays the records one by one, or gives them to a callback; each as
+ *        a copy (it may cross 64K; GD9: EnumMetaFile's callback gets a
+ *        copy, not the metafile's memory).
+ * @param h    the DC
+ * @param b    the metafile
+ * @param ht   the handle table
+ * @param n    its slots
+ * @param proc the callback, or NULL
+ * @param lp   its last argument
+ * @return FALSE when the callback ended it, or there was no memory
+ */
+static BOOL play_records(HDC h, const MFBITS *b, HANDLE __far *ht, WORD n, MFENUMPROC proc,
+                         DWORD lp)
+{
+    HGLOBAL hrec = 0;
+    LPMR rec = 0;                       /* the copy, locked */
+    DWORD at = b->mh->mtHeaderSize, size, room = 0;
     BOOL ok = TRUE;
-    HANDLE pen = 0, brush = 0, font = 0, pal = 0;
-    LPDC dc;
-    HRGN clip = 0;
-    if (!bits)                          /* GD9: a disk metafile whose file */
-        return IsValidMetaFile(hmf);    /* cannot be read plays (nothing) */
-    mh = GlobalLock(bits);
-    n = mh->mtNoObjects;
-    size = mh->mtSize;
-    if (size > GlobalSize(bits) / 2)    /* (not size * 2: it wraps) */
-        size = GlobalSize(bits) / 2;
-    hht = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, (n ? n : 1) * sizeof(HANDLE));
-    if (!hht) {
-        GlobalUnlock(bits);
-        if (tmp)
-            GlobalFree(bits);
-        return FALSE;
-    }
-    ht = GlobalLock(hht);
-    dc = dc_get(h);
-    if (dc && dc->hClipRgn) {
-        /* GD9: the clip region as it was before is the DC's again after
-           the play (the other attributes keep what the metafile set) */
-        clip = rgn_new(0, 0, 0, 0);
-        dc = dc_get(h);
-        if (clip)
-            rgn_copy(clip, dc->hClipRgn);
-    }
-    dc = dc_get(h);
-    if (dc) {
-        pen = dc->hPen;
-        brush = dc->hBrush;
-        font = dc->hFont;
-        pal = dc->hPal;
-    }
-    at = mh->mtHeaderSize;
-    while (at + 3 <= size) {
-        /* each record as a copy (it may cross 64K; GD9: EnumMetaFile's
-           callback gets a copy, not the metafile's memory) */
-        DWORD rs = hp_dword(mh, at * 2);
-        WORD fn = *(WORD __far *)hp(mh, at * 2 + 4);
-        LPMR c;
-        if (!fn || rs < 3 || at + rs > size || rs > 0xFFF0L / 2)
+    for (; ok && at + REC_HDR <= b->words; at += size) {
+        WORD fn;
+        size = rec_at(b->mh, at, &fn);
+        if (!fn || size < REC_HDR || at + size > b->words || size > REC_MAX)
             break;
-        if (!hrec || GlobalSize(hrec) < rs * 2) {
-            if (hrec)
-                GlobalFree(hrec);
-            hrec = GlobalAlloc(GMEM_MOVEABLE, rs * 2);
-            if (!hrec) {
-                ok = FALSE;
-                break;
-            }
-        }
-        c = GlobalLock(hrec);
-        huge_copy(c, 0, mh, at * 2, rs * 2);
-        if (proc) {
-            if (!proc(h, ht, c, n, lp)) {
+        if (size > room) {
+            if (hrec) {
                 GlobalUnlock(hrec);
-                ok = FALSE;
-                break;
+                GlobalFree(hrec);
             }
-        } else
-            PlayMetaFileRecord(h, ht, c, n);
-        GlobalUnlock(hrec);
-        at += rs;
-    }
-    if (hrec)
-        GlobalFree(hrec);
-    /* the DC's own objects back, the metafile's deleted */
-    dc = dc_get(h);
-    if (dc) {
-        if (dc->hPen != pen && obj_magic(pen))
-            SelectObject(h, pen);
-        if (dc->hBrush != brush && obj_magic(brush))
-            SelectObject(h, brush);
-        if (dc->hFont != font && obj_magic(font))
-            SelectObject(h, font);
-        dc = dc_get(h);
-        if (dc->hPal != pal && obj_magic(pal))
-            GDISelectPalette(h, pal, 0);
-        dc = dc_get(h);
-        if (dc->hClipRgn)
-            rgn_free(dc->hClipRgn);
-        dc->hClipRgn = clip;
-        dc_rao_invalidate(dc);
-    } else if (clip)
-        rgn_free(clip);
-    for (i = 0; i < n; i++)
-        if (ht[i]) {
-            DeleteObject(ht[i]);
-            ht[i] = 0;
+            hrec = GlobalAlloc(GMEM_MOVEABLE, size * 2);
+            if (!hrec)
+                return FALSE;
+            rec = GlobalLock(hrec);
+            room = size;
         }
-    GlobalUnlock(hht);
-    GlobalFree(hht);
-    GlobalUnlock(bits);
-    if (tmp)
-        GlobalFree(bits);
+        huge_copy(rec, 0, b->mh, at * 2, size * 2);
+        if (proc)
+            ok = proc(h, ht, rec, n, lp) != 0;
+        else
+            PlayMetaFileRecord(h, ht, rec, n);
+    }
+    if (hrec) {
+        GlobalUnlock(hrec);
+        GlobalFree(hrec);
+    }
     return ok;
 }
 
+/**
+ * @brief PlayMetaFile and EnumMetaFile. GD9: the objects made are deleted at
+ *        the end, and the DC has its own again (play_restore).
+ * @param h    the DC
+ * @param hmf  the metafile
+ * @param proc EnumMetaFile's callback, or NULL to play the records
+ * @param lp   its last argument
+ * @return TRUE when all records were played; also for a disk metafile whose
+ *         file cannot be read, which plays nothing (GD9)
+ */
+static BOOL play(HDC h, HANDLE hmf, MFENUMPROC proc, DWORD lp)
+{
+    MFBITS b;
+    PLAYDC own;
+    HGLOBAL hht;
+    HANDLE __far *ht;
+    WORD n, i;
+    BOOL ok = FALSE;
+    if (!bits_open(hmf, &b))
+        return IsValidMetaFile(hmf);
+    n = b.mh->mtNoObjects;
+    hht = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, (DWORD)max(n, 1) * sizeof(HANDLE));
+    if (hht) {
+        ht = GlobalLock(hht);
+        play_save(h, &own);
+        ok = play_records(h, &b, ht, n, proc, lp);
+        play_restore(h, &own);
+        for (i = 0; i < n; i++)
+            if (ht[i])
+                DeleteObject(ht[i]);
+        GlobalUnlock(hht);
+        GlobalFree(hht);
+    }
+    bits_close(&b);
+    return ok;
+}
+
+/** @brief PlayMetaFile. @return FALSE for a bad DC or metafile */
 BOOL GDIAPI PlayMetaFile(HDC h, HANDLE hmf)                        /* GDI.123 */
 {
     if (!dc_get(h) && !mf_dc(h))
@@ -1971,6 +2263,14 @@ BOOL GDIAPI PlayMetaFile(HDC h, HANDLE hmf)                        /* GDI.123 */
     return play(h, hmf, 0, 0);
 }
 
+/**
+ * @brief EnumMetaFile: a callback for each record.
+ * @param h    the DC, which may be 0
+ * @param hmf  the metafile
+ * @param proc the callback; it returns 0 to end
+ * @param lp   its last argument
+ * @return FALSE when it ended early
+ */
 BOOL GDIAPI EnumMetaFile(HDC h, HANDLE hmf, FARPROC proc, DWORD lp) /* GDI.175 */
 {
     if (!proc)
@@ -1978,6 +2278,7 @@ BOOL GDIAPI EnumMetaFile(HDC h, HANDLE hmf, FARPROC proc, DWORD lp) /* GDI.175 *
     return play(h, hmf, (MFENUMPROC)proc, lp);
 }
 
+/** @brief FixupBogusPublisherMetafile: nothing to put right here. @return 0 */
 int GDIAPI FixupBogusPublisherMetafile(HANDLE h, DWORD d)          /* GDI.464 */
 {
     (void)h;

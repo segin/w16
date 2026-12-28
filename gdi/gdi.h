@@ -623,6 +623,32 @@ HBITMAP bm_screen(int w, int h);
 HGLOBAL bm_pattern_copy(HBITMAP h);
 BYTE __far *bm_scan(LPPBITMAP pb, int y);
 void bm_free(HBITMAP h);
+typedef struct {
+    DWORD biSize;
+    long biWidth, biHeight;
+    WORD biPlanes, biBitCount;
+    DWORD biCompression, biSizeImage;
+    long biXPelsPerMeter, biYPelsPerMeter;
+    DWORD biClrUsed, biClrImportant;
+} BITMAPINFOHEADER;
+typedef BITMAPINFOHEADER __far *LPBMIH;
+typedef struct { DWORD bcSize; short bcWidth, bcHeight; WORD bcPlanes, bcBitCount; } BITMAPCOREHEADER;
+#define DIB_RGB_COLORS 0                /* a DIB's colour table: RGBQUADs */
+#define DIB_PAL_COLORS 1                /* indices into the DC's palette */
+/* what a DIB's header says, whichever of the two kinds it is */
+typedef struct {
+    BOOL core;                          /* a BITMAPCOREHEADER */
+    long width, height;
+    WORD planes, bpp;
+} DIBFORMAT;
+void dib_format(const void __far *bmi, DIBFORMAT *f);
+int dib_ncolors(WORD bpp);
+DWORD dib_line(long w, WORD bpp);
+
+/* raster operations */
+#define SRCCOPY 0x00CC0020L
+#define PATCOPY 0x00F00021L
+#define DSTINVERT 0x00550009L
 LPDC dc_out(HDC hdc);
 LPDC dc_draw(HDC hdc);                  /* the same for drawing: 0 for an information context */
 XP dc_snapshot(HDC hdc);                /* a DC's state as SaveDC keeps it, 0: no memory */
@@ -828,7 +854,9 @@ BOOL mf_dibtodev(HDC h, int x, int y, int cx, int cy, int xs, int ys, WORD start
                  const void __far *bits, const void __far *bmi, WORD usage);
 BOOL mf_stretchdib(HDC h, int xd, int yd, int wd, int hd, int xs, int ys, int ws, int hs,
                    const void __far *bits, const void __far *bmi, WORD usage, DWORD rop);
-/* the record numbers (SDK vol. 4 ch. 3) the recording calls use */
+/* the record numbers (SDK vol. 4 ch. 3); a number's high byte is how many
+   fixed parameter words the record has (not for those that carry data) */
+#define MR_EOF 0x0000
 #define MR_SETBKCOLOR 0x0201
 #define MR_SETBKMODE 0x0102
 #define MR_SETMAPMODE 0x0103
@@ -853,6 +881,7 @@ BOOL mf_stretchdib(HDC h, int xd, int yd, int wd, int hd, int xs, int ys, int ws
 #define MR_INTERSECTCLIPRECT 0x0416
 #define MR_ARC 0x0817
 #define MR_ELLIPSE 0x0418
+#define MR_FLOODFILL 0x0419
 #define MR_PIE 0x081A
 #define MR_RECTANGLE 0x041B
 #define MR_ROUNDRECT 0x061C
@@ -860,26 +889,55 @@ BOOL mf_stretchdib(HDC h, int xd, int yd, int wd, int hd, int xs, int ys, int ws
 #define MR_SAVEDC 0x001E
 #define MR_SETPIXEL 0x041F
 #define MR_OFFSETCLIPRGN 0x0220
+#define MR_TEXTOUT 0x0521
+#define MR_BITBLT 0x0922
+#define MR_STRETCHBLT 0x0B23
 #define MR_POLYGON 0x0324
 #define MR_POLYLINE 0x0325
+#define MR_ESCAPE 0x0626
 #define MR_RESTOREDC 0x0127
 #define MR_FILLREGION 0x0228
+#define MR_FRAMEREGION 0x0429
 #define MR_INVERTREGION 0x012A
 #define MR_PAINTREGION 0x012B
+#define MR_SELECTCLIPREGION 0x012C
+#define MR_SELECTOBJECT 0x012D
 #define MR_SETTEXTALIGN 0x012E
+#define MR_DRAWTEXT 0x062F
 #define MR_CHORD 0x0830
 #define MR_SETMAPPERFLAGS 0x0231
+#define MR_EXTTEXTOUT 0x0A32
+#define MR_SETDIBTODEV 0x0D33
+#define MR_SELECTPALETTE 0x0234
 #define MR_REALIZEPALETTE 0x0035
 #define MR_ANIMATEPALETTE 0x0436
 #define MR_SETPALENTRIES 0x0037
+#define MR_POLYPOLYGON 0x0538
 #define MR_RESIZEPALETTE 0x0139
+#define MR_DIBBITBLT 0x0940
+#define MR_DIBSTRETCHBLT 0x0B41
+#define MR_DIBCREATEPATTERNBRUSH 0x0142
+#define MR_STRETCHDIB 0x0F43
 #define MR_EXTFLOODFILL 0x0548
+#define MR_DELETEOBJECT 0x01F0
+#define MR_CREATEPALETTE 0x00F7
+#define MR_CREATEBRUSH 0x00F8
+#define MR_CREATEPATTERNBRUSH 0x01F9
+#define MR_CREATEPENINDIRECT 0x02FA
+#define MR_CREATEFONTINDIRECT 0x02FB
+#define MR_CREATEBRUSHINDIRECT 0x02FC
+#define MR_CREATEBITMAPINDIRECT 0x02FD
+#define MR_CREATEBITMAP 0x06FE
+#define MR_CREATEREGION 0x06FF
 
 /* util */
 void gdi_log(const char __far *s);
 void gdi_loghex(const char __far *what, WORD v);
 void mem_copy(void __far *d, const void __far *s, WORD n);     /* forwards */
 void mem_set(void __far *d, BYTE v, WORD n);
+extern WORD __cdecl gdi_ahincr;         /* entry.asm: KERNEL's __AHINCR, between a big block's selectors */
+void __far *huge_ptr(void __far *base, DWORD off);
+void huge_copy(void __far *db, DWORD doff, const void __far *sb, DWORD soff, DWORD n);
 int str_icmp(const char __far *a, const char __far *b);
 int str_nicmp(const char __far *a, const char __far *b, int n);
 BOOL dc_abort_ok(HDC hdc);              /* the DC's abort procedure's answer (print.c) */

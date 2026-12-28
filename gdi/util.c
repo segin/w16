@@ -129,6 +129,43 @@ int str_nicmp(const char __far *a, const char __far *b, int n)
     return x - y;
 }
 
+/* ---- memory over 64K ---- */
+
+/**
+ * @brief A byte of a global block of any size.
+ * @param base the locked block, or any address in its first 64K at offset 0
+ * @param off  the byte's place
+ * @return its address, good up to the next multiple of 64K
+ */
+void __far *huge_ptr(void __far *base, DWORD off)
+{
+    return MAKELP(SELECTOROF(base) + HIWORD(off) * gdi_ahincr, LOWORD(off));
+}
+
+/**
+ * @brief Copies any number of bytes, across 64K boundaries on either side.
+ * @param db   the block copied to, as huge_ptr takes it
+ * @param doff the first byte's place there
+ * @param sb   the block copied from
+ * @param soff the first byte's place there
+ * @param n    the bytes
+ */
+void huge_copy(void __far *db, DWORD doff, const void __far *sb, DWORD soff, DWORD n)
+{
+    while (n) {
+        WORD dleft = 0 - LOWORD(doff), sleft = 0 - LOWORD(soff);    /* (0: 64K) */
+        WORD k = n > 0x8000L ? 0x8000 : (WORD)n;
+        if (dleft && k > dleft)
+            k = dleft;
+        if (sleft && k > sleft)
+            k = sleft;
+        mem_copy(huge_ptr(db, doff), huge_ptr((void __far *)sb, soff), k);
+        doff += k;
+        soff += k;
+        n -= k;
+    }
+}
+
 /* ---- numbers ---- */
 
 /** @brief a * b / c, rounded to nearest (halves away from zero). @return -1 for c 0 */

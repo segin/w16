@@ -987,8 +987,6 @@ LPFONTINFO font_base_info(LPFONT f)
     return f->base ? font_info(f->base) : f->fi;
 }
 
-extern WORD __cdecl gdi_ahincr;         /* entry.asm: KERNEL's __AHINCR */
-
 /* a byte of a block over 64K (selectors __AHINCR apart) */
 BYTE __far *font_huge(BYTE __far *base, DWORD off)
 {

@@ -1,6 +1,7 @@
-/*
- * blt.c - BitBlt, PatBlt, StretchBlt, FastWindowFrame, pixels, region
- * painting.
+/**
+ * @file blt.c
+ * @brief BitBlt, PatBlt, StretchBlt, FastWindowFrame, pixels, region
+ *        painting.
  *
  * Observed on 3.1 (GD1/GD2 at boot): PatBlt and BitBlt become the
  * driver's BitBlt at screen coordinates (DC origin added), PatBlt with no
@@ -13,147 +14,203 @@
  */
 #include "gdi.h"
 
+/** Does a raster operation use the source? */
 #define NEEDS_SRC(rop) ((((rop) >> 2) ^ (rop)) & 0x330000L)
+#define RC_BITBLT 0x0001                /* GDIINFO's dpRaster */
+#define R2_COPYPEN 13
+#define BLACKONWHITE 1                  /* stretch modes */
+#define WHITEONBLACK 2
+#define NO_COLOR ((COLORREF)-1L)
 
-/* intersect [l,t,r,b) with rect k of the composite region; 0 if empty */
-static int clip_to(LPRGN rao, WORD k, int *l, int *t, int *r, int *b)
-{
-    RECT __far * c = &rao->r[k];
-    if (*l < c->left) *l = c->left;
-    if (*t < c->top) *t = c->top;
-    if (*r > c->right) *r = c->right;
-    if (*b > c->bottom) *b = c->bottom;
-    return *l < *r && *t < *b;
-}
+/* ---- the driver's BitBlt over the clip region ---- */
 
-/* is the DC's surface monochrome (a memory DC with a 1-plane, 1-bit
-   bitmap; the VGA screen is colour)? */
-static int dc_mono(LPDC dc)
+/* a BitBlt on its way to the driver */
+typedef struct {
+    LPDC dc;                            /* the destination */
+    LPVOID src;                         /* the source's surface, or NULL */
+    int x, y, r, b;                     /* the destination on its surface */
+    int sx, sy;                         /* the source's corner */
+    DWORD rop;
+    LPVOID brush;
+    DRVBITBLT fn;
+    DRAWMODE dm;
+} BLT;
+
+/**
+ * @brief Is the DC's surface monochrome (a memory DC with a 1-plane, 1-bit
+ *        bitmap; the VGA screen is colour)?
+ */
+static BOOL dc_mono(const DC __far *dc)
 {
     LPPBITMAP pb = dc->lpPDevice;
     return (dc->flags & DCF_MEMORY) && pb && pb->bmPlanes == 1 && pb->bmBitsPixel == 1;
 }
 
-/* the driver BitBlt over the clip region; dest rect in screen coords.
-   A colour source on a monochrome destination is converted with the
-   source DC's colours (SDK, BitBlt: "the foreground and background colors
-   of the source (color) device context"); GD15 on 3.1: the pixels of the
-   source's background colour become 1 whatever the destination's, and a
-   monochrome pattern brush of the destination takes the source's text
-   and background colours too, so the driver gets the destination's
-   DRAWMODE with the source's two colours. */
-static void blt_out(LPDC dc, int x, int y, int w, int h, DC __far *src, int sx, int sy, DWORD rop)
+/** @brief The driver's BitBlt in one rectangle of the composite region. @param k its number */
+static void blt_rect(BLT *b, WORD k)
 {
-    LPRGN rao = dc_rao(dc);
-    DRVBITBLT fn = (DRVBITBLT)dc->dev->fn[DRV_BITBLT];
-    LPVOID pbr = dc_pbrush(dc);
-    DRAWMODE dm;
-    WORD k;
-    dm = dc->dm;
-    if (src && !dc_mono(src) && dc_mono(dc)) {
-        dm.bkColor = src->dm.bkColor;
-        dm.TextColor = src->dm.TextColor;
-    }
-    rao = rgn_ptr(dc->hRao);
-    /* A copy within one surface (the screen to itself: USER moving a
-       window's bits) through several clip rectangles must not overwrite
-       pixels a later rectangle still reads: the region's bands (top to
-       bottom, each left to right) are taken bottom up when the bits move
-       down, and a band's rectangles right to left when they move right,
-       as the driver orders the lines and bytes of each call. */
-    {
-        WORD n = rao->n, pos, s, e, kk;
-        int up = 0, rl = 0;
-        if (src && src->lpPDevice == dc->lpPDevice && n > 1) {
-            up = y > sy;
-            rl = x > sx;
-        }
-        pos = up ? n : 0;
-        while (up ? pos > 0 : pos < n) {
-            /* the next band, rectangles [s, e) */
-            if (up) {
-                e = pos;
-                s = e - 1;
-                while (s > 0 && rao->r[s - 1].top == rao->r[e - 1].top)
-                    s--;
-                pos = s;
-            } else {
-                s = pos;
-                e = s + 1;
-                while (e < n && rao->r[e].top == rao->r[s].top)
-                    e++;
-                pos = e;
-            }
-            for (kk = 0; kk < e - s; kk++) {
-                int l = x, t = y, r = x + w, b = y + h;
-                k = rl ? e - 1 - kk : s + kk;
-                if (!clip_to(rao, k, &l, &t, &r, &b))
-                    continue;
-                fn(dc->lpPDevice, l, t, src ? src->lpPDevice : 0, sx + (l - x), sy + (t - y),
-                   r - l, b - t, rop, pbr, &dm);
-                rao = rgn_ptr(dc->hRao);
-            }
-        }
-    }
-    dc_update_bounds(dc, x, y, x + w, y + h);
+    const RECT __far *c = &rgn_ptr(b->dc->hRao)->r[k];
+    int l = max(b->x, c->left), t = max(b->y, c->top);
+    int r = min(b->r, c->right), bot = min(b->b, c->bottom);
+    if (l < r && t < bot)
+        b->fn(b->dc->lpPDevice, l, t, b->src, b->sx + (l - b->x), b->sy + (t - b->y), r - l,
+              bot - t, b->rop, b->brush, &b->dm);
 }
 
-/* device rectangle of a logical one (normalised) */
-static void dev_rect(LPDC dc, int x, int y, int w, int h, int *px, int *py, int *pw, int *ph)
+/**
+ * @brief A copy within one surface (the screen to itself: USER moving a
+ *        window's bits) through several clip rectangles.
+ *
+ * It must not overwrite pixels a later rectangle still reads: the region's
+ * bands (top to bottom, each left to right) are taken bottom up when the
+ * bits move down, and a band's rectangles right to left when they move
+ * right, as the driver orders the lines and bytes of each call.
+ *
+ * @param b the BitBlt
+ * @param n the region's rectangles
+ */
+static void blt_move(BLT *b, WORD n)
 {
+    BOOL up = b->y > b->sy, back = b->x > b->sx;
+    WORD done = 0;
+    while (done < n) {
+        /* the next band, rectangles [s, e) */
+        const RECT __far *r = rgn_ptr(b->dc->hRao)->r;
+        WORD s, e, k;
+        if (up) {
+            e = n - done;
+            for (s = e - 1; s && r[s - 1].top == r[e - 1].top; s--)
+                ;
+        } else {
+            s = done;
+            for (e = s + 1; e < n && r[e].top == r[s].top; e++)
+                ;
+        }
+        done += e - s;
+        for (k = 0; k < e - s; k++)
+            blt_rect(b, back ? e - 1 - k : s + k);
+    }
+}
+
+/**
+ * @brief The driver's BitBlt over the clip region.
+ *
+ * A colour source on a monochrome destination is converted with the
+ * source DC's colours (SDK, BitBlt: "the foreground and background colors
+ * of the source (color) device context"); GD15 on 3.1: the pixels of the
+ * source's background colour become 1 whatever the destination's, and a
+ * monochrome pattern brush of the destination takes the source's text
+ * and background colours too, so the driver gets the destination's
+ * DRAWMODE with the source's two colours.
+ *
+ * @param dc  the destination
+ * @param x   its rectangle on the surface (the screen's coordinates)
+ * @param y   ...
+ * @param w   ...
+ * @param h   ...
+ * @param src the source, or NULL
+ * @param sx  its corner on its surface
+ * @param sy  ...
+ * @param rop the raster operation
+ */
+static void blt_out(LPDC dc, int x, int y, int w, int h, const DC __far *src, int sx, int sy,
+                    DWORD rop)
+{
+    BLT b;
+    WORD k, n;
+    b.dc = dc;
+    b.src = src ? src->lpPDevice : 0;
+    b.x = x;
+    b.y = y;
+    b.r = x + w;
+    b.b = y + h;
+    b.sx = sx;
+    b.sy = sy;
+    b.rop = rop;
+    b.fn = (DRVBITBLT)dc->dev->fn[DRV_BITBLT];
+    n = dc_rao(dc)->n;
+    b.brush = dc_pbrush(dc);
+    b.dm = dc->dm;
+    if (src && !dc_mono(src) && dc_mono(dc)) {
+        b.dm.bkColor = src->dm.bkColor;
+        b.dm.TextColor = src->dm.TextColor;
+    }
+    if (src && b.src == dc->lpPDevice && n > 1)
+        blt_move(&b, n);
+    else
+        for (k = 0; k < n; k++)
+            blt_rect(&b, k);
+    dc_update_bounds(dc, x, y, b.r, b.b);
+}
+
+/* ---- PatBlt, BitBlt ---- */
+
+/* a logical rectangle on a DC's surface (the screen's coordinates for a
+   window's DC) */
+typedef struct {
+    int x, y, w, h;                     /* the lower corner, positive extents */
+    BOOL left, up;                      /* the extent given was to the left, upwards */
+} PLACE;
+
+/**
+ * @brief Where a logical rectangle lies.
+ * @param dc the DC
+ * @param x  the rectangle
+ * @param y  ...
+ * @param w  ...
+ * @param h  ...
+ * @param p  receives the place
+ */
+static void dev_place(LPDC dc, int x, int y, int w, int h, PLACE *p)
+{
+    int c[4];
+    c[0] = x;
+    c[1] = y;
+    c[2] = x + w;
+    c[3] = y + h;
+    dc_lp_to_sp(dc, c, 2);
+    p->x = c[0];
+    p->y = c[1];
+    p->w = c[2] - c[0];
+    p->h = c[3] - c[1];
+    p->left = p->w < 0;
+    p->up = p->h < 0;
+    if (p->left) {
+        p->x += p->w;
+        p->w = -p->w;
+    }
+    if (p->up) {
+        p->y += p->h;
+        p->h = -p->h;
+    }
+}
+
+/** @brief PatBlt. @return FALSE for a bad DC */
+BOOL GDIAPI PatBlt(HDC hdc, int x, int y, int w, int h, DWORD rop) /* GDI.29 */
+{
+    LPDC dc = dc_draw(hdc);
     int p[4];
+    MF_DRAW(mf_rec6(mf, MR_PATBLT, LOWORD(rop), HIWORD(rop), h, w, y, x))
+    if (!dc)
+        return FALSE;
+    /* (not dev_place: a rectangle can be wider than 32767 here) */
     p[0] = x;
     p[1] = y;
     p[2] = x + w;
     p[3] = y + h;
     dc_lp_to_dp(dc, p, 2);
-    *px = min(p[0], p[2]);
-    *py = min(p[1], p[3]);
-    *pw = max(p[0], p[2]) - *px;
-    *ph = max(p[1], p[3]) - *py;
-}
-
-/* a logical rectangle's corner on the surface (the screen's coordinates for
-   a window's DC) and its signed extents */
-static void dev_ext(LPDC dc, int x, int y, int w, int h, int *px, int *py, int *pw, int *ph)
-{
-    int p[4];
-    p[0] = x;
-    p[1] = y;
-    p[2] = x + w;
-    p[3] = y + h;
-    dc_lp_to_sp(dc, p, 2);
-    *px = p[0];
-    *py = p[1];
-    *pw = p[2] - p[0];
-    *ph = p[3] - p[1];
-}
-
-/* a corner and a signed extent made the lower corner and a positive one */
-static void dev_norm(int *p, int *e)
-{
-    if (*e < 0) {
-        *p += *e;
-        *e = -*e;
+    if (p[0] != p[2] && p[1] != p[3]) {
+        int l = min(p[0], p[2]), t = min(p[1], p[3]);
+        blt_out(dc, l + dc->dcOrg.x, t + dc->dcOrg.y, max(p[0], p[2]) - l, max(p[1], p[3]) - t,
+                0, 0, 0, rop);
     }
-}
-
-BOOL GDIAPI PatBlt(HDC hdc, int x, int y, int w, int h, DWORD rop) /* GDI.29 */
-{
-    LPDC dc = dc_draw(hdc);
-    int dx, dy, dw, dh;
-    MF_DRAW(mf_rec6(mf, MR_PATBLT, LOWORD(rop), HIWORD(rop), h, w, y, x))
-    if (!dc)
-        return FALSE;
-    dev_rect(dc, x, y, w, h, &dx, &dy, &dw, &dh);
-    if (dw && dh)
-        blt_out(dc, dx + dc->dcOrg.x, dy + dc->dcOrg.y, dw, dh, 0, 0, 0, rop);
     return TRUE;
 }
 
 static BOOL blt_scaled(HDC hdc, int x, int y, int w, int h, HDC hsrc, int xs, int ys, int ws,
                        int hs, DWORD rop, BOOL bitblt);
 
+/** @brief BitBlt: PatBlt for a raster operation without a source. @return FALSE when refused */
 BOOL GDIAPI BitBlt(HDC hdc, int x, int y, int w, int h, HDC hsrc, int xs, int ys, DWORD rop) /* GDI.34 */
 {
     MF_DRAW(mf_blt(mf, x, y, w, h, hsrc, xs, ys, 0, 0, rop, 0))
@@ -162,7 +219,7 @@ BOOL GDIAPI BitBlt(HDC hdc, int x, int y, int w, int h, HDC hsrc, int xs, int ys
     return blt_scaled(hdc, x, y, w, h, hsrc, xs, ys, w, h, rop, TRUE);
 }
 
-/* ---- stretching ----
+/* ---- stretching: which source pixel goes where ----
 
    VGA.DRV has no StretchBlt, so GDI stretches. Which source column or row
    each destination one is taken from was read off Windows 3.1 with
@@ -175,6 +232,7 @@ BOOL GDIAPI BitBlt(HDC hdc, int x, int y, int w, int h, HDC hsrc, int xs, int ys
 typedef struct {
     XP x;                               /* count pairs of ints */
     int from, count;
+    int skip;                           /* pairs dropped at the front (axis_cut) */
 } AXIS;
 
 /**
@@ -221,8 +279,8 @@ static long axis_term(int s, int d, BOOL along, BOOL flip, BOOL mir)
  */
 static BOOL axis_make(AXIS *a, int s, int d, BOOL along, BOOL flip, BOOL mir, BOOL merge)
 {
-    long c = axis_term(s, d, along, flip, mir);
-    int k, i, prev = -1;
+    long c = axis_term(s, d, along, flip, mir), n;
+    int i, k = mir ? d - 1 - a->from : a->from, step = mir ? -1 : 1;
     int __far *p;
     BOOL first;
     if ((WORD)a->count > 0x3FC0 || !(a->x = xalloc(a->count * 2 * sizeof(int))))
@@ -233,26 +291,24 @@ static BOOL axis_make(AXIS *a, int s, int d, BOOL along, BOOL flip, BOOL mir, BO
        place is the source's first number, else with the one after */
     first = c / d == 0;
     p = xptr(a->x);
-    for (i = 0; i < a->count; i++) {
-        /* (the kth place from the source's start) */
-        long n;
-        int g;
-        k = mir ? d - 1 - (a->from + i) : a->from + i;
-        n = (long)k * s + c;
-        g = (int)(n / d);
+    n = (long)k * s + c;                /* (k: the place from the source's start) */
+    for (i = a->count; i > 0; i--, p += 2, k += step, n += mir ? -(long)s : s) {
+        int g = (int)(n / d), e;
         if (g >= s)
             g = s - 1;
-        p[2 * i] = p[2 * i + 1] = g;
+        p[0] = p[1] = g;
         if (!merge)
             continue;
         if (first) {
-            long e = k + 1 < d ? (n + s) / d - 1 : s - 1;
-            p[2 * i + 1] = e > g ? (int)e : g;
+            e = k + 1 < d ? (int)((n + s) / d) - 1 : s - 1;
+            if (e > g)
+                p[1] = e;
         } else {
-            prev = k ? (int)((n - s) / d) + 1 : 0;
-            p[2 * i] = prev < g ? prev : g;
+            e = k ? (int)((n - s) / d) + 1 : 0;
+            if (e < g)
+                p[0] = e;
             if (k == d - 1)
-                p[2 * i + 1] = s - 1;
+                p[1] = s - 1;
         }
     }
     return TRUE;
@@ -260,71 +316,203 @@ static BOOL axis_make(AXIS *a, int s, int d, BOOL along, BOOL flip, BOOL mir, BO
 
 /**
  * @brief Drops the places at an axis' ends whose source is outside
- *        [lo, hi) (3.1 leaves the destination there as it is: GD18, "neg").
- * @param a  the axis
- * @param at the source's coordinate of number 0
- * @param lo the first valid coordinate
- * @param hi one past the last
- * @param skip the places dropped at the front
+ *        [0, size) (3.1 leaves the destination there as it is: GD18, "neg").
+ * @param a    the axis; skip becomes the places dropped at the front
+ * @param at   the source's coordinate of number 0
+ * @param size the source surface's size
  */
-static void axis_cut(AXIS *a, int at, int lo, int hi, int *skip)
+static void axis_cut(AXIS *a, int at, int size)
 {
-    int __far *p = xptr(a->x);
+    const int __far *p = xptr(a->x);
     int i = 0, n = a->count;
-    while (i < n && ((long)at + p[2 * i] < lo || (long)at + p[2 * i + 1] >= hi))
+    while (i < n && ((long)at + p[2 * i] < 0 || (long)at + p[2 * i + 1] >= size))
         i++;
-    while (n > i && ((long)at + p[2 * n - 2] < lo || (long)at + p[2 * n - 1] >= hi))
+    while (n > i && ((long)at + p[2 * n - 2] < 0 || (long)at + p[2 * n - 1] >= size))
         n--;
-    *skip = i;
+    a->skip = i;
     a->count = n - i;
 }
 
-/**
- * @brief One line of a plane of 1-bit pixels, stretched.
- * @param dst   the line, zeroed or (add) to be merged with
- * @param src   the source line
- * @param sx    the source's column of number 0
- * @param t     the columns' table
- * @param n     how many
- * @param merge 0: one source pixel each, 1: ANDed, 2: ORed
- * @param add   merge the line with what dst has
- */
-static void line_1(BYTE __far *dst, const BYTE __far *src, int sx, const int __far *t, int n,
-                   int merge, int add)
+/** @brief An axis' table, from the first place not dropped. */
+static const int __far *axis_table(const AXIS *a)
 {
-    BYTE out = 0, m = 0x80, old;
-    int i;
-    for (i = 0; i < n; i++, t += 2) {
-        int x = sx + t[0], e = sx + t[1], b = (src[x >> 3] << (x & 7)) & 0x80;
-        if (merge == 1)
-            while (b && x < e)
-                x++, b = (src[x >> 3] << (x & 7)) & 0x80;
-        else if (merge == 2)
-            while (!b && x < e)
-                x++, b = (src[x >> 3] << (x & 7)) & 0x80;
-        if (b)
+    return (const int __far *)xptr(a->x) + 2 * a->skip;
+}
+
+/* ---- stretching: a line ---- */
+
+static const BYTE pixel_bit[8] = { 0x80, 0x40, 0x20, 0x10, 8, 4, 2, 1 };
+
+/** Is pixel x of a line of 1-bit pixels set? */
+#define PIXEL(line, x) ((line)[(x) >> 3] & pixel_bit[(x) & 7])
+
+/**
+ * @brief One line of a plane of 1-bit pixels, stretched, one source pixel
+ *        for each.
+ * @param dst the line
+ * @param src the source line
+ * @param sx  the source's column of number 0
+ * @param t   the columns' table
+ * @param n   how many
+ */
+static void line_keep(BYTE __far *dst, const BYTE __far *src, int sx, const int __far *t, int n)
+{
+    BYTE out = 0, m = 0x80;
+    for (; n > 0; n--, t += 2) {
+        int x = sx + t[0];
+        if (PIXEL(src, x))
             out |= m;
         m >>= 1;
-        if (!m || i == n - 1) {
-            old = *dst;
-            /* (the last byte's bits past the line stay as they come) */
-            *dst++ = !add ? out : merge == 1 ? old & (out | (m ? (m << 1) - 1 : 0)) : old | out;
+        if (!m) {
+            *dst++ = out;
+            out = 0;
+            m = 0x80;
+        }
+    }
+    if (m != 0x80)
+        *dst = out;
+}
+
+/**
+ * @brief One line of a plane of 1-bit pixels, shrunk, the pixels that fall
+ *        together merged.
+ * @param dst  the line
+ * @param src  the source line
+ * @param sx   the source's column of number 0
+ * @param t    the columns' table
+ * @param n    how many
+ * @param mode BLACKONWHITE: ANDed, WHITEONBLACK: ORed
+ * @param add  merge the line with what dst has
+ */
+static void line_merge(BYTE __far *dst, const BYTE __far *src, int sx, const int __far *t, int n,
+                       int mode, BOOL add)
+{
+    BYTE and = mode == BLACKONWHITE, out = 0, m = 0x80;
+    for (; n > 0; n--, t += 2) {
+        /* the first pixel that decides: a 0 for AND, a 1 for OR */
+        int x = sx + t[0], e = sx + t[1];
+        while (x < e && !PIXEL(src, x) != and)
+            x++;
+        if (PIXEL(src, x))
+            out |= m;
+        m >>= 1;
+        if (!m || n == 1) {
+            if (add)                    /* (the last byte's bits past the line stay) */
+                out = and ? *dst & (out | (m ? (m << 1) - 1 : 0)) : *dst | out;
+            *dst++ = out;
             out = 0;
             m = 0x80;
         }
     }
 }
 
-/** @brief One line of packed pixels of size bytes, stretched. */
+/**
+ * @brief One line of packed pixels, stretched.
+ * @param dst  the line
+ * @param src  the source line
+ * @param sx   the source's column of number 0
+ * @param t    the columns' table
+ * @param n    how many
+ * @param size a pixel's bytes
+ */
 static void line_packed(BYTE __far *dst, const BYTE __far *src, int sx, const int __far *t, int n,
                         int size)
 {
-    int i, k;
-    for (i = 0; i < n; i++, t += 2) {
+    int k;
+    if (size == 1) {
+        for (; n > 0; n--, t += 2)
+            *dst++ = src[(WORD)(sx + t[0])];
+        return;
+    }
+    for (; n > 0; n--, t += 2) {
         const BYTE __far *q = src + (WORD)(sx + t[0]) * (WORD)size;
         for (k = 0; k < size; k++)
             *dst++ = *q++;
     }
+}
+
+/* ---- stretching: the picture ---- */
+
+/* a stretch on its way: the source's lines into a bitmap of its format */
+typedef struct {
+    LPPBITMAP src;                      /* the source's surface */
+    LPPBITMAP row;                      /* the screen's lines, one at a time, through this
+                                           bitmap; NULL when the source is a bitmap */
+    LPPBITMAP to;                       /* the stretched picture */
+    int sx, sy, sw;                     /* the source's rectangle */
+    int planes, bpp;
+    int merge;                          /* 0, BLACKONWHITE or WHITEONBLACK */
+    AXIS ax, ay;
+    DRVBITBLT fn;
+    DRAWMODE dm;                        /* a plain copy's */
+} STRETCH;
+
+/**
+ * @brief One source line into one line of the picture.
+ * @param s   the stretch
+ * @param j   the picture's line
+ * @param k   the source's line number
+ * @param add merge it with what the line has
+ */
+static void stretch_line(STRETCH *s, int j, int k, BOOL add)
+{
+    const int __far *t = axis_table(&s->ax);
+    int n = s->ax.count, x = s->sx, y = s->sy + k, p;
+    LPPBITMAP from = s->src;
+    const BYTE __far *sc;
+    BYTE __far *ds = bm_scan(s->to, j);
+    if (s->row) {
+        from = s->row;
+        mem_set(bm_scan(from, 0), 0, from->bmWidthBytes * s->planes);
+        s->fn(from, 0, 0, s->src, x, y, s->sw, 1, SRCCOPY, 0, &s->dm);
+        x = y = 0;
+    }
+    sc = bm_scan(from, y);
+    if (s->bpp == 1) {
+        for (p = 0; p < s->planes; p++, ds += s->to->bmWidthBytes, sc += from->bmWidthBytes)
+            if (s->merge)
+                line_merge(ds, sc, x, t, n, s->merge, add);
+            else
+                line_keep(ds, sc, x, t, n);
+    } else if (s->planes == 1 && !(s->bpp & 7))
+        line_packed(ds, sc, x, t, n, s->bpp >> 3);
+    else                                /* (a format of its own: pixel by pixel, the driver's way) */
+        for (p = 0; p < n; p++)
+            s->fn(s->to, p, j, from, x + t[2 * p], y, 1, 1, SRCCOPY, 0, &s->dm);
+}
+
+/** @brief All lines of the picture; one that is as the line before is copied from it. */
+static void stretch_lines(STRETCH *s)
+{
+    int j, k, lo = -1, hi = -1;
+    for (j = 0; j < s->ay.count; j++) {
+        const int __far *t = axis_table(&s->ay) + 2 * j;
+        if (j && t[0] == lo && t[1] == hi) {
+            mem_copy(bm_scan(s->to, j), bm_scan(s->to, j - 1), s->to->bmWidthBytes * s->planes);
+            continue;
+        }
+        lo = t[0];
+        hi = t[1];
+        for (k = lo; k <= hi; k++)
+            stretch_line(s, j, k, k != lo);
+    }
+}
+
+/**
+ * @brief The part of one axis the clip region's box can show.
+ * @param a    the axis: from and count are set
+ * @param at   the destination's start on the surface
+ * @param size its length
+ * @param lo   the box
+ * @param hi   ...
+ * @return FALSE: nothing
+ */
+static BOOL axis_wanted(AXIS *a, int at, int size, int lo, int hi)
+{
+    long l = max(at, lo), r = min((long)at + size, hi);
+    a->from = (int)(l - at);
+    a->count = (int)(r - l);
+    return l < r;
 }
 
 /**
@@ -334,132 +522,98 @@ static void line_packed(BYTE __far *dst, const BYTE __far *src, int sx, const in
  *        planes, the stretch mode merges the pixels that fall together:
  *        BLACKONWHITE ANDs their bits, WHITEONBLACK ORs them, any other
  *        mode keeps one.
- * @param dc   the destination's DC
- * @param dx   its rectangle's left on the surface
- * @param dy   its top
- * @param dw   its width, positive
- * @param dh   its height
- * @param sdc  the source's DC
- * @param sx   its rectangle's left on its surface
- * @param sy   its top
- * @param sw   its width, positive
- * @param sh   its height
- * @param fx   mirrored left to right
- * @param fy   mirrored top to bottom
- * @param rop  the raster operation
+ * @param dc  the destination's DC
+ * @param d   its rectangle
+ * @param sdc the source's DC
+ * @param src its rectangle
+ * @param fx  mirrored left to right
+ * @param fy  mirrored top to bottom
+ * @param rop the raster operation
  * @return FALSE: no memory
  */
-static BOOL stretch_blt(LPDC dc, int dx, int dy, int dw, int dh, LPDC sdc, int sx, int sy,
-                        int sw, int sh, BOOL fx, BOOL fy, DWORD rop)
+static BOOL stretch_blt(LPDC dc, const PLACE *d, LPDC sdc, const PLACE *src, BOOL fx, BOOL fy,
+                        DWORD rop)
 {
-    DRVBITBLT fn = (DRVBITBLT)dc->dev->fn[DRV_BITBLT];
-    DRAWMODE dm = sdc->dm;
-    LPPBITMAP srcdev = sdc->lpPDevice, pt, prow = 0;
+    STRETCH s;
     LPRGN rao = dc_rao(dc);
-    HBITMAP tmp = 0, rowbm = 0;
-    DC t;
-    AXIS ax, ay;
-    int j, p, cx, cy, mem = srcdev->bmType == 0, lastlo = -1, lasthi = -1, planes, size, tx;
-    int merge = dc->stretchMode == 1 ? 1 : dc->stretchMode == 2 ? 2 : 0;
-    BOOL ok = FALSE;
-    long l = rao->box.left, tt = rao->box.top, r = rao->box.right, b = rao->box.bottom;
-    ax.x = ay.x = 0;
-    if (l < dx) l = dx;
-    if (tt < dy) tt = dy;
-    if (r > (long)dx + dw) r = (long)dx + dw;
-    if (b > (long)dy + dh) b = (long)dy + dh;
-    if (l >= r || tt >= b)
+    HBITMAP to = 0, row = 0;
+    BOOL ok = FALSE, mem;
+    if (!axis_wanted(&s.ax, d->x, d->w, rao->box.left, rao->box.right) ||
+        !axis_wanted(&s.ay, d->y, d->h, rao->box.top, rao->box.bottom))
         return TRUE;                    /* all clipped away */
-    ax.from = (int)(l - dx);
-    ax.count = (int)(r - l);
-    ay.from = (int)(tt - dy);
-    ay.count = (int)(b - tt);
-    planes = mem ? srcdev->bmPlanes : dc->dev->info.dpPlanes;
-    size = mem ? srcdev->bmBitsPixel : dc->dev->info.dpBitsPixel;
-    if (size > 1)
-        merge = 0;                      /* (packed pixels: UNVERIFIED on 3.1) */
-    if (!axis_make(&ax, sw, dw, TRUE, fx || fy, fx, merge) ||
-        !axis_make(&ay, sh, dh, FALSE, fx || fy, fy, merge))
+    s.src = sdc->lpPDevice;
+    s.sx = src->x;
+    s.sy = src->y;
+    s.sw = src->w;
+    s.row = 0;
+    s.fn = (DRVBITBLT)dc->dev->fn[DRV_BITBLT];
+    s.dm = sdc->dm;
+    s.dm.Rop2 = R2_COPYPEN;
+    s.ax.x = s.ay.x = 0;
+    mem = s.src->bmType == 0;           /* a bitmap (a PDEVICE's first word is not 0) */
+    s.planes = mem ? s.src->bmPlanes : dc->dev->info.dpPlanes;
+    s.bpp = mem ? s.src->bmBitsPixel : dc->dev->info.dpBitsPixel;
+    s.merge = dc->stretchMode == BLACKONWHITE || dc->stretchMode == WHITEONBLACK ? dc->stretchMode
+                                                                                : 0;
+    if (s.bpp > 1)
+        s.merge = 0;                    /* (packed pixels: UNVERIFIED on 3.1) */
+    if (!axis_make(&s.ax, src->w, d->w, TRUE, fx || fy, fx, s.merge) ||
+        !axis_make(&s.ay, src->h, d->h, FALSE, fx || fy, fy, s.merge))
         goto out;
-    ok = TRUE;
-    if (mem) {
-        axis_cut(&ax, sx, 0, srcdev->bmWidth, &cx);
-        axis_cut(&ay, sy, 0, srcdev->bmHeight, &cy);
-    } else {
-        axis_cut(&ax, sx, 0, sdc->dev->info.dpHorzRes, &cx);
-        axis_cut(&ay, sy, 0, sdc->dev->info.dpVertRes, &cy);
+    axis_cut(&s.ax, s.sx, mem ? s.src->bmWidth : sdc->dev->info.dpHorzRes);
+    axis_cut(&s.ay, s.sy, mem ? s.src->bmHeight : sdc->dev->info.dpVertRes);
+    if (s.ax.count <= 0 || s.ay.count <= 0) {
+        ok = TRUE;
+        goto out;
     }
-    if (ax.count <= 0 || ay.count <= 0)
+    to = bm_create(s.ax.count, s.ay.count, s.planes, s.bpp, 0, 0);
+    s.to = to ? bm_pbitmap(to) : 0;
+    if (!s.to)
         goto out;
-    ok = FALSE;
-    /* a bitmap in the source's format (a PDEVICE's first word is not 0) */
-    tmp = bm_create(ax.count, ay.count, planes, size, 0, 0);
-    pt = tmp ? bm_pbitmap(tmp) : 0;
-    if (!pt)
-        goto out;
-    dm.Rop2 = 13;
-    tx = sx;
     if (!mem) {
-        /* the screen's lines, one at a time, through a bitmap */
-        rowbm = bm_create(sw, 1, planes, size, 0, 0);
-        prow = rowbm ? bm_pbitmap(rowbm) : 0;
-        if (!prow)
+        row = bm_create(s.sw, 1, s.planes, s.bpp, 0, 0);
+        s.row = row ? bm_pbitmap(row) : 0;
+        if (!s.row)
             goto out;
-        tx = 0;
     }
-    for (j = 0; j < ay.count; j++) {
-        const int __far *ry = (const int __far *)xptr(ay.x) + 2 * (cy + j);
-        int lo = ry[0], hi = ry[1], k, add = 0;
-        if (j && lo == lastlo && hi == lasthi) {
-            mem_copy(bm_scan(pt, j), bm_scan(pt, j - 1), pt->bmWidthBytes * planes);
-            continue;
-        }
-        lastlo = lo;
-        lasthi = hi;
-        for (k = lo; k <= hi; k++, add = 1) {
-            const BYTE __far *sc;
-            BYTE __far *ds;
-            WORD swb;
-            const int __far *rx;
-            if (mem) {
-                sc = bm_scan(srcdev, sy + k);
-                swb = srcdev->bmWidthBytes;
-            } else {
-                mem_set(bm_scan(prow, 0), 0, prow->bmWidthBytes * planes);
-                fn(prow, 0, 0, srcdev, sx, sy + k, sw, 1, 0x00CC0020L, 0, &dm);
-                sc = bm_scan(prow, 0);
-                swb = prow->bmWidthBytes;
-            }
-            ds = bm_scan(pt, j);
-            rx = (const int __far *)xptr(ax.x) + 2 * cx;
-            if (size == 1)
-                for (p = 0; p < planes; p++)
-                    line_1(ds + p * pt->bmWidthBytes, sc + p * swb, tx, rx, ax.count, merge, add);
-            else if (planes == 1 && !(size & 7))
-                line_packed(ds, sc, tx, rx, ax.count, size >> 3);
-            else {
-                /* (a format of its own: pixel by pixel, the driver's way) */
-                int i;
-                for (i = 0; i < ax.count; i++)
-                    fn(pt, i, j, mem ? (LPVOID)srcdev : (LPVOID)prow, tx + rx[2 * i],
-                       mem ? sy + k : 0, 1, 1, 0x00CC0020L, 0, &dm);
-            }
-        }
+    stretch_lines(&s);
+    {
+        DC t = *sdc;                    /* the source's DC, with the picture in it */
+        t.lpPDevice = s.to;
+        blt_out(dc, d->x + s.ax.from + s.ax.skip, d->y + s.ay.from + s.ay.skip, s.ax.count,
+                s.ay.count, &t, 0, 0, rop);
     }
-    t = *sdc;
-    t.lpPDevice = pt;
-    blt_out(dc, (int)l + cx, (int)tt + cy, ax.count, ay.count, &t, 0, 0, rop);
     ok = TRUE;
 out:
-    if (ax.x)
-        xfree(ax.x);
-    if (ay.x)
-        xfree(ay.x);
-    if (rowbm)
-        bm_free(rowbm);
-    if (tmp)
-        bm_free(tmp);
+    xfree(s.ax.x);
+    xfree(s.ay.x);
+    if (row)
+        bm_free(row);
+    if (to)
+        bm_free(to);
     return ok;
+}
+
+/** @brief Has a DC's device no BitBlt (GDIINFO without RC_BITBLT)? A bitmap always has. */
+static BOOL no_bitblt(LPDC dc)
+{
+    return !(dc->flags & DCF_MEMORY) && !(dc->dev->info.dpRaster & RC_BITBLT);
+}
+
+/**
+ * @brief GD20: a colour bitmap not in the printer's format is refused (its
+ *        driver would be given planes it does not know).
+ * @param dc  the destination
+ * @param sdc the source
+ * @return TRUE to refuse it
+ */
+static BOOL not_for_printer(LPDC dc, LPDC sdc)
+{
+    LPPBITMAP pb = sdc->lpPDevice;
+    if ((dc->flags & DCF_MEMORY) || !dc->dev->printer || !(sdc->flags & DCF_MEMORY) ||
+        dc_mono(sdc))
+        return FALSE;
+    return pb->bmPlanes != dc->dev->info.dpPlanes || pb->bmBitsPixel != dc->dev->info.dpBitsPixel;
 }
 
 /**
@@ -488,12 +642,11 @@ static BOOL blt_scaled(HDC hdc, int x, int y, int w, int h, HDC hsrc, int xs, in
                        int hs, DWORD rop, BOOL bitblt)
 {
     LPDC dc = dc_draw(hdc), sdc;
-    int dx, dy, dw, dh, sx, sy, sw, sh;
+    PLACE d, s;
     BOOL fx, fy;
     if (!dc)
         return FALSE;
-    /* a device without RC_BITBLT: StretchBlt refused (PRT with TTY.DRV on 3.1) */
-    if (!bitblt && !(dc->flags & DCF_MEMORY) && !(dc->dev->info.dpRaster & 0x0001))
+    if (!bitblt && no_bitblt(dc))       /* StretchBlt refused (PRT with TTY.DRV on 3.1) */
         return FALSE;
     if (!hsrc)                          /* GD18: BitBlt with no source DC does nothing, 1 */
         return bitblt;
@@ -501,77 +654,63 @@ static BOOL blt_scaled(HDC hdc, int x, int y, int w, int h, HDC hsrc, int xs, in
     if (!sdc)
         return FALSE;
     dc = dc_get(hdc);
-    if (!(dc->flags & DCF_MEMORY) && dc->dev->printer && (sdc->flags & DCF_MEMORY) &&
-        !dc_mono(sdc)) {
-        /* GD20: a colour bitmap not in the printer's format is refused (its
-           driver would be given planes it does not know) */
-        LPPBITMAP pb = sdc->lpPDevice;
-        if (pb->bmPlanes != dc->dev->info.dpPlanes || pb->bmBitsPixel != dc->dev->info.dpBitsPixel)
-            return FALSE;
-    }
-    dev_ext(dc, x, y, w, h, &dx, &dy, &dw, &dh);
-    dev_ext(sdc, xs, ys, ws, hs, &sx, &sy, &sw, &sh);
-    fx = (dw < 0) != (sw < 0);
-    fy = (dh < 0) != (sh < 0);
-    dev_norm(&dx, &dw);
-    dev_norm(&dy, &dh);
-    dev_norm(&sx, &sw);
-    dev_norm(&sy, &sh);
-    if (!dw || !dh || !sw || !sh)
+    if (not_for_printer(dc, sdc))
+        return FALSE;
+    dev_place(dc, x, y, w, h, &d);
+    dev_place(sdc, xs, ys, ws, hs, &s);
+    if (!d.w || !d.h || !s.w || !s.h)
         return TRUE;
-    if (!fx && !fy && dw == sw && dh == sh) {
-        blt_out(dc, dx, dy, dw, dh, sdc, sx, sy, rop);
+    fx = d.left != s.left;
+    fy = d.up != s.up;
+    if (!fx && !fy && d.w == s.w && d.h == s.h) {
+        blt_out(dc, d.x, d.y, d.w, d.h, sdc, s.x, s.y, rop);
         return TRUE;
     }
     if (fx) {
-        int p[4], q[4];                 /* which of the two ends first is the far one */
-        p[0] = x; p[1] = y; p[2] = x + w; p[3] = y + h;
-        q[0] = xs; q[1] = ys; q[2] = xs + ws; q[3] = ys + hs;
-        dc_lp_to_sp(dc, p, 2);
-        dc_lp_to_sp(sdc, q, 2);
-        if (p[2] < p[0])
-            dx++;
-        if (q[2] < q[0])
-            sx++;
+        d.x += d.left;
+        s.x += s.left;
     }
     if (fy) {
-        int p[4], q[4];
-        p[0] = x; p[1] = y; p[2] = x + w; p[3] = y + h;
-        q[0] = xs; q[1] = ys; q[2] = xs + ws; q[3] = ys + hs;
-        dc_lp_to_sp(dc, p, 2);
-        dc_lp_to_sp(sdc, q, 2);
-        if (p[3] < p[1])
-            dy++;
-        if (q[3] < q[1])
-            sy++;
+        d.y += d.up;
+        s.y += s.up;
     }
-    /* GD18: a source rectangle larger than the bitmap is refused */
-    if (sdc->flags & DCF_MEMORY) {
+    if (sdc->flags & DCF_MEMORY) {      /* GD18: a rectangle larger than the bitmap is refused */
         LPPBITMAP pb = sdc->lpPDevice;
-        if (sw > pb->bmWidth || sh > pb->bmHeight)
+        if (s.w > pb->bmWidth || s.h > pb->bmHeight)
             return FALSE;
     }
-    return stretch_blt(dc, dx, dy, dw, dh, sdc, sx, sy, sw, sh, fx, fy, rop);
+    return stretch_blt(dc, &d, sdc, &s, fx, fy, rop);
 }
 
+/** @brief StretchBlt. @return FALSE when refused (GD18: with no source DC at all, too) */
 BOOL GDIAPI StretchBlt(HDC hdc, int x, int y, int w, int h, HDC hsrc, int xs, int ys,
                        int ws, int hs, DWORD rop)                  /* GDI.35 */
 {
     MF_DRAW(mf_blt(mf, x, y, w, h, hsrc, xs, ys, ws, hs, rop, 1))
-    if (!NEEDS_SRC(rop))                /* (GD18: with no source DC at all, 0) */
+    if (!NEEDS_SRC(rop))
         return hsrc ? PatBlt(hdc, x, y, w, h, rop) : FALSE;
     return blt_scaled(hdc, x, y, w, h, hsrc, xs, ys, ws, hs, rop, FALSE);
 }
 
-/* USER's window frames (Schulman ch. 8: the driver's FastBorder) */
+/* ---- FastWindowFrame ---- */
+
+/**
+ * @brief FastWindowFrame: USER's window frames (Schulman ch. 8: the
+ *        driver's FastBorder).
+ * @param hdc the DC
+ * @param rc  the frame's rectangle, device coordinates
+ * @param xw  its sides' width
+ * @param yw  its top's and bottom's height
+ * @param rop the raster operation
+ * @return the driver's answer; 0 to draw it another way
+ */
 BOOL GDIAPI FastWindowFrame(HDC hdc, const RECT __far *rc, int xw, int yw, DWORD rop) /* GDI.400 */
 {
     LPDC dc = rc ? dc_out(hdc) : 0;
     DRVFASTBORDER fn;
     LPRGN rao;
     RECT r;
-    WORD k;
-    WORD res = 0;
+    WORD k, n, res = 0;
     if (!dc)
         return FALSE;
     fn = (DRVFASTBORDER)dc->dev->fn[DRV_FASTBORDER];
@@ -581,12 +720,13 @@ BOOL GDIAPI FastWindowFrame(HDC hdc, const RECT __far *rc, int xw, int yw, DWORD
     r.top = rc->top + dc->dcOrg.y;
     r.right = rc->right + dc->dcOrg.x;
     r.bottom = rc->bottom + dc->dcOrg.y;
-    rao = dc_rao(dc);
-    for (k = 0; k < rao->n; k++) {
+    n = dc_rao(dc)->n;
+    for (k = 0; k < n; k++) {
         RECT c;
+        LPVOID brush = dc_pbrush(dc);
         rao = rgn_ptr(dc->hRao);
-        c = rao->n == 1 ? rao->box : rao->r[k];
-        res = fn(&r, xw, yw, rop, dc->lpPDevice, dc_pbrush(dc), &dc->dm, &c);
+        c = n == 1 ? rao->box : rao->r[k];
+        res = fn(&r, xw, yw, rop, dc->lpPDevice, brush, &dc->dm, &c);
     }
     dc_update_bounds(dc, r.left, r.top, r.right, r.bottom);
     return res;
@@ -594,51 +734,69 @@ BOOL GDIAPI FastWindowFrame(HDC hdc, const RECT __far *rc, int xw, int yw, DWORD
 
 /* ---- pixels ---- */
 
+/**
+ * @brief Where a pixel is on a DC's surface.
+ * @param dc the DC
+ * @param p  its logical coordinates, made the surface's
+ * @return FALSE: outside the clip region
+ */
+static BOOL pixel_at(LPDC dc, int *p)
+{
+    dc_lp_to_dp(dc, p, 1);
+    p[0] += dc->dcOrg.x;
+    p[1] += dc->dcOrg.y;
+    return PtInRegion(dc->hRao, p[0], p[1]);
+}
+
+/**
+ * @brief SetPixel.
+ * @return the colour the device gave it; -1 for a pixel not in the clip region
+ */
 COLORREF GDIAPI SetPixel(HDC hdc, int x, int y, COLORREF c)        /* GDI.31 */
 {
     LPDC dc = dc_draw(hdc);
+    DRVCOLORINFO color;
     int p[2];
     DWORD pc, rgb;
     MF_DRAW(mf_rec4(mf, MR_SETPIXEL, LOWORD(c), HIWORD(c), y, x))
     if (!dc)
-        return (COLORREF)-1L;
+        return NO_COLOR;
     p[0] = x;
     p[1] = y;
-    dc_lp_to_dp(dc, p, 1);
-    p[0] += dc->dcOrg.x;
-    p[1] += dc->dcOrg.y;
+    if (!pixel_at(dc, p))
+        return NO_COLOR;
+    color = (DRVCOLORINFO)dc->dev->fn[DRV_COLORINFO];
     if (pal_on(dc))                     /* a palette device: pal.c */
-        rgb = pal_rgb(((DRVCOLORINFO)dc->dev->fn[DRV_COLORINFO])(dc->lpPDevice,
-                                                                 pal_color(dc, c), &pc));
+        rgb = pal_rgb(color(dc->lpPDevice, pal_color(dc, c), &pc));
     else
-        rgb = ((DRVCOLORINFO)dc->dev->fn[DRV_COLORINFO])(dc->lpPDevice, dev_rgb(dc, c), &pc);
-    if (!PtInRegion(dc->hRao, p[0], p[1]))
-        return (COLORREF)-1L;
+        rgb = color(dc->lpPDevice, dev_rgb(dc, c), &pc);
     ((DRVPIXEL)dc->dev->fn[DRV_PIXEL])(dc->lpPDevice, p[0], p[1], pc, &dc->dm);
     dc_update_bounds(dc, p[0], p[1], p[0] + 1, p[1] + 1);
     return rgb;
 }
 
+/**
+ * @brief GetPixel.
+ * @return its colour; -1 for one not in the clip region; 0 for a metafile
+ *         DC (GD9) and for no DC (US50)
+ */
 COLORREF GDIAPI GetPixel(HDC hdc, int x, int y)                    /* GDI.83 */
 {
     LPDC dc = dc_draw(hdc);
     int p[2];
     DWORD pc;
-    if (mf_dc(hdc) || !hdc)             /* GD9; NULL: 0 (US50) */
+    COLORREF rgb;
+    if (mf_dc(hdc) || !hdc)
         return 0;
     if (!dc)
-        return (COLORREF)-1L;
+        return NO_COLOR;
     p[0] = x;
     p[1] = y;
-    dc_lp_to_dp(dc, p, 1);
-    p[0] += dc->dcOrg.x;
-    p[1] += dc->dcOrg.y;
-    if (!PtInRegion(dc->hRao, p[0], p[1]))
-        return (COLORREF)-1L;
+    if (!pixel_at(dc, p))
+        return NO_COLOR;
     pc = ((DRVPIXEL)dc->dev->fn[DRV_PIXEL])(dc->lpPDevice, p[0], p[1], 0, 0);
-    if (pal_on(dc))
-        return pal_rgb(((DRVCOLORINFO)dc->dev->fn[DRV_COLORINFO])(dc->lpPDevice, pc, 0));
-    return ((DRVCOLORINFO)dc->dev->fn[DRV_COLORINFO])(dc->lpPDevice, pc, 0);
+    rgb = ((DRVCOLORINFO)dc->dev->fn[DRV_COLORINFO])(dc->lpPDevice, pc, 0);
+    return pal_on(dc) ? pal_rgb(rgb) : rgb;
 }
 
 /* ---- painting regions ---- */
@@ -681,8 +839,15 @@ static BOOL rgn_blt(HDC hdc, HRGN hrgn, HBRUSH hbr, DWORD rop)
     return TRUE;
 }
 
-/* GD9: a region call on a metafile DC records the region (and brush)
-   in its object table, then the call with their slots */
+/**
+ * @brief GD9: a region call on a metafile DC records the region (and brush)
+ *        in its object table, then the call with their slots.
+ * @param hdc  the metafile DC
+ * @param fn   the record's number
+ * @param hrgn the region
+ * @param hbr  the brush, or 0 for a record without one
+ * @return FALSE when it could not be recorded
+ */
 static BOOL mf_rgn(HDC hdc, WORD fn, HRGN hrgn, HBRUSH hbr)
 {
     int r = mf_slot(hdc, hrgn), b = hbr ? mf_slot(hdc, hbr) : 0;
@@ -691,63 +856,73 @@ static BOOL mf_rgn(HDC hdc, WORD fn, HRGN hrgn, HBRUSH hbr)
     return hbr ? mf_rec2(hdc, fn, r, b) : mf_rec1(hdc, fn, r);
 }
 
+/** @brief FillRgn: paints a region with a brush. @return FALSE as rgn_blt, or for no brush */
 BOOL GDIAPI FillRgn(HDC hdc, HRGN hrgn, HBRUSH hbr)                /* GDI.40 */
 {
     MF_DRAW(mf_rgn(mf, MR_FILLREGION, hrgn, hbr))
     if (!hbr)
         return FALSE;
-    return rgn_blt(hdc, hrgn, hbr, 0x00F00021L);
+    return rgn_blt(hdc, hrgn, hbr, PATCOPY);
 }
 
+/** @brief PaintRgn: paints a region with the DC's brush. @return FALSE as rgn_blt */
 BOOL GDIAPI PaintRgn(HDC hdc, HRGN hrgn)                           /* GDI.43 */
 {
     MF_DRAW(mf_rgn(mf, MR_PAINTREGION, hrgn, 0))
-    return rgn_blt(hdc, hrgn, 0, 0x00F00021L);
+    return rgn_blt(hdc, hrgn, 0, PATCOPY);
 }
 
+/** @brief InvertRgn. @return FALSE as rgn_blt */
 BOOL GDIAPI InvertRgn(HDC hdc, HRGN hrgn)                          /* GDI.42 */
 {
     MF_DRAW(mf_rgn(mf, MR_INVERTREGION, hrgn, 0))
-    return rgn_blt(hdc, hrgn, 0, 0x00550009L);
+    return rgn_blt(hdc, hrgn, 0, DSTINVERT);
 }
 
 /**
- * @brief Frames a region: the region less the pixels whose four corners
- *        (w, h) away, one up left and so on, are all inside too (GD18,
- *        "clip": the frames of a two-rectangle region and of an ellipse).
+ * @brief FrameRgn: the region less the pixels whose four corners (w, h)
+ *        away, one up left and so on, are all inside too (GD18, "clip": the
+ *        frames of a two-rectangle region and of an ellipse).
  *
  * In a mapping that scales, 3.1 takes the widths in device units but the
  * region's own coordinates as logical ones, so that a frame is wider than
  * asked by the square of the scale; as it does, so does this.
+ *
+ * @param hdc  the DC (GD9: on a metafile DC 3.1 records nothing, 0)
+ * @param hrgn the region
+ * @param hbr  the brush
+ * @param w    the frame's width
+ * @param h    its height
+ * @return FALSE when nothing was painted
  */
 BOOL GDIAPI FrameRgn(HDC hdc, HRGN hrgn, HBRUSH hbr, int w, int h) /* GDI.41 */
 {
-    HRGN a, b, frame;
+    HRGN inner, moved, frame;
+    LPDC dc;
+    LPRGN rg;
     BOOL r;
     int i;
-    if (mf_dc(hdc))                     /* GD9: 3.1 records nothing, 0 */
+    if (mf_dc(hdc))
         return FALSE;
-    {
-        LPDC dc = dc_get(hdc);
-        LPRGN rg = rgn_ptr(hrgn);
-        if (!dc || !rg || !rg->n || !hbr)
-            return FALSE;
-        w = dc_scale_x(dc, w);
-        h = dc_scale_y(dc, h);
-    }
-    a = rgn_new(0, 0, 0, 0);
-    b = rgn_new(0, 0, 0, 0);
+    dc = dc_get(hdc);
+    rg = rgn_ptr(hrgn);
+    if (!dc || !rg || !rg->n || !hbr)
+        return FALSE;
+    w = dc_scale_x(dc, w);
+    h = dc_scale_y(dc, h);
+    inner = rgn_new(0, 0, 0, 0);
+    moved = rgn_new(0, 0, 0, 0);
     frame = rgn_new(0, 0, 0, 0);
-    rgn_copy(a, hrgn);
+    rgn_copy(inner, hrgn);
     for (i = 0; i < 4; i++) {
-        rgn_copy(b, hrgn);
-        rgn_offset(b, i & 1 ? w : -w, i & 2 ? h : -h);
-        rgn_combine(a, a, b, RGN_AND);
+        rgn_copy(moved, hrgn);
+        rgn_offset(moved, i & 1 ? w : -w, i & 2 ? h : -h);
+        rgn_combine(inner, inner, moved, RGN_AND);
     }
-    rgn_combine(frame, hrgn, a, RGN_DIFF);
+    rgn_combine(frame, hrgn, inner, RGN_DIFF);
     r = FillRgn(hdc, frame, hbr);
-    rgn_free(a);
-    rgn_free(b);
+    rgn_free(inner);
+    rgn_free(moved);
     rgn_free(frame);
     return r;
 }
