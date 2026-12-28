@@ -1,29 +1,18 @@
-; uentry.asm - w16 USER.EXE: entry point and the register-level interfaces
-; (ARCHITECTURE.md 10).
+; uentry.asm - w16 USER.EXE: the entry point, the register-level interfaces
+; and the compiler's 32-bit helpers (ARCHITECTURE.md 10).
 ;
-; libentry: KERNEL calls a DLL's entry point with DI = hInstance, CX = the
-;   local heap size, DS = its data segment, ES:SI = the command line (TK5,
-;   ARCHITECTURE.md 9.2); USER makes its local heap and runs user_init.
-; call_wndproc: calls a window procedure with AX = the window's hInstance
-;   as its data segment selector (odd) and DS = ES = CX = SS, as Windows
-;   does (TK71, tests/apps/tk71.c) (Pietrek, Windows Internals, ch. 7:
-;   DispatchMessage and SendMessage), so an exported procedure without a
-;   MakeProcInstance thunk, or one with no prologue at all (w16's
-;   WINOLDAP, compiled -zWs), finds its data segment. USER's own class
-;   procedures are __loadds.
-; keybd_event_entry / mouse_event_entry: the event procedures USER gives
-;   the keyboard and mouse drivers (KEYBOARD.Enable, MOUSE.Enable); their
-;   arguments come in registers (Windows 3.1 DDK, keyboard and mouse driver
-;   interfaces), at interrupt time; every register is kept.
-; lh_alloc, lh_realloc, lh_free, lh_size: KERNEL's LocalAlloc, LocalReAlloc,
-;   LocalFree and LocalSize on the local heap in another segment (the menu
-;   heaps, menu.c): DS is that segment for the call (the Local* functions
-;   work on the caller's DS, 3.1 SDK) and USER's own again afterwards.
-;   Never at interrupt time.
-; at_init, at_add, at_find, at_delete, at_name: KERNEL's InitAtomTable,
-;   AddAtom, FindAtom, DeleteAtom and GetAtomName on the atom table of the
-;   local heap in another segment (the global atom table's heap, uheap.c),
-;   the same way. Never at interrupt time.
+; - libentry: KERNEL's call when the library is loaded.
+; - call_wndproc, call_hookproc, call_enumproc: calls into programs, with the
+;   registers Windows 3.1 gives them.
+; - keybd_event_entry, mouse_event_entry: the drivers' calls into USER, at
+;   interrupt time.
+; - lh_*, at_*: KERNEL's Local* and atom functions on a heap in another
+;   segment.
+; - __U4D, __I4D, __U4M, __I4M: no C run-time is linked.
+;
+; The routines called from C are __far __cdecl: the return address is at
+; [bp+2] of the frame they make, the first argument at [bp+6]; BX, CX, DX and
+; ES need not be kept, except by the 32-bit helpers.
         bits 16
         cpu 286
 
@@ -46,6 +35,15 @@ extern _user_init               ; int __cdecl user_init(WORD hinst) (C, far)
 extern KBD_EVENT                ; void far pascal kbd_event(ax, bx, si, di)
 extern MOUSE_EVENT_C            ; void far pascal mouse_event_c(ax, bx, cx, dx, si, di)
 
+; ---- the library's entry point ----
+
+; @brief The entry point: makes USER's local heap and runs user_init.
+;
+; KERNEL calls it with DS = its data segment and ES:SI = the command line (TK5,
+; ARCHITECTURE.md 9.2).
+; @param DI hInstance
+; @param CX the local heap's size, 0 for none
+; @return AX user_init's: 0 if the library cannot be used
 global libentry
 libentry:
         push ds
@@ -53,7 +51,7 @@ libentry:
         push di
         push es
         jcxz .noheap
-        push ds                 ; LocalInit(DS, 0, CX)
+        push ds                         ; LocalInit(DS, 0, CX)
         push word 0
         push cx
         call far LOCALINIT
@@ -61,7 +59,7 @@ libentry:
         pop es
         pop di
         push di
-        push di                 ; hInstance
+        push di                         ; hInstance
         call far _user_init
         add sp, 2
         pop di
@@ -69,302 +67,239 @@ libentry:
         pop ds
         retf
 
-; LONG __cdecl call_wndproc(WNDPROC f, WORD ax, HWND, UINT, WPARAM, LPARAM)
-global _call_wndproc
-_call_wndproc:
+; ---- calls into programs ----
+
+; @brief Starts a routine that calls a program's procedure: a frame, SI, DI and
+;        DS kept.
+%macro CALLBACK 1
+global %1
+%1:
         push bp
         mov bp, sp
         push si
         push di
         push ds
-        push word [bp+12]       ; hwnd
-        push word [bp+14]       ; msg
-        push word [bp+16]       ; wParam
-        push word [bp+20]       ; lParam high
-        push word [bp+18]       ; lParam low
-        mov ax, [bp+10]
+%endmacro
+
+; @brief DS = ES = SS: the calling task's data segment.
+; @param 1 a register that is lost: SS on return
+%macro TASK_DATA 1
+        mov %1, ss
+        mov ds, %1
+        mov es, %1
+%endmacro
+
+; @brief Calls the procedure, the routine's first argument, and returns.
+%macro CALLBACK_END 0
+        call far [bp + 6]
+        pop ds
+        pop di
+        pop si
+        pop bp
+        retf
+%endmacro
+
+; @brief LONG __cdecl __far call_wndproc(WNDPROC f, WORD ax, HWND, UINT, WPARAM,
+;        LPARAM): calls a window procedure as Windows does (TK71,
+;        tests/apps/tk71.c; Pietrek, Windows Internals, ch. 7: DispatchMessage
+;        and SendMessage).
+;
+; AX is the window's hInstance as its data segment's selector, and DS = ES = CX =
+; SS, so that an exported procedure without a MakeProcInstance thunk, one with no
+; prologue at all (w16's WINOLDAP, compiled -zWs), or one not exported properly
+; finds its data segment. USER's own class procedures are __loadds. AX is odd,
+; hInstance | 1: w16 gave the even handle, and StarOffice's StarView took a wrong
+; value for a selector in its message 046Eh.
+; @param f      [bp+6] the procedure
+; @param ax     [bp+10] hInstance; 0 (a timer procedure): SS
+; @param hwnd   [bp+12] and the message, wParam [bp+16], lParam [bp+18]
+; @return DX:AX the procedure's
+CALLBACK _call_wndproc
+        push word [bp + 12]             ; hwnd
+        push word [bp + 14]             ; msg
+        push word [bp + 16]             ; wParam
+        push word [bp + 20]             ; lParam high
+        push word [bp + 18]             ; lParam low
+        TASK_DATA cx
+        mov ax, [bp + 10]
         or ax, ax
         jnz .ax
-        mov ax, ss              ; (a timer procedure: AX = SS)
-.ax:    or ax, 1                ; the instance's data segment selector, as
-                                ; 3.1 (TK71: AX odd, hInstance | 1; w16
-                                ; gave the even handle, and StarOffice's
-                                ; StarView took a wrong value for a
-                                ; selector in its message 046Eh)
-        mov dx, ss              ; DS = ES = SS: the calling task's data
-        mov ds, dx              ; segment, for a procedure that is not
-        mov es, dx              ; exported properly (Pietrek ch. 7)
-        mov cx, dx              ; CX too (TK71)
-        call far [bp+6]
-        pop ds
-        pop di
-        pop si
-        pop bp
-        retf
+        mov ax, cx
+.ax:    or ax, 1
+        mov dx, cx
+        CALLBACK_END
 
-; LONG __cdecl call_hookproc(HOOKPROC f, int code, WPARAM, LPARAM): a
-; hook procedure, called as Windows 3.1 calls it: AX = DS = ES = SS (TK71,
-; "H" lines: every hook type, set with the hInstance or the hModule), so
-; that one set without a MakeProcInstance thunk, or one that takes DS as
-; it comes, has the calling task's data segment. Visual C++ 1.52's MFC
-; programs (OLE2VIEW) set their WH_CBT hook so, and faulted reading
-; their own data through USER's DS.
-global _call_hookproc
-_call_hookproc:
-        push bp
-        mov bp, sp
-        push si
-        push di
-        push ds
-        push word [bp+10]       ; code
-        push word [bp+12]       ; wParam
-        push word [bp+16]       ; lParam high
-        push word [bp+14]       ; lParam low
-        mov ax, ss
-        mov ds, ax
-        mov es, ax
-        call far [bp+6]
-        pop ds
-        pop di
-        pop si
-        pop bp
-        retf
+; @brief LONG __cdecl __far call_hookproc(HOOKPROC f, int code, WPARAM, LPARAM):
+;        calls a hook procedure as Windows 3.1 does: AX = DS = ES = SS.
+;
+; TK71, "H" lines: every hook type, set with the hInstance or the hModule. So one
+; that was set without a MakeProcInstance thunk, or one that takes DS as it comes,
+; has the calling task's data segment. Visual C++ 1.52's MFC programs (OLE2VIEW)
+; set their WH_CBT hook so, and faulted reading their own data through USER's DS.
+; @param f    [bp+6] the procedure
+; @param code [bp+10], wParam [bp+12], lParam [bp+14]
+; @return DX:AX the procedure's
+CALLBACK _call_hookproc
+        push word [bp + 10]             ; code
+        push word [bp + 12]             ; wParam
+        push word [bp + 16]             ; lParam high
+        push word [bp + 14]             ; lParam low
+        TASK_DATA ax
+        CALLBACK_END
 
-; int __cdecl call_enumproc(WNDENUMPROC f, HWND, LPARAM): a listing's
-; procedure (EnumWindows, EnumChildWindows, EnumTaskWindows), called with
-; the caller's data segment as a hook procedure is
-global _call_enumproc
-_call_enumproc:
-        push bp
-        mov bp, sp
-        push si
-        push di
-        push ds
-        push word [bp+10]       ; hwnd
-        push word [bp+14]       ; lParam high
-        push word [bp+12]       ; lParam low
-        mov ax, ss
-        mov ds, ax
-        mov es, ax
-        call far [bp+6]
-        pop ds
-        pop di
-        pop si
-        pop bp
-        retf
+; @brief int __cdecl __far call_enumproc(WNDENUMPROC f, HWND, LPARAM): calls a
+;        listing's procedure (EnumWindows, EnumChildWindows, EnumTaskWindows),
+;        with the caller's data segment as a hook procedure is.
+; @param f    [bp+6] the procedure
+; @param hwnd [bp+10], lParam [bp+12]
+; @return AX the procedure's
+CALLBACK _call_enumproc
+        push word [bp + 10]             ; hwnd
+        push word [bp + 14]             ; lParam high
+        push word [bp + 12]             ; lParam low
+        TASK_DATA ax
+        CALLBACK_END
 
-global _keybd_event_entry, KEYBD_EVENT
-_keybd_event_entry:
-KEYBD_EVENT:
+; ---- the drivers' events ----
+
+; @brief An event procedure USER gives a driver (KEYBOARD.Enable, MOUSE.Enable):
+;        passes its arguments, which come in registers (Windows 3.1 DDK, keyboard
+;        and mouse driver interfaces), to a pascal function.
+;
+; Called at interrupt time; every register and the flags are kept. The direction
+; flag is cleared: the C code's string moves go up, and an IRQ may come with it set
+; (USER audit, L1).
+; @param 1 its C name, 2 its export's, 3 the function, 4... the registers, in the
+;        order of its parameters
+%macro EVENT_ENTRY 4-*
+global %1, %2
+%1:
+%2:
         pushf
-        cld                             ; (the C code's string moves go up: an IRQ may come with DF set; USER audit, L1)
+        cld
         pusha
         push ds
         push es
-        push ax
-        push bx
-        push si
-        push di
-        call far KBD_EVENT
+  %define %%handler %3
+  %rotate 3
+  %rep %0 - 3
+        push %1
+    %rotate 1
+  %endrep
+        call far %%handler
         pop es
         pop ds
         popa
         popf
         retf
+%endmacro
 
-global _mouse_event_entry, MOUSE_EVENT
-_mouse_event_entry:
-MOUSE_EVENT:
-        pushf
-        cld                             ; (as KEYBD_EVENT's)
-        pusha
-        push ds
-        push es
-        push ax
-        push bx
-        push cx
-        push dx
-        push si
-        push di
-        call far MOUSE_EVENT_C
-        pop es
-        pop ds
-        popa
-        popf
-        retf
+        EVENT_ENTRY _keybd_event_entry, KEYBD_EVENT, KBD_EVENT, ax, bx, si, di
+        EVENT_ENTRY _mouse_event_entry, MOUSE_EVENT, MOUSE_EVENT_C, ax, bx, cx, dx, si, di
 
-; WORD __far __cdecl lh_alloc(WORD sel, UINT flags, UINT size)
-global _lh_alloc
-_lh_alloc:
+; ---- a heap in another segment ----
+; KERNEL's Local* and atom functions work on the caller's DS (3.1 SDK): DS is the
+; heap's segment for the call, and USER's own again afterwards. The menu heaps
+; (menu.c), the heaps of uheap.c, the global atom table's. Never at interrupt
+; time.
+
+; @brief A __far __cdecl routine that calls a KERNEL function on the heap in
+;        segment sel, its first argument [bp+6].
+; @param 1 its name, 2 the function, 3... the frame offsets of the words to push
+%macro HEAP_CALL 3-*
+global %1
+%1:
         push bp
         mov bp, sp
         push ds
-        mov ds, [bp+6]
-        push word [bp+8]        ; flags
-        push word [bp+10]       ; size
-        call far LOCALALLOC
+        mov ds, [bp + 6]
+  %define %%func %2
+  %rotate 2
+  %rep %0 - 2
+        push word [bp + %1]
+    %rotate 1
+  %endrep
+        call far %%func
         pop ds
         pop bp
         retf
+%endmacro
 
-; WORD __far __cdecl lh_realloc(WORD sel, WORD h, UINT size, UINT flags)
-global _lh_realloc
-_lh_realloc:
-        push bp
-        mov bp, sp
-        push ds
-        mov ds, [bp+6]
-        push word [bp+8]        ; h
-        push word [bp+10]       ; size
-        push word [bp+12]       ; flags
-        call far LOCALREALLOC
-        pop ds
-        pop bp
-        retf
+; @brief WORD lh_alloc(WORD sel, UINT flags, UINT size): LocalAlloc.
+        HEAP_CALL _lh_alloc, LOCALALLOC, 8, 10
+; @brief WORD lh_realloc(WORD sel, WORD h, UINT size, UINT flags): LocalReAlloc.
+        HEAP_CALL _lh_realloc, LOCALREALLOC, 8, 10, 12
+; @brief WORD lh_free(WORD sel, WORD h): LocalFree.
+        HEAP_CALL _lh_free, LOCALFREE, 8
+; @brief UINT lh_size(WORD sel, WORD h): LocalSize.
+        HEAP_CALL _lh_size, LOCALSIZE, 8
+; @brief BOOL at_init(WORD sel, int n): InitAtomTable.
+        HEAP_CALL _at_init, INITATOMTABLE, 8
+; @brief ATOM at_add(WORD sel, LPCSTR s): AddAtom.
+        HEAP_CALL _at_add, ADDATOM, 10, 8
+; @brief ATOM at_find(WORD sel, LPCSTR s): FindAtom.
+        HEAP_CALL _at_find, FINDATOM, 10, 8
+; @brief ATOM at_delete(WORD sel, ATOM a): DeleteAtom.
+        HEAP_CALL _at_delete, DELETEATOM, 8
+; @brief UINT at_name(WORD sel, ATOM a, LPSTR buf, int n): GetAtomName.
+        HEAP_CALL _at_name, GETATOMNAME, 8, 12, 10, 14
 
-; WORD __far __cdecl lh_free(WORD sel, WORD h)
-global _lh_free
-_lh_free:
-        push bp
-        mov bp, sp
-        push ds
-        mov ds, [bp+6]
-        push word [bp+8]
-        call far LOCALFREE
-        pop ds
-        pop bp
-        retf
-
-; UINT __far __cdecl lh_size(WORD sel, WORD h)
-global _lh_size
-_lh_size:
-        push bp
-        mov bp, sp
-        push ds
-        mov ds, [bp+6]
-        push word [bp+8]
-        call far LOCALSIZE
-        pop ds
-        pop bp
-        retf
-
-; WORD __far __cdecl lh_deref(WORD sel, WORD h): the offset of local block
-; h in segment sel now (locked and unlocked again: valid until the heap
-; changes)
+; @brief WORD __cdecl __far lh_deref(WORD sel, WORD h): where local block h in
+;        segment sel is now (locked and unlocked again: valid until the heap
+;        changes).
+; @return AX its offset, 0 for a bad handle
 global _lh_deref
 _lh_deref:
         push bp
         mov bp, sp
         push ds
-        mov ds, [bp+6]
-        push word [bp+8]
+        mov ds, [bp + 6]
+        push word [bp + 8]
         call far LOCALLOCK
         push ax
-        push word [bp+8]
+        push word [bp + 8]
         call far LOCALUNLOCK
         pop ax
         pop ds
         pop bp
         retf
 
-; BOOL __far __cdecl at_init(WORD sel, int n)
-global _at_init
-_at_init:
-        push bp
-        mov bp, sp
-        push ds
-        mov ds, [bp+6]
-        push word [bp+8]
-        call far INITATOMTABLE
-        pop ds
-        pop bp
-        retf
-
-; ATOM __far __cdecl at_add(WORD sel, LPCSTR s) (and at_find)
-global _at_add
-_at_add:
-        push bp
-        mov bp, sp
-        push ds
-        mov ds, [bp+6]
-        push word [bp+10]       ; s (segment)
-        push word [bp+8]        ; s (offset)
-        call far ADDATOM
-        pop ds
-        pop bp
-        retf
-
-global _at_find
-_at_find:
-        push bp
-        mov bp, sp
-        push ds
-        mov ds, [bp+6]
-        push word [bp+10]
-        push word [bp+8]
-        call far FINDATOM
-        pop ds
-        pop bp
-        retf
-
-; ATOM __far __cdecl at_delete(WORD sel, ATOM a)
-global _at_delete
-_at_delete:
-        push bp
-        mov bp, sp
-        push ds
-        mov ds, [bp+6]
-        push word [bp+8]
-        call far DELETEATOM
-        pop ds
-        pop bp
-        retf
-
-; UINT __far __cdecl at_name(WORD sel, ATOM a, LPSTR buf, int n)
-global _at_name
-_at_name:
-        push bp
-        mov bp, sp
-        push ds
-        mov ds, [bp+6]
-        push word [bp+8]        ; atom
-        push word [bp+12]       ; buf (segment)
-        push word [bp+10]       ; buf (offset)
-        push word [bp+14]       ; n
-        call far GETATOMNAME
-        pop ds
-        pop bp
-        retf
-
-; WORD __far __cdecl seg_limit(WORD sel): the segment's limit (LSL), 0 if
-; the selector is not one this privilege level may read
+; @brief WORD __cdecl __far seg_limit(WORD sel): a segment's limit (LSL).
+; @return AX the limit; 0 if the selector is not one this privilege level may read
 global _seg_limit
 _seg_limit:
         push bp
         mov bp, sp
-        lsl ax, [bp+6]
+        lsl ax, [bp + 6]
         jz .ok
         xor ax, ax
 .ok:    pop bp
         retf
 
-; the compiler's 32-bit helpers (no C run-time is linked), as in shell/start.asm
-; __U4D: the compiler's unsigned 32-bit divide helper. DX:AX / CX:BX:
-; quotient in DX:AX, remainder in CX:BX (shift and subtract, 32 steps).
-; Preserves every other register.
+; ---- the compiler's 32-bit helpers ----
+; Every register that is not a result is kept.
+
+; @brief Unsigned 32-bit divide.
+;
+; By a 16-bit divisor: two DIVs, the high word first. By a larger one: the
+; quotient has 16 bits at most, so the dividend's high word starts as the
+; remainder, and 16 steps of shift and subtract do the rest.
+; @param DX:AX the dividend, CX:BX the divisor
+; @return DX:AX the quotient, CX:BX the remainder; by 0: FFFFFFFFh and the
+;         dividend, no fault
 global __U4D
 __U4D:
+        jcxz .short
         push si
         push di
         push bp
-        xor si, si              ; SI:DI = running remainder
-        xor di, di
-        mov bp, 32
-.step:  shl ax, 1               ; next dividend bit into the remainder;
-        rcl dx, 1               ; the quotient bit lands in AX bit 0
-        rcl di, 1
+        xor si, si                      ; SI:DI: the remainder
+        mov di, dx
+        mov bp, 16
+.step:  shl ax, 1                       ; the next bit into the remainder; the
+        rcl di, 1                       ; quotient's lands in AX bit 0
         rcl si, 1
-        jc .sub                 ; remainder past 32 bits: surely >= divisor
+        jc .sub                         ; past 32 bits: surely >= the divisor
         cmp si, cx
         jb .next
         ja .sub
@@ -375,68 +310,85 @@ __U4D:
         inc ax
 .next:  dec bp
         jnz .step
+        xor dx, dx
         mov cx, si
         mov bx, di
         pop bp
         pop di
         pop si
         retf
+.short: or bx, bx
+        jz .zero
+        push ax
+        mov ax, dx
+        xor dx, dx
+        div bx                          ; the high word
+        mov cx, ax
+        pop ax
+        div bx                          ; its remainder and the low word
+        mov bx, dx
+        mov dx, cx
+        xor cx, cx
+        retf
+.zero:  mov cx, dx
+        mov bx, ax
+        mov ax, 0FFFFh
+        mov dx, ax
+        retf
 
-; __U4M / __I4M: the compiler's 32-bit multiply helper (we link no C
-; run-time). DX:AX = DX:AX * CX:BX, low 32 bits (same for signed).
-; Preserves every register but DX:AX.
+; @brief 32-bit multiply, the low 32 bits (the same signed and unsigned). Also at
+;        interrupt time.
+; @param DX:AX, CX:BX the factors
+; @return DX:AX the product
 global __U4M, __I4M
 __U4M:
 __I4M:
         push si
-        push di
-        mov si, dx              ; a_hi
-        mov di, ax              ; a_lo
-        mul bx                  ; DX:AX = a_lo * b_lo
-        push ax
-        push dx
+        push cx
+        mov si, ax                      ; SI = a's low word
+        mov ax, dx
+        mul bx                          ; a high * b low
+        xchg ax, cx
+        mul si                          ; b high * a low
+        add cx, ax
         mov ax, si
-        mul bx                  ; AX = low(a_hi * b_lo)
-        mov si, ax
-        mov ax, di
-        mul cx                  ; AX = low(a_lo * b_hi)
-        add si, ax
-        pop dx
-        pop ax
-        add dx, si
-        pop di
+        mul bx                          ; a low * b low
+        add dx, cx
+        pop cx
         pop si
         retf
 
-; __I4D: signed 32-bit divide, DX:AX / CX:BX: quotient in DX:AX, remainder
-; (with the dividend's sign) in CX:BX, through __U4D
+; @brief Negates a 32-bit number. @param 1 its high word, 2 its low word
+%macro NEG32 2
+        neg %1
+        neg %2
+        sbb %1, 0
+%endmacro
+
+; @brief Signed 32-bit divide, through __U4D.
+; @param DX:AX the dividend, CX:BX the divisor
+; @return DX:AX the quotient, CX:BX the remainder, with the dividend's sign
 global __I4D
 __I4D:
         push si
-        xor si, si
-        test dx, dx
-        jns .p1
-        neg dx
-        neg ax
-        sbb dx, 0
-        xor si, 3               ; bit 0: quotient negative, bit 1: remainder
-.p1:    test cx, cx
-        jns .p2
-        neg cx
-        neg bx
-        sbb cx, 0
+        xor si, si                      ; bit 0: the quotient is negative, bit 1:
+        test dx, dx                     ; the remainder
+        jns .divisor
+        NEG32 dx, ax
+        mov si, 3
+.divisor:
+        test cx, cx
+        jns .divide
+        NEG32 cx, bx
         xor si, 1
-.p2:    push cs
+.divide:
+        push cs
         call __U4D
         test si, 1
-        jz .q
-        neg dx
-        neg ax
-        sbb dx, 0
-.q:     test si, 2
-        jz .r
-        neg cx
-        neg bx
-        sbb cx, 0
-.r:     pop si
+        jz .rest
+        NEG32 dx, ax
+.rest:  test si, 2
+        jz .done
+        NEG32 cx, bx
+.done:  pop si
         retf
