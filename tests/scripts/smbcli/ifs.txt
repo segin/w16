@@ -1,0 +1,120 @@
+# what the file system manager itself answers: DOS's tables, the lists, handles, names, file control blocks
+sleep 1500
+int 2f 1100 0 0 0
+int 2f b800 0 0 0
+int 2f b809 0 0 0
+int 2a 0 0 0 0
+use X: \\W16HOST\DATA
+doscds X
+list
+pm 5f02 0 0 0
+int 21 5f02 0 0 0
+int 21 5f02 1 40 0
+int 21 5f05 0 40 0
+int 21 5f05 1 40 0
+int 21 5f06 0 40 0
+int 21 5f00 3 0 0
+int 21 5f00 4 0 0
+int 21 5f01 0003 0 0
+int 21 5f00 3 0 0
+int 21 5f01 0103 0 0
+int 21 5f46 0 100 0
+int 21 5f46 1 100 0
+int 21 5f46 0 10 0
+int 21 5f47 0 100 0
+int 21 5f48 0 0 0
+cd X:\SUB
+doscds X
+pwd X
+dpath X:HELLO.TXT
+dpath X:\HELLO.TXT
+attr X:C.TXT
+attr X:..\HELLO.TXT
+attr X:DEEP
+cd X:DEEP
+pwd X
+cd X:..
+pwd X
+cd X:..\..
+pwd X
+cd X:\
+attr X:/HELLO.TXT
+attr x:\sub/deep
+attr X:\SUB\..\HELLO.TXT
+attr X:\.\HELLO.TXT
+attr X:\HELLO.TXTLONG
+attr X:\VERYLONGNAME.TXT
+attr X:\HELLO.
+attr X:\SUB.
+attr X:\SUB\
+attr X:\*.TXT
+open 1 X:\*.TXT 0
+open 1 X: 0
+open 1 X:\ 0
+creat 1 X:\BAD+NAME.TXT 0
+creat 1 X:\A"B.TXT 0
+creat 1 X:\LOWer.txt 0
+write 1 5 1
+dossft
+dup 1 2
+dossft
+close 1
+write 2 3 2
+seek 2 1 0
+close 2
+write 2 1 1
+attr X:\LOWER.TXT
+sum X:\LOWER.TXT 100
+creat 1 X:\DUP1.TXT 0
+creat 2 X:\DUP2.TXT 0
+write 1 4 1
+dup2 1 2
+write 2 4 2
+close 1
+write 2 2 3
+close 2
+sum X:\DUP1.TXT 100
+sum X:\DUP2.TXT 100
+open 1 X:\NUL 2
+write 1 5 1
+close 1
+open 1 X:\SUB\CON 1
+close 1
+attr X:\NUL
+temp 1 X:\SUB\
+write 1 4 1
+close 1
+fcbs X:*.TXT
+fcbo X:HELLO.TXT
+fcbr X:DUP1.TXT X:DUP3.TXT
+fcbs X:DUP?.TXT
+fcbd X:DUP?.TXT
+fcbs X:DUP?.TXT
+fcbs X:NO*.*
+space X
+int 21 1c00 0 0 18
+int 21 1f00 0 0 0
+int 21 3200 0 0 18
+int 21 4408 18 0 0
+int 21 4409 18 0 0
+int 21 440e 18 0 0
+int 21 6900 18 20 -
+open 1 X:\HELLO.TXT 40
+ioctl 1
+int 21 5e04 0 0 0
+int 21 5e05 0 0 0
+int 21 5e02 0 4 0 abc
+int 21 5e03 0 40 0
+close 1
+ren X:\HELLO.TXT C:\HELLO.TXT
+attr W:\HELLO.TXT
+attr C:\NOTHERE.TXT
+unuse X:
+doscds X
+attr X:\HELLO.TXT
+use X: \\W16HOST\DATA
+cd X:\SUB
+unuse X:
+use X: \\W16HOST\DATA
+pwd X
+unuse X:

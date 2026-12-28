@@ -47,7 +47,8 @@ out=$1; shift
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 if [ $# = 0 ]; then
-    for f in "$dir"/*.txt; do set -- "$@" "$(basename "$f" .txt)"; done
+    # (ifs*, dosvm, dosend: about the file system manager, ifscmp.sh)
+    for f in "$dir"/[!i]*.txt; do [ -f "${f%.txt}.bat" ] || set -- "$@" "$(basename "$f" .txt)"; done
 fi
 ref=${CLICMP_REF:-$out/ref}
 mkdir -p "$ref"

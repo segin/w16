@@ -37,6 +37,13 @@
  *   nsup FN DEVICE [TEXT]     VNETSUP's API: 0 what a device reported, 1 and 2 the words for errors
  *   doscds X, dossft          what the redirector put in MS-DOS's own tables: the drive's current directory
  *                             structure from 43h on, the open files marked as the network's (MS-DOS 4 and up)
+ *   int NN AX BX CX DX [S1 [S2]]   any interrupt in real mode, DS:SI = S1, ES:DI = the buffer (S2 there), CX bytes
+ *                             of it shown; DX "-": the buffer
+ *   dup H H2, dup2 H H2       handles; pm AX BX CX DX [S1]: INT 21h from protected mode, DS:SI = DS:DX = S1 when DX is "-"
+ *   fcbs PATTERN, fcbd PATTERN, fcbr A B, fcbo NAME   file control blocks: search, delete, rename, open and read
+ *   temp H PATH               INT 21h 5Ah
+ *   run COMMAND               WinExec, and waits until a file C:\\DONE is there (20 s)
+ *   crit N                    SetErrorMode (1 at the start: no boxes)
  *   sleep MS, say TEXT, time, stay
  */
 #include <windows.h>
@@ -751,7 +758,93 @@ static void step(void)
             n = r_bx;
             for (i = 0; i < n && i < 20; i++) { out(" "); out(big + i * step_); }
         }
-    } else if (IS("sleep")) {
+    } else if (IS("int")) {
+        DWORD g = GlobalDosAlloc(0x1100);
+        BYTE FAR *d = (BYTE FAR *)MAKELP(LOWORD(g), 0);
+        for (i = 0; i < 0x1100; i++) d[i] = 0;
+        lstrcpy((LPSTR)d, word_[6]);
+        for (i = 0; i < sizeof m; i++) ((char *)&m)[i] = 0;
+        m.ax = num(2); m.bx = num(3); m.cx = num(4);
+        m.di = 0x100;
+        m.dx = word_[5][0] == '-' ? 0x100 : num(5);
+        m.es = m.ds = HIWORD(g);
+        m.fl = 0x200;
+        if (nw > 7) lstrcpy((LPSTR)d + 0x100, word_[7]);
+        real_int((unsigned)num(1), &m);
+        if (m.fl & 1) out("error ");
+        outf("ax %04lx bx %04lx cx %04lx ", (WORD)m.ax, (WORD)m.bx, (WORD)m.cx);
+        outf("dx %04lx si %04lx di %04lx", (WORD)m.dx, (WORD)m.si, (WORD)m.di);
+        outf(" bp %04lx \"", (WORD)m.bp, 0, 0);
+        _lwrite(lf, (LPSTR)d, lstrlen((LPSTR)d)); out("\": ");
+        i = (unsigned)num(4);
+        if (i > 0x400) i = 0x400;
+        while (i && !d[0x0FF + i]) i--;
+        for (n = 0; n < i; n++) {
+            WORD FAR *w = (WORD FAR *)(d + 0x100 + n);
+            if (n + 3 < i && w[1] == HIWORD(g)) { outf("<%lx>", w[0] - 0x100, 0, 0); n += 3; }
+            else outf("%02lx", d[0x100 + n], 0, 0);
+        }
+        GlobalDosFree(LOWORD(g));
+    } else if (IS("pm")) {
+        regs0((unsigned)num(1));
+        r_bx = (unsigned)num(2); r_cx = (unsigned)num(3);
+        r_dx = word_[4][0] == '-' ? (unsigned)word_[5] : (unsigned)num(4);
+        r_si = (unsigned)word_[5]; r_di = (unsigned)big;
+        big[0] = 0;
+        if (!dos()) { outf("ok ax %04lx bx %04lx cx %04lx", r_ax, r_bx, r_cx); outf(" dx %04lx ", r_dx, 0, 0); out(word_[5]); out(" "); out(big); }
+    } else if (IS("dup") || IS("dup2")) {
+        regs0(c[3] ? 0x4600 : 0x4500);
+        r_bx = h[f];
+        r_cx = h[word_[2][0] - '0' & 15];
+        if (!dos()) { if (!c[3]) h[word_[2][0] - '0' & 15] = r_ax; ok(); }
+    } else if (IS("temp")) {
+        lstrcpy(big, word_[2]);
+        regs0(0x5A00);
+        r_dx = (unsigned)big;
+        if (!dos()) { h[f] = r_ax; big[lstrlen(word_[2])] = 0; out("ok "); out(big); }
+    } else if (IS("fcbs") || IS("fcbd") || IS("fcbr") || IS("fcbo")) {
+        static BYTE fcb[48], tr[128];
+        for (i = 0; i < sizeof fcb; i++) fcb[i] = 0;
+        regs0(0x1A00); r_dx = (unsigned)tr; int21();
+        regs0(0x2900); r_si = (unsigned)word_[1]; r_di = (unsigned)fcb; int21();
+        if (IS("fcbr")) {
+            regs0(0x2900); r_si = (unsigned)word_[2]; r_di = (unsigned)(fcb + 16); int21();
+        }
+        regs0(IS("fcbs") ? 0x1100 : IS("fcbd") ? 0x1300 : IS("fcbr") ? 0x1700 : 0x0F00);
+        r_dx = (unsigned)fcb;
+        int21();
+        n = r_ax & 0xFF;
+        outf("%02lx", n, 0, 0);
+        if (IS("fcbs"))
+            while (n != 0xFF) {
+                out(" "); tr[12] = 0; out((char *)tr + 1);
+                regs0(0x1200); r_dx = (unsigned)fcb; int21();
+                n = r_ax & 0xFF;
+            }
+        if (IS("fcbo") && !n) {
+            *(WORD *)(fcb + 14) = 8;
+            outf(" size %lx", *(DWORD *)(fcb + 16), 0, 0);
+            regs0(0x1400); r_dx = (unsigned)fcb; int21();
+            outf(" read %02lx: ", r_ax & 0xFF, 0, 0);
+            for (i = 0; i < 8; i++) outf("%02lx", tr[i], 0, 0);
+            regs0(0x1000); r_dx = (unsigned)fcb; int21();
+            outf(" close %02lx", r_ax & 0xFF, 0, 0);
+        }
+        if (n == 0xFF) { regs0(0x5900); int21(); outf(" then error %lu", r_ax, 0, 0); }
+    } else if (IS("run")) {
+        char *a = line + 4;
+        OFSTRUCT of;
+        OpenFile("C:\\DONE", &of, OF_DELETE);
+        outf("%lu", WinExec(a, SW_SHOWMINNOACTIVE) > 31, 0, 0);
+        v = GetTickCount() + 90000;     /* (without KVM, on a busy machine) */
+        while ((LONG)(GetTickCount() - v) < 0 && OpenFile("C:\\DONE", &of, OF_EXIST) == HFILE_ERROR) {
+            MSG m;
+            DWORD t = GetTickCount() + 200;
+            while (GetTickCount() < t) if (PeekMessage(&m, 0, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessage(&m); }
+        }
+        if (OpenFile("C:\\DONE", &of, OF_EXIST) == HFILE_ERROR) out(" not done");
+    } else if (IS("crit")) SetErrorMode((UINT)num(1));
+    else if (IS("sleep")) {
         v = GetTickCount() + num(1);
         while ((LONG)(GetTickCount() - v) < 0) {
             MSG m;

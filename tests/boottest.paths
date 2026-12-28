@@ -170,6 +170,7 @@ msdos/                  cpuflags qemubox win386hdd
 win386/vserver/          vserver vserverlan vredirlan
 win386/vredir/           vredir vredirlan
 win386/vxd/vnetsup*      vnetsup
+win386/ifsmgr/           ifsmgr
 win386/tcpip/            tcpip
 win386/ndis/             tcpip
 shell/winsock/           tcpip

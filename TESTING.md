@@ -440,6 +440,10 @@ the scripts of `tests/scripts/smbcli` with Microsoft's VREDIR.386 and w16's agai
 `CLICMP_REF=DIR` keeps Microsoft's results for later runs; boot-test case `vredir`. `tests/smb/clirun.sh` is one run.
 `tests/smb/lanipx.sh OUTDIR [PAIR ...]` has two guests with IPX alone send each other messages and list 71 servers,
 w16's redirector on one side or both; boot-test case `vredirlan`.
+The file system manager (`win386/ifsmgr/`, 12.52): `tests/smb/ifscmp.sh OUTDIR [[ms:|w16:]SCRIPT ...]` runs SMBCLI.EXE's scripts
+on w16's IFSMGR.386 with Microsoft's VREDIR (`ms:`) or w16's, and compares with Microsoft's two; `w16:vxx`: a driver asks
+its services. A script with a `.bat` beside it has a DOS session. It runs without KVM: under KVM, a DOS session beside Windows 3.1x's 386 Enhanced mode can get damaged data from its own disk ("Sector not found", a program's end missing: 12.52), whichever drivers are loaded. `IFSCMP_REF=DIR` keeps Microsoft's results; boot-test case `ifsmgr`.
+`OWNRUN_DROPIN="build/win386/IFSMGR.386 ..."` before any test that starts the reference WfW puts w16's drivers in it.
 `tests/winsetup.sh OUTDIR check` puts w16's Setup to work on its own tree (15.20); `tests/winsetup.sh OUTDIR SCRIPT FILE...` is one script.
 `tests/wnetcmp.sh OUTDIR 31|wfw|w16[-n|-N|-r] ...` logs USER's network functions on Windows 3.1, WfW 3.11 or w16, without a driver, with WIN /N, or with a driver that makes connections again itself (-r) (US57); `check` is boot-test case `wnet`.
 `tests/clipsrv.sh OUTDIR cmp [SCRIPT ...]` compares the ClipBook Servers (ARCHITECTURE.md 15.19): CSP.EXE, a DDE client by a script.
