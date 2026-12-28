@@ -301,23 +301,58 @@ static vu32 service_set(struct client_regs *c)
     return 0;
 }
 
-/** @brief 5F41h, 5F42h: NetServiceEnum, NetServiceGetInfo. */
-static vu32 services(struct client_regs *c, int one)
+/** @brief The redirector's own service's record (service_info_2). @param own 88 bytes */
+static void own_service(vu8 *own)
+{
+    zero(own, 88);
+    copys((char *)own, "WORKSTATION", 16);
+    w16(own + 16, 3);
+    copys((char *)own + 24, "New Redirector", 64);
+}
+
+/** @brief 5F42h, NetServiceControl: DL what to do, only 0 (tell its state) is
+ * known; DS:BX a packet: +0 the service's name, +4 the buffer's size, +6 the
+ * buffer, which gets all 88 bytes of its record. */
+static vu32 service_control(struct client_regs *c)
+{
+    vu8 *d = client(c, 0x3C10), *b, own[88];
+    const vu8 *found = 0;
+    const char *name;
+    int i;
+    if (c->edx & 0xFF)
+        return 0x88F;                   /* (before anything else is looked at) */
+    if (!d)
+        return E_PARAM;
+    if (r16(d + 4) < 88)
+        return 0x84B;
+    name = (const char *)far_lin(c, r32(d));
+    b = far_lin(c, r32(d + 6));
+    own_service(own);
+    if (name && is((char *)own, name))
+        found = own;
+    for (i = 0; i < 2 && name; i++)
+        if ((others[i][16] & 3) && is((char *)others[i], name))
+            found = others[i];
+    if (!found)
+        return 0x888;
+    if (!b)
+        return E_PARAM;
+    copy(b, found, 88);
+    return 0;
+}
+
+/** @brief 5F41h: NetServiceEnum. */
+static vu32 services(struct client_regs *c)
 {
     vu32 level = c->ebx & 0xFFFF, size = c->ecx & 0xFFFF, n, all = 1, i, n_out;
     vu8 *b = client(c, 0x3800);
     vu8 own[88];
-    if (one)
-        return 0x888;                   /* (as Microsoft's answers for its own, too) */
     if (level > 2)
         return 0x7C;
     n = level == 0 ? 16 : level == 1 ? 24 : 88;
     if (!b)
         return E_PARAM;
-    zero(own, sizeof own);
-    copys((char *)own, "WORKSTATION", 16);
-    w16(own + 16, 3);
-    copys((char *)own + 24, "New Redirector", 64);
+    own_service(own);
     for (i = 0; i < 2; i++)
         all += (others[i][16] & 3) != 0;
     set_w(&c->ecx, all);                /* how many there are; DX: how many came (no error) */
@@ -400,8 +435,8 @@ int __cdecl vr_netfunction(struct ioreq *p, struct client_regs *c, vu32 id)
         e = to && text ? message_send((char *)to, text, r16(d + 8)) : E_PARAM;
         break;
     }
-    case 0x5F41: e = services(c, 0); break;
-    case 0x5F42: e = services(c, 1); break;
+    case 0x5F41: e = services(c); break;
+    case 0x5F42: e = service_control(c); break;
     case 0x5F44: {
         vu8 *b = client(c, 0x3800);
         e = b ? wksta(c->ebx & 0xFFFF, b, c->ecx & 0xFFFF, c->es << 16 | c->edi & 0xFFFF, &need) : E_PARAM;

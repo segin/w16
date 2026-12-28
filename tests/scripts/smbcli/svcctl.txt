@@ -1,0 +1,32 @@
+# INT 21h AX=5F42h (NetServiceControl): a packet at BX, a control in DL
+sleep 2000
+svc 0 FIRST 3
+ctl FIRST 0 100 0
+ctl WORKSTATION 0 100 0
+ctl FIRST 0 58 0
+ctl FIRST 0 57 0
+ctl FIRST 0 0 0
+ctl first 0 100 0
+ctl NOSUCH 0 100 0
+ctl NOSUCH 0 10 0
+ctl workstation 0 100 0
+ctl FIRST 100 100 0
+ctl FIRST 1 100 0
+ctl FIRST 2 100 0
+ctl FIRST 3 100 0
+ctl FIRST 4 100 0
+ctl FIRST 5 100 0
+ctl FIRST 80 100 0
+ctl FIRST ff 100 0
+ctl WORKSTATION 1 100 0
+ctl WORKSTATION 3 100 0
+ctl NOSUCH 1 100 0
+svc 1 FIRST 33
+ctl FIRST 0 100 0
+ctl FIRST 1 100 0
+ctl FIRST 3 100 0
+svc 1 FIRST 0
+ctl FIRST 0 100 0
+svc 0 SECOND 7
+ctl SECOND 0 100 0
+ctl FIRST 0 100 2

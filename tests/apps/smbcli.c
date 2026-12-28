@@ -30,6 +30,8 @@
  *   msg NAME LENGTH           NETAPI.DLL's NetMessageBufferSend: a text of that length
  *   ncb CMD LANA NAME KIND    INT 5Ch: the result, the length, an adapter status' names (33h)
  *   logon NAME PW             INT 2Fh AX=1181h, as WFWNET.DRV's logon does
+ *   ctl NAME DX SIZE KIND     INT 21h AX=5F42h: NetServiceControl
+ *   regs AX NAME              a function with a level, a size, a name and a buffer in every register order
  *   svc DL NAME STATUS        INT 2Fh AX=1182h: a service told of (DL 0) or changed (1), its status a byte
  *   nsup FN DEVICE [TEXT]     VNETSUP's API: 0 what a device reported, 1 and 2 the words for errors
  *   doscds X, dossft          what the redirector put in MS-DOS's own tables: the drive's current directory
@@ -568,6 +570,70 @@ static void step(void)
                 n += 3;
             } else outf("%02lx", d[0x100 + n], 0, 0);
         }
+        GlobalDosFree(LOWORD(g));
+    } else if (IS("regs")) {
+        /* a call whose registers are not known: a level or function, a size, a
+           name and a buffer in every way in five registers. A line for each
+           place of level and name, each answer with how often it came, and
+           what was written into the buffer */
+        DWORD g = GlobalDosAlloc(0x1100);
+        BYTE FAR *d = (BYTE FAR *)MAKELP(LOWORD(g), 0);
+        static const char rn[] = "bcdSD";
+        int lev, a, b, c, e;
+        for (lev = 0; lev < 6; lev++)
+        for (a = 0; a < 5; a++) for (c = 0; c < 5; c++) {
+            static char t[] = "\r\n level 0 in b, name in b:";
+            if (a == c) continue;
+            t[9] = (char)('0' + lev); t[14] = rn[a]; t[25] = rn[c];
+            out(t);
+            for (b = 0; b < 5; b++) for (e = 0; e < 5; e++) {
+                DWORD *reg[5];
+                WORD was;
+                if (a == b || a == e || b == c || b == e || c == e) continue;
+                for (i = 0; i < 0x1100; i++) d[i] = 0xEE;
+                lstrcpy((LPSTR)d + 0x200, word_[2]);
+                for (i = 0; i < sizeof m; i++) ((char *)&m)[i] = 0;
+                reg[0] = (DWORD *)&m.bx; reg[1] = (DWORD *)&m.cx; reg[2] = (DWORD *)&m.dx;
+                reg[3] = (DWORD *)&m.si; reg[4] = (DWORD *)&m.di;
+                m.ax = num(1);
+                *reg[a] = lev; *reg[b] = 0x100; *reg[c] = 0x200; *reg[e] = 0x400;
+                m.es = m.ds = HIWORD(g);
+                m.fl = 0x200;
+                real_int((unsigned)num(1) >> 8 == 0x11 ? 0x2F : 0x21, &m);
+                for (was = 0; was < 0x300 && d[0x400 + was] == 0xEE; was++) ;
+                outf(m.fl & 1 ? " %lx" : " ok%lx", (WORD)m.ax, 0, 0);
+                if (was < 0x300) {
+                    out("[");
+                    for (n = 0; n < 0x60; n++) outf("%02lx", d[0x400 + n], 0, 0);
+                    out("]");
+                }
+            }
+        }
+        GlobalDosFree(LOWORD(g));
+    } else if (IS("ctl")) {
+        /* INT 21h AX=5F42h: DL a control, DH its argument, BX a packet: the
+           name's address, the buffer's size (a word), the buffer's address.
+           KIND 1: with ES 0, 2: with DS 0 */
+        DWORD g = GlobalDosAlloc(0x1100);
+        BYTE FAR *d = (BYTE FAR *)MAKELP(LOWORD(g), 0);
+        WORD kind = (WORD)num(4), seg = HIWORD(g);
+        for (i = 0; i < 0x1100; i++) d[i] = 0xEE;
+        for (i = 0; i < 0x20; i++) d[0x200 + i] = 0;
+        lstrcpy((LPSTR)d + 0x300, word_[1]);
+        *(WORD FAR *)(d + 0x204) = (WORD)num(3);
+        *(DWORD FAR *)(d + 0x200) = MAKELONG(0x300, seg);
+        *(DWORD FAR *)(d + 0x206) = MAKELONG(0x400, seg);
+        for (i = 0; i < sizeof m; i++) ((char *)&m)[i] = 0;
+        m.ax = 0x5F42; m.bx = 0x200; m.dx = num(2);
+        m.es = kind & 1 ? 0 : seg;
+        m.ds = kind & 2 ? 0 : seg;
+        m.fl = 0x200;
+        real_int(0x21, &m);
+        outf(m.fl & 1 ? "error %lx" : "ok %lx", (WORD)m.ax, 0, 0);
+        outf(" bx %lx cx %lx dx %lx", (WORD)m.bx, (WORD)m.cx, (WORD)m.dx);
+        outf(" si %lx di %lx ", (WORD)m.si, (WORD)m.di, 0);
+        for (i = 0x1000; i > 0x400 && d[i - 1] == 0xEE; i--) ;
+        for (n = 0x400; n < i && n < 0x480; n++) outf("%02lx", d[n], 0, 0);
         GlobalDosFree(LOWORD(g));
     } else if (IS("nsup")) {
         static DWORD api;
