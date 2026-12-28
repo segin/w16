@@ -1,6 +1,7 @@
-/*
- * uheap.c - USER's heaps besides DGROUP and the menu heaps (ARCHITECTURE.md
- * 10.3, "USER's other heaps").
+/**
+ * @file uheap.c
+ * @brief USER's heaps besides DGROUP and the menu heaps (ARCHITECTURE.md
+ *        10.3, "USER's other heaps").
  *
  * Windows 3.1 keeps little in USER's DGROUP beyond what tools read there:
  * probe US15 found window text and the global atom table (which holds the
@@ -30,52 +31,91 @@
  */
 #include "user.h"
 
+/** The atom heap's size at the start and its atom table's: 3.1's, the table
+ *  using 98h bytes (US14, US15). */
+#define ATOMHEAP_SIZE 0x100
+#define ATOM_BUCKETS  37
+/** The other heaps' size at the start. */
+#define HEAP_SIZE     0x418
+/** Where a heap starts in its segment (LocalInit). */
+#define HEAP_START    0x12
+
 UHEAP uhAtoms, uhStrs[NSTRHEAPS], uhObj;
+/** How many of uhStrs there are. */
 static int nstrheaps;
 WORD ext_user_heap;             /* [w16] ExtendedUserHeap (win.c) */
 
-static WORD sel_of(HGLOBAL h)
+/**
+ * @brief Takes a heap's selector again, after what may have grown it.
+ * @param hp the heap; one that was never made gets 0
+ */
+static void retake_sel(UHEAP *hp)
 {
-    return h ? HIWORD(GlobalHandle((UINT)h)) : 0;
+    hp->sel = hp->h ? HIWORD(GlobalHandle((UINT)hp->h)) : 0;
 }
 
+/**
+ * @brief Makes a heap.
+ * @param hp   receives it; left as it was on failure
+ * @param size its size at the start, in bytes
+ * @return FALSE if there is no memory
+ */
 static BOOL make(UHEAP *hp, WORD size)
 {
-    HGLOBAL h = GlobalAlloc(GMEM_DDESHARE | GMEM_MOVEABLE | GMEM_ZEROINIT, size);
-    if (!h)
+    UHEAP heap;
+    heap.h = GlobalAlloc(GMEM_DDESHARE | GMEM_MOVEABLE | GMEM_ZEROINIT, size);
+    if (!heap.h)
         return FALSE;
-    if (!LocalInit(sel_of(h), 0x12, size - 1)) {
-        GlobalFree(h);
+    retake_sel(&heap);
+    if (!LocalInit(heap.sel, HEAP_START, size - 1)) {
+        GlobalFree(heap.h);
         return FALSE;
     }
-    hp->h = h;
-    hp->sel = sel_of(h);
+    retake_sel(&heap);
+    *hp = heap;
     return TRUE;
 }
 
-/* user_init, before anything is allocated in them */
+/** @brief Makes the heaps: user_init, before anything is allocated in them. */
 void uheaps_init(void)
 {
-    /* 3.1's: 100h bytes, its atom table using 98h (US14, US15) */
-    if (make(&uhAtoms, 0x100))
-        at_init(uhAtoms.sel, 37);
-    uhAtoms.sel = sel_of(uhAtoms.h);
-    if (make(&uhStr, 0x418))
+    if (make(&uhAtoms, ATOMHEAP_SIZE)) {
+        at_init(uhAtoms.sel, ATOM_BUCKETS);
+        retake_sel(&uhAtoms);
+    }
+    if (make(&uhStr, HEAP_SIZE))
         nstrheaps = 1;
-    make(&uhObj, 0x418);
+    make(&uhObj, HEAP_SIZE);
     ext_user_heap = GetPrivateProfileInt("w16", "ExtendedUserHeap", 0, "SYSTEM.INI") != 0;
 }
 
+/* ---- blocks ---- */
+
+/**
+ * @brief Allocates a fixed block.
+ * @param hp    the heap
+ * @param flags LMEM_ flags; LMEM_MOVEABLE is taken out
+ * @param n     its size in bytes
+ * @return its handle, which is its offset; 0 if there is no room
+ */
 WORD uh_alloc(UHEAP *hp, UINT flags, UINT n)
 {
     WORD r;
     if (!hp->sel)
         return 0;
     r = lh_alloc(hp->sel, flags & ~LMEM_MOVEABLE, n);
-    hp->sel = sel_of(hp->h);
+    retake_sel(hp);
     return r;
 }
 
+/**
+ * @brief Changes a block's size; new bytes are 0.
+ * @param hp the heap
+ * @param h  the block; 0 for a new one
+ * @param n  its new size in bytes
+ * @return its handle, a new one if it had to move; 0 if there is no room (h
+ *         is then as it was)
+ */
 WORD uh_realloc(UHEAP *hp, WORD h, UINT n)
 {
     WORD r;
@@ -83,81 +123,143 @@ WORD uh_realloc(UHEAP *hp, WORD h, UINT n)
         return uh_alloc(hp, LMEM_FIXED | LMEM_ZEROINIT, n);
     /* LMEM_MOVEABLE: a fixed block may move to grow (its handle with it) */
     r = lh_realloc(hp->sel, h, n, LMEM_MOVEABLE | LMEM_ZEROINIT);
-    hp->sel = sel_of(hp->h);
+    retake_sel(hp);
     return r;
 }
 
+/**
+ * @brief Frees a block.
+ * @param hp the heap
+ * @param h  the block; 0 is let pass
+ */
 void uh_free(UHEAP *hp, WORD h)
 {
     if (h && hp->sel)
         lh_free(hp->sel, h);
 }
 
+/**
+ * @brief A block's size.
+ * @param hp the heap
+ * @param h  the block
+ * @return its size in bytes, 0 for no block
+ */
 UINT uh_size(UHEAP *hp, WORD h)
 {
     return h && hp->sel ? lh_size(hp->sel, h) : 0;
 }
 
-/* a copy of s in heap hp (0 for NULL, or no room); s not in hp */
-WORD uh_strdup_in(UHEAP *hp, LPCSTR s)
+/* ---- strings ---- */
+
+/**
+ * @brief Copies bytes to a new block.
+ * @param hp the heap
+ * @param s  the bytes, not in hp (it may move)
+ * @param n  how many
+ * @return the block; 0 if there is no room
+ */
+static WORD copy_in(UHEAP *hp, LPCSTR s, WORD n)
 {
-    WORD n, r;
-    if (!s)
-        return 0;
-    n = lstr_len(s) + 1;
-    r = uh_alloc(hp, LMEM_FIXED, n);
+    WORD r = uh_alloc(hp, LMEM_FIXED, n);
     if (r)
         fmemcpy(UH_PTR(hp, r), s, n);
     return r;
 }
 
-/* a copy of s for a window's text: in the first string heap with room,
-   a new one made when none has (up to NSTRHEAPS: window text has room
-   beyond one 64K heap, where 3.1's CreateWindow fails once its text heap
-   is full: US15); *heap says which. 0 if no room anywhere. */
-WORD uh_text(LPCSTR s, WORD *heap)
+/**
+ * @brief Copies a string to a heap.
+ * @param hp the heap
+ * @param s  the string, not in hp; or NULL
+ * @return the copy; 0 for NULL, or if there is no room
+ */
+WORD uh_strdup_in(UHEAP *hp, LPCSTR s)
 {
-    WORD i, r = 0;
-    for (i = 0; i < NSTRHEAPS && !r; i++) {
-        if (i == nstrheaps) {
-            if (!make(&uhStrs[i], 0x418))
-                break;
-            nstrheaps++;
-        }
-        r = uh_strdup_in(&uhStrs[i], s);
-    }
-    *heap = r ? i - 1 : 0;
-    return r;
+    return s ? copy_in(hp, s, lstr_len(s) + 1) : 0;
 }
 
-/* in the string heap */
+/**
+ * @brief Copies a string to the first string heap.
+ * @param s the string, not in that heap; or NULL
+ * @return the copy; 0 for NULL, or if there is no room
+ */
 WORD uh_strdup(LPCSTR s)
 {
     return uh_strdup_in(&uhStr, s);
 }
 
-/* the global atom table (GlobalAddAtom & co., USER.268-271; properties'
-   names) */
+/**
+ * @brief Copies a window's text to the first string heap with room; a new
+ *        one is made when none has.
+ *
+ * With up to NSTRHEAPS of them, window text has room beyond one 64K heap,
+ * where 3.1's CreateWindow fails once its text heap is full (US15).
+ * @param s    the text, not in a string heap
+ * @param heap receives the heap's place in uhStrs (0 on failure)
+ * @return the copy; 0 if there is no room anywhere
+ */
+WORD uh_text(LPCSTR s, WORD *heap)
+{
+    WORD i, r, n = lstr_len(s) + 1;
+    for (i = 0; i < NSTRHEAPS; i++) {
+        if (i == nstrheaps) {
+            if (!make(&uhStrs[i], HEAP_SIZE))
+                break;
+            nstrheaps++;
+        }
+        r = copy_in(&uhStrs[i], s, n);
+        if (r) {
+            *heap = i;
+            return r;
+        }
+    }
+    *heap = 0;
+    return 0;
+}
+
+/* ---- the global atom table (USER.268-271; properties' names) ---- */
+
+/**
+ * @brief GlobalAddAtom.
+ * @param s the name, or a number (MAKEINTATOM)
+ * @return the atom; 0 on failure
+ */
 ATOM ga_add(LPCSTR s)
 {
     ATOM a;
     if (!uhAtoms.sel)
         return 0;
     a = at_add(uhAtoms.sel, s);
-    uhAtoms.sel = sel_of(uhAtoms.h);
+    retake_sel(&uhAtoms);
     return a;
 }
 
+/**
+ * @brief GlobalFindAtom.
+ * @param s the name, or a number (MAKEINTATOM)
+ * @return the atom; 0 if there is none
+ */
 ATOM ga_find(LPCSTR s)
 {
     return uhAtoms.sel ? at_find(uhAtoms.sel, s) : 0;
 }
 
+/**
+ * @brief GlobalDeleteAtom: one use less.
+ * @param a the atom
+ * @return 0; a on failure
+ */
 ATOM ga_delete(ATOM a)
 {
     return uhAtoms.sel ? at_delete(uhAtoms.sel, a) : a;
 }
 
+/**
+ * @brief GlobalGetAtomName.
+ * @param a   the atom
+ * @param buf receives its name
+ * @param n   buf's size
+ * @return the name's length; 0 if there is no such atom
+ */
 UINT ga_name(ATOM a, LPSTR buf, int n)
 {
     return uhAtoms.sel ? at_name(uhAtoms.sel, a, buf, n) : 0;
