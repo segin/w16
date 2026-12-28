@@ -8,6 +8,9 @@ export PATH := $(WATCOM)/binl64:$(PATH)
 
 B       := build
 DOS     := $(B)/dos
+# every version resource's text, as this file has it (its rule is beside
+# w16ver.h's): what carries such a text is remade when one changes
+VERTEXT := $(B)/vertext.txt
 
 HOSTCC  ?= cc
 NASM    ?= nasm
@@ -2375,24 +2378,24 @@ SSERIFE_SRC := $(foreach p,8 10 12 14 18 24,fonts/sserife$(p).txt)
 .PHONY: fonts
 fonts: $(FONS)
 all: fonts
-$(FNT)/VGASYS.FON: fonts/vgasys.txt tools/fontc.py
+$(FNT)/VGASYS.FON: fonts/vgasys.txt tools/fontc.py $(VERTEXT)
 	@mkdir -p $(@D)
 	$(FONTC) fon $@ --module FONTS --desc "FONTRES 100,96,96 : System (w16)" --file-size 7280 $(FONTINFO) \
 	    --info "FileDescription=System font (VGA res)" --info InternalName=FONTS \
 	    --info OriginalFilename=VGASYS.FON 31=$<
-$(FNT)/VGAFIX.FON: fonts/vgafix.txt tools/fontc.py
+$(FNT)/VGAFIX.FON: fonts/vgafix.txt tools/fontc.py $(VERTEXT)
 	@mkdir -p $(@D)
 	$(FONTC) fon $@ --module FIXFONTS --desc "FONTRES 100,96,96 : Fixedsys (w16)" --file-size 5360 $(FONTINFO) \
 	    --info "FileDescription=Fixedsys font (VGA res)" --info InternalName=FIXFONTS \
 	    --info OriginalFilename=VGAFIX.FON 31=$<
-$(FNT)/VGAOEM.FON: fonts/vgaoem.txt tools/fontc.py
+$(FNT)/VGAOEM.FON: fonts/vgaoem.txt tools/fontc.py $(VERTEXT)
 	@mkdir -p $(@D)
 	$(FONTC) fon $@ --module OEMFONTS --desc "FONTRES 100,96,96 : Terminal (US) (w16)" --file-size 5168 $(FONTINFO) \
 	    --info "FileDescription=Terminal font, code page 437 (VGA res)" --info InternalName=OEMFONTS \
 	    --info OriginalFilename=VGAOEM.FON 30=$<
 # the description after the colon is the [fonts] key Control Panel writes
 # to WIN.INI, so it is Windows 3.1's
-$(FNT)/SSERIFE.FON: $(SSERIFE_SRC) tools/fontc.py
+$(FNT)/SSERIFE.FON: $(SSERIFE_SRC) tools/fontc.py $(VERTEXT)
 	@mkdir -p $(@D)
 	$(FONTC) fon $@ --module SSERIFE \
 	    --desc "FONTRES 100,96,96 : MS Sans Serif 8,10,12,14,18,24 (VGA res)" --file-size 64544 $(FONTINFO) \
@@ -2415,12 +2418,27 @@ fonts: $(FONS2)
 comma := ,
 # fon-rule FILE, description, file description, extra options, ID=SOURCE...
 define fon-rule
-$(FNT)/$(1).FON: $(foreach s,$(5),$(word 2,$(subst =, ,$(s)))) tools/fontc.py
+$(FNT)/$(1).FON: $(foreach s,$(5),$(word 2,$(subst =, ,$(s)))) tools/fontc.py $(VERTEXT)
 	@mkdir -p $$(@D)
 	$$(FONTC) fon $$@ --module $(1) --desc "FONTRES 100,96,96 : $(2)" $$(FONTINFO) \
 	    --info "FileDescription=$(3)" --info InternalName=$(1) \
 	    --info OriginalFilename=$(1).FON $(4) $(5)
 endef
+# the vector fonts, drawn by tools/vecgen.py from fonts/skeleton.txt: files of
+# the sizes of Windows 3.1's, which Control Panel shows
+VFONS   := $(FNT)/ROMAN.FON $(FNT)/SCRIPT.FON $(FNT)/MODERN.FON
+FONS    += $(VFONS)
+fonts: $(VFONS)
+define vfon-rule
+$(FNT)/$(1).FON: fonts/$(3).txt tools/fontc.py $(VERTEXT)
+	@mkdir -p $$(@D)
+	$$(FONTC) fon $$@ --module $(1) --desc "FONTRES CONTINUOUSSCALING : $(2) (Plotter)" $$(FONTINFO) \
+	    --info "FileDescription=$(2) font (vector)" --info InternalName=$(1) \
+	    --info OriginalFilename=$(1).FON --file-size $(4) 1=fonts/$(3).txt
+endef
+$(eval $(call vfon-rule,ROMAN,Roman,roman,13312))
+$(eval $(call vfon-rule,SCRIPT,Script,script,12288))
+$(eval $(call vfon-rule,MODERN,Modern,modern,8704))
 $(eval $(call fon-rule,COURE,Courier 10$(comma)12$(comma)15 (VGA res),Courier font (VGA res),--file-size 23408,\
     90=fonts/coure10.txt 91=fonts/coure12.txt 92=fonts/coure15.txt))
 $(eval $(call fon-rule,SERIFE,MS Serif 8$(comma)10$(comma)12$(comma)14$(comma)18$(comma)24 (VGA res),MS Serif font (VGA res),--file-size 57936,\
@@ -2546,7 +2564,7 @@ $(B)/shell/calc/fixrqq.o: tests/apps/fixrqq.asm
 $(B)/shell/res/calc.ico: tools/mkcalcicon.py tools/mkicons.py
 	@mkdir -p $(@D)
 	python3 tools/mkcalcicon.py $@
-$(B)/shell/calc/calcver.bin: tools/mkver.py
+$(B)/shell/calc/calcver.bin: tools/mkver.py $(VERTEXT)
 	@mkdir -p $(@D)
 	python3 tools/mkver.py $@ --file 3.10.0.103 --type 1 \
 	    "CompanyName=the w16 contributors" "FileDescription=w16 Calculator" \
@@ -2643,7 +2661,7 @@ shell: $(DOS)/WINVER.EXE
 $(B)/shell/winver/%.ico: tools/smallicons.py tools/mkicons.py
 	@mkdir -p $(@D)
 	python3 tools/smallicons.py $* $@
-$(B)/shell/winver/winverver.bin: tools/mkver.py
+$(B)/shell/winver/winverver.bin: tools/mkver.py $(VERTEXT)
 	@mkdir -p $(@D)
 	python3 tools/mkver.py $@ --file 3.10.0.103 --type 1 \
 	    "CompanyName=the w16 contributors" "FileDescription=w16 Version" \
@@ -2670,7 +2688,7 @@ shell: $(DOS)/SYSEDIT.EXE
 $(B)/shell/sysedit/%.ico: tools/smallicons.py tools/mkicons.py
 	@mkdir -p $(@D)
 	python3 tools/smallicons.py $* $@
-$(B)/shell/sysedit/syseditver.bin: tools/mkver.py
+$(B)/shell/sysedit/syseditver.bin: tools/mkver.py $(VERTEXT)
 	@mkdir -p $(@D)
 	python3 tools/mkver.py $@ --file 3.10.0.103 --type 1 \
 	    "CompanyName=the w16 contributors" "FileDescription=w16 System Configuration Editor" \
@@ -2696,7 +2714,7 @@ winsock: $(DOS)/TELNET.EXE
 $(B)/shell/telnet/%.ico: tools/smallicons.py tools/mkicons.py
 	@mkdir -p $(@D)
 	python3 tools/smallicons.py $* $@
-$(B)/shell/telnet/telnetver.bin: tools/mkver.py
+$(B)/shell/telnet/telnetver.bin: tools/mkver.py $(VERTEXT)
 	@mkdir -p $(@D)
 	python3 tools/mkver.py $@ --file 3.11.0.160 --type 1 \
 	    "CompanyName=the w16 contributors" "FileDescription=w16 Telnet" \
@@ -2722,7 +2740,7 @@ winsock: $(DOS)/FTP.EXE
 $(B)/shell/ftp/%.ico: tools/smallicons.py tools/mkicons.py
 	@mkdir -p $(@D)
 	python3 tools/smallicons.py $* $@
-$(B)/shell/ftp/ftpver.bin: tools/mkver.py
+$(B)/shell/ftp/ftpver.bin: tools/mkver.py $(VERTEXT)
 	@mkdir -p $(@D)
 	python3 tools/mkver.py $@ --file 3.11.0.160 --type 1 \
 	    "CompanyName=the w16 contributors" "FileDescription=w16 FTP" \
@@ -2748,7 +2766,7 @@ winsock: $(DOS)/TCP32UI.DLL
 $(B)/shell/tcp32ui/%.o: shell/tcp32ui/%.c shell/tcp32ui/tcp32ui.h
 	@mkdir -p $(@D)
 	$(WCC) -q -bt=windows -ml -zu -2 -s -zl -ox -wx -we -i=$(WATCOM)/h -i=$(WATCOM)/h/win -fo=$@ $<
-$(B)/shell/tcp32ui/tcp32uiver.bin: tools/mkver.py
+$(B)/shell/tcp32ui/tcp32uiver.bin: tools/mkver.py $(VERTEXT)
 	@mkdir -p $(@D)
 	python3 tools/mkver.py $@ --file 3.11.0.160 --type 2 \
 	    "CompanyName=the w16 contributors" "FileDescription=TCP/IP's settings for Network Setup" \
@@ -2815,7 +2833,7 @@ shell: $(DOS)/CLIPBRD.EXE
 $(B)/shell/clipbrd/clipbrd.ico: tools/mkclipicon.py tools/mkicons.py
 	@mkdir -p $(@D)
 	python3 tools/mkclipicon.py $@
-$(B)/shell/clipbrd/clipbrdver.bin: tools/mkver.py
+$(B)/shell/clipbrd/clipbrdver.bin: tools/mkver.py $(VERTEXT)
 	@mkdir -p $(@D)
 	python3 tools/mkver.py $@ --file 3.10.0.103 --type 1 \
 	    "CompanyName=the w16 contributors" "FileDescription=w16 Clipboard Viewer" \
@@ -3200,8 +3218,17 @@ boot-test: dos install-tree win386
 	tests/boottest.sh
 .PHONY: boot-test
 
+# what the build makes, by name: build/ also holds what no build brings back
+# (recorded reference results, test results, disk images, releases). A new
+# directory under build/ that a rule here fills is added to the list.
+CLEAN := boot cards comm commctrl commdlg ddeml dos drv fonts gdi grab3 hdd \
+         host kernel kernel386 keyboard kpad lzexpand mciseq mciwave mmsystem \
+         mouse ole olesvr pbrush prn pscript sb16 shell shell2 shelldll sound \
+         svga system tests timer toolhelp ttfonts ttview user ver vga w16 win2 \
+         win32s win32s16 win386 win87em winoa386 winoldap winsock \
+         hfstest hlpdump w16ver.h vertext.txt
 clean:
-	rm -rf $(B)
+	rm -rf $(addprefix $(B)/,$(CLEAN))
 
 # ---- GD1, GD2: logging stand-ins for GDI's interfaces (tests/gdi; probes,
 # not in make test; ARCHITECTURE.md 11). GD1.DRV is a DISPLAY driver that
@@ -3353,7 +3380,7 @@ GOBJS   := $(B)/gdi/entry.o $(B)/gdi/atm.o $(B)/gdi/i4.o $(B)/gdi/stubs.o $(B)/g
            $(B)/gdi/object.o $(B)/gdi/driver.o $(B)/gdi/dc.o $(B)/gdi/print.o $(B)/gdi/font.o $(B)/gdi/text.o \
            $(B)/gdi/rgn.o $(B)/gdi/bitmap.o $(B)/gdi/spool.o $(B)/gdi/brute.o $(B)/gdi/blt.o $(B)/gdi/misc.o \
            $(B)/gdi/pal.o $(B)/gdi/draw.o $(B)/gdi/meta.o $(B)/gdi/ttfont.o $(B)/gdi/ttfx.o $(B)/gdi/ttfhint.o \
-           $(B)/gdi/ttfbc.o
+           $(B)/gdi/ttfbc.o $(B)/gdi/vector.o
 gdi: $(DOS)/GDI.EXE
 $(B)/gdi/ttfx.o: gdi/ttf/ttfx.c gdi/ttf/ttfx.h
 	@mkdir -p $(@D)
@@ -3531,6 +3558,15 @@ $(DOS)/GD19.EXE: $(B)/tests/start.o $(B)/tests/gd19.o $(B)/gdi/i4.o tests/apps/a
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/fn.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/gd19.map file { $(B)/tests/start.o $(B)/tests/gd19.o $(B)/gdi/i4.o }
+# GD21.EXE: vector fonts: sizes, the mapper, glyphs, styles, angles, the text
+# calls (tests/apps/gd21.c; the boot-test case gdivector)
+gdprobes: $(DOS)/GD21.EXE
+dos: $(DOS)/GD21.EXE
+$(B)/tests/gd21.o: tests/apps/gdspec.h
+$(DOS)/GD21.EXE: $(B)/tests/start.o $(B)/tests/gd21.o $(B)/gdi/i4.o tests/apps/app.lnk tests/apps/fn.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/fn.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/gd21.map file { $(B)/tests/start.o $(B)/tests/gd21.o $(B)/gdi/i4.o }
 # GD20.EXE: printing on GDP.DRV, a driver that writes down what GDI asks of
 # it (tests/apps/gd20.c, tests/drv/gdp.c; the boot-test case gdispec)
 gdprobes: $(DOS)/GD20.EXE $(DOS)/GDP.DRV
@@ -4111,6 +4147,13 @@ W16_BUILD   ?= $(shell git rev-parse --short=7 HEAD 2>/dev/null || echo unknown)
 $(B)/w16ver.h: VERSION FORCE
 	@mkdir -p $(@D)
 	@printf '#define W16_VERSION "%s"\n#define W16_VNAME "%s"\n#define W16_BUILD "%s"\n' '$(W16_VERSION)' '$(if $(filter snapshot,$(W16_VERSION)),,v)$(W16_VERSION)' '$(W16_BUILD)' > $@.tmp
+	@if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv $@.tmp $@; fi
+# build/vertext.txt: the mkver.py and fontc.py commands of this file with
+# their company, copyright and version texts; rewritten only when one changes
+$(VERTEXT): FORCE
+	@mkdir -p $(@D)
+	@awk '/tools\/mkver\.py \$$@|\(FONTC\) fon |^FONTINFO/ { p = 1 } p { print; if (!/\\$$/) p = 0 }' \
+	    $(firstword $(MAKEFILE_LIST)) > $@.tmp
 	@if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv $@.tmp $@; fi
 .PHONY: FORCE
 FORCE:
@@ -4884,7 +4927,7 @@ $(B)/ole/olentry.o: ole/olecli/entry.asm
 $(B)/ole/%.o: ole/olecli/%.c ole/olecli/olecli.h
 	@mkdir -p $(@D)
 	$(WCC) $(OLCFLAGS) -fo=$@ $<
-$(B)/ole/olecliver.bin: tools/mkver.py
+$(B)/ole/olecliver.bin: tools/mkver.py $(VERTEXT)
 	@mkdir -p $(@D)
 	python3 tools/mkver.py $@ --file 1.10.0.0 --product 3.10.0.103 --type 2 \
 	    "CompanyName=w16 project" \
@@ -4942,7 +4985,7 @@ $(B)/shelldll/shlogo.bmp: tools/mkaboutlogo.py tools/mklogo.py
 	python3 -B tools/mkaboutlogo.py $@
 # the version resource (3.1's numbers, w16's texts; setups compare it
 # before they replace a library)
-$(B)/shelldll/shellver.bin: tools/mkver.py
+$(B)/shelldll/shellver.bin: tools/mkver.py $(VERTEXT)
 	@mkdir -p $(@D)
 	python3 tools/mkver.py $@ --file 3.10.0.103 --type 2 \
 	    "CompanyName=w16 project" "FileDescription=Shell library" \
@@ -5172,7 +5215,7 @@ $(W16SYS)/MMSOUND.DRV: $(DOS)/MMSOUND.DRV
 $(B)/timer/timer.o: drivers/timer/timer.asm
 	@mkdir -p $(@D)
 	$(NASM) $(NFLAGS) -o $@ $<
-$(B)/timer/timerver.bin: tools/mkver.py
+$(B)/timer/timerver.bin: tools/mkver.py $(VERTEXT)
 	@mkdir -p $(@D)
 	python3 tools/mkver.py $@ --file 3.10.0.103 --type 3 --subtype 8 \
 	    "CompanyName=w16 project" \
@@ -5206,7 +5249,7 @@ $(B)/sb16/%.o: drivers/sb16/%.asm
 $(B)/sb16/%.o: drivers/sb16/%.c drivers/sb16/sb16.h
 	@mkdir -p $(@D)
 	$(WCC) $(SB16CFLAGS) -fo=$@ $<
-$(B)/sb16/sb16ver.bin: tools/mkver.py
+$(B)/sb16/sb16ver.bin: tools/mkver.py $(VERTEXT)
 	@mkdir -p $(@D)
 	python3 tools/mkver.py $@ --file 1.0.0.0 --type 3 --subtype 9 \
 	    "CompanyName=w16 project" \
@@ -5239,7 +5282,7 @@ $(B)/mciwave/%.o: drivers/mciwave/%.c drivers/mciwave/mciwave.h
 $(B)/mciwave/mwtab.rc: tools/mkmcitab.py
 	@mkdir -p $(@D)
 	python3 tools/mkmcitab.py $@ WAVEAUDIO=MCIWAVE
-$(B)/mciwave/mwver.bin: tools/mkver.py
+$(B)/mciwave/mwver.bin: tools/mkver.py $(VERTEXT)
 	@mkdir -p $(@D)
 	python3 tools/mkver.py $@ --file 1.0.0.0 --type 3 --subtype 0 \
 	    "CompanyName=w16 project" \
@@ -5270,7 +5313,7 @@ $(B)/mciseq/mciseq.o: drivers/mciseq/mciseq.c drivers/mciseq/mciseq.h
 $(B)/mciseq/mstimer.o: drivers/mciseq/mstimer.c drivers/mciseq/mciseq.h
 	@mkdir -p $(@D)
 	$(WCC) $(subst MW_TEXT,MS_FIX,$(MWCFLAGS)) -fo=$@ $<
-$(B)/mciseq/msver.bin: tools/mkver.py
+$(B)/mciseq/msver.bin: tools/mkver.py $(VERTEXT)
 	@mkdir -p $(@D)
 	python3 tools/mkver.py $@ --file 1.0.0.0 --type 3 --subtype 0 \
 	    "CompanyName=w16 project" \
@@ -5653,7 +5696,7 @@ $(B)/ddeml/%.o: shell/ddeml/%.asm
 $(B)/ddeml/%.o: shell/ddeml/%.c shell/ddeml/ddeml.h
 	@mkdir -p $(@D)
 	$(WCC) $(DMLCFLAGS) -fo=$@ $<
-$(B)/ddeml/ddemlver.bin: tools/mkver.py
+$(B)/ddeml/ddemlver.bin: tools/mkver.py $(VERTEXT)
 	@mkdir -p $(@D)
 	python3 tools/mkver.py $@ --file 3.10.0.103 --type 2 \
 	    "CompanyName=w16 project" "FileDescription=DDE Management Library" \
@@ -5698,7 +5741,7 @@ $(B)/lzexpand/%.o: shell/lzexpand/%.asm
 $(B)/lzexpand/%.o: shell/lzexpand/%.c shell/lzexpand/lzexpand.h
 	@mkdir -p $(@D)
 	$(WCC) $(LZXCFLAGS) -fo=$@ $<
-$(B)/lzexpand/lzver.bin: tools/mkver.py
+$(B)/lzexpand/lzver.bin: tools/mkver.py $(VERTEXT)
 	@mkdir -p $(@D)
 	python3 tools/mkver.py $@ --file 3.10.0.103 --type 2 \
 	    "CompanyName=w16 project" "FileDescription=File expansion library" \
@@ -5748,7 +5791,7 @@ $(B)/shell/soundrec/%.o: shell/soundrec/%.c shell/soundrec/soundrec.h
 $(B)/shell/res/soundrec.ico: tools/mksricon.py tools/mkicons.py
 	@mkdir -p $(@D)
 	python3 tools/mksricon.py $@
-$(B)/shell/soundrec/srver.bin: tools/mkver.py
+$(B)/shell/soundrec/srver.bin: tools/mkver.py $(VERTEXT)
 	@mkdir -p $(@D)
 	python3 tools/mkver.py $@ --file 3.10.0.0 --type 1 \
 	    "CompanyName=w16 project" "FileDescription=Sound Recorder" \
@@ -5816,7 +5859,7 @@ $(B)/ver/%.o: shell/ver/%.asm
 $(B)/ver/%.o: shell/ver/%.c shell/ver/ver.h
 	@mkdir -p $(@D)
 	$(WCC) $(VERCFLAGS) -fo=$@ $<
-$(B)/ver/verver.bin: tools/mkver.py
+$(B)/ver/verver.bin: tools/mkver.py $(VERTEXT)
 	@mkdir -p $(@D)
 	python3 tools/mkver.py $@ --file 3.10.0.103 --type 2 \
 	    "CompanyName=w16 project" \
@@ -5853,7 +5896,7 @@ $(B)/winsock/%.o: shell/winsock/%.asm
 $(B)/winsock/%.o: shell/winsock/%.c shell/winsock/ws.h
 	@mkdir -p $(@D)
 	$(WCC) $(WSK16CFLAGS) -fo=$@ $<
-$(B)/winsock/winsockver.bin: tools/mkver.py
+$(B)/winsock/winsockver.bin: tools/mkver.py $(VERTEXT)
 	@mkdir -p $(@D)
 	python3 tools/mkver.py $@ --file 3.11.0.160 --type 2 \
 	    "CompanyName=the w16 contributors" "FileDescription=Windows Sockets 1.1" \
@@ -5870,7 +5913,7 @@ $(DOS)/WINSOCK.DLL: $(WSK16OBJS) $(B)/winsock/winsock.res shell/winsock/winsock.
 $(B)/shell/wsasrv/wsasrv.o: shell/wsasrv/wsasrv.c shell/winsock/ws.h
 	@mkdir -p $(@D)
 	$(WCC) $(SCFLAGS) -fo=$@ $<
-$(B)/shell/wsasrv/wsasrvver.bin: tools/mkver.py
+$(B)/shell/wsasrv/wsasrvver.bin: tools/mkver.py $(VERTEXT)
 	@mkdir -p $(@D)
 	python3 tools/mkver.py $@ --file 3.11.0.160 --type 1 \
 	    "CompanyName=the w16 contributors" "FileDescription=Windows Sockets request server" \
@@ -5927,7 +5970,7 @@ $(B)/toolhelp/%.o: shell/toolhelp/%.asm
 $(B)/toolhelp/%.o: shell/toolhelp/%.c shell/toolhelp/th.h
 	@mkdir -p $(@D)
 	$(WCC) $(THCFLAGS) -fo=$@ $<
-$(B)/toolhelp/thver.bin: tools/mkver.py
+$(B)/toolhelp/thver.bin: tools/mkver.py $(VERTEXT)
 	@mkdir -p $(@D)
 	python3 tools/mkver.py $@ --file 3.10.0.103 --type 2 \
 	    "CompanyName=w16 project" \
@@ -5962,7 +6005,7 @@ $(B)/mmsystem/%.o: shell/mmsystem/%.asm
 $(B)/mmsystem/%.o: shell/mmsystem/%.c shell/mmsystem/mmsys.h
 	@mkdir -p $(@D)
 	$(WCC) $(MMCFLAGS) -fo=$@ $<
-$(B)/mmsystem/mmver.bin: tools/mkver.py
+$(B)/mmsystem/mmver.bin: tools/mkver.py $(VERTEXT)
 	@mkdir -p $(@D)
 	python3 tools/mkver.py $@ --file 3.10.0.103 --type 2 \
 	    "CompanyName=w16 project" \
@@ -6250,7 +6293,7 @@ $(B)/olesvr/%.o: ole/olesvr/%.c ole/olesvr/olesvr.h
 	$(WCC) $(OSVCFLAGS) -fo=$@ $<
 # the version resource (3.1's numbers, 1.10.0.0 as its OLECLI's, w16's
 # texts; setups compare it before they replace a library)
-$(B)/olesvr/olesvrver.bin: tools/mkver.py
+$(B)/olesvr/olesvrver.bin: tools/mkver.py $(VERTEXT)
 	@mkdir -p $(@D)
 	python3 tools/mkver.py $@ --file 1.10.0.0 --product 3.10.0.103 --type 2 \
 	    "CompanyName=w16 project" \
@@ -6762,7 +6805,7 @@ $(B)/win32s16/%.o: win32s/win32s16/%.asm
 $(B)/win32s16/%.o: win32s/win32s16/%.c win32s/win32s16/win32s16.h
 	@mkdir -p $(@D)
 	$(WCC) $(W32S16CFLAGS) -fo=$@ $<
-$(B)/win32s16/w32s16ver.bin: tools/mkver.py
+$(B)/win32s16/w32s16ver.bin: tools/mkver.py $(VERTEXT)
 	@mkdir -p $(@D)
 	python3 tools/mkver.py $@ --file 1.30.0.0 --product 3.10.0.103 --type 2 \
 	    "CompanyName=w16 project" \
@@ -6795,7 +6838,7 @@ $(B)/win32s/w32sys/%.o: win32s/w32sys/%.asm
 $(B)/win32s/w32sys/%.o: win32s/w32sys/%.c win32s/w32sys/w32sys.h
 	@mkdir -p $(@D)
 	$(WCC) $(W32SYSCFLAGS) -fo=$@ $<
-$(B)/win32s/w32sys/w32sysver.bin: tools/mkver.py
+$(B)/win32s/w32sys/w32sysver.bin: tools/mkver.py $(VERTEXT)
 	@mkdir -p $(@D)
 	python3 tools/mkver.py $@ --file 1.30.172.0 --product 3.10.0.103 --type 2 \
 	    "CompanyName=w16 project" \

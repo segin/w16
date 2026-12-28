@@ -29,7 +29,8 @@
 ; a grabber.
 ;
 ; Layout as WSWAP's: R, the loader, after the PSP; T, the rest, saved with
-; the program (R reads it back at a resume and jumps into it).
+; the program (R reads it back at a resume and jumps into it); the start-up
+; code, given back before the program runs.
 ;
 ; Public domain (CC0 1.0, LICENSE).
 
@@ -60,7 +61,9 @@ r_fh:       dw 0
             times 256 db 0
 r_stack_top:
 
-; read CX paragraphs from the file BX to AX:0 (DS = CS); CF on failure
+; @brief Reads whole paragraphs from a file, 32 KB at a time.
+; @param BX the file, CX the paragraphs, AX the segment to read to; DS = CS
+; @return CF set on failure; AX the segment after them; CX, DX changed
 r_readp:
         push ds
 .l:     jcxz .ok
@@ -97,8 +100,11 @@ r_readp:
         clc
         ret
 
-; Resume: read the program back (T's start-up code jumps here with SS:SP
-; in R, DS = CS, r_name set). Never returns.
+; @brief Reads the program back over T and goes on in it (t_resume); T's
+; start-up code jumps here. Ends with a message if that cannot be. The file
+; is read-only: its attributes go first, as Windows 3.1's DSWAP does.
+; @param [r_name] the swap file; SS:SP in R, DS = CS
+; @return never
 r_resume:
         mov dx, r_name                  ; (read-only: its attributes off
         mov ax, 4301h                   ; first, as Windows 3.1's DSWAP)
@@ -167,6 +173,9 @@ r_resume:
         mov [t_fh], ax                  ; (T is back: the file's handle
         jmp t_resume                    ; for the rest)
 
+; @brief Ends: the program cannot be read back.
+; @param DS = CS
+; @return never
 r_fatal:
         mov dx, m_fatal
         mov ah, 09h
@@ -216,6 +225,19 @@ old16:      dd 0
 old28:      dd 0
 old10:      dd 0
 old13:      dd 0
+hook_tab:   db 08h
+            dw int08, old08
+            db 10h
+            dw int10, old10
+            db 13h
+            dw int13, old13
+            db 15h
+            dw int15, old15
+            db 16h
+            dw int16, old16
+            db 28h
+            dw int28, old28
+            db 0
 ; the program's state at a switch
 p_ss:       dw 0
 p_sp:       dw 0
@@ -262,9 +284,13 @@ vb_pal:     times 17 db 0
 vb_pad:     dw 0
 
 ; ---- INT 15h AH=4Fh: the hot keys ----
+
+; @brief INT 15h AH=4Fh (each scan code): takes the hot keys.
 ; Exactly these shift keys (3.1; tests/swap.sh hotwin, hotdos). A key the
 ; PIF reserves for the program is the program's; with "Prevent Program
 ; Switch" the others are taken all the same, and do nothing.
+; @return CF clear: the key is ours, [pending] says which; else as the
+; next handler answers
 int15:  cmp ah, 4Fh
         jne .c
         cmp byte [cs:in_switch], 0
@@ -342,8 +368,10 @@ int15:  cmp ah, 4Fh
         clc                             ; the key is ours
         retf 2
 
-; the program's flags and the shortcut keys of all others, from the block
-; (at the start and when the program is back: Windows' windows change)
+; @brief Reads the program's flags and the shortcut keys of all others from
+; the block: at the start and when the program is back, as Windows' windows
+; change.
+; @return rflags, rkeys, n_hot, hot; all but ES changed
 hot_load:
         push es
         call rec_ptr
@@ -381,10 +409,11 @@ hot_load:
         ret
 
 ; ---- where a switch can happen ----
-; INT 16h: a program waiting for a key. A blocking read (AH=00h, 10h)
-; waits here, polling (01h, 11h) and halting between, so that a hot key
-; can switch while the program waits (the hot keys themselves give it no
-; key; plain DOSBox's shell reads with AH=00h)
+
+; @brief INT 16h: a program asking for a key, a place to switch. A blocking
+; read (AH=00h, 10h) waits here, polling (01h, 11h) and halting between, so
+; that a hot key can switch while the program waits (the hot keys
+; themselves give it no key; plain DOSBox's shell reads with AH=00h).
 int16:  cmp ah, 00h
         je .wait
         cmp ah, 10h
@@ -419,14 +448,16 @@ int16:  cmp ah, 00h
         pushf
         call far [cs:old16]
         jmp bios_ret
-; INT 28h: DOS waiting for console input
+
+; @brief INT 28h: DOS waiting for console input, a place to switch.
 int28:  cmp byte [cs:pending], 0
         je .c
         mov byte [cs:in28], 1
         call try_switch
         mov byte [cs:in28], 0
 .c:     jmp far [cs:old28]
-; INT 08h: a program that never asks for a key
+
+; @brief INT 08h: a program that never asks for a key switches at the timer.
 int08:  pushf
         call far [cs:old08]
         cmp byte [cs:pending], 0
@@ -435,16 +466,22 @@ int08:  pushf
         jne .r
         call try_switch
 .r:     iret
-; INT 10h, 13h: BIOS calls in progress (no switch from the timer then)
+
+; @brief INT 10h: marks the BIOS as busy (no switch from the timer then).
 int10:  inc byte [cs:in_bios]
         pushf
         call far [cs:old10]
         jmp bios_ret
+
+; @brief INT 13h: as INT 10h.
 int13:  inc byte [cs:in_bios]
         pushf
         call far [cs:old13]
-; back to the caller with the BIOS's result flags, but the caller's IF and
-; TF (a "retf 2" would leave interrupts disabled)
+
+; @brief Returns from a BIOS call's hook with the BIOS's result flags, but
+; the caller's IF and TF (a "retf 2" would leave interrupts disabled); the
+; BIOS is not busy any more.
+; @param the flags the BIOS returned, the interrupt's frame on the stack
 bios_ret:
         pushf
         dec byte [cs:in_bios]
@@ -460,11 +497,11 @@ bios_ret:
         popf
         iret
 
-; try_switch: a switch if DOS allows it now (not inside DOS, or inside
-; it but waiting for console input, INT 28h, when its swappable data area
-; can be kept; never in a critical error, INT 24h). Keeps all registers
-; and the flags. When it returns, the program goes on (after the switch,
-; when it was switched back to).
+; @brief Switches if DOS allows it now: not inside DOS, or inside it but
+; waiting for console input (INT 28h) when its swappable data area can be
+; kept; never in a critical error (INT 24h).
+; @return all registers and flags as they were, after the switch and the
+; way back if there was one
 try_switch:
         pushf
         cli                             ; (in_switch tested and set at once:
@@ -525,6 +562,9 @@ sw_back:                                ; (and here after a resume)
         push word %1
         call dbg
 %endmacro
+; @brief Logs a debugging point.
+; @param a word on the stack, the point's number
+; @return all registers and flags as they were
 dbg:    push bp
         mov bp, sp
         pushf
@@ -583,6 +623,8 @@ dbg:    push bp
         popf
         pop bp
         ret 2
+; @brief Writes AX as four hexadecimal digits at ES:DI.
+; @return DI after them; AX changed
 dbg_hex:
         push cx
         mov cx, 4
@@ -606,92 +648,10 @@ dbg_line: times 40 db 0
 %endif
 
 ; ---- the switcher's entry point for MS-DOS 5 clients ----
-sw_entry:
-        test ax, ax
-        jnz .ns
-        push cs
-        pop es
-        mov bx, sw_version
-        clc
-        retf
-.ns:    stc
-        retf
 
-sw_call:
-        mov ax, 4A05h
-        int 2Fh
-        ret
-
-get_blk:
-        les di, [cs:blk]
-        ret
-
-; MS-DOS 5 task switcher notifications, AX = function, to every client
-; (as WSWAP's); AX nonzero back if one refused
-notify: push bx
-        push cx
-        push dx
-        push si
-        push di
-        push es
-        push bp
-        push ax
-        mov ax, 4B01h
-        mov cx, cs
-        mov dx, sw_entry
-        xor bx, bx
-        mov es, bx
-        int 2Fh
-        mov [cs:chain], bx
-        mov [cs:chain + 2], es
-        pop ax
-        xor si, si
-.l:     les bx, [cs:chain]
-        mov dx, es
-        or dx, bx
-        jz .done
-        mov dx, [es:bx]
-        mov [cs:chain], dx
-        mov dx, [es:bx + 2]
-        mov [cs:chain + 2], dx
-        push ax
-        push si
-        push word [es:bx + 6]
-        push word [es:bx + 4]
-        mov bp, sp
-        push cs
-        pop es
-        mov di, sw_entry
-        mov bx, [cs:n_sess]
-        mov cx, [cs:n_cx]
-        cmp ax, 2
-        je .cli
-        cmp ax, 3
-        jne .call
-.cli:   cli
-.call:  call far [bp]
-        sti
-        cld                             ; (a client may leave DF set)
-        add sp, 4
-        mov dx, ax
-        pop si
-        pop ax
-        or si, dx
-        jmp .l
-.done:  mov ax, si
-        pop bp
-        pop es
-        pop di
-        pop si
-        pop dx
-        pop cx
-        pop bx
-        push cs
-        pop ds
-        ret
-
-; ---- the text screen for a DOS program (Windows 3.1: the grabber's
-; InitScreen, INT 10h AX=1202h BL=30h, AX=0003h, AX=0100h CX=0607h) ----
+; @brief Sets the text screen up for a DOS program, as Windows 3.1's grabber
+; (InitScreen: INT 10h AX=1202h BL=30h, AX=0003h, AX=0100h CX=0607h).
+; @return AX, BL, CX changed
 init_screen:
         mov ax, 1202h
         mov bl, 30h
@@ -704,6 +664,12 @@ init_screen:
         ret
 
 ; ---- the program's DOS state ----
+
+; @brief Keeps the program's DOS state (Ctrl+Break checking, allocation
+; strategy, DTA, PSP, drive and directory, handles 0-4) and makes it ours,
+; at the start's drive and directory (Windows 3.1's DSWAP).
+; @param DS = ES = CS
+; @return AX, BX, DX, SI, DI changed
 save_dos:
         mov ax, 3300h
         int 21h
@@ -747,6 +713,10 @@ save_dos:
         mov ah, 3Bh
         int 21h
         ret
+
+; @brief Gives the program its DOS state back.
+; @param DS = CS
+; @return AX, BX, DX, SI changed
 restore_dos:
         mov dl, [p_drv]
         mov ah, 0Eh
@@ -776,8 +746,9 @@ restore_dos:
         int 21h
         ret
 
-; device information of handles 0-4: to DI, from SI (for character devices
-; only, as DOS allows)
+; @brief Keeps the device information of handles 0-4.
+; @param DS:DI five words for it
+; @return AX, BX, DX, DI changed
 ioctl_save:
         xor bx, bx
 .l:     mov ax, 4400h
@@ -790,6 +761,10 @@ ioctl_save:
         cmp bx, 5
         jb .l
         ret
+
+; @brief Sets it again, of character devices only, as DOS allows.
+; @param DS:SI the five words
+; @return AX, BX, DX, SI changed
 ioctl_load:
         xor bx, bx
 .l:     mov dx, [si]
@@ -805,62 +780,50 @@ ioctl_load:
         ret
 
 ; ---- the vectors: the program's kept, the start's back; and back ----
+
+; @brief Keeps the program's vectors and PIC masks, puts the start's back.
+; @param DS = CS
+; @return ES = CS; AX, CX, SI, DI changed; interrupts enabled
 ivt_out:
         push cs
         pop es
         cli
-        push ds
-        xor si, si
-        mov ds, si
-        mov di, ivtp
-        mov cx, 512
-        rep movsw
-        pop ds
-        xor di, di
-        push es
-        mov es, di
-        mov si, ivt0
-        mov cx, 512
-        rep movsw
-        pop es
-        in al, 0A1h
-        mov ah, al
-        in al, 21h
-        mov [p_pic], ax
-        mov ax, [pic0]
-        out 21h, al
-        mov al, ah
-        out 0A1h, al
+        IVT_KEEP ivtp
+        IVT_PUT ivt0
+        PIC_KEEP p_pic
+        PIC_PUT pic0
         sti
         ret
+
+; @brief Puts the program's vectors and PIC masks back.
+; @param DS = CS
+; @return AX, CX, SI, DI changed; interrupts enabled
 ivt_in: cli
-        push es
-        xor di, di
-        mov es, di
-        mov si, ivtp
-        mov cx, 512
-        rep movsw
-        pop es
-        mov ax, [p_pic]
-        out 21h, al
-        mov al, ah
-        out 0A1h, al
+        IVT_PUT ivtp
+        PIC_PUT p_pic
         sti
         ret
 
 ; ---- the switch ----
+
+; @brief Swaps the program out and ends, for WIN.COM to run what the hot key
+; asked for; the way back is t_resume.
+;
 ; The swap file: the header, the screen (vbuf, then the screen memory),
 ; then the chunks of memory (T and the rest of our block, then each block
 ; after it: in use whole, free only its header), ended by a chunk of
 ; segment 0. The screen is written first, from the screen itself, before
 ; the text screen replaces it; the chunks last, when T's state is final.
+; @param [pending] the hot key; SS:SP sw_stack_top, DS = ES = CS, DF clear
+; @return only without a switch: refused, no room, an error, or the program
+; itself chosen
 switch_out:
         mov word [n_cx], 0FFh
-        mov ax, 1                       ; MS-DOS 5 clients may refuse
+        mov ax, NT_QUERY                       ; MS-DOS 5 clients may refuse
         call notify
         test ax, ax
         jnz .r
-        mov ax, 2
+        mov ax, NT_SUSPEND
         call notify
         test ax, ax
         jnz .r
@@ -1102,14 +1065,15 @@ switch_out:
         call restore_dos
         call sda_back
         mov word [n_cx], 1
-        mov ax, 3
+        mov ax, NT_ACTIVATE
         call notify
-        mov ax, 4
+        mov ax, NT_ACTIVE
         call notify
 .r:     ret
 
-; BX = our record's offset from the block's records... (ES:DI the block,
-; BX = rec * REC_SIZE)
+; @brief Our task record.
+; @return ES:DI -> the block, BX the record's offset from its first one
+; (B_RECS); AX changed
 rec_ptr:
         call get_blk
         mov al, [rec]
@@ -1118,10 +1082,12 @@ rec_ptr:
         mov bx, ax
         ret
 
-; INT 24h while DSWAP does its own file I/O for a switch: the call fails
-; (AL=3, DOS 3.1+), so a disk error ends in DSWAP's error path, not in the
-; program's handler or COMMAND.COM's "Abort, Retry, Fail" (whose Abort
-; would end DSWAP with its hooks in place)
+; @brief Hooks INT 24h while DSWAP does its own file I/O for a switch: the
+; call fails (AL=3, DOS 3.1+), so a disk error ends in DSWAP's error path,
+; not in the program's handler or COMMAND.COM's "Abort, Retry, Fail" (whose
+; Abort would end DSWAP with its hooks in place).
+; @param DS = CS
+; @return AX changed; interrupts enabled
 i24_on: push es
         xor ax, ax
         mov es, ax
@@ -1135,6 +1101,10 @@ i24_on: push es
         sti
         pop es
         ret
+
+; @brief Gives the program its INT 24h back.
+; @param DS = CS
+; @return AX changed; interrupts enabled
 i24_off:
         push es
         xor ax, ax
@@ -1147,12 +1117,20 @@ i24_off:
         sti
         pop es
         ret
+
+; @brief INT 24h: fail the call.
+; @return AL = 3
 int24:  mov al, 3
         iret
+
+        SWITCHER_CODE
 
 ; instance data: inst_scan, inst_save, inst_load (swap.inc)
         INST_CODE
 
+; @brief Puts DOS's swappable data area back if the switch was inside DOS.
+; @param DS = CS, DF clear
+; @return CX, SI, DI changed
 sda_back:
         cmp byte [p_sda], 0
         je .r
@@ -1164,14 +1142,17 @@ sda_back:
         pop es
 .r:     ret
 
-; Ctrl+Esc: to Windows, whose WINOLDAP then shows the Task List (block
+; @brief Ctrl+Esc: to Windows, whose WINOLDAP then shows the Task List (block
 ; 178h bit 08h). Windows 3.1's DSWAP with one DOS program: SI=5, 178h bit
-; 08h, SI=7 BX=1 (the Windows application after it in the ring); w16
-; takes the first record in the ring that is Windows' (session 0Fh)
-; (UNVERIFIED with several DOS programs)
+; 08h, SI=7 BX=1 (the Windows application after it in the ring); w16 takes
+; the first record in the ring that is Windows' (session 0Fh; UNVERIFIED
+; with several DOS programs).
+; @return block 17Eh: that record
 ctrl_esc:
         mov si, SW_BLOCK
         call sw_call
+
+; @brief The same without asking for the block first.
 to_windows:
         call get_blk
         or byte [es:di + B_FLAGS], 08h
@@ -1191,8 +1172,10 @@ to_windows:
         call sw_call
         ret
 
-; BX = AT_N steps in the ring from ours: the one after or before, but for
-; Windows itself (it has no title); 0 is ours
+; @brief Goes on to the next record in the ring that has a title (Windows
+; itself has none).
+; @param [at_n] the steps from ours, [at_all] the records
+; @return [at_n]
 at_next:
         mov cx, 17
 .l:     mov ax, [at_n]
@@ -1204,6 +1187,9 @@ at_next:
         call at_is
         loopne .l
         ret
+
+; @brief Goes back to the one before.
+; @return [at_n], [at_all]
 at_prev:
         call at_count
         mov cx, 17
@@ -1216,6 +1202,9 @@ at_prev:
         call at_is
         loopne .l
         ret
+
+; @brief Whether the record at_n steps away can be shown.
+; @return ZF set if so; ES:SI -> its title; CX unchanged
 at_is:  push cx                         ; ZF: it can be shown
         mov bx, [at_n]
         mov si, SW_PEEK
@@ -1224,6 +1213,9 @@ at_is:  push cx                         ; ZF: it can be shown
         pop cx
         test byte [es:si + R_KIND], 40h
         ret
+
+; @brief Counts the records in the ring, ours included.
+; @return [at_all]
 at_count:                               ; how many there are, all together
         mov si, SW_COUNT
         call sw_call
@@ -1231,7 +1223,10 @@ at_count:                               ; how many there are, all together
         inc ax
         mov [at_all], ax
         ret
-; the one shown becomes the current one
+
+; @brief Makes the record shown the current one (ours is it already).
+; @param [at_n]
+; @return block 17Eh
 at_take:
         mov si, SW_BLOCK
         call sw_call
@@ -1242,8 +1237,10 @@ at_take:
         call sw_call
 .r:     ret
 
-; A shortcut key: its record the current one. (A DOS program's title is
-; shown for a moment, as 3.1's does)
+; @brief A shortcut key: makes its record the current one. A DOS program's
+; title is shown for a moment, as 3.1's does.
+; @param [hot_rec] the record
+; @return block 17Eh; unchanged if the record is not in the ring
 hot_go: call at_count
         mov word [at_n], 0
 .l:     inc word [at_n]
@@ -1271,10 +1268,13 @@ hot_go: call at_count
         jmp at_take
 .none:  ret
 
-; Alt+Tab: the title of the next task in the ring on a screen of its own,
-; Tab for the one after, Shift+Tab for the one before, until Alt is let go
-; (CF clear, 17Eh the chosen one) or Esc (CF set: the next task at once, as
-; Alt+Esc). IRQ 1 is ours meanwhile.
+; @brief Alt+Tab: the title of the next task in the ring on a screen of its
+; own, Tab for the one after, Shift+Tab for the one before, until Alt is
+; let go or Esc pressed. IRQ 1 is ours meanwhile. Alt let go already (a
+; quick Alt+Tab): the next one, not shown.
+; @param [pending] bit 80h: with Shift
+; @return CF clear: block 17Eh the chosen one; CF set: Esc, the next task
+; at once, as Alt+Esc ([at_shift] as Shift is)
 alt_tab:
         call at_count
         mov word [at_n], 0
@@ -1346,6 +1346,10 @@ alt_tab:
         DBG 3
         clc
         ret
+
+; @brief Gives IRQ 1 back; the BIOS never saw Alt let go, so its Shift and Alt
+; flags are put up here.
+; @return AX changed; interrupts enabled
 at_unhook:
         cli
         push es
@@ -1364,6 +1368,8 @@ at_unhook:
         pop es
         sti
         ret
+
+; @brief INT 09h during Alt+Tab: the scan code to [at_key], prefixes left out.
 at_int9:
         push ax
         in al, 60h
@@ -1380,9 +1386,10 @@ at_shift:   db 0                ; 80h: Shift is down
 at_key:     db 0
 at_old9:    dd 0
 
-; the title screen (Windows 3.1's DSWAP: the screen in 70h, row 1 a blue
-; bar from column 2 to 77 with the title in 1Fh in its middle); ES:AX the
-; title
+; @brief Draws the title screen (Windows 3.1's DSWAP: the screen in 70h, row 1
+; a blue bar from column 2 to 77 with the title in 1Fh in its middle).
+; @param ES:AX the title, cut at 76 characters
+; @return all but DS, ES changed
 at_draw:
         push es
         push ax
@@ -1453,7 +1460,11 @@ at_draw:
         ret
 
 ; ---- the screen ----
-; the BIOS's video fields, the DAC and the attribute palette into vbuf
+
+; @brief Keeps the BIOS's video fields, the DAC and the attribute palette in
+; vbuf.
+; @param DS = CS
+; @return AX, BX, CX, DX, SI, DI changed
 vsave_regs:
         push es
         push cs
@@ -1486,8 +1497,9 @@ vsave_regs:
         int 10h
         ret
 
-; the screen memory of the mode in vbuf: AX segment, CX bytes (a plane),
-; DX planes (0: nothing kept; 4 for the planar modes)
+; @brief The screen memory of the mode in vbuf.
+; @return AX its segment, CX the bytes (of a plane), DX the planes: 4 for
+; the planar modes, 0 when nothing is kept
 vmem_area:
         mov al, [vb_bda1]
         and al, 7Fh
@@ -1531,7 +1543,11 @@ vmem_area:
 .pl:    mov ax, 0A000h
         ret
 
-; write the screen memory to the file BX; CF on failure
+; @brief Writes the screen memory to the swap file. The graphics controller's
+; mode and read map select are the program's again at the end, also after
+; an error.
+; @param BX the file; DS = CS
+; @return CF set on failure
 vmem_write:
         call vmem_area
         cmp dx, 1
@@ -1596,7 +1612,9 @@ vmem_write:
         ret
 vw_gc:  db 0, 0                         ; GC mode, read map select
 
-; the mode, palette and BIOS fields from vbuf
+; @brief Sets the mode, palette and BIOS fields from vbuf.
+; @param DS = CS
+; @return AX, BX, CX, DX, SI, DI changed
 vrestore_regs:
         push es
         push cs
@@ -1666,7 +1684,10 @@ vrestore_regs:
         int 10h
         ret
 
-; read the screen memory from the file BX (the mode set)
+; @brief Reads the screen memory from the swap file, the mode set. Every plane
+; is writable again at the end, also after an error.
+; @param BX the file; DS = CS
+; @return CF set on failure
 vmem_read:
         call vmem_area
         cmp dx, 1
@@ -1719,50 +1740,18 @@ vmem_read:
 vr_planes: db 1, 2, 4, 8
 
 ; ---- the swap file ----
-; its name: the swap directory, "~WOA", 10h and our record in
-; hexadecimal, ".TMP"
-swap_name:
-        push ds
-        call get_blk
-        lea si, [di + B_SWAP1]
-        push es
-        pop ds
-        push cs
-        pop es
-        mov di, r_name
-.c:     lodsb
-        test al, al
-        jz .e
-        stosb
-        jmp .c
-.e:     pop ds
-        mov word [di], '~W'
-        mov word [di + 2], 'OA'
-        add di, 4
-        mov al, SESS_HI
-        call hex2
-        mov al, [rec]
-        call hex2
-        mov si, s_tmp
-.t:     lodsb
-        stosb
-        test al, al
-        jnz .t
-        ret
-s_tmp:  db '.TMP', 0
-hex2:   push ax
-        shr al, 4
-        call .d
-        pop ax
-        and al, 0Fh
-.d:     add al, '0'
-        cmp al, '9'
-        jbe .s
-        add al, 'A' - '9' - 1
-.s:     stosb
-        ret
 
-; the swap file's size: DX:AX
+; @brief Makes the swap file's name in r_name: the swap directory, "~WOA", 10h
+; and our record in hexadecimal, ".TMP".
+; @param DS = CS
+; @return ES = CS; AX, SI, DI changed
+swap_name:
+        mov al, [rec]
+        mov ah, SESS_HI
+        jmp put_name
+
+; @brief Counts the swap file's bytes.
+; @return DX:AX
 file_size:
         mov byte [cw_write], 0
         mov word [cw_total], HDR_LEN + VB_LEN + 4
@@ -1781,7 +1770,9 @@ file_size:
 cw_write:   db 0
 cw_total:   dd 0
 
-; CF clear when the swap drive (block D7h) has DX:AX bytes free
+; @brief Whether the swap drive (block D7h) has room.
+; @param DX:AX the bytes wanted
+; @return CF clear if so
 disk_room:
         push dx
         push ax
@@ -1810,7 +1801,10 @@ disk_room:
 .yes:   clc
         ret
 
-; each chunk: write it to t_fh (cw_write) or count it into cw_total
+; @brief Goes through the chunks: T to our block's end, then every block of the
+; arena after it (of a free one the header only).
+; @param [cw_write] 1: write them to t_fh, 0: count them into cw_total
+; @return CF set when one could not be written
 chunks_walk:
         mov ax, cs
         add ax, T_PARA
@@ -1850,19 +1844,18 @@ chunks_walk:
         jne .l
 .ok:    clc
 .r:     ret
-; one chunk: AX segment, CX paragraphs; keeps AX
+
+; @brief One chunk: its segment and paragraphs, then its contents.
+; @param AX the segment, CX the paragraphs; [cw_write] as chunks_walk's
+; @return CF set on failure; AX, DX unchanged
 chunk:  push ax
         push dx
         mov [r_chunk], ax
         mov [r_chunk + 2], cx
         cmp byte [cw_write], 0
         jne .w
-        mov ax, cx
-        xor dx, dx
-        mov cx, 4
-.s:     shl ax, 1
-        rcl dx, 1
-        loop .s
+        mov ax, 16
+        mul cx
         add ax, 4
         adc dx, 0
         add [cw_total], ax
@@ -1912,6 +1905,12 @@ chunk:  push ax
         ret
 
 ; ---- back from DOS: R has read the program back (DS = CS) ----
+
+; @brief Back from another session: R has read the program back. The screen,
+; the vectors, the instance data and the DOS state as they were, then on
+; where the switch was made.
+; @param DS = CS, [t_fh] the swap file, open
+; @return never, but to try_switch's caller
 t_resume:
         cli
         push cs
@@ -1958,9 +1957,9 @@ t_resume:
         mov ax, 0C00h
         int 21h
         mov word [n_cx], 1
-        mov ax, 3
+        mov ax, NT_ACTIVATE
         call notify
-        mov ax, 4
+        mov ax, NT_ACTIVE
         call notify
         jmp sw_back
 
@@ -1970,275 +1969,32 @@ t_stack_top:
             times 1024 db 0
 sw_stack_top:
 
-; ---- start-up ----
-t_init: cld
-        mov sp, t_stack_top
-        mov [psp], cs
-        mov si, SW_BLOCK
-        mov ax, 4A05h
-        int 2Fh
-        cmp ax, 4A05h
-        jne .blk
-        mov dx, m_noswitch
-        mov ah, 09h
-        int 21h
-        mov ax, 4CFFh
-        int 21h
-.blk:   mov [blk], ax
-        mov [blk + 2], dx
-        call get_blk
-        mov al, [es:di + B_CUR]
-        mov [rec], al
-        mov ah, SESS_HI
-        mov [n_sess], ax
-        ; a program swapped out before: back it comes
-        cmp word [es:di + B_SID], 0
-        je fresh
-        mov al, [es:di + B_SID]
-        mov [rec], al
-        mov ah, SESS_HI
-        mov [n_sess], ax
-        call swap_name
-        cli
-        mov sp, r_stack_top
-        sti
-        jmp r_resume
+; ---- the program runs ----
 
-fresh:  ; the arena's end (as WSWAP)
-        int 12h
-        mov cl, 6
-        shl ax, cl
-        mov bx, ax
-        mov ax, cs
-        dec ax
-.w:     mov es, ax
-        mov dl, [es:0]
-        mov cx, ax
-        add cx, [es:3]
-        inc cx
-        cmp dl, 'Z'
-        je .last
-        cmp cx, bx
-        jae .last
-        mov ax, cx
-        jmp .w
-.last:  mov [arena_end], cx
-        mov [arena_type], dl
-        ; DOS's swappable data area and InDOS flag
-        push ds
-        mov ax, 5D06h
-        int 21h
-        mov ax, ds
-        pop ds
-        jc .nsda
-        mov [sda], si
-        mov [sda + 2], ax
-        cmp cx, SDAMAX                  ; (kept after the image, its room
-        ja .nsda                        ; added to ours below)
-        mov [sda_len], cx
-.nsda:  push es
-        mov ah, 34h
-        int 21h
-        mov [indos], bx
-        mov [indos + 2], es
-        pop es
-        ; the program and its tail from the block
-        call get_blk
-        push ds
-        push es
-        pop ds
-        lea si, [di + B_PROGRAM]
-        push cs
-        pop es
-        mov di, exec_path
-        mov cx, PATHMAX - 1
-        rep movsb
-        pop ds
-        call get_blk
-        push ds
-        push es
-        pop ds
-        lea si, [di + B_TAIL]
-        push cs
-        pop es
-        mov di, exec_tail
-        mov cx, PATHMAX
-        rep movsb
-        pop ds
-        mov byte [exec_tail + PATHMAX - 1], 0Dh
-        mov si, exec_tail + 1
-        mov di, fcb1
-        mov ax, 2901h
-        int 21h
-        mov di, fcb2
-        mov ax, 2901h
-        int 21h
-        ; the start's vectors and PICs
-        cli
-        push ds
-        xor si, si
-        mov ds, si
-        mov di, ivt0
-        mov cx, 512
-        rep movsw
-        pop ds
-        in al, 0A1h
-        mov ah, al
-        in al, 21h
-        mov [pic0], ax
-        sti
-        ; instance data: the session's own from here (Windows 3.1's DSWAP
-        ; asks at a session's start too)
-        call inst_scan
-        push cs
-        pop es
-        mov si, inst0
-        call inst_save
-        ; keep T only, and room for the SDA
-        mov bx, t_end
+; @brief Runs the program and, when it has ended, gives its session up.
+; What lies after t_end goes first, but for room for the SDA: this must be
+; before it.
+; @param DS = CS, exec_path and the rest set
+; @return never
+run:    mov bx, t_end + 15
         add bx, [sda_len]
-        add bx, 15
-        mov cl, 4
-        shr bx, cl
+        shr bx, 4
         mov es, [psp]
         mov ah, 4Ah
         int 21h
-        ; hooks
-        mov ax, 3508h
-        int 21h
-        mov [old08], bx
-        mov [old08 + 2], es
-        mov ax, 3510h
-        int 21h
-        mov [old10], bx
-        mov [old10 + 2], es
-        mov ax, 3513h
-        int 21h
-        mov [old13], bx
-        mov [old13 + 2], es
-        mov ax, 3515h
-        int 21h
-        mov [old15], bx
-        mov [old15 + 2], es
-        mov ax, 3516h
-        int 21h
-        mov [old16], bx
-        mov [old16 + 2], es
-        mov ax, 3528h
-        int 21h
-        mov [old28], bx
-        mov [old28 + 2], es
-        push cs
-        pop es
-        mov dx, int08
-        mov ax, 2508h
-        int 21h
-        mov dx, int10
-        mov ax, 2510h
-        int 21h
-        mov dx, int13
-        mov ax, 2513h
-        int 21h
-        mov dx, int15
-        mov ax, 2515h
-        int 21h
-        mov dx, int16
-        mov ax, 2516h
-        int 21h
-        mov dx, int28
-        mov ax, 2528h
-        int 21h
-        ; the text screen; the MS-DOS Prompt's banner (record flag 08h)
-        call init_screen
-        call get_blk
-        mov al, [rec]
-        mov ah, REC_SIZE
-        mul ah
-        mov bx, ax
-        test byte [es:di + bx + B_RECS + R_FLAGS], 08h
-        jz .nb
-        mov dx, m_banner
-        mov ah, 09h
-        int 21h
-.nb:    ; the drive, directory and handles to come back to
-        mov ah, 19h
-        int 21h
-        mov [start_drv], al
-        mov si, start_dir
-        xor dl, dl
-        mov ah, 47h
-        int 21h
-        mov di, ioctl0
-        call ioctl_save
-        mov ax, 0C00h
-        int 21h
-        mov ax, 3300h
-        int 21h
-        mov [brk0], dl
-        ; MS-DOS 5 clients: the session is created and active
-        mov word [n_cx], 1
-        mov ax, 5
-        call notify
-        mov ax, 3
-        call notify
-        mov ax, 4
-        call notify
-        ; the record: a session now (Windows 3.1's DSWAP: block 16Fh one
-        ; more, the record's flag 08h off, its session = its number, 10h)
-        call get_blk
-        inc byte [es:di + B_RUNS]
-        mov al, [rec]
-        mov ah, REC_SIZE
-        mul ah
-        mov bx, ax
-        and byte [es:di + bx + B_RECS + R_FLAGS], 0F7h
-        mov al, [rec]
-        mov [es:di + bx + B_RECS + R_SESS], al
-        mov byte [es:di + bx + B_RECS + R_SESSHI], SESS_HI
-        call hot_load
-        ; the program
-        mov ax, [2Ch]
-        mov [exec_pb], ax
-        mov [exec_pb + 4], cs
-        mov [exec_pb + 8], cs
-        mov [exec_pb + 12], cs
-        push cs
-        pop es
-        mov dx, exec_path
-        mov bx, exec_pb
-        mov [save_ss], ss
-        mov [save_sp], sp
-        mov ax, 4B00h
-        int 21h
-        cli
-        mov ss, [cs:save_ss]
-        mov sp, [cs:save_sp]
-        sti
-        push cs
-        pop ds
-        push cs
-        pop es
-        cld
+        call hooks_on
+        call run_program
         DBG 4
         ; the program has ended (Windows 3.1's DSWAP: destroy session,
         ; the text screen, the start's directory and handles, SI=5, SI=2
         ; - WIN.COM frees the record -, SI=5, 178h bit 08h, SI=4)
         mov word [n_cx], 0
-        mov ax, 6
+        mov ax, NT_DESTROY
         call notify
         ; our hooks off
         cli
-        push es
-        xor di, di
-        mov es, di
-        mov si, ivt0
-        mov cx, 512
-        rep movsw
-        pop es
-        mov ax, [pic0]                  ; (and the PICs' masks as at the
-        out 21h, al                     ; start)
-        mov al, ah
-        out 0A1h, al
+        IVT_PUT ivt0
+        PIC_PUT pic0
         sti
         mov si, inst0                   ; (and the instance data)
         call inst_load
@@ -2294,6 +2050,124 @@ fresh:  ; the arena's end (as WSWAP)
         mov ax, 4C00h
         int 21h
 
+t_end:                          ; what is kept ends here (and sdabuf begins)
+
+; ========================================================================
+; The start-up code: gone while the program runs
+; ========================================================================
+
+; @brief The program's start: with a session in the block (173h) back to the
+; program swapped out before (r_resume), else a new one (fresh).
+t_init: cld
+        mov sp, t_stack_top
+        mov [psp], cs
+        mov si, SW_BLOCK
+        call sw_call
+        cmp ax, 4A05h
+        jne .blk
+        mov dx, m_noswitch
+        mov ah, 09h
+        int 21h
+        mov ax, 4CFFh
+        int 21h
+.blk:   mov [blk], ax
+        mov [blk + 2], dx
+        call get_blk
+        mov al, [es:di + B_CUR]
+        mov [rec], al
+        mov ah, SESS_HI
+        mov [n_sess], ax
+        ; a program swapped out before: back it comes
+        cmp word [es:di + B_SID], 0
+        je fresh
+        mov al, [es:di + B_SID]
+        mov [rec], al
+        mov ah, SESS_HI
+        mov [n_sess], ax
+        call swap_name
+        cli
+        mov sp, r_stack_top
+        sti
+        jmp r_resume
+
+; @brief Runs a new program as a child, and at its end gives the session up.
+fresh:
+        call arena_find
+        ; DOS's swappable data area and InDOS flag
+        push ds
+        mov ax, 5D06h
+        int 21h
+        mov ax, ds
+        pop ds
+        jc .nsda
+        mov [sda], si
+        mov [sda + 2], ax
+        cmp cx, SDAMAX                  ; (kept after the image, its room
+        ja .nsda                        ; added to ours below)
+        mov [sda_len], cx
+.nsda:  push es
+        mov ah, 34h
+        int 21h
+        mov [indos], bx
+        mov [indos + 2], es
+        pop es
+        call get_program
+        ; the start's vectors and PICs
+        cli
+        IVT_KEEP ivt0
+        PIC_KEEP pic0
+        sti
+        ; instance data: the session's own from here (Windows 3.1's DSWAP
+        ; asks at a session's start too)
+        call inst_scan
+        push cs
+        pop es
+        mov si, inst0
+        call inst_save
+        ; the text screen; the MS-DOS Prompt's banner (record flag 08h)
+        call init_screen
+        call rec_ptr
+        test byte [es:di + bx + B_RECS + R_FLAGS], 08h
+        jz .nb
+        mov dx, m_banner
+        mov ah, 09h
+        int 21h
+.nb:    ; the drive, directory and handles to come back to
+        mov ah, 19h
+        int 21h
+        mov [start_drv], al
+        mov si, start_dir
+        xor dl, dl
+        mov ah, 47h
+        int 21h
+        mov di, ioctl0
+        call ioctl_save
+        mov ax, 0C00h
+        int 21h
+        mov ax, 3300h
+        int 21h
+        mov [brk0], dl
+        ; MS-DOS 5 clients: the session is created and active
+        mov word [n_cx], 1
+        mov ax, NT_CREATE
+        call notify
+        mov ax, NT_ACTIVATE
+        call notify
+        mov ax, NT_ACTIVE
+        call notify
+        ; the record: a session now (Windows 3.1's DSWAP: block 16Fh one
+        ; more, the record's flag 08h off, its session = its number, 10h)
+        call rec_ptr
+        inc byte [es:di + B_RUNS]
+        and byte [es:di + bx + B_RECS + R_FLAGS], 0F7h
+        mov al, [rec]
+        mov [es:di + bx + B_RECS + R_SESS], al
+        mov byte [es:di + bx + B_RECS + R_SESSHI], SESS_HI
+        call hot_load
+        jmp run
+
+        START_CODE
+
 ; run from the command line, not by WIN.COM: what it is (Windows 3.1's
 ; says so in two lines too, observed: run from the DOS prompt)
 m_noswitch: db 'w16 Task Swapper.', 0Dh, 0Ah, 0Dh, 0Ah
@@ -2312,5 +2186,3 @@ m_banner:
         db '       ', 0C8h
         times 64 db 0CDh
         db 0BCh, 0Dh, 0Ah, '$'
-
-t_end:

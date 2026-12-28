@@ -102,10 +102,10 @@ def cmd_scale(path):
 
 
 def skipped(line):
-    """a reference result w16 cannot give yet: a TrueType or vector font
-    (tmPitchAndFamily 4 or 2)"""
+    """a reference result compared by other probes: a TrueType font
+    (tmPitchAndFamily 4)"""
     f = fields(line)
-    return f is not None and f[2] is not None and f[2]['PF'] & 6
+    return f is not None and f[2] is not None and f[2]['PF'] & 4
 
 
 KNOWN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'gdi',

@@ -1,0 +1,21 @@
+# INT 21h AX=5F3Fh: remote functions by descriptors
+sleep 2000
+rapc \\W16HOST 0 WrLeh B13BWz - 1 400
+rapc \\W16HOST 0 WrLeh B13 - 0 400
+rapc \\W16HOST 0 WrLeh B13BWz - 1 20
+rapc \\W16HOST 0 WrLeh B13BWz - 1 0
+rapc \\W16HOST d WrLh B16 - 0 100
+rapc \\W16HOST 5b rL DDBBBBWWBBWB - 100
+rapc \\W16HOST 68 WrLehDz B16BBDz - 1 400 ffffffff WORKGROUP
+rapc \\NOSUCHPC 0 WrLeh B13BWz - 1 400
+rapc - 0 WrLeh B13BWz - 1 400
+rapc W16HOST 0 WrLeh B13BWz - 1 400
+rapc \\W16HOST 0 WrLeQ B13BWz - 1 400
+rapc \\W16HOST 3e8 WgihrL B13 - 7 40
+rapc \\W16HOST 3e9 WrLh B13N W 1 40
+rapc \\W16HOST 3e9 WrLh B13N - 1 40
+rapc \\W16HOST 0 WrLeh B13BWz - 1 400
+rapc \\W16HOST d DrLh B16 - 12345678 100
+rapc \\W16HOST 3 WsT B13 - 0 HELLO d
+use X: \\W16HOST\IPC$
+unuse X:

@@ -82,6 +82,7 @@ void spans_begin(SPANS *s, LPDC dc, int usePen)
     s->begun = 0;
     s->npts = 0;
     s->xpen = 0;
+    s->clip = 0;
 }
 
 /**
@@ -134,12 +135,18 @@ void spans_row(SPANS *s, int y, int *xs, int n)
     WORD k;
     int i;
     s->npts = 0;
+    if (s->clip && (y < s->clip->top || y >= s->clip->bottom))
+        return;
     for (k = 0; k < rao->n; k++) {
         RECT __far * c = &rao->r[k];
         if (y < c->top || y >= c->bottom)
             continue;
         for (i = 0; i + 1 < n; i += 2) {
             int a = max(xs[i], c->left), b = min(xs[i + 1], c->right);
+            if (s->clip) {
+                a = max(a, s->clip->left);
+                b = min(b, s->clip->right);
+            }
             /* a zero-width span is passed on only inside the clip
                rectangle: outside it, clipping inverts it (a > b) */
             if (a >= b && !(a == b && xs[i] == xs[i + 1] && n == 2 && rao->n == 1))

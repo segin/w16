@@ -1,9 +1,10 @@
 #!/bin/sh
 # Check w16's fonts (build/fonts/*.FON, `make fonts`) as drop-in replacements
 # for Windows 3.1's (ARCHITECTURE.md 6.9). In scratch copies of the
-# reference install (tests/refrun.sh) Microsoft's raster fonts (VGASYS,
-# VGAFIX, VGAOEM, SSERIFE, COURE, SERIFE, SMALLE, SYMBOLE, DOSAPP and the
-# grabber's EGA80WOA, EGA40WOA, CGA80WOA, CGA40WOA .FON) are replaced by
+# reference install (tests/refrun.sh) Microsoft's .FON fonts (VGASYS,
+# VGAFIX, VGAOEM, SSERIFE, COURE, SERIFE, SMALLE, SYMBOLE, DOSAPP, the
+# grabber's EGA80WOA, EGA40WOA, CGA80WOA, CGA40WOA and the vector fonts
+# ROMAN, SCRIPT, MODERN) are replaced by
 # ours, Windows is started headless and:
 #   1. the font probes FN1 (tests/apps/fn1.c) and FN3 (tests/apps/fn3.c)
 #      run in Standard mode and in 386 Enhanced mode; their logs (every
@@ -50,7 +51,7 @@ for f in FN1.EXE FN2.EXE FN3.EXE SNAP.EXE; do
 done
 ours=
 for f in VGASYS VGAFIX VGAOEM SSERIFE COURE SERIFE SMALLE SYMBOLE DOSAPP \
-         EGA80WOA EGA40WOA CGA80WOA CGA40WOA; do
+         EGA80WOA EGA40WOA CGA80WOA CGA40WOA ROMAN SCRIPT MODERN; do
     [ -f "$fonts/$f.FON" ] && ours="$ours $fonts/$f.FON=WINDOWS/SYSTEM/$f.FON"
 done
 [ -n "$ours" ] || { echo "no fonts in $fonts (make fonts)" >&2; exit 2; }
@@ -158,7 +159,7 @@ if [ -n "$shots" ]; then
     done
     # every character of our fonts, as Windows draws them (only when all
     # the files are ours: Microsoft's glyphs are not shown)
-    [ "$(echo $ours | wc -w)" = 13 ] || { echo "screenshots in $shots"; exit $status; }
+    [ "$(echo $ours | wc -w)" = 16 ] || { echo "screenshots in $shots"; exit $status; }
     for p in 1 2 3; do
         printf 'run C:\\FN2.EXE %s\r\nwait 3000\r\nsnap C:\\FN2P%s.BMP\r\n' $p $p > "$tmp/SNAP.TXT"
         mkdir -p "$tmp/fn2"

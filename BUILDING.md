@@ -49,7 +49,7 @@ Other targets:
 | `make install-tree` | only `build/w16/` |
 | `make groups` | Program Manager's default group files again (`assets/progman/*.GRP`, by `tools/mkgrp.py` from the `*.txt` definitions and the icons of w16's programs); `make test` checks that the committed ones are up to date |
 | `make vgaart` | the VGA display driver's graphics (`drivers/vga/art`) into `build/vga/` |
-| `make clean` | removes `build/` entirely |
+| `make clean` | removes what the build made, by name (`CLEAN` in the Makefile); recorded references, test results, disk images and releases in `build/` stay |
 | `make test`, `make boot-test` | the test suites ([TESTING.md](TESTING.md)) |
 
 Builds are reproducible apart from build timestamps embedded in some

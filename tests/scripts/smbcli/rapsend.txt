@@ -1,0 +1,12 @@
+# INT 21h AX=5F3Fh as w16 answers it where Microsoft's redirector leaves what was in
+# its memory (a function the server refuses) or takes Windows with it (texts to send)
+sleep 2000
+rapc \\W16HOST 3f WrLh zzzBBDzz - a 100
+rapc \\W16HOST 1 zWrLh B13BWz - IPC$ 1 100
+rapc \\W16HOST 1 zWrLh B13BWz - NOSUCH 1 100
+rapc \\W16HOST 270f WrLeh B13 - 0 100
+rapc \\W16HOST 1 zWrLh B13BWz - IPC$ 1 100
+rapc \\W16HOST 3 WsT B13BWz - 1 HELLO 40
+rapc \\W16HOST 3 WsT B13BWz - 1 HELLO 14
+rapc \\W16HOST 3 sT B13BWz - HELLO 40
+rapc \\W16HOST 0 WrLeh B13BWz - 1 400

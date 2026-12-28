@@ -291,6 +291,9 @@ choose. Neither mode needs anything of Microsoft's.
   SYSTEM\SERIFE.FON       MS Serif font
   SYSTEM\SMALLE.FON       Small Fonts (and MS Serif 6 and 7 point)
   SYSTEM\SYMBOLE.FON      Symbol font
+  SYSTEM\ROMAN.FON, SCRIPT.FON, MODERN.FON
+                          Roman, Script and Modern, drawn as lines at any
+                          size
   SYSTEM\W16SAN*.TTF, W16SER*.TTF, W16MON*.TTF and their .FOT files
                           w16 Sans, Serif and Mono, w16's own TrueType
                           fonts (each regular, bold, italic and bold
