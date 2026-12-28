@@ -146,6 +146,22 @@ static int hook(vu32 n, vu32 proc)
     return !(r.eflags & VF_CF);
 }
 
+/** @brief Nuke_VM is ours (ifsd.asm says why); Close_VM came with 3.11. */
+static void hook_nuke(void)
+{
+    struct vregs r;
+    r.eflags = 0;
+    vmm_version(&r);
+    if ((r.eax & 0xFFFF) < 0x030B)
+        return;
+    r.eax = 0x0001002E;
+    r.esi = p_nuke_vm;
+    r.eflags = 0;
+    vmm_hook_service(&r);
+    if (!(r.eflags & VF_CF))
+        nuke_vm_prev = r.esi;
+}
+
 /** @brief Windows ends: all connections go. */
 static void end(void)
 {
@@ -177,6 +193,7 @@ void __cdecl ifs_control(struct vregs *r)
             printtime = 45;
         if (dos_start() && hook(0x21, p_int21) && hook(0x2A, p_int2a) && hook(0x2F, p_int2f) && hook(0x17, p_int17))
             hooked = 1;
+        hook_nuke();
         poll_event.fn = poll;
         poll_event.flags = EV_REQUEST;
         svc_sched(&poll_event, 500);

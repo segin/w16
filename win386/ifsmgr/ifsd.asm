@@ -203,6 +203,38 @@ s_driveinfo:
         clc
         ret
 
+; ---- a virtual machine that is to be killed (Nuke_VM, hooked) ----
+; Microsoft's IFSMGR makes it a Close_VM of ten seconds (observed at that
+; service: EAX 10000, ECX 1): DOS ends the VM's programs, and their files on
+; the network are closed by the VM itself, while it is still there. Without
+; it Microsoft's VREDIR loses the session its RECEIVE in that VM belongs to.
+; EBX the VM. The System VM, the current one, one that is being closed and
+; one that cannot be are killed as asked for.
+global ifs_nuke_vm, _p_nuke_vm, _nuke_vm_prev
+extern _sys_vm
+_p_nuke_vm:     dd ifs_nuke_vm
+_nuke_vm_prev:  dd 0
+VMSTAT_CLOSING  equ 10000h
+ifs_nuke_vm:
+        test dword [ebx], VMSTAT_CLOSING        ; CB_VM_Status
+        jnz .kill
+        cmp ebx, [_sys_vm]
+        je .kill
+        int 20h
+        dd 00010002h                    ; Test_Cur_VM_Handle
+        je .kill
+        push eax
+        push ecx
+        mov eax, 10000                  ; ms
+        mov ecx, 1                      ; CVF_Continue_Exec
+        int 20h
+        dd 000100ECh                    ; Close_VM
+        pop ecx
+        pop eax
+        jc .kill
+        ret
+.kill:  jmp [_nuke_vm_prev]
+
 ; ---- the VMM and other devices ----
 ; REGCALL name, device, service: as vxdrt.inc's VXDCALL, a dynamic link with
 ; the block's registers, but the caller's interrupt flag stays as it was
@@ -243,7 +275,9 @@ global %1
         ret
 %endmacro
 
+        REGCALL _vmm_version, 1, 00h
         REGCALL _vmm_get_cur_vm, 1, 01h
+        REGCALL _vmm_hook_service, 1, 90h
         REGCALL _vmm_get_sys_vm, 1, 03h
         REGCALL _vmm_reenter_count, 1, 06h
         REGCALL _vmm_priority_event, 1, 14h

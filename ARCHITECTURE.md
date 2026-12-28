@@ -2908,7 +2908,7 @@ IFSMgr (0484h) of Windows for Workgroups 3.11, w16's own; built with `make win38
 - Errors are DOS's extended ones with class, action and place; AX has only those the function may return, as DOS does it. When the session with a server is lost (errors 51, 54, 55, 57, 59, 64) the program's INT 24h is called: "Network error on drive X.", ? for a name without one; Retry does the call again.
 - `print.c`: INT 17h for a network printer is gathered into a job, which ends with the program, the connection or after `[IfsMgr] PRINTBUFTIME` seconds (45).
 - INT 21h AH=5Fh: 2, 3, 4, 5; 32h to 38h, 3Bh, 3Ch named pipes; 46h to 49h NetUseEnum, Add, Del, GetInfo (GetInfo: DS:DX +0 which, +4 the level, +6 the buffer, +0Ah its size); 4Dh to 52h mailslots; 55h ends all connections (BX 0 and 1 not with files open: 2401); 7 and 8 are DOS's; the rest service 26h.
-- When a VM ends with files open, they are closed by an event in the System VM.
+- **A VM that is killed** (the user ends a DOS session; Windows ends with one open): Nuke_VM is hooked and made a Close_VM of ten seconds, as by Microsoft's (seen at that service: EAX 10000, ECX 1, before Close_VM_Notify). So DOS ends the VM's programs and the VM closes its files itself. Without it Microsoft's VREDIR lost its session in about one of ten such ends (its RECEIVE belonged to the VM, and VNETBIOS cancels those), made a second one, and Windows did not end. What is still open when the VM is gone is closed at VM_Not_Executeable; only what cannot be then by an event in the System VM.
 - `[IfsMgr] Debug=1` writes errors to COM1, 2 every request with its time.
 
 **Different on purpose.**

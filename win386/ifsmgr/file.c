@@ -201,7 +201,7 @@ vu32 file_close(struct file *f, ioreq *from, int last)
     if (!(k = call_new()))
         return E_NOMEM;
     k->r.pid = from ? from->pid : 0;
-    k->r.vm = f->vm;
+    k->r.vm = f->vm ? f->vm : sys_vm;   /* (its own has gone: a provider uses it all the same) */
     if (last == 1) {                    /* (nobody finds it any more) */
         unlink(f);
         f->sft = 0;
@@ -231,7 +231,7 @@ void file_drop(struct file *f)
     f->dead = 1;
     if (!k)
         return;
-    k->r.vm = f->vm;
+    k->r.vm = f->vm ? f->vm : sys_vm;   /* (its own has gone: a provider uses it all the same) */
     if (f->sft)
         k->r.pid = R16(f->sft + SF_PSP) | CB_VMID(f->vm) << 16;
     about(k, f);
@@ -264,11 +264,26 @@ again:
 }
 static struct event burial = { 0, 0, 0, bury, 0, EV_REQUEST };
 
-/** @brief A VM ends without its programs having ended. */
+/**
+ * @brief A VM ends without its programs having ended (mostly they have: see
+ * ifs_nuke_vm): its files are closed at once, as by Microsoft's IFSMGR. What
+ * cannot be closed now (a call waits in it; the VM is the current one, which
+ * cannot wait any more) is left to an event.
+ */
 void files_of_vm(vu32 vm)
 {
     struct file *f, *next;
     int any = 0;
+again:
+    if (cur_vm() != vm)
+        for (f = files; f; f = f->next)
+            if (f->vm == vm && !f->dead && !f->pins) {
+                struct vol *v = f->vol;
+                v->pins++;
+                file_drop(f);           /* (its entry of DOS's, if any, keeps it until below) */
+                vol_put(v);
+                goto again;
+            }
     for (f = files; f; f = next) {
         next = f->next;
         if (f->vm != vm)

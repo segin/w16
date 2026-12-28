@@ -257,7 +257,9 @@ void __cdecl vmm_profile_dec(struct vregs *r);
 vu32 __cdecl _HeapAllocate(vu32 n, vu32 flags);
 vu32 __cdecl _HeapFree(vu32 p, vu32 flags);
 vu32 __cdecl ifs_netfunction(ioreq *p, struct client_regs *c, vu32 provider);
-extern vu32 p_int21, p_int2a, p_int2f, p_int17, p_timeout, p_event;
+extern vu32 p_int21, p_int2a, p_int2f, p_int17, p_timeout, p_event, p_nuke_vm, nuke_vm_prev;
+void __cdecl vmm_version(struct vregs *r);
+void __cdecl vmm_hook_service(struct vregs *r);
 
 /* interrupts off, and back as they were */
 vu32 cli_(void);

@@ -836,7 +836,7 @@ static void step(void)
         OFSTRUCT of;
         OpenFile("C:\\DONE", &of, OF_DELETE);
         outf("%lu", WinExec(a, SW_SHOWMINNOACTIVE) > 31, 0, 0);
-        v = GetTickCount() + 20000;
+        v = GetTickCount() + 90000;     /* (without KVM, on a busy machine) */
         while ((LONG)(GetTickCount() - v) < 0 && OpenFile("C:\\DONE", &of, OF_EXIST) == HFILE_ERROR) {
             MSG m;
             DWORD t = GetTickCount() + 200;
