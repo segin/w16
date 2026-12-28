@@ -2896,7 +2896,11 @@ IFSMgr (0484h) of Windows for Workgroups 3.11, w16's own; built with `make win38
 
 **Not done.** 32-bit file access: local file systems (VFAT.386) may register, but nothing is asked of them, so disks stay DOS's. It needs what DOS and VFAT do about one disk at the same time (programs being loaded, file control blocks, DOS's buffers) to be recorded first: a mistake there destroys files. DOS before 4.00: no network drives (its tables' layouts are not known here). [network]'s drives with w16's VREDIR, which does not ask for them.
 
-**Tested**: `tests/smb/ifscmp.sh` (boot-test case `ifsmgr`): the redirector's scripts and `ifs*`, `dosvm`, `dosend` (a DOS session's programs, one ended with a file open) of `tests/scripts/smbcli`, with Microsoft's VREDIR on w16's IFSMGR and with w16's, all as on Microsoft's; `OWNRUN_DROPIN=FILES` (`tests/win32s/ownrun.sh`) puts it into every guest of another test: `smbcmp.sh`, `lanclient.sh`, `lanipx.sh`, `lanback.sh`, `nsupcmp.sh`. The critical error's box by eye. **Not tested**: MS-DOS 5 and later and FreeDOS (DOS's fields are where the documentation has them), real networks, two redirectors at once, a printer's setup string at a real printer.
+**Tested**: `tests/smb/ifscmp.sh` (boot-test case `ifsmgr`): the redirector's scripts and `ifs*`, `dosvm`, `dosend` (a DOS session's programs, one ended with a file open) of `tests/scripts/smbcli`, with Microsoft's VREDIR on w16's IFSMGR and with w16's, all as on Microsoft's; `OWNRUN_DROPIN=FILES` (`tests/win32s/ownrun.sh`) puts it into every guest of another test: `smbcmp.sh`, `lanclient.sh`, `lanipx.sh`, `lanback.sh`, `nsupcmp.sh`. The critical error's box by eye.
+
+**Open: one failure that was not explained.** Once, with w16's IFSMGR and VREDIR on a busy host, the DOS session of `dosvm` stopped with DOS's "Sector not found reading drive C" on its next line from the machine's own disk, after a search on the network drive. It has not come again: 154 more runs on w16's IFSMGR (half with w16's VREDIR) on 48 machines at once all ended right, as did 76 with Microsoft's, and on all disks the file system was sound and only SYSTEM.INI had changed. Whether IFSMGR has a part in it is not known; until it is, it should not be trusted with a disk that matters.
+
+**Not tested**: a network drive shared again through a server, MS-DOS 5 and later and FreeDOS (DOS's fields are where the documentation has them), real networks, two redirectors at once, a printer's setup string at a real printer.
 
 ## 13. SHELL
 

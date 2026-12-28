@@ -35,8 +35,9 @@ if [ "${1:-}" = -one ]; then            # OUTDIR REFDIR CASE
         fi
         CLIRUN_SECS=${CLIRUN_SECS:-110} CLIRUN_PORT=$port CLIRUN_FILES=$files CLIRUN_SYSINI=$ini "$root/tests/smb/clirun.sh" "$out/$1" "$script" > "$out/$1.txt" 2>&1 || :
         [ "$n" != vxx ] || vxx "$out/$1/run/com1.txt" > "$out/$1/SMBCLI.LOG"
-        # (what became of the file when its virtual machine ended: the server knows)
-        [ "$n" != dosend ] || grep -o ': close .*' "$out/$1/srv.log" >> "$out/$1/SMBCLI.LOG" || :
+        # (what became of the file when its virtual machine ended: the server
+        # knows; a file that was only read may be closed there before or after)
+        [ "$n" != dosend ] || grep -o ': close .*' "$out/$1/srv.log" | sort >> "$out/$1/SMBCLI.LOG" || :
     }
     if [ $red = ref ]; then             # Microsoft's result, if it is not there
         [ ! -s "$ref/$n.log" ] || [ "$dir/$n.txt" -nt "$ref/$n.log" ] || exit 0
