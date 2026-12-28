@@ -56,7 +56,7 @@
 #define KEY_DOWN      0x8000
 
 LONG def_gettext(PWND w, WORD n, LPSTR buf);    /* win.c: a window's own text */
-HBITMAP frame_bitmap(int which);                /* defwnd.c */
+HBITMAP frame_bitmap(int which);                /* nc.c */
 void menu_track_bar_at(HWND h, int i);          /* menu.c */
 void restore_noactivate(HWND h);                /* pos.c, as these */
 void minimize_new(HWND h);

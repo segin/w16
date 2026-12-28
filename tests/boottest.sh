@@ -8270,8 +8270,8 @@ open(sys.argv[1], "w", newline="\r\n").write("".join("Line %03d: the quick brown
         else echo "FAIL trackpop: $r"; fails=$((fails + 1)); fi ;;
     holdbtn)
         # the caption's minimize and maximize buttons and a scroll bar's
-        # arrows and shaft held down with real input (user/defwnd.c
-        # track_caption_button, user/scroll.c): probe US26 as the shell
+        # arrows and shaft held down with real input (user/nc.c
+        # nc_track_button, user/scroll.c): probe US26 as the shell
         # (tests/scripts/input/holdbtn.txt), w16's USER and GDI against
         # all-Microsoft: every screen identical (buttons and arrows drawn
         # pressed while held, raised when the pointer leaves, nothing done

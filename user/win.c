@@ -705,8 +705,124 @@ static void first_size(HWND h, DWORD style, HWND parent)
 }
 
 /**
+ * @brief Gets a new window's memory and fills it in: its class, its place in the
+ *        family, its text. It is in no list yet.
+ * @param c    the class
+ * @param cs   what it is made with; the style is changed to the one it gets
+ * @param show receives whether it is to be shown at the end: WS_VISIBLE goes until
+ *             then
+ * @return the window, 0 if there is no room
+ */
+static HWND new_window(PCLS c, CREATESTRUCT __far *cs, BOOL *show)
+{
+    LPCSTR title = cs->lpszName;
+    HWND h = alloc_wnd(sizeof(WND) + c->cbWndExtra);
+    PWND w;
+    if (!h)
+        return 0;
+    w = PW(h);
+    w->cls = (WORD)c;
+    c->cwnd++;
+    w->hInstance = cs->hInstance;
+    w->lpfnWndProc = c->lpfnWndProc;
+    w->exstyle = cs->dwExStyle;
+    w->hq = hwndDesktop ? cur_hq() : 0;
+    cs->style = join_family(w, cs->style, cs->hwndParent, cs->hMenu);
+    *show = (cs->style & WS_VISIBLE) && hwndDesktop;
+    if (*show)
+        cs->style &= ~WS_VISIBLE;
+    w->style = cs->style;
+    if (title && !ISATOM(title) && !set_text(w, title)) {
+        /* the class's menu too (USER audit, item 19) */
+        if (!(w->style & WS_CHILD) && !cs->hMenu && w->hMenu)
+            DestroyMenu((HMENU)w->hMenu);
+        c->cwnd--;
+        free_wnd(h);
+        return 0;
+    }
+    return h;
+}
+
+/**
+ * @brief Changes a child's place from its parent's client area to the screen, or back.
+ * @param cs   its style and parent; its place is changed
+ * @param sign 1 to the screen, -1 back
+ */
+static void shift_child(CREATESTRUCT __far *cs, int sign)
+{
+    PWND pw = (cs->style & WS_CHILD) ? valid_wnd(cs->hwndParent) : (PWND)0;
+    if (pw) {
+        cs->x += sign * pw->rcClient.left;
+        cs->y += sign * pw->rcClient.top;
+    }
+}
+
+/**
+ * @brief Puts a new window at its place, on the screen and in its parent's list. The
+ *        first one is the desktop.
+ */
+static void place_new(HWND h, const CREATESTRUCT __far *cs)
+{
+    PWND w = PW(h);
+    SetRect(&w->rcWindow, cs->x, cs->y, cs->x + cs->cx, cs->y + cs->cy);
+    w->rcClient = w->rcWindow;
+    if (w->hwndParent)
+        link_window(w, (cs->style & WS_CHILD) ? HWND_BOTTOM : HWND_TOP);
+    else if (!hwndDesktop)
+        hwndDesktop = h;
+}
+
+/**
+ * @brief Sends a new window WM_NCCREATE, WM_NCCALCSIZE and WM_CREATE.
+ *
+ * Refused at WM_NCCREATE, it was never made: WM_NCDESTROY alone (US29 nc on 3.1:
+ * WM_NCCREATE, WM_NCDESTROY; w16 sent WM_DESTROY too: USER audit, item 18). Refused at
+ * WM_CREATE, it is destroyed.
+ * @param cs what it is made with; the window procedure can change it
+ * @return FALSE if it was refused, or is gone
+ */
+static BOOL tell_created(HWND h, CREATESTRUCT __far *cs)
+{
+    LONG r = send_message(h, WM_NCCREATE, 0, (LPARAM)cs);
+    PWND w = valid_wnd(h);
+    if (!w)
+        return FALSE;
+    if (!r) {
+        send_message(h, WM_NCDESTROY, 0, 0);
+        remove_window(h);
+        return FALSE;
+    }
+    calc_client_create(w);
+    if (!(w = valid_wnd(h)))
+        return FALSE;
+    byte_align(w, TRUE);
+    r = send_message(h, WM_CREATE, 0, (LPARAM)cs);
+    if (!(w = valid_wnd(h)))
+        return FALSE;
+    if (r == -1) {
+        destroy_window(h);
+        return FALSE;
+    }
+    w->flags |= WF_CREATED;
+    return TRUE;
+}
+
+/** @brief Logs that a class was not found. */
+static void log_no_class(LPCSTR name)
+{
+    ulog("CreateWindow: no class ");
+    if (!ISATOM(name))
+        ulog(name);
+    ulogx("", LOWORD((DWORD)name));
+}
+
+/**
  * @brief Makes a window: CreateWindow and CreateWindowEx, their strings
  *        checked, and USER's own windows.
+ *
+ * WM_GETMINMAXINFO goes to overlapped and thick-frame windows (US29 nc on 3.1: not a
+ * popup without a thick frame, with a caption or a maximise box or not; w16 sent it to
+ * every popup).
  * @param exstyle the extended style
  * @param clsname the class's name or atom
  * @param title   the text; NULL or an atom: none
@@ -726,46 +842,17 @@ HWND create_window(DWORD exstyle, LPCSTR clsname, LPCSTR title, DWORD style,
                    HINSTANCE hinst, void __far *param)
 {
     PCLS c = find_class(clsname, hinst);
-    PWND w, pw;
-    HWND h;
     CREATESTRUCT cs;
-    LONG r;
+    PWND w;
+    HWND h;
     BOOL show;
     int sw;
-
     if (!c) {
-        ulog("CreateWindow: no class ");
-        if (!ISATOM(clsname))
-            ulog(clsname);
-        ulogx("", LOWORD((DWORD)clsname));
+        log_no_class(clsname);
         return 0;
     }
     if ((style & WS_CHILD) && !valid_wnd(parent))
         return 0;
-    h = alloc_wnd(sizeof(WND) + c->cbWndExtra);
-    if (!h)
-        return 0;
-    w = PW(h);
-    w->cls = (WORD)c;
-    c->cwnd++;
-    w->hInstance = hinst;
-    w->lpfnWndProc = c->lpfnWndProc;
-    w->exstyle = exstyle;
-    w->hq = hwndDesktop ? cur_hq() : 0;
-    style = join_family(w, style, parent, menu);
-    show = (style & WS_VISIBLE) && hwndDesktop;
-    if (show)
-        style &= ~WS_VISIBLE;           /* until ShowWindow below */
-    w->style = style;
-    if (title && !ISATOM(title) && !set_text(w, title)) {
-        /* the class's menu too (USER audit, item 19) */
-        if (!(style & WS_CHILD) && !menu && w->hMenu)
-            DestroyMenu((HMENU)w->hMenu);
-        c->cwnd--;
-        free_wnd(h);
-        return 0;
-    }
-
     cs.lpCreateParams = param;
     cs.hInstance = hinst;
     cs.hMenu = menu;
@@ -778,18 +865,13 @@ HWND create_window(DWORD exstyle, LPCSTR clsname, LPCSTR title, DWORD style,
     cs.lpszName = title;
     cs.lpszClass = clsname;
     cs.dwExStyle = exstyle;
+    h = new_window(c, &cs, &show);
+    if (!h)
+        return 0;
+    style = cs.style;
     sw = default_place(&cs, c);
-    if ((style & WS_CHILD) && (pw = valid_wnd(parent)) != 0) {
-        cs.x += pw->rcClient.left;      /* on the screen, up to WM_NCCREATE */
-        cs.y += pw->rcClient.top;
-    }
-    SetRect(&w->rcWindow, cs.x, cs.y, cs.x + cs.cx, cs.y + cs.cy);
-    w->rcClient = w->rcWindow;
-    if (w->hwndParent)
-        link_window(w, (style & WS_CHILD) ? HWND_BOTTOM : HWND_TOP);
-    else if (!hwndDesktop)
-        hwndDesktop = h;
-
+    shift_child(&cs, 1);                /* up to WM_NCCREATE */
+    place_new(h, &cs);
     if (h != hwndDesktop && !hook_allows(h, &cs)) {
         if ((w = valid_wnd(h)) != 0) {
             unlink_window(w);
@@ -799,41 +881,14 @@ HWND create_window(DWORD exstyle, LPCSTR clsname, LPCSTR title, DWORD style,
     }
     if (!valid_wnd(h))
         return 0;
-    /* overlapped and thick-frame windows (US29 nc on 3.1: not a popup
-       without a thick frame, with a caption or a maximise box or not; w16
-       sent it to every popup) */
     if ((!(style & (WS_CHILD | WS_POPUP)) || (style & WS_THICKFRAME)) && !limit_size(h, &cs))
         return 0;
-
-    if ((style & WS_CHILD) && (pw = valid_wnd(parent)) != 0) {
-        cs.x -= pw->rcClient.left;
-        cs.y -= pw->rcClient.top;
-    }
-    /* from here on cs is the window procedure's too: it can have changed it */
-    r = send_message(h, WM_NCCREATE, 0, (LPARAM)(CREATESTRUCT __far *)&cs);
-    if (!(w = valid_wnd(h)))
+    shift_child(&cs, -1);
+    /* (from here on cs is the window procedure's too) */
+    if (!tell_created(h, &cs))
         return 0;
-    if (!r) {
-        /* never made: WM_NCDESTROY alone (US29 nc on 3.1: WM_NCCREATE,
-           WM_NCDESTROY; w16 sent WM_DESTROY too: USER audit, item 18) */
-        send_message(h, WM_NCDESTROY, 0, 0);
-        remove_window(h);
-        return 0;
-    }
-    calc_client_create(w);
-    if (!(w = valid_wnd(h)))
-        return 0;
-    byte_align(w, TRUE);
-    r = send_message(h, WM_CREATE, 0, (LPARAM)(CREATESTRUCT __far *)&cs);
-    if (!(w = valid_wnd(h)))
-        return 0;
-    if (r == -1) {
-        destroy_window(h);
-        return 0;
-    }
-    w->flags |= WF_CREATED;
     first_size(h, style, parent);
-    /* WS_MINIMIZE: to its icon's place now (US24; user/pos.c) */
+    /* WS_MINIMIZE: to its icon's place now (US24; pos.c) */
     if ((style & (WS_MINIMIZE | WS_CHILD)) == WS_MINIMIZE && valid_wnd(h))
         minimize_new(h);
     if (!(w = valid_wnd(h)))

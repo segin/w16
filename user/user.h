@@ -370,10 +370,14 @@ HWND top_level(HWND h);
 void calc_client(PWND w);
 void calc_client_create(PWND w);
 
-/* ---- default window procedure, frames (defwnd.c, nc.c) ---- */
+/* ---- default window procedure (defwnd.c), frames (nc.c) ---- */
 LONG def_window_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp);
 void nc_paint(HWND h, HRGN rgn, BOOL active);
 void nc_draw(HDC hdc, PWND w, BOOL active);
+void nc_paint_asked(HWND h);                    /* WM_NCPAINT */
+void nc_activate_paint(HWND h, BOOL active);    /* WM_NCACTIVATE */
+void nc_track_button(HWND h, int hit);          /* a press on a caption button */
+BOOL nc_has_caption(PWND w);
 LONG def_gettext(PWND w, WORD n, LPSTR buf);
 
 /* ---- Alt+Tab, Alt+Esc (switch.c) ---- */

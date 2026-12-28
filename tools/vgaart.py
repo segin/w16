@@ -426,7 +426,7 @@ class Screen:
 
     def window(self, x, y, w, h, title, active=True, sizable=True, minmax=True, child=False,
                maximized=False, dialog=False):
-        """a frame as w16's USER draws it (user/defwnd.c): caption 20 rows
+        """a frame as w16's USER draws it (user/nc.c): caption 20 rows
         with its black lines, system box, caption buttons, frame 4"""
         f = 4 if sizable else (4 if dialog else 1)
         self.fill(x, y, w, h, SYS['border'] if sizable else SYS['window'])

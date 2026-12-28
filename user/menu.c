@@ -18,7 +18,7 @@
 #include "user.h"
 
 extern LRESULT WINAPI __loadds MDIClientWndProc(HWND, UINT, WPARAM, LPARAM);   /* mdi.c */
-HBITMAP frame_bitmap(int which);        /* defwnd.c, as these */
+HBITMAP frame_bitmap(int which);        /* nc.c, as these */
 void sysbox_rect(PWND w, RECT *r);
 extern HWND hwndSysMenuOpen;
 HWND icon_title_of(HWND h);             /* pos.c */
