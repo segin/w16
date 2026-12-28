@@ -1,70 +1,100 @@
-/*
- * win.c - windows: creation, destruction, the window tree, window data.
+/**
+ * @file win.c
+ * @brief Windows: creation, destruction, the window tree, window data,
+ *        enumeration, coordinates and properties.
  *
  * Each window is a WND in USER's local heap followed by its cbWndExtra
  * bytes; the HWND is its near offset (Pietrek, Windows Internals, ch. 4).
  * Siblings are linked through hwndNext in Z order, topmost first; the
  * desktop is the root of the top-level windows.
+ *
+ * Every message sent can destroy the window it goes to, its parent or any
+ * other: after one a window is looked up again (valid_wnd) before its WND
+ * is touched (USER audit, items 10 and C11).
  */
 #include "user.h"
 
-HWND hwndDesktop;
-
-/* CS_BYTEALIGNCLIENT: the client area's left edge goes to the nearest
-   multiple of 8 on screen (probe US5: asked for x 10 and 333, Windows 3.1
-   put such windows at 12 and 332, their client areas at 16 and 336) */
-LRESULT WINAPI ListBoxWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp);
+/* what other files of USER have and user.h does not declare */
+LRESULT WINAPI ListBoxWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp);      /* listbox.c */
 LRESULT WINAPI ComboLBoxWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp);
-BOOL no_byte_align;             /* set around Tile/Cascade's moves (mdi.c) */
+extern LRESULT WINAPI __loadds ComboBoxWndProc(HWND, UINT, WPARAM, LPARAM); /* combo.c */
+void free_place(HWND h);                        /* pos.c */
+void free_place_ex(HWND h, BOOL quiet);
+void minimize_new(HWND h);
+BOOL show_msgs(HWND h, BOOL show);
+void free_scroll(PWND w);                       /* scroll.c */
+void purge_window_msgs(HQUEUE hq, HWND h);      /* msg.c */
+void free_window_dcs(HWND h);                   /* dc.c */
+void savebits_forget(HWND h);                   /* savebits.c */
+void dlg_free_editseg(HWND h);                  /* dlg.c */
+
+static void free_window(PWND w);
+static void remove_window(HWND h);
+void free_props(PWND w);
+
+/** The desktop, the root of the window tree. */
+HWND hwndDesktop;
+/** No byte alignment: set around Tile's and Cascade's moves (mdi.c). */
+BOOL no_byte_align;
+
+/** WND.flags: the window is freed (user.h has the other bits). */
+#define WF_FREED        0x8000L
+/** The class of a window. */
+#define CLASS_OF(w)     ((PCLS)(w)->cls)
+/** The width and height of a rectangle. */
+#define RCW(r)          ((r).right - (r).left)
+#define RCH(r)          ((r).bottom - (r).top)
+/** The atoms of the system's own window classes, dialogs' among them. */
+#define ATOM_SYSFIRST   32768u
+#define ATOM_DIALOG     32770u
+#define ATOM_ICONTITLE  32772u
+#define ATOM_SYSLAST    32772u
+
+/**
+ * @brief Moves a window sideways so that its client area (class style
+ *        CS_BYTEALIGNCLIENT) or itself (CS_BYTEALIGNWINDOW) starts at a
+ *        multiple of 8 on screen. An icon is not moved (3.1: Notepad's,
+ *        minimised at 21 like the rest).
+ *
+ * - CS_BYTEALIGNCLIENT: the nearest multiple (probe US5: asked for x 10
+ *   and 333, Windows 3.1 put such windows at 12 and 332, their client
+ *   areas at 16 and 336), but the next one up for a window being made
+ *   (3.1: Notepad made at 22,22 by CW_USEDEFAULT, its client at 26, came
+ *   at 28, client 32: boot-test case taskman; at 0 it comes at 4). Not for
+ *   a child.
+ * - CS_BYTEALIGNWINDOW: the nearest multiple (dialogs, #32770: US4's
+ *   message boxes are at 136, 168, 120 where centring gives 137, 169,
+ *   122), only as the window is made, not when it is moved (US18 on 3.1: a
+ *   dialog-class window made at x 221 went to 224, moved to 213 and to 230
+ *   it stayed there; Terminal centres its dialogs at 220); children too
+ *   (US33 dlgf: child dialogs 11 and 12 pixels into a client area at x 304
+ *   made at 8 and 16).
+ *
+ * The nearest multiple is so left of the screen as well, hence the mask: a
+ * division rounds towards zero, 8 pixels right of where 3.1 puts a window
+ * dragged partly off the left edge.
+ * @param w    the window, its rectangles set
+ * @param made TRUE while CreateWindow makes it, FALSE for a move
+ */
 void byte_align(PWND w, BOOL made)
 {
-    int dx;
-    WORD cs = ((PCLS)w->cls)->style;
-    if (no_byte_align)
+    WORD cs = CLASS_OF(w)->style;
+    int left, dx;
+    if (no_byte_align || (w->style & WS_MINIMIZE))
         return;
-    /* CS_BYTEALIGNWINDOW only when the window is made, not when it is
-       moved (US18 on 3.1: a dialog-class window made at x 221 went to 224,
-       moved to 213 and to 230 it stayed there; Terminal centres its
-       dialogs at 220) */
-    if (!made)
-        cs &= ~CS_BYTEALIGNWINDOW;
-    /* not an icon (3.1: Notepad's, CS_BYTEALIGNCLIENT, minimised at 21
-       like the rest; w16 had it at 24) */
-    /* a child only by CS_BYTEALIGNWINDOW, as it is made (US33 dlgf: child
-       dialogs, their left edges on screen at multiples of 8: 11 and 12
-       pixels into a client area at x 304 made 8 and 16) */
-    if (w->style & WS_CHILD)
-        cs &= CS_BYTEALIGNWINDOW;
-    if (!(cs & (CS_BYTEALIGNCLIENT | CS_BYTEALIGNWINDOW)) || (w->style & WS_MINIMIZE))
+    if (!(w->style & WS_CHILD) && (cs & CS_BYTEALIGNCLIENT)) {
+        left = w->rcClient.left;
+        dx = ((left + (made ? 7 : 4)) & ~7) - left;
+    } else if (made && (cs & CS_BYTEALIGNWINDOW)) {
+        left = w->rcWindow.left;
+        dx = ((left + 4) & ~7) - left;
+    } else
         return;
-    /* CS_BYTEALIGNWINDOW: the window's left edge (dialogs, #32770: US4's
-       message boxes are at 136, 168, 120 where centring gives 137, 169,
-       122) */
-    /* nearest multiple of 8 also left of the screen: (x + 4) & ~7 (C's
-       division rounds towards zero, which put a window dragged partly off
-       the left edge 8 pixels right of where Windows 3.1 puts it) */
-    /* a CS_BYTEALIGNCLIENT window being made: up to the next multiple
-       (3.1: Notepad made at 22,22 by CW_USEDEFAULT, its client at 26, came
-       at 28, client 32: boot-test case taskman; at 0 it comes at 4) */
-    if ((cs & CS_BYTEALIGNCLIENT) && made)
-        dx = ((w->rcClient.left + 7) & ~7) - w->rcClient.left;
-    else if (cs & CS_BYTEALIGNCLIENT)
-        dx = ((w->rcClient.left + 4) & ~7) - w->rcClient.left;
-    else
-        dx = ((w->rcWindow.left + 4) & ~7) - w->rcWindow.left;
     if (dx) {
         OffsetRect(&w->rcWindow, dx, 0);
         OffsetRect(&w->rcClient, dx, 0);
     }
 }
-void free_place(HWND h);
-void minimize_new(HWND h);
-static void free_window(PWND w);
-void free_props(PWND w);
-void free_scroll(PWND w);
-void purge_window_msgs(HQUEUE hq, HWND h);
-void free_window_dcs(HWND h);
-extern LRESULT WINAPI __loadds ComboBoxWndProc(HWND, UINT, WPARAM, LPARAM);
 
 /* ---- where a window's WND is ----
    Normally (the layout 3.1's tools know, Schulman ch. 6) the WND and its
@@ -81,25 +111,38 @@ extern LRESULT WINAPI __loadds ComboBoxWndProc(HWND, UINT, WPARAM, LPARAM);
    some hook DLLs; TOOLHELP's heap walk shows stubs where WNDs were) does
    not find the WND at DGROUP:HWND. Everything else reaches windows through
    PW/HW/valid_wnd, the one code path both layouts share. */
+/** The most window heaps. */
 #define NWNDHEAPS 16
-#define STUB_SIG  0x5700        /* 'W' in the high byte, the heap's number low */
+/** STUB.sig: 'W' in the high byte, the heap's number in the low one. */
+#define STUB_SIG  0x5700
+/** What an HWND points to with ExtendedUserHeap=1. */
 typedef struct STUB {
-    WORD sig;
-    WORD off;                   /* the window heap's block: the HWND, then the WND */
+    WORD sig;                   /**< STUB_SIG and the number of the window heap */
+    WORD off;                   /**< the block there: the HWND, then the WND */
 } STUB;
+/** The window heaps, the first nwndheaps made. */
 static UHEAP uhWnd[NWNDHEAPS];
 static int nwndheaps;
-static WND dummy_wnd;           /* PW of a handle that is no window (ext mode) */
+/** PW of a handle that is no window (ExtendedUserHeap=1). */
+static WND dummy_wnd;
+/** The word a window heap's block begins with, the HWND. */
+#define STUB_HWND(hp, st)   (*(WORD __far *)MK_FP((hp)->sel, (st)->off))
+/** The WND after it. */
+#define STUB_WND(hp, st)    ((PWND)MK_FP((hp)->sel, (st)->off + sizeof(WORD)))
 
+/**
+ * @brief Makes one more window heap. Its block is shared (USER's, as
+ *        uheap.c's): else it was the task's whose CreateWindow made it, and
+ *        every window in it went when that task ended (USER audit
+ *        2026-12-09, C2).
+ * @return FALSE when there are NWNDHEAPS or there is no memory
+ */
 static BOOL add_wnd_heap(void)
 {
     HGLOBAL g;
     WORD sel;
     if (nwndheaps >= NWNDHEAPS)
         return FALSE;
-    /* shared (USER's, as uheap.c's): without it the block was the task's
-       whose CreateWindow made it, and every window in it went when that
-       task ended (USER audit 2026-12-09, C2) */
     g = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT | GMEM_DDESHARE, 0xFFF0);
     if (!g)
         return FALSE;
@@ -114,19 +157,41 @@ static BOOL add_wnd_heap(void)
     return TRUE;
 }
 
+/**
+ * @brief The window heap a stub names.
+ * @param st a stub, or what may be one
+ * @return the heap; NULL when st is no stub
+ */
+static UHEAP *stub_heap(const STUB __near *st)
+{
+    WORD i = st->sig ^ STUB_SIG;        /* the high byte 0 for a stub */
+    return i < (WORD)nwndheaps ? &uhWnd[i] : (UHEAP *)0;
+}
+
+/**
+ * @brief PW(): the WND of a handle believed live.
+ * @param h the handle
+ * @return the WND; NULL for 0. Nothing else is checked (valid_wnd does),
+ *         but with ExtendedUserHeap=1 what is no stub gives an empty WND
+ */
 PWND wnd_of(WORD h)
 {
-    STUB __near *st;
+    const STUB __near *st;
+    UHEAP *hp;
     if (!h)
         return 0;
     if (!ext_user_heap)
         return (PWND)MK_FP(get_ds(), h);
-    st = (STUB __near *)h;
-    if ((st->sig & 0xFF00) != STUB_SIG || (st->sig & 0xFF) >= nwndheaps)
-        return (PWND)(WND __near *)&dummy_wnd;
-    return (PWND)MK_FP(uhWnd[st->sig & 0xFF].sel, st->off + 2);
+    st = (const STUB __near *)h;
+    hp = stub_heap(st);
+    return hp ? STUB_WND(hp, st) : (PWND)(WND __near *)&dummy_wnd;
 }
 
+/**
+ * @brief HW(): the handle of a window.
+ * @param w its WND, or NULL
+ * @return the handle, 0 for NULL
+ */
 HWND hwnd_of(PWND w)
 {
     if (!w)
@@ -134,117 +199,161 @@ HWND hwnd_of(PWND w)
     return ext_user_heap ? (HWND)((WORD __far *)w)[-1] : (HWND)FP_OFF(w);
 }
 
-/* a new window's block of size bytes, zeroed: its handle, 0 if no room */
+/**
+ * @brief Gets the memory of a new window, zeroed; with ExtendedUserHeap=1 in
+ *        the first window heap with room, a new one if none has any.
+ * @param size of the WND and its extra bytes
+ * @return the window's handle, 0 if there is no room
+ */
 static HWND alloc_wnd(WORD size)
 {
     STUB __near *st;
-    WORD i, off = 0;
+    WORD i, off;
     if (!ext_user_heap)
         return (HWND)LocalAlloc(LPTR, size);
     st = (STUB __near *)LocalAlloc(LPTR, sizeof(STUB));
     if (!st)
         return 0;
-    for (i = 0; !off; i++) {
-        if (i == nwndheaps && !add_wnd_heap())
-            break;
-        off = uh_alloc(&uhWnd[i], LMEM_FIXED | LMEM_ZEROINIT, size + 2);
+    for (i = 0; i < (WORD)nwndheaps || add_wnd_heap(); i++) {
+        off = uh_alloc(&uhWnd[i], LMEM_FIXED | LMEM_ZEROINIT, size + sizeof(WORD));
+        if (off) {
+            st->sig = STUB_SIG | i;
+            st->off = off;
+            STUB_HWND(&uhWnd[i], st) = (WORD)st;
+            return (HWND)(WORD)st;
+        }
     }
-    if (!off) {
-        LocalFree((HLOCAL)st);
-        return 0;
-    }
-    i--;
-    *(WORD __far *)MK_FP(uhWnd[i].sel, off) = (WORD)st;
-    st->sig = STUB_SIG | i;
-    st->off = off;
-    return (HWND)(WORD)st;
+    LocalFree((HLOCAL)st);
+    return 0;
 }
 
+/**
+ * @brief Frees a window's memory; its handle can come back as another window.
+ * @param h the window
+ */
 static void free_wnd(HWND h)
 {
     STUB __near *st = (STUB __near *)(WORD)h;
-    if (h == hwndActivePrev)    /* (its handle can come back as another window) */
+    if (h == hwndActivePrev)
         hwndActivePrev = 0;
     if (ext_user_heap)
         uh_free(&uhWnd[st->sig & 0xFF], st->off);
     LocalFree((HLOCAL)h);
 }
 
-/* Fast near validation of a fixed block in USER's DGROUP local heap.
-   Returns its usable size (> 0), or 0 if not a valid busy fixed block.
-   Matches KERNEL's local.c (both KRNL286 and KRNL386 heap info layouts)
-   without cross-module calls into KERNEL. */
-static WORD local_fixed_size(WORD p)
+/** A word of USER's DGROUP. */
+#define DSWORD(o)       (*(WORD __near *)(o))
+/** DGROUP:6, where the local heap's information block is (0: no heap). */
+#define DS_LOCALINFO    DSWORD(6)
+/** The information block: its first block, the same for both KERNELs; the
+    last block and the signature "LH" are where each has them. */
+#define LI_FIRST        0x06
+#define LI_LAST286      0x08
+#define LI_LAST386      0x0A
+#define LI_MAGIC286     0x22
+#define LI_MAGIC386     0x28
+#define LI_SIG          0x484C
+/** A block's two words before its data: the previous block's address with
+    these flags in the low bits, and the next one's. */
+#define LA_SIZE         4
+#define LA_FLAGS        3
+#define LA_FIXEDBUSY    1
+/** local_last_field's answer for a heap it does not know. */
+#define LI_UNKNOWN      0xFF
+
+/**
+ * @brief Finds out which KERNEL's layout the local heap's information block
+ *        has, by its size and the place of its signature.
+ * @param info the block's address, DS_LOCALINFO
+ * @return the offset of its field with the last block: LI_LAST286,
+ *         LI_LAST386, or LI_UNKNOWN
+ */
+static BYTE local_last_field(WORD info)
 {
-    static BYTE last_off;       /* 0: detect, 8: KRNL286, 10: KRNL386, 0xFF: fallback */
-    WORD info, first, last, a, pv, nx;
-    if (!p || (p & 3))
-        return 0;
-    info = *(WORD __near *)6;
-    if (!last_off) {
-        if (info && !(info & 3) && info >= 0x10) {
-            WORD ia = info - 4;
-            WORD isz = *(WORD __near *)(ia + 2) - ia;
-            if (isz >= 0x2E && *(WORD __near *)(info + 0x28) == 0x484C)
-                last_off = 0x0A;        /* KRNL386: LI_LAST = 0x0A, LI_MAGIC = 0x28 */
-            else if (isz >= 0x28 && *(WORD __near *)(info + 0x22) == 0x484C)
-                last_off = 0x08;        /* KRNL286: LI_LAST = 0x08, LI_MAGIC = 0x22 */
-            else
-                last_off = 0xFF;
-        } else {
-            last_off = 0xFF;
-        }
-    }
-    if (last_off == 0xFF || !info)
-        return LocalSize((HLOCAL)p);
-    first = *(WORD __near *)(info + 0x06);
-    last = *(WORD __near *)(info + last_off);
-    a = p - 4;
-    if (a <= first || a >= last)
-        return 0;
-    pv = *(WORD __near *)a;
-    if ((pv & 3) != 1)                  /* LA_BUSY | !LA_MOVEABLE */
-        return 0;
-    pv &= ~3;
-    nx = *(WORD __near *)(a + 2);
-    if (nx <= a || nx > last || pv >= a || pv < first)
-        return 0;
-    if (*(WORD __near *)(pv + 2) != a || (*(WORD __near *)nx & ~3) != a)
-        return 0;
-    return nx - a - 4;
+    WORD size;
+    if (info < 0x10 || (info & 3))
+        return LI_UNKNOWN;
+    size = DSWORD(info - LA_SIZE + 2) - (info - LA_SIZE);
+    if (size >= LI_MAGIC386 + 6 && DSWORD(info + LI_MAGIC386) == LI_SIG)
+        return LI_LAST386;
+    if (size >= LI_MAGIC286 + 6 && DSWORD(info + LI_MAGIC286) == LI_SIG)
+        return LI_LAST286;
+    return LI_UNKNOWN;
 }
 
+/**
+ * @brief The size of a fixed block of USER's local heap, checked here rather
+ *        than by KERNEL's LocalSize: every use of a window handle asks.
+ *        Matches KERNEL's local.c.
+ * @param p what may be the block's address
+ * @return its usable size, 0 if p is no fixed block in use
+ */
+static WORD local_fixed_size(WORD p)
+{
+    static BYTE last_field;             /* 0: not looked yet */
+    WORD info, last, block, prev, next;
+    if (!p || (p & 3))
+        return 0;
+    info = DS_LOCALINFO;
+    if (!last_field)
+        last_field = local_last_field(info);
+    if (last_field == LI_UNKNOWN || !info)
+        return LocalSize((HLOCAL)p);
+    last = DSWORD(info + last_field);
+    block = p - LA_SIZE;
+    if (block <= DSWORD(info + LI_FIRST) || block >= last)
+        return 0;
+    prev = DSWORD(block);
+    if ((prev & LA_FLAGS) != LA_FIXEDBUSY)
+        return 0;
+    prev &= ~LA_FLAGS;
+    next = DSWORD(block + 2);
+    if (next <= block || next > last || prev >= block || prev < DSWORD(info + LI_FIRST))
+        return 0;
+    if (DSWORD(prev + 2) != block || (DSWORD(next) & ~LA_FLAGS) != block)
+        return 0;
+    return next - block - LA_SIZE;
+}
+
+/**
+ * @brief The WND of a handle, if it is a live window: a fixed block of
+ *        USER's local heap, large enough, not freed, that points to a class.
+ *        The class must be such a block too, with the class signature (any
+ *        block of WND's size with a word at 1Ch passed before: USER audit,
+ *        item 9). A class with windows is never freed (UnregisterClass and
+ *        the module's end leave it), so a window's class is a live one.
+ * @param h any value
+ * @return the WND, NULL if h is no window
+ */
 PWND valid_wnd(HWND h)
 {
+    WORD size = local_fixed_size((WORD)h);
     PWND w;
-    WORD sz;
-    if (!h || ((WORD)h & 3))
-        return 0;
-    /* a live window is a fixed local block of ours that points to a class */
-    sz = local_fixed_size((WORD)h);
-    if (sz < (ext_user_heap ? sizeof(STUB) : sizeof(WND)))
-        return 0;
-    if (ext_user_heap) {
-        STUB __near *st = (STUB __near *)(WORD)h;
+    if (!ext_user_heap) {
+        if (size < sizeof(WND))
+            return 0;
+        w = (PWND)MK_FP(get_ds(), (WORD)h);
+    } else {
+        const STUB __near *st = (const STUB __near *)(WORD)h;
         UHEAP *hp;
-        if ((st->sig & 0xFF00) != STUB_SIG || (st->sig & 0xFF) >= nwndheaps || (st->off & 1))
+        if (size < sizeof(STUB) || !(hp = stub_heap(st)) || (st->off & 1) ||
+            uh_size(hp, st->off) < sizeof(WND) + sizeof(WORD) || STUB_HWND(hp, st) != (WORD)h)
             return 0;
-        hp = &uhWnd[st->sig & 0xFF];
-        if (uh_size(hp, st->off) < sizeof(WND) + 2 || *(WORD __far *)MK_FP(hp->sel, st->off) != (WORD)h)
-            return 0;
+        w = STUB_WND(hp, st);
     }
-    w = PW(h);
-    if (!w->cls || (w->flags & 0x8000))
-        return 0;
-    /* ... a class: a fixed block of DGROUP's heap with the class signature
-       (any block of WND's size with a word at 1Ch passed before: USER audit,
-       item 9). A class with windows is never freed (UnregisterClass and
-       the module's end leave it), so a window's class is a live one. */
-    if (local_fixed_size(w->cls) < sizeof(CLS) || ((PCLS)w->cls)->sig != CLS_SIG)
+    if (!w->cls || (w->flags & WF_FREED) || local_fixed_size(w->cls) < sizeof(CLS) ||
+        CLASS_OF(w)->sig != CLS_SIG)
         return 0;
     return w;
 }
 
+/* ---- the window tree ---- */
+
+/**
+ * @brief The top-level window a window is in.
+ * @param h the window
+ * @return itself or the ancestor that is no child window; 0 if h is no window
+ */
 HWND top_level(HWND h)
 {
     PWND w = valid_wnd(h);
@@ -253,48 +362,63 @@ HWND top_level(HWND h)
     return HW(w);
 }
 
+/**
+ * @brief Takes a window out of its parent's list of children. Its hwndParent
+ *        stays. Nothing happens to one that is not in the list.
+ * @param w the window
+ */
 void unlink_window(PWND w)
 {
     PWND p = PW(w->hwndParent);
+    HWND h = HW(w);
     HWND __far *link;
     if (!p)
         return;
     for (link = &p->hwndChild; *link; link = &PW(*link)->hwndNext)
-        if (*link == HW(w)) {
+        if (*link == h) {
             *link = w->hwndNext;
             break;
         }
     w->hwndNext = 0;
 }
 
-/* after: HWND_TOP (0), HWND_BOTTOM (1) or a sibling */
+/**
+ * @brief Puts a window into its parent's list of children.
+ * @param w     the window, in no list
+ * @param after HWND_TOP, HWND_BOTTOM or the sibling it goes below (the
+ *              bottom if that is none). At the top a top-level window that is
+ *              not topmost goes under the topmost ones (WS_EX_TOPMOST:
+ *              SetWindowPos HWND_TOPMOST, as Windows 3.1's Task List makes
+ *              itself)
+ */
 void link_window(PWND w, HWND after)
 {
-    PWND p = PW(w->hwndParent);
+    PWND p = PW(w->hwndParent), s;
+    HWND h = HW(w);
     HWND __far *link;
     if (!p)
         return;
+    link = &p->hwndChild;
     if (after == HWND_TOP) {
-        /* a top-level window that is not topmost goes under the topmost
-           ones (WS_EX_TOPMOST: SetWindowPos HWND_TOPMOST, as Windows
-           3.1's Task List makes itself) */
-        link = &p->hwndChild;
-        if (HW(p) == hwndDesktop && !(w->exstyle & WS_EX_TOPMOST))
-            while (*link && *link != HW(w) && (PW(*link)->exstyle & WS_EX_TOPMOST))
-                link = &PW(*link)->hwndNext;
-        w->hwndNext = *link;
-        *link = HW(w);
-        return;
-    }
-    for (link = &p->hwndChild; *link; link = &PW(*link)->hwndNext)
-        if (after != HWND_BOTTOM && *link == after) {
-            link = &PW(*link)->hwndNext;
-            break;
+        if (w->hwndParent == hwndDesktop && !(w->exstyle & WS_EX_TOPMOST))
+            while (*link && *link != h && ((s = PW(*link))->exstyle & WS_EX_TOPMOST))
+                link = &s->hwndNext;
+    } else {
+        HWND above = 0;                 /* the window the link just passed belongs to */
+        while (*link && (above != after || after == HWND_BOTTOM)) {
+            above = *link;
+            link = &PW(above)->hwndNext;
         }
+    }
     w->hwndNext = *link;
-    *link = HW(w);
+    *link = h;
 }
 
+/**
+ * @brief Whether a window and all its ancestors have WS_VISIBLE.
+ * @param w the window
+ * @return TRUE if so
+ */
 BOOL is_visible(PWND w)
 {
     for (; w; w = PW(w->hwndParent))
@@ -303,11 +427,18 @@ BOOL is_visible(PWND w)
     return TRUE;
 }
 
-/* window text: a block of a string heap (uheap.c; 3.1 keeps it out of
-   DGROUP too: US15), WND+32 its handle, 0 for none (an empty text frees
-   it, as 3.1's does), the heap's number in the flags. FALSE: no room for
-   it (3.1's CreateWindow fails then: US15) */
+/** A window's text; it has one (WND.text not 0). */
 #define TEXTPTR(w)  ((LPCSTR)UH_PTR(&uhStrs[TEXTHEAP(w)], (w)->text))
+
+/**
+ * @brief Sets a window's text: a block of a string heap (uheap.c; 3.1 keeps
+ *        it out of DGROUP too: US15), WND+32 its handle, 0 for none (an empty
+ *        text frees it, as 3.1's does), the heap's number in the flags.
+ * @param w the window
+ * @param s the text, NULL as an empty one
+ * @return FALSE if there is no room for it, the text as it was (3.1's
+ *         CreateWindow fails then: US15)
+ */
 static BOOL set_text(PWND w, LPCSTR s)
 {
     WORD heap, t = 0;
@@ -320,37 +451,47 @@ static BOOL set_text(PWND w, LPCSTR s)
     return TRUE;
 }
 
-/* WM_GETMINMAXINFO's defaults (3.1 SDK; the maximised size covers the
-   frame off screen) */
+/**
+ * @brief WM_GETMINMAXINFO's defaults (3.1 SDK): the maximised size covers the
+ *        screen, the frame off it; the smallest size is the system's, for a
+ *        child or popup without a caption its frame (TK75 on 3.1: a popup and
+ *        a child with a thick frame alone, made 30 x 10, stayed so; sized to
+ *        20 x 5 they came out 20 x 8. UNVERIFIED: the width, here the frame's
+ *        as the height).
+ * @param w  the window
+ * @param mm receives them; ptReserved is not set
+ */
 void minmax(PWND w, MINMAXINFO __far *mm)
 {
-    int cxf = sysmet[SM_CXFRAME], cyf = sysmet[SM_CYFRAME];
-    if (!(w->style & WS_THICKFRAME)) {
-        cxf = (w->style & WS_DLGFRAME) || (w->exstyle & WS_EX_DLGMODALFRAME) ?
-              sysmet[SM_CXDLGFRAME] : sysmet[SM_CXBORDER];
-        cyf = (w->style & WS_DLGFRAME) || (w->exstyle & WS_EX_DLGMODALFRAME) ?
-              sysmet[SM_CYDLGFRAME] : sysmet[SM_CYBORDER];
+    int cxf, cyf;
+    if (w->style & WS_THICKFRAME) {
+        cxf = sysmet[SM_CXFRAME];
+        cyf = sysmet[SM_CYFRAME];
+    } else if ((w->style & WS_DLGFRAME) || (w->exstyle & WS_EX_DLGMODALFRAME)) {
+        cxf = sysmet[SM_CXDLGFRAME];
+        cyf = sysmet[SM_CYDLGFRAME];
+    } else {
+        cxf = sysmet[SM_CXBORDER];
+        cyf = sysmet[SM_CYBORDER];
     }
     mm->ptMaxSize.x = sysmet[SM_CXSCREEN] + 2 * cxf;
     mm->ptMaxSize.y = sysmet[SM_CYSCREEN] + 2 * cyf;
     mm->ptMaxPosition.x = -cxf;
     mm->ptMaxPosition.y = -cyf;
-    mm->ptMinTrackSize.x = sysmet[SM_CXMINTRACK];
-    mm->ptMinTrackSize.y = sysmet[SM_CYMINTRACK];
-    /* a child or popup without a caption: its frame (TK75 on 3.1: a
-       popup and a child with a thick frame alone, made 30 x 10, stayed
-       so; sized to 20 x 5 they came out 20 x 8. UNVERIFIED: the width,
-       here the frame's as the height) */
     if ((w->style & (WS_CHILD | WS_POPUP)) && (w->style & WS_CAPTION) != WS_CAPTION) {
         mm->ptMinTrackSize.x = 2 * cxf;
         mm->ptMinTrackSize.y = 2 * cyf;
+    } else {
+        mm->ptMinTrackSize.x = sysmet[SM_CXMINTRACK];
+        mm->ptMinTrackSize.y = sysmet[SM_CYMINTRACK];
     }
-    mm->ptMaxTrackSize.x = mm->ptMaxSize.x;
-    mm->ptMaxTrackSize.y = mm->ptMaxSize.y;
+    mm->ptMaxTrackSize = mm->ptMaxSize;
 }
 
-/* CW_USEDEFAULT positions: eight places, each a caption and its lines
-   right of and below the last, then the first again (3.1, US61) */
+/* ---- creation ---- */
+
+/** The next CW_USEDEFAULT place: of eight, each a caption and its lines right
+    of and below the last, then the first again (3.1, US61). */
 static int cascade;
 
 /**
@@ -369,10 +510,217 @@ static BOOL told_of(HWND h)
     if (!w || (w->style & WS_CHILD) || w->hwndOwner || h == hwndDesktop ||
         w->lpfnWndProc == (WNDPROC)ComboLBoxWndProc)
         return FALSE;
-    a = ((PCLS)w->cls)->atom;           /* USER's own but dialogs (32770) */
-    return a < 32768 || a > 32772 || a == 32770;
+    a = CLASS_OF(w)->atom;
+    return a < ATOM_SYSFIRST || a > ATOM_SYSLAST || a == ATOM_DIALOG;
 }
 
+/**
+ * @brief A new window's place in the family: its parent or owner, its menu or
+ *        child identifier, and the style bits that follow from them.
+ *
+ * An overlapped window gets a caption (3.1 SDK), every top-level one
+ * WS_CLIPSIBLINGS. A CS_PARENTDC class's child (the system controls, or a
+ * class of the program's) drops WS_CLIPSIBLINGS unless its parent clips its
+ * children; the combo box keeps it (US33 cs on 3.1: BUTTON, STATIC, EDIT,
+ * LISTBOX, SCROLLBAR made with it read back without, COMBOBOX and a class
+ * without CS_PARENTDC with it, any of them in a WS_CLIPCHILDREN parent with
+ * it; SetWindowLong keeps it).
+ * @param w      the new window, its class and instance set
+ * @param style  the style asked for
+ * @param parent the parent or owner asked for
+ * @param menu   the menu or identifier asked for; 0: the class's menu
+ * @return the style it gets
+ */
+static DWORD join_family(PWND w, DWORD style, HWND parent, HMENU menu)
+{
+    PCLS c = CLASS_OF(w);
+    PWND pw = valid_wnd(parent);
+    w->hMenu = (WORD)menu;
+    if (style & WS_CHILD) {
+        w->hwndParent = parent;
+        if ((c->style & CS_PARENTDC) && pw && !(pw->style & WS_CLIPCHILDREN) &&
+            c->lpfnWndProc != (WNDPROC)ComboBoxWndProc)
+            style &= ~WS_CLIPSIBLINGS;
+        return style;
+    }
+    w->hwndParent = hwndDesktop;
+    if (pw)
+        w->hwndOwner = top_level(parent);
+    if (!menu && c->lpszMenuName)
+        w->hMenu = (WORD)LoadMenu(w->hInstance, class_menu_name(c));
+    if (!(style & WS_POPUP))
+        style |= WS_CAPTION;
+    return style | WS_CLIPSIBLINGS;
+}
+
+/**
+ * @brief The size of a window whose size is CW_USEDEFAULT: from its place to
+ *        a frame from the screen's right and down to the row of icons
+ *        (started first on 3.1 on 640x480: Terminal 636x408 at 0,0; later
+ *        ones end at the same right and bottom, and so does one made at
+ *        30,30: US61).
+ * @param cs its x and y are set; cx and cy are changed
+ */
+static void default_size(CREATESTRUCT __far *cs)
+{
+    cs->cx = sysmet[SM_CXSCREEN] - cs->x - sysmet[SM_CXFRAME];
+    cs->cy = sysmet[SM_CYSCREEN] - cs->y - sysmet[SM_CYICONSPACING];
+}
+
+/**
+ * @brief Settles CW_USEDEFAULT in a new window's place and size. Only an
+ *        overlapped window has defaults; another gets 0.
+ * @param cs the style, place and size as asked for; the last two are changed
+ * @param c  the window's class
+ * @return the show command: SW_SHOW; with an x of CW_USEDEFAULT and a height
+ *         given, that height (UNVERIFIED, and unlikely: the SDK's place for a
+ *         show command is y)
+ */
+static int default_place(CREATESTRUCT __far *cs, PCLS c)
+{
+    int show = SW_SHOW, step, frame;
+    if (cs->style & (WS_CHILD | WS_POPUP)) {
+        if (cs->x == CW_USEDEFAULT)
+            cs->x = cs->y = 0;
+        if (cs->cx == CW_USEDEFAULT)
+            cs->cx = cs->cy = 0;
+        return show;
+    }
+    if (cs->x != CW_USEDEFAULT) {
+        if (cs->cx == CW_USEDEFAULT)
+            default_size(cs);
+        return show;
+    }
+    if (cs->cy != CW_USEDEFAULT && cs->cy)
+        show = cs->cy;
+    /* (22 on VGA: on 3.1 the second window, after Notepad at 0, came at
+       22,22: Clock under TM2, ARCHITECTURE.md 15.5) */
+    step = sysmet[SM_CYCAPTION] + 2 * sysmet[SM_CYBORDER];
+    cs->x = cs->y = (cascade++ % 8) * step;
+    if (cs->y + step > sysmet[SM_CYSCREEN] / 2)
+        cascade = 0;
+    if (cs->cx == CW_USEDEFAULT) {
+        default_size(cs);
+        /* CS_BYTEALIGNCLIENT: a client area a whole number of 8 pixels
+           wide (Notepad 632x408, then moved to x 4) */
+        if (c->style & CS_BYTEALIGNCLIENT) {
+            frame = (cs->style & WS_THICKFRAME) ? sysmet[SM_CXFRAME] : sysmet[SM_CXBORDER];
+            cs->cx -= (cs->cx - 2 * frame) % 8;
+        }
+    } else {
+        /* a given size: moved back onto the screen (3.1, US61) */
+        if (cs->x + cs->cx > sysmet[SM_CXSCREEN])
+            cs->x = max(sysmet[SM_CXSCREEN] - cs->cx, 0);
+        if (cs->y + cs->cy > sysmet[SM_CYSCREEN])
+            cs->y = max(sysmet[SM_CYSCREEN] - cs->cy, 0);
+    }
+    return show;
+}
+
+/**
+ * @brief Asks WH_CBT's HCBT_CREATEWND, before any message (US30 cbt on 3.1:
+ *        C3 first; also for the icon title window). The hook gets a copy: what
+ *        it changes there does not reach the window.
+ * @param h  the new window
+ * @param cs what it is made with, its place on the screen
+ * @return FALSE: no window, a hook's answer was not 0
+ */
+static BOOL hook_allows(HWND h, const CREATESTRUCT __far *cs)
+{
+    CREATESTRUCT copy;
+    struct { CREATESTRUCT __far *lpcs; HWND hwndInsertAfter; } cw;
+    copy = *cs;
+    cw.lpcs = &copy;
+    cw.hwndInsertAfter = (cs->style & WS_CHILD) ? (HWND)HWND_BOTTOM : (HWND)HWND_TOP;
+    return !cbt_hook(HCBT_CREATEWND, (WPARAM)h, (LPARAM)(void __far *)&cw);
+}
+
+/**
+ * @brief Sends a new window WM_GETMINMAXINFO and keeps its size within the
+ *        tracking sizes (the smallest: TK75 on 3.1, an overlapped window and
+ *        an MDI child with a caption and a thick frame made 30 x 10 or 0 x 0
+ *        came out 102 x 26; a popup or plain child with a thick frame and no
+ *        caption stayed 30 x 10).
+ * @param h  the window
+ * @param cs its size, which is changed, as is the window's rectangle
+ * @return FALSE when the window is gone
+ */
+static BOOL limit_size(HWND h, CREATESTRUCT __far *cs)
+{
+    MINMAXINFO mm;
+    PWND w = PW(h);
+    minmax(w, &mm);
+    send_message(h, WM_GETMINMAXINFO, 0, (LPARAM)(MINMAXINFO __far *)&mm);
+    if (!(w = valid_wnd(h)))
+        return FALSE;
+    cs->cx = max(max(min(cs->cx, mm.ptMaxTrackSize.x), mm.ptMinTrackSize.x), 0);
+    cs->cy = max(max(min(cs->cy, mm.ptMaxTrackSize.y), mm.ptMinTrackSize.y), 0);
+    w->rcWindow.right = w->rcWindow.left + cs->cx;
+    w->rcWindow.bottom = w->rcWindow.top + cs->cy;
+    return TRUE;
+}
+
+/**
+ * @brief Sends a new window its first WM_SIZE and WM_MOVE, or leaves them to
+ *        the first show (WF_SENDSIZE).
+ *
+ * An overlapped (top-level, not popup) window gets them when it is first
+ * shown (3.1 trace: Notepad's main window got none in CreateWindow; its
+ * WM_SIZE handler places its edit control, which did not exist yet, so w16's
+ * early WM_SIZE left the edit at 0,0 instead of 8,2); a child or a popup
+ * right after WM_CREATE, hidden or visible (TK71 on 3.1: WM_NCCREATE,
+ * WM_NCCALCSIZE, WM_CREATE, WM_SIZE, WM_MOVE, then WM_PARENTNOTIFY and the
+ * show). w16 held them back for every hidden window, and StarOffice's
+ * StarView, whose MDI children and controls take their size from WM_SIZE,
+ * faulted later in its own message 046Eh.
+ *
+ * w16's list boxes, combo boxes' lists among them, still get theirs at the
+ * first show: their whole-item height worked out from an at-create WM_SIZE
+ * used the system font's items before the dialog font came, 98 high where
+ * 3.1's is 92: boot-test case combo. UNVERIFIED what 3.1's list box does
+ * with that WM_SIZE.
+ * @param h      the window; it can be gone afterwards
+ * @param style  the style it was made with
+ * @param parent the parent it was made with
+ */
+static void first_size(HWND h, DWORD style, HWND parent)
+{
+    PWND w = PW(h), pw;
+    int x, y;
+    if (!(style & (WS_CHILD | WS_POPUP)) || w->lpfnWndProc == (WNDPROC)ListBoxWndProc ||
+        w->lpfnWndProc == (WNDPROC)ComboLBoxWndProc) {
+        w->flags |= WF_SENDSIZE;
+        return;
+    }
+    send_message(h, WM_SIZE, SIZE_RESTORED, MAKELONG(RCW(w->rcClient), RCH(w->rcClient)));
+    if (!(w = valid_wnd(h)))
+        return;
+    x = w->rcClient.left;
+    y = w->rcClient.top;
+    if ((style & WS_CHILD) && (pw = valid_wnd(parent)) != 0) {
+        x -= pw->rcClient.left;
+        y -= pw->rcClient.top;
+    }
+    send_message(h, WM_MOVE, 0, MAKELONG(x, y));
+}
+
+/**
+ * @brief Makes a window: CreateWindow and CreateWindowEx, their strings
+ *        checked, and USER's own windows.
+ * @param exstyle the extended style
+ * @param clsname the class's name or atom
+ * @param title   the text; NULL or an atom: none
+ * @param style   the style
+ * @param x       place and size, relative to the parent for a child, or
+ * @param y       CW_USEDEFAULT
+ * @param cx
+ * @param cy
+ * @param parent  the parent, or the owner of a top-level window
+ * @param menu    the menu, or a child's identifier
+ * @param hinst   the instance
+ * @param param   for WM_CREATE's lpCreateParams
+ * @return the window; 0 when it was not made, or is gone already
+ */
 HWND create_window(DWORD exstyle, LPCSTR clsname, LPCSTR title, DWORD style,
                    int x, int y, int cx, int cy, HWND parent, HMENU menu,
                    HINSTANCE hinst, void __far *param)
@@ -381,10 +729,9 @@ HWND create_window(DWORD exstyle, LPCSTR clsname, LPCSTR title, DWORD style,
     PWND w, pw;
     HWND h;
     CREATESTRUCT cs;
-    MINMAXINFO mm;
     LONG r;
-    BOOL show = FALSE;
-    int sw = SW_SHOW;
+    BOOL show;
+    int sw;
 
     if (!c) {
         ulog("CreateWindow: no class ");
@@ -393,8 +740,7 @@ HWND create_window(DWORD exstyle, LPCSTR clsname, LPCSTR title, DWORD style,
         ulogx("", LOWORD((DWORD)clsname));
         return 0;
     }
-    pw = parent ? valid_wnd(parent) : (PWND)0;
-    if ((style & WS_CHILD) && !pw)
+    if ((style & WS_CHILD) && !valid_wnd(parent))
         return 0;
     h = alloc_wnd(sizeof(WND) + c->cbWndExtra);
     if (!h)
@@ -406,33 +752,10 @@ HWND create_window(DWORD exstyle, LPCSTR clsname, LPCSTR title, DWORD style,
     w->lpfnWndProc = c->lpfnWndProc;
     w->exstyle = exstyle;
     w->hq = hwndDesktop ? cur_hq() : 0;
-    if (!(style & WS_CHILD) && !(style & WS_POPUP))
-        style |= WS_CAPTION | WS_CLIPSIBLINGS;  /* overlapped (3.1 SDK) */
-    if (style & WS_CHILD) {
-        /* a CS_PARENTDC class's child (the system controls, or a class of
-           the program's) drops WS_CLIPSIBLINGS unless its parent clips
-           its children; the combo box keeps it (US33 cs on 3.1: BUTTON,
-           STATIC, EDIT, LISTBOX, SCROLLBAR made with it read back without,
-           COMBOBOX and a class without CS_PARENTDC with it, any of them
-           in a WS_CLIPCHILDREN parent with it; SetWindowLong keeps it) */
-        if ((c->style & CS_PARENTDC) && pw && !(pw->style & WS_CLIPCHILDREN) &&
-            c->lpfnWndProc != (WNDPROC)ComboBoxWndProc)
-            style &= ~WS_CLIPSIBLINGS;
-        w->hwndParent = parent;
-        w->hMenu = (WORD)menu;
-    } else {
-        w->hwndParent = hwndDesktop;
-        style |= WS_CLIPSIBLINGS;               /* top-level windows clip */
-        if (pw)
-            w->hwndOwner = top_level(parent);
-        w->hMenu = (WORD)menu;
-        if (!menu && c->lpszMenuName)
-            w->hMenu = (WORD)LoadMenu(hinst, class_menu_name(c));
-    }
-    if ((style & WS_VISIBLE) && hwndDesktop) {
-        show = TRUE;
-        style &= ~WS_VISIBLE;
-    }
+    style = join_family(w, style, parent, menu);
+    show = (style & WS_VISIBLE) && hwndDesktop;
+    if (show)
+        style &= ~WS_VISIBLE;           /* until ShowWindow below */
     w->style = style;
     if (title && !ISATOM(title) && !set_text(w, title)) {
         /* the class's menu too (USER audit, item 19) */
@@ -443,133 +766,50 @@ HWND create_window(DWORD exstyle, LPCSTR clsname, LPCSTR title, DWORD style,
         return 0;
     }
 
-    /* default position and size */
-    if (!(style & (WS_CHILD | WS_POPUP))) {
-        if (x == CW_USEDEFAULT) {
-            /* (22 on VGA: on 3.1 the second window, after Notepad at 0,
-               came at 22,22: Clock under TM2, ARCHITECTURE.md 15.5) */
-            int step = sysmet[SM_CYCAPTION] + 2 * sysmet[SM_CYBORDER];
-            x = y = (cascade++ % 8) * step;
-            if (y + step > sysmet[SM_CYSCREEN] / 2)
-                cascade = 0;
-            if (cy != CW_USEDEFAULT && cy)
-                sw = cy;                /* y of CW_USEDEFAULT: the show command */
-            if (cx == CW_USEDEFAULT) {
-                /* the screen's width less a frame, down to the row of
-                   icons, and with CS_BYTEALIGNCLIENT a client area a
-                   whole number of 8 pixels wide (started first on 3.1 on
-                   640x480: Terminal 636x408 at 0,0; Notepad, whose class
-                   has CS_BYTEALIGNCLIENT, 632x408, then moved to x 4;
-                   later ones end at the same right and bottom: US61) */
-                int fx = (style & WS_THICKFRAME) ? sysmet[SM_CXFRAME] : sysmet[SM_CXBORDER];
-                cx = sysmet[SM_CXSCREEN] - x - sysmet[SM_CXFRAME];
-                cy = sysmet[SM_CYSCREEN] - y - sysmet[SM_CYICONSPACING];
-                if (c->style & CS_BYTEALIGNCLIENT)
-                    cx -= (cx - 2 * fx) % 8;
-            } else {
-                /* a given size: moved back onto the screen (3.1, US61) */
-                if (x + cx > sysmet[SM_CXSCREEN])
-                    x = sysmet[SM_CXSCREEN] > cx ? sysmet[SM_CXSCREEN] - cx : 0;
-                if (y + cy > sysmet[SM_CYSCREEN])
-                    y = sysmet[SM_CYSCREEN] > cy ? sysmet[SM_CYSCREEN] - cy : 0;
-            }
-        } else if (cx == CW_USEDEFAULT) {
-            /* to where a window with a default place ends (3.1, US61: made
-               at 30,30 it came to 636,408 on VGA) */
-            cx = sysmet[SM_CXSCREEN] - x - sysmet[SM_CXFRAME];
-            cy = sysmet[SM_CYSCREEN] - y - sysmet[SM_CYICONSPACING];
-        }
-    } else {
-        if (x == CW_USEDEFAULT)
-            x = y = 0;
-        if (cx == CW_USEDEFAULT)
-            cx = cy = 0;
-    }
-    if (pw && (style & WS_CHILD)) {
-        x += pw->rcClient.left;
-        y += pw->rcClient.top;
-    }
-    SetRect(&w->rcWindow, x, y, x + cx, y + cy);
-    w->rcClient = w->rcWindow;
-    if (w->hwndParent)
-        link_window(w, (style & WS_CHILD) ? HWND_BOTTOM : HWND_TOP);
-    else if (!hwndDesktop)
-        hwndDesktop = h;
-
-    /* WH_CBT's HCBT_CREATEWND before any message (US30 cbt on 3.1: C3
-       first; also for the icon title window); nonzero: no window */
-    if (hwndDesktop && h != hwndDesktop) {
-        CREATESTRUCT ccs;
-        struct { CREATESTRUCT __far *lpcs; HWND hwndInsertAfter; } cw;
-        ccs.lpCreateParams = param;
-        ccs.hInstance = hinst;
-        ccs.hMenu = menu;
-        ccs.hwndParent = parent;
-        ccs.cy = cy;
-        ccs.cx = cx;
-        ccs.y = y;
-        ccs.x = x;
-        ccs.style = style;
-        ccs.lpszName = title;
-        ccs.lpszClass = clsname;
-        ccs.dwExStyle = exstyle;
-        cw.lpcs = &ccs;
-        cw.hwndInsertAfter = (style & WS_CHILD) ? (HWND)HWND_BOTTOM : (HWND)HWND_TOP;
-        if (cbt_hook(HCBT_CREATEWND, (WPARAM)h, (LPARAM)(void __far *)&cw)) {
-            if ((w = valid_wnd(h)) != 0) {
-                unlink_window(w);
-                free_window(w);
-            }
-            return 0;
-        }
-        if (!(w = valid_wnd(h)))
-            return 0;
-    }
-
-    /* WM_GETMINMAXINFO for overlapped and thick-frame windows (US29 nc
-       on 3.1: not for a popup without a thick frame, with a caption or a
-       maximise box or not; w16 sent it to every popup) */
-    if (!(style & (WS_CHILD | WS_POPUP)) || (style & WS_THICKFRAME)) {
-        minmax(w, &mm);
-        send_message(h, WM_GETMINMAXINFO, 0, (LPARAM)(MINMAXINFO __far *)&mm);
-        /* every message from here on can destroy the window, or its
-           parent: looked up again after each (USER audit, item 10) */
-        if (!(w = valid_wnd(h)))
-            return 0;
-        if (cx > mm.ptMaxTrackSize.x)
-            cx = mm.ptMaxTrackSize.x;
-        if (cy > mm.ptMaxTrackSize.y)
-            cy = mm.ptMaxTrackSize.y;
-        /* and no smaller than the minimum tracking size (TK75 on 3.1:
-           an overlapped window and an MDI child with a caption and a
-           thick frame made 30 x 10 or 0 x 0 came out 102 x 26; a popup or
-           plain child with a thick frame and no caption stayed 30 x 10) */
-        if (cx < mm.ptMinTrackSize.x)
-            cx = mm.ptMinTrackSize.x;
-        if (cy < mm.ptMinTrackSize.y)
-            cy = mm.ptMinTrackSize.y;
-        if (cx < 0)
-            cx = 0;
-        if (cy < 0)
-            cy = 0;
-        w->rcWindow.right = w->rcWindow.left + cx;
-        w->rcWindow.bottom = w->rcWindow.top + cy;
-    }
-
     cs.lpCreateParams = param;
     cs.hInstance = hinst;
     cs.hMenu = menu;
     cs.hwndParent = parent;
     cs.cy = cy;
     cs.cx = cx;
-    pw = parent ? valid_wnd(parent) : (PWND)0;
-    cs.y = (style & WS_CHILD) && pw ? y - pw->rcClient.top : y;
-    cs.x = (style & WS_CHILD) && pw ? x - pw->rcClient.left : x;
+    cs.y = y;
+    cs.x = x;
     cs.style = style;
     cs.lpszName = title;
     cs.lpszClass = clsname;
     cs.dwExStyle = exstyle;
+    sw = default_place(&cs, c);
+    if ((style & WS_CHILD) && (pw = valid_wnd(parent)) != 0) {
+        cs.x += pw->rcClient.left;      /* on the screen, up to WM_NCCREATE */
+        cs.y += pw->rcClient.top;
+    }
+    SetRect(&w->rcWindow, cs.x, cs.y, cs.x + cs.cx, cs.y + cs.cy);
+    w->rcClient = w->rcWindow;
+    if (w->hwndParent)
+        link_window(w, (style & WS_CHILD) ? HWND_BOTTOM : HWND_TOP);
+    else if (!hwndDesktop)
+        hwndDesktop = h;
 
+    if (h != hwndDesktop && !hook_allows(h, &cs)) {
+        if ((w = valid_wnd(h)) != 0) {
+            unlink_window(w);
+            free_window(w);
+        }
+        return 0;
+    }
+    if (!valid_wnd(h))
+        return 0;
+    /* overlapped and thick-frame windows (US29 nc on 3.1: not a popup
+       without a thick frame, with a caption or a maximise box or not; w16
+       sent it to every popup) */
+    if ((!(style & (WS_CHILD | WS_POPUP)) || (style & WS_THICKFRAME)) && !limit_size(h, &cs))
+        return 0;
+
+    if ((style & WS_CHILD) && (pw = valid_wnd(parent)) != 0) {
+        cs.x -= pw->rcClient.left;
+        cs.y -= pw->rcClient.top;
+    }
+    /* from here on cs is the window procedure's too: it can have changed it */
     r = send_message(h, WM_NCCREATE, 0, (LPARAM)(CREATESTRUCT __far *)&cs);
     if (!(w = valid_wnd(h)))
         return 0;
@@ -577,15 +817,11 @@ HWND create_window(DWORD exstyle, LPCSTR clsname, LPCSTR title, DWORD style,
         /* never made: WM_NCDESTROY alone (US29 nc on 3.1: WM_NCCREATE,
            WM_NCDESTROY; w16 sent WM_DESTROY too: USER audit, item 18) */
         send_message(h, WM_NCDESTROY, 0, 0);
-        if ((w = valid_wnd(h)) != 0) {
-            purge_window_msgs(w->hq, h);
-            unlink_window(w);
-            free_window(w);
-        }
+        remove_window(h);
         return 0;
     }
     calc_client_create(w);
-    if (!(w = valid_wnd(h)))            /* (WM_NCCALCSIZE may destroy it: USER audit, C11) */
+    if (!(w = valid_wnd(h)))
         return 0;
     byte_align(w, TRUE);
     r = send_message(h, WM_CREATE, 0, (LPARAM)(CREATESTRUCT __far *)&cs);
@@ -596,40 +832,7 @@ HWND create_window(DWORD exstyle, LPCSTR clsname, LPCSTR title, DWORD style,
         return 0;
     }
     w->flags |= WF_CREATED;
-    /* an overlapped (top-level, not popup) window gets WM_SIZE and
-       WM_MOVE when it is first shown (3.1 trace: Notepad's main window
-       got none in CreateWindow; its WM_SIZE handler places its edit
-       control, which did not exist yet, so w16's early WM_SIZE left the
-       edit at 0,0 instead of 8,2); a child or a popup gets them right
-       after WM_CREATE, hidden or visible (TK71 on 3.1: WM_NCCREATE,
-       WM_NCCALCSIZE, WM_CREATE, WM_SIZE, WM_MOVE, then WM_PARENTNOTIFY
-       and the show). w16 held them back for every hidden window, and
-       StarOffice's StarView, whose MDI children and controls take their
-       size from WM_SIZE, faulted later in its own message 046Eh. */
-    /* (w16's list boxes, combo boxes' lists among them, still get theirs
-       at the first show: their whole-item height worked out from an
-       at-create WM_SIZE used the system font's items before the dialog
-       font came, 98 high where 3.1's is 92: boot-test case combo.
-       UNVERIFIED what 3.1's list box does with that WM_SIZE) */
-    if (!(style & (WS_CHILD | WS_POPUP)) || w->lpfnWndProc == (WNDPROC)ListBoxWndProc ||
-        w->lpfnWndProc == (WNDPROC)ComboLBoxWndProc)
-        w->flags |= WF_SENDSIZE;
-    else {
-        send_message(h, WM_SIZE, SIZE_RESTORED,
-                     MAKELONG(w->rcClient.right - w->rcClient.left,
-                              w->rcClient.bottom - w->rcClient.top));
-        if (!(w = valid_wnd(h)))
-            return 0;
-        {
-            int mx = w->rcClient.left, my = w->rcClient.top;
-            pw = parent ? valid_wnd(parent) : (PWND)0;
-            if ((style & WS_CHILD) && pw) {
-                mx -= pw->rcClient.left;
-                my -= pw->rcClient.top;
-            }
-            send_message(h, WM_MOVE, 0, MAKELONG(mx, my));
-        }
-    }
+    first_size(h, style, parent);
     /* WS_MINIMIZE: to its icon's place now (US24; user/pos.c) */
     if ((style & (WS_MINIMIZE | WS_CHILD)) == WS_MINIMIZE && valid_wnd(h))
         minimize_new(h);
@@ -637,22 +840,18 @@ HWND create_window(DWORD exstyle, LPCSTR clsname, LPCSTR title, DWORD style,
         return 0;
     if ((style & WS_CHILD) && !(exstyle & WS_EX_NOPARENTNOTIFY) && valid_wnd(parent))
         send_message(parent, WM_PARENTNOTIFY, WM_CREATE, MAKELONG(h, w->hMenu));
-    if (show && valid_wnd(h)) {
-        if (style & WS_MINIMIZE)
-            sw = SW_SHOWMINIMIZED;
-        else if (style & WS_MAXIMIZE)
-            sw = SW_SHOWMAXIMIZED;
-        ShowWindow(h, sw);
-    }
-    if (told_of(h)) {
+    if (show && valid_wnd(h))
+        ShowWindow(h, (style & WS_MINIMIZE) ? SW_SHOWMINIMIZED :
+                      (style & WS_MAXIMIZE) ? SW_SHOWMAXIMIZED : sw);
+    if (told_of(h))
         shell_notify(HSHELL_WINDOWCREATED, h);
-        if (!valid_wnd(h))
-            return 0;
-    }
     return valid_wnd(h) ? h : 0;
 }
 
-/* a bad class name or title: 0, no window (3.1, US27) */
+/**
+ * @brief USER.41. The parameters are create_window's, with no extended style.
+ * @return the window; 0 also for a bad class name or title (3.1, US27)
+ */
 HWND WINAPI CreateWindow(LPCSTR cls, LPCSTR title, DWORD style, int x, int y,
                          int cx, int cy, HWND parent, HMENU menu, HINSTANCE hinst,
                          void __far *param)
@@ -662,6 +861,10 @@ HWND WINAPI CreateWindow(LPCSTR cls, LPCSTR title, DWORD style, int x, int y,
     return create_window(0, cls, title, style, x, y, cx, cy, parent, menu, hinst, param);
 }
 
+/**
+ * @brief USER.452: CreateWindow with an extended style.
+ * @return as CreateWindow
+ */
 HWND WINAPI CreateWindowEx(DWORD ex, LPCSTR cls, LPCSTR title, DWORD style, int x, int y,
                            int cx, int cy, HWND parent, HMENU menu, HINSTANCE hinst,
                            void __far *param)
@@ -671,6 +874,19 @@ HWND WINAPI CreateWindowEx(DWORD ex, LPCSTR cls, LPCSTR title, DWORD style, int 
     return create_window(ex, cls, title, style, x, y, cx, cy, parent, menu, hinst, param);
 }
 
+/* ---- destruction ---- */
+
+/**
+ * @brief Frees a window that is out of the tree, with all that is its own:
+ *        timers, hot key, update region, text, menus, properties, scroll bars
+ *        and DCs. No message is sent.
+ *
+ * Its DCs: those not released go back to the cache, reset (US29 dc on 3.1:
+ * the next GetDC had none of the pen or mode left), its own one is freed.
+ * Before, a DC not released stayed out for good, and a CS_OWNDC window's DC
+ * went to the next window given the same handle (USER audit, item 14).
+ * @param w the window
+ */
 static void free_window(PWND w)
 {
     HWND h = HW(w);
@@ -694,16 +910,48 @@ static void free_window(PWND w)
         DestroyMenu((HMENU)w->hSysMenu);
     free_props(w);
     free_scroll(w);
-    /* its DCs: not released ones back to the cache, reset (US29 dc on
-       3.1: the next GetDC had none of the pen or mode left), its own
-       one freed. Never called before: a DC not released stayed out for
-       good, and a CS_OWNDC window's DC went to the next window given the
-       same handle (USER audit, item 14) */
     free_window_dcs(h);
-    ((PCLS)w->cls)->cwnd--;
+    CLASS_OF(w)->cwnd--;
     w->cls = 0;
-    w->flags |= 0x8000;
+    w->flags |= WF_FREED;
     free_wnd(h);
+}
+
+/**
+ * @brief The end of a window: its messages out of the queue, itself out of
+ *        the tree, freed.
+ * @param h the window; nothing happens if it is gone
+ */
+static void remove_window(HWND h)
+{
+    PWND w = valid_wnd(h);
+    if (!w)
+        return;
+    purge_window_msgs(w->hq, h);
+    unlink_window(w);
+    free_window(w);
+}
+
+/**
+ * @brief Whether a window is another or a descendant of it.
+ * @param h the window at the root
+ * @param c the window asked about, or 0
+ * @return TRUE if so; FALSE for 0
+ */
+static BOOL in_tree(HWND h, HWND c)
+{
+    return c && (c == h || IsChild(h, c));
+}
+
+/**
+ * @brief Whether a window can be given the focus of a child being destroyed.
+ * @param h the window, or 0
+ * @return FALSE if it is gone or being destroyed itself
+ */
+static BOOL takes_focus(HWND h)
+{
+    PWND w = valid_wnd(h);
+    return w && !(w->flags & WF_DESTROYING);
 }
 
 /* A window and its descendants are destroyed in two passes, as Windows
@@ -716,6 +964,15 @@ static void free_window(PWND w)
    WM_DESTROY, and Reader, closing its document, sent a message from a
    later sibling's WM_DESTROY to a window whose object was gone (an
    exception 0Dh in its window procedure, ES 0). */
+
+/**
+ * @brief The first pass: WM_DESTROY to a window, then to its descendants.
+ *
+ * A child with the focus gives it to its parent before its WM_DESTROY (US46
+ * on 3.1: a child of the window destroyed, with the focus, WM_KILLFOCUS, the
+ * parent's WM_SETFOCUS, then WM_DESTROY).
+ * @param h the window
+ */
 static void destroy_send(HWND h)
 {
     PWND w = valid_wnd(h);
@@ -723,14 +980,8 @@ static void destroy_send(HWND h)
     if (!w)
         return;
     w->flags |= WF_DESTROYING;
-    clip_window_destroyed(h);       /* clip.c: WM_RENDERALLFORMATS first */
-    {
-        void savebits_forget(HWND h);
-        savebits_forget(h);
-    }
-    /* a child with the focus gives it to its parent before its
-       WM_DESTROY (US46 on 3.1: a child of the window destroyed, with the
-       focus, WM_KILLFOCUS, the parent's WM_SETFOCUS, then WM_DESTROY) */
+    clip_window_destroyed(h);           /* clip.c: WM_RENDERALLFORMATS first */
+    savebits_forget(h);
     if (h == hwndFocus && (w->style & WS_CHILD) && w->hwndParent) {
         set_focus(w->hwndParent);
         if (!valid_wnd(h))
@@ -739,10 +990,8 @@ static void destroy_send(HWND h)
     send_message(h, WM_DESTROY, 0, 0);
     /* the children not yet told, from the first each time: a WM_DESTROY
        can destroy or add windows */
-    for (;;) {
-        if ((w = valid_wnd(h)) == 0)
-            return;
-        for (c = w->hwndChild; c && (PW(c)->flags & WF_DESTROYING); c = PW(c)->hwndNext)
+    while ((w = valid_wnd(h)) != 0) {
+        for (c = w->hwndChild; c && ((w = PW(c))->flags & WF_DESTROYING); c = w->hwndNext)
             ;
         if (!c)
             break;
@@ -750,72 +999,80 @@ static void destroy_send(HWND h)
     }
 }
 
+/**
+ * @brief The second pass: WM_NCDESTROY to a window's descendants and then to
+ *        itself, each freed after its own.
+ *
+ * The window destroyed is no longer among its parent's children at its
+ * WM_NCDESTROY (US44 on 3.1; GetParent still names the parent). Reader's MDI
+ * child, its object deleted there, has its frame update its descendants, and
+ * w16 sent the child itself the frame's message.
+ * @param h    the window
+ * @param root TRUE for the window destroyed, FALSE for a descendant
+ */
 static void destroy_free(HWND h, BOOL root)
 {
-    PWND w;
+    PWND w, cw;
     HWND c;
     while ((w = valid_wnd(h)) != 0 && (c = w->hwndChild) != 0) {
-        PWND cw = valid_wnd(c);
+        cw = valid_wnd(c);
         if (!cw)
             break;
         if (!(cw->flags & WF_DESTROYING))
             destroy_send(c);            /* made during the first pass */
         destroy_free(c, FALSE);
-        if (valid_wnd(c)) {             /* still there: unlink it anyway */
-            unlink_window(PW(c));
-        }
+        if ((cw = valid_wnd(c)) != 0)   /* still there: unlink it anyway */
+            unlink_window(cw);
     }
-    if ((w = valid_wnd(h)) == 0)
+    if (!w)
         return;
-    if (w->flags & WF_DLG) {
-        void dlg_free_editseg(HWND h);
+    if (w->flags & WF_DLG)
         dlg_free_editseg(h);
-    }
     free_place(h);
-    /* the window destroyed is no longer among its parent's children at
-       its WM_NCDESTROY (US44 on 3.1; GetParent still names the parent).
-       Reader's MDI child, its object deleted there, has its frame update
-       its descendants, and w16 sent the child itself the frame's message */
     if (root)
         unlink_window(w);
     send_message(h, WM_NCDESTROY, 0, 0);
-    if ((w = valid_wnd(h)) == 0)
-        return;
-    purge_window_msgs(w->hq, h);
-    unlink_window(w);
-    free_window(w);
+    remove_window(h);
 }
 
+/**
+ * @brief Both passes over a window and its descendants. Between them the
+ *        focus, if still in a child's tree (at a window it went to in the
+ *        first pass), goes to the child's parent, before any WM_NCDESTROY
+ *        (US46 on 3.1).
+ * @param h the window
+ */
 static void destroy_tree(HWND h)
 {
     PWND w;
     destroy_send(h);
-    /* a child: the focus still in its tree (a window the focus went to
-       in the first pass) to its parent, before any WM_NCDESTROY (US46 on
-       3.1) */
-    if ((w = valid_wnd(h)) != 0 && (w->style & WS_CHILD) && w->hwndParent &&
-        hwndFocus && (hwndFocus == h || IsChild(h, hwndFocus)) &&
-        valid_wnd(w->hwndParent) && !(PW(w->hwndParent)->flags & WF_DESTROYING))
+    if ((w = valid_wnd(h)) != 0 && (w->style & WS_CHILD) && in_tree(h, hwndFocus) &&
+        takes_focus(w->hwndParent))
         set_focus(w->hwndParent);
     destroy_free(h, TRUE);
 }
 
-/* A window whose destruction will never finish: its task ended inside
-   it (a WM_DESTROY, say). Out of the tree and freed, with its children,
-   and without messages: the window procedures' task is gone. */
+/**
+ * @brief Frees a window whose destruction will never finish: its task ended
+ *        inside it (a WM_DESTROY, say). Out of the tree and freed, with its
+ *        children, and without messages: the window procedures' task is gone.
+ *        Else as DestroyWindow's end: a dialog's edit segment and font and the
+ *        saved screen under it go too (they stayed: USER audit, H9).
+ * @param h the window
+ */
 void destroy_abandoned(HWND h)
 {
-    PWND w = valid_wnd(h);
+    PWND w = valid_wnd(h), cw;
     HWND c;
     if (!w)
         return;
     w->flags |= WF_DESTROYING;
     while ((w = valid_wnd(h)) != 0 && (c = w->hwndChild) != 0) {
         destroy_abandoned(c);
-        if (valid_wnd(c))
-            unlink_window(PW(c));
+        if ((cw = valid_wnd(c)) != 0)
+            unlink_window(cw);
     }
-    if ((w = valid_wnd(h)) == 0)
+    if (!w)
         return;
     if (h == hwndCapture)
         hwndCapture = 0;
@@ -823,64 +1080,111 @@ void destroy_abandoned(HWND h)
         hwndFocus = 0;
     if (h == hwndActive)
         hwndActive = 0;
-    {
-        /* as destroy_window's end, without messages: a dialog's edit
-           segment and font, the saved screen under it (they stayed:
-           USER audit, H9) */
-        void free_place_ex(HWND h, BOOL quiet);
-        void savebits_forget(HWND h);
-        if (w->flags & WF_DLG) {
-            void dlg_free_editseg(HWND h);
-            dlg_free_editseg(h);
-        }
-        savebits_forget(h);
-        free_place_ex(h, TRUE);
-    }
-    if ((w = valid_wnd(h)) == 0)
-        return;
-    purge_window_msgs(w->hq, h);
-    unlink_window(w);
-    free_window(w);
+    if (w->flags & WF_DLG)
+        dlg_free_editseg(h);
+    savebits_forget(h);
+    free_place_ex(h, TRUE);
+    remove_window(h);
 }
 
-/* the window activated when the active one h goes (hq: its program's
-   queue): of the visible, enabled top-level windows that are not h, one
-   h owns, or an icon's title, the first of the same program, else the
-   first open one, else the first icon (US30 show on 3.1: with an icon of
-   the program above its next open window, the icon became active; w16 activated the icon's title window, and when it did
-   so before the destruction, as 3.1 does, Task List's End Task and
-   tiling went wrong: boot test taskman) */
-static HWND next_after_destroy(HWND h, HQUEUE hq)
+/**
+ * @brief The window to activate when the active one has gone: of the visible,
+ *        enabled top-level windows but icons' titles, the first of the same
+ *        program, an icon too (US30 show on 3.1: with an icon of the program
+ *        above its next open window, the icon became active); else the first
+ *        open one; else the first icon (3.1: Clock minimised from WIN.INI's
+ *        load=, Notepad from run= closed: Program Manager active, not Clock.
+ *        w16 activated the icon, and keys went to it: after a screen saver's
+ *        end the program the user was in had lost them). UNVERIFIED: an owned
+ *        popup's turn.
+ * @param hq the queue of the program whose window has gone, or 0
+ * @return the window, 0 if there is none
+ */
+static HWND next_after_destroy(HQUEUE hq)
 {
     HWND t, open = 0, icon = 0;
-    for (t = PW(hwndDesktop)->hwndChild; t; t = PW(t)->hwndNext) {
-        PWND tw = PW(t);
-        if (t == h || (h && tw->hwndOwner == h) || !(tw->style & WS_VISIBLE) ||
-            (tw->style & WS_DISABLED) || ((PCLS)tw->cls)->atom == 32772)
+    PWND w;
+    for (t = PW(hwndDesktop)->hwndChild; t; t = w->hwndNext) {
+        w = PW(t);
+        if ((w->style & (WS_VISIBLE | WS_DISABLED)) != WS_VISIBLE ||
+            CLASS_OF(w)->atom == ATOM_ICONTITLE)
             continue;
-        /* the same program's first, an icon too (US30 show); then another
-           program's open window before an icon above it (3.1: Clock
-           minimised from WIN.INI's load=, Notepad from run= closed:
-           Program Manager active, not Clock. w16 activated the icon, and
-           keys went to it: after a screen saver's end the program the
-           user was in had lost them). UNVERIFIED: an owned popup's turn */
-        if (hq && tw->hq == hq)
+        if (hq && w->hq == hq)
             return t;
-        if (!(tw->style & WS_MINIMIZE)) {
-            if (!open)
-                open = t;
-        } else if (!icon)
-            icon = t;
+        if (w->style & WS_MINIMIZE) {
+            if (!icon)
+                icon = t;
+        } else if (!open)
+            open = t;
     }
     return open ? open : icon;
 }
 
+/**
+ * @brief Destroys the windows a window owns, in z-order (US29 dw.owner on
+ *        3.1: W2 W82 O2 O82). The list is looked at again from the top after
+ *        each, as a WM_DESTROY can change it, but a window already being
+ *        destroyed is passed over: it stayed linked, and the loop came back
+ *        to it for ever (USER audit, item 4).
+ * @param h the owner
+ */
+static void destroy_owned(HWND h)
+{
+    HWND o = PW(hwndDesktop)->hwndChild;
+    while (o) {
+        PWND w = PW(o);
+        if (w->hwndOwner == h && !(w->flags & WF_DESTROYING)) {
+            destroy_window(o);
+            o = PW(hwndDesktop)->hwndChild;
+        } else
+            o = w->hwndNext;
+    }
+}
+
+/**
+ * @brief Hides a visible window about to be destroyed. A child as
+ *        ShowWindow(SW_HIDE) would: WM_SHOWWINDOW, WM_SETVISIBLE, the move,
+ *        then the focus to its parent if it has it (not if a child of it has;
+ *        US46 on 3.1); a top-level window without the first two, its focus
+ *        gone with the move.
+ * @param h      the window
+ * @param parent its parent
+ * @return FALSE when the window is gone
+ */
+static BOOL hide_dying(HWND h, HWND parent)
+{
+    PWND w = PW(h);
+    if ((w->style & WS_CHILD) && !show_msgs(h, FALSE))
+        return FALSE;
+    set_window_pos(h, 0, 0, 0, 0, 0,
+                   SWP_HIDEWINDOW | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
+    if ((w = valid_wnd(h)) != 0 && (w->style & WS_CHILD) && h == hwndFocus && takes_focus(parent))
+        set_focus(parent);
+    return valid_wnd(h) != 0;
+}
+
+/**
+ * @brief DestroyWindow: a window, the windows it owns and all their
+ *        descendants.
+ *
+ * From WF_DESTROYING on, a DestroyWindow of it from inside (an owned
+ * window's WM_DESTROY destroying its owner) returns at once. 3.1 starts over
+ * then, and over again for ever: US29 dw, the owned window got WM_DESTROY
+ * until the stack ran out.
+ *
+ * 3.1 activates the next window before the window goes (US30 cbt: its
+ * ACTIVATE names the dying window as the active one) where w16 does it
+ * afterwards; done before, with the same choice of window, Task List's End
+ * Task and tiling went wrong: boot test taskman. Left:
+ * docs/notes/user-audit-triage.md, in git history.
+ * @param h the window
+ * @return FALSE if it is no window, is the desktop, or a hook kept it
+ */
 BOOL destroy_window(HWND h)
 {
-    PWND w = valid_wnd(h), p;
-    HWND parent, owned, n;
-    RECT rc;
-    BOOL wasvis, hadfocus;
+    PWND w = valid_wnd(h);
+    HWND parent, next;
+    BOOL hadfocus;
     HQUEUE act_hq;
     if (!w || h == hwndDesktop)
         return FALSE;
@@ -890,67 +1194,30 @@ BOOL destroy_window(HWND h)
        windows, not for its children); nonzero: it stays */
     if (cbt_hook(HCBT_DESTROYWND, (WPARAM)h, 0) || !(w = valid_wnd(h)))
         return FALSE;
-    p = PW(w->hwndParent);
     parent = w->hwndParent;
-    if ((w->style & WS_CHILD) && !(w->exstyle & WS_EX_NOPARENTNOTIFY) && p)
+    if ((w->style & WS_CHILD) && !(w->exstyle & WS_EX_NOPARENTNOTIFY) && parent) {
         send_message(parent, WM_PARENTNOTIFY, WM_DESTROY, MAKELONG(h, w->hMenu));
-    if (!(w = valid_wnd(h)))
-        return TRUE;
-    /* being destroyed from here on: a DestroyWindow of it from inside
-       (an owned window's WM_DESTROY destroying its owner) returns at
-       once. 3.1 starts over then, and over again for ever: US29 dw, the
-       owned window got WM_DESTROY until the stack ran out. */
+        if (!(w = valid_wnd(h)))
+            return TRUE;
+    }
     w->flags |= WF_DESTROYING;
     if (told_of(h)) {
         shell_notify(HSHELL_WINDOWDESTROYED, h);
         if (!(w = valid_wnd(h)))
             return TRUE;
     }
-    /* owned windows go first, in z-order (US29 dw.owner on 3.1: W2 W82
-       O2 O82). The list is looked at again from the top after each, as
-       a WM_DESTROY can change it, but a window already being destroyed is
-       passed over: it stayed linked, and the loop came back to it for
-       ever (USER audit, item 4) */
     if (!(w->style & WS_CHILD)) {
-        for (owned = PW(hwndDesktop)->hwndChild; owned; owned = n) {
-            PWND ow = PW(owned);
-            n = ow->hwndNext;
-            if (ow->hwndOwner == h && !(ow->flags & WF_DESTROYING)) {
-                destroy_window(owned);
-                n = PW(hwndDesktop)->hwndChild;
-            }
-        }
-    }
-    if (!(w = valid_wnd(h)))
-        return TRUE;
-    /* (3.1 activates the next window before the window goes - US30 cbt:
-       its ACTIVATE names the dying window as the active one - where w16
-       does it afterwards; done here, with the same choice of window, Task
-       List's End Task and tiling went wrong: boot test taskman. Left:
-       docs/notes/user-audit-triage.md, in git history) */
-    wasvis = is_visible(w);
-    rc = w->rcWindow;
-    hadfocus = hwndFocus && (hwndFocus == h || IsChild(h, hwndFocus));
-    /* a child is hidden as ShowWindow(SW_HIDE) would: WM_SHOWWINDOW,
-       WM_SETVISIBLE, the move, then the focus to its parent if it has it
-       (not if a child of it has; US46 on 3.1); a top-level window
-       without the first two, its focus gone with the move */
-    if (wasvis && (w->style & WS_CHILD)) {
-        BOOL show_msgs(HWND h, BOOL show);
-        if (!show_msgs(h, FALSE))
+        destroy_owned(h);
+        if (!(w = valid_wnd(h)))
             return TRUE;
     }
-    if (wasvis)
-        set_window_pos(h, 0, 0, 0, 0, 0, SWP_HIDEWINDOW | SWP_NOACTIVATE | SWP_NOMOVE |
-                       SWP_NOSIZE | SWP_NOZORDER);
-    if (wasvis && (w = valid_wnd(h)) != 0 && (w->style & WS_CHILD) && h == hwndFocus && parent &&
-        valid_wnd(parent) && !(PW(parent)->flags & WF_DESTROYING))
-        set_focus(parent);
-    if (!(w = valid_wnd(h)))
+    hadfocus = in_tree(h, hwndFocus);
+    if (is_visible(w) && !hide_dying(h, parent))
         return TRUE;
-    if (hwndCapture && (h == hwndCapture || IsChild(h, hwndCapture)))
-        ReleaseCapture();       /* the input queue goes back with it */
-    act_hq = hwndActive && valid_wnd(hwndActive) ? PW(hwndActive)->hq : 0;
+    if (in_tree(h, hwndCapture))
+        ReleaseCapture();               /* the input queue goes back with it */
+    w = valid_wnd(hwndActive);
+    act_hq = w ? w->hq : 0;
     destroy_tree(h);
     if (hwndFocus && !valid_wnd(hwndFocus))
         hwndFocus = 0;
@@ -958,36 +1225,54 @@ BOOL destroy_window(HWND h)
        an MDI child destroyed with WM_MDIDESTROY, the focus then on the
        MDI client; the client destroyed, on its frame. w16 left the focus
        nowhere) */
-    if (hadfocus && !hwndFocus && parent && (p = valid_wnd(parent)) != 0 &&
-        parent != hwndDesktop && !(p->flags & WF_DESTROYING) && is_visible(p))
+    if (hadfocus && !hwndFocus && parent != hwndDesktop && takes_focus(parent) &&
+        is_visible(PW(parent)))
         set_focus(parent);
     if (hwndActive && !valid_wnd(hwndActive)) {
         hwndActive = 0;
-        {
-            HWND t = next_after_destroy(0, act_hq);
-            if (t)
-                activate_window(t, FALSE);
-        }
+        next = next_after_destroy(act_hq);
+        if (next)
+            activate_window(next, FALSE);
     }
-    (void)rc;
     return TRUE;
 }
 
+/**
+ * @brief USER.53.
+ * @param h the window
+ * @return as destroy_window
+ */
 BOOL WINAPI DestroyWindow(HWND h)
 {
     return destroy_window(h);
 }
 
+/* ---- relations and state ---- */
+
+/**
+ * @brief USER.47.
+ * @param h any value
+ * @return TRUE if it is a live window
+ */
 BOOL WINAPI IsWindow(HWND h)
 {
     return valid_wnd(h) != 0;
 }
 
+/**
+ * @brief USER.286.
+ * @return the desktop
+ */
 HWND WINAPI GetDesktopWindow(void)
 {
     return hwndDesktop;
 }
 
+/**
+ * @brief USER.46.
+ * @param h the window
+ * @return a child's parent, another window's owner, or 0
+ */
 HWND WINAPI GetParent(HWND h)
 {
     PWND w = valid_wnd(h);
@@ -998,48 +1283,60 @@ HWND WINAPI GetParent(HWND h)
     return w->hwndOwner;
 }
 
+/**
+ * @brief USER.233: puts a window under another parent, at the top and at the
+ *        same place relative to it, hidden meanwhile.
+ *
+ * Refused for the desktop, and for a parent that is the window itself or its
+ * own descendant: 3.1 ends there (US29 sd: SetParent of the desktop; ss: of a
+ * window to itself, which it does, GetParent then the window, and hangs; sc:
+ * to its child, done too, a cycle) and w16 looped for ever (USER audit, item
+ * 13).
+ * @param h      the window
+ * @param parent the new parent, 0 for the desktop
+ * @return the parent before, 0 when nothing was done
+ */
 HWND WINAPI SetParent(HWND h, HWND parent)
 {
-    PWND w = valid_wnd(h);
+    PWND w = valid_wnd(h), pw;
     HWND old;
     BOOL vis;
+    int dx, dy;
     if (!w)
         return 0;
     if (!parent)
         parent = hwndDesktop;
-    if (!valid_wnd(parent))
-        return 0;
-    /* not the desktop, and not under itself or its own descendant: 3.1
-       ends there (US29 sd: SetParent of the desktop; ss: of a window to
-       itself, which it does, GetParent then the window, and hangs; sc: to
-       its child, done too, a cycle) and w16 looped for ever (USER audit,
-       item 13); refused here */
-    if (h == hwndDesktop || parent == h || IsChild(h, parent))
+    if (!valid_wnd(parent) || h == hwndDesktop || in_tree(h, parent))
         return 0;
     old = w->hwndParent;
     vis = (w->style & WS_VISIBLE) != 0;
     if (vis)
         ShowWindow(h, SW_HIDE);
-    /* (its hiding may have destroyed it or the new parent: USER audit,
-       C11) */
-    if ((w = valid_wnd(h)) == 0 || !valid_wnd(parent))
+    if (!(w = valid_wnd(h)) || !(pw = valid_wnd(parent)))
         return 0;
-    {
-        PWND op = valid_wnd(old);
-        int dx = PW(parent)->rcClient.left - (op ? op->rcClient.left : 0);
-        int dy = PW(parent)->rcClient.top - (op ? op->rcClient.top : 0);
-        unlink_window(w);
-        w->hwndParent = parent;
-        link_window(w, HWND_TOP);
-        OffsetRect(&w->rcWindow, dx, dy);
-        OffsetRect(&w->rcClient, dx, dy);
+    dx = pw->rcClient.left;
+    dy = pw->rcClient.top;
+    if ((pw = valid_wnd(old)) != 0) {
+        dx -= pw->rcClient.left;
+        dy -= pw->rcClient.top;
     }
+    unlink_window(w);
+    w->hwndParent = parent;
+    link_window(w, HWND_TOP);
+    OffsetRect(&w->rcWindow, dx, dy);
+    OffsetRect(&w->rcClient, dx, dy);
     invalidate_dce_cache();
     if (vis)
         ShowWindow(h, SW_SHOWNA);
     return old;
 }
 
+/**
+ * @brief USER.48.
+ * @param parent the window that may be the ancestor
+ * @param h      the window
+ * @return TRUE if h is a child window under parent, at any depth
+ */
 BOOL WINAPI IsChild(HWND parent, HWND h)
 {
     PWND w = valid_wnd(h);
@@ -1051,6 +1348,12 @@ BOOL WINAPI IsChild(HWND parent, HWND h)
     return FALSE;
 }
 
+/**
+ * @brief USER.262.
+ * @param h   the window
+ * @param cmd GW_*: which of its relatives
+ * @return that window, or 0
+ */
 HWND WINAPI GetWindow(HWND h, UINT cmd)
 {
     PWND w = valid_wnd(h);
@@ -1063,8 +1366,8 @@ HWND WINAPI GetWindow(HWND h, UINT cmd)
     case GW_HWNDLAST:
         if (!w->hwndParent)
             return 0;
-        for (r = HW(w); PW(r)->hwndNext; r = PW(r)->hwndNext)
-            ;
+        for (r = h; w->hwndNext; w = PW(r))
+            r = w->hwndNext;
         return r;
     case GW_HWNDNEXT:
         return w->hwndNext;
@@ -1074,8 +1377,8 @@ HWND WINAPI GetWindow(HWND h, UINT cmd)
         r = PW(w->hwndParent)->hwndChild;
         if (r == h)
             return 0;
-        while (r && PW(r)->hwndNext != h)
-            r = PW(r)->hwndNext;
+        while (r && (w = PW(r))->hwndNext != h)
+            r = w->hwndNext;
         return r;
     case GW_OWNER:
         return w->hwndOwner;
@@ -1085,33 +1388,62 @@ HWND WINAPI GetWindow(HWND h, UINT cmd)
     return 0;
 }
 
+/**
+ * @brief USER.230.
+ * @param h   the window
+ * @param cmd GW_HWNDPREV; anything else is GW_HWNDNEXT
+ * @return the sibling, or 0
+ */
 HWND WINAPI GetNextWindow(HWND h, UINT cmd)
 {
     return GetWindow(h, cmd == GW_HWNDPREV ? GW_HWNDPREV : GW_HWNDNEXT);
 }
 
+/**
+ * @brief USER.229.
+ * @param h the parent, 0 for the desktop
+ * @return its topmost child, or 0
+ */
 HWND WINAPI GetTopWindow(HWND h)
 {
     PWND w = valid_wnd(h ? h : hwndDesktop);
     return w ? w->hwndChild : 0;
 }
 
+/**
+ * @brief USER.49.
+ * @param h the window
+ * @return TRUE if it and its ancestors have WS_VISIBLE
+ */
 BOOL WINAPI IsWindowVisible(HWND h)
 {
     PWND w = valid_wnd(h);
     return w && is_visible(w);
 }
 
+/**
+ * @brief USER.35.
+ * @param h the window
+ * @return FALSE if it is disabled or no window; TRUE for 0 (US50 on 3.1, where
+ *         IsIconic and IsWindowVisible say FALSE; UNVERIFIED for other
+ *         invalid handles)
+ */
 BOOL WINAPI IsWindowEnabled(HWND h)
 {
     PWND w = valid_wnd(h);
-    /* observed (US50): 3.1 says TRUE for NULL (IsIconic and
-       IsWindowVisible say FALSE); UNVERIFIED for other invalid handles */
     if (!h)
         return TRUE;
     return w && !(w->style & WS_DISABLED);
 }
 
+/**
+ * @brief USER.34. A window disabled gets WM_CANCELMODE first and loses the
+ *        focus; a child of it keeps it (US39 dis on 3.1: A disabled with the
+ *        focus on its child C, GetFocus still answered C).
+ * @param h      the window
+ * @param enable TRUE to enable it
+ * @return TRUE if it was disabled
+ */
 BOOL WINAPI EnableWindow(HWND h, BOOL enable)
 {
     PWND w = valid_wnd(h);
@@ -1124,14 +1456,9 @@ BOOL WINAPI EnableWindow(HWND h, BOOL enable)
         send_message(h, WM_ENABLE, TRUE, 0);
     } else if (!enable && !was) {
         send_message(h, WM_CANCELMODE, 0, 0);
-        /* (the window may be gone after its WM_CANCELMODE: USER audit,
-           C11) */
         if ((w = valid_wnd(h)) == 0)
             return was;
         w->style |= WS_DISABLED;
-        /* the window itself loses the focus; a child of it keeps it
-           (US39 dis on 3.1: A disabled with the focus on its child C,
-           GetFocus still answered C) */
         if (h == hwndFocus)
             set_focus(0);
         send_message(h, WM_ENABLE, FALSE, 0);
@@ -1139,24 +1466,42 @@ BOOL WINAPI EnableWindow(HWND h, BOOL enable)
     return was;
 }
 
+/**
+ * @brief USER.31.
+ * @param h the window
+ * @return TRUE if it is an icon
+ */
 BOOL WINAPI IsIconic(HWND h)
 {
     PWND w = valid_wnd(h);
     return w && (w->style & WS_MINIMIZE);
 }
 
+/**
+ * @brief USER.272.
+ * @param h the window
+ * @return TRUE if it is maximised, and for 0 (US50 on 3.1, as IsWindowEnabled)
+ */
 BOOL WINAPI IsZoomed(HWND h)
 {
     PWND w = valid_wnd(h);
-    if (!h)                             /* observed (US50): TRUE, as IsWindowEnabled */
+    if (!h)
         return TRUE;
     return w && (w->style & WS_MAXIMIZE);
 }
 
 /* ---- window text ---- */
-/* the count is a WORD: 32768 or more is a count, not a negative number,
-   and 0 copies nothing yet still empties the buffer (probe US36 on 3.1:
-   51193 characters copied for 51194, NUL at buf[0] for 0) */
+
+/**
+ * @brief USER.36.
+ * @param h   the window
+ * @param buf receives its text
+ * @param n   the room there, the NUL included: a WORD, 32768 or more is a
+ *            count, not a negative number, and 0 copies nothing yet still
+ *            empties the buffer (probe US36 on 3.1: 51193 characters copied
+ *            for 51194, NUL at buf[0] for 0)
+ * @return the number of characters copied; 0 for a bad window or buffer
+ */
 int WINAPI GetWindowText(HWND h, LPSTR buf, int n)
 {
     if (!valid_wnd(h) || GP_BADP(buf))
@@ -1167,6 +1512,11 @@ int WINAPI GetWindowText(HWND h, LPSTR buf, int n)
     return (int)send_message(h, WM_GETTEXT, (WORD)n, (LPARAM)buf);
 }
 
+/**
+ * @brief USER.38.
+ * @param h the window
+ * @return its text's length
+ */
 int WINAPI GetWindowTextLength(HWND h)
 {
     if (!valid_wnd(h))
@@ -1174,7 +1524,11 @@ int WINAPI GetWindowTextLength(HWND h)
     return (int)send_message(h, WM_GETTEXTLENGTH, 0, 0);
 }
 
-/* a bad string: the text as it was (3.1) */
+/**
+ * @brief USER.37.
+ * @param h the window
+ * @param s the text; a bad string leaves it as it was (3.1)
+ */
 void WINAPI SetWindowText(HWND h, LPCSTR s)
 {
     if (GP_BAD(s))
@@ -1183,11 +1537,15 @@ void WINAPI SetWindowText(HWND h, LPCSTR s)
         send_message(h, WM_SETTEXT, 0, (LPARAM)s);
 }
 
-/* DefWindowProc's part; a bad buffer (WM_GETTEXT) or string (WM_SETTEXT):
-   0, the text as it was (3.1) */
+/**
+ * @brief DefWindowProc's WM_GETTEXT.
+ * @param w   the window
+ * @param n   the room in buf, a WORD (US36: 32768 to 65535 copy the text)
+ * @param buf receives the text
+ * @return its length there; 0 for a bad buffer (3.1)
+ */
 LONG def_gettext(PWND w, WORD n, LPSTR buf)
 {
-    /* n a WORD (US36: 32768 to 65535 copy the text) */
     if (!n || GP_BADP(buf))
         return 0;
     if (!w->text) {
@@ -1198,11 +1556,22 @@ LONG def_gettext(PWND w, WORD n, LPSTR buf)
     return lstr_len(buf);
 }
 
+/**
+ * @brief DefWindowProc's WM_GETTEXTLENGTH.
+ * @param w the window
+ * @return its text's length
+ */
 LONG def_gettextlength(PWND w)
 {
     return w->text ? lstr_len(TEXTPTR(w)) : 0;
 }
 
+/**
+ * @brief DefWindowProc's WM_SETTEXT.
+ * @param w the window
+ * @param s the text
+ * @return FALSE for a bad string or no room, the text as it was (3.1)
+ */
 BOOL def_settext(PWND w, LPCSTR s)
 {
     if (GP_BAD(s))
@@ -1211,13 +1580,27 @@ BOOL def_settext(PWND w, LPCSTR s)
 }
 
 /* ---- window words and longs ---- */
+
+/**
+ * @brief A field of a window's extra bytes.
+ * @param w    the window
+ * @param i    its offset there
+ * @param size its size
+ * @return its address, NULL if it is not all inside them
+ */
 static void __far *extra_field(PWND w, int i, WORD size)
 {
-    if (i >= 0 && i + size <= (WORD)((PCLS)w->cls)->cbWndExtra)
+    if (i >= 0 && i + size <= (WORD)CLASS_OF(w)->cbWndExtra)
         return WND_EXTRA(w) + i;
     return 0;
 }
 
+/**
+ * @brief USER.133.
+ * @param h the window
+ * @param i GWW_*, or an offset into its extra bytes
+ * @return the word; 0 for a bad window or offset
+ */
 WORD WINAPI GetWindowWord(HWND h, int i)
 {
     PWND w = valid_wnd(h);
@@ -1233,6 +1616,13 @@ WORD WINAPI GetWindowWord(HWND h, int i)
     return p ? *p : 0;
 }
 
+/**
+ * @brief USER.134. A child's GWW_HWNDPARENT is not changed.
+ * @param h the window
+ * @param i GWW_*, or an offset into its extra bytes
+ * @param v the new word
+ * @return the word before; 0 for a bad window or offset
+ */
 WORD WINAPI SetWindowWord(HWND h, int i, WORD v)
 {
     PWND w = valid_wnd(h);
@@ -1257,6 +1647,12 @@ WORD WINAPI SetWindowWord(HWND h, int i, WORD v)
     return old;
 }
 
+/**
+ * @brief USER.135.
+ * @param h the window
+ * @param i GWL_*, or an offset into its extra bytes
+ * @return the long; 0 for a bad window or offset
+ */
 LONG WINAPI GetWindowLong(HWND h, int i)
 {
     PWND w = valid_wnd(h);
@@ -1272,6 +1668,15 @@ LONG WINAPI GetWindowLong(HWND h, int i)
     return p ? *p : 0;
 }
 
+/**
+ * @brief USER.136. A top-level window keeps WS_CLIPSIBLINGS (3.1, US54);
+ *        WS_EX_TOPMOST is SetWindowPos's, kept as it was unless the new
+ *        value's high word is set (3.1, US54).
+ * @param h the window
+ * @param i GWL_*, or an offset into its extra bytes
+ * @param v the new long
+ * @return the long before; 0 for a bad window or offset
+ */
 LONG WINAPI SetWindowLong(HWND h, int i, LONG v)
 {
     PWND w = valid_wnd(h);
@@ -1282,7 +1687,6 @@ LONG WINAPI SetWindowLong(HWND h, int i, LONG v)
     case GWL_WNDPROC: old = (LONG)w->lpfnWndProc; w->lpfnWndProc = (WNDPROC)v; return old;
     case GWL_STYLE:
         old = w->style;
-        /* a top-level window keeps WS_CLIPSIBLINGS (3.1, US54) */
         if (w->hwndParent == hwndDesktop)
             v |= WS_CLIPSIBLINGS;
         w->style = v;
@@ -1291,8 +1695,6 @@ LONG WINAPI SetWindowLong(HWND h, int i, LONG v)
         return old;
     case GWL_EXSTYLE:
         old = w->exstyle;
-        /* WS_EX_TOPMOST is SetWindowPos's: kept as it was unless the new
-           value's high word is set (3.1, US54) */
         if (!HIWORD(v))
             v = (v & ~WS_EX_TOPMOST) | (old & WS_EX_TOPMOST);
         w->exstyle = v;
@@ -1314,49 +1716,78 @@ LONG WINAPI SetWindowLong(HWND h, int i, LONG v)
    brought up at 1 gave 1 3 g 4). w16 walked the live list, so a callback
    that reordered or destroyed windows could repeat or end the walk
    (USER audit, item 11). The list is a global block (it can be long). */
-static void list_add(HWND __far *l, WORD *n, HWND h)
-{
-    if (l)
-        l[*n] = h;
-    (*n)++;
-}
 
-static void list_children(HWND parent, HWND __far *l, WORD *n)
+/**
+ * @brief Lists a window's descendants, depth first.
+ * @param parent the window
+ * @param l      receives them from entry n on; NULL: they are only counted
+ * @param n      the number of entries before them
+ * @return the number of entries then
+ */
+static WORD list_children(HWND parent, HWND __far *l, WORD n)
 {
     HWND h;
     for (h = PW(parent)->hwndChild; h; h = PW(h)->hwndNext) {
-        list_add(l, n, h);
-        list_children(h, l, n);
+        if (l)
+            l[n] = h;
+        n = list_children(h, l, n + 1);
     }
+    return n;
 }
 
-/* top-level windows (of queue hq, if not 0), or every descendant of
-   parent: a locked block and the count; NULL if none or no memory */
+/**
+ * @brief Lists the top-level windows.
+ * @param hq only those of this queue, if not 0
+ * @param l  receives them; NULL: they are only counted
+ * @return their number
+ */
+static WORD list_top(HQUEUE hq, HWND __far *l)
+{
+    HWND h;
+    PWND w;
+    WORD n = 0;
+    for (h = PW(hwndDesktop)->hwndChild; h; h = w->hwndNext) {
+        w = PW(h);
+        if (hq && w->hq != hq)
+            continue;
+        if (l)
+            l[n] = h;
+        n++;
+    }
+    return n;
+}
+
+/**
+ * @brief Makes the list of windows an enumeration goes through.
+ * @param parent every descendant of this window; 0: the top-level windows
+ * @param hq     of those only this queue's, if not 0
+ * @param n      receives their number
+ * @return the list, for list_free; NULL if it is empty or there is no memory
+ */
 static HWND __far *list_windows(HWND parent, HQUEUE hq, WORD *n)
 {
-    HWND h, __far *l = 0;
+    HWND __far *l;
     HGLOBAL g;
-    int pass;
-    for (pass = 0; pass < 2; pass++) {
+    *n = parent ? list_children(parent, 0, 0) : list_top(hq, 0);
+    if (!*n)
+        return 0;
+    g = GlobalAlloc(GMEM_MOVEABLE, (DWORD)*n * sizeof(HWND));
+    if (!g) {
         *n = 0;
-        if (parent)
-            list_children(parent, l, n);
-        else
-            for (h = PW(hwndDesktop)->hwndChild; h; h = PW(h)->hwndNext)
-                if (!hq || PW(h)->hq == hq)
-                    list_add(l, n, h);
-        if (pass || !*n)
-            break;
-        g = GlobalAlloc(GMEM_MOVEABLE, (DWORD)*n * sizeof(HWND));
-        if (!g) {
-            *n = 0;
-            return 0;
-        }
-        l = (HWND __far *)GlobalLock(g);
+        return 0;
     }
-    return *n ? l : 0;
+    l = (HWND __far *)GlobalLock(g);
+    if (parent)
+        list_children(parent, l, 0);
+    else
+        list_top(hq, l);
+    return l;
 }
 
+/**
+ * @brief Frees list_windows' list.
+ * @param l the list, or NULL
+ */
 static void list_free(HWND __far *l)
 {
     HGLOBAL g;
@@ -1367,25 +1798,33 @@ static void list_free(HWND __far *l)
     GlobalFree(g);
 }
 
+/**
+ * @brief Calls an enumeration's procedure for each window of a list that is
+ *        still one, until it returns 0; frees the list.
+ * @param l  the list, or NULL
+ * @param n  the number of windows in it
+ * @param f  the procedure; NULL: nothing is called (3.1, US50; w16 called
+ *           address 0 and faulted, Win32s's EnumWindows(NULL) hung)
+ * @param lp for the procedure
+ * @return FALSE if it returned 0 or is NULL
+ */
 static BOOL enum_list(HWND __far *l, WORD n, WNDENUMPROC f, LPARAM lp)
 {
     WORD i;
-    BOOL r = TRUE;
-    if (!f) {
-        /* no procedure: FALSE, nothing called (3.1, US50; w16 called
-           address 0 and faulted, Win32s's EnumWindows(NULL) hung) */
-        list_free(l);
-        return FALSE;
-    }
-    for (i = 0; i < n; i++)
-        if (valid_wnd(l[i]) && !call_enumproc(f, l[i], lp)) {
+    BOOL r = f != 0;
+    for (i = 0; r && i < n; i++)
+        if (valid_wnd(l[i]) && !call_enumproc(f, l[i], lp))
             r = FALSE;
-            break;
-        }
     list_free(l);
     return r;
 }
 
+/**
+ * @brief USER.54: the top-level windows.
+ * @param f  the procedure
+ * @param lp for it
+ * @return as enum_list
+ */
 BOOL WINAPI EnumWindows(WNDENUMPROC f, LPARAM lp)
 {
     WORD n;
@@ -1393,16 +1832,30 @@ BOOL WINAPI EnumWindows(WNDENUMPROC f, LPARAM lp)
     return enum_list(l, n, f, lp);
 }
 
+/**
+ * @brief USER.55: a window's descendants.
+ * @param parent the window
+ * @param f      the procedure
+ * @param lp     for it
+ * @return as enum_list; FALSE if parent is no window (US50 on 3.1: for 0)
+ */
 BOOL WINAPI EnumChildWindows(HWND parent, WNDENUMPROC f, LPARAM lp)
 {
     WORD n;
     HWND __far *l;
     if (!valid_wnd(parent))
-        return FALSE;                   /* observed (US50): NULL gives FALSE */
+        return FALSE;
     l = list_windows(parent, 0, &n);
     return enum_list(l, n, f, lp);
 }
 
+/**
+ * @brief USER.225: a task's top-level windows.
+ * @param t  the task
+ * @param f  the procedure
+ * @param lp for it
+ * @return as enum_list; TRUE if the task has none
+ */
 BOOL WINAPI EnumTaskWindows(HTASK t, WNDENUMPROC f, LPARAM lp)
 {
     WORD n;
@@ -1413,47 +1866,60 @@ BOOL WINAPI EnumTaskWindows(HTASK t, WNDENUMPROC f, LPARAM lp)
     return enum_list(l, n, f, lp);
 }
 
-/* A bad class name or title: 0 (3.1, US27). The windows' titles are
-   compared through an 80-byte buffer, so a title of 80 characters or more
-   is never found (US29 fw on 3.1: 79 found, 80, 100, 127, 150 not; w16's
-   buffer was 128 bytes) */
+/**
+ * @brief USER.50. The windows' titles are compared through an 80-byte buffer,
+ *        so a title of 80 characters or more is never found (US29 fw on 3.1:
+ *        79 found, 80, 100, 127, 150 not; w16's buffer was 128 bytes).
+ * @param cls   the class's name or atom, NULL for any
+ * @param title the title, NULL for any
+ * @return the first top-level window with both; 0 for none, or a bad name or
+ *         title (3.1, US27)
+ */
 HWND WINAPI FindWindow(LPCSTR cls, LPCSTR title)
 {
     HWND h;
-    char buf[80];
+    PWND w;
     PCLS c;
     ATOM a = 0;
+    char buf[80];
     if (GP_BAD(cls) || GP_BAD(title))
         return 0;
-    c = cls ? find_class(cls, 0) : (PCLS)0;
     if (cls) {
-        if (ISATOM(cls))
-            a = LOWORD((DWORD)cls);
-        else
-            a = c ? c->atom : FindAtom(cls);
+        c = find_class(cls, 0);
+        a = ISATOM(cls) ? LOWORD((DWORD)cls) : c ? c->atom : FindAtom(cls);
         if (!a)
             return 0;
     }
-    for (h = PW(hwndDesktop)->hwndChild; h; h = PW(h)->hwndNext) {
-        PWND w = PW(h);
-        if (cls && ((PCLS)w->cls)->atom != a)
+    for (h = PW(hwndDesktop)->hwndChild; h; h = w->hwndNext) {
+        w = PW(h);
+        if (cls && CLASS_OF(w)->atom != a)
             continue;
-        if (title) {
-            def_gettext(w, sizeof buf, buf);
-            if (lstrcmpi(buf, title))
-                continue;
-        }
-        return h;
+        if (!title)
+            return h;
+        def_gettext(w, sizeof buf, buf);
+        if (!lstrcmpi(buf, title))
+            return h;
     }
     return 0;
 }
 
+/**
+ * @brief USER.224.
+ * @param h the window
+ * @return the task whose queue it has, or 0
+ */
 HTASK WINAPI GetWindowTask(HWND h)
 {
     PWND w = valid_wnd(h);
     return w && w->hq ? q_of(w->hq)->task : 0;
 }
 
+/**
+ * @brief USER.287.
+ * @param h the window
+ * @return its popup that was active last, itself if there is none; 0 if it is
+ *         no window
+ */
 HWND WINAPI GetLastActivePopup(HWND h)
 {
     PWND w = valid_wnd(h);
@@ -1465,6 +1931,14 @@ HWND WINAPI GetLastActivePopup(HWND h)
 /* ---- coordinates ----
    A caller's POINTs and RECTs through gp_copy (gp.asm): a bad one is left
    as it was, the part of one below a segment's limit changed (3.1, US27) */
+
+/**
+ * @brief Moves a caller's points; stops at the first it cannot change whole.
+ * @param p  the points
+ * @param n  their number
+ * @param dx added to each
+ * @param dy
+ */
 static void offset_points(POINT __far *p, UINT n, int dx, int dy)
 {
     POINT a;
@@ -1479,6 +1953,11 @@ static void offset_points(POINT __far *p, UINT n, int dx, int dy)
     }
 }
 
+/**
+ * @brief USER.28.
+ * @param h the window
+ * @param p a point in its client area, changed to the screen's coordinates
+ */
 void WINAPI ClientToScreen(HWND h, POINT __far *p)
 {
     PWND w = valid_wnd(h);
@@ -1486,6 +1965,11 @@ void WINAPI ClientToScreen(HWND h, POINT __far *p)
         offset_points(p, 1, w->rcClient.left, w->rcClient.top);
 }
 
+/**
+ * @brief USER.29.
+ * @param h the window
+ * @param p a point on the screen, changed to its client area's coordinates
+ */
 void WINAPI ScreenToClient(HWND h, POINT __far *p)
 {
     PWND w = valid_wnd(h);
@@ -1493,17 +1977,33 @@ void WINAPI ScreenToClient(HWND h, POINT __far *p)
         offset_points(p, 1, -w->rcClient.left, -w->rcClient.top);
 }
 
+/**
+ * @brief USER.258.
+ * @param from the window whose client area the points are in, 0 the screen
+ * @param to   the window to whose client area they are changed, 0 the screen
+ * @param p    the points
+ * @param n    their number
+ */
 void WINAPI MapWindowPoints(HWND from, HWND to, POINT __far *p, UINT n)
 {
     int dx = 0, dy = 0;
     PWND w;
-    if (from && (w = valid_wnd(from)) != 0)
-        dx += w->rcClient.left, dy += w->rcClient.top;
-    if (to && (w = valid_wnd(to)) != 0)
-        dx -= w->rcClient.left, dy -= w->rcClient.top;
+    if ((w = valid_wnd(from)) != 0) {
+        dx = w->rcClient.left;
+        dy = w->rcClient.top;
+    }
+    if ((w = valid_wnd(to)) != 0) {
+        dx -= w->rcClient.left;
+        dy -= w->rcClient.top;
+    }
     offset_points(p, n, dx, dy);
 }
 
+/**
+ * @brief USER.32.
+ * @param h the window
+ * @param r receives its rectangle on the screen
+ */
 void WINAPI GetWindowRect(HWND h, RECT __far *r)
 {
     PWND w = valid_wnd(h);
@@ -1511,71 +2011,106 @@ void WINAPI GetWindowRect(HWND h, RECT __far *r)
         gp_copy(r, &w->rcWindow, sizeof(RECT));
 }
 
+/**
+ * @brief USER.33.
+ * @param h the window
+ * @param r receives its client area, from 0,0
+ */
 void WINAPI GetClientRect(HWND h, RECT __far *r)
 {
     PWND w = valid_wnd(h);
     if (w)
-        SetRect(r, 0, 0, w->rcClient.right - w->rcClient.left,
-                w->rcClient.bottom - w->rcClient.top);
+        SetRect(r, 0, 0, RCW(w->rcClient), RCH(w->rcClient));
 }
 
-static HWND child_from_point(HWND parent, POINT pt, BOOL skiphidden)
+/**
+ * @brief PtInRect for a rectangle of USER's own, without PtInRect's guarded
+ *        copy: every mouse message asks for several windows.
+ * @param r  the rectangle
+ * @param pt the point
+ * @return TRUE if it is inside
+ */
+static BOOL inside(const RECT __far *r, POINT pt)
 {
-    HWND h;
-    for (h = PW(parent)->hwndChild; h; h = PW(h)->hwndNext) {
+    return pt.x >= r->left && pt.x < r->right && pt.y >= r->top && pt.y < r->bottom;
+}
+
+/**
+ * @brief The first window at a point, of a window and the siblings below it.
+ * @param h      the window to begin with, or 0
+ * @param pt     the point, on the screen
+ * @param hidden whether windows without WS_VISIBLE count
+ * @return the window, or 0
+ */
+static HWND first_at(HWND h, POINT pt, BOOL hidden)
+{
+    PWND w;
+    for (; h; h = w->hwndNext) {
+        w = PW(h);
+        if ((hidden || (w->style & WS_VISIBLE)) && inside(&w->rcWindow, pt))
+            break;
+    }
+    return h;
+}
+
+/**
+ * @brief Goes down from a window at a point to the innermost visible one
+ *        there. A disabled window and an icon keep the point, as does a
+ *        window whose frame it is on.
+ * @param h  the window
+ * @param pt the point, on the screen
+ * @return the window it ends at
+ */
+static HWND innermost(HWND h, POINT pt)
+{
+    HWND c;
+    for (;; h = c) {
         PWND w = PW(h);
-        if (skiphidden && !(w->style & WS_VISIBLE))
-            continue;
-        if (PtInRect(&w->rcWindow, pt))
+        if ((w->style & (WS_DISABLED | WS_MINIMIZE)) || !inside(&w->rcClient, pt) ||
+            !(c = first_at(w->hwndChild, pt, FALSE)))
             return h;
     }
-    return 0;
 }
 
-/* the window under pt below `above' (a window WM_NCHITTEST called
-   HTTRANSPARENT): the next sibling under it in z-order that contains pt,
-   descended into as WindowFromPoint does; none, the parent */
+/**
+ * @brief The window under a point below another, one that answered
+ *        WM_NCHITTEST with HTTRANSPARENT.
+ * @param above that window
+ * @param pt    the point, on the screen
+ * @return the next sibling under it that contains the point, gone down into
+ *         as WindowFromPoint does; without one, the parent
+ */
 HWND window_below(HWND above, POINT pt)
 {
     PWND w = valid_wnd(above);
     HWND h;
     if (!w)
         return 0;
-    for (h = w->hwndNext; h; h = PW(h)->hwndNext) {
-        PWND s = PW(h);
-        if ((s->style & WS_VISIBLE) && PtInRect(&s->rcWindow, pt))
-            break;
-    }
-    if (!h)
-        return w->hwndParent ? w->hwndParent : hwndDesktop;
-    for (;;) {
-        PWND c = PW(h);
-        HWND d;
-        if ((c->style & WS_DISABLED) || (c->style & WS_MINIMIZE) || !PtInRect(&c->rcClient, pt))
-            return h;
-        d = child_from_point(h, pt, TRUE);
-        if (!d)
-            return h;
-        h = d;
-    }
+    h = first_at(w->hwndNext, pt, FALSE);
+    if (h)
+        return innermost(h, pt);
+    return w->hwndParent ? w->hwndParent : hwndDesktop;
 }
 
+/**
+ * @brief USER.30.
+ * @param pt a point on the screen
+ * @return the innermost visible window there, a disabled one included but
+ *         nothing inside it; the desktop if there is no other
+ */
 HWND WINAPI WindowFromPoint(POINT pt)
 {
-    HWND h = hwndDesktop, c;
-    for (;;) {
-        PWND w = PW(h);
-        if (h != hwndDesktop && ((w->style & WS_DISABLED) || (w->style & WS_MINIMIZE)))
-            return h;
-        if (h != hwndDesktop && !PtInRect(&w->rcClient, pt))
-            return h;
-        c = child_from_point(h, pt, TRUE);
-        if (!c)
-            return h;
-        h = c;
-    }
+    HWND h = first_at(PW(hwndDesktop)->hwndChild, pt, FALSE);
+    return h ? innermost(h, pt) : hwndDesktop;
 }
 
+/**
+ * @brief USER.191.
+ * @param parent the window
+ * @param pt     a point in its client area
+ * @return its topmost child there, hidden and disabled ones too; itself if
+ *         there is none; 0 outside it
+ */
 HWND WINAPI ChildWindowFromPoint(HWND parent, POINT pt)
 {
     PWND w = valid_wnd(parent);
@@ -1584,9 +2119,9 @@ HWND WINAPI ChildWindowFromPoint(HWND parent, POINT pt)
         return 0;
     pt.x += w->rcClient.left;
     pt.y += w->rcClient.top;
-    if (!PtInRect(&w->rcWindow, pt))
+    if (!inside(&w->rcWindow, pt))
         return 0;
-    c = child_from_point(parent, pt, FALSE);
+    c = first_at(w->hwndChild, pt, TRUE);
     return c ? c : parent;
 }
 
@@ -1598,102 +2133,164 @@ HWND WINAPI ChildWindowFromPoint(HWND parent, POINT pt)
    the block in the object heap (uheap.c), not DGROUP. Entries with atom 0
    are unused (a block can be larger than asked for). Atoms from C000h up
    are names this list holds a reference to. */
-typedef struct PROP { ATOM atom; HANDLE data; } PROP;
-#define PROPS(w)    ((PROP __far *)UH_PTR(&uhObj, (w)->props))
 
+/** One property. */
+typedef struct PROP {
+    ATOM atom;                  /**< its name, 0 for an unused entry */
+    HANDLE data;                /**< its value */
+} PROP;
+/** A window's properties; good until something is allocated in the heap. */
+#define PROPS(w)        ((PROP __far *)UH_PTR(&uhObj, (w)->props))
+/** The first string atom; below are numbers. */
+#define ATOM_STRING     0xC000u
+/** Room for a global atom's name, 255 characters at most (64 bytes cut it, and
+    another atom was made: USER audit, M5). */
+#define ATOMNAME        256
+
+/**
+ * @brief The number of entries in a window's property block, unused ones too.
+ * @param w the window
+ * @return the number
+ */
 static UINT nprops(PWND w)
 {
     return w->props ? uh_size(&uhObj, w->props) / sizeof(PROP) : 0;
 }
 
+/**
+ * @brief The atom of a property's name.
+ * @param name the name, or an atom
+ * @param add  FALSE to look it up; TRUE to add a reference, also to a string
+ *             atom given as a number, so that every entry from C000h up holds
+ *             one
+ * @return the atom, 0 if there is none
+ */
 static ATOM prop_atom(LPCSTR name, BOOL add)
 {
-    if (ISATOM(name)) {
-        ATOM a = LOWORD((DWORD)name);
-        char b[256];                    /* (a global atom's name: 255 at most; 64 cut it and another atom was made: USER audit, M5) */
-        /* a string atom given as a number: one more reference, so that
-           every entry from C000h up holds one */
-        if (add && a >= 0xC000u && ga_name(a, b, sizeof b))
-            return ga_add(b);
-        return a;
-    }
-    return add ? ga_add(name) : ga_find(name);
+    char b[ATOMNAME];
+    ATOM a;
+    if (!ISATOM(name))
+        return add ? ga_add(name) : ga_find(name);
+    a = LOWORD((DWORD)name);
+    if (add && a >= ATOM_STRING && ga_name(a, b, sizeof b))
+        return ga_add(b);
+    return a;
 }
 
+/**
+ * @brief Gives up an entry's reference to its name.
+ * @param a the entry's atom
+ */
 static void prop_unref(ATOM a)
 {
-    if (a >= 0xC000u)
+    if (a >= ATOM_STRING)
         ga_delete(a);
 }
 
-/* the entry's index, -1 none */
-static int find_prop(PWND w, ATOM a)
+/**
+ * @brief Finds a window's property.
+ * @param w    the window
+ * @param name its name, or an atom
+ * @return the entry's index, -1 if it has none
+ */
+static int find_prop(PWND w, LPCSTR name)
 {
     UINT i, n = nprops(w);
-    PROP __far *p = PROPS(w);
-    if (!a)
+    PROP __far *p;
+    ATOM a;
+    if (!n || !(a = prop_atom(name, FALSE)))
         return -1;
+    p = PROPS(w);
     for (i = 0; i < n; i++)
         if (p[i].atom == a)
             return i;
     return -1;
 }
 
-/* A bad name: FALSE, 0 (3.1, US27; GetProp and RemoveProp too). A name
-   that runs past its segment's end: TRUE, nothing set (3.1: KERNEL's
-   atom code faults on it and recovers, and SetProp still returns TRUE;
-   UNVERIFIED what 3.1 stores then) */
+/**
+ * @brief Finds an unused entry for a new property, in a larger block if need
+ *        be. The block can come out larger than asked for, and what was there
+ *        before it grew is not cleared: the new entries are, here (EnumProps
+ *        took them for properties and faulted, US61).
+ * @param w the window
+ * @return the entry's index, -1 if there is no memory
+ */
+static int new_prop(PWND w)
+{
+    UINT i, n = nprops(w);
+    PROP __far *p = PROPS(w);
+    WORD b;
+    for (i = 0; i < n; i++)
+        if (!p[i].atom)
+            return i;
+    b = uh_realloc(&uhObj, w->props, (n + 1) * sizeof(PROP));
+    if (!b)
+        return -1;
+    w->props = b;
+    p = PROPS(w);
+    for (n = nprops(w); n-- > i; )
+        p[n].atom = 0;
+    return i;
+}
+
+/**
+ * @brief USER.26.
+ * @param h    the window
+ * @param name the property's name, or an atom
+ * @param data its value
+ * @return FALSE for a bad window or name (3.1, US27) or no memory. A name
+ *         that runs past its segment's end: TRUE, nothing set (3.1: KERNEL's
+ *         atom code faults on it and recovers, and SetProp still returns TRUE;
+ *         UNVERIFIED what 3.1 stores then)
+ */
 BOOL WINAPI SetProp(HWND h, LPCSTR name, HANDLE data)
 {
     PWND w = valid_wnd(h);
     PROP __far *p;
-    UINT i, n;
     ATOM a;
-    WORD b;
+    int i;
     if (!w || GP_BAD(name))
         return FALSE;
     if (!ISATOM(name) && HIWORD(gp_strlen(name, 0xFFFF)))
         return TRUE;
-    i = find_prop(w, prop_atom(name, FALSE));
-    if (i != (UINT)-1) {
+    i = find_prop(w, name);
+    if (i >= 0) {
         PROPS(w)[i].data = data;
         return TRUE;
     }
     a = prop_atom(name, TRUE);
     if (!a)
         return FALSE;
-    n = nprops(w);
-    p = PROPS(w);
-    for (i = 0; i < n && p[i].atom; i++)
-        ;
-    if (i == n) {
-        b = uh_realloc(&uhObj, w->props, (n + 1) * sizeof(PROP));
-        if (!b) {
-            prop_unref(a);
-            return FALSE;
-        }
-        w->props = b;
-        /* (a block can be larger than asked for, and what was there before
-           it grew is not cleared: EnumProps took it for a property and
-           faulted, US61) */
-        p = PROPS(w);
-        for (n = nprops(w); n-- > i; )
-            p[n].atom = 0;
+    i = new_prop(w);
+    if (i < 0) {
+        prop_unref(a);
+        return FALSE;
     }
-    p = PROPS(w);
-    p[i].atom = a;
-    p[i].data = data;
+    p = PROPS(w) + i;
+    p->atom = a;
+    p->data = data;
     return TRUE;
 }
 
+/**
+ * @brief USER.25.
+ * @param h    the window
+ * @param name the property's name, or an atom
+ * @return its value; 0 if it has none, or for a bad window or name
+ */
 HANDLE WINAPI GetProp(HWND h, LPCSTR name)
 {
     PWND w = GP_BAD(name) ? 0 : valid_wnd(h);
-    int i = w ? find_prop(w, prop_atom(name, FALSE)) : -1;
+    int i = w ? find_prop(w, name) : -1;
     return i >= 0 ? PROPS(w)[i].data : 0;
 }
 
-/* entry i goes: the last one takes its place, the block shrinks */
+/**
+ * @brief Removes a property: the last entry takes its place, the block
+ *        shrinks.
+ * @param w the window
+ * @param i the entry's index
+ */
 static void drop_prop(PWND w, UINT i)
 {
     UINT n = nprops(w);
@@ -1716,10 +2313,16 @@ static void drop_prop(PWND w, UINT i)
     }
 }
 
+/**
+ * @brief USER.24.
+ * @param h    the window
+ * @param name the property's name, or an atom
+ * @return the value it had; 0 if it had none, or for a bad window or name
+ */
 HANDLE WINAPI RemoveProp(HWND h, LPCSTR name)
 {
     PWND w = GP_BAD(name) ? 0 : valid_wnd(h);
-    int i = w ? find_prop(w, prop_atom(name, FALSE)) : -1;
+    int i = w ? find_prop(w, name) : -1;
     HANDLE d;
     if (i < 0)
         return 0;
@@ -1728,8 +2331,11 @@ HANDLE WINAPI RemoveProp(HWND h, LPCSTR name)
     return d;
 }
 
-/* DestroyWindow: the properties left go, their names' references with
-   them */
+/**
+ * @brief Frees the properties a destroyed window has left, their names'
+ *        references with them.
+ * @param w the window
+ */
 void free_props(PWND w)
 {
     UINT i, n = nprops(w);
@@ -1739,37 +2345,40 @@ void free_props(PWND w)
     w->props = 0;
 }
 
-/* newest first; the procedure may remove the property it is given (each
-   entry is read again after the call: nothing in the heap is held) */
+/**
+ * @brief USER.27: newest first. The procedure may remove the property it is
+ *        given: each entry is read again after the call, nothing in the heap
+ *        is held.
+ * @param h the window
+ * @param f gets the window, the name and the value, with the caller's data
+ *          segment in AX, DS and ES: a procedure without MakeProcInstance
+ *          works on 3.1, US61 (the hooks' call pushes the same four words)
+ * @return -1 no properties, 0 all seen, 1 stopped by the procedure (3.1,
+ *         US61); 0 for a bad window (US50 on 3.1: for 0)
+ */
 int WINAPI EnumProps(HWND h, PROPENUMPROC f)
 {
     PWND w = valid_wnd(h);
-    int r = -1;                         /* none; 0 all seen, 1 stopped by the procedure (3.1, US61) */
+    int r = -1;
     UINT i;
-    BOOL on;
+    PROP pp;
     LPCSTR pn;
-    char name[256];                     /* (as prop_atom's) */
+    char name[ATOMNAME];
     if (!w)
-        return 0;                       /* observed (US50): NULL gives 0 */
-    for (i = nprops(w); i-- > 0;) {
-        PROP pp;
+        return 0;
+    for (i = nprops(w); i-- > 0 && r != 1;) {
         if (!(w = valid_wnd(h)) || i >= nprops(w))
             break;
         pp = PROPS(w)[i];
         if (!pp.atom)
             continue;
-        if (pp.atom >= 0xC000u) {
+        pn = MAKEINTATOM(pp.atom);
+        if (pp.atom >= ATOM_STRING) {
             ga_name(pp.atom, name, sizeof name);
             pn = name;
-        } else
-            pn = MAKEINTATOM(pp.atom);
-        /* (h, the name, the data, with the caller's data segment in AX, DS
-           and ES: a procedure without MakeProcInstance works on 3.1,
-           US61; the hooks' call pushes the same four words) */
-        on = (int)call_hookproc((HOOKPROC)f, (int)h, SELECTOROF(pn), MAKELONG(pp.data, OFFSETOF(pn)));
-        r = !on;
-        if (!on)
-            break;
+        }
+        r = !(int)call_hookproc((HOOKPROC)f, (int)h, SELECTOROF(pn),
+                                MAKELONG(pp.data, OFFSETOF(pn)));
     }
     return r;
 }
