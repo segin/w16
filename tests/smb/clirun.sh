@@ -35,6 +35,17 @@ sed 's/$/\r/' "$script" > "$tmp/SMBCLI.TXT"
 printf '10.0.2.100 W16HOST #PRE\r\n10.0.2.100 W16HOST2 #PRE\r\n' > "$tmp/LMHOSTS"
 # (and the script's: #lmhosts LINE)
 sed -n 's/^#lmhosts //p' "$script" | sed 's/$/\r/' >> "$tmp/LMHOSTS"
+# (NAME.bat beside NAME.txt: batch lines "run C:\SMBCLI.PIF" carries out in a
+# DOS session of their own, with NETDOS.EXE at hand, their output added to
+# SMBCLI.LOG)
+if [ -f "${script%.txt}.bat" ]; then
+    "$root/tests/mk.sh" build/dos/NETDOS.EXE >/dev/null
+    sed 's/$/\r/' "${script%.txt}.bat" > "$tmp/DAY.BAT"
+    printf '@ECHO OFF\r\nC:\\COMMAND /C C:\\DAY.BAT > C:\\SMBCLI.OUT\r\nECHO x > C:\\DONE\r\n' > "$tmp/SMBCLI.BAT"
+    python3 "$root/tools/mkpif.py" "$root/.tools/ref/wfw311t/cdrive/WINDOWS/DOSPRMPT.PIF" "$tmp/SMBCLI.PIF" \
+        title=DAY 'program=C:\SMBCLI.BAT' 'dir=C:\' windowed=1 background=1 ${CLIRUN_PIF:-}
+    files="$files $tmp/DAY.BAT $tmp/SMBCLI.BAT $tmp/SMBCLI.PIF $root/build/dos/NETDOS.EXE"
+fi
 port=${CLIRUN_PORT:-$((20000 + $$ % 20000))}
 # (the reference stops during start-up now and then: tried again)
 for try in 1 2 3 4 5 6; do
@@ -55,5 +66,6 @@ for try in 1 2 3 4 5 6; do
     echo "clirun: Windows did not start (try $try)"
 done
 tr -d '\r' < "$out/run/SMBCLI.LOG" > "$out/SMBCLI.LOG" 2>/dev/null || true
+[ ! -f "$out/run/SMBCLI.OUT" ] || tr -d '\r\032' < "$out/run/SMBCLI.OUT" >> "$out/SMBCLI.LOG"
 [ -n "${CLIRUN_KEEP:-}" ] || rm -rf "$out/run/tree" "$out/run/hdd.img"
 if grep -q 'still running' "$out/run.txt"; then echo "clirun: Windows did not end ($out/run/screen.ppm)"; exit 1; fi

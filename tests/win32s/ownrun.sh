@@ -15,7 +15,8 @@
 # OWNRUN_SHARE=1 (the DOS's SHARE loaded first: OLE 2's compound files),
 # OWNRUN_MSW32S=1 (Microsoft's Win32s files on w16's tree, for comparison),
 # OWNRUN_REF=1 (the Win32s reference install instead; OWNRUN_W16FONTS=1:
-# with w16's fonts), OWNRUN_WININI (WIN.INI), OWNRUN_KEYS="SECS:KEY,KEY ..." (keys sent then,
+# with w16's fonts; OWNRUN_DROPIN="FILE ...": w16's drivers over those of the same
+# names in its SYSTEM directory, for every machine a test starts), OWNRUN_WININI (WIN.INI), OWNRUN_KEYS="SECS:KEY,KEY ..." (keys sent then,
 # QEMU's sendkey names), OWNRUN_MON="SECS:CMD|CMD ..." (QEMU monitor
 # commands then, '+' for a space), OWNRUN_QEMU (more QEMU options, e.g.
 # -machine pc,i8042=off), OWNRUN_STOP=FILE (ends when FILE is there), QEMU_ACCEL/QEMU_CPU (default kvm/host), OWNRUN_MEM
@@ -50,6 +51,7 @@ if [ -n "${OWNRUN_REF:-}" ]; then
     wd=WINDOWS
     cp -r "${W16_WIN32S_REF:-$root/.tools/ref/win31s/cdrive}/WINDOWS" "$base/$wd"
     chmod -R u+w "$base"
+    for f in ${OWNRUN_DROPIN:-}; do cp "$f" "$base/$wd/SYSTEM/$(basename "$f")"; done
     if [ -n "${OWNRUN_W16FONTS:-}" ]; then
         # OWNRUN_W16FONTS=1: w16's raster fonts (build/fonts, Microsoft's
         # file names) in for Microsoft's, so that the reference's text is

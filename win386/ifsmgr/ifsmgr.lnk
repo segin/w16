@@ -1,0 +1,5 @@
+# IFSMGR.386: w16's installable file system manager (win386/ifsmgr), an LE VxD, device 0484h
+format windows vxd
+option quiet
+option nodefaultlibs
+export IFSMGR_DDB.1

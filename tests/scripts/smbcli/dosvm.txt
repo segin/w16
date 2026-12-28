@@ -1,0 +1,14 @@
+# a DOS program in a virtual machine of its own at work on a network drive (dosvm.bat)
+sleep 1500
+use X: \\W16HOST\DATA
+use LPT1: \\W16HOST\LPT
+cd X:\SUB
+run C:\SMBCLI.PIF
+pwd X
+sum X:\P.EXE 2000
+del X:\P.EXE
+dir X:\*.* 16
+attr X:\DOS
+unuse LPT1:
+cd X:\
+unuse X:

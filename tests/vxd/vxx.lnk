@@ -1,0 +1,5 @@
+# VXX.386: the file system manager's probe VxD (tests/vxd/vxx.c), an LE VxD with no device ID
+format windows vxd
+option quiet
+option nodefaultlibs
+export VXX_DDB.1

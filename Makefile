@@ -1708,6 +1708,19 @@ $(W386)/VREDIR.386: $(W386VREDIR) win386/vredir/vredir.lnk
 	$(WLINK) @win386/vredir/vredir.lnk name $@ option map=$(W386)/vredir.map file { $(W386VREDIR) }
 	python3 tools/leautodata.py $@
 win386: $(W386)/VREDIR.386
+# IFSMGR.386: Windows for Workgroups' file system manager, w16's own
+# (win386/ifsmgr; ARCHITECTURE.md 12.52)
+W386IFSMGR := $(patsubst %,$(W386)/ifsmgr/%.o,ifsd main serv mail net name dos file redir print) $(W386)/vxd/vxdrt.o
+$(W386)/ifsmgr/%.o: win386/ifsmgr/%.c win386/ifsmgr/ifs.h $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -wx -i=$(WATCOM)/h -i=$(W386INC) -i=win386/ifsmgr -fo=$@ $<
+$(W386)/ifsmgr/ifsd.o: win386/ifsmgr/ifsd.asm $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	$(NASM) -f obj -I$(W386INC)/ -o $@ $<
+$(W386)/IFSMGR.386: $(W386IFSMGR) win386/ifsmgr/ifsmgr.lnk
+	$(WLINK) @win386/ifsmgr/ifsmgr.lnk name $@ option map=$(W386)/ifsmgr.map file { $(W386IFSMGR) }
+	python3 tools/leautodata.py $@
+win386: $(W386)/IFSMGR.386
 # TCP/IP-32's drivers, w16's own (win386/tcpip; ARCHITECTURE.md 12.33)
 $(W386)/tcpip/%.o: win386/tcpip/%.asm $(W386VXDHDRS)
 	@mkdir -p $(@D)
@@ -1852,7 +1865,7 @@ $(W386)/WIN386.EXE: $(W386)/WIN386L.EXE $(W386)/VMM.386 $(W386)/VPICD.386 $(W386
 	python3 tools/mkw3.py $@ $(W386)/WIN386L.EXE WIN386=$(W386)/VMM.386 $(W386MODS)
 
 # VX1-VX2.COM: the WIN386 probes (tests/vxobs.sh; ARCHITECTURE.md 12)
-VXPROBES := $(DOS)/VX1.COM $(DOS)/VX2.COM $(DOS)/VX3.EXE $(DOS)/VX4.COM $(DOS)/VX5.EXE $(DOS)/VX6.COM $(DOS)/VX7.COM $(DOS)/VX8.EXE $(DOS)/VX11.EXE $(DOS)/VX12.COM $(DOS)/VX13.EXE $(DOS)/VX16.EXE $(DOS)/VX17.EXE $(DOS)/VX18.EXE $(DOS)/VX14.COM $(DOS)/VX15.COM $(DOS)/VX19.COM $(DOS)/VX21.COM $(DOS)/MEMLOAD.EXE $(DOS)/MCBCHK.EXE $(DOS)/DOSST.EXE $(DOS)/DPMIPRB.COM $(DOS)/CWDPRB.COM $(DOS)/HRD.COM $(DOS)/VXT.386 $(DOS)/VXI.386 $(DOS)/VXP.386 $(DOS)/VXK.386 $(DOS)/VXF.386 $(DOS)/VXQ.386 $(DOS)/VXS.386 $(DOS)/VXC.386 $(DOS)/VXV.386 $(DOS)/SPK.COM $(DOS)/VXM.386 $(DOS)/VXMR.386 $(DOS)/VXW.386 $(DOS)/VXY.386 $(DOS)/VXE.386 $(DOS)/VXR.386 $(DOS)/VXB.386 $(DOS)/SBD.COM $(DOS)/VXH.386 $(DOS)/VXN.386 $(DOS)/VXZ.386 $(DOS)/VXL.386 $(DOS)/NBP.EXE $(DOS)/NBD.EXE $(DOS)/VXU.386 $(DOS)/VXG.386 $(DOS)/VXJ.386 $(DOS)/PGT.COM
+VXPROBES := $(DOS)/VX1.COM $(DOS)/VX2.COM $(DOS)/VX3.EXE $(DOS)/VX4.COM $(DOS)/VX5.EXE $(DOS)/VX6.COM $(DOS)/VX7.COM $(DOS)/VX8.EXE $(DOS)/VX11.EXE $(DOS)/VX12.COM $(DOS)/VX13.EXE $(DOS)/VX16.EXE $(DOS)/VX17.EXE $(DOS)/VX18.EXE $(DOS)/VX14.COM $(DOS)/VX15.COM $(DOS)/VX19.COM $(DOS)/VX21.COM $(DOS)/MEMLOAD.EXE $(DOS)/MCBCHK.EXE $(DOS)/DOSST.EXE $(DOS)/DPMIPRB.COM $(DOS)/CWDPRB.COM $(DOS)/HRD.COM $(DOS)/VXT.386 $(DOS)/VXI.386 $(DOS)/VXP.386 $(DOS)/VXK.386 $(DOS)/VXF.386 $(DOS)/VXQ.386 $(DOS)/VXS.386 $(DOS)/VXC.386 $(DOS)/VXV.386 $(DOS)/SPK.COM $(DOS)/VXM.386 $(DOS)/VXMR.386 $(DOS)/VXW.386 $(DOS)/VXY.386 $(DOS)/VXE.386 $(DOS)/VXR.386 $(DOS)/VXB.386 $(DOS)/SBD.COM $(DOS)/VXH.386 $(DOS)/VXN.386 $(DOS)/VXZ.386 $(DOS)/VXX.386 $(DOS)/VXL.386 $(DOS)/NBP.EXE $(DOS)/NBD.EXE $(DOS)/VXU.386 $(DOS)/VXG.386 $(DOS)/VXJ.386 $(DOS)/PGT.COM
 vxprobes: $(VXPROBES)
 dos: $(VXPROBES)
 $(B)/tests/vx3.o: tests/apps/vx3ref.h tests/apps/tklog.h
@@ -2023,6 +2036,17 @@ $(B)/tests/vxzddb.o: tests/vxd/vxzddb.asm $(W386VXDHDRS)
 $(DOS)/VXZ.386: $(B)/tests/vxzddb.o $(B)/tests/vxz.o $(W386)/vxd/vxdrt.o tests/vxd/vxz.lnk
 	@mkdir -p $(@D)
 	$(WLINK) @tests/vxd/vxz.lnk name $@ file { $(B)/tests/vxzddb.o $(B)/tests/vxz.o $(W386)/vxd/vxdrt.o }
+	python3 tools/leautodata.py $@
+# VXX.386: the file system manager's probe VxD (tests/vxd/vxx.c, tests/smb/ifscmp.sh)
+$(B)/tests/vxx.o: tests/vxd/vxx.c $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -i=$(WATCOM)/h -i=$(W386INC) -fo=$@ $<
+$(B)/tests/vxxddb.o: tests/vxd/vxxddb.asm $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	$(NASM) -f obj -I$(W386INC)/ -o $@ $<
+$(DOS)/VXX.386: $(B)/tests/vxxddb.o $(B)/tests/vxx.o $(W386)/vxd/vxdrt.o tests/vxd/vxx.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/vxd/vxx.lnk name $@ file { $(B)/tests/vxxddb.o $(B)/tests/vxx.o $(W386)/vxd/vxdrt.o }
 	python3 tools/leautodata.py $@
 # VXN.386: the file server's probe VxD (tests/vxd/vxn.c, tests/smb/admrun.sh)
 $(B)/tests/vxn.o: tests/vxd/vxn.c $(W386VXDHDRS)
@@ -2233,6 +2257,16 @@ $(DOS)/RDPROBE.EXE: $(B)/tests/rdprobe.o
 	$(WLINK) option quiet format dos name $@ option stack=4096 \
 	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file $(B)/tests/rdprobe.o
 dos: $(DOS)/RDPROBE.EXE
+# NETDOS.EXE: DOS programs' ways with files (tests/dos/netdos.c), for the
+# file system manager's tests (tests/smb/ifscmp.sh)
+$(B)/tests/netdos.o: tests/dos/netdos.c
+	@mkdir -p $(@D)
+	$(WCC) -q -zq -bt=dos -ms -s -ox -i=$(WATCOM)/h -fo=$@ $<
+$(DOS)/NETDOS.EXE: $(B)/tests/netdos.o
+	@mkdir -p $(@D)
+	$(WLINK) option quiet format dos name $@ option stack=4096 \
+	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file $(B)/tests/netdos.o
+dos: $(DOS)/NETDOS.EXE
 # IFSPROBE.EXE: what IFSHLP.SYS does, asked through IFS$$HLP$$
 # (tests/dos/ifsprobe.c, ifsasm.asm; tests/ifshlp.sh, boot-test case ifshlp)
 $(B)/tests/ifsprobe.o: tests/dos/ifsprobe.c

@@ -1,0 +1,38 @@
+# open files' functions one by one, also those there are not (the handle is 6: the log is 5)
+sleep 1500
+use X: \\W16HOST\DATA
+open 1 X:\HELLO.TXT 40
+pm 4400 6 0 0
+pm 5700 6 0 0
+pm 5701 7 0 0
+pm 5702 6 0 0 abcdefgh
+pm 5702 6 10 0 abcdefgh
+pm 5703 6 0 0 abcdefgh
+pm 5703 6 10 0 abcdefgh
+pm 5704 6 0 0 abcdefgh
+pm 5704 6 10 0 abcdefgh
+pm 5705 6 0 0 abcdefgh
+pm 5c02 6 0 0
+pm 4202 6 0 0
+pm 4203 6 0 0
+pm 4302 0 0 - X:\HELLO.TXT
+pm 4303 0 0 - X:\HELLO.TXT
+pm 43ff 0 0 - X:\HELLO.TXT
+pm 4401 6 0 0
+pm 4401 6 0 42
+pm 4402 6 0 0
+pm 4405 6 0 0
+pm 4406 6 0 0
+pm 4407 6 0 0
+pm 440a 6 0 0
+pm 440c 6 0 0
+pm 6c00 40 0 1 X:\HELLO.TXT
+pm 6c00 40 0 0 X:\HELLO.TXT
+pm 6c00 40 0 3 X:\HELLO.TXT
+pm 6c00 40 0 101 X:\HELLO.TXT
+pm 6c00 2040 0 1 X:\HELLO.TXT
+pm 6c01 40 0 1 X:\HELLO.TXT
+pm 3d03 0 0 - X:\HELLO.TXT
+pm 3d50 0 0 - X:\HELLO.TXT
+pm 3dc0 0 0 - X:\HELLO.TXT
+close 1

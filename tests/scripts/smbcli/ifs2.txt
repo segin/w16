@@ -1,0 +1,43 @@
+# printers and names without a drive, as ifs.txt
+sleep 1500
+use PRN: \\W16HOST\LPT
+use LPT1 \\W16HOST\LPT
+use LPT3: \\W16HOST\LPT
+use COM1: \\W16HOST\LPT
+list
+open 1 PRN 1
+write 1 5 1
+close 1
+open 1 C:\LPT1.TXT 1
+write 1 5 1
+close 1
+int 17 0041 0 0 0
+int 17 0200 0 0 0
+int 17 0042 0 0 0
+int 17 0100 0 0 1
+int 21 5e02 0 4 0 abc
+int 21 5e03 0 40 0
+unuse PRN:
+unuse LPT1
+unuse LPT3:
+use X: \\W16HOST\DATA
+open 1 X:\HELLO.TXT 40
+unuse X:
+read 1 5
+list
+use X: \\W16HOST\RO
+read 1 5
+attr X:\HELLO.TXT
+close 1
+unuse X:
+attr \\W16HOST\DATA
+attr \\W16HOST\DATA\
+attr \\W16HOST\DATA\SUB\..\HELLO.TXT
+attr \\W16HOST\DATA\SUB
+attr //W16HOST/DATA/SUB
+dir \\W16HOST\DATA\SUB\*.* 10
+open 1 \\W16HOST\DATA\HELLO.TXT 40
+read 1 5
+dossft
+close 1
+cd \\W16HOST\DATA\SUB

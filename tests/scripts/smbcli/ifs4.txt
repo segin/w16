@@ -1,0 +1,73 @@
+# a printer's functions, and the connections ended all at once (INT 21h AX=5F55h)
+sleep 1500
+use LPT1: \\W16HOST\LPT
+use X: \\W16HOST\DATA
+open 1 LPT1 1
+ioctl 1
+seek 1 2 0
+seek 1 1 0
+write 1 10 1
+seek 1 1 0
+seek 1 2 0
+seek 1 0 5
+seek 1 1 0
+write 1 3 1
+seek 1 1 0
+seek 1 1 fffffffe
+seek 1 2 2
+sftime 1 1d21 4a00
+ftime 1
+commit 1
+lock 1 0 5
+read 1 5
+close 1
+open 1 LPT1 0
+read 1 5
+write 1 3 1
+close 1
+attr LPT1
+dir LPT1 0
+del LPT1
+list
+open 1 X:\HELLO.TXT 40
+int 21 5f55 0 0 0
+list
+use X: \\W16HOST\DATA
+int 21 5f55 1 0 0
+list
+use X: \\W16HOST\DATA
+int 21 5f55 2 0 0
+list
+use X: \\W16HOST\DATA
+int 21 5f55 3 0 0
+list
+read 1 5
+close 1
+use X: \\W16HOST\DATA
+int 21 5f55 1 0 0
+list
+use X: \\W16HOST\DATA
+int 21 5f55 0 0 0
+list
+use X: \\W16HOST\DATA
+int 21 5f56 0 0 0
+int 21 5f57 0 0 0
+int 21 5f58 0 0 0
+int 21 5f5a 0 0 0
+list
+mmake \MAILSLOT\W16T 200
+mmake \MAILSLOT\W16T 200
+mwrite \MAILSLOT\W16T aaaaaaaaaabbbbbbbbbbccccccccccddddddddddeeeeeeeeeeffffffffffgggggggggghhhhhhhhhhiiiiiiiiiijjjjjjjjjjkkkkkkkkkkllllllllllmmmmmmmmmm 2
+mwrite \MAILSLOT\W16T aaaaaaaaaabbbbbbbbbbccccccccccddddddddddeeeeeeeeeeffffffffffgggggggggghhhhhhhhhhiiiiiiiiiijjjjjjjjjj 2
+mwrite \MAILSLOT\w16t aaaaaaaaaabbbbbbbbbbccccccccccddddddddddeeeeeeeeeeffffffffffgggggggggghhhhhhhhhhiiiiiiiiiijjjjjjjjjj 2
+mwrite \MAILSLOT\W16T aaaaaaaaaabbbbbbbbbbccccccccccddddddddddeeeeeeeeeeffffffffffgggggggggghhhhhhhhhhiiiiiiiiiijjjjjjjjjj 2
+mwrite \MAILSLOT\W16T aaaaaaaaaabbbbbbbbbbccccccccccddddddddddeeeeeeeeeeffffffffffgggggggggghhhhhhhhhhiiiiiiiiiijjjjjjjjjj 2
+mwrite \MAILSLOT\W16T aaaaaaaaaabbbbbbbbbbccccccccccddddddddddeeeeeeeeeeffffffffffgggggggggghhhhhhhhhhiiiiiiiiiijjjjjjjjjj 2
+minfo
+mread 10
+minfo
+mdel
+mmake \MAILSLOT\W16T 81
+mmake MAILSLOT\W16T 200
+mmake \MAILSLOT\A\B 200
+mdel
