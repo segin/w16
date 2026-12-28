@@ -48,7 +48,9 @@ typedef int (__far __pascal *FARPROC)();
 #define MAKELONG(lo, hi) ((DWORD)(((WORD)(lo)) | ((DWORD)((WORD)(hi))) << 16))
 /* a far pointer from selector and offset (util.c; a cast of a long with a
    constant zero high word became DS:offset with OpenWatcom) */
+/* a far pointer of its halves: no code at all, the registers renamed */
 void __far *mk_fp(WORD sel, WORD off);
+#pragma aux mk_fp = parm [dx] [ax] value [dx ax] modify exact [];
 #define MAKELP(sel, off) mk_fp(sel, off)
 #define MAKEINTRESOURCE(i) ((LPCSTR)MAKELP(0, i))
 #define SELECTOROF(p) ((WORD)((DWORD)(p) >> 16))
@@ -876,7 +878,7 @@ BOOL mf_stretchdib(HDC h, int xd, int yd, int wd, int hd, int xs, int ys, int ws
 /* util */
 void gdi_log(const char __far *s);
 void gdi_loghex(const char __far *what, WORD v);
-void mem_copy(void __far *d, const void __far *s, WORD n);
+void mem_copy(void __far *d, const void __far *s, WORD n);     /* forwards */
 void mem_set(void __far *d, BYTE v, WORD n);
 int str_icmp(const char __far *a, const char __far *b);
 int str_nicmp(const char __far *a, const char __far *b, int n);

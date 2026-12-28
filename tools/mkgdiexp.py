@@ -4,7 +4,7 @@
 Every ordinal Windows 3.1's GDI exports (docs/exports/GDI.txt, "yes" in
 the 3.1 column; names as the real module's name tables have them) is
 exported: by the C function implementing it, found in gdi/*.c by its
-"/* GDI.n */" comment (or the ATTR/ORGEXT/GETPT macros of gdi/dc.c), or
+"/* GDI.n */" comment (or the macros of gdi/dc.c, MACROS), or
 else by a stub that records the call (gdi_unimpl) and returns 0.
 
 The argument bytes of each export (Pascal: the callee pops them) are
@@ -42,6 +42,11 @@ def arg_bytes(params):
     return n
 
 
+# gdi/dc.c's macros that make exported functions (name, ordinal, ...), and the
+# argument bytes of the functions; ATTR(X, ...) makes GetX
+MACROS = [('ORGEXT', 6), ('GETPT', 2), ('SETATTR', 4), ('EXGET', 6), ('EXSET', 10)]
+
+
 def implemented():
     out = {}
     for f in sorted(glob.glob(os.path.join(ROOT, 'gdi', '*.c'))):
@@ -50,10 +55,9 @@ def implemented():
             out[int(m.group(3))] = (m.group(1), arg_bytes(m.group(2)), f)
         for m in re.finditer(r'^ATTR\((\w+),\s*(\d+),', s, re.M):
             out[int(m.group(2))] = ('Get' + m.group(1), 2, f)
-        for m in re.finditer(r'^ORGEXT\((\w+),\s*(\d+),', s, re.M):
-            out[int(m.group(2))] = (m.group(1), 6, f)
-        for m in re.finditer(r'^GETPT\((\w+),\s*(\d+),', s, re.M):
-            out[int(m.group(2))] = (m.group(1), 2, f)
+        for macro, nb in MACROS:
+            for m in re.finditer(r'^' + macro + r'\((\w+),\s*(\d+),', s, re.M):
+                out[int(m.group(2))] = (m.group(1), nb, f)
     return out
 
 

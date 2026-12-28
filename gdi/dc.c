@@ -1,32 +1,81 @@
-/*
- * dc.c - device contexts: creation, attributes, mapping, clipping, the
- * visible region and the other DC services USER uses, SaveDC/RestoreDC
- * and GetDCState/SetDCState.
+/**
+ * @file dc.c
+ * @brief Device contexts: creation, attributes, mapping, clipping, the visible region
+ *        and the other DC services USER uses, SaveDC/RestoreDC and
+ *        GetDCState/SetDCState.
  *
- * Observed on 3.1 (GD1/GD2 at boot, tests/gdi): a new DC gets the
- * physical colours of white (background) and black (text) from the
- * driver's ColorInfo; the default brush (white), pen (black) and font
- * (System) are realized for the device; USER gives each DC it caches a
- * visible region in screen coordinates (SelectVisRgn) and its origin
- * (SetDCOrg), and on ReleaseDC resets it with SetDCState from a state it
- * took with GetDCState at start-up (Schulman ch. 8). Output goes to the
- * driver at screen coordinates (logical -> device + DC origin), clipped to
- * the visible region and the program's clip region.
+ * Observed on 3.1 (GD1/GD2 at boot, tests/gdi): a new DC gets the physical colours of
+ * white (background) and black (text) from the driver's ColorInfo; the default brush
+ * (white), pen (black) and font (System) are realized for the device; USER gives each DC
+ * it caches a visible region in screen coordinates (SelectVisRgn) and its origin
+ * (SetDCOrg), and on ReleaseDC resets it with SetDCState from a state it took with
+ * GetDCState at start-up (Schulman ch. 8). Output goes to the driver at screen
+ * coordinates (logical -> device + DC origin), clipped to the visible region and the
+ * program's clip region.
+ *
+ * The comment after an exported function's parameters, and the macros' second argument,
+ * are its ordinal: tools/mkgdiexp.py makes the export table from them.
  */
 #include "gdi.h"
 
+/** What a DC's hook is told (Schulman ch. 8), and SetHookFlags' flags. */
 #define DCHC_INVALIDVISRGN 1
 #define DCHC_DELETEDC 2
 #define DCHF_INVALIDATEVISRGN 1
 #define DCHF_VALIDATEVISRGN 2
+typedef WORD (__far __pascal *DCHOOK)(HDC, WORD, DWORD, DWORD);
 
-
-/* boundsFlags: a program's bounds are being accumulated; they were reset
-   (or begun) once */
+/** boundsFlags: a program's bounds are being accumulated; they were reset (or begun)
+ *  once. */
 #define BF_ON 1
 #define BF_RESET 2
+/** GetBoundsRect's and SetBoundsRect's flags (3.1 SDK), and USER's: the bounds of its
+ *  own, in screen coordinates. */
+#define DCB_RESET       0x0001
+#define DCB_ACCUMULATE  0x0002
+#define DCB_SET         0x0003
+#define DCB_ENABLE      0x0004
+#define DCB_DISABLE     0x0008
+#define DCB_SCREEN      0x8000
 
-/* one validation (obj_get's): the DC begins with its OBJHDR */
+/** Mapping modes; from MM_ISOTROPIC on a program sets the extents. */
+#define MM_TEXT         1
+#define MM_LOMETRIC     2
+#define MM_TWIPS        6
+#define MM_ISOTROPIC    7
+#define MM_ANISOTROPIC  8
+/** A new DC's other modes. */
+#define R2_COPYPEN      13
+#define OPAQUE          2
+#define ABSOLUTE        1
+#define ALTERNATE       1
+#define BLACKONWHITE    1
+/** The stock objects a new DC has. */
+#define WHITE_BRUSH     0
+#define BLACK_PEN       7
+#define SYSTEM_FONT     13
+#define DEFAULT_PALETTE 15
+/** Brush styles; a pen's last one. */
+#define BS_SOLID        0
+#define BS_HOLLOW       1
+#define BS_HATCHED      2
+#define BS_PATTERN      3
+#define BS_DIBPATTERN   5
+#define PS_LAST         6
+/** GetDeviceCaps: TECHNOLOGY, a metafile's; the last index. */
+#define TECHNOLOGY      2
+#define DT_METAFILE     5
+#define CAPS_LAST       0x6C
+#define RC_BANDING      0x0002
+/** What SetBkColor and others answer for a bad DC. */
+#define BAD_COLOR       0x80000000L
+
+static void drop_saved(LPDC dc);
+
+/**
+ * @brief A DC, validated: the DC begins with its OBJHDR (one validation, obj_get's).
+ *        @return NULL for what is no DC; good until an object is made in GDI's DGROUP
+ */
 LPDC dc_get(HDC h)
 {
     LPOBJHDR o = obj_get(h, 0);
@@ -42,40 +91,45 @@ LPDC dc_get(HDC h)
 
 static HDC dcs;
 
+/** @brief The first DC of the list. */
 HDC dc_first(void)
 {
     return dcs;
 }
 
+/** @brief Puts a DC on the list. */
 static void dc_link(HDC h)
 {
-    LPDC dc = dc_get(h);
-    dc->hLink = dcs;
+    dc_get(h)->hLink = dcs;
     dcs = h;
 }
 
-static void dc_unlink(HDC h)
+/** @brief A walk over the list: the DC of a link. @return NULL at the end */
+static LPDC dc_at(HDC h)
 {
-    HDC cur = dcs;
-    LPDC prev = 0, dc;
-    while (cur && (dc = dc_get(cur)) != 0) {
-        if (cur == h) {
-            if (prev)
-                prev->hLink = dc->hLink;
-            else
-                dcs = dc->hLink;
-            return;
-        }
-        prev = dc;
-        cur = dc->hLink;
-    }
+    return h ? dc_get(h) : (LPDC)0;
 }
 
+/** @brief Takes a DC off the list. */
+static void dc_unlink(HDC h)
+{
+    LPDC dc = dc_get(h), p;
+    if (dcs == h) {
+        dcs = dc->hLink;
+        return;
+    }
+    for (p = dc_at(dcs); p; p = dc_at(p->hLink))
+        if (p->hLink == h) {
+            p->hLink = dc->hLink;
+            return;
+        }
+}
+
+/** @brief Whether any DC has a pen, brush or font selected. */
 int dc_uses(HANDLE h)
 {
-    HDC l;
     LPDC dc;
-    for (l = dcs; l && (dc = dc_get(l)) != 0; l = dc->hLink)
+    for (dc = dc_at(dcs); dc; dc = dc_at(dc->hLink))
         if (dc->hPen == h || dc->hBrush == h || dc->hFont == h)
             return 1;
     return 0;
@@ -83,16 +137,28 @@ int dc_uses(HANDLE h)
 
 /* ---- realized objects: the driver's blocks, in GDI's heaps ---- */
 
+/** @brief Frees a realized object, the driver told. @param style OBJ_ */
 static void phys_free(LPDC dc, XP __far *ph, int style)
 {
-    if (*ph) {
-        BYTE __far *p = xptr(*ph);
-        ((DRVREALIZE)dc->dev->fn[DRV_REALIZEOBJECT])(dc->lpPDevice, -style, p, p, 0);
-        xfree(*ph);
-        *ph = 0;
-    }
+    BYTE __far *p;
+    if (!*ph)
+        return;
+    p = xptr(*ph);
+    ((DRVREALIZE)dc->dev->fn[DRV_REALIZEOBJECT])(dc->lpPDevice, -style, p, p, 0);
+    xfree(*ph);
+    *ph = 0;
 }
 
+/**
+ * @brief Has the driver realize an object, in a block of the size it asks for.
+ *
+ * The DC is in DGROUP, or with ExtendedGdiHeap in GDI's heaps, where a block does not
+ * move: its pointer stays good over these allocations.
+ * @param style OBJ_
+ * @param in    the logical object
+ * @param xf    what goes with it: a pen's again, a brush's origin
+ * @return the block, 0 if there is none
+ */
 static XP phys_realize(LPDC dc, int style, void __far *in, LPVOID xf)
 {
     DRVREALIZE rz = (DRVREALIZE)dc->dev->fn[DRV_REALIZEOBJECT];
@@ -107,92 +173,108 @@ static XP phys_realize(LPDC dc, int style, void __far *in, LPVOID xf)
     return x;
 }
 
-/* (the DC is in DGROUP, or with ExtendedGdiHeap in GDI's heaps, where a
-   block does not move: its pointer stays good over these allocations) */
+/** @brief The DC's realized pen, realized now if need be. @return NULL without one */
 LPVOID dc_ppen(LPDC dc)
 {
     LPPENOBJ p = obj_sel(dc->hPen, PEN_MAGIC);
+    LOGPEN lp;
     if (!p)
         return 0;
     if (dc->hPPenOf != dc->hPen || !dc->xPPen) {
-        LOGPEN lp = p->lp;
-        XP x;
+        lp = p->lp;
         lp.lopnColor = dev_rgb(dc, lp.lopnColor);
-        if ((WORD)lp.lopnStyle > 6)     /* (no such style: a solid line) */
+        if (lp.lopnStyle > PS_LAST)     /* (no such style: a solid line) */
             lp.lopnStyle = 0;
         phys_free(dc, &dc->xPPen, OBJ_PEN);
-        x = phys_realize(dc, OBJ_PEN, &lp, &lp);
-        dc->xPPen = x;
+        dc->xPPen = phys_realize(dc, OBJ_PEN, &lp, &lp);
         dc->hPPenOf = dc->hPen;
     }
     return dc->xPPen ? xptr(dc->xPPen) : 0;
 }
 
-/* LBRUSH as 3.1 passes it (GD1): lbColor the logical colour (for
-   BS_PATTERN the far pointer to the pattern's PBITMAP, lbHatch its global
-   handle), lbBkColor the DC's physical background colour */
+/** A brush as 3.1 passes it to the driver (GD1). */
 #pragma pack(push, 1)
-typedef struct { short lbStyle; DWORD lbColor; short lbHatch; DWORD lbBkColor; } LBRUSH;
+typedef struct {
+    short lbStyle;              /* BS_ */
+    DWORD lbColor;              /* the logical colour; BS_PATTERN: the far pointer to
+                                   the pattern's PBITMAP */
+    short lbHatch;              /* the hatch; BS_PATTERN: the bits' global handle */
+    DWORD lbBkColor;            /* the DC's physical background colour */
+} LBRUSH;
 #pragma pack(pop)
 
+/** @brief Describes a brush for the driver. */
+static void brush_desc(LPDC dc, LPBRUSHOBJ b, LBRUSH *lb)
+{
+    lb->lbStyle = b->lb.lbStyle;
+    lb->lbHatch = b->lb.lbHatch;
+    lb->lbBkColor = dc->dm.bkColor;
+    if (lb->lbStyle == BS_PATTERN || lb->lbStyle == BS_DIBPATTERN) {
+        lb->lbStyle = BS_PATTERN;       /* (a DIB pattern: as its bitmap's) */
+        lb->lbColor = (DWORD)(LPVOID)GlobalLock(b->hPatBits);
+        GlobalUnlock(b->hPatBits);
+        lb->lbHatch = b->hPatBits;
+        return;
+    }
+    if (lb->lbStyle != BS_HATCHED) {
+        lb->lbHatch = 0;
+        if (lb->lbStyle != BS_HOLLOW)   /* (no such style: solid) */
+            lb->lbStyle = BS_SOLID;
+    }
+    lb->lbColor = dev_rgb(dc, b->lb.lbColor);
+}
+
+/**
+ * @brief The origin a brush is realized at: the DC's brush origin when the brush is first
+ *        realized, then kept, in this DC and others of the same kind, until
+ *        UnrealizeObject.
+ *
+ * GD15 on 3.1: SetBrushOrg alone changed nothing for a brush already used, nor did
+ * another window's DC; a memory DC realized it again at its own origin.
+ * @return y in the high word, x in the low one
+ */
+static LPVOID brush_org(LPDC dc, LPBRUSHOBJ b)
+{
+    WORD kind = (dc->flags & DCF_MEMORY) ? BRUSH_ORGMEM : 0;
+    if (!(b->wOrgLock & BRUSH_ORGLOCK) || (b->wOrgLock & BRUSH_ORGMEM) != kind)
+        b->wOrgLock = BRUSH_ORGLOCK | kind | (dc->brushOrg.x & 7) | ((dc->brushOrg.y & 7) << 3);
+    return MAKELP((b->wOrgLock >> 3) & 7, b->wOrgLock & 7);
+}
+
+/** @brief The DC's realized brush, realized now if need be. @return NULL without one */
 LPVOID dc_pbrush(LPDC dc)
 {
     LPBRUSHOBJ b = obj_sel(dc->hBrush, BRUSH_MAGIC);
+    LPVOID org;
+    LBRUSH lb;
     if (!b)
         return 0;
     if (dc->hPBrushOf != dc->hBrush || !dc->xPBrush || dc->lpPDevOfBrush != dc->lpPDevice) {
-        LBRUSH lb;
-        XP x;
-        WORD kind = (dc->flags & DCF_MEMORY) ? BRUSH_ORGMEM : 0;
-        lb.lbStyle = b->lb.lbStyle;
-        lb.lbColor = b->lb.lbColor;
-        lb.lbHatch = b->lb.lbHatch;
-        lb.lbBkColor = dc->dm.bkColor;
-        if (lb.lbStyle == 3 || lb.lbStyle == 5) {   /* (a DIB pattern: as its bitmap's) */
-            lb.lbStyle = 3;
-            lb.lbColor = (DWORD)(LPVOID)GlobalLock(b->hPatBits);
-            GlobalUnlock(b->hPatBits);
-            lb.lbHatch = b->hPatBits;
-        } else {
-            if (lb.lbStyle != 1 && lb.lbStyle != 2)     /* (no such style: solid) */
-                lb.lbStyle = 0;
-            if (lb.lbStyle != 2)
-                lb.lbHatch = 0;
-            lb.lbColor = dev_rgb(dc, lb.lbColor);
-        }
-        /* the origin: the DC's brush origin when the brush is first
-           realized, then kept, in this DC and others of the same kind,
-           until UnrealizeObject (GD15 on 3.1: SetBrushOrg alone changed
-           nothing for a brush already used, nor did another window's DC;
-           a memory DC realized it again at its own origin) */
-        if (!(b->wOrgLock & BRUSH_ORGLOCK) || (b->wOrgLock & BRUSH_ORGMEM) != kind)
-            b->wOrgLock = BRUSH_ORGLOCK | kind | (dc->brushOrg.x & 7) | ((dc->brushOrg.y & 7) << 3);
+        brush_desc(dc, b, &lb);
+        org = brush_org(dc, b);
         phys_free(dc, &dc->xPBrush, OBJ_BRUSH);
-        x = phys_realize(dc, OBJ_BRUSH, &lb, MAKELP((b->wOrgLock >> 3) & 7, b->wOrgLock & 7));
-        dc->xPBrush = x;
+        dc->xPBrush = phys_realize(dc, OBJ_BRUSH, &lb, org);
         dc->hPBrushOf = dc->hBrush;
         dc->lpPDevOfBrush = dc->lpPDevice;
     }
     return dc->xPBrush ? xptr(dc->xPBrush) : 0;
 }
 
-/* UnrealizeObject or DeleteObject of a brush: DCs realize it again */
+/** @brief UnrealizeObject or DeleteObject of a brush: DCs realize it again. */
 void dc_brush_changed(HBRUSH h)
 {
-    HDC l;
     LPDC dc;
-    for (l = dcs; l && (dc = dc_get(l)) != 0; l = dc->hLink)
+    for (dc = dc_at(dcs); dc; dc = dc_at(dc->hLink))
         if (dc->hPBrushOf == h)
             dc->hPBrushOf = 0;
 }
 
-/* a palette device: the palette h was selected or realized again: the
-   DCs using it map their colours, pens and brushes again */
+/** @brief A palette device: a palette was selected or realized again: the DCs using it
+ *         map their colours, pens and brushes again. */
 void dc_palette_changed(HPALETTE h)
 {
-    HDC l;
     LPDC dc;
-    for (l = dcs; l && (dc = dc_get(l)) != 0; l = dc->hLink)
+    for (dc = dc_at(dcs); dc; dc = dc_at(dc->hLink))
         if (dc->hPal == h && pal_on(dc)) {
             dc->hPPenOf = 0;
             dc->hPBrushOf = 0;
@@ -200,35 +282,62 @@ void dc_palette_changed(HPALETTE h)
         }
 }
 
-void dc_set_device_colors(LPDC dc)
+/** @brief Maps the DC's background colour; when it changes, the brush is realized again
+ *         with it (a hatched brush's background: GD5 on 3.1). */
+static void map_bk(LPDC dc)
 {
     DWORD pc = dev_colorinfo(dc, dc->dm.LbkColor);
     if (pc != dc->dm.bkColor)
-        dc->hPBrushOf = 0;              /* realized again with the background colour */
+        dc->hPBrushOf = 0;
     dc->dm.bkColor = pc;
+}
+
+/** @brief Maps the DC's colours to the device's. */
+void dc_set_device_colors(LPDC dc)
+{
+    map_bk(dc);
     dc->dm.TextColor = dev_colorinfo(dc, dc->dm.LTextColor);
 }
 
 /* ---- creation ---- */
 
+/** @brief Gives a DC, its other fields 0, a new one's objects and modes. */
 static void dc_defaults(LPDC dc)
 {
-    dc->hPen = stock[7];
-    dc->hBrush = stock[0];
-    dc->hFont = stock[13];
-    dc->hPal = stock[15];
-    dc->dm.Rop2 = 13;                   /* R2_COPYPEN */
-    dc->dm.bkMode = 2;                  /* OPAQUE */
+    dc->hPen = stock[BLACK_PEN];
+    dc->hBrush = stock[WHITE_BRUSH];
+    dc->hFont = stock[SYSTEM_FONT];
+    dc->hPal = stock[DEFAULT_PALETTE];
+    dc->dm.Rop2 = R2_COPYPEN;
+    dc->dm.bkMode = OPAQUE;
     dc->dm.LbkColor = RGB(255, 255, 255);
     dc->dm.LTextColor = 0;
     dc->wndExt.x = dc->wndExt.y = 1;
     dc->vpExt.x = dc->vpExt.y = 1;
-    dc->mapMode = 1;                    /* MM_TEXT */
-    dc->relAbs = 1;                     /* ABSOLUTE */
-    dc->polyFill = 1;                   /* ALTERNATE */
-    dc->stretchMode = 1;                /* BLACKONWHITE */
+    dc->mapMode = MM_TEXT;
+    dc->relAbs = ABSOLUTE;
+    dc->polyFill = ALTERNATE;
+    dc->stretchMode = BLACKONWHITE;
 }
 
+/** @brief Gives a DC a device. */
+static void dc_set_dev(LPDC dc, NPDEVICE dev, LPVOID lpPDevice)
+{
+    dc->dev = dev;
+    dc->lpPDevice = lpPDevice;
+    dc->planes = (BYTE)dev->info.dpPlanes;
+    dc->bitsPixel = (BYTE)dev->info.dpBitsPixel;
+}
+
+/** @brief Frees a region, if there is one. */
+static void drop_rgn(HRGN h)
+{
+    if (h)
+        rgn_free(h);
+}
+
+/** @brief Makes a DC on a device. @param lpPDevice the device's PDEVICE, or a memory
+ *         DC's bitmap @param flags DCF_ @return 0 without memory */
 static HDC dc_new(NPDEVICE dev, LPVOID lpPDevice, WORD flags)
 {
     HRGN vis = rgn_new(0, 0, dev->info.dpHorzRes, dev->info.dpVertRes);
@@ -236,29 +345,22 @@ static HDC dc_new(NPDEVICE dev, LPVOID lpPDevice, WORD flags)
     HDC h = rao ? obj_alloc(DC_MAGIC, sizeof(DC)) : 0;
     LPDC dc;
     if (!h) {
-        if (vis)
-            rgn_free(vis);
-        if (rao)
-            rgn_free(rao);
+        drop_rgn(vis);
+        drop_rgn(rao);
         return 0;
     }
     dc = dc_get(h);
     dc->flags = flags;
-    dc->dev = dev;
-    dc->lpPDevice = lpPDevice;
+    dc_set_dev(dc, dev, lpPDevice);
     dc->owner = GetCurrentTask();
-    dc->planes = (BYTE)dev->info.dpPlanes;
-    dc->bitsPixel = (BYTE)dev->info.dpBitsPixel;
     dc_defaults(dc);
     dc->hVisRgn = vis;
     dc->hRao = rao;
     dc_set_device_colors(dc);
     dc_pbrush(dc);
-    dc = dc_get(h);
-    dc_ppen(dc);
-    dc = dc_get(h);
+    dc_ppen(dc_get(h));
     if (!(flags & DCF_PRINTER))         /* (a printer's when it is first used: GD20) */
-        font_realize(dc);
+        font_realize(dc_get(h));
     dc_link(h);
     return h;
 }
@@ -316,7 +418,7 @@ static HDC dc_create(LPCSTR driver, LPCSTR device, LPCSTR output, const void __f
     dc = dc_get(h);
     if (ic)
         obj_set_magic(h, DISDC_MAGIC);
-    else if (printer && (d->info.dpRaster & 0x0002)) {  /* RC_BANDING: print.c */
+    else if (printer && (d->info.dpRaster & RC_BANDING)) {          /* print.c */
         dc->flags |= DCF_BANDING;
         obj_set_magic(h, META_MAGIC);
         band_begin(h);
@@ -324,16 +426,19 @@ static HDC dc_create(LPCSTR driver, LPCSTR device, LPCSTR output, const void __f
     return h;
 }
 
+/** @brief CreateDC. Exported through atm.asm. */
 HDC GDIAPI CreateDC(LPCSTR driver, LPCSTR device, LPCSTR output, const void __far *init) /* GDI.53 */
 {
     return dc_create(driver, device, output, init, FALSE);
 }
 
+/** @brief CreateIC. */
 HDC GDIAPI CreateIC(LPCSTR driver, LPCSTR device, LPCSTR output, const void __far *init) /* GDI.153 */
 {
     return dc_create(driver, device, output, init, TRUE);
 }
 
+/** @brief CreateCompatibleDC. GD5: 3.1 fails for a handle that is no DC. */
 HDC GDIAPI CreateCompatibleDC(HDC hdc)                             /* GDI.52 */
 {
     LPDC src = hdc ? dc_get(hdc) : (LPDC)0;
@@ -357,26 +462,53 @@ HDC GDIAPI CreateCompatibleDC(HDC hdc)                             /* GDI.52 */
     return h;
 }
 
-static void saved_free(XP x);
+/** @brief Tells a DC's hook something. */
+static void tell_hook(HDC hdc, LPDC dc, WORD code)
+{
+    ((DCHOOK)dc->hook)(hdc, code, dc->hookData, 0);
+}
 
+/** @brief Frees SaveVisRgn's copies. (A chain broken by a program's DeleteObject
+ *         ends.) */
+static void drop_saved_vis(HRGN vis)
+{
+    LPOBJHDR v = vis ? obj_get(vis, RGN_MAGIC) : 0, t;
+    HRGN top;
+    while (v && (top = v->hNext) != 0) {
+        t = obj_get(top, RGN_MAGIC);
+        v->hNext = t ? t->hNext : 0;
+        if (t)
+            rgn_free(top);
+        v = obj_get(vis, RGN_MAGIC);
+    }
+}
+
+/** @brief Takes a DC's bitmap out of it. */
+static void unselect_bitmap(HDC hdc, HBITMAP h)
+{
+    LPBITMAPOBJ bm = obj_sel(h, BITMAP_MAGIC);
+    if (bm && bm->hdcSel == hdc) {
+        bm->hdcSel = 0;
+        bm->bSelected = 0;
+    }
+}
+
+/** @brief DeleteDC. GetDCState's copy has no device reference, regions or realized
+ *         objects of its own (state_new), only its clip region. */
 BOOL GDIAPI DeleteDC(HDC hdc)                                      /* GDI.68 */
 {
     LPDC dc = dc_get(hdc);
-    LPBITMAPOBJ bm;
-    HRGN vis;
-    HANDLE pen, brush, font, bitmap;
+    HANDLE had[4];
+    int i;
     if (!dc)
         return FALSE;
     if (dc->flags & DCF_STATE) {
-        /* GetDCState's copy: no device reference, regions or realized
-           objects of its own (state_new), only its clip region */
-        if (dc->hClipRgn)
-            rgn_free(dc->hClipRgn);
+        drop_rgn(dc->hClipRgn);
         obj_free(hdc);
         return TRUE;
     }
     if (dc->hook)
-        ((WORD (__far __pascal *)(HDC, WORD, DWORD, DWORD))dc->hook)(hdc, DCHC_DELETEDC, dc->hookData, 0);
+        tell_hook(hdc, dc, DCHC_DELETEDC);
     dc = dc_get(hdc);
     if (!dc)
         return FALSE;
@@ -384,104 +516,80 @@ BOOL GDIAPI DeleteDC(HDC hdc)                                      /* GDI.68 */
         band_drop(hdc);
         dc = dc_get(hdc);
     }
-    while (dc->xSaved) {                /* the SaveDC stack */
-        XP x = dc->xSaved;
-        dc->xSaved = ((SAVEDDC __far *)xptr(x))->dc.xSaved;
-        saved_free(x);
-    }
-    vis = dc->hVisRgn;
-    for (;;) {                          /* SaveVisRgn's (a chain broken by
-                                           a program's DeleteObject ends) */
-        LPOBJHDR v = vis ? obj_get(vis, RGN_MAGIC) : 0, t;
-        HRGN top = v ? v->hNext : 0;
-        if (!top)
-            break;
-        t = obj_get(top, RGN_MAGIC);
-        v->hNext = t ? t->hNext : 0;
-        if (t)
-            rgn_free(top);
-    }
+    drop_saved(dc);
+    drop_saved_vis(dc->hVisRgn);
     phys_free(dc, &dc->xPPen, OBJ_PEN);
     phys_free(dc, &dc->xPBrush, OBJ_BRUSH);
-    pen = dc->hPen;
-    brush = dc->hBrush;
-    font = dc->hFont;
-    bitmap = dc->hBitmap;
-    bm = obj_sel(dc->hBitmap, BITMAP_MAGIC);
-    if (bm && bm->hdcSel == hdc) {
-        bm->hdcSel = 0;
-        bm->bSelected = 0;
-    }
-    if (dc->hClipRgn)
-        rgn_free(dc->hClipRgn);
-    if (dc->hVisRgn)
-        rgn_free(dc->hVisRgn);
-    if (dc->hRao)
-        rgn_free(dc->hRao);
+    had[0] = dc->hPen;
+    had[1] = dc->hBrush;
+    had[2] = dc->hFont;
+    had[3] = dc->hBitmap;
+    unselect_bitmap(hdc, dc->hBitmap);
+    drop_rgn(dc->hClipRgn);
+    drop_rgn(dc->hVisRgn);
+    drop_rgn(dc->hRao);
     dev_close(dc->dev);
     dc_unlink(hdc);
     obj_free(hdc);
-    obj_reap(pen);                      /* deleted while this DC had them */
-    obj_reap(brush);
-    obj_reap(font);
-    obj_reap(bitmap);
+    for (i = 0; i < 4; i++)             /* deleted while this DC had them */
+        obj_reap(had[i]);
     font_reap();                        /* a removed font this DC kept */
     return TRUE;
 }
 
 /* ---- the composite clip region (vis & clip): "Rao" (Schulman) ---- */
 
+/** @brief The composite region must be made again. */
 void dc_rao_invalidate(LPDC dc)
 {
     dc->raoValid = 0;
 }
 
-/* call USER's DC hook when the visible region was invalidated */
+/** @brief The DC, USER's hook called first when its visible region was invalidated. */
 static LPDC dc_validate(HDC hdc)
 {
     LPDC dc = dc_get(hdc);
     if (dc && dc->hook && (dc->hookFlags & DCHF_INVALIDATEVISRGN)) {
         dc->hookFlags &= ~DCHF_INVALIDATEVISRGN;
-        ((WORD (__far __pascal *)(HDC, WORD, DWORD, DWORD))dc->hook)(hdc, DCHC_INVALIDVISRGN,
-                                                                      dc->hookData, 0);
+        tell_hook(hdc, dc, DCHC_INVALIDVISRGN);
         dc = dc_get(hdc);
     }
     return dc;
 }
 
+/** @brief Cuts a DC's composite region to the device's surface: the screen, or the
+ *         selected bitmap. Drivers do not clip to it themselves, and output past x = 639
+ *         would wrap into the next scan line. */
+static void cut_to_surface(LPDC dc)
+{
+    LPPBITMAP pb = dc->lpPDevice;
+    if (dc->flags & DCF_MEMORY)
+        rgn_op_rect(dc->hRao, 0, 0, pb->bmWidth, pb->bmHeight, RGN_AND);
+    else
+        rgn_op_rect(dc->hRao, 0, 0, dc->dev->info.dpHorzRes, dc->dev->info.dpVertRes, RGN_AND);
+}
+
+/** @brief The DC's composite clip region, made now if need be; a GetDCState copy's is
+ *         empty. */
 LPRGN dc_rao(LPDC dc)
 {
-    static RGNDATA none;                /* a GetDCState copy's: empty */
+    static RGNDATA none;
     if (dc->flags & DCF_STATE)
         return (LPRGN)&none;
     if (!dc->raoValid) {
-        HRGN vis = dc->hVisRgn;
-        if (dc->hClipRgn) {
-            rgn_copy(dc->hRao, dc->hClipRgn);
-            rgn_combine(dc->hRao, dc->hRao, vis, RGN_AND);
-        } else
-            rgn_copy(dc->hRao, vis);
-        /* never past the device's surface (the screen, or the selected
-           bitmap): drivers do not clip to it themselves, and output past
-           x = 639 would wrap into the next scan line */
-        {
-            int w, h;
-            if (dc->flags & DCF_MEMORY) {
-                LPPBITMAP pb = dc->lpPDevice;
-                w = pb->bmWidth;
-                h = pb->bmHeight;
-            } else {
-                w = dc->dev->info.dpHorzRes;
-                h = dc->dev->info.dpVertRes;
-            }
-            rgn_op_rect(dc->hRao, 0, 0, w, h, RGN_AND);
-        }
+        rgn_copy(dc->hRao, dc->hClipRgn ? dc->hClipRgn : dc->hVisRgn);
+        if (dc->hClipRgn)
+            rgn_combine(dc->hRao, dc->hRao, dc->hVisRgn, RGN_AND);
+        cut_to_surface(dc);
         dc->raoValid = 1;
     }
     return rgn_ptr(dc->hRao);
 }
 
-/* the DC ready for output (hook called, composite region current) */
+/**
+ * @brief The DC ready for output: the hook called, the composite region current. @return
+ *        NULL for no DC, or GetDCState's copy
+ */
 LPDC dc_out(HDC hdc)
 {
     LPDC dc = dc_validate(hdc);
@@ -502,32 +610,39 @@ LPDC dc_draw(HDC hdc)
     return dc && !(dc->flags & DCF_IC) ? dc_out(hdc) : 0;
 }
 
-/** @brief A rectangle joined to a bounding one (empty: left >= right). */
-static void bounds_join(RECT __far *to, int l, int t, int r, int b)
+/** @brief Whether a bounding rectangle is empty (reset, nothing drawn since). */
+static BOOL bounds_empty(const RECT __far *b)
 {
-    if (to->left >= to->right || to->top >= to->bottom) {
-        to->left = l;
-        to->top = t;
-        to->right = r;
-        to->bottom = b;
-    } else {
-        if (l < to->left) to->left = l;
-        if (t < to->top) to->top = t;
-        if (r > to->right) to->right = r;
-        if (b > to->bottom) to->bottom = b;
-    }
+    return b->left >= b->right || b->top >= b->bottom;
 }
 
-/* accumulate output bounds (screen coordinates; GetBoundsRect): USER's
-   always, a program's while it has them on (DCB_ENABLE) */
+/** @brief A rectangle joined to a bounding one. */
+static void bounds_join(RECT __far *to, int l, int t, int r, int b)
+{
+    if (!bounds_empty(to)) {
+        l = min(l, to->left);
+        t = min(t, to->top);
+        r = max(r, to->right);
+        b = max(b, to->bottom);
+    }
+    to->left = l;
+    to->top = t;
+    to->right = r;
+    to->bottom = b;
+}
+
+/**
+ * @brief Accumulates output bounds (screen coordinates; GetBoundsRect): USER's always, a
+ *        program's while it has them on (DCB_ENABLE).
+ */
 void dc_update_bounds(LPDC dc, int l, int t, int r, int b)
 {
     LPRGN rao = rgn_ptr(dc->hRao);
     if (rao) {
-        if (l < rao->box.left) l = rao->box.left;
-        if (t < rao->box.top) t = rao->box.top;
-        if (r > rao->box.right) r = rao->box.right;
-        if (b > rao->box.bottom) b = rao->box.bottom;
+        l = max(l, rao->box.left);
+        t = max(t, rao->box.top);
+        r = min(r, rao->box.right);
+        b = min(b, rao->box.bottom);
     }
     if (l >= r || t >= b)
         return;
@@ -597,7 +712,7 @@ static int xform(int v, int org, int mul, int div, long add)
  */
 static void lp_to(LPDC dc, int __far *p, int n, int ox, int oy)
 {
-    if (dc->mapMode == 1) {
+    if (dc->mapMode == MM_TEXT) {
         long dx = (long)(int)(dc->vpOrg.x - dc->wndOrg.x) + ox;
         long dy = (long)(int)(dc->vpOrg.y - dc->wndOrg.y) + oy;
         for (; n-- > 0; p += 2) {
@@ -628,7 +743,7 @@ void dc_lp_to_sp(LPDC dc, int __far *p, int n)
 /** @brief Device coordinates to logical points (DPtoLP). */
 void dc_dp_to_lp(LPDC dc, int __far *p, int n)
 {
-    if (dc->mapMode == 1) {
+    if (dc->mapMode == MM_TEXT) {
         long dx = (int)(dc->vpOrg.x - dc->wndOrg.x), dy = (int)(dc->vpOrg.y - dc->wndOrg.y);
         for (; n-- > 0; p += 2) {
             p[0] = sat(p[0] - dx);
@@ -642,17 +757,19 @@ void dc_dp_to_lp(LPDC dc, int __far *p, int n)
     }
 }
 
-/* a logical width/height to device units (no origin) */
+/** @brief A logical width in device units (no origin). */
 int dc_scale_x(LPDC dc, int x)
 {
-    return dc->mapMode == 1 ? x : mul_div(x, dc->vpExt.x, dc->wndExt.x);
+    return dc->mapMode == MM_TEXT ? x : mul_div(x, dc->vpExt.x, dc->wndExt.x);
 }
 
+/** @brief A logical height in device units. */
 int dc_scale_y(LPDC dc, int y)
 {
-    return dc->mapMode == 1 ? y : mul_div(y, dc->vpExt.y, dc->wndExt.y);
+    return dc->mapMode == MM_TEXT ? y : mul_div(y, dc->vpExt.y, dc->wndExt.y);
 }
 
+/** @brief LPtoDP. Robustness: without points FALSE, where 3.1 faults. */
 BOOL GDIAPI LPtoDP(HDC hdc, POINT __far *p, int n)                 /* GDI.99 */
 {
     LPDC dc = dc_get(hdc);
@@ -664,6 +781,7 @@ BOOL GDIAPI LPtoDP(HDC hdc, POINT __far *p, int n)                 /* GDI.99 */
     return TRUE;
 }
 
+/** @brief DPtoLP. (As LPtoDP.) */
 BOOL GDIAPI DPtoLP(HDC hdc, POINT __far *p, int n)                 /* GDI.67 */
 {
     LPDC dc = dc_get(hdc);
@@ -698,83 +816,51 @@ ATTR(TextColor, 90, dm.LTextColor, COLORREF)
    SetTextAlign take any value (GD18, "attr": SetBkMode(dc, 0) answers the
    old mode and GetBkMode then 0: 3.1 checks nothing here); a mode no
    drawing call knows counts as its other one */
-int GDIAPI SetBkMode(HDC hdc, int m)                               /* GDI.2 */
+#define SETATTR(fn, ord, field, type, rec)                               \
+    type GDIAPI fn(HDC hdc, type v)                                      \
+    {                                                                    \
+        LPDC dc = dc_get(hdc);                                           \
+        type old;                                                        \
+        MF_ATTR(DWORD, mf_rec1(mf, rec, v))                              \
+        if (!dc)                                                         \
+            return 0;                                                    \
+        old = dc->field;                                                 \
+        dc->field = v;                                                   \
+        return old;                                                      \
+    }
+
+SETATTR(SetBkMode, 2, dm.bkMode, int, MR_SETBKMODE)
+SETATTR(SetROP2, 4, dm.Rop2, int, MR_SETROP2)
+SETATTR(SetRelAbs, 5, relAbs, int, MR_SETRELABS)
+SETATTR(SetPolyFillMode, 6, polyFill, int, MR_SETPOLYFILLMODE)
+SETATTR(SetStretchBltMode, 7, stretchMode, int, MR_SETSTRETCHBLTMODE)
+SETATTR(SetTextAlign, 346, textAlign, WORD, MR_SETTEXTALIGN)
+
+/** @brief A number without its sign. */
+static long mag(long v)
 {
-    LPDC dc = dc_get(hdc);
-    int old;
-    MF_ATTR(DWORD, mf_rec1(mf, MR_SETBKMODE, m))
-    if (!dc)
-        return 0;
-    old = dc->dm.bkMode;
-    dc->dm.bkMode = m;
-    return old;
+    return v < 0 ? -v : v;
 }
 
-int GDIAPI SetROP2(HDC hdc, int r)                                 /* GDI.4 */
-{
-    LPDC dc = dc_get(hdc);
-    int old;
-    MF_ATTR(DWORD, mf_rec1(mf, MR_SETROP2, r))
-    if (!dc)
-        return 0;
-    old = dc->dm.Rop2;
-    dc->dm.Rop2 = r;
-    return old;
-}
-
-int GDIAPI SetRelAbs(HDC hdc, int m)                               /* GDI.5 */
-{
-    LPDC dc = dc_get(hdc);
-    int old;
-    MF_ATTR(DWORD, mf_rec1(mf, MR_SETRELABS, m))
-    if (!dc)
-        return 0;
-    old = dc->relAbs;
-    dc->relAbs = m;
-    return old;
-}
-
-int GDIAPI SetPolyFillMode(HDC hdc, int m)                         /* GDI.6 */
-{
-    LPDC dc = dc_get(hdc);
-    int old;
-    MF_ATTR(DWORD, mf_rec1(mf, MR_SETPOLYFILLMODE, m))
-    if (!dc)
-        return 0;
-    old = dc->polyFill;
-    dc->polyFill = m;
-    return old;
-}
-
-int GDIAPI SetStretchBltMode(HDC hdc, int m)                       /* GDI.7 */
-{
-    LPDC dc = dc_get(hdc);
-    int old;
-    MF_ATTR(DWORD, mf_rec1(mf, MR_SETSTRETCHBLTMODE, m))
-    if (!dc)
-        return 0;
-    old = dc->stretchMode;
-    dc->stretchMode = m;
-    return old;
-}
-
-/* the character extra in the logical units of the mapping now: GD8 on
-   3.1 keeps only the device value (set as 6 in MM_TEXT, 3 at 2:1; set as
-   6 at 2:1, 12 back in MM_TEXT; the drawing as set). GD18: a negative
-   one comes back without its sign, and both ways are cut, not rounded
-   (2 at 9:7 is 2 dots, which are 1) */
+/**
+ * @brief The character extra in the logical units of the mapping now.
+ *
+ * GD8 on 3.1 keeps only the device value (set as 6 in MM_TEXT, 3 at 2:1; set as 6 at 2:1,
+ * 12 back in MM_TEXT; the drawing as set). GD18: a negative one comes back without its
+ * sign, and both ways are cut, not rounded (2 at 9:7 is 2 dots, which are 1).
+ */
 static int extra_logical(LPDC dc)
 {
-    long v = dc->dm.CharExtra;
-    if (v < 0)
-        v = -v;
-    if (dc->mapMode != 1 && dc->vpExt.x) {
-        long w = dc->wndExt.x, x = dc->vpExt.x;
-        v = v * (w < 0 ? -w : w) / (x < 0 ? -x : x);
-    }
+    long v = mag(dc->dm.CharExtra);
+    if (dc->mapMode != MM_TEXT && dc->vpExt.x)
+        v = v * mag(dc->wndExt.x) / mag(dc->vpExt.x);
     return (int)v;
 }
 
+/**
+ * @brief SetTextCharacterExtra. @return the old one; 0 for NULL (observed: US50), 8000h for
+ *        a bad DC
+ */
 int GDIAPI SetTextCharacterExtra(HDC hdc, int x)                   /* GDI.8 */
 {
     LPDC dc = dc_get(hdc);
@@ -786,71 +872,55 @@ int GDIAPI SetTextCharacterExtra(HDC hdc, int x)                   /* GDI.8 */
         return 0x8000;
     old = extra_logical(dc);
     dc->charExtra = x;
-    if (dc->mapMode == 1 || !dc->wndExt.x)
+    if (dc->mapMode == MM_TEXT || !dc->wndExt.x)
         dc->dm.CharExtra = x;
-    else {
-        long w = dc->wndExt.x, v = dc->vpExt.x;
-        dc->dm.CharExtra = (short)((long)x * (v < 0 ? -v : v) / (w < 0 ? -w : w));
-    }
+    else
+        dc->dm.CharExtra = (short)((long)x * mag(dc->vpExt.x) / mag(dc->wndExt.x));
     return old;
 }
 
+/** @brief GetTextCharacterExtra. */
 int GDIAPI GetTextCharacterExtra(HDC hdc)                          /* GDI.89 */
 {
     LPDC dc = dc_get(hdc);
     return dc ? extra_logical(dc) : 0;
 }
 
-WORD GDIAPI SetTextAlign(HDC hdc, WORD a)                          /* GDI.346 */
-{
-    LPDC dc = dc_get(hdc);
-    WORD old;
-    MF_ATTR(DWORD, mf_rec1(mf, MR_SETTEXTALIGN, a))
-    if (!dc)
-        return 0;
-    old = dc->textAlign;
-    dc->textAlign = a;
-    return old;
-}
-
+/** @brief SetTextJustification. BreakErr on 3.1 (GD8, GD1's log): count / 2 + 1 for
+ *         counts 1 to 5, 0 for 0. */
 int GDIAPI SetTextJustification(HDC hdc, int extra, int count)     /* GDI.10 */
 {
     LPDC dc = dc_get(hdc);
+    BOOL some = count > 0;
     MF_ATTR(DWORD, mf_rec2(mf, MR_SETTEXTJUSTIFICATION, count, extra))
     if (!dc)
         return 0;
     extra = dc_scale_x(dc, extra);
     dc->dm.TBreakExtra = extra;
     dc->dm.BreakCount = count;
-    if (count > 0) {
-        dc->dm.BreakExtra = extra / count;
-        dc->dm.BreakRem = extra % count;
-    } else {
-        dc->dm.BreakExtra = 0;
-        dc->dm.BreakRem = 0;
-    }
-    /* GD8 (GD1's log) on 3.1: count / 2 + 1 for counts 1 to 5, 0 for 0 */
-    dc->dm.BreakErr = count > 0 ? count / 2 + 1 : 0;
+    dc->dm.BreakExtra = some ? extra / count : 0;
+    dc->dm.BreakRem = some ? extra % count : 0;
+    dc->dm.BreakErr = some ? count / 2 + 1 : 0;
     return 1;
 }
 
+/** @brief SetBkColor. */
 COLORREF GDIAPI SetBkColor(HDC hdc, COLORREF c)                    /* GDI.1 */
 {
     LPDC dc = dc_get(hdc);
     COLORREF old;
-    DWORD pc;
     MF_ATTR(DWORD, mf_rec2(mf, MR_SETBKCOLOR, LOWORD(c), HIWORD(c)))
     if (!dc)
-        return 0x80000000L;
+        return BAD_COLOR;
     old = dc->dm.LbkColor;
     dc->dm.LbkColor = c;
-    pc = dev_colorinfo(dc, c);
-    if (pc != dc->dm.bkColor)           /* a hatched brush's background: the new colour (GD5 on 3.1) */
-        dc->hPBrushOf = 0;
-    dc->dm.bkColor = pc;
+    map_bk(dc);
     return old;
 }
 
+/**
+ * @brief SetTextColor. NULL: 0 (observed: US50; SetBkColor's is 80000000h)
+ */
 COLORREF GDIAPI SetTextColor(HDC hdc, COLORREF c)                  /* GDI.9 */
 {
     LPDC dc = dc_get(hdc);
@@ -859,41 +929,48 @@ COLORREF GDIAPI SetTextColor(HDC hdc, COLORREF c)                  /* GDI.9 */
     if (!hdc)
         return 0;                       /* observed (US50; SetBkColor's is 80000000h) */
     if (!dc)
-        return 0x80000000L;
+        return BAD_COLOR;
     old = dc->dm.LTextColor;
     dc->dm.LTextColor = c;
     dc->dm.TextColor = dev_colorinfo(dc, c);
     return old;
 }
 
+/** @brief GetNearestColor. A metafile's DC (GD9) and NULL (US50): 0 */
 COLORREF GDIAPI GetNearestColor(HDC hdc, COLORREF c)               /* GDI.154 */
 {
     LPDC dc = dc_get(hdc);
+    DRVCOLORINFO info;
     DWORD pc;
-    if (mf_dc(hdc) || !hdc)             /* GD9; NULL: 0 (US50) */
+    if (mf_dc(hdc) || !hdc)
         return 0;
     if (!dc)
-        return 0x80000000L;
-    if (!dc->dev->fn[DRV_COLORINFO])
+        return BAD_COLOR;
+    info = (DRVCOLORINFO)dc->dev->fn[DRV_COLORINFO];
+    if (!info)
         return 0;                       /* robustness: a driver without ColorInfo */
     if (pal_on(dc))
-        return pal_rgb(((DRVCOLORINFO)dc->dev->fn[DRV_COLORINFO])(dc->lpPDevice,
-                                                                  pal_color(dc, c), &pc));
-    return ((DRVCOLORINFO)dc->dev->fn[DRV_COLORINFO])(dc->lpPDevice, dev_rgb(dc, c), &pc);
+        return pal_rgb(info(dc->lpPDevice, pal_color(dc, c), &pc));
+    return info(dc->lpPDevice, dev_rgb(dc, c), &pc);
 }
 
+/**
+ * @brief GetDeviceCaps: a word of the device's GDIINFO (an odd index is the word there:
+ *        GD18). A metafile's DC (GD9): DT_METAFILE, every other index 0.
+ */
 int GDIAPI GetDeviceCaps(HDC hdc, int i)                           /* GDI.80 */
 {
     LPDC dc = dc_get(hdc);
     if (mf_dc(hdc))                     /* GD9: DT_METAFILE, every other index 0 */
-        return i == 2 ? 5 : 0;
-    if (!dc || i < 0 || i > 0x6C)       /* (an odd index is the word there: GD18) */
+        return i == TECHNOLOGY ? DT_METAFILE : 0;
+    if (!dc || i < 0 || i > CAPS_LAST)       /* (an odd index is the word there: GD18) */
         return 0;
     return *(short NEAR *)((BYTE NEAR *)&dc->dev->info + i);
 }
 
 /* ---- brush origin, DC origin ---- */
 
+/** @brief SetBrushOrg. */
 DWORD GDIAPI SetBrushOrg(HDC hdc, int x, int y)                    /* GDI.148 */
 {
     LPDC dc = dc_get(hdc);
@@ -906,15 +983,19 @@ DWORD GDIAPI SetBrushOrg(HDC hdc, int x, int y)                    /* GDI.148 */
     return old;
 }
 
+/** @brief GetBrushOrg. */
 DWORD GDIAPI GetBrushOrg(HDC hdc)                                  /* GDI.149 */
 {
     LPDC dc = dc_get(hdc);
     return dc ? MAKELONG(dc->brushOrg.x, dc->brushOrg.y) : 0;
 }
 
-/* SetDCOrg (USER): the screen position of device point (0, 0). GD8 on
-   3.1: returns the old origin; the clip region (kept in screen
-   coordinates) moves with the origin */
+/**
+ * @brief SetDCOrg (USER): the screen position of device point (0, 0).
+ *
+ * GD8 on 3.1: returns the old origin; the clip region (kept in screen coordinates) moves
+ * with the origin.
+ */
 DWORD GDIAPI SetDCOrg(HDC hdc, int x, int y)                       /* GDI.117 */
 {
     LPDC dc = dc_get(hdc);
@@ -930,6 +1011,7 @@ DWORD GDIAPI SetDCOrg(HDC hdc, int x, int y)                       /* GDI.117 */
     return old;
 }
 
+/** @brief GetDCOrg. */
 DWORD GDIAPI GetDCOrg(HDC hdc)                                     /* GDI.79 */
 {
     LPDC dc = dc_get(hdc);
@@ -938,35 +1020,35 @@ DWORD GDIAPI GetDCOrg(HDC hdc)                                     /* GDI.79 */
 
 /* ---- mapping ---- */
 
+/**
+ * @brief Sets the extents of the DC's new mapping mode.
+ *
+ * The device says those of MM_LOMETRIC to MM_TWIPS, a window's and a viewport's for each
+ * in turn (GDIINFO, from dpMLoWin on). MM_ISOTROPIC starts as MM_LOMETRIC;
+ * MM_ANISOTROPIC keeps the extents.
+ */
 static void map_extents(LPDC dc)
 {
-    GDIINFO NEAR *gi = &dc->dev->info;
-    switch (dc->mapMode) {
-    case 2:                             /* MM_LOMETRIC */
-        dc->wndExt = gi->dpMLoWin; dc->vpExt = gi->dpMLoVpt; break;
-    case 3:                             /* MM_HIMETRIC */
-        dc->wndExt = gi->dpMHiWin; dc->vpExt = gi->dpMHiVpt; break;
-    case 4:                             /* MM_LOENGLISH */
-        dc->wndExt = gi->dpELoWin; dc->vpExt = gi->dpELoVpt; break;
-    case 5:                             /* MM_HIENGLISH */
-        dc->wndExt = gi->dpEHiWin; dc->vpExt = gi->dpEHiVpt; break;
-    case 6:                             /* MM_TWIPS */
-        dc->wndExt = gi->dpTwpWin; dc->vpExt = gi->dpTwpVpt; break;
-    case 7:                             /* MM_ISOTROPIC: starts as LOMETRIC */
-        dc->wndExt = gi->dpMLoWin; dc->vpExt = gi->dpMLoVpt; break;
-    case 8:                             /* MM_ANISOTROPIC: keeps the extents */
-        break;
-    default:
+    const POINT NEAR *p = &dc->dev->info.dpMLoWin;
+    if (dc->mapMode == MM_ANISOTROPIC)
+        return;
+    if (dc->mapMode == MM_TEXT) {
         dc->wndExt.x = dc->wndExt.y = dc->vpExt.x = dc->vpExt.y = 1;
+        return;
     }
+    if (dc->mapMode <= MM_TWIPS)
+        p += 2 * (dc->mapMode - MM_LOMETRIC);
+    dc->wndExt = p[0];
+    dc->vpExt = p[1];
 }
 
+/** @brief SetMapMode. @return the old mode, 0 for a bad one */
 int GDIAPI SetMapMode(HDC hdc, int m)                              /* GDI.3 */
 {
     LPDC dc = dc_get(hdc);
     int old;
     MF_ATTR(DWORD, mf_rec1(mf, MR_SETMAPMODE, m))
-    if (!dc || m < 1 || m > 8)
+    if (!dc || m < MM_TEXT || m > MM_ANISOTROPIC)
         return 0;
     old = dc->mapMode;
     dc->mapMode = m;
@@ -974,21 +1056,20 @@ int GDIAPI SetMapMode(HDC hdc, int m)                              /* GDI.3 */
     return old;
 }
 
+/**
+ * @brief MM_ISOTROPIC: shrinks the viewport extent so both axes scale alike.
+ *
+ * The scales are compared exactly (cross-multiplied: every product of two ints fits a
+ * long) and the new extent is rounded to nearest (GD18, "mapo"). GD5 on 3.1: window 3,7
+ * with viewport 32000,32000 gives 13714,32000; window 32000,1 with viewport 1,32000 gives
+ * 1,0 (an extent of 0 is kept).
+ */
 static void iso_fix(LPDC dc)
 {
-    /* MM_ISOTROPIC: shrink the viewport extent so both axes scale alike,
-       the scales compared exactly (cross-multiplied: every product of two
-       ints fits a long) and the new extent rounded to nearest (GD18,
-       "mapo"). GD5 on 3.1: window 3,7 with viewport 32000,32000 gives
-       13714,32000; window 32000,1 with viewport 1,32000 gives 1,0 (an
-       extent of 0 is kept) */
-    long ax, ay, wx, wy;
-    if (dc->mapMode != 7 || !dc->wndExt.x || !dc->wndExt.y)
+    long ax = mag(dc->vpExt.x), ay = mag(dc->vpExt.y);
+    long wx = mag(dc->wndExt.x), wy = mag(dc->wndExt.y);
+    if (dc->mapMode != MM_ISOTROPIC || !wx || !wy)
         return;
-    ax = dc->vpExt.x < 0 ? -(long)dc->vpExt.x : dc->vpExt.x;
-    ay = dc->vpExt.y < 0 ? -(long)dc->vpExt.y : dc->vpExt.y;
-    wx = dc->wndExt.x < 0 ? -(long)dc->wndExt.x : dc->wndExt.x;
-    wy = dc->wndExt.y < 0 ? -(long)dc->wndExt.y : dc->wndExt.y;
     if (ax * wy < ay * wx) {
         ay = (ax * wy + wx / 2) / wx;
         dc->vpExt.y = (int)(dc->vpExt.y < 0 ? -ay : ay);
@@ -1007,7 +1088,7 @@ static void iso_fix(LPDC dc)
         if (!dc)                                                         \
             return 0;                                                    \
         old = MAKELONG(dc->field.x, dc->field.y);                        \
-        if (fix && dc->mapMode < 7)                                      \
+        if (fix && dc->mapMode < MM_ISOTROPIC)                                      \
             return old;                                                  \
         if (fix && (!x || !y))                                           \
             return 0;                                                    \
@@ -1049,6 +1130,7 @@ DWORD GDIAPI OffsetWindowOrg(HDC hdc, int dx, int dy)              /* GDI.15 */
     return old;
 }
 
+/** @brief OffsetViewportOrg. */
 DWORD GDIAPI OffsetViewportOrg(HDC hdc, int dx, int dy)            /* GDI.17 */
 {
     LPDC dc = dc_get(hdc);
@@ -1062,25 +1144,21 @@ DWORD GDIAPI OffsetViewportOrg(HDC hdc, int dx, int dy)            /* GDI.17 */
     return old;
 }
 
-/* GD5 on 3.1: an extent scaled to 0 fails (0, the extents kept); GD18:
-   rounded to nearest, past the int range its end, as is a zero divisor's
-   by the sign of the product */
-static int scale_one(int e, int n, int d)
+/** @brief Scales an extent. GD5 on 3.1: one scaled to 0 fails (0, the extents kept);
+ *         GD18: rounded to nearest, past the int range its end, as is a zero divisor's by
+ *         the sign of the product. @return FALSE if it failed */
+static BOOL scale_ext(LPDC dc, POINT __far *ext, int xn, int xd, int yn, int yd)
 {
-    return xform(e, 0, n, d, 0);
-}
-
-static int scale_ext(LPDC dc, POINT __far *ext, int xn, int xd, int yn, int yd)
-{
-    int x = scale_one(ext->x, xn, xd), y = scale_one(ext->y, yn, yd);
+    int x = xform(ext->x, 0, xn, xd, 0), y = xform(ext->y, 0, yn, yd, 0);
     if (!x || !y)
-        return 0;
+        return FALSE;
     ext->x = x;
     ext->y = y;
     iso_fix(dc);
-    return 1;
+    return TRUE;
 }
 
+/** @brief ScaleWindowExt. */
 DWORD GDIAPI ScaleWindowExt(HDC hdc, int xn, int xd, int yn, int yd) /* GDI.16 */
 {
     LPDC dc = dc_get(hdc);
@@ -1089,11 +1167,12 @@ DWORD GDIAPI ScaleWindowExt(HDC hdc, int xn, int xd, int yn, int yd) /* GDI.16 *
     if (!dc)
         return 0;
     old = MAKELONG(dc->wndExt.x, dc->wndExt.y);
-    if (dc->mapMode < 7)
+    if (dc->mapMode < MM_ISOTROPIC)
         return old;
     return scale_ext(dc, &dc->wndExt, xn, xd, yn, yd) ? old : 0;
 }
 
+/** @brief ScaleViewportExt. */
 DWORD GDIAPI ScaleViewportExt(HDC hdc, int xn, int xd, int yn, int yd) /* GDI.18 */
 {
     LPDC dc = dc_get(hdc);
@@ -1102,11 +1181,12 @@ DWORD GDIAPI ScaleViewportExt(HDC hdc, int xn, int xd, int yn, int yd) /* GDI.18
     if (!dc)
         return 0;
     old = MAKELONG(dc->vpExt.x, dc->vpExt.y);
-    if (dc->mapMode < 7)
+    if (dc->mapMode < MM_ISOTROPIC)
         return old;
     return scale_ext(dc, &dc->vpExt, xn, xd, yn, yd) ? old : 0;
 }
 
+/** @brief MoveTo. */
 DWORD GDIAPI MoveTo(HDC hdc, int x, int y)                         /* GDI.20 */
 {
     LPDC dc = dc_get(hdc);
@@ -1120,21 +1200,22 @@ DWORD GDIAPI MoveTo(HDC hdc, int x, int y)                         /* GDI.20 */
     return old;
 }
 
-/* MoveToEx (3.1's new form): the old position into *pt when it is not
-   NULL; TRUE (SDK). It was missing: StarWriter's ruler and StarCalc's
-   grid, drawn with MoveToEx and LineTo, came out as lines from wherever
-   the last line had ended. */
-BOOL GDIAPI MoveToEx(HDC hdc, int x, int y, POINT __far *pt)          /* GDI.483 */
+/**
+ * @brief MoveToEx (3.1's new form): the old position into *pt when it is not NULL; TRUE
+ *        (SDK).
+ *
+ * It was missing: StarWriter's ruler and StarCalc's grid, drawn with MoveToEx and LineTo,
+ * came out as lines from wherever the last line had ended.
+ */
+BOOL GDIAPI MoveToEx(HDC hdc, int x, int y, POINT __far *pt)       /* GDI.483 */
 {
     LPDC dc = dc_get(hdc);
     if (mf_dc(hdc))
         return (BOOL)mf_rec2(hdc, MR_MOVETO, y, x);
     if (!dc)
         return FALSE;
-    if (pt) {
-        pt->x = dc->cur.x;
-        pt->y = dc->cur.y;
-    }
+    if (pt)
+        *pt = dc->cur;
     dc->cur.x = x;
     dc->cur.y = y;
     return TRUE;
@@ -1148,6 +1229,7 @@ BOOL GDIAPI MoveToEx(HDC hdc, int x, int y, POINT __far *pt)          /* GDI.483
    drawing an image list's images (7-Zip's File Manager on w16's tree had
    no icons in its toolbar and file list), and a POINT left as it was
    restored nothing. UNVERIFIED: 3.1's results for a metafile DC ---- */
+/** @brief Gives a value through a point. @return TRUE */
 static BOOL ex_out(DWORD v, POINT __far *pt)
 {
     if (pt) {
@@ -1157,88 +1239,86 @@ static BOOL ex_out(DWORD v, POINT __far *pt)
     return TRUE;
 }
 
+/** @brief Whether a handle is a DC, a metafile's too. */
 static BOOL ex_dc(HDC hdc)
 {
     return mf_dc(hdc) || dc_get(hdc);
 }
 
-BOOL GDIAPI GetCurrentPositionEx(HDC hdc, POINT __far *pt)          /* GDI.470 */
-{
-    /* NULL: TRUE with the old function's 0 (3.1, US50) */
-    return dc_get(hdc) || !hdc ? ex_out(GetCurrentPosition(hdc), pt) : FALSE;
-}
+/** A getter's (NULL: TRUE with the old function's 0: 3.1, US50), a setter's and a
+ *  scaling function's Ex form. */
+#define EXGET(fn, ord, plain)                                            \
+    BOOL GDIAPI fn(HDC hdc, POINT __far *pt)                             \
+    {                                                                    \
+        return dc_get(hdc) || !hdc ? ex_out(plain(hdc), pt) : FALSE;     \
+    }
+#define EXSET(fn, ord, plain)                                            \
+    BOOL GDIAPI fn(HDC hdc, int x, int y, POINT __far *pt)               \
+    {                                                                    \
+        return ex_dc(hdc) ? ex_out(plain(hdc, x, y), pt) : FALSE;        \
+    }
 
-BOOL GDIAPI GetViewportExtEx(HDC hdc, POINT __far *pt)              /* GDI.472 */
-{
-    /* NULL: TRUE with the old function's 0 (3.1, US50) */
-    return dc_get(hdc) || !hdc ? ex_out(GetViewportExt(hdc), pt) : FALSE;
-}
+EXGET(GetBrushOrgEx, 469, GetBrushOrg)
+EXGET(GetCurrentPositionEx, 470, GetCurrentPosition)
+EXGET(GetViewportExtEx, 472, GetViewportExt)
+EXGET(GetViewportOrgEx, 473, GetViewportOrg)
+EXGET(GetWindowExtEx, 474, GetWindowExt)
+EXGET(GetWindowOrgEx, 475, GetWindowOrg)
+EXSET(OffsetViewportOrgEx, 476, OffsetViewportOrg)
+EXSET(OffsetWindowOrgEx, 477, OffsetWindowOrg)
+EXSET(SetViewportExtEx, 479, SetViewportExt)
+EXSET(SetViewportOrgEx, 480, SetViewportOrg)
+EXSET(SetWindowExtEx, 481, SetWindowExt)
+EXSET(SetWindowOrgEx, 482, SetWindowOrg)
 
-BOOL GDIAPI GetViewportOrgEx(HDC hdc, POINT __far *pt)              /* GDI.473 */
-{
-    /* NULL: TRUE with the old function's 0 (3.1, US50) */
-    return dc_get(hdc) || !hdc ? ex_out(GetViewportOrg(hdc), pt) : FALSE;
-}
-
-BOOL GDIAPI GetWindowExtEx(HDC hdc, POINT __far *pt)                /* GDI.474 */
-{
-    /* NULL: TRUE with the old function's 0 (3.1, US50) */
-    return dc_get(hdc) || !hdc ? ex_out(GetWindowExt(hdc), pt) : FALSE;
-}
-
-BOOL GDIAPI GetWindowOrgEx(HDC hdc, POINT __far *pt)                /* GDI.475 */
-{
-    /* NULL: TRUE with the old function's 0 (3.1, US50) */
-    return dc_get(hdc) || !hdc ? ex_out(GetWindowOrg(hdc), pt) : FALSE;
-}
-
-BOOL GDIAPI OffsetViewportOrgEx(HDC hdc, int x, int y, POINT __far *pt) /* GDI.476 */
-{
-    return ex_dc(hdc) ? ex_out(OffsetViewportOrg(hdc, x, y), pt) : FALSE;
-}
-
-BOOL GDIAPI OffsetWindowOrgEx(HDC hdc, int x, int y, POINT __far *pt) /* GDI.477 */
-{
-    return ex_dc(hdc) ? ex_out(OffsetWindowOrg(hdc, x, y), pt) : FALSE;
-}
-
-BOOL GDIAPI SetViewportExtEx(HDC hdc, int x, int y, POINT __far *pt) /* GDI.479 */
-{
-    return ex_dc(hdc) ? ex_out(SetViewportExt(hdc, x, y), pt) : FALSE;
-}
-
-BOOL GDIAPI SetViewportOrgEx(HDC hdc, int x, int y, POINT __far *pt) /* GDI.480 */
-{
-    return ex_dc(hdc) ? ex_out(SetViewportOrg(hdc, x, y), pt) : FALSE;
-}
-
-BOOL GDIAPI SetWindowExtEx(HDC hdc, int x, int y, POINT __far *pt)  /* GDI.481 */
-{
-    return ex_dc(hdc) ? ex_out(SetWindowExt(hdc, x, y), pt) : FALSE;
-}
-
-BOOL GDIAPI SetWindowOrgEx(HDC hdc, int x, int y, POINT __far *pt)  /* GDI.482 */
-{
-    return ex_dc(hdc) ? ex_out(SetWindowOrg(hdc, x, y), pt) : FALSE;
-}
-
+/** @brief ScaleViewportExt's Ex form. */
 BOOL GDIAPI ScaleViewportExtEx(HDC hdc, int xn, int xd, int yn, int yd, POINT __far *pt) /* GDI.484 */
 {
     return ex_dc(hdc) ? ex_out(ScaleViewportExt(hdc, xn, xd, yn, yd), pt) : FALSE;
 }
 
+/** @brief ScaleWindowExt's Ex form. */
 BOOL GDIAPI ScaleWindowExtEx(HDC hdc, int xn, int xd, int yn, int yd, POINT __far *pt) /* GDI.485 */
 {
     return ex_dc(hdc) ? ex_out(ScaleWindowExt(hdc, xn, xd, yn, yd), pt) : FALSE;
 }
 
-BOOL GDIAPI GetBrushOrgEx(HDC hdc, POINT __far *pt)                 /* GDI.469 */
+/* ---- selecting objects ---- */
+
+/** @brief Whether a bitmap can be in a DC: monochrome, or in the device's own format. */
+static BOOL fits_device(LPDC dc, LPPBITMAP pb)
 {
-    /* NULL: TRUE with the old function's 0 (3.1, US50) */
-    return dc_get(hdc) || !hdc ? ex_out(GetBrushOrg(hdc), pt) : FALSE;
+    return (pb->bmPlanes == 1 && pb->bmBitsPixel == 1) ||
+           (pb->bmPlanes == dc->dev->info.dpPlanes && pb->bmBitsPixel == dc->dev->info.dpBitsPixel);
 }
 
-/* ---- selecting objects ---- */
+/** @brief Selects a bitmap into a memory DC. @return the one before; 0 if it cannot be
+ *         (SelectObject) */
+static HANDLE select_bitmap(HDC hdc, LPDC dc, HBITMAP h)
+{
+    LPBITMAPOBJ bm = obj_get(h, BITMAP_MAGIC);
+    HANDLE old = dc->hBitmap;
+    LPPBITMAP pb;
+    if (!(dc->flags & DCF_MEMORY) || (bm->hdcSel && bm->hdcSel != hdc && h != stock_bitmap))
+        return 0;
+    pb = bm_pbitmap(h);
+    if (!pb || !fits_device(dc, pb))
+        return 0;
+    unselect_bitmap(hdc, old);
+    if (h != stock_bitmap) {
+        bm->hdcSel = hdc;
+        bm->bSelected = 1;
+    }
+    dc->hBitmap = h;
+    dc->lpPDevice = pb;
+    rgn_set_rect(dc->hVisRgn, 0, 0, pb->bmWidth, pb->bmHeight);
+    dc_rao_invalidate(dc);
+    dc_set_device_colors(dc);
+    dc->hPPenOf = 0;                    /* the pen realized again for this bitmap */
+    if (old != h)
+        obj_reap(old);
+    return old;
+}
 
 /**
  * @brief SelectObject.
@@ -1262,60 +1342,30 @@ HGDIOBJ GDIAPI SelectObject(HDC hdc, HGDIOBJ h)                    /* GDI.45 */
         old = dc->hPen;
         dc->hPen = h;
         dc_ppen(dc);
-        obj_reap(old);
-        return old;
+        break;
     case BRUSH_MAGIC:
         old = dc->hBrush;
         dc->hBrush = h;
         dc_pbrush(dc);
-        obj_reap(old);
-        return old;
+        break;
     case FONT_MAGIC:
         old = dc->hFont;
         dc->hFont = h;
         if (!(dc->flags & DCF_PRINTER))
             font_realize(dc);
-        obj_reap(old);
-        return old;
+        break;
     case RGN_MAGIC:
         return SelectClipRgn(hdc, h);
-    case BITMAP_MAGIC: {
-        LPBITMAPOBJ bm = obj_get(h, BITMAP_MAGIC), ob;
-        LPPBITMAP pb;
-        if (!(dc->flags & DCF_MEMORY))
-            return 0;
-        if (bm->hdcSel && bm->hdcSel != hdc && h != stock_bitmap)
-            return 0;                   /* in another DC */
-        pb = bm_pbitmap(h);
-        if (!pb)
-            return 0;
-        if (!(pb->bmPlanes == 1 && pb->bmBitsPixel == 1) &&
-            !(pb->bmPlanes == dc->dev->info.dpPlanes && pb->bmBitsPixel == dc->dev->info.dpBitsPixel))
-            return 0;
-        old = dc->hBitmap;
-        ob = obj_sel(old, BITMAP_MAGIC);
-        if (ob && ob->hdcSel == hdc) {
-            ob->hdcSel = 0;
-            ob->bSelected = 0;
-        }
-        if (h != stock_bitmap) {
-            bm->hdcSel = hdc;
-            bm->bSelected = 1;
-        }
-        dc->hBitmap = h;
-        dc->lpPDevice = pb;
-        rgn_set_rect(dc->hVisRgn, 0, 0, pb->bmWidth, pb->bmHeight);
-        dc_rao_invalidate(dc);
-        dc_set_device_colors(dc);
-        dc->hPPenOf = 0;                /* the pen realized again for this bitmap */
-        if (old != h)
-            obj_reap(old);
-        return old;
+    case BITMAP_MAGIC:
+        return select_bitmap(hdc, dc, h);
+    default:
+        return 0;
     }
-    }
-    return 0;
+    obj_reap(old);
+    return old;
 }
 
+/** @brief GetCurLogFont. */
 HFONT GDIAPI GetCurLogFont(HDC hdc)                                /* GDI.411 */
 {
     LPDC dc = dc_get(hdc);
@@ -1324,24 +1374,42 @@ HFONT GDIAPI GetCurLogFont(HDC hdc)                                /* GDI.411 */
 
 /* ---- clipping ---- */
 
+/** @brief Takes a DC's clip region away. */
+static void no_clip(LPDC dc)
+{
+    drop_rgn(dc->hClipRgn);
+    dc->hClipRgn = 0;
+}
+
+/** @brief Sees to it that a DC has a clip region, an empty one if new. @return the DC,
+ *         looked up again; its hClipRgn 0 without memory */
+static LPDC need_clip(HDC hdc)
+{
+    LPDC dc = dc_get(hdc);
+    HRGN c;
+    if (!dc->hClipRgn) {
+        c = rgn_new(0, 0, 0, 0);
+        dc = dc_get(hdc);
+        dc->hClipRgn = c;
+    }
+    return dc;
+}
+
+/** @brief SelectClipRgn. NULL is not recorded in a metafile (0; GD9). @param h the
+ *         region, copied; 0 for none @return the new composite region's complexity */
 int GDIAPI SelectClipRgn(HDC hdc, HRGN h)                          /* GDI.44 */
 {
     LPDC dc;
-    MF_ATTR(int, h ? mf_select(mf, h) != 0 : 0)         /* GD9: NULL is not recorded (0) */
-    dc = dc_validate(hdc);              /* (the result is the new composite region's) */
+    MF_ATTR(int, h ? mf_select(mf, h) != 0 : 0)
+    dc = dc_validate(hdc);
     if (!dc)
         return ERROR;
-    if (!h) {
-        if (dc->hClipRgn) {
-            rgn_free(dc->hClipRgn);
-            dc->hClipRgn = 0;
-        }
-    } else {
+    if (!h)
+        no_clip(dc);
+    else {
         if (!rgn_ptr(h))
             return ERROR;
-        if (!dc->hClipRgn)
-            dc->hClipRgn = rgn_new(0, 0, 0, 0);
-        dc = dc_get(hdc);
+        dc = need_clip(hdc);
         if (!dc->hClipRgn)
             return ERROR;
         rgn_copy(dc->hClipRgn, h);
@@ -1351,43 +1419,57 @@ int GDIAPI SelectClipRgn(HDC hdc, HRGN h)                          /* GDI.44 */
     return rgn_complexity(dc_rao(dc));
 }
 
-static int clip_rect_op(LPDC dc, int l, int t, int r, int b, int mode)
+/**
+ * @brief Cuts a rectangle out of a DC's clip region, or the region to it.
+ *
+ * No clip region yet: it starts as the whole device surface, the screen (GD5: 3.1's starts
+ * as the screen in screen coordinates, so a window off the screen's left keeps its right
+ * part), or a memory DC's bitmap.
+ * @param mode RGN_AND or RGN_DIFF
+ */
+static int clip_rect_op(HDC hdc, int l, int t, int r, int b, int mode)
 {
+    LPDC dc = dc_get(hdc);
+    BOOL fresh = !dc->hClipRgn;
+    LPRGN vis;
     int p[4];
-    p[0] = l; p[1] = t; p[2] = r; p[3] = b;
-    dc_lp_to_sp(dc, p, 2);
-    if (!dc->hClipRgn) {
-        LPRGN vis;
-        /* no clip region yet: start from the whole device surface, the
-           screen (GD5: 3.1's starts as the screen in screen coordinates,
-           so a window off the screen's left keeps its right part) */
-        HRGN c = rgn_new(0, 0, dc->dev->info.dpHorzRes, dc->dev->info.dpVertRes);
-        if (!c)
-            return ERROR;
-        dc->hClipRgn = c;
-        vis = rgn_ptr(dc->hVisRgn);
-        if (dc->flags & DCF_MEMORY && vis)
-            rgn_set_rect(c, vis->box.left, vis->box.top, vis->box.right, vis->box.bottom);
+    dc = need_clip(hdc);
+    if (!dc->hClipRgn)
+        return ERROR;
+    if (fresh) {
+        vis = (dc->flags & DCF_MEMORY) ? rgn_ptr(dc->hVisRgn) : (LPRGN)0;
+        if (vis)
+            rgn_set_rect(dc->hClipRgn, vis->box.left, vis->box.top, vis->box.right, vis->box.bottom);
+        else
+            rgn_set_rect(dc->hClipRgn, 0, 0, dc->dev->info.dpHorzRes, dc->dev->info.dpVertRes);
     }
+    p[0] = l;
+    p[1] = t;
+    p[2] = r;
+    p[3] = b;
+    dc_lp_to_sp(dc, p, 2);
     rgn_op_rect(dc->hClipRgn, p[0], p[1], p[2], p[3], mode);
     dc_rao_invalidate(dc);
     return rgn_complexity(dc_rao(dc));
 }
 
+/** @brief IntersectClipRect. */
 int GDIAPI IntersectClipRect(HDC hdc, int l, int t, int r, int b)  /* GDI.22 */
 {
     LPDC dc = dc_validate(hdc);
     MF_ATTR(DWORD, mf_rec4(mf, MR_INTERSECTCLIPRECT, b, r, t, l))
-    return dc ? clip_rect_op(dc, l, t, r, b, RGN_AND) : ERROR;
+    return dc ? clip_rect_op(hdc, l, t, r, b, RGN_AND) : ERROR;
 }
 
+/** @brief ExcludeClipRect. */
 int GDIAPI ExcludeClipRect(HDC hdc, int l, int t, int r, int b)    /* GDI.21 */
 {
     LPDC dc = dc_validate(hdc);
     MF_ATTR(DWORD, mf_rec4(mf, MR_EXCLUDECLIPRECT, b, r, t, l))
-    return dc ? clip_rect_op(dc, l, t, r, b, RGN_DIFF) : ERROR;
+    return dc ? clip_rect_op(hdc, l, t, r, b, RGN_DIFF) : ERROR;
 }
 
+/** @brief OffsetClipRgn. */
 int GDIAPI OffsetClipRgn(HDC hdc, int dx, int dy)                  /* GDI.32 */
 {
     LPDC dc = dc_validate(hdc);
@@ -1401,7 +1483,9 @@ int GDIAPI OffsetClipRgn(HDC hdc, int dx, int dy)                  /* GDI.32 */
     return rgn_complexity(dc_rao(dc));
 }
 
-/* the box of the composite clip region, in logical coordinates */
+/**
+ * @brief GetClipBox: the box of the composite clip region, in logical coordinates.
+ */
 int GDIAPI GetClipBox(HDC hdc, RECT __far *rc)                     /* GDI.77 */
 {
     LPDC dc = dc_out(hdc);
@@ -1424,15 +1508,23 @@ int GDIAPI GetClipBox(HDC hdc, RECT __far *rc)                     /* GDI.77 */
     return rgn_complexity(r);
 }
 
-/* the DC's own clip region, in screen coordinates; USER's DC hook first
-   (GD8 on 3.1: a CS_OWNDC window moved gets its origin, and the clip
-   region with it, from the hook GetClipRgn calls) */
+/**
+ * @brief GetClipRgn: the DC's own clip region, in screen coordinates; USER's DC hook first
+ *        (GD8 on 3.1: a CS_OWNDC window moved gets its origin, and the clip region with it,
+ *        from the hook GetClipRgn calls).
+ */
 HRGN GDIAPI GetClipRgn(HDC hdc)                                    /* GDI.173 */
 {
     LPDC dc = dc_validate(hdc);
     return dc ? dc->hClipRgn : 0;
 }
 
+/**
+ * @brief PtVisible.
+ * @return 0201h, or 0101h with a clip region selected (US33 pv on 3.1: GetDC(NULL), the
+ *         desktop's and a window's DC 0201h whatever their visible regions, 0101h with a
+ *         simple or a complex clip region; 0 outside); w16 returned 1
+ */
 BOOL GDIAPI PtVisible(HDC hdc, int x, int y)                       /* GDI.103 */
 {
     LPDC dc = dc_out(hdc);
@@ -1442,10 +1534,6 @@ BOOL GDIAPI PtVisible(HDC hdc, int x, int y)                       /* GDI.103 */
     p[0] = x;
     p[1] = y;
     dc_lp_to_sp(dc, p, 1);
-    /* visible: 0201h, or 0101h with a clip region selected (US33 pv on
-       3.1: GetDC(NULL), the desktop's and a window's DC 0201h whatever
-       their visible regions, 0101h with a simple or a complex clip
-       region; 0 outside); w16 returned 1 */
     if (!PtInRegion(dc->hRao, p[0], p[1]))
         return FALSE;
     return dc->hClipRgn ? 0x0101 : 0x0201;
@@ -1469,12 +1557,13 @@ static BOOL rect_visible(HDC hdc, const RECT __far *rc, WORD cs)
     return rgn_rect_in(rgn_ptr(dc->hRao), &r, cs);
 }
 
-/* GDI.465 and GDI.104 answer alike (GD18, "rectin") */
+/** @brief RectVisible. It and GDI.104 answer alike (GD18, "rectin"). */
 BOOL GDIAPI RectVisible(HDC hdc, const RECT __far *rc)             /* GDI.465 */
 {
     return rect_visible(hdc, rc, CALLER_CS(rc));
 }
 
+/** @brief RectVisible as before 3.1. */
 BOOL GDIAPI RectVisibleOld(HDC hdc, const RECT __far *rc)          /* GDI.104 */
 {
     return rect_visible(hdc, rc, CALLER_CS(rc));
@@ -1482,6 +1571,9 @@ BOOL GDIAPI RectVisibleOld(HDC hdc, const RECT __far *rc)          /* GDI.104 */
 
 /* ---- the visible region (USER) ---- */
 
+/**
+ * @brief SelectVisRgn (USER). @param h the region, copied; 0: left as it is (GD18, "vis")
+ */
 int GDIAPI SelectVisRgn(HDC hdc, HRGN h)                           /* GDI.105 */
 {
     LPDC dc = dc_get(hdc);
@@ -1497,14 +1589,19 @@ int GDIAPI SelectVisRgn(HDC hdc, HRGN h)                           /* GDI.105 */
     return r;
 }
 
+/** @brief InquireVisRgn (USER). */
 HRGN GDIAPI InquireVisRgn(HDC hdc)                                 /* GDI.131 */
 {
     LPDC dc = dc_get(hdc);
     return dc ? dc->hVisRgn : 0;
 }
 
-/* the rectangle is in the surface's coordinates, as the region is: neither
-   the DC's origin nor its mapping counts (GD18, "vis") */
+/**
+ * @brief Changes the visible region by a rectangle.
+ *
+ * It is in the surface's coordinates, as the region is: neither the DC's origin nor its
+ * mapping counts (GD18, "vis").
+ */
 static int vis_rect_op(HDC hdc, int l, int t, int r, int b, int mode)
 {
     LPDC dc = dc_get(hdc);
@@ -1517,16 +1614,19 @@ static int vis_rect_op(HDC hdc, int l, int t, int r, int b, int mode)
     return res;
 }
 
+/** @brief IntersectVisRect. */
 int GDIAPI IntersectVisRect(HDC hdc, int l, int t, int r, int b)   /* GDI.98 */
 {
     return vis_rect_op(hdc, l, t, r, b, RGN_AND);
 }
 
+/** @brief ExcludeVisRect. */
 int GDIAPI ExcludeVisRect(HDC hdc, int l, int t, int r, int b)     /* GDI.73 */
 {
     return vis_rect_op(hdc, l, t, r, b, RGN_DIFF);
 }
 
+/** @brief OffsetVisRgn. */
 int GDIAPI OffsetVisRgn(HDC hdc, int dx, int dy)                   /* GDI.102 */
 {
     LPDC dc = dc_get(hdc);
@@ -1537,8 +1637,10 @@ int GDIAPI OffsetVisRgn(HDC hdc, int dx, int dy)                   /* GDI.102 */
     return rgn_complexity(rgn_ptr(dc->hVisRgn));
 }
 
-/* SaveVisRgn/RestoreVisRgn: a stack of copies kept in the DC (we use the
-   region object's hNext field, as the header has one) */
+/**
+ * @brief SaveVisRgn: puts a copy of the visible region on a stack kept in the DC (the region
+ *        object's hNext field, as the header has one).
+ */
 HRGN GDIAPI SaveVisRgn(HDC hdc)                                    /* GDI.129 */
 {
     LPDC dc = dc_get(hdc);
@@ -1562,6 +1664,9 @@ HRGN GDIAPI SaveVisRgn(HDC hdc)                                    /* GDI.129 */
     return copy;
 }
 
+/**
+ * @brief RestoreVisRgn: takes the top copy again. @return -1 with nothing saved (GD18)
+ */
 int GDIAPI RestoreVisRgn(HDC hdc)                                  /* GDI.130 */
 {
     LPDC dc = dc_get(hdc);
@@ -1587,6 +1692,7 @@ int GDIAPI RestoreVisRgn(HDC hdc)                                  /* GDI.130 */
 
 /* ---- the DC hook (USER; Schulman ch. 8) ---- */
 
+/** @brief SetDCHook (USER). */
 BOOL GDIAPI SetDCHook(HDC hdc, FARPROC proc, DWORD data)           /* GDI.190 */
 {
     LPDC dc = dc_get(hdc);
@@ -1597,6 +1703,7 @@ BOOL GDIAPI SetDCHook(HDC hdc, FARPROC proc, DWORD data)           /* GDI.190 */
     return TRUE;
 }
 
+/** @brief GetDCHook. @param proc receives the procedure, NULL for not */
 DWORD GDIAPI GetDCHook(HDC hdc, FARPROC __far *proc)               /* GDI.191 */
 {
     LPDC dc = dc_get(hdc);
@@ -1607,6 +1714,9 @@ DWORD GDIAPI GetDCHook(HDC hdc, FARPROC __far *proc)               /* GDI.191 */
     return dc->hookData;
 }
 
+/**
+ * @brief SetHookFlags: whether the hook is to be called before the visible region is used.
+ */
 WORD GDIAPI SetHookFlags(HDC hdc, WORD flags)                      /* GDI.192 */
 {
     LPDC dc = dc_get(hdc);
@@ -1632,122 +1742,127 @@ WORD GDIAPI SetHookFlags(HDC hdc, WORD flags)                      /* GDI.192 */
    the rectangle left alone, and SetBoundsRect's old state is DCB_RESET |
    DCB_DISABLE (9). So w16 keeps the two apart, USER's and the program's. ---- */
 
-/* without 8000h the rectangle is in logical coordinates (3.1 SDK,
-   GetBoundsRect and SetBoundsRect): to_dev converts it to the DC's
-   device coordinates, else back; then left <= right, top <= bottom (the
-   y axis flips in the metric modes). Identity in MM_TEXT at the default
-   origins. UNVERIFIED: 3.1's rounding when the mapping scales */
+/**
+ * @brief Converts a bounding rectangle to the DC's device coordinates, or back.
+ *
+ * Without 8000h the rectangle is in logical coordinates (3.1 SDK, GetBoundsRect and
+ * SetBoundsRect); left <= right and top <= bottom afterwards (the y axis flips in the
+ * metric modes). Identity in MM_TEXT at the default origins. UNVERIFIED: 3.1's rounding
+ * when the mapping scales.
+ */
 static void bounds_logical(LPDC dc, RECT __far *rc, int to_dev)
 {
-    int t;
+    RECT a = *rc;
     if (to_dev)
-        dc_lp_to_dp(dc, (int __far *)rc, 2);
+        dc_lp_to_dp(dc, (int __far *)&a, 2);
     else
-        dc_dp_to_lp(dc, (int __far *)rc, 2);
-    if (rc->left > rc->right)
-        t = rc->left, rc->left = rc->right, rc->right = t;
-    if (rc->top > rc->bottom)
-        t = rc->top, rc->top = rc->bottom, rc->bottom = t;
+        dc_dp_to_lp(dc, (int __far *)&a, 2);
+    rc->left = min(a.left, a.right);
+    rc->right = max(a.left, a.right);
+    rc->top = min(a.top, a.bottom);
+    rc->bottom = max(a.top, a.bottom);
 }
 
-/** @brief Is a bounding rectangle empty (reset, nothing drawn since)? */
-static BOOL bounds_empty(const RECT __far *b)
+/** @brief Moves a rectangle by the DC's origin. @param sign 1 to the screen, -1 from
+ *         it */
+static void shift_rect(LPDC dc, RECT __far *rc, int sign)
 {
-    return b->left >= b->right || b->top >= b->bottom;
+    rc->left += sign * dc->dcOrg.x;
+    rc->right += sign * dc->dcOrg.x;
+    rc->top += sign * dc->dcOrg.y;
+    rc->bottom += sign * dc->dcOrg.y;
 }
 
+/** @brief GetBoundsRect. @param rc receives the bounds, if there are any; NULL for none
+ *         @param flags DCB_RESET to reset them, DCB_SCREEN for USER's @return DCB_SET, or
+ *         DCB_RESET when they are empty; DCB_SET for NULL (observed: US50), 0 for a bad
+ *         DC */
 WORD GDIAPI GetBoundsRect(HDC hdc, RECT __far *rc, WORD flags)     /* GDI.194 */
 {
     LPDC dc = dc_get(hdc);
+    BOOL screen = (flags & DCB_SCREEN) != 0;
     RECT __far *b;
     WORD r;
     if (!hdc)
-        return 3;                       /* observed (US50): NULL gives 3 */
+        return DCB_SET;
     if (!dc)
         return 0;
-    b = flags & 0x8000 ? &dc->bounds : &dc->appBounds;
-    r = bounds_empty(b) ? 1 : 3;
-    if (r == 3 && rc) {
+    b = screen ? &dc->bounds : &dc->appBounds;
+    r = bounds_empty(b) ? DCB_RESET : DCB_SET;
+    if (r == DCB_SET && rc) {
         *rc = *b;
-        if (!(flags & 0x8000)) {
-            rc->left -= dc->dcOrg.x;
-            rc->right -= dc->dcOrg.x;
-            rc->top -= dc->dcOrg.y;
-            rc->bottom -= dc->dcOrg.y;
+        if (!screen) {
+            shift_rect(dc, rc, -1);
             bounds_logical(dc, rc, 0);
         }
     }
-    if (flags & 1) {
-        b->left = b->top = b->right = b->bottom = 0;
-        if (!(flags & 0x8000))
+    if (flags & DCB_RESET) {
+        mem_set(b, 0, sizeof *b);
+        if (!screen)
             dc->boundsFlags |= BF_RESET;
     }
     return r;
 }
 
+/** @brief SetBoundsRect. GD2: USER's SetBoundsRect(hdc, NULL, 8003h) returned 8005h
+ *         (empty) or 8007h: its 8000h, DCB_ENABLE and DCB_RESET/DCB_SET. @return the state
+ *         before; 7 for NULL (observed: US50), 0 for a bad DC */
 WORD GDIAPI SetBoundsRect(HDC hdc, const RECT __far *rc, WORD flags) /* GDI.193 */
 {
     LPDC dc = dc_get(hdc);
+    BOOL screen = (flags & DCB_SCREEN) != 0;
     RECT __far *b;
+    RECT t;
     WORD r;
     if (!hdc)
-        return 7;                       /* observed (US50): NULL gives 7 */
+        return DCB_SET | DCB_ENABLE;
     if (!dc)
         return 0;
-    b = flags & 0x8000 ? &dc->bounds : &dc->appBounds;
-    r = bounds_empty(b) ? 1 : 3;
-    /* GD2: USER's SetBoundsRect(hdc, NULL, 8003h) returned 8005h (empty)
-       or 8007h: its 8000h, DCB_ENABLE and DCB_RESET/DCB_SET */
-    if (flags & 0x8000)
-        r |= 0x8004;
+    b = screen ? &dc->bounds : &dc->appBounds;
+    r = bounds_empty(b) ? DCB_RESET : DCB_SET;
+    if (screen)
+        r |= DCB_SCREEN | DCB_ENABLE;
     else
-        r |= dc->boundsFlags & BF_ON ? 4 : 8;
-    if (flags & 1)
-        b->left = b->top = b->right = b->bottom = 0;
-    if ((flags & 2) && rc) {
-        RECT t = *rc;
-        if (!(flags & 0x8000)) {
+        r |= (dc->boundsFlags & BF_ON) ? DCB_ENABLE : DCB_DISABLE;
+    if (flags & DCB_RESET)
+        mem_set(b, 0, sizeof *b);
+    if ((flags & DCB_ACCUMULATE) && rc) {
+        t = *rc;
+        if (!screen) {
             bounds_logical(dc, &t, 1);
-            t.left += dc->dcOrg.x;
-            t.right += dc->dcOrg.x;
-            t.top += dc->dcOrg.y;
-            t.bottom += dc->dcOrg.y;
+            shift_rect(dc, &t, 1);
         }
         if (!bounds_empty(&t))
             bounds_join(b, t.left, t.top, t.right, t.bottom);
     }
-    if (!(flags & 0x8000)) {
-        if (flags & 3)
-            dc->boundsFlags |= BF_RESET;
-        if (flags & 8)
-            dc->boundsFlags &= ~BF_ON;
-        else if (flags & 4)
-            dc->boundsFlags |= BF_ON;
-    }
+    if (screen)
+        return r;
+    if (flags & DCB_SET)
+        dc->boundsFlags |= BF_RESET;
+    if (flags & DCB_DISABLE)
+        dc->boundsFlags &= ~BF_ON;
+    else if (flags & DCB_ENABLE)
+        dc->boundsFlags |= BF_ON;
     return r;
 }
 
 /* ---- saving state ---- */
 
-/* copy the state of src into dst: everything but the device, the clip,
-   visible and composite regions, the DC origin, the hook, the realized
-   objects and the save stack */
+/**
+ * @brief Copies a DC's state: everything but the device, the physical colours, the clip,
+ *        visible and composite regions, the DC origin, the hook, the realized objects and
+ *        the save stack. @param bitmap TRUE for the bitmap too
+ */
 static void state_copy(LPDC dst, LPDC src, int bitmap)
 {
+    DWORD bk = dst->dm.bkColor, text = dst->dm.TextColor;
     dst->hPen = src->hPen;
     dst->hBrush = src->hBrush;
     dst->hFont = src->hFont;
     dst->hPal = src->hPal;
-    dst->dm.Rop2 = src->dm.Rop2;
-    dst->dm.bkMode = src->dm.bkMode;
-    dst->dm.LbkColor = src->dm.LbkColor;
-    dst->dm.LTextColor = src->dm.LTextColor;
-    dst->dm.TBreakExtra = src->dm.TBreakExtra;
-    dst->dm.BreakExtra = src->dm.BreakExtra;
-    dst->dm.BreakErr = src->dm.BreakErr;
-    dst->dm.BreakRem = src->dm.BreakRem;
-    dst->dm.BreakCount = src->dm.BreakCount;
-    dst->dm.CharExtra = src->dm.CharExtra;
+    dst->dm = src->dm;
+    dst->dm.bkColor = bk;
+    dst->dm.TextColor = text;
     dst->cur = src->cur;
     dst->wndOrg = src->wndOrg;
     dst->wndExt = src->wndExt;
@@ -1766,23 +1881,16 @@ static void state_copy(LPDC dst, LPDC src, int bitmap)
         dst->hBitmap = src->hBitmap;
 }
 
-/* the DC's clip region becomes the rectangles x (taken; 0: no clip
-   region), saved when the DC's origin was ox, oy: moved with the origin
-   since (GD8: 3.1's RestoreDC after SetDCOrg) */
+/** @brief Gives a DC's clip region other rectangles, saved when the DC's origin was ox,
+ *         oy: moved with the origin since (GD8: 3.1's RestoreDC after SetDCOrg). @param x
+ *         they, taken; 0: no clip region */
 static void clip_take(HDC hdc, XP x, int ox, int oy)
 {
     LPDC dc = dc_get(hdc);
-    if (!x) {
-        if (dc->hClipRgn) {
-            rgn_free(dc->hClipRgn);
-            dc->hClipRgn = 0;
-        }
-    } else {
-        if (!dc->hClipRgn) {
-            HRGN c = rgn_new(0, 0, 0, 0);
-            dc = dc_get(hdc);
-            dc->hClipRgn = c;
-        }
+    if (!x)
+        no_clip(dc);
+    else {
+        dc = need_clip(hdc);
         if (dc->hClipRgn) {
             rgn_set_data(dc->hClipRgn, x);
             dc = dc_get(hdc);
@@ -1794,8 +1902,10 @@ static void clip_take(HDC hdc, XP x, int ox, int oy)
     dc_rao_invalidate(dc_get(hdc));
 }
 
-/* GetDCState's copy: a DC object (Schulman: the same signature as a DC)
-   with no device of its own, its clip region a region object */
+/**
+ * @brief Makes GetDCState's copy: a DC object (Schulman: the same signature as a DC) with no
+ *        device of its own, its clip region a region object.
+ */
 static HANDLE state_new(HDC hdc)
 {
     HANDLE h = obj_alloc(DC_MAGIC, sizeof(DC));
@@ -1823,17 +1933,19 @@ static HANDLE state_new(HDC hdc)
     return h;
 }
 
-/* after a state change: colours and realized objects for the new state */
+/**
+ * @brief After a state change: colours and realized objects for the new state. (An object of
+ *        the saved state deleted since: the stock one.)
+ */
 static void state_refresh(HDC hdc)
 {
     LPDC dc = dc_get(hdc);
-    /* (an object of the saved state deleted since: the stock one) */
     if (!obj_sel(dc->hPen, PEN_MAGIC))
-        dc->hPen = stock[7];
+        dc->hPen = stock[BLACK_PEN];
     if (!obj_sel(dc->hBrush, BRUSH_MAGIC))
-        dc->hBrush = stock[0];
+        dc->hBrush = stock[WHITE_BRUSH];
     if (!obj_sel(dc->hFont, FONT_MAGIC))
-        dc->hFont = stock[13];
+        dc->hFont = stock[SYSTEM_FONT];
     dc_set_device_colors(dc);
     dc_ppen(dc);
     dc = dc_get(hdc);
@@ -1860,16 +1972,22 @@ static void state_objects(LPDC dc, HANDLE *old)
     old[2] = dc->hFont;
 }
 
+/** @brief GetDCState (USER). */
 HANDLE GDIAPI GetDCState(HDC hdc)                                  /* GDI.179 */
 {
     return dc_get(hdc) ? state_new(hdc) : 0;
 }
 
+/** @brief SetDCState (USER): gives a DC GetDCState's state again. The brush origin stays
+ *         (GD15 on 3.1: Microsoft's USER sets a window DC's brush origin to its corner with
+ *         SetBrushOrg right after SetDCOrg, then calls SetDCState, and GetBrushOrg still
+ *         gives the corner). */
 void GDIAPI SetDCState(HDC hdc, HANDLE hs)                         /* GDI.180 */
 {
     LPDC dc = dc_get(hdc), s = dc_get(hs);
-    XP clip = 0;
     HANDLE was[3];
+    XP clip = 0;
+    POINT org;
     if (!dc || !s)
         return;
     state_objects(dc, was);
@@ -1877,29 +1995,42 @@ void GDIAPI SetDCState(HDC hdc, HANDLE hs)                         /* GDI.180 */
         clip = rgn_dup_data(s->hClipRgn);
     dc = dc_get(hdc);
     s = dc_get(hs);
-    {
-        /* the brush origin stays (GD15 on 3.1: Microsoft's USER sets a
-           window DC's brush origin to its corner with SetBrushOrg right
-           after SetDCOrg, then calls SetDCState, and GetBrushOrg still
-           gives the corner) */
-        POINT org = dc->brushOrg;
-        state_copy(dc, s, 0);
-        dc->brushOrg = org;
-    }
+    org = dc->brushOrg;
+    state_copy(dc, s, 0);
+    dc->brushOrg = org;
     clip_take(hdc, clip, s->dcOrg.x, s->dcOrg.y);
     state_refresh(hdc);
     state_reap(was);
 }
 
-/* SaveDC's states are SAVEDDCs in GDI's heaps, the DC's xSaved the top
-   (3.1 kept DC copies in DGROUP linked through hNext, Schulman ch. 8;
-   GD4: D0h bytes each, 253 deep) */
+/** @brief Frees a saved state, off the stack. SaveDC's states are SAVEDDCs in GDI's
+ *         heaps, the DC's xSaved the top (3.1 kept DC copies in DGROUP linked through
+ *         hNext, Schulman ch. 8; GD4: D0h bytes each, 253 deep). */
 static void saved_free(XP x)
 {
-    SAVEDDC __far *sv = xptr(x);
-    if (sv->xClip)
-        xfree(sv->xClip);
+    XP clip = ((SAVEDDC __far *)xptr(x))->xClip;
+    if (clip)
+        xfree(clip);
     xfree(x);
+}
+
+/** @brief Takes the top state off a DC's stack. @return it, 0 for none */
+static XP saved_pop(LPDC dc)
+{
+    XP x = dc->xSaved;
+    if (x) {
+        dc->xSaved = ((SAVEDDC __far *)xptr(x))->dc.xSaved;
+        dc->saveLevel--;
+    }
+    return x;
+}
+
+/** @brief Frees a DC's whole stack. */
+static void drop_saved(LPDC dc)
+{
+    XP x;
+    while ((x = saved_pop(dc)) != 0)
+        saved_free(x);
 }
 
 /**
@@ -1938,6 +2069,18 @@ void dc_snapshot_free(XP x)
     saved_free(x);
 }
 
+/** @brief A copy of a region's rectangles. @return 0 without memory */
+static XP dup_rects(XP from)
+{
+    WORD n = ((LPRGN)xptr(from))->n;
+    XP x = xalloc(RGNDATA_SIZE(n));
+    if (x) {
+        mem_copy(xptr(x), xptr(from), RGNDATA_SIZE(n));
+        ((LPRGN)xptr(x))->cap = max(n, 1);
+    }
+    return x;
+}
+
 /**
  * @brief Gives a DC a saved state again; the state itself stays.
  * @param hdc the DC
@@ -1953,15 +2096,8 @@ void dc_apply(HDC hdc, XP x)
     if (dc->flags & DCF_MEMORY && sv->dc.hBitmap != dc->hBitmap)
         SelectObject(hdc, sv->dc.hBitmap);
     sv = xptr(x);
-    if (sv->xClip) {
-        LPRGN r = xptr(sv->xClip);
-        WORD n = r->n;
-        clip = xalloc(RGNDATA_SIZE(n ? n : 1));
-        if (clip) {
-            mem_copy(xptr(clip), xptr(((SAVEDDC __far *)xptr(x))->xClip), RGNDATA_SIZE(n));
-            ((LPRGN)xptr(clip))->cap = n ? n : 1;
-        }
-    }
+    if (sv->xClip)
+        clip = dup_rects(sv->xClip);
     dc = dc_get(hdc);
     sv = xptr(x);
     state_copy(dc, &sv->dc, 0);
@@ -1982,20 +2118,12 @@ void dc_redevice(HDC hdc, NPDEVICE d)
     LPDC dc = dc_get(hdc);
     HANDLE was[3];
     state_objects(dc, was);
-    while (dc->xSaved) {
-        XP x = dc->xSaved;
-        dc->xSaved = ((SAVEDDC __far *)xptr(x))->dc.xSaved;
-        saved_free(x);
-        dc->saveLevel--;
-    }
+    drop_saved(dc);
     phys_free(dc, &dc->xPPen, OBJ_PEN);
     phys_free(dc, &dc->xPBrush, OBJ_BRUSH);
     dc->hPPenOf = dc->hPBrushOf = dc->hFontOf = 0;
     dc->xFont = 0;
-    dc->dev = d;
-    dc->lpPDevice = d->lpPDevice;
-    dc->planes = (BYTE)d->info.dpPlanes;
-    dc->bitsPixel = (BYTE)d->info.dpBitsPixel;
+    dc_set_dev(dc, d, d->lpPDevice);
     dc->cur.x = dc->cur.y = dc->wndOrg.x = dc->wndOrg.y = dc->vpOrg.x = dc->vpOrg.y = 0;
     dc->brushOrg.x = dc->brushOrg.y = 0;
     dc->textAlign = 0;
@@ -2012,6 +2140,7 @@ void dc_redevice(HDC hdc, NPDEVICE d)
     font_reap();
 }
 
+/** @brief SaveDC. @return the state's number; 1 for a metafile's DC (GD9) */
 int GDIAPI SaveDC(HDC hdc)                                         /* GDI.30 */
 {
     LPDC dc = dc_get(hdc);
@@ -2039,28 +2168,25 @@ int GDIAPI SaveDC(HDC hdc)                                         /* GDI.30 */
 BOOL GDIAPI RestoreDC(HDC hdc, int level)                          /* GDI.39 */
 {
     LPDC dc = dc_get(hdc);
-    XP x = 0;
+    int have;
+    XP x;
     MF_ATTR(BOOL, mf_rec1(mf, MR_RESTOREDC, level))
     if (!dc)
         return FALSE;
+    have = dc->saveLevel;
     if (level < 0) {
-        if (level < -1 - (int)dc->saveLevel)
+        if (level < -1 - have)
             return FALSE;
-        level = dc->saveLevel + level + 1;
+        level += have + 1;
     }
-    if (!level)
-        level = 1;
-    if (level > (int)dc->saveLevel)
+    level = max(level, 1);
+    if (level > have)
         return FALSE;
-    while ((int)dc->saveLevel >= level) {
-        if (x)
-            saved_free(x);
-        x = dc->xSaved;
-        if (!x)
-            return FALSE;
-        dc->xSaved = ((SAVEDDC __far *)xptr(x))->dc.xSaved;
-        dc->saveLevel--;
-    }
+    while ((int)dc->saveLevel > level && (x = saved_pop(dc)) != 0)
+        saved_free(x);
+    x = saved_pop(dc);
+    if (!x)
+        return FALSE;
     dc_apply(hdc, x);
     saved_free(x);
     return TRUE;
@@ -2069,6 +2195,7 @@ BOOL GDIAPI RestoreDC(HDC hdc, int level)                          /* GDI.39 */
 /* ---- tasks: Death/Resurrection (screen switches) and task
    termination (USER) ---- */
 
+/** @brief Death: the display switched to text mode. */
 void GDIAPI Death(HDC hdc)                                         /* GDI.121 */
 {
     LPDC dc = dc_get(hdc);
@@ -2076,6 +2203,7 @@ void GDIAPI Death(HDC hdc)                                         /* GDI.121 */
         ((DRVDISABLE)dc->dev->fn[DRV_DISABLE])(dc->dev->lpPDevice);
 }
 
+/** @brief Resurrection: the display switched back. */
 void GDIAPI Resurrection(HDC hdc, WORD a, WORD b, WORD c, WORD d, WORD e, WORD f) /* GDI.122 */
 {
     LPDC dc = dc_get(hdc);
@@ -2084,7 +2212,10 @@ void GDIAPI Resurrection(HDC hdc, WORD a, WORD b, WORD c, WORD d, WORD e, WORD f
         ((DRVENABLE)dc->dev->fn[DRV_ENABLE])(dc->dev->lpPDevice, 0, 0, 0, 0);
 }
 
+/**
+ * @brief GdiTaskTermination (USER). UNVERIFIED: 3.1 frees the task's objects?
+ */
 void GDIAPI GdiTaskTermination(HTASK t)                            /* GDI.460 */
 {
-    (void)t;                            /* UNVERIFIED: 3.1 frees the task's objects? */
+    (void)t;                            
 }
