@@ -1,5 +1,6 @@
-/*
- * menu.c - menus: the API, the menu bar, popup menus and the menu loop.
+/**
+ * @file menu.c
+ * @brief Menus: the API, the menu bar, popup menus and the menu loop.
  *
  * A menu is a block in USER's local heap (HMENU is its near handle) with an
  * array of items in another block; each item has its flags (MF_*), its id
@@ -16,8 +17,40 @@
  */
 #include "user.h"
 
-HBRUSH sys_brush(HBRUSH b);
-int cxSysCharMenu(void);
+extern LRESULT WINAPI __loadds MDIClientWndProc(HWND, UINT, WPARAM, LPARAM);   /* mdi.c */
+HBITMAP frame_bitmap(int which);        /* defwnd.c, as these */
+void sysbox_rect(PWND w, RECT *r);
+extern HWND hwndSysMenuOpen;
+HWND icon_title_of(HWND h);             /* pos.c */
+extern int menu_mode;                   /* input.c: menu loops running */
+extern WORD lastkey;                    /* input.c: Alt alone opens the menu */
+
+/** The parts of the frame's bitmaps (frame_bitmap) a bar uses. */
+#define FB_CLOSE     0          /* OBM_CLOSE: both system-menu boxes */
+#define FB_RESTORE   1
+#define FB_RESTORED  2          /* (pushed) */
+#define FB_REDUCE    3
+#define FB_REDUCED   4
+
+/** The menu class. */
+#define MENU_CLASS   MAKEINTRESOURCE(32768)
+/** A menu heap's size at the start, and where the heap starts in it. */
+#define HEAP_SIZE    0x418
+#define HEAP_START   0x12
+/** The longest text of an item that is looked at or drawn, with its NUL. */
+#define TEXT_MAX     128
+/** Popups in popups: as deep as a search and a template go. */
+#define SEARCH_DEPTH 16
+#define LOAD_DEPTH   64
+/** "No position": GetMenuItemCount's and others' answer, AppendMenu's place. */
+#define NONE         ((UINT)-1)
+/** The flags that say what an item's data is, if it is no text. */
+#define MF_NOTEXT    (MF_BITMAP | MF_OWNERDRAW)
+/** An item that can't be chosen. */
+#define MF_OFF       (MF_GRAYED | MF_DISABLED)
+#ifndef MF_MOUSESELECT
+#define MF_MOUSESELECT 0x8000
+#endif
 
 /* ---- the menu heaps ----
    Windows 3.1 keeps menus out of USER's DGROUP: at start-up USER
@@ -40,22 +73,26 @@ int cxSysCharMenu(void);
 HGLOBAL hMenuHeap, hMenuStrHeap;
 static WORD msel, ssel;         /* their selectors */
 
+/** @brief A heap's selector now. @param h its block, or 0 */
 static WORD heap_sel(HGLOBAL h)
 {
     return h ? HIWORD(GlobalHandle((UINT)h)) : 0;
 }
 
+/** @brief Makes a menu heap. @return its block, 0 if there is no memory */
 static HGLOBAL make_heap(void)
 {
-    HGLOBAL h = GlobalAlloc(GMEM_DDESHARE | GMEM_MOVEABLE | GMEM_ZEROINIT, 0x418);
-    if (h && !LocalInit(heap_sel(h), 0x12, 0x417)) {
+    HGLOBAL h = GlobalAlloc(GMEM_DDESHARE | GMEM_MOVEABLE | GMEM_ZEROINIT, HEAP_SIZE);
+    if (h && !LocalInit(heap_sel(h), HEAP_START, HEAP_SIZE - 1)) {
         GlobalFree(h);
         h = 0;
     }
     return h;
 }
 
-/* user_init: the two heaps (3.1: after the global atom table) */
+/**
+ * @brief Makes the two heaps: user_init (3.1: after the global atom table).
+ */
 void menu_heaps_init(void)
 {
     hMenuHeap = make_heap();
@@ -64,17 +101,19 @@ void menu_heaps_init(void)
     ssel = heap_sel(hMenuStrHeap);
 }
 
-/* GetFreeSystemResources: the selectors of the menu heaps */
+/** @brief GetFreeSystemResources: the menu heap's selector. */
 WORD menu_heap_sel(void)
 {
     return msel;
 }
 
+/** @brief GetFreeSystemResources: the string heap's selector. */
 WORD menu_str_heap_sel(void)
 {
     return ssel;
 }
 
+/** @brief LocalAlloc in the menu heap. @return the block, 0 if it is full */
 static WORD m_alloc(UINT flags, UINT n)
 {
     WORD r = msel ? lh_alloc(msel, flags, n) : 0;
@@ -82,6 +121,9 @@ static WORD m_alloc(UINT flags, UINT n)
     return r;
 }
 
+/**
+ * @brief LocalReAlloc in the menu heap. @return the block, 0 if it is full
+ */
 static WORD m_realloc(WORD h, UINT n, UINT flags)
 {
     WORD r = lh_realloc(msel, h, n, flags);
@@ -89,7 +131,10 @@ static WORD m_realloc(WORD h, UINT n, UINT flags)
     return r;
 }
 
-/* a copy of s in the string heap, 0 if it does not fit */
+/**
+ * @brief Copies a string to the string heap. @return the copy, 0 if it does not
+ *        fit
+ */
 static WORD str_dup(LPCSTR s)
 {
     WORD n = lstr_len(s) + 1, r = ssel ? lh_alloc(ssel, LMEM_FIXED, n) : 0;
@@ -99,6 +144,7 @@ static WORD str_dup(LPCSTR s)
     return r;
 }
 
+/** A text of the string heap, by its handle. */
 #define STEXT(t)    ((LPCSTR)MK_FP(ssel, (t)))
 
 /* ---- [w16] menulog=1 (SYSTEM.INI; docs/w16-settings.md): every menu
@@ -108,7 +154,10 @@ static WORD str_dup(LPCSTR s)
    through procedures it gets with GetProcAddress) ---- */
 static WORD mlog_on = 0xFFFF;
 static int mlog_depth;          /* > 0: inside LoadMenuIndirect */
+/** What a line of the log starts with there. */
+#define MLOG_INDENT ((LPCSTR)(mlog_depth ? "  " : ""))
 
+/** @brief Whether the log is on; SYSTEM.INI is read once. */
 static BOOL mlog_enabled(void)
 {
     if (mlog_on == 0xFFFF)
@@ -116,6 +165,7 @@ static BOOL mlog_enabled(void)
     return mlog_on != 0;
 }
 
+/** @brief Appends a text to the log. */
 static void mlog_write(LPCSTR s)
 {
     HFILE f = _lopen("C:\\W16MENU.LOG", OF_WRITE);
@@ -128,6 +178,7 @@ static void mlog_write(LPCSTR s)
     _lclose(f);
 }
 
+/** @brief Appends a line to the log, if it is on. @param fmt as wsprintf's */
 static void __cdecl mlog(LPCSTR fmt, ...)
 {
     char b[160];
@@ -137,8 +188,12 @@ static void __cdecl mlog(LPCSTR fmt, ...)
     mlog_write(b);
 }
 
-/* an item's data and the line's end: a string's bytes as text, at most
-   64, others as \xNN; a bitmap's or owner-draw's value as a number */
+/**
+ * @brief Logs an item's data and the line's end: a string's bytes as text, at
+ *        most 64, others as \xNN; a bitmap's or owner-draw's value as a number.
+ * @param flags the item's
+ * @param data  its data
+ */
 static void mlog_data(UINT flags, LPCSTR data)
 {
     char b[300];
@@ -147,7 +202,7 @@ static void mlog_data(UINT flags, LPCSTR data)
     if (!mlog_enabled())
         return;
     n = wsprintf(b, " d=%04X:%04X", FP_SEG(data), FP_OFF(data));
-    if (!(flags & (MF_BITMAP | MF_OWNERDRAW)) && data && !GP_BAD(data)) {
+    if (!(flags & MF_NOTEXT) && data && !GP_BAD(data)) {
         lim = seg_limit(FP_SEG(data));
         b[n++] = ' ', b[n++] = '"';
         for (i = 0; i < 64 && (DWORD)FP_OFF(data) + i <= lim && data[i]; i++) {
@@ -163,6 +218,7 @@ static void mlog_data(UINT flags, LPCSTR data)
     mlog_write(b);
 }
 
+/** An item. */
 typedef struct MITEM {          /* 1Ah bytes, as 3.1's ITEM (Schulman ch. 6) */
     UINT   flags;               /* MF_* */
     UINT   id;                  /* or the popup's HMENU */
@@ -173,6 +229,7 @@ typedef struct MITEM {          /* 1Ah bytes, as 3.1's ITEM (Schulman ch. 6) */
 } MITEM;
 typedef MITEM __far *LPMITEM;
 
+/** A menu. */
 typedef struct MENU {           /* 14h bytes, as 3.1's (Schulman ch. 6; US14) */
     WORD   magic;               /* 'MU' */
     WORD   items;               /* menu-heap block of MITEMs */
@@ -188,6 +245,7 @@ typedef MENU __far *LPMENU;
 #define MENU_POPUP   1
 #define MENU_SYSMENU 2
 
+/** @brief A menu, by its handle. @return NULL if h is none */
 static LPMENU valid_menu(HMENU h)
 {
     LPMENU m;
@@ -199,11 +257,22 @@ static LPMENU valid_menu(HMENU h)
     return m->magic == MENU_MAGIC ? m : 0;
 }
 
+/** @brief A menu's item, by its place. */
 static LPMITEM item_at(LPMENU m, UINT i)
 {
     return (LPMITEM)MK_FP(msel, m->items + i * sizeof(MITEM));
 }
 
+/** @brief Whether m is a menu that has an item i. */
+static BOOL has_item(LPMENU m, int i)
+{
+    return m && i >= 0 && (UINT)i < m->count;
+}
+
+/**
+ * @brief Makes an empty menu. @param flags MENU_ flags @return it, 0 if the heap
+ *        is full
+ */
 static HMENU new_menu(WORD flags)
 {
     WORD h = m_alloc(LPTR, sizeof(MENU));
@@ -216,27 +285,31 @@ static HMENU new_menu(WORD flags)
     return (HMENU)h;
 }
 
+/** @brief USER.151. */
 HMENU WINAPI CreateMenu(void)
 {
     HMENU r = new_menu(0);
-    mlog("%sCreateMenu -> %04X\r\n", (LPCSTR)(mlog_depth ? "  " : ""), r);
+    mlog("%sCreateMenu -> %04X\r\n", MLOG_INDENT, r);
     return r;
 }
 
+/** @brief USER.415. */
 HMENU WINAPI CreatePopupMenu(void)
 {
     HMENU r = new_menu(MENU_POPUP);
-    mlog("%sCreatePopupMenu -> %04X\r\n", (LPCSTR)(mlog_depth ? "  " : ""), r);
+    mlog("%sCreatePopupMenu -> %04X\r\n", MLOG_INDENT, r);
     return r;
 }
 
+/** @brief Frees an item's text. */
 static void free_item(LPMITEM it)
 {
-    if (!(it->flags & (MF_BITMAP | MF_OWNERDRAW)) && it->text)
+    if (!(it->flags & MF_NOTEXT) && it->text)
         lh_free(ssel, it->text);
     it->text = 0;
 }
 
+/** @brief USER.152: the menu, its texts and its popups. */
 BOOL WINAPI DestroyMenu(HMENU h)
 {
     LPMENU m = valid_menu(h);
@@ -247,10 +320,10 @@ BOOL WINAPI DestroyMenu(HMENU h)
     m->magic = 0;               /* (a menu that holds itself ends here) */
     for (i = 0; i < m->count; i++) {
         LPMITEM it = item_at(m, i);
+        LPMENU sub = (it->flags & MF_POPUP) ? valid_menu((HMENU)it->id) : (LPMENU)0;
         /* (not a window's system menu: an MDI child's is in its frame's
            bar while the child is maximised, and the child frees it) */
-        if ((it->flags & MF_POPUP) && valid_menu((HMENU)it->id) &&
-            !(valid_menu((HMENU)it->id)->flags & MENU_SYSMENU))
+        if (sub && !(sub->flags & MENU_SYSMENU))
             DestroyMenu((HMENU)it->id);         /* frees only: m stays good */
         free_item(it);
     }
@@ -260,54 +333,62 @@ BOOL WINAPI DestroyMenu(HMENU h)
     return TRUE;
 }
 
+/** @brief USER.358. */
 BOOL WINAPI IsMenu(HMENU h)
 {
     return valid_menu(h) != 0;
 }
 
-/* the index of an item by position, or by command searching popups too;
-   the menu that holds it in *owner. -1: none */
-/* by command: a command item anywhere in the tree first, then a popup
-   whose handle is the value. w16's HMENUs are small menu-heap offsets
-   (as 3.1's), and one can equal a command: Program Manager, not the
-   shell, renames File > Exit Windows... (id 6Ch) to E&xit with
-   ModifyMenu by command, and w16's search found the File popup itself,
-   handle 6Ch, first - the bar read "Exit" */
-static int find_cmd_in(HMENU h, UINT what, BOOL popups, HMENU *owner, int depth);
-
-static int find_cmd(HMENU h, UINT what, BOOL popups, HMENU *owner)
-{
-    return find_cmd_in(h, what, popups, owner, 0);
-}
-
-/* popups at most 16 deep: a menu inside itself recursed until the stack
-   ran out (USER audit, sweep; DestroyMenu already stops there) */
-static int find_cmd_in(HMENU h, UINT what, BOOL popups, HMENU *owner, int depth)
+/**
+ * @brief Finds an item by command, or a popup by its handle, in the whole
+ *        tree.
+ *
+ * Popups at most 16 deep: a menu inside itself recursed until the stack ran
+ * out (USER audit, sweep; DestroyMenu already stops there).
+ * @param h      the menu
+ * @param what   the command, or the popup's handle
+ * @param popups TRUE to look for a popup
+ * @param owner  receives the menu that holds it
+ * @param depth  how deep h is, 0 at the top
+ * @return its place there, -1 if there is none
+ */
+static int find_cmd(HMENU h, UINT what, BOOL popups, HMENU *owner, int depth)
 {
     LPMENU m = valid_menu(h);
+    LPMITEM it;
     UINT i;
-    if (!m || depth > 16)
+    int r;
+    if (!m || depth > SEARCH_DEPTH)
         return -1;
     for (i = 0; i < m->count; i++) {
-        LPMITEM it = item_at(m, i);
-        if (it->flags & MF_POPUP) {
-            int r;
-            if (popups && (UINT)it->id == what) {
-                *owner = h;
-                return i;
-            }
-            r = find_cmd_in((HMENU)it->id, what, popups, owner, depth + 1);
-            if (r >= 0)
-                return r;
-            m = valid_menu(h);
-        } else if (it->id == what && !popups) {
+        it = item_at(m, i);
+        if (it->id == what && !(it->flags & MF_POPUP) == !popups) {
             *owner = h;
             return i;
+        }
+        if (it->flags & MF_POPUP) {
+            r = find_cmd((HMENU)it->id, what, popups, owner, depth + 1);
+            if (r >= 0)
+                return r;
         }
     }
     return -1;
 }
 
+/**
+ * @brief Finds an item by position, or by command searching popups too.
+ *
+ * By command: a command item anywhere in the tree first, then a popup whose
+ * handle is the value. w16's HMENUs are small menu-heap offsets (as 3.1's),
+ * and one can equal a command: Program Manager, not the shell, renames File >
+ * Exit Windows... (id 6Ch) to E&xit with ModifyMenu by command, and w16's
+ * search found the File popup itself, handle 6Ch, first - the bar read "Exit".
+ * @param h     the menu
+ * @param what  the position or command
+ * @param flags MF_BYPOSITION or not
+ * @param owner receives the menu that holds it
+ * @return its place there, -1 if there is none
+ */
 static int find_item(HMENU h, UINT what, UINT flags, HMENU *owner)
 {
     LPMENU m = valid_menu(h);
@@ -320,12 +401,15 @@ static int find_item(HMENU h, UINT what, UINT flags, HMENU *owner)
         *owner = h;
         return what;
     }
-    r = find_cmd(h, what, FALSE, owner);
-    return r >= 0 ? r : find_cmd(h, what, TRUE, owner);
+    r = find_cmd(h, what, FALSE, owner, 0);
+    return r >= 0 ? r : find_cmd(h, what, TRUE, owner, 0);
 }
 
-/* the item itself (for a look or a change of its flags: nothing may be
-   allocated while it is held) */
+/**
+ * @brief Finds an item, for a look or a change of its flags: nothing may be
+ *        allocated while it is held. Arguments as find_item's.
+ * @return the item, NULL if there is none
+ */
 static LPMITEM find_it(HMENU h, UINT what, UINT flags)
 {
     HMENU owner = 0;
@@ -333,18 +417,25 @@ static LPMITEM find_it(HMENU h, UINT what, UINT flags)
     return i < 0 ? (LPMITEM)0 : item_at(valid_menu(owner), i);
 }
 
-/* an item's text field for flags and data: a string copied into the
-   string heap (FALSE if it does not fit), a bitmap or owner-draw value */
+/**
+ * @brief Makes an item's text field: a string is copied into the string heap,
+ *        a bitmap or owner-draw value stays.
+ * @param flags the item's
+ * @param data  its data
+ * @param text  receives the field
+ * @return FALSE if the string does not fit
+ */
 static BOOL item_text(UINT flags, LPCSTR data, WORD *text)
 {
     *text = 0;
-    if (flags & (MF_BITMAP | MF_OWNERDRAW))
+    if (flags & MF_NOTEXT)
         *text = LOWORD((DWORD)data);
     else if (!(flags & MF_SEPARATOR) && data)
         return (*text = str_dup(data)) != 0;
     return TRUE;
 }
 
+/** @brief Fills an item. @param text item_text's */
 static void store_item(LPMITEM it, UINT flags, UINT id, LPCSTR data, WORD text)
 {
     /* (not MF_APPEND: 0100h is MF_OWNERDRAW too, and ChangeMenu takes its
@@ -361,30 +452,35 @@ static void store_item(LPMITEM it, UINT flags, UINT id, LPCSTR data, WORD text)
     it->unused[3] = 0;          /* (measured again: od_measure) */
     /* a separator is also disabled (probe US18: 3.1's GetMenuState gives
        0802h for one made by AppendMenu, InsertMenu or a template) */
-    if ((flags & MF_SEPARATOR) || (!data && !(flags & (MF_BITMAP | MF_OWNERDRAW | MF_POPUP))))
+    if ((flags & MF_SEPARATOR) || (!data && !(flags & (MF_NOTEXT | MF_POPUP))))
         it->flags |= MF_SEPARATOR | MF_DISABLED;
 }
 
+/**
+ * @brief Inserts an item.
+ * @param h     the menu
+ * @param pos   before which item: NONE, or one that isn't there, the end
+ * @param flags MF_ flags, with MF_BYPOSITION or not
+ * @param id    its command or popup
+ * @param data  its text, bitmap or owner-draw value
+ * @return FALSE if there is no room
+ */
 static BOOL insert_item(HMENU h, UINT pos, UINT flags, UINT id, LPCSTR data)
 {
     LPMENU m = valid_menu(h);
+    LPMITEM it;
     HMENU owner = h;
-    UINT at;
+    int at = -1;                        /* the end */
     WORD blk, text;
     if (!m)
         return FALSE;
-    if (pos == (UINT)-1)
-        at = m->count;
-    else if (flags & MF_BYPOSITION)
-        at = pos > m->count ? m->count : pos;
-    else {
-        int i = find_item(h, pos, 0, &owner);
-        if (i < 0) {
-            owner = h;
-            at = m->count;
-        } else
-            at = i;
+    if (pos != NONE) {
+        at = find_item(h, pos, flags, &owner);
+        if (at >= 0)
+            m = valid_menu(owner);
     }
+    if (at < 0)
+        at = m->count;
     /* (the items' block's size is a WORD: 2521 items wrapped it to a few
        bytes; USER audit, C8) */
     if ((DWORD)(m->count + 1) * sizeof(MITEM) > 0xFF00UL)
@@ -396,30 +492,30 @@ static BOOL insert_item(HMENU h, UINT pos, UINT flags, UINT id, LPCSTR data)
                    : m_alloc(LMEM_FIXED | LMEM_ZEROINIT, sizeof(MITEM));
     m = valid_menu(owner);              /* the heap's selector may be new */
     if (!blk) {
-        if (text && !(flags & (MF_BITMAP | MF_OWNERDRAW)))
+        if (text && !(flags & MF_NOTEXT))
             lh_free(ssel, text);
         return FALSE;
     }
     m->items = blk;
-    if (at < m->count)
-        fmemcpy(item_at(m, at + 1), item_at(m, at), (m->count - at) * sizeof(MITEM));
+    it = item_at(m, at);
+    if ((UINT)at < m->count)
+        fmemcpy(it + 1, it, (m->count - at) * sizeof(MITEM));
     m->count++;
-    {
-        LPMITEM it = item_at(m, at);
-        fmemset(it, 0, sizeof(MITEM));
-        store_item(it, flags, id, data, text);
-    }
+    fmemset(it, 0, sizeof(MITEM));
+    store_item(it, flags, id, data, text);
     return TRUE;
 }
 
+/** @brief USER.411. */
 BOOL WINAPI AppendMenu(HMENU h, UINT flags, UINT id, LPCSTR data)
 {
-    BOOL r = insert_item(h, (UINT)-1, flags | MF_BYPOSITION, id, data);
-    mlog("%sAppendMenu %04X f=%04X id=%04X -> %d", (LPCSTR)(mlog_depth ? "  " : ""), h, flags, id, r);
+    BOOL r = insert_item(h, NONE, flags | MF_BYPOSITION, id, data);
+    mlog("%sAppendMenu %04X f=%04X id=%04X -> %d", MLOG_INDENT, h, flags, id, r);
     mlog_data(flags, data);
     return r;
 }
 
+/** @brief USER.410. */
 BOOL WINAPI InsertMenu(HMENU h, UINT pos, UINT flags, UINT id, LPCSTR data)
 {
     BOOL r = insert_item(h, pos, flags, id, data);
@@ -428,6 +524,7 @@ BOOL WINAPI InsertMenu(HMENU h, UINT pos, UINT flags, UINT id, LPCSTR data)
     return r;
 }
 
+/** @brief Takes an item out. @param destroy TRUE to destroy its popup too */
 static BOOL remove_item(HMENU h, UINT what, UINT flags, BOOL destroy)
 {
     HMENU owner = 0;
@@ -441,12 +538,13 @@ static BOOL remove_item(HMENU h, UINT what, UINT flags, BOOL destroy)
     if (destroy && (it->flags & MF_POPUP))
         DestroyMenu((HMENU)it->id);
     free_item(it);
-    if ((UINT)i + 1 < m->count)
-        fmemcpy(item_at(m, i), item_at(m, i + 1), (m->count - i - 1) * sizeof(MITEM));
     m->count--;
+    if ((UINT)i < m->count)
+        fmemcpy(it, it + 1, (m->count - i) * sizeof(MITEM));
     return TRUE;
 }
 
+/** @brief USER.412. */
 BOOL WINAPI RemoveMenu(HMENU h, UINT what, UINT flags)
 {
     BOOL r = remove_item(h, what, flags, FALSE);
@@ -454,6 +552,7 @@ BOOL WINAPI RemoveMenu(HMENU h, UINT what, UINT flags)
     return r;
 }
 
+/** @brief USER.413. */
 BOOL WINAPI DeleteMenu(HMENU h, UINT what, UINT flags)
 {
     BOOL r = remove_item(h, what, flags, TRUE);
@@ -461,9 +560,11 @@ BOOL WINAPI DeleteMenu(HMENU h, UINT what, UINT flags)
     return r;
 }
 
+/** @brief USER.414. */
 BOOL WINAPI ModifyMenu(HMENU h, UINT what, UINT flags, UINT id, LPCSTR data)
 {
     LPMITEM it;
+    UINT oflags, oid;
     WORD text;
     mlog("ModifyMenu %04X %04X f=%04X id=%04X", h, what, flags, id);
     mlog_data(flags, data);
@@ -472,18 +573,18 @@ BOOL WINAPI ModifyMenu(HMENU h, UINT what, UINT flags, UINT id, LPCSTR data)
         return FALSE;
     }
     it = find_it(h, what, flags);       /* again: the string may have moved things */
-    {
-        /* a popup replaced by something else is destroyed (3.1 SDK,
-           ModifyMenu; it was left: USER audit, H15) */
-        UINT oflags = it->flags, oid = it->id;
-        free_item(it);
-        store_item(it, flags, id, data, text);
-        if ((oflags & MF_POPUP) && (!(flags & MF_POPUP) || id != oid))
-            DestroyMenu((HMENU)oid);
-    }
+    oflags = it->flags;
+    oid = it->id;
+    free_item(it);
+    store_item(it, flags, id, data, text);
+    /* a popup replaced by something else is destroyed (3.1 SDK, ModifyMenu;
+       it was left: USER audit, H15) */
+    if ((oflags & MF_POPUP) && (!(flags & MF_POPUP) || id != oid))
+        DestroyMenu((HMENU)oid);
     return TRUE;
 }
 
+/** @brief USER.153: the five above, by its flags. */
 BOOL WINAPI ChangeMenu(HMENU h, UINT what, LPCSTR data, UINT id, UINT flags)
 {
     mlog("ChangeMenu %04X %04X f=%04X id=%04X", h, what, flags, id);
@@ -499,6 +600,7 @@ BOOL WINAPI ChangeMenu(HMENU h, UINT what, LPCSTR data, UINT id, UINT flags)
     return InsertMenu(h, what, flags & ~MF_INSERT, id, data);
 }
 
+/** @brief USER.263. @return -1 if h is no menu */
 int WINAPI GetMenuItemCount(HMENU h)
 {
     LPMENU m = valid_menu(h);
@@ -506,34 +608,44 @@ int WINAPI GetMenuItemCount(HMENU h)
     return m ? m->count : -1;
 }
 
+/** @brief USER.264. @return the command; -1 for a popup or no such item */
 UINT WINAPI GetMenuItemID(HMENU h, int pos)
 {
     LPMENU m = valid_menu(h);
     LPMITEM it;
-    if (!m || pos < 0 || (UINT)pos >= m->count)
-        return (UINT)-1;
+    UINT id;
+    if (!has_item(m, pos))
+        return NONE;
     it = item_at(m, pos);
-    mlog("GetMenuItemID %04X %d -> %04X\r\n", h, pos, (it->flags & MF_POPUP) ? (UINT)-1 : it->id);
-    return (it->flags & MF_POPUP) ? (UINT)-1 : it->id;
+    id = (it->flags & MF_POPUP) ? NONE : it->id;
+    mlog("GetMenuItemID %04X %d -> %04X\r\n", h, pos, id);
+    return id;
 }
 
+/** @brief USER.159. @return the popup; 0 if the item is none */
 HMENU WINAPI GetSubMenu(HMENU h, int pos)
 {
     LPMENU m = valid_menu(h);
     LPMITEM it;
-    if (!m || pos < 0 || (UINT)pos >= m->count)
+    HMENU sub;
+    if (!has_item(m, pos))
         return 0;
     it = item_at(m, pos);
-    mlog("GetSubMenu %04X %d -> %04X\r\n", h, pos, (it->flags & MF_POPUP) ? it->id : 0);
-    return (it->flags & MF_POPUP) ? (HMENU)it->id : 0;
+    sub = (it->flags & MF_POPUP) ? (HMENU)it->id : 0;
+    mlog("GetSubMenu %04X %d -> %04X\r\n", h, pos, sub);
+    return sub;
 }
 
+/**
+ * @brief USER.250. @return the item's flags; a popup's with its count of items in
+ *        the high byte; -1 if there is no such item
+ */
 UINT WINAPI GetMenuState(HMENU h, UINT what, UINT flags)
 {
     LPMITEM it = find_it(h, what, flags);
     UINT r;
     if (!it)
-        r = (UINT)-1;
+        r = NONE;
     else if (it->flags & MF_POPUP) {
         LPMENU sub = valid_menu((HMENU)it->id);
         r = ((sub ? sub->count : 0) << 8) | (it->flags & 0xFF);
@@ -543,22 +655,29 @@ UINT WINAPI GetMenuState(HMENU h, UINT what, UINT flags)
     return r;
 }
 
-/* a bad buffer: 0 (3.1, US27) */
+/**
+ * @brief USER.161. @return the length copied; 0 for a bad buffer (3.1, US27)
+ */
 int WINAPI GetMenuString(HMENU h, UINT what, LPSTR buf, int n, UINT flags)
 {
     LPMITEM it = find_it(h, what, flags);
+    int len;
     if (!it || n <= 0 || GP_BADP(buf))
         return 0;
-    if ((it->flags & (MF_BITMAP | MF_OWNERDRAW | MF_SEPARATOR)) || !it->text) {
+    if ((it->flags & (MF_NOTEXT | MF_SEPARATOR)) || !it->text) {
         buf[0] = 0;
         return 0;
     }
     lstr_cpyn(buf, STEXT(it->text), n);
-    mlog("GetMenuString %04X %04X f=%04X n=%d -> %d", h, what, flags, n, lstr_len(buf));
+    len = lstr_len(buf);
+    mlog("GetMenuString %04X %04X f=%04X n=%d -> %d", h, what, flags, n, len);
     mlog_data(0, buf);
-    return lstr_len(buf);
+    return len;
 }
 
+/**
+ * @brief USER.154. @return the item's MF_CHECKED before; -1 if there is none
+ */
 BOOL WINAPI CheckMenuItem(HMENU h, UINT what, UINT flags)
 {
     LPMITEM it = find_it(h, what, flags);
@@ -571,6 +690,10 @@ BOOL WINAPI CheckMenuItem(HMENU h, UINT what, UINT flags)
     return old;
 }
 
+/**
+ * @brief USER.155. @return the item's MF_GRAYED and MF_DISABLED before; -1 if there
+ *        is none
+ */
 BOOL WINAPI EnableMenuItem(HMENU h, UINT what, UINT flags)
 {
     LPMITEM it = find_it(h, what, flags);
@@ -578,11 +701,12 @@ BOOL WINAPI EnableMenuItem(HMENU h, UINT what, UINT flags)
     mlog("EnableMenuItem %04X %04X f=%04X%s\r\n", h, what, flags, (LPCSTR)(it ? "" : " (none)"));
     if (!it)
         return (BOOL)-1;
-    old = it->flags & (MF_GRAYED | MF_DISABLED);
-    it->flags = (it->flags & ~(MF_GRAYED | MF_DISABLED)) | (flags & (MF_GRAYED | MF_DISABLED));
+    old = it->flags & MF_OFF;
+    it->flags = (it->flags & ~MF_OFF) | (flags & MF_OFF);
     return old;
 }
 
+/** @brief USER.162. */
 BOOL WINAPI HiliteMenuItem(HWND hw, HMENU h, UINT what, UINT flags)
 {
     LPMITEM it = find_it(h, what, flags);
@@ -593,6 +717,9 @@ BOOL WINAPI HiliteMenuItem(HWND hw, HMENU h, UINT what, UINT flags)
     return TRUE;
 }
 
+/**
+ * @brief USER.418. @param un, ck the marks unchecked and checked, 0 for USER's
+ */
 BOOL WINAPI SetMenuItemBitmaps(HMENU h, UINT what, UINT flags, HBITMAP un, HBITMAP ck)
 {
     LPMITEM it = find_it(h, what, flags);
@@ -604,17 +731,20 @@ BOOL WINAPI SetMenuItemBitmaps(HMENU h, UINT what, UINT flags, HBITMAP un, HBITM
     return TRUE;
 }
 
+/** @brief USER.417: OBM_CHECK's on VGA. */
 DWORD WINAPI GetMenuCheckMarkDimensions(void)
 {
     return MAKELONG(14, 14);    /* OBM_CHECK on VGA: 14x14 (display resource) */
 }
 
+/** @brief USER.157. @return 0 for a child window */
 HMENU WINAPI GetMenu(HWND h)
 {
     PWND w = valid_wnd(h);
     return w && !(w->style & WS_CHILD) ? (HMENU)w->hMenu : 0;
 }
 
+/** @brief USER.158. */
 BOOL WINAPI SetMenu(HWND h, HMENU menu)
 {
     PWND w = valid_wnd(h);
@@ -630,10 +760,13 @@ BOOL WINAPI SetMenu(HWND h, HMENU menu)
     return TRUE;
 }
 
-/* the frame changed: SetWindowPos(SWP_FRAMECHANGED), so that the menu
-   bar's height is taken again and the frame drawn (US46 on 3.1:
-   WM_WINDOWPOSCHANGING 0037h, WM_NCCALCSIZE, WM_NCPAINT,
-   WM_WINDOWPOSCHANGED 1837h) */
+/**
+ * @brief USER.160: the frame has changed.
+ *
+ * SetWindowPos(SWP_FRAMECHANGED), so that the menu bar's height is taken again
+ * and the frame drawn (US46 on 3.1: WM_WINDOWPOSCHANGING 0037h, WM_NCCALCSIZE,
+ * WM_NCPAINT, WM_WINDOWPOSCHANGED 1837h).
+ */
 void WINAPI DrawMenuBar(HWND h)
 {
     PWND w = valid_wnd(h);
@@ -647,21 +780,41 @@ void WINAPI DrawMenuBar(HWND h)
    that runs past it gives NULL (US27: a caller's template past a
    segment's end; the emulators the tests run in do not fault there, and
    a block of zeros went on for ever) */
+/**
+ * @brief Reads a word of a template.
+ * @param p    where it is; moved past it
+ * @param left the bytes left; so many fewer
+ * @param v    receives it
+ * @return FALSE if the template ends before it
+ */
+static BOOL read_word(const BYTE __far **p, DWORD *left, UINT *v)
+{
+    if (*left < 2)
+        return FALSE;
+    *v = *(const WORD __far *)*p;
+    *p += 2;
+    *left -= 2;
+    return TRUE;
+}
+
+/**
+ * @brief Loads a level of a template into a menu.
+ * @param h    the menu
+ * @param p    the level's first item
+ * @param left the bytes left of the template's segment
+ * @return what follows the level; NULL if the template runs past its segment
+ *         or nests its popups deeper than LOAD_DEPTH (a made-up one nested
+ *         them until the stack ran out; USER audit, H15)
+ */
 static const BYTE __far *load_items(HMENU h, const BYTE __far *p, DWORD *left)
 {
-    for (;;) {
-        UINT flags, id = 0;
-        LPCSTR text;
-        if (*left < 2)
+    static int depth;
+    UINT flags, id;
+    LPCSTR text;
+    do {
+        id = 0;
+        if (!read_word(&p, left, &flags) || (!(flags & MF_POPUP) && !read_word(&p, left, &id)))
             return NULL;
-        flags = *(const WORD __far *)p;
-        p += 2, *left -= 2;
-        if (!(flags & MF_POPUP)) {
-            if (*left < 2)
-                return NULL;
-            id = *(const WORD __far *)p;
-            p += 2, *left -= 2;
-        }
         text = (LPCSTR)p;
         while (*left && *p)
             p++, (*left)--;
@@ -669,11 +822,8 @@ static const BYTE __far *load_items(HMENU h, const BYTE __far *p, DWORD *left)
             return NULL;
         p++, (*left)--;
         if (flags & MF_POPUP) {
-            /* (no deeper than 64: a made-up template nested its popups
-               until the stack ran out; USER audit, H15) */
-            static int depth;
             HMENU sub;
-            if (depth >= 64)
+            if (depth >= LOAD_DEPTH)
                 return NULL;
             sub = CreatePopupMenu();
             depth++;
@@ -683,17 +833,34 @@ static const BYTE __far *load_items(HMENU h, const BYTE __far *p, DWORD *left)
                 DestroyMenu(sub);
                 return NULL;
             }
-            AppendMenu(h, (flags & ~MF_END) | MF_POPUP, (UINT)sub, text);
+            AppendMenu(h, flags & ~MF_END, (UINT)sub, text);
         } else if (!id && !*text && !(flags & ~MF_END))
             AppendMenu(h, MF_SEPARATOR, 0, NULL);
         else
             AppendMenu(h, flags & ~MF_END, id, text);
-        if (flags & MF_END)
-            return p;
-    }
+    } while (!(flags & MF_END));
+    return p;
 }
 
-/* a bad template or name: 0 (3.1, US27; LoadMenu too) */
+/** @brief Logs a template's first 1024 bytes. @param left its size at most */
+static void mlog_template(const BYTE __far *p, DWORD left)
+{
+    char b[80];
+    UINT i, j, n, size = left < 1024 ? (UINT)left : 1024;
+    if (!mlog_enabled())
+        return;
+    mlog("LoadMenuIndirect %04X:%04X version %04X header %04X:", FP_SEG(p), FP_OFF(p),
+         ((const WORD __far *)p)[0], ((const WORD __far *)p)[1]);
+    for (i = 0; i < size; i += 16) {
+        n = wsprintf(b, "\r\n ");
+        for (j = i; j < i + 16 && j < size; j++)
+            n += wsprintf(b + n, " %02X", p[j]);
+        mlog_write(b);
+    }
+    mlog_write("\r\n");
+}
+
+/** @brief USER.220. @return the menu; 0 for a bad template (3.1, US27) */
 HMENU WINAPI LoadMenuIndirect(const void __far *tmpl)
 {
     const BYTE __far *p = (const BYTE __far *)tmpl;
@@ -720,21 +887,7 @@ HMENU WINAPI LoadMenuIndirect(const void __far *tmpl)
     extra = ((const WORD __far *)p)[1];         /* the header and its extra bytes */
     if (left < 4 + (DWORD)extra)
         return 0;
-    if (mlog_enabled()) {
-        char b[80];
-        DWORD i;
-        mlog("LoadMenuIndirect %04X:%04X version %04X header %04X:", FP_SEG(p), FP_OFF(p),
-             ((const WORD __far *)p)[0], extra);
-        for (i = 0; i < left && i < 1024; i += 16) {
-            int n = 0, j;
-            b[n++] = '\r', b[n++] = '\n', b[n++] = ' ';
-            for (j = 0; j < 16 && i + j < left && i + j < 1024; j++)
-                n += wsprintf(b + n, " %02X", p[(UINT)(i + j)]);
-            b[n] = 0;
-            mlog_write(b);
-        }
-        mlog_write("\r\n");
-    }
+    mlog_template(p, left);
     p += 4 + extra;
     left -= 4 + extra;
     mlog_depth++;
@@ -748,6 +901,7 @@ HMENU WINAPI LoadMenuIndirect(const void __far *tmpl)
     return h;
 }
 
+/** @brief USER.150. @return the menu; 0 for a bad name (3.1, US27) */
 HMENU WINAPI LoadMenu(HINSTANCE hinst, LPCSTR name)
 {
     HRSRC r = GP_BAD(name) ? 0 : FindResource(hinst, name, RT_MENU);
@@ -782,6 +936,7 @@ HMENU WINAPI LoadMenu(HINSTANCE hinst, LPCSTR name)
    if it has one, the shared menu otherwise. */
 static HMENU sysmenu_tpl, sysmenu_mdi_tpl;
 
+/** @brief Makes a system menu. @param mdi TRUE for an MDI child's */
 static HMENU make_sysmenu(BOOL mdi)
 {
     HMENU m = new_menu(MENU_POPUP | MENU_SYSMENU);
@@ -792,68 +947,67 @@ static HMENU make_sysmenu(BOOL mdi)
     AppendMenu(m, MF_STRING, SC_MAXIMIZE, "Ma&ximize");
     AppendMenu(m, MF_SEPARATOR, 0, NULL);
     AppendMenu(m, MF_STRING, SC_CLOSE, mdi ? "&Close\tCtrl+F4" : "&Close\tAlt+F4");
-    if (mdi) {
-        AppendMenu(m, MF_SEPARATOR, 0, NULL);
+    AppendMenu(m, MF_SEPARATOR, 0, NULL);
+    if (mdi)
         AppendMenu(m, MF_STRING, SC_NEXTWINDOW, "Nex&t\tCtrl+F6");
-    } else {
-        AppendMenu(m, MF_SEPARATOR, 0, NULL);
+    else
         AppendMenu(m, MF_STRING, SC_TASKLIST, "S&witch To...\tCtrl+Esc");
-    }
     return m;
 }
 
-/* user_init, after the menu heaps: the shared system menu */
+/** @brief Makes the shared system menu: user_init, after the menu heaps. */
 void sysmenu_init(void)
 {
     sysmenu_tpl = make_sysmenu(FALSE);
 }
 
-extern LRESULT WINAPI __loadds MDIClientWndProc(HWND, UINT, WPARAM, LPARAM);
-
+/** @brief Whether a window is an MDI child. */
 static BOOL is_mdi_child(PWND w)
 {
     PWND p = (w->style & WS_CHILD) ? valid_wnd(w->hwndParent) : (PWND)0;
     return p && ((PCLS)p->cls)->lpfnWndProc == (WNDPROC)MDIClientWndProc;
 }
 
-/* the shared system menu for a window */
+/** @brief The shared system menu for a window, made (again) if need be. */
 static HMENU sysmenu_shared(PWND w)
 {
-    if (!is_mdi_child(w)) {
-        if (!valid_menu(sysmenu_tpl))
-            sysmenu_tpl = make_sysmenu(FALSE);
-        return sysmenu_tpl;
-    }
-    if (!valid_menu(sysmenu_mdi_tpl))
-        sysmenu_mdi_tpl = make_sysmenu(TRUE);
-    return sysmenu_mdi_tpl;
+    BOOL mdi = is_mdi_child(w);
+    HMENU *tpl = mdi ? &sysmenu_mdi_tpl : &sysmenu_tpl;
+    if (!valid_menu(*tpl))
+        *tpl = make_sysmenu(mdi);
+    return *tpl;
 }
 
-/* the system menu a window's menu loop shows: its own copy, or the
-   shared one */
+/**
+ * @brief The system menu a window's menu loop shows: its own copy, or the shared
+ *        one.
+ */
 static HMENU sysmenu_of(PWND w)
 {
     return valid_menu((HMENU)w->hSysMenu) ? (HMENU)w->hSysMenu : sysmenu_shared(w);
 }
 
-/* a copy of menu `from`: items, flags, texts (no popups: a system menu
-   has none) */
+/**
+ * @brief Copies a menu: items, flags, texts (no popups: a system menu has none).
+ * @param from  the menu
+ * @param flags MENU_ flags of the copy
+ */
 static HMENU copy_menu(HMENU from, WORD flags)
 {
     HMENU m = new_menu(flags);
     LPMENU f = valid_menu(from);
+    char text[TEXT_MAX];
     UINT i, n;
     if (!m || !f)
         return m;
     n = f->count;
     for (i = 0; i < n; i++) {
-        char text[128];
         LPMITEM it = item_at(valid_menu(from), i);      /* again: AppendMenu allocates */
         UINT fl = it->flags & ~MF_HILITE, id = it->id;
         WORD t = it->text;
         if (fl & MF_SEPARATOR)
             AppendMenu(m, MF_SEPARATOR, 0, NULL);
-        else if (fl & (MF_BITMAP | MF_OWNERDRAW))
+        else if (fl & MF_NOTEXT)
             AppendMenu(m, fl, id, (LPCSTR)MAKELP(0, t));
         else {
             text[0] = 0;
@@ -865,6 +1019,10 @@ static HMENU copy_menu(HMENU from, WORD flags)
     return m;
 }
 
+/**
+ * @brief USER.156. @param revert TRUE to destroy the window's copy @return the
+ *        window's copy, 0 with revert
+ */
 HMENU WINAPI GetSystemMenu(HWND h, BOOL revert)
 {
     PWND w = valid_wnd(h);
@@ -881,11 +1039,14 @@ HMENU WINAPI GetSystemMenu(HWND h, BOOL revert)
     return (HMENU)w->hSysMenu;
 }
 
-/* USER's heaps given back when a task ends normally (Pietrek ch. 3,
-   the signal procedure; US23 on 3.1: DGROUP and both menu heaps back to
-   their start-up sizes after a task ended, even one that did nothing; a
-   task that goes on keeps them grown): with more than 4096 bytes free in
-   DGROUP, DGROUP and the menu heaps shrink as far as they go. */
+/**
+ * @brief Gives USER's heaps back when a task ends normally.
+ *
+ * Pietrek ch. 3, the signal procedure; US23 on 3.1: DGROUP and both menu heaps
+ * back to their start-up sizes after a task ended, even one that did nothing; a
+ * task that goes on keeps them grown. With more than 4096 bytes free in DGROUP,
+ * DGROUP and the menu heaps shrink as far as they go.
+ */
 void user_heaps_shrink(void)
 {
     UINT freeb = K_LOCALCOUNTFREE(), size = K_LOCALHEAPSIZE();
@@ -901,71 +1062,103 @@ void user_heaps_shrink(void)
         LocalShrink((HLOCAL)ssel, 0);
 }
 
-/* the system menu's items enabled for the window's state, before
-   WM_INITMENU (US4: a normal window's Restore is grayed; the others
-   UNVERIFIED) */
+/** @brief Enables or grays a command. */
+static void enable(HMENU m, UINT id, BOOL on)
+{
+    EnableMenuItem(m, id, on ? MF_ENABLED : MF_GRAYED);
+}
+
+/**
+ * @brief Enables the system menu's items for the window's state, before
+ *        WM_INITMENU (US4: a normal window's Restore is grayed; the others
+ *        UNVERIFIED).
+ */
 static void sysmenu_states(PWND w, HMENU m)
 {
     DWORD s = w->style;
-    BOOL mm = (s & (WS_MINIMIZE | WS_MAXIMIZE)) != 0;
-    EnableMenuItem(m, SC_RESTORE, mm ? MF_ENABLED : MF_GRAYED);
-    EnableMenuItem(m, SC_MOVE, (s & WS_MAXIMIZE) ? MF_GRAYED : MF_ENABLED);
-    EnableMenuItem(m, SC_SIZE, (!(s & WS_THICKFRAME) || mm) ? MF_GRAYED : MF_ENABLED);
-    EnableMenuItem(m, SC_MINIMIZE, (!(s & WS_MINIMIZEBOX) || (s & WS_MINIMIZE)) ? MF_GRAYED : MF_ENABLED);
-    EnableMenuItem(m, SC_MAXIMIZE, (!(s & WS_MAXIMIZEBOX) || (s & WS_MAXIMIZE)) ? MF_GRAYED : MF_ENABLED);
-}
-
-void sysmenu_states_of(HWND h, HMENU m)
-{
-    PWND w = valid_wnd(h);
-    if (w)
-        sysmenu_states(w, m);
+    BOOL icon = (s & WS_MINIMIZE) != 0, zoomed = (s & WS_MAXIMIZE) != 0;
+    enable(m, SC_RESTORE, icon || zoomed);
+    enable(m, SC_MOVE, !zoomed);
+    enable(m, SC_SIZE, (s & WS_THICKFRAME) && !icon && !zoomed);
+    enable(m, SC_MINIMIZE, (s & WS_MINIMIZEBOX) && !icon);
+    enable(m, SC_MAXIMIZE, (s & WS_MAXIMIZEBOX) && !zoomed);
 }
 
 /* ---- the menu bar ---- */
+/** @brief Copies an item's text; empty if it has none. @param n buf's size */
 static void text_of(LPMITEM it, char *buf, int n)
 {
-    if ((it->flags & (MF_BITMAP | MF_OWNERDRAW | MF_SEPARATOR)) || !it->text)
+    if ((it->flags & (MF_NOTEXT | MF_SEPARATOR)) || !it->text)
         buf[0] = 0;
     else
         lstr_cpyn(buf, STEXT(it->text), n);
 }
 
+/** @brief The padding of a menu-bar item: a system-font character cell (8 on
+ *         VGA, measured), which is the dialog base unit, not tmAveCharWidth. */
+static int bar_pad(void)
+{
+    return LOWORD(GetDialogBaseUnits());
+}
+
+/** @brief A text's width in the DC's font. */
+static int text_width(HDC hdc, LPCSTR s, int n)
+{
+    return n > 0 ? LOWORD(GetTextExtent(hdc, s, n)) : 0;
+}
+
+/** @brief A text's width without its mnemonics' ampersands: of each, the
+ *         character after it counts. */
+static int plain_width(HDC hdc, const char *s, int n)
+{
+    char out[TEXT_MAX];
+    int i, k = 0;
+    for (i = 0; i < n && k < (int)sizeof out; i++) {
+        if (s[i] == '&' && ++i >= n)
+            break;
+        out[k++] = s[i];
+    }
+    return text_width(hdc, out, k);
+}
+
+/** @brief The width of an item's text up to its tab. */
 static int item_text_width(HDC hdc, LPMITEM it)
 {
-    char buf[128], out[128];
-    int i, k = 0;
+    char buf[TEXT_MAX];
+    int n;
     text_of(it, buf, sizeof buf);
-    for (i = 0; buf[i] && buf[i] != '\t'; i++) {
-        if (buf[i] == '&') {
-            i++;
-            if (!buf[i])
-                break;
-        }
-        out[k++] = buf[i];
-    }
-    return k ? LOWORD(GetTextExtent(hdc, out, k)) : 0;
+    for (n = 0; buf[n] && buf[n] != '\t'; n++)
+        if (buf[n] == '&' && buf[n + 1])
+            n++;                        /* ("&" and a tab: past it) */
+    return plain_width(hdc, buf, n);
 }
 
-/* lay out the bar for a width; returns its height without the line under it */
-/* align: the window's class has CS_BYTEALIGNCLIENT (probe US5: then the
-   items start on 8-pixel boundaries, rounded to the nearest; Program
-   Manager's frame class has it) */
-HBITMAP frame_bitmap(int which);
-
-/* MF_BITMAP with a number for a bitmap, 0 to 3: USER's own buttons (US58 on
-   3.1 and WfW 3.11: a window's system-menu box, an MDI child's, the restore
-   and the minimise button). *half: OBM_CLOSE's half for a box, else -1 */
+/**
+ * @brief The bitmap of an MF_BITMAP item.
+ *
+ * A number for a bitmap, 0 to 3, is USER's own buttons (US58 on 3.1 and WfW
+ * 3.11: a window's system-menu box, an MDI child's, the restore and the
+ * minimise button).
+ * @param v    the item's bitmap
+ * @param half receives OBM_CLOSE's half for a system-menu box (0 a window's, 1
+ *             an MDI child's), else -1
+ */
 static HBITMAP item_bitmap(WORD v, int *half)
 {
-    HBITMAP b = (HBITMAP)v;
-    *half = v == 0 ? 0 : v == 1 || b == frame_bitmap(0) ? 1 : -1;
-    return v < 2 ? frame_bitmap(0) : v == 2 ? frame_bitmap(1) : v == 3 ? frame_bitmap(3) : b;
+    static const BYTE own[4] = { FB_CLOSE, FB_CLOSE, FB_RESTORE, FB_REDUCE };
+    HBITMAP b = v < 4 ? frame_bitmap(own[v]) : (HBITMAP)v;
+    *half = b != frame_bitmap(FB_CLOSE) ? -1 : v != 0;
+    return b;
 }
 
-/* OBM_CLOSE in a bar is a maximised MDI child's system-menu box: the
-   bitmap's right half and a black line, as in the child's caption (US18:
-   19 x 18 in Program Manager's bar on 3.1) */
+/**
+ * @brief The width of a bar's bitmap item.
+ *
+ * OBM_CLOSE in a bar is a maximised MDI child's system-menu box: the bitmap's
+ * right half and a black line, as in the child's caption (US18: 19 x 18 in
+ * Program Manager's bar on 3.1).
+ * @param v the item's bitmap
+ */
 static int bitmap_width(WORD v)
 {
     BITMAP bm;
@@ -985,23 +1178,36 @@ static int bitmap_width(WORD v)
 static HWND od_owner;
 static BOOL od_select;          /* a highlight change: ODA_SELECT */
 
-/* the menu whose items m holds (for hwndItem) */
+/** @brief A menu's handle (for hwndItem). */
 static HMENU menu_of(LPMENU m)
 {
     return (HMENU)FP_OFF(m);
 }
+/** An owner-drawn item's 32 bits. */
 #define ITEMDATA(it) MAKELONG((it)->text, (it)->unused[0])
 
-/* measured once while the item stays as it is (3.1, US54: one
-   WM_MEASUREITEM for each item of a popup tracked and of a bar shown;
-   unused[1], [2] the size, [3] 1 once measured; store_item clears it) */
-static void od_measure(LPMITEM it, int *w, int *h)
+/**
+ * @brief Measures an owner-drawn item, once while it stays as it is (3.1,
+ *        US54: one WM_MEASUREITEM for each item of a popup tracked and of a
+ *        bar shown).
+ *
+ * The size is kept in the item: unused[1], [2] the size, [3] 1 once measured;
+ * store_item clears it.
+ * @param m    the item's menu
+ * @param i    its place there
+ * @param w, h receive its size
+ * @return the menu again: the owner may change it, and the heap move, while it
+ *         answers; 0 if the item is no more
+ */
+static LPMENU od_measure(LPMENU m, UINT i, int *w, int *h)
 {
     MEASUREITEMSTRUCT mis;
+    HMENU hm = menu_of(m);
+    LPMITEM it = item_at(m, i);
     if (it->unused[3]) {
         *w = it->unused[1];
         *h = it->unused[2];
-        return;
+        return m;
     }
     mis.CtlType = ODT_MENU;
     mis.CtlID = 0;
@@ -1013,23 +1219,20 @@ static void od_measure(LPMITEM it, int *w, int *h)
         send_message(od_owner, WM_MEASUREITEM, 0, (LPARAM)(MEASUREITEMSTRUCT __far *)&mis);
     *w = mis.itemWidth;
     *h = mis.itemHeight;
-}
-
-/* the same, the size kept in the item at index i of m (the owner may change
-   the menu, and the heap move, while it answers) */
-static void od_measure_at(LPMENU m, UINT i, int *w, int *h)
-{
-    HMENU hm = menu_of(m);
-    od_measure(item_at(m, i), w, h);
     m = valid_menu(hm);
-    if (m && i < m->count && (item_at(m, i)->flags & MF_OWNERDRAW)) {
-        LPMITEM it = item_at(m, i);
+    if (!has_item(m, i))
+        return 0;
+    it = item_at(m, i);
+    if (it->flags & MF_OWNERDRAW) {
         it->unused[1] = *w;
         it->unused[2] = *h;
         it->unused[3] = 1;
     }
+    return m;
 }
 
+/** @brief Has the owner draw an item. @param hm its menu @param r where
+ *         @param hil whether it is highlighted */
 static void od_draw(HDC hdc, HMENU hm, LPMITEM it, const RECT *r, BOOL hil)
 {
     DRAWITEMSTRUCT dis;
@@ -1039,9 +1242,13 @@ static void od_draw(HDC hdc, HMENU hm, LPMITEM it, const RECT *r, BOOL hil)
     dis.CtlID = 0;
     dis.itemID = it->id;
     dis.itemAction = od_select ? ODA_SELECT : ODA_DRAWENTIRE;
-    dis.itemState = (hil ? ODS_SELECTED : 0) | ((it->flags & MF_GRAYED) ? ODS_GRAYED : 0) |
-                    ((it->flags & MF_DISABLED) ? ODS_DISABLED : 0) |
-                    ((it->flags & MF_CHECKED) ? ODS_CHECKED : 0);
+    dis.itemState = hil ? ODS_SELECTED : 0;
+    if (it->flags & MF_GRAYED)
+        dis.itemState |= ODS_GRAYED;
+    if (it->flags & MF_DISABLED)
+        dis.itemState |= ODS_DISABLED;
+    if (it->flags & MF_CHECKED)
+        dis.itemState |= ODS_CHECKED;
     dis.hwndItem = (HWND)hm;
     dis.hDC = hdc;
     dis.rcItem = *r;
@@ -1049,293 +1256,332 @@ static void od_draw(HDC hdc, HMENU hm, LPMITEM it, const RECT *r, BOOL hil)
     send_message(od_owner, WM_DRAWITEM, 0, (LPARAM)(DRAWITEMSTRUCT __far *)&dis);
 }
 
-static int layout_bar(LPMENU m, int width, BOOL align)
+/** @brief Whether a bar's item starts its right-justified group with an 08h
+ *         (layout_bar). */
+static BOOL starts_right(LPMITEM it)
 {
-    HDC hdc = hdcScreen;
-    HFONT old = SelectObject(hdc, GetStockObject(SYSTEM_FONT));
-    int x = 0, y = 0, h = sysmet[SM_CYMENU];
-    UINT i, help = m->count;
+    return !(it->flags & (MF_NOTEXT | MF_SEPARATOR)) && it->text && *STEXT(it->text) == '\b';
+}
+
+/**
+ * @brief The width of a bar's item.
+ *
+ * The text's width plus a system-font cell (8 pixels) on each side (US5: File,
+ * Options, Window, Help with texts of 24, 50, 52, 30 pixels start 0, 40, 106,
+ * 174 pixels into the bar).
+ * @param hdc   the DC, with the bar's font
+ * @param pad   the cell's width
+ * @param align the window's class has CS_BYTEALIGNCLIENT
+ */
+static int bar_item_width(HDC hdc, LPMITEM it, int pad, BOOL align)
+{
+    int w;
+    if (it->flags & MF_BITMAP)
+        /* its own width, no margins (US18: a maximised MDI child's
+           system-menu bitmap, 19 wide, then File at 19; UNVERIFIED for a
+           bitmap taller than the bar) */
+        w = bitmap_width(it->text);
+    else if (it->flags & MF_OWNERDRAW)
+        /* its width with the margins of a text (3.1, US54: 50 wide, 20 high,
+           at 44,23-110,43 of the window) */
+        w = it->rc.left + 2 * pad;
+    else {
+        w = item_text_width(hdc, it) + 2 * pad;
+        /* CS_BYTEALIGNCLIENT: the width to the nearest 8 pixels (Program
+           Manager on 3.1, its items highlighted: File 40, Options 64, Window
+           72, Help 48 for texts of 24, 50, 52, 30; the same widths after a
+           maximised group's 19-pixel bitmap, File then at 19: the widths are
+           rounded, not the places) */
+        if (align)
+            w = (w + 4) / 8 * 8;
+    }
+    /* a text that starts with 08h: its width (the 08h counted as a character)
+       plus one cell, not two, its text still a cell in (US38: "\bFour" 41
+       wide, "Four" at 8) */
+    return starts_right(it) ? w - pad : w;
+}
+
+/**
+ * @brief Lays out a window's menu bar.
+ * @param w     the window: with CS_BYTEALIGNCLIENT its items' widths are
+ *              rounded (probe US5; Program Manager's frame class has it)
+ * @param width the bar's width
+ * @return the menu, its cy the height without the line under it; 0 if there is
+ *         none (its owner may change it when it measures its items)
+ */
+static LPMENU layout_bar(PWND w, int width)
+{
+    BOOL align = (((PCLS)w->cls)->style & CS_BYTEALIGNCLIENT) != 0;
+    LPMENU m = valid_menu((HMENU)w->hMenu);
+    int x = 0, y = 0, h = sysmet[SM_CYMENU], pad = bar_pad(), cx, cy, shift;
+    UINT i, right;
+    LPMITEM it;
+    HFONT old;
+    od_owner = HW(w);
     /* owner-drawn items measured first: the bar's rows as high as the
        highest (3.1, US54: an item 20 high in a bar of 18), the width kept
        in the item's rectangle meanwhile */
-    for (i = 0; i < m->count; i++) {
-        LPMITEM it = item_at(m, i);
-        if (it->flags & MF_OWNERDRAW) {
-            int ow, oh;
-            HMENU hm = menu_of(m);
-            od_measure_at(m, i, &ow, &oh);
-            if ((m = valid_menu(hm)) == 0 || i >= m->count)
+    for (i = 0; m && i < m->count; i++)
+        if (item_at(m, i)->flags & MF_OWNERDRAW) {
+            m = od_measure(m, i, &cx, &cy);
+            if (!m)
                 break;
-            it = item_at(m, i);
-            it->rc.left = ow;
-            if (oh > h)
-                h = oh;
+            item_at(m, i)->rc.left = cx;
+            if (cy > h)
+                h = cy;
         }
-    }
-    for (i = 0; i < m->count; i++) {
-        LPMITEM it = item_at(m, i);
-        /* the text's width plus a system-font cell (8 pixels) on each side
-           (US5: File, Options, Window, Help with texts of 24, 50, 52, 30
-           pixels start 0, 40, 106, 174 pixels into the bar) */
-        int cc = cxSysCharMenu();
-        int w = item_text_width(hdc, it) + 2 * cc;
-        if (it->flags & MF_BITMAP)
-            /* a bitmap: its own width, no margins (US18: a maximised MDI
-               child's system-menu bitmap, 19 wide, then File at 19;
-               UNVERIFIED for a bitmap taller than the bar) */
-            w = bitmap_width(it->text);
-        else if (it->flags & MF_OWNERDRAW) {
-            /* its width with the margins of a text, the row as high as it
-               if higher (3.1, US54: 50 wide, 20 high, at 44,23-110,43 of
-               the window) */
-            w = it->rc.left + 2 * cc;
-        } else if (align)
-            /* CS_BYTEALIGNCLIENT: the width to the nearest 8 pixels
-               (Program Manager on 3.1, its items highlighted: File 40,
-               Options 64, Window 72, Help 48 for texts of 24, 50, 52, 30;
-               the same widths after a maximised group's 19-pixel bitmap,
-               File then at 19: the widths are rounded, not the places) */
-            w = (w + 4) / 8 * 8;
-        /* a text that starts with 08h: that item and the ones after it
-           right-justified as with MF_HELP, the item its text's width (the
-           08h counted as a character) plus one cell, not two, its text
-           still a cell in (US38: "\bFour" 41 wide, "Four" at 8) */
-        if (!(it->flags & (MF_BITMAP | MF_OWNERDRAW | MF_SEPARATOR)) && it->text &&
-            *STEXT(it->text) == '\b') {
-            w -= cc;
-            if (help == m->count)
-                help = i;
-        }
-        if ((it->flags & MF_HELP) && help == m->count)
-            help = i;
-        if (x + w > width && x > 0) {
+    if (!m)
+        return 0;
+    old = SelectObject(hdcScreen, GetStockObject(SYSTEM_FONT));
+    right = m->count;
+    for (i = 0, it = item_at(m, 0); i < m->count; i++, it++) {
+        cx = bar_item_width(hdcScreen, it, pad, align);
+        if (right == m->count && ((it->flags & MF_HELP) || starts_right(it)))
+            right = i;
+        if (x + cx > width && x > 0) {
             /* a further row one pixel more down (3.1: File Manager made
                narrow, its bar on two rows, the second's text 19 pixels
                below the first's, the bar 37 high) */
             x = 0;
             y += h + sysmet[SM_CYBORDER];
         }
-        SetRect(&it->rc, x, y, x + w, y + h);
-        x += w;
+        SetRect(&it->rc, x, y, x + cx, y + h);
+        x += cx;
     }
-    /* MF_HELP: that item and the ones after it at the right end of their
-       row (US18: a maximised MDI child's restore button, the bar's last
-       19 pixels) */
-    if (help < m->count) {
-        LPMITEM last = item_at(m, m->count - 1);
-        int shift = width - last->rc.right;
-        if (shift > 0)
-            for (i = help; i < m->count; i++)
-                if (item_at(m, i)->rc.top == last->rc.top)
-                    OffsetRect(&item_at(m, i)->rc, shift, 0);
-    }
-    SelectObject(hdc, old);
+    SelectObject(hdcScreen, old);
+    /* MF_HELP or an 08h: that item and the ones after it at the right end of
+       their row (US18: a maximised MDI child's restore button, the bar's last
+       19 pixels; US38) */
+    shift = width - x;
+    if (shift > 0)
+        for (i = right; i < m->count; i++) {
+            it = item_at(m, i);
+            if (it->rc.top == y)
+                OffsetRect(&it->rc, shift, 0);
+        }
     m->cx = width;
     m->cy = y + h;
-    return m->cy;
+    return m;
 }
 
+/** @brief The height of a window's menu bar, the line under it included; 0
+ *         without a menu. */
 int menu_bar_height(PWND w, int width)
 {
-    LPMENU m = valid_menu((HMENU)w->hMenu);
-    if (!m)
-        return 0;
-    od_owner = HW(w);
-    return layout_bar(m, width, (((PCLS)w->cls)->style & CS_BYTEALIGNCLIENT) != 0) +
-           sysmet[SM_CYBORDER];
+    LPMENU m = layout_bar(w, width);
+    return m ? m->cy + sysmet[SM_CYBORDER] : 0;
 }
 
-/* An item's text in parts (US38, Windows 3.1): the text up to its first
-   08h, or without one up to its first '\t', drawn at the item's left with
-   its mnemonic; in a popup, the text after that 08h up to the first '\t'
-   (none if the tab comes before it) right-aligned at the end of the
-   widest item's text (rightx); the text after the first '\t' left-aligned
-   at the popup's tab column (tabx). Neither of the last two takes '&' as a
-   mnemonic: they are drawn as they are, though the right-aligned part is
-   placed by its width without its ampersands ("Two\b&Amp": "&Amp" drawn
-   ending 9 pixels past the column). A further '\t' or 08h is drawn as a
-   character (the font's box). An 08h first in a popup's item: nothing of
-   the text before the tab is drawn. In a bar, an 08h first is skipped
-   (the item starts the bar's right-justified group, layout_bar), the
-   right-aligned part is never drawn, and the text after a tab is drawn at
-   x tabx of the window (8 on VGA, over the first item's text; UNVERIFIED
-   for a window whose frame is not 4 pixels wide). Microsoft Visual C++
-   1.52's IDE puts 08h before its File menu's accelerators and '\t' in
-   its other menus. */
-static int ext_noprefix(HDC hdc, const char *s, int n)
-{
-    char out[128];
-    int i, k = 0;
-    for (i = 0; i < n && k < (int)sizeof out; i++) {
-        if (s[i] == '&') {
-            i++;
-            if (i >= n)
-                break;
-        }
-        out[k++] = s[i];
-    }
-    return k ? LOWORD(GetTextExtent(hdc, out, k)) : 0;
-}
-
-/* the text before the 08h or tab with its mnemonic: "&&" an ampersand,
-   and only the last single '&' underlines the character after it, which
-   may be the 08h or tab that ends the part (US38: "Ite&m&\bCtrl" on 3.1
-   is "Item" with a 4-pixel line after it, not under the m; "&\tX" a
-   4-pixel line alone) */
+/**
+ * @brief Draws the text before the 08h or tab with its mnemonic: "&&" an
+ *        ampersand, and only the last single '&' underlines the character
+ *        after it, which may be the 08h or tab that ends the part (US38:
+ *        "Ite&m&\bCtrl" on 3.1 is "Item" with a 4-pixel line after it, not
+ *        under the m; "&\tX" a 4-pixel line alone).
+ * @param x, y where
+ * @param s    the text; the character after the part is looked at
+ * @param n    the part's length
+ */
 static void prefix_out(HDC hdc, int x, int y, const char *s, int n)
 {
-    int cx = x, ulx = 0, i, start = 0;
-    char ulc = 0;
+    int under = -1, ulx = 0, i = 0, start;
+    HPEN pen, old;
     TEXTMETRIC tm;
     GetTextMetrics(hdc, &tm);
-    for (i = 0; i <= n; i++) {
-        if (i == n || s[i] == '&') {
-            if (i > start) {
-                TextOut(hdc, cx, y, s + start, i - start);
-                cx += LOWORD(GetTextExtent(hdc, s + start, i - start)) - tm.tmOverhang;
-            }
-            if (i < n && s[i + 1] == '&' && i + 1 < n) {
-                TextOut(hdc, cx, y, "&", 1);
-                cx += LOWORD(GetTextExtent(hdc, "&", 1)) - tm.tmOverhang;
+    while (i < n) {
+        if (s[i] == '&') {
+            if (i + 1 < n && s[i + 1] == '&')
+                i++;                    /* "&&": the second one drawn */
+            else {
                 i++;
-            } else if (i < n && s[i + 1]) {
-                ulx = cx;
-                ulc = s[i + 1];
+                if (s[i]) {
+                    ulx = x;
+                    under = i;
+                }
+                if (i >= n)
+                    break;
             }
-            start = i + 1;
         }
+        /* up to the next '&'; the character after one goes with it */
+        for (start = i++; i < n && s[i] != '&'; i++)
+            ;
+        TextOut(hdc, x, y, s + start, i - start);
+        x += text_width(hdc, s + start, i - start) - tm.tmOverhang;
     }
-    if (ulc) {
-        int cw = LOWORD(GetTextExtent(hdc, &ulc, 1));
-        HPEN pen = CreatePen(PS_SOLID, 1, GetTextColor(hdc));
-        HPEN old = SelectObject(hdc, pen);
-        MoveTo(hdc, ulx, y + tm.tmAscent + 1);
-        LineTo(hdc, ulx + cw, y + tm.tmAscent + 1);
-        SelectObject(hdc, old);
-        DeleteObject(pen);
-    }
+    if (under < 0)
+        return;
+    pen = CreatePen(PS_SOLID, 1, GetTextColor(hdc));
+    old = SelectObject(hdc, pen);
+    MoveTo(hdc, ulx, y + tm.tmAscent + 1);
+    LineTo(hdc, ulx + text_width(hdc, s + under, 1), y + tm.tmAscent + 1);
+    SelectObject(hdc, old);
+    DeleteObject(pen);
 }
 
+/** @brief Draws a part of a text as it is, on one line. */
+static void part_out(HDC hdc, int x, int y, const char *s, int n)
+{
+    RECT r;
+    SetRect(&r, x, y, 0x7FFF, y + cySysChar);
+    DrawText(hdc, s, n, &r, DT_SINGLELINE | DT_NOCLIP | DT_NOPREFIX);
+}
+
+/**
+ * @brief Draws an item's text in its parts (US38, Windows 3.1).
+ *
+ * The text up to its first
+ * 08h, or without one up to its first '\t', drawn at the item's left with
+ * its mnemonic; in a popup, the text after that 08h up to the first '\t'
+ * (none if the tab comes before it) right-aligned at the end of the
+ * widest item's text (rightx); the text after the first '\t' left-aligned
+ * at the popup's tab column (tabx). Neither of the last two takes '&' as a
+ * mnemonic: they are drawn as they are, though the right-aligned part is
+ * placed by its width without its ampersands ("Two\b&Amp": "&Amp" drawn
+ * ending 9 pixels past the column). A further '\t' or 08h is drawn as a
+ * character (the font's box). An 08h first in a popup's item: nothing of
+ * the text before the tab is drawn. In a bar, an 08h first is skipped
+ * (the item starts the bar's right-justified group, layout_bar), the
+ * right-aligned part is never drawn, and the text after a tab is drawn at
+ * x tabx of the window (8 on VGA, over the first item's text; UNVERIFIED
+ * for a window whose frame is not 4 pixels wide). Microsoft Visual C++
+ * 1.52's IDE puts 08h before its File menu's accelerators and '\t' in
+ * its other menus.
+ * @param x, y   where the item's text starts
+ * @param rightx where the right-aligned part ends (a popup's)
+ * @param tabx   where the text after the tab starts
+ * @param bar    TRUE in a menu bar
+ */
 static void draw_item_text(HDC hdc, LPMITEM it, int x, int y, int rightx, int tabx, BOOL bar)
 {
-    char buf[128];
-    char *t = buf;
-    int len, bpos = -1, tpos = -1, i, left;
-    RECT r;
+    char buf[TEXT_MAX], *t = buf;
+    int len, bs = -1, tab = -1, i, n, mode;
     text_of(it, buf, sizeof buf);
     if (bar && *t == '\b')
         t++;
     len = lstr_len(t);
-    for (i = 0; i < len; i++) {
-        if (t[i] == '\b' && bpos < 0)
-            bpos = i;
-        if (t[i] == '\t' && tpos < 0)
-            tpos = i;
+    for (i = len; i-- > 0; ) {
+        if (t[i] == '\b')
+            bs = i;
+        if (t[i] == '\t')
+            tab = i;
     }
-    left = bpos >= 0 ? bpos : tpos >= 0 ? tpos : len;
-    if (left)
-        prefix_out(hdc, x, y, t, left);
-    if (!bar && bpos > 0) {
-        int n = (tpos >= 0 ? tpos : len) - bpos - 1;
-        if (n > 0) {
-            int rx = rightx - ext_noprefix(hdc, t + bpos + 1, n);
-            SetRect(&r, rx, y, 0x7FFF, y + cySysChar);
-            DrawText(hdc, t + bpos + 1, n, &r, DT_SINGLELINE | DT_NOCLIP | DT_NOPREFIX);
-        }
+    prefix_out(hdc, x, y, t, bs >= 0 ? bs : tab >= 0 ? tab : len);
+    if (!bar && bs > 0) {
+        n = (tab >= 0 ? tab : len) - bs - 1;
+        if (n > 0)
+            part_out(hdc, rightx - plain_width(hdc, t + bs + 1, n), y, t + bs + 1, n);
     }
-    if (tpos >= 0 && t[tpos + 1]) {
-        /* in a bar on an opaque background, over what is there (US38:
-           "Th&ree\tY" a Y in a white cell over the first item's O) */
-        int mode = bar ? SetBkMode(hdc, OPAQUE) : 0;
-        SetRect(&r, tabx, y, 0x7FFF, y + cySysChar);
-        DrawText(hdc, t + tpos + 1, -1, &r, DT_SINGLELINE | DT_NOCLIP | DT_NOPREFIX);
-        if (bar)
-            SetBkMode(hdc, mode);
+    if (tab < 0 || tab + 1 == len)
+        return;
+    if (!bar) {
+        part_out(hdc, tabx, y, t + tab + 1, -1);
+        return;
     }
+    /* in a bar on an opaque background, over what is there (US38:
+       "Th&ree\tY" a Y in a white cell over the first item's O) */
+    mode = SetBkMode(hdc, OPAQUE);
+    part_out(hdc, tabx, y, t + tab + 1, -1);
+    SetBkMode(hdc, mode);
 }
 
+/** @brief Fills a rectangle with one of USER's colours. */
+static void fill(HDC hdc, int x, int y, int cx, int cy, int color)
+{
+    HBRUSH old = SelectObject(hdc, sysbrush[color]);
+    PatBlt(hdc, x, y, cx, cy, PATCOPY);
+    SelectObject(hdc, old);
+}
+
+/** @brief The colour of an item's text. */
+static COLORREF item_ink(LPMITEM it, BOOL hil)
+{
+    return syscolor[(it->flags & MF_GRAYED) ? COLOR_GRAYTEXT :
+                    hil ? COLOR_HIGHLIGHTTEXT : COLOR_MENUTEXT];
+}
+
+/**
+ * @brief Draws a bitmap of a menu bar, inverted when selected; the restore
+ *        button of a maximised MDI child is drawn pushed instead
+ *        (OBM_RESTORED) (US18: Windows 3.1's Program Manager, its bar's items
+ *        chosen in turn from the keyboard).
+ */
+static void draw_bar_bitmap(HDC hdc, LPMITEM it, const RECT *r, BOOL hil)
+{
+    int half, cx, sx = 0;
+    HBITMAP b = item_bitmap(it->text, &half), old;
+    HBITMAP pushed = b == frame_bitmap(FB_RESTORE) ? frame_bitmap(FB_RESTORED) :
+                     b == frame_bitmap(FB_REDUCE) ? frame_bitmap(FB_REDUCED) : 0;
+    BITMAP bm;
+    FillRect(hdc, r, sysbrush[COLOR_MENU]);
+    if (hil && pushed)
+        b = pushed;
+    if (b && GetObject(b, sizeof bm, (LPSTR)&bm)) {
+        cx = bm.bmWidth;
+        if (half >= 0) {
+            cx = sysmet[SM_CXSIZE];
+            sx = half ? cx : 0;
+            cx += !half;                /* (no line after a window's: US58) */
+        }
+        old = SelectObject(hdcMem, b);
+        BitBlt(hdc, r->left, r->top, cx, bm.bmHeight, hdcMem, sx, 0, SRCCOPY);
+        SelectObject(hdcMem, old);
+        if (half > 0)
+            fill(hdc, r->left + cx, r->top, 1, r->bottom - r->top, COLOR_WINDOWFRAME);
+    }
+    if (hil && !pushed)
+        InvertRect(hdc, r);
+}
+
+/**
+ * @brief Draws an item of a menu bar.
+ * @param hdc    the window's DC, with the bar's font
+ * @param ox, oy the bar's place
+ */
 static void draw_bar_item(HDC hdc, LPMENU m, LPMITEM it, int ox, int oy)
 {
     BOOL hil = (it->flags & MF_HILITE) != 0;
+    int back = hil ? COLOR_HIGHLIGHT : COLOR_MENU, pad;
     RECT r = it->rc;
+    COLORREF bk;
     OffsetRect(&r, ox, oy);
     if (it->flags & MF_OWNERDRAW) {
         od_draw(hdc, menu_of(m), it, &r, hil);
         return;
     }
     if (it->flags & MF_BITMAP) {
-        /* a bitmap, inverted when selected; the restore button of a
-           maximised MDI child is drawn pushed instead (OBM_RESTORED)
-           (US18: Windows 3.1's Program Manager, its bar's items chosen
-           in turn from the keyboard) */
-        int half;
-        HBITMAP b = item_bitmap(it->text, &half), old;
-        BOOL button = b == frame_bitmap(1) || b == frame_bitmap(3);
-        BITMAP bm;
-        FillRect(hdc, &r, sysbrush[COLOR_MENU]);
-        if (hil && button)
-            b = frame_bitmap(b == frame_bitmap(1) ? 2 : 4);
-        if (b && GetObject(b, sizeof bm, (LPSTR)&bm)) {
-            int cx = bm.bmWidth, sx = 0;
-            if (half >= 0) {
-                cx = sysmet[SM_CXSIZE];
-                sx = half ? cx : 0;
-                cx += !half;            /* (no line after a window's: US58) */
-            }
-            old = SelectObject(hdcMem, b);
-            BitBlt(hdc, r.left, r.top, cx, bm.bmHeight, hdcMem, sx, 0, SRCCOPY);
-            SelectObject(hdcMem, old);
-            if (half > 0) {
-                HBRUSH ob = SelectObject(hdc, sysbrush[COLOR_WINDOWFRAME]);
-                PatBlt(hdc, r.left + cx, r.top, 1, r.bottom - r.top, PATCOPY);
-                SelectObject(hdc, ob);
-            }
-        }
-        if (hil && !button)
-            InvertRect(hdc, &r);
+        draw_bar_bitmap(hdc, it, &r, hil);
         return;
     }
-    FillRect(hdc, &r, sysbrush[hil ? COLOR_HIGHLIGHT : COLOR_MENU]);
+    pad = bar_pad();
+    FillRect(hdc, &r, sysbrush[back]);
     SetBkMode(hdc, TRANSPARENT);
-    SetTextColor(hdc, syscolor[(it->flags & MF_GRAYED) ? COLOR_GRAYTEXT :
-                               hil ? COLOR_HIGHLIGHTTEXT : COLOR_MENUTEXT]);
-    {
-        COLORREF bk = SetBkColor(hdc, syscolor[hil ? COLOR_HIGHLIGHT : COLOR_MENU]);
-        draw_item_text(hdc, it, r.left + cxSysCharMenu(), r.top, 0, cxSysCharMenu(), TRUE);
-        SetBkColor(hdc, bk);
-    }
+    SetTextColor(hdc, item_ink(it, hil));
+    bk = SetBkColor(hdc, syscolor[back]);
+    draw_item_text(hdc, it, r.left + pad, r.top, 0, pad, TRUE);
+    SetBkColor(hdc, bk);
 }
 
+/**
+ * @brief Draws a window's menu bar and the black line under it.
+ * @param hdc   the window's DC
+ * @param w     the window
+ * @param x, y  the bar's place
+ * @param width its width
+ */
 void menu_draw_bar(HDC hdc, PWND w, int x, int y, int width)
 {
-    LPMENU m = valid_menu((HMENU)w->hMenu);
+    LPMENU m = layout_bar(w, width);
     HFONT old;
     UINT i;
-    RECT r;
     if (!m)
         return;
-    od_owner = HW(w);
-    layout_bar(m, width, (((PCLS)w->cls)->style & CS_BYTEALIGNCLIENT) != 0);
     m->hwnd = HW(w);
     old = SelectObject(hdc, GetStockObject(SYSTEM_FONT));
-    SetRect(&r, x, y, x + width, y + m->cy);
-    FillRect(hdc, &r, sysbrush[COLOR_MENU]);
+    fill(hdc, x, y, width, m->cy, COLOR_MENU);
     for (i = 0; i < m->count; i++)
         draw_bar_item(hdc, m, item_at(m, i), x, y);
-    /* the black line under the bar */
-    {
-        HBRUSH ob = SelectObject(hdc, sysbrush[COLOR_WINDOWFRAME]);
-        PatBlt(hdc, x, y + m->cy, width, sysmet[SM_CYBORDER], PATCOPY);
-        SelectObject(hdc, ob);
-    }
+    fill(hdc, x, y + m->cy, width, sysmet[SM_CYBORDER], COLOR_WINDOWFRAME);
     SelectObject(hdc, old);
-}
-
-/* the padding of a menu-bar item: a system-font character cell (8 on
-   VGA, measured), which is the dialog base unit, not tmAveCharWidth */
-int cxSysCharMenu(void)
-{
-    return LOWORD(GetDialogBaseUnits());
 }
 
 /* ---- popup menus ----
@@ -1350,78 +1596,173 @@ int cxSysCharMenu(void)
 #define POP_LEFT    15
 #define POP_GAP     8
 #define POP_RIGHT   14
-typedef struct POPUP {
-    HMENU  menu;
-    HWND   hwnd;                /* its window (class #32768) */
-    int    sel;                 /* selected item, -1 none */
-    HWND   owner;
-} POPUP;
+#define POP_SUB     16          /* what a submenu's arrow adds to its item */
+#define POP_OWNER   16          /* and the popup to an owner-drawn one */
+/** OBM_CHECK's size on VGA, and an arrow's: ARROW wide, twice less one high. */
+#define CHECK_SIZE  14
+#define ARROW       5
+/** The raster operations of draw_grayed. */
+#define ROP_DPO     0x00FA0089L
+#define ROP_PSDPXAX 0x00B8074AL
 
-static void layout_popup(LPMENU m)
+/**
+ * @brief Lays out a popup menu.
+ * @param hm the menu
+ * @return it, its cx and cy the window's size without the shadow; 0 if it is
+ *         none (its owner may change it when it measures its items)
+ */
+static LPMENU layout_popup(HMENU hm)
 {
-    HDC hdc = hdcScreen;
-    HFONT old = SelectObject(hdc, GetStockObject(SYSTEM_FONT));
-    int y = 0, wmax = 0, tabmax = 0, odmax = 0;
-    UINT i;
-    for (i = 0; i < m->count; i++) {
-        LPMITEM it = item_at(m, i);
-        char buf[128], *tab;
-        int h = (it->flags & MF_SEPARATOR) ? cySysChar / 2 - 1 : sysmet[SM_CYMENU];
-        text_of(it, buf, sizeof buf);
-        for (tab = buf; *tab && *tab != '\t'; tab++)
-            ;
-        {
+    LPMENU m = valid_menu(hm);
+    int y = 1, text = 0, tabs = 0, owner = 0, w, h, i;
+    char buf[TEXT_MAX], *tab;
+    HFONT old;
+    LPMITEM it;
+    if (!m)
+        return 0;
+    old = SelectObject(hdcScreen, GetStockObject(SYSTEM_FONT));
+    for (i = 0; has_item(m, i); i++) {
+        it = item_at(m, i);
+        h = (it->flags & MF_SEPARATOR) ? cySysChar / 2 - 1 : sysmet[SM_CYMENU];
+        if (it->flags & MF_OWNERDRAW) {
+            /* the popup 16 wider than it, no text margins (3.1, US54:
+               50 wide, the items 1-65 of a popup 66 wide) */
+            m = od_measure(m, i, &w, &h);
+            if (!m)
+                break;
+            it = item_at(m, i);
+            owner = max(owner, w + POP_OWNER);
+        } else {
             /* a submenu's item counts 16 more for its arrow (US53 on 3.1:
                "Sub" alone, 25 wide, a popup 16 wider than for a plain
                item; with "Two" (26), 15; "Long submenu name" (136) with
                "Xx", 16; US51's, 4 wider than its widest plain "Three") */
-            int w = item_text_width(hdc, it) + ((it->flags & MF_POPUP) ? 16 : 0);
-            if (it->flags & MF_OWNERDRAW) {
-                /* the popup 16 wider than it, no text margins (3.1, US54:
-                   50 wide, the items 1-65 of a popup 66 wide) */
-                od_measure_at(m, i, &w, &h);
-                it = item_at(m, i);
-                if (w + 16 > odmax)
-                    odmax = w + 16;
-                w = 0;
-            }
-            if (w > wmax)
-                wmax = w;
+            w = item_text_width(hdcScreen, it) + ((it->flags & MF_POPUP) ? POP_SUB : 0);
+            text = max(text, w);
+            text_of(it, buf, sizeof buf);
+            for (tab = buf; *tab && *tab != '\t'; tab++)
+                ;
             if (*tab) {
-                int tw = LOWORD(GetTextExtent(hdc, tab + 1, lstr_len(tab + 1)));
-                if (tw > tabmax)
-                    tabmax = tw;
+                w = text_width(hdcScreen, tab + 1, lstr_len(tab + 1));
+                tabs = max(tabs, w);
             }
         }
-        SetRect(&it->rc, 0, y, 0, y + h);
+        SetRect(&it->rc, 1, y, 1, y + h);
         y += h;
     }
-    m->cx = POP_LEFT + wmax + (tabmax ? POP_GAP + tabmax : 0) + POP_RIGHT + 2;
-    if (odmax > m->cx)
-        m->cx = odmax;
-    m->cy = y + 2;
-    m->tabx = POP_LEFT + wmax + POP_GAP;
-    for (i = 0; i < m->count; i++) {
-        LPMITEM it = item_at(m, i);
-        it->rc.left = 1;
-        it->rc.right = m->cx - 1;
-        OffsetRect(&it->rc, 0, 1);
-    }
-    SelectObject(hdc, old);
+    SelectObject(hdcScreen, old);
+    if (!m)
+        return 0;
+    w = POP_LEFT + text + (tabs ? POP_GAP + tabs : 0) + POP_RIGHT + 2;
+    m->cx = max(w, owner);
+    m->cy = y + 1;
+    m->tabx = POP_LEFT + text + POP_GAP;
+    for (i = 0; has_item(m, i); i++)
+        item_at(m, i)->rc.right = m->cx - 1;
+    return m;
 }
 
 static HBITMAP bmCheck;
 
+/**
+ * @brief Draws an item's check mark, centred in the item's height at its left:
+ *        SetMenuItemBitmaps' for the item's state, else OBM_CHECK when checked
+ *        (3.1 SDK).
+ */
+static void draw_check(HDC hdc, LPMITEM it, const RECT *r, BOOL hil)
+{
+    BOOL checked = (it->flags & MF_CHECKED) != 0;
+    HBITMAP b = (HBITMAP)(checked ? it->hbmCheck : it->hbmUncheck), old;
+    COLORREF tc, bc;
+    BITMAP bm;
+    if (!b && checked) {
+        if (!bmCheck)
+            bmCheck = LoadBitmap(0, MAKEINTRESOURCE(OBM_CHECK));
+        b = bmCheck;
+    }
+    if (!b || !GetObject(b, sizeof bm, (LPSTR)&bm))
+        return;
+    if (b == bmCheck)
+        bm.bmWidth = bm.bmHeight = CHECK_SIZE;
+    old = SelectObject(hdcMem, b);
+    tc = SetTextColor(hdc, syscolor[hil ? COLOR_HIGHLIGHTTEXT : COLOR_MENUTEXT]);
+    bc = SetBkColor(hdc, syscolor[hil ? COLOR_HIGHLIGHT : COLOR_MENU]);
+    BitBlt(hdc, r->left, r->top + (r->bottom - r->top - bm.bmHeight) / 2, bm.bmWidth, bm.bmHeight,
+           hdcMem, 0, 0, SRCCOPY);
+    SetTextColor(hdc, tc);
+    SetBkColor(hdc, bc);
+    SelectObject(hdcMem, old);
+}
+
+/**
+ * @brief Draws the text of a grayed item under the highlight: in the highlight
+ *        text colour through GrayString's checkerboard (US4: the system menu's
+ *        Restore).
+ *
+ * The checkerboard starts at the item's corner, not the screen's: Windows
+ * Write's grayed Undo under the highlight, its item at 49,42 on screen, had
+ * the other phase than w16 gave it from the screen; the system menu's Restore
+ * (US4) sat at an even place. UNVERIFIED: its shortcut (Ctrl+Z) was one pixel
+ * further right on 3.1 than in the item's other states.
+ */
+static void draw_grayed(HDC hdc, LPMENU m, LPMITEM it, const RECT *r)
+{
+    int cx = r->right - r->left, cy = r->bottom - r->top;
+    HDC mem = CreateCompatibleDC(hdc);
+    HBITMAP bm = CreateBitmap(cx, cy, 1, 1, NULL), oldbm = SelectObject(mem, bm);
+    HFONT oldfont = SelectObject(mem, GetStockObject(SYSTEM_FONT));
+    COLORREF tc, bc;
+    HBRUSH old;
+    /* the text black in a white bitmap, every other pixel white again */
+    PatBlt(mem, 0, 0, cx, cy, WHITENESS);
+    SetBkMode(mem, TRANSPARENT);
+    SetTextColor(mem, RGB(0, 0, 0));
+    draw_item_text(mem, it, POP_LEFT, 0, m->tabx - POP_GAP, m->tabx, FALSE);
+    UnrealizeObject(hbrGray);
+    SetBrushOrg(mem, 0, 0);
+    old = SelectObject(mem, hbrGray);
+    PatBlt(mem, 0, 0, cx, cy, ROP_DPO);
+    SelectObject(mem, old);
+    /* where it is black, the brush */
+    tc = SetTextColor(hdc, RGB(0, 0, 0));
+    bc = SetBkColor(hdc, RGB(255, 255, 255));
+    old = SelectObject(hdc, sysbrush[COLOR_HIGHLIGHTTEXT]);
+    BitBlt(hdc, r->left, r->top, cx, cy, mem, 0, 0, ROP_PSDPXAX);
+    SelectObject(hdc, old);
+    SetTextColor(hdc, tc);
+    SetBkColor(hdc, bc);
+    SelectObject(mem, oldfont);
+    SelectObject(mem, oldbm);
+    DeleteObject(bm);
+    DeleteDC(mem);
+}
+
+/**
+ * @brief Draws a submenu's arrow: a triangle 5 wide and 9 high pointing right,
+ *        its tip 4 pixels in from the frame, centred on the item's height, in
+ *        the text's colour.
+ *
+ * Its item counts 16 more in the width (layout_popup, US53); the open submenu
+ * covers it (open_sub). UNVERIFIED grayed.
+ */
+static void draw_arrow(HDC hdc, const RECT *r)
+{
+    HBRUSH b = CreateSolidBrush(GetTextColor(hdc)), old = SelectObject(hdc, b);
+    int k, cy = 2 * ARROW - 1, top = r->top + (r->bottom - r->top - cy) / 2;
+    for (k = 0; k < ARROW; k++)
+        PatBlt(hdc, r->right - 7 + k, top + k, 1, cy - 2 * k, PATCOPY);
+    SelectObject(hdc, old);
+    DeleteObject(b);
+}
+
+/** @brief Draws an item of a popup. @param hdc its window's DC, with the
+ *         menu's font @param hil whether it is highlighted */
 static void draw_popup_item(HDC hdc, LPMENU m, LPMITEM it, BOOL hil)
 {
     RECT r = it->rc;
-    BOOL grayhil = hil && (it->flags & MF_GRAYED);
     if (it->flags & MF_SEPARATOR) {
-        HBRUSH ob;
         FillRect(hdc, &r, sysbrush[COLOR_MENU]);
-        ob = SelectObject(hdc, sysbrush[COLOR_MENUTEXT]);
-        PatBlt(hdc, r.left, (r.top + r.bottom) / 2, r.right - r.left, 1, PATCOPY);
-        SelectObject(hdc, ob);
+        fill(hdc, r.left, (r.top + r.bottom) / 2, r.right - r.left, 1, COLOR_MENUTEXT);
         return;
     }
     if (it->flags & MF_OWNERDRAW) {
@@ -1430,127 +1771,64 @@ static void draw_popup_item(HDC hdc, LPMENU m, LPMITEM it, BOOL hil)
     }
     FillRect(hdc, &r, sysbrush[hil ? COLOR_HIGHLIGHT : COLOR_MENU]);
     SetBkMode(hdc, TRANSPARENT);
-    SetTextColor(hdc, syscolor[(it->flags & MF_GRAYED) ? COLOR_GRAYTEXT :
-                               hil ? COLOR_HIGHLIGHTTEXT : COLOR_MENUTEXT]);
-    /* the check mark: SetMenuItemBitmaps' for the item's state, else
-       OBM_CHECK when checked (3.1 SDK), centred in the item's height at
-       its left */
-    {
-        HBITMAP cb = (it->flags & MF_CHECKED) ? (HBITMAP)it->hbmCheck : (HBITMAP)it->hbmUncheck;
-        BITMAP bm;
-        if (!cb && (it->flags & MF_CHECKED)) {
-            if (!bmCheck)
-                bmCheck = LoadBitmap(0, MAKEINTRESOURCE(OBM_CHECK));
-            cb = bmCheck;
-        }
-        if (cb && GetObject(cb, sizeof bm, (LPSTR)&bm)) {
-            HBITMAP old = SelectObject(hdcMem, cb);
-            COLORREF tc = SetTextColor(hdc, syscolor[hil ? COLOR_HIGHLIGHTTEXT : COLOR_MENUTEXT]);
-            COLORREF bc = SetBkColor(hdc, syscolor[hil ? COLOR_HIGHLIGHT : COLOR_MENU]);
-            int cx = cb == bmCheck ? 14 : bm.bmWidth, cy = cb == bmCheck ? 14 : bm.bmHeight;
-            BitBlt(hdc, r.left, r.top + (r.bottom - r.top - cy) / 2, cx, cy, hdcMem, 0, 0, SRCCOPY);
-            SetTextColor(hdc, tc);
-            SetBkColor(hdc, bc);
-            SelectObject(hdcMem, old);
-        }
-    }
-    if (grayhil) {
-        /* a grayed item under the highlight: its text in the highlight
-           text colour through GrayString's checkerboard (US4: the system
-           menu's Restore) */
-        HDC mem = CreateCompatibleDC(hdc);
-        int cx = r.right - r.left, cy = r.bottom - r.top;
-        HBITMAP bm = CreateBitmap(cx, cy, 1, 1, NULL), ob = SelectObject(mem, bm);
-        HFONT of = SelectObject(mem, GetStockObject(SYSTEM_FONT));
-        HBRUSH obr;
-        DWORD org = GetDCOrg(hdc);
-        PatBlt(mem, 0, 0, cx, cy, WHITENESS);
-        SetBkMode(mem, TRANSPARENT);
-        SetTextColor(mem, RGB(0, 0, 0));
-        draw_item_text(mem, it, POP_LEFT, 0, m->tabx - POP_GAP, m->tabx, FALSE);
-        UnrealizeObject(hbrGray);
-        /* the checkerboard starts at the item's corner, not the screen's:
-           Windows Write's grayed Undo under the highlight, its item at
-           49,42 on screen, had the other phase than w16 gave it from the
-           screen; the system menu's Restore (US4) sat at an even place.
-           UNVERIFIED: its shortcut (Ctrl+Z) was one pixel further right
-           on 3.1 than in the item's other states */
-        (void)org;
-        SetBrushOrg(mem, 0, 0);
-        obr = SelectObject(mem, hbrGray);
-        PatBlt(mem, 0, 0, cx, cy, 0x00FA0089L);     /* DPo */
-        SelectObject(mem, obr);
-        {
-            COLORREF tc = SetTextColor(hdc, RGB(0, 0, 0)), bc = SetBkColor(hdc, RGB(255, 255, 255));
-            obr = SelectObject(hdc, sysbrush[COLOR_HIGHLIGHTTEXT]);
-            BitBlt(hdc, r.left, r.top, cx, cy, mem, 0, 0, 0x00B8074AL);   /* PSDPxax */
-            SelectObject(hdc, obr);
-            SetTextColor(hdc, tc);
-            SetBkColor(hdc, bc);
-        }
-        SelectObject(mem, of);
-        SelectObject(mem, ob);
-        DeleteObject(bm);
-        DeleteDC(mem);
+    SetTextColor(hdc, item_ink(it, hil));
+    draw_check(hdc, it, &r, hil);
+    if (hil && (it->flags & MF_GRAYED)) {
+        draw_grayed(hdc, m, it, &r);
         return;
     }
     draw_item_text(hdc, it, r.left + POP_LEFT, r.top, r.left + m->tabx - POP_GAP,
                    r.left + m->tabx, FALSE);
-    if (it->flags & MF_POPUP) {
-        /* a submenu's arrow: a triangle 5 wide and 9 high pointing right,
-           its tip 4 pixels in from the frame, centred on the item's
-           height, in the text's colour; its item counts 16 more in the
-           width (layout_popup, US53); the open submenu covers it (open_sub).
-           UNVERIFIED grayed */
-        HBRUSH b = CreateSolidBrush(GetTextColor(hdc)), ob = SelectObject(hdc, b);
-        int k, top = r.top + (r.bottom - r.top - 9) / 2;
-        for (k = 0; k < 5; k++)
-            PatBlt(hdc, r.right - 7 + k, top + k, 1, 9 - 2 * k, PATCOPY);
-        SelectObject(hdc, ob);
-        DeleteObject(b);
-    }
+    if (it->flags & MF_POPUP)
+        draw_arrow(hdc, &r);
 }
 
+/** @brief A popup window's area without its shadow. */
+static void popup_rect(HWND h, RECT *r)
+{
+    GetClientRect(h, r);
+    r->right--;
+    r->bottom--;
+}
+
+/** @brief WM_PAINT of a popup's window. */
+static void popup_paint(HWND h)
+{
+    LPMENU m = valid_menu((HMENU)GetWindowWord(h, 0));
+    PAINTSTRUCT ps;
+    HDC hdc = BeginPaint(h, &ps);
+    HFONT old;
+    LPMITEM it;
+    RECT r;
+    UINT i;
+    if (m) {
+        old = SelectObject(hdc, GetStockObject(SYSTEM_FONT));
+        popup_rect(h, &r);
+        /* the shadow, its corner pixels left as they were */
+        fill(hdc, r.right, 1, 1, r.bottom, COLOR_BTNFACE);
+        fill(hdc, 1, r.bottom, r.right, 1, COLOR_BTNFACE);
+        FrameRect(hdc, &r, sysbrush[COLOR_WINDOWFRAME]);
+        for (i = 0; i < m->count; i++) {
+            it = item_at(m, i);
+            draw_popup_item(hdc, m, it, (it->flags & MF_HILITE) != 0);
+        }
+        SelectObject(hdc, old);
+    }
+    EndPaint(h, &ps);
+}
+
+/** @brief The window procedure of popup menus (class #32768). */
 LRESULT WINAPI __loadds MenuWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
+    RECT r;
     switch (msg) {
-    case WM_PAINT: {
-        PAINTSTRUCT ps;
-        HMENU hm = (HMENU)GetWindowWord(h, 0);
-        LPMENU m = valid_menu(hm);
-        HDC hdc = BeginPaint(h, &ps);
-        if (m) {
-            HFONT old = SelectObject(hdc, GetStockObject(SYSTEM_FONT));
-            UINT i;
-            RECT r;
-            GetClientRect(h, &r);
-            /* the shadow, its corner pixels left as they were */
-            r.right--;
-            r.bottom--;
-            {
-                HBRUSH ob = SelectObject(hdc, sysbrush[COLOR_BTNFACE]);
-                PatBlt(hdc, r.right, 1, 1, r.bottom, PATCOPY);
-                PatBlt(hdc, 1, r.bottom, r.right, 1, PATCOPY);
-                SelectObject(hdc, ob);
-            }
-            FrameRect(hdc, &r, sysbrush[COLOR_WINDOWFRAME]);
-            for (i = 0; i < m->count; i++) {
-                LPMITEM it = item_at(m, i);
-                draw_popup_item(hdc, m, it, (it->flags & MF_HILITE) != 0);
-            }
-            SelectObject(hdc, old);
-        }
-        EndPaint(h, &ps);
+    case WM_PAINT:
+        popup_paint(h);
         return 0;
-    }
-    case WM_ERASEBKGND: {
-        RECT r;
-        GetClientRect(h, &r);
-        r.right--;
-        r.bottom--;
+    case WM_ERASEBKGND:
+        popup_rect(h, &r);
         FillRect((HDC)wp, &r, sysbrush[COLOR_MENU]);
         return 1;
-    }
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
     }
@@ -1558,14 +1836,24 @@ LRESULT WINAPI __loadds MenuWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 }
 
 /* ---- the menu loop ---- */
+
+/** An open popup. */
+typedef struct LEVEL {
+    HMENU menu;
+    HWND  hwnd;
+    int   sel;                  /* its selected item, -1 none */
+} LEVEL;
+
+/** A menu loop. */
 typedef struct MLOOP {
     HWND   owner;               /* the window whose menu it is */
     HMENU  bar;                 /* its menu bar (or 0 for TrackPopupMenu) */
     BOOL   sysmenu;             /* the bar is the system menu */
     int    barsel;              /* selected bar item, -1 none */
-    HMENU  popup;               /* open popup */
-    HWND   hwndPopup;
-    int    sel;
+    LEVEL  in;                  /* the innermost open popup, menu 0 none */
+    LEVEL  up[8];               /* cascading submenus: the levels under it,
+                                   outermost first */
+    int    nup;
     UINT   result;              /* command chosen, 0 none */
     BOOL   resultsys;
     BOOL   done;
@@ -1577,10 +1865,6 @@ typedef struct MLOOP {
     HMENU  menubar;             /* the window's menu bar, for the arrow
                                    keys between it and the system menu */
     BOOL   sysinv;              /* the system-menu box is inverted */
-    /* cascading submenus: the levels under the innermost one (popup,
-       hwndPopup, sel), outermost first */
-    struct { HMENU popup; HWND hwnd; int sel; } up[8];
-    int    nup;
     BOOL   mouse;               /* the selection made with the mouse:
                                    WM_MENUSELECT's MF_MOUSESELECT (8000h;
                                    US51 on 3.1, every mouse selection) */
@@ -1589,14 +1873,37 @@ typedef struct MLOOP {
     RECT   keep;                /* its rectangle (screen; empty: none) */
 } MLOOP;
 
-#ifndef MF_MOUSESELECT
-#define MF_MOUSESELECT 0x8000
-#endif
+/** WM_MENUSELECT's flags as the menu closes. */
+#define SEL_CLOSED   0xFFFF
+/** lParam's bit of a key that was down already. */
+#define LP_REPEAT    0x40000000L
 
-void sysbox_rect(PWND w, RECT *r);
-HWND icon_title_of(HWND h);
-extern HWND hwndSysMenuOpen;
+/* ---- what is selected ---- */
 
+/** @brief Tells the owner that an item is selected (WM_MENUSELECT). @param h
+ *         the menu it is in @param i its place there */
+static void tell(MLOOP *l, HMENU h, int i)
+{
+    LPMENU m = valid_menu(h);
+    LPMITEM it;
+    if (l->quiet || !has_item(m, i))
+        return;
+    it = item_at(m, i);
+    send_message(l->owner, WM_MENUSELECT, it->id,
+                 MAKELONG(it->flags | (l->mouse ? MF_MOUSESELECT : 0), h));
+}
+
+/** @brief Tells the owner what is selected again once a popup has closed: the
+ *         item it belonged to (3.1, W32MG: Escape; UNVERIFIED for Left). */
+static void tell_selected(MLOOP *l)
+{
+    if (l->in.menu)
+        tell(l, l->in.menu, l->in.sel);
+    else
+        tell(l, l->bar, l->barsel);
+}
+
+/** @brief Inverts the owner's system-menu box, or puts it back. */
 static void invert_sysbox(MLOOP *l)
 {
     PWND w = valid_wnd(l->owner);
@@ -1611,9 +1918,11 @@ static void invert_sysbox(MLOOP *l)
     release_dc(l->owner, hdc);
 }
 
-/* the system-menu box inverted while the system menu is the selected
-   part of the bar, with its popup open or not (3.1: Program Manager's
-   bar, Right from its last item: the box inverted, no popup) */
+/**
+ * @brief Shows whether the system menu is the selected part of the bar, with
+ *        its popup open or not (3.1: Program Manager's bar, Right from its
+ *        last item: the box inverted, no popup).
+ */
 static void set_sysinv(MLOOP *l, BOOL on)
 {
     if (on != l->sysinv) {
@@ -1622,287 +1931,34 @@ static void set_sysinv(MLOOP *l, BOOL on)
     }
 }
 
-static void select_popup_item(MLOOP *l, int sel);
-
-static void close_level(MLOOP *l)
-{
-    /* its item unselected first (3.1, US54: ODA_SELECT without
-       ODS_SELECTED for the selected owner-drawn item as Esc closed it) */
-    if (l->hwndPopup && l->sel >= 0)
-        select_popup_item(l, -1);
-    if (l->hwndPopup) {
-        DestroyWindow(l->hwndPopup);
-        l->hwndPopup = 0;
-    }
-    if (l->popup) {
-        LPMENU m = valid_menu(l->popup);
-        UINT i;
-        if (m)
-            for (i = 0; i < m->count; i++)
-                item_at(m, i)->flags &= ~MF_HILITE;
-    }
-    l->popup = 0;
-    l->sel = -1;
-    if (l->nup) {                       /* back to the level under it */
-        l->nup--;
-        l->popup = l->up[l->nup].popup;
-        l->hwndPopup = l->up[l->nup].hwnd;
-        l->sel = l->up[l->nup].sel;
-    }
-}
-
-static void close_popup(MLOOP *l)
-{
-    while (l->nup)
-        close_level(l);
-    close_level(l);
-}
-
+/** @brief Selects an item of the innermost popup. @param sel it, -1 for none */
 static void select_popup_item(MLOOP *l, int sel)
 {
-    LPMENU m = valid_menu(l->popup);
+    LPMENU m = valid_menu(l->in.menu);
     HDC hdc;
     HFONT old;
-    if (!m || sel == l->sel)
+    if (!m || sel == l->in.sel)
         return;
-    hdc = GetDC(l->hwndPopup);
+    hdc = GetDC(l->in.hwnd);
     old = SelectObject(hdc, GetStockObject(SYSTEM_FONT));
     od_select = TRUE;
-    if (l->sel >= 0 && (UINT)l->sel < m->count) {
-        item_at(m, l->sel)->flags &= ~MF_HILITE;
-        draw_popup_item(hdc, m, item_at(m, l->sel), FALSE);
+    if (has_item(m, l->in.sel)) {
+        item_at(m, l->in.sel)->flags &= ~MF_HILITE;
+        draw_popup_item(hdc, m, item_at(m, l->in.sel), FALSE);
     }
-    l->sel = sel;
-    if (sel >= 0 && (UINT)sel < m->count) {
-        LPMITEM it = item_at(m, sel);
-        it->flags |= MF_HILITE;
-        draw_popup_item(hdc, m, it, TRUE);
-        if (!l->quiet)
-            send_message(l->owner, WM_MENUSELECT, (it->flags & MF_POPUP) ? (UINT)it->id : it->id,
-                         MAKELONG(it->flags | (l->mouse ? MF_MOUSESELECT : 0), l->popup));
+    l->in.sel = sel;
+    if (has_item(m, sel)) {
+        item_at(m, sel)->flags |= MF_HILITE;
+        draw_popup_item(hdc, m, item_at(m, sel), TRUE);
+        tell(l, l->in.menu, sel);
     }
     od_select = FALSE;
     SelectObject(hdc, old);
-    ReleaseDC(l->hwndPopup, hdc);
+    ReleaseDC(l->in.hwnd, hdc);
 }
 
-static void open_popup(MLOOP *l, HMENU popup, int x, int y)
-{
-    LPMENU m;
-    if (!valid_menu(popup))
-        return;
-    if (!l->quiet)
-        send_message(l->owner, WM_INITMENUPOPUP, (WPARAM)popup,
-                     l->nup ? MAKELONG(l->up[l->nup - 1].sel, FALSE)
-                            : MAKELONG(l->barsel, l->sysmenu));
-    if ((m = valid_menu(popup)) == 0)  /* (again: the owner may have changed it) */
-        return;
-    od_owner = l->owner;
-    layout_popup(m);
-    /* an icon's system menu (a click on it, Alt+Space or Alt+-): above
-       the icon, its last line (the popup's shadow row) on the icon's
-       top line; where there is no room above, below the icon's title
-       (3.1: Program Manager's icon at 21,408 had its menu at 22,266,
-       one at 21,-18 at 22,44 under its two-line title; a group's icon
-       at 168,308 in Program Manager at 172,166. UNVERIFIED why the
-       left edge is 1 pixel in on the desktop and 4 for an MDI child) */
-    if (l->sysmenu && valid_wnd(l->owner) && (PW(l->owner)->style & WS_MINIMIZE)) {
-        PWND o = PW(l->owner);
-        x = o->rcWindow.left + sysmet[(o->style & WS_CHILD) ? SM_CXFRAME : SM_CXBORDER];
-        y = o->rcWindow.top - m->cy;
-        if (y < 0) {
-            HWND t = icon_title_of(l->owner);
-            y = t && (PW(t)->style & WS_VISIBLE) ? PW(t)->rcWindow.bottom : o->rcWindow.bottom;
-        }
-    }
-    if (x + m->cx > sysmet[SM_CXSCREEN])
-        x = sysmet[SM_CXSCREEN] - m->cx;
-    if (y + m->cy > sysmet[SM_CYSCREEN])
-        y = sysmet[SM_CYSCREEN] - m->cy;
-    l->popup = popup;
-    l->sel = -1;
-    l->hwndPopup = create_window(0, MAKEINTRESOURCE(32768), NULL, WS_POPUP, x, y, m->cx + 1, m->cy + 1,
-                                 l->owner, 0, hInstUser, NULL);
-    if (l->hwndPopup) {
-        SetWindowWord(l->hwndPopup, 0, (WORD)popup);
-        /* painted by its WM_PAINT, after what is already posted (3.1,
-           US54: an owner-drawn popup closed by a posted Esc had no
-           ODA_DRAWENTIRE) */
-        set_window_pos(l->hwndPopup, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE |
-                       SWP_SHOWWINDOW | SWP_NOACTIVATE);
-    }
-}
-
-/* the innermost popup's selected item's submenu, opened beside the item:
-   on its right, 8 pixels over the popup's right side, its top at the
-   item's (US51 on 3.1, boot-test case submenu); on its left when the
-   screen has no room on the right (UNVERIFIED there) */
-static BOOL open_sub(MLOOP *l)
-{
-    LPMENU m = valid_menu(l->popup), sm;
-    LPMITEM it;
-    HMENU sub;
-    RECT pr;
-    int x, y;
-    if (!m || l->sel < 0 || (UINT)l->sel >= m->count || !l->hwndPopup ||
-        l->nup >= (int)(sizeof l->up / sizeof l->up[0]))
-        return FALSE;
-    it = item_at(m, l->sel);
-    if (!(it->flags & MF_POPUP) || (it->flags & (MF_GRAYED | MF_DISABLED)))
-        return FALSE;
-    sub = (HMENU)it->id;
-    if ((sm = valid_menu(sub)) == 0)
-        return FALSE;
-    pr = PW(l->hwndPopup)->rcWindow;
-    /* 8 pixels over the popup's right side, its arrow under the submenu
-       (US51 on 3.1: the parent's right edge at 115, the submenu's left
-       edge at 108) */
-    x = pr.right - 1 - 8;
-    y = pr.top + it->rc.top - 1;
-    od_owner = l->owner;
-    layout_popup(sm);
-    if (x + sm->cx > sysmet[SM_CXSCREEN])
-        x = pr.left - sm->cx;
-    l->up[l->nup].popup = l->popup;
-    l->up[l->nup].hwnd = l->hwndPopup;
-    l->up[l->nup].sel = l->sel;
-    l->nup++;
-    l->popup = 0;
-    l->hwndPopup = 0;
-    l->sel = -1;
-    open_popup(l, sub, x, y);
-    if (!l->hwndPopup) {                /* not opened: the level back */
-        l->nup--;
-        l->popup = l->up[l->nup].popup;
-        l->hwndPopup = l->up[l->nup].hwnd;
-        l->sel = l->up[l->nup].sel;
-        return FALSE;
-    }
-    return TRUE;
-}
-
-static void bar_rect(MLOOP *l, int i, RECT *r)
-{
-    PWND w = PW(l->owner);
-    LPMENU m = valid_menu(l->bar);
-    *r = item_at(m, i)->rc;
-    OffsetRect(r, w->rcClient.left, w->rcClient.top - m->cy - sysmet[SM_CYBORDER]);
-}
-
-static void select_bar(MLOOP *l, int i, BOOL open)
-{
-    LPMENU m = valid_menu(l->bar);
-    HDC hdc;
-    PWND w = PW(l->owner);
-    close_popup(l);
-    if (l->sysmenu) {
-        if (open) {
-            RECT r;
-            GetWindowRect(l->owner, &r);
-            /* on the caption's lower line (US4) */
-            open_popup(l, l->bar, r.left + sysmet[SM_CXFRAME],
-                       r.top + sysmet[SM_CYFRAME] - 2 + sysmet[SM_CYCAPTION]);
-            if (l->hwndPopup)
-                set_sysinv(l, TRUE);
-        }
-        return;
-    }
-    if (!m)
-        return;
-    hdc = get_dc(l->owner, TRUE, 0, 0);
-    {
-        HFONT old = SelectObject(hdc, GetStockObject(SYSTEM_FONT));
-        int ox = w->rcClient.left - w->rcWindow.left;
-        int oy = w->rcClient.top - w->rcWindow.top - m->cy - sysmet[SM_CYBORDER];
-        od_owner = l->owner;
-        od_select = TRUE;
-        if (l->barsel >= 0 && (UINT)l->barsel < m->count) {
-            item_at(m, l->barsel)->flags &= ~MF_HILITE;
-            draw_bar_item(hdc, m, item_at(m, l->barsel), ox, oy);
-        }
-        l->barsel = i;
-        /* (an empty bar has no item 0: its MF_HILITE went into the menu
-           heap's header; USER audit, C6) */
-        if (i >= 0 && (UINT)i < m->count) {
-            LPMITEM it = item_at(m, i);
-            it->flags |= MF_HILITE;
-            draw_bar_item(hdc, m, it, ox, oy);
-            od_select = FALSE;
-            send_message(l->owner, WM_MENUSELECT, (it->flags & MF_POPUP) ? (UINT)it->id : it->id,
-                         MAKELONG(it->flags | (l->mouse ? MF_MOUSESELECT : 0), l->bar));
-        }
-        od_select = FALSE;
-        SelectObject(hdc, old);
-    }
-    release_dc(l->owner, hdc);
-    m = valid_menu(l->bar);             /* after WM_MENUSELECT */
-    if (open && m && i >= 0 && (UINT)i < m->count && (item_at(m, i)->flags & MF_POPUP)) {
-        RECT r;
-        bar_rect(l, i, &r);
-        open_popup(l, (HMENU)item_at(m, i)->id, r.left, r.bottom);   /* on the bar's line */
-    }
-}
-
-static int next_item(LPMENU m, int i, int dir);
-
-/**
- * @brief The popup of the bar's selected item opens with its first item
- *        selected, for Down, Up and Return on the bar: no WM_MENUSELECT
- *        again for the bar's item (3.1, W32MG). UNVERIFIED for Up and
- *        Return.
- */
-static void open_barsel(MLOOP *l)
-{
-    LPMENU m = valid_menu(l->bar);
-    int i = l->barsel;
-    RECT r;
-    if (!m || i < 0 || (UINT)i >= m->count || !(item_at(m, i)->flags & MF_POPUP))
-        return;
-    bar_rect(l, i, &r);
-    open_popup(l, (HMENU)item_at(m, i)->id, r.left, r.bottom);
-    if (l->popup)
-        select_popup_item(l, next_item(valid_menu(l->popup), -1, 1));
-}
-
-static int mnemonic(LPMENU m, char c)
-{
-    UINT i;
-    c = (char)(DWORD)AnsiUpper((LPSTR)MAKELP(0, (BYTE)c));
-    for (i = 0; i < m->count; i++) {
-        LPMITEM it = item_at(m, i);
-        char buf[128], *p;
-        text_of(it, buf, sizeof buf);
-        for (p = buf; *p; p++) {
-            if (*p == '&' && p[1] == '&') {
-                p++;                    /* "&&", a plain "&" (it ended the search: USER audit, M8) */
-                continue;
-            }
-            if (*p == '&' && p[1]) {
-                if ((char)(DWORD)AnsiUpper((LPSTR)MAKELP(0, (BYTE)p[1])) == c)
-                    return i;
-                break;
-            }
-        }
-    }
-    return -1;
-}
-
-static void choose(MLOOP *l, HMENU h, int i)
-{
-    LPMENU m = valid_menu(h);
-    LPMITEM it;
-    if (!m || i < 0 || (UINT)i >= m->count)
-        return;
-    it = item_at(m, i);
-    if (it->flags & (MF_GRAYED | MF_DISABLED | MF_SEPARATOR))
-        return;
-    if (it->flags & MF_POPUP)
-        return;
-    l->result = it->id;
-    l->resultsys = l->sysmenu;
-    l->done = TRUE;
-}
-
+/** @brief The next item that is no separator. @param i from which, -1 the bar's
+ *         or popup's end @param dir 1 or -1 @return -1 if there is none */
 static int next_item(LPMENU m, int i, int dir)
 {
     int n = m->count, k;
@@ -1914,8 +1970,280 @@ static int next_item(LPMENU m, int i, int dir)
     return -1;
 }
 
-/* the window's system menu can be reached from its bar with the arrow
-   keys */
+/** @brief Chooses an item, if it can be: the loop ends. */
+static void choose(MLOOP *l, HMENU h, int i)
+{
+    LPMENU m = valid_menu(h);
+    LPMITEM it;
+    if (!has_item(m, i))
+        return;
+    it = item_at(m, i);
+    if (it->flags & (MF_OFF | MF_SEPARATOR | MF_POPUP))
+        return;
+    l->result = it->id;
+    l->resultsys = l->sysmenu;
+    l->done = TRUE;
+}
+
+/* ---- popups opened and closed ---- */
+
+/** @brief Makes the popup under the innermost one the innermost. */
+static void pop_level(MLOOP *l)
+{
+    l->in = l->up[--l->nup];
+}
+
+/** @brief Closes the innermost popup. */
+static void close_level(MLOOP *l)
+{
+    LPMENU m;
+    UINT i;
+    if (l->in.hwnd) {
+        /* its item unselected first (3.1, US54: ODA_SELECT without
+           ODS_SELECTED for the selected owner-drawn item as Esc closed it) */
+        if (l->in.sel >= 0)
+            select_popup_item(l, -1);
+        DestroyWindow(l->in.hwnd);
+    }
+    m = valid_menu(l->in.menu);
+    if (m)
+        for (i = 0; i < m->count; i++)
+            item_at(m, i)->flags &= ~MF_HILITE;
+    l->in.menu = 0;
+    l->in.hwnd = 0;
+    l->in.sel = -1;
+    if (l->nup)
+        pop_level(l);
+}
+
+/** @brief Closes all popups. */
+static void close_popup(MLOOP *l)
+{
+    while (l->nup)
+        close_level(l);
+    close_level(l);
+}
+
+/**
+ * @brief The place of an icon's system menu (a click on it, Alt+Space or
+ *        Alt+-): above the icon, its last line (the popup's shadow row) on the
+ *        icon's top line; where there is no room above, below the icon's
+ *        title.
+ *
+ * 3.1: Program Manager's icon at 21,408 had its menu at 22,266, one at 21,-18
+ * at 22,44 under its two-line title; a group's icon at 168,308 in Program
+ * Manager at 172,166. UNVERIFIED why the left edge is 1 pixel in on the
+ * desktop and 4 for an MDI child.
+ * @param o  the icon
+ * @param cy the menu's height
+ */
+static void icon_menu_place(PWND o, int cy, int *x, int *y)
+{
+    HWND t;
+    *x = o->rcWindow.left + sysmet[(o->style & WS_CHILD) ? SM_CXFRAME : SM_CXBORDER];
+    *y = o->rcWindow.top - cy;
+    if (*y < 0) {
+        t = icon_title_of(HW(o));
+        *y = t && (PW(t)->style & WS_VISIBLE) ? PW(t)->rcWindow.bottom : o->rcWindow.bottom;
+    }
+}
+
+/**
+ * @brief Opens a popup, the innermost now.
+ * @param l     the menu loop; its level is empty
+ * @param popup the menu
+ * @param x, y  its place on the screen; moved to where it fits
+ */
+static void open_popup(MLOOP *l, HMENU popup, int x, int y)
+{
+    LPMENU m;
+    if (!valid_menu(popup))
+        return;
+    if (!l->quiet)
+        send_message(l->owner, WM_INITMENUPOPUP, (WPARAM)popup,
+                     l->nup ? MAKELONG(l->up[l->nup - 1].sel, FALSE)
+                            : MAKELONG(l->barsel, l->sysmenu));
+    od_owner = l->owner;
+    m = layout_popup(popup);            /* (the owner may have changed it) */
+    if (!m)
+        return;
+    if (l->sysmenu && valid_wnd(l->owner) && (PW(l->owner)->style & WS_MINIMIZE))
+        icon_menu_place(PW(l->owner), m->cy, &x, &y);
+    if (x + m->cx > sysmet[SM_CXSCREEN])
+        x = sysmet[SM_CXSCREEN] - m->cx;
+    if (y + m->cy > sysmet[SM_CYSCREEN])
+        y = sysmet[SM_CYSCREEN] - m->cy;
+    l->in.menu = popup;
+    l->in.sel = -1;
+    l->in.hwnd = create_window(0, MENU_CLASS, NULL, WS_POPUP, x, y, m->cx + 1, m->cy + 1,
+                               l->owner, 0, hInstUser, NULL);
+    if (l->in.hwnd) {
+        SetWindowWord(l->in.hwnd, 0, (WORD)popup);
+        /* painted by its WM_PAINT, after what is already posted (3.1,
+           US54: an owner-drawn popup closed by a posted Esc had no
+           ODA_DRAWENTIRE) */
+        set_window_pos(l->in.hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE |
+                       SWP_SHOWWINDOW | SWP_NOACTIVATE);
+    }
+}
+
+/**
+ * @brief Opens the submenu of the innermost popup's selected item beside it.
+ *
+ * On its right, 8 pixels over the popup's right side, its arrow under the
+ * submenu, its top at the item's (US51 on 3.1, boot-test case submenu: the
+ * parent's right edge at 115, the submenu's left edge at 108); on its left
+ * when the screen has no room on the right (UNVERIFIED there).
+ * @return FALSE if the item has none that can be opened
+ */
+static BOOL open_sub(MLOOP *l)
+{
+    LPMENU m = valid_menu(l->in.menu), sm;
+    LPMITEM it;
+    HMENU sub;
+    RECT r;
+    int x, y;
+    if (!has_item(m, l->in.sel) || !l->in.hwnd || l->nup >= (int)(sizeof l->up / sizeof l->up[0]))
+        return FALSE;
+    it = item_at(m, l->in.sel);
+    if (!(it->flags & MF_POPUP) || (it->flags & MF_OFF))
+        return FALSE;
+    sub = (HMENU)it->id;
+    r = PW(l->in.hwnd)->rcWindow;
+    x = r.right - 1 - 8;
+    y = r.top + it->rc.top - 1;
+    od_owner = l->owner;
+    sm = layout_popup(sub);
+    if (!sm)
+        return FALSE;
+    if (x + sm->cx > sysmet[SM_CXSCREEN])
+        x = r.left - sm->cx;
+    l->up[l->nup++] = l->in;
+    l->in.menu = 0;
+    l->in.hwnd = 0;
+    l->in.sel = -1;
+    open_popup(l, sub, x, y);
+    if (l->in.hwnd)
+        return TRUE;
+    pop_level(l);
+    return FALSE;
+}
+
+/** @brief open_sub, the submenu's first item selected: from the keyboard. */
+static BOOL enter_sub(MLOOP *l)
+{
+    if (!open_sub(l))
+        return FALSE;
+    select_popup_item(l, 0);
+    return TRUE;
+}
+
+/* ---- the bar ---- */
+
+/** @brief The place of a bar's item on the screen. */
+static void bar_rect(MLOOP *l, int i, RECT *r)
+{
+    PWND w = PW(l->owner);
+    LPMENU m = valid_menu(l->bar);
+    *r = item_at(m, i)->rc;
+    OffsetRect(r, w->rcClient.left, w->rcClient.top - m->cy - sysmet[SM_CYBORDER]);
+}
+
+/** @brief Opens the popup of the bar's selected item, on the bar's line. */
+static void open_bar_popup(MLOOP *l)
+{
+    LPMENU m = valid_menu(l->bar);
+    RECT r;
+    if (!has_item(m, l->barsel) || !(item_at(m, l->barsel)->flags & MF_POPUP))
+        return;
+    bar_rect(l, l->barsel, &r);
+    open_popup(l, (HMENU)item_at(m, l->barsel)->id, r.left, r.bottom);
+}
+
+/** @brief Opens the system menu, on the caption's lower line (US4). */
+static void open_sysmenu(MLOOP *l)
+{
+    RECT r;
+    GetWindowRect(l->owner, &r);
+    open_popup(l, l->bar, r.left + sysmet[SM_CXFRAME],
+               r.top + sysmet[SM_CYFRAME] - 2 + sysmet[SM_CYCAPTION]);
+    if (l->in.hwnd)
+        set_sysinv(l, TRUE);
+}
+
+/**
+ * @brief Selects an item of the bar; an open popup closes.
+ * @param i    the item, -1 for none; the system menu has but one
+ * @param open TRUE to open its popup
+ */
+static void select_bar(MLOOP *l, int i, BOOL open)
+{
+    PWND w = PW(l->owner);
+    LPMENU m;
+    HFONT old;
+    HDC hdc;
+    int ox, oy;
+    close_popup(l);
+    if (l->sysmenu) {
+        if (open)
+            open_sysmenu(l);
+        return;
+    }
+    m = valid_menu(l->bar);
+    if (!m)
+        return;
+    hdc = get_dc(l->owner, TRUE, 0, 0);
+    old = SelectObject(hdc, GetStockObject(SYSTEM_FONT));
+    ox = w->rcClient.left - w->rcWindow.left;
+    oy = w->rcClient.top - w->rcWindow.top - m->cy - sysmet[SM_CYBORDER];
+    od_owner = l->owner;
+    od_select = TRUE;
+    if (has_item(m, l->barsel)) {
+        item_at(m, l->barsel)->flags &= ~MF_HILITE;
+        draw_bar_item(hdc, m, item_at(m, l->barsel), ox, oy);
+    }
+    l->barsel = i;
+    /* (an empty bar has no item 0: its MF_HILITE went into the menu
+       heap's header; USER audit, C6) */
+    if (has_item(m, i)) {
+        item_at(m, i)->flags |= MF_HILITE;
+        draw_bar_item(hdc, m, item_at(m, i), ox, oy);
+    }
+    od_select = FALSE;
+    tell(l, l->bar, i);
+    SelectObject(hdc, old);
+    release_dc(l->owner, hdc);
+    if (open)
+        open_bar_popup(l);
+}
+
+/** @brief select_bar with the popup's first item selected, as from the
+ *         keyboard (3.1: Program Manager's File menu, Right: Options' Auto
+ *         Arrange selected; US18's screens). */
+static void enter_bar(MLOOP *l, int i, BOOL open)
+{
+    select_bar(l, i, open);
+    if (open && l->in.menu)
+        select_popup_item(l, 0);
+}
+
+/**
+ * @brief The popup of the bar's selected item opens with its first item
+ *        selected, for Down, Up and Return on the bar: no WM_MENUSELECT
+ *        again for the bar's item (3.1, W32MG). UNVERIFIED for Up and
+ *        Return.
+ */
+static void open_barsel(MLOOP *l)
+{
+    LPMENU m;
+    open_bar_popup(l);
+    m = valid_menu(l->in.menu);
+    if (m)
+        select_popup_item(l, next_item(m, -1, 1));
+}
+
+/** @brief Whether the window's system menu can be reached from its bar with
+ *         the arrow keys. */
 static BOOL sys_reachable(MLOOP *l)
 {
     PWND w = valid_wnd(l->owner);
@@ -1923,118 +2251,106 @@ static BOOL sys_reachable(MLOOP *l)
            valid_menu(l->menubar) && l->bar == l->menubar;
 }
 
-void sysmenu_states_of(HWND h, HMENU m);
-
-/* the bar's selection moves to the system menu, its popup opened if one
-   was open */
+/** @brief Moves the bar's selection to the system menu. @param open TRUE to
+ *         open its popup */
 static void to_sysmenu(MLOOP *l, BOOL open)
 {
     select_bar(l, -1, FALSE);
     l->bar = sysmenu_of(PW(l->owner));
     l->sysmenu = TRUE;
-    sysmenu_states_of(l->owner, l->bar);
-    if (open) {
-        select_bar(l, 0, TRUE);
-        select_popup_item(l, 0);
-    } else
+    sysmenu_states(PW(l->owner), l->bar);
+    if (open)
+        enter_bar(l, 0, TRUE);
+    else
         set_sysinv(l, TRUE);
 }
 
-/* the owner told what is selected again once a popup has closed: the item
-   it belonged to (3.1, W32MG: Escape; UNVERIFIED for Left) */
-static void tell_selected(MLOOP *l)
+/** @brief Moves the selection from the system menu into the bar. @param i the
+ *         item, -1 for none @param open TRUE to open its popup */
+static void to_menubar(MLOOP *l, int i, BOOL open)
 {
-    HMENU h = l->popup ? l->popup : l->bar;
-    int i = l->popup ? l->sel : l->barsel;
-    LPMENU m = valid_menu(h);
-    if (l->quiet || !m || i < 0 || (UINT)i >= m->count)
-        return;
-    send_message(l->owner, WM_MENUSELECT, (UINT)item_at(m, i)->id, MAKELONG(item_at(m, i)->flags, h));
+    close_popup(l);
+    set_sysinv(l, FALSE);
+    l->sysmenu = FALSE;
+    l->bar = l->menubar;
+    l->barsel = -1;
+    if (i >= 0)
+        enter_bar(l, i, open);
 }
 
+/* ---- the keyboard ---- */
+
+/** @brief Left and Right on the bar or in a popup without a submenu there.
+ *         @param dir -1 or 1 */
+static void key_along(MLOOP *l, int dir)
+{
+    LPMENU bar = valid_menu(l->bar);
+    BOOL open = l->in.menu != 0;
+    int i;
+    if (l->sysmenu) {
+        /* from the system menu into the bar: its first or last item */
+        bar = valid_menu(l->menubar);
+        if (bar && bar->count)
+            to_menubar(l, dir > 0 ? next_item(bar, -1, 1) : next_item(bar, 0, -1), open);
+        return;
+    }
+    if (!bar)
+        return;
+    i = next_item(bar, max(l->barsel, 0), dir);
+    /* past either end of the bar: the system menu (3.1: Program Manager's
+       bar, Right from its last item inverts the system-menu box) */
+    if (l->barsel >= 0 && sys_reachable(l) && (dir < 0 ? i >= l->barsel : i <= l->barsel))
+        to_sysmenu(l, open);
+    else
+        enter_bar(l, i, open);
+}
+
+/** @brief A key. @param vk its virtual-key code */
 static void menu_key(MLOOP *l, UINT vk)
 {
-    LPMENU bar = valid_menu(l->bar), pop = valid_menu(l->popup);
+    LPMENU bar = l->sysmenu ? (LPMENU)0 : valid_menu(l->bar), pop = valid_menu(l->in.menu);
+    /* the system menu selected, but not open: these keys open it */
+    if ((vk == VK_DOWN || vk == VK_UP || vk == VK_RETURN) && !pop && l->sysmenu && l->sysinv) {
+        enter_bar(l, 0, TRUE);
+        return;
+    }
     switch (vk) {
     case VK_ESCAPE:
-        if (l->nup) {
-            close_level(l);             /* a submenu: back one level */
-            tell_selected(l);
-        } else if (l->popup && !l->sysmenu && bar) {
-            close_popup(l);
+        /* a submenu: back one level; a popup of the bar: back to the bar */
+        if (l->nup || (l->in.menu && bar)) {
+            close_level(l);
             tell_selected(l);
         } else
             l->done = TRUE;
         break;
-    case VK_LEFT:
     case VK_RIGHT:
-        /* in a popup: Right opens the selected item's submenu, its first
-           item selected; Left closes a submenu */
-        if (vk == VK_RIGHT && pop && open_sub(l)) {
-            select_popup_item(l, 0);
-            break;
-        }
-        if (vk == VK_LEFT && l->nup) {
+        if (!pop || !enter_sub(l))
+            key_along(l, 1);
+        break;
+    case VK_LEFT:
+        if (l->nup) {
             close_level(l);
             tell_selected(l);
-            break;
-        }
-        if (bar && !l->sysmenu) {
-            BOOL open = l->popup != 0;
-            int i = next_item(bar, l->barsel < 0 ? 0 : l->barsel, vk == VK_LEFT ? -1 : 1);
-            /* past either end of the bar: the system menu (3.1: Program
-               Manager's bar, Right from its last item inverts the
-               system-menu box) */
-            if (l->barsel >= 0 && sys_reachable(l) &&
-                (vk == VK_LEFT ? i >= l->barsel : i <= l->barsel)) {
-                to_sysmenu(l, open);
-                break;
-            }
-            select_bar(l, i, open);
-            /* the next popup opens with its first item selected (3.1:
-               Program Manager's File menu, Right: Options' Auto Arrange
-               selected; US18's screens) */
-            if (open && l->popup)
-                select_popup_item(l, 0);
-        } else if (l->sysmenu && valid_menu(l->menubar) && valid_menu(l->menubar)->count) {
-            /* from the system menu into the bar: its first or last item */
-            BOOL open = l->popup != 0;
-            LPMENU mb = valid_menu(l->menubar);
-            int i = vk == VK_RIGHT ? next_item(mb, -1, 1) : next_item(mb, 0, -1);
-            close_popup(l);
-            set_sysinv(l, FALSE);
-            l->sysmenu = FALSE;
-            l->bar = l->menubar;
-            l->barsel = -1;
-            if (i >= 0) {
-                select_bar(l, i, open);
-                if (open && l->popup)
-                    select_popup_item(l, 0);
-            }
-        }
+        } else
+            key_along(l, -1);
         break;
     case VK_DOWN:
-    case VK_UP:
-        if (!pop && l->sysmenu && l->sysinv) {
-            select_bar(l, 0, TRUE);             /* the system menu, selected, opened */
-            select_popup_item(l, 0);
-        } else if (!pop && bar && l->barsel >= 0 && !l->sysmenu)
+        if (pop)
+            select_popup_item(l, next_item(pop, l->in.sel, 1));
+        else if (bar)
             open_barsel(l);
-        else if (pop)
-            select_popup_item(l, next_item(pop, l->sel < 0 ? (vk == VK_DOWN ? -1 : 0) : l->sel,
-                                           vk == VK_UP ? -1 : 1));
+        break;
+    case VK_UP:
+        if (pop)
+            select_popup_item(l, next_item(pop, max(l->in.sel, 0), -1));
+        else if (bar)
+            open_barsel(l);
         break;
     case VK_RETURN:
-        if (!pop && l->sysmenu && l->sysinv) {
-            select_bar(l, 0, TRUE);
-            select_popup_item(l, 0);
-        } else if (pop && l->sel >= 0) {
-            if (open_sub(l))
-                select_popup_item(l, 0);
-            else
-                choose(l, l->popup, l->sel);
-        }
-        else if (bar && l->barsel >= 0 && (UINT)l->barsel < bar->count && !l->sysmenu) {
+        if (pop && l->in.sel >= 0) {
+            if (!enter_sub(l))
+                choose(l, l->in.menu, l->in.sel);
+        } else if (has_item(bar, l->barsel)) {
             if (item_at(bar, l->barsel)->flags & MF_POPUP)
                 open_barsel(l);
             else
@@ -2044,33 +2360,95 @@ static void menu_key(MLOOP *l, UINT vk)
     }
 }
 
+/** @brief The Windows character set's capital of a character. */
+static char capital(char c)
+{
+    return (char)(DWORD)AnsiUpper((LPSTR)MAKELP(0, (BYTE)c));
+}
+
+/** @brief Finds the item a letter names. @return its place, -1 for none */
+static int mnemonic(LPMENU m, char c)
+{
+    char buf[TEXT_MAX], *p;
+    UINT i;
+    c = capital(c);
+    for (i = 0; i < m->count; i++) {
+        text_of(item_at(m, i), buf, sizeof buf);
+        for (p = buf; *p; p++) {
+            if (*p != '&' || !p[1])
+                continue;
+            if (*++p == '&')            /* "&&", a plain "&" (it ended the */
+                continue;               /* search: USER audit, M8) */
+            if (capital(*p) == c)
+                return i;
+            break;
+        }
+    }
+    return -1;
+}
+
+/** @brief A character: the item it names, selected and chosen or opened. */
 static void menu_char(MLOOP *l, char c)
 {
-    LPMENU m = valid_menu(l->popup ? l->popup : l->bar);
+    LPMENU m = valid_menu(l->in.menu ? l->in.menu : l->bar);
     int i;
     if (!m)
         return;
     i = mnemonic(m, c);
     if (i < 0) {
-        l->done = !l->popup;
+        l->done = !l->in.menu;
         return;
     }
-    if (l->popup) {
-        select_popup_item(l, i);
-        if (open_sub(l)) {              /* a submenu's letter opens it */
-            select_popup_item(l, 0);
-            return;
-        }
-        choose(l, l->popup, i);
-        /* a grayed item's letter closes the menu, nothing chosen (3.1:
-           a maximised group's system menu opened from Program Manager's
-           bar with Alt+-, X for the grayed Maximize: the menu went) */
-        if ((m = valid_menu(l->popup)) != 0 && (UINT)i < m->count &&
-            (item_at(m, i)->flags & (MF_GRAYED | MF_DISABLED)) &&
-            !(item_at(m, i)->flags & MF_POPUP))
-            l->done = TRUE;
-    } else
+    if (!l->in.menu) {
         select_bar(l, i, TRUE);
+        return;
+    }
+    select_popup_item(l, i);
+    if (enter_sub(l))                   /* a submenu's letter opens it */
+        return;
+    choose(l, l->in.menu, i);
+    /* a grayed item's letter closes the menu, nothing chosen (3.1:
+       a maximised group's system menu opened from Program Manager's
+       bar with Alt+-, X for the grayed Maximize: the menu went) */
+    m = valid_menu(l->in.menu);
+    if (has_item(m, i) && (item_at(m, i)->flags & MF_OFF) && !(item_at(m, i)->flags & MF_POPUP))
+        l->done = TRUE;
+}
+
+/* ---- the mouse ---- */
+
+/** @brief Whether a point of the screen is over a level's popup. */
+static BOOL over(const LEVEL *v, POINT pt)
+{
+    return v->hwnd && valid_wnd(v->hwnd) && valid_menu(v->menu) &&
+           PtInRect(&PW(v->hwnd)->rcWindow, pt);
+}
+
+/** @brief The item of a level's popup under a point it is over, -1 for none. */
+static int item_under(const LEVEL *v, POINT pt)
+{
+    LPMENU m = valid_menu(v->menu);
+    UINT i;
+    pt.x -= PW(v->hwnd)->rcWindow.left;
+    pt.y -= PW(v->hwnd)->rcWindow.top;
+    for (i = 0; i < m->count; i++)
+        if (PtInRect(&item_at(m, i)->rc, pt))
+            return i;
+    return -1;
+}
+
+/** @brief The bar's item under a point of the screen, -1 for none. */
+static int bar_item_under(MLOOP *l, POINT pt)
+{
+    LPMENU m = l->sysmenu ? (LPMENU)0 : valid_menu(l->bar);
+    RECT r;
+    int i;
+    for (i = 0; has_item(m, i); i++) {
+        bar_rect(l, i, &r);
+        if (PtInRect(&r, pt))
+            return i;
+    }
+    return -1;
 }
 
 /**
@@ -2084,48 +2462,28 @@ static void menu_char(MLOOP *l, char c)
  *        had opened.
  * @param l  the menu loop
  * @param pt the pointer, in screen coordinates
- * @return 0 not over an outer level (or over the innermost), 1 that level
- *         the innermost now, 2 over the item whose submenu is open
+ * @return TRUE over the item whose submenu is open
  */
-static int to_level_at(MLOOP *l, POINT pt)
+static BOOL over_open_item(MLOOP *l, POINT pt)
 {
     int lv;
-    if (l->hwndPopup && PtInRect(&PW(l->hwndPopup)->rcWindow, pt))
-        return 0;
-    for (lv = l->nup - 1; lv >= 0; lv--) {
-        HWND w = l->up[lv].hwnd;
-        LPMENU m = valid_menu(l->up[lv].popup);
-        UINT i;
-        int it = -1;
-        POINT q = pt;
-        if (!valid_wnd(w) || !m || !PtInRect(&PW(w)->rcWindow, pt))
-            continue;
-        q.x -= PW(w)->rcWindow.left;
-        q.y -= PW(w)->rcWindow.top;
-        for (i = 0; i < m->count; i++)
-            if (PtInRect(&item_at(m, i)->rc, q)) {
-                it = (int)i;
-                break;
-            }
-        if (it >= 0 && it == l->up[lv].sel) {
-            while (l->nup > lv + 1)     /* its own submenu stays */
-                close_level(l);
-            return 2;
-        }
-        while (l->nup > lv)
-            close_level(l);
-        /* the level's own selection reported again as it becomes the
-           innermost (US51 on 3.1: a drag from a submenu's item, its
-           submenu open, on to the next item: WM_MENUSELECT for the
-           submenu's item, then for the next) */
-        if (!l->quiet && l->sel >= 0 && (UINT)l->sel < m->count) {
-            LPMITEM si = item_at(m, l->sel);
-            send_message(l->owner, WM_MENUSELECT, si->id,
-                         MAKELONG(si->flags | (l->mouse ? MF_MOUSESELECT : 0), l->popup));
-        }
-        return 1;
-    }
-    return 0;
+    BOOL stays;
+    if (over(&l->in, pt))
+        return FALSE;
+    for (lv = l->nup - 1; lv >= 0 && !over(&l->up[lv], pt); lv--)
+        ;
+    if (lv < 0)
+        return FALSE;
+    stays = l->up[lv].sel >= 0 && item_under(&l->up[lv], pt) == l->up[lv].sel;
+    while (l->nup > lv + stays)         /* (its own submenu stays) */
+        close_level(l);
+    /* the level's own selection reported again as it becomes the
+       innermost (US51 on 3.1: a drag from a submenu's item, its
+       submenu open, on to the next item: WM_MENUSELECT for the
+       submenu's item, then for the next) */
+    if (!stays)
+        tell(l, l->in.menu, l->in.sel);
+    return stays;
 }
 
 /**
@@ -2140,46 +2498,134 @@ static int to_level_at(MLOOP *l, POINT pt)
  */
 static void drag_to(MLOOP *l, POINT pt)
 {
-    LPMENU pop, bar = valid_menu(l->bar);
-    if (to_level_at(l, pt) == 2) {
-        select_popup_item(l, -1);       /* (the submenu: nothing in it) */
-        return;
-    }
-    pop = valid_menu(l->popup);
-    if (pop && l->hwndPopup && PtInRect(&PW(l->hwndPopup)->rcWindow, pt)) {
-        UINT i;
-        pt.x -= PW(l->hwndPopup)->rcWindow.left;
-        pt.y -= PW(l->hwndPopup)->rcWindow.top;
-        for (i = 0; i < pop->count; i++)
-            if (PtInRect(&item_at(pop, i)->rc, pt)) {
-                if ((int)i != l->sel) {
-                    select_popup_item(l, i);
-                    open_sub(l);
-                }
+    int i = -1;
+    if (!over_open_item(l, pt)) {
+        if (over(&l->in, pt)) {
+            i = item_under(&l->in, pt);
+            if (i >= 0 && i == l->in.sel)
                 return;
-            }
-        select_popup_item(l, -1);
-        return;
-    }
-    if (bar && !l->sysmenu) {
-        UINT i;
-        for (i = 0; i < bar->count; i++) {
-            RECT r;
-            bar_rect(l, i, &r);
-            if (PtInRect(&r, pt)) {
-                if ((int)i != l->barsel)
+        } else {
+            i = bar_item_under(l, pt);
+            if (i >= 0) {
+                if (i != l->barsel)
                     select_bar(l, i, TRUE);
                 return;
             }
         }
     }
-    if (pop && l->hwndPopup)
-        select_popup_item(l, -1);
+    if (l->in.hwnd)
+        select_popup_item(l, i);        /* (none over an open submenu's item) */
+    if (i >= 0)
+        open_sub(l);
 }
 
-/* the loop: messages for the menu are read here; others are passed on */
-extern int menu_mode;
-extern WORD lastkey;                    /* input.c: Alt alone opens the menu */
+/**
+ * @brief The button pressed or let go.
+ * @param l   the menu loop
+ * @param pt  the pointer, in screen coordinates
+ * @param up  TRUE for a release
+ * @param own FALSE for the release of the button the menu does not track
+ * @return TRUE if the press goes on to the window it is for
+ */
+static BOOL mouse_button(MLOOP *l, POINT pt, BOOL up, BOOL own)
+{
+    LPMENU m;
+    int i;
+    if (over_open_item(l, pt)) {
+        /* nothing more, but a release there selects the submenu's first item
+           (US51 on 3.1, Sub clicked: S1 selected after the release, nothing
+           while held) */
+        if (up && l->in.sel < 0)
+            select_popup_item(l, 0);
+        return FALSE;
+    }
+    if (over(&l->in, pt)) {
+        i = item_under(&l->in, pt);
+        m = valid_menu(l->in.menu);
+        if (i < 0 || (i == l->in.sel && (item_at(m, i)->flags & MF_POPUP)))
+            return FALSE;               /* (its submenu is up already) */
+        select_popup_item(l, i);
+        if (!open_sub(l) && up)
+            choose(l, l->in.menu, i);
+        return FALSE;
+    }
+    i = bar_item_under(l, pt);
+    if (i >= 0) {
+        if (!up)
+            select_bar(l, i, TRUE);
+        else if (l->barsel == i && !(item_at(valid_menu(l->bar), i)->flags & MF_POPUP))
+            choose(l, l->bar, i);       /* released on a command */
+        else if (l->in.menu && l->in.sel < 0)
+            /* released on the bar item: the popup's first item selected, as
+               from the keyboard (3.1, Program Manager's Help clicked) */
+            select_popup_item(l, 0);
+        return FALSE;
+    }
+    /* outside. TrackPopupMenu's (3.1, US62): the button let go outside the
+       menu ends it, but not inside the caller's rectangle; a press ends it
+       anywhere and then goes to the window it is for, with TPM_RIGHTBUTTON
+       not. SimCity counts on both: its power plant tool opens the menu again
+       if it ended with the button up */
+    if (!up) {
+        l->done = TRUE;
+        return l->track && !l->rbutton;
+    }
+    if (l->track) {
+        /* in the rectangle: it stays, its first item selected; the other
+           button's: nothing */
+        if (PtInRect(&l->keep, pt)) {
+            if (l->in.sel < 0)
+                select_popup_item(l, 0);
+        } else if (own)
+            l->done = TRUE;
+    }
+    return FALSE;
+}
+
+/**
+ * @brief A double click on the system-menu box or an icon while its menu is up.
+ *
+ * On the box: the menu ends, then SC_CLOSE (3.1: nothing of the menu stays).
+ * It went to DefWindowProc inside the loop, so the window closed - Program
+ * Manager's Exit dialog - under a menu that stayed up and live. On an icon:
+ * its click put the menu up, the second press ends it and the icon opens (3.1:
+ * Program Manager's icon double-clicked came up restored, no menu).
+ * @return FALSE elsewhere: a press like any other
+ */
+static BOOL double_click(MLOOP *l, POINT pt)
+{
+    int hit;
+    if (!l->sysmenu || !valid_wnd(l->owner))
+        return FALSE;
+    hit = (int)send_message(l->owner, WM_NCHITTEST, 0, MAKELONG(pt.x, pt.y));
+    if (hit == HTSYSMENU)
+        l->result = SC_CLOSE;
+    else if (hit == HTCAPTION && valid_wnd(l->owner) && (PW(l->owner)->style & WS_MINIMIZE))
+        l->result = SC_RESTORE;
+    else
+        return FALSE;
+    l->resultsys = TRUE;
+    l->done = TRUE;
+    return TRUE;
+}
+
+/** @brief Whether a message is the mouse's in a client area. */
+static BOOL client_mouse(UINT msg)
+{
+    return msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST;
+}
+
+/** @brief Whether a message is the mouse's outside a client area. */
+static BOOL nc_mouse(UINT msg)
+{
+    return msg >= WM_NCMOUSEMOVE && msg <= WM_NCMBUTTONDBLCLK;
+}
+
+/** @brief A bit of a mouse message's wParam: mk if the key is down. */
+static WPARAM held(int vk, WPARAM mk)
+{
+    return GetKeyState(vk) < 0 ? mk : 0;
+}
 
 /**
  * @brief A mouse message as the menu loop, its message filter hook and the
@@ -2189,16 +2635,16 @@ extern WORD lastkey;                    /* input.c: Alt alone opens the menu */
  *        TPM_RIGHTBUTTON. SimCity's hook takes a press for one in the
  *        popup by that place, and forgot the item chosen otherwise.
  * @param l the menu loop
- * @param m the message, changed in place
+ * @param m the message, changed in place; others stay
  */
 static void menu_mouse(MLOOP *l, MSG *m)
 {
-    if (m->message >= WM_NCMOUSEMOVE && m->message <= WM_NCMBUTTONDBLCLK) {
+    if (nc_mouse(m->message)) {
         m->message += WM_MOUSEMOVE - WM_NCMOUSEMOVE;
-        m->wParam = (GetKeyState(VK_LBUTTON) < 0 ? MK_LBUTTON : 0) | (GetKeyState(VK_RBUTTON) < 0 ? MK_RBUTTON : 0) |
-                    (GetKeyState(VK_MBUTTON) < 0 ? MK_MBUTTON : 0) | (GetKeyState(VK_SHIFT) < 0 ? MK_SHIFT : 0) |
-                    (GetKeyState(VK_CONTROL) < 0 ? MK_CONTROL : 0);
-    } else if (m->message < WM_MOUSEFIRST || m->message > WM_MOUSELAST)
+        m->wParam = held(VK_LBUTTON, MK_LBUTTON) | held(VK_RBUTTON, MK_RBUTTON) |
+                    held(VK_MBUTTON, MK_MBUTTON) | held(VK_SHIFT, MK_SHIFT) |
+                    held(VK_CONTROL, MK_CONTROL);
+    } else if (!client_mouse(m->message))
         return;
     if (!l->rbutton && (m->message == WM_LBUTTONDOWN || m->message == WM_LBUTTONDBLCLK))
         m->wParam &= ~MK_LBUTTON;
@@ -2206,186 +2652,114 @@ static void menu_mouse(MLOOP *l, MSG *m)
     m->lParam = MAKELONG(m->pt.x, m->pt.y);
 }
 
+/* ---- the loop ---- */
+
+/** @brief WM_KEYDOWN and WM_SYSKEYDOWN. */
+static void loop_key(MLOOP *l, const MSG *m)
+{
+    /* Alt ends the menu, and let go opens none (US60 on 3.1: the control menu
+       up, Ctrl+Alt+B, a window's hot key: the menu gone, the window switched
+       to) */
+    if (m->wParam == VK_MENU && !(m->lParam & LP_REPEAT)) {
+        lastkey = 0;
+        l->done = TRUE;
+        return;
+    }
+    /* the characters for mnemonics come from here: without this a menu opened
+       from the keyboard ignored its item letters. Not for Return and Esc, the
+       menu's own keys: their WM_CHAR was left in the queue and reached the
+       window after the menu (3.1: Notepad's Edit > Time/Date chosen by Enter
+       puts the time after the text; w16 put a line break first; Write took
+       the '\r' as typing and scrolled back to its caret) */
+    if (m->wParam != VK_RETURN && m->wParam != VK_ESCAPE)
+        TranslateMessage(m);
+    menu_key(l, m->wParam);
+}
+
+/**
+ * @brief Takes a message for the menu.
+ * @param l   the menu loop
+ * @param m   the message, as menu_mouse made it
+ * @param raw the message as it came, before that; its message is set to 0 when
+ *            it is not to go on to its window
+ * @return FALSE if it is none of the menu's
+ */
+static BOOL loop_message(MLOOP *l, MSG *m, MSG *raw)
+{
+    UINT msg = m->message;
+    BOOL right = msg == WM_RBUTTONDOWN || msg == WM_RBUTTONUP || msg == WM_RBUTTONDBLCLK;
+    if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN || msg == WM_CHAR || msg == WM_SYSCHAR)
+        l->mouse = FALSE;
+    else if (client_mouse(msg))
+        l->mouse = TRUE;
+    /* TPM_RIGHTBUTTON (3.1 SDK: the menu tracks the right button): right
+       presses and releases act as left ones */
+    if (l->rbutton && right)
+        msg = msg == WM_RBUTTONUP ? WM_LBUTTONUP : WM_LBUTTONDOWN;
+    switch (msg) {
+    case WM_KEYDOWN:
+    case WM_SYSKEYDOWN:
+        loop_key(l, m);
+        return TRUE;
+    case WM_KEYUP:
+    case WM_SYSKEYUP:
+        return TRUE;
+    case WM_CHAR:
+    case WM_SYSCHAR:
+        menu_char(l, (char)m->wParam);
+        return TRUE;
+    case WM_MOUSEMOVE:
+        /* (the button's state as of this message: GetKeyState) */
+        if (GetKeyState(l->rbutton ? VK_RBUTTON : VK_LBUTTON) < 0)
+            drag_to(l, m->pt);
+        return TRUE;
+    case WM_LBUTTONDBLCLK:
+        if (double_click(l, m->pt))
+            return TRUE;
+        /* fall through */
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONUP:
+        if (!mouse_button(l, m->pt, msg == WM_LBUTTONUP, right || !l->rbutton))
+            raw->message = 0;
+        return TRUE;
+    }
+    return FALSE;
+}
+
+/** @brief Whether a message is a press of the left button. */
+static BOOL left_press(UINT msg)
+{
+    return msg == WM_LBUTTONDOWN || msg == WM_LBUTTONDBLCLK ||
+           msg == WM_NCLBUTTONDOWN || msg == WM_NCLBUTTONDBLCLK;
+}
+
+/**
+ * @brief The loop: messages for the menu are read here; others are passed on.
+ *        Then the menu closes, and the command chosen is posted.
+ */
 static void run_menu(MLOOP *l)
 {
-    MSG msg, pass;
     HWND oldcap = GetCapture();
+    MSG msg, raw;
+    raw.message = 0;
     /* the arrow while a menu is up, whatever the window under it chose
        (3.1: the arrow over Notepad's Help menu, opened from the keyboard
        with the pointer over the edit control; the menu class has no
-       cursor, US2) */
-    pass.message = 0;
+       cursor, US2). The caret goes on blinking (3.1: Notepad's caret seen
+       both on and off while its Help menu is up) */
     menu_mode++;
     SetCursor(load_icon_cursor(0, IDC_ARROW, TRUE));
-    /* the caret goes on blinking (3.1: Notepad's caret seen both on and
-       off while its Help menu is up) */
     while (!l->done) {
         if (!GetMessage(&msg, 0, 0, 0)) {
             PostQuitMessage(msg.wParam);
             break;
         }
-        pass = msg;
+        raw = msg;
         menu_mouse(l, &msg);
         /* WH_MSGFILTER (US30 filter on 3.1: MSGF_MENU in TrackPopupMenu's
            loop); nonzero: the hook has dealt with it */
-        if (CallMsgFilter(&msg, MSGF_MENU))
+        if (CallMsgFilter(&msg, MSGF_MENU) || loop_message(l, &msg, &raw))
             continue;
-        /* TPM_RIGHTBUTTON (3.1 SDK: the menu tracks the right button):
-           right presses and releases act as left ones */
-        if (l->rbutton)
-            switch (msg.message) {
-            case WM_RBUTTONDOWN: msg.message = WM_LBUTTONDOWN; break;
-            case WM_RBUTTONUP: msg.message = WM_LBUTTONUP; break;
-            case WM_RBUTTONDBLCLK: msg.message = WM_LBUTTONDOWN; break;
-            case WM_NCRBUTTONDOWN: msg.message = WM_NCLBUTTONDOWN; break;
-            case WM_NCRBUTTONUP: msg.message = WM_NCLBUTTONUP; break;
-            case WM_NCRBUTTONDBLCLK: msg.message = WM_NCLBUTTONDOWN; break;
-            }
-        if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN || msg.message == WM_CHAR ||
-            msg.message == WM_SYSCHAR)
-            l->mouse = FALSE;
-        else if ((msg.message >= WM_MOUSEFIRST && msg.message <= WM_MOUSELAST) ||
-                 (msg.message >= WM_NCMOUSEMOVE && msg.message <= WM_NCMBUTTONDBLCLK))
-            l->mouse = TRUE;
-        switch (msg.message) {
-        case WM_KEYDOWN:
-        case WM_SYSKEYDOWN:
-            /* Alt ends the menu, and let go opens none (US60 on 3.1: the
-               control menu up, Ctrl+Alt+B, a window's hot key: the menu
-               gone, the window switched to) */
-            if (msg.wParam == VK_MENU && !(msg.lParam & 0x40000000L)) {
-                lastkey = 0;
-                l->done = TRUE;
-                continue;
-            }
-            /* the characters for mnemonics come from here: without this a
-               menu opened from the keyboard ignored its item letters. Not
-               for Return and Esc, the menu's own keys: their WM_CHAR was
-               left in the queue and reached the window after the menu (3.1:
-               Notepad's Edit > Time/Date chosen by Enter puts the time
-               after the text; w16 put a line break first; Write took the
-               '\r' as typing and scrolled back to its caret) */
-            if (msg.wParam != VK_RETURN && msg.wParam != VK_ESCAPE)
-                TranslateMessage(&msg);
-            menu_key(l, msg.wParam);
-            continue;
-        case WM_CHAR:
-        case WM_SYSCHAR:
-            menu_char(l, (char)msg.wParam);
-            continue;
-        case WM_KEYUP:
-        case WM_SYSKEYUP:
-            continue;
-        case WM_LBUTTONDBLCLK:
-        case WM_NCLBUTTONDBLCLK:
-            /* a double click on the system box while its menu is up: the
-               menu ends, then SC_CLOSE (3.1: nothing of the menu stays).
-               It went to DefWindowProc inside the loop, so the window
-               closed - Program Manager's Exit dialog - under a menu that
-               stayed up and live */
-            if (l->sysmenu && valid_wnd(l->owner) &&
-                (int)send_message(l->owner, WM_NCHITTEST, 0, MAKELONG(msg.pt.x, msg.pt.y)) == HTSYSMENU) {
-                l->result = SC_CLOSE;
-                l->resultsys = TRUE;
-                l->done = TRUE;
-                continue;
-            }
-            /* a double click on an icon: its click put the menu up, the
-               second press ends it and the icon opens (3.1: Program
-               Manager's icon double-clicked came up restored, no menu) */
-            if (l->sysmenu && valid_wnd(l->owner) && (PW(l->owner)->style & WS_MINIMIZE) &&
-                (int)send_message(l->owner, WM_NCHITTEST, 0, MAKELONG(msg.pt.x, msg.pt.y)) == HTCAPTION) {
-                l->result = SC_RESTORE;
-                l->resultsys = TRUE;
-                l->done = TRUE;
-                continue;
-            }
-            /* elsewhere: a press like any other */
-            msg.message = msg.message == WM_LBUTTONDBLCLK ? WM_LBUTTONDOWN : WM_NCLBUTTONDOWN;
-            /* fall through */
-        case WM_LBUTTONDOWN:
-        case WM_NCLBUTTONDOWN:
-        case WM_LBUTTONUP:
-        case WM_NCLBUTTONUP: {
-            POINT pt = msg.pt;
-            LPMENU pop, bar = valid_menu(l->bar);
-            /* a level under the innermost: the ones above it close; on the
-               item whose submenu is up, nothing more, but a release there
-               selects the submenu's first item (US51 on 3.1, Sub clicked:
-               S1 selected after the release, nothing while held) */
-            if (to_level_at(l, pt) == 2) {
-                if ((msg.message == WM_LBUTTONUP || msg.message == WM_NCLBUTTONUP) && l->sel < 0)
-                    select_popup_item(l, 0);
-                continue;
-            }
-            pop = valid_menu(l->popup);
-            if (pop && l->hwndPopup && PtInRect(&PW(l->hwndPopup)->rcWindow, pt)) {
-                UINT i;
-                pt.x -= PW(l->hwndPopup)->rcWindow.left;
-                pt.y -= PW(l->hwndPopup)->rcWindow.top;
-                for (i = 0; i < pop->count; i++)
-                    if (PtInRect(&item_at(pop, i)->rc, pt)) {
-                        if ((int)i == l->sel && (item_at(pop, i)->flags & MF_POPUP))
-                            break;      /* its submenu is up already */
-                        select_popup_item(l, i);
-                        if (open_sub(l))
-                            break;      /* a submenu: opened, nothing chosen */
-                        if (msg.message == WM_LBUTTONUP || msg.message == WM_NCLBUTTONUP)
-                            choose(l, l->popup, i);
-                        break;
-                    }
-                continue;
-            }
-            if (bar && !l->sysmenu) {
-                UINT i, n = bar->count;
-                for (i = 0; i < n; i++) {
-                    RECT r;
-                    bar_rect(l, i, &r);
-                    if (PtInRect(&r, pt)) {
-                        if (msg.message == WM_LBUTTONDOWN || msg.message == WM_NCLBUTTONDOWN)
-                            select_bar(l, i, TRUE);
-                        else if (l->barsel == (int)i && !(item_at(bar, i)->flags & MF_POPUP))
-                            choose(l, l->bar, i);       /* released on a command */
-                        else if (l->popup && l->sel < 0)
-                            /* released on the bar item: the popup's first
-                               item selected, as from the keyboard (3.1,
-                               Program Manager's Help clicked) */
-                            select_popup_item(l, 0);
-                        break;
-                    }
-                }
-                if (i < n)
-                    continue;
-            }
-            /* TrackPopupMenu's (3.1, US62): the button let go outside the
-               menu ends it, but not inside the caller's rectangle; a press
-               ends it anywhere and then goes to the window it is for, with
-               TPM_RIGHTBUTTON not. SimCity counts on both: its power plant
-               tool opens the menu again if it ended with the button up */
-            if (msg.message == WM_LBUTTONDOWN || msg.message == WM_NCLBUTTONDOWN) {
-                l->done = TRUE;
-                if (l->track && !l->rbutton)
-                    continue;
-            } else if (l->track) {
-                /* in the rectangle: it stays, its first item selected; the
-                   other button's: nothing */
-                if (PtInRect(&l->keep, msg.pt)) {
-                    if (l->sel < 0)
-                        select_popup_item(l, 0);
-                } else if (pass.message != (l->rbutton ? WM_LBUTTONUP : WM_RBUTTONUP) &&
-                           pass.message != (l->rbutton ? WM_NCLBUTTONUP : WM_NCRBUTTONUP))
-                    l->done = TRUE;
-            }
-            pass.message = 0;
-            continue;
-        }
-        case WM_MOUSEMOVE:
-        case WM_NCMOUSEMOVE:
-            /* (the button's state as of this message: GetKeyState) */
-            if (GetKeyState(l->rbutton ? VK_RBUTTON : VK_LBUTTON) < 0)
-                drag_to(l, msg.pt);
-            continue;
-        }
         TranslateMessage(&msg);
         DispatchMessage(&msg);
         if (!valid_wnd(l->owner))
@@ -2396,111 +2770,162 @@ static void run_menu(MLOOP *l)
     if (!l->sysmenu && valid_menu(l->bar) && valid_wnd(l->owner))
         select_bar(l, -1, FALSE);
     if (!l->quiet && valid_wnd(l->owner))
-        send_message(l->owner, WM_MENUSELECT, 0, MAKELONG(0xFFFF, 0));
+        send_message(l->owner, WM_MENUSELECT, 0, MAKELONG(SEL_CLOSED, 0));
     if (oldcap)
         SetCapture(oldcap);
     menu_mode--;
-    if (l->done && l->track && !l->result && valid_wnd(pass.hwnd) &&
-        ((pass.message >= WM_LBUTTONDOWN && pass.message <= WM_LBUTTONDBLCLK && pass.message != WM_LBUTTONUP) ||
-         pass.message == WM_NCLBUTTONDOWN || pass.message == WM_NCLBUTTONDBLCLK))
-        PostMessage(pass.hwnd, pass.message, pass.wParam, pass.lParam);
+    if (l->done && l->track && !l->result && left_press(raw.message) && valid_wnd(raw.hwnd))
+        PostMessage(raw.hwnd, raw.message, raw.wParam, raw.lParam);
     if (l->result && !l->quiet && valid_wnd(l->owner))
         PostMessage(l->owner, l->resultsys ? WM_SYSCOMMAND : WM_COMMAND, l->result, 0);
 }
 
-/* DefWindowProc's SC_KEYMENU / SC_MOUSEMENU: lp is the key (0: Alt or F10
-   alone; ' ': the system menu) */
-void menu_track_bar(HWND h, char key)
+/* ---- the loop's callers ---- */
+
+/** @brief Readies a menu loop: nothing open or selected. @param h the owner */
+static void begin(MLOOP *l, HWND h)
 {
-    MLOOP l;
-    PWND w = valid_wnd(h);
-    LPMENU bar;
-    if (!w)
-        return;
-    fmemset(&l, 0, sizeof l);
-    l.owner = h;
-    l.barsel = -1;
-    l.sel = -1;
-    l.bar = (HMENU)w->hMenu;
-    if (!(w->style & WS_CHILD))
-        l.menubar = l.bar;
-    bar = valid_menu(l.bar);
-    /* Alt+Space, or Alt (F10) alone in a window without a menu bar: the
-       system menu. Alt+letter without a menu bar used to open it as well,
-       so Alt+H in a dialog or in Clock put up the system menu */
-    if (key == ' ' || (!bar && !key && (w->style & WS_SYSMENU))) {
-        l.bar = sysmenu_of(w);
-        l.sysmenu = TRUE;
-        sysmenu_states(w, l.bar);
-        send_message(h, WM_INITMENU, (WPARAM)l.bar, 0);
-        select_bar(&l, 0, TRUE);
-        select_popup_item(&l, 0);       /* from the keyboard: the first item (US4) */
-    } else if (bar) {
-        send_message(h, WM_INITMENU, (WPARAM)l.bar, 0);
-        if (key) {
-            int i = (bar = valid_menu(l.bar)) != 0 ? mnemonic(bar, key) : -1;
-            if (i < 0) {
-                MessageBeep(0);
-                return;
-            }
-            select_bar(&l, i, TRUE);
-            if (l.popup)
-                select_popup_item(&l, 0);
-        } else
-            select_bar(&l, 0, FALSE);
-    } else {
-        if (key)
-            MessageBeep(0);
-        return;
-    }
-    run_menu(&l);
+    fmemset(l, 0, sizeof *l);
+    l->owner = h;
+    l->barsel = -1;
+    l->in.sel = -1;
 }
 
-/* the bar of window h opened from the keyboard at item i, its popup's
-   first item selected (Alt+- with a maximised MDI child: its system menu,
-   the bar's first item: mdi.c) */
-void menu_track_bar_at(HWND h, int i)
+/** @brief Readies a menu loop on a window's menu bar, and tells the window
+ *         (WM_INITMENU). @return FALSE without a menu bar */
+static BOOL begin_bar(MLOOP *l, HWND h)
 {
-    MLOOP l;
     PWND w = valid_wnd(h);
-    LPMENU bar;
+    if (!w || !valid_menu((HMENU)w->hMenu))
+        return FALSE;
+    begin(l, h);
+    l->bar = (HMENU)w->hMenu;
+    if (!(w->style & WS_CHILD))
+        l->menubar = l->bar;
+    send_message(h, WM_INITMENU, (WPARAM)l->bar, 0);
+    return valid_menu(l->bar) != 0;
+}
+
+/** @brief Tracks a window's system menu. @param first TRUE to select its first
+ *         item, as from the keyboard (US4) */
+static void track_sysmenu(HWND h, BOOL first)
+{
+    PWND w = valid_wnd(h);
+    MLOOP l;
     if (!w)
         return;
-    fmemset(&l, 0, sizeof l);
-    l.owner = h;
-    l.barsel = -1;
-    l.sel = -1;
-    l.bar = (HMENU)w->hMenu;
-    if (!valid_menu(l.bar))
-        return;
-    l.menubar = l.bar;
+    begin(&l, h);
+    l.bar = sysmenu_of(w);
+    l.sysmenu = TRUE;
+    if (!(w->style & WS_CHILD))
+        l.menubar = (HMENU)w->hMenu;
+    sysmenu_states(w, l.bar);
     send_message(h, WM_INITMENU, (WPARAM)l.bar, 0);
-    if ((bar = valid_menu(l.bar)) == 0 || i < 0 || (UINT)i >= bar->count)
-        return;
-    select_bar(&l, i, TRUE);
-    if (l.popup)
+    select_bar(&l, 0, TRUE);
+    if (first)
         select_popup_item(&l, 0);
     run_menu(&l);
 }
 
+/** @brief A press on a window's system-menu box. */
+void menu_track_sys(HWND h)
+{
+    track_sysmenu(h, FALSE);
+}
+
+/** @brief An icon's system menu from a click on it: as from the keyboard, its
+ *         first item selected (3.1: Restore). */
+void menu_track_icon(HWND h)
+{
+    track_sysmenu(h, TRUE);
+}
+
+/**
+ * @brief DefWindowProc's SC_KEYMENU.
+ *
+ * Alt+Space, or Alt (F10) alone in a window without a menu bar: the system
+ * menu. Alt+letter without a menu bar used to open it as well, so Alt+H in a
+ * dialog or in Clock put up the system menu.
+ * @param h   the window
+ * @param key the key; 0: Alt or F10 alone; ' ': the system menu
+ */
+void menu_track_bar(HWND h, char key)
+{
+    PWND w = valid_wnd(h);
+    MLOOP l;
+    int i;
+    if (!w)
+        return;
+    if (key == ' ' || (!key && (w->style & WS_SYSMENU) && !valid_menu((HMENU)w->hMenu))) {
+        track_sysmenu(h, TRUE);
+        return;
+    }
+    i = 0;
+    if (!begin_bar(&l, h) || (key && (i = mnemonic(valid_menu(l.bar), key)) < 0)) {
+        if (key)
+            MessageBeep(0);
+        return;
+    }
+    enter_bar(&l, i, key != 0);
+    run_menu(&l);
+}
+
+/** @brief Opens a window's bar from the keyboard at an item, its popup's first
+ *         item selected (Alt+- with a maximised MDI child: its system menu,
+ *         the bar's first item: mdi.c). */
+void menu_track_bar_at(HWND h, int i)
+{
+    MLOOP l;
+    if (!begin_bar(&l, h) || !has_item(valid_menu(l.bar), i))
+        return;
+    enter_bar(&l, i, TRUE);
+    run_menu(&l);
+}
+
+/** @brief A press on the menu bar. @param pt the pointer, in screen
+ *         coordinates */
+void menu_track_point(HWND h, POINT pt)
+{
+    MLOOP l;
+    int i;
+    if (!begin_bar(&l, h))
+        return;
+    l.menubar = l.bar;
+    l.mouse = TRUE;
+    i = bar_item_under(&l, pt);
+    if (i < 0)
+        return;
+    select_bar(&l, i, TRUE);
+    run_menu(&l);
+}
+
+/**
+ * @brief USER.416.
+ * @param hm    the menu
+ * @param flags TPM_ flags
+ * @param x, y  its place on the screen
+ * @param r     not used (3.1 SDK)
+ * @param h     the owner
+ * @param rc    where a release keeps the menu open; NULL for nowhere
+ */
 BOOL WINAPI TrackPopupMenu(HMENU hm, UINT flags, int x, int y, int r, HWND h, const RECT __far *rc)
 {
     MLOOP l;
-    LPMENU m = valid_menu(hm);
+    LPMENU m;
     (void)r;
     mlog("TrackPopupMenu %04X f=%04X %d,%d %04X\r\n", hm, flags, x, y, h);
-    if (!m || !valid_wnd(h))
+    if (!valid_menu(hm) || !valid_wnd(h))
         return FALSE;
-    fmemset(&l, 0, sizeof l);
-    l.owner = h;
-    l.barsel = -1;
+    begin(&l, h);
     l.rbutton = (flags & TPM_RIGHTBUTTON) != 0;
     l.track = TRUE;
     if (!rc || GP_BAD(rc) || gp_copy(&l.keep, rc, sizeof l.keep) != sizeof l.keep)
         SetRectEmpty(&l.keep);
     l.mouse = GetKeyState(VK_LBUTTON) < 0 || GetKeyState(VK_RBUTTON) < 0;
     od_owner = h;
-    layout_popup(m);
+    m = layout_popup(hm);
+    if (!m)
+        return FALSE;
     if (flags & TPM_CENTERALIGN)
         x -= m->cx / 2;
     else if (flags & TPM_RIGHTALIGN)
@@ -2510,102 +2935,35 @@ BOOL WINAPI TrackPopupMenu(HMENU hm, UINT flags, int x, int y, int r, HWND h, co
        item selected, as from the keyboard (US38 on 3.1: TrackPopupMenu
        called from a timer's message, the pointer away from the popup;
        UNVERIFIED with a first item grayed or a separator) */
-    if (l.hwndPopup && GetAsyncKeyState(l.rbutton ? VK_RBUTTON : VK_LBUTTON) >= 0)
+    if (l.in.hwnd && GetAsyncKeyState(l.rbutton ? VK_RBUTTON : VK_LBUTTON) >= 0)
         select_popup_item(&l, 0);
     run_menu(&l);
     return TRUE;
 }
 
-/* USER's own popup at x, y (screen; its top left corner there, as
-   TrackPopupMenu with TPM_LEFTALIGN | TPM_RIGHTBUTTON): the same loop,
-   keyboard and mouse as every other menu, but the owner h gets none of the
-   menu's messages (WM_INITMENUPOPUP, WM_MENUSELECT, WM_COMMAND), which an
-   application could take for its own; the command chosen is returned, 0
-   for none (the scroll-bar menu, scroll.c) */
+/**
+ * @brief Tracks USER's own popup (the scroll-bar menu, scroll.c), as
+ *        TrackPopupMenu with TPM_LEFTALIGN | TPM_RIGHTBUTTON.
+ *
+ * The same loop, keyboard and mouse as every other menu, but the owner gets
+ * none of the menu's messages (WM_INITMENUPOPUP, WM_MENUSELECT, WM_COMMAND),
+ * which an application could take for its own.
+ * @param hm   the menu
+ * @param x, y its top left corner on the screen
+ * @param h    the owner
+ * @return the command chosen, 0 for none
+ */
 UINT menu_track_quiet(HMENU hm, int x, int y, HWND h)
 {
     MLOOP l;
     if (!valid_menu(hm) || !valid_wnd(h))
         return 0;
-    fmemset(&l, 0, sizeof l);
-    l.owner = h;
-    l.barsel = -1;
+    begin(&l, h);
     l.quiet = TRUE;
     l.rbutton = TRUE;
     open_popup(&l, hm, x, y);
-    if (!l.hwndPopup)
+    if (!l.in.hwnd)
         return 0;
     run_menu(&l);
     return l.result;
-}
-
-/* a click on the menu bar at pt (screen) */
-void menu_track_point(HWND h, POINT pt)
-{
-    MLOOP l;
-    PWND w = valid_wnd(h);
-    LPMENU bar;
-    UINT i;
-    if (!w || !(bar = valid_menu((HMENU)w->hMenu)))
-        return;
-    fmemset(&l, 0, sizeof l);
-    l.owner = h;
-    l.barsel = -1;
-    l.sel = -1;
-    l.bar = (HMENU)w->hMenu;
-    l.menubar = l.bar;
-    l.mouse = TRUE;                     /* (a press on the bar) */
-    send_message(h, WM_INITMENU, (WPARAM)l.bar, 0);
-    for (i = 0; (bar = valid_menu(l.bar)) != 0 && i < bar->count; i++) {
-        RECT r;
-        bar_rect(&l, i, &r);
-        if (PtInRect(&r, pt)) {
-            select_bar(&l, i, TRUE);
-            break;
-        }
-    }
-    if (l.barsel < 0)
-        return;
-    run_menu(&l);
-}
-
-/* an icon's system menu from a click on it: as from the keyboard, its
-   first item selected (3.1: Restore) */
-void menu_track_icon(HWND h)
-{
-    MLOOP l;
-    if (!valid_wnd(h))
-        return;
-    fmemset(&l, 0, sizeof l);
-    l.owner = h;
-    l.barsel = -1;
-    l.sel = -1;
-    l.bar = sysmenu_of(PW(h));
-    l.sysmenu = TRUE;
-    if (!(PW(h)->style & WS_CHILD))
-        l.menubar = (HMENU)PW(h)->hMenu;
-    sysmenu_states(PW(h), l.bar);
-    send_message(h, WM_INITMENU, (WPARAM)l.bar, 0);
-    select_bar(&l, 0, TRUE);
-    select_popup_item(&l, 0);
-    run_menu(&l);
-}
-
-void menu_track_sys(HWND h)
-{
-    MLOOP l;
-    if (!valid_wnd(h))
-        return;
-    fmemset(&l, 0, sizeof l);
-    l.owner = h;
-    l.barsel = -1;
-    l.sel = -1;
-    l.bar = sysmenu_of(PW(h));
-    l.sysmenu = TRUE;
-    if (!(PW(h)->style & WS_CHILD))
-        l.menubar = (HMENU)PW(h)->hMenu;
-    sysmenu_states(PW(h), l.bar);
-    send_message(h, WM_INITMENU, (WPARAM)l.bar, 0);
-    select_bar(&l, 0, TRUE);
-    run_menu(&l);
 }

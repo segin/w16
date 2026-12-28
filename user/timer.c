@@ -1,5 +1,6 @@
-/*
- * timer.c - SetTimer/KillTimer and the tick count.
+/**
+ * @file timer.c
+ * @brief SetTimer, KillTimer and the tick count.
  *
  * USER drives its timers from one SYSTEM.DRV timer (CreateSystemTimer; the
  * system driver calls it at interrupt time). Each tick counts the timers
@@ -21,9 +22,12 @@
  */
 #include "user.h"
 
-#define TICK 55                 /* ms; UNVERIFIED: Windows' rate follows its timers */
+/** The tick, in ms; UNVERIFIED: Windows' rate follows its timers. */
+#define TICK 55
+/** The timers of a chunk. */
 #define TCHUNK 16
 
+/** A timer. */
 typedef struct TIMER {
     WORD   used;
     WORD   seq;                 /* newer timers first, as the list had them */
@@ -38,6 +42,7 @@ typedef struct TIMER {
 } TIMER;
 typedef TIMER __far *PTIMER;
 
+/** A block of timers. */
 typedef struct CHUNK {
     struct CHUNK __far *next;
     TIMER  slot[TCHUNK];
@@ -48,11 +53,17 @@ static WORD __far nextseq;
 volatile DWORD __far tickcount;
 static WORD systimer;
 
+/** Goes through all slots, used or not: t in chunk c, its place i. */
 #define FOR_TIMERS(c, i, t) \
     for (c = chunks; c; c = c->next) \
         for (i = 0, t = c->slot; i < TCHUNK; i++, t++)
 
-/* at interrupt time: DS is not loaded; only far (fixed) data */
+/* ---- the clock ---- */
+
+/**
+ * @brief The system timer's tick, at interrupt time: DS is not loaded; only
+ *        far (fixed) data.
+ */
 void __far __pascal timer_tick(void)
 {
     CHUNK __far *c;
@@ -71,43 +82,53 @@ void __far __pascal timer_tick(void)
     }
 }
 
+/** @brief Starts the tick: user_init. */
 void timer_init(void)
 {
     systimer = S_CREATESYSTEMTIMER(TICK, (FARPROC)timer_tick);
 }
 
+/** @brief USER.13. @return ms since the start */
 DWORD WINAPI GetTickCount(void)
 {
     return S_GETSYSTEMMSECCOUNT();
 }
 
+/** @brief USER.15. @return ms since the start */
 DWORD WINAPI GetCurrentTime(void)
 {
     return S_GETSYSTEMMSECCOUNT();
 }
 
+/** @brief USER.14. @return 03E8h (US2) */
 DWORD WINAPI GetTimerResolution(void)
 {
-    return 1000;                /* US2: 03E8h */
+    return 1000;
 }
 
-/* a ready timer of queue hq made not ready (interrupts off): one fewer
-   to deliver, and QS_TIMER off with the last. Killing or resetting a
-   ready timer took the count down and left QS_TIMER on: GetMessage, with
-   the bit on and nothing to give, neither waited nor yielded and went
-   round again until some other message came. Program
-   Manager's blinking caret did it when File > Run's dialog went away
-   with the caret timer ready: WINOLDAP, started from that dialog, got no
-   turn for its switch timer until later keys came (boot-test woados,
-   intermittent since master 8690c87) */
-static void unready(HQUEUE hq)
+/* ---- slots ---- */
+
+/**
+ * @brief One ready timer fewer to deliver; QS_TIMER goes off with the last.
+ *        Interrupts are off.
+ *
+ * Killing or resetting a ready timer took the count down and left QS_TIMER
+ * on: GetMessage, with the bit on and nothing to give, neither waited nor
+ * yielded and went round again until some other message came. Program
+ * Manager's blinking caret did it when File > Run's dialog went away with the
+ * caret timer ready: WINOLDAP, started from that dialog, got no turn for its
+ * switch timer until later keys came (boot-test woados, intermittent since
+ * master 8690c87).
+ * @param q the timer's queue
+ */
+static void uncount(QUEUE __far *q)
 {
-    QUEUE __far *q = q_of(hq);
     if (q->ntimer && !--q->ntimer)
         q->wakebits &= ~QS_TIMER;
 }
 
-/* a free slot, a chunk added if none (NULL: no memory) */
+/** @brief A free slot, in a new chunk if there is none. @return NULL if there
+ *         is no memory */
 static PTIMER free_slot(void)
 {
     CHUNK __far *c;
@@ -120,7 +141,7 @@ static PTIMER free_slot(void)
             return t;
     g = GlobalAlloc(GMEM_FIXED | GMEM_ZEROINIT | GMEM_SHARE, sizeof(CHUNK));
     if (!g)
-        return 0;
+        return NULL;
     c = (CHUNK __far *)GlobalLock(g);
     f = irq_off();
     c->next = chunks;
@@ -129,37 +150,71 @@ static PTIMER free_slot(void)
     return c->slot;
 }
 
+/**
+ * @brief Finds a timer.
+ * @param h   its window; 0 for one of the current task's without a window
+ * @param id  its id
+ * @param sys TRUE for a system timer
+ * @return it, or NULL
+ */
+static PTIMER find_timer(HWND h, UINT id, BOOL sys)
+{
+    HQUEUE hq = h ? 0 : cur_hq();
+    CHUNK __far *c;
+    PTIMER t;
+    int i;
+    FOR_TIMERS(c, i, t)
+        if (t->used && t->hwnd == h && t->id == id && t->sys == sys && (h || t->hq == hq))
+            return t;
+    return NULL;
+}
+
+/** @brief Gives a timer's slot back. */
+static void free_timer(PTIMER t)
+{
+    WORD f = irq_off();
+    if (t->used && t->ready)
+        uncount(q_of(t->hq));
+    t->used = 0;
+    irq_restore(f);
+}
+
+/* ---- setting and killing ---- */
+
+/** @brief A new id for a timer without a window (3.1 SDK); never 0. */
+static UINT new_id(void)
+{
+    static UINT nextid = 1;
+    UINT id = nextid++;
+    if (!nextid)
+        nextid = 1;
+    return id;
+}
+
+/**
+ * @brief Sets a timer, a new one or one the window has.
+ * @param h    the window, 0 for none
+ * @param id   its id, if it has a window
+ * @param rate ms; at least a tick
+ * @param proc the procedure, or NULL
+ * @param sys  TRUE for a system timer
+ * @return its id, 1 for a window's timer 0, as the 3.1 SDK's "nonzero" (3.1,
+ *         US54); 0 on failure
+ */
 static UINT set_timer(HWND h, UINT id, UINT rate, TIMERPROC proc, BOOL sys)
 {
-    CHUNK __far *c;
-    PTIMER t = 0, s;
-    int i;
+    PWND w = h ? valid_wnd(h) : 0;
     HQUEUE hq;
+    PTIMER t;
     WORD f;
-    PWND w = 0;
-    if (h) {
-        w = valid_wnd(h);
-        if (!w)
-            return 0;
-        hq = w->hq;
-    } else
-        hq = cur_hq();
+    if (h && !w)
+        return 0;
+    hq = w ? w->hq : cur_hq();
     if (!hq)
         return 0;
-    if (!h) {
-        /* a new id for a window-less timer (3.1 SDK) */
-        static UINT nextid = 1;
-        id = nextid++;
-        if (!nextid)
-            nextid = 1;
-    }
-    if (h)
-        FOR_TIMERS(c, i, s)
-            if (s->used && s->hwnd == h && s->id == id && s->sys == sys) {
-                t = s;
-                goto found;
-            }
-found:
+    if (!h)
+        id = new_id();
+    t = h ? find_timer(h, id, sys) : NULL;
     if (!t) {
         t = free_slot();
         if (!t)
@@ -170,71 +225,59 @@ found:
         t->hq = hq;
         t->sys = sys;
         t->ready = 0;
-        t->rate = rate < TICK ? TICK : rate;
-        t->left = t->rate;
-        t->proc = proc;
         t->seq = ++nextseq;
-        f = irq_off();
-        t->used = 1;
-        irq_restore(f);
-        return h ? (id ? id : 1) : t->id;
     }
+    if (rate < TICK)
+        rate = TICK;
     f = irq_off();
     if (t->ready) {
         t->ready = 0;
-        unready(t->hq);
+        uncount(q_of(t->hq));
     }
-    t->rate = rate < TICK ? TICK : rate;
-    t->left = t->rate;
+    t->rate = rate;
+    t->left = rate;
     t->proc = proc;
+    t->used = 1;
     irq_restore(f);
-    /* a window's timer 0: 1, as the 3.1 SDK's "nonzero" (3.1, US54) */
-    return h ? (id ? id : 1) : t->id;
+    return id ? id : 1;
 }
 
+/** @brief USER.10 (set_timer says how). */
 UINT WINAPI SetTimer(HWND h, UINT id, UINT rate, TIMERPROC proc)
 {
     return set_timer(h, id, rate, proc, FALSE);
 }
 
-UINT WINAPI U_BEAR11(HWND h, UINT id, UINT rate, TIMERPROC proc)   /* SetSystemTimer */
+/** @brief USER.11, SetSystemTimer: SetTimer with WM_SYSTIMER. */
+UINT WINAPI U_BEAR11(HWND h, UINT id, UINT rate, TIMERPROC proc)
 {
     return set_timer(h, id, rate, proc, TRUE);
 }
 
-static void free_timer(PTIMER t)
-{
-    WORD f = irq_off();
-    if (t->used && t->ready)
-        unready(t->hq);
-    t->used = 0;
-    irq_restore(f);
-}
-
+/** @brief Kills a timer (find_timer's arguments). @return FALSE if there is
+ *         none */
 static BOOL kill_timer(HWND h, UINT id, BOOL sys)
 {
-    CHUNK __far *c;
-    PTIMER t;
-    int i;
-    HQUEUE hq = cur_hq();
-    FOR_TIMERS(c, i, t)
-        if (t->used && t->hwnd == h && t->id == id && t->sys == sys && (h || t->hq == hq)) {
-            free_timer(t);
-            return TRUE;
-        }
-    return FALSE;
+    PTIMER t = find_timer(h, id, sys);
+    if (t)
+        free_timer(t);
+    return t != NULL;
 }
 
+/** @brief USER.12. */
 BOOL WINAPI KillTimer(HWND h, UINT id)
 {
     return kill_timer(h, id, FALSE);
 }
 
-BOOL WINAPI U_BEAR182(HWND h, UINT id)   /* KillSystemTimer (Schulman: USER.182, "Bear182" in 3.1; it was not exported: USER audit, M3) */
+/** @brief USER.182, KillSystemTimer (Schulman: "Bear182" in 3.1; it was not
+ *         exported: USER audit, M3). */
+BOOL WINAPI U_BEAR182(HWND h, UINT id)
 {
     return kill_timer(h, id, TRUE);
 }
 
+/** @brief Kills a queue's timers: its task ends. */
 void kill_queue_timers(HQUEUE hq)
 {
     CHUNK __far *c;
@@ -245,8 +288,21 @@ void kill_queue_timers(HQUEUE hq)
             free_timer(t);
 }
 
-/* SetMessageQueue: the timers go with the windows to the new queue (not
-   ready there: the new queue has no count of them) */
+/** @brief Kills a window's timers: it goes. */
+void kill_window_timers(HWND h)
+{
+    CHUNK __far *c;
+    PTIMER t;
+    int i;
+    FOR_TIMERS(c, i, t)
+        if (t->used && t->hwnd == h)
+            free_timer(t);
+}
+
+/**
+ * @brief SetMessageQueue: the timers go with the windows to the new queue (not
+ *        ready there: the new queue has no count of them).
+ */
 void move_queue_timers(HQUEUE old, HQUEUE hq)
 {
     CHUNK __far *c;
@@ -265,79 +321,90 @@ void move_queue_timers(HQUEUE old, HQUEUE hq)
     irq_restore(f);
 }
 
-void kill_window_timers(HWND h)
+/* ---- WM_TIMER ---- */
+
+/** @brief The message a timer gives. */
+static UINT timer_msg(PTIMER t)
+{
+    return t->sys ? WM_SYSTIMER : WM_TIMER;
+}
+
+/**
+ * @brief Counts a queue's ready timers again and puts QS_TIMER off: none of
+ *        them passed a filter.
+ *
+ * The count is the number of ready timers still: the others stay ready and
+ * come when asked for (US29 tf: on 3.1 a timer passed over by a filtered
+ * PeekMessage comes later). Zeroing it, as w16 did, left them ready with no
+ * count, and the tick passes over ready timers: they never came again (USER
+ * audit, item 3). QS_TIMER goes off all the same, so that a filtered
+ * GetMessage waits instead of spinning; the next tick to ready a timer sets it
+ * again.
+ */
+static void recount(QUEUE __far *q, HQUEUE hq)
 {
     CHUNK __far *c;
     PTIMER t;
     int i;
+    WORD f = irq_off(), n = 0;
     FOR_TIMERS(c, i, t)
-        if (t->used && t->hwnd == h)
-            free_timer(t);
+        if (t->used && t->hq == hq && t->ready)
+            n++;
+    q->ntimer = n;
+    q->wakebits &= ~QS_TIMER;
+    irq_restore(f);
 }
 
+/**
+ * @brief Makes a queue's next timer message, the newest ready timer's (the
+ *        order of the list it was).
+ * @param q      the queue
+ * @param hq     its handle
+ * @param hf     only for this window and its children; 0 for any
+ * @param lo, hi only messages in this range; 0, 0 for any
+ * @param remove TRUE to take it: the timer starts again
+ * @param m      receives it
+ * @return FALSE if there is none
+ */
 BOOL timer_message(QUEUE __far *q, HQUEUE hq, HWND hf, UINT lo, UINT hi, BOOL remove, MSG __far *m)
 {
     CHUNK __far *c;
-    PTIMER t, best = 0;
+    PTIMER t, best = NULL;
     int i;
-    UINT msg;
-    {
-        /* (with interrupts off: a tick between the test and the clear
-           kept its count but lost its bit; USER audit, C5) */
-        WORD f = irq_off();
-        if (!q->ntimer) {
-            q->wakebits &= ~QS_TIMER;
-            irq_restore(f);
-            return FALSE;
-        }
-        irq_restore(f);
-    }
-    /* the newest ready timer first (the order of the list it was) */
+    /* (with interrupts off: a tick between the test and the clear kept its
+       count but lost its bit; USER audit, C5) */
+    WORD f = irq_off(), any = q->ntimer;
+    if (!any)
+        q->wakebits &= ~QS_TIMER;
+    irq_restore(f);
+    if (!any)
+        return FALSE;
     FOR_TIMERS(c, i, t) {
         if (!t->used || t->hq != hq || !t->ready)
             continue;
-        msg = t->sys ? WM_SYSTIMER : WM_TIMER;
-        if (hf && t->hwnd != hf && !IsChild(hf, t->hwnd))
+        if ((lo || hi) && (timer_msg(t) < lo || timer_msg(t) > hi))
             continue;
-        if ((lo || hi) && (msg < lo || msg > hi))
+        if (best && (WORD)(t->seq - best->seq) >= 0x8000)
             continue;
-        if (!best || (WORD)(t->seq - best->seq) < 0x8000)
+        if (!hf || t->hwnd == hf || IsChild(hf, t->hwnd))
             best = t;
     }
-    if (best) {
-        t = best;
-        m->hwnd = t->hwnd;
-        m->message = t->sys ? WM_SYSTIMER : WM_TIMER;
-        m->wParam = t->id;
-        m->lParam = (LPARAM)t->proc;
-        m->time = GetTickCount();
-        m->pt = ptCursor;
-        if (remove) {
-            WORD f = irq_off();
-            t->ready = 0;
-            t->left = t->rate;
-            if (q->ntimer && !--q->ntimer)
-                q->wakebits &= ~QS_TIMER;
-            irq_restore(f);
-        }
-        return TRUE;
+    if (!best) {
+        recount(q, hq);
+        return FALSE;
     }
-    /* none that matches the filter. The count is the number of ready
-       timers still: the others stay ready and come when asked for (US29
-       tf: on 3.1 a timer passed over by a filtered PeekMessage comes
-       later). Zeroing it, as w16 did, left them ready with no count, and
-       the tick passes over ready timers: they never came again (USER
-       audit, item 3). QS_TIMER goes off all the same, so that a filtered
-       GetMessage waits instead of spinning; the next tick to ready a
-       timer sets it again. */
-    {
-        WORD f = irq_off(), n = 0;
-        FOR_TIMERS(c, i, t)
-            if (t->used && t->hq == hq && t->ready)
-                n++;
-        q->ntimer = n;
-        q->wakebits &= ~QS_TIMER;
+    m->hwnd = best->hwnd;
+    m->message = timer_msg(best);
+    m->wParam = best->id;
+    m->lParam = (LPARAM)best->proc;
+    m->time = GetTickCount();
+    m->pt = ptCursor;
+    if (remove) {
+        f = irq_off();
+        best->ready = 0;
+        best->left = best->rate;
+        uncount(q);
         irq_restore(f);
     }
-    return FALSE;
+    return TRUE;
 }
