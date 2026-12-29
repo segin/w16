@@ -20,6 +20,7 @@ void fill_request(struct call *k)
     p->aux1 = (vu32)k->b.text;
     p->ax = k->c ? k->c->eax & 0xFFFF : 0;
     p->vm = k->vm;
+    p->client = (vu32)k->c;
     p->provider = ANY_PROVIDER;
 }
 

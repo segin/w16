@@ -9,6 +9,9 @@
  * [386Enh] VXXLog=1: INT 21h AH=5Eh and 5Fh of programs as well, and critical
  * errors (INT 24h), on the way in (lines "VXX 21", not compared): which of them
  * WFWNET.DRV and NETAPI.DLL use. VXXLog=2: only these.
+ * VXXLog=4 (tests/scripts/smbcli/svcs.txt): what the handlers given to services
+ * 2Ah and 2Bh are called with, and, when a program calls INT 21h AX=FE01h
+ * with drives connected, service 3Ah.
  */
 #include "w16vxd.h"
 
@@ -29,7 +32,11 @@ void __cdecl vmm_map_flat(struct vregs *r);
 void __cdecl vmm_time(struct vregs *r);
 void __cdecl vmm_profile_dec(struct vregs *r);
 void __cdecl vxx_call(struct vregs *r, vu32 service, vu32 *args);
-extern vu32 p_int21, p_int24;
+void __cdecl vmm_get_cur_vm(struct vregs *r);
+static void late(void);
+void __cdecl vmm_hook_service(struct vregs *r);
+extern vu32 p_net, old_net;
+extern vu32 p_int21, p_int24, p_early, p_early2, p_path, old_early, old_path;
 static vu32 log_ = 0;
 
 static struct vregs q = { 1 };          /* the registers of the last call */
@@ -407,6 +414,13 @@ void __cdecl vxx_v86_21(struct vregs *r)
     vu32 ah = c->eax >> 8 & 0xFF, i;
     struct vregs m;
     r->eflags |= VF_CF;
+    if (log_ == 4) {
+        if ((c->eax & 0xFFFF) == 0xFE01) {
+            late();
+            r->eflags &= ~VF_CF;
+        }
+        return;
+    }
     if (ah != 0x5E && ah != 0x5F)
         return;
     line("21");
@@ -434,6 +448,8 @@ void __cdecl vxx_v86_24(struct vregs *r)
     struct client_regs *c = (struct client_regs *)r->ebp;
     vu32 h = CB_HIGH_LINEAR(r->ebx);
     r->eflags |= VF_CF;
+    if (log_ == 4)
+        return;
     line("21 critical");
     item("ax", c->eax & 0xFFFF, 4);
     item("bx", c->ebx & 0xFFFF, 4);
@@ -445,6 +461,180 @@ void __cdecl vxx_v86_24(struct vregs *r)
     bytes((vu8 *)(h + ((c->ebp & 0xFFFF) << 4) + (c->esi & 0xFFFF)), 18);
     bytes((vu8 *)(h + 0x28C0 + 0x320), 24);
     bytes((vu8 *)(h + ((vu32)c->ss << 4) + (c->esp & 0xFFFF)), 32);
+}
+
+/* ---- the services nobody calls ---- */
+
+/** @brief A value without addresses: what it is, else a number. */
+static void what(const char *name, vu32 v)
+{
+    struct vregs r;
+    struct client_regs *c;
+    r.eflags = 0;
+    vmm_get_cur_vm(&r);
+    c = (struct client_regs *)CB_CLIENT(r.ebx);
+    put(' ');
+    text(name);
+    put(' ');
+    if (v == r.ebx)
+        text("vm");
+    else if (v == (vu32)c)
+        text("client");
+    else if (v == 0xFFFFFFFF || v < 0x10000)
+        hex(v, 8);
+    else if (v >= CB_HIGH_LINEAR(r.ebx) && v < CB_HIGH_LINEAR(r.ebx) + 0x110000) {
+        text("high ");
+        text((const char *)v);
+    } else if (v < 0x110000)
+        text("low");
+    else
+        text("addr");
+}
+static void all(struct vregs *r)
+{
+    what("eax", r->eax); what("ebx", r->ebx); what("ecx", r->ecx); what("edx", r->edx);
+    what("esi", r->esi); what("edi", r->edi); what("ebp", r->ebp);
+    item("fl", r->eflags & 0xCD5, 3);
+}
+
+static vu32 shown[3] = { 0, 0, 0 };
+
+/** @brief The handler given to service 2Ah (arg 0: function 54h; 1: 70h) and
+ * 2Bh (2) is called: what with; then the one before it goes on, or carry. */
+void __cdecl vxx_handler(struct vregs *r)
+{
+    struct client_regs *c = (struct client_regs *)r->ebp;
+    vu32 n = r->arg, *stack = &r->arg + 1;
+    if (n == 2 && ((char *)r->esi)[0] == 'C' && ((char *)r->esi)[1] == 'O')
+        ;                               /* (CON, again and again) */
+    else if (n < 3 && shown[n]++ < 60) {
+        line("handler ");
+        hex(n, 1);
+        all(r);
+        what("stack", stack[1]);
+        what("stack", stack[2]);
+        if (n < 2)
+            item("ax", c->eax & 0xFFFF, 4);
+    }
+    r->eflags |= VF_CF;
+    if (n == 1 && (c->eax & 0xFF) == 1) {       /* AX=7001h: we have done it */
+        *(vu16 *)&c->eax = 0x7777;
+        c->eflags |= VF_CF;
+        r->eflags &= ~VF_CF;
+    }
+    if (n == 2 && r->esi >= 0x110000 && r->esi < 0xFFFFFF00) {
+        const char *s = (const char *)r->esi;
+        while (*s && !(s[0] == 'N' && s[1] == 'U' && s[2] == 'L')) s++;
+        if (*s) {                       /* NUL: a file's name, says this one */
+            r->eflags &= ~VF_CF;
+            line("claimed");
+        }
+    }
+}
+
+/** @brief Handlers of ours, while Windows starts. */
+static void handlers(void)
+{
+    vu32 v;
+    line("2a primary");
+    v = call2(0x2A, 0x54, p_early);
+    text(v ? " one before" : " none");
+    old_early = v;
+    line("2a secondary");
+    v = call2(0x2A, 0x70, p_early2);
+    text(v ? " one before" : " none");
+    line("2b");
+    v = call1(0x2B, p_path);
+    text(v ? " one before" : " none");
+    old_path = v;
+}
+
+/** @brief Called by a program, with drives connected (svcs.txt). */
+static void late(void)
+{
+    static vu32 none[6] = { 0, 0, 0, 0, 0, 0 };
+    vu32 i;
+    for (i = 0; i < 26; i++) {
+        q.eflags = 0;
+        q.eax = i;
+        q.ecx = q.edx = 0;
+        vxx_call(&q, 0x3A, none);
+        line("drive ");
+        hex(i, 2);
+        item("cl", q.ecx & 0xFF, 2);
+        item("eax", q.eax, 8);
+        text(q.edx ? " edx" : " none");
+    }
+}
+
+static vu32 reclaims = 0;
+/** @brief The procedure given to service 0Ch. */
+static vu32 __cdecl reclaim(vu32 a, vu32 b)
+{
+    if (reclaims++ < 8) {
+        line("reclaim");
+        what("arg", a);
+        what("arg", b);
+    }
+    return reclaims == 2;
+}
+
+/** @brief A request block's fields a caller could look at. */
+static void req_state(const char *t, vu8 *p, vu32 e)
+{
+    line(t);
+    item("ret", e, 8);
+    item("error", *(vu16 *)(p + 0x1A), 4);
+    item("flags", p[4], 2);
+    item("options", *(vu16 *)(p + 0x18), 4);
+    item("provider", *(vu32 *)(p + 0x88), 8);
+    what("vol", *(vu32 *)(p + 0x80));
+    what("rh", *(vu32 *)(p + 0x1C));
+    what("fh", *(vu32 *)(p + 0x20));
+    what("8c", *(vu32 *)(p + 0x8C));
+    text(" path ");
+    text(*(vu32 *)(p + 0x0C) > 0x110000 ? *(const char **)(p + 0x0C) : "?");
+}
+
+/** @brief Service 26h, hooked: AX=5FF1h to 5FF4h are ours, with a request block
+ * the file system manager has made. @return 0 done; 1 not ours */
+vu32 __cdecl vxx_net(vu8 *p, struct client_regs *c, vu32 provider)
+{
+    static char name1[80], name2[80];
+    vu32 ax = c->eax & 0xFFFF, i;
+    const char *s = ax == 0x5FF1 ? "\\\\W16HOST\\DATA\\SUB\\C.TXT" : ax == 0x5FF2 ? "\\\\W16HOST\\DATA\\SUB" : "X:";
+    (void)provider;
+    if (log_ != 4 || ax < 0x5FF1 || ax > 0x5FF5)
+        return 1;
+    for (i = 0; (name1[i] = s[i]) != 0; i++) ;
+    *(char **)(p + 0x0C) = name1;
+    *(char **)(p + 0x10) = name2;
+    req_state("before", p, 0);
+    if (ax == 0x5FF1 || ax == 0x5FF2) {
+        p[4] = 1;
+        *(vu16 *)(p + 0x18) = 1;
+        req_state("2c", p, call2(0x2C, p, 0xFFFFFFFF));
+        if (ax == 0x5FF2)
+            req_state("2f", p, call1(0x2F, p));
+        req_state("9", p, call1(9, p));
+    }
+    if (ax == 0x5FF3)
+        req_state("2d", p, call1(0x2D, p));
+    if (ax == 0x5FF4) {
+        line("0c");
+        item("ret", call2(0x0C, reclaim, 1), 8);
+        for (i = 0x100000; i <= 0x8000000; i *= 8) {
+            line("heap ");
+            hex(i, 8);
+            s = (const char *)call1(0x0D, i);
+            text(s ? " there" : " none");
+            item("asked", reclaims, 2);
+            if (s)
+                call1(0x0E, s);
+        }
+    }
+    *(vu16 *)(p + 0x1A) = 0;
+    return 0;
 }
 
 /** @brief The control procedure. */
@@ -460,6 +650,8 @@ void __cdecl vxx_control(struct vregs *r)
         p.eax = 0; p.esi = 0; p.edi = (vu32)"VXXLog"; p.eflags = 0;
         vmm_profile_dec(&p);
         log_ = p.eax;
+        if (log_ == 4)
+            handlers();
         if (log_) {
             p.eax = 0x24; p.esi = p_int24; p.eflags = 0;
             vmm_hook_v86_int(&p);
@@ -467,7 +659,12 @@ void __cdecl vxx_control(struct vregs *r)
             vmm_hook_v86_int(&p);
         }
     }
-    if (r->eax == INIT_COMPLETE && log_ != 2) {
+    if (r->eax == SYS_VM_INIT && log_ == 4) {   /* (after the redirector's own hook) */
+        p.eax = 0x04840026; p.esi = p_net; p.eflags = 0;
+        vmm_hook_service(&p);
+        old_net = p.esi;
+    }
+    if (r->eax == INIT_COMPLETE && log_ != 2 && log_ != 4) {
         line("start");
         memory();
         strings();

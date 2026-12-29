@@ -36,8 +36,12 @@ if [ "${1:-}" = -one ]; then            # OUTDIR REFDIR CASE
         if [ "$n" = vxx ]; then
             script=small ini='386Enh:+device=vxx.386' files="$files $root/build/dos/VXX.386=WINDOWS/SYSTEM/VXX.386"
         fi
+        [ "$n" != svcs ] || ini='386Enh:+device=vxx.386 386Enh:VXXLog=4' files="$files $root/build/dos/VXX.386=WINDOWS/SYSTEM/VXX.386"
         CLIRUN_SECS=${CLIRUN_SECS:-110} CLIRUN_PORT=$port CLIRUN_FILES=$files CLIRUN_SYSINI=$ini "$root/tests/smb/clirun.sh" "$out/$1" "$script" > "$out/$1.txt" 2>&1 || :
         [ "$n" != vxx ] || vxx "$out/$1/run/com1.txt" > "$out/$1/SMBCLI.LOG"
+        # (what the driver saw: not what is left in registers, and only how the services end)
+        [ "$n" != svcs ] || tr -d '\r' < "$out/$1/run/com1.txt" | grep -aE '^VXX (2[abcd] |0c|drive|handler [01])' |
+            sed -E 's/ ret [0-9a-f]+//; s/(handler . ).*( ax ....)/\1\2/; s/ (rh|fh|vol|8c|provider) [^ ]+//g; s/ path .*//; s/ (flags|options) [^ ]+//g' >> "$out/$1/SMBCLI.LOG" || :
         # (what became of the file when its virtual machine ended: the server
         # knows; a file that was only read may be closed there before or after)
         [ "$n" != dosend ] || grep -o ': close .*' "$out/$1/srv.log" | sort >> "$out/$1/SMBCLI.LOG" || :
@@ -66,7 +70,7 @@ if [ "${1:-}" = -one ]; then            # OUTDIR REFDIR CASE
 fi
 mkdir -p "$1"; out=$(cd "$1" && pwd); shift
 if [ $# = 0 ]; then
-    for n in conn files dirs share mslot pipes print lost ifs ifs2 ifs3 ifs4 dosvm dosend; do set -- "$@" "ms:$n" "w16:$n"; done
+    for n in conn files dirs share mslot pipes print lost ifs ifs2 ifs3 ifs4 rap uinfo svcs dosvm dosend; do set -- "$@" "ms:$n" "w16:$n"; done
     set -- "$@" w16:vxx
 fi
 ref=${IFSCMP_REF:-$out/ref}; mkdir -p "$ref"; ref=$(cd "$ref" && pwd)

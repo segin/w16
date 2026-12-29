@@ -77,16 +77,13 @@ vu8 *low(vu32 vm, vu32 addr)
 }
 
 /** @brief Service 3Ah: a drive (0 = A:). @param out CL what it is: 80h a hard
- * disk, EDX our record of it @return its provider */
+ * disk, EDX our record of it @return 11h for a hard disk of DOS's, else 0: for a
+ * network's too, as there is none (VXX's svcs) */
 vu32 __cdecl drive_info(vu32 drive, vu32 *out)
 {
     vu8 *d = dos.ok ? cds_of(sys_vm, drive) : 0;
     out[0] = 0;
     out[1] = (vu32)&drives[drive];
-    if (drives[drive].vol) {
-        out[1] = (vu32)drives[drive].vol;
-        return drives[drive].vol->provider;
-    }
     if (d && drive >= 2 && (R16(d + CDS_FLAGS) & (CDSF_NET | CDSF_USED)) == CDSF_USED) {
         out[0] = 0x80;
         return 0x11;

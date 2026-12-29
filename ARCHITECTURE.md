@@ -994,6 +994,8 @@ w16's WINOLDAP.MOD is `winoldap/` (C, OpenWatcom, medium model, with `shell/star
 
 **The icon.** Its menu has Paste (command 1, between lines above Close): there with OEM or ANSI text on the clipboard, unless the PIF reserves it (16Fh bit 4). It writes the text to `~WOAFFFF.TMP` in the second swap directory, for each character a byte and its scan code, and switches; DSWAP types it. Close asks (string 40, OK and Cancel) and ends the program: its record is freed and its swap file deleted. Windows does not end while a program is swapped out (string 39); one never switched to does not hold it. The window has no title until it is first painted (TM1). A batch file, started by itself or named by a PIF, runs through COMMAND.COM (`/c`). %NAME% in a PIF's texts is the environment variable's value. SYSTEM.INI [NonWindowsApp] CommandEnvSize= is COMMAND.COM's /e:, NetAsynchSwitching=1 lets a program be switched away from with a network request under way.
 
+**Known bug.** Under QEMU with a real BIOS (not in DOSBox-X, where the tests run) an MS-DOS Prompt switched back to with w16's DSWAP comes up with a few stray characters on an empty screen and does not answer; with Microsoft's the screen is black but the prompt works. `tests/swap.sh two` also differs in DOSBox-X in one picture (b3: part of the restored screen not drawn).
+
 **Not done.** DSWAP's part of the clipboard: PrtSc copying a DOS program's screen, and typing `~WOAFFFF.TMP`; with w16's DSWAP Copy and Paste do nothing yet (w16's WINOLDAP with Microsoft's DSWAP does both as 3.1, seen by eye). WINOA386.MOD (386 Enhanced mode) is not started from here.
 
 ### 9.9 WSWAP.EXE and DSWAP.EXE: the Standard-mode task switcher
@@ -2884,10 +2886,10 @@ IFSMgr (0484h) of Windows for Workgroups 3.11, w16's own; built with `make win38
 | 1, 2, 3 | a local file system, a network, a mailslot provider registers: procedure, 16h (any other version: -1): back its number: locals 1 on (0 the one that asks to be the first), networks 0Ah to 11h, mailslots 0 to 3; -1 when there are too many |
 | 4, 5 R; 33h to 36h R | carry, EAX 1; carry |
 | 6 R, 7 R | EAX seconds since 1970, EDX milliseconds, ECX 1000; EAX DOS's date and time |
-| 8, 9 | a request made a volume (block, options, type); a request's volume not used any more (UNVERIFIED) |
+| 8, 9 | for a redirector inside a network function (service 26h): a connection to the server its request's name (+0Ch) begins with: (block, options, type); Microsoft's VREDIR calls it with 1, 4 for `\\SERVER\PIPE\LANMAN`. +4 and +10h stay as they were, the volume is at +80h and goes when the function is over, or with 9 |
 | 0Ah R | a server's DOS call: AX=5F88h (12.29) is done here, its addresses are ring 0's; all others carry: DOS is asked then, and what is not DOS's comes back by INT 2Fh |
 | 0Bh | a request is done (see below) |
-| 0Ch | a procedure that may give memory back (its arguments and result: UNVERIFIED) |
+| 0Ch | a procedure that may give memory back: called with the bytes wanted (and an address, of what is not known) when there is none; not 0 back: try again, and ask it again |
 | 0Dh, 0Eh, 11h R | memory, at interrupt time too; given back; seen to that there is some for interrupts |
 | 12h, 13h, 14h R | wait for an address, wake its waiters, let the VM's events run |
 | 15h, 16h, 17h | an event (+4 its handle, +0Ch procedure, +10h the caller's, +14h flags) in so many ms, soon, not at all. In flags 2 says that it is queued (else a time-out), 10h that the procedure wants a request block. All run in the System VM |
@@ -2898,10 +2900,13 @@ IFSMgr (0484h) of Windows for Workgroups 3.11, w16's own; built with `make win38
 | 27h, 30h | all of a provider's volumes end |
 | 28h, 29h | a text for an error (list 0) or driver (1), the last given counts, 57h for other lists; its address |
 | 2Eh | a drive of SYSTEM.INI's [network] (`M:=\\SERVER\SHARE`), while Windows starts: a record as NetUseAdd's level 1 with flat addresses, the provider, 1. It mounts with options 2Ah and user 0; the redirector connects later |
-| 3Ah R | AL a drive: EDX its record (always something), CL 80h and EAX 11h for a hard disk, carry past Z: |
+| 2Ah | a handler for a function of INT 21h (number, procedure); back the one before. It gets EBX the VM, ECX the function, ESI -1, EBP the client's registers; carry back: DOS's; none: the file system manager's, which answers error 1 for what it does not know |
+| 2Bh | a handler asked about names that are devices' on network drives and about AH=3Bh's; back the one before. Kept here, not called: one that answers without carry takes Windows down with Microsoft's, so it has to give back something more |
+| 2Ch, 2Dh, 2Fh | the insides of AX=5F03h, 5F04h and AH=3Bh for the name at the request's +14h (the program's DS:DX), the error in the request. UNVERIFIED: where 2Ch has the share from (here ES:DI) |
+| 3Ah R | AL a drive: EDX its record (always something), CL 80h and EAX 11h for a hard disk, 0 for all others, network drives too; carry past Z: |
 | 0Fh, 10h, 1Ah, 20h to 25h, 31h; 1Ch, 1Fh, 32h, 38h, 39h, 3Bh, 3Ch; 37h | EAX 0; nothing; EAX -1 |
 
-2Ah and 2Bh (handlers for INT 21h) take nothing here. 2Ch, 2Dh and 2Fh are written from a description, not seen used: UNVERIFIED.
+Nobody is known to call 2Ah to 2Dh and 2Fh; what they do was found by calling them (`vxx.c` with VXXLog=4, script `svcs`).
 
 **A request that goes on by itself.** A provider's procedure may return FFFFh, with that as the error; it calls service 0Bh when it is done and the error is there. Microsoft's VREDIR does so for named pipes.
 
@@ -2913,7 +2918,7 @@ IFSMgr (0484h) of Windows for Workgroups 3.11, w16's own; built with `make win38
 - `name.c` makes names whole, as DOS does: capitals, 8.3 cut off, `.` and `..`; `X:\DIR\NUL` is DOS's device.
 - Errors are DOS's extended ones with class, action and place; AX has only those the function may return, as DOS does it. When the session with a server is lost (errors 51, 54, 55, 57, 59, 64) the program's INT 24h is called: "Network error on drive X.", ? for a name without one; Retry does the call again.
 - `print.c`: INT 17h for a network printer is gathered into a job, which ends with the program, the connection or after `[IfsMgr] PRINTBUFTIME` seconds (45).
-- INT 21h AH=5Fh: 2, 3, 4, 5; 32h to 38h, 3Bh, 3Ch named pipes; 46h to 49h NetUseEnum, Add, Del, GetInfo (GetInfo: DS:DX +0 which, +4 the level, +6 the buffer, +0Ah its size); 4Dh to 52h mailslots; 55h ends all connections (BX 0 and 1 not with files open: 2401); 7 and 8 are DOS's; the rest service 26h.
+- INT 21h AH=5Fh: 2, 3, 4, 5; 32h to 38h, 3Bh, 3Ch named pipes; 46h to 49h NetUseEnum, Add, Del, GetInfo (GetInfo: DS:DX +0 which, +4 the level, +6 the buffer, +0Ah its size; levels 0 to 2 of 14, 26 and 52 bytes, the last with the user's name; a share's name finds a connection without a drive only, else 2250; script `uinfo`). Connections without a drive are listed after the drives and printers; 4Dh to 52h mailslots; 55h ends all connections (BX 0 and 1 not with files open: 2401); 7 and 8 are DOS's; the rest service 26h.
 - **A VM that is killed** (the user ends a DOS session; Windows ends with one open): Nuke_VM is hooked and made a Close_VM of ten seconds, as by Microsoft's (seen at that service: EAX 10000, ECX 1, before Close_VM_Notify). So DOS ends the VM's programs and the VM closes its files itself. Without it Microsoft's VREDIR lost its session in about one of ten such ends (its RECEIVE belonged to the VM, and VNETBIOS cancels those), made a second one, and Windows did not end. What is still open when the VM is gone is closed at VM_Not_Executeable; only what cannot be then by an event in the System VM.
 - `[IfsMgr] Debug=1` writes errors to COM1, 2 every request with its time.
 
@@ -2923,11 +2928,13 @@ IFSMgr (0484h) of Windows for Workgroups 3.11, w16's own; built with `make win38
 - A drive of [network]'s is connected when it is first used; in the reference, Microsoft's answered 53 there.
 - The size of a file being written is kept in DOS's entry, though programs do not see it (Microsoft's stays 0).
 
-**Not done.** 32-bit file access: local file systems (VFAT.386) may register, but nothing is asked of them, so disks stay DOS's. It needs what DOS and VFAT do about one disk at the same time (programs being loaded, file control blocks, DOS's buffers) to be recorded first: a mistake there destroys files. DOS before 4.00: no network drives (its tables' layouts are not known here). [network]'s drives with w16's VREDIR, which does not ask for them.
+**Not done.** 32-bit file access: local file systems (VFAT.386) may register, but nothing is asked of them, so disks stay DOS's. What Microsoft's does was recorded in the reference (`[386Enh]` device=*int13, vfat.386, *wdctrl, 32BitDiskAccess=on, under QEMU WDCtrlDrive0=on, and no temporary swap file, or VFAT is left out; `tests/scripts/smbcli/vfat.txt`, `vxn.c` with VXNFor=486, VXNFrom=1, VXNTo=C): to DOS the disk becomes a network drive. Its entry in DOS's table has the flags C000h, a volume's address at +49h and IFSHLP.SYS's at +52h, the open files' entries are a network's, and VFAT is asked through the same requests and procedures as a redirector; a drive is mounted when the first path on it is used. Open: files that are open on the disk before, DOS's buffers, INT 13h, 25h and 26h, the end of Windows. A mistake there destroys files. DOS 3.30, the oldest Windows for Workgroups takes: no network drives (its tables' layouts are not known here, and a DOS 4 that calls itself 3.30, `tests/dos/oldver.asm`, stops Windows before it matters). [network]'s drives with w16's VREDIR, which does not ask for them.
 
-**Tested**: `tests/smb/ifscmp.sh` (boot-test case `ifsmgr`): the redirector's scripts and `ifs*`, `dosvm`, `dosend` (a DOS session's programs, one ended with a file open) of `tests/scripts/smbcli`, with Microsoft's VREDIR on w16's IFSMGR and with w16's, all as on Microsoft's; `OWNRUN_DROPIN=FILES` (`tests/win32s/ownrun.sh`) puts it into every guest of another test: `smbcmp.sh`, `lanclient.sh`, `lanipx.sh`, `lanback.sh`, `nsupcmp.sh`. The critical error's box by eye.
+**Tested**: `tests/smb/ifscmp.sh` (boot-test case `ifsmgr`): the redirector's scripts and `ifs*`, `uinfo`, `svcs`, `dosvm`, `dosend` (a DOS session's programs, one ended with a file open) of `tests/scripts/smbcli`, with Microsoft's VREDIR on w16's IFSMGR and with w16's, all as on Microsoft's; `OWNRUN_DROPIN=FILES` (`tests/win32s/ownrun.sh`) puts it into every guest of another test: `smbcmp.sh`, `lanclient.sh`, `lanipx.sh`, `lanback.sh`, `nsupcmp.sh`. The critical error's box by eye.
 
 **A disk error that was not ours.** Once the DOS session of `dosvm` stopped with DOS's "Sector not found reading drive C" on the machine's own disk; in about one of fifty runs made to provoke it, the last sector of a program came in empty. The disk was sound: what went wrong was the reading, in QEMU with KVM. The BIOS reads a sector with REP INSW straight to its place. When that page is not there at the moment, a processor faults before it reads the port; KVM has already taken the data up to the page's end from the disk, and they are lost: the rest of the sector is moved up, zeros behind it. Microsoft's WIN386 takes the pages with instance data (DOS's buffers lie there) from a VM while another one has them. Shown by touching the System VM's pages before each INT 13h of the DOS session: 16 of 16 machines failed with KVM, eight of them with Microsoft's drivers alone and the same message, and none of 16 without KVM. Whatever looks at another VM's low memory makes it likelier, as w16's drivers do. So `ifscmp.sh` runs the DOS sessions without KVM; a real machine is not concerned.
+
+**One difference left** with Microsoft's VREDIR on it: script `netfn`, INT 2Fh AX=1180h, of which nobody knows what it does, leaves four bytes of VREDIR's in the buffer; the requests are the same.
 
 **Not tested**: a network drive shared again through a server, MS-DOS 5 and later and FreeDOS (DOS's fields are where the documentation has them), real networks, two redirectors at once, a printer's setup string at a real printer.
 

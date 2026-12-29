@@ -148,6 +148,8 @@ if [ -n "${OWNRUN_SHARE:-}" ]; then
     fi
     [ -f "$sharef" ] || { echo "no $sharef (make msdos, tools/freedos-fetch.sh)"; exit 2; }
 fi
+# OWNRUN_PRE="COMMAND": a line of AUTOEXEC.BAT's before WIN
+[ -z "${OWNRUN_PRE:-}" ] || net="$net$(printf %s "$OWNRUN_PRE" | sed 's/\\/\\\\/g')\r\n"
 printf "@ECHO OFF\r\n$share$net"'PATH C:\\%s\r\nCD \\%s\r\n'"$start"'CD \\\r\nC:\\POWEROFF.COM\r\n' "$wd" "$wd" > "$base/AUTOEXEC.BAT"
 img=$out/hdd.img
 rm -f "$img"

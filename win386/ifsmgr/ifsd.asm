@@ -79,6 +79,38 @@ extern _svc_netfunction, _svc_remove, _svc_message, _svc_find_message
 extern _svc_mount, _svc_drop_drive, _svc_mount_name, _svc_check_dir, _svc_deregister
 extern _svc_fillheap, _svc_yield, _net_time, _dos_time, _upcase_table
 extern _drive_info
+extern _svc_dos_handler, _svc_path_handler
+
+; ---- handlers of other drivers (services 2Ah, 2Bh; dos.c) ----
+global _p_dos_default, _p_path_default, _dos_asked, _call_handler
+_p_dos_default:  dd dos_default
+_p_path_default: dd path_default
+_dos_asked:      dd 0
+dos_default:                            ; "as ever"
+        mov dword [_dos_asked], 1
+path_default:
+        stc
+        ret
+; int call_handler(proc, vm, function, client registers): its carry
+_call_handler:
+        push ebx
+        push esi
+        push edi
+        push ebp
+        mov ebx, [esp + 24]
+        mov ecx, [esp + 28]
+        mov ebp, [esp + 32]
+        mov eax, [esp + 20]
+        or esi, -1
+        xor edx, edx
+        call eax
+        sbb eax, eax
+        cld
+        pop ebp
+        pop edi
+        pop esi
+        pop ebx
+        ret
 
 svc_table:
         dd s_version                    ; 00
@@ -106,7 +138,7 @@ svc_table:
         dd _svc_netfunction             ; 26
         dd _svc_remove                  ; 27
         dd _svc_message, _svc_find_message      ; 28, 29
-        dd s_zero, s_zero               ; 2A, 2B (handlers for INT 21h: not taken)
+        dd _svc_dos_handler, _svc_path_handler  ; 2A, 2B
         dd _svc_mount, _svc_drop_drive  ; 2C, 2D
         dd _svc_mount_name              ; 2E
         dd _svc_check_dir               ; 2F

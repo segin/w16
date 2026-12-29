@@ -1,0 +1,17 @@
+# services of the file system manager's that no program and hardly a driver calls, with drives connected, asked by
+# VXX.386 (VXXLog=4) from inside a network function: 2Ah (handlers for AH=54h and 70h), 0Ch, 2Ch, 2Dh, 3Ah
+sleep 1500
+use X: \\W16HOST\DATA
+int 21 5400 0 0 0
+int 21 7000 0 0 0
+int 21 7001 0 0 0
+attr C:\ABCDE
+attr X:\ABCDE
+int 21 5ff4 0 0 0
+int 21 5ff1 0 0 0 X: \\W16HOST\DATA
+list
+int 21 fe01 0 0 0
+int 21 5ff3 0 0 0 Y:
+int 21 5ff3 0 0 0 X:
+list
+unuse X:

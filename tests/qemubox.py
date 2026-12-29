@@ -23,6 +23,7 @@ usage: qemubox.py -o OUTDIR [options] SCRIPT
   -i [FILE:]SEC:KEY=VALUE  a setting in SYSTEM.INI, or in FILE of the
              Windows directory (WIN.INI:...) (repeatable)
   -f SRC=DEST  a file put in the Windows directory as DEST (repeatable)
+  -K LINE      a line of CONFIG.SYS's (LASTDRIVE=Z)
   -F SRC=PATH  a file put at PATH of C: (WINDOWS/X.EXE, or X.CAL in the
              root) (repeatable)
   -C DIR     the whole of C:\\ copied to DIR after the run
@@ -182,7 +183,8 @@ def mkimage(a, work):
     xms = a.xms or os.path.join(ROOT, 'build/dos/HIMEM.SYS')
     xname = os.path.basename(xms).upper()
     with open(os.path.join(work, 'CONFIG.SYS'), 'wb') as f:
-        f.write(('FILES=40\r\nBUFFERS=20\r\nDEVICE=C:\\%s\r\n' % xname).encode())
+        f.write(('FILES=40\r\nBUFFERS=20\r\nDEVICE=C:\\%s\r\n' % xname +
+                 ''.join(x + '\r\n' for x in a.config)).encode())
     with open(os.path.join(work, 'AUTOEXEC.BAT'), 'wb') as f:
         f.write(('@ECHO OFF\r\nPATH C:\\%s;C:\\\r\nSET TEMP=C:\\\r\nCD \\%s\r\n'
                  'WIN %s\r\nCD \\\r\nECHO WINEXIT> C:\\WINEXIT.TXT\r\nC:\\POWEROFF.COM\r\n'
@@ -414,6 +416,7 @@ def main():
     ap.add_argument('-f', dest='files', action='append', default=[])
     ap.add_argument('-g', dest='get', action='append', default=[])
     ap.add_argument('-F', dest='cfiles', action='append', default=[])
+    ap.add_argument('-K', dest='config', action='append', default=[])
     ap.add_argument('-C', dest='cdir')
     ap.add_argument('-q', dest='qemu', action='append', default=[])
     ap.add_argument('-t', dest='limit', type=int, default=300)

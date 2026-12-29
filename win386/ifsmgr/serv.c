@@ -30,7 +30,7 @@ struct block { vu32 size, used; };
 static struct { struct block *first; vu32 room; } pieces[NPIECE] = { 0 };
 static vu32 npieces = 0;
 static struct block *late = 0;          /* pieces of their own given back at interrupt time */
-static vu32 (__cdecl *reclaimers[8])(void) = { 0 };
+static vu32 (__cdecl *reclaimers[8])(vu32 size, vu32 r) = { 0 };
 static vu32 nreclaim = 0;
 
 /** @brief Can the VMM's heap be asked now? */
@@ -138,9 +138,12 @@ void *__cdecl svc_getheap(vu32 n)
     if (!b && quiet && want < PIECE - 64 && more())
         b = cut(want);
     if (!b && quiet) {                  /* others may have some to spare */
-        for (i = 0; i < nreclaim; i++)
-            reclaimers[i]();
-        b = cut(want);
+        vu32 k;
+        for (i = 0; !b && i < nreclaim; i++)
+            for (k = 0; !b && k < 16 && reclaimers[i](n, 0); k++)
+                b = cut(want);
+        if (!b)
+            b = cut(want);
     }
     if (!b)
         return 0;
@@ -183,9 +186,11 @@ void *__cdecl svc_retheap(void *p)
 void *mem(vu32 n) { return svc_getheap(n); }
 void memfree(void *p) { svc_retheap(p); }
 
-/** @brief Service 0Ch: a procedure to be called when there is no memory left.
- * (Microsoft's VREDIR gives one; what it is to return is not known.) */
-vu32 __cdecl svc_reclaim(vu32 (__cdecl *f)(void))
+/** @brief Service 0Ch: a procedure to be called when there is no memory left, with
+ * the bytes wanted (and an address: Microsoft's, not known what of; 0 here).
+ * Not 0 back: it gave some, and is asked again if that was not enough (VXX's
+ * svcs). */
+vu32 __cdecl svc_reclaim(vu32 (__cdecl *f)(vu32 size, vu32 r))
 {
     if (nreclaim < sizeof reclaimers / sizeof reclaimers[0])
         reclaimers[nreclaim++] = f;

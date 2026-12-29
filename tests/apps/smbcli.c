@@ -39,6 +39,7 @@
  *                             structure from 43h on, the open files marked as the network's (MS-DOS 4 and up)
  *   int NN AX BX CX DX [S1 [S2]]   any interrupt in real mode, DS:SI = S1, ES:DI = the buffer (S2 there), CX bytes
  *                             of it shown; DX "-": the buffer
+ *   uinfo NAME LEVEL SIZE     INT 21h AX=5F49h, NetUseGetInfo
  *   dup H H2, dup2 H H2       handles; pm AX BX CX DX [S1]: INT 21h from protected mode, DS:SI = DS:DX = S1 when DX is "-"
  *   fcbs PATTERN, fcbd PATTERN, fcbr A B, fcbo NAME   file control blocks: search, delete, rename, open and read
  *   temp H PATH               INT 21h 5Ah
@@ -762,7 +763,7 @@ static void step(void)
         DWORD g = GlobalDosAlloc(0x1100);
         BYTE FAR *d = (BYTE FAR *)MAKELP(LOWORD(g), 0);
         for (i = 0; i < 0x1100; i++) d[i] = 0;
-        lstrcpy((LPSTR)d, word_[6]);
+        lstrcpy((LPSTR)d, word_[6][0] == '"' ? "" : word_[6]);     /* ("": none) */
         for (i = 0; i < sizeof m; i++) ((char *)&m)[i] = 0;
         m.ax = num(2); m.bx = num(3); m.cx = num(4);
         m.di = 0x100;
@@ -779,6 +780,29 @@ static void step(void)
         i = (unsigned)num(4);
         if (i > 0x400) i = 0x400;
         while (i && !d[0x0FF + i]) i--;
+        for (n = 0; n < i; n++) {
+            WORD FAR *w = (WORD FAR *)(d + 0x100 + n);
+            if (n + 3 < i && w[1] == HIWORD(g)) { outf("<%lx>", w[0] - 0x100, 0, 0); n += 3; }
+            else outf("%02lx", d[0x100 + n], 0, 0);
+        }
+        GlobalDosFree(LOWORD(g));
+    } else if (IS("uinfo")) {               /* NAME LEVEL SIZE: NetUseGetInfo in real mode */
+        DWORD g = GlobalDosAlloc(0x400);
+        BYTE FAR *d = (BYTE FAR *)MAKELP(LOWORD(g), 0);
+        for (i = 0; i < 0x400; i++) d[i] = 0;
+        lstrcpy((LPSTR)d + 0x20, word_[1]);
+        *(DWORD FAR *)d = MAKELONG(0x20, HIWORD(g));
+        *(WORD FAR *)(d + 4) = (WORD)num(2);
+        *(DWORD FAR *)(d + 6) = MAKELONG(0x100, HIWORD(g));
+        *(WORD FAR *)(d + 10) = (WORD)num(3);
+        memset(&m, 0, sizeof m);
+        m.ax = 0x5F49;
+        m.ds = HIWORD(g);
+        m.es = HIWORD(g);
+        m.fl = 0x200;
+        real_int(0x21, &m);
+        outf(m.fl & 1 ? "error ax %04lx bx %04lx dx %04lx: " : "ax %04lx bx %04lx dx %04lx: ", (WORD)m.ax, (WORD)m.bx, (WORD)m.dx);
+        for (i = 0x200; i && !d[0xFF + i]; i--) ;
         for (n = 0; n < i; n++) {
             WORD FAR *w = (WORD FAR *)(d + 0x100 + n);
             if (n + 3 < i && w[1] == HIWORD(g)) { outf("<%lx>", w[0] - 0x100, 0, 0); n += 3; }

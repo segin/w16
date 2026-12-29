@@ -1,0 +1,57 @@
+# the machine's own disk with 32-bit file access (tests/smb/ifscmp.sh, VFAT.386), or without
+sleep 1500
+doscds C
+int 2f 1100 0 0 0
+int 21 4409 3 0 0
+int 21 4408 3 0 0
+space C
+int 21 1c00 0 3 18
+int 21 6900 3 20 -
+md C:\VT
+creat 1 C:\VT\ONE.TXT 0
+dossft
+write 1 40 1
+seek 1 0 10
+read 1 10
+dup 1 2
+close 1
+write 2 8 2
+ftime 2
+sftime 2 6000 1a21
+commit 2
+lock 2 0 10
+unlock 2 0 10
+close 2
+sum C:\VT\ONE.TXT 100
+attr C:\VT\ONE.TXT
+chattr C:\VT\ONE.TXT 1
+attr C:\VT\ONE.TXT
+del C:\VT\ONE.TXT
+chattr C:\VT\ONE.TXT 0
+new 1 C:\VT\ONE.TXT 0
+ext 1 C:\VT\TWO.TXT 2 11 0
+write 1 5 3
+close 1
+fill C:\VT\BIG.DAT 20000 1000 7
+sum C:\VT\BIG.DAT 800
+ren C:\VT\TWO.TXT C:\VT\THREE.TXT
+dir C:\VT\*.* 10
+count C:\VT\*.TXT 0
+cd C:\VT
+pwd C
+attr C:BIG.DAT
+cd C:\
+rd C:\VT
+fcbs C:*.TXT
+fcbo C:SMBCLI.TXT
+open 1 C:\NOTHERE.TXT 0
+open 1 C:\NODIR\X.TXT 0
+temp 1 C:\VT\
+write 1 4 1
+close 1
+del C:\VT\BIG.DAT
+del C:\VT\ONE.TXT
+del C:\VT\THREE.TXT
+space C
+doscds C
+dossft

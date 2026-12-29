@@ -34,6 +34,12 @@
  * procedure, 1 its mailslot procedure, 100h on the volume and 200h on the
  * file procedures it hands out, with the request block they get as data
  * (tests/smb/clirun.sh, CLIRUN_PROBE=1).
+ *
+ * VXNFor=486: a local file system (VFAT, 32-bit file access) takes its place:
+ * the procedures it hands to IFSMGR are logged the same way, and the services
+ * of IFSMGR that others call but for memory and waiting.
+ * Use VXNHook=4, VXNFrom=1 and VXNTo=C: with all services hooked Windows stops as
+ * it starts there.
  */
 #include "w16vxd.h"
 
@@ -95,6 +101,8 @@ static const struct { vu32 id, regs, bytes; } ptrs[] = {
     { 0x0484001B, R_STK, 0x20 },
     { 0x0484001D, R_STK, 0x20 },        /* a name */
     { 0x0484000B, R_STK, 0xA0 },
+    { 0x04840008, R_STK, 0xA0 },        /* a request made a connection, and let go */
+    { 0x04840009, R_STK, 0xA0 },
     { 0x0484002E, R_STK, 0x40 },        /* a connection of [network]'s, while Windows starts */
     { 0x04840026, R_STK, 0xA0 },
     { 0x04870001, R_ESI | R_EDI, 0x40 } /* an IPX control block */
@@ -223,6 +231,7 @@ static const char *const rname[5] = { "ebx", "ecx", "edx", "esi", "edi" };
 /* VREDIR: where its services 0 and 5 are in its objects, their sizes and
  * where data starts in the resident one */
 #define VREDIR_ID 0x481
+#define VFAT_ID 0x486
 #define VREDIR_SVC0 0xE9B0
 #define VREDIR_LEN 0xF8B5
 #define VREDIR_DATA 0xF828
@@ -291,7 +300,7 @@ static void tables(vu32 id, vu32 block)
 /** @brief What VREDIR hands to IFSMGR: its mount and mailslot procedures. */
 static void registered(vu32 id, vu32 *arg)
 {
-    if (id == 0x04840002) arg[0] = wrap(arg[0], 0xF0000000, 0xA0);
+    if (id == 0x04840001 || id == 0x04840002) arg[0] = wrap(arg[0], 0xF0000000, 0xA0);
     if (id == 0x04840003) arg[0] = wrap(arg[0], 0xF0000001, 0xA0);
     if ((id == 0x04840015 || id == 0x04840016) && readable(arg[0], 0x18) == 0x18)   /* an event's */
         ((vu32 *)arg[0])[3] = wrap(((vu32 *)arg[0])[3], 0xF1000000 | (arg[0] & 0xFFFFFF), 0xA0);
@@ -304,7 +313,10 @@ static void registered(vu32 id, vu32 *arg)
 void __cdecl vxn_called(struct vregs *r)
 {
     vu32 *ret = &r->arg + 1, i = r->arg, k, j, no;
-    if ((svc[i].id >> 16) != who && (svc[i].id >> 16) != 0x0480 && !(svc[i].id >> 28) && svc[i].id != 0x04840026 && !from_server(*ret)) return;
+    if (who == VFAT_ID) {
+        k = svc[i].id;
+        if (k >> 28 == 0xF ? 0 : k != 0x04840001 && k < 0x04840026) return;
+    } else if ((svc[i].id >> 16) != who && (svc[i].id >> 16) != 0x0480 && !(svc[i].id >> 28) && svc[i].id != 0x04840026 && !from_server(*ret)) return;
     if (!counted(i, *ret)) return;
     no = ++calls;
     puts_("VXN call "); hex(no, 6);
@@ -316,17 +328,17 @@ void __cdecl vxn_called(struct vregs *r)
     puts_(" stk");
     for (k = 1; k <= 6; k++) { putc_(' '); hex(ret[k], 8); }
     eol();
-    if (who == VREDIR_ID) registered(svc[i].id, ret + 1);
+    if (who == VREDIR_ID || (who == VFAT_ID && svc[i].id == 0x04840001)) registered(svc[i].id, ret + 1);
     for (k = 0; k < NRET && call[k].ret; k++) ;
     if (k < NRET) {
         call[k].block = call[k].desc = 0;
         if (svc[i].id >> 28 || svc[i].regs & R_STK) {   /* (a block of the file system's) */
             call[k].block = ret[1];
             /* (a request to a file system: one of IFSMGR's own blocks is among its data) */
-            if (svc[i].id >> 24 == 0xF0) mem_(no, "in", "block", ret[1], svc[i].bytes);
+            if (svc[i].id >> 24 == 0xF0 || svc[i].id == 0x04840008 || svc[i].id == 0x04840009) mem_(no, "in", "block", ret[1], svc[i].bytes);
             else mem(no, "in", "block", ret[1], svc[i].bytes);
             call[k].bsum = sum(ret[1], svc[i].bytes);
-            if (svc[i].id >> 28 == 0xF && (svc[i].id >> 24) == 0xF0 || svc[i].id == 0x04840026) name(no, "in", ret[1]);
+            if (svc[i].id >> 28 == 0xF && (svc[i].id >> 24) == 0xF0 || svc[i].id == 0x04840026 || svc[i].id == 0x04840008) name(no, "in", ret[1]);
             if (svc[i].id == 0xF0000107) mem(no, "in", "data", *(vu32 *)(ret[1] + 0x14), 0x40);
             if (svc[i].id == 0x04840026 || svc[i].id == 0xF2000000) mem_(no, "in", "arg2", ret[2], 0x50);
             if (svc[i].id == 0x04840026 && (((vu16 *)ret[2])[14] == 0x5F3D || ((vu16 *)ret[2])[14] == 0x5F54
@@ -368,6 +380,10 @@ vu32 __cdecl vxn_returned(struct vregs *r)
     }
     if (call[k].block && sum(call[k].block, n) != call[k].bsum)
         mem(call[k].no, "chg", "block", call[k].block, n);
+    if (svc[call[k].svc].id == 0x04840008) {
+        mem_(call[k].no, "out", "block", call[k].block, 0xA0);
+        name(call[k].no, "out", call[k].block);
+    }
     if (svc[call[k].svc].id >> 28 == 0xF) tables(svc[call[k].svc].id, call[k].block);
     if (svc[call[k].svc].id == 0xF0000107) mem(call[k].no, "out", "data", *(vu32 *)(call[k].block + 0x14), 0x40);
     if (svc[call[k].svc].id == 0xF0000108) name(call[k].no, "out", call[k].block);

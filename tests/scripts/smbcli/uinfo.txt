@@ -1,0 +1,48 @@
+# NetUseGetInfo (INT 21h AX=5F49h) by a drive's name and by a share's
+sleep 1500
+uinfo X: 0 100
+int 21 5f03 4 0 0 X: \\W16HOST\DATA
+uinfo X: 0 100
+uinfo X: 1 100
+uinfo X: 2 100
+uinfo x: 1 100
+uinfo X 1 100
+uinfo X:\ 1 100
+uinfo X: 1 1a
+uinfo X: 1 20
+uinfo X: 0 e
+uinfo X: 0 5
+uinfo X: 1 0
+uinfo Y: 0 100
+uinfo Y: 2 100
+uinfo LPT1 0 100
+uinfo \\W16HOST\DATA 0 100
+uinfo \\W16HOST\DATA 1 100
+uinfo \\W16HOST\DATA 2 100
+uinfo \\w16host\data 1 100
+uinfo \\W16HOST\DATA\SUB 1 100
+uinfo \\W16HOST\NOSUCH 1 100
+uinfo \\NOHOST\DATA 0 100
+uinfo \\W16HOST 0 100
+int 21 5f03 4 0 0 V: \\W16HOST\DATA
+int 21 5f03 4 0 0 T: \\W16HOST\DATA
+unuse T:
+unuse V:
+int 21 5f03 4 0 0 "" \\W16HOST\DATA
+uinfo \\W16HOST\DATA 0 100
+uinfo \\W16HOST\DATA 1 100
+uinfo \\W16HOST\DATA 2 100
+uinfo X: 1 100
+uinfo X: 3 100
+uinfo Y: 3 100
+int 21 5f46 1 100 0
+int 21 5f46 2 100 0
+int 21 5f46 3 100 0
+int 21 5f02 1 0 0
+unuse X:
+uinfo \\W16HOST\DATA 0 100
+uinfo \\W16HOST\DATA 1 100
+unuse \\W16HOST\DATA
+unuse \\W16HOST\DATA
+int 21 5f48 0 0 0 "" \\W16HOST\DATA
+uinfo \\W16HOST\DATA 1 100

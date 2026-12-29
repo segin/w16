@@ -28,7 +28,40 @@ global _p_int21, _p_int24
 _p_int21: dd vxx_int21
 _p_int24: dd vxx_int24
 
+; the handlers given to services 2Ah and 2Bh: _vxx_handler, arg which
+extern _vxx_handler
+%macro HANDLER 2
+global _%1
+_%1:    dd %1_
+%1_:    push dword %2
+        push dword _vxx_handler
+        jmp vxd_svc_common
+%endmacro
+        HANDLER p_early, 0
+        HANDLER p_early2, 1
+        HANDLER p_path, 2
+; service 26h's hook: _vxx_net(request, client, provider) answers 1 for what
+; is not ours, which goes on to the one before
+extern _vxx_net
+global _p_net, _old_net
+_p_net:  dd net26
+_old_net: dd 0
+net26:  push dword [esp + 12]
+        push dword [esp + 12]
+        push dword [esp + 12]
+        call _vxx_net
+        add esp, 12
+        or eax, eax
+        jz .r
+        jmp [_old_net]
+.r:     ret
+global _old_early, _old_path
+_old_early: dd 0
+_old_path: dd 0
+
         VXDCALL _vmm_get_sys_vm, 1, 03h
+        VXDCALL _vmm_get_cur_vm, 1, 01h
+        VXDCALL _vmm_hook_service, 1, 90h
         VXDCALL _vmm_hook_v86_int, 1, 41h
         VXDCALL _vmm_map_flat, 1, 1Ch
         VXDCALL _vmm_time, 1, 3Fh

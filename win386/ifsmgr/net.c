@@ -283,6 +283,22 @@ static struct local *nth(vu32 n, vu32 *which)
         }
     return 0;
 }
+/** @brief The n-th connection: the drives, the printers, then those without either.
+ * @param l its drive or printer, 0 none @return its volume, 0: there are not so many */
+static struct vol *nth_use(vu32 n, vu32 *which, struct local **l)
+{
+    struct vol *v;
+    vu32 i;
+    if ((*l = nth(n, which)) != 0)
+        return (*l)->vol;
+    for (i = 0; nth(i, which); i++) ;
+    n -= i;
+    *which = 0;
+    for (v = vols; v; v = v->next)
+        if (v->named && !v->dead && !n--)
+            return v;
+    return 0;
+}
 static void local_name(vu32 which, char *d)
 {
     if (which < D_LPT) {
@@ -381,7 +397,7 @@ static vu32 cancel(struct call *k, char *name)
                 if (i)
                     return 0;
             }
-        return E_NOPATH;
+        return E_NOUSE;
     }
     if ((i = name_lpt(name)) >= 0) {
         if (!printers[i].vol)
@@ -401,32 +417,42 @@ static vu32 cancel(struct call *k, char *name)
     return E_DRIVE;
 }
 
+/** @brief A NetUse record's size for a level: 0, 1, 2. */
+static vu32 use_size(vu32 level) { return level == 2 ? 52 : level ? 26 : 14; }
+
 /**
- * @brief A connection as LAN Manager's NetUse functions give it.
+ * @brief A connection as LAN Manager's NetUse functions give it: +0 the drive
+ * or printer, +0Ah the share; level 1 on: +0Eh the password (""), +12h whether it
+ * is there, +14h its kind, +16h open files, +18h drives; level 2: +1Ah 1, +20h
+ * the user's name (""; VXX's uinfo, Microsoft's).
+ * @param which its drive or printer @param v its volume; l 0: it has no drive
  * @param d the program's buffer @param base its address for the program
  * @param at where the record goes, @param end where the names before it begin:
  * this one's go below @return DOS's error; *end is moved
  */
-static vu32 use_record(struct call *k, vu32 which, struct local *l, vu32 level, vu8 *d, vu32 base, vu32 at, vu32 *end)
+static vu32 use_record(struct call *k, vu32 which, struct local *l, struct vol *v, vu32 level, vu8 *d, vu32 base, vu32 at,
+                       vu32 *end)
 {
-    struct vol *v = l->vol;
     char *name = k->a.text;
-    vu32 n, size = level ? 26 : 14;
+    vu32 n, size = use_size(level);
     v->pins++;
     query(k, v, name);
     n = len(name) + 1;
     if (at + size <= *end) {
         zero(d + at, size);
-        local_name(which, (char *)d + at);
+        if (l)
+            local_name(which, (char *)d + at);
         if (level) {
             R16(d + at + 18) = (vu16)(k->r.options ? 2 : 0);    /* the session is lost */
-            R16(d + at + 20) = (vu16)(which >= D_LPT);
+            R16(d + at + 20) = (vu16)(l ? which >= D_LPT : v->type == VT_PRINT);
             R16(d + at + 22) = (vu16)v->files;
-            R16(d + at + 24) = (vu16)v->drives;
+            R16(d + at + 24) = (vu16)(v->drives + v->named);
         }
+        if (level == 2)
+            R16(d + at + 26) = 1;
     }
     vol_put(v);
-    if (at + size + n + (level ? 1 : 0) > *end)
+    if (at + size + n + level > *end)
         return E_MOREDATA;
     *end -= n;
     copy(d + *end, name, n);
@@ -434,6 +460,10 @@ static vu32 use_record(struct call *k, vu32 which, struct local *l, vu32 level, 
     if (level) {
         d[--*end] = 0;
         R32(d + at + 14) = base + *end;
+    }
+    if (level == 2) {
+        d[--*end] = 0;
+        R32(d + at + 32) = base + *end;
     }
     return 0;
 }
@@ -444,16 +474,17 @@ static int uses(struct call *k)
 {
     struct client_regs *c = k->c;
     vu32 level = c->ebx & 0xFFFF, end = c->ecx & 0xFFFF, i, given = 0, e = 0, which;
-    vu32 base = (c->edi & 0xFFFF) | (vu32)c->es << 16;
+    vu32 base = (c->edi & 0xFFFF) | (vu32)c->es << 16, size = use_size(level);
     vu8 *d = (vu8 *)pointer(k, c->es, c->edi);
     struct local *l;
+    struct vol *v;
     if (level > 1)
         return fail(k, E_LEVEL);
-    for (i = 0; (l = nth(i, &which)) != 0; i++) {
+    for (i = 0; (v = nth_use(i, &which, &l)) != 0; i++) {
         if (e)
             continue;
-        if (given * (level ? 26 : 14) + (level ? 26 : 14) <= end)
-            given++, e = use_record(k, which, l, level, d, base, (given - 1) * (level ? 26 : 14), &end);
+        if ((given + 1) * size <= end)
+            given++, e = use_record(k, which, l, v, level, d, base, (given - 1) * size, &end);
         else
             e = E_MOREDATA;
     }
@@ -462,33 +493,71 @@ static int uses(struct call *k)
     return e ? fail(k, e) : good(k);
 }
 
+/** @brief A connection by the name NetUseGetInfo and NetUseDel take: a drive or
+ * printer, or a share, which finds connections without one alone.
+ * @param which, l its drive or printer; l 0: it has none @return it, or 0 with the
+ * error in e */
+static struct vol *use_named(struct call *k, char *name, vu32 *which, struct local **l, vu32 *e)
+{
+    struct vol *v;
+    vu32 i;
+    int hit;
+    *l = 0;
+    *e = E_NOUSE;
+    if (name[0] == '\\' && name[1] == '\\') {
+        for (i = 2; name[i] && name[i] != '\\'; i++) ;
+        if (!name[i])
+            *e = E_NOSERVER;
+        else {
+            for (i++; name[i] && name[i] != '\\'; i++) ;
+            if (name[i])
+                *e = E_PARAM;
+        }
+        if (*e != E_NOUSE)
+            return 0;
+        for (v = vols; v; v = v->next)
+            if (v->named && !v->dead) {
+                v->pins++;
+                hit = !query(k, v, k->a.text) && same(k->a.text, name);
+                vol_put(v);
+                if (hit)
+                    return v;
+            }
+        return 0;
+    }
+    if (name[0] >= 'A' && name[0] <= 'Z' && name[1] == ':') {   /* (whatever follows) */
+        *which = name[0] - 'A';
+        *l = &drives[*which];
+    } else if ((hit = name_lpt(name)) >= 0) {
+        *which = D_LPT + hit;
+        *l = &printers[hit];
+    }
+    return *l ? (*l)->vol : 0;
+}
+
 /** @brief AX=5F49h, NetUseGetInfo, at DS:DX: +0 which (a drive or printer, a
- * share), +4 the level, +6 the buffer, +0Ah its size. */
+ * share), +4 the level, +6 the buffer, +0Ah its size; back DX how much there is. */
 static int use_info(struct call *k)
 {
     struct client_regs *c = k->c;
     vu8 *p = (vu8 *)pointer(k, c->ds, c->edx);
-    vu32 name = R32(p), level = R16(p + 4), at = R32(p + 6), room = R16(p + 10), end = room, i, which, e;
+    vu32 name = R32(p), level = R16(p + 4), at = R32(p + 6), end = R16(p + 10), which = 0, e;
     struct local *l;
-    char local[10];
-    text(k->b.text, pointer(k, name >> 16, name), 128);
-    if (level > 1)
+    struct vol *v;
+    R16(&c->edx) = 0;
+    if (level > 2)
         return fail(k, E_LEVEL);
-    for (i = 0; (l = nth(i, &which)) != 0; i++) {
-        local_name(which, local);
-        if (same(local, k->b.text) || (which >= D_LPT && name_lpt(k->b.text) == (int)(which - D_LPT)))
-            break;
-        l->vol->pins++;
-        e = query(k, l->vol, k->a.text);
-        vol_put(l->vol);
-        if (!e && same(k->a.text, k->b.text))
-            break;
-    }
-    if (!l)
-        return fail(k, E_NOUSE);
-    e = use_record(k, which, l, level, (vu8 *)pointer(k, at >> 16, at), at, 0, &end);
-    R16(&c->edx) = (vu16)((level ? 27 : 14) + len(k->a.text) + 1);
-    return e ? fail(k, e) : good(k);
+    text(k->b.text, pointer(k, name >> 16, name), 128);
+    v = use_named(k, k->b.text, &which, &l, &e);
+    if (!v)
+        return fail(k, e);
+    if (end < use_size(level))
+        return fail(k, 2123);
+    e = use_record(k, which, l, v, level, (vu8 *)pointer(k, at >> 16, at), at, 0, &end);
+    if (e)
+        return fail(k, e);
+    R16(&c->edx) = (vu16)(use_size(level) + len(k->a.text) + 1 + level);
+    return good(k);
 }
 
 /** @brief All network drives and printers (of a provider) are ended. */
@@ -507,6 +576,23 @@ static void drop_all(vu32 provider)
         }
 }
 
+/** @brief Connects what a program names.
+ * @param local the drive or printer, "" none; the share is at ES:DI, its password
+ * behind it, CX is the program's own @param type 3 a printer, 4 a drive @return DOS's error */
+static vu32 redirect(struct call *k, const char *local, vu32 type, vu32 provider)
+{
+    struct client_regs *c = k->c;
+    char *d = pointer(k, c->es, c->edi), *pw;
+    vu32 e, n;
+    text(k->b.text, local, 16);
+    n = text(k->a.text, d, 128);
+    pw = k->a.text + n + 1;
+    text(pw, d + len(d) + 1, 64);
+    e = connect(k, type, k->b.text, k->a.text, pw, c->ecx & 0xFFFF, 2, provider);
+    zero(pw, 64);
+    return e;
+}
+
 /** @brief INT 21h AH=5Fh (AL), also as INT 2Fh AX=111Eh hands it over.
  * @return 0: DOS's own */
 int net_call(struct call *k, vu32 al)
@@ -518,18 +604,21 @@ int net_call(struct call *k, vu32 al)
     switch (al) {
     case 7: case 8:                     /* a drive of DOS's put away */
         return 0;
-    case 2: case 5:
-        l = nth(c->ebx & 0xFFFF, &which);
-        if (!l)
+    case 2: case 5: {
+        struct vol *v = nth_use(c->ebx & 0xFFFF, &which, &l);
+        if (!v)
             return fail(k, E_NOMORE);
-        l->vol->pins++;
-        e = query(k, l->vol, k->a.text);
-        n = l->vol->type;
-        R16(&c->ecx) = l->word;
-        vol_put(l->vol);
+        v->pins++;
+        e = query(k, v, k->a.text);
+        if (!l && v->type == VT_PRINT)
+            which = D_LPT;
+        vol_put(v);
         if (e)
             return fail(k, e);
-        local_name(which, s);
+        R16(&c->ecx) = l ? l->word : 0;
+        s[0] = 0;
+        if (l)
+            local_name(which, s);
         copy(d, k->a.text, len(k->a.text) + 1);
         R16(&c->ebx) = (vu16)(k->r.options << 8 | (which < D_LPT ? 4 : 3));
         if (al == 5) {
@@ -538,19 +627,17 @@ int net_call(struct call *k, vu32 al)
             R16(&c->ebp) = (vu16)k->r.valid;
         }
         return good(k);
+    }
     case 3:
-        text(k->b.text, s, 16);
-        n = text(k->a.text, d, 128);
-        pw = k->a.text + n + 1;
-        text(pw, d + len(d) + 1, 64);
-        e = connect(k, c->ebx & 0xFF, k->b.text, k->a.text, pw, c->ecx & 0xFFFF, 2,
-                    ANY_PROVIDER);
-        zero(pw, 64);
+        e = redirect(k, s, c->ebx & 0xFF, ANY_PROVIDER);
         e &= 0xFF;                      /* (as Microsoft's, whatever that makes of longer ones: 2106 is 58) */
-        return e ? fail(k, e) : good(k);
+        if (e)
+            return fail(k, e);
+        R16(&c->eax) = 2;               /* (Microsoft's, whatever it means) */
+        return good(k);
     case 4:
         text(k->a.text, s, 128);
-        e = cancel(k, k->a.text);
+        e = cancel(k, k->a.text) & 0xFF;        /* (as case 3) */
         return e ? fail(k, e) : good(k);
     case 0x46:
         return uses(k);
@@ -611,6 +698,8 @@ void net_other(struct call *k, vu32 al)
     p->data = (c->ds & 0xFFFF) ? (vu8 *)pointer(k, c->ds, c->edx) : 0;
     p->error = 0;
     ifs_netfunction(p, c, ANY_PROVIDER);
+    if (p->vol)
+        svc_unmount(p);
     if (p->error)
         fail(k, p->error);
     else
@@ -642,6 +731,8 @@ void __cdecl net_server_call(vu8 *b, vu32 vm)
     p->len = R16(b + 4);
     p->data = *(vu8 **)(b + 0x16);
     ifs_netfunction(p, c, ANY_PROVIDER);
+    if (p->vol)
+        svc_unmount(p);
     if (p->error) {
         R16(&c->eax) = p->error;
         c->eflags |= VF_CF;
@@ -687,46 +778,65 @@ int net_machine(struct call *k, vu32 al)
 
 /* ---- services about volumes ---- */
 
-/** @brief Service 8: a redirector makes a volume known by itself: the request
- * block as for its mount procedure. */
-vu32 __cdecl svc_connect(ioreq *p, vu32 options, vu32 type)
-{
-    struct vol *v = vol_mount((struct call *)p, type & 0xFF, options & 0xFFFF, ANY_PROVIDER);
-    if (!v)
-        return p->error;
-    vol_put(v);
-    return 0;
-}
-/** @brief Service 9: the volume of a request is not used any more. */
+/** @brief Service 9: a request lets go of the volume service 8 gave it. */
 vu32 __cdecl svc_unmount(ioreq *p)
 {
     struct vol *v;
     for (v = vols; v && v != (struct vol *)p->vol; v = v->next) ;
     p->vol = 0;
-    if (v && unused(v))
-        disconnect(v);
+    if (v && v->pins)
+        vol_put(v);
     return 0;
 }
-/** @brief Service 2Ch. */
+/**
+ * @brief Service 8: a redirector, in a network function (service 26h), wants
+ * a connection to the server of the name at +0Ch (Microsoft's VREDIR: to its
+ * pipe \PIPE\LANMAN, options 1, type 4). What was asked (+4) and +10h are as
+ * before afterwards; the volume is at +80h, and stays until the function is
+ * over (net_other) or service 9.
+ * @return DOS's error
+ */
+vu32 __cdecl svc_connect(ioreq *p, vu32 options, vu32 type)
+{
+    vu8 asked = p->flags;
+    vu32 aux1 = p->aux1;
+    struct vol *v;
+    if (p->vol)                         /* (one at a time) */
+        svc_unmount(p);
+    v = vol_mount((struct call *)p, type & 0xFF, options & 0xFFFF, ANY_PROVIDER);
+    p->flags = asked;
+    p->aux1 = aux1;
+    p->vol = (vu32)v;
+    return v ? 0 : p->error;
+}
+/* Services 2Ch, 2Dh and 2Fh are the insides of DOS calls: the request block is
+ * that of the network function under way (service 26h), its +14h the name (the
+ * program's DS:DX), and it gets the error. No driver is known that calls them;
+ * so they do with Microsoft's (VXX's svcs). UNVERIFIED: where Microsoft's 2Ch
+ * has the share from (here the program's ES:DI). */
+
+/** @brief Service 2Ch: a drive or printer (+4 VT_PRINT) connected, as AX=5F03h
+ * does, by one provider. */
 vu32 __cdecl svc_mount(ioreq *p, vu32 provider)
 {
-    struct vol *v = vol_mount((struct call *)p, p->flags, p->options, provider);
-    if (v)
-        vol_put(v);
-    return p->error;
+    struct call *k = (struct call *)p;
+    vu32 e = k->c && p->data ? redirect(k, (char *)p->data, p->flags == VT_PRINT ? 3 : 4, provider) : E_FUNC;
+    p->vol = 0;                         /* (nothing of service 8's) */
+    p->error = (vu16)e;
+    return e;
 }
-/** @brief Service 2Dh: ends the network drive of p's volume. */
+/** @brief Service 2Dh: a connection ended, as AX=5F04h does. */
 vu32 __cdecl svc_drop_drive(ioreq *p)
 {
-    vu32 i;
-    for (i = 0; i < NDRIVE; i++)
-        if (drives[i].vol && drives[i].vol == (struct vol *)p->vol) {
-            all_vms(i, 0);
-            let_go(&drives[i], i);
-            p->error = 0;
-            return 0;
-        }
-    return p->error = E_DRIVE;
+    struct call *k = (struct call *)p;
+    vu32 e = E_FUNC;
+    if (k->c && p->data) {
+        text(k->a.text, (char *)p->data, 128);
+        e = cancel(k, k->a.text);
+    }
+    p->vol = 0;
+    p->error = (vu16)e;
+    return e;
 }
 /**
  * @brief Service 2Eh, while Windows starts: a drive or printer of SYSTEM.INI's
@@ -757,17 +867,26 @@ vu32 __cdecl svc_mount_name(const vu8 *use, vu32 provider, vu32 level)
     call_free(k);
     return e;
 }
-/** @brief Service 2Fh: is p's path a directory? */
+/** @brief Service 2Fh: is a name on the network a directory, as AH=3Bh
+ * wants to know? */
 vu32 __cdecl svc_check_dir(ioreq *p)
 {
-    struct vol *v = (struct vol *)p->vol;
-    vu8 f = p->flags;
-    if (!v)
-        return p->error = E_NOPATH;
-    p->flags = 2;
-    p->error = (vu16)ask_fs(p, v->f->dir);
-    p->flags = f;
-    return p->error;
+    struct call *k = (struct call *)p;
+    vu8 asked = p->flags;
+    vu32 e = E_FUNC;
+    if (k->c && p->data) {
+        e = name_parse(k, (char *)p->data, &k->a, 0);
+        if (!e && k->a.kind != N_DRIVE && k->a.kind != N_UNC)
+            e = E_NOPATH;
+        if (!e && !(e = name_volume(k, &k->a))) {
+            p->flags = 2;
+            e = name_op(k, k->vol->f->dir);
+        }
+    }
+    p->flags = asked;
+    p->vol = 0;
+    p->error = (vu16)e;
+    return e;
 }
 
 /** @brief All drives, printers and volumes of a provider go. */

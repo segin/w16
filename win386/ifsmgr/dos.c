@@ -320,6 +320,16 @@ int good(struct call *k)
 
 /* ---- INT 21h ---- */
 
+/** @brief Is there anything here for a function? */
+static int of_ours(vu32 ah)
+{
+    static const vu8 list[] = { 0x1C, 0x36, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F, 0x40, 0x41, 0x42, 0x43, 0x44, 0x4E,
+        0x4F, 0x56, 0x57, 0x5B, 0x5C, 0x5E, 0x5F, 0x68, 0x6C };
+    vu32 i;
+    for (i = 0; i < sizeof list && list[i] != ah; i++) ;
+    return i < sizeof list;
+}
+
 /** @brief The clock is set by a program: ours, too. */
 static void clock_call(struct client_regs *c)
 {
@@ -424,6 +434,39 @@ static int io_control(vu32 vm, struct client_regs *c)
     return 1;
 }
 
+/* ---- handlers of other drivers (services 2Ah, 2Bh) ----
+   A handler of 2Ah's says whose a function of INT 21h is: it gets EBX the VM,
+   ECX the function, ESI -1, EBP the client's registers, and answers with
+   carry: DOS's; without: ours, whatever it did with AX (what we have nothing
+   for ends with error 1: VXX's svcs, Microsoft's). It may go on to the one it
+   replaced, which is dos_default (ifsd.asm): we decide as ever. */
+
+static vu32 handlers[256] = { 0 };
+static vu32 path_handler = 0;
+extern vu32 p_dos_default, p_path_default;
+extern vu32 dos_asked;                  /* dos_default was reached */
+int __cdecl call_handler(vu32 proc, vu32 vm, vu32 ah, struct client_regs *c);   /* its carry */
+
+/** @brief Service 2Ah: a handler for a function. @return the one before */
+vu32 __cdecl svc_dos_handler(vu32 func, vu32 proc)
+{
+    vu32 old;
+    if (func > 0xFF)
+        return 0;
+    old = handlers[func];
+    handlers[func] = proc == p_dos_default ? 0 : proc;
+    return old ? old : p_dos_default;
+}
+/** @brief Service 2Bh: a handler Microsoft's asks about some names (devices' on
+ * network drives, AH=3Bh's). What it is to give back is not known: it is kept,
+ * and not called. @return the one before */
+vu32 __cdecl svc_path_handler(vu32 proc)
+{
+    vu32 old = path_handler;
+    path_handler = proc;
+    return old ? old : p_path_default;
+}
+
 /** @brief The V86 chain's hook (protected-mode programs' calls come here as
  * well, as DOSMGR hands them down): carry back passes the call on. */
 void __cdecl dos_int21(struct vregs *r)
@@ -434,7 +477,22 @@ void __cdecl dos_int21(struct vregs *r)
     vu8 *s;
     int mine;
     r->eflags |= VF_CF;
-    if (!nproviders || ended)
+    if (ended)
+        return;
+    if (handlers[ah]) {
+        dos_asked = 0;
+        if (!call_handler(handlers[ah], vm, ah, c)) {
+            if (!nproviders || !of_ours(ah)) {
+                set_error(vm, E_FUNC);
+                R16(&c->eax) = E_FUNC;
+                c->eflags |= VF_CF;
+                r->eflags &= ~VF_CF;
+                return;
+            }
+        } else if (!dos_asked)
+            return;
+    }
+    if (!nproviders)
         return;
     switch (ah) {                       /* most calls are none of ours */
     case 0x2B: case 0x2D:

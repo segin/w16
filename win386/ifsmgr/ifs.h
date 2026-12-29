@@ -71,7 +71,7 @@ struct ioreq {
     vu32 r40, time;
     vu32 r48[13];
     vu32 file, vol, r84, provider;      /* 7C */
-    vu32 ax, r90, r94, vm;              /* 8C */
+    vu32 ax, r90, vm, client;           /* 8C; its registers */
     vu32 r9c[27];
 };                                      /* 108 */
 
@@ -324,6 +324,7 @@ int net_machine(struct call *k, vu32 al);       /* AX=5Exxh */
 void net_other(struct call *k, vu32 al);        /* the providers' network functions */
 void net_end(vu32 provider);            /* all of a provider's gone; ANY_PROVIDER: all */
 void net_new_vm(vu32 vm);
+vu32 __cdecl svc_unmount(ioreq *p);     /* service 9 */
 extern vu8 setup[NLPT][65];             /* setup strings, their lengths first */
 
 /* name.c */
