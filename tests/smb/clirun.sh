@@ -39,14 +39,14 @@ printf '10.0.2.100 W16HOST #PRE\r\n10.0.2.100 W16HOST2 #PRE\r\n' > "$tmp/LMHOSTS
 sed -n 's/^#lmhosts //p' "$script" | sed 's/$/\r/' >> "$tmp/LMHOSTS"
 # (NAME.bat beside NAME.txt: batch lines "run C:\SMBCLI.PIF" carries out in a
 # DOS session of their own, with NETDOS.EXE at hand, their output added to
-# SMBCLI.LOG)
+# SMBCLI.LOG. Not SMBCLI.BAT: MS-DOS 3.30 runs SMBCLI.EXE for that)
 if [ -f "${script%.txt}.bat" ]; then
     "$root/tests/mk.sh" build/dos/NETDOS.EXE >/dev/null
     sed 's/$/\r/' "${script%.txt}.bat" > "$tmp/DAY.BAT"
-    printf '@ECHO OFF\r\nC:\\COMMAND /C C:\\DAY.BAT > C:\\SMBCLI.OUT\r\nECHO x > C:\\DONE\r\n' > "$tmp/SMBCLI.BAT"
+    printf '@ECHO OFF\r\nC:\\COMMAND /C C:\\DAY.BAT > C:\\SMBCLI.OUT\r\nECHO x > C:\\DONE\r\n' > "$tmp/SMBDAY.BAT"
     python3 "$root/tools/mkpif.py" "$root/.tools/ref/wfw311t/cdrive/WINDOWS/DOSPRMPT.PIF" "$tmp/SMBCLI.PIF" \
-        title=DAY 'program=C:\SMBCLI.BAT' 'dir=C:\' windowed=1 background=1 allowclose=1
-    files="$files $tmp/DAY.BAT $tmp/SMBCLI.BAT $tmp/SMBCLI.PIF $root/build/dos/NETDOS.EXE"
+        title=DAY 'program=C:\SMBDAY.BAT' 'dir=C:\' windowed=1 background=1 allowclose=1
+    files="$files $tmp/DAY.BAT $tmp/SMBDAY.BAT $tmp/SMBCLI.PIF $root/build/dos/NETDOS.EXE"
 fi
 port=${CLIRUN_PORT:-$((20000 + $$ % 20000))}
 # (the reference stops during start-up now and then: tried again)

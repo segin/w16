@@ -125,8 +125,9 @@ static void table(const BYTE FAR *p, int from, int to, DWORD nul)
 static void dostables(int drive)
 {
     DWORD nul, t;
-    unsigned seg, off, n, i;
+    unsigned seg, off, n, i, sft = 0x3B, cds = 0x58;     /* (how long an entry is) */
     const BYTE FAR *p;
+    if (HIBYTE(HIWORD(GetVersion())) < 4) { sft = 0x35; cds = 0x51; }    /* MS-DOS 3.30 */
     memset(&m, 0, sizeof(m));
     m.ax = 0x5200;
     real_int(0x21, &m);
@@ -142,7 +143,7 @@ static void dostables(int drive)
     if (drive >= 0) {
         t = *(DWORD FAR *)(p + 0x16);
         p = MAKELP(lowsel(HIWORD(t)), LOWORD(t));
-        table(p + drive * 0x58, 0x43, 0x58, nul);
+        table(p + drive * cds, 0x43, cds, nul);
         return;
     }
     t = *(DWORD FAR *)(p + 4);
@@ -150,7 +151,7 @@ static void dostables(int drive)
         p = MAKELP(lowsel(HIWORD(t)), LOWORD(t));
         n = *(WORD FAR *)(p + 4);
         for (i = 0; i < n && i < 255; i++)
-            if (*(WORD FAR *)(p + 6 + i * 0x3B) && (p[6 + i * 0x3B + 6] & 0x80)) table(p + 6 + i * 0x3B, 0, 0x3B, nul);
+            if (*(WORD FAR *)(p + 6 + i * sft) && (p[6 + i * sft + 6] & 0x80)) table(p + 6 + i * sft, 0, sft, nul);
         t = *(DWORD FAR *)p;
     }
 }

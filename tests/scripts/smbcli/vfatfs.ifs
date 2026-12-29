@@ -1,0 +1,55 @@
+sleep 1500: 
+doscds D: IFS$HLP$ at 0c7c:0000; data 12=1c 13=00 14=7c 15=0c 16=1c 17=00 18=00 19=00 1a=00 1b=00 1c=5b 1d=cf 1e=87 1f=db 20=NUL 24=20 25=03 26=c7 27=02 28=9e 29=05 2a=3c 2b=03 2c=6b 2d=05 2e=09 2f=00 30=26 31=00 32=c7 33=02 34=00 35=00 36=08 37=00 38=00 39=00 3a=00 3b=00 3c=00 3d=00 3e=00 3f=00 40=ff 41=ff 42=ff 43=7f 44=ff 45=ff 46=ff 47=7f 48=c4 49=0b 4a=7c 4b=0c
+ 43=00 44=c0 45=93 46=8d 47=c7 48=02 49=80 4a=98 4b=40 4c=80 4d=ff 4e=ff 4f=02 50=00 51=00 52=34 53=0c 54=7c 55=0c 56=00 57=00
+
+doscds E: IFS$HLP$ at 0c7c:0000; data 12=1c 13=00 14=7c 15=0c 16=1c 17=00 18=00 19=00 1a=00 1b=00 1c=5b 1d=cf 1e=87 1f=db 20=NUL 24=20 25=03 26=c7 27=02 28=9e 29=05 2a=3c 2b=03 2c=6b 2d=05 2e=09 2f=00 30=26 31=00 32=c7 33=02 34=00 35=00 36=08 37=00 38=00 39=00 3a=00 3b=00 3c=00 3d=00 3e=00 3f=00 40=ff 41=ff 42=ff 43=7f 44=ff 45=ff 46=ff 47=7f 48=c4 49=0b 4a=7c 4b=0c
+ 43=00 44=c0 45=b4 46=8d 47=c7 48=02 49=b0 4a=98 4b=40 4c=80 4d=ff 4e=ff 4f=02 50=00 51=00 52=34 53=0c 54=7c 55=0c 56=00 57=00
+
+space D: 4 3cd1 200 3cd3
+space E: 2 0 200 4d2
+dir E:\*.* 10: 
+    HELLO.TXT 21 18217a00 1388
+    SUB 11 18217a00 0
+    ZERO.DAT 01 18217a00 0
+    3 found, sum 22bbd5be, then error 18
+dir E:\*.* 0: 
+    HELLO.TXT 21 18217a00 1388
+    ZERO.DAT 01 18217a00 0
+    2 found, sum 27cc8764, then error 18
+dir E:\SUB\*.TXT 10: 
+    INNER.TXT 21 18217a00 11170
+    1 found, sum 75d14b42, then error 18
+dir E:\NO\*.* 0: 
+    0 found, sum 00000000, then error 3
+sum E:\HELLO.TXT 800:  1388 bytes, sum 24051389
+sum E:\SUB\INNER.TXT 4000:  11170 bytes, sum 2725183e
+sum E:\ZERO.DAT 800:  0 bytes, sum 00000000
+sum E:\NO.TXT 800: error 2/8/3
+attr E:\HELLO.TXT: ok 21
+attr E:\SUB: ok 11
+fill E:\NEW.TXT 100 100 1: error 5/3/3
+md E:\NEW: error 5/3/3
+del E:\HELLO.TXT: error 5/3/3
+ren E:\HELLO.TXT E:\X.TXT: error 5/3/3
+cd E:\SUB: ok
+pwd E: \SUB
+attr E:INNER.TXT: ok 21
+cd E:\: ok
+creat 1 D:\A.TXT 0: ok
+write 1 100 3: ok 100
+sum E:\SUB\INNER.TXT 1000:  11170 bytes, sum 2725183e
+close 1: ok
+sum D:\A.TXT 100:  100 bytes, sum 6fbddef7
+fill C:\VFS.DAT 28000 1000 7:  28000 bytes, sum 00000000
+sum C:\VFS.DAT 800:  28000 bytes, sum bffffff8
+del C:\VFS.DAT: ok
+del D:\A.TXT: ok
+disk sound
+file system at 63 sound
+file system at 62559 sound
+VXFS number 00000002
+VXFS mount 0000003f no
+VXFS mount 0000003f no
+VXFS mount 0000f45f mine
+VXFS mount back 00000001
+VXFS end

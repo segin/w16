@@ -1,0 +1,33 @@
+# two file systems: C: and D: VFAT's, E: the probe's (tests/vxd/vxfs.c); D: and E: on one disk
+sleep 1500
+doscds D
+doscds E
+space D
+space E
+dir E:\*.* 10
+dir E:\*.* 0
+dir E:\SUB\*.TXT 10
+dir E:\NO\*.* 0
+sum E:\HELLO.TXT 800
+sum E:\SUB\INNER.TXT 4000
+sum E:\ZERO.DAT 800
+sum E:\NO.TXT 800
+attr E:\HELLO.TXT
+attr E:\SUB
+fill E:\NEW.TXT 100 100 1
+md E:\NEW
+del E:\HELLO.TXT
+ren E:\HELLO.TXT E:\X.TXT
+cd E:\SUB
+pwd E
+attr E:INNER.TXT
+cd E:\
+creat 1 D:\A.TXT 0
+write 1 100 3
+sum E:\SUB\INNER.TXT 1000
+close 1
+sum D:\A.TXT 100
+fill C:\VFS.DAT 28000 1000 7
+sum C:\VFS.DAT 800
+del C:\VFS.DAT
+del D:\A.TXT

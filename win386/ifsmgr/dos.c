@@ -424,7 +424,7 @@ static int io_control(vu32 vm, struct client_regs *c)
         if (al == 9)                    /* (Microsoft's, for a disk: the driver's word without its bit 1) */
             R16(&c->edx) = drives[d].vol->local ? 0x0840 : 0x1000;
     } else {
-        if (al > 1 && al != 6 && al != 7 && al != 0x0A)
+        if (al > 1 && al != 6 && al != 7 && al != 0x0A && al != 0x0C)
             return 0;
         if (!(f = file_of_handle(vm, c->ebx & 0xFFFF, &s)))
             return 0;
@@ -433,6 +433,7 @@ static int io_control(vu32 vm, struct client_regs *c)
             R16(&c->edx) = (vu16)(f->drive >= D_LPT ? 0xA0C0 : R16(s + SF_FLAGS) & 0xFF);
             break;
         case 1:
+        case 0x0C:                      /* (3.30 takes our word at +7 for a driver's address) */
             set_error(vm, E_FUNC);
             R16(&c->eax) = E_FUNC;
             c->eflags |= VF_CF;

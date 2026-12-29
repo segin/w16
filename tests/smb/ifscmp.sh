@@ -10,6 +10,8 @@
 # kept there and used again (clicmp.sh's CLICMP_REF does). NAME.w16 beside a
 # script: what w16's redirector answers where it differs on purpose; it is
 # used with that one only. NAME.ifs: what w16's IFSMGR does on purpose.
+# W16_DOS=FILE.img: on another DOS (tools/mkhdd.py), MS-DOS 3.30's for example;
+# not the vfat ones there.
 # Without any: those of the boot-test case ifsmgr.
 # IFSCMP_FILES: more of w16's drivers, as ownrun.sh takes files (FILE=PATH).
 # One line per case; exit code = failures.
@@ -18,9 +20,11 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 dir=$root/tests/scripts/smbcli
 # (what differs by itself: addresses in DOS's tables, a name's number)
 same() {
-    sed -E '/NUL 0: /s/sum [0-9a-f]+//; s/ [0-9]+-[0-9]+-[2-9][0-9] +[0-9]+:[0-9]+[ap]/ today/; /^net 5f81/s/800[1-9]/80../g; /IFS\$HLP\$ at/s/IFS.*//; / 43=.*52=/s/ (49|4a|4b|4c|4d|4e)=../ \1=../g
+    # (Microsoft's has no reason for a search that fails on a disk with 32-bit file access)
+    case $1 in *vfat*) none='0|3|18' ;; *) none='0|18' ;; esac
+    sed -E '/NUL 0: /s/sum [0-9a-f]+//; s/ [0-9]+-[0-9]+-[2-9][0-9] +[0-9]+:[0-9]+[ap]/ today/; /^net 5f81/s/800[1-9]/80../g; /IFS\$HLP\$ at/s/IFS.*//; / 43=.* 50=/s/ (49|4a|4b|4c|4d|4e)=../ \1=../g
         s/ (b|c|1[0-9a-f]|2f|30|31|32|33|34|35|36)=(NUL|..)/ \1=../g; s/ (d|e|f|10)=../ \1=../g; s/^space C.*/space/; /^space/!s/[0-9]+ bytes free/free/
-        s/^ftime (.: ok ).*/ftime \1/; s/^(    .* )5d9[0-9a-f]+ /\1today /; s/found, sum [0-9a-f]+, then error (0|18)/found/; s/ff then error (0|2)$/ff/; /^temp/s/C:.*//' "$1"
+        s/^ftime (.: ok ).*/ftime \1/; s/^(    .* )5d9[0-9a-f]+ /\1today /; s/found, sum [0-9a-f]+, then error ('"$none"')/found/; s/ff then error (0|2)$/ff/; /^temp/s/C:.*//' "$1"
 }
 # (and here the clock's seconds, events that came at once when the machine was busy and what a new request block has left in it)
 vxx() { tr -d '\r' < "$1" | grep -a '^VXX' | grep -v '^VXX 21' | sed -E 's/ same time.*//; s/(event [0-3] fired.*) order [0-9]+/\1/; s/( request( in time)?): .* freed/\1 freed/' |
@@ -41,8 +45,13 @@ if [ "${1:-}" = -one ]; then            # OUTDIR REFDIR CASE
         esac
         case $n in
         vfatraw) files="$files $root/build/dos/RAWDISK.COM" ;;
-        vfatpt)                         # a second hard disk, a primary partition and one in an extended one
+        vfatpt | vfatfs | vfatfs1)      # a second hard disk, a primary partition and one in an extended one
             ini="$ini 386Enh:WDCtrlDrive1=on"
+            first=${n#vfat*fs}
+            case $n in vfatfs*)         # (that one another file system's)
+                files="$files $root/build/dos/VXFS.386=WINDOWS/SYSTEM/VXFS.386"
+                ini="$ini 386Enh:+device=vxfs.386 386Enh:VXFSStart=62559 386Enh:VXFSFirst=${first:-0}" ;;
+            esac
             mkdir -p "$out/$1.d"
             rm -f "$out/$1.d/disk2.img"
             truncate -s 64512000 "$out/$1.d/disk2.img"
@@ -87,13 +96,14 @@ END
         case $n in vfat*)
             tail -c +32257 "$out/$1/run/hdd.img" > "$out/$1/disk"
             if fsck.fat -n "$out/$1/disk" > "$out/$1/fsck.txt" 2>&1; then echo "disk sound"; else echo "disk damaged"; fi >> "$out/$1/SMBCLI.LOG"
-            case $n in vfat2) at=63 ;; vfatpt) at="63 62559" ;; vfatfd) at=0 ;; *) at= ;; esac
+            case $n in vfat2) at=63 ;; vfatpt | vfatfs*) at="63 62559" ;; vfatfd) at=0 ;; *) at= ;; esac
             for s in $at; do            # the other disk's file systems
                 dd if="$out/$1.d/disk2.img" of="$out/$1/disk" bs=512 skip="$s" 2> /dev/null
                 if fsck.fat -n "$out/$1/disk" >> "$out/$1/fsck.txt" 2>&1; then echo "file system at $s sound"; else echo "file system at $s damaged"; fi >> "$out/$1/SMBCLI.LOG"
             done
             rm -rf "$out/$1/disk" "$out/$1.d" "$out/$1/run/hdd.img" "$out/$1/run/tree" ;;
         esac
+        case $n in vfatfs*) tr -d '\r' < "$out/$1/run/com1.txt" | grep -a '^VXFS' >> "$out/$1/SMBCLI.LOG" || : ;; esac
         # (what the driver saw: not what is left in registers, and only how the services end)
         [ "$n" != svcs ] || tr -d '\r' < "$out/$1/run/com1.txt" | grep -aE '^VXX (2[abcd] |0c|drive|own|handler [01])' |
             sed -E 's/ ret [0-9a-f]+//; s/(handler . ).*( ax ....)/\1\2/; s/ (rh|fh|vol|8c|provider) [^ ]+//g; s/ path .*//; s/ (flags|options) [^ ]+//g' | uniq >> "$out/$1/SMBCLI.LOG" || :
@@ -102,6 +112,7 @@ END
         [ "$n" != dosend ] || grep -o ': close .*' "$out/$1/srv.log" | sort >> "$out/$1/SMBCLI.LOG" || :
     }
     if [ $red = ref ]; then             # Microsoft's result, if it is not there
+        [ "$n" != vfatfs ] || exit 0   # (its IFSMGR stops when one file system refuses a disk and another takes it)
         [ ! -s "$ref/$n.log" ] || [ "$dir/$n.txt" -nt "$ref/$n.log" ] || exit 0
         run "$n.ref" ""
         rm -f "$ref/$n.log"
@@ -118,18 +129,21 @@ END
     [ ! -f "$dir/$n.ifs" ] || want=$dir/$n.ifs
     same "$want" > "$out/$n.$red.want"
     same "$out/$n.$red/SMBCLI.LOG" > "$out/$n.$red.got"
-    if [ "$(wc -l < "$want")" -lt 3 ]; then echo "FAIL $4: no result of Microsoft's ($out/$n.ref.txt)"
+    # (what w16's does on purpose was recorded on MS-DOS 4.00: another DOS has its tables elsewhere)
+    case ${W16_DOS:-}$want in *.img*.ifs) sed -E -i '/ 43=/s/ (45|46|47|48|54|55)=../ \1=../g' "$out/$n.$red.want" "$out/$n.$red.got" ;; esac
+    if grep -q ' not done$' "$want"; then echo "FAIL $4: the DOS session did not run ($want)"
+    elif [ "$(wc -l < "$want")" -lt 3 ]; then echo "FAIL $4: no result of Microsoft's ($out/$n.ref.txt)"
     elif diff "$out/$n.$red.want" "$out/$n.$red.got" > "$out/$n.$red.diff"; then echo "ok   $4: $(wc -l < "$want") lines the same"
     else echo "FAIL $4: $(grep -c '^[<>]' "$out/$n.$red.diff") lines differ ($out/$n.$red.diff)"; fi
     exit 0
 fi
 mkdir -p "$1"; out=$(cd "$1" && pwd); shift
 if [ $# = 0 ]; then
-    for n in conn files dirs share mslot pipes print lost ifs ifs2 ifs3 ifs4 rap uinfo svcs vfat vfat2 vfatpt vfatfd vfatraw vfatdos dosvm dosend; do set -- "$@" "ms:$n" "w16:$n"; done
+    for n in conn files dirs share mslot pipes print lost ifs ifs2 ifs3 ifs4 rap uinfo svcs vfat vfat2 vfatpt vfatfs vfatfs1 vfatfd vfatraw vfatdos dosvm dosend; do set -- "$@" "ms:$n" "w16:$n"; done
     set -- "$@" w16:vxx
 fi
 ref=${IFSCMP_REF:-$out/ref}; mkdir -p "$ref"; ref=$(cd "$ref" && pwd)
-"$root/tests/mk.sh" build/win386/IFSMGR.386 build/win386/VREDIR.386 build/dos/SMBCLI.EXE build/dos/VXX.386 build/dos/RAWDISK.COM > /dev/null
+"$root/tests/mk.sh" build/win386/IFSMGR.386 build/win386/VREDIR.386 build/dos/SMBCLI.EXE build/dos/VXX.386 build/dos/VXFS.386 build/dos/RAWDISK.COM > /dev/null
 # (a machine each, idle most of the time)
 jobs() { n=$(($(nproc) / 3)); [ "$n" -ge 4 ] || n=4; [ "$n" -le 12 ] || n=12; echo "$n"; }
 # (Microsoft's first: two cases want the same one)

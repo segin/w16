@@ -1,0 +1,5 @@
+# VXFS.386: a second local file system (tests/vxd/vxfs.c), an LE VxD with no device ID
+format windows vxd
+option quiet
+option nodefaultlibs
+export VXFS_DDB.1

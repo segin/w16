@@ -19,7 +19,7 @@
 
 void __cdecl blockdev_find(struct vregs *r);    /* BlockDev_Find_Int13_Drive: AL, back EDI */
 
-static fsproc fs[11] = { 0 };                   /* the first: the one that asked to be */
+static fsproc fs[11] = { 0 };                   /* the first: the one that is asked last */
 static vu32 nfs = 0;
 vu32 nlocal = 0;                                /* drives that are not DOS's now */
 
@@ -38,7 +38,8 @@ static struct { vu32 mark; vu16 id2, user; vu8 ours; } kept[NDRIVE] = { 0 };
 #define DPB_FREE    0x1F
 #define CDS_DPB     0x45
 
-/** @brief Service 1. @param first 1: wants to be asked first, number 0 @return its
+/** @brief Service 1. @param first 1: number 0, which is asked when no other
+ * wants a disk @return its
  * number, or -1 */
 vu32 __cdecl svc_register_local(fsproc f, vu32 version, vu32 first)
 {
@@ -159,7 +160,8 @@ static void mount(vu32 drive, vu32 bdd, vu32 start)
     struct vol *v = (struct vol *)mem(sizeof *v);
     vu8 *d = cds_of(sys_vm, drive);
     ioreq *p;
-    vu32 i, e = E_FUNC;
+    int i;
+    vu32 e = E_FUNC;
     if (!k || !v || !d) {
         if (k)
             call_free(k);
@@ -175,7 +177,7 @@ static void mount(vu32 drive, vu32 bdd, vu32 start)
     p->ax = 0x85 | drive << 8;
     copy(k->a.text, d + R16(d + CDS_END), 64);  /* DOS's directory there */
     k->a.text[63] = 0;
-    for (i = 0; i <= nfs && e; i++) {
+    for (i = nfs; i >= 0 && e; i--) {           /* the last one registered first, number 0 at the end */
         if (!fs[i])
             continue;
         p->path = k->a.text;

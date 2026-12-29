@@ -5,12 +5,14 @@ One active FAT16 partition, formatted with mtools, booting the DOS whose
 system files and boot sector are given. --os picks a DOS and puts its
 shell (COMMAND.COM) in the root too (the default: the environment's
 W16_DOS, else tddos): tddos (TD-DOS, MS-DOS 4.00 built from Microsoft's
-MIT-licensed source, tools/msdos-build.sh) or freedos (FreeDOS, from
-tools/freedos-fetch.sh in .tools/freedos/bin, or $W16_FREEDOS). --boot,
+MIT-licensed source, tools/msdos-build.sh), freedos (FreeDOS, from
+tools/freedos-fetch.sh in .tools/freedos/bin, or $W16_FREEDOS) or
+FILE.img: a copy of that disk image, one another DOS has formatted itself
+(its FORMAT /S; MS-DOS 3.30's is at most 32 MB), gets the files. --boot,
 --io and --dos give MS-DOS's files instead. The MBR is w16's own
 (tools/dos/mbr.asm).
 
-usage: mkhdd.py OUT.IMG --mbr MBR.BIN [--os freedos|tddos]
+usage: mkhdd.py OUT.IMG --mbr MBR.BIN [--os freedos|tddos|FILE.img]
                 [--boot MSBOOT.BIN --io IO.SYS --dos MSDOS.SYS]
                 [--cyl N] [FILE[=DEST] | DIR[=DEST]] ...
 Files land in the root, or at DEST (a DOS path such as WIN386/X.EXE);
@@ -20,6 +22,7 @@ a directory is copied recursively. Geometry: N cylinders x 16 heads x
 """
 import argparse
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -62,6 +65,39 @@ def mtools(*args, img):
     subprocess.run(args, check=True, env=env)
 
 
+def put_files(files, img):
+    """@brief Copies files and directories to the disk.
+    @param files FILE[=DEST] or DIR[=DEST] each
+    @param img the partition, as mtools takes it"""
+    made = set()
+
+    def parents(dest):
+        """@brief Make DEST's parent directories on the disk (mcopy does not).
+        @param dest a DOS path such as ADOBE/PHOTOSHP"""
+        parts = dest.replace('\\', '/').split('/')[:-1]
+        for i in range(1, len(parts) + 1):
+            d = '/'.join(parts[:i])
+            if d and d.upper() not in made:
+                made.add(d.upper())
+                env = dict(os.environ, MTOOLS_SKIP_CHECK='1', MTOOLS_NO_VFAT='1')
+                subprocess.run(('mmd', '-D', 's', '-i', img, '::' + d), env=env,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    for spec in files:
+        src, _, dest = spec.partition('=')
+        if dest:
+            parents(dest)
+        if os.path.isdir(src):
+            dest = dest or os.path.basename(src.rstrip('/'))
+            mtools('mcopy', '-i', img, '-s', src, '::' + dest, img=img)
+        else:
+            dest = dest or os.path.basename(src).upper()
+            # (-D o: a file given after a directory replaces the
+            # directory's copy, as "MAIN.CPL=WINDOWS/SYSTEM/MAIN.CPL" after
+            # the reference's WINDOWS; mtools would otherwise ask)
+            mtools('mcopy', '-D', 'o', '-i', img, src, '::' + dest, img=img)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('out')
@@ -74,6 +110,11 @@ def main():
     ap.add_argument('files', nargs='*')
     a = ap.parse_args()
     shell = None
+    ready = a.os or os.environ.get('W16_DOS') or ''
+    if not a.io and ready.endswith('.img'):
+        shutil.copyfile(ready, a.out)
+        put_files(a.files, '%s@@%d' % (a.out, SECTORS * 512))
+        return
     if a.io:
         if not (a.boot and a.dos):
             sys.exit('mkhdd: --io needs --boot and --dos')
@@ -123,33 +164,7 @@ def main():
         mtools('mattrib', '-i', img, '+s', '+h', '+r', '::' + name, img=img)
     if shell:
         mtools('mcopy', '-i', img, shell, '::COMMAND.COM', img=img)
-    made = set()
-
-    def parents(dest):
-        """@brief Make DEST's parent directories on the disk (mcopy does not).
-        @param dest a DOS path such as ADOBE/PHOTOSHP"""
-        parts = dest.replace('\\', '/').split('/')[:-1]
-        for i in range(1, len(parts) + 1):
-            d = '/'.join(parts[:i])
-            if d and d.upper() not in made:
-                made.add(d.upper())
-                env = dict(os.environ, MTOOLS_SKIP_CHECK='1', MTOOLS_NO_VFAT='1')
-                subprocess.run(('mmd', '-D', 's', '-i', img, '::' + d), env=env,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-    for spec in a.files:
-        src, _, dest = spec.partition('=')
-        if dest:
-            parents(dest)
-        if os.path.isdir(src):
-            dest = dest or os.path.basename(src.rstrip('/'))
-            mtools('mcopy', '-i', img, '-s', src, '::' + dest, img=img)
-        else:
-            dest = dest or os.path.basename(src).upper()
-            # (-D o: a file given after a directory replaces the
-            # directory's copy, as "MAIN.CPL=WINDOWS/SYSTEM/MAIN.CPL" after
-            # the reference's WINDOWS; mtools would otherwise ask)
-            mtools('mcopy', '-D', 'o', '-i', img, src, '::' + dest, img=img)
+    put_files(a.files, img)
 
 
 if __name__ == '__main__':
