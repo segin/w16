@@ -1,0 +1,36 @@
+# a DOS program swapped out: Windows does not end (its box has "w16" in it:
+# no shot), Close on its icon asks,
+# Cancel keeps it, OK ends it, and then Windows ends
+sleep 32
+key Right Right Right Right
+sleep 1
+key Return
+sleep 8
+key alt+Tab
+sleep 8
+key alt+F4
+sleep 2
+key Return
+sleep 3
+key Return
+sleep 2
+key alt+space
+sleep 1
+shot menu
+key c
+sleep 2
+shot ask
+key Escape
+sleep 2
+shot kept
+key alt+space
+sleep 1
+key c
+sleep 2
+key Return
+sleep 3
+shot gone
+key alt+F4
+sleep 3
+key Return
+sleep 8

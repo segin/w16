@@ -87,44 +87,43 @@ _woa_memtop:
         shl ax, cl
         retf
 
-; DWORD woa_diskfree(int drive): free bytes on a drive (1 = A:), INT 21h
-; AH=36h; 0 if the drive is invalid, FFFFFFFFh if more than that. The
-; cluster's bytes can be 10000h (128 sectors of 512: Windows 3.1's WINOLDAP
-; then switches without the disk-space warning, tests/winoldap.sh
-; bigclust), so the product is taken in 32 bits.
 extern DOS3CALL
-global _woa_diskfree
-_woa_diskfree:
+
+; @brief int woa_setattr(const char FAR *path, WORD attr): INT 21h AX=4301h.
+; @return 0, or DOS's error (2: there is no such file)
+global _woa_setattr
+_woa_setattr:
         push bp
         mov bp, sp
-        push bx
+        push ds
         push cx
-        push di
-        mov dl, [bp + 6]
-        mov ah, 36h
+        push dx
+        lds dx, [bp + 6]
+        mov cx, [bp + 10]
+        mov ax, 4301h
         call far DOS3CALL
-        cmp ax, 0FFFFh
-        je .bad
-        mul cx                          ; DX:AX = bytes a cluster
-        mov di, dx
-        mul bx                          ; low word * free clusters
-        mov cx, dx                      ; CX:AX = that
-        xchg ax, di                     ; AX = high word, DI = result's low
-        mul bx                          ; high word * free clusters
-        test dx, dx
-        jnz .max
-        add cx, ax
-        jc .max
-        mov ax, di
-        mov dx, cx
-        jmp .r
-.max:   mov ax, 0FFFFh
-        mov dx, ax
-        jmp .r
-.bad:   xor ax, ax
-        xor dx, dx
-.r:     pop di
+        jc .r
+        xor ax, ax
+.r:     pop dx
         pop cx
-        pop bx
+        pop ds
+        pop bp
+        retf
+
+; @brief int woa_delete(const char FAR *path): INT 21h AH=41h.
+; @return 0, or DOS's error
+global _woa_delete
+_woa_delete:
+        push bp
+        mov bp, sp
+        push ds
+        push dx
+        lds dx, [bp + 6]
+        mov ah, 41h
+        call far DOS3CALL
+        jc .r
+        xor ax, ax
+.r:     pop dx
+        pop ds
         pop bp
         retf

@@ -1,6 +1,7 @@
-/*
- * winoldap.c - w16's WINOLDAP.MOD: running DOS programs from Standard-mode
- * Windows (ARCHITECTURE.md 9.8). Public domain (CC0 1.0, LICENSE).
+/**
+ * @file winoldap.c
+ * @brief w16's WINOLDAP.MOD: running DOS programs from Standard-mode
+ *        Windows (ARCHITECTURE.md 9.8). Public domain (CC0 1.0, LICENSE).
  *
  * Everything here was observed black-box on Windows 3.1 (tests/worun.sh,
  * the WO probes; Microsoft's WINOLDAP.MOD, WSWAP.EXE and DSWAP.EXE were
@@ -21,6 +22,9 @@
 #ifndef GCW_ATOM
 #define GCW_ATOM (-32)
 #endif
+#ifndef SC_TASKLIST
+#define SC_TASKLIST 0xF130
+#endif
 #ifndef WM_GETHOTKEY
 #define WM_GETHOTKEY 0x0033
 #endif
@@ -37,7 +41,8 @@ extern WORD __cdecl woa_segsel(WORD seg);
 extern DWORD __cdecl woa_selbase(WORD sel);
 extern void __cdecl woa_switch(void);
 extern WORD __cdecl woa_memtop(void);
-extern DWORD __cdecl woa_diskfree(int drive);
+extern int __cdecl woa_setattr(const char FAR *path, WORD attr);
+extern int __cdecl woa_delete(const char FAR *path);
 /* shell/start.asm */
 extern int __cdecl dos_chdir(const char FAR *path);
 extern void __cdecl dos_setdrive(int drive);
@@ -47,10 +52,15 @@ extern void __cdecl dos_setdrive(int drive);
 #define B_GRABBER   0x087       /* the 286 grabber's path */
 #define B_SWAPDIR   0x0D7       /* swap directories (WIN.COM) */
 #define B_SWAPDIR2  0x11B
-#define B_172       0x172       /* WSWAP: 08h when the switch failed */
+#define B_169       0x169       /* the most XMS a session wants, bytes, when two or more do */
+#define B_171       0x171       /* the DOS error of a program that did not start */
+#define B_172       0x172       /* why the switch failed (SWERR_*), 0: it did not */
 #define B_173       0x173       /* FFFFh as a switch starts */
 #define B_177       0x177
-#define B_178       0x178       /* bit 08h: Ctrl+Esc (run the Task List) */
+#define B_178       0x178       /* flags: */
+#define BF_NETASYNC 0x04        /*   [NonWindowsApp] NetAsynchSwitching=1 */
+#define BF_TASKLIST 0x08        /*   Ctrl+Esc: run the Task List */
+#define BF_XMSSWAP  0x80        /*   two or more sessions use XMS */
 #define B_17A       0x17A       /* 0Fh 10h (the title screen's colours) tasks windows */
 #define B_COUNT     0x17C       /* tasks in the list (not counting Windows') */
 #define B_17D       0x17D       /* those of them that are Windows' windows */
@@ -63,7 +73,8 @@ extern void __cdecl dos_setdrive(int drive);
 #define NREC        16          /* records 0-15; 15 is Windows itself */
 #define R_WINDOWS   15
 #define R_1F        0x1F        /* a DOS program's KB Required (word) */
-#define R_21        0x21        /* FFFFFFFFh for a Windows application's */
+#define R_21        0x21        /* XMS KB required, limit; FFFFFFFFh for a Windows application's */
+#define R_23        0x23
 #define R_25        0x25        /* its shortcut key: E0h or 0, the scan code, */
 #define R_26        0x26        /* 02h Shift, 04h Ctrl, 08h Alt */
 #define R_27        0x27
@@ -87,6 +98,8 @@ static char program[128];       /* full path */
 static char tail[130];          /* command tail text (DOS allows 127) */
 static char grabber[128];
 static BOOL started, ended;
+static BOOL comm_open;          /* a Windows program has a COM port open, and the user went on */
+static BOOL net_async;
 static DWORD linear;
 static HGLOBAL hbuf;
 
@@ -99,11 +112,12 @@ static int message(int id, UINT flags)
     return MessageBox(hwnd, sbuf, title[0] ? title : "WINOLDAP", flags);
 }
 
-/* string 9: "X" becomes the drive letter, the K figure goes after
-   "Desired disk space:" (as Windows 3.1 shows them) */
-static void disk_message(char drive, WORD kb)
+/** @brief String 9 with the swap drives and the space wanted. */
+static void disk_message(void)
 {
-    char *p, num[12];
+    char *p, text[12];
+    char d1 = blk[B_SWAPDIR] & 0xDF, d2 = blk[B_SWAPDIR2] & 0xDF;
+    WORD kb = (WORD)((((DWORD)*(WORD FAR *)(blk + B_DOSMEM) << 4) + 1023) >> 10);
     int i;
     LoadString(hinst, IDS_NODISK, sbuf, sizeof sbuf);
     for (p = sbuf; *p && *p != 'X'; p++)
@@ -112,15 +126,21 @@ static void disk_message(char drive, WORD kb)
         *p = ' ';
         for (i = 1; i < 20 && p[i] == ' '; i++)
             ;
-        if (i == 20)
-            p[20] = drive;
+        if (i == 20) {
+            text[0] = d1;
+            text[1] = 0;
+            if (d2 != d1 && d2 >= 'A' && d2 <= 'Z')
+                wsprintf(text, "%c or %c", d1, d2);
+            for (i = 0; text[i] && p[20 + i] == ' '; i++)
+                p[20 + i] = text[i];
+        }
     }
     for (p = sbuf; *p && *p != ':'; p++)
         ;
     if (*p) {
-        wsprintf(num, " %u K", kb);
-        for (i = 0; num[i] && p[1 + i]; i++)
-            p[1 + i] = num[i];
+        wsprintf(text, " %u K", kb);
+        for (i = 0; text[i] && p[1 + i]; i++)
+            p[1 + i] = text[i];
     }
     MessageBox(hwnd, sbuf, title, MB_OK | MB_ICONEXCLAMATION);
 }
@@ -189,6 +209,65 @@ static BOOL get_env(const char *name, char *out, int max)
         e += lstrlen(e) + 1;
     }
     return FALSE;
+}
+
+/**
+ * @brief Environment variables in a string: %NAME% becomes its value, a name
+ *        there is none of stays as it is.
+ * @param s   the string, changed
+ * @param max its size
+ */
+static void expand(char *s, int max)
+{
+    char out[130], name[32], value[128];
+    int i = 0, n = 0, k;
+    while (s[i] && n < (int)sizeof out - 1) {
+        if (s[i] == '%') {
+            for (k = 0; s[i + 1 + k] && s[i + 1 + k] != '%' && k < (int)sizeof name - 1; k++)
+                name[k] = s[i + 1 + k];
+            name[k] = 0;
+            if (k && s[i + 1 + k] == '%' && get_env(name, value, sizeof value)) {
+                lstrcpyn(out + n, value, sizeof out - n);
+                n += lstrlen(out + n);
+                i += k + 2;
+                continue;
+            }
+        }
+        out[n++] = s[i++];
+    }
+    out[n] = 0;
+    lstrcpyn(s, out, max);
+}
+
+/* ---- COM ports ---- */
+
+/** @brief Has a Windows program one of COM1 to COM4 open? */
+static BOOL comm_in_use(void)
+{
+    char name[6];
+    int i, id;
+    lstrcpy(name, "COM1");
+    for (i = 0; i < 4; i++, name[3]++) {
+        id = OpenComm(name, 0, 0);
+        if (id >= 0)
+            CloseComm(id);
+        else if (id == IE_OPEN)
+            return TRUE;
+    }
+    return FALSE;
+}
+
+/**
+ * @brief Tells COMM.DRV about a switch while a Windows program has a port open.
+ * @param ord 17 before it (SUSPENDOPENCOMMPORTS), 18 after it
+ *            (REACTIVATEOPENCOMMPORTS: what is left to send goes on)
+ */
+static void comm_tell(int ord)
+{
+    HMODULE m = GetModuleHandle("COMM");
+    FARPROC f = m && comm_open ? GetProcAddress(m, (LPCSTR)MAKELP(0, ord)) : NULL;
+    if (f)
+        ((void (FAR PASCAL *)(void))f)();
 }
 
 /* ---- the block ---- */
@@ -315,7 +394,7 @@ static void add_window(HWND w)
     q[R_KIND] = 0x28;
     q[R_SESSION] = R_WINDOWS;
     q[R_2C] = 0x10;
-    q[R_2D] = 0;
+    q[R_2D] = recp(R_WINDOWS)[R_2D];    /* Windows was swapped out before, and where */
     q[R_NEXT] = recp(R_WINDOWS)[R_NEXT];
     recp(R_WINDOWS)[R_NEXT] = (BYTE)r;
     blk[B_COUNT]++;
@@ -468,12 +547,304 @@ static void rec_pif(BYTE FAR *r)
         k |= 0x10;
     r[R_FLAGS] = fl;
     r[R_KIND] = k;
+    *(WORD FAR *)(r + R_21) = pif.xmsreq;
+    *(WORD FAR *)(r + R_23) = pif.xmslim;
+}
+
+/**
+ * @brief Tells the switchers whether DOS programs share extended memory:
+ *        with two or more of them each one's goes to its swap file.
+ */
+static void count_xms(void)
+{
+    WORD most = 0, kb;
+    int r, n = 0;
+    for (r = 0; r < R_WINDOWS; r++) {
+        BYTE FAR *q = recp(r);
+        if (q[R_KIND] & 0xA0)           /* free, or a window's */
+            continue;
+        kb = max(*(WORD FAR *)(q + R_21), *(WORD FAR *)(q + R_23));
+        if (kb)
+            n++;
+        most = max(most, kb);
+    }
+    blk[B_178] &= ~BF_XMSSWAP;
+    *(DWORD FAR *)(blk + B_169) = 0;
+    if (n > 1) {
+        blk[B_178] |= BF_XMSSWAP;
+        *(DWORD FAR *)(blk + B_169) = (DWORD)most << 10;
+    }
+}
+
+/* ---- the clipboard ----
+
+   DSWAP and WINOLDAP hand each other text through files in the second swap
+   directory: a screen copied with PrtSc in a DOS program (~WOAFFFE.TMP: a
+   word 1 for text, a word its length with these four bytes, the text in the
+   OEM character set) and keys to type into it (~WOAFFFF.TMP: for each
+   character a byte and its scan code). */
+
+#define FILE_COPIED "~WOAFFFE.TMP"
+#define FILE_KEYS   "~WOAFFFF.TMP"
+#define HIDDEN      0x03                /* read-only and hidden */
+
+/** @brief The path of a file in the second swap directory. */
+static void swap_path(char *out, const char *name)
+{
+    int i;
+    for (i = 0; i < 68 && blk[B_SWAPDIR2 + i]; i++)
+        out[i] = blk[B_SWAPDIR2 + i];
+    lstrcpy(out + i, name);
+}
+
+/**
+ * @brief Reads the copied screen.
+ * @param f the file
+ * @return its text in a global block, 0: no text, or no memory; *fail set
+ *         for the latter
+ */
+static HGLOBAL copied_text(HFILE f, BOOL *fail)
+{
+    WORD head[2];
+    HGLOBAL h;
+    WORD n;
+    if (_lread(f, (LPSTR)head, 4) != 4 || head[0] != 1 || head[1] <= 4)
+        return NULL;
+    n = head[1] - 4;
+    h = GlobalAlloc(GMEM_MOVEABLE | GMEM_DDESHARE | GMEM_ZEROINIT, (DWORD)n + 1);
+    if (h) {
+        UINT got = _lread(f, GlobalLock(h), n);
+        GlobalUnlock(h);
+        if (got == n)
+            return h;
+        GlobalFree(h);
+    }
+    *fail = TRUE;
+    return NULL;
+}
+
+/** @brief A screen copied in the DOS program goes to the clipboard, as CF_OEMTEXT. */
+static void take_copied(void)
+{
+    char path[84];
+    HGLOBAL h;
+    HFILE f;
+    BOOL fail = FALSE;
+    swap_path(path, FILE_COPIED);
+    if (woa_setattr(path, 0))           /* there is none */
+        return;
+    f = _lopen(path, OF_READ);
+    if (f == HFILE_ERROR)
+        return;
+    h = copied_text(f, &fail);
+    _lclose(f);
+    woa_delete(path);
+    if (h) {
+        if (OpenClipboard(hwnd)) {
+            EmptyClipboard();
+            SetClipboardData(CF_OEMTEXT, h);
+            CloseClipboard();
+        } else {
+            GlobalFree(h);
+            fail = TRUE;
+        }
+    }
+    if (fail)
+        message(IDS_NOCOPY, MB_OK | MB_ICONEXCLAMATION);
+}
+
+/** @brief A message about pasting: 3.1's have the title "Error". */
+static void paste_error(int id)
+{
+    LoadString(hinst, id, sbuf, sizeof sbuf);
+    MessageBox(hwnd, sbuf, NULL, MB_OK | MB_ICONEXCLAMATION);
+}
+
+/**
+ * @brief Writes text as the keys that type it.
+ * @param f the file
+ * @param h the text, in the OEM character set, to its zero or its end
+ * @return FALSE: the disk is full
+ */
+static BOOL write_keys(HFILE f, HGLOBAL h)
+{
+    BYTE keys[256];
+    LPSTR base = GlobalLock(h);
+    DWORD size = GlobalSize(h), at;
+    BOOL ok = TRUE;
+    int n = 0;
+    for (at = 0; ok; at++) {
+        /* (selectors of a big block are 8 apart) */
+        BYTE c = at < size ? *(BYTE FAR *)MAKELP(SELECTOROF(base) + HIWORD(at) * 8, LOWORD(at)) : 0;
+        if (c) {
+            BYTE scan = LOBYTE(LOWORD(OemKeyScan(c)));
+            keys[n++] = c;
+            keys[n++] = scan == 0xFF ? 0 : scan;
+        }
+        if (n == sizeof keys || (!c && n)) {
+            ok = _lwrite(f, (LPCSTR)keys, n) == (UINT)n;
+            n = 0;
+        }
+        if (!c)
+            break;
+    }
+    GlobalUnlock(h);
+    return ok;
+}
+
+/**
+ * @brief Paste in the icon's menu: the clipboard's text goes to DSWAP as
+ *        keys, and the DOS program comes back. (3.1 switches also when the
+ *        disk was full, and types what fitted; w16 stays.)
+ */
+static void paste(void)
+{
+    char path[84];
+    HGLOBAL h;
+    HFILE f;
+    int error = 0;
+    if (!OpenClipboard(hwnd)) {
+        paste_error(IDS_NOCOPY);
+        return;
+    }
+    h = GetClipboardData(CF_OEMTEXT);
+    if (!h)
+        h = GetClipboardData(CF_TEXT);
+    if (!h)
+        error = IDS_ONLYTEXT;
+    else {
+        swap_path(path, FILE_KEYS);
+        woa_setattr(path, 0);           /* (one never typed) */
+        f = _lcreat(path, 0);
+        if (f == HFILE_ERROR)
+            error = IDS_PASTEDISK;
+        else {
+            if (!write_keys(f, h))
+                error = IDS_PASTEDISK;
+            _lclose(f);
+            if (error)
+                woa_delete(path);
+            else
+                woa_setattr(path, HIDDEN);
+        }
+    }
+    CloseClipboard();
+    if (error)
+        paste_error(error);
+    else
+        PostMessage(hwnd, WM_QUERYOPEN, 0, 0L);
+}
+
+/** @brief Puts Paste into the icon's menu, above Close. */
+static void add_paste(void)
+{
+    HMENU m = GetSystemMenu(hwnd, FALSE);
+    char item[32];
+    LoadString(hinst, IDS_PASTE, item, sizeof item);
+    InsertMenu(m, SC_CLOSE, MF_BYCOMMAND | MF_STRING, IDM_PASTE, item);
+    InsertMenu(m, SC_CLOSE, MF_BYCOMMAND | MF_SEPARATOR, 0, NULL);
+}
+
+/** @brief Paste is there for text, unless the PIF allows no screen exchange. */
+static void enable_paste(void)
+{
+    BOOL can = (IsClipboardFormatAvailable(CF_OEMTEXT) || IsClipboardFormatAvailable(CF_TEXT)) &&
+               !(pif.w_16f & 0x10);
+    EnableMenuItem(GetSystemMenu(hwnd, FALSE), IDM_PASTE, MF_BYCOMMAND | (can ? MF_ENABLED : MF_GRAYED));
+}
+
+/* ---- a switch that failed ---- */
+
+/* block 172h (WSWAP's and DSWAP's) */
+#define SWERR_CONVMEM   0x03            /* less memory than KB Required */
+#define SWERR_NOXMS     0x05
+#define SWERR_LOWXMS    0x06
+#define SWERR_DISK      0x08
+#define SWERR_CANNOT    0x09
+#define SWERR_GRABBER   0x0B
+#define SWERR_SWAPIN    0x0E            /* the swap file cannot be read */
+#define SWERR_EXEC      0x10            /* 171h: DOS's error */
+#define SWERR_NETBIOS   0x52            /* a NetBIOS request is pending */
+#define SWERR_REFUSED   0x53            /* a task switcher client said no */
+
+/** @brief The message for a program DOS did not start. @param e DOS's error */
+static int exec_message(BYTE e)
+{
+    switch (e) {
+    case 2: return IDS_NOFILE;
+    case 3: return IDS_NOPATH;
+    case 5: return IDS_NOACCESS;
+    case 8: return IDS_NOMEM2;
+    case 10: return IDS_EXEC10;
+    case 11: return IDS_EXEC11;
+    }
+    return IDS_EXECOTHER;
+}
+
+/** @brief SYSTEM.INI [standard] NetHeapSize= becomes 2 KB more, for the next start. */
+static void more_netheap(void)
+{
+    char num[8];
+    wsprintf(num, "%u", GetPrivateProfileInt("standard", "netheapsize", 0, "SYSTEM.INI") + 2);
+    WritePrivateProfileString("standard", "netheapsize", num, "SYSTEM.INI");
+}
+
+/**
+ * @brief Says why a switch failed.
+ * @param code   block 172h
+ * @param resume it was to a program that runs already
+ * @return TRUE when the program is still there to be tried again
+ */
+static BOOL switch_failed(BYTE code, BOOL resume)
+{
+    int id = IDS_NOMEMORY;
+    switch (code) {
+    case 0x01:
+    case 0x02: id = IDS_NOMEM; break;
+    case SWERR_CONVMEM: id = IDS_NOMEMPIF; break;
+    case SWERR_NOXMS: id = IDS_NOHIMEM; break;
+    case SWERR_LOWXMS: id = IDS_NOXMS; break;
+    case SWERR_DISK:
+        disk_message();
+        return resume;
+    case SWERR_CANNOT: id = IDS_CANNOTRUN; break;
+    case SWERR_GRABBER: id = IDS_NOGRABBER; break;
+    case SWERR_SWAPIN: id = IDS_NORESUME; break;
+    case SWERR_EXEC: id = exec_message(blk[B_171]); break;
+    case SWERR_NETBIOS:
+        message(IDS_NETWORK, MB_OK | MB_ICONEXCLAMATION);
+        more_netheap();
+        return resume;
+    case SWERR_REFUSED:
+        message(resume ? IDS_NOTBACK : IDS_PREVENTED, MB_OK | MB_ICONEXCLAMATION);
+        return resume;
+    }
+    message(id, MB_OK | MB_ICONEXCLAMATION);
+    return FALSE;
+}
+
+/** @brief The program's swap file goes (a program ended from Windows, or lost). */
+static void delete_swap_file(void)
+{
+    BYTE FAR *r = recp(rec);
+    int off = r[R_2D] == 2 ? B_SWAPDIR2 : B_SWAPDIR, i;
+    WORD id = *(WORD FAR *)(r + R_SESSION);
+    char path[84];
+    if (!r[R_2D] || !LOBYTE(id) && !HIBYTE(id))
+        return;
+    for (i = 0; i < 68 && blk[off + i]; i++)
+        path[i] = blk[off + i];
+    wsprintf(path + i, "~WOA%04X.TMP", id);
+    woa_setattr(path, 0);
+    woa_delete(path);
 }
 
 /* ---- the switch ---- */
 static void do_switch(void)
 {
     HWND target;
+    BOOL resume = started;
+    BYTE error;
     /* the buffer WSWAP keeps Windows' low memory in while the program
        runs: allocated for each switch and freed after it, as Windows 3.1's
        (its INT 31h 0006h comes before every INT 2Fh 4B80h, and the address
@@ -502,7 +873,9 @@ static void do_switch(void)
     }
     blk[B_172] = 0;                 /* (00h as each switch starts: WO2) */
     blk[B_173] = blk[B_173 + 1] = 0xFF;
-    blk[B_178] &= ~0x08;
+    blk[B_178] &= ~(BF_TASKLIST | BF_NETASYNC);
+    if (net_async)
+        blk[B_178] |= BF_NETASYNC;
     blk[B_17E] = R_WINDOWS;
     list_windows(started ? 0 : 1);
     if (!started) {
@@ -537,8 +910,10 @@ static void do_switch(void)
         move_front(rec);
     linear = woa_selbase(SELECTOROF(GlobalLock(hbuf)));
     *(DWORD FAR *)(blk + B_LINEAR) = linear;
+    count_xms();
     started = TRUE;
     debug_block();
+    comm_tell(17);
     DisableOEMLayer();
     woa_switch();
     /* DOSX's path back at 189h: Microsoft's WINOLDAP leaves it there
@@ -551,21 +926,26 @@ static void do_switch(void)
     if (dosx_path[0])
         put_string(B_PROGRAM, dosx_path, B_RECORDS - B_PROGRAM);
     EnableOEMLayer();
+    comm_tell(18);
+    comm_open = FALSE;
     GlobalUnlock(hbuf);
     GlobalFree(hbuf);
     hbuf = NULL;
-    if (blk[B_172] && recp(rec)[R_KIND] != 0x80) {
-        /* the switch failed (172h = 08h with no room for the swap file,
-           after the disk-space warning): Windows 3.1's WINOLDAP ends then
-           and its icon goes. UNVERIFIED: what it does with the record;
-           w16 gives it back */
-        drop_record(rec);
-    }
+    take_copied();
+    error = blk[B_172];
     /* the window to go to; the windows' records are gone then */
     target = NULL;
     if (blk[B_17E] < R_WINDOWS && (recp(blk[B_17E])[R_KIND] & 0xA0) == 0x20)
         target = (HWND)*(WORD FAR *)(recp(blk[B_17E]) + R_HWND);
     drop_windows();
+    if (error) {
+        if (switch_failed(error, resume) && recp(rec)[R_KIND] != 0x80)
+            return;                             /* its icon stays */
+        if (recp(rec)[R_KIND] != 0x80) {
+            delete_swap_file();
+            drop_record(rec);
+        }
+    }
     if (recp(rec)[R_KIND] == 0x80) {            /* the program has ended */
         ended = TRUE;
         *(WORD FAR *)(recp(rec) + R_HWND) = 0xFFFF;
@@ -578,41 +958,77 @@ static void do_switch(void)
        (as with Windows 3.1: with two prompts swapped out, Alt+Tab returned
        to the one left last); an icon is opened (3.1: SWHK's messages). Record 15, Windows
        itself (Alt+Shift+Esc): all as it was left */
-    if (!(blk[B_178] & 0x08)) {     /* (after Ctrl+Esc: the Task List) */
-        if (target && target != hwnd && IsWindow(target) && target != GetDesktopWindow()) {
-            BringWindowToTop(hwnd);
-            if (IsIconic(target))
-                ShowWindow(target, SW_SHOWNORMAL);
-            else
-                SetWindowPos(target, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
-        }
-    }
-    if (blk[B_178] & 0x08) {                    /* Ctrl+Esc */
-        /* the Task List as USER starts it: SYSTEM.INI [boot] taskman.exe=
-           with "0 0" (probe TM1 as taskman.exe= on 3.1: Microsoft's
-           WINOLDAP's Ctrl+Esc ran it with that command line, SW_SHOWNORMAL;
-           ARCHITECTURE.md 15.5) */
-        char cmd[0x92];
-        int n = GetPrivateProfileString("boot", "taskman.exe", "taskman.exe", cmd, 0x82, "SYSTEM.INI");
-        lstrcpy(cmd + n, " 0 0");
-        WinExec(cmd, SW_SHOWNORMAL);
+    if (blk[B_178] & BF_TASKLIST) {             /* Ctrl+Esc: the Task List, by USER */
+        blk[B_178] &= ~BF_TASKLIST;
+        PostMessage(hwnd, WM_SYSCOMMAND, SC_TASKLIST, 0L);
+    } else if (target && target != hwnd && IsWindow(target) && target != GetDesktopWindow()) {
+        BringWindowToTop(hwnd);
+        if (IsIconic(target))
+            ShowWindow(target, SW_SHOWNORMAL);
+        else
+            SetWindowPos(target, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
     }
 }
 
+/**
+ * @brief The switch, but for a program that is to come back while a Windows
+ *        program has a COM port open: the user is asked first.
+ */
+static void ask_and_switch(void)
+{
+    if (started && comm_in_use()) {
+        LoadString(hinst, IDS_COMMAGAIN, sbuf, sizeof sbuf);
+        if (MessageBox(NULL, sbuf, title, MB_YESNO | MB_ICONEXCLAMATION) != IDYES)
+            return;
+        comm_open = TRUE;
+    }
+    do_switch();
+}
+
+/**
+ * @brief Close, for a program that is swapped out: it can be ended from here.
+ * @return TRUE when it was
+ */
+static BOOL end_program(void)
+{
+    if (message(IDS_STILLACTIVE, MB_OKCANCEL | MB_ICONEXCLAMATION) != IDOK)
+        return FALSE;
+    delete_swap_file();
+    drop_record(rec);
+    ended = TRUE;
+    return TRUE;
+}
+
 /* ---- the window ---- */
+
+/**
+ * @brief Draws the icon. The window has its title from the first time on
+ *        only (3.1's: before that the Task List, which comes up with
+ *        Ctrl+Esc, does not list it: probe TM1, ARCHITECTURE.md 15.5).
+ */
+static void paint_icon(void)
+{
+    static BOOL titled;
+    PAINTSTRUCT ps;
+    HDC dc;
+    if (!titled) {
+        titled = TRUE;
+        SetWindowText(hwnd, title);
+    }
+    dc = BeginPaint(hwnd, &ps);
+    DefWindowProc(hwnd, WM_ICONERASEBKGND, (WPARAM)dc, 0L);
+    DrawIcon(dc, 0, 0, LoadIcon(hinst, MAKEINTRESOURCE(1)));
+    EndPaint(hwnd, &ps);
+}
+
 LRESULT FAR PASCAL WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg) {
-    /* no text to WM_GETTEXT (3.1: GetWindowText of Microsoft's WINOLDAP's
-       window gives "", probe TM1, and the Task List does not list it,
-       while USER titles its icon with the program's name, the window's
-       own text: ARCHITECTURE.md 15.5) */
-    case WM_GETTEXT:
-        if (wp && lp)
-            *(LPSTR)lp = 0;
+    case WM_PAINT:
+        paint_icon();
         return 0;
-    case WM_GETTEXTLENGTH:
-        return 0;
+    case WM_QUERYDRAGICON:
+        return (LRESULT)(WORD)LoadIcon(hinst, MAKEINTRESOURCE(1));
     case WM_QUERYOPEN:
         PostMessage(h, WM_USER, 0, 0);
         return FALSE;
@@ -621,28 +1037,28 @@ LRESULT FAR PASCAL WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             PostMessage(h, WM_USER, 0, 0);
             return 0;
         }
-        if ((wp & 0xFFF0) == SC_CLOSE) {
-            message(IDS_STILLACTIVE, MB_OK | MB_ICONEXCLAMATION);
-            return 0;
-        }
+        enable_paste();
+        if (wp == IDM_PASTE)
+            paste();
         break;
     case WM_QUERYENDSESSION:
+        if (!started || ended)
+            return TRUE;
         message(IDS_QUITFIRST, MB_OK | MB_ICONEXCLAMATION);
         return FALSE;
     case WM_CLOSE:
-        if (!ended) {
-            message(IDS_STILLACTIVE, MB_OK | MB_ICONEXCLAMATION);
+        if (started && !ended && !end_program())
             return 0;
-        }
         break;
     case WM_TIMER:
         KillTimer(h, 1);
         /* fall through */
     case WM_USER:
         if (!ended)
-            do_switch();
+            ask_and_switch();
         return 0;
     case WM_DESTROY:
+        ended = TRUE;
         PostQuitMessage(0);
         return 0;
     }
@@ -669,6 +1085,30 @@ BOOL FAR PASCAL DialogProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 }
 
 /* ---- start-up ---- */
+
+/** @brief Has a tail a switch? @param t the tail @param c its letter, small */
+static BOOL has_switch(const char *t, char c)
+{
+    for (; *t; t++)
+        if (t[0] == '/' && (t[1] | 0x20) == c)
+            return TRUE;
+    return FALSE;
+}
+
+/** @brief SYSTEM.INI [NonWindowsApp] CommandEnvSize=: COMMAND.COM's /E, if it has none. */
+static void add_envsize(void)
+{
+    char t2[sizeof tail + 12];
+    UINT n;
+    if (lstrcmpi(base_name(program), "COMMAND.COM") || has_switch(tail, 'e') || lstrlen(tail) + 9 > 80)
+        return;
+    n = GetPrivateProfileInt("NonWindowsApp", "CommandEnvSize", 0, "SYSTEM.INI");
+    if (!n)
+        return;
+    wsprintf(t2, " /e:%u%s%s", n, (LPSTR)(tail[0] && tail[0] != ' ' ? " " : ""), (LPSTR)tail);
+    lstrcpyn(tail, t2, sizeof tail);
+}
+
 static BOOL setup(LPSTR cmd)
 {
     char path[128], args[130], name[80 + 4];
@@ -759,6 +1199,10 @@ static BOOL setup(LPSTR cmd)
     /* the title: the PIF's, else the PIF's (or the program's) name in
        capitals (3.1: a blank title in C:\PROBE.PIF gave "PROBE") */
     lstrcpy(title, pif.title);
+    expand(title, sizeof title);
+    expand(pif.program, sizeof pif.program);
+    expand(pif.directory, sizeof pif.directory);
+    expand(pif.params, sizeof pif.params);
     if (!title[0]) {
         stem(path, title, sizeof title);
         AnsiUpper(title);
@@ -801,15 +1245,16 @@ static BOOL setup(LPSTR cmd)
         lstrcpyn(t2 + 1, tail, sizeof t2 - 1);
         lstrcpy(tail, t2);
     }
-    /* a batch file named by a PIF runs through COMMAND.COM: " /c FILE"
-       and a blank before the parameters (3.1: Z:\COMMAND.COM, " /c
-       C:\WC1.BAT  stdargs") */
-    if (has_ext(path, ".PIF") && has_ext(program, ".BAT") && get_env("COMSPEC", name, sizeof name)) {
+    /* a batch file, started by itself or named by a PIF, runs through
+       COMMAND.COM: " /c FILE" and a blank before the parameters (3.1:
+       Z:\COMMAND.COM, " /c C:\WC1.BAT  stdargs", " /c C:\T.BAT x y") */
+    if (has_ext(program, ".BAT") && get_env("COMSPEC", name, sizeof name)) {
         char t2[sizeof program + sizeof tail + 8];   /* (140 was overrun: H3) */
         wsprintf(t2, " /c %s %s", (LPSTR)program, (LPSTR)tail);
         lstrcpyn(tail, t2, sizeof tail);
         lstrcpy(program, name);
     }
+    add_envsize();
     /* the PIF's start-up directory becomes the current one (WC1 under
        Windows 3.1 found itself in it); the switch block has no field for
        it */
@@ -822,13 +1267,22 @@ static BOOL setup(LPSTR cmd)
         }
     }
 
+    net_async = GetPrivateProfileInt("NonWindowsApp", "NetAsynchSwitching", 0, "SYSTEM.INI") == 1;
+    if (comm_in_use()) {                /* characters may be lost meanwhile */
+        LoadString(hinst, IDS_COMMBUSY, sbuf, sizeof sbuf);
+        if (MessageBox(NULL, sbuf, program, MB_YESNO | MB_ICONEXCLAMATION) != IDYES)
+            return FALSE;
+        comm_open = TRUE;
+    }
+
     /* the icon (Windows 3.1's shows while its later messages are up) */
-    hwnd = CreateWindow("WOA", title,
+    hwnd = CreateWindow("WOA", "",
                         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPSIBLINGS | WS_MINIMIZE,
                         CW_USEDEFAULT, 0, CW_USEDEFAULT, 0, NULL, NULL, hinst, NULL);
     if (!hwnd)
         return FALSE;
     ShowWindow(hwnd, SW_SHOWMINNOACTIVE);
+    add_paste();
 
     /* KERNEL closes the files it keeps open (module files): Windows 3.1's
        WINOLDAP does it here (DOSBox-X file log: they all close after the
@@ -843,19 +1297,6 @@ static BOOL setup(LPSTR cmd)
     if (!name[0] || !exists(name, grabber)) {
         message(IDS_NOGRABBER, MB_OK | MB_ICONEXCLAMATION);
         return FALSE;
-    }
-    /* room for the program's swap file on the swap drive: the memory DOS
-       programs get (block 183h, paragraphs; 96ACh = 603 K in DOSBox),
-       observed with no TEMP and no hard disk: "A", "603 K" */
-    {
-        DWORD need = (DWORD)*(WORD FAR *)(blk + B_DOSMEM) << 4;
-        char d = blk[B_SWAPDIR];
-        if (d >= 'a' && d <= 'z')
-            d -= 'a' - 'A';
-        if (d >= 'A' && d <= 'Z' && woa_diskfree(d - 'A' + 1) < need) {
-            /* a warning: Windows 3.1's switches all the same (WO2) */
-            disk_message(d, (WORD)((need + 1023) >> 10));
-        }
     }
     if (free_record() < 0) {
         message(IDS_TOOMANY, MB_OK | MB_ICONEXCLAMATION);
@@ -876,7 +1317,7 @@ int PASCAL WinMain(HINSTANCE hi, HINSTANCE hprev, LPSTR cmd, int show)
         wc.lpfnWndProc = WndProc;
         wc.cbClsExtra = wc.cbWndExtra = 0;
         wc.hInstance = hi;
-        wc.hIcon = LoadIcon(hi, MAKEINTRESOURCE(1));
+        wc.hIcon = NULL;                /* (paint_icon) */
         wc.hCursor = LoadCursor(NULL, IDC_ARROW);
         wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
         wc.lpszMenuName = NULL;

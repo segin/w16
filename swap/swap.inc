@@ -9,6 +9,8 @@ B_TAIL      equ 005h        ; the program's command tail (length, text, CR)
 B_GRABBER   equ 087h        ; the 286 grabber's path
 B_SWAP1     equ 0D7h        ; the swap directory, with a trailing "\"
 B_SWAP2     equ 11Bh        ; the second directory
+B_MIN1      equ 15Fh        ; KB to leave free there (MinUserDiskSpace=),
+B_MIN2      equ 161h        ; and in the second directory
 B_WINSID    equ 16Dh        ; Windows' swap file number while it is out
 B_RUNS      equ 16Fh        ; 1 once WSWAP ran, one more for each program
 B_RC        equ 171h        ; Windows' exit code
@@ -32,7 +34,7 @@ R_KIND      equ 29h         ; 80h free, 00h DOS program, 28h Windows
 R_NEXT      equ 2Ah         ; the next record in switching order
 R_SESS      equ 2Bh         ; its session (swap file number, low byte)
 R_SESSHI    equ 2Ch         ; 10h (swap file number, high byte)
-R_SWAPPED   equ 2Dh         ; 1 once the session has been swapped out
+R_SWAPPED   equ 2Dh         ; the swap directory its file is in, 1 or 2 (0: none)
 R_HWND      equ 30h
 REC_WIN     equ 15          ; record 15 is Windows itself
 SESS_WIN    equ 0Fh         ; Windows' session
@@ -350,14 +352,17 @@ dir_name:
         ret
 
 ; @brief Makes a session's swap file's name in r_name: the swap directory
-; (block D7h), "~WOA", the session's number in hexadecimal, ".TMP".
+; [swap_dir] says, "~WOA", the session's number in hexadecimal, ".TMP".
 ; @param AX the session; DS = CS
 ; @return ES = CS; AX, BX, SI, DI changed
 put_name:
         mov bx, ax
         call get_blk
         lea si, [di + B_SWAP1]
-        call dir_name
+        cmp byte [swap_dir], 2
+        jne .d
+        lea si, [di + B_SWAP2]
+.d:     call dir_name
         mov si, s_swap
         movsw
         movsw
@@ -370,8 +375,59 @@ put_name:
         movsw
         movsb
         ret
+swap_dir:   db 1                ; 1 the first swap directory, 2 the second
 s_swap: db '~WOA'
 s_tmp:  db '.TMP', 0
+
+; @brief Looks for room for a swap file: 1 KB more than it needs, and what
+; MinUserDiskSpace= leaves to the user, in the first swap directory, else in
+; the second.
+; @param DX:AX the file's bytes; DS = CS
+; @return CF clear when there is room, [swap_dir] where; AX, BX, CX, DX, SI,
+; DI, ES changed
+swap_room:
+        mov [.want], ax
+        mov [.want + 2], dx
+        mov byte [swap_dir], 1
+        call get_blk
+        lea si, [di + B_SWAP1]
+        mov bx, [es:di + B_MIN1]
+        call .try
+        jnc .r
+        mov byte [swap_dir], 2
+        call get_blk
+        lea si, [di + B_SWAP2]
+        mov bx, [es:di + B_MIN2]
+        call .try
+        jnc .r
+        mov byte [swap_dir], 1
+        stc
+.r:     ret
+.try:   inc bx
+        mov ax, 1024
+        mul bx
+        add ax, [.want]
+        adc dx, [.want + 2]
+        push dx
+        push ax
+        mov dl, [es:si]
+        and dl, 0DFh
+        sub dl, 'A' - 1
+        mov ah, 36h
+        int 21h
+        cmp ax, 0FFFFh
+        je .none
+        FREE_BYTES                      ; DX:AX free
+        pop bx
+        pop cx                          ; CX:BX wanted
+        sub ax, bx
+        sbb dx, cx                      ; CF: less
+        ret
+.none:  pop ax
+        pop ax
+        stc
+        ret
+.want:  dd 0
 
 ; @brief Hooks the interrupts of hook_tab: for each its number, our handler
 ; and where the one before is kept; a 0 ends it.

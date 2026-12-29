@@ -858,7 +858,7 @@ switch_out:
         ; of 5 KB free, 3.1 still switched away from an MS-DOS Prompt, so
         ; its swap went elsewhere and that screen was not seen)
         call file_size                  ; DX:AX
-        call disk_room
+        call swap_room
         jc .full
         call swap_name
         mov dx, r_name
@@ -1007,7 +1007,8 @@ switch_out:
         int 21h
         ; the block: our record swapped out, our session the one to run
         call rec_ptr
-        mov byte [es:di + bx + B_RECS + R_SWAPPED], 1
+        mov al, [swap_dir]
+        mov [es:di + bx + B_RECS + R_SWAPPED], al
         mov si, SW_COUNT
         call sw_call
         call get_blk
@@ -1770,37 +1771,6 @@ file_size:
 cw_write:   db 0
 cw_total:   dd 0
 
-; @brief Whether the swap drive (block D7h) has room.
-; @param DX:AX the bytes wanted
-; @return CF clear if so
-disk_room:
-        push dx
-        push ax
-        call get_blk
-        mov dl, [es:di + B_SWAP1]
-        and dl, 0DFh
-        sub dl, 'A' - 1
-        mov ah, 36h
-        int 21h
-        cmp ax, 0FFFFh
-        je .no2
-        FREE_BYTES                      ; DX:AX free
-        pop bx
-        pop cx                          ; CX:BX wanted
-        cmp dx, cx
-        ja .yes
-        jb .no
-        cmp ax, bx
-        jae .yes
-.no:    stc
-        ret
-.no2:   pop ax
-        pop ax
-        stc
-        ret
-.yes:   clc
-        ret
-
 ; @brief Goes through the chunks: T to our block's end, then every block of the
 ; arena after it (of a free one the header only).
 ; @param [cw_write] 1: write them to t_fh, 0: count them into cw_total
@@ -2084,6 +2054,9 @@ t_init: cld
         mov [rec], al
         mov ah, SESS_HI
         mov [n_sess], ax
+        call rec_ptr
+        mov al, [es:di + bx + B_RECS + R_SWAPPED]
+        mov [swap_dir], al
         call swap_name
         cli
         mov sp, r_stack_top

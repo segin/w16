@@ -357,31 +357,13 @@ switch_out:
         call sw_call
         mov si, SW_BLOCK
         call sw_call
-        ; room in the swap directory for the program (Windows 3.1's: INT
-        ; 21h AH=36h on its drive; UNVERIFIED: how much it wants, w16 the
-        ; paragraphs a DOS session gets, block 183h)
-        call get_blk
-        mov dl, [es:di + B_SWAP1]
-        and dl, 0DFh
-        sub dl, 'A' - 1
-        mov ah, 36h
-        int 21h
-        cmp ax, 0FFFFh
-        je .nodisk
-        FREE_BYTES                      ; DX:AX = free bytes
-        push dx
-        push ax
-        call get_blk
-        mov ax, [es:di + B_DOSMEM]
-        call r_seg2lin                  ; DX:AX = bytes needed
-        pop bx
-        pop cx                          ; CX:BX = free
-        cmp cx, dx
-        ja .roomy
-        jb .nodisk
-        cmp bx, ax
-        jb .nodisk
-.roomy: ; WINOLDAP's buffer must be there (block 185h)
+        ; room for the state file; Windows' memory goes into WINOLDAP's
+        ; buffer. (The program's own swap file is DSWAP's to find room for)
+        mov ax, STATE_LEN
+        xor dx, dx
+        call swap_room
+        jc .nodisk
+        ; WINOLDAP's buffer must be there (block 185h)
         call get_blk
         mov ax, [es:di + B_LINEAR]
         or ax, [es:di + B_LINEAR + 2]
@@ -468,12 +450,13 @@ switch_out:
         call get_blk
         mov word [es:di + B_WINSID], (SESS_HI << 8) | SESS_WIN
         lea bx, [di + B_RECS]
+        mov al, [swap_dir]
         mov cx, 16
 .mk:    cmp byte [es:bx + R_KIND], 80h
         je .mkn
         cmp byte [es:bx + R_SESS], SESS_WIN
         jne .mkn
-        mov byte [es:bx + R_SWAPPED], 1
+        mov [es:bx + R_SWAPPED], al
 .mkn:   add bx, REC_SIZE
         loop .mk
         mov si, SW_COUNT
@@ -544,9 +527,9 @@ switch_out:
 
 st_h:       dw 0
 
-; @brief Makes the state file's name in r_name: the swap directory (block
-; D7h), "~WOA", Windows' swap file number (record 15's bytes 2Ch, 2Bh) in
-; hexadecimal, ".TMP".
+; @brief Makes the state file's name in r_name: the swap directory, "~WOA",
+; Windows' swap file number (record 15's bytes 2Ch, 2Bh) in hexadecimal,
+; ".TMP".
 ; @param DS = CS
 ; @return ES = CS; AX, BX, SI, DI changed
 state_name:
@@ -717,6 +700,8 @@ t_init: cld
         call get_blk
         cmp byte [es:di + B_RECS + REC_WIN * REC_SIZE + R_SESS], 0
         je fresh
+        mov al, [es:di + B_RECS + REC_WIN * REC_SIZE + R_SWAPPED]
+        mov [swap_dir], al
         call state_name
         cli
         mov sp, r_stack_top
