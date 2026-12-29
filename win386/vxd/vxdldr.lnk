@@ -1,0 +1,5 @@
+# VXDLDR.386: w16's VXDLDR (win386/vxd), an LE VxD, device 0027h
+format windows vxd
+option quiet
+option nodefaultlibs
+export VXDLDR_DDB.1

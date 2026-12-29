@@ -2953,6 +2953,17 @@ None of Windows for Workgroups' drivers calls 2Ah to 2Dh and 2Fh; what they do w
 
 **Not tested**: a network drive shared again through a server, MS-DOS 3.30, 5 and later and FreeDOS (DOS's fields are where the documentation has them), real networks, two redirectors at once, a printer's setup string at a real printer.
 
+### 12.53 VXDLDR.386: drivers loaded while Windows runs (`win386/vxd/vxdldr.c`)
+
+Device 0027h of Windows for Workgroups 3.11, w16's own (`build/win386/VXDLDR.386`; not part of the install tree yet). Written from a specification. It loads a linear executable made for it (module flags 38000h, SDK 3.00 to 3.10; also as resource 14h, number 1 of a 16-bit file), such as IOS.386's *.D32, and takes it away again.
+- **Services** (registers; carry and EAX 1 to 8 for errors: no memory, DOS is busy, no such file, cannot be read, loaded already, not a driver for it, the driver refused, no such driver): 0 version 100h; 1 load (EDX the path, looked for nowhere else; EAX bit 0: start it, too), back EAX its DDB, EDX its record; 2 unload (BX the device, or 0 and EDX the beginning of the DDB's name, letter for letter); 3 and 4 it has started, or not, after a 1 without the bit; 5 the list of records.
+- **A loaded driver** is not in the VMM's list: its services cannot be linked to, and it gets Sys_Dynamic_Device_Init and Sys_Dynamic_Device_Exit alone (EDI its DDB). 8000h is set in the DDB's flags.
+- **The record** (`struct driver`, `struct object`; others may read it): next, loaded, DDB, device, name, "XVLD", the objects. It stays in the list when the driver has gone, with the objects made to stay (flags 2200h), and serves again when a module of that name is loaded.
+- **The API** (V86 and protected mode, INT 2Fh AX=1684h, BX=0027h): AX=0 DX the version; 1 load and start DS:DX; 2 unload BX or DS:DX; AX 0 or the error with carry; others carry.
+- After Init_Complete nothing is loaded while DOS is busy (error 2).
+- **Different on purpose**: a file that ends in the middle of its pages is refused (error 4), Microsoft's loads what there is; an address over the end of a page whose next one is all zeros is put right, Microsoft's loses its upper half; of several drivers with one name or number in their DDBs the first that is loaded is unloaded, Microsoft's fails when the first of them is gone; an object given back has 0 for its address in the record, not the old one; the name of a driver that did not start is given back with it. No messages to a kernel debugger (INT 41h).
+- **Tested**: `tests/vxdldr.sh`: the probe VXLD.386 (`tests/vxd/vxld.c`) with 16 files made for it (`tests/vxd/d32.asm`) and Microsoft's RMM.D32, at Device_Init and at Init_Complete, and the API from a DOS session (`tests/dos/vldapi.asm`), the same as Microsoft's. With IOS.386 in place of *BLOCKDEV Windows starts and works with either, but IOS asked neither for a driver, with 32-bit disk access on or off: so a driver started for IOS is UNVERIFIED, as are 16-bit and debugging objects, and DOS busy.
+
 ## 13. SHELL
 
 `SHELL.DLL` (module SHELL) is the shell library of Windows 3.1: the registration database, drag and drop for receivers, `ShellExecute`/`FindExecutable`, icon extraction, the About box, environment substitution, and the shell hook. w16's is `shell/shelldll/` (`make shelldll`: `build/dos/SHELL.DLL`, also `build/w16/SYSTEM/SHELL.DLL`). It is a drop-in replacement: copied over `WINDOWS\SYSTEM\SHELL.DLL` it serves Microsoft's Program Manager, File Manager and applets. Windows 2.x has no SHELL.DLL (§8), so there is no 2.x build.

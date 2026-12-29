@@ -1669,6 +1669,12 @@ $(W386)/VNETSUP.386: $(W386VNETSUP) win386/vxd/vnetsup.lnk
 	$(WLINK) @win386/vxd/vnetsup.lnk name $@ option map=$(W386)/vnetsup.map file { $(W386VNETSUP) }
 	python3 tools/leautodata.py $@
 win386: $(W386)/VNETSUP.386
+# VXDLDR.386: loads drivers while Windows runs, w16's own (ARCHITECTURE.md 12.53)
+W386VXDLDR := $(W386)/vxd/vxdldrd.o $(W386)/vxd/vxdldr.o $(W386)/vxd/vxdrt.o
+$(W386)/VXDLDR.386: $(W386VXDLDR) win386/vxd/vxdldr.lnk
+	$(WLINK) @win386/vxd/vxdldr.lnk name $@ option map=$(W386)/vxdldr.map file { $(W386VXDLDR) }
+	python3 tools/leautodata.py $@
+win386: $(W386)/VXDLDR.386
 # VCD: w16's virtual COM port device (ARCHITECTURE.md 12.34)
 W386VCD := $(W386)/vxd/vcdddb.o $(W386)/vxd/vcd.o $(W386)/vxd/vxdrt.o
 $(W386)/VCD.386: $(W386VCD) win386/vxd/vcd.lnk
@@ -1868,7 +1874,7 @@ $(W386)/WIN386.EXE: $(W386)/WIN386L.EXE $(W386)/VMM.386 $(W386)/VPICD.386 $(W386
 	python3 tools/mkw3.py $@ $(W386)/WIN386L.EXE WIN386=$(W386)/VMM.386 $(W386MODS)
 
 # VX1-VX2.COM: the WIN386 probes (tests/vxobs.sh; ARCHITECTURE.md 12)
-VXPROBES := $(DOS)/VX1.COM $(DOS)/VX2.COM $(DOS)/VX3.EXE $(DOS)/VX4.COM $(DOS)/VX5.EXE $(DOS)/VX6.COM $(DOS)/VX7.COM $(DOS)/VX8.EXE $(DOS)/VX11.EXE $(DOS)/VX12.COM $(DOS)/VX13.EXE $(DOS)/VX16.EXE $(DOS)/VX17.EXE $(DOS)/VX18.EXE $(DOS)/VX14.COM $(DOS)/VX15.COM $(DOS)/VX19.COM $(DOS)/VX21.COM $(DOS)/MEMLOAD.EXE $(DOS)/MCBCHK.EXE $(DOS)/DOSST.EXE $(DOS)/DPMIPRB.COM $(DOS)/CWDPRB.COM $(DOS)/HRD.COM $(DOS)/VXT.386 $(DOS)/VXI.386 $(DOS)/VXP.386 $(DOS)/VXK.386 $(DOS)/VXF.386 $(DOS)/VXQ.386 $(DOS)/VXS.386 $(DOS)/VXC.386 $(DOS)/VXV.386 $(DOS)/SPK.COM $(DOS)/VXM.386 $(DOS)/VXMR.386 $(DOS)/VXW.386 $(DOS)/VXY.386 $(DOS)/VXE.386 $(DOS)/VXR.386 $(DOS)/VXB.386 $(DOS)/SBD.COM $(DOS)/VXH.386 $(DOS)/VXN.386 $(DOS)/VXZ.386 $(DOS)/VXX.386 $(DOS)/VXFS.386 $(DOS)/VXL.386 $(DOS)/NBP.EXE $(DOS)/NBD.EXE $(DOS)/VXU.386 $(DOS)/VXG.386 $(DOS)/VXJ.386 $(DOS)/PGT.COM
+VXPROBES := $(DOS)/VX1.COM $(DOS)/VX2.COM $(DOS)/VX3.EXE $(DOS)/VX4.COM $(DOS)/VX5.EXE $(DOS)/VX6.COM $(DOS)/VX7.COM $(DOS)/VX8.EXE $(DOS)/VX11.EXE $(DOS)/VX12.COM $(DOS)/VX13.EXE $(DOS)/VX16.EXE $(DOS)/VX17.EXE $(DOS)/VX18.EXE $(DOS)/VX14.COM $(DOS)/VX15.COM $(DOS)/VX19.COM $(DOS)/VX21.COM $(DOS)/MEMLOAD.EXE $(DOS)/MCBCHK.EXE $(DOS)/DOSST.EXE $(DOS)/DPMIPRB.COM $(DOS)/CWDPRB.COM $(DOS)/HRD.COM $(DOS)/VXT.386 $(DOS)/VXI.386 $(DOS)/VXP.386 $(DOS)/VXK.386 $(DOS)/VXF.386 $(DOS)/VXQ.386 $(DOS)/VXS.386 $(DOS)/VXC.386 $(DOS)/VXV.386 $(DOS)/SPK.COM $(DOS)/VXM.386 $(DOS)/VXMR.386 $(DOS)/VXW.386 $(DOS)/VXY.386 $(DOS)/VXE.386 $(DOS)/VXR.386 $(DOS)/VXB.386 $(DOS)/SBD.COM $(DOS)/VXH.386 $(DOS)/VXN.386 $(DOS)/VXZ.386 $(DOS)/VXX.386 $(DOS)/VXFS.386 $(DOS)/VXLD.386 $(DOS)/VXL.386 $(DOS)/NBP.EXE $(DOS)/NBD.EXE $(DOS)/VXU.386 $(DOS)/VXG.386 $(DOS)/VXJ.386 $(DOS)/PGT.COM
 vxprobes: $(VXPROBES)
 dos: $(VXPROBES)
 $(B)/tests/vx3.o: tests/apps/vx3ref.h tests/apps/tklog.h
@@ -2062,6 +2068,40 @@ $(DOS)/VXFS.386: $(B)/tests/vxfsddb.o $(B)/tests/vxfs.o $(W386)/vxd/vxdrt.o test
 	@mkdir -p $(@D)
 	$(WLINK) @tests/vxd/vxfs.lnk name $@ file { $(B)/tests/vxfsddb.o $(B)/tests/vxfs.o $(W386)/vxd/vxdrt.o }
 	python3 tools/leautodata.py $@
+# VXLD.386: VXDLDR.386's probe VxD (tests/vxd/vxld.c, tests/vxdldr.sh), and drivers to load (d32.asm)
+$(B)/tests/vxld.o: tests/vxd/vxld.c $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -i=$(WATCOM)/h -i=$(W386INC) -fo=$@ $<
+$(B)/tests/vxldddb.o: tests/vxd/vxldddb.asm $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	$(NASM) -f obj -I$(W386INC)/ -o $@ $<
+$(DOS)/VXLD.386: $(B)/tests/vxldddb.o $(B)/tests/vxld.o $(W386)/vxd/vxdrt.o tests/vxd/vxld.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/vxd/vxld.lnk name $@ file { $(B)/tests/vxldddb.o $(B)/tests/vxld.o $(W386)/vxd/vxdrt.o }
+	python3 tools/leautodata.py $@
+D32 := $(DOS)/d32
+D32FILES := T REFUSE STATIC DDK400 DDK2FF DDK300 SOURCE5 PAGED PAGE1 WRAP OTHER NOID NEW CUTTEST
+d32_REFUSE := -dREFUSE "-dNAME='REFUSE'"
+d32_STATIC := -dSTATIC
+d32_DDK400 := -dDDK=400h
+d32_DDK2FF := -dDDK=2FFh
+d32_DDK300 := -dDDK=300h "-dNAME='D300'"
+d32_SOURCE5 := -dSOURCE=5 "-dNAME='SRC5'"
+d32_PAGED := -dPAGED "-dNAME='PAGED'"
+d32_PAGE1 := -dPAGETYPE=1 "-dNAME='PAGE1'"
+d32_WRAP := -dWRAP -dID=7FE1h "-dNAME='WRAPPED'" "-dDDBNAME='TWrapped'"
+d32_OTHER := -dID=7FE3h "-dNAME='OTHER'" "-dDDBNAME='TOthName'"
+d32_NOID := -dID=0 "-dNAME='NOID'" "-dDDBNAME='TNoIdent'"
+d32_NEW := -dID=7FE2h "-dNAME='NEW'" "-dDDBNAME='TNewName'"
+d32_CUTTEST := "-dNAME='CUTTEST'"
+$(D32FILES:%=$(D32)/%.D32): $(D32)/%.D32: tests/vxd/d32.asm Makefile
+	@mkdir -p $(@D)
+	$(NASM) -f bin $(d32_$*) -o $@ $<
+$(D32)/.made: $(D32FILES:%=$(D32)/%.D32)
+	head -c 40 $(D32)/T.D32 > $(D32)/SHORT.D32
+	head -c 9000 $(D32)/CUTTEST.D32 > $(D32)/CUT.D32
+	printf 'This is a text and not a driver, but it is long enough to have a header.\r\n' > $(D32)/TEXT.D32
+	touch $@
 # VXN.386: the file server's probe VxD (tests/vxd/vxn.c, tests/smb/admrun.sh)
 $(B)/tests/vxn.o: tests/vxd/vxn.c $(W386VXDHDRS)
 	@mkdir -p $(@D)
@@ -3694,6 +3734,9 @@ dos: $(SWPROBES)
 $(DOS)/SW1.COM: tests/dos/sw1.asm
 	@mkdir -p $(@D)
 	$(NASM) -f bin -o $@ $<
+$(DOS)/VLDAPI.COM: tests/dos/vldapi.asm
+	@mkdir -p $(@D)
+	nasm -f bin -o $@ $<
 $(DOS)/RAWDISK.COM: tests/dos/rawdisk.asm
 	@mkdir -p $(@D)
 	nasm -f bin -o $@ $<

@@ -1,0 +1,5 @@
+# VXLD.386: VXDLDR.386's probe VxD (tests/vxd/vxld.c), an LE VxD with no device ID
+format windows vxd
+option quiet
+option nodefaultlibs
+export VXLD_DDB.1
