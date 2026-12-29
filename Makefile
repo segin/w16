@@ -4618,6 +4618,12 @@ $(DOS)/US58.EXE: $(B)/tests/start.o $(B)/tests/us58.o tests/apps/app.lnk
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/us58.map file { $(B)/tests/start.o $(B)/tests/us58.o }
 dos: $(DOS)/US58.EXE
+# US63: what USER's string functions leave in the registers (tests/apps/us63.c)
+$(DOS)/US63.EXE: $(B)/tests/start.o $(B)/tests/us63.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/us63.map file { $(B)/tests/start.o $(B)/tests/us63.o }
+dos: $(DOS)/US63.EXE
 
 # US59: disabled labels of several lines (tests/apps/us59.c)
 $(DOS)/US59.EXE: $(B)/tests/start.o $(B)/tests/us59.o tests/apps/app.lnk

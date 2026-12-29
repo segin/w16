@@ -223,12 +223,16 @@ LPSTR WINAPI AnsiNext(LPCSTR s)
     return (LPSTR)(*s ? s + 1 : s);
 }
 
+/** @brief A string for a program, its segment in ES too, as 3.1 leaves it (US63). */
+static LPSTR in_es(LPSTR s);
+#pragma aux in_es = "mov es, dx" parm [dx ax] value [dx ax] modify exact [es];
+
 /** @brief USER.473. @return the character before s, s itself at the start */
 LPSTR WINAPI AnsiPrev(LPCSTR start, LPCSTR s)
 {
     if (GP_BAD(start) || GP_BAD(s))
         return NULL;
-    return (LPSTR)(s > start ? s - 1 : s);
+    return in_es((LPSTR)(s > start ? s - 1 : s));
 }
 
 /* ---- sorting ---- */
@@ -311,16 +315,23 @@ BOOL lstr_startsi(LPCSTR s, LPCSTR with)
     return TRUE;
 }
 
+/** @brief A comparison's result for a program, ES and DX as 3.1 leaves them: the
+ *         second string's segment and 0 (US63; 3.1's DX is something else when
+ *         the strings differ). Microsoft's WINOLDAP.MOD counts on it: with others
+ *         its icon had no title. */
+static int leave(int r, WORD seg);
+#pragma aux leave = "mov es, dx" "xor dx, dx" parm [ax] [dx] value [ax] modify exact [dx es];
+
 /** @brief USER.430. */
 int WINAPI lstrcmp(LPCSTR a, LPCSTR b)
 {
-    return cmp(a, b, FALSE);
+    return leave(cmp(a, b, FALSE), FP_SEG(b));
 }
 
 /** @brief USER.471. */
 int WINAPI lstrcmpi(LPCSTR a, LPCSTR b)
 {
-    return cmp(a, b, TRUE);
+    return leave(cmp(a, b, TRUE), FP_SEG(b));
 }
 
 /** @brief lstrcmpi, for USER. */
