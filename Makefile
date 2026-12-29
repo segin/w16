@@ -3755,6 +3755,9 @@ $(DOS)/EVVM.COM: tests/dos/evvm.asm
 $(DOS)/SUBSTIT.COM: tests/dos/substit.asm
 	@mkdir -p $(@D)
 	nasm -f bin -o $@ $<
+$(DOS)/OWNBLK.COM: tests/dos/ownblk.asm
+	@mkdir -p $(@D)
+	nasm -f bin -o $@ $<
 $(DOS)/BADHLP.SYS: tests/dos/badhlp.asm
 	@mkdir -p $(@D)
 	nasm -f bin -o $@ $<

@@ -179,7 +179,7 @@ while [ $i -lt "$secs" ] && kill -0 $pid 2>/dev/null && [ ! -e "${OWNRUN_STOP:-/
     # OWNRUN_KEYS="SECS:KEY,KEY ...": QEMU's sendkey names, at those seconds
     for kv in ${OWNRUN_KEYS:-}; do
         [ "${kv%%:*}" = "$i" ] || continue
-        python3 -I - "$mon" "${kv#*:}" <<'PY'
+        python3 -I - "$mon" "${kv#*:}" 2> /dev/null <<'PY' || :    # (the machine may have ended by then)
 import socket, sys, time
 s = socket.socket(socket.AF_UNIX)
 s.connect(sys.argv[1])
@@ -194,7 +194,7 @@ PY
     # '+' for a space in each (e.g. 20:mouse_move+10+0|mouse_button+1)
     for kv in ${OWNRUN_MON:-}; do
         [ "${kv%%:*}" = "$i" ] || continue
-        python3 -I - "$mon" "${kv#*:}" <<'PY'
+        python3 -I - "$mon" "${kv#*:}" 2> /dev/null <<'PY' || :    # (the machine may have ended by then)
 import socket, sys, time
 s = socket.socket(socket.AF_UNIX)
 s.connect(sys.argv[1])
