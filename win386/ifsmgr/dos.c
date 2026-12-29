@@ -405,8 +405,8 @@ static int io_control(vu32 vm, struct client_regs *c)
         if (d >= NDRIVE || !drives[d].vol)
             return 0;
         R16(&c->eax) = al == 8;
-        if (al == 9)
-            R16(&c->edx) = 0x1000;
+        if (al == 9)                    /* (Microsoft's, for a disk: the driver's word without its bit 1) */
+            R16(&c->edx) = drives[d].vol->local ? 0x0840 : 0x1000;
     } else {
         if (al > 1 && al != 6 && al != 7 && al != 0x0A)
             return 0;
@@ -482,7 +482,7 @@ void __cdecl dos_int21(struct vregs *r)
     if (handlers[ah]) {
         dos_asked = 0;
         if (!call_handler(handlers[ah], vm, ah, c)) {
-            if (!nproviders || !of_ours(ah)) {
+            if ((!nproviders && !nlocal) || !of_ours(ah)) {
                 set_error(vm, E_FUNC);
                 R16(&c->eax) = E_FUNC;
                 c->eflags |= VF_CF;
@@ -492,11 +492,15 @@ void __cdecl dos_int21(struct vregs *r)
         } else if (!dos_asked)
             return;
     }
-    if (!nproviders)
+    if (!nproviders && !nlocal)
         return;
     switch (ah) {                       /* most calls are none of ours */
     case 0x2B: case 0x2D:
         clock_call(c);
+        return;
+    case 0x0D:                          /* (DOS does its own then) */
+        if (nlocal)
+            local_flush(vm, c);
         return;
     case 0x44:
         if (io_control(vm, c))

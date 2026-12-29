@@ -1713,7 +1713,7 @@ $(W386)/VREDIR.386: $(W386VREDIR) win386/vredir/vredir.lnk
 win386: $(W386)/VREDIR.386
 # IFSMGR.386: Windows for Workgroups' file system manager, w16's own
 # (win386/ifsmgr; ARCHITECTURE.md 12.52)
-W386IFSMGR := $(patsubst %,$(W386)/ifsmgr/%.o,ifsd main serv mail net name dos file redir print) $(W386)/vxd/vxdrt.o
+W386IFSMGR := $(patsubst %,$(W386)/ifsmgr/%.o,ifsd main serv mail net local name dos file redir print) $(W386)/vxd/vxdrt.o
 $(W386)/ifsmgr/%.o: win386/ifsmgr/%.c win386/ifsmgr/ifs.h $(W386VXDHDRS)
 	@mkdir -p $(@D)
 	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -wx -i=$(WATCOM)/h -i=$(W386INC) -i=win386/ifsmgr -fo=$@ $<

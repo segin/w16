@@ -1,0 +1,320 @@
+/**
+ * @file local.c
+ * @brief IFSMGR.386: 32-bit file access: disks of the machine given to a
+ * local file system (service 1: Microsoft's VFAT.386; ARCHITECTURE.md 12.52).
+ *
+ * As recorded with Microsoft's: once all devices are there (Init_Complete) the
+ * file systems are asked for each hard disk's drive. To DOS a drive that one of
+ * them takes is a network's from then on: its entry in DOS's table says so, and
+ * its files, names and searches go the way the network's do (dos.c, file.c,
+ * redir.c). DOS itself does not touch the disk any more; at the end of Windows
+ * it gets it back.
+ *
+ * Two that write to one disk destroy it. So DOS writes and forgets all it has of
+ * the disk before (INT 21h AH=0Dh) and looks at it anew afterwards, and a drive
+ * is left to DOS when a file on it is open, or WIN386 may page to it through DOS
+ * (a temporary swap file).
+ */
+#include "ifs.h"
+
+void __cdecl blockdev_find(struct vregs *r);    /* BlockDev_Find_Int13_Drive: AL, back EDI */
+
+static fsproc fs[11] = { 0 };                   /* the first: the one that asked to be */
+static vu32 nfs = 0;
+vu32 nlocal = 0;                                /* drives that are not DOS's now */
+
+/** @brief What DOS had in its drive's entry. */
+static struct { vu32 mark; vu16 id2, user; vu8 ours; } kept[NDRIVE] = { 0 };
+
+/* DOS's drive data (INT 2Fh AX=0803h) and parameter blocks */
+#define BDS_BIOS    0x04
+#define BDS_DRIVE   0x05
+#define BDS_HIDDEN  0x17
+#define DPB_FIRST   0x18                        /* FFh: look at the disk again */
+#define DPB_FREE    0x1F
+#define CDS_DPB     0x45
+
+/** @brief Service 1. @param first 1: wants to be asked first, number 0 @return its
+ * number, or -1 */
+vu32 __cdecl svc_register_local(fsproc f, vu32 version, vu32 first)
+{
+    if (version != 0x16)
+        return ERR_PROVIDER;
+    if (first == 1) {
+        if (fs[0])
+            return ERR_PROVIDER;
+        fs[0] = f;
+        return 0;
+    }
+    if (nfs >= 10)
+        return ERR_PROVIDER;
+    fs[++nfs] = f;
+    return nfs;
+}
+
+/** @brief DOS writes all it has and forgets it. */
+static void reset_disks(void)
+{
+    struct client_regs c;
+    zero(&c, sizeof c);
+    c.eax = 0x0D00;
+    v86_int(0x21, &c);
+}
+
+/** @brief Has DOS a file open on a drive? (Microsoft's leaves such a drive to DOS,
+ * too; UNVERIFIED whether one open for reading alone is enough for it.) */
+static int in_use(vu32 drive)
+{
+    vu32 i;
+    vu8 *s;
+    for (i = 0; i < 0xFF && (s = sft_of(sys_vm, i)) != 0; i++)
+        if (R16(s + SF_REFS) && !(R16(s + SF_FLAGS) & (SFF_NET | 0x80)) && (R16(s + SF_FLAGS) & 0x3F) == drive)
+            return 1;
+    return 0;
+}
+
+static int pages_by_dos = 1;
+
+/** @brief Device_Init: may WIN386 page to a file through DOS? Without paging, or
+ * with a permanent swap file, it does not. */
+void local_init(void)
+{
+    struct vregs r;
+    r.eax = 0xFFFFFFFF;
+    r.esi = 0;                                  /* [386Enh] */
+    r.edi = (vu32)"Paging";
+    r.eflags = 0;
+    vmm_profile_bool(&r);
+    if (!r.eax) {
+        pages_by_dos = 0;
+        return;
+    }
+    r.edx = 0;
+    r.esi = 0;
+    r.edi = (vu32)"PermSwapDOSDrive";
+    r.eflags = 0;
+    vmm_profile_string(&r);
+    pages_by_dos = !r.edx;
+}
+
+/** @brief A drive's entry in a VM's copy of DOS's table made a file system's; the
+ * current directory stays. */
+void local_cds(vu32 vm, vu32 drive)
+{
+    vu8 *d = cds_of(vm, drive);
+    if (!d || (R16(d + CDS_FLAGS) & CDSF_NET))
+        return;
+    R32(d + CDS_ID) = (vu32)drives[drive].vol;
+    if (dos.cdslen > CDS_MARK)
+        R32(d + CDS_MARK) = dos.mark;
+    R16(d + CDS_FLAGS) |= CDSF_NET;
+}
+
+/**
+ * @brief The entries of drives we had are DOS's again, and DOS is to look at
+ * their disks as at new ones.
+ *
+ * At the end WIN386 puts back what it kept of DOS's data as Windows started,
+ * our mark in it: so this is done once more at System_Exit and
+ * Sys_Critical_Exit, there in the memory DOS will find, too.
+ * @param base where a real-mode address 0 is
+ */
+static void give_back(vu32 base)
+{
+    vu32 i;
+    vu8 *d, *b;
+    for (i = 0; i < NDRIVE && i < dos.lastdrive; i++) {
+        if (!kept[i].ours)
+            continue;
+        d = (vu8 *)(base + (dos.cds >> 16 << 4) + (dos.cds & 0xFFFF) + i * dos.cdslen);
+        if (!(R16(d + CDS_FLAGS) & CDSF_NET))
+            continue;
+        R16(d + CDS_FLAGS) &= ~CDSF_NET;
+        R16(d + CDS_ID) = 0xFFFF;               /* the directory's first cluster: DOS is to look */
+        R16(d + CDS_ID + 2) = kept[i].id2;
+        R16(d + CDS_USER) = kept[i].user;
+        if (dos.cdslen > CDS_MARK)
+            R32(d + CDS_MARK) = kept[i].mark;
+        b = (vu8 *)(base + (R32(d + CDS_DPB) >> 16 << 4) + (R32(d + CDS_DPB) & 0xFFFF));
+        b[DPB_FIRST] = 0xFF;
+        R16(b + DPB_FREE) = 0xFFFF;
+    }
+}
+/** @brief System_Exit, Sys_Critical_Exit. */
+void local_last(void)
+{
+    give_back(CB_HIGH_LINEAR(sys_vm));
+    give_back(0);
+}
+
+/** @brief Asks the file systems for a drive. @param bdd BLOCKDEV's record of the disk
+ * @param start the partition's first sector */
+static void mount(vu32 drive, vu32 bdd, vu32 start)
+{
+    struct call *k = call_new();
+    struct vol *v = (struct vol *)mem(sizeof *v);
+    vu8 *d = cds_of(sys_vm, drive);
+    ioreq *p;
+    vu32 i, e = E_FUNC;
+    if (!k || !v || !d) {
+        if (k)
+            call_free(k);
+        memfree(v);
+        return;
+    }
+    p = &k->r;
+    k->vm = sys_vm;
+    fill_request(k);
+    p->user = 2;
+    p->pid = 0;
+    p->sfn = 0;
+    p->ax = 0x85 | drive << 8;
+    copy(k->a.text, d + R16(d + CDS_END), 64);  /* DOS's directory there */
+    k->a.text[63] = 0;
+    for (i = 0; i <= nfs && e; i++) {
+        if (!fs[i])
+            continue;
+        p->path = k->a.text;
+        p->flags = 0;
+        p->options = p->error = 0;
+        p->aux1 = p->rh = 0;
+        p->fh = p->vol = (vu32)v;
+        p->pos = start;
+        p->aux2 = bdd;
+        p->provider = 0;
+        e = ask_fs(p, fs[i]);
+        if (!e && (!p->aux1 || R32(p->aux1) != 0x0D010314))
+            e = E_FUNC;
+        if (!e) {
+            v->mount = fs[i];
+            v->provider = i;
+        }
+    }
+    if (e) {
+        call_free(k);
+        memfree(v);
+        return;
+    }
+    v->rh = p->rh;
+    v->f = (struct volprocs *)p->aux1;
+    v->type = VT_DISK;
+    v->local = 1;
+    v->drives = 1;
+    kept[drive].id2 = R16(d + CDS_ID + 2);
+    kept[drive].user = R16(d + CDS_USER);
+    kept[drive].mark = dos.cdslen > CDS_MARK ? R32(d + CDS_MARK) : 0;
+    drives[drive].vol = v;
+    nlocal++;
+    kept[drive].ours = 1;
+    local_cds(sys_vm, drive);
+    p->flags = 2;
+    p->error = 0;
+    p->path = k->a.text;
+    p->ax = 0x385;
+    ask_fs(p, v->f->dir);
+    call_free(k);
+    if (debug) {
+        dbg("IFS local drive "); dbgx(drive); dbgx(v->provider); dbg("\r\n");
+    }
+}
+
+/** @brief Init_Complete: the machine's disks. */
+void local_start(void)
+{
+    struct client_regs c;
+    struct vregs r;
+    vu32 at, n, drive, asked = 0;
+    vu8 *b;
+    if ((!nfs && !fs[0]) || !dos.ok || pages_by_dos)
+        return;
+    zero(&c, sizeof c);
+    c.eax = 0x0803;                             /* DOS's own data of its drives */
+    v86_int(0x2F, &c);
+    at = (c.ds & 0xFFFF) << 16 | c.edi & 0xFFFF;
+    if (!at)
+        return;
+    for (n = 0; (at & 0xFFFF) != 0xFFFF && n < NDRIVE; n++, at = R32(b)) {
+        b = low(sys_vm, at);
+        drive = b[BDS_DRIVE];
+        if (b[BDS_BIOS] < 0x80 || drive < 2 || drive >= NDRIVE || drives[drive].vol || !cds_of(sys_vm, drive)
+                || R16(cds_of(sys_vm, drive) + CDS_FLAGS) != CDSF_USED)  /* (nor a SUBST or JOIN drive) */
+            continue;
+        r.eax = b[BDS_BIOS];
+        r.edi = 0;
+        r.eflags = 0;
+        blockdev_find(&r);
+        if ((r.eflags & VF_CF) || !r.edi || in_use(drive))
+            continue;
+        if (!asked++)
+            reset_disks();
+        mount(drive, r.edi, R32(b + BDS_HIDDEN));
+    }
+}
+
+/** @brief INT 21h AH=0Dh, and before the disks are given back. */
+void local_flush(vu32 vm, struct client_regs *c)
+{
+    struct call *k;
+    struct vol *v;
+    vu32 i;
+    for (i = 0; i < NDRIVE; i++) {
+        v = drives[i].vol;
+        if (!v || !v->local || !(k = call_new()))
+            continue;
+        k->c = c;
+        k->vm = vm;
+        fill_request(k);
+        k->r.flags = 1;
+        k->r.rh = v->rh;
+        k->r.vol = (vu32)v;
+        k->r.provider = 0;
+        v->pins++;
+        ask_fs(&k->r, v->f->flush);
+        v->pins--;
+        call_free(k);
+    }
+}
+
+/** @brief Windows ends: the disks are DOS's again. */
+void local_end(void)
+{
+    struct call *k;
+    struct vol *v;
+    struct file *f;
+    vu32 i, fl;
+    if (!nlocal)
+        return;
+    fl = cli_();                                /* (we come with interrupts off; the disk needs them) */
+    sti_(fl | VF_IF);
+again:
+    for (f = files; f; f = f->next)
+        if (f->vol->local && !f->dead) {
+            file_drop(f);
+            goto again;
+        }
+    local_flush(sys_vm, 0);
+    for (i = 0; i < NDRIVE; i++) {
+        v = drives[i].vol;
+        if (!v || !v->local)
+            continue;
+        k = call_new();
+        if (k) {
+            k->vm = sys_vm;
+            fill_request(k);
+            k->r.flags = 1;                     /* it is over */
+            k->r.rh = v->rh;
+            k->r.fh = 0;
+            k->r.vol = (vu32)v;
+            k->r.path = 0;
+            k->r.provider = 0;
+            k->r.ax = 0x84 | i << 8;
+            ask_fs(&k->r, v->mount);
+            call_free(k);
+        }
+        drives[i].vol = 0;
+        nlocal--;
+        memfree(v);
+    }
+    give_back(CB_HIGH_LINEAR(sys_vm));
+    sti_(fl);
+}

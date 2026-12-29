@@ -9,6 +9,7 @@
  * serv.c      services: memory, waiting, events, time, texts, request blocks
  * mail.c      this computer's mailslots
  * net.c       providers, their volumes, network drives and printers
+ * local.c     disks of the machine given to a local file system
  * name.c      names: drives, current directories, UNC names, devices
  * dos.c       DOS's tables; INT 21h
  * file.c      files, directories, searches: what a provider is asked
@@ -109,6 +110,8 @@ struct vol {
     vu32 drives;                        /* drives and printers on it */
     vu32 files;                         /* open */
     vu32 pins;                          /* calls in it */
+    vu8 local;                          /* a disk of the machine's (local.c) */
+    fsproc mount;                       /* who has it */
 };
 #define VT_ANY      0
 #define VT_DISK     1
@@ -254,6 +257,8 @@ void __cdecl vmm_restore_client(struct vregs *r);
 vu32 __cdecl vmm_temp_v86(vu32 n, vu32 flags);
 vu32 __cdecl vmm_temp_v86_free(void);
 void __cdecl vmm_profile_dec(struct vregs *r);
+void __cdecl vmm_profile_bool(struct vregs *r);
+void __cdecl vmm_profile_string(struct vregs *r);
 vu32 __cdecl _HeapAllocate(vu32 n, vu32 flags);
 vu32 __cdecl _HeapFree(vu32 p, vu32 flags);
 vu32 __cdecl ifs_netfunction(ioreq *p, struct client_regs *c, vu32 provider);
@@ -326,6 +331,15 @@ void net_end(vu32 provider);            /* all of a provider's gone; ANY_PROVIDE
 void net_new_vm(vu32 vm);
 vu32 __cdecl svc_unmount(ioreq *p);     /* service 9 */
 extern vu8 setup[NLPT][65];             /* setup strings, their lengths first */
+
+/* local.c */
+extern vu32 nlocal;                     /* drives a local file system has */
+void local_init(void);
+void local_start(void);
+void local_end(void);
+void local_flush(vu32 vm, struct client_regs *c);
+void local_last(void);
+void local_cds(vu32 vm, vu32 drive);
 
 /* name.c */
 /** @brief Takes a name apart. @param psp_drive 1: a drive and directory it

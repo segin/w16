@@ -335,6 +335,9 @@ global %1
         VXDCALLC _vmm_temp_v86, 1, 0A9h, 2
         VXDCALLC _vmm_temp_v86_free, 1, 0AAh, 0
         REGCALL _vmm_profile_dec, 1, 0ABh
+        REGCALL _vmm_profile_bool, 1, 0B1h
+        REGCALL _vmm_profile_string, 1, 0B3h
+        REGCALL _blockdev_find, 10h, 02h
         VXDCALLC __HeapAllocate, 1, 4Fh, 2
         VXDCALLC __HeapFree, 1, 51h, 2
 ; our own service 26h through the VMM, so that a redirector's hook gets it

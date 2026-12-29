@@ -19,7 +19,8 @@ dir=$root/tests/scripts/smbcli
 # (what differs by itself: addresses in DOS's tables, a name's number)
 same() {
     sed -E '/NUL 0: /s/sum [0-9a-f]+//; s/ [0-9]+-[0-9]+-[2-9][0-9] +[0-9]+:[0-9]+[ap]/ today/; /^net 5f81/s/800[1-9]/80../g; /IFS\$HLP\$ at/s/IFS.*//; / 43=.*52=/s/ (49|4a|4b|4c|4d|4e)=../ \1=../g
-        s/ (b|c|1[0-9a-f]|2f|30|31|32|33|34|35|36)=(NUL|..)/ \1=../g' "$1"
+        s/ (b|c|1[0-9a-f]|2f|30|31|32|33|34|35|36)=(NUL|..)/ \1=../g; s/ (d|e|f|10)=../ \1=../g; s/^space C.*/space/; /^space/!s/[0-9]+ bytes free/free/
+        s/^ftime (.: ok ).*/ftime \1/; s/^(    .* )5d9[0-9a-f]+ /\1today /; s/found, sum [0-9a-f]+, then error (0|18)/found/; s/ff then error (0|2)$/ff/; /^temp/s/C:.*//' "$1"
 }
 # (and here the clock's seconds, events that came at once when the machine was busy and what a new request block has left in it)
 vxx() { tr -d '\r' < "$1" | grep -a '^VXX' | grep -v '^VXX 21' | sed -E 's/ same time.*//; s/(event [0-3] fired.*) order [0-9]+/\1/; s/( request( in time)?): .* freed/\1 freed/' |
@@ -29,16 +30,27 @@ if [ "${1:-}" = -one ]; then            # OUTDIR REFDIR CASE
     case $4 in ms:*) red=ms ;; ref:*) red=ref ;; esac
     # (a DOS session beside Windows: not with KVM, which loses data the BIOS
     # reads from the disk to a page that is not there: ARCHITECTURE.md 12.52)
-    case $n in dosvm | dosend) export QEMU_ACCEL=tcg CLIRUN_SECS="${CLIRUN_SECS:-240}" ;; esac
+    case $n in dosvm | dosend | vfatdos) export QEMU_ACCEL=tcg CLIRUN_SECS="${CLIRUN_SECS:-240}" ;; esac
     port=$((21000 + $(printf %s "$out$4" | cksum | cut -d' ' -f1) % 30000))
     run() {                             # NAME FILES: a run
         script=$n files=$2 ini=
+        # (32-bit file access, as Control Panel sets it up; QEMU's disk is taken unchecked)
+        case $n in vfat*)
+            ini='386Enh:-PagingFile= 386Enh:-MaxPagingFileSize= 386Enh:Paging=0 386Enh:+device=*int13 386Enh:+device=vfat.386 386Enh:+device=*wdctrl 386Enh:32BitDiskAccess=on 386Enh:WDCtrlDrive0=on'
+            export CLIRUN_KEEP=1 ;;
+        esac
         if [ "$n" = vxx ]; then
             script=small ini='386Enh:+device=vxx.386' files="$files $root/build/dos/VXX.386=WINDOWS/SYSTEM/VXX.386"
         fi
         [ "$n" != svcs ] || ini='386Enh:+device=vxx.386 386Enh:VXXLog=4' files="$files $root/build/dos/VXX.386=WINDOWS/SYSTEM/VXX.386"
         CLIRUN_SECS=${CLIRUN_SECS:-110} CLIRUN_PORT=$port CLIRUN_FILES=$files CLIRUN_SYSINI=$ini "$root/tests/smb/clirun.sh" "$out/$1" "$script" > "$out/$1.txt" 2>&1 || :
         [ "$n" != vxx ] || vxx "$out/$1/run/com1.txt" > "$out/$1/SMBCLI.LOG"
+        # (the machine's disk afterwards)
+        case $n in vfat*)
+            tail -c +32257 "$out/$1/run/hdd.img" > "$out/$1/disk"
+            if fsck.fat -n "$out/$1/disk" > "$out/$1/fsck.txt" 2>&1; then echo "disk sound"; else echo "disk damaged"; fi >> "$out/$1/SMBCLI.LOG"
+            rm -rf "$out/$1/disk" "$out/$1/run/hdd.img" "$out/$1/run/tree" ;;
+        esac
         # (what the driver saw: not what is left in registers, and only how the services end)
         [ "$n" != svcs ] || tr -d '\r' < "$out/$1/run/com1.txt" | grep -aE '^VXX (2[abcd] |0c|drive|handler [01])' |
             sed -E 's/ ret [0-9a-f]+//; s/(handler . ).*( ax ....)/\1\2/; s/ (rh|fh|vol|8c|provider) [^ ]+//g; s/ path .*//; s/ (flags|options) [^ ]+//g' >> "$out/$1/SMBCLI.LOG" || :
@@ -70,7 +82,7 @@ if [ "${1:-}" = -one ]; then            # OUTDIR REFDIR CASE
 fi
 mkdir -p "$1"; out=$(cd "$1" && pwd); shift
 if [ $# = 0 ]; then
-    for n in conn files dirs share mslot pipes print lost ifs ifs2 ifs3 ifs4 rap uinfo svcs dosvm dosend; do set -- "$@" "ms:$n" "w16:$n"; done
+    for n in conn files dirs share mslot pipes print lost ifs ifs2 ifs3 ifs4 rap uinfo svcs vfat vfatdos dosvm dosend; do set -- "$@" "ms:$n" "w16:$n"; done
     set -- "$@" w16:vxx
 fi
 ref=${IFSCMP_REF:-$out/ref}; mkdir -p "$ref"; ref=$(cd "$ref" && pwd)

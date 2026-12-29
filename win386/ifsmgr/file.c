@@ -130,7 +130,7 @@ vu32 file_open(struct call *k, struct name *n, vu32 mode, vu32 what, vu32 attr, 
     v = k->vol;
     zero(k->procs, sizeof k->procs);
     f->sfn = s ? R16(s + SF_SFN) : 0xFF;
-    p->flags = (vu8)(mode & 0x7F);
+    p->flags = (vu8)(v->local ? mode : mode & 0x7F);
     p->options = (vu16)what;
     p->len = attr;
     p->sfn = f->sfn;
@@ -158,7 +158,7 @@ vu32 file_open(struct call *k, struct name *n, vu32 mode, vu32 what, vu32 attr, 
     files = f;
     *did = p->options & 3;
     if (s) {
-        R16(s + SF_MODE) = R16(s + SF_MODE) & 0x8000 | (vu16)(mode & 0x7F);
+        R16(s + SF_MODE) = R16(s + SF_MODE) & 0x8000 | (vu16)(v->local ? mode & 0xFF : mode & 0x7F);
         s[SF_ATTR] = (vu8)p->len;
         R16(s + SF_FLAGS) = (vu16)(SFF_NET | (v->type == VT_IPC ? 0 : SFF_CLEAN) | (mode & 0x80 ? 0x1000 : 0)
                                    | (n->kind == N_DRIVE ? n->drive : n->kind == N_PRINTER ? 0x3F : 0x3E));

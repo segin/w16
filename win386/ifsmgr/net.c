@@ -1,6 +1,6 @@
 /**
  * @file net.c
- * @brief IFSMGR.386: the file systems that have registered, their volumes,
+ * @brief IFSMGR.386: the networks that have registered, their volumes,
  * network drives and printers and the calls that make, list and end them
  * (INT 21h AH=5Eh, 5Fh; ARCHITECTURE.md 12.52).
  */
@@ -10,33 +10,12 @@ struct local drives[NDRIVE] = { 0 }, printers[NLPT] = { 0 };
 vu8 setup[NLPT][65] = { 0 };
 static vu32 modes[NLPT] = { 0 };        /* INT 21h AX=5E04h's */
 vu32 nproviders = 0;
-static fsproc nets[8] = { 0 }, locals[11] = { 0 };
-static vu32 nlocals = 0;
+static fsproc nets[8] = { 0 };
 static struct vol *vols = 0;
 #define FIRST_NET 0x0A
 #define IDLE 60000                      /* ms a volume stays for a search that may go on */
 
 /* ---- providers ---- */
-
-/** @brief Service 1: a local file system (32-bit file access). They get
- * their numbers as Microsoft's gives them; nothing is asked of them.
- * @return the number, or -1 */
-vu32 __cdecl svc_register_local(fsproc f, vu32 version, vu32 first)
-{
-    vu32 n = nlocals + 1;
-    if (version != 0x16)
-        return ERR_PROVIDER;
-    if (first == 1) {
-        if (locals[0])
-            return ERR_PROVIDER;
-        locals[0] = f;
-        return 0;
-    }
-    if (n > 10)
-        return ERR_PROVIDER;
-    locals[n] = f;
-    return ++nlocals;
-}
 
 /** @brief Service 2: a network's. @return its number, 0Ah on, or -1 */
 vu32 __cdecl svc_register_net(fsproc f, vu32 version)
@@ -160,7 +139,7 @@ static void disconnect(struct vol *v)
  * after its last use, too.) */
 static int unused(struct vol *v)
 {
-    return !v->drives && !v->files && !v->pins && !v->named && !v->dead && search_age(v) > IDLE;
+    return !v->local && !v->drives && !v->files && !v->pins && !v->named && !v->dead && search_age(v) > IDLE;
 }
 
 void vol_put(struct vol *v)
@@ -247,7 +226,9 @@ void net_new_vm(vu32 vm)
         vu8 *d = cds_of(vm, i);
         if (!d)
             break;
-        if (drives[i].vol ? !(R16(d + CDS_FLAGS) & CDSF_NET) : (R16(d + CDS_FLAGS) & CDSF_NET) && R32(d + CDS_ID))
+        if (drives[i].vol && drives[i].vol->local)
+            local_cds(vm, i);
+        else if (drives[i].vol ? !(R16(d + CDS_FLAGS) & CDSF_NET) : (R16(d + CDS_FLAGS) & CDSF_NET) && R32(d + CDS_ID))
             cds_set(vm, i, drives[i].vol != 0);
     }
 }
@@ -272,7 +253,7 @@ static struct local *nth(vu32 n, vu32 *which)
 {
     vu32 i;
     for (i = 0; i < NDRIVE; i++)
-        if (drives[i].vol && !n--) {
+        if (drives[i].vol && !drives[i].vol->local && !n--) {
             *which = i;
             return &drives[i];
         }
@@ -408,7 +389,7 @@ static vu32 cancel(struct call *k, char *name)
     }
     if (name[0] >= 'A' && name[0] <= 'Z' && name[1] == ':' && !name[2]) {
         i = name[0] - 'A';
-        if (!drives[i].vol)
+        if (!drives[i].vol || drives[i].vol->local)
             return E_NOPATH;
         all_vms(i, 0);
         let_go(&drives[i], i);
@@ -570,7 +551,7 @@ static void drop_all(vu32 provider)
             let_go(&printers[i], D_LPT + i);
         }
     for (i = 0; i < NDRIVE; i++)
-        if (drives[i].vol && (provider == ANY_PROVIDER || drives[i].vol->provider == provider)) {
+        if (drives[i].vol && !drives[i].vol->local && (provider == ANY_PROVIDER || drives[i].vol->provider == provider)) {
             all_vms(i, 0);
             let_go(&drives[i], i);
         }
@@ -896,7 +877,7 @@ void net_end(vu32 provider)
     drop_all(provider);
 again:
     for (v = vols; v; v = v->next)
-        if (!v->dead && (provider == ANY_PROVIDER || v->provider == provider)) {
+        if (!v->dead && !v->local && (provider == ANY_PROVIDER || v->provider == provider)) {
             struct file *f;
             for (f = files; f; f = f->next)
                 if (f->vol == v && !f->dead) {

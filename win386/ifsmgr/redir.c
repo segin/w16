@@ -324,8 +324,10 @@ void __cdecl redir_int2f(struct vregs *r)
     struct call *k;
     int mine = 0;
     r->eflags |= VF_CF;
-    if (!nproviders || ended)
+    if ((!nproviders && !nlocal) || ended)
         return;
+    if (!nproviders && (ax >> 8 == 0xB8 || ax == 0x1100))
+        return;                         /* (no network: disks alone) */
     if (ax == 0xB800) {                 /* a network? A redirector */
         c->eax = c->eax & 0xFFFF0000 | 0xB801;
         R16(&c->ebx) = 8;

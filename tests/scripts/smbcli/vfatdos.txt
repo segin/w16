@@ -1,0 +1,14 @@
+# a DOS session on the machine's own disk with 32-bit file access (vfatdos.bat), and Windows' files beside it
+sleep 2000
+md C:\VD
+fill C:\VD\BIG.DAT 18000 1000 7
+run C:\SMBCLI.PIF
+sum C:\VD\BIG.DAT 800
+sum C:\VD\COPY.DAT 800
+sum C:\VD\TWICE.DAT 800
+count C:\VD\*.* 10
+sum C:\VD\SUB\LIST.TXT 100
+creat 1 C:\VD\W.TXT 0
+write 1 100 3
+close 1
+sum C:\VD\W.TXT 40

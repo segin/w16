@@ -165,6 +165,7 @@ static void end(void)
     if (ended)
         return;
     net_end(ANY_PROVIDER);
+    local_end();
     ended = 1;
 }
 
@@ -191,12 +192,15 @@ void __cdecl ifs_control(struct vregs *r)
         if (dos_start() && hook(0x21, p_int21) && hook(0x2A, p_int2a) && hook(0x2F, p_int2f) && hook(0x17, p_int17))
             hooked = 1;
         hook_nuke();
+        local_init();
         poll_event.fn = poll;
         poll_event.flags = EV_REQUEST;
         svc_sched(&poll_event, 500);
         break;
     case INIT_COMPLETE:
         svc_fillheap();
+        if (hooked)
+            local_start();
         break;
     case VM_INIT:
         if (hooked)
@@ -215,6 +219,7 @@ void __cdecl ifs_control(struct vregs *r)
     case SYSTEM_EXIT:
     case SYS_CRITICAL_EXIT:
         ended = 1;
+        local_last();
         break;
     }
 }
