@@ -412,6 +412,10 @@ static int io_control(vu32 vm, struct client_regs *c)
     vu32 al = c->eax & 0xFF, d = c->ebx & 0xFF;
     struct file *f;
     vu8 *s;
+    if (al == 0x0D) {
+        d = d ? d - 1 : *low(vm, dos.sda + SDA_DRIVE);
+        return d < NDRIVE && local_params(vm, d, c);
+    }
     if (al == 8 || al == 9) {           /* can the drive BL's disk be changed; is it a network's? */
         d = d ? d - 1 : *low(vm, dos.sda + SDA_DRIVE);
         if (d >= NDRIVE || !drives[d].vol)

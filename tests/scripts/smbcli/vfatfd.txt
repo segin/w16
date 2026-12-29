@@ -1,0 +1,21 @@
+# a floppy disk beside a hard disk with 32-bit file access (ifscmp.sh puts one in A:)
+sleep 1500
+doscds A
+space A
+fill A:\BIG.DAT 28000 1000 7
+sum A:\BIG.DAT 800
+md A:\SUB
+creat 1 A:\SUB\A.TXT 0
+write 1 100 3
+creat 2 C:\VF.TXT 0
+write 2 80 4
+close 1
+close 2
+ren A:\SUB\A.TXT A:\SUB\B.TXT
+dir A:\*.* 10
+cd A:\SUB
+pwd A
+attr A:B.TXT
+attr C:\VF.TXT
+cd A:\
+del C:\VF.TXT

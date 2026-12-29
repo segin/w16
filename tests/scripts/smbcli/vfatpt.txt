@@ -1,0 +1,22 @@
+# a second hard disk with two partitions, D: and E:, with 32-bit file access (ifscmp.sh makes it)
+sleep 1500
+doscds D
+doscds E
+space D
+space E
+fill D:\BIG.DAT 28000 1000 7
+fill E:\BIG.DAT 30000 1000 9
+sum D:\BIG.DAT 800
+sum E:\BIG.DAT 800
+md E:\SUB
+creat 1 D:\A.TXT 0
+creat 2 E:\SUB\A.TXT 0
+write 1 100 3
+write 2 80 4
+close 1
+close 2
+ren E:\SUB\A.TXT E:\SUB\B.TXT
+dir D:\*.* 10
+dir E:\*.* 10
+attr E:\SUB\B.TXT
+del D:\A.TXT

@@ -30,7 +30,7 @@ if [ "${1:-}" = -one ]; then            # OUTDIR REFDIR CASE
     case $4 in ms:*) red=ms ;; ref:*) red=ref ;; esac
     # (a DOS session beside Windows: not with KVM, which loses data the BIOS
     # reads from the disk to a page that is not there: ARCHITECTURE.md 12.52)
-    case $n in dosvm | dosend | vfatdos) export QEMU_ACCEL=tcg CLIRUN_SECS="${CLIRUN_SECS:-240}" ;; esac
+    case $n in dosvm | dosend | vfatdos | vfatraw) export QEMU_ACCEL=tcg CLIRUN_SECS="${CLIRUN_SECS:-240}" ;; esac
     port=$((21000 + $(printf %s "$out$4" | cksum | cut -d' ' -f1) % 30000))
     run() {                             # NAME FILES: a run
         script=$n files=$2 ini=
@@ -38,6 +38,44 @@ if [ "${1:-}" = -one ]; then            # OUTDIR REFDIR CASE
         case $n in vfat*)
             ini='386Enh:-PagingFile= 386Enh:-MaxPagingFileSize= 386Enh:Paging=0 386Enh:+device=*int13 386Enh:+device=vfat.386 386Enh:+device=*wdctrl 386Enh:32BitDiskAccess=on 386Enh:WDCtrlDrive0=on'
             export CLIRUN_KEEP=1 ;;
+        esac
+        case $n in
+        vfatraw) files="$files $root/build/dos/RAWDISK.COM" ;;
+        vfatpt)                         # a second hard disk, a primary partition and one in an extended one
+            ini="$ini 386Enh:WDCtrlDrive1=on"
+            mkdir -p "$out/$1.d"
+            rm -f "$out/$1.d/disk2.img"
+            truncate -s 64512000 "$out/$1.d/disk2.img"
+            python3 -I - "$out/$1.d/disk2.img" << 'END'
+import struct, sys
+def entry(kind, first, sectors, base=0):        # (DOS goes by the cylinders of the BIOS: 16 heads, 63 sectors)
+    chs = lambda s: bytes([s // 63 % 16, s % 63 + 1 | s // 1008 >> 2 & 0xC0, s // 1008 & 0xFF])
+    return b'\0' + chs(first) + bytes([kind]) + chs(first + sectors - 1) + struct.pack('<II', first - base, sectors)
+f = open(sys.argv[1], 'r+b')
+half = 62 * 1008
+for at, table in (0, entry(6, 63, half - 63) + entry(5, half, half)), (half, entry(6, half + 63, half - 63, half)):
+    f.seek(at * 512 + 446)
+    f.write(table.ljust(64, b'\0') + b'\x55\xAA')
+END
+            mkfs.fat -F 16 -a -R 1 -g 16/63 -h 63 --offset 63 -i 12345678 -n FIRST "$out/$1.d/disk2.img" 31216 > /dev/null 2>&1
+            printf 'MSDOS4.0' | dd of="$out/$1.d/disk2.img" bs=1 seek=$((63 * 512 + 3)) conv=notrunc 2> /dev/null   # (DOS believes only its own name)
+            mkfs.fat -F 16 -a -R 1 -g 16/63 -h 63 --offset 62559 -i 12345679 -n SECOND "$out/$1.d/disk2.img" 31216 > /dev/null 2>&1
+            printf 'MSDOS4.0' | dd of="$out/$1.d/disk2.img" bs=1 seek=$((62559 * 512 + 3)) conv=notrunc 2> /dev/null   # (DOS believes only its own name)
+            export OWNRUN_QEMU="-drive file=$out/$1.d/disk2.img,format=raw,if=ide,index=1" ;;
+        vfatfd)                         # a floppy disk
+            mkdir -p "$out/$1.d"
+            rm -f "$out/$1.d/disk2.img"
+            mkfs.fat -C -i 12345678 -n FLOPPY "$out/$1.d/disk2.img" 1440 > /dev/null 2>&1
+            export OWNRUN_QEMU="-drive file=$out/$1.d/disk2.img,format=raw,if=floppy,index=0" ;;
+        vfat2)                          # a second hard disk
+            ini="$ini 386Enh:WDCtrlDrive1=on"
+            mkdir -p "$out/$1.d"
+            rm -f "$out/$1.d/disk2.img"
+            truncate -s 64512000 "$out/$1.d/disk2.img"
+            printf 'label: dos\nstart=63, type=6\n' | sfdisk -q "$out/$1.d/disk2.img" > /dev/null
+            mkfs.fat -F 16 -a -R 1 -g 16/63 -h 63 --offset 63 -i 12345678 -n SECOND "$out/$1.d/disk2.img" 62968 > /dev/null 2>&1
+            printf 'MSDOS4.0' | dd of="$out/$1.d/disk2.img" bs=1 seek=$((63 * 512 + 3)) conv=notrunc 2> /dev/null   # (DOS believes only its own name)
+            export OWNRUN_QEMU="-drive file=$out/$1.d/disk2.img,format=raw,if=ide,index=1" ;;
         esac
         if [ "$n" = vxx ]; then
             script=small ini='386Enh:+device=vxx.386' files="$files $root/build/dos/VXX.386=WINDOWS/SYSTEM/VXX.386"
@@ -49,7 +87,12 @@ if [ "${1:-}" = -one ]; then            # OUTDIR REFDIR CASE
         case $n in vfat*)
             tail -c +32257 "$out/$1/run/hdd.img" > "$out/$1/disk"
             if fsck.fat -n "$out/$1/disk" > "$out/$1/fsck.txt" 2>&1; then echo "disk sound"; else echo "disk damaged"; fi >> "$out/$1/SMBCLI.LOG"
-            rm -rf "$out/$1/disk" "$out/$1/run/hdd.img" "$out/$1/run/tree" ;;
+            case $n in vfat2) at=63 ;; vfatpt) at="63 62559" ;; vfatfd) at=0 ;; *) at= ;; esac
+            for s in $at; do            # the other disk's file systems
+                dd if="$out/$1.d/disk2.img" of="$out/$1/disk" bs=512 skip="$s" 2> /dev/null
+                if fsck.fat -n "$out/$1/disk" >> "$out/$1/fsck.txt" 2>&1; then echo "file system at $s sound"; else echo "file system at $s damaged"; fi >> "$out/$1/SMBCLI.LOG"
+            done
+            rm -rf "$out/$1/disk" "$out/$1.d" "$out/$1/run/hdd.img" "$out/$1/run/tree" ;;
         esac
         # (what the driver saw: not what is left in registers, and only how the services end)
         [ "$n" != svcs ] || tr -d '\r' < "$out/$1/run/com1.txt" | grep -aE '^VXX (2[abcd] |0c|drive|own|handler [01])' |
@@ -82,11 +125,11 @@ if [ "${1:-}" = -one ]; then            # OUTDIR REFDIR CASE
 fi
 mkdir -p "$1"; out=$(cd "$1" && pwd); shift
 if [ $# = 0 ]; then
-    for n in conn files dirs share mslot pipes print lost ifs ifs2 ifs3 ifs4 rap uinfo svcs vfat vfatdos dosvm dosend; do set -- "$@" "ms:$n" "w16:$n"; done
+    for n in conn files dirs share mslot pipes print lost ifs ifs2 ifs3 ifs4 rap uinfo svcs vfat vfat2 vfatpt vfatfd vfatraw vfatdos dosvm dosend; do set -- "$@" "ms:$n" "w16:$n"; done
     set -- "$@" w16:vxx
 fi
 ref=${IFSCMP_REF:-$out/ref}; mkdir -p "$ref"; ref=$(cd "$ref" && pwd)
-"$root/tests/mk.sh" build/win386/IFSMGR.386 build/win386/VREDIR.386 build/dos/SMBCLI.EXE build/dos/VXX.386 > /dev/null
+"$root/tests/mk.sh" build/win386/IFSMGR.386 build/win386/VREDIR.386 build/dos/SMBCLI.EXE build/dos/VXX.386 build/dos/RAWDISK.COM > /dev/null
 # (a machine each, idle most of the time)
 jobs() { n=$(($(nproc) / 3)); [ "$n" -ge 4 ] || n=4; [ "$n" -le 12 ] || n=12; echo "$n"; }
 # (Microsoft's first: two cases want the same one)

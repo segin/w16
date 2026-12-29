@@ -3683,6 +3683,9 @@ dos: $(SWPROBES)
 $(DOS)/SW1.COM: tests/dos/sw1.asm
 	@mkdir -p $(@D)
 	$(NASM) -f bin -o $@ $<
+$(DOS)/RAWDISK.COM: tests/dos/rawdisk.asm
+	@mkdir -p $(@D)
+	nasm -f bin -o $@ $<
 $(DOS)/SW2.COM: tests/dos/sw2.asm
 	@mkdir -p $(@D)
 	$(NASM) -f bin -o $@ $<

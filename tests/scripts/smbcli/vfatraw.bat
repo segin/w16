@@ -1,0 +1,3 @@
+@ECHO OFF
+C:\RAWDISK
+VER

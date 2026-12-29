@@ -30,6 +30,10 @@ static struct { vu32 mark; vu16 id2, user; vu8 ours; } kept[NDRIVE] = { 0 };
 #define BDS_BIOS    0x04
 #define BDS_DRIVE   0x05
 #define BDS_HIDDEN  0x17
+#define BDS_TRACK   0x13                    /* sectors of a track, heads */
+#define BDS_HEADS   0x15
+#define BDS_EXTENDED 0x47                   /* 1: in an extended partition, which starts at the cylinder at +49h */
+#define BDS_CYLINDER 0x49
 #define DPB_FIRST   0x18                        /* FFh: look at the disk again */
 #define DPB_FREE    0x1F
 #define CDS_DPB     0x45
@@ -218,6 +222,17 @@ static void mount(vu32 drive, vu32 bdd, vu32 start)
     }
 }
 
+/** @brief The first sector on the disk of a drive's partition. In an extended partition
+ * DOS counts the hidden sectors from the cylinder it keeps beside them.
+ * @param b DOS's data of the drive */
+static vu32 first_sector(const vu8 *b)
+{
+    vu32 at = R32(b + BDS_HIDDEN);
+    if (R16(b + BDS_EXTENDED) == 1)
+        at += (vu32)R16(b + BDS_CYLINDER) * R16(b + BDS_HEADS) * R16(b + BDS_TRACK);
+    return at;
+}
+
 /** @brief Init_Complete: the machine's disks. */
 void local_start(void)
 {
@@ -247,8 +262,31 @@ void local_start(void)
             continue;
         if (!asked++)
             reset_disks();
-        mount(drive, r.edi, R32(b + BDS_HIDDEN));
+        mount(drive, r.edi, first_sector(b));
     }
+}
+
+/** @brief INT 21h AX=440Dh, CX=0860h: a drive's parameters. DOS knows them, and does
+ * not look at the disk for them; it answers when the drive looks like its own.
+ * (Microsoft's answers this one, too, and refuses the others.) @return 0: not ours */
+int local_params(vu32 vm, vu32 drive, struct client_regs *c)
+{
+    struct client_regs q = *c;
+    vu8 *d = cds_of(vm, drive);
+    if (!d || !drives[drive].vol || !drives[drive].vol->local || (c->ecx & 0xFFFF) != 0x0860
+            || !(R16(d + CDS_FLAGS) & CDSF_NET))        /* (our own call, on its way to DOS) */
+        return 0;
+    R16(d + CDS_FLAGS) &= ~CDSF_NET;
+    v86_int(0x21, &q);
+    R16(d + CDS_FLAGS) |= CDSF_NET;
+    if (q.eflags & VF_CF) {
+        R16(&c->eax) = (vu16)q.eax;
+        c->eflags |= VF_CF;
+    } else {                                    /* (AX stays, the block's first byte is 0: Microsoft's) */
+        *low(vm, (c->ds & 0xFFFF) << 16 | c->edx & 0xFFFF) = 0;
+        c->eflags &= ~VF_CF;
+    }
+    return 1;
 }
 
 /** @brief INT 21h AH=0Dh, and before the disks are given back. */

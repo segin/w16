@@ -1,0 +1,25 @@
+# two hard disks with 32-bit file access (OWNRUN_QEMU: the second one)
+sleep 1500
+doscds D
+space D
+fill D:\BIG.DAT 28000 1000 7
+sum D:\BIG.DAT 800
+md D:\SUB
+creat 1 D:\SUB\A.TXT 0
+write 1 100 3
+creat 2 C:\VA.TXT 0
+write 2 80 4
+close 1
+close 2
+ren D:\SUB\A.TXT D:\SUB\B.TXT
+ren D:\SUB\B.TXT C:\C.TXT
+dir D:\*.* 10
+cd D:\SUB
+pwd D
+attr D:B.TXT
+attr C:\VA.TXT
+cd D:\
+unuse D:
+use D: \\W16HOST\DATA
+list
+del C:\VA.TXT

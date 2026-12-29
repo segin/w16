@@ -1,0 +1,15 @@
+# files on a disk with 32-bit file access while Windows pages to a permanent swap file on it
+sleep 1500
+doscds C
+hog c0
+fill C:\VS1.DAT 80000 4000 7
+sum C:\VS1.DAT 2000
+hogok
+hog c0
+fill C:\VS2.DAT 80000 1000 9
+sum C:\VS1.DAT 1000
+sum C:\VS2.DAT 4000
+del C:\VS1.DAT
+hogok
+sum C:\VS2.DAT 800
+del C:\VS2.DAT

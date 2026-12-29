@@ -1,0 +1,31 @@
+sleep 1500: 
+doscds D: IFS$HLP$ at 0c46:0000; data 12=1c 13=00 14=46 15=0c 16=1c 17=00 18=00 19=00 1a=00 1b=00 1c=5b 1d=cf 1e=87 1f=db 20=NUL 24=20 25=03 26=93 27=02 28=9e 29=05 2a=3c 2b=03 2c=6b 2d=05 2e=09 2f=00 30=26 31=00 32=93 33=02 34=00 35=00 36=08 37=00 38=00 39=00 3a=00 3b=00 3c=00 3d=00 3e=00 3f=00 40=ff 41=ff 42=ff 43=7f 44=ff 45=ff 46=ff 47=7f 48=c4 49=0b 4a=46 4b=0c
+ 43=00 44=c0 45=93 46=8d 47=93 48=02 49=54 4a=98 4b=40 4c=80 4d=ff 4e=ff 4f=02 50=00 51=00 52=34 53=0c 54=46 55=0c 56=00 57=00
+
+space D: 4 7ab6 200 7ab8
+fill D:\BIG.DAT 28000 1000 7:  28000 bytes, sum 00000000
+sum D:\BIG.DAT 800:  28000 bytes, sum bffffff8
+md D:\SUB: ok
+creat 1 D:\SUB\A.TXT 0: ok
+write 1 100 3: ok 100
+creat 2 C:\VA.TXT 0: ok
+write 2 80 4: ok 80
+close 1: ok
+close 2: ok
+ren D:\SUB\A.TXT D:\SUB\B.TXT: ok
+ren D:\SUB\B.TXT C:\C.TXT: error 17/13/3
+dir D:\*.* 10: 
+    BIG.DAT 20 5d9d2a41 28000
+    SUB 10 5d9d2a41 0
+    2 found, sum 49dc25dd, then error 18
+cd D:\SUB: ok
+pwd D: \SUB
+attr D:B.TXT: ok 20
+attr C:\VA.TXT: ok 20
+cd D:\: ok
+unuse D:: error 3/8/3
+use D: \\W16HOST\DATA: error 85/12/3
+list: error 18/8/3
+del C:\VA.TXT: ok
+disk sound
+file system at 63 sound

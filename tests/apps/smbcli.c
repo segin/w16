@@ -39,6 +39,7 @@
  *                             structure from 43h on, the open files marked as the network's (MS-DOS 4 and up)
  *   int NN AX BX CX DX [S1 [S2]]   any interrupt in real mode, DS:SI = S1, ES:DI = the buffer (S2 there), CX bytes
  *                             of it shown; DX "-": the buffer
+ *   hog N, hogok              N blocks of F000h bytes taken and filled; looked at and given back
  *   uinfo NAME LEVEL SIZE     INT 21h AX=5F49h, NetUseGetInfo
  *   dup H H2, dup2 H H2       handles; pm AX BX CX DX [S1]: INT 21h from protected mode, DS:SI = DS:DX = S1 when DX is "-"
  *   fcbs PATTERN, fcbd PATTERN, fcbr A B, fcbo NAME   file control blocks: search, delete, rename, open and read
@@ -786,6 +787,29 @@ static void step(void)
             else outf("%02lx", d[0x100 + n], 0, 0);
         }
         GlobalDosFree(LOWORD(g));
+    } else if (IS("hog") || IS("hogok")) {  /* memory taken and filled; looked at and given back */
+        static HGLOBAL hog[256];
+        static int hogs;
+        long bad = 0;
+        if (IS("hog"))
+            for (hogs = 0; hogs < 256 && hogs < (int)num(1); hogs++) {
+                WORD FAR *w;
+                hog[hogs] = GlobalAlloc(GMEM_MOVEABLE, 0xF000);
+                w = hog[hogs] ? (WORD FAR *)GlobalLock(hog[hogs]) : NULL;
+                if (!w) break;
+                for (i = 0; i < 0x7800; i++) w[i] = (WORD)(i * 31 + hogs * 257);
+            }
+        outf("%ld blocks", hogs, 0, 0);
+        if (IS("hogok")) {
+            for (n = 0; n < hogs; n++) {
+                WORD FAR *w = (WORD FAR *)GlobalLock(hog[n]);
+                for (i = 0; i < 0x7800; i++) bad += w[i] != (WORD)(i * 31 + n * 257);
+                GlobalUnlock(hog[n]);
+                GlobalUnlock(hog[n]);
+                GlobalFree(hog[n]);
+            }
+            outf(", %ld words wrong", bad, 0, 0);
+        }
     } else if (IS("uinfo")) {               /* NAME LEVEL SIZE: NetUseGetInfo in real mode */
         DWORD g = GlobalDosAlloc(0x400);
         BYTE FAR *d = (BYTE FAR *)MAKELP(LOWORD(g), 0);

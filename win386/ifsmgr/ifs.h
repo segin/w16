@@ -336,6 +336,7 @@ void local_start(void);
 void local_end(void);
 void local_flush(vu32 vm, struct client_regs *c);
 void local_last(void);
+int local_params(vu32 vm, vu32 drive, struct client_regs *c);
 void local_cds(vu32 vm, vu32 drive);
 
 /* name.c */
