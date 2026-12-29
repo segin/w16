@@ -2354,6 +2354,15 @@ $(DOS)/ERR2OUT.EXE: $(B)/tests/err2out.o
 $(DOS)/DPMIPRB.COM: tests/dos/dpmiprb.asm tests/dos/dpmibody.inc
 	@mkdir -p $(@D)
 	$(NASM) -f bin -I tests/dos/ -o $@ $<
+# NETRUN.EXE: what command lines print and end with (tests/net/netrun.c, tests/net/netcmp.sh)
+$(B)/tests/netrun.o: tests/net/netrun.c
+	@mkdir -p $(@D)
+	$(WCC) -q -zq -bt=dos -ms -s -ox -i=$(WATCOM)/h -fo=$@ $<
+$(DOS)/NETRUN.EXE: $(B)/tests/netrun.o
+	@mkdir -p $(@D)
+	$(WLINK) option quiet format dos name $@ option stack=4096 \
+	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file $(B)/tests/netrun.o
+dos: $(DOS)/NETRUN.EXE
 # DOSST.EXE: the interrupt vectors, memory arena, PIC masks, BIOS data
 # and XMS state DOS is left with (tests/dos/dosst.c; tests/dosstrun.sh)
 $(B)/tests/dosst.o: tests/dos/dosst.c
