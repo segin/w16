@@ -83,6 +83,7 @@ static int in_use(vu32 drive)
 static int pages_by_dos = 1;
 static vu32 no_lazy = 0;                        /* [386Enh] ForceLazyOff, but not ForceLazyOn: a bit a drive */
 static vu32 no_direct = 0;                      /* ForceMapper */
+static vu32 no_warning = 0;                     /* DisableVFATWarning */
 
 /** @brief A setting of [386Enh]'s that is drive letters, CDE for example. What comes
  * after something else does not count. @return a bit a drive */
@@ -108,6 +109,12 @@ void local_init(void)
     struct vregs r;
     no_lazy = letters("ForceLazyOff") & ~letters("ForceLazyOn");
     no_direct = letters("ForceMapper");
+    r.eax = 0;
+    r.esi = 0;
+    r.edi = (vu32)"DisableVFATWarning";
+    r.eflags = 0;
+    vmm_profile_bool(&r);
+    no_warning = r.eax;
     r.eax = 0xFFFFFFFF;
     r.esi = 0;                                  /* [386Enh] */
     r.edi = (vu32)"Paging";
@@ -342,15 +349,45 @@ static int is_partition(vu32 drive, vu32 bds)
     return driver == bds >> 16 && unit == drive;
 }
 
+void __cdecl shell_message(struct vregs *r);
+
+/** @brief A box, or a screen of its own while Windows starts; a key ends it. */
+static void tell(const char *s)
+{
+    struct vregs r;
+    zero(&r, sizeof r);
+    r.eax = 0x1030;                             /* a warning, OK, before all else */
+    r.ebx = sys_vm;
+    r.ecx = (vu32)s;
+    r.edi = (vu32)"32-bit File System";
+    shell_message(&r);
+}
+
+/** @brief Has SUBST or JOIN made a drive of a directory, or a directory of a
+ * drive? DOS works on its disk by another name then, and would do so beside us. */
+static int renamed(void)
+{
+    vu32 i;
+    for (i = 0; i < NDRIVE && i < dos.lastdrive; i++)
+        if (R16(cds_of(sys_vm, i) + CDS_FLAGS) & (CDSF_SUBST | CDSF_JOIN))
+            return 1;
+    return 0;
+}
+
 /** @brief Init_Complete: the machine's disks. */
 void local_start(void)
 {
     struct client_regs c;
     struct vregs r;
-    vu32 at, n, drive, asked = 0;
+    vu32 at, n, drive, asked = 0, warned = 0;
     vu8 *b;
     if ((!nfs && !fs[0]) || !dos.ok || dos.version < 0x0400 || pages_by_dos)
         return;
+    if (renamed()) {
+        tell("32-bit file access and the SUBST and JOIN commands do not work together. "
+             "To use 32-bit file access, do not use them before you start this system.");
+        return;
+    }
     smartdrv_there = smartdrv(0, 0, 0) != 0xFF;
     zero(&c, sizeof c);
     c.eax = 0x0803;                             /* DOS's own data of its drives */
@@ -363,8 +400,15 @@ void local_start(void)
         drive = b[BDS_DRIVE];
         if (b[BDS_BIOS] < 0x80 || drive < 2 || drive >= NDRIVE || drives[drive].vol || !cds_of(sys_vm, drive)
                 || R16(cds_of(sys_vm, drive) + CDS_FLAGS) != CDSF_USED   /* (nor a SUBST or JOIN drive) */
-                || no_direct >> drive & 1 || !is_partition(drive, at))
+                || no_direct >> drive & 1)
             continue;
+        if (!is_partition(drive, at)) {
+            if (!warned++ && !no_warning)
+                tell("There is a compressed drive, or one with a driver of its own. It is "
+                     "used without 32-bit file access. ([386Enh] DisableVFATWarning=TRUE in "
+                     "SYSTEM.INI: this is not shown.)");
+            continue;
+        }
         r.eax = b[BDS_BIOS];
         r.edi = 0;
         r.eflags = 0;

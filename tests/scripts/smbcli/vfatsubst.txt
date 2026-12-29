@@ -1,0 +1,8 @@
+# S: is C:\WINDOWS by SUBST (tests/dos/substit.asm): no 32-bit file access, after a message
+#keys 14:ret 18:ret 22:ret
+sleep 1500
+doscds C
+fill C:\VU.DAT 28000 1000 7
+sum C:\VU.DAT 800
+del C:\VU.DAT
+dir S:\WIN.INI 0

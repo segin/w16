@@ -3743,6 +3743,9 @@ $(DOS)/SMARTST.COM: tests/dos/smartst.asm
 $(DOS)/EVVM.COM: tests/dos/evvm.asm
 	@mkdir -p $(@D)
 	nasm -f bin -o $@ $<
+$(DOS)/SUBSTIT.COM: tests/dos/substit.asm
+	@mkdir -p $(@D)
+	nasm -f bin -o $@ $<
 $(DOS)/BADHLP.SYS: tests/dos/badhlp.asm
 	@mkdir -p $(@D)
 	nasm -f bin -o $@ $<

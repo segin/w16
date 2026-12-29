@@ -211,6 +211,8 @@ extern struct dosinfo dos;
 #define CDS_MARK    0x52
 #define CDSF_NET    0x8000
 #define CDSF_USED   0x4000
+#define CDSF_JOIN   0x2000
+#define CDSF_SUBST  0x1000
 /* an open file's */
 #define SF_REFS     0x00
 #define SF_MODE     0x02

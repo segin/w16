@@ -372,6 +372,7 @@ global %1
         REGCALL _vmm_profile_dec, 1, 0ABh
         REGCALL _vmm_profile_bool, 1, 0B1h
         REGCALL _vmm_profile_string, 1, 0B3h
+        REGCALL _shell_message, 17h, 3
         REGCALL _blockdev_find, 10h, 02h
         VXDCALLC __HeapAllocate, 1, 4Fh, 2
         VXDCALLC __HeapFree, 1, 51h, 2

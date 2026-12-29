@@ -52,6 +52,12 @@ if [ "${1:-}" = -one ]; then            # OUTDIR REFDIR CASE
             files="$files $root/build/dos/VXN.386=WINDOWS/SYSTEM/VXN.386" ;;
         vfatmap) ini="$ini 386Enh:ForceMapper=C" ;;
         evvm) ini='386Enh:+device=vxx.386 386Enh:VXXLog=4' files="$files $root/build/dos/VXX.386=WINDOWS/SYSTEM/VXX.386 $root/build/dos/EVVM.COM" ;;
+        vfatsubst | vfatjoin)           # S: is C:\WINDOWS
+            mkdir -p "$out/$1.d"
+            how='SUBSTIT.COM s'; [ "$n" = vfatsubst ] || how='SUBSTIT.COM j'
+            printf '%s\r\n' "C:\\$how" 'PATH C:\WINDOWS' 'CD \WINDOWS' 'WIN /3' 'C:\POWEROFF.COM' > "$out/$1.d/H.BAT"
+            files="$files $root/build/dos/SUBSTIT.COM $out/$1.d/H.BAT"
+            export OWNRUN_PRE='CALL C:\H.BAT' ;;
         vfatsmart)                      # SMARTDRV loaded: what it says before, in and after Windows
             mkdir -p "$out/$1.d"
             printf '%s\r\n' 'C:\WINDOWS\SMARTDRV.EXE C+ > NUL' 'ECHO before Windows > C:\ST.TXT' 'TYPE C:\ST.TXT > NUL' \
@@ -168,7 +174,7 @@ END
 fi
 mkdir -p "$1"; out=$(cd "$1" && pwd); shift
 if [ $# = 0 ]; then
-    for n in conn files dirs share mslot pipes print lost ifs ifs2 ifs3 ifs4 rap uinfo svcs vfat vfat2 vfatpt vfatfs vfatfs1 vfatfd vfatopen vfatread vfatsmart vfatlazy vfatlazy1 vfatmap vfatraw nohelp badhelp inidrv vfatdos dosvm dosend evvm; do
+    for n in conn files dirs share mslot pipes print lost ifs ifs2 ifs3 ifs4 rap uinfo svcs vfat vfat2 vfatpt vfatfs vfatfs1 vfatfd vfatopen vfatread vfatsmart vfatlazy vfatlazy1 vfatmap vfatsubst vfatjoin vfatraw nohelp badhelp inidrv vfatdos dosvm dosend evvm; do
         # (Microsoft's own Windows does not start with that driver on MS-DOS 3.30 and 5.00)
         case ${W16_DOS:-}:$n in *.img:badhelp) continue ;; esac
         set -- "$@" "ms:$n" "w16:$n"
@@ -176,7 +182,7 @@ if [ $# = 0 ]; then
     set -- "$@" w16:vxx
 fi
 ref=${IFSCMP_REF:-$out/ref}; mkdir -p "$ref"; ref=$(cd "$ref" && pwd)
-"$root/tests/mk.sh" build/win386/IFSMGR.386 build/win386/VREDIR.386 build/dos/SMBCLI.EXE build/dos/VXX.386 build/dos/VXFS.386 build/dos/RAWDISK.COM build/dos/BADHLP.SYS build/dos/HOLDER.COM build/dos/SMARTST.COM build/dos/EVVM.COM build/dos/VXN.386 > /dev/null
+"$root/tests/mk.sh" build/win386/IFSMGR.386 build/win386/VREDIR.386 build/dos/SMBCLI.EXE build/dos/VXX.386 build/dos/VXFS.386 build/dos/RAWDISK.COM build/dos/BADHLP.SYS build/dos/HOLDER.COM build/dos/SMARTST.COM build/dos/EVVM.COM build/dos/VXN.386 build/dos/SUBSTIT.COM > /dev/null
 # (a machine each, idle most of the time)
 jobs() { n=$(($(nproc) / 3)); [ "$n" -ge 4 ] || n=4; [ "$n" -le 12 ] || n=12; echo "$n"; }
 # (Microsoft's first: two cases want the same one)
