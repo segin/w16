@@ -372,7 +372,7 @@ static void soon(struct event *e)
     e->flags |= EV_QUEUED;
     r.eflags = 0;
     r.eax = 0x400000;                   /* Time_Critical_Boost */
-    r.ebx = sys_vm;
+    r.ebx = e->flags & EV_VM ? e->r8 : sys_vm;
     r.ecx = 1 | 8;                      /* interrupts on, never at once */
     r.edx = (vu32)e;
     r.esi = p_event;
@@ -436,7 +436,7 @@ vu32 __cdecl svc_kill(struct event *e)
     if (h) {
         r.eflags = 0;
         r.esi = h;
-        r.ebx = sys_vm;
+        r.ebx = e->flags & EV_VM ? e->r8 : sys_vm;
         if (e->flags & EV_QUEUED)
             vmm_cancel_event(&r);
         else

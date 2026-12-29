@@ -24,11 +24,22 @@ static struct lana {
     void (*fn[NAMES])(vu32 lana, vu32 which, vu32 ret);
 } lanas[NNET] = { 1 };
 
+/** @brief The global event is to come (never at once). Interrupts are off. */
+static void schedule(void)
+{
+    struct vregs q;
+    if (scheduled)
+        return;
+    scheduled = 1;
+    zero(&q, sizeof q);
+    q.esi = p_nb_event;
+    vmm_call_global_event(&q);
+}
+
 /** @brief An NCB has ended (its POST: EBX the NCB). */
 void __cdecl nb_post(struct vregs *r)
 {
     struct xncb *x = (struct xncb *)r->ebx;
-    struct vregs q;
     if (x->ended)
         return;
     x->ended = 1;
@@ -38,15 +49,14 @@ void __cdecl nb_post(struct vregs *r)
     else
         first = x;
     last = x;
-    if (scheduled)
-        return;
-    scheduled = 1;
-    zero(&q, sizeof q);
-    q.esi = p_nb_event;
-    vmm_call_global_event(&q);
+    schedule();
 }
 
-/** @brief The global event: here the services may be used. */
+/** @brief The global event: here the services may be used.
+ *
+ * What is called may wake somebody, and the VMM goes to his VM at once: this
+ * one, whichever it is, may not run again for long, or not before he has what
+ * is next in the list. So another event is on its way whenever there is more. */
 void __cdecl nb_event(struct vregs *r)
 {
     struct xncb *x;
@@ -58,6 +68,8 @@ void __cdecl nb_event(struct vregs *r)
         x = first;
         if (x && !(first = x->next))
             last = 0;
+        if (first)
+            schedule();
         sti_(f);
         if (!x)
             return;

@@ -319,7 +319,7 @@ vu32 file_rw(struct call *k, struct file *f, vu8 *s, int writing, vu8 *d, vu32 *
         return 0;
     about(k, f);
     p->flags = 0;
-    p->options = 0;
+    p->options = writing && f->vol->through ? 4 : 0;
     p->len = want;
     p->data = d;
     p->pos = R32(s + SF_POS);

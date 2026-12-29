@@ -1,0 +1,4 @@
+# events of IFSMGR's in the virtual machine of a DOS session (tests/dos/evvm.asm)
+sleep 2000
+run C:\SMBCLI.PIF
+sleep 3000

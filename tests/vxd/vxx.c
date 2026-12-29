@@ -11,7 +11,7 @@
  * WFWNET.DRV and NETAPI.DLL use. VXXLog=2: only these.
  * VXXLog=4 (tests/scripts/smbcli/svcs.txt): what the handlers given to services
  * 2Ah and 2Bh are called with, and, when a program calls INT 21h AX=FE01h
- * with drives connected, service 3Ah.
+ * with drives connected, service 3Ah; with AX=FE02h, where events run.
  */
 #include "w16vxd.h"
 
@@ -405,6 +405,42 @@ static void others(void)
     item("error", *(vu16 *)(req + 0x1A), 4);
 }
 
+/** @brief An event has come: in which VM, for which was it. */
+static void __cdecl where(struct event *e, void *req)
+{
+    struct vregs r;
+    r.eflags = 0;
+    vmm_get_cur_vm(&r);
+    line("where event ");
+    hex(e->ctx, 1);
+    item("runs in", CB_VMID(r.ebx), 2);
+    text(req ? " request" : " no request");
+    if (req)
+        call1(0x18, req);
+}
+
+/** @brief A program asks from its VM (INT 21h AX=FE02h): an event for that VM
+ * (flags 20h, +8), one in some time, one with a request block, one without the flag. */
+static void events_for(vu32 vm)
+{
+    static struct event to[8];
+    static const vu32 flags[8] = { 0x20, 0x20, 0x30, 0, 0, 0x10, 0x10, 0 };
+    vu32 i;
+    line("where asked in");
+    item("", CB_VMID(vm), 2);
+    for (i = 0; i < 8; i++) {           /* (4 to 7: nothing at +8; 6 and 7 in some time) */
+        to[i].fn = where;
+        to[i].r0 = to[i].handle = 0;
+        to[i].r8 = i < 4 ? vm : 0;
+        to[i].ctx = i;
+        to[i].flags = flags[i];
+        if (i == 1 || i > 5)
+            call2(0x15, &to[i], 200);
+        else
+            call1(0x16, &to[i]);
+    }
+}
+
 /** @brief INT 21h AH=5Eh, 5Fh in V86 mode: what is asked. */
 void __cdecl vxx_v86_21(struct vregs *r)
 {
@@ -417,6 +453,10 @@ void __cdecl vxx_v86_21(struct vregs *r)
     if (log_ == 4) {
         if ((c->eax & 0xFFFF) == 0xFE01) {
             late();
+            r->eflags &= ~VF_CF;
+        }
+        if ((c->eax & 0xFFFF) == 0xFE02) {
+            events_for(r->ebx);
             r->eflags &= ~VF_CF;
         }
         return;

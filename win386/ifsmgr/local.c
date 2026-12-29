@@ -24,7 +24,7 @@ static vu32 nfs = 0;
 vu32 nlocal = 0;                                /* drives that are not DOS's now */
 
 /** @brief What DOS had in its drive's entry. */
-static struct { vu32 mark; vu16 id2, user; vu8 ours; } kept[NDRIVE] = { 0 };
+static struct { vu32 mark; vu16 id2, user; vu8 ours, cached; } kept[NDRIVE] = { 0 };
 
 /* DOS's drive data (INT 2Fh AX=0803h) and parameter blocks */
 #define BDS_BIOS    0x04
@@ -34,6 +34,8 @@ static struct { vu32 mark; vu16 id2, user; vu8 ours; } kept[NDRIVE] = { 0 };
 #define BDS_HEADS   0x15
 #define BDS_EXTENDED 0x47                   /* 1: in an extended partition, which starts at the cylinder at +49h */
 #define BDS_CYLINDER 0x49
+#define DPB_UNIT    0x01                        /* its number among its driver's */
+#define DPB_DRIVER  0x13                        /* the driver (4.00 on) */
 #define DPB_FIRST   0x18                        /* FFh: look at the disk again */
 #define DPB_FREE    0x1F
 #define CDS_DPB     0x45
@@ -79,12 +81,33 @@ static int in_use(vu32 drive)
 }
 
 static int pages_by_dos = 1;
+static vu32 no_lazy = 0;                        /* [386Enh] ForceLazyOff, but not ForceLazyOn: a bit a drive */
+static vu32 no_direct = 0;                      /* ForceMapper */
+
+/** @brief A setting of [386Enh]'s that is drive letters, CDE for example. What comes
+ * after something else does not count. @return a bit a drive */
+static vu32 letters(const char *name)
+{
+    struct vregs r;
+    const char *s;
+    vu32 set = 0;
+    r.edx = 0;
+    r.esi = 0;
+    r.edi = (vu32)name;
+    r.eflags = 0;
+    vmm_profile_string(&r);
+    for (s = (const char *)r.edx; s && (*s & 0xDF) >= 'A' && (*s & 0xDF) <= 'Z'; s++)
+        set |= 1UL << ((*s & 0xDF) - 'A');
+    return set;
+}
 
 /** @brief Device_Init: may WIN386 page to a file through DOS? Without paging, or
  * with a permanent swap file, it does not. */
 void local_init(void)
 {
     struct vregs r;
+    no_lazy = letters("ForceLazyOff") & ~letters("ForceLazyOn");
+    no_direct = letters("ForceMapper");
     r.eax = 0xFFFFFFFF;
     r.esi = 0;                                  /* [386Enh] */
     r.edi = (vu32)"Paging";
@@ -152,6 +175,69 @@ void local_last(void)
     give_back(0);
 }
 
+/* ---- SMARTDRV (INT 2Fh AX=4A10h), which has its own idea of a disk ---- */
+
+#define SD_FLUSH    1                           /* BX: all is written */
+#define SD_RESET    2                           /* and forgotten */
+#define SD_DRIVE    3                           /* a drive: DL what is wanted, */
+#define SD_DRIVER   7                           /* whose place it has taken for a drive: ES:DI */
+#define SD_SELF     10                          /* ES its own segment */
+#define SD_NOREAD   0x80                        /* its state: not what is read, */
+#define SD_NOWRITE  0x40                        /* not what is written */
+static vu8 smartdrv_there = 0;
+
+/** @brief A call of SMARTDRV's. @param drive BP @param want DL @return DL, FFh it is not there */
+static vu32 smartdrv(vu32 func, vu32 drive, vu32 want)
+{
+    struct client_regs c;
+    zero(&c, sizeof c);
+    c.eax = 0x4A10;
+    c.ebx = func;
+    c.ecx = 0xEBAB;
+    c.ebp = drive;
+    c.edx = want;
+    v86_int(0x2F, &c);
+    return (c.eax & 0xFFFF) == 0xBABE ? c.edx & 0xFF : 0xFF;
+}
+
+/** @brief A call of SMARTDRV's that tells a segment. (AX does not say whether it did:
+ * found by asking it.) @return ES, 0 none */
+static vu32 smartdrv_seg(vu32 func, vu32 drive)
+{
+    struct client_regs c;
+    zero(&c, sizeof c);
+    c.eax = 0x4A10;
+    c.ebx = func;
+    c.ecx = 0xEBAB;
+    c.ebp = drive;
+    v86_int(0x2F, &c);
+    return c.es & 0xFFFF;
+}
+
+/** @brief A drive's disk is written behind SMARTDRV's back from now on: it keeps off. */
+static void smartdrv_off(vu32 drive)
+{
+    vu32 s = smartdrv_there ? smartdrv(SD_DRIVE, drive, 0) : 0xFF;
+    kept[drive].cached = 0;
+    if (s == 0xFF)
+        return;
+    kept[drive].cached = (vu8)(~s & (SD_NOREAD | SD_NOWRITE));
+    if (kept[drive].cached & SD_NOWRITE)
+        smartdrv(SD_DRIVE, drive, 4);
+    if (kept[drive].cached & SD_NOREAD)
+        smartdrv(SD_DRIVE, drive, 2);
+}
+
+/** @brief The drive is DOS's again: as it was. */
+static void smartdrv_on(vu32 drive)
+{
+    if (kept[drive].cached & SD_NOREAD)
+        smartdrv(SD_DRIVE, drive, 1);
+    if (kept[drive].cached & SD_NOWRITE)
+        smartdrv(SD_DRIVE, drive, 3);
+    kept[drive].cached = 0;
+}
+
 /** @brief Asks the file systems for a drive. @param bdd BLOCKDEV's record of the disk
  * @param start the partition's first sector */
 static void mount(vu32 drive, vu32 bdd, vu32 start)
@@ -171,7 +257,7 @@ static void mount(vu32 drive, vu32 bdd, vu32 start)
     p = &k->r;
     k->vm = sys_vm;
     fill_request(k);
-    p->user = 2;
+    p->user = (vu8)drive;
     p->pid = 0;
     p->sfn = 0;
     p->ax = 0x85 | drive << 8;
@@ -205,6 +291,7 @@ static void mount(vu32 drive, vu32 bdd, vu32 start)
     v->f = (struct volprocs *)p->aux1;
     v->type = VT_DISK;
     v->local = 1;
+    v->through = (vu8)(no_lazy >> drive & 1);
     v->drives = 1;
     kept[drive].id2 = R16(d + CDS_ID + 2);
     kept[drive].user = R16(d + CDS_USER);
@@ -235,6 +322,26 @@ static vu32 first_sector(const vu8 *b)
     return at;
 }
 
+/** @brief Is a drive of DOS's the partition itself? With a disk compressor (DBLSPACE,
+ * Stacker) it is a volume kept in a file there, of the compressor's driver, and
+ * another letter is the partition: both stay DOS's then.
+ * @param bds DOS's data of the partition, segment and offset */
+static int is_partition(vu32 drive, vu32 bds)
+{
+    vu32 dpb = R32(cds_of(sys_vm, drive) + CDS_DPB), driver, unit;
+    const vu8 *p = low(sys_vm, dpb);
+    if (!dpb || p[0] != drive)
+        return 0;
+    driver = R32(p + DPB_DRIVER) >> 16;
+    unit = p[DPB_UNIT];
+    if (driver != bds >> 16 && smartdrv_there && smartdrv_seg(SD_SELF, drive) == driver)
+        driver = smartdrv_seg(SD_DRIVER, drive);        /* SMARTDRV's, in the place of this one */
+    if (debug) {
+        dbg("IFS drive "); dbgx(drive); dbgx(driver); dbgx(unit); dbg("\r\n");
+    }
+    return driver == bds >> 16 && unit == drive;
+}
+
 /** @brief Init_Complete: the machine's disks. */
 void local_start(void)
 {
@@ -244,6 +351,7 @@ void local_start(void)
     vu8 *b;
     if ((!nfs && !fs[0]) || !dos.ok || dos.version < 0x0400 || pages_by_dos)
         return;
+    smartdrv_there = smartdrv(0, 0, 0) != 0xFF;
     zero(&c, sizeof c);
     c.eax = 0x0803;                             /* DOS's own data of its drives */
     v86_int(0x2F, &c);
@@ -254,7 +362,8 @@ void local_start(void)
         b = low(sys_vm, at);
         drive = b[BDS_DRIVE];
         if (b[BDS_BIOS] < 0x80 || drive < 2 || drive >= NDRIVE || drives[drive].vol || !cds_of(sys_vm, drive)
-                || R16(cds_of(sys_vm, drive) + CDS_FLAGS) != CDSF_USED)  /* (nor a SUBST or JOIN drive) */
+                || R16(cds_of(sys_vm, drive) + CDS_FLAGS) != CDSF_USED   /* (nor a SUBST or JOIN drive) */
+                || no_direct >> drive & 1 || !is_partition(drive, at))
             continue;
         r.eax = b[BDS_BIOS];
         r.edi = 0;
@@ -262,9 +371,15 @@ void local_start(void)
         blockdev_find(&r);
         if ((r.eflags & VF_CF) || !r.edi || in_use(drive))
             continue;
-        if (!asked++)
+        if (!asked++) {
             reset_disks();
+            if (smartdrv_there)
+                smartdrv(SD_FLUSH, 0, 0);
+        }
+        smartdrv_off(drive);
         mount(drive, r.edi, first_sector(b));
+        if (!kept[drive].ours)
+            smartdrv_on(drive);
     }
 }
 
@@ -338,6 +453,7 @@ again:
             k->vm = sys_vm;
             fill_request(k);
             k->r.flags = 1;                     /* it is over */
+            k->r.user = 0;
             k->r.rh = v->rh;
             k->r.fh = 0;
             k->r.vol = (vu32)v;
@@ -350,6 +466,12 @@ again:
         drives[i].vol = 0;
         nlocal--;
         memfree(v);
+    }
+    if (smartdrv_there) {                       /* (it forgets what it has from before) */
+        smartdrv(SD_RESET, 0, 0);
+        for (i = 0; i < NDRIVE; i++)
+            if (kept[i].ours)
+                smartdrv_on(i);
     }
     give_back(CB_HIGH_LINEAR(sys_vm));
     sti_(fl);

@@ -12,3 +12,4 @@ creat 1 C:\VD\W.TXT 0
 write 1 100 3
 close 1
 sum C:\VD\W.TXT 40
+sleep 3000

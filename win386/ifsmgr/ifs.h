@@ -84,6 +84,7 @@ struct event {
     vu32 flags;                         /* EV_* */
 };
 #define EV_QUEUED   2                   /* handle is an event's, not a time-out's */
+#define EV_VM       0x20                /* in the VM at r8, not the System VM */
 #define EV_REQUEST  0x10                /* fn wants a request block: it may wait */
 
 /** @brief A volume's procedures, as a provider hands them out. */
@@ -111,6 +112,7 @@ struct vol {
     vu32 files;                         /* open */
     vu32 pins;                          /* calls in it */
     vu8 local;                          /* a disk of the machine's (local.c) */
+    vu8 through;                        /* and what is written goes to it at once */
     fsproc mount;                       /* who has it */
 };
 #define VT_ANY      0

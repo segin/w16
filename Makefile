@@ -3737,6 +3737,12 @@ $(DOS)/SW1.COM: tests/dos/sw1.asm
 $(DOS)/HOLDER.COM: tests/dos/holder.asm
 	@mkdir -p $(@D)
 	nasm -f bin -o $@ $<
+$(DOS)/SMARTST.COM: tests/dos/smartst.asm
+	@mkdir -p $(@D)
+	nasm -f bin -o $@ $<
+$(DOS)/EVVM.COM: tests/dos/evvm.asm
+	@mkdir -p $(@D)
+	nasm -f bin -o $@ $<
 $(DOS)/BADHLP.SYS: tests/dos/badhlp.asm
 	@mkdir -p $(@D)
 	nasm -f bin -o $@ $<

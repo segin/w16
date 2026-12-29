@@ -1,0 +1,8 @@
+# SMARTDRV is loaded (ifscmp.sh): Windows writes a file that it holds from before
+sleep 2000
+doscds C
+attr C:\ST.TXT
+run C:\SMBCLI.PIF
+fill C:\SD.DAT 28000 1000 7
+sum C:\SD.DAT 800
+del C:\SD.DAT

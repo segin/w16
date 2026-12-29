@@ -1,3 +1,4 @@
 # VXDLDR.386's API from a DOS session (tests/vxdldr.sh)
 sleep 2000
 run C:\SMBCLI.PIF
+sleep 3000

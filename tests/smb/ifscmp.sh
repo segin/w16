@@ -35,8 +35,8 @@ if [ "${1:-}" = -one ]; then            # OUTDIR REFDIR CASE
     case $4 in ms:*) red=ms ;; ref:*) red=ref ;; esac
     # (a DOS session beside Windows: not with KVM, which loses data the BIOS
     # reads from the disk to a page that is not there: ARCHITECTURE.md 12.52)
-    case $n in dosvm | dosend | vfatdos | vfatraw) export QEMU_ACCEL=tcg CLIRUN_SECS="${CLIRUN_SECS:-480}" ;; esac
-    port=$((21000 + $(printf %s "$out$4" | cksum | cut -d' ' -f1) % 30000))
+    case $n in dosvm | dosend | evvm | vfatdos | vfatsmart | vfatraw) export QEMU_ACCEL=tcg CLIRUN_SECS="${CLIRUN_SECS:-480}" ;; esac
+    port=$((21000 + $(printf %s "$out$4" | cksum | cut -d' ' -f1) % 11000))
     run() {                             # NAME FILES: a run
         script=$n files=$2 ini=
         # (32-bit file access, as Control Panel sets it up; QEMU's disk is taken unchecked)
@@ -46,6 +46,20 @@ if [ "${1:-}" = -one ]; then            # OUTDIR REFDIR CASE
         esac
         case $n in
         nohelp) export OWNRUN_NOHELPER=1 ;;
+        vfatlazy | vfatlazy1)           # ForceLazyOff; how VFAT is asked to write (VXN.386)
+            ini="$ini 386Enh:ForceLazyOff=xc 386Enh:+device=vxn.386 386Enh:VXNFor=486 386Enh:VXNHook=4 386Enh:VXNLimit=400 386Enh:VXNFrom=1 386Enh:VXNTo=C"
+            [ "$n" = vfatlazy ] || ini="$ini 386Enh:ForceLazyOn=C"
+            files="$files $root/build/dos/VXN.386=WINDOWS/SYSTEM/VXN.386" ;;
+        vfatmap) ini="$ini 386Enh:ForceMapper=C" ;;
+        evvm) ini='386Enh:+device=vxx.386 386Enh:VXXLog=4' files="$files $root/build/dos/VXX.386=WINDOWS/SYSTEM/VXX.386 $root/build/dos/EVVM.COM" ;;
+        vfatsmart)                      # SMARTDRV loaded: what it says before, in and after Windows
+            mkdir -p "$out/$1.d"
+            printf '%s\r\n' 'C:\WINDOWS\SMARTDRV.EXE C+ > NUL' 'ECHO before Windows > C:\ST.TXT' 'TYPE C:\ST.TXT > NUL' \
+                'C:\SMARTST > C:\S1.TXT' 'PATH C:\WINDOWS' 'CD \WINDOWS' 'WIN /3' 'TYPE C:\S1.TXT >> C:\SMBCLI.OUT' \
+                'C:\SMARTST >> C:\SMBCLI.OUT' 'TYPE C:\ST.TXT >> C:\SMBCLI.OUT' 'C:\WINDOWS\SMARTDRV.EXE /C > NUL' \
+                'C:\POWEROFF.COM' > "$out/$1.d/H.BAT"
+            files="$files $root/build/dos/SMARTST.COM $out/$1.d/H.BAT"
+            export OWNRUN_PRE='CALL C:\H.BAT' ;;
         vfatopen | vfatread)
             mkdir -p "$out/$1.d"
             how=w; [ "$n" = vfatopen ] || how=r
@@ -117,6 +131,10 @@ END
         # (what the driver saw: not what is left in registers, and only how the services end)
         [ "$n" != svcs ] || tr -d '\r' < "$out/$1/run/com1.txt" | grep -aE '^VXX (2[abcd] |0c|drive|own|handler [01])' |
             sed -E 's/ ret [0-9a-f]+//; s/(handler . ).*( ax ....)/\1\2/; s/ (rh|fh|vol|8c|provider) [^ ]+//g; s/ path .*//; s/ (flags|options) [^ ]+//g' | uniq >> "$out/$1/SMBCLI.LOG" || :
+        # (the options, +18h of the request, of each write; how many there were is another matter)
+        case $n in vfatlazy*) tr -d '\r' < "$out/$1/run/com1.txt" | awk '/^VXN call .* svc F0000201 /{ w[$3] = 1 }
+            /^VXN mem .* in block / && $3 in w { print "write options " substr($7, 49, 4) }' | sort -u >> "$out/$1/SMBCLI.LOG" ;; esac
+        [ "$n" != evvm ] || tr -d '\r' < "$out/$1/run/com1.txt" | grep -a '^VXX where' | sed -E 's/(event [3-7] runs in) ../\1 any/' | sort >> "$out/$1/SMBCLI.LOG" || :
         # (what became of the file when its virtual machine ended: the server
         # knows; a file that was only read may be closed there before or after)
         [ "$n" != dosend ] || grep -o ': close .*' "$out/$1/srv.log" | sort >> "$out/$1/SMBCLI.LOG" || :
@@ -150,7 +168,7 @@ END
 fi
 mkdir -p "$1"; out=$(cd "$1" && pwd); shift
 if [ $# = 0 ]; then
-    for n in conn files dirs share mslot pipes print lost ifs ifs2 ifs3 ifs4 rap uinfo svcs vfat vfat2 vfatpt vfatfs vfatfs1 vfatfd vfatopen vfatread vfatraw nohelp badhelp inidrv vfatdos dosvm dosend; do
+    for n in conn files dirs share mslot pipes print lost ifs ifs2 ifs3 ifs4 rap uinfo svcs vfat vfat2 vfatpt vfatfs vfatfs1 vfatfd vfatopen vfatread vfatsmart vfatlazy vfatlazy1 vfatmap vfatraw nohelp badhelp inidrv vfatdos dosvm dosend evvm; do
         # (Microsoft's own Windows does not start with that driver on MS-DOS 3.30 and 5.00)
         case ${W16_DOS:-}:$n in *.img:badhelp) continue ;; esac
         set -- "$@" "ms:$n" "w16:$n"
@@ -158,7 +176,7 @@ if [ $# = 0 ]; then
     set -- "$@" w16:vxx
 fi
 ref=${IFSCMP_REF:-$out/ref}; mkdir -p "$ref"; ref=$(cd "$ref" && pwd)
-"$root/tests/mk.sh" build/win386/IFSMGR.386 build/win386/VREDIR.386 build/dos/SMBCLI.EXE build/dos/VXX.386 build/dos/VXFS.386 build/dos/RAWDISK.COM build/dos/BADHLP.SYS build/dos/HOLDER.COM > /dev/null
+"$root/tests/mk.sh" build/win386/IFSMGR.386 build/win386/VREDIR.386 build/dos/SMBCLI.EXE build/dos/VXX.386 build/dos/VXFS.386 build/dos/RAWDISK.COM build/dos/BADHLP.SYS build/dos/HOLDER.COM build/dos/SMARTST.COM build/dos/EVVM.COM build/dos/VXN.386 > /dev/null
 # (a machine each, idle most of the time)
 jobs() { n=$(($(nproc) / 3)); [ "$n" -ge 4 ] || n=4; [ "$n" -le 12 ] || n=12; echo "$n"; }
 # (Microsoft's first: two cases want the same one)

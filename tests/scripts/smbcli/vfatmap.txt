@@ -1,0 +1,10 @@
+# [386Enh] ForceMapper=C, and there is no mapper: the drive stays DOS's
+sleep 1500
+doscds C
+fill C:\VL.DAT 28000 1000 7
+sum C:\VL.DAT 800
+creat 1 C:\VL.TXT 0
+write 1 100 3
+close 1
+del C:\VL.TXT
+del C:\VL.DAT

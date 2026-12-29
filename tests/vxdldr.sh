@@ -10,7 +10,7 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$1"; out=$(cd "$1" && pwd)
 "$root/tests/mk.sh" build/win386/VXDLDR.386 build/dos/VXLD.386 build/dos/d32/.made build/dos/VLDAPI.COM > /dev/null
-port=$((21000 + $(printf %s "$out" | cksum | cut -d' ' -f1) % 30000))
+port=$((21000 + $(printf %s "$out" | cksum | cut -d' ' -f1) % 11000))
 files="$root/build/dos/VXLD.386=WINDOWS/SYSTEM/VXLD.386 $root/build/dos/VLDAPI.COM"
 for f in "$root"/build/dos/d32/*.D32; do files="$files $f=D32/${f##*/}"; done
 run() {                                 # NAME FILES

@@ -1,0 +1,6 @@
+@ECHO OFF
+C:\SMARTST
+TYPE C:\ST.TXT
+ECHO written in Windows > C:\ST.TXT
+TYPE C:\ST.TXT
+VER
