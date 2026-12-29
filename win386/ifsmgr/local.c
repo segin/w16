@@ -66,8 +66,8 @@ static void reset_disks(void)
     v86_int(0x21, &c);
 }
 
-/** @brief Has DOS a file open on a drive? (Microsoft's leaves such a drive to DOS,
- * too; UNVERIFIED whether one open for reading alone is enough for it.) */
+/** @brief Has DOS a file open on a drive, to read or to write? (Microsoft's leaves such
+ * a drive to DOS, too.) */
 static int in_use(vu32 drive)
 {
     vu32 i;
@@ -270,7 +270,8 @@ void local_start(void)
 
 /** @brief INT 21h AX=440Dh, CX=0860h: a drive's parameters. DOS knows them, and does
  * not look at the disk for them; it answers when the drive looks like its own.
- * (Microsoft's answers this one, too, and refuses the others.) @return 0: not ours */
+ * (Microsoft's answers this one, too, but sets the program's first byte to 0, and
+ * refuses the others.) @return 0: not ours */
 int local_params(vu32 vm, vu32 drive, struct client_regs *c)
 {
     struct client_regs q = *c;
@@ -281,13 +282,8 @@ int local_params(vu32 vm, vu32 drive, struct client_regs *c)
     R16(d + CDS_FLAGS) &= ~CDSF_NET;
     v86_int(0x21, &q);
     R16(d + CDS_FLAGS) |= CDSF_NET;
-    if (q.eflags & VF_CF) {
-        R16(&c->eax) = (vu16)q.eax;
-        c->eflags |= VF_CF;
-    } else {                                    /* (AX stays, the block's first byte is 0: Microsoft's) */
-        *low(vm, (c->ds & 0xFFFF) << 16 | c->edx & 0xFFFF) = 0;
-        c->eflags &= ~VF_CF;
-    }
+    R16(&c->eax) = (vu16)q.eax;
+    c->eflags = c->eflags & ~VF_CF | q.eflags & VF_CF;
     return 1;
 }
 

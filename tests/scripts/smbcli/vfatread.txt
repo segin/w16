@@ -1,0 +1,7 @@
+# as vfatopen, but it only reads its file
+sleep 1500
+doscds C
+fill C:\VO.DAT 28000 1000 7
+sum C:\VO.DAT 800
+dir C:\VO.* 0
+del C:\VO.DAT

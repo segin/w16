@@ -3734,6 +3734,12 @@ dos: $(SWPROBES)
 $(DOS)/SW1.COM: tests/dos/sw1.asm
 	@mkdir -p $(@D)
 	$(NASM) -f bin -o $@ $<
+$(DOS)/HOLDER.COM: tests/dos/holder.asm
+	@mkdir -p $(@D)
+	nasm -f bin -o $@ $<
+$(DOS)/BADHLP.SYS: tests/dos/badhlp.asm
+	@mkdir -p $(@D)
+	nasm -f bin -o $@ $<
 $(DOS)/VLDAPI.COM: tests/dos/vldapi.asm
 	@mkdir -p $(@D)
 	nasm -f bin -o $@ $<

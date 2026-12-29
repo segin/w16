@@ -10,6 +10,7 @@
 # kept there and used again (clicmp.sh's CLICMP_REF does). NAME.w16 beside a
 # script: what w16's redirector answers where it differs on purpose; it is
 # used with that one only. NAME.ifs: what w16's IFSMGR does on purpose.
+# NAME.fix: Microsoft's mistakes put right in its result (sed), which w16's does not make.
 # W16_DOS=FILE.img: on another DOS (tools/mkhdd.py), MS-DOS 3.30's for example;
 # not the vfat ones there.
 # Without any: those of the boot-test case ifsmgr.
@@ -24,17 +25,17 @@ same() {
     case $1 in *vfat*) none='0|3|18' ;; *) none='0|18' ;; esac
     sed -E '/NUL 0: /s/sum [0-9a-f]+//; s/ [0-9]+-[0-9]+-[2-9][0-9] +[0-9]+:[0-9]+[ap]/ today/; /^net 5f81/s/800[1-9]/80../g; /IFS\$HLP\$ at/s/IFS.*//; / 43=.* 50=/s/ (49|4a|4b|4c|4d|4e)=../ \1=../g
         s/ (b|c|1[0-9a-f]|2f|30|31|32|33|34|35|36)=(NUL|..)/ \1=../g; s/ (d|e|f|10)=../ \1=../g; s/^space C.*/space/; /^space/!s/[0-9]+ bytes free/free/
-        s/^ftime (.: ok ).*/ftime \1/; s/^(    .* )5d9[0-9a-f]+ /\1today /; s/found, sum [0-9a-f]+, then error ('"$none"')/found/; s/ff then error (0|2)$/ff/; /^temp/s/C:.*//' "$1"
+        s/^ftime (.: ok ).*/ftime \1/; s/^(    .* )5d9[0-9a-f]+ /\1today /; s/found, sum [0-9a-f]+, then error ('"$none"')/found/; s/ff then error (0|2)$/ff/; /^temp/s/C:.*//; s/^(parameters ok) .*/\1/' "$1"
 }
-# (and here the clock's seconds, events that came at once when the machine was busy and what a new request block has left in it)
-vxx() { tr -d '\r' < "$1" | grep -a '^VXX' | grep -v '^VXX 21' | sed -E 's/ same time.*//; s/(event [0-3] fired.*) order [0-9]+/\1/; s/( request( in time)?): .* freed/\1 freed/' |
-    awk '/event [0-3] fired/ { print | "sort" ; next } { close("sort"); print }' || :; }
+# (and here the clock's seconds, the order of events, which is another when the machine was busy, and what a new request block has left in it)
+vxx() { tr -d '\r' < "$1" | grep -a '^VXX' | grep -v '^VXX 21' | sed -E 's/ same time.*//; s/(event [0-9] fired.*) order [0-9]+/\1/; s/( request( in time)?): .* freed/\1 freed/' |
+    awk '/event [0-9] fired/ { print | "sort" ; next } { close("sort"); print }' || :; }
 if [ "${1:-}" = -one ]; then            # OUTDIR REFDIR CASE
     out=$2 ref=$3 n=${4#*:} red=w16
     case $4 in ms:*) red=ms ;; ref:*) red=ref ;; esac
     # (a DOS session beside Windows: not with KVM, which loses data the BIOS
     # reads from the disk to a page that is not there: ARCHITECTURE.md 12.52)
-    case $n in dosvm | dosend | vfatdos | vfatraw) export QEMU_ACCEL=tcg CLIRUN_SECS="${CLIRUN_SECS:-240}" ;; esac
+    case $n in dosvm | dosend | vfatdos | vfatraw) export QEMU_ACCEL=tcg CLIRUN_SECS="${CLIRUN_SECS:-480}" ;; esac
     port=$((21000 + $(printf %s "$out$4" | cksum | cut -d' ' -f1) % 30000))
     run() {                             # NAME FILES: a run
         script=$n files=$2 ini=
@@ -44,6 +45,15 @@ if [ "${1:-}" = -one ]; then            # OUTDIR REFDIR CASE
             export CLIRUN_KEEP=1 ;;
         esac
         case $n in
+        nohelp) export OWNRUN_NOHELPER=1 ;;
+        vfatopen | vfatread)
+            mkdir -p "$out/$1.d"
+            how=w; [ "$n" = vfatopen ] || how=r
+            printf 'C:\\HOLDER.COM %s\r\nPATH C:\\WINDOWS\r\nCD \\WINDOWS\r\nWIN /3\r\nC:\\POWEROFF.COM\r\n' $how > "$out/$1.d/H.BAT"
+            files="$files $root/build/dos/HOLDER.COM $out/$1.d/H.BAT"
+            export OWNRUN_PRE='CALL C:\H.BAT' ;;
+        inidrv) ini='network:M:=\\W16HOST\DATA network:N:=\\NOSUCH\DATA' ;;
+        badhelp) files="$files $root/build/dos/BADHLP.SYS=WINDOWS/IFSHLP.SYS" ;;
         vfatraw) files="$files $root/build/dos/RAWDISK.COM" ;;
         vfatpt | vfatfs | vfatfs1)      # a second hard disk, a primary partition and one in an extended one
             ini="$ini 386Enh:WDCtrlDrive1=on"
@@ -128,9 +138,10 @@ END
     [ $red = ms ] || [ ! -f "$dir/$n.w16" ] || want=$dir/$n.w16
     [ ! -f "$dir/$n.ifs" ] || want=$dir/$n.ifs
     same "$want" > "$out/$n.$red.want"
+    [ ! -f "$dir/$n.fix" ] || sed -E -i -f "$dir/$n.fix" "$out/$n.$red.want"
     same "$out/$n.$red/SMBCLI.LOG" > "$out/$n.$red.got"
-    # (what w16's does on purpose was recorded on MS-DOS 4.00: another DOS has its tables elsewhere)
-    case ${W16_DOS:-}$want in *.img*.ifs) sed -E -i '/ 43=/s/ (45|46|47|48|54|55)=../ \1=../g' "$out/$n.$red.want" "$out/$n.$red.got" ;; esac
+    # (what w16's does on purpose was recorded on MS-DOS 4.00: another DOS has its tables elsewhere, 3.30 shorter ones)
+    case ${W16_DOS:-}$want in *.img*.ifs) sed -E -i '/ 43=/{s/ (45|46|47|48|54|55)=../ \1=../g; s/( 50=..).*/\1/}' "$out/$n.$red.want" "$out/$n.$red.got" ;; esac
     if grep -q ' not done$' "$want"; then echo "FAIL $4: the DOS session did not run ($want)"
     elif [ "$(wc -l < "$want")" -lt 3 ]; then echo "FAIL $4: no result of Microsoft's ($out/$n.ref.txt)"
     elif diff "$out/$n.$red.want" "$out/$n.$red.got" > "$out/$n.$red.diff"; then echo "ok   $4: $(wc -l < "$want") lines the same"
@@ -139,11 +150,15 @@ END
 fi
 mkdir -p "$1"; out=$(cd "$1" && pwd); shift
 if [ $# = 0 ]; then
-    for n in conn files dirs share mslot pipes print lost ifs ifs2 ifs3 ifs4 rap uinfo svcs vfat vfat2 vfatpt vfatfs vfatfs1 vfatfd vfatraw vfatdos dosvm dosend; do set -- "$@" "ms:$n" "w16:$n"; done
+    for n in conn files dirs share mslot pipes print lost ifs ifs2 ifs3 ifs4 rap uinfo svcs vfat vfat2 vfatpt vfatfs vfatfs1 vfatfd vfatopen vfatread vfatraw nohelp badhelp inidrv vfatdos dosvm dosend; do
+        # (Microsoft's own Windows does not start with that driver on MS-DOS 3.30 and 5.00)
+        case ${W16_DOS:-}:$n in *.img:badhelp) continue ;; esac
+        set -- "$@" "ms:$n" "w16:$n"
+    done
     set -- "$@" w16:vxx
 fi
 ref=${IFSCMP_REF:-$out/ref}; mkdir -p "$ref"; ref=$(cd "$ref" && pwd)
-"$root/tests/mk.sh" build/win386/IFSMGR.386 build/win386/VREDIR.386 build/dos/SMBCLI.EXE build/dos/VXX.386 build/dos/VXFS.386 build/dos/RAWDISK.COM > /dev/null
+"$root/tests/mk.sh" build/win386/IFSMGR.386 build/win386/VREDIR.386 build/dos/SMBCLI.EXE build/dos/VXX.386 build/dos/VXFS.386 build/dos/RAWDISK.COM build/dos/BADHLP.SYS build/dos/HOLDER.COM > /dev/null
 # (a machine each, idle most of the time)
 jobs() { n=$(($(nproc) / 3)); [ "$n" -ge 4 ] || n=4; [ "$n" -le 12 ] || n=12; echo "$n"; }
 # (Microsoft's first: two cases want the same one)

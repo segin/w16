@@ -122,7 +122,9 @@ net= netq=
 if [ -n "${OWNRUN_NET:-}" ]; then
     # (and IFSHLP.SYS, which WfW's network needs and its Setup, run in
     # DOSBox-X, left out of CONFIG.SYS)
-    printf 'DEVICE=C:\\%s\\IFSHLP.SYS\r\n%sLASTDRIVE=Z\r\n' "$wd" "${OWNRUN_IFSLOG:+DEVICE=C:\IFSLOG.SYS$(printf '\r\n_')}" | tr -d _ >> "$base/CONFIG.SYS"
+    # (OWNRUN_NOHELPER=1: without it)
+    [ -n "${OWNRUN_NOHELPER:-}" ] || printf 'DEVICE=C:\\%s\\IFSHLP.SYS\r\n' "$wd" >> "$base/CONFIG.SYS"
+    printf '%sLASTDRIVE=Z\r\n' "${OWNRUN_IFSLOG:+DEVICE=C:\IFSLOG.SYS$(printf '\r\n_')}" | tr -d _ >> "$base/CONFIG.SYS"
     # (no NET START: its drivers all protected-mode ones, LoadRMDrivers=No,
     # Windows starts the network itself; NET START would ask who logs on)
     netq="-netdev user,id=n0${OWNRUN_HOSTFWD:+,hostfwd=$OWNRUN_HOSTFWD}${OWNRUN_GUESTFWD:+,restrict=on,guestfwd=$OWNRUN_GUESTFWD} -device ne2k_isa,netdev=n0,iobase=0x300,irq=3"

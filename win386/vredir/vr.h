@@ -307,6 +307,7 @@ vu32 __cdecl ifs_make_mailslot(void *fn, const char *name, vu32 *handle);
  * it came straight over IPX (left 0 here), else 0 @return DOS's error */
 vu32 __cdecl ifs_write_mailslot(const char *name, void *data, vu32 n, vu32 lana, const void *from, vu32 addr);
 vu32 __cdecl ifs_deregister(vu32 id, vu32 what);
+vu32 __cdecl ifs_mount_name(const vu8 *use, vu32 provider, vu32 level);
 void __cdecl server_version(struct vregs *r);
 void __cdecl server_register(struct vregs *r);
 void __cdecl nwlink_version(struct vregs *r);

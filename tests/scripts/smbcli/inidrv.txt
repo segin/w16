@@ -1,0 +1,19 @@
+# drives of SYSTEM.INI's [network]: M: \\W16HOST\DATA, N: a server that is not there (ifscmp.sh sets them)
+sleep 3000
+list
+doscds M
+doscds N
+dir M:\*.* 16
+sum M:\HELLO.TXT 800
+creat 1 M:\INI.TXT 0
+write 1 100 3
+close 1
+attr M:\INI.TXT
+del M:\INI.TXT
+use P: \\W16HOST\DATA
+sum P:\HELLO.TXT 800
+sum N:\HELLO.TXT 800
+unuse N:
+unuse M:
+list
+unuse P:

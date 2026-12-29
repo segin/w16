@@ -1,0 +1,10 @@
+# as nohelp, but something else is called IFS$HLP$ (tests/dos/badhlp.asm)
+#keys 12:ret 16:ret 20:ret 24:ret 28:ret 32:ret 36:ret
+sleep 1500
+doscds C
+use X: \\W16HOST\DATA
+list
+dir X:\*.* 10
+fill C:\NH.DAT 28000 1000 7
+sum C:\NH.DAT 800
+del C:\NH.DAT

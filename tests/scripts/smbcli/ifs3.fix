@@ -1,0 +1,2 @@
+# INT 21h AH=43h has no such functions
+s/^(pm 43(02|03|ff) .*): ok .*/\1: error 1\/7\/4/

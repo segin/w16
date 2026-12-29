@@ -244,42 +244,60 @@ vu32 __cdecl svc_freereq(ioreq *p)
 
 /* ---- waiting ---- */
 
-/** @brief Who waits for what; on his stack. */
-struct waiter { struct waiter *next; void *key; vu32 sem; };
+/** @brief Who waits for what; on his stack. sem 0: his semaphore is being made;
+ * key 0: he has been woken meanwhile. */
+struct waiter { struct waiter *next; void *volatile key; volatile vu32 sem; };
 static struct waiter *waiting = 0;
 static vu32 sems[32] = { 0 };           /* not in use */
 static vu32 nsems = 0;
 
-/** @brief Service 12h: waits until somebody wakes those who wait for key.
- * The caller looked, with interrupts off, whether he must. */
+/** @brief A waiter leaves the list, if he is in it. Interrupts are off. */
+static void leave(const struct waiter *w)
+{
+    struct waiter **pp;
+    for (pp = &waiting; *pp && *pp != w; pp = &(*pp)->next) ;
+    if (*pp)
+        *pp = w->next;
+}
+
+/**
+ * @brief Service 12h: waits until somebody wakes those who wait for key.
+ *
+ * The caller looked, with interrupts off, whether he must; so he is in the list
+ * before anything lets them in. Making a semaphore does (when more wait at
+ * once than ever before): what he waits for may be over by then
+ * (ARCHITECTURE.md 12.52).
+ */
 vu32 __cdecl svc_block(void *key)
 {
     struct waiter w, **pp;
     struct vregs r;
     vu32 f = cli_();
+    w.key = key;
+    w.next = 0;
+    w.sem = nsems ? sems[--nsems] : 0;
+    for (pp = &waiting; *pp; pp = &(*pp)->next) ;
+    *pp = &w;
     r.eflags = 0;
-    if (nsems)
-        w.sem = sems[--nsems];
-    else {
+    if (!w.sem) {
         r.ecx = 0;                      /* no tokens */
         vmm_create_sem(&r);
+        cli_();
         if (r.eflags & VF_CF) {
+            leave(&w);
             sti_(f);
             return 0;
         }
         w.sem = r.eax;
     }
-    w.key = key;
-    w.next = 0;
-    for (pp = &waiting; *pp; pp = &(*pp)->next) ;
-    *pp = &w;
-    r.eax = w.sem;
-    r.ecx = 1 | 4;                      /* interrupts are served meanwhile, and let in */
-    vmm_wait_sem(&r);
-    cli_();
-    for (pp = &waiting; *pp && *pp != &w; pp = &(*pp)->next) ;
-    if (*pp)                            /* (never seen: not woken) */
-        *pp = w.next;
+    if (w.key) {
+        r.eflags = 0;
+        r.eax = w.sem;
+        r.ecx = 1 | 4;                  /* interrupts are served meanwhile, and let in */
+        vmm_wait_sem(&r);
+        cli_();
+        leave(&w);                      /* (he is not in it any more) */
+    }
     if (nsems < sizeof sems / sizeof sems[0])
         sems[nsems++] = w.sem;
     sti_(f | VF_IF);
@@ -295,6 +313,10 @@ vu32 __cdecl svc_wakeup(void *key)
     for (pp = &waiting; (w = *pp) != 0; )
         if (w->key == key) {
             *pp = w->next;
+            if (!w->sem) {
+                w->key = 0;             /* (he does not wait yet) */
+                continue;
+            }
             r.eflags = 0;
             r.eax = w->sem;
             vmm_signal_sem(&r);

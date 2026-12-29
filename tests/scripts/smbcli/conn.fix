@@ -1,0 +1,2 @@
+# an error is not cut to a byte
+s/^(use Z: .*): error 58\//\1: error 2106\//

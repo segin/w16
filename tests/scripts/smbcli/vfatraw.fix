@@ -1,0 +1,2 @@
+# INT 21h AX=440Dh: the program's first byte stays
+s/^0500$/0501/

@@ -1168,7 +1168,7 @@ int __cdecl vr_mount(struct ioreq *p)
     struct vc *vc;
     struct res *res;
     vu32 type = p->flags, e, n;
-    int unc = p->options != 2, made = 0;
+    int unc = !(p->options & 2), later = p->options & 0x20, made = 0;  /* (later: at its first use) */
     if (!started)
         return done(p, E_NOSERVER);
     if (user_of(p) > 1)
@@ -1220,9 +1220,12 @@ int __cdecl vr_mount(struct ioreq *p)
             res->flags |= RF_PASS;
         }
     }
-    res->pins++;
-    e = res_connect(res, user_of(p) & 1);
-    res->pins--;
+    e = 0;
+    if (!later) {
+        res->pins++;
+        e = res_connect(res, user_of(p) & 1);
+        res->pins--;
+    }
     if (e) {
         if (made)
             res_drop(res);

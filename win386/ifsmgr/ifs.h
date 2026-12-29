@@ -188,6 +188,7 @@ struct dosinfo {
     vu32 sattr, name1, name2;           /* in the SDA: a search's attributes, where its names are */
     vu32 xact, xmode;                   /* in the SDA: what INT 21h AH=6Ch is to do, how */
     vu32 mark;                          /* the address IFSHLP.SYS has for network drives and files */
+    vu32 helper;                        /* IFSHLP.SYS is there */
 };
 extern struct dosinfo dos;
 /* in the SDA */

@@ -611,14 +611,13 @@ int net_call(struct call *k, vu32 al)
     }
     case 3:
         e = redirect(k, s, c->ebx & 0xFF, ANY_PROVIDER);
-        e &= 0xFF;                      /* (as Microsoft's, whatever that makes of longer ones: 2106 is 58) */
         if (e)
             return fail(k, e);
         R16(&c->eax) = 2;               /* (Microsoft's, whatever it means) */
         return good(k);
     case 4:
         text(k->a.text, s, 128);
-        e = cancel(k, k->a.text) & 0xFF;        /* (as case 3) */
+        e = cancel(k, k->a.text);
         return e ? fail(k, e) : good(k);
     case 0x46:
         return uses(k);

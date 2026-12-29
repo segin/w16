@@ -9,8 +9,7 @@
  * closes them when a program ends (INT 2Fh AH=11h, redir.c). Reading, writing
  * and names go straight to a provider from here, without entering DOS: while
  * a server is waited for others can use it. (The layouts are MS-DOS 4.00's,
- * from its published source, and later versions'; 3.30's as published, UNVERIFIED:
- * there was none to try.)
+ * from its published source, and later versions'; 3.30's as published.)
  */
 #include "ifs.h"
 
@@ -47,18 +46,20 @@ int v86_int(vu32 n, struct client_regs *c)
 #define FAR(seg, off) (((seg) & 0xFFFF) << 16 | (off) & 0xFFFF)
 
 /** @brief IFSHLP.SYS, the helper in CONFIG.SYS: programs and Microsoft's own
- * tools know network drives by an address of its in DOS's table. */
-static void find_helper(vu8 *room, vu32 at)
+ * tools know network drives by an address of its in DOS's table. @return 0: it is
+ * not there, or something else */
+static int find_helper(vu8 *room, vu32 at)
 {
     struct client_regs c;
     vu32 h, entry;
+    int found = 0;
     zero(&c, sizeof c);
     copy(room, "IFS$HLP$", 9);
     c.eax = 0x3D00;
     c.ds = (vu16)(at >> 4);
     c.edx = at & 15;
     if (!v86_int(0x21, &c))
-        return;
+        return 0;
     h = c.eax & 0xFFFF;
     zero(&c, sizeof c);
     R32(room) = 0x3734E970;             /* (what it wants to see; it answers in the same place) */
@@ -70,11 +71,13 @@ static void find_helper(vu8 *room, vu32 at)
     if (v86_int(0x21, &c) && R32(room) == 0xEF703734) {
         entry = R32(room + 4);
         dos.mark = R32(low(sys_vm, entry & 0xFFFF0000 | 0x1EC));
+        found = 1;
     }
     zero(&c, sizeof c);
     c.eax = 0x3E00;
     c.ebx = h;
     v86_int(0x21, &c);
+    return found;
 }
 
 /** @brief Asks DOS where its tables are. @return 0: a DOS whose tables are
@@ -133,7 +136,7 @@ int dos_start(void)
         if (at >= CB_HIGH_LINEAR(sys_vm))
             at -= CB_HIGH_LINEAR(sys_vm);
         room = (vu8 *)(CB_HIGH_LINEAR(sys_vm) + at);
-        find_helper(room, at);
+        dos.helper = find_helper(room, at);
         zero(&c, sizeof c);             /* the capitals of the upper half, for file names */
         c.eax = 0x6504;
         c.ebx = c.edx = 0xFFFF;

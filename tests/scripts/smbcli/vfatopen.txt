@@ -1,0 +1,7 @@
+# a program before Windows has a file open on C:, to write (tests/dos/holder.asm): the disk stays DOS's
+sleep 1500
+doscds C
+fill C:\VO.DAT 28000 1000 7
+sum C:\VO.DAT 800
+dir C:\VO.* 0
+del C:\VO.DAT

@@ -1,0 +1,2 @@
+# an error is not cut to a byte
+s/^(unuse .*): error 202\//\1: error 2250\//

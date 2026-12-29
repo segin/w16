@@ -509,7 +509,7 @@ static int with_handle(struct call *k, vu32 ah)
         break;
     case 0x57:
         /* extended attributes, MS-DOS 4's (its COPY asks): none, no error. MS-DOS 5
-           answers 4 as well, and 5 (UNVERIFIED), and leaves CX */
+           answers 4 and 5, and leaves CX */
         if (dos.version >> 8 == 4 ? al >= 2 && al <= 4 : dos.version >> 8 > 4 && (al == 4 || al == 5)) {
             if (dos.version >> 8 == 4)
                 R16(&c->ecx) = 0;
@@ -794,8 +794,8 @@ static int with_name(struct call *k, vu32 ah)
         break;
     }
     case 0x43:
-        if (al > 1)                     /* (as Microsoft's: 4302h and on do nothing) */
-            return good(k);
+        if (al > 1)                     /* (as DOS; Microsoft's does nothing and says that all is well) */
+            return fail(k, E_FUNC);
         if (al && c->ecx & 0xFFD8)      /* (no directory, no volume label) */
             return fail(k, E_ACCESS);
         break;

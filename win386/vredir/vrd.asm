@@ -197,6 +197,7 @@ global %1
         VXDCALLC _ifs_make_mailslot, 484h, 19h, 3
         VXDCALLC _ifs_write_mailslot, 484h, 1Bh, 6
         VXDCALLC _ifs_deregister, 484h, 30h, 2
+        VXDCALLC _ifs_mount_name, 484h, 2Eh, 3
         REGCALL _nwlink_version, 487h, 0
         REGCALL _nwlink_call, 487h, 1
         REGCALL _server_version, 32h, 0

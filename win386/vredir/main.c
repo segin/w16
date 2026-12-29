@@ -217,6 +217,31 @@ static void __cdecl shutdown(void)
     nw_stop();
 }
 
+/** @brief SYSTEM.INI's drives, [network] X:=\\\\SERVER\\SHARE: IFSMGR has them from
+ * now on; each is connected when it is first used. */
+static void ini_drives(void)
+{
+    static char key[3] = { 'A', ':', 0 };
+    static char share[80];
+    vu8 use[26];                        /* as NetUseAdd's level 1 */
+    const char *s;
+    vu32 e;
+    for (key[0] = 'A'; key[0] <= 'Z'; key[0]++) {
+        s = setting(key, "");
+        if (s[0] != '\\' || s[1] != '\\')
+            continue;
+        copys(share, s, sizeof share);
+        zero(use, sizeof use);
+        use[0] = key[0];
+        use[1] = ':';
+        *(char **)(use + 0x0A) = share;
+        e = ifs_mount_name(use, provider, 1);
+        if (set.debug) {
+            dbg("VR drive "); dbg(key); dbgx(e); dbg("\r\n");
+        }
+    }
+}
+
 /** @brief Init_Complete: the transports have registered. */
 static void start(void)
 {
@@ -245,6 +270,7 @@ static void start(void)
     started = 1;
     net_server();
     ifs_sched_event(&tick_event, 500);
+    ini_drives();
     dbg("VR provider "); dbgx(provider); dbg("\r\n");
 }
 

@@ -1,5 +1,5 @@
 # a disk tool at a disk that has 32-bit file access (vfatraw.bat, tests/dos/rawdisk.asm)
-#keys 60:ret 70:ret 80:ret 90:ret 100:ret 110:ret 120:ret
+#keys 60:ret 70:ret 80:ret 90:ret 100:ret 110:ret 120:ret 130:ret 140:ret 150:ret 160:ret 170:ret 180:ret 190:ret 200:ret 210:ret 220:ret 230:ret 240:ret 250:ret 260:ret 270:ret 280:ret 290:ret 300:ret 310:ret 320:ret 330:ret 340:ret 350:ret 360:ret 370:ret 380:ret 390:ret 400:ret 410:ret 420:ret 430:ret 440:ret 450:ret
 sleep 2000
 fill C:\VRAW.DAT 18000 1000 7
 run C:\SMBCLI.PIF

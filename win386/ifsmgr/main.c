@@ -186,10 +186,17 @@ void __cdecl ifs_control(struct vregs *r)
         break;
     case DEVICE_INIT:
         debug = number("Debug", 0);
+        q.eax = dos_start();
+        if (!dos.helper) {              /* no network then, as with Microsoft's; Windows starts */
+            if (debug)
+                dbg("IFS no helper\r\n");
+            r->eflags |= VF_CF;
+            break;
+        }
         printtime = number("PRINTBUFTIME", 45);
         if (!printtime || printtime > 0xFFFF)
             printtime = 45;
-        if (dos_start() && hook(0x21, p_int21) && hook(0x2A, p_int2a) && hook(0x2F, p_int2f) && hook(0x17, p_int17))
+        if (q.eax && hook(0x21, p_int21) && hook(0x2A, p_int2a) && hook(0x2F, p_int2f) && hook(0x17, p_int17))
             hooked = 1;
         hook_nuke();
         local_init();
