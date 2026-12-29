@@ -47,7 +47,7 @@ static int opened(struct call *k, vu32 al)
     vu8 *s = esdi(k), *sda = low(k->vm, dos.sda);
     struct file *f;
     vu32 e, mode, what, attr = 0, did, refs = R16(s + SF_REFS), fcb = R16(s + SF_MODE) & 0x8000;
-    if (!dos_name(k, SDA_NAME1, &k->a, &e))
+    if (!dos_name(k, dos.name1, &k->a, &e))
         return 0;
     if (e)
         return fail(k, e);
@@ -113,7 +113,12 @@ static int with_file(struct call *k, vu32 al)
     p->pos = R32(s + SF_POS);
     if (al == 7)
         e = ask_fs(p, f->f->commit);
-    else if (al == 0x0A) {              /* BL 1 unlock; DS:DX, or in 3.x's way CX:DX, SI and the stack */
+    else if (dos.version < 0x0400 && (al == 0x0A || al == 0x0B)) {      /* 3.30: 0Bh unlocks; from CX:DX, SI and the stack how much */
+        p->flags = (vu8)(al == 0x0B);
+        p->pos = (c->ecx & 0xFFFF) << 16 | c->edx & 0xFFFF;
+        p->aux2 = (c->esi & 0xFFFF) << 16 | pushed(k);
+        e = ask_fs(p, f->f->lock);
+    } else if (al == 0x0A) {            /* BL 1 unlock; DS:DX */
         vu32 *range = (vu32 *)pointer(k, c->ds, c->edx);
         p->flags = (vu8)(c->ebx & 1);
         p->pos = range[0];
@@ -179,20 +184,20 @@ static int with_name(struct call *k, vu32 al)
         found(dta, d);
         return good(k);
     }
-    if (!dos_name(k, SDA_NAME1, &k->a, &e))
+    if (!dos_name(k, dos.name1, &k->a, &e))
         return 0;
     if (e || k->a.kind == N_PRINTER)
         return fail(k, e ? e : E_ACCESS);
     if (al == 0x19 || al == 0x1B) {
         dta = low(k->vm, R32(sda + SDA_DTA));
         zero(d, sizeof d);
-        e = search_first(k, &k->a, sda[SDA_SATTR] & 0x3F, d);
+        e = search_first(k, &k->a, sda[dos.sattr] & 0x3F, d);
         if (e)
             return fail(k, e);
         found(dta, d);
         return good(k);
     }
-    if (al == 0x11 && !dos_name(k, SDA_NAME2, &k->b, &e))
+    if (al == 0x11 && !dos_name(k, dos.name2, &k->b, &e))
         return fail(k, E_DEVICE);
     if (e || (al == 0x11 && k->a.kind == N_DRIVE && k->b.kind == N_DRIVE && k->a.drive != k->b.drive))
         return fail(k, e ? e : E_DEVICE);
@@ -289,7 +294,15 @@ static int function(struct call *k)
     vu16 *u;
     if ((ax >> 8 & 0xFF) != 0x5F)
         return 0;
-    u = (vu16 *)low(k->vm, R32(low(k->vm, dos.sda + SDA_USER)));   /* AX BX CX DX SI DI BP DS ES */
+    if (dos.version >= 0x0400)          /* AX BX CX DX SI DI BP DS ES */
+        u = (vu16 *)low(k->vm, R32(low(k->vm, dos.sda + SDA_USER)));
+    else {
+        struct client_regs q;
+        zero(&q, sizeof q);
+        q.eax = 0x1218;
+        v86_int(0x2F, &q);
+        u = (vu16 *)low(k->vm, (q.ds & 0xFFFF) << 16 | q.esi & 0xFFFF);
+    }
     x.eax = ax & 0xFFFF;
     x.ebx = u[1];
     x.ecx = u[2];
@@ -355,6 +368,9 @@ void __cdecl redir_int2f(struct vregs *r)
     case 1: case 2: case 3: case 4: case 5: case 0x0E: case 0x0F: case 0x11: case 0x13: case 0x19: case 0x1B: case 0x1C:
         mine = with_name(k, al);
         break;
+    case 0x0B:
+        if (dos.version >= 0x0400)
+            break;                      /* (fall through) */
     case 6: case 7: case 8: case 9: case 0x0A: case 0x21:
         mine = with_file(k, al);
         break;

@@ -171,6 +171,66 @@ static vu32 unc(struct name *n, const char *s, int wild)
     return parts(n, s, at, wild);
 }
 
+/** @brief The DOS functions service 2Bh's handler is asked about the names of. */
+static int asks(vu32 ah)
+{
+    return (ah >= 0x39 && ah <= 0x3D) || ah == 0x41 || ah == 0x43 || ah == 0x4E || ah == 0x56 || ah == 0x5B || ah == 0x6C;
+}
+
+/**
+ * @brief Service 2Bh's handler and a name without a drive or a server: is it one
+ * of its kind, "VOLUME:PATH"?
+ *
+ * It is called with EAX the current drive (1 = A:), EBX the VM, ECX the
+ * function, EDX the drive (0 = A:), ESI the name, EBP the client's registers and
+ * the zero flag. Carry: not its kind. Not zero: EAX characters are to be left
+ * out. Zero: it is; then it is asked again (EAX the first character; EBX and
+ * EBP are nothing) for EAX the length of its own part and EDX the provider, -1
+ * any. (Microsoft's uses both as they come: a handler that sets neither ends
+ * Windows. Here they are looked at first.)
+ * @param s the name, moved on @return 0: go on; 1: n is it, or e says why not
+ */
+static int own_name(struct call *k, const char **s, struct name *n, int wild, vu32 *e)
+{
+    vu32 r[7], fl, i, drive = *low(k->vm, dos.sda + SDA_DRIVE), size = len(*s);
+    r[0] = drive + 1;
+    r[1] = k->vm;
+    r[2] = k->r.ax >> 8 & 0xFF;
+    r[3] = drive;
+    r[4] = (vu32)*s;
+    r[5] = 0;
+    r[6] = (vu32)k->c;
+    fl = call_path(path_handler, r);
+    if (fl & 1)
+        return 0;
+    if (!(fl & 0x40)) {
+        if (r[0] < size)
+            *s += r[0];
+        return 0;
+    }
+    *e = E_NOPATH;
+    if (slash(**s))
+        return 1;
+    r[0] = (vu8)up(**s);
+    r[1] = r[2] = r[3] = r[5] = r[6] = 0;
+    r[4] = (vu32)*s;
+    fl = call_path(path_handler, r);
+    if ((fl & 1) || !r[0] || r[0] > size || r[0] >= 100)
+        return 1;
+    n->kind = N_UNC;
+    n->own = r[1];
+    n->root = r[0];
+    if (!n->own)
+        return 1;
+    for (i = 0; i < n->root; i++) {
+        vu8 c = upcase_table[(vu8)(*s)[i]];
+        n->text[i] = (char)(c > 1 ? c : (*s)[i]);
+    }
+    n->text[i] = 0;
+    *e = parts(n, *s + n->root, n->root, wild);
+    return 1;
+}
+
 vu32 name_parse(struct call *k, const char *s, struct name *n, int wild)
 {
     const char *all = s;
@@ -180,10 +240,16 @@ vu32 name_parse(struct call *k, const char *s, struct name *n, int wild)
     int i, has;
     n->kind = N_DOS;
     n->wild = n->isdir = 0;
-    n->root = 0;
+    n->root = n->own = 0;
     n->text[0] = 0;
     if (!s[0])
         return 0;
+    if (path_handler && s[1] != ':' && !(slash(s[0]) && slash(s[1])) && asks(k->r.ax >> 8 & 0xFF)
+            && own_name(k, &s, n, wild, &e)) {
+        if (n->kind == N_DOS)           /* (its, but wrong: nobody else's) */
+            n->kind = N_UNC, n->own = ERR_PROVIDER - 1;
+        return e;
+    }
     if (s[1] == ':') {
         drive = up(s[0]) - 'A';
         s += 2;

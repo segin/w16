@@ -82,6 +82,41 @@ extern _drive_info
 extern _svc_dos_handler, _svc_path_handler
 
 ; ---- handlers of other drivers (services 2Ah, 2Bh; dos.c) ----
+; int call_path(proc, vu32 r[7]): a handler for names, with EAX EBX ECX EDX ESI
+; EDI EBP of r and the zero flag set; r[0] and r[1] get EAX and EDX back; its
+; flags: 1 carry, 40h zero
+global _call_path
+_call_path:
+        push ebx
+        push esi
+        push edi
+        push ebp
+        mov edx, [esp + 24]
+        push edx
+        push dword [esp + 24]           ; the procedure
+        mov eax, [edx]
+        mov ebx, [edx + 4]
+        mov ecx, [edx + 8]
+        mov esi, [edx + 16]
+        mov edi, [edx + 20]
+        mov ebp, [edx + 24]
+        mov edx, [edx + 12]
+        cmp esp, esp                    ; (zero, no carry)
+        call [esp]
+        cld
+        pushfd
+        pop ebx
+        pop ecx                         ; (the procedure)
+        pop ecx
+        mov [ecx], eax
+        mov [ecx + 4], edx
+        mov eax, ebx
+        and eax, 41h
+        pop ebp
+        pop edi
+        pop esi
+        pop ebx
+        ret
 global _p_dos_default, _p_path_default, _dos_asked, _call_handler
 _p_dos_default:  dd dos_default
 _p_path_default: dd path_default

@@ -9,7 +9,8 @@
  * closes them when a program ends (INT 2Fh AH=11h, redir.c). Reading, writing
  * and names go straight to a provider from here, without entering DOS: while
  * a server is waited for others can use it. (The layouts are MS-DOS 4.00's,
- * from its published source, and later versions'.)
+ * from its published source, and later versions'; 3.30's as published, UNVERIFIED:
+ * there was none to try.)
  */
 #include "ifs.h"
 
@@ -77,7 +78,7 @@ static void find_helper(vu8 *room, vu32 at)
 }
 
 /** @brief Asks DOS where its tables are. @return 0: a DOS whose tables are
- * not known (before 4.00): no network drives then */
+ * not known (before 3.30): no network drives then */
 int dos_start(void)
 {
     struct client_regs c;
@@ -97,7 +98,7 @@ int dos_start(void)
     c.eax = 0x2C00;
     v86_int(0x21, &c);
     clock_set(unix_time(y, m, d, (c.ecx >> 8 & 0xFF) * 3600 + (c.ecx & 0xFF) * 60 + (c.edx >> 8 & 0xFF)));
-    if (dos.version < 0x0400)
+    if (dos.version < 0x031E)               /* (Windows for Workgroups does not start then) */
         return 0;
     zero(&c, sizeof c);
     c.eax = 0x5D06;
@@ -112,8 +113,19 @@ int dos_start(void)
     dos.sft = R32(p + 4);
     dos.cds = R32(p + 0x16);
     dos.lastdrive = p[0x21];
-    dos.cdslen = 0x58;
-    dos.sftlen = 0x3B;
+    if (dos.version < 0x0400) {         /* 3.30's tables are smaller */
+        dos.cdslen = 0x51;
+        dos.sftlen = 0x35;
+        dos.sattr = 0x23A;
+        dos.name1 = 0x27C;
+        dos.name2 = 0x27E;
+    } else {
+        dos.cdslen = 0x58;
+        dos.sftlen = 0x3B;
+        dos.sattr = 0x24D;
+        dos.name1 = 0x292;
+        dos.name2 = 0x294;
+    }
     dos.xact = dos.version < 0x0500 ? 0x2D4 : 0x2DD;
     dos.xmode = dos.version < 0x0500 ? 0x2D7 : 0x2E1;
     at = vmm_temp_v86(256, 0);
@@ -442,7 +454,7 @@ static int io_control(vu32 vm, struct client_regs *c)
    replaced, which is dos_default (ifsd.asm): we decide as ever. */
 
 static vu32 handlers[256] = { 0 };
-static vu32 path_handler = 0;
+vu32 path_handler = 0;
 extern vu32 p_dos_default, p_path_default;
 extern vu32 dos_asked;                  /* dos_default was reached */
 int __cdecl call_handler(vu32 proc, vu32 vm, vu32 ah, struct client_regs *c);   /* its carry */
@@ -457,9 +469,8 @@ vu32 __cdecl svc_dos_handler(vu32 func, vu32 proc)
     handlers[func] = proc == p_dos_default ? 0 : proc;
     return old ? old : p_dos_default;
 }
-/** @brief Service 2Bh: a handler Microsoft's asks about some names (devices' on
- * network drives, AH=3Bh's). What it is to give back is not known: it is kept,
- * and not called. @return the one before */
+/** @brief Service 2Bh: a handler for names of a kind of its own, "VOLUME:PATH"
+ * (name.c). @return the one before */
 vu32 __cdecl svc_path_handler(vu32 proc)
 {
     vu32 old = path_handler;

@@ -225,7 +225,7 @@ void local_start(void)
     struct vregs r;
     vu32 at, n, drive, asked = 0;
     vu8 *b;
-    if ((!nfs && !fs[0]) || !dos.ok || pages_by_dos)
+    if ((!nfs && !fs[0]) || !dos.ok || dos.version < 0x0400 || pages_by_dos)
         return;
     zero(&c, sizeof c);
     c.eax = 0x0803;                             /* DOS's own data of its drives */

@@ -2901,12 +2901,13 @@ IFSMgr (0484h) of Windows for Workgroups 3.11, w16's own; built with `make win38
 | 28h, 29h | a text for an error (list 0) or driver (1), the last given counts, 57h for other lists; its address |
 | 2Eh | a drive of SYSTEM.INI's [network] (`M:=\\SERVER\SHARE`), while Windows starts: a record as NetUseAdd's level 1 with flat addresses, the provider, 1. It mounts with options 2Ah and user 0; the redirector connects later |
 | 2Ah | a handler for a function of INT 21h (number, procedure); back the one before. It gets EBX the VM, ECX the function, ESI -1, EBP the client's registers; carry back: DOS's; none: the file system manager's, which answers error 1 for what it does not know |
-| 2Bh | a handler asked about names that are devices' on network drives and about AH=3Bh's; back the one before. Kept here, not called: one that answers without carry takes Windows down with Microsoft's, so it has to give back something more |
-| 2Ch, 2Dh, 2Fh | the insides of AX=5F03h, 5F04h and AH=3Bh for the name at the request's +14h (the program's DS:DX), the error in the request. UNVERIFIED: where 2Ch has the share from (here ES:DI) |
+| 2Bh | a handler for names of a kind of its own (`VOLUME:PATH`), asked about names without a drive or a server in AH=39h to 3Dh, 41h, 43h, 4Eh, 56h, 5Bh, 6Ch; back the one before. EAX the current drive (1 = A:), EBX the VM, ECX the function, ESI the name, EBP the client's registers, zero flag set. Carry back: not its kind; zero clear: EAX characters to leave out; zero set: it is, and it is asked again for EAX the length of its own part and EDX the provider (-1 any), which then gets the name to mount. Microsoft's uses both unseen, and a handler that sets neither ends Windows; ours looks at them first |
+| 2Ch | a connection by one provider or all (-1): the request's +14h a record as NetUseAdd's level 1 with flat addresses (as 2Eh's), +0Ch room for the names; the error at +1Ah |
+| 2Dh, 2Fh | the insides of AX=5F04h and AH=3Bh for the name at the request's +14h (the program's DS:DX), the error at +1Ah |
 | 3Ah R | AL a drive: EDX its record (always something), CL 80h and EAX 11h for a hard disk, 0 for all others, network drives too; carry past Z: |
 | 0Fh, 10h, 1Ah, 20h to 25h, 31h; 1Ch, 1Fh, 32h, 38h, 39h, 3Bh, 3Ch; 37h | EAX 0; nothing; EAX -1 |
 
-Nobody is known to call 2Ah to 2Dh and 2Fh; what they do was found by calling them (`vxx.c` with VXXLog=4, script `svcs`).
+None of Windows for Workgroups' drivers calls 2Ah to 2Dh and 2Fh; what they do was found by calling them, for 2Bh and 2Ch after a specification (`vxx.c` with VXXLog=4, script `svcs`).
 
 **A request that goes on by itself.** A provider's procedure may return FFFFh, with that as the error; it calls service 0Bh when it is done and the error is there. Microsoft's VREDIR does so for named pipes.
 
@@ -2922,6 +2923,8 @@ Nobody is known to call 2Ah to 2Dh and 2Fh; what they do was found by calling th
 - **A VM that is killed** (the user ends a DOS session; Windows ends with one open): Nuke_VM is hooked and made a Close_VM of ten seconds, as by Microsoft's (seen at that service: EAX 10000, ECX 1, before Close_VM_Notify). So DOS ends the VM's programs and the VM closes its files itself. Without it Microsoft's VREDIR lost its session in about one of ten such ends (its RECEIVE belonged to the VM, and VNETBIOS cancels those), made a second one, and Windows did not end. What is still open when the VM is gone is closed at VM_Not_Executeable; only what cannot be then by an event in the System VM.
 - `[IfsMgr] Debug=1` writes errors to COM1, 2 every request with its time.
 
+**DOS 3.30**, the oldest Windows for Workgroups starts on, has smaller tables: drives 51h bytes (no address at +52h), open files 35h, and other places in DOS's data area; AH=57h has 0 and 1 only. Written from a specification, UNVERIFIED: there was no such DOS to try (one of 4.00 that calls itself 3.30, `tests/dos/oldver.asm`, stops Windows before it matters). 32-bit file access is left out there.
+
 **Different on purpose.**
 - A disk of the machine is not covered by a network drive (error 85). Microsoft's lets INT 21h AX=5F03h put one over C:, and Windows stops.
 - A name on a server looked for while another connection is made finds LMHOSTS (12.33's `#INCLUDE`), which takes longer; with Microsoft's DOS is busy then.
@@ -2935,7 +2938,7 @@ Nobody is known to call 2Ah to 2Dh and 2Fh; what they do was found by calling th
 - Two that write to one disk destroy it: before, DOS writes and forgets its buffers (AH=0Dh), and a drive stays DOS's when a file on it is open, or with a temporary swap file (Control Panel refuses that, too; Microsoft's stopped Windows with it).
 - UNVERIFIED: INT 13h, 25h and 26h of programs at a disk while a file system has it (nothing keeps them off), floppies (left to DOS), several disks, a permanent swap file, two file systems.
 
-**Not done.** DOS 3.30, the oldest Windows for Workgroups takes: no network drives (its tables' layouts are not known here, and a DOS 4 that calls itself 3.30, `tests/dos/oldver.asm`, stops Windows before it matters). [network]'s drives with w16's VREDIR, which does not ask for them.
+**Not done.** [network]'s drives with w16's VREDIR, which does not ask for them.
 
 **Tested**: `tests/smb/ifscmp.sh` (boot-test case `ifsmgr`): the redirector's scripts and `ifs*`, `uinfo`, `svcs`, `vfat`, `vfatdos` (32-bit file access from Windows and from a DOS session, the disk checked with fsck.fat after each), `dosvm`, `dosend` (a DOS session's programs, one ended with a file open) of `tests/scripts/smbcli`, with Microsoft's VREDIR on w16's IFSMGR and with w16's, all as on Microsoft's; `OWNRUN_DROPIN=FILES` (`tests/win32s/ownrun.sh`) puts it into every guest of another test: `smbcmp.sh`, `lanclient.sh`, `lanipx.sh`, `lanback.sh`, `nsupcmp.sh`. The critical error's box by eye.
 
@@ -2943,7 +2946,7 @@ Nobody is known to call 2Ah to 2Dh and 2Fh; what they do was found by calling th
 
 **One difference left** with Microsoft's VREDIR on it: script `netfn`, INT 2Fh AX=1180h, of which nobody knows what it does, leaves four bytes of VREDIR's in the buffer; the requests are the same.
 
-**Not tested**: a network drive shared again through a server, MS-DOS 5 and later and FreeDOS (DOS's fields are where the documentation has them), real networks, two redirectors at once, a printer's setup string at a real printer.
+**Not tested**: a network drive shared again through a server, MS-DOS 3.30, 5 and later and FreeDOS (DOS's fields are where the documentation has them), real networks, two redirectors at once, a printer's setup string at a real printer.
 
 ## 13. SHELL
 

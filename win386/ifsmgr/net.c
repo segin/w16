@@ -790,18 +790,45 @@ vu32 __cdecl svc_connect(ioreq *p, vu32 options, vu32 type)
     p->vol = (vu32)v;
     return v ? 0 : p->error;
 }
-/* Services 2Ch, 2Dh and 2Fh are the insides of DOS calls: the request block is
- * that of the network function under way (service 26h), its +14h the name (the
- * program's DS:DX), and it gets the error. No driver is known that calls them;
- * so they do with Microsoft's (VXX's svcs). UNVERIFIED: where Microsoft's 2Ch
- * has the share from (here the program's ES:DI). */
+/** @brief A connection by a record as NetUseAdd's level 1, but with flat addresses:
+ * +0 the drive or printer, "" none, +0Ah the share, +0Eh the password or 0, +14h 1 a
+ * printer @return DOS's error */
+static vu32 connect_record(struct call *k, const vu8 *use, vu32 options, vu32 provider)
+{
+    const char *share = *(const char **)(use + 0x0A), *word = *(const char **)(use + 0x0E);
+    char *pw;
+    vu32 e, n;
+    if (!share)
+        return E_PARAM;
+    if (use[0] == '\\' && use[1] == '\\')
+        return E_NOPATH;
+    text(k->b.text, (const char *)use, 10);
+    n = text(k->a.text, share, 128);
+    pw = k->a.text + n + 1;
+    pw[0] = 0;
+    if (word)
+        text(pw, word, 64);
+    e = connect(k, R16(use + 0x14) == 1 ? 3 : 4, k->b.text, k->a.text, pw, 0, options, provider);
+    zero(pw, 64);
+    return e;
+}
 
-/** @brief Service 2Ch: a drive or printer (+4 VT_PRINT) connected, as AX=5F03h
- * does, by one provider. */
+/* Services 2Ch, 2Dh and 2Fh: the request block is that of the network function
+ * under way (service 26h), which gets the error at +1Ah; +14h is what it is
+ * about: a record (2Ch), a name (the others). None of Windows for Workgroups'
+ * drivers calls them. */
+
+/** @brief Service 2Ch: a connection by a record, by one provider or all. */
 vu32 __cdecl svc_mount(ioreq *p, vu32 provider)
 {
     struct call *k = (struct call *)p;
-    vu32 e = k->c && p->data ? redirect(k, (char *)p->data, p->flags == VT_PRINT ? 3 : 4, provider) : E_FUNC;
+    vu8 more = p->flags;
+    vu32 e = E_PARAM;
+    if (!k->vm)
+        k->vm = cur_vm();
+    if (p->data)
+        e = connect_record(k, p->data, more ? 0x0A : 2, provider);
+    p->flags = more;
     p->vol = 0;                         /* (nothing of service 8's) */
     p->error = (vu16)e;
     return e;
@@ -829,8 +856,7 @@ vu32 __cdecl svc_drop_drive(ioreq *p)
 vu32 __cdecl svc_mount_name(const vu8 *use, vu32 provider, vu32 level)
 {
     struct call *k;
-    char *pw;
-    vu32 e, n;
+    vu32 e;
     if (level != 1)
         return E_LEVEL;
     if (!dos.ok)
@@ -839,12 +865,7 @@ vu32 __cdecl svc_mount_name(const vu8 *use, vu32 provider, vu32 level)
         return E_NOMEM;
     k->vm = sys_vm;
     k->r.user = 0;
-    text(k->b.text, (const char *)use, 9);
-    n = text(k->a.text, *(const char **)(use + 0x0A), 128);
-    pw = k->a.text + n + 1;
-    text(pw, *(const char **)(use + 0x0E), 64);
-    e = connect(k, R16(use + 0x14) == 1 ? 3 : 4, k->b.text, k->a.text, pw, 0, 0x2A, provider);
-    zero(pw, 64);
+    e = connect_record(k, use, 0x2A, provider);
     call_free(k);
     return e;
 }

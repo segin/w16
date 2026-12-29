@@ -34,8 +34,8 @@ vu32 name_volume(struct call *k, struct name *n)
     p->path = n->text;
     if (n->kind == N_UNC) {
         for (i = 2; n->text[i] && n->text[i] != '\\'; i++) ;
-        p->len = i - 2;
-        k->vol = vol_mount(k, VT_ANY, 1, ANY_PROVIDER);
+        p->len = n->own ? n->root : i - 2;
+        k->vol = vol_mount(k, VT_ANY, 1, n->own ? n->own : ANY_PROVIDER);
         p->len = 0;
         if (!k->vol)
             return p->error;
@@ -508,7 +508,9 @@ static int with_handle(struct call *k, vu32 ah)
         }
         break;
     case 0x57:
-        if (al >= 2 && al <= 4) {       /* extended attributes, MS-DOS 4's (its COPY asks): none, no error */
+        /* extended attributes, MS-DOS 4's (its COPY asks): none, no error; 5's 4 and 5,
+           too (UNVERIFIED what they give) */
+        if (dos.version >> 8 == 4 ? al >= 2 && al <= 4 : dos.version >> 8 > 4 && (al == 4 || al == 5)) {
             R16(&c->ecx) = 0;
             break;
         }

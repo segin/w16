@@ -156,6 +156,8 @@ struct name {
     char text[260];                     /* \DIR\NAME.EXT, "" the root; \\SERVER\SHARE\DIR\NAME.EXT */
     vu32 last;                          /* N_DEVICE: where its last part begins in the program's name */
     vu32 root;                          /* where in text a UNC name's share ends */
+    vu32 own;                           /* N_UNC: a driver's own kind of name (service 2Bh): its
+                                           provider, 0 none */
 };
 #define N_DOS       0                   /* DOS's affair: a local drive, a device, nothing */
 #define N_DRIVE     1                   /* a network drive's */
@@ -183,11 +185,12 @@ struct dosinfo {
     vu32 sda, lists, version;
     vu32 cds, lastdrive, cdslen;
     vu32 sft, sftlen;
+    vu32 sattr, name1, name2;           /* in the SDA: a search's attributes, where its names are */
     vu32 xact, xmode;                   /* in the SDA: what INT 21h AH=6Ch is to do, how */
     vu32 mark;                          /* the address IFSHLP.SYS has for network drives and files */
 };
 extern struct dosinfo dos;
-/* in the SDA of MS-DOS 4 and later */
+/* in the SDA */
 #define SDA_LOCUS   0x03
 #define SDA_ERROR   0x04
 #define SDA_ACTION  0x06
@@ -195,13 +198,7 @@ extern struct dosinfo dos;
 #define SDA_DTA     0x0C
 #define SDA_PSP     0x10
 #define SDA_DRIVE   0x16
-#define SDA_SATTR   0x24D
-#define SDA_MODE    0x24E
-#define SDA_SFT     0x27E
-#define SDA_CDS     0x282
-#define SDA_NAME1   0x292
-#define SDA_NAME2   0x294
-#define SDA_USER    0x264               /* where the program's registers are on its stack */
+#define SDA_USER    0x264               /* (4.00 on) where the program's registers are on its stack */
 
 /* a drive's entry in DOS's table */
 #define CDS_FLAGS   0x43
@@ -362,6 +359,8 @@ vu32 sda_psp(vu32 vm);
 void set_error(vu32 vm, vu32 e);        /* DOS's extended error */
 int fail(struct call *k, vu32 e);       /* the call ends with an error; returns 1 */
 int good(struct call *k);               /* without; returns 1 */
+extern vu32 path_handler;               /* service 2Bh's, 0 none */
+int __cdecl call_path(vu32 proc, vu32 *r);
 int is_device(vu32 vm, const char *name8);      /* one of DOS's character devices, a name padded to 8 */
 int v86_int(vu32 n, struct client_regs *c);     /* an interrupt in the current VM */
 

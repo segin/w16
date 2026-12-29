@@ -52,8 +52,8 @@ if [ "${1:-}" = -one ]; then            # OUTDIR REFDIR CASE
             rm -rf "$out/$1/disk" "$out/$1/run/hdd.img" "$out/$1/run/tree" ;;
         esac
         # (what the driver saw: not what is left in registers, and only how the services end)
-        [ "$n" != svcs ] || tr -d '\r' < "$out/$1/run/com1.txt" | grep -aE '^VXX (2[abcd] |0c|drive|handler [01])' |
-            sed -E 's/ ret [0-9a-f]+//; s/(handler . ).*( ax ....)/\1\2/; s/ (rh|fh|vol|8c|provider) [^ ]+//g; s/ path .*//; s/ (flags|options) [^ ]+//g' >> "$out/$1/SMBCLI.LOG" || :
+        [ "$n" != svcs ] || tr -d '\r' < "$out/$1/run/com1.txt" | grep -aE '^VXX (2[abcd] |0c|drive|own|handler [01])' |
+            sed -E 's/ ret [0-9a-f]+//; s/(handler . ).*( ax ....)/\1\2/; s/ (rh|fh|vol|8c|provider) [^ ]+//g; s/ path .*//; s/ (flags|options) [^ ]+//g' | uniq >> "$out/$1/SMBCLI.LOG" || :
         # (what became of the file when its virtual machine ended: the server
         # knows; a file that was only read may be closed there before or after)
         [ "$n" != dosend ] || grep -o ': close .*' "$out/$1/srv.log" | sort >> "$out/$1/SMBCLI.LOG" || :

@@ -499,6 +499,41 @@ static void all(struct vregs *r)
 
 static vu32 shown[3] = { 0, 0, 0 };
 
+static int begins(const char *s, const char *with)
+{
+    while (*with)
+        if (*s++ != *with++)
+            return 0;
+    return 1;
+}
+
+/** @brief 2Bh's handler: names "MYVOL:..." are ours (any provider's), "SKIP\\" is to
+ * be left out; it is asked twice about the first. */
+static void own_name(struct vregs *r)
+{
+    static vu32 again = 0;
+    const char *s = (const char *)r->esi;
+    if (begins(s, "MYVOL:")) {
+        r->eflags &= ~VF_CF;
+        r->eflags |= VF_ZF;
+        line(again ? "own second " : "own first ");
+        text(s);
+        item("eax", r->eax, 8);
+        if (!again)
+            item("ecx", r->ecx, 8);
+        if (again) {
+            r->eax = 6;
+            r->edx = 0xFFFFFFFF;
+        }
+        again = !again;
+    } else if (begins(s, "SKIP\\")) {
+        line("own skip ");
+        text(s);
+        r->eflags &= ~(VF_CF | VF_ZF);
+        r->eax = 5;
+    }
+}
+
 /** @brief The handler given to service 2Ah (arg 0: function 54h; 1: 70h) and
  * 2Bh (2) is called: what with; then the one before it goes on, or carry. */
 void __cdecl vxx_handler(struct vregs *r)
@@ -522,14 +557,8 @@ void __cdecl vxx_handler(struct vregs *r)
         c->eflags |= VF_CF;
         r->eflags &= ~VF_CF;
     }
-    if (n == 2 && r->esi >= 0x110000 && r->esi < 0xFFFFFF00) {
-        const char *s = (const char *)r->esi;
-        while (*s && !(s[0] == 'N' && s[1] == 'U' && s[2] == 'L')) s++;
-        if (*s) {                       /* NUL: a file's name, says this one */
-            r->eflags &= ~VF_CF;
-            line("claimed");
-        }
-    }
+    if (n == 2 && r->esi >= 0x110000 && r->esi < 0xFFFFFF00)
+        own_name(r);
 }
 
 /** @brief Handlers of ours, while Windows starts. */
@@ -566,6 +595,10 @@ static void late(void)
         text(q.edx ? " edx" : " none");
     }
 }
+
+#pragma pack(1)
+struct record { char local[10]; const char *share, *password; short status, kind; vu32 counts; };
+#pragma pack()
 
 static vu32 reclaims = 0;
 /** @brief The procedure given to service 0Ch. */
@@ -604,19 +637,31 @@ vu32 __cdecl vxx_net(vu8 *p, struct client_regs *c, vu32 provider)
     vu32 ax = c->eax & 0xFFFF, i;
     const char *s = ax == 0x5FF1 ? "\\\\W16HOST\\DATA\\SUB\\C.TXT" : ax == 0x5FF2 ? "\\\\W16HOST\\DATA\\SUB" : "X:";
     (void)provider;
-    if (log_ != 4 || ax < 0x5FF1 || ax > 0x5FF5)
+    if (log_ != 4 || ax < 0x5FF1 || ax > 0x5FF6)
         return 1;
     for (i = 0; (name1[i] = s[i]) != 0; i++) ;
     *(char **)(p + 0x0C) = name1;
     *(char **)(p + 0x10) = name2;
     req_state("before", p, 0);
-    if (ax == 0x5FF1 || ax == 0x5FF2) {
-        p[4] = 1;
-        *(vu16 *)(p + 0x18) = 1;
+    if (ax == 0x5FF1 || ax == 0x5FF2 || ax == 0x5FF5 || ax == 0x5FF6) {
+        /* NetUseAdd's record, level 1, with flat addresses */
+        static struct record use;
+        static const char *const local[] = { "X:", "\\\\W16HOST\\DATA", "", "", "W:", "V:" };
+        static char room[300];
+        const char *d = local[ax - 0x5FF1];
+        for (i = 0; i < 10; i++) use.local[i] = 0;
+        for (i = 0; i < 9 && d[i]; i++) use.local[i] = d[i];
+        use.share = ax == 0x5FF6 ? "\\\\W16HOST\\NOSUCH" : "\\\\w16host\\data";
+        use.password = 0;
+        use.kind = 0;
+        room[0] = 0;
+        *(char **)(p + 0x0C) = room;
+        *(void **)(p + 0x14) = &use;
+        *(vu16 *)(p + 0x1A) = 0;
+        p[4] = 0;                       /* no options, for the drive neither */
+        *(vu32 *)(p + 0x24) = *(vu32 *)(p + 0x28) = 0;
+        *(vu32 *)(p + 0x10) = 0;
         req_state("2c", p, call2(0x2C, p, 0xFFFFFFFF));
-        if (ax == 0x5FF2)
-            req_state("2f", p, call1(0x2F, p));
-        req_state("9", p, call1(9, p));
     }
     if (ax == 0x5FF3)
         req_state("2d", p, call1(0x2D, p));
