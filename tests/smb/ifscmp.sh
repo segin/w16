@@ -46,6 +46,9 @@ if [ "${1:-}" = -one ]; then            # OUTDIR REFDIR CASE
         esac
         case $n in
         nohelp) export OWNRUN_NOHELPER=1 ;;
+        # (Microsoft's keeps Windows from starting with these: compared with it as if there were none)
+        badtime | badtime1 | badtime2)
+            case $1 in *.ref) ;; *.*) case $n in badtime) t=0 ;; badtime1) t=65536 ;; *) t=abc ;; esac; ini="IfsMgr:PRINTBUFTIME=$t" ;; esac ;;
         vfatlazy | vfatlazy1)           # ForceLazyOff; how VFAT is asked to write (VXN.386)
             ini="$ini 386Enh:ForceLazyOff=xc 386Enh:+device=vxn.386 386Enh:VXNFor=486 386Enh:VXNHook=4 386Enh:VXNLimit=400 386Enh:VXNFrom=1 386Enh:VXNTo=C"
             [ "$n" = vfatlazy ] || ini="$ini 386Enh:ForceLazyOn=C"
@@ -174,7 +177,7 @@ END
 fi
 mkdir -p "$1"; out=$(cd "$1" && pwd); shift
 if [ $# = 0 ]; then
-    for n in conn files dirs share mslot pipes print lost ifs ifs2 ifs3 ifs4 rap uinfo svcs vfat vfat2 vfatpt vfatfs vfatfs1 vfatfd vfatopen vfatread vfatsmart vfatlazy vfatlazy1 vfatmap vfatsubst vfatjoin vfatraw nohelp badhelp inidrv vfatdos dosvm dosend evvm; do
+    for n in conn files dirs share mslot pipes print lost ifs ifs2 ifs3 ifs4 rap uinfo svcs vfat vfat2 vfatpt vfatfs vfatfs1 vfatfd vfatopen vfatread vfatsmart vfatlazy vfatlazy1 vfatmap vfatsubst vfatjoin vfatraw nohelp badhelp badtime badtime1 badtime2 inidrv vfatdos dosvm dosend evvm; do
         # (Microsoft's own Windows does not start with that driver on MS-DOS 3.30 and 5.00)
         case ${W16_DOS:-}:$n in *.img:badhelp) continue ;; esac
         set -- "$@" "ms:$n" "w16:$n"

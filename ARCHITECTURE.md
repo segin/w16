@@ -2931,7 +2931,7 @@ None of Windows for Workgroups' drivers calls 2Ah to 2Dh and 2Fh; what they do w
 - A name on a server looked for while another connection is made finds LMHOSTS (12.33's `#INCLUDE`), which takes longer; with Microsoft's DOS is busy then.
 - A drive of [network]'s (`M:=\\SERVER\SHARE`) is connected when it is first used, with Microsoft's VREDIR and w16's (`inidrv`); in the reference, Microsoft's answered 53 there.
 - INT 21h AX=5F03h and 5F04h give the whole error (2106: this computer itself; 2250: no such connection; Microsoft's cuts them to a byte, 58 and 202); AX=4302h and on is error 1, as DOS says (Microsoft's: done, without doing anything).
-- [IfsMgr] PRINTBUFTIME: 0, more than 65535 or no number is 45, the default; with Microsoft's Windows does not start then ("has found an invalid entry in SYSTEM.INI").
+- [IfsMgr] PRINTBUFTIME: 0, more than 65535 or no number is 45, the default (`badtime`, `badtime1`, `badtime2`); with Microsoft's Windows does not start then ("has found an invalid entry in SYSTEM.INI").
 - The size of a file being written is kept in DOS's entry, though programs do not see it (Microsoft's stays 0).
 
 **32-bit file access** (`local.c`): Microsoft's VFAT.386 on w16's IFSMGR, as recorded with Microsoft's (`vxn.c` with VXNFor=486, VXNFrom=1, VXNTo=C). SYSTEM.INI as Control Panel makes it: [386Enh] device=*int13, vfat.386, *wdctrl, 32BitDiskAccess=on, no temporary swap file (under QEMU WDCtrlDrive0=on, too); not ios.386.
