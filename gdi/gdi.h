@@ -215,6 +215,53 @@ typedef struct { short dfType, dfPoints, dfVertRes, dfHorizRes, dfAscent;
 #pragma pack(pop)
 typedef FONTINFOP __far *LPFONTINFO;
 
+/* dfType, dfPitchAndFamily (TEXTMETRIC's too) */
+#define PF_VECTOR 1
+#define PF_BITS_IS_ADDRESS 4
+#define TMPF_VARIABLE 1                 /* (named TMPF_FIXED_PITCH: set for a variable one) */
+#define TMPF_VECTOR 2
+#define TMPF_TRUETYPE 4
+#define FF_ROMAN 0x10
+#define FF_MODERN 0x30
+#define FF_SWISS 0x20
+
+/* the start of a .FNT file, before its FONTINFO */
+typedef struct {
+    WORD dfVersion;
+    DWORD dfSize;
+    char dfCopyright[60];
+} FNTHEAD;
+
+/* a character's bitmap: 2.x and 3.x */
+typedef struct { WORD width, off; } GLYPH2;
+typedef struct { WORD width; DWORD off; } GLYPH3;
+
+/* a .FNT file: the header's two versions, each with its characters after it */
+typedef struct { FNTHEAD head; FONTINFOP fi; GLYPH2 glyph[1]; } FNT2;
+typedef struct {
+    FNTHEAD head;
+    FONTINFOP fi;
+    DWORD dfFlags;
+    BYTE rest[26];
+    GLYPH3 glyph[1];
+} FNT3;
+typedef FNT2 __far *LPFNT2;
+typedef FNT3 __far *LPFNT3;
+#define FNT2_HEAD 0x76                  /* bytes before the characters */
+#define FNT3_HEAD 0x94
+#define DFF_FIXED 1
+#define DFF_PROPORTIONAL 2
+/** The .FNT file a FONTINFO is in. */
+#define FNT_OF(fi) ((LPFNT3)((BYTE __far *)(fi) - sizeof(FNTHEAD)))
+typedef char fnt_size_check[sizeof(FNT2) == FNT2_HEAD + 4 && sizeof(FNT3) == FNT3_HEAD + 6 ? 1 : -1];
+
+/* a FONTDIR resource's entry: the font's resource number, its header up to
+   dfReserved, then the device's name and the face, each with a zero */
+typedef struct { WORD ordinal; FNTHEAD head; FONTINFOP fi; } DIRENT;
+typedef DIRENT __far *LPDIRENT;
+#define DIR_HEADER 0x71                 /* the header's bytes there */
+#define DIR_FI (DIR_HEADER - sizeof(FNTHEAD))   /* ... of its FONTINFO */
+
 /* the driver's entry points, by ordinal (DDK; VGA.DRV's export table) */
 enum {
     DRV_BITBLT = 1, DRV_COLORINFO = 2, DRV_CONTROL = 3, DRV_DISABLE = 4, DRV_ENABLE = 5,
@@ -792,6 +839,8 @@ extern XP fonts;
 extern char font_aliases[64];           /* SYSTEM.INI [w16] FontAliases */
 int font_alias(LPCSTR name, char *target);  /* an alias of a TrueType face (font.c) */
 LPCSTR font_text_face(LPDC dc);         /* GetTextFace's name (after font_realize) */
+LPFNT3 font_image(LPFONT f, DWORD size);
+int font_image_grow(LPFONT s);
 BYTE __far *font_huge(BYTE __far *base, DWORD off);    /* a byte of a block over 64K */
 
 LPFONTINFO font_base_info(LPFONT f);    /* a scaled copy's real font (else the font's own) */

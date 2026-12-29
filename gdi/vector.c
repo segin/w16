@@ -26,14 +26,18 @@
 #define TA_BASELINE 24
 #define ETO_OPAQUE 2
 #define ETO_CLIPPED 4
+#define PF_VECTOR 1
+#define TMPF_VECTOR 2
 
 /** The most points a stroke is drawn with in one call. */
 #define VEC_POINTS 16
+/** A .FNT file's header before its FONTINFO. */
+#define FNT_HEAD 0x42
 
 /** @brief Whether a font is a vector font of GDI's. */
 BOOL font_vector(LPFONT f)
 {
-    return f && (f->type & 1) && !f->tt && !f->dev;
+    return f && (f->type & PF_VECTOR) && !f->tt && !f->dev;
 }
 
 /** @brief a * b / c to the nearest whole number, a half away from 0. */
@@ -113,34 +117,30 @@ int vec_size(LPFONT f, int h, int w, LPDC dc, WORD __far *width)
  */
 LPFONTINFO vec_info(XP xs, LPFONTINFO bf)
 {
+    HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT | GMEM_SHARE,
+                            FNT_HEAD + sizeof(FONTINFOP) + LF_FACESIZE);
     LPFONT s = xptr(xs);
     LPFONTINFO fi;
-    BYTE __far *q;
-    HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT | GMEM_SHARE, 0x42 + sizeof(FONTINFOP) + LF_FACESIZE);
-    int i, H = bf->dfPixHeight, dh, aw;
-    s = xptr(xs);
-    q = h ? GlobalLock(h) : 0;
+    BYTE __far *q = h ? GlobalLock(h) : 0;
+    int height = bf->dfPixHeight, dh = s->ppem, aw = s->xppem;
     if (!q) {
         if (h)
             GlobalFree(h);
         return 0;
     }
     s->hMem = h;
-    dh = s->ppem;
-    aw = s->xppem;
-    fi = (LPFONTINFO)(q + 0x42);
-    mem_copy(fi, bf, sizeof(FONTINFOP));
+    fi = (LPFONTINFO)(q + FNT_HEAD);
+    *fi = *bf;
     fi->dfPixHeight = dh;
-    fi->dfAscent = scale(bf->dfAscent, dh, H);
-    fi->dfInternalLeading = scale(bf->dfInternalLeading, dh, H);
-    fi->dfExternalLeading = scale(bf->dfExternalLeading, dh, H);
+    fi->dfAscent = scale(bf->dfAscent, dh, height);
+    fi->dfInternalLeading = scale(bf->dfInternalLeading, dh, height);
+    fi->dfExternalLeading = scale(bf->dfExternalLeading, dh, height);
     fi->dfMaxWidth = scale(bf->dfMaxWidth, aw, bf->dfAvgWidth);
     fi->dfAvgWidth = aw;
-    fi->dfPitchAndFamily |= 2;
+    fi->dfPitchAndFamily |= TMPF_VECTOR;
     fi->dfDevice = 0;
-    fi->dfFace = 0x42 + sizeof(FONTINFOP);
-    for (i = 0; i < LF_FACESIZE - 1; i++)
-        q[(WORD)fi->dfFace + i] = s->face[i];
+    fi->dfFace = FNT_HEAD + sizeof(FONTINFOP);
+    mem_copy(q + (WORD)fi->dfFace, s->face, LF_FACESIZE - 1);
     return fi;
 }
 
@@ -161,7 +161,7 @@ int vec_descent(LPFONT f)
  */
 static int vec_char(LPFONTINFO bf, BYTE c, const BYTE __far **from, const BYTE __far **to)
 {
-    BYTE __far *base = (BYTE __far *)bf - 0x42;
+    BYTE __far *base = (BYTE __far *)bf - FNT_HEAD;
     /* the table follows the header: a file of version 1.0 has no
        dfReserved, and its header is a byte shorter */
     BYTE __far *t = base + (*(WORD __far *)base < 0x200 ? 0x75 : 0x76);
@@ -191,10 +191,14 @@ static int vec_char(LPFONTINFO bf, BYTE c, const BYTE __far **from, const BYTE _
 /**
  * @brief A distance in logical units in device dots: the characters stay
  *        upright and are not mirrored where an axis runs the other way.
+ * @param v   the distance
+ * @param vp  the axis' viewport extent
+ * @param wnd its window extent
+ * @param dc  the DC
  */
 static int dots(int v, int vp, int wnd, LPDC dc)
 {
-    if (dc->mapMode == 1)
+    if (dc->mapMode == MM_TEXT)
         return v;
     return scale(v, vp < 0 ? -vp : vp, wnd < 0 ? -wnd : wnd);
 }
@@ -322,7 +326,7 @@ DWORD vec_extent(LPDC dc, LPCSTR s, int n)
     if (vec_quarter(dc) & 1)
         h = vec_highest(f, s, n);
     w += tx.txfOverhang;
-    if ((tx.txfAccelerator & 0x0200) && !vec_bold(f))
+    if ((tx.txfAccelerator & TXF_BOLD) && !vec_bold(f))
         w++;
     vec_box(vec_angle(dc, FALSE), &w, &h);
     return MAKELONG(w, h);
@@ -332,7 +336,7 @@ DWORD vec_extent(LPDC dc, LPCSTR s, int n)
  * @brief GetCharWidth of a vector font: each character's own extent.
  * @param dc    the DC, its font realized
  * @param first the characters
- * @param last
+ * @param last  ...
  * @param buf   receives the widths in logical units
  */
 void vec_widths(LPDC dc, WORD first, WORD last, short __far *buf)
@@ -364,19 +368,14 @@ typedef struct {
 /** @brief Draws the polyline gathered so far, clipped, and starts anew. */
 static void vec_flush(STROKES *k)
 {
-    LPDC dc = k->dc;
-    DRVOUTPUT fn = (DRVOUTPUT)dc->dev->fn[DRV_OUTPUT];
-    LPRGN rao = dc_rao(dc);
     RECT box;
-    WORD j;
-    int i;
-    if (k->n < 2) {
-        k->n = 0;
+    int i, n = k->n;
+    k->n = 0;
+    if (n < 2)
         return;
-    }
     box.left = box.right = k->pts[0].x;
     box.top = box.bottom = k->pts[0].y;
-    for (i = 1; i < k->n; i++) {
+    for (i = 1; i < n; i++) {
         box.left = min(box.left, k->pts[i].x);
         box.right = max(box.right, k->pts[i].x);
         box.top = min(box.top, k->pts[i].y);
@@ -384,25 +383,9 @@ static void vec_flush(STROKES *k)
     }
     box.right++;
     box.bottom++;
-    dc_update_bounds(dc, box.left, box.top, box.right, box.bottom);
-    if (k->clip) {
-        box.left = max(box.left, k->clip->left);
-        box.top = max(box.top, k->clip->top);
-        box.right = min(box.right, k->clip->right);
-        box.bottom = min(box.bottom, k->clip->bottom);
-    }
-    for (j = 0; j < rao->n; j++) {
-        RECT c = rao->r[j];
-        c.left = max(c.left, box.left);
-        c.top = max(c.top, box.top);
-        c.right = min(c.right, box.right);
-        c.bottom = min(c.bottom, box.bottom);
-        if (c.left >= c.right || c.top >= c.bottom)
-            continue;
-        fn(dc->lpPDevice, OS_POLYLINE, k->n, k->pts, k->pen, 0, &k->dm, &c);
-        rao = rgn_ptr(dc->hRao);
-    }
-    k->n = 0;
+    dc_update_bounds(k->dc, box.left, box.top, box.right, box.bottom);
+    if (!k->clip || rect_cut(&box, k->clip))
+        polyline_out(k->dc, k->pts, n, k->pen, &k->dm, &box);
 }
 
 /**
@@ -410,7 +393,7 @@ static void vec_flush(STROKES *k)
  *        polyline is drawn and goes on from its end.
  * @param k the strokes
  * @param x the point from the text's reference point, in logical units
- * @param y
+ * @param y ...
  */
 static void vec_point(STROKES *k, int x, int y)
 {
@@ -434,7 +417,7 @@ static void vec_point(STROKES *k, int x, int y)
  * @param bf the base font
  * @param c  the character
  * @param x  where its cell's top left corner goes
- * @param y
+ * @param y  ...
  */
 static void vec_glyph(STROKES *k, LPFONTINFO bf, BYTE c, int x, int y)
 {
@@ -465,13 +448,184 @@ static void vec_glyph(STROKES *k, LPFONTINFO bf, BYTE c, int x, int y)
     vec_flush(k);
 }
 
+/* a text on its way */
+typedef struct {
+    LPCSTR s;
+    int n;
+    XP xpos;                            /* where each character starts along the line */
+    BOOL widths;                        /* ... by the program's widths */
+    int x, y;                           /* the first cell's corner from the reference point,
+                                           logical units */
+    int h;                              /* a cell's height */
+    int len;                            /* the line's length without an italic overhang */
+    int esc, ori;                       /* the line's angle, the characters' */
+    long es, ec;                        /* the line's sine and cosine */
+    BOOL bold, ital;
+} VTEXT;
+
+/**
+ * @brief Fills a four-sided figure with the background colour.
+ * @param dc   the DC
+ * @param q    its corners on the surface
+ * @param clip nothing outside it, or NULL
+ */
+static void vec_ground(LPDC dc, POINT *q, const RECT *clip)
+{
+    SPANS sp;
+    spans_begin(&sp, dc, 0);
+    if (spans_color(&sp, dc->dm.LbkColor)) {
+        sp.clip = clip;
+        fill_polygon(&sp, q, 4, 1);
+    }
+    spans_end(&sp);
+}
+
+/** @brief Does one axis of the DC's mapping, and only one, run the other way? */
+static BOOL vec_mirrored(LPDC dc)
+{
+    if (dc->mapMode == MM_TEXT)
+        return FALSE;
+    return ((dc->vpExt.x < 0) != (dc->wndExt.x < 0)) != ((dc->vpExt.y < 0) != (dc->wndExt.y < 0));
+}
+
+/**
+ * @brief Where the first cell's corner goes from the reference point: along
+ *        by the width of the turned text's box, up by the text's own height.
+ *        Turned, 3.1 takes the fonts' dots, three across to two down, for
+ *        the device's (GD21, "vturn"): the text is not quite where it is
+ *        aligned to.
+ * @param dc   the DC, its font realized
+ * @param t    the text; x and y are set
+ * @param dx   the program's widths, or NULL
+ * @param over the overhang of the text's box
+ */
+static void vec_align(LPDC dc, VTEXT *t, const short __far *dx, int over)
+{
+    LPFONT f = dc_font(dc);
+    LPFONTINFO bf = font_base_info(f);
+    int across = dc->textAlign & TA_CENTER, ox = 0, oy = 0;
+    if (across) {
+        int w = vec_line(dc, t->s, t->n, dx, 0) + over, h = t->h;
+        if (vec_quarter(dc) & 1)
+            h = vec_highest(f, t->s, t->n);
+        vec_box(t->esc, &w, &h);
+        if (across == TA_CENTER)
+            ox = -(w / 2);
+        else if (across == TA_RIGHT)
+            ox = -w;
+    }
+    if ((dc->textAlign & TA_BASELINE) == TA_BASELINE)
+        oy = -f->fi->dfAscent;
+    else if (dc->textAlign & TA_BOTTOM)
+        oy = -t->h;
+    t->x = part(ox, t->ec) + part(scale(oy, bf->dfHorizRes, bf->dfVertRes), t->es);
+    t->y = part(oy, t->ec) - part(scale(ox, bf->dfVertRes, bf->dfHorizRes), t->es);
+}
+
+/**
+ * @brief Fills the cells' background.
+ * @param dc   the DC
+ * @param t    the text
+ * @param k    its place on the surface, and what it is cut to
+ * @param w    the cells' width together
+ */
+static void vec_cells(LPDC dc, const VTEXT *t, const STROKES *k, int w)
+{
+    POINT q[4];
+    int i;
+    for (i = 0; i < 4; i++) {
+        int a = i == 1 || i == 2 ? w : 0, b = i >= 2 ? t->h : 0;
+        q[i].x = k->x0 + dots(t->x + part(a, t->ec) + part(b, t->es), dc->vpExt.x, dc->wndExt.x, dc);
+        q[i].y = k->y0 + dots(t->y - part(a, t->es) + part(b, t->ec), dc->vpExt.y, dc->wndExt.y, dc);
+    }
+    vec_ground(dc, q, k->clip);
+}
+
+/** @brief Draws the text's characters. @param k the strokes, ready @param t the text */
+static void vec_chars(STROKES *k, const VTEXT *t)
+{
+    LPDC dc = k->dc;
+    LPFONT f = dc_font(dc);
+    LPFONTINFO bf = font_base_info(f);
+    BOOL upside = vec_quarter(dc) == 2 && !t->widths;
+    int i, pass, twice = t->bold ? max(vec_bold(f), 1) : 0, first = vec_width(f, bf, (BYTE)t->s[0]);
+    for (i = 0; i < t->n; i++) {
+        BYTE c = (BYTE)t->s[i];
+        int at = ((int __far *)xptr(t->xpos))[i], w = vec_width(f, bf, c), x, y;
+        if (!w)
+            continue;                   /* nothing of a character without a width */
+        if (upside)                     /* each is as far on as it is wide itself, not
+                                           the one before (GD21, "vturn") */
+            at += w - first;
+        x = t->x + part(at, t->ec);
+        y = t->y - part(at, t->es);
+        for (pass = twice; pass >= 0; pass--)   /* bold: again, first to the right */
+            vec_glyph(k, bf, c, x + part(pass, k->c), y - part(pass, k->s));
+    }
+}
+
+/**
+ * @brief Draws the underline or strike-out.
+ * @param k      the strokes, ready
+ * @param t      the text
+ * @param strike 0 the underline, 1 the strike-out
+ */
+static void vec_rule(STROKES *k, const VTEXT *t, int strike)
+{
+    int row = vec_line_row(dc_font(k->dc), strike);
+    int from = t->ital ? (t->h - row + 1) / 2 : 0, to = from + t->len;
+    int x = t->x + part(row, t->es), y = t->y + part(row, t->ec);
+    k->n = 0;
+    vec_point(k, x + part(from, t->ec), y - part(from, t->es));
+    vec_point(k, x + part(to, t->ec), y - part(to, t->es));
+    vec_flush(k);
+}
+
+/**
+ * @brief Draws a text's strokes in the text colour.
+ * @param hdc the DC
+ * @param t   the text
+ * @param k   its place on the surface, and what it is cut to
+ * @param acc the TEXTXFORM's txfAccelerator
+ */
+static void vec_draw(HDC hdc, const VTEXT *t, STROKES *k, WORD acc)
+{
+    LPDC dc = dc_get(hdc);
+    LPFONT f;
+    LPFONTINFO bf;
+    SPANS sp;
+    spans_begin(&sp, dc, 0);
+    if (spans_color(&sp, dc->dm.LTextColor)) {
+        f = dc_font(dc);
+        bf = font_base_info(f);
+        k->dc = dc;
+        k->pen = xptr(sp.xpen);
+        k->dm = sp.dm;
+        k->w = f->xppem;
+        k->h = t->h;
+        k->last = dc->mapMode != MM_TEXT && (dc->vpExt.y < 0) != (dc->wndExt.y < 0) ? 0x7FFF
+                                                                                    : t->h - 1;
+        k->uw = bf->dfAvgWidth;
+        k->uh = bf->dfPixHeight;
+        k->ital = t->ital;
+        k->s = text_sine(t->ori);
+        k->c = text_sine(t->ori + 900);
+        vec_chars(k, t);
+        if (acc & TXF_UNDERLINE)
+            vec_rule(k, t, 0);
+        if (acc & TXF_STRIKEOUT)
+            vec_rule(k, t, 1);
+    }
+    spans_end(&sp);
+}
+
 /**
  * @brief ExtTextOut's text in a vector font: ETO_OPAQUE's rectangle, its
  *        background when the DC's is OPAQUE, the characters, the underline
  *        and strike-out, and with TA_UPDATECP the new position.
  * @param hdc  the DC, its font realized
  * @param x    the reference point on the surface
- * @param y
+ * @param y    ...
  * @param opt  ETO_OPAQUE, ETO_CLIPPED
  * @param rc   their rectangle on the surface
  * @param s    the text, n characters
@@ -483,132 +637,53 @@ void vec_text(HDC hdc, int x, int y, WORD opt, const RECT *rc, LPCSTR s, int n, 
               const TEXTXFORM *tx)
 {
     LPDC dc = dc_get(hdc);
-    LPFONT f = dc_font(dc);
-    LPFONTINFO fi = f->fi, bf;
-    int esc = vec_angle(dc, FALSE), ori = esc + 900 * vec_quarter(dc);
-    long es, ec;
-    int h = fi->dfPixHeight, asc = fi->dfAscent, w, len, i, pass, ox = 0, oy = 0;
-    BOOL upside = vec_quarter(dc) == 2, bold = (tx->txfAccelerator & 0x0200) != 0, ital = (tx->txfAccelerator & 0x0400) != 0;
-    int lean = font_italic_overhang(fi, tx);
-    XP xpos;
-    SPANS sp;
+    LPFONT f;
+    VTEXT t;
     STROKES k;
-    POINT q[4];
+    int w;
     if (opt & ETO_OPAQUE) {
-        spans_begin(&sp, dc, 0);
+        POINT q[4];
         q[0].x = q[3].x = rc->left;
         q[1].x = q[2].x = rc->right;
         q[0].y = q[1].y = rc->top;
         q[2].y = q[3].y = rc->bottom;
-        if (spans_color(&sp, dc->dm.LbkColor))
-            fill_polygon(&sp, q, 4, 1);
-        spans_end(&sp);
-        dc = dc_get(hdc);
+        vec_ground(dc, q, 0);
     }
-    if (n <= 0 || !(xpos = xalloc((n + 1) * sizeof(int))))
+    if (n <= 0 || !(t.xpos = xalloc((n + 1) * sizeof(int))))
         return;
-    /* the angles run the other way where one axis does */
-    if (dc->mapMode != 1 && ((dc->vpExt.x < 0) != (dc->wndExt.x < 0)) !=
-                            ((dc->vpExt.y < 0) != (dc->wndExt.y < 0))) {
-        esc = 3600 - esc;
-        ori = 7200 - ori;
-    }
-    es = text_sine(esc);
-    ec = text_sine(esc + 900);
     dc = dc_get(hdc);
     f = dc_font(dc);
-    bf = font_base_info(f);
-    len = vec_line(dc, s, n, dx, xptr(xpos));
-    if (bold)
-        len += max(vec_bold(f), 1);
-    w = len + lean;
-    /* where the cell's corner goes from the reference point: along by the
-       width of the turned text's box, up by the text's own height. Turned,
-       3.1 takes the fonts' dots, three across to two down, for the device's
-       (GD21, "vturn"): the text is not quite where it is aligned to */
-    if (dc->textAlign & TA_CENTER) {
-        int bw = vec_line(dc, s, n, dx, 0) + tx->txfOverhang, bh = h;
-        if (vec_quarter(dc) & 1)
-            bh = vec_highest(f, s, n);
-        vec_box(esc, &bw, &bh);
-        if ((dc->textAlign & TA_CENTER) == TA_CENTER)
-            ox = -(bw / 2);
-        else if ((dc->textAlign & TA_CENTER) == TA_RIGHT)
-            ox = -bw;
+    t.s = s;
+    t.n = n;
+    t.widths = dx != 0;
+    t.h = f->fi->dfPixHeight;
+    t.bold = (tx->txfAccelerator & TXF_BOLD) != 0;
+    t.ital = (tx->txfAccelerator & TXF_ITALIC) != 0;
+    t.esc = vec_angle(dc, FALSE);
+    t.ori = t.esc + 900 * vec_quarter(dc);
+    if (vec_mirrored(dc)) {             /* the angles run the other way */
+        t.esc = 3600 - t.esc;
+        t.ori = 7200 - t.ori;
     }
-    if ((dc->textAlign & TA_BASELINE) == TA_BASELINE)
-        oy = -asc;
-    else if (dc->textAlign & TA_BOTTOM)
-        oy = -h;
-    k.dc = dc;
+    t.es = text_sine(t.esc);
+    t.ec = text_sine(t.esc + 900);
+    t.len = vec_line(dc, s, n, dx, xptr(t.xpos));
+    if (t.bold)
+        t.len += max(vec_bold(f), 1);
+    w = t.len + font_italic_overhang(f->fi, tx);
+    vec_align(dc, &t, dx, tx->txfOverhang);
     k.x0 = x;
     k.y0 = y;
-    /* the cell's corner in logical units from the reference point */
-    x = part(ox, ec) + part(scale(oy, bf->dfHorizRes, bf->dfVertRes), es);
-    y = part(oy, ec) - part(scale(ox, bf->dfVertRes, bf->dfHorizRes), es);
-    k.clip = (opt & ETO_CLIPPED) ? rc : (RECT *)0;
-    if (dc->dm.bkMode == 2) {
-        spans_begin(&sp, dc, 0);
-        for (i = 0; i < 4; i++) {
-            int a = i == 1 || i == 2 ? w : 0, b = i >= 2 ? h : 0;
-            q[i].x = k.x0 + dots(x + part(a, ec) + part(b, es), dc->vpExt.x, dc->wndExt.x, dc);
-            q[i].y = k.y0 + dots(y - part(a, es) + part(b, ec), dc->vpExt.y, dc->wndExt.y, dc);
-        }
-        if (spans_color(&sp, dc->dm.LbkColor)) {
-            sp.clip = k.clip;
-            fill_polygon(&sp, q, 4, 1);
-        }
-        spans_end(&sp);
-        dc = dc_get(hdc);
-    }
-    spans_begin(&sp, dc, 0);
-    if (spans_color(&sp, dc->dm.LTextColor)) {
-        f = dc_font(dc);
-        bf = font_base_info(f);
-        k.dc = dc;
-        k.pen = xptr(sp.xpen);
-        k.dm = sp.dm;
-        k.w = f->xppem;
-        k.h = h;
-        k.last = dc->mapMode != 1 && (dc->vpExt.y < 0) != (dc->wndExt.y < 0) ? 0x7FFF : h - 1;
-        k.uw = bf->dfAvgWidth;
-        k.uh = bf->dfPixHeight;
-        k.ital = ital;
-        k.s = text_sine(ori);
-        k.c = text_sine(ori + 900);
-        for (i = 0; i < n; i++) {
-            int at = ((int __far *)xptr(xpos))[i];
-            /* upside down on the line, each character is as far on as it
-               is wide itself, not the one before (GD21, "vturn") */
-            if (upside && !dx)
-                at += vec_width(f, bf, (BYTE)s[i]) - vec_width(f, bf, (BYTE)s[0]);
-            if (!vec_width(f, bf, (BYTE)s[i]))
-                continue;               /* nothing of a character without a width */
-            /* bold: again, first to the right */
-            for (pass = bold ? max(vec_bold(f), 1) : 0; pass >= 0; pass--)
-                vec_glyph(&k, bf, (BYTE)s[i], x + part(at, ec) + part(pass, k.c), y - part(at, es) - part(pass, k.s));
-        }
-        for (i = 0; i < 2; i++) {
-            int l, at;
-            if (!(tx->txfAccelerator & (i ? 0x1000 : 0x0800)))
-                continue;
-            l = vec_line_row(f, i);
-            at = ital ? (h - l + 1) / 2 : 0;
-            k.n = 0;
-            vec_point(&k, x + part(at, ec) + part(l, es), y - part(at, es) + part(l, ec));
-            at += len;
-            vec_point(&k, x + part(at, ec) + part(l, es), y - part(at, es) + part(l, ec));
-            vec_flush(&k);
-        }
-    }
-    spans_end(&sp);
+    k.clip = opt & ETO_CLIPPED ? rc : (RECT *)0;
+    if (dc->dm.bkMode == OPAQUE)
+        vec_cells(dc, &t, &k, w);
+    vec_draw(hdc, &t, &k, tx->txfAccelerator);
+    xfree(t.xpos);
     dc = dc_get(hdc);
     if ((dc->textAlign & TA_UPDATECP) && (dc->textAlign & TA_CENTER) != TA_CENTER) {
-        int cx = part(w, ec), cy = -part(w, es);
         if ((dc->textAlign & TA_CENTER) == TA_RIGHT)
-            cx = -cx, cy = -cy;
-        dc->cur.x += cx;
-        dc->cur.y += cy;
+            w = -w;
+        dc->cur.x += part(w, t.ec);
+        dc->cur.y -= part(w, t.es);
     }
-    xfree(xpos);
 }

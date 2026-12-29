@@ -42,8 +42,6 @@
 #define FIXED_PITCH 1
 #define VARIABLE_PITCH 2
 #define PITCH_MASK 3
-#define FF_ROMAN 0x10
-#define FF_MODERN 0x30
 #define FF_SCRIPT 0x40
 #define FF_MASK 0xF0
 #define OUT_STROKE_PRECIS 3
@@ -52,50 +50,6 @@
 #define PROOF_QUALITY 2
 #define FW_NORMAL 400
 #define FW_BOLD 700
-
-/* dfType, dfPitchAndFamily (TEXTMETRIC's too) */
-#define PF_VECTOR 1
-#define PF_BITS_IS_ADDRESS 4
-#define TMPF_VARIABLE 1                 /* (named TMPF_FIXED_PITCH: set for a variable one) */
-#define TMPF_VECTOR 2
-#define TMPF_TRUETYPE 4
-
-/* the start of a .FNT file, before its FONTINFO */
-typedef struct {
-    WORD dfVersion;
-    DWORD dfSize;
-    char dfCopyright[60];
-} FNTHEAD;
-
-/* a character's bitmap: 2.x and 3.x */
-typedef struct { WORD width, off; } GLYPH2;
-typedef struct { WORD width; DWORD off; } GLYPH3;
-
-/* a .FNT file: the header's two versions, each with its characters after it */
-typedef struct { FNTHEAD head; FONTINFOP fi; GLYPH2 glyph[1]; } FNT2;
-typedef struct {
-    FNTHEAD head;
-    FONTINFOP fi;
-    DWORD dfFlags;
-    BYTE rest[26];
-    GLYPH3 glyph[1];
-} FNT3;
-typedef FNT2 __far *LPFNT2;
-typedef FNT3 __far *LPFNT3;
-#define FNT2_HEAD 0x76                  /* bytes before the characters */
-#define FNT3_HEAD 0x94
-#define DFF_FIXED 1
-#define DFF_PROPORTIONAL 2
-/** The .FNT file a FONTINFO is in. */
-#define FNT_OF(fi) ((LPFNT3)((BYTE __far *)(fi) - sizeof(FNTHEAD)))
-typedef char fnt_size_check[sizeof(FNT2) == FNT2_HEAD + 4 && sizeof(FNT3) == FNT3_HEAD + 6 ? 1 : -1];
-
-/* a FONTDIR resource's entry: the font's resource number, its header up to
-   dfReserved, then the device's name and the face, each with a zero */
-typedef struct { WORD ordinal; FNTHEAD head; FONTINFOP fi; } DIRENT;
-typedef DIRENT __far *LPDIRENT;
-#define DIR_HEADER 0x71                 /* the header's bytes there */
-#define DIR_FI (DIR_HEADER - sizeof(FNTHEAD))   /* ... of its FONTINFO */
 
 /* the font table: FONTENTs in GDI's heaps (heap.c), linked by XP */
 XP fonts;
@@ -1155,7 +1109,7 @@ static WORD glyph_count(LPFONTINFO fi)
  * @param size its bytes
  * @return the image, locked and zeroed, or NULL
  */
-static LPFNT3 image_alloc(LPFONT f, DWORD size)
+LPFNT3 font_image(LPFONT f, DWORD size)
 {
     LPFNT3 q;
     f->hMem = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT | GMEM_SHARE, size);
@@ -1198,7 +1152,7 @@ static LPFONTINFO font_convert(LPFONT f, LPFNT2 p, DWORD res)
     if (fi->dfLastChar < fi->dfFirstChar || oldBits > size ||
         oldBits < FNT2_HEAD + (DWORD)n * sizeof(GLYPH2) || newSize > 0xFFF0L)
         return 0;
-    q = image_alloc(f, newSize);
+    q = font_image(f, newSize);
     if (!q)
         return 0;
     mem_copy(q, p, FNT2_HEAD);
@@ -1314,7 +1268,7 @@ static LPFONTINFO font_scale(LPFONT s, LPFONTINFO bf)
     while (flen < LF_FACESIZE - 1 && *font_huge((BYTE __far *)src, bf->dfFace + flen))
         flen++;
     bits = (face + flen + 2) & ~1UL;
-    q = image_alloc(s, bits);
+    q = font_image(s, bits);
     if (!q)
         return 0;
     mem_copy(q, src, FNT3_HEAD);
@@ -1409,6 +1363,30 @@ static void glyph_scale(BYTE __far *q, DWORD to, BYTE __far *src, const GLYPH3 _
 }
 
 /**
+ * @brief Grows a font's own image to its whole size (its header's dfSize),
+ *        the bits zeroed.
+ * @param s the font: hMem and fi change
+ * @return FALSE: no room (tried again next time)
+ */
+int font_image_grow(LPFONT s)
+{
+    DWORD size = FNT_OF(s->fi)->head.dfSize;
+    HGLOBAL h;
+    LPFNT3 q;
+    GlobalUnlock(s->hMem);
+    h = GlobalReAlloc(s->hMem, size, GMEM_MOVEABLE | GMEM_ZEROINIT);
+    if (h)
+        s->hMem = h;
+    q = GlobalLock(s->hMem);
+    if (!q)
+        return FALSE;                   /* (defensive: a moveable block's lock) */
+    s->fi = &q->fi;
+    bits_here(s->fi);
+    s->bits = h != 0;
+    return h != 0;
+}
+
+/**
  * @brief The bits of a font before it is drawn: a scaled copy's are made the
  *        first time (its block grows, so its FONTINFO may move: callers take
  *        f->fi again).
@@ -1421,8 +1399,6 @@ BOOL font_bits(LPFONT s)
     LPFONTINFO bf;
     LPFNT3 src, q;
     WORD n, i;
-    DWORD size;
-    HGLOBAL hn;
     if (!s || !s->base || s->bits || !s->fi || s->tt || font_vector(s))
         return TRUE;
     bf = font_info(s->base);
@@ -1430,19 +1406,9 @@ BOOL font_bits(LPFONT s)
         return TRUE;
     n = glyph_count(bf);
     src = FNT_OF(bf);
-    size = FNT_OF(s->fi)->head.dfSize;
-    GlobalUnlock(s->hMem);
-    hn = GlobalReAlloc(s->hMem, size, GMEM_MOVEABLE | GMEM_ZEROINIT);
-    if (hn)
-        s->hMem = hn;
-    q = GlobalLock(s->hMem);
-    if (!q)
-        return FALSE;                   /* (defensive: a moveable block's lock) */
-    s->fi = &q->fi;
-    bits_here(s->fi);
-    if (!hn)
-        return FALSE;                   /* no room (tried again next time) */
-    s->bits = 1;
+    if (!font_image_grow(s))
+        return FALSE;
+    q = FNT_OF(s->fi);
     for (i = 0; i < n; i++)
         glyph_scale((BYTE __far *)q, q->glyph[i].off, (BYTE __far *)src, &src->glyph[i],
                     bf->dfPixHeight, s->sx, s->sy);

@@ -1,8 +1,9 @@
-/*
- * ttfont.c - TrueType fonts in GDI: .FOT entries in the font table, sizes
- * realized as 3.x bitmap fonts the display driver draws (the handover the
- * integer-scaled raster fonts use, font.c font_scale), glyphs rasterised
- * by gdi/ttf/ttfx.c when a character is first drawn.
+/**
+ * @file ttfont.c
+ * @brief TrueType fonts in GDI: .FOT entries in the font table, sizes
+ *        realized as 3.x bitmap fonts the display driver draws (the handover
+ *        the integer-scaled raster fonts use, font.c font_scale), glyphs
+ *        rasterised by gdi/ttf/ttfx.c when a character is first drawn.
  *
  * A .FOT (3.1's, as Setup and CreateScalableFontResource leave them; read
  * as data, their published NE and font-directory structure) is a module
@@ -23,7 +24,8 @@
  *   ascender and descender (at least 0), scaled, rounded;
  * - tmAveCharWidth: OS/2 xAvgCharWidth scaled, rounded; tmMaxCharWidth:
  *   head's xMax - xMin scaled, rounded;
- * - advance widths: hdmx's at that ppem, else the advance scaled and
+ * - advance widths: hdmx's at that ppem (across, for dots that are not
+ *   square: the 'hdmx' specification), else the advance scaled and
  *   rounded where the LTSH table says the width is linear, else the
  *   hinted advance (the phantom points' after the glyph's program: 3.1's
  *   Arial W is 79 at 79 ppem, not 75), as TT_HINT_WIDTHS asks.
@@ -31,6 +33,10 @@
  * Glyphs are grid-fitted by the font's own instructions (gdi/ttf/ttfbc.c,
  * TTFX_HINT_BYTECODE: fpgm and prep run once a size, the state kept for
  * the four most recent sizes), else by w16's autohinter.
+ *
+ * A glyph's origin is its first phantom point, xMin less the left side
+ * bearing ('hmtx' specification), which is not x 0 in every font: 160 of
+ * Symbol's 192 glyphs have another, up to half the em away.
  */
 #include "gdi.h"
 #include "ttf/ttfx.h"
@@ -61,6 +67,15 @@ typedef struct {
 } TTFILE;
 typedef TTFILE __far *LPTTFILE;
 
+#define OF_SHARE_DENY_NONE 0x0040
+#define OF_EXIST 0x4000
+#define SEM_NOOPENFILEERRORBOX 0x8000
+#define SYMBOL_CHARSET 2
+#define NAME_FAMILY 1                   /* name records */
+#define NAME_STYLE 2
+#define NAME_UNIQUE 3
+#define NAME_FULL 4
+
 #define RT_TTNAME 204                   /* the .FOT's resource naming the .TTF */
 
 static int tt_name(int id, char __far *out, int n);
@@ -73,6 +88,9 @@ static HGLOBAL tt_cache_h;
 static BYTE __far *tt_cache;
 #define TT_CACHE TTFX_CACHE_BYTES(8)
 
+/**
+ * @brief ttfx's reader: bytes of the open file. @return how many were read
+ */
 static unsigned tt_read(void *user, ttfx_u32 off, void TTFX_FAR *dst, unsigned len)
 {
     WORD n;
@@ -85,6 +103,7 @@ static unsigned tt_read(void *user, ttfx_u32 off, void TTFX_FAR *dst, unsigned l
 
 static void tt_bc_put(HGLOBAL h);
 
+/** @brief Closes the file and lets the cache go. */
 static void tt_close(void)
 {
     if (tt_fh >= 0)
@@ -95,8 +114,10 @@ static void tt_close(void)
     tt_cache = 0;
 }
 
-/* open the file (file handles belong to the calling task: each use opens
-   and closes it) */
+/**
+ * @brief Open the file (file handles belong to the calling task: each use opens
+ * and closes it)
+ */
 static int tt_open(LPTTFILE t)
 {
     BYTE of[136];
@@ -108,8 +129,8 @@ static int tt_open(LPTTFILE t)
     tt_cache = tt_cache_h ? GlobalLock(tt_cache_h) : 0;
     if (!tt_cache)
         return 0;
-    em = SetErrorMode(0x8000);
-    tt_fh = OpenFile(t->path, of, 0x0040);      /* OF_READ | OF_SHARE_DENY_NONE */
+    em = SetErrorMode(SEM_NOOPENFILEERRORBOX);
+    tt_fh = OpenFile(t->path, of, OF_SHARE_DENY_NONE);
     SetErrorMode(em);
     if (tt_fh < 0 || !ttfx_InitFont(&ttf, tt_read, 0, 0, tt_cache, TT_CACHE, 0)) {
         tt_close();
@@ -127,6 +148,7 @@ static BYTE __far *tt_arena;
 static WORD tt_used;
 #define TT_ARENA 64000U
 
+/** @brief A block for ttfx, from the arena. @return it, or NULL: no room */
 void TTFX_FAR *ttfx_alloc(void *alloc, ttfx_u32 n)
 {
     BYTE __far *p;
@@ -140,6 +162,7 @@ void TTFX_FAR *ttfx_alloc(void *alloc, ttfx_u32 n)
     return p + 2;
 }
 
+/** @brief Gives ttfx's block back, if it is the last one taken. */
 void ttfx_free(void *alloc, void TTFX_FAR *q)
 {
     BYTE __far *p = (BYTE __far *)q - 2;
@@ -148,6 +171,7 @@ void ttfx_free(void *alloc, void TTFX_FAR *q)
         tt_used -= *(WORD __far *)p;
 }
 
+/** @brief Gets the arena, empty. @return FALSE: no memory */
 static int arena_get(void)
 {
     if (!tt_arena_h)
@@ -157,6 +181,7 @@ static int arena_get(void)
     return tt_arena != 0;
 }
 
+/** @brief Frees the arena. */
 static void arena_put(void)
 {
     if (tt_arena_h) {
@@ -179,12 +204,45 @@ static struct {
 } tt_bcs[TT_BCSIZES];
 static WORD tt_bcclock;
 
-/* the size's state attached to ttf (made now if new: the file open, the
-   arena got), locked; 0: none (the autohinter then) */
+/**
+ * @brief Makes a size's state: its font program and control value program
+ *        run (the file open, the arena got).
+ * @param sx    the scale across
+ * @param sy    the scale down
+ * @param ppem  the size
+ * @param xppem ... across
+ * @return its block, locked, and attached to ttf; 0: none (the autohinter
+ *         then)
+ */
+static HGLOBAL tt_bc_make(ttfx_scale sx, ttfx_scale sy, WORD ppem, WORD xppem)
+{
+    ttfx_u32 bytes = ttfx_bcBytes(&ttf);
+    /* (GMEM_SHARE: GDI's, not the drawing task's: the cache outlives it;
+       a task's blocks go when it ends) */
+    HGLOBAL h = bytes ? GlobalAlloc(GMEM_MOVEABLE | GMEM_SHARE, bytes) : 0;
+    void __far *p = h ? GlobalLock(h) : 0;
+    if (p && ttfx_bcPrepare(&ttf, p, bytes, sx, sy, xppem, ppem))
+        return h;
+    if (p)
+        GlobalUnlock(h);
+    if (h)
+        GlobalFree(h);
+    ttf.bc = 0;
+    return 0;
+}
+
+/**
+ * @brief Attaches a size's state to ttf, made now if it is new.
+ * @param xt    the base entry's TTFILE
+ * @param ppem  the size
+ * @param xppem ... across, 0 for the same
+ * @param sy    the scale down
+ * @param sx    the scale across
+ * @return its block, locked, for tt_bc_put; 0: none (the autohinter then)
+ */
 static HGLOBAL tt_bc_get(XP xt, WORD ppem, WORD xppem, ttfx_scale sy, ttfx_scale sx)
 {
     int i, old = 0;
-    ttfx_u32 bytes;
     HGLOBAL h;
     void __far *p;
     ttf.bc = 0;
@@ -198,11 +256,10 @@ static HGLOBAL tt_bc_get(XP xt, WORD ppem, WORD xppem, ttfx_scale sy, ttfx_scale
             if (!p)
                 return 0;
             ttfx_bcUse(&ttf, p);
-            if (!ttf.bc) {
-                GlobalUnlock(h);
-                return 0;
-            }
-            return h;
+            if (ttf.bc)
+                return h;
+            GlobalUnlock(h);
+            return 0;
         }
         if (tt_bcs[i].age < tt_bcs[old].age)
             old = i;
@@ -213,24 +270,11 @@ static HGLOBAL tt_bc_get(XP xt, WORD ppem, WORD xppem, ttfx_scale sy, ttfx_scale
     tt_bcs[old].ppem = ppem;
     tt_bcs[old].xppem = xppem;
     tt_bcs[old].age = ++tt_bcclock;
-    tt_bcs[old].h = 0;
-    bytes = ttfx_bcBytes(&ttf);
-    /* (GMEM_SHARE: GDI's, not the drawing task's: the cache outlives it;
-       a task's blocks go when it ends) */
-    h = bytes ? GlobalAlloc(GMEM_MOVEABLE | GMEM_SHARE, bytes) : 0;
-    p = h ? GlobalLock(h) : 0;
-    if (!p || !ttfx_bcPrepare(&ttf, p, bytes, sx, sy, xppem ? xppem : ppem, ppem)) {
-        if (p)
-            GlobalUnlock(h);
-        if (h)
-            GlobalFree(h);
-        ttf.bc = 0;
-        return 0;                       /* (remembered: not tried again) */
-    }
-    tt_bcs[old].h = h;
-    return h;
+    /* (0 is remembered: not tried again) */
+    return tt_bcs[old].h = tt_bc_make(sx, sy, ppem, xppem ? xppem : ppem);
 }
 
+/** @brief Detaches a size's state. @param h tt_bc_get's block, or 0 */
 static void tt_bc_put(HGLOBAL h)
 {
     ttf.bc = 0;
@@ -238,7 +282,9 @@ static void tt_bc_put(HGLOBAL h)
         GlobalUnlock(h);
 }
 
-/* a TTFILE goes: its sizes' states too */
+/**
+ * @brief A TTFILE goes: its sizes' states too.
+ */
 static void tt_bc_forget(XP xt)
 {
     int i;
@@ -252,11 +298,56 @@ static void tt_bc_forget(XP xt)
         }
 }
 
+/* ---- a size in use: the file open, the arena got, its state attached ---- */
+
+typedef struct {
+    ttfx_scale sx, sy;                  /* pixels a font unit, across and down */
+    HGLOBAL bc;                         /* tt_bc_get's */
+} TTUSE;
+
+static void tt_load(LPTTFILE t);
+
+/**
+ * @brief Opens a size.
+ * @param s     its entry
+ * @param ppem  the size (or another, for GetGlyphOutline's matrix)
+ * @param xppem ... across, 0 for the same
+ * @param u     receives what is needed; tt_shut ends its use
+ * @return FALSE: the file cannot be read, or there is no memory
+ */
+static BOOL tt_ready(LPFONT s, WORD ppem, WORD xppem, TTUSE *u)
+{
+    XP xt = ((LPFONT)xptr(s->base))->ttf;
+    if (xppem == ppem)
+        xppem = 0;
+    if (!tt_open(xptr(xt)))
+        return FALSE;
+    if (!arena_get()) {
+        tt_close();
+        return FALSE;
+    }
+    tt_load(xptr(xt));
+    u->sy = ttfx_ScaleForMappingEmToPixels(&ttf, ppem);
+    u->sx = xppem ? ttfx_ScaleForMappingEmToPixels(&ttf, xppem) : u->sy;
+    u->bc = s->sx != 2 ? tt_bc_get(xt, ppem, xppem, u->sy, u->sx) : 0;  /* (2: slanted) */
+    return TRUE;
+}
+
+/** @brief Ends the use of a size. */
+static void tt_shut(TTUSE *u)
+{
+    tt_bc_put(u->bc);
+    arena_put();
+    tt_close();
+}
+
 /* ---- the font table ---- */
 
-/* a .FOT's FONTDIR entry: TrueType if the module has the resource naming
-   its .TTF and that file is found (OpenFile's search: the current
-   directory, the Windows and System directories, the PATH) */
+/**
+ * @brief A .FOT's FONTDIR entry: TrueType if the module has the resource naming
+ * its .TTF and that file is found (OpenFile's search: the current
+ * directory, the Windows and System directories, the PATH)
+ */
 int tt_dirent(XP xf, HINSTANCE h)
 {
     HRSRC r = FindResource(h, MAKEINTRESOURCE(1), MAKEINTRESOURCE(RT_TTNAME));
@@ -277,8 +368,8 @@ int tt_dirent(XP xf, HINSTANCE h)
     name[i] = 0;
     GlobalUnlock(g);
     FreeResource(g);
-    em = SetErrorMode(0x8000);
-    fh = OpenFile(name, of, 0x4000);    /* OF_EXIST: the full path */
+    em = SetErrorMode(SEM_NOOPENFILEERRORBOX);
+    fh = OpenFile(name, of, OF_EXIST);  /* the full path */
     SetErrorMode(em);
     xt = xalloc(sizeof(TTFILE));
     if (!xt)
@@ -294,11 +385,15 @@ int tt_dirent(XP xf, HINSTANCE h)
     return 1;
 }
 
+/**
+ * @brief Is a TrueType entry one the mapper may take: TrueType on, its file there and valid?
+ */
 int tt_usable(LPFONT f)
 {
     return tt_enabled && f->ttf && !((LPTTFILE)xptr(f->ttf))->bad;
 }
 
+/** @brief Frees what a base entry has of its own, as it goes. */
 void tt_free(LPFONT f)
 {
     if (f->tt && !f->base && f->ttf) {
@@ -307,70 +402,74 @@ void tt_free(LPFONT f)
     }
 }
 
-/* the tables' values, the first time (the file open) */
-static void tt_load(LPTTFILE t)
+/**
+ * @brief The heights and widths of the whole font: OS/2's, else hhea's, and
+ *        head's box.
+ */
+static void load_heights(LPTTFILE t)
 {
-    ttfx_i32 o;
-    ttfx_u32 len;
-    if (t->loaded)
-        return;
-    t->loaded = 1;
-    t->upem = ttf.unitsPerEm;
-    o = ttf.os2;
+    ttfx_i32 o = ttf.os2;
+    int a, d, l, x0, y0, x1, y1;
+    ttfx_GetFontVMetrics(&ttf, &a, &d, &l);
     if (o) {
         t->winA = (short)ttfx_U16(&ttf, o + 74);
         t->winD = (short)ttfx_U16(&ttf, o + 76);
         t->xavg = ttfx_I16(&ttf, o + 2);
     }
-    {
-        int a, d, l, x0, y0, x1, y1;
-        ttfx_GetFontVMetrics(&ttf, &a, &d, &l);
-        if (!o) {                       /* (no OS/2: hhea's) */
-            t->winA = a;
-            t->winD = -d;
-        }
-        /* (a malformed font's usWin values that add to nothing: hhea's,
-           else the em, so that a size's height grows with it) */
-        if ((long)t->winA + t->winD <= 0) {
-            t->winA = a;
-            t->winD = -d;
-            if ((long)t->winA + t->winD <= 0) {
-                t->winA = t->upem;
-                t->winD = 0;
-            }
-        }
-        /* the OpenType specification's external leading for Windows */
-        t->gap = l - ((t->winA + t->winD) - (a - d));
-        if (t->gap < 0)
-            t->gap = 0;
-        ttfx_GetFontBoundingBox(&ttf, &x0, &y0, &x1, &y1);
-        t->bboxw = x1 - x0;
+    /* (also for a malformed font's usWin values that add to nothing; hhea's
+       no better: the em, so that a size's height grows with it) */
+    if (!o || (long)t->winA + t->winD <= 0) {
+        t->winA = a;
+        t->winD = -d;
     }
+    if ((long)t->winA + t->winD <= 0) {
+        t->winA = t->upem;
+        t->winD = 0;
+    }
+    /* the OpenType specification's external leading for Windows */
+    t->gap = max(l - ((t->winA + t->winD) - (a - d)), 0);
+    ttfx_GetFontBoundingBox(&ttf, &x0, &y0, &x1, &y1);
+    t->bboxw = x1 - x0;
+}
+
+/** @brief VDMX's group of the first ratio that is 1:1 or any ratio. @return it, 0 for none */
+static DWORD load_vdmx(void)
+{
+    ttfx_u32 len;
+    ttfx_i32 o = ttfx_FindTable(&ttf, "VDMX", &len), r;
+    WORD n, i;
+    if (!o)
+        return 0;
+    n = ttfx_U16(&ttf, o + 4);
+    for (i = 0, r = o + 6; i < n; i++, r += 4) {
+        BYTE x = ttfx_Byte(&ttf, r + 1), y0 = ttfx_Byte(&ttf, r + 2), y1 = ttfx_Byte(&ttf, r + 3);
+        if (!x || (x == 1 && y0 <= 1 && y1 >= 1))
+            return o + ttfx_U16(&ttf, o + 6 + 4L * n + 2L * i);
+    }
+    return 0;
+}
+
+/** @brief Reads what the tables say of the whole font, the first time (the file open). */
+static void tt_load(LPTTFILE t)
+{
+    ttfx_u32 len;
+    if (t->loaded)
+        return;
+    t->loaded = 1;
+    t->upem = ttf.unitsPerEm;
+    load_heights(t);
     t->symbol = ttf.index_map_platform == TTFX_PLATFORM_ID_MICROSOFT &&
                 ttf.index_map_encoding == TTFX_MS_EID_SYMBOL;
-    /* VDMX: the group of the first ratio that is 1:1 or any ratio */
-    o = ttfx_FindTable(&ttf, "VDMX", &len);
-    t->vdmx = 0;
-    if (o) {
-        WORD nrat = ttfx_U16(&ttf, o + 4), i;
-        for (i = 0; i < nrat; i++) {
-            ttfx_i32 rr = o + 6 + 4L * i;
-            BYTE xr = ttfx_Byte(&ttf, rr + 1), y0 = ttfx_Byte(&ttf, rr + 2), y1 = ttfx_Byte(&ttf, rr + 3);
-            if (!xr || (xr == 1 && y0 <= 1 && y1 >= 1)) {
-                t->vdmx = o + ttfx_U16(&ttf, o + 6 + 4L * nrat + 2L * i);
-                break;
-            }
-        }
-    }
+    t->vdmx = load_vdmx();
     t->ltsh = ttfx_FindTable(&ttf, "LTSH", &len);
-    o = ttfx_FindTable(&ttf, "hdmx", &len);
-    t->hdmx = o;
-    if (o) {
-        t->hdmxn = ttfx_U16(&ttf, o + 2);
-        t->hdmxsize = ttfx_U32(&ttf, o + 4);
+    t->hdmx = ttfx_FindTable(&ttf, "hdmx", &len);
+    if (t->hdmx) {
+        t->hdmxn = ttfx_U16(&ttf, t->hdmx + 2);
+        t->hdmxsize = ttfx_U32(&ttf, t->hdmx + 4);
     }
 }
 
+/** @brief A value in font units at a size, rounded to nearest. */
 static int rnd(long v, WORD ppem, WORD upem)
 {
     return (int)ttfx_MulDivRound(v, ppem, upem);
@@ -386,7 +485,9 @@ static int otm_round(long v, WORD ppem, WORD upem)
     return (int)((p + upem / 2) / (long)upem);
 }
 
-/* tmAscent and tmDescent at a size */
+/**
+ * @brief TmAscent and tmDescent at a size.
+ */
 static void tt_vert(LPTTFILE t, WORD ppem, int *a, int *d)
 {
     if (t->vdmx) {
@@ -407,21 +508,23 @@ static void tt_vert(LPTTFILE t, WORD ppem, int *a, int *d)
     *d = rnd(t->winD, ppem, t->upem);
 }
 
-/* The size (pixels per em) a request height h asks, and the size across
-   for a width w (*xppem; 0: the same).
-   - h < 0: a character height, the ppem itself.
-   - h > 0: a cell height. Fitted to GD11 on 3.1 (217 of 227 cell
-     heights of Arial, Times New Roman, Courier New and Symbol; the rest
-     within a ppem: very small sizes, and Times 12, which 3.1 makes 9
-     where this gives 10): h x upem / (usWinAscent + usWinDescent + the
-     external leading), rounded down; down while the cell is taller than
-     h; then up while the cell is shorter than h and the next is not
-     taller. (Arial 60 gives 52 although 53 has the same 60-pixel cell;
-     Symbol 47 gives 38 where 37 has the same cell.)
-   - w: GD11 on 3.1: tmAveCharWidth comes out as w, so the size across is
-     w x upem / xAvgCharWidth, rounded. UNVERIFIED: tmMaxCharWidth and
-     the widths then differ from 3.1's by a pixel or two (Arial 16 x 200:
-     3.1 476, this 474). */
+/**
+ * @brief The size (pixels per em) a request height h asks, and the size across
+ * for a width w (*xppem; 0: the same).
+ * - h < 0: a character height, the ppem itself.
+ * - h > 0: a cell height. Fitted to GD11 on 3.1 (217 of 227 cell
+ *   heights of Arial, Times New Roman, Courier New and Symbol; the rest
+ *   within a ppem: very small sizes, and Times 12, which 3.1 makes 9
+ *   where this gives 10): h x upem / (usWinAscent + usWinDescent + the
+ *   external leading), rounded down; down while the cell is taller than
+ *   h; then up while the cell is shorter than h and the next is not
+ *   taller. (Arial 60 gives 52 although 53 has the same 60-pixel cell;
+ *   Symbol 47 gives 38 where 37 has the same cell.)
+ * - w: GD11 on 3.1: tmAveCharWidth comes out as w, so the size across is
+ *   w x upem / xAvgCharWidth, rounded. UNVERIFIED: tmMaxCharWidth and
+ *   the widths then differ from 3.1's by a pixel or two (Arial 16 x 200:
+ *   3.1 476, this 474).
+ */
 int tt_ppem(XP xf, int h, int w, WORD __far *xppem)
 {
     LPFONT f = xptr(xf);
@@ -475,6 +578,9 @@ static const WORD cp1252[32] = {
     0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178
 };
 
+/**
+ * @brief A character's glyph: by its Unicode, for a symbol font by F000h and the character.
+ */
 static WORD tt_glyph(LPTTFILE t, BYTE c)
 {
     long u = c;
@@ -485,103 +591,118 @@ static WORD tt_glyph(LPTTFILE t, BYTE c)
     return ttfx_FindGlyphIndex(&ttf, u);
 }
 
-/* the hdmx record of a size (0: none) */
+/**
+ * @brief The hdmx record of a size: the specification takes the em's width
+ *        in pixels where dots are not square. Records go up by size.
+ * @param t    the font
+ * @param ppem the size across
+ * @return its place in the file, 0 for none
+ */
 static ttfx_i32 tt_hdmx(LPTTFILE t, WORD ppem)
 {
+    ttfx_i32 r = t->hdmx + 8;
     WORD i;
-    for (i = 0; t->hdmx && i < t->hdmxn; i++) {
-        ttfx_i32 r = t->hdmx + 8 + (ttfx_i32)i * t->hdmxsize;
-        if (ttfx_Byte(&ttf, r) == ppem)
-            return r;
+    if (!t->hdmx || ppem > 0xFF)
+        return 0;
+    for (i = t->hdmxn; i; i--, r += t->hdmxsize) {
+        BYTE size = ttfx_Byte(&ttf, r);
+        if (size >= ppem)
+            return size == ppem ? r : 0;
     }
     return 0;
 }
 
-/* a glyph's advance width at a size: hdmx's (hrec: the size's record,
-   for a size as high as wide; 0: none); else with the size's bytecode
-   state attached (TT_HINT_WIDTHS) the hinted advance, unless LTSH says
-   the width is linear at that size; else scaled, rounded */
-static int tt_width(LPTTFILE t, WORD g, WORD ppem, ttfx_i32 hrec, ttfx_scale sx, ttfx_scale sy)
+/** @brief Does the LTSH table say that a glyph's width is linear at a size? @param ppem down */
+static BOOL tt_linear(LPTTFILE t, WORD g, WORD ppem)
+{
+    BYTE from = t->ltsh && g < ttfx_U16(&ttf, t->ltsh + 2) ? ttfx_Byte(&ttf, t->ltsh + 4 + g) : 0;
+    return from && ppem >= from;
+}
+
+/**
+ * @brief A glyph's advance width at a size.
+ * @param t     the font
+ * @param g     the glyph
+ * @param ppem  the size across
+ * @param yppem ... and down
+ * @param hrec  the size's hdmx record (tt_hdmx), 0 for none
+ * @param u     the size in use (hinted widths: TT_HINT_WIDTHS), or NULL
+ * @return hdmx's width; else, unless it is linear, the hinted one; else the
+ *         advance scaled and rounded
+ */
+static int tt_width(LPTTFILE t, WORD g, WORD ppem, WORD yppem, ttfx_i32 hrec, const TTUSE *u)
 {
     ttfx_u16 adv;
-    int lsb;
-    if (hrec)
+    if (hrec && g + 2UL < t->hdmxsize)
         return ttfx_Byte(&ttf, hrec + 2 + g);
-    if (ttf.bc) {
-        BYTE lin = t->ltsh && g < ttfx_U16(&ttf, t->ltsh + 2) ? ttfx_Byte(&ttf, t->ltsh + 4 + g) : 0;
+    if (u && ttf.bc && !tt_linear(t, g, yppem)) {
         ttfx_outline o;
         tt_used = 0;
-        if ((!lin || ppem < lin) && ttfx_LoadOutline(&ttf, g, sx, sy, &o)) {
-            int w = (int)((o.adv + 32) >> 6);
+        if (ttfx_LoadOutline(&ttf, g, u->sx, u->sy, &o)) {
+            adv = (ttfx_u16)((o.adv + 32) >> 6);
             ttfx_FreeOutline(&ttf, &o);
-            return w;
+            return (short)adv;
         }
     }
-    ttfx_GetGlyphHMetrics(&ttf, g, &adv, &lsb);
+    ttfx_GetGlyphHMetrics(&ttf, g, &adv, 0);
     return rnd(adv, ppem, t->upem);
 }
 
-/* A size as the driver gets it: a 3.x font in a global block of its own,
-   as font_scale's scaled copies (font.c): FONTINFO at 42h, the character
-   table at 94h (width, 32-bit offset), the face, the bits at an even
-   offset after it, each character as many 8-pixel columns as its width
-   needs, each column the cell's height. The base entry's FONTDIR values
-   give the rest (weight, italic, character set, pitch and family, the
-   first, last, default and break characters). The bits are made when
-   the font is first drawn, the glyphs as their characters are. */
-LPFONTINFO tt_info(XP xs)
+/** @brief A glyph's origin in font units: xMin less the left side bearing ('hmtx'). */
+static int tt_origin(WORD g)
 {
-    LPFONT s = xptr(xs), b = xptr(s->base);
-    LPTTFILE t = xptr(b->ttf);
-    WORD ppem = s->ppem, xp = s->xppem ? s->xppem : s->ppem, n, i, flen, first, last;
-    int a, d;
-    DWORD off, size, bits;
-    BYTE __far *q;
-    LPFONTINFO fi;
-    BYTE dfbreak;
-    HGLOBAL bch = 0;
-    int arena = 0;
-    ttfx_scale sy = 0, sx = 0;
-    ttfx_i32 hrec;
-    if (!tt_open(t))
+    int x0, y0, x1, y1, lsb;
+    if (!ttfx_GetGlyphBox(&ttf, g, &x0, &y0, &x1, &y1))
         return 0;
-    tt_load(t);
-    /* hinted widths: the size's bytecode state (made now: fpgm, prep) */
-    if ((tt_hint & (TT_HINT_WIDTHS | TTFX_HINT_BYTECODE)) == (TT_HINT_WIDTHS | TTFX_HINT_BYTECODE) &&
-        s->sx != 2 && arena_get()) {
-        arena = 1;
-        sy = ttfx_ScaleForMappingEmToPixels(&ttf, ppem);
-        sx = s->xppem ? ttfx_ScaleForMappingEmToPixels(&ttf, s->xppem) : sy;
-        bch = tt_bc_get(b->ttf, ppem, s->xppem, sy, sx);
-        s = xptr(xs);
-        b = xptr(s->base);
-        t = xptr(b->ttf);
-    }
-    tt_vert(t, ppem, &a, &d);
+    ttfx_GetGlyphHMetrics(&ttf, g, 0, &lsb);
+    return x0 - lsb;
+}
+
+/**
+ * @brief A glyph's shape as it is in the font, from its origin on.
+ * @param g     the glyph
+ * @param slant for a simulated italic: slanted by a quarter of the height.
+ *              UNVERIFIED: 3.1's slant and whether it keeps the glyph inside
+ *              its advance
+ * @param pv    receives its vertices, in font units (ttfx_FreeShape)
+ * @return how many, 0 for a blank glyph
+ */
+static int tt_shape(WORD g, BOOL slant, ttfx_vertex TTFX_FAR **pv)
+{
+    int n = ttfx_GetGlyphShape(&ttf, g, pv), k, x0 = n ? tt_origin(g) : 0;
+    ttfx_vertex TTFX_FAR *v = *pv;
+    if (x0 || slant)
+        for (k = 0; k < n; k++, v++) {
+            v->x -= x0;
+            v->cx -= x0;
+            if (slant) {
+                v->x += v->y / 4;
+                v->cx += v->cy / 4;
+            }
+        }
+    return n;
+}
+
+/**
+ * @brief Fills in a size's FONTINFO: the font's metrics scaled, the rest
+ *        from the base entry's FONTDIR values.
+ * @param q the image, zeroed
+ * @param s the size's entry
+ * @param t the font
+ * @param xppem the size across
+ */
+static void info_fill(LPFNT3 q, LPFONT s, LPTTFILE t, WORD xppem)
+{
+    LPFONTINFO fi = &q->fi;
+    WORD ppem = s->ppem;
+    int a, d;
     if (s->sy == 2) {                   /* turned: usWin's, not VDMX's (GD19, "turn") */
         a = rnd(t->winA, ppem, t->upem);
         d = rnd(t->winD, ppem, t->upem);
-    }
-    first = s->first;
-    last = s->last;
-    dfbreak = s->brk;
-    n = last - first + 2;
-    for (flen = 0; s->face[flen]; flen++)
-        ;
-    bits = (0x94 + (DWORD)n * 6 + flen + 2) & ~1UL;
-    s->hMem = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT | GMEM_SHARE, bits);
-    q = s->hMem ? GlobalLock(s->hMem) : 0;
-    if (!q) {
-        if (s->hMem)
-            GlobalFree(s->hMem);
-        s->hMem = 0;
-        tt_bc_put(bch);
-        if (arena)
-            arena_put();
-        tt_close();
-        return 0;
-    }
-    fi = (LPFONTINFO)(q + 0x42);
+    } else
+        tt_vert(t, ppem, &a, &d);
+    q->head.dfVersion = 0x300;
+    q->dfFlags = s->pitch & TMPF_VARIABLE ? DFF_PROPORTIONAL : DFF_FIXED;
     fi->dfType = 0;                     /* a raster font, to the driver */
     fi->dfPoints = mul_div(ppem, 72, 96);
     fi->dfVertRes = fi->dfHorizRes = 96;
@@ -593,60 +714,117 @@ LPFONTINFO tt_info(XP xs)
     fi->dfWeight = s->weight;
     fi->dfCharSet = s->charset;
     fi->dfPitchAndFamily = s->pitch;
-    fi->dfAvgWidth = rnd(t->xavg, xp, t->upem);
-    fi->dfMaxWidth = rnd(t->bboxw, xp, t->upem);
-    fi->dfFirstChar = (BYTE)first;
-    fi->dfLastChar = (BYTE)last;
+    fi->dfAvgWidth = rnd(t->xavg, xppem, t->upem);
+    fi->dfMaxWidth = rnd(t->bboxw, xppem, t->upem);
+    fi->dfFirstChar = s->first;
+    fi->dfLastChar = s->last;
     fi->dfDefaultChar = s->dflt;
-    fi->dfBreakChar = dfbreak;
-    fi->dfFace = 0x94 + (DWORD)n * 6;
-    *(WORD __far *)q = 0x300;
-    *(DWORD __far *)(q + 0x76) = (s->pitch & 1) ? 2 : 1;       /* dfFlags */
-    mem_copy(q + (WORD)fi->dfFace, s->face, flen + 1);
-    size = off = bits;
-    if (ttf.post && ttf.os2) {
-        s->upos = rnd(ttfx_I16(&ttf, ttf.post + 8), ppem, t->upem);
-        s->uthick = rnd(ttfx_I16(&ttf, ttf.post + 10), ppem, t->upem);
-        s->sthick = rnd(ttfx_I16(&ttf, ttf.os2 + 26), ppem, t->upem);
-        s->spos = rnd(ttfx_I16(&ttf, ttf.os2 + 28), ppem, t->upem);
-        if (s->uthick < 1)
-            s->uthick = 1;
+    fi->dfBreakChar = s->brk;
+}
+
+/** @brief A size's underline and strike-out: the 'post' and OS/2 tables'. */
+static void info_lines(LPFONT s, LPTTFILE t)
+{
+    if (!ttf.post || !ttf.os2)
+        return;
+    s->upos = rnd(ttfx_I16(&ttf, ttf.post + 8), s->ppem, t->upem);
+    s->uthick = max(rnd(ttfx_I16(&ttf, ttf.post + 10), s->ppem, t->upem), 1);
+    s->sthick = rnd(ttfx_I16(&ttf, ttf.os2 + 26), s->ppem, t->upem);
+    s->spos = rnd(ttfx_I16(&ttf, ttf.os2 + 28), s->ppem, t->upem);
+}
+
+/**
+ * @brief Fills in a size's character table.
+ * @param q     the image, its FONTINFO filled in
+ * @param t     the font
+ * @param xppem the size across
+ * @param yppem ... and down
+ * @param u     the size in use, or NULL
+ * @param off   where the bits begin
+ * @return where they end
+ */
+static DWORD info_chars(LPFNT3 q, LPTTFILE t, WORD xppem, WORD yppem, const TTUSE *u, DWORD off)
+{
+    LPFONTINFO fi = &q->fi;
+    ttfx_i32 hrec = tt_hdmx(t, xppem);
+    WORD n = fi->dfLastChar - fi->dfFirstChar + 1, i;
+    for (i = 0; i <= n; i++) {          /* (the last: the break) */
+        BYTE c = (BYTE)(fi->dfFirstChar + (i < n ? i : fi->dfBreakChar));
+        int w = max(tt_width(t, tt_glyph(t, c), xppem, yppem, hrec, u), 0);
+        q->glyph[i].width = w;
+        q->glyph[i].off = off;
+        off += (DWORD)((w + 7) >> 3) * (WORD)fi->dfPixHeight;
     }
-    hrec = xp == ppem ? tt_hdmx(t, ppem) : 0;   /* (found once: the same for every glyph) */
-    for (i = 0; i < n; i++) {
-        WORD c = i < n - 1 ? first + i : first + dfbreak;      /* (the last: the break) */
-        int w = tt_width(t, tt_glyph(t, (BYTE)c), xp, hrec, sx, sy);
-        if (w < 0)
-            w = 0;
-        *(WORD __far *)(q + 0x94 + i * 6) = (WORD)w;
-        *(DWORD __far *)(q + 0x94 + i * 6 + 2) = off;
-        off += (DWORD)((w + 7) >> 3) * (WORD)(a + d);
+    return off;
+}
+
+/**
+ * @brief A size as the driver gets it: a 3.x font in a global block of its
+ *        own, as font_scale's scaled copies (font.c).
+ *
+ * The character table, the face, the bits at an even offset after it, each
+ * character as many 8-pixel columns as its width needs, each column the
+ * cell's height. The bits are made when the font is first drawn, the glyphs
+ * as their characters are.
+ *
+ * @param xs the size's entry
+ * @return its FONTINFO, or NULL: no memory, or the file cannot be read
+ */
+LPFONTINFO tt_info(XP xs)
+{
+    LPFONT s = xptr(xs);
+    XP xt = ((LPFONT)xptr(s->base))->ttf;
+    LPTTFILE t = xptr(xt);
+    WORD xppem = s->xppem ? s->xppem : s->ppem, flen = lstrlen(s->face);
+    DWORD face = FNT3_HEAD + (DWORD)(s->last - s->first + 2) * sizeof(GLYPH3);
+    DWORD bits = (face + flen + 2) & ~1UL;
+    BOOL hinted = (tt_hint & TT_HINT_WIDTHS) && (tt_hint & TTFX_HINT_BYTECODE) && s->sx != 2;
+    TTUSE u;
+    LPFNT3 q;
+    /* (hinted widths: the size's state is made now, fpgm and prep) */
+    if (hinted && !tt_ready(s, s->ppem, s->xppem, &u))
+        hinted = FALSE;
+    if (!hinted) {
+        if (!tt_open(t))
+            return 0;
+        tt_load(t);
     }
-    size = off;
-    *(DWORD __far *)(q + 2) = size;
-    fi->dfBitsOffset = bits;
-    fi->dfBitsPointer = MAKELP(SELECTOROF(q), OFFSETOF(q) + (WORD)bits);
-    tt_bc_put(bch);
-    if (arena)
-        arena_put();
-    tt_close();
+    s = xptr(xs);
+    t = xptr(xt);
+    q = font_image(s, bits);
+    if (q) {
+        info_fill(q, s, t, xppem);
+        info_lines(s, t);
+        q->fi.dfFace = face;
+        mem_copy((BYTE __far *)q + (WORD)face, s->face, flen + 1);
+        q->head.dfSize = info_chars(q, t, xppem, s->ppem, hinted ? &u : 0, bits);
+        q->fi.dfBitsOffset = bits;
+        q->fi.dfBitsPointer = MAKELP(SELECTOROF(q), OFFSETOF(q) + (WORD)bits);
+    }
+    if (hinted)
+        tt_shut(&u);
+    else
+        tt_close();
+    if (!q)
+        return 0;
     s = xptr(xs);
     s->bits = 0;
     mem_set(s->done, 0, sizeof s->done);
-    s->fi = fi;
-    return fi;
+    return s->fi = &q->fi;
 }
 
-/* A .FOT's entry as EnumFonts and EnumFontFamilies give it (FN1 on 3.1,
-   tests/fonts/fn1ref.txt): the TEXTMETRIC tt_info's size at ppem would
-   give, but for the heights (the FONTDIR's weight, italic, character
-   set, pitch and family and characters; 3.1's at 96 dpi are 32 pixels
-   per em: Arial's tmHeight 36), then NEWTEXTMETRIC's ntmFlags (italic 1, bold 20h,
-   neither 40h: NTM_REGULAR), ntmSizeEM (the units per em), ntmCellHeight
-   (usWinAscent + usWinDescent: Arial 2288) and ntmAvgWidth
-   (xAvgCharWidth) into ntm[0..4] (the flags a DWORD), the full name and
-   the style (name records 4 and 2: "Arial Bold Italic", "Bold Italic").
-   0: the file cannot be read. */
+/**
+ * @brief A .FOT's entry as EnumFonts and EnumFontFamilies give it (FN1 on 3.1,
+ * tests/fonts/fn1ref.txt): the TEXTMETRIC tt_info's size at ppem would
+ * give, but for the heights (the FONTDIR's weight, italic, character
+ * set, pitch and family and characters; 3.1's at 96 dpi are 32 pixels
+ * per em: Arial's tmHeight 36), then NEWTEXTMETRIC's ntmFlags (italic 1, bold 20h,
+ * neither 40h: NTM_REGULAR), ntmSizeEM (the units per em), ntmCellHeight
+ * (usWinAscent + usWinDescent: Arial 2288) and ntmAvgWidth
+ * (xAvgCharWidth) into ntm[0..4] (the flags a DWORD), the full name and
+ * the style (name records 4 and 2: "Arial Bold Italic", "Bold Italic").
+ * 0: the file cannot be read.
+ */
 int tt_enum(XP xf, WORD ppem, TEXTMETRIC __far *tm, WORD __far *ntm, char __far *full,
             char __far *style)
 {
@@ -691,28 +869,56 @@ int tt_enum(XP xf, WORD ppem, TEXTMETRIC __far *tm, WORD __far *ntm, char __far 
     ntm[2] = t->upem;
     ntm[3] = t->winA + t->winD;
     ntm[4] = t->xavg;
-    tt_name(4, full, 64);
-    tt_name(2, style, 32);
+    tt_name(NAME_FULL, full, 64);
+    tt_name(NAME_STYLE, style, 32);
     tt_close();
     return 1;
 }
 
-/* rasterise character index i of size s into its cell */
-static void tt_draw(LPFONT s, LPTTFILE t, WORD i, ttfx_scale sc, ttfx_scale sx)
+#define GLYPH_MAX 30000L                /* a bigger glyph's bitmap is not made: it is blank */
+
+/**
+ * @brief Rasterises a glyph, its origin at the bitmap's left and its baseline
+ *        in a row.
+ * @param bm    the bitmap, zeroed
+ * @param g     the glyph
+ * @param base  the baseline's row
+ * @param slant for a simulated italic
+ * @param u     the size in use
+ */
+static void tt_raster(ttfx_bitmap *bm, WORD g, int base, BOOL slant, const TTUSE *u)
 {
-    BYTE __far *base = (BYTE __far *)s->fi - 0x42;
-    WORD w = *(WORD __far *)(base + 0x94 + i * 6), h = s->fi->dfPixHeight, stride, r, c;
-    DWORD off = *(DWORD __far *)(base + 0x94 + i * 6 + 2);
     ttfx_vertex TTFX_FAR *v;
-    ttfx_bitmap bm;
-    int nv;
-    BYTE c8 = (BYTE)(i < (WORD)(s->fi->dfLastChar - s->fi->dfFirstChar + 1) ? s->fi->dfFirstChar + i
-                                                                          : s->fi->dfFirstChar + s->fi->dfBreakChar);
-    if (!w || !h)
+    ttfx_outline o;
+    int n;
+    if (ttf.bc && !slant && ttfx_LoadOutline(&ttf, g, u->sx, u->sy, &o)) {
+        /* grid-fitted by the font's instructions */
+        ttfx_RenderOutline(&ttf, bm, &o, 0, -base);
+        ttfx_FreeOutline(&ttf, &o);
         return;
-    stride = (w + 7) >> 3;
-    if ((DWORD)stride * h > 30000L)
-        return;                         /* (a glyph over 30000 bytes: blank) */
+    }
+    n = tt_shape(g, slant, &v);
+    if (n) {
+        ttfx_Rasterize(&ttf, bm, v, n, u->sx, u->sy, 0, 0, 0, -base);
+        ttfx_FreeShape(&ttf, v);
+    }
+}
+
+/**
+ * @brief Draws a character of a size into its place in the image.
+ * @param s the size's entry
+ * @param t the font
+ * @param i the character's number in the font
+ * @param u the size in use
+ */
+static void tt_draw(LPFONT s, LPTTFILE t, WORD i, const TTUSE *u)
+{
+    LPFONTINFO fi = s->fi;
+    LPFNT3 q = FNT_OF(fi);
+    WORD w = q->glyph[i].width, h = fi->dfPixHeight, stride = (w + 7) >> 3, r, c;
+    ttfx_bitmap bm;
+    if (!w || !h || (DWORD)stride * h > GLYPH_MAX)
+        return;
     tt_used = 0;
     bm.pixels = ttfx_alloc(0, (DWORD)stride * h);
     if (!bm.pixels)
@@ -721,159 +927,96 @@ static void tt_draw(LPFONT s, LPTTFILE t, WORD i, ttfx_scale sc, ttfx_scale sx)
     bm.w = w;
     bm.h = h;
     bm.stride = stride;
-    if (ttf.bc && s->sx != 2) {
-        /* grid-fitted by the font's instructions */
-        ttfx_outline o;
-        if (ttfx_LoadOutline(&ttf, tt_glyph(t, c8), sx, sc, &o)) {
-            ttfx_RenderOutline(&ttf, &bm, &o, 0, -s->fi->dfAscent);
-            ttfx_FreeOutline(&ttf, &o);
-            goto drawn;
-        }
+    tt_raster(&bm, tt_glyph(t, (BYTE)(fi->dfFirstChar + i)), fi->dfAscent, s->sx == 2, u);
+    /* rows of the bitmap to columns of the font */
+    for (c = 0; c < stride; c++) {
+        const BYTE __far *p = bm.pixels + c;
+        DWORD off = q->glyph[i].off + (DWORD)c * h;
+        for (r = 0; r < h; r++, p += stride)
+            if (*p)
+                *(BYTE __far *)huge_ptr(q, off + r) = *p;
     }
-    nv = ttfx_GetGlyphShape(&ttf, tt_glyph(t, c8), &v);
-    if (nv && s->sx == 2) {
-        /* simulated italic: slanted by a quarter of the height (in font
-           units, before scaling). UNVERIFIED: 3.1's slant and whether it
-           keeps the glyph inside its advance */
-        int k;
-        for (k = 0; k < nv; k++) {
-            v[k].x += v[k].y / 4;
-            v[k].cx += v[k].cy / 4;
-        }
-    }
-    if (nv) {
-        /* the origin at the cell's left, the baseline at row dfAscent */
-        ttfx_Rasterize(&ttf, &bm, v, nv, sx, sc, 0, 0, 0, -s->fi->dfAscent);
-        ttfx_FreeShape(&ttf, v);
-    }
-drawn:
-    for (c = 0; c < stride; c++)
-        for (r = 0; r < h; r++) {
-            BYTE v8 = bm.pixels[r * stride + c];
-            if (v8)
-                *font_huge(base, off + (DWORD)c * h + r) = v8;
-        }
 }
 
-/* FALSE: no room for the bits (the table's offsets are past the
-   block's end: the text cannot be drawn) */
+/** @brief A character's number in a font; the default one's for one it has not. */
+static WORD tt_number(LPFONTINFO fi, WORD c)
+{
+    return c >= fi->dfFirstChar && c <= fi->dfLastChar ? c - fi->dfFirstChar : fi->dfDefaultChar;
+}
+
+/**
+ * @brief Draws the characters of a text that are not drawn yet.
+ * @param xs  the size's entry
+ * @param str the text
+ * @param n   its characters
+ * @return FALSE: no room for the bits (the table's offsets are past the
+ *         block's end: the text cannot be drawn)
+ */
 BOOL tt_glyphs(XP xs, LPCSTR str, int n)
 {
-    LPFONT s = xptr(xs), b;
-    LPTTFILE t;
-    LPFONTINFO fi;
-    WORD k, nc;
-    int opened = 0;
-    ttfx_scale sc = 0, sx = 0;
-    HGLOBAL bch = 0;
+    LPFONT s = xptr(xs);
+    XP xt;
+    BOOL ready = FALSE;
+    TTUSE u;
     if (!s->tt || !s->base || !s->fi || n <= 0 || !str)
         return TRUE;
-    b = xptr(s->base);
-    t = xptr(b->ttf);
-    if (!s->bits) {                     /* the block grown to the bits */
-        DWORD size = *(DWORD __far *)((BYTE __far *)s->fi - 0x42 + 2);
-        HGLOBAL hn;
-        BYTE __far *q;
-        GlobalUnlock(s->hMem);
-        hn = GlobalReAlloc(s->hMem, size, GMEM_MOVEABLE | GMEM_ZEROINIT);
-        if (hn)
-            s->hMem = hn;
-        q = GlobalLock(s->hMem);
-        if (!q)
-            return FALSE;               /* (defensive: a moveable block's lock) */
-        s->fi = fi = (LPFONTINFO)(q + 0x42);
-        fi->dfBitsPointer = MAKELP(SELECTOROF(q), OFFSETOF(q) + (WORD)fi->dfBitsOffset);
-        if (!hn)
-            return FALSE;               /* no room (tried again next time) */
-        s->bits = 1;
-    }
-    fi = s->fi;
-    nc = fi->dfLastChar - fi->dfFirstChar + 1;
-    for (k = 0; k < (WORD)n; k++) {
-        BYTE ch = (BYTE)str[k];
-        WORD i = ch >= fi->dfFirstChar && ch <= fi->dfLastChar ? ch - fi->dfFirstChar : fi->dfDefaultChar;
-        if (i >= nc)
+    if (!s->bits && !font_image_grow(s))
+        return FALSE;
+    xt = ((LPFONT)xptr(s->base))->ttf;
+    for (; n > 0; n--) {
+        WORD i = tt_number(s->fi, (BYTE)*str++);
+        BYTE bit = 1 << (i & 7);
+        if (i > (WORD)(s->fi->dfLastChar - s->fi->dfFirstChar) || (s->done[i >> 3] & bit))
             continue;
-        if (s->done[i >> 3] & (1 << (i & 7)))
-            continue;
-        if (!opened) {
-            if (!tt_open(t) || !arena_get()) {
-                tt_close();
+        if (!ready) {
+            if (!tt_ready(s, s->ppem, s->xppem, &u))
                 return TRUE;            /* (the block whole and zeroed: drawn blank) */
-            }
-            sc = ttfx_ScaleForMappingEmToPixels(&ttf, s->ppem);
-            sx = s->xppem ? ttfx_ScaleForMappingEmToPixels(&ttf, s->xppem) : sc;
-            if (s->sx != 2)
-                bch = tt_bc_get(b->ttf, s->ppem, s->xppem, sc, sx);
+            ready = TRUE;
             s = xptr(xs);
-            b = xptr(s->base);
-            t = xptr(b->ttf);
-            fi = s->fi;
-            opened = 1;
         }
-        tt_draw(s, t, i, sc, sx);
-        s->done[i >> 3] |= (BYTE)(1 << (i & 7));
+        tt_draw(s, xptr(xt), i, &u);
+        s->done[i >> 3] |= bit;
     }
-    if (opened) {
-        tt_bc_put(bch);
-        arena_put();
-        tt_close();
-    }
+    if (ready)
+        tt_shut(&u);
     return TRUE;
 }
 
 /* ---- outlines: turned text, GetGlyphOutline ---- */
 
 /**
- * @brief A glyph's outline as TrueType points, grid-fitted by its
- *        instructions when the size has them, else as it is in the font.
- * @param g     the glyph
- * @param sx    the scale across
- * @param sy    the scale down
- * @param slant nonzero for a simulated italic
- * @param o     receives it (ttfx_FreeOutline; tt_used starts over with the
- *              next glyph)
+ * @brief A glyph's shape as TrueType points at a size.
+ * @param v  the shape
+ * @param nv its vertices
+ * @param u  the size
+ * @param o  receives the points, zeroed
  * @return FALSE when there is no memory
  */
-static BOOL tt_outline(WORD g, ttfx_scale sx, ttfx_scale sy, int slant, ttfx_outline *o)
+static BOOL tt_points(const ttfx_vertex TTFX_FAR *v, int nv, const TTUSE *u, ttfx_outline *o)
 {
-    ttfx_vertex __far *v;
-    int nv, i, n = 0, nc = 0;
-    tt_used = 0;
-    if (ttf.bc && !slant && ttfx_LoadOutline(&ttf, g, sx, sy, o))
-        return TRUE;
-    mem_set(o, 0, sizeof *o);
-    o->dropout = TTFX_DROP_SIMPLE;
-    nv = ttfx_GetGlyphShape(&ttf, g, &v);
-    if (!nv)
-        return TRUE;                    /* (blank) */
-    if ((DWORD)nv * (2 * sizeof(ttfx_point) + 2 + 2) > 60000L)
-        return FALSE;
-    o->mem = ttfx_alloc(0, (DWORD)nv * (2 * sizeof(ttfx_point) + 2 + 2));
+    /* (two points a vertex, a flag for each, a contour's end) */
+    DWORD bytes = (DWORD)nv * (2 * sizeof(ttfx_point) + 2 + 2);
+    int i, n = 0, nc = 0;
+    o->mem = bytes <= 60000L ? ttfx_alloc(0, bytes) : 0;
     if (!o->mem)
         return FALSE;
     o->p = o->mem;
     o->on = (ttfx_u8 __far *)(o->p + 2 * nv);
     o->ends = (ttfx_u16 __far *)(o->on + 2 * nv);
-    for (i = 0; i < nv; i++) {
-        long x = v[i].x, cx = v[i].cx;
-        if (slant) {                    /* (as tt_draw's) */
-            x += v[i].y / 4;
-            cx += v[i].cy / 4;
-        }
-        if (v[i].type == TTFX_vmove) {
+    for (i = 0; i < nv; i++, v++) {
+        if (v->type == TTFX_vmove) {
             if (n)
                 o->ends[nc++] = n - 1;
-        } else if (v[i].type == TTFX_vcurve) {
-            o->p[n].x = ttfx_Scale26(cx, sx);
-            o->p[n].y = -ttfx_Scale26(v[i].cy, sy);
+        } else if (v->type == TTFX_vcurve) {
+            o->p[n].x = ttfx_Scale26(v->cx, u->sx);
+            o->p[n].y = -ttfx_Scale26(v->cy, u->sy);
             o->on[n++] = 0;
         }
-        o->p[n].x = ttfx_Scale26(x, sx);
-        o->p[n].y = -ttfx_Scale26(v[i].y, sy);
+        o->p[n].x = ttfx_Scale26(v->x, u->sx);
+        o->p[n].y = -ttfx_Scale26(v->y, u->sy);
         o->on[n++] = 1;
         /* (a contour's last point is its first again) */
-        if (i + 1 == nv || v[i + 1].type == TTFX_vmove) {
+        if (i + 1 == nv || v[1].type == TTFX_vmove) {
             WORD first = nc ? o->ends[nc - 1] + 1 : 0;
             if ((WORD)n - 1 > first && o->p[n - 1].x == o->p[first].x && o->p[n - 1].y == o->p[first].y)
                 n--;
@@ -884,6 +1027,29 @@ static BOOL tt_outline(WORD g, ttfx_scale sx, ttfx_scale sy, int slant, ttfx_out
     o->n = n;
     o->nc = nc;
     return TRUE;
+}
+
+/**
+ * @brief A glyph's outline as TrueType points, grid-fitted by its
+ *        instructions when the size has them, else as it is in the font.
+ * @param g     the glyph
+ * @param u     the size in use
+ * @param slant for a simulated italic
+ * @param o     receives it (ttfx_FreeOutline; tt_used starts over with the
+ *              next glyph)
+ * @return FALSE when there is no memory
+ */
+static BOOL tt_outline(WORD g, const TTUSE *u, BOOL slant, ttfx_outline *o)
+{
+    ttfx_vertex TTFX_FAR *v;
+    int n;
+    tt_used = 0;
+    if (ttf.bc && !slant && ttfx_LoadOutline(&ttf, g, u->sx, u->sy, o))
+        return TRUE;
+    mem_set(o, 0, sizeof *o);
+    o->dropout = TTFX_DROP_SIMPLE;
+    n = tt_shape(g, slant, &v);
+    return !n || tt_points(v, n, u, o); /* (none: blank) */
 }
 
 /**
@@ -927,39 +1093,32 @@ static void tt_transform(ttfx_outline *o, long m11, long m12, long m21, long m22
 }
 
 /**
- * @brief The font of a DC opened for its outlines: the file, the arena, the
- *        size's instructions.
- * @param s   the size's entry
- * @param sx  receives the scale across
- * @param sy  receives the scale down
- * @param bch receives what tt_shut wants
- * @return FALSE when that fails
+ * @brief Draws a bitmap's pixels as spans.
+ * @param s  the spans, begun
+ * @param bm the bitmap
+ * @param x  where its top left goes
+ * @param y  ...
  */
-static BOOL tt_ready(LPFONT s, WORD ppem, WORD xppem, ttfx_scale *sx, ttfx_scale *sy, HGLOBAL *bch)
+static void bitmap_spans(SPANS *s, const ttfx_bitmap *bm, int x, int y)
 {
-    LPFONT b = xptr(s->base);
-    XP xt = b->ttf;
-    *bch = 0;
-    if (!tt_open(xptr(xt)))
-        return FALSE;
-    if (!arena_get()) {
-        tt_close();
-        return FALSE;
+    const BYTE __far *p = bm->pixels;
+    int xs[128], row, k, n;
+    BOOL in;
+    for (row = 0; row < bm->h; row++, p += bm->stride) {
+        for (k = 0, n = 0, in = FALSE; k <= bm->w; k++) {
+            BOOL on = k < bm->w && (p[k >> 3] & (0x80 >> (k & 7)));
+            if (on == in)
+                continue;
+            in = on;
+            xs[n++] = x + k;
+            if (n == sizeof xs / sizeof xs[0]) {
+                spans_row(s, y + row, xs, n);
+                n = 0;
+            }
+        }
+        if (n)
+            spans_row(s, y + row, xs, n);
     }
-    tt_load(xptr(xt));
-    *sy = ttfx_ScaleForMappingEmToPixels(&ttf, ppem);
-    *sx = xppem && xppem != ppem ? ttfx_ScaleForMappingEmToPixels(&ttf, xppem) : *sy;
-    if (s->sx != 2)
-        *bch = tt_bc_get(xt, ppem, xppem == ppem ? 0 : xppem, *sy, *sx);
-    return TRUE;
-}
-
-/** @brief The counterpart of tt_ready. */
-static void tt_shut(HGLOBAL bch)
-{
-    tt_bc_put(bch);
-    arena_put();
-    tt_close();
 }
 
 /**
@@ -969,7 +1128,7 @@ static void tt_shut(HGLOBAL bch)
  * @param s   the spans, in the text's colour
  * @param xs  the DC's realized font
  * @param x   the line's start on the baseline
- * @param y
+ * @param y   ...
  * @param str the characters
  * @param n   how many
  * @param pos where each starts along the line
@@ -980,32 +1139,27 @@ void tt_turned(SPANS *s, XP xs, int x, int y, LPCSTR str, int n, const int __far
                long sn)
 {
     LPFONT f = xptr(xs);
-    LPTTFILE t;
-    ttfx_scale sx, sy;
-    HGLOBAL bch;
-    int i, aslant;
-    void __far *held = 0;
-    if (!tt_ready(f, f->ppem, f->xppem, &sx, &sy, &bch))
-        return;
+    XP xt = ((LPFONT)xptr(f->base))->ttf;
+    TTUSE u;
+    void __far *held;
     /* across and down the outline is grid-fitted first; aslant it is as it
        is in the font (GD19) */
-    aslant = cs && sn;
-    if (aslant) {
-        held = ttf.bc;
+    BOOL aslant = cs && sn;
+    int i;
+    if (!tt_ready(f, f->ppem, f->xppem, &u))
+        return;
+    held = ttf.bc;
+    if (aslant)
         ttf.bc = 0;
-    }
     for (i = 0; i < n; i++) {
         LPFONTINFO fi;
-        BYTE c = (BYTE)str[i];
         ttfx_outline o;
         ttfx_bitmap bm;
-        int x0, y0, x1, y1, ox, oy, row, k, xl[128], nx, in;
+        int x0, y0, x1, y1;
         f = xptr(xs);
-        t = xptr(((LPFONT)xptr(f->base))->ttf);
         fi = f->fi;
-        if (c < fi->dfFirstChar || c > fi->dfLastChar)
-            c = fi->dfDefaultChar + fi->dfFirstChar;
-        if (!tt_outline(tt_glyph(t, c), sx, sy, f->sx == 2, &o) || !o.n)
+        if (!tt_outline(tt_glyph(xptr(xt), (BYTE)(fi->dfFirstChar + tt_number(fi, (BYTE)str[i]))), &u,
+                        f->sx == 2, &o) || !o.n)
             continue;
         if (aslant)
             o.dropout = TTFX_DROP_NONE;
@@ -1016,34 +1170,18 @@ void tt_turned(SPANS *s, XP xs, int x, int y, LPCSTR str, int n, const int __far
         bm.w = x1 - x0;
         bm.h = y1 - y0;
         bm.stride = (bm.w + 7) >> 3;
-        if ((DWORD)bm.stride * bm.h > 30000L || !(bm.pixels = ttfx_alloc(0, (DWORD)bm.stride * bm.h)))
-            continue;                   /* (as tt_draw: a glyph over 30000 bytes is blank) */
+        if ((DWORD)bm.stride * bm.h > GLYPH_MAX || !(bm.pixels = ttfx_alloc(0, (DWORD)bm.stride * bm.h)))
+            continue;
         mem_set(bm.pixels, 0, bm.stride * bm.h);
         ttfx_RenderOutline(&ttf, &bm, &o, x0, y0);
-        ox = x + (int)ttfx__MulDiv(pos[i], cs, 0x10000L, 1) + x0;
-        oy = y - (int)ttfx__MulDiv(pos[i], sn, 0x10000L, 1) + y0;
-        for (row = 0; row < bm.h; row++) {
-            const BYTE __far *p = bm.pixels + row * bm.stride;
-            for (k = 0, nx = 0, in = 0; k <= bm.w; k++) {
-                int on = k < bm.w && (p[k >> 3] & (0x80 >> (k & 7)));
-                if (!on == !in)
-                    continue;
-                in = on;
-                xl[nx++] = ox + k;
-                if (nx == 128) {
-                    spans_row(s, oy + row, xl, nx);
-                    nx = 0;
-                }
-            }
-            if (nx)
-                spans_row(s, oy + row, xl, nx);
-        }
+        bitmap_spans(s, &bm, x + (int)ttfx__MulDiv(pos[i], cs, 0x10000L, 1) + x0,
+                     y - (int)ttfx__MulDiv(pos[i], sn, 0x10000L, 1) + y0);
     }
-    if (aslant)
-        ttf.bc = held;
-    tt_shut(bch);
+    ttf.bc = held;
+    tt_shut(&u);
 }
 
+/** @brief A DC's realized font, if it is a TrueType one. */
 LPFONT tt_dc_font(LPDC dc)
 {
     LPFONT f = dc_font(dc);
@@ -1052,7 +1190,9 @@ LPFONT tt_dc_font(LPDC dc)
 
 /* ---- the API ---- */
 
-/* the DC's font, realized, if TrueType, with its base entry and file */
+/**
+ * @brief The DC's font, realized, if TrueType, with its base entry and file.
+ */
 static LPFONT tt_hdc(HDC hdc, LPTTFILE __far *pt)
 {
     LPDC dc = dc_get(hdc);
@@ -1068,27 +1208,34 @@ static LPFONT tt_hdc(HDC hdc, LPTTFILE __far *pt)
     return s;
 }
 
-/* the DC's x scale for a device width in logical units, its sign kept
-   (SDK: ABC widths and kerning amounts are logical units, as
-   GetCharWidth's: GD5 on 3.1); *num 0: MM_TEXT, as they are */
+/**
+ * @brief The DC's x scale for a device width in logical units, its sign kept
+ * (SDK: ABC widths and kerning amounts are logical units, as
+ * GetCharWidth's: GD5 on 3.1); *num 0: MM_TEXT, as they are.
+ */
 static void tt_logx(HDC hdc, int *num, int *den)
 {
     LPDC dc = dc_get(hdc);
     *num = *den = 0;
-    if (dc && dc->mapMode != 1) {
+    if (dc && dc->mapMode != MM_TEXT) {
         *num = dc->wndExt.x < 0 ? -dc->wndExt.x : dc->wndExt.x;
         *den = dc->vpExt.x < 0 ? -dc->vpExt.x : dc->vpExt.x;
     }
 }
 
+/**
+ * @brief A device width in logical units. @param num tt_logx's @param den ...
+ */
 static int tt_lx(int v, int num, int den)
 {
     return num ? mul_div(v, num, den) : v;
 }
 
-/* GetFontData: bytes of the DC's TrueType font's file: of table t
-   (its tag as four bytes in a DWORD, the first in the low byte; 0: the
-   whole file) from offset off; buf NULL: the bytes there are (SDK) */
+/**
+ * @brief GetFontData: bytes of the DC's TrueType font's file: of table t
+ * (its tag as four bytes in a DWORD, the first in the low byte; 0: the
+ * whole file) from offset off; buf NULL: the bytes there are (SDK)
+ */
 DWORD GDIAPI GetFontData(HDC hdc, DWORD table, DWORD off, void __far *buf, DWORD n)  /* GDI.311 */
 {
     LPTTFILE t;
@@ -1140,64 +1287,77 @@ DWORD GDIAPI GetFontData(HDC hdc, DWORD table, DWORD off, void __far *buf, DWORD
     return done;
 }
 
-/* GetCharABCWidths: TrueType only (SDK; FALSE for other fonts). A is
-   where the glyph's pixels start, B their width, C the rest of the
-   advance; a blank glyph A 0, B 0, C the advance. The extents are the
-   hinted outline's (with the font's instructions) as 3.1's are (GD13),
-   else the unhinted glyph's; in logical units (SDK), C the advance's
-   less A and B, so that the three add to GetCharWidth's. UNVERIFIED: B
-   for a blank glyph */
+/**
+ * @brief Where a glyph's pixels start and end across: the hinted outline's
+ *        black box, as 3.1's (GD13), else the unhinted glyph's.
+ * @param g  the glyph
+ * @param u  the size in use
+ * @param x0 receives them; both 0 for a blank glyph
+ * @param x1 ...
+ */
+static void tt_extent(WORD g, const TTUSE *u, int *x0, int *x1)
+{
+    ttfx_outline o;
+    int y0, y1;
+    tt_used = 0;
+    if (ttf.bc && ttfx_LoadOutline(&ttf, g, u->sx, u->sy, &o)) {
+        tt_box(&o, x0, &y0, x1, &y1);
+        ttfx_FreeOutline(&ttf, &o);
+    } else
+        ttfx_GetGlyphBitmapBox(&ttf, g, u->sx, u->sy, -ttfx_Scale26(tt_origin(g), u->sx), 0, x0, &y0,
+                               x1, &y1);
+    if (*x1 <= *x0)
+        *x0 = *x1 = 0;
+}
+
+/**
+ * @brief GetCharABCWidths: TrueType only (SDK). A is where the glyph's
+ *        pixels start, B their width, C the rest of the advance, so that the
+ *        three add to GetCharWidth's; in logical units (SDK). A blank glyph:
+ *        A 0, B 0, C the advance (UNVERIFIED: B).
+ * @param hdc   the DC
+ * @param first the characters
+ * @param last  ...
+ * @param p     receives an ABC for each
+ * @return FALSE for a font that is not TrueType
+ */
 BOOL GDIAPI GetCharABCWidths(HDC hdc, WORD first, WORD last, void __far *p) /* GDI.307 */
 {
     LPTTFILE t;
-    LPFONT s = tt_hdc(hdc, &t), b;
+    LPFONT s = tt_hdc(hdc, &t);
+    XP xt;
     short __far *abc = p;
-    ttfx_scale sy, sx;
+    TTUSE u;
     WORD c;
-    HGLOBAL bch = 0;
-    int arena = 0, num, den;
-    if (!s || !p || last < first || !tt_open(t))
+    int num, den;
+    if (!s || !p || last < first)
         return FALSE;
+    xt = ((LPFONT)xptr(s->base))->ttf;
+    if (!tt_ready(s, s->ppem, s->xppem, &u))
+        return FALSE;
+    s = tt_dc_font(dc_get(hdc));
     tt_logx(hdc, &num, &den);
-    sy = ttfx_ScaleForMappingEmToPixels(&ttf, s->ppem);
-    sx = s->xppem ? ttfx_ScaleForMappingEmToPixels(&ttf, s->xppem) : sy;
-    if ((tt_hint & TTFX_HINT_BYTECODE) && s->sx != 2 && arena_get()) {
-        arena = 1;
-        b = xptr(s->base);
-        bch = tt_bc_get(b->ttf, s->ppem, s->xppem, sy, sx);
-    }
-    for (c = first; c <= last; c++) {
+    for (c = first; ; c++, abc += 3) {
         LPFONTINFO fi = s->fi;
-        WORD i = c >= fi->dfFirstChar && c <= fi->dfLastChar ? c - fi->dfFirstChar : fi->dfDefaultChar;
-        int w = *(WORD __far *)((BYTE __far *)fi - 0x42 + 0x94 + i * 6), x0, y0, x1, y1;
-        ttfx_u16 g = tt_glyph(t, (BYTE)(fi->dfFirstChar + i));
-        ttfx_outline o;
-        tt_used = 0;
-        if (ttf.bc && ttfx_LoadOutline(&ttf, g, sx, sy, &o)) {
-            tt_box(&o, &x0, &y0, &x1, &y1);
-            ttfx_FreeOutline(&ttf, &o);
-        } else
-            ttfx_GetGlyphBitmapBox(&ttf, g, sx, sy, 0, 0, &x0, &y0, &x1, &y1);
-        if (x1 <= x0)
-            x0 = x1 = 0;
+        WORD i = tt_number(fi, c);
+        int x0, x1;
+        tt_extent(tt_glyph(xptr(xt), (BYTE)(fi->dfFirstChar + i)), &u, &x0, &x1);
         abc[0] = tt_lx(x0, num, den);
         abc[1] = tt_lx(x1 - x0, num, den);
-        abc[2] = tt_lx(w, num, den) - abc[0] - abc[1];
-        abc += 3;
-        if (c == 0xFFFF)
+        abc[2] = tt_lx(FNT_OF(fi)->glyph[i].width, num, den) - abc[0] - abc[1];
+        if (c == last)
             break;
     }
-    tt_bc_put(bch);
-    if (arena)
-        arena_put();
-    tt_close();
+    tt_shut(&u);
     return TRUE;
 }
 
-/* GetKerningPairs: every pair of the kern table (GD13 on 3.1: 908 for
-   Liberation Sans, most of whose glyphs no ANSI character has), each
-   glyph named by its last character, the amounts at the font's size,
-   rounded, in logical units (SDK); 0 for other fonts */
+/**
+ * @brief GetKerningPairs: every pair of the kern table (GD13 on 3.1: 908 for
+ * Liberation Sans, most of whose glyphs no ANSI character has), each
+ * glyph named by its last character, the amounts at the font's size,
+ * rounded, in logical units (SDK); 0 for other fonts.
+ */
 int GDIAPI GetKerningPairs(HDC hdc, int n, void __far *p)          /* GDI.332 */
 {
     LPTTFILE t;
@@ -1261,6 +1421,7 @@ typedef struct {
     DWORD at;
 } NATIVE;
 
+/** @brief Writes a word of a native outline, or only counts it. */
 static void nat_word(NATIVE *w, WORD v)
 {
     if (w->buf)
@@ -1345,6 +1506,60 @@ static DWORD tt_native(const ttfx_outline *o, BYTE __far *buf)
     return w.at;
 }
 
+#define ONE 0x10000L                    /* 1 in a MAT2 */
+#define GGO_BITMAP 1
+#define GGO_NATIVE 2
+#define GGO_FAILED 0xFFFFFFFFUL
+
+/**
+ * @brief GGO_BITMAP: the glyph's pixels.
+ * @param o   the outline
+ * @param x0  its black box
+ * @param y0  ...
+ * @param x1  ...
+ * @param y1  ...
+ * @param n   the buffer's length
+ * @param buf the buffer, or NULL
+ * @return the bytes of the bitmap, GGO_FAILED without memory
+ */
+static DWORD ggo_bitmap(const ttfx_outline *o, int x0, int y0, int x1, int y1, DWORD n,
+                        BYTE __far *buf)
+{
+    ttfx_bitmap bm;
+    DWORD size;
+    bm.w = x1 - x0;
+    bm.h = y1 - y0;
+    bm.stride = (WORD)(((bm.w + 31) >> 5) << 2);
+    size = (DWORD)bm.stride * bm.h;
+    if (!buf || n < size || !size)
+        return size;
+    bm.pixels = size < 60000L ? ttfx_alloc(0, size) : 0;
+    if (!bm.pixels)
+        return GGO_FAILED;
+    mem_set(bm.pixels, 0, (WORD)size);
+    ttfx_RenderOutline(&ttf, &bm, o, x0, y0);
+    huge_copy(MAKELP(SELECTOROF(buf), 0), OFFSETOF(buf), MAKELP(SELECTOROF(bm.pixels), 0),
+              OFFSETOF(bm.pixels), size);
+    return size;
+}
+
+/**
+ * @brief GGO_NATIVE: the glyph's outline.
+ * @param o   the outline
+ * @param n   the buffer's length
+ * @param buf the buffer, or NULL
+ * @return the bytes of the outline; 0000FFFFh for a buffer too short, as 3.1
+ */
+static DWORD ggo_native(const ttfx_outline *o, DWORD n, BYTE __far *buf)
+{
+    DWORD size = tt_native(o, 0);
+    if (!buf || !n)
+        return size;
+    if (n < size)
+        return 0xFFFFL;
+    return tt_native(o, buf);
+}
+
 /**
  * @brief GetGlyphOutline (SDK): a TrueType character's black box and cell
  *        advance, its bitmap or its outline, through a matrix, all in the
@@ -1371,16 +1586,14 @@ DWORD GDIAPI GetGlyphOutline(HDC hdc, WORD c, WORD fmt, GLYPHMETRICS __far *gm, 
 {
     LPTTFILE t;
     LPFONT s = tt_hdc(hdc, &t);
-    LPFONTINFO fi;
-    ttfx_scale sx, sy;
-    HGLOBAL bch;
+    TTUSE u;
     ttfx_outline o;
-    long m11 = 0x10000L, m12 = 0, m21 = 0, m22 = 0x10000L;
+    long m11 = ONE, m12 = 0, m21 = 0, m22 = ONE;
     WORD ppem, xppem, g;
     int x0, y0, x1, y1, w;
     DWORD size = 0;
     if (!s)
-        return 0xFFFFFFFFUL;
+        return GGO_FAILED;
     if (mat) {
         m11 = *(const long __far *)&mat->eM11;
         m12 = *(const long __far *)&mat->eM12;
@@ -1389,96 +1602,66 @@ DWORD GDIAPI GetGlyphOutline(HDC hdc, WORD c, WORD fmt, GLYPHMETRICS __far *gm, 
     }
     ppem = s->ppem;
     xppem = s->xppem ? s->xppem : ppem;
-    if (!m12 && !m21 && m11 > 0 && m22 > 0 && (m11 != 0x10000L || m22 != 0x10000L)) {
-        long px = ttfx__MulDiv(xppem, m11, 0x10000L, 1), py = ttfx__MulDiv(ppem, m22, 0x10000L, 1);
+    if (!m12 && !m21 && m11 > 0 && m22 > 0) {   /* only stretched: another size */
+        long px = ttfx__MulDiv(xppem, m11, ONE, 1), py = ttfx__MulDiv(ppem, m22, ONE, 1);
         if (px > 0 && px < 0x4000 && py > 0 && py < 0x4000) {
             xppem = (WORD)px;
             ppem = (WORD)py;
-            m11 = m22 = 0x10000L;
+            m11 = m22 = ONE;
         }
     }
-    if (!tt_ready(s, ppem, xppem, &sx, &sy, &bch))
-        return 0xFFFFFFFFUL;
+    if (!tt_ready(s, ppem, xppem, &u))
+        return GGO_FAILED;
     s = tt_dc_font(dc_get(hdc));
     t = xptr(((LPFONT)xptr(s->base))->ttf);
-    fi = s->fi;
-    c &= 0xFF;
-    if (c < fi->dfFirstChar || c > fi->dfLastChar)
-        c = fi->dfDefaultChar + fi->dfFirstChar;
-    g = tt_glyph(t, (BYTE)c);
-    w = tt_width(t, g, xppem, xppem == ppem ? tt_hdmx(t, ppem) : 0, sx, sy);
-    if (!((!m12 && !m21) || (!m11 && !m22))) {
-        tt_bc_put(bch);
-        bch = 0;
+    g = tt_glyph(t, (BYTE)(s->fi->dfFirstChar + tt_number(s->fi, c & 0xFF)));
+    w = tt_width(t, g, xppem, ppem, tt_hdmx(t, xppem), &u);
+    if ((m12 || m21) && (m11 || m22)) { /* turned aslant: as it is in the font */
+        tt_bc_put(u.bc);
+        u.bc = 0;
     }
-    if (!tt_outline(g, sx, sy, s->sx == 2, &o)) {
-        tt_shut(bch);
-        return 0xFFFFFFFFUL;
+    if (!tt_outline(g, &u, s->sx == 2, &o)) {
+        tt_shut(&u);
+        return GGO_FAILED;
     }
-    if (m12 || m21 || m11 != 0x10000L || m22 != 0x10000L)
+    if (m12 || m21 || m11 != ONE || m22 != ONE)
         tt_transform(&o, m11, m12, m21, m22);
-    {
-        tt_box(&o, &x0, &y0, &x1, &y1);
-    }
+    tt_box(&o, &x0, &y0, &x1, &y1);
     if (gm) {
         gm->gmBlackBoxX = x1 - x0;
         gm->gmBlackBoxY = y1 - y0;
         gm->gmptGlyphOrigin.x = x0;
         gm->gmptGlyphOrigin.y = -y0;
-        gm->gmCellIncX = (short)ttfx__MulDiv(w, m11, 0x10000L, 1);
-        gm->gmCellIncY = (short)ttfx__MulDiv(w, m12, 0x10000L, 1);
+        gm->gmCellIncX = (short)ttfx__MulDiv(w, m11, ONE, 1);
+        gm->gmCellIncY = (short)ttfx__MulDiv(w, m12, ONE, 1);
     }
-    if (fmt == 1) {
-        WORD stride = (WORD)(((x1 - x0 + 31) >> 5) << 2), y;
-        size = (DWORD)stride * (WORD)(y1 - y0);
-        if (buf && n >= size && size) {
-            ttfx_bitmap bm;
-            bm.w = x1 - x0;
-            bm.h = y1 - y0;
-            bm.stride = stride;
-            bm.pixels = size < 60000L ? ttfx_alloc(0, size) : 0;
-            if (!bm.pixels)
-                size = 0xFFFFFFFFUL;
-            else {
-                mem_set(bm.pixels, 0, (WORD)size);
-                ttfx_RenderOutline(&ttf, &bm, &o, x0, y0);
-                for (y = 0; y < (WORD)size; y++)
-                    *font_huge(buf, y) = bm.pixels[y];
-            }
-        }
-    } else if (fmt == 2) {
-        size = tt_native(&o, 0);
-        if (buf && n) {
-            if (n < size)
-                size = 0xFFFFL;
-            else
-                tt_native(&o, buf);
-        }
-    }
-    tt_shut(bch);
+    if (fmt == GGO_BITMAP)
+        size = ggo_bitmap(&o, x0, y0, x1, y1, n, buf);
+    else if (fmt == GGO_NATIVE)
+        size = ggo_native(&o, n, buf);
+    tt_shut(&u);
     return size;
+}
+
+/** @brief A device distance in logical units, its sign kept. @param wnd the axis' window
+ *         extent @param vp its viewport extent */
+static short otm_logical(LPDC dc, int d, int wnd, int vp)
+{
+    if (dc->mapMode == MM_TEXT)
+        return d;
+    return mul_div(d, wnd < 0 ? -wnd : wnd, vp < 0 ? -vp : vp);
 }
 
 /** @brief A height in font units at a size, in logical units, its sign kept. */
 static short otm_y(LPDC dc, long v, WORD ppem, WORD upem)
 {
-    int d = otm_round(v, ppem, upem);
-    if (dc->mapMode != 1) {
-        long a = dc->wndExt.y, b = dc->vpExt.y;
-        d = mul_div(d, (int)(a < 0 ? -a : a), (int)(b < 0 ? -b : b));
-    }
-    return d;
+    return otm_logical(dc, otm_round(v, ppem, upem), dc->wndExt.y, dc->vpExt.y);
 }
 
 /** @brief The same for a width. */
 static short otm_x(LPDC dc, long v, WORD ppem, WORD upem)
 {
-    int d = otm_round(v, ppem, upem);
-    if (dc->mapMode != 1) {
-        long a = dc->wndExt.x, b = dc->vpExt.x;
-        d = mul_div(d, (int)(a < 0 ? -a : a), (int)(b < 0 ? -b : b));
-    }
-    return d;
+    return otm_logical(dc, otm_round(v, ppem, upem), dc->wndExt.x, dc->vpExt.x);
 }
 
 /**
@@ -1503,8 +1686,7 @@ WORD GDIAPI GetOutlineTextMetrics(HDC hdc, WORD n, void __far *buf)  /* GDI.308 
     BYTE __far *o;
     WORD at, k, p, u, len;
     ttfx_i32 os2, hh, post;
-    static const BYTE ids[4] = { 1, 4, 2, 3 };      /* family, face (the full name), style, the
-                                                       unique name */
+    static const BYTE ids[4] = { NAME_FAMILY, NAME_FULL, NAME_STYLE, NAME_UNIQUE };
     long under, thick, cap;
     BOOL ok;
     if (!s)
@@ -1587,8 +1769,10 @@ WORD GDIAPI GetOutlineTextMetrics(HDC hdc, WORD n, void __far *buf)  /* GDI.308 
 
 /* ---- CreateScalableFontResource: writing a .FOT ---- */
 
-/* a name record as ANSI (platform 3 Unicode, US English; else Macintosh
-   Roman), at most n - 1 characters */
+/**
+ * @brief A name record as ANSI (platform 3 Unicode, US English; else Macintosh
+ * Roman), at most n - 1 characters.
+ */
 static int tt_name(int id, char __far *out, int n)
 {
     BYTE buf[256];
@@ -1607,12 +1791,14 @@ static int tt_name(int id, char __far *out, int n)
     return k;
 }
 
+/** @brief Writes a word. */
 static void put16(BYTE __far *p, WORD v)
 {
     p[0] = (BYTE)v;
     p[1] = (BYTE)(v >> 8);
 }
 
+/** @brief Writes a DWORD. */
 static void put32(BYTE __far *p, DWORD v)
 {
     put16(p, (WORD)v);
@@ -1625,82 +1811,67 @@ static const BYTE fot_stub[] = {
 };
 static const char fot_msg[] = "w16 TrueType font resource, not a program.\r\n$";
 
-#define FOT_NE 0x80
+#define FOT_NE 0x80                     /* the NE header */
+#define FOT_RES 0x400                   /* the resources */
 #define FOT_SIZE 0x600
 
-/* The .FOT as 3.1's (the reference install's 14 .FOT files read as data:
-   their NE header, resource table and resources; the FONTDIR entry's
-   every field derived from the .TTF matches 3.1's for all of them): a
-   module without code or data (flags 8000h, expected version 3.00),
-   module name the .FOT's file name, description "FONTRES:" and the
-   face; a FONTDIR resource (its name "FONTDIR") of one entry and a
-   resource of type CCh, number 1, holding lpszFontFile as given, 128
-   bytes (GD13: 3.1's for Liberation Sans byte for byte but this). The
-   entry, in font units: dfVersion 200h, dfSize 95h, dfCopyright the
-   marker 3.1's have ("Windows! Windows! Windows!", then 10h 03h 01h 01h;
-   UNVERIFIED whether 3.1 checks it), dfType 3 with OS/2 fsSelection's
-   low byte above, dfPoints the units per em, resolutions 72, dfAscent
-   usWinAscent, dfInternalLeading usWinAscent + usWinDescent - em,
-   dfExternalLeading as tmExternalLeading's, dfItalic FFh for an italic
-   font, dfWeight usWeightClass, dfCharSet 2 for a symbol cmap, else 0,
-   dfPixHeight usWinAscent + usWinDescent, dfPitchAndFamily 6 (vector,
-   TrueType) | 1 unless post says fixed pitch, with the family from
-   PANOSE (fixed pitch or monospaced proportion: FF_MODERN; serif style
-   11-13: FF_SWISS; 0 or 1: FF_DONTCARE; else FF_ROMAN), dfAvgWidth
-   xAvgCharWidth, dfMaxWidth head's xMax - xMin, characters 1Eh-FFh
-   (default 1, break 2 after the first), dfFace 76h, dfReserved head's
-   lowestRecPPEM, F0000000h added for a symbol font (Arial 11, Wingdings
-   12, Liberation Sans 8 on 3.1: GD13); then an
-   empty device name, the family name, the full name and the style
-   (name records 1, 4 and 2). w16's DOS stub is its own. UNVERIFIED:
-   fHidden (not stored), and the header fields no program reads. */
-BOOL GDIAPI CreateScalableFontResource(WORD hidden, LPCSTR fot, LPCSTR ttfile, LPCSTR curpath)  /* GDI.310 */
-{
-    TTFILE t;
-    HGLOBAL hb;
-    BYTE __far *b, __far *ne, __far *rt, __far *e, __far *q;
-    char family[64], full[64], style[64], module[9];
-    WORD i, k, off, fdir, fdlen, ttlen, nr;
-    int fh, panose1, panose3, fixed;
-    long o;
-    LPCSTR base;
-    (void)hidden;
-    /* (a name of 128 characters or more is no path DOS can open, and the
-       .FOT's 600h bytes have no room for it) */
-    if (!fot || !ttfile || lstrlen(ttfile) >= 128)
-        return FALSE;
-    mem_set(&t, 0, sizeof t);
-    k = 0;
-    if (curpath)
-        for (; curpath[k] && k < 120; k++)
-            t.path[k] = curpath[k];
-    if (k && t.path[k - 1] != '\\' && t.path[k - 1] != ':')
-        t.path[k++] = '\\';
-    for (i = 0; ttfile[i] && k < 127; i++)
-        t.path[k++] = ttfile[i];
-    if (!tt_open(&t))
-        return FALSE;
-    tt_load(&t);
-    hb = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, FOT_SIZE);
-    b = hb ? GlobalLock(hb) : 0;
-    if (!b) {
-        if (hb)
-            GlobalFree(hb);
-        tt_close();
-        return FALSE;
-    }
-    tt_name(1, family, sizeof family);
-    tt_name(4, full, sizeof full);
-    tt_name(2, style, sizeof style);
-    /* the module name: the .FOT's file name, without extension */
-    for (base = fot, i = 0; fot[i]; i++)
-        if (fot[i] == '\\' || fot[i] == '/' || fot[i] == ':')
-            base = fot + i + 1;
-    for (i = 0; i < 8 && base[i] && base[i] != '.'; i++)
-        module[i] = base[i] >= 'a' && base[i] <= 'z' ? base[i] - 32 : base[i];
-    module[i] = 0;
+/* a .FOT being written */
+typedef struct {
+    BYTE __far *b;                      /* FOT_SIZE bytes, zeroed */
+    BYTE __far *rt;                     /* its resource table */
+    char family[64], full[64], style[64];
+} FOT;
 
-    /* MZ header and stub */
+/** @brief Writes a string with its zero. @return the place after it */
+static BYTE __far *put_str(BYTE __far *p, LPCSTR s)
+{
+    do
+        *p++ = *s;
+    while (*s++);
+    return p;
+}
+
+/**
+ * @brief Writes a string as NE name tables have it: its length, the text, a
+ *        word 0 and the table's end.
+ * @return the place after it
+ */
+static BYTE __far *put_name(BYTE __far *p, LPCSTR a, LPCSTR b)
+{
+    int n = lstrlen(a), m = lstrlen(b);
+    *p++ = (BYTE)(n + m);
+    mem_copy(p, a, n);
+    mem_copy(p + n, b, m);
+    return p + n + m + 3;
+}
+
+/**
+ * @brief The module's name: the .FOT's file name in capitals, without its
+ *        extension.
+ */
+static void fot_module(LPCSTR fot, char *name)
+{
+    LPCSTR base = fot;
+    int i;
+    for (; *fot; fot++)
+        if (*fot == '\\' || *fot == '/' || *fot == ':')
+            base = fot + 1;
+    for (i = 0; i < 8 && base[i] && base[i] != '.'; i++)
+        name[i] = base[i] >= 'a' && base[i] <= 'z' ? base[i] - 32 : base[i];
+    name[i] = 0;
+}
+
+/**
+ * @brief Writes the MZ header, its stub and the NE header with its tables:
+ *        no segments, two resources, no imports or exports.
+ * @param f      the .FOT
+ * @param module its module name
+ * @param ttlen  the bytes of the resource with the .TTF's name
+ */
+static void fot_headers(FOT *f, LPCSTR module, WORD ttlen)
+{
+    BYTE __far *b = f->b, __far *ne = b + FOT_NE, __far *rt = ne + 0x40, __far *q;
+    WORD at;
     b[0] = 'M';
     b[1] = 'Z';
     put16(b + 2, FOT_SIZE % 512);
@@ -1713,8 +1884,6 @@ BOOL GDIAPI CreateScalableFontResource(WORD hidden, LPCSTR fot, LPCSTR ttfile, L
     mem_copy(b + 0x40, fot_stub, sizeof fot_stub);
     mem_copy(b + 0x40 + sizeof fot_stub, fot_msg, sizeof fot_msg);
 
-    /* NE header */
-    ne = b + FOT_NE;
     ne[0] = 'N';
     ne[1] = 'E';
     ne[2] = 5;
@@ -1727,111 +1896,183 @@ BOOL GDIAPI CreateScalableFontResource(WORD hidden, LPCSTR fot, LPCSTR ttfile, L
     ne[0x36] = 2;                       /* Windows */
     put16(ne + 0x3E, 0x0300);
     /* the resource table: FONTDIR (named), CCh number 1, the names */
-    rt = ne + 0x40;
+    f->rt = rt;
     put16(rt, 4);
-    ttlen = (WORD)((lstrlen(ttfile) + 1 + 15) & ~15);
-    if (ttlen < 128)
-        ttlen = 128;
-    off = 0x400;                        /* the resources, from 400h */
-    put16(rt + 2, 0x8007);
+    put16(rt + 2, 0x8000 | 7);          /* RT_FONTDIR */
     put16(rt + 4, 1);
-    put16(rt + 10, (WORD)((off + ttlen) >> 4));
-    fdir = off + ttlen;
+    put16(rt + 10, (FOT_RES + ttlen) >> 4);     /* (its length at 12: fot_fontdir) */
     put16(rt + 14, 0x0C50);
-    /* (the FONTDIR's length and name offset: below) */
-    put16(rt + 22, 0x80CC);
+    put16(rt + 16, 44);                 /* its name, at 44 */
+    put16(rt + 22, 0x8000 | RT_TTNAME);
     put16(rt + 24, 1);
-    put16(rt + 30, off >> 4);
+    put16(rt + 30, FOT_RES >> 4);
     put16(rt + 32, ttlen >> 4);
     put16(rt + 34, 0x0C50);
     put16(rt + 36, 0x8001);
-    put16(rt + 42, 0);                  /* end of types */
-    put16(rt + 16, 44);                 /* the FONTDIR's name, at 44 */
-    rt[44] = 7;
+    rt[44] = 7;                         /* (42: the end of the types, 52: of the names) */
     mem_copy(rt + 45, "FONTDIR", 7);
-    rt[52] = 0;                         /* end of names */
-    /* resident names: the module */
     q = rt + 53;
-    put16(ne + 0x26, (WORD)(q - ne));
-    nr = lstrlen(module);
-    q[0] = (BYTE)nr;
-    mem_copy(q + 1, module, nr);
-    q += 1 + nr + 2;
-    *q++ = 0;
+    put16(ne + 0x26, (WORD)(q - ne));   /* resident names: the module */
+    q = put_name(q, module, "");
     put16(ne + 0x28, (WORD)(q - ne));   /* module references: none */
     put16(ne + 0x2A, (WORD)(q - ne));   /* imported names */
-    *q++ = 0;
+    q++;
     put16(ne + 0x04, (WORD)(q - ne));   /* entry table: empty */
     put16(ne + 0x06, 2);
     q += 2;
-    /* non-resident names: the description */
-    put32(ne + 0x2C, (DWORD)(q - b));
-    nr = 8 + lstrlen(family);
-    q[0] = (BYTE)nr;
-    mem_copy(q + 1, "FONTRES:", 8);
-    mem_copy(q + 9, family, nr - 8);
-    q += 1 + nr + 2;
-    *q++ = 0;
-    put16(ne + 0x20, (WORD)(1 + nr + 2 + 1));
+    put32(ne + 0x2C, (DWORD)(q - b));   /* non-resident names: the description */
+    at = (WORD)(q - b);
+    q = put_name(q, "FONTRES:", f->family);
+    put16(ne + 0x20, (WORD)(q - b) - at);
+}
 
-    /* the CCh resource: the file name as given */
-    mem_copy(b + off, ttfile, lstrlen(ttfile));
-    /* the FONTDIR */
-    q = b + fdir;
-    put16(q, 1);
-    put16(q + 2, 0);
-    e = q + 4;
-    put16(e, 0x200);
-    put32(e + 2, 0x95);
-    mem_copy(e + 6, "Windows! Windows! Windows!", 26);
-    e[33] = 0x10;
-    e[34] = 0x03;
-    e[35] = 0x01;
-    e[36] = 0x01;
-    o = ttf.os2;
-    put16(e + 66, (WORD)((o ? ttfx_Byte(&ttf, o + 63) : 0) << 8 | 3));
-    put16(e + 68, t.upem);
-    put16(e + 70, 72);
-    put16(e + 72, 72);
-    put16(e + 74, t.winA);
-    put16(e + 76, t.winA + t.winD - t.upem);
-    put16(e + 78, t.gap);
-    e[80] = o && (ttfx_Byte(&ttf, o + 63) & 1) ? 0xFF : 0;
-    put16(e + 83, o ? ttfx_U16(&ttf, o + 4) : 400);
-    e[85] = t.symbol ? 2 : 0;
-    put16(e + 88, t.winA + t.winD);
-    panose1 = o ? ttfx_Byte(&ttf, o + 33) : 0;
-    panose3 = o ? ttfx_Byte(&ttf, o + 35) : 0;
-    fixed = ttf.post && ttfx_U32(&ttf, ttf.post + 12) != 0;
-    e[90] = (BYTE)((fixed || panose3 == 9 ? 0x30 : panose1 >= 11 && panose1 <= 13 ? 0x20 :
-                    panose1 <= 1 ? 0x00 : 0x10) | (fixed ? 0 : 1) | 6);
-    put16(e + 91, t.xavg);
-    put16(e + 93, t.bboxw);
-    e[95] = 0x1E;
-    e[96] = 0xFF;
-    e[97] = 1;
-    e[98] = 2;
-    put32(e + 105, 0x76);
-    put32(e + 109, (t.symbol ? 0xF0000000UL : 0) | ttfx_U16(&ttf, ttf.head + 46));
-    q = e + 113;
-    *q++ = 0;                           /* the device: none */
-    for (i = 0; family[i]; i++)
-        *q++ = family[i];
-    *q++ = 0;
-    for (i = 0; full[i]; i++)
-        *q++ = full[i];
-    *q++ = 0;
-    for (i = 0; style[i]; i++)
-        *q++ = style[i];
-    *q++ = 0;
-    fdlen = (WORD)((q - (b + fdir) + 15) & ~15);
-    put16(rt + 12, fdlen >> 4);
+/** @brief dfPitchAndFamily: the pitch from 'post', the family from OS/2's PANOSE. */
+static BYTE fot_pitch(void)
+{
+    ttfx_i32 o = ttf.os2;
+    BYTE serif = o ? ttfx_Byte(&ttf, o + 33) : 0, proportion = o ? ttfx_Byte(&ttf, o + 35) : 0;
+    BOOL fixed = ttf.post && ttfx_U32(&ttf, ttf.post + 12) != 0;
+    BYTE r = TMPF_VECTOR | TMPF_TRUETYPE | (fixed ? 0 : TMPF_VARIABLE);
+    if (fixed || proportion == 9)
+        return r | FF_MODERN;
+    if (serif >= 11 && serif <= 13)
+        return r | FF_SWISS;
+    return serif <= 1 ? r : r | FF_ROMAN;
+}
+
+/**
+ * @brief Writes the FONTDIR, a font of one entry in font units.
+ * @param f    the .FOT
+ * @param t    the font
+ * @param fdir where in the file
+ * @return its bytes, whole paragraphs
+ */
+static WORD fot_fontdir(FOT *f, LPTTFILE t, WORD fdir)
+{
+    BYTE __far *dir = f->b + fdir, __far *q;
+    LPDIRENT e = (LPDIRENT)(dir + 2);   /* after the count; its number is 0 */
+    LPFONTINFO fi = &e->fi;
+    ttfx_i32 o = ttf.os2;
+    BYTE sel = o ? ttfx_Byte(&ttf, o + 63) : 0;         /* fsSelection's low byte */
+    WORD len;
+    put16(dir, 1);
+    e->head.dfVersion = 0x200;
+    e->head.dfSize = 0x95;
+    mem_copy(e->head.dfCopyright, "Windows! Windows! Windows!", 26);
+    mem_copy(e->head.dfCopyright + 27, "\x10\x03\x01\x01", 4);
+    fi->dfType = sel << 8 | 3;
+    fi->dfPoints = t->upem;
+    fi->dfVertRes = fi->dfHorizRes = 72;
+    fi->dfAscent = t->winA;
+    fi->dfInternalLeading = t->winA + t->winD - t->upem;
+    fi->dfExternalLeading = t->gap;
+    fi->dfItalic = sel & 1 ? (char)0xFF : 0;
+    fi->dfWeight = o ? ttfx_U16(&ttf, o + 4) : 400;
+    fi->dfCharSet = t->symbol ? SYMBOL_CHARSET : 0;
+    fi->dfPixHeight = t->winA + t->winD;
+    fi->dfPitchAndFamily = fot_pitch();
+    fi->dfAvgWidth = t->xavg;
+    fi->dfMaxWidth = t->bboxw;
+    fi->dfFirstChar = 0x1E;
+    fi->dfLastChar = 0xFF;
+    fi->dfDefaultChar = 1;
+    fi->dfBreakChar = 2;
+    fi->dfFace = 0x76;
+    q = (BYTE __far *)fi + DIR_FI;      /* (dfReserved ends the header here) */
+    put32(q - 4, (t->symbol ? 0xF0000000UL : 0) | ttfx_U16(&ttf, ttf.head + 46));
+    q = put_str(q, "");                 /* the device: none */
+    q = put_str(q, f->family);
+    q = put_str(q, f->full);
+    q = put_str(q, f->style);
+    len = (WORD)((q - dir + 15) & ~15);
+    put16(f->rt + 12, len >> 4);
+    return len;
+}
+
+/** @brief Joins a directory and a file name, to at most 127 characters. */
+static void fot_path(char __far *path, LPCSTR dir, LPCSTR name)
+{
+    int k = 0;
+    if (dir)
+        for (; dir[k] && k < 120; k++)
+            path[k] = dir[k];
+    if (k && path[k - 1] != '\\' && path[k - 1] != ':')
+        path[k++] = '\\';
+    while (*name && k < 127)
+        path[k++] = *name++;
+    path[k] = 0;
+}
+
+/**
+ * @brief The .FOT as 3.1's (the reference install's 14 .FOT files read as data:
+ * their NE header, resource table and resources; the FONTDIR entry's
+ * every field derived from the .TTF matches 3.1's for all of them): a
+ * module without code or data (flags 8000h, expected version 3.00),
+ * module name the .FOT's file name, description "FONTRES:" and the
+ * face; a FONTDIR resource (its name "FONTDIR") of one entry and a
+ * resource of type CCh, number 1, holding lpszFontFile as given, 128
+ * bytes (GD13: 3.1's for Liberation Sans byte for byte but this). The
+ * entry, in font units: dfVersion 200h, dfSize 95h, dfCopyright the
+ * marker 3.1's have ("Windows! Windows! Windows!", then 10h 03h 01h 01h;
+ * UNVERIFIED whether 3.1 checks it), dfType 3 with OS/2 fsSelection's
+ * low byte above, dfPoints the units per em, resolutions 72, dfAscent
+ * usWinAscent, dfInternalLeading usWinAscent + usWinDescent - em,
+ * dfExternalLeading as tmExternalLeading's, dfItalic FFh for an italic
+ * font, dfWeight usWeightClass, dfCharSet 2 for a symbol cmap, else 0,
+ * dfPixHeight usWinAscent + usWinDescent, dfPitchAndFamily 6 (vector,
+ * TrueType) | 1 unless post says fixed pitch, with the family from
+ * PANOSE (fixed pitch or monospaced proportion: FF_MODERN; serif style
+ * 11-13: FF_SWISS; 0 or 1: FF_DONTCARE; else FF_ROMAN), dfAvgWidth
+ * xAvgCharWidth, dfMaxWidth head's xMax - xMin, characters 1Eh-FFh
+ * (default 1, break 2 after the first), dfFace 76h, dfReserved head's
+ * lowestRecPPEM, F0000000h added for a symbol font (Arial 11, Wingdings
+ * 12, Liberation Sans 8 on 3.1: GD13); then an
+ * empty device name, the family name, the full name and the style
+ * (name records 1, 4 and 2). w16's DOS stub is its own. UNVERIFIED:
+ * fHidden (not stored), and the header fields no program reads.
+ */
+BOOL GDIAPI CreateScalableFontResource(WORD hidden, LPCSTR fot, LPCSTR ttfile, LPCSTR curpath)  /* GDI.310 */
+{
+    TTFILE t;
+    FOT f;
+    HGLOBAL h;
+    char module[9];
+    WORD ttlen, len;
+    int fh;
+    BOOL ok;
+    (void)hidden;
+    /* (a name of 128 characters or more is no path DOS can open, and the
+       .FOT's 600h bytes have no room for it) */
+    if (!fot || !ttfile || lstrlen(ttfile) >= 128)
+        return FALSE;
+    mem_set(&t, 0, sizeof t);
+    fot_path(t.path, curpath, ttfile);
+    if (!tt_open(&t))
+        return FALSE;
+    tt_load(&t);
+    h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, FOT_SIZE);
+    f.b = h ? GlobalLock(h) : 0;
+    if (!f.b) {
+        if (h)
+            GlobalFree(h);
+        tt_close();
+        return FALSE;
+    }
+    tt_name(NAME_FAMILY, f.family, sizeof f.family);
+    tt_name(NAME_FULL, f.full, sizeof f.full);
+    tt_name(NAME_STYLE, f.style, sizeof f.style);
+    fot_module(fot, module);
+    ttlen = max((lstrlen(ttfile) + 1 + 15) & ~15, 128);
+    fot_headers(&f, module, ttlen);
+    mem_copy(f.b + FOT_RES, ttfile, lstrlen(ttfile));   /* the CCh resource: the name as given */
+    len = FOT_RES + ttlen;
+    len += fot_fontdir(&f, &t, len);
     tt_close();
     fh = _lcreat(fot, 0);
-    k = fh >= 0 && _lwrite(fh, b, fdir + fdlen) == fdir + fdlen;
+    ok = fh >= 0 && _lwrite(fh, f.b, len) == len;
     if (fh >= 0)
         _lclose(fh);
-    GlobalUnlock(hb);
-    GlobalFree(hb);
-    return k;
+    GlobalUnlock(h);
+    GlobalFree(h);
+    return ok;
 }

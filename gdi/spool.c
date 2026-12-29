@@ -82,6 +82,10 @@ void WINAPI FreeProcInstance(FARPROC);
 #define SP_OUTOFMEMORY (-5)
 
 #define NJOBS 16
+#define JCB_PAGES 7                     /* a job's block has room for so many at first */
+#define PAGE_PARTS 8                    /* a page's messages and one */
+#define SW_SHOWMINNOACTIVE 7
+#define ALL_WINDOWS ((HWND)0xFFFF)
 
 #pragma pack(1)
 /** @brief A spooled job's block, global memory shared with Print Manager
@@ -95,7 +99,7 @@ typedef struct {
     DWORD size;                         /* bytes in all, messages included */
     BYTE unused2[6];
     char title[32];
-    HGLOBAL page[7];
+    HGLOBAL page[JCB_PAGES];
 } JCB;
 #define JF_CLOSED   0x0001              /* complete: Print Manager may print it */
 #define JF_ENDED    0x0002              /* deleted by the user: the program gets SP_USERABORT */
@@ -112,7 +116,7 @@ typedef struct {
     struct {
         WORD unused;
         WORD cb, at;                    /* a message: its bytes in the file, where (the low word) */
-    } part[8];                          /* from 1 on */
+    } part[PAGE_PARTS];                          /* from 1 on */
 } SPAGE;
 #pragma pack()
 
@@ -120,7 +124,8 @@ typedef struct {
 #define PM_NEWJOB   0x1001              /* wParam the job's block, lParam the printer */
 #define PM_DELJOB   0x1002              /* the same */
 #define PM_NEWS     0x1004              /* sent with 0, posted with 1: a page more, the job closed */
-#define WM_JOBNEWS  0x0040              /* to every window: wParam 2, lParam 1 opened or 2 closed, the block */
+#define WM_JOBNEWS  0x0040              /* to every window: wParam 2, lParam 1 opened or
+                                           2 closed, the block */
 
 /** A print job: its output, open; or a spooled one, its block. */
 typedef struct {
@@ -192,6 +197,7 @@ static BOOL is_port(LPCSTR out, char *dev)
 
 /* ---- "Print To File": the output file's name asked for ---- */
 
+#define PTF_NAME 100                    /* the edit control */
 static char ptf_name[128];
 
 /**
@@ -211,7 +217,7 @@ BOOL __far __pascal __export ptf_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         return TRUE;
     if (m == WM_COMMAND && (w == IDOK || w == IDCANCEL)) {
         if (w == IDOK)
-            ((GETDLGITEMTEXT)user_fn("GETDLGITEMTEXT"))(h, 100, ptf_name, sizeof ptf_name);
+            ((GETDLGITEMTEXT)user_fn("GETDLGITEMTEXT"))(h, PTF_NAME, ptf_name, sizeof ptf_name);
         ((ENDDIALOG)user_fn("ENDDIALOG"))(h, w == IDOK);
         return TRUE;
     }
@@ -232,22 +238,70 @@ static LPBYTE tpl_str(LPBYTE p, LPCSTR s)
     return p;
 }
 
+#pragma pack(1)
+/** @brief The start of a 16-bit dialog template. */
+typedef struct {
+    DWORD style;
+    BYTE items;
+    int x, y, cx, cy;
+} DLGTPL;
+/** @brief The start of one of its controls. */
+typedef struct {
+    int x, y, cx, cy, id;
+    DWORD style;
+    BYTE cls;
+} DLGITEM;
+#pragma pack()
+
 /**
  * @brief Appends a control to a 16-bit dialog template.
+ * @param p     where
+ * @param x     its place, dialog units
+ * @param y     ...
+ * @param cx    its size
+ * @param cy    ...
+ * @param id    its number
+ * @param style its style
+ * @param cls   its class (80h a button, 81h an edit control, 82h a text)
+ * @param text  its text
  * @return the place after it
  */
 static LPBYTE tpl_item(LPBYTE p, int x, int y, int cx, int cy, int id, DWORD style, BYTE cls, LPCSTR text)
 {
-    *(int FAR *)p = x;
-    *(int FAR *)(p + 2) = y;
-    *(int FAR *)(p + 4) = cx;
-    *(int FAR *)(p + 6) = cy;
-    *(int FAR *)(p + 8) = id;
-    *(DWORD FAR *)(p + 10) = style;
-    p[14] = cls;
-    p = tpl_str(p + 15, text);
+    DLGITEM FAR *d = (DLGITEM FAR *)p;
+    d->x = x;
+    d->y = y;
+    d->cx = cx;
+    d->cy = cy;
+    d->id = id;
+    d->style = style;
+    d->cls = cls;
+    p = tpl_str((LPBYTE)(d + 1), text);
     *p++ = 0;                           /* (no creation data) */
     return p;
+}
+
+/** @brief Writes the Print To File box's template. @param t where: 512 bytes, zeroed */
+static void ptf_template(LPBYTE t)
+{
+    DLGTPL FAR *d = (DLGTPL FAR *)t;
+    LPBYTE p = (LPBYTE)(d + 1);
+    d->style = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_SETFONT;
+    d->items = 4;
+    d->x = d->y = 60;
+    d->cx = 180;
+    d->cy = 50;
+    *p++ = 0;                           /* no menu */
+    *p++ = 0;                           /* the dialog class */
+    p = tpl_str(p, "Print To File");
+    *(int FAR *)p = 8;
+    p = tpl_str(p + 2, "MS Sans Serif");
+    p = tpl_item(p, 6, 8, 70, 8, -1, WS_CHILD | WS_VISIBLE, 0x82, "&Output File Name:");
+    p = tpl_item(p, 6, 18, 120, 12, PTF_NAME,
+                 WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 0x81, "");
+    p = tpl_item(p, 132, 6, 42, 14, IDOK, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
+                 0x80, "OK");
+    tpl_item(p, 132, 24, 42, 14, IDCANCEL, WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0x80, "Cancel");
 }
 
 /**
@@ -258,32 +312,17 @@ static LPBYTE tpl_item(LPBYTE p, int x, int y, int cx, int cy, int id, DWORD sty
  */
 static BOOL ask_file(LPSTR out, int n)
 {
-    HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 512);
-    LPBYTE t = g ? (LPBYTE)GlobalLock(g) : 0, p;
     DIALOGBOXINDIRECTPARAM dlg = (DIALOGBOXINDIRECTPARAM)user_fn("DIALOGBOXINDIRECTPARAM");
+    HGLOBAL g = dlg ? GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 512) : 0;
+    LPBYTE t = g ? (LPBYTE)GlobalLock(g) : 0;
     FARPROC thunk;
     int r;
-    if (!t || !dlg) {
+    if (!t) {
         if (g)
             GlobalFree(g);
         return FALSE;
     }
-    *(DWORD FAR *)t = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_SETFONT;
-    t[4] = 4;                           /* controls */
-    *(int FAR *)(t + 5) = 60;
-    *(int FAR *)(t + 7) = 60;
-    *(int FAR *)(t + 9) = 180;
-    *(int FAR *)(t + 11) = 50;
-    p = t + 13;
-    *p++ = 0;                           /* no menu */
-    *p++ = 0;                           /* the dialog class */
-    p = tpl_str(p, "Print To File");
-    *(int FAR *)p = 8;
-    p = tpl_str(p + 2, "MS Sans Serif");
-    p = tpl_item(p, 6, 8, 70, 8, -1, WS_CHILD | WS_VISIBLE, 0x82, "&Output File Name:");
-    p = tpl_item(p, 6, 18, 120, 12, 100, WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 0x81, "");
-    p = tpl_item(p, 132, 6, 42, 14, IDOK, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, 0x80, "OK");
-    tpl_item(p, 132, 24, 42, 14, IDCANCEL, WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0x80, "Cancel");
+    ptf_template(t);
     GlobalUnlock(g);
     ptf_name[0] = 0;
     thunk = MakeProcInstance((FARPROC)ptf_proc, gdi_inst);
@@ -361,7 +400,8 @@ static PRINTER FAR *printers(void)
     LPSTR keys, line, k, p;
     if (printers_h)
         return (PRINTER FAR *)GlobalLock(printers_h);
-    printers_h = GlobalAlloc(GMEM_MOVEABLE | GMEM_SHARE | GMEM_ZEROINIT, NPORTS * sizeof(PRINTER) + 1024 + 256);
+    printers_h = GlobalAlloc(GMEM_MOVEABLE | GMEM_SHARE | GMEM_ZEROINIT,
+                             NPORTS * sizeof(PRINTER) + 1024 + 256);
     if (!printers_h)
         return 0;
     t = (PRINTER FAR *)GlobalLock(printers_h);
@@ -424,7 +464,7 @@ static LONG tell(BOOL post, HWND to, UINT msg, WPARAM w, LPARAM l)
     FARPROC f = user_fn(post ? "POSTMESSAGE" : "SENDMESSAGE");
     if (!f || !to)
         return 0;
-    if (to != (HWND)0xFFFF && !((ISWINDOW)user_fn("ISWINDOW"))(to)) {
+    if (to != ALL_WINDOWS && !((ISWINDOW)user_fn("ISWINDOW"))(to)) {
         spooler = 0;                    /* it ended without a word */
         return 0;
     }
@@ -448,7 +488,7 @@ static BOOL have_manager(void)
     if (n && path[n - 1] != '\\')
         path[n++] = '\\';
     lstrcpy(path + n, "PrintMan");
-    if (WinExec(path, 7) < 32)          /* SW_SHOWMINNOACTIVE */
+    if (WinExec(path, SW_SHOWMINNOACTIVE) < 32)
         return FALSE;
     for (n = 0; n < 50 && !spooler; n++)
         Yield();                        /* (it registers its window as it starts) */
@@ -510,7 +550,7 @@ static HGLOBAL new_jcb(LPCSTR title, int port, WORD flags)
     if (!p)
         return 0;
     p->flags = flags;
-    p->room = 7;
+    p->room = JCB_PAGES;
     p->port = port;
     lstrcpyn(p->title, title ? title : "", sizeof p->title);
     GlobalUnlock(h);
@@ -525,7 +565,8 @@ static BOOL add_page(HGLOBAL *jcb, HGLOBAL page, DWORD size)
         HGLOBAL h;
         WORD room = p->room + 8;
         GlobalUnlock(*jcb);
-        h = GlobalReAlloc(*jcb, sizeof(JCB) + (DWORD)(room - 7) * sizeof(HGLOBAL), GMEM_MOVEABLE | GMEM_ZEROINIT);
+        h = GlobalReAlloc(*jcb, sizeof(JCB) + (DWORD)(room - JCB_PAGES) * sizeof(HGLOBAL),
+                          GMEM_MOVEABLE | GMEM_ZEROINIT);
         if (!h || h != *jcb)
             return FALSE;               /* (moveable: the handle stays) */
         p = (JCB FAR *)GlobalLock(*jcb);
@@ -608,6 +649,29 @@ static void net_close(HFILE f)
 }
 
 /**
+ * @brief Opens a job's output, when neither the network nor Print Manager
+ *        takes the job.
+ * @param output the port, "FILE:" or a file's path
+ * @param f      receives the file
+ * @return 0, SP_USERABORT (no file given) or SP_OUTOFDISK
+ */
+static int out_open(LPCSTR output, HFILE *f)
+{
+    char path[128], dev[8];
+    BYTE of[136];                       /* (an OFSTRUCT) */
+    if (is_port(output, dev))
+        *f = OpenFile(dev, of, OF_WRITE | OF_SHARE_DENY_NONE);
+    else {
+        if (str_icmp(output, "FILE:"))
+            lstrcpyn(path, output, sizeof path);
+        else if (!ask_file(path, sizeof path))
+            return SP_USERABORT;
+        *f = _lcreat(path, 0);
+    }
+    return *f == HFILE_ERROR ? SP_OUTOFDISK : 0;
+}
+
+/**
  * @brief Opens a job on an output (GDI.240).
  * @param output the port ("LPT1:"), "FILE:", or a file's path
  * @param title  the document's title
@@ -617,46 +681,32 @@ static void net_close(HFILE f)
  */
 HANDLE GDIAPI OpenJob(LPSTR output, LPSTR title, HDC hdc)         /* GDI.240 */
 {
-    char path[128], dev[8];
-    BYTE of[136];                       /* (an OFSTRUCT) */
-    int i, port;
-    HFILE f;
-    for (i = 0; i < NJOBS && jobs[i].used; i++)
-        ;
-    if (i == NJOBS || !output)
+    JOB *j = jobs;
+    int port, r;
+    while (j < jobs + NJOBS && j->used)
+        j++;
+    if (j == jobs + NJOBS || !output)
         return (HANDLE)SP_ERROR;
-    jobs[i].page = jobs[i].jcb = 0;
-    jobs[i].hdc = hdc;
-    jobs[i].pages = 0;
-    jobs[i].net = FALSE;
+    j->page = j->jcb = 0;
+    j->hdc = hdc;
+    j->pages = 0;
     port = spooling() ? printer_on(output) : -1;
-    switch (net_open(output, title, port >= 0, &f)) {
-    case NET_TAKEN:
-        jobs[i].used = jobs[i].net = TRUE;
-        jobs[i].file = f;
-        return (HANDLE)(i + 1);
-    case NET_FAILED:
+    r = net_open(output, title, port >= 0, &j->file);
+    if (r == NET_FAILED)
         return (HANDLE)SP_ERROR;
+    j->net = r == NET_TAKEN;
+    if (!j->net) {
+        if (port >= 0 && have_manager() && (j->jcb = new_jcb(title, port, 0)) != 0) {
+            j->used = TRUE;
+            tell(FALSE, ALL_WINDOWS, WM_JOBNEWS, 2, MAKELONG(1, j->jcb));
+            return (HANDLE)(j->jcb >> 1);
+        }
+        r = out_open(output, &j->file);
+        if (r)
+            return (HANDLE)r;
     }
-    if (port >= 0 && have_manager()
-            && (jobs[i].jcb = new_jcb(title, port, 0)) != 0) {
-        jobs[i].used = TRUE;
-        tell(FALSE, (HWND)0xFFFF, WM_JOBNEWS, 2, MAKELONG(1, jobs[i].jcb));
-        return (HANDLE)(jobs[i].jcb >> 1);
-    }
-    if (!str_icmp(output, "FILE:")) {
-        if (!ask_file(path, sizeof path))
-            return (HANDLE)SP_USERABORT;
-    } else if (is_port(output, dev))
-        lstrcpy(path, dev);
-    else
-        lstrcpyn(path, output, sizeof path);
-    f = is_port(output, dev) ? OpenFile(path, of, OF_WRITE | OF_SHARE_DENY_NONE) : _lcreat(path, 0);
-    if (f == HFILE_ERROR)
-        return (HANDLE)SP_OUTOFDISK;
-    jobs[i].used = TRUE;
-    jobs[i].file = f;
-    return (HANDLE)(i + 1);
+    j->used = TRUE;
+    return (HANDLE)(j - jobs + 1);
 }
 
 /**
@@ -682,7 +732,7 @@ int GDIAPI StartSpoolPage(HANDLE h)                                /* GDI.246 */
     g = j->page ? (SPAGE FAR *)GlobalLock(j->page) : 0;
     if (!g)
         return SP_OUTOFMEMORY;
-    g->room = 8;
+    g->room = PAGE_PARTS;
     g->parts = 1;
     GetTempFileName(0, "spl", 0, name);
     g->file = OpenFile(name, g->of, OF_CREATE | OF_WRITE | OF_SHARE_EXCLUSIVE);
@@ -805,7 +855,7 @@ int GDIAPI CloseJob(HANDLE h)                                      /* GDI.243 */
     GlobalUnlock(j->jcb);
     j->used = FALSE;
     news();
-    tell(FALSE, (HWND)0xFFFF, WM_JOBNEWS, 2, MAKELONG(2, j->jcb));
+    tell(FALSE, ALL_WINDOWS, WM_JOBNEWS, 2, MAKELONG(2, j->jcb));
     return 1;
 }
 
@@ -850,6 +900,33 @@ int GDIAPI DeleteJob(HANDLE h, int flags)                          /* GDI.244 */
 }
 
 /**
+ * @brief Puts a message for the user into a spooled job's page.
+ * @param h   the job
+ * @param j   the same
+ * @param msg the message
+ * @param n   its length
+ * @return as WriteSpool; SP_ERROR outside a page, or for too many messages
+ */
+static int page_message(HANDLE h, JOB *j, LPSTR msg, int n)
+{
+    SPAGE FAR *g;
+    BOOL room;
+    if (ended(j))
+        return SP_USERABORT;
+    if (!j->page)
+        return SP_ERROR;
+    g = (SPAGE FAR *)GlobalLock(j->page);
+    room = g->parts < g->room;
+    if (room) {
+        g->part[g->parts].cb = n;
+        g->part[g->parts].at = LOWORD(g->size);
+        g->parts++;
+    }
+    GlobalUnlock(j->page);
+    return room ? WriteSpool(h, msg, n) : SP_ERROR;
+}
+
+/**
  * @brief Shows a driver's message for a job (GDI.242), OK and Cancel. A
  *        spooled job's goes into the page: Print Manager shows it when it
  *        gets there.
@@ -865,25 +942,8 @@ int GDIAPI WriteDialog(HANDLE h, LPSTR msg, int n)                 /* GDI.242 */
     JOB *j = job_of(h);
     if (!j)
         return SP_ERROR;
-    if (j->jcb) {
-        SPAGE FAR *g;
-        int r;
-        if (ended(j))
-            return SP_USERABORT;
-        if (!j->page)
-            return SP_ERROR;
-        g = (SPAGE FAR *)GlobalLock(j->page);
-        if (g->parts < g->room) {
-            g->part[g->parts].cb = n;
-            g->part[g->parts].at = LOWORD(g->size);
-            g->parts++;
-            GlobalUnlock(j->page);
-            r = WriteSpool(h, msg, n);
-            return r;
-        }
-        GlobalUnlock(j->page);
-        return SP_ERROR;
-    }
+    if (j->jcb)
+        return page_message(h, j, msg, n);
     return mb ? mb(0, msg, "Printer", MB_OKCANCEL | MB_ICONEXCLAMATION) : IDOK;
 }
 
@@ -921,7 +981,7 @@ HANDLE GDIAPI SpoolFile(LPSTR printer, LPSTR port, LPSTR job, LPSTR file)   /* G
         return (HANDLE)SP_ERROR;
     }
     g->file = HFILE_ERROR;
-    g->room = 8;
+    g->room = PAGE_PARTS;
     g->parts = 1;
     g->size = _llseek(f, 0, 2);
     _lclose(f);
@@ -946,6 +1006,28 @@ HANDLE GDIAPI SpoolFile(LPSTR printer, LPSTR port, LPSTR job, LPSTR file)   /* G
 #define GSJ_DNSTIMEOUT       33
 #define GSJ_CHECKSPOOLER     34
 #define GSJ_SETSPOOLER       36
+
+/**
+ * @brief Lists the ports and their printers, each a string, a zero after the
+ *        last.
+ * @param t the printers
+ * @param d where to; its first word says how many bytes there are
+ */
+static void list_printers(const PRINTER FAR *t, LPSTR d)
+{
+    WORD room = *(WORD FAR *)d, n = 0;
+    int i;
+    d[0] = d[1] = 0;
+    for (i = 0; i < nprinters; i++) {
+        int a = lstrlen(t[i].port) + 1, b = lstrlen(t[i].name) + 1;
+        if (n + a + b + 1 > room)
+            break;
+        lstrcpy(d + n, t[i].port);
+        lstrcpy(d + n + a, t[i].name);
+        n += a + b;
+    }
+    d[n] = 0;
+}
 
 /**
  * @brief What Print Manager and Control Panel ask the spooler (GDI.245);
@@ -990,20 +1072,9 @@ DWORD GDIAPI GetSpoolJob(int opt, LONG l)                          /* GDI.245 */
         i = (int)l;
         if (opt == GSJ_CONNECTEDPORTCNT)
             r = nprinters;
-        else if (opt == GSJ_PRINTERNAME) {
-            LPSTR d = (LPSTR)l;
-            WORD room = *(WORD FAR *)d, n = 0;
-            d[0] = d[1] = 0;
-            for (i = 0; i < nprinters; i++) {
-                int a = lstrlen(t[i].port) + 1, b = lstrlen(t[i].name) + 1;
-                if (n + a + b + 1 > room)
-                    break;
-                lstrcpy(d + n, t[i].port);
-                lstrcpy(d + n + a, t[i].name);
-                n += a + b;
-            }
-            d[n] = 0;
-        } else if (i >= 0 && i < nprinters)
+        else if (opt == GSJ_PRINTERNAME)
+            list_printers(t, (LPSTR)l);
+        else if (i >= 0 && i < nprinters)
             r = 1000L * (opt == GSJ_TXTIMEOUT ? t[i].txt : t[i].dns);
         GlobalUnlock(printers_h);
         return r;
