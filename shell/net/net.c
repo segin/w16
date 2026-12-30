@@ -230,18 +230,11 @@ int popup_there(void)
 /** @brief Is there NetBIOS over the network drivers for DOS? */
 int netbeui_there(void)
 {
-    static unsigned char ncb[64];
     union REGS r;
-    struct SREGS s;
-    if (!_dos_getvect(0x5C) || !device_there("NDISHLP$")) return 0;
-    memset(ncb, 0, sizeof ncb);
-    ncb[0] = 0x7F;                      /* no such command: 3 when somebody is there */
-    segread(&s);
-    s.es = FP_SEG(ncb);
-    r.x.bx = FP_OFF(ncb);
-    r.x.ax = 0;
-    int86x(0x5C, &r, &r, &s);
-    return r.h.al == 3 || ncb[1] == 3;
+    r.x.ax = 0xF001;                    /* (w16's answers when it is bound to a card) */
+    r.x.bx = 0;
+    int86(0x2F, &r, &r);
+    return r.h.al == 0;
 }
 
 int windows_there(void)

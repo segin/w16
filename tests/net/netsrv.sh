@@ -21,7 +21,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$1"; out=$(cd "$1" && pwd); shift
 ref=${NETSRV_REF:-$out}; mkdir -p "$ref"
 NETSRV_KEYS=${NETSRV_KEYS:-} RDR=${NETSRV_RDR:-}
-"$root/tests/mk.sh" build/dos/NETRUN.EXE build/dos/FILECLI.EXE build/dos/SMBSHARE.EXE build/dos/NETRDR.EXE build/dos/NETFULL.EXE build/dos/NETPOP.EXE > /dev/null
+"$root/tests/mk.sh" build/dos/NETRUN.EXE build/dos/FILECLI.EXE build/dos/SMBSHARE.EXE build/dos/NETRDR.EXE build/dos/NETFULL.EXE build/dos/NETPOP.EXE build/dos/NETBEUI.EXE > /dev/null
 own=${NETCMP_NET:-$root/build/dos/NET.EXE}
 secs=${NETSRV_SECS:-420}
 run() {                                 # SCRIPT ms|own
@@ -46,7 +46,10 @@ run1() {
     if [ "$2" = own ] && { [ -n "$RDR" ] || [ -f "$root/tests/net/srv/$1.cli" ]; }; then    # (w16's redirector, with its NET.EXE)
         r=BASIC; { [ "$RDR" != FULL ] && ! grep -qs '^#full' "$root/tests/net/srv/$1.cli"; } || r=FULL
         extra=$extra,file=$root/build/dos/NETPOP.EXE=WINDOWS/NETPOP.EXE,file=$root/build/dos/NETFULL.EXE=WINDOWS/NETFULL.EXE,file=$root/build/dos/NETRDR.EXE
-extra=$extra=WINDOWS/NETRDR.EXE,file=$root/.tools/ref/wfw311t/cdrive/WINDOWS/NET.EXE=WINDOWS/NETMS.EXE     # (for NetBEUI)
+        extra=$extra=WINDOWS/NETRDR.EXE
+        # (NETSRV_NBF=1: on w16's NetBEUI, and Microsoft's is not there to take its place)
+        if [ -n "${NETSRV_NBF:-}" ]; then extra=$extra,file=$root/build/dos/NETBEUI.EXE=WINDOWS/NETBEUI.EXE
+        else extra=$extra,file=$root/.tools/ref/wfw311t/cdrive/WINDOWS/NET.EXE=WINDOWS/NETMS.EXE; fi
         sed -i "s/NET.EXE START BASIC/NET.EXE START FULL/; s/NET.EXE START FULL/NET.EXE START $r/" "$d/GO.BAT"
         sed -i ' s/NET.EXE \(START\|LOGON\|USE\)/WNET.EXE \1/' "$d/GO.BAT"
     fi
@@ -68,11 +71,13 @@ extra=$extra=WINDOWS/NETRDR.EXE,file=$root/.tools/ref/wfw311t/cdrive/WINDOWS/NET
         guests=; late=0; export LAN_SMBSRV="$srv"
         sed -i 's/ \([TX]\): \\\\SRV\\SMBT/ \1: \\\\W16HOST\\DATA/; s/READY.TXT/HELLO.TXT/' "$d/GO.BAT" "$d/NETRUN.TXT"
     fi
+    # (#ini SECTION:KEY=VALUE: in the client's SYSTEM.INI)
+    for i in $(sed -n 's/^#ini //p' "$root/tests/net/srv/$1".[ct][lx][it] 2>/dev/null); do extra=$extra,ini=$i; done
     # (#logon PASSWORD; #full: the large redirectors)
     pw=$(sed -n 's/^#logon //p' "$root/tests/net/srv/$1".[ct][lx][it] 2>/dev/null | head -1)
     [ -z "$pw" ] || sed -i "s/LOGON CLI PW/LOGON CLI $pw/" "$d/GO.BAT"
     LAN_PORT=$((21000 + $(printf %s "$out$1$2" | cksum | cut -d' ' -f1) % 20000)) LAN_UNTIL=CLI \
-    LAN_FETCH="NETRUN.OUT START.LOG" "$root/tests/smb/lan.py" "$d/lan" "$secs" \
+    LAN_FETCH="NETRUN.OUT START.LOG WIN.OUT" "$root/tests/smb/lan.py" "$d/lan" "$secs" \
         $guests "CLI,start=$late,dos=$d/GO.BAT,file=$root/build/dos/NETRUN.EXE,file=$d/NETRUN.TXT$extra${NETSRV_KEYS:+,keys=}${NETSRV_KEYS//;/,keys=}" > "$d/run.txt" 2>&1
     # (clocks: two runs are never at the same time)
     tr -d '\r' < "$d/lan/CLI/NETRUN.OUT" 2>/dev/null | sed -E 's/^C:\\WINDOWS\\W?NET\.EXE /@NET /

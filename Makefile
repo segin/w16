@@ -2390,6 +2390,19 @@ $(DOS)/NETPOP.EXE: $(POP_O)
 	$(WLINK) option quiet format dos name $@ option stack=2048 option map=$(B)/netpop.map \
 	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file { $(POP_O) }
 dos: $(DOS)/NETPOP.EXE
+# NETBEUI.EXE (shell/net/nbf/): NetBIOS over 802.2, a protocol of NDIS 2
+NBF_O := $(patsubst %,$(B)/shell/net/nbf/%.o,nbfa main mac nbf)
+$(B)/shell/net/nbf/%.o: shell/net/nbf/%.c shell/net/nbf/nbf.h
+	@mkdir -p $(@D)
+	$(WCC) -q -zq -bt=dos -ms -0 -s -os -zp1 -zu -wx -i=$(WATCOM)/h -fo=$@ $<
+$(B)/shell/net/nbf/%.o: shell/net/nbf/%.asm
+	@mkdir -p $(@D)
+	$(NASM) -f obj -o $@ $<
+$(DOS)/NETBEUI.EXE: $(NBF_O)
+	@mkdir -p $(@D)
+	$(WLINK) option quiet format dos name $@ option stack=1024 option map=$(B)/netbeui.map \
+	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file { $(NBF_O) }
+dos: $(DOS)/NETBEUI.EXE
 # FILECLI.EXE: calls on files by a script (tests/net/filecli.c)
 $(DOS)/FILECLI.EXE: tests/net/filecli.c
 	@mkdir -p $(@D) $(B)/tests

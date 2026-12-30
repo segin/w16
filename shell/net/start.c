@@ -95,23 +95,32 @@ int initialize(void)
     return load_all(given[O_DYNAMIC] != NULL);
 }
 
-static int bind(void)
+/** @brief Loads all and binds it together. w16's NetBEUI is a protocol of its own and has to be there
+ * before that. @param netbeui it is wanted, whether SYSTEM.INI names it or not */
+static int bind(int netbeui)
 {
+    static char list[128], name[80];
+    char *p;
     int e = load_all(0);
-    return e ? e : bind_all();
+    if (e) return e;
+    if (setting("network drivers", "transport", list, sizeof list))
+        for (p = list; next_part(&p, name, sizeof name); ) if (!strcmp(name, "*NETBEUI")) netbeui = 1;
+    if (netbeui && !netbeui_there()) {
+        e = run_own("NETBEUI.EXE", ""); /* (without it, or too late for it: start_netbeui) */
+        if (e > 0 && e != 4 && is_verbose()) say("Loading %s... (error %d)\n", "NETBEUI.EXE", e);
+    }
+    return bind_all();
 }
 
 static int start_netbeui(void)
 {
-    static char list[128];
     int e;
     if (netbeui_there()) return ERR_ALREADY;
-    if ((e = bind()) != 0 && e != ERR_ALREADY) return e;
-    if (!device_there("NDISHLP$")) return ERR_NO_NDISHLP;
-    (void)list;
-    e = run_own("NETBEUI.EXE", "");
-    if (e < 0) e = run_theirs("START NETBEUI /YES");
-    return e < 0 ? ERR_NO_NETBIOS : e || !netbeui_there() ? ERR_NO_NETBIOS : 0;
+    if ((e = bind(1)) != 0 && e != ERR_ALREADY) return e;
+    if (netbeui_there()) return 0;
+    if (!device_there("NDISHLP$")) return ERR_NO_NDISHLP;       /* (Microsoft's needs it) */
+    e = run_theirs("START NETBEUI /YES");
+    return e || !netbeui_there() ? ERR_NO_NETBIOS : 0;
 }
 
 /** @brief The drivers and the transports SYSTEM.INI names, before a redirector */
@@ -121,7 +130,7 @@ static int start_transports(void)
     char *p;
     int e;
     if (!setting("network drivers", "transport", list, sizeof list) || !*list) return 0;
-    if ((e = bind()) != 0 && e != ERR_ALREADY) return e;
+    if ((e = bind(0)) != 0 && e != ERR_ALREADY) return e;
     for (p = list; next_part(&p, name, sizeof name); )
         if (!strcmp(name, "*NETBEUI") && (e = start_netbeui()) != 0 && e != ERR_ALREADY) return e;
     return 0;
@@ -187,7 +196,7 @@ int start(int service)
     case S_FULL: return start_redirector(1);
     case S_BASIC: return start_redirector(0);
     case S_NETBEUI: return start_netbeui();
-    case S_NETBIND: return bind();
+    case S_NETBIND: return bind(0);
     case S_POPUP: {
         static char key[8], command[8];
         int e;
@@ -209,7 +218,7 @@ int start_defaults(void)
     char *p;
     int e, id, done = 0;
     if ((e = load_all(0)) != 0) return e;
-    if (setting("network drivers", "transport", list, sizeof list) && *list && (e = bind()) != 0 && e != ERR_ALREADY) return e;
+    if (setting("network drivers", "transport", list, sizeof list) && *list && (e = bind(0)) != 0 && e != ERR_ALREADY) return e;
     if (setting("network", "autostart", list, sizeof list))
         for (p = list; next_part(&p, name, sizeof name); ) {
             if (!(id = service_id(name))) return ERR_BAD_SERVICE;
