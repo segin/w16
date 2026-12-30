@@ -240,7 +240,7 @@ const struct error errors[] = {
     { ERR_BLOCK_DRIVER, "A disk's driver can only be loaded in CONFIG.SYS.", NULL },
     { ERR_NO_ADAPTER, "No driver of a network card could be loaded.", "SYSTEM.INI names them in [network drivers] netcard=, PROTOCOL.INI has their settings." },
     { ERR_NO_TRANSPORT, "A protocol's driver could not be loaded.", "SYSTEM.INI names them in [network drivers] transport=." },
-    { ERR_NO_NETBIOS, "There is no NetBIOS: the redirector needs one.", "NET START NETBEUI starts one, if NETBEUI.EXE is there; IPX programs may bring another." },
+    { ERR_NO_NETBIOS, "There is no NetBIOS on this computer.", "NET START NETBEUI starts one, if NETBEUI.EXE is there; IPX programs may bring another." },
     { ERR_NETBEUI_USED, "You must stop the workstation and the server to unload NetBEUI.", "NET STOP stops all, in the right order." },
     { ERR_NO_DOMAIN, "A domain cannot check the logon: the small redirector is running.", "NET START FULL starts the one that can." },
     { ERR_SHORT_PASSWORD, "The password is too short for this computer's rules.", "The administrator has set how long it must be." },

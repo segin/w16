@@ -2385,7 +2385,7 @@ dos: $(DOS)/FILECLI.EXE
 $(B)/shell/net/%.o: shell/net/%.c shell/net/net.h shell/net/lan.h shell/net/pwl.h shell/net/load.h
 	@mkdir -p $(@D)
 	$(WCC) -q -zq -bt=dos -ml -0 -s -os -wx -i=$(WATCOM)/h -fo=$@ $<
-NET_O := $(patsubst %,$(B)/shell/net/%.o,net nettext cmds logon start load loada lan pwl)
+NET_O := $(patsubst %,$(B)/shell/net/%.o,net nettext cmds logon start load loada lan pwl diag)
 $(B)/shell/net/%.o: shell/net/%.asm
 	@mkdir -p $(@D)
 	$(NASM) -f obj -o $@ $<

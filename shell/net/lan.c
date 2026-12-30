@@ -380,7 +380,7 @@ static int netbios(struct ncb *n)
 static int list_keeper(const char *group, int adapter, char *server)
 {
     static struct ncb n;
-    static struct { char head[58]; unsigned count; struct { char name[16]; unsigned flags; } names[24]; } state;
+    static struct { char head[58]; unsigned count; struct { char name[16]; unsigned char number, flags; } names[24]; } state;
     int i, k;
     if (!_dos_getvect(0x5C)) return -1;
     for (; adapter < 8; adapter++) {

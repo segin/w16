@@ -30,7 +30,7 @@ Error 2183: The default network services have already been started.
 = 135
 C:\WINDOWS\NET.EXE START BASIC
 
-Error 7361: There is no NetBIOS: the redirector needs one.
+Error 7361: There is no NetBIOS on this computer.
 
 = 193
 C:\WINDOWS\NET.EXE INIT
@@ -139,9 +139,9 @@ Error 3521: The workstation service has not been started.
 = 193
 C:\WINDOWS\NET.EXE DIAG /N
 
-Error 3653: There is no network for DOS on this computer.
+Error 7361: There is no NetBIOS on this computer.
 
-= 69
+= 193
 C:\WINDOWS\NET.EXE STOP FULL /YES
 
 Error 2184: The service has not been started.

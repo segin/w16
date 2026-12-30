@@ -102,6 +102,9 @@ int start_defaults(void);
 int stop(int service);
 int initialize(void);
 
+/** @brief DIAGNOSTICS (diag.c) */
+int diagnose(void);
+
 /* The commands that need the redirector (cmds.c): 0, DONE or an error */
 int config(void);
 int logoff(void);

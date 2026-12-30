@@ -423,7 +423,7 @@ char *port_name(char *name)
 
 static int is_device(const char *s) { return isalpha(s[0]) && s[1] == ':' && !s[2] || is_port(s); }
 
-static int do_diag(void) { return needs_network(ERR_NO_NETWORK); }
+static int do_diag(void) { return diagnose(); }
 
 static int do_init(void) { return windows_there() ? ERR_IN_WINDOWS : initialize(); }
 
