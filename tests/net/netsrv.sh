@@ -68,7 +68,11 @@ run1() {
                 title=DAY 'program=C:\SMBDAY.BAT' 'dir=C:\' windowed=1 background=1 allowclose=1
             extra=$extra,file=$d/DAY.BAT,file=$d/SMBDAY.BAT,file=$d/SMBCLI.PIF,file=$root/build/dos/NETDOS.EXE
         fi
-        for t in 30 40 50 60 70 80 90 100 110; do extra=$extra,keys=$t:ret; done     # (its notice that DOS has the network)
+        # (its notice that DOS has the network. With a DOS session nothing is pressed later: whatever goes on beside one
+        # makes it likelier that KVM loses what the BIOS reads for it, ARCHITECTURE.md 12.52, and it stands still)
+        times='30 40 50 60 70 80 90 100 110'
+        [ ! -f "$root/tests/scripts/smbcli/$win.bat" ] || times='26 28 30'
+        for t in $times; do extra=$extra,keys=$t:ret; done
         printf '%s\n' 'CD \WINDOWS' 'PATH C:\WINDOWS' 'WIN /3 > C:\WIN.OUT' 'CD \' 'C:\FILECLI.EXE C:\SCRIPT.CLI > C:\AFTER.OUT' 'COPY /B C:\NETRUN.OUT+C:\WIN.OUT+C:\SMBCLI.LOG'"$([ ! -f "$root/tests/scripts/smbcli/$win.bat" ] || printf '+C:\\SMBCLI.OUT')"'+C:\AFTER.OUT C:\ALL.OUT > NUL' 'COPY /B C:\ALL.OUT C:\NETRUN.OUT > NUL' > "$d/win.bat"
         sed -i "/^C:.NETRUN.EXE/r $d/win.bat" "$d/GO.BAT"
         sed -i 's/ T: / X: /; s/T:/X:/' "$d/NETRUN.TXT"

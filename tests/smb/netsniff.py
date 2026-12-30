@@ -41,7 +41,7 @@ class Net:
 def nm(b):
     """A NetBIOS name: its text and its last byte"""
     t = b[:15].rstrip(b' \0')
-    return ''.join(chr(c) if 32 < c < 127 else '\\x%02x' % c for c in t) + '<%02x>' % b[15]
+    return ''.join(chr(c) if 32 < c < 127 else '\\x%02x' % c for c in t) + ('<%02x>' % b[15] if len(b) > 15 else '<cut off>')
 
 
 def z(b):
