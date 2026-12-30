@@ -17,7 +17,7 @@ register PROT1: 2c, number 2
   card: system 2, level 1 kind 1, functions 3, 0
   protocol 1: system 1, VECTOR*, last 1
   protocol 1: bound, 0, to VECTOR*
-bind: 0 "" ""
+(AX 0) bind: 0 "" ""
 who is bound: 8
   card: request 7 of module 2, handle 40, word 1
 protocol 1 asks 7, word 1: 0
@@ -31,7 +31,7 @@ register PROT3: 0, number 4
   protocol 2: system 1, VECTOR*, last 1
   protocol 2: bound, 0, to VECTOR*
   protocol 3: system 1, -, last 1
-bind: 21 "PROT3" "NOWHERE"
+(AX 21) bind: 21 "PROT3" "NOWHERE"
 is PROT3 there: 0
 who is bound: 8
 register PROT3: 8, number 0
@@ -47,7 +47,7 @@ a frame
 register PROT2: 0, number 3
   protocol 2: system 1, VECTOR*, last 1
   protocol 2: bound, 0, to VECTOR*
-bind: 0 "" ""
+(AX 0) bind: 0 "" ""
 image: 0
 the end: 0
   protocol 2: system 4, VECTOR*, last 1

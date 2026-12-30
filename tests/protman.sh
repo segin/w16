@@ -3,7 +3,7 @@
 # PROTMAN.EXE) in MS-DOS under QEMU: PMPROBE.EXE (tests/dos/pmprobe.c) must see the same of
 # both, with pretended cards and protocols.
 #   usage: tests/protman.sh OUTDIR [CASE...]
-# s 1 d u: static, one protocol, dynamic, a binding that is not there; i1 i2 ...:
+# s 1 m d u: static, one protocol, the same with /M, dynamic, a binding that is not there; i1 i2 ...:
 # j1 j2 ...: PROTOCOL.INIs (below), good ones and bad ones. One line per case; exit code = failures.
 set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -14,7 +14,7 @@ usual='[protman]\nDriverName=PROTMAN$\n'
 ini() {
     case $1 in
     s) printf "${usual}PRIORITY=PROT2 PROT1\n[A]\nX=1\n" ;;
-    1 | u) printf "$usual" ;;
+    1 | u | m) printf "$usual" ;;
     d) printf "${usual}DYNAMIC=YES\n" ;;
     i1) printf '; a comment\n\n[ protman ]\n  DriverName = PROTMAN$ ; more\n[net.card]\nDriverName=MS2000$\nINTERRUPT=3\nIOBASE=0x300,-0x10 +5\n\tNodeAddress = "52540016;00 99" other\nempty=\nnothing\n[none]\n[last]\nAVeryLongKeywordName=1\nTwice=1\ntwice=2\nneg=-2147483648 2147483647\nlist = a,b ,, c\n' ;;
     i2) printf "${usual}[x]\nA=5x\n" ;;
@@ -69,11 +69,12 @@ run() {                                 # CASE ms|own
     if [ "$2" = ms ]; then set -- "$1" "$2" "$ref/PROTMAN.DOS=NET/PROTMAN.DOS" "$ref/PROTMAN.EXE=NET/PROTMAN.EXE"
     else set -- "$1" "$2" "$root/build/dos/PROTMAN.DOS=NET/PROTMAN.DOS"; fi
     n=$1 k=$2; shift 2
-    a=$n; case $n in i* | j* | real) a=i ;; esac
+    m=; [ "$n" != m ] || m=' /M'
+    a=$n; case $n in m) a=1 ;; i* | j* | real) a=i ;; esac
     DOSSYS_ARGS="$a > AUX" DOSSYS_SECS=40 "$root/tests/dossys.sh" "$out/$n.$k" "$root/build/dos/PMPROBE.EXE" COM1 \
-        'DEVICE=C:\NET\PROTMAN.DOS /I:C:\NET' "$@" "$d/PROTOCOL.INI=NET/PROTOCOL.INI" > "$d/run.txt" 2>&1
+        'DEVICE=C:\NET\PROTMAN.DOS /I:C:\NET'"$m" "$@" "$d/PROTOCOL.INI=NET/PROTOCOL.INI" > "$d/run.txt" 2>&1
 }
-[ $# -gt 0 ] || set -- s 1 d u real i1 i2 i3 i4 i5 i6 i7 i8 i9 i10 i11 i12 i13 i14 $(seq -f j%g 30)
+[ $# -gt 0 ] || set -- s 1 m d u real i1 i2 i3 i4 i5 i6 i7 i8 i9 i10 i11 i12 i13 i14 $(seq -f j%g 30)
 bad=0
 # (CASE.want: what is right where Microsoft's is wrong)
 for c; do { [ ! -f "$root/tests/scripts/protman/$c.want" ] || cp "$root/tests/scripts/protman/$c.want" "$out/$c.ms"; [ -s "$out/$c.ms" ] || run "$c" ms; run "$c" own; } & done; wait

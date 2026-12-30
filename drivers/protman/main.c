@@ -2,7 +2,7 @@
  * @file main.c
  * @brief PROTMAN.DOS: loading, and the requests to PROTMAN$: who is there, and binding them together.
  *   DEVICE=PROTMAN.DOS /I:DIRECTORY [/V]
- * (/M is taken and does nothing: Microsoft's gives back memory with it which this one does not need.)
+ * (/M is taken and does nothing: Microsoft's gives memory back with it.)
  */
 #include "protman.h"
 
@@ -245,6 +245,7 @@ void request(struct protman far *q, int direct)
         if (q->status && q->one) copy(q->one, failing, sizeof failing);
         return;
     case 4:
+        if (closed) break;              /* (NET.EXE knows by this that all is bound) */
         q->one = entry;
         q->two = 0;
         q->word = SEGMENT(names);

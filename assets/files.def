@@ -17,6 +17,7 @@ RAMDRIVE.SYS | a disk in memory, for CONFIG.SYS
 IFSHLP.SYS | what a network needs of DOS, for CONFIG.SYS
 NET.EXE | the network for DOS: NET HELP tells more
 NETBEUI.EXE NETRDR.EXE NETFULL.EXE NETPOP.EXE | its parts: NetBEUI, a small and a large redirector, a window
+NE2000.DOS | the driver for NE2000 network cards, for DOS
 NDISHLP.SYS | lets Windows use a network card's driver for DOS
 PROTMAN.DOS | the Protocol Manager, between it and the network card's driver (NDIS 2)
 README.TXT | read this first

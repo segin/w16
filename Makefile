@@ -2319,6 +2319,18 @@ $(DOS)/PROTMAN.DOS: $(PROTMAN_O)
 	@mkdir -p $(@D)
 	$(WLINK) option quiet format dos name $@ option map=$(B)/protman.map disable 1014 option dosseg option nodefaultlibs file { $(PROTMAN_O) }
 dos: $(DOS)/PROTMAN.DOS
+# NE2000.DOS: a card driver of NDIS 2.0.1 (drivers/ne2000/)
+NE2000_O := $(B)/drivers/ne2000/ne2000a.o $(B)/drivers/ne2000/ne2000.o $(B)/drivers/protman/text.o
+$(B)/drivers/ne2000/ne2000a.o: drivers/ne2000/ne2000.asm
+	@mkdir -p $(@D)
+	$(NASM) -f obj -o $@ $<
+$(B)/drivers/ne2000/ne2000.o: drivers/ne2000/ne2000.c drivers/protman/ndis2.h
+	@mkdir -p $(@D)
+	$(WCC) -q -zq -bt=dos -ms -2 -s -os -zp1 -zu -zl -wx -i=$(WATCOM)/h -fo=$@ $<
+$(DOS)/NE2000.DOS: $(NE2000_O)
+	@mkdir -p $(@D)
+	$(WLINK) option quiet format dos name $@ option map=$(B)/ne2000dos.map disable 1014 option dosseg option nodefaultlibs file { $(NE2000_O) }
+dos: $(DOS)/NE2000.DOS
 # NDISHLP.SYS: a protocol of NDIS 2 that lends itself to others
 $(DOS)/NDISHLP.SYS: drivers/ndishlp/ndishlp.asm
 	@mkdir -p $(@D)
@@ -4088,7 +4100,7 @@ $(W16)/RAMDRIVE.SYS: $(DOS)/RAMDRIVE.SYS
 	@mkdir -p $(@D)
 	cp $< $@
 # the network for DOS (15.27 to 15.30)
-NETPROGS := NET.EXE NETRDR.EXE NETFULL.EXE NETBEUI.EXE NETPOP.EXE PROTMAN.DOS NDISHLP.SYS
+NETPROGS := NET.EXE NETRDR.EXE NETFULL.EXE NETBEUI.EXE NETPOP.EXE PROTMAN.DOS NDISHLP.SYS NE2000.DOS
 W16TREE += $(NETPROGS:%=$(W16)/%)
 install-tree: $(NETPROGS:%=$(W16)/%)
 $(NETPROGS:%=$(W16)/%): $(W16)/%: $(DOS)/%

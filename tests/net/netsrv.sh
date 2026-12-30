@@ -22,7 +22,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$1"; out=$(cd "$1" && pwd); shift
 ref=${NETSRV_REF:-$out}; mkdir -p "$ref"
 NETSRV_KEYS=${NETSRV_KEYS:-} RDR=${NETSRV_RDR:-}
-"$root/tests/mk.sh" build/dos/NETRUN.EXE build/dos/FILECLI.EXE build/dos/SMBSHARE.EXE build/dos/NETRDR.EXE build/dos/NETFULL.EXE build/dos/NETPOP.EXE build/dos/NETBEUI.EXE build/dos/PROTMAN.DOS build/dos/NDISHLP.SYS > /dev/null
+"$root/tests/mk.sh" build/dos/NETRUN.EXE build/dos/FILECLI.EXE build/dos/SMBSHARE.EXE build/dos/NETRDR.EXE build/dos/NETFULL.EXE build/dos/NETPOP.EXE build/dos/NETBEUI.EXE build/dos/PROTMAN.DOS build/dos/NDISHLP.SYS build/dos/NE2000.DOS > /dev/null
 own=${NETCMP_NET:-$root/build/dos/NET.EXE}
 secs=${NETSRV_SECS:-420}
 run() {                                 # SCRIPT ms|own
@@ -88,6 +88,8 @@ run1() {
     [ -z "${NETSRV_PM:-}" ] || extra=$extra,file=$root/build/dos/PROTMAN.DOS=WINDOWS/PROTMAN.DOS
     # (NETSRV_NH=1: w16's NDISHLP.SYS, for both)
     [ -z "${NETSRV_NH:-}" ] || extra=$extra,file=$root/build/dos/NDISHLP.SYS=WINDOWS/NDISHLP.SYS
+    # (NETSRV_NE=1: w16's card driver, for both)
+    [ -z "${NETSRV_NE:-}" ] || extra=$extra,file=$root/build/dos/NE2000.DOS=WINDOWS/NE2000.DOS
     # (#ini SECTION:KEY=VALUE: in the client's SYSTEM.INI; #keys T:KEY+KEY)
     for i in $(sed -n 's/^#ini //p' "$root/tests/net/srv/$1".[ct][lx][it] 2>/dev/null); do extra=$extra,ini=$i; done
     for i in $(sed -n 's/^#keys //p' "$root/tests/net/srv/$1".[ct][lx][it] 2>/dev/null); do extra=$extra,keys=$i; done

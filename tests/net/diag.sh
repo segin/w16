@@ -3,13 +3,14 @@
 # network, tests/smb/lan.py; NetBEUI): one answers, the other asks, each with
 # Microsoft's NET.EXE or w16's.
 #   usage: tests/net/diag.sh OUTDIR [ANSWERS:ASKS...]   (ms or own; default all but ms:ms)
+# DIAG_NE=1: both sides have w16's card driver and Protocol Manager.
 # DIAG_NBF=1: w16's side has w16's NetBEUI, and no other to fall back on.
 # One line each; exit code = failures.
 set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$1"; out=$(cd "$1" && pwd); shift
 [ $# -gt 0 ] || set -- ms:own own:ms own:own
-"$root/tests/mk.sh" build/dos/NET.EXE build/dos/NETRDR.EXE build/dos/NETBEUI.EXE > /dev/null
+"$root/tests/mk.sh" build/dos/NET.EXE build/dos/NETRDR.EXE build/dos/NETBEUI.EXE build/dos/NE2000.DOS build/dos/PROTMAN.DOS > /dev/null
 ms=$root/.tools/ref/wfw311t/cdrive/WINDOWS/NET.EXE
 one() {
     d=$out/${1/:/-}; rm -rf "$d"; mkdir -p "$d"
@@ -22,6 +23,7 @@ one() {
     extra=file=$root/build/dos/NET.EXE=WINDOWS/WNET.EXE
     if [ -n "${DIAG_NBF:-}" ]; then extra=$extra,file=$root/build/dos/NETBEUI.EXE=WINDOWS/NETBEUI.EXE
     else extra=$extra,file=$ms=WINDOWS/NETMS.EXE; fi
+    [ -z "${DIAG_NE:-}" ] || extra=$extra,file=$root/build/dos/NE2000.DOS=WINDOWS/NE2000.DOS,file=$root/build/dos/PROTMAN.DOS=WINDOWS/PROTMAN.DOS
     LAN_PORT=$((21000 + $(printf %s "$out$1" | cksum | cut -d' ' -f1) % 20000)) LAN_FETCH="DIAG.OUT START.LOG STATUS.OUT" \
         "$root/tests/smb/lan.py" "$d/lan" 150 "AA,dos=$d/A.BAT,$extra,keys=45:$no,keys=130:spc" "BB,start=55,dos=$d/B.BAT,$extra,file=$d/STATUS.IN" > "$d/run.txt" 2>&1
     if grep -aqi 'correct\|is right' "$d/lan/BB/DIAG.OUT" && grep -aq '^end' "$d/lan/AA/DIAG.OUT" &&

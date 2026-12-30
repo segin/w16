@@ -180,7 +180,7 @@ static u16 far_call(u16 what, void far *one, void far *two, u16 word)
     q.two = two;
     q.word = word;
     e = ((UP (*)(struct protman far *, u16))entry)(&q, ds);
-    (void)e;                            /* (Microsoft's leaves something else in AX) */
+    if (what == 3) printf("(AX %x) ", e);
     return q.status;
 }
 
@@ -341,6 +341,7 @@ static void after(void)
     static char path[90];
     printf("bind through the IOCTL: %x\n", ioctl(3, 0, 0, 0));
     printf("bind again: %x\n", far_call(3, errors, 0, 0));
+    printf("where is the entry: %x\n", ioctl(4, 0, 0, 0));
     printf("image: %x\n", ioctl(1, 0, 0, 0));
     printf("register: %x\n", ioctl(2, &prot[2], 0, 0));
     printf("directory: %x\n", ioctl(5, path, 0, 0));

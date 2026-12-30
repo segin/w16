@@ -151,6 +151,10 @@ entry_: in_own
         push bx
         les bx, [bp+8]
         mov ax, [es:bx+2]
+        cmp ax, 20h                     ; ("all is bound already": Microsoft's leaves the request's number)
+        jne .ax
+        mov ax, [es:bx]
+.ax:
         pop bx
         pop es
         pop bp
