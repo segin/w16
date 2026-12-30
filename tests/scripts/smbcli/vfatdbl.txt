@@ -17,4 +17,4 @@ fill C:\TWO.DAT 60000 4000 23
 sum C:\TWO.DAT 2000
 sum H:\DEEP\THREE.DAT 2000
 count H:\DEEP\*.* 0
-dir C:\DBLSPACE.* 6
+count C:\DBLSPACE.* 6

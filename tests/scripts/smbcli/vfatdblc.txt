@@ -1,0 +1,19 @@
+# C:, with Windows on it, is a DoubleSpace drive, and H: the disk its file is on (tests/smb/mkdbl.sh; W16_DOS): with 32-bit file access
+sleep 1500
+doscds C
+doscds H
+fill H:\ONE.DAT 28000 1000 7
+sum H:\ONE.DAT 800
+fill C:\ONE.DAT 28000 1000 7
+sum C:\ONE.DAT 800
+md H:\DEEP
+fill H:\DEEP\TWO.DAT 60000 4000 23
+sum H:\DEEP\TWO.DAT 2000
+ren H:\DEEP\TWO.DAT H:\DEEP\THREE.DAT
+del H:\ONE.DAT
+del C:\ONE.DAT
+fill C:\TWO.DAT 60000 4000 23
+sum C:\TWO.DAT 2000
+sum H:\DEEP\THREE.DAT 2000
+count H:\DEEP\*.* 0
+count H:\DBLSPACE.* 6

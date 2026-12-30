@@ -12,8 +12,8 @@
 # used with that one only. NAME.ifs: what w16's IFSMGR does on purpose.
 # NAME.fix: Microsoft's mistakes put right in its result (sed), which w16's does not make.
 # W16_DOS=FILE.img: on another DOS (tools/mkhdd.py), MS-DOS 3.30's for example;
-# not the vfat ones there. vfatdbl, only when asked for: a DoubleSpace drive, on
-# tests/smb/mkdbl.sh's disk.
+# not the vfat ones there. vfatdbl and vfatdblc, only when asked for: a DoubleSpace
+# drive (vfatdblc: C: itself, with Windows), on tests/smb/mkdbl.sh's disk.
 # Without any: those of the boot-test case ifsmgr.
 # IFSCMP_FILES: more of w16's drivers, as ownrun.sh takes files (FILE=PATH).
 # One line per case; exit code = failures.
@@ -75,6 +75,20 @@ if [ "${1:-}" = -one ]; then            # OUTDIR REFDIR CASE
             files="$files $root/build/dos/NETDOS.EXE $out/$1.d/H.BAT"
             # (no CALL: with one, Windows with 32-bit file access quits at its start there, Microsoft's too)
             export OWNRUN_PRE='C:\H.BAT' OWNRUN_QEMU='-rtc base=1993-09-01T12:00:00' ;;
+        vfatdblc)                       # the same disk, all of it put on the DoubleSpace drive first, which is C: after a restart (DBLSPACE.000)
+            mkdir -p "$out/$1.d"
+            printf '%s\r\n' '@ECHO OFF' 'PATH C:\DOS' 'IF EXIST C:\NOW GOTO NOW' 'ECHO x > H:\NOW' 'C:\WINDOWS\SMARTDRV.EXE C+ 8192 > NUL' 'XCOPY C:\*.* H:\ /S /E > NUL' \
+                'C:\WINDOWS\SMARTDRV.EXE /C > NUL' 'DBLSPACE /UNMOUNT H:' 'ATTRIB -R -S -H C:\DBLSPACE.*' 'REN C:\DBLSPACE.001 DBLSPACE.000' 'COPY C:\C.INI C:\DBLSPACE.INI' \
+                'ATTRIB +R +S +H C:\DBLSPACE.*' 'C:\WINDOWS\SMARTDRV.EXE /C > NUL' 'C:\AGAIN.COM' ':NOW' 'PATH C:\WINDOWS;C:\DOS' 'CD \WINDOWS' 'WIN /3' \
+                'C:\NETDOS same C:\TWO.DAT H:\DEEP\THREE.DAT > C:\SMBCLI.OUT' 'SCANFIX C: /CHECKONLY > NUL' \
+                'IF ERRORLEVEL 1 ECHO H: damaged >> C:\SMBCLI.OUT' 'IF NOT ERRORLEVEL 1 ECHO H: sound >> C:\SMBCLI.OUT' \
+                'DBLSPACE /LIST >> C:\SMBCLI.OUT' 'COPY C:\SMBCLI.OUT H:\ > NUL' 'COPY C:\SMBCLI.LOG H:\ > NUL' 'C:\POWEROFF.COM' |
+                sed 's/ECHO H: /ECHO C: /' > "$out/$1.d/H.BAT"
+            printf '%s\r\n' MaxRemovableDrives=2 FirstDrive=D LastDrive=H MaxFileFragments=200 ActivateDrive=H,C0 > "$out/$1.d/C.INI"
+            printf '\352\000\000\377\377' > "$out/$1.d/AGAIN.COM"       # (a jump to FFFF:0000)
+            files="$files $root/build/dos/NETDOS.EXE $out/$1.d/H.BAT $out/$1.d/C.INI $out/$1.d/AGAIN.COM"
+            ini="$ini 386Enh:DisableVFATWarning=TRUE"
+            export OWNRUN_PRE='C:\H.BAT' OWNRUN_QEMU='-rtc base=1993-09-01T12:00:00 -action reboot=reset' CLIRUN_SECS="${CLIRUN_SECS:-300}" ;;
         vfatsmart)                      # SMARTDRV loaded: what it says before, in and after Windows
             mkdir -p "$out/$1.d"
             printf '%s\r\n' 'C:\WINDOWS\SMARTDRV.EXE C+ > NUL' 'ECHO before Windows > C:\ST.TXT' 'TYPE C:\ST.TXT > NUL' \
@@ -141,7 +155,7 @@ END
         [ "$n" != vxx ] || vxx "$out/$1/run/com1.txt" > "$out/$1/SMBCLI.LOG"
         # (whose driver DOS used for the disk)
         [ "$n" != vfatown ] || tr -d '\r' < "$out/$1/run/SMBCLI.OUT" | grep '^C: ' >> "$out/$1/SMBCLI.LOG" || :
-        [ "$n" != vfatdbl ] || tr -d '\r' < "$out/$1/run/SMBCLI.OUT" | grep -E 'same|different|^no |^H: |Compressed' >> "$out/$1/SMBCLI.LOG" || :
+        case $n in vfatdbl*) tr -d '\r' < "$out/$1/run/SMBCLI.OUT" | grep -E 'same|different|^no |^[CH]: |Compressed' | sed 's/ [0-9.]* MB//g' >> "$out/$1/SMBCLI.LOG" || : ;; esac
         # (the machine's disk afterwards)
         case $n in vfat*)
             tail -c +32257 "$out/$1/run/hdd.img" > "$out/$1/disk"

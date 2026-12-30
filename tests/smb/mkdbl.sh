@@ -1,6 +1,6 @@
 #!/bin/sh
 # mkdbl.sh - a hard disk with MS-DOS 6.x and a DoubleSpace drive H:, the file
-# C:\DBLSPACE.001, for tests/smb/ifscmp.sh's case vfatdbl (W16_DOS). MS-DOS
+# C:\DBLSPACE.001, for tests/smb/ifscmp.sh's cases vfatdbl and vfatdblc (W16_DOS). MS-DOS
 # formats it and DBLSPACE makes the drive, both under QEMU.
 #   usage: tests/smb/mkdbl.sh DISK1.IMG DISK2.IMG OUT.img
 # DISK1, DISK2: MS-DOS 6.20's setup disks (3.5", as in build 6.20.1011). The
@@ -48,7 +48,7 @@ for f in DBLSPACE.SY_ DBLSPACE.IN_ DEFRAG.EXE; do mcopy -n -i "$two" "::$f" .; m
 mcopy -i a.img "$root/build/dos/POWEROFF.COM" ::
 printf '%s\r\n' 'FORMAT C: /S /U' 'MD C:\DOS' 'COPY A:\*.EXE C:\DOS' 'COPY A:\*.COM C:\DOS' 'COPY A:\*.INI C:\DOS' \
     'EXPAND A:\DBLSPACE.EX_ C:\DOS\DBLSPACE.EXE' 'EXPAND A:\DBLSPACE.SY_ C:\DOS\DBLSPACE.SYS' \
-    'EXPAND A:\DBLSPACE.IN_ C:\DOS\DBLSPACE.INF' 'A:\POWEROFF' > AUTOEXEC.BAT
+    'EXPAND A:\DBLSPACE.IN_ C:\DOS\DBLSPACE.INF' 'EXPAND A:\XCOPY.EX_ C:\DOS\XCOPY.EXE' 'A:\POWEROFF' > AUTOEXEC.BAT
 # (its check of a drive without a question: what is wrong ends it, with a code)
 printf '%s\r\n' '[ENVIRONMENT]' 'Display = Auto' 'Mouse = Off' 'Undo = Never' '[CHECKONLY]' 'ErrorList = Off' 'Summary = Off' \
     'Surface = Never' 'CheckHost = Never' 'SaveLog = Off' 'DS_Header = Quit' 'Media_Check = Quit' 'Okay_Entries = Quit' 'Truncated = Quit' \
