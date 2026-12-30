@@ -129,6 +129,61 @@ static int new_file(const char *name, char *file)
     return PWL_NO_NAME;
 }
 
+/* ---- domains ---- */
+
+void domain_name(char *to)
+{
+    *to = 0;
+    if (given[O_DOMAIN]) strncat(to, given[O_DOMAIN], 15);
+    else if (!setting("network", "logondomain", to, 16) || !*to) computer_info(INFO_WORKGROUP, to, 16);
+    strupr(to);
+}
+
+/** @brief Is the logon to be checked by a domain? (/DOMAIN: alone only names one, as with Microsoft's.) */
+int domain_checks(void)
+{
+    static char value[8];
+    return rules.domain || setting("network", "lmlogon", value, sizeof value) && is_yes(value);
+}
+
+/** @brief The password for the domain: the kept one, or it is asked for. */
+static void domain_password(const char *domain, char *password)
+{
+    static char kept[20];
+    int n = -1;
+    if (!own_list()) {
+        n = pwl_get(PWL_DOMAIN, domain, kept, sizeof kept);
+        pwl_close();
+    }
+    if (n >= 0) { strcpy(password, kept); return; }
+    ask_password(password, "Type your password for the domain %s:", domain);
+    strupr(password);
+}
+
+/** @brief The domain is asked about who has logged on. */
+static int check_logon(const char *name, const char *domain, const char *password)
+{
+    static const char *kinds[] = { "a guest", "a user", "an administrator" };
+    static char server[20];
+    int rights = 0, e;
+    if ((e = find_domain(domain, name, server)) == 0) e = domain_logon(server, name, &rights);
+    if (e == ERR_NO_SERVER && !rules.domain) {
+        say("You are logged on, but no computer of the domain %s has checked it:\nothers on the network may turn you away.\n", domain);
+        return 0;
+    }
+    if (e) {
+        set_user("", "", "");
+        keep_password("");
+        return e == ERR_NO_SERVER || e == 86 ? 5 : e;
+    }
+    say("%s has checked your logon as %s: you are %s of the domain.\n", server + 2, name, kinds[rights < 0 || rights > 2 ? 0 : rights]);
+    if (*password && !own_list()) {
+        if (!pwl_put(PWL_DOMAIN, domain, password, strlen(password))) pwl_save();
+        pwl_close();
+    }
+    return 0;
+}
+
 /* ---- logging on and off ---- */
 
 /** @brief The connections that are there. @return how many */
@@ -159,6 +214,11 @@ int logoff(void)
     }
     for (i = 0; !use_get(i, &u); )
         if (use_delete(*u.local ? u.local : u.remote, 3)) i++;
+    if (!read_rules() && domain_checks()) {   /* (for its records: if it does not answer, so be it) */
+        static char domain[20], server[20];
+        domain_name(domain);
+        if (!find_domain(domain, name, server)) domain_logoff(server, name);
+    }
     if ((e = set_user("", "", "")) != 0) return e;
     keep_password("");
     say("%s was logged off successfully.\n", name);
@@ -258,8 +318,7 @@ int log_on(const char *name_given, const char *password_given)
         if ((e = logoff()) != DONE) return e;
         if (*user()) return DONE;
     }
-    if (given[O_DOMAIN] || rules.domain || setting("network", "lmlogon", value, sizeof value) && is_yes(value))
-        return full_there() ? ERR_NOT_SUPPORTED : ERR_NO_DOMAIN;
+    if ((given[O_DOMAIN] || domain_checks()) && !full_there()) return ERR_NO_DOMAIN;
     if (name_given)
         strncpy(name, name_given, sizeof name - 1);
     else {
@@ -285,10 +344,16 @@ int log_on(const char *name_given, const char *password_given)
         if (e && e != PWL_NO_FILE) return e;
         if (!e) keep_password(password);
     }
-    if (given[O_DOMAIN]) strncpy(group, given[O_DOMAIN], 15);
-    else computer_info(INFO_WORKGROUP, group, sizeof group);
-    e = set_user(name, password, strupr(group));
-    if (e) return e;
+    if (domain_checks()) {
+        domain_name(group);
+        domain_password(group, password);
+        if ((e = set_user(name, password, group)) != 0 || (e = check_logon(name, group, password)) != 0) return e;
+        kept_password(password, sizeof password);       /* (the list's, for what follows) */
+    } else {
+        if (given[O_DOMAIN]) strncpy(group, given[O_DOMAIN], 15);
+        else computer_info(INFO_WORKGROUP, group, sizeof group);
+        if ((e = set_user(name, password, strupr(group))) != 0) return e;
+    }
     if (rules.days && old >= rules.days) {
         say("Your password is older than %d days: it has to be changed.\n", rules.days);
         *value = 0;
@@ -337,8 +402,18 @@ int password(void)
 {
     static char old[20], new[20];
     int e;
-    if (nwords && *words[0] == '\\') {  /* \\computer [user [old [new]]]: that computer's own list of users */
-        const char *name = nwords > 1 ? words[1] : user();
+    if (given[O_DOMAIN] || nwords && *words[0] == '\\') {       /* \\computer [user [old [new]]]: that computer's own list of users; or a domain's */
+        static char server[20], domain[20];
+        const char *name;
+        if (given[O_DOMAIN]) {
+            int i;
+            if (!full_there()) return ERR_NO_DOMAIN;
+            domain_name(domain);
+            if ((e = find_domain(domain, NULL, server)) != 0) return e;
+            for (i = nwords++; i > 0; i--) words[i] = words[i - 1];
+            words[0] = server;
+        }
+        name = nwords > 1 ? words[1] : user();
         if (!*name) return 2202;
         if (nwords > 2) strncpy(old, words[2], 14); else ask_password(old, "%s", "Type the old password:");
         if (nwords > 3) strncpy(new, words[3], 14);
@@ -348,9 +423,13 @@ int password(void)
             ask_password(again, "%s", "Confirm the password by typing it again:");
             if (strcmp(again, new)) return ERR_NO_MATCH;
         }
-        return remote_password(strupr(words[0]), name, strupr(old), strupr(new));
+        e = remote_password(strupr(words[0]), name, strupr(old), strupr(new));
+        if (!e && given[O_DOMAIN] && !stricmp(name, user()) && !own_list()) {
+            if (!pwl_put(PWL_DOMAIN, domain, new, strlen(new))) pwl_save();
+            pwl_close();
+        }
+        return e;
     }
-    if (given[O_DOMAIN]) return ERR_NOT_SUPPORTED;
     if (nwords && strlen(words[0]) > 14 || nwords > 1 && strlen(words[1]) > 14) return wrong_syntax();
     if (!*user() && (e = log_on(NULL, NULL)) != 0) return e;
     if ((e = read_rules()) != 0) return e;

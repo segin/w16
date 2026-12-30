@@ -215,6 +215,7 @@ const struct error errors[] = {
     { 2191, "You cannot stop the service you specified at this time.", "Drivers that are bound stay until the computer is started again; a service that others need stays until they are stopped." },
     { 2202, "The user name is not valid.", "It has 1 to 20 characters, and none of \" / \\ [ ] : | < > + = ; , ? *" },
     { 2203, "The password is not valid.", "It has 14 characters at most." },
+    { 2453, "No computer of the domain has answered.", "Look at the domain's name, and at whether its server is running." },
     { 2221, "The user name could not be found.", NULL },
     { ERR_NO_CONNECTION, "The connection cannot be found.", "The drive, port or name is not connected. NET USE lists the connections." },
     { 2401, "There are open files on the connection.", "Close them, or let the connection end nevertheless." },

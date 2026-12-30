@@ -4058,6 +4058,13 @@ install-tree: $(W16)/RAMDRIVE.SYS
 $(W16)/RAMDRIVE.SYS: $(DOS)/RAMDRIVE.SYS
 	@mkdir -p $(@D)
 	cp $< $@
+# the network for DOS (15.27 to 15.30)
+NETPROGS := NET.EXE NETRDR.EXE NETFULL.EXE NETBEUI.EXE NETPOP.EXE
+W16TREE += $(NETPROGS:%=$(W16)/%)
+install-tree: $(NETPROGS:%=$(W16)/%)
+$(NETPROGS:%=$(W16)/%): $(W16)/%: $(DOS)/%
+	@mkdir -p $(@D)
+	cp $< $@
 # IFSHLP.SYS, there too as on Windows for Workgroups
 W16TREE += $(W16)/IFSHLP.SYS
 install-tree: $(W16)/IFSHLP.SYS

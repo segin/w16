@@ -18,7 +18,8 @@
 static struct slot { char name[32]; u16 handle, psp, largest, room, used, count; u8 far *buffer; } slots[SLOTS];
 static u16 last;
 
-static struct { struct ncb n; u8 data[576]; } come[LANAS];
+static struct one { struct ncb n; u8 data[576], number; } come[LANAS * 2];
+static void listen(struct one *c);
 
 extern void far mail_post(void);        /* rdra.asm: comes back to mail_arrived() */
 
@@ -68,39 +69,39 @@ void mail_arrived(struct ncb *n)
         m[n->length] = 0;
         if (strlen(p) < sizeof name && at + count <= n->length && get_name(name, p, sizeof name) && here(name)) put(here(name), m + at, count);
     }
-    if (n->result != 0x0B && n->result != 0x17 && n->result != 0x15) mail_listen(n->adapter);
+    if (n->result != 0x0B && n->result != 0x17 && n->result != 0x15) listen((struct one *)n);
 }
 
-void mail_listen(int adapter)
+/** @brief Listens for one of our two names on an adapter: not for any, other programs have names of their own */
+static void listen(struct one *c)
 {
-    int i;
-    for (i = 0; i < LANAS; i++)
-        if (come[i].n.adapter == adapter && come[i].n.command) {
-            come[i].n.command = 0xA1;   /* to any of our names; goes on by itself */
-            come[i].n.number = 0xFF;
-            come[i].n.buffer = come[i].data;
-            come[i].n.length = sizeof come[i].data - 1;
-            come[i].n.post = mail_post;
-            int_5c(&come[i].n);
-        }
+    if (!c->n.command || !c->number) return;
+    c->n.command = 0xA1;                /* (it goes on by itself) */
+    c->n.number = c->number;
+    c->n.buffer = c->data;
+    c->n.length = sizeof c->data - 1;
+    c->n.post = mail_post;
+    int_5c(&c->n);
 }
 
 void mail_start(void)
 {
-    int a, i = 0;
-    for (a = 0; a < 8 && i < LANAS; a++)
-        if (adapters & 1 << a) {
-            come[i].n.adapter = a;
-            come[i++].n.command = 0xA1;
-            mail_listen(a);
-        }
+    int a, i = 0, k;
+    for (a = 0; a < 8 && i < LANAS * 2; a++)
+        if (adapters & 1 << a)
+            for (k = 0; k < 2; k++, i++) {
+                come[i].n.adapter = a;
+                come[i].n.command = 0xA1;
+                come[i].number = k ? group_number[a] : number[a];
+                listen(come + i);
+            }
 }
 
 void mail_stop(void)
 {
     static struct ncb n;
     int i;
-    for (i = 0; i < LANAS; i++)
+    for (i = 0; i < LANAS * 2; i++)
         if (come[i].n.command) {
             memset(&n, 0, sizeof n);
             n.command = 0x35;

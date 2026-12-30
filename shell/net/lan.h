@@ -68,4 +68,10 @@ int remote_password(const char *server, const char *name, const char *old, const
 int list_queues(const char *server, const char *queue, int (*each)(const struct queue *, void *), void *with);
 int job_change(const char *server, unsigned job, int function);
 
+/** @brief Domains: who checks a logon there (user) or is the first (NULL)? A logon, its end, a home directory */
+int find_domain(const char *domain, const char *user, char *server);
+int domain_logon(const char *server, const char *user, int *rights);
+int domain_logoff(const char *server, const char *user);
+int home_directory(const char *server, const char *user, char *to, int size);
+
 #endif

@@ -1,0 +1,156 @@
+# starting and stopping with nothing of Microsoft's but PROTMAN and the card's driver
+C:\WINDOWS\NET.EXE START /LIST
+No network services are started.
+The command completed successfully.
+= 0
+C:\WINDOWS\NET.EXE STOP NETBIND
+
+Error 2191: You cannot stop the service you specified at this time.
+
+= 143
+C:\WINDOWS\NET.EXE STOP NETBEUI
+
+Error 2184: The service has not been started.
+
+= 136
+C:\WINDOWS\NET.EXE INITIALIZE
+Microsoft NE2000 NDIS Driver
+Copyright 1992 Microsoft Corporation
+All Rights Reserved Version:  2.0
+The command completed successfully.
+= 0
+C:\WINDOWS\NET.EXE START /LIST
+No network services are started.
+The command completed successfully.
+= 0
+C:\WINDOWS\NET.EXE START NETBIND
+The command completed successfully.
+= 0
+C:\WINDOWS\NET.EXE START NETBIND
+
+Error 2182: The requested service has already been started.
+
+= 134
+C:\WINDOWS\NET.EXE START BASIC /YES
+The command completed successfully.
+= 0
+C:\WINDOWS\NET.EXE START /LIST
+These services are started:
+BASIC  NETBEUI
+The command completed successfully.
+= 0
+C:\WINDOWS\NET.EXE START BASIC
+
+Error 2182: The requested service has already been started.
+
+= 134
+C:\WINDOWS\NET.EXE START WORKSTATION
+
+Error 2182: The requested service has already been started.
+
+= 134
+C:\WINDOWS\NET.EXE START NETBEUI
+
+Error 2182: The requested service has already been started.
+
+= 134
+C:\WINDOWS\NET.EXE STOP NETBEUI
+
+Error 7362: You must stop the workstation and the server to unload NetBEUI.
+
+= 194
+C:\WINDOWS\NET.EXE STOP FULL
+The command completed successfully.
+= 0
+C:\WINDOWS\NET.EXE STOP BASIC
+
+Error 2184: The service has not been started.
+
+= 136
+C:\WINDOWS\NET.EXE START /LIST
+These services are started:
+NETBEUI
+The command completed successfully.
+= 0
+C:\WINDOWS\NET.EXE STOP BASIC
+
+Error 2184: The service has not been started.
+
+= 136
+C:\WINDOWS\NET.EXE STOP NETBEUI
+
+Error 2191: You cannot stop the service you specified at this time.
+
+= 143
+C:\WINDOWS\NET.EXE START /LIST
+These services are started:
+NETBEUI
+The command completed successfully.
+= 0
+C:\WINDOWS\NET.EXE START WORKSTATION /YES
+The command completed successfully.
+= 0
+C:\WINDOWS\NET.EXE START /LIST
+These services are started:
+BASIC  NETBEUI
+The command completed successfully.
+= 0
+C:\WINDOWS\NET.EXE STOP
+
+Error 2191: You cannot stop the service you specified at this time.
+
+= 143
+C:\WINDOWS\NET.EXE START /LIST
+These services are started:
+NETBEUI
+The command completed successfully.
+= 0
+C:\WINDOWS\NET.EXE STOP
+
+Error 2191: You cannot stop the service you specified at this time.
+
+= 143
+C:\WINDOWS\NET.EXE START
+
+Error 2183: The default network services have already been started.
+
+= 135
+C:\WINDOWS\NET.EXE START /LIST
+These services are started:
+NETBEUI
+The command completed successfully.
+= 0
+C:\WINDOWS\NET.EXE START FULL /YES
+The command completed successfully.
+= 0
+C:\WINDOWS\NET.EXE START POPUP
+The command completed successfully.
+= 0
+C:\WINDOWS\NET.EXE START /LIST
+These services are started:
+FULL  POPUP  NETBEUI
+The command completed successfully.
+= 0
+C:\WINDOWS\NET.EXE CONFIG
+Computer name                  \\W16REFER
+User name                      
+
+Software version               3.11
+Redirector version             2.51
+Workstation root directory     C:\WINDOWS
+
+Workgroup                      WORKGROUP
+The command completed successfully.
+= 0
+C:\WINDOWS\NET.EXE STOP POPUP
+The command completed successfully.
+= 0
+C:\WINDOWS\NET.EXE STOP FULL /YES
+The command completed successfully.
+= 0
+C:\WINDOWS\NET.EXE START /LIST
+These services are started:
+NETBEUI
+The command completed successfully.
+= 0
+# end

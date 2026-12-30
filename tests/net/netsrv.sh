@@ -14,6 +14,7 @@
 # SCRIPT.cli: calls on files instead (tests/net/filecli.c), which compare the redirectors
 # themselves: Microsoft's BASIC, and w16's NETRDR.EXE on Microsoft's NetBEUI, started by w16's NET.EXE.
 # NETSRV_RDR=1: w16's redirector for w16's NET.EXE in the other scripts, too: the small one, with =FULL the large one.
+# NETSRV_NBF=1: and on w16's NetBEUI (NETBEUI.EXE), without Microsoft's there.
 # NETSRV_REDIR=BASIC: the small redirector (another OUTDIR, then).
 # Errors' texts are w16's own: the numbers are compared. SCRIPT.fix (sed): what is another on purpose. Exit code = failures.
 set -u
@@ -71,8 +72,9 @@ run1() {
         guests=; late=0; export LAN_SMBSRV="$srv"
         sed -i 's/ \([TX]\): \\\\SRV\\SMBT/ \1: \\\\W16HOST\\DATA/; s/READY.TXT/HELLO.TXT/' "$d/GO.BAT" "$d/NETRUN.TXT"
     fi
-    # (#ini SECTION:KEY=VALUE: in the client's SYSTEM.INI)
+    # (#ini SECTION:KEY=VALUE: in the client's SYSTEM.INI; #keys T:KEY+KEY)
     for i in $(sed -n 's/^#ini //p' "$root/tests/net/srv/$1".[ct][lx][it] 2>/dev/null); do extra=$extra,ini=$i; done
+    for i in $(sed -n 's/^#keys //p' "$root/tests/net/srv/$1".[ct][lx][it] 2>/dev/null); do extra=$extra,keys=$i; done
     # (#logon PASSWORD; #full: the large redirectors)
     pw=$(sed -n 's/^#logon //p' "$root/tests/net/srv/$1".[ct][lx][it] 2>/dev/null | head -1)
     [ -z "$pw" ] || sed -i "s/LOGON CLI PW/LOGON CLI $pw/" "$d/GO.BAT"
@@ -84,9 +86,10 @@ run1() {
         s/[0-9]+-[0-9]+-[0-9]+ +[0-9]+:[0-9]+ ?[AP]M/DATE AND TIME/g; s/[0-9]+\/[0-9]+\/[0-9]+ +[0-9]+:[0-9]+ ?[AP]M/DATE AND TIME/g' > "$out/$1.$2"
     rm -rf "$d"/lan/*/tree "$d"/lan/*/hdd.img
 }
+# (Windows for Workgroups' server gives what was on the disk for a file's gap: "read 1 200")
 # (a password's stars, which Microsoft's writes into a file, and the line's end after it, which it does not)
 same() {
-    sed -E 's/^(Error [0-9]+): .*/\1/; s/^(Redirector version +[0-9.]+) +$/\1/; s/^(ioctld T: ok ).*/\1????/; /^\*+$/d
+    sed -E 's/^(Error [0-9]+): .*/\1/; s/^(Redirector version +[0-9.]+) +$/\1/; s/^(ioctld T: ok ).*/\1????/; s/^(read 1 200: ok 10d bytes, sum ).*/\1????/; /^\*+$/d
         s/(password:|password for .*:|may be created:|typing it again:)(.)/\1\n\2/g' |
         sed -Ez 's/((password|password for [^\n]*|may be created|typing it again):\n)\n/\1/g; s/\n\n(The password is invalid)/\n\1/g'
 }

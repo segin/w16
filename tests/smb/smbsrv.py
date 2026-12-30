@@ -943,6 +943,32 @@ class Conn(threading.Thread):
             return (P('<HHHH', 0, conv, len(sv), len(sv)) if api == 104 else P('<HHH', 0, conv, len(d))), d
         if api == 91:                   # NetRemoteTOD
             return P('<HH', 0, 0), P('<IIBBBBhHBBHB', T0, 0, 0, 0, 0, 0, 0, 310, 16, 6, 1994, 4)
+        if api == 132:                  # NetWkstaUserLogon: who has this session?
+            who = args[2 if f[0][:1] == b'O' else 4:][:21].split(b'\0')[0].decode().upper()
+            if who != self.user.upper():
+                return P('<HHH', 5, conv, 0), b''
+            d = P('<H21sxHIHHIIIIIII', 0, who.encode(), 1, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0)
+            d += P('<IIII', z(opt['name'], 78), z('W16DOM', 78), z('', 78), 0)
+            return P('<HHH', 0, conv, len(d) + len(heap)), d + heap
+        if api == 133:                  # NetWkstaUserLogoff
+            return P('<HHH', 0, conv, 8), P('<HIH', 0, 60, 1)
+        if api == 119:                  # NetGetDCName
+            return P('<HH', 0, conv), b'\\\\' + opt['name'].encode().ljust(16, b'\0')
+        if api == 115:                  # NetUserPasswordSet
+            who, rest = args.split(b'\0', 1)
+            ok = self.check(rest[:16].split(b'\0')[0], 'USERPW')
+            return P('<HH', 0 if ok else 86, conv), b''
+        if api == 56:                   # NetUserGetInfo
+            who, rest = args.split(b'\0', 1)
+            lv = U('<H', rest)[0]
+            if who.decode().upper() != self.user.upper():
+                return P('<HHH', 2221, conv, 0), b''
+            if lv != 11:
+                return P('<HHH', 124, conv, 0), b''
+            e = z('', 103)
+            d = P('<21sxIII', who, e, e, e) + P('<HII', 1, 0, 0) + P('<II', z('\\\\' + opt['name'] + '\\DATA\\SUB', 103), e)
+            d += P('<IIHHIHIIH21sH', 0, 0, 0, 7, z('\\\\*', 103), 0, e, 0xFFFFFFFF, 168, b'\xFF' * 21, 0)
+            return P('<HHH', 0, conv, len(d) + len(heap)), d + heap
         if api == 3:                    # NetShareAdd: taken, nothing done
             return P('<HH', 0, 0), b''
         if api == 1000:                 # none of LAN Manager's: an answer of each kind (WgihrL)

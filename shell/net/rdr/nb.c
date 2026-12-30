@@ -8,7 +8,7 @@
 
 struct ncb ncb;
 u8 adapters;
-static u8 number[8];                    /* our name's, on each adapter */
+u8 number[8], group_number[8];                    /* our name's, on each adapter */
 
 /** @brief NetBIOS's errors as DOS's */
 static int error_of(u8 e)
@@ -56,7 +56,7 @@ int nb_start(void)
         adapters |= 1 << a;
 #ifdef FULL
         padded(ncb.name, my_group, 0);  /* (the workgroup's, for its mail) */
-        go(0x36, a);
+        if (!go(0x36, a)) group_number[a] = ncb.number;
 #endif
     }
     if (e) nb_stop();

@@ -9,7 +9,7 @@
 enum {
     DONE = -2,                  /**< no error, and nothing more to say: exit code 0 */
     ERR_SYNTAX = -1,            /**< the command line: exit code 255 */
-    ERR_NOT_SUPPORTED = 50,
+    ERR_NOT_SUPPORTED = 50, ERR_NO_SERVER = 2453,
     ERR_ALREADY = 2182, ERR_ALL_ALREADY = 2183, ERR_NOT_STARTED = 2184, ERR_BAD_SERVICE = 2185, ERR_CANNOT_STOP = 2191,
     ERR_NO_QUEUE = 2150, ERR_NO_JOB = 2151, ERR_NO_CONNECTION = 2250,
     ERR_NO_WORKSTATION = 3521, ERR_ONLY_FULL = 3652, ERR_IN_WINDOWS = 3545, ERR_NO_NETWORK = 3653, ERR_NO_IFSHLP = 3658, ERR_NO_NDISHLP = 3659,
@@ -116,5 +116,10 @@ int print(void);
 int show_time(void);
 int use(void);
 int view(void);
+
+/** @brief The domain that is meant: /DOMAIN:, else SYSTEM.INI's, else the workgroup */
+void domain_name(char *to);
+/** @brief Is the logon to be checked by a domain? */
+int domain_checks(void);
 
 #endif

@@ -35,6 +35,9 @@ extern u16 link_speed;
 u8 frame_next(void);
 void frame_free(u8 n);
 int frames_left(void);
+/** @brief A free buffer, 0xFF: none; and one of ours put among those that have come */
+u8 frame_claim(void);
+void frame_put(u8 n);
 /** @brief Sends. @param head what is before the data, from the destination on; its length is put in
  * @param a,na,b,nb two pieces of data @return is it on its way? */
 int mac_send(const u8 *head, u16 nhead, const u8 far *a, u16 na, const u8 far *b, u16 nb);

@@ -252,6 +252,25 @@ u8 frame_next(void)
     return n;
 }
 
+u8 frame_claim(void)
+{
+    u8 i, n = 0xFF;
+    disable();
+    for (i = 0; i < FRAMES; i++) if (!frames[i].used) { frames[n = i].used = 1; break; }
+    enable();
+    return n;
+}
+
+void frame_put(u8 n)
+{
+    disable();
+    frames[n].next = 0xFF;
+    if (last == 0xFF) first = n; else frames[last].next = n;
+    last = n;
+    again = 1;
+    enable();
+}
+
 void frame_free(u8 n) { frames[n].used = 0; }
 
 int frames_left(void)

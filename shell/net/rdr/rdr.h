@@ -154,9 +154,9 @@ struct conn *conn_of_text(const char far *name, char *path, int size, int *made)
 extern int last_error;
 /** @brief Mailslots (mail.c) */
 int mail_21(struct regs far *g, u16 psp);
+extern u8 number[8], group_number[8];  /* our names' (nb.c) */
 void mail_start(void);
 void mail_stop(void);
-void mail_listen(int adapter);
 void mail_program_ends(u16 psp);
 /** @brief A message for a mailslot of another computer. @param slot "MAILSLOT\NAME" */
 int smb_mail(const char *to, const char *slot, const u8 far *data, u16 n, u16 priority, u16 class_);

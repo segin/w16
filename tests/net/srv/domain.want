@@ -1,0 +1,85 @@
+#srv sec=3
+#logon USERPW
+#full
+#ini network:lmlogon=yes
+#ini network:autologon=no
+#ini network:logondomain=W16DOM
+#keys 14:u+s+e+r+p+w+ret
+# a domain checks the logon
+@NET LOGOFF /YES
+CLI was logged off successfully.
+= 0
+< USERPW|
+@NET LOGON CLI USERPW /DOMAIN:W16DOM /YES /SAVEPW:NO
+Type your password for the domain W16DOM:
+W16HOST has checked your logon as CLI: you are a user of the domain.
+The command completed successfully.
+= 0
+@NET USE
+There are no entries in the list.
+= 0
+@NET USE X: \\W16HOST\DATA
+The command completed successfully.
+= 0
+@NET USE X: /DELETE
+The command completed successfully.
+= 0
+@NET USE Y: /HOME
+Your home directory is \\W16HOST\DATA\SUB.
+The command completed successfully.
+= 0
+@NET USE Y:
+Local name        Y:
+Remote name       \\W16HOST\DATA
+Resource type     Disk
+Status            OK
+# Opens           0
+# Connections     1
+The command completed successfully.
+= 0
+@NET USE Y: /DELETE
+The command completed successfully.
+= 0
+@NET PASSWORD /DOMAIN:W16DOM CLI USERPW NEWPW
+The command completed successfully.
+= 0
+@NET PASSWORD /DOMAIN:W16DOM CLI WRONG NEWPW
+
+Error 86: The password is not correct.
+
+= 86
+@NET LOGOFF /YES
+CLI was logged off successfully.
+= 0
+< WRONG|WRONG|WRONG|
+@NET LOGON CLI WRONG /DOMAIN:W16DOM /YES /SAVEPW:NO
+Type your password for the domain W16DOM:
+
+Error 5: Access has been denied.
+
+= 5
+@NET LOGOFF /YES
+
+Error 3672: You are not currently logged on.
+
+= 88
+< USERPW|
+@NET LOGON CLI USERPW /DOMAIN:NODOM /YES /SAVEPW:NO
+Type your password for the domain NODOM:
+You are logged on, but no computer of the domain NODOM has checked it:
+others on the network may turn you away.
+The command completed successfully.
+= 0
+@NET LOGOFF /YES
+CLI was logged off successfully.
+= 0
+< USERPW|
+@NET LOGON CLI USERPW /YES /SAVEPW:NO
+Type your password for the domain W16DOM:
+W16HOST has checked your logon as CLI: you are a user of the domain.
+The command completed successfully.
+= 0
+@NET LOGOFF /YES
+CLI was logged off successfully.
+= 0
+# end

@@ -21,6 +21,10 @@
  *   svcs LEVEL SIZE, svc NAME DL          5F41h, 5F42h
  *   setup N TEXT, setmode N MODE, prn N   5E02h, 5E04h; 5E03h and 5E05h
  *   mmake NAME SIZE, minfo, mread MS, mdel, mwrite NAME TEXT CLASS   mailslots: 5F4Dh to 5F52h
+ *   ncb K CMD L N LEN TO FROM   INT 5Ch: command block K (0 to 5); L, N: a session's and a name's number, or
+ *                           =J: as in block J; TO, FROM: names, - none, +LEN a second buffer
+ *   nwait K TICKS           what has become of it
+ *   ncancel K J, nstat K    block K cancels J; the adapter's state in block K: version, names
  *   cds X, sft H            what is in DOS's tables
  *   sda FROM N              bytes of DOS's swappable data area
  *   sleep TICKS
@@ -371,11 +375,14 @@ static void net(void)
     printf("%s ax %x bx %x \"%s\" \"%s\"", fl ? "error" : "ok", r.x.ax, r.x.bx, text[0], text[1]);
 }
 
+static void netbios(void);
+
 static void one(void)
 {
     int f = (int)num(1) & 15, i;
     unsigned long at, all = 0, sum = 0;
     unsigned n;
+    if (is("ncb") || is("nwait") || is("nstat") || is("ncancel")) { netbios(); return; }
     memset(&r, 0, sizeof r);
     if (is("creat") || is("new") || is("open") || is("ext") || is("temp")) {
         r.x.ax = is("creat") ? 0x3C00 : is("new") ? 0x5B00 : is("temp") ? 0x5A00 : 0x3D00 | (unsigned)num(3) & 0xFF;
@@ -518,6 +525,83 @@ static int far fail(unsigned a, unsigned b, unsigned far *c)
     return _HARDERR_FAIL;
 }
 
+/* ---- NetBIOS ---- */
+
+#define ROOM 0x900
+static struct ncb {
+    unsigned char command, result, session, number;
+    char far *buffer;
+    unsigned length;
+    char to[16], name[16];
+    unsigned char receive, send;
+    void far *post;
+    unsigned char adapter, done;
+    char reserved[14];
+} ncbs[6];
+static char ncb_data[6][ROOM];
+
+static void ncb_name(char *to, const char *from)
+{
+    int i;
+    memset(to, 0, 16);
+    if (*from == '-') return;
+    for (i = 0; i < 15; i++) to[i] = *from ? *from++ : ' ';
+}
+
+static void ncb_result(struct ncb *n)
+{
+    unsigned char c = n->command & 0x7F;
+    printf("%02x %02x", n->result, n->done);
+    if (n->done == 0xFF || n->result && n->result != 6) return;
+    if (c == 0x15 || c == 0x16 || c == 0x21 || c == 0x23 || c == 0x48) { printf(" len %x", n->length); bytes(ncb_data[n - ncbs] + (n->command == 0xC8 || n->command == 0x48 ? ROOM / 2 : 0), n->length); }
+    if (c == 0x11 || c == 0x21 || c == 0x23) printf(" from %.15Fs", (char far *)n->to);
+}
+
+static void netbios(void)
+{
+    static unsigned long ticks;
+    int k = (int)num(1);
+    struct ncb *n = ncbs + k;
+    unsigned long far *clock = MK_FP(0x40, 0x6C);
+    if (is("nwait")) {
+        for (ticks = *clock; n->done == 0xFF && *clock - ticks < num(2); ) int86(0x28, &r, &r);
+        ncb_result(n);
+        return;
+    }
+    if (is("nstat")) {
+        struct { char head[58]; unsigned count; struct { char name[16]; unsigned char number, flags; } one[20]; } *t = (void *)ncb_data[k];
+        int i;
+        printf("version %02x %02x %02x %02x, names", t->head[6] & 255, t->head[7] & 255, t->head[8] & 255, t->head[9] & 255);
+        for (i = 0; i < t->count && i < 20; i++) printf(" %.15s<%02x> %02x", t->one[i].name, t->one[i].name[15], t->one[i].flags & 0x87);
+        return;
+    }
+    memset(n, 0, sizeof *n);
+    memset(ncb_data[k], 0, ROOM);
+    n->buffer = ncb_data[k];
+    if (is("ncancel")) {
+        n->command = 0x35;
+        n->buffer = (char far *)&ncbs[num(2)];
+    } else {
+        n->command = (unsigned char)num(2);
+        n->session = w[3][0] == '=' ? ncbs[w[3][1] - '0'].session : (unsigned char)num(3);
+        n->number = w[4][0] == '=' ? ncbs[w[4][1] - '0'].number : (unsigned char)num(4);
+        n->length = (unsigned)num(5);
+        if ((n->command & 0x7F) != 0x15 && (n->command & 0x7F) != 0x16) pattern(ncb_data[k], n->length, 0, n->command & 0x7F);
+        if (w[6][0] == '+') {
+            *(unsigned *)n->to = (unsigned)strtoul(w[6] + 1, NULL, 16);
+            *(char far **)(n->to + 2) = ncb_data[k] + ROOM / 2;
+            if ((n->command & 0x7F) != 0x48) pattern(ncb_data[k] + ROOM / 2, *(unsigned *)n->to, n->length, n->command & 0x7F);
+        } else ncb_name(n->to, w[6]);
+        ncb_name(n->name, w[7]);
+    }
+    r.x.ax = 0x100;
+    r.x.bx = (unsigned)n;
+    segread(&s);
+    s.es = s.ds;
+    int86x(0x5C, &r, &r, &s);
+    if (n->command & 0x80 && n->done == 0xFF) printf("waits"); else ncb_result(n);
+}
+
 int main(int argc, char **argv)
 {
     static char copy[256];
@@ -534,6 +618,9 @@ int main(int argc, char **argv)
         one();
         printf("\n");
         fflush(stdout);
+        r.h.ah = 0x68;                  /* (what is written stays, whatever comes next) */
+        r.x.bx = 1;
+        intdos(&r, &r);
     }
     return 0;
 }

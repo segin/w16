@@ -631,7 +631,7 @@ for Standard mode), and prints its logs; `tools/dpmicmp.sh KIND REF DIR`
 compares two runs, leaving out the INFO and MEM lines (the case
 `win386dpmi`, ARCHITECTURE.md 12.16).
 
-NET.EXE: `tests/net/netcmp.sh OUTDIR SCRIPT...` (DOS alone) and `tests/net/netsrv.sh OUTDIR SCRIPT...` (with a server) carry out the same command lines with Microsoft's and w16's (ARCHITECTURE.md 15.27); `tests/net/diag.sh OUTDIR` is NET DIAG between two computers; `NETSRV_LOG=1` writes down what it asks of the redirector.
+NET.EXE: `tests/net/netcmp.sh OUTDIR SCRIPT...` (DOS alone) and `tests/net/netsrv.sh OUTDIR SCRIPT...` (with a server) carry out the same command lines with Microsoft's and w16's (ARCHITECTURE.md 15.27); `tests/net/diag.sh OUTDIR` is NET DIAG between two computers; `NETSRV_NBF=1` and `DIAG_NBF=1` have w16's NetBEUI under it; `NETSRV_LOG=1` writes down what it asks of the redirector.
 
 Windows ending for an error: `tests/diecmp.sh OUTDIR [HOW...]` (w16's tree under QEMU with a driver that fails in ten ways; DOS must be back as after a normal end).
 

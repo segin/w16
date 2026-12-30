@@ -542,7 +542,21 @@ int use(void)
     if (*words[0] != '\\') { local = port_name(words[0]); i = 1; any = !strcmp(local, "*") || !strcmp(local, "?"); }
     if (i < nwords) remote = strupr(words[i++]);
     if (i < nwords) password = words[i];
-    if (given[O_HOME]) return ERR_NOT_SUPPORTED;        /* (the domain's list of users is needed) */
+    if (given[O_HOME]) {                /* the user's home directory, as the domain has it */
+        static char domain[20], server[20], home[128];
+        char *p;
+        if (!*local || any || nwords > 1) return wrong_syntax();
+        if (*given[O_HOME]) return ERR_NOT_SUPPORTED;
+        if (!full_there()) return ERR_ONLY_FULL;
+        if (!domain_checks()) return ERR_NOT_SUPPORTED;
+        domain_name(domain);
+        if ((e = find_domain(domain, NULL, server)) != 0) return e;
+        if ((e = home_directory(server, user(), home, sizeof home)) != 0) return e;
+        if (home[0] != '\\' || home[1] != '\\' || !(p = strchr(home + 2, '\\'))) return 3;    /* (none, or not on the network) */
+        say("Your home directory is %s.\n", home);
+        if ((p = strchr(p + 1, '\\')) != NULL) *p = 0;
+        remote = strupr(home);
+    }
     if (given[O_DELETE]) {
         if (any) return delete_all();
         if (!*local) return disconnect(remote);

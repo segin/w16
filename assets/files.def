@@ -15,6 +15,8 @@ MOUSE.COM | the mouse for DOS programs, for AUTOEXEC.BAT
 HIMEM.SYS | extended memory, for CONFIG.SYS
 RAMDRIVE.SYS | a disk in memory, for CONFIG.SYS
 IFSHLP.SYS | what a network needs of DOS, for CONFIG.SYS
+NET.EXE | the network for DOS: NET HELP tells more
+NETBEUI.EXE NETRDR.EXE NETFULL.EXE NETPOP.EXE | its parts: NetBEUI, a small and a large redirector, a window
 README.TXT | read this first
 FILES.TXT | this list
 = Program Manager

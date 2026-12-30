@@ -20,6 +20,7 @@ import netsniff                                             # noqa: E402
 
 MAC = bytes.fromhex('525400160099')
 ALL = bytes.fromhex('030000000001')
+DOMAIN = 'W16DOM'                       # it checks the logons of this domain
 MOST = 1400                             # data in one frame
 WINDOW = 1                              # one frame, then its acknowledgement: a guest that gets little time loses more
 
@@ -81,6 +82,7 @@ class Session:
 class Link:
     """One station's link: numbered frames both ways"""
     def __init__(self, host, mac):
+        self.last = 0
         self.host, self.mac, self.sessions = host, mac, {}
         self.reset()
 
@@ -89,10 +91,10 @@ class Link:
         self.out, self.waiting, self.told = [], [], 0
 
     def new_number(self):
-        n = 1
-        while n in self.sessions:
-            n += 1
-        return n
+        while True:                     # (as late as possible again: a goodbye may still be on its way)
+            self.last = self.last % 200 + 1
+            if self.last not in self.sessions:
+                return self.last
 
     def raw(self, llc):
         self.host.net.send(self.mac + MAC + struct.pack('>H', len(llc)) + llc)
@@ -229,7 +231,11 @@ class Host:
     def unnumbered(self, mac, d):
         n, delim, cmd, d1, d2, xmit, resp = struct.unpack_from('<HHBBHHH', d)
         dest, src = d[12:28], d[28:44]
-        if delim != 0xEFFF or not (any(dest == name16(x) for x in self.names) or dest == name16('WORKGROUP', 0x1D)):
+        if delim == 0xEFFF and cmd == 0x01 and any(src in (name16(x), name16(x, 0)) for x in self.names):       # somebody wants our name
+            self.ui(mac, 0x0D, src, src, xmit=resp)
+            return
+        if delim != 0xEFFF or not (any(dest == name16(x) for x in self.names) or dest == name16('WORKGROUP', 0x1D) or
+                                   dest[:15] == name16(DOMAIN)[:15] and dest[15] in (0, 0x1B, 0x1C)):
             return
         if cmd == 0x0A:                 # where is that name? And, with a number: a session with it
             l, number = self.link(mac), d2 & 0xFF
@@ -245,12 +251,36 @@ class Host:
                     l.sessions[s.mine] = s
                 self.say('%s calls %s' % (netsniff.nm(src), netsniff.nm(dest)))
             self.ui(mac, 0x0E, src, dest, data2=s.mine if number else 0, xmit=resp, resp=s.mine if number else 0)
-        elif cmd == 0x01:               # somebody wants it, too
-            self.ui(mac, 0x0D, dest, dest, xmit=resp)
+        elif cmd in (0x08, 0x09):
+            self.mail(mac, src, dest, d[44:])
         elif cmd == 0x03:               # its state
             names = [name16(x) for x in self.names] + [name16(x, 0) for x in self.names]
             st = MAC + b'\2\0\xFF\x22' + bytes(48) + struct.pack('<H', len(names)) + b''.join(x + bytes([i + 2, 4]) for i, x in enumerate(names))
             self.ui(mac, 0x0F, src, dest, st, data1=1, data2=len(st), xmit=resp)
+
+    def mail(self, mac, src, dest, d):
+        """A message for a mailslot: \\NET\\NETLOGON's questions are answered (the first word: 7 which
+        computer is the domain's first, 0 a logon of LAN Manager's)"""
+        self.say('mail %s to %s: %s' % (netsniff.nm(src), netsniff.nm(dest), d.hex()))
+        if d[:5] != b'\xFFSMB\x25':
+            return
+        n, at = struct.unpack_from('<HH', d, 33 + 22)
+        q = d[at:at + n]
+        name = d[33 + d[32] * 2 + 2:].split(b'\0')[0].upper()
+        if name != b'\\MAILSLOT\\NET\\NETLOGON' or len(q) < 4:
+            return
+        t = q[2:].split(b'\0')
+        if q[0] == 7:
+            to, answer = t[1], b'\x0C\0' + self.names[0].encode() + b'\0\xFF\xFF'
+        elif q[0] == 0:
+            to, answer = t[2], b'\6\0\\\\' + self.names[0].encode() + b'\0\xFF\xFF'
+        else:
+            return
+        b = to + b'\0'
+        at = 32 + 1 + 17 * 2 + 2 + len(b)
+        smb = b'\xFFSMB\x25' + bytes(27) + struct.pack('<B14H3H', 17, 0, len(answer), 0, 0, 0, 0, 0, 0, 0, 0, at, len(answer), at, 3, 1, 1, 2)
+        smb += struct.pack('<H', len(b) + len(answer)) + b + answer
+        self.ui(mac, 0x08, src[:15] + b'\0', name16(self.names[0], 0), smb)
 
     def run(self):
         self.say('here: %s' % ' '.join(self.names))

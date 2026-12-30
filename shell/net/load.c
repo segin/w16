@@ -95,7 +95,7 @@ int go_high(const char *self)
     if (size < h.ss + 0x1001) size = h.ss + 0x1001;     /* (the C library's start wants its data segment whole) */
     if (resize(_psp, top - _psp)) { resize(_psp, size + 0x10); return 0; }      /* (something is above: it stays here) */
     where.at = where.by = top - size;    /* (its memory block's head is before it) */
-    if (where.at < _psp + size + 0x100) return 0;
+    if (where.at < _psp + size + 0x100) { resize(_psp, size + 0x10); return 0; }   /* (no room for two: it stays, too) */
     r.x.ax = 0x4B03;
     r.x.dx = FP_OFF(self);
     r.x.bx = FP_OFF(&where);
@@ -103,7 +103,7 @@ int go_high(const char *self)
     s.ds = FP_SEG(self);
     s.es = FP_SEG(&where);
     int86x(0x21, &r, &r, &s);
-    if (r.x.cflag) return r.x.ax;
+    if (r.x.cflag) { size = r.x.ax; resize(_psp, h.ss + 0x1011); return size; }
     mark()[0] = MOVED;
     mark()[1] = where.at;
     mark()[2] = size;
@@ -175,12 +175,17 @@ int load_driver(const char *command, int high, int *was_high)
         r.x.ax = 0x5803;
         r.x.bx = 1;
         intdos(&r, &r);
-        strategy(0x40);                 /* (only there) */
-        r.h.ah = 0x48;
-        r.x.bx = 0xFFFF;
-        intdos(&r, &r);
-        most = r.x.bx;
-        if (most > (unsigned)(length >> 4) + 0x100 && (segment = allocate(most)) != 0) *was_high = 1;
+        if (!r.x.cflag) {               /* (there is some; else "only there" would give low memory all the same) */
+            strategy(0x40);
+            r.h.ah = 0x48;
+            r.x.bx = 0xFFFF;
+            intdos(&r, &r);
+            most = r.x.bx;
+            if (most > (unsigned)(length >> 4) + 0x100 && (segment = allocate(most)) != 0) {
+                if (segment >= 0xA000) *was_high = 1;
+                else { release(segment); segment = 0; }
+            }
+        }
     }
     if (!segment) {
         unsigned enough = (unsigned)(length >> 4) + 0x1000;     /* (it may want some more itself, by INT 21h AH=48h) */

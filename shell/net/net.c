@@ -230,11 +230,23 @@ int popup_there(void)
 /** @brief Is there NetBIOS over the network drivers for DOS? */
 int netbeui_there(void)
 {
+    static unsigned char ncb[64];
     union REGS r;
+    struct SREGS s;
     r.x.ax = 0xF001;                    /* (w16's answers when it is bound to a card) */
     r.x.bx = 0;
     int86(0x2F, &r, &r);
-    return r.h.al == 0;
+    if (!r.h.al) return 1;
+    /* Microsoft's, which does not always answer that: NetBIOS on NDISHLP.SYS (3: no such command) */
+    if (!_dos_getvect(0x5C) || !device_there("NDISHLP$")) return 0;
+    memset(ncb, 0, sizeof ncb);
+    ncb[0] = 0x7F;
+    segread(&s);
+    s.es = FP_SEG(ncb);
+    r.x.bx = FP_OFF(ncb);
+    r.x.ax = 0x100;
+    int86x(0x5C, &r, &r, &s);
+    return ncb[1] == 3;
 }
 
 int windows_there(void)
@@ -599,7 +611,10 @@ int main(int argc, char **argv)
     getcmd(tail);
     strcpy(own_dir, argv[0]);
     *((p = strrchr(own_dir, '\\')) ? p + 1 : own_dir) = 0;
-    if (argc < 2) { help(NULL); return 0; }
+    if (argc < 2) {                     /* the window, for a person at the screen whose network is running */
+        if (!isatty(1) || !(full_there() || basic_there()) || !*user() || run_own("NETPOP.EXE", "/R")) help(NULL);
+        return 0;
+    }
     for (i = 1; i < argc; i++)
         if (asks_help(argv[i])) {
             help(argc == 2 ? NULL : argv[i == 1 ? 2 : 1]);

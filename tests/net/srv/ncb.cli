@@ -1,0 +1,74 @@
+#srv sec=2
+#full
+# commands that are none, or not without waiting
+ncb 0 7f 0 0 0 - -
+ncb 0 78 0 0 0 - -
+ncb 0 b2 0 0 0 - -
+ncb 0 b5 0 0 0 - -
+ncb 0 70 0 0 0 - -
+# names
+ncb 0 30 0 0 0 - W16TESTA
+ncb 1 b0 0 0 0 - W16TESTB
+nwait 1 80
+ncb 2 30 0 0 0 - W16TESTA
+ncb 2 36 0 0 0 - W16GROUP
+ncb 2 31 0 0 0 - NOTTHERE
+ncb 2 33 0 0 800 * -
+nstat 2
+ncb 2 33 0 0 20 * -
+# a session with ourselves
+ncb 2 10 0 0 0 W16TESTB W16TESTA
+ncb 3 91 0 0 0 * W16TESTB
+ncb 2 10 0 0 0 W16TESTB W16TESTA
+nwait 3 40
+ncb 4 95 =3 0 200 - -
+ncb 5 14 =2 0 64 - -
+nwait 4 40
+ncb 5 94 =2 0 64 - -
+ncb 4 15 =3 0 20 - -
+ncb 4 15 =3 0 200 - -
+nwait 5 40
+ncb 5 97 =2 0 300 +400 -
+ncb 4 15 =3 0 900 - -
+nwait 5 40
+ncb 4 96 0 =1 200 - -
+ncb 5 14 =2 0 22 - -
+nwait 4 40
+# (without acknowledgement: it is lost if nobody waits for it)
+ncb 4 95 =3 0 200 - -
+ncb 5 71 =2 0 33 - -
+nwait 4 40
+ncb 4 95 =3 0 200 - -
+ncb 5 c8 =2 =0 44 +100 -
+nwait 4 40
+ncb 4 14 =3 0 55 - -
+nwait 5 40
+ncb 4 15 7e 0 200 - -
+ncb 4 95 =3 0 200 - -
+ncb 5 12 =2 0 0 - -
+nwait 4 40
+ncb 4 12 =3 0 0 - -
+# datagrams
+ncb 4 a1 0 =1 200 - -
+ncb 5 20 0 =0 30 W16TESTB -
+nwait 4 40
+ncb 4 a1 0 =1 10 - -
+ncb 5 20 0 =0 30 W16TESTB -
+nwait 4 40
+ncb 5 20 0 =0 300 W16TESTB -
+ncb 4 a3 0 =1 200 - -
+ncb 5 22 0 =0 30 - -
+nwait 4 40
+# cancelled
+ncb 3 91 0 0 0 * W16TESTB
+ncancel 4 3
+nwait 3 10
+ncancel 4 3
+ncb 3 90 0 0 0 NOBODY W16TESTA
+nwait 3 100
+# nobody left
+ncb 3 91 0 0 0 * W16TESTB
+ncb 4 31 0 0 0 - W16TESTB
+nwait 3 10
+ncb 4 31 0 0 0 - W16TESTA
+ncb 4 31 0 0 0 - W16GROUP

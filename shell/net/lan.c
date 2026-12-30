@@ -488,6 +488,122 @@ int remote_clock(const char *server, struct clock *c)
     return 0;
 }
 
+#ifndef POPUP
+/* ---- domains: the formats are those of the CIFS logon draft (Leach and Naik, 1997) and of MS-RAP ---- */
+
+/** @brief Asks in a domain which computer checks its logons.
+ * @param user the one who logs on, or NULL: the domain's first computer is asked for
+ * @param server gets "\\\\COMPUTER" */
+int find_domain(const char *domain, const char *user, char *server)
+{
+    static char box[512], text[96], to[48], here[20];
+    static struct { unsigned long ms; void far *text; } what;
+    const char *mail = user ? "\\MAILSLOT\\TEMP\\NETLOGON" : "\\MAILSLOT\\NET\\GETDC000";
+    char *p;
+    int e, slot, i, n, found = 0;
+    if ((e = computer_info(INFO_COMPUTER, here, sizeof here)) != 0) return e;
+    point(mail, box);
+    r.x.ax = 0x5F4D;
+    r.x.bx = 128;                       /* the longest message, and the room for all */
+    r.x.cx = sizeof box;
+    if ((e = dos()) != 0) return e;
+    slot = r.x.ax;
+    sprintf(to, "\\\\%s\\MAILSLOT\\NET\\NETLOGON", domain);
+    for (i = 0; i < 3 && !found; i++) {
+        *(int *)text = user ? 0 : 7;
+        p = strcpy(text + 2, here) + strlen(here) + 1;
+        if (user) p = strcpy(p, user) + strlen(user) + 1;
+        p = strcpy(p, mail) + strlen(mail) + 1;
+        if (user) {                     /* how often it was asked, what we are */
+            *p++ = i;
+            *(int *)p = 1;
+            *(int *)(p + 2) = -1;
+            p += 4;
+        }
+        what.ms = 1000;
+        what.text = text;
+        point(to, &what);
+        r.x.ax = 0x5F52;
+        r.x.bx = 2;
+        r.x.cx = p - text;
+        r.x.dx = 1;
+        if ((e = dos()) != 0) break;
+        for (n = 0; n < 4 && !found; n++) {     /* (another's answer may come, too) */
+            static char answer[132];
+            memset(answer, 0, sizeof answer);
+            point("", answer);
+            r.x.ax = 0x5F50;
+            r.x.bx = slot;
+            r.x.cx = 1500;
+            r.x.dx = 0;
+            if (dos()) break;
+            p = answer + 2;
+            if (user ? *answer != 6 && *answer != 1 : *answer != 0x0C && *answer != 0x12) continue;
+            if (!user && answer[1]) p--;                /* (the draft has one byte before the name) */
+            while (*p == '\\') p++;
+            if (!*p || strlen(p) > 15) continue;
+            sprintf(server, "\\\\%s", p);
+            found = 1;
+        }
+    }
+    point("", "");
+    r.x.ax = 0x5F4E;
+    r.x.bx = slot;
+    dos();
+    return e ? e : found ? 0 : ERR_NO_SERVER;
+}
+
+/** @brief A logon is checked by a domain's computer: it knows our user from the session.
+ * @param rights gets 0 guest, 1 user, 2 administrator */
+int domain_logon(const char *server, const char *user, int *rights)
+{
+    static struct { unsigned level; char user[22], password[16], computer[16]; unsigned size, room; } words;
+    static char answer[512];
+    int e;
+    memset(&words, 0, sizeof words);
+    words.level = 1;
+    strncpy(words.user, user, 20);
+    if ((e = computer_info(INFO_COMPUTER, words.computer, sizeof words.computer)) != 0) return e;
+    words.size = 54;
+    words.room = sizeof answer;
+    memset(answer, 0, sizeof answer);
+    e = remote(server, 132, "OOWb54WrLh", "WB21BWDWWDDDDDDDzzzD", NULL, &words, sizeof words, answer, sizeof answer);
+    *rights = *(int *)(answer + 24);
+    return e ? e : *(int *)answer;
+}
+
+/** @brief The end of it, for the domain's records */
+int domain_logoff(const char *server, const char *user)
+{
+    static struct { unsigned level; char user[22], computer[16]; unsigned size, room; } words;
+    static char answer[16];
+    memset(&words, 0, sizeof words);
+    words.level = 1;
+    strncpy(words.user, user, 20);
+    computer_info(INFO_COMPUTER, words.computer, sizeof words.computer);
+    words.size = 38;
+    words.room = sizeof answer;
+    return remote(server, 133, "OOWb38WrLh", "WDW", NULL, &words, sizeof words, answer, sizeof answer);
+}
+
+/** @brief A user's home directory, "" if there is none */
+int home_directory(const char *server, const char *user, char *to, int size)
+{
+    static char words[32], answer[1024];
+    char *p;
+    int e;
+    *to = 0;
+    if (strlen(user) > 20) return 2202;
+    p = strcpy(words, user) + strlen(user) + 1;
+    *(int *)p = 11;
+    *(int *)(p + 2) = sizeof answer - 1;
+    memset(answer, 0, sizeof answer);
+    e = remote(server, 56, "zWrLh", "B21BzzzWDDzzDDWWzWzDWb21W", NULL, words, p + 4 - words, answer, sizeof answer - 1);
+    if (!e) strncat(to, text_at(answer, sizeof answer - 1, *(unsigned long *)(answer + 44)), size - 1);
+    return e;
+}
+#endif
+
 int remote_password(const char *server, const char *name, const char *old, const char *new)
 {
     static char words[64];

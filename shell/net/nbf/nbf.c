@@ -41,7 +41,7 @@ static struct link {
     u32 due;
     struct item *now;                   /* what is on its way */
 } links[LINKS];
-enum { L_ASKED = 1, L_UP = 2 };
+enum { L_ASKED = 1, L_UP = 2, L_SELF = 3 };     /* L_SELF: to this computer, without a cable */
 
 #define SESSIONS 12
 static struct session {
@@ -114,7 +114,7 @@ static void message_done(struct act *a)
     if ((n->command & 0x7F) != 0x48) { end_act(a, OK); return; }
     n->length = W(n->to);
     n->buffer = *(u8 far * far *)(n->to + 2);
-    n->number = a->s->name;
+    if (!n->number) n->number = a->s->name;
     a->s = 0;
     a->kind = 16;
     a->done = 0;
@@ -167,6 +167,16 @@ static void unnumbered(const u8 *to, u8 what, u8 data1, u16 data2, u16 x, u16 r,
     W(head + 27) = r;
     _fmemcpy(head + 29, dest, 16);
     _fmemcpy(head + 45, src, 16);
+    if (what == F_HERE && !memcmp(to, my_mac, 6) || what == F_WHERE && number_of(dest)) {       /* (we call ourselves) */
+        u8 f = frame_claim();
+        if (f == 0xFF) return;
+        memcpy(frames[f].d, head, 61);
+        frames[f].d[12] = 0;
+        frames[f].d[13] = 47;
+        frames[f].length = 61;
+        frame_put(f);
+        return;
+    }
     mac_send(head, 61, d, n, 0, 0);
 }
 
@@ -197,6 +207,7 @@ static struct link *link_to(const u8 *mac)
         memset(free, 0, sizeof *free);
         free->used = 1;
         memcpy(free->mac, mac, 6);
+        if (!memcmp(mac, my_mac, 6)) free->state = L_SELF;
     }
     return free;
 }
@@ -222,9 +233,31 @@ static void put_out(struct link *l, struct item *i)
     l->due = ticks + 8;
 }
 
+static int numbered(struct link *l, u8 fn);
+
+/** @brief The link to ourselves: what would go out comes in */
+static void pump_self(struct link *l)
+{
+    struct item *i;
+    struct frame *f;
+    u8 n;
+    while ((i = next_item(l)) != 0) {
+        if (frames_left() < 3 || (n = frame_claim()) == 0xFF) return;
+        f = frames + n;
+        memcpy(f->d + 18, i->h, 14);
+        _fmemcpy(f->d + 32, i->a, i->na);
+        _fmemcpy(f->d + 32 + i->na, i->b, i->nb);
+        f->length = 32 + i->na + i->nb;
+        i->used = 0;
+        again = 1;                      /* (it may have made room for more) */
+        if (!numbered(l, n)) { frame_free(n); i->used = 1; return; }
+    }
+}
+
 static void pump(struct link *l)
 {
     struct item *i;
+    if (l->state == L_SELF) { pump_self(l); return; }
     if (l->state != L_UP || l->out || l->their_busy || !(i = next_item(l))) return;
     l->out = 1;
     l->now = i;
@@ -597,16 +630,19 @@ static void datagram(const u8 far *dest, const u8 far *from, const u8 far *d, u1
     struct act *a, *next;
     u8 mine = broadcast ? 0xFF : number_of(dest);
     u16 limit = sequence;
+    int any = broadcast;
     if (!mine) return;
+again_any:                              /* (first who asks for this name, then who takes any) */
     for (a = acts; a < acts + ACTS; a = next) {
         next = a + 1;
-        if (!a->n || (int)(a->sequence - limit) > 0 || a->kind != (broadcast ? 23 : 21) || !broadcast && a->n->number != mine && a->n->number != 0xFF) continue;
+        if (!a->n || (int)(a->sequence - limit) > 0 || a->kind != (broadcast ? 23 : 21) || !broadcast && a->n->number != (any ? 0xFF : mine)) continue;
         _fmemcpy(a->n->to, from, 16);
         if (!broadcast) a->n->number = mine;
         if (n > a->n->length) { _fmemcpy(a->n->buffer, d, a->n->length); end_act(a, INCOMPLETE); }
         else { _fmemcpy(a->n->buffer, d, n); a->n->length = n; end_act(a, OK); }
         if (!broadcast) return;         /* (one of them gets it) */
     }
+    if (!any) { any = 1; goto again_any; }
 }
 
 static void for_all(u8 fn)
@@ -619,7 +655,7 @@ static void for_all(u8 fn)
     u16 length = (f->d[12] << 8 | f->d[13]) + 14;
     if (length < f->length) f->length = length;
     memcpy(mac, f->d + 6, 6);
-    if (f->length < 61 || W(h + 2) != 0xEFFF || !memcmp(mac, my_mac, 6)) return;
+    if (f->length < 61 || W(h + 2) != 0xEFFF || !memcmp(mac, my_mac, 6) && what != F_WHERE && what != F_HERE) return;
     switch (what) {
     case F_GROUP: case F_NAME:          /* may somebody have this name? */
         if ((n = number_of(h + 28)) != 0 && (what == F_NAME || !names[n - 1].group)) unnumbered(mac, F_MINE, 0, 0, W(h + 10), 0, h + 28, h + 28, 0, 0);
@@ -662,7 +698,7 @@ static void for_all(u8 fn)
                 s->answer_to = W(h + 10);
                 s->state = S_LINKING;
                 s->due = ticks + 180;
-                if (s->l->state == L_UP) {
+                if (s->l->state >= L_UP) {
                     new_item(s->l, s, F_BEGIN, 0x0F, 1482, s->answer_to, ++correlator);
                     s->state = S_BEGUN;
                 } else if (!s->l->state) {
