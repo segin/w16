@@ -61,8 +61,9 @@ typedef unsigned long  w_u32;
 #define W386_DPMIRM_TERM 2      /* a DOS VM's client's PSP terminate address (dpmi.c) */
 #define W386_DPMIRM_CB   3      /* 3..: the real-mode callbacks (0303h) */
 
-/* pm_go returns this when the VMM ended Windows before the System VM ran,
- * with its message (CR LF lines) in the fatal_lin buffer */
+/* exit_code when the VMM ended Windows for an error, at any time, with its
+ * message (CR LF lines) in the fatal_lin buffer; ret_ss is 0 then, and the
+ * loader goes on in fatal_exit, on a stack of its own */
 #define W386_FATAL      0xFFFF
 #define W386_FATAL_SIZE 512
 #define W386_REFSTK_SIZE 8192   /* the V86 stack for interrupts reflected from PM */
@@ -180,6 +181,7 @@ struct w386_info {
     /* where the chain of DOS's system file tables ends (the last one's
        next pointer; linear, 0 unknown): instance data */
     w_u32 sft_end_lin;
+    w_u8  fatal_busy;   /* with W386_FATAL: MS-DOS was busy, it must not be called again */
 };
 #pragma pack()
 

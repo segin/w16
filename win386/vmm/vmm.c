@@ -264,28 +264,73 @@ void trace(const char *fmt, ...)
 }
 
 /* Windows ends with a message, as Windows 3.1's WIN386 does for an
- * invalid dynamic link (ARCHITECTURE.md 12.2): before the System VM has
- * run, back to the loader, which prints it and exits; later (UNVERIFIED
- * what Windows 3.1 does then) the VMM stops with it in the trace. */
+ * invalid dynamic link (ARCHITECTURE.md 12.2): the loader prints it
+ * (ldr.c, fatal_exit) and is back in DOS, wherever Windows was. */
 static int vm_started;
+static int dying;                       /* Windows is ending for an error */
+void vm_inst_first(void);
+static u32 *pdir(void);
+static void flush_tlb(void);
+
+/** @brief To the loader, now: DOS's memory as it was when Windows started. */
+static void leave_now(void)
+{
+    if (vm_started) {                   /* (perhaps in another VM's memory) */
+        pdir()[0] = sysvm.ptab_phys | 7;
+        flush_tlb();
+        vm_inst_first();
+    }
+    vm_global_v86_free();
+    outb(0x43, 0x36);                   /* the timer as the BIOS has it */
+    outb(0x40, 0);
+    outb(0x40, 0);
+    pic_init(info->pic1_base, info->pic2_base);
+    fpu_exit();
+    to_realmode(info->rm_tramp);
+}
+
+/** @brief Windows ends for an error. A second one while the devices are told
+ *         of the end: they are not asked any more. */
+static void die(const char *before, const char *fmt, u32 *ap)
+{
+    struct vm *v;
+    if (!info->fatal_lin) for (;;) hlt();
+    if (dying) leave_now();
+    dying = 1;
+    tbuf = (char *)info->fatal_lin;
+    tbuf_len = 0;
+    vtrace(before, 0);
+    vtrace(fmt, ap);
+    vtrace("\n", 0);
+    tbuf = 0;
+    info->exit_code = W386_FATAL;
+    info->ret_ss = 0;
+    if (vm_started) {
+        /* in the middle of a call of DOS's, in any VM? */
+        if (info->sda_lin && *(u8 *)(info->sda_lin + 1)) info->fatal_busy = 1;
+        for (v = vm_list; v; v = v->next)
+            if (v->indos > 0) info->fatal_busy = 1;
+        vxd_exit(&cur_vm->r);
+    }
+    leave_now();
+}
+
+/** @brief The timer while the devices are told of the end: one that waits for
+ *         ever is not waited for (ten seconds of the CMOS clock). */
+static void dying_tick(void)
+{
+    static u32 last = ~0u, n;
+    u32 s;
+    outb(0x70, 0);
+    s = inb(0x71);
+    if (s != last) { last = s; if (++n > 10) leave_now(); }
+}
 
 void fatal(const char *fmt, ...)
 {
     trace("VMM: fatal: ");
     vtrace(fmt, (u32 *)&fmt + 1);
-    if (!vm_started && info->fatal_lin) {
-        tbuf = (char *)info->fatal_lin;
-        tbuf_len = 0;
-        vtrace(fmt, (u32 *)&fmt + 1);
-        tbuf = 0;
-        info->exit_code = W386_FATAL;
-        info->ret_ss = info->v86_ss;    /* pm_go's own frame */
-        info->ret_sp = info->v86_sp;
-        pic_init(info->pic1_base, info->pic2_base);
-        fpu_exit();
-        to_realmode(info->rm_tramp);
-    }
-    for (;;) hlt();
+    die("", fmt, (u32 *)&fmt + 1);
 }
 
 int vmm_running(void)                   /* the System VM has run */
@@ -298,7 +343,7 @@ void panic(const char *fmt, ...)
     trace("VMM panic: ");
     vtrace(fmt, (u32 *)&fmt + 1);
     trace("\n");
-    for (;;) hlt();
+    die("w16 has stopped because of an internal error:\n", fmt, (u32 *)&fmt + 1);
 }
 
 /* ---- memory: the window (all of the XMS block) ---- */
@@ -1439,6 +1484,7 @@ void __cdecl trap(struct tframe *f)
              * 8259 kept that IRQ and every lower one from then on */
             if (vpicd) {
                 irq_count[vec - IRQ_BASE]++;
+                if (dying && vec == IRQ_BASE) dying_tick();
                 r0_depth++; in_hwint++;
                 vpicd->hw_int(vec - IRQ_BASE);
                 r0_depth--; in_hwint--;

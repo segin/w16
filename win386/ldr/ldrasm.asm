@@ -50,6 +50,7 @@ _cpu_is_386:
 
 ; unsigned bp_table_off(void), rm_tramp_off(void): offsets in this segment
 global _bp_table_off, _rm_tramp_off
+extern _fatal_exit
 _bp_table_off:
         mov ax, _bp_table
         ret
@@ -331,7 +332,16 @@ rm_real:
         xor ebp, ebp
         xor eax, eax
         mov bx, [cur_info]
-        mov ss, [bx+I_RET_SS]
+        cmp word [bx+I_RET_SS], 0       ; ended for an error: no frame to go back to
+        jne .frame
+        mov ax, DGROUP
+        mov ss, ax
+        mov esp, fatal_stack + FATAL_STACK
+        xor eax, eax
+        xor ebx, ebx
+        cld
+        call _fatal_exit                ; (does not return)
+.frame: mov ss, [bx+I_RET_SS]
         movzx esp, word [bx+I_RET_SP]
         mov ax, [bx+I_EXIT_CODE]
         pop es
@@ -342,8 +352,10 @@ rm_real:
         sti
         ret
 
+FATAL_STACK     equ 2048
 segment _DATA public class=DATA use16
 global _xms_entry
+fatal_stack     times FATAL_STACK db 0
 _xms_entry      dd 0
 cur_info        dw 0
                 align 8

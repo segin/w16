@@ -1,0 +1,5 @@
+# VXDI.386: the probe VxD that fails (tests/vxd/vxdi.c), an LE VxD with no device ID
+format windows vxd
+option quiet
+option nodefaultlibs
+export VXDI_DDB.1

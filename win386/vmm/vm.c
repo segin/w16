@@ -113,6 +113,8 @@ static void inst_copy(u8 *buf, int out)
 
 void vm_inst_out(struct vm *v) { if (v->inst) inst_copy(v->inst, 1); }
 void vm_inst_in(struct vm *v) { if (v->inst) inst_copy(v->inst, 0); }
+/** @brief DOS's data as they were when Windows started (vmm.c: it ends for an error). */
+void vm_inst_first(void) { if (inst_snap) inst_copy(inst_snap, 0); }
 
 /* where the VMM reaches v's address lin (below 1 MB + 64 KB) now */
 u32 vm_lin(struct vm *v, u32 lin)

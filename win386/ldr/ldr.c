@@ -59,7 +59,7 @@ static unsigned long xms_blk_off[17], xms_blk_len[17];
 static unsigned long xms_skew;
 static unsigned char pic_mask1, pic_mask2;   /* DOS's PIC masks (pm_go) */
 static unsigned v86cb_off, v86cb_seg;   /* Enable/Disable V86 mode callback (1605h) */
-static char fatalmsg[W386_FATAL_SIZE];  /* the VMM's message when it ends Windows early */
+static char fatalmsg[W386_FATAL_SIZE];  /* the VMM's message when it ends Windows for an error */
 
 /* ---- output ---- */
 /**
@@ -69,12 +69,12 @@ static char fatalmsg[W386_FATAL_SIZE];  /* the VMM's message when it ends Window
  *        output (its WDCTRL's message came on a cleared screen; QEMU,
  *        tests/fastdisk.sh).
  */
+static int text_mode_done;
 void text_mode_once(void)
 {
-    static int done;
     union REGS r;
-    if (done) return;
-    done = 1;
+    if (text_mode_done) return;
+    text_mode_done = 1;
     r.x.ax = 0x0003;
     int86(0x10, &r, &r);
     r.h.ah = 0x0F;
@@ -1364,6 +1364,62 @@ static unsigned long bd_rm_probe(void)
     return flags;
 }
 
+static unsigned char __far dos_vectors[1024];   /* DOS's interrupt vectors before Windows */
+static unsigned dos_mcb_seg;                    /* the first free arena after the loader's blocks */
+static unsigned char dos_mcb[16];
+
+/** @brief Prints without DOS. */
+static void bios_out(const char *s)
+{
+    union REGS r;
+    for (; *s; s++) {
+        r.h.ah = 0x0E;
+        r.h.al = *s;
+        r.x.bx = 7;
+        int86(0x10, &r, &r);
+    }
+}
+
+/**
+ * @brief The VMM ended Windows for an error (its message in fatalmsg):
+ *        called from rm_tramp in real mode, interrupts off, on a stack of
+ *        its own, at whatever point Windows was. DOS gets back what
+ *        Windows had changed, the message is shown, and WIN386 ends; if
+ *        DOS was in the middle of a call, going on could damage the
+ *        disk: the computer stops with the message.
+ */
+void __cdecl fatal_exit(void)
+{
+    struct xregs x;
+    union REGS r;
+    int n;
+    _fmemcpy(MK_FP(0, 0), dos_vectors, sizeof dos_vectors);
+    _fmemcpy(MK_FP(dos_mcb_seg, 0), dos_mcb, sizeof dos_mcb);   /* KRNL386's memory is free again */
+    outp(0x21, pic_mask1);
+    outp(0xA1, pic_mask2);
+    for (n = 0; n < 64 && (inp(0x64) & 1); n++) inp(0x60);      /* keys nobody took */
+    *(unsigned __far *)MK_FP(0x40, 0x17) &= 0x00F0;             /* no Shift, Ctrl or Alt held */
+    *(unsigned __far *)MK_FP(0x40, 0x1C) = *(unsigned __far *)MK_FP(0x40, 0x1A);
+    outp(0x20, 0x20);
+    outp(0xA0, 0x20);
+    _enable();
+    text_mode_done = 0;
+    text_mode_once();
+    if (info.fatal_busy) {
+        bios_out(fatalmsg);
+        bios_out("\r\nMS-DOS was busy and cannot go on. Start the computer again.\r\n");
+        for (;;) ;
+    }
+    x.ax = 0x0400; xms_call(&x);        /* global A20 off */
+    xms_free_all();
+    swap_cleanup();
+    out(fatalmsg);
+    broadcast_1606();
+    r.x.ax = 0x4CFF;                    /* UNVERIFIED exit code */
+    intdos(&r, &r);
+    for (;;) ;
+}
+
 int main(int argc, char **argv)
 {
     union REGS r;
@@ -1777,17 +1833,12 @@ int main(int argc, char **argv)
      * ExitWindows the masks were DOS's) */
     pic_mask1 = (unsigned char)inp(0x21);
     pic_mask2 = (unsigned char)inp(0xA1);
-    if (pm_go(&info) == (int)W386_FATAL) {
-        outp(0x21, pic_mask1);
-        outp(0xA1, pic_mask2);
-        /* the VMM ended Windows before the System VM ran: its message */
-        x.ax = 0x0400; xms_call(&x);
-        xms_free_all();
-        swap_cleanup();
-        out(fatalmsg);
-        broadcast_1606();
-        return 0xFF;                    /* UNVERIFIED exit code */
-    }
+    /* (what fatal_exit puts back) */
+    _fmemcpy(dos_vectors, MK_FP(0, 0), sizeof dos_vectors);
+    for (dos_mcb_seg = _psp - 1; *(char __far *)MK_FP(dos_mcb_seg, 0) == 'M' && *(unsigned __far *)MK_FP(dos_mcb_seg, 1); )
+        dos_mcb_seg += *(unsigned __far *)MK_FP(dos_mcb_seg, 3) + 1;
+    _fmemcpy(dos_mcb, MK_FP(dos_mcb_seg, 0), sizeof dos_mcb);
+    pm_go(&info);
     /* ---- from here on: V86 mode, the System VM ---- */
     code = run_kernel();
     code = pm_exit(code);

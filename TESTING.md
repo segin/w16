@@ -631,6 +631,8 @@ for Standard mode), and prints its logs; `tools/dpmicmp.sh KIND REF DIR`
 compares two runs, leaving out the INFO and MEM lines (the case
 `win386dpmi`, ARCHITECTURE.md 12.16).
 
+Windows ending for an error: `tests/diecmp.sh OUTDIR [HOW...]` (w16's tree under QEMU with a driver that fails in ten ways; DOS must be back as after a normal end).
+
 What Windows leaves DOS with: `tests/dosstrun.sh OUTDIR MODE [x|dosbox]`
 (MODE `ms`, `w16` or `tree`) runs DOSST.EXE (`tests/dos/dosst.c`: the
 interrupt vectors and whose memory they point into, the MCB chain with the
