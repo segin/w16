@@ -10,10 +10,11 @@ enum {
     DONE = -2,                  /**< no error, and nothing more to say: exit code 0 */
     ERR_SYNTAX = -1,            /**< the command line: exit code 255 */
     ERR_NOT_SUPPORTED = 50,
-    ERR_NOT_STARTED = 2184, ERR_BAD_SERVICE = 2185, ERR_CANNOT_STOP = 2191,
+    ERR_ALREADY = 2182, ERR_ALL_ALREADY = 2183, ERR_NOT_STARTED = 2184, ERR_BAD_SERVICE = 2185, ERR_CANNOT_STOP = 2191,
     ERR_NO_QUEUE = 2150, ERR_NO_JOB = 2151, ERR_NO_CONNECTION = 2250,
-    ERR_NO_WORKSTATION = 3521, ERR_ONLY_FULL = 3652, ERR_IN_WINDOWS = 3545, ERR_NO_NETWORK = 3653,
+    ERR_NO_WORKSTATION = 3521, ERR_ONLY_FULL = 3652, ERR_IN_WINDOWS = 3545, ERR_NO_NETWORK = 3653, ERR_NO_IFSHLP = 3658, ERR_NO_NDISHLP = 3659,
     ERR_NOT_LOGGED_ON = 3672, ERR_NO_MATCH = 3728, ERR_NO_ANSWER = 3757, ERR_NO_TIME = 3912, ERR_NO_DRIVES = 4872, ERR_NO_LIST = 6118,
+    ERR_DRIVER = 7301, ERR_BLOCK_DRIVER = 7302, ERR_NO_ADAPTER = 7321, ERR_NO_TRANSPORT = 7323, ERR_NO_NETBIOS = 7361, ERR_NETBEUI_USED = 7362,
     ERR_NO_DOMAIN = 7363, ERR_SHORT_PASSWORD = 7382, ERR_PLAIN_PASSWORD = 7383, ERR_BAD_RULES = 7385
 };
 
@@ -78,6 +79,28 @@ int log_on(const char *name, const char *password);
 int saved_password(const char *remote, char *to, int size);
 /** @brief Keeps a password there. @param whole_server for all this computer shares */
 void save_password(const char *remote, const char *password, int whole_server);
+
+/* What is running */
+int device_there(const char *name);
+int basic_there(void);
+int popup_there(void);
+int netbeui_there(void);
+int windows_there(void);
+/** @brief Runs a program of this program's directory. @return its exit code, -1: it is not there */
+int run_own(const char *name, const char *arguments);
+/** @brief Lets Microsoft's NET.EXE do a command, when it is there as NETMS.EXE. @return its exit code, or -1 */
+int run_theirs(const char *arguments);
+/** @brief A setting as a list: its next part, in capitals. @return 0: no more */
+int next_part(char **list, char *to, int size);
+
+/** @brief The services (start.c) */
+enum { S_WORKSTATION = 1, S_FULL, S_BASIC, S_POPUP, S_NETBEUI, S_NETBIND, S_NETCARD };
+/** @brief The service with this name or this beginning of one. @return 0: none, or more than one */
+int service_id(const char *name);
+int start(int service);
+int start_defaults(void);
+int stop(int service);
+int initialize(void);
 
 /* The commands that need the redirector (cmds.c): 0, DONE or an error */
 int config(void);

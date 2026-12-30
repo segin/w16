@@ -8,6 +8,7 @@
  */
 #include <ctype.h>
 #include <dos.h>
+#include <io.h>
 #include <process.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -15,6 +16,7 @@
 #include <string.h>
 #include "net.h"
 #include "lan.h"
+#include "load.h"
 
 #define WIDTH 79                        /* columns of a line */
 
@@ -186,7 +188,7 @@ static int take_apart(int argc, char **argv, const struct option *options, int m
 
 /* ---- what is running ---- */
 
-static int device_there(const char *name)
+int device_there(const char *name)
 {
     int f;
     if (_dos_open(name, 0, &f)) return 0;
@@ -209,10 +211,10 @@ static char answer[0x800];
 int full_there(void) { return call_21(0x5F44, 0, sizeof answer, answer); }
 
 /** @brief The basic one knows only who is logged on. */
-static int basic_there(void) { return call_2f(0x1180, 256, answer); }
+int basic_there(void) { return call_2f(0x1180, 256, answer); }
 
 /** @brief Is the pop-up loaded? It answers one of INT 2Fh's functions C0h to FFh. */
-static int popup_there(void)
+int popup_there(void)
 {
     union REGS r;
     unsigned n;
@@ -226,7 +228,7 @@ static int popup_there(void)
 }
 
 /** @brief Is there NetBIOS over the network drivers for DOS? */
-static int netbeui_there(void)
+int netbeui_there(void)
 {
     static unsigned char ncb[64];
     union REGS r;
@@ -242,7 +244,7 @@ static int netbeui_there(void)
     return r.h.al == 3 || ncb[1] == 3;
 }
 
-static int windows_there(void)
+int windows_there(void)
 {
     union REGS r;
     r.x.ax = 0x1600;
@@ -343,14 +345,35 @@ int write_setting(const char *section, const char *key, const char *value)
 
 /* ---- the commands ---- */
 
-/** @brief Lets Microsoft's NET.EXE do it, when it is there as NETMS.EXE. @return its exit code, or -1 */
-static int hand_over(void)
+/** @brief Runs a program of this program's directory with its output where ours goes. */
+int run_own(const char *name, const char *arguments)
 {
     static char program[96];
+    int e;
     fflush(stdout);
-    sprintf(program, "%sNETMS.EXE", own_dir);
-    return spawnl(P_WAIT, program, program, tail, NULL);
+    sprintf(program, "%s%s", own_dir, name);
+    low_memory(1);
+    e = spawnl(P_WAIT, program, program, arguments, NULL);
+    low_memory(0);
+    return e < 0 ? e : e & 0xFF;        /* (above it is how it ended: 3 for one that stays) */
 }
+
+int run_theirs(const char *arguments)
+{
+    int e, nul, out;
+    fflush(stdout);                     /* (what it says is ours to say) */
+    if (_dos_open("NUL", 1, &nul)) return -1;
+    out = dup(1);
+    dup2(nul, 1);
+    e = run_own("NETMS.EXE", arguments);
+    dup2(out, 1);
+    close(out);
+    _dos_close(nul);
+    return e;
+}
+
+/** @brief Lets Microsoft's NET.EXE do it, when it is there as NETMS.EXE. @return its exit code, or -1 */
+static int hand_over(void) { return run_own("NETMS.EXE", tail); }
 
 /** @brief A command that needs a network. */
 static int needs_network(int otherwise)
@@ -402,7 +425,7 @@ static int is_device(const char *s) { return isalpha(s[0]) && s[1] == ':' && !s[
 
 static int do_diag(void) { return needs_network(ERR_NO_NETWORK); }
 
-static int do_init(void) { return windows_there() ? ERR_IN_WINDOWS : needs_network(ERR_NO_NETWORK); }
+static int do_init(void) { return windows_there() ? ERR_IN_WINDOWS : initialize(); }
 
 static int do_logon(void) { return own(logon); }
 
@@ -445,13 +468,14 @@ static int do_use(void)
 }
 
 static const struct { const char *name; int id; } services[] = {
-    { "WORKSTATION", 1 }, { "RDR", 1 }, { "REDIR", 1 }, { "WKSTA", 1 }, { "WRKSTA", 1 },
-    { "FULL", 2 }, { "ENHANCED", 2 }, { "ENHRDR", 2 }, { "BASIC", 3 }, { "STANDARD", 3 }, { "STDRDR", 3 },
-    { "POPUP", 4 }, { "NETPOP", 4 }, { "NETBEUI", 5 }, { "NETBIOS", 5 }, { "NETBIND", 6 }, { "BIND", 6 }, { "NETCARD", 7 }
+    { "WORKSTATION", S_WORKSTATION }, { "RDR", S_WORKSTATION }, { "REDIR", S_WORKSTATION }, { "WKSTA", S_WORKSTATION },
+    { "WRKSTA", S_WORKSTATION }, { "FULL", S_FULL }, { "ENHANCED", S_FULL }, { "ENHRDR", S_FULL }, { "BASIC", S_BASIC },
+    { "STANDARD", S_BASIC }, { "STDRDR", S_BASIC }, { "POPUP", S_POPUP }, { "NETPOP", S_POPUP }, { "NETBEUI", S_NETBEUI },
+    { "NETBIOS", S_NETBEUI }, { "NETBIND", S_NETBIND }, { "BIND", S_NETBIND }, { "NETCARD", S_NETCARD }
 };
 
 /** @brief The service with this name or this beginning of one. @return 0: none, or more than one */
-static int service(const char *name)
+int service_id(const char *name)
 {
     int i, id = 0;
     for (i = 0; i < sizeof services / sizeof *services; i++)
@@ -480,26 +504,22 @@ static int do_start(void)
             say("No network services are started.\n");
         return 0;
     }
-    if (nwords && !service(words[0])) return ERR_BAD_SERVICE;
+    if (nwords && !service_id(words[0])) return ERR_BAD_SERVICE;
     if (windows_there()) return ERR_IN_WINDOWS;
     /* (NET START in AUTOEXEC.BAT: nothing, when SYSTEM.INI has nothing for DOS) */
     if (!nwords && !device_there("PROTMAN$") && !setting("network", "autostart", value, sizeof value) &&
         !(setting("network drivers", "LoadRMDrivers", value, sizeof value) && !stricmp(value, "yes")))
         exit(0);
-    return needs_network(ERR_NO_NETWORK);
+    return nwords ? start(service_id(words[0])) : start_defaults();
 }
 
 static int do_stop(void)
 {
-    int id = nwords ? service(words[0]) : 0, full, basic;
-    if (nwords && (!id || id == 7)) return ERR_BAD_SERVICE;
-    if (id == 6) return ERR_CANNOT_STOP;
-    full = full_there();
-    basic = !full && basic_there();
-    if (windows_there()) return !id ? ERR_IN_WINDOWS : id <= 3 && (full || basic) ? ERR_CANNOT_STOP : ERR_NOT_STARTED;
-    if (!(full && id <= 2 || basic && (id <= 1 || id == 3) || (!id || id == 4) && popup_there() || (!id || id == 5) && netbeui_there()))
-        return ERR_NOT_STARTED;
-    return needs_network(ERR_NO_NETWORK);
+    int id = nwords ? service_id(words[0]) : 0;
+    if (nwords && (!id || id == S_NETCARD)) return ERR_BAD_SERVICE;
+    if (id == S_NETBIND) return ERR_CANNOT_STOP;
+    if (windows_there()) return !id ? ERR_IN_WINDOWS : id <= S_BASIC && (full_there() || basic_there()) ? ERR_CANNOT_STOP : ERR_NOT_STARTED;
+    return stop(id);
 }
 
 static const struct command {
@@ -581,6 +601,8 @@ int main(int argc, char **argv)
     const struct error *e;
     char *p;
     int i, code;
+    /* (START and INITIALIZE leave something resident) */
+    if (argc > 1 && strchr("SsIi", *argv[1]) && (code = go_high(argv[0])) != 0) { printf("Error %d: there is not enough memory available.\n", code); return code; }
     getcmd(tail);
     strcpy(own_dir, argv[0]);
     *((p = strrchr(own_dir, '\\')) ? p + 1 : own_dir) = 0;

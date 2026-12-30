@@ -13,11 +13,13 @@
  * "@screen": from here on programs have the keyboard and the screen themselves;
  * "@enter": from here on 100 more Enters follow what a program gets to read (NUL
  * never ends a password, and Microsoft's NET.EXE then waits for ever);
+ * "@devices": the names in DOS's chain of drivers; "@memory": the blocks of memory;
  * "@lines FILE TEXT": the file's lines with that text (capitals or not);
  * "@bytes FILE HEX...": writes a file.
  */
 #include <dos.h>
 #include <fcntl.h>
+#include <i86.h>
 #include <io.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -68,6 +70,38 @@ static int run(const char *prog, const char *tail, const char *input)
     dup2(k0, 0); dup2(k1, 1); dup2(k2, 2);
     close(k0); close(k1); close(k2);
     return code;
+}
+
+static void devices(void)
+{
+    union REGS r;
+    struct SREGS s;
+    char far *d, t[60];
+    int n = 0;
+    r.h.ah = 0x52;
+    segread(&s);
+    intdosx(&r, &r, &s);
+    for (d = MK_FP(s.es, r.x.bx + 0x22); FP_OFF(d) != 0xFFFF && n < 40; d = *(char far * far *)d, n++) {
+        sprintf(t, "%04x:%04x %04x %.8Fs\r\n", FP_SEG(d), FP_OFF(d), *(unsigned far *)(d + 4), *(int far *)(d + 4) < 0 ? d + 10 : (char far *)"(disks)");
+        put(t);
+    }
+}
+
+static void memory(void)
+{
+    union REGS r;
+    struct SREGS s;
+    unsigned at;
+    char far *m, t[60];
+    r.h.ah = 0x52;
+    segread(&s);
+    intdosx(&r, &r, &s);
+    for (at = *(unsigned far *)MK_FP(s.es, r.x.bx - 2); ; at += *(unsigned far *)(m + 3) + 1) {
+        m = MK_FP(at, 0);
+        sprintf(t, "%c %04x owner %04x %5u paragraphs %.8Fs\r\n", *m, at + 1, *(unsigned far *)(m + 1), *(unsigned far *)(m + 3), *(unsigned far *)(m + 1) ? m + 8 : (char far *)"");
+        put(t);
+        if (*m != 'M') break;
+    }
 }
 
 /** @brief A file's lines that have a text in them. @param args FILE TEXT */
@@ -171,6 +205,8 @@ int main(int argc, char **argv)
         }
         if (!strncmp(line, "@show ", 6)) { show(line + 6); continue; }
         if (!strncmp(line, "@wait ", 6)) { sleep(atoi(line + 6)); continue; }
+        if (!strncmp(line, "@devices", 8)) { devices(); continue; }
+        if (!strncmp(line, "@memory", 7)) { memory(); continue; }
         if (!strncmp(line, "@lines ", 7)) { lines(line + 7); continue; }
         if (!strncmp(line, "@bytes ", 7)) { bytes(line + 7); continue; }
         if (!strncmp(line, "@del ", 5)) { remove(line + 5); continue; }

@@ -2382,10 +2382,13 @@ $(DOS)/FILECLI.EXE: tests/net/filecli.c
 	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file $(B)/tests/filecli.o
 dos: $(DOS)/FILECLI.EXE
 # NET.EXE (shell/net/): the network's command for DOS (tests/net/netcmp.sh)
-$(B)/shell/net/%.o: shell/net/%.c shell/net/net.h shell/net/lan.h shell/net/pwl.h
+$(B)/shell/net/%.o: shell/net/%.c shell/net/net.h shell/net/lan.h shell/net/pwl.h shell/net/load.h
 	@mkdir -p $(@D)
 	$(WCC) -q -zq -bt=dos -ml -0 -s -os -wx -i=$(WATCOM)/h -fo=$@ $<
-NET_O := $(patsubst %,$(B)/shell/net/%.o,net nettext cmds logon lan pwl)
+NET_O := $(patsubst %,$(B)/shell/net/%.o,net nettext cmds logon start load loada lan pwl)
+$(B)/shell/net/%.o: shell/net/%.asm
+	@mkdir -p $(@D)
+	$(NASM) -f obj -o $@ $<
 $(DOS)/NET.EXE: $(NET_O)
 	@mkdir -p $(@D)
 	$(WLINK) option quiet format dos name $@ option stack=6144 \

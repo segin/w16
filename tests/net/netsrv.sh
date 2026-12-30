@@ -12,7 +12,7 @@
 # is read from the input until Enter: with NUL Microsoft's never ends.)
 # NETSRV_KEYS=T:KEY+KEY;...: keys typed at those seconds (after @screen).
 # SCRIPT.cli: calls on files instead (tests/net/filecli.c), which compare the redirectors
-# themselves: Microsoft's BASIC, and w16's NETRDR.EXE on Microsoft's NetBEUI.
+# themselves: Microsoft's BASIC, and w16's NETRDR.EXE on Microsoft's NetBEUI, started by w16's NET.EXE.
 # NETSRV_RDR=1: w16's redirector for w16's NET.EXE in the other scripts, too.
 # NETSRV_REDIR=BASIC: the small redirector (another OUTDIR, then).
 # Errors' texts are w16's own: the numbers are compared. SCRIPT.fix (sed): what is another on purpose. Exit code = failures.
@@ -45,7 +45,8 @@ run1() {
     fi
     if [ "$2" = own ] && { [ -n "$RDR" ] || [ -f "$root/tests/net/srv/$1.cli" ]; }; then    # (w16's redirector, with its NET.EXE)
         extra=$extra,file=$root/build/dos/NETRDR.EXE
-        sed -i 's/^\(.*\)NET.EXE START \(BASIC\|FULL\).*/\1NET.EXE START NETBEUI \/YES > C:\\START.LOG\nC:\\NETRDR.EXE \/N:CLI \/G:WORKGROUP >> C:\\START.LOG/; s/NET.EXE \(LOGON\|USE\)/WNET.EXE \1/' "$d/GO.BAT"
+extra=$extra=WINDOWS/NETRDR.EXE,file=$root/.tools/ref/wfw311t/cdrive/WINDOWS/NET.EXE=WINDOWS/NETMS.EXE     # (for NetBEUI)
+        sed -i 's/NET.EXE START FULL/NET.EXE START BASIC/; s/NET.EXE \(START\|LOGON\|USE\)/WNET.EXE \1/' "$d/GO.BAT"
     fi
     LAN_PORT=$((21000 + $(printf %s "$out$1$2" | cksum | cut -d' ' -f1) % 20000)) LAN_UNTIL=CLI \
     LAN_FETCH="NETRUN.OUT START.LOG" "$root/tests/smb/lan.py" "$d/lan" "$secs" \
