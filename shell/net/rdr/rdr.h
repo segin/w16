@@ -176,6 +176,11 @@ int full_21(struct regs far *g);
 
 /** @brief One of DOS's own functions, INT 2Fh AH=12h, with ES:DI */
 extern u32 call_2f12(int function, void far *sft);
+/** @brief IFSHLP.SYS's far entry, 0: it is not there. Its functions 6 and 7 tell Windows's network that a redirector
+ * of DOS has the network, and that it has it no more. */
+extern void far *helper;
+extern void call_helper(int function);
+#pragma aux call_helper = "push bp" "push ax" "call dword ptr helper" "add sp,2" "pop bp" parm [ax] modify exact [ax bx cx dx si di es];
 /** @brief Takes the interrupts; gives them back (0: another program has one of them now). */
 extern void hook(void);
 extern int unhook(void);

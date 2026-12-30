@@ -31,6 +31,24 @@ static u16 loaded(void)
     return r.x.ax == 0x5716 ? r.x.bx : 0;
 }
 
+/** @brief Finds IFSHLP.SYS (its IOCTL: E970h, 3734h, answered with another number and an address). */
+static void find_helper(void)
+{
+    static struct { u16 a, b; void far *entry; } q = { 0xE970, 0x3734, 0 };
+    union REGS r;
+    struct SREGS s;
+    int f;
+    if (_dos_open("IFS$HLP$", 0, &f)) return;
+    segread(&s);
+    r.x.ax = 0x4402;
+    r.x.bx = f;
+    r.x.cx = 8;
+    r.x.dx = (unsigned)&q;
+    intdosx(&r, &r, &s);
+    if (!r.x.cflag && q.a == 0x3734 && q.b == 0xEF70) helper = q.entry;
+    _dos_close(f);
+}
+
 static int ask_end(void)
 {
     union REGS r;
@@ -66,6 +84,8 @@ int main(int argc, char **argv)
     if (loaded()) return 3;
     if (dos_start()) return 2;
     if ((e = nb_start()) != 0) return e == 52 ? 4 : 1;
+    find_helper();
+    if (helper) call_helper(6);
     hook();
 #ifdef FULL
     mail_start();

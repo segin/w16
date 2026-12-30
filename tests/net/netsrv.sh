@@ -50,12 +50,23 @@ extra=$extra=WINDOWS/NETRDR.EXE,file=$root/.tools/ref/wfw311t/cdrive/WINDOWS/NET
         sed -i "s/NET.EXE START BASIC/NET.EXE START FULL/; s/NET.EXE START FULL/NET.EXE START $r/" "$d/GO.BAT"
         sed -i ' s/NET.EXE \(START\|LOGON\|USE\)/WNET.EXE \1/' "$d/GO.BAT"
     fi
+    # (#windows NAME: then Windows is started, and SMBCLI.EXE does tests/scripts/smbcli/NAME.txt in it)
+    win=$(sed -n 's/^#windows //p' "$root/tests/net/srv/$1".[ct][lx][it] 2>/dev/null | head -1)
+    if [ -n "$win" ]; then
+        "$root/tests/mk.sh" build/dos/SMBCLI.EXE > /dev/null
+        sed '/^use /d; s/$/\r/' "$root/tests/scripts/smbcli/$win.txt" > "$d/SMBCLI.TXT"
+        extra=$extra,prog=$root/build/dos/SMBCLI.EXE,file=$d/SMBCLI.TXT
+        for t in 30 40 50 60 70 80 90 100 110; do extra=$extra,keys=$t:ret; done     # (its notice that DOS has the network)
+        printf '%s\n' 'CD \WINDOWS' 'PATH C:\WINDOWS' 'WIN /3 > C:\WIN.OUT' 'CD \' 'C:\FILECLI.EXE C:\SCRIPT.CLI > C:\AFTER.OUT' 'COPY /B C:\NETRUN.OUT+C:\WIN.OUT+C:\SMBCLI.LOG+C:\AFTER.OUT C:\ALL.OUT > NUL' 'COPY /B C:\ALL.OUT C:\NETRUN.OUT > NUL' > "$d/win.bat"
+        sed -i "/^C:.NETRUN.EXE/r $d/win.bat" "$d/GO.BAT"
+        sed -i 's/ T: / X: /; s/T:/X:/' "$d/NETRUN.TXT"
+    fi
     # (#srv OPTION=VALUE... in the script: the server is smbsrv.py, W16HOST, with NetBEUI alone)
     srv=$(sed -n 's/^#srv //p' "$root/tests/net/srv/$1".[ct][lx][it] 2>/dev/null | head -1)
     guests="SRV,stop=$secs,prog=$root/build/dos/SMBSHARE.EXE"; late=45
     if [ -n "$srv" ]; then
         guests=; late=0; export LAN_SMBSRV="$srv"
-        sed -i 's/ T: \\\\SRV\\SMBT/ T: \\\\W16HOST\\DATA/; s/READY.TXT/HELLO.TXT/' "$d/GO.BAT" "$d/NETRUN.TXT"
+        sed -i 's/ \([TX]\): \\\\SRV\\SMBT/ \1: \\\\W16HOST\\DATA/; s/READY.TXT/HELLO.TXT/' "$d/GO.BAT" "$d/NETRUN.TXT"
     fi
     # (#logon PASSWORD; #full: the large redirectors)
     pw=$(sed -n 's/^#logon //p' "$root/tests/net/srv/$1".[ct][lx][it] 2>/dev/null | head -1)

@@ -129,8 +129,8 @@ int dos_start(void)
         dos.name1 = 0x292;
         dos.name2 = 0x294;
     }
-    dos.xact = dos.version < 0x0500 ? 0x2D4 : 0x2DD;
-    dos.xmode = dos.version < 0x0500 ? 0x2D7 : 0x2E1;
+    dos.xact = 0x2DD;                   /* (4.00 has the first at 2D4h, too) */
+    dos.xmode = 0x2E1;
     at = vmm_temp_v86(256, 0);
     if (at) {
         if (at >= CB_HIGH_LINEAR(sys_vm))

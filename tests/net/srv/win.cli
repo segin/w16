@@ -1,0 +1,7 @@
+#srv sec=2 oplock=0
+#full
+#windows files
+# (before Windows and after it:) the drive of DOS's network
+attr X:\HELLO.TXT
+sum X:\HELLO.TXT 100
+dir X:\*.* 0

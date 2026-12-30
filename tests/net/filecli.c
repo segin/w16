@@ -22,6 +22,7 @@
  *   setup N TEXT, setmode N MODE, prn N   5E02h, 5E04h; 5E03h and 5E05h
  *   mmake NAME SIZE, minfo, mread MS, mdel, mwrite NAME TEXT CLASS   mailslots: 5F4Dh to 5F52h
  *   cds X, sft H            what is in DOS's tables
+ *   sda FROM N              bytes of DOS's swappable data area
  *   sleep TICKS
  */
 #include <dos.h>
@@ -497,7 +498,14 @@ static void one(void)
     else if (is("rapc")) remote();
     else if (w[0][0] == 'm' && strcmp(w[0], "md")) mail();
     else if (is("svcs") || is("svc") || is("setup") || is("setmode") || is("prn")) others();
-    else if (is("sleep")) {
+    else if (is("sda")) {
+        unsigned char far *p;
+        r.x.ax = 0x5D06;
+        segread(&s);
+        intdosx(&r, &r, &s);
+        p = MK_FP(s.ds, r.x.si + (unsigned)num(1));
+        for (i = 0; i < num(2); i++) printf("%s%02x", i % 16 ? " " : "\n    ", p[i]);
+    } else if (is("sleep")) {
         unsigned long far *clock = MK_FP(0x40, 0x6C), from = *clock;
         while (*clock - from < num(1) && *clock >= from) ;
     } else printf("?");

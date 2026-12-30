@@ -32,6 +32,8 @@ _busy:  db 0, 0
         push si
         push di
         cld
+        mov ax, 8005h                   ; (Windows: one virtual machine at a time)
+        int 2Ah
         mov ax, DGROUP
         mov ds, ax
         cmp byte [_busy], 0             ; (one at a time: DOS itself, and what it calls)
@@ -53,8 +55,12 @@ _busy:  db 0, 0
         mov sp, [saved]
         sti
         dec byte [_busy]
+        push ax
+        mov ax, 8105h
+        int 2Ah
+        pop ax
         or ax, ax
-        jz %%old
+        jz %%not
         pop di
         pop si
         pop bp
@@ -65,7 +71,9 @@ _busy:  db 0, 0
         pop ds
         pop es
         iret
-%%old:
+%%old:  mov ax, 8105h
+        int 2Ah
+%%not:
         pop di
         pop si
         pop bp

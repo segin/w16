@@ -56,8 +56,8 @@ int dos_start(void)
     cds = *(u8 far * far *)(lists + 0x16);
     drives = lists[0x21];
     cds_size = dos4 ? 0x58 : 0x51;
-    at_name1 = dos4 ? 0x9E : 0x92;
-    at_name2 = dos4 ? 0x11E : 0x112;
+    at_name1 = dos4 ? 0x292 : 0x27C;    /* (where the names' places are) */
+    at_name2 = at_name1 + 2;
     at_search = dos4 ? 0x19E : 0x192;
     at_found = dos4 ? 0x1B3 : 0x1A7;
     at_attr = dos4 ? 0x24D : 0x23A;
@@ -174,7 +174,8 @@ static struct conn *conn_of_name(u16 at, char *path)
     char *p;
     int i;
     name_error = 0;
-    _fstrncpy(name, (char far *)sda + at, LONGEST - 1);
+    at = W(sda + at);
+    _fstrncpy(name, (char far *)MK_FP(FP_SEG(sda), at), LONGEST - 1);
     if (name[1] == ':') {
         if (!(c = conn_of_drive(name[0]))) return 0;
         p = name + 2;
@@ -188,7 +189,7 @@ static struct conn *conn_of_name(u16 at, char *path)
             char *q = strchr(name + 2, '\\');
             if (q && !strcmp(q, "\\PIPE")) {               /* \\COMPUTER\PIPE\NAME: below its IPC$ */
                 strcpy(q, "\\IPC$");
-                _fstrncpy(name + 64, (char far *)sda + at + (q - name), LONGEST - 65);
+                _fstrncpy(name + 64, (char far *)MK_FP(FP_SEG(sda), at + (q - name)), LONGEST - 65);
                 strcpy(path, name + 64);
                 if ((c = conn_find("", name)) != 0) return c;
                 return (name_error = conn_add("", name, "", 1, 0, &c)) != 0 ? 0 : c;
@@ -289,19 +290,26 @@ static int create_file(u8 far *f, struct conn *c, u16 attr, u16 mode, int only_n
 /** @brief INT 21h AH=6Ch */
 static int extended_open(u8 far *f, struct conn *c, struct regs far *g)
 {
-    u16 action = W(sda + 0x2DD), attr = W(sda + 0x2DF), mode = W(sda + 0x2E1);
+    u16 action = W(sda + 0x2DD), attr = W(sda + 0x2DF), mode = W(sda + 0x2E1), did;
     struct found how;
     int e = smb_get_attr(c, path1, &how);
     if (!e && how.attr & 0x18) return E_ACCESS;
     if (!e) {
         if (!(action & 3)) return E_EXISTS;
-        g->cx = action & 1 ? 1 : 3;
-        return action & 1 ? open_file(f, c, mode) : create_file(f, c, attr, mode, 0);
+        did = action & 1 ? 1 : 3;
+        e = did == 1 ? open_file(f, c, mode) : create_file(f, c, attr, mode, 0);
+        goto end;
     }
     if (e != E_FILE) return e;
     if (!(action & 0x10)) return E_FILE;
-    g->cx = 2;
-    return create_file(f, c, attr, mode, 1);
+    did = 2;
+    e = create_file(f, c, attr, mode, 1);
+end:
+    if (!e) {                           /* (DOS does not hand it on: into the program's own CX, on its stack) */
+        g->cx = did;
+        W(*(u8 far * far *)(sda + 0x264) + 4) = did;
+    }
+    return e;
 }
 
 static int close_file(u8 far *f, struct conn *c)
@@ -466,6 +474,8 @@ static void get_text(char *to, const char far * far *from, int size)
     to[i] = 0;
 }
 
+void far *helper;
+
 /** @brief Ends everything. @return 0: another program has taken our interrupts */
 static int end_all(void)
 {
@@ -474,6 +484,7 @@ static int end_all(void)
 #ifdef FULL
     mail_stop();
 #endif
+    if (helper) call_helper(7);
     print_all();
     for (i = 0; i < CONNS; i++)
         if (conns[i].used) {

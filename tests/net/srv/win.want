@@ -1,0 +1,142 @@
+@NET USE X: \\W16HOST\DATA
+The command completed successfully.
+= 0
+C:\FILECLI.EXE C:\SCRIPT.CLI
+attr X:\HELLO.TXT: ok 20
+sum X:\HELLO.TXT 100: ok 16 bytes, sum 15c6788c, ok
+dir X:\*.* 0: 
+    HELLO.TXT    20 00000016
+    STALE.TXT    20 00001450
+    RDONLY.TXT   21 0000000e
+    BIG.BIN      20 00030d40
+    4 found, sum 21fddecc, then error 12
+= 0
+# end
+sleep 1500: 
+creat 1 X:\A.TXT 0: ok
+write 1 200 1: ok 200
+seek 1 0 10: ok 10
+write 1 10 77: ok 10
+seek 1 0 0: ok 0
+read 1 400: ok 200 bytes, sum ff60 01080f161d242b323940474e555c636a
+seek 1 2 0: ok 200
+seek 1 2 fffffff0: ok 1f0
+read 1 40: ok 10 bytes, sum 0c68 9299a0a7aeb5bcc3cad1d8dfe6edf4fb
+seek 1 1 0: ok 200
+seek 1 1 fffffff8: ok 1f8
+read 1 40: ok 8 bytes, sum 0714 cad1d8dfe6edf4fb
+seek 1 0 300: ok 300
+write 1 5 9: ok 5
+seek 1 0 1f8: ok 1f8
+read 1 200: ok 10d bytes, sum 0787 cad1d8dfe6edf4fb0000000000000000
+seek 1 0 100: ok 100
+cut 1: ok 0
+seek 1 2 0: ok 100
+seek 1 0 400: ok 400
+cut 1: ok 0
+seek 1 2 0: ok 400
+commit 1: ok
+close 1: ok
+attr X:\A.TXT: ok 20
+open 1 X:\A.TXT 0: ok
+write 1 10 1: error 5/3/3
+read 1 10: ok 10 bytes, sum 0358 01080f161d242b323940474e555c636a
+close 1: ok
+open 1 X:\A.TXT 1: ok
+read 1 10: error 5/3/3
+write 1 10 3: ok 10
+close 1: ok
+open 1 X:\A.TXT 2: ok
+sftime 1 1d21 4a00: ok
+ftime 1: ok 1d21 4a00
+close 1: ok
+open 1 X:\A.TXT 2: ok
+ftime 1: ok 1d21 4a00
+close 1: ok
+open 1 X:\A.TXT 42: ok
+open 2 X:\A.TXT 42: ok
+write 1 10 5: ok 10
+seek 2 0 0: ok 0
+read 2 10: ok 10 bytes, sum 0398 050c131a21282f363d444b525960676e
+seek 1 0 0: ok 0
+write 1 10 6: ok 10
+seek 2 0 0: ok 0
+read 2 10: ok 10 bytes, sum 03a8 060d141b222930373e454c535a61686f
+lock 1 0 20: ok
+seek 2 0 0: ok 0
+read 2 10: error 33/10/2 (ax 5)
+write 2 10 0: error 33/10/2 (ax 5)
+lock 2 10 10: error 33/10/2
+lock 2 20 10: ok
+unlock 1 0 20: ok
+unlock 1 0 20: error 158/10/2 (ax 33)
+seek 2 0 0: ok 0
+read 2 10: ok 10 bytes, sum 03a8 060d141b222930373e454c535a61686f
+close 1: ok
+close 2: ok
+open 1 X:\A.TXT 12: ok
+open 2 X:\A.TXT 40: error 32/10/2 (ax 5)
+close 1: ok
+open 1 X:\A.TXT 20: ok
+open 2 X:\A.TXT 41: error 32/10/2 (ax 5)
+open 2 X:\A.TXT 40: ok
+close 1: ok
+close 2: ok
+open 1 X:\RDONLY.TXT 0: ok
+close 1: ok
+open 1 X:\RDONLY.TXT 2: error 5/3/3
+open 1 X:\SUB 0: error 5/3/3
+open 1 X:\NODIR\A.TXT 0: error 3/8/3
+creat 1 X:\NODIR\A.TXT 0: error 3/8/3
+creat 1 X:\RDONLY.TXT 0: error 5/3/3
+new 1 X:\A.TXT 0: error 80/12/3
+new 1 X:\B.TXT 2: ok
+write 1 3 0: ok 3
+close 1: ok
+attr X:\B.TXT: ok 22
+ext 1 X:\C.TXT 2042 1 0: error 2/8/3
+ext 1 X:\C.TXT 2042 11 0: ok, action 2
+write 1 9 0: ok 9
+close 1: ok
+ext 1 X:\C.TXT 2042 11 0: ok, action 1
+read 1 20: ok 9 bytes, sum 00fc 00070e151c232a3138
+close 1: ok
+ext 1 X:\C.TXT 2042 2 0: ok, action 3
+read 1 20: ok 0 bytes, sum 0000
+close 1: ok
+ext 1 X:\C.TXT 2042 12 0: ok, action 3
+close 1: ok
+ext 1 X:\C.TXT 2042 10 0: error 80/12/3
+ext 1 X:\D.TXT 2042 2 0: error 2/8/3
+chattr X:\C.TXT 21: ok
+attr X:\C.TXT: ok 21
+del X:\C.TXT: error 5/3/3
+chattr X:\C.TXT 0: ok
+del X:\C.TXT: ok
+del X:\NOTHERE.TXT: error 2/8/3
+ren X:\B.TXT X:\RDONLY.TXT: error 5/3/3
+ren X:\B.TXT X:\SUB\B.TXT: ok
+ren X:\SUB\B.TXT X:\SUB\C.TXT: ok
+ren X:\NOTHERE.TXT X:\Q.TXT: error 2/8/3
+open 1 X:\A.TXT 2: ok
+del X:\A.TXT: error 32/10/2 (ax 5)
+ren X:\A.TXT X:\Z.TXT: error 32/10/2 (ax 5)
+close 1: ok
+del X:\A.TXT: ok
+del X:\SUB\C.TXT: ok
+read 1 10: error 6/7/4
+dir X:\*.* 16: 
+    _CTL 10 1cd03c08 0
+    HELLO.TXT 20 1cd03c08 16
+    STALE.TXT 20 1cd03c08 1450
+    RDONLY.TXT 21 1cd03c08 e
+    HIDDEN.TXT 22 1cd03c08 8
+    BIG.BIN 20 1cd03c08 30d40
+    SUB 10 1cd03c08 0
+    MANY 10 1cd03c08 0
+    8 found, sum 46b069e4, then error 18
+unuse X:: ok
+attr X:\HELLO.TXT: error 1: 1/7
+sum X:\HELLO.TXT 100: error 5: 1/7
+dir X:\*.* 0: 
+    0 found, sum 00000000, then error 12
