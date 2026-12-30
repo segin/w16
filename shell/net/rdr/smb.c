@@ -47,6 +47,29 @@ static void text(const char *s)
     while ((*put++ = *s++) != 0) ;
 }
 
+/** @brief A password's length as it is sent to this server, and then it itself. */
+static u16 password_length(struct server *s, const char *password)
+{
+#ifdef FULL
+    if (s->encrypts && *password) return 24;
+#endif
+    (void)s;
+    return strlen(password) + 1;
+}
+
+static void put_password(struct server *s, const char *password)
+{
+#ifdef FULL
+    if (s->encrypts && *password) {
+        lm_answer(password, s->challenge, put);
+        put += 24;
+        return;
+    }
+#endif
+    (void)s;
+    text(password);
+}
+
 static void with(u8 kind, const char *s) { *put++ = kind; text(s); }
 
 static void finish(void)
@@ -95,17 +118,17 @@ static void drop(struct server *s)
         }
 }
 
-/** @brief Takes the answer in m apart. */
+/** @brief Takes the answer in m apart. @return -1: it is none */
 static int look(u16 n)
 {
     u8 *p;
-    if (n < HEAD + 2 || D(m) != 0x424D53FF) return E_NETERR;
+    if (n < HEAD + 2 || D(m) != 0x424D53FF) return -1;
     words = m + HEAD;
     p = words + m[32] * 2;
-    if (p + 2 > m + n) return E_NETERR;
+    if (p + 2 > m + n) return -1;
     data = p + 2;
     ndata = W(p);
-    if (ndata > m + n - data) ndata = m + n - data;
+    if (ndata > m + n - data) return -1;
     memset(m + n, 0, sizeof m - n > 16 ? 16 : sizeof m - n);        /* (words that are not there are 0) */
     return error_in();
 }
@@ -126,7 +149,10 @@ static int talk(struct server *s, struct conn *c)
         } while (!e && n > 9 && !(m[9] & 0x80));                /* (a request of the server's: not for us) */
     if (e && e != E_MORE) { drop(s); return e; }
     e = look(n);
-    if (!e && m[4] != command) e = E_NETERR;
+    if (e < 0 || m[4] != command) {     /* (nobody knows what it has done: the server is to forget it all) */
+        drop(s);
+        return E_NETERR;
+    }
     if (e == E_DELETED && c) { c->on = 0; files_lost(c); }
     if (e == E_GONE) drop(s);
     return e;
@@ -154,6 +180,10 @@ static int greet(struct server *s)
     s->room = W(words + 4);
     s->raw = W(words + 10);
     s->key = D(words + 12);
+#ifdef FULL
+    s->encrypts = words[2] & 2 && ndata >= 8;
+    memcpy(s->challenge, data, 8);
+#endif
     begin(0x73, 10);
     word(0xFF);                         /* nothing follows this one */
     word(0);
@@ -161,10 +191,10 @@ static int greet(struct server *s)
     word(1);
     word(0);
     dword(s->key);
-    word(strlen(my_password) + 1);
+    word(password_length(s, my_password));
     dword(0);
     bytes();
-    text(my_password);
+    put_password(s, my_password);
     text(my_user);
     if ((e = talk(s, 0)) != 0) return e;
     s->uid = W(m + 28);
@@ -212,9 +242,9 @@ static int tree(struct conn *c)
         word(0xFF);
         word(0);
         word(0);
-        word(strlen(password) + 1);
+        word(password_length(s, password));
         bytes();
-        text(password);
+        put_password(s, password);
         text(c->remote);
         text(kinds[c->kind]);
         if ((e = talk(s, 0)) != 0) return e;
@@ -663,7 +693,7 @@ int smb_transact(u8 far *b)
     if ((e = talk(c->server, c)) != 0) goto out;
     if (m[32] < 10) {                   /* (go on, says the server: the answer comes by itself) */
         n = sizeof m;
-        if ((e = nb_receive(c->server->adapter, c->server->session, m, &n)) != 0 || (e = look(n)) != 0) goto out;
+        if ((e = nb_receive(c->server->adapter, c->server->session, m, &n)) != 0 || (e = look(n)) != 0) { if (e < 0) e = E_NETERR; goto out; }
     }
     for (;;) {                          /* the answer, in as many messages as it takes */
         n = W(words + 6);
@@ -676,7 +706,7 @@ int smb_transact(u8 far *b)
         if (at + n <= sizeof m && move + n <= maxdat) { _fmemcpy(rdat + move, m + at, n); gotd += n; }
         if (gotp >= W(words) && gotd >= W(words + 2) || !W(words + 6) && !W(words + 12)) break;
         n = sizeof m;
-        if ((e = nb_receive(c->server->adapter, c->server->session, m, &n)) != 0 || (e = look(n)) != 0) break;
+        if ((e = nb_receive(c->server->adapter, c->server->session, m, &n)) != 0 || (e = look(n)) != 0) { if (e < 0) e = E_NETERR; break; }
     }
     *(u16 far *)(b + 0x20) = gotp;
     *(u16 far *)(b + 0x22) = gotd;

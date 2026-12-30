@@ -1,0 +1,45 @@
+@NET USE T: \\W16HOST\DATA
+The command completed successfully.
+= 0
+C:\FILECLI.EXE C:\SCRIPT.CLI
+attr T:\HELLO.TXT: ok 20
+md T:\_CTL\DROP: error 5: 37/1
+attr T:\HELLO.TXT: ok 20
+fill T:\X.BIN 3000 800 1: ok 3000 bytes, sum 00000000, ok
+md T:\_CTL\DROPNEXT: ok
+attr T:\HELLO.TXT: ok 20
+sum T:\X.BIN 800: ok 3000 bytes, sum 61571ea8, ok
+open 1 T:\X.BIN 42: ok
+read 1 10: ok 10: 01 08 0f 16 1d 24 2b 32 39 40 47 4e 55 5c 63 6a
+md T:\_CTL\DROP: error 5: 37/1
+read 1 10: error 5: 37/1
+write 1 10 1: error 5: 37/1
+close 1: error 6: 6/7
+attr T:\X.BIN: ok 20
+md T:\_CTL\FULL: ok
+open 1 T:\X.BIN 2: ok
+seek 1 2 0: ok 3000
+write 1 100 1: ok 0
+close 1: ok
+md T:\_CTL\ROOM: ok
+md T:\_CTL\SHORT: ok
+attr T:\HELLO.TXT: ok 20
+attr T:\HELLO.TXT: ok 20
+md T:\_CTL\GARBAGE: ok
+attr T:\HELLO.TXT: ok 20
+attr T:\HELLO.TXT: ok 20
+md T:\_CTL\BADLEN: ok
+sum T:\X.BIN 800: ok 3000 bytes, sum 61571ea8, ok
+sum T:\X.BIN 800: ok 3000 bytes, sum 61571ea8, ok
+md T:\_CTL\DELAY: ok
+attr T:\HELLO.TXT: ok 20
+fill T:\LOCK.TXT 20 20 1: ok 20 bytes, sum 00000000, ok
+md T:\_CTL\LOCK.TXT: ok
+open 1 T:\LOCK.TXT 42: ok
+read 1 4: ok 4: 01 08 0f 16
+md T:\_CTL\UNLOCK.TXT: ok
+read 1 4: ok 4: 1d 24 2b 32
+close 1: ok
+del T:\X.BIN: ok
+= 0
+# end

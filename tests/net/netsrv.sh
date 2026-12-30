@@ -40,20 +40,29 @@ run1() {
     if [ -f "$root/tests/net/srv/$1.cli" ]; then
         sed 's/$/\r/' "$root/tests/net/srv/$1.cli" > "$d/SCRIPT.CLI"
         extra=$extra,file=$root/build/dos/FILECLI.EXE,file=$d/SCRIPT.CLI
-        sed -i 's/START FULL/START BASIC/' "$d/GO.BAT"
+        grep -q '^#full' "$root/tests/net/srv/$1.cli" || sed -i 's/START FULL/START BASIC/' "$d/GO.BAT"
         printf '%s\r\n' "$( [ "$2" = ms ] && echo 'C:\WINDOWS\NET.EXE' || echo 'C:\WINDOWS\WNET.EXE') USE T: \\\\SRV\\SMBT" 'C:\FILECLI.EXE C:\SCRIPT.CLI' > "$d/NETRUN.TXT"
     fi
     if [ "$2" = own ] && { [ -n "$RDR" ] || [ -f "$root/tests/net/srv/$1.cli" ]; }; then    # (w16's redirector, with its NET.EXE)
-        r=BASIC; [ "$RDR" != FULL ] || r=FULL
+        r=BASIC; { [ "$RDR" != FULL ] && ! grep -qs '^#full' "$root/tests/net/srv/$1.cli"; } || r=FULL
         extra=$extra,file=$root/build/dos/NETFULL.EXE=WINDOWS/NETFULL.EXE,file=$root/build/dos/NETRDR.EXE
 extra=$extra=WINDOWS/NETRDR.EXE,file=$root/.tools/ref/wfw311t/cdrive/WINDOWS/NET.EXE=WINDOWS/NETMS.EXE     # (for NetBEUI)
         sed -i "s/NET.EXE START BASIC/NET.EXE START FULL/; s/NET.EXE START FULL/NET.EXE START $r/" "$d/GO.BAT"
         sed -i ' s/NET.EXE \(START\|LOGON\|USE\)/WNET.EXE \1/' "$d/GO.BAT"
     fi
+    # (#srv OPTION=VALUE... in the script: the server is smbsrv.py, W16HOST, with NetBEUI alone)
+    srv=$(sed -n 's/^#srv //p' "$root/tests/net/srv/$1".[ct][lx][it] 2>/dev/null | head -1)
+    guests="SRV,stop=$secs,prog=$root/build/dos/SMBSHARE.EXE"; late=45
+    if [ -n "$srv" ]; then
+        guests=; late=0; export LAN_SMBSRV="$srv"
+        sed -i 's/ T: \\\\SRV\\SMBT/ T: \\\\W16HOST\\DATA/; s/READY.TXT/HELLO.TXT/' "$d/GO.BAT" "$d/NETRUN.TXT"
+    fi
+    # (#logon PASSWORD; #full: the large redirectors)
+    pw=$(sed -n 's/^#logon //p' "$root/tests/net/srv/$1".[ct][lx][it] 2>/dev/null | head -1)
+    [ -z "$pw" ] || sed -i "s/LOGON CLI PW/LOGON CLI $pw/" "$d/GO.BAT"
     LAN_PORT=$((21000 + $(printf %s "$out$1$2" | cksum | cut -d' ' -f1) % 20000)) LAN_UNTIL=CLI \
     LAN_FETCH="NETRUN.OUT START.LOG" "$root/tests/smb/lan.py" "$d/lan" "$secs" \
-        "SRV,stop=$secs,prog=$root/build/dos/SMBSHARE.EXE" \
-        "CLI,start=45,dos=$d/GO.BAT,file=$root/build/dos/NETRUN.EXE,file=$d/NETRUN.TXT$extra${NETSRV_KEYS:+,keys=}${NETSRV_KEYS//;/,keys=}" > "$d/run.txt" 2>&1
+        $guests "CLI,start=$late,dos=$d/GO.BAT,file=$root/build/dos/NETRUN.EXE,file=$d/NETRUN.TXT$extra${NETSRV_KEYS:+,keys=}${NETSRV_KEYS//;/,keys=}" > "$d/run.txt" 2>&1
     # (clocks: two runs are never at the same time)
     tr -d '\r' < "$d/lan/CLI/NETRUN.OUT" 2>/dev/null | sed -E 's/^C:\\WINDOWS\\W?NET\.EXE /@NET /
         s/[0-9]+-[0-9]+-[0-9]+ +[0-9]+:[0-9]+ ?[AP]M/DATE AND TIME/g; s/[0-9]+\/[0-9]+\/[0-9]+ +[0-9]+:[0-9]+ ?[AP]M/DATE AND TIME/g' > "$out/$1.$2"
@@ -66,7 +75,10 @@ same() {
         sed -Ez 's/((password|password for [^\n]*|may be created|typing it again):\n)\n/\1/g; s/\n\n(The password is invalid)/\n\1/g'
 }
 one() {
-    if ! grep -qs '^# end' "$ref/$1.ms" || [ "$root/tests/net/srv/$1.txt" -nt "$ref/$1.ms" ] || [ "$root/tests/net/srv/$1.cli" -nt "$ref/$1.ms" ]; then
+    if [ -f "$root/tests/net/srv/$1.want" ]; then       # (Microsoft's cannot do it: seen to be right)
+        [ "$ref" = "$out" ] || mkdir -p "$ref"
+        cp "$root/tests/net/srv/$1.want" "$ref/$1.ms"; touch "$ref/$1.ms"
+    elif ! grep -qs '^# end' "$ref/$1.ms" || [ "$root/tests/net/srv/$1.txt" -nt "$ref/$1.ms" ] || [ "$root/tests/net/srv/$1.cli" -nt "$ref/$1.ms" ]; then
         run "$1" ms || { echo "FAIL netsrv:$1: Microsoft's did not end ($out/$1.ms)"; return 1; }
         [ "$ref" = "$out" ] || cp "$out/$1.ms" "$ref/$1.ms"
     fi

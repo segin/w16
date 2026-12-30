@@ -1,0 +1,20 @@
+#srv sec=2
+# files on smbsrv.py, which answers as a LAN Manager server does
+attr T:\HELLO.TXT
+dir T:\*.* 16
+sum T:\HELLO.TXT 100
+fill T:\A.BIN 9000 1000 5
+sum T:\A.BIN 1000
+sum T:\A.BIN 4000
+open 1 T:\A.BIN 42
+seek 1 0 8ff0
+read 1 20
+write 1 10 3
+seek 1 2 0
+close 1
+sum T:\A.BIN 777
+md T:\D
+rd T:\D
+ren T:\A.BIN T:\B.BIN
+del T:\B.BIN
+space T

@@ -26,11 +26,13 @@ NWLink is there for it too.
 OUTDIR gets net.txt (every frame of interest decoded, netsniff.py), and for
 each guest NAME/ (ownrun.sh's: screen.ppm, com1.txt, and the files its
 programs left on C: that are named in LAN_FETCH="FILE ...").
-LAN_RAW=1: the frames themselves too, in hexadecimal.
+LAN_RAW=1: the frames themselves too, in hexadecimal; 2: every frame.
 LAN_CROWD=SECS:N: N servers that are not there (HOST000...) announce
 themselves over IPX at that time and again a minute later, for long lists.
 LAN_LOSS=N: the first guest is on a network of its own, joined to the
 others' by a bridge (here) that loses one frame in N, the same ones each time.
+LAN_SMBSRV="OPTION=VALUE ...": the server smbsrv.py is a computer of this network,
+W16HOST, over NetBEUI (nbfsrv.py); its log is OUTDIR/srv.log ("1": no option).
 LAN_UNTIL=NAME: when that guest has ended Windows, the others are stopped.
 The group's port is LAN_PORT, else one made from this process's number."""
 import os, random, struct, subprocess, sys, threading, time
@@ -192,12 +194,13 @@ def main():
                 g = names.get(f[6:12].hex())
                 if g:
                     g.seen = True
-                r = netsniff.decode(f)
+                r = netsniff.decode(f, os.environ.get('LAN_RAW') == '2')
                 if r and os.environ.get('LAN_RAW'):
                     r = r[0], r[1] + ' ' + f.hex()
                 if r:
                     log.write('%7.2f %-8s %s\n' % (time.time() - t0, g.name if g else r[0], r[1]))
     threads = [threading.Thread(target=g.run) for g in guests]
+    helpers = []
     s = threading.Thread(target=sniff)
     s.start()
     for g in guests:
@@ -205,6 +208,12 @@ def main():
             t = threading.Timer(int(g.get('stop')), lambda g=g: open(os.path.join(g.dir, 'stop'), 'w'))
             t.daemon = True             # (nobody waits for it when all have ended before)
             t.start()
+    if os.environ.get('LAN_SMBSRV'):
+        p = random.SystemRandom().randrange(20000, 60000)
+        o = [x for x in os.environ['LAN_SMBSRV'].split() if '=' in x]
+        for a in (['smbsrv.py', str(p), os.path.join(out, 'srv.log')] + o, ['nbfsrv.py', '%s:%d' % port, str(p), os.path.join(out, 'nbf.log')]):
+            helpers.append(subprocess.Popen([sys.executable, os.path.join(here, a[0])] + a[1:], stdout=subprocess.DEVNULL,
+                                            stderr=open(os.path.join(out, a[0] + '.err'), 'w')))
     if os.environ.get('LAN_CROWD'):
         at, n = map(int, os.environ['LAN_CROWD'].split(':'))
         for t in (at, at + 60):
@@ -220,6 +229,8 @@ def main():
                     open(os.path.join(o.dir, 'stop'), 'w').close()
     for t in threads:
         t.join()
+    for h in helpers:
+        h.kill()
     stop.set()
     s.join()
 

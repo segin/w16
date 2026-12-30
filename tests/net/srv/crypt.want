@@ -1,0 +1,33 @@
+@NET USE T: \\W16HOST\DATA
+The command completed successfully.
+= 0
+C:\FILECLI.EXE C:\SCRIPT.CLI
+attr T:\HELLO.TXT: ok 20
+dir T:\*.* 16: 
+    _CTL         10 00000000
+    HELLO.TXT    20 00000016
+    STALE.TXT    20 00001450
+    RDONLY.TXT   21 0000000e
+    HIDDEN.TXT   22 00000008
+    BIG.BIN      20 00030d40
+    SUB          10 00000000
+    MANY         10 00000000
+    8 found, sum bf3d0147, then error 12
+sum T:\HELLO.TXT 100: ok 16 bytes, sum 15c6788c, ok
+fill T:\A.BIN 9000 1000 5: ok 9000 bytes, sum 00000000, ok
+sum T:\A.BIN 1000: ok 9000 bytes, sum 8e1571e8, ok
+sum T:\A.BIN 4000: ok 9000 bytes, sum 8e1571e8, ok
+open 1 T:\A.BIN 42: ok
+seek 1 0 8ff0: ok 8ff0
+read 1 20: ok 10: 24 2b 32 39 40 47 4e 55 5c 63 6a 71 78 7f 86 8d
+write 1 10 3: ok 10
+seek 1 2 0: ok 9010
+close 1: ok
+sum T:\A.BIN 777: ok 9010 bytes, sum 71f28d9b, ok
+md T:\D: ok
+rd T:\D: ok
+ren T:\A.BIN T:\B.BIN: ok
+del T:\B.BIN: ok
+space T: ok
+= 0
+# end

@@ -55,6 +55,9 @@ struct server {
     u8 user_level, uses;
     u16 uid, room, raw;
     u32 key;
+#ifdef FULL
+    u8 encrypts, challenge[8];          /* passwords go as answers to it */
+#endif
 };
 
 struct conn {
@@ -123,6 +126,8 @@ int disconnect(struct conn *c, int force);
 struct conn *conn_number(int n);
 /** @brief Did the last connection need a user's password, not a share's? */
 int last_was_user(void);
+/** @brief 24 bytes that show that one knows a password (des.c) */
+void lm_answer(const char *password, const u8 *challenge, u8 *answer);
 /** @brief The large redirector's functions of INT 21h AH=5Fh (full.c) */
 int full_21(struct regs far *g);
 

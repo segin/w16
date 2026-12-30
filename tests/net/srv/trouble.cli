@@ -1,0 +1,41 @@
+#srv sec=2 oplock=0
+# what can go wrong at the server
+attr T:\HELLO.TXT
+md T:\_CTL\DROP
+attr T:\HELLO.TXT
+fill T:\X.BIN 3000 800 1
+md T:\_CTL\DROPNEXT
+attr T:\HELLO.TXT
+sum T:\X.BIN 800
+open 1 T:\X.BIN 42
+read 1 10
+md T:\_CTL\DROP
+read 1 10
+write 1 10 1
+close 1
+attr T:\X.BIN
+md T:\_CTL\FULL
+open 1 T:\X.BIN 2
+seek 1 2 0
+write 1 100 1
+close 1
+md T:\_CTL\ROOM
+md T:\_CTL\SHORT
+attr T:\HELLO.TXT
+attr T:\HELLO.TXT
+md T:\_CTL\GARBAGE
+attr T:\HELLO.TXT
+attr T:\HELLO.TXT
+md T:\_CTL\BADLEN
+sum T:\X.BIN 800
+sum T:\X.BIN 800
+md T:\_CTL\DELAY
+attr T:\HELLO.TXT
+fill T:\LOCK.TXT 20 20 1
+md T:\_CTL\LOCK.TXT
+open 1 T:\LOCK.TXT 42
+read 1 4
+md T:\_CTL\UNLOCK.TXT
+read 1 4
+close 1
+del T:\X.BIN
