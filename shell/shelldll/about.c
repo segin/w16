@@ -11,8 +11,9 @@
  *   "Version %s %s" with USER's string 516 ("3.1") and "(Debug)" on a
  *   debugging version; the user's and organisation's names and the
  *   serial-number line are USER's strings 514, 515 and 517, which Setup
- *   fills in (w16's USER has none: the names are WIN.INI's [MS User
- *   Info] DefName= and DefCompany=, else the lines are empty).
+ *   fills in (w16's USER has none: the version is w16's own, the names
+ *   are WIN.INI's [MS User Info] DefName= and DefCompany=, else the lines
+ *   are empty).
  * - The mode line, "Memory:" GetFreeSpace(0) / 1024 KB with thousands
  *   separated by commas, "System Resources:" GetFreeSystemResources(0)
  *   percent; the SMARTDrive line's label is hidden (UNVERIFIED: whether
@@ -26,6 +27,7 @@
  * (ARCHITECTURE.md 13: awaiting a decision).
  */
 #include "shell.h"
+#include "w16ver.h"
 
 #define STM_SETICON_31  (WM_USER + 0)   /* SDK 3.1 */
 #define LOGO_X  10                      /* UNVERIFIED: the picture's place */
@@ -108,7 +110,7 @@ static void init(HWND dlg, ABOUT __far *a)
     set_fmt(dlg, IDC_LINE1, fmt, s);
 
     if (!LoadString(user, 516, ver, sizeof ver))
-        ver[0] = 0;
+        lstrcpy(ver, W16_VERSION);
     LoadString(g_inst, IDS_VERSION, fmt, sizeof fmt);
     if (GetSystemMetrics(SM_DEBUG))
         LoadString(g_inst, IDS_DEBUG, num, sizeof num);

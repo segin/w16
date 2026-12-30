@@ -5089,7 +5089,8 @@ $(B)/shelldll/%.o: shell/shelldll/%.asm
 	$(NASM) $(NFLAGS) -o $@ $<
 $(B)/shelldll/%.o: shell/shelldll/%.c shell/shelldll/shell.h
 	@mkdir -p $(@D)
-	$(WCC) $(SHCFLAGS) -fo=$@ $<
+	$(WCC) $(SHCFLAGS) -i=$(B) -fo=$@ $<
+$(B)/shelldll/about.o: $(B)/w16ver.h
 $(B)/shelldll/shlogo.bmp: tools/mkaboutlogo.py tools/mklogo.py
 	@mkdir -p $(@D)
 	python3 -B tools/mkaboutlogo.py $@
