@@ -1,0 +1,20 @@
+image: 0, version 0102
+ [PROTMAN]
+  DRIVERNAME 1: 1/9 "PROTMAN$"
+ [NET.CARD]
+  DRIVERNAME 1: 1/8 "MS2000$"
+  INTERRUPT 1: 0/4 3
+  IOBASE 3: 0/4 768 0/4 -16 0/4 5
+  NODEADDRESS 2: 1/15 "52540016;00 99" 1/6 "other"
+  EMPTY 0:
+  NOTHING 0:
+ [NONE]
+   0:
+ [LAST]
+  AVERYLONGKEYWOR 1: 0/4 1
+  TWICE 1: 0/4 1
+  TWICE 1: 0/4 2
+  NEG 2: 0/4 -2147483648 0/4 2147483647
+  LIST 3: 1/2 "a" 1/2 "b" 1/2 "c"
+a changed byte: 2f
+changed back: 0

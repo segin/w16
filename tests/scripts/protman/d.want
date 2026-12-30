@@ -1,0 +1,56 @@
+image: 0, version 0102
+ [PROTMAN]
+  DRIVERNAME 1: 1/9 "PROTMAN$"
+  DYNAMIC 1: 1/4 "YES"
+a changed byte: 2f
+changed back: 0
+directory: 0 "C:\NET"
+directory, another length: 0
+functions 0, 7, 11: 8 8 8
+bind through the IOCTL: 8
+register TMAC: 0, number 1
+is TMAC there: 2c
+is TMAX there: 0
+is nothing there: 7
+register PROT1: 0, number 2
+register PROT1: 2c, number 2
+  card: system 2, level 1 kind 1, functions 3, 0
+  protocol 1: system 1, VECTOR*, last 1
+  protocol 1: bound, 0, to VECTOR*
+bind: 0 "" ""
+who is bound: 8
+  card: request 7 of module 2, handle 40, word 1
+protocol 1 asks 7, word 1: 0
+a frame
+  protocol 1: a frame, card 1, 16 of 20 bytes, first ab, flag ff
+ taken: 3, flag ff
+  protocol 1: frames done, card 1
+ done: 0
+register PROT2: 0, number 3
+register PROT3: 0, number 4
+  protocol 2: system 1, VECTOR*, last 1
+  protocol 2: bound, 0, to VECTOR*
+  protocol 3: system 1, -, last 1
+bind: 21 "PROT3" "NOWHERE"
+is PROT3 there: 0
+who is bound: 8
+register PROT3: 8, number 0
+the end: 0
+  protocol 2: system 4, VECTOR*, last 1
+numbers: 2 0 0
+is PROT2 there: 0
+a frame
+  protocol 1: a frame, card 1, 16 of 20 bytes, first ab, flag ff
+ taken: 3, flag ff
+  protocol 1: frames done, card 1
+ done: 0
+register PROT2: 0, number 3
+  protocol 2: system 1, VECTOR*, last 1
+  protocol 2: bound, 0, to VECTOR*
+bind: 0 "" ""
+image: 0
+the end: 0
+  protocol 2: system 4, VECTOR*, last 1
+the end: 0
+  protocol 1: system 4, VECTOR*, last 1
+numbers: 0 0 0

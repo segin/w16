@@ -2307,6 +2307,18 @@ $(DOS)/XMPROBE.EXE: $(B)/tests/xmprobe.o $(B)/tests/xmasm.o
 	$(WLINK) option quiet format dos name $@ option stack=4096 \
 	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file { $(B)/tests/xmprobe.o $(B)/tests/xmasm.o }
 dos: $(DOS)/HIMEM.SYS $(DOS)/XMPROBE.EXE
+# PROTMAN.DOS: the Protocol Manager of NDIS 2.0.1 (drivers/protman/)
+PROTMAN_O := $(patsubst %,$(B)/drivers/protman/%.o,protman main ini vector text)
+$(B)/drivers/protman/%.o: drivers/protman/%.c drivers/protman/protman.h drivers/protman/ndis2.h
+	@mkdir -p $(@D)
+	$(WCC) -q -zq -bt=dos -ms -0 -s -os -zp1 -zu -zl -wx -i=$(WATCOM)/h -fo=$@ $<
+$(B)/drivers/protman/%.o: drivers/protman/%.asm
+	@mkdir -p $(@D)
+	$(NASM) -f obj -o $@ $<
+$(DOS)/PROTMAN.DOS: $(PROTMAN_O)
+	@mkdir -p $(@D)
+	$(WLINK) option quiet format dos name $@ option map=$(B)/protman.map disable 1014 option dosseg option nodefaultlibs file { $(PROTMAN_O) }
+dos: $(DOS)/PROTMAN.DOS
 # IFSHLP.SYS: the real-mode helper of Windows for Workgroups' redirector
 $(DOS)/IFSHLP.SYS: drivers/ifshlp/ifshlp.asm
 	@mkdir -p $(@D)
@@ -2332,6 +2344,12 @@ $(DOS)/NETDOS.EXE: $(B)/tests/netdos.o
 	$(WLINK) option quiet format dos name $@ option stack=4096 \
 	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file $(B)/tests/netdos.o
 dos: $(DOS)/NETDOS.EXE
+# PMPROBE.EXE: what PROTMAN.DOS does (tests/dos/pmprobe.c, tests/protman.sh)
+$(DOS)/PMPROBE.EXE: tests/dos/pmprobe.c drivers/protman/ndis2.h
+	@mkdir -p $(@D) $(B)/tests
+	$(WCC) -q -zq -bt=dos -ms -s -zu -os -zp1 -i=$(WATCOM)/h -fo=$(B)/tests/pmprobe.o $<
+	$(WLINK) option quiet format dos name $@ option stack=4096 \
+	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file { $(B)/tests/pmprobe.o }
 # IFSPROBE.EXE: what IFSHLP.SYS does, asked through IFS$$HLP$$
 # (tests/dos/ifsprobe.c, ifsasm.asm; tests/ifshlp.sh, boot-test case ifshlp)
 $(B)/tests/ifsprobe.o: tests/dos/ifsprobe.c
@@ -4059,7 +4077,7 @@ $(W16)/RAMDRIVE.SYS: $(DOS)/RAMDRIVE.SYS
 	@mkdir -p $(@D)
 	cp $< $@
 # the network for DOS (15.27 to 15.30)
-NETPROGS := NET.EXE NETRDR.EXE NETFULL.EXE NETBEUI.EXE NETPOP.EXE
+NETPROGS := NET.EXE NETRDR.EXE NETFULL.EXE NETBEUI.EXE NETPOP.EXE PROTMAN.DOS
 W16TREE += $(NETPROGS:%=$(W16)/%)
 install-tree: $(NETPROGS:%=$(W16)/%)
 $(NETPROGS:%=$(W16)/%): $(W16)/%: $(DOS)/%

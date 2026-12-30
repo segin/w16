@@ -1,0 +1,7 @@
+image: 0, version 0102
+ [PROTMAN]
+  DRIVERNAME 1: 1/9 "PROTMAN$"
+ [X]
+  A 2: 1/3 "-x" 1/3 "+y"
+a changed byte: 2f
+changed back: 0

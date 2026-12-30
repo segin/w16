@@ -22,7 +22,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$1"; out=$(cd "$1" && pwd); shift
 ref=${NETSRV_REF:-$out}; mkdir -p "$ref"
 NETSRV_KEYS=${NETSRV_KEYS:-} RDR=${NETSRV_RDR:-}
-"$root/tests/mk.sh" build/dos/NETRUN.EXE build/dos/FILECLI.EXE build/dos/SMBSHARE.EXE build/dos/NETRDR.EXE build/dos/NETFULL.EXE build/dos/NETPOP.EXE build/dos/NETBEUI.EXE > /dev/null
+"$root/tests/mk.sh" build/dos/NETRUN.EXE build/dos/FILECLI.EXE build/dos/SMBSHARE.EXE build/dos/NETRDR.EXE build/dos/NETFULL.EXE build/dos/NETPOP.EXE build/dos/NETBEUI.EXE build/dos/PROTMAN.DOS > /dev/null
 own=${NETCMP_NET:-$root/build/dos/NET.EXE}
 secs=${NETSRV_SECS:-420}
 run() {                                 # SCRIPT ms|own
@@ -80,6 +80,8 @@ run1() {
         guests=; late=0; export LAN_SMBSRV="$srv"
         sed -i 's/ \([TX]\): \\\\SRV\\SMBT/ \1: \\\\W16HOST\\DATA/; s/READY.TXT/HELLO.TXT/' "$d/GO.BAT" "$d/NETRUN.TXT"
     fi
+    # (NETSRV_PM=1: w16's PROTMAN.DOS, for both)
+    [ -z "${NETSRV_PM:-}" ] || extra=$extra,file=$root/build/dos/PROTMAN.DOS=WINDOWS/PROTMAN.DOS
     # (#ini SECTION:KEY=VALUE: in the client's SYSTEM.INI; #keys T:KEY+KEY)
     for i in $(sed -n 's/^#ini //p' "$root/tests/net/srv/$1".[ct][lx][it] 2>/dev/null); do extra=$extra,ini=$i; done
     for i in $(sed -n 's/^#keys //p' "$root/tests/net/srv/$1".[ct][lx][it] 2>/dev/null); do extra=$extra,keys=$i; done
