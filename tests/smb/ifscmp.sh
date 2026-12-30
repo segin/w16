@@ -12,7 +12,8 @@
 # used with that one only. NAME.ifs: what w16's IFSMGR does on purpose.
 # NAME.fix: Microsoft's mistakes put right in its result (sed), which w16's does not make.
 # W16_DOS=FILE.img: on another DOS (tools/mkhdd.py), MS-DOS 3.30's for example;
-# not the vfat ones there.
+# not the vfat ones there. vfatdbl, only when asked for: a DoubleSpace drive, on
+# tests/smb/mkdbl.sh's disk.
 # Without any: those of the boot-test case ifsmgr.
 # IFSCMP_FILES: more of w16's drivers, as ownrun.sh takes files (FILE=PATH).
 # One line per case; exit code = failures.
@@ -66,6 +67,14 @@ if [ "${1:-}" = -one ]; then            # OUTDIR REFDIR CASE
             printf '%s\r\n' 'C:\OWNBLK.COM' 'PATH C:\WINDOWS' 'CD \WINDOWS' 'WIN /3' 'C:\OWNBLK.COM >> C:\SMBCLI.OUT' 'C:\POWEROFF.COM' > "$out/$1.d/H.BAT"
             files="$files $root/build/dos/OWNBLK.COM $out/$1.d/H.BAT"
             export OWNRUN_PRE='CALL C:\H.BAT' ;;
+        vfatdbl)                        # a DoubleSpace drive H: (W16_DOS: tests/smb/mkdbl.sh's disk): what DOS finds on it afterwards
+            mkdir -p "$out/$1.d"
+            printf '%s\r\n' 'PATH C:\WINDOWS;C:\DOS' 'CD \WINDOWS' 'WIN /3' 'C:\NETDOS same C:\TWO.DAT H:\DEEP\THREE.DAT > C:\SMBCLI.OUT' \
+                'SCANFIX H: /CHECKONLY > NUL' 'IF ERRORLEVEL 1 ECHO H: damaged >> C:\SMBCLI.OUT' \
+                'IF NOT ERRORLEVEL 1 ECHO H: sound >> C:\SMBCLI.OUT' 'DBLSPACE /LIST >> C:\SMBCLI.OUT' 'C:\POWEROFF.COM' > "$out/$1.d/H.BAT"
+            files="$files $root/build/dos/NETDOS.EXE $out/$1.d/H.BAT"
+            # (no CALL: with one, Windows with 32-bit file access quits at its start there, Microsoft's too)
+            export OWNRUN_PRE='C:\H.BAT' OWNRUN_QEMU='-rtc base=1993-09-01T12:00:00' ;;
         vfatsmart)                      # SMARTDRV loaded: what it says before, in and after Windows
             mkdir -p "$out/$1.d"
             printf '%s\r\n' 'C:\WINDOWS\SMARTDRV.EXE C+ > NUL' 'ECHO before Windows > C:\ST.TXT' 'TYPE C:\ST.TXT > NUL' \
@@ -132,6 +141,7 @@ END
         [ "$n" != vxx ] || vxx "$out/$1/run/com1.txt" > "$out/$1/SMBCLI.LOG"
         # (whose driver DOS used for the disk)
         [ "$n" != vfatown ] || tr -d '\r' < "$out/$1/run/SMBCLI.OUT" | grep '^C: ' >> "$out/$1/SMBCLI.LOG" || :
+        [ "$n" != vfatdbl ] || tr -d '\r' < "$out/$1/run/SMBCLI.OUT" | grep -E 'same|different|^no |^H: |Compressed' >> "$out/$1/SMBCLI.LOG" || :
         # (the machine's disk afterwards)
         case $n in vfat*)
             tail -c +32257 "$out/$1/run/hdd.img" > "$out/$1/disk"
@@ -195,7 +205,7 @@ if [ $# = 0 ]; then
     set -- "$@" w16:vxx
 fi
 ref=${IFSCMP_REF:-$out/ref}; mkdir -p "$ref"; ref=$(cd "$ref" && pwd)
-"$root/tests/mk.sh" build/win386/IFSMGR.386 build/win386/VREDIR.386 build/dos/SMBCLI.EXE build/dos/VXX.386 build/dos/VXFS.386 build/dos/RAWDISK.COM build/dos/BADHLP.SYS build/dos/HOLDER.COM build/dos/SMARTST.COM build/dos/EVVM.COM build/dos/VXN.386 build/dos/SUBSTIT.COM build/dos/OWNBLK.COM > /dev/null
+"$root/tests/mk.sh" build/win386/IFSMGR.386 build/win386/VREDIR.386 build/dos/SMBCLI.EXE build/dos/VXX.386 build/dos/VXFS.386 build/dos/RAWDISK.COM build/dos/BADHLP.SYS build/dos/HOLDER.COM build/dos/SMARTST.COM build/dos/EVVM.COM build/dos/VXN.386 build/dos/SUBSTIT.COM build/dos/OWNBLK.COM build/dos/NETDOS.EXE > /dev/null
 # (a machine each, idle most of the time)
 jobs() { n=$(($(nproc) / 3)); [ "$n" -ge 4 ] || n=4; [ "$n" -le 12 ] || n=12; echo "$n"; }
 # (Microsoft's first: two cases want the same one)
