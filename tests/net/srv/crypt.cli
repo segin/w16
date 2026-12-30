@@ -1,7 +1,7 @@
 #srv sec=3
 #logon USERPW
 #full
-# files on smbsrv.py, with an encrypted logon (crypt.want is what host.cli gives: Microsoft's FULL stops in long writes to nbfsrv.py)
+# files on smbsrv.py, with an encrypted logon
 attr T:\HELLO.TXT
 dir T:\*.* 16
 sum T:\HELLO.TXT 100

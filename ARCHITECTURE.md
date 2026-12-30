@@ -3733,7 +3733,7 @@ What Windows for Workgroups' NET START POPUP is: Ctrl+Alt+N (or the letter of [n
 
 - `popa.asm`: INT 09h sees the key; the window comes at the timer or at INT 28h, when neither DOS (its flag, and the one for critical errors), nor INT 10h, nor INT 13h is busy. A program that calls DOS without a pause keeps it away. In other video modes the key does nothing. INT 2Fh with a number from C9h on: AL=0 answers FFh, CX=73EEh, DX=7A47h, as Microsoft's; 10h ends it, unless a later program has one of its interrupts.
 - `pop.c`: the windows are drawn into the screen's memory and what was there comes back; meanwhile the program segment, the transfer area and INT 1Bh, 23h and 24h are its own. Windows: Disk Connections, Printer Connections, Browse (a computer's shares are asked for when the choice has stayed for a second), Print Queue (looked at again every three seconds), Password, Help. The network is asked through NET.EXE's `lan.c`, built with fixed buffers. Connections go into CONNECT.DAT when the box says so.
-- **Seen:** loading, listing, unloading; the first window over DOS with a connection in it; a wrong and the right password; Browse with two computers and three shares. **Not seen yet:** the printers' windows, the queue, help, Disconnect.
+- **Seen** (`tests/net/srv/pop.txt` with keys): every window but a queue with jobs in it; connecting a drive and a printer, a wrong and the right password, two computers' shares, Disconnect, leaving, unloading. Not tried: on a screen without colours, over a program with a mouse, inside a DOS session in Windows.
 
 ## 16. OLE
 

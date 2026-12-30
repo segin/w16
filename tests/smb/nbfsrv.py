@@ -183,17 +183,28 @@ class Link:
 
 
 class Slow:
-    """The wire at the pace of a real one: an emulated card that gets frames faster
-    than that may never say anything again"""
+    """The wire at the pace of a real one, 10 megabits: a frame takes its time, and
+    nothing answers before it is over. An emulated card whose driver is still busy
+    with a frame it has sent may miss the interrupt for the answer, and then it never hears
+    anything again (Microsoft's NE2000.DOS)."""
     def __init__(self, net):
-        self.net, self.recv, self.last = net, net.recv, 0
+        self.net, self.free = net, 0
+
+    def busy(self, f):
+        self.free = max(self.free, time.time()) + len(f) * 0.8e-6 + 0.001
+
+    def recv(self, timeout):
+        f = self.net.recv(timeout)
+        if f and f[6:12] != MAC:
+            self.busy(f)
+        return f
 
     def send(self, f):
-        d = self.last + 0.0015 - time.time()
+        d = self.free - time.time()
         if d > 0:
             time.sleep(d)
         self.net.send(f)
-        self.last = time.time()
+        self.busy(f)
 
 
 class Host:
