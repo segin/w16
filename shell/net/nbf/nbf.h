@@ -25,10 +25,16 @@ struct ncb {
 /* ---- the card (mac.c) ---- */
 
 /** @brief A frame that has come: from its destination on */
-struct frame { u8 used, next; u16 length, at; u8 d[MTU + 14]; };
+struct frame { u8 used, next, lan; u16 length, at; u8 d[MTU + 14]; };
 #define FRAMES 10
 extern struct frame frames[FRAMES];
-extern u8 my_mac[6];
+/** @brief How many cards it is bound to: each is an adapter of its own, from LANABASE= on, with its own names and sessions */
+#define CARDS 4
+extern volatile u8 lans;
+/** @brief The one that is worked for just now (0: the first): work() and what it calls set it */
+extern u8 lan;
+extern u8 macs[CARDS][6];
+#define my_mac macs[lan]
 extern u16 link_speed;
 
 /** @brief The next frame that has come, 0xFF: none. It has to be given back. */
@@ -43,7 +49,7 @@ void frame_put(u8 n);
 int mac_send(const u8 *head, u16 nhead, const u8 far *a, u16 na, const u8 far *b, u16 nb);
 /** @brief Registers with PROTMAN. @return 0, or why not: 1 none is there, 2 no [NETBEUI], 3 too late */
 int mac_register(void);
-/** @brief After the binding: the card is opened. @return an error */
+/** @brief After the binding: the card (lan) is opened. @return an error */
 int mac_open(void);
 extern u8 bound, timer_1c;
 extern u16 lana_base;

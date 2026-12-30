@@ -53,6 +53,9 @@ for s; do
         sed -E -f "$root/tests/net/$s.cut" "$want" > "$out/$s.want.cut"; want=$out/$s.want.cut
         sed -E -f "$root/tests/net/$s.cut" "$got" > "$out/$s.own.cut"; got=$out/$s.own.cut
     fi
+    if [ -n "${NETCMP_DRV:-}" ]; then           # (what Microsoft's card driver says of itself)
+        sed -Ez 's/Microsoft NE2000 NDIS Driver\nCopyright 1992 Microsoft Corporation\nAll Rights Reserved Version:  2.0\n\n//g' "$want" > "$out/$s.want.drv"; want=$out/$s.want.drv
+    fi
     if diff "$want" "$got" > "$out/$s.diff"; then echo "ok   net:$s: $(wc -l < "$want") lines the same"
     else echo "FAIL net:$s: $(grep -c '^[<>]' "$out/$s.diff") lines differ ($out/$s.diff)"; bad=$((bad + 1)); fi
 done

@@ -1,0 +1,43 @@
+#srv sec=2
+#full
+#card2 10 MS20002$
+# two cards: the first one's cable goes nowhere, the server is on the second one's
+ncb 0 7f 0 0 0 - - 0
+ncb 0 7f 0 0 0 - - 1
+ncb 0 7f 0 0 0 - - 2
+ncb 1 33 0 0 800 * - 0
+nstat 1
+ncb 2 33 0 0 800 * - 1
+nstat 2
+ncb 3 33 0 0 800 W16HOST - 0
+ncb 4 33 0 0 800 W16HOST - 1
+# a name on one is none on the other
+ncb 0 30 0 0 0 - W16TESTA 0
+ncb 1 31 0 0 0 - W16TESTA 1
+ncb 1 30 0 0 0 - W16TESTB 1
+# a session on each with itself at the same time
+ncb 4 91 0 0 0 * W16TESTA 0
+ncb 5 91 0 0 0 * W16TESTB 1
+ncb 2 10 0 0 0 W16TESTA W16TESTA 0
+ncb 3 10 0 0 0 W16TESTB W16TESTB 1
+nwait 4 40
+nwait 5 40
+ncb 0 94 =2 0 44 - - 0
+ncb 1 94 =3 0 55 - - 1
+ncb 6 15 =4 0 200 - - 0
+ncb 7 15 =5 0 200 - - 1
+nwait 0 40
+nwait 1 40
+# a datagram goes to the names of its own adapter
+ncb 0 a1 0 ff 200 - - 0
+ncb 1 a1 0 ff 200 - - 1
+ncb 2 20 0 2 30 W16TESTB - 1
+nwait 1 40
+ncancel 2 0
+nwait 0 5
+# files
+attr T:\HELLO.TXT
+sum T:\HELLO.TXT 100
+fill T:\A.BIN 9000 1000 5
+sum T:\A.BIN 1000
+del T:\A.BIN

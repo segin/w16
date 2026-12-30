@@ -27,16 +27,17 @@ enum { F_GROUP = 0, F_NAME = 1, F_CONFLICT = 2, F_ASK_STATUS = 3, F_DATAGRAM = 8
 /* ---- what there is ---- */
 
 #define NAMES 18
-static struct { u8 used, group, bad; char name[16]; } names[NAMES];     /* its number is its place + 1 */
+static struct { u8 used, group, bad; char name[16]; } all_names[CARDS][NAMES];   /* its number is its place + 1 */
+#define names all_names[lan]
 
 #define ACTS 40
 /* a command that waits for something */
-static struct act { struct ncb far *n; u8 kind, left; struct session *s; u32 due; u16 done, sequence; } acts[ACTS];
+static struct act { struct ncb far *n; u8 kind, left, lan; struct session *s; u32 due; u16 done, sequence; } acts[ACTS];
 static u16 sequence;
 
 #define LINKS 6
 static struct link {
-    u8 used, state, vs, vr, tries, out, their_busy, our_busy, idle;    /* state: 1 asked for, 2 up; out: a frame is not acknowledged */
+    u8 used, state, vs, vr, tries, out, their_busy, our_busy, idle, lan;       /* state: 1 asked for, 2 up; out: a frame is not acknowledged */
     u8 mac[6];
     u32 due;
     struct item *now;                   /* what is on its way */
@@ -45,7 +46,7 @@ enum { L_ASKED = 1, L_UP = 2, L_SELF = 3 };     /* L_SELF: to this computer, wit
 
 #define SESSIONS 12
 static struct session {
-    u8 used, state, theirs, name, stopped, bad;
+    u8 used, state, theirs, name, stopped, bad, lan;
     struct link *l;
     char remote[16];
     u16 most, number;                   /* data in one frame to them; the message's number */
@@ -69,7 +70,7 @@ extern struct ncb far *posts[32];
 extern volatile u16 nposts;
 
 static u16 correlator;
-static u8 opened;
+static u8 opened[CARDS];
 
 /* ---- commands end ---- */
 
@@ -92,6 +93,7 @@ static struct act *wait_for(struct ncb far *n, u8 kind, struct session *s, u16 a
     if (a == acts + ACTS) { complete(n, TOO_MANY); return 0; }
     a->n = n;
     a->kind = kind;
+    a->lan = lan;
     a->s = s;
     a->done = 0;
     a->left = 0;
@@ -121,12 +123,12 @@ static void message_done(struct act *a)
     a->sequence = ++sequence;
 }
 
-/** @brief The oldest command of a kind for a session (or, without one, a name's number) */
+/** @brief The oldest command of a kind for a session (or, without one, a name's number) on this adapter */
 static struct act *oldest(u8 kind, struct session *s, int number)
 {
     struct act *a, *best = 0;
     for (a = acts; a < acts + ACTS; a++)
-        if (a->n && a->kind == kind && a->s == s && (number < 0 || a->n->number == number || a->n->number == 0xFF) &&
+        if (a->n && a->kind == kind && a->lan == lan && a->s == s && (number < 0 || a->n->number == number || a->n->number == 0xFF) &&
             (!best || (int)(a->sequence - best->sequence) < 0)) best = a;
     return best;
 }
@@ -144,7 +146,7 @@ static u8 number_of(const u8 far *name)
 }
 
 /* sessions' numbers begin with 2, as Microsoft's do (1 works, too) */
-static struct session *session_of(u8 number) { return number >= 2 && number < SESSIONS + 2 && sessions[number - 2].used ? sessions + number - 2 : 0; }
+static struct session *session_of(u8 number) { return number >= 2 && number < SESSIONS + 2 && sessions[number - 2].used && sessions[number - 2].lan == lan ? sessions + number - 2 : 0; }
 static u8 number_of_session(struct session *s) { return s - sessions + 2; }
 
 /* ---- frames without a link ---- */
@@ -200,12 +202,13 @@ static struct link *link_to(const u8 *mac)
 {
     struct link *l, *free = 0;
     for (l = links; l < links + LINKS; l++) {
-        if (l->used && !memcmp(l->mac, mac, 6)) return l;
+        if (l->used && l->lan == lan && !memcmp(l->mac, mac, 6)) return l;
         if (!l->used && !free) free = l;
     }
     if (free) {
         memset(free, 0, sizeof *free);
         free->used = 1;
+        free->lan = lan;
         memcpy(free->mac, mac, 6);
         if (!memcmp(mac, my_mac, 6)) free->state = L_SELF;
     }
@@ -340,6 +343,7 @@ static struct session *new_session(u8 name)
     s = sessions + last_one;
     memset(s, 0, sizeof *s);
     s->used = 1;
+    s->lan = lan;
     s->name = name;
     s->in = s->in_last = 0xFF;
     s->most = 1482;
@@ -531,7 +535,7 @@ static void on_link(u8 fn)
     struct link *l;
     static u8 mac[6];
     memcpy(mac, d + 6, 6);
-    for (l = links; l < links + LINKS && !(l->used && !memcmp(l->mac, mac, 6)); l++) ;
+    for (l = links; l < links + LINKS && !(l->used && l->lan == lan && !memcmp(l->mac, mac, 6)); l++) ;
     if (l == links + LINKS) l = 0;
     if ((control & 3) == 3) {
         u8 poll = control & 0x10;
@@ -594,7 +598,7 @@ static void on_link(u8 fn)
 
 static struct { u8 address[6], version[4]; u16 minutes, counters1[4]; u32 sent, received; u16 counters2[2]; u8 reserved[8]; u16 free, ncbs, most, more[2], sessions, set, most_sessions, largest, count;
     struct { char name[16]; u8 number, flags; } n[NAMES]; } state;
-static u32 nsent, nreceived;
+static u32 nsent[CARDS], nreceived[CARDS];
 
 static u16 make_state(void)
 {
@@ -607,12 +611,12 @@ static u16 make_state(void)
     state.version[2] = 0xFF;
     state.version[3] = 0x22;
     state.minutes = (u16)(ticks / 1092);
-    state.sent = nsent;
-    state.received = nreceived;
+    state.sent = nsent[lan];
+    state.received = nreceived[lan];
     state.ncbs = state.most = state.free = ACTS;
-    for (a = acts; a < acts + ACTS; a++) if (a->n) state.free--;
+    for (a = acts; a < acts + ACTS; a++) if (a->n && a->lan == lan) state.free--;
     state.set = state.most_sessions = SESSIONS;
-    for (s = sessions; s < sessions + SESSIONS; s++) if (s->used) state.sessions++;
+    for (s = sessions; s < sessions + SESSIONS; s++) if (s->used && s->lan == lan) state.sessions++;
     state.largest = 1482;
     for (i = 1; i < NAMES; i++)
         if (names[i].used == 2) {
@@ -635,7 +639,7 @@ static void datagram(const u8 far *dest, const u8 far *from, const u8 far *d, u1
 again_any:                              /* (first who asks for this name, then who takes any) */
     for (a = acts; a < acts + ACTS; a = next) {
         next = a + 1;
-        if (!a->n || (int)(a->sequence - limit) > 0 || a->kind != (broadcast ? 23 : 21) || !broadcast && a->n->number != (any ? 0xFF : mine)) continue;
+        if (!a->n || a->lan != lan || (int)(a->sequence - limit) > 0 || a->kind != (broadcast ? 23 : 21) || !broadcast && a->n->number != (any ? 0xFF : mine)) continue;
         _fmemcpy(a->n->to, from, 16);
         if (!broadcast) a->n->number = mine;
         if (n > a->n->length) { _fmemcpy(a->n->buffer, d, a->n->length); end_act(a, INCOMPLETE); }
@@ -662,7 +666,7 @@ static void for_all(u8 fn)
         break;
     case F_MINE:
         for (a = acts; a < acts + ACTS; a++)
-            if (a->n && a->kind == 30 && name_far(h + 12, names[a->n->number - 1].name)) {
+            if (a->n && a->kind == 30 && a->lan == lan && name_far(h + 12, names[a->n->number - 1].name)) {
                 names[a->n->number - 1].used = 0;
                 end_act(a, IN_USE);
             }
@@ -671,11 +675,11 @@ static void for_all(u8 fn)
         if (!(n = number_of(h + 12))) break;
         if (!h[6]) { unnumbered(mac, F_HERE, 0, 0, W(h + 10), 0, h + 28, h + 12, 0, 0); break; }
         for (s = sessions; s < sessions + SESSIONS; s++)        /* (asked again?) */
-            if (s->used && s->state == S_EXPECTED && s->theirs == h[6] && name_far(h + 28, s->remote)) break;
+            if (s->used && s->lan == lan && s->state == S_EXPECTED && s->theirs == h[6] && name_far(h + 28, s->remote)) break;
         if (s == sessions + SESSIONS) {
             struct act *best = 0;
             for (a = acts; a < acts + ACTS; a++)
-                if (a->n && a->kind == 11 && !a->s && a->n->number == n && (a->n->to[0] == '*' || !_fmemcmp(a->n->to, h + 28, 16)) &&
+                if (a->n && a->kind == 11 && a->lan == lan && !a->s && a->n->number == n && (a->n->to[0] == '*' || !_fmemcmp(a->n->to, h + 28, 16)) &&
                     (!best || (int)(a->sequence - best->sequence) < 0)) best = a;
             if (!best) { unnumbered(mac, F_HERE, 0, 0, W(h + 10), 0, h + 28, h + 12, 0, 0); break; }
             if (!(s = new_session(n))) { unnumbered(mac, F_HERE, 0, 0xFF, W(h + 10), 0, h + 28, h + 12, 0, 0); break; }
@@ -691,7 +695,7 @@ static void for_all(u8 fn)
         break;
     case F_HERE:
         for (s = sessions; s < sessions + SESSIONS; s++)
-            if (s->used && s->state == S_ASKING && W(h + 8) == s->number && name_far(h + 28, s->remote)) {
+            if (s->used && s->lan == lan && s->state == S_ASKING && W(h + 8) == s->number && name_far(h + 28, s->remote)) {
                 if (!h[6] || h[6] == 0xFF) { s->bad = h[6] ? SESSIONS_FULL : NOT_LISTENING; break; }    /* (another adapter may do better) */
                 if (!(s->l = link_to(mac))) { session_ends(s, NO_ROOM); break; }
                 s->theirs = h[6];
@@ -744,14 +748,14 @@ static void command(struct ncb far *n)
     struct session *s;
     struct act *a;
     static u8 local[16];
-    if (!opened) {
+    if (!opened[lan]) {
         if (mac_open()) { complete(n, 0x40); return; }
-        opened = 1;
+        opened[lan] = 1;
         memset(names, 0, sizeof names);
         names[0].used = 2;
         memcpy(names[0].name + 10, my_mac, 6);
     }
-    nsent++;
+    nsent[lan]++;
     switch (what) {
     case 0x32: complete(n, OK); return; /* (its pools are what they are) */
     case 0x70: complete(n, OK); return;
@@ -772,8 +776,8 @@ static void command(struct ncb far *n)
     case 0x31:
         i = number_of(n->name);
         if (i < 2) { complete(n, NO_SUCH_NAME); return; }
-        for (s = sessions; s < sessions + SESSIONS; s++) if (s->used && s->name == i && s->state == S_UP) { complete(n, 0x0F); return; }
-        for (a = acts; a < acts + ACTS; a++) if (a->n && a->kind != 14 && a->n->number == i) end_act(a, NAME_GONE);
+        for (s = sessions; s < sessions + SESSIONS; s++) if (s->used && s->lan == lan && s->name == i && s->state == S_UP) { complete(n, 0x0F); return; }
+        for (a = acts; a < acts + ACTS; a++) if (a->n && a->lan == lan && a->kind != 14 && a->n->number == i) end_act(a, NAME_GONE);
         names[i - 1].used = 0;
         complete(n, OK);
         return;
@@ -811,7 +815,7 @@ static void command(struct ncb far *n)
     case 0x16:
         if (n->number != 0xFF && (n->number < 1 || n->number > NAMES || names[n->number - 1].used != 2)) { complete(n, BAD_NAME); return; }
         if (!wait_for(n, 16, 0, 0)) return;
-        for (s = sessions; s < sessions + SESSIONS; s++) if (s->used && s->in != 0xFF) deliver(s);
+        for (s = sessions; s < sessions + SESSIONS; s++) if (s->used && s->lan == lan && s->in != 0xFF) deliver(s);
         return;
     case 0x20: case 0x22:
         if (n->number < 1 || n->number > NAMES || names[n->number - 1].used != 2) { complete(n, BAD_NAME); return; }
@@ -849,9 +853,9 @@ static void command(struct ncb far *n)
         if (!i) { complete(n, NO_SUCH_NAME); return; }
         p[0] = i;
         p[1] = p[2] = p[3] = 0;
-        for (a = acts; a < acts + ACTS; a++) if (a->n && (i == 0xFF || a->n->number == i)) { p[2] += a->kind == 21; p[3] += a->kind == 16; }
+        for (a = acts; a < acts + ACTS; a++) if (a->n && a->lan == lan && (i == 0xFF || a->n->number == i)) { p[2] += a->kind == 21; p[3] += a->kind == 16; }
         for (s = sessions; s < sessions + SESSIONS; s++) {
-            if (!s->used || i != 0xFF && s->name != i) continue;
+            if (!s->used || s->lan != lan || i != 0xFF && s->name != i) continue;
             p[1]++;
             if (k + 36 > room) continue;
             p[k] = number_of_session(s);
@@ -872,6 +876,7 @@ static void command(struct ncb far *n)
         for (a = acts; a < acts + ACTS && a->n != o; a++) ;
         if (a == acts + ACTS) { complete(n, o->done == 0xFF ? NOT_CANCELLED : WAS_DONE); return; }
         s = a->s;
+        lan = a->lan;
         if (a->kind == 30) names[o->number - 1].used = 0;
         a->n = 0;
         if (s && (a->kind == 14 || a->kind == 10 || a->kind == 11)) {   /* (a half sent message ends its session) */
@@ -890,8 +895,8 @@ static void command(struct ncb far *n)
  * @return 0xFF: it is for another adapter */
 u8 submit(struct ncb far *n, u8 at_work)
 {
-    u8 what = n->command & 0x7F, i;
-    if (n->command <= 3 || (n->adapter == 0xFF ? 0 : n->adapter) != lana_base) return 0xFF;
+    u8 what = n->command & 0x7F, i = n->adapter == 0xFF ? 0 : n->adapter;
+    if (n->command <= 3 || i < lana_base || i - lana_base >= (lans ? lans : 1)) return 0xFF;
     n->result = n->done = 0xFF;
     if (!bound) { n->result = n->done = 0x34; return 0; }
     if (what == 0x7F || (n->command == 0xB2 || n->command == 0xB5)) { n->result = n->done = 3; return 0; }
@@ -914,6 +919,7 @@ static void clock(void)
     for (a = acts; a < acts + ACTS; a++) {
         if (!a->n || !a->due || ticks < a->due) continue;
         a->due = ticks + ask_every;
+        lan = a->lan;
         switch (a->kind) {
         case 30:
             if (a->left--) { unnumbered(everybody, names[a->n->number - 1].group ? F_GROUP : F_NAME, 0, 0, 0, a->done, own_name, a->n->name, 0, 0); break; }
@@ -935,9 +941,10 @@ static void clock(void)
         }
     }
     for (s = sessions; s < sessions + SESSIONS; s++)
-        if (s->used && s->due && s->state != S_UP && s->state != S_ASKING && ticks > s->due) session_ends(s, NO_ANSWER);
+        if (s->used && s->due && s->state != S_UP && s->state != S_ASKING && ticks > s->due) { lan = s->lan; session_ends(s, NO_ANSWER); }
     for (l = links; l < links + LINKS; l++) {
         if (!l->used) continue;
+        lan = l->lan;
         if (l->state == L_ASKED && ticks >= l->due) {
             if (++l->tries > link_tries) { link_lost(l); continue; }
             l->due = ticks + 9;
@@ -965,15 +972,17 @@ void work(void)
     while (later_out != later_in) {
         struct ncb far *b = later[later_out];
         later_out = later_out + 1 & LATER - 1;
+        lan = (b->adapter == 0xFF ? 0 : b->adapter) - lana_base;
         command(b);
     }
     while ((n = frame_next()) != 0xFF) {
         u8 control = frames[n].d[16];
-        nreceived++;
+        lan = frames[n].lan;
+        nreceived[lan]++;
         if ((control & 0xEF) == 3) { for_all(n); frame_free(n); }
         else if (frames[n].d[14] == 0xF0) on_link(n);
         else frame_free(n);
     }
-    for (s = sessions; s < sessions + SESSIONS; s++) if (s->used) go_on(s);
-    for (l = links; l < links + LINKS; l++) if (l->used) pump(l);
+    for (s = sessions; s < sessions + SESSIONS; s++) if (s->used) { lan = s->lan; go_on(s); }
+    for (l = links; l < links + LINKS; l++) if (l->used) { lan = l->lan; pump(l); }
 }

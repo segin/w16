@@ -15,7 +15,8 @@
 
 struct frame frames[FRAMES];
 static volatile u8 first = 0xFF, last = 0xFF;   /* what has come and was not looked at */
-u8 my_mac[6], bound, timer_1c;
+u8 macs[CARDS][6], lan, bound, timer_1c;
+volatile u8 lans;
 u16 link_speed, lana_base, ask_again = 2, ask_every = 10, link_tries = 5;
 
 /* ---- the tables ---- */
@@ -40,16 +41,21 @@ static struct common {
     u32 reserved2[2];
 } common = { 64, { 2, 0 }, 0, { 1, 0 }, 2, "W16NBF", 5, 0, 1, 1, 0, 0, up_system, &own_facts, 0, 0, &lower, { 0, 0 } };
 
-/* the card's */
-static struct common far *card;
-static u16 card_ds;
-static void far *card_system, far *card_request, far *card_transmit, far *card_transfer;
+/* the cards' */
+static struct card {
+    struct common far *c;
+    u16 id, ds;
+    void far *request, far *transmit, far *transfer;
+    /* for a frame that is fetched: one card's interrupt may come while another's is worked on */
+    u16 got, w[6];
+    struct { u16 n; struct { u8 kind, zero; u16 length; void far *p; } one[1]; } where;
+} cards[CARDS];
 static u16 words[12];
 
 /* ---- PROTMAN ---- */
 
 static struct { u16 what, status; void far *one, far *two; u16 word; } ask;
-static struct { u16 n; char name[16]; } bindings = { 1, "" };
+static struct { u16 n; char name[CARDS][16]; } bindings;
 
 static int protman(int f, u16 what)
 {
@@ -87,6 +93,7 @@ int mac_register(void)
     const u8 far *m, far *v;
     static int f;
     int e;
+    u16 n;
     if (_dos_open("PROTMAN$", 0, &f)) return 1;
     e = protman(f, 1);
     if (e) { _dos_close(f); return 3; }
@@ -95,7 +102,7 @@ int mac_register(void)
         if (v && same((char far *)v + 4, "NETBEUI$")) break;
     }
     if (!m || !(v = value(m, "BINDINGS"))) { _dos_close(f); return 2; }
-    _fmemcpy(bindings.name, v + 4, 15);
+    for (n = W(v - 2); n-- && bindings.n < CARDS; v += 4 + W(v + 2)) _fmemcpy(bindings.name[bindings.n++], v + 4, 15);
     if ((v = value(m, "LANABASE")) != 0) lana_base = W(v + 4);
     if ((v = value(m, "TIMER_1C")) != 0) timer_1c = W(v + 4) != 0;
     if ((v = value(m, "NETBIOSRETRIES")) != 0 && W(v + 4) >= 1 && W(v + 4) <= 50) ask_again = W(v + 4);
@@ -110,30 +117,35 @@ int mac_register(void)
     return e ? 3 : 0;
 }
 
-/** @brief PROTMAN's requests. @param a the arguments, the last one first: our segment, what, a word, two far addresses */
+/** @brief PROTMAN's requests: to bind, once for each card. @param a the arguments, the last one first: our segment, what, a word, two far addresses */
 u16 bind(u16 far *a)
 {
-    static void far *table;
+    static void far *table, far *system;
     static u8 far *above;
+    struct card *k = cards + lans;
     u16 what = a[1];
     if (what != 1) return what == 2 ? 9 : 0;    /* (nobody binds to us from above) */
-    card = *(struct common far * far *)(a + 3);
-    card_ds = card->ds;
-    card_system = (void far *)card->system;
+    if (lans == CARDS) return 6;
+    k->c = *(struct common far * far *)(a + 3);
+    k->ds = k->c->ds;
+    k->id = k->c->id;
+    system = (void far *)k->c->system;
+    table = 0;
     words[0] = FP_SEG((void far *)&common);     /* our table; where the card's is to go; 0; bind; its segment */
     words[1] = FP_OFF((void far *)&common);
     words[2] = FP_SEG((void far *)&table);
     words[3] = FP_OFF((void far *)&table);
     words[4] = 0;
     words[5] = 2;
-    words[6] = card_ds;
-    what = call_far(&card_system, words, 7);
+    words[6] = k->ds;
+    what = call_far(&system, words, 7);
     if (what) return what;
-    if (table) { card = table; card_ds = card->ds; }    /* (PROTMAN may put itself between) */
-    above = card->above;
-    card_request = *(void far * far *)(above + 4);
-    card_transmit = *(void far * far *)(above + 8);
-    card_transfer = *(void far * far *)(above + 12);
+    if (table) { k->c = table; k->ds = k->c->ds; }      /* (PROTMAN may put itself between) */
+    above = k->c->above;
+    k->request = *(void far * far *)(above + 4);
+    k->transmit = *(void far * far *)(above + 8);
+    k->transfer = *(void far * far *)(above + 12);
+    lans++;
     bound = 1;
     return 0;
 }
@@ -158,8 +170,8 @@ static u16 request(u16 what, u16 word, void far *address)
     words[3] = FP_SEG(address);
     words[4] = FP_OFF(address);
     words[5] = what;
-    words[6] = card_ds;
-    e = call_far(&card_request, words, 7);
+    words[6] = cards[lan].ds;
+    e = call_far(&cards[lan].request, words, 7);
     if (e != 2) return e;
     while (answered == 0xFFFF && *(volatile u16 far *)MK_FP(0x40, 0x6C) - from < 90) ;   /* (it answers later) */
     return answered;
@@ -170,7 +182,7 @@ int mac_open(void)
     static u8 far *facts;
     static u8 all[6] = { 3, 0, 0, 0, 0, 1 };
     if (!bound) return 1;
-    facts = card->facts;                /* size, kind (16), address (16), its present one (16), ... */
+    facts = cards[lan].c->facts;                /* size, kind (16), address (16), its present one (16), ... */
     _fmemcpy(my_mac, facts + 2 + 16 + 2 + 16, 6);
     link_speed = (u16)(D(facts + 2 + 16 + 2 + 16 + 16 + 4 + 2 + 2) / 100000);
     request(4, 0, 0);               /* open it (it may be open already) */
@@ -181,40 +193,70 @@ int mac_open(void)
 
 /* ---- in ---- */
 
-static struct { u16 n; struct { u8 kind, zero; u16 length; void far *p; } one[1]; } where;
+extern u16 lock(void);
+#pragma aux lock = "pushf" "pop ax" "cli" value [ax];
+extern void unlock(u16 flags);
+#pragma aux unlock = "push ax" "popf" parm [ax];
 
-/** @brief A frame is there (at interrupt time). @param a our segment, its flag, its beginning, how much of it that is, its whole length, the card */
-u16 come_in(u16 far *a)
+/** @brief Whose frame is it? @param id the card's number at PROTMAN @return CARDS: nobody's we know */
+static u8 card_of(u16 id)
 {
-    static u16 got, w[6];
-    const u8 far *d = *(const u8 far * far *)(a + 3);
-    u16 n = a[6], here = a[5];
+    u8 c;
+    if (lans == 1) return 0;
+    for (c = 0; c < lans && cards[c].id != id; c++) ;
+    return c < lans ? c : CARDS;
+}
+
+/** @brief A buffer for a frame, FRAMES: none is free */
+static u8 take_buffer(void)
+{
+    u16 flags = lock();
     u8 i;
-    if (!n) n = here;
-    if (here < 17 || d[14] != 0xF0 || d[12] > 5 || n > sizeof frames[0].d || n < 17) return 3;  /* (not ours) */
     for (i = 0; i < FRAMES && frames[i].used; i++) ;
-    if (i == FRAMES) return 4;          /* no room: it will come again */
-    frames[i].used = 1;
-    if (here >= n) _fmemcpy(frames[i].d, d, n);
-    else {
-        where.n = 1;
-        where.one[0].kind = 2;
-        where.one[0].zero = 0;
-        where.one[0].length = n;
-        where.one[0].p = frames[i].d;
-        w[0] = FP_SEG((void far *)&got);
-        w[1] = FP_OFF((void far *)&got);
-        w[2] = 0;
-        w[3] = FP_SEG((void far *)&where);
-        w[4] = FP_OFF((void far *)&where);
-        w[5] = card_ds;
-        if (call_far(&card_transfer, w, 6) || got != n) { frames[i].used = 0; return 4; }
-    }
+    if (i < FRAMES) frames[i].used = 1;
+    unlock(flags);
+    return i;
+}
+
+/** @brief It is full now */
+static void has_come(u8 i, u8 c, u16 n)
+{
+    u16 flags = lock();
     frames[i].length = n;
+    frames[i].lan = c;
     frames[i].next = 0xFF;
     if (last == 0xFF) first = i; else frames[last].next = i;
     last = i;
     again = 1;
+    unlock(flags);
+}
+
+/** @brief A frame is there (at interrupt time). @param a our segment, its flag, its beginning, how much of it that is, its whole length, the card */
+u16 come_in(u16 far *a)
+{
+    const u8 far *d = *(const u8 far * far *)(a + 3);
+    u16 n = a[6], here = a[5];
+    u8 i, c = card_of(a[7]);
+    struct card *k = cards + c;
+    if (!n) n = here;
+    if (c == CARDS || here < 17 || d[14] != 0xF0 || d[12] > 5 || n > sizeof frames[0].d || n < 17) return 3;  /* (not ours) */
+    if ((i = take_buffer()) == FRAMES) return 4;        /* no room: it will come again */
+    if (here >= n) _fmemcpy(frames[i].d, d, n);
+    else {
+        k->where.n = 1;
+        k->where.one[0].kind = 2;
+        k->where.one[0].zero = 0;
+        k->where.one[0].length = n;
+        k->where.one[0].p = frames[i].d;
+        k->w[0] = FP_SEG((void far *)&k->got);
+        k->w[1] = FP_OFF((void far *)&k->got);
+        k->w[2] = 0;
+        k->w[3] = FP_SEG((void far *)&k->where);
+        k->w[4] = FP_OFF((void far *)&k->where);
+        k->w[5] = k->ds;
+        if (call_far(&k->transfer, k->w, 6) || k->got != n) { frames[i].used = 0; return 4; }
+    }
+    has_come(i, c, n);
     return 0;
 }
 
@@ -224,22 +266,16 @@ u16 chain_in(u16 far *a)
     const u8 far *l = *(const u8 far * far *)(a + 3);
     const u8 far *d = *(const u8 far * far *)(l + 4);
     u16 n = a[6], at = 0, k, pieces = W(l);
-    u8 i;
-    if (n < 17 || W(l + 2) < 15 || d[14] != 0xF0 || d[12] > 5 || n > sizeof frames[0].d) return 3;
-    for (i = 0; i < FRAMES && frames[i].used; i++) ;
-    if (i == FRAMES) return 4;
+    u8 i, c = card_of(a[7]);
+    if (c == CARDS || n < 17 || W(l + 2) < 15 || d[14] != 0xF0 || d[12] > 5 || n > sizeof frames[0].d) return 3;
+    if ((i = take_buffer()) == FRAMES) return 4;
     for (l += 2; pieces--; l += 6) {
         k = W(l);
         if (at + k > n) k = n - at;
         _fmemcpy(frames[i].d + at, *(const u8 far * far *)(l + 2), k);
         at += k;
     }
-    frames[i].used = 1;
-    frames[i].length = n;
-    frames[i].next = 0xFF;
-    if (last == 0xFF) first = i; else frames[last].next = i;
-    last = i;
-    again = 1;
+    has_come(i, c, n);
     return 0;
 }
 
@@ -257,7 +293,7 @@ u8 frame_claim(void)
 {
     u8 i, n = 0xFF;
     disable();
-    for (i = 0; i < FRAMES; i++) if (!frames[i].used) { frames[n = i].used = 1; break; }
+    for (i = 0; i < FRAMES; i++) if (!frames[i].used) { frames[n = i].used = 1; frames[i].lan = lan; break; }
     enable();
     return n;
 }
@@ -320,8 +356,8 @@ int mac_send(const u8 *head, u16 nhead, const u8 far *a, u16 na, const u8 far *b
     w[1] = i + 1;
     w[2] = FP_SEG((void far *)&outs[i].nhead);
     w[3] = FP_OFF((void far *)&outs[i].nhead);
-    w[4] = card_ds;
-    e = call_far(&card_transmit, w, 5);
+    w[4] = cards[lan].ds;
+    e = call_far(&cards[lan].transmit, w, 5);
     if (e != 2) outs[i].used = 0;
     return e == 0 || e == 2;
 }

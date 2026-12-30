@@ -16,6 +16,9 @@ GUEST: NAME[,ITEM...] with the items
   script=FILE     prog=SNAP.EXE with this script (C:\\SNAP.TXT)
   dos=FILE        no Windows: MS-DOS with these batch lines (dosnet.sh)
   keys=T:K+K      keys sent at those seconds (QEMU's names; repeatable)
+  card2=IRQ       a second card, at 320h with that interrupt. It is the one on the
+                  network; the first one's cable goes nowhere
+  netcard=A+B     SYSTEM.INI's [network drivers] netcard=A,B
   probe           VXN.386 logs what the server says (NAME/com1.txt)
   tcp=PORT        TCP/IP too, on QEMU's user-mode network beside the private
                   one: the host reaches its server at 127.0.0.1:PORT
@@ -100,7 +103,12 @@ class Guest:
                                   + '-netdev hubport,id=h1,hubid=1,netdev=n1 -netdev hubport,id=n0,hubid=1 '
                                   + ('-netdev user,id=n2,hostfwd=tcp:127.0.0.1:%s-:139 '
                                      '-netdev hubport,id=h2,hubid=1,netdev=n2 ' % self.get('tcp') if self.get('tcp') else '')
-                                  + '-device ne2k_isa,netdev=n0,iobase=0x300,irq=3,mac=52:54:00:16:00:%02x' % (self.n + 1)))
+                                  + ('-netdev hubport,id=n9,hubid=9 -device ne2k_isa,netdev=n9,iobase=0x300,irq=3,mac=52:54:00:16:00:%02x '
+                                     '-device ne2k_isa,netdev=n0,iobase=0x320,irq=%s,mac=52:54:00:16:01:%02x' % (self.n + 1, self.get('card2'), self.n + 1)
+                                     if self.get('card2') else
+                                     '-device ne2k_isa,netdev=n0,iobase=0x300,irq=3,mac=52:54:00:16:00:%02x' % (self.n + 1))))
+        if self.get('netcard'):
+            env['OWNRUN_NETCARD'] = self.get('netcard').replace('+', ',')
         if self.get('dos'):
             env['OWNRUN_DOSBAT'] = os.path.abspath(self.get('dos'))
         a = [os.path.join(root, 'tests/win32s/ownrun.sh'), self.dir, prog, '--'] + files
@@ -180,7 +188,7 @@ def main():
         guests[0].port = (port[0], port[1] + 1)
         bridge(guests, guests[0].port, port, int(os.environ['LAN_LOSS']), lossy)
     # (one before the others: ownrun.sh asks make for its files)
-    names = {'5254001600%02x' % (g.n + 1): g for g in guests}
+    names = {'52540016%02x%02x' % (c, g.n + 1): g for g in guests for c in (0, 1)}
     net = netsniff.Net(*port)
     stop = threading.Event()
     t0 = time.time()

@@ -23,7 +23,7 @@
 static union REGS r;
 static struct SREGS s;
 
-static unsigned long ticks(void) { return *(unsigned long far *)MK_FP(0x40, 0x6C); }
+static unsigned long ticks(void) { return *(volatile unsigned long far *)MK_FP(0x40, 0x6C); }
 
 /** @brief Waits for so many of the clock's ticks, 18 a second. */
 static void wait_ticks(unsigned n)
@@ -235,7 +235,7 @@ static int by_netbios(int all)
 
 struct ecb {
     void far *link, far *event;
-    unsigned char busy, result;
+    volatile unsigned char busy, result;        /* (they change at interrupt time) */
     unsigned socket;
     char own[16];
     unsigned char near_to[6];
@@ -256,12 +256,13 @@ struct ipx_head {
 
 static void (far *ipx_entry)(void);
 extern int ipx_call(unsigned bx, unsigned ax, unsigned dx, unsigned es, unsigned si);
-#pragma aux ipx_call = "push bp" "call dword ptr ipx_entry" "pop bp" "xor ah,ah" \
+#pragma aux ipx_call = "push bp" "call dword ptr ss:ipx_entry" "pop bp" "xor ah,ah" \
     parm [bx] [ax] [dx] [es] [si] value [ax] modify [ax bx cx dx si di es];
 
 static struct ecb out_ecb, in_ecb;
 static struct ipx_head out_head, in_head;
-static unsigned out_data[256], in_data[256];
+static unsigned out_data[256];
+static volatile unsigned in_data[256];
 
 static int ipx_there(void)
 {
@@ -279,7 +280,7 @@ static void ipx_listen(void)
     in_ecb.pieces = 2;
     in_ecb.head = &in_head;
     in_ecb.head_length = sizeof in_head;
-    in_ecb.data = in_data;
+    in_ecb.data = (void *)in_data;
     in_ecb.data_length = sizeof in_data;
     ipx_call(4, 0, 0, FP_SEG(&in_ecb), FP_OFF(&in_ecb));
 }
@@ -427,7 +428,9 @@ static int status(int all)
 
 int diagnose(void)
 {
-    int all = adapters(), ipx = ipx_there(), e;
+    int all = adapters(), ipx, e;
+    if (!all && !start(S_NETBEUI)) all = adapters();    /* (Microsoft's does so, too, even if IPX is there) */
+    ipx = ipx_there();
     if (given[O_STATUS]) return all ? status(all) == 0 ? DONE : 0 : ERR_NO_NETBIOS;
     if (!all && !ipx) return ERR_NO_NETBIOS;
     if (all && ipx) {

@@ -581,6 +581,7 @@ u16 general(const u16 far *a)
     return BAD_FUNCTION;
 }
 
+extern void number(u8 digit);
 extern void set_vector(u8 n, void far *p);
 #pragma aux set_vector = "push ds" "mov ds, dx" "mov dx, bx" "mov ah, 25h" "int 21h" "pop ds" parm [al] [dx bx] modify [ax dx];
 
@@ -628,17 +629,25 @@ u16 init(u8 far *request)
 {
     static struct protman q;
     static u8 prom[32];
+    static char device[9] = "MS2000$";
     u8 far *m, far *v;
     int f, i;
     (void)request;
+    for (i = '2'; (f = open_file(device)) != -1; i++) {         /* it is there: this one is for the next card */
+        close_file(f);
+        if (i > '9') return failed("there are too many of these cards");
+        device[6] = i;
+        device[7] = '$';
+        number(i);
+    }
     if ((f = open_file("PROTMAN$")) == -1) return failed("there is no Protocol Manager");
     q.what = 1;
     if (protman(f, &q) || q.status) { close_file(f); return failed("the Protocol Manager does not give PROTOCOL.INI"); }
     for (m = q.one; m; m = *(u8 far * far *)m) {
         v = value(m, "DRIVERNAME");
-        if (v && W(v) == 1 && same_name((char far *)v + 4, "MS2000$")) break;
+        if (v && W(v) == 1 && same_name((char far *)v + 4, device)) break;
     }
-    if (!m) { close_file(f); return failed("PROTOCOL.INI has no section with DRIVERNAME=MS2000$"); }
+    if (!m) { close_file(f); say("NE2000.DOS: PROTOCOL.INI has no section with DRIVERNAME="); say(device); say("\r\n"); return 0; }
     copy(ours.name, m + 8, 16);
     port = (v = value(m, "IOBASE")) != 0 && !W(v) ? W(v + 4) : 0x300;
     level = (v = value(m, "INTERRUPT")) != 0 && !W(v) ? W(v + 4) : 3;

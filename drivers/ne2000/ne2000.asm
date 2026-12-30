@@ -4,7 +4,7 @@
         segment _TEXT class=CODE align=16 use16
         extern init_, system_, general_, transmit_, transfer_, indications_, work_, finish_, isr_ours_
         extern _edata, _end
-        global call_far_, disable_, restore_, say_, in_words_, out_words_
+        global number_, call_far_, disable_, restore_, say_, in_words_, out_words_
         global d_system_, d_request_, d_transmit_, d_transfer_, d_release_, d_on_, d_off_, irq_
         segment _BSS class=BSS align=2 use16
         segment _DATA class=DATA align=2 use16
@@ -181,6 +181,9 @@ call_far_:
         pop si
         pop bp
         ret 2
+number_: mov [cs:name+6], al             ; (the second card's device is MS20002$)
+        mov byte [cs:name+7], '$'
+        ret
 disable_: pushf
         pop ax
         cli

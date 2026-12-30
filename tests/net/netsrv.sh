@@ -107,6 +107,15 @@ run1() {
             s ~ /^\[netbeui\]/ { n = split(nb, a, " "); for (i = 1; i <= n; i++) print a[i] }' | sed 's/$/\r/' > "$d/PROTOCOL.INI"
         extra=$extra,file=$d/PROTOCOL.INI=WINDOWS/PROTOCOL.INI
     fi
+    # (#card2 IRQ DRIVERNAME: a second card, at 320h, the only one with the server on its cable)
+    c2=$(sed -n 's/^#card2 //p' "$root/tests/net/srv/$1".[ct][lx][it] 2>/dev/null | head -1)
+    if [ -n "$c2" ]; then
+        [ -f "$d/PROTOCOL.INI" ] || cp "$root/.tools/ref/wfw311t/cdrive/WINDOWS/PROTOCOL.INI" "$d/PROTOCOL.INI"
+        sed -i '/^\[NETBEUI\]/,/^\[MST/s/^BINDINGS=MS$NE2CLONE/&,SECOND/; /^\[MS$NDISHLP\]/,/^\[NETB/s/^BINDINGS=MS$NE2CLONE/&,SECOND/' "$d/PROTOCOL.INI"
+        printf '\r\n[SECOND]\r\nDriverName=%s\r\nINTERRUPT=%s\r\nIOBASE=0x320\r\n' "${c2#* }" "${c2% *}" >> "$d/PROTOCOL.INI"
+        extra=$extra,card2=${c2% *},netcard=ne2000.dos+ne2000.dos
+        case $extra in *=WINDOWS/PROTOCOL.INI*) ;; *) extra=$extra,file=$d/PROTOCOL.INI=WINDOWS/PROTOCOL.INI ;; esac
+    fi
     # (#rules NAME=V...: the administrator's, in WFWSYS.CFG)
     rules=$(sed -n 's/^#rules //p' "$root/tests/net/srv/$1".[ct][lx][it] 2>/dev/null | head -1)
     if [ -n "$rules" ]; then

@@ -58,7 +58,7 @@ static void box(int x, int y, int w, int h, const char *title, unsigned how)
     }
 }
 
-static unsigned long ticks(void) { return *(unsigned long far *)MK_FP(0x40, 0x6C); }
+static unsigned long ticks(void) { return *(volatile unsigned long far *)MK_FP(0x40, 0x6C); }
 
 static void beep(void)
 {

@@ -447,7 +447,7 @@ static struct { struct conn *c; u16 fid, n; u32 at, next, time; u8 data[ROOM]; }
 
 static void nothing_ahead(void) { ahead.n = 0; }
 
-static u32 clock(void) { return *(u32 far *)MK_FP(0x40, 0x6C); }
+static u32 clock(void) { return *(volatile u32 far *)MK_FP(0x40, 0x6C); }
 
 static int read_now(struct conn *c, u16 fid, u32 at, void far *to, u16 *n);
 

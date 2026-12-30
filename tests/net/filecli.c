@@ -21,7 +21,7 @@
  *   svcs LEVEL SIZE, svc NAME DL          5F41h, 5F42h
  *   setup N TEXT, setmode N MODE, prn N   5E02h, 5E04h; 5E03h and 5E05h
  *   mmake NAME SIZE, minfo, mread MS, mdel, mwrite NAME TEXT CLASS   mailslots: 5F4Dh to 5F52h
- *   ncb K CMD L N LEN TO FROM   INT 5Ch: command block K (0 to 5); L, N: a session's and a name's number, or
+ *   ncb K CMD L N LEN TO FROM   INT 5Ch: command block K (0 to 7); L, N: a session's and a name's number, or
  *                           =J: as in block J; TO, FROM: names, - none, +LEN a second buffer
  *   nwait K TICKS           what has become of it
  *   ncancel K J, nstat K    block K cancels J; the adapter's state in block K: version, names
@@ -559,8 +559,8 @@ static struct ncb {
     void far *post;
     unsigned char adapter, done;
     char reserved[14];
-} ncbs[6];
-static char ncb_data[6][ROOM];
+} ncbs[8];
+static char ncb_data[8][ROOM];
 
 static void ncb_name(char *to, const char *from)
 {
@@ -615,6 +615,7 @@ static void netbios(void)
             if ((n->command & 0x7F) != 0x48) pattern(ncb_data[k] + ROOM / 2, *(unsigned *)n->to, n->length, n->command & 0x7F);
         } else ncb_name(n->to, w[6]);
         ncb_name(n->name, w[7]);
+        n->adapter = (unsigned char)(nw > 8 ? num(8) : 0);
     }
     r.x.ax = 0x100;
     r.x.bx = (unsigned)n;

@@ -120,7 +120,7 @@ void mail_program_ends(u16 psp)
         if (s->handle && s->psp == psp) s->handle = 0;
 }
 
-static u32 ticks(void) { return *(u32 far *)MK_FP(0x40, 0x6C); }
+static u32 ticks(void) { return *(volatile u32 far *)MK_FP(0x40, 0x6C); }
 
 int mail_21(struct regs far *g, u16 psp)
 {
