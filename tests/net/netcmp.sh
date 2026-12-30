@@ -7,6 +7,7 @@
 # only Microsoft's results are made: OUTDIR/SCRIPT.ms). Beside a script: NAME.fix
 # (sed: what is another on purpose), NAME.cut (sed: what of both is compared),
 # NAME.want (all of what w16's prints: Microsoft's is not run), NAME.pass (Microsoft's is there, too: NETMS.EXE), NAME.nbf (w16's NetBEUI is, and Microsoft's is not).
+# NETCMP_FILES="FILE=PLACE ...": more files on C:.
 # NETCMP_DRV=1: w16's NE2000.DOS, PROTMAN.DOS and NDISHLP.SYS for w16's NET.EXE. W16_DOS=FILE.img:
 # another DOS. One line per script; exit code = failures.
 set -u
@@ -29,6 +30,8 @@ run() {                                 # SCRIPT ms|own
         [ -z "${NETCMP_DRV:-}" ] || for f in NE2000.DOS PROTMAN.DOS NDISHLP.SYS; do set -- "$@" "$root/build/dos/$f=WINDOWS/$f"; done
         set -- "$@" "$own=WINDOWS/NET.EXE" "$root/build/dos/NETRDR.EXE=WINDOWS/NETRDR.EXE" "$root/build/dos/NETFULL.EXE=WINDOWS/NETFULL.EXE"
     fi
+    # shellcheck disable=SC2086
+    set -- "$@" ${NETCMP_FILES:-}
     OWNRUN_REF=1 OWNRUN_NET=1 W16_WIN32S_REF="$root/.tools/ref/wfw311t/cdrive" OWNRUN_DOSBAT="$d/go.bat" \
         OWNRUN_SECS=${NETCMP_SECS:-120} "$root/tests/win32s/ownrun.sh" "$d/run" "$root/build/dos/NETRUN.EXE" \
         -- "$@" > "$d/run.txt" 2>&1

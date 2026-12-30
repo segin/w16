@@ -1,0 +1,33 @@
+# the network in upper memory (MS-DOS 6.20 with EMM386: the drivers say HIGH)
+C:\WINDOWS\NET.EXE START FULL /VERBOSE
+w16 Protocol Manager, NDIS 2.0.1
+Loading PROTMAN.DOS... (HIGH)
+Loading NE2000.DOS... (HIGH)
+The command completed successfully.
+= 0
+C:\WINDOWS\NET.EXE START POPUP
+The command completed successfully.
+= 0
+C:\WINDOWS\NET.EXE START /LIST
+These services are started:
+FULL  POPUP  NETBEUI
+The command completed successfully.
+= 0
+C:\WINDOWS\NET.EXE CONFIG
+Computer name                  \\W16REFER
+User name                      
+
+Software version               3.11
+Redirector version             2.51
+Workstation root directory     C:\WINDOWS
+
+Workgroup                      WORKGROUP
+The command completed successfully.
+= 0
+C:\WINDOWS\NET.EXE STOP POPUP
+The command completed successfully.
+= 0
+C:\WINDOWS\NET.EXE STOP FULL /YES
+The command completed successfully.
+= 0
+# end
