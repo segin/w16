@@ -1,0 +1,55 @@
+#!/bin/bash
+# netsrv.sh - NET.EXE's commands for a network, with one: a Windows for
+# Workgroups 3.11 server and MS-DOS with Microsoft's NET START FULL, both under
+# QEMU on a private network (tests/smb/lan.py). The command lines of
+# tests/net/srv/SCRIPT.txt ("@NET": the NET.EXE that is tested) must print
+# the same and end with the same codes with Microsoft's NET.EXE and w16's.
+#   usage: tests/net/netsrv.sh OUTDIR SCRIPT...
+# NETSRV_REF=DIR: Microsoft's results are kept there and used again.
+# NETCMP_NET=FILE: the other NET.EXE; without one only Microsoft's are made.
+# NETSRV_LOG=1: what the program asks of the network goes to
+# OUTDIR/SCRIPT.*.d/lan/CLI/com1.txt (tests/dos/netlog.asm). (A password
+# is read from the input until Enter: with NUL Microsoft's never ends.)
+# NETSRV_REDIR=BASIC: the small redirector (another OUTDIR, then).
+# Errors' texts are w16's own: the numbers are compared. SCRIPT.fix (sed): what is another on purpose. Exit code = failures.
+set -u
+root=$(cd "$(dirname "$0")/../.." && pwd)
+mkdir -p "$1"; out=$(cd "$1" && pwd); shift
+ref=${NETSRV_REF:-$out}; mkdir -p "$ref"
+"$root/tests/mk.sh" build/dos/NETRUN.EXE build/dos/SMBSHARE.EXE > /dev/null
+own=${NETCMP_NET:-$root/build/dos/NET.EXE}
+secs=${NETSRV_SECS:-420}
+run() {                                 # SCRIPT ms|own
+    d=$out/$1.$2.d; rm -rf "$d"; mkdir -p "$d"
+    extra=; prog='C:\\WINDOWS\\NET.EXE'
+    [ "$2" = ms ] || { extra=",file=$own=WINDOWS/WNET.EXE"; prog='C:\\WINDOWS\\WNET.EXE'; }
+    [ -z "${NETSRV_LOG:-}" ] || { nasm -f bin -o "$d/NETLOG.COM" "$root/tests/dos/netlog.asm"; extra=$extra,file=$d/NETLOG.COM; }
+    sed "s/^@NET /$prog /; s/\$/\r/" "$root/tests/net/srv/$1.txt" > "$d/NETRUN.TXT"
+    sed "s/START FULL/START ${NETSRV_REDIR:-FULL}/" "$root/tests/net/srv/go.bat" > "$d/GO.BAT"
+    LAN_PORT=$((21000 + $(printf %s "$out$1$2" | cksum | cut -d' ' -f1) % 20000)) LAN_UNTIL=CLI \
+    LAN_FETCH="NETRUN.OUT START.LOG" "$root/tests/smb/lan.py" "$d/lan" "$secs" \
+        "SRV,stop=$secs,prog=$root/build/dos/SMBSHARE.EXE" \
+        "CLI,start=45,dos=$d/GO.BAT,file=$root/build/dos/NETRUN.EXE,file=$d/NETRUN.TXT$extra" > "$d/run.txt" 2>&1
+    # (clocks: two runs are never at the same time)
+    tr -d '\r' < "$d/lan/CLI/NETRUN.OUT" 2>/dev/null | sed -E 's/^C:\\WINDOWS\\W?NET\.EXE /@NET /
+        s/[0-9]+-[0-9]+-[0-9]+ +[0-9]+:[0-9]+ ?[AP]M/DATE AND TIME/g; s/[0-9]+\/[0-9]+\/[0-9]+ +[0-9]+:[0-9]+ ?[AP]M/DATE AND TIME/g' > "$out/$1.$2"
+    rm -rf "$d"/lan/*/tree "$d"/lan/*/hdd.img
+    grep -q '^# end' "$out/$1.$2"
+}
+one() {
+    if ! grep -qs '^# end' "$ref/$1.ms" || [ "$root/tests/net/srv/$1.txt" -nt "$ref/$1.ms" ]; then
+        run "$1" ms || { echo "FAIL netsrv:$1: Microsoft's did not end ($out/$1.ms)"; return 1; }
+        [ "$ref" = "$out" ] || cp "$out/$1.ms" "$ref/$1.ms"
+    fi
+    [ -f "$own" ] && [ "$own" != none ] || { echo "     netsrv:$1: $(wc -l < "$ref/$1.ms") lines of Microsoft's"; return 0; }
+    run "$1" own
+    want=$ref/$1.ms
+    [ ! -f "$root/tests/net/srv/$1.fix" ] || { sed -E -f "$root/tests/net/srv/$1.fix" "$want" > "$out/$1.want"; want=$out/$1.want; }
+    sed -E 's/^(Error [0-9]+): .*/\1/' "$want" > "$out/$1.a"; sed -E 's/^(Error [0-9]+): .*/\1/' "$out/$1.own" > "$out/$1.b"
+    if diff "$out/$1.a" "$out/$1.b" > "$out/$1.diff"; then echo "ok   netsrv:$1: $(wc -l < "$want") lines the same"
+    else echo "FAIL netsrv:$1: $(grep -c '^[<>]' "$out/$1.diff") lines differ ($out/$1.diff)"; return 1; fi
+}
+pids=; bad=0
+for s; do one "$s" & pids="$pids $!"; done
+for p in $pids; do wait "$p" || bad=$((bad + 1)); done
+exit $bad

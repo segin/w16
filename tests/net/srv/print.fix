@@ -1,0 +1,21 @@
+# one job, not "1 jobs"; an error Microsoft's has no text for
+s/^(.* Queue +1) jobs /\1 job  /
+/^Error 124: \(null\)$/{
+N
+s/.*/Error 2150: The printer queue does not exist.\n\n= 102/
+}
+# a server that does not tell about one job: its queue's list does
+/^@NET PRINT \\\\SRV 2$/{
+N
+N
+N
+N
+s/\n.*/\n\nPrint job detail\n\nJob #               2\nPrinter             SMBLPT\nStatus              Waiting\nSize                0\nSubmitting user     CLI\nNotify              \nJob data type       \nJob parameters      \nAdditional info     \nThe command completed successfully.\n= 0/
+}
+/^@NET PRINT \\\\SRV 99$/{
+N
+N
+N
+N
+s/Error 50.*/Error 2151: The print job does not exist.\n\n= 103/
+}

@@ -2,8 +2,9 @@
  * @file net.c
  * @brief NET.EXE, the network's command for DOS: its command line, help,
  * version and errors as Windows for Workgroups 3.11's has them (ARCHITECTURE.md
- * 15.27). What needs a network is handed to Microsoft's, when that is beside
- * this one as NETMS.EXE: w16 has no network for DOS of its own yet.
+ * 15.27). The commands for a redirector that is running are cmds.c's. What
+ * starts, stops or logs on is handed to Microsoft's, when that is beside this
+ * one as NETMS.EXE: w16 has no network for DOS of its own yet.
  */
 #include <ctype.h>
 #include <dos.h>
@@ -13,14 +14,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include "net.h"
+#include "lan.h"
 
 #define WIDTH 79                        /* columns of a line */
-
-/** @brief Options of the commands */
-enum {
-    O_YES = 1, O_NO, O_NAMES, O_STATUS, O_DYNAMIC, O_VERBOSE, O_DOMAIN, O_DISCONNECTED, O_SAVEPW,
-    O_PAUSE, O_RESUME, O_DELETE, O_LIST, O_NOHIGH, O_SET, O_WORKGROUP, O_HOME, O_PERSISTENT, O_COUNT
-};
 
 /** @brief What may follow an option */
 enum { V_NONE, V_TEXT, V_MAYBE, V_YESNO, V_LASTING };
@@ -49,9 +45,9 @@ static const char *const yesno[] = { "YES", "ON", "NO", "OFF", NULL };
 static const char *const lasting[] = { "YES", "ON", "NO", "OFF", "LIST", "SAVE", "CLEAR", "CLR", NULL };
 
 /** @brief The command line, taken apart */
-static char *words[8];                  /* what is no option */
-static int nwords;
-static const char *given[O_COUNT];      /* an option's value, "" if it has none; NULL: not given */
+char *words[8];                         /* what is no option */
+int nwords;
+const char *given[O_COUNT];             /* an option's value, "" if it has none; NULL: not given */
 
 static char tail[128];                  /* the command line as it was typed */
 static char own_dir[80];                /* this program's directory, with \ at its end */
@@ -91,6 +87,14 @@ void say(const char *form, ...)
     put(text);
 }
 
+void new_line(void) { column = 0; }
+
+int nothing(void)
+{
+    say("There are no entries in the list.\n");
+    return DONE;
+}
+
 /** @brief An error of the command line. @return ERR_SYNTAX */
 static int wrong(const char *form, const char *what)
 {
@@ -99,7 +103,7 @@ static int wrong(const char *form, const char *what)
     return ERR_SYNTAX;
 }
 
-static int wrong_syntax(void) { return wrong("The syntax is incorrect.", ""); }
+int wrong_syntax(void) { return wrong("The syntax is incorrect.", ""); }
 
 /** @brief The error with this number, or NULL */
 static const struct error *find_error(int number)
@@ -111,9 +115,14 @@ static const struct error *find_error(int number)
 }
 
 /** @brief Is a word an option's or a part of its beginning? */
-static int begins(const char *word, int length, const char *name)
+int begins(const char *word, int length, const char *name)
 {
     return length && length <= strlen(name) && !strnicmp(word, name, length);
+}
+
+int is_yes(const char *value)
+{
+    return *value == '1' || begins(value, strlen(value), "YES") || strlen(value) == 2 && !stricmp(value, "ON");
 }
 
 static int is_switch(const char *s) { return *s == '/' || *s == '-'; }
@@ -197,7 +206,7 @@ extern int call_2f(unsigned ax, unsigned cx, void far *to);
 static char answer[0x800];
 
 /** @brief The full redirector (or Windows's own) answers for this workstation. */
-static int full_there(void) { return call_21(0x5F44, 0, sizeof answer, answer); }
+int full_there(void) { return call_21(0x5F44, 0, sizeof answer, answer); }
 
 /** @brief The basic one knows only who is logged on. */
 static int basic_there(void) { return call_2f(0x1180, 256, answer); }
@@ -246,14 +255,25 @@ static int windows_there(void)
 
 /* ---- SYSTEM.INI ---- */
 
-/** @brief Reads a setting of the SYSTEM.INI in this program's directory. @return is it there? */
-static int setting(const char *section, const char *key, char *to, int size)
+const char *ini_dir(void)
+{
+    static char dir[80];
+    int n;
+    if (*dir) return dir;
+    if (!(full_there() || basic_there()) || computer_info(INFO_ROOT, dir, sizeof dir - 1) || !*dir) strcpy(dir, own_dir);
+    n = strlen(dir);
+    if (n && dir[n - 1] != '\\') strcpy(dir + n, "\\");
+    return dir;
+}
+
+/** @brief Reads a setting of SYSTEM.INI. @return is it there? */
+int setting(const char *section, const char *key, char *to, int size)
 {
     static char line[256];
     char *p, *q;
     int in = 0, found = 0;
     FILE *f;
-    sprintf(line, "%sSYSTEM.INI", own_dir);
+    sprintf(line, "%sSYSTEM.INI", ini_dir());
     if (!(f = fopen(line, "r"))) return 0;
     while (!found && fgets(line, sizeof line, f)) {
         for (p = line; isspace(*p); p++) ;
@@ -275,6 +295,50 @@ static int setting(const char *section, const char *key, char *to, int size)
     }
     fclose(f);
     return found;
+}
+
+int write_setting(const char *section, const char *key, const char *value)
+{
+    static char line[512], name[96], temp[96], head[40];
+    char *p;
+    int in = 0, done = 0, n, whole = 1, starts, blank = 0;
+    FILE *f, *to;
+    sprintf(name, "%sSYSTEM.INI", ini_dir());
+    sprintf(temp, "%sSYSTEM.$$$", ini_dir());
+    if (!(f = fopen(name, "rb"))) return 2;
+    if (!(to = fopen(temp, "wb"))) { fclose(f); return 5; }
+    sprintf(head, "[%s]", section);
+    while (fgets(line, sizeof line, f)) {
+        starts = whole;                                 /* (a longer line comes in pieces) */
+        n = strlen(line);
+        whole = n && line[n - 1] == '\n';
+        p = line + strspn(line, " \t");
+        if (starts && !done && !*(p + strspn(p, "\r\n")) && in) { blank++; continue; }   /* (the key goes before the blank lines) */
+        if (starts && *p == '[') {
+            if (in && !done) { fprintf(to, "%s=%s\r\n", key, value); done = 1; }
+            in = !strnicmp(p, head, strlen(head));
+        } else if (starts && in && !done && !strnicmp(p, key, strlen(key)) && *(p + strlen(key) + strspn(p + strlen(key), " \t")) == '=') {
+            for (; blank; blank--) fputs("\r\n", to);
+            fprintf(to, "%s=%s\r\n", key, value);
+            done = 1;
+            while (!whole && fgets(line, sizeof line, f)) whole = line[strlen(line) - 1] == '\n';
+            whole = 1;
+            continue;
+        }
+        for (; blank; blank--) fputs("\r\n", to);
+        fputs(line, to);
+    }
+    if (!done) {
+        if (!whole) fputs("\r\n", to);
+        if (!in) fprintf(to, "%s\r\n", head);
+        fprintf(to, "%s=%s\r\n", key, value);
+    }
+    for (; blank; blank--) fputs("\r\n", to);
+    n = ferror(f) || ferror(to);
+    fclose(f);
+    if (fclose(to) || n) { remove(temp); return 5; }    /* (a full disk: the old file stays) */
+    if (remove(name)) { remove(temp); return 5; }
+    return rename(temp, name) ? 5 : 0;
 }
 
 /* ---- the commands ---- */
@@ -302,12 +366,36 @@ static int with_redirector(void)
     return needs_network(full_there() || basic_there() ? ERR_NOT_SUPPORTED : ERR_NO_WORKSTATION);
 }
 
+const char *user(void)
+{
+    return basic_there() ? answer : "";
+}
+
+/** @brief A command that w16 has itself, when a redirector is running. */
+static int own(int (*act)(void))
+{
+    int e;
+    if (!full_there() && !basic_there()) return with_redirector();
+    e = act();
+    return e == ERR_NOT_SUPPORTED ? with_redirector() : e;
+}
+
+static int do_config(void) { return own(config); }
+
 static int is_computer(const char *s) { return s[0] == '\\' && s[1] == '\\' && s[2] && s[2] != '\\'; }
 
 static int is_port(const char *s)
 {
     if (!strnicmp(s, "PRN", 3)) return !s[3] || !strcmp(s + 3, ":");
     return !strnicmp(s, "LPT", 3) && isdigit(s[3]) && (!s[4] || !strcmp(s + 4, ":"));
+}
+
+char *port_name(char *name)
+{
+    strupr(name);
+    if (!strncmp(name, "PRN", 3)) return "LPT1";
+    if (!strncmp(name, "LPT", 3)) name[4] = 0;
+    return name;
 }
 
 static int is_device(const char *s) { return isalpha(s[0]) && s[1] == ':' && !s[2] || is_port(s); }
@@ -329,15 +417,15 @@ static int do_print(void)
     if (!nwords || !is_computer(words[0]) && !is_port(words[0]) || nwords < 2 && change ||
         nwords == 2 && words[1][strspn(words[1], "0123456789")])
         return wrong_syntax();
-    return with_redirector();
+    return own(print);
 }
 
 /** @brief TIME and VIEW: a computer or a workgroup */
-static int do_other(void)
-{
-    if (nwords && (given[O_WORKGROUP] || !is_computer(words[0]))) return wrong_syntax();
-    return with_redirector();
-}
+static int is_other(void) { return !nwords || !given[O_WORKGROUP] && is_computer(words[0]); }
+
+static int do_time(void) { return is_other() ? own(show_time) : wrong_syntax(); }
+
+static int do_view(void) { return is_other() ? own(view) : wrong_syntax(); }
 
 static int do_use(void)
 {
@@ -349,7 +437,7 @@ static int do_use(void)
         if (nwords > i + 2 || given[O_DELETE] && nwords > 1 || given[O_HOME] && nwords > 1) return wrong_syntax();
     } else if (given[O_DELETE] || given[O_HOME])
         return wrong_syntax();
-    return with_redirector();
+    return own(use);
 }
 
 static const struct { const char *name; int id; } services[] = {
@@ -416,7 +504,7 @@ static const struct command {
     int most;                           /* words */
     int (*act)(void);
 } commands[] = {
-    { "CONFIG", o_yes, 0, with_redirector },
+    { "CONFIG", o_yes, 0, do_config },
     { "DIAGNOSTICS", o_diag, 0, do_diag },
     { "HELP", o_none, 1, NULL },
     { "?", o_none, 1, NULL },
@@ -427,10 +515,10 @@ static const struct command {
     { "PRINT", o_print, 2, do_print },
     { "START", o_start, 1, do_start },
     { "STOP", o_yes, 1, do_stop },
-    { "TIME", o_time, 1, do_other },
+    { "TIME", o_time, 1, do_time },
     { "USE", o_use, 3, do_use },
     { "VERSION", o_none, 0, NULL },
-    { "VIEW", o_view, 1, do_other },
+    { "VIEW", o_view, 1, do_view },
     { NULL, NULL, 0, NULL }
 };
 
@@ -513,6 +601,7 @@ int main(int argc, char **argv)
     if (!c->act) { help(nwords ? words[0] : NULL); return 0; }
     code = c->act();
     if (code == ERR_SYNTAX) return 255;
+    if (code == DONE) return 0;
     if (!code) { say("The command completed successfully.\n"); return 0; }
     e = find_error(code);
     say("\nError %d: %s\n\n", code, e ? e->text : "An unexpected error occurred.");

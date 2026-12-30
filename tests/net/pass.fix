@@ -4,3 +4,5 @@ N
 s/^Microsoft Client - (.*Redirector)\..*\nVersion 3\.11$/w16 Network Client - \1. Version 3.11/
 }
 /^Copyright \(c\) /d
+# (no blanks after the number)
+s/^(Redirector version +[0-9.]+) +$/\1/

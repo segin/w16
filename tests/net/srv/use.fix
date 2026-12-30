@@ -1,0 +1,22 @@
+# a line's end after a password; stars only on a screen
+s/^\*+$//
+/^Type the password for .*:$/s/$/\n/
+s/^(Type the password for .*:)(The command .*)/\1\n\2/
+# a disk of the computer's own is not covered
+/^Drive C: exists locally/{
+N
+s/.*/\nError 85: The local device name is already in use.\n\n= 85/
+}
+# no home directory in the domain's list of users: w16 has not looked for one
+/^@NET USE U: \/HOME$/{
+N
+N
+N
+N
+s/\n.*/\n\nError 50: The network request is not supported.\n\n= 50/
+}
+/^Error 3: The specified path was not found\.$/{
+N
+N
+s/.*/Error 2250: The connection cannot be found.\n\n= 202/
+}

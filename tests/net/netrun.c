@@ -9,7 +9,7 @@
  * A line of the script: a program with its path, a blank, its command tail as
  * it is given to it. "< TEXT" before one: what it reads (| for Enter); else
  * NUL. "# ..." goes to the output as it is; "@show FILE" a file's bytes,
- * "@del FILE" deletes one, "@end" ends.
+ * "@del FILE" deletes one, "@wait N" waits N seconds, "@end" ends.
  */
 #include <dos.h>
 #include <fcntl.h>
@@ -115,6 +115,7 @@ int main(int argc, char **argv)
         if (!strncmp(line, "@end", 4))
             break;
         if (!strncmp(line, "@show ", 6)) { show(line + 6); continue; }
+        if (!strncmp(line, "@wait ", 6)) { sleep(atoi(line + 6)); continue; }
         if (!strncmp(line, "@del ", 5)) { remove(line + 5); continue; }
         for (p = line; *p && *p != ' '; p++) ;
         k = *p;

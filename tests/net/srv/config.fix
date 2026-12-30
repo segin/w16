@@ -1,0 +1,2 @@
+# (no blanks after the number)
+s/^(Redirector version +[0-9.]+) +$/\1/

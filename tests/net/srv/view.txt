@@ -1,0 +1,7 @@
+# the workgroup's computers, when there has been time to choose who keeps the list
+@wait 180
+@NET VIEW
+@NET VIEW /WORKGROUP:WORKGROUP
+@NET VIEW /WORKGROUP:NOSUCH
+@NET TIME
+@NET TIME /WORKGROUP:WORKGROUP
