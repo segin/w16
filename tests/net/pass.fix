@@ -1,0 +1,6 @@
+# w16's version, in one line
+/^Microsoft Client - /{
+N
+s/^Microsoft Client - (.*Redirector)\..*\nVersion 3\.11$/w16 Network Client - \1. Version 3.11/
+}
+/^Copyright \(c\) /d

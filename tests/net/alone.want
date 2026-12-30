@@ -1,0 +1,146 @@
+# no network for DOS, and no program that could start one
+C:\WINDOWS\NET.EXE 
+
+NET COMMAND [what it needs] - the network from DOS
+NET COMMAND /? tells more about one of them.
+
+NET CONFIG    this computer's name, user and workgroup
+NET DIAG      tests the network between two computers
+NET HELP      this list, a command's help, or what an error number means
+NET INIT      loads the card's and the protocols' drivers, not bound yet
+NET LOGOFF    logs off and ends all connections
+NET LOGON     logs on and brings back the lasting connections
+NET PASSWORD  changes a password
+NET PRINT     shows print queues; holds, releases or deletes print jobs
+NET START     starts the network, or lists what is running
+NET STOP      stops the network and frees its memory
+NET TIME      shows another computer's clock, or sets this one by it
+NET USE       connects a drive or a printer port, ends or lists connections
+NET VER       which redirector is running
+NET VIEW      lists computers, or what one of them shares
+= 0
+C:\WINDOWS\NET.EXE START
+
+Error 3653: There is no network for DOS on this computer.
+
+= 69
+C:\WINDOWS\NET.EXE START BASIC
+
+Error 3653: There is no network for DOS on this computer.
+
+= 69
+C:\WINDOWS\NET.EXE INIT
+
+Error 3653: There is no network for DOS on this computer.
+
+= 69
+C:\WINDOWS\NET.EXE USE
+
+Error 3521: The workstation service has not been started.
+
+= 193
+C:\WINDOWS\NET.EXE USE X: \\SRV\DATA PW /P:Y
+
+Error 3521: The workstation service has not been started.
+
+= 193
+C:\WINDOWS\NET.EXE USE X: Y:
+The syntax is incorrect.
+For help, type NET USE /?
+= 255
+C:\WINDOWS\NET.EXE USE COM1: \\SRV\DATA
+The syntax is incorrect.
+For help, type NET USE /?
+= 255
+C:\WINDOWS\NET.EXE USE * /D /Y
+
+Error 3521: The workstation service has not been started.
+
+= 193
+C:\WINDOWS\NET.EXE USE /D
+The syntax is incorrect.
+For help, type NET USE /?
+= 255
+C:\WINDOWS\NET.EXE USE /P:L
+
+Error 3521: The workstation service has not been started.
+
+= 193
+C:\WINDOWS\NET.EXE USE /P:O
+You used an option with an invalid value.
+For help, type NET USE /?
+= 255
+C:\WINDOWS\NET.EXE USE /P=L
+
+Error 3521: The workstation service has not been started.
+
+= 193
+C:\WINDOWS\NET.EXE USE -SAVEPW:NO X: \\SRV\DATA
+
+Error 3521: The workstation service has not been started.
+
+= 193
+C:\WINDOWS\NET.EXE USE X: \\SRV\DATA /YES:1
+You used an option with an invalid value.
+For help, type NET USE /?
+= 255
+C:\WINDOWS\NET.EXE VIEW
+
+Error 3521: The workstation service has not been started.
+
+= 193
+C:\WINDOWS\NET.EXE VIEW \\SRV /W:G
+The syntax is incorrect.
+For help, type NET VIEW /?
+= 255
+C:\WINDOWS\NET.EXE VIEW SRV
+The syntax is incorrect.
+For help, type NET VIEW /?
+= 255
+C:\WINDOWS\NET.EXE TIME \\SRV /SET
+
+Error 3521: The workstation service has not been started.
+
+= 193
+C:\WINDOWS\NET.EXE PRINT \\SRV 12 /P
+
+Error 3521: The workstation service has not been started.
+
+= 193
+C:\WINDOWS\NET.EXE PRINT LPT1 /D
+The syntax is incorrect.
+For help, type NET PRINT /?
+= 255
+C:\WINDOWS\NET.EXE PRINT \\SRV X
+The syntax is incorrect.
+For help, type NET PRINT /?
+= 255
+C:\WINDOWS\NET.EXE LOGON a b c
+The syntax is incorrect.
+For help, type NET LOGON /?
+= 255
+C:\WINDOWS\NET.EXE LOGOFF
+
+Error 3521: The workstation service has not been started.
+
+= 193
+C:\WINDOWS\NET.EXE PASSWORD a b c
+The syntax is incorrect.
+For help, type NET PASSWORD /?
+= 255
+C:\WINDOWS\NET.EXE CONFIG
+
+Error 3521: The workstation service has not been started.
+
+= 193
+C:\WINDOWS\NET.EXE DIAG /N
+
+Error 3653: There is no network for DOS on this computer.
+
+= 69
+C:\WINDOWS\NET.EXE STOP FULL /YES
+
+Error 2184: The service has not been started.
+
+= 136
+# end

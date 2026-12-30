@@ -3680,6 +3680,17 @@ Records keys and the mouse and plays them, as Windows 3.1's (WfW 3.11 has none).
 - **USER** (`user/input.c`): WH_JOURNALRECORD and WH_JOURNALPLAYBACK carry the extended key's bit now (8000h of paramH).
 - **Not tested:** system-modal boxes while recording or playing, a covered window, playing at another screen size, 5000 events, Resume after a pause.
 
+### 15.27 NET.EXE, the network's command for DOS (`shell/net/`; `tests/net/netcmp.sh`)
+
+**So far**: the command line, help, `VER`, `START /LIST`, the errors and the exit codes. w16 has no network for DOS: the redirectors and NetBEUI of Windows for Workgroups 3.11 are inside its own NET.EXE. When that one is beside w16's under the name NETMS.EXE, everything that needs a network is handed to it; without it the answer is error 3521 or 3653. Not in the install tree yet.
+
+- Commands and options may be shortened as long as they are one thing only (3.11's names and other names, `RDR` for `WORKSTATION`); `/` or `-`, `:` or `=`. `/?` or a beginning of `/HELP` anywhere is help and nothing else. Syntax is checked before anything is started.
+- Exit codes: 0; 255 for the command line; else the error's low byte (2184: 136). Errors: an empty line, `Error N: text`, an empty line.
+- `NET START` alone does nothing and ends with 0 when SYSTEM.INI has neither [network drivers] LoadRMDrivers=Yes nor [network] autostart= (AUTOEXEC.BAT has that line though Windows uses its own drivers).
+- What is running: FULL answers INT 21h AX=5F44h; BASIC INT 2Fh AX=1180h (ES:DI a buffer, CX its length); the pop-up one of INT 2Fh AX=C000h to FF00h (AL=FFh, CX=73EEh, DX=7A47h); NetBEUI INT 5Ch with the driver NDISHLP$ there.
+- **Different on purpose:** the texts are in the program and in w16's words (Microsoft's stops without NET.MSG and NETH.MSG); NET alone shows the list of commands, where Microsoft's starts its pop-up.
+- **Tested** against Microsoft's in DOS: `syntax`, `help` (what is there and the exit codes) and `pass` (a network of Microsoft's, started through w16's NET.EXE and seen by it); `alone` (nothing there). Not tried: NET START that does nothing; the FULL redirector; a DOS session in Windows.
+
 ## 16. OLE
 
 OLE 1.0 is two DLLs: OLECLI.DLL, the client library that Write, Cardfile

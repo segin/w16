@@ -4,7 +4,9 @@
 # the same command lines (tests/net/netrun.c carries them out).
 #   usage: tests/net/netcmp.sh OUTDIR SCRIPT...     (tests/net/SCRIPT.txt)
 # NETCMP_NET=FILE: the other NET.EXE (default build/dos/NET.EXE; without one
-# only Microsoft's results are made: OUTDIR/SCRIPT.ms). W16_DOS=FILE.img:
+# only Microsoft's results are made: OUTDIR/SCRIPT.ms). Beside a script: NAME.fix
+# (sed: what is another on purpose), NAME.cut (sed: what of both is compared),
+# NAME.want (all of what w16's prints: Microsoft's is not run), NAME.pass (Microsoft's is there, too: NETMS.EXE). W16_DOS=FILE.img:
 # another DOS. One line per script; exit code = failures.
 set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -18,8 +20,12 @@ run() {                                 # SCRIPT ms|own
         'C:\NETRUN.EXE C:\NETRUN.TXT C:\NETRUN.OUT' > "$d/go.bat"
     sed 's/$/\r/' "$root/tests/net/$1.txt" > "$d/NETRUN.TXT"
     set -- "$1" "$2" "$d/NETRUN.TXT"
-    [ "$2" = ms ] || set -- "$1" "$2" "$3" "$own=WINDOWS/NET.EXE"
     n=$1 k=$2; shift 2
+    if [ "$k" = own ]; then
+        # (NAME.pass: Microsoft's beside w16's, as NETMS.EXE)
+        [ ! -f "$root/tests/net/$n.pass" ] || set -- "$@" "$root/.tools/ref/wfw311t/cdrive/WINDOWS/NET.EXE=WINDOWS/NETMS.EXE"
+        set -- "$@" "$own=WINDOWS/NET.EXE"
+    fi
     OWNRUN_REF=1 OWNRUN_NET=1 W16_WIN32S_REF="$root/.tools/ref/wfw311t/cdrive" OWNRUN_DOSBAT="$d/go.bat" \
         OWNRUN_SECS=${NETCMP_SECS:-120} "$root/tests/win32s/ownrun.sh" "$d/run" "$root/build/dos/NETRUN.EXE" \
         -- "$@" > "$d/run.txt" 2>&1
@@ -29,13 +35,19 @@ run() {                                 # SCRIPT ms|own
 }
 bad=0
 for s; do
+    if [ -f "$root/tests/net/$s.want" ]; then cp "$root/tests/net/$s.want" "$out/$s.ms"; touch "$out/$s.ms"; fi
     [ -s "$out/$s.ms" ] && [ "$out/$s.ms" -nt "$root/tests/net/$s.txt" ] || run "$s" ms ||
         { echo "FAIL net:$s: Microsoft's did not end ($out/$s.ms)"; bad=$((bad + 1)); continue; }
     if [ ! -f "$own" ]; then echo "     net:$s: $(wc -l < "$out/$s.ms") lines of Microsoft's"; continue; fi
     run "$s" own || true
     want=$out/$s.ms
     if [ -f "$root/tests/net/$s.fix" ]; then sed -E -f "$root/tests/net/$s.fix" "$want" > "$out/$s.want"; want=$out/$s.want; fi
-    if diff "$want" "$out/$s.own" > "$out/$s.diff"; then echo "ok   net:$s: $(wc -l < "$want") lines the same"
+    got=$out/$s.own
+    if [ -f "$root/tests/net/$s.cut" ]; then    # (only this part of both is compared)
+        sed -E -f "$root/tests/net/$s.cut" "$want" > "$out/$s.want.cut"; want=$out/$s.want.cut
+        sed -E -f "$root/tests/net/$s.cut" "$got" > "$out/$s.own.cut"; got=$out/$s.own.cut
+    fi
+    if diff "$want" "$got" > "$out/$s.diff"; then echo "ok   net:$s: $(wc -l < "$want") lines the same"
     else echo "FAIL net:$s: $(grep -c '^[<>]' "$out/$s.diff") lines differ ($out/$s.diff)"; bad=$((bad + 1)); fi
 done
 exit $bad

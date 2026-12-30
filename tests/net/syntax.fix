@@ -1,0 +1,11 @@
+# w16's version, and texts that are in the program: it needs no NET.MSG beside it
+/^Copyright \(c\) /d
+s/^Microsoft Client.*Version 3\.11$/w16 Network Client. Version 3.11/
+/^C:\\OTHER\\NET\.EXE VER/,/^= /{
+s/^Could not find.*/\nw16 Network Client. Version 3.11/
+s/^= 1$/= 0/
+}
+/^C:\\OTHER\\NET\.EXE NOSUCH/,/^= /{
+s/^Could not find.*/The command NOSUCH is unknown.\nFor help, type NET \/?/
+s/^= 1$/= 255/
+}

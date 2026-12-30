@@ -1,0 +1,2 @@
+# the commands, "Error N:", "no help for N", and the codes; how much text there is does not count
+/^C:\\|^= |^Error [0-9]+: |^There is no help/!d
