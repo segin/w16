@@ -1,0 +1,16 @@
+#srv sec=3
+#logon USERPW
+#full
+#ini network:autologon=no
+#ini network:logondomain=W16DOM
+#keys 14:u+s+e+r+p+w+ret
+#rules K=1
+# only with a domain's consent
+@NET LOGOFF /YES
+< USERPW|
+@NET LOGON CLI USERPW /YES /SAVEPW:NO
+@NET CONFIG
+@NET LOGOFF /YES
+< USERPW|
+@NET LOGON CLI USERPW /DOMAIN:NODOM /YES /SAVEPW:NO
+@NET CONFIG

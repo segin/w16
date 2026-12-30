@@ -158,15 +158,20 @@ static int netbios_there(void)
     static unsigned char ncb[64];
     union REGS r;
     struct SREGS s;
+    int adapter;
     if (!_dos_getvect(0x5C)) return 0;
-    memset(ncb, 0, sizeof ncb);
-    ncb[0] = 0x7F;
-    segread(&s);
-    s.es = FP_SEG(ncb);
-    r.x.bx = FP_OFF(ncb);
-    r.x.ax = 0x100;
-    int86x(0x5C, &r, &r, &s);
-    return ncb[1] == 3;
+    for (adapter = 0; adapter < 8; adapter++) {         /* (LANABASE= may have moved it) */
+        memset(ncb, 0, sizeof ncb);
+        ncb[0] = 0x7F;
+        ncb[48] = adapter;
+        segread(&s);
+        s.es = FP_SEG(ncb);
+        r.x.bx = FP_OFF(ncb);
+        r.x.ax = 0x100;
+        int86x(0x5C, &r, &r, &s);
+        if (ncb[1] == 3) return 1;
+    }
+    return 0;
 }
 
 static int start_redirector(int full)

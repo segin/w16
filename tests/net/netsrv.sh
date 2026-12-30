@@ -60,8 +60,16 @@ run1() {
         "$root/tests/mk.sh" build/dos/SMBCLI.EXE > /dev/null
         sed '/^use /d; s/$/\r/' "$root/tests/scripts/smbcli/$win.txt" > "$d/SMBCLI.TXT"
         extra=$extra,prog=$root/build/dos/SMBCLI.EXE,file=$d/SMBCLI.TXT
+        if [ -f "$root/tests/scripts/smbcli/$win.bat" ]; then     # (a DOS session in it, as tests/smb/clirun.sh has them)
+            "$root/tests/mk.sh" build/dos/NETDOS.EXE > /dev/null
+            sed 's/$/\r/' "$root/tests/scripts/smbcli/$win.bat" > "$d/DAY.BAT"
+            printf '@ECHO OFF\r\nC:\\COMMAND /C C:\\DAY.BAT > C:\\SMBCLI.OUT\r\nECHO x > C:\\DONE\r\n' > "$d/SMBDAY.BAT"
+            python3 "$root/tools/mkpif.py" "$root/.tools/ref/wfw311t/cdrive/WINDOWS/DOSPRMPT.PIF" "$d/SMBCLI.PIF" \
+                title=DAY 'program=C:\SMBDAY.BAT' 'dir=C:\' windowed=1 background=1 allowclose=1
+            extra=$extra,file=$d/DAY.BAT,file=$d/SMBDAY.BAT,file=$d/SMBCLI.PIF,file=$root/build/dos/NETDOS.EXE
+        fi
         for t in 30 40 50 60 70 80 90 100 110; do extra=$extra,keys=$t:ret; done     # (its notice that DOS has the network)
-        printf '%s\n' 'CD \WINDOWS' 'PATH C:\WINDOWS' 'WIN /3 > C:\WIN.OUT' 'CD \' 'C:\FILECLI.EXE C:\SCRIPT.CLI > C:\AFTER.OUT' 'COPY /B C:\NETRUN.OUT+C:\WIN.OUT+C:\SMBCLI.LOG+C:\AFTER.OUT C:\ALL.OUT > NUL' 'COPY /B C:\ALL.OUT C:\NETRUN.OUT > NUL' > "$d/win.bat"
+        printf '%s\n' 'CD \WINDOWS' 'PATH C:\WINDOWS' 'WIN /3 > C:\WIN.OUT' 'CD \' 'C:\FILECLI.EXE C:\SCRIPT.CLI > C:\AFTER.OUT' 'COPY /B C:\NETRUN.OUT+C:\WIN.OUT+C:\SMBCLI.LOG'"$([ ! -f "$root/tests/scripts/smbcli/$win.bat" ] || printf '+C:\\SMBCLI.OUT')"'+C:\AFTER.OUT C:\ALL.OUT > NUL' 'COPY /B C:\ALL.OUT C:\NETRUN.OUT > NUL' > "$d/win.bat"
         sed -i "/^C:.NETRUN.EXE/r $d/win.bat" "$d/GO.BAT"
         sed -i 's/ T: / X: /; s/T:/X:/' "$d/NETRUN.TXT"
     fi
@@ -75,6 +83,26 @@ run1() {
     # (#ini SECTION:KEY=VALUE: in the client's SYSTEM.INI; #keys T:KEY+KEY)
     for i in $(sed -n 's/^#ini //p' "$root/tests/net/srv/$1".[ct][lx][it] 2>/dev/null); do extra=$extra,ini=$i; done
     for i in $(sed -n 's/^#keys //p' "$root/tests/net/srv/$1".[ct][lx][it] 2>/dev/null); do extra=$extra,keys=$i; done
+    # (#cli CALL;CALL: C:\\MORE.CLI, for FILECLI.EXE)
+    more=$(sed -n 's/^#cli //p' "$root/tests/net/srv/$1".[ct][lx][it] 2>/dev/null | head -1)
+    if [ -n "$more" ]; then
+        printf '%s\n' "$more" | tr ';' '\n' | sed 's/$/\r/' > "$d/MORE.CLI"
+        extra=$extra,file=$root/build/dos/FILECLI.EXE,file=$d/MORE.CLI
+    fi
+    # (#netbeui KEY=V...: in PROTOCOL.INI's [NETBEUI])
+    nb=$(sed -n 's/^#netbeui //p' "$root/tests/net/srv/$1".[ct][lx][it] 2>/dev/null | head -1)
+    if [ -n "$nb" ]; then
+        tr -d '\r' < "$root/.tools/ref/wfw311t/cdrive/WINDOWS/PROTOCOL.INI" | awk -v nb="$nb" '{ s = tolower($0) }
+            s ~ /^\[/ { in_it = s ~ /^\[netbeui\]/ } { if (!(in_it && s ~ /^(lanabase|timer_1c)=/)) print }
+            s ~ /^\[netbeui\]/ { n = split(nb, a, " "); for (i = 1; i <= n; i++) print a[i] }' | sed 's/$/\r/' > "$d/PROTOCOL.INI"
+        extra=$extra,file=$d/PROTOCOL.INI=WINDOWS/PROTOCOL.INI
+    fi
+    # (#rules NAME=V...: the administrator's, in WFWSYS.CFG)
+    rules=$(sed -n 's/^#rules //p' "$root/tests/net/srv/$1".[ct][lx][it] 2>/dev/null | head -1)
+    if [ -n "$rules" ]; then
+        "$root/tests/net/pwlset.py" "$root/.tools/ref/wfw311t/cdrive/WINDOWS/WFWSYS.CFG" "$d/WFWSYS.CFG" SYSTEM 23skidoo $rules
+        extra=$extra,file=$d/WFWSYS.CFG=WINDOWS/WFWSYS.CFG
+    fi
     # (#logon PASSWORD; #full: the large redirectors)
     pw=$(sed -n 's/^#logon //p' "$root/tests/net/srv/$1".[ct][lx][it] 2>/dev/null | head -1)
     [ -z "$pw" ] || sed -i "s/LOGON CLI PW/LOGON CLI $pw/" "$d/GO.BAT"
@@ -83,13 +111,14 @@ run1() {
         $guests "CLI,start=$late,dos=$d/GO.BAT,file=$root/build/dos/NETRUN.EXE,file=$d/NETRUN.TXT$extra${NETSRV_KEYS:+,keys=}${NETSRV_KEYS//;/,keys=}" > "$d/run.txt" 2>&1
     # (clocks: two runs are never at the same time)
     tr -d '\r' < "$d/lan/CLI/NETRUN.OUT" 2>/dev/null | sed -E 's/^C:\\WINDOWS\\W?NET\.EXE /@NET /
-        s/[0-9]+-[0-9]+-[0-9]+ +[0-9]+:[0-9]+ ?[AP]M/DATE AND TIME/g; s/[0-9]+\/[0-9]+\/[0-9]+ +[0-9]+:[0-9]+ ?[AP]M/DATE AND TIME/g' > "$out/$1.$2"
+        s/[0-9]+-[0-9]+-[0-9]+ +[0-9]+:[0-9]+ ?[AP]M/DATE AND TIME/g; s/[0-9]+\/[0-9]+\/[0-9]+ +[0-9]+:[0-9]+ ?[AP]M/DATE AND TIME/g; s/[0-9]+-[0-9]+-[0-9]+ +[0-9]+:[0-9]+[ap]\$/DATE AND TIME/' > "$out/$1.$2"
     rm -rf "$d"/lan/*/tree "$d"/lan/*/hdd.img
 }
 # (Windows for Workgroups' server gives what was on the disk for a file's gap: "read 1 200")
+# (*Shares=: Microsoft's NET START writes it, for a file server)
 # (a password's stars, which Microsoft's writes into a file, and the line's end after it, which it does not)
 same() {
-    sed -E 's/^(Error [0-9]+): .*/\1/; s/^(Redirector version +[0-9.]+) +$/\1/; s/^(ioctld T: ok ).*/\1????/; s/^(read 1 200: ok 10d bytes, sum ).*/\1????/; /^\*+$/d
+    sed -E 's/^(Error [0-9]+): .*/\1/; s/^(Redirector version +[0-9.]+) +$/\1/; s/^(ioctld T: ok ).*/\1????/; s/^(read 1 200: ok 10d bytes, sum ).*/\1????/; /^\*+$/d; /^\*Shares=/d
         s/(password:|password for .*:|may be created:|typing it again:)(.)/\1\n\2/g' |
         sed -Ez 's/((password|password for [^\n]*|may be created|typing it again):\n)\n/\1/g; s/\n\n(The password is invalid)/\n\1/g'
 }

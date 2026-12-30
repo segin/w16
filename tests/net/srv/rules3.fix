@@ -1,0 +1,5 @@
+# w16's words
+s/^Please enter your password for the domain (.*):$/Type your password for the domain \1:/
+s/^Please enter your password for the domain ([^:]*):(.+)/Type your password for the domain \1:\n\2/
+s/The server (.*) successfully logged you on as (.*)\./\1 has checked your logon as \2: you are a user of the domain./
+/^Your privilege level/d

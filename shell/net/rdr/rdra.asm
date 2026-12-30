@@ -5,6 +5,7 @@
         cpu 8086
         segment _TEXT class=CODE align=1 use16
         extern serve_2f_, serve_21_, serve_17_, tick_
+        extern windows_does_
         global call_2f12_
         segment STACK_ class=BSS align=16 use16
 own:    resb 2048
@@ -87,7 +88,36 @@ _busy:  db 0, 0
 %endmacro
 new2f_: cmp ah, 11h
         je .mine
-        jmp far [cs:chain2f]
+        cmp ax, 1605h                   ; Windows starts, or has ended
+        je .win
+        cmp ax, 1606h
+        je .win
+.next:  jmp far [cs:chain2f]
+.win:   push es
+        push ds
+        push ax
+        push bx
+        push cx
+        push dx
+        push si
+        push di
+        push bp
+        cld
+        and ax, 2                       ; 0, 2
+        mov dx, DGROUP
+        mov ds, dx
+        mov es, dx
+        call windows_does_
+        pop bp
+        pop di
+        pop si
+        pop dx
+        pop cx
+        pop bx
+        pop ax
+        pop ds
+        pop es
+        jmp short .next
 .mine:  enter_own serve_2f_, chain2f
 new21_: cmp ah, 5Fh
         je .mine

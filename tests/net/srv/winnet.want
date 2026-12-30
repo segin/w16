@@ -1,0 +1,93 @@
+@NET USE X: \\W16HOST\DATA
+The command completed successfully.
+= 0
+C:\FILECLI.EXE C:\SCRIPT.CLI
+attr X:\HELLO.TXT: ok 20
+= 0
+# end
+sleep 1500: 
+run C:\SMBCLI.PIF: 1
+sleep 3000: 
+
+C>REM NET.EXE in a DOS session of Windows
+
+C>SET N=C:\WINDOWS\NET.EXE
+
+C>IF EXIST C:\WINDOWS\WNET.EXE SET N=C:\WINDOWS\WNET.EXE
+
+C>C:\WINDOWS\WNET.EXE INITIALIZE
+
+Error 3545: Services cannot be started or stopped from a DOS session in
+Windows.
+
+
+C>C:\WINDOWS\WNET.EXE START /LIST
+These services are started:
+FULL  NETBEUI
+The command completed successfully.
+
+C>C:\WINDOWS\WNET.EXE STOP
+
+Error 3545: Services cannot be started or stopped from a DOS session in
+Windows.
+
+
+C>C:\WINDOWS\WNET.EXE STOP FULL
+
+Error 2191: You cannot stop the service you specified at this time.
+
+
+C>C:\WINDOWS\WNET.EXE START BASIC
+
+Error 3545: Services cannot be started or stopped from a DOS session in
+Windows.
+
+
+C>C:\WINDOWS\WNET.EXE START POPUP
+
+Error 3545: Services cannot be started or stopped from a DOS session in
+Windows.
+
+
+C>C:\WINDOWS\WNET.EXE USE
+
+Status          Local name      Remote name
+컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�
+OK              X:              \\W16HOST\DATA
+The command completed successfully.
+
+C>C:\WINDOWS\WNET.EXE USE W: \\W16HOST\RO
+The command completed successfully.
+
+C>DIR W:\HELLO.TXT
+
+ Volume in drive W is W16DATA    
+ Directory of  W:\
+
+HELLO    TXT        22 06-16-94   7:32a
+        1 File(s)   40960000 bytes free
+
+C>C:\WINDOWS\WNET.EXE USE W: /DELETE
+The command completed successfully.
+
+C>C:\WINDOWS\WNET.EXE VIEW \\W16HOST
+
+Shared resources at \\W16HOST
+Sharename    Type         Comment
+컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�
+DATA         Disk         the files
+LPT          Print        a printer
+PW           Disk         a password
+RO           Disk         to read
+The command completed successfully.
+
+C>C:\WINDOWS\WNET.EXE TIME \\W16HOST
+Current time at \\W16HOST is DATE AND TIME
+The command completed successfully.
+
+C>VER
+
+TD-DOS Version 4.00
+
+C>
+attr X:\HELLO.TXT: ok 20

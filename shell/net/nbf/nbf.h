@@ -45,7 +45,7 @@ int mac_send(const u8 *head, u16 nhead, const u8 far *a, u16 na, const u8 far *b
 int mac_register(void);
 /** @brief After the binding: the card is opened. @return an error */
 int mac_open(void);
-extern u8 bound;
+extern u8 bound, timer_1c;
 extern u16 lana_base;
 /** @brief [NETBEUI] in PROTOCOL.INI: NETBIOSRETRIES=, NETBIOSTIMEOUT= (in ticks), DLCRETRIES= */
 extern u16 ask_again, ask_every, link_tries;

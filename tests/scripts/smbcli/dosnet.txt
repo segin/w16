@@ -1,0 +1,4 @@
+# NET.EXE in a DOS session (dosnet.bat), on DOS's network (tests/net/netsrv.sh)
+sleep 1500
+run C:\SMBCLI.PIF
+sleep 3000

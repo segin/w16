@@ -1,0 +1,6 @@
+#srv sec=2 oplock=0
+#full
+#windows dosvm
+# (after Windows:) a DOS session's day on the drive of DOS's network
+attr X:\HELLO.TXT
+dir X:\*.* 0

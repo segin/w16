@@ -136,6 +136,8 @@ look:   mov ax, DGROUP
         mov es, ax
         call far pop_up_
         cli
+        mov ax, DGROUP                  ; (C in the large model leaves any DS)
+        mov ds, ax
         mov ss, [saved+2]
         mov sp, [saved]
         sti

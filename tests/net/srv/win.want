@@ -136,7 +136,7 @@ dir X:\*.* 16:
     MANY 10 1cd03c08 0
     8 found, sum 46b069e4, then error 18
 unuse X:: ok
-attr X:\HELLO.TXT: error 1: 1/7
-sum X:\HELLO.TXT 100: error 5: 1/7
+attr X:\HELLO.TXT: error 3: 3/8
+sum X:\HELLO.TXT 100: error 3: 3/8
 dir X:\*.* 0: 
-    0 found, sum 00000000, then error 12
+    0 found, sum 00000000, then error 3

@@ -27,8 +27,10 @@
  *   ncancel K J, nstat K    block K cancels J; the adapter's state in block K: version, names
  *   cds X, sft H            what is in DOS's tables
  *   sda FROM N              bytes of DOS's swappable data area
- *   sleep TICKS
+ *   sleep TICKS, mode M SCAN   in that video mode Ctrl+Alt+key is pressed (by the keyboard's
+ *                           controller); then mode 3 again: has the pop-up come, or does it come late?
  */
+#include <conio.h>
 #include <dos.h>
 #include <i86.h>
 #include <stdio.h>
@@ -503,7 +505,7 @@ static void one(void)
     else if (is("net")) net();
     else if (is("pcall") || is("ptrans") || is("pinfo") || is("pstate") || is("pset") || is("peek") || is("pwait")) pipes();
     else if (is("rapc")) remote();
-    else if (w[0][0] == 'm' && strcmp(w[0], "md")) mail();
+    else if (w[0][0] == 'm' && !is("mode") && strcmp(w[0], "md")) mail();
     else if (is("svcs") || is("svc") || is("setup") || is("setmode") || is("prn")) others();
     else if (is("sda")) {
         unsigned char far *p;
@@ -515,6 +517,26 @@ static void one(void)
     } else if (is("sleep")) {
         unsigned long far *clock = MK_FP(0x40, 0x6C), from = *clock;
         while (*clock - from < num(1) && *clock >= from) ;
+    } else if (is("mode")) {
+        static unsigned char keys[] = { 0x1D, 0x38, 0, 0, 0xB8, 0x9D };
+        unsigned long far *clock = MK_FP(0x40, 0x6C), from;
+        int k, i;
+        keys[2] = (unsigned char)num(2);
+        keys[3] = keys[2] | 0x80;
+        r.x.ax = (unsigned)num(1);
+        int86(0x10, &r, &r);
+        for (k = 0; k < 6; k++) {
+            for (i = 0; i < 30000 && inp(0x64) & 2; i++) ;
+            outp(0x64, 0xD2);
+            for (i = 0; i < 30000 && inp(0x64) & 2; i++) ;
+            outp(0x60, keys[k]);
+            for (from = *clock; *clock - from < 3; ) ;
+        }
+        for (k = 0; k < 2; k++) {
+            for (from = *clock; *clock - from < 20; ) int86(0x28, &r, &r);
+            printf(" mode %x, shift %x;", *(unsigned char far *)MK_FP(0x40, 0x49), *(unsigned char far *)MK_FP(0x40, 0x17) & 15);
+            if (!k) { r.x.ax = 3; int86(0x10, &r, &r); }
+        }
     } else printf("?");
 }
 

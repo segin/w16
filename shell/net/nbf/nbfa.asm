@@ -4,7 +4,7 @@
 ; at work leaves a note, and it goes round once more.
         cpu 8086
         segment _TEXT class=CODE align=2 use16
-        extern _bound
+        extern _bound, _timer_1c
         extern work_, come_in_, chain_in_, sent_, asked_, bind_, submit_
         global call_far_, hook_, disable_, enable_
         global new5c_, up_system_, up_confirm_, up_sent_, up_look_, up_done_, up_chain_, up_status_, go_
@@ -297,7 +297,14 @@ hook_:  push ds
         pop ds
         take 2Fh, old2f, new2f
         take 5Ch, old5c, new5c_
+        mov ax, DGROUP
+        mov es, ax
+        cmp byte [es:_timer_1c wrt DGROUP], 0
+        jne .user
         take 08h, old08, new08
+        jmp short .hooked
+.user:  take 1Ch, old08, new08          ; TIMER_1C=1: the one meant for programs
+.hooked:
         pop dx
         pop bx
         pop es

@@ -1,0 +1,5 @@
+#srv sec=2 oplock=0
+#full
+#windows dosnet
+# (after Windows:) NET.EXE in a DOS session of Windows
+attr X:\HELLO.TXT

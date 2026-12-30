@@ -73,10 +73,10 @@ int is_drive(int letter)
     return W(drive_entry(letter) + CDS_FLAGS) != 0;
 }
 
-int drive_take(struct conn *c)
+/** @brief A drive's entry says that it is a network's. */
+static void enter_drive(struct conn *c)
 {
     u8 far *d = drive_entry(c->local[0]);
-    c->flags = W(d + CDS_FLAGS);
     d[0] = c->local[0];
     d[1] = ':';
     d[2] = '\\';
@@ -84,6 +84,12 @@ int drive_take(struct conn *c)
     _fmemset(d + 0x45, 0, 10);
     W(d + CDS_ROOT) = 2;
     W(d + CDS_FLAGS) = 0xC000;
+}
+
+int drive_take(struct conn *c)
+{
+    c->flags = W(drive_entry(c->local[0]) + CDS_FLAGS);
+    enter_drive(c);
     return 0;
 }
 
@@ -92,6 +98,26 @@ void drive_give(struct conn *c)
     u8 far *d = drive_entry(c->local[0]);
     W(d + CDS_FLAGS) = c->flags;
     d[3] = 0;
+}
+
+/** @brief Windows starts (1605h) and has ended (1606h; INT 2Fh, on the caller's stack). Each virtual machine has its own
+ * table of drives, but we are there once: what Windows has connected and ended must be entered into DOS's own. */
+void windows_does(int ends)
+{
+    static u16 before[26];              /* the flags of drives of ours, from before; 1: it was none */
+    struct conn *c;
+    int i;
+    if (!ends) for (i = 0; i < 26; i++) before[i] = 1;
+    else
+        for (i = 0; i < 26 && i < drives; i++)
+            if (before[i] != 1 && W(drive_entry('A' + i) + CDS_FLAGS) == 0xC000) {
+                W(drive_entry('A' + i) + CDS_FLAGS) = before[i];
+                drive_entry('A' + i)[3] = 0;
+            }
+    for (c = conns; c < conns + CONNS; c++)
+        if (c->used && c->local[0] && c->local[1] == ':') {
+            if (ends) enter_drive(c); else before[c->local[0] - 'A'] = c->flags;
+        }
 }
 
 /** @brief Runs through all of DOS's open files. */
@@ -496,6 +522,10 @@ static int end_all(void)
     return 1;
 }
 
+#ifdef FULL
+static char logon_domain[16];
+#endif
+
 /** @brief What NET.EXE asks */
 static int own_call(u8 al, struct regs far *g)
 {
@@ -528,7 +558,12 @@ static int own_call(u8 al, struct regs far *g)
         if (g->bx == 1) g->bx = end_all() ? _psp : 0;           /* it ends */
         else g->bx = _psp;
         return -1;
+#ifdef FULL                             /* the domain of the logon: the workgroup stays what it is */
+    case 0x8D: put_text(g, logon_domain, g->cx); return 0;
+    case 0x8E: get_text(logon_domain, &p, sizeof logon_domain); return 0;
+#else
     case 0x8E: get_text(my_group, &p, sizeof my_group); return 0;
+#endif
     }
     return -2;
 }

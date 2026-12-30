@@ -1,0 +1,56 @@
+#rules I=6 J=1 U=5
+# the shortest password, letters and digits, its age
+@NET LOGOFF /YES
+CLI was logged off successfully.
+= 0
+< PW|PW|
+@NET LOGON CLI PW /YES
+Please confirm your password so that a password list may be created:
+The command completed successfully.
+= 0
+@NET PASSWORD PW AB1
+
+Error 7382: The password is too short for this computer's rules.
+
+= 214
+@NET PASSWORD PW ABCDEFG
+
+Error 7383: This computer's rules want both letters and digits in a password.
+
+= 215
+@NET PASSWORD PW 12345678
+
+Error 7383: This computer's rules want both letters and digits in a password.
+
+= 215
+@NET PASSWORD PW ABCDEF1
+The command completed successfully.
+= 0
+@NET LOGOFF /YES
+CLI was logged off successfully.
+= 0
+@NET LOGON CLI ABCDEF1 /YES
+The command completed successfully.
+= 0
+@NET LOGOFF /YES
+CLI was logged off successfully.
+= 0
+C:\COMMAND.COM /C DATE 6-1-2027
+= 0
+< GHIJKL2|GHIJKL2|
+@NET LOGON CLI ABCDEF1 /YES
+Your password is older than 5 days: it has to be changed.
+Type the new password:
+Confirm the password by typing it again:
+The command completed successfully.
+= 0
+@NET LOGOFF /YES
+CLI was logged off successfully.
+= 0
+@NET LOGON CLI GHIJKL2 /YES
+The command completed successfully.
+= 0
+@NET LOGOFF /YES
+CLI was logged off successfully.
+= 0
+# end

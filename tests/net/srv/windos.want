@@ -1,0 +1,234 @@
+@NET USE X: \\W16HOST\DATA
+The command completed successfully.
+= 0
+C:\FILECLI.EXE C:\SCRIPT.CLI
+attr X:\HELLO.TXT: ok 20
+dir X:\*.* 0: 
+    HELLO.TXT    20 00000016
+    STALE.TXT    20 00001450
+    RDONLY.TXT   21 0000000e
+    BIG.BIN      20 00030d40
+    4 found, sum 21fddecc, then error 12
+= 0
+# end
+sleep 1500: 
+cd X:\SUB: ok
+run C:\SMBCLI.PIF: 1
+pwd X: \SUB
+sum X:\P.EXE 2000:  424e bytes, sum 28bcf500
+del X:\P.EXE: ok
+dir X:\*.* 16: 
+    _CTL 10 1cd03c08 0
+    HELLO.TXT 20 1cd03c08 16
+    STALE.TXT 20 1cd03c08 1450
+    RDONLY.TXT 21 1cd03c08 e
+    HIDDEN.TXT 22 1cd03c08 8
+    BIG.BIN 20 1cd03c08 30d40
+    SUB 10 1cd03c08 0
+    MANY 10 1cd03c08 0
+    8 found, sum 46b069e4, then error 18
+attr X:\DOS: error 2/8/3
+unuse LPT1:: error 2/8/3 (ax 2250)
+cd X:\: ok
+unuse X:: ok
+sleep 3000: 
+
+C>REM a DOS program's day on a network drive (dosvm.txt runs it in a virtual machine of its own)
+
+C>C:
+
+C>CD \
+
+C>CD X:
+X:\SUB
+
+C>DIR X:\HELLO.TXT
+
+ Volume in drive X is W16DATA    
+ Directory of  X:\
+
+HELLO    TXT        22 DATE AND TIME
+        1 File(s)   40960000 bytes free
+
+C>TYPE X:\HELLO.TXT
+Hello from the host.
+
+C>IF EXIST X:\HELLO.TXT ECHO there
+there
+
+C>IF NOT EXIST X:\NOTHERE.TXT ECHO not there
+not there
+
+C>COPY C:\NETDOS.EXE X:\P.EXE
+        1 File(s) copied
+
+C>COPY X:\P.EXE C:\P2.EXE
+        1 File(s) copied
+
+C>C:\NETDOS same C:\NETDOS.EXE C:\P2.EXE
+16974 bytes the same
+
+C>MD X:\DOS
+
+C>COPY X:\P.EXE X:\DOS\NET.EXE
+        1 File(s) copied
+
+C>X:
+
+X>CD \DOS
+
+X>DIR *.EXE
+
+ Volume in drive X is W16DATA    
+ Directory of  X:\DOS
+
+NET      EXE     16974 DATE AND TIME
+        1 File(s)   40960000 bytes free
+
+X>ECHO pear > L.TXT
+
+X>ECHO apple >> L.TXT
+
+X>ECHO plum >> L.TXT
+
+X>TYPE L.TXT
+pear 
+apple 
+plum 
+
+X>NET up < L.TXT > S.TXT
+
+X>TYPE S.TXT
+PEAR 
+APPLE 
+PLUM 
+
+X>TYPE L.TXT | NET up | X:\DOS\NET up > S2.TXT
+
+X>TYPE S2.TXT
+PEAR 
+APPLE 
+PLUM 
+
+X>NET kid X:\DOS\KID.TXT
+the child came back with 9
+written 18 (0), place 39
+0 39: the parent, the child, the parent again
+
+X>NET kid KID2.TXT
+the child came back with 9
+written 18 (0), place 39
+0 39: the parent, the child, the parent again
+
+X>NET list X:*.TXT
+L       TXT 20 22
+S       TXT 20 22
+S2      TXT 20 22
+KID     TXT 20 39
+KID2    TXT 20 39
+
+X>NET leave LEFT.TXT
+
+X>TYPE LEFT.TXT
+left open
+X>COPY L.TXT+S.TXT M.TXT
+L.TXT
+S.TXT
+        1 File(s) copied
+
+X>TYPE M.TXT
+pear 
+apple 
+plum 
+PEAR 
+APPLE 
+PLUM 
+
+X>REN M.TXT N.TXT
+
+X>IF EXIST N.TXT ECHO renamed
+renamed
+
+X>CD ..
+
+X>CD
+X:\
+
+X>ECHO ECHO from the batch file > Q.BAT
+
+X>ECHO ECHO its second line >> Q.BAT
+
+X>CALL Q.BAT
+
+X>ECHO from the batch file 
+from the batch file 
+
+X>ECHO its second line 
+its second line 
+
+X>
+X>P chmod X:\Q.BAT 1
+0 0 1
+
+X>DEL X:\Q.BAT
+
+X>P chmod X:\Q.BAT 32
+0 0 32
+
+X>DEL X:\Q.BAT
+
+X>IF NOT EXIST X:\Q.BAT ECHO gone
+gone
+
+X>DIR X:\DOS
+
+ Volume in drive X is W16DATA    
+ Directory of  X:\DOS
+
+.            <DIR>     DATE AND TIME
+..           <DIR>     DATE AND TIME
+NET      EXE     16974 DATE AND TIME
+L        TXT        22 DATE AND TIME
+S        TXT        22 DATE AND TIME
+S2       TXT        22 DATE AND TIME
+KID      TXT        39 DATE AND TIME
+KID2     TXT        39 DATE AND TIME
+LEFT     TXT         9 DATE AND TIME
+N        TXT        45 DATE AND TIME
+       10 File(s)   40960000 bytes free
+
+X>REN X:\DOS\*.TXT *.XXX
+
+X>IF EXIST X:\DOS\KID.XXX ECHO renamed
+renamed
+
+X>DEL X:\DOS\*.XXX
+
+X>DEL X:\DOS\NET.EXE
+
+X>RD X:\DOS
+
+X>C:
+
+C>P2 same X:\P.EXE C:\P2.EXE
+16974 bytes the same
+
+C>X:\P same X:\P.EXE \\W16HOST\DATA\P.EXE
+16974 bytes the same
+
+C>COPY X:\HELLO.TXT LPT1
+        1 File(s) copied
+
+C>TYPE X:\HELLO.TXT > PRN
+
+C>TYPE \\W16HOST\DATA\HELLO.TXT
+Hello from the host.
+
+C>VER
+
+TD-DOS Version 4.00
+
+C>
+attr X:\HELLO.TXT: error 3: 3/8
+dir X:\*.* 0: 
+    0 found, sum 00000000, then error 3

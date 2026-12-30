@@ -1,0 +1,10 @@
+#srv sec=2
+#full
+#netbeui LANABASE=1 TIMER_1C=1
+# NetBEUI is adapter 1, and its clock is INT 1Ch
+ncb 0 33 0 0 800 * -
+attr T:\HELLO.TXT
+sum T:\HELLO.TXT 100
+fill T:\A.BIN 3000 1000 5
+sum T:\A.BIN 1000
+del T:\A.BIN

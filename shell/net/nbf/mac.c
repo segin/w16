@@ -15,7 +15,7 @@
 
 struct frame frames[FRAMES];
 static volatile u8 first = 0xFF, last = 0xFF;   /* what has come and was not looked at */
-u8 my_mac[6], bound;
+u8 my_mac[6], bound, timer_1c;
 u16 link_speed, lana_base, ask_again = 2, ask_every = 10, link_tries = 5;
 
 /* ---- the tables ---- */
@@ -97,6 +97,7 @@ int mac_register(void)
     if (!m || !(v = value(m, "BINDINGS"))) { _dos_close(f); return 2; }
     _fmemcpy(bindings.name, v + 4, 15);
     if ((v = value(m, "LANABASE")) != 0) lana_base = W(v + 4);
+    if ((v = value(m, "TIMER_1C")) != 0) timer_1c = W(v + 4) != 0;
     if ((v = value(m, "NETBIOSRETRIES")) != 0 && W(v + 4) >= 1 && W(v + 4) <= 50) ask_again = W(v + 4);
     if ((v = value(m, "NETBIOSTIMEOUT")) != 0 && W(v + 4) >= 500 && W(v + 4) <= 10000) ask_every = W(v + 4) / 55 + 1;
     if ((v = value(m, "DLCRETRIES")) != 0 && W(v + 4)) link_tries = W(v + 4) > 200 ? 200 : W(v + 4);

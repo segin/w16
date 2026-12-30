@@ -1,0 +1,14 @@
+#srv sec=2
+#cli mode 13 25
+#ini network:dospophotkey=K
+# (another letter; in a graphics mode it does nothing, afterwards neither)
+@NET START POPUP
+The command completed successfully.
+= 0
+C:\FILECLI.EXE C:\MORE.CLI
+mode 13 25:  mode 13, shift 0; mode 3, shift 0;
+= 0
+@NET STOP POPUP
+The command completed successfully.
+= 0
+# end
