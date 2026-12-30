@@ -7,9 +7,14 @@
  *   NETRUN SCRIPT OUTPUT
  *
  * A line of the script: a program with its path, a blank, its command tail as
- * it is given to it. "< TEXT" before one: what it reads (| for Enter); else
- * NUL. "# ..." goes to the output as it is; "@show FILE" a file's bytes,
+ * it is given to it. "< TEXT" before one: what it reads (| for a line's end, ^
+ * for the Enter key alone, as after a password); else NUL. "# ..." goes to the output as it is; "@show FILE" a file's bytes,
  * "@del FILE" deletes one, "@wait N" waits N seconds, "@end" ends.
+ * "@screen": from here on programs have the keyboard and the screen themselves;
+ * "@enter": from here on 100 more Enters follow what a program gets to read (NUL
+ * never ends a password, and Microsoft's NET.EXE then waits for ever);
+ * "@lines FILE TEXT": the file's lines with that text (capitals or not);
+ * "@bytes FILE HEX...": writes a file.
  */
 #include <dos.h>
 #include <fcntl.h>
@@ -19,6 +24,8 @@
 #include <string.h>
 #include <sys/stat.h>
 
+static int screen;                      /* no redirection */
+static int enters;                      /* Enters after the input */
 static int out;                         /* the output's handle */
 
 static void put(const char *s) { write(out, s, strlen(s)); }
@@ -34,10 +41,12 @@ static int run(const char *prog, const char *tail, const char *input)
     struct SREGS s;
     int in, k0 = dup(0), k1 = dup(1), k2 = dup(2), code;
     in = open(input, O_RDONLY | O_BINARY);
-    dup2(in, 0);
+    if (!screen) {
+        dup2(in, 0);
+        dup2(out, 1);
+        dup2(out, 2);
+    }
     close(in);
-    dup2(out, 1);
-    dup2(out, 2);
     block[0] = (char)sprintf(block + 1, "%.126s", tail);
     block[block[0] + 1] = '\r';
     p.env = 0;
@@ -59,6 +68,42 @@ static int run(const char *prog, const char *tail, const char *input)
     dup2(k0, 0); dup2(k1, 1); dup2(k2, 2);
     close(k0); close(k1); close(k2);
     return code;
+}
+
+/** @brief A file's lines that have a text in them. @param args FILE TEXT */
+static void lines(char *args)
+{
+    static char line[256], low[256];
+    char *text = strchr(args, ' ');
+    FILE *f;
+    if (!text) return;
+    *text++ = 0;
+    if (!(f = fopen(args, "r"))) { put("(not there)\r\n"); return; }
+    strlwr(text);
+    while (fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        strlwr(strcpy(low, line));
+        if (strstr(low, text)) { put(line); put("\r\n"); }
+    }
+    fclose(f);
+}
+
+/** @brief Writes a file. @param args FILE HEX */
+static void bytes(char *args)
+{
+    char *hex = strchr(args, ' '), c;
+    unsigned v;
+    int f;
+    if (!hex) return;
+    *hex++ = 0;
+    f = open(args, O_WRONLY | O_CREAT | O_TRUNC | O_BINARY, S_IREAD | S_IWRITE);
+    while (sscanf(hex, "%2x", &v) == 1) {
+        c = v;
+        write(f, &c, 1);
+        hex += 2;
+        while (*hex == ' ') hex++;
+    }
+    close(f);
 }
 
 /** @brief A file's bytes, sixteen in a line. */
@@ -84,7 +129,7 @@ static void show(const char *name)
 
 int main(int argc, char **argv)
 {
-    static char line[256], input[64];
+    static char line[512], input[64], cr[512];
     char *p, s[40];
     FILE *f;
     int code, k;
@@ -102,20 +147,32 @@ int main(int argc, char **argv)
             continue;
         if (line[0] == '<') {
             for (p = line + 2; *p; p++)
-                if (*p == '|') *p = '\r';
+                if ((cr[p - line] = *p == '^') || *p == '|') *p = '\r';
             k = open("C:\\NETRUN.IN", O_WRONLY | O_CREAT | O_TRUNC | O_BINARY, S_IREAD | S_IWRITE);
             for (p = line + 2; *p; p++) {
                 write(k, p, 1);
-                if (*p == '\r') write(k, "\n", 1);
+                if (*p == '\r' && !cr[p - line]) write(k, "\n", 1);
             }
+            for (code = 0; code < enters; code++) write(k, "\r\n", 2);
             close(k);
             strcpy(input, "C:\\NETRUN.IN");
             continue;
         }
         if (!strncmp(line, "@end", 4))
             break;
+        if (!strncmp(line, "@screen", 7)) { screen = 1; continue; }
+        if (!strncmp(line, "@enter", 6)) {
+            enters = 100;
+            k = open("C:\\ENTERS", O_WRONLY | O_CREAT | O_TRUNC | O_BINARY, S_IREAD | S_IWRITE);
+            for (code = 0; code < enters; code++) write(k, "\r\n", 2);
+            close(k);
+            strcpy(input, "C:\\ENTERS");
+            continue;
+        }
         if (!strncmp(line, "@show ", 6)) { show(line + 6); continue; }
         if (!strncmp(line, "@wait ", 6)) { sleep(atoi(line + 6)); continue; }
+        if (!strncmp(line, "@lines ", 7)) { lines(line + 7); continue; }
+        if (!strncmp(line, "@bytes ", 7)) { bytes(line + 7); continue; }
         if (!strncmp(line, "@del ", 5)) { remove(line + 5); continue; }
         for (p = line; *p && *p != ' '; p++) ;
         k = *p;
@@ -132,7 +189,7 @@ int main(int argc, char **argv)
         put(s);
         close(out);                     /* (what is there is there, should the next one not come back) */
         out = open(argv[2], O_WRONLY | O_APPEND | O_BINARY);
-        strcpy(input, "NUL");
+        strcpy(input, enters ? "C:\\ENTERS" : "NUL");
     }
     put("# end\r\n");
     close(out);

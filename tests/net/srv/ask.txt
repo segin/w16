@@ -1,0 +1,8 @@
+# (to look at: what is asked when nobody is logged on)
+@NET LOGOFF
+@screen
+@NET USE T: \\SRV\SMBT
+@NET USE
+@NET LOGOFF /YES
+@NET PASSWORD PW NEW
+@wait 500

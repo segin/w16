@@ -45,6 +45,52 @@ int computer_info(int what, char *to, int size)
     return r.x.cflag ? ERR_NOT_SUPPORTED : 0;
 }
 
+int set_user(const char *name, const char *password, const char *group)
+{
+    static char all[64];
+    char *p = all;
+    memset(all, 0, sizeof all);
+    p = strcpy(p, name) + strlen(name) + 1;
+    p = strcpy(p, password) + strlen(password) + 1;
+    point(all, "");
+    r.x.ax = 0x1181;
+    r.x.cflag = 1;
+    int86x(0x2F, &r, &r, &s);
+    memset(all, 0, sizeof all);
+    if (r.x.cflag) return r.x.ax && r.x.ax != 0x1181 ? r.x.ax : ERR_NOT_SUPPORTED;
+    if (*group) {
+        point(group, group);
+        r.x.ax = 0x118E;
+        r.x.bx = FP_OFF(group);
+        int86x(0x2F, &r, &r, &s);
+    }
+    return 0;
+}
+
+void keep_password(const char *password)
+{
+    static char text[16];
+    memset(text, 0, sizeof text);
+    strncpy(text, password, 14);
+    point("", text);
+    r.x.ax = 0x1184;
+    r.x.bx = 13;
+    r.x.cx = strlen(text) + 1;
+    int86x(0x2F, &r, &r, &s);
+}
+
+int kept_password(char *to, int size)
+{
+    memset(to, 0, size);
+    point("", to);
+    r.x.ax = 0x1184;
+    r.x.bx = 14;
+    r.x.cx = 15;
+    r.x.cflag = 1;
+    int86x(0x2F, &r, &r, &s);
+    return r.x.cflag;
+}
+
 int redirector_version(void)
 {
     point("", "");
@@ -89,7 +135,11 @@ struct use_info {
     unsigned status, type, opens, connections;
 };
 
-int use_add(const char *local, const char *remote, const char *password)
+static int flags;                       /* what the redirector says of the last connection */
+
+int use_was_for_server(void) { return flags & 1; }
+
+static int add(const char *local, const char *remote, const char *password, int later)
 {
     static struct use_info u;
     static char both[160];
@@ -98,18 +148,28 @@ int use_add(const char *local, const char *remote, const char *password)
     strcpy(u.local, local);
     u.remote = (char far *)remote;
     u.password = (char far *)password;
-    u.type = !*local ? 0xFFFF : local[1] == ':' ? 0 : 1;
+    u.type = !*local ? 0xFFFF : local[1] == ':' ? later : 1 | later;
     point(NULL, &u);                    /* (NULL: the connection is this computer's) */
     r.x.ax = 0x5F47;
     r.x.bx = 1;
     r.x.cx = sizeof u;
+    flags = 0;
     e = dos();
+    if (!e) flags = r.x.ax;
     if (e != ERR_NOT_SUPPORTED && e != 1) return e;
     sprintf(both, "%s%c%s", remote, 0, password);
     point(local, both);
     r.x.ax = 0x5F03;
     r.x.bx = *local && local[1] != ':' ? 3 : 4;
     return dos();
+}
+
+int use_add(const char *local, const char *remote, const char *password) { return add(local, remote, password, 0); }
+
+int use_add_later(const char *local, const char *remote, const char *password)
+{
+    int e = add(local, remote, password, 0x80);
+    return e == 87 ? add(local, remote, password, 0) : e;
 }
 
 int use_delete(const char *name, int force)
@@ -401,6 +461,19 @@ int remote_clock(const char *server, struct clock *c)
     c->hundredth = t.hundredth == 255 ? 0 : t.hundredth;
     if (c->month < 1 || c->month > 12 || c->day < 1 || c->day > 31 || c->hour > 23) return 58;
     return 0;
+}
+
+int remote_password(const char *server, const char *name, const char *old, const char *new)
+{
+    static char words[64];
+    char *p = words;
+    memset(words, 0, sizeof words);
+    if (strlen(name) > 20) return 2202;
+    p = strcpy(p, name) + strlen(name) + 1;
+    strcpy(p, old);                     /* (16 bytes each, not encrypted) */
+    strcpy(p + 16, new);
+    *(int *)(p + 34) = strlen(new);
+    return remote(server, 115, "zb16b16WW", "", NULL, words, p + 36 - words, NULL, 0);
 }
 
 /* ---- printers ---- */

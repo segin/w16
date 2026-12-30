@@ -2375,10 +2375,10 @@ $(DOS)/NETRUN.EXE: $(B)/tests/netrun.o
 	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file $(B)/tests/netrun.o
 dos: $(DOS)/NETRUN.EXE
 # NET.EXE (shell/net/): the network's command for DOS (tests/net/netcmp.sh)
-$(B)/shell/net/%.o: shell/net/%.c shell/net/net.h shell/net/lan.h
+$(B)/shell/net/%.o: shell/net/%.c shell/net/net.h shell/net/lan.h shell/net/pwl.h
 	@mkdir -p $(@D)
 	$(WCC) -q -zq -bt=dos -ml -0 -s -os -wx -i=$(WATCOM)/h -fo=$@ $<
-NET_O := $(patsubst %,$(B)/shell/net/%.o,net nettext cmds lan)
+NET_O := $(patsubst %,$(B)/shell/net/%.o,net nettext cmds logon lan pwl)
 $(DOS)/NET.EXE: $(NET_O)
 	@mkdir -p $(@D)
 	$(WLINK) option quiet format dos name $@ option stack=6144 \

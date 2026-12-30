@@ -10,16 +10,24 @@
 # NETSRV_LOG=1: what the program asks of the network goes to
 # OUTDIR/SCRIPT.*.d/lan/CLI/com1.txt (tests/dos/netlog.asm). (A password
 # is read from the input until Enter: with NUL Microsoft's never ends.)
+# NETSRV_KEYS=T:KEY+KEY;...: keys typed at those seconds (after @screen).
 # NETSRV_REDIR=BASIC: the small redirector (another OUTDIR, then).
 # Errors' texts are w16's own: the numbers are compared. SCRIPT.fix (sed): what is another on purpose. Exit code = failures.
 set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$1"; out=$(cd "$1" && pwd); shift
 ref=${NETSRV_REF:-$out}; mkdir -p "$ref"
+NETSRV_KEYS=${NETSRV_KEYS:-}
 "$root/tests/mk.sh" build/dos/NETRUN.EXE build/dos/SMBSHARE.EXE > /dev/null
 own=${NETCMP_NET:-$root/build/dos/NET.EXE}
 secs=${NETSRV_SECS:-420}
 run() {                                 # SCRIPT ms|own
+    run1 "$1" "$2"
+    # (the server's Windows does not always start: then the commands were never reached)
+    [ -s "$out/$1.$2" ] || { echo "     netsrv:$1: the server did not come up; again"; run1 "$1" "$2"; }
+    grep -q '^# end' "$out/$1.$2"
+}
+run1() {
     d=$out/$1.$2.d; rm -rf "$d"; mkdir -p "$d"
     extra=; prog='C:\\WINDOWS\\NET.EXE'
     [ "$2" = ms ] || { extra=",file=$own=WINDOWS/WNET.EXE"; prog='C:\\WINDOWS\\WNET.EXE'; }
@@ -29,12 +37,17 @@ run() {                                 # SCRIPT ms|own
     LAN_PORT=$((21000 + $(printf %s "$out$1$2" | cksum | cut -d' ' -f1) % 20000)) LAN_UNTIL=CLI \
     LAN_FETCH="NETRUN.OUT START.LOG" "$root/tests/smb/lan.py" "$d/lan" "$secs" \
         "SRV,stop=$secs,prog=$root/build/dos/SMBSHARE.EXE" \
-        "CLI,start=45,dos=$d/GO.BAT,file=$root/build/dos/NETRUN.EXE,file=$d/NETRUN.TXT$extra" > "$d/run.txt" 2>&1
+        "CLI,start=45,dos=$d/GO.BAT,file=$root/build/dos/NETRUN.EXE,file=$d/NETRUN.TXT$extra${NETSRV_KEYS:+,keys=}${NETSRV_KEYS//;/,keys=}" > "$d/run.txt" 2>&1
     # (clocks: two runs are never at the same time)
     tr -d '\r' < "$d/lan/CLI/NETRUN.OUT" 2>/dev/null | sed -E 's/^C:\\WINDOWS\\W?NET\.EXE /@NET /
         s/[0-9]+-[0-9]+-[0-9]+ +[0-9]+:[0-9]+ ?[AP]M/DATE AND TIME/g; s/[0-9]+\/[0-9]+\/[0-9]+ +[0-9]+:[0-9]+ ?[AP]M/DATE AND TIME/g' > "$out/$1.$2"
     rm -rf "$d"/lan/*/tree "$d"/lan/*/hdd.img
-    grep -q '^# end' "$out/$1.$2"
+}
+# (a password's stars, which Microsoft's writes into a file, and the line's end after it, which it does not)
+same() {
+    sed -E 's/^(Error [0-9]+): .*/\1/; s/^(Redirector version +[0-9.]+) +$/\1/; /^\*+$/d
+        s/(password:|password for .*:|may be created:|typing it again:)(.)/\1\n\2/g' |
+        sed -Ez 's/((password|password for [^\n]*|may be created|typing it again):\n)\n/\1/g; s/\n\n(The password is invalid)/\n\1/g'
 }
 one() {
     if ! grep -qs '^# end' "$ref/$1.ms" || [ "$root/tests/net/srv/$1.txt" -nt "$ref/$1.ms" ]; then
@@ -45,7 +58,7 @@ one() {
     run "$1" own
     want=$ref/$1.ms
     [ ! -f "$root/tests/net/srv/$1.fix" ] || { sed -E -f "$root/tests/net/srv/$1.fix" "$want" > "$out/$1.want"; want=$out/$1.want; }
-    sed -E 's/^(Error [0-9]+): .*/\1/' "$want" > "$out/$1.a"; sed -E 's/^(Error [0-9]+): .*/\1/' "$out/$1.own" > "$out/$1.b"
+    same < "$want" > "$out/$1.a"; same < "$out/$1.own" > "$out/$1.b"
     if diff "$out/$1.a" "$out/$1.b" > "$out/$1.diff"; then echo "ok   netsrv:$1: $(wc -l < "$want") lines the same"
     else echo "FAIL netsrv:$1: $(grep -c '^[<>]' "$out/$1.diff") lines differ ($out/$1.diff)"; return 1; fi
 }

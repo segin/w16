@@ -1,0 +1,10 @@
+# what is asked of the redirector at the logon (NETSRV_LOG=1)
+@enter
+@NET LOGOFF /YES
+< PW^
+@NET LOGON CLI PW /YES
+@NET USE T: \\SRV\SMBT
+@NET USE U: \\SRV\SMBPW FULLPW
+@NET LOGOFF /YES
+@NET LOGON CLI PW /YES
+@NET PASSWORD PW NEW

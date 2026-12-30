@@ -1,0 +1,3 @@
+# a disk of the computer's own is not covered, so that is not asked
+s/^(    Connecting C: .*\.)    Drive C: exists locally\.$/\1    Drive C: exists locally./
+s/^    Do you want to connect C: to .*\(Y\/N\) \[N\]:(    Do you wish .*)/\1/

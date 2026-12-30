@@ -13,7 +13,8 @@ enum {
     ERR_NOT_STARTED = 2184, ERR_BAD_SERVICE = 2185, ERR_CANNOT_STOP = 2191,
     ERR_NO_QUEUE = 2150, ERR_NO_JOB = 2151, ERR_NO_CONNECTION = 2250,
     ERR_NO_WORKSTATION = 3521, ERR_ONLY_FULL = 3652, ERR_IN_WINDOWS = 3545, ERR_NO_NETWORK = 3653,
-    ERR_NO_ANSWER = 3757, ERR_NO_TIME = 3912, ERR_NO_DRIVES = 4872, ERR_NO_LIST = 6118
+    ERR_NOT_LOGGED_ON = 3672, ERR_NO_MATCH = 3728, ERR_NO_ANSWER = 3757, ERR_NO_TIME = 3912, ERR_NO_DRIVES = 4872, ERR_NO_LIST = 6118,
+    ERR_NO_DOMAIN = 7363, ERR_SHORT_PASSWORD = 7382, ERR_PLAIN_PASSWORD = 7383, ERR_BAD_RULES = 7385
 };
 
 /** @brief Options of the commands */
@@ -61,8 +62,28 @@ int setting(const char *section, const char *key, char *to, int size);
 /** @brief Writes a setting to SYSTEM.INI; all else there stays as it is. @return an error */
 int write_setting(const char *section, const char *key, const char *value);
 
+/** @brief Asks a question. @param otherwise the answer when only Enter is pressed
+ * @return 1 yes, 0 no, -1: five answers that were none */
+int ask(int otherwise, const char *form, const char *a, const char *b, const char *c);
+/** @brief Reads a line of the input. @return 0 at its end */
+int read_line(char *to, int size);
+/** @brief Reads a password; the keyboard's is shown as stars. @param to 15 bytes */
+void ask_password(char *to, const char *form, const char *a);
+/** @brief The connections of CONNECT.DAT are made again. */
+void restore_uses(void);
+
+/** @brief Logs on (logon.c). @param name,password NULL: asked for */
+int log_on(const char *name, const char *password);
+/** @brief A password from the user's list. @param remote \\COMPUTER\NAME @return is there one? */
+int saved_password(const char *remote, char *to, int size);
+/** @brief Keeps a password there. @param whole_server for all this computer shares */
+void save_password(const char *remote, const char *password, int whole_server);
+
 /* The commands that need the redirector (cmds.c): 0, DONE or an error */
 int config(void);
+int logoff(void);
+int logon(void);
+int password(void);
 int print(void);
 int show_time(void);
 int use(void);

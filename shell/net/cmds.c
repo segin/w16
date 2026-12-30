@@ -6,7 +6,6 @@
 #include <conio.h>
 #include <ctype.h>
 #include <dos.h>
-#include <io.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,18 +21,55 @@ static void line(void)
     say("%s", t);
 }
 
-/** @brief Asks a question. @param otherwise the answer when only Enter is pressed
- * @return 1 yes, 0 no, -1: five answers that were none */
-static int ask(int otherwise, const char *form, const char *a, const char *b, const char *c)
+/** @brief Is the input the keyboard? (NUL is a device, too.) */
+static int is_keyboard(void)
+{
+    union REGS r;
+    r.x.ax = 0x4400;
+    r.x.bx = 0;
+    intdos(&r, &r);
+    return !r.x.cflag && (r.x.dx & 0x81) == 0x81;
+}
+
+static int read_one(char *c)
+{
+    unsigned n;
+    return !_dos_read(0, c, 1, &n) && n == 1;
+}
+
+/** @brief The next character of the input: nothing is read ahead, so that a line and a
+ * password can follow each other in a file. A line's end is '\n'. @return EOF at its end */
+static int next_char(void)
+{
+    static char after_cr;
+    char c;
+    while (read_one(&c)) {
+        if (c == '\n' && after_cr) { after_cr = 0; continue; }
+        after_cr = c == '\r';
+        return c == '\r' ? '\n' : c == 26 ? EOF : (unsigned char)c;
+    }
+    return EOF;
+}
+
+int read_line(char *to, int size)
+{
+    int c, n = 0;
+    fflush(stdout);
+    while ((c = next_char()) != '\n' && c != EOF)
+        if (n < size - 1) to[n++] = c;
+    to[n] = 0;
+    new_line();
+    return n || c != EOF;
+}
+
+int ask(int otherwise, const char *form, const char *a, const char *b, const char *c)
 {
     static char answer[80];
     int i;
     for (i = 0; i < 5; i++) {
         say(form, a, b, c);
         say("%s", otherwise ? " (Y/N) [Y]:" : " (Y/N) [N]:");
-        fflush(stdout);
-        if (!fgets(answer, sizeof answer, stdin) || *answer == '\n') { new_line(); return otherwise; }
-        new_line();
+        if (!read_line(answer, sizeof answer) || !*answer) return otherwise;
         if (toupper(*answer) == 'Y') return 1;
         if (toupper(*answer) == 'N') return 0;
         say("This is an invalid response.\n");
@@ -41,19 +77,18 @@ static int ask(int otherwise, const char *form, const char *a, const char *b, co
     return -1;
 }
 
-/** @brief Reads a password; the keyboard's is shown as stars. */
-static void ask_password(char *to, const char *form, const char *a)
+void ask_password(char *to, const char *form, const char *a)
 {
-    int n = 0, c;
+    int n = 0, c, keyboard = is_keyboard();
     say(form, a);
     fflush(stdout);
-    while ((c = isatty(0) ? getch() : getchar()) != '\r' && c != '\n' && c != EOF && c != 26) {
+    while ((c = keyboard ? getch() : next_char()) != '\r' && c != '\n' && c != EOF) {
         if (c == 3) exit(255);
-        if (c == '\b') {
+        if (c == '\b' && keyboard) {
             if (n) { n--; fputs("\b \b", stdout); }
         } else if (n < 14) {
             to[n++] = c;
-            if (isatty(0)) putchar('*');
+            if (keyboard) putchar('*');
         }
         fflush(stdout);
     }
@@ -365,6 +400,36 @@ static int persistent(void)
     return write_setting("network", "reconnect", is_yes(v) ? "yes" : "no");
 }
 
+void restore_uses(void)
+{
+    static struct lasting old[MOST];
+    static struct use u;
+    static char password[20], local[16];
+    int i, n, e, yes, gone = 0;
+    read_lasting();
+    memcpy(old, kept, sizeof old);
+    for (i = 0, n = nkept; i < n; i++) {
+        strcpy(local, old[i].local);
+        if (local[1] != ':') local[strcspn(local, ":")] = 0;
+        say("    Connecting %s to %s.", local, old[i].remote);
+        if (local[1] == ':' && drive_kind(*local) == DRIVE_LOCAL) {
+            say("    Drive %s exists locally.\n", local);
+            e = 85;
+        } else {
+            saved_password(old[i].remote, password, sizeof password);
+            e = use_find(local, &u) ? 85 : use_add_later(local, old[i].remote, password);
+            if (!e) { say("    %s connected to %s.\n", local, old[i].remote); continue; }
+            say("\n    Cannot reconnect %s to %s (Error %d).\n", local, old[i].remote, e);
+        }
+        if (given[O_YES]) continue;
+        if (i + 1 < n && e != 85 && ask(1, "    Do you want to continue restoring connections?", "", "", "") != 1) break;
+        yes = ask(0, "    Do you wish to continue connecting %s to %s\n    in future logon attempts?", local, old[i].remote, "");
+        if (!yes) gone |= forget(local);
+    }
+    memset(password, 0, sizeof password);
+    if (gone) write_lasting();
+}
+
 /* ---- USE ---- */
 
 static const char *use_state(int status)
@@ -416,13 +481,21 @@ static int connect(const char *local, const char *remote, const char *password)
     }
     strupr(strcpy(upper, given_one));
     e = use_add(local, remote, upper);
-    if (is_refused(e) && strcmp(upper, given_one)) e = use_add(local, remote, given_one);
-    if (!is_refused(e)) return e;
+    if (is_refused(e) && strcmp(upper, given_one)) { e = use_add(local, remote, given_one); strcpy(upper, given_one); }
+    if (is_refused(e) && !password && saved_password(remote, given_one, 15)) {
+        if (!(e = use_add(local, remote, given_one))) return 0;
+        *upper = 0;
+    }
+    if (!is_refused(e)) {
+        if (!e) save_password(remote, upper, use_was_for_server());
+        return e;
+    }
     say("\nThe password is invalid for %s.\n", remote);
     ask_password(given_one, "Type the password for %s:", remote);
     strupr(strcpy(upper, given_one));
     e = use_add(local, remote, upper);
-    if (is_refused(e) && strcmp(upper, given_one)) e = use_add(local, remote, given_one);
+    if (is_refused(e) && strcmp(upper, given_one)) { e = use_add(local, remote, given_one); strcpy(upper, given_one); }
+    if (!e) save_password(remote, upper, use_was_for_server());
     return e;
 }
 
@@ -464,6 +537,7 @@ int use(void)
     char *local = "", *remote = NULL, *password = NULL;
     static char next[3];
     int i = 0, e, yes, any = 0;
+    if (!*user() && (e = log_on(NULL, NULL)) != 0) return e;    /* (Microsoft's asks again and again) */
     if (!nwords) return given[O_PERSISTENT] ? persistent() : show_uses();
     if (*words[0] != '\\') { local = port_name(words[0]); i = 1; any = !strcmp(local, "*") || !strcmp(local, "?"); }
     if (i < nwords) remote = strupr(words[i++]);

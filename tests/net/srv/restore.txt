@@ -1,0 +1,34 @@
+# connections restored at the logon
+@enter
+@NET LOGOFF /YES
+< PW^
+@NET LOGON CLI PW /YES
+@NET USE T: \\SRV\SMBT
+@NET USE LPT2 \\SRV\SMBLPT
+@NET LOGOFF
+< Y|
+@NET LOGOFF
+@NET LOGON CLI PW
+@NET USE
+@NET USE /PERSISTENT:NO
+@NET LOGOFF /YES
+@NET LOGON CLI PW
+@NET USE
+@NET USE /PERSISTENT:YES
+@NET LOGOFF /YES
+@bytes C:\WINDOWS\CONNECT.DAT ff90aaaaaaaaaaaaaaf6f6f9f8fcf6e4e5f9ffe9e2aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaafe90aaaaaaaaaaaaaaf6f6f9f8fcf6f9e7e8feaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaae990aaaaaaaaaaaaaaf6f6f9f8fcf6f9e7e8feaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+@NET LOGON CLI PW
+@show C:\WINDOWS\CONNECT.DAT
+@NET USE
+@NET LOGOFF /YES
+@bytes C:\WINDOWS\CONNECT.DAT ff90aaaaaaaaaaaaaaf6f6f9f8fcf6e4e5f9ffe9e2aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaafe90aaaaaaaaaaaaaaf6f6f9f8fcf6f9e7e8feaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+< Y|Y|
+@NET LOGON CLI PW
+@show C:\WINDOWS\CONNECT.DAT
+@NET LOGOFF /YES
+< N|
+@NET LOGON CLI PW
+@NET USE
+@NET LOGOFF /YES
+@NET LOGON CLI PW /YES
+@NET USE

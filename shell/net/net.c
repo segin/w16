@@ -404,11 +404,15 @@ static int do_diag(void) { return needs_network(ERR_NO_NETWORK); }
 
 static int do_init(void) { return windows_there() ? ERR_IN_WINDOWS : needs_network(ERR_NO_NETWORK); }
 
+static int do_logon(void) { return own(logon); }
+
+static int do_logoff(void) { return own(logoff); }
+
 static int do_password(void)
 {
     if (nwords && is_computer(words[0]) ? given[O_DOMAIN] != NULL : !given[O_DOMAIN] && nwords > 2 || nwords > 3)
         return wrong_syntax();
-    return with_redirector();
+    return own(password);
 }
 
 static int do_print(void)
@@ -509,8 +513,8 @@ static const struct command {
     { "HELP", o_none, 1, NULL },
     { "?", o_none, 1, NULL },
     { "INITIALIZE", o_init, 1, do_init },
-    { "LOGOFF", o_yes, 0, with_redirector },
-    { "LOGON", o_logon, 2, with_redirector },
+    { "LOGOFF", o_yes, 0, do_logoff },
+    { "LOGON", o_logon, 2, do_logon },
     { "PASSWORD", o_password, 4, do_password },
     { "PRINT", o_print, 2, do_print },
     { "START", o_start, 1, do_start },

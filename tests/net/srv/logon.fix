@@ -1,0 +1,23 @@
+# a name that is none is refused before the password is asked for
+/^@NET LOGON A\/B /{
+N
+N
+N
+N
+N
+s/\n.*/\n\nError 2202\n\n= 154/
+}
+# ? asks for the password, as the help says
+/^@NET LOGON CLI \? /{
+N
+N
+N
+N
+s/\n.*/\nType your password:\nThe command completed successfully.\n= 0/
+N
+N
+N
+N
+N
+s/(@NET LOGOFF)\n.*/\1\nCLI was logged off successfully.\n= 0/
+}
