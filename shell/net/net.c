@@ -52,7 +52,7 @@ int nwords;
 const char *given[O_COUNT];             /* an option's value, "" if it has none; NULL: not given */
 
 static char tail[128];                  /* the command line as it was typed */
-static char own_dir[80];                /* this program's directory, with \ at its end */
+char own_dir[80];           /* this program's directory, with \ at its end */
 static const char *command = "";        /* the command, for "For help, ..." */
 
 static int column;                      /* where the next character goes */

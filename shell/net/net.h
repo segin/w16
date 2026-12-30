@@ -57,7 +57,7 @@ char *port_name(char *name);
 int full_there(void);
 /** @brief Who is logged on */
 const char *user(void);
-/** @brief SYSTEM.INI's directory, with \\ at its end: the network's, else this program's */
+/** @brief SYSTEM.INI's directory, with \ at its end: the network's, else this program's */
 const char *ini_dir(void);
 int setting(const char *section, const char *key, char *to, int size);
 /** @brief Writes a setting to SYSTEM.INI; all else there stays as it is. @return an error */
@@ -84,6 +84,8 @@ void save_password(const char *remote, const char *password, int whole_server);
 int device_there(const char *name);
 int basic_there(void);
 int popup_there(void);
+/** @brief This program's directory, with \ at its end */
+extern char own_dir[80];
 int netbeui_there(void);
 int windows_there(void);
 /** @brief Runs a program of this program's directory. @return its exit code, -1: it is not there */

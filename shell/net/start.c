@@ -4,6 +4,7 @@
  */
 #include <ctype.h>
 #include <dos.h>
+#include <io.h>
 #include <process.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -57,6 +58,21 @@ int next_part(char **list, char *to, int size)
     return 1;
 }
 
+/** @brief Is NDISHLP.SYS of no use? w16's NetBEUI does without it, and must: as nobody occupies it then,
+ * NDIS2SUP.386 would load and call NDIS.386, which stays away when a redirector runs in DOS. */
+static int no_helper(void)
+{
+    static char list[128], name[80];
+    char *p;
+    int netbeui = 0;
+    sprintf(name, "%sNETBEUI.EXE", own_dir);
+    if (access(name, 0) || !setting("network drivers", "transport", list, sizeof list)) return 0;
+    for (p = list; next_part(&p, name, sizeof name); )
+        if (!strcmp(name, "*NETBEUI")) netbeui = 1;
+        else if (!strstr(name, "NDISHLP")) return 0;    /* (another transport may need it) */
+    return netbeui;
+}
+
 /** @brief PROTMAN, the cards' drivers and the other ones. @param dynamic protocols may come and go later */
 static int load_all(int dynamic)
 {
@@ -80,7 +96,7 @@ static int load_all(int dynamic)
     if (!good) return ERR_NO_ADAPTER;
     if (setting("network drivers", "transport", list, sizeof list))
         for (p = list; next_part(&p, name, sizeof name); ) {
-            if (*name == '*' || strstr(name, "NDISHLP") && device_there("NDISHLP$")) continue;
+            if (*name == '*' || strstr(name, "NDISHLP") && (no_helper() || device_there("NDISHLP$"))) continue;
             if ((e = load(name, "")) != 0) {
                 say("The driver %s could not be loaded (error %d).\n", name, e);
                 return ERR_NO_TRANSPORT;
