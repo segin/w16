@@ -1,0 +1,4 @@
+# (what Microsoft's card driver says of itself)
+/^Microsoft NE2000 NDIS Driver$/d
+/^Copyright 1992 Microsoft Corporation$/d
+/^All Rights Reserved Version:  2.0$/d

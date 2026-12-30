@@ -6,12 +6,13 @@
 # NETCMP_NET=FILE: the other NET.EXE (default build/dos/NET.EXE; without one
 # only Microsoft's results are made: OUTDIR/SCRIPT.ms). Beside a script: NAME.fix
 # (sed: what is another on purpose), NAME.cut (sed: what of both is compared),
-# NAME.want (all of what w16's prints: Microsoft's is not run), NAME.pass (Microsoft's is there, too: NETMS.EXE), NAME.nbf (w16's NetBEUI is, and Microsoft's is not). W16_DOS=FILE.img:
+# NAME.want (all of what w16's prints: Microsoft's is not run), NAME.pass (Microsoft's is there, too: NETMS.EXE), NAME.nbf (w16's NetBEUI is, and Microsoft's is not).
+# NETCMP_DRV=1: w16's NE2000.DOS, PROTMAN.DOS and NDISHLP.SYS for w16's NET.EXE. W16_DOS=FILE.img:
 # another DOS. One line per script; exit code = failures.
 set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$1"; out=$(cd "$1" && pwd); shift
-"$root/tests/mk.sh" build/dos/NETRUN.EXE build/dos/NETRDR.EXE build/dos/NETFULL.EXE build/dos/NETBEUI.EXE build/dos/NETPOP.EXE > /dev/null
+"$root/tests/mk.sh" build/dos/NETRUN.EXE build/dos/NETRDR.EXE build/dos/NETFULL.EXE build/dos/NETBEUI.EXE build/dos/NETPOP.EXE build/dos/NE2000.DOS build/dos/PROTMAN.DOS build/dos/NDISHLP.SYS > /dev/null
 own=${NETCMP_NET:-$root/build/dos/NET.EXE}
 run() {                                 # SCRIPT ms|own
     d=$out/$1.$2.d
@@ -25,6 +26,7 @@ run() {                                 # SCRIPT ms|own
         # (NAME.pass: Microsoft's beside w16's, as NETMS.EXE)
         [ ! -f "$root/tests/net/$n.pass" ] || set -- "$@" "$root/.tools/ref/wfw311t/cdrive/WINDOWS/NET.EXE=WINDOWS/NETMS.EXE"
         [ ! -f "$root/tests/net/$n.nbf" ] || set -- "$@" "$root/build/dos/NETBEUI.EXE=WINDOWS/NETBEUI.EXE" "$root/build/dos/NETPOP.EXE=WINDOWS/NETPOP.EXE"
+        [ -z "${NETCMP_DRV:-}" ] || for f in NE2000.DOS PROTMAN.DOS NDISHLP.SYS; do set -- "$@" "$root/build/dos/$f=WINDOWS/$f"; done
         set -- "$@" "$own=WINDOWS/NET.EXE" "$root/build/dos/NETRDR.EXE=WINDOWS/NETRDR.EXE" "$root/build/dos/NETFULL.EXE=WINDOWS/NETFULL.EXE"
     fi
     OWNRUN_REF=1 OWNRUN_NET=1 W16_WIN32S_REF="$root/.tools/ref/wfw311t/cdrive" OWNRUN_DOSBAT="$d/go.bat" \
