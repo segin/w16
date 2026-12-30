@@ -1,0 +1,8 @@
+# this service cannot be paused
+s/^svc WORKSTATION 1: ok .*/svc WORKSTATION 1: error 2191/
+# (a number nobody asked for)
+s/^(net 5f05 .: ok ax) 2[12]/\1 5f05/
+# what is not connected; a share's password is asked for each time, and then the name that is none
+s/^(net 5f04 0 LPT2: error ax) 3 /\1 8ca /
+s/^(net 5f03 4 Z: .*PW WRONG: )ok ax 2 /\1error ax 56 /
+s/^(net 5f03 4 Z: .*NONE -: error ax) 55 /\1 43 /

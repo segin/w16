@@ -83,6 +83,10 @@ new2f_: cmp ah, 11h
 .mine:  enter_own serve_2f_, chain2f
 new21_: cmp ah, 5Fh
         je .mine
+%ifdef FULL
+        cmp ah, 5Eh
+        je .mine
+%endif
         jmp far [cs:chain21]
 .mine:  enter_own serve_21_, chain21
 %ifdef FULL
@@ -234,3 +238,47 @@ unhook_: push ds
         pop es
         pop ds
         ret
+
+%ifdef FULL
+; a datagram has come: NetBIOS calls this at interrupt time, ES:BX the command block
+        global mail_post_
+        extern mail_arrived_
+        segment _BSS
+saved5: resw 2
+own5:   resb 512
+top5:
+        segment _TEXT
+mail_post_:
+        push ds
+        push ax
+        push cx
+        push dx
+        push bx
+        push bp
+        push si
+        push di
+        push es
+        cld
+        mov ax, DGROUP
+        mov ds, ax
+        mov [saved5], sp
+        mov [saved5+2], ss
+        mov ss, ax
+        mov sp, top5
+        mov es, ax
+        mov ax, bx
+        call mail_arrived_
+        cli
+        mov ss, [saved5+2]
+        mov sp, [saved5]
+        pop es
+        pop di
+        pop si
+        pop bp
+        pop bx
+        pop dx
+        pop cx
+        pop ax
+        pop ds
+        iret
+%endif

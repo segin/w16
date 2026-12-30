@@ -41,6 +41,10 @@ int nb_send(u8 adapter, u8 session, void far *data, u16 n);
 /** @brief @param n the room, and then what came */
 int nb_receive(u8 adapter, u8 session, void far *data, u16 *n);
 void nb_hangup(u8 adapter, u8 session);
+extern void int_5c(struct ncb far *n);
+#pragma aux int_5c = "push bp" "mov ax,100h" "int 5Ch" "pop bp" parm [es bx] modify exact [ax cx dx si di];
+/** @brief A datagram to a name's 00h, on every adapter. @return an error */
+int nb_datagram(const char *to, void far *data, u16 n);
 
 /* ---- servers and connections (smb.c) ---- */
 
@@ -99,9 +103,19 @@ int smb_set_attr(struct conn *c, const char *path, u16 attr);
 int smb_room(struct conn *c, u16 *units, u16 *blocks, u16 *size, u16 *free);
 /** @brief A search's next entry. @param key 21 bytes, as the server gave them; 0: the first */
 int smb_search(struct conn *c, const char *pattern, u8 attr, u8 *key, int next, struct found *f);
-int smb_print_open(struct conn *c, u16 *fid);
+int smb_print_open(struct conn *c, u16 setup, u16 mode, u16 *fid);
 int smb_print(struct conn *c, u16 fid, const void far *data, u16 n);
 int smb_print_close(struct conn *c, u16 fid);
+/** @brief A transaction: what goes, and where the answer goes; maxpar and maxdat then say how much came */
+struct trans {
+    const char *name;
+    const u16 *setup;                   /* two words, or 0 */
+    u8 far *par, far *data, far *rpar, far *rdat;
+    u16 npar, ndata, maxpar, maxdat;
+    u32 ms;
+};
+int smb_trans(struct conn *c, struct trans *t);
+int smb_open_pipe(struct conn *c, const char *path, u16 mode, u16 *fid, u16 *state);
 /** @brief INT 21h AX=5F3Dh */
 int smb_transact(u8 far *block);
 
@@ -128,6 +142,29 @@ struct conn *conn_number(int n);
 int last_was_user(void);
 /** @brief 24 bytes that show that one knows a password (des.c) */
 void lm_answer(const char *password, const u8 *challenge, u8 *answer);
+/** @brief DOS's entry of an open file of the running program, 0: none */
+u8 far *file_of_handle(u16 handle);
+struct conn *conn_of_file(u8 far *f);
+/** @brief The running program's segment */
+u16 running(void);
+u16 file_number(u8 far *f);
+u16 far *file_state(u8 far *f);
+/** @brief The connection \\COMPUTER\PIPE\... needs. @param made it is only for this call @return 0: last_error */
+struct conn *conn_of_text(const char far *name, char *path, int size, int *made);
+extern int last_error;
+/** @brief Mailslots (mail.c) */
+int mail_21(struct regs far *g, u16 psp);
+void mail_start(void);
+void mail_stop(void);
+void mail_listen(int adapter);
+void mail_program_ends(u16 psp);
+/** @brief A message for a mailslot of another computer. @param slot "MAILSLOT\NAME" */
+int smb_mail(const char *to, const char *slot, const u8 far *data, u16 n, u16 priority, u16 class_);
+/** @brief Pipes, remote functions, services (pipe.c) */
+int pipe_21(struct regs far *g);
+int serve_5e(struct regs far *g);
+/** @brief What a print job begins with, and its mode. @return its length */
+int printer_setting(int port, char **text, int *mode);
 /** @brief The large redirector's functions of INT 21h AH=5Fh (full.c) */
 int full_21(struct regs far *g);
 

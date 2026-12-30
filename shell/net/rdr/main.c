@@ -67,6 +67,9 @@ int main(int argc, char **argv)
     if (dos_start()) return 2;
     if ((e = nb_start()) != 0) return e == 52 ? 4 : 1;
     hook();
+#ifdef FULL
+    mail_start();
+#endif
     segread(&s);
     s.es = *(u16 far *)MK_FP(_psp, 0x2C);       /* the environment */
     r.h.ah = 0x49;

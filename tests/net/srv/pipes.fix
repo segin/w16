@@ -1,0 +1,6 @@
+# no drive: 3Fh, where Microsoft's has 3Eh
+s/^ioctl 1: ok 003e$/ioctl 1: ok 003f/
+# how much one message brings
+s/^read 1 1000: ok 428 bytes.*/read 1 1000: ok 400 bytes, sum 15087430/
+# 5F37h: the word for the number of bytes gets it
+s/^(pcall .*ECHO.*: ok count) 0 30/\1 30 30/

@@ -10,9 +10,6 @@ struct ncb ncb;
 u8 adapters;
 static u8 number[8];                    /* our name's, on each adapter */
 
-extern void int_5c(struct ncb far *n);
-#pragma aux int_5c = "push bp" "mov ax,100h" "int 5Ch" "pop bp" parm [es bx] modify exact [ax cx dx si di];
-
 /** @brief NetBIOS's errors as DOS's */
 static int error_of(u8 e)
 {
@@ -57,6 +54,10 @@ int nb_start(void)
         if ((e = go(0x30, a)) != 0) break;
         number[a] = ncb.number;
         adapters |= 1 << a;
+#ifdef FULL
+        padded(ncb.name, my_group, 0);  /* (the workgroup's, for its mail) */
+        go(0x36, a);
+#endif
     }
     if (e) nb_stop();
     return e ? e : adapters ? 0 : 1;
@@ -69,6 +70,10 @@ void nb_stop(void)
         if (adapters & 1 << a) {
             padded(ncb.name, my_name, 0);
             go(0x31, a);
+#ifdef FULL
+            padded(ncb.name, my_group, 0);
+            go(0x31, a);
+#endif
         }
     adapters = 0;
 }
@@ -117,3 +122,20 @@ void nb_hangup(u8 adapter, u8 session)
     ncb.session = session;
     go(0x12, adapter);
 }
+
+#ifdef FULL
+int nb_datagram(const char *to, void far *data, u16 n)
+{
+    int a, e = E_NOPATH;
+    for (a = 0; a < 8; a++)
+        if (adapters & 1 << a) {
+            memset(&ncb, 0, sizeof ncb);
+            padded(ncb.to, to, 0);
+            ncb.number = number[a];
+            ncb.buffer = data;
+            ncb.length = n;
+            e = go(0x20, a);
+        }
+    return e;
+}
+#endif

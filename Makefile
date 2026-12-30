@@ -2408,7 +2408,7 @@ $(DOS)/NETRDR.EXE: $(RDR_O)
 	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file { $(RDR_O) }
 dos: $(DOS)/NETRDR.EXE
 # NETFULL.EXE: the same with more in it
-FULL_O := $(patsubst %,$(B)/shell/net/full/%.o,rdra main dos smb nb full des)
+FULL_O := $(patsubst %,$(B)/shell/net/full/%.o,rdra main dos smb nb full des pipe mail)
 $(B)/shell/net/full/%.o: shell/net/rdr/%.c shell/net/rdr/rdr.h
 	@mkdir -p $(@D)
 	$(WCC) -q -zq -bt=dos -ms -0 -s -os -zp1 -wx -dFULL -i=$(WATCOM)/h -fo=$@ $<

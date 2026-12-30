@@ -15,6 +15,12 @@
  *   fill PATH TOTAL CHUNK SEED, sum PATH CHUNK
  *   fcbs PATTERN, fcbd PATTERN, fcbr A B, fcbo NAME
  *   net AX BX [S1 [S2]]     INT 21h or, for 11xx, 2Fh: DS:SI = DS:DX = S1, ES:DI = S2 (with room, shown)
+ *   pinfo H LEVEL, pstate H, pset H STATE, peek H N, ptrans H N SEED OUT, pwait NAME MS,
+ *   pcall NAME N SEED OUT MS  named pipes: INT 21h AX=5F32h to 5F38h
+ *   rapc SERVER FN PDESC DDESC AUX ARGS   5F3Fh, as SMBCLI's
+ *   svcs LEVEL SIZE, svc NAME DL          5F41h, 5F42h
+ *   setup N TEXT, setmode N MODE, prn N   5E02h, 5E04h; 5E03h and 5E05h
+ *   mmake NAME SIZE, minfo, mread MS, mdel, mwrite NAME TEXT CLASS   mailslots: 5F4Dh to 5F52h
  *   cds X, sft H            what is in DOS's tables
  *   sleep TICKS
  */
@@ -26,7 +32,7 @@
 
 static union REGS r;
 static struct SREGS s;
-static char line[256], *w[8], buf[0x4100], text[2][160];
+static char line[256], *w[12], buf[0x4100], text[2][160];
 static int h[16], nw;
 
 static unsigned long num(int i) { return i < nw ? strtoul(w[i], NULL, 16) : 0; }
@@ -151,6 +157,196 @@ static void tables(int file)
     p += 6 + n * size;
     for (i = 0; i < 0x2B; i++)
         if (i < 7 || i >= 0x11 && i < 0x19 || i >= 0x20) printf(" %02x", p[i]);
+}
+
+static unsigned char block[0x1100];
+
+/** @brief INT 21h with ES = DS = ours; says how it ended. @return an error? */
+static int call(void)
+{
+    segread(&s);
+    s.es = s.ds;
+    intdosx(&r, &r, &s);
+    printf(r.x.cflag ? "error %u" : "ok", r.x.ax);
+    return r.x.cflag;
+}
+
+static void hexes(const unsigned char *p, unsigned n)
+{
+    unsigned i;
+    printf(" %x:", n);
+    for (i = 0; i < n && i < 48; i++) printf(" %02x", p[i]);
+}
+
+static void pipes(void)
+{
+    unsigned char *d = block;
+    memset(&r, 0, sizeof r);
+    memset(d, 0, sizeof block);
+    r.x.bx = h[(int)num(1) & 15];
+    r.x.si = (unsigned)d;
+    if (is("pstate")) { r.x.ax = 0x5F33; if (!call()) printf(" %04x", r.x.ax); }
+    else if (is("pset")) { r.x.ax = 0x5F34; r.x.cx = (unsigned)num(2); call(); }
+    else if (is("pinfo")) { r.x.ax = 0x5F32; r.x.dx = (unsigned)num(2); r.x.cx = 0x40; if (!call()) hexes(d, 0x14); }
+    else if (is("peek")) {
+        r.x.ax = 0x5F35;
+        r.x.cx = (unsigned)num(2);
+        if (!call()) { printf(" there %x, message %x, state %x,", r.x.cx, r.x.dx, r.x.di); hexes(d, r.x.bx); }
+    } else if (is("ptrans")) {
+        r.x.ax = 0x5F36;
+        r.x.cx = (unsigned)num(2);
+        r.x.dx = (unsigned)num(4);
+        r.x.di = (unsigned)d + 0x800;
+        pattern((char *)d, (unsigned)num(2), 0, (int)num(3));
+        call();
+        hexes(d + 0x800, r.x.cx < 0x800 ? r.x.cx : 0);
+    } else if (is("pwait")) {
+        r.x.ax = 0x5F38;
+        r.x.bx = 0;
+        r.x.cx = (unsigned)num(2);
+        r.x.dx = (unsigned)strcpy((char *)d, w[1]);
+        call();
+    } else {
+        r.x.ax = 0x5F37;
+        *(unsigned long *)d = num(5);
+        *(void far **)(d + 4) = d + 0x20;
+        *(unsigned *)(d + 8) = (unsigned)num(4);
+        *(void far **)(d + 10) = d + 0x800;
+        *(unsigned *)(d + 14) = (unsigned)num(2);
+        *(void far **)(d + 16) = d + 0x100;
+        *(void far **)(d + 20) = strcpy((char *)d + 0x40, w[1]);
+        pattern((char *)d + 0x100, (unsigned)num(2), 0, (int)num(3));
+        call();
+        printf(" count %x", *(unsigned *)(d + 0x20));
+        hexes(d + 0x800, r.x.cx < 0x800 ? r.x.cx : 0);
+    }
+}
+
+static void remote(void)
+{
+    unsigned char *d = block;
+    unsigned at = 0x100, out = 0x1C0, i, n, k = 6, texts = 0x180;
+    memset(d, 0, 0x200);
+    memset(d + 0x200, 0xEE, sizeof block - 0x200);
+    strcpy((char *)d, w[1]);
+    strcpy((char *)d + 0x40, w[3]);
+    strcpy((char *)d + 0x60, w[4][0] == '-' ? "" : w[4]);
+    strcpy((char *)d + 0xA0, w[5][0] == '-' ? "" : w[5]);
+    if (w[1][0] != '-') *(void far **)(d + at) = d;
+    for (i = 0; w[3][i]; i++)
+        switch (w[3][i]) {
+        case 'W': at -= 2; *(unsigned *)(d + at) = (unsigned)num(k++); break;
+        case 'D': at -= 4; *(unsigned long *)(d + at) = num(k++); break;
+        case 'z': at -= 4; *(void far **)(d + at) = strcpy((char *)d + texts, w[k++]); texts += 0x18; break;
+        case 'r': at -= 4; *(void far **)(d + at) = d + 0x400; break;
+        case 's':
+            at -= 4;
+            *(void far **)(d + at) = d + 0x400;
+            memset(d + 0x400, 0, 0x40);
+            strcpy((char *)d + 0x400, w[k++]);
+            d[0x40E] = 1;
+            *(void far **)(d + 0x410) = strcpy((char *)d + 0x420, "a remark");
+            break;
+        case 'L': case 'T': at -= 2; *(unsigned *)(d + at) = (unsigned)num(k++); break;
+        case 'e': case 'h': case 'i': case 'g': at -= 4; *(void far **)(d + at) = d + out; out += 4; break;
+        }
+    memset(&r, 0, sizeof r);
+    r.x.ax = 0x5F3F;
+    r.x.bx = (unsigned)d + 0x100;
+    r.x.cx = (unsigned)num(2);
+    r.x.si = (unsigned)d + 0x40;
+    r.x.di = (unsigned)d + 0x60;
+    r.x.dx = (unsigned)d + 0xA0;
+    call();
+    printf(" words");
+    for (i = 0x1C0; i < out; i += 4) printf(" %x/%x", *(unsigned *)(d + i), *(unsigned *)(d + i + 2));
+    printf(": ");
+    for (i = sizeof block; i > 0x400 && d[i - 1] == 0xEE; i--) ;
+    segread(&s);
+    for (n = 0x400; n < i && n < 0x500; n++)
+        if (n + 3 < i && *(unsigned *)(d + n + 2) == s.ds) {
+            printf("<%x>", *(unsigned *)(d + n) - (unsigned)d - 0x400);
+            n += 3;
+        } else printf("%02x", d[n]);
+}
+
+static void mail(void)
+{
+    static unsigned slot;
+    static char box[0x800];
+    static struct { unsigned long ms; void far *text; } what;
+    memset(&r, 0, sizeof r);
+    r.x.bx = slot;
+    if (is("mmake")) {
+        r.x.ax = 0x5F4D;
+        r.x.bx = 0x80;
+        r.x.cx = (unsigned)num(2);
+        r.x.si = (unsigned)w[1];
+        r.x.di = (unsigned)box;
+        if (!call()) slot = r.x.ax;
+    } else if (is("minfo")) {
+        r.x.ax = 0x5F4F;
+        if (!call()) printf(" %x %x %x %x %x", r.x.ax, r.x.bx, r.x.cx, r.x.dx, r.x.si);
+    } else if (is("mread")) {
+        r.x.ax = 0x5F50;
+        r.x.cx = (unsigned)num(1);
+        r.x.di = (unsigned)block;
+        if (!call()) hexes(block, r.x.ax);
+    } else if (is("mdel")) {
+        r.x.ax = 0x5F4E;
+        call();
+    } else {
+        r.x.ax = 0x5F52;
+        r.x.bx = (unsigned)num(3);
+        r.x.cx = strlen(w[2]) + 1;
+        r.x.dx = 1;
+        r.x.si = (unsigned)w[1];
+        r.x.di = (unsigned)&what;
+        what.ms = 2000;
+        what.text = w[2];
+        call();
+    }
+}
+
+static void others(void)
+{
+    static struct { char far *name; unsigned size; void far *to; } ask;
+    memset(&r, 0, sizeof r);
+    memset(block, 0, 128);
+    if (is("svcs")) {
+        r.x.ax = 0x5F41;
+        r.x.bx = (unsigned)num(1);
+        r.x.cx = (unsigned)num(2);
+        r.x.di = (unsigned)block;
+        if (!call()) { printf(" of %x came %x \"%s\" %x", r.x.cx, r.x.dx, block, *(unsigned *)(block + 16)); }
+    } else if (is("svc")) {
+        r.x.ax = 0x5F42;
+        r.x.dx = (unsigned)num(2);
+        ask.name = w[1];
+        ask.size = 88;
+        ask.to = block;
+        r.x.bx = (unsigned)&ask;
+        if (!call()) printf(" \"%s\" %x", block, *(unsigned *)(block + 16));
+    } else if (is("setup")) {
+        r.x.ax = 0x5E02;
+        r.x.bx = (unsigned)num(1);
+        r.x.cx = strlen(w[2]);
+        r.x.si = (unsigned)w[2];
+        call();
+    } else if (is("setmode")) {
+        r.x.ax = 0x5E04;
+        r.x.bx = (unsigned)num(1);
+        r.x.dx = (unsigned)num(2);
+        call();
+    } else {
+        r.x.ax = 0x5E03;
+        r.x.bx = (unsigned)num(1);
+        r.x.di = (unsigned)block;
+        if (!call()) printf(" %x \"%.64s\", ", r.x.cx, block);
+        r.x.ax = 0x5E05;
+        r.x.bx = (unsigned)num(1);
+        if (!call()) printf(" mode %x", r.x.dx);
+    }
 }
 
 static void net(void)
@@ -297,6 +493,10 @@ static void one(void)
     else if (is("cds")) tables(0);
     else if (is("sft")) tables(1);
     else if (is("net")) net();
+    else if (is("pcall") || is("ptrans") || is("pinfo") || is("pstate") || is("pset") || is("peek") || is("pwait")) pipes();
+    else if (is("rapc")) remote();
+    else if (w[0][0] == 'm' && strcmp(w[0], "md")) mail();
+    else if (is("svcs") || is("svc") || is("setup") || is("setmode") || is("prn")) others();
     else if (is("sleep")) {
         unsigned long far *clock = MK_FP(0x40, 0x6C), from = *clock;
         while (*clock - from < num(1) && *clock >= from) ;
@@ -322,7 +522,7 @@ int main(int argc, char **argv)
         if (!*line || *line == '#') continue;
         printf("%s: ", line);
         strcpy(copy, line);
-        for (nw = 0, p = strtok(copy, " "); p && nw < 8; p = strtok(NULL, " ")) w[nw++] = p;
+        for (nw = 0, p = strtok(copy, " "); p && nw < 12; p = strtok(NULL, " ")) w[nw++] = p;
         one();
         printf("\n");
         fflush(stdout);

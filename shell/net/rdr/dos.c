@@ -124,12 +124,31 @@ static u8 far *next_file(u8 far *f)
     return f + one;
 }
 
-static struct conn *conn_of_file(u8 far *f)
+struct conn *conn_of_file(u8 far *f)
 {
     u16 n = W(f + SF_CONN);
     if (!(W(f + SF_FLAGS) & 0x8000) || W(f + SF_MARK) != MARK || !n || n > CONNS) return 0;
     return conns + n - 1;
 }
+
+#ifdef FULL
+u16 running(void) { return W(sda + 0x10); }
+
+u8 far *file_of_handle(u16 handle)
+{
+    u8 far *psp = MK_FP(W(sda + 0x10), 0), far *f;
+    int n;
+    if (handle >= W(psp + 0x32)) return 0;
+    n = (*(u8 far * far *)(psp + 0x34))[handle];
+    if (n == 0xFF) return 0;
+    for (f = next_file(0); f && n; n--) f = next_file(f);
+    return f && W(f + SF_COUNT) ? f : 0;
+}
+
+u16 file_number(u8 far *f) { return W(f + SF_FID); }
+
+u16 far *file_state(u8 far *f) { return (u16 far *)(f + SF_SIZE); }
+#endif
 
 /** @brief The files of a connection that is no more: their numbers mean nothing now. */
 void files_lost(struct conn *c)
@@ -146,12 +165,15 @@ static char path1[LONGEST], path2[LONGEST];
 
 /** @brief The connection a name of DOS's belongs to, T:\DIR\FILE or \\SERVER\NAME\DIR\FILE; its
  * path on the server goes to path. @param made a connection that is only for this call */
+static int name_error;                  /* why a name that is a computer's has no connection; 0: not such a name */
+
 static struct conn *conn_of_name(u16 at, char *path)
 {
     static char name[LONGEST];
     struct conn *c;
     char *p;
     int i;
+    name_error = 0;
     _fstrncpy(name, (char far *)sda + at, LONGEST - 1);
     if (name[1] == ':') {
         if (!(c = conn_of_drive(name[0]))) return 0;
@@ -161,13 +183,25 @@ static struct conn *conn_of_name(u16 at, char *path)
         if (!i) return 0;
         i = *p;
         *p = 0;
+#ifdef FULL
+        {
+            char *q = strchr(name + 2, '\\');
+            if (q && !strcmp(q, "\\PIPE")) {               /* \\COMPUTER\PIPE\NAME: below its IPC$ */
+                strcpy(q, "\\IPC$");
+                _fstrncpy(name + 64, (char far *)sda + at + (q - name), LONGEST - 65);
+                strcpy(path, name + 64);
+                if ((c = conn_find("", name)) != 0) return c;
+                return (name_error = conn_add("", name, "", 1, 0, &c)) != 0 ? 0 : c;
+            }
+        }
+#endif
         c = conn_find("", name);
         if (!c) {
             struct conn *o;             /* (one with a drive will do) */
             for (o = conns; o < conns + CONNS && !c; o++)
                 if (o->used && !strcmp(o->remote, name)) c = o;
         }
-        if (!c && conn_add("", name, "", 2, 0, &c)) return 0;
+        if (!c && (name_error = conn_add("", name, "", 2, 0, &c)) != 0) return 0;
         *p = i;
     } else
         return 0;
@@ -219,7 +253,18 @@ static int open_file(u8 far *f, struct conn *c, u16 mode)
 {
     struct found how;
     u16 fid;
-    int e = smb_open(c, path1, mode & 0x7F, &fid, &how);
+    int e;
+#ifdef FULL
+    if (c->kind == 1) {
+        u16 state;
+        if ((e = smb_open_pipe(c, path1, mode & 0x7F, &fid, &state)) != 0) return e;
+        memset(&how, 0, sizeof how);
+        how.size = state;
+        file_opened(f, c, path1, fid, mode, &how);
+        return 0;
+    }
+#endif
+    e = smb_open(c, path1, mode & 0x7F, &fid, &how);
     if (!e) file_opened(f, c, path1, fid, mode, &how);
     return e;
 }
@@ -283,7 +328,7 @@ static int transfer(u8 far *f, struct conn *c, struct regs far *g, int out)
     if (out) {
         e = smb_write(c, W(f + SF_FID), at, buffer, &n);
         if (!g->cx) D(f + SF_SIZE) = at;
-        else if (at + n > D(f + SF_SIZE)) D(f + SF_SIZE) = at + n;
+        else if (at + n > D(f + SF_SIZE) && c->kind != 1) D(f + SF_SIZE) = at + n;
         W(f + SF_FLAGS) &= ~0x40;
         if (!e) {
             u16 time, date;
@@ -426,6 +471,9 @@ static int end_all(void)
 {
     int i;
     if (!unhook()) return 0;
+#ifdef FULL
+    mail_stop();
+#endif
     print_all();
     for (i = 0; i < CONNS; i++)
         if (conns[i].used) {
@@ -507,6 +555,9 @@ int serve_2f(struct regs far *g)
         break;
     case 0x1D: case 0x22:               /* a program ends, and with it what it has printed */
         print_all();
+#ifdef FULL
+        mail_program_ends(running());
+#endif
         break;
     case 0x2D:
         if (conn_of_file(MK_FP(g->es, g->di))) e = 0;
@@ -515,12 +566,13 @@ int serve_2f(struct regs far *g)
         if (al >= 0x80) e = own_call(al, g);
         else if (al >= 1 && al <= 5 || al >= 0x0D && al <= 0x19 || al == 0x1B || al == 0x2E) {
             if ((c = conn_of_name(at_name1, path1)) != 0) e = name_call(al, c, g);
+            else if (name_error) e = name_error;
         }
     }
     if (e == -2) return 0;
     if (e > 0) { g->ax = e; g->flags |= 1; }
     else {
-        if (!e) g->ax &= 0xFF;
+        if (!e && al < 0x80) g->ax &= 0xFF;
         g->flags &= ~1;
     }
     return 1;
@@ -583,6 +635,9 @@ static int redirect(struct regs far *g)
     _fstrcpy(password, p);
     e = connect(local, remote, password, kind);
     memset(password, 0, sizeof password);
+#ifdef FULL
+    if (!e) { g->ax = last_was_user() ? 3 : 2; return -1; }     /* (what kind of password it was) */
+#endif
     return e;
 }
 
@@ -647,6 +702,9 @@ static int entry(struct regs far *g)
 int serve_21(struct regs far *g)
 {
     int e;
+#ifdef FULL
+    if (g->ax >> 8 == 0x5E) return serve_5e(g);
+#endif
     switch ((u8)g->ax) {
     case 0: case 1: case 6: case 7: case 8: return 0;           /* DOS's own */
     case 2: case 5: e = entry(g); break;
@@ -702,7 +760,14 @@ static int print_out(int port)
     int e = 0;
     if (!c) { jobs[port].open = 0; jobs[port].n = 0; return E_GONE; }
     if (!jobs[port].open) {
-        if ((e = smb_print_open(c, &jobs[port].fid)) != 0) return e;
+#ifdef FULL
+        char *setup;
+        int mode, n = printer_setting(port, &setup, &mode);
+        if ((e = smb_print_open(c, n, mode, &jobs[port].fid)) != 0) return e;
+        if (n) smb_print(c, jobs[port].fid, setup, n);
+#else
+        if ((e = smb_print_open(c, 0, 1, &jobs[port].fid)) != 0) return e;
+#endif
         jobs[port].open = 1;
     }
     if (jobs[port].n && (e = smb_print(c, jobs[port].fid, jobs[port].data, jobs[port].n)) != 0) jobs[port].open = 0;

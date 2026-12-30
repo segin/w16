@@ -1,0 +1,23 @@
+#srv sec=2
+#full
+# mailslots of this computer
+mmake \MAILSLOT\W16T 200
+minfo
+mread 100
+mwrite \MAILSLOT\W16T hello 2
+minfo
+mread 100
+mread 100
+mwrite \MAILSLOT\NONE hello 2
+mwrite \\CLI\MAILSLOT\W16T own 2
+mwrite \\*\MAILSLOT\W16T all 2
+sleep 20
+minfo
+mread 100
+mwrite \\WORKGROUP\MAILSLOT\W16T group 2
+mwrite \\NOSUCHPC\MAILSLOT\W16T nobody 2
+sleep 20
+mread 100
+mread 100
+mdel
+minfo

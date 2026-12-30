@@ -456,7 +456,7 @@ int smb_read(struct conn *c, u16 fid, u32 at, void far *to, u16 *n)
     u16 skip;
     int e, goes_on = ahead.c == c && ahead.fid == fid && ahead.next == at;
     if (!c->on) { *n = 0; return E_HANDLE; }
-    if (*n >= ROOM / 2) return read_now(c, fid, at, to, n);
+    if (*n >= ROOM / 2 || c->kind == 1) return read_now(c, fid, at, to, n);     /* (a pipe's bytes come once) */
     if (goes_on && ahead.n && clock() - ahead.time < 2 && at >= ahead.at && at + *n <= ahead.at + ahead.n) {
         skip = (u16)(at - ahead.at);
         _fmemcpy(to, ahead.data + skip, *n);
@@ -506,7 +506,7 @@ static int read_now(struct conn *c, u16 fid, u32 at, void far *to, u16 *n)
         at += ndata;
         *n += ndata;
         wanted -= ndata;
-        if (ndata < one) break;
+        if (ndata < one || c->kind == 1) break;
     }
     return 0;
 }
@@ -636,14 +636,14 @@ int smb_search(struct conn *c, const char *pattern, u8 attr, u8 *key, int next, 
 
 /* ---- printers ---- */
 
-int smb_print_open(struct conn *c, u16 *fid)
+int smb_print_open(struct conn *c, u16 setup, u16 mode, u16 *fid)
 {
     int e, i;
     for (i = 0; ; i++) {
         READY(c);
         begin(0xC0, 2);
-        word(0);
-        word(1);                        /* as it is, no tabs made into blanks */
+        word(setup);
+        word(mode);                     /* 1: as it is, no tabs made into blanks */
         bytes();
         with(4, my_user);
         e = talk(c->server, c);
@@ -688,72 +688,192 @@ int smb_print_close(struct conn *c, u16 fid)
 
 /* ---- transactions ---- */
 
-int smb_transact(u8 far *b)
+/** @brief A piece of an answer: from at in the message to its place in the buffer */
+static void part(u8 far *to, u16 room, u16 at, u16 place, u16 n)
 {
-    static char name[48];
-    char far *s = *(char far * far *)b;
-    u8 far *par = *(u8 far * far *)(b + 8), far *dat = *(u8 far * far *)(b + 0xC);
-    u8 far *rpar = *(u8 far * far *)(b + 0x14), far *rdat = *(u8 far * far *)(b + 0x18);
-    u16 npar = par ? *(u16 far *)(b + 0x1C) : 0, nsend = dat ? *(u16 far *)(b + 0x1E) : 0;
-    u16 maxpar = rpar ? *(u16 far *)(b + 0x20) : 0, maxdat = rdat ? *(u16 far *)(b + 0x22) : 0;
-    u16 gotp = 0, gotd = 0, n, at, move;
-    struct conn *c;
-    int i, e, made = 0;
+    if (at + n > sizeof m || place >= room || !to) return;
+    if (n > room - place) n = room - place;
+    _fmemcpy(to + place, m + at, n);
+}
+
+int smb_trans(struct conn *c, struct trans *t)
+{
+    u16 gotp = 0, gotd = 0, n;
+    const char *name = t->name;
+    int e, i, setup = t->setup ? 2 : 0;
     u8 *q;
-    for (i = 0; i < 16 + 2 && s[i] && (i < 2 || s[i] != '\\'); i++) name[i] = s[i] >= 'a' && s[i] <= 'z' ? s[i] - 32 : s[i];
-    if (i < 3 || s[i] != '\\') return E_PARAM;
-    s += i;                             /* \PIPE\... */
-    strcpy(name + i, "\\IPC$");
-    if (npar + nsend + 64 + 64 > ROOM) return E_PARAM;
-    if (!(c = conn_find("", name))) {
-        if ((e = conn_add("", name, "", 1, 0, &c)) != 0) return e == E_NONAME ? 2141 : e;
-        made = 1;
+    if (t->npar + t->ndata + 128 > ROOM + LONGEST) return E_PARAM;
+    READY(c);
+    begin(0x25, 14 + setup);
+    word(t->npar);
+    word(t->ndata);
+    word(t->maxpar);
+    word(t->maxdat);
+    word(0);
+    word(0);
+    dword(t->ms);
+    word(0);
+    q = put;                            /* four more: the parameters' number and place, the data's; how many set up */
+    if (setup) {
+        W(q + 8) = 2;
+        W(q + 10) = t->setup[0];
+        W(q + 12) = t->setup[1];
     }
-    if ((e = conn_ready(c)) != 0) goto out;
-    begin(0x25, 14);
-    word(npar);
-    word(nsend);
-    word(maxpar);
-    word(maxdat);
-    word(0);
-    word(0);
-    dword(*(u32 far *)(b + 0x28));
-    word(0);
-    q = put;                            /* four more: the parameters' number and place, the data's */
     bytes();
-    for (i = 0; s[i] && i < 40; i++) *put++ = s[i];
+    for (i = 0; name[i] && i < 64; i++) *put++ = name[i];
     *put++ = 0;
     if ((put - m) & 1) *put++ = 0;
-    W(q) = npar;
+    W(q) = t->npar;
     W(q + 2) = put - m;
-    _fmemcpy(put, par, npar);
-    put += npar;
+    _fmemcpy(put, t->par, t->npar);
+    put += t->npar;
     if ((put - m) & 1) *put++ = 0;
-    W(q + 4) = nsend;
+    W(q + 4) = t->ndata;
     W(q + 6) = put - m;
-    _fmemcpy(put, dat, nsend);
-    put += nsend;
-    if ((e = talk(c->server, c)) != 0) goto out;
-    if (m[32] < 10) {                   /* (go on, says the server: the answer comes by itself) */
+    _fmemcpy(put, t->data, t->ndata);
+    put += t->ndata;
+    e = talk(c->server, c);
+    if (e && e != E_MORE) return e;
+    if (!e && m[32] < 10) {             /* (go on, says the server: the answer comes by itself) */
         n = sizeof m;
-        if ((e = nb_receive(c->server->adapter, c->server->session, m, &n)) != 0 || (e = look(n)) != 0) { if (e < 0) e = E_NETERR; goto out; }
+        if (nb_receive(c->server->adapter, c->server->session, m, &n)) { drop(c->server); return E_GONE; }
+        if ((e = look(n)) != 0 && e != E_MORE) return e < 0 ? E_NETERR : e;
     }
     for (;;) {                          /* the answer, in as many messages as it takes */
         n = W(words + 6);
-        at = W(words + 8);
-        move = W(words + 10);
-        if (at + n <= sizeof m && move + n <= maxpar) { _fmemcpy(rpar + move, m + at, n); gotp += n; }
+        gotp += n;
+        part(t->rpar, t->maxpar, W(words + 8), W(words + 10), n);
         n = W(words + 12);
-        at = W(words + 14);
-        move = W(words + 16);
-        if (at + n <= sizeof m && move + n <= maxdat) { _fmemcpy(rdat + move, m + at, n); gotd += n; }
+        gotd += n;
+        part(t->rdat, t->maxdat, W(words + 14), W(words + 16), n);
         if (gotp >= W(words) && gotd >= W(words + 2) || !W(words + 6) && !W(words + 12)) break;
         n = sizeof m;
-        if ((e = nb_receive(c->server->adapter, c->server->session, m, &n)) != 0 || (e = look(n)) != 0) { if (e < 0) e = E_NETERR; break; }
+        if (nb_receive(c->server->adapter, c->server->session, m, &n)) { drop(c->server); return E_GONE; }
+        if ((e = look(n)) != 0 && e != E_MORE) return e < 0 ? E_NETERR : e;
     }
-    *(u16 far *)(b + 0x20) = gotp;
-    *(u16 far *)(b + 0x22) = gotd;
-out:
+    if (gotp > t->maxpar) gotp = t->maxpar;     /* (more than was asked for is not taken) */
+    if (gotd > t->maxdat) gotd = t->maxdat;
+    t->maxpar = gotp;
+    t->maxdat = gotd;
+    return e;
+}
+
+/** @brief The connection to a computer's IPC$, for its name in capitals. @param made it is only for this call */
+static struct conn *pipes_of(char *name, int *made, int *e)
+{
+    struct conn *c;
+    strcat(name, "\\IPC$");
+    *made = 0;
+    if ((c = conn_find("", name)) != 0) return c;
+    if ((*e = conn_add("", name, "", 1, 0, &c)) != 0) {
+        if (*e == E_NONAME) *e = 2141;
+        return 0;
+    }
+    *made = 1;
+    return c;
+}
+
+int smb_transact(u8 far *b)
+{
+    static char name[48], pipe[64];
+    static struct trans t;
+    char far *s = *(char far * far *)b;
+    struct conn *c;
+    int i, e, made;
+    for (i = 0; i < 16 + 2 && s[i] && (i < 2 || s[i] != '\\'); i++) name[i] = s[i] >= 'a' && s[i] <= 'z' ? s[i] - 32 : s[i];
+    if (i < 3 || s[i] != '\\' || _fstrlen(s + i) >= sizeof pipe) return E_PARAM;
+    name[i] = 0;
+    _fstrcpy(pipe, s + i);              /* \PIPE\... */
+    memset(&t, 0, sizeof t);
+    t.name = pipe;
+    t.par = *(u8 far * far *)(b + 8);
+    t.data = *(u8 far * far *)(b + 0xC);
+    t.rpar = *(u8 far * far *)(b + 0x14);
+    t.rdat = *(u8 far * far *)(b + 0x18);
+    t.npar = t.par ? *(u16 far *)(b + 0x1C) : 0;
+    t.ndata = t.data ? *(u16 far *)(b + 0x1E) : 0;
+    t.maxpar = t.rpar ? *(u16 far *)(b + 0x20) : 0;
+    t.maxdat = t.rdat ? *(u16 far *)(b + 0x22) : 0;
+    t.ms = *(u32 far *)(b + 0x28);
+    if (!(c = pipes_of(name, &made, &e))) return e;
+    e = smb_trans(c, &t);
+    *(u16 far *)(b + 0x20) = t.maxpar;
+    *(u16 far *)(b + 0x22) = t.maxdat;
     if (made) conn_delete(c, 1);
     return e;
 }
+
+#ifdef FULL
+int smb_mail(const char *to, const char *slot, const u8 far *d, u16 n, u16 priority, u16 class_)
+{
+    u8 *q;
+    if (n > 512 - 100) return E_PARAM;  /* (a datagram's most, less what is around it) */
+    begin(0x25, 17);
+    word(0);
+    word(n);
+    word(0);
+    word(0);
+    word(0);
+    word(2);                            /* no answer */
+    dword(1000);
+    word(0);
+    word(0);
+    word(0);
+    word(n);
+    q = put;
+    word(0);
+    word(3);
+    word(1);                            /* write to a mailslot */
+    word(priority);
+    word(class_ == 1 ? 1 : 2);
+    bytes();
+    *put++ = '\\';
+    text(slot);
+    W(q) = put - m;
+    W(m + HEAD + 20) = put - m;
+    _fmemcpy(put, d, n);
+    put += n;
+    finish();
+    return nb_datagram(to, m, m_length);
+}
+
+int last_error;
+
+struct conn *conn_of_text(const char far *name, char *path, int size, int *made)
+{
+    static char server[24];
+    const char far *p;
+    int n;
+    for (p = name + 2, n = 2; *p && *p != '\\' && n < 18; p++) n++;
+    if (name[0] != '\\' || name[1] != '\\' || n < 3 || *p != '\\' || !get_name(path, p, size)) { last_error = E_NOPATH; return 0; }
+    _fmemcpy(server, name, n);
+    server[n] = 0;
+    get_name(server, server, sizeof server);
+    return pipes_of(server, made, &last_error);
+}
+
+int smb_open_pipe(struct conn *c, const char *path, u16 mode, u16 *fid, u16 *state)
+{
+    int e;
+    READY(c);
+    begin(0x2D, 15);
+    word(0xFF);
+    word(0);
+    word(1);                            /* (more about it, please) */
+    word(mode);
+    word(0x16);
+    word(0);
+    dword(0);
+    word(1);                            /* open it, do not make one */
+    dword(0);
+    dword(0);
+    dword(0);
+    bytes();
+    text(path);
+    if ((e = talk(c->server, c)) != 0) return e;
+    *fid = W(words + 4);
+    *state = W(words + 20);
+    c->opens++;
+    return 0;
+}
+#endif

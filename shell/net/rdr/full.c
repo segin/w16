@@ -189,5 +189,6 @@ int full_21(struct regs far *g)
         return 0;
     }
     }
-    return E_NOTSUPP;
+    if ((u8)g->ax >= 0x4D && (u8)g->ax <= 0x52) return mail_21(g, running());
+    return pipe_21(g);
 }

@@ -1,0 +1,42 @@
+#srv sec=2
+#full
+# services, the workstation, printers' settings, connections
+svcs 0 10
+svcs 1 18
+svcs 2 58
+svcs 2 57
+svcs 3 100
+svc WORKSTATION 0
+svc NOSUCH 0
+svc WORKSTATION 1
+net 5f03 3 LPT2 \\W16HOST\LPT -
+net 5f05 0
+net 5f05 1
+net 5f05 2
+prn 1
+setup 1 HELLO
+setmode 1 0
+prn 1
+setmode 1 1
+prn 1
+setmode 1 2
+prn 0
+prn 7
+net 5f30 0
+net 1180 0
+net 1184 2
+net 1184 3
+net 1184 5
+net 5f04 0 LPT2
+net 5f04 0 LPT2
+net 5f03 4 X: \\W16HOST\RO -
+fill X:\N.TXT 10 10 1
+sum X:\HELLO.TXT 100
+net 5f03 4 X: \\W16HOST\DATA -
+net 5f04 0 X:
+net 5f03 4 Y: \\W16HOST\PW SECRET
+net 5f03 4 Z: \\W16HOST\PW WRONG
+net 5f03 4 Z: \\W16HOST\NONE -
+net 5f03 3 LPT1 \\W16HOST\DATA -
+net 5f04 0 Y:
+net 5fff 0
