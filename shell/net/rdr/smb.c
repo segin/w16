@@ -133,12 +133,15 @@ static int look(u16 n)
     return error_in();
 }
 
+static void nothing_ahead(void);
+
 /** @brief Sends the request and takes the answer. */
 static int talk(struct server *s, struct conn *c)
 {
     u16 n = sizeof m;
     int e;
     u8 command = m[4];
+    if (command != 0x0A) nothing_ahead();
     W(m + 28) = s->uid;
     if (c) W(m + 24) = c->tid;
     finish();
@@ -438,7 +441,47 @@ static u16 fits(struct conn *c)
     return n > ROOM ? ROOM : n;
 }
 
+/* What small reads one after the other get: a piece of one file, that was read ahead. It counts
+ * for two ticks of the clock (0.1 s), and not past anything else that is asked of a server. */
+static struct { struct conn *c; u16 fid, n; u32 at, next, time; u8 data[ROOM]; } ahead;
+
+static void nothing_ahead(void) { ahead.n = 0; }
+
+static u32 clock(void) { return *(u32 far *)MK_FP(0x40, 0x6C); }
+
+static int read_now(struct conn *c, u16 fid, u32 at, void far *to, u16 *n);
+
 int smb_read(struct conn *c, u16 fid, u32 at, void far *to, u16 *n)
+{
+    u16 skip;
+    int e, goes_on = ahead.c == c && ahead.fid == fid && ahead.next == at;
+    if (!c->on) { *n = 0; return E_HANDLE; }
+    if (*n >= ROOM / 2) return read_now(c, fid, at, to, n);
+    if (goes_on && ahead.n && clock() - ahead.time < 2 && at >= ahead.at && at + *n <= ahead.at + ahead.n) {
+        skip = (u16)(at - ahead.at);
+        _fmemcpy(to, ahead.data + skip, *n);
+        ahead.next = at + *n;
+        return 0;
+    }
+    ahead.c = c;
+    ahead.fid = fid;
+    ahead.n = 0;
+    if (goes_on) {                      /* the second small one in a row: as much as fits */
+        u16 got = fits(c);
+        if ((e = read_now(c, fid, at, ahead.data, &got)) != 0) { *n = 0; return e; }
+        ahead.n = got;
+        ahead.at = at;
+        ahead.time = clock();
+        if (*n > got) *n = got;
+        _fmemcpy(to, ahead.data, *n);
+        e = 0;
+    } else
+        e = read_now(c, fid, at, to, n);
+    ahead.next = at + *n;
+    return e;
+}
+
+static int read_now(struct conn *c, u16 fid, u32 at, void far *to, u16 *n)
 {
     u16 wanted = *n, one;
     int e;
