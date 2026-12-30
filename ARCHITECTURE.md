@@ -3707,6 +3707,19 @@ Records keys and the mouse and plays them, as Windows 3.1's (WfW 3.11 has none).
 - Also different: the texts are in the program and in w16's words (Microsoft's stops without NET.MSG and NETH.MSG); NET alone shows the list of commands, where Microsoft's starts its pop-up.
 - **Tested** against Microsoft's in DOS: `syntax`, `help` (what is there and the exit codes) and `pass` (a network of Microsoft's, started through w16's NET.EXE and seen by it); `alone` (nothing there); and with the FULL redirector and a Windows for Workgroups 3.11 server (`tests/net/netsrv.sh`): `config` (CONFIG, VIEW, TIME), `view` (the workgroup), `use`, `lasting` (/PERSISTENT, CONNECT.DAT byte for byte), `print`, `logon`, `savepw`, `restore` (the lists byte for byte; `tests/net/pwldump.py` shows what is in one). Of WFWSYS.CFG only the reference's was read, which has no rules set. `calls` with the BASIC redirector (`NETSRV_REDIR=BASIC`; compared by eye). Not tried: NET START that does nothing; a DOS session in Windows; IPX/SPX alone; more than one adapter.
 
+### 15.28 NETRDR.EXE, the network redirector for DOS (`shell/net/rdr/`; `tests/net/netsrv.sh`)
+
+A resident program that makes network drives and printers of what NetBIOS (INT 5Ch) and the Server Message Block protocol reach; 28 KB. **So far** the small one, what Microsoft's NET START BASIC is; NET.EXE does not start it yet. `NETRDR /N:COMPUTER /G:WORKGROUP`, `/U` ends it (not when a later program has its interrupts).
+
+- `rdra.asm`: INT 2Fh (AH=11h), 21h (AH=5Fh), 17h (LPT1 to LPT3) and the timer; one at a time, on a stack of its own. DOS's own functions (INT 2Fh AH=12h) are called on the caller's stack: they count on DOS's own being there, and 120Dh hung the machine without.
+- `dos.c`: DOS's tables, as 12.52 has them, for 3.30 and for 4.00 and later: a network drive has C000h in its flags and `T:\` as its path; an open file 8040h and the drive in its flags, at 19h the server's number, at 1Bh the connection's, at 1Dh 5716h, which says that it is ours. A search's 21 bytes are the server's (that is what the protocol's "resume key" is for), but for the first; in the four the server leaves alone are the connection and what was looked for.
+- `smb.c`: the core protocol and LAN Manager 1.2's logon and connection (73h, 75h); passwords go as they are. A lost session is made again for calls by name; open files are lost with it (error 55). The error classes are DOS's numbers where there is one.
+- `nb.c`: the computer's name on every adapter; a server is called on one after the other.
+- Printers: 256 characters or a third of a second, whichever is first; the job ends with the program (INT 2Fh AX=111Dh, 1122h) or five seconds after its last character.
+- INT 21h AX=5F3Dh is there, too (Microsoft's small one does not have it), so NET VIEW, TIME and PRINT work with it.
+- **Different on purpose** from Microsoft's small one: INT 21h AH=5Bh fails when the file is there (Microsoft's empties it); AH=6Ch does what it is asked (Microsoft's makes a file it must not make, and one that it makes cannot be written to); writing 0 bytes changes the size a program sees; `\\COMPUTER\NAME` works in searches; AX=4400h tells the drive.
+- **Tested** on MS-DOS 4.00 and Microsoft's NetBEUI against a Windows for Workgroups 3.11 server: `files` and `dirs` (`tests/net/filecli.c`, 160 and 180 lines the same as Microsoft's), and NET.EXE's scripts with `NETSRV_RDR=1`. Not tried: other versions of DOS, Windows on top of it, a server that wants a user's name, a session lost in the middle, Ctrl+C.
+
 ## 16. OLE
 
 OLE 1.0 is two DLLs: OLECLI.DLL, the client library that Write, Cardfile

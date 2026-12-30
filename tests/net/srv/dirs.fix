@@ -1,0 +1,7 @@
+# Microsoft's finds nothing by a computer's name
+/^dir \\\\SRV\\SMBT\\\*\.TXT 0: $/{
+n
+s/.*/    READY.TXT    20 00000007\n    HELLO.TXT    20 0000001b\n    RDONLY.TXT   01 00000020\n    3 found, sum ea7a754a, then error 12/
+}
+# (what DOS 4.00 answers here is by chance)
+s/^(ioctld T: ok ).*/\1????/

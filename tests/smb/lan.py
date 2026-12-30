@@ -202,7 +202,9 @@ def main():
     s.start()
     for g in guests:
         if g.get('stop'):
-            threading.Timer(int(g.get('stop')), lambda g=g: open(os.path.join(g.dir, 'stop'), 'w')).start()
+            t = threading.Timer(int(g.get('stop')), lambda g=g: open(os.path.join(g.dir, 'stop'), 'w'))
+            t.daemon = True             # (nobody waits for it when all have ended before)
+            t.start()
     if os.environ.get('LAN_CROWD'):
         at, n = map(int, os.environ['LAN_CROWD'].split(':'))
         for t in (at, at + 60):

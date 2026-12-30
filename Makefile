@@ -2374,6 +2374,13 @@ $(DOS)/NETRUN.EXE: $(B)/tests/netrun.o
 	$(WLINK) option quiet format dos name $@ option stack=4096 \
 	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file $(B)/tests/netrun.o
 dos: $(DOS)/NETRUN.EXE
+# FILECLI.EXE: calls on files by a script (tests/net/filecli.c)
+$(DOS)/FILECLI.EXE: tests/net/filecli.c
+	@mkdir -p $(@D) $(B)/tests
+	$(WCC) -q -zq -bt=dos -ms -s -os -i=$(WATCOM)/h -fo=$(B)/tests/filecli.o $<
+	$(WLINK) option quiet format dos name $@ option stack=4096 \
+	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file $(B)/tests/filecli.o
+dos: $(DOS)/FILECLI.EXE
 # NET.EXE (shell/net/): the network's command for DOS (tests/net/netcmp.sh)
 $(B)/shell/net/%.o: shell/net/%.c shell/net/net.h shell/net/lan.h shell/net/pwl.h
 	@mkdir -p $(@D)
@@ -2384,6 +2391,19 @@ $(DOS)/NET.EXE: $(NET_O)
 	$(WLINK) option quiet format dos name $@ option stack=6144 \
 	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file { $(NET_O) }
 dos: $(DOS)/NET.EXE
+# NETRDR.EXE (shell/net/rdr/): the network redirector for DOS (tests/net/netsrv.sh)
+RDR_O := $(patsubst %,$(B)/shell/net/rdr/%.o,rdra main dos smb nb)
+$(B)/shell/net/rdr/%.o: shell/net/rdr/%.c shell/net/rdr/rdr.h
+	@mkdir -p $(@D)
+	$(WCC) -q -zq -bt=dos -ms -0 -s -os -zp1 -wx -i=$(WATCOM)/h -fo=$@ $<
+$(B)/shell/net/rdr/%.o: shell/net/rdr/%.asm
+	@mkdir -p $(@D)
+	$(NASM) -f obj -o $@ $<
+$(DOS)/NETRDR.EXE: $(RDR_O)
+	@mkdir -p $(@D)
+	$(WLINK) option quiet format dos name $@ option stack=1024 option map=$(B)/netrdr.map \
+	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file { $(RDR_O) }
+dos: $(DOS)/NETRDR.EXE
 # DOSST.EXE: the interrupt vectors, memory arena, PIC masks, BIOS data
 # and XMS state DOS is left with (tests/dos/dosst.c; tests/dosstrun.sh)
 $(B)/tests/dosst.o: tests/dos/dosst.c

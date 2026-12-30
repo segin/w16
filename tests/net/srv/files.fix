@@ -1,0 +1,24 @@
+# Microsoft's: the size stays what it was after a write of nothing at another place
+/^cut 1: ok 0$/{
+n
+s/^(seek 1 2 0: ok) 305$/\1 100/
+}
+# a directory opened: as on a disk
+s/^(open 1 T:\\SUB 0: ).*/\1error 5: 5\/3/
+# Microsoft's: a new file over one that is there
+s/^(new 1 T:\\A.TXT 0: )ok$/\1error 50: 50\/c/
+# Microsoft's: INT 21h AH=6Ch makes the file, but it cannot be written to, and makes one it should not make
+/^ext 1 T:\\C.TXT 2042 11 0: ok cx 0$/,/^ext 1 T:\\C.TXT 2042 2 0/{
+s/^write 1 9 0: error 5.*/write 1 9 0: ok 9/
+s/^(ext 1 T:\\C.TXT 2042 11 0: )error.*/\1ok cx 0/
+s/^read 1 20: error.*/read 1 20: ok 9: 00 07 0e 15 1c 23 2a 31 38/
+s/^close 1: error.*/close 1: ok/
+}
+s/^(ext 1 T:\\D.TXT 2042 2 0: )ok cx 0$/\1error 2: 2\/8/
+/^    D.TXT        20 00000000$/d
+s/^    7 found, sum 77c64f8d/    6 found, sum 36f2ef83/
+/^    D       TXT 20$/d
+s/^    4 found$/    3 found/
+# the drive in DOS's table of open files
+s/^(sft 1:  01 00 40 00 20) 40/\1 53/
+s/^(ioctl 1: ok 00)40/\153/

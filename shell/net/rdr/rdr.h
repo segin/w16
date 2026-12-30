@@ -1,0 +1,120 @@
+/**
+ * @file rdr.h
+ * @brief NETRDR.EXE, w16's network redirector for DOS (ARCHITECTURE.md 15.28):
+ * what its parts share.
+ */
+#ifndef W16_RDR_H
+#define W16_RDR_H
+
+typedef unsigned char u8;
+typedef unsigned short u16;
+typedef unsigned long u32;
+
+/** @brief A program's registers, on its own stack; then what the INT pushed */
+struct regs { u16 di, si, bp, bx, dx, cx, ax, ds, es, ip, cs, flags, word; };  /* word: what DOS has pushed for INT 2Fh */
+
+enum { E_FUNCTION = 1, E_FILE = 2, E_PATH = 3, E_HANDLES = 4, E_ACCESS = 5, E_HANDLE = 6, E_MEMORY = 8, E_DRIVE = 15, E_DEVICE = 17,
+    E_NOMORE = 18, E_NOTREADY = 21, E_WRITE = 29, E_READ = 30, E_GENERAL = 31, E_SHARING = 32, E_LOCK = 33, E_NOTSUPP = 50, E_NOTLISTEN = 51, E_NOPATH = 53,
+    E_BUSY = 54, E_GONE = 55, E_NETERR = 59, E_DELETED = 64, E_DENIED = 65, E_TYPE = 66, E_NONAME = 67, E_NAMES = 68, E_EXISTS = 80, E_REDIRECTED = 85,
+    E_PASSWORD = 86, E_PARAM = 87, E_MORE = 234, E_NOCONN = 2250 };
+
+/* ---- NetBIOS (nb.c) ---- */
+
+struct ncb {
+    u8 command, result, session, number;
+    void far *buffer;
+    u16 length;
+    char to[16], name[16];
+    u8 receive, send;
+    void far *post;
+    u8 adapter, done;
+    u8 reserved[14];
+};
+
+extern struct ncb ncb;
+extern u8 adapters;                     /* a bit for each one that has our name */
+int nb_start(void);
+void nb_stop(void);
+/** @brief Calls a computer. @return an error */
+int nb_call(const char *server, u8 *adapter, u8 *session);
+int nb_send(u8 adapter, u8 session, void far *data, u16 n);
+/** @brief @param n the room, and then what came */
+int nb_receive(u8 adapter, u8 session, void far *data, u16 *n);
+void nb_hangup(u8 adapter, u8 session);
+
+/* ---- servers and connections (smb.c) ---- */
+
+#define SERVERS 10
+#define CONNS   26
+#define LONGEST 128                     /* a path */
+#define ROOM    1024                    /* data in one message */
+
+struct server {
+    char name[16];
+    u8 adapter, session, on, dialect;   /* dialect: 0 the core protocol, 1 and 2 LAN Manager's */
+    u8 user_level, uses;
+    u16 uid, room, raw;
+    u32 key;
+};
+
+struct conn {
+    char local[6];                      /* "T:", "LPT2", "" */
+    char remote[48];                    /* \\SERVER\NAME */
+    char password[15];
+    u8 used, on, kind;                  /* kind: 3 a printer, 4 a disk, 1 pipes; on: the server knows it (tid) */
+    struct server *server;
+    u16 tid, opens;
+    u16 flags;                          /* the drive's flags in DOS's table before */
+};
+
+extern struct conn conns[CONNS];
+extern char my_name[16], my_group[16], my_user[21], my_password[15], kept[16];
+extern u8 kept_length;
+
+struct conn *conn_of_drive(int letter);
+struct conn *conn_find(const char *local, const char *remote);
+int conn_add(const char *local, const char *remote, const char *password, int kind, struct conn **made);
+int conn_delete(struct conn *c, int force);
+/** @brief Connects a session and a tree if there is none. */
+int conn_ready(struct conn *c);
+
+struct found { u8 attr; u16 time, date; u32 size; char name[13]; };
+
+int smb_open(struct conn *c, const char *path, u16 mode, u16 *fid, struct found *f);
+int smb_create(struct conn *c, const char *path, u8 attr, int only_new, u16 *fid);
+int smb_close(struct conn *c, u16 fid, u16 time, u16 date);
+int smb_flush(struct conn *c, u16 fid);
+int smb_read(struct conn *c, u16 fid, u32 at, void far *to, u16 *n);
+int smb_write(struct conn *c, u16 fid, u32 at, const void far *from, u16 *n);
+int smb_lock(struct conn *c, u16 fid, int unlock, u32 at, u32 n);
+int smb_end(struct conn *c, u16 fid, u32 *size);
+/** @brief Something with a path, or two: SMB's commands 0, 1, 6, 7, 10h */
+int smb_path(struct conn *c, u8 command, u16 attr, const char *path, const char *other);
+int smb_get_attr(struct conn *c, const char *path, struct found *f);
+int smb_set_attr(struct conn *c, const char *path, u16 attr);
+int smb_room(struct conn *c, u16 *units, u16 *blocks, u16 *size, u16 *free);
+/** @brief A search's next entry. @param key 21 bytes, as the server gave them; 0: the first */
+int smb_search(struct conn *c, const char *pattern, u8 attr, u8 *key, int next, struct found *f);
+int smb_print_open(struct conn *c, u16 *fid);
+int smb_print(struct conn *c, u16 fid, const void far *data, u16 n);
+int smb_print_close(struct conn *c, u16 fid);
+/** @brief INT 21h AX=5F3Dh */
+int smb_transact(u8 far *block);
+
+/* ---- DOS (dos.c) ---- */
+
+int dos_start(void);
+void dos_stop(void);
+int drive_take(struct conn *c);
+void drive_give(struct conn *c);
+int is_drive(int letter);
+void print_all(void);
+void files_lost(struct conn *c);
+
+/** @brief One of DOS's own functions, INT 2Fh AH=12h, with ES:DI */
+extern u32 call_2f12(int function, void far *sft);
+/** @brief Takes the interrupts; gives them back (0: another program has one of them now). */
+extern void hook(void);
+extern int unhook(void);
+
+#endif

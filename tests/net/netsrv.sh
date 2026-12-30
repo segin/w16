@@ -11,14 +11,17 @@
 # OUTDIR/SCRIPT.*.d/lan/CLI/com1.txt (tests/dos/netlog.asm). (A password
 # is read from the input until Enter: with NUL Microsoft's never ends.)
 # NETSRV_KEYS=T:KEY+KEY;...: keys typed at those seconds (after @screen).
+# SCRIPT.cli: calls on files instead (tests/net/filecli.c), which compare the redirectors
+# themselves: Microsoft's BASIC, and w16's NETRDR.EXE on Microsoft's NetBEUI.
+# NETSRV_RDR=1: w16's redirector for w16's NET.EXE in the other scripts, too.
 # NETSRV_REDIR=BASIC: the small redirector (another OUTDIR, then).
 # Errors' texts are w16's own: the numbers are compared. SCRIPT.fix (sed): what is another on purpose. Exit code = failures.
 set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$1"; out=$(cd "$1" && pwd); shift
 ref=${NETSRV_REF:-$out}; mkdir -p "$ref"
-NETSRV_KEYS=${NETSRV_KEYS:-}
-"$root/tests/mk.sh" build/dos/NETRUN.EXE build/dos/SMBSHARE.EXE > /dev/null
+NETSRV_KEYS=${NETSRV_KEYS:-} RDR=${NETSRV_RDR:-}
+"$root/tests/mk.sh" build/dos/NETRUN.EXE build/dos/FILECLI.EXE build/dos/SMBSHARE.EXE build/dos/NETRDR.EXE > /dev/null
 own=${NETCMP_NET:-$root/build/dos/NET.EXE}
 secs=${NETSRV_SECS:-420}
 run() {                                 # SCRIPT ms|own
@@ -32,8 +35,18 @@ run1() {
     extra=; prog='C:\\WINDOWS\\NET.EXE'
     [ "$2" = ms ] || { extra=",file=$own=WINDOWS/WNET.EXE"; prog='C:\\WINDOWS\\WNET.EXE'; }
     [ -z "${NETSRV_LOG:-}" ] || { nasm -f bin -o "$d/NETLOG.COM" "$root/tests/dos/netlog.asm"; extra=$extra,file=$d/NETLOG.COM; }
-    sed "s/^@NET /$prog /; s/\$/\r/" "$root/tests/net/srv/$1.txt" > "$d/NETRUN.TXT"
+    [ ! -f "$root/tests/net/srv/$1.txt" ] || sed "s/^@NET /$prog /; s/\$/\r/" "$root/tests/net/srv/$1.txt" > "$d/NETRUN.TXT"
     sed "s/START FULL/START ${NETSRV_REDIR:-FULL}/" "$root/tests/net/srv/go.bat" > "$d/GO.BAT"
+    if [ -f "$root/tests/net/srv/$1.cli" ]; then
+        sed 's/$/\r/' "$root/tests/net/srv/$1.cli" > "$d/SCRIPT.CLI"
+        extra=$extra,file=$root/build/dos/FILECLI.EXE,file=$d/SCRIPT.CLI
+        sed -i 's/START FULL/START BASIC/' "$d/GO.BAT"
+        printf '%s\r\n' "$( [ "$2" = ms ] && echo 'C:\WINDOWS\NET.EXE' || echo 'C:\WINDOWS\WNET.EXE') USE T: \\\\SRV\\SMBT" 'C:\FILECLI.EXE C:\SCRIPT.CLI' > "$d/NETRUN.TXT"
+    fi
+    if [ "$2" = own ] && { [ -n "$RDR" ] || [ -f "$root/tests/net/srv/$1.cli" ]; }; then    # (w16's redirector, with its NET.EXE)
+        extra=$extra,file=$root/build/dos/NETRDR.EXE
+        sed -i 's/^\(.*\)NET.EXE START \(BASIC\|FULL\).*/\1NET.EXE START NETBEUI \/YES > C:\\START.LOG\nC:\\NETRDR.EXE \/N:CLI \/G:WORKGROUP >> C:\\START.LOG/; s/NET.EXE \(LOGON\|USE\)/WNET.EXE \1/' "$d/GO.BAT"
+    fi
     LAN_PORT=$((21000 + $(printf %s "$out$1$2" | cksum | cut -d' ' -f1) % 20000)) LAN_UNTIL=CLI \
     LAN_FETCH="NETRUN.OUT START.LOG" "$root/tests/smb/lan.py" "$d/lan" "$secs" \
         "SRV,stop=$secs,prog=$root/build/dos/SMBSHARE.EXE" \
@@ -45,12 +58,12 @@ run1() {
 }
 # (a password's stars, which Microsoft's writes into a file, and the line's end after it, which it does not)
 same() {
-    sed -E 's/^(Error [0-9]+): .*/\1/; s/^(Redirector version +[0-9.]+) +$/\1/; /^\*+$/d
+    sed -E 's/^(Error [0-9]+): .*/\1/; s/^(Redirector version +[0-9.]+) +$/\1/; s/^(ioctld T: ok ).*/\1????/; /^\*+$/d
         s/(password:|password for .*:|may be created:|typing it again:)(.)/\1\n\2/g' |
         sed -Ez 's/((password|password for [^\n]*|may be created|typing it again):\n)\n/\1/g; s/\n\n(The password is invalid)/\n\1/g'
 }
 one() {
-    if ! grep -qs '^# end' "$ref/$1.ms" || [ "$root/tests/net/srv/$1.txt" -nt "$ref/$1.ms" ]; then
+    if ! grep -qs '^# end' "$ref/$1.ms" || [ "$root/tests/net/srv/$1.txt" -nt "$ref/$1.ms" ] || [ "$root/tests/net/srv/$1.cli" -nt "$ref/$1.ms" ]; then
         run "$1" ms || { echo "FAIL netsrv:$1: Microsoft's did not end ($out/$1.ms)"; return 1; }
         [ "$ref" = "$out" ] || cp "$out/$1.ms" "$ref/$1.ms"
     fi
