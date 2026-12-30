@@ -2319,6 +2319,11 @@ $(DOS)/PROTMAN.DOS: $(PROTMAN_O)
 	@mkdir -p $(@D)
 	$(WLINK) option quiet format dos name $@ option map=$(B)/protman.map disable 1014 option dosseg option nodefaultlibs file { $(PROTMAN_O) }
 dos: $(DOS)/PROTMAN.DOS
+# NDISHLP.SYS: a protocol of NDIS 2 that lends itself to others
+$(DOS)/NDISHLP.SYS: drivers/ndishlp/ndishlp.asm
+	@mkdir -p $(@D)
+	$(NASM) -f bin -o $@ $<
+dos: $(DOS)/NDISHLP.SYS
 # IFSHLP.SYS: the real-mode helper of Windows for Workgroups' redirector
 $(DOS)/IFSHLP.SYS: drivers/ifshlp/ifshlp.asm
 	@mkdir -p $(@D)
@@ -2350,6 +2355,12 @@ $(DOS)/PMPROBE.EXE: tests/dos/pmprobe.c drivers/protman/ndis2.h
 	$(WCC) -q -zq -bt=dos -ms -s -zu -os -zp1 -i=$(WATCOM)/h -fo=$(B)/tests/pmprobe.o $<
 	$(WLINK) option quiet format dos name $@ option stack=4096 \
 	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file { $(B)/tests/pmprobe.o }
+# NHPROBE.EXE: what NDISHLP.SYS does (tests/dos/nhprobe.c, tests/ndishlp.sh)
+$(DOS)/NHPROBE.EXE: tests/dos/nhprobe.c drivers/protman/ndis2.h
+	@mkdir -p $(@D) $(B)/tests
+	$(WCC) -q -zq -bt=dos -ms -s -zu -os -zp1 -i=$(WATCOM)/h -fo=$(B)/tests/nhprobe.o $<
+	$(WLINK) option quiet format dos name $@ option stack=4096 \
+	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file { $(B)/tests/nhprobe.o }
 # IFSPROBE.EXE: what IFSHLP.SYS does, asked through IFS$$HLP$$
 # (tests/dos/ifsprobe.c, ifsasm.asm; tests/ifshlp.sh, boot-test case ifshlp)
 $(B)/tests/ifsprobe.o: tests/dos/ifsprobe.c
@@ -4077,7 +4088,7 @@ $(W16)/RAMDRIVE.SYS: $(DOS)/RAMDRIVE.SYS
 	@mkdir -p $(@D)
 	cp $< $@
 # the network for DOS (15.27 to 15.30)
-NETPROGS := NET.EXE NETRDR.EXE NETFULL.EXE NETBEUI.EXE NETPOP.EXE PROTMAN.DOS
+NETPROGS := NET.EXE NETRDR.EXE NETFULL.EXE NETBEUI.EXE NETPOP.EXE PROTMAN.DOS NDISHLP.SYS
 W16TREE += $(NETPROGS:%=$(W16)/%)
 install-tree: $(NETPROGS:%=$(W16)/%)
 $(NETPROGS:%=$(W16)/%): $(W16)/%: $(DOS)/%
