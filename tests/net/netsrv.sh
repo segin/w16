@@ -111,7 +111,7 @@ run1() {
         $guests "CLI,start=$late,dos=$d/GO.BAT,file=$root/build/dos/NETRUN.EXE,file=$d/NETRUN.TXT$extra${NETSRV_KEYS:+,keys=}${NETSRV_KEYS//;/,keys=}" > "$d/run.txt" 2>&1
     # (clocks: two runs are never at the same time)
     tr -d '\r' < "$d/lan/CLI/NETRUN.OUT" 2>/dev/null | sed -E 's/^C:\\WINDOWS\\W?NET\.EXE /@NET /
-        s/[0-9]+-[0-9]+-[0-9]+ +[0-9]+:[0-9]+ ?[AP]M/DATE AND TIME/g; s/[0-9]+\/[0-9]+\/[0-9]+ +[0-9]+:[0-9]+ ?[AP]M/DATE AND TIME/g; s/[0-9]+-[0-9]+-[0-9]+ +[0-9]+:[0-9]+[ap]\$/DATE AND TIME/' > "$out/$1.$2"
+        s/[0-9]+-[0-9]+-[0-9]+ +[0-9]+:[0-9]+ ?[AP]M/DATE AND TIME/g; s/[0-9]+\/[0-9]+\/[0-9]+ +[0-9]+:[0-9]+ ?[AP]M/DATE AND TIME/g; s/[0-9]+-[0-9]+-[0-9]+ +[0-9]+:[0-9]+[ap]$/DATE AND TIME/' > "$out/$1.$2"
     rm -rf "$d"/lan/*/tree "$d"/lan/*/hdd.img
 }
 # (Windows for Workgroups' server gives what was on the disk for a file's gap: "read 1 200")
