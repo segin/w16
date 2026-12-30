@@ -21,7 +21,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$1"; out=$(cd "$1" && pwd); shift
 ref=${NETSRV_REF:-$out}; mkdir -p "$ref"
 NETSRV_KEYS=${NETSRV_KEYS:-} RDR=${NETSRV_RDR:-}
-"$root/tests/mk.sh" build/dos/NETRUN.EXE build/dos/FILECLI.EXE build/dos/SMBSHARE.EXE build/dos/NETRDR.EXE build/dos/NETFULL.EXE > /dev/null
+"$root/tests/mk.sh" build/dos/NETRUN.EXE build/dos/FILECLI.EXE build/dos/SMBSHARE.EXE build/dos/NETRDR.EXE build/dos/NETFULL.EXE build/dos/NETPOP.EXE > /dev/null
 own=${NETCMP_NET:-$root/build/dos/NET.EXE}
 secs=${NETSRV_SECS:-420}
 run() {                                 # SCRIPT ms|own
@@ -45,7 +45,7 @@ run1() {
     fi
     if [ "$2" = own ] && { [ -n "$RDR" ] || [ -f "$root/tests/net/srv/$1.cli" ]; }; then    # (w16's redirector, with its NET.EXE)
         r=BASIC; { [ "$RDR" != FULL ] && ! grep -qs '^#full' "$root/tests/net/srv/$1.cli"; } || r=FULL
-        extra=$extra,file=$root/build/dos/NETFULL.EXE=WINDOWS/NETFULL.EXE,file=$root/build/dos/NETRDR.EXE
+        extra=$extra,file=$root/build/dos/NETPOP.EXE=WINDOWS/NETPOP.EXE,file=$root/build/dos/NETFULL.EXE=WINDOWS/NETFULL.EXE,file=$root/build/dos/NETRDR.EXE
 extra=$extra=WINDOWS/NETRDR.EXE,file=$root/.tools/ref/wfw311t/cdrive/WINDOWS/NET.EXE=WINDOWS/NETMS.EXE     # (for NetBEUI)
         sed -i "s/NET.EXE START BASIC/NET.EXE START FULL/; s/NET.EXE START FULL/NET.EXE START $r/" "$d/GO.BAT"
         sed -i ' s/NET.EXE \(START\|LOGON\|USE\)/WNET.EXE \1/' "$d/GO.BAT"

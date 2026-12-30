@@ -12,6 +12,12 @@
 #include "net.h"
 #include "lan.h"
 
+#ifdef POPUP
+#define MOST_ROOM 4096                  /* what does not fit is not shown */
+#else
+#define MOST_ROOM 16384
+#endif
+
 static union REGS r;
 static struct SREGS s;
 
@@ -293,12 +299,20 @@ static unsigned room_size;
 
 static int need(unsigned size)
 {
+#ifdef POPUP                            /* (resident: no memory can be asked for) */
+    static char fixed[4097];
+    room = fixed;
+    room_size = size;
+    memset(fixed, 0, sizeof fixed);
+    return size > 4096 ? 8 : 0;
+#else
     char *p = realloc(room, size + 1);
     if (!p) return 8;
     room = p;
     room_size = size;
     memset(room, 0, size + 1);          /* (texts end, whatever comes) */
     return 0;
+#endif
 }
 
 static int is_short(int e) { return e == 234 || e == 2123; }
@@ -310,10 +324,18 @@ static int nitems;
 
 static int make_items(int n)
 {
+#ifdef POPUP
+    static struct item fixed[64];
+    items = fixed;
+    memset(fixed, 0, sizeof fixed);
+    nitems = 0;
+    return n > 64 ? 8 : 0;
+#else
     free(items);
     nitems = 0;
     items = calloc(n + 1, sizeof *items);
     return items ? 0 : 8;
+#endif
 }
 
 /** @brief The answer's structures as items: a name at the start, a word or two after, a text at the end
@@ -323,6 +345,9 @@ static int take_items(int n, int one, int kind, int text)
     int i, e;
     struct item *t;
     if (n > room_size / one) n = room_size / one;
+#ifdef POPUP
+    if (n > 64) n = 64;
+#endif
     if ((e = make_items(n)) != 0) return e;
     for (i = 0, t = items; i < n; i++, t++) {
         char *p = room + i * one;
@@ -339,7 +364,7 @@ int list_shares(const char *server, struct item **list, int *n)
 {
     unsigned words[2], size;
     int e = 0;
-    for (size = 4096; size <= 16384; size *= 2) {
+    for (size = 4096; size <= MOST_ROOM; size *= 2) {
         if ((e = need(size)) != 0) return e;
         words[0] = 1;
         words[1] = size;
@@ -423,7 +448,7 @@ int list_computers(const char *group, unsigned long kinds, struct item **list, i
     for (adapter = 0; e && (adapter = list_keeper(group, adapter, server)) >= 0; adapter++) {
         if (!strcmp(server, asked)) continue;           /* (the same one on another adapter) */
         strcpy(asked, server);
-        for (size = 4096; size <= 16384; size *= 2) {
+        for (size = 4096; size <= MOST_ROOM; size *= 2) {
             if (need(size)) return 8;
             words.size = size;
             e = remote(server, 104, "WrLehDz", "B16BBDz", NULL, &words, 8 + strlen(words.group) + 1, room, size);
@@ -487,7 +512,7 @@ int list_queues(const char *server, const char *queue, int (*each)(const struct 
     unsigned size, at, count;
     int e = 0, k;
     struct queue q;
-    for (size = 4096; size <= 16384; size *= 2) {
+    for (size = 4096; size <= MOST_ROOM; size *= 2) {
         char *p = words;
         if ((e = need(size)) != 0) return e;
         if (queue) p = strcpy(p, queue) + strlen(queue) + 1;
@@ -507,7 +532,16 @@ int list_queues(const char *server, const char *queue, int (*each)(const struct 
         q.njobs = *(unsigned *)(p + 42);
         at += 44;
         if (q.njobs > (size - at) / 74) q.njobs = (size - at) / 74;
+#ifdef POPUP
+        {
+            static struct job fixed[24];
+            if (q.njobs > 24) q.njobs = 24;
+            memset(fixed, 0, sizeof fixed);
+            q.jobs = fixed;
+        }
+#else
         if ((q.jobs = calloc(q.njobs + 1, sizeof *q.jobs)) == NULL) return 8;
+#endif
         for (k = 0; k < q.njobs; k++) {
             struct job *j = q.jobs + k;
             p = room + at + k * 74;
@@ -521,7 +555,9 @@ int list_queues(const char *server, const char *queue, int (*each)(const struct 
             j->comment = text_at(room, size, *(unsigned long *)(p + 70));
         }
         e = each(&q, with);
+#ifndef POPUP
         free(q.jobs);
+#endif
         if (e) return 0;
     }
     return 0;

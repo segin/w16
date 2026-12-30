@@ -1,0 +1,10 @@
+#srv sec=2
+# the pop-up (keys: NETSRV_KEYS)
+@NET USE G: \\W16HOST\RO
+@NET START POPUP
+@NET START /LIST
+@NET START POPUP
+@screen
+@wait 80
+C:\COMMAND.COM /C ECHO back
+@NET STOP POPUP

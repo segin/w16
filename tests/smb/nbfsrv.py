@@ -2,7 +2,8 @@
 """nbfsrv.py GROUP:PORT SMBPORT LOG [NAME...]: a computer on the private
 network of lan.py that is only NetBEUI: it has the names NAME<20> (W16HOST)
 and hands each session on to smbsrv.py at 127.0.0.1:SMBPORT. So a client that
-knows nothing but NetBEUI (DOS) gets what that server can do.
+knows nothing but NetBEUI (DOS) gets what that server can do. It keeps WORKGROUP's
+list of computers, too.
 
 NetBIOS frames over 802.2 as in IBM's LAN Technical Reference (IEEE 802.2,
 connection-oriented, modulo 128): a link for each station, its sessions on
@@ -20,7 +21,7 @@ import netsniff                                             # noqa: E402
 MAC = bytes.fromhex('525400160099')
 ALL = bytes.fromhex('030000000001')
 MOST = 1400                             # data in one frame
-WINDOW = 4
+WINDOW = 1                              # one frame, then its acknowledgement: a guest that gets little time loses more
 
 
 def name16(n, last=0x20):
@@ -85,7 +86,7 @@ class Link:
 
     def reset(self):
         self.vs = self.vr = self.va = 0         # sent, received, acknowledged
-        self.out, self.waiting, self.asked = [], [], 0
+        self.out, self.waiting, self.told = [], [], 0
 
     def new_number(self):
         n = 1
@@ -105,6 +106,7 @@ class Link:
             d = self.waiting.pop(0)
             self.out.append((self.vs, d, time.time()))
             self.raw(bytes([0xF0, 0xF0, self.vs << 1, self.vr << 1]) + d)
+            self.told = self.vr
             self.vs = self.vs + 1 & 127
 
     def take_ack(self, nr):
@@ -148,8 +150,15 @@ class Link:
             self.raw(bytes([0xF0, 0xF1, 0x09 if (self.vr - (ctl >> 1) & 127) > 64 else 0x01, self.vr << 1 | pf]))
             return
         self.vr = self.vr + 1 & 127
-        self.raw(bytes([0xF0, 0xF1, 0x01, self.vr << 1 | pf]))
-        d = llc[4:]
+        if pf:
+            self.raw(bytes([0xF0, 0xF1, 0x01, self.vr << 1 | 1]))
+            self.told = self.vr
+        self.content(llc[4:])
+        if self.told != self.vr:        # (no frame of ours has said it)
+            self.raw(bytes([0xF0, 0xF1, 0x01, self.vr << 1]))
+            self.told = self.vr
+
+    def content(self, d):
         n, _, cmd, d1, d2, xmit, resp, to, frm = struct.unpack_from('<HHBBHHHBB', d)
         s, data = self.sessions.get(to), d[n:]
         if cmd == 0x1F or not s:
@@ -209,7 +218,7 @@ class Host:
     def unnumbered(self, mac, d):
         n, delim, cmd, d1, d2, xmit, resp = struct.unpack_from('<HHBBHHH', d)
         dest, src = d[12:28], d[28:44]
-        if delim != 0xEFFF or not any(dest == name16(x) for x in self.names):
+        if delim != 0xEFFF or not (any(dest == name16(x) for x in self.names) or dest == name16('WORKGROUP', 0x1D)):
             return
         if cmd == 0x0A:                 # where is that name? And, with a number: a session with it
             l, number = self.link(mac), d2 & 0xFF

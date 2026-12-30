@@ -72,6 +72,14 @@ static int run(const char *prog, const char *tail, const char *input)
     return code;
 }
 
+/** @brief Waits without DOS, which a resident program wants to have free, and says that nothing happens. */
+static void idle(int seconds)
+{
+    unsigned long far *clock = MK_FP(0x40, 0x6C), from = *clock;
+    union REGS r;
+    while (*clock - from < seconds * 91UL / 5) int86(0x28, &r, &r);
+}
+
 static void devices(void)
 {
     union REGS r;
@@ -204,7 +212,7 @@ int main(int argc, char **argv)
             continue;
         }
         if (!strncmp(line, "@show ", 6)) { show(line + 6); continue; }
-        if (!strncmp(line, "@wait ", 6)) { sleep(atoi(line + 6)); continue; }
+        if (!strncmp(line, "@wait ", 6)) { idle(atoi(line + 6)); continue; }
         if (!strncmp(line, "@devices", 8)) { devices(); continue; }
         if (!strncmp(line, "@memory", 7)) { memory(); continue; }
         if (!strncmp(line, "@lines ", 7)) { lines(line + 7); continue; }

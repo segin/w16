@@ -2374,6 +2374,22 @@ $(DOS)/NETRUN.EXE: $(B)/tests/netrun.o
 	$(WLINK) option quiet format dos name $@ option stack=4096 \
 	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file $(B)/tests/netrun.o
 dos: $(DOS)/NETRUN.EXE
+# NETPOP.EXE (shell/net/pop/): the network's window for DOS
+$(B)/shell/net/pop/%.o: shell/net/pop/%.c shell/net/net.h shell/net/lan.h
+	@mkdir -p $(@D)
+	$(WCC) -q -zq -bt=dos -ml -0 -s -os -wx -i=$(WATCOM)/h -fo=$@ $<
+$(B)/shell/net/pop/lan.o: shell/net/lan.c shell/net/net.h shell/net/lan.h
+	@mkdir -p $(@D)
+	$(WCC) -q -zq -bt=dos -ml -0 -s -os -wx -dPOPUP -i=$(WATCOM)/h -fo=$@ $<
+$(B)/shell/net/pop/%.o: shell/net/pop/%.asm
+	@mkdir -p $(@D)
+	$(NASM) -f obj -o $@ $<
+POP_O := $(patsubst %,$(B)/shell/net/pop/%.o,popa pop lan)
+$(DOS)/NETPOP.EXE: $(POP_O)
+	@mkdir -p $(@D)
+	$(WLINK) option quiet format dos name $@ option stack=2048 option map=$(B)/netpop.map \
+	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file { $(POP_O) }
+dos: $(DOS)/NETPOP.EXE
 # FILECLI.EXE: calls on files by a script (tests/net/filecli.c)
 $(DOS)/FILECLI.EXE: tests/net/filecli.c
 	@mkdir -p $(@D) $(B)/tests

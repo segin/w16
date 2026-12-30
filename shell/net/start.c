@@ -188,6 +188,16 @@ int start(int service)
     case S_BASIC: return start_redirector(0);
     case S_NETBEUI: return start_netbeui();
     case S_NETBIND: return bind();
+    case S_POPUP: {
+        static char key[8], command[8];
+        int e;
+        if (popup_there()) return ERR_ALREADY;
+        if (!full_there() && !basic_there()) return ERR_NO_WORKSTATION;
+        if (!setting("network", "dospophotkey", key, sizeof key) || !isalpha(*key)) strcpy(key, "N");
+        sprintf(command, "/K:%c", *key);
+        e = run_own("NETPOP.EXE", command);
+        return e < 0 ? 2 : e == 3 ? ERR_ALREADY : e == 7 ? ERR_NO_WORKSTATION : e;
+    }
     case S_NETCARD: return initialize();
     }
     return ERR_NO_NETWORK;
@@ -255,7 +265,12 @@ int stop(int service)
     case S_WORKSTATION: case S_FULL: case S_BASIC:
         return full || basic ? stop_redirector() : ERR_NOT_STARTED;
     case S_NETBEUI: return netbeui_there() ? stop_netbeui() : ERR_NOT_STARTED;
-    case S_POPUP: return popup_there() ? ERR_CANNOT_STOP : ERR_NOT_STARTED;
+    case S_POPUP: {
+        int e;
+        if (!popup_there()) return ERR_NOT_STARTED;
+        e = run_own("NETPOP.EXE", "/U");
+        return e ? ERR_CANNOT_STOP : 0;
+    }
     }
     return ERR_BAD_SERVICE;
 }
