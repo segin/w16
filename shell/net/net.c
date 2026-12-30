@@ -400,7 +400,7 @@ static int own(int (*act)(void))
     int e;
     if (!full_there() && !basic_there()) return with_redirector();
     e = act();
-    return e == ERR_NOT_SUPPORTED ? with_redirector() : e;
+    return e == ERR_NOT_SUPPORTED && !given[O_HOME] ? with_redirector() : e;
 }
 
 static int do_config(void) { return own(config); }

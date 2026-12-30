@@ -85,7 +85,12 @@ new21_: cmp ah, 5Fh
         je .mine
         jmp far [cs:chain21]
 .mine:  enter_own serve_21_, chain21
-new17_: cmp dx, 3
+%ifdef FULL
+%define PORTS 9
+%else
+%define PORTS 3
+%endif
+new17_: cmp dx, PORTS
         jb .mine
         jmp far [cs:chain17]
 .mine:  enter_own serve_17_, chain17

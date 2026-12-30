@@ -3712,7 +3712,7 @@ Records keys and the mouse and plays them, as Windows 3.1's (WfW 3.11 has none).
 
 ### 15.28 NETRDR.EXE, the network redirector for DOS (`shell/net/rdr/`; `tests/net/netsrv.sh`)
 
-A resident program that makes network drives and printers of what NetBIOS (INT 5Ch) and the Server Message Block protocol reach; 28 KB. **So far** the small one, what Microsoft's NET START BASIC is. NET.EXE runs it: `NETRDR /N:COMPUTER /G:WORKGROUP`, `/U` ends it (not when a later program has its interrupts).
+A resident program that makes network drives and printers of what NetBIOS (INT 5Ch) and the Server Message Block protocol reach; 28 KB. Two sizes of one source, as Microsoft's NET START has them: NETRDR.EXE (BASIC) and NETFULL.EXE (FULL, built with `FULL` defined). NET.EXE runs them: `NETRDR /N:COMPUTER /G:WORKGROUP`, NETFULL also `/R:DIRECTORY`; `/U` ends either (not when a later program has its interrupts).
 
 - `rdra.asm`: INT 2Fh (AH=11h), 21h (AH=5Fh), 17h (LPT1 to LPT3) and the timer; one at a time, on a stack of its own. DOS's own functions (INT 2Fh AH=12h) are called on the caller's stack: they count on DOS's own being there, and 120Dh hung the machine without.
 - `dos.c`: DOS's tables, as 12.52 has them, for 3.30 and for 4.00 and later: a network drive has C000h in its flags and `T:\` as its path; an open file 8040h and the drive in its flags, at 19h the server's number, at 1Bh the connection's, at 1Dh 5716h, which says that it is ours. A search's 21 bytes are the server's (that is what the protocol's "resume key" is for), but for the first; in the four the server leaves alone are the connection and what was looked for.
@@ -3720,8 +3720,9 @@ A resident program that makes network drives and printers of what NetBIOS (INT 5
 - `nb.c`: the computer's name on every adapter; a server is called on one after the other.
 - Printers: 256 characters or a third of a second, whichever is first; the job ends with the program (INT 2Fh AX=111Dh, 1122h) or five seconds after its last character.
 - INT 21h AX=5F3Dh is there, too (Microsoft's small one does not have it), so NET VIEW, TIME and PRINT work with it.
+- `full.c`, only in NETFULL: LAN Manager's functions INT 21h AX=5F44h (levels 0, 1, 10), 5F46h to 5F49h and 5F55h, nine printer ports, connections without a drive, and ones that ask the server only at their first use (80h in the kind of 5F47h). Not yet: named pipes, mailslots, 5F3Fh, 5Exxh, services, passwords that are not sent as they are, a logon to a domain, buffers that hold what was written, Windows on top of it.
 - **Different on purpose** from Microsoft's small one: INT 21h AH=5Bh fails when the file is there (Microsoft's empties it); AH=6Ch does what it is asked (Microsoft's makes a file it must not make, and one that it makes cannot be written to); writing 0 bytes changes the size a program sees; `\\COMPUTER\NAME` works in searches; AX=4400h tells the drive.
-- **Tested** on MS-DOS 4.00 and Microsoft's NetBEUI against a Windows for Workgroups 3.11 server: `files` and `dirs` (`tests/net/filecli.c`, 160 and 180 lines the same as Microsoft's), and NET.EXE's scripts with `NETSRV_RDR=1`. Not tried: other versions of DOS, Windows on top of it, a server that wants a user's name, a session lost in the middle, Ctrl+C.
+- **Tested** on MS-DOS 4.00 and Microsoft's NetBEUI against a Windows for Workgroups 3.11 server: `files` and `dirs` (`tests/net/filecli.c`, 160 and 180 lines the same as Microsoft's), and NET.EXE's scripts with `NETSRV_RDR=1` and `=FULL` (the same as with Microsoft's FULL). Not tried: other versions of DOS, Windows on top of it, a server that wants a user's name, a session lost in the middle, Ctrl+C.
 
 ## 16. OLE
 

@@ -2407,6 +2407,19 @@ $(DOS)/NETRDR.EXE: $(RDR_O)
 	$(WLINK) option quiet format dos name $@ option stack=1024 option map=$(B)/netrdr.map \
 	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file { $(RDR_O) }
 dos: $(DOS)/NETRDR.EXE
+# NETFULL.EXE: the same with more in it
+FULL_O := $(patsubst %,$(B)/shell/net/full/%.o,rdra main dos smb nb full)
+$(B)/shell/net/full/%.o: shell/net/rdr/%.c shell/net/rdr/rdr.h
+	@mkdir -p $(@D)
+	$(WCC) -q -zq -bt=dos -ms -0 -s -os -zp1 -wx -dFULL -i=$(WATCOM)/h -fo=$@ $<
+$(B)/shell/net/full/%.o: shell/net/rdr/%.asm
+	@mkdir -p $(@D)
+	$(NASM) -f obj -dFULL -o $@ $<
+$(DOS)/NETFULL.EXE: $(FULL_O)
+	@mkdir -p $(@D)
+	$(WLINK) option quiet format dos name $@ option stack=1024 option map=$(B)/netfull.map \
+	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file { $(FULL_O) }
+dos: $(DOS)/NETFULL.EXE
 # DOSST.EXE: the interrupt vectors, memory arena, PIC masks, BIOS data
 # and XMS state DOS is left with (tests/dos/dosst.c; tests/dosstrun.sh)
 $(B)/tests/dosst.o: tests/dos/dosst.c

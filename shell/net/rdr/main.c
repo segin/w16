@@ -1,7 +1,7 @@
 /**
  * @file main.c
  * @brief NETRDR.EXE: loading and unloading. NET START runs it:
- *   NETRDR /N:COMPUTER /G:WORKGROUP    stays resident
+ *   NETRDR /N:COMPUTER /G:WORKGROUP    stays resident; NETFULL, the large one, also /R:DIRECTORY
  *   NETRDR /U                          ends the one that is there
  * Exit codes: 0 done; 1 no NetBIOS; 2 this DOS; 3 there is one already; 4 the name is
  * on the network already; 5 none is there; 6 a program loaded later has its interrupts.
@@ -58,6 +58,9 @@ int main(int argc, char **argv)
         switch (argv[i][0] == '/' ? argv[i][1] | 32 : 0) {
         case 'n': copy(my_name, argv[i] + 3, 16); break;
         case 'g': copy(my_group, argv[i] + 3, 16); break;
+#ifdef FULL
+        case 'r': copy(my_root, argv[i] + 3, 80); break;
+#endif
         case 'u': return ask_end();
         }
     if (loaded()) return 3;

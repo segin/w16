@@ -167,7 +167,7 @@ static struct conn *conn_of_name(u16 at, char *path)
             for (o = conns; o < conns + CONNS && !c; o++)
                 if (o->used && !strcmp(o->remote, name)) c = o;
         }
-        if (!c && conn_add("", name, "", 2, &c)) return 0;
+        if (!c && conn_add("", name, "", 2, 0, &c)) return 0;
         *p = i;
     } else
         return 0;
@@ -449,7 +449,7 @@ static int own_call(u8 al, struct regs far *g)
         return 0;
     case 0x84:
         switch ((u8)g->bx) {
-        case 2: put_text(g, "", 0); return 0;
+        case 2: put_text(g, my_root, 0); return 0;
         case 3: put_text(g, my_name, 0); return 0;
         case 4: put_text(g, my_user, 0); return 0;
         case 5: put_text(g, my_group, 0); return 0;
@@ -528,8 +528,7 @@ int serve_2f(struct regs far *g)
 
 /* ---- INT 21h AH=5Fh ---- */
 
-/** @brief A name of a program's in capitals. @return is it one? */
-static int get_name(char *to, const char far *from, int size)
+int get_name(char *to, const char far *from, int size)
 {
     int i;
     for (i = 0; from[i]; i++) {
@@ -540,11 +539,41 @@ static int get_name(char *to, const char far *from, int size)
     return 1;
 }
 
+void port_only(char *name)
+{
+    if (name[1] != ':' && name[4] == ':') name[4] = 0;
+    if (!strcmp(name, "PRN")) strcpy(name, "LPT1");
+}
+
+int connect(char *local, const char *remote, const char *password, int kind)
+{
+    struct conn *c;
+    int e, later = kind & 0x80;
+    kind &= 0x7F;
+    if (*local) {
+        if (local[1] == ':' && !local[2]) {
+            if (kind != 4) return E_TYPE;
+            if (conn_of_drive(local[0])) return E_REDIRECTED;
+            if ((e = is_drive(local[0])) != 0) return e < 0 ? E_DRIVE : E_REDIRECTED;
+        } else {
+            port_only(local);
+            if (memcmp(local, "LPT", 3) || local[3] < '1' || local[3] > '0' + PORTS || local[4]) return E_PARAM;
+            if (kind != 3) return E_TYPE;
+            if (conn_find(local, "")) return E_REDIRECTED;
+        }
+    } else {
+        if (conn_find("", remote)) return 0;
+        if (kind != 1) kind = 2;
+    }
+    if ((e = conn_add(local, remote, password, kind, later, &c)) != 0) return e;
+    if (kind == 4) drive_take(c);
+    return 0;
+}
+
 static int redirect(struct regs far *g)
 {
     static char local[6], remote[48], password[15];
     const char far *p = MK_FP(g->es, g->di);
-    struct conn *c;
     int kind = (u8)g->bx, e;
     if (kind != 3 && kind != 4) return E_PARAM;
     if (!get_name(local, MK_FP(g->ds, g->si), sizeof local)) return E_PARAM;
@@ -552,45 +581,34 @@ static int redirect(struct regs far *g)
     while (*p++) ;
     if (_fstrlen(p) >= sizeof password) return E_PASSWORD;
     _fstrcpy(password, p);
-    if (*local) {
-        if (local[1] == ':' && !local[2]) {
-            if (kind != 4) return E_TYPE;
-            if (conn_of_drive(local[0])) return E_REDIRECTED;
-            if ((e = is_drive(local[0])) != 0) return e < 0 ? E_DRIVE : E_REDIRECTED;
-        } else {
-            if (local[4] == ':') local[4] = 0;
-            if (!strcmp(local, "PRN")) strcpy(local, "LPT1");
-            if (kind != 3 || memcmp(local, "LPT", 3) || local[3] < '1' || local[3] > '3' || local[4]) return kind != 3 ? E_TYPE : 87;
-            if (conn_find(local, "")) return E_REDIRECTED;
-        }
-    } else {
-        if ((c = conn_find("", remote)) != 0) return 0;
-        kind = 2;
-    }
-    if ((e = conn_add(local, remote, password, kind, &c)) != 0) return e;
+    e = connect(local, remote, password, kind);
     memset(password, 0, sizeof password);
-    if (kind == 4) drive_take(c);
-    return 0;
+    return e;
 }
 
 static void print_end(int port);
+
+int disconnect(struct conn *c, int force)
+{
+    int e;
+    if (c->kind == 3) print_end(c->local[3] - '1');
+    if ((e = conn_delete(c, force >= 2)) != 0) return e;
+    if (c->kind == 4) drive_give(c);
+    return 0;
+}
 
 static int unredirect(struct regs far *g)
 {
     static char name[48];
     struct conn *c;
-    int e;
     if (!get_name(name, MK_FP(g->ds, g->si), sizeof name)) return E_DRIVE;
     if (name[0] == '\\') c = conn_find("", name);
     else {
-        if (name[1] != ':' && name[4] == ':') name[4] = 0;
+        port_only(name);
         c = conn_find(name, "");
     }
     if (!c) return name[1] == ':' || name[0] == '\\' ? E_DRIVE : E_NOCONN;
-    if (c->kind == 3) print_end(c->local[3] - '1');
-    if ((e = conn_delete(c, 0)) != 0) return e;
-    if (c->kind == 4) drive_give(c);
-    return 0;
+    return disconnect(c, 0);
 }
 
 /** @brief A connection's place in the list: the drives, the printers, those without a name */
@@ -599,22 +617,26 @@ static int place(struct conn *c)
     return !*c->local ? 200 : c->kind == 3 ? 100 + c->local[3] - '0' : c->local[0];
 }
 
-/** @brief 5F02h, 5F05h: the list, in that order */
-static int entry(struct regs far *g)
+struct conn *conn_number(int n)
 {
-    int n = g->bx, i, at, best;
-    struct conn *c = 0;
+    int i, at, best;
     for (at = 0; ; at = best) {         /* (each time the next one after the last) */
         struct conn *next = 0;
         best = 0x7FFF;
         for (i = 0; i < CONNS; i++) {
             int p = conns[i].used && conns[i].kind != 1 ? place(conns + i) : 0;
-            if (p == 200) p += i;
+            if (p == 200) p += CONNS - i;       /* (the newest first) */
             if (p > at && p < best) { best = p; next = conns + i; }
         }
-        if (!next) return E_NOMORE;
-        if (!n--) { c = next; break; }
+        if (!next || !n--) return next;
     }
+}
+
+/** @brief 5F02h, 5F05h: the list */
+static int entry(struct regs far *g)
+{
+    struct conn *c = conn_number(g->bx);
+    if (!c) return E_NOMORE;
     _fstrcpy(MK_FP(g->ds, g->si), c->local);
     _fstrcpy(MK_FP(g->es, g->di), c->remote);
     g->bx = (c->on ? 0 : 0x200) | (c->kind == 3 ? 3 : 4);
@@ -630,7 +652,11 @@ int serve_21(struct regs far *g)
     case 2: case 5: e = entry(g); break;
     case 3: e = redirect(g); break;
     case 4: e = unredirect(g); break;
+#ifdef FULL
+    case 0x30: g->ax = 251; e = -1; break;
+#else
     case 0x30: g->ax = 100; e = -1; break;
+#endif
     case 0x3D: e = smb_transact(MK_FP(g->ds, g->si)); break;
     case 0x81: {                        /* the adapters, 6 bytes each: its number, 1, flags */
         u8 far *to = MK_FP(g->es, g->di);
@@ -647,8 +673,12 @@ int serve_21(struct regs far *g)
         e = 0;
         break;
     }
+#ifdef FULL
+    default: e = full_21(g);
+#else
     case 0x84: g->ax = 0; e = -1; break;
     default: e = E_NOTSUPP;
+#endif
     }
     if (e > 0) { g->ax = e; g->flags |= 1; }
     else g->flags &= ~1;
@@ -657,7 +687,7 @@ int serve_21(struct regs far *g)
 
 /* ---- printers: INT 17h ---- */
 
-static struct { u8 open, idle; u16 fid, n; char data[256]; } jobs[3];
+static struct { u8 open, idle; u16 fid, n; char data[256]; } jobs[PORTS];
 
 static struct conn *printer(int port)
 {
@@ -691,13 +721,13 @@ static void print_end(int port)
 void print_all(void)
 {
     int i;
-    for (i = 0; i < 3; i++) print_end(i);
+    for (i = 0; i < PORTS; i++) print_end(i);
 }
 
 int serve_17(struct regs far *g)
 {
     int port = g->dx, e = 0;
-    if (!printer(port)) return 0;
+    if (port >= PORTS || !printer(port)) return 0;
     if (g->ax >> 8 == 0) {
         jobs[port].data[jobs[port].n++] = (char)g->ax;
         jobs[port].idle = 0;
@@ -713,7 +743,7 @@ void tick(void)
 {
     int i;
     if (*sda || sda[1]) return;         /* (DOS is busy: NetBIOS may be its caller) */
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i < PORTS; i++) {
         if (!jobs[i].open && !jobs[i].n) continue;
         if (++jobs[i].idle == 6 && jobs[i].n) print_out(i);
         if (jobs[i].idle >= 90) print_end(i);

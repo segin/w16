@@ -11,7 +11,7 @@
 
 struct conn conns[CONNS];
 static struct server servers[SERVERS];
-char my_name[16], my_group[16], my_user[21], my_password[15], kept[16];
+char my_name[16], my_group[16], my_user[21], my_password[15], kept[16], my_root[80];
 u8 kept_length;
 
 /* ---- one message ---- */
@@ -199,6 +199,7 @@ static struct server *server_of(const char *remote)
 
 /* ---- connections ---- */
 
+static u8 user_password;
 static const char *const kinds[] = { "?????", "IPC", "?????", "LPT1:", "A:" };
 
 static int tree(struct conn *c)
@@ -228,6 +229,7 @@ static int tree(struct conn *c)
     }
     c->tid = s->dialect ? W(m + 24) : W(words + 2);
     c->on = 1;
+    user_password = s->user_level;
     return 0;
 }
 
@@ -253,7 +255,7 @@ struct conn *conn_of_drive(int letter)
     return 0;
 }
 
-int conn_add(const char *local, const char *remote, const char *password, int kind, struct conn **made)
+int conn_add(const char *local, const char *remote, const char *password, int kind, int later, struct conn **made)
 {
     struct conn *c;
     int e;
@@ -267,7 +269,7 @@ int conn_add(const char *local, const char *remote, const char *password, int ki
     c->kind = kind;
     if (!(c->server = server_of(remote))) return 71;
     if (!strncmp(remote + 2, my_name, strlen(my_name)) && remote[2 + strlen(my_name)] == '\\') return 2106;
-    if ((e = conn_ready(c)) != 0) {
+    if (!later && (e = conn_ready(c)) != 0) {
         if (c->server->on && !c->server->uses) drop(c->server);
         return e;
     }
@@ -276,6 +278,8 @@ int conn_add(const char *local, const char *remote, const char *password, int ki
     if (made) *made = c;
     return 0;
 }
+
+int last_was_user(void) { return user_password; }
 
 int conn_delete(struct conn *c, int force)
 {
@@ -629,7 +633,7 @@ int smb_transact(u8 far *b)
     strcpy(name + i, "\\IPC$");
     if (npar + nsend + 64 + 64 > ROOM) return E_PARAM;
     if (!(c = conn_find("", name))) {
-        if ((e = conn_add("", name, "", 1, &c)) != 0) return e == E_NONAME ? 2141 : e;
+        if ((e = conn_add("", name, "", 1, 0, &c)) != 0) return e == E_NONAME ? 2141 : e;
         made = 1;
     }
     if ((e = conn_ready(c)) != 0) goto out;

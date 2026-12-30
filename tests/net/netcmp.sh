@@ -11,7 +11,7 @@
 set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$1"; out=$(cd "$1" && pwd); shift
-"$root/tests/mk.sh" build/dos/NETRUN.EXE build/dos/NETRDR.EXE > /dev/null
+"$root/tests/mk.sh" build/dos/NETRUN.EXE build/dos/NETRDR.EXE build/dos/NETFULL.EXE > /dev/null
 own=${NETCMP_NET:-$root/build/dos/NET.EXE}
 run() {                                 # SCRIPT ms|own
     d=$out/$1.$2.d
@@ -24,7 +24,7 @@ run() {                                 # SCRIPT ms|own
     if [ "$k" = own ]; then
         # (NAME.pass: Microsoft's beside w16's, as NETMS.EXE)
         [ ! -f "$root/tests/net/$n.pass" ] || set -- "$@" "$root/.tools/ref/wfw311t/cdrive/WINDOWS/NET.EXE=WINDOWS/NETMS.EXE"
-        set -- "$@" "$own=WINDOWS/NET.EXE" "$root/build/dos/NETRDR.EXE=WINDOWS/NETRDR.EXE"
+        set -- "$@" "$own=WINDOWS/NET.EXE" "$root/build/dos/NETRDR.EXE=WINDOWS/NETRDR.EXE" "$root/build/dos/NETFULL.EXE=WINDOWS/NETFULL.EXE"
     fi
     OWNRUN_REF=1 OWNRUN_NET=1 W16_WIN32S_REF="$root/.tools/ref/wfw311t/cdrive" OWNRUN_DOSBAT="$d/go.bat" \
         OWNRUN_SECS=${NETCMP_SECS:-120} "$root/tests/win32s/ownrun.sh" "$d/run" "$root/build/dos/NETRUN.EXE" \

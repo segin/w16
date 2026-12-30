@@ -13,7 +13,7 @@
 # NETSRV_KEYS=T:KEY+KEY;...: keys typed at those seconds (after @screen).
 # SCRIPT.cli: calls on files instead (tests/net/filecli.c), which compare the redirectors
 # themselves: Microsoft's BASIC, and w16's NETRDR.EXE on Microsoft's NetBEUI, started by w16's NET.EXE.
-# NETSRV_RDR=1: w16's redirector for w16's NET.EXE in the other scripts, too.
+# NETSRV_RDR=1: w16's redirector for w16's NET.EXE in the other scripts, too: the small one, with =FULL the large one.
 # NETSRV_REDIR=BASIC: the small redirector (another OUTDIR, then).
 # Errors' texts are w16's own: the numbers are compared. SCRIPT.fix (sed): what is another on purpose. Exit code = failures.
 set -u
@@ -21,7 +21,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$1"; out=$(cd "$1" && pwd); shift
 ref=${NETSRV_REF:-$out}; mkdir -p "$ref"
 NETSRV_KEYS=${NETSRV_KEYS:-} RDR=${NETSRV_RDR:-}
-"$root/tests/mk.sh" build/dos/NETRUN.EXE build/dos/FILECLI.EXE build/dos/SMBSHARE.EXE build/dos/NETRDR.EXE > /dev/null
+"$root/tests/mk.sh" build/dos/NETRUN.EXE build/dos/FILECLI.EXE build/dos/SMBSHARE.EXE build/dos/NETRDR.EXE build/dos/NETFULL.EXE > /dev/null
 own=${NETCMP_NET:-$root/build/dos/NET.EXE}
 secs=${NETSRV_SECS:-420}
 run() {                                 # SCRIPT ms|own
@@ -44,9 +44,11 @@ run1() {
         printf '%s\r\n' "$( [ "$2" = ms ] && echo 'C:\WINDOWS\NET.EXE' || echo 'C:\WINDOWS\WNET.EXE') USE T: \\\\SRV\\SMBT" 'C:\FILECLI.EXE C:\SCRIPT.CLI' > "$d/NETRUN.TXT"
     fi
     if [ "$2" = own ] && { [ -n "$RDR" ] || [ -f "$root/tests/net/srv/$1.cli" ]; }; then    # (w16's redirector, with its NET.EXE)
-        extra=$extra,file=$root/build/dos/NETRDR.EXE
+        r=BASIC; [ "$RDR" != FULL ] || r=FULL
+        extra=$extra,file=$root/build/dos/NETFULL.EXE=WINDOWS/NETFULL.EXE,file=$root/build/dos/NETRDR.EXE
 extra=$extra=WINDOWS/NETRDR.EXE,file=$root/.tools/ref/wfw311t/cdrive/WINDOWS/NET.EXE=WINDOWS/NETMS.EXE     # (for NetBEUI)
-        sed -i 's/NET.EXE START FULL/NET.EXE START BASIC/; s/NET.EXE \(START\|LOGON\|USE\)/WNET.EXE \1/' "$d/GO.BAT"
+        sed -i "s/NET.EXE START BASIC/NET.EXE START FULL/; s/NET.EXE START FULL/NET.EXE START $r/" "$d/GO.BAT"
+        sed -i ' s/NET.EXE \(START\|LOGON\|USE\)/WNET.EXE \1/' "$d/GO.BAT"
     fi
     LAN_PORT=$((21000 + $(printf %s "$out$1$2" | cksum | cut -d' ' -f1) % 20000)) LAN_UNTIL=CLI \
     LAN_FETCH="NETRUN.OUT START.LOG" "$root/tests/smb/lan.py" "$d/lan" "$secs" \

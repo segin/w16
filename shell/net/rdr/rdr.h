@@ -68,12 +68,13 @@ struct conn {
 };
 
 extern struct conn conns[CONNS];
-extern char my_name[16], my_group[16], my_user[21], my_password[15], kept[16];
+extern char my_name[16], my_group[16], my_user[21], my_password[15], kept[16], my_root[80];
 extern u8 kept_length;
 
 struct conn *conn_of_drive(int letter);
 struct conn *conn_find(const char *local, const char *remote);
-int conn_add(const char *local, const char *remote, const char *password, int kind, struct conn **made);
+/** @param later the server is only asked at the first use */
+int conn_add(const char *local, const char *remote, const char *password, int kind, int later, struct conn **made);
 int conn_delete(struct conn *c, int force);
 /** @brief Connects a session and a tree if there is none. */
 int conn_ready(struct conn *c);
@@ -110,6 +111,26 @@ void drive_give(struct conn *c);
 int is_drive(int letter);
 void print_all(void);
 void files_lost(struct conn *c);
+
+/** @brief A name of a program's in capitals. @return is it one? */
+int get_name(char *to, const char far *from, int size);
+/** @brief "LPT2:" and "PRN" as "LPT2" and "LPT1" */
+void port_only(char *name);
+/** @brief Connects a drive, a port or neither. @param kind 80h: the server is only asked at the first use */
+int connect(char *local, const char *remote, const char *password, int kind);
+int disconnect(struct conn *c, int force);
+/** @brief The connections in the order they are listed, 0: no more */
+struct conn *conn_number(int n);
+/** @brief Did the last connection need a user's password, not a share's? */
+int last_was_user(void);
+/** @brief The large redirector's functions of INT 21h AH=5Fh (full.c) */
+int full_21(struct regs far *g);
+
+#ifdef FULL
+#define PORTS 9                         /* LPT1 to LPT9 */
+#else
+#define PORTS 3
+#endif
 
 /** @brief One of DOS's own functions, INT 2Fh AH=12h, with ES:DI */
 extern u32 call_2f12(int function, void far *sft);

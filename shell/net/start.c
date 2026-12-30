@@ -146,15 +146,19 @@ static int netbios_there(void)
 
 static int start_redirector(int full)
 {
-    static char command[64], name[24], group[24], value[8];
+    static char command[160], name[24], group[24], value[8];
     int e;
     if (full_there() || basic_there()) return ERR_ALREADY;
     if ((e = start_transports()) != 0) return e;
     if (!netbios_there()) return ERR_NO_NETBIOS;
     if (!setting("network", "computername", name, sizeof name)) return 2102;
     if (!setting("network", "workgroup", group, sizeof group)) strcpy(group, "WORKGROUP");
-    sprintf(command, "%s/N:%s /G:%s", full ? "/F " : "", name, group);
-    e = run_own("NETRDR.EXE", command);
+    sprintf(command, "/N:%s /G:%s", name, group);
+    if (full) {                         /* (the small one does not know the network's directory) */
+        strcat(strcat(command, " /R:"), ini_dir());
+        if (strlen(ini_dir()) > 3) command[strlen(command) - 1] = 0;
+    }
+    e = run_own(full ? "NETFULL.EXE" : "NETRDR.EXE", command);
     if (e < 0) return 2;
     if (e) return e == 4 ? 52 : e == 1 ? ERR_NO_NETBIOS : e == 3 ? ERR_ALREADY : e == 8 ? 8 : 50;
     if (setting("network", "autologon", value, sizeof value) && !is_yes(value)) return 0;
