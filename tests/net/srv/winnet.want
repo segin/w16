@@ -64,7 +64,7 @@ C>DIR W:\HELLO.TXT
  Volume in drive W is W16DATA    
  Directory of  W:\
 
-HELLO    TXT        22 06-16-94   7:32a
+HELLO    TXT        22 DATE AND TIME
         1 File(s)   40960000 bytes free
 
 C>C:\WINDOWS\WNET.EXE USE W: /DELETE
