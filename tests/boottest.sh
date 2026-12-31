@@ -1699,7 +1699,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel mousecom dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sdev w32dll w32msg w32sys w32sbig w32s7zip rsrchandler strstack lnotify lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk userhotkey gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdispec gdivector gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn trackpop submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap recorder drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swaphot swapesc pmkeys pmhotkey pmhotlaunch pmhotwin woahot pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir vredirlan vnetsup ifsmgr vnetbios tcpip tcptools ifshlp himem ramdrive clipsrv clipsrvlan winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable ofexist dlgfocus msgbox installers uspec wallpaper}
+cases=${*:-kernel mousecom dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sdev w32dll w32msg w32sys w32sbig w32s7zip rsrchandler strstack lnotify lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk userhotkey gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdispec gdivector gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn trackpop submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap recorder drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec mplayer sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swaphot swapesc pmkeys pmhotkey pmhotlaunch pmhotwin woahot pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir vredirlan vnetsup ifsmgr vnetbios tcpip tcptools ifshlp himem ramdrive clipsrv clipsrvlan winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable ofexist dlgfocus msgbox installers uspec wallpaper}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -6700,6 +6700,28 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         else
             echo "FAIL soundrec: $r ($out/soundrec-w16)"; fails=$((fails + 1))
         fi ;;
+    mplayer)
+        # w16's Media Player against Windows 3.1's, with the same keys on the
+        # same system (tests/mmsystem/mprog.sh mplayer): opening, playing,
+        # an error, the scales, the position bar: 0 pixels, its icon aside
+        rm -rf "$out/mplayer-ms" "$out/mplayer-w16"
+        "$root/tests/mmsystem/mprog.sh" "$out/mplayer-ms" ms mplayer > /dev/null 2>&1 || true
+        MPROG_OURS=1 "$root/tests/mmsystem/mprog.sh" "$out/mplayer-w16" ms mplayer -e "$out/mplayer-ms" \
+            > /dev/null 2>&1 || true
+        r=ok
+        [ -f "$out/mplayer-ms/15-restored.png" ] || r="3.1's did not end ($out/mplayer-ms)"
+        for f in "$out/mplayer-ms"/[0-9]*.png; do
+            [ "$r" = ok ] || break
+            sn=$(basename "$f" .png)
+            [ -f "$out/mplayer-w16/$sn.png" ] || { r="no $sn"; break; }
+            a=0
+            case $sn in 14-icon|15-restored) a=700 ;; esac
+            n=$(magick compare -metric AE "$f" "$out/mplayer-w16/$sn.png" "$out/mplayer-$sn-diff.png" 2>&1 >/dev/null || true)
+            n=${n%% *}; n=${n%%.*}
+            [ "$n" -le "$a" ] || { r="$sn: $n pixels off (allowed $a)"; break; }
+        done
+        if [ "$r" = ok ]; then echo "ok   mplayer: w16's Media Player's screens as 3.1's (its icon aside)"
+        else echo "FAIL mplayer: $r ($out/mplayer-w16)"; fails=$((fails + 1)); fi ;;
     mcidrv)
         # w16's MCIWAVE.DRV and MCISEQ.DRV against Windows 3.1's
         if "$root/tests/mmsystem/mcidrv.sh" -o "$out/mcidrv" > "$out/mcidrv.txt" 2>&1; then

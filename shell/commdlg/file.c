@@ -850,7 +850,7 @@ static BOOL take_name(fstate FAR *st)
 
 /* ---- the dialog procedure ---- */
 
-static void end(fstate FAR *st, BOOL ok)
+static void end(fstate FAR *st, int ok)
 {
     st->ended = TRUE;
     if (st->startdir && (st->ofn->Flags & OFN_NOCHANGEDIR)) {
@@ -939,6 +939,10 @@ static BOOL file_proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp, BOOL save)
             return TRUE;
         case IDCANCEL:
             end(st, FALSE);
+            return TRUE;
+        /* (a hook's way to close the box: the function returns the low word: SDK) */
+        case IDABORT:
+            end(st, (int)LOWORD(lp));
             return TRUE;
         case pshHelp:
             send_help(dlg, st->ofn->hwndOwner, (LPARAM)st->ofn);
@@ -1102,7 +1106,7 @@ static BOOL file_dialog(LPOPENFILENAME o, BOOL save)
     mem_free(st->pats);
     mem_free(st->startdir);
     mem_free(st);
-    return r == 1;
+    return r == -1 ? FALSE : r;
 }
 
 BOOL CDAPI GetOpenFileName(LPOPENFILENAME o)

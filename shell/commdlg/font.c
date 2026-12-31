@@ -876,6 +876,10 @@ BOOL CDPROC FormatCharDlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
         case IDCANCEL:
             EndDialog(dlg, FALSE);
             return TRUE;
+        /* (a hook's way to close the box: the function returns the low word: SDK) */
+        case IDABORT:
+            EndDialog(dlg, (int)LOWORD(lp));
+            return TRUE;
         case pshHelp:
             send_help(dlg, st->cf->hwndOwner, (LPARAM)st->cf);
             return TRUE;
@@ -978,6 +982,6 @@ BOOL CDAPI ChooseFont(LPCHOOSEFONT cf)
     r = cd_modal(&t, cf->hwndOwner, (FARPROC)FormatCharDlgProc, (LPARAM)(LPVOID)st);
     ReleaseDC(NULL, st->screen);
     mem_free(st);
-    return r == 1;
+    return r == -1 ? FALSE : r;
 }
 

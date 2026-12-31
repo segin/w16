@@ -835,6 +835,10 @@ static BOOL print_proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp, BOOL setup)
         case IDCANCEL:
             EndDialog(dlg, IDCANCEL);
             return TRUE;
+        /* (a hook's way to close the box: the function returns the low word: SDK) */
+        case IDABORT:
+            EndDialog(dlg, LOWORD(lp) ? IDOK : IDCANCEL);
+            return TRUE;
         case pshHelp:
             send_help(dlg, st->pd->hwndOwner, (LPARAM)st->pd);
             return TRUE;

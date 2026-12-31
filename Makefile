@@ -4279,7 +4279,7 @@ $(GRPS:%=$(W16)/%.GRP): $(W16)/%: assets/progman/%
 GRP_ICONS := $(DOS)/PROGMAN.EXE $(DOS)/CONTROL.EXE $(DOS)/NOTEPAD.EXE $(DOS)/CARDFILE.EXE $(DOS)/CALC.EXE $(DOS)/CLOCK.EXE \
              $(DOS)/WRITE.EXE $(DOS)/WINFILE.EXE $(DOS)/REGEDIT.EXE $(DOS)/PIFEDIT.EXE $(DOS)/VMTASK.EXE \
              $(DOS)/CLIPBRD.EXE $(DOS)/KLONDIKE.EXE $(DOS)/REVERSI.EXE $(DOS)/CHARMAP.EXE \
-             $(DOS)/PRINTMAN.EXE $(DOS)/PBRUSH.EXE $(DOS)/SOUNDREC.EXE $(DOS)/CALENDAR.EXE $(DOS)/RECORDER.EXE
+             $(DOS)/PRINTMAN.EXE $(DOS)/PBRUSH.EXE $(DOS)/SOUNDREC.EXE $(DOS)/CALENDAR.EXE $(DOS)/RECORDER.EXE $(DOS)/MPLAYER.EXE
 groups: $(GRP_ICONS)
 	for g in $(GRPS); do python3 tools/mkgrp.py -d $(DOS) assets/progman/$$g.txt assets/progman/$$g.GRP || exit 1; done
 grpcheck: $(GRP_ICONS)
@@ -6079,6 +6079,46 @@ install-tree: $(W16)/SOUNDREC.EXE
 $(W16)/SOUNDREC.EXE: $(DOS)/SOUNDREC.EXE
 	@mkdir -p $(@D)
 	cp $< $@
+# ---- shell: MPLAYER.EXE (shell/mplayer), w16's Media Player ----
+SHELL_MP := $(B)/shell/start.o $(B)/ole/i4.o $(patsubst %,$(B)/shell/mplayer/%.o,main device play ctrls scale)
+shell: $(DOS)/MPLAYER.EXE
+dos: $(DOS)/MPLAYER.EXE
+$(B)/shell/mplayer/%.o: shell/mplayer/%.c shell/mplayer/mplayer.h shell/mplayer/scale.h
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -fo=$@ $<
+$(B)/shell/res/mplayer.ico: tools/mkmpicon.py tools/mkicons.py
+	@mkdir -p $(@D)
+	python3 tools/mkmpicon.py $@
+$(B)/shell/mplayer/mpver.bin: tools/mkver.py $(VERTEXT)
+	@mkdir -p $(@D)
+	python3 tools/mkver.py $@ --file 3.10.0.0 --type 1 \
+	    "CompanyName=w16 project" "FileDescription=Media Player" \
+	    FileVersion=3.10 InternalName=MPLAYER \
+	    "LegalCopyright=Public domain (CC0 1.0), see the w16 repository" \
+	    OriginalFilename=MPLAYER.EXE ProductName=w16 ProductVersion=3.10
+$(B)/shell/mplayer/mplayer.res: shell/mplayer/mplayer.rc shell/mplayer/mplayer.h \
+                                $(B)/shell/res/mplayer.ico $(B)/shell/mplayer/mpver.bin
+	@mkdir -p $(@D)
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/mplayer -i=$(B)/shell/res \
+	    -i=$(B)/shell/mplayer -fo=$@ $<
+$(DOS)/MPLAYER.EXE: $(SHELL_MP) $(B)/shell/mplayer/mplayer.res shell/mplayer/mplayer.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @shell/mplayer/mplayer.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/shell/mplayer/mplayer.map \
+	    option resource=$(B)/shell/mplayer/mplayer.res file { $(SHELL_MP) }
+	python3 tools/nemark.py $@ 3.10
+install-tree: $(W16)/MPLAYER.EXE
+$(W16)/MPLAYER.EXE: $(DOS)/MPLAYER.EXE
+	@mkdir -p $(@D)
+	cp $< $@
+# its scale, on the host
+$(B)/host/mpscale: tests/host/mpscale.c shell/mplayer/scale.c shell/mplayer/scale.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -O1 -Wall -DMP_HOST -o $@ tests/host/mpscale.c shell/mplayer/scale.c
+test: $(B)/host/mpscale mpscale-check
+mpscale-check: $(B)/host/mpscale
+	$(B)/host/mpscale
+.PHONY: mpscale-check
 # ---- shell: PBRUSH.EXE (shell/pbrush; ARCHITECTURE.md 15), w16's Paintbrush
 PB_NAMES := main tools canvas file cutout text view dialogs print ole
 SHELL_PB := $(B)/shell/start.o $(B)/shell/write/i4.o $(PB_NAMES:%=$(B)/shell/pbrush/%.o)

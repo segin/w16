@@ -12,7 +12,8 @@
 #             opened (MCIWAVE.DRV) and played, CANYON.MID opened (MCISEQ)
 #   srec      Sound Recorder in more detail (shell/soundrec): its menus,
 #             About, an effect, Open, a play
-# MPROG_OURS=1: w16's SOUNDREC.EXE (build/dos) in place of 3.1's.
+# MPROG_OURS=1: w16's SOUNDREC.EXE and MPLAYER.EXE (build/dos) in place
+# of 3.1's.
 #   usage: tests/mmsystem/mprog.sh OUTDIR ms|w16 PROG [-e REFDIR]
 # -e REFDIR: the Microsoft run's directory (the w16 run waits for the same
 # screens). OUTDIR gets the shots (0*.png).
@@ -52,7 +53,8 @@ else
         -i 'drivers:wave=sndblst2.drv' -i 'drivers:midi=sndblst2.drv' \
         -i 'sndblst.drv:port=220' -i 'sndblst.drv:int=5'
 fi
-[ -n "${MPROG_OURS:-}" ] && set -- "$@" -f "$root/build/dos/SOUNDREC.EXE=WINDOWS/SOUNDREC.EXE"
+[ -n "${MPROG_OURS:-}" ] && set -- "$@" -f "$root/build/dos/SOUNDREC.EXE=WINDOWS/SOUNDREC.EXE" \
+    -f "$root/build/dos/MPLAYER.EXE=WINDOWS/MPLAYER.EXE"
 [ "$mm" = w16 ] && set -- "$@" -i w16:MidiMapperFallback=0 -f "$root/build/dos/MMSYSTEM.DLL=WINDOWS/SYSTEM/MMSYSTEM.DLL" \
     -f "$root/build/dos/MMTASK.TSK=WINDOWS/SYSTEM/MMTASK.TSK"
 export DROPIN_CONF='[sblaster]
@@ -65,9 +67,9 @@ mpu401=intelligent
 mpubase=330'
 script=$root/tests/scripts/input/mm$prog.txt
 if [ -n "$ref" ]; then
-    set -- -e "$ref/boot.png" -E "$ref" -b 30 -t 300 "$script" "$out" "$@"
+    set -- -e "$ref/boot.png" -E "$ref" -b 30 -t 700 "$script" "$out" "$@"
 else
-    set -- -s -b 30 -t 300 "$script" "$out" "$@"
+    set -- -s -b 30 -t 700 "$script" "$out" "$@"
 fi
 "$root/tests/inputrun.sh" "$@" > "$out.txt" 2>&1 || true
 ls "$out"/0*.png 2>/dev/null || { echo "no shots ($out.txt)" >&2; exit 3; }

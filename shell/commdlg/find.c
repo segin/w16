@@ -149,6 +149,7 @@ static BOOL find_proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
             if (st->replace)
                 act(st, dlg, FR_REPLACEALL);
             return TRUE;
+        case IDABORT:
         case IDCANCEL:
             terminate(st, dlg);
             return TRUE;

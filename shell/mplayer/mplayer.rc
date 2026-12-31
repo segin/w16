@@ -1,0 +1,100 @@
+/*
+ * mplayer.rc - w16 Media Player's resources: the window (3.1's layout, 198 x 44 dialog units in the system font), the
+ * Open box (as seen on 3.1's screen), the menu, the texts, the icon (w16's own, tools/mkmpicon.py), the version.
+ */
+#include <windows.h>
+#include "mplayer.h"
+
+ICO_APP ICON "mplayer.ico"
+
+DLG_MAIN DIALOG 32768, 0, 198, 44
+STYLE WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
+CLASS "Media Player"
+MENU MPlayer
+CAPTION "Media Player"
+BEGIN
+    CONTROL "", ID_SCALE, "MPlayerTrackMap", WS_CHILD | WS_VISIBLE | WS_GROUP, 4, 1, 190, 12
+    CONTROL "", ID_UNIT, "STATIC", WS_CHILD | WS_GROUP | SS_LEFT, 125, 29, 69, 8
+    CONTROL "", ID_BAR, "SScrollBar", WS_CHILD | WS_VISIBLE | WS_GROUP | WS_TABSTOP, 4, 13, 190, 9
+    CONTROL "#Play", ID_PLAY, "SButton", WS_CHILD | WS_VISIBLE | WS_GROUP | WS_TABSTOP | WS_DISABLED | BS_DEFPUSHBUTTON, 5, 25, 24, 14
+    CONTROL "#Pause", ID_PAUSE, "SButton", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_DISABLED | BS_PUSHBUTTON, 35, 25, 24, 14
+    CONTROL "#Stop", ID_STOP, "SButton", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_DISABLED | BS_PUSHBUTTON, 65, 25, 24, 14
+    CONTROL "#Eject", ID_EJECT, "SButton", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_DISABLED | BS_PUSHBUTTON, 95, 25, 24, 14
+END
+
+/* the common Open box, its lists wider */
+MciOpenDialog DIALOG 36, 24, 302, 134
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Open"
+FONT 8, "Helv"
+BEGIN
+    CONTROL "File &Name:", 0x0442, "Static", 0x50020000L, 6, 6, 76, 9
+    CONTROL "", 0x0480, "Edit", 0x50810480L, 6, 16, 134, 12
+    CONTROL "", 0x0460, "ListBox", 0x50A11053L, 6, 32, 134, 68
+    CONTROL "&Directories:", -1, "Static", 0x50020000L, 150, 6, 92, 9
+    CONTROL "", 0x0440, "Static", 0x50020080L, 150, 18, 92, 9
+    CONTROL "", 0x0461, "ListBox", 0x50A11053L, 150, 32, 92, 68
+    CONTROL "List Files of &Type:", 0x0441, "Static", 0x50020000L, 6, 103, 90, 9
+    CONTROL "", 0x0470, "ComboBox", 0x50A10043L, 6, 113, 134, 36
+    CONTROL "Dri&ves:", 0x0443, "Static", 0x50020000L, 150, 104, 92, 9
+    CONTROL "", 0x0471, "ComboBox", 0x50A10353L, 150, 114, 92, 68
+    CONTROL "OK", 0x0001, "Button", 0x50030001L, 248, 6, 50, 14
+    CONTROL "Cancel", 0x0002, "Button", 0x50030000L, 248, 24, 50, 14
+    CONTROL "&Help", 0x040E, "Button", 0x50030000L, 248, 46, 50, 14
+    CONTROL "&Read Only", 0x0410, "Button", 0x50030003L, 248, 68, 50, 12
+END
+
+MPlayer MENU
+BEGIN
+    POPUP "&File"
+    BEGIN
+        MENUITEM "&Open...", CMD_OPEN
+        MENUITEM SEPARATOR
+        MENUITEM "E&xit", CMD_EXIT
+    END
+    POPUP "&Device"
+    BEGIN
+        MENUITEM "<None>", CMD_DEVICE, GRAYED
+    END
+    POPUP "&Scale"
+    BEGIN
+        MENUITEM "&Time", CMD_TIME
+        MENUITEM "T&racks", CMD_TRACKS
+    END
+    POPUP "&Help"
+    BEGIN
+        MENUITEM "&Contents", CMD_HELP
+        MENUITEM "&Search for Help on...", CMD_SEARCH
+        MENUITEM "&How to use Help", CMD_HELPHELP
+        MENUITEM SEPARATOR
+        MENUITEM "&About Media Player...", CMD_ABOUT
+    END
+END
+
+ACC_MAIN ACCELERATORS
+BEGIN
+    VK_F1, CMD_HELP, VIRTKEY
+END
+
+STRINGTABLE
+BEGIN
+    TXT_APP,      "Media Player"
+    TXT_MEMORY,   "Not enough memory available to complete this operation.  Quit one or more applications to increase available memory and then try again."
+    TXT_INUSE,    "This device is being used by another application.  Wait until it is finished, and then try again."
+    TXT_CANTPLAY, "This device cannot play."
+    TXT_NOTREADY, "%s - %s (not ready)"
+    TXT_TITLE,    "%s - %s (%s)"
+    TXT_NOFORMAT, "Media Player cannot play this device because the device does not support milliseconds or frames."
+    TXT_FAILED,   "The device failed to execute the last MCI command."
+    TXT_NODEVICE, "There are no MCI device drivers installed on your system.  Use the Drivers option in Control Panel to install MCI device drivers."
+    TXT_HOURS,    "Scale: Time (hh%cmm)"
+    TXT_MINUTES,  "Scale: Time (mm%css)"
+    TXT_SECONDS,  "Scale: Time (sec)"
+    TXT_MSEC,     "Scale: Time (msec)"
+    TXT_FRAMES,   "Scale: Frames"
+    TXT_TRACKS,   "Scale: Tracks"
+    TXT_NOTRACKS, "Scale: Unavailable"
+    TXT_ALLFILES, "All files (*.*)"
+END
+
+1 16 MOVEABLE PURE "mpver.bin"

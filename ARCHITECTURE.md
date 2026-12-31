@@ -3792,6 +3792,18 @@ For NE2000 cards and those that work like one, in the place of the driver of tha
 - Requests: 3 (another address), 6 (reset), 7, 8, 9 (16 groups), 10, 11, 14 (up to 256 bytes are shown before the rest is fetched). Not: opening and closing, diagnostics, an interrupt on request.
 - **Tested** under QEMU: every script of `tests/net/netsrv.sh` with nothing of Microsoft's below Windows (`NETSRV_NE=1 NETSRV_PM=1 NETSRV_NBF=1 NETSRV_RDR=FULL`), Microsoft's network on it (`host`), NET DIAG with Microsoft's on the other side, Windows for Workgroups using it through NDISHLP.SYS. Starting and stopping on MS-DOS 3.30, 4.00, 5.00 and 6.20 (`NETCMP_DRV=1 tests/net/netcmp.sh OUTDIR own`). Two cards, the second on interrupt 10 (`cards`). Not tried: a real card, another protocol's groups.
 
+### 15.34 MPLAYER.EXE, Media Player (`shell/mplayer/`)
+
+Plays whatever has an MCI driver in SYSTEM.INI [mci]: files (wave, MIDI) and devices (CD audio). Made from a clean-room specification; what a user sees is compared with Windows 3.1's by the boot-test case `mplayer` (`tests/mmsystem/mprog.sh mplayer`: both programs, the same keys, Microsoft's MMSYSTEM and drivers): opening and playing a WAV, a wrong file's error, a MIDI file, both scales, the position bar's keys, the window as an icon. The pictures are equal but for the icon, which is w16's own.
+
+- **The window** is a dialog in the system font with three controls of its own: buttons with a symbol, a position bar (0 to 4096, as high as a standard scroll bar), the scale over it. The keys that move are the bar's whichever control has the focus.
+- **The device is asked, it does not tell:** MCI_STATUS for the mode and the position twice a second, every two seconds in the background, not at all as an icon. No command has MCI_NOTIFY. The medium's length and tracks are asked for once it is ready, and again when a door was open. Every device is opened as "zyzsmag", whose mode's name goes into the title.
+- **MPLAYER.INI** is 3.1's: [Options] SysIni (a sum of SYSTEM.INI's date and time and the numbers of sound devices: when it changes the drivers are asked what they are), Scale, DisplayPosition; [Devices] what each can do and its name.
+- **The scale** (`scale.c`, no Windows in it) divides the medium into the largest of 25 steps that goes in at least six times; texts that would touch are left out, the end is always told. `tests/host/mpscale.c` checks 19 of them against 3.1's pixels in make test.
+- **Different on purpose:** 3.1 goes on over the end of its table with more than 49 devices, cuts track numbers from 100 to two digits, leaves Pause enabled after a driver has said that it cannot pause, and gives the focus to a greyed Play button when the door opens.
+
+COMMDLG's boxes end with IDABORT posted by a program's hook and return the low word of its lParam (SDK, "Using Hook Functions"): Media Player's Open box closes so for a device without files.
+
 ## 16. OLE
 
 OLE 1.0 is two DLLs: OLECLI.DLL, the client library that Write, Cardfile

@@ -5,8 +5,9 @@
 ; through File Open, which keeps the Sound device: MCIWAVE refuses it and
 ; Media Player shows mciGetErrorString's text; then Device, MIDI
 ; Sequencer (MCISEQ) and CANYON.MID opened (not played: the position
-; would be timing). The pointer goes to the bottom right first, out of
-; the way.
+; would be timing). Then the scale of time, a WAV's too, and the position
+; bar by keys: its ends, steps, the buttons' focus; the title as an icon is
+; restored. The pointer goes to the bottom right first, out of the way.
 click 1
 sleep 0.5
 move 200 200
@@ -57,3 +58,44 @@ type C:\WINDOWS\CANYON.MID
 key Return
 match 09-canyon 30 2
 shot 09-canyon
+key alt+s
+sleep 0.5
+key t
+sleep 1
+match 10-time 20 2
+shot 10-time
+key End
+sleep 2
+match 11-end 20 2
+shot 11-end
+key Page_Up
+sleep 1
+key Page_Up
+sleep 1
+key Left
+sleep 2
+match 12-back 20 2
+shot 12-back
+key Home
+sleep 2
+key Page_Down
+sleep 2
+key Tab
+sleep 1
+match 13-tab 20 2
+shot 13-tab
+key alt+space
+sleep 0.5
+key n
+sleep 2
+match 14-icon 20 2
+shot 14-icon
+key alt+Escape
+sleep 1
+key alt+f
+sleep 0.5
+key Escape
+sleep 0.3
+key Escape
+sleep 1
+shot 15-restored

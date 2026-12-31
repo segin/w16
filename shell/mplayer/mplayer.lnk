@@ -1,0 +1,13 @@
+# wlink directives for MPLAYER.EXE (shell/mplayer/; objects and output
+# come from the Makefile)
+format windows
+option modname=MPLAYER
+option quiet
+option start=start
+option stack=8k
+option heapsize=4k
+option description 'w16 Media Player'
+library windows.lib
+library shell.lib
+library commdlg.lib
+library mmsystem.lib

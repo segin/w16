@@ -863,6 +863,10 @@ static BOOL color_proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
         case IDCANCEL:
             EndDialog(dlg, FALSE);
             return TRUE;
+        /* (a hook's way to close the box: the function returns the low word: SDK) */
+        case IDABORT:
+            EndDialog(dlg, (int)LOWORD(lp));
+            return TRUE;
         case pshHelp:
             send_help(dlg, st->cc->hwndOwner, (LPARAM)st->cc);
             return TRUE;
@@ -941,5 +945,5 @@ BOOL CDAPI ChooseColor(LPCHOOSECOLOR cc)
     t.ours = DLG_COLOR;
     r = cd_modal(&t, cc->hwndOwner, (FARPROC)ColorDlgProc, (LPARAM)(LPVOID)st);
     mem_free(st);
-    return r == 1;
+    return r == -1 ? FALSE : r;
 }
