@@ -120,6 +120,7 @@ BOOL player_open(LPCSTR type, LPCSTR file, LPCSTR name);
 void player_close(void);
 void player_timer(void);
 void refresh(BOOL all);
+void focus(void);
 void command(UINT id);
 void scrolled(UINT code, UINT pos);
 

@@ -6720,7 +6720,11 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
             n=${n%% *}; n=${n%%.*}
             [ "$n" -le "$a" ] || { r="$sn: $n pixels off (allowed $a)"; break; }
         done
-        if [ "$r" = ok ]; then echo "ok   mplayer: w16's Media Player's screens as 3.1's (its icon aside)"
+        # and what it tells pretended devices: a disc with a door, frames only, not ready...
+        if [ "$r" = ok ]; then
+            "$root/tests/mmsystem/mpdev.sh" "$out/mplayer-dev" > "$out/mplayer-dev.txt" 2>&1 || r="its commands ($out/mplayer-dev.txt)"
+        fi
+        if [ "$r" = ok ]; then echo "ok   mplayer: w16's Media Player's screens and commands as 3.1's (its icon aside)"
         else echo "FAIL mplayer: $r ($out/mplayer-w16)"; fails=$((fails + 1)); fi ;;
     mcidrv)
         # w16's MCIWAVE.DRV and MCISEQ.DRV against Windows 3.1's

@@ -159,6 +159,7 @@ BOOL CALLBACK __export MainProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         player_timer();
         if (window_active && !HIWORD(lp)) {
             refresh(TRUE);
+            focus();
             return TRUE;
         }
         return FALSE;

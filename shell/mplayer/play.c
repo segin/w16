@@ -3,7 +3,7 @@
  * @brief w16 Media Player: the device that is open. Every command to it, and what the window shows of it.
  *
  * Nothing is told of when it is done (no MCI_NOTIFY): the device is asked twice a second, every two seconds while
- * another window is active, not at all while the player is an icon. The order of the questions is 3.1's.
+ * another window is active or the player is an icon (whose title tells the state, too). The order of the questions is 3.1's.
  */
 #include "mplayer.h"
 
@@ -133,11 +133,11 @@ static DWORD track_start(UINT i)
 
 static void enable(int id, BOOL on) { EnableWindow(GetDlgItem(wnd, id), on); }
 
-/** @brief The button to go on with has the focus. */
-static void focus(void)
+/** @brief The button to go on with has the focus. With the door open Eject keeps it: the same key closes it again. */
+void focus(void)
 {
     int id = now == ST_NONE || now == ST_NOTREADY || now == ST_OPEN ? ID_BAR : now == ST_PLAYING ? no_pause ? ID_STOP : ID_PAUSE : ID_PLAY;
-    if (window_active)
+    if (window_active && !(now == ST_OPEN && GetFocus() == GetDlgItem(wnd, ID_EJECT)))
         SendMessage(wnd, WM_NEXTDLGCTL, (WPARAM)GetDlgItem(wnd, id), 1L);
 }
 
@@ -148,7 +148,6 @@ static void buttons(void)
     enable(ID_PAUSE, moves && !no_pause);
     enable(ID_STOP, moves);
     enable(ID_EJECT, player && can_eject);
-    focus();
 }
 
 static void title(void)
@@ -191,6 +190,7 @@ void refresh(BOOL all)
         if (all || before != now) {
             title();
             buttons();
+            focus();
             ShowWindow(GetDlgItem(wnd, ID_UNIT), SW_HIDE);
             SendDlgItemMessage(wnd, ID_BAR, BARM_SETPOS, bar_pos = 0, 0);
             InvalidateRect(GetDlgItem(wnd, ID_SCALE), NULL, FALSE);
@@ -204,9 +204,14 @@ void refresh(BOOL all)
     now = state_of(m);
     changed = (UINT)m != mode;
     if (changed || all) {
+        HWND had = GetFocus();
         mode = (UINT)m;
-        title();
+        if (changed)
+            title();
         buttons();
+        /* (it stays where the user has it, but a button that is greyed has lost it) */
+        if (changed || (had && !IsWindowEnabled(had)))
+            focus();
         /* another medium may be in it: asked for at the next look */
         if (now != before && (now == ST_OPEN || before == ST_OPEN || before == ST_NOTREADY || before == ST_NONE)) {
             medium.known = FALSE;
@@ -236,12 +241,12 @@ void refresh(BOOL all)
     }
 }
 
-/** @brief Starts asking, or stops: not as an icon, less often in the background. */
+/** @brief Starts asking, or stops: less often in the background and as an icon. */
 void player_timer(void)
 {
     KillTimer(wnd, 1);
-    if (player && !IsIconic(wnd))
-        SetTimer(wnd, 1, window_active ? 500 : 2000, NULL);
+    if (player)
+        SetTimer(wnd, 1, window_active && !IsIconic(wnd) ? 500 : 2000, NULL);
 }
 
 /* ---- opening and closing ---- */
@@ -283,14 +288,14 @@ BOOL player_open(LPCSTR type, LPCSTR file, LPCSTR name)
         return FALSE;
     player = o.wDeviceID;
     if (!capability(MCI_GETDEVCAPS_CAN_PLAY, &v) || !v) {
-        say(text(TXT_CANTPLAY));
         player_close();
+        say(text(TXT_CANTPLAY));
         return FALSE;
     }
     in_frames = !set_format(MCI_FORMAT_MILLISECONDS);
     if (in_frames && !set_format(MCI_FORMAT_FRAMES)) {
-        say(text(TXT_NOFORMAT));
         player_close();
+        say(text(TXT_NOFORMAT));
         return FALSE;
     }
     /* a file's name without its directory */
@@ -376,7 +381,7 @@ static void skip(BOOL forward)
 {
     DWORD v, t = GetTickCount();
     if (track == 0xFFFF) {
-        if (!status(MCI_STATUS_CURRENT_TRACK, 0, 0, &v)) {
+        if (!medium.tracks || !status(MCI_STATUS_CURRENT_TRACK, 0, 0, &v)) {
             MessageBeep(0);
             return;
         }
@@ -411,7 +416,7 @@ void scrolled(UINT code, UINT pos)
     case SB_LINEDOWN: p += BAR_RANGE / 128; break;
     case SB_PAGEUP:
     case SB_PAGEDOWN:
-        if (show_tracks && medium.tracks) {
+        if (show_tracks) {
             skip(code == SB_PAGEDOWN);
             return;
         }

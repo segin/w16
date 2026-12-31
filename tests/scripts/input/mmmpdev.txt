@@ -1,0 +1,218 @@
+; Media Player with pretended devices (tests/mmsystem/mpdev.sh, mpt.c):
+; what it asks and tells them is in C:\MPT.TXT, compared with 3.1's.
+click 1
+sleep 0.5
+move 200 200
+sleep 0.3
+move 200 200
+sleep 0.3
+move 200 200
+sleep 3
+key alt+d
+sleep 1
+shot 01-devices
+; a disc: by tracks, a second Page Up at once goes one further back
+key d
+sleep 3
+shot 02-disc
+key Page_Down
+sleep 2
+key Page_Down
+sleep 5
+key Page_Up
+sleep 0.7
+key Page_Up
+sleep 5
+key Page_Up
+sleep 2
+shot 03-tracks
+; played, moved while it plays, paused, on by the same button, stopped
+key space
+sleep 2
+shot 04-playing
+key Right
+sleep 2
+key space
+sleep 2
+shot 05-paused
+key Tab
+sleep 0.5
+key space
+sleep 2
+key Tab
+sleep 0.5
+key space
+sleep 2
+shot 06-stopped
+; its door, from stopped and from playing
+key Tab
+sleep 0.5
+key space
+sleep 2
+shot 07-open
+key space
+sleep 3
+shot 08-closed
+key space
+sleep 2
+key Tab
+sleep 0.5
+key Tab
+sleep 0.5
+key space
+sleep 2
+shot 09-open
+key space
+sleep 3
+; how often it asks: in front, behind a box, as an icon
+key space
+sleep 8
+key alt+f
+sleep 0.5
+key o
+sleep 14
+key Escape
+sleep 2
+key alt+space
+sleep 0.5
+key n
+sleep 8
+shot 10-icon
+key alt+Tab
+sleep 3
+shot 10-restored
+; by frames, without a pause
+key alt+s
+sleep 0.5
+key t
+sleep 1
+key alt+d
+sleep 0.5
+key t
+sleep 3
+shot 11-frames
+key space
+sleep 2
+key space
+sleep 2
+shot 12-nopause
+key Return
+sleep 1
+; no format that would do
+key alt+d
+sleep 0.5
+key n
+sleep 2
+shot 13-never
+key Return
+sleep 1
+; not ready at first
+key alt+d
+sleep 0.5
+key l
+sleep 1
+shot 14-notready
+sleep 6
+shot 15-ready
+; one that does not begin at 0
+key alt+d
+sleep 0.5
+key o
+sleep 3
+shot 16-offset
+key End
+sleep 2
+key Left
+sleep 2
+key Home
+sleep 2
+shot 17-start
+; 99 tracks
+key alt+d
+sleep 0.5
+key h
+sleep 5
+shot 18-hours
+key alt+s
+sleep 0.5
+key r
+sleep 2
+shot 19-hundred
+; a file, played to its end: back to the start
+key alt+d
+sleep 0.5
+key s
+sleep 3
+shot 20-box
+typex C:\WINDOWS\WIN.INI
+key Return
+sleep 3
+key space
+sleep 8
+shot 21-ended
+; closed while it plays
+key alt+d
+sleep 0.5
+key d
+sleep 3
+key space
+sleep 2
+key alt+F4
+sleep 3
+shot 22-gone
+; with a file, found by its extension; a second copy with another
+key alt+f
+sleep 0.5
+key r
+sleep 2
+typex MPLAYER.EXE C:\WINDOWS\ONE.OFS
+key Return
+sleep 4
+shot 23-cmdline
+key alt+Tab
+sleep 2
+key alt+f
+sleep 0.5
+key r
+sleep 2
+typex MPLAYER.EXE C:\WINDOWS\TWO.OFS
+key Return
+sleep 4
+shot 24-second
+; the mouse: the thumb held, moved and let go, the bar, its arrow, a button
+; (Windows doubles these distances)
+home
+sleep 0.5
+home
+sleep 0.5
+move 39 59
+sleep 1
+down 1
+sleep 0.5
+move 50 0
+sleep 1
+shot 25-held
+up 1
+sleep 2
+shot 26-dropped
+key alt+s
+sleep 0.5
+key t
+sleep 1
+move 50 0
+sleep 0.5
+click 1
+sleep 2
+shot 27-page
+home
+sleep 0.5
+home
+sleep 0.5
+move 39 76
+sleep 0.5
+click 1
+sleep 2
+shot 28-button
+key alt+F4
+sleep 2
+shot 29-gone

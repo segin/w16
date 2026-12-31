@@ -1,0 +1,6 @@
+# MPT.DRV (tests/mmsystem/mpt.c), the Media Player test's pretended device
+@tests/apps/dll.lnk
+option modname=MPT
+option description 'mpt:[MCI] w16 test device'
+export WEP.1 resident
+export DRIVERPROC.2 resident

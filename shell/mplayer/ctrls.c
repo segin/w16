@@ -71,7 +71,7 @@ static HBITMAP symbol(HDC mem, char which, int *cx, int *cy)
         break;
     default:                            /* eject: a triangle on a bar */
         for (i = 0; i < 9; i++)
-            PatBlt(mem, 10 - i, 2 + i, 2 * i + 1, 1, BLACKNESS);
+            PatBlt(mem, 10 - i, 2 + i, 2 * i + 2, 1, BLACKNESS);
         PatBlt(mem, 2, 12, 18, 3, BLACKNESS);
     }
     return b;                           /* (what was selected before) */

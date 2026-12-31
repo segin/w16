@@ -6557,6 +6557,16 @@ $(DOS)/MCT.DRV: $(MCTOBJS) $(B)/mmsystem/tests/mct.res tests/apps/dll.lnk tests/
 	$(WLINK) @tests/mmsystem/mct.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/mmsystem/tests/mct.map option resource=$(B)/mmsystem/tests/mct.res \
 	    file { $(MCTOBJS) }
+# MPT.DRV, the Media Player test's pretended device (tests/mmsystem/mpt.c)
+mmprobes: $(DOS)/MPT.DRV
+$(B)/mmsystem/tests/mpt.o: tests/mmsystem/mpt.c
+	@mkdir -p $(@D)
+	$(WCC) $(TCFLAGS) -zu -fo=$@ $<
+MPTOBJS := $(B)/tests/dllstart.o $(B)/mmsystem/tests/mpt.o $(B)/ole/i4.o
+$(DOS)/MPT.DRV: $(MPTOBJS) tests/apps/dll.lnk tests/mmsystem/mpt.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/mmsystem/mpt.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/mmsystem/tests/mpt.map file { $(MPTOBJS) }
 # ---- the timer probe (tests/timer/; ARCHITECTURE.md 21): TPR.EXE, its
 # callback DLL TPC.DLL and the logging pass-through driver TMS.DRV;
 # tests/timer/trun.sh, tests/timer/tscen.sh ----
