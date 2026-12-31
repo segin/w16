@@ -47,8 +47,9 @@ out=$1; shift
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 if [ $# = 0 ]; then
-    # (ifs*, dosvm, dosend: about the file system manager, ifscmp.sh)
-    for f in "$dir"/[!i]*.txt; do [ -f "${f%.txt}.bat" ] || set -- "$@" "$(basename "$f" .txt)"; done
+    # (ifs*, dosvm, dosend: about the file system manager, vfat*: about the
+    # machine's own disk; ifscmp.sh)
+    for f in "$dir"/[!i]*.txt; do case $f in */vfat*) continue ;; esac; [ -f "${f%.txt}.bat" ] || set -- "$@" "$(basename "$f" .txt)"; done
 fi
 ref=${CLICMP_REF:-$out/ref}
 mkdir -p "$ref"
