@@ -329,7 +329,7 @@ static int dmaalloc(void)
 
 /* 386 Enhanced mode: the card is one VM's at a time, VSBD.386's to give
    (win386/vxd/vsbd.c, ARCHITECTURE.md 24.6): taken (API function 1) for
-   the enable and while a wave device is open, given back (2) after, as
+   the enable and while a wave device or MIDI input is open, given back (2) after, as
    Windows 3.1's SNDBLST2.DRV takes Windows 3.1's VSBD.386's. Without the
    VxD in Enhanced mode no devices: the card is not ours to touch */
 static BYTE vsbd, takes;
@@ -412,6 +412,8 @@ static void disable(void)
         GlobalDOSFree(LOWORD(dosmem));
         dosmem = 0;
     }
+    if (takes)
+        takes = 1;                      /* (a device still open does not keep the card) */
     sb_give();
 }
 

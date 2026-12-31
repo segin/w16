@@ -142,11 +142,9 @@ reset, a MIDI long message) on the caller's, as SNDBLST2's.
 
 - No OPL3 FM synthesiser device (it would need a patch set of w16's own:
   docs/notes/sb16-handover.md); the MIDI aux device sets the FM's volume only.
-- MIDI input with real data: DOSBox's MPU-401 has no input source, so
-  only the buffer handling (open, add, start, stop, reset, close) is
-  verified; the parsing (running status, system exclusive, real time) is
-  not. The MPU-401's interrupt is taken on the card's IRQ (as on a real
-  SB16); DOSBox raises the MPU's on IRQ 9, which is not hooked.
+- MIDI input from a real instrument: short messages and running status are
+  tested with a made-up keyboard (tests/vxd/vxmk.c), system exclusive and real
+  time messages are not.
 - Wave input records what DOSBox-X gives (silence); the data path is the
   output's in reverse but no real signal was recorded.
 - Full duplex: one direction at a time (the second open answers 4).

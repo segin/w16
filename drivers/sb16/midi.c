@@ -348,6 +348,9 @@ DWORD ENTRY MIDMESSAGE(WORD dev, WORD msg, DWORD user, DWORD p1, DWORD p2)
             return MMSYSERR_NOTENABLED;
         if (mi.open)
             return MMSYSERR_ALLOCATED;
+        if (!sb_take())                 /* (Enhanced mode: VSBD lets the card's interrupt
+                                           through only to who has the card) */
+            return MMSYSERR_ALLOCATED;
         d = (MOPENDESC FAR *)p1;
         mi.cb.h = d->hMidi;
         mi.cb.cb = d->dwCallback;
@@ -369,6 +372,7 @@ DWORD ENTRY MIDMESSAGE(WORD dev, WORD msg, DWORD user, DWORD p1, DWORD p2)
         f = sb_cli();
         mi.open = mi.started = 0;
         sb_sti(f);
+        sb_give();
         notify(&mi.cb, MM_MIM_CLOSE, 0, 0);
         return 0;
     case MIDM_ADDBUFFER:

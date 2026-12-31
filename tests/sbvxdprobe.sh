@@ -61,6 +61,9 @@ fi
 [ -z "${SBVXD_W16MM:-}" ] || [ "$side" != w16 ] ||
     set -- "$@" -f "$root/build/dos/MMSYSTEM.DLL=WINDOWS/SYSTEM/MMSYSTEM.DLL" \
         -f "$root/build/dos/MMTASK.TSK=WINDOWS/SYSTEM/MMTASK.TSK"
+# (sbkeys: a MIDI keyboard that plays by itself, tests/vxd/vxmk.c)
+[ "$sc" != sbkeys ] ||
+    set -- "$@" -f "$root/build/dos/VXMK.386=WINDOWS/SYSTEM/VXMK.386" -i "386Enh:+device=vxmk.386"
 for kv in ${SBVXD_INI:-}; do set -- "$@" -i "$kv"; done
 DROPIN_CAPTURE=$o/cap DROPIN_NOREDIR=1 INPUTRUN_KEYDELAY=150 DROPIN_MACHINE=svga_s3 \
 DROPIN_CONF="[serial]

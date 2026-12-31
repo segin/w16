@@ -1,0 +1,5 @@
+# VXMK.386: a MIDI keyboard for tests (tests/vxd/vxmk.c), an LE VxD with no device ID
+format windows vxd
+option quiet
+option nodefaultlibs
+export VXMK_DDB.1

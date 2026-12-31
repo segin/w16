@@ -1,0 +1,2 @@
+; MIDI input in 386 Enhanced mode (tests/sbvxdprobe.sh, tests/sb16/sbkeys.sbp): SBP.EXE as the shell listens, plays, listens
+waitexit 60

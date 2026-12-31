@@ -19,6 +19,8 @@
  *   notes               MIDI output device 0: program 0 on channel 1,
  *                       the notes 60 64 67 72 69 65 62 each 300 ms with
  *                       100 ms between, then midiOutReset
+ *   keys MS             MIDI input device 0 for MS milliseconds: how many
+ *                       messages came, the first and the last
  *   mci STRING          mciSendString(STRING) with the probe's window;
  *                       logs the answer and the returned string
  *   snd FILE            sndPlaySound(FILE, SND_SYNC); logs the answer
@@ -39,7 +41,8 @@ extern WORD __cdecl entry_regs[11];  /* start.asm: ax bx cx dx si di bp sp ds es
 static const char logname[] = "C:\\SBP.LOG";
 static char line[400];
 static HWND hwnd;
-static WORD ndone, ndata;
+static WORD ndone, ndata, nkeys;       /* (keys: MIDI messages) */
+static DWORD key1, keyn;
 static WAVEHDR FAR *lastdata;
 
 static void put(const char FAR *s, int n)
@@ -70,6 +73,11 @@ LRESULT FAR PASCAL __export SbpWndProc(HWND h, UINT m, WPARAM w, LPARAM l)
     case MM_WIM_DATA:
         ndata++;
         lastdata = (WAVEHDR FAR *)l;
+        return 0;
+    case MM_MIM_DATA:
+        if (!nkeys++)
+            key1 = l;
+        keyn = l;
         return 0;
     }
     return DefWindowProc(h, m, w, l);
@@ -318,6 +326,24 @@ static void notes(void)
     lg("  midiOutClose = %u", midiOutClose(h));
 }
 
+static void keys(DWORD ms)
+{
+    HMIDIIN h;
+    UINT r = midiInOpen(&h, 0, (DWORD)(WORD)hwnd, 0, CALLBACK_WINDOW);
+    lg("keys: midiInGetNumDevs = %u, midiInOpen = %u", midiInGetNumDevs(), r);
+    if (r)
+        return;
+    nkeys = 0;
+    key1 = keyn = 0;
+    lg("  midiInStart = %u", midiInStart(h));
+    wait(ms);
+    lg("  midiInStop = %u", midiInStop(h));
+    pump();
+    lg("  %s messages, the first %06lX, the last %06lX", (LPSTR)(nkeys > 3 ? "many" : nkeys ? "few" : "no"), key1, keyn);
+    lg("  midiInReset = %u", midiInReset(h));
+    lg("  midiInClose = %u", midiInClose(h));
+}
+
 static void mci(LPCSTR s)
 {
     char ret[128];
@@ -420,6 +446,8 @@ int __cdecl __far tmain(void)
             rec(ms, rate, bits, (WORD)num(&p, 0));
         } else if (is(cmd, "notes"))
             notes();
+        else if (is(cmd, "keys"))
+            keys(num(&p, 0));
         else if (is(cmd, "config")) {
             HDRVR d = OpenDriver("wave", NULL, 0);
             lg("config: OpenDriver(wave) = %s, DRV_QUERYCONFIGURE = %ld", (LPSTR)(d ? "h" : "0"),

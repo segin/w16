@@ -6450,9 +6450,9 @@ name `w16-sb16`:
 - **FM**: no OPL3 synthesiser device (it needs a MIDI-to-OPL voice
   allocator and a patch set of w16's own: not done); the MIDI aux device
   only sets the FM's volume.
-- MIDI input with real data (DOSBox has no MIDI input source): the
-  buffer handling is verified, the parsing (running status, system
-  exclusive, real time) is not. DOSBox raises the MPU-401's interrupt on
+- MIDI input from a real instrument: short messages and running status
+  are tested with a made-up keyboard (24.6), system exclusive and real
+  time messages are not. DOSBox raises the MPU-401's interrupt on
   IRQ 9, which the driver does not hook; a real SB16 shares the card's.
 - Wave input of a real signal (DOSBox-X records silence); full duplex
   (one direction at a time); the order of more than two headers in a
@@ -6510,8 +6510,10 @@ mask, masked while nobody has it. The System VM takes and gives back the
 card through the API; a box keeps it until it ends. The card's settings:
 [sb16.drv] or [sndblst.drv] port, int, dma; else the SB16 mixer's IRQ
 (register 80h); no DSP: nothing trapped, the API always grants. SB16.DRV
-takes the card for its enable and while a wave device is open (or for a
-volume change), and offers its devices in 386 Enhanced mode when VSBD.386
+takes the card for its enable and while a wave device or MIDI input is
+open (or for a volume change; MIDI input since 2026-12-31: without the
+card its interrupt stayed masked and nothing arrived, `tests/sbvxdprobe.sh
+w16 sbkeys` with VXMK.386, a keyboard that plays by itself), and offers its devices in 386 Enhanced mode when VSBD.386
 is there. Needed in the VMM: the profile services (Get_Profile_String and
 the rest: the loader leaves SYSTEM.INI in its memory), a SHELL device with
 SHELL_Message (to the VM's WINOA386 as event 419h, the text where

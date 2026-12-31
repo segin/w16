@@ -28,7 +28,8 @@
 #          against Windows 3.1's own, SNDBLST2.DRV and VSBD.386: sbbox (a
 #          box plays while Windows has nothing open) and sbwin (a box
 #          wants the card while Windows plays: the contention message,
-#          screenshot 03, and no card for the box)
+#          screenshot 03, and no card for the box); sbkeys: MIDI input, w16's
+#          only (a keyboard that plays by itself, tests/vxd/vxmk.c)
 #   usage: tests/sb16/sbscen.sh [-o OUTDIR] [dev] [audio] [prog] [enh] [cont]
 # Exit status 0 when every comparison agrees.
 set -eu
@@ -105,7 +106,15 @@ for p in $parts; do
                 echo "FAIL cont $sc: $r ($out/cont-w16-$sc)"
                 fails=$((fails + 1))
             fi
-        done ;;
+        done
+        # (twice: with playing between; a note on, and off by running status)
+        "$root/tests/sbvxdprobe.sh" -o "$out/cont-w16-sbkeys" w16 sbkeys > /dev/null 2>&1 || true
+        if [ "$(grep -c 'many messages, the first 64[34].90, the last 00[34].90' "$out/cont-w16-sbkeys/sbp.log")" = 2 ]; then
+            echo "ok   cont sbkeys: MIDI input arrives, before and after a sound"
+        else
+            echo "FAIL cont sbkeys: MIDI input ($out/cont-w16-sbkeys/sbp.log)"
+            fails=$((fails + 1))
+        fi ;;
     prog)
         r=ok
         for g in soundrec sound mplayer; do

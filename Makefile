@@ -1874,7 +1874,7 @@ $(W386)/WIN386.EXE: $(W386)/WIN386L.EXE $(W386)/VMM.386 $(W386)/VPICD.386 $(W386
 	python3 tools/mkw3.py $@ $(W386)/WIN386L.EXE WIN386=$(W386)/VMM.386 $(W386MODS)
 
 # VX1-VX2.COM: the WIN386 probes (tests/vxobs.sh; ARCHITECTURE.md 12)
-VXPROBES := $(DOS)/VX1.COM $(DOS)/VX2.COM $(DOS)/VX3.EXE $(DOS)/VX4.COM $(DOS)/VX5.EXE $(DOS)/VX6.COM $(DOS)/VX7.COM $(DOS)/VX8.EXE $(DOS)/VX11.EXE $(DOS)/VX12.COM $(DOS)/VX13.EXE $(DOS)/VX16.EXE $(DOS)/VX17.EXE $(DOS)/VX18.EXE $(DOS)/VX14.COM $(DOS)/VX15.COM $(DOS)/VX19.COM $(DOS)/VX21.COM $(DOS)/MEMLOAD.EXE $(DOS)/MCBCHK.EXE $(DOS)/DOSST.EXE $(DOS)/DPMIPRB.COM $(DOS)/CWDPRB.COM $(DOS)/HRD.COM $(DOS)/VXT.386 $(DOS)/VXI.386 $(DOS)/VXP.386 $(DOS)/VXK.386 $(DOS)/VXF.386 $(DOS)/VXQ.386 $(DOS)/VXS.386 $(DOS)/VXC.386 $(DOS)/VXV.386 $(DOS)/SPK.COM $(DOS)/VXM.386 $(DOS)/VXMR.386 $(DOS)/VXW.386 $(DOS)/VXY.386 $(DOS)/VXE.386 $(DOS)/VXDI.386 $(DOS)/VXR.386 $(DOS)/VXB.386 $(DOS)/SBD.COM $(DOS)/VXH.386 $(DOS)/VXN.386 $(DOS)/VXZ.386 $(DOS)/VXX.386 $(DOS)/VXFS.386 $(DOS)/VXLD.386 $(DOS)/VXL.386 $(DOS)/NBP.EXE $(DOS)/NBD.EXE $(DOS)/VXU.386 $(DOS)/VXG.386 $(DOS)/VXJ.386 $(DOS)/PGT.COM
+VXPROBES := $(DOS)/VX1.COM $(DOS)/VX2.COM $(DOS)/VX3.EXE $(DOS)/VX4.COM $(DOS)/VX5.EXE $(DOS)/VX6.COM $(DOS)/VX7.COM $(DOS)/VX8.EXE $(DOS)/VX11.EXE $(DOS)/VX12.COM $(DOS)/VX13.EXE $(DOS)/VX16.EXE $(DOS)/VX17.EXE $(DOS)/VX18.EXE $(DOS)/VX14.COM $(DOS)/VX15.COM $(DOS)/VX19.COM $(DOS)/VX21.COM $(DOS)/MEMLOAD.EXE $(DOS)/MCBCHK.EXE $(DOS)/DOSST.EXE $(DOS)/DPMIPRB.COM $(DOS)/CWDPRB.COM $(DOS)/HRD.COM $(DOS)/VXT.386 $(DOS)/VXI.386 $(DOS)/VXP.386 $(DOS)/VXK.386 $(DOS)/VXF.386 $(DOS)/VXQ.386 $(DOS)/VXS.386 $(DOS)/VXC.386 $(DOS)/VXV.386 $(DOS)/SPK.COM $(DOS)/VXM.386 $(DOS)/VXMR.386 $(DOS)/VXW.386 $(DOS)/VXY.386 $(DOS)/VXE.386 $(DOS)/VXDI.386 $(DOS)/VXMK.386 $(DOS)/VXR.386 $(DOS)/VXB.386 $(DOS)/SBD.COM $(DOS)/VXH.386 $(DOS)/VXN.386 $(DOS)/VXZ.386 $(DOS)/VXX.386 $(DOS)/VXFS.386 $(DOS)/VXLD.386 $(DOS)/VXL.386 $(DOS)/NBP.EXE $(DOS)/NBD.EXE $(DOS)/VXU.386 $(DOS)/VXG.386 $(DOS)/VXJ.386 $(DOS)/PGT.COM
 vxprobes: $(VXPROBES)
 dos: $(VXPROBES)
 $(B)/tests/vx3.o: tests/apps/vx3ref.h tests/apps/tklog.h
@@ -2034,6 +2034,17 @@ $(B)/tests/vxdiddb.o: tests/vxd/vxdiddb.asm $(W386VXDHDRS)
 $(DOS)/VXDI.386: $(B)/tests/vxdiddb.o $(B)/tests/vxdi.o $(W386)/vxd/vxdrt.o tests/vxd/vxdi.lnk
 	@mkdir -p $(@D)
 	$(WLINK) @tests/vxd/vxdi.lnk name $@ file { $(B)/tests/vxdiddb.o $(B)/tests/vxdi.o $(W386)/vxd/vxdrt.o }
+	python3 tools/leautodata.py $@
+# VXMK.386: a MIDI keyboard for SB16.DRV's test (tests/vxd/vxmk.c, tests/sbvxdprobe.sh sbkeys)
+$(B)/tests/vxmk.o: tests/vxd/vxmk.c $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	wcc386 -q -zq -bt=nt -mf -zl -s -ecc -3s -ox -i=$(WATCOM)/h -i=$(W386INC) -fo=$@ $<
+$(B)/tests/vxmkddb.o: tests/vxd/vxmkddb.asm $(W386VXDHDRS)
+	@mkdir -p $(@D)
+	$(NASM) -f obj -I$(W386INC)/ -o $@ $<
+$(DOS)/VXMK.386: $(B)/tests/vxmkddb.o $(B)/tests/vxmk.o $(W386)/vxd/vxdrt.o tests/vxd/vxmk.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/vxd/vxmk.lnk name $@ file { $(B)/tests/vxmkddb.o $(B)/tests/vxmk.o $(W386)/vxd/vxdrt.o }
 	python3 tools/leautodata.py $@
 # VXY.386: the probe VxD that steps the next device's Device_Init (tests/vxd/vxy.c)
 $(B)/tests/vxy.o: tests/vxd/vxy.c $(W386VXDHDRS)
