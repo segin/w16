@@ -29,7 +29,7 @@ if [ "$script" = check ]; then
     has() { grep -a -q -i -- "$2" "$out/$s/files/$1" 2>/dev/null || echo "no \"$2\" in $1"; }
     for s in look settings first; do
         # (numbers that vary: sizes, memory, the disk's)
-        sed -E 's/Static [0-9,]+( KB Free| %? ?Free|% Free)? @/Static N @/; s/([A-Z]:.*\.(EXE|DLL|DRV): )[0-9]+ .*/\1there/' "$out/$s/CSP.LOG" > "$out/$s.got" 2>/dev/null || :
+        sed -E 's/Static Version [0-9.]* *@/Static Version N @/; s/Static [0-9,]+( KB Free| %? ?Free|% Free)? @/Static N @/; s/([A-Z]:.*\.(EXE|DLL|DRV): )[0-9]+ .*/\1there/' "$out/$s/CSP.LOG" > "$out/$s.got" 2>/dev/null || :
         w=$root/tests/scripts/winsetup/$s.want
         [ -z "${WINSETUP_UPDATE:-}" ] || cp "$out/$s.got" "$w"
         r=

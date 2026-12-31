@@ -50,7 +50,7 @@ cmd - 103:
 active: #32770 "About Setup"
   111 Static  @18,5 32x32
   101 Static w16 Setup @79,8 222x16
-  112 Static Version   @79,24 175x16
+  112 Static Version N @79,24 175x16
   65535 Static Public domain (CC0 1.0) @79,41 254x16
   115 Static  @79,57 254x33
   9999 Static This copy of w16 is personalized for: @79,89 254x16
