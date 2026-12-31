@@ -5687,6 +5687,7 @@ $(W16SYS)/KEYBOARD.DRV: $(DOS)/KEYBOARD.DRV
 include shell/commdlg/commdlg.mk
 # COMMCTRL.DLL (shell/commctrl/commctrl.mk)
 include shell/commctrl/commctrl.mk
+include drivers/network/network.mk
 # RECORDER.EXE and RECORDER.DLL (shell/recorder/recorder.mk)
 include shell/recorder/recorder.mk
 # MS5.COM: counts the idle calls (INT 28h, INT 2Fh 1689h) and INT 74h that

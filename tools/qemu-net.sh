@@ -1,13 +1,15 @@
 #!/bin/sh
 # qemu-net.sh - a copy of a w16 disk image with TCP/IP in it: the drivers
-# from the network card to Windows Sockets, the tools, and their settings (DHCP).
+# from the network card to Windows Sockets, the tools, network drives (IFSMGR,
+# VNETSUP, VREDIR, W16NET.DRV: File Manager's), and their settings (DHCP).
 #   usage: tools/qemu-net.sh FROM.img TO.img [CARD] (C:\W16 in the first partition;
 #                                                 CARD ne2000, the default, or rtl8139)
-#          tools/qemu-net.sh -k IMAGE.img         (such an image's files brought up to date, its settings kept)
+#          tools/qemu-net.sh -k IMAGE.img         (such an image's files brought up to date, its settings kept;
+#                                                 network drives added if it has none yet)
 #          tools/qemu-net.sh -d DIR              (the files alone, laid out as in C:\W16)
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
-make -s -C "$root" win386 winsock tcptools > /dev/null 2>&1 || { echo "qemu-net: does not build" >&2; exit 1; }
+make -s -C "$root" win386 winsock tcptools build/dos/W16NET.DRV build/dos/IFSHLP.SYS > /dev/null 2>&1 || { echo "qemu-net: does not build" >&2; exit 1; }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT INT TERM
 if [ "$1" = -d ]; then
@@ -18,7 +20,9 @@ else
     dest=W16
 fi
 files() {
-    for f in NDIS NE2000 RTL8139 VTDI VIP VDHCP VTCP VNBT VNETBIOS WSOCK WSTCP; do put "$root/build/win386/$f.386" "$dest/SYSTEM/$f.386"; done
+    for f in NDIS NE2000 RTL8139 VTDI VIP VDHCP VTCP VNBT VNETBIOS WSOCK WSTCP IFSMGR VNETSUP VREDIR; do put "$root/build/win386/$f.386" "$dest/SYSTEM/$f.386"; done
+    put "$root/build/dos/W16NET.DRV" "$dest/SYSTEM/W16NET.DRV"
+    put "$root/build/dos/IFSHLP.SYS" "$dest/IFSHLP.SYS"
     put "$root/build/dos/WSASRV.EXE" "$dest/SYSTEM/WSASRV.EXE"
     put "$root/build/dos/WINSOCK.DLL" "$dest/WINSOCK.DLL"
     for f in IPCONFIG PING TRACERT NETSTAT ROUTE ARP NBTSTAT; do put "$root/build/dos/$f.EXE" "$dest/$f.EXE"; done
@@ -30,6 +34,35 @@ if [ "$1" = -k ]; then at="$2@@32256"; else cp --reflink=auto "$1" "$2.new"; at=
 export MTOOLS_SKIP_CHECK=1 MTOOLS_NO_VFAT=1
 put() { mcopy -o -D o -i "$at" "$1" "::$2" < /dev/null; }
 files
+# network drives: [boot] network.drv=, the redirector's devices, IFSHLP.SYS and LASTDRIVE= in CONFIG.SYS;
+# done once: what somebody has changed since stays
+drives() {
+    mcopy -n -o -i "$at" ::W16/SYSTEM.INI "$tmp/SYSTEM.INI" < /dev/null
+    mcopy -n -o -i "$at" ::CONFIG.SYS "$tmp/CONFIG.SYS" < /dev/null
+    python3 - "$tmp" <<'P'
+import re, sys
+d = sys.argv[1]
+s = open(d + '/SYSTEM.INI', encoding='latin-1', newline='').read()
+c = open(d + '/CONFIG.SYS', encoding='latin-1', newline='').read()
+if not re.search(r'(?im)^\s*(network|device)\s*=.*vredir\.386', s):
+    s = re.sub(r'(?im)^(network\.drv=)[ \t]*(?=\r?$)', r'\1w16net.drv', s, count=1)
+    s, n = re.subn(r'(?im)^(network=)vnetbios\.386[ \t]*(?=\r?$)', r'\1vnetbios.386,vnetsup.386,vredir.386', s, count=1)
+    assert n == 1
+    s = re.sub(r'(?im)^(\[386Enh\][^\r\n]*\r?\n)', lambda m: m.group(1) + 'device=ifsmgr.386\r\n', s, count=1)
+    more = ''.join(k + '=' + v + '\r\n' for k, v in (('Workgroup', 'WORKGROUP'), ('UserName', 'W16'))
+                   if not re.search(r'(?im)^' + k + r'\s*=', s))
+    s = re.sub(r'(?im)^(\[Network\][^\r\n]*\r?\n)', lambda m: m.group(1) + more, s, count=1)
+if not re.search(r'(?im)^\s*device\s*=.*ifshlp\.sys', c):
+    c = c.rstrip('\x1a\r\n') + '\r\nDEVICE=C:\\W16\\IFSHLP.SYS\r\n'
+if not re.search(r'(?im)^\s*lastdrive\s*=', c):
+    c = c.rstrip('\r\n') + '\r\nLASTDRIVE=Z\r\n'
+open(d + '/SYSTEM.INI', 'w', encoding='latin-1', newline='').write(s)
+open(d + '/CONFIG.SYS', 'w', encoding='latin-1', newline='').write(c)
+P
+    put "$tmp/SYSTEM.INI" W16/SYSTEM.INI
+    put "$tmp/CONFIG.SYS" CONFIG.SYS
+}
+[ "$1" != -k ] || drives
 [ "$1" != -k ] || { echo "qemu-net: $2 brought up to date"; exit 0; }
 mcopy -n -i "$at" ::W16/SYSTEM.INI "$tmp/SYSTEM.INI" < /dev/null
 python3 - "$tmp" "${3:-ne2000}" <<'P'
@@ -51,6 +84,7 @@ open(d + '/PROTOCOL.INI', 'w', newline='').write('\r\n'.join(['[%s]' % card.uppe
 P
 put "$tmp/SYSTEM.INI" W16/SYSTEM.INI
 put "$tmp/PROTOCOL.INI" W16/PROTOCOL.INI
+drives
 # FTP and Telnet in Accessories (the way update.sh adds items, if it is there)
 add=$root/build/qemu-apps/addgrp.py
 if [ -f "$add" ]; then

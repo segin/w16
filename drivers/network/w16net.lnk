@@ -1,0 +1,21 @@
+# wlink directives for W16NET.DRV; the ordinals are the Windows 3.1 DDK's (network drivers)
+format windows dll
+option modname=W16NET
+option description 'w16 Network'
+option start=libentry
+option heapsize=1k
+option quiet
+library windows.lib
+export WNETGETCONNECTION.12
+export WNETGETCAPS.13
+export WNETBROWSEDIALOG.15
+export WNETGETUSER.16
+export WNETADDCONNECTION.17
+export WNETCANCELCONNECTION.18
+export WNETGETERROR.19
+export WNETGETERRORTEXT.20
+export ENABLE.21
+export DISABLE.22
+export WNETCONNECTDIALOG.25
+export WNETDISCONNECTDIALOG.26
+export WEP.100 resident

@@ -71,6 +71,7 @@ WINOLDAP.MOD WINOA386.MOD | running DOS programs
 VGA.DRV VGACOLOR.2GR VGA.3GR | the display: VGA
 SVGA.DRV | the display: Super VGA
 KEYBOARD.DRV MOUSE.DRV COMM.DRV SYSTEM.DRV | keyboard, mouse, ports, system
+W16NET.DRV | the network driver: network drives in File Manager (SYSTEM.INI [boot] network.drv=)
 MMSOUND.DRV SB16.DRV TIMER.DRV | sound and multimedia timer
 MCIWAVE.DRV MCISEQ.DRV | playing WAV and MIDI files
 PSCRIPT.DRV ESCP.DRV TTY.DRV CONTROL.INF | the printers

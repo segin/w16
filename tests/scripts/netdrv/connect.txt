@@ -1,0 +1,28 @@
+# File Manager on W16NET.DRV: a computer typed, its shares, one with a password (SECRET), disconnected
+wait 9000
+run WINFILE.EXE
+wait 3000
+cmd 205
+wait 6000
+type \\w16host
+key 0D
+wait 3000
+snap C:\N1.BMP
+key 28
+key 28
+key 28
+wait 1000
+snap C:\N2.BMP
+key 0D
+wait 4000
+snap C:\N3.BMP
+type SECRET
+key 0D
+wait 4000
+snap C:\N4.BMP
+cmd 206
+wait 1500
+key 0D
+wait 3000
+snap C:\N5.BMP
+exitwin
