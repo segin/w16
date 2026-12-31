@@ -7,6 +7,7 @@
 # SCRIPT: a file of tests/scripts/smbcli, carried out by SMBCLI.EXE
 # (tests/apps/smbcli.c), after which Windows ends. CLIRUN_VREDIR=FILE: that
 # VREDIR.386 in place of Microsoft's (w16's: build/win386/VREDIR.386).
+# CLIRUN_OWN=1: on w16's own tree, WIN386.EXE and all, with w16's network drivers, instead of the reference.
 # CLIRUN_SRV="OPTION=VALUE ...": the server's options (smbsrv.py).
 # CLIRUN_PROBE=1: with the probe VxD VXN.386 (tests/vxd/vxn.c), its log in
 # run/com1.txt. CLIRUN_SECS (75): the longest a run takes. CLIRUN_SYSINI,
@@ -48,6 +49,20 @@ if [ -f "${script%.txt}.bat" ]; then
         title=DAY 'program=C:\SMBDAY.BAT' 'dir=C:\' windowed=1 background=1 allowclose=1
     files="$files $tmp/DAY.BAT $tmp/SMBDAY.BAT $tmp/SMBCLI.PIF $root/build/dos/NETDOS.EXE"
 fi
+wd=WINDOWS ref=1
+if [ -n "${CLIRUN_OWN:-}" ]; then
+    wd=W16 ref=
+    drivers="NDIS NE2000 VTDI VIP VDHCP VTCP VNBT VNETBIOS WSOCK WSTCP IFSMGR VNETSUP VREDIR"
+    # shellcheck disable=SC2046
+    "$root/tests/mk.sh" build/win386/WIN386.EXE $(for f in $drivers; do echo "build/win386/$f.386"; done) > /dev/null
+    for f in $drivers; do files="$files $root/build/win386/$f.386=W16/SYSTEM/$f.386"; done
+    printf '%s\r\n' '[NE2000]' 'Adapters=NE2000CARD' '' '[NE2000CARD]' 'IOBASE=0x300' 'INTERRUPT=3' > "$tmp/PROTOCOL.INI"
+    files="$files $tmp/PROTOCOL.INI=W16/PROTOCOL.INI $root/build/win386/WIN386.EXE=W16/SYSTEM/WIN386.EXE"
+    for i in network=vnetbios.386,vnetsup.386,vredir.386 netmisc=ndis.386 netcard=ne2000.386 transport=vip.386,vdhcp.386,vtdi.386,vtcp.386,vnbt.386 \
+        netmisc=wsock.386 netmisc=wstcp.386 device=ifsmgr.386; do sysini="$sysini 386Enh:+$i"; done
+    sysini="$sysini MSTCP:Interfaces=NE2000CARD0 NE2000CARD0:Binding=NE2000CARD NE2000CARD0:IPAddress=0.0.0.0 NE2000CARD0:IPMask=0.0.0.0
+        NBT:LANABASE=0 NBT:EnableDNS=0 DNS:HostName=w16 Network:ComputerName=W16TEST Network:Workgroup=WORKGROUP Network:UserName=W16TEST"
+fi
 port=${CLIRUN_PORT:-$((20000 + $$ % 20000))}
 # (the reference stops during start-up now and then: tried again)
 for try in 1 2 3 4 5 6; do
@@ -56,11 +71,11 @@ for try in 1 2 3 4 5 6; do
     python3 "$root/tests/smb/smbsrv.py" "$port" "$out/srv.log" $CLIRUN_SRV > "$out/srv.err" 2>&1 &
     srv=$!
     # shellcheck disable=SC2086
-    OWNRUN_REF=1 OWNRUN_NET=1 W16_WIN32S_REF="$root/.tools/ref/wfw311t/cdrive" \
+    OWNRUN_REF=$ref OWNRUN_NET=1 W16_WIN32S_REF="$root/.tools/ref/wfw311t/cdrive" \
         OWNRUN_GUESTFWD="tcp:10.0.2.100:139-cmd:$root/tests/smb/smbrelay.py" SMBRELAY_PORT=$port \
-        OWNRUN_SECS=${CLIRUN_SECS:-75} OWNRUN_SYSINI="NBT:LmHostFile=C:\\WINDOWS\\LMHOSTS $sysini" \
+        OWNRUN_SECS=${CLIRUN_SECS:-75} OWNRUN_SYSINI="NBT:LmHostFile=C:\\$wd\\LMHOSTS $sysini" \
         "$root/tests/win32s/ownrun.sh" "$out/run" "$root/build/dos/SMBCLI.EXE" \
-        -- "$tmp/SMBCLI.TXT" "$tmp/LMHOSTS=WINDOWS/LMHOSTS" $files > "$out/run.txt" 2>&1 || true
+        -- "$tmp/SMBCLI.TXT" "$tmp/LMHOSTS=$wd/LMHOSTS" $files > "$out/run.txt" 2>&1 || true
     kill $srv 2>/dev/null || true
     srv=
     [ ! -s "$out/run/SMBCLI.LOG" ] || break

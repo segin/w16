@@ -222,6 +222,37 @@ void dos_pm(struct cregs *r)
         if (!(r->eflags & EFL_CF)) memcpy(d, (void *)(XB + 256), 128);
         return;
     }
+    case 0x5E: {                        /* the computer's name; what a network printer's jobs begin with */
+        u32 sel = al == 3 ? r->es : r->ds, off = al == 2 ? r->esi : al == 3 ? r->edi : r->edx, n = al < 2 ? 16 : al == 2 ? CX(r) : 64;
+        u8 *d;
+        if (al > 3 || direct(sel)) break;
+        if (n > 64) n = 64;
+        if (n && (d = cptr(r, sel, off, n, al == 0 || al == 3)) == NULL) { bad_ptr(r); return; }
+        if (n && (al == 1 || al == 2)) memcpy((void *)XB, d, n);
+        call21(r, XSEG, XSEG, 0, 0, 0, al < 2 ? K_DX : al == 2 ? K_SI : K_DI);
+        if (n && (al == 0 || al == 3) && !(r->eflags & EFL_CF)) memcpy(d, (void *)XB, n);
+        return;
+    }
+    case 0x5F: {                        /* network connections: 2 and 5 list, 3 makes, 4 ends one */
+        u8 *d, *e;
+        int n;
+        if (al < 2 || al > 5 || (direct(r->ds) && (al == 4 || direct(r->es)))) break;
+        if (al == 4) {                  /* the device at DS:SI */
+            if (copy_in_str(r->ds, r->esi, 0) < 0) { bad_ptr(r); return; }
+            call21(r, XSEG, 0, 0, 0, 0, K_SI);
+            return;
+        }
+        if (al == 3) {                  /* and what it is to be, with a password behind that, at ES:DI */
+            if (copy_in_str(r->ds, r->esi, 0) < 0 || (n = copy_in_str(r->es, r->edi, 256)) < 0 ||
+                copy_in_str(r->es, r->edi + n + 1, 256 + n + 1) < 0) { bad_ptr(r); return; }
+            call21(r, XSEG, XSEG, 0, 0, 256, K_SI | K_DI);
+            return;
+        }
+        if ((d = cptr(r, r->ds, r->esi, 16, 1)) == NULL || (e = cptr(r, r->es, r->edi, 128, 1)) == NULL) { bad_ptr(r); return; }
+        call21(r, XSEG, XSEG, 0, 0, 256, K_SI | K_DI);
+        if (!(r->eflags & EFL_CF)) { memcpy(d, (void *)XB, 16); memcpy(e, (void *)(XB + 256), 128); }
+        return;
+    }
     case 0x38: {                        /* country information to DS:DX */
         u8 *d;
         if (DX(r) == 0xFFFF || direct(r->ds)) break;
