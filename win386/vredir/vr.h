@@ -61,6 +61,7 @@
 #define E_EXISTS    80
 #define E_PASSWORD  86
 #define E_PARAM     87
+#define E_NOUSE     2250
 
 #pragma pack(1)
 /** @brief A NetBIOS control block. */

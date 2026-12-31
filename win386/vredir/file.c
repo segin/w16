@@ -1160,7 +1160,8 @@ static struct { vu32 head; ifsproc f[13]; } volume = {
 };
 
 /** @brief The mount procedure: a connection to \\SERVER\SHARE. +04 its type
- * (0 any), +18 2 for a drive or device, 1 for a UNC name, +28 a password,
+ * (0 any), +18 2 for a drive or device, 1 for a UNC name, 10h to look for a
+ * connection only (Microsoft's IFSMGR for NetUseGetInfo), +28 a password,
  * +20 IFSMGR's number. Back: the rest of the name, the procedures, us at +1C. */
 int __cdecl vr_mount(struct ioreq *p)
 {
@@ -1189,6 +1190,13 @@ int __cdecl vr_mount(struct ioreq *p)
     share[n] = 0;
     if (!n)
         return done(p, E_NOSHARE);
+    if (p->options & 0x10) {            /* only one that is there: nothing is made or asked for */
+        if (*s)
+            return done(p, E_PARAM);
+        for (vc = vcs; vc && !same(vc->server, server); vc = vc->next) ;
+        if (!vc || !res_find(vc, share, type))
+            return done(p, E_NOUSE);
+    }
     if (unc && (same(share, "PIPE") || same(share, "MAILSLOT"))) {
         copys(share, "IPC$", sizeof share);
         type = RT_IPC;
