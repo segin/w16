@@ -1,0 +1,13 @@
+# wlink directives for DRWATSON.EXE (shell/drwatson/; objects and output
+# come from the Makefile). The code stays where it is: TOOLHELP calls it
+# when a program has failed.
+format windows
+option modname=DRWATSON
+option quiet
+option start=start
+option stack=12k
+option heapsize=1k
+option description 'w16 Dr. Watson'
+segment type code fixed preload
+library windows.lib
+library toolhelp.lib

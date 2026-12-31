@@ -3386,7 +3386,7 @@ CPU286 := KRNL286.EXE DOSX.EXE WIN.CNF WSWAP.EXE DSWAP.EXE USER.EXE GDI.EXE SYST
           TOOLHELP.DLL MMSYSTEM.DLL MMTASK.TSK OLECLI.DLL OLESVR.DLL MAIN.CPL CPWIN386.CPL \
           WINOLDAP.MOD PROGMAN.EXE NOTEPAD.EXE CALC.EXE CLOCK.EXE CLIPBRD.EXE CARDFILE.EXE CONTROL.EXE \
           PIFEDIT.EXE REGEDIT.EXE TASKMAN.EXE VMTASK.EXE WINFILE.EXE WINHELP.EXE WRITE.EXE \
-          SSSTARS.SCR MCIWAVE.DRV MCISEQ.DRV TK6.EXE TK8.EXE TK9.EXE
+          SSSTARS.SCR MCIWAVE.DRV MCISEQ.DRV MPLAYER.EXE TK6.EXE TK8.EXE TK9.EXE
 CPU286ASM = $(filter-out kernel/k386.asm kernel/kpad.asm drivers/grabber/vga3gr/%, \
             $(shell find kernel dosx win win87em user gdi drivers shell ole swap winoldap -name '*.asm'))
 .PHONY: cpucheck
@@ -6079,6 +6079,57 @@ install-tree: $(W16)/SOUNDREC.EXE
 $(W16)/SOUNDREC.EXE: $(DOS)/SOUNDREC.EXE
 	@mkdir -p $(@D)
 	cp $< $@
+# ---- shell: DRWATSON.EXE (shell/drwatson), w16's Dr. Watson ----
+SHELL_DW := $(B)/shell/start.o $(B)/ole/i4.o $(patsubst %,$(B)/shell/drwatson/%.o,main report fault disasm hook)
+shell: $(DOS)/DRWATSON.EXE
+dos: $(DOS)/DRWATSON.EXE
+$(B)/shell/drwatson/%.o: shell/drwatson/%.c shell/drwatson/drwatson.h shell/drwatson/disasm.h
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -fo=$@ $<
+$(B)/shell/drwatson/hook.o: shell/drwatson/hook.asm
+	@mkdir -p $(@D)
+	$(NASM) -f obj -o $@ $<
+$(B)/shell/res/drwatson.ico: tools/mkdwicon.py tools/mkicons.py
+	@mkdir -p $(@D)
+	python3 tools/mkdwicon.py $@
+$(B)/shell/drwatson/dwver.bin: tools/mkver.py $(VERTEXT)
+	@mkdir -p $(@D)
+	python3 tools/mkver.py $@ --file 3.10.0.0 --type 1 \
+	    "CompanyName=w16 project" "FileDescription=Fault reports" \
+	    FileVersion=3.10 InternalName=DRWATSON \
+	    "LegalCopyright=Public domain (CC0 1.0), see the w16 repository" \
+	    OriginalFilename=DRWATSON.EXE ProductName=w16 ProductVersion=3.10
+$(B)/shell/drwatson/drwatson.res: shell/drwatson/drwatson.rc shell/drwatson/drwatson.h \
+                                  $(B)/shell/res/drwatson.ico $(B)/shell/drwatson/dwver.bin
+	@mkdir -p $(@D)
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/drwatson -i=$(B)/shell/res \
+	    -i=$(B)/shell/drwatson -fo=$@ $<
+$(DOS)/DRWATSON.EXE: $(SHELL_DW) $(B)/shell/drwatson/drwatson.res shell/drwatson/drwatson.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @shell/drwatson/drwatson.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/shell/drwatson/drwatson.map \
+	    option resource=$(B)/shell/drwatson/drwatson.res file { $(SHELL_DW) }
+	python3 tools/nemark.py $@ 3.10
+install-tree: $(W16)/DRWATSON.EXE
+$(W16)/DRWATSON.EXE: $(DOS)/DRWATSON.EXE
+	@mkdir -p $(@D)
+	cp $< $@
+# its disassembler, on the host, against what Windows 3.1's printed
+$(B)/host/dwdis: tests/host/dwdis.c shell/drwatson/disasm.c shell/drwatson/disasm.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -O1 -Wall -DDW_HOST -o $@ tests/host/dwdis.c shell/drwatson/disasm.c
+dwdis-check: $(B)/host/dwdis
+	$(B)/host/dwdis tests/scripts/dwdis.tsv
+test: dwdis-check
+.PHONY: dwdis-check
+# DWT.EXE and DWTF.EXE (the same program, the module that fails):
+# failures for Dr. Watson (tests/apps/dwt.c; tests/drwatson.sh)
+DWTOBJS := $(B)/shell/start.o $(B)/ole/i4.o $(B)/tests/dwt.o $(B)/tests/dwts.o
+dos: $(DOS)/DWT.EXE $(DOS)/DWTF.EXE
+$(DOS)/DWT.EXE $(DOS)/DWTF.EXE: $(DOS)/%.EXE: $(DWTOBJS) tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option modname=$* option map=$(B)/tests/$*.map file { $(DWTOBJS) }
 # ---- shell: MPLAYER.EXE (shell/mplayer), w16's Media Player ----
 SHELL_MP := $(B)/shell/start.o $(B)/ole/i4.o $(patsubst %,$(B)/shell/mplayer/%.o,main device play ctrls scale)
 shell: $(DOS)/MPLAYER.EXE

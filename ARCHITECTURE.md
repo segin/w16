@@ -3805,6 +3805,17 @@ Plays whatever has an MCI driver in SYSTEM.INI [mci]: files (wave, MIDI) and dev
 
 COMMDLG's boxes end with IDABORT posted by a program's hook and return the low word of its lParam (SDK, "Using Hook Functions"): Media Player's Open box closes so for a device without files.
 
+### 15.35 DRWATSON.EXE, Dr. Watson (`shell/drwatson/`)
+
+Waits as an icon (load=drwatson.exe) and writes a report into DRWATSON.LOG when a program fails. Made from a clean-room specification and from Windows 3.1's logs of our own failing programs. All of 3.1's settings ([Dr. Watson] in WIN.INI: dislen, DisStack, trapzero, GPContinue, logfile, skipinfo, showinfo) and the log's form are kept: people and programs read it.
+
+- **The callbacks** (`hook.asm`) get the fault from TOOLHELP on the failing program's stack, note the registers and change to a stack inside Dr. Watson's own, so that SS = DS and KERNEL's stack limits hold. Everything after that runs as the failing program: no memory is allocated, the log is opened and closed for each report. General protection faults, invalid opcodes and, with trapzero=1, divisions by zero; all others are passed on.
+- **What was wrong** (`fault.c`): the instruction is decoded, its operand's selector and offset worked out from the registers and checked with LAR and LSL. Ignore goes on behind the instruction: SP, SI, DI and CX as if it had been carried out, segment registers that hold nothing valid are 0; up to 100 failures of that program are passed over until Dr. Watson has had a message.
+- **The disassembler** (`disasm.c`, no Windows in it) writes as 3.1's: `make test` compares 420 instructions with what 3.1's printed (`tests/scripts/dwdis.tsv`; a fifth column where 3.1's is wrong).
+- **Tested** by the boot-test case `drwatson` (`tests/drwatson.sh`, in QEMU with KVM: neither DOSBox nor QEMU's own processor checks a read through selector 0): DWT.EXE (`tests/apps/dwt.c`) fails in 16 ways under nine sets of settings; the logs, the notes and what a program has after Ignore are the same as with 3.1's, on Windows 3.1 and on w16.
+- **Different on purpose:** years have two digits (3.1: 126); a program can go on behind movs, stos and a push from memory; another program's failure after an Ignore is reported; a report's bytes of a segment's last ten can be read; ESP and EFLAGS are the program's, not the callback's; a stack row begins on its own line; without the $tag$ line its rest is not written either; parameter errors are not counted as failures; the disassembler's mistakes.
+- **Missing:** names from .SYM files. On w16 there are no parameter errors to report: USER and GDI do not call LogParamError.
+
 ## 16. OLE
 
 OLE 1.0 is two DLLs: OLECLI.DLL, the client library that Write, Cardfile

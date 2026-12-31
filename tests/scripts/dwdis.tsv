@@ -1,0 +1,423 @@
+# w16 Dr. Watson's disassembler (tests/host/dwdis.c): offset, bytes, the bytes
+# as printed, the text. All of it as Windows 3.1's Dr. Watson printed it, but
+# where a fifth column has that: there 3.1's is wrong.
+0002	00 c3	00 c3	add\tbl, al
+0004	01 c3	01 c3	add\tbx, ax
+0006	02 07	02 07	add\tal, [bx]
+0008	03 46 04	03 46 04	add\tax, [bp+04]
+000b	04 12	04 12	add\tal, 12
+000d	05 34 12	05 1234	add\tax, 1234
+0010	06	06	push\tes
+0011	07	07	pop\tes
+0012	08 ca	08 ca	or\tdl, cl
+0014	09 ca	09 ca	or\tdx, cx
+0016	0a 16 34 12	0a 16 1234	or\tdl, [1234]
+001a	0b 94 78 56	0b 94 5678	or\tdx, [si+5678]
+001e	0c 55	0c 55	or\tal, 55
+0020	0d aa 55	0d 55aa	or\tax, 55aa
+0023	0e	0e	push\tcs
+0024	10 e5	10 e5	adc\tch, ah
+0026	11 f7	11 f7	adc\tdi, si
+0028	12 00	12 00	adc\tal, [bx+si]
+002a	13 01	13 01	adc\tax, [bx+di]
+002c	14 01	14 01	adc\tal, 01
+002e	15 02 01	15 0102	adc\tax, 0102
+0031	16	16	push\tss
+0032	17	17	pop\tss
+0033	18 d8	18 d8	sbb\tal, bl
+0035	19 d8	19 d8	sbb\tax, bx
+0037	1a 02	1a 02	sbb\tal, [bp+si]
+0039	1b 03	1b 03	sbb\tax, [bp+di]
+003b	1c 7f	1c 7f	sbb\tal, 7f
+003d	1d ff 7f	1d 7fff	sbb\tax, 7fff
+0040	1e	1e	push\tds
+0041	1f	1f	pop\tds
+0042	20 c8	20 c8	and\tal, cl
+0044	21 c8	21 c8	and\tax, cx
+0046	22 04	22 04	and\tal, [si]
+0048	23 05	23 05	and\tax, [di]
+004a	24 0f	24 0f	and\tal, 0f
+004c	25 f0 0f	25 0ff0	and\tax, 0ff0
+004f	27	27	daa
+0050	28 c0	28 c0	sub\tal, al
+0052	29 c0	29 c0	sub\tax, ax
+0054	2a 46 fe	2a 46 fe	sub\tal, [bp+fe]
+0057	2b 47 02	2b 47 02	sub\tax, [bx+02]
+005a	2c 10	2c 10	sub\tal, 10
+005c	2d 00 01	2d 0100	sub\tax, 0100
+005f	2f	2f	das
+0060	30 db	30 db	xor\tbl, bl
+0062	31 db	31 db	xor\tbx, bx
+0064	32 07	32 07	xor\tal, [bx]
+0066	33 c0	33 c0	xor\tax, ax
+0068	34 ff	34 ff	xor\tal, ff
+006a	35 ff ff	35 ffff	xor\tax, ffff
+006d	37	37	aaa
+006e	38 c1	38 c1	cmp\tcl, al
+0070	39 d1	39 d1	cmp\tcx, dx
+0072	3a 00	3a 00	cmp\tal, [bx+si]
+0074	3b 01	3b 01	cmp\tax, [bx+di]
+0076	3c 20	3c 20	cmp\tal, 20
+0078	3d 00 10	3d 1000	cmp\tax, 1000
+007b	3f	3f	aas
+007c	40	40	inc\tax
+007d	41	41	inc\tcx
+007e	42	42	inc\tdx
+007f	43	43	inc\tbx
+0080	44	44	inc\tsp
+0081	45	45	inc\tbp
+0002	46	46	inc\tsi
+0003	47	47	inc\tdi
+0004	48	48	dec\tax
+0005	49	49	dec\tcx
+0006	4a	4a	dec\tdx
+0007	4b	4b	dec\tbx
+0008	4c	4c	dec\tsp
+0009	4d	4d	dec\tbp
+000a	4e	4e	dec\tsi
+000b	4f	4f	dec\tdi
+000c	50	50	push\tax
+000d	51	51	push\tcx
+000e	52	52	push\tdx
+000f	53	53	push\tbx
+0010	54	54	push\tsp
+0011	55	55	push\tbp
+0012	56	56	push\tsi
+0013	57	57	push\tdi
+0014	58	58	pop\tax
+0015	59	59	pop\tcx
+0016	5a	5a	pop\tdx
+0017	5b	5b	pop\tbx
+0018	5c	5c	pop\tsp
+0019	5d	5d	pop\tbp
+001a	5e	5e	pop\tsi
+001b	5f	5f	pop\tdi
+001c	60	60	pusha
+001d	61	61	popa
+001e	62 07	62 07	bound\tax, [bx]
+0020	63 c3	63 c3	arpl\tbx, ax
+0022	68 34 12	68 1234	push\t1234
+0025	69 c3 78 56	69 c3 5678	imul\tax, bx, 5678
+0029	6a 05	6a 05	push\t05
+002b	6a ff	6a ff	push\tffff
+002d	6b ca 0a	6b ca 0a	imul\tcx, dx, 0a
+0030	6c	6c	insb
+0031	6d	6d	insw
+0032	6e	6e	outsb
+0033	6f	6f	outsw
+0034	70 02	70 02	jo\tshort 0038
+0036	71 02	71 02	jno\tshort 003a
+0038	72 02	72 02	jb\tshort 003c
+003a	73 02	73 02	jae\tshort 003e
+003c	74 02	74 02	jz\tshort 0040
+003e	75 02	75 02	jnz\tshort 0042
+0040	76 02	76 02	jbe\tshort 0044
+0042	77 02	77 02	ja\tshort 0046
+0044	78 02	78 02	js\tshort 0048
+0046	79 02	79 02	jns\tshort 004a
+0048	7a 02	7a 02	jp\tshort 004c
+004a	7b 02	7b 02	jnp\tshort 004e
+004c	7c 02	7c 02	jl\tshort 0050
+004e	7d 02	7d 02	jge\tshort 0052
+0050	7e 02	7e 02	jle\tshort 0054
+0052	7f 02	7f 02	jg\tshort 0056
+0002	80 07 01	80 07 01	add\tbyte ptr [bx], 01
+0005	80 0f 02	80 0f 02	or\tbyte ptr [bx], 02
+0008	80 17 03	80 17 03	adc\tbyte ptr [bx], 03
+000b	80 1f 04	80 1f 04	sbb\tbyte ptr [bx], 04
+000e	80 27 05	80 27 05	and\tbyte ptr [bx], 05
+0011	80 2f 06	80 2f 06	sub\tbyte ptr [bx], 06
+0014	80 37 07	80 37 07	xor\tbyte ptr [bx], 07
+0017	80 3f 08	80 3f 08	cmp\tbyte ptr [bx], 08
+001a	81 c0 34 12	81 c0 1234	add\tax, 1234
+001e	82 c0 01	82 c0 01	add\tal, 01
+0021	83 c4 06	83 c4 06	add\tsp, 06
+0024	83 ec 10	83 ec 10	sub\tsp, 10
+0027	84 c3	84 c3	test\tal, bl
+0029	85 c0	85 c0	test\tax, ax
+002b	86 c4	86 c4	xchg\tal, ah
+002d	87 c3	87 c3	xchg\tax, bx
+002f	88 07	88 07	mov\t[bx], al
+0031	89 e5	89 e5	mov\tbp, sp
+0033	8a 07	8a 07	mov\tal, [bx]
+0035	8b 46 06	8b 46 06	mov\tax, [bp+06]
+0038	8c d8	8c d8	mov\tax, ds
+003a	8c f0	8c f0	mov\tax, ?
+003c	8d 46 fc	8d 46 fc	lea\tax, [bp+fc]
+003f	8e d8	8e d8	mov\tds, ax
+0041	8f 07	8f 07	pop\tword ptr [bx]
+0043	90	90	nop
+0044	91	91	xchg\tax, cx
+0045	92	92	xchg\tax, dx
+0046	93	93	xchg\tax, bx
+0047	94	94	xchg\tax, sp
+0048	95	95	xchg\tax, bp
+0049	96	96	xchg\tax, si
+004a	97	97	xchg\tax, di
+004b	98	98	cbw
+004c	99	99	cwd
+004d	9a 34 12 78 56	9a 1234 5678	callf\t5678:1234
+0052	9b	9b	wait
+0053	9c	9c	pushf
+0054	9d	9d	popf
+0055	9e	9e	sahf
+0056	9f	9f	lahf
+0057	a0 34 12	a0 1234	mov\tal, [1234]
+005a	a1 34 12	a1 1234	mov\tax, [1234]
+005d	a2 34 12	a2 1234	mov\t[1234], al
+0060	a3 34 12	a3 1234	mov\t[1234], ax
+0063	a4	a4	movsb
+0064	a5	a5	movsw
+0065	a6	a6	cmpsb
+0066	a7	a7	cmpsw
+0067	a8 80	a8 80	test\tal, 80
+0069	a9 00 80	a9 8000	test\tax, 8000
+006c	aa	aa	stosb
+006d	ab	ab	stosw
+006e	ac	ac	lodsb
+006f	ad	ad	lodsw
+0070	ae	ae	scasb
+0071	af	af	scasw
+0072	b0 11	b0 11	mov\tal, 11
+0074	b4 22	b4 22	mov\tah, 22
+0076	b8 34 12	b8 1234	mov\tax, 1234
+0079	bf 78 56	bf 5678	mov\tdi, 5678
+007c	c0 e0 04	c0 e0 04	shl\tal, 04
+007f	c1 e8 02	c1 e8 02	shr\tax, 02
+0082	c2 04 00	c2 0004	retn\t0004
+0085	c3	c3	retn
+0086	c4 5e 06	c4 5e 06	les\tbx, [bp+06]
+0089	c5 76 08	c5 76 08	lds\tsi, [bp+08]
+008c	c6 07 55	c6 07 55	mov\tbyte ptr [bx], 55
+008f	c7 07 aa 55	c7 07 55aa	mov\tword ptr [bx], 55aa
+0093	c8 10 00 00	c8 0010 00	enter\t0010, 00
+0097	c9	c9	leave
+0098	ca 06 00	ca 0006	retf\t0006
+009b	cb	cb	retf
+009c	cc	cc	int\t3
+009d	cd 21	cd 21	int\t21
+0002	cd 80	cd 80	int\t80	int\tff80
+0004	ce	ce	into
+0005	cf	cf	iret
+0006	d0 c0	d0 c0	rol\tal, 1
+0008	d0 c8	d0 c8	ror\tal, 1
+000a	d0 d0	d0 d0	rcl\tal, 1
+000c	d0 d8	d0 d8	rcr\tal, 1
+000e	d0 e0	d0 e0	shl\tal, 1
+0010	d0 e8	d0 e8	shr\tal, 1
+0012	d0 f0	d0 f0	shl\tal, 1
+0014	d0 f8	d0 f8	sar\tal, 1
+0016	d1 e0	d1 e0	shl\tax, 1
+0018	d2 e0	d2 e0	shl\tal, cl
+001a	d3 e8	d3 e8	shr\tax, cl
+001c	d4 0a	d4 0a	aam
+001e	d4 10	d4 10	aam\t10	?
+0020	d5 0a	d5 0a	aad
+0022	d6	d6	?Unknown opcode d6
+0023	d7	d7	xlat	
+0024	d8 07	d8 07	float\tword ptr [bx]
+0026	d9 e0	d9 e0	float\tst(0)	float\tax
+0028	da 07	da 07	float\tword ptr [bx]
+002a	db e3	db e3	float\tst(3)	float\tbx
+002c	dc 07	dc 07	float\tword ptr [bx]
+002e	dd 07	dd 07	float\tword ptr [bx]
+0030	de c1	de c1	float\tst(1)	float\tcx
+0032	df e0	df e0	float\tst(0)	float\tax
+0034	e0 fe	e0 fe	loopne\tshort 0034
+0036	e1 fe	e1 fe	loope\tshort 0036
+0038	e2 fe	e2 fe	loop\tshort 0038
+003a	e3 02	e3 02	jcxz\tshort 003e
+003c	e4 60	e4 60	in\tal, 60
+003e	e5 60	e5 60	in\tax, 60
+0040	e6 60	e6 60	out\t60, al
+0042	e7 60	e7 60	out\t60, ax
+0044	e8 10 00	e8 0010	call\tnear 0057
+0047	e9 10 00	e9 0010	jmp\tnear 005a
+004a	ea 34 12 78 56	ea 1234 5678	jmpf\t5678:1234
+004f	eb 02	eb 02	jmp\tshort 0053
+0051	ec	ec	in\tal, dx
+0052	ed	ed	in\tax, dx
+0053	ee	ee	out\tdx, al
+0054	ef	ef	out\tdx, ax
+0055	f0	f0	lock
+0056	f1	f1	?Unknown opcode f1
+0057	f4	f4	hlt
+0058	f5	f5	cmc
+0059	f6 07 01	f6 07 01	test\tbyte ptr [bx], 01
+005c	f6 0f 02	f6 0f 02	?\tbyte ptr [bx], 02
+005f	f6 17	f6 17	not\tbyte ptr [bx]
+0061	f6 1f	f6 1f	neg\tbyte ptr [bx]
+0063	f6 27	f6 27	mul\tbyte ptr [bx]
+0065	f6 2f	f6 2f	imul\tbyte ptr [bx]
+0067	f6 37	f6 37	div\tbyte ptr [bx]
+0069	f6 3f	f6 3f	idiv\tbyte ptr [bx]
+006b	f7 f1	f7 f1	div\tcx
+006d	f7 d8	f7 d8	neg\tax
+006f	f8	f8	clc
+0070	f9	f9	stc
+0071	fa	fa	cli
+0072	fb	fb	sti
+0073	fc	fc	cld
+0074	fd	fd	std
+0075	fe 07	fe 07	inc\tbyte ptr [bx]
+0077	fe 0f	fe 0f	dec\tbyte ptr [bx]
+0079	fe d0	fe d0	?
+007b	ff 07	ff 07	inc\tword ptr [bx]
+007d	ff 0f	ff 0f	dec\tword ptr [bx]
+007f	ff 17	ff 17	call\tword ptr [bx]
+0081	ff 1f	ff 1f	callf\tword ptr [bx]
+0083	ff 27	ff 27	jmp\tword ptr [bx]
+0085	ff 2f	ff 2f	jmpf\tword ptr [bx]
+0087	ff 37	ff 37	push\tword ptr [bx]
+0089	ff ff	ff ff	?\tdi
+0002	0f 00 c0	0f 00 c0	sldt\tax
+0005	0f 00 c8	0f 00 c8	str\tax
+0008	0f 00 d0	0f 00 d0	lldt\tax
+000b	0f 00 d8	0f 00 d8	ltr\tax
+000e	0f 00 e0	0f 00 e0	verr\tax
+0011	0f 00 e8	0f 00 e8	verw\tax
+0014	0f 00 f0	0f 00 f0	?\tax
+0017	0f 01 07	0f 01 07	sgdt\tword ptr [bx]
+001a	0f 01 0f	0f 01 0f	sidt\tword ptr [bx]
+001d	0f 01 17	0f 01 17	lgdt\tword ptr [bx]
+0020	0f 01 1f	0f 01 1f	lidt\tword ptr [bx]
+0023	0f 01 e0	0f 01 e0	smsw\tax
+0026	0f 01 e8	0f 01 e8	?\tax
+0029	0f 01 f0	0f 01 f0	lmsw\tax
+002c	0f 01 3f	0f 01 3f	invlpg\tword ptr [bx]
+002f	0f 02 c3	0f 02 c3	lar\tax, bx
+0032	0f 03 c3	0f 03 c3	lsl\tax, bx
+0035	0f 04	0f 04	?Unknown 0f 04
+0037	0f 06	0f 06	clts
+0039	0f 08	0f 08	invd
+003b	0f 09	0f 09	wbinvd
+003d	0f 0b	0f 0b	?Unknown 0f 0b
+003f	0f 20 c0	0f 20 c0	mov\teax, cr0
+0042	0f 21 c0	0f 21 c0	mov\teax, dr0
+0045	0f 22 c0	0f 22 c0	mov\tcr0, eax
+0048	0f 23 f8	0f 23 f8	mov\tdr7, eax
+004b	0f 24 f0	0f 24 f0	mov\teax, tr6
+004e	0f 26 f0	0f 26 f0	mov\ttr6, eax
+0051	0f 20 e0	0f 20 e0	mov\teax, cr4	Illegal reg
+0054	0f 80 04 00	0f 80 0004	jo\tnear 005c
+0058	0f 81 04 00	0f 81 0004	jno\tnear 0060
+005c	0f 82 04 00	0f 82 0004	jb\tnear 0064
+0060	0f 83 04 00	0f 83 0004	jae\tnear 0068
+0064	0f 84 04 00	0f 84 0004	jz\tnear 006c
+0068	0f 85 04 00	0f 85 0004	jnz\tnear 0070
+006c	0f 86 04 00	0f 86 0004	jbe\tnear 0074
+0070	0f 87 04 00	0f 87 0004	ja\tnear 0078
+0074	0f 88 04 00	0f 88 0004	js\tnear 007c
+0078	0f 89 04 00	0f 89 0004	jns\tnear 0080
+007c	0f 8a 04 00	0f 8a 0004	jp\tnear 0084
+0080	0f 8b 04 00	0f 8b 0004	jnp\tnear 0088
+0084	0f 8c 04 00	0f 8c 0004	jl\tnear 008c
+0088	0f 8d 04 00	0f 8d 0004	jge\tnear 0090
+008c	0f 8e 04 00	0f 8e 0004	jle\tnear 0094
+0090	0f 8f 04 00	0f 8f 0004	jg\tnear 0098
+0094	0f 90 c0	0f 90 c0	seto\tal
+0097	0f 91 c0	0f 91 c0	setno\tal
+009a	0f 92 c0	0f 92 c0	setb\tal
+009d	0f 93 c0	0f 93 c0	setae\tal
+00a0	0f 94 c0	0f 94 c0	setz\tal
+00a3	0f 95 c0	0f 95 c0	setnz\tal
+00a6	0f 96 c0	0f 96 c0	setbe\tal
+00a9	0f 97 c0	0f 97 c0	seta\tal
+00ac	0f 98 c0	0f 98 c0	sets\tal
+00af	0f 99 c0	0f 99 c0	setns\tal
+00b2	0f 9a c0	0f 9a c0	setp\tal
+00b5	0f 9b c0	0f 9b c0	setnp\tal
+00b8	0f 9c c0	0f 9c c0	setl\tal
+00bb	0f 9d c0	0f 9d c0	setge\tal
+00be	0f 9e c0	0f 9e c0	setle\tal
+00c1	0f 9f c0	0f 9f c0	setg\tal
+00c4	0f a0	0f a0	push\tfs
+00c6	0f a1	0f a1	pop\tfs
+00c8	0f a2	0f a2	cpuid	?Unknown 0f a2
+00ca	0f a3 c3	0f a3 c3	bt\tbx, ax
+00cd	0f a4 c3 04	0f a4 c3 04	shld\tbx, ax, 04
+00d1	0f a5 c3	0f a5 c3	shld\tbx, ax, cl
+00da	0f a8	0f a8	push\tgs
+00dc	0f a9	0f a9	pop\tgs
+00de	0f ab c3	0f ab c3	bts\tbx, ax
+00e1	0f ac c3 04	0f ac c3 04	shrd\tbx, ax, 04
+00e5	0f ad c3	0f ad c3	shrd\tbx, ax, cl
+00e8	0f af c3	0f af c3	imul\tax, bx
+00ef	0f b2 07	0f b2 07	lss\tax, [bx]
+00f2	0f b3 c3	0f b3 c3	btr\tbx, ax
+00f5	0f b4 07	0f b4 07	lfs\tax, [bx]
+00f8	0f b5 07	0f b5 07	lgs\tax, [bx]
+00fb	0f b6 c3	0f b6 c3	movzx\tax, bl
+00fe	0f b7 07	0f b7 07	movzx\tax, word ptr [bx]
+0101	0f ba 27 03	0f ba 27 03	bt\tword ptr [bx], 03
+0105	0f ba 2f 03	0f ba 2f 03	bts\tword ptr [bx], 03
+0109	0f ba 37 03	0f ba 37 03	btr\tword ptr [bx], 03
+010d	0f ba 3f 03	0f ba 3f 03	btc\tword ptr [bx], 03
+0111	0f ba 07 03	0f ba 07 03	?\tword ptr [bx], 03
+0115	0f bb c3	0f bb c3	btc\tbx, ax
+0118	0f bc c3	0f bc c3	bsf\tax, bx
+011b	0f bd c3	0f bd c3	bsr\tax, bx
+011e	0f be c3	0f be c3	movsx\tax, bl
+0121	0f bf 07	0f bf 07	movsx\tax, word ptr [bx]
+0124	0f c0 c3	0f c0 c3	xadd\tbl, al
+0127	0f c1 c3	0f c1 c3	xadd\tbx, ax
+012a	0f c8	0f c8	bswap\teax
+012c	0f c9	0f c9	bswap\tecx
+012e	0f cf	0f cf	bswap\tedi
+0002	26 8b 07	26 8b 07	mov\tax, es:[bx]
+0005	2e 8b 07	2e 8b 07	mov\tax, cs:[bx]
+0008	36 8b 07	36 8b 07	mov\tax, ss:[bx]
+000b	3e 8b 07	3e 8b 07	mov\tax, ds:[bx]
+000e	64 8b 07	64 8b 07	mov\tax, fs:[bx]
+0011	65 8b 07	65 8b 07	mov\tax, gs:[bx]
+0014	26 a1 34 12	26 a1 1234	mov\tax, [es:1234]
+0018	64 a3 34 12	64 a3 1234	mov\t[fs:1234], ax
+001c	f3 a4	f3 a4	rep\tmovsb
+001e	f3 a5	f3 a5	rep\tmovsw
+0020	f3 66 a5	f3 66 a5	rep\tmovsd
+0023	f3 a6	f3 a6	repe\tcmpsb
+0025	f2 ae	f2 ae	repne\tscasb
+0027	f2 a4	f2 a4	rep\tmovsb
+0029	66 b8 78 56 34 12	66 b8 12345678	mov\teax, 12345678
+002f	66 01 c3	66 01 c3	add\tebx, eax
+0032	66 05 78 56 34 12	66 05 12345678	add\teax, 12345678
+0038	66 50	66 50	push\teax
+003a	66 58	66 58	pop\teax
+003c	66 60	66 60	pushad
+003e	66 61	66 61	popad
+0040	66 91	66 91	xchg\teax, ecx	xchg\tax, ecx
+0042	66 98	66 98	cwde
+0044	66 99	66 99	cdq
+0046	66 9c	66 9c	pushfd
+0048	66 9d	66 9d	popfd
+004a	66 cf	66 cf	iretd
+004c	66 c7 07 78 56 34 12	66 c7 07 12345678	mov\tdword ptr [bx], 12345678
+0053	66 ed	66 ed	in\teax, dx
+0055	66 ef	66 ef	out\tdx, eax
+0057	67 8b 00	67 8b 00	mov\tax, [eax]
+005a	67 8b 05 78 56 34 12	67 8b 05 12345678	mov\tax, [12345678]
+0061	67 8b 45 fc	67 8b 45 fc	mov\tax, [ebp+fc]
+0065	67 8b 83 78 56 34 12	67 8b 83 12345678	mov\tax, [ebx+12345678]
+006c	67 8b 04 18	67 8b 04 18	mov\tax, [eax+ebx*1]
+0070	67 8b 04 98	67 8b 04 98	mov\tax, [eax+ebx*4]
+0074	67 8b 04 e0	67 8b 04 e0	mov\tax, [eax]
+0078	67 8b 04 9d 78 56 34 12	67 8b 04 9d 12345678	mov\tax, [ebx*4+12345678]	mov\tax, [+ebx*4+12345678]
+0080	67 66 8b 04 8e	67 66 8b 04 8e	mov\teax, [esi+ecx*4]
+0097	8b 00	8b 00	mov\tax, [bx+si]
+0099	8b 01	8b 01	mov\tax, [bx+di]
+009b	8b 02	8b 02	mov\tax, [bp+si]
+009d	8b 03	8b 03	mov\tax, [bp+di]
+009f	8b 04	8b 04	mov\tax, [si]
+00a1	8b 05	8b 05	mov\tax, [di]
+00a3	8b 06 34 12	8b 06 1234	mov\tax, [1234]
+00a7	8b 07	8b 07	mov\tax, [bx]
+00a9	8b 40 04	8b 40 04	mov\tax, [bx+si+04]
+00ac	8b 80 34 12	8b 80 1234	mov\tax, [bx+si+1234]
+00d4	0f a6	0f a6	?Unknown 0f a6	cmpxchg\tbl, al
+00d7	0f a7	0f a7	?Unknown 0f a7	cmpxchg\tbx, ax
+00eb	0f b0 c3	0f b0 c3	cmpxchg\tbl, al	?Unknown 0f b0
+00ed	0f b1 c3	0f b1 c3	cmpxchg\tbx, ax	?Unknown 0f b1
+0085	66 e8 10 00 00 00	66 e8 00000010	call\t0000009b	call\tnear 0099
+0089	67 e8 10 00	67 e8 0010	call\tnear 009d	call\t0000009f
+008f	66 9a 78 56 34 12 ab cd	66 9a 12345678 cdab	callf\tcdab:12345678	(with 67)
+0079	fe 56 04	fe 56 04	?	? (two bytes)

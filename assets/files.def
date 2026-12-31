@@ -49,6 +49,7 @@ CALC.EXE | Calculator
 CLOCK.EXE | Clock
 CHARMAP.EXE | Character Map
 MPLAYER.EXE | Media Player
+DRWATSON.EXE | Dr. Watson: writes a report (DRWATSON.LOG) when a program fails; load=drwatson.exe in WIN.INI
 SOUNDREC.EXE | Sound Recorder
 RECORDER.EXE | Recorder: macros of keys and mouse
 RECORDER.DLL | Recorder's library

@@ -86,6 +86,7 @@ drivers/mciwave/        mcidrv
 drivers/mciseq/         mcidrv
 shell/soundrec/         soundrec
 shell/mplayer/          mplayer
+shell/drwatson/ drwatson
 drivers/grabber/        alttabdos woados vgawoados win386dos win386dosw svgados qemubox
 drivers/pscript/        printdrv
 drivers/prn/            printdrv

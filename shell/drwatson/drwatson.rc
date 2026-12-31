@@ -1,0 +1,16 @@
+/* drwatson.rc - w16 Dr. Watson: icon, the user's notes, version */
+#include "drwatson.h"
+
+ICO_APP ICON "drwatson.ico"
+
+DLG_CLUES DIALOG 59, 42, 179, 124
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Dr. Watson's Clues"
+BEGIN
+    CTEXT "To help fix the problem you just encountered, please describe what you were doing before the fault occurred.", ID_PROMPT, 26, 5, 128, 26
+    EDITTEXT ID_CLUES, 13, 33, 151, 62, ES_MULTILINE | ES_AUTOVSCROLL | WS_BORDER | WS_TABSTOP
+    DEFPUSHBUTTON "OK", IDOK, 32, 101, 32, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 110, 101, 36, 14
+END
+
+1 16 MOVEABLE PURE "dwver.bin"
