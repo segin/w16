@@ -1,4 +1,4 @@
-# ---- W16NET.DRV: w16's network driver, for File Manager and the others (drivers/network; ARCHITECTURE.md 25),
+# ---- W16NET.DRV: w16's network driver, for File Manager and the others (drivers/network; ARCHITECTURE.md 24a),
 # included by the Makefile; installed in SYSTEM. SYSTEM.INI [boot] network.drv=w16net.drv turns it on
 NWD_CFLAGS := -q -bt=windows -ml -zu -2 -s -zl -ox -wx -we -zp1 -nt=NET_TEXT -i=$(WATCOM)/h -i=$(WATCOM)/h/win -idrivers/network
 NWD_OBJS   := $(B)/network/entry.o $(B)/network/w16net.o

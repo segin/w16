@@ -6579,7 +6579,7 @@ count of them then ran behind for good); and a header written after the
 queue ran out goes into the silence filled in ahead, so that the longer
 buffer makes no longer gaps.
 
-## 25. W16NET.DRV, the network driver (`drivers/network/`)
+## 24a. W16NET.DRV, the network driver (`drivers/network/`)
 
 What USER's WNet functions (10), File Manager and the Control Panel ask for a network: SYSTEM.INI [boot] network.drv=w16net.drv. Interface and ordinals: the Windows 3.1 DDK, network drivers. In the install tree, but turned on only with the network's devices (`tools/qemu-net.sh`): [386Enh] device=ifsmgr.386, network=vnetbios.386,vnetsup.386,vredir.386 and the transports; IFSHLP.SYS and LASTDRIVE=Z in CONFIG.SYS.
 

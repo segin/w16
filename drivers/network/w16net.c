@@ -1,6 +1,6 @@
 /**
  * @file w16net.c
- * @brief W16NET.DRV, w16's network driver (SYSTEM.INI [boot] network.drv=; ARCHITECTURE.md 25): what USER's
+ * @brief W16NET.DRV, w16's network driver (SYSTEM.INI [boot] network.drv=; ARCHITECTURE.md 24a): what USER's
  * WNet functions, File Manager and the Control Panel need of a network: connections made, ended and named, and boxes
  * to look for them.
  *
