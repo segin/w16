@@ -81,8 +81,12 @@ def fot(ttf_bytes, ttf_name, recorded=None):
     module name is its base name), recorded the string kept in the file
     (default: ttf_name)"""
     f = w16ttf.parse(ttf_bytes)
-    names = {k[3]: v for k, v in f['name'].items() if k[:3] == (3, 1, 0x409)}
+    # (a symbol font's names are those of encoding 0)
+    names = {k[3]: v for e in (0, 1) for k, v in f['name'].items() if k[:3] == (3, e, 0x409)}
     family, style, full = names[1], names[2], names[4]
+    # a symbol font (Passport's Anastasia on 3.1): SYMBOL_CHARSET, and F000h
+    # in the high half of the double word after the header
+    symbol = any(k[:2] == (3, 0) for k in f['cmap']) and not any(k[:2] == (3, 1) for k in f['cmap'])
     o = f['os2']
     h = f['head']
     hh = f['hhea']
@@ -95,9 +99,9 @@ def fot(ttf_bytes, ttf_name, recorded=None):
     fnt = struct.pack('<HI60sHHHHHHHBBBHBHHBHHBBBBHII',
                       0x200, 149, COPYRIGHT, 3 | (o['sel'] & 0xFF) << 8, upem, 72, 72,
                       o['wasc'], win - upem, el, 255 if o['sel'] & 1 else 0, 0, 0,
-                      o['weight'], 0, 0, win, pitch_family(f), o['avg'],
+                      o['weight'], 2 if symbol else 0, 0, win, pitch_family(f), o['avg'],
                       h['xmax'] - h['xmin'], 30, 255, 1, 2, 0, 0, 118)
-    fnt += struct.pack('<I', 11) + b'\0'
+    fnt += struct.pack('<I', (0xF0000000 if symbol else 0) | (h['lowestppem'] if symbol else 11)) + b'\0'
     for s in (family, full, style):
         fnt += s.encode('latin-1') + b'\0'
     fontdir = struct.pack('<HH', 1, 0) + fnt

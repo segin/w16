@@ -264,7 +264,7 @@ int ttfx_InitFont(ttfx_font *f, ttfx_readfn read, void *user, void *alloc,
     ttfx_i32 cmap, t, symbol_map = 0;
     ttfx_u16 numTables, i;
     const ttfx_u8 TTFX_FAR *v;
-    ttfx_u16 sym_plat = 0, sym_enc = 0;
+    ttfx_u16 sym_plat = 0, sym_enc = 0, ms_unicode;
     f->read = read;
     f->user = user;
     f->alloc = alloc;
@@ -306,9 +306,13 @@ int ttfx_InitFont(ttfx_font *f, ttfx_readfn read, void *user, void *alloc,
 
     /* the cmap subtable, as stb_truetype chooses it: Microsoft Unicode
        (BMP or full) or any Unicode-platform one, the last listed; else
-       Microsoft Symbol */
+       Microsoft Symbol. But Microsoft Symbol goes before one of the
+       Unicode platform when there is no Microsoft Unicode one: a symbol
+       font then, as on 3.1 (Passport's Anastasia, GitHub issue 4: its
+       characters were empty boxes) */
     numTables = ttUSHORT(cmap + 2);
     f->index_map = 0;
+    ms_unicode = 0;
     for (i = 0; i < numTables; ++i) {
         ttfx_i32 rec = cmap + 4 + 8L * i;
         ttfx_u16 plat = ttUSHORT(rec), enc = ttUSHORT(rec + 2);
@@ -320,6 +324,7 @@ int ttfx_InitFont(ttfx_font *f, ttfx_readfn read, void *user, void *alloc,
                 f->index_map = cmap + (ttfx_i32)ttULONG(rec + 4);
                 f->index_map_platform = plat;
                 f->index_map_encoding = enc;
+                ms_unicode = 1;
                 break;
             case TTFX_MS_EID_SYMBOL:
                 symbol_map = cmap + (ttfx_i32)ttULONG(rec + 4);
@@ -335,7 +340,7 @@ int ttfx_InitFont(ttfx_font *f, ttfx_readfn read, void *user, void *alloc,
             break;
         }
     }
-    if (!f->index_map) {
+    if (!f->index_map || (symbol_map && !ms_unicode)) {
         f->index_map = symbol_map;
         f->index_map_platform = sym_plat;
         f->index_map_encoding = sym_enc;
