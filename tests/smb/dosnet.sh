@@ -18,11 +18,19 @@ bat=${DOSNET_BAT:-$root/tests/scripts/dosnet/net.bat}   # (another, to find out 
 log=
 [ -z "${DOSNET_LOG:-}" ] || { log=,file=$root/build/dos/IFSLOG.SYS,file=$root/build/dos/IFSPROBE.EXE; ref=$out/logref; rm -rf "$ref"; mkdir -p "$ref"; export OWNRUN_IFSLOG=${DOSNET_LOG#0}; }
 run() {         # NAME DRIVER
-    LAN_PORT=$((21000 + $(printf %s "$out$1" | cksum | cut -d' ' -f1) % 20000)) \
-    LAN_FETCH="N1.LOG N2.LOG N3.LOG N4.LOG N5.LOG N6.LOG N7.LOG N8.LOG N9.LOG END.LOG" \
-        "$root/tests/smb/lan.py" "$out/$1" "${DOSNET_SECS:-240}" \
-        "SRV,stop=${DOSNET_SECS:-240},prog=$root/build/dos/SMBSHARE.EXE" \
-        "CLI,start=45,dos=$bat,file=$2=WINDOWS/IFSHLP.SYS$log" > "$out/$1.txt" 2>&1
+    for try in 1 2 3; do
+        LAN_PORT=$((21000 + $(printf %s "$out$1" | cksum | cut -d' ' -f1) % 20000)) \
+        LAN_FETCH="N1.LOG N2.LOG N3.LOG N4.LOG N5.LOG N6.LOG N7.LOG N8.LOG N9.LOG END.LOG" \
+            "$root/tests/smb/lan.py" "$out/$1" "${DOSNET_SECS:-240}" \
+            "SRV,stop=${DOSNET_SECS:-240},prog=$root/build/dos/SMBSHARE.EXE" \
+            "CLI,start=45,dos=$bat,file=$2=WINDOWS/IFSHLP.SYS$log" > "$out/$1.txt" 2>&1
+        # Microsoft's server comes up now and then, on a busy host, without
+        # listening: it answers the client's calls with session 0, for ever.
+        # Again then; once a session was made, a run that does not end counts
+        [ ! -f "$out/$1/CLI/END.LOG" ] || break
+        ! grep -q 'CLI .*SessionInitialize' "$out/$1/net.txt" 2>/dev/null || break
+        [ $try = 3 ] || rm -rf "${out:?}/$1"
+    done
     # (dates, times, free room and the volume's number differ by themselves)
     (cd "$out/$1/CLI" && for f in N[0-9].LOG END.LOG; do echo "== $f"; cat "$f"; done) 2>/dev/null | tr -d '\r' |
         LC_ALL=C sed -E 's/ +[0-9]+-[0-9]+-[0-9]+ +[0-9]+:[0-9]+[ap]?//; s/[0-9]+ bytes free/bytes free/; /Serial Number/d' > "$out/$1.log"
