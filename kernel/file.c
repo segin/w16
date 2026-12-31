@@ -496,7 +496,11 @@ u16 KAPI OpenFile(const char FAR *name, ofstruct FAR *of, u16 flags)  /* KERNEL.
         fh = dos_create(path, 0, &err);
         kmemcpy(path, of->szPathName, sizeof of_path);
     } else if (file_has_path(name)) {
-        fh = dos_open(path, (flags & (OF_EXIST | OF_DELETE)) ? 0 : mode, &err);
+        /* (the access mode counts with OF_EXIST and OF_DELETE, too: a
+           read-only file asked for with OF_EXIST | OF_WRITE is error 5
+           (observed, TK107). Microsoft's Setup Toolkit asks so whether a
+           file is read-only; w16 opened it for reading: GitHub issue 3) */
+        fh = dos_open(path, mode, &err);
         /* OF_SEARCH (the same bit as OF_VERIFY): a file that is not at
            its path is looked for by its name, as a name without a path
            is (observed, TK62 "ofsearch": "C:\TK62NO\TKDG.DLL" found in
@@ -507,7 +511,7 @@ u16 KAPI OpenFile(const char FAR *name, ofstruct FAR *of, u16 flags)  /* KERNEL.
             char *found = of_found;
             u16 e2;
             fh = search_open(base_name(name),
-                             (flags & (OF_EXIST | OF_DELETE)) ? 0 : mode, found, &e2);
+                             mode, found, &e2);
             if (fh != HFILE_ERROR)
                 kmemcpy(path, found, sizeof of_path);
             else if (so_stop(fh, e2))
@@ -515,7 +519,7 @@ u16 KAPI OpenFile(const char FAR *name, ofstruct FAR *of, u16 flags)  /* KERNEL.
         }
     } else {
         char *found = of_found;
-        fh = search_open(name, (flags & (OF_EXIST | OF_DELETE)) ? 0 : mode, found, &err);
+        fh = search_open(name, mode, found, &err);
         if (fh != HFILE_ERROR)          /* (a failure reports the name in
                                            the current directory: observed) */
             kmemcpy(path, found, sizeof of_path);
