@@ -6618,6 +6618,19 @@ count of them then ran behind for good); and a header written after the
 queue ran out goes into the silence filled in ahead, so that the longer
 buffer makes no longer gaps.
 
+### 24.8 ADLIB.DRV: MIDI on the FM chip (`drivers/adlib/`)
+
+A MIDI output device on an AdLib's YM3812 (port 388h; a Sound Blaster has one, too), module ADLIB, `midi1=adlib.drv` in the default SYSTEM.INI; without the chip it has no devices. It is asked for its first timer to find it.
+
+- `fm.c` (no Windows in it): nine voices of two operators. A note takes the voice that has been silent longest, else the oldest, drums and notes held by the pedal first. Volume, expression, velocity, bender and its range, pedal, modulation wheel, resets. Channel 10 is percussion.
+- **Files for Windows** have a piece twice: on channels 1 to 10 for large synthesizers and on 13 to 16 (percussion on 16) for ones like this. When 13 to 16 are used, 11 and 12 are not and 16 has program 0, only 13 to 16 are played (CANYON.MID: ten notes at once at most instead of 19). [adlib.drv] channels=all, base or extended says it by hand; port= another port.
+- `patches.c`: 128 programs and 23 percussion sounds of w16's own.
+- `adlib.c`: messages come from programs and from MCISEQ's timer at interrupt time, one inside the other: what comes while another is played waits in a ring. The waits the chip wants (3.3 and 23 us) are measured as readings of its port, since an emulator's port is slower than a bus.
+- **Tested** by the boot-test case `adlib` (`tests/adlib/adlib.sh`): QEMU's AdLib records what Media Player plays; pitches from 65 to 2093 Hz are within 2 cents, bent ones, too, and every percussion sound is heard.
+- *Not done:* the four-operator voices and stereo of an OPL3; DOS boxes and w16 are not kept from the chip at the same time in 386 Enhanced mode.
+
+MMSYSTEM's stand-in for a MIDI Mapper took the first MIDI driver, though it had no device (SB16.DRV on a card without an MPU-401: "The driver was not enabled"); now the first device.
+
 ## 24a. W16NET.DRV, the network driver (`drivers/network/`)
 
 What USER's WNet functions (10), File Manager and the Control Panel ask for a network: SYSTEM.INI [boot] network.drv=w16net.drv. Interface and ordinals: the Windows 3.1 DDK, network drivers. In the install tree, but turned on only with the network's devices (`tools/qemu-net.sh`): [386Enh] device=ifsmgr.386, network=vnetbios.386,vnetsup.386,vredir.386 and the transports; IFSHLP.SYS and LASTDRIVE=Z in CONFIG.SYS.

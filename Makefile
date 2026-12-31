@@ -3381,7 +3381,7 @@ $(B)/host/ttfbctest: tests/ttf/ttfbctest.c gdi/ttf/ttfx.c gdi/ttf/ttfx.h gdi/ttf
 # VGA.3GR and WINOA386 run on a 386 only. WIN.COM (WIN.CNF, win/win.asm)
 # must run on an 8086 too (-8: no 80186 or 80286 instruction either).
 CPU286 := KRNL286.EXE DOSX.EXE WIN.CNF WSWAP.EXE DSWAP.EXE USER.EXE GDI.EXE SYSTEM.DRV \
-          KEYBOARD.DRV MOUSE.DRV VGA.DRV COMM.DRV TIMER.DRV MMSOUND.DRV SB16.DRV \
+          KEYBOARD.DRV MOUSE.DRV VGA.DRV COMM.DRV TIMER.DRV MMSOUND.DRV SB16.DRV ADLIB.DRV \
           VGACOLOR.2GR WIN87EM.DLL COMMDLG.DLL COMMCTRL.DLL SHELL.DLL DDEML.DLL LZEXPAND.DLL VER.DLL \
           TOOLHELP.DLL MMSYSTEM.DLL MMTASK.TSK OLECLI.DLL OLESVR.DLL MAIN.CPL CPWIN386.CPL \
           WINOLDAP.MOD PROGMAN.EXE NOTEPAD.EXE CALC.EXE CLOCK.EXE CLIPBRD.EXE CARDFILE.EXE CONTROL.EXE \
@@ -5501,6 +5501,32 @@ install-tree: $(W16SYS)/TIMER.DRV
 $(W16SYS)/TIMER.DRV: $(DOS)/TIMER.DRV
 	@mkdir -p $(@D)
 	cp $< $@
+# ---- ADLIB.DRV: w16's driver for an AdLib's FM chip, module ADLIB
+# (drivers/adlib; ARCHITECTURE.md 24.8). Model and segments as SB16.DRV's
+ALCFLAGS := -q -bt=windows -ml -zu -2 -s -zl -ox -wx -we -nt=AL_TEXT -i=$(WATCOM)/h -i=$(WATCOM)/h/win
+ALOBJS := $(B)/adlib/adliba.o $(B)/adlib/adlib.o $(B)/adlib/fm.o $(B)/adlib/patches.o $(B)/gdi/i4.o
+$(B)/adlib/%.o: drivers/adlib/%.asm
+	@mkdir -p $(@D)
+	$(NASM) $(NFLAGS) -o $@ $<
+$(B)/adlib/%.o: drivers/adlib/%.c drivers/adlib/fm.h
+	@mkdir -p $(@D)
+	$(WCC) $(ALCFLAGS) -fo=$@ $<
+$(B)/adlib/adlibver.bin: tools/mkver.py $(VERTEXT)
+	@mkdir -p $(@D)
+	python3 tools/mkver.py $@ --file 1.0.0.0 --type 3 --subtype 9 \
+	    "CompanyName=w16 project" "FileDescription=AdLib FM synthesizer driver" \
+	    FileVersion=1.0 InternalName=adlib.drv \
+	    "LegalCopyright=Public domain (CC0 1.0), see the w16 repository" \
+	    OriginalFilename=adlib.drv ProductName=w16 ProductVersion=3.10
+$(B)/adlib/adlib.res: drivers/adlib/adlib.rc $(B)/adlib/adlibver.bin
+	cd $(B)/adlib && $(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -fo=adlib.res $(CURDIR)/drivers/adlib/adlib.rc
+$(DOS)/ADLIB.DRV: $(ALOBJS) $(B)/adlib/adlib.res drivers/adlib/adlib.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @drivers/adlib/adlib.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/adlib/adlib.map option resource=$(B)/adlib/adlib.res file { $(ALOBJS) }
+	python3 tools/nemark.py $@ 3.10 8309 08
+dos: $(DOS)/ADLIB.DRV
+install-tree: $(W16SYS)/ADLIB.DRV
 # ---- SB16.DRV: w16's Sound Blaster 16 driver, module SB16 (drivers/sb16;
 # README.md there; ARCHITECTURE.md 24). Large model, SS != DS (it runs on
 # its callers' stacks and at interrupt time); not in the default
@@ -5608,7 +5634,7 @@ install-tree: $(W16SYS)/VSBD.386
 $(W16SYS)/VSBD.386: $(DOS)/VSBD.386
 	@mkdir -p $(@D)
 	cp $< $@
-$(W16SYS)/SB16.DRV $(W16SYS)/MCIWAVE.DRV $(W16SYS)/MCISEQ.DRV: $(W16SYS)/%: $(DOS)/%
+$(W16SYS)/SB16.DRV $(W16SYS)/ADLIB.DRV $(W16SYS)/MCIWAVE.DRV $(W16SYS)/MCISEQ.DRV: $(W16SYS)/%: $(DOS)/%
 	@mkdir -p $(@D)
 	cp $< $@
 # SBP.EXE, its playing probe (tests/sb16/sbp.c; tests/sb16/sbaudio.sh)
@@ -6130,6 +6156,14 @@ $(DOS)/DWT.EXE $(DOS)/DWTF.EXE: $(DOS)/%.EXE: $(DWTOBJS) tests/apps/app.lnk
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option modname=$* option map=$(B)/tests/$*.map file { $(DWTOBJS) }
+# MCIWND.EXE: the windows MCI drivers leave behind (tests/apps/mciwnd.c)
+dos: $(DOS)/MCIWND.EXE
+MCIWNDOBJS := $(B)/shell/start.o $(B)/ole/i4.o $(B)/tests/mciwnd.o
+$(DOS)/MCIWND.EXE: $(MCIWNDOBJS) tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option modname=MCIWND library mmsystem.lib \
+	    option map=$(B)/tests/mciwnd.map file { $(MCIWNDOBJS) }
 # ---- shell: MPLAYER.EXE (shell/mplayer), w16's Media Player ----
 SHELL_MP := $(B)/shell/start.o $(B)/ole/i4.o $(patsubst %,$(B)/shell/mplayer/%.o,main device play ctrls scale)
 shell: $(DOS)/MPLAYER.EXE

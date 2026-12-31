@@ -1699,7 +1699,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel mousecom dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sdev w32dll w32msg w32sys w32sbig w32s7zip rsrchandler strstack lnotify lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk userhotkey gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdispec gdivector gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn trackpop submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap recorder drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec mplayer drwatson sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swaphot swapesc pmkeys pmhotkey pmhotlaunch pmhotwin woahot pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir vredirlan vnetsup ifsmgr vnetbios tcpip tcptools ifshlp himem ramdrive clipsrv clipsrvlan winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable ofexist dlgfocus msgbox installers uspec wallpaper}
+cases=${*:-kernel mousecom dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sdev w32dll w32msg w32sys w32sbig w32s7zip rsrchandler strstack lnotify lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk userhotkey gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdispec gdivector gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn trackpop submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap recorder drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec mplayer drwatson adlib mciwnd sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swaphot swapesc pmkeys pmhotkey pmhotlaunch pmhotwin woahot pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir vredirlan vnetsup ifsmgr vnetbios tcpip tcptools ifshlp himem ramdrive clipsrv clipsrvlan winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable ofexist dlgfocus msgbox installers uspec wallpaper}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -6700,6 +6700,33 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         else
             echo "FAIL soundrec: $r ($out/soundrec-w16)"; fails=$((fails + 1))
         fi ;;
+    adlib)
+        # w16's ADLIB.DRV heard (tests/adlib/adlib.sh): Media Player plays
+        # tunes on QEMU's AdLib, the sound is measured: the pitches, the
+        # bender, each percussion sound; Standard mode, too
+        r=ok
+        "$root/tests/adlib/adlib.sh" "$out/adlib" scale bend drums > "$out/adlib.txt" 2>&1 || r="$(grep -m1 FAIL "$out/adlib.txt")"
+        ADLIB_MODE=/S "$root/tests/adlib/adlib.sh" "$out/adlib-s" scale >> "$out/adlib.txt" 2>&1 || r="Standard mode: $(tail -n 1 "$out/adlib.txt")"
+        if [ "$r" = ok ]; then echo "ok   adlib: MIDI on the FM chip in tune, both modes"
+        else echo "FAIL adlib: $r ($out/adlib.txt)"; fails=$((fails + 1)); fi ;;
+    mciwnd)
+        # a library's windows go with it (tests/apps/mciwnd.c: a driver that
+        # leaves one, tests/mmsystem/mpt.c), on 3.1 and w16; then a window
+        # of the program's own, whose WM_ACTIVATEAPP met the freed code
+        r=ok
+        for w in ms w16; do
+            if [ $w = ms ]; then o=-r; sys=WINDOWS; else o="-T $root/build/w16"; sys=W16; fi
+            DROPIN_WSECS=5 "$root/tests/dropin.sh" -o "$out/mciwnd-$w" -t 90 -W MCIWND.TXT $o \
+                -f "$root/build/dos/MPT.DRV=$sys/SYSTEM/MPT.DRV" -f "$root/build/dos/MCIWND.EXE=MCIWND.EXE" \
+                -i 'mci:Window=mpt.drv window' -i 'boot:shell=C:\MCIWND.EXE' > "$out/mciwnd-$w.txt" 2>&1 || true
+            f=$(find "$out/mciwnd-$w" -iname MCIWND.TXT | head -1)
+            # (as the shell it has USER's own windows, too: #42 ...)
+            tr -d '\r' < "${f:-/dev/null}" | sed '/window #/d' | sed -n '/^Window:/,$p' > "$out/mciwnd-$w.log"
+            grep -q '^end' "$out/mciwnd-$w.log" || r="$w did not end ($out/mciwnd-$w.txt)"
+        done
+        [ "$r" != ok ] || cmp -s "$out/mciwnd-ms.log" "$out/mciwnd-w16.log" || r="not as 3.1 ($out/mciwnd-w16.log)"
+        if [ "$r" = ok ]; then echo "ok   mciwnd: a library's windows go with it"
+        else echo "FAIL mciwnd: $r"; fails=$((fails + 1)); fi ;;
     drwatson)
         # w16's Dr. Watson: programs fail in a dozen ways, with several
         # settings and answers (tests/drwatson.sh, QEMU with KVM); the

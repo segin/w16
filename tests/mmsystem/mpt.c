@@ -35,6 +35,7 @@ static struct kind kinds[] = {
     { "Offset",  1, 0, 0, 1, 1, 1, 0,  5000L,  60000L,  0 },     /* does not begin at 0 */
     { "Hundred", 1, 0, 0, 1, 1, 1, 0,     0, 3600000L, 99 },
     { "Short",   1, 0, 1, 1, 1, 1, 0,     0,    1000L,  0 },     /* files; played to its end */
+    { "Window",  1, 0, 0, 1, 1, 1, 0,     0,    1000L,  0 },     /* leaves a window behind when it goes (MCIWND.EXE) */
     { "Mute",    0, 0, 0, 1, 1, 1, 0,     0,    1000L,  0 },     /* cannot play */
 };
 #define KINDS (sizeof kinds / sizeof kinds[0])
@@ -42,6 +43,7 @@ static struct kind kinds[] = {
 static UINT mode[KINDS], asked[KINDS];
 static DWORD pos[KINDS];
 
+extern WORD __cdecl lib_regs[12];       /* dllstart.asm: DI = the instance */
 int __cdecl libmain(void) { return 1; }
 int FAR PASCAL WEP(int why) { (void)why; return 1; }
 
@@ -55,6 +57,31 @@ static void note(int k, LPCSTR what, DWORD a, DWORD b)
     _llseek(f, 0, 2);
     _lwrite(f, line, wsprintf(line, "%lu %c %s %lu %lu\r\n", GetTickCount(), kinds[k].name[0], what, a, b));
     _lclose(f);
+}
+
+LRESULT CALLBACK __loadds LeftProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+{
+    if (msg == WM_DESTROY || msg == WM_NCDESTROY || msg == WM_ACTIVATEAPP)
+        note(KINDS - 2, "message", msg, 0);
+    return DefWindowProc(w, msg, wp, lp);
+}
+
+static void leave_window(void)
+{
+    WNDCLASS c;
+    HWND w;
+    c.style = 0;
+    c.lpfnWndProc = LeftProc;
+    c.cbClsExtra = c.cbWndExtra = 0;
+    c.hInstance = (HINSTANCE)lib_regs[5];
+    c.hIcon = NULL;
+    c.hCursor = NULL;
+    c.hbrBackground = NULL;
+    c.lpszMenuName = NULL;
+    c.lpszClassName = "MptLeft";
+    RegisterClass(&c);
+    w = CreateWindow("MptLeft", "left", WS_OVERLAPPEDWINDOW, 0, 0, 100, 60, NULL, NULL, c.hInstance, NULL);
+    note(KINDS - 2, "window", w != 0, 0);
 }
 
 static DWORD track_at(int k, DWORD t) { return kinds[k].start + (t - 1) * (kinds[k].length / kinds[k].tracks); }
@@ -163,6 +190,8 @@ DWORD FAR PASCAL __loadds DriverProc(DWORD id, HANDLE h, UINT msg, DWORD p1, DWO
     switch (msg) {
     case MCI_OPEN_DRIVER:
         note(k, "open", p1, 0);
+        if (kinds[k].name[0] == 'W')
+            leave_window();
         mode[k] = MCI_MODE_STOP;
         asked[k] = 0;
         pos[k] = kinds[k].start;

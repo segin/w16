@@ -4,3 +4,4 @@ option modname=MPT
 option description 'mpt:[MCI] w16 test device'
 export WEP.1 resident
 export DRIVERPROC.2 resident
+export LEFTPROC.3

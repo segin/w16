@@ -180,6 +180,8 @@ static WORD total(int cls)
     return n;
 }
 
+static struct mmdrv *find(int cls, UINT id, WORD *dev);
+
 void dev_load(void)
 {
     loadkeys("wave", C_WOD, C_WID);
@@ -193,7 +195,10 @@ void dev_load(void)
            by the mapper (MCISEQ, most programs) had none at all.
            [w16] MidiMapperFallback=0: error 6, as 3.1 */
         if (!mapper.h && GetPrivateProfileInt("w16", "MidiMapperFallback", 1, "SYSTEM.INI"))
-            mapper = drvs[C_MOD][0];
+        {
+            WORD dev;
+            mapper = *find(C_MOD, 0, &dev);     /* (the first driver that has one: total says there is) */
+        }
     }
     loadkeys("aux", C_AUX, -1);
     /* the interrupt stack the drivers' callbacks run on: 3.1's exists

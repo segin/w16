@@ -229,6 +229,9 @@ choose. Neither mode needs anything of Microsoft's.
                           for VMTASK.EXE, and changes nothing else
                           ([386Enh] device=vmtask.386; it also works
                           under Windows 3.1's own WIN386)
+  SYSTEM\ADLIB.DRV        MIDI on the FM chip of an AdLib or a Sound
+                          Blaster (port 388h): nine voices, General
+                          MIDI's instruments and percussion
   SYSTEM\SB16.DRV         a Sound Blaster 16 driver: wave output and
                           input (8 and 16 bits, mono and stereo, 5000
                           to 44100 Hz), MIDI out and in through the
@@ -409,6 +412,7 @@ keys "wave1", "midi1", "aux1" to keep both):
 
   wave=sb16.drv
   midi=sb16.drv
+  midi1=adlib.drv
   aux=sb16.drv
 
 and, when the card is not at its usual place, a section of its own
@@ -420,6 +424,11 @@ and, when the card is not at its usual place, a section of its own
   dma=1
   hdma=5
   mpuport=330
+
+ADLIB.DRV finds its chip by itself. MIDI files are played on the first of
+the two that is there; to prefer the FM chip, exchange midi and midi1.
+Its own section, if needed: [adlib.drv] port=388 (hexadecimal) and
+channels=auto (or all, base: 13 to 16, extended: 1 to 10).
 
 A key that is missing comes from the BLASTER environment setting
 (A220 I5 D1 H5 P330), else from the card's own mixer (IRQ and DMA),

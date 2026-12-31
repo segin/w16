@@ -1,0 +1,18 @@
+# wlink directives for w16's ADLIB.DRV (drivers/adlib/). Objects, resources
+# and the output name come from the Makefile. Code and data fixed: MMSYSTEM
+# calls it at interrupt time, too.
+format windows dll
+option modname=ADLIB
+option description 'midi:w16 AdLib FM synthesizer'
+option start=libentry
+option quiet
+option map
+option heapsize=512
+option alignment=16
+segment type code fixed preload
+segment type data fixed preload
+library windows.lib
+export DRIVERPROC.1=ADLIB_DRIVERPROC resident
+export MODMESSAGE.2 resident
+export WEP.3 resident
+import DRIVERCALLBACK MMSYSTEM.31

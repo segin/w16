@@ -59,9 +59,51 @@ void __far __pascal __loadds UNIMPL(WORD ord)
 }
 
 /* ---- task exit ---- */
-/** @brief A module goes: its hooks, classes, icons and cursors. */
+/**
+ * @brief The next window after h in the whole tree: its first child, or the next of it or of what it is in.
+ */
+static HWND next_in_tree(HWND h)
+{
+    HWND n = PW(h)->hwndChild;
+    while (!n && h && h != hwndDesktop) {
+        n = PW(h)->hwndNext;
+        h = PW(h)->hwndParent;
+    }
+    return n;
+}
+
+/**
+ * @brief Destroys the windows that a module's classes still have when it goes.
+ *
+ * MCIWND.EXE with MPT.DRV on 3.1: a driver's window is gone after the driver, which has not had a message any more (its
+ * code is not there). w16 left it, with a procedure in freed memory: the next WM_ACTIVATEAPP to the task ended the
+ * program (Media Player, which had asked Xing's CD-i driver what it can do).
+ */
+static void module_windows_gone(HMODULE m)
+{
+    HWND h;
+    BOOL any = FALSE;
+    if (!m || m == hModUser)
+        return;
+    for (h = PW(hwndDesktop)->hwndChild; h; h = next_in_tree(h))
+        if (((PCLS)PW(h)->cls)->hModule == m) {
+            PW(h)->lpfnWndProc = DefWindowProc;
+            any = TRUE;
+        }
+    while (any) {                       /* (from the top again after each: it takes others with it) */
+        any = FALSE;
+        for (h = PW(hwndDesktop)->hwndChild; h; h = next_in_tree(h))
+            if (((PCLS)PW(h)->cls)->hModule == m && !(PW(h)->flags & WF_DESTROYING)) {
+                any = destroy_window(h);
+                break;
+            }
+    }
+}
+
+/** @brief A module goes: its windows, hooks, classes, icons and cursors. */
 static void module_gone(HMODULE m)
 {
+    module_windows_gone(m);
     hooks_module_gone(m);
     purge_classes(m);
     icons_module_gone(m);

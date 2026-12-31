@@ -1,0 +1,4 @@
+/* adlib.rc - w16 ADLIB.DRV: its version */
+#include <windows.h>
+
+1 16 FIXED "adlibver.bin"

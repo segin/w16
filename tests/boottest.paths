@@ -81,6 +81,7 @@ drivers/comm/           =build/dos/COMM.DRV comm* termclose
 drivers/system/         =build/dos/SYSTEM.DRV sysdrv* sysboot sysclock sysprobe
 drivers/sound/          =build/dos/MMSOUND.DRV sound*
 drivers/timer/          timer mmsystem quicktime
+drivers/adlib/          adlib
 drivers/sb16/           =build/dos/SB16.DRV sb16 quicktime
 drivers/mciwave/        mcidrv
 drivers/mciseq/         mcidrv
