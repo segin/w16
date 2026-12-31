@@ -2,8 +2,9 @@
  * @file main.c
  * @brief NETRDR.EXE: loading and unloading. NET START runs it:
  *   NETRDR /N:COMPUTER /G:WORKGROUP    stays resident; NETFULL, the large one, also /R:DIRECTORY
+ *                                      (/D: not over IPX, but where NetBIOS is there for it)
  *   NETRDR /U                          ends the one that is there
- * Exit codes: 0 done; 1 no NetBIOS; 2 this DOS; 3 there is one already; 4 the name is
+ * Exit codes: 0 done; 1 no NetBIOS and no IPX; 2 this DOS; 3 there is one already; 4 the name is
  * on the network already; 5 none is there; 6 a program loaded later has its interrupts.
  */
 #include <dos.h>
@@ -69,7 +70,7 @@ static int ask_end(void)
 
 int main(int argc, char **argv)
 {
-    int i, e;
+    int i, e, direct_no = 0;
     union REGS r;
     struct SREGS s;
     for (i = 1; i < argc; i++)
@@ -79,11 +80,13 @@ int main(int argc, char **argv)
 #ifdef FULL
         case 'r': copy(my_root, argv[i] + 3, 80); break;
 #endif
+        case 'd': direct_no = 1; break;
         case 'u': return ask_end();
         }
     if (loaded()) return 3;
     if (dos_start()) return 2;
-    if ((e = nb_start()) != 0) return e == 52 ? 4 : 1;
+    if (!direct_no) ipx_start();
+    if ((e = nb_start()) != 0 && (e == 52 || !ipx_there)) { ipx_stop(); return e == 52 ? 4 : 1; }
     find_helper();
     if (helper) call_helper(6);
     hook();

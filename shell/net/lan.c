@@ -433,6 +433,115 @@ static int list_keeper(const char *group, int adapter, char *server)
     return -1;
 }
 
+/* ---- the same over IPX: everyone is asked at socket 0553h, the workgroup's master answers with who has its list
+ * (the browser's messages 9 and 0Ah, as over NetBIOS) ---- */
+
+static struct ecb {
+    void far *link, far *event;
+    volatile unsigned char busy, result;
+    unsigned socket;
+    char work[16];
+    unsigned char next[6];
+    unsigned pieces;
+    void far *head;
+    unsigned nhead;
+    void far *data;
+    unsigned n;
+} ecb_out, ecb_in;
+static struct { unsigned sum; unsigned char length[2], hops, kind, to[12], from[12]; } head_out, head_in;
+static void (far *ipx_entry)(void);
+extern unsigned ipx(unsigned what, unsigned ax, unsigned dx, void far *e);
+#pragma aux ipx = "push bp" "call dword ptr ss:ipx_entry" "pop bp" "xor ah,ah" parm [bx] [ax] [dx] [es si] value [ax] modify [ax bx cx dx si di es];
+extern unsigned ipx_open(void);         /* a socket that is free, 0: none */
+#pragma aux ipx_open = "xor bx,bx" "xor ax,ax" "xor dx,dx" "push bp" "call dword ptr ss:ipx_entry" "pop bp" "or al,al" "jz good" "xor dx,dx" "good:" value [dx] modify [ax bx cx si di es];
+
+static unsigned long clock_ticks(void) { return *(volatile unsigned long far *)MK_FP(0x40, 0x6C); }
+
+static void ipx_block(struct ecb *e, unsigned socket, void far *head, void far *data, unsigned n)
+{
+    memset(e, 0, sizeof *e);
+    e->socket = socket;
+    e->pieces = 2;
+    e->head = head;
+    e->nhead = 30;
+    e->data = data;
+    e->n = n;
+}
+
+static void padded(char *to, const char *name)
+{
+    int i;
+    for (i = 0; i < 15; i++) to[i] = *name ? toupper(*name++) : ' ';
+    to[15] = 0;
+}
+
+static int list_keeper_ipx(const char *group, char *server)
+{
+    /* 32 bytes of nothing, FCh, 2 for the master, whom and who, a message block: a transaction with a mailslot */
+    static char q[68 + 86 + 50], a[68 + 250], here[20];
+    unsigned long from;
+    unsigned socket;
+    int i, t, found = 0;
+    r.x.ax = 0x7A00;
+    segread(&s);
+    int86x(0x2F, &r, &r, &s);
+    if (r.h.al != 0xFF) return 0;
+    ipx_entry = MK_FP(s.es, r.x.di);
+    if (computer_info(INFO_COMPUTER, here, sizeof here) || !(socket = ipx_open())) return 0;
+    memset(q, 0, sizeof q);
+    q[32] = 0xFC;
+    q[33] = 2;
+    padded(q + 36, group);
+    padded(q + 52, here);
+    memcpy(q + 68, "\xFFSMB\x25", 5);
+    q[68 + 32] = 17;
+    q[68 + 35] = 7;                     /* so much data; no answer; where they are; write, of the second class */
+    q[68 + 43] = 2;
+    q[68 + 53] = 86;
+    q[68 + 55] = 7;
+    q[68 + 57] = 86;
+    q[68 + 59] = 3;
+    q[68 + 61] = 1;
+    q[68 + 63] = 1;
+    q[68 + 65] = 2;
+    q[68 + 67] = 50 + 17;               /* (as long as Microsoft's) */
+    strcpy(q + 68 + 69, "\\MAILSLOT\\BROWSE");
+    q[68 + 86] = 9;                     /* who has the list? two computers will do; a number that comes back */
+    q[68 + 87] = 2;
+    q[68 + 88] = 1;
+    ipx_block(&ecb_in, socket, &head_in, a, sizeof a - 1);
+    ipx(4, 0, 0, &ecb_in);
+    for (t = 0; t < 3 && !found; t++) {
+        memset(&head_out, 0, sizeof head_out);
+        memset(head_out.to + 4, 0xFF, 6);
+        head_out.to[10] = 5;
+        head_out.to[11] = 0x53;
+        head_out.kind = 0x14;
+        ipx_block(&ecb_out, socket, &head_out, q, sizeof q);
+        memset(ecb_out.next, 0xFF, 6);
+        ipx(3, 0, 0, &ecb_out);
+        for (from = clock_ticks(); clock_ticks() - from < 18 && !found; ) {
+            ipx(10, 0, 0, NULL);
+            if (ecb_in.busy) continue;
+            i = (head_in.length[0] << 8 | head_in.length[1]) - 30;
+            if (!ecb_in.result && i > 68 + 86 + 6 && a[32] == (char)0xFC && !memcmp(a + 68, "\xFFSMB\x25", 5)) {
+                unsigned at = *(unsigned *)(a + 68 + 57);
+                a[i < sizeof a ? i : sizeof a - 1] = 0;
+                if (at < sizeof a - 68 - 24 && a[68 + at] == 0x0A && a[68 + at + 1]) {
+                    sprintf(server, "\\\\%.15s", a + 68 + at + 6);
+                    found = server[2] != 0;
+                }
+            }
+            if (!found) {
+                ipx_block(&ecb_in, socket, &head_in, a, sizeof a - 1);
+                ipx(4, 0, 0, &ecb_in);
+            }
+        }
+    }
+    ipx(1, 0, socket, NULL);            /* (closed: nothing listens there any more) */
+    return found;
+}
+
 int list_computers(const char *group, unsigned long kinds, struct item **list, int *n)
 {
     static char server[20], asked[24];
@@ -445,7 +554,9 @@ int list_computers(const char *group, unsigned long kinds, struct item **list, i
     strncpy(words.group, group, 15);
     strupr(words.group);
     *n = 0;
-    for (adapter = 0; e && (adapter = list_keeper(group, adapter, server)) >= 0; adapter++) {
+    for (adapter = 0; e && adapter < 9; adapter++) {    /* (the last is IPX) */
+        if (adapter < 8 && (adapter = list_keeper(group, adapter, server)) < 0) adapter = 8;
+        if (adapter == 8 && !list_keeper_ipx(group, server)) break;
         if (!strcmp(server, asked)) continue;           /* (the same one on another adapter) */
         strcpy(asked, server);
         for (size = 4096; size <= MOST_ROOM; size *= 2) {

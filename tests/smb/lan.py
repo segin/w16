@@ -19,6 +19,7 @@ GUEST: NAME[,ITEM...] with the items
   card2=IRQ       a second card, at 320h with that interrupt. It is the one on the
                   network; the first one's cable goes nowhere
   netcard=A+B     SYSTEM.INI's [network drivers] netcard=A,B
+  transport=A+B   and transport=A,B (none: empty)
   probe           VXN.386 logs what the server says (NAME/com1.txt)
   tcp=PORT        TCP/IP too, on QEMU's user-mode network beside the private
                   one: the host reaches its server at 127.0.0.1:PORT
@@ -109,6 +110,8 @@ class Guest:
                                      '-device ne2k_isa,netdev=n0,iobase=0x300,irq=3,mac=52:54:00:16:00:%02x' % (self.n + 1))))
         if self.get('netcard'):
             env['OWNRUN_NETCARD'] = self.get('netcard').replace('+', ',')
+        if self.get('transport'):
+            env['OWNRUN_TRANSPORT'] = self.get('transport').replace('+', ',')
         if self.get('dos'):
             env['OWNRUN_DOSBAT'] = os.path.abspath(self.get('dos'))
         a = [os.path.join(root, 'tests/win32s/ownrun.sh'), self.dir, prog, '--'] + files

@@ -56,19 +56,24 @@ static char *here(char *name)
     return !memcmp(name, "MAILSLOT\\", 9) && name[9] ? name + 9 : 0;
 }
 
-/** @brief A datagram has come (at interrupt time). @param n its command block */
-void mail_arrived(struct ncb *n)
+void mail_in(u8 *m, u16 n)
 {
     static char name[48];
-    u8 *m = (u8 *)n + sizeof *n, *w = m + 33, *p;
+    u8 *w = m + 33, *p;
     u16 at, count;
-    if (!n->result && n->length > 33 + 34 && *(u32 *)m == 0x424D53FF && m[4] == 0x25 && m[32] >= 17 && *(u16 *)(w + 28) == 1) {
+    if (n > 33 + 34 && *(u32 *)m == 0x424D53FF && m[4] == 0x25 && m[32] >= 17 && *(u16 *)(w + 28) == 1) {
         count = *(u16 *)(w + 22);
         at = *(u16 *)(w + 24);
         p = w + m[32] * 2 + 2;
-        m[n->length] = 0;
-        if (strlen(p) < sizeof name && at + count <= n->length && get_name(name, p, sizeof name) && here(name)) put(here(name), m + at, count);
+        m[n] = 0;
+        if (strlen(p) < sizeof name && at + count <= n && get_name(name, p, sizeof name) && here(name)) put(here(name), m + at, count);
     }
+}
+
+/** @brief A datagram has come (at interrupt time). @param n its command block */
+void mail_arrived(struct ncb *n)
+{
+    if (!n->result) mail_in((u8 *)n + sizeof *n, n->length);
     if (n->result != 0x0B && n->result != 0x17 && n->result != 0x15) listen((struct one *)n);
 }
 
@@ -130,6 +135,7 @@ int mail_21(struct regs far *g, u16 psp)
     char *p;
     u16 n;
     int e;
+    ipx_mail_in();
     if (al == 0x4D || al == 0x52) {
         if (!get_name(name, MK_FP(g->ds, g->si), sizeof name)) return E_NOPATH;
     } else {
@@ -163,7 +169,7 @@ int mail_21(struct regs far *g, u16 psp)
         return -1;
     case 0x50: case 0x51: {             /* read, and looked at: CX and DX how long to wait, in milliseconds */
         u32 from = ticks(), most = al == 0x51 ? 0 : ((u32)g->dx << 16 | g->cx) / 55 + 1;
-        while (!s->count && (g->cx || g->dx) && al == 0x50 && (g->dx == 0xFFFF || ticks() - from < most)) ;
+        while (!s->count && (g->cx || g->dx) && al == 0x50 && (g->dx == 0xFFFF || ticks() - from < most)) ipx_mail_in();
         if (!s->count) return 121;
         n = W(s->buffer);
         if (n > s->largest) return 122;

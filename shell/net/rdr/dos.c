@@ -519,6 +519,7 @@ static int end_all(void)
             if (drive) drive_give(conns + i);
         }
     nb_stop();
+    ipx_stop();
     return 1;
 }
 

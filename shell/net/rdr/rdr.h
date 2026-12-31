@@ -46,6 +46,24 @@ extern void int_5c(struct ncb far *n);
 /** @brief A datagram to a name's 00h, on every adapter. @return an error */
 int nb_datagram(const char *to, void far *data, u16 n);
 
+/* ---- IPX (ipx.c) ---- */
+
+struct server;
+#define IPX 0x10                        /* such a server's adapter */
+extern u8 ipx_there;
+int ipx_start(void);
+void ipx_stop(void);
+/** @brief Looks for a computer. @param times how often it is asked, half a second each @return an error */
+int ipx_call(struct server *s, int times);
+/** @brief Sends a request until its answer is here, in its place. @param n the room, then what came @return an error */
+int ipx_ask(struct server *s, u8 *m, u16 length, u16 *n);
+/** @brief The longest message to it */
+u16 ipx_size(struct server *s);
+void ipx_mail(const char *to, int master, const u8 *m, u16 n);
+void ipx_mail_in(void);
+/** @brief A message block for a mailslot has come (mail.c). There is a byte of room behind it. */
+void mail_in(u8 *m, u16 n);
+
 /* ---- servers and connections (smb.c) ---- */
 
 #define SERVERS 10
@@ -59,6 +77,8 @@ struct server {
     u8 user_level, uses;
     u16 uid, room, raw;
     u32 key;
+    u8 station[10], next[6];            /* over IPX: where it is, the next station on the way there, */
+    u16 cid, sequence;                  /* its number for us, and the last request's */
 #ifdef FULL
     u8 encrypts, challenge[8];          /* passwords go as answers to it */
 #endif

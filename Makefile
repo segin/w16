@@ -2465,7 +2465,7 @@ $(DOS)/NET.EXE: $(NET_O)
 	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file { $(NET_O) }
 dos: $(DOS)/NET.EXE
 # NETRDR.EXE (shell/net/rdr/): the network redirector for DOS (tests/net/netsrv.sh)
-RDR_O := $(patsubst %,$(B)/shell/net/rdr/%.o,rdra main dos smb nb)
+RDR_O := $(patsubst %,$(B)/shell/net/rdr/%.o,rdra main dos smb nb ipx)
 $(B)/shell/net/rdr/%.o: shell/net/rdr/%.c shell/net/rdr/rdr.h
 	@mkdir -p $(@D)
 	$(WCC) -q -zq -bt=dos -ms -0 -s -os -zp1 -wx -i=$(WATCOM)/h -fo=$@ $<
@@ -2478,7 +2478,7 @@ $(DOS)/NETRDR.EXE: $(RDR_O)
 	    libpath $(WATCOM)/lib286/dos libpath $(WATCOM)/lib286 file { $(RDR_O) }
 dos: $(DOS)/NETRDR.EXE
 # NETFULL.EXE: the same with more in it
-FULL_O := $(patsubst %,$(B)/shell/net/full/%.o,rdra main dos smb nb full des pipe mail)
+FULL_O := $(patsubst %,$(B)/shell/net/full/%.o,rdra main dos smb nb ipx full des pipe mail)
 $(B)/shell/net/full/%.o: shell/net/rdr/%.c shell/net/rdr/rdr.h
 	@mkdir -p $(@D)
 	$(WCC) -q -zq -bt=dos -ms -0 -s -os -zp1 -wx -dFULL -i=$(WATCOM)/h -fo=$@ $<

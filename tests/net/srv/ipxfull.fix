@@ -1,0 +1,11 @@
+# (none of these has to do with IPX: Microsoft's large redirector does the same over NetBIOS)
+# INT 21h AH=6Ch makes a file, but it cannot be written to
+/^ext 1 T:\\C.TXT 2042 11 0: ok cx/,/^ext 1 T:\\C.TXT 2042 2 0/{
+s/^write 1 9 0: error 5.*/write 1 9 0: ok 9/
+s/^read 1 20: ok 0:$/read 1 20: ok 9: 00 07 0e 15 1c 23 2a 31 38/
+}
+# as Microsoft's small one: the archive attribute, the name in DOS's table, FCB's last record
+s/^(    RDONLY.TXT   )01/\121/
+s/^(    RDONLY  TXT )01/\121/
+s/^(sft 1: .*) 53 48 41 52 45 30 30 30 50 57 4c$/\1 42 49 47 20 20 20 20 20 42 49 4e/
+s/^(fcbo T:HELLO.TXT: open 0, record 80, size 1b, read )0 10:.*, close 0$/\11 10: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00, close 0/

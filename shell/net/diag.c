@@ -264,7 +264,7 @@ static struct ipx_head out_head, in_head;
 static unsigned out_data[256];
 static volatile unsigned in_data[256];
 
-static int ipx_there(void)
+int ipx_there(void)
 {
     r.x.ax = 0x7A00;
     int86x(0x2F, &r, &r, &s);

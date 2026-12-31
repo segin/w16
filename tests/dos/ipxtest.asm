@@ -20,6 +20,7 @@ old08:  dd 0
 mac:    times 6 db 0
 next:   db RX0 + 1
 busy:   db 0
+any:    db 0
 waits:  times LISTENS dd 0              ; blocks that listen
 upto:   dw 0                            ; how far the frame is given out
 left:   dw 0
@@ -56,8 +57,16 @@ entry:  push ds
         cmp bx, 9
         je .own
         cmp bx, 1
-        jne .ok
-        call forget                     ; (all that listens at DX)
+        ja .ok
+        je .close
+        or dx, dx                       ; opened: 0 is any that is free
+        jnz .ok
+        inc byte [any]
+        mov dh, 40h
+        mov dl, [any]
+        xchg dl, dh
+        jmp short .ok
+.close: call forget                     ; (all that listens at DX)
 .ok:    mov al, 0
 .end:   pop ds
         retf

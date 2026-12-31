@@ -1,0 +1,10 @@
+#ipx
+# a server that has IPX alone
+@NET VIEW \\SRV
+@NET TIME \\SRV
+@NET USE F: \\SRV\SMBT
+@NET USE F:
+@NET USE
+@NET USE F: /DELETE
+@NET USE F: \\NOBODY\X
+@NET VIEW

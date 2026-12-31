@@ -17,7 +17,7 @@ u8 kept_length;
 /* ---- one message ---- */
 
 #define HEAD 33                         /* to the words: FFh SMB, command, ... */
-static u8 m[HEAD + 64 + ROOM + 2 * LONGEST];    /* the request, then the answer */
+static u8 m[HEAD + 64 + ROOM + 2 * LONGEST + 32];       /* the request, then the answer (32: names, over IPX) */
 static u16 m_length;                    /* the request's length; the answer's */
 static u8 *put;                         /* where the next byte of the request goes */
 static u8 *words;                       /* the answer's words */
@@ -109,7 +109,7 @@ static int error_in(void)
 static void drop(struct server *s)
 {
     int i;
-    if (s->on) nb_hangup(s->adapter, s->session);
+    if (s->on && s->adapter != IPX) nb_hangup(s->adapter, s->session);
     s->on = 0;
     for (i = 0; i < CONNS; i++)
         if (conns[i].server == s && conns[i].on) {
@@ -145,14 +145,15 @@ static int talk(struct server *s, struct conn *c)
     W(m + 28) = s->uid;
     if (c) W(m + 24) = c->tid;
     finish();
-    if (!(e = nb_send(s->adapter, s->session, m, m_length)))
+    if (s->adapter == IPX) e = ipx_ask(s, m, m_length, &n);
+    else if (!(e = nb_send(s->adapter, s->session, m, m_length)))
         do {
             n = sizeof m;
             e = nb_receive(s->adapter, s->session, m, &n);
         } while (!e && n > 9 && !(m[9] & 0x80));                /* (a request of the server's: not for us) */
     if (e && e != E_MORE) { drop(s); return e; }
     e = look(n);
-    if (e < 0 || m[4] != command) {     /* (nobody knows what it has done: the server is to forget it all) */
+    if (e < 0 || m[4] != command && command != 0x26) {     /* (nobody knows what it has done: the server is to forget it all) */
         drop(s);
         return E_NETERR;
     }
@@ -181,6 +182,7 @@ static int greet(struct server *s)
     if (!s->dialect || m[32] < 13) return 0;
     s->user_level = words[2] & 1;
     s->room = W(words + 4);
+    if (s->adapter == IPX && s->room > ipx_size(s)) s->room = ipx_size(s);
     s->raw = W(words + 10);
     s->key = D(words + 12);
 #ifdef FULL
@@ -190,7 +192,7 @@ static int greet(struct server *s)
     begin(0x73, 10);
     word(0xFF);                         /* nothing follows this one */
     word(0);
-    word(sizeof m);
+    word(s->adapter == IPX && ipx_size(s) < sizeof m ? ipx_size(s) : sizeof m);
     word(1);
     word(0);
     dword(s->key);
@@ -208,7 +210,8 @@ static int server_ready(struct server *s)
 {
     int e;
     if (s->on) return 0;
-    if ((e = nb_call(s->name, &s->adapter, &s->session)) != 0) return e;
+    /* (where there is NetBIOS as well IPX is not asked for long: who has it answers at once) */
+    if (ipx_call(s, adapters ? 2 : 5) && (e = nb_call(s->name, &s->adapter, &s->session)) != 0) return e;
     s->on = 1;
     if ((e = greet(s)) != 0) drop(s);
     return e;
@@ -259,6 +262,7 @@ static int tree(struct conn *c)
         with(4, kinds[c->kind]);
         if ((e = talk(s, 0)) != 0) return e;
         s->room = W(words);
+        if (s->adapter == IPX && s->room > ipx_size(s)) s->room = ipx_size(s);
     }
     c->tid = s->dialect ? W(m + 24) : W(words + 2);
     c->on = 1;
@@ -696,8 +700,31 @@ static void part(u8 far *to, u16 room, u16 at, u16 place, u16 n)
     _fmemcpy(to + place, m + at, n);
 }
 
+/** @brief A transaction's next answer. Over NetBIOS it comes by itself, over IPX it is asked for. */
+static int next_answer(struct conn *c, u16 np, u16 nd, u16 gotp, u16 gotd)
+{
+    struct server *s = c->server;
+    u16 n = sizeof m;
+    int e;
+    if (s->adapter == IPX) {
+        begin(0x26, 8);
+        word(np);
+        word(nd);
+        dword(0);
+        word(gotp);
+        dword(0);
+        word(gotd);
+        bytes();
+        return talk(s, c);
+    }
+    if (nb_receive(s->adapter, s->session, m, &n)) { drop(s); return E_GONE; }
+    e = look(n);
+    return e < 0 ? E_NETERR : e;
+}
+
 int smb_trans(struct conn *c, struct trans *t)
 {
+    u16 sentp = t->npar, sentd = t->ndata;
     u16 gotp = 0, gotd = 0, n;
     const char *name = t->name;
     int e, i, setup = t->setup ? 2 : 0;
@@ -735,9 +762,7 @@ int smb_trans(struct conn *c, struct trans *t)
     e = talk(c->server, c);
     if (e && e != E_MORE) return e;
     if (!e && m[32] < 10) {             /* (go on, says the server: the answer comes by itself) */
-        n = sizeof m;
-        if (nb_receive(c->server->adapter, c->server->session, m, &n)) { drop(c->server); return E_GONE; }
-        if ((e = look(n)) != 0 && e != E_MORE) return e < 0 ? E_NETERR : e;
+        if ((e = next_answer(c, sentp, sentd, 0, 0)) != 0 && e != E_MORE) return e;
     }
     for (;;) {                          /* the answer, in as many messages as it takes */
         n = W(words + 6);
@@ -747,9 +772,7 @@ int smb_trans(struct conn *c, struct trans *t)
         gotd += n;
         part(t->rdat, t->maxdat, W(words + 14), W(words + 16), n);
         if (gotp >= W(words) && gotd >= W(words + 2) || !W(words + 6) && !W(words + 12)) break;
-        n = sizeof m;
-        if (nb_receive(c->server->adapter, c->server->session, m, &n)) { drop(c->server); return E_GONE; }
-        if ((e = look(n)) != 0 && e != E_MORE) return e < 0 ? E_NETERR : e;
+        if ((e = next_answer(c, sentp, sentd, gotp, gotd)) != 0 && e != E_MORE) return e;
     }
     if (gotp > t->maxpar) gotp = t->maxpar;     /* (more than was asked for is not taken) */
     if (gotd > t->maxdat) gotd = t->maxdat;
@@ -834,7 +857,8 @@ int smb_mail(const char *to, const char *slot, const u8 far *d, u16 n, u16 prior
     _fmemcpy(put, d, n);
     put += n;
     finish();
-    return nb_datagram(to, m, m_length);
+    ipx_mail(to, !strcmp(slot, "MAILSLOT\\BROWSE") && !strcmp(to, my_group), m, m_length);
+    return adapters ? nb_datagram(to, m, m_length) : 0;
 }
 
 int last_error;

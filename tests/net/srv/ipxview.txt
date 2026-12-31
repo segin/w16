@@ -1,0 +1,5 @@
+#ipx only late
+#crowd 135:70
+# the list of servers, longer than one packet (70 that are not there announce themselves)
+@wait 150
+@NET VIEW

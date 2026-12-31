@@ -100,6 +100,8 @@ fi
 for kv in ${OWNRUN_SYSINI:-}; do ini SYSTEM.INI "$kv"; done
 # OWNRUN_NETCARD=LIST: SYSTEM.INI's [network drivers] netcard=, for more than one card
 [ -z "${OWNRUN_NETCARD:-}" ] || ini SYSTEM.INI "network drivers:netcard=$OWNRUN_NETCARD"
+# OWNRUN_TRANSPORT=LIST: and transport= ("none": empty)
+[ -z "${OWNRUN_TRANSPORT:-}" ] || ini SYSTEM.INI "network drivers:transport=${OWNRUN_TRANSPORT#none}"
 name=$(basename "$prog" | tr a-z A-Z)
 ini WIN.INI "windows:run=C:\\$name$args"
 for kv in ${OWNRUN_WININI:-}; do ini WIN.INI "$kv"; done

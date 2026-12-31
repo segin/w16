@@ -177,10 +177,11 @@ static int netbios_there(void)
 static int start_redirector(int full)
 {
     static char command[160], name[24], group[24], value[8];
-    int e;
+    int e, direct;
     if (full_there() || basic_there()) return ERR_ALREADY;
     if ((e = start_transports()) != 0) return e;
-    if (!netbios_there()) return ERR_NO_NETBIOS;
+    direct = !setting("network", "directhost", value, sizeof value) || is_yes(value);
+    if (!netbios_there() && !(direct && ipx_there())) return ERR_NO_NETBIOS;
     if (!setting("network", "computername", name, sizeof name)) return 2102;
     if (!setting("network", "workgroup", group, sizeof group)) strcpy(group, "WORKGROUP");
     sprintf(command, "/N:%s /G:%s", name, group);
@@ -188,6 +189,7 @@ static int start_redirector(int full)
         strcat(strcat(command, " /R:"), ini_dir());
         if (strlen(ini_dir()) > 3) command[strlen(command) - 1] = 0;
     }
+    if (!direct) strcat(command, " /D");
     e = run_own(full ? "NETFULL.EXE" : "NETRDR.EXE", command);
     if (e < 0) return 2;
     if (e) return e == 4 ? 52 : e == 1 ? ERR_NO_NETBIOS : e == 3 ? ERR_ALREADY : e == 8 ? 8 : 50;
@@ -256,7 +258,17 @@ static int stop_redirector(void)
 {
     static struct use u;
     int e, yes, i, n = 0;
-    if (*user() || !use_get(0, &u)) {
+    if (*user()) {
+        say("You are currently logged on as %s.\n", user());
+        if (!given[O_YES]) {
+            yes = ask(0, "Do you want to log off?", "", "", "");
+            if (yes < 0) return ERR_NO_ANSWER;
+            if (!yes) return DONE;
+        }
+        if ((e = logoff()) != 0 && e != DONE) return e;
+        if (*user()) return DONE;       /* (the connections are to stay) */
+    }
+    if (!use_get(0, &u)) {
         for (i = 0; !use_get(i, &u); i++) n++;
         if (n && !given[O_YES]) {
             say("You have these remote connections:\n");

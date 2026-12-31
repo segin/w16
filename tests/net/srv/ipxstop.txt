@@ -1,0 +1,4 @@
+#ipx only
+# somebody is logged on
+@NET STOP FULL /YES
+@NET START /LIST

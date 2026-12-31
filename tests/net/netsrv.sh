@@ -22,7 +22,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$1"; out=$(cd "$1" && pwd); shift
 ref=${NETSRV_REF:-$out}; mkdir -p "$ref"
 NETSRV_KEYS=${NETSRV_KEYS:-} RDR=${NETSRV_RDR:-}
-"$root/tests/mk.sh" build/dos/NETRUN.EXE build/dos/FILECLI.EXE build/dos/SMBSHARE.EXE build/dos/NETRDR.EXE build/dos/NETFULL.EXE build/dos/NETPOP.EXE build/dos/NETBEUI.EXE build/dos/PROTMAN.DOS build/dos/NDISHLP.SYS build/dos/NE2000.DOS > /dev/null
+"$root/tests/mk.sh" build/dos/NET.EXE build/dos/NETRUN.EXE build/dos/FILECLI.EXE build/dos/SMBSHARE.EXE build/dos/NETRDR.EXE build/dos/NETFULL.EXE build/dos/NETPOP.EXE build/dos/NETBEUI.EXE build/dos/PROTMAN.DOS build/dos/NDISHLP.SYS build/dos/NE2000.DOS > /dev/null
 own=${NETCMP_NET:-$root/build/dos/NET.EXE}
 secs=${NETSRV_SECS:-420}
 run() {                                 # SCRIPT ms|own
@@ -83,6 +83,20 @@ run1() {
     if [ -n "$srv" ]; then
         guests=; late=0; export LAN_SMBSRV="$srv"
         sed -i 's/ \([TX]\): \\\\SRV\\SMBT/ \1: \\\\W16HOST\\DATA/; s/READY.TXT/HELLO.TXT/' "$d/GO.BAT" "$d/NETRUN.TXT"
+    fi
+    # (#ipx: the server has IPX alone; the client IPX (tests/dos/ipxtest.asm) on that cable, NetBEUI on one that goes nowhere;
+    # "only": no NetBIOS at all)
+    if grep -qs '^#ipx' "$root/tests/net/srv/$1".[ct][lx][it]; then
+        # ("late": the server comes after the client. Windows for Workgroups' does not answer a client that came after it
+        # when that asks who has the workgroup's list, Microsoft's neither)
+        l=; ! grep -qs '^#ipx.* late' "$root/tests/net/srv/$1".[ct][lx][it] || l=start=55,
+        guests="SRV,ipx,nonbf,${l}stop=$secs,prog=$root/build/dos/SMBSHARE.EXE"
+        nasm -f bin -o "$d/IPXTEST.COM" "$root/tests/dos/ipxtest.asm"
+        extra=$extra,card2=10,file=$d/IPXTEST.COM
+        crowd=$(sed -n 's/^#crowd //p' "$root/tests/net/srv/$1".[ct][lx][it] 2>/dev/null | head -1)     # (lan.py's LAN_CROWD)
+        [ -z "$crowd" ] || export LAN_CROWD=$crowd
+        ! grep -qs '^#ipx only' "$root/tests/net/srv/$1".[ct][lx][it] || extra=$extra,transport=none
+        sed -i 's/^@ECHO OFF.*/&\nC:\\IPXTEST.COM\r/' "$d/GO.BAT"
     fi
     # (NETSRV_PM=1: w16's PROTMAN.DOS, for both)
     [ -z "${NETSRV_PM:-}" ] || extra=$extra,file=$root/build/dos/PROTMAN.DOS=WINDOWS/PROTMAN.DOS

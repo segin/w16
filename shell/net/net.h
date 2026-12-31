@@ -87,6 +87,8 @@ int popup_there(void);
 /** @brief This program's directory, with \ at its end */
 extern char own_dir[80];
 int netbeui_there(void);
+/** @brief Is there an IPX for DOS programs? (diag.c) */
+int ipx_there(void);
 int windows_there(void);
 /** @brief Runs a program of this program's directory. @return its exit code, -1: it is not there */
 int run_own(const char *name, const char *arguments);
