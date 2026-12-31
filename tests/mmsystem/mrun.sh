@@ -56,7 +56,7 @@ rm -rf "$out/run" "$out/mmp.log" "$out/MMP.ARG" "$out/drv"
 set -- -f "$dos/MMP.EXE=MMP.EXE" -f "$dos/MMC.DLL=WINDOWS/SYSTEM/MMC.DLL" \
     -i 'boot:shell=C:\MMP.EXE' -t "${MRUN_TIMEOUT:-300}" -o "$out/run"
 if [ "$mm" = w16 ]; then
-    set -- "$@" -f "$dos/MMSYSTEM.DLL=WINDOWS/SYSTEM/MMSYSTEM.DLL" \
+    set -- "$@" -i w16:MidiMapperFallback=0 -f "$dos/MMSYSTEM.DLL=WINDOWS/SYSTEM/MMSYSTEM.DLL" \
         -f "$dos/MMTASK.TSK=WINDOWS/SYSTEM/MMTASK.TSK"
 fi
 [ "${MRUN_TIMER:-ms}" = w16 ] && set -- "$@" -f "$dos/TIMER.DRV=WINDOWS/SYSTEM/TIMER.DRV"

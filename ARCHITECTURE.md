@@ -324,6 +324,7 @@ Like ReactOS, w16 user interfaces match the original Windows 3.1 UIs 1:1 whereve
   | `DesktopVersion` | 1 (on) | 0 | the version stamp in the desktop's bottom right corner, in the style of Windows 3.0's debug pre-release builds (§10.3) |
   | `ExtendedUserHeap` | 0 (off) | 0 | windows outside USER's DGROUP; can break programs that read USER's structures (§10.3) |
   | `ExtendedGdiHeap` | 0 (off) | 0 | GDI objects outside GDI's DGROUP; can break programs that read GDI's structures (§11.7) |
+  | `MidiMapperFallback` | 1 (on) | 0 | MMSYSTEM: without a `midimapper` in [drivers] the first MIDI output device takes the MIDI Mapper's place (w16 has no mapper of its own); 0: error 6 (§23) |
   | `NotepadAccelerators` | 1 (on) | 0 | w16's Notepad: later Windows' Notepad keys Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+P, Ctrl+A, Ctrl+F, shown in its menus with F1 (§15.1) |
   | `PEError` | 1 (on) | 0 | KERNEL: WinExec of a 32-bit program (a PE file) while Win32s is not installed returns 21 and starts nothing, and w16's Program Manager says so ("Cannot run ... This 32-bit program requires Win32s, which is not installed.", in its "Application Execution Error" box); 0: as 3.1, WINOLDAP runs the program's MS-DOS stub (§9.8) |
   | `PifFieldFix` | 1 (on) | 0 | w16's PIF Editor: reading a PIF writes nothing outside its text fields; 0: as 3.1, a NUL after each field that is filled to its end (§15.11) |

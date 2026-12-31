@@ -53,7 +53,7 @@ else
         -i 'sndblst.drv:port=220' -i 'sndblst.drv:int=5'
 fi
 [ -n "${MPROG_OURS:-}" ] && set -- "$@" -f "$root/build/dos/SOUNDREC.EXE=WINDOWS/SOUNDREC.EXE"
-[ "$mm" = w16 ] && set -- "$@" -f "$root/build/dos/MMSYSTEM.DLL=WINDOWS/SYSTEM/MMSYSTEM.DLL" \
+[ "$mm" = w16 ] && set -- "$@" -i w16:MidiMapperFallback=0 -f "$root/build/dos/MMSYSTEM.DLL=WINDOWS/SYSTEM/MMSYSTEM.DLL" \
     -f "$root/build/dos/MMTASK.TSK=WINDOWS/SYSTEM/MMTASK.TSK"
 export DROPIN_CONF='[sblaster]
 sbtype=sb16
