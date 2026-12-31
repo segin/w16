@@ -2133,7 +2133,15 @@ static BOOL enum_entry(ENUMERATION *en, XP x, int pass, LPCSTR name)
     tm_logical(dc, &etm.tm);
     lf_of(&etm.tm, type, &elf.lf);
     face_copy(elf.lf.lfFaceName, name);
-    en->r = ((ENUMFONTPROC)en->proc)(&elf, &etm, type, en->data);
+    {
+        WORD w[7];
+        LPVOID a = &elf, b = &etm;
+        w[0] = HIWORD((DWORD)a); w[1] = LOWORD((DWORD)a);
+        w[2] = HIWORD((DWORD)b); w[3] = LOWORD((DWORD)b);
+        w[4] = type;
+        w[5] = HIWORD(en->data); w[6] = LOWORD(en->data);
+        en->r = (int)call_program(en->proc, 7, w);
+    }
     return TRUE;
 }
 
@@ -2218,6 +2226,17 @@ static void enum_aliases(ENUMERATION *en)
     }
 }
 
+/** @brief What a printer's driver calls for each of its fonts: the program's callback, with the program's DS. */
+int __far __pascal __loadds __export enum_device(LPVOID lf, LPVOID tm, int type, struct program_enum __far *p)
+{
+    WORD w[7];
+    w[0] = HIWORD((DWORD)lf); w[1] = LOWORD((DWORD)lf);
+    w[2] = HIWORD((DWORD)tm); w[3] = LOWORD((DWORD)tm);
+    w[4] = type;
+    w[5] = HIWORD((DWORD)p->data); w[6] = LOWORD((DWORD)p->data);
+    return (int)call_program(p->proc, 7, w);
+}
+
 /**
  * @brief The enumeration, while nothing is freed.
  * @param hdc  the DC
@@ -2243,7 +2262,10 @@ static int enum_all(HDC hdc, LPCSTR face, FARPROC proc, DWORD data)
        their type is DEVICE_FONTTYPE, the driver's to say) */
     if (dc->flags & DCF_PRINTER) {
         DRVENUMDFONTS list = (DRVENUMDFONTS)dc->dev->fn[DRV_ENUMDFONTS];
-        if (list && !(int)list(dc->lpPDevice, face, proc, (LPVOID)data))
+        struct program_enum p;
+        p.proc = proc;
+        p.data = (LPVOID)data;
+        if (list && !(int)list(dc->lpPDevice, face, (FARPROC)enum_device, &p))
             return 0;
     }
     en.hdc = hdc;

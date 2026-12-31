@@ -92,6 +92,7 @@ void desk_init(void);
 void desk_paint(HDC dc, const RECT __far *r);
 int border_width(int n);                /* init.c: the frame's metrics; n clamped */
 extern int  __far __cdecl call_enumproc(WNDENUMPROC f, HWND, LPARAM);
+extern int  __far __cdecl call_grayproc(FARPROC f, HDC, LPARAM, int);
 extern LONG __far __cdecl call_hookproc(HOOKPROC f, int code, WPARAM, LPARAM);
 extern void __far __cdecl keybd_event_entry(void);   /* KEYBOARD's event procedure */
 extern void __far __cdecl mouse_event_entry(void);   /* MOUSE's event procedure */

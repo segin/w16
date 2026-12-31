@@ -713,7 +713,7 @@ BOOL WINAPI GrayString(HDC hdc, HBRUSH br, GRAYSTRINGPROC f, LPARAM data, int n,
     SetTextColor(mem, RGB(0, 0, 0));
     SetBkColor(mem, RGB(255, 255, 255));
     if (f)
-        ((BOOL (__far __pascal *)(HDC, LPARAM, int))f)(mem, data, n);
+        call_grayproc((FARPROC)f, mem, data, n);
     else
         TextOut(mem, 0, 0, (LPCSTR)data, n);
     gray_text(mem, hdc, x, y, cx, cy);

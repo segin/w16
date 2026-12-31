@@ -168,3 +168,35 @@ global %1
         HEAP_CALL _lh_free, LOCALFREE, 8
 ; @brief WORD lh_size(WORD sel, WORD h): LocalSize.
         HEAP_CALL _lh_size, LOCALSIZE, 8
+
+; @brief DWORD __cdecl __far call_program(FARPROC f, WORD n, const WORD __far *w): a program's callback, Pascal, with n
+;        words pushed in their order. DS and AX are the program's data segment, its SS: a callback that is neither
+;        exported nor made with MakeProcInstance takes them for its own ("mov ax,ds ... mov ds,ax"), and 3.1 gives
+;        them whatever DS its caller had (GD22; GitHub issue 2: GDI's DS had the program write into GDI).
+global _call_program
+_call_program:
+        push bp
+        mov bp, sp
+        push si
+        push di
+        push ds
+        push es
+        mov cx, [bp + 10]
+        lds si, [bp + 12]
+        jcxz .go
+.push:  lodsw
+        push ax
+        loop .push
+        ; (ES as well, as 3.1)
+.go:    mov ax, ss
+        mov ds, ax
+        mov es, ax
+        call far [bp + 6]
+        cld
+        lea sp, [bp - 8]
+        pop es
+        pop ds
+        pop di
+        pop si
+        pop bp
+        retf

@@ -298,6 +298,10 @@ typedef WORD (__far __pascal *DRVDEVBMBITS)(LPVOID, WORD, WORD, WORD, LPVOID, LP
 typedef WORD (__far __pascal *DRVSETDIBTODEV)(LPVOID, WORD, WORD, WORD, WORD, LPRECT,
                                               DRAWMODE __far *, LPVOID, LPVOID, LPVOID);
 typedef WORD (__far __pascal *DRVENUMOBJ)(LPVOID, WORD, FARPROC, LPVOID);
+/* entry.asm: a program's callback with its own DS; the words as they are pushed. Never call one directly. */
+extern DWORD __cdecl __far call_program(FARPROC f, WORD n, const WORD __far *w);
+/* what a driver's own list calls: the program's callback behind GDI's */
+struct program_enum { FARPROC proc; LPVOID data; };
 typedef WORD (__far __pascal *DRVENUMDFONTS)(LPVOID, LPCSTR, FARPROC, LPVOID);
 
 /* RealizeObject styles (DDK) */

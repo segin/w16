@@ -25,6 +25,7 @@ BOOL def_settext(PWND w, LPCSTR s);             /* win.c */
 LONG def_gettextlength(PWND w);
 void minmax(PWND w, MINMAXINFO __far *mm);
 HBRUSH sys_brush(HBRUSH b);                     /* rect.c */
+void menu_cancel(HWND h);
 void menu_track_bar(HWND h, char key);          /* menu.c */
 void menu_track_point(HWND h, POINT pt);
 void menu_track_sys(HWND h);
@@ -723,6 +724,11 @@ LRESULT WINAPI DefWindowProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_SETCURSOR:
         return def_setcursor(h, w, wp, lp);
+    case WM_CANCELMODE:                 /* (3.1 SDK; US64) */
+        menu_cancel(h);
+        if (GetCapture() == h)
+            ReleaseCapture();
+        break;
     case WM_MOUSEACTIVATE:
         r = (w->style & WS_CHILD) && w->hwndParent ?
             send_message(w->hwndParent, WM_MOUSEACTIVATE, wp, lp) : 0;

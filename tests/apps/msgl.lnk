@@ -1,0 +1,4 @@
+# MSGL.EXE (tests/apps/msgl.c)
+@tests/apps/app.lnk
+import MSGD_ON MSGD.3
+import MSGD_LINE MSGD.4

@@ -3756,6 +3756,31 @@ $(DOS)/GD19.EXE: $(B)/tests/start.o $(B)/tests/gd19.o $(B)/gdi/i4.o tests/apps/a
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/fn.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/gd19.map file { $(B)/tests/start.o $(B)/tests/gd19.o $(B)/gdi/i4.o }
+# MSGL.EXE, MSGD.DLL: a program's messages about menus, keys and activation, written down (tests/apps/msgl.c, msgd.c)
+dos: $(DOS)/MSGL.EXE $(DOS)/MSGD.DLL
+$(DOS)/MSGD.DLL: $(B)/tests/dllstart.o $(B)/tests/dll/msgd.o tests/apps/dll.lnk tests/apps/msgd.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/msgd.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/msgd.map file { $(B)/tests/dllstart.o $(B)/tests/dll/msgd.o }
+$(DOS)/MSGL.EXE: $(B)/tests/start.o $(B)/tests/msgl.o tests/apps/app.lnk tests/apps/msgl.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/msgl.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/msgl.map file { $(B)/tests/start.o $(B)/tests/msgl.o }
+# US64.EXE: whose menu SC_KEYMENU opens; who is active after a DestroyWindow (tests/apps/us64.c)
+dos: $(DOS)/US64.EXE
+$(DOS)/US64.EXE: $(B)/tests/start.o $(B)/tests/us64.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/us64.map file { $(B)/tests/start.o $(B)/tests/us64.o }
+# GD22.EXE: whose DS a callback gets that is not exported (tests/apps/gd22.c, gd22s.asm; GitHub issue 2)
+dos: $(DOS)/GD22.EXE
+$(B)/tests/gd22s.o: tests/apps/gd22s.asm
+	@mkdir -p $(@D)
+	$(NASM) $(NFLAGS) -o $@ $<
+$(DOS)/GD22.EXE: $(B)/tests/start.o $(B)/tests/gd22.o $(B)/tests/gd22s.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/gd22.map file { $(B)/tests/start.o $(B)/tests/gd22.o $(B)/tests/gd22s.o }
 # GD21.EXE: vector fonts: sizes, the mapper, glyphs, styles, angles, the text
 # calls (tests/apps/gd21.c; the boot-test case gdivector)
 gdprobes: $(DOS)/GD21.EXE

@@ -2310,7 +2310,7 @@ HRGN GDIAPI CreatePolyPolygonRgn(const POINT __far *pts, const int __far *counts
  */
 void GDIAPI LineDDA(int x1, int y1, int x2, int y2, FARPROC fn, DWORD data) /* GDI.100 */
 {
-    typedef void (__far __pascal *DOTPROC)(int, int, DWORD);
+    WORD w[4];
     long dx = (long)x2 - x1, dy = (long)y2 - y1, i, e;
     int sx = dx < 0 ? -1 : 1, sy = dy < 0 ? -1 : 1;
     long ax = dx * sx, ay = dy * sy, n = max(ax, ay), side = min(ax, ay);
@@ -2321,7 +2321,8 @@ void GDIAPI LineDDA(int x1, int y1, int x2, int y2, FARPROC fn, DWORD data) /* G
     e = dy >= 0 ? n - 1 : n;
     for (i = 0; i < n; i++) {
         BOOL both;
-        ((DOTPROC)fn)(x1, y1, data);
+        w[0] = x1; w[1] = y1; w[2] = HIWORD(data); w[3] = LOWORD(data);
+        call_program(fn, 4, w);
         e += 2 * side;
         both = e >= 2 * n;
         if (both)

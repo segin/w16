@@ -1150,8 +1150,8 @@ void destroy_abandoned(HWND h)
  *        open one; else the first icon (3.1: Clock minimised from WIN.INI's
  *        load=, Notepad from run= closed: Program Manager active, not Clock.
  *        w16 activated the icon, and keys went to it: after a screen saver's
- *        end the program the user was in had lost them). UNVERIFIED: an owned
- *        popup's turn.
+ *        end the program the user was in had lost them). An owned popup's
+ *        owner comes first: destroy_window.
  * @param hq the queue of the program whose window has gone, or 0
  * @return the window, 0 if there is none
  */
@@ -1269,6 +1269,23 @@ BOOL destroy_window(HWND h)
     hadfocus = in_tree(h, hwndFocus);
     if (is_visible(w) && !hide_dying(h, parent))
         return TRUE;
+    /* the active window's owner becomes active, before the window goes, if it
+       can be, else the program's next window (3.1: US64; GitHub issue 2's
+       program, whose tool window became active after a box instead of its
+       main window). Another program's comes afterwards: see above */
+    if ((w = valid_wnd(h)) != 0 && h == hwndActive && !(w->style & WS_CHILD)) {
+        PWND ow = valid_wnd(w->hwndOwner);
+        act_hq = w->hq;
+        if (ow && (ow->style & (WS_VISIBLE | WS_DISABLED)) == WS_VISIBLE)
+            next = w->hwndOwner;
+        else
+            next = next_after_destroy(act_hq);
+        if (next && next != h && PW(next)->hq == act_hq) {
+            activate_window(next, FALSE);
+            if (!valid_wnd(h))
+                return TRUE;
+        }
+    }
     if (in_tree(h, hwndCapture))
         ReleaseCapture();               /* the input queue goes back with it */
     w = valid_wnd(hwndActive);

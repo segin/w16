@@ -2158,6 +2158,18 @@ static void play_restore(HDC h, const PLAYDC *s)
     dc_rao_invalidate(dc);
 }
 
+/** @brief EnumMetaFile's callback for one record. @return its answer */
+static int call_record(MFENUMPROC proc, HDC h, HANDLE __far *ht, METARECORD __far *rec, int n, DWORD lp)
+{
+    WORD w[8];
+    w[0] = (WORD)h;
+    w[1] = HIWORD((DWORD)ht); w[2] = LOWORD((DWORD)ht);
+    w[3] = HIWORD((DWORD)rec); w[4] = LOWORD((DWORD)rec);
+    w[5] = n;
+    w[6] = HIWORD(lp); w[7] = LOWORD(lp);
+    return (int)call_program((FARPROC)proc, 8, w);
+}
+
 /**
  * @brief Plays the records one by one, or gives them to a callback; each as
  *        a copy (it may cross 64K; GD9: EnumMetaFile's callback gets a
@@ -2195,7 +2207,7 @@ static BOOL play_records(HDC h, const MFBITS *b, HANDLE __far *ht, WORD n, MFENU
         }
         huge_copy(rec, 0, b->mh, at * 2, size * 2);
         if (proc)
-            ok = proc(h, ht, rec, n, lp) != 0;
+            ok = call_record(proc, h, ht, rec, n, lp) != 0;
         else
             PlayMetaFileRecord(h, ht, rec, n);
     }

@@ -160,6 +160,19 @@ CALLBACK _call_enumproc
         TASK_DATA ax
         CALLBACK_END
 
+; @brief int __cdecl __far call_grayproc(FARPROC f, HDC, LPARAM, int): GrayString's output function, with the caller's
+;        data segment as a hook procedure is (GD22).
+; @param f   [bp+6] the procedure
+; @param hdc [bp+10], data [bp+12], count [bp+16]
+; @return AX the procedure's
+CALLBACK _call_grayproc
+        push word [bp + 10]             ; hdc
+        push word [bp + 14]             ; data high
+        push word [bp + 12]             ; data low
+        push word [bp + 16]             ; count
+        TASK_DATA ax
+        CALLBACK_END
+
 ; ---- the drivers' events ----
 
 ; @brief An event procedure USER gives a driver (KEYBOARD.Enable, MOUSE.Enable):

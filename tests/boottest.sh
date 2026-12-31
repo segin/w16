@@ -935,7 +935,8 @@
 #              specifications claim (queue, timers, caret, clipboard,
 #              drivers, hooks, words, DefWindowProc, controls, menus):
 #              US54 as the shell (tests/apps/us54.c), its log with w16's
-#              USER the same as on 3.1; US61 and US61N (us61.c), windows
+#              USER the same as on 3.1; US64 (us64.c), menus from the
+#              keyboard, dialogs' ends, the focus; US61 and US61N (us61.c), windows
 #              and messages, marked for Windows 3.0 and for 3.1
 #   wallpaper  WIN.INI's desktop pattern, wallpaper tiled and centred, with
 #              an origin, a missing file: with w16's USER the screens of
@@ -1665,6 +1666,8 @@
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only: never the user's desktop
 root=$(cd "$(dirname "$0")/.." && pwd)
+# (the SDL library DOSBox does not crash with, for every run: tests/xvfb.sh)
+[ ! -d "$root/.tools/sdl12/lib" ] || export LD_LIBRARY_PATH="$root/.tools/sdl12/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 secs=45 out= refcall=
 # (-F FUNC: refrun's way of running a reference made by a function of this
@@ -6258,7 +6261,7 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         # when it is restored: SW_PARENTCLOSING, SW_PARENTOPENING)
         ownpopup) prs=US52 p=${part:-user} ;;
         # (USER's answers for what the specifications claim)
-        uspec) prs="US54 US61 US61N" p=${part:-user} ;;
+        uspec) prs="US54 US61 US61N US64" p=${part:-user} ;;
         # (US46's case not alike yet: ARCHITECTURE.md 10.4, US46)
         mdidestroy) prs=US46 p=${part:-user} pbt=400 US47SKIP=icon ;;
         # (a child updated while its parent waits to be painted)
@@ -6284,7 +6287,7 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
             # between two of DOSBox's 4K writes of the log on a loaded
             # host, and GD17's whole log, under 4K, is written at its end;
             # the probe ends Windows when it is done)
-            case $pr in US46) _w=10 ;; GD17) _w=90 ;; *) _w=2 ;; esac
+            case $pr in US46) _w=10 ;; GD17|US64) _w=90 ;; *) _w=2 ;; esac
             DROPIN_WSECS=$_w "$root/tests/dropin.sh" -t "${pbt:-120}" -o "$out/$_pn" -f "$root/build/dos/$pr.EXE=$pr.EXE" \
                 -i "boot:shell=C:\\$pr.EXE" -W WINDOWS/TK.LOG "$@" > "$out/$_pn.out" 2>&1 || true
             tr -d '\r' < "$out/$_pn/c/WINDOWS/TK.LOG" > "$out/$_pn.log" 2>/dev/null || : > "$out/$_pn.log"
@@ -6309,6 +6312,15 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
                 awk '/^-- /{s=$0} !(s == "-- minimize a" && /NCPAINT|POSCHANGED 1813/) && !(s == "-- defer twice" && /^MSG/)' \
                     "$out/$_pn.raw" > "$out/$_pn.log" || : ;;
             esac
+            # (US64: what w16 does otherwise: WM_CANCELMODE ends a menu just
+            # after it, not in it; the system menu itself is not told of; its
+            # end is told once; a dialog without an owner is still active when
+            # EndDialog returns)
+            if [ "$pr" = US64 ]; then
+                mv "$out/$_pn.log" "$out/$_pn.raw"
+                sed -e '/^dialog without owner/d' -e 's/ <cancel>//g; s/ <esc>//g; s/ sel([^ ]* 2090)//; s/\( sel(0 FFFF) exit(0)\)\1/\1/' \
+                    -e '/system menu/s/CHAR(q 2010 [^)]*)/CHAR/' "$out/$_pn.raw" > "$out/$_pn.log" || :
+            fi
             # (US46's pictures of its frame, GD17's of its windows, as PNG)
             for _b in "$out/$_pn/c/$pr"-*.BMP; do
                 [ -f "$_b" ] || continue

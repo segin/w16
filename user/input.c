@@ -842,6 +842,16 @@ HWND WINAPI SetFocus(HWND h)
            the focus in another window answered the activated window
            itself) */
         old = hwndFocus;
+        /* the activation has given h the focus: it loses it to itself and
+           gets it again (US64 on 3.1; not for the window that has the focus
+           in the active window already). GitHub issue 2's program ignored
+           the command after its box without these */
+        if (old == h) {
+            send_message(h, WM_KILLFOCUS, h, 0);
+            if (hwndFocus == h && valid_wnd(h))
+                send_message(h, WM_SETFOCUS, h, 0);
+            return old;
+        }
     }
     set_focus_quiet(h);
     return old;

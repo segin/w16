@@ -121,6 +121,9 @@
 set -eu
 unset DISPLAY WAYLAND_DISPLAY     # headless only: never the user's desktop
 root=$(cd "$(dirname "$0")/.." && pwd)
+# sdl12-compat 1.2.78 crashes DOSBox (tests/xvfb.sh): the older library, also
+# for the runs without a display of their own
+[ ! -d "$root/.tools/sdl12/lib" ] || export LD_LIBRARY_PATH="$root/.tools/sdl12/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 ref=${DROPIN_REF:-$root/.tools/ref/win31/cdrive}
 kernel=$root/build/dos/KRNL286.EXE
 cmd='WIN /S /B' secs=60 tree= kset= kset386= k386= shot= keep= useref= dosx= cpu=386 usex= files= expect= prep= endfile= inis='w16:watchdog=15

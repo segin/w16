@@ -1871,7 +1871,14 @@ typedef struct MLOOP {
     BOOL   track;               /* TrackPopupMenu's: a release outside it
                                    ends it too, but within keep (US62) */
     RECT   keep;                /* its rectangle (screen; empty: none) */
+    BOOL   told;                /* the owner was told that it begins */
 } MLOOP;
+
+/** The loop that runs, for WM_CANCELMODE. */
+static MLOOP __far *running;
+/** A menu loop on a window's bar begins and ends (no names in 3.1's SDK). */
+#define WM_LOOPBEGINS 0x0211
+#define WM_LOOPENDS   0x0212
 
 /** WM_MENUSELECT's flags as the menu closes. */
 #define SEL_CLOSED   0xFFFF
@@ -1890,7 +1897,7 @@ static void tell(MLOOP *l, HMENU h, int i)
         return;
     it = item_at(m, i);
     send_message(l->owner, WM_MENUSELECT, it->id,
-                 MAKELONG(it->flags | (l->mouse ? MF_MOUSESELECT : 0), h));
+                 MAKELONG(it->flags | (l->mouse ? MF_MOUSESELECT : 0) | (l->sysmenu ? MF_SYSMENU : 0), h));
 }
 
 /** @brief Tells the owner what is selected again once a popup has closed: the
@@ -2387,20 +2394,51 @@ static int mnemonic(LPMENU m, char c)
     return -1;
 }
 
+/**
+ * @brief A character that names no item: the owner says what to do (WM_MENUCHAR;
+ *        US64 on 3.1, answers in the bar, a popup and the system menu).
+ * @param h the menu it was typed in
+ * @return the item to take, -1 for none: the menu stays, or ends if that was the
+ *         answer
+ */
+static int ask_owner(MLOOP *l, char c, HMENU h)
+{
+    DWORD r = l->quiet ? 0 : send_message(l->owner, WM_MENUCHAR, (BYTE)c,
+                                          MAKELONG((l->in.menu ? MF_POPUP : 0) | (l->sysmenu ? MF_SYSMENU : 0), h));
+    if (HIWORD(r) == 2 && has_item(valid_menu(h), LOWORD(r)))
+        return LOWORD(r);
+    if (HIWORD(r) == 1 || !valid_wnd(l->owner) || !valid_menu(h))
+        l->done = TRUE;
+    else
+        MessageBeep(0);
+    return -1;
+}
+
+/** @brief An item of the bar taken by its letter: its popup opened with the
+ *         first item selected, or it is chosen. */
+static void take_bar_item(MLOOP *l, int i)
+{
+    if (i == l->barsel)
+        open_barsel(l);
+    else
+        enter_bar(l, i, TRUE);
+    if (!l->in.menu)
+        choose(l, l->bar, i);
+}
+
 /** @brief A character: the item it names, selected and chosen or opened. */
 static void menu_char(MLOOP *l, char c)
 {
-    LPMENU m = valid_menu(l->in.menu ? l->in.menu : l->bar);
+    HMENU h = l->in.menu ? l->in.menu : l->bar;
+    LPMENU m = valid_menu(h);
     int i;
     if (!m)
         return;
     i = mnemonic(m, c);
-    if (i < 0) {
-        l->done = !l->in.menu;
+    if (i < 0 && (i = ask_owner(l, c, h)) < 0)
         return;
-    }
     if (!l->in.menu) {
-        select_bar(l, i, TRUE);
+        take_bar_item(l, i);
         return;
     }
     select_popup_item(l, i);
@@ -2733,6 +2771,26 @@ static BOOL left_press(UINT msg)
            msg == WM_NCLBUTTONDOWN || msg == WM_NCLBUTTONDBLCLK;
 }
 
+/** @brief The menu has closed. */
+static void tell_end(MLOOP *l)
+{
+    if (!l->quiet && valid_wnd(l->owner))
+        send_message(l->owner, WM_MENUSELECT, 0, MAKELONG(SEL_CLOSED, 0));
+    if (l->told && valid_wnd(l->owner))
+        send_message(l->owner, WM_LOOPENDS, 0, 0);
+}
+
+/** @brief DefWindowProc's WM_CANCELMODE: a menu of the window closes, nothing
+ *         chosen (3.1: US64). @param h the window */
+void menu_cancel(HWND h)
+{
+    if (running && running->owner == h && !running->done) {
+        running->result = 0;
+        running->done = TRUE;
+        PostMessage(h, WM_NULL, 0, 0);          /* the loop looks */
+    }
+}
+
 /**
  * @brief The loop: messages for the menu are read here; others are passed on.
  *        Then the menu closes, and the command chosen is posted.
@@ -2740,6 +2798,7 @@ static BOOL left_press(UINT msg)
 static void run_menu(MLOOP *l)
 {
     HWND oldcap = GetCapture();
+    MLOOP __far *outer = running;
     MSG msg, raw;
     raw.message = 0;
     /* the arrow while a menu is up, whatever the window under it chose
@@ -2748,6 +2807,7 @@ static void run_menu(MLOOP *l)
        cursor, US2). The caret goes on blinking (3.1: Notepad's caret seen
        both on and off while its Help menu is up) */
     menu_mode++;
+    running = l;
     SetCursor(load_icon_cursor(0, IDC_ARROW, TRUE));
     while (!l->done) {
         if (!GetMessage(&msg, 0, 0, 0)) {
@@ -2765,12 +2825,12 @@ static void run_menu(MLOOP *l)
         if (!valid_wnd(l->owner))
             break;
     }
+    running = outer;
     close_popup(l);
     set_sysinv(l, FALSE);
     if (!l->sysmenu && valid_menu(l->bar) && valid_wnd(l->owner))
         select_bar(l, -1, FALSE);
-    if (!l->quiet && valid_wnd(l->owner))
-        send_message(l->owner, WM_MENUSELECT, 0, MAKELONG(SEL_CLOSED, 0));
+    tell_end(l);
     if (oldcap)
         SetCapture(oldcap);
     menu_mode--;
@@ -2791,6 +2851,15 @@ static void begin(MLOOP *l, HWND h)
     l->in.sel = -1;
 }
 
+/** @brief Tells the owner that a menu loop on its bar or system menu begins
+ *         (US64 on 3.1: before WM_INITMENU). UNVERIFIED: for TrackPopupMenu,
+ *         nothing is sent there. */
+static void tell_begin(MLOOP *l)
+{
+    l->told = TRUE;
+    send_message(l->owner, WM_LOOPBEGINS, 0, 0);
+}
+
 /** @brief Readies a menu loop on a window's menu bar, and tells the window
  *         (WM_INITMENU). @return FALSE without a menu bar */
 static BOOL begin_bar(MLOOP *l, HWND h)
@@ -2802,6 +2871,7 @@ static BOOL begin_bar(MLOOP *l, HWND h)
     l->bar = (HMENU)w->hMenu;
     if (!(w->style & WS_CHILD))
         l->menubar = l->bar;
+    tell_begin(l);
     send_message(h, WM_INITMENU, (WPARAM)l->bar, 0);
     return valid_menu(l->bar) != 0;
 }
@@ -2820,6 +2890,7 @@ static void track_sysmenu(HWND h, BOOL first)
     if (!(w->style & WS_CHILD))
         l.menubar = (HMENU)w->hMenu;
     sysmenu_states(w, l.bar);
+    tell_begin(&l);
     send_message(h, WM_INITMENU, (WPARAM)l.bar, 0);
     select_bar(&l, 0, TRUE);
     if (first)
@@ -2846,6 +2917,13 @@ void menu_track_icon(HWND h)
  * Alt+Space, or Alt (F10) alone in a window without a menu bar: the system
  * menu. Alt+letter without a menu bar used to open it as well, so Alt+H in a
  * dialog or in Clock put up the system menu.
+ *
+ * It is the active window's menu, whichever window got the message (US64 on 3.1;
+ * GitHub issue 2's program activates its main window in its tool window's
+ * WM_SYSKEYDOWN, and the SC_KEYMENU then comes to the tool window). Not for a
+ * child's own system menu (Alt+- in an MDI child: boot test mdimax).
+ * UNVERIFIED: with another program's window active; w16 takes the window's own
+ * then.
  * @param h   the window
  * @param key the key; 0: Alt or F10 alone; ' ': the system menu
  */
@@ -2856,17 +2934,31 @@ void menu_track_bar(HWND h, char key)
     int i;
     if (!w)
         return;
+    if (!(w->style & WS_CHILD) && h != hwndActive && valid_wnd(hwndActive) && PW(hwndActive)->hq == w->hq) {
+        h = hwndActive;
+        w = PW(h);
+    }
     if (key == ' ' || (!key && (w->style & WS_SYSMENU) && !valid_menu((HMENU)w->hMenu))) {
         track_sysmenu(h, TRUE);
         return;
     }
     i = 0;
-    if (!begin_bar(&l, h) || (key && (i = mnemonic(valid_menu(l.bar), key)) < 0)) {
+    if (!begin_bar(&l, h)) {
+        /* (a window with only a system menu is told all the same: 3.1, US64) */
+        if (key && (w = valid_wnd(h)) != 0 && (w->style & WS_SYSMENU) && !valid_menu((HMENU)w->hMenu))
+            send_message(h, WM_INITMENU, (WPARAM)sysmenu_of(w), 0);
         if (key)
             MessageBeep(0);
         return;
     }
-    enter_bar(&l, i, key != 0);
+    if (key && (i = mnemonic(valid_menu(l.bar), key)) < 0 && (i = ask_owner(&l, key, l.bar)) < 0) {
+        tell_end(&l);
+        return;
+    }
+    if (key)
+        take_bar_item(&l, i);
+    else
+        enter_bar(&l, i, FALSE);
     run_menu(&l);
 }
 
@@ -2876,8 +2968,12 @@ void menu_track_bar(HWND h, char key)
 void menu_track_bar_at(HWND h, int i)
 {
     MLOOP l;
-    if (!begin_bar(&l, h) || !has_item(valid_menu(l.bar), i))
+    if (!begin_bar(&l, h))
         return;
+    if (!has_item(valid_menu(l.bar), i)) {
+        tell_end(&l);
+        return;
+    }
     enter_bar(&l, i, TRUE);
     run_menu(&l);
 }
@@ -2893,8 +2989,10 @@ void menu_track_point(HWND h, POINT pt)
     l.menubar = l.bar;
     l.mouse = TRUE;
     i = bar_item_under(&l, pt);
-    if (i < 0)
+    if (i < 0) {
+        tell_end(&l);
         return;
+    }
     select_bar(&l, i, TRUE);
     run_menu(&l);
 }

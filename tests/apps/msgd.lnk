@@ -1,0 +1,7 @@
+# MSGD.DLL (tests/apps/msgd.c), the message logger
+@tests/apps/dll.lnk
+option modname=MSGD
+export MSGD_SENT.1
+export MSGD_TAKEN.2
+export MSGD_ON.3
+export MSGD_LINE.4

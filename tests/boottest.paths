@@ -170,6 +170,7 @@ msdos/                  cpuflags qemubox win386hdd
 win386/vserver/          vserver vserverlan vredirlan
 win386/vredir/           vredir vredirlan
 win386/vxd/vnetsup*      vnetsup
+win386/vxd/vnetbios*     vnetbios
 win386/ifsmgr/           ifsmgr
 win386/tcpip/            tcpip
 win386/ndis/             tcpip
@@ -186,6 +187,13 @@ shell/winsetup/          winsetup
 assets/setup/            winsetup
 drivers/himem/           himem win386xms qemubox
 drivers/ramdrive/        ramdrive
+# the network in DOS and W16NET.DRV: no boot-test case; tests/net/netsrv.sh,
+# tests/smb/dosnet.sh and tests/smb/clirun.sh are run by hand
+drivers/ndishlp/         -
+drivers/ne2000/          -
+drivers/network/         -
+drivers/protman/         -
+shell/net/               -
 tests/dossys.sh          ifshlp ramdrive
 win386/vxd/blockdev*     blockdev int13
 win386/vxd/vcd*          vcd comm commuser commall mouse mouseall

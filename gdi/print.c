@@ -25,7 +25,6 @@
 
 #define SP_ERROR (-1)
 
-typedef BOOL (__far __pascal *ABORTPROC)(HDC, int);
 
 BOOL GDIAPI PlayMetaFile(HDC, HANDLE);
 BOOL GDIAPI DeleteMetaFile(HANDLE);
@@ -58,9 +57,12 @@ BOOL dc_abort(HDC hdc, int err)
 {
     LPDC dc = dc_get(hdc);
     FARPROC f = dc ? dc->lpfnPrint : 0;
+    WORD w[2];
     if (!f)
         return TRUE;
-    return ((ABORTPROC)f)(hdc, err);
+    w[0] = (WORD)hdc;
+    w[1] = err;
+    return (BOOL)call_program(f, 2, w);
 }
 
 /** @brief The same with no error to tell (the spooler, as data goes out). */
@@ -554,6 +556,15 @@ int GDIAPI SetEnvironment(LPCSTR port, const void __far *env, WORD n) /* GDI.132
     return n;
 }
 
+/** @brief What the driver calls for each object: the program's callback, with the program's DS. */
+int __far __pascal __loadds __export enum_object(LPVOID obj, struct program_enum __far *p)
+{
+    WORD w[4];
+    w[0] = HIWORD((DWORD)obj); w[1] = LOWORD((DWORD)obj);
+    w[2] = HIWORD((DWORD)p->data); w[3] = LOWORD((DWORD)p->data);
+    return (int)call_program(p->proc, 4, w);
+}
+
 /**
  * @brief EnumObjects: a device's pens or brushes, as its driver lists them
  *        (GD20: 80 pens and 221 brushes on the VGA).
@@ -567,5 +578,8 @@ int GDIAPI EnumObjects(HDC hdc, int type, FARPROC proc, DWORD data) /* GDI.71 */
 {
     LPDC dc = dc_get(hdc);
     DRVENUMOBJ fn = dc ? (DRVENUMOBJ)dc->dev->fn[DRV_ENUMOBJ] : 0;
-    return fn && proc ? (int)fn(dc->lpPDevice, type, proc, (LPVOID)data) : 0;
+    struct program_enum p;
+    p.proc = proc;
+    p.data = (LPVOID)data;
+    return fn && proc ? (int)fn(dc->lpPDevice, type, (FARPROC)enum_object, &p) : 0;
 }

@@ -891,6 +891,15 @@ int dialog_run(HWND dlg, HWND owner, HWND focus)
     return modal_loop(dlg, owner);
 }
 
+/** @brief A modal dialog is to come: the owner drops what it is at (3.1:
+ *         MSGL.EXE's log of GitHub issue 2's program, before the dialog's
+ *         WM_NCCREATE). UNVERIFIED for MessageBox. */
+static void cancel_owner(HWND owner)
+{
+    if (owner && valid_wnd(owner))
+        send_message(owner, WM_CANCELMODE, 0, 0);
+}
+
 /** @brief USER.240. @return EndDialog's code; -1 if there is no dialog, also
  *         for a template cut short */
 int WINAPI DialogBoxIndirectParam(HINSTANCE hinst, HGLOBAL ht, HWND owner, DLGPROC proc, LPARAM param)
@@ -899,6 +908,7 @@ int WINAPI DialogBoxIndirectParam(HINSTANCE hinst, HGLOBAL ht, HWND owner, DLGPR
     HWND h;
     if (!t)
         return -1;
+    cancel_owner(owner);
     h = template_ok(t) ? create_dialog(hinst, t, owner, proc, param, TRUE) : 0;
     GlobalUnlock(ht);
     return h ? modal_loop(h, owner) : -1;
@@ -913,7 +923,9 @@ int WINAPI DialogBoxIndirect(HINSTANCE hinst, HGLOBAL ht, HWND owner, DLGPROC pr
 /** @brief USER.239. @return EndDialog's code; -1 if there is no dialog */
 int WINAPI DialogBoxParam(HINSTANCE hinst, LPCSTR name, HWND owner, DLGPROC proc, LPARAM param)
 {
-    HWND h = resource_dialog(hinst, name, owner, proc, param, TRUE);
+    HWND h;
+    cancel_owner(owner);
+    h = resource_dialog(hinst, name, owner, proc, param, TRUE);
     return h ? modal_loop(h, owner) : -1;
 }
 
@@ -927,7 +939,10 @@ int WINAPI DialogBox(HINSTANCE hinst, LPCSTR name, HWND owner, DLGPROC proc)
  * @brief USER.88.
  *
  * The owner is enabled before the dialog hides, so the activation goes back to
- * it (ShellAbout's dialog left Program Manager inactive and deaf otherwise); a
+ * it (ShellAbout's dialog left Program Manager inactive and deaf otherwise), and
+ * made active first, also when it is disabled (3.1: US64; GitHub issue 2's
+ * program disables its windows itself around a box, and w16 made Program Manager
+ * active, the program then ignoring its next command); a
  * dialog its program hid already (Program Manager's Run, before WinExec) is not
  * active and gives nothing.
  */
@@ -944,6 +959,8 @@ void WINAPI EndDialog(HWND h, int code)
         return;
     if ((modal & IS_ENABLING) && w->hwndOwner && valid_wnd(w->hwndOwner))
         EnableWindow(w->hwndOwner, TRUE);
+    if ((w = valid_wnd(h)) != 0 && h == GetActiveWindow() && valid_wnd(w->hwndOwner))
+        SetActiveWindow(w->hwndOwner);
     ShowWindow(h, SW_HIDE);
     PostMessage(h, WM_NULL, 0, 0);      /* wake the modal loop */
 }
