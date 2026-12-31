@@ -8,6 +8,17 @@
 3 RCDATA { "three\0" }
 REAL RCDATA { "real\0" }
 1 15 "tk74nt.bin"
+1 32513 { "level\0" }
+2 32513 { "lower\0" }
+1 32514 { "wave\0" }
+1 32516 { "c1\0" }
+2 32516 { "c2\0" }
+3 32516 { "c3\0" }
+1 32517 { "d1\0" }
+2 32517 { "d2\0" }
+C9 32516 { "c9\0" }
+1 MYTYPE { "mine\0" }
+LEVELS MYTYPE { "myname\0" }
 
 1 DIALOG 10, 10, 120, 40
 STYLE WS_POPUP | WS_CAPTION

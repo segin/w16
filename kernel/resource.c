@@ -355,75 +355,95 @@ void rsrc_free(module FAR *m)
    (also for a NULL hInstance). hInstance or hModule. */
 /* The name table (resource type 15; Windows 3.0's resource compiler made
    one, and programs linked for 3.0 ask for their resources by the names
-   in it: the Entertainment Pack setups' dialogs). Its entries: a length
-   word (the whole entry), the resource's integer type, its id (8000h
-   set for an integer id), a NUL-terminated type name, the NUL-terminated
-   resource name; a length of 0 ends it. Observed on 3.1 (TK74): a name
-   asked for with an integer type is looked up there first, before the
-   module's named resources ("REAL" in both found the table's); names
-   match whatever their case on either side; the entry's type must be
-   the type asked for; its type name does not matter; the id is taken as
-   it stands, so one without 8000h finds nothing, nor does one the
-   module does not have. Returns the integer id (8000h | n), or 0.
-   UNVERIFIED: a named type (TK74 had no named type to find). */
-static u16 nametable_id(module FAR *m, const char FAR *name, u16 type)
+   in it: the Entertainment Pack setups' dialogs, Gemstorm's levels). Its
+   entries: a length word (the whole entry), the resource's type and its
+   id (integers), a NUL-terminated type name, the NUL-terminated resource
+   name; a length of 0 ends it. Observed on 3.1 (TK74): what is asked for
+   is looked up there first, before the module's own names ("REAL" and
+   the type "MYTYPE" in both: the table's). The first entry counts that
+   has the type and the resource asked for: a string is compared with the
+   entry's name, whatever the case on either side, an integer with the
+   entry's word as it stands (so not with one that has 8000h). Of that
+   entry the type is taken if it has 8000h, and the id if it has; else
+   what was asked for stays. */
+
+/* Is the NUL-terminated name at p (in the table, before end) s's? */
+static int nt_name(const u8 FAR *p, const u8 FAR *end, const char FAR *s)
 {
-    u16 t, r, sel, len, pos = 0, id = 0;
+    for (; p < end; p++, s++) {
+        u8 a = *p, b = (u8)*s;
+        if (a >= 'a' && a <= 'z')
+            a -= 32;
+        if (b >= 'a' && b <= 'z')
+            b -= 32;
+        if (a != b)
+            return 0;
+        if (!a)
+            return 1;
+    }
+    return 0;
+}
+
+/* Look type and name up in m's name table; *tid and *nid receive the
+   integers to use in their place (with 8000h), or stay. */
+static void nametable(module FAR *m, const char FAR *name, const char FAR *type, u16 *tid, u16 *nid)
+{
+    u16 t, r, sel, len, pos = 0, ti, ni;
+    int tk = ident(type, &ti), nk = ident(name, &ni);
     const u8 FAR *p;
+    /* (two integers: nothing an entry says could change them) */
+    if (tk == 2 || nk == 2 || (tk == 0 && nk == 0))
+        return;
     for (t = type_first(m); t; t = type_next(m, t))
         if (TYPE(m, t)->type_id == (0x8000 | 15) && TYPE(m, t)->count)
             break;
     if (!t)
-        return 0;
+        return;
     r = t + sizeof(ne_rsrc_type);
     /* (res_read reads the whole resource: one past FFF0h bytes ran past
        the block: the second KERNEL audit, medium 6) */
     if (size_of(m, r) > 0xFFF0UL)
-        return 0;
+        return;
     len = (u16)size_of(m, r);
     if (len < 2 || !galloc(GMEM_FIXED, len, 0, &sel))
-        return 0;
-    if (!res_read(m, r, sel)) {
-        GlobalFree(sel);
-        return 0;
-    }
+        return;
     p = MK_FP(sel, 0);
-    while (!id && (u32)pos + 7 <= len) {
-        u16 n = *(const u16 FAR *)(p + pos), i, j;
-        if (n < 7 || (u32)pos + n > len)
-            break;
-        if ((*(const u16 FAR *)(p + pos + 2) | 0x8000) == type) {
-            /* past the type name, then the resource name */
+    if (res_read(m, r, sel))
+        while ((u32)pos + 8 <= len) {
+            u16 n = *(const u16 FAR *)(p + pos), i;
+            u16 et = *(const u16 FAR *)(p + pos + 2), en = *(const u16 FAR *)(p + pos + 4);
+            const u8 FAR *end = p + pos + n;
+            if (n < 8 || (u32)pos + n > len)
+                break;
             for (i = pos + 6; i < pos + n && p[i]; i++)
-                ;
-            for (i++, j = 0; i < pos + n; i++, j++) {
-                u8 a = p[i], b = (u8)name[j];
-                if (a >= 'a' && a <= 'z')
-                    a -= 32;
-                if (b >= 'a' && b <= 'z')
-                    b -= 32;
-                if (a != b)
-                    break;
-                if (!a) {
-                    id = *(const u16 FAR *)(p + pos + 4);
-                    break;
-                }
+                ;                       /* past the type name */
+            if ((tk ? nt_name(p + pos + 6, end, type) : et == (ti & 0x7FFF)) &&
+                (nk ? nt_name(p + i + 1, end, name) : en == (ni & 0x7FFF))) {
+                if (et & 0x8000)
+                    *tid = et;
+                if (en & 0x8000)
+                    *nid = en;
+                break;
             }
+            pos += n;
         }
-        pos += n;
-    }
     GlobalFree(sel);
-    return id;
 }
 
 u16 KAPI FindResource(u16 hinst, const char FAR *name, const char FAR *type) /* KERNEL.60 */
 {
     module FAR *m = module_of_exe(hinst);
-    u16 t, k, tid, nid = 0;
-    if (!m || (t = find_type(m, type)) == 0)
+    u16 t, k, tid = 0, nid = 0;
+    if (!m)
         return 0;
-    if (ident(name, &tid) == 1 && ident(type, &tid) == 0)
-        nid = nametable_id(m, name, tid);
+    nametable(m, name, type, &tid, &nid);
+    if (tid) {
+        for (t = type_first(m); t && TYPE(m, t)->type_id != tid; t = type_next(m, t))
+            ;
+    } else
+        t = find_type(m, type);
+    if (!t)
+        return 0;
     for (k = 0; k < TYPE(m, t)->count; k++) {
         u16 r = t + sizeof(ne_rsrc_type) + k * sizeof(ne_rsrc_name);
         if (nid ? NAME(m, r)->id == nid : id_match(m, NAME(m, r)->id, name))

@@ -19,17 +19,17 @@
 
 static HINSTANCE hinst;
 
-static void query(const char *name, LPCSTR type, const char *tname)
+static void query(LPCSTR name, LPCSTR type, const char *tname)
 {
     HRSRC h = FindResource(hinst, name, type);
     out("OBS ");
-    out(name);
+    out(HIWORD((DWORD)(LPCSTR)name) ? (LPCSTR)name : "1(int)");
     out("/");
     out(tname);
     out("=");
     if (!h)
         out("0");
-    else if (type == RT_RCDATA) {
+    else if (type != RT_DIALOG) {
         HGLOBAL g = LoadResource(hinst, h);
         LPSTR p = g ? LockResource(g) : NULL;
         out(p ? p : "(not loaded)");
@@ -62,6 +62,62 @@ int __cdecl tmain(void)
     query("NONE", RT_RCDATA, "rcdata");
     query("#2", RT_RCDATA, "rcdata");
     query("FIRST", "XYZ", "xyz");
+    query("TNAMED", "XYZ", "xyz");
+    query("LEVELS", "DATA", "DATA");
+    query("levels", "data", "data");
+    query("LEVELS", MAKEINTRESOURCE(32513), "32513");
+    query("LEVELS", "#32513", "#32513");
+    query("#1", "DATA", "DATA");
+    query(MAKEINTRESOURCE(1), "DATA", "DATA");
+    query("LOWER", "DATA", "DATA");
+    query("SECOND2", "DATA", "DATA");
+    query("SECOND2", "OTHER", "OTHER");
+    query("POP", "WAVE", "WAVE");
+    query("POP", "DATA", "DATA");
+    query("THING", "MYTYPE", "MYTYPE");
+    query("#1", "MYTYPE", "MYTYPE");
+    query("LEVELS", "MYTYPE", "MYTYPE");
+    query("GONE", "DATA", "DATA");
+    query("LOST", "NOTYPE", "NOTYPE");
+    query("NONE", "DATA", "DATA");
+    query("LEVELS", "NONE", "NONE");
+    query("BLEVELS", "BDATA", "BDATA");
+    query("blevels", "bdata", "bdata");
+    query("BLEVELS", MAKEINTRESOURCE(32513), "32513");
+    query("#1", "BDATA", "BDATA");
+    query(MAKEINTRESOURCE(1), "BDATA", "BDATA");
+    query("#2", "BDATA", "BDATA");
+    query("BLOWER", "BDATA", "BDATA");
+    query("BSECOND", "BDATA", "BDATA");
+    query("BSECOND", "BOTHER", "BOTHER");
+    query("BPOP", "BWAVE", "BWAVE");
+    query("BPOP", "BDATA", "BDATA");
+    query("BTHING", "MYTYPE", "MYTYPE");
+    query("BGONE", "BDATA", "BDATA");
+    query("BLOST", "BNOTYPE", "BNOTYPE");
+    query("BNOBIT", "BDATA", "BDATA");
+    query("BRCDATA", "BRC", "BRC");
+    query("BRCDATA", MAKEINTRESOURCE(10), "10");
+    query("NONE", "BDATA", "BDATA");
+    query("FIRST", "BRC", "BRC");
+    query("#1", "CTYPE", "CTYPE");
+    query("#2", "CTYPE", "CTYPE");
+    query("#3", "CTYPE", "CTYPE");
+    query("C1", "CTYPE", "CTYPE");
+    query("C2", "CTYPE", "CTYPE");
+    query("C9", "CTYPE", "CTYPE");
+    query("C9", MAKEINTRESOURCE(32516), "32516");
+    query("#1", "DTYPE", "DTYPE");
+    query("#1", "dtype", "dtype");
+    query("#2", "DTYPE", "DTYPE");
+    query("#2", "dtype", "dtype");
+    query("D1", "DTYPE", "DTYPE");
+    query("D2", "dtype", "dtype");
+    query("#1", "ETYPE", "ETYPE");
+    query("#2", "ETYPE", "ETYPE");
+    query("E1", "ETYPE", "ETYPE");
+    query("E2", "ETYPE", "ETYPE");
+    query("#2", MAKEINTRESOURCE(32516), "32516");
     out("TK74 end\r\n");
     return 0;
 }
