@@ -5,6 +5,9 @@
 ; mask: 12,44,40,66
 ; mask: 5,70,130,91
 ; wfini: Settings:dir1=0,0,522,249,-1,-1,1,30,201,1905,174,C:\WFTEST\*.*
+; (the years: from 2000 on 3.1 writes the tens as a character after 9, "<6")
+; mask: 388,160,436,356
+; mask: 344,94,382,286
 run WINFILE.EXE
 wait 5000
 cmd 104

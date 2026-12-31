@@ -9,6 +9,9 @@
 ; wfini: Settings:dir1=0,0,400,250,-1,-1,1,0,201,1905,200,C:\WFTEST\ALPHA\*.*
 ; wfini: Settings:dir2=30,40,560,330,-1,-1,1,30,203,1905,180,C:\WINDOWS\SYSTEM\*.*
 ; wfini: Settings:dir3=60,60,460,300,21,339,2,0,201,1905,250,C:\WFTEST\*.*
+; (the years: from 2000 on 3.1 writes the tens as a character after 9, "<6")
+; mask: 432,150,456,376
+; mask: 546,150,556,376
 run WINFILE.EXE
 wait 5000
 snap C:\S01.BMP

@@ -2,6 +2,8 @@
 ; first entry after ".."), to the drive bar, back to the tree; Down in
 ; the list; All File Details and Name keep the selection; Up in the tree
 ; to WFTEST (a new listing, nothing selected), Tab into it
+; (the years: from 2000 on 3.1 writes the tens as a character after 9, "<6")
+; mask: 444,104,456,300
 run WINFILE.EXE
 wait 4000
 key 09
