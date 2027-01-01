@@ -6861,8 +6861,8 @@ $(DOS)/OLESVR.DLL: $(OSVOBJS) $(B)/olesvr/olesvr.res ole/olesvr/olesvr.lnk tools
 	python3 tools/nemark.py $@ 3.10
 
 # COMPOBJ.DLL: w16's component object model library (ole/compobj/); large model,
-# SS != DS. Not installed: calls between tasks are not written yet
-COMOBJS   := $(addprefix $(B)/compobj/, entry.o malloc.o coll.o guid.o task.o reg.o class.o remote.o)
+# SS != DS. Not installed: not tried with real programs yet
+COMOBJS   := $(addprefix $(B)/compobj/, entry.o malloc.o coll.o guid.o task.o reg.o class.o remote.o lrpc.o desc.o)
 compobj: $(DOS)/COMPOBJ.DLL
 dos: $(DOS)/COMPOBJ.DLL
 .PHONY: compobj

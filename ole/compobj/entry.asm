@@ -166,3 +166,31 @@ _dos_now:
         pop di
         pop bp
         retf
+
+; HRES call_method(void far *method, void far *this, const void far *args, WORD cb):
+; an interface's method, its arguments cb bytes from args (desc.c)
+global _call_method
+_call_method:
+        push bp
+        mov bp, sp
+        push si
+        push di
+        push ds
+        mov cx, [bp+18]
+        sub sp, cx
+        mov di, sp
+        push ss
+        pop es
+        lds si, [bp+14]
+        cld
+        rep movsb
+        mov ds, [bp-6]
+        push word [bp+12]
+        push word [bp+10]
+        call far [bp+6]
+        lea sp, [bp-6]
+        pop ds
+        pop di
+        pop si
+        pop bp
+        retf

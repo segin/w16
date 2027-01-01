@@ -124,7 +124,7 @@ HRES API COINITIALIZE(LPMAL mal)
         return E_INVALIDARG;
     mem_zero(&e, sizeof e);
     e.shared = shared_malloc();
-    if (!e.shared)
+    if (!e.shared || !oids_make())
         return E_OUTOFMEMORY;
     if (mal)
         mal->v->AddRef(mal);

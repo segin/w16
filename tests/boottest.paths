@@ -144,7 +144,7 @@ shell/reversi/          reversi
 tests/reversitest.c     reversi
 shell/winmine/          winmine
 shell/terminal/         terminal
-ole/compobj/            -       # (built, not installed yet: ARCHITECTURE.md 16.14)
+ole/compobj/            compobj
 tests/termtest.c        terminal
 tests/termpeer.py       terminal
 tests/scripts/qemu/terminal.txt terminal
