@@ -6789,6 +6789,24 @@ $(DOS)/OLESVR.DLL: $(OSVOBJS) $(B)/olesvr/olesvr.res ole/olesvr/olesvr.lnk tools
 	    file { $(OSVOBJS) }
 	python3 tools/nemark.py $@ 3.10
 
+# COMPOBJ.DLL: w16's component object model library (ole/compobj/); large model,
+# SS != DS. Not installed: calls between tasks are not written yet
+COMOBJS   := $(addprefix $(B)/compobj/, entry.o malloc.o coll.o guid.o task.o reg.o class.o remote.o)
+compobj: $(DOS)/COMPOBJ.DLL
+dos: $(DOS)/COMPOBJ.DLL
+.PHONY: compobj
+$(B)/compobj/%.o: ole/compobj/%.asm
+	@mkdir -p $(@D)
+	$(NASM) $(NFLAGS) -o $@ $<
+$(B)/compobj/%.o: ole/compobj/%.c ole/compobj/co.h
+	@mkdir -p $(@D)
+	$(WCC) $(subst OLESVR_TEXT,COMPOBJ_TEXT,$(OSVCFLAGS)) -fo=$@ $<
+$(DOS)/COMPOBJ.DLL: $(COMOBJS) $(B)/gdi/i4.o ole/compobj/compobj.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @ole/compobj/compobj.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/compobj/compobj.map file { $(COMOBJS) $(B)/gdi/i4.o }
+	python3 tools/nemark.py $@ 3.10
+
 # w16's own Win32s parts, first clean-room versions (ARCHITECTURE.md
 # 12.21-12.24): built with the rest, not yet installed or tested
 win32s: $(DOS)/WIN32S.EXE $(DOS)/W32SKRNL.DLL $(DOS)/WIN32S16.DLL $(DOS)/W32SYS.DLL
