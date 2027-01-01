@@ -13,6 +13,18 @@
 #define TK_REF286 "tk3ref286.h"
 #include "tklog.h"
 
+/* the words from off on that the segment has, n at most: a read past its
+   limit is a fault on a processor that checks it (tests/kvmprobes.sh) */
+static WORD last_byte(WORD seg);
+#pragma aux last_byte = "lsl ax, ax" parm [ax] value [ax];
+
+static void dump_in(const char *name, WORD seg, WORD off, WORD n)
+{
+    WORD last = last_byte(seg);
+    if (off < last)
+        dump(name, seg, off, min(n, (last - off + 1) / 2));
+}
+
 /* the heap information block's fields (offsets from pHeap): KRNL286's
    block is 24h bytes, KRNL386's 2Ah (sentinels and the discard total as
    dwords); tests/apps/tk53.c */
@@ -52,10 +64,10 @@ static void probe_initial(void)
     ph = inst[3];
     obs_env("pHeap-entry.SP", ph - entry_regs[E_SP]);
     /* from the end of the stack through the heap header */
-    dump("initial", ds(), entry_regs[E_SP], 0x40);
+    dump_in("initial", ds(), entry_regs[E_SP], 0x40);
     if (ph > entry_regs[E_SP] + 0x80)
-        dump("pheap", ds(), ph - 0x10, 0x30);
-    dump("segend", ds(), (WORD)GlobalSize(hinst()) - 0x20, 0x10);
+        dump_in("pheap", ds(), ph - 0x10, 0x30);
+    dump_in("segend", ds(), (WORD)GlobalSize(hinst()) - 0x20, 0x10);
     obs("LocalCompact(0) initial", LocalCompact(0));
     check(ph == (WORD)GlobalSize(hinst()) - entry_regs[E_CX] + 0x10,
           "heap is the last CX bytes of DGROUP, pHeap at its start + 10h");
@@ -73,7 +85,7 @@ static void probe_blocks(void)
     h1 = LocalAlloc(LMEM_FIXED, 10);
     obs_env("fixed h", (WORD)h1);
     obs_env("fixed h-entry.SP", (WORD)h1 - entry_regs[E_SP]);
-    dump("fixed", ds(), (WORD)h1 - 8, 16);
+    dump_in("fixed", ds(), (WORD)h1 - 8, 16);
     obs("fixed LocalSize", LocalSize(h1));
     obs("fixed LocalFlags", LocalFlags(h1));
     obs_env("fixed LocalLock", (WORD)LocalLock(h1));
@@ -89,14 +101,14 @@ static void probe_blocks(void)
     h2 = LocalAlloc(LMEM_MOVEABLE, 10);
     obs_env("moveable h", (WORD)h2);
     obs_env("moveable h-entry.SP", (WORD)h2 - entry_regs[E_SP]);
-    dump("mhandle", ds(), (WORD)h2 - 8, 8);
+    dump_in("mhandle", ds(), (WORD)h2 - 8, 8);
     obs("moveable LocalFlags", LocalFlags(h2));
-    dump("info(moveable)", ds(), *w_at(ds(), 6), 0x16);
+    dump_in("info(moveable)", ds(), *w_at(ds(), 6), 0x16);
     p2 = (WORD)LocalLock(h2);
     obs_env("moveable LocalLock", p2);
     obs("moveable LocalLock-h", p2 - (WORD)h2);
-    dump("mhandle(locked)", ds(), (WORD)h2 - 8, 8);
-    dump("mblock", ds(), p2 - 8, 16);
+    dump_in("mhandle(locked)", ds(), (WORD)h2 - 8, 8);
+    dump_in("mblock", ds(), p2 - 8, 16);
     obs("moveable LocalFlags(locked)", LocalFlags(h2));
     LocalLock(h2);
     obs("moveable LocalFlags(locked 2)", LocalFlags(h2));
@@ -122,9 +134,9 @@ static void probe_blocks(void)
 
     obs("LocalFree(fixed)", (WORD)LocalFree(h1));
     obs("LocalFree(moveable)", (WORD)LocalFree(h2));
-    dump("mhandle(freed)", ds(), (WORD)h2 - 8, 8);
+    dump_in("mhandle(freed)", ds(), (WORD)h2 - 8, 8);
     obs("LocalFree(0)", (WORD)LocalFree(0));
-    dump("info(freed)", ds(), *w_at(ds(), 6), 0x16);
+    dump_in("info(freed)", ds(), *w_at(ds(), 6), 0x16);
     obs("LocalCompact(0) after free", LocalCompact(0));
 }
 
@@ -158,7 +170,7 @@ static void probe_sizes(void)
     check(((WORD)h[0] & 3) == 2 && *(WORD NEAR *)h[0] == 0, "LocalAlloc(moveable, 0): handle, no data");
     obs("moveable(0) LocalFlags", LocalFlags(h[0]));
     obs("moveable(0) LocalLock", (WORD)LocalLock(h[0]));
-    dump("moveable(0) handle", ds(), (WORD)h[0], 2);
+    dump_in("moveable(0) handle", ds(), (WORD)h[0], 2);
     for (k = 0; k < n; k++)
         obsn("moveable(n) LocalFree", k, (WORD)LocalFree(h[k]));
 }
@@ -172,17 +184,17 @@ static void probe_discard(void)
     h = LocalAlloc(LMEM_MOVEABLE | LMEM_DISCARDABLE, 10);
     obs_env("discardable h", (WORD)h);
     obs("discardable LocalFlags", LocalFlags(h));
-    dump("dhandle", ds(), (WORD)h, 2);
+    dump_in("dhandle", ds(), (WORD)h, 2);
     p = (WORD)LocalLock(h);
     obs("discardable LocalFlags(locked)", LocalFlags(h));
-    dump("dhandle(locked)", ds(), (WORD)h, 2);
-    dump("dblock", ds(), p - 4, 4);
+    dump_in("dhandle(locked)", ds(), (WORD)h, 2);
+    dump_in("dblock", ds(), p - 4, 4);
     obs("discardable LocalUnlock", LocalUnlock(h));
     obs("LocalDiscard ret==h", LocalReAlloc(h, 0, LMEM_MOVEABLE) == h);
     obs("discarded LocalFlags", LocalFlags(h));
     obs("discarded LocalSize", LocalSize(h));
     obs("discarded LocalLock", (WORD)LocalLock(h));
-    dump("dhandle(discarded)", ds(), (WORD)h, 2);
+    dump_in("dhandle(discarded)", ds(), (WORD)h, 2);
     obs("discarded ReAlloc(20) ret==h", LocalReAlloc(h, 20, LMEM_MOVEABLE) == h);
     obs("discarded ReAlloc LocalFlags", LocalFlags(h));
     obs("discarded ReAlloc LocalSize", LocalSize(h));
@@ -325,7 +337,7 @@ static void probe_limits(void)
     obs_env("GlobalSize(hInstance) after 3000", (WORD)GlobalSize(hinst()));
     obs("GlobalSize grew by", (WORD)GlobalSize(hinst()) - gs);
     obs("LocalCompact(0) after 3000", LocalCompact(0));
-    dump("segend2", ds(), (WORD)GlobalSize(hinst()) - 0x20, 0x10);
+    dump_in("segend2", ds(), (WORD)GlobalSize(hinst()) - 0x20, 0x10);
     g = LocalAlloc(LMEM_FIXED, 0xFFF0);
     obs("LocalAlloc FFF0", (WORD)g);
     g = LocalAlloc(LMEM_MOVEABLE, 0xFFF0);
@@ -348,8 +360,8 @@ static void probe_init(void)
     r = LocalInit(sel, 16, 511);
     obs("LocalInit(sel,16,511)", r);
     obs("LocalInit pHeap", *w_at(sel, 6));
-    dump("linit", sel, 0, 0x40);
-    dump("linit.end", sel, 0x1E0, 0x10);
+    dump_in("linit", sel, 0, 0x40);
+    dump_in("linit.end", sel, 0x1E0, 0x10);
     GlobalUnlock(g);
     GlobalFree(g);
 
@@ -358,8 +370,8 @@ static void probe_init(void)
     r = LocalInit(sel, 0, 256);
     obs("LocalInit(sel,0,256)", r);
     obs("LocalInit0 pHeap", *w_at(sel, 6));
-    dump("linit0", sel, 0, 0x40);
-    dump("linit0.end", sel, 0xE0, 0x30);
+    dump_in("linit0", sel, 0, 0x40);
+    dump_in("linit0.end", sel, 0xE0, 0x30);
     GlobalUnlock(g);
     GlobalFree(g);
 }
@@ -405,7 +417,7 @@ static void probe_compact(void)
     obs("LocalCompact(FFFF) with discardable", LocalCompact(0xFFFF));
     obs("discardable after LocalCompact(FFFF) flags", LocalFlags(m1));
     LocalFree(m1);
-    dump("info(end)", ds(), *w_at(ds(), 6), 0x16);
+    dump_in("info(end)", ds(), *w_at(ds(), 6), 0x16);
 }
 
 /* ---- heap growth and LocalInit details on other segments ---- */
@@ -429,7 +441,7 @@ static void probe_other(void)
              (WORD)call_ds(sel, (void FAR *)LocalCompact, 1, 0, 0, 0));
         obsn("grow: last", sizes[k], *w_at(sel, *w_at(sel, 6) + LI_LAST));
         if (k == 0)
-            dump("grow100.info", sel, *w_at(sel, 6), 0x16);
+            dump_in("grow100.info", sel, *w_at(sel, 6), 0x16);
         h = (WORD)call_ds(sel, (void FAR *)LocalAlloc, 2, LMEM_MOVEABLE, sizes[k], 0);
         obsn("grow: moveable LocalAlloc", sizes[k], h);
         obsn("grow: moveable GlobalSize", sizes[k], (WORD)GlobalSize(g));
@@ -543,8 +555,8 @@ static void probe_more(void)
     obs("ht: items", *w_at(ds(), ph + 4));
     for (i = 0; i < 40; i++)
         obsn("ht: handle-first", i, (WORD)m[i] - (WORD)m[0]);
-    dump("ht: table2", ds(), *w_at(ds(), ph + LI_HTABLE) - 4, 0x10);
-    dump("ht: table2 end", ds(), *w_at(ds(), ph + LI_HTABLE) + 0x7C, 0x6);
+    dump_in("ht: table2", ds(), *w_at(ds(), ph + LI_HTABLE) - 4, 0x10);
+    dump_in("ht: table2 end", ds(), *w_at(ds(), ph + LI_HTABLE) + 0x7C, 0x6);
     for (i = 0; i < 40; i++)
         LocalFree(m[i]);
     obs_env("ht: htable freed", *w_at(ds(), ph + LI_HTABLE));

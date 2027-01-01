@@ -869,11 +869,33 @@ int KAPI GetPrivateProfileString(const char FAR *sec, const char FAR *key,
                                  const char FAR *file)          /* KERNEL.128 */
 {
     char *path = api_path;
+    u16 h[5], i;
+    int r;
     if (any_dead(sec, key, def, buf) || ptr_dead(file))
         return dead_read(buf, n);
-    if (!file || !resolve(file, path))
-        return plog(file, sec, key, buf, n, put_default(def, buf, n ? (u32)(u16)n : 0x10000UL));
-    return plog(file, sec, key, buf, n, read_string(sec, key, def, buf, n, path, cache_for(path)));
+    /* names as far as they can be read (TK94 ProfSec.L and .E) */
+    sec = readable(sec, &h[0]);
+    key = readable(key, &h[1]);
+    def = readable(def, &h[2]);
+    file = readable(file, &h[3]);
+    h[4] = 0;
+    /* a buffer that cannot be written: the length all the same, nothing
+       stored (ProfBuf.N and .R) */
+    if (!FP_SEG(buf) || (ptr_room(buf, 0) && !ptr_room(buf, 1))) {
+        u16 sel;
+        h[4] = galloc(GMEM_FIXED_, n ? (u32)(u16)n : 0x10000UL, 0, &sel);
+        buf = h[4] ? (char FAR *)MK_FP(sel, 0) : 0;
+    }
+    if (!FP_SEG(buf))
+        r = 0;
+    else if (!file || !resolve(file, path))
+        r = plog(file, sec, key, buf, n, put_default(def, buf, n ? (u32)(u16)n : 0x10000UL));
+    else
+        r = plog(file, sec, key, buf, n, read_string(sec, key, def, buf, n, path, cache_for(path)));
+    for (i = 0; i < 5; i++)
+        if (h[i])
+            GlobalFree(h[i]);
+    return r;
 }
 
 u16 KAPI WritePrivateProfileString(const char FAR *sec, const char FAR *key,

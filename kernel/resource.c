@@ -431,12 +431,13 @@ static void nametable(module FAR *m, const char FAR *name, const char FAR *type,
 }
 
 extern int ptr_dead(const void FAR *p);                 /* kmisc.c */
+extern int str_endless(const char FAR *s);              /* kmisc.c */
 
 u16 KAPI FindResource(u16 hinst, const char FAR *name, const char FAR *type) /* KERNEL.60 */
 {
     module FAR *m = module_of_exe(hinst);
     u16 t, k, tid = 0, nid = 0;
-    if (!m || ptr_dead(name) || ptr_dead(type))
+    if (!m || ptr_dead(name) || ptr_dead(type) || str_endless(name) || str_endless(type))
         return 0;                       /* (TK94) */
     nametable(m, name, type, &tid, &nid);
     if (tid) {

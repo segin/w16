@@ -145,6 +145,8 @@ char FAR * KAPI KAnsiNext(char FAR *p)
        where 3.1's read faults and is recovered) */
     if (FP_SEG(p) && !ptr_room(p, 0))
         return p;
+    if (!FP_SEG(p))                     /* (TK94 KAnsiNext.N: 0:0 is not read) */
+        return p + 1;
     return *p ? p + 1 : p;
 }
 
@@ -648,6 +650,22 @@ int ptr_dead(const void FAR *p)
         return 0;
     ar = rights(FP_SEG(p));
     return !(ar & 0x80) || !(ar & 0x10);
+}
+
+/* A string that has no end: its selector is good (or not null, at least),
+   but the segment ends before a NUL comes. Reading it is a fault on a
+   processor that checks limits (DOSBox and QEMU's TCG do not: TK94 with
+   KVM, tests/kvmprobes.sh). Not for NULL, which means something to most. */
+int str_endless(const char FAR *s)
+{
+    u32 room, i;
+    if (!FP_SEG(s))
+        return 0;
+    room = ptr_room(s, 0);
+    for (i = 0; i < room; i++)
+        if (!s[i])
+            return 0;
+    return 1;
 }
 
 /* Observed (TK62 "badptr", 3.1 both modes): 0 bytes are good wherever

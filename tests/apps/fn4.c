@@ -303,7 +303,7 @@ static void kern_lines(void)
     nl();
     if (n <= 0)
         return;
-    g = GlobalAlloc(GMEM_MOVEABLE, (DWORD)n << 2)    /* sizeof(KERNINGPAIR) */;
+    g = GlobalAlloc(GMEM_MOVEABLE, (WORD)n * (WORD)sizeof(KERNINGPAIR));
     if (!g)
         return;
     k = (KERNINGPAIR FAR *)GlobalLock(g);

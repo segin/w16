@@ -457,6 +457,7 @@ static const char FAR *base_name(const char FAR *name)
 }
 
 extern int ptr_dead(const void FAR *p);                 /* kmisc.c */
+extern int str_endless(const char FAR *s);              /* kmisc.c */
 extern u32 ptr_room(const void FAR *p, int write);      /* kmisc.c */
 
 u16 KAPI OpenFile(const char FAR *name, ofstruct FAR *of, u16 flags)  /* KERNEL.74 */
@@ -469,6 +470,20 @@ u16 KAPI OpenFile(const char FAR *name, ofstruct FAR *of, u16 flags)  /* KERNEL.
        table, HFILE_ERROR with nothing done (TK94, both kernels) */
     if (ptr_dead(name) || ptr_dead(of))
         return HFILE_ERROR;
+    /* no OFSTRUCT (NULL), or one that cannot be written: the file is
+       opened all the same (TK94 OpenFileO.N, OpenFileP.N) */
+    if (!ptr_room(of, 1)) {
+        static ofstruct none;
+        if (!(flags & OF_REOPEN))
+            kmemset(&none, 0, sizeof none);
+        else if (ptr_room(of, 0) >= sizeof none)
+            kmemcpy(&none, of, sizeof none);
+        else
+            return HFILE_ERROR;
+        of = &none;
+    }
+    if (!(flags & OF_REOPEN) && (!FP_SEG(name) || str_endless(name)))
+        return HFILE_ERROR;             /* (OpenFileN.N, .L, .E) */
     if (flags & OF_REOPEN) {
         for (i = 0; i < OFS_PATHMAX - 1 && of->szPathName[i]; i++)
             given[i] = of->szPathName[i];
