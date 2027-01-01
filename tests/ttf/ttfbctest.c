@@ -307,6 +307,13 @@ static void t_round(void)
     check("0.75", sround(SROUND, 0x58, 48), 80);
     check("1.5", sround(SROUND, 0x58, 96), 80);
     check("-0.5", sround(SROUND, 0x58, -32), -16);
+    /* threshold -3/8: a result past 0 is left so, as on Windows 3.1 (GitHub
+       issue 14; the specification has the phase, 0) */
+    what = "SROUND 01:00:0001";
+    check("0", sround(SROUND, 0x41, 0), -64);
+    check("-0.1", sround(SROUND, 0x41, -6), 64);
+    check("0.5", sround(SROUND, 0x41, 32), 0);
+    check("1.5", sround(SROUND, 0x41, 96), 64);
     /* threshold 0 (period - 1): as CEILING; period 2 */
     what = "SROUND 10:00:0000";
     check("0.1", sround(SROUND, 0x80, 6), 128);

@@ -179,18 +179,17 @@ ttfx_i32 ttfx__bcRound(const ttfx__bc *bc, ttfx_i32 d)
         return d >= 0 ? (d + 63) & ~63L : -((-d + 63) & ~63L);
     case BC_SROUND:
         /* less the phase, plus the threshold, down to a multiple of the
-           period, plus the phase; the sign kept */
+           period, plus the phase. The specification has a result that changed
+           its sign set to the phase; Windows 3.1 leaves it, and fonts are
+           fitted to that: NoteWorthy Player's rounds 0 to -1 for stems of a
+           pixel, and all its widths are a pixel less (GitHub issue 14) */
         p = bc->gs.period;
         if (d >= 0) {
             r = d - bc->gs.phase + bc->gs.threshold;
             r = (r >= 0 ? r / p : -((-r + p - 1) / p)) * p + bc->gs.phase;
-            if (r < 0)
-                r = bc->gs.phase;
         } else {
             r = -d - bc->gs.phase + bc->gs.threshold;
             r = -((r >= 0 ? r / p : -((-r + p - 1) / p)) * p + bc->gs.phase);
-            if (r > 0)
-                r = -bc->gs.phase;
         }
         return r;
     default:
