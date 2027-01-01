@@ -272,6 +272,13 @@ static BOOL put_medium(WALK FAR *w, WORD at, const BYTE FAR *m, BOOL done)
     case 0:
         break;
     case 1: case 16: case 32:           /* memory, a GDI object, a metafile picture */
+        if (kind == 32 && LOWORD(held)) {       /* (the picture's metafile as well) */
+            METAFILEPICT FAR *pict = (METAFILEPICT FAR *)GlobalLock((HGLOBAL)LOWORD(held));
+            if (pict) {
+                share(pict->hMF);
+                GlobalUnlock((HGLOBAL)LOWORD(held));
+            }
+        }
         if (kind != 16)
             share((HGLOBAL)LOWORD(held));
         DW(AT(w, at) + 4) = LOWORD(held);

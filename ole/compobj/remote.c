@@ -779,7 +779,10 @@ static HRES METHOD pm_server(void FAR *p, RGUID clsid)
     LPUNK u;
     PMFACE FAR *o;
     GUID g;
-    HRES r = COGETCLASSOBJECT(clsid, LOCAL_SERVER, NULL, &IID_ICLASSFACTORY, (void FAR * FAR *)&f);
+    HRES r;
+    if (!clsid || ISEQUALGUID(clsid, &GUID_NULL))
+        clsid = &m->clsid;              /* (OLE2.DLL names none: the handler's) */
+    r = COGETCLASSOBJECT(clsid, LOCAL_SERVER, NULL, &IID_ICLASSFACTORY, (void FAR * FAR *)&f);
     if (r != S_OK)
         return r;
     r = f->v->CreateInstance(f, NULL, &IID_IUNKNOWN, (void FAR * FAR *)&u);
@@ -793,7 +796,6 @@ static HRES METHOD pm_server(void FAR *p, RGUID clsid)
         o->v->Release(o);
     }
     RELEASE(u);
-    (void)m;
     return r;
 }
 

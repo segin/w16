@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""termpeer.py SOCKET LOG SECS: the other computer, for w16's Terminal (boot-test
+"""termpeer.py SOCKET|tcp:PORT LOG SECS: the other computer, for w16's Terminal (boot-test
 case terminal; its keys: tests/scripts/qemu/terminal.txt). It follows what
 Terminal does: a word typed, a modem dialed, files by XMODEM and Kermit in
 both directions, a text file, a function key, a modem hung up. Written from
@@ -19,6 +19,12 @@ class Line:
     def __init__(self, path, end):
         self.end = end
         self.buf = b''
+        if path.startswith('tcp:'):             # (DOSBox's null modem calls us)
+            lst = socket.create_server(('127.0.0.1', int(path[4:])))
+            lst.settimeout(max(1, end - time.time()))
+            self.s = lst.accept()[0]
+            self.s.settimeout(0.1)
+            return
         while True:
             self.s = socket.socket(socket.AF_UNIX)
             try:

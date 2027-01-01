@@ -9,6 +9,8 @@
 #   t4   a class object of another task, its filter asks to try later
 #   t7   an interface of their own with its proxy library, a call back during a
 #        call, a call given up, objects in files, the server's end during a call
+#   pair a container and a server of ours through OLE2.DLL: an object embedded,
+#        its verbs, its data, saved, closed, loaded and run again
 #   t11  OLE2PROX.DLL's interfaces: streams, storages, enumerators, data,
 #        drag and drop; here each result is checked by the program itself
 set -u
@@ -18,7 +20,7 @@ ref=${COMPOBJ_REF:-$out/ref}; mkdir -p "$ref"
 export WATCOM=${WATCOM:-/opt/watcom}; export PATH=$WATCOM/binl64:$PATH INCLUDE=$WATCOM/h:$WATCOM/h/win
 make -s -C "$root" build/dos/COMPOBJ.DLL > /dev/null || exit 1
 mkdir -p "$out/exe"; cd "$out/exe" || exit 1
-for f in "$root"/tests/ole2/t*.c; do
+for f in "$root"/tests/ole2/*.c; do
     n=$(basename "$f" .c)
     case $n in
     *_ps) wcl -zq -ml -bd -zu -zw -bt=windows -l=windows_dll "$f" compobj.lib storage.lib ;;
@@ -33,6 +35,7 @@ run() {         # ms|w16 TEST
     t3) a+=(-F "$out/exe/t3_marshal.exe=T.EXE" -i 'WIN.INI:windows:run=C:\T.EXE') ;;
     t4) a+=(-F "$out/exe/t4_srv.exe=T4_SRV.EXE" -F "$out/exe/t4_cli.exe=WINDOWS/T4_CLI.EXE" -i 'WIN.INI:windows:run=C:\T4_SRV.EXE') ;;
     t7) a+=(-F "$out/exe/t7_adv_srv.exe=T7_SRV.EXE" -F "$out/exe/t7_adv_cli.exe=T7_CLI.EXE" -F "$out/exe/t7_ps.dll=T7_PS.DLL" -i 'WIN.INI:windows:run=C:\T7_SRV.EXE') ;;
+    pair) a+=(-F "$out/exe/pair_srv.exe=PAIR_SRV.EXE" -F "$out/exe/pair_cli.exe=PAIR_CLI.EXE" -i 'WIN.INI:windows:run=C:\PAIR_CLI.EXE') ;;
     t11) a+=(-F "$out/exe/t11_srv.exe=T11_SRV.EXE" -F "$out/exe/t11_cli.exe=T11_CLI.EXE" -i 'WIN.INI:windows:run=C:\T11_SRV.EXE') ;;
     esac
     for x in $(logs $t); do a+=(-g "$x.LOG"); done
@@ -43,15 +46,15 @@ run() {         # ms|w16 TEST
         rm -rf "$o"
     done
 }
-logs() { case $1 in t3) echo T3_MAR ;; t4) echo T4_SRV T4_CLI ;; t7) echo T7_SRV T7_CLI ;; t11) echo T11_STM ;; esac; }
+logs() { case $1 in t3) echo T3_MAR ;; t4) echo T4_SRV T4_CLI ;; t7) echo T7_SRV T7_CLI ;; t11) echo T11_STM ;; pair) echo PAIR_CLI PAIR_SRV ;; esac; }
 same() { tr -d '\r' < "$1" | sed -E 's/(cookie|pCF|pTest|p|pCh|caller|callee)=[0-9A-F:]+/\1=x/g; s/tick=[0-9]+/tick=x/'; }
-for t in t3 t4 t7 t11; do
+for t in ${TESTS:-t3 t4 t7 pair t11}; do
     run w16 $t &
     for x in $(logs $t); do [ $t = t11 ] || [ -s "$ref/$x.LOG" ] || { run ms $t & break; }; done
 done
 wait
 fails=0
-for t in t3 t4 t7; do
+for t in ${TESTS:-t3 t4 t7 pair}; do
     for x in $(logs $t); do
         [ -s "$ref/$x.LOG" ] || cp "$out/$t-ms/$x.LOG" "$ref/" 2> /dev/null
         if [ ! -s "$ref/$x.LOG" ]; then echo "FAIL $x: no log of Microsoft's"; fails=$((fails + 1))
