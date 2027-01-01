@@ -305,7 +305,9 @@ static void config(void)
 /** @brief The DMA buffer: DMABUF bytes of conventional memory that do not
     cross a 64 KB boundary (a 16-bit channel's 128 KB ones are 64 KB ones
     too). A block that crosses one is kept until the next is allocated,
-    so that the next lies elsewhere.
+    so that the next lies elsewhere. GlobalDOSAlloc's blocks belong to
+    the task that runs, here the one Windows started first, and KERNEL
+    frees them when it ends (GitHub issue 9): this one is the driver's.
     @return 1, or 0 without the memory */
 static int dmaalloc(void)
 {
@@ -318,6 +320,7 @@ static int dmaalloc(void)
             dosmem = m;
             dmaphys = a;
             dmabuf = (LPSTR)MAKELP(LOWORD(m), 0);
+            FarSetOwner(LOWORD(m), (UINT)GetModuleHandle("SB16"));
             break;
         }
         bad[n++] = m;

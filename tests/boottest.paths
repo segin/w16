@@ -82,7 +82,7 @@ drivers/system/         =build/dos/SYSTEM.DRV sysdrv* sysboot sysclock sysprobe
 drivers/sound/          =build/dos/MMSOUND.DRV sound*
 drivers/timer/          timer mmsystem quicktime
 drivers/adlib/          adlib
-drivers/sb16/           =build/dos/SB16.DRV sb16 quicktime
+drivers/sb16/           =build/dos/SB16.DRV sb16 sb16first quicktime
 drivers/mciwave/        mcidrv
 drivers/mciseq/         mcidrv
 shell/soundrec/         soundrec

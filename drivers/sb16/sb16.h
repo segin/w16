@@ -197,6 +197,7 @@ DWORD FAR PASCAL TIMEGETTIME(void);                             /* MMSYSTEM.607 
 /* KERNEL's (Vol. 2; windows.h has them only for later versions) */
 DWORD FAR PASCAL GlobalDOSAlloc(DWORD size);
 UINT FAR PASCAL GlobalDOSFree(UINT sel);
+void FAR PASCAL FarSetOwner(UINT h, UINT owner);                /* KERNEL.403 */
 
 /* ---- sb16a.asm ---- */
 WORD __cdecl __far sb_cli(void);                /* interrupts off; the old flags */

@@ -6404,7 +6404,9 @@ segment (`tools/irqcheck.py --fixed`, in `make test`).
   mode (3Fh) gives the MIDI devices. In 386 Enhanced mode the card is
   taken from VSBD.386 for this and given back (24.6); without VSBD there
   no device is offered.
-- **Wave**: one 22 KB DMA buffer of conventional memory (GlobalDOSAlloc;
+- **Wave**: one 22 KB DMA buffer of conventional memory (GlobalDOSAlloc, then
+  FarSetOwner to the driver: it went with the program Windows had started
+  first, and the next sound was a protection fault, GitHub issue 9;
   physical = linear in Standard mode; within one 64 KB page), auto-
   initialised, about 1/8 s at every format in four parts (24.7 has why);
   DSP 4.xx's B6h/C6h (output)

@@ -943,6 +943,9 @@
 #              GlobalReAlloc made the stack's segment larger, and InitTask's
 #              stack limit from SP and BX at the call: PF1 to PF4
 #              (tests/apps/pf.asm) from run= on QEMU's PC, w16's tree
+#   sb16first  digital sound after the program Windows started first has
+#              ended (SBF, tests/apps/sbf.c), on QEMU's Sound Blaster 16,
+#              Standard and 386 Enhanced mode: the recording has its 440 Hz
 #   packager   w16's Object Packager against 3.1's, on 3.1 with QEMU: what
 #              PKT (tests/apps/pkt.c) gets back for the packages it makes,
 #              and the screens of tests/scripts/qemu/packager.txt, Write
@@ -1713,7 +1716,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel mousecom dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sdev w32dll w32msg w32sys w32sbig w32s7zip rsrchandler strstack lnotify lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk userhotkey gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdispec gdivector gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn trackpop submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap recorder drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec mplayer drwatson adlib mciwnd sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swaphot swapesc pmkeys pmhotkey pmhotlaunch pmhotwin woahot pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir vredirlan vnetsup ifsmgr vnetbios tcpip tcptools ifshlp himem ramdrive clipsrv clipsrvlan winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable ofexist dlgfocus msgbox installers uspec earlyfault kvmprobes packager wallpaper}
+cases=${*:-kernel mousecom dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sdev w32dll w32msg w32sys w32sbig w32s7zip rsrchandler strstack lnotify lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk userhotkey gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdispec gdivector gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn trackpop submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap recorder drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec mplayer drwatson adlib mciwnd sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swaphot swapesc pmkeys pmhotkey pmhotlaunch pmhotwin woahot pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir vredirlan vnetsup ifsmgr vnetbios tcpip tcptools ifshlp himem ramdrive clipsrv clipsrvlan winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable ofexist dlgfocus msgbox installers uspec earlyfault kvmprobes sb16first packager wallpaper}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -9489,6 +9492,26 @@ serial1=nullmodem server:127.0.0.1 port:$port" "$root/tests/inputrun.sh" "$@" -i
         fi
         if [ "$r" = ok ]; then echo "ok   mousecom: INT 33h as Mouse 8.20's, in plain DOS, in a full-screen DOS box and in a window"
         else echo "FAIL mousecom: $r"; fails=$((fails + 1)); fi ;;
+    sb16first)
+        r=ok o=$out/sb16first; rm -rf "$o"; mkdir -p "$o"
+        if command -v qemu-system-i386 >/dev/null; then
+            i=0; while [ $i -lt 60 ]; do echo 'sleep 1'; i=$((i + 1)); done > "$o/keys"
+            for m in S 3; do
+                python3 -I "$root/tests/qemubox.py" -o "$o/$m" -T "$root/build/w16" -w /$m -t 120 \
+                    -q=-audiodev -q="wav,id=a,path=$o/$m.wav" -q=-device -q=sb16,audiodev=a \
+                    -F "$root/build/dos/SBF.EXE=SBF.EXE" -i 'boot:shell=C:\SBF.EXE' -g SBF.LOG \
+                    "$o/keys" > "$o/$m.txt" 2>&1 &
+            done
+            wait
+            for m in S 3; do
+                [ "$r" = ok ] || break
+                [ "$(tr -d '\r' < "$o/$m/SBF.LOG" 2>/dev/null | tr '\n' ' ')" = 'first tasks 1 played 0 ' ] ||
+                    { r="/$m: $(tr -d '\r' < "$o/$m/SBF.LOG" 2>/dev/null | tr '\n' ' ')"; break; }
+                python3 -I "$root/tests/sb16/tone.py" "$o/$m.wav" 440 0.9 > "$o/$m.tone" || r="/$m: $(cat "$o/$m.tone")"
+            done
+            if [ "$r" = ok ]; then echo "ok   sb16first: a second of 440 Hz after the first program's end, Standard and 386 Enhanced mode"
+            else echo "FAIL sb16first: $r ($o)"; fails=$((fails + 1)); fi
+        else echo "skip sb16first: no qemu-system-i386"; fi ;;
     kvmprobes)
         if "$root/tests/kvmprobes.sh" -j "${BOOTTEST_JOBS:-3}" "$out/kvmprobes" > "$out/kvmprobes.txt" 2>&1; then
             if grep -q '^skip' "$out/kvmprobes.txt"; then grep '^skip' "$out/kvmprobes.txt"

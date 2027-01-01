@@ -23,6 +23,7 @@ export MODMESSAGE.4 resident
 export MIDMESSAGE.5 resident
 export AUXMESSAGE.6 resident
 export WEP.7 resident
+import FARSETOWNER KERNEL.403
 import DRIVERCALLBACK MMSYSTEM.31
 import STACKENTER MMSYSTEM.32
 import STACKLEAVE MMSYSTEM.33

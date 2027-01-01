@@ -32,7 +32,7 @@ model with SS != DS, one fixed code segment and one fixed data segment:
   auxiliary functions, their structures, flags, error codes and callback
   messages, positions and loops), Programmer's Reference Vol. 1 ch. 25
   and Vol. 2 (installable drivers, GetPrivateProfileString,
-  GetDOSEnvironment, GlobalDOSAlloc).
+  GetDOSEnvironment, GlobalDOSAlloc, FarSetOwner).
 - What MMSYSTEM sends a device driver, and what Windows 3.1's own Sound
   Blaster driver SNDBLST2.DRV answers, observed black-box with the
   logging drivers of `tests/mmsystem` (MDS*.DRV and MMSYSLOG.DLL between
@@ -87,7 +87,8 @@ mode (3Fh); no acknowledgement, no MIDI devices.
 ## How it plays
 
 One DMA buffer of 22 KB in conventional memory (GlobalDOSAlloc, a block
-that does not cross a 64 KB boundary), auto-initialised, of about 1/8 s at
+that does not cross a 64 KB boundary, given to the driver with
+FarSetOwner: it would go with the first program), auto-initialised, of about 1/8 s at
 every format, in four parts (128-5632 bytes); the DSP interrupts after
 each part (DSP 4.xx: B6h/C6h output, BEh/CEh input, 41h/42h the rate),
 and the parts just played are filled from the queued headers (silence
