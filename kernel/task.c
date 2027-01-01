@@ -1374,9 +1374,9 @@ ended:
  *      ES = PDB, DS = DGROUP (as at task entry).
  * Out (observed on Windows 3.1): AX = the PDB, ES:BX = command line (NUL
  *      instead of the CR, past its leading blanks), CX = stack limit
- *      (entry SP - stack size + 96h), DX = nCmdShow (LoadModule's or
+ *      (SP at the call - BX + 96h), DX = nCmdShow (LoadModule's or
  *      WinExec's), SI = hPrevInstance, DI = hInstance. Instance words 0Ah
- *      = CX, 0Ch = 0Eh = entry SP. With a heap size, the local heap is
+ *      = CX, 0Ch = 0Eh = SP at the call. With a heap size, the local heap is
  *      made in the last CX bytes of DGROUP (as LocalInit(DS, 0, CX));
  *      pHeap goes to instance word 06h. Then the implicit DLLs loaded for
  *      this task are initialised, one after the other on its stack.
@@ -1405,8 +1405,15 @@ void __cdecl inittask_c(regs16 FAR *r)
         return;
     }
     x->inited = 1;
-    sp = x->sp;
-    top = sp > x->stack_size ? sp - x->stack_size + STACK_SLOP : 0;
+    /* The stack as the caller has it now: SP at the call (past the nine
+       registers and the far return address) and the size in BX, both as
+       3.1 takes them (tests/apps/pf.asm). Visual Basic 2's programs have
+       put their stack somewhere else by now (GitHub issue 13). A limit
+       below 0 is 0; 3.1's wraps round. */
+    sp = FP_OFF(r) + sizeof *r + 4;
+    x->sp = sp;
+    x->stack_size = r->bx;
+    top = (u32)sp + STACK_SLOP > r->bx ? sp - r->bx + STACK_SLOP : 0;
     inst[5] = top;              /* 0Ah: stack top (lowest address) */
     inst[6] = sp;               /* 0Ch: lowest SP seen so far */
     inst[7] = sp;               /* 0Eh: stack bottom (highest address) */

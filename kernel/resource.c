@@ -430,12 +430,14 @@ static void nametable(module FAR *m, const char FAR *name, const char FAR *type,
     GlobalFree(sel);
 }
 
+extern int ptr_dead(const void FAR *p);                 /* kmisc.c */
+
 u16 KAPI FindResource(u16 hinst, const char FAR *name, const char FAR *type) /* KERNEL.60 */
 {
     module FAR *m = module_of_exe(hinst);
     u16 t, k, tid = 0, nid = 0;
-    if (!m)
-        return 0;
+    if (!m || ptr_dead(name) || ptr_dead(type))
+        return 0;                       /* (TK94) */
     nametable(m, name, type, &tid, &nid);
     if (tid) {
         for (t = type_first(m); t && TYPE(m, t)->type_id != tid; t = type_next(m, t))
@@ -593,7 +595,6 @@ u16 KAPI AllocResource(u16 hinst, u16 r, u32 size)             /* KERNEL.66 */
 /* Observed: returns the type's previous handler (every type starts with
    the same one, KERNEL's default handler) and installs the new one; 0 if
    the module has no such type. Types as in FindResource. */
-extern int ptr_dead(const void FAR *p);                 /* kmisc.c */
 
 u32 KAPI SetResourceHandler(u16 hinst, const char FAR *type, u32 proc) /* KERNEL.67 */
 {

@@ -3788,6 +3788,14 @@ $(DOS)/US66.EXE: $(B)/tests/start.o $(B)/tests/us66.o tests/apps/app.lnk
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/us66.map file { $(B)/tests/start.o $(B)/tests/us66.o }
+# PF1.EXE to PF4.EXE: a program's very first instructions (tests/apps/pf.asm; GitHub issue 13)
+PFS := $(foreach n,1 2 3 4,$(DOS)/PF$(n).EXE)
+dos: $(PFS)
+$(PFS): $(DOS)/PF%.EXE: tests/apps/pf.asm tests/apps/app.lnk
+	@mkdir -p $(@D) $(B)/tests
+	nasm -f obj -DMODE=$* -o $(B)/tests/pf$*.o $<
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/pf$*.map file { $(B)/tests/pf$*.o }
 # GD22.EXE: whose DS a callback gets that is not exported (tests/apps/gd22.c, gd22s.asm; GitHub issue 2)
 dos: $(DOS)/GD22.EXE
 $(B)/tests/gd22s.o: tests/apps/gd22s.asm

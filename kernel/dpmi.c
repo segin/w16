@@ -165,6 +165,13 @@ void dpmi_free_desc(u16 sel)
     call(&r);
 }
 
+#ifdef KRNL386
+static u16 get_ss(void);
+#pragma aux get_ss = "mov ax, ss" value [ax] modify exact [ax];
+static void reload_ss(void);
+#pragma aux reload_ss = "mov ax, ss" "mov ss, ax" modify exact [ax];
+#endif
+
 int dpmi_set_desc(u16 sel, u32 base, u32 limit, int code)
 {
     u8 desc[8];
@@ -189,6 +196,14 @@ int dpmi_set_desc(u16 sel, u32 base, u32 limit, int code)
         u8 FAR *p = ldt_at(sel & 0xFFF8);
         *(u32 FAR *)p = *(u32 *)desc;
         *(u32 FAR *)(p + 4) = *(u32 *)(desc + 4);
+        /* The stack segment itself: the processor goes on with the limit
+           it loaded SS with. INT 31h's way back from ring 0 loads it
+           again; here nothing does. VBRUN200 makes its program's DGROUP
+           larger (GlobalReAlloc) and moves SP into the new part at once:
+           a stack fault (GitHub issue 13). (DS and ES are popped on the
+           way out of KERNEL.) */
+        if (((sel ^ get_ss()) & 0xFFF8) == 0)
+            reload_ss();
         return 1;
     }
 #endif

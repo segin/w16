@@ -1552,6 +1552,9 @@ static int is_kernel(module FAR *m)
 
 /* kentry.asm, fault_exit: 1 when the fault gets the box (box_regs,
    box_ss and box_sp set), 0 when it is reported and ends Windows */
+u16 KAPI_ES GetNumTasks(void);                          /* task.c */
+#define TASK_QUEUE(t) (*(u16 FAR *)MK_FP(t, 0x20))
+
 u16 __cdecl __far fault_box_prep(void)
 {
     u16 *f = fault_regs, t = cur_task, n;
@@ -1573,8 +1576,12 @@ u16 __cdecl __far fault_box_prep(void)
         rpt_boxing = 1;
         return 1;
     }
-    if (!t || !*(u16 FAR *)MK_FP(t, 0x20))
-        return 0;               /* (no USER, or a task without a queue) */
+    /* A program without a message queue yet (before InitApp) gets no box
+       on 3.1: it ends, and Windows goes on (tests/apps/pf.asm; GitHub
+       issue 13). fault_box sees to it. With no other task Windows would
+       end with it, without a word: reported instead. */
+    if (!t || (!TASK_QUEUE(t) && GetNumTasks() < 2))
+        return 0;
     if ((f[6] | 7) == (kds() | 7))
         return 0;               /* on KERNEL's stacks: its exit path */
     if (!user_proc(320) || box_busy(t, 0))
@@ -1602,7 +1609,10 @@ void __cdecl __far fault_box_log(void)
     rpt_skip = rpt_count = rpt_fcount = 0;
     rpt_logged = rpt_written = rpt_fail = 0;
     rpt_step = RS_PRINT;
-    rpt_trailer = box_regs[16] == 2 ? "w16: a fault in a DLL's WEP: the WEP returns"
+    rpt_trailer = box_regs[16] != 2 && !TASK_QUEUE(cur_task) ?
+                                      "w16: the program ends, without a box: it had no message queue yet"
+                                      " ([w16] FaultBox=1)\r\n" :
+                  box_regs[16] == 2 ? "w16: a fault in a DLL's WEP: the WEP returns"
                                       " ([w16] FaultBox=1)\r\n" :
                   box_regs[0] ? "w16: the program ends after Windows' Application Error box"
                                 " ([w16] FaultBox=1)\r\n"
@@ -1792,6 +1802,8 @@ u16 __cdecl __far fault_box(u16 FAR *r)
     const char FAR *file;
     module FAR *m;
     u16 seg = 0, res = 0, i;
+    if (!TASK_QUEUE(cur_task))
+        goto out;                       /* (fault_box_prep: no box) */
     task_name(name);
     if (!r[0]) {
         seb("Divide By Zero or Overflow Error", "System Error", 0, 0x8001, 0);
