@@ -3794,6 +3794,12 @@ $(DOS)/US67.EXE: $(B)/shell/start.o $(B)/tests/us67.o tests/apps/app.lnk
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/us67.map file { $(B)/shell/start.o $(B)/tests/us67.o }
+# FN13.EXE: a TrueType font's weight and PANOSE (tests/apps/fn13.c; GitHub issues 15 and 16)
+dos: $(DOS)/FN13.EXE
+$(DOS)/FN13.EXE: $(B)/shell/start.o $(B)/tests/fn13.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/fn13.map file { $(B)/shell/start.o $(B)/tests/fn13.o }
 # SBF.EXE: sound after the first program's end (tests/apps/sbf.c; GitHub issue 9)
 dos: $(DOS)/SBF.EXE
 $(DOS)/SBF.EXE: $(B)/shell/start.o $(B)/tests/sbf.o $(B)/gdi/i4.o tests/apps/app.lnk

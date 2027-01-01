@@ -1981,18 +1981,41 @@ static void fot_headers(FOT *f, LPCSTR module, WORD ttlen)
     put16(ne + 0x20, (WORD)(q - b) - at);
 }
 
-/** @brief dfPitchAndFamily: the pitch from 'post', the family from OS/2's PANOSE. */
+/** PANOSE's family types and proportion that matter here. */
+#define PAN_SCRIPT      3
+#define PAN_DECORATIVE  4
+#define PAN_PICTORIAL   5
+#define PAN_MONOSPACED  9
+
+/** @brief PANOSE's byte n, 0 without OS/2. */
+static BYTE panose(int n)
+{
+    return ttf.os2 ? ttfx_Byte(&ttf, ttf.os2 + 32 + n) : 0;
+}
+
+/**
+ * @brief dfPitchAndFamily: the family from PANOSE, its type before its serif
+ *        style (3.1; GitHub issue 15).
+ *
+ * Different on purpose: 3.1 goes by PANOSE's proportion alone for the pitch, and
+ * calls a font without it that 'post' says is fixed pitch a variable one. A
+ * serif style past 15, which PANOSE has not, is none; 3.1 reads on behind its
+ * table.
+ */
 static BYTE fot_pitch(void)
 {
-    ttfx_i32 o = ttf.os2;
-    BYTE serif = o ? ttfx_Byte(&ttf, o + 33) : 0, proportion = o ? ttfx_Byte(&ttf, o + 35) : 0;
-    BOOL fixed = ttf.post && ttfx_U32(&ttf, ttf.post + 12) != 0;
+    BYTE type = panose(0), serif = panose(1);
+    BOOL fixed = panose(3) == PAN_MONOSPACED || (ttf.post && ttfx_U32(&ttf, ttf.post + 12) != 0);
     BYTE r = TMPF_VECTOR | TMPF_TRUETYPE | (fixed ? 0 : TMPF_VARIABLE);
-    if (fixed || proportion == 9)
+    if (type == PAN_SCRIPT)
+        return r | FF_SCRIPT;
+    if (type == PAN_DECORATIVE)
+        return r | FF_DECORATIVE;
+    if (fixed)
         return r | FF_MODERN;
-    if (serif >= 11 && serif <= 13)
-        return r | FF_SWISS;
-    return serif <= 1 ? r : r | FF_ROMAN;
+    if (serif <= 1 || serif > 15)
+        return r;
+    return r | (serif >= 11 ? FF_SWISS : FF_ROMAN);
 }
 
 /**
@@ -2023,7 +2046,10 @@ static WORD fot_fontdir(FOT *f, LPTTFILE t, WORD fdir)
     fi->dfExternalLeading = t->gap;
     fi->dfItalic = sel & 1 ? (char)0xFF : 0;
     fi->dfWeight = o ? ttfx_U16(&ttf, o + 4) : 400;
-    fi->dfCharSet = t->symbol ? SYMBOL_CHARSET : 0;
+    if (fi->dfWeight < 10)
+        fi->dfWeight *= 100;            /* (3.1, FN13: 1 is 100) */
+    /* (a pictorial font too, its characters counted as an ordinary one's) */
+    fi->dfCharSet = t->symbol || panose(0) == PAN_PICTORIAL ? SYMBOL_CHARSET : 0;
     fi->dfPixHeight = t->winA + t->winD;
     fi->dfPitchAndFamily = fot_pitch();
     fi->dfAvgWidth = t->xavg;
@@ -2073,11 +2099,10 @@ static void fot_path(char __far *path, LPCSTR dir, LPCSTR name)
  * low byte above, dfPoints the units per em, resolutions 72, dfAscent
  * usWinAscent, dfInternalLeading usWinAscent + usWinDescent - em,
  * dfExternalLeading as tmExternalLeading's, dfItalic FFh for an italic
- * font, dfWeight usWeightClass, dfCharSet 2 for a symbol font (load_range), else 0,
- * dfPixHeight usWinAscent + usWinDescent, dfPitchAndFamily 6 (vector,
- * TrueType) | 1 unless post says fixed pitch, with the family from
- * PANOSE (fixed pitch or monospaced proportion: FF_MODERN; serif style
- * 11-13: FF_SWISS; 0 or 1: FF_DONTCARE; else FF_ROMAN), dfAvgWidth
+ * font, dfWeight usWeightClass, dfCharSet 2 for a symbol font (load_range) and for
+ * one that PANOSE calls pictorial, else 0,
+ * dfPixHeight usWinAscent + usWinDescent, dfPitchAndFamily as fot_pitch
+ * says, dfAvgWidth
  * xAvgCharWidth, dfMaxWidth head's xMax - xMin, characters from
  * two before the font's first (20h: 1Eh) to its last (default 1, break 2
  * after the first), dfFace 76h, dfReserved head's

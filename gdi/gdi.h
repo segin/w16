@@ -222,6 +222,8 @@ typedef FONTINFOP __far *LPFONTINFO;
 #define TMPF_VECTOR 2
 #define TMPF_TRUETYPE 4
 #define FF_ROMAN 0x10
+#define FF_DECORATIVE 0x50
+#define FF_SCRIPT 0x40
 #define FF_MODERN 0x30
 #define FF_SWISS 0x20
 

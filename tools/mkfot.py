@@ -58,21 +58,18 @@ COPYRIGHT = b'Windows! Windows! Windows!\0\x10\x03\x01\x01'
 
 def pitch_family(f):
     """dfPitchAndFamily: TMPF_TRUETYPE | TMPF_VECTOR | variable pitch, and
-    the family from PANOSE (monospaced: modern, sans serif: swiss, other
-    text faces: roman)"""
+    the family from PANOSE, as gdi/ttfont.c's fot_pitch"""
     pan = f['os2']['panose']
     fixed = f['post']['fixed'] or pan[3] == 9
     low = 0x06 | (0 if fixed else 0x01)
-    if fixed:
+    if pan[0] in (3, 4):
+        fam = 0x40 if pan[0] == 3 else 0x50
+    elif fixed:
         fam = 0x30
-    elif pan[0] == 2 and pan[1] in (11, 12, 13):
-        fam = 0x20
-    elif pan[0] == 2:
-        fam = 0x10
-    elif pan[0] == 3:
-        fam = 0x40
+    elif pan[1] <= 1 or pan[1] > 15:
+        fam = 0
     else:
-        fam = 0x50
+        fam = 0x20 if pan[1] >= 11 else 0x10
     return fam | low
 
 
@@ -106,7 +103,7 @@ def fot(ttf_bytes, ttf_name, recorded=None):
     fnt = struct.pack('<HI60sHHHHHHHBBBHBHHBHHBBBBHII',
                       0x200, 149, COPYRIGHT, 3 | (o['sel'] & 0xFF) << 8, upem, 72, 72,
                       o['wasc'], win - upem, el, 255 if o['sel'] & 1 else 0, 0, 0,
-                      o['weight'], 2 if symbol else 0, 0, win, pitch_family(f), o['avg'],
+                      o['weight'] * (100 if o['weight'] < 10 else 1), 2 if symbol or o['panose'][0] == 5 else 0, 0, win, pitch_family(f), o['avg'],
                       h['xmax'] - h['xmin'], first - 2, last, 1, 2, 0, 0, 118)
     fnt += struct.pack('<I', ((o['first'] - 0x20) << 16 if symbol else 0) | (h['lowestppem'] if symbol else 11)) + b'\0'
     for s in (family, full, style):

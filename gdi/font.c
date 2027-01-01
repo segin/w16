@@ -42,7 +42,6 @@
 #define FIXED_PITCH 1
 #define VARIABLE_PITCH 2
 #define PITCH_MASK 3
-#define FF_SCRIPT 0x40
 #define FF_MASK 0xF0
 #define OUT_STROKE_PRECIS 3
 #define OUT_TT_PRECIS 4
@@ -808,7 +807,9 @@ static long pen_kind(const REQUEST *q, LPFONT f, BOOL other)
  *
  * Small sizes (the size estimated from the FONTDIR: a cell height times the
  * em over ascent + descent). Below 10 pixels per em with a face asked:
- * font_map's second pass. No face: 2 or less costs more than a raster font a
+ * font_map's second pass, if the font has the very weight asked for (3.1: a
+ * copy of Arial of weight 401 is always itself; GitHub issue 16, NoteWorthy's
+ * music fonts are of 500). No face: 2 or less costs more than a raster font a
  * pixel bigger (GD11: "" -2 FF_SWISS is Small Fonts' 3-pixel font; "" 4 and
  * "" -6 Arial).
  */
@@ -819,7 +820,7 @@ static long pen_truetype(const REQUEST *q, LPFONT f, MATCH *m)
         ppem = -ppem;
     else if (f->height)
         ppem = ppem * f->points / f->height;
-    m->small = ppem < 10;
+    m->small = ppem < 10 && f->weight == (q->lf.lfWeight ? q->lf.lfWeight : FW_NORMAL);
     if (!q->face[0] && ppem <= 2)
         p += 800;
     /* a bold face for less than its weight is worse than the regular one
@@ -1052,6 +1053,7 @@ static XP font_map(const LOGFONT *lf, int h0, int *sx, int *sy)
     REQUEST q;
     MATCH m;
     XP x, best = 0, last_exact = 0;
+    LPFONT f;
     long bp = NO_CANDIDATE;
     BOOL small = FALSE;
     q.lf = *lf;
@@ -1074,10 +1076,17 @@ static XP font_map(const LOGFONT *lf, int h0, int *sx, int *sy)
             *sx = m.sx;
             *sy = m.sy;
         }
-        if (m.exact)
-            last_exact = x;
     }
-    if (small && q.face[0] && last_exact && !(face_has(q.face, DEFAULT_CHARSET) & HAS_VECTOR)) {
+    if (small && q.face[0]) {
+        /* of the font's own character set and pitch: fixed-pitch and symbol
+           fonts stay (FN13) */
+        f = FONT(best);
+        EACH_FONT(x)
+            if (FONT(x)->charset == f->charset && !((FONT(x)->pitch ^ f->pitch) & TMPF_VARIABLE) &&
+                penalty(&q, FONT(x), &m) != NO_CANDIDATE && m.exact)
+                last_exact = x;
+    }
+    if (last_exact && !(face_has(q.face, DEFAULT_CHARSET) & HAS_VECTOR)) {
         *sx = *sy = 1;
         return last_exact;
     }
