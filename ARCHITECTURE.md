@@ -3859,6 +3859,16 @@ From a clean-room behavioural specification of Windows 3.1's (2027-01-01) and ru
 - **Tested:** `make minetest` (host): 4,000 games of random moves on eight sizes, what must always hold checked throughout. `winmine`: a known game (`tests/scripts/input/winmine.play`) with real input on 3.1 and on w16: marks, a cell held and let go, a first mine moved, both buttons, a loss, a win with its name and best time; the fields are read from the pictures (`tests/mineplay.py`) and must be what the rules give.
 - **Not tested:** EGA's 350 lines, a monochrome display, the sound.
 
+### 15.38 TERMINAL.EXE, Terminal (`shell/terminal/`; not finished: no window yet)
+
+From a clean-room specification of Windows 3.1's Terminal with its own observations. Three parts without Windows calls, tested on the host (`make termtest`, a part of `make test`); the window, the port and the dialogs are still to be written.
+
+- **`emul.c`, the screen:** 24 rows of 80 or 132 columns, and up to 399 lines kept, in a ring; a plain terminal (TTY), VT-52 and VT-100. A line that leaves a scrolling region is kept too, wherever the region begins, as 3.1's does.
+- **`proto.c`, files:** XMODEM (CRC, or a checksum after four calls) and Kermit (one file, the eighth bit quoted on a line of seven). Given what has come and the time, it never waits.
+- **`trm.c`, settings files:** 3.1's 4096 bytes are also how the settings are kept in memory; Windows/386's 198 bytes are read. The codes of its data bits, stop bits, parity and flow control are a guess.
+- **Different on purpose:** a TTY has tabs. VT-100: delete line, a screen full of E (ESC # 8), and the last column as the real one has it (the next character goes below, not the cursor at once). ESC 7 keeps attributes and sets too. XMODEM's end and cancel count only when nothing follows for 0.3 s: a block whose first byte is lost can begin with the same byte, and the file would be cut off without a word. Kermit offers its kind of check in its first answer. A settings file's fields are brought into their ranges.
+- **Tested:** the 63 screens observed on 3.1 (three ours on purpose), at once and byte for byte; 60,000 rounds of random input; 11 transfers recorded from 3.1, byte for byte but for Kermit's offer; 600 files between our own two ends, a third over a line that loses bytes and a third over one that changes them as well; the settings.
+
 ## 16. OLE
 
 OLE 1.0 is two DLLs: OLECLI.DLL, the client library that Write, Cardfile

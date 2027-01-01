@@ -3031,6 +3031,21 @@ minetest: tests/minetest.c shell/winmine/game.c shell/winmine/game.h
 	$(HOSTCC) -O2 -Wall -Wno-parentheses -o $(B)/tests/minetest tests/minetest.c shell/winmine/game.c
 	$(B)/tests/minetest
 
+# Terminal's parts without Windows, on the host (tests/termtest.c): the
+# screen, the transfers recorded from Windows 3.1's and our two ends
+TERMTEST := $(HOSTCC) -O2 -Wall -Wno-parentheses -DTERM_HOST
+proto_end = -Dpx=$(1)_px $(foreach f,begin step cancel send read write,-Dpx_$(f)=$(1)_$(f))
+$(B)/tests/termtest: tests/termtest.c $(wildcard shell/terminal/emul.[ch] shell/terminal/proto.[ch] shell/terminal/trm.[ch])
+	@mkdir -p $(@D)
+	$(TERMTEST) $(call proto_end,a) -c -o $(B)/tests/proto_a.o shell/terminal/proto.c
+	$(TERMTEST) $(call proto_end,b) -c -o $(B)/tests/proto_b.o shell/terminal/proto.c
+	$(TERMTEST) -o $@ tests/termtest.c shell/terminal/emul.c shell/terminal/trm.c $(B)/tests/proto_a.o $(B)/tests/proto_b.o
+termtest: termtest-emul termtest-xfer termtest-noise termtest-loop termtest-trm
+termtest-emul termtest-xfer: termtest-%: $(B)/tests/termtest
+	$< $* tests/scripts/terminal/$*.txt
+termtest-noise termtest-loop termtest-trm: termtest-%: $(B)/tests/termtest
+	$< $*
+
 # ---- shell: CHARMAP.EXE (shell/charmap; ARCHITECTURE.md 15.16), the
 # Character Map: Windows 3.1's window and behaviour, w16's own icon, the
 # TrueType mark from COMMDLG's art ----
@@ -3424,7 +3439,7 @@ cpucheck: $(CPU286:%=$(DOS)/%)
 ifneq ($(wildcard .tools/sdl12/lib),)
 test: export LD_LIBRARY_PATH := $(CURDIR)/.tools/sdl12/lib$(if $(LD_LIBRARY_PATH),:$(LD_LIBRARY_PATH))
 endif
-test: dos fonts grpcheck cpucheck $(B)/host/pwtest $(B)/hlpdump $(B)/host/ttfxtest $(B)/host/ttfbctest $(B)/host/ttvhost
+test: dos fonts grpcheck cpucheck minetest termtest $(B)/host/pwtest $(B)/hlpdump $(B)/host/ttfxtest $(B)/host/ttfbctest $(B)/host/ttvhost
 	python3 tests/scripts/ss/pwtest.py $(B)/host/pwtest
 	$(B)/host/ttfxtest tests/fixtures/fonts/LiberationSans-Regular.ttf
 	$(B)/host/ttfbctest
