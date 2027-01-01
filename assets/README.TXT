@@ -39,6 +39,8 @@ choose. Neither mode needs anything of Microsoft's.
                           shows, holds, reorders and deletes the jobs
                           that wait (its help, w16's own, is
                           PRINTMAN.HLP)
+  TERMINAL.EXE            Terminal: other computers, over a serial port
+                          or a modem (its help is TERMINAL.HLP)
   KLONDIKE.EXE            Klondike, a patience game of w16's own
   CARDS.DLL               its cards, for other card games too
   REVERSI.EXE             Reversi, against the computer or for two
@@ -322,7 +324,8 @@ choose. Neither mode needs anything of Microsoft's.
                             Editor, VM Task Manager, Clipboard Viewer,
                             Print Manager, w16 Setup, System
                             Editor, w16 Version)
-  ACCESSOR.GRP              Accessories (Write, Paintbrush, Notepad,
+  ACCESSOR.GRP              Accessories (Write, Paintbrush, Terminal,
+                            Notepad,
                             Cardfile, Calendar, Calculator, Clock,
                             Character Map, Sound Recorder)
   GAMES.GRP                 Games (Klondike, Reversi, Minesweeper)

@@ -3,7 +3,7 @@
 ; Main's PIF Editor item (second row) run and closed; Main's Read Me item
 ; opens README.TXT in Notepad (its association), Notepad closed; the minimised Accessories group restored (Ctrl+Tab three times from
 ; Main: Main, StartUp, Games, Accessories is the z-order), its Notepad item (the
-; third, two to the right of Write) run and closed, then its Calculator item (the first of the second row) run and closed;
+; fourth, three to the right of Write) run and closed, then its Calculator item (the second of the second row) run and closed;
 ; then Windows ended (File > Exit, Enter), which saves the groups.
 ; Run with Microsoft's PROGMAN.EXE and with w16's on the same tree: the
 ; screens must be the same (the minimised groups' own pictures left out)
@@ -43,6 +43,7 @@ sleep 1
 key Return
 match 04-accessories 20 3
 shot 04-accessories
+key Right
 key Right
 key Right
 sleep 0.5

@@ -52,6 +52,7 @@ MPLAYER.EXE | Media Player
 DRWATSON.EXE | Dr. Watson: writes a report (DRWATSON.LOG) when a program fails; load=drwatson.exe in WIN.INI
 SOUNDREC.EXE | Sound Recorder
 PACKAGER.EXE | Object Packager: files and commands put into documents
+TERMINAL.EXE TERMINAL.HLP | Terminal: other computers, over a serial port or modem
 RECORDER.EXE | Recorder: macros of keys and mouse
 RECORDER.DLL | Recorder's library
 = Games

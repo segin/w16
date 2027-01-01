@@ -57,7 +57,7 @@ void em_clean(void)
     int i;
     for (i = 0; i < em.lines; i++)
         dirty[i] = 0;
-    em.scrolled = em.all = 0;
+    em.scrolled = em.lost = em.all = 0;
 }
 
 /** @brief The line a row of the screen is. */
@@ -144,8 +144,10 @@ static void advance(void)
 {
     if (em.used < em.lines)
         em.used++;
-    else
+    else {
         first = first + 1 >= em.lines ? 0 : first + 1;
+        em.lost++;
+    }
     blank_row(EM_ROWS - 1);
 }
 

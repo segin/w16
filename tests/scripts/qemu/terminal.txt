@@ -1,0 +1,74 @@
+# w16 Terminal (boot-test case terminal): what tests/termpeer.py at the other
+# end of COM1 waits for. Started with C:\T.TRM (9600 baud, 555-1234, F1)
+ready 50
+type hello
+sleep 2.5
+shot 01-cursor
+key alt+p
+key d
+sleep 5
+shot 02-connected
+# a file comes, by XMODEM
+key alt+t
+key f
+sleep 1.5
+type c:\x1.bin
+key ret
+sleep 9
+shot 03-received
+# the same one goes back
+key alt+t
+key b
+sleep 1.5
+type c:\x1.bin
+key ret
+sleep 8
+# Kermit
+key alt+s
+key b
+sleep 0.7
+key alt+k
+key ret
+sleep 0.5
+key alt+t
+key f
+sleep 1.5
+type c:\k1.bin
+key ret
+sleep 9
+shot 04-kermit
+key alt+t
+key b
+sleep 1.5
+type c:\k1.bin
+key ret
+sleep 8
+# a text file (LF left out), the first function key, the modem hung up
+key alt+t
+key s
+sleep 1.5
+type c:\lines.txt
+key ret
+sleep 3
+key ctrl+alt+f1
+sleep 1.5
+key alt+p
+key h
+sleep 5
+shot 05-hung-up
+# the settings: XMODEM again, and saved under another name
+key alt+s
+key b
+sleep 0.7
+key alt+x
+key ret
+sleep 0.5
+key alt+f
+key a
+sleep 1.5
+type c:\saved.trm
+key ret
+sleep 2
+shot 06-saved
+key alt+f4
+sleep 2

@@ -3031,6 +3031,27 @@ minetest: tests/minetest.c shell/winmine/game.c shell/winmine/game.h
 	$(HOSTCC) -O2 -Wall -Wno-parentheses -o $(B)/tests/minetest tests/minetest.c shell/winmine/game.c
 	$(B)/tests/minetest
 
+# ---- shell: TERMINAL.EXE (shell/terminal; ARCHITECTURE.md 15.38) ----
+TERMINAL_C := main view comm xfer dlgs print emul proto trm
+TERMINAL_OBJ := $(B)/shell/start.o $(TERMINAL_C:%=$(B)/shell/terminal/%.o) $(B)/gdi/i4.o
+shell: $(DOS)/TERMINAL.EXE $(DOS)/TERMINAL.HLP
+$(B)/shell/terminal/terminal.ico: tools/terminalicon.py tools/mkicons.py
+	@mkdir -p $(@D)
+	python3 tools/terminalicon.py $@
+$(B)/shell/terminal/%.o: shell/terminal/%.c $(wildcard shell/terminal/*.h)
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -fo=$@ $<
+$(B)/shell/terminal/terminal.res: shell/terminal/terminal.rc shell/terminal/terminal.h $(B)/shell/terminal/terminal.ico
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/terminal -i=$(B)/shell/terminal -fo=$@ $<
+$(DOS)/TERMINAL.EXE: $(TERMINAL_OBJ) $(B)/shell/terminal/terminal.res shell/terminal/terminal.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @shell/terminal/terminal.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/shell/terminal/terminal.map \
+	    option resource=$(B)/shell/terminal/terminal.res file { $(TERMINAL_OBJ) }
+	python3 tools/nemark.py $@ 3.10
+$(DOS)/TERMINAL.HLP: shell/terminal/help.txt tools/mkhelp.py
+	@mkdir -p $(@D)
+	WATCOM=$(WATCOM) python3 tools/mkhelp.py $< $@
 # Terminal's parts without Windows, on the host (tests/termtest.c): the
 # screen, the transfers recorded from Windows 3.1's and our two ends
 TERMTEST := $(HOSTCC) -O2 -Wall -Wno-parentheses -DTERM_HOST
@@ -4137,6 +4158,10 @@ install-tree: $(W16)/REVERSI.EXE
 $(W16)/REVERSI.EXE: $(DOS)/REVERSI.EXE
 	@mkdir -p $(@D)
 	cp $< $@
+install-tree: $(W16)/TERMINAL.EXE $(W16)/TERMINAL.HLP
+$(W16)/TERMINAL.%: $(DOS)/TERMINAL.%
+	@mkdir -p $(@D)
+	cp $< $@
 install-tree: $(W16)/WINMINE.EXE $(W16)/WINMINE.HLP
 $(W16)/WINMINE.%: $(DOS)/WINMINE.%
 	@mkdir -p $(@D)
@@ -4369,7 +4394,7 @@ $(GRPS:%=$(W16)/%.GRP): $(W16)/%: assets/progman/%
 GRP_ICONS := $(DOS)/PROGMAN.EXE $(DOS)/CONTROL.EXE $(DOS)/NOTEPAD.EXE $(DOS)/CARDFILE.EXE $(DOS)/CALC.EXE $(DOS)/CLOCK.EXE \
              $(DOS)/WRITE.EXE $(DOS)/WINFILE.EXE $(DOS)/REGEDIT.EXE $(DOS)/PIFEDIT.EXE $(DOS)/VMTASK.EXE \
              $(DOS)/CLIPBRD.EXE $(DOS)/KLONDIKE.EXE $(DOS)/REVERSI.EXE $(DOS)/WINMINE.EXE $(DOS)/CHARMAP.EXE \
-             $(DOS)/PRINTMAN.EXE $(DOS)/PBRUSH.EXE $(DOS)/SOUNDREC.EXE $(DOS)/CALENDAR.EXE $(DOS)/RECORDER.EXE $(DOS)/MPLAYER.EXE $(DOS)/PACKAGER.EXE
+             $(DOS)/PRINTMAN.EXE $(DOS)/PBRUSH.EXE $(DOS)/SOUNDREC.EXE $(DOS)/CALENDAR.EXE $(DOS)/RECORDER.EXE $(DOS)/MPLAYER.EXE $(DOS)/PACKAGER.EXE $(DOS)/TERMINAL.EXE
 groups: $(GRP_ICONS)
 	for g in $(GRPS); do python3 tools/mkgrp.py -d $(DOS) assets/progman/$$g.txt assets/progman/$$g.GRP || exit 1; done
 grpcheck: $(GRP_ICONS)

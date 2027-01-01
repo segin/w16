@@ -143,6 +143,14 @@ tests/apps/pmx*         -       # (an observation tool: ARCHITECTURE.md 11.15)
 shell/reversi/          reversi
 tests/reversitest.c     reversi
 shell/winmine/          winmine
+shell/terminal/         terminal
+ole/compobj/            -       # (built, not installed yet: ARCHITECTURE.md 16.14)
+tests/termtest.c        terminal
+tests/termpeer.py       terminal
+tests/scripts/qemu/terminal.txt terminal
+tests/scripts/terminal/ -       # (make termtest)
+tests/scripts/terminalui/ -     # (observations of 3.1's)
+tools/terminalicon.py   w16groups
 tests/minetest.c        winmine
 tests/mineplay.py       winmine
 tests/scripts/input/winmine.play winmine

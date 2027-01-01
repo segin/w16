@@ -55,6 +55,7 @@ typedef struct {
     int bells;                          /* to ring */
     /* since em_clean() */
     int scrolled;                       /* whole lines the screen's contents went up */
+    int lost;                           /* the oldest lines given up */
     int all;                            /* everything is another */
 } EMUL;
 

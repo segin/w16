@@ -1,0 +1,69 @@
+; Terminal's settings dialogs on Windows 3.1
+; ini: Terminal:Port=COM1
+run TERMINAL.EXE
+wait 3000
+cmd 1025
+wait 900
+mark D0
+info
+dump
+snap C:\D0.BMP
+key 1B
+wait 500
+cmd 1026
+wait 900
+mark D1
+info
+dump
+snap C:\D1.BMP
+key 1B
+wait 500
+cmd 1027
+wait 900
+mark D2
+info
+dump
+snap C:\D2.BMP
+key 1B
+wait 500
+cmd 1028
+wait 900
+mark D3
+info
+dump
+snap C:\D3.BMP
+key 1B
+wait 500
+cmd 1029
+wait 900
+mark D4
+info
+dump
+snap C:\D4.BMP
+key 1B
+wait 500
+cmd 1030
+wait 900
+mark D5
+info
+dump
+snap C:\D5.BMP
+key 1B
+wait 500
+cmd 1031
+wait 900
+mark D6
+info
+dump
+snap C:\D6.BMP
+key 1B
+wait 500
+cmd 1032
+wait 900
+mark D7
+info
+dump
+snap C:\D7.BMP
+key 1B
+wait 500
+; (nothing to save: No)

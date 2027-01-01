@@ -1,0 +1,99 @@
+# w16 Terminal's help (tools/mkhelp.py makes TERMINAL.HLP of it)
+title: Terminal Help
+
+== contents : Terminal Help Contents : contents
+With Terminal you can use another computer over a serial port: through a modem and a telephone line, or a cable.
+ What you type goes to the other computer, and what it sends is shown in the window.
+-- How To...
+* [Set up a connection](setup)
+* [Call another computer](dialing)
+* [Send and receive text files](text)
+* [Send and receive other files](binary)
+* [Copy, paste and send text](edit)
+* [Use the function keys](keys)
+* [Print what comes in](printing)
+* [Put things right](trouble)
+-- Settings
+* [Communications](comm)
+* [Terminal Emulation](emulation)
+* [Terminal Preferences](prefs)
+* [Modem Commands](modem)
+
+== setup : Setting Up a Connection : setup;settings files;connections
+1. Choose Communications from the Settings menu. Choose the port the modem or cable is at, and the speed, data bits,
+ parity and stop bits the other computer uses.
+2. Choose Terminal Emulation, and the kind of terminal the other computer expects.
+3. If you use a modem, choose Phone Number and type the number.
+4. Choose Save from the File menu. Next time, open that file.
+Each settings file keeps everything: the port, the number, the terminal, the function keys.
+
+== dialing : Calling Another Computer : dial;hang up;telephone;modem
+Choose Dial from the Phone menu. Terminal tells the modem to dial and waits until it is connected, for as long as
+ Phone Number says. With Redial After Timing Out it tries again until you choose Cancel.
+When you have finished, sign off at the other computer, then choose Hangup.
+
+== text : Text Files : text files;send;receive;view
+* **Send Text File** sends a file as if you had typed it.
+* **Receive Text File** writes what comes in to a file, until you choose Stop.
+* **View Text File** shows a file in the window; nothing is sent.
+At the bottom of the window you see how far it has got, and can choose Stop or Pause.
+If the other computer loses characters, choose Text Transfers from the Settings menu and send a character or a line
+ at a time.
+
+== binary : Binary Files : binary files;XModem;Kermit
+Programs, pictures and packed files must arrive without an error. Both computers use a protocol for that: choose
+ Binary Transfers from the Settings menu, and XModem/CRC or Kermit, the same as at the other computer.
+1. Start the transfer at the other computer.
+2. Choose Send Binary File or Receive Binary File from the Transfers menu, and the file.
+XModem may make a file a little longer. Kermit also works on a line with seven data bits.
+
+== edit : Copying, Pasting and Sending Text : copy;paste;send
+Drag over text in the window to select it. Copy puts it on the Clipboard. Paste sends what is on the Clipboard to the
+ other computer. Send does both at once.
+Clear Buffer empties the window, with all that had scrolled out of it.
+
+== keys : Function Keys : function keys
+Choose Function Keys from the Settings menu. There are four levels of eight keys; each has a name and a text. Choose a
+ key with its button at the bottom of the window, or hold down Ctrl and Alt and press it.
+In a text, these have a meaning:
+* **^A to ^Z**: Ctrl and that letter; ^M is Enter
+* **^^**: the sign ^ itself
+* **^$B**: a break
+* **^$C**: dials the number
+* **^$D05**: waits five seconds
+* **^$H**: hangs up
+* **^$L2**: goes to level 2
+
+== printing : Printing : print;printer echo
+Choose Printer Echo from the Settings menu: everything that comes in from then on is printed too. Choose it again to
+ finish; the last page comes out then.
+
+== trouble : Putting Things Right : trouble;problems
+* **Nothing appears**: look at the port and the cable. Type AT and press Enter; a modem answers OK.
+* **Strange characters**: choose Communications. The speed, data bits or parity are not those of the other computer.
+* **Everything twice**: turn off Local Echo in Terminal Preferences. **Nothing that you type**: turn it on.
+* **Everything on one line**: choose Inbound under CR -> CR/LF in Terminal Preferences.
+
+== comm : Communications : port;baud rate;parity;flow control
+Everything here must be as at the other computer. Most use 8 data bits, no parity and 1 stop bit.
+* **Flow Control**: how one computer asks the other to wait. Hardware needs a cable that has the lines for it.
+* **Parity Check**: characters that come in wrong are shown as question marks.
+* **Carrier Detect**: Terminal finds out from the modem's carrier signal whether it is connected, not from its words.
+
+== emulation : Terminal Emulation : VT-100;VT-52;TTY
+Many computers move the cursor and clear the screen. They expect a certain terminal: most of them the DEC VT-100.
+ With TTY nothing but the text itself is shown.
+
+== prefs : Terminal Preferences : preferences;columns;font;buffer
+* **Line Wrap**: long lines go on below.
+* **Local Echo**: what you type is shown by Terminal itself.
+* **CR -> CR/LF**: a new line after each Enter, in what comes in or goes out.
+* **Translations**: a country's letters in the places of some signs, on lines with seven data bits. IBM to ANSI is
+ for computers that use MS-DOS's characters.
+* **Buffer Lines**: how many lines you can scroll back.
+* **Use Function, Arrow, and Ctrl Keys for Windows**: turn it off for programs on the other computer that want these
+ keys themselves.
+
+== modem : Modem Commands : modem commands;Hayes
+What is sent to the modem for dialing, hanging up and around binary transfers. Choose your modem under Modem Defaults,
+ or Hayes, which most modems understand.

@@ -736,6 +736,9 @@
 #              The game itself is w16's own: nothing else to compare
 #   sysedit    the System Configuration Editor and WINVER (shell/sysedit,
 #              shell/winver; ARCHITECTURE.md 15.21, 15.22) against 3.1's
+#   terminal   w16 Terminal (shell/terminal, ARCHITECTURE.md 15.38) on 3.1
+#              and on w16 against another computer on COM1
+#              (tests/termpeer.py): typing, dialing, files, settings
 #   winmine    w16 Minesweeper (shell/winmine, ARCHITECTURE.md 15.37): its
 #              rules on the host (make minetest); a known game (winmine.play)
 #              with real input on 3.1 and on w16's tree, the fields read from
@@ -1728,7 +1731,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel mousecom dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sdev w32dll w32msg w32sys w32sbig w32s7zip rsrchandler strstack lnotify lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk userhotkey gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdispec gdivector gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn trackpop submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi winmine sysedit charmap recorder drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec mplayer drwatson adlib mciwnd sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swaphot swapesc pmkeys pmhotkey pmhotlaunch pmhotwin woahot pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir vredirlan vnetsup ifsmgr vnetbios tcpip tcptools ifshlp himem ramdrive clipsrv clipsrvlan winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable ofexist dlgfocus msgbox installers uspec earlyfault kvmprobes fontkind listclick sb16first packager wallpaper}
+cases=${*:-kernel mousecom dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sdev w32dll w32msg w32sys w32sbig w32s7zip rsrchandler strstack lnotify lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk userhotkey gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdispec gdivector gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn trackpop submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi winmine terminal sysedit charmap recorder drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec mplayer drwatson adlib mciwnd sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swaphot swapesc pmkeys pmhotkey pmhotlaunch pmhotwin woahot pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir vredirlan vnetsup ifsmgr vnetbios tcpip tcptools ifshlp himem ramdrive clipsrv clipsrvlan winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable ofexist dlgfocus msgbox installers uspec earlyfault kvmprobes fontkind listclick sb16first packager wallpaper}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -6154,6 +6157,38 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         done
         if [ "$r" = ok ]; then echo "ok   reversi: w16 Reversi's rules and computer player; played with the keyboard and the mouse on 3.1 and on w16 (Undo and New Game bring the board back, also while it thinks)"
         else echo "FAIL reversi: $r"; fails=$((fails + 1)); fi ;;
+    terminal)
+        # w16 Terminal on 3.1 and on w16, COM1's far end a program that does
+        # what another computer does (tests/termpeer.py)
+        r=ok d=$out/terminal
+        mkdir -p "$d"
+        make -s -C "$root" build/tests/termtest termtest > "$d/host.txt" 2>&1 || r="the parts without Windows ($d/host.txt)"
+        "$root/build/tests/termtest" mktrm "$d/T.TRM"
+        printf 'one\r\ntwo\r\nthree\r\n' > "$d/LINES.TXT"
+        for k in ms w16; do
+            (
+            set -- -f "$root/build/dos/TERMINAL.EXE=TERMINAL.EXE"
+            [ $k = ms ] || set -- -T "$root/build/w16"
+            for try in 1 2; do          # (Windows, Microsoft's too, now and then does not start with the line connected)
+                rm -rf "$d/$k" "$d/$k.c"; mkdir -p "$d/$k"
+                sock=$(mktemp -u)
+                timeout 130 python3 -I "$root/tests/qemubox.py" -o "$d/$k" -w /3 -C "$d/$k.c" -S "unix:$sock,server=on,wait=off" -t 125 "$@" \
+                    -F "$d/T.TRM=T.TRM" -F "$d/LINES.TXT=LINES.TXT" -i 'WIN.INI:windows:run=c:\t.trm' -i 'WIN.INI:Terminal:Port=COM1' \
+                    -i 'WIN.INI:extensions:trm=terminal.exe ^.trm' "$root/tests/scripts/qemu/terminal.txt" > "$d/$k.txt" 2>&1 &
+                python3 -I "$root/tests/termpeer.py" "$sock" "$d/$k.peer" 120 > "$d/$k.peer.txt" 2>&1 || true
+                wait; rm -f "$sock"
+                grep -q 'not ready' "$d/$k/input.log" || break
+            done ) &
+        done
+        wait
+        for k in ms w16; do
+            [ "$r" = ok ] || break
+            [ "$(grep -c '^ok' "$d/$k.peer")" = 9 ] || r="$k: $(grep -m1 '^FAIL' "$d/$k.peer" || echo 'no result') ($d/$k.peer)"
+            f=$(find "$d/$k.c" -maxdepth 1 -iname saved.trm)
+            [ "$r" != ok ] || cmp -s "$d/T.TRM" "${f:-/dev/null}" || r="$k: the settings were not saved as they were ($d/$k.c)"
+        done
+        if [ "$r" = ok ]; then echo "ok   terminal: w16 Terminal on 3.1 and on w16: a modem dialed and hung up, files by XMODEM and Kermit both ways, a text file, a function key, its settings saved"
+        else echo "FAIL terminal: $r"; fails=$((fails + 1)); fi ;;
     winmine)
         # w16 Minesweeper: its rules on the host; then a game with real input
         # on 3.1 and on w16's tree, the fields read from the pictures

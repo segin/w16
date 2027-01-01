@@ -1,0 +1,24 @@
+; Terminal's windows and menus on Windows 3.1 (ARCHITECTURE.md 15.38)
+; ini: Terminal:Port=COM1
+run TERMINAL.EXE
+wait 3000
+snap C:\M0.BMP
+info
+dumpmenu
+dump
+cmd 2066
+wait 900
+mark M1
+dump
+snap C:\M1.BMP
+cmd 306
+wait 1200
+snap C:\M2.BMP
+dumpmenu
+cmd 2559
+wait 900
+dump
+snap C:\M3.BMP
+key 1B
+wait 500
+; (nothing to save: No)

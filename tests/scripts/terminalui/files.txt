@@ -1,0 +1,76 @@
+; Terminal's file dialogs, the first start's question and Dial without a number
+run TERMINAL.EXE
+wait 3000
+mark F0
+info
+dump
+snap C:\F0.BMP
+clickid 1
+wait 1200
+snap C:\F1.BMP
+dump
+cmd 1537
+wait 900
+mark F2
+info
+dump
+snap C:\F2.BMP
+key 1B
+wait 500
+cmd 1538
+wait 900
+mark F3
+info
+dump
+snap C:\F3.BMP
+key 1B
+wait 500
+cmd 1539
+wait 900
+mark F4
+info
+dump
+snap C:\F4.BMP
+key 1B
+wait 500
+cmd 1553
+wait 900
+mark F5
+info
+dump
+snap C:\F5.BMP
+key 1B
+wait 500
+cmd 1554
+wait 900
+mark F6
+info
+dump
+snap C:\F6.BMP
+key 1B
+wait 500
+cmd 258
+wait 900
+mark F7
+info
+dump
+snap C:\F7.BMP
+key 1B
+wait 500
+cmd 274
+wait 900
+mark F8
+info
+dump
+snap C:\F8.BMP
+key 1B
+wait 500
+cmd 1281
+wait 900
+mark F9
+info
+dump
+snap C:\F9.BMP
+key 1B
+wait 500
+; (nothing to save: No)

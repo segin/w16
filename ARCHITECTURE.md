@@ -3859,15 +3859,20 @@ From a clean-room behavioural specification of Windows 3.1's (2027-01-01) and ru
 - **Tested:** `make minetest` (host): 4,000 games of random moves on eight sizes, what must always hold checked throughout. `winmine`: a known game (`tests/scripts/input/winmine.play`) with real input on 3.1 and on w16: marks, a cell held and let go, a first mine moved, both buttons, a loss, a win with its name and best time; the fields are read from the pictures (`tests/mineplay.py`) and must be what the rules give.
 - **Not tested:** EGA's 350 lines, a monochrome display, the sound.
 
-### 15.38 TERMINAL.EXE, Terminal (`shell/terminal/`; not finished: no window yet)
+### 15.38 TERMINAL.EXE, Terminal (`shell/terminal/`; boot-test case `terminal`)
 
-From a clean-room specification of Windows 3.1's Terminal with its own observations. Three parts without Windows calls, tested on the host (`make termtest`, a part of `make test`); the window, the port and the dialogs are still to be written.
+From a clean-room specification of Windows 3.1's Terminal with its own observations. Window, menus and dialogs are where 3.1's are (looked at while it ran: `tests/scripts/terminalui`, under `tests/wrobs.sh`); texts, icon, help (TERMINAL.HLP) and code are w16's. Three parts have no Windows calls and are tested on the host (`make termtest`, a part of `make test`).
 
 - **`emul.c`, the screen:** 24 rows of 80 or 132 columns, and up to 399 lines kept, in a ring; a plain terminal (TTY), VT-52 and VT-100. A line that leaves a scrolling region is kept too, wherever the region begins, as 3.1's does.
 - **`proto.c`, files:** XMODEM (CRC, or a checksum after four calls) and Kermit (one file, the eighth bit quoted on a line of seven). Given what has come and the time, it never waits.
 - **`trm.c`, settings files:** 3.1's 4096 bytes are also how the settings are kept in memory; Windows/386's 198 bytes are read. The codes of its data bits, stop bits, parity and flow control are a guess.
 - **Different on purpose:** a TTY has tabs. VT-100: delete line, a screen full of E (ESC # 8), and the last column as the real one has it (the next character goes below, not the cursor at once). ESC 7 keeps attributes and sets too. XMODEM's end and cancel count only when nothing follows for 0.3 s: a block whose first byte is lost can begin with the same byte, and the file would be cut off without a word. Kermit offers its kind of check in its first answer. A settings file's fields are brought into their ranges.
 - **Tested:** the 63 screens observed on 3.1 (three ours on purpose), at once and byte for byte; 60,000 rounds of random input; 11 transfers recorded from 3.1, byte for byte but for Kermit's offer; 600 files between our own two ends, a third over a line that loses bytes and a third over one that changes them as well; the settings.
+- **`view.c`, the window:** draws the lines that have changed, each run of equal attributes at once; double width and height are fonts twice as large. Memory for characters and attributes is a block each, so 399 lines of 132 columns are possible (3.1's stops at 244).
+- **`comm.c`, the port:** looked at every 55 ms, in a loop while a file is transferred. Not with EnableCommNotification: with it Windows 3.1 in 386 Enhanced mode ends as soon as something comes in (found by leaving out one part after another; the same runs without it are good). Dialing waits for a line that begins with C, or for the carrier.
+- **Different on purpose, too:** a received file that was broken off is deleted, one that is there is not replaced without a question; the clock takes WIN.INI's s1159; a pause in a function key's text (^$D) leaves the program usable; 5 data bits go with 1 or 1.5 stop bits, the others with 1 or 2.
+- **Tested with Windows** (`terminal`): on 3.1 and on w16 in 386 Enhanced mode, real keys, against a program at the other end of COM1 written from the protocols' descriptions (`tests/termpeer.py`): the cursor asked for, a modem dialed and hung up, 711 bytes both ways by XMODEM (one block damaged) and Kermit, a text file, a function key, the settings saved byte for byte. Against 3.1's Terminal, same keys and far end: the same bytes on the line, the screens alike but for the cursor's blinking and our list of differences.
+- **Not tested:** Standard mode with something at the port (3.1's own Terminal stands still there on QEMU), Printer Echo, national sets and the other modem settings, a real modem, 132 columns.
 
 ## 16. OLE
 

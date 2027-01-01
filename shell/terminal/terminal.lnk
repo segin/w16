@@ -1,0 +1,10 @@
+# wlink directives for TERMINAL.EXE (objects and output come from the Makefile)
+format windows
+option quiet
+option start=start
+option stack=10k
+option heapsize=4k
+option description 'w16 Terminal'
+library windows.lib
+library shell.lib
+library commdlg.lib

@@ -1,7 +1,8 @@
 /* termtest - w16 Terminal's parts without Windows (shell/terminal) on the
  * host: make termtest. termtest emul FILE: the screen against
  * tests/scripts/terminal/emul.txt. termtest noise: random input to it.
- * termtest xfer FILE: the transfers in xfer.txt; termtest loop: our two ends; termtest trm */
+ * termtest xfer FILE: the transfers in xfer.txt; termtest loop: our two ends; termtest trm;
+ * termtest mktrm FILE: a settings file */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -397,7 +398,16 @@ int main(int argc, char **argv)
         noise();
     else if (argc == 3 && !strcmp(argv[1], "xfer"))
         xfer_file(argv[2]);
-    else if (argc == 2 && !strcmp(argv[1], "trm"))
+    else if (argc == 3 && !strcmp(argv[1], "mktrm")) {      /* for boot-test case terminal */
+        FILE *f = fopen(argv[2], "wb");
+        trm_default(t, 1, 1);
+        trm_put(t, T_BAUD, 9600);
+        t[T_CHOSEN] = 0xFF;
+        trm_set_phone(t, "555-1234");
+        trm_set_key(t, 0, 0, "Login", "user^M^^");
+        fwrite(t, 1, sizeof t, f);
+        fails = fclose(f) != 0;
+    } else if (argc == 2 && !strcmp(argv[1], "trm"))
         settings();
     else if (argc == 2 && !strcmp(argv[1], "loop"))
         loop();
