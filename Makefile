@@ -3788,6 +3788,12 @@ $(DOS)/US66.EXE: $(B)/tests/start.o $(B)/tests/us66.o tests/apps/app.lnk
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/us66.map file { $(B)/tests/start.o $(B)/tests/us66.o }
+# US67.EXE: list boxes and combo boxes with the mouse (tests/apps/us67.c; GitHub issues 11 and 12)
+dos: $(DOS)/US67.EXE
+$(DOS)/US67.EXE: $(B)/shell/start.o $(B)/tests/us67.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/us67.map file { $(B)/shell/start.o $(B)/tests/us67.o }
 # SBF.EXE: sound after the first program's end (tests/apps/sbf.c; GitHub issue 9)
 dos: $(DOS)/SBF.EXE
 $(DOS)/SBF.EXE: $(B)/shell/start.o $(B)/tests/sbf.o $(B)/gdi/i4.o tests/apps/app.lnk

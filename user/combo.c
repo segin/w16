@@ -66,11 +66,13 @@ typedef struct CB {
     WORD sizing;                /* the box resizing itself */
     WORD quiet;                 /* the edit's text set by the box: no
                                    CBN_EDITCHANGE (3.1, US54: CB_SETCURSEL) */
+    WORD opening;               /* CBN_DROPDOWN being sent */
 } CB;
 typedef CB __near *PCB;
 
 extern HWND edit_kill_to;       /* edit.c */
 void listbox_set_owner(HWND h, HWND owner);
+BOOL listbox_clicked(HWND h);
 LRESULT WINAPI __loadds ComboBoxWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp);
 
 /** The button's arrow, loaded when first drawn. */
@@ -242,45 +244,71 @@ static void set_field_height(HWND h, PCB c, int t)
 
 /* ---- the list and the edit ---- */
 
-/**
- * @brief Drops the list down or closes it; a simple box's always shows.
- * @param h    the box
- * @param c    its state
- * @param show TRUE to drop it down
- */
-static void show_list(HWND h, PCB c, BOOL show)
-{
-    UINT k = kind(h);
-    RECT r;
-    if (k == CBS_SIMPLE || !c->list || show == (c->dropped != 0))
-        return;
-    c->dropped = show;
-    if (show) {
-        GetWindowRect(h, &r);
-        notify(h, CBN_DROPDOWN);
-        if (!alive(h, c))
-            return;
-        /* its top line on the box's bottom line, sized by layout (US34:
-           CB_SETITEMHEIGHT for an item leaves the list as it was) */
-        if (k == CBS_DROPDOWN)
-            r.left += LIST_INDENT;
-        set_window_pos(c->list, HWND_TOP, r.left, r.top + c->H - 1, 0, 0,
-                       SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOACTIVATE);
-        if (c->edit)
-            edit_show_sel(c->edit);
-        SetCapture(h);
-    } else {
-        ShowWindow(c->list, SW_HIDE);
-        if (GetCapture() == h)
-            ReleaseCapture();
-    }
-    InvalidateRect(h, NULL, FALSE);
-}
-
 /** @brief The list's selected item, -1 for none. */
 static int cur_sel(PCB c)
 {
     return (int)send_message(c->list, LB_GETCURSEL, 0, 0);
+}
+
+/**
+ * @brief Opens the list: the parent is told before, CB_GETDROPPEDSTATE still 0,
+ *        and the selected item comes to the list's top (3.1, US67).
+ */
+static void open_list(HWND h, PCB c)
+{
+    RECT r;
+    int i;
+    if (c->opening)
+        return;
+    c->opening = TRUE;
+    notify(h, CBN_DROPDOWN);
+    if (!alive(h, c))
+        return;
+    c->opening = FALSE;
+    c->dropped = TRUE;
+    i = cur_sel(c);
+    if (i >= 0)
+        send_message(c->list, LB_SETTOPINDEX, i, 0);
+    /* its top line on the box's bottom line, sized by layout (US34:
+       CB_SETITEMHEIGHT for an item leaves the list as it was) */
+    GetWindowRect(h, &r);
+    if (kind(h) == CBS_DROPDOWN)
+        r.left += LIST_INDENT;
+    set_window_pos(c->list, HWND_TOP, r.left, r.top + c->H - 1, 0, 0,
+                   SWP_NOSIZE | SWP_NOACTIVATE);
+    ShowWindow(c->list, SW_SHOWNA);
+    if (c->edit)
+        edit_show_sel(c->edit);
+    InvalidateRect(h, NULL, FALSE);
+}
+
+/**
+ * @brief Closes the list and tells the parent, whatever closes it (3.1, US67;
+ *        w16 told it of a click alone). The box may be gone after.
+ */
+static void close_list(HWND h, PCB c)
+{
+    c->dropped = FALSE;
+    if (GetCapture() == h)
+        ReleaseCapture();
+    /* (a choice being made with the mouse is given up) */
+    send_message(c->list, WM_LBUTTONUP, 0, MAKELONG(-1, -1));
+    if (!alive(h, c))
+        return;
+    ShowWindow(c->list, SW_HIDE);
+    InvalidateRect(h, NULL, FALSE);
+    notify(h, CBN_CLOSEUP);
+}
+
+/** @brief Opens or closes the list, if it is not so already. */
+static void show_list(HWND h, PCB c, BOOL show)
+{
+    if (kind(h) == CBS_SIMPLE || !c->list || show == (c->dropped != 0))
+        return;
+    if (show)
+        open_list(h, c);
+    else
+        close_list(h, c);
 }
 
 /**
@@ -397,6 +425,8 @@ static void focus_left(HWND h, PCB c, HWND to)
         return;
     c->focus = 0;
     show_list(h, c, FALSE);
+    if (!alive(h, c))
+        return;
     InvalidateRect(h, NULL, FALSE);
     notify(h, CBN_KILLFOCUS);
 }
@@ -697,47 +727,53 @@ static void set_font(HWND h, PCB c, WPARAM wp, LPARAM lp)
         InvalidateRect(h, NULL, TRUE);
 }
 
-/** @brief WM_LBUTTONDOWN: opens the list; when it is open (the box has the
- *         capture), a click in it chooses, and any click closes it. */
-static void button_down(HWND h, PCB c, WPARAM wp, LPARAM lp)
+/**
+ * @brief WM_LBUTTONDOWN on the box: the list opened or closed.
+ *
+ * The box has the mouse only until the button is released or the
+ * pointer comes to the list (pointer_moved): the open list gets its clicks, its
+ * scroll bar's too, itself (3.1, US67).
+ */
+static void button_down(HWND h, PCB c)
+{
+    if (c->dropped) {
+        show_list(h, c, FALSE);
+        return;
+    }
+    if (!c->focus)
+        SetFocus(h);
+    if (!alive(h, c))
+        return;
+    show_list(h, c, TRUE);
+    if (alive(h, c) && c->dropped)
+        SetCapture(h);
+}
+
+/** @brief WM_MOUSEMOVE: held down from the box onto the list, the button is the
+ *         list's as if pressed there. */
+static void pointer_moved(HWND h, PCB c, WPARAM wp, LPARAM lp)
 {
     POINT pt;
     RECT lr;
-    if (!c->dropped) {
-        SetFocus(h);
-        show_list(h, c, TRUE);
+    if (!c->dropped || GetCapture() != h)
         return;
-    }
     pt.x = (int)LOWORD(lp);
     pt.y = (int)HIWORD(lp);
     ClientToScreen(h, &pt);
-    GetWindowRect(c->list, &lr);
-    if (PtInRect(&lr, pt)) {
-        ScreenToClient(c->list, &pt);
-        send_message(c->list, WM_LBUTTONDOWN, wp, MAKELONG(pt.x, pt.y));
-        /* the parent may have destroyed the combo box on the list's
-           notification (USER audit, sweep) */
-        if (!alive(h, c))
-            return;
-        sel_to_edit(h, c);
-        notify(h, CBN_SELCHANGE);
-        if (!alive(h, c))
-            return;
-    }
-    show_list(h, c, FALSE);
-    notify(h, CBN_CLOSEUP);
+    ScreenToClient(c->list, &pt);
+    GetClientRect(c->list, &lr);
+    if (!PtInRect(&lr, pt))
+        return;
+    ReleaseCapture();
+    send_message(c->list, WM_LBUTTONDOWN, wp, MAKELONG(pt.x, pt.y));
 }
 
-/** @brief WM_KEYDOWN. */
+/** @brief WM_KEYDOWN. Enter and Esc leave the list open (3.1, US67). */
 static void key_down(HWND h, PCB c, WPARAM wp, LPARAM lp)
 {
     switch (wp) {
     case VK_F4:
         show_list(h, c, !c->dropped);
-        break;
-    case VK_RETURN:
-    case VK_ESCAPE:
-        show_list(h, c, FALSE);
         break;
     case VK_UP:
     case VK_DOWN:
@@ -799,9 +835,15 @@ BOOL combo_key(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 static void from_child(HWND h, PCB c, HWND from, WORD code)
 {
     if (from == c->list) {
-        if (code == LBN_SELCHANGE) {
-            sel_to_edit(h, c);
-            notify(h, CBN_SELCHANGE);
+        if (code == LBN_SELCHANGE || code == LBN_SELCANCEL) {
+            /* a click closes the list first; one let go of outside it changes
+               nothing, but the parent is told the same (3.1, US67) */
+            if (code == LBN_SELCHANGE)
+                sel_to_edit(h, c);
+            if (listbox_clicked(from))
+                show_list(h, c, FALSE);
+            if (alive(h, c))
+                notify(h, CBN_SELCHANGE);
             return;
         }
         if (code == LBN_DBLCLK) {
@@ -962,9 +1004,10 @@ LRESULT WINAPI __loadds ComboBoxWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_GETFONT:
         return (LONG)(WORD)c->font;
     case WM_SETFOCUS:
-        focus_came(h, c);
-        if (alive(h, c) && c->edit)
-            SetFocus(c->edit);
+        if (c->edit)
+            SetFocus(c->edit);  /* (its EN_SETFOCUS tells the parent: US67) */
+        else
+            focus_came(h, c);
         return 0;
     case WM_KILLFOCUS:
         focus_left(h, c, (HWND)wp);
@@ -972,7 +1015,14 @@ LRESULT WINAPI __loadds ComboBoxWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_GETDLGCODE:
         return DLGC_WANTARROWS | DLGC_WANTCHARS;
     case WM_LBUTTONDOWN:
-        button_down(h, c, wp, lp);
+        button_down(h, c);
+        return 0;
+    case WM_LBUTTONUP:
+        if (GetCapture() == h)
+            ReleaseCapture();
+        return 0;
+    case WM_MOUSEMOVE:
+        pointer_moved(h, c, wp, lp);
         return 0;
     case WM_SYSKEYDOWN:
         /* Alt+Down or Alt+Up: the list opened or closed (3.1 SDK) */

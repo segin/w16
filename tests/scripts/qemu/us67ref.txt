@@ -1,0 +1,354 @@
+1 CBN_SETFOCUS: chosen 1, closed, mouse nobody
+1 CBN_DROPDOWN: chosen 1, closed, mouse nobody
+1 CBN_CLOSEUP: chosen 4, closed, mouse nobody
+1 CBN_SELCHANGE: chosen 4, closed, mouse nobody
+==1==
+1: chosen 4 "Item 4", top 1, selected 0
+2: chosen 1 "Item 1", top 1, selected 0
+3: chosen -1 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+1 CBN_DROPDOWN: chosen 4, closed, mouse nobody
+1 CBN_CLOSEUP: chosen 7, closed, mouse nobody
+1 CBN_SELCHANGE: chosen 7, closed, mouse nobody
+==2==
+1: chosen 7 "Item 7", top 4, selected 0
+2: chosen 1 "Item 1", top 1, selected 0
+3: chosen -1 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+1 CBN_DROPDOWN: chosen 7, closed, mouse nobody
+1 CBN_CLOSEUP: chosen 10, closed, mouse nobody
+1 CBN_SELCHANGE: chosen 10, closed, mouse nobody
+==3==
+1: chosen 10 "Item 10", top 7, selected 0
+2: chosen 1 "Item 1", top 1, selected 0
+3: chosen -1 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+1 CBN_DROPDOWN: chosen 10, closed, mouse nobody
+1 CBN_CLOSEUP: chosen 10, closed, mouse nobody
+1 CBN_SELCHANGE: chosen 10, closed, mouse nobody
+==4==
+1: chosen 10 "Item 10", top 24, selected 0
+2: chosen 1 "Item 1", top 1, selected 0
+3: chosen -1 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+1 CBN_DROPDOWN: chosen 10, closed, mouse nobody
+1 CBN_CLOSEUP: chosen 28, closed, mouse nobody
+1 CBN_SELCHANGE: chosen 28, closed, mouse nobody
+==5==
+1: chosen 28 "Item 28", top 24, selected 0
+2: chosen 1 "Item 1", top 1, selected 0
+3: chosen -1 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+1 CBN_DROPDOWN: chosen 28, closed, mouse nobody
+1 CBN_CLOSEUP: chosen 28, closed, mouse nobody
+1 CBN_SELCHANGE: chosen 28, closed, mouse nobody
+==6==
+1: chosen 28 "Item 28", top 24, selected 0
+2: chosen 1 "Item 1", top 1, selected 0
+3: chosen -1 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+1 CBN_DROPDOWN: chosen 28, closed, mouse nobody
+1 CBN_CLOSEUP: chosen 28, closed, mouse nobody
+1 CBN_KILLFOCUS: chosen 28, closed, mouse nobody
+==7==
+1: chosen 28 "Item 28", top 24, selected 0
+2: chosen 1 "Item 1", top 1, selected 0
+3: chosen -1 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+1 CBN_SETFOCUS: chosen 28, closed, mouse nobody
+1 CBN_DROPDOWN: chosen 28, closed, mouse nobody
+1 CBN_CLOSEUP: chosen 28, closed, mouse nobody
+==8==
+1: chosen 28 "Item 28", top 24, selected 0
+2: chosen 1 "Item 1", top 1, selected 0
+3: chosen -1 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+1 CBN_DROPDOWN: chosen 28, closed, mouse nobody
+1 CBN_CLOSEUP: chosen 26, closed, mouse nobody
+1 CBN_SELCHANGE: chosen 26, closed, mouse nobody
+==9==
+1: chosen 26 "Item 26", top 24, selected 0
+2: chosen 1 "Item 1", top 1, selected 0
+3: chosen -1 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+1 CBN_DROPDOWN: chosen 26, closed, mouse nobody
+==10==
+1: chosen 26 "Item 26", top 19, selected 0
+2: chosen 1 "Item 1", top 1, selected 0
+3: chosen -1 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+1 CBN_CLOSEUP: chosen 26, closed, mouse nobody
+1 CBN_SELCHANGE: chosen 25, closed, mouse nobody
+1 CBN_DROPDOWN: chosen 25, closed, mouse nobody
+1 CBN_SELCHANGE: chosen 24, open, mouse nobody
+==11==
+1: chosen 24 "Item 24", top 24, selected 0
+2: chosen 1 "Item 1", top 1, selected 0
+3: chosen -1 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+1 CBN_CLOSEUP: chosen 24, closed, mouse nobody
+1 CBN_SELCHANGE: chosen 23, closed, mouse nobody
+1 CBN_DROPDOWN: chosen 23, closed, mouse nobody
+==12==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 1 "Item 1", top 1, selected 0
+3: chosen -1 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+1 CBN_CLOSEUP: chosen 23, closed, mouse nobody
+1 CBN_KILLFOCUS: chosen 23, closed, mouse nobody
+==13==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 1 "Item 1", top 1, selected 0
+3: chosen -1 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+2 CBN_SETFOCUS: chosen 1, closed, mouse nobody
+2 CBN_DROPDOWN: chosen 1, closed, mouse nobody
+2 CBN_CLOSEUP: chosen 4, closed, mouse nobody
+2 CBN_SELCHANGE: chosen 4, closed, mouse nobody
+==14==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 4 "Item 4", top 1, selected 0
+3: chosen -1 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+2 CBN_DROPDOWN: chosen 4, closed, mouse nobody
+2 CBN_CLOSEUP: chosen 7, closed, mouse nobody
+2 CBN_SELCHANGE: chosen 7, closed, mouse nobody
+==15==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 7 "Item 7", top 4, selected 0
+3: chosen -1 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+2 CBN_DROPDOWN: chosen 7, closed, mouse nobody
+2 CBN_CLOSEUP: chosen 10, closed, mouse nobody
+2 CBN_SELCHANGE: chosen 10, closed, mouse nobody
+==16==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 10 "Item 10", top 7, selected 0
+3: chosen -1 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+2 CBN_DROPDOWN: chosen 10, closed, mouse nobody
+2 CBN_CLOSEUP: chosen 10, closed, mouse nobody
+2 CBN_SELCHANGE: chosen 10, closed, mouse nobody
+==17==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 10 "Item 10", top 24, selected 0
+3: chosen -1 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+2 CBN_DROPDOWN: chosen 10, closed, mouse nobody
+2 CBN_CLOSEUP: chosen 28, closed, mouse nobody
+2 CBN_SELCHANGE: chosen 28, closed, mouse nobody
+==18==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 28 "Item 28", top 24, selected 0
+3: chosen -1 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+2 CBN_DROPDOWN: chosen 28, closed, mouse nobody
+2 CBN_CLOSEUP: chosen 28, closed, mouse nobody
+2 CBN_SELCHANGE: chosen 28, closed, mouse nobody
+==19==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 28 "Item 28", top 24, selected 0
+3: chosen -1 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+2 CBN_DROPDOWN: chosen 28, closed, mouse nobody
+2 CBN_CLOSEUP: chosen 28, closed, mouse nobody
+2 CBN_KILLFOCUS: chosen 28, closed, mouse nobody
+==20==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 28 "Item 28", top 24, selected 0
+3: chosen -1 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+2 CBN_SETFOCUS: chosen 28, closed, mouse nobody
+2 CBN_DROPDOWN: chosen 28, closed, mouse nobody
+2 CBN_CLOSEUP: chosen 28, closed, mouse nobody
+==21==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 28 "Item 28", top 24, selected 0
+3: chosen -1 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+2 CBN_DROPDOWN: chosen 28, closed, mouse nobody
+2 CBN_CLOSEUP: chosen 26, closed, mouse nobody
+2 CBN_SELCHANGE: chosen 26, closed, mouse nobody
+==22==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 26 "Item 26", top 24, selected 0
+3: chosen -1 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+2 CBN_DROPDOWN: chosen 26, closed, mouse nobody
+==23==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 26 "Item 26", top 19, selected 0
+3: chosen -1 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+2 CBN_CLOSEUP: chosen 26, closed, mouse nobody
+2 CBN_SELCHANGE: chosen 25, closed, mouse nobody
+2 CBN_DROPDOWN: chosen 25, closed, mouse nobody
+2 CBN_SELCHANGE: chosen 24, open, mouse nobody
+==24==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 24 "Item 24", top 24, selected 0
+3: chosen -1 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+2 CBN_CLOSEUP: chosen 24, closed, mouse nobody
+2 CBN_SELCHANGE: chosen 23, closed, mouse nobody
+2 CBN_DROPDOWN: chosen 23, closed, mouse nobody
+==25==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 23 "Item 23", top 23, selected 0
+3: chosen -1 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+2 CBN_CLOSEUP: chosen 23, closed, mouse nobody
+2 CBN_KILLFOCUS: chosen 23, closed, mouse nobody
+==26==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 23 "Item 23", top 23, selected 0
+3: chosen -1 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+1 CBN_DROPDOWN: chosen 23, closed, mouse nobody
+1 CBN_CLOSEUP: chosen 23, closed, mouse nobody
+==27==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 23 "Item 23", top 23, selected 0
+3: chosen -1 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+3 LBN_SETFOCUS: chosen -1, mouse nobody, button down
+3 LBN_SELCHANGE: chosen 2, mouse nobody, button up
+3 LBN_SELCHANGE: chosen 2, mouse nobody, button up
+==28==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 23 "Item 23", top 23, selected 0
+3: chosen 2 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+3 LBN_SELCHANGE: chosen 2, mouse nobody, button up
+3 LBN_SELCHANGE: chosen 2, mouse nobody, button down
+3 LBN_DBLCLK: chosen 2, mouse nobody, button down
+==29==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 23 "Item 23", top 23, selected 0
+3: chosen 2 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+3 LBN_SELCHANGE: chosen 4, mouse nobody, button up
+==30==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 23 "Item 23", top 23, selected 0
+3: chosen 4 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+3 LBN_SELCHANGE: chosen 39, mouse nobody, button up
+==31==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 23 "Item 23", top 23, selected 0
+3: chosen 39 "", top 34, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+3 LBN_SELCHANGE: chosen 0, mouse nobody, button up
+==32==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 23 "Item 23", top 23, selected 0
+3: chosen 0 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+3 LBN_SELCHANGE: chosen 3, mouse nobody, button up
+==33==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 23 "Item 23", top 23, selected 0
+3: chosen 3 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+3 LBN_SELCHANGE: chosen 2, mouse nobody, button up
+==34==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 23 "Item 23", top 23, selected 0
+3: chosen 2 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+3 LBN_SELCHANGE: chosen 2, mouse nobody, button down
+3 LBN_KILLFOCUS: chosen 2, mouse nobody, button down
+==35==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 23 "Item 23", top 23, selected 0
+3: chosen 2 "", top 0, selected 0
+4: chosen 0 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+4 LBN_SETFOCUS: chosen 0, mouse nobody, button down
+4 LBN_SELCHANGE: chosen 2, mouse nobody, button up
+4 LBN_SELCHANGE: chosen 2, mouse nobody, button up
+==36==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 23 "Item 23", top 23, selected 0
+3: chosen 2 "", top 0, selected 0
+4: chosen 2 "", top 0, selected 0
+5: chosen -1 "", top 0, selected 0
+4 LBN_SELCHANGE: chosen 2, mouse nobody, button up
+4 LBN_SELCHANGE: chosen 2, mouse nobody, button down
+4 LBN_DBLCLK: chosen 2, mouse nobody, button down
+==37==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 23 "Item 23", top 23, selected 0
+3: chosen 2 "", top 0, selected 0
+4: chosen 2 "", top 0, selected 1
+5: chosen -1 "", top 0, selected 0
+4 LBN_SELCHANGE: chosen 3, mouse nobody, button up
+==38==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 23 "Item 23", top 23, selected 0
+3: chosen 2 "", top 0, selected 0
+4: chosen 3 "", top 0, selected 2
+5: chosen -1 "", top 0, selected 0
+4 LBN_SELCHANGE: chosen 39, mouse nobody, button up
+==39==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 23 "Item 23", top 23, selected 0
+3: chosen 2 "", top 0, selected 0
+4: chosen 39 "", top 34, selected 1
+5: chosen -1 "", top 0, selected 0
+4 LBN_KILLFOCUS: chosen 39, mouse nobody, button down
+5 LBN_SETFOCUS: chosen -1, mouse nobody, button down
+==40==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 23 "Item 23", top 23, selected 0
+3: chosen 2 "", top 0, selected 0
+4: chosen 39 "", top 34, selected 1
+5: chosen -1 "", top 0, selected 0
+5 LBN_SELCHANGE: chosen 2, mouse nobody, button up
+==41==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 23 "Item 23", top 23, selected 0
+3: chosen 2 "", top 0, selected 0
+4: chosen 39 "", top 34, selected 1
+5: chosen 2 "", top 0, selected 0
+==42==
+1: chosen 23 "Item 23", top 23, selected 0
+2: chosen 23 "Item 23", top 23, selected 0
+3: chosen 2 "", top 0, selected 0
+4: chosen 39 "", top 34, selected 1
+5: chosen 2 "", top 0, selected 0

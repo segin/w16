@@ -1,0 +1,449 @@
+# US67 (tests/apps/us67.c): the mouse and the keyboard on combo boxes and list boxes
+ready 200
+# drop-down list: opened, an item clicked
+mouse 100 54
+down
+sleep 1
+up
+sleep 1
+move 0 40
+move 0 32
+sleep 1
+click
+sleep 1
+key f9
+# held from the box onto an item
+mouse 100 54
+down
+sleep 1
+move 0 40
+move 0 32
+sleep 1
+up
+sleep 1
+key f9
+# held in the list from item to item
+mouse 100 54
+down
+sleep 1
+up
+sleep 1
+move 0 40
+down
+sleep 1
+move 0 32
+sleep 1
+up
+sleep 1
+key f9
+# held below the list, which scrolls; let go there
+mouse 100 54
+down
+sleep 1
+up
+sleep 1
+move 0 40
+down
+sleep 1
+move 0 120
+sleep 4
+shot below1
+up
+sleep 1
+key f9
+# held below the list and back
+mouse 100 54
+down
+sleep 1
+up
+sleep 1
+move 0 40
+down
+sleep 1
+move 0 120
+sleep 4
+move 0 -80
+sleep 1
+up
+sleep 1
+key f9
+# let go beside the list
+mouse 100 54
+down
+sleep 1
+up
+sleep 1
+move 0 40
+down
+sleep 1
+move -98 0
+sleep 1
+up
+sleep 1
+key f9
+# open, the window clicked
+mouse 100 54
+down
+sleep 1
+up
+sleep 1
+move 0 130
+sleep 1
+click
+sleep 1
+key f9
+# the box clicked twice, slowly
+mouse 100 54
+down
+sleep 1
+up
+sleep 1
+click
+sleep 1
+key f9
+# the scroll bar's arrow held, then an item
+mouse 100 54
+down
+sleep 1
+up
+sleep 1
+move 115 20
+sleep 1
+move 0 86
+down
+sleep 4
+up
+sleep 1
+shot arrow1
+move -50 -60
+sleep 1
+click
+sleep 1
+key f9
+# a click on the scroll bar's shaft; Esc and Enter
+mouse 100 54
+down
+sleep 1
+up
+sleep 1
+move 115 20
+sleep 1
+move 0 20
+click
+sleep 1
+key esc
+key ret
+sleep 1
+key f9
+# F4, Up, F4, Up
+key f4
+sleep 1
+key up
+key f4
+sleep 1
+key up
+sleep 1
+key f9
+# Alt+Down, Up, Alt+Up
+key alt+down
+sleep 1
+key up
+key alt+up
+sleep 1
+key f9
+# open, the focus taken away
+key f4
+sleep 1
+key f7
+sleep 1
+key f9
+# drop-down box: opened, an item clicked
+mouse 466 54
+down
+sleep 1
+up
+sleep 1
+move -100 40
+move 0 32
+sleep 1
+click
+sleep 1
+key f9
+# held from the box onto an item
+mouse 466 54
+down
+sleep 1
+move -100 40
+move 0 32
+sleep 1
+up
+sleep 1
+key f9
+# held in the list from item to item
+mouse 466 54
+down
+sleep 1
+up
+sleep 1
+move -100 40
+down
+sleep 1
+move 0 32
+sleep 1
+up
+sleep 1
+key f9
+# held below the list, which scrolls; let go there
+mouse 466 54
+down
+sleep 1
+up
+sleep 1
+move -100 40
+down
+sleep 1
+move 0 120
+sleep 4
+shot below2
+up
+sleep 1
+key f9
+# held below the list and back
+mouse 466 54
+down
+sleep 1
+up
+sleep 1
+move -100 40
+down
+sleep 1
+move 0 120
+sleep 4
+move 0 -80
+sleep 1
+up
+sleep 1
+key f9
+# let go beside the list
+mouse 466 54
+down
+sleep 1
+up
+sleep 1
+move -100 40
+down
+sleep 1
+move -110 0
+sleep 1
+up
+sleep 1
+key f9
+# open, the window clicked
+mouse 466 54
+down
+sleep 1
+up
+sleep 1
+move 0 130
+sleep 1
+click
+sleep 1
+key f9
+# the box clicked twice, slowly
+mouse 466 54
+down
+sleep 1
+up
+sleep 1
+click
+sleep 1
+key f9
+# the scroll bar's arrow held, then an item
+mouse 466 54
+down
+sleep 1
+up
+sleep 1
+move 0 20
+sleep 1
+move 0 86
+down
+sleep 4
+up
+sleep 1
+shot arrow2
+move -50 -60
+sleep 1
+click
+sleep 1
+key f9
+# a click on the scroll bar's shaft; Esc and Enter
+mouse 466 54
+down
+sleep 1
+up
+sleep 1
+move 0 20
+sleep 1
+move 0 20
+click
+sleep 1
+key esc
+key ret
+sleep 1
+key f9
+# F4, Up, F4, Up
+key f4
+sleep 1
+key up
+key f4
+sleep 1
+key up
+sleep 1
+key f9
+# Alt+Down, Up, Alt+Up
+key alt+down
+sleep 1
+key up
+key alt+up
+sleep 1
+key f9
+# open, the focus taken away
+key f4
+sleep 1
+key f7
+sleep 1
+key f9
+# CB_SHOWDROPDOWN
+key f8
+sleep 1
+key f8
+sleep 1
+key f9
+# list box: an item clicked twice, slowly
+mouse 80 285
+click
+sleep 1
+click
+sleep 1
+key f9
+# a double click
+mouse 80 285
+dclick
+sleep 1
+key f9
+# held from item to item
+mouse 80 285
+down
+sleep 1
+move 0 32
+sleep 1
+up
+sleep 1
+key f9
+# held below
+mouse 80 285
+down
+sleep 1
+move 0 90
+sleep 5
+shot list
+up
+sleep 1
+key f9
+# held above
+mouse 80 285
+down
+sleep 1
+move 0 -80
+sleep 5
+up
+sleep 1
+key f9
+# held beside
+mouse 80 285
+down
+sleep 1
+move -74 0
+move 0 16
+sleep 1
+up
+sleep 1
+key f9
+# a key while held
+mouse 80 285
+down
+sleep 1
+key down
+sleep 1
+up
+sleep 1
+key f9
+# the focus taken away while held
+mouse 80 285
+down
+sleep 1
+key f7
+sleep 1
+move 0 16
+up
+sleep 1
+key f9
+# LBS_MULTIPLESEL: clicked twice, slowly
+mouse 260 285
+click
+sleep 1
+click
+sleep 1
+key f9
+# a double click
+mouse 260 285
+dclick
+sleep 1
+key f9
+# held from item to item
+mouse 260 269
+down
+sleep 1
+move 0 32
+sleep 1
+up
+sleep 1
+key f9
+# held below
+mouse 260 285
+down
+sleep 1
+move 0 90
+sleep 5
+up
+sleep 1
+key f9
+# three items: a click and a double click below them
+mouse 440 325
+click
+sleep 1
+dclick
+sleep 1
+key f9
+# held from an item to below them
+mouse 440 269
+down
+sleep 1
+move 0 50
+sleep 1
+up
+sleep 1
+key f9
+# held from below onto an item
+mouse 440 325
+down
+sleep 1
+move 0 -50
+sleep 1
+up
+sleep 1
+key f9
+waitfile US67.LOG ==42== 60
+sleep 1
+shot end

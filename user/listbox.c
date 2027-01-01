@@ -55,6 +55,14 @@
 #define TEXT_LEFT       2
 /** Owner-drawn, of either kind. */
 #define LBS_OWNERDRAW   (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE)
+/** lb->track: the button held since a press on an item; its release being
+ *  told to the owner. */
+#define TRACK_HELD      1
+#define TRACK_TOLD      2
+/** The timer that scrolls a list while the pointer is held above or below it,
+ *  and its period in ms (3.1: each tick of the clock). */
+#define SCROLL_TIMER    2
+#define SCROLL_PERIOD   50
 /** The key state's bit for a key that is down. */
 #define KEY_DOWN        0x8000
 
@@ -62,6 +70,8 @@ void sb_show_disabled(HWND hwnd, int bar);      /* scroll.c */
 void sb_range_quiet(HWND hwnd, int bar, int min, int max, int pos);
 LRESULT lb_dir(HWND lb, UINT attr, LPCSTR spec);        /* dirlist.c */
 BOOL WINAPI U_DRAGDETECT(HWND h, POINT __far *lp);      /* drag.c */
+UINT WINAPI U_BEAR11(HWND, UINT, UINT, TIMERPROC);      /* timer.c: SetSystemTimer */
+BOOL WINAPI U_BEAR182(HWND, UINT);                      /* KillSystemTimer */
 
 /** An item. */
 typedef struct LBITEM {
@@ -97,6 +107,9 @@ typedef struct LB {
     WORD   tabs;                /* LB_SETTABSTOPS: object-heap block of
                                    ntabs stops in pixels (0: the default) */
     int    ntabs;
+    BYTE   track;               /* TRACK_: the mouse held on the list */
+    BYTE   scrolling;           /* SCROLL_TIMER runs */
+    int    before;              /* cur before the press (a combo box's list) */
 } LB;
 typedef LB __near *PLB;
 
@@ -1434,82 +1447,217 @@ static void set_redraw(HWND h, PLB lb, BOOL on)
 
 /* ---- the mouse ---- */
 
+static void scroll_box(HWND h, PLB lb, int t);
+
+/** @brief Whether a box is a combo box's drop-down list. */
+static BOOL drop_list(HWND h, PLB lb)
+{
+    return GetParent(h) != lb->owner;
+}
+
+/** @brief Runs the timer that scrolls a held list, or stops it. */
+static void scroll_timer(HWND h, PLB lb, BOOL on)
+{
+    if (on == (lb->scrolling != 0))
+        return;
+    lb->scrolling = (BYTE)on;
+    if (on)
+        U_BEAR11(h, SCROLL_TIMER, SCROLL_PERIOD, NULL);
+    else
+        U_BEAR182(h, SCROLL_TIMER);
+}
+
+/**
+ * @brief The button released, or the mouse or the focus lost, after a press on
+ *        an item: the owner is told of the selection, once, the mouse released
+ *        already (3.1, probe US67; w16 told it at the press and for each item
+ *        passed).
+ *
+ * A combo box's list let go of elsewhere has the item chosen before again, and
+ * tells the box LBN_SELCANCEL.
+ * @param chosen FALSE for that
+ */
+static void track_end(HWND h, PLB lb, BOOL chosen)
+{
+    if (lb->track != TRACK_HELD)
+        return;
+    lb->track = TRACK_TOLD;
+    scroll_timer(h, lb, FALSE);
+    if (GetCapture() == h)
+        ReleaseCapture();
+    chosen = chosen || !drop_list(h, lb);
+    if (!chosen) {
+        caret_off(h, lb);
+        sel_move(h, lb, has_item(lb, lb->before) ? lb->before : -1);
+        caret_on(h, lb);
+    }
+    if (!alive(h, lb))
+        return;
+    notify(h, lb, chosen ? LBN_SELCHANGE : LBN_SELCANCEL);
+    if (alive(h, lb))
+        lb->track = 0;
+}
+
 /**
  * @brief WM_LBUTTONDOWN and WM_LBUTTONDBLCLK.
  *
  * WM_LBTRACKPOINT: the item and the point to the owner first; a non-zero answer
  * means it does the rest (3.1: File Manager reads Shift and Ctrl here, selects,
- * and starts its drag itself, with the capture on its directory window).
+ * and starts its drag itself, with the capture on its directory window). Not for
+ * a press where no item is, which does nothing but take the focus (US67).
  * UNVERIFIED: sent, not posted, and the answer's use (Wine's list box does so).
  *
- * The box takes the mouse while the button is down, before it tells its owner of
- * the change, the selection following the pointer (3.1: File Manager's
- * LBN_SELCHANGE starts its drag only while its file list has the capture).
+ * The box takes the mouse while the button is down, the selection following the
+ * pointer, and tells its owner when it is released (track_end). A double click
+ * selects nothing new and tells LBN_SELCHANGE and LBN_DBLCLK at once (US67).
  *
  * WES_NOTIFYDRAG: a press that turns into a drag sends the owner WM_BEGINDRAG, 0
- * and 0 (File Manager does not use it). UNVERIFIED: the parameters.
+ * and 0, LBN_SELCHANGE before it (File Manager does not use it). UNVERIFIED: the
+ * parameters and the order.
  * @param down TRUE for WM_LBUTTONDOWN
  * @param lp   the message's
  */
 static void press(HWND h, PLB lb, BOOL down, LPARAM lp)
 {
     int i = hit(h, lb, (int)LOWORD(lp), (int)HIWORD(lp));
-    BOOL child = GetParent(h) == lb->owner;     /* (not a combo box's) */
+    BOOL child = !drop_list(h, lb);
     POINT pt;
     if (child && GetFocus() != h)
         SetFocus(h);
+    if (!alive(h, lb) || !has_item(lb, i))
+        return;
     if (down && child && send_message(lb->owner, WM_LBTRACKPOINT, (WPARAM)i, lp))
         return;
+    if (!alive(h, lb) || !has_item(lb, i))
+        return;
+    lb->before = lb->cur;
+    if (down || !multi(h))
+        click_select(h, lb, i);
     if (!alive(h, lb))
         return;
-    if (down && child)
-        SetCapture(h);
-    if (!has_item(lb, i))
-        return;
-    click_select(h, lb, i);
-    if (!alive(h, lb))
-        return;
-    notify(h, lb, LBN_SELCHANGE);
-    if (!alive(h, lb))
-        return;                 /* the owner destroyed it (USER audit, sweep) */
-    if (!down) {
-        notify(h, lb, LBN_DBLCLK);
+    if (!down && child) {
+        notify(h, lb, LBN_SELCHANGE);
+        if (alive(h, lb))       /* (the owner destroyed it: USER audit, sweep) */
+            notify(h, lb, LBN_DBLCLK);
         return;
     }
-    if (!(GetWindowLong(h, GWL_EXSTYLE) & WES_NOTIFYDRAG))
+    SetCapture(h);
+    if (!(GetWindowLong(h, GWL_EXSTYLE) & WES_NOTIFYDRAG)) {
+        lb->track = TRACK_HELD;
         return;
+    }
+    notify(h, lb, LBN_SELCHANGE);
     pt.x = (int)LOWORD(lp);
     pt.y = (int)HIWORD(lp);
     ClientToScreen(h, &pt);
-    if (U_DRAGDETECT(h, &pt) && alive(h, lb))
+    if (alive(h, lb) && U_DRAGDETECT(h, &pt) && alive(h, lb))
         send_message(lb->owner, WM_BEGINDRAG, 0, 0);
 }
 
-/** @brief WM_MOUSEMOVE with the button held: the selection follows. UNVERIFIED:
- *         out of the client area 3.1 scrolls. */
-static void drag(HWND h, PLB lb, LPARAM lp)
+/**
+ * @brief The item a held pointer above or below the box stands for, after
+ *        scrolling by one (US67: each move of the pointer there scrolls, and
+ *        each tick of the timer).
+ *
+ * Different on purpose: going down, 3.1 takes the item after the last one that
+ * shows, and lets a release there choose what nobody sees.
+ * @param up TRUE for above
+ */
+static int drag_past(HWND h, PLB lb, BOOL up)
 {
-    BOOL extended = (lbstyle(h) & LBS_EXTENDEDSEL) != 0;
+    int t = up ? lb->top - 1 : lb->top + 1;
+    if (t >= 0 && t <= max_top(h, lb))
+        scroll_box(h, lb, t);
+    if (up)
+        return lb->top;
+    return min(lb->top + rows_of(h, lb), lb->count) - 1;
+}
+
+/**
+ * @brief The pointer moved with the button held, or the timer ran: the selection
+ *        follows, a multiple-selection box's caret alone (US67).
+ *
+ * Beside the box its height counts as inside; a combo box's list has nothing
+ * selected while the pointer is outside. In columns nothing happens outside
+ * (UNVERIFIED: 3.1 may scroll there).
+ * @param p the pointer, in the client area's coordinates
+ */
+static void drag(HWND h, PLB lb, POINT p)
+{
+    BOOL extended = (lbstyle(h) & LBS_EXTENDEDSEL) != 0, in, past;
     RECT c;
-    POINT p;
     int i;
     GetClientRect(h, &c);
-    p.x = (int)LOWORD(lp);
-    p.y = (int)HIWORD(lp);
-    if (!PtInRect(&c, p) || (multi(h) && !extended))
-        return;
-    i = hit(h, lb, p.x, p.y);
-    if (i < 0 || i == lb->caret)
-        return;
-    caret_off(h, lb);
-    if (extended) {
-        sel_range(h, lb, i);
-        lb->cur = i;
+    in = PtInRect(&c, p);
+    if (multicol(h)) {
+        if (!in)
+            return;
+        past = FALSE;
     } else
-        sel_move(h, lb, i);
+        past = p.y < 0 || p.y >= c.bottom - 1;
+    scroll_timer(h, lb, past);
+    i = past ? drag_past(h, lb, p.y < 0) : hit(h, lb, p.x, p.y);
+    if (i < 0 || !alive(h, lb))
+        return;
+    if (!in && drop_list(h, lb)) {
+        caret_off(h, lb);
+        sel_move(h, lb, -1);
+    } else if (i == lb->caret && (multi(h) || i == lb->cur))
+        return;
+    else {
+        caret_off(h, lb);
+        if (extended) {
+            sel_range(h, lb, i);
+            lb->cur = i;
+        } else if (!multi(h))
+            sel_move(h, lb, i);
+    }
     lb->caret = i;
     caret_on(h, lb);
-    notify(h, lb, LBN_SELCHANGE);
+}
+
+/** @brief WM_MOUSEMOVE and the scroll timer, with the button held. */
+static void track_move(HWND h, PLB lb)
+{
+    POINT p;
+    if (lb->track != TRACK_HELD)
+        return;
+    if (GetCapture() != h) {    /* (taken from it, e.g. by WM_CANCELMODE) */
+        track_end(h, lb, FALSE);
+        return;
+    }
+    GetCursorPos(&p);
+    ScreenToClient(h, &p);
+    drag(h, lb, p);
+}
+
+/** @brief WM_LBUTTONUP. @param lp the message's */
+static void release(HWND h, PLB lb, LPARAM lp)
+{
+    RECT c;
+    POINT p;
+    if (lb->track == TRACK_HELD) {
+        GetClientRect(h, &c);
+        p.x = (int)LOWORD(lp);
+        p.y = (int)HIWORD(lp);
+        track_end(h, lb, PtInRect(&c, p));
+    } else if (GetCapture() == h)
+        ReleaseCapture();
+    if (!alive(h, lb))
+        return;
+    /* extended selection: the caret away and back (US33) */
+    if (lbstyle(h) & LBS_EXTENDEDSEL) {
+        caret_off(h, lb);
+        caret_on(h, lb);
+    }
+}
+
+/** @brief Whether a list is telling its combo box of a choice made with the
+ *         mouse (combo.c). */
+BOOL listbox_clicked(HWND h)
+{
+    PLB lb = lb_of(h);
+    return lb && lb->track == TRACK_TOLD;
 }
 
 /* ---- the keyboard ---- */
@@ -2041,6 +2189,7 @@ LRESULT WINAPI __loadds ListBoxWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             notify(h, lb, LBN_SETFOCUS);
         return 0;
     case WM_KILLFOCUS:
+        track_end(h, lb, TRUE);
         caret_off(h, lb);
         if (!alive(h, lb))
             return 0;
@@ -2057,23 +2206,24 @@ LRESULT WINAPI __loadds ListBoxWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         press(h, lb, msg == WM_LBUTTONDOWN, lp);
         return 0;
     case WM_MOUSEMOVE:
-        if (GetCapture() == h && (wp & MK_LBUTTON))
-            drag(h, lb, lp);
+        track_move(h, lb);
+        return 0;
+    case WM_SYSTIMER:
+        if (wp != SCROLL_TIMER)
+            break;
+        track_move(h, lb);
         return 0;
     case WM_LBUTTONUP:
-        if (GetCapture() == h)
-            ReleaseCapture();
-        /* extended selection: the caret away and back (US33) */
-        if (lbstyle(h) & LBS_EXTENDEDSEL) {
-            caret_off(h, lb);
-            caret_on(h, lb);
-        }
+        release(h, lb, lp);
         return 0;
+    /* no keys while the button is held (US67) */
     case WM_KEYDOWN:
-        key_down(h, lb, wp);
+        if (lb->track != TRACK_HELD)
+            key_down(h, lb, wp);
         return 0;
     case WM_CHAR:
-        type_char(h, lb, wp);
+        if (lb->track != TRACK_HELD)
+            type_char(h, lb, wp);
         return 0;
     case WM_HSCROLL:
         if (multicol(h)) {

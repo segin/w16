@@ -279,7 +279,10 @@ static void nc_press(HWND h, UINT hit, LPARAM lp)
             return;
         cmd = SC_SIZE | (hit - HTLEFT + 1);
     }
-    w = activate_pressed(h);
+    /* a scroll bar activates nothing itself: WM_MOUSEACTIVATE has been
+       answered (3.1, US67: a combo box's open list leaves the focus to the
+       box) */
+    w = hit == HTVSCROLL || hit == HTHSCROLL ? valid_wnd(h) : activate_pressed(h);
     if (!w)
         return;
     if (hit == HTCAPTION && !(w->style & WS_MAXIMIZE))
