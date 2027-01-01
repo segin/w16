@@ -20,13 +20,14 @@
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 dir=$root/tests/scripts/smbcli
-# (what differs by itself: addresses in DOS's tables, a name's number)
+# (what differs by itself: addresses in DOS's tables, a name's number, the day of
+# the run: a file's date from 2020, 5000h in DOS's form, to 2043; the server's are of 1994)
 same() {
     # (Microsoft's has no reason for a search that fails on a disk with 32-bit file access)
     case $1 in *vfat*) none='0|3|18' ;; *) none='0|18' ;; esac
     sed -E '/NUL 0: /s/sum [0-9a-f]+//; s/ [0-9]+-[0-9]+-[2-9][0-9] +[0-9]+:[0-9]+[ap]/ today/; /^net 5f81/s/800[1-9]/80../g; /IFS\$HLP\$ at/s/IFS.*//; / 43=.* 50=/s/ (49|4a|4b|4c|4d|4e)=../ \1=../g
         s/ (b|c|1[0-9a-f]|2f|30|31|32|33|34|35|36)=(NUL|..)/ \1=../g; s/ (d|e|f|10)=../ \1=../g; s/^space C.*/space/; /^space/!s/[0-9]+ bytes free/free/
-        s/^ftime (.: ok ).*/ftime \1/; s/^(    .* )5d9[0-9a-f]+ /\1today /; s/found, sum [0-9a-f]+, then error ('"$none"')/found/; s/ff then error (0|2)$/ff/; /^temp/s/C:.*//; s/^(parameters ok) .*/\1/' "$1"
+        s/^ftime (.: ok ).*/ftime \1/; s/^(    .* )[5-7][0-9a-f]{7} /\1today /; s/found, sum [0-9a-f]+, then error ('"$none"')/found/; s/ff then error (0|2)$/ff/; /^temp/s/C:.*//; s/^(parameters ok) .*/\1/' "$1"
 }
 # (and here the clock's seconds, the order of events, which is another when the machine was busy, and what a new request block has left in it)
 vxx() { tr -d '\r' < "$1" | grep -a '^VXX' | grep -v '^VXX 21' | sed -E 's/ same time.*//; s/(event [0-9] fired.*) order [0-9]+/\1/; s/( request( in time)?): .* freed/\1 freed/' |
