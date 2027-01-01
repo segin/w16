@@ -3776,6 +3776,12 @@ $(DOS)/US64.EXE: $(B)/tests/start.o $(B)/tests/us64.o tests/apps/app.lnk
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/us64.map file { $(B)/tests/start.o $(B)/tests/us64.o }
+# US65.EXE: whose handle GetParent gives (tests/apps/us65.c; GitHub issue 6)
+dos: $(DOS)/US65.EXE
+$(DOS)/US65.EXE: $(B)/tests/start.o $(B)/tests/us65.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/us65.map file { $(B)/tests/start.o $(B)/tests/us65.o }
 # GD22.EXE: whose DS a callback gets that is not exported (tests/apps/gd22.c, gd22s.asm; GitHub issue 2)
 dos: $(DOS)/GD22.EXE
 $(B)/tests/gd22s.o: tests/apps/gd22s.asm

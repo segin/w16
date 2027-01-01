@@ -1342,8 +1342,13 @@ HWND WINAPI GetDesktopWindow(void)
 
 /**
  * @brief USER.46.
+ *
+ * By the styles the window has now (US65: WS_POPUP added or taken away later
+ * counts). An owned window without WS_POPUP has no parent: Visual Basic's
+ * forms are such windows, and were placed relative to their hidden owner
+ * (GitHub issue 6).
  * @param h the window
- * @return a child's parent, another window's owner, or 0
+ * @return a child's parent, a WS_POPUP window's owner, or 0
  */
 HWND WINAPI GetParent(HWND h)
 {
@@ -1352,7 +1357,21 @@ HWND WINAPI GetParent(HWND h)
         return 0;
     if (w->style & WS_CHILD)
         return w->hwndParent;
-    return w->hwndOwner;
+    return (w->style & WS_POPUP) ? w->hwndOwner : 0;
+}
+
+/**
+ * @brief Whom an edit control or a combo box tells: 3.1 tells the owner of one
+ *        that is no child, WS_POPUP or not (US65).
+ * @param h the window
+ * @return a child's parent, another window's owner, or 0
+ */
+HWND parent_or_owner(HWND h)
+{
+    PWND w = valid_wnd(h);
+    if (!w)
+        return 0;
+    return (w->style & WS_CHILD) ? w->hwndParent : w->hwndOwner;
 }
 
 /**

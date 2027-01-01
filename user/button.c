@@ -484,6 +484,8 @@ static void uncheck_others(HWND h)
 {
     HWND p = GetParent(h), c = h;
     int guard = 0;
+    if (!p)                             /* (its siblings would be all the programs' windows) */
+        return;
     do {
         c = GetNextDlgGroupItem(p, c, FALSE);
         /* (a radio button: a listbox or edit with that style nibble got

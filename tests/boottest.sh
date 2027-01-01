@@ -940,7 +940,8 @@
 #              drivers, hooks, words, DefWindowProc, controls, menus):
 #              US54 as the shell (tests/apps/us54.c), its log with w16's
 #              USER the same as on 3.1; US64 (us64.c), menus from the
-#              keyboard, dialogs' ends, the focus; US61 and US61N (us61.c), windows
+#              keyboard, dialogs' ends, the focus; US65 (us65.c), GetParent;
+#              US61 and US61N (us61.c), windows
 #              and messages, marked for Windows 3.0 and for 3.1
 #   wallpaper  WIN.INI's desktop pattern, wallpaper tiled and centred, with
 #              an origin, a missing file: with w16's USER the screens of
@@ -6268,7 +6269,7 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         # when it is restored: SW_PARENTCLOSING, SW_PARENTOPENING)
         ownpopup) prs=US52 p=${part:-user} ;;
         # (USER's answers for what the specifications claim)
-        uspec) prs="US54 US61 US61N US64" p=${part:-user} ;;
+        uspec) prs="US54 US61 US61N US64 US65" p=${part:-user} ;;
         # (US46's case not alike yet: ARCHITECTURE.md 10.4, US46)
         mdidestroy) prs=US46 p=${part:-user} pbt=400 US47SKIP=icon ;;
         # (a child updated while its parent waits to be painted)
@@ -6327,6 +6328,12 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
                 mv "$out/$_pn.log" "$out/$_pn.raw"
                 sed -e '/^dialog without owner/d' -e 's/ <cancel>//g; s/ <esc>//g; s/ sel([^ ]* 2090)//; s/\( sel(0 FFFF) exit(0)\)\1/\1/' \
                     -e '/system menu/s/CHAR(q 2010 [^)]*)/CHAR/' "$out/$_pn.raw" > "$out/$_pn.log" || :
+            fi
+            # (US65: a button, a list box and a scroll bar that are owned
+            # pop-ups: 3.1 sends their owner no notification, w16 does)
+            if [ "$pr" = US65 ]; then
+                mv "$out/$_pn.log" "$out/$_pn.raw"
+                grep -Ev '^(BUTTON|LISTBOX|SCROLLBAR), owned popup' "$out/$_pn.raw" > "$out/$_pn.log" || :
             fi
             # (US46's pictures of its frame, GD17's of its windows, as PNG)
             for _b in "$out/$_pn/c/$pr"-*.BMP; do

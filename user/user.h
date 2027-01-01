@@ -368,6 +368,7 @@ BOOL is_visible(PWND w);                /* the window and its ancestors */
 void link_window(PWND w, HWND after);
 void unlink_window(PWND w);
 HWND top_level(HWND h);
+HWND parent_or_owner(HWND h);
 void calc_client(PWND w);
 void calc_client_create(PWND w);
 

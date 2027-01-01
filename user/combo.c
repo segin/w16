@@ -120,7 +120,7 @@ BOOL is_combo(HWND h)
 /** @brief Tells the parent. @param h the box @param code a CBN_ code */
 static void notify(HWND h, WORD code)
 {
-    send_message(GetParent(h), WM_COMMAND, GetWindowWord(h, GWW_ID), MAKELONG(h, code));
+    send_message(parent_or_owner(h), WM_COMMAND, GetWindowWord(h, GWW_ID), MAKELONG(h, code));
 }
 
 /** @brief Whether w is the box h, its edit or its list, or inside one. */
@@ -487,7 +487,7 @@ static void draw_owner_item(HWND h, PCB c, HDC hdc, BOOL hl)
     di.hDC = hdc;
     SetRect(&di.rcItem, 3, 3, c->button.left - 2, 3 + c->T);
     di.itemData = di.itemID == FIELD_ITEM ? 0 : send_message(c->list, LB_GETITEMDATA, di.itemID, 0);
-    send_message(GetParent(h), WM_DRAWITEM, di.CtlID, (LPARAM)(DRAWITEMSTRUCT __far *)&di);
+    send_message(parent_or_owner(h), WM_DRAWITEM, di.CtlID, (LPARAM)(DRAWITEMSTRUCT __far *)&di);
 }
 
 /**
@@ -570,7 +570,7 @@ static int measure_field(HWND h, int t)
     mi.itemWidth = 0;
     mi.itemHeight = t;
     mi.itemData = 0;
-    send_message(GetParent(h), WM_MEASUREITEM, mi.CtlID, (LPARAM)(MEASUREITEMSTRUCT __far *)&mi);
+    send_message(parent_or_owner(h), WM_MEASUREITEM, mi.CtlID, (LPARAM)(MEASUREITEMSTRUCT __far *)&mi);
     return mi.itemHeight;
 }
 
@@ -678,7 +678,7 @@ static LRESULT pass_owner_msg(HWND h, UINT msg, LPARAM lp)
         ((COMPAREITEMSTRUCT __far *)lp)->hwndItem = h;
     else if (msg == WM_DELETEITEM)
         ((DELETEITEMSTRUCT __far *)lp)->hwndItem = h;
-    return send_message(GetParent(h), msg, id, lp);
+    return send_message(parent_or_owner(h), msg, id, lp);
 }
 
 /** @brief WM_SETFONT: the box's height from the new font; an owner-drawn box

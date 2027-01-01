@@ -2381,7 +2381,7 @@ static BOOL create(HWND h, const CREATESTRUCT __far *cs)
     if (!e)
         return FALSE;
     E(e)->multi = (st & ES_MULTILINE) != 0;
-    E(e)->parent = GetParent(h);
+    E(e)->parent = parent_or_owner(h);
     if (st & ES_PASSWORD)
         E(e)->password = '*';
     /* ES_READONLY counts for a program marked for 3.1 only (US35, a
