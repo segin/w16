@@ -88,7 +88,13 @@ static ttfx_font ttf;
 static int tt_fh = -1;
 static HGLOBAL tt_cache_h;
 static BYTE __far *tt_cache;
-#define TT_CACHE TTFX_CACHE_BYTES(8)
+/* (Liberation's 224 characters lie on 81 to 117 pages; fewer slots than that
+   find nothing again, since the characters are gone through in turn) */
+#define TT_CACHE TTFX_CACHE_BYTES(120)
+#define TT_CACHE_LEAST TTFX_CACHE_BYTES(8)      /* (short of memory) */
+/** The file whose pages the cache has, and its date and time; "" for none. */
+static char tt_kept[130];
+static DWORD tt_kept_date;
 
 /**
  * @brief ttfx's reader: bytes of the open file. @return how many were read
@@ -97,15 +103,21 @@ static unsigned tt_read(void *user, ttfx_u32 off, void TTFX_FAR *dst, unsigned l
 {
     WORD n;
     (void)user;
-    if (_llseek(tt_fh, (long)off, 0) != (long)off)
+    if (_llseek(tt_fh, (long)off, 0) != (long)off) {
+        tt_kept[0] = 0;
         return 0;
+    }
     n = _lread(tt_fh, dst, len);
-    return n == 0xFFFF ? 0 : n;
+    if (n == 0xFFFF) {
+        tt_kept[0] = 0;
+        return 0;
+    }
+    return n;
 }
 
 static void tt_bc_put(HGLOBAL h);
 
-/** @brief Closes the file and lets the cache go. */
+/** @brief Closes the file and unlocks the cache. */
 static void tt_close(void)
 {
     if (tt_fh >= 0)
@@ -117,24 +129,59 @@ static void tt_close(void)
 }
 
 /**
+ * @brief Gets the cache, locked.
+ *
+ * It may be discarded while no file is open. What it has read of the last font
+ * stays for the next use: a font without hdmx has all its characters hinted for
+ * each new size, and reading it again each time took w16 minutes where 3.1 took
+ * a second (probe FN13).
+ */
+static BOOL tt_cache_get(void)
+{
+    WORD size = TT_CACHE;
+    tt_cache = tt_cache_h ? GlobalLock(tt_cache_h) : 0;
+    if (tt_cache)
+        return TRUE;
+    tt_kept[0] = 0;
+    if (tt_cache_h)
+        GlobalFree(tt_cache_h);
+    tt_cache_h = GlobalAlloc(GMEM_MOVEABLE | GMEM_DISCARDABLE | GMEM_SHARE, size);
+    if (!tt_cache_h) {
+        size = TT_CACHE_LEAST;
+        tt_cache_h = GlobalAlloc(GMEM_MOVEABLE | GMEM_DISCARDABLE | GMEM_SHARE, size);
+    }
+    tt_cache = tt_cache_h ? GlobalLock(tt_cache_h) : 0;
+    return tt_cache != 0;
+}
+
+/**
  * @brief Open the file (file handles belong to the calling task: each use opens
  * and closes it)
  */
 static int tt_open(LPTTFILE t)
 {
-    BYTE of[136];
+    BYTE of[136];               /* an OFSTRUCT: date and time at 4, the path at 8 */
     WORD em;
-    if (t->bad)
-        return 0;
-    if (!tt_cache_h)
-        tt_cache_h = GlobalAlloc(GMEM_MOVEABLE | GMEM_SHARE, TT_CACHE);
-    tt_cache = tt_cache_h ? GlobalLock(tt_cache_h) : 0;
-    if (!tt_cache)
+    DWORD date;
+    if (t->bad || !tt_cache_get())
         return 0;
     em = SetErrorMode(SEM_NOOPENFILEERRORBOX);
     tt_fh = OpenFile(t->path, of, OF_SHARE_DENY_NONE);
     SetErrorMode(em);
-    if (tt_fh < 0 || !ttfx_InitFont(&ttf, tt_read, 0, 0, tt_cache, TT_CACHE, 0)) {
+    if (tt_fh < 0) {
+        tt_close();
+        t->bad = 1;
+        return 0;
+    }
+    date = *(DWORD *)(of + 4);
+    if (tt_kept[0] && date == tt_kept_date && !str_icmp((LPCSTR)of + 8, tt_kept)) {
+        ttf.bc = 0;
+        return 1;
+    }
+    mem_copy(tt_kept, of + 8, sizeof tt_kept - 2);
+    tt_kept_date = date;
+    if (!ttfx_InitFont(&ttf, tt_read, 0, 0, tt_cache, (unsigned)GlobalSize(tt_cache_h), 0)) {
+        tt_kept[0] = 0;
         tt_close();
         t->bad = 1;
         return 0;

@@ -58,6 +58,7 @@ typedef unsigned (*ttfx_readfn)(void *user, ttfx_u32 off, void TTFX_FAR *dst, un
 #define TTFX_SLACK 16
 #define TTFX_SLOT (TTFX_PAGE + TTFX_SLACK + 8)
 /* bytes of cache memory for n pages (at least 2) */
+#define TTFX_WHERE 32
 #define TTFX_CACHE_BYTES(n) ((unsigned)(n) * TTFX_SLOT)
 
 /* the autohinter's flags (ttfx_font.hint, ttfx_SetHinting) */
@@ -78,6 +79,7 @@ typedef struct ttfx_font {
     ttfx_u16 clock;
     ttfx_i32 lastpage;              /* the most recent page and its data */
     ttfx_u8 TTFX_FAR *lastdata;
+    ttfx_u8 where[TTFX_WHERE];      /* the slot a page was last in, by its number's low bits */
 
     ttfx_i32 fontstart;
     ttfx_u16 numGlyphs;

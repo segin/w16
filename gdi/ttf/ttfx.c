@@ -156,6 +156,7 @@ static const ttfx_u8 TTFX_FAR *ttfx__at(const ttfx_font *cf, ttfx_i32 off)
     ttfx_font *f = (ttfx_font *)cf;
     ttfx_i32 page;
     ttfx_u8 TTFX_FAR *s, TTFX_FAR *victim;
+    ttfx_u8 *at;
     unsigned i, n;
     ttfx_u16 oldest = 0xFFFF;
     if (off < 0)
@@ -169,9 +170,18 @@ static const ttfx_u8 TTFX_FAR *ttfx__at(const ttfx_font *cf, ttfx_i32 off)
         f->clock = 1;
     }
     victim = f->cache;
+    at = &f->where[(unsigned)page & (TTFX_WHERE - 1)];
+    s = f->cache + *at * TTFX_SLOT;
+    if (SLOT_PAGE(s) == page) {
+        SLOT_AGE(s) = f->clock;
+        f->lastpage = page;
+        f->lastdata = SLOT_DATA(s);
+        return f->lastdata + (unsigned)(off & (TTFX_PAGE - 1));
+    }
     for (i = 0; i < f->nslots; i++) {
         s = f->cache + i * TTFX_SLOT;
         if (SLOT_PAGE(s) == page) {
+            *at = (ttfx_u8)i;
             SLOT_AGE(s) = f->clock;
             f->lastpage = page;
             f->lastdata = SLOT_DATA(s);
@@ -180,6 +190,7 @@ static const ttfx_u8 TTFX_FAR *ttfx__at(const ttfx_font *cf, ttfx_i32 off)
         if (SLOT_AGE(s) < oldest) {
             oldest = SLOT_AGE(s);
             victim = s;
+            *at = (ttfx_u8)i;
         }
     }
     n = f->read(f->user, (ttfx_u32)page << 9, SLOT_DATA(victim), TTFX_PAGE + TTFX_SLACK);
@@ -223,7 +234,18 @@ ttfx_u32 ttfx_U32(const ttfx_font *f, ttfx_i32 off)
 void ttfx_Read(const ttfx_font *f, ttfx_i32 off, void TTFX_FAR *dst, unsigned n)
 {
     ttfx_u8 TTFX_FAR *d = (ttfx_u8 TTFX_FAR *)dst;
-    unsigned got = n > 0 && off >= 0 ? f->read(f->user, (ttfx_u32)off, d, n) : 0;
+    unsigned got, part;
+    if (off >= 0 && n <= TTFX_PAGE * 2) {
+        /* (a glyph: through the cache, which the next size finds it in) */
+        for (got = 0; got < n; got += part) {
+            part = TTFX_PAGE - (unsigned)((off + got) & (TTFX_PAGE - 1));
+            if (part > n - got)
+                part = n - got;
+            ttfx__copy(d + got, ttfx__at(f, off + got), part);
+        }
+        return;
+    }
+    got = n > 0 && off >= 0 ? f->read(f->user, (ttfx_u32)off, d, n) : 0;
     for (; got < n; got++)
         d[got] = 0;
 }
@@ -273,7 +295,9 @@ int ttfx_InitFont(ttfx_font *f, ttfx_readfn read, void *user, void *alloc,
     f->clock = 0;
     f->lastpage = -1;
     f->lastdata = 0;
-    if (f->nslots < 2)
+    for (i = 0; i < TTFX_WHERE; i++)
+        f->where[i] = 0;
+    if (f->nslots < 2 || f->nslots > 256)
         return 0;
     for (i = 0; i < f->nslots; i++) {
         SLOT_PAGE(f->cache + i * TTFX_SLOT) = -1;
