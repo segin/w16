@@ -1,0 +1,191 @@
+/*
+ * packager.rc - w16 Object Packager's resources: the menu, the
+ * accelerators, the dialogs (3.1's sizes and places), the strings, the
+ * icons (w16's own art, tools/mkpkicon.py), the version. Texts seen on
+ * 3.1's screens are as there; the others are w16's own words.
+ */
+#include <windows.h>
+#include "packager.h"
+
+1 ICON "packager.ico"
+/* ExtractAssociatedIcon takes these from the program that asks: 1 to 5 a
+   program of its own kind, 6 any other file (shell/shelldll/icon.c) */
+6 ICON "pkdoc.ico"
+2 CURSOR "pksplit.cur"
+
+1 MENU
+BEGIN
+    POPUP "&File"
+    BEGIN
+        MENUITEM "&New", IDM_NEW
+        MENUITEM "&Update", IDM_UPDATE
+        MENUITEM "&Import...", IDM_IMPORT
+        MENUITEM "&Save Contents...", IDM_SAVECONT
+        MENUITEM SEPARATOR
+        MENUITEM "E&xit", IDM_EXIT
+    END
+    POPUP "&Edit"
+    BEGIN
+        MENUITEM "&Undo\tCtrl+Z", IDM_UNDO
+        MENUITEM SEPARATOR
+        MENUITEM "Cu&t\tCtrl+X", IDM_CUT
+        MENUITEM "&Copy\tCtrl+C", IDM_COPY
+        MENUITEM "&Delete\tDel", IDM_DELETE
+        MENUITEM "&Paste\tCtrl+V", IDM_PASTE
+        MENUITEM "Paste &Link", IDM_PASTELINK
+        MENUITEM "Copy Pac&kage", IDM_COPYPACK
+        MENUITEM SEPARATOR
+        MENUITEM "Li&nks...", IDM_LINKS
+        MENUITEM "La&bel...", IDM_LABEL
+        MENUITEM "Co&mmand Line...", IDM_COMMAND
+        MENUITEM "&Object", IDM_VERB
+    END
+    POPUP "&Help"
+    BEGIN
+        MENUITEM "&Contents", IDM_HELPCONT
+        MENUITEM "&Search for Help on...", IDM_HELPSEARCH
+        MENUITEM "&How to Use Help", IDM_HELPHELP
+        MENUITEM SEPARATOR
+        MENUITEM "&About Object Packager...", IDM_ABOUT
+    END
+END
+
+1 ACCELERATORS
+BEGIN
+    VK_TAB, IDM_OTHERPANE, VIRTKEY
+    VK_F6, IDM_OTHERPANE, VIRTKEY, SHIFT
+    "Z", IDM_UNDO, VIRTKEY, CONTROL
+    VK_BACK, IDM_UNDO, VIRTKEY, ALT
+    "X", IDM_CUT, VIRTKEY, CONTROL
+    VK_DELETE, IDM_CUT, VIRTKEY, SHIFT
+    "C", IDM_COPY, VIRTKEY, CONTROL
+    VK_INSERT, IDM_COPY, VIRTKEY, CONTROL
+    "V", IDM_PASTE, VIRTKEY, CONTROL
+    VK_INSERT, IDM_PASTE, VIRTKEY, SHIFT
+    VK_DELETE, IDM_DELETE, VIRTKEY
+    VK_F1, IDM_HELPCONT, VIRTKEY
+    "I", IDM_INSERTICON, VIRTKEY, ALT
+    "D", IDM_DESCRIPTION, VIRTKEY, ALT
+    "P", IDM_PICTURE, VIRTKEY, ALT
+END
+
+#define DLGSTYLE WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME
+
+IDD_ICON DIALOG 23, 22, 222, 80
+STYLE DLGSTYLE
+CAPTION "Insert Icon"
+FONT 8, "Helv"
+BEGIN
+    LTEXT "&File Name:", IDC_TEXT, 5, 7, 43, 10
+    EDITTEXT IDC_FILE, 50, 6, 120, 12, ES_OEMCONVERT | ES_AUTOHSCROLL | ES_UPPERCASE
+    LTEXT "&Current Icon:", IDC_TEXT, 5, 22, 79, 10
+    CONTROL "", IDC_ICONS, "LISTBOX", LBS_NOTIFY | LBS_MULTICOLUMN | LBS_OWNERDRAWFIXED |
+        LBS_DISABLENOSCROLL | LBS_NOINTEGRALHEIGHT | WS_CHILD | WS_VISIBLE | WS_BORDER | WS_HSCROLL | WS_TABSTOP, 50, 34, 120, 41
+    DEFPUSHBUTTON "OK", IDOK, 178, 6, 40, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 178, 23, 40, 14
+    PUSHBUTTON "&Browse...", IDC_BROWSE, 178, 43, 40, 14
+END
+
+IDD_LABEL DIALOG 9, 26, 183, 34
+STYLE DLGSTYLE
+CAPTION "Label"
+FONT 8, "Helv"
+BEGIN
+    LTEXT "&Label:", 777, 11, 4, 25, 8
+    EDITTEXT IDC_EDIT, 10, 15, 128, 14, ES_AUTOHSCROLL
+    DEFPUSHBUTTON "OK", IDOK, 146, 2, 32, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 146, 18, 32, 14
+END
+
+IDD_COMMAND DIALOG 9, 26, 183, 34
+STYLE DLGSTYLE
+CAPTION "Command Line"
+FONT 8, "Helv"
+BEGIN
+    LTEXT "&Command:", 777, 11, 4, 80, 8
+    EDITTEXT IDC_COMMAND, 10, 15, 128, 14, ES_OEMCONVERT | ES_AUTOHSCROLL
+    DEFPUSHBUTTON "OK", IDOK, 146, 2, 32, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 146, 18, 32, 14
+END
+
+IDD_LINKS DIALOG 9, 20, 291, 97
+STYLE DLGSTYLE
+CAPTION "Links"
+FONT 8, "Helv"
+BEGIN
+    LTEXT "&Links:", -1, 6, 4, 30, 9
+    LISTBOX IDC_LIST, 5, 15, 234, 37, LBS_EXTENDEDSEL | LBS_USETABSTOPS | LBS_NOINTEGRALHEIGHT |
+        WS_VSCROLL | WS_TABSTOP
+    LTEXT "Update:", -1, 8, 60, 30, 9
+    CONTROL "Au&tomatic", IDC_AUTO, "BUTTON", BS_AUTORADIOBUTTON | WS_CHILD | WS_VISIBLE | WS_GROUP | WS_TABSTOP,
+        39, 58, 46, 14
+    CONTROL "&Manual", IDC_MANUAL, "BUTTON", BS_AUTORADIOBUTTON | WS_CHILD | WS_VISIBLE, 89, 58, 42, 14
+    PUSHBUTTON "&Update Now", IDC_UPDATENOW, 26, 75, 58, 14, WS_GROUP
+    PUSHBUTTON "Ca&ncel Link", IDC_CANCELLINK, 91, 75, 58, 14
+    PUSHBUTTON "C&hange Link...", IDC_CHANGE, 156, 75, 58, 14
+    PUSHBUTTON "OK", IDOK, 249, 6, 37, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 249, 25, 37, 14
+    PUSHBUTTON "&Activate", IDC_ACTIVATE, 249, 44, 37, 14
+    DEFPUSHBUTTON "&Edit", IDC_EDITLINK, 249, 63, 37, 14
+END
+
+IDD_UPDATE DIALOG 9, 20, 251, 63
+STYLE DLGSTYLE
+CAPTION "Object Update"
+FONT 8, "Helv"
+BEGIN
+    LTEXT "", IDC_TEXT, 8, 8, 235, 26
+    DEFPUSHBUTTON "&Continue Editing", IDC_GOON, 50, 42, 70, 14
+    PUSHBUTTON "Update && Exit", IDC_UPDATEEXIT, 130, 42, 70, 14
+END
+
+STRINGTABLE
+BEGIN
+    IDS_APP, "Object Packager"
+    IDS_PACKAGE, "Object Packager - Package%s"
+    IDS_IN, "Object Packager - Package in %s"
+    IDS_APPEARANCE, "--Appearance--"
+    IDS_CONTENT, "--Content--"
+    IDS_COPYOF, "Copy of %s"
+    IDS_LINKTO, "Link to %s"
+    IDS_FROZEN, "Frozen %s"
+    IDS_AOBJECT, "Object"
+    IDS_ALLFILES, "All Files (*.*)"
+    IDS_IMPORT, "Import"
+    IDS_SAVECONT, "Save Contents"
+    IDS_BROWSE, "Browse"
+    IDS_BROWSEF, "Programs (*.exe)|*.exe|Libraries (*.dll)|*.dll|Icons (*.ico)|*.ico|All Files (*.*)|*.*|"
+    IDS_CHANGEICON, "Change Icon"
+    IDS_NOICONS, "Cannot find any icons in this file"
+    IDS_UPDATEQ, "Update %s?"
+    IDS_EXISTS, "%s is there already.\n\nReplace it?"
+    IDS_BADNAME, "%s could not be written.\n\nLook whether its name is right (8 characters, a period and 3 more) and the disk has room."
+    IDS_READFILE, "Failed to read file."
+    IDS_SAVEFILE, "Failed to save file."
+    IDS_NOASSOC, "No application is associated with this file."
+    IDS_COMMANDBAD, "Failed to carry out command."
+    IDS_MEMORY, "There is not enough memory to put this on the Clipboard.\n\nClose other programs and try again."
+    IDS_PASTEBAD, "What is on the Clipboard cannot be put here."
+    IDS_OLEBAD, "The program that made the object did not do this."
+    IDS_NOSERVER, "The program that made the object could not be started."
+    IDS_BUSY, "The program that made the object is busy. Try again later."
+    IDS_OBJECT, "&Object"
+    IDS_VERB1, "%s %s &Object"
+    IDS_VERBN, "%s &Object"
+    IDS_EDITVERB, "Edit %s &Object"
+    IDS_AUTO, "Automatic"
+    IDS_MANUAL, "Manual"
+    IDS_CANCELED, "Canceled"
+    IDS_CHANGELINK, "Change Link"
+    IDS_ONLYEXIT, "This %s document can only be updated when you exit Object Packager."
+    IDS_CLASSNAME, "Package"
+    IDS_VERB0TEXT, "&Activate Contents"
+    IDS_VERB1TEXT, "&Edit Package"
+    IDS_UNTITLED, "Package"
+    IDS_BINSERT, "Insert &Icon..."
+    IDS_VIEW, "View:"
+    IDS_BDESC, "&Description"
+    IDS_BPICT, "&Picture"
+END
+
+1 16 MOVEABLE PURE "pkver.bin"

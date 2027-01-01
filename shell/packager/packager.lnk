@@ -1,0 +1,15 @@
+# wlink directives for PACKAGER.EXE (shell/packager/; objects and output
+# come from the Makefile)
+format windows
+option modname=PACKAGER
+option quiet
+option start=start
+option stack=12k
+option heapsize=4k
+option description 'w16 Object Packager'
+library windows.lib
+library shell.lib
+library commdlg.lib
+library toolhelp.lib
+library olecli.lib
+library olesvr.lib

@@ -1,0 +1,97 @@
+; packager.txt - Object Packager by itself and inside Write (boot-test case
+; packager, tests/qemubox.py; WIN.INI run=PACKAGER.EXE, C:\TINY.TXT): a file
+; imported, its label, a command, undo, a picture pasted; the package in
+; Write opened, edited, updated. No picture shows a temporary file's name.
+ready 120
+shot 01-empty
+key alt+e
+sleep 1
+shot 02-editmenu
+key esc esc
+key alt+f
+key i
+sleep 2
+key shift+c shift+semicolon backslash shift+t shift+i shift+n shift+y dot shift+t shift+x shift+t
+key ret
+sleep 2
+key tab
+sleep 1
+shot 03-file
+key alt+e
+key b
+sleep 1
+key shift+m y spc shift+l a b e l
+key ret
+sleep 1
+shot 04-label
+key tab
+key alt+e
+key m
+sleep 1
+key n o t e p a d dot e x e spc shift+c shift+semicolon backslash shift+t shift+i shift+n shift+y dot shift+t shift+x shift+t
+key ret
+sleep 1
+sleep 2
+shot 05-command
+key alt+e
+key u
+sleep 1
+key tab
+key ctrl+c
+sleep 1
+key ctrl+v
+sleep 3
+shot 06-picture
+key alt+e
+sleep 1
+shot 07-editmenu
+key esc esc
+key alt+e
+key u
+sleep 1
+key alt+e
+key k
+sleep 1
+key alt+f
+key x
+sleep 2
+key alt+f
+key r
+sleep 2
+key shift+w shift+r shift+i shift+t shift+e dot shift+e shift+x shift+e
+key ret
+sleep 4
+key shift+h e r e shift+semicolon
+key ctrl+v
+sleep 3
+shot 08-write
+key shift+left
+key alt+e
+key o
+key a
+sleep 6
+key shift+n e w
+key alt+f
+key s
+sleep 1
+key alt+f
+key x
+sleep 4
+key alt+e
+key o
+key e
+sleep 4
+shot 09-edited
+key alt+e
+key b
+sleep 1
+key shift+a n o t h e r
+key ret
+sleep 1
+key alt+f
+key x
+sleep 2
+shot 10-question
+key ret
+sleep 3
+shot 11-updated

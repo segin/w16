@@ -3828,6 +3828,17 @@ Waits as an icon (load=drwatson.exe) and writes a report into DRWATSON.LOG when 
 - **Different on purpose:** years have two digits (3.1: 126); a program can go on behind movs, stos and a push from memory; another program's failure after an Ignore is reported; a report's bytes of a segment's last ten can be read; ESP and EFLAGS are the program's, not the callback's; a stack row begins on its own line; without the $tag$ line its rest is not written either; parameter errors are not counted as failures; the disassembler's mistakes.
 - **Missing:** names from .SYM files. On w16 there are no parameter errors to report: USER and GDI do not call LogParamError.
 
+### 15.36 PACKAGER.EXE, Object Packager (`shell/packager/`)
+
+Makes and opens packages: a file, a link to one, a command or an OLE object, shown in a document as an icon with a label or as a picture. An OLE 1.0 server (class Package, verbs Activate Contents and Edit Package) and client at once. Made from a clean-room specification; what a user sees and what other programs get is compared with Windows 3.1's by the boot-test case `packager`: w16's program in the place of 3.1's gives the same bytes, pictures (their records too), menus and screens (0 pixels), by itself and in Write.
+
+- **A package's bytes** (`package.c`; the clipboard's and a document's "Native"): a word for the appearance (0 nothing, 2 an icon, 4 an OLE object), its data, a word for the content (0 nothing, 1 a command or a linked file, 3 a file, 4 an OLE object), its data; no signature and no version. An icon: label and file with their NULs, the icon's number. A command: a word, 1 for a linked file, and the text. A file: the length of its name with the NUL (a double word), the name, the size (a double word), the bytes. An OLE object: OleSaveToStream's stream and a rectangle in pixels.
+- **The picture** is a metafile of the icon and its label in the icon titles' size of Arial, a quarter wider and an eighth higher than they are, MM_ANISOTROPIC; without a label the room for it stays.
+- **The pane in use** is the one on top, not the one with the focus. Each has one step of undo. What is activated is always the content.
+- **A file put to use** (`run.c`) goes to the temporary directory under its own extension (~PKGxxxx). When the extension's class has an OLE server, the server is asked through a link (a packaged sound plays), else the program of the extension is started. When that is done with it the file is read back, deleted, and the document updated. Packager's window stays hidden meanwhile when OLE started it.
+- **Different on purpose:** a command keeps all of its 499 characters (3.1: 79); an empty file can be packaged (3.1: "Failed to read file."); names in a package are cut to our buffers and sizes checked against the block (3.1 copied what came); -Embedding is found wherever it stands and in any case; a page of sideways scrolling is the pane's width; Esc ends a drag of the bar between the halves; a file's bytes stay in memory until its program has given it back (3.1 let go of them); the old content stays visible behind the Command Line box; the Insert Icon box ends below its list; the end of a file's program is looked for with a timer, not by TOOLHELP.
+- **Not tried:** files dropped from File Manager, Links with a live server, a document that refuses an update.
+
 ## 16. OLE
 
 OLE 1.0 is two DLLs: OLECLI.DLL, the client library that Write, Cardfile

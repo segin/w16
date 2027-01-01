@@ -3386,7 +3386,7 @@ CPU286 := KRNL286.EXE DOSX.EXE WIN.CNF WSWAP.EXE DSWAP.EXE USER.EXE GDI.EXE SYST
           TOOLHELP.DLL MMSYSTEM.DLL MMTASK.TSK OLECLI.DLL OLESVR.DLL MAIN.CPL CPWIN386.CPL \
           WINOLDAP.MOD PROGMAN.EXE NOTEPAD.EXE CALC.EXE CLOCK.EXE CLIPBRD.EXE CARDFILE.EXE CONTROL.EXE \
           PIFEDIT.EXE REGEDIT.EXE TASKMAN.EXE VMTASK.EXE WINFILE.EXE WINHELP.EXE WRITE.EXE \
-          SSSTARS.SCR MCIWAVE.DRV MCISEQ.DRV MPLAYER.EXE TK6.EXE TK8.EXE TK9.EXE
+          SSSTARS.SCR MCIWAVE.DRV MCISEQ.DRV MPLAYER.EXE PACKAGER.EXE TK6.EXE TK8.EXE TK9.EXE
 CPU286ASM = $(filter-out kernel/k386.asm kernel/kpad.asm drivers/grabber/vga3gr/%, \
             $(shell find kernel dosx win win87em user gdi drivers shell ole swap winoldap -name '*.asm'))
 .PHONY: cpucheck
@@ -3788,6 +3788,12 @@ $(DOS)/US66.EXE: $(B)/tests/start.o $(B)/tests/us66.o tests/apps/app.lnk
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/us66.map file { $(B)/tests/start.o $(B)/tests/us66.o }
+# PKT.EXE: Object Packager driven from outside (tests/apps/pkt.c)
+dos: $(DOS)/PKT.EXE
+$(DOS)/PKT.EXE: $(B)/tests/start.o $(B)/tests/pkt.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/pkt.map file { $(B)/tests/start.o $(B)/tests/pkt.o }
 # PF1.EXE to PF4.EXE: a program's very first instructions (tests/apps/pf.asm; GitHub issue 13)
 PFS := $(foreach n,1 2 3 4,$(DOS)/PF$(n).EXE)
 dos: $(PFS)
@@ -4299,7 +4305,7 @@ $(GRPS:%=$(W16)/%.GRP): $(W16)/%: assets/progman/%
 GRP_ICONS := $(DOS)/PROGMAN.EXE $(DOS)/CONTROL.EXE $(DOS)/NOTEPAD.EXE $(DOS)/CARDFILE.EXE $(DOS)/CALC.EXE $(DOS)/CLOCK.EXE \
              $(DOS)/WRITE.EXE $(DOS)/WINFILE.EXE $(DOS)/REGEDIT.EXE $(DOS)/PIFEDIT.EXE $(DOS)/VMTASK.EXE \
              $(DOS)/CLIPBRD.EXE $(DOS)/KLONDIKE.EXE $(DOS)/REVERSI.EXE $(DOS)/CHARMAP.EXE \
-             $(DOS)/PRINTMAN.EXE $(DOS)/PBRUSH.EXE $(DOS)/SOUNDREC.EXE $(DOS)/CALENDAR.EXE $(DOS)/RECORDER.EXE $(DOS)/MPLAYER.EXE
+             $(DOS)/PRINTMAN.EXE $(DOS)/PBRUSH.EXE $(DOS)/SOUNDREC.EXE $(DOS)/CALENDAR.EXE $(DOS)/RECORDER.EXE $(DOS)/MPLAYER.EXE $(DOS)/PACKAGER.EXE
 groups: $(GRP_ICONS)
 	for g in $(GRPS); do python3 tools/mkgrp.py -d $(DOS) assets/progman/$$g.txt assets/progman/$$g.GRP || exit 1; done
 grpcheck: $(GRP_ICONS)
@@ -6184,6 +6190,39 @@ $(DOS)/MCIWND.EXE: $(MCIWNDOBJS) tests/apps/app.lnk
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option modname=MCIWND library mmsystem.lib \
 	    option map=$(B)/tests/mciwnd.map file { $(MCIWNDOBJS) }
+# ---- shell: PACKAGER.EXE (shell/packager), w16's Object Packager ----
+SHELL_PK := $(B)/shell/start.o $(B)/ole/i4.o \
+            $(patsubst %,$(B)/shell/packager/%.o,main package thing object run pane dialogs server)
+shell: $(DOS)/PACKAGER.EXE
+dos: $(DOS)/PACKAGER.EXE
+$(B)/shell/packager/%.o: shell/packager/%.c shell/packager/packager.h
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -fo=$@ $<
+$(B)/shell/res/packager.ico: tools/mkpkicon.py tools/mkicons.py
+	@mkdir -p $(@D)
+	python3 tools/mkpkicon.py $@ $(@D)/pkdoc.ico $(@D)/pksplit.cur
+$(B)/shell/packager/pkver.bin: tools/mkver.py $(VERTEXT)
+	@mkdir -p $(@D)
+	python3 tools/mkver.py $@ --file 3.10.0.0 --type 1 \
+	    "CompanyName=w16 project" "FileDescription=Object Packager" \
+	    FileVersion=3.10 InternalName=PACKAGER \
+	    "LegalCopyright=Public domain (CC0 1.0), see the w16 repository" \
+	    OriginalFilename=PACKAGER.EXE ProductName=w16 ProductVersion=3.10
+$(B)/shell/packager/packager.res: shell/packager/packager.rc shell/packager/packager.h \
+                                  $(B)/shell/res/packager.ico $(B)/shell/packager/pkver.bin
+	@mkdir -p $(@D)
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/packager -i=$(B)/shell/res \
+	    -i=$(B)/shell/packager -fo=$@ $<
+$(DOS)/PACKAGER.EXE: $(SHELL_PK) $(B)/shell/packager/packager.res shell/packager/packager.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @shell/packager/packager.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/shell/packager/packager.map \
+	    option resource=$(B)/shell/packager/packager.res file { $(SHELL_PK) }
+	python3 tools/nemark.py $@ 3.10
+install-tree: $(W16)/PACKAGER.EXE
+$(W16)/PACKAGER.EXE: $(DOS)/PACKAGER.EXE
+	@mkdir -p $(@D)
+	cp $< $@
 # ---- shell: MPLAYER.EXE (shell/mplayer), w16's Media Player ----
 SHELL_MP := $(B)/shell/start.o $(B)/ole/i4.o $(patsubst %,$(B)/shell/mplayer/%.o,main device play ctrls scale)
 shell: $(DOS)/MPLAYER.EXE

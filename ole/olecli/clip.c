@@ -5,6 +5,7 @@
  * the clipboard itself (SDK).
  */
 #include "olecli.h"
+#include <shellapi.h>
 
 /* a block onto the clipboard; one it refuses (not opened) is freed */
 static void set_data(WORD cf, HGLOBAL h)
@@ -64,6 +65,30 @@ static BOOL has_picture(void)
         || IsClipboardFormatAvailable(CF_BITMAP);
 }
 
+/* Does the class on the clipboard need no picture beside its data:
+   Paintbrush's, whose data OLECLI draws itself (pb.c), or one with an
+   object handler? (3.1, seen with Packager's Paste: Native and OwnerLink of
+   the class Package alone cannot be made an object that draws) */
+static BOOL draws_itself(void)
+{
+    BOOL opened = OpenClipboard(NULL), r = FALSE;
+    HANDLE h = GetClipboardData(cf_ownerlink);
+    LPCSTR p = h ? (LPCSTR)GlobalLock(h) : NULL;
+    char key[110], v[80];
+    LONG n = sizeof v;
+    if (p) {
+        r = !lstrcmpi(p, "PBrush");
+        if (!r && lstrlen(p) < 60) {
+            wsprintf(key, "%s\\protocol\\StdFileEditing\\handler", p);
+            r = RegQueryValue(HKEY_CLASSES_ROOT, key, v, &n) == ERROR_SUCCESS && v[0];
+        }
+        GlobalUnlock(h);
+    }
+    if (opened)
+        CloseClipboard();
+    return r;
+}
+
 static OLESTATUS query(LPCSTR protocol, OLEOPT_RENDER r, OLECLIPFORMAT f, BOOL link)
 {
     if (!protocol)
@@ -83,8 +108,9 @@ static OLESTATUS query(LPCSTR protocol, OLEOPT_RENDER r, OLECLIPFORMAT f, BOOL l
         return IsClipboardFormatAvailable(cf_objectlink) ? OLE_OK : OLE_ERROR_FORMAT;
     if (r == olerender_format && !IsClipboardFormatAvailable(f))
         return OLE_ERROR_FORMAT;
-    return IsClipboardFormatAvailable(cf_native) && IsClipboardFormatAvailable(cf_ownerlink)
-               ? OLE_OK : OLE_ERROR_FORMAT;
+    if (!IsClipboardFormatAvailable(cf_native) || !IsClipboardFormatAvailable(cf_ownerlink))
+        return OLE_ERROR_FORMAT;
+    return r != olerender_draw || has_picture() || draws_itself() ? OLE_OK : OLE_ERROR_FORMAT;
 }
 
 /* OLECLI.10 */

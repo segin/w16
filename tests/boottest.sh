@@ -940,6 +940,10 @@
 #              GlobalReAlloc made the stack's segment larger, and InitTask's
 #              stack limit from SP and BX at the call: PF1 to PF4
 #              (tests/apps/pf.asm) from run= on QEMU's PC, w16's tree
+#   packager   w16's Object Packager against 3.1's, on 3.1 with QEMU: what
+#              PKT (tests/apps/pkt.c) gets back for the packages it makes,
+#              and the screens of tests/scripts/qemu/packager.txt, Write
+#              with a package included; PKT's data on w16's tree
 #   uspec      USER's answers a single program sees for what the USER
 #              specifications claim (queue, timers, caret, clipboard,
 #              drivers, hooks, words, DefWindowProc, controls, menus):
@@ -1706,7 +1710,7 @@ cplinicmp() {
     _b=$(sed 's/^\(color schemes=\)w16 Default/\1Windows Default/' "$2"; echo .)
     [ "$_a" = "$_b" ]
 }
-cases=${*:-kernel mousecom dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sdev w32dll w32msg w32sys w32sbig w32s7zip rsrchandler strstack lnotify lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk userhotkey gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdispec gdivector gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn trackpop submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap recorder drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec mplayer drwatson adlib mciwnd sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swaphot swapesc pmkeys pmhotkey pmhotlaunch pmhotwin woahot pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir vredirlan vnetsup ifsmgr vnetbios tcpip tcptools ifshlp himem ramdrive clipsrv clipsrvlan winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable ofexist dlgfocus msgbox installers uspec earlyfault wallpaper}
+cases=${*:-kernel mousecom dosx dosxaudit dosxset appexit acroread atm kexedir wpregs mdistyle selfload staroff win32s w32m w32sdev w32dll w32msg w32sys w32sbig w32s7zip rsrchandler strstack lnotify lbdir zeroargs zeroargsgdi menuw32 destroytree nccalc mdidestroy swppaint childupd gdiread exitexec pestart kcmdline k286 fp286 cpuflags k386 k386all k386e k386cad k386hung lastexit odstring wincom allw16 user userk userhotkey gdi gdik usergdi gdiaudit gdimeta gdidib gdiconv gdifont gdispec gdivector gdisubst winoldap winoldapk winoldapw wincomswap winprompt shell shellk tree allw16full input allw16input allw16bootinput allw16nolock exitwin exittree runfront runfrontk about dragoff dragoffk pmdrop tabs alttab alttabdos helpmenus sbmenu sbdrag mmerge holdbtn trackpop submenu popwidth clipbrd ownpopup edithandle capcursor trackmove gpuser gpkernel deskver icons winfile runbrowse pmitems pmarrange w16groups ddescen scrnsave zipsetup pmclose write w16write writefonts w16winfile cardfile control cplclick cpclose mousespeed missingdll runassoc runpe olecli olesvr ddeml lzexpand ver cards klondike reversi sysedit charmap recorder drvcpl printcpl printdrv dlgtrunc drivers blockdev int13 sse quicktime timer mmsystem mcidrv soundrec mplayer drwatson adlib mciwnd sb16 toolhelp treek386 mouse mouseall woados woadosbat woarestart dswapfail swapdos swapalt swapall swaphot swapesc pmkeys pmhotkey pmhotlaunch pmhotwin woahot pmendsess mmjoy kbd kbdall kbdwrite kbdwoados kbdsnap vcd vcomm comm commdlg mdimax uaudit lbclip lbdraw combo menutab editwrap edit32k commuser commall termclose sysdrv sysdrvall sysdrvwoados sysboot sysclock sysprobe sound soundtime soundrec soundbeep soundboot treealone vga vgaboot vgaall vgawoados vgaprobe trails svga svgatree svgados qemubox svgacpl pmformat win386 win386input win386cad win386close win386hung win386dos win386dosw win386switch win386two win386exitbox win386w16dos win386tree win386pad win386woa win386woamenu win386plain win386audit win386doscad win386dosprobe win386dospif win386hdd win386idle vmtasksoak vmtaskinst win386xms win386args win386memload win386mcb win386exit win386dpmi win386hard vsd vdmad vserver vserverlan vredir vredirlan vnetsup ifsmgr vnetbios tcpip tcptools ifshlp himem ramdrive clipsrv clipsrvlan winsetup wnet menubits vmevents memsvc vmprobe win386vxc msvc msvcapps printman printnet faultbox faultrep w32fault msquery cvdos msvccl bigmem filecdr nametable ofexist dlgfocus msgbox installers uspec earlyfault packager wallpaper}
 user=$root/build/dos/USER.EXE
 gdi=$root/build/dos/GDI.EXE
 # Notepad's caret in the kbtype script's 01-typed (16,119) and 02-edited
@@ -9482,6 +9486,47 @@ serial1=nullmodem server:127.0.0.1 port:$port" "$root/tests/inputrun.sh" "$@" -i
         fi
         if [ "$r" = ok ]; then echo "ok   mousecom: INT 33h as Mouse 8.20's, in plain DOS, in a full-screen DOS box and in a window"
         else echo "FAIL mousecom: $r"; fails=$((fails + 1)); fi ;;
+    packager)
+        # w16's PACKAGER.EXE in the place of 3.1's ("ours"), 3.1's ("ms"),
+        # and w16's tree ("tree"), all at once (the clocks are the same)
+        r=ok o=$out/packager; rm -rf "$o"; mkdir -p "$o"
+        if command -v qemu-system-i386 >/dev/null; then
+            i=0; while [ $i -lt 90 ]; do echo 'sleep 1'; i=$((i + 1)); done > "$o/wait.keys"
+            printf 'Hello, Packager!\r\n' > "$o/TINY.TXT"
+            for k in ms ours tree; do
+                w=WINDOWS
+                case $k in
+                ms) set -- ;;
+                ours) set -- -F "$root/build/dos/PACKAGER.EXE=WINDOWS/PACKAGER.EXE" ;;
+                tree) set -- -T "$root/build/w16"; w=W16 ;;
+                esac
+                mkdir -p "$o/pkt-$k/$w"
+                python3 -I "$root/tests/qemubox.py" -o "$o/pkt-$k" -t 200 "$@" -F "$root/build/dos/PKT.EXE=PKT.EXE" \
+                    -i 'boot:shell=C:\PKT.EXE' -g $w/TK.LOG "$o/wait.keys" > "$o/pkt-$k.txt" 2>&1 &
+                [ $k = tree ] || python3 -I "$root/tests/qemubox.py" -o "$o/scr-$k" -t 400 "$@" -F "$o/TINY.TXT=TINY.TXT" \
+                    -i WIN.INI:windows:run=PACKAGER.EXE "$root/tests/scripts/qemu/packager.txt" > "$o/scr-$k.txt" 2>&1 &
+            done
+            wait
+            for k in ms ours tree; do
+                tr -d '\r' < "$(echo "$o/pkt-$k"/W*/TK.LOG)" > "$o/$k.log" 2>/dev/null || : > "$o/$k.log"
+                # (the tree's fonts and icons are w16's: its pictures are not alike)
+                grep -v '^  rec\|picture mm\|^ menu' "$o/$k.log" > "$o/$k.data" || :
+            done
+            grep -q '^PKT end: 0' "$o/ms.log" || r="3.1's Packager: PKT did not end"
+            [ "$r" != ok ] || cmp -s "$o/ms.log" "$o/ours.log" || r="PKT's log differs"
+            [ "$r" != ok ] || cmp -s "$o/ms.data" "$o/tree.data" || r="PKT's data differ on w16's tree"
+            for f in "$o/scr-ms"/[0-9]*.png; do
+                [ "$r" = ok ] || break
+                sn=$(basename "$f" .png)
+                [ -f "$o/scr-ours/$sn.png" ] || { r="no $sn"; break; }
+                n=$(magick compare -metric AE "$f" "$o/scr-ours/$sn.png" "$o/$sn-diff.png" 2>&1 >/dev/null || true)
+                n=${n%% *}; n=${n%%.*}
+                [ "$n" -eq 0 ] || r="$sn: $n pixels off"
+            done
+            [ -f "$o/scr-ms/11-updated.png" ] || r="3.1's Packager: no screens"
+            if [ "$r" = ok ]; then echo "ok   packager: packages, pictures, menus and screens as with 3.1's Object Packager, by itself and in Write"
+            else echo "FAIL packager: $r ($o)"; fails=$((fails + 1)); fi
+        else echo "skip packager: no qemu-system-i386"; fi ;;
     earlyfault)
         # PF1 to PF4 (tests/apps/pf.asm) from run= on QEMU's PC
         # with KVM, which checks segment limits (TCG does not: then PF1
