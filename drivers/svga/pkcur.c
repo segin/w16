@@ -160,7 +160,9 @@ WORD pk_SaveScreenBitmap(LPRECT rc, WORD cmd)
         if (r.left >= r.right || r.top >= r.bottom)
             return 0;
         size = (DWORD)(r.right - r.left) * (r.bottom - r.top) * pk_sBpp;
-        save_h = GlobalAlloc(0x0002, size);     /* GMEM_MOVEABLE */
+        /* (shared: the program that opened the menu may end before it
+           is put back) */
+        save_h = GlobalAlloc(0x2002, size);     /* GMEM_MOVEABLE | GMEM_SHARE */
         if (!save_h)
             return 0;
         base = (BYTE __far *)GlobalLock(save_h);
