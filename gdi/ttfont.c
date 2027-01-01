@@ -63,7 +63,9 @@ typedef struct {
     WORD hdmxn;
     DWORD hdmxsize;
     DWORD ltsh;                         /* the LTSH table, 0: none */
-    BYTE symbol;                        /* a Microsoft Symbol cmap */
+    BYTE symbol;                        /* a symbol font, by OS/2's first and last character */
+    BYTE first, last;                   /* the characters it says it has, as Windows' codes */
+    WORD base;                          /* not 0: the map's code for a character less the character */
 } TTFILE;
 typedef TTFILE __far *LPTTFILE;
 
@@ -449,6 +451,56 @@ static DWORD load_vdmx(void)
     return 0;
 }
 
+/** @brief Whether the map has any of the characters 21h-7Eh, counted from base. */
+static BOOL has_letters(WORD base)
+{
+    WORD c;
+    for (c = 0x21; c < 0x7F; c++)
+        if (ttfx_FindGlyphIndex(&ttf, (long)base + c))
+            return TRUE;
+    return FALSE;
+}
+
+/**
+ * @brief Whether it is a symbol font, and its characters.
+ *
+ * As on 3.1 (FN12): OS/2's usFirstCharIndex and usLastCharIndex say so, both
+ * above FFh, and not the kind of character map. Its first character is then
+ * 20h to Windows, whatever its code. A Microsoft Symbol map with plain codes
+ * belongs to an ordinary font (GitHub issue 8: NoteWorthy Composer's).
+ *
+ * Different on purpose: where a Microsoft Symbol map has none of the codes
+ * that go with this, but the other kind, plain or from F020h on, those are
+ * used. 3.1 draws nothing but empty boxes for such a font.
+ */
+static void load_range(LPTTFILE t)
+{
+    ttfx_i32 o = ttf.os2;
+    BOOL mssym = ttf.index_map_platform == TTFX_PLATFORM_ID_MICROSOFT &&
+                 ttf.index_map_encoding == TTFX_MS_EID_SYMBOL;
+    WORD first = mssym ? 0xF020 : 0x20, last = mssym ? 0xF0FF : 0xFF, n;
+    if (o) {
+        first = ttfx_U16(&ttf, o + 64);
+        last = ttfx_U16(&ttf, o + 66);
+    }
+    t->symbol = first > 0xFF && last > 0xFF;
+    t->first = 0x20;
+    t->last = 0xFF;
+    if (t->symbol) {
+        t->base = first - 0x20;
+        n = last - first;               /* (last below first: as many as there can be) */
+        if (n < 0xFF - 0x20)
+            t->last = (BYTE)(0x20 + n);
+    } else {
+        if (first > 0x20 && first <= 0xFF)
+            t->first = (BYTE)first;
+        if (last >= t->first && last < 0xFF)
+            t->last = (BYTE)last;
+    }
+    if (mssym && !has_letters(t->base))
+        t->base = t->symbol ? 0 : 0xF000;
+}
+
 /** @brief Reads what the tables say of the whole font, the first time (the file open). */
 static void tt_load(LPTTFILE t)
 {
@@ -458,8 +510,7 @@ static void tt_load(LPTTFILE t)
     t->loaded = 1;
     t->upem = ttf.unitsPerEm;
     load_heights(t);
-    t->symbol = ttf.index_map_platform == TTFX_PLATFORM_ID_MICROSOFT &&
-                ttf.index_map_encoding == TTFX_MS_EID_SYMBOL;
+    load_range(t);
     t->vdmx = load_vdmx();
     t->ltsh = ttfx_FindTable(&ttf, "LTSH", &len);
     t->hdmx = ttfx_FindTable(&ttf, "hdmx", &len);
@@ -579,16 +630,20 @@ static const WORD cp1252[32] = {
 };
 
 /**
- * @brief A character's glyph: by its Unicode, for a symbol font by F000h and the character.
+ * @brief A character's glyph: by its Unicode, in a symbol font counted from
+ *        its first character, which is 20h (load_range).
  */
 static WORD tt_glyph(LPTTFILE t, BYTE c)
 {
-    long u = c;
-    if (t->symbol)
-        u = 0xF000 + c;
-    else if (c >= 0x80 && c < 0xA0 && cp1252[c - 0x80])
-        u = cp1252[c - 0x80];
-    return ttfx_FindGlyphIndex(&ttf, u);
+    WORD g;
+    if (t->symbol || t->base)
+        return c < 0x20 ? 0 : ttfx_FindGlyphIndex(&ttf, (long)t->base + c);
+    if (c >= 0x80 && c < 0xA0 && cp1252[c - 0x80]) {
+        g = ttfx_FindGlyphIndex(&ttf, cp1252[c - 0x80]);
+        if (g || c != 0x80)             /* (a font older than the Euro: 80h is 80h) */
+            return g;
+    }
+    return ttfx_FindGlyphIndex(&ttf, c);
 }
 
 /**
@@ -1973,13 +2028,13 @@ static WORD fot_fontdir(FOT *f, LPTTFILE t, WORD fdir)
     fi->dfPitchAndFamily = fot_pitch();
     fi->dfAvgWidth = t->xavg;
     fi->dfMaxWidth = t->bboxw;
-    fi->dfFirstChar = 0x1E;
-    fi->dfLastChar = 0xFF;
+    fi->dfFirstChar = t->first - 2;
+    fi->dfLastChar = t->last;
     fi->dfDefaultChar = 1;
     fi->dfBreakChar = 2;
     fi->dfFace = 0x76;
     q = (BYTE __far *)fi + DIR_FI;      /* (dfReserved ends the header here) */
-    put32(q - 4, (t->symbol ? 0xF0000000UL : 0) | ttfx_U16(&ttf, ttf.head + 46));
+    put32(q - 4, (t->symbol ? (DWORD)(ttfx_U16(&ttf, o + 64) - 0x20) << 16 : 0) | ttfx_U16(&ttf, ttf.head + 46));
     q = put_str(q, "");                 /* the device: none */
     q = put_str(q, f->family);
     q = put_str(q, f->full);
@@ -2018,14 +2073,16 @@ static void fot_path(char __far *path, LPCSTR dir, LPCSTR name)
  * low byte above, dfPoints the units per em, resolutions 72, dfAscent
  * usWinAscent, dfInternalLeading usWinAscent + usWinDescent - em,
  * dfExternalLeading as tmExternalLeading's, dfItalic FFh for an italic
- * font, dfWeight usWeightClass, dfCharSet 2 for a symbol cmap, else 0,
+ * font, dfWeight usWeightClass, dfCharSet 2 for a symbol font (load_range), else 0,
  * dfPixHeight usWinAscent + usWinDescent, dfPitchAndFamily 6 (vector,
  * TrueType) | 1 unless post says fixed pitch, with the family from
  * PANOSE (fixed pitch or monospaced proportion: FF_MODERN; serif style
  * 11-13: FF_SWISS; 0 or 1: FF_DONTCARE; else FF_ROMAN), dfAvgWidth
- * xAvgCharWidth, dfMaxWidth head's xMax - xMin, characters 1Eh-FFh
- * (default 1, break 2 after the first), dfFace 76h, dfReserved head's
- * lowestRecPPEM, F0000000h added for a symbol font (Arial 11, Wingdings
+ * xAvgCharWidth, dfMaxWidth head's xMax - xMin, characters from
+ * two before the font's first (20h: 1Eh) to its last (default 1, break 2
+ * after the first), dfFace 76h, dfReserved head's
+ * lowestRecPPEM, for a symbol font with the code its characters count
+ * from above (F0000000h for F020h; UNVERIFIED for another) (Arial 11, Wingdings
  * 12, Liberation Sans 8 on 3.1: GD13); then an
  * empty device name, the family name, the full name and the style
  * (name records 1, 4 and 2). w16's DOS stub is its own. UNVERIFIED:
