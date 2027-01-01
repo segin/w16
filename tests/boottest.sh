@@ -941,6 +941,7 @@
 #              US54 as the shell (tests/apps/us54.c), its log with w16's
 #              USER the same as on 3.1; US64 (us64.c), menus from the
 #              keyboard, dialogs' ends, the focus; US65 (us65.c), GetParent;
+#              US66 (us66.c), DlgDirList;
 #              US61 and US61N (us61.c), windows
 #              and messages, marked for Windows 3.0 and for 3.1
 #   wallpaper  WIN.INI's desktop pattern, wallpaper tiled and centred, with
@@ -6269,7 +6270,7 @@ print('ok' if navy(np) and not navy(pm) else 'notepad %s, progman %s' % (np, pm)
         # when it is restored: SW_PARENTCLOSING, SW_PARENTOPENING)
         ownpopup) prs=US52 p=${part:-user} ;;
         # (USER's answers for what the specifications claim)
-        uspec) prs="US54 US61 US61N US64 US65" p=${part:-user} ;;
+        uspec) prs="US54 US61 US61N US64 US65 US66" p=${part:-user} ;;
         # (US46's case not alike yet: ARCHITECTURE.md 10.4, US46)
         mdidestroy) prs=US46 p=${part:-user} pbt=400 US47SKIP=icon ;;
         # (a child updated while its parent waits to be painted)

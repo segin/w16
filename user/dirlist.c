@@ -148,7 +148,7 @@ static LRESULT add(HWND lb, const char *s)
 LRESULT lb_dir(HWND lb, UINT attr, LPCSTR spec)
 {
     WORD dosattr = (attr & DDL_FILES) | ((attr & DDL_DIRECTORY) ? A_SUBDIR : 0);
-    BOOL files = (attr & ~DDL_EXCLUSIVE) != DDL_DRIVES, more;
+    BOOL more;
     LRESULT last = LB_ERR, r;
     char item[ITEM_SIZE];
     void __far *olddta;
@@ -158,7 +158,7 @@ LRESULT lb_dir(HWND lb, UINT attr, LPCSTR spec)
         spec = "*.*";
     olddta = dos_getdta();
     dos_setdta((void __far *)&fb);
-    for (more = files && !dos_findfirst(spec, dosattr); more; more = !dos_findnext()) {
+    for (more = !dos_findfirst(spec, dosattr); more; more = !dos_findnext()) {
         if (!wanted(&fb, attr))
             continue;
         wsprintf(item, fb.attr & A_SUBDIR ? "[%s]" : "%s", (LPCSTR)fb.name);
@@ -194,39 +194,49 @@ static char *after_drive(char *path)
 
 /**
  * @brief Changes to the path part of a file specification.
- * @param spec it; keeps the file part, "*.*" for a directory named without one
- * @return FALSE if the path is not there
+ *
+ * As on 3.1 (US66): without a wildcard the whole text must name a folder, and
+ * when the folder is not there the text is the program's own still. Programs
+ * try what was typed as a folder first, and open it as a file when that fails
+ * (GitHub issue 7: Procyon).
+ * @param spec it; keeps the file part, "*.*" for a directory named without
+ *             one; as it was if FALSE is returned
+ * @return FALSE if the path is not there; the drive is then as it was
  */
 static BOOL go_to(LPSTR spec)
 {
     char path[PATH_SIZE], *dir, *p, *cut = NULL;
-    BYTE cur;
+    LPCSTR file = "*.*";
+    BYTE cur = dos_getdrive();
     if (lstrlen(spec) >= (int)sizeof path)
         return FALSE;
+    if (!*spec)
+        return TRUE;
     lstrcpy(path, spec);
     dir = after_drive(path);
-    if (*path && !has_wildcard(path)) {
-        cur = dos_getdrive();
-        if (to_drive(path) && to_dir(dir)) {
-            lstrcpy(spec, "*.*");
+    if (has_wildcard(path)) {
+        for (p = path; *p; p++)
+            if (*p == '\\' || *p == ':')
+                cut = p;
+        if (!cut)
             return TRUE;
-        }
-        dos_setdrive(cur);
+        file = spec + (int)(cut + 1 - path);
     }
-    for (p = path; *p; p++)
-        if (*p == '\\' || *p == ':')
-            cut = p;
-    if (!cut)
-        return TRUE;
     if (!to_drive(path))
         return FALSE;
-    lstrcpy(spec, cut + 1);
-    if (*cut == ':')
-        return TRUE;
-    if (cut == dir)                     /* \file, X:\file: the root */
-        cut++;
-    *cut = 0;
-    return to_dir(dir);
+    if (cut) {
+        if (cut == dir || *cut == ':')  /* \file, X:\file: the root; X:file */
+            cut++;
+        *cut = 0;
+    }
+    if (!to_dir(dir)) {
+        dos_setdrive(cur);
+        return FALSE;
+    }
+    /* (the file part lies in the text itself, further on) */
+    while ((*spec++ = *file++) != 0)
+        ;
+    return TRUE;
 }
 
 /** @brief Shows the current directory, in lower case, in an item. */
@@ -253,6 +263,7 @@ static int dir_list(HWND dlg, LPSTR spec, int idList, int idStatic, UINT attr, B
 {
     char all[4];
     HWND lb;
+    UINT more;
     if (!IsWindow(dlg))
         return FALSE;
     if (!spec)
@@ -263,8 +274,16 @@ static int dir_list(HWND dlg, LPSTR spec, int idList, int idStatic, UINT attr, B
         lb = GetDlgItem(dlg, idList);
         if (!lb)
             return FALSE;
+        /* the files the specification names, then every folder and the
+           drives (US66); with DDL_DRIVES alone no files */
+        attr &= ~DDL_POSTMSGS;
+        if (attr == DDL_DRIVES)
+            attr |= DDL_EXCLUSIVE;
+        more = attr & (DDL_DIRECTORY | DDL_DRIVES);
         send_message(lb, combo ? CB_RESETCONTENT : LB_RESETCONTENT, 0, 0);
-        send_message(lb, combo ? CB_DIR : LB_DIR, attr & ~DDL_POSTMSGS, (LPARAM)spec);
+        send_message(lb, combo ? CB_DIR : LB_DIR, attr & ~more, (LPARAM)spec);
+        if (more)
+            send_message(lb, combo ? CB_DIR : LB_DIR, more | DDL_EXCLUSIVE, (LPARAM)(LPCSTR)"*.*");
     }
     if (idStatic)
         show_path(dlg, idStatic);

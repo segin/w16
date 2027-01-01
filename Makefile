@@ -3782,6 +3782,12 @@ $(DOS)/US65.EXE: $(B)/tests/start.o $(B)/tests/us65.o tests/apps/app.lnk
 	@mkdir -p $(@D)
 	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/tests/us65.map file { $(B)/tests/start.o $(B)/tests/us65.o }
+# US66.EXE: what DlgDirList leaves of the text (tests/apps/us66.c; GitHub issue 7)
+dos: $(DOS)/US66.EXE
+$(DOS)/US66.EXE: $(B)/tests/start.o $(B)/tests/us66.o tests/apps/app.lnk
+	@mkdir -p $(@D)
+	$(WLINK) @tests/apps/app.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/tests/us66.map file { $(B)/tests/start.o $(B)/tests/us66.o }
 # GD22.EXE: whose DS a callback gets that is not exported (tests/apps/gd22.c, gd22s.asm; GitHub issue 2)
 dos: $(DOS)/GD22.EXE
 $(B)/tests/gd22s.o: tests/apps/gd22s.asm
