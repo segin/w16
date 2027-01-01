@@ -42,6 +42,7 @@ choose. Neither mode needs anything of Microsoft's.
   KLONDIKE.EXE            Klondike, a patience game of w16's own
   CARDS.DLL               its cards, for other card games too
   REVERSI.EXE             Reversi, against the computer or for two
+  WINMINE.EXE             Minesweeper (its help is WINMINE.HLP)
   SSSTARS.SCR             the Starfield Simulation screen saver: choose
                           it in Control Panel's Desktop (Screen Saver,
                           Name), where Setup... sets its warp speed,
@@ -324,7 +325,7 @@ choose. Neither mode needs anything of Microsoft's.
   ACCESSOR.GRP              Accessories (Write, Paintbrush, Notepad,
                             Cardfile, Calendar, Calculator, Clock,
                             Character Map, Sound Recorder)
-  GAMES.GRP                 Games (Klondike, Reversi)
+  GAMES.GRP                 Games (Klondike, Reversi, Minesweeper)
   STARTUP.GRP               StartUp (empty)
 
 Main differs from Windows 3.1's on purpose: its prompt is called

@@ -3004,6 +3004,33 @@ reversitest: tests/reversitest.c shell/reversi/game.c shell/reversi/game.h
 	cc -O2 -Wall -o $(B)/tests/reversitest tests/reversitest.c shell/reversi/game.c
 	$(B)/tests/reversitest
 
+# ---- shell: WINMINE.EXE (shell/winmine; ARCHITECTURE.md 15.37),
+# Minesweeper: Windows 3.1's window, w16's own pictures and help ----
+WINMINE_OBJ := $(B)/shell/start.o $(B)/shell/winmine/main.o $(B)/shell/winmine/game.o
+shell: $(DOS)/WINMINE.EXE $(DOS)/WINMINE.HLP
+$(B)/shell/winmine/winmine.ico: tools/mineart.py tools/mkicons.py
+	@mkdir -p $(@D)
+	python3 tools/mineart.py $(@D)
+$(B)/shell/winmine/%.o: shell/winmine/%.c shell/winmine/winmine.h shell/winmine/game.h
+	@mkdir -p $(@D)
+	$(WCC) $(SCFLAGS) -fo=$@ $<
+$(B)/shell/winmine/winmine.res: shell/winmine/winmine.rc shell/winmine/winmine.h $(B)/shell/winmine/winmine.ico
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=shell/winmine -i=$(B)/shell/winmine -fo=$@ $<
+$(DOS)/WINMINE.EXE: $(WINMINE_OBJ) $(B)/shell/winmine/winmine.res shell/winmine/winmine.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @shell/winmine/winmine.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/shell/winmine/winmine.map \
+	    option resource=$(B)/shell/winmine/winmine.res file { $(WINMINE_OBJ) }
+	python3 tools/nemark.py $@ 3.10
+$(DOS)/WINMINE.HLP: shell/winmine/help.txt tools/mkhelp.py
+	@mkdir -p $(@D)
+	WATCOM=$(WATCOM) python3 tools/mkhelp.py $< $@
+# its rules on the host
+minetest: tests/minetest.c shell/winmine/game.c shell/winmine/game.h
+	@mkdir -p $(B)/tests
+	$(HOSTCC) -O2 -Wall -Wno-parentheses -o $(B)/tests/minetest tests/minetest.c shell/winmine/game.c
+	$(B)/tests/minetest
+
 # ---- shell: CHARMAP.EXE (shell/charmap; ARCHITECTURE.md 15.16), the
 # Character Map: Windows 3.1's window and behaviour, w16's own icon, the
 # TrueType mark from COMMDLG's art ----
@@ -4095,6 +4122,10 @@ install-tree: $(W16)/REVERSI.EXE
 $(W16)/REVERSI.EXE: $(DOS)/REVERSI.EXE
 	@mkdir -p $(@D)
 	cp $< $@
+install-tree: $(W16)/WINMINE.EXE $(W16)/WINMINE.HLP
+$(W16)/WINMINE.%: $(DOS)/WINMINE.%
+	@mkdir -p $(@D)
+	cp $< $@
 install-tree: $(W16)/PRINTMAN.EXE $(W16)/PRINTMAN.HLP
 $(W16)/PRINTMAN.HLP: $(DOS)/PRINTMAN.HLP
 	@mkdir -p $(@D)
@@ -4322,7 +4353,7 @@ $(GRPS:%=$(W16)/%.GRP): $(W16)/%: assets/progman/%
 	cp $< $@
 GRP_ICONS := $(DOS)/PROGMAN.EXE $(DOS)/CONTROL.EXE $(DOS)/NOTEPAD.EXE $(DOS)/CARDFILE.EXE $(DOS)/CALC.EXE $(DOS)/CLOCK.EXE \
              $(DOS)/WRITE.EXE $(DOS)/WINFILE.EXE $(DOS)/REGEDIT.EXE $(DOS)/PIFEDIT.EXE $(DOS)/VMTASK.EXE \
-             $(DOS)/CLIPBRD.EXE $(DOS)/KLONDIKE.EXE $(DOS)/REVERSI.EXE $(DOS)/CHARMAP.EXE \
+             $(DOS)/CLIPBRD.EXE $(DOS)/KLONDIKE.EXE $(DOS)/REVERSI.EXE $(DOS)/WINMINE.EXE $(DOS)/CHARMAP.EXE \
              $(DOS)/PRINTMAN.EXE $(DOS)/PBRUSH.EXE $(DOS)/SOUNDREC.EXE $(DOS)/CALENDAR.EXE $(DOS)/RECORDER.EXE $(DOS)/MPLAYER.EXE $(DOS)/PACKAGER.EXE
 groups: $(GRP_ICONS)
 	for g in $(GRPS); do python3 tools/mkgrp.py -d $(DOS) assets/progman/$$g.txt assets/progman/$$g.GRP || exit 1; done

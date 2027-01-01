@@ -314,7 +314,7 @@ Like ReactOS, w16 user interfaces match the original Windows 3.1 UIs 1:1 whereve
 - **Exceptions (redrawn originally, matching size and style only):**
   - Artwork: icons, cursors, bitmaps that are pictures rather than functional glyphs, wallpapers, and the startup logo.
   - Microsoft logos and branding are never reproduced.
-  - Games (`SOL`, `WINMINE`, etc.) get original designs, not recreations.
+  - Games get original designs, not recreations. The exception is Minesweeper (decided 2027-01-01): it keeps the look of 3.1's, which many other versions have copied for decades; its pictures, texts and code are our own (§15.37).
 - **Fonts:** see §6.9.
 - **Enhancements toggled by configuration (the user's rule, 2026-11-13):** "Extending the system in ways that enhance while remaining compatible are still 1:1 if they can be toggled to stock behavior by mere configuration." An extension beyond 3.1 is allowed when a `[w16]` key in SYSTEM.INI (read at the module's start-up) turns it off, and off must be exactly 3.1: no visible difference, no message or call an application could see, tested against Windows 3.1 with the key set. Compatible enhancements may be on by default; ones that can break programs are off by default. The settings:
 
@@ -3847,6 +3847,17 @@ Makes and opens packages: a file, a link to one, a command or an OLE object, sho
 - **A file put to use** (`run.c`) goes to the temporary directory under its own extension (~PKGxxxx). When the extension's class has an OLE server, the server is asked through a link (a packaged sound plays), else the program of the extension is started. When that is done with it the file is read back, deleted, and the document updated. Packager's window stays hidden meanwhile when OLE started it.
 - **Different on purpose:** a command keeps all of its 499 characters (3.1: 79); an empty file can be packaged (3.1: "Failed to read file."); names in a package are cut to our buffers and sizes checked against the block (3.1 copied what came); -Embedding is found wherever it stands and in any case; a page of sideways scrolling is the pane's width; Esc ends a drag of the bar between the halves; a file's bytes stay in memory until its program has given it back (3.1 let go of them); the old content stays visible behind the Command Line box; the Insert Icon box ends below its list; the end of a file's program is looked for with a timer, not by TOOLHELP.
 - **Not tried:** files dropped from File Manager, Links with a live server, a document that refuses an update.
+
+### 15.37 WINMINE.EXE, Minesweeper (`shell/winmine/`; boot-test case `winmine`)
+
+From a clean-room behavioural specification of Windows 3.1's (2027-01-01) and runs of it beside ours. The window, its edges and counters, the menus, dialogs, mouse, hidden keys and WINMINE.INI are 3.1's; the pictures (`tools/mineart.py`), texts, tunes, help (WINMINE.HLP) and code are w16's.
+
+- **Parts:** `game.c` the rules, without Windows calls; `main.c` the rest. Each cell's picture follows from the game and the mouse (`picture()`); only cells whose picture has changed are drawn.
+- **Kept as 3.1's:** fields of 8 x 8, 16 x 16 and 30 x 16; the clock starts at 1; the click that activates the window does nothing else; a crossed-out mine marks a wrong flag; the clock's counter two pixels further in than the other; Esc makes it an icon; `Sound`, `Tick` and `Menu` only through WINMINE.INI (then F4, F5, F6); the word that shows mines in the screen's first pixel.
+- **Different on purpose** (3.1's mistakes): Esc in Custom changes nothing (3.1: a new game, as Custom). The clock starts only when a cell opens, a whole second before its 2, and restoring the icon does not start it. The first mine opened may move to any cell, and that game can be won at once. Opening spreads without a limit (3.1's list holds 100 cells). Both counters stop at -99 and 999. Letting go elsewhere, or losing the focus, ends what the mouse holds. A moved window is saved. Too many mines or a bad time in WINMINE.INI are put right (3.1 hangs; 0 seconds), Height is at most 24 there too. The window is brought back when it would begin left of or above the screen, and sized by its real frame, so it fits under other Windows versions.
+- **Settings:** [Minesweeper] Difficulty, Height, Width, Mines, Mark, Color, Xpos, Ypos, Time1 to 3, Name1 to 3, Sound, Tick, Menu as 3.1's. [Test] Seed=N: the same fields every time.
+- **Tested:** `make minetest` (host): 4,000 games of random moves on eight sizes, what must always hold checked throughout. `winmine`: a known game (`tests/scripts/input/winmine.play`) with real input on 3.1 and on w16: marks, a cell held and let go, a first mine moved, both buttons, a loss, a win with its name and best time; the fields are read from the pictures (`tests/mineplay.py`) and must be what the rules give.
+- **Not tested:** EGA's 350 lines, a monochrome display, the sound.
 
 ## 16. OLE
 

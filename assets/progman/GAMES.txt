@@ -9,3 +9,4 @@ rect 44 44 460 246
 min  96 218
 item Klondike | KLONDIKE.EXE | KLONDIKE.EXE
 item Reversi | REVERSI.EXE | REVERSI.EXE
+item Minesweeper | WINMINE.EXE | WINMINE.EXE

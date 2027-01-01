@@ -57,6 +57,7 @@ RECORDER.DLL | Recorder's library
 = Games
 KLONDIKE.EXE CARDS.DLL | Klondike, and the cards
 REVERSI.EXE | Reversi
+WINMINE.EXE WINMINE.HLP | Minesweeper
 = Screen savers
 SSSTARS.SCR | Starfield Simulation
 SSFLYWIN.SCR | Flying Windows

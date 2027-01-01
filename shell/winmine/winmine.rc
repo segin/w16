@@ -1,0 +1,86 @@
+/*
+ * winmine.rc - w16 Minesweeper's resources: menu, keys, dialogs and
+ * pictures (tools/mineart.py).
+ */
+#include <windows.h>
+#include "winmine.h"
+
+IDI_MINE ICON "winmine.ico"
+IDB_CELLS BITMAP "cells.bmp"
+411 BITMAP "cellsm.bmp"
+IDB_DIGITS BITMAP "digits.bmp"
+421 BITMAP "digitsm.bmp"
+IDB_FACES BITMAP "faces.bmp"
+431 BITMAP "facesm.bmp"
+
+IDM_MENU MENU
+BEGIN
+    POPUP "&Game"
+    BEGIN
+        MENUITEM "&New\tF2", IDM_NEW
+        MENUITEM SEPARATOR
+        MENUITEM "&Beginner", IDM_BEGINNER
+        MENUITEM "&Intermediate", 522
+        MENUITEM "&Expert", 523
+        MENUITEM "&Custom...", IDM_CUSTOM
+        MENUITEM SEPARATOR
+        MENUITEM "&Marks (?)", IDM_MARKS
+        MENUITEM "Co&lor", IDM_COLOR
+        MENUITEM SEPARATOR
+        MENUITEM "Best &Times...", IDM_BEST
+        MENUITEM SEPARATOR
+        MENUITEM "E&xit", IDM_EXIT
+    END
+    POPUP "&Help"
+    BEGIN
+        MENUITEM "&Contents\tF1", IDM_CONTENTS
+        MENUITEM "&Search for Help on...", IDM_SEARCH
+        MENUITEM "&How to Use Help", IDM_HELPHELP
+        MENUITEM SEPARATOR
+        MENUITEM "&About Minesweeper...", IDM_ABOUT
+    END
+END
+
+IDA_ACCEL ACCELERATORS
+BEGIN
+    VK_F1, IDM_CONTENTS, VIRTKEY
+    VK_F2, IDM_NEW, VIRTKEY
+END
+
+IDD_CUSTOM DIALOG 0, 0, 120, 80
+STYLE DS_MODALFRAME | WS_POPUP
+BEGIN
+    DEFPUSHBUTTON "OK", IDOK, 80, 30, 30, 44
+    LTEXT "Your Own Field", -1, 30, 10, 70, 8
+    LTEXT "&Height:", -1, 10, 32, 25, 10
+    EDITTEXT IDC_HEIGHT, 40, 30, 25, 12
+    LTEXT "&Width:", -1, 10, 47, 25, 10
+    EDITTEXT IDC_WIDTH, 40, 45, 25, 12
+    LTEXT "&Mines:", -1, 10, 62, 25, 10
+    EDITTEXT IDC_MINES, 40, 60, 25, 12
+END
+
+IDD_NAME DIALOG 0, 28, 100, 80
+STYLE DS_MODALFRAME | WS_POPUP
+BEGIN
+    CTEXT "", IDC_PROMPT, 4, 4, 92, 28
+    EDITTEXT IDC_NAME, 12, 36, 76, 12, ES_AUTOHSCROLL
+    DEFPUSHBUTTON "OK", IDOK, 32, 56, 36, 16
+END
+
+IDD_BEST DIALOG 0, 28, 180, 85
+STYLE DS_MODALFRAME | WS_POPUP
+BEGIN
+    DEFPUSHBUTTON "OK", IDOK, 115, 65, 30, 12
+    PUSHBUTTON "&Reset Times", IDC_RESET, 25, 65, 50, 12
+    CTEXT "Best Times", -1, 10, 10, 160, 8
+    LTEXT "Beginner:", -1, 10, 25, 48, 8
+    LTEXT "", 701, 60, 25, 48, 8
+    LTEXT "", 702, 115, 25, 60, 8, SS_NOPREFIX
+    LTEXT "Intermediate:", -1, 10, 35, 48, 8
+    LTEXT "", 703, 60, 35, 48, 8
+    LTEXT "", 704, 115, 35, 60, 8, SS_NOPREFIX
+    LTEXT "Expert:", -1, 10, 45, 48, 8
+    LTEXT "", 705, 60, 45, 48, 8
+    LTEXT "", 706, 115, 45, 60, 8, SS_NOPREFIX
+END

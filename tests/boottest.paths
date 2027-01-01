@@ -142,6 +142,11 @@ gdi/spool.c             printman printnet
 tests/apps/pmx*         -       # (an observation tool: ARCHITECTURE.md 11.15)
 shell/reversi/          reversi
 tests/reversitest.c     reversi
+shell/winmine/          winmine
+tests/minetest.c        winmine
+tests/mineplay.py       winmine
+tests/scripts/input/winmine.play winmine
+tools/mineart.py        winmine w16groups
 tools/reversiicon.py    reversi w16groups
 shell/charmap/          charmap w16groups
 shell/recorder/         recorder w16groups

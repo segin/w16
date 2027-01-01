@@ -1,0 +1,88 @@
+; w16 Minesweeper (boot-test case winmine): a game on the field of seed 9.
+; tests/mineplay.py makes the keys and the mouse of it, tests/minetest.c what
+; the field must be at each "see". Cells: column row. "input": a line for
+; tests/inputrun.sh alone; "hold": the left button pressed there, a picture
+; taken, and let go outside the field
+;   .*......   the mines; the one at 2 1, opened first, goes to 1 1
+;   .....*..
+;   .....*..
+;   **.*....
+;   ........
+;   *.......
+;   ......**
+;   .......*
+seed 9
+see 01-start
+mark 2 1
+see 02-flag
+mark 2 1
+see 03-query
+mark 2 1
+see 04-unmarked
+mark 5 5
+open 5 5
+see 05-flag-holds
+mark 5 5
+mark 5 5
+hold 1 1 06-held
+see 07-let-go
+open 2 1
+see 08-first
+; opened, with its flags: by both buttons (without the flags nothing happens)
+open 8 1
+open 5 3
+around 5 3
+see 09-more
+mark 6 2
+mark 6 3
+mark 4 4
+around 5 3
+see 10-around
+new
+see 11-new
+open 4 4
+open 1 1
+open 8 8
+open 2 8
+see 12-lost
+; the third field, won: a name for the best time, the best times
+;   *.......
+;   .......*
+;   ..*.....
+;   ...*...*
+;   ...*.*..
+;   ..*.....
+;   ........
+;   .*.*....
+new
+open 8 8
+open 3 8
+open 1 8
+open 4 7
+open 3 7
+open 2 7
+open 1 7
+open 4 6
+open 2 6
+open 1 6
+open 5 5
+open 3 5
+open 7 4
+open 6 4
+open 5 4
+open 3 4
+open 8 3
+open 7 3
+open 6 3
+open 8 1
+input settle 10 1
+input shot 13-name
+input type Ann
+input key Return
+input settle 10 2
+input shot 14-best
+input key Return
+input settle 10 2
+see 15-won
+input key alt+F4
+input sleep 2

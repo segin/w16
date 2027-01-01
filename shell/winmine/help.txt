@@ -1,0 +1,66 @@
+# w16 Minesweeper's help (tools/mkhelp.py makes WINMINE.HLP of it)
+title: Minesweeper Help
+
+== contents : Minesweeper Help Contents : contents
+Mines lie hidden under some of the squares. Open every square that has none, as quickly as you can, without opening
+ a mine.
+-- How To...
+* [Play](play)
+* [Mark squares](marks)
+* [Open several squares at once](around)
+* [Choose the size of the field](size)
+* [See the best times](best)
+-- More
+* [The counters and the face](counters)
+* [Good to know](hints)
+* [Keys](keys)
+
+== play : Playing : play;opening squares;winning;losing
+1. Click a square to open it. The first one is never a mine.
+2. A number tells how many of the eight squares around it are mines. A square without a number has none around it,
+ and its neighbours open by themselves.
+3. Work out where the mines are, and open the others.
+You win when every square without a mine is open. You need not mark the mines. If you open a mine, all of them are
+ shown, and the game is lost.
+To change your mind while you hold the button down, move the pointer off the square before you release it.
+To play again, click the face, press F2 or choose New from the Game menu.
+
+== marks : Marking Squares : marks;flags;question marks
+Click a square with the right mouse button to put a flag on it where you think a mine is. A square with a flag does
+ not open, so you cannot do it by accident.
+Click it again for a question mark, if you are not sure, and once more to take the mark away. If you do not want
+ question marks, choose Marks (?) from the Game menu.
+
+== around : Opening Several Squares at Once : around;both buttons
+When as many squares around an open number have flags as the number says, you can open all the others around it: point
+ to the number and press both mouse buttons, or the middle one, or hold down Shift and click.
+If a flag is in the wrong place you open a mine.
+
+== size : Choosing the Size of the Field : size;beginner;intermediate;expert;custom
+The Game menu has three sizes:
+* **Beginner**: 8 by 8 squares, 10 mines
+* **Intermediate**: 16 by 16 squares, 40 mines
+* **Expert**: 30 by 16 squares, 99 mines
+Choose Custom for a field of your own, from 8 by 8 to 30 wide and 24 high. Numbers that are too large or too small
+ are put right.
+
+== best : Best Times : best times;names
+When you win faster than anyone before at Beginner, Intermediate or Expert, you are asked for your name. Choose Best
+ Times from the Game menu to see the times and names. The Reset Times button removes them all.
+Fields of your own have no best times.
+
+== counters : The Counters and the Face : counters;time;face
+* **On the left**: how many mines there are, less the flags you have put down.
+* **On the right**: the seconds since you opened the first square, 999 at most. The clock stands still while
+ Minesweeper is an icon.
+* **The face**: click it for a new game.
+
+== hints : Good to Know : hints
+* If a number has just as many covered squares around it as it says, they are all mines.
+* If it has as many flags around it as it says, and the flags are right, the other squares are safe.
+* Look at two numbers side by side: what they share often tells you about the rest.
+
+== keys : Keys : keys;keyboard
+* **F1**: this help
+* **F2**: a new game
+* **Esc**: makes Minesweeper an icon
