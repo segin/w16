@@ -2,7 +2,7 @@
 ; Manager item of its default groups opened: Main's MS-DOS Prompt (EXIT
 ; typed at once) and Read Me (Notepad, closed), then the Accessories group
 ; restored (Ctrl+Tab three times from Main: Main, StartUp, Games, Accessories) and its
-; Notepad (the third item, after Write and Paintbrush), Cardfile (until 2026-11-14 the tree had no OLECLI.DLL: KERNEL's
+; Notepad (the fourth item, after Write, Paintbrush and Terminal), Cardfile (until 2026-11-14 the tree had no OLECLI.DLL: KERNEL's
 ; File Error box, Program Manager's Application Execution Error box; now
 ; Cardfile's window, closed), Calculator and Clock
 ; (each closed with Alt+F4). Run under the tree's KRNL386 and KRNL286: the
@@ -36,6 +36,7 @@ match 04-acc 20 2
 shot 04-acc
 key Right
 key Right
+key Right
 sleep 0.5
 markcolor 0000aa
 key Return
@@ -57,7 +58,7 @@ key alt+F4
 waitmoved 0000aa 500 30
 match 08-back 20 2
 shot 08-back
-; (Calculator begins the second row: below Cardfile is Sound Recorder)
+; (Calculator is the second of the second row: below Cardfile is Media Player)
 key Down
 key Left
 key Left
