@@ -52,74 +52,7 @@
 #define M_PRIORITY      0x40000uL
 #define M_DELETE        0x04000000uL
 
-typedef struct GUID { u32 d1; u16 d2, d3; u8 d4[8]; } GUID;
-typedef const GUID FAR *RGUID;
-typedef struct STAT {
-    char FAR *name;
-    u32 type, size, sizehi, mtime[2], ctime[2], atime[2], mode, locks;
-    GUID clsid;
-    u32 bits, reserved;
-} STAT;
-typedef char FAR * FAR *SNBP;           /* names, 0 behind the last */
-
-/* ---- others' interfaces, as far as they are called ---- */
-struct UNK;
-#define UNKNOWN_METHODS(T) \
-    HR  (CALLEE *QueryInterface)(T FAR *, RGUID, void FAR * FAR *); \
-    u32 (CALLEE *AddRef)(T FAR *); \
-    u32 (CALLEE *Release)(T FAR *);
-typedef struct UNK { const struct { UNKNOWN_METHODS(struct UNK) } FAR *v; } UNK;
-typedef struct LB { const struct LBV FAR *v; } LB;
-struct LBV {
-    UNKNOWN_METHODS(struct LB)
-    HR (CALLEE *ReadAt)(struct LB FAR *, u32 at, u32 hi, void FAR *, u32, u32 FAR *);
-    HR (CALLEE *WriteAt)(struct LB FAR *, u32 at, u32 hi, const void FAR *, u32, u32 FAR *);
-    HR (CALLEE *Flush)(struct LB FAR *);
-    HR (CALLEE *SetSize)(struct LB FAR *, u32, u32 hi);
-    HR (CALLEE *LockRegion)(struct LB FAR *, u32 at, u32 hi, u32 n, u32 nhi, u32 type);
-    HR (CALLEE *UnlockRegion)(struct LB FAR *, u32 at, u32 hi, u32 n, u32 nhi, u32 type);
-    HR (CALLEE *Stat)(struct LB FAR *, STAT FAR *, u32);
-};
-typedef struct STM { const struct STMV FAR *v; } STM;
-struct STMV {
-    UNKNOWN_METHODS(struct STM)
-    HR (CALLEE *Read)(struct STM FAR *, void FAR *, u32, u32 FAR *);
-    HR (CALLEE *Write)(struct STM FAR *, const void FAR *, u32, u32 FAR *);
-    HR (CALLEE *Seek)(struct STM FAR *, u32, u32 hi, u32 from, u32 FAR *);
-    HR (CALLEE *SetSize)(struct STM FAR *, u32, u32 hi);
-    HR (CALLEE *CopyTo)(struct STM FAR *, struct STM FAR *, u32, u32 hi, u32 FAR *, u32 FAR *);
-    HR (CALLEE *Commit)(struct STM FAR *, u32);
-    HR (CALLEE *Revert)(struct STM FAR *);
-    HR (CALLEE *LockRegion)(struct STM FAR *, u32, u32, u32, u32, u32);
-    HR (CALLEE *UnlockRegion)(struct STM FAR *, u32, u32, u32, u32, u32);
-    HR (CALLEE *Stat)(struct STM FAR *, STAT FAR *, u32);
-    HR (CALLEE *Clone)(struct STM FAR *, struct STM FAR * FAR *);
-};
-typedef struct STG { const struct STGV FAR *v; } STG;
-struct STGV {
-    UNKNOWN_METHODS(struct STG)
-    HR (CALLEE *CreateStream)(struct STG FAR *, const char FAR *, u32, u32, u32, STM FAR * FAR *);
-    HR (CALLEE *OpenStream)(struct STG FAR *, const char FAR *, void FAR *, u32, u32, STM FAR * FAR *);
-    HR (CALLEE *CreateStorage)(struct STG FAR *, const char FAR *, u32, u32, u32, struct STG FAR * FAR *);
-    HR (CALLEE *OpenStorage)(struct STG FAR *, const char FAR *, struct STG FAR *, u32, SNBP, u32, struct STG FAR * FAR *);
-    HR (CALLEE *CopyTo)(struct STG FAR *, u32, RGUID, SNBP, struct STG FAR *);
-    HR (CALLEE *MoveElementTo)(struct STG FAR *, const char FAR *, struct STG FAR *, const char FAR *, u32);
-    HR (CALLEE *Commit)(struct STG FAR *, u32);
-    HR (CALLEE *Revert)(struct STG FAR *);
-    HR (CALLEE *EnumElements)(struct STG FAR *, u32, void FAR *, u32, void FAR * FAR *);
-    HR (CALLEE *DestroyElement)(struct STG FAR *, const char FAR *);
-    HR (CALLEE *RenameElement)(struct STG FAR *, const char FAR *, const char FAR *);
-    HR (CALLEE *SetElementTimes)(struct STG FAR *, const char FAR *, const u32 FAR *, const u32 FAR *, const u32 FAR *);
-    HR (CALLEE *SetClass)(struct STG FAR *, RGUID);
-    HR (CALLEE *SetStateBits)(struct STG FAR *, u32, u32);
-    HR (CALLEE *Stat)(struct STG FAR *, STAT FAR *, u32);
-};
-typedef struct MALLOC_ { const struct {
-    UNKNOWN_METHODS(struct MALLOC_)
-    void FAR *(CALLEE *Alloc)(struct MALLOC_ FAR *, u32);
-    void FAR *(CALLEE *Realloc)(struct MALLOC_ FAR *, void FAR *, u32);
-    void (CALLEE *Free)(struct MALLOC_ FAR *, void FAR *);
-} FAR *v; } MALLOC_;
+#include "../ifs.h"
 
 /* COMPOBJ.DLL's */
 HR   FAR PASCAL COGETMALLOC(u32, MALLOC_ FAR * FAR *);

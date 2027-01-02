@@ -6868,13 +6868,30 @@ dos: $(DOS)/STORAGE.DLL
 $(B)/storage/%.o: ole/storage/%.asm
 	@mkdir -p $(@D)
 	$(NASM) $(NFLAGS) -o $@ $<
-$(B)/storage/%.o: ole/storage/%.c ole/storage/stg.h ole/storage/cfb.h
+$(B)/storage/%.o: ole/storage/%.c ole/storage/stg.h ole/storage/cfb.h ole/ifs.h
 	@mkdir -p $(@D)
 	$(WCC) $(subst OLESVR_TEXT,STORAGE_TEXT,$(OSVCFLAGS)) -ecc -fo=$@ $<
 $(DOS)/STORAGE.DLL: $(STGOBJS) $(B)/gdi/i4.o ole/storage/storage.lnk tools/nemark.py
 	@mkdir -p $(@D)
 	$(WLINK) @ole/storage/storage.lnk name $@ libpath $(WATCOM)/lib286/win \
 	    option map=$(B)/storage/storage.map file { $(STGOBJS) $(B)/gdi/i4.o }
+	python3 tools/nemark.py $@ 3.10
+
+# OLE2.DLL: w16's OLE 2 library, as far as it is (ole/ole2/); large model, 286
+O2OBJS    := $(addprefix $(B)/ole2/, entry.o main.o mem.o help.o)
+ole2: $(DOS)/OLE2.DLL
+dos: $(DOS)/OLE2.DLL
+.PHONY: ole2
+$(B)/ole2/%.o: ole/ole2/%.asm
+	@mkdir -p $(@D)
+	$(NASM) $(NFLAGS) -o $@ $<
+$(B)/ole2/%.o: ole/ole2/%.c ole/ole2/o2.h ole/ifs.h
+	@mkdir -p $(@D)
+	$(WCC) $(subst OLESVR_TEXT,OLE2_TEXT,$(OSVCFLAGS)) -ecc -fo=$@ $<
+$(DOS)/OLE2.DLL: $(O2OBJS) $(B)/gdi/i4.o ole/ole2/ole2.lnk tools/nemark.py
+	@mkdir -p $(@D)
+	$(WLINK) @ole/ole2/ole2.lnk name $@ libpath $(WATCOM)/lib286/win \
+	    option map=$(B)/ole2/ole2.map file { $(O2OBJS) $(B)/gdi/i4.o }
 	python3 tools/nemark.py $@ 3.10
 
 # The parts of w16's STORAGE.DLL without Windows (ole/storage/; ARCHITECTURE.md

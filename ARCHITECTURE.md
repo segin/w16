@@ -4322,6 +4322,16 @@ w16's own STORAGE.DLL (`ole/storage/`), after the clean-room specification of Mi
 - **Against Microsoft's** (`tests/ole2/storage.sh`, boot-test case `storage`): every combination of modes, names, streams, enumerators, transactions, an ILockBytes of the program's own, locks seen from another program, objects passed to one: the same answers. Microsoft's library reads w16's files as w16's does. The container and the server of 16.14 run through OLE2.DLL with w16's COMPOBJ.DLL and STORAGE.DLL both as with Microsoft's. Appending to a long stream takes as long as with Microsoft's.
 - **Not tried**: published programs, Standard mode, network drives, little memory. Not there: a look whether the floppy disk has been changed. When the disk is full in the middle of an inner transaction's commit, the outer one can have a part of it.
 
+### 16.16 OLE2.DLL (begun 2027-01-02)
+
+w16's own OLE2.DLL (`ole/ole2/`), after a clean-room specification that comes in seven parts: ground, monikers, data and dragging, cache and drawing, embedding, links and in-place, OLE 1. **The first part is there**; the exports of the others are missing, so no program can use it yet. `make ole2`; not installed.
+
+- **`main.c`**: OleInitialize counts in the task's record in COMPOBJ.DLL (+8); DllGetClassObject serves any class, as Microsoft's: one that is not its own gets the default handler (to come).
+- **`mem.c`**: IStream and ILockBytes on global memory. What tasks share is a 16-byte shared block (size, users, the memory's handle); a marshalled one is that block's handle, two bytes. Reading behind the end gives nothing, where Microsoft's stream reads on into memory that is not its own. CopyTo is E_NOTIMPL as there.
+- **`help.c`**: classes and texts in streams, `\1CompObj`, `\1Ole` (bits 2 document, 4 convert), a file's class (in the compound file, by HKEY_CLASSES_ROOT\FileType's patterns, by extension), ReleaseStgMedium, OleDuplicateData, AutoConvertTo.
+- **Different on purpose**: Microsoft's ReadFmtUserTypeStg refuses a `\1CompObj` that another version of Windows has written (DV_E_CLIPFORMAT); w16's reads it.
+- **Tests** (`tests/ole2/ole2.sh`, boot-test case `ole2`): with w16's three libraries the same answers as with Microsoft's three.
+
 ## 17. COMMDLG
 
 w16's `COMMDLG.DLL` (`shell/commdlg/`, `build/dos/COMMDLG.DLL`, installed as `SYSTEM\COMMDLG.DLL` by `make install-tree`) is a drop-in replacement for Windows 3.1's common dialog library: copied over the original in a scratch copy of the reference install, its dialogs are meant to look and behave as the original's for every program (Notepad, Write, Paintbrush, Cardfile, Program Manager's Browse, Control Panel, ...). Windows 3.x only: w16 builds no Windows 2.x COMMDLG (the user's decision: 2.x builds are Program Manager's alone). Everything here was observed black-box on the reference 3.1 with the probe CD1 (`tests/apps/cd1.c`: calls each function with the flags and values of a script line and logs the returned structure, the hook's messages and which window procedures the dialog's controls have) driven by SNAP; the original's dialog templates, strings and bitmaps were read as data (`tools/nedlg.py`, a resource listing). Nothing was disassembled.
