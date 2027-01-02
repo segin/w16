@@ -489,7 +489,7 @@ HRES API GETCONVERTSTG(STG FAR *g) { return VALID(g) ? bits_get(g) & FL_CONVERT 
  * @param key receives the key, which the caller closes
  * @return ERROR_SUCCESS or the registration function's error
  */
-static LONG class_key(RGUID c, HKEY FAR *key)
+LONG class_key(RGUID c, HKEY FAR *key)
 {
     char name[60];
     LPSTR t;
@@ -735,12 +735,6 @@ HRES API GETCLASSFILEEX(LPCSTR name, GUID FAR *out, RGUID def)
 HRES API GETCLASSFILE(LPCSTR name, GUID FAR *out) { return GETCLASSFILEEX(name, out, &guid_null); }
 
 /* ---- data ---- */
-
-typedef struct MEDIUM {
-    DWORD tymed;
-    union { HANDLE h; LPSTR file; UNK FAR *p; } u;
-    UNK FAR *owner;
-} MEDIUM;
 
 /**
  * @brief OLE2.32, ReleaseStgMedium: gives up what is in a medium. What has an

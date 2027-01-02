@@ -85,6 +85,23 @@ static void block_drop(HGLOBAL h, BOOL keep)
 }
 
 /**
+ * @brief Frees the memory of a shared block whose handle USER has: it frees the
+ * block itself when the clipboard is emptied.
+ * @param h the block's handle
+ */
+void block_hollow(HGLOBAL h)
+{
+    BLOCK FAR *b = block(h);
+    if (!b)
+        return;
+    if (b->owned && b->mem)
+        GlobalFree(b->mem);
+    b->mem = 0;
+    b->size = 0;
+    b->owned = FALSE;
+}
+
+/**
  * @brief Makes an IStream or an ILockBytes of the running task's on a shared
  * block.
  * @param h the block's handle

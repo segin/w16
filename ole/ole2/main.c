@@ -133,6 +133,7 @@ void API OLEUNINITIALIZE(void)
     e.oleinits--;
     SETETASK(t, &e);
     if (!e.oleinits) {
+        clip_leave();
         rot_leave();
         COUNINITIALIZE();
     }

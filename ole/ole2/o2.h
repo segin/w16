@@ -29,6 +29,16 @@
 #define E_READFAULT     0x8003001EL
 #define E_EXISTS        0x80030050L
 #define E_WRONGCOMPOBJ  0x8004000EL
+#define E_BLANK         0x80040007L     /* OLE_E_BLANK */
+#define E_NOCONNECTION  0x80040004L
+#define E_TARGETDEVICE  0x80040065L     /* DV_E_DVTARGETDEVICE */
+#define E_LINDEX        0x80040068L
+#define E_TYMED         0x80040069L
+#define E_ASPECT        0x8004006BL
+#define E_BADVALUE      0x80040153L     /* REGDB_E_INVALIDVALUE */
+#define E_BOARDOPEN     0x800401D0L     /* CLIPBRD_E_CANT_OPEN, _EMPTY, _CLOSE */
+#define E_BOARDEMPTY    0x800401D1L
+#define E_BOARDCLOSE    0x800401D4L
 #define E_CLIPFORMAT    0x8004006AL
 #define E_NOKEY         0x80040152L     /* REGDB_E_KEYMISSING */
 #define E_NOCLASS       0x80040154L     /* REGDB_E_CLASSNOTREG */
@@ -145,6 +155,72 @@ typedef struct CONT { const struct {    /* IParseDisplayName, IOleContainer, IOl
     HRES (CALLEE *IsRunning)(struct CONT FAR *, LPCSTR item);
 } FAR *v; } CONT;
 
+/* ---- data: packed as Microsoft's compiler had it ---- */
+#pragma pack(push, 1)
+typedef struct FMT {                    /* FORMATETC */
+    WORD cf;
+    BYTE FAR *ptd;                      /* a target device: its first DWORD is its size */
+    DWORD aspect;
+    long  lindex;
+    DWORD tymed;
+} FMT;
+typedef struct MEDIUM {                 /* STGMEDIUM */
+    DWORD tymed;
+    union { HANDLE h; LPSTR file; UNK FAR *p; } u;
+    UNK FAR *owner;
+} MEDIUM;
+typedef struct ADVICE {                 /* STATDATA */
+    FMT   f;
+    DWORD advf;
+    struct SINK FAR *sink;
+    DWORD number;
+} ADVICE;
+#pragma pack(pop)
+typedef char fmt_is_18[sizeof(FMT) == 18 && sizeof(MEDIUM) == 12 && sizeof(ADVICE) == 30 ? 1 : -1];
+#define T_GLOBAL    1L                  /* TYMED_ */
+#define T_GDI       16L
+#define T_MFPICT    32L
+#define GET_        1L                  /* DATADIR_ */
+typedef struct SINK { const struct {    /* IAdviseSink */
+    UNKNOWN_METHODS(struct SINK)
+    void (CALLEE *OnDataChange)(struct SINK FAR *, FMT FAR *, MEDIUM FAR *);
+    void (CALLEE *OnViewChange)(struct SINK FAR *, DWORD aspect, long lindex);
+    void (CALLEE *OnRename)(struct SINK FAR *, IMON FAR *);
+    void (CALLEE *OnSave)(struct SINK FAR *);
+    void (CALLEE *OnClose)(struct SINK FAR *);
+} FAR *v; } SINK;
+typedef struct ENUMFMT { const struct { /* IEnumFORMATETC */
+    UNKNOWN_METHODS(struct ENUMFMT)
+    HRES (CALLEE *Next)(struct ENUMFMT FAR *, DWORD, FMT FAR *, DWORD FAR *);
+    HRES (CALLEE *Skip)(struct ENUMFMT FAR *, DWORD);
+    HRES (CALLEE *Reset)(struct ENUMFMT FAR *);
+    HRES (CALLEE *Clone)(struct ENUMFMT FAR *, struct ENUMFMT FAR * FAR *);
+} FAR *v; } ENUMFMT;
+typedef struct DATA { const struct {    /* IDataObject */
+    UNKNOWN_METHODS(struct DATA)
+    HRES (CALLEE *GetData)(struct DATA FAR *, FMT FAR *, MEDIUM FAR *);
+    HRES (CALLEE *GetDataHere)(struct DATA FAR *, FMT FAR *, MEDIUM FAR *);
+    HRES (CALLEE *QueryGetData)(struct DATA FAR *, FMT FAR *);
+    HRES (CALLEE *GetCanonicalFormatEtc)(struct DATA FAR *, FMT FAR *, FMT FAR *);
+    HRES (CALLEE *SetData)(struct DATA FAR *, FMT FAR *, MEDIUM FAR *, BOOL);
+    HRES (CALLEE *EnumFormatEtc)(struct DATA FAR *, DWORD, ENUMFMT FAR * FAR *);
+    HRES (CALLEE *DAdvise)(struct DATA FAR *, FMT FAR *, DWORD, SINK FAR *, DWORD FAR *);
+    HRES (CALLEE *DUnadvise)(struct DATA FAR *, DWORD);
+    HRES (CALLEE *EnumDAdvise)(struct DATA FAR *, void FAR * FAR *);
+} FAR *v; } DATA;
+typedef struct TARGET { const struct {  /* IDropTarget */
+    UNKNOWN_METHODS(struct TARGET)
+    HRES (CALLEE *DragEnter)(struct TARGET FAR *, DATA FAR *, DWORD keys, long x, long y, DWORD FAR *);
+    HRES (CALLEE *DragOver)(struct TARGET FAR *, DWORD keys, long x, long y, DWORD FAR *);
+    HRES (CALLEE *DragLeave)(struct TARGET FAR *);
+    HRES (CALLEE *Drop)(struct TARGET FAR *, DATA FAR *, DWORD keys, long x, long y, DWORD FAR *);
+} FAR *v; } TARGET;
+typedef struct SOURCE { const struct {  /* IDropSource */
+    UNKNOWN_METHODS(struct SOURCE)
+    HRES (CALLEE *QueryContinueDrag)(struct SOURCE FAR *, BOOL esc, DWORD keys);
+    HRES (CALLEE *GiveFeedback)(struct SOURCE FAR *, DWORD effect);
+} FAR *v; } SOURCE;
+
 /* (they take their argument twice: no ++ or -- in it) */
 #define ADDREF(p)       (((UNK FAR *)(p))->v->AddRef((UNK FAR *)(p)))
 #define RELEASE(p)      ((p)->v->Release(p))
@@ -182,6 +258,8 @@ HRES FAR PASCAL COUNMARSHALINTERFACE(STM FAR *, RGUID, void FAR * FAR *);
 HRES FAR PASCAL CORELEASEMARSHALDATA(STM FAR *);
 HRES FAR PASCAL CLSIDFROMPROGID(LPCSTR, GUID FAR *);
 HRES FAR PASCAL COFILETIMENOW(DWORD FAR *);
+BOOL FAR PASCAL COISHANDLERCONNECTED(const void FAR *);
+HRES FAR PASCAL REMLOOKUPSHUNK(const void FAR *, UNK FAR * FAR *, void FAR *);
 BOOL FAR PASCAL CODOSDATETIMETOFILETIME(WORD date, WORD time, DWORD FAR *);
 
 /* ---- entry.asm ---- */
@@ -221,6 +299,21 @@ BOOL rot_enter(void);                   /* a task begins with OLE */
 void rot_leave(void);                   /* and ends */
 HRES FAR PASCAL GETRUNNINGOBJECTTABLE(DWORD, ROT FAR * FAR *);
 
+/* ---- data.c ---- */
+extern const GUID iid_data;
+BYTE FAR *device_copy(const BYTE FAR *ptd, DWORD ctx);          /* 0 for 0, too */
+BOOL fmt_same(const FMT FAR *a, const FMT FAR *b);
+HRES fmts_new(const FMT FAR *f, WORD n, BOOL bad, ENUMFMT FAR * FAR *pp);
+
+/* ---- clip.c ---- */
+HWND clip_window(void);                 /* the running task's hidden one */
+void clip_leave(void);                  /* a task ends with OLE */
+void known_set(int slot, DATA FAR *d);  /* formats for export 93; 0: none any more */
+#define KNOWN_DRAG  0
+#define KNOWN_BOARD 1
+
+/* ---- mem.c ---- */
+void block_hollow(HGLOBAL h);           /* its memory freed; the handle is USER's to free */
 /* ---- help.c: streams read and written whole ---- */
 HRES stm_read(STM FAR *s, void FAR *p, DWORD n);
 HRES stm_write(STM FAR *s, const void FAR *p, DWORD n);
@@ -228,6 +321,9 @@ HRES FAR PASCAL READCLASSSTM(STM FAR *, GUID FAR *);
 HRES FAR PASCAL WRITECLASSSTM(STM FAR *, RGUID);
 HRES FAR PASCAL OLEGETAUTOCONVERT(RGUID, GUID FAR *);
 void FAR PASCAL UPDATECLSID(GUID FAR *);
+void FAR PASCAL RELEASESTGMEDIUM(MEDIUM FAR *);
+HANDLE FAR PASCAL OLEDUPLICATEDATA(HANDLE, WORD cf, WORD flags);
+LONG class_key(RGUID c, HKEY FAR *key);
 HRES FAR PASCAL GETCLASSFILE(LPCSTR, GUID FAR *);
 HRES FAR PASCAL READSTRINGSTREAM(STM FAR *, LPSTR FAR *);
 HRES FAR PASCAL WRITESTRINGSTREAM(STM FAR *, LPCSTR);

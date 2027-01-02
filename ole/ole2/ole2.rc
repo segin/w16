@@ -1,0 +1,11 @@
+/*
+ * ole2.rc - OLE2.DLL's resources: the pointers of a drag, one for what
+ * happens on release (drag.c has the numbers; tools/mkdragcur.py draws them).
+ */
+1 CURSOR "none.cur"
+2 CURSOR "move.cur"
+3 CURSOR "copy.cur"
+4 CURSOR "link.cur"
+5 CURSOR "moves.cur"
+6 CURSOR "copys.cur"
+7 CURSOR "links.cur"

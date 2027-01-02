@@ -1,0 +1,10 @@
+18,19c18,19
+<   In DoDragDrop: 93(oid)=00000000 cf=1 Skip(5)=00000000 Clone=00000000
+<   CHECK 93 drag slot -> S_OK, CF_TEXT, Skip/Clone S_OK   PASS
+---
+>   In DoDragDrop: 93(oid)=00000000 cf=1 Skip(5)=00000001 Clone=00000000
+>   CHECK 93 drag slot -> S_OK, CF_TEXT, Skip/Clone S_OK   FAIL
+28c28
+< SUMMARY pass=12 fail=0
+---
+> SUMMARY pass=11 fail=1

@@ -6878,7 +6878,7 @@ $(DOS)/STORAGE.DLL: $(STGOBJS) $(B)/gdi/i4.o ole/storage/storage.lnk tools/nemar
 	python3 tools/nemark.py $@ 3.10
 
 # OLE2.DLL: w16's OLE 2 library, as far as it is (ole/ole2/); large model, 286
-O2OBJS    := $(addprefix $(B)/ole2/, entry.o main.o mem.o help.o moniker.o rot.o bind.o)
+O2OBJS    := $(addprefix $(B)/ole2/, entry.o main.o mem.o help.o moniker.o rot.o bind.o data.o clip.o drag.o)
 ole2: $(DOS)/OLE2.DLL
 dos: $(DOS)/OLE2.DLL
 .PHONY: ole2
@@ -6888,10 +6888,15 @@ $(B)/ole2/%.o: ole/ole2/%.asm
 $(B)/ole2/%.o: ole/ole2/%.c ole/ole2/o2.h ole/ifs.h
 	@mkdir -p $(@D)
 	$(WCC) $(subst OLESVR_TEXT,OLE2_TEXT,$(OSVCFLAGS)) -ecc -fo=$@ $<
-$(DOS)/OLE2.DLL: $(O2OBJS) $(B)/gdi/i4.o ole/ole2/ole2.lnk tools/nemark.py
+$(B)/ole2/move.cur: tools/mkdragcur.py
+	@mkdir -p $(@D)
+	python3 tools/mkdragcur.py $(@D)
+$(B)/ole2/ole2.res: ole/ole2/ole2.rc $(B)/ole2/move.cur
+	$(WRC) -q -r -bt=windows -i=$(WATCOM)/h/win -i=$(B)/ole2 -fo=$@ $<
+$(DOS)/OLE2.DLL: $(O2OBJS) $(B)/gdi/i4.o $(B)/ole2/ole2.res ole/ole2/ole2.lnk tools/nemark.py
 	@mkdir -p $(@D)
 	$(WLINK) @ole/ole2/ole2.lnk name $@ libpath $(WATCOM)/lib286/win \
-	    option map=$(B)/ole2/ole2.map file { $(O2OBJS) $(B)/gdi/i4.o }
+	    option map=$(B)/ole2/ole2.map option resource=$(B)/ole2/ole2.res file { $(O2OBJS) $(B)/gdi/i4.o }
 	python3 tools/nemark.py $@ 3.10
 
 # The parts of w16's STORAGE.DLL without Windows (ole/storage/; ARCHITECTURE.md

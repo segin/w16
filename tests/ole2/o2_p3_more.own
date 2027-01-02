@@ -1,0 +1,22 @@
+47,48c47,48
+<   2 asp 0 tymed 1 lindex -1: query 0 get 0 tymed 1 owner 0
+<   2 asp 3 tymed 1 lindex -1: query 0 get 0 tymed 1 owner 0
+---
+>   2 asp 0 tymed 1 lindex -1: query 1 get 80040069
+>   2 asp 3 tymed 1 lindex -1: query 1 get 80040069
+55,56c55,56
+<   3 asp 0 tymed 1 lindex -1: query 0 get 0 tymed 1 owner 0
+<   3 asp 3 tymed 1 lindex -1: query 0 get 0 tymed 1 owner 0
+---
+>   3 asp 0 tymed 1 lindex -1: query 1 get 80040069
+>   3 asp 3 tymed 1 lindex -1: query 1 get 80040069
+73c73
+<   9 asp 1 tymed 1 lindex -1: query 0 get 0 tymed 1 owner 0
+---
+>   9 asp 1 tymed 1 lindex -1: query 1 get 80040069
+79,80c79,80
+<   9 asp 0 tymed 1 lindex -1: query 0 get 0 tymed 1 owner 0
+<   9 asp 3 tymed 1 lindex -1: query 0 get 0 tymed 1 owner 0
+---
+>   9 asp 0 tymed 1 lindex -1: query 1 get 80040069
+>   9 asp 3 tymed 1 lindex -1: query 1 get 80040069
