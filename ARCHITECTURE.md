@@ -2854,7 +2854,7 @@ A source route (`-j`, `-k`): the header names the first router, which leaves the
 
 ### 12.45 The network for others: `tools/qemu-net.sh`, `make snapshot`
 
-Until TCP/IP is in the install tree, `tools/qemu-net.sh FROM.img TO.img` puts drivers, tools and settings (DHCP, an NE2000 at 300h, IRQ 3) into a copy of a disk image; `tools/qemu-me.sh -n` boots such a copy. `make snapshot` (`tools/mksnapshot.sh`) packs the last commit, exported and built apart, as a development snapshot: it says "snapshot DATE" where a release has its version, the disk image has TCP/IP set up, the zip has it in `NETWORK\` with instructions. Under `-display none` QEMU's user network hands over answers from outside once a second only; with a window it does not.
+Until TCP/IP is in the install tree, `tools/qemu-net.sh FROM.img TO.img` puts drivers, tools and settings (DHCP, an NE2000 at 300h, IRQ 3) into a copy of a disk image; `tools/qemu-me.sh -n` boots such a copy. `make snapshot` (`tools/mksnapshot.sh`) packs the last commit, exported and built apart, as a development snapshot: it says "snapshot DATE" where a release has its version. In snapshots and, since 0.5, in releases (`make dist`) the disk image has TCP/IP and network drives set up, and the zip has them in `NETWORK\` with instructions. Under `-display none` QEMU's user network hands over answers from outside once a second only; with a window it does not.
 
 
 ### 12.46 MOUSE.COM, the mouse for DOS programs (`drivers/dosmouse/mouse.asm`)

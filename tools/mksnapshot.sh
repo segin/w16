@@ -18,7 +18,7 @@ echo "snapshot $date" > "$src/VERSION"
 [ ! -d "$root/.tools" ] || ln -s "$root/.tools" "$src/.tools"
 # the DOS on the disk: built once, by `make msdos`
 [ ! -d "$root/build/msdos" ] || cp -a "$root/build/msdos" "$src/build/msdos"
-export W16_BUILD="$(git -C "$root" rev-parse --short=7 HEAD)" W16_DISTNET=1
+export W16_BUILD="$(git -C "$root" rev-parse --short=7 HEAD)"
 export W16_DISTNAME="w16-snapshot-$(echo "$date" | tr -d -)-$commit"
 python3 "$src/tools/mklogo.py" "$src/assets/boot" > /dev/null
 make -C "$src" -j"$(nproc)" install-tree win386 winsock tcptools build/hdd/MBR.BIN > "$out/snapshot.log" 2>&1 || { tail -20 "$out/snapshot.log" >&2; exit 1; }

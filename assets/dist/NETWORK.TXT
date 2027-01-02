@@ -1,8 +1,10 @@
-TCP/IP for w16 (development snapshot)
-=====================================
+TCP/IP for w16
+==============
 
-These files are w16's own TCP/IP, not yet part of what is installed. They
-work in 386 Enhanced mode, with one of these network cards:
+These files are w16's own TCP/IP, and its network drives. They need settings
+for your network card, so they are not in the W16 directory yet: the steps
+below put them there. They work in 386 Enhanced mode, with one of these
+network cards:
 
   NE2000    ISA cards that are NE2000 compatible (16 bit)
   RTL8139   PCI cards with Realtek's RTL8139 (new, and so far tried in
@@ -71,3 +73,28 @@ The steps are for an NE2000; what is different for an RTL8139 is below.
 
 4. Start w16 again. IPCONFIG in a Command Prompt shows the address, and
    PING tries the network.
+
+Network drives (shared folders of Windows for Workgroups and other servers
+that speak SMB over NetBIOS), if you want them too:
+
+5. In SYSTEM.INI, set in [boot]
+
+     network.drv=w16net.drv
+
+   change the network= line below [386Enh] and add one after it:
+
+     network=vnetbios.386,vnetsup.386,vredir.386
+     device=ifsmgr.386
+
+   and add to [Network], with names of your own:
+
+     Workgroup=WORKGROUP
+     UserName=W16
+
+6. In CONFIG.SYS:
+
+     DEVICE=C:\W16\IFSHLP.SYS
+     LASTDRIVE=Z
+
+7. Start the computer again. File Manager's Disk menu has Network
+   Connections.

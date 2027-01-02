@@ -4,8 +4,8 @@
 # (build/w16) as W16\ with the licence beside it; OUTDIR/w16-V-COMMIT-qemu.img,
 # a bootable hard disk with the same tree in C:\W16, and -qemu.zip, that
 # disk zipped with assets/dist/README.TXT. "-dirty": files not committed went in.
-# For a snapshot (tools/mksnapshot.sh): W16_DISTNAME, the files' name, and
-# W16_DISTNET=1, TCP/IP: set up on the disk, in NETWORK\ in the zip.
+# TCP/IP (tools/qemu-net.sh) is set up on the disk, and in NETWORK\ in the zip.
+# For a snapshot (tools/mksnapshot.sh): W16_DISTNAME, the files' name.
 #   usage: tools/mkdist.sh OUTDIR
 # The disk: tools/mkhdd.py's (256 MB, one FAT16 partition), MS-DOS 4.00
 # built from Microsoft's MIT-licensed source (make msdos), w16's own HIMEM.SYS, WIN
@@ -22,13 +22,9 @@ name=${W16_DISTNAME:-}
 cp -r "$root/build/w16" "$work/W16"
 sed 's/$/\r/' "$root/LICENSE" > "$work/LICENSE.TXT"
 rm -f "$out/$name.zip"
-more=
-if [ -n "${W16_DISTNET:-}" ]; then
-    "$root/tools/qemu-net.sh" -d "$work/NETWORK"
-    sed 's/$/\r/' "$root/assets/dist/NETWORK.TXT" > "$work/NETWORK/NETWORK.TXT"
-    more=NETWORK
-fi
-(cd "$work" && zip -q -r -X "$out/$name.zip" W16 LICENSE.TXT $more)
+"$root/tools/qemu-net.sh" -d "$work/NETWORK"
+sed 's/$/\r/' "$root/assets/dist/NETWORK.TXT" > "$work/NETWORK/NETWORK.TXT"
+(cd "$work" && zip -q -r -X "$out/$name.zip" W16 LICENSE.TXT NETWORK)
 echo "mkdist: $out/$name.zip, $(stat -c %s "$out/$name.zip") bytes"
 if [ ! -f "$root/build/msdos/src/BIOS/IO.SYS" ]; then
     echo "mkdist: no disk image (it needs make msdos)"
@@ -43,14 +39,14 @@ rm -f "$out/$name-qemu.img"
 python3 "$root/tools/mkhdd.py" "$out/$name-qemu.img" --mbr "$root/build/hdd/MBR.BIN" --os tddos --cyl 520 \
     "$work/CONFIG.SYS" "$work/AUTOEXEC.BAT" "$work/LICENSE.TXT" "$work/MSDOS.TXT" \
     "$work/W16=W16" "$work/TEMP=TEMP" > "$work/log" 2>&1 || { cat "$work/log" >&2; exit 1; }
-if [ -n "${W16_DISTNET:-}" ]; then
-    "$root/tools/qemu-net.sh" "$out/$name-qemu.img" "$out/$name-net.img" > /dev/null
-    mv "$out/$name-net.img" "$out/$name-qemu.img"
-fi
+"$root/tools/qemu-net.sh" "$out/$name-qemu.img" "$out/$name-net.img" > /dev/null
+mv "$out/$name-net.img" "$out/$name-qemu.img"
 echo "mkdist: $out/$name-qemu.img, $(stat -c %s "$out/$name-qemu.img") bytes"
 rm -f "$out/$name-qemu.zip"
-sed -e "s/@VERSION@/$(cat "$root/VERSION")/; s/@NAME@/$name-qemu/" -e 's/$/\r/' \
-    "$root/assets/dist/${W16_DISTNET:+SNAP}README.TXT" > "$work/README.TXT"
+snap='/^@SNAPSHOT@/d'
+[ -z "${W16_DISTNAME:-}" ] || snap='s/^@SNAPSHOT@//'
+sed -e "$snap" -e "s/@VERSION@/$(cat "$root/VERSION")/; s/@NAME@/$name-qemu/" -e 's/$/\r/' \
+    "$root/assets/dist/README.TXT" > "$work/README.TXT"
 (cd "$out" && zip -q -X "$name-qemu.zip" "$name-qemu.img" && zip -q -X -j "$name-qemu.zip" "$work/README.TXT" \
     "$work/MSDOS.TXT" "$work/LICENSE.TXT")
 echo "mkdist: $out/$name-qemu.zip, $(stat -c %s "$out/$name-qemu.zip") bytes"
